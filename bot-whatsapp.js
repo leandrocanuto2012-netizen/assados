@@ -1,0 +1,65 @@
+/**
+ * Serviço do bot WhatsApp (roda separado do ERP, no Render).
+ * Ele mantém a sessão do WhatsApp no celular e empurra o QR para o painel do ERP.
+ *
+ * Instalar:  npm i whatsapp-web.js
+ * Rodar:     node bot-whatsapp.js
+ * Variáveis: ERP_URL (ex.: https://assados.onrender.com) e BOT_TOKEN (o token mostrado no painel)
+ */
+const { Client, LocalAuth } = require('whatsapp-web.js');
+
+const ERP = (process.env.ERP_URL || 'https://assados.onrender.com').replace(/\/$/, '');
+const TOKEN = process.env.BOT_TOKEN || '';
+
+async function avisar(qr, status) {
+  try {
+    const r = await fetch(ERP + '/api/bot/instancia/qr', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-bot-token': TOKEN },
+      body: JSON.stringify({ qr: qr || '', status: status || '' })
+    });
+    const j = await r.json().catch(() => ({}));
+    console.log('[ERP]', status, r.status, j.erro || j.status || '');
+  } catch (e) {
+    console.error('[ERP] falha ao avisar:', e.message);
+  }
+}
+
+const client = new Client({
+  authStrategy: new LocalAuth({ dataPath: './sessao-bot' }),
+  puppeteer: { headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'] }
+});
+
+client.on('qr', async (qr) => {
+  console.log('QR gerado. Enviando para o painel...');
+  await avisar(qr, 'AGUARDANDO_LEITURA');
+});
+
+client.on('authenticated', () => console.log('WhatsApp autenticado.'));
+client.on('ready', async () => {
+  console.log('Bot pronto para responder.');
+  await avisar('', 'CONECTADO');
+});
+client.on('disconnected', async (motivo) => {
+  console.log('Desconectado:', motivo);
+  await avisar('', 'DESCONECTADO');
+});
+
+client.on('message', async (msg) => {
+  try {
+    if (msg.fromMe) return;
+    if (msg.from && msg.from.includes('@g.us')) return; // ignora grupos
+    const texto = (msg.body || '').trim();
+    if (!texto) return;
+    const r = await fetch(ERP + '/api/bot/responder', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mensagem: texto })
+    }).then((x) => x.json());
+    if (r && r.resposta) await msg.reply(r.resposta);
+  } catch (e) {
+    console.error('Erro ao responder:', e.message);
+  }
+});
+
+client.initialize();

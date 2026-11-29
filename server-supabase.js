@@ -2251,13 +2251,184 @@ app.post('/api/bot/config', (req, res) => {
 app.post('/api/bot/regras', (req, res) => { DB.bot_regras.push({ id: nextId('bot_regras'), palavras_chave: req.body.palavras_chave, resposta: req.body.resposta }); saveDB(); res.json({ sucesso: true }); });
 app.post('/api/bot/regras/excluir', (req, res) => { DB.bot_regras = (DB.bot_regras || []).filter(r => r.id != req.body.id); saveDB(); res.json({ sucesso: true }); });
 // Endpoint principal do bot - usado pelo WhatsApp (webhook) e pelo site/celular
-function responderBot(mensagem) {
-  const msg = (mensagem || '').toLowerCase();
-  const regra = (DB.bot_regras || []).find(r => String(r.palavras_chave || '').split('|').some(kw => kw.trim() && msg.includes(kw.trim().toLowerCase())));
-  if (regra) return regra.resposta;
-  const nomeBot = ((DB.bot_config || []).find(c => c.nome === 'nome_bot') || {}).valor || 'Bot';
-  return `Olá! Eu sou o ${nomeBot}. Posso te ajudar com: produtos e preços, pães, bolos, assados, encomendas/festas, delivery/iFood e horários. O que deseja?`;
+// ===== BOT HUMANIZADO =====
+function semAcento(t) {
+  return String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 }
+function nomeDoBot() {
+  return ((DB.bot_config || []).find(c => c.nome === 'nome_bot') || {}).valor || 'Assados Nobre';
+}
+function saudacaoHora() {
+  const h = new Date().getHours();
+  if (h < 12) return 'Bom dia';
+  if (h < 18) return 'Boa tarde';
+  return 'Boa noite';
+}
+function precoBR(v) {
+  return 'R$ ' + Number(v || 0).toFixed(2).replace('.', ',');
+}
+function produtosParaMostrar(limite) {
+  return (DB.produtos || [])
+    .filter(p => p.status === 'ATIVO' && p.categoria !== 'Insumos' && Number(p.preco_venda || 0) > 0)
+    .sort((a, b) => Number(b.preco_venda || 0) - Number(a.preco_venda || 0))
+    .slice(0, limite || 5);
+}
+function linhaProduto(p) {
+  return '• *' + p.nome + '* — ' + precoBR(p.preco_venda) + (p.categoria ? ' _(' + p.categoria + ')_' : '');
+}
+function humanizar(texto, extras) {
+  const t = String(texto || '').trim();
+  if (!t) return t;
+  const partes = [t];
+  if (extras && extras.sugestao) partes.push(extras.sugestao);
+  if (extras && extras.pergunta) partes.push(extras.pergunta);
+  return partes.join('\n\n');
+}
+function responderBot(mensagem) {
+  const msg = semAcento(mensagem);
+  const regra = (DB.bot_regras || []).find(r => String(r.palavras_chave || '').split('|').some(kw => kw.trim() && msg.includes(semAcento(kw.trim()))));
+  if (regra) return humanizar(regra.resposta, { pergunta: 'Posso te ajudar em mais alguma coisa? 😊' });
+
+  const nome = nomeDoBot();
+  const tem = (...termos) => termos.some(t => msg.includes(t));
+
+  if (tem('oi', 'ola', 'bom dia', 'boa tarde', 'boa noite', 'eai', 'opa') && msg.length < 40) {
+    return humanizar(saudacaoHora() + '! 😊 Aqui é o atendimento da ' + nome + '.',
+      { sugestao: 'Hoje temos pão quentinho saindo do forno, assados na hora e bolos caseiros.', pergunta: 'Você quer ver o cardápio, fazer uma encomenda ou saber sobre entrega?' });
+  }
+  const querPreco = tem('preco', 'quanto', 'valor', 'custa');
+  if (!querPreco && tem('cardapio', 'menu', 'o que tem', 'opcoes', 'produtos', 'salgado', 'assado', 'pao', 'bolo', 'doce')) {
+    const lista = produtosParaMostrar(6).map(linhaProduto).join('\n');
+    return humanizar('Olha só o que está saindo hoje 👇\n\n' + (lista || 'Estamos atualizando o cardápio, já te passo novidades em instantes.'),
+      { sugestao: 'Dica de quem entende: o assado rende mais acompanhado de uma bebida gelada e de um pão de alho. 🍞', pergunta: 'Quer que eu monte um combo pra você ou prefere escolher item por item?' });
+  }
+  if (tem('preco', 'quanto', 'valor', 'custa', 'quanto e')) {
+    const nomeBuscado = (DB.produtos || []).find(p => msg.includes(semAcento(p.nome || '').split(' ')[0]) && Number(p.preco_venda || 0) > 0);
+    if (nomeBuscado) {
+      return humanizar('O *' + nomeBuscado.nome + '* está ' + precoBR(nomeBuscado.preco_venda) + '. 🍽️',
+        { sugestao: 'Levando 2 unidades o valor fica mais em conta e rende a refeição da família.', pergunta: 'Quer que eu já reserve pra você?' });
+    }
+    const lista = produtosParaMostrar(4).map(linhaProduto).join('\n');
+    return humanizar('Te passo os valores agora 👇\n\n' + lista, { pergunta: 'Qual desses te interessou mais?' });
+  }
+  if (tem('encomenda', 'encomendar', 'festa', 'aniversario', 'evento', 'quantidade grande', 'atacado')) {
+    return humanizar('Encomenda a gente faz com carinho e com antecedência combinada. 🎉',
+      { sugestao: 'Para festas, o ideal é fechar com 48h de antecedência e escolher 2 ou 3 itens do cardápio para não faltar.', pergunta: 'Me conta a data, quantas pessoas e o que você imaginou que eu já te passo o orçamento.' });
+  }
+  if (tem('entrega', 'delivery', 'entregam', 'frete', 'taxa', 'ifood', 'leva')) {
+    return humanizar('Fazemos entrega na região e também temos retirada no balcão. 🛵',
+      { sugestao: 'Se o pedido passar de um valor combinado, a entrega sai sem taxa — vale juntar a compra da semana.', pergunta: 'Me manda o seu bairro ou CEP que eu confirmo o prazo e a taxa.' });
+  }
+  if (tem('horario', 'abre', 'fecha', 'funciona', 'aberto')) {
+    return humanizar('Nosso atendimento funciona de segunda a sábado, com o forno ligado desde cedo. ⏰',
+      { pergunta: 'Quer que eu já deixe algo separado pro horário que você pretende passar?' });
+  }
+  if (tem('pagamento', 'pix', 'cartao', 'dinheiro', 'debito', 'credito')) {
+    return humanizar('Aceitamos Pix, dinheiro, débito e crédito. 💳',
+      { sugestao: 'No Pix o pedido já entra na fila na hora, sem esperar a maquininha.', pergunta: 'Prefere pagar como?' });
+  }
+  if (tem('obrigado', 'obrigada', 'valeu', 'agradeco')) {
+    return 'Eu que agradeço! 🙏 Volte sempre que o forno estiver quentinho. Se precisar de algo, é só chamar por aqui.';
+  }
+  if (tem('reclama', 'ruim', 'estragado', 'frio', 'errado', 'demorou', 'problema')) {
+    return humanizar('Sinto muito por isso, e obrigado por me contar. 🙏 Vou registrar para o gerente olhar com atenção.',
+      { pergunta: 'Pode me dizer o que aconteceu e a data da compra? Assim consigo resolver do jeito certo.' });
+  }
+
+  const lista = produtosParaMostrar(4).map(linhaProduto).join('\n');
+  return humanizar('Oi! 😊 Eu sou o atendimento da ' + nome + ' e posso te ajudar com cardápio, preço, encomenda, entrega e pagamento.\n\n' + lista,
+    { sugestao: 'Se quiser, me diz o que você procura (por exemplo: "assado para 10 pessoas") que eu já te sugiro a melhor opção.', pergunta: 'Por onde começamos?' });
+}
+
+// ===== INSTANCIA DO BOT NO CELULAR (QR) =====
+function instanciaBot() {
+  DB.bot_instancias = DB.bot_instancias || [];
+  return DB.bot_instancias[0] || null;
+}
+function salvarInstancia(reg) {
+  DB.bot_instancias = DB.bot_instancias || [];
+  if (DB.bot_instancias.length) DB.bot_instancias[0] = reg; else DB.bot_instancias.push(reg);
+  saveDB();
+  return reg;
+}
+app.get('/api/bot/instancia', (req, res) => {
+  const i = instanciaBot() || {};
+  const u = req.usuario || {};
+  const podeVerToken = ehMatrizERP(u) || ehAdminERP(u);
+  res.json({
+    instancia: {
+      numero: i.numero || '', status: i.status || 'SEM_NUMERO', qr: i.qr || '',
+      atualizado_em: i.atualizado_em || null, conectado_em: i.conectado_em || null, unidade_id: i.unidade_id || 1,
+      token: podeVerToken ? (i.token || '') : ''
+    },
+    servico: { qr_recebido: !!i.qr, precisa_servico: true }
+  });
+});
+app.post('/api/bot/instancia', (req, res) => {
+  const u = req.usuario || {};
+  if (!ehMatrizERP(u) && !ehAdminERP(u)) return res.status(403).json({ sucesso: false, erro: 'Somente a administracao configura o bot.' });
+  const numero = String(req.body?.numero || '').replace(/\D/g, '');
+  if (numero.length < 10 || numero.length > 13) return res.status(400).json({ sucesso: false, erro: 'Informe o numero com DDD, ex.: 41999998888.' });
+  const atual = instanciaBot() || {};
+  const reg = {
+    id: atual.id || nextId('bot_instancias'),
+    numero, status: 'AGUARDANDO_QR', qr: '', unidade_id: Number(req.body?.unidade_id || atual.unidade_id || u.unidade_id || 1),
+    token: atual.token || (require('crypto').randomBytes(16).toString('hex')),
+    atualizado_em: agora(), conectado_em: null, criado_em: atual.criado_em || agora()
+  };
+  salvarInstancia(reg);
+  res.json({ sucesso: true, instancia: { numero: reg.numero, status: reg.status, token: reg.token } });
+});
+// O servico do bot (whatsapp-web.js) empurra o QR para ca.
+app.post('/api/bot/instancia/qr', (req, res) => {
+  const i = instanciaBot();
+  if (!i) return res.status(404).json({ sucesso: false, erro: 'Cadastre o numero do bot primeiro.' });
+  const token = req.get('x-bot-token') || req.body?.token || req.query?.token || '';
+  const esperado = i.token || process.env.BOT_TOKEN || '';
+  if (esperado && String(token) !== String(esperado)) return res.status(401).json({ sucesso: false, erro: 'Token do bot invalido.' });
+  const qr = String(req.body?.qr || '').slice(0, 4000);
+  i.qr = qr;
+  i.status = String(req.body?.status || (qr ? 'AGUARDANDO_LEITURA' : i.status)).toUpperCase().slice(0, 30);
+  i.atualizado_em = agora();
+  if (i.status === 'CONECTADO') { i.conectado_em = agora(); i.qr = ''; }
+  salvarInstancia(i);
+  res.json({ sucesso: true, status: i.status });
+});
+app.post('/api/bot/instancia/desconectar', (req, res) => {
+  const u = req.usuario || {};
+  if (!ehMatrizERP(u) && !ehAdminERP(u)) return res.status(403).json({ sucesso: false, erro: 'Somente a administracao desconecta o bot.' });
+  const i = instanciaBot();
+  if (!i) return res.status(404).json({ sucesso: false, erro: 'Nenhuma instancia cadastrada.' });
+  i.status = 'DESCONECTADO'; i.qr = ''; i.atualizado_em = agora();
+  salvarInstancia(i);
+  res.json({ sucesso: true, status: i.status });
+});
+
+// ===== DICAS E SAIDAS GRAFICAS DO NEGOCIO =====
+app.get('/api/bot/dicas', (req, res) => {
+  const vendas = (DB.vendas || []).filter(v => String(v.status || '').toUpperCase() !== 'CANCELADA');
+  const hoje = new Date();
+  const dias30 = new Date(Date.now() - 30 * 86400000).toISOString();
+  const recentes = vendas.filter(v => String(v.data || v.created_at || '') >= dias30);
+  const contagem = {};
+  recentes.forEach(v => (v.itens || []).forEach(i => {
+    const k = i.produto_nome || i.nome || 'Item';
+    contagem[k] = (contagem[k] || 0) + Number(i.qty || i.quantidade || 0);
+  }));
+  const top = Object.entries(contagem).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([nome, qtd]) => ({ nome, qtd }));
+  const total = recentes.reduce((s, v) => s + Number(v.total || 0), 0);
+  const ticket = recentes.length ? total / recentes.length : 0;
+  const semVenda = (DB.produtos || []).filter(p => p.status === 'ATIVO' && Number(p.preco_venda || 0) > 0 && !contagem[p.nome]);
+  const estoqueBaixo = (DB.estoque || []).filter(e => Number(e.qty || 0) <= 5).slice(0, 5);
+  const dicas = [];
+  if (top.length) dicas.push({ titulo: 'Seu campeao de vendas', valor: top[0].nome, detalhe: top[0].qtd + ' unidades em 30 dias', sugestao: 'Coloque o ' + top[0].nome + ' em destaque no topo do cardapio e crie um combo com bebida: tende a puxar o ticket medio.' });
+  if (ticket > 0) dicas.push({ titulo: 'Ticket medio', valor: precoBR(ticket), detalhe: recentes.length + ' vendas em 30 dias', sugestao: ticket < 40 ? 'Ticket baixo: ofereca um adicional de R$ 5 a R$ 8 no fechamento ("quer acrescentar uma bebida gelada?").' : 'Ticket saudavel: mantenha o combo sugerido e ofereca encomenda para o fim de semana.' });
+  if (semVenda.length) dicas.push({ titulo: 'Produto parado', valor: semVenda[0].nome, detalhe: 'sem saida nos ultimos 30 dias', sugestao: 'Teste uma oferta do dia com esse item ou use como brinde na compra acima de um valor.' });
+  if (estoqueBaixo.length) dicas.push({ titulo: 'Estoque baixo', valor: estoqueBaixo[0].produto_nome || 'Item', detalhe: Number(estoqueBaixo[0].qty || 0) + ' restantes', sugestao: 'Programe producao ou transporte da matriz antes do fim de semana para nao perder venda.' });
+  if (!dicas.length) dicas.push({ titulo: 'Comece por aqui', valor: 'Sem vendas registradas', detalhe: 'ainda nao ha historico', sugestao: 'Registre as primeiras vendas no PDV para o sistema comecar a sugerir combos e reposicao.' });
+  res.json({ dicas, top, ticket_medio: Number(ticket.toFixed(2)), vendas_30d: recentes.length, total_30d: Number(total.toFixed(2)) });
+});
+
 app.post('/api/bot/responder', (req, res) => res.json({ resposta: responderBot(req.body.mensagem) }));
 // Webhook do WhatsApp (Evolution API / Z-API / Twilio ou formato legado).
 // SOMENTE registra o atendimento no ERP. Nenhuma mensagem é enviada ao cliente por este endpoint.

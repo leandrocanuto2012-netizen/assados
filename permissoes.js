@@ -117,6 +117,9 @@ const ROTAS_PUBLICAS = [
   { metodo: 'POST', re: /^\/api\/site\/acesso$/ },
   // Rastreio de acessos do site (visita, carrinho, cadastro, pedido).
   { metodo: 'POST', re: /^\/api\/site\/evento$/ },
+  // Servico do bot: responde sem sessao (texto de atendimento) e envia o QR autenticado por token.
+  { metodo: 'POST', re: /^\/api\/bot\/responder$/ },
+  { metodo: 'POST', re: /^\/api\/bot\/instancia\/qr$/ },
   // Avaliacoes de produto no site (leitura publica e envio sem login).
   { metodo: 'GET', re: /^\/api\/site\/produto\/[^/]+\/avaliacoes$/ },
   { metodo: 'POST', re: /^\/api\/site\/produto\/[^/]+\/avaliacao$/ },

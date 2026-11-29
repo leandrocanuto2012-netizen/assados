@@ -175,6 +175,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
 
 
 </style>
+<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
 </head>
 <body>
 <!-- LOGIN -->
@@ -215,6 +216,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
         <div class="menu-item" data-view="controle-matriz" onclick="showView('controle-matriz')"><i data-lucide="key-round"></i> Controle Matriz</div>
         <div class="menu-item" data-view="seguranca" onclick="showView('seguranca')"><i data-lucide="shield-alert"></i> Segurança / Pânico</div>
         <div class="menu-item" data-view="transporte" onclick="showView('transporte')"><i data-lucide="truck"></i> Transporte</div>
+        <div class="menu-item" data-view="bot-celular" onclick="showView('bot-celular')"><i data-lucide="smartphone"></i> Bot no celular</div>
         <div class="menu-item" data-view="site-eventos" onclick="showView('site-eventos')"><i data-lucide="mouse-pointer-click"></i> Acessos do site</div>
         <div class="menu-item" data-view="auditoria-exclusoes" onclick="showView('auditoria-exclusoes')"><i data-lucide="shield-check"></i> Exclusões</div>
         <div class="menu-item" data-view="caixa" onclick="showView('caixa')"><i data-lucide="cash-register"></i> Caixa / PDV</div>
@@ -664,7 +666,7 @@ function showView(view){
     'documentos-rh': renderDocumentosRH, logistica: renderLogistica, checklists: renderChecklists, chamados: renderChamados, 'protocolo-entregas': renderProtocoloEntregas,
     'bot-config': renderBotConfig, gerente: renderGerente, 'ia-vendas': renderIAVendas,
     crm: renderCRM, boletos: renderBoletos, ifood: renderIfood, integracoes: renderIntegracoes, metas: renderMetas, 'meta-ia': renderMetaIA,'funcionarios_completo': renderFuncionariosCompleto,
-  'folha_pagamento': renderFolhaPagamento, 'treinamentos_viagens': renderTreinamentosViagens, 'crm_leads': renderCrmLeads, 'suporte_tecnico': renderSuporteTecnico, 'lgpd_aceite': renderLgpdAceite, seguranca: renderSeguranca, transporte: renderTransporte, 'site-eventos': renderSiteEventos, 'auditoria-exclusoes': renderAuditoriaExclusoes
+  'folha_pagamento': renderFolhaPagamento, 'treinamentos_viagens': renderTreinamentosViagens, 'crm_leads': renderCrmLeads, 'suporte_tecnico': renderSuporteTecnico, 'lgpd_aceite': renderLgpdAceite, seguranca: renderSeguranca, transporte: renderTransporte, 'bot-celular': renderBotCelular, 'site-eventos': renderSiteEventos, 'auditoria-exclusoes': renderAuditoriaExclusoes
   };
   if(perfil&&view==='dashboard') renderDashboardPerfil();
   else (renderers[view] || renderDashboard)();
@@ -1709,6 +1711,102 @@ async function emitirCte(){
   const r=await apiPOST('/api/cte/emitir', {ordem_id:sel.value});
   if(r&&r.sucesso){ toast('CT-e gerado: '+(r.cte&&r.cte.status||'ok')); renderTransporte(); }
   else toast((r&&r.erro)||'Não foi possível emitir','error');
+}
+
+// ===== BOT NO CELULAR =====
+let _botPoll = null;
+async function renderBotCelular(){
+  document.getElementById('content').innerHTML=`<h1 class="page-title">Bot no celular</h1>
+    <p class="page-sub">Coloque o número do celular do bot, conecte pelo QR e acompanhe as respostas humanizadas e as dicas do negócio.</p>
+    <div class="card" id="botConexao"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>
+    <div class="card"><div class="card-title">Simulador de conversa</div><div class="card-sub">Teste como o bot responde antes de conectar o celular.</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0">
+        <button class="btn btn-sm btn-secondary" onclick="simularBot('quanto custa o pão de queijo?')">preço</button>
+        <button class="btn btn-sm btn-secondary" onclick="simularBot('o que tem no cardápio?')">cardápio</button>
+        <button class="btn btn-sm btn-secondary" onclick="simularBot('quero encomendar para uma festa de 30 pessoas')">encomenda</button>
+        <button class="btn btn-sm btn-secondary" onclick="simularBot('vocês entregam no centro?')">entrega</button>
+        <button class="btn btn-sm btn-secondary" onclick="simularBot('qual o horário de funcionamento?')">horário</button>
+      </div>
+      <div style="display:flex;gap:8px"><input id="simMsg" placeholder="Escreva como se fosse o cliente..." style="flex:1;padding:10px;border:1px solid var(--border);border-radius:8px" onkeydown="if(event.key==='Enter')simularBot()">
+        <button class="btn btn-primary" onclick="simularBot()">Enviar</button></div>
+      <div id="simSaida" style="margin-top:12px;display:grid;gap:8px"></div>
+    </div>
+    <div class="card" id="botDicas"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando dicas...</p></div></div>`;
+  lucide.createIcons();
+  await carregarBotInstancia();
+  await carregarDicasBot();
+  if(_botPoll) clearInterval(_botPoll);
+  _botPoll=setInterval(()=>{ if(document.getElementById('botConexao')) carregarBotInstancia(); else clearInterval(_botPoll); }, 6000);
+}
+async function carregarBotInstancia(){
+  const box=document.getElementById('botConexao'); if(!box) return;
+  const r=await apiGET('/api/bot/instancia');
+  const i=(r&&r.instancia)||{};
+  const cor = i.status==='CONECTADO'?'ok':(i.status==='AGUARDANDO_LEITURA'||i.status==='AGUARDANDO_QR'?'info':'danger');
+  const rotulo = i.status==='CONECTADO'?'Conectado':(i.status==='AGUARDANDO_LEITURA'?'Aguardando leitura do QR':(i.status==='AGUARDANDO_QR'?'Aguardando o serviço do bot':'Desconectado'));
+  box.innerHTML=`<div class="card-title">Conectar o bot do celular <span class="badge ${cor}" style="margin-left:8px">${rotulo}</span></div>
+    <div class="card-sub">O número fica salvo no sistema. Ao conectar, o WhatsApp do celular passa a responder pelo bot.</div>
+    <div class="form-grid" style="margin-top:12px">
+      <div class="form-group"><label>Número do celular do bot (com DDD)</label><input id="botNumero" placeholder="41999998888" value="${i.numero||''}"></div>
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-primary" onclick="salvarNumeroBot()"><i data-lucide="save"></i> Salvar número</button>
+      ${i.status==='CONECTADO'?`<button class="btn btn-secondary" onclick="desconectarBot()"><i data-lucide="power"></i> Desconectar</button>`:''}
+    </div>
+    <div style="display:flex;gap:20px;flex-wrap:wrap;margin-top:16px;align-items:flex-start">
+      <div id="botQr" style="width:240px;height:240px;border:1px dashed var(--border);border-radius:12px;display:flex;align-items:center;justify-content:center;text-align:center;padding:10px;color:var(--muted);font-size:12px">${i.qr?'':'Sem QR no momento'}</div>
+      <div style="flex:1;min-width:240px;font-size:13px;line-height:1.7">
+        <b>Como conectar</b><br>
+        1. Salve o número do celular que vai ser o bot.<br>
+        2. O serviço do bot gera o QR e envia para cá automaticamente.<br>
+        3. No celular, abra o WhatsApp → Aparelhos conectados → Conectar aparelho.<br>
+        4. Aponte a câmera para o QR e aguarde o status ficar Conectado.<br>
+        <span style="color:var(--muted)">O QR é gerado pelo serviço do bot (Render), não pelo painel: é ele que mantém a sessão do WhatsApp.</span>
+        ${i.numero?`<div style="margin-top:8px;font-size:11px;color:var(--muted);word-break:break-all">Token do serviço: <code>${i.token||''}</code></div>`:''}
+      </div>
+    </div>`;
+  lucide.createIcons();
+  if(i.qr && window.QRCode){
+    const alvo=document.getElementById('botQr');
+    if(alvo){ alvo.innerHTML=''; alvo.style.border='0'; new QRCode(alvo,{text:i.qr, width:220, height:220}); }
+  }
+}
+async function salvarNumeroBot(){
+  const numero=document.getElementById('botNumero').value.trim();
+  const r=await apiPOST('/api/bot/instancia',{numero});
+  if(r&&r.sucesso){ toast('Número salvo. Aguardando o QR do serviço do bot.'); carregarBotInstancia(); }
+  else toast((r&&r.erro)||'Não foi possível salvar','error');
+}
+async function desconectarBot(){
+  if(!confirm('Desconectar o bot deste celular?')) return;
+  const r=await apiPOST('/api/bot/instancia/desconectar',{});
+  if(r&&r.sucesso){ toast('Bot desconectado.'); carregarBotInstancia(); } else toast((r&&r.erro)||'Não foi possível desconectar','error');
+}
+async function simularBot(texto){
+  const campo=document.getElementById('simMsg');
+  const msg=texto||(campo?campo.value.trim():'');
+  if(!msg) return;
+  if(campo) campo.value='';
+  const saida=document.getElementById('simSaida');
+  saida.insertAdjacentHTML('afterbegin',`<div style="align-self:flex-end;background:#e8f0fe;border-radius:12px;padding:10px 12px;max-width:85%">${msg}</div>`);
+  const r=await apiPOST('/api/bot/responder',{mensagem:msg});
+  const resposta=(r&&r.resposta)||'Sem resposta.';
+  saida.insertAdjacentHTML('afterbegin',`<div style="background:#f7f7f5;border-radius:12px;padding:10px 12px;max-width:90%;white-space:pre-wrap">${resposta.replace(/</g,'&lt;')}</div>`);
+}
+async function carregarDicasBot(){
+  const box=document.getElementById('botDicas'); if(!box) return;
+  const r=await apiGET('/api/bot/dicas');
+  const dicas=(r&&r.dicas)||[];
+  box.innerHTML=`<div class="card-title">Dicas para o negócio</div>
+    <div class="card-sub">${r&&r.vendas_30d?('Baseado em '+r.vendas_30d+' vendas dos últimos 30 dias · ticket médio '+fmt(r.ticket_medio)):'Ainda sem histórico de vendas'}</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:14px">
+      ${dicas.map(d=>`<div style="border:1px solid var(--border);border-radius:12px;padding:14px">
+        <div style="font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.3px">${d.titulo}</div>
+        <div style="font-size:19px;font-weight:800;margin:4px 0">${d.valor}</div>
+        <div style="font-size:12px;color:var(--muted);margin-bottom:8px">${d.detalhe}</div>
+        <div style="font-size:13px;line-height:1.5">${d.sugestao}</div></div>`).join('')}
+    </div>`;
+  lucide.createIcons();
 }
 
 // ===== AUDITORIA DE EXCLUSOES =====
