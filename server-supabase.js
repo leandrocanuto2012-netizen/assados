@@ -163,7 +163,8 @@ app.get('/login.html', (req, res) => {
 
 
 // Rotas amigáveis (sem .html)
-app.get('/', (req, res) => res.redirect('/dashboard.html'));
+// A entrada pública abre a loja; o painel continua em /dashboard.html e pede autenticação.
+app.get('/', (req, res) => res.redirect('/site.html'));
 app.get('/dashboard', (req, res) => res.redirect('/dashboard.html'));
 app.get('/site', (req, res) => res.redirect('/site.html'));
 app.get('/painel', (req, res) => res.redirect('/dashboard.html'));
