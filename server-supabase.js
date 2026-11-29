@@ -182,7 +182,7 @@ app.use(permissoes.middlewareApi({
 
 // ===== STORE - Supabase (se configurado) ou arquivo local =====
 let DB = {};
-const TABELAS = ['unidades','funcionarios','produtos','clientes','fidelidade','fornecedores','caixas','tesouraria','vendas','comandas','contas','notas_fiscais','autorizacoes','ponto','ferias','holerites','documentos_rh','remessas','patrimonio','imoveis','eventos','fichas_tecnicas','ordens_servico','estoque','mov_estoque','pdv_emergencial','log_bloqueio','log_caixa','mov_caixa','logistica','frota','checklists_exec','site_clientes','site_pedidos','site_acessos','bot_config','bot_regras','ia_pedidos','receitas','acertos','abonos','transferencias','bot_log','login_security','support_tickets','backup_settings','backup_runs','almoxarifado','endomarketing','treinamentos','avaliacoes_treinamento','agenda','post_its','integracoes_personalizadas','perfis_permissao','atendimento_conversas','atendimento_mensagens','atendimento_registros','atendimento_historico','bot_instancias','solicitacoes_senha','alertas_seguranca'];
+const TABELAS = ['unidades','funcionarios','produtos','clientes','fidelidade','fornecedores','caixas','tesouraria','vendas','comandas','contas','notas_fiscais','autorizacoes','ponto','ferias','holerites','documentos_rh','remessas','patrimonio','imoveis','eventos','fichas_tecnicas','ordens_servico','estoque','mov_estoque','pdv_emergencial','log_bloqueio','log_caixa','mov_caixa','logistica','frota','checklists_exec','site_clientes','site_pedidos','site_acessos','bot_config','bot_regras','ia_pedidos','receitas','acertos','abonos','transferencias','bot_log','login_security','support_tickets','backup_settings','backup_runs','almoxarifado','endomarketing','treinamentos','avaliacoes_treinamento','agenda','post_its','integracoes_personalizadas','perfis_permissao','atendimento_conversas','atendimento_mensagens','atendimento_registros','atendimento_historico','bot_instancias','solicitacoes_senha','alertas_seguranca','produto_aprovacoes','ordens_transporte'];
 let STATUS_BANCO = { tipo: USAR_SUPABASE ? 'supabase' : 'local', conectado: !USAR_SUPABASE, tabelas_com_erro: [] };
 let backupTimer = null;
 
@@ -838,6 +838,144 @@ app.post('/api/seguranca/alertas/:id/resolver', async (req, res) => {
   if (USAR_SUPABASE) { try { await supabase.from('alertas_seguranca').update({ status: a.status, atendido_em: a.atendido_em, atendido_por: a.atendido_por }).eq('id', a.id); } catch (e) { console.error('Falha ao atender alerta:', e.message); } }
   else saveDB();
   res.json({ sucesso: true, alerta: a });
+});
+
+// ===== APROVACAO DE PRODUTO POR FILIAL + ORDEM DE TRANSPORTE =====
+// Regra: o produto nasce na matriz (estoque central). Cada filial precisa aprovar
+// com a matricula do administrador dela para poder vender/estoquear. A saida da
+// matriz para a filial acontece por ordem de transporte com recebimento na filial.
+function linhaEstoque(produto_id, unidade_id) {
+  return (DB.estoque || []).find(e => String(e.produto_id) === String(produto_id) && String(e.unidade_id) === String(unidade_id));
+}
+function garantirLinhaEstoque(produto, unidade_id) {
+  let est = linhaEstoque(produto.id, unidade_id);
+  if (!est) {
+    est = { id: nextId('estoque'), produto_id: produto.id, produto_nome: produto.nome, sku: produto.sku, qty: 0, valor_unitario: produto.custo || 0, unidade_id: Number(unidade_id), lote: 'LOTE-' + hoje(), data_validade: null };
+    DB.estoque = DB.estoque || [];
+    DB.estoque.push(est);
+  }
+  return est;
+}
+function aprovacaoDe(produto_id, unidade_id) {
+  return (DB.produto_aprovacoes || []).find(a => String(a.produto_id) === String(produto_id) && String(a.unidade_id) === String(unidade_id));
+}
+async function gravarAprovacao(registro) {
+  if (USAR_SUPABASE) {
+    try {
+      const { data, error } = await supabase.from('produto_aprovacoes').upsert(registro, { onConflict: 'produto_id,unidade_id' }).select();
+      if (error) console.error('Falha ao gravar aprovacao:', error.message);
+      if (data && data[0]) registro.id = data[0].id;
+    } catch (e) { console.error('Falha ao gravar aprovacao:', e.message); }
+  }
+  if (!USAR_SUPABASE) saveDB();
+  return registro;
+}
+app.get('/api/produtos/aprovacoes', (req, res) => {
+  const u = req.usuario || {};
+  const matriz = ehMatrizERP(u);
+  const unidadeAlvo = matriz ? (req.query.unidade_id || null) : u.unidade_id;
+  const produtos = (DB.produtos || []).filter(p => p.status !== 'INATIVO' && !p.arquivado);
+  const unidades = unidadeAlvo ? (DB.unidades || []).filter(x => String(x.id) === String(unidadeAlvo)) : (DB.unidades || []);
+  const linhas = [];
+  produtos.forEach(p => {
+    unidades.forEach(un => {
+      const a = aprovacaoDe(p.id, un.id);
+      linhas.push({
+        produto_id: p.id, produto_nome: p.nome, sku: p.sku,
+        unidade_id: un.id, unidade_nome: un.nome,
+        status: a ? a.status : 'PENDENTE', matricula: a ? a.matricula : null,
+        decidido_em: a ? a.decidido_em : null, observacao: a ? a.observacao : '',
+        estoque_matriz: Number((linhaEstoque(p.id, 1) || {}).qty || 0),
+        estoque_filial: Number((linhaEstoque(p.id, un.id) || {}).qty || 0)
+      });
+    });
+  });
+  res.json({ aprovacoes: linhas, matriz, unidade_id: unidadeAlvo || null });
+});
+app.post('/api/produtos/:id/aprovar', async (req, res) => {
+  const u = req.usuario || {};
+  const matriz = ehMatrizERP(u);
+  const decisao = String(req.body?.decisao || '').toUpperCase();
+  if (!['APROVAR', 'RECUSAR'].includes(decisao)) return res.status(400).json({ sucesso: false, erro: 'Informe APROVAR ou RECUSAR.' });
+  const unidadeId = matriz ? (req.body?.unidade_id || u.unidade_id) : u.unidade_id;
+  if (!matriz && String(req.body?.unidade_id || u.unidade_id) !== String(u.unidade_id)) {
+    return res.status(403).json({ sucesso: false, erro: 'Voce so aprova produtos da sua unidade.' });
+  }
+  if (!ehAdminERP(u)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador da unidade aprova.' });
+  const confirmacao = String(req.body?.matricula || '').trim();
+  if (confirmacao !== String(u.matricula || '')) return res.status(400).json({ sucesso: false, erro: 'Confirme com a sua matricula para aprovar.' });
+  const p = (DB.produtos || []).find(x => String(x.id) === String(req.params.id));
+  if (!p) return res.status(404).json({ sucesso: false, erro: 'Produto nao encontrado.' });
+  DB.produto_aprovacoes = DB.produto_aprovacoes || [];
+  let registro = aprovacaoDe(p.id, unidadeId);
+  if (!registro) { registro = { produto_id: p.id, unidade_id: Number(unidadeId) }; DB.produto_aprovacoes.push(registro); }
+  registro.status = decisao === 'APROVAR' ? 'APROVADO' : 'RECUSADO';
+  registro.matricula = u.matricula || '';
+  registro.nome = u.nome || '';
+  registro.observacao = String(req.body?.observacao || '').slice(0, 300);
+  registro.decidido_em = agora();
+  await gravarAprovacao(registro);
+  if (decisao === 'APROVAR') garantirLinhaEstoque(p, unidadeId);
+  res.json({ sucesso: true, aprovacao: registro });
+});
+app.get('/api/transporte/ordens', (req, res) => {
+  const u = req.usuario || {};
+  const matriz = ehMatrizERP(u);
+  const lista = (DB.ordens_transporte || []).slice()
+    .filter(o => matriz || String(o.unidade_destino) === String(u.unidade_id))
+    .sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)))
+    .map(o => ({ ...o, origem_nome: nomeUnidade(o.unidade_origem), destino_nome: nomeUnidade(o.unidade_destino) }));
+  res.json({ ordens: lista, matriz });
+});
+app.post('/api/transporte/ordens', async (req, res) => {
+  const u = req.usuario || {};
+  if (!ehMatrizERP(u)) return res.status(403).json({ sucesso: false, erro: 'Somente a matriz cria ordem de transporte.' });
+  const p = (DB.produtos || []).find(x => String(x.id) === String(req.body?.produto_id));
+  if (!p) return res.status(404).json({ sucesso: false, erro: 'Produto nao encontrado.' });
+  const destino = req.body?.unidade_destino;
+  if (!destino || String(destino) === '1') return res.status(400).json({ sucesso: false, erro: 'Escolha a filial de destino.' });
+  const qtd = Number(req.body?.quantidade || 0);
+  if (!(qtd > 0)) return res.status(400).json({ sucesso: false, erro: 'Informe a quantidade.' });
+  const aprov = aprovacaoDe(p.id, destino);
+  if (!aprov || aprov.status !== 'APROVADO') return res.status(409).json({ sucesso: false, erro: 'A filial precisa aprovar o produto antes do transporte.' });
+  const registro = { produto_id: p.id, produto_nome: p.nome, sku: p.sku, quantidade: qtd, unidade_origem: 1, unidade_destino: Number(destino), status: 'PENDENTE', criado_em: agora(), criado_por: u.matricula || '' };
+  DB.ordens_transporte = DB.ordens_transporte || [];
+  if (USAR_SUPABASE) {
+    try {
+      const { data, error } = await supabase.from('ordens_transporte').insert(registro).select();
+      if (error) console.error('Falha ao gravar ordem:', error.message);
+      registro.id = data && data[0] ? data[0].id : nextId('ordens_transporte');
+    } catch (e) { console.error('Falha ao gravar ordem:', e.message); registro.id = nextId('ordens_transporte'); }
+  } else { registro.id = nextId('ordens_transporte'); }
+  DB.ordens_transporte.push(registro);
+  if (!USAR_SUPABASE) saveDB();
+  res.json({ sucesso: true, ordem: registro });
+});
+app.post('/api/transporte/ordens/:id/receber', async (req, res) => {
+  const u = req.usuario || {};
+  const o = (DB.ordens_transporte || []).find(x => String(x.id) === String(req.params.id));
+  if (!o) return res.status(404).json({ sucesso: false, erro: 'Ordem nao encontrada.' });
+  if (!ehMatrizERP(u) && String(o.unidade_destino) !== String(u.unidade_id)) return res.status(403).json({ sucesso: false, erro: 'Essa ordem nao e da sua unidade.' });
+  if (o.status === 'RECEBIDA') return res.status(409).json({ sucesso: false, erro: 'Essa ordem ja foi recebida.' });
+  const p = (DB.produtos || []).find(x => String(x.id) === String(o.produto_id));
+  if (!p) return res.status(404).json({ sucesso: false, erro: 'Produto da ordem nao encontrado.' });
+  const qtd = Number(o.quantidade || 0);
+  const central = garantirLinhaEstoque(p, 1);
+  if (Number(central.qty || 0) < qtd) return res.status(409).json({ sucesso: false, erro: `Estoque da matriz insuficiente (tem ${central.qty || 0}, precisa ${qtd}).` });
+  central.qty = Number(central.qty || 0) - qtd;
+  const filial = garantirLinhaEstoque(p, o.unidade_destino);
+  filial.qty = Number(filial.qty || 0) + qtd;
+  o.status = 'RECEBIDA';
+  o.recebido_em = agora();
+  o.recebido_por = u.matricula || '';
+  if (USAR_SUPABASE) {
+    try {
+      await supabase.from('ordens_transporte').update({ status: o.status, recebido_em: o.recebido_em, recebido_por: o.recebido_por }).eq('id', o.id);
+      await supabase.from('estoque').upsert(central, { onConflict: 'id' });
+      await supabase.from('estoque').upsert(filial, { onConflict: 'id' });
+    } catch (e) { console.error('Falha ao receber ordem:', e.message); }
+  } else saveDB();
+  res.json({ sucesso: true, ordem: o, estoque_matriz: central.qty, estoque_filial: filial.qty });
 });
 
 // ===== PERFIS DE PERMISSÃO =====

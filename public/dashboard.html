@@ -214,6 +214,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
         <div class="menu-item active" data-view="dashboard" onclick="showView('dashboard')"><i data-lucide="activity"></i> Visão Geral</div>
         <div class="menu-item" data-view="controle-matriz" onclick="showView('controle-matriz')"><i data-lucide="key-round"></i> Controle Matriz</div>
         <div class="menu-item" data-view="seguranca" onclick="showView('seguranca')"><i data-lucide="shield-alert"></i> Segurança / Pânico</div>
+        <div class="menu-item" data-view="transporte" onclick="showView('transporte')"><i data-lucide="truck"></i> Transporte</div>
         <div class="menu-item" data-view="caixa" onclick="showView('caixa')"><i data-lucide="cash-register"></i> Caixa / PDV</div>
         <div class="menu-item" data-view="configuracao-pdv" onclick="showView('configuracao-pdv')"><i data-lucide="settings-2"></i> Configuração do PDV</div>
         <div class="menu-item" data-view="pdv-emergencial" onclick="showView('pdv-emergencial')"><i data-lucide="alert-triangle"></i> PDV Emergencial</div>
@@ -647,7 +648,7 @@ function showView(view){
     'documentos-rh': renderDocumentosRH, logistica: renderLogistica, checklists: renderChecklists, chamados: renderChamados, 'protocolo-entregas': renderProtocoloEntregas,
     'bot-config': renderBotConfig, gerente: renderGerente, 'ia-vendas': renderIAVendas,
     crm: renderCRM, boletos: renderBoletos, ifood: renderIfood, integracoes: renderIntegracoes, metas: renderMetas, 'meta-ia': renderMetaIA,'funcionarios_completo': renderFuncionariosCompleto,
-  'folha_pagamento': renderFolhaPagamento, 'treinamentos_viagens': renderTreinamentosViagens, 'crm_leads': renderCrmLeads, 'suporte_tecnico': renderSuporteTecnico, 'lgpd_aceite': renderLgpdAceite, seguranca: renderSeguranca
+  'folha_pagamento': renderFolhaPagamento, 'treinamentos_viagens': renderTreinamentosViagens, 'crm_leads': renderCrmLeads, 'suporte_tecnico': renderSuporteTecnico, 'lgpd_aceite': renderLgpdAceite, seguranca: renderSeguranca, transporte: renderTransporte
   };
   if(perfil&&view==='dashboard') renderDashboardPerfil();
   else (renderers[view] || renderDashboard)();
@@ -1495,6 +1496,11 @@ async function renderProdutos(){
   lucide.createIcons();
   const r = await apiGET('/api/produtos');
   window._produtosLista = (r.produtos || []).filter(p=>p.status!=='INATIVO' && !p.arquivado);
+  let _aprov = {};
+  try { const ap = await apiGET('/api/produtos/aprovacoes'); (ap.aprovacoes||[]).forEach(a=>{ _aprov[String(a.produto_id)] = a; }); } catch(e) {}
+  window._aprovacoesMapa = _aprov;
+  const _u = currentUser||{};
+  const _souAdminUnidade = ['admin','adm','administrador'].includes(String(_u.role||'').toLowerCase()) || Number(_u.nivel_permissao||0)>=6;
   document.getElementById('produtosTable').innerHTML = tabelaSimples(window._produtosLista, [
     {chave:'imagem',titulo:'Foto',render:d=>d.imagem?`<img src="${d.imagem}" alt="" style="width:44px;height:44px;object-fit:cover;border-radius:8px;border:1px solid var(--border)">`:'<span style="font-size:20px">🍖</span>'},
     {chave:'sku',titulo:'SKU'}, {chave:'nome',titulo:'Nome'},
@@ -1503,6 +1509,14 @@ async function renderProdutos(){
     {chave:'preco_venda',titulo:'Preço',render:d=>fmt(d.preco_venda)},
     {chave:'preco_por_kg',titulo:'Preço/kg',render:d=>d.preco_por_kg?fmt(d.preco_por_kg):'-'},
     {chave:'producao_propria',titulo:'Produção',render:d=>d.producao_propria?'<span class="badge ok">Própria</span>':'<span class="badge info">Terceiro</span>'},
+    {chave:'aprovacao',titulo:'Aprovação da unidade',render:d=>{
+      const a=(window._aprovacoesMapa||{})[String(d.id)];
+      const st=a?a.status:'PENDENTE';
+      const cor=st==='APROVADO'?'ok':(st==='RECUSADO'?'danger':'info');
+      const rotulo=st==='APROVADO'?'Aprovado':(st==='RECUSADO'?'Recusado':'Pendente');
+      const btn=(_souAdminUnidade && st!=='APROVADO')?` <button class="btn btn-sm btn-primary" onclick="aprovarProduto(${d.id})">Aprovar</button>`:'';
+      return `<span class="badge ${cor}">${rotulo}</span>${btn}`;
+    }},
     {chave:'status',titulo:'Status',render:d=>`<span class="badge ${d.status==='ATIVO'?'ok':'danger'}">${d.status||'-'}</span>`}
   ], d=>botoesCadastro('produtos',d.id,`<button class="btn btn-sm btn-secondary" title="Editar" onclick="modalProduto(${JSON.stringify(d).replace(/"/g,'&quot;')})"><i data-lucide="pencil"></i></button>`));
   lucide.createIcons();
@@ -1604,6 +1618,67 @@ async function confirmarProducao(){
   if(r.sucesso){ toast(r.mensagem); document.getElementById('resultadoSimulacao').innerHTML=''; }
   else toast(r.mensagem||r.erro||'Erro','error');
 }
+// ===== APROVACAO PELA FILIAL + TRANSPORTE =====
+async function aprovarProduto(id){
+  const mat = prompt('Confirme sua matrícula para aprovar este produto na sua unidade:');
+  if(!mat) return;
+  const r = await apiPOST('/api/produtos/'+id+'/aprovar', {decisao:'APROVAR', matricula:String(mat).trim()});
+  if(r && r.sucesso){ toast('Produto aprovado para a sua unidade.'); renderProdutos(); }
+  else toast((r&&r.erro)||'Não foi possível aprovar','error');
+}
+function ehMatrizPainel(){
+  const u=currentUser||{};
+  return String(u.unidade_tipo||'').toLowerCase()==='matriz' || Number(u.unidade_id)===1 || ['admin','adm','administrador'].includes(String(u.role||'').toLowerCase());
+}
+async function renderTransporte(){
+  const matriz = ehMatrizPainel();
+  document.getElementById('content').innerHTML = `<h1 class="page-title">Transporte</h1>
+    <p class="page-sub">Estoque fica na matriz; a filial recebe por ordem de transporte depois de aprovar o produto.</p>
+    ${matriz?'<div class="card"><div class="card-title">Nova ordem de transporte</div><div class="card-sub">A filial precisa ter aprovado o produto.</div><div id="trForm" style="margin-top:12px"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div></div>':''}
+    <div class="card" id="trLista"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
+  lucide.createIcons();
+  const [rp, ru, ro] = await Promise.all([apiGET('/api/produtos'), apiGET('/api/unidades'), apiGET('/api/transporte/ordens')]);
+  const produtos=(rp.produtos||[]).filter(p=>p.status!=='INATIVO');
+  const unidades=(ru.unidades||[]).filter(u=>String(u.id)!=='1');
+  if(matriz){
+    document.getElementById('trForm').innerHTML = `
+      <div class="form-grid">
+        <div class="form-group"><label>Produto</label><select id="trProduto">${produtos.map(p=>`<option value="${p.id}">${p.nome}</option>`).join('')}</select></div>
+        <div class="form-group"><label>Filial de destino</label><select id="trFilial">${unidades.map(u=>`<option value="${u.id}">${u.nome}</option>`).join('')}</select></div>
+        <div class="form-group"><label>Quantidade</label><input id="trQtd" type="number" step="0.1" min="0.1" value="1"></div>
+      </div>
+      <div class="form-actions"><button class="btn btn-primary" onclick="criarOrdemTransporte()"><i data-lucide="truck"></i> Criar ordem</button></div>`;
+    lucide.createIcons();
+  }
+  const ordens=ro.ordens||[];
+  const linhasT = ordens.length ? ordens.map(o=>`<tr style="border-bottom:1px solid var(--border)">
+      <td style="padding:10px 8px">${String(o.criado_em||'').slice(0,16).replace('T',' ')}</td>
+      <td style="padding:10px 8px"><b>${o.produto_nome||''}</b><br><small style="color:var(--muted)">${o.sku||''}</small></td>
+      <td style="padding:10px 8px">${o.origem_nome||'Matriz'} → ${o.destino_nome||('Unidade '+o.unidade_destino)}</td>
+      <td style="padding:10px 8px">${Number(o.quantidade||0)}</td>
+      <td style="padding:10px 8px"><span class="badge ${o.status==='RECEBIDA'?'ok':'info'}">${o.status==='RECEBIDA'?'Recebida':'Pendente'}</span></td>
+      <td style="padding:10px 8px;text-align:right">${o.status!=='RECEBIDA'?`<button class="btn btn-sm btn-primary" onclick="receberOrdem(${o.id})">Receber</button>`:(o.recebido_por?('por '+o.recebido_por):'')}</td></tr>`).join('')
+    : '<tr><td colspan="6" style="padding:16px;text-align:center;color:var(--muted)">Nenhuma ordem de transporte.</td></tr>';
+  document.getElementById('trLista').innerHTML = `<div class="card-title">Ordens de transporte</div>
+    <div class="card-sub">${matriz?'A matriz vê todas as ordens.':'Você vê as ordens destinadas à sua unidade.'}</div>
+    <div style="overflow-x:auto;margin-top:12px"><table style="width:100%;border-collapse:collapse;font-size:13px">
+    <thead><tr style="text-align:left;color:var(--muted);font-size:12px"><th style="padding:8px">Quando</th><th style="padding:8px">Produto</th><th style="padding:8px">Trajeto</th><th style="padding:8px">Qtd</th><th style="padding:8px">Status</th><th style="padding:8px"></th></tr></thead>
+    <tbody>${linhasT}</tbody></table></div>`;
+  lucide.createIcons();
+}
+async function criarOrdemTransporte(){
+  const corpo = { produto_id: document.getElementById('trProduto').value, unidade_destino: document.getElementById('trFilial').value, quantidade: document.getElementById('trQtd').value };
+  const r = await apiPOST('/api/transporte/ordens', corpo);
+  if(r && r.sucesso){ toast('Ordem de transporte criada.'); renderTransporte(); }
+  else toast((r&&r.erro)||'Não foi possível criar a ordem','error');
+}
+async function receberOrdem(id){
+  if(!confirm('Confirmar o recebimento desta ordem? O estoque passa da matriz para a sua unidade.')) return;
+  const r = await apiPOST('/api/transporte/ordens/'+id+'/receber', {});
+  if(r && r.sucesso){ toast('Recebido. Estoque da unidade atualizado.'); renderTransporte(); }
+  else toast((r&&r.erro)||'Não foi possível receber','error');
+}
+
 // ===== FOTO DO PRODUTO =====
 function produtoFotoSelecionada(input){
   const arq = input && input.files && input.files[0];

@@ -205,6 +205,8 @@ const POLITICA = {
   'senha': { ler: null, escrever: null },
   // Seguranca/panico: filial aciona o alerta, matriz atende (checado no handler).
   'seguranca': { ler: null, escrever: null },
+  // Aprovacao de produto pela filial e ordens de transporte matriz->filial.
+  'transporte': { ler: null, escrever: null },
   'gestao': { ler: null, escrever: null }
 };
 
