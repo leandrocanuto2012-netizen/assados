@@ -182,7 +182,7 @@ app.use(permissoes.middlewareApi({
 
 // ===== STORE - Supabase (se configurado) ou arquivo local =====
 let DB = {};
-const TABELAS = ['unidades','funcionarios','produtos','clientes','fidelidade','fornecedores','caixas','tesouraria','vendas','comandas','contas','notas_fiscais','autorizacoes','ponto','ferias','holerites','documentos_rh','remessas','patrimonio','imoveis','eventos','fichas_tecnicas','ordens_servico','estoque','mov_estoque','pdv_emergencial','log_bloqueio','log_caixa','mov_caixa','logistica','frota','checklists_exec','site_clientes','site_pedidos','site_acessos','bot_config','bot_regras','ia_pedidos','receitas','acertos','abonos','transferencias','bot_log','login_security','support_tickets','backup_settings','backup_runs','almoxarifado','endomarketing','treinamentos','avaliacoes_treinamento','agenda','post_its','integracoes_personalizadas','perfis_permissao','atendimento_conversas','atendimento_mensagens','atendimento_registros','atendimento_historico','bot_instancias','solicitacoes_senha','alertas_seguranca','produto_aprovacoes','ordens_transporte','ordens_producao','site_eventos','avaliacoes_produto'];
+const TABELAS = ['unidades','funcionarios','produtos','clientes','fidelidade','fornecedores','caixas','tesouraria','vendas','comandas','contas','notas_fiscais','autorizacoes','ponto','ferias','holerites','documentos_rh','remessas','patrimonio','imoveis','eventos','fichas_tecnicas','ordens_servico','estoque','mov_estoque','pdv_emergencial','log_bloqueio','log_caixa','mov_caixa','logistica','frota','checklists_exec','site_clientes','site_pedidos','site_acessos','bot_config','bot_regras','ia_pedidos','receitas','acertos','abonos','transferencias','bot_log','login_security','support_tickets','backup_settings','backup_runs','almoxarifado','endomarketing','treinamentos','avaliacoes_treinamento','agenda','post_its','integracoes_personalizadas','perfis_permissao','atendimento_conversas','atendimento_mensagens','atendimento_registros','atendimento_historico','bot_instancias','solicitacoes_senha','alertas_seguranca','produto_aprovacoes','ordens_transporte','ordens_producao','site_eventos','avaliacoes_produto','cte_emissoes'];
 let STATUS_BANCO = { tipo: USAR_SUPABASE ? 'supabase' : 'local', conectado: !USAR_SUPABASE, tabelas_com_erro: [] };
 let backupTimer = null;
 
@@ -850,6 +850,163 @@ app.post('/api/seguranca/alertas/:id/resolver', async (req, res) => {
 
 
 
+
+
+// ===== CT-e: CHAVE DE ACESSO, XML 4.00 E FILA DE EMISSAO =====
+// A transmissao real a SEFAZ depende de certificado digital A1 (e-CNPJ) e da
+// inscricao estadual habilitada. Sem isso o documento fica na fila como
+// PENDENTE_CERTIFICADO / PENDENTE_CONFIG, nunca como autorizado.
+function configFiscal() {
+  const registro = (DB.bot_config || []).find(x => x.nome === 'fiscal_config');
+  let base = {};
+  try { base = registro ? JSON.parse(registro.valor || '{}') : {}; } catch (e) { base = {}; }
+  return Object.assign({ uf: '', cuf: '', cnpj: '', ie: '', cidade: '', cMun: '', ambiente: 2, serie: 1, cfop: '5353', certificado: false }, base);
+}
+function dvMod11(chave43) {
+  let soma = 0, peso = 2;
+  for (let i = chave43.length - 1; i >= 0; i--) {
+    soma += Number(chave43[i]) * peso;
+    peso = peso === 9 ? 2 : peso + 1;
+  }
+  const resto = soma % 11;
+  const dv = 11 - resto;
+  return dv >= 10 ? 0 : dv;
+}
+function montarChaveCte(cfg, numero, serie, cNF) {
+  const aamm = String(new Date().toISOString().slice(2, 4)) + String(new Date().toISOString().slice(5, 7));
+  const cnpj = String(cfg.cnpj || '').replace(/\D/g, '').padStart(14, '0').slice(0, 14);
+  const cuf = String(cfg.cuf || '').padStart(2, '0').slice(0, 2);
+  const base = cuf + aamm + cnpj + '57' + String(serie).padStart(3, '0') + String(numero).padStart(9, '0') + '1' + String(cNF).padStart(8, '0');
+  return base + dvMod11(base);
+}
+function cteXml(o, cfg, numero, chave, protocolo) {
+  const p = (DB.produtos || []).find(x => String(x.id) === String(o.produto_id)) || {};
+  const emit = (DB.unidades || []).find(u => String(u.id) === String(o.unidade_origem)) || {};
+  const dest = (DB.unidades || []).find(u => String(u.id) === String(o.unidade_destino)) || {};
+  const qtd = Number(o.quantidade || 0);
+  const valorCarga = qtd * Number(p.custo || 0);
+  const frete = Number(o.custo_frete || 0);
+  const dh = String(o.recebido_em || o.criado_em || agora());
+  const L = [];
+  L.push('<?xml version="1.0" encoding="UTF-8"?>');
+  L.push('<CTe xmlns="http://www.portalfiscal.inf.br/cte">');
+  L.push('  <infCte versao="4.00" Id="CTe' + chave + '">');
+  L.push('    <ide>');
+  L.push('      <cUF>' + xmlEscape(cfg.cuf || '') + '</cUF>');
+  L.push('      <cCT>' + String(numero).padStart(8, '0') + '</cCT>');
+  L.push('      <CFOP>' + xmlEscape(cfg.cfop || '5353') + '</CFOP>');
+  L.push('      <natOp>PRESTACAO DE SERVICO DE TRANSPORTE</natOp>');
+  L.push('      <mod>57</mod><serie>' + Number(cfg.serie || 1) + '</serie><nCT>' + numero + '</nCT>');
+  L.push('      <dhEmi>' + xmlEscape(dh) + '</dhEmi><tpImp>1</tpImp><tpEmis>1</tpEmis>');
+  L.push('      <cDV>' + chave.slice(-1) + '</cDV><tpAmb>' + Number(cfg.ambiente || 2) + '</tpAmb>');
+  L.push('      <tpCTe>0</tpCTe><procEmi>0</procEmi><verProc>Assados 1.0</verProc>');
+  L.push('      <cMunEnv>' + xmlEscape(cfg.cMun || '') + '</cMunEnv><xMunEnv>' + xmlEscape(cfg.cidade || '') + '</xMunEnv><UFEnv>' + xmlEscape(cfg.uf || '') + '</UFEnv>');
+  L.push('      <modal>RODOVIARIO</modal><tpServ>0</tpServ>');
+  L.push('      <cMunIni>' + xmlEscape(cfg.cMun || '') + '</cMunIni><xMunIni>' + xmlEscape(cfg.cidade || '') + '</xMunIni><UFIni>' + xmlEscape(cfg.uf || '') + '</UFIni>');
+  L.push('      <cMunFim>' + xmlEscape(cfg.cMun || '') + '</cMunFim><xMunFim>' + xmlEscape(cfg.cidade || '') + '</xMunFim><UFFim>' + xmlEscape(cfg.uf || '') + '</UFFim>');
+  L.push('      <retira>1</retira><indIEToma>9</indIEToma><toma3><toma>3</toma></toma3>');
+  L.push('    </ide>');
+  L.push('    <emit><CNPJ>' + xmlEscape((cfg.cnpj || '').replace(/\D/g, '')) + '</CNPJ><IE>' + xmlEscape(cfg.ie || '') + '</IE><xNome>' + xmlEscape(emit.nome || '') + '</xNome>');
+  L.push('      <enderEmit><xLgr>' + xmlEscape(emit.endereco || 'NAO INFORMADO') + '</xLgr><nro>S/N</nro><xBairro>CENTRO</xBairro><cMun>' + xmlEscape(cfg.cMun || '') + '</cMun><xMun>' + xmlEscape(cfg.cidade || '') + '</xMun><UF>' + xmlEscape(cfg.uf || '') + '</UF><CEP>00000000</CEP></enderEmit></emit>');
+  L.push('    <rem><CNPJ>' + xmlEscape((cfg.cnpj || '').replace(/\D/g, '')) + '</CNPJ><IE>' + xmlEscape(cfg.ie || '') + '</IE><xNome>' + xmlEscape(emit.nome || '') + '</xNome>');
+  L.push('      <enderReme><xLgr>' + xmlEscape(emit.endereco || 'NAO INFORMADO') + '</xLgr><nro>S/N</nro><xBairro>CENTRO</xBairro><cMun>' + xmlEscape(cfg.cMun || '') + '</cMun><xMun>' + xmlEscape(cfg.cidade || '') + '</xMun><UF>' + xmlEscape(cfg.uf || '') + '</UF><CEP>00000000</CEP></enderReme></rem>');
+  L.push('    <dest><CNPJ>' + xmlEscape((dest.cnpj || cfg.cnpj || '').replace(/\D/g, '')) + '</CNPJ><IE>' + xmlEscape(dest.ie || '') + '</IE><xNome>' + xmlEscape(dest.nome || '') + '</xNome>');
+  L.push('      <enderDest><xLgr>' + xmlEscape(dest.endereco || 'NAO INFORMADO') + '</xLgr><nro>S/N</nro><xBairro>CENTRO</xBairro><cMun>' + xmlEscape(cfg.cMun || '') + '</cMun><xMun>' + xmlEscape(cfg.cidade || '') + '</xMun><UF>' + xmlEscape(cfg.uf || '') + '</UF><CEP>00000000</CEP></enderDest></dest>');
+  L.push('    <vPrest><vTPrest>' + frete.toFixed(2) + '</vTPrest><vRec>' + frete.toFixed(2) + '</vRec>');
+  L.push('      <Comp><xNome>FRETE PESO</xNome><vComp>' + frete.toFixed(2) + '</vComp></Comp></vPrest>');
+  L.push('    <imp><ICMS><ICMS00><CST>00</CST><vBC>0.00</vBC><pICMS>0.00</pICMS><vICMS>0.00</vICMS></ICMS00></ICMS>');
+  L.push('      <infAdFisco>DOCUMENTO DE TRANSPORTE ENTRE UNIDADES DA MESMA EMPRESA</infAdFisco></imp>');
+  L.push('    <infCTeNorm><infCarga><vCarga>' + valorCarga.toFixed(2) + '</vCarga><proPred>' + xmlEscape(p.nome || '') + '</proPred>');
+  L.push('      <infQ><cUnid>01</cUnid><tpMed>UNIDADE</tpMed><qCarga>' + qtd + '</qCarga></infQ></infCarga>');
+  L.push('      <infDoc><infOutros><tpDoc>99</tpDoc><descOutros>ORDEM DE TRANSPORTE INTERNA ' + xmlEscape(o.id) + '</descOutros><nDoc>' + xmlEscape(o.id) + '</nDoc><vDocFisc>' + valorCarga.toFixed(2) + '</vDocFisc></infOutros></infDoc>');
+  L.push('    </infCTeNorm>');
+  if (protocolo) L.push('    <infCteSupl><qrcode><![CDATA[' + protocolo + ']]></qrcode></infCteSupl>');
+  L.push('  </infCte>');
+  L.push('</CTe>');
+  return L.join('\n');
+}
+app.get('/api/fiscal/config', (req, res) => {
+  const cfg = configFiscal();
+  res.json({ config: Object.assign({}, cfg, { certificado: !!cfg.certificado }) });
+});
+app.post('/api/fiscal/config', (req, res) => {
+  if (!ehMatrizERP(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente a matriz configura o fiscal.' });
+  const atual = configFiscal();
+  const novo = Object.assign(atual, {
+    uf: String(req.body?.uf || atual.uf || '').toUpperCase().slice(0, 2),
+    cuf: String(req.body?.cuf || atual.cuf || '').slice(0, 2),
+    cnpj: String(req.body?.cnpj || atual.cnpj || '').replace(/\D/g, '').slice(0, 14),
+    ie: String(req.body?.ie || atual.ie || '').slice(0, 20),
+    cidade: String(req.body?.cidade || atual.cidade || '').slice(0, 60),
+    cMun: String(req.body?.cMun || atual.cMun || '').slice(0, 7),
+    ambiente: Number(req.body?.ambiente || atual.ambiente || 2) === 1 ? 1 : 2,
+    serie: Number(req.body?.serie || atual.serie || 1),
+    certificado: req.body?.certificado !== undefined ? !!req.body.certificado : atual.certificado
+  });
+  DB.bot_config = DB.bot_config || [];
+  let reg = DB.bot_config.find(x => x.nome === 'fiscal_config');
+  if (!reg) { reg = { id: nextId('bot_config'), nome: 'fiscal_config', valor: '{}' }; DB.bot_config.push(reg); }
+  reg.valor = JSON.stringify(novo);
+  saveDB();
+  res.json({ sucesso: true, config: novo });
+});
+app.get('/api/cte', (req, res) => {
+  const u = req.usuario || {};
+  const matriz = ehMatrizERP(u);
+  const lista = (DB.cte_emissoes || []).slice()
+    .filter(c => {
+      if (matriz) return true;
+      const o = (DB.ordens_transporte || []).find(x => String(x.id) === String(c.ordem_id));
+      return o && String(o.unidade_destino) === String(u.unidade_id);
+    })
+    .sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)))
+    .map(c => ({ id: c.id, ordem_id: c.ordem_id, numero: c.numero, serie: c.serie, chave: c.chave, status: c.status, ambiente: c.ambiente, criado_em: c.criado_em, mensagem: c.mensagem }));
+  res.json({ ctes: lista, matriz, configurado: !!(configFiscal().cnpj && configFiscal().uf) });
+});
+app.post('/api/cte/emitir', async (req, res) => {
+  const u = req.usuario || {};
+  if (!ehMatrizERP(u)) return res.status(403).json({ sucesso: false, erro: 'Somente a matriz emite o CT-e.' });
+  const o = (DB.ordens_transporte || []).find(x => String(x.id) === String(req.body?.ordem_id));
+  if (!o) return res.status(404).json({ sucesso: false, erro: 'Ordem de transporte nao encontrada.' });
+  if (o.status !== 'RECEBIDA') return res.status(409).json({ sucesso: false, erro: 'O CT-e e emitido depois do recebimento na filial.' });
+  const jaTem = (DB.cte_emissoes || []).find(c => String(c.ordem_id) === String(o.id) && c.status !== 'CANCELADO');
+  if (jaTem) return res.status(409).json({ sucesso: false, erro: 'Essa ordem ja tem CT-e emitido.', cte: jaTem });
+  const cfg = configFiscal();
+  DB.cte_emissoes = DB.cte_emissoes || [];
+  const numero = Number(req.body?.numero || (DB.cte_emissoes.reduce((m, c) => Math.max(m, Number(c.numero || 0)), 0) + 1));
+  const cNF = String(Math.floor(Math.random() * 99999999)).padStart(8, '0');
+  const chave = montarChaveCte(cfg, numero, cfg.serie || 1, cNF);
+  const faltando = [];
+  if (!cfg.cnpj) faltando.push('CNPJ');
+  if (!cfg.uf || !cfg.cuf || !cfg.cMun) faltando.push('UF/codigo IBGE');
+  if (!cfg.ie) faltando.push('inscricao estadual');
+  const status = faltando.length ? 'PENDENTE_CONFIG' : (cfg.certificado ? 'PENDENTE_TRANSMISSAO' : 'PENDENTE_CERTIFICADO');
+  const registro = {
+    ordem_id: o.id, numero, serie: Number(cfg.serie || 1), chave, status, ambiente: Number(cfg.ambiente || 2),
+    xml: cteXml(o, cfg, numero, chave, null), criado_em: agora(),
+    mensagem: faltando.length ? ('Falta configurar: ' + faltando.join(', ')) : (cfg.certificado ? 'Pronto para transmitir a SEFAZ.' : 'Falta o certificado digital A1 para transmitir a SEFAZ.')
+  };
+  if (USAR_SUPABASE) {
+    try {
+      const { data, error } = await supabase.from('cte_emissoes').insert({ ordem_id: registro.ordem_id, numero: registro.numero, serie: registro.serie, chave: registro.chave, status: registro.status, ambiente: registro.ambiente, xml: registro.xml, mensagem: registro.mensagem }).select();
+      if (error) console.error('Falha ao gravar CT-e:', error.message);
+      registro.id = data && data[0] ? data[0].id : nextId('cte_emissoes');
+    } catch (e) { console.error('Falha ao gravar CT-e:', e.message); registro.id = nextId('cte_emissoes'); }
+  } else { registro.id = nextId('cte_emissoes'); }
+  DB.cte_emissoes.push(registro);
+  if (!USAR_SUPABASE) saveDB();
+  res.json({ sucesso: true, cte: { id: registro.id, numero, chave, status, mensagem: registro.mensagem } });
+});
+app.get('/api/cte/:id/xml', (req, res) => {
+  const u = req.usuario || {};
+  const c = (DB.cte_emissoes || []).find(x => String(x.id) === String(req.params.id));
+  if (!c) return res.status(404).json({ sucesso: false, erro: 'CT-e nao encontrado.' });
+  const o = (DB.ordens_transporte || []).find(x => String(x.id) === String(c.ordem_id));
+  if (!ehMatrizERP(u) && (!o || String(o.unidade_destino) !== String(u.unidade_id))) return res.status(403).json({ sucesso: false, erro: 'CT-e de outra unidade.' });
+  res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="cte-' + c.chave + '.xml"');
+  res.send(c.xml || '');
+});
 
 // ===== AVALIACOES DE PRODUTO NO SITE =====
 app.get('/api/site/produto/:id/avaliacoes', (req, res) => {

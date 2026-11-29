@@ -1619,6 +1619,56 @@ async function confirmarProducao(){
   if(r.sucesso){ toast(r.mensagem); document.getElementById('resultadoSimulacao').innerHTML=''; }
   else toast(r.mensagem||r.erro||'Erro','error');
 }
+// ===== CT-e =====
+function ordensRecebidas(ordens){ return (ordens||[]).filter(o=>o.status==='RECEBIDA'); }
+async function renderCte(matriz, recebidas){
+  const area=document.getElementById('cteArea'); if(!area) return;
+  const [rc, rf] = await Promise.all([apiGET('/api/cte'), apiGET('/api/fiscal/config')]);
+  const cfg=(rf&&rf.config)||{};
+  const ctes=(rc&&rc.ctes)||[];
+  const linhas=ctes.length?ctes.map(c=>`<tr style="border-bottom:1px solid var(--border)">
+      <td style="padding:8px">${c.numero}</td>
+      <td style="padding:8px;font-family:monospace;font-size:11px">${c.chave||'-'}</td>
+      <td style="padding:8px"><span class="badge ${c.status==='AUTORIZADO'?'ok':'info'}">${c.status}</span></td>
+      <td style="padding:8px;text-align:right"><a class="btn btn-sm btn-secondary" href="/api/cte/${c.id}/xml" target="_blank" rel="noopener">XML</a></td></tr>`).join('')
+    : '<tr><td colspan="4" style="padding:14px;text-align:center;color:var(--muted)">Nenhum CT-e emitido.</td></tr>';
+  let html='';
+  if(matriz){
+    html+=`<div class="form-grid">
+      <div class="form-group"><label>UF</label><input id="fUf" maxlength="2" value="${cfg.uf||''}"></div>
+      <div class="form-group"><label>Código IBGE UF</label><input id="fCuf" value="${cfg.cuf||''}"></div>
+      <div class="form-group"><label>CNPJ</label><input id="fCnpj" value="${cfg.cnpj||''}"></div>
+      <div class="form-group"><label>Inscrição estadual</label><input id="fIe" value="${cfg.ie||''}"></div>
+      <div class="form-group"><label>Cidade</label><input id="fCidade" value="${cfg.cidade||''}"></div>
+      <div class="form-group"><label>Código IBGE município</label><input id="fCmun" value="${cfg.cMun||''}"></div>
+      <div class="form-group"><label>Ambiente</label><select id="fAmb"><option value="2"${Number(cfg.ambiente)===2?' selected':''}>Homologação</option><option value="1"${Number(cfg.ambiente)===1?' selected':''}>Produção</option></select></div>
+      <div class="form-group"><label>Série</label><input id="fSerie" type="number" value="${cfg.serie||1}"></div>
+    </div>
+    <div class="form-actions"><button class="btn btn-secondary" onclick="salvarConfigFiscal()"><i data-lucide="save"></i> Salvar configuração fiscal</button></div>`;
+    if(recebidas.length){
+      html+=`<div class="form-group" style="margin-top:10px"><label>Emitir CT-e de uma ordem recebida</label>
+        <select id="cteOrdem">${recebidas.map(o=>`<option value="${o.id}">#${o.id} · ${o.produto_nome} · ${o.quantidade} un · ${o.destino_nome||''}</option>`).join('')}</select></div>
+        <div class="form-actions"><button class="btn btn-primary" onclick="emitirCte()"><i data-lucide="file-text"></i> Emitir CT-e</button></div>`;
+    }
+  }
+  html+=`<div style="overflow-x:auto;margin-top:12px"><table style="width:100%;border-collapse:collapse;font-size:13px">
+    <thead><tr style="text-align:left;color:var(--muted);font-size:12px"><th style="padding:8px">Número</th><th style="padding:8px">Chave de acesso</th><th style="padding:8px">Status</th><th style="padding:8px"></th></tr></thead>
+    <tbody>${linhas}</tbody></table></div>`;
+  area.innerHTML=html;
+  lucide.createIcons();
+}
+async function salvarConfigFiscal(){
+  const corpo={ uf:document.getElementById('fUf').value, cuf:document.getElementById('fCuf').value, cnpj:document.getElementById('fCnpj').value, ie:document.getElementById('fIe').value, cidade:document.getElementById('fCidade').value, cMun:document.getElementById('fCmun').value, ambiente:document.getElementById('fAmb').value, serie:document.getElementById('fSerie').value };
+  const r=await apiPOST('/api/fiscal/config', corpo);
+  if(r&&r.sucesso){ toast('Configuração fiscal salva.'); renderTransporte(); } else toast((r&&r.erro)||'Não foi possível salvar','error');
+}
+async function emitirCte(){
+  const sel=document.getElementById('cteOrdem'); if(!sel) return;
+  const r=await apiPOST('/api/cte/emitir', {ordem_id:sel.value});
+  if(r&&r.sucesso){ toast('CT-e gerado: '+(r.cte&&r.cte.status||'ok')); renderTransporte(); }
+  else toast((r&&r.erro)||'Não foi possível emitir','error');
+}
+
 // ===== ACESSOS DO SITE =====
 async function renderSiteEventos(){
   const c=document.getElementById('content');
@@ -1658,6 +1708,10 @@ async function renderTransporte(){
   const matriz = ehMatrizPainel();
   document.getElementById('content').innerHTML = `<h1 class="page-title">Transporte</h1>
     <p class="page-sub">Estoque fica na matriz; a filial recebe por ordem de transporte depois de aprovar o produto.</p>
+    <div class="card"><div class="card-title">CT-e — transporte eletrônico</div>
+      <div class="card-sub">Chave de acesso de 44 dígitos e XML 4.00 por ordem recebida. A transmissão à SEFAZ exige certificado digital A1 e inscrição estadual habilitada.</div>
+      <div id="cteArea" style="margin-top:12px">Carregando...</div>
+    </div>
     <div class="card"><div class="card-title">Relatório de transferências</div>
       <div class="card-sub">XML de nota de transporte para conferência e manuseio. O frete de cada ordem entra no custo da filial.</div>
       <div id="trResumo" style="margin-top:10px;font-size:13px;color:var(--muted)">Carregando...</div>
@@ -1699,6 +1753,7 @@ async function renderTransporte(){
       el.innerHTML = `<b>${r.ordens}</b> ordem(ns) · <b>${r.quantidade}</b> item(ns) · produtos ${fmt(r.valor_produtos)} · frete ${fmt(r.frete)} · total ${fmt(r.total)}`;
     }
   } catch(e) {}
+  try { await renderCte(matriz, ordensRecebidas(ro.ordens||[])); } catch(e) {}
   const prodOrdens = (rprod && rprod.ordens) || [];
   const linhasP = prodOrdens.length ? prodOrdens.map(o=>`<tr style="border-bottom:1px solid var(--border)">
       <td style="padding:10px 8px">${String(o.criado_em||'').slice(0,16).replace('T',' ')}</td>
