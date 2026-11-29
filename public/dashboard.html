@@ -1496,6 +1496,7 @@ async function renderProdutos(){
   const r = await apiGET('/api/produtos');
   window._produtosLista = (r.produtos || []).filter(p=>p.status!=='INATIVO' && !p.arquivado);
   document.getElementById('produtosTable').innerHTML = tabelaSimples(window._produtosLista, [
+    {chave:'imagem',titulo:'Foto',render:d=>d.imagem?`<img src="${d.imagem}" alt="" style="width:44px;height:44px;object-fit:cover;border-radius:8px;border:1px solid var(--border)">`:'<span style="font-size:20px">🍖</span>'},
     {chave:'sku',titulo:'SKU'}, {chave:'nome',titulo:'Nome'},
     {chave:'categoria',titulo:'Categoria',render:d=>`<span class="badge cyan">${d.categoria||'-'}</span>`},
     {chave:'sabor',titulo:'Sabor'},
@@ -1603,6 +1604,40 @@ async function confirmarProducao(){
   if(r.sucesso){ toast(r.mensagem); document.getElementById('resultadoSimulacao').innerHTML=''; }
   else toast(r.mensagem||r.erro||'Erro','error');
 }
+// ===== FOTO DO PRODUTO =====
+function produtoFotoSelecionada(input){
+  const arq = input && input.files && input.files[0];
+  if(!arq) return;
+  if(!/^image\//.test(arq.type)){ alert('Escolha um arquivo de imagem (JPG, PNG).'); input.value=''; return; }
+  const leitor = new FileReader();
+  leitor.onload = function(){
+    const img = new Image();
+    img.onload = function(){
+      const max = 900;
+      let w = img.width, h = img.height;
+      if(w > max || h > max){ const esc = Math.min(max/w, max/h); w = Math.round(w*esc); h = Math.round(h*esc); }
+      const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+      cv.getContext('2d').drawImage(img, 0, 0, w, h);
+      window._produtoImagem = cv.toDataURL('image/jpeg', 0.82);
+      const pv = document.getElementById('pFotoPreview');
+      if(pv){ pv.src = window._produtoImagem; pv.style.display = 'block'; }
+      const st = document.getElementById('pFotoStatus');
+      if(st){ st.textContent = 'Foto pronta: ' + w + 'x' + h + ' (' + Math.round(window._produtoImagem.length/1024) + ' KB)'; }
+    };
+    img.onerror = function(){ alert('Não foi possível ler a imagem.'); };
+    img.src = leitor.result;
+  };
+  leitor.readAsDataURL(arq);
+}
+function produtoFotoRemover(){
+  window._produtoImagem = '';
+  const pv = document.getElementById('pFotoPreview');
+  if(pv){ pv.src = ''; pv.style.display = 'none'; }
+  const st = document.getElementById('pFotoStatus');
+  if(st){ st.textContent = 'Sem foto'; }
+  const inp = document.getElementById('pFoto');
+  if(inp){ inp.value = ''; }
+}
 function modalProduto(p){
   p = p || {};
   document.getElementById('modalContainer').innerHTML = `<div class="modal-overlay" onclick="if(event.target===this)this.remove()">
@@ -1617,10 +1652,26 @@ function modalProduto(p){
         <div class="form-group"><label>Custo</label><input id="pCusto" type="number" step="0.01"></div>
         <div class="form-group"><label>Estoque Mínimo</label><input id="pMin" type="number" step="0.1"></div>
         <div class="form-group"><label>Produção Própria?</label><select id="pProdProp"><option value="true">Sim</option><option value="false">Não</option></select></div>
+        <div class="form-group" style="grid-column:1/-1"><label>Foto do produto</label>
+          <div style="display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap">
+            <img id="pFotoPreview" alt="Foto do produto" style="width:104px;height:104px;object-fit:cover;border-radius:12px;border:1px solid var(--border);display:none">
+            <div style="flex:1;min-width:210px">
+              <input id="pFoto" type="file" accept="image/*" onchange="produtoFotoSelecionada(this)" style="width:100%;height:auto;padding:8px;background:#fff;border:1.5px solid var(--border);border-radius:10px">
+              <div id="pFotoStatus" style="font-size:12px;color:var(--muted);margin-top:6px">Sem foto</div>
+              <button type="button" class="btn btn-secondary" style="margin-top:8px;padding:6px 10px;font-size:12px" onclick="produtoFotoRemover()">Remover foto</button>
+            </div>
+          </div>
+        </div>
       </div>
       <div class="form-actions"><button class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Cancelar</button>
       <button class="btn btn-primary" onclick="salvarProduto(${p.id??'null'})"><i data-lucide="save"></i> Salvar</button></div></div></div>`;
   preencherFormulario({pNome:p.nome,pSku:p.sku,pCat:p.categoria||'Pães',pSabor:p.sabor,pPreco:p.preco_venda||0,pPrecoKg:p.preco_por_kg||0,pCusto:p.custo||0,pMin:p.estoque_minimo??20,pProdProp:String(p.producao_propria!==false)});
+  window._produtoImagem = p.imagem || '';
+  if(window._produtoImagem){
+    const _pv=document.getElementById('pFotoPreview'), _st=document.getElementById('pFotoStatus');
+    if(_pv){ _pv.src=window._produtoImagem; _pv.style.display='block'; }
+    if(_st){ _st.textContent='Foto atual do produto'; }
+  }
   lucide.createIcons();
 }
 async function salvarProduto(id){
@@ -1629,7 +1680,8 @@ async function salvarProduto(id){
     categoria:document.getElementById('pCat').value, sabor:document.getElementById('pSabor').value,
     preco_venda:document.getElementById('pPreco').value, preco_por_kg:document.getElementById('pPrecoKg').value,
     custo:document.getElementById('pCusto').value, estoque_minimo:document.getElementById('pMin').value,
-    producao_propria: document.getElementById('pProdProp').value==='true'});
+    producao_propria: document.getElementById('pProdProp').value==='true',
+    imagem: window._produtoImagem || ''});
   if(r.sucesso){ toast('Produto salvo!'); document.querySelector('.modal-overlay').remove(); renderProdutos(); }
   else toast(r.erro||'Erro','error');
 }
