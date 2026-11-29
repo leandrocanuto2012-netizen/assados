@@ -182,7 +182,7 @@ app.use(permissoes.middlewareApi({
 
 // ===== STORE - Supabase (se configurado) ou arquivo local =====
 let DB = {};
-const TABELAS = ['unidades','funcionarios','produtos','clientes','fidelidade','fornecedores','caixas','tesouraria','vendas','comandas','contas','notas_fiscais','autorizacoes','ponto','ferias','holerites','documentos_rh','remessas','patrimonio','imoveis','eventos','fichas_tecnicas','ordens_servico','estoque','mov_estoque','pdv_emergencial','log_bloqueio','log_caixa','mov_caixa','logistica','frota','checklists_exec','site_clientes','site_pedidos','site_acessos','bot_config','bot_regras','ia_pedidos','receitas','acertos','abonos','transferencias','bot_log','login_security','support_tickets','backup_settings','backup_runs','almoxarifado','endomarketing','treinamentos','avaliacoes_treinamento','agenda','post_its','integracoes_personalizadas','perfis_permissao','atendimento_conversas','atendimento_mensagens','atendimento_registros','atendimento_historico','bot_instancias','solicitacoes_senha'];
+const TABELAS = ['unidades','funcionarios','produtos','clientes','fidelidade','fornecedores','caixas','tesouraria','vendas','comandas','contas','notas_fiscais','autorizacoes','ponto','ferias','holerites','documentos_rh','remessas','patrimonio','imoveis','eventos','fichas_tecnicas','ordens_servico','estoque','mov_estoque','pdv_emergencial','log_bloqueio','log_caixa','mov_caixa','logistica','frota','checklists_exec','site_clientes','site_pedidos','site_acessos','bot_config','bot_regras','ia_pedidos','receitas','acertos','abonos','transferencias','bot_log','login_security','support_tickets','backup_settings','backup_runs','almoxarifado','endomarketing','treinamentos','avaliacoes_treinamento','agenda','post_its','integracoes_personalizadas','perfis_permissao','atendimento_conversas','atendimento_mensagens','atendimento_registros','atendimento_historico','bot_instancias','solicitacoes_senha','alertas_seguranca'];
 let STATUS_BANCO = { tipo: USAR_SUPABASE ? 'supabase' : 'local', conectado: !USAR_SUPABASE, tabelas_com_erro: [] };
 let backupTimer = null;
 
@@ -787,6 +787,57 @@ app.post('/api/senha/redefinir', async (req, res) => {
   if (USAR_SUPABASE) { try { await supabase.from('solicitacoes_senha').upsert(s, { onConflict: 'id' }); } catch (e) { console.error('Falha ao atualizar solicitacao:', e.message); } }
   else saveDB();
   res.json({ sucesso: true, mensagem: `Senha desbloqueada: voltou para ${temporaria}. O funcionario entra com ela e troca no primeiro acesso.`, matricula: f.matricula, senha_padrao: temporaria });
+});
+
+// ===== SEGURANCA / PANICO =====
+// Filial aciona, matriz atende. Filial so ve os alertas da propria unidade.
+function nomeUnidade(id) { const u = (DB.unidades || []).find(x => String(x.id) === String(id)); return u ? u.nome : ''; }
+function alertasOrdenados() {
+  return (DB.alertas_seguranca || []).slice().sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)));
+}
+app.get('/api/seguranca/alertas', (req, res) => {
+  const u = req.usuario || {};
+  const todas = ehMatrizERP(u);
+  const lista = alertasOrdenados().filter(a => todas || String(a.unidade_id || '') === String(u.unidade_id || ''));
+  res.json({ alertas: lista, abertos: lista.filter(a => a.status === 'ABERTO').length, matriz: todas });
+});
+app.post('/api/seguranca/panico', async (req, res) => {
+  const u = req.usuario || {};
+  const f = (DB.funcionarios || []).find(x => String(x.matricula) === String(u.matricula)) || u;
+  const registro = {
+    unidade_id: f.unidade_id || null,
+    unidade_nome: nomeUnidade(f.unidade_id),
+    funcionario_id: f.id || null,
+    funcionario_nome: f.nome || '',
+    matricula: f.matricula || '',
+    tipo: String(req.body?.tipo || 'PANICO').toUpperCase(),
+    mensagem: String(req.body?.mensagem || '').slice(0, 300),
+    status: 'ABERTO',
+    criado_em: agora()
+  };
+  DB.alertas_seguranca = DB.alertas_seguranca || [];
+  if (USAR_SUPABASE) {
+    try {
+      const { data, error } = await supabase.from('alertas_seguranca').insert(registro).select();
+      if (error) console.error('Falha ao gravar alerta:', error.message);
+      registro.id = data && data[0] ? data[0].id : nextId('alertas_seguranca');
+    } catch (e) { console.error('Falha ao gravar alerta:', e.message); registro.id = nextId('alertas_seguranca'); }
+  } else { registro.id = nextId('alertas_seguranca'); }
+  DB.alertas_seguranca.push(registro);
+  if (!USAR_SUPABASE) saveDB();
+  res.json({ sucesso: true, alerta: registro, mensagem: 'Alerta enviado para a matriz.' });
+});
+app.post('/api/seguranca/alertas/:id/resolver', async (req, res) => {
+  if (!ehMatrizERP(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente a matriz atende os alertas.' });
+  const a = (DB.alertas_seguranca || []).find(x => String(x.id) === String(req.params.id));
+  if (!a) return res.status(404).json({ sucesso: false, erro: 'Alerta nao encontrado.' });
+  if (a.status !== 'ABERTO') return res.status(409).json({ sucesso: false, erro: 'Esse alerta ja foi atendido.' });
+  a.status = 'ATENDIDO';
+  a.atendido_em = agora();
+  a.atendido_por = (req.usuario && req.usuario.matricula) || 'matriz';
+  if (USAR_SUPABASE) { try { await supabase.from('alertas_seguranca').update({ status: a.status, atendido_em: a.atendido_em, atendido_por: a.atendido_por }).eq('id', a.id); } catch (e) { console.error('Falha ao atender alerta:', e.message); } }
+  else saveDB();
+  res.json({ sucesso: true, alerta: a });
 });
 
 // ===== PERFIS DE PERMISSÃO =====

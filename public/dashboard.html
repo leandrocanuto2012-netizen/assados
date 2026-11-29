@@ -213,6 +213,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
       <div class="menu-items">
         <div class="menu-item active" data-view="dashboard" onclick="showView('dashboard')"><i data-lucide="activity"></i> Visão Geral</div>
         <div class="menu-item" data-view="controle-matriz" onclick="showView('controle-matriz')"><i data-lucide="key-round"></i> Controle Matriz</div>
+        <div class="menu-item" data-view="seguranca" onclick="showView('seguranca')"><i data-lucide="shield-alert"></i> Segurança / Pânico</div>
         <div class="menu-item" data-view="caixa" onclick="showView('caixa')"><i data-lucide="cash-register"></i> Caixa / PDV</div>
         <div class="menu-item" data-view="configuracao-pdv" onclick="showView('configuracao-pdv')"><i data-lucide="settings-2"></i> Configuração do PDV</div>
         <div class="menu-item" data-view="pdv-emergencial" onclick="showView('pdv-emergencial')"><i data-lucide="alert-triangle"></i> PDV Emergencial</div>
@@ -646,7 +647,7 @@ function showView(view){
     'documentos-rh': renderDocumentosRH, logistica: renderLogistica, checklists: renderChecklists, chamados: renderChamados, 'protocolo-entregas': renderProtocoloEntregas,
     'bot-config': renderBotConfig, gerente: renderGerente, 'ia-vendas': renderIAVendas,
     crm: renderCRM, boletos: renderBoletos, ifood: renderIfood, integracoes: renderIntegracoes, metas: renderMetas, 'meta-ia': renderMetaIA,'funcionarios_completo': renderFuncionariosCompleto,
-  'folha_pagamento': renderFolhaPagamento, 'treinamentos_viagens': renderTreinamentosViagens, 'crm_leads': renderCrmLeads, 'suporte_tecnico': renderSuporteTecnico, 'lgpd_aceite': renderLgpdAceite
+  'folha_pagamento': renderFolhaPagamento, 'treinamentos_viagens': renderTreinamentosViagens, 'crm_leads': renderCrmLeads, 'suporte_tecnico': renderSuporteTecnico, 'lgpd_aceite': renderLgpdAceite, seguranca: renderSeguranca
   };
   if(perfil&&view==='dashboard') renderDashboardPerfil();
   else (renderers[view] || renderDashboard)();
@@ -767,7 +768,85 @@ async function renderConsultasUsuario(){
   lucide.createIcons();
 }
 let calculadoraAtual='0',calculadoraAnterior=null,calculadoraOperador=null,calculadoraSubstituir=false;
+// ===== SEGURANCA / PANICO =====
+let segTimer=null, segUltimoAberto=0;
+function segMatriz(){
+  const u=currentUser||{};
+  return String(u.unidade_tipo||'').toLowerCase()==='matriz' || Number(u.unidade_id)===1 || ['admin','adm','administrador'].includes(String(u.role||'').toLowerCase());
+}
+function segApi(path,opts){
+  return fetch(path,Object.assign({credentials:'include',headers:{'Content-Type':'application/json'}},opts||{})).then(r=>r.json());
+}
+function segAlarme(){
+  try{
+    const C=window.AudioContext||window.webkitAudioContext; if(!C)return;
+    const ctx=new C(); const o=ctx.createOscillator(); const g=ctx.createGain();
+    o.type='square'; o.frequency.value=880; g.gain.value=.07; o.connect(g); g.connect(ctx.destination);
+    o.start(); setTimeout(()=>{try{o.stop();ctx.close();}catch(e){}},900);
+  }catch(e){}
+}
+function renderSeguranca(){
+  const matriz=segMatriz();
+  document.getElementById('content').innerHTML=`<h1 class="page-title">Segurança</h1>
+    <p class="page-sub">Botão de pânico da equipe com atendimento imediato pela matriz.</p>
+    <div id="segBanner"></div>
+    <div class="card" style="border-left:4px solid #dc2626;max-width:600px">
+      <div class="card-title">Botão de pânico</div>
+      <div class="card-sub">Use apenas em emergência. O alerta aparece na hora no painel da matriz.</div>
+      <button class="btn btn-primary" style="width:100%;height:66px;margin-top:14px;background:#dc2626;border-color:#dc2626;font-size:17px;font-weight:800;letter-spacing:.5px" onclick="segDisparar()">ACIONAR PÂNICO</button>
+      <div id="segStatus" style="margin-top:10px;font-size:13px;color:var(--muted)"></div>
+    </div>
+    <div id="segLista" style="margin-top:18px"></div>`;
+  lucide.createIcons();
+  segCarregar();
+  if(segTimer)clearInterval(segTimer);
+  segTimer=setInterval(()=>{ if(window.currentView==='seguranca') segCarregar(true); },15000);
+}
+function segDisparar(){
+  if(!confirm('Acionar o pânico agora? A matriz vai receber o alerta imediatamente.'))return;
+  const st=document.getElementById('segStatus'); if(st)st.textContent='Enviando alerta...';
+  segApi('/api/seguranca/panico',{method:'POST',body:JSON.stringify({tipo:'PANICO'})})
+    .then(j=>{ if(!j.sucesso)throw new Error(j.erro||'Falha ao enviar'); if(st)st.textContent='Alerta enviado. A matriz foi avisada.'; segCarregar(); })
+    .catch(e=>{ if(st)st.textContent=e.message; });
+}
+function segCarregar(silencioso){
+  return segApi('/api/seguranca/alertas').then(j=>{
+    if(!j||!j.alertas)return;
+    const matriz=!!j.matriz, lista=j.alertas||[], abertos=lista.filter(a=>a.status==='ABERTO');
+    if(matriz && abertos.length>segUltimoAberto) segAlarme();
+    segUltimoAberto=abertos.length;
+    const banner=document.getElementById('segBanner');
+    if(banner){
+      banner.innerHTML = abertos.length ? `<div style="background:#dc2626;color:#fff;padding:14px 18px;border-radius:12px;margin-bottom:16px;font-weight:800;display:flex;align-items:center;gap:10px"><i data-lucide="siren"></i> ${abertos.length} alerta(s) de pânico em aberto${matriz?'':' na sua unidade'}</div>` : '';
+    }
+    const alvo=document.getElementById('segLista'); if(!alvo)return;
+    const titulo = matriz ? 'Alertas da rede' : 'Alertas da sua unidade';
+    const linhas = lista.length ? lista.slice(0,40).map(a=>{
+      const aberto=a.status==='ABERTO';
+      const quando=String(a.criado_em||'').slice(0,16).replace('T',' ');
+      const acao = aberto&&matriz ? `<button class="btn btn-primary" style="padding:6px 12px;font-size:12px" onclick="segAtender(${a.id})">Atender</button>` : (a.atendido_por?('por '+a.atendido_por):'');
+      return `<tr style="border-bottom:1px solid var(--border)">
+        <td style="padding:10px 8px">${quando}</td>
+        <td style="padding:10px 8px"><b>${a.unidade_nome||('Unidade '+a.unidade_id)}</b><br><small style="color:var(--muted)">${a.funcionario_nome||''} ${a.matricula?'('+a.matricula+')':''}</small></td>
+        <td style="padding:10px 8px"><span style="padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700;background:${aberto?'#fee2e2':'#dcfce7'};color:${aberto?'#b91c1c':'#166534'}">${aberto?'EM ABERTO':'ATENDIDO'}</span></td>
+        <td style="padding:10px 8px;text-align:right">${acao}</td></tr>`;
+    }).join('') : '<tr><td colspan="4" style="padding:16px;text-align:center;color:var(--muted)">Nenhum alerta registrado.</td></tr>';
+    alvo.innerHTML=`<div class="card"><div class="card-title">${titulo}</div>
+      <div class="card-sub">${matriz?'A matriz vê todas as unidades.':'Você vê apenas os alertas da sua unidade.'}</div>
+      <div style="overflow-x:auto;margin-top:12px"><table style="width:100%;border-collapse:collapse;font-size:13px">
+      <thead><tr style="text-align:left;color:var(--muted);font-size:12px"><th style="padding:8px">Quando</th><th style="padding:8px">Origem</th><th style="padding:8px">Status</th><th style="padding:8px"></th></tr></thead>
+      <tbody>${linhas}</tbody></table></div></div>`;
+    lucide.createIcons();
+  }).catch(()=>{});
+}
+function segAtender(id){
+  segApi('/api/seguranca/alertas/'+id+'/resolver',{method:'POST',body:'{}'})
+    .then(j=>{ if(!j.sucesso)throw new Error(j.erro||'Falha ao atender'); segCarregar(); })
+    .catch(e=>alert(e.message));
+}
+
 function renderCalculadora(){
+
   document.getElementById('content').innerHTML=`<h1 class="page-title">Calculadora</h1><p class="page-sub">Cálculos rápidos para o caixa e a operação.</p>
     <div class="card" style="max-width:420px">
       <div id="calculadoraDisplay" role="status" aria-live="polite" style="padding:18px 14px;margin-bottom:12px;background:#f8fafc;border:1px solid var(--border);border-radius:8px;text-align:right;font-size:30px;font-weight:700;overflow:hidden">${calculadoraAtual}</div>

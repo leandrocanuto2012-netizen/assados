@@ -203,6 +203,8 @@ const POLITICA = {
   // Troca da propria senha e solicitacao de desbloqueio: qualquer sessao autenticada.
   // A listagem e a redefinicao checam administrador dentro do proprio handler.
   'senha': { ler: null, escrever: null },
+  // Seguranca/panico: filial aciona o alerta, matriz atende (checado no handler).
+  'seguranca': { ler: null, escrever: null },
   'gestao': { ler: null, escrever: null }
 };
 
