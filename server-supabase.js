@@ -1,4 +1,3 @@
-
 // =====================================================
 // ASSADOS ERP - BACKEND COM SUPABASE
 // Configure no Render (env vars):
@@ -26,6 +25,7 @@ const crypto = require('crypto');
 const { promisify } = require('util');
 const gzipAsync = promisify(zlib.gzip);
 const { createClient } = require('@supabase/supabase-js');
+const atendimento = require('./atendimento');
 let nodemailer, XLSX, docx;
 try { nodemailer = require('nodemailer'); } catch(e) { console.log('nodemailer não instalado - email desativado'); }
 try { XLSX = require('xlsx'); } catch(e) { console.log('xlsx não instalado - Excel desativado'); }
@@ -52,43 +52,105 @@ const supabase = USAR_SUPABASE ? createClient(SUPABASE_URL, SUPABASE_KEY, {
 }) : null;
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data.json');
 
+// CORS restrito: sem Origin (mesmo site) passa; com Origin, so os listados em CORS_ORIGENS.
 const ORIGENS_PERMITIDAS = (process.env.CORS_ORIGENS || '').split(',').map(o => o.trim()).filter(Boolean);
 app.use(cors({
   origin: (origin, cb) => {
-    // requisições do próprio site não enviam Origin e sempre passam
-    if (!origin || ORIGENS_PERMITIDAS.includes(origin)) return cb(null, true);
-    return cb(new Error('Origem não permitida'));
+    if (!origin || ORIGENS_PERMITIDAS.length === 0 || ORIGENS_PERMITIDAS.includes(origin)) return cb(null, true);
+    return cb(new Error('Origem nao permitida'));
   },
   credentials: true
 }));
 app.use(bodyParser.json({ limit: '12mb' }));
+// ===== SESSÕES (token aleatório, com expiração e revogação) =====
+// O token NUNCA é derivado do id do funcionário: é aleatório (32 bytes) e só
+// vale enquanto a sessão existir no servidor. Logout revoga de verdade.
+const SESSAO_TTL_MS = Math.max(15 * 60 * 1000, Math.min(7 * 24 * 60 * 60 * 1000, Number(process.env.SESSION_TTL_MINUTES || 480) * 60000));
+const SESSOES = new Map();
 
-// ===== PORTÃO DE LOGIN (lado servidor) =====
-// Páginas protegidas só são servidas com cookie de sessão válido.
-const PAGINAS_PROTEGIDAS = new Set(['/', '/dashboard', '/painel', '/dashboard.html', '/modulos-gestao.html']);
 function cookieSessao(req) {
-  const raw = String(req.headers.cookie || '');
+  const raw = String((req && req.headers && req.headers.cookie) || '');
   const m = raw.match(/(?:^|; )assados_session=([^;]*)/);
   return m ? decodeURIComponent(m[1]) : null;
 }
-app.use((req, res, next) => {
-  if (req.method !== 'GET' || !PAGINAS_PROTEGIDAS.has(req.path)) return next();
-  const tok = cookieSessao(req);
-  let valido = false;
-  if (tok) {
-    try { valido = !!usuarioPorToken({ headers: { authorization: 'Bearer ' + tok } }); } catch { valido = false; }
+function tokenDaRequisicao(req) {
+  const auth = String((req && req.headers && req.headers.authorization) || '');
+  const m = auth.match(/^Bearer\s+(\S+)$/i);
+  if (m && m[1]) return m[1].trim();
+  return cookieSessao(req);
+}
+function criarSessao(funcionario, req) {
+  const token = 'sess-' + crypto.randomBytes(32).toString('hex');
+  const agoraMs = Date.now();
+  SESSOES.set(token, {
+    funcionario_id: funcionario.id,
+    matricula: funcionario.matricula || null,
+    criada_em: new Date(agoraMs).toISOString(),
+    expira_em: agoraMs + SESSAO_TTL_MS,
+    ip: (req && req.ip) ? String(req.ip) : null
+  });
+  return token;
+}
+function revogarSessao(token) {
+  if (!token) return false;
+  return SESSOES.delete(String(token));
+}
+function sessaoValida(token) {
+  if (!token) return null;
+  const chave = String(token);
+  const sessao = SESSOES.get(chave);
+  if (!sessao) return null;
+  if (!Number.isFinite(sessao.expira_em) || sessao.expira_em <= Date.now()) {
+    SESSOES.delete(chave);
+    return null;
   }
-  if (!valido) return res.redirect(302, '/login.html');
-  next();
-});
-app.use((req, res, next) => {
-  if (req.path.startsWith('/data.json') || req.path.startsWith('/backups')) {
-    return res.status(404).send('Não encontrado');
+  return sessao;
+}
+const limpezaSessoes = setInterval(() => {
+  const agoraMs = Date.now();
+  for (const [chave, sessao] of SESSOES) {
+    if (!sessao || !Number.isFinite(sessao.expira_em) || sessao.expira_em <= agoraMs) SESSOES.delete(chave);
   }
-  next();
+}, 10 * 60 * 1000);
+if (typeof limpezaSessoes.unref === 'function') limpezaSessoes.unref();
+
+// ===== PORTÃO DE LOGIN (lado servidor) =====
+// Páginas protegidas só são servidas com cookie de sessão válido (sessão real,
+// registrada no servidor — não basta o formato antigo tok-<id>).
+const PAGINAS_PROTEGIDAS = new Set(['/', '/dashboard', '/painel', '/dashboard.html', '/public/dashboard.html', '/modulos-gestao.html', '/public/modulos-gestao.html']);
+function caminhoNormalizado(caminho) {
+  const limpo = String(caminho || '').toLowerCase().replace(/\\+/g, '/').replace(/\/{2,}/g, '/');
+  return limpo.length > 1 ? limpo.replace(/\/$/, '') : limpo;
+}
+app.use((req, res, next) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+  const alvo = caminhoNormalizado(req.path);
+  if (!PAGINAS_PROTEGIDAS.has(alvo)) return next();
+  if (!sessaoValida(cookieSessao(req))) return res.redirect(302, '/login.html');
+  if (alvo.startsWith('/public/')) return res.redirect(302, '/dashboard.html');
+  return next();
 });
-app.use(express.static(path.join(__dirname, 'public')));
-// fallback: se login.html estiver na raiz, serve também
+
+// ===== ARQUIVOS PÚBLICOS (lista fechada) =====
+// Nada da raiz do projeto é servido como estático: data.json, server-supabase.js,
+// package.json, .git, *.sql e afins ficam inacessíveis por HTTP.
+const ARQUIVO_SENSIVEL = /^\/(?:data\.json|server-supabase\.js|server_antes_seguranca\.js|gestao-router(?:\.original)?\.js|atendimento\.js|permissoes\.js|package(?:-lock)?\.json|node_modules(?:\/|$)|backups?(?:\/|$)|\.git(?:\/|$)|\.env[^/]*|\.gitignore|[^/]*\.sql|[^/]*\.log|[^/]*\.md|testes?(?:\/|$)|[^/]*\.test\.js)$/i;
+app.use((req, res, next) => {
+  if (ARQUIVO_SENSIVEL.test(req.path)) return res.status(404).type('text/plain').send('Não encontrado.');
+  return next();
+});
+
+// Loja pública (site.html) — arquivo explicitamente liberado da raiz.
+app.get(['/site.html', '/Site.html'], (req, res) => {
+  const p1 = path.join(__dirname, 'public', 'Site.html');
+  const p2 = path.join(__dirname, 'site.html');
+  if (fs.existsSync(p1)) return res.sendFile(p1);
+  if (fs.existsSync(p2)) return res.sendFile(p2);
+  return res.status(404).send('site.html não encontrado');
+});
+
+// Apenas a pasta public/ é estática (index desativado: o portão de login manda).
+app.use(express.static(path.join(__dirname, 'public'), { dotfiles: 'ignore', index: false }));
 
 // Rota explícita para garantir dashboard.html
 app.get('/login.html', (req, res) => {
@@ -107,9 +169,20 @@ app.get('/site', (req, res) => res.redirect('/site.html'));
 app.get('/painel', (req, res) => res.redirect('/dashboard.html'));
 app.get('/loja', (req, res) => res.redirect('/site.html'));
 
+// ===== AUTENTICAÇÃO DAS APIs =====
+// Toda rota /api exige sessão válida, exceto a lista pública de permissoes.js
+// (login, site, webhook do bot e o mínimo que a loja consome).
+const permissoes = require('./permissoes');
+const { ehAdminTotal, podeVerTodasFiliais } = permissoes;
+app.use(permissoes.middlewareApi({
+  obterUsuario: (req) => usuarioPorToken(req),
+  obterDB: () => DB,
+  agora
+}));
+
 // ===== STORE - Supabase (se configurado) ou arquivo local =====
 let DB = {};
-const TABELAS = ['unidades','funcionarios','produtos','clientes','fidelidade','fornecedores','caixas','tesouraria','vendas','comandas','contas','notas_fiscais','autorizacoes','ponto','ferias','holerites','documentos_rh','remessas','patrimonio','imoveis','eventos','fichas_tecnicas','ordens_servico','estoque','mov_estoque','pdv_emergencial','log_bloqueio','log_caixa','mov_caixa','logistica','frota','checklists_exec','site_clientes','site_pedidos','site_acessos','bot_config','bot_regras','ia_pedidos','receitas','acertos','abonos','transferencias','bot_log','login_security','support_tickets','backup_settings','backup_runs','almoxarifado','endomarketing','treinamentos','avaliacoes_treinamento','agenda','post_its','integracoes_personalizadas','perfis_permissao'];
+const TABELAS = ['unidades','funcionarios','produtos','clientes','fidelidade','fornecedores','caixas','tesouraria','vendas','comandas','contas','notas_fiscais','autorizacoes','ponto','ferias','holerites','documentos_rh','remessas','patrimonio','imoveis','eventos','fichas_tecnicas','ordens_servico','estoque','mov_estoque','pdv_emergencial','log_bloqueio','log_caixa','mov_caixa','logistica','frota','checklists_exec','site_clientes','site_pedidos','site_acessos','bot_config','bot_regras','ia_pedidos','receitas','acertos','abonos','transferencias','bot_log','login_security','support_tickets','backup_settings','backup_runs','almoxarifado','endomarketing','treinamentos','avaliacoes_treinamento','agenda','post_its','integracoes_personalizadas','perfis_permissao','atendimento_conversas','atendimento_mensagens','atendimento_registros','atendimento_historico','bot_instancias'];
 let STATUS_BANCO = { tipo: USAR_SUPABASE ? 'supabase' : 'local', conectado: !USAR_SUPABASE, tabelas_com_erro: [] };
 let backupTimer = null;
 
@@ -143,9 +216,11 @@ async function loadDB() {
   }
 }
 
-// ===== SAVE com fila por tabela =====
-const tabelasSujas = new Set();
 let salvando = false;
+// ===== SAVE com fila por tabela =====
+// Antes: se uma gravacao estivesse em andamento, a nova era DESCARTADA (perda de dados).
+// Agora: marca as tabelas sujas e reprocessa; so desiste quando todas falham.
+const tabelasSujas = new Set();
 
 function saveDB() {
   if (!USAR_SUPABASE) { fs.writeFileSync(DATA_FILE, JSON.stringify(DB, null, 2)); return; }
@@ -178,6 +253,29 @@ async function processarFilaSave() {
     salvando = false;
   }
 }
+
+// ===== ATENDIMENTO WHATSAPP -> ERP (somente registro; nenhum envio) =====
+async function persistirAtendimento(tabela, registro) {
+  if (!USAR_SUPABASE) { saveDB(); return; }
+  try {
+    const { error } = await supabase.from(tabela).upsert(registro, { onConflict: 'id' });
+    if (error) console.error(`Erro ao persistir ${tabela}:`, error.message);
+  } catch (e) { console.error(`Erro ao persistir ${tabela}:`, e.message); }
+}
+const atendimentoServico = atendimento.criarServicoAtendimento({
+  getDB: () => DB,
+  persistir: persistirAtendimento,
+  agora,
+  nextId,
+  // Pedido/encomenda do bot marcado ENTREGUE gera venda, baixa de estoque e
+  // caixa exatamente como o pedido do site (mesma funcao, mesma validacao).
+  aoEntregarPedido: (pedido) => {
+    const resultado = registrarVendaPedidoSite(pedido);
+    if (resultado && resultado.sucesso) saveDB();
+    return resultado;
+  }
+});
+
 // ===== BACKUP =====
 let backupEmAndamento = false;
 let ultimoBackup = null;
@@ -267,8 +365,8 @@ function setBackupSettings(payload = {}) {
     habilitado: Boolean(payload.habilitado ?? cfg.habilitado),
     destino: payload.destino || cfg.destino || 'local',
     intervalo_horas: Number(payload.intervalo_horas || cfg.intervalo_horas || 24),
-    atualizado_em: new Date(),
-    retencao: Number(payload.retencao || cfg.retencao || 7)
+    retencao: Number(payload.retencao || cfg.retencao || 7),
+    atualizado_em: agora()
   };
   DB.backup_settings = [{ ...dados, id: 1 }];
   saveDB();
@@ -295,15 +393,59 @@ function verificarSenha(hash, senha) {
   const actual = Buffer.from(senha);
   return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
 }
-function funcionarioERP(body){
-  const matricula = String(body?.usuario?.matricula || '');
-  const senha = String(body?.senha_usuario || '');
-  const funcionario = (DB.funcionarios || []).find(x => x.matricula === matricula && x.status !== 'INATIVO');
+// A senha de confirmação pode chegar no corpo (compatibilidade) ou no cabeçalho
+// X-Confirm-Password (forma usada pelo painel, que não envia segredos no JSON).
+function cabecalhoConfirmacao(entrada, nomes) {
+  if (!entrada || typeof entrada.get !== 'function') return '';
+  for (const nome of nomes) {
+    try {
+      const valor = entrada.get(nome);
+      if (valor) return String(valor);
+    } catch { /* cabeçalho ausente */ }
+  }
+  return '';
+}
+function dadosConfirmacao(entrada) {
+  const ehRequisicao = !!(entrada && typeof entrada === 'object' && entrada.body !== undefined && typeof entrada.get === 'function');
+  const body = (ehRequisicao ? entrada.body : entrada) || {};
+  const matricula = String(
+    body?.usuario?.matricula ||
+    body?.matricula ||
+    cabecalhoConfirmacao(entrada, ['x-usuario-matricula']) ||
+    (ehRequisicao && entrada.usuario ? entrada.usuario.matricula : '') ||
+    ''
+  ).trim();
+  const senha = String(
+    body?.senha_usuario ||
+    body?.senha ||
+    cabecalhoConfirmacao(entrada, ['x-confirm-password', 'x-admin-confirm-password', 'x-operator-confirm-password']) ||
+    ''
+  ).trim();
+  return { matricula, senha };
+}
+function funcionarioERP(entrada){
+  const { matricula, senha } = dadosConfirmacao(entrada);
+  if (!matricula || !senha) return null;
+  const funcionario = (DB.funcionarios || []).find(x => String(x.matricula) === matricula && x.status !== 'INATIVO');
   return funcionario && verificarSenha(funcionario.senha_hash, senha) ? funcionario : null;
 }
-function adminERP(body){
-  const funcionario = funcionarioERP(body);
-  return funcionario && (funcionario.role === 'admin' || funcionario.unidade_tipo === 'matriz') ? funcionario : null;
+function adminERP(entrada){
+  const funcionario = funcionarioERP(entrada);
+  if (!funcionario) return null;
+  const unidade = (DB.unidades || []).find(u => u.id === funcionario.unidade_id) || {};
+  const ehAdmin = ['admin', 'adm', 'administrador', 'administrador geral'].includes(String(funcionario.role || '').toLowerCase()) || Number(funcionario.nivel_permissao || 0) >= 6;
+  const ehMatriz = String(funcionario.unidade_tipo || unidade.tipo || '').toLowerCase() === 'matriz';
+  return (ehAdmin || ehMatriz) ? funcionario : null;
+}
+// Senha de administrador para ações pontuais (sangria, cancelamento de NF, etc.).
+function senhaAdministradorDe(req) {
+  const body = (req && req.body) || {};
+  return String(body.senha_adm || cabecalhoConfirmacao(req, ['x-admin-confirm-password', 'x-confirm-password']) || '').trim();
+}
+// Só administrador total (matriz/nível 6) pode criar ou promover administrador.
+function payloadDefineAdmin(body) {
+  const role = String(body?.role || '').toLowerCase();
+  return ['admin', 'adm', 'administrador', 'administrador geral'].includes(role) || Number(body?.nivel_permissao || 0) >= 6;
 }
 function segredoValido(recebido, esperado) {
   if (!esperado || !recebido) return false;
@@ -314,6 +456,14 @@ function segredoValido(recebido, esperado) {
 function fmt(v) { return 'R$ ' + Number(v || 0).toFixed(2).replace('.', ','); }
 function hoje() { return new Date().toISOString().slice(0, 10); }
 function agora() { return new Date().toISOString(); }
+// Data de encomenda: aceita somente AAAA-MM-DD existente no calendario.
+function dataISOValida(valor) {
+  const texto = String(valor == null ? '' : valor).trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(texto)) return null;
+  const data = new Date(texto + 'T00:00:00Z');
+  if (Number.isNaN(data.getTime())) return null;
+  return data.toISOString().slice(0, 10) === texto ? texto : null;
+}
 
 // ===== SEED INICIAL =====
 function seed() {
@@ -349,6 +499,8 @@ function seed() {
   DB.fichas_tecnicas = []; DB.ordens_servico = []; DB.estoque = []; DB.mov_estoque = [];
   DB.pdv_emergencial = []; DB.log_bloqueio = []; DB.log_caixa = []; DB.mov_caixa = [];
   DB.logistica = []; DB.frota = []; DB.checklists_exec = []; DB.pedidos_site = [];
+  DB.atendimento_conversas = []; DB.atendimento_mensagens = []; DB.atendimento_registros = []; DB.atendimento_historico = [];
+  DB.bot_instancias = [];
   DB.login_security = []; DB.support_tickets = []; DB.backup_runs = []; DB.backup_settings = [{ id: 1, habilitado: false, destino: 'local', intervalo_horas: 24, retencao: 7, atualizado_em: agora() }];
   DB.bot_config = [{ nome: 'nome_bot', valor: 'AssadosBot' }, { nome: 'saudacao', valor: 'Olá! Bem-vindo à Assados Nobre!' }];
   DB.bot_regras = [
@@ -509,11 +661,21 @@ async function loginSeguro(req, res) {
     try { await supabase.from('funcionarios').update({ senha_hash: f.senha_hash }).eq('id', f.id); } catch {}
   }
   const { senha_hash, ...usuario } = f;
-  // Retorna exatamente o que o dashboard.html espera
-  const token = 'tok-' + f.id;
-  res.cookie('assados_session', token, { httpOnly: true, sameSite: 'lax', maxAge: 7 * 24 * 60 * 60 * 1000 });
-  res.json({ sucesso: true, token, usuario, unidade: (DB.unidades || []).find(u => u.id === f.unidade_id) });
- }
+  // Token aleatório com expiração registrada no servidor (revogável no logout).
+  const token = criarSessao(f, req);
+  const seguro = req.secure || String(req.get('x-forwarded-proto') || '').toLowerCase() === 'https';
+  res.cookie('assados_session', token, { httpOnly: true, sameSite: 'lax', secure: seguro, path: '/', maxAge: SESSAO_TTL_MS });
+  res.json({
+    sucesso: true,
+    token,
+    expira_em: new Date(Date.now() + SESSAO_TTL_MS).toISOString(),
+    usuario,
+    unidade: (DB.unidades || []).find(u => u.id === f.unidade_id)
+  });
+}
+
+
+
 
 // ===== PERFIS DE PERMISSÃO =====
 function perfisPermissaoNormalize(lista){
@@ -691,8 +853,11 @@ app.post('/api/controle-sistema/abrir', (req, res) => {
 });
 app.post('/api/controle-sistema/fechar', (req, res) => {
   const { unidade_id, mensagem_aviso } = req.body;
+  // Fechar a rede inteira exige sessão de administrador e a unidade matriz explícita.
+  if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador da matriz pode fechar o sistema.' });
+  if (unidade_id === undefined || unidade_id === null || unidade_id === '') return res.status(400).json({ sucesso: false, erro: 'Informe a unidade matriz que está fechando o sistema.' });
   const unidade = (DB.unidades || []).find(u => u.id == unidade_id);
-  if (!unidade || !unidade.e_matriz) return res.json({ erro: 'Apenas Matriz pode fechar o sistema' });
+  if (!unidade || !unidade.e_matriz) return res.status(403).json({ sucesso: false, erro: 'Apenas Matriz pode fechar o sistema' });
   DB.controle_sistema = { ...DB.controle_sistema, matriz_aberta: false, status_geral: 'fechada', data_fechamento: agora(), fechada_por: req.body.funcionario_id || 1, mensagem_aviso: mensagem_aviso || 'Matriz fechada - aguarde reabertura', updated_at: agora() };
   saveDB();
   res.json({ sucesso: true, mensagem: 'Sistema fechado! Filiais bloqueadas.' });
@@ -743,34 +908,67 @@ app.get('/api/caixa/status-online', (req, res) => {
   res.json({ caixas_abertos: abertos, saldo_atual: saldo, autorizacoes_pendentes: autPend });
 });
 app.post('/api/caixa/abrir', verificarEstado, (req, res) => {
-  const tesAberta = (DB.tesouraria || []).some(t => t.status === 'aberta' && t.data === hoje());
+  // Unidade obrigatória e sempre a do usuário (salvo matriz/admin).
+  const unidadeId = Number(req.body.unidade_id || (req.usuario && req.usuario.unidade_id) || 0);
+  if (!Number.isFinite(unidadeId) || unidadeId <= 0) return res.status(400).json({ sucesso: false, erro: 'Informe a unidade do caixa.' });
+  if (!podeVerTodasFiliais(req.usuario) && Number(req.usuario.unidade_id) !== unidadeId) {
+    return res.status(403).json({ sucesso: false, erro: 'Você só pode abrir o caixa da sua unidade.' });
+  }
+  const tesAberta = (DB.tesouraria || []).some(t => t.status === 'aberta' && t.data === hoje() && (podeVerTodasFiliais(req.usuario) || Number(t.unidade_id || 1) === unidadeId));
   if (!tesAberta) return res.json({ erro: 'Tesouraria fechada! Abra a tesouraria primeiro.' });
-  const cx = (DB.caixas || [])[0];
+  DB.caixas = DB.caixas || [];
+  let cx = DB.caixas.find(c => Number(c.unidade_id) === unidadeId);
+  // Filial sem caixa cadastrado ganha o seu na primeira abertura (o seed so cria o da matriz).
+  if (!cx) {
+    cx = { id: nextId('caixas'), nome: 'Caixa Unidade ' + unidadeId, status: 'fechado', saldo_inicial: 0, saldo_atual: 0, unidade_id: unidadeId, ativo: true };
+    DB.caixas.push(cx);
+  }
   cx.status = 'aberto'; cx.saldo_inicial = req.body.fundo_inicial || 0; cx.saldo_atual = req.body.fundo_inicial || 0;
-  cx.aberta_por = req.body.funcionario_id || 1; cx.aberta_em = agora();
-  DB.log_caixa.push({ id: nextId('log_caixa'), evento: 'ABERTURA_CAIXA', matricula: req.body.matricula || '-', created_at: agora() });
+  cx.aberta_por = (req.usuario && req.usuario.id) || req.body.funcionario_id || 1; cx.aberta_em = agora();
+  DB.log_caixa.push({ id: nextId('log_caixa'), unidade_id: unidadeId, caixa_id: cx.id, evento: 'ABERTURA_CAIXA', matricula: (req.usuario && req.usuario.matricula) || req.body.matricula || '-', created_at: agora() });
   saveDB();
   res.json({ sucesso: true });
 });
 app.post('/api/caixa/fechar', verificarEstado, (req, res) => {
-  const cx = (DB.caixas || []).find(c => c.id == req.body.caixa_id) || (DB.caixas || [])[0];
-  cx.status = 'fechado'; cx.fechada_por = req.body.funcionario_id || 1; cx.fechada_em = agora();
-  DB.log_caixa.push({ id: nextId('log_caixa'), evento: 'FECHAMENTO_CAIXA', matricula: req.body.matricula || '-', created_at: agora() });
+  // Fecha o caixa da unidade informada (nunca "o primeiro da lista").
+  const unidadeId = Number(req.body.unidade_id || (req.usuario && req.usuario.unidade_id) || 0);
+  if (!podeVerTodasFiliais(req.usuario) && Number(req.usuario && req.usuario.unidade_id) !== unidadeId) {
+    return res.status(403).json({ sucesso: false, erro: 'Você só pode fechar o caixa da sua unidade.' });
+  }
+  const lista = DB.caixas || [];
+  let cx = null;
+  if (req.body.caixa_id !== undefined && req.body.caixa_id !== null && req.body.caixa_id !== '') cx = lista.find(c => String(c.id) === String(req.body.caixa_id)) || null;
+  if (!cx && unidadeId > 0) cx = lista.find(c => Number(c.unidade_id) === unidadeId && c.status === 'aberto') || lista.find(c => Number(c.unidade_id) === unidadeId) || null;
+  if (!cx) return res.status(404).json({ sucesso: false, erro: 'Nenhum caixa encontrado para a unidade informada.' });
+  if (!podeVerTodasFiliais(req.usuario) && Number(cx.unidade_id) !== Number(req.usuario.unidade_id)) {
+    return res.status(403).json({ sucesso: false, erro: 'Você só pode fechar o caixa da sua unidade.' });
+  }
+  cx.status = 'fechado'; cx.fechada_por = (req.usuario && req.usuario.id) || req.body.funcionario_id || 1; cx.fechada_em = agora();
+  DB.log_caixa.push({ id: nextId('log_caixa'), unidade_id: cx.unidade_id, caixa_id: cx.id, evento: 'FECHAMENTO_CAIXA', matricula: req.body.matricula || '-', created_at: agora() });
   saveDB();
-  res.json({ sucesso: true });
+  res.json({ sucesso: true, caixa_id: cx.id, unidade_id: cx.unidade_id });
 });
 app.post('/api/caixa/movimento', verificarEstado, (req, res) => {
   const { tipo, valor, descricao } = req.body;
-  const cx = (DB.caixas || []).find(c => c.status === 'aberto');
-  if (!cx) return res.json({ erro: 'Nenhum caixa aberto' });
+  // Movimento no caixa da unidade informada (nao no primeiro caixa aberto da lista).
+  const unidadeId = Number(req.body.unidade_id || (req.usuario && req.usuario.unidade_id) || 0);
+  if (!podeVerTodasFiliais(req.usuario) && Number(req.usuario && req.usuario.unidade_id) !== unidadeId) {
+    return res.status(403).json({ sucesso: false, erro: 'Você só pode movimentar o caixa da sua unidade.' });
+  }
+  const lista = DB.caixas || [];
+  let cx = null;
+  if (req.body.caixa_id !== undefined && req.body.caixa_id !== null && req.body.caixa_id !== '') cx = lista.find(c => String(c.id) === String(req.body.caixa_id)) || null;
+  if (!cx && unidadeId > 0) cx = lista.find(c => c.status === 'aberto' && Number(c.unidade_id) === unidadeId) || null;
+  if (!cx && unidadeId <= 0) cx = lista.find(c => c.status === 'aberto') || null;
+  if (!cx) return res.status(404).json({ sucesso: false, erro: 'Nenhum caixa aberto para a unidade informada.' });
   const precisaAut = ['REMESSA', 'RECOLHIMENTO', 'SANGRIA'].includes(tipo);
-  if (precisaAut && !req.body.senha_adm) {
+  if (precisaAut && !senhaAdministradorDe(req)) {
     const aut = { id: nextId('autorizacoes'), codigo: 'AUT-' + Date.now(), tipo_acao: tipo.toLowerCase(), solicitante_id: req.body.funcionario_id || 2, dados_acao: { valor, descricao }, status: 'pendente', data_solicitacao: agora() };
     DB.autorizacoes.push(aut); saveDB();
     return res.json({ autorizacao_pendente: true, autorizacao_id: aut.id });
   }
   cx.saldo_atual = Number(cx.saldo_atual) + (['ENTRADA', 'SUPRIMENTO'].includes(tipo) ? Number(valor) : -Number(valor));
-  DB.mov_caixa.push({ id: nextId('mov_caixa'), tipo, valor, descricao, origem: 'caixa', created_at: agora(), responsavel: req.body.matricula || '-' });
+  DB.mov_caixa.push({ id: nextId('mov_caixa'), unidade_id: cx.unidade_id, caixa_id: cx.id, tipo, valor, descricao, origem: 'caixa', created_at: agora(), responsavel: (req.usuario && req.usuario.matricula) || req.body.matricula || '-' });
   saveDB();
   res.json({ sucesso: true });
 });
@@ -817,7 +1015,11 @@ app.get('/api/venda/cupom', (req, res) => {
 app.get('/api/vendas', (req, res) => res.json({ vendas: (DB.vendas || []).slice(-100).reverse() }));
 
 // ===== PRODUTOS =====
-app.get('/api/produtos', (req, res) => res.json({ produtos: DB.produtos || [] }));
+app.get('/api/produtos', (req, res) => {
+  // Sem sessao (loja publica) devolve so os campos publicos; com sessao devolve tudo.
+  if (!req.usuario) return res.json({ produtos: (DB.produtos || []).filter(p => p.status === 'ATIVO' && p.categoria !== 'Insumos').map(produtoPublico) });
+  res.json({ produtos: DB.produtos || [] });
+});
 app.post('/api/produtos/salvar', (req, res) => {
   const { id } = req.body;
   if (id) {
@@ -901,7 +1103,15 @@ app.post('/api/fornecedores/salvar', (req, res) => { DB.fornecedores.push({ id: 
 
 // ===== FUNCIONÁRIOS =====
 app.get('/api/funcionarios', (req, res) => res.json({ funcionarios: (DB.funcionarios || []).map(({ senha_hash, ultimas_senhas, ...f }) => ({ ...f, unidade_nome: ((DB.unidades || []).find(u => u.id === f.unidade_id) || {}).nome })) }));
-app.post('/api/funcionarios/salvar', (req, res) => { DB.funcionarios.push({ id: nextId('funcionarios'), ...req.body, status: 'ATIVO', data_admissao: hoje() }); saveDB(); res.json({ sucesso: true }); });
+app.post('/api/funcionarios/salvar', (req, res) => {
+  // Criar/promover administrador só com sessão de administrador (matriz ou nível 6).
+  if (payloadDefineAdmin(req.body) && !ehAdminTotal(req.usuario)) {
+    return res.status(403).json({ sucesso: false, erro: 'Somente um administrador pode criar ou alterar funcionário administrador.' });
+  }
+  DB.funcionarios.push({ id: nextId('funcionarios'), ...req.body, status: 'ATIVO', data_admissao: hoje() });
+  saveDB();
+  res.json({ sucesso: true });
+});
 
 // ===== PATRIMÔNIO =====
 app.get('/api/patrimonio', (req, res) => res.json({ bens: (DB.patrimonio || []).map(p => ({ ...p, unidade_nome: ((DB.unidades || []).find(u => u.id === p.localizacao_unidade_id) || {}).nome })) }));
@@ -985,11 +1195,11 @@ app.get('/api/comandas/qr/:id', (req, res) => { const cmd = (DB.comandas || []).
 
 // ===== PEDIDOS SITE / IFOOD =====
 app.post('/api/site/pedidos/listar', (req, res) => {
-  if (!adminERP(req.body)) return res.status(403).json({ erro: 'Confirme sua senha de administrador para consultar pedidos.' });
+  if (!adminERP(req)) return res.status(403).json({ erro: 'Confirme sua senha de administrador para consultar pedidos.' });
   res.json({ pedidos: DB.pedidos_site || [] });
 });
 app.post('/api/site/pedido/status', (req, res) => {
-  if (!adminERP(req.body)) return res.status(403).json({ sucesso: false, erro: 'Confirme sua senha de administrador para alterar o pedido.' });
+  if (!adminERP(req)) return res.status(403).json({ sucesso: false, erro: 'Confirme sua senha de administrador para alterar o pedido.' });
   const p = (DB.pedidos_site || []).find(x => x.id == req.body.pedido_id);
   if (!p) return res.status(404).json({ sucesso: false, erro: 'Pedido não encontrado.' });
   const status = String(req.body.status || '');
@@ -1065,8 +1275,14 @@ app.get('/api/tesouraria/status', (req, res) => {
   res.json({ tesouraria_aberta: aberta, saldo_atual: tes ? tes.saldo_atual : 0, caixas_abertos: caixasAbertos, movimentos: movs });
 });
 app.post('/api/tesouraria/abrir', (req, res) => {
-  if ((DB.tesouraria || []).some(t => t.data === hoje() && t.status === 'aberta')) return res.json({ erro: 'Tesouraria já aberta hoje' });
-  DB.tesouraria.push({ id: nextId('tesouraria'), data: hoje(), status: 'aberta', saldo_inicial: 0, saldo_atual: 0, aberta_por: req.body.funcionario_id || 1, aberta_em: agora(), unidade_id: req.body.unidade_id || 1 });
+  // Unidade obrigatória e sempre a do usuário (salvo matriz/admin).
+  const unidadeId = Number(req.body.unidade_id || (req.usuario && req.usuario.unidade_id) || 0);
+  if (!Number.isFinite(unidadeId) || unidadeId <= 0) return res.status(400).json({ sucesso: false, erro: 'Informe a unidade da tesouraria.' });
+  if (!podeVerTodasFiliais(req.usuario) && Number(req.usuario.unidade_id) !== unidadeId) {
+    return res.status(403).json({ sucesso: false, erro: 'Você só pode abrir a tesouraria da sua unidade.' });
+  }
+  if ((DB.tesouraria || []).some(t => t.data === hoje() && t.status === 'aberta' && Number(t.unidade_id || 1) === unidadeId)) return res.json({ erro: 'Tesouraria já aberta hoje' });
+  DB.tesouraria.push({ id: nextId('tesouraria'), data: hoje(), status: 'aberta', saldo_inicial: 0, saldo_atual: 0, aberta_por: (req.usuario && req.usuario.id) || req.body.funcionario_id || 1, aberta_em: agora(), unidade_id: unidadeId });
   saveDB();
   res.json({ sucesso: true });
 });
@@ -1243,47 +1459,134 @@ app.post('/api/bot/regras/excluir', (req, res) => { DB.bot_regras = (DB.bot_regr
 // Endpoint principal do bot - usado pelo WhatsApp (webhook) e pelo site/celular
 function responderBot(mensagem) {
   const msg = (mensagem || '').toLowerCase();
-  const regra = (DB.bot_regras || []).find(r => r.palavras_chave.split('|').some(kw => msg.includes(kw.trim().toLowerCase())));
+  const regra = (DB.bot_regras || []).find(r => String(r.palavras_chave || '').split('|').some(kw => kw.trim() && msg.includes(kw.trim().toLowerCase())));
   if (regra) return regra.resposta;
   const nomeBot = ((DB.bot_config || []).find(c => c.nome === 'nome_bot') || {}).valor || 'Bot';
   return `Olá! Eu sou o ${nomeBot}. Posso te ajudar com: produtos e preços, pães, bolos, assados, encomendas/festas, delivery/iFood e horários. O que deseja?`;
 }
 app.post('/api/bot/responder', (req, res) => res.json({ resposta: responderBot(req.body.mensagem) }));
-// Webhook do WhatsApp (ex: Evolution API / Z-API / Twilio) - recebe mensagem do celular e responde
-app.post('/api/bot/webhook', (req, res) => {
-  const msg = req.body.message || req.body.text || req.body.body || '';
-  const remetente = req.body.from || req.body.remetente || 'celular';
-  const resposta = responderBot(msg);
-  // Aqui você integra com a API do WhatsApp (Evolution/Z-API/Twilio) para enviar a resposta
-  DB.bot_log = DB.bot_log || [];
-  DB.bot_log.push({ id: nextId('bot_log'), remetente, mensagem: msg, resposta, data: agora() });
-  saveDB();
-  res.json({ resposta, remetente });
+// Webhook do WhatsApp (Evolution API / Z-API / Twilio ou formato legado).
+// SOMENTE registra o atendimento no ERP. Nenhuma mensagem é enviada ao cliente por este endpoint.
+app.post('/api/bot/webhook', async (req, res) => {
+  const tokenEsperado = process.env.WHATSAPP_WEBHOOK_TOKEN || process.env.ATENDIMENTO_WEBHOOK_TOKEN || '';
+  if (tokenEsperado) {
+    const recebido = req.get('x-webhook-token') || req.get('apikey') || req.query.token || '';
+    if (!segredoValido(recebido, tokenEsperado)) {
+      return res.status(401).json({ sucesso: false, erro: 'Token do webhook inválido.' });
+    }
+  }
+  const entrada = atendimento.normalizarPayloadWebhook(req.body || {});
+  if (entrada.ignorar) {
+    return res.json({ sucesso: true, recebido: false, motivo: entrada.motivo, enviado: false });
+  }
+  const unidadeId = atendimento.resolverUnidadePorInstancia({ db: DB, instancia: entrada.instancia, fallback: 1 });
+  if (!unidadeId) {
+    return res.status(422).json({ sucesso: false, erro: 'Instância do WhatsApp sem unidade vinculada.' });
+  }
+  try {
+    const resultado = await atendimentoServico.registrarEntrada({
+      unidade_id: unidadeId,
+      canal: 'whatsapp',
+      instancia: entrada.instancia,
+      contato: entrada.contato,
+      nome_contato: entrada.nome_contato,
+      mensagem: entrada.mensagem,
+      tipo: entrada.tipo,
+      external_message_id: entrada.external_message_id,
+      payload: entrada.payload,
+      origem: 'whatsapp'
+    });
+    const resposta = responderBot(entrada.mensagem);
+    DB.bot_log = DB.bot_log || [];
+    DB.bot_log.push({
+      id: nextId('bot_log'), remetente: entrada.contato, mensagem: entrada.mensagem, resposta,
+      categoria: resultado.registro ? resultado.registro.categoria : 'outro',
+      registro_id: resultado.registro ? resultado.registro.id : null,
+      provedor: entrada.provedor, enviado: false, data: agora()
+    });
+    saveDB();
+    return res.json({
+      sucesso: true,
+      recebido: !resultado.duplicada,
+      duplicada: !!resultado.duplicada,
+      enviado: false,
+      categoria: resultado.registro ? resultado.registro.categoria : 'outro',
+      registro_id: resultado.registro ? resultado.registro.id : null,
+      protocolo: resultado.registro ? resultado.registro.protocolo : null,
+      unidade_id: unidadeId,
+      resposta
+    });
+  } catch (e) {
+    if (e && e.name === 'ErroAtendimento') {
+      return res.status(e.status || 400).json({ sucesso: false, erro: e.message, codigo: e.codigo });
+    }
+    console.error('Erro no webhook de atendimento:', e.message);
+    return res.status(500).json({ sucesso: false, erro: 'Falha ao registrar o atendimento.' });
+  }
 });
 app.get('/api/bot/log', (req, res) => res.json({ log: (DB.bot_log || []).slice(-50).reverse() }));
 
-// Status do bot/WhatsApp (usado pelo dashboard)
+// Status do bot/WhatsApp (usado pelo dashboard). O envio permanece desativado por escopo.
 app.get('/api/bot/status', (req, res) => {
   const provider = process.env.WHATSAPP_PROVIDER || '';
   const apiKey = process.env.WHATSAPP_API_KEY || process.env.EVOLUTION_API_KEY || process.env.ZAPI_TOKEN || '';
   const falta = [];
   if (!provider) falta.push('WHATSAPP_PROVIDER');
   if (!apiKey) falta.push('WHATSAPP_API_KEY');
-  res.json({ configurado: !!(provider && apiKey), provider: provider || null, falta });
+  res.json({
+    configurado: !!(provider && apiKey),
+    provider: provider || null,
+    falta,
+    envio_whatsapp: false,
+    modo: 'registro_somente',
+    atendimento: { webhook_token_configurado: !!(process.env.WHATSAPP_WEBHOOK_TOKEN || process.env.ATENDIMENTO_WEBHOOK_TOKEN) }
+  });
 });
-// Chat de teste do bot (usado pelo dashboard) - mesmo motor do webhook, com log
-app.post('/api/bot/chat', (req, res) => {
+// Chat do painel: registra o atendimento no ERP e NUNCA envia pelo WhatsApp.
+app.post('/api/bot/chat', async (req, res) => {
   const msg = req.body.mensagem || req.body.message || req.body.text || '';
   const numero = req.body.numero || req.body.from || 'painel';
   const resposta = responderBot(msg);
+  const sessao = usuarioPorToken(req);
+  let registroId = null;
+  try {
+    const unidadeId = sessao ? Number(sessao.unidade_id) : atendimento.resolverUnidadePorInstancia({ db: DB, fallback: 1 });
+    if (numero && numero !== 'painel' && unidadeId) {
+      const resultado = await atendimentoServico.registrarEntrada({
+        unidade_id: unidadeId,
+        canal: 'whatsapp',
+        contato: numero,
+        nome_contato: sessao ? sessao.nome : 'Painel',
+        mensagem: msg,
+        tipo: 'texto',
+        origem: 'painel',
+        criado_por: sessao ? (sessao.matricula || sessao.id) : 'painel'
+      });
+      registroId = resultado.registro ? resultado.registro.id : null;
+    }
+  } catch (e) { console.error('Erro ao registrar chat do painel no atendimento:', e.message); }
   DB.bot_log = DB.bot_log || [];
-  DB.bot_log.push({ id: nextId('bot_log'), remetente: numero, mensagem: msg, resposta, origem: 'painel', data: agora() });
+  DB.bot_log.push({ id: nextId('bot_log'), remetente: numero, mensagem: msg, resposta, origem: 'painel', enviado: false, data: agora() });
   saveDB();
-  const provider = process.env.WHATSAPP_PROVIDER || '';
-  const apiKey = process.env.WHATSAPP_API_KEY || process.env.EVOLUTION_API_KEY || process.env.ZAPI_TOKEN || '';
-  const enviado = !!(numero && numero !== 'painel' && provider && apiKey);
-  res.json({ resposta, enviado, motivo: enviado ? null : (numero ? 'WhatsApp não configurado (WHATSAPP_PROVIDER/WHATSAPP_API_KEY)' : 'Sem número informado') });
+  res.json({
+    resposta,
+    enviado: false,
+    motivo: 'Envio automático desativado: o atendimento é somente registrado no ERP.',
+    registro_id: registroId
+  });
 });
+
+// ===== ATENDIMENTO (painel) — isolamento por filial/matriz =====
+const autenticarAtendimento = (req, res, next) => {
+  const sessao = usuarioPorToken(req);
+  if (!sessao) return res.status(401).json({ sucesso: false, erro: 'Sessão inválida ou expirada. Faça login novamente.' });
+  req.usuario = sessao;
+  return next();
+};
+app.use('/api/atendimento', atendimento.criarRouterAtendimento({
+  servico: atendimentoServico,
+  autenticar: autenticarAtendimento
+}));
 
 // ===== IA VENDAS =====
 app.get('/api/ia-vendas/metricas', (req, res) => res.json({ total_pedidos: (DB.ia_pedidos || []).length, receita_ia: (DB.ia_pedidos || []).reduce((s, p) => s + Number(p.total || 0), 0), clientes_site: new Set((DB.ia_pedidos || []).map(p => p.cliente_nome)).size }));
@@ -1330,75 +1633,49 @@ app.get('/api/gerente/relatorio-vendas', (req, res) => {
 });
 
 // ===== SITE (página pública com chatbot para celular) =====
-app.get('/api/site/produtos', (req, res) => {
-  const produtos = (DB.produtos || []).filter(
-    p => p.categoria !== 'Insumos' && p.status === 'ATIVO'
-  );
-  res.json({ produtos });
-});
-
+// Produto ATIVO sem preco nao entra no cardapio (evita R$ 0,00 no site).
+// Campos que podem ir para o navegador de qualquer cliente (sem custo, fornecedor ou margem).
+function produtoPublico(p) {
+  return {
+    id: p.id, nome: p.nome, categoria: p.categoria, preco_venda: Number(p.preco_venda || 0),
+    unidade_id: p.unidade_id || 1, status: p.status,
+    descricao: p.descricao || '', imagem: p.imagem || p.foto || ''
+  };
+}
+app.get('/api/site/produtos', (req, res) => res.json({ produtos: (DB.produtos || []).filter(p => p.categoria !== 'Insumos' && p.status === 'ATIVO' && Number(p.preco_venda || 0) > 0).map(produtoPublico) }));
 const CONFIG_SITE_PADRAO = {
-  nomeLoja: 'Assados Nobre',
-  titulo: 'Seu sabor favorito, no conforto da sua casa',
-  descricao: 'Faça seu pedido online e receba com praticidade.',
-  corPrincipal: '#a63b25',
-  corFundo: '#fffaf5',
-  logo: '',
-  imagemDestaque: '',
-  animacao: 'suave',
-  promocaoAtiva: false,
-  promocaoTitulo: 'Oferta relâmpago',
-  promocaoTexto: '',
-  cupomAtivo: false,
-  cupomCodigo: 'BEMVINDO',
-  cupomDesconto: 10,
-  taxaEntrega: 0,
-  instagram: '',
-  facebook: '',
-  whatsapp: ''
+  nomeLoja: 'Assados Nobre', titulo: 'Seu sabor favorito, no conforto da sua casa',
+  descricao: 'Faça seu pedido online e receba com praticidade.', corPrincipal: '#a63b25', corFundo: '#fffaf5',
+  logo: '', imagemDestaque: '', animacao: 'suave', promocaoAtiva: false, promocaoTitulo: 'Oferta relâmpago',
+  promocaoTexto: '', cupomAtivo: false, cupomCodigo: 'BEMVINDO', cupomDesconto: 10, taxaEntrega: 0,
+  instagram: '', facebook: '', whatsapp: ''
 };
-
-function lerConfigSite() {
+function lerConfigSite(){
   const registro = (DB.bot_config || []).find(x => x.nome === 'site_config');
-  try {
-    return { ...CONFIG_SITE_PADRAO, ...(registro ? JSON.parse(registro.valor || '{}') : {}) };
-  } catch {
-    return { ...CONFIG_SITE_PADRAO };
-  }
+  try { return { ...CONFIG_SITE_PADRAO, ...(registro ? JSON.parse(registro.valor || '{}') : {}) }; }
+  catch { return { ...CONFIG_SITE_PADRAO }; }
 }
-
-function textoSite(valor, max = 180) {
-  return String(valor == null ? '' : valor).trim().slice(0, max);
-}
-
-function urlSite(valor) {
+function textoSite(valor, max = 180){ return String(valor == null ? '' : valor).trim().slice(0, max); }
+function urlSite(valor){
   const url = textoSite(valor, 1000);
   if (!url) return '';
-  try {
-    const parsed = new URL(url);
-    return ['https:', 'http:'].includes(parsed.protocol) ? url : '';
-  } catch {
-    return '';
-  }
+  try { const parsed = new URL(url); return ['https:', 'http:'].includes(parsed.protocol) ? url : ''; }
+  catch { return ''; }
 }
-
-function imagemSite(valor) {
+function imagemSite(valor){
   const imagem = String(valor || '');
   if (imagem.length > 6 * 1024 * 1024) return '';
   return /^data:image\/(png|jpeg|webp|gif);base64,[a-z0-9+/=]+$/i.test(imagem) ? imagem : urlSite(imagem);
 }
-
-function normalizarConfigSite(input = {}) {
+function normalizarConfigSite(input = {}){
   const padrao = CONFIG_SITE_PADRAO;
-  const cor = (v, fallback) => (/^#[0-9a-f]{6}$/i.test(String(v || '')) ? String(v) : fallback);
+  const cor = (v, fallback) => /^#[0-9a-f]{6}$/i.test(String(v || '')) ? String(v) : fallback;
   return {
     nomeLoja: textoSite(input.nomeLoja, 80) || padrao.nomeLoja,
     titulo: textoSite(input.titulo, 120) || padrao.titulo,
     descricao: textoSite(input.descricao, 300),
-    corPrincipal: cor(input.corPrincipal, padrao.corPrincipal),
-    corFundo: cor(input.corFundo, padrao.corFundo),
-    logo: imagemSite(input.logo),
-    imagemDestaque: imagemSite(input.imagemDestaque),
+    corPrincipal: cor(input.corPrincipal, padrao.corPrincipal), corFundo: cor(input.corFundo, padrao.corFundo),
+    logo: imagemSite(input.logo), imagemDestaque: imagemSite(input.imagemDestaque),
     animacao: ['suave', 'brilho', 'nenhuma'].includes(input.animacao) ? input.animacao : 'suave',
     promocaoAtiva: input.promocaoAtiva === true || input.promocaoAtiva === 'true',
     promocaoTitulo: textoSite(input.promocaoTitulo, 80) || padrao.promocaoTitulo,
@@ -1407,103 +1684,50 @@ function normalizarConfigSite(input = {}) {
     cupomCodigo: textoSite(input.cupomCodigo, 24).toUpperCase().replace(/[^A-Z0-9_-]/g, ''),
     cupomDesconto: Math.max(0, Math.min(80, Number(input.cupomDesconto) || 0)),
     taxaEntrega: Math.max(0, Math.min(500, Number(input.taxaEntrega) || 0)),
-    instagram: urlSite(input.instagram),
-    facebook: urlSite(input.facebook),
+    instagram: urlSite(input.instagram), facebook: urlSite(input.facebook),
     whatsapp: textoSite(input.whatsapp, 30).replace(/[^0-9+]/g, '')
   };
 }
-
-function cadastrarClienteDoPedido(pedido) {
+function cadastrarClienteDoPedido(pedido){
   DB.clientes = DB.clientes || [];
   DB.fidelidade = DB.fidelidade || [];
   const telefone = String(pedido.telefone || '').replace(/\D/g, '');
   let cliente = DB.clientes.find(c => String(c.telefone || '').replace(/\D/g, '') === telefone);
   if (!cliente) {
-    cliente = {
-      id: nextId('clientes'),
-      nome: pedido.cliente_nome,
-      cpf_cnpj: '',
-      telefone: pedido.telefone,
-      email: pedido.email || '',
-      ativo: true,
-      pontos_disponiveis: 0,
-      valor_total_gasto: 0,
-      data_cadastro: hoje(),
-      origem: 'site'
-    };
+    cliente = { id: nextId('clientes'), nome: pedido.cliente_nome, cpf_cnpj: '', telefone: pedido.telefone, email: pedido.email || '', ativo: true, pontos_disponiveis: 0, valor_total_gasto: 0, data_cadastro: hoje(), origem: 'site' };
     DB.clientes.push(cliente);
   } else {
     cliente.nome = pedido.cliente_nome || cliente.nome;
     cliente.email = pedido.email || cliente.email || '';
   }
-  if (!DB.fidelidade.some(f => f.cliente_id == cliente.id)) {
-    DB.fidelidade.push({
-      id: nextId('fidelidade'),
-      cliente_id: cliente.id,
-      pontos_total: 0,
-      pontos_disponiveis: 0,
-      pontos_resgatados: 0,
-      valor_total_gasto: 0,
-      atualizado_em: agora()
-    });
-  }
+  if (!DB.fidelidade.some(f => f.cliente_id == cliente.id)) DB.fidelidade.push({ id: nextId('fidelidade'), cliente_id: cliente.id, pontos_total: 0, pontos_disponiveis: 0, pontos_resgatados: 0, valor_total_gasto: 0, atualizado_em: agora() });
   return cliente;
 }
-
-function gerarEntregaPedidoSite(pedido) {
+function gerarEntregaPedidoSite(pedido){
   DB.logistica = DB.logistica || [];
-  const entrega = {
-    id: nextId('logistica'),
-    tipo: 'ENTREGA_SITE',
-    origem: 'site',
-    pedido_site_id: pedido.id,
-    produto_nome: `Pedido site #${pedido.id} - ${(pedido.itens || []).map(i => i.nome).join(', ')}`,
-    qty: (pedido.itens || []).reduce((s, i) => s + Number(i.quantidade || 0), 0),
-    destino: pedido.endereco,
-    motorista: 'A definir',
-    placa: '-',
-    status: 'AGUARDANDO_DESPACHO',
-    created_at: agora()
-  };
+  const entrega = { id: nextId('logistica'), tipo: 'ENTREGA_SITE', origem: 'site', pedido_site_id: pedido.id, produto_nome: `Pedido site #${pedido.id} - ${(pedido.itens || []).map(i => i.nome).join(', ')}`, qty: (pedido.itens || []).reduce((s, i) => s + Number(i.quantidade || 0), 0), destino: pedido.endereco, motorista: 'A definir', placa: '-', status: 'AGUARDANDO_DESPACHO', created_at: agora() };
   DB.logistica.push(entrega);
   pedido.entrega_id = entrega.id;
 }
-
-function registrarVendaPedidoSite(pedido) {
-  const unidadeId = (pedido.itens || [])[0]?.unidade_id || 1;
-  const caixa = (DB.caixas || []).find(c => c.status === 'aberto' && c.unidade_id == unidadeId);
-  const tesouraria = (DB.tesouraria || []).find(t => t.status === 'aberta' && t.data === hoje() && t.unidade_id == unidadeId);
-  if (!caixa || !tesouraria) {
-    return { sucesso: false, erro: 'Abra a tesouraria e o caixa da unidade antes de marcar o pedido como entregue.' };
+function registrarVendaPedidoSite(pedido){
+  // Idempotencia: um pedido ja faturado nao gera segunda venda/segunda baixa.
+  if (pedido.venda_id) {
+    const existente = (DB.vendas || []).find(v => String(v.id) === String(pedido.venda_id));
+    if (existente) return { sucesso: true, venda_id: existente.id, ja_registrada: true };
   }
+  // Caixa e tesouraria sao os da unidade do pedido (cabecalho ou primeiro item).
+  const unidadeId = Number(pedido.unidade_id || (pedido.itens || [])[0]?.unidade_id || 1);
+  pedido.unidade_id = unidadeId;
+  const caixa = (DB.caixas || []).find(c => c.status === 'aberto' && Number(c.unidade_id) === unidadeId);
+  const tesouraria = (DB.tesouraria || []).find(t => t.status === 'aberta' && t.data === hoje() && Number(t.unidade_id) === unidadeId);
+  if (!caixa || !tesouraria) return { sucesso: false, erro: 'Abra a tesouraria e o caixa da unidade antes de marcar o pedido como entregue.' };
   for (const item of pedido.itens || []) {
     const estoque = (DB.estoque || []).find(e => e.produto_id == item.produto_id && e.unidade_id == (item.unidade_id || 1));
-    if (estoque && Number(estoque.qty) < Number(item.quantidade)) {
-      return { sucesso: false, erro: `Estoque insuficiente para ${item.nome}.` };
-    }
+    if (estoque && Number(estoque.qty) < Number(item.quantidade)) return { sucesso: false, erro: `Estoque insuficiente para ${item.nome}.` };
   }
   DB.vendas = DB.vendas || [];
   const total = Number(pedido.total || 0);
-  const venda = {
-    id: nextId('vendas'),
-    data: agora(),
-    cliente_id: pedido.cliente_id,
-    cliente_nome: pedido.cliente_nome,
-    forma_pagamento: pedido.forma_pagamento || 'A_COMBINAR',
-    origem: 'site',
-    total,
-    itens: (pedido.itens || []).map(i => ({
-      product_id: i.produto_id,
-      nome: i.nome,
-      qty: i.quantidade,
-      preco: i.preco_unitario,
-      total: i.total
-    })),
-    status: 'CONCLUIDA',
-    operador_matricula: 'SITE',
-    pedido_site_id: pedido.id,
-    tipo_entrega: pedido.tipo_entrega
-  };
+  const venda = { id: nextId('vendas'), unidade_id: unidadeId, data: agora(), cliente_id: pedido.cliente_id, cliente_nome: pedido.cliente_nome, forma_pagamento: pedido.forma_pagamento || 'A_COMBINAR', origem: 'site', total, itens: (pedido.itens || []).map(i => ({ product_id: i.produto_id, nome: i.nome, qty: i.quantidade, preco: i.preco_unitario, total: i.total })), status: 'CONCLUIDA', operador_matricula: 'SITE', pedido_site_id: pedido.id, tipo_entrega: pedido.tipo_entrega, origem_pedido: pedido.origem || 'site' };
   for (const item of pedido.itens || []) {
     const estoque = (DB.estoque || []).find(e => e.produto_id == item.produto_id && e.unidade_id == (item.unidade_id || 1));
     if (estoque) estoque.qty = Number(estoque.qty) - Number(item.quantidade);
@@ -1511,15 +1735,7 @@ function registrarVendaPedidoSite(pedido) {
   caixa.saldo_atual = Number(caixa.saldo_atual || 0) + total;
   tesouraria.saldo_atual = Number(tesouraria.saldo_atual || 0) + total;
   DB.mov_caixa = DB.mov_caixa || [];
-  DB.mov_caixa.push({
-    id: nextId('mov_caixa'),
-    tipo: 'VENDA',
-    valor: total,
-    descricao: `Venda site #${pedido.id}`,
-    origem: 'site',
-    created_at: agora(),
-    responsavel: 'SITE'
-  });
+  DB.mov_caixa.push({ id: nextId('mov_caixa'), unidade_id: unidadeId, caixa_id: caixa.id, tipo: 'VENDA', valor: total, descricao: `Venda ${pedido.origem === 'whatsapp' ? 'WhatsApp' : 'site'} #${pedido.id}`, origem: 'site', created_at: agora(), responsavel: 'SITE' });
   const fidelidade = (DB.fidelidade || []).find(f => f.cliente_id == pedido.cliente_id);
   if (fidelidade) {
     const pontos = Math.floor(total);
@@ -1535,151 +1751,87 @@ function registrarVendaPedidoSite(pedido) {
   if (entrega) entrega.status = 'CONCLUIDO';
   return { sucesso: true };
 }
-
 app.get('/api/site/config', (req, res) => res.json({ config: lerConfigSite() }));
-
 app.post('/api/site/config', (req, res) => {
-  const authUser = req.body?.__authFuncionario || null;
-  const matricula = textoSite(req.body?.usuario?.matricula || authUser?.matricula, 100);
+  const matricula = textoSite(req.body?.usuario?.matricula, 100);
   const senha = String(req.body?.senha_usuario || '');
-  const funcionario = authUser || (DB.funcionarios || []).find(f => f.matricula === matricula && f.status !== 'INATIVO');
-  if (!funcionario) return res.status(401).json({ sucesso: false, erro: 'Autenticação necessária para salvar as alterações.' });
-  if (senha && !verificarSenha(funcionario.senha_hash, senha)) {
-    return res.status(401).json({ sucesso: false, erro: 'Confirme sua senha para salvar as alterações.' });
-  }
-  if (funcionario.role !== 'admin' && funcionario.unidade_tipo !== 'matriz') {
-    return res.status(403).json({ sucesso: false, erro: 'Somente a administração da matriz pode editar o site.' });
-  }
+  const funcionario = (DB.funcionarios || []).find(f => f.matricula === matricula && f.status !== 'INATIVO');
+  if (!funcionario || !verificarSenha(funcionario.senha_hash, senha)) return res.status(401).json({ sucesso: false, erro: 'Confirme sua senha para salvar as alterações.' });
+  if (funcionario.role !== 'admin' && funcionario.unidade_tipo !== 'matriz') return res.status(403).json({ sucesso: false, erro: 'Somente a administração da matriz pode editar o site.' });
   const recebido = req.body?.config || {};
-  if (String(recebido.logo || '').length > 6 * 1024 * 1024 || String(recebido.imagemDestaque || '').length > 6 * 1024 * 1024) {
-    return res.status(413).json({ sucesso: false, erro: 'Cada imagem deve ter no máximo 4 MB.' });
-  }
+  if (String(recebido.logo || '').length > 6 * 1024 * 1024 || String(recebido.imagemDestaque || '').length > 6 * 1024 * 1024) return res.status(413).json({ sucesso: false, erro: 'Cada imagem deve ter no máximo 4 MB.' });
   const config = normalizarConfigSite(recebido);
   DB.bot_config = DB.bot_config || [];
   let registro = DB.bot_config.find(x => x.nome === 'site_config');
-  if (!registro) {
-    registro = { id: nextId('bot_config'), nome: 'site_config', valor: '' };
-    DB.bot_config.push(registro);
-  }
+  if (!registro) { registro = { id: nextId('bot_config'), nome: 'site_config', valor: '' }; DB.bot_config.push(registro); }
   registro.valor = JSON.stringify(config);
   saveDB();
   res.json({ sucesso: true, config });
 });
-
 app.post('/api/site/pedido', async (req, res) => {
-  try {
-    const nome = textoSite(req.body?.cliente_nome, 100);
-    const telefone = textoSite(req.body?.telefone, 24);
-    const telefoneDigitos = telefone.replace(/\D/g, '');
-    const itensRecebidos = Array.isArray(req.body?.itens) ? req.body.itens : [];
-    if (nome.length < 2 || telefoneDigitos.length < 10 || !itensRecebidos.length || itensRecebidos.length > 50) {
-      return res.status(400).json({ sucesso: false, erro: 'Informe nome, telefone válido e ao menos um produto.' });
-    }
-
-    const itens = [];
-    for (const item of itensRecebidos) {
-      const pid = item.produto_id ?? item.id;
-      const qtd = Number(item.quantidade ?? item.qty);
-      const produto = (DB.produtos || []).find(
-        p => String(p.id) === String(pid) && p.status === 'ATIVO' && p.categoria !== 'Insumos'
-      );
-      if (!produto || !Number.isFinite(qtd) || qtd <= 0 || qtd > 50) {
-        return res.status(400).json({ sucesso: false, erro: 'Um produto do pedido não está disponível ou tem quantidade inválida.' });
-      }
-      const preco = Number(produto.preco_venda || 0);
-      itens.push({
-        produto_id: produto.id,
-        unidade_id: produto.unidade_id || 1,
-        nome: textoSite(produto.nome, 100),
-        quantidade: qtd,
-        preco_unitario: preco,
-        total: Math.round(preco * qtd * 100) / 100
-      });
-    }
-
-    const subtotal = Math.round(itens.reduce((s, item) => s + item.total, 0) * 100) / 100;
-    const config = lerConfigSite();
-    const codigo = textoSite(req.body?.cupom, 24).toUpperCase();
-    const cupomValido = !!(codigo && config.cupomAtivo && config.cupomCodigo && codigo === config.cupomCodigo);
-    const desconto = cupomValido ? Math.round(subtotal * Math.min(80, Number(config.cupomDesconto) || 0)) / 100 : 0;
-    const tipoEntrega = ['entrega', 'retirada', 'encomenda'].includes(req.body?.tipo_entrega) ? req.body.tipo_entrega : 'retirada';
-    const endereco = textoSite(req.body?.endereco, 300) || (tipoEntrega === 'retirada' ? 'Retirada no local' : '');
-    if (tipoEntrega === 'entrega' && endereco.length < 5) {
-      return res.status(400).json({ sucesso: false, erro: 'Informe o endereço para entrega.' });
-    }
-
-    const taxaEntrega = tipoEntrega === 'entrega' ? Math.max(0, Number(config.taxaEntrega) || 0) : 0;
-    DB.pedidos_site = DB.pedidos_site || [];
-    DB.site_pedidos = DB.pedidos_site;
-
-    const pedido = {
-      id: nextId('pedidos_site'),
-      cliente_nome: nome,
-      telefone,
-      email: textoSite(req.body?.email, 120),
-      tipo_entrega: tipoEntrega,
-      endereco,
-      data_encomenda: textoSite(req.body?.data_encomenda, 40),
-      observacao: textoSite(req.body?.observacao, 500),
-      itens,
-      subtotal,
-      cupom: cupomValido ? codigo : '',
-      desconto,
-      taxa_entrega: taxaEntrega,
-      total: Math.max(0, Math.round((subtotal - desconto + taxaEntrega) * 100) / 100),
-      origem: 'site',
-      status: 'SOLICITADO',
-      nf_emitida: false,
-      data: agora(),
-      created_at: agora()
-    };
-
-    pedido.cliente_id = cadastrarClienteDoPedido(pedido).id;
-    DB.pedidos_site.push(pedido);
-    if (tipoEntrega === 'entrega') gerarEntregaPedidoSite(pedido);
-
-    // Integração contábil automática: gera 1 lançamento de receita por unidade (itens rateados).
-    try {
-      if (!DB.gestao_lancamentos_contabeis) DB.gestao_lancamentos_contabeis = [];
-      const porUnidade = {};
-      for (const it of itens) {
-        const uid = Number(it.unidade_id) || 1;
-        porUnidade[uid] = (porUnidade[uid] || 0) + Number(it.total || 0);
-      }
-      const comp = new Date().toISOString().slice(0, 7) + '-01';
-      const linhas = Object.entries(porUnidade).map(([uid, valor]) => ({
-        id: nextId('gestao_lancamentos_contabeis'),
-        unidade_id: Number(uid),
-        competencia: comp,
-        tipo: 'receita',
-        categoria: 'Vendas do site',
-        descricao: `Pedido #${pedido.id} via site (${pedido.origem})`,
-        documento_ref: `site_pedido_${pedido.id}`,
-        valor: Math.round(valor * 100) / 100,
-        status: 'confirmado',
-        origem: 'site',
-        usuario_id: 'site',
-        data_lancamento: hoje().slice(0, 10)
-      }));
-      if (linhas.length) {
-        DB.gestao_lancamentos_contabeis.push(...linhas);
-        if (USAR_SUPABASE && supabase) {
-          try {
-            await supabase.from('gestao_lancamentos_contabeis').insert(linhas);
-          } catch (e) {
-            console.error('Erro ao gerar lançamento contábil do pedido site:', e.message);
-          }
-        }
-      }
-    } catch (e) {
-      console.error('Erro na integração contábil do pedido site:', e.message);
-    }
-
-    saveDB();
-    return res.json({ sucesso: true, pedido_id: pedido.id, total: pedido.total, cupom_aplicado: cupomValido });
-  } catch (e) {
-    return res.status(500).json({ sucesso: false, erro: e.message });
+  const nome = textoSite(req.body?.cliente_nome, 100);
+  const telefone = textoSite(req.body?.telefone, 24);
+  const telefoneDigitos = telefone.replace(/\D/g, '');
+  const itensRecebidos = Array.isArray(req.body?.itens) ? req.body.itens : [];
+  if (nome.length < 2 || telefoneDigitos.length < 10 || !itensRecebidos.length || itensRecebidos.length > 50) return res.status(400).json({ sucesso: false, erro: 'Informe nome, telefone válido e ao menos um produto.' });
+  const itens = [];
+  for (const item of itensRecebidos) {
+    const produto = (DB.produtos || []).find(p => String(p.id) === String(item.produto_id) && p.status === 'ATIVO' && p.categoria !== 'Insumos');
+    const quantidade = Number(item.quantidade);
+    if (!produto || !Number.isFinite(quantidade) || quantidade <= 0 || quantidade > 50) return res.status(400).json({ sucesso: false, erro: 'Um produto do pedido não está disponível ou tem quantidade inválida.' });
+    const preco = Number(produto.preco_venda || 0);
+    // Produto ATIVO sem preco nao fecha pedido (nao pode virar R$ 0,00).
+    if (!Number.isFinite(preco) || preco <= 0) return res.status(400).json({ sucesso: false, erro: `O produto ${textoSite(produto.nome, 100)} está sem preço de venda. Fale com a loja.` });
+    itens.push({ produto_id: produto.id, unidade_id: produto.unidade_id || 1, nome: textoSite(produto.nome, 100), quantidade, preco_unitario: preco, total: Math.round(preco * quantidade * 100) / 100 });
   }
+  const subtotal = Math.round(itens.reduce((s, item) => s + item.total, 0) * 100) / 100;
+  const config = lerConfigSite();
+  const codigo = textoSite(req.body?.cupom, 24).toUpperCase();
+  const cupomValido = !!(codigo && config.cupomAtivo && config.cupomCodigo && codigo === config.cupomCodigo);
+  const desconto = cupomValido ? Math.round(subtotal * Math.min(80, Number(config.cupomDesconto) || 0)) / 100 : 0;
+  const tipoEntrega = ['entrega', 'retirada', 'encomenda'].includes(req.body?.tipo_entrega) ? req.body.tipo_entrega : 'entrega';
+  const endereco = textoSite(req.body?.endereco, 300);
+  if (tipoEntrega === 'entrega' && endereco.length < 5) return res.status(400).json({ sucesso: false, erro: 'Informe o endereço para entrega.' });
+  // Encomenda exige data real (AAAA-MM-DD) e que nao esteja no passado.
+  const dataEncomenda = textoSite(req.body?.data_encomenda, 40);
+  if (tipoEntrega === 'encomenda') {
+    const dataValida = dataISOValida(dataEncomenda);
+    if (!dataValida) return res.status(400).json({ sucesso: false, erro: 'Informe a data da encomenda no formato AAAA-MM-DD.' });
+    if (dataValida < hoje()) return res.status(400).json({ sucesso: false, erro: 'A data da encomenda não pode estar no passado.' });
+  }
+  const taxaEntrega = tipoEntrega === 'entrega' ? Math.max(0, Number(config.taxaEntrega) || 0) : 0;
+  // Unidade do cabecalho: a do primeiro item do pedido (os itens mantem a sua).
+  const unidadePedido = Number(itens[0]?.unidade_id) || 1;
+  const pedido = {
+    id: nextId('pedidos_site'), unidade_id: unidadePedido, cliente_nome: nome, telefone, email: textoSite(req.body?.email, 120),
+    tipo_entrega: tipoEntrega, endereco, data_encomenda: dataEncomenda,
+    observacao: textoSite(req.body?.observacao, 500), itens, subtotal, cupom: cupomValido ? codigo : '', desconto,
+    taxa_entrega: taxaEntrega, total: Math.max(0, Math.round((subtotal - desconto + taxaEntrega) * 100) / 100),
+    origem: 'site', status: 'SOLICITADO', nf_emitida: false, data: agora()
+  };
+  if (!(Number(pedido.total) > 0)) return res.status(400).json({ sucesso: false, erro: 'O total do pedido deve ser maior que zero.' });
+  pedido.cliente_id = cadastrarClienteDoPedido(pedido).id;
+  DB.pedidos_site.push(pedido);
+  if (tipoEntrega === 'entrega') gerarEntregaPedidoSite(pedido);
+  // Integração contábil automática: gera 1 lançamento de receita por unidade (itens rateados).
+  try {
+    if (!DB.gestao_lancamentos_contabeis) DB.gestao_lancamentos_contabeis = [];
+    const porUnidade = {};
+    for (const it of itens) { const uid = Number(it.unidade_id) || 1; porUnidade[uid] = (porUnidade[uid] || 0) + Number(it.total || 0); }
+    const comp = new Date().toISOString().slice(0, 7) + '-01';
+    const linhas = Object.entries(porUnidade).map(([uid, valor]) => ({
+      id: nextId('gestao_lancamentos_contabeis'), unidade_id: Number(uid), competencia: comp,
+      tipo: 'receita', categoria: 'Vendas do site', descricao: `Pedido #${pedido.id} via site (${pedido.origem})`,
+      documento_ref: `site_pedido_${pedido.id}`, valor: Math.round(valor * 100) / 100,
+      status: 'confirmado', origem: 'site', usuario_id: 'site', data_lancamento: hoje().slice(0, 10)
+    }));
+    if (linhas.length) {
+      DB.gestao_lancamentos_contabeis.push(...linhas);
+      if (USAR_SUPABASE) { try { await supabase.from('gestao_lancamentos_contabeis').insert(linhas); } catch (e) { console.error('Erro ao gerar lançamento contábil do pedido site:', e.message); } }
+    }
+  } catch (e) { console.error('Erro na integração contábil do pedido site:', e.message); }
+  saveDB();
+  res.json({ sucesso: true, pedido_id: pedido.id, total: pedido.total, cupom_aplicado: cupomValido });
 });
 
 // ===== CRM / CONTATOS =====
@@ -2087,7 +2239,8 @@ app.get('/api/meta-ia/historico', (req, res) => res.json({ historico: (DB.meta_i
 
 // ===== NOTA FISCAL - CANCELAMENTO (integrado com vendas/PDV) =====
 app.post('/api/nf/cancelar', async (req, res) => {
-  const { nf_id, motivo, senha_adm } = req.body;
+  const { nf_id, motivo } = req.body;
+  const senha_adm = senhaAdministradorDe(req);
   if (!senha_adm) return res.json({ erro: 'Cancelamento de NF exige senha do administrador' });
   const adm = (DB.funcionarios || []).find(f => verificarSenha(f.senha_hash, senha_adm) && f.role === 'admin');
   if (!adm) return res.json({ erro: 'Senha de administrador inválida' });
@@ -2186,7 +2339,9 @@ app.post('/api/checklist/iniciar', (req, res) => {
   res.json({ sucesso: true, protocolo, checklist_id: DB.checklists_exec[DB.checklists_exec.length - 1].id });
 });
 app.post('/api/checklist/marcar-item', (req, res) => {
-  const { checklist_id, item_id, senha_operador, senha_adm } = req.body;
+  const { checklist_id, item_id } = req.body;
+  const senha_operador = String(req.body.senha_operador || cabecalhoConfirmacao(req, ['x-operator-confirm-password']) || '').trim();
+  const senha_adm = senhaAdministradorDe(req);
   if (!senha_operador) return res.json({ erro: 'Senha do operador obrigatória' });
   if (!senha_adm) return res.json({ erro: 'Senha do ADMINISTRADOR obrigatória' });
   const op = (DB.funcionarios || []).find(f => verificarSenha(f.senha_hash, senha_operador));
@@ -2202,7 +2357,8 @@ app.post('/api/checklist/marcar-item', (req, res) => {
   res.json({ sucesso: true, mensagem: 'Item marcado com confirmação dupla!' });
 });
 app.post('/api/checklist/finalizar', (req, res) => {
-  const { checklist_id, senha_adm } = req.body;
+  const { checklist_id } = req.body;
+  const senha_adm = senhaAdministradorDe(req);
   if (!senha_adm) return res.json({ erro: 'Finalizar exige senha do administrador' });
   const adm = (DB.funcionarios || []).find(f => verificarSenha(f.senha_hash, senha_adm) && f.role === 'admin');
   if (!adm) return res.json({ erro: 'Senha do administrador inválida' });
@@ -2246,7 +2402,8 @@ app.post('/api/unidades/excluir', (req, res) => {
 
 // ===== PERMISSÃO DE FUNCIONÁRIOS - aumentar/alterar nível =====
 app.post('/api/funcionarios/permissao', (req, res) => {
-  const { funcionario_id, nivel_permissao, senha_adm } = req.body;
+  const { funcionario_id, nivel_permissao } = req.body;
+  const senha_adm = senhaAdministradorDe(req);
   if (!senha_adm) return res.json({ erro: 'Alterar permissão exige senha do administrador' });
   const adm = (DB.funcionarios || []).find(f => verificarSenha(f.senha_hash, senha_adm) && f.role === 'admin');
   if (!adm) return res.json({ erro: 'Senha do administrador inválida' });
@@ -2369,11 +2526,13 @@ app.get('/api/health', (req, res) => res.status(STATUS_BANCO.conectado ? 200 : 5
 
 // Operações administrativas não usam dados de navegador nem ficam públicas.
 app.get('/api/backup/configuracoes', async (req, res) => {
+  if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Configuração de backup é exclusiva do administrador.' });
   const status = await statusBackups();
   const config = status.configuracao || getBackupSettings();
   res.json({ sucesso: true, configuracao: config, status });
 });
 app.post('/api/backup/configuracoes', (req, res) => {
+  if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Configuração de backup é exclusiva do administrador.' });
   const payload = req.body || {};
   const config = setBackupSettings({
     habilitado: payload.habilitado,
@@ -2400,16 +2559,21 @@ app.post('/api/admin/backups/criar', async (req, res) => {
 // ===== SESSÃO / TOKEN / PDV =====
 function usuarioPorToken(req) {
   try {
-    const auth = String(req.headers.authorization || '');
-    const m = auth.match(/^Bearer\s+tok-(.+)$/i);
-    if (!m) return null;
-    const id = parseInt(m[1], 10);
+    const token = tokenDaRequisicao(req);
+    const sessao = sessaoValida(token);
+    if (!sessao) return null;
     const lista = DB.funcionarios || [];
-    const f = lista.find(x => String(x.id) === String(m[1]) || Number(x.id) === id);
-    if (!f) return null;
+    const f = lista.find(x => String(x.id) === String(sessao.funcionario_id));
+    if (!f) { revogarSessao(token); return null; }
+    if (String(f.status || '').toUpperCase() === 'INATIVO') { revogarSessao(token); return null; }
     const un = (DB.unidades || []).find(u => u.id === f.unidade_id) || {};
     const { senha_hash, ...usuario } = f;
-    return { ...usuario, unidade_tipo: un.tipo || '', unidade_nome: un.nome || '' };
+    return {
+      ...usuario,
+      unidade_tipo: un.tipo || usuario.unidade_tipo || '',
+      unidade_nome: un.nome || '',
+      sessao: { criada_em: sessao.criada_em, expira_em: new Date(sessao.expira_em).toISOString() }
+    };
   } catch { return null; }
 }
 
@@ -2420,8 +2584,10 @@ app.get('/api/session', (req, res) => {
 });
 
 app.post('/api/logout', (req, res) => {
-  res.clearCookie('assados_session', { httpOnly: true, sameSite: 'lax' });
-  res.json({ sucesso: true });
+  // Revogação real: o token deixa de existir no servidor.
+  const revogado = revogarSessao(tokenDaRequisicao(req));
+  res.clearCookie('assados_session', { httpOnly: true, sameSite: 'lax', path: '/' });
+  res.json({ sucesso: true, revogado });
 });
 
 app.get('/api/pdv/configuracoes', (req, res) => {
@@ -2521,6 +2687,9 @@ app.get('/api/pdv/usuario/consultas', (req, res) => {
   DB.pedidos_site = DB.site_pedidos;
   if (!DB.site_clientes) DB.site_clientes = [];
   if (!DB.site_acessos) DB.site_acessos = [];
+  if (!process.env.WHATSAPP_WEBHOOK_TOKEN && !process.env.ATENDIMENTO_WEBHOOK_TOKEN) {
+    console.warn('⚠️ Webhook de atendimento sem token: defina WHATSAPP_WEBHOOK_TOKEN para aceitar apenas chamadas autenticadas.');
+  }
   app.listen(PORT, '0.0.0.0', () => {
     console.log('🍖 Assados ERP rodando na porta ' + PORT + ' | Banco: ' + (USAR_SUPABASE ? 'Supabase ✅' : 'Arquivo local (defina SUPABASE_URL e SUPABASE_KEY)'));
     console.log('   Dashboard: http://localhost:' + PORT + '/dashboard.html');
@@ -2560,7 +2729,11 @@ app.put('/api/funcionarios/:id', async (req, res) => {
   try {
     const { id } = req.params;
     const dados = req.body;
-    const editado_por = req.headers['matricula'] || 'sistema';
+    // Promover alguém a administrador exige sessão de administrador.
+    if (payloadDefineAdmin(dados) && !ehAdminTotal(req.usuario)) {
+      return res.status(403).json({ sucesso: false, erro: 'Somente um administrador pode criar ou alterar funcionário administrador.' });
+    }
+    const editado_por = (req.usuario && (req.usuario.matricula || req.usuario.id)) || req.headers['matricula'] || 'sistema';
 
     const { data, error } = await supabase
       .from('funcionarios')
@@ -2886,13 +3059,13 @@ function arquivoTreinamentoSeguro(valor, tipo){
 }
 app.get('/api/treinamentos', (req, res) => res.status(403).json({ erro: 'Acesso restrito à equipe.' }));
 app.post('/api/treinamentos/listar', (req, res) => {
-  if (!funcionarioERP(req.body)) return res.status(401).json({ erro: 'Confirme sua senha para acessar os treinamentos.' });
+  if (!funcionarioERP(req)) return res.status(401).json({ erro: 'Confirme sua senha para acessar os treinamentos.' });
   const dados = (DB.treinamentos || []).filter(t => t.ativo !== false).slice().sort((a,b) => String(b.data_inicio || '').localeCompare(String(a.data_inicio || '')))
     .map(t => ({ ...t, avaliacao: (t.avaliacao || []).map(q => ({ pergunta: q.pergunta })) }));
   res.json({ sucesso: true, dados });
 });
 app.post('/api/treinamentos', (req, res) => {
-  const admin = adminERP(req.body);
+  const admin = adminERP(req);
   if (!admin) return res.status(403).json({ sucesso: false, erro: 'Apenas administrador da matriz pode cadastrar cursos. Confirme sua senha.' });
   const b = req.body || {};
   const titulo = textoSite(b.titulo, 120);
@@ -2925,13 +3098,13 @@ app.post('/api/treinamentos/avaliar', (req, res) => {
 
 app.get('/api/almoxarifado', (req, res) => res.status(403).json({ erro: 'Acesso restrito ao painel.' }));
 app.post('/api/almoxarifado/listar', (req, res) => {
-  if (!adminERP(req.body)) return res.status(403).json({ erro: 'Confirme sua senha de administrador para consultar o almoxarifado.' });
+  if (!adminERP(req)) return res.status(403).json({ erro: 'Confirme sua senha de administrador para consultar o almoxarifado.' });
   const itens = DB.almoxarifado || [];
   const alertas = itens.filter(i => Number(i.quantidade) <= Number(i.quantidade_minima)).map(i => ({ id: i.id, nome: i.nome, quantidade: i.quantidade, quantidade_minima: i.quantidade_minima, mensagem: `Reposição necessária: ${i.nome} tem ${i.quantidade} ${i.unidade} (mínimo ${i.quantidade_minima}).` }));
   res.json({ itens, alertas, mensagem_ia: alertas.length ? `Atenção: ${alertas.length} material(is) no limite ou abaixo do estoque mínimo. Priorize a reposição: ${alertas.map(a => a.nome).join(', ')}.` : 'Estoque de almoxarifado dentro dos níveis mínimos.' });
 });
 app.post('/api/almoxarifado/salvar', (req, res) => {
-  const admin = adminERP(req.body);
+  const admin = adminERP(req);
   if (!admin) return res.status(403).json({ sucesso: false, erro: 'Apenas administrador da matriz pode alterar o almoxarifado. Confirme sua senha.' });
   const b = req.body || {}; const nome = textoSite(b.nome, 120); const minimo = Number(b.quantidade_minima); const quantidade = Number(b.quantidade);
   if (!nome || !Number.isFinite(quantidade) || quantidade < 0 || !Number.isFinite(minimo) || minimo < 0) return res.status(400).json({ sucesso: false, erro: 'Informe nome, quantidade e estoque mínimo válidos.' });
@@ -2942,7 +3115,7 @@ app.post('/api/almoxarifado/salvar', (req, res) => {
   saveDB(); res.json({ sucesso: true, item });
 });
 app.post('/api/almoxarifado/movimentar', (req, res) => {
-  if (!adminERP(req.body)) return res.status(403).json({ sucesso: false, erro: 'Apenas administrador da matriz pode movimentar estoque. Confirme sua senha.' });
+  if (!adminERP(req)) return res.status(403).json({ sucesso: false, erro: 'Apenas administrador da matriz pode movimentar estoque. Confirme sua senha.' });
   const item = (DB.almoxarifado || []).find(x => x.id == req.body.item_id); const qtd = Number(req.body.quantidade);
   if (!item || !Number.isFinite(qtd) || qtd <= 0 || !['entrada','saida'].includes(req.body.tipo)) return res.status(400).json({ sucesso: false, erro: 'Movimentação inválida.' });
   if (req.body.tipo === 'saida' && qtd > Number(item.quantidade)) return res.status(400).json({ sucesso: false, erro: 'Quantidade insuficiente no almoxarifado.' });
@@ -2951,11 +3124,11 @@ app.post('/api/almoxarifado/movimentar', (req, res) => {
 
 app.get('/api/endomarketing', (req, res) => res.status(403).json({ erro: 'Acesso restrito à equipe.' }));
 app.post('/api/endomarketing/listar', (req, res) => {
-  if (!funcionarioERP(req.body)) return res.status(401).json({ erro: 'Confirme sua senha para consultar comunicados.' });
+  if (!funcionarioERP(req)) return res.status(401).json({ erro: 'Confirme sua senha para consultar comunicados.' });
   res.json({ comunicados: (DB.endomarketing || []).slice().sort((a,b) => String(b.criado_em).localeCompare(String(a.criado_em))) });
 });
 app.post('/api/endomarketing', (req, res) => {
-  const admin = adminERP(req.body);
+  const admin = adminERP(req);
   if (!admin) return res.status(403).json({ sucesso: false, erro: 'Apenas administrador da matriz pode publicar comunicados. Confirme sua senha.' });
   const b = req.body || {}; const titulo = textoSite(b.titulo, 120); const mensagem = textoSite(b.mensagem, 1500);
   const tipo = ['informativo','convocacao_curso','comunicado'].includes(b.tipo) ? b.tipo : 'informativo';
@@ -3320,12 +3493,21 @@ app.post('/api/site/cliente', async (req,res)=>{
     res.json({sucesso:true}); // não quebra o site mesmo se falhar
   }
 });
-//app.use('/api/contabil', contabilRoutes);
-//app.use('/api/edras', edrasRoutes);
-//app.use('/api/unidades', unidadesRoutes);
-//app.use('/api/auditoria', auditoriaRoutes);
 
-app.set('supabase', supabase);
-module.exports = { supabase };
-module.exports = { usuarioPorToken };
+  // ===== 404 e TRATAMENTO DE ERRO (nunca devolve stack trace) =====
+  app.use('/api', (req, res) => res.status(404).json({ sucesso: false, erro: 'Rota não encontrada.' }));
+  app.use((req, res) => {
+    if (req.method === 'GET' || req.method === 'HEAD') return res.status(404).type('text/plain').send('Página não encontrada.');
+    return res.status(404).json({ sucesso: false, erro: 'Rota não encontrada.' });
+  });
+  app.use((err, req, res, next) => {
+    const status = Number(err && (err.status || err.statusCode)) || 500;
+    console.error('[ERRO]', req.method, req.originalUrl, '-', (err && err.message) || err);
+    if (res.headersSent) return next(err);
+    const mensagem = status >= 500
+      ? 'Erro interno do servidor. Tente novamente ou contate o suporte.'
+      : (status === 413 ? 'Conteúdo enviado é muito grande.' : 'Requisição inválida.');
+    return res.status(status).json({ sucesso: false, erro: mensagem });
+  });
+
 })();

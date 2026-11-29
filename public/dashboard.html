@@ -262,6 +262,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
         <div class="menu-item" data-view="vendas" onclick="showView('vendas')"><i data-lucide="receipt"></i> Vendas</div>
         <div class="menu-item" data-view="comandas" onclick="showView('comandas')"><i data-lucide="clipboard-list"></i> Comandas</div>
         <div class="menu-item" data-view="pedidos-site" onclick="showView('pedidos-site')"><i data-lucide="globe"></i> Pedidos / iFood</div>
+        <div class="menu-item" data-view="atendimento" onclick="showView('atendimento')"><i data-lucide="messages-square"></i> Atendimento WhatsApp</div>
         <div class="menu-item" data-view="eventos" onclick="showView('eventos')"><i data-lucide="party-popper"></i> Eventos / Festas</div>
       </div>
     </div>
@@ -638,7 +639,7 @@ function showView(view){
     fornecedores: renderFornecedores, funcionarios: renderFuncionarios, patrimonio: renderPatrimonio, unidades: renderUnidades, permissoes: renderPermissoes,
     imoveis: renderImoveis, 'fichas-tecnicas': renderFichasTecnicas, 'ordens-servico': renderOrdensServico,
     producao: renderProducao, vendas: renderVendas, comandas: renderComandas,
-    'pedidos-site': renderPedidosSite, 'site-stats': renderSiteStats, 'site-clientes': renderSiteClientes, 'site-pedidos': renderSitePedidos, eventos: renderEventos, estoque: renderEstoque, compras: renderCompras, devolucoes: renderDevolucoes, 'fluxo-caixa': renderFluxoCaixa, conciliacao: renderConciliacao, auditoria: renderAuditoria,
+    'pedidos-site': renderPedidosSite, atendimento: renderAtendimento, 'site-stats': renderSiteStats, 'site-clientes': renderSiteClientes, 'site-pedidos': renderSitePedidos, eventos: renderEventos, estoque: renderEstoque, compras: renderCompras, devolucoes: renderDevolucoes, 'fluxo-caixa': renderFluxoCaixa, conciliacao: renderConciliacao, auditoria: renderAuditoria,
     movimentos: renderMovimentos, remessas: renderRemessas, contas: renderContas,
     tesouraria: renderTesouraria, 'notas-fiscais': renderNotasFiscais, autorizacoes: renderAutorizacoes,
     ponto: renderPonto, ferias: renderFerias, holerites: renderHolerites, rescisao: renderRescisao,
@@ -677,8 +678,8 @@ function perfilPersonalizadoDoUsuario(){
     producao:['fichas-tecnicas','ordens-servico','producao','estoque'],
     'produção':['fichas-tecnicas','ordens-servico','producao','estoque'],
     caixa:['pdv-usuario','caixa','vendas','comandas','clientes','ponto-usuario','consultas-usuario'],
-    vendedor:['pdv-usuario','caixa','vendas','comandas','clientes','pedidos-site'],
-    atendente:['pdv-usuario','caixa','vendas','comandas','clientes','pedidos-site'],
+    vendedor:['pdv-usuario','caixa','vendas','comandas','clientes','pedidos-site','atendimento'],
+    atendente:['pdv-usuario','caixa','vendas','comandas','clientes','pedidos-site','atendimento'],
     financeiro:['contas','tesouraria','fluxo-caixa','conciliacao','boletos','notas-fiscais','vendas'],
     rh:['funcionarios','ponto','ferias','holerites','rescisao','documentos-rh','checklists'],
     supervisor:['caixa','vendas','comandas','clientes','produtos','fornecedores','compras','devolucoes','estoque','ponto','checklists','logistica','chamados'],
@@ -690,7 +691,7 @@ function perfilPersonalizadoDoUsuario(){
   const porNivel={
     1:['pdv-usuario','ponto-usuario','consultas-usuario'],
     2:['fichas-tecnicas','ordens-servico','producao','estoque'],
-    3:['caixa','vendas','comandas','clientes','pedidos-site','eventos'],
+    3:['caixa','vendas','comandas','clientes','pedidos-site','atendimento','eventos'],
     4:['produtos','fornecedores','compras','devolucoes','metas','ponto','checklists','logistica','chamados','protocolo-entregas','gerente'],
     5:['caixa','pdv-emergencial','configuracao-pdv','produtos','clientes','fornecedores','funcionarios','unidades','patrimonio','imoveis','fichas-tecnicas','ordens-servico','producao','vendas','comandas','pedidos-site','eventos','estoque','compras','devolucoes','contas','tesouraria','notas-fiscais','boletos','ifood','integracoes','metas','autorizacoes','ponto','ferias','holerites','rescisao','documentos-rh','logistica','checklists','chamados','protocolo-entregas','bot-config','gerente','ia-vendas','meta-ia']
   };
@@ -4854,6 +4855,27 @@ async function salvarEditorSite(){
     setTimeout(()=>{ window.open('/site.html?_='+Date.now(), '_blank'); }, 800);
   }
 }
+
+// ===== Atendimento WhatsApp =====
+async function renderAtendimento(){
+  const c=document.getElementById('content');
+  c.innerHTML=`<div class="page-head"><div><h1 class="page-title">Atendimento WhatsApp</h1><p class="page-sub">Pedidos, encomendas, elogios, sugestões e reclamações, com escopo por filial.</p></div><button class="btn btn-secondary" onclick="renderAtendimento()"><i data-lucide="refresh-cw"></i> Atualizar</button></div>
+  <div class="filters" style="display:flex;gap:10px;flex-wrap:wrap;margin:16px 0"><select id="atFiltroCategoria"><option value="">Todas as categorias</option><option value="pedido">Pedidos</option><option value="encomenda">Encomendas</option><option value="elogio">Elogios</option><option value="sugestao">Sugestões</option><option value="reclamacao">Reclamações</option></select><select id="atFiltroStatus"><option value="">Todos os status</option><option value="novo">Novo</option><option value="em_atendimento">Em atendimento</option><option value="resolvido">Resolvido</option><option value="cancelado">Cancelado</option></select><button class="btn btn-primary" onclick="carregarAtendimentos()">Filtrar</button></div><div id="atResumo" class="stats-grid" style="margin-bottom:16px"></div><div class="card"><div id="atTabela"><div class="loading">Carregando atendimentos...</div></div></div>`;
+  lucide.createIcons(); await carregarAtendimentos();
+}
+async function carregarAtendimentos(){
+  const cat=document.getElementById('atFiltroCategoria')?.value||'', status=document.getElementById('atFiltroStatus')?.value||'';
+  const params=new URLSearchParams(); if(cat)params.set('categoria',cat); if(status)params.set('status',status); params.set('limit','200');
+  const r=await apiGET('/api/atendimento/registros?'+params.toString());
+  if(r.erro){document.getElementById('atTabela').innerHTML=`<div class="empty-state"><p>${escaparHtmlIntegracao(r.erro)}</p></div>`;return;}
+  const rows=r.registros||r.records||[];
+  const resumo=document.getElementById('atResumo'); if(resumo) resumo.innerHTML=[['Total',rows.length,''],['Pedidos',rows.filter(x=>x.categoria==='pedido').length,'primary'],['Encomendas',rows.filter(x=>x.categoria==='encomenda').length,'warning'],['Manifestações',rows.filter(x=>['elogio','sugestao','reclamacao'].includes(x.categoria)).length,'success']].map(x=>`<div class="stat-card ${x[2]||''}"><div class="stat-label">${x[0]}</div><div class="stat-value">${x[1]}</div></div>`).join('');
+  const tabela=document.getElementById('atTabela'); if(!rows.length){tabela.innerHTML='<div class="empty-state"><i data-lucide="inbox"></i><p>Nenhum atendimento encontrado.</p></div>';lucide.createIcons();return;}
+  tabela.innerHTML=`<div class="table-wrap"><table class="data-table"><thead><tr><th>Protocolo</th><th>Categoria</th><th>Cliente</th><th>Filial</th><th>Status</th><th>Data</th><th>Ação</th></tr></thead><tbody>${rows.map(x=>`<tr><td><b>${escaparHtmlIntegracao(x.protocolo||x.id||'-')}</b></td><td>${escaparHtmlIntegracao(x.categoria||'-')}</td><td>${escaparHtmlIntegracao(x.cliente_nome||x.cliente||x.remetente||'-')}</td><td>${escaparHtmlIntegracao(x.unidade_nome||x.unidade_id||'-')}</td><td><select onchange="atualizarStatusAtendimento('${String(x.id).replace(/'/g,"\\'")}',this.value)">${['novo','em_atendimento','resolvido','cancelado'].map(s=>`<option value="${s}" ${x.status===s?'selected':''}>${s.replace('_',' ')}</option>`).join('')}</select></td><td>${x.criado_em?new Date(x.criado_em).toLocaleString('pt-BR'):'-'}</td><td><button class="btn btn-sm btn-secondary" onclick="verAtendimento('${String(x.id).replace(/'/g,"\\'")}')">Detalhes</button></td></tr>`).join('')}</tbody></table></div>`;
+  lucide.createIcons();
+}
+async function atualizarStatusAtendimento(id,status){const r=await apiPOST('/api/atendimento/registros/'+encodeURIComponent(id)+'/status',{...userPayload(),status});if(r.erro){toast(r.erro,'error');return;}toast('Status atualizado');}
+async function verAtendimento(id){const r=await apiGET('/api/atendimento/registros/'+encodeURIComponent(id));if(r.erro){toast(r.erro,'error');return;}const texto=JSON.stringify(r,null,2);const overlay=document.createElement('div');overlay.className='modal-overlay';overlay.innerHTML=`<div class="modal" style="max-width:720px"><h3>Detalhes do atendimento</h3><pre style="max-height:60vh;overflow:auto;white-space:pre-wrap;font-size:12px">${escaparHtmlIntegracao(texto)}</pre><div class="form-actions"><button class="btn btn-primary" onclick="this.closest('.modal-overlay').remove()">Fechar</button></div></div>`;document.body.appendChild(overlay);}
 
 // ===== INIT: dashboard sem login - valida token do Render =====
 (function(){
