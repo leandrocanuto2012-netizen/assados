@@ -200,6 +200,9 @@ const POLITICA = {
   'descontos-parceiros': { ler: 'admin' },
   'backup': { ler: 'admin', escrever: 'admin' },
   'atendimento': { ler: null, escrever: null },
+  // Troca da propria senha e solicitacao de desbloqueio: qualquer sessao autenticada.
+  // A listagem e a redefinicao checam administrador dentro do proprio handler.
+  'senha': { ler: null, escrever: null },
   'gestao': { ler: null, escrever: null }
 };
 
@@ -221,6 +224,8 @@ const ROTAS_ADMIN = [
 ];
 
 function exigirAdmin(metodo, caminho) {
+  // Trocar a propria senha nao e acao de administrador: qualquer sessao pode.
+  if (/^\/api\/senha\/trocar$/.test(caminho)) return false;
   if (String(metodo).toUpperCase() === 'GET') {
     return /^\/api\/(auditoria|admin|folha|descontos-parceiros|backup)/.test(caminho) ||
       /^\/api\/funcionarios\/completo$/.test(caminho);

@@ -683,6 +683,7 @@ async function loginSeguro(req, res) {
 // o funcionario define a senha dele. A senha so e reinicializada quando o proprio
 // funcionario abre uma solicitacao e o administrador aprova.
 const SENHA_MIN = 8;
+const SENHA_PADRAO = '123'; // padrao da rede: o desbloqueio volta a senha para 123
 function funcionarioDaSessao(req) {
   const u = req.usuario || null;
   if (!u) return null;
@@ -693,6 +694,9 @@ function ehAdminERP(usuario) {
   if (usuario.role === 'admin') return true;
   if (usuario.unidade_tipo === 'matriz' && String(usuario.cargo || '').toLowerCase().includes('admin')) return true;
   return String(usuario.cargo || '').toLowerCase().includes('administrador');
+}
+function ehMatrizERP(usuario) {
+  return !!usuario && (usuario.unidade_tipo === 'matriz' || Number(usuario.unidade_id) === 1);
 }
 function problemaSenha(v) {
   const s = String(v || '');
@@ -756,19 +760,21 @@ app.post('/api/senha/solicitar', async (req, res) => {
 
 app.get('/api/senha/solicitacoes', (req, res) => {
   if (!ehAdminERP(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador ve as solicitacoes.' });
-  const lista = (DB.solicitacoes_senha || []).slice().sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)));
+  const todas = (DB.solicitacoes_senha || []).slice().sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)));
+  const lista = ehMatrizERP(req.usuario) ? todas : todas.filter(s => String(s.unidade_id || '') === String(req.usuario?.unidade_id || ''));
   res.json({ solicitacoes: lista, pendentes: lista.filter(s => s.status === 'PENDENTE').length });
 });
 
 app.post('/api/senha/redefinir', async (req, res) => {
   if (!ehAdminERP(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador redefine senhas.' });
   const id = req.body?.solicitacao_id;
-  const temporaria = String(req.body?.senha_temporaria || '').trim();
+  const temporaria = String(req.body?.senha_temporaria || '').trim() || SENHA_PADRAO;
   const s = (DB.solicitacoes_senha || []).find(x => String(x.id) === String(id));
   if (!s) return res.status(404).json({ sucesso: false, erro: 'Solicitacao nao encontrada.' });
   if (s.status !== 'PENDENTE') return res.status(409).json({ sucesso: false, erro: 'Essa solicitacao ja foi atendida.' });
-  const problema = problemaSenha(temporaria);
-  if (problema) return res.status(400).json({ sucesso: false, erro: problema });
+  if (!ehMatrizERP(req.usuario) && String(s.unidade_id || '') !== String(req.usuario?.unidade_id || '')) {
+    return res.status(403).json({ sucesso: false, erro: 'Voce so pode desbloquear solicitacoes da sua unidade.' });
+  }
   const f = (DB.funcionarios || []).find(x => String(x.id) === String(s.funcionario_id) || String(x.matricula) === String(s.matricula));
   if (!f) return res.status(404).json({ sucesso: false, erro: 'Funcionario nao encontrado.' });
   f.senha_hash = hashSenha(temporaria);
@@ -780,7 +786,7 @@ app.post('/api/senha/redefinir', async (req, res) => {
   await gravarSenhaFuncionario(f);
   if (USAR_SUPABASE) { try { await supabase.from('solicitacoes_senha').upsert(s, { onConflict: 'id' }); } catch (e) { console.error('Falha ao atualizar solicitacao:', e.message); } }
   else saveDB();
-  res.json({ sucesso: true, mensagem: 'Senha temporaria definida. O funcionario entra com ela e troca no primeiro acesso.', matricula: f.matricula });
+  res.json({ sucesso: true, mensagem: `Senha desbloqueada: voltou para ${temporaria}. O funcionario entra com ela e troca no primeiro acesso.`, matricula: f.matricula, senha_padrao: temporaria });
 });
 
 // ===== PERFIS DE PERMISSÃO =====

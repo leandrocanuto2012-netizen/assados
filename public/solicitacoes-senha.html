@@ -24,7 +24,7 @@ a.voltar{display:block;text-align:center;margin-top:16px;font-size:13px;color:#6
 </style><style>.box{max-width:640px}</style></head><body>
 <div class="box">
   <h1>Solicitacoes de senha</h1>
-  <p class="sub">Somente o administrador ve e atende. Ao redefinir, o funcionario recebe uma senha temporaria e troca no primeiro acesso.</p>
+  <p class="sub">Somente o administrador ve e atende. O desbloqueio volta a senha para 123 e o funcionario troca no primeiro acesso. Filial ve so os pedidos da propria unidade.</p>
   <button class="sec" onclick="carregar()">Atualizar lista</button>
   <div id="lista"></div>
   <div id="msg"></div>
@@ -45,20 +45,18 @@ function carregar(){
     el('lista').innerHTML=lista.map(function(s){
       return '<div class="card"><b>'+s.nome+' ('+s.matricula+')</b>'+
         '<small>'+(s.motivo||'sem motivo informado')+' | '+String(s.criado_em||'').slice(0,16).replace('T',' ')+'</small>'+
-        '<input id="p'+s.id+'" placeholder="Senha temporaria (min 8, letras e numeros)" style="margin-top:10px">'+
-        '<button onclick="redefinir('+s.id+')">Gerar senha temporaria</button></div>';
+        '<button onclick="redefinir('+s.id+')" style="margin-top:10px">Desbloquear senha (volta para 123)</button></div>';
     }).join('');
   })
   .catch(function(e){el('lista').innerHTML='';aviso(e.message,'erro');});
 }
 function redefinir(id){
-  var campo=el('p'+id), senha=campo?campo.value.trim():'';
-  if(senha.length<8||!/[A-Za-z]/.test(senha)||!/[0-9]/.test(senha)){aviso('Informe uma senha com pelo menos 8 caracteres, com letras e numeros.','erro');return;}
-  fetch('/api/senha/redefinir',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token()},body:JSON.stringify({solicitacao_id:id,senha_temporaria:senha})})
+  if(!confirm('Desbloquear a senha? Ela volta para 123 e o funcionario troca no primeiro acesso.')){return;}
+  fetch('/api/senha/redefinir',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token()},body:JSON.stringify({solicitacao_id:id})})
   .then(function(r){return r.json().then(function(j){return {ok:r.ok,j:j};});})
   .then(function(x){
     if(!x.ok||!x.j.sucesso){throw new Error(x.j.erro||'Nao foi possivel redefinir.');}
-    aviso('Senha temporaria definida para '+x.j.matricula+'. Passe para o funcionario.','ok');
+    aviso('Senha de '+x.j.matricula+' desbloqueada: voltou para '+(x.j.senha_padrao||'123')+'. Ele entra e troca no primeiro acesso.','ok');
     carregar();
   })
   .catch(function(e){aviso(e.message,'erro');});
