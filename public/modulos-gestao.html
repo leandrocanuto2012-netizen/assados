@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gestão | Assados Nobre ERP</title>
+<style>
+:root{--navy:#092d73;--gold:#d4a72c;--ink:#202b3c;--muted:#697586;--bg:#f7f5ef;--line:#e5e0d4;--white:#fff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px Arial,sans-serif}
+header{background:var(--navy);color:#fff;padding:16px 22px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+header a{color:#ffe08a;text-decoration:none}.wrap{max-width:1200px;margin:auto;padding:22px}
+h1{font-size:24px;margin:0 0 5px}h2{font-size:18px;margin:0 0 14px}.sub{color:var(--muted);margin:0 0 18px}
+nav{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0}
+nav button,.btn{border:0;border-radius:7px;padding:10px 14px;background:var(--navy);color:white;font-weight:700;cursor:pointer}
+nav button.active{background:var(--gold);color:#202b3c}.btn.secondary{background:#e9edf5;color:var(--navy)}.btn.warn{background:#a8790b}
+.panel{display:none}.panel.active{display:block}.card{background:white;border:1px solid var(--line);border-radius:10px;padding:18px;margin:0 0 16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
+label{display:block;font-weight:700;font-size:12px;margin:0 0 5px}
+input,select,textarea{width:100%;padding:10px;border:1px solid var(--line);border-radius:7px;font:inherit;background:white}
+.field{margin-bottom:10px}.actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.notice{padding:11px 13px;border-radius:7px;background:#fff4d6;color:#775500;margin:12px 0}
+.status{font-size:13px;color:var(--muted);min-height:20px;margin:8px 0}
+table{width:100%;border-collapse:collapse;margin-top:10px;font-size:13px}th,td{text-align:left;padding:9px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--muted)}
+.tablewrap{overflow:auto}.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:14px 0}
+.kpi{background:#fff;border:1px solid var(--line);border-radius:9px;padding:14px}.kpi small{color:var(--muted)}.kpi strong{display:block;font-size:20px;margin-top:5px}
+@media(max-width:600px){.wrap{padding:14px}header{padding:13px}.card{padding:14px}}
+</style>
+</head>
+<body>
+<header><strong>ASSADOS NOBRE · GESTÃO</strong><a href="/dashboard.html">← Voltar ao painel</a></header>
+<main class="wrap">
+<h1>Central de Gestão</h1><p class="sub">Contabilidade, EDRAS e Jurídico — dados da unidade autenticada.</p>
+<div class="notice">Os registros novos entram como rascunho ou planejamento. Confirme somente após conferir os documentos. As estimativas fiscais são simulações, não substituem contador.</div>
+<nav>
+<button class="active" data-tab="contabilidade">Contabilidade</button>
+<button data-tab="edras">EDRAS</button>
+<button data-tab="juridico">Jurídico</button>
+</nav>
+<section id="contabilidade" class="panel active">
+<div class="card">
+<h2>Novo lançamento contábil</h2>
+<form id="form-contab">
+<div class="grid">
+<div class="field"><label>Tipo</label><select name="tipo" required><option value="receita">Receita</option><option value="despesa">Despesa</option><option value="transferencia">Transferência</option><option value="ajuste">Ajuste</option></select></div>
+<div class="field"><label>Categoria</label><input name="categoria" required maxlength="80" placeholder="Ex.: vendas, aluguel"></div>
+<div class="field"><label>Descrição</label><input name="descricao" required maxlength="240"></div>
+<div class="field"><label>Competência</label><input name="competencia" type="date" required></div>
+<div class="field"><label>Valor (R$)</label><input name="valor" type="number" min="0" step="0.01" required></div>
+<div class="field"><label>Documento / referência</label><input name="documento_ref"></div>
+<div class="field"><label>Centro de custo</label><input name="centro_custo"></div>
+<div class="field"><label>Conta financeira</label><input name="conta_financeira"></div>
+</div><div class="actions"><button class="btn" type="submit">Salvar rascunho</button><button class="btn secondary" type="button" onclick="carregarLancamentos()">Atualizar lista</button></div>
+</form><div id="msg-contab" class="status" aria-live="polite"></div>
+</div>
+<div class="card"><h2>Lançamentos</h2><div id="lista-contab" class="tablewrap">Carregando…</div></div>
+<div class="card">
+<h2>Simulação comparativa de regimes tributários</h2>
+<p class="sub">Usa lançamentos confirmados como base; você pode informar valores para simular cenários.</p>
+<form id="form-imposto"><div class="grid">
+<div class="field"><label>Mês</label><input name="mes" type="month" required></div>
+<div class="field"><label>Receita do mês (R$), opcional</label><input name="receita_mes" type="number" min="0" step=".01"></div>
+<div class="field"><label>Despesas do mês (R$), opcional</label><input name="despesas_mes" type="number" min="0" step=".01"></div>
+<div class="field"><label>Compras do mês (R$)</label><input name="compras_mes" type="number" min="0" step=".01" value="0"></div>
+<div class="field"><label>Atividade</label><select name="atividade"><option value="comercio">Comércio</option><option value="servicos">Serviços</option><option value="industria">Indústria</option></select></div>
+<div class="field"><label>Regime atual</label><select name="regime_atual"><option value="">Não informado</option><option value="simples">Simples Nacional</option><option value="presumido">Lucro Presumido</option><option value="real">Lucro Real</option></select></div>
+</div><button class="btn" type="submit">Calcular estimativa</button></form>
+<div id="resultado-imposto" class="status" aria-live="polite"></div>
+</div>
+</section>
+<section id="edras" class="panel">
+<div class="card"><h2>EDRAS · Planejamento financeiro</h2>
+<form id="form-edras"><div class="grid">
+<div class="field"><label>Tipo</label><select name="tipo"><option value="receita">Receita</option><option value="despesa">Despesa</option><option value="meta">Meta</option><option value="divida">Dívida</option><option value="reserva">Reserva</option></select></div>
+<div class="field"><label>Descrição</label><input name="descricao" required maxlength="200"></div>
+<div class="field"><label>Categoria</label><input name="categoria" value="Geral"></div>
+<div class="field"><label>Valor (R$)</label><input name="valor" type="number" min="0" step=".01" required></div>
+<div class="field"><label>Data de referência</label><input name="data_referencia" type="date"></div>
+<div class="field"><label>Vencimento</label><input name="vencimento" type="date"></div>
+<div class="field"><label>Status</label><select name="status"><option value="planejado">Planejado</option><option value="realizado">Realizado</option></select></div>
+<div class="field"><label>Observações</label><input name="observacoes"></div>
+</div><button class="btn" type="submit">Registrar planejamento</button></form><div id="msg-edras" class="status" aria-live="polite"></div></div>
+<div class="card"><h2>Meus movimentos</h2><div id="lista-edras" class="tablewrap">Carregando…</div></div>
+</section>
+<section id="juridico" class="panel">
+<div class="card"><h2>Registrar processo / assunto jurídico</h2>
+<form id="form-juridico"><div class="grid">
+<div class="field"><label>Tipo</label><input name="tipo" required placeholder="Trabalhista, cível, contrato…"></div>
+<div class="field"><label>Título</label><input name="titulo" required maxlength="240"></div>
+<div class="field"><label>Número do processo</label><input name="numero_processo"></div>
+<div class="field"><label>Parte contrária</label><input name="parte_contraria"></div>
+<div class="field"><label>Responsável interno</label><input name="responsavel" required></div>
+<div class="field"><label>Advogado</label><input name="advogado"></div>
+<div class="field"><label>Próximo prazo</label><input name="proximo_prazo" type="date"></div>
+<div class="field"><label>Nível de sigilo</label><select name="nivel_sigilo"><option value="restrito">Restrito</option><option value="confidencial">Confidencial</option></select></div>
+<div class="field"><label>Observações</label><input name="observacoes"></div>
+</div><button class="btn" type="submit">Salvar processo</button></form><div id="msg-juridico" class="status" aria-live="polite"></div></div>
+<div class="card"><h2>Processos cadastrados</h2><div id="lista-juridico" class="tablewrap">Carregando…</div></div>
+<div class="card"><h2>Prazos</h2><div id="lista-prazos" class="tablewrap">Carregando…</div></div>
+<div class="card"><h2>Adicionar prazo a um processo</h2><form id="form-prazo"><div class="grid">
+<div class="field"><label>Processo</label><select name="processo_id" id="processo-prazo" required><option value="">Carregue os processos</option></select></div>
+<div class="field"><label>Título do prazo</label><input name="titulo" required></div>
+<div class="field"><label>Data e hora</label><input name="data_prazo" type="datetime-local" required></div>
+<div class="field"><label>Responsável</label><input name="responsavel" required></div>
+<div class="field"><label>Observações</label><input name="observacoes"></div>
+</div><button class="btn" type="submit">Registrar prazo</button></form><div id="msg-prazo" class="status" aria-live="polite"></div></div>
+</section>
+</main>
+<script>
+const API='/api/gestao';
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money=v=>Number(v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+async function api(path,options={}){
+ const res=await fetch(API+path,{credentials:'same-origin',headers:{'Content-Type':'application/json',...(options.headers||{})},...options});
+ let data={};try{data=await res.json()}catch{}
+ if(res.status===401||res.status===403){throw new Error(data.erro||'Acesso não autorizado. Entre novamente no ERP ou solicite permissão ao administrador.')}
+ if(!res.ok||data.sucesso===false)throw new Error(data.erro||'Falha na operação.');
+ return data;
+}
+function msg(id,text){$('#'+id).textContent=text}
+function rowsTable(items,cols,actions=''){if(!items?.length)return '<p class="sub">Nenhum registro encontrado.</p>';return '<table><thead><tr>'+cols.map(c=>'<th>'+c[1]+'</th>').join('')+(actions?'<th>Ação</th>':'')+'</tr></thead><tbody>'+items.map(x=>'<tr>'+cols.map(c=>'<td>'+esc(c[2](x))+'</td>').join('')+(actions?'<td>'+actions(x)+'</td>':'')+'</tr>').join('')+'</tbody></table>'}
+document.querySelectorAll('nav button').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('active',x===b));document.querySelectorAll('.panel').forEach(x=>x.classList.toggle('active',x.id===b.dataset.tab))}));
+async function carregarLancamentos(){try{const d=await api('/contabilidade/lancamentos');$('#lista-contab').innerHTML=rowsTable(d.itens,[['competencia','Competência',x=>x.competencia],['tipo','Tipo',x=>x.tipo],['descricao','Descrição',x=>x.descricao],['valor','Valor',x=>money(x.valor)],['status','Status',x=>x.status]],'');$('#lista-contab tbody')?.querySelectorAll('tr').forEach((tr,i)=>{const x=d.itens[i];if(x.status==='rascunho'){const td=document.createElement('td'),bt=document.createElement('button');bt.className='btn warn';bt.textContent='Confirmar';bt.onclick=()=>confirmarLancamento(x.id);td.append(bt);tr.append(td)}else tr.insertCell().textContent='—'});}catch(e){$('#lista-contab').textContent=e.message}}
+async function confirmarLancamento(id){if(!confirm('Confirmar este lançamento? Confira os documentos antes.'))return;try{await api('/contabilidade/lancamentos/'+encodeURIComponent(id)+'/confirmar',{method:'PATCH'});carregarLancamentos()}catch(e){alert(e.message)}}
+$('#form-contab').addEventListener('submit',async e=>{e.preventDefault();const f=new FormData(e.target),b=Object.fromEntries(f);try{await api('/contabilidade/lancamentos',{method:'POST',body:JSON.stringify(b)});e.target.reset();msg('msg-contab','Rascunho salvo.');carregarLancamentos()}catch(x){msg('msg-contab',x.message)}});
+$('#form-imposto').addEventListener('submit',async e=>{e.preventDefault();const b=Object.fromEntries(new FormData(e.target));try{const d=await api('/contabilidade/impostos/estimar',{method:'POST',body:JSON.stringify(b)});const r=d.regimes||{};$('#resultado-imposto').innerHTML='<div class="kpis">'+['simples','presumido','real'].map(k=>'<div class="kpi"><small>'+k.toUpperCase()+'</small><strong>'+money(r[k]?.total)+'</strong></div>').join('')+'</div><p>Melhor resultado estimado: <b>'+esc(d.melhor_regime||'—')+'</b></p><p>'+esc(d.aviso||'Simulação preliminar.')+'</p>';}catch(x){msg('resultado-imposto',x.message)}});
+async function carregarEdras(){try{const d=await api('/edras/movimentos');$('#lista-edras').innerHTML=rowsTable(d.itens,[['data_referencia','Data',x=>x.data_referencia],['tipo','Tipo',x=>x.tipo],['descricao','Descrição',x=>x.descricao],['valor','Valor',x=>money(x.valor)],['status','Status',x=>x.status]]);}catch(e){$('#lista-edras').textContent=e.message}}
+$('#form-edras').addEventListener('submit',async e=>{e.preventDefault();const b=Object.fromEntries(new FormData(e.target));try{await api('/edras/movimentos',{method:'POST',body:JSON.stringify(b)});e.target.reset();msg('msg-edras','Movimento registrado.');carregarEdras()}catch(x){msg('msg-edras',x.message)}});
+let processos=[];
+async function carregarJuridico(){try{const [p,z]=await Promise.all([api('/juridico/processos'),api('/juridico/prazos')]);processos=p.itens||[];$('#lista-juridico').innerHTML=rowsTable(processos,[['tipo','Tipo',x=>x.tipo],['titulo','Título',x=>x.titulo],['responsavel','Responsável',x=>x.responsavel],['status','Status',x=>x.status],['proximo_prazo','Próximo prazo',x=>x.proximo_prazo||'—']]);$('#processo-prazo').innerHTML='<option value="">Selecione</option>'+processos.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.titulo)+'</option>').join('');$('#lista-prazos').innerHTML=rowsTable(z.itens,[['titulo','Prazo',x=>x.titulo],['data_prazo','Data',x=>x.data_prazo],['responsavel','Responsável',x=>x.responsavel],['status','Status',x=>x.status]],'');$('#lista-prazos tbody')?.querySelectorAll('tr').forEach((tr,i)=>{const x=z.itens[i];if(x.status==='pendente'){const td=document.createElement('td'),bt=document.createElement('button');bt.className='btn secondary';bt.textContent='Concluir';bt.onclick=()=>concluirPrazo(x.id);td.append(bt);tr.append(td)}else tr.insertCell().textContent='—'});}catch(e){$('#lista-juridico').textContent=e.message;$('#lista-prazos').textContent=e.message}}
+$('#form-juridico').addEventListener('submit',async e=>{e.preventDefault();const b=Object.fromEntries(new FormData(e.target));try{await api('/juridico/processos',{method:'POST',body:JSON.stringify(b)});e.target.reset();msg('msg-juridico','Processo registrado.');carregarJuridico()}catch(x){msg('msg-juridico',x.message)}});
+$('#form-prazo').addEventListener('submit',async e=>{e.preventDefault();const b=Object.fromEntries(new FormData(e.target));if(b.data_prazo)b.data_prazo=new Date(b.data_prazo).toISOString();try{await api('/juridico/prazos',{method:'POST',body:JSON.stringify(b)});e.target.reset();msg('msg-prazo','Prazo registrado.');carregarJuridico()}catch(x){msg('msg-prazo',x.message)}});
+async function concluirPrazo(id){if(!confirm('Marcar prazo como concluído?'))return;try{await api('/juridico/prazos/'+encodeURIComponent(id)+'/concluir',{method:'PATCH'});carregarJuridico()}catch(e){alert(e.message)}}
+const today=new Date(),ym=today.toISOString().slice(0,7),date=today.toISOString().slice(0,10);$('#form-imposto [name=mes]').value=ym;$('#form-contab [name=competencia]').value=date;$('#form-edras [name=data_referencia]').value=date;
+carregarLancamentos();carregarEdras();carregarJuridico();
+</script>
+</body></html>
