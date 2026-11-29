@@ -539,6 +539,72 @@ function verificarEstado(req, res, next) {
 
 // ===== AUTH =====
 
+// ===== GUARDA DE EXCLUSAO: senha do usuario + autorizacao + auditoria =====
+function senhaConfere(func, senha) {
+  if (!func || !senha) return false;
+  const guardada = String(func.senha_hash || func.senha || '');
+  if (!guardada) return false;
+  // Usa exatamente a mesma verificacao do login (scrypt ou texto puro).
+  try { if (typeof verificarSenha === 'function') return !!verificarSenha(guardada, String(senha)); } catch (e) {}
+  return guardada === String(senha);
+}
+function ehAdministrador(func) {
+  const papel = String((func && func.role) || '').toLowerCase();
+  return papel === 'admin' || papel === 'adm' || papel === 'administrador' || Number((func && func.nivel_permissao) || 0) >= 6;
+}
+function registrarExclusao(req) {
+  const marca = req._exclusao || {};
+  const corpo = Object.assign({}, req.body || {});
+  ['senha', 'senha_usuario', 'confirmar_senha', 'autorizador_senha', 'senha_autorizador'].forEach(k => { delete corpo[k]; });
+  let detalhe = '';
+  try { detalhe = JSON.stringify(corpo).slice(0, 800); } catch (e) { detalhe = ''; }
+  const registro = {
+    quem_excluiu: marca.quem || '', nome_excluiu: marca.nome || '',
+    quem_autorizou: marca.autorizou || '', nome_autorizou: marca.nomeAutorizou || '',
+    rota: req.method + ' ' + req.path,
+    alvo: String((req.params && req.params.id) || (req.body && req.body.id) || ''),
+    detalhe, criado_em: agora()
+  };
+  DB.auditoria_exclusoes = DB.auditoria_exclusoes || [];
+  DB.auditoria_exclusoes.push({ id: nextId('auditoria_exclusoes'), ...registro });
+  saveDB();
+  if (USAR_SUPABASE) { try { supabase.from('auditoria_exclusoes').insert(registro).then(() => {}).catch(() => {}); } catch (e) {} }
+  return registro;
+}
+const RE_EXCLUSAO = /\/(excluir|deletar|remover|exclusao)(\/|$)/i;
+app.use((req, res, next) => {
+  if (!RE_EXCLUSAO.test(req.path)) return next();
+  if (!['POST', 'DELETE', 'PUT'].includes(req.method)) return next();
+  const u = req.usuario;
+  if (!u) return res.status(401).json({ sucesso: false, erro: 'Sessao obrigatoria para excluir.' });
+  const corpo = req.body || {};
+  const senhaLogado = corpo.senha || corpo.senha_usuario || corpo.confirmar_senha;
+  if (!senhaLogado) return res.status(400).json({ sucesso: false, erro: 'Confirme com a sua senha para excluir.' });
+  const candidatos = (DB.funcionarios || []).filter(f => String(f.matricula) === String(u.matricula) || String(f.id) === String(u.id));
+  const eu = candidatos.find(f => senhaConfere(f, senhaLogado)) || candidatos[0] || {};
+  if (!senhaConfere(eu, senhaLogado)) return res.status(403).json({ sucesso: false, erro: 'Senha incorreta. Nada foi excluido.' });
+  const matAut = corpo.autorizador_matricula || corpo.matricula_autorizador;
+  const senhaAut = corpo.autorizador_senha || corpo.senha_autorizador;
+  let autorizador = eu;
+  if (matAut || senhaAut) {
+    if (!matAut || !senhaAut) return res.status(400).json({ sucesso: false, erro: 'Informe matricula e senha de quem autoriza.' });
+    const achados = (DB.funcionarios || []).filter(f => String(f.matricula) === String(matAut));
+    if (!achados.length) return res.status(404).json({ sucesso: false, erro: 'Autorizador nao encontrado.' });
+    autorizador = achados.find(f => senhaConfere(f, senhaAut)) || null;
+    if (!autorizador) return res.status(403).json({ sucesso: false, erro: 'Senha do autorizador incorreta.' });
+    if (!ehAdministrador(autorizador)) return res.status(403).json({ sucesso: false, erro: 'Quem autoriza precisa ser administrador.' });
+  }
+  req._exclusao = { quem: eu.matricula || u.matricula || '', nome: eu.nome || u.nome || '', autorizou: autorizador.matricula || '', nomeAutorizou: autorizador.nome || '' };
+  res.on('finish', () => { if (res.statusCode < 400) { try { registrarExclusao(req); } catch (e) { console.error('Falha ao auditar exclusao:', e.message); } } });
+  next();
+});
+app.get('/api/auditoria/exclusoes', (req, res) => {
+  const u = req.usuario || {};
+  if (!ehMatrizERP(u) && !ehAdminERP(u)) return res.status(403).json({ sucesso: false, erro: 'Somente a administracao ve a auditoria.' });
+  const lista = (DB.auditoria_exclusoes || []).slice().sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em))).slice(0, 200);
+  res.json({ exclusoes: lista });
+});
+
 app.get('/api/status', (req, res) => {
   res.json({ ok:true, banco: STATUS_BANCO, total_funcionarios: (DB.funcionarios||[]).length, usando_supabase: USAR_SUPABASE, hora: new Date().toISOString() });
 });
@@ -860,7 +926,7 @@ function configFiscal() {
   const registro = (DB.bot_config || []).find(x => x.nome === 'fiscal_config');
   let base = {};
   try { base = registro ? JSON.parse(registro.valor || '{}') : {}; } catch (e) { base = {}; }
-  return Object.assign({ uf: '', cuf: '', cnpj: '', ie: '', cidade: '', cMun: '', ambiente: 2, serie: 1, cfop: '5353', certificado: false }, base);
+  return Object.assign({ uf: '', cuf: '', cnpj: '', ie: '', cidade: '', cMun: '', ambiente: 2, serie: 1, cfop: '5353', certificado: false, certificado_nome: '', certificado_base64: '', certificado_senha: '', url_teste: 'https://brasilapi.com.br/api/feriados/v1/2026' }, base);
 }
 function dvMod11(chave43) {
   let soma = 0, peso = 2;
@@ -927,7 +993,30 @@ function cteXml(o, cfg, numero, chave, protocolo) {
 }
 app.get('/api/fiscal/config', (req, res) => {
   const cfg = configFiscal();
-  res.json({ config: Object.assign({}, cfg, { certificado: !!cfg.certificado }) });
+  // Nunca devolve a senha nem o conteudo do certificado: so se estao preenchidos.
+  const seguro = Object.assign({}, cfg);
+  seguro.certificado_preenchido = !!cfg.certificado_base64;
+  seguro.certificado_senha_preenchida = !!cfg.certificado_senha;
+  delete seguro.certificado_base64;
+  delete seguro.certificado_senha;
+  res.json({ config: Object.assign(seguro, { certificado: !!cfg.certificado }) });
+});
+app.post('/api/fiscal/testar-comunicacao', async (req, res) => {
+  if (!ehMatrizERP(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente a matriz testa a comunicacao.' });
+  const cfg = configFiscal();
+  const alvo = String(req.body?.url || cfg.url_teste || 'https://brasilapi.com.br/api/feriados/v1/2026');
+  const inicio = Date.now();
+  try {
+    const controle = new AbortController();
+    const timer = setTimeout(() => controle.abort(), 12000);
+    const resposta = await fetch(alvo, { method: 'GET', signal: controle.signal, headers: { 'Accept': 'application/json' } });
+    clearTimeout(timer);
+    const latencia = Date.now() - inicio;
+    const texto = await resposta.text().catch(() => '');
+    res.json({ sucesso: resposta.ok, url: alvo, status: resposta.status, latencia_ms: latencia, amostra: String(texto).slice(0, 160), mensagem: resposta.ok ? 'Comunicacao funcionando.' : 'A API respondeu com erro.' });
+  } catch (e) {
+    res.json({ sucesso: false, url: alvo, status: 0, latencia_ms: Date.now() - inicio, erro: e.name === 'AbortError' ? 'Tempo esgotado (12s).' : e.message, mensagem: 'Nao foi possivel comunicar.' });
+  }
 });
 app.post('/api/fiscal/config', (req, res) => {
   if (!ehMatrizERP(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente a matriz configura o fiscal.' });
@@ -941,8 +1030,14 @@ app.post('/api/fiscal/config', (req, res) => {
     cMun: String(req.body?.cMun || atual.cMun || '').slice(0, 7),
     ambiente: Number(req.body?.ambiente || atual.ambiente || 2) === 1 ? 1 : 2,
     serie: Number(req.body?.serie || atual.serie || 1),
-    certificado: req.body?.certificado !== undefined ? !!req.body.certificado : atual.certificado
+    certificado: req.body?.certificado !== undefined ? !!req.body.certificado : atual.certificado,
+    url_teste: String(req.body?.url_teste || atual.url_teste || '').slice(0, 300)
   });
+  // Campos do certificado so mudam quando vem conteudo novo; em branco preserva o que ja existe.
+  if (req.body?.certificado_nome !== undefined) novo.certificado_nome = String(req.body.certificado_nome || '').slice(0, 120);
+  if (req.body?.certificado_base64) novo.certificado_base64 = String(req.body.certificado_base64).slice(0, 20000);
+  if (req.body?.certificado_senha) novo.certificado_senha = String(req.body.certificado_senha).slice(0, 200);
+  if (req.body?.limpar_certificado === true) { novo.certificado_base64 = ''; novo.certificado_senha = ''; novo.certificado_nome = ''; novo.certificado = false; }
   DB.bot_config = DB.bot_config || [];
   let reg = DB.bot_config.find(x => x.nome === 'fiscal_config');
   if (!reg) { reg = { id: nextId('bot_config'), nome: 'fiscal_config', valor: '{}' }; DB.bot_config.push(reg); }

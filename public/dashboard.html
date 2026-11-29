@@ -216,6 +216,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
         <div class="menu-item" data-view="seguranca" onclick="showView('seguranca')"><i data-lucide="shield-alert"></i> Segurança / Pânico</div>
         <div class="menu-item" data-view="transporte" onclick="showView('transporte')"><i data-lucide="truck"></i> Transporte</div>
         <div class="menu-item" data-view="site-eventos" onclick="showView('site-eventos')"><i data-lucide="mouse-pointer-click"></i> Acessos do site</div>
+        <div class="menu-item" data-view="auditoria-exclusoes" onclick="showView('auditoria-exclusoes')"><i data-lucide="shield-check"></i> Exclusões</div>
         <div class="menu-item" data-view="caixa" onclick="showView('caixa')"><i data-lucide="cash-register"></i> Caixa / PDV</div>
         <div class="menu-item" data-view="configuracao-pdv" onclick="showView('configuracao-pdv')"><i data-lucide="settings-2"></i> Configuração do PDV</div>
         <div class="menu-item" data-view="pdv-emergencial" onclick="showView('pdv-emergencial')"><i data-lucide="alert-triangle"></i> PDV Emergencial</div>
@@ -423,6 +424,20 @@ function temDadosUtilizaveis(payload){
     if(typeof valor==='boolean')return true;
     return typeof valor==='object'&&Object.keys(valor).length>0;
   });
+}
+// Exclusao sempre pede a senha de quem exclui e, opcionalmente, quem autoriza.
+async function apiExcluir(url, corpo){
+  const senha = prompt('Confirme com a SUA senha para excluir:');
+  if(!senha) return { sucesso:false, erro:'Exclusão cancelada.' };
+  const dados = Object.assign({}, corpo||{}, { senha:String(senha).trim() });
+  const autorizador = prompt('Matrícula de quem AUTORIZA (deixe em branco se for você mesmo):');
+  if(autorizador && String(autorizador).trim()){
+    const senhaAut = prompt('Senha de quem autoriza:');
+    if(!senhaAut) return { sucesso:false, erro:'Exclusão cancelada.' };
+    dados.autorizador_matricula = String(autorizador).trim();
+    dados.autorizador_senha = String(senhaAut).trim();
+  }
+  return apiPOST(url, dados);
 }
 async function apiPOST(path, data){
   try{
@@ -649,7 +664,7 @@ function showView(view){
     'documentos-rh': renderDocumentosRH, logistica: renderLogistica, checklists: renderChecklists, chamados: renderChamados, 'protocolo-entregas': renderProtocoloEntregas,
     'bot-config': renderBotConfig, gerente: renderGerente, 'ia-vendas': renderIAVendas,
     crm: renderCRM, boletos: renderBoletos, ifood: renderIfood, integracoes: renderIntegracoes, metas: renderMetas, 'meta-ia': renderMetaIA,'funcionarios_completo': renderFuncionariosCompleto,
-  'folha_pagamento': renderFolhaPagamento, 'treinamentos_viagens': renderTreinamentosViagens, 'crm_leads': renderCrmLeads, 'suporte_tecnico': renderSuporteTecnico, 'lgpd_aceite': renderLgpdAceite, seguranca: renderSeguranca, transporte: renderTransporte, 'site-eventos': renderSiteEventos
+  'folha_pagamento': renderFolhaPagamento, 'treinamentos_viagens': renderTreinamentosViagens, 'crm_leads': renderCrmLeads, 'suporte_tecnico': renderSuporteTecnico, 'lgpd_aceite': renderLgpdAceite, seguranca: renderSeguranca, transporte: renderTransporte, 'site-eventos': renderSiteEventos, 'auditoria-exclusoes': renderAuditoriaExclusoes
   };
   if(perfil&&view==='dashboard') renderDashboardPerfil();
   else (renderers[view] || renderDashboard)();
@@ -918,7 +933,7 @@ async function salvarCompromissoAgenda(){
 }
 async function excluirCompromissoAgenda(id){
   if(!confirm('Remover este compromisso?'))return;
-  const r=await apiPOST('/api/agenda/excluir',{...userPayload(),id});
+  const r=await apiExcluir('/api/agenda/excluir',{...userPayload(),id});
   if(!r.sucesso){toast(r.erro||'Não foi possível remover.','error');return;}
   toast('Compromisso removido.');await atualizarAgenda();
 }
@@ -947,7 +962,7 @@ async function salvarPostIt(){
 }
 async function excluirPostIt(id){
   if(!confirm('Remover esta anotação?'))return;
-  const r=await apiPOST('/api/post-its/excluir',{...userPayload(),id});
+  const r=await apiExcluir('/api/post-its/excluir',{...userPayload(),id});
   if(!r.sucesso){toast(r.erro||'Não foi possível remover.','error');return;}
   toast('Anotação removida.');await atualizarPostIts();
 }
@@ -1644,7 +1659,17 @@ async function renderCte(matriz, recebidas){
       <div class="form-group"><label>Ambiente</label><select id="fAmb"><option value="2"${Number(cfg.ambiente)===2?' selected':''}>Homologação</option><option value="1"${Number(cfg.ambiente)===1?' selected':''}>Produção</option></select></div>
       <div class="form-group"><label>Série</label><input id="fSerie" type="number" value="${cfg.serie||1}"></div>
     </div>
-    <div class="form-actions"><button class="btn btn-secondary" onclick="salvarConfigFiscal()"><i data-lucide="save"></i> Salvar configuração fiscal</button></div>`;
+    <div class="card-sub" style="margin-top:14px">Certificado digital A1 (e-CNPJ) — preencha e clique em salvar. Os dados ficam guardados e não se perdem.</div>
+    <div class="form-grid">
+      <div class="form-group"><label>Nome do arquivo do certificado</label><input id="fCertNome" placeholder="ex.: assados.pfx" value="${cfg.certificado_nome||''}"></div>
+      <div class="form-group"><label>Certificado (conteúdo base64)</label><input id="fCertBase64" placeholder="${cfg.certificado_preenchido?'já preenchido — deixe em branco para manter':'cole aqui o conteúdo do .pfx em base64'}"></div>
+      <div class="form-group"><label>Senha do certificado</label><input id="fCertSenha" type="password" placeholder="${cfg.certificado_senha_preenchida?'já preenchida — deixe em branco para manter':'senha do certificado'}"></div>
+      <div class="form-group"><label>URL para teste de comunicação</label><input id="fUrlTeste" value="${cfg.url_teste||''}"></div>
+    </div>
+    <div class="form-actions"><button class="btn btn-secondary" onclick="salvarConfigFiscal()"><i data-lucide="save"></i> Salvar configuração fiscal</button>
+      <button class="btn btn-secondary" onclick="testarComunicacao()"><i data-lucide="wifi"></i> Testar comunicação</button>
+      <button class="btn btn-secondary" onclick="limparCertificado()"><i data-lucide="trash-2"></i> Limpar certificado</button></div>
+    <div id="fTesteResultado" style="margin-top:8px;font-size:13px;color:var(--muted)"></div>`;
     if(recebidas.length){
       html+=`<div class="form-group" style="margin-top:10px"><label>Emitir CT-e de uma ordem recebida</label>
         <select id="cteOrdem">${recebidas.map(o=>`<option value="${o.id}">#${o.id} · ${o.produto_nome} · ${o.quantidade} un · ${o.destino_nome||''}</option>`).join('')}</select></div>
@@ -1658,15 +1683,53 @@ async function renderCte(matriz, recebidas){
   lucide.createIcons();
 }
 async function salvarConfigFiscal(){
-  const corpo={ uf:document.getElementById('fUf').value, cuf:document.getElementById('fCuf').value, cnpj:document.getElementById('fCnpj').value, ie:document.getElementById('fIe').value, cidade:document.getElementById('fCidade').value, cMun:document.getElementById('fCmun').value, ambiente:document.getElementById('fAmb').value, serie:document.getElementById('fSerie').value };
+  const corpo={ uf:document.getElementById('fUf').value, cuf:document.getElementById('fCuf').value, cnpj:document.getElementById('fCnpj').value, ie:document.getElementById('fIe').value, cidade:document.getElementById('fCidade').value, cMun:document.getElementById('fCmun').value, ambiente:document.getElementById('fAmb').value, serie:document.getElementById('fSerie').value, url_teste:document.getElementById('fUrlTeste').value, certificado_nome:document.getElementById('fCertNome').value };
+  const b64=document.getElementById('fCertBase64').value.trim(); if(b64) corpo.certificado_base64=b64;
+  const senhaCert=document.getElementById('fCertSenha').value.trim(); if(senhaCert) corpo.certificado_senha=senhaCert;
   const r=await apiPOST('/api/fiscal/config', corpo);
   if(r&&r.sucesso){ toast('Configuração fiscal salva.'); renderTransporte(); } else toast((r&&r.erro)||'Não foi possível salvar','error');
+}
+async function testarComunicacao(){
+  const alvo=document.getElementById('fTesteResultado');
+  alvo.textContent='Testando comunicação...';
+  const url=document.getElementById('fUrlTeste').value.trim();
+  const r=await apiPOST('/api/fiscal/testar-comunicacao', {url});
+  if(!r){ alvo.textContent='Sem resposta do servidor.'; return; }
+  alvo.innerHTML = r.sucesso
+    ? `<span style="color:#166534">Comunicação OK</span> · HTTP ${r.status} · ${r.latencia_ms} ms · ${r.url}`
+    : `<span style="color:#a00">Falhou</span> · ${r.erro||r.mensagem||''} · ${r.url||''}`;
+}
+async function limparCertificado(){
+  if(!confirm('Limpar o certificado guardado? Os campos voltam a ficar em branco.')) return;
+  const r=await apiPOST('/api/fiscal/config', {limpar_certificado:true});
+  if(r&&r.sucesso){ toast('Certificado limpo. Campos em branco para preencher de novo.'); renderTransporte(); } else toast((r&&r.erro)||'Não foi possível limpar','error');
 }
 async function emitirCte(){
   const sel=document.getElementById('cteOrdem'); if(!sel) return;
   const r=await apiPOST('/api/cte/emitir', {ordem_id:sel.value});
   if(r&&r.sucesso){ toast('CT-e gerado: '+(r.cte&&r.cte.status||'ok')); renderTransporte(); }
   else toast((r&&r.erro)||'Não foi possível emitir','error');
+}
+
+// ===== AUDITORIA DE EXCLUSOES =====
+async function renderAuditoriaExclusoes(){
+  document.getElementById('content').innerHTML=`<h1 class="page-title">Exclusões</h1><p class="page-sub">Toda exclusão exige senha e fica registrada com quem excluiu e quem autorizou.</p>
+    <div class="card" id="exclAud"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
+  lucide.createIcons();
+  const r=await apiGET('/api/auditoria/exclusoes');
+  const lista=(r&&r.exclusoes)||[];
+  const linhas=lista.length?lista.map(x=>`<tr style="border-bottom:1px solid var(--border)">
+      <td style="padding:8px">${String(x.criado_em||'').slice(0,16).replace('T',' ')}</td>
+      <td style="padding:8px"><b>${x.nome_excluiu||'-'}</b><br><small style="color:var(--muted)">${x.quem_excluiu||''}</small></td>
+      <td style="padding:8px">${x.nome_autorizou||'-'}<br><small style="color:var(--muted)">${x.quem_autorizou||''}</small></td>
+      <td style="padding:8px;font-size:12px">${x.rota||''}</td>
+      <td style="padding:8px">${x.alvo||''}</td></tr>`).join('')
+    : '<tr><td colspan="5" style="padding:16px;text-align:center;color:var(--muted)">Nenhuma exclusão registrada.</td></tr>';
+  document.getElementById('exclAud').innerHTML=`<div class="card-title">Registro de exclusões</div>
+    <div style="overflow-x:auto;margin-top:12px"><table style="width:100%;border-collapse:collapse;font-size:13px">
+    <thead><tr style="text-align:left;color:var(--muted);font-size:12px"><th style="padding:8px">Quando</th><th style="padding:8px">Quem excluiu</th><th style="padding:8px">Quem autorizou</th><th style="padding:8px">Rota</th><th style="padding:8px">Alvo</th></tr></thead>
+    <tbody>${linhas}</tbody></table></div>`;
+  lucide.createIcons();
 }
 
 // ===== ACESSOS DO SITE =====
@@ -3532,7 +3595,7 @@ async function salvarMeta(){
   if(r.sucesso){ toast('Meta criada com sucesso!'); document.querySelector('.modal-overlay').remove(); renderMetas(); }
   else toast(r.erro||'Erro','error');
 }
-async function excluirMeta(id){ if(!confirm('Excluir esta meta?')) return; const r = await apiPOST('/api/metas/excluir', {...userPayload(), id}); if(r.sucesso){ toast('Meta excluída'); renderMetas(); } }
+async function excluirMeta(id){ if(!confirm('Excluir esta meta?')) return; const r = await apiExcluir('/api/metas/excluir', {...userPayload(), id}); if(r.sucesso){ toast('Meta excluída'); renderMetas(); } }
 // ===== METAS SUGERIDAS PELA IA =====
 let _metasIASugeridas = [];
 async function sugerirMetasIA(){
@@ -3953,7 +4016,7 @@ async function aumentarNivelUnidade(id, nivelAtual, nome){
 }
 async function excluirUnidade(id, nome){
   if(!confirm('Excluir a unidade "'+nome+'"? Esta ação não pode ser desfeita.')) return;
-  const r = await apiPOST('/api/unidades/excluir', {...userPayload(), id});
+  const r = await apiExcluir('/api/unidades/excluir', {...userPayload(), id});
   if(r.sucesso){ toast('Unidade excluída.'); renderUnidades(); } else toast(r.erro||'Erro','error');
 }
 // ===== PERMISSÕES DE ACESSO — aumentar nível de cada funcionário =====
@@ -4035,7 +4098,7 @@ async function salvarPerfilPermissao(){
 }
 async function excluirPerfilPermissao(id){
   if(!confirm('Excluir este perfil de acesso?'))return;
-  const r=await apiPOST('/api/perfis-permissao/excluir',{id});
+  const r=await apiExcluir('/api/perfis-permissao/excluir',{id});
   if(!r.sucesso){toast(r.erro||'Não foi possível excluir o perfil.','error');return;}
   toast('Perfil excluído.');await atualizarListaPerfisPermissao();
 }
