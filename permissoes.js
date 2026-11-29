@@ -117,6 +117,9 @@ const ROTAS_PUBLICAS = [
   { metodo: 'POST', re: /^\/api\/site\/acesso$/ },
   // Rastreio de acessos do site (visita, carrinho, cadastro, pedido).
   { metodo: 'POST', re: /^\/api\/site\/evento$/ },
+  // Avaliacoes de produto no site (leitura publica e envio sem login).
+  { metodo: 'GET', re: /^\/api\/site\/produto\/[^/]+\/avaliacoes$/ },
+  { metodo: 'POST', re: /^\/api\/site\/produto\/[^/]+\/avaliacao$/ },
   { metodo: 'POST', re: /^\/api\/site\/cliente$/ },
   // Mínimo que a loja pública (site.html) consome além de /api/site/*.
   { metodo: 'GET', re: /^\/api\/produtos$/ },

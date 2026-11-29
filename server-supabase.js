@@ -182,7 +182,7 @@ app.use(permissoes.middlewareApi({
 
 // ===== STORE - Supabase (se configurado) ou arquivo local =====
 let DB = {};
-const TABELAS = ['unidades','funcionarios','produtos','clientes','fidelidade','fornecedores','caixas','tesouraria','vendas','comandas','contas','notas_fiscais','autorizacoes','ponto','ferias','holerites','documentos_rh','remessas','patrimonio','imoveis','eventos','fichas_tecnicas','ordens_servico','estoque','mov_estoque','pdv_emergencial','log_bloqueio','log_caixa','mov_caixa','logistica','frota','checklists_exec','site_clientes','site_pedidos','site_acessos','bot_config','bot_regras','ia_pedidos','receitas','acertos','abonos','transferencias','bot_log','login_security','support_tickets','backup_settings','backup_runs','almoxarifado','endomarketing','treinamentos','avaliacoes_treinamento','agenda','post_its','integracoes_personalizadas','perfis_permissao','atendimento_conversas','atendimento_mensagens','atendimento_registros','atendimento_historico','bot_instancias','solicitacoes_senha','alertas_seguranca','produto_aprovacoes','ordens_transporte','ordens_producao','site_eventos'];
+const TABELAS = ['unidades','funcionarios','produtos','clientes','fidelidade','fornecedores','caixas','tesouraria','vendas','comandas','contas','notas_fiscais','autorizacoes','ponto','ferias','holerites','documentos_rh','remessas','patrimonio','imoveis','eventos','fichas_tecnicas','ordens_servico','estoque','mov_estoque','pdv_emergencial','log_bloqueio','log_caixa','mov_caixa','logistica','frota','checklists_exec','site_clientes','site_pedidos','site_acessos','bot_config','bot_regras','ia_pedidos','receitas','acertos','abonos','transferencias','bot_log','login_security','support_tickets','backup_settings','backup_runs','almoxarifado','endomarketing','treinamentos','avaliacoes_treinamento','agenda','post_its','integracoes_personalizadas','perfis_permissao','atendimento_conversas','atendimento_mensagens','atendimento_registros','atendimento_historico','bot_instancias','solicitacoes_senha','alertas_seguranca','produto_aprovacoes','ordens_transporte','ordens_producao','site_eventos','avaliacoes_produto'];
 let STATUS_BANCO = { tipo: USAR_SUPABASE ? 'supabase' : 'local', conectado: !USAR_SUPABASE, tabelas_com_erro: [] };
 let backupTimer = null;
 
@@ -766,6 +766,14 @@ app.get('/api/senha/solicitacoes', (req, res) => {
 });
 
 app.post('/api/senha/redefinir', async (req, res) => {
+  // O administrador nao reseta a propria senha; ele so pode alterar (trocar) a dele.
+  {
+    const _alvo = req.body && (req.body.funcionario_id || req.body.id || req.body.matricula);
+    const _u = req.usuario || {};
+    if (_alvo !== undefined && _alvo !== null && (String(_alvo) === String(_u.id) || String(_alvo) === String(_u.matricula))) {
+      return res.status(403).json({ sucesso: false, erro: 'O administrador nao pode resetar a propria senha. Use Alterar senha.' });
+    }
+  }
   if (!ehAdminERP(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador redefine senhas.' });
   const id = req.body?.solicitacao_id;
   const temporaria = String(req.body?.senha_temporaria || '').trim() || SENHA_PADRAO;
@@ -841,6 +849,51 @@ app.post('/api/seguranca/alertas/:id/resolver', async (req, res) => {
 });
 
 
+
+
+// ===== AVALIACOES DE PRODUTO NO SITE =====
+app.get('/api/site/produto/:id/avaliacoes', (req, res) => {
+  const lista = (DB.avaliacoes_produto || [])
+    .filter(a => String(a.produto_id) === String(req.params.id) && a.status === 'PUBLICADO')
+    .sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)))
+    .slice(0, 50)
+    .map(a => ({ id: a.id, nome: a.cliente_nome, nota: Number(a.nota || 5), comentario: a.comentario, criado_em: a.criado_em }));
+  const media = lista.length ? Number((lista.reduce((s, a) => s + a.nota, 0) / lista.length).toFixed(1)) : 0;
+  res.json({ avaliacoes: lista, media, total: lista.length });
+});
+app.post('/api/site/produto/:id/avaliacao', async (req, res) => {
+  const prod = (DB.produtos || []).find(x => String(x.id) === String(req.params.id));
+  if (!prod) return res.status(404).json({ sucesso: false, erro: 'Produto nao encontrado.' });
+  const nota = Math.min(5, Math.max(1, Number(req.body?.nota || 5)));
+  const comentario = String(req.body?.comentario || '').trim().slice(0, 600);
+  const nome = String(req.body?.nome || '').trim().slice(0, 80);
+  if (!nome) return res.status(400).json({ sucesso: false, erro: 'Informe seu nome.' });
+  if (!comentario) return res.status(400).json({ sucesso: false, erro: 'Escreva seu comentario.' });
+  const registro = { produto_id: prod.id, cliente_id: Number(req.body?.cliente_id || 0) || null, cliente_nome: nome, nota, comentario, status: 'PUBLICADO', criado_em: agora() };
+  DB.avaliacoes_produto = DB.avaliacoes_produto || [];
+  if (USAR_SUPABASE) {
+    try {
+      const { data, error } = await supabase.from('avaliacoes_produto').insert(registro).select();
+      if (error) console.error('Falha ao gravar avaliacao:', error.message);
+      registro.id = data && data[0] ? data[0].id : nextId('avaliacoes_produto');
+    } catch (e) { console.error('Falha ao gravar avaliacao:', e.message); registro.id = nextId('avaliacoes_produto'); }
+  } else { registro.id = nextId('avaliacoes_produto'); }
+  DB.avaliacoes_produto.push(registro);
+  if (!USAR_SUPABASE) saveDB();
+  res.json({ sucesso: true, avaliacao: registro, mensagem: 'Obrigado pelo seu comentario!' });
+});
+app.get('/api/avaliacoes', (req, res) => {
+  if (!ehMatrizERP(req.usuario) && !ehAdminERP(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente a administracao ve as avaliacoes.' });
+  res.json({ avaliacoes: (DB.avaliacoes_produto || []).slice().sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em))).slice(0, 200) });
+});
+app.post('/api/avaliacoes/:id/status', (req, res) => {
+  if (!ehMatrizERP(req.usuario) && !ehAdminERP(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente a administracao modera.' });
+  const a = (DB.avaliacoes_produto || []).find(x => String(x.id) === String(req.params.id));
+  if (!a) return res.status(404).json({ sucesso: false, erro: 'Avaliacao nao encontrada.' });
+  a.status = String(req.body?.status || 'OCULTO').toUpperCase() === 'PUBLICADO' ? 'PUBLICADO' : 'OCULTO';
+  saveDB();
+  res.json({ sucesso: true, avaliacao: a });
+});
 
 // ===== RELATORIO E XML DE TRANSPORTE =====
 function xmlEscape(v) {

@@ -149,7 +149,55 @@ function renderProducts(list){
   const box=document.getElementById('products');
   document.getElementById('prodInfo').textContent = list.length+' produtos do banco';
   if(!list.length){ box.innerHTML='<div class="empty">Nenhum produto no banco. Cadastre produtos no ERP → Cadastros → Produtos e marque para exibir no site.</div>'; return }
-  box.innerHTML=list.map(p=>`<div class="product"><div class="image">${p.imagem?`<img src="${esc(p.imagem)}" onerror="this.parentNode.innerHTML='🍖'">`:'🍖'}</div><div class="pinfo"><span class="category">${esc(p.categoria||'')}</span><h3>${esc(p.nome)}</h3><p>${esc(p.descricao||'')}</p><div class="buy"><span class="price">${money(p.preco||p.preco_venda||0)}</span><button class="btn" onclick="addCart('${p.id}')">Adicionar</button></div></div></div>`).join('');
+  box.innerHTML=list.map(p=>`<div class="product"><div class="image">${p.imagem?`<img src="${esc(p.imagem)}" onerror="this.parentNode.innerHTML='🍖'">`:'🍖'}</div><div class="pinfo"><span class="category">${esc(p.categoria||'')}</span><h3>${esc(p.nome)}</h3><p>${esc(p.descricao||'')}</p><div class="buy"><span class="price">${money(p.preco||p.preco_venda||0)}</span><button class="btn" onclick="addCart('${p.id}')">Adicionar</button><button class="btn" style="background:#fff;color:#a63b25;border:1px solid #d9c3b8;margin-left:6px" onclick="abrirAvaliacao('${p.id}')">★ Avaliar</button></div></div></div>`).join('');
+}
+async function abrirAvaliacao(produtoId){
+  const antigo=document.getElementById('avaliacaoOverlay'); if(antigo) antigo.remove();
+  const overlay=document.createElement('div');
+  overlay.id='avaliacaoOverlay';
+  overlay.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px';
+  overlay.onclick=function(e){ if(e.target===overlay) overlay.remove(); };
+  overlay.innerHTML='<div style="background:#fff;border-radius:16px;max-width:460px;width:100%;padding:20px;max-height:85vh;overflow:auto">'
+    +'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><b style="font-size:17px">Avaliar produto</b><button onclick="document.getElementById(\'avaliacaoOverlay\').remove()" style="border:0;background:transparent;font-size:22px;cursor:pointer;line-height:1">&times;</button></div>'
+    +'<div id="avaliacaoLista" style="font-size:13px;color:#666;margin-bottom:12px">Carregando comentários...</div>'
+    +'<div style="font-size:13px;font-weight:700;margin-bottom:6px">Sua nota</div>'
+    +'<div id="estrelas" style="font-size:28px;cursor:pointer;user-select:none;margin-bottom:10px"></div>'
+    +'<input id="avaliacaoNome" placeholder="Seu nome" style="width:100%;padding:10px;border:1px solid #ddd;border-radius:10px;margin-bottom:8px">'
+    +'<textarea id="avaliacaoTexto" placeholder="Conte como foi: gostou, não gostou, o que pode melhorar..." style="width:100%;min-height:90px;padding:10px;border:1px solid #ddd;border-radius:10px"></textarea>'
+    +'<div id="avaliacaoMsg" style="font-size:13px;margin:8px 0"></div>'
+    +'<button class="btn" style="width:100%;padding:12px" onclick="enviarAvaliacao('+produtoId+')">Enviar avaliação</button>'
+    +'</div>';
+  document.body.appendChild(overlay);
+  if(account && account.nome) document.getElementById('avaliacaoNome').value=account.nome;
+  window._notaAvaliacao=5;
+  desenharEstrelas();
+  try{
+    const r=await fetch('/api/site/produto/'+produtoId+'/avaliacoes').then(x=>x.json());
+    const lista=document.getElementById('avaliacaoLista');
+    if(!lista) return;
+    if(!r.avaliacoes || !r.avaliacoes.length){ lista.innerHTML='<i>Seja o primeiro a avaliar este produto.</i>'; return; }
+    lista.innerHTML='<b style="color:#a63b25">'+r.media+' &#9733;</b> &middot; '+r.total+' avaliação(ões)<div style="margin-top:8px;display:grid;gap:8px">'
+      + r.avaliacoes.slice(0,6).map(a=>'<div style="border-top:1px solid #eee;padding-top:6px"><b>'+esc(a.nome)+'</b> <span style="color:#f59e0b">'+('&#9733;'.repeat(a.nota))+'</span><div>'+esc(a.comentario)+'</div></div>').join('')
+      + '</div>';
+  }catch(e){}
+}
+function desenharEstrelas(){
+  const box=document.getElementById('estrelas'); if(!box) return;
+  box.innerHTML=[1,2,3,4,5].map(n=>'<span onclick="window._notaAvaliacao='+n+';desenharEstrelas()" style="color:'+(n<=(window._notaAvaliacao||5)?'#f59e0b':'#ddd')+'">&#9733;</span>').join('');
+}
+async function enviarAvaliacao(produtoId){
+  const nome=(document.getElementById('avaliacaoNome').value||'').trim();
+  const comentario=(document.getElementById('avaliacaoTexto').value||'').trim();
+  const msg=document.getElementById('avaliacaoMsg');
+  if(!nome||!comentario){ msg.innerHTML='<span style="color:#a00">Informe seu nome e o comentário.</span>'; return }
+  msg.textContent='Enviando...';
+  try{
+    const r=await fetch('/api/site/produto/'+produtoId+'/avaliacao',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({nome:nome, comentario:comentario, nota:window._notaAvaliacao||5, cliente_id:(account&&account.id)?account.id:null})}).then(x=>x.json());
+    if(!r.sucesso) throw new Error(r.erro||'Falha ao enviar');
+    msg.innerHTML='<span style="color:#166534">Obrigado pelo seu comentário!</span>';
+    document.getElementById('avaliacaoTexto').value='';
+    setTimeout(()=>{ const o=document.getElementById('avaliacaoOverlay'); if(o) o.remove(); }, 1200);
+  }catch(e){ msg.innerHTML='<span style="color:#a00">'+esc(e.message)+'</span>'; }
 }
 function addCart(id){
   const prod=products.find(p=>String(p.id)==String(id)); if(!prod) return;
