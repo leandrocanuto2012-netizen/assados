@@ -104,6 +104,7 @@ const ROTAS_PUBLICAS = [
   { metodo: 'GET', re: /^\/api\/status$/ },
   { metodo: 'GET', re: /^\/api\/health$/ },
   { metodo: 'POST', re: /^\/api\/login$/ },
+  { metodo: 'POST', re: /^\/api\/senha\/solicitar$/ },
   { metodo: 'POST', re: /^\/api\/logout$/ },
   { metodo: 'POST', re: /^\/api\/bot\/webhook$/ },
   { metodo: 'GET', re: /^\/api\/bot\/status$/ },

@@ -182,7 +182,7 @@ app.use(permissoes.middlewareApi({
 
 // ===== STORE - Supabase (se configurado) ou arquivo local =====
 let DB = {};
-const TABELAS = ['unidades','funcionarios','produtos','clientes','fidelidade','fornecedores','caixas','tesouraria','vendas','comandas','contas','notas_fiscais','autorizacoes','ponto','ferias','holerites','documentos_rh','remessas','patrimonio','imoveis','eventos','fichas_tecnicas','ordens_servico','estoque','mov_estoque','pdv_emergencial','log_bloqueio','log_caixa','mov_caixa','logistica','frota','checklists_exec','site_clientes','site_pedidos','site_acessos','bot_config','bot_regras','ia_pedidos','receitas','acertos','abonos','transferencias','bot_log','login_security','support_tickets','backup_settings','backup_runs','almoxarifado','endomarketing','treinamentos','avaliacoes_treinamento','agenda','post_its','integracoes_personalizadas','perfis_permissao','atendimento_conversas','atendimento_mensagens','atendimento_registros','atendimento_historico','bot_instancias'];
+const TABELAS = ['unidades','funcionarios','produtos','clientes','fidelidade','fornecedores','caixas','tesouraria','vendas','comandas','contas','notas_fiscais','autorizacoes','ponto','ferias','holerites','documentos_rh','remessas','patrimonio','imoveis','eventos','fichas_tecnicas','ordens_servico','estoque','mov_estoque','pdv_emergencial','log_bloqueio','log_caixa','mov_caixa','logistica','frota','checklists_exec','site_clientes','site_pedidos','site_acessos','bot_config','bot_regras','ia_pedidos','receitas','acertos','abonos','transferencias','bot_log','login_security','support_tickets','backup_settings','backup_runs','almoxarifado','endomarketing','treinamentos','avaliacoes_treinamento','agenda','post_its','integracoes_personalizadas','perfis_permissao','atendimento_conversas','atendimento_mensagens','atendimento_registros','atendimento_historico','bot_instancias','solicitacoes_senha'];
 let STATUS_BANCO = { tipo: USAR_SUPABASE ? 'supabase' : 'local', conectado: !USAR_SUPABASE, tabelas_com_erro: [] };
 let backupTimer = null;
 
@@ -670,12 +670,118 @@ async function loginSeguro(req, res) {
     token,
     expira_em: new Date(Date.now() + SESSAO_TTL_MS).toISOString(),
     usuario,
+    deve_trocar_senha: !!f.deve_trocar_senha,
     unidade: (DB.unidades || []).find(u => u.id === f.unidade_id)
   });
 }
 
 
 
+
+// ===== SENHAS: troca obrigatoria no primeiro acesso e redefinicao pelo admin =====
+// Fluxo: a senha temporaria entra -> deve_trocar_senha=true obriga a troca ->
+// o funcionario define a senha dele. A senha so e reinicializada quando o proprio
+// funcionario abre uma solicitacao e o administrador aprova.
+const SENHA_MIN = 8;
+function funcionarioDaSessao(req) {
+  const u = req.usuario || null;
+  if (!u) return null;
+  return (DB.funcionarios || []).find(f => String(f.matricula) === String(u.matricula)) || u;
+}
+function ehAdminERP(usuario) {
+  if (!usuario) return false;
+  if (usuario.role === 'admin') return true;
+  if (usuario.unidade_tipo === 'matriz' && String(usuario.cargo || '').toLowerCase().includes('admin')) return true;
+  return String(usuario.cargo || '').toLowerCase().includes('administrador');
+}
+function problemaSenha(v) {
+  const s = String(v || '');
+  if (s.length < SENHA_MIN) return `A senha precisa ter pelo menos ${SENHA_MIN} caracteres.`;
+  if (!/[A-Za-z]/.test(s) || !/[0-9]/.test(s)) return 'A senha precisa ter letras e numeros.';
+  return '';
+}
+async function gravarSenhaFuncionario(f) {
+  try {
+    if (USAR_SUPABASE) {
+      await supabase.from('funcionarios').update({
+        senha_hash: f.senha_hash,
+        deve_trocar_senha: !!f.deve_trocar_senha,
+        senha_atualizada_em: f.senha_atualizada_em || null
+      }).eq('id', f.id);
+    } else saveDB();
+  } catch (e) { console.error('Falha ao gravar senha:', e.message); }
+}
+
+app.post('/api/senha/trocar', async (req, res) => {
+  const f = funcionarioDaSessao(req);
+  if (!f) return res.status(401).json({ sucesso: false, erro: 'Sessao invalida. Entre novamente.' });
+  const atual = String(req.body?.senha_atual || '');
+  const nova = String(req.body?.nova_senha || '');
+  if (!verificarSenha(f.senha_hash, atual)) return res.status(403).json({ sucesso: false, erro: 'A senha atual nao confere.' });
+  const problema = problemaSenha(nova);
+  if (problema) return res.status(400).json({ sucesso: false, erro: problema });
+  if (atual === nova) return res.status(400).json({ sucesso: false, erro: 'A nova senha precisa ser diferente da atual.' });
+  f.senha_hash = hashSenha(nova);
+  f.deve_trocar_senha = false;
+  f.senha_atualizada_em = agora();
+  await gravarSenhaFuncionario(f);
+  res.json({ sucesso: true, mensagem: 'Senha alterada com sucesso.' });
+});
+
+// Publico: o funcionario que bloqueou a senha abre a solicitacao para o administrador.
+app.post('/api/senha/solicitar', async (req, res) => {
+  const matricula = String(req.body?.matricula || '').trim();
+  const motivo = String(req.body?.motivo || '').slice(0, 300);
+  if (!matricula) return res.status(400).json({ sucesso: false, erro: 'Informe a matricula.' });
+  const resposta = { sucesso: true, mensagem: 'Solicitacao registrada. O administrador vai redefinir sua senha.' };
+  const f = (DB.funcionarios || []).find(x => String(x.matricula) === matricula);
+  if (f) {
+    DB.solicitacoes_senha = DB.solicitacoes_senha || [];
+    const aberta = DB.solicitacoes_senha.find(s => String(s.matricula) === matricula && s.status === 'PENDENTE');
+    if (!aberta) {
+      const registro = { funcionario_id: f.id, matricula, nome: f.nome || '', unidade_id: f.unidade_id || null, motivo, status: 'PENDENTE', criado_em: agora() };
+      if (USAR_SUPABASE) {
+        try {
+          const { data, error } = await supabase.from('solicitacoes_senha').insert(registro).select();
+          if (error) console.error('Falha ao gravar solicitacao:', error.message);
+          registro.id = data && data[0] ? data[0].id : nextId('solicitacoes_senha');
+        } catch (e) { console.error('Falha ao gravar solicitacao:', e.message); registro.id = nextId('solicitacoes_senha'); }
+      } else { registro.id = nextId('solicitacoes_senha'); }
+      DB.solicitacoes_senha.push(registro);
+      if (!USAR_SUPABASE) saveDB();
+    }
+  }
+  res.json(resposta);
+});
+
+app.get('/api/senha/solicitacoes', (req, res) => {
+  if (!ehAdminERP(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador ve as solicitacoes.' });
+  const lista = (DB.solicitacoes_senha || []).slice().sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)));
+  res.json({ solicitacoes: lista, pendentes: lista.filter(s => s.status === 'PENDENTE').length });
+});
+
+app.post('/api/senha/redefinir', async (req, res) => {
+  if (!ehAdminERP(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador redefine senhas.' });
+  const id = req.body?.solicitacao_id;
+  const temporaria = String(req.body?.senha_temporaria || '').trim();
+  const s = (DB.solicitacoes_senha || []).find(x => String(x.id) === String(id));
+  if (!s) return res.status(404).json({ sucesso: false, erro: 'Solicitacao nao encontrada.' });
+  if (s.status !== 'PENDENTE') return res.status(409).json({ sucesso: false, erro: 'Essa solicitacao ja foi atendida.' });
+  const problema = problemaSenha(temporaria);
+  if (problema) return res.status(400).json({ sucesso: false, erro: problema });
+  const f = (DB.funcionarios || []).find(x => String(x.id) === String(s.funcionario_id) || String(x.matricula) === String(s.matricula));
+  if (!f) return res.status(404).json({ sucesso: false, erro: 'Funcionario nao encontrado.' });
+  f.senha_hash = hashSenha(temporaria);
+  f.deve_trocar_senha = true;
+  f.senha_atualizada_em = agora();
+  s.status = 'ATENDIDA';
+  s.resolvido_em = agora();
+  s.resolvido_por = (req.usuario && req.usuario.matricula) || 'admin';
+  await gravarSenhaFuncionario(f);
+  if (USAR_SUPABASE) { try { await supabase.from('solicitacoes_senha').upsert(s, { onConflict: 'id' }); } catch (e) { console.error('Falha ao atualizar solicitacao:', e.message); } }
+  else saveDB();
+  res.json({ sucesso: true, mensagem: 'Senha temporaria definida. O funcionario entra com ela e troca no primeiro acesso.', matricula: f.matricula });
+});
 
 // ===== PERFIS DE PERMISSÃO =====
 function perfisPermissaoNormalize(lista){
