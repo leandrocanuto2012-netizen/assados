@@ -182,7 +182,7 @@ app.use(permissoes.middlewareApi({
 
 // ===== STORE - Supabase (se configurado) ou arquivo local =====
 let DB = {};
-const TABELAS = ['unidades','funcionarios','produtos','clientes','fidelidade','fornecedores','caixas','tesouraria','vendas','comandas','contas','notas_fiscais','autorizacoes','ponto','ferias','holerites','documentos_rh','remessas','patrimonio','imoveis','eventos','fichas_tecnicas','ordens_servico','estoque','mov_estoque','pdv_emergencial','log_bloqueio','log_caixa','mov_caixa','logistica','frota','checklists_exec','site_clientes','site_pedidos','site_acessos','bot_config','bot_regras','ia_pedidos','receitas','acertos','abonos','transferencias','bot_log','login_security','support_tickets','backup_settings','backup_runs','almoxarifado','endomarketing','treinamentos','avaliacoes_treinamento','agenda','post_its','integracoes_personalizadas','perfis_permissao','atendimento_conversas','atendimento_mensagens','atendimento_registros','atendimento_historico','bot_instancias','solicitacoes_senha','alertas_seguranca','produto_aprovacoes','ordens_transporte'];
+const TABELAS = ['unidades','funcionarios','produtos','clientes','fidelidade','fornecedores','caixas','tesouraria','vendas','comandas','contas','notas_fiscais','autorizacoes','ponto','ferias','holerites','documentos_rh','remessas','patrimonio','imoveis','eventos','fichas_tecnicas','ordens_servico','estoque','mov_estoque','pdv_emergencial','log_bloqueio','log_caixa','mov_caixa','logistica','frota','checklists_exec','site_clientes','site_pedidos','site_acessos','bot_config','bot_regras','ia_pedidos','receitas','acertos','abonos','transferencias','bot_log','login_security','support_tickets','backup_settings','backup_runs','almoxarifado','endomarketing','treinamentos','avaliacoes_treinamento','agenda','post_its','integracoes_personalizadas','perfis_permissao','atendimento_conversas','atendimento_mensagens','atendimento_registros','atendimento_historico','bot_instancias','solicitacoes_senha','alertas_seguranca','produto_aprovacoes','ordens_transporte','ordens_producao'];
 let STATUS_BANCO = { tipo: USAR_SUPABASE ? 'supabase' : 'local', conectado: !USAR_SUPABASE, tabelas_com_erro: [] };
 let backupTimer = null;
 
@@ -840,7 +840,74 @@ app.post('/api/seguranca/alertas/:id/resolver', async (req, res) => {
   res.json({ sucesso: true, alerta: a });
 });
 
-// ===== APROVACAO DE PRODUTO POR FILIAL + ORDEM DE TRANSPORTE =====
+
+// ===== MOVIMENTO DE ESTOQUE (rastro de saida/entrada) =====
+function registrarMovimento(tipo, linha, qtd, origem) {
+  if (!linha || !(qtd > 0)) return;
+  DB.mov_estoque = DB.mov_estoque || [];
+  DB.mov_estoque.push({
+    id: nextId('mov_estoque'), tipo, produto_id: linha.produto_id, produto_nome: linha.produto_nome,
+    sku: linha.sku, qty: Number(qtd), unidade_id: linha.unidade_id, origem,
+    saldo_apos: Number(linha.qty || 0), created_at: agora()
+  });
+}
+
+// ===== ORDEM DE PRODUCAO: filial pede, matriz produz e o item sai para a filial =====
+app.get('/api/producao/ordens', (req, res) => {
+  const u = req.usuario || {};
+  const matriz = ehMatrizERP(u);
+  const lista = (DB.ordens_producao || []).slice()
+    .filter(o => matriz || String(o.unidade_solicitante) === String(u.unidade_id))
+    .sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)))
+    .map(o => ({ ...o, solicitante_nome: nomeUnidade(o.unidade_solicitante) }));
+  res.json({ ordens: lista, matriz });
+});
+app.post('/api/producao/ordens', async (req, res) => {
+  const u = req.usuario || {};
+  const p = (DB.produtos || []).find(x => String(x.id) === String(req.body?.produto_id));
+  if (!p) return res.status(404).json({ sucesso: false, erro: 'Produto nao encontrado.' });
+  const qtd = Number(req.body?.quantidade || 0);
+  if (!(qtd > 0)) return res.status(400).json({ sucesso: false, erro: 'Informe a quantidade a produzir.' });
+  const solicitante = ehMatrizERP(u) ? Number(req.body?.unidade_solicitante || u.unidade_id || 1) : Number(u.unidade_id);
+  const registro = { produto_id: p.id, produto_nome: p.nome, sku: p.sku, quantidade: qtd, unidade_solicitante: solicitante, unidade_producao: 1, status: 'PENDENTE', criado_em: agora(), criado_por: u.matricula || '' };
+  DB.ordens_producao = DB.ordens_producao || [];
+  if (USAR_SUPABASE) {
+    try {
+      const { data, error } = await supabase.from('ordens_producao').insert(registro).select();
+      if (error) console.error('Falha ao gravar ordem de producao:', error.message);
+      registro.id = data && data[0] ? data[0].id : nextId('ordens_producao');
+    } catch (e) { console.error('Falha ao gravar ordem de producao:', e.message); registro.id = nextId('ordens_producao'); }
+  } else { registro.id = nextId('ordens_producao'); }
+  DB.ordens_producao.push(registro);
+  if (!USAR_SUPABASE) saveDB();
+  res.json({ sucesso: true, ordem: registro });
+});
+app.post('/api/producao/ordens/:id/concluir', async (req, res) => {
+  const u = req.usuario || {};
+  if (!ehMatrizERP(u)) return res.status(403).json({ sucesso: false, erro: 'Somente a matriz conclui a producao.' });
+  const o = (DB.ordens_producao || []).find(x => String(x.id) === String(req.params.id));
+  if (!o) return res.status(404).json({ sucesso: false, erro: 'Ordem de producao nao encontrada.' });
+  if (o.status === 'CONCLUIDA') return res.status(409).json({ sucesso: false, erro: 'Essa ordem ja foi concluida.' });
+  const p = (DB.produtos || []).find(x => String(x.id) === String(o.produto_id));
+  if (!p) return res.status(404).json({ sucesso: false, erro: 'Produto da ordem nao encontrado.' });
+  const qtd = Number(o.quantidade || 0);
+  const linha = garantirLinhaEstoque(p, 1);
+  linha.qty = Number(linha.qty || 0) + qtd;
+  registrarMovimento('ENTRADA', linha, qtd, 'PRODUCAO');
+  o.status = 'CONCLUIDA';
+  o.concluido_em = agora();
+  o.concluido_por = u.matricula || '';
+  if (USAR_SUPABASE) {
+    try {
+      await supabase.from('ordens_producao').update({ status: o.status, concluido_em: o.concluido_em, concluido_por: o.concluido_por }).eq('id', o.id);
+      await supabase.from('estoque').upsert(linha, { onConflict: 'id' });
+      await supabase.from('mov_estoque').insert(DB.mov_estoque[DB.mov_estoque.length - 1]);
+    } catch (e) { console.error('Falha ao concluir producao:', e.message); }
+  } else saveDB();
+  res.json({ sucesso: true, ordem: o, estoque_matriz: linha.qty });
+});
+
+// ===== APROVACAO DE PRODUTO POR FILIAL + ORDEM DE TRANSPORTE ======
 // Regra: o produto nasce na matriz (estoque central). Cada filial precisa aprovar
 // com a matricula do administrador dela para poder vender/estoquear. A saida da
 // matriz para a filial acontece por ordem de transporte com recebimento na filial.
@@ -963,8 +1030,10 @@ app.post('/api/transporte/ordens/:id/receber', async (req, res) => {
   const central = garantirLinhaEstoque(p, 1);
   if (Number(central.qty || 0) < qtd) return res.status(409).json({ sucesso: false, erro: `Estoque da matriz insuficiente (tem ${central.qty || 0}, precisa ${qtd}).` });
   central.qty = Number(central.qty || 0) - qtd;
+  registrarMovimento('SAIDA', central, qtd, 'TRANSPORTE');
   const filial = garantirLinhaEstoque(p, o.unidade_destino);
   filial.qty = Number(filial.qty || 0) + qtd;
+  registrarMovimento('ENTRADA', filial, qtd, 'TRANSPORTE');
   o.status = 'RECEBIDA';
   o.recebido_em = agora();
   o.recebido_por = u.matricula || '';
@@ -1284,8 +1353,10 @@ app.post('/api/venda/criar', verificarEstado, (req, res) => {
   DB.vendas.push(venda);
   // Baixa estoque
   (itens || []).forEach(i => {
-    const est = (DB.estoque || []).find(e => e.produto_id == i.product_id);
-    if (est) est.qty = Math.max(0, Number(est.qty) - Number(i.qty || 1));
+    const _uid = Number((req.body && req.body.unidade_id) || (req.usuario && req.usuario.unidade_id) || 1);
+    const est = (DB.estoque || []).find(e => String(e.produto_id) === String(i.product_id) && Number(e.unidade_id) === _uid)
+      || (DB.estoque || []).find(e => String(e.produto_id) === String(i.product_id) && Number(e.unidade_id) === 1);
+    if (est) { const _antes = Number(est.qty || 0); est.qty = Math.max(0, _antes - Number(i.qty || 1)); registrarMovimento('SAIDA', est, _antes - est.qty, 'VENDA'); }
   });
   // Crédito no caixa
   const cx = (DB.caixas || []).find(c => c.status === 'aberto');
@@ -1367,13 +1438,15 @@ app.post('/api/producao/confirmar', (req, res) => {
   const prod = (DB.produtos || []).find(p => p.id == produto_id);
   // Baixa insumos
   (DB.receitas || []).filter(r => r.produto_id == produto_id).forEach(r => {
-    const est = (DB.estoque || []).find(e => e.produto_id == r.insumo_id);
-    if (est) est.qty = Math.max(0, Number(est.qty) - Number(r.quantidade_por_unidade) * Number(qtd));
+    const est = (DB.estoque || []).find(e => String(e.produto_id) === String(r.insumo_id) && Number(e.unidade_id) === 1)
+      || (DB.estoque || []).find(e => String(e.produto_id) === String(r.insumo_id));
+    if (est) { const _a = Number(est.qty || 0); est.qty = Math.max(0, _a - Number(r.quantidade_por_unidade) * Number(qtd)); registrarMovimento('SAIDA', est, _a - est.qty, 'PRODUCAO_INSUMO'); }
   });
   // Adiciona produto acabado ao estoque
-  let est = (DB.estoque || []).find(e => e.produto_id == produto_id);
+  let est = (DB.estoque || []).find(e => String(e.produto_id) === String(produto_id) && Number(e.unidade_id) === 1);
   if (!est) { est = { id: nextId('estoque'), produto_id, produto_nome: prod.nome, sku: prod.sku, qty: 0, valor_unitario: prod.custo, unidade_id: 1, lote: 'LOTE-' + hoje(), data_validade: null }; DB.estoque.push(est); }
   est.qty = Number(est.qty) + Number(qtd);
+  registrarMovimento('ENTRADA', est, qtd, 'PRODUCAO');
   saveDB();
   res.json({ sucesso: true, mensagem: `Produzidas ${qtd} unidades de ${prod.nome}! Estoque atualizado.` });
 });
