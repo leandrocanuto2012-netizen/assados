@@ -1,0 +1,425 @@
+'use strict';
+/**
+ * Camada central de permissões do ERP Assados.
+ *
+ * Responsabilidades:
+ *  - exigir sessão válida em todas as APIs (com lista explícita de rotas públicas);
+ *  - autorizar cada rota de acordo com o perfil/nível do funcionário;
+ *  - isolar dados por filial e liberar visão consolidada apenas para matriz/admin;
+ *  - registrar acessos negados para o administrador tratar incidentes.
+ *
+ * Nenhuma regra remove comportamento existente: rotas já protegidas continuam
+ * com suas checagens internas (senha de administrador, etc.).
+ */
+
+const ROLES_ADMIN = new Set(['admin', 'adm', 'administrador', 'administrador geral']);
+
+// Módulos comuns a qualquer funcionário autenticado (espelha o dashboard).
+const MODULOS_COMUNS = ['dashboard', 'agenda', 'post-its', 'calculadora'];
+
+// Perfis padrão (mesma matriz usada em public/dashboard.html).
+const MODULOS_POR_ROLE = {
+  operador: ['pdv-usuario', 'caixa', 'ponto-usuario', 'consultas-usuario'],
+  producao: ['fichas-tecnicas', 'ordens-servico', 'producao', 'estoque'],
+  'produção': ['fichas-tecnicas', 'ordens-servico', 'producao', 'estoque'],
+  caixa: ['pdv-usuario', 'caixa', 'vendas', 'comandas', 'clientes', 'ponto-usuario', 'consultas-usuario'],
+  vendedor: ['pdv-usuario', 'caixa', 'vendas', 'comandas', 'clientes', 'pedidos-site', 'atendimento'],
+  atendente: ['pdv-usuario', 'caixa', 'vendas', 'comandas', 'clientes', 'pedidos-site', 'atendimento'],
+  financeiro: ['contas', 'tesouraria', 'fluxo-caixa', 'conciliacao', 'boletos', 'notas-fiscais', 'vendas'],
+  rh: ['funcionarios', 'ponto', 'ferias', 'holerites', 'rescisao', 'documentos-rh', 'checklists'],
+  supervisor: ['caixa', 'vendas', 'comandas', 'clientes', 'produtos', 'fornecedores', 'compras', 'devolucoes', 'estoque', 'ponto', 'checklists', 'logistica', 'chamados'],
+  gerente: ['caixa', 'pdv-emergencial', 'configuracao-pdv', 'produtos', 'clientes', 'fornecedores', 'funcionarios', 'unidades', 'patrimonio', 'imoveis', 'fichas-tecnicas', 'ordens-servico', 'producao', 'vendas', 'comandas', 'pedidos-site', 'atendimento', 'eventos', 'estoque', 'compras', 'devolucoes', 'contas', 'tesouraria', 'notas-fiscais', 'boletos', 'ifood', 'integracoes', 'metas', 'autorizacoes', 'ponto', 'ferias', 'holerites', 'rescisao', 'documentos-rh', 'logistica', 'checklists', 'chamados', 'protocolo-entregas', 'bot-config', 'gerente', 'ia-vendas', 'meta-ia', 'site-pedidos', 'site-clientes', 'site-stats', 'auditoria']
+};
+
+const NIVEIS_ROLE = { operador: 1, producao: 2, 'produção': 2, caixa: 3, vendedor: 3, atendente: 3, supervisor: 4, financeiro: 4, rh: 4, gerente: 5 };
+
+const MODULOS_POR_NIVEL = {
+  1: ['pdv-usuario', 'caixa', 'ponto-usuario', 'consultas-usuario'],
+  2: ['fichas-tecnicas', 'ordens-servico', 'producao', 'estoque'],
+  3: ['caixa', 'vendas', 'comandas', 'clientes', 'pedidos-site', 'atendimento', 'eventos'],
+  4: ['produtos', 'fornecedores', 'compras', 'devolucoes', 'metas', 'ponto', 'checklists', 'logistica', 'chamados', 'protocolo-entregas', 'gerente'],
+  5: MODULOS_POR_ROLE.gerente
+};
+
+function nivelDe(usuario) {
+  return Number(usuario && usuario.nivel_permissao ? usuario.nivel_permissao : 0) || 0;
+}
+
+function ehAdminTotal(usuario) {
+  if (!usuario) return false;
+  const role = String(usuario.role || '').trim().toLowerCase();
+  return ROLES_ADMIN.has(role) || nivelDe(usuario) >= 6;
+}
+
+function ehMatriz(usuario) {
+  if (!usuario) return false;
+  return String(usuario.unidade_tipo || '').trim().toLowerCase() === 'matriz';
+}
+
+function podeVerTodasFiliais(usuario) {
+  return ehAdminTotal(usuario) || ehMatriz(usuario);
+}
+
+function normalizarModulos(lista) {
+  if (Array.isArray(lista)) return lista.map(String);
+  if (typeof lista === 'string') {
+    try { const v = JSON.parse(lista || '[]'); return Array.isArray(v) ? v.map(String) : []; } catch { return []; }
+  }
+  return [];
+}
+
+/**
+ * Retorna o conjunto de módulos liberados para o usuário.
+ * `null` significa acesso total (administrador).
+ */
+function modulosDoUsuario(usuario, perfis) {
+  if (!usuario) return new Set();
+  if (ehAdminTotal(usuario)) return null;
+  const role = String(usuario.role || '').trim();
+  const roleLower = role.toLowerCase();
+  const personalizado = (perfis || []).find(p => String(p.id) === role && p.ativo !== false);
+  let modulos;
+  if (personalizado) {
+    modulos = normalizarModulos(personalizado.modulos).filter(m => m !== 'permissoes');
+  } else {
+    const nivel = Math.min(5, Math.max(1, nivelDe(usuario) || NIVEIS_ROLE[roleLower] || 1));
+    modulos = MODULOS_POR_ROLE[roleLower] || MODULOS_POR_NIVEL[nivel] || [];
+  }
+  return new Set([...MODULOS_COMUNS, ...modulos]);
+}
+
+function podeAcessarModulo(usuario, modulo, perfis) {
+  if (!usuario) return false;
+  const modulos = modulosDoUsuario(usuario, perfis);
+  if (modulos === null) return true;
+  if (!modulo) return true;
+  if (Array.isArray(modulo)) return modulo.some(m => modulos.has(m));
+  return modulos.has(String(modulo));
+}
+
+// ---------------------------------------------------------------------------
+// Rotas públicas (sem sessão). Tudo o que não está aqui exige autenticação.
+// ---------------------------------------------------------------------------
+const ROTAS_PUBLICAS = [
+  { metodo: 'GET', re: /^\/api\/status$/ },
+  { metodo: 'GET', re: /^\/api\/health$/ },
+  { metodo: 'POST', re: /^\/api\/login$/ },
+  { metodo: 'POST', re: /^\/api\/logout$/ },
+  { metodo: 'POST', re: /^\/api\/bot\/webhook$/ },
+  { metodo: 'GET', re: /^\/api\/bot\/status$/ },
+  // Loja pública (site.html) — somente leitura de catálogo e criação de pedido/conta.
+  { metodo: 'GET', re: /^\/api\/site\/produtos$/ },
+  { metodo: 'GET', re: /^\/api\/site\/config$/ },
+  { metodo: 'POST', re: /^\/api\/site\/pedido$/ },
+  { metodo: 'POST', re: /^\/api\/site\/cliente\/cadastro$/ },
+  { metodo: 'POST', re: /^\/api\/site\/cliente\/login$/ },
+  { metodo: 'POST', re: /^\/api\/site\/acesso$/ },
+  { metodo: 'POST', re: /^\/api\/site\/cliente$/ },
+  // Mínimo que a loja pública (site.html) consome além de /api/site/*.
+  { metodo: 'GET', re: /^\/api\/produtos$/ },
+  { metodo: 'POST', re: /^\/api\/bot\/chat$/ }
+];
+
+function rotaPublica(metodo, caminho) {
+  const m = String(metodo || 'GET').toUpperCase();
+  if (m === 'OPTIONS' || m === 'HEAD') return true;
+  return ROTAS_PUBLICAS.some(r => r.metodo === m && r.re.test(caminho));
+}
+
+// ---------------------------------------------------------------------------
+// Política por rota. `ler`/`escrever` aceitam: null (qualquer autenticado),
+// string, array de módulos, ou 'admin' (somente administrador total).
+// ---------------------------------------------------------------------------
+const POLITICA = {
+  'perfis-permissao': { ler: null, escrever: 'admin' },
+  'agenda': { ler: 'agenda', escrever: 'agenda' },
+  'post-its': { ler: 'post-its', escrever: 'post-its' },
+  'dashboard': { ler: 'dashboard' },
+  'gerente': { ler: 'gerente' },
+  'controle-sistema': { ler: 'dashboard', escrever: 'admin' },
+  'pdv-emergencial': { ler: 'pdv-emergencial', escrever: 'pdv-emergencial' },
+  'unidades': { ler: null, escrever: 'admin' },
+  'caixa': { ler: ['caixa', 'pdv-usuario'], escrever: ['caixa', 'pdv-usuario'] },
+  'log-caixa': { ler: ['caixa', 'pdv-usuario'] },
+  'venda': { ler: ['vendas', 'caixa', 'pdv-usuario'], escrever: ['caixa', 'pdv-usuario'] },
+  'vendas': { ler: ['vendas', 'caixa', 'pdv-usuario'] },
+  'produtos': { ler: null, escrever: 'produtos' },
+  'producao': { ler: 'producao', escrever: 'producao' },
+  'clientes': { ler: null, escrever: ['clientes', 'caixa', 'vendas', 'pdv-usuario'] },
+  'fidelidade': { ler: 'clientes', escrever: ['clientes', 'caixa', 'pdv-usuario'] },
+  'fornecedores': { ler: null, escrever: 'fornecedores' },
+  'funcionarios': { ler: 'funcionarios', escrever: 'funcionarios' },
+  'patrimonio': { ler: 'patrimonio', escrever: 'patrimonio' },
+  'imoveis': { ler: 'imoveis', escrever: 'imoveis' },
+  'fichas-tecnicas': { ler: 'fichas-tecnicas', escrever: 'fichas-tecnicas' },
+  'ordens-servico': { ler: 'ordens-servico', escrever: 'ordens-servico' },
+  'comandas': { ler: ['comandas', 'caixa', 'pdv-usuario'], escrever: ['comandas', 'caixa', 'pdv-usuario'] },
+  'eventos': { ler: 'eventos', escrever: 'eventos' },
+  'wms': { ler: 'estoque', escrever: 'estoque' },
+  'estoque': { ler: 'estoque', escrever: 'estoque' },
+  'remessas': { ler: 'estoque', escrever: 'estoque' },
+  'contas': { ler: 'contas', escrever: 'contas' },
+  'contabilidade': { ler: 'contas', escrever: 'contas' },
+  'tesouraria': { ler: 'tesouraria', escrever: 'tesouraria' },
+  'nf': { ler: 'notas-fiscais', escrever: 'notas-fiscais' },
+  'autorizacoes': { ler: 'autorizacoes', escrever: 'autorizacoes' },
+  'logistica': { ler: 'logistica', escrever: 'logistica' },
+  'frota': { ler: 'logistica', escrever: 'logistica' },
+  'checklists': { ler: 'checklists', escrever: 'checklists' },
+  'checklist': { ler: 'checklists', escrever: 'checklists' },
+  'bot': { ler: 'bot-config', escrever: 'bot-config' },
+  'ia-vendas': { ler: 'ia-vendas', escrever: 'ia-vendas' },
+  'crm': { ler: 'clientes', escrever: 'clientes' },
+  'boletos': { ler: 'boletos', escrever: 'boletos' },
+  'ifood': { ler: 'ifood', escrever: 'ifood' },
+  'lojas': { ler: null },
+  'email': { ler: 'integracoes', escrever: 'integracoes' },
+  'export': { ler: null },
+  'metas': { ler: 'metas', escrever: 'metas' },
+  'meta-ia': { ler: 'metas', escrever: 'metas' },
+  'chamados': { ler: 'chamados', escrever: 'chamados' },
+  'protocolo-entregas': { ler: 'protocolo-entregas', escrever: 'protocolo-entregas' },
+  'compras': { ler: 'compras', escrever: 'compras' },
+  'devolucoes': { ler: 'devolucoes', escrever: 'devolucoes' },
+  'banco': { ler: 'conciliacao', escrever: 'conciliacao' },
+  'financeiro': { ler: 'conciliacao' },
+  'auditoria': { ler: 'admin', escrever: 'admin' },
+  'almoxarifado': { ler: 'estoque', escrever: 'admin' },
+  'endomarketing': { ler: null, escrever: 'admin' },
+  'treinamentos': { ler: null, escrever: 'admin' },
+  'viagens': { ler: null, escrever: 'admin' },
+  'suporte': { ler: null, escrever: null },
+  'leads': { ler: 'crm', escrever: 'crm' },
+  'lgpd': { ler: null, escrever: null },
+  'site': { ler: 'site-pedidos', escrever: 'site-pedidos' },
+  'pdv': { ler: null, escrever: null },
+  'registros': { ler: null, escrever: 'admin' },
+  'admin': { ler: 'admin', escrever: 'admin' },
+  'folha': { ler: 'admin', escrever: 'admin' },
+  'descontos-parceiros': { ler: 'admin' },
+  'backup': { ler: 'admin', escrever: 'admin' },
+  'atendimento': { ler: null, escrever: null },
+  'gestao': { ler: null, escrever: null }
+};
+
+// Exceções explícitas (subcaminho completo) que exigem administrador total.
+const ROTAS_ADMIN = [
+  /^\/api\/controle-sistema\/(abrir|fechar|mensagem)$/,
+  /^\/api\/unidades\/(salvar|excluir)$/,
+  /^\/api\/funcionarios\/permissao$/,
+  /^\/api\/funcionarios\/completo$/,
+  /^\/api\/registros\/arquivar$/,
+  /^\/api\/site\/config$/,
+  /^\/api\/bot\/(config|regras)/,
+  /^\/api\/folha/,
+  /^\/api\/admin\//,
+  /^\/api\/backup/,
+  /^\/api\/almoxarifado/,
+  /^\/api\/descontos-parceiros/,
+  /^\/api\/auditoria/
+];
+
+function exigirAdmin(metodo, caminho) {
+  if (String(metodo).toUpperCase() === 'GET') {
+    return /^\/api\/(auditoria|admin|folha|descontos-parceiros|backup)/.test(caminho) ||
+      /^\/api\/funcionarios\/completo$/.test(caminho);
+  }
+  return ROTAS_ADMIN.some(re => re.test(caminho));
+}
+
+function moduloDaRota(metodo, caminho) {
+  const escrita = String(metodo).toUpperCase() !== 'GET';
+  const sub = caminho.replace(/^\/api\//, '');
+  const seg = sub.split('/')[0];
+  const partes = sub.split('/');
+
+  // Refinamentos por subcaminho.
+  if (seg === 'site') {
+    if (partes[1] === 'clientes') return escrita ? 'admin' : 'site-clientes';
+    if (partes[1] === 'stats') return 'site-stats';
+    if (partes[1] === 'pedidos') return 'site-pedidos';
+    if (partes[1] === 'pedido') return 'pedidos-site';
+    return 'site-pedidos';
+  }
+  if (seg === 'rh') {
+    const mapa = { ponto: 'ponto', ferias: 'ferias', holerites: 'holerites', rescisao: 'rescisao', documentos: 'documentos-rh', 'decimo-terceiro': 'ferias', abono: 'ponto' };
+    return mapa[partes[1]] || 'ponto';
+  }
+  if (seg === 'funcionarios') {
+    if (partes[1] === 'sensiveis') return 'admin';
+    return 'funcionarios';
+  }
+  if (seg === 'checklists' || seg === 'checklist') {
+    // Execução de checklist pelo próprio funcionário é liberada pelo perfil.
+    return 'checklists';
+  }
+  const regra = POLITICA[seg];
+  if (!regra) return escrita ? 'admin' : null;
+  const valor = escrita ? regra.escrever : regra.ler;
+  return valor === undefined ? (escrita ? 'admin' : null) : valor;
+}
+
+function autorizar(usuario, metodo, caminho, perfis) {
+  if (!usuario) return { ok: false, status: 401, erro: 'Sessão inválida ou expirada. Faça login novamente.' };
+  if (ehAdminTotal(usuario)) return { ok: true };
+  if (exigirAdmin(metodo, caminho)) {
+    return { ok: false, status: 403, erro: 'Ação exclusiva do administrador/master. Contate a matriz.' };
+  }
+  const modulo = moduloDaRota(metodo, caminho);
+  if (modulo === 'admin') {
+    return { ok: false, status: 403, erro: 'Ação exclusiva do administrador/master. Contate a matriz.' };
+  }
+  if (modulo && !podeAcessarModulo(usuario, modulo, perfis)) {
+    return { ok: false, status: 403, erro: `Seu perfil não tem permissão para este recurso (${[].concat(modulo).join('/')}).` };
+  }
+  return { ok: true };
+}
+
+// ---------------------------------------------------------------------------
+// Isolamento por unidade
+// ---------------------------------------------------------------------------
+function escopoDe(req) {
+  const usuario = (req && req.usuario) || null;
+  const todas = podeVerTodasFiliais(usuario);
+  const unidadeId = Number(usuario && usuario.unidade_id);
+  return { usuario, todas, unidadeId: Number.isFinite(unidadeId) && unidadeId > 0 ? unidadeId : null };
+}
+
+function filtrarLista(lista, unidadeId) {
+  if (!Array.isArray(lista)) return lista;
+  const objetos = lista.filter(x => x && typeof x === 'object' && !Array.isArray(x));
+  const temUnidade = objetos.some(x => x.unidade_id !== undefined || x.unidadeId !== undefined);
+  if (!temUnidade) return lista;
+  return lista.filter(x => {
+    if (!x || typeof x !== 'object' || Array.isArray(x)) return true;
+    const uid = x.unidade_id !== undefined ? x.unidade_id : x.unidadeId;
+    if (uid === undefined || uid === null || uid === '') return true;
+    return Number(uid) === Number(unidadeId);
+  });
+}
+
+const CHAVES_SEM_FILTRO = new Set(['itens', 'produtos', 'dados_json', 'resumo', 'totais', 'alertas', 'modulos', 'permissoes', 'configuracoes']);
+
+function filtrarPorEscopo(payload, unidadeId, profundidade = 0) {
+  if (unidadeId === null || unidadeId === undefined) return payload;
+  if (Array.isArray(payload)) return filtrarLista(payload, unidadeId);
+  if (!payload || typeof payload !== 'object') return payload;
+  // Registro único de outra unidade: bloqueia o conteúdo.
+  if (payload.id !== undefined && payload.unidade_id !== undefined && Number(payload.unidade_id) !== Number(unidadeId)) {
+    return { sucesso: false, erro: 'Registro pertence a outra unidade.' };
+  }
+  if (profundidade >= 2) return payload;
+  const copia = {};
+  for (const [chave, valor] of Object.entries(payload)) {
+    if (CHAVES_SEM_FILTRO.has(chave)) { copia[chave] = valor; continue; }
+    if (Array.isArray(valor)) copia[chave] = filtrarLista(valor, unidadeId);
+    else if (valor && typeof valor === 'object') copia[chave] = filtrarPorEscopo(valor, unidadeId, profundidade + 1);
+    else copia[chave] = valor;
+  }
+  return copia;
+}
+
+// Rotas que já aplicam o próprio escopo e não devem ser filtradas de novo.
+const ROTAS_ESCOPO_PROPRIO = [/^\/api\/atendimento/, /^\/api\/gestao/, /^\/api\/site\//, /^\/api\/bot\//];
+
+// Somente segmentos transacionais são filtrados por unidade. Catálogos
+// compartilhados (produtos, clientes, fornecedores, unidades) continuam
+// visíveis para todas as filiais — o isolamento vale para o dado operacional.
+const SEGMENTOS_COM_ESCOPO = new Set([
+  'vendas', 'venda', 'caixa', 'log-caixa', 'comandas', 'contas', 'tesouraria', 'nf',
+  'estoque', 'wms', 'remessas', 'ponto', 'rh', 'ferias', 'holerites', 'funcionarios',
+  'patrimonio', 'imoveis', 'logistica', 'frota', 'metas', 'compras', 'devolucoes',
+  'chamados', 'eventos', 'ordens-servico', 'checklists', 'checklist', 'pdv-emergencial',
+  'movimentos', 'auditoria', 'banco', 'financeiro', 'contabilidade', 'protocolo-entregas',
+  'treinamentos', 'endomarketing', 'almoxarifado', 'suporte', 'leads', 'viagens'
+]);
+
+function segmentoDaRota(caminho) {
+  return String(caminho || '').replace(/^\/api\//, '').split('/')[0];
+}
+
+function middlewareApi({ obterUsuario, obterDB, agora }) {
+  if (typeof obterUsuario !== 'function') throw new Error('middlewareApi exige obterUsuario.');
+  return function (req, res, next) {
+    const caminho = String(req.originalUrl || req.url || '').split('?')[0];
+    if (!caminho.startsWith('/api/')) return next();
+    if (rotaPublica(req.method, caminho)) return next();
+
+    const usuario = obterUsuario(req);
+    req.usuario = usuario || null;
+    const db = typeof obterDB === 'function' ? obterDB() : null;
+    const perfis = (db && db.perfis_permissao) || [];
+
+    if (!usuario) {
+      registrarNegacao(db, { tipo: 'sem_sessao', metodo: req.method, rota: caminho, ip: req.ip, quando: agora ? agora() : new Date().toISOString() });
+      return res.status(401).json({ sucesso: false, erro: 'Sessão inválida ou expirada. Faça login novamente.' });
+    }
+
+    const decisao = autorizar(usuario, req.method, caminho, perfis);
+    if (!decisao.ok) {
+      registrarNegacao(db, {
+        tipo: 'sem_permissao',
+        funcionario: usuario.nome || usuario.matricula || usuario.id,
+        matricula: usuario.matricula || null,
+        role: usuario.role || null,
+        unidade_id: usuario.unidade_id || null,
+        metodo: req.method,
+        rota: caminho,
+        motivo: decisao.erro,
+        ip: req.ip,
+        quando: agora ? agora() : new Date().toISOString()
+      });
+      return res.status(decisao.status).json({ sucesso: false, erro: decisao.erro });
+    }
+
+    // Reforço de escopo: usuário de filial não escolhe outra unidade no corpo.
+    const { todas, unidadeId } = escopoDe(req);
+    const escopoProprio = ROTAS_ESCOPO_PROPRIO.some(re => re.test(caminho));
+    if (!todas && unidadeId && !escopoProprio && req.body && typeof req.body === 'object' && !Array.isArray(req.body)) {
+      if (Object.prototype.hasOwnProperty.call(req.body, 'unidade_id')) req.body.unidade_id = unidadeId;
+      if (Object.prototype.hasOwnProperty.call(req.body, 'unidadeId')) req.body.unidadeId = unidadeId;
+    }
+
+    // Filtro de resposta (rede de segurança para rotas de leitura não ajustadas).
+    if (String(req.method).toUpperCase() === 'GET' && !todas && unidadeId && !escopoProprio && SEGMENTOS_COM_ESCOPO.has(segmentoDaRota(caminho))) {
+      const jsonOriginal = res.json.bind(res);
+      res.json = function (payload) {
+        try { payload = filtrarPorEscopo(payload, unidadeId); } catch (e) { /* nunca quebra a resposta */ }
+        return jsonOriginal(payload);
+      };
+    }
+    return next();
+  };
+}
+
+function registrarNegacao(db, dados) {
+  if (!db) return;
+  try {
+    db.log_acessos_negados = db.log_acessos_negados || [];
+    db.log_acessos_negados.push({ id: (db.log_acessos_negados.length || 0) + 1, ...dados });
+    if (db.log_acessos_negados.length > 500) db.log_acessos_negados = db.log_acessos_negados.slice(-500);
+  } catch { /* registro é best-effort */ }
+}
+
+module.exports = {
+  ROLES_ADMIN,
+  MODULOS_COMUNS,
+  MODULOS_POR_ROLE,
+  MODULOS_POR_NIVEL,
+  nivelDe,
+  ehAdminTotal,
+  ehMatriz,
+  podeVerTodasFiliais,
+  modulosDoUsuario,
+  podeAcessarModulo,
+  rotaPublica,
+  autorizar,
+  moduloDaRota,
+  exigirAdmin,
+  escopoDe,
+  SEGMENTOS_COM_ESCOPO,
+  filtrarLista,
+  filtrarPorEscopo,
+  middlewareApi,
+  registrarNegacao
+};
