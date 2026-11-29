@@ -117,7 +117,7 @@ if (typeof limpezaSessoes.unref === 'function') limpezaSessoes.unref();
 // ===== PORTÃO DE LOGIN (lado servidor) =====
 // Páginas protegidas só são servidas com cookie de sessão válido (sessão real,
 // registrada no servidor — não basta o formato antigo tok-<id>).
-const PAGINAS_PROTEGIDAS = new Set(['/', '/dashboard', '/painel', '/dashboard.html', '/public/dashboard.html', '/modulos-gestao.html', '/public/modulos-gestao.html']);
+const PAGINAS_PROTEGIDAS = new Set(['/dashboard', '/painel', '/dashboard.html', '/public/dashboard.html', '/modulos-gestao.html', '/public/modulos-gestao.html']);
 function caminhoNormalizado(caminho) {
   const limpo = String(caminho || '').toLowerCase().replace(/\\+/g, '/').replace(/\/{2,}/g, '/');
   return limpo.length > 1 ? limpo.replace(/\/$/, '') : limpo;
@@ -2509,7 +2509,28 @@ app.get('/api/bot/status', (req, res) => {
   });
 });
 // Chat do painel: registra o atendimento no ERP e NUNCA envia pelo WhatsApp.
-app.post('/api/bot/chat', async (req, res) => {
+const botVendas = require('./bot-vendas');
+app.post('/api/bot/chat', async (req, res, next) => {
+  const sessaoLogada = usuarioPorToken(req);
+  if (sessaoLogada) return next();
+  // Visitante do site: bot de vendas por etapas, pedido real, sem WhatsApp.
+  try {
+    const cfg = lerConfigSite();
+    const r = await botVendas.conversar({
+      sessaoId: req.body?.sessao || req.ip,
+      mensagem: req.body?.mensagem || req.body?.message || '',
+      ctx: {
+        nomeLoja: cfg.nomeLoja, taxaEntrega: cfg.taxaEntrega,
+        produtos: (DB.produtos || []).filter(p => p.categoria !== 'Insumos' && p.status === 'ATIVO' && Number(p.preco_venda || 0) > 0),
+        criarPedido: criarPedidoSite
+      }
+    });
+    return res.json({ ...r, enviado: false });
+  } catch (e) {
+    console.error('Erro no bot de vendas:', e.message);
+    return res.json({ resposta: 'Tive um problema aqui. Pode tentar de novo? Se preferir, use o carrinho do site.', enviado: false });
+  }
+}, async (req, res) => {
   const msg = req.body.mensagem || req.body.message || req.body.text || '';
   const numero = req.body.numero || req.body.from || 'painel';
   const resposta = responderBot(msg);
@@ -2734,7 +2755,16 @@ app.post('/api/site/config', (req, res) => {
   saveDB();
   res.json({ sucesso: true, config });
 });
-app.post('/api/site/pedido', async (req, res) => {
+// Handler unico do pedido do site: o carrinho e o bot de vendas gravam pelo mesmo caminho.
+async function criarPedidoSite(body) {
+  const req = { body: body || {} };
+  let status = 200, payload = null;
+  const res = { status(c){ status = c; return res; }, json(o){ payload = o; return res; } };
+  await pedidoSiteHandler(req, res);
+  return payload || { sucesso: false, erro: 'Falha ao registrar o pedido.' };
+}
+app.post('/api/site/pedido', (req, res) => pedidoSiteHandler(req, res));
+async function pedidoSiteHandler(req, res) {
   const nome = textoSite(req.body?.cliente_nome, 100);
   const telefone = textoSite(req.body?.telefone, 24);
   const telefoneDigitos = telefone.replace(/\D/g, '');
@@ -2798,7 +2828,7 @@ app.post('/api/site/pedido', async (req, res) => {
   } catch (e) { console.error('Erro na integração contábil do pedido site:', e.message); }
   saveDB();
   res.json({ sucesso: true, pedido_id: pedido.id, total: pedido.total, cupom_aplicado: cupomValido });
-});
+}
 
 // ===== CRM / CONTATOS =====
 app.get('/api/crm/contatos', (req, res) => {

@@ -238,7 +238,7 @@ async function enviarChat(e){
   const input=document.getElementById('chatText'); const msg=input.value.trim(); if(!msg) return;
   addMessage(msg,true); input.value='';
   try{
-    const r=await post('/api/bot/chat',{mensagem:msg, historico:[]});
+    const r=await post('/api/bot/chat',{mensagem:msg, historico:[], sessao:(function(){try{var x=sessionStorage.getItem('sa_sessao');if(!x){x=Math.random().toString(36).slice(2)+Date.now().toString(36);sessionStorage.setItem('sa_sessao',x);}return x;}catch(e){return 'anon';}})()});
     addMessage(r.resposta||r.message||r.reply||'Posso ajudar!', false);
   }catch(err){
     const lower=msg.toLowerCase();
