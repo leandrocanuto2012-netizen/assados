@@ -215,6 +215,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
         <div class="menu-item" data-view="controle-matriz" onclick="showView('controle-matriz')"><i data-lucide="key-round"></i> Controle Matriz</div>
         <div class="menu-item" data-view="seguranca" onclick="showView('seguranca')"><i data-lucide="shield-alert"></i> Segurança / Pânico</div>
         <div class="menu-item" data-view="transporte" onclick="showView('transporte')"><i data-lucide="truck"></i> Transporte</div>
+        <div class="menu-item" data-view="site-eventos" onclick="showView('site-eventos')"><i data-lucide="mouse-pointer-click"></i> Acessos do site</div>
         <div class="menu-item" data-view="caixa" onclick="showView('caixa')"><i data-lucide="cash-register"></i> Caixa / PDV</div>
         <div class="menu-item" data-view="configuracao-pdv" onclick="showView('configuracao-pdv')"><i data-lucide="settings-2"></i> Configuração do PDV</div>
         <div class="menu-item" data-view="pdv-emergencial" onclick="showView('pdv-emergencial')"><i data-lucide="alert-triangle"></i> PDV Emergencial</div>
@@ -648,7 +649,7 @@ function showView(view){
     'documentos-rh': renderDocumentosRH, logistica: renderLogistica, checklists: renderChecklists, chamados: renderChamados, 'protocolo-entregas': renderProtocoloEntregas,
     'bot-config': renderBotConfig, gerente: renderGerente, 'ia-vendas': renderIAVendas,
     crm: renderCRM, boletos: renderBoletos, ifood: renderIfood, integracoes: renderIntegracoes, metas: renderMetas, 'meta-ia': renderMetaIA,'funcionarios_completo': renderFuncionariosCompleto,
-  'folha_pagamento': renderFolhaPagamento, 'treinamentos_viagens': renderTreinamentosViagens, 'crm_leads': renderCrmLeads, 'suporte_tecnico': renderSuporteTecnico, 'lgpd_aceite': renderLgpdAceite, seguranca: renderSeguranca, transporte: renderTransporte
+  'folha_pagamento': renderFolhaPagamento, 'treinamentos_viagens': renderTreinamentosViagens, 'crm_leads': renderCrmLeads, 'suporte_tecnico': renderSuporteTecnico, 'lgpd_aceite': renderLgpdAceite, seguranca: renderSeguranca, transporte: renderTransporte, 'site-eventos': renderSiteEventos
   };
   if(perfil&&view==='dashboard') renderDashboardPerfil();
   else (renderers[view] || renderDashboard)();
@@ -1618,6 +1619,29 @@ async function confirmarProducao(){
   if(r.sucesso){ toast(r.mensagem); document.getElementById('resultadoSimulacao').innerHTML=''; }
   else toast(r.mensagem||r.erro||'Erro','error');
 }
+// ===== ACESSOS DO SITE =====
+async function renderSiteEventos(){
+  const c=document.getElementById('content');
+  c.innerHTML=`<h1 class="page-title">Acessos do site</h1><p class="page-sub">Visitas, cadastros, carrinhos e pedidos para ver se o cliente está só simulando.</p>
+    <div class="card" id="evResumo"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
+  lucide.createIcons();
+  const r = await apiGET('/api/site/eventos/resumo?dias=7');
+  if(!r || r.sucesso===false){ document.getElementById('evResumo').innerHTML='<div class="empty-state"><p>'+(r&&r.erro||'Sem acesso ao resumo')+'</p></div>'; return; }
+  const t=r.por_tipo||{};
+  const cartao=(rotulo,valor,extra)=>`<div style="padding:14px;border:1px solid var(--border);border-radius:12px;min-width:150px;flex:1"><div style="font-size:12px;color:var(--muted)">${rotulo}</div><div style="font-size:26px;font-weight:800">${valor}</div><div style="font-size:12px;color:var(--muted)">${extra||''}</div></div>`;
+  document.getElementById('evResumo').innerHTML=`<div class="card-title">Últimos ${r.dias} dias</div>
+    <div class="card-sub">Uma sessão é um visitante. Carrinho abandonado é quem adicionou item e não fechou pedido.</div>
+    <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:14px">
+      ${cartao('Visitas', r.sessoes, t.VISITA?t.VISITA+' eventos':'')}
+      ${cartao('Cadastros', t.CADASTRO||0, 'no site')}
+      ${cartao('Carrinhos', r.sessoes_com_carrinho, (t.CARRINHO_ADD||0)+' itens adicionados')}
+      ${cartao('Pedidos', r.sessoes_com_pedido, t.PEDIDO_CRIADO?t.PEDIDO_CRIADO+' pedidos':'')}
+      ${cartao('Abandono', r.taxa_abandono+'%', r.carrinhos_abandonados+' carrinhos')}
+      ${cartao('Conversão', r.conversao+'%', 'visitas que compraram')}
+    </div>`;
+  lucide.createIcons();
+}
+
 // ===== APROVACAO PELA FILIAL + TRANSPORTE =====
 async function aprovarProduto(id){
   const mat = prompt('Confirme sua matrícula para aprovar este produto na sua unidade:');
@@ -1634,6 +1658,11 @@ async function renderTransporte(){
   const matriz = ehMatrizPainel();
   document.getElementById('content').innerHTML = `<h1 class="page-title">Transporte</h1>
     <p class="page-sub">Estoque fica na matriz; a filial recebe por ordem de transporte depois de aprovar o produto.</p>
+    <div class="card"><div class="card-title">Relatório de transferências</div>
+      <div class="card-sub">XML de nota de transporte para conferência e manuseio. O frete de cada ordem entra no custo da filial.</div>
+      <div id="trResumo" style="margin-top:10px;font-size:13px;color:var(--muted)">Carregando...</div>
+      <div class="form-actions"><a class="btn btn-primary" href="/api/transporte/relatorio/xml" target="_blank" rel="noopener"><i data-lucide="file-down"></i> Baixar XML do período</a></div>
+    </div>
     <div class="card"><div class="card-title">Ordem de produção</div><div class="card-sub">A filial pede, a matriz produz. Ao concluir, o produto entra no estoque da matriz e pode seguir por transporte.</div><div id="prodForm" style="margin-top:12px"></div></div>
     <div class="card" id="prodLista"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>
     ${matriz?'<div class="card"><div class="card-title">Nova ordem de transporte</div><div class="card-sub">A filial precisa ter aprovado o produto.</div><div id="trForm" style="margin-top:12px"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div></div>':''}
@@ -1648,6 +1677,7 @@ async function renderTransporte(){
         <div class="form-group"><label>Produto</label><select id="trProduto">${produtos.map(p=>`<option value="${p.id}">${p.nome}</option>`).join('')}</select></div>
         <div class="form-group"><label>Filial de destino</label><select id="trFilial">${unidades.map(u=>`<option value="${u.id}">${u.nome}</option>`).join('')}</select></div>
         <div class="form-group"><label>Quantidade</label><input id="trQtd" type="number" step="0.1" min="0.1" value="1"></div>
+        <div class="form-group"><label>Frete do transporte (R$)</label><input id="trFrete" type="number" step="0.01" min="0" value="0"><small style="color:var(--muted);font-size:11px">Entra no custo do produto na filial</small></div>
       </div>
       <div class="form-actions"><button class="btn btn-primary" onclick="criarOrdemTransporte()"><i data-lucide="truck"></i> Criar ordem</button></div>`;
     lucide.createIcons();
@@ -1661,6 +1691,14 @@ async function renderTransporte(){
       <div class="form-actions"><button class="btn btn-primary" onclick="criarOrdemProducao()"><i data-lucide="cooking-pot"></i> Pedir produção</button></div>`;
     lucide.createIcons();
   }
+  try {
+    const rr = await apiGET('/api/transporte/relatorio');
+    const el = document.getElementById('trResumo');
+    if(el && rr && rr.resumo){
+      const r = rr.resumo;
+      el.innerHTML = `<b>${r.ordens}</b> ordem(ns) · <b>${r.quantidade}</b> item(ns) · produtos ${fmt(r.valor_produtos)} · frete ${fmt(r.frete)} · total ${fmt(r.total)}`;
+    }
+  } catch(e) {}
   const prodOrdens = (rprod && rprod.ordens) || [];
   const linhasP = prodOrdens.length ? prodOrdens.map(o=>`<tr style="border-bottom:1px solid var(--border)">
       <td style="padding:10px 8px">${String(o.criado_em||'').slice(0,16).replace('T',' ')}</td>
@@ -1683,7 +1721,7 @@ async function renderTransporte(){
       <td style="padding:10px 8px">${o.origem_nome||'Matriz'} → ${o.destino_nome||('Unidade '+o.unidade_destino)}</td>
       <td style="padding:10px 8px">${Number(o.quantidade||0)}</td>
       <td style="padding:10px 8px"><span class="badge ${o.status==='RECEBIDA'?'ok':'info'}">${o.status==='RECEBIDA'?'Recebida':'Pendente'}</span></td>
-      <td style="padding:10px 8px;text-align:right">${o.status!=='RECEBIDA'?`<button class="btn btn-sm btn-primary" onclick="receberOrdem(${o.id})">Receber</button>`:(o.recebido_por?('por '+o.recebido_por):'')}</td></tr>`).join('')
+      <td style="padding:10px 8px;text-align:right"><a class="btn btn-sm btn-secondary" href="/api/transporte/ordens/${o.id}/xml" target="_blank" rel="noopener">XML</a> ${o.status!=='RECEBIDA'?`<button class="btn btn-sm btn-primary" onclick="receberOrdem(${o.id})">Receber</button>`:(o.recebido_por?('por '+o.recebido_por):'')}</td></tr>`).join('')
     : '<tr><td colspan="6" style="padding:16px;text-align:center;color:var(--muted)">Nenhuma ordem de transporte.</td></tr>';
   document.getElementById('trLista').innerHTML = `<div class="card-title">Ordens de transporte</div>
     <div class="card-sub">${matriz?'A matriz vê todas as ordens.':'Você vê as ordens destinadas à sua unidade.'}</div>
@@ -1705,7 +1743,7 @@ async function concluirProducao(id){
   else toast((r&&r.erro)||'Não foi possível concluir','error');
 }
 async function criarOrdemTransporte(){
-  const corpo = { produto_id: document.getElementById('trProduto').value, unidade_destino: document.getElementById('trFilial').value, quantidade: document.getElementById('trQtd').value };
+  const corpo = { produto_id: document.getElementById('trProduto').value, unidade_destino: document.getElementById('trFilial').value, quantidade: document.getElementById('trQtd').value, custo_frete: document.getElementById('trFrete').value };
   const r = await apiPOST('/api/transporte/ordens', corpo);
   if(r && r.sucesso){ toast('Ordem de transporte criada.'); renderTransporte(); }
   else toast((r&&r.erro)||'Não foi possível criar a ordem','error');

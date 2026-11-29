@@ -182,7 +182,7 @@ app.use(permissoes.middlewareApi({
 
 // ===== STORE - Supabase (se configurado) ou arquivo local =====
 let DB = {};
-const TABELAS = ['unidades','funcionarios','produtos','clientes','fidelidade','fornecedores','caixas','tesouraria','vendas','comandas','contas','notas_fiscais','autorizacoes','ponto','ferias','holerites','documentos_rh','remessas','patrimonio','imoveis','eventos','fichas_tecnicas','ordens_servico','estoque','mov_estoque','pdv_emergencial','log_bloqueio','log_caixa','mov_caixa','logistica','frota','checklists_exec','site_clientes','site_pedidos','site_acessos','bot_config','bot_regras','ia_pedidos','receitas','acertos','abonos','transferencias','bot_log','login_security','support_tickets','backup_settings','backup_runs','almoxarifado','endomarketing','treinamentos','avaliacoes_treinamento','agenda','post_its','integracoes_personalizadas','perfis_permissao','atendimento_conversas','atendimento_mensagens','atendimento_registros','atendimento_historico','bot_instancias','solicitacoes_senha','alertas_seguranca','produto_aprovacoes','ordens_transporte','ordens_producao'];
+const TABELAS = ['unidades','funcionarios','produtos','clientes','fidelidade','fornecedores','caixas','tesouraria','vendas','comandas','contas','notas_fiscais','autorizacoes','ponto','ferias','holerites','documentos_rh','remessas','patrimonio','imoveis','eventos','fichas_tecnicas','ordens_servico','estoque','mov_estoque','pdv_emergencial','log_bloqueio','log_caixa','mov_caixa','logistica','frota','checklists_exec','site_clientes','site_pedidos','site_acessos','bot_config','bot_regras','ia_pedidos','receitas','acertos','abonos','transferencias','bot_log','login_security','support_tickets','backup_settings','backup_runs','almoxarifado','endomarketing','treinamentos','avaliacoes_treinamento','agenda','post_its','integracoes_personalizadas','perfis_permissao','atendimento_conversas','atendimento_mensagens','atendimento_registros','atendimento_historico','bot_instancias','solicitacoes_senha','alertas_seguranca','produto_aprovacoes','ordens_transporte','ordens_producao','site_eventos'];
 let STATUS_BANCO = { tipo: USAR_SUPABASE ? 'supabase' : 'local', conectado: !USAR_SUPABASE, tabelas_com_erro: [] };
 let backupTimer = null;
 
@@ -841,6 +841,119 @@ app.post('/api/seguranca/alertas/:id/resolver', async (req, res) => {
 });
 
 
+
+// ===== RELATORIO E XML DE TRANSPORTE =====
+function xmlEscape(v) {
+  return String(v === null || v === undefined ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+}
+function notaTransporteXml(o) {
+  const p = (DB.produtos || []).find(x => String(x.id) === String(o.produto_id)) || {};
+  const qtd = Number(o.quantidade || 0);
+  const unit = Number(p.custo || 0);
+  const totalProd = qtd * unit;
+  const frete = Number(o.custo_frete || 0);
+  const emit = (DB.unidades || []).find(u => String(u.id) === String(o.unidade_origem)) || {};
+  const dest = (DB.unidades || []).find(u => String(u.id) === String(o.unidade_destino)) || {};
+  return [
+    '  <nota numero="' + xmlEscape(o.id) + '" serie="TR">',
+    '    <emitente><nome>' + xmlEscape(emit.nome || 'Matriz') + '</nome><cnpj>' + xmlEscape(emit.cnpj || '') + '</cnpj></emitente>',
+    '    <destinatario><nome>' + xmlEscape(dest.nome || ('Unidade ' + o.unidade_destino)) + '</nome></destinatario>',
+    '    <dataEmissao>' + xmlEscape(o.criado_em || '') + '</dataEmissao>',
+    '    <itens><item><sku>' + xmlEscape(o.sku || p.sku || '') + '</sku><descricao>' + xmlEscape(o.produto_nome || p.nome || '') + '</descricao><quantidade>' + qtd + '</quantidade><valorUnitario>' + unit.toFixed(2) + '</valorUnitario><valorTotal>' + totalProd.toFixed(2) + '</valorTotal></item></itens>',
+    '    <frete><modal>RODOVIARIO</modal><valor>' + frete.toFixed(2) + '</valor><responsavel>DESTINATARIO</responsavel></frete>',
+    '    <totais><quantidade>' + qtd + '</quantidade><valorProdutos>' + totalProd.toFixed(2) + '</valorProdutos><valorFrete>' + frete.toFixed(2) + '</valorFrete><valorTotal>' + (totalProd + frete).toFixed(2) + '</valorTotal></totais>',
+    '    <situacao>' + xmlEscape(o.status) + '</situacao>',
+    '  </nota>'
+  ].join('\n');
+}
+function ordensDoPeriodo(req) {
+  const u = req.usuario || {};
+  const matriz = ehMatrizERP(u);
+  const unidade = matriz ? (req.query.unidade_id || null) : u.unidade_id;
+  const inicio = req.query.inicio ? String(req.query.inicio).slice(0, 10) : null;
+  const fim = req.query.fim ? String(req.query.fim).slice(0, 10) : null;
+  return (DB.ordens_transporte || []).filter(o => {
+    if (unidade && String(o.unidade_destino) !== String(unidade)) return false;
+    if (!matriz && String(o.unidade_destino) !== String(u.unidade_id)) return false;
+    const dia = String(o.criado_em || '').slice(0, 10);
+    if (inicio && dia < inicio) return false;
+    if (fim && dia > fim) return false;
+    return true;
+  }).sort((a, b) => String(a.criado_em).localeCompare(String(b.criado_em)));
+}
+app.get('/api/transporte/relatorio', (req, res) => {
+  const lista = ordensDoPeriodo(req);
+  const porUnidade = {};
+  let qtdTotal = 0, freteTotal = 0, valorProdutos = 0;
+  lista.forEach(o => {
+    const p = (DB.produtos || []).find(x => String(x.id) === String(o.produto_id)) || {};
+    const valor = Number(o.quantidade || 0) * Number(p.custo || 0);
+    const frete = Number(o.custo_frete || 0);
+    qtdTotal += Number(o.quantidade || 0); freteTotal += frete; valorProdutos += valor;
+    const k = String(o.unidade_destino);
+    porUnidade[k] = porUnidade[k] || { unidade_id: o.unidade_destino, unidade_nome: nomeUnidade(o.unidade_destino), ordens: 0, quantidade: 0, valor_produtos: 0, frete: 0 };
+    porUnidade[k].ordens++; porUnidade[k].quantidade += Number(o.quantidade || 0);
+    porUnidade[k].valor_produtos += valor; porUnidade[k].frete += frete;
+  });
+  res.json({
+    resumo: { ordens: lista.length, quantidade: qtdTotal, valor_produtos: Number(valorProdutos.toFixed(2)), frete: Number(freteTotal.toFixed(2)), total: Number((valorProdutos + freteTotal).toFixed(2)) },
+    por_unidade: Object.values(porUnidade),
+    ordens: lista.map(o => ({ ...o, origem_nome: nomeUnidade(o.unidade_origem), destino_nome: nomeUnidade(o.unidade_destino), valor_produtos: Number((Number(o.quantidade || 0) * Number(((DB.produtos || []).find(x => String(x.id) === String(o.produto_id)) || {}).custo || 0)).toFixed(2)) }))
+  });
+});
+app.get('/api/transporte/relatorio/xml', (req, res) => {
+  const lista = ordensDoPeriodo(req);
+  const corpo = ['<?xml version="1.0" encoding="UTF-8"?>', '<loteTransporte versao="1.0" geradoEm="' + xmlEscape(agora()) + '">']
+    .concat(lista.map(notaTransporteXml)).concat(['</loteTransporte>']).join('\n');
+  res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="transportes-' + hoje() + '.xml"');
+  res.send(corpo);
+});
+app.get('/api/transporte/ordens/:id/xml', (req, res) => {
+  const u = req.usuario || {};
+  const o = (DB.ordens_transporte || []).find(x => String(x.id) === String(req.params.id));
+  if (!o) return res.status(404).json({ sucesso: false, erro: 'Ordem nao encontrada.' });
+  if (!ehMatrizERP(u) && String(o.unidade_destino) !== String(u.unidade_id)) return res.status(403).json({ sucesso: false, erro: 'Ordem de outra unidade.' });
+  const corpo = ['<?xml version="1.0" encoding="UTF-8"?>', '<notaFiscalTransporte versao="1.0">', notaTransporteXml(o).split('\n').map(l => l.replace(/^  /, '')).join('\n'), '</notaFiscalTransporte>'].join('\n');
+  res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="transporte-' + o.id + '.xml"');
+  res.send(corpo);
+});
+
+// ===== ACESSOS DO SITE (visitas, cadastros, carrinho) =====
+app.post('/api/site/evento', async (req, res) => {
+  const tipo = String(req.body?.tipo || '').toUpperCase().slice(0, 40);
+  if (!tipo) return res.status(400).json({ sucesso: false, erro: 'Informe o tipo do evento.' });
+  const registro = {
+    tipo, sessao: String(req.body?.sessao || '').slice(0, 60), pagina: String(req.body?.pagina || '').slice(0, 120),
+    dados_json: JSON.stringify(req.body?.dados || {}).slice(0, 1000), unidade_id: Number(req.body?.unidade_id || 1), criado_em: agora()
+  };
+  DB.site_eventos = DB.site_eventos || [];
+  if (USAR_SUPABASE) { try { await supabase.from('site_eventos').insert(registro); } catch (e) { console.error('Falha ao gravar evento:', e.message); } }
+  DB.site_eventos.push({ id: nextId('site_eventos'), ...registro });
+  if (!USAR_SUPABASE) saveDB();
+  res.json({ sucesso: true });
+});
+app.get('/api/site/eventos/resumo', (req, res) => {
+  if (!ehMatrizERP(req.usuario) && !ehAdminERP(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente a administracao ve os acessos.' });
+  const dias = Number(req.query.dias || 7);
+  const limite = new Date(Date.now() - dias * 86400000).toISOString();
+  const lista = (DB.site_eventos || []).filter(e => String(e.criado_em || '') >= limite);
+  const porTipo = {};
+  lista.forEach(e => { porTipo[e.tipo] = (porTipo[e.tipo] || 0) + 1; });
+  const sessoes = new Set(lista.map(e => e.sessao).filter(Boolean));
+  const comCarrinho = new Set(lista.filter(e => e.tipo === 'CARRINHO_ADD').map(e => e.sessao).filter(Boolean));
+  const comPedido = new Set(lista.filter(e => e.tipo === 'PEDIDO_CRIADO').map(e => e.sessao).filter(Boolean));
+  const abandonados = [...comCarrinho].filter(s => !comPedido.has(s)).length;
+  res.json({
+    dias, total_eventos: lista.length, por_tipo: porTipo,
+    sessoes: sessoes.size, sessoes_com_carrinho: comCarrinho.size, sessoes_com_pedido: comPedido.size,
+    carrinhos_abandonados: abandonados,
+    taxa_abandono: comCarrinho.size ? Number(((abandonados / comCarrinho.size) * 100).toFixed(1)) : 0,
+    conversao: sessoes.size ? Number(((comPedido.size / sessoes.size) * 100).toFixed(1)) : 0
+  });
+});
+
 // ===== MOVIMENTO DE ESTOQUE (rastro de saida/entrada) =====
 function registrarMovimento(tipo, linha, qtd, origem) {
   if (!linha || !(qtd > 0)) return;
@@ -1005,7 +1118,7 @@ app.post('/api/transporte/ordens', async (req, res) => {
   if (!(qtd > 0)) return res.status(400).json({ sucesso: false, erro: 'Informe a quantidade.' });
   const aprov = aprovacaoDe(p.id, destino);
   if (!aprov || aprov.status !== 'APROVADO') return res.status(409).json({ sucesso: false, erro: 'A filial precisa aprovar o produto antes do transporte.' });
-  const registro = { produto_id: p.id, produto_nome: p.nome, sku: p.sku, quantidade: qtd, unidade_origem: 1, unidade_destino: Number(destino), status: 'PENDENTE', criado_em: agora(), criado_por: u.matricula || '' };
+  const registro = { produto_id: p.id, produto_nome: p.nome, sku: p.sku, quantidade: qtd, unidade_origem: 1, unidade_destino: Number(destino), custo_frete: Number(req.body?.custo_frete || 0), status: 'PENDENTE', criado_em: agora(), criado_por: u.matricula || '' };
   DB.ordens_transporte = DB.ordens_transporte || [];
   if (USAR_SUPABASE) {
     try {
@@ -1033,7 +1146,9 @@ app.post('/api/transporte/ordens/:id/receber', async (req, res) => {
   registrarMovimento('SAIDA', central, qtd, 'TRANSPORTE');
   const filial = garantirLinhaEstoque(p, o.unidade_destino);
   filial.qty = Number(filial.qty || 0) + qtd;
-  registrarMovimento('ENTRADA', filial, qtd, 'TRANSPORTE');
+  const _frete = Number(o.custo_frete || 0);
+  if (qtd > 0) filial.valor_unitario = Number((((Number(p.custo || 0) * qtd) + _frete) / qtd).toFixed(4));
+  registrarMovimento('ENTRADA', filial, qtd, _frete > 0 ? 'TRANSPORTE_COM_FRETE' : 'TRANSPORTE');
   o.status = 'RECEBIDA';
   o.recebido_em = agora();
   o.recebido_por = u.matricula || '';
