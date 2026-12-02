@@ -1,126 +1,221 @@
 <!doctype html>
 <html lang="pt-BR">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>EDRAS | Inteligência Estratégica</title>
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 <style>
-:root{--navy:#102b52;--blue:#1e5aa8;--gold:#c99a2e;--ink:#1f2937;--muted:#64748b;--bg:#f4f6fa;--line:#dfe5ee;--white:#fff;--green:#147d55;--red:#b42318;--amber:#93620b}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 Inter,system-ui,Arial,sans-serif}header{background:linear-gradient(115deg,#102b52,#1b477e);color:#fff;padding:18px max(18px,calc((100% - 1240px)/2));display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}header strong{font-size:17px;letter-spacing:.04em}header a{color:#ffe2a0;text-decoration:none;font-weight:700}.wrap{max-width:1240px;margin:auto;padding:22px}h1{font-size:27px;line-height:1.2;margin:0 0 6px}h2{font-size:18px;margin:0 0 12px;color:var(--navy)}h3{font-size:15px;margin:0 0 8px}.muted,.sub{color:var(--muted)}.sub{margin:0 0 18px}.toolbar{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin:16px 0}.btn{border:0;border-radius:8px;padding:10px 14px;background:var(--blue);color:#fff;font-weight:700;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}.btn.secondary{background:#e8eef7;color:var(--navy)}.btn.gold{background:var(--gold);color:#182337}.btn:disabled{opacity:.55;cursor:not-allowed}.notice{border:1px solid #ead8a6;background:#fff8e6;color:#72520a;border-radius:9px;padding:12px 14px;margin:12px 0 18px}.status{min-height:22px;color:var(--muted);font-size:13px}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.grid.two{grid-template-columns:repeat(2,minmax(0,1fr))}.card{background:var(--white);border:1px solid var(--line);border-radius:12px;padding:17px;margin:0 0 14px;box-shadow:0 3px 12px #172b4d08}.kpi small{display:block;color:var(--muted);font-weight:700;text-transform:uppercase;font-size:11px;letter-spacing:.05em}.kpi strong{font-size:23px;display:block;margin-top:4px;color:var(--navy);overflow-wrap:anywhere}.kpi em{font-style:normal;color:var(--muted);font-size:12px}.field{margin-bottom:11px}label{display:block;font-weight:700;font-size:12px;margin-bottom:5px}input,select,textarea{width:100%;border:1px solid #cbd5e1;border-radius:7px;padding:10px;font:inherit;background:#fff;color:var(--ink)}textarea{min-height:75px;resize:vertical}.result{padding:12px;border-radius:8px;background:#f3f6fb;border:1px solid var(--line);margin-top:10px}.good{color:var(--green)}.bad{color:var(--red)}.warn{color:var(--amber)}.tablewrap{overflow:auto}table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:9px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--muted);font-size:11px;text-transform:uppercase}.pill{display:inline-block;border-radius:999px;background:#edf2f8;color:#34445b;padding:3px 8px;font-size:11px;font-weight:700}.actions{padding-left:21px;margin:8px 0}.actions li{margin:8px 0}.small{font-size:12px}.sectionhead{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}.footer{color:var(--muted);font-size:12px;padding:14px 2px 28px}@media(max-width:850px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:560px){.wrap{padding:14px}.grid,.grid.two{grid-template-columns:1fr}h1{font-size:23px}}
+:root{--navy:#102b52;--blue:#1e5aa8;--gold:#c99a2e;--ink:#1f2937;--muted:#64748b;--bg:#f4f6fa;--line:#dfe5ee;--green:#147d55;--red:#b42318;--amber:#93620b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 Inter,system-ui,Arial,sans-serif}
+header{background:linear-gradient(115deg,#102b52,#1b477e);color:#fff;padding:18px max(18px,calc((100% - 1240px)/2));display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+header strong{font-size:17px;letter-spacing:.04em}header a{color:#ffe2a0;text-decoration:none;font-weight:700}
+main{max-width:1240px;margin:auto;padding:22px}h1{font-size:27px;margin:0 0 6px}h2{font-size:18px;margin:0 0 12px;color:var(--navy)}h3{font-size:15px;margin:0 0 8px}
+.sub,.muted{color:var(--muted)}.sub{margin:0 0 18px}.toolbar{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin:16px 0}
+.btn{border:0;border-radius:8px;padding:10px 14px;background:var(--blue);color:#fff;font-weight:700;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}.btn.secondary{background:#e8eef7;color:var(--navy)}.btn:disabled{opacity:.55;cursor:not-allowed}
+.notice{border:1px solid #ead8a6;background:#fff8e6;color:#72520a;border-radius:9px;padding:12px 14px;margin:12px 0 18px}
+.status{min-height:22px;color:var(--muted);font-size:13px}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:17px;margin:0 0 14px;box-shadow:0 3px 12px #172b4d08}
+.kpi small{display:block;color:var(--muted);font-weight:700;text-transform:uppercase;font-size:11px;letter-spacing:.05em}.kpi strong{font-size:23px;display:block;margin-top:4px;color:var(--navy);overflow-wrap:anywhere}
+.field{margin-bottom:11px}label{display:block;font-weight:700;font-size:12px;margin-bottom:5px}input,select,textarea{width:100%;border:1px solid #cbd5e1;border-radius:7px;padding:10px;font:inherit;background:#fff;color:var(--ink)}textarea{min-height:75px;resize:vertical}
+.result{padding:12px;border-radius:8px;background:#f3f6fb;border:1px solid var(--line);margin-top:10px}.good{color:var(--green)}.bad{color:var(--red)}.warn{color:var(--amber)}
+.tablewrap{overflow:auto}table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:9px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--muted);font-size:11px;text-transform:uppercase}
+.pill{display:inline-block;border-radius:999px;background:#edf2f8;color:#34445b;padding:3px 8px;font-size:11px;font-weight:700}.actions{padding-left:21px}.actions li{margin:8px 0}.small{font-size:12px}.sectionhead{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}.footer{color:var(--muted);font-size:12px;padding:14px 2px 28px}
+@media(max-width:850px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:560px){main{padding:14px}.grid,.two{grid-template-columns:1fr}h1{font-size:23px}}
 </style>
 </head>
 <body>
 <header><strong>ASSADOS NOBRE · EDRAS ESTRATÉGICO</strong><a href="/modulos-gestao.html#edras">← Voltar à Central de Gestão</a></header>
-<main class="wrap">
+<main>
 <h1>EDRAS — Inteligência Estratégica</h1>
-<p class="sub">Uma camada de análise para proteger caixa, melhorar margens, avaliar cenários fiscais e planejar o crescimento da empresa.</p>
-<div class="notice"><b>Transparência:</b> os indicadores operacionais abaixo são lidos do ERP com a sessão atual. Simulações e dados pessoais/previdenciários preenchidos nesta página ficam apenas no navegador e não são gravados. Nenhuma alteração de preço, folha, CNAE, regime tributário, investimento ou cadastro é executada automaticamente.</div>
-<div class="toolbar"><button class="btn" id="atualizar">Atualizar dados do ERP</button><span id="status" class="status" aria-live="polite">Aguardando leitura do ERP…</span></div>
+<p class="sub">Análise gerencial integrada para proteger caixa, melhorar margens, avaliar cenários fiscais e planejar o crescimento.</p>
+<div class="notice"><b>Transparência:</b> os indicadores operacionais são consultados no ERP com a sessão atual. Simulações são estimativas; nenhuma alteração contábil, fiscal, financeira ou cadastral é executada automaticamente.</div>
+<div class="toolbar"><button class="btn" id="atualizar" type="button">Atualizar dados do ERP</button><span id="status" class="status" aria-live="polite">Aguardando leitura do ERP…</span></div>
+
 <section class="grid" aria-label="Indicadores financeiros">
 <div class="card kpi"><small>Receita confirmada no mês</small><strong id="kReceita">—</strong><em id="kMes">Competência atual</em></div>
 <div class="card kpi"><small>Despesas confirmadas no mês</small><strong id="kDespesa">—</strong><em>Contabilidade · lançamentos confirmados</em></div>
 <div class="card kpi"><small>Resultado gerencial parcial</small><strong id="kResultado">—</strong><em>Receita menos despesas informadas</em></div>
 <div class="card kpi"><small>Margem gerencial parcial</small><strong id="kMargem">—</strong><em>Não substitui DRE contábil</em></div>
 </section>
+
 <section class="card">
 <div class="sectionhead"><h2>Diagnóstico e prioridades</h2><span class="pill">Base: dados confirmados</span></div>
-<div id="diagnostico" class="muted">Atualize os dados para gerar o diagnóstico. Se sua permissão não permitir consultar Contabilidade, o EDRAS informará a limitação.</div>
-<ol id="plano" class="actions"></ol>
+<div id="diagnostico" class="muted">Atualize os dados para gerar o diagnóstico.</div><ol id="plano" class="actions"></ol>
 </section>
+
+<section class="grid two">
+<div class="card"><h2>Movimentos do planejamento EDRAS</h2>
+<p class="small muted">Registros pessoais do EDRAS vinculados ao usuário e à unidade autorizada.</p>
+<div id="movimentos" class="tablewrap muted">Carregando movimentos…</div>
+</div>
+<div class="card"><h2>Registrar movimento</h2>
+<form id="formMovimento">
+<div class="grid two">
+<div class="field"><label for="tipo">Tipo</label><select id="tipo" name="tipo" required><option value="receita">Receita</option><option value="despesa">Despesa</option><option value="meta">Meta</option><option value="divida">Dívida</option><option value="reserva">Reserva</option></select></div>
+<div class="field"><label for="valor">Valor (R$)</label><input id="valor" name="valor" type="number" min="0" step="0.01" required></div>
+</div>
+<div class="field"><label for="descricao">Descrição</label><input id="descricao" name="descricao" maxlength="200" required></div>
+<div class="grid two">
+<div class="field"><label for="categoria">Categoria</label><input id="categoria" name="categoria" maxlength="80" value="Geral"></div>
+<div class="field"><label for="data_referencia">Data</label><input id="data_referencia" name="data_referencia" type="date"></div>
+</div>
+<div class="grid two">
+<div class="field"><label for="vencimento">Vencimento (opcional)</label><input id="vencimento" name="vencimento" type="date"></div>
+<div class="field"><label for="statusMov">Situação</label><select id="statusMov" name="status"><option value="planejado">Planejado</option><option value="realizado">Realizado</option></select></div>
+</div>
+<div class="field"><label for="observacoes">Observações</label><textarea id="observacoes" name="observacoes" maxlength="1000"></textarea></div>
+<button class="btn" type="submit">Salvar movimento</button><div id="msgMovimento" class="result" aria-live="polite">O registro será enviado ao ERP somente após clicar em Salvar.</div>
+</form></div>
+</section>
+
+<section class="card">
+<div class="sectionhead"><h2>Comparação tributária</h2><span class="pill">Simulação sujeita à validação do contador</span></div>
+<p class="small muted">Consulta o estimador existente no backend, com os lançamentos confirmados e as permissões da sessão.</p>
+<div class="toolbar"><label for="mesFiscal">Competência</label><input id="mesFiscal" type="month" style="max-width:180px"><button class="btn" id="compararTributos" type="button">Comparar cenários</button></div>
+<div id="resTributos" class="result">Selecione a competência e compare os cenários disponíveis.</div>
+</section>
+
 <section class="grid two">
 <div class="card"><h2>Simulador de margem e preço</h2>
-<div class="grid two"><div class="field"><label for="preco">Preço atual (R$)</label><input id="preco" type="number" min="0" step="0.01" placeholder="Informe o preço"></div><div class="field"><label for="cmv">CMV unitário (R$)</label><input id="cmv" type="number" min="0" step="0.01" placeholder="Custo do produto"></div><div class="field"><label for="novoPreco">Novo preço (R$)</label><input id="novoPreco" type="number" min="0" step="0.01" placeholder="Preço simulado"></div><div class="field"><label for="metaMargem">Meta de margem (%)</label><input id="metaMargem" type="number" min="0" max="99.9" step="0.1" value="30"></div></div>
-<button class="btn" id="simularPreco">Simular preço e margem</button><div id="resPreco" class="result" aria-live="polite">Informe os valores para comparar a margem atual e simulada.</div>
+<div class="grid two">
+<div class="field"><label for="preco">Preço atual (R$)</label><input id="preco" type="number" min="0" step="0.01"></div>
+<div class="field"><label for="cmv">CMV unitário (R$)</label><input id="cmv" type="number" min="0" step="0.01"></div>
+<div class="field"><label for="novoPreco">Novo preço (R$)</label><input id="novoPreco" type="number" min="0" step="0.01"></div>
+<div class="field"><label for="metaMargem">Meta de margem (%)</label><input id="metaMargem" type="number" min="0" max="99.9" step="0.1" value="30"></div>
+</div>
+<button class="btn" id="simularPreco" type="button">Simular preço e margem</button><div id="resPreco" class="result">Informe os valores para comparar as margens.</div>
 </div>
 <div class="card"><h2>Eficiência de compras e despesas</h2>
-<div class="grid two"><div class="field"><label for="compras">Compras/insumos no mês (R$)</label><input id="compras" type="number" min="0" step="0.01"></div><div class="field"><label for="perdas">Perdas/desperdício estimado (R$)</label><input id="perdas" type="number" min="0" step="0.01"></div><div class="field"><label for="despesasCortaveis">Despesas revisáveis (R$)</label><input id="despesasCortaveis" type="number" min="0" step="0.01"></div><div class="field"><label for="metaEconomia">Meta de economia (%)</label><input id="metaEconomia" type="number" min="0" max="50" step="0.5" value="5"></div></div>
-<button class="btn" id="simularEconomia">Calcular oportunidade</button><div id="resEconomia" class="result" aria-live="polite">A oportunidade será estimada somente sobre os valores informados.</div>
-</div>
-</section>
-<section class="card">
-<div class="sectionhead"><h2>Comparação tributária</h2><span class="pill">Simulação sujeita ao contador</span></div>
-<p class="muted small">Consulta o estimador já existente no backend do ERP, usando os lançamentos confirmados por unidade. O resultado depende das premissas, atividade, elegibilidade e parâmetros fiscais informados ao sistema.</p>
-<div class="toolbar"><label for="mesFiscal">Competência</label><input id="mesFiscal" type="month" style="max-width:180px"><button class="btn" id="compararTributos">Comparar cenários</button></div>
-<div id="resTributos" class="result">Clique em “Comparar cenários”. Se sua conta não tiver permissão contábil, solicite acesso ao administrador.</div>
-</section>
-<section class="grid two">
-<div class="card"><h2>Revisão fiscal e Paraná</h2>
-<div class="field"><label for="cnae">CNAE atual (opcional)</label><input id="cnae" placeholder="Código e descrição, se disponível"></div>
-<div class="field"><label for="atividades">Atividades realmente exercidas</label><textarea id="atividades" placeholder="Descreva o que a empresa efetivamente vende ou presta"></textarea></div>
-<div class="field"><label for="icmsPago">ICMS recolhido no período (R$)</label><input id="icmsPago" type="number" min="0" step="0.01"></div>
-<div class="field"><label for="icmsCreditos">Créditos de ICMS documentados (R$)</label><input id="icmsCreditos" type="number" min="0" step="0.01"></div>
-<button class="btn" id="analisarFiscal">Gerar checklist fiscal</button><div id="resFiscal" class="result">A análise não altera CNAE nem apuração. Informe dados e valide com contador habilitado no Paraná.</div>
-</div>
-<div class="card"><h2>Indicadores macroeconômicos</h2>
-<p class="small muted">Informe o índice, valor, data-base e fonte oficial consultada. O EDRAS não inventa IPCA, IGP-M ou câmbio nem presume atualização automática.</p>
-<div class="grid two"><div class="field"><label for="indice">Índice</label><select id="indice"><option>IPCA</option><option>IGP-M</option><option>USD/BRL</option><option>Outro</option></select></div><div class="field"><label for="valorIndice">Variação/valor (%)</label><input id="valorIndice" type="number" step="0.0001"></div><div class="field"><label for="dataIndice">Data-base</label><input id="dataIndice" type="date"></div><div class="field"><label for="impactoExposicao">Exposição do custo (%)</label><input id="impactoExposicao" type="number" min="0" max="100" step="0.1" value="0"></div></div>
-<div class="field"><label for="fonteIndice">Fonte e referência (ex.: IBGE, FGV, Banco Central)</label><input id="fonteIndice" placeholder="Cole a fonte oficial ou identificação da série"></div>
-<button class="btn" id="simularMacro">Estimar impacto no custo</button><div id="resMacro" class="result">Sem índice informado, não há projeção macroeconômica.</div>
-</div>
-</section>
-<section class="grid two">
-<div class="card"><h2>Planejamento previdenciário e sucessório</h2>
-<p class="small muted">Simulação nominal simplificada, não é recomendação de investimento ou cálculo oficial de aposentadoria.</p>
-<div class="grid two"><div class="field"><label for="idade">Idade atual</label><input id="idade" type="number" min="18" max="100"></div><div class="field"><label for="idadeAlvo">Idade-meta</label><input id="idadeAlvo" type="number" min="19" max="110"></div><div class="field"><label for="reserva">Reserva atual (R$)</label><input id="reserva" type="number" min="0" step="0.01"></div><div class="field"><label for="aporte">Aporte mensal (R$)</label><input id="aporte" type="number" min="0" step="0.01"></div><div class="field"><label for="rentabilidade">Rentabilidade anual hipotética (%)</label><input id="rentabilidade" type="number" step="0.1" value="6"></div><div class="field"><label for="rendaAlvo">Renda mensal desejada (R$)</label><input id="rendaAlvo" type="number" min="0" step="0.01"></div></div>
-<button class="btn" id="simularPrev">Projetar reserva</button><div id="resPrev" class="result">Compare PGBL/VGBL, taxas, tributação progressiva/regressiva, portabilidade e beneficiários com profissional habilitado.</div>
-</div>
-
-<section class="card" id="visaoIntegradaRiscos">
-<div class="sectionhead"><h2>Visão Integrada de Riscos</h2><span class="pill">Individual · Familiar · Empresarial</span></div>
-<p class="small muted">Analise cada esfera separadamente. Informe somente valores agregados, sem nomes, CPF, diagnósticos, dados de menores ou detalhes sigilosos. Os cálculos são cenários gerenciais locais, não parecer jurídico, atuarial ou financeiro.</p>
-<div class="notice"><b>Separação patrimonial e de responsabilidades:</b> risco pessoal, familiar e empresarial não é automaticamente transferível entre esferas. O EDRAS só mostrará uma visão consolidada para comparação; não presume responsabilidade de familiares, sócios ou da empresa. Garantias, fianças, aval, regime de bens e estrutura societária precisam ser confirmados por profissional habilitado.</div>
 <div class="grid two">
- <div class="card">
-  <h3>1. Risco individual</h3>
-  <div class="field"><label for="indExposicao">Exposição financeira estimada (R$)</label><input id="indExposicao" type="number" min="0" step="0.01" placeholder="Dívidas, processos ou obrigações pessoais"></div>
-  <div class="field"><label for="indChance">Faixa de risco informada pelo profissional</label><select id="indChance"><option value="0.1">Remota · 10%</option><option value="0.3">Possível · 30%</option><option value="0.6" selected>Provável · 60%</option><option value="0.9">Muito provável · 90%</option><option value="1">Confirmada · 100%</option></select></div>
-  <div class="field"><label for="indReserva">Reserva/cobertura disponível (R$)</label><input id="indReserva" type="number" min="0" step="0.01" placeholder="Somente recursos efetivamente disponíveis"></div>
-  <div class="field"><label for="indNotas">Categoria (sem dados identificáveis)</label><select id="indNotas"><option>Patrimônio e dívidas</option><option>Processo cível ou trabalhista</option><option>Previdenciário</option><option>Garantia pessoal / aval / fiança</option><option>Outro risco individual</option></select></div>
-  <div class="result" id="indResultado">Preencha os valores para estimar o risco individual.</div>
- </div>
- <div class="card">
-  <h3>2. Risco familiar</h3>
-  <div class="field"><label for="famExposicao">Exposição financeira estimada (R$)</label><input id="famExposicao" type="number" min="0" step="0.01" placeholder="Obrigações familiares agregadas"></div>
-  <div class="field"><label for="famChance">Faixa de risco informada pelo profissional</label><select id="famChance"><option value="0.1">Remota · 10%</option><option value="0.3">Possível · 30%</option><option value="0.6" selected>Provável · 60%</option><option value="0.9">Muito provável · 90%</option><option value="1">Confirmada · 100%</option></select></div>
-  <div class="field"><label for="famReserva">Reserva/cobertura familiar disponível (R$)</label><input id="famReserva" type="number" min="0" step="0.01"></div>
-  <div class="field"><label for="famNotas">Categoria (sem dados identificáveis)</label><select id="famNotas"><option>Dependência de renda e despesas</option><option>Sucessão e herança</option><option>Imóveis e patrimônio familiar</option><option>Seguros e proteção de dependentes</option><option>Garantias ou obrigações compartilhadas</option><option>Outro risco familiar</option></select></div>
-  <div class="result" id="famResultado">Preencha os valores para estimar o risco familiar.</div>
- </div>
- <div class="card">
-  <h3>3. Risco empresarial</h3>
-  <div class="field"><label for="empExposicao">Exposição financeira estimada (R$)</label><input id="empExposicao" type="number" min="0" step="0.01" placeholder="Processos, dívidas e contingências"></div>
-  <div class="field"><label for="empChance">Faixa de risco informada pelo profissional</label><select id="empChance"><option value="0.1">Remota · 10%</option><option value="0.3">Possível · 30%</option><option value="0.6" selected>Provável · 60%</option><option value="0.9">Muito provável · 90%</option><option value="1">Confirmada · 100%</option></select></div>
-  <div class="field"><label for="empReserva">Provisão/seguro disponível (R$)</label><input id="empReserva" type="number" min="0" step="0.01"></div>
-  <div class="field"><label for="empNotas">Categoria</label><select id="empNotas"><option>Trabalhista</option><option>Cível / consumidor / fornecedor</option><option>Tributário / federal</option><option>Contratos / garantias</option><option>Operacional / continuidade</option><option>Outro risco empresarial</option></select></div>
-  <div class="result" id="empResultado">Preencha os valores para estimar o risco empresarial.</div>
- </div>
- <div class="card">
-  <h3>Relações entre as esferas</h3>
-  <p class="small muted">Marque somente vínculos documentados. O vínculo não significa que a dívida de uma esfera seja automaticamente de outra.</p>
-  <div class="field"><label><input id="vincGarantia" type="checkbox" style="width:auto"> Existe aval, fiança ou garantia pessoal documentada?</label></div>
-  <div class="field"><label><input id="vincSocietario" type="checkbox" style="width:auto"> Existe participação societária ou administração cruzada?</label></div>
-  <div class="field"><label><input id="vincSucessao" type="checkbox" style="width:auto"> Existe planejamento sucessório ou dependência de continuidade familiar?</label></div>
-  <div class="field"><label for="vincNotas">Observação não identificável</label><textarea id="vincNotas" placeholder="Descreva o tipo de vínculo, sem nomes ou números de documentos"></textarea></div>
-  <div id="vincResultado" class="result">Vínculos documentados serão considerados apenas como alertas para revisão profissional.</div>
- </div>
+<div class="field"><label for="perdas">Perdas/desperdício mensal (R$)</label><input id="perdas" type="number" min="0" step="0.01"></div>
+<div class="field"><label for="despesasCortaveis">Despesas revisáveis (R$)</label><input id="despesasCortaveis" type="number" min="0" step="0.01"></div>
+<div class="field"><label for="metaEconomia">Meta de redução (%)</label><input id="metaEconomia" type="number" min="0" max="50" step="0.5" value="5"></div>
 </div>
-<div class="grid" style="margin-top:10px">
- <div class="card kpi"><small>Risco ponderado individual</small><strong id="kIndRisco">—</strong><em>Exposição × faixa informada</em></div>
- <div class="card kpi"><small>Risco ponderado familiar</small><strong id="kFamRisco">—</strong><em>Exposição × faixa informada</em></div>
- <div class="card kpi"><small>Risco ponderado empresarial</small><strong id="kEmpRisco">—</strong><em>Exposição × faixa informada</em></div>
- <div class="card kpi"><small>Consolidado gerencial</small><strong id="kTotalRisco">—</strong><em>Soma de cenários separados; não implica responsabilidade conjunta</em></div>
+<button class="btn" id="simularEconomia" type="button">Calcular oportunidade</button><div id="resEconomia" class="result">Estimativa sobre os valores informados, não economia garantida.</div>
 </div>
-<div class="toolbar"><button class="btn" id="calcularVisaoRiscos" type="button">Calcular visão integrada</button><button class="btn secondary" id="limparVisaoRiscos" type="button">Limpar dados desta análise</button></div>
-<div id="resultadoVisaoRiscos" class="result" aria-live="polite">Aguardando dados. Nenhuma informação pessoal ou familiar é enviada ao servidor.</div>
-<p class="small warn">Privacidade e limites: os dados deste painel são processados somente nesta página e não são salvos nem enviados à API. Não insira informações de terceiros sem autorização. Para decisões sobre desconsideração da personalidade jurídica, bens de família, regime de bens, sucessão, garantias ou responsabilidade de sócios, solicite análise individualizada de advogado e contador.</p>
 </section>
 
-<section class="card" id="riscoJuridico">
-<div class="sectionhead"><h2>Inteligência de risco jurídico e contingências</h2><span class="pill">Trabalhista · Cível · Justiça Federal</span></div>
-<p class="small muted">Registre dados resumidos de cada processo, sem inserir dados pessoais sensíveis. O EDRAS estima exposição financeira, prioridade e pressão potencial no caixa. A classificação é gerencial, não representa probabilidade jurídica calculada nem substitui parecer do advogado.</p>
+<section class="card" id="riscos">
+<div class="sectionhead"><h2>Visão integrada de riscos</h2><span class="pill">Individual · Familiar · Empresarial</span></div>
+<p class="small muted">Cenários gerenciais separados. Não presuma que uma obrigação pessoal, familiar ou empresarial seja automaticamente transferida entre essas esferas.</p>
 <div class="grid two">
-<div class="field"><label for="tipoProcesso">Natureza do processo</label><select id="tipoProcesso"><option value="trabalhista">Trabalhista</option><option value="civel">Cível</option><option value="federal">Federal comum</option></select></div>
-<div class="field"><label for="faseProcesso">Fase atual</label><select id="faseProcesso"><option value="inicial">Inicial / conhecimento</option><option value="instrucao">Instrução / perícia</option><option value="sentenca">Sentença</option><option value="recurso">Recurso</option><option value="execucao">Execução / cumprimento</option><option value="acordo">Negociação de acordo</option></select></div>
-<div class="field"><label for="valorCausa">Valor da causa / pedido (R$)</label><input id="valorCausa" type="number" min="0" step="0.01" placeholder="Valor informado nos autos"></div>
-<div class="field"><label for="exposicaoEstimada">Exposição estimada pela defesa (R$)</label><input id="exposicaoEstimada" type="number" min="0" step="0.01" placeholder="Estimativa do advogado/contador"></div>
-<div class="field"><label for="chanceRisco">Faixa d
+<div class="card"><h3>Risco individual</h3><div class="field"><label for="indExposicao">Exposição estimada (R$)</label><input id="indExposicao" type="number" min="0" step="0.01"></div><div class="field"><label for="indChance">Faixa informada pelo profissional</label><select id="indChance"><option value=".1">Remota · 10%</option><option value=".3">Possível · 30%</option><option value=".6" selected>Provável · 60%</option><option value=".9">Muito provável · 90%</option><option value="1">Confirmada · 100%</option></select></div><div class="field"><label for="indReserva">Reserva/cobertura disponível (R$)</label><input id="indReserva" type="number" min="0" step="0.01"></div><div id="indResultado" class="result">Aguardando dados.</div></div>
+<div class="card"><h3>Risco familiar</h3><div class="field"><label for="famExposicao">Exposição estimada (R$)</label><input id="famExposicao" type="number" min="0" step="0.01"></div><div class="field"><label for="famChance">Faixa informada pelo profissional</label><select id="famChance"><option value=".1">Remota · 10%</option><option value=".3">Possível · 30%</option><option value=".6" selected>Provável · 60%</option><option value=".9">Muito provável · 90%</option><option value="1">Confirmada · 100%</option></select></div><div class="field"><label for="famReserva">Reserva/cobertura disponível (R$)</label><input id="famReserva" type="number" min="0" step="0.01"></div><div id="famResultado" class="result">Aguardando dados.</div></div>
+<div class="card"><h3>Risco empresarial</h3><div class="field"><label for="empExposicao">Exposição estimada (R$)</label><input id="empExposicao" type="number" min="0" step="0.01"></div><div class="field"><label for="empChance">Faixa informada pelo profissional</label><select id="empChance"><option value=".1">Remota · 10%</option><option value=".3">Possível · 30%</option><option value=".6" selected>Provável · 60%</option><option value=".9">Muito provável · 90%</option><option value="1">Confirmada · 100%</option></select></div><div class="field"><label for="empReserva">Provisão/seguro disponível (R$)</label><input id="empReserva" type="number" min="0" step="0.01"></div><div id="empResultado" class="result">Aguardando dados.</div></div>
+<div class="card"><h3>Alertas de vínculo</h3><div class="field"><label><input id="vincGarantia" type="checkbox" style="width:auto"> Aval, fiança ou garantia pessoal documentada</label></div><div class="field"><label><input id="vincSocietario" type="checkbox" style="width:auto"> Participação societária ou administração cruzada</label></div><div class="field"><label><input id="vincSucessao" type="checkbox" style="width:auto"> Planejamento sucessório ou dependência familiar</label></div><p class="small muted">Marque somente vínculos documentados; isso gera alerta para revisão profissional, não conclusão jurídica.</p></div>
+</div>
+<button class="btn" id="calcularRiscos" type="button">Calcular visão integrada</button><div id="resultadoRiscos" class="result">Os valores desta análise são processados localmente nesta página e não são enviados à API.</div>
+<p class="small warn">Não insira nomes, CPF, dados de menores ou informações sigilosas. Riscos trabalhistas, cíveis, tributários, garantias, regime de bens e sucessão exigem análise individualizada de advogado e contador.</p>
+</section>
+
+<p class="footer">EDRAS é ferramenta de apoio gerencial. Indicadores dependem da qualidade, integridade e permissão de acesso aos dados do ERP. Simulações não substituem DRE contábil, apuração fiscal, parecer jurídico ou orientação profissional. Nenhuma ação é aplicada automaticamente.</p>
+</main>
+<script>
+'use strict';
+const API='/api/gestao';
+const $=id=>document.getElementById(id);
+const num=id=>{const el=$(id);if(!el)return null;const v=String(el.value??'').trim();if(v==='')return null;const n=Number(v);return Number.isFinite(n)?n:null};
+const brl=v=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(Number(v)||0);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function api(path,options={}){
+ const headers={'Content-Type':'application/json',...(options.headers||{})};
+ const response=await fetch(API+path,{credentials:'same-origin',...options,headers});
+ let data={};try{data=await response.json()}catch{}
+ if(!response.ok||data.sucesso===false)throw new Error(data.erro||`Falha HTTP ${response.status}`);
+ return data;
+}
+function setStatus(message,kind=''){ $('status').textContent=message;$('status').className='status '+kind; }
+function soma(rows,tipo){return rows.filter(x=>x.tipo===tipo).reduce((total,x)=>total+Number(x.valor||0),0);}
+function renderMovimentos(items){
+ const el=$('movimentos');
+ if(!items.length){el.textContent='Nenhum movimento registrado para este usuário.';return;}
+ el.innerHTML='<table><thead><tr><th>Data</th><th>Tipo</th><th>Descrição</th><th>Valor</th><th>Status</th></tr></thead><tbody>'+
+ items.slice(0,30).map(x=>`<tr><td>${esc(String(x.data_referencia||'').slice(0,10))}</td><td>${esc(x.tipo)}</td><td>${esc(x.descricao)}</td><td>${brl(x.valor)}</td><td>${esc(x.status)}</td></tr>`).join('')+'</tbody></table>';
+}
+function diagnosticar(rows,contabOk,edrasOk,mes){
+ const confirmados=rows.filter(x=>x.status==='confirmado'&&String(x.competencia||'').slice(0,7)===mes);
+ const receita=soma(confirmados,'receita'),despesa=soma(confirmados,'despesa'),resultado=receita-despesa,margem=receita>0?resultado/receita*100:null;
+ $('kReceita').textContent=contabOk?brl(receita):'Sem acesso';
+ $('kDespesa').textContent=contabOk?brl(despesa):'Sem acesso';
+ $('kResultado').textContent=contabOk?brl(resultado):'—';
+ $('kMargem').textContent=contabOk&&margem!==null?margem.toFixed(1)+'%':'—';
+ $('kMes').textContent='Competência '+mes;
+ if(!contabOk){$('diagnostico').textContent='Não foi possível consultar a Contabilidade. Verifique a sessão, a unidade vinculada e a permissão de consulta.';$('plano').innerHTML='<li>Solicite ao administrador a conferência da permissão Contabilidade para seu perfil.</li><li>Confirme se há lançamentos e se estão marcados como confirmados.</li>';return;}
+ let resumo=`Na competência ${mes}, o ERP retornou ${brl(receita)} em receitas e ${brl(despesa)} em despesas confirmadas. Resultado gerencial parcial: ${brl(resultado)}.`;
+ if(!confirmados.length)resumo='Não há lançamentos contábeis confirmados nesta competência. O EDRAS não inventará valores nem preencherá lacunas com dados simulados.';
+ $('diagnostico').textContent=resumo;
+ const plano=[];
+ if(!confirmados.length)plano.push('Prioridade: conferir vendas, compras, caixa, bancos e lançamentos da competência; conciliar antes de confirmar.');
+ else{
+  if(resultado<0)plano.push('Resultado negativo: revisar fluxo de caixa, CMV, despesas fixas e capital de giro antes de tomar decisões.');
+  if(margem!==null&&margem<10)plano.push('Margem baixa: analisar ficha técnica, rendimento, perdas, preço e margem por produto/unidade.');
+  plano.push('Comparar Simples Nacional, Lucro Presumido e Lucro Real com receita acumulada, folha, atividade e créditos documentados; validar com contador.');
+  plano.push('Separar indicadores por unidade e consolidar matriz/filiais somente quando o perfil tiver autorização.');
+ }
+ if(!edrasOk)plano.push('A leitura dos movimentos EDRAS não foi autorizada ou não respondeu; confira a permissão EDRAS e a sessão.');
+ $('plano').innerHTML=plano.map(x=>'<li>'+esc(x)+'</li>').join('');
+}
+async function atualizar(){
+ setStatus('Consultando dados do ERP…');
+ $('movimentos').textContent='Carregando movimentos…';
+ const results=await Promise.allSettled([api('/contabilidade/lancamentos'),api('/edras/movimentos')]);
+ const c=results[0],e=results[1],contabOk=c.status==='fulfilled',edrasOk=e.status==='fulfilled';
+ const lancamentos=contabOk?(c.value.itens||[]):[],movs=edrasOk?(e.value.itens||[]):[];
+ const mes=new Date().toISOString().slice(0,7);
+ diagnosticar(lancamentos,contabOk,edrasOk,mes);
+ if(edrasOk)renderMovimentos(movs);else $('movimentos').textContent='Falha ao consultar movimentos EDRAS: '+e.reason.message;
+ const erros=[];
+ if(!contabOk)erros.push('Contabilidade: '+c.reason.message);
+ if(!edrasOk)erros.push('EDRAS: '+e.reason.message);
+ setStatus(erros.length?'Leitura parcial — '+erros.join(' | '):'Dados do ERP atualizados. Nenhum dado foi alterado.',erros.length?'warn':'good');
+}
+$('atualizar').addEventListener('click',atualizar);
+$('formMovimento').addEventListener('submit',async event=>{
+ event.preventDefault();const form=event.currentTarget;const body=Object.fromEntries(new FormData(form));
+ body.valor=Number(body.valor);
+ if(!Number.isFinite(body.valor)||body.valor<0){$('msgMovimento').textContent='Informe um valor válido.';return;}
+ $('msgMovimento').textContent='Salvando no ERP…';
+ try{await api('/edras/movimentos',{method:'POST',body:JSON.stringify(body)});$('msgMovimento').textContent='Movimento salvo.';form.reset();$('categoria').value='Geral';$('data_referencia').value=new Date().toISOString().slice(0,10);await atualizar();}
+ catch(error){$('msgMovimento').textContent='Não foi possível salvar: '+error.message;}
+});
+$('compararTributos').addEventListener('click',async()=>{
+ const mes=$('mesFiscal').value||new Date().toISOString().slice(0,7);$('resTributos').textContent='Consultando estimador fiscal…';
+ try{
+  const data=await api('/contabilidade/impostos/consolidado',{method:'POST',body:JSON.stringify({mes})});
+  const x=data.consolidado||{};
+  $('resTributos').innerHTML=`<b>Competência:</b> ${esc(data.mes||mes)} · <b>Visão:</b> ${esc(data.visao||'filial')}
+  <div class="grid" style="margin-top:10px"><div><small>Simples Nacional</small><h3>${brl(x.simples)}</h3></div><div><small>Lucro Presumido</small><h3>${brl(x.presumido)}</h3></div><div><small>Lucro Real</small><h3>${brl(x.real)}</h3></div><div><small>Receita-base</small><h3>${brl(x.receita_mes)}</h3></div></div>
+  <p>${(data.itens||[]).map(i=>`Unidade ${esc(i.nome||i.unidade_id)}: ${i.sem_receita?'sem receita confirmada':`cenário preliminar ${esc(i.melhor_regime||'—')}`}`).join('<br>')}</p>
+  <p class="warn">Não escolha regime apenas pelo menor total estimado. Validar RBT12, anexos, fator R quando aplicável, ICMS/ISS, folha, créditos, atividade, sublimites e elegibilidade com contador.</p>`;
+ }catch(error){$('resTributos').textContent='Não foi possível consultar o estimador: '+error.message+'. Confira a permissão Contabilidade e a disponibilidade da API.';}
+});
+$('simularPreco').addEventListener('click',()=>{
+ const preco=num('preco'),cmv=num('cmv'),novo=num('novoPreco'),meta=num('metaMargem');
+ if(preco===null||cmv===null||preco<=0||cmv<0||cmv>=preco){$('resPreco').textContent='Informe preço positivo e CMV menor que o preço atual.';return;}
+ const margem=(preco-cmv)/preco*100,precoNovo=novo===null?preco:novo,margemNova=precoNovo>0?(precoNovo-cmv)/precoNovo*100:null,alvo=meta!==null&&meta>=0&&meta<100?cmv/(1-meta/100):null;
+ $('resPreco').innerHTML=`Margem bruta atual simplificada: <b>${margem.toFixed(2)}%</b>. Margem simulada: <b>${margemNova===null?'—':margemNova.toFixed(2)+'%'}</b>. Preço teórico para a meta informada: <b>${alvo===null?'—':brl(alvo)}</b>.<p>Não inclui tributos, taxas, embalagem, comissão, despesas indiretas nem elasticidade da demanda.</p>`;
+});
+$('simularEconomia').addEventListener('click',()=>{
+ const base=(num('perdas')||0)+(num('despesasCortaveis')||0),pct=num('metaEconomia');
+ if(pct===null||pct<0||pct>50){$('resEconomia').textContent='Informe uma meta entre 0% e 50%.';return;}
+ const oportunidade=base*pct/100;
+ $('resEconomia').innerHTML=`Oportunidade hipotética: <b>${brl(oportunidade)} por mês</b> (${brl(oportunidade*12)} por ano), caso a meta de ${pct}% seja alcançada. Não é economia garantida. Preserve qualidade, segurança alimentar e capacidade de venda.`;
+});
+$('calcularRiscos').addEventListener('click',()=>{
+ const grupos=[['Individual','indExposicao','indChance','indReserva','indResultado','kIndRisco'],['Familiar','famExposicao','famChance','famReserva','famResultado','kFamRisco'],['Empresarial','empExposicao','empChance','empReserva','empResultado','kEmpRisco']];
+ let total=0;
+ for(const [nome,expId,chanceId,resId,resultId] of grupos){
+  const exp=num(expId)||0,chance=Number($(chanceId).value),reserva=num(resId)||0,ponderado=exp*chance,liquido=Math.max(0,ponderado-reserva);
+  total+=liquido;
+  $(resultId).textContent=`Exposição ponderada: ${brl(ponderado)}. Reserva/cobertura informada: ${brl(reserva)}. Lacuna estimada: ${brl(liquido)}.`;
+ }
+ const alertas=[];
+ if($('vincGarantia').checked)alertas.push('garantia pessoal/aval/fiança');
+ if($('vincSocietario').checked)alertas.push('vínculo societário/administração');
+ if($('vincSucessao').checked)alertas.push('continuidade/sucessão familiar');
+ $('resultadoRiscos').textContent=`Lacuna gerencial agregada dos três cenários: ${brl(total)}. ${alertas.length?'Vínculos marcados para revisão profissional: '+alertas.join(', ')+'.':'Nenhum vínculo foi marcado.'} Os cenários permanecem separados e não indicam responsabilidade jurídica conjunta.`;
+});
+const hoje=new Date();$('mesFiscal').value=hoje.toISOString().slice(0,7);$('data_referencia').value=hoje.toISOString().slice(0,10);atualizar();
+</script>
+</body>
+</html>
