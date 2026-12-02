@@ -1,7 +1,7 @@
 'use strict';
 // Router dos módulos novos. Integração segura: injete authenticate e authorize
 // já ligados ao mecanismo real de sessão/perfis do ERP. Não aceita token inventado.
-const express = require('express');
+const crypto = require('crypto');
 const impostos = require('./impostos-estimador');
 
 module.exports = function createGestaoRouter({ supabase, authenticate, authorize }) {
