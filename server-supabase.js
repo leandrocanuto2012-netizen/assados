@@ -152,8 +152,6 @@ app.get(['/site.html', '/Site.html'], (req, res) => {
 
 // Apenas a pasta public/ é estática (index desativado: o portão de login manda).
 app.use(express.static(path.join(__dirname, 'public'), { dotfiles: 'ignore', index: false }));
-app.use('/api/gestao/edras-contabilidade', createEdrasContabilidadeRouter({supabase, authenticate, authorize}));
-
 // Rota explícita para garantir dashboard.html
 app.get('/login.html', (req, res) => {
   const p1 = path.join(__dirname, 'public', '/login.html');
@@ -162,7 +160,6 @@ app.get('/login.html', (req, res) => {
   if (fs.existsSync(p2)) return res.sendFile(p2);
   return res.status(404).send('login.html não encontrado - coloque o arquivo em /public/login.html');
 });
-app.use('/api/gestao/edras-contabilidade', createEdrasContabilidadeRouter({supabase, authenticate, authorize}));
 
 
 // Rotas amigáveis (sem .html)
