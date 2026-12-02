@@ -61,7 +61,7 @@ app.use(cors({
   },
   credentials: true
 }));
-app.use(bodyParser.json({ limit: '12mb' }));
+app.use(bodyParser.json({ limit: '15mb' }));
 // ===== SESSÕES (token aleatório, com expiração e revogação) =====
 // O token NUNCA é derivado do id do funcionário: é aleatório (32 bytes) e só
 // vale enquanto a sessão existir no servidor. Logout revoga de verdade.
