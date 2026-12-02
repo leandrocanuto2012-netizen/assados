@@ -181,7 +181,6 @@ app.use(permissoes.middlewareApi({
   obterDB: () => DB,
   agora
 }));
-app.use('/api/gestao/edras-contabilidade', createEdrasContabilidadeRouter({supabase, authenticate, authorize}));
 
 // ===== STORE - Supabase (se configurado) ou arquivo local =====
 let DB = {};
