@@ -119,7 +119,27 @@ async function api(path,options={}){
 }
 function msg(id,text){$('#'+id).textContent=text}
 function rowsTable(items,cols,actions=''){if(!items?.length)return '<p class="sub">Nenhum registro encontrado.</p>';return '<table><thead><tr>'+cols.map(c=>'<th>'+c[1]+'</th>').join('')+(actions?'<th>Ação</th>':'')+'</tr></thead><tbody>'+items.map(x=>'<tr>'+cols.map(c=>'<td>'+esc(c[2](x))+'</td>').join('')+(actions?'<td>'+actions(x)+'</td>':'')+'</tr>').join('')+'</tbody></table>'}
-document.querySelectorAll('nav button').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('active',x===b));document.querySelectorAll('.panel').forEach(x=>x.classList.toggle('active',x.id===b.dataset.tab))}));
+function ativarAbaGestao(tab){
+ const botoes=[...document.querySelectorAll('nav button')];
+ const paineis=[...document.querySelectorAll('.panel')];
+ const existe=botoes.some(b=>b.dataset.tab===tab)&&paineis.some(p=>p.id===tab);
+ if(!existe)return false;
+ botoes.forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));
+ paineis.forEach(p=>p.classList.toggle('active',p.id===tab));
+ return true;
+}
+document.querySelectorAll('nav button').forEach(botao=>{
+ botao.addEventListener('click',()=>{
+  const aba=botao.dataset.tab;
+  if(ativarAbaGestao(aba))history.replaceState(null,'','#'+aba);
+ });
+});
+function carregarAbaPeloEndereco(){
+ const aba=decodeURIComponent(location.hash.slice(1))||'contabilidade';
+ if(!ativarAbaGestao(aba))ativarAbaGestao('contabilidade');
+}
+window.addEventListener('hashchange',carregarAbaPeloEndereco);
+carregarAbaPeloEndereco();
 async function carregarLancamentos(){try{const d=await api('/contabilidade/lancamentos');$('#lista-contab').innerHTML=rowsTable(d.itens,[['competencia','Competência',x=>x.competencia],['tipo','Tipo',x=>x.tipo],['descricao','Descrição',x=>x.descricao],['valor','Valor',x=>money(x.valor)],['status','Status',x=>x.status]],'');$('#lista-contab tbody')?.querySelectorAll('tr').forEach((tr,i)=>{const x=d.itens[i];if(x.status==='rascunho'){const td=document.createElement('td'),bt=document.createElement('button');bt.className='btn warn';bt.textContent='Confirmar';bt.onclick=()=>confirmarLancamento(x.id);td.append(bt);tr.append(td)}else tr.insertCell().textContent='—'});}catch(e){$('#lista-contab').textContent=e.message}}
 async function confirmarLancamento(id){if(!confirm('Confirmar este lançamento? Confira os documentos antes.'))return;try{await api('/contabilidade/lancamentos/'+encodeURIComponent(id)+'/confirmar',{method:'PATCH'});carregarLancamentos()}catch(e){alert(e.message)}}
 $('#form-contab').addEventListener('submit',async e=>{e.preventDefault();const f=new FormData(e.target),b=Object.fromEntries(f);try{await api('/contabilidade/lancamentos',{method:'POST',body:JSON.stringify(b)});e.target.reset();msg('msg-contab','Rascunho salvo.');carregarLancamentos()}catch(x){msg('msg-contab',x.message)}});
