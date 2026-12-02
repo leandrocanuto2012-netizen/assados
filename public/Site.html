@@ -92,7 +92,11 @@ button{cursor:pointer}
 <div class="overlay" id="account" onclick="fecharFora(event,'account')"><div class="modal">
   <h2 id="accountTitle">Minha conta</h2>
   <p id="lastOrder" style="font-size:13px;color:#666;margin-bottom:8px"></p>
-  <div class="tabs" id="accountTabs"><button id="tabLogin" class="active" onclick="trocarTab('login')">Já sou cadastrado - Entrar</button><button id="tabCadastro" onclick="trocarTab('cadastro')">Novo cadastro</button></div>
+  <div class="tabs" id="accountTabs"><button id="tabLogin" class="active" onclick="trocarTab('login')">Já sou cadastrado - Entrar</button><button id="tabCadastro" onclick="trocarTab('cadastro')">Novo cadastro</button>
+<a class="btn btn-dark" href="/login.html">
+  Login da empresa
+</a>
+  </div>
 
   <!-- LOGIN -->
   <form id="formLogin" onsubmit="loginCliente(event)">
