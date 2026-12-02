@@ -228,5 +228,202 @@ module.exports = function createGestaoRouter({ supabase, authenticate, authorize
     if(error)return fail(res,'Falha ao concluir prazo.',500);if(!data)return fail(res,'Prazo não encontrado ou já concluído.',404);await audit(req,'juridico','concluir_prazo',data.id);res.json({sucesso:true,item:data});
   });
 
+  // ===== DOCUMENTOS DA EMPRESA E FUNCIONARIOS =====
+  const BUCKET_DOCUMENTOS = 'documentos-erp';
+  const MAX_DOCUMENTO_BYTES = 10 * 1024 * 1024;
+  const TIPOS_DOCUMENTO = new Set([
+    'application/pdf',
+    'image/jpeg',
+    'image/png',
+    'image/webp'
+  ]);
+
+  router.get('/documentos', can('documentos'), async (req, res) => {
+    if (!validUnit(req)) return fail(res, 'Filial inválida.', 403);
+
+    let q = supabase.from('gestao_documentos')
+      .select('id,unidade_id,entidade_tipo,funcionario_id,categoria,titulo,nome_arquivo,mime_type,tamanho_bytes,data_emissao,data_validade,status,observacoes,criado_por,criado_em')
+      .order('criado_em', { ascending: false })
+      .limit(300);
+
+    if (req.user.pode_ver_todas_filiais === true &&
+        req.query.unidade_id) {
+      q = q.eq('unidade_id', Number(req.query.unidade_id));
+    } else {
+      q = q.eq('unidade_id', unitId(req));
+    }
+
+    if (req.query.entidade_tipo) {
+      q = q.eq('entidade_tipo', req.query.entidade_tipo);
+    }
+    if (req.query.funcionario_id) {
+      q = q.eq('funcionario_id', String(req.query.funcionario_id));
+    }
+
+    const { data, error } = await q;
+    if (error) return fail(res, 'Falha ao consultar documentos.', 500);
+
+    res.json({ sucesso: true, itens: data || [] });
+  });
+
+  router.post('/documentos', can('documentos', 'criar'), async (req, res) => {
+    if (!validUnit(req)) return fail(res, 'Filial inválida.', 403);
+
+    const b = req.body || {};
+    if (!['empresa', 'funcionario'].includes(b.entidade_tipo)) {
+      return fail(res, 'Tipo de cadastro inválido.');
+    }
+    if (b.entidade_tipo === 'funcionario' && !b.funcionario_id) {
+      return fail(res, 'Informe o funcionário.');
+    }
+    if (!b.categoria || !b.titulo || !b.nome_arquivo ||
+        !b.mime_type || !b.arquivo_base64) {
+      return fail(res, 'Informe os dados e o arquivo.');
+    }
+
+    if (!TIPOS_DOCUMENTO.has(b.mime_type)) {
+      return fail(res, 'Formato não permitido. Use PDF, JPG, PNG ou WEBP.');
+    }
+
+    const base64 = String(b.arquivo_base64).replace(
+      /^data:[^;]+;base64,/,
+      ''
+    );
+
+    if (!/^[A-Za-z0-9+/]*={0,2}$/.test(base64)) {
+      return fail(res, 'Arquivo codificado inválido.');
+    }
+
+    const arquivo = Buffer.from(base64, 'base64');
+    if (!arquivo.length || arquivo.length > MAX_DOCUMENTO_BYTES) {
+      return fail(res, 'O arquivo deve ter até 10 MB.');
+    }
+
+    const extensoes = {
+      'application/pdf': 'pdf',
+      'image/jpeg': 'jpg',
+      'image/png': 'png',
+      'image/webp': 'webp'
+    };
+
+    const nomeSeguro = String(b.nome_arquivo)
+      .replace(/[^a-zA-Z0-9._-]/g, '_')
+      .slice(0, 100);
+
+    const storagePath =
+      `${unitId(req)}/${crypto.randomUUID()}-${nomeSeguro}.${extensoes[b.mime_type]}`;
+
+    const { error: uploadError } = await supabase.storage
+      .from(BUCKET_DOCUMENTOS)
+      .upload(storagePath, arquivo, {
+        contentType: b.mime_type,
+        upsert: false
+      });
+
+    if (uploadError) {
+      return fail(res, 'Falha ao armazenar o arquivo.', 500);
+    }
+
+    const registro = {
+      unidade_id: unitId(req),
+      entidade_tipo: b.entidade_tipo,
+      funcionario_id: b.entidade_tipo === 'funcionario'
+        ? String(b.funcionario_id)
+        : null,
+      categoria: String(b.categoria).slice(0, 80),
+      titulo: String(b.titulo).slice(0, 160),
+      nome_arquivo: nomeSeguro,
+      mime_type: b.mime_type,
+      tamanho_bytes: arquivo.length,
+      storage_path: storagePath,
+      data_emissao: b.data_emissao || null,
+      data_validade: b.data_validade || null,
+      observacoes: b.observacoes
+        ? String(b.observacoes).slice(0, 1000)
+        : null,
+      criado_por: userId(req)
+    };
+
+    const { data, error } = await supabase
+      .from('gestao_documentos')
+      .insert(registro)
+      .select('id,unidade_id,entidade_tipo,funcionario_id,categoria,titulo,nome_arquivo,mime_type,tamanho_bytes,data_emissao,data_validade,status,criado_em')
+      .single();
+
+    if (error) {
+      await supabase.storage.from(BUCKET_DOCUMENTOS).remove([storagePath]);
+      return fail(res, 'Arquivo enviado, mas não foi possível registrar os dados.', 500);
+    }
+
+    await audit(req, 'documentos', 'enviar', data.id);
+    res.status(201).json({ sucesso: true, item: data });
+  });
+
+  router.get('/documentos/:id/abrir', can('documentos'), async (req, res) => {
+    if (!validUnit(req)) return fail(res, 'Filial inválida.', 403);
+
+    const { data: doc, error } = await supabase
+      .from('gestao_documentos')
+      .select('id,storage_path,nome_arquivo')
+      .eq('id', req.params.id)
+      .eq('unidade_id', unitId(req))
+      .maybeSingle();
+
+    if (error || !doc) {
+      return fail(res, 'Documento não encontrado nesta filial.', 404);
+    }
+
+    const { data, error: signedError } = await supabase.storage
+      .from(BUCKET_DOCUMENTOS)
+      .createSignedUrl(doc.storage_path, 60);
+
+    if (signedError || !data?.signedUrl) {
+      return fail(res, 'Não foi possível gerar o acesso temporário.', 500);
+    }
+
+    res.json({
+      sucesso: true,
+      url: data.signedUrl,
+      nome_arquivo: doc.nome_arquivo,
+      validade_segundos: 60
+    });
+  });
+
+  router.delete('/documentos/:id', can('documentos', 'excluir'), async (req, res) => {
+    if (!validUnit(req)) return fail(res, 'Filial inválida.', 403);
+
+    const { data: doc, error } = await supabase
+      .from('gestao_documentos')
+      .select('id,storage_path')
+      .eq('id', req.params.id)
+      .eq('unidade_id', unitId(req))
+      .maybeSingle();
+
+    if (error || !doc) {
+      return fail(res, 'Documento não encontrado nesta filial.', 404);
+    }
+
+    const { error: removeError } = await supabase.storage
+      .from(BUCKET_DOCUMENTOS)
+      .remove([doc.storage_path]);
+
+    if (removeError) {
+      return fail(res, 'Não foi possível remover o arquivo.', 500);
+    }
+
+    const { error: deleteError } = await supabase
+      .from('gestao_documentos')
+      .delete()
+      .eq('id', doc.id)
+      .eq('unidade_id', unitId(req));
+
+    if (deleteError) {
+      return fail(res, 'Arquivo removido, mas falhou a exclusão do cadastro.', 500);
+    }
+
+    await audit(req, 'documentos', 'excluir', doc.id);
+    res.json({ sucesso: true });
+  });
+  
   return router;
 };
