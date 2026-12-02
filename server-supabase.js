@@ -26,6 +26,7 @@ const { promisify } = require('util');
 const gzipAsync = promisify(zlib.gzip);
 const { createClient } = require('@supabase/supabase-js');
 const atendimento = require('./atendimento');
+const { createEdrasContabilidadeRouter } = require(`/edras-contabilidade-router`);
 let nodemailer, XLSX, docx;
 try { nodemailer = require('nodemailer'); } catch(e) { console.log('nodemailer não instalado - email desativado'); }
 try { XLSX = require('xlsx'); } catch(e) { console.log('xlsx não instalado - Excel desativado'); }
@@ -151,6 +152,7 @@ app.get(['/site.html', '/Site.html'], (req, res) => {
 
 // Apenas a pasta public/ é estática (index desativado: o portão de login manda).
 app.use(express.static(path.join(__dirname, 'public'), { dotfiles: 'ignore', index: false }));
+app.use('/api/gestao/edras-contabilidade', createEdrasContabilidadeRouter({supabase, authenticate, authorize}));
 
 // Rota explícita para garantir dashboard.html
 app.get('/login.html', (req, res) => {
@@ -160,6 +162,7 @@ app.get('/login.html', (req, res) => {
   if (fs.existsSync(p2)) return res.sendFile(p2);
   return res.status(404).send('login.html não encontrado - coloque o arquivo em /public/login.html');
 });
+app.use('/api/gestao/edras-contabilidade', createEdrasContabilidadeRouter({supabase, authenticate, authorize}));
 
 
 // Rotas amigáveis (sem .html)
@@ -169,6 +172,7 @@ app.get('/dashboard', (req, res) => res.redirect('/dashboard.html'));
 app.get('/site', (req, res) => res.redirect('/site.html'));
 app.get('/painel', (req, res) => res.redirect('/dashboard.html'));
 app.get('/loja', (req, res) => res.redirect('/site.html'));
+app.use('/api/gestao/edras-contabilidade', createEdrasContabilidadeRouter({supabase, authenticate, authorize}));
 
 // ===== AUTENTICAÇÃO DAS APIs =====
 // Toda rota /api exige sessão válida, exceto a lista pública de permissoes.js
@@ -180,6 +184,7 @@ app.use(permissoes.middlewareApi({
   obterDB: () => DB,
   agora
 }));
+app.use('/api/gestao/edras-contabilidade', createEdrasContabilidadeRouter({supabase, authenticate, authorize}));
 
 // ===== STORE - Supabase (se configurado) ou arquivo local =====
 let DB = {};
