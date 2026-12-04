@@ -1,6 +1,18 @@
 <!DOCTYPE html>
 <!-- ============================================================================
-  Assados Nobre ERP — VERSÃO FINAL MESCLADA v8 (2026-12-04)
+  Assados Nobre ERP — VERSÃO FINAL MESCLADA v10 (2026-12-04)
+  NOVO NA v10 (em relação à v9) — SERVIDOR COMO FONTE PRINCIPAL:
+  - Modo online por padrão: numa instalação nova o servidor nasce
+    LIGADO (desde a v8 nascia desligado). O botão ligar/desligar e
+    o estado salvo continuam valendo.
+  - O endereço configurado no Gerente do Ambiente passa a ser
+    respeitado de verdade: nova função apiUrl(path) usa
+    apiBaseEfetivo() (endereço salvo em 'assados_api_url', senão
+    o endereço do estado local, senão API_BASE) e remove barras
+    finais duplicadas; apiGET, apiPOST e segApi (dashboard) e
+    srvUrl/baseServidor (camada local) usam esse endereço.
+  - Fallback da v8 mantido: com o servidor ligado mas fora do ar,
+    a gravação cai para o banco local com aviso, sem perder o dado.
   NOVO NA v8 (em relação à v7) — CORREÇÃO DO ERRO "NÃO EDITA NEM SALVA":
   - Causa encontrada e reproduzida: com o servidor LIGADO (padrão da v7),
     toda edição/salvamento ia para o Render (https://assados.onrender.com),
@@ -1215,18 +1227,19 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
 const API_BASE = window.ASSADOS_API_URL || (window.location.protocol.startsWith('http') && window.location.hostname && window.location.hostname!=='null' ? window.location.origin : 'https://assados.onrender.com');
 /* ===== Conexão com o servidor: LIGAR / DESLIGAR (v4) =====
    Estado salvo em localStorage ('assados_conexao_servidor' = '1'/'0';
-   padrão: DESLIGADA na primeira abertura (v8) — o arquivo funciona
-   sozinho no banco local; ligue quando o servidor estiver no ar.
-   Ligada, apiGET/apiPOST/segApi não fazem nenhuma
+   padrão: LIGADA na primeira abertura (v10) — o servidor é a fonte
+   principal dos dados; desligue quando quiser trabalhar só no banco
+   local deste navegador.
+   Desligada, apiGET/apiPOST/segApi não fazem nenhuma
    requisição e devolvem resultado neutro, sem erro na tela; o sistema
    trabalha só com os dados deste navegador. O endereço do ambiente pode
    ser alterado no Gerente do Ambiente e fica salvo em
-   'assados_api_url'. */
+   'assados_api_url' — e é esse endereço que apiGET/apiPOST usam (v10). */
 let __srvLigada = null;
 function conexaoServidorLigada(){
   if(__srvLigada === null){
-    try{ __srvLigada = localStorage.getItem('assados_conexao_servidor') === '1'; }
-    catch(e){ __srvLigada = false; }
+    try{ __srvLigada = localStorage.getItem('assados_conexao_servidor') !== '0'; }
+    catch(e){ __srvLigada = true; }
   }
   return __srvLigada;
 }
@@ -1234,6 +1247,13 @@ function apiBaseEfetivo(){
   try{ var u = localStorage.getItem('assados_api_url'); if(u && u.trim()) return u.trim(); }catch(e){}
   try{ if(window.__assadosLocal && window.__assadosLocal.state && window.__assadosLocal.state.servidor && window.__assadosLocal.state.servidor.url) return window.__assadosLocal.state.servidor.url; }catch(e){}
   return API_BASE;
+}
+/* v10: monta a URL da API a partir do endereço configurado no Gerente do
+   Ambiente (apiBaseEfetivo), sem barras finais duplicadas. */
+function apiUrl(path){
+  const base = apiBaseEfetivo().replace(/\/+$/, '');
+  const rota = String(path || '');
+  return base + (rota.startsWith('/') ? rota : '/' + rota);
 }
 function definirConexaoServidor(ligada){
   __srvLigada = !!ligada;
@@ -1304,7 +1324,7 @@ async function apiGET(path, options={}){
     if(options?.adminPassword)headers['X-Admin-Confirm-Password']=String(options.adminPassword);
     // Cache-buster para nunca pegar dado antigo do início do login
     const sep = path.includes('?') ? '&' : '?';
-    const url = API_BASE+path+sep+'_cb='+Date.now();
+    const url = apiUrl(path)+sep+'_cb='+Date.now();
     const response=await fetch(url,{headers, cache:'no-store'});
     const data=await response.json().catch(()=>({}));
     if(response.ok&&(!data||Object.keys(data).length===0))return{erro:'O servidor retornou uma consulta vazia.'};
@@ -1363,7 +1383,7 @@ async function apiPOST(path, data){
     if(senhaAdmin)headers['X-Admin-Confirm-Password']=String(senhaAdmin);
     if(senhaOperador)headers['X-Operator-Confirm-Password']=String(senhaOperador);
     const sep = path.includes('?') ? '&' : '?';
-    const url = API_BASE+path+sep+'_cb='+Date.now();
+    const url = apiUrl(path)+sep+'_cb='+Date.now();
     let _ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
     let _to=null;
     if(_ctrl){ _to=setTimeout(()=>{ try{ _ctrl.abort(); }catch(e){} }, 20000); }
@@ -1727,7 +1747,7 @@ function segMatriz(){
 }
 function segApi(path,opts){
   if(!conexaoServidorLigada()) return Promise.resolve({});
-  return fetch(path,Object.assign({credentials:'include',headers:{'Content-Type':'application/json'}},opts||{})).then(r=>r.json());
+  return fetch(apiUrl(path),Object.assign({credentials:'include',headers:{'Content-Type':'application/json'}},opts||{})).then(r=>r.json());
 }
 function segAlarme(){
   try{
@@ -7901,7 +7921,7 @@ renderAll = function(){ __renderAllOrig(); try{ aplicarRestricoesVisuais(); }cat
 var API_BASE = (typeof window !== "undefined" && window.ASSADOS_API_URL) || (typeof window !== "undefined" && window.location && window.location.protocol && window.location.protocol.indexOf("http") === 0 && window.location.hostname && window.location.hostname !== "null" ? window.location.origin : "https://assados.onrender.com");
 function srvToken(){ try{ return localStorage.getItem("erp_token") || null; }catch(e){ return null; } }
 function srvLigado(){ try{ if(window.conexaoServidorLigada) return window.conexaoServidorLigada(); return localStorage.getItem("assados_conexao_servidor")!=="0"; }catch(e){ return true; } }
-function srvUrl(){ var u = (state.servidor && state.servidor.url) || ""; return u.trim() || API_BASE; }
+function srvUrl(){ var u = ""; try{ if(typeof apiBaseEfetivo === "function") u = apiBaseEfetivo(); }catch(e){} if(!u){ u = (state.servidor && state.servidor.url) || ""; } u = String(u || "").trim().replace(/\/+$/, ""); return u || API_BASE; }
 async function apiGET(path, options){
   options = options || {};
   if(!srvLigado()) return {erro:"Conexão com o servidor desligada."};
@@ -8163,8 +8183,8 @@ function usuarioLocal(){
 function ehGerencial(u){ u = u||usuarioLocal(); return ['admin','adm','administrador','administrador geral','gerente'].indexOf(u.role)!==-1 || u.nivel>=5; }
 function ehAdmin(u){ u = u||usuarioLocal(); return ['admin','adm','administrador','administrador geral'].indexOf(u.role)!==-1 || u.nivel>=6; }
 function agoraBR(){ var d=new Date(); return d.toLocaleString('pt-BR'); }
-function baseServidor(){ try{ if(typeof API_BASE!=='undefined' && API_BASE) return API_BASE; }catch(e){} try{ if(window.__assadosLocal && window.__assadosLocal.state && window.__assadosLocal.state.servidor && window.__assadosLocal.state.servidor.url) return window.__assadosLocal.state.servidor.url; }catch(e){} return ''; }
-function servidorLigado(){ try{ if(typeof window.conexaoServidorLigada==='function') return window.conexaoServidorLigada(); }catch(e){} try{ return localStorage.getItem('assados_conexao_servidor')==='1'; }catch(e){ return false; } }
+function baseServidor(){ var u = ""; try{ if(typeof apiBaseEfetivo === "function") u = apiBaseEfetivo(); }catch(e){} if(!u){ try{ if(window.__assadosLocal && window.__assadosLocal.state && window.__assadosLocal.state.servidor && window.__assadosLocal.state.servidor.url) u = window.__assadosLocal.state.servidor.url; }catch(e){} } u = String(u || "").trim().replace(/\/+$/, ""); if(u) return u; try{ if(typeof API_BASE !== 'undefined' && API_BASE) return String(API_BASE).replace(/\/+$/, ""); }catch(e){} return ''; }
+function servidorLigado(){ try{ if(typeof window.conexaoServidorLigada==='function') return window.conexaoServidorLigada(); }catch(e){} try{ return localStorage.getItem('assados_conexao_servidor')!=='0'; }catch(e){ return true; } }
 function pedirSenhaLocal(titulo, resumo){
   return new Promise(function(resolve){
     var overlay = document.createElement('div');
