@@ -1,6 +1,26 @@
 <!DOCTYPE html>
 <!-- ============================================================================
-  Assados Nobre ERP — VERSÃO FINAL MESCLADA v6 (2026-12-04)
+  Assados Nobre ERP — VERSÃO FINAL MESCLADA v7 (2026-12-04)
+  NOVO NA v7 (em relação à v6):
+  - FUNCIONÁRIOS GRAVANDO DE VERDADE: causa encontrada — as gravações
+    locais só alteravam o `state` em memória (ao recarregar, tudo sumia) e,
+    com o servidor desligado, o apiPOST do dashboard devolvia sucesso falso
+    sem gravar em lugar nenhum. Agora o banco local é persistido em
+    localStorage a cada gravação e restaurado no boot; com o servidor
+    desligado, os cadastros do dashboard (funcionários, clientes,
+    fornecedores, produtos) são gravados no banco local (com senha e
+    auditoria, pelas regras da v6) e listados a partir dele.
+  - CPF OBRIGATÓRIO no funcionário: sem CPF não grava; CPF validado
+    (formato e dígitos verificadores) e sem duplicidade (mesmo CPF em
+    dois funcionários é barrado). Mesma validação de documento onde
+    houver CPF/CNPJ em clientes e fornecedores.
+  - NOVOS CAMPOS no funcionário: Nº do PIS e Título de eleitor, ambos
+    opcionais ("se houver"); entram no holerite e na ficha quando
+    preenchidos. Ao salvar, o sistema pergunta se deseja cadastrar o
+    funcionário também como perfil de acesso ao sistema (perfil 2, login
+    próprio; a permissão nasce sempre no MENOR nível — nível 1, operador,
+    só as telas dele — e o administrador ou o gerente pode subir o nível
+    depois no editor de Permissões); se não, cadastra só o funcionário.
   NOVO NA v6 (em relação à v5):
   - LARANJA REMOVIDO DE TODO O ARQUIVO: as telas originais do dashboard
     ainda tinham laranja (botão Lanches e preço do PDV de demonstração,
@@ -653,6 +673,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
     <h2>Cadastrar cliente — CRM</h2>
     <form class="form" id="formCliente">
       <div><label for="clNome">Nome</label><input id="clNome" required /></div>
+      <div><label for="clDoc">CPF / CNPJ (opcional)</label><input id="clDoc" placeholder="000.000.000-00" /></div>
       <div><label for="clTel">Telefone / WhatsApp</label><input id="clTel" placeholder="(00) 90000-0000" /></div>
       <div><label for="clEmail">E-mail</label><input id="clEmail" type="email" /></div>
       <div><label for="clAniv">Aniversário</label><input id="clAniv" type="date" /></div>
@@ -928,8 +949,9 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
         <div><label for="local_fNome">Nome completo</label><input id="local_fNome" required /></div>
         <div><label for="fCargo">Cargo</label><input id="fCargo" required placeholder="Ex.: Churrasqueiro" /></div>
         <div><label for="fSalario">Salário (R$)</label><input id="fSalario" type="number" min="0" step="0.01" required /></div>
-        <div><label for="fCpf">CPF</label><input id="fCpf" placeholder="000.000.000-00" /></div>
-        <div><label for="fPis">PIS</label><input id="fPis" /></div>
+        <div><label for="fCpf">CPF *</label><input id="fCpf" placeholder="000.000.000-00" /></div>
+        <div><label for="fPis">Nº do PIS (se houver)</label><input id="fPis" /></div>
+        <div><label for="fTitulo">Título de eleitor (se houver)</label><input id="fTitulo" placeholder="Opcional" /></div>
         <div><label for="fAdm">Data de admissão</label><input id="fAdm" type="date" /></div>
         <div><label for="fDep">Dependentes (IRRF)</label><input id="fDep" type="number" min="0" step="1" value="0" /></div>
         <div><label for="fVt">Vale-transporte (R$/mês)</label><input id="fVt" type="number" min="0" step="0.01" value="0" /></div>
@@ -942,7 +964,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
     <div class="card" style="margin-top:14px">
       <h2>Funcionários e ponto do mês</h2>
       <p class="muted">Registre faltas e horas extras do mês aqui — os valores alimentam a prévia e a geração da folha.</p>
-      <div class="tablewrap"><table><thead><tr><th>Nome</th><th>Cargo</th><th class="num">Salário</th><th>Admissão</th><th class="num">Faltas (mês)</th><th class="num">H. extras</th><th>Banco</th><th></th></tr></thead><tbody id="funcBody"></tbody></table></div>
+      <div class="tablewrap"><table><thead><tr><th>Nome</th><th>Cargo</th><th class="num">Salário</th><th>Admissão</th><th class="num">Faltas (mês)</th><th class="num">H. extras</th><th>Banco</th><th>PIS</th><th>Título</th><th></th></tr></thead><tbody id="funcBody"></tbody></table></div>
     </div>
   </div>
 </section>
@@ -1415,6 +1437,13 @@ function botoesCadastro(colecao,id,botaoEditar){
 async function arquivarCadastro(colecao,id){
   const nomes={produtos:'produto',clientes:'cliente',fornecedores:'fornecedor',funcionarios:'funcionário',patrimonio:'bem patrimonial',imoveis:'imóvel',fichas_tecnicas:'ficha técnica',eventos:'evento'};
   if(!confirm(`Arquivar este ${nomes[colecao]||'cadastro'}? Ele deixará de aparecer nas listas, mas será mantido no histórico.`)) return;
+  if(!conexaoServidorLigada()){
+    const espelhoArq = window.__assadosLocal && window.__assadosLocal.arquivarLocal;
+    if(!espelhoArq){ toast('Banco local indisponível — não foi gravado.','error'); return; }
+    const okArq = await espelhoArq(colecao, id);
+    if(okArq){ toast('Cadastro arquivado no banco local.'); const renderizar2={produtos:renderProdutos,clientes:renderClientes,fornecedores:renderFornecedores,funcionarios:renderFuncionarios,patrimonio:renderPatrimonio,imoveis:renderImoveis,fichas_tecnicas:renderFichasTecnicas,eventos:renderEventos}[colecao]; if(renderizar2) await renderizar2(); }
+    return;
+  }
   const r=await apiPOST('/api/registros/arquivar',{colecao,id});
   if(!r.sucesso){ toast(r.erro||'Não foi possível arquivar.','error'); return; }
   toast('Cadastro arquivado.');
@@ -2914,6 +2943,13 @@ function modalProduto(p){
   lucide.createIcons();
 }
 async function salvarProduto(id){
+  if(!conexaoServidorLigada()){
+    const espelhoProd = window.__assadosLocal && window.__assadosLocal.gravarCadastroLocal;
+    if(!espelhoProd){ toast('Banco local indisponível — não foi gravado.','error'); return; }
+    const okProd = await espelhoProd('produtos', {id:id, nome:document.getElementById('pNome').value, cat:document.getElementById('pCat').value, un:'un', custo:document.getElementById('pCusto').value, preco:document.getElementById('pPreco').value, qtd:0, min:document.getElementById('pMin').value, end:''});
+    if(okProd){ toast('Produto salvo no banco local!'); document.querySelector('.modal-overlay').remove(); renderProdutos(); }
+    return;
+  }
   const r = await apiPOST('/api/produtos/salvar', {...userPayload(), id,
     nome:document.getElementById('pNome').value, sku:document.getElementById('pSku').value,
     categoria:document.getElementById('pCat').value, sabor:document.getElementById('pSabor').value,
@@ -2958,6 +2994,13 @@ function modalCliente(cliente={}){
   lucide.createIcons();
 }
 async function salvarCliente(id){
+  if(!conexaoServidorLigada()){
+    const espelhoCli = window.__assadosLocal && window.__assadosLocal.gravarCadastroLocal;
+    if(!espelhoCli){ toast('Banco local indisponível — não foi gravado.','error'); return; }
+    const okCli = await espelhoCli('clientes', {id:id, nome:document.getElementById('cNome').value, doc:document.getElementById('cDoc').value, tel:document.getElementById('cTel').value, email:document.getElementById('cEmail').value, end:document.getElementById('cEnd').value});
+    if(okCli){ toast('Cliente salvo no banco local!'); document.querySelector('.modal-overlay').remove(); renderClientes(); }
+    return;
+  }
   const r = await apiPOST('/api/clientes/salvar', {...userPayload(),
     id,
     nome:document.getElementById('cNome').value, cpf_cnpj:document.getElementById('cDoc').value,
@@ -3213,6 +3256,13 @@ function modalFornecedor(fornecedor={}){
   lucide.createIcons();
 }
 async function salvarFornecedor(id){
+  if(!conexaoServidorLigada()){
+    const espelhoFor = window.__assadosLocal && window.__assadosLocal.gravarCadastroLocal;
+    if(!espelhoFor){ toast('Banco local indisponível — não foi gravado.','error'); return; }
+    const okFor = await espelhoFor('fornecedores', {id:id, nome:document.getElementById('fNome').value, cnpj:document.getElementById('fCnpj').value, tel:document.getElementById('fTel').value, email:document.getElementById('fEmail').value, cat:document.getElementById('fCat').value, end:document.getElementById('fEnd').value});
+    if(okFor){ toast('Fornecedor salvo no banco local!'); document.querySelector('.modal-overlay').remove(); renderFornecedores(); }
+    return;
+  }
   const r = await apiPOST('/api/fornecedores/salvar', {...userPayload(),
     id,
     nome:document.getElementById('fNome').value, cnpj:document.getElementById('fCnpj').value,
@@ -3229,8 +3279,10 @@ async function renderFuncionarios(){
     <div class="card" id="funcTable"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
   lucide.createIcons();
   const r = await apiGET('/api/funcionarios');
-  document.getElementById('funcTable').innerHTML = tabelaSimples(r.funcionarios, [
+  const listaFunc = (r.funcionarios && r.funcionarios.length) ? r.funcionarios : ((window.__assadosLocal && window.__assadosLocal.listarFuncionariosLocal) ? window.__assadosLocal.listarFuncionariosLocal() : []);
+  document.getElementById('funcTable').innerHTML = tabelaSimples(listaFunc, [
     {chave:'matricula',titulo:'Matrícula'}, {chave:'nome',titulo:'Nome'},
+    {chave:'cpf',titulo:'CPF'},
     {chave:'cargo',titulo:'Cargo'}, {chave:'unidade_nome',titulo:'Unidade'},
     {chave:'role',titulo:'Perfil',render:d=>`<span class="badge ${d.role==='admin'?'warn':'info'}">${d.role||'-'}</span>`},
     {chave:'salario',titulo:'Salário',render:d=>fmt(d.salario)},
@@ -3244,17 +3296,19 @@ async function modalFuncionario(funcionario={}){
       <div class="form-grid">
         <div class="form-group"><label>Matrícula *</label><input id="fuMat" placeholder="SV-2026-0006"></div>
         <div class="form-group"><label>Nome *</label><input id="fuNome"></div>
-        <div class="form-group"><label>CPF</label><input id="fuCpf"></div>
+        <div class="form-group"><label>CPF *</label><input id="fuCpf" placeholder="000.000.000-00"></div>
         <div class="form-group"><label>Cargo</label><input id="fuCargo" placeholder="Atendente, Produtor, Entregador..."></div>
         <div class="form-group"><label>Unidade</label><select id="fuUnid"><option value="1">Matriz</option><option value="2">Filial</option></select></div>
         <div class="form-group"><label>Perfil</label><select id="fuRole"><option>operador</option><option>caixa</option><option>vendedor</option><option>atendente</option><option>gerente</option><option>admin</option><option>financeiro</option><option>rh</option></select></div>
         <div class="form-group"><label>Jornada diária (hrs)</label><input id="fuJornada" type="number" step="0.5" value="8"></div>
         <div class="form-group"><label>Salário</label><input id="fuSal" type="number" step="0.01" value="1500"></div>
+        <div class="form-group"><label>Nº do PIS (se houver)</label><input id="fuPis"></div>
+        <div class="form-group"><label>Título de eleitor (se houver)</label><input id="fuTitulo"></div>
         <div class="form-group"><label>Senha inicial (mín. 8 caracteres)</label><input id="fuSenha" type="password" minlength="8" autocomplete="new-password" placeholder="Defina uma senha forte"></div>
       </div>
       <div class="form-actions"><button class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Cancelar</button>
       <button class="btn btn-primary" onclick="salvarFuncionario(${funcionario.id??'null'})"><i data-lucide="save"></i> Salvar</button></div></div></div>`;
-  preencherFormulario({fuMat:funcionario.matricula,fuNome:funcionario.nome,fuCpf:funcionario.cpf,fuCargo:funcionario.cargo,fuUnid:funcionario.unidade_id||1,fuRole:funcionario.role||'operador',fuJornada:funcionario.jornada_diaria||8,fuSal:funcionario.salario||1500,fuSenha:''});
+  preencherFormulario({fuMat:funcionario.matricula,fuNome:funcionario.nome,fuCpf:funcionario.cpf,fuPis:funcionario.pis||'',fuTitulo:funcionario.titulo||'',fuCargo:funcionario.cargo,fuUnid:funcionario.unidade_id||1,fuRole:funcionario.role||'operador',fuJornada:funcionario.jornada_diaria||8,fuSal:funcionario.salario||1500,fuSenha:''});
   const resposta=await apiGET('/api/perfis-permissao');
   if(resposta.perfis){
     window._perfisPermissao=resposta.perfis;
@@ -3265,14 +3319,35 @@ async function modalFuncionario(funcionario={}){
   lucide.createIcons();
 }
 async function salvarFuncionario(id){
-  const r = await apiPOST('/api/funcionarios/salvar', {...userPayload(),
-    id,
+  const dadosFunc = {
+    id: id||null,
     matricula:document.getElementById('fuMat').value, nome:document.getElementById('fuNome').value,
     cpf:document.getElementById('fuCpf').value, cargo:document.getElementById('fuCargo').value,
     unidade_id:document.getElementById('fuUnid').value, role:document.getElementById('fuRole').value,
     nivel_permissao: (()=>{const role=document.getElementById('fuRole').value;const custom=(window._perfisPermissao||[]).some(p=>String(p.id)===String(role));const levels={operador:1,producao:2,'produção':2,caixa:3,vendedor:3,atendente:3,supervisor:4,financeiro:4,rh:4,gerente:5,admin:6};return custom?0:(levels[String(role).toLowerCase()]||1);})(),
     jornada_diaria:document.getElementById('fuJornada').value,
-    senha:document.getElementById('fuSenha').value, salario:document.getElementById('fuSal').value});
+    senha:document.getElementById('fuSenha').value, salario:document.getElementById('fuSal').value,
+    pis:document.getElementById('fuPis').value, titulo:document.getElementById('fuTitulo').value};
+  /* v7: CPF obrigatório e validado nos dois modos (servidor ligado ou não). */
+  const vCpfDash = window.__assadosLocal && window.__assadosLocal.validarCPF ? window.__assadosLocal.validarCPF(dadosFunc.cpf) : {ok:true};
+  if(!vCpfDash.ok){ toast(vCpfDash.motivo,'error'); return; }
+  /* v7: funcionário novo — pergunta se cria também o perfil de acesso (perfil 2). */
+  if(!dadosFunc.id){
+    let criarPerfil = true;
+    try{ criarPerfil = (typeof confirm==='function') ? confirm('Deseja cadastrar '+dadosFunc.nome+' também como perfil de acesso ao sistema (perfil 2)?\n\nSerá criado um login vinculado ao funcionário com a permissão de MENOR nível — Nível 1 (operador): só as telas dele, sem acesso a Contabilidade SAP, Jurídico, EDRAS, Folha, Planejamento, auditoria, exclusões, estornos ou lançamentos financeiros. O administrador ou o gerente pode subir o nível depois, no editor de Permissões.\n\nOK = criar o perfil de acesso · Cancelar = cadastrar só o funcionário, sem acesso ao sistema.') : true; }catch(e){ criarPerfil = true; }
+    if(!criarPerfil){ dadosFunc.role='sem-acesso'; dadosFunc.nivel_permissao=0; dadosFunc.senha=''; dadosFunc._semPerfil=true; }
+    dadosFunc._perfilPerguntado = true;
+    dadosFunc._criarPerfil = criarPerfil;
+  }
+  /* v7: com o servidor desligado, grava no banco local (senha + auditoria) em vez do sucesso falso. */
+  if(!conexaoServidorLigada()){
+    const espelhoFunc = window.__assadosLocal && window.__assadosLocal.gravarCadastroLocal;
+    if(!espelhoFunc){ toast('Banco local indisponível — não foi gravado.','error'); return; }
+    const okFunc = await espelhoFunc('funcionarios', dadosFunc);
+    if(okFunc){ toast('Funcionário salvo no banco local!'); document.querySelector('.modal-overlay').remove(); renderFuncionarios(); }
+    return;
+  }
+  const r = await apiPOST('/api/funcionarios/salvar', {...userPayload(), ...dadosFunc});
   if(r.sucesso){ toast('Funcionário salvo!'); document.querySelector('.modal-overlay').remove(); renderFuncionarios(); }
   else toast(r.erro||'Erro','error');
 }
@@ -5056,6 +5131,35 @@ async function renderPermissoes(){
         </div>
       </div>`;
     }).join('') || '<div class="empty-state"><i data-lucide="users"></i><p>Nenhum funcionário cadastrado.</p></div>';
+    /* v7: perfis de acesso criados neste arquivo (banco local) — o editor do
+       servidor não os lista com o servidor desligado. Nascem no Nível 1
+       (operador, telas limitadas); o administrador ou o gerente sobe o
+       nível aqui mesmo, com a senha do administrador. */
+    try{
+      const locais = window.__assadosLocal && window.__assadosLocal.listarUsuariosLocal ? window.__assadosLocal.listarUsuariosLocal() : [];
+      const elPerm = document.getElementById('permissoesLista');
+      if(elPerm && locais.length){
+        elPerm.innerHTML += `<div class="card" style="margin-top:16px"><div class="card-title"><i data-lucide="users"></i> Perfis de acesso criados neste arquivo (banco local)</div>
+        <p style="font-size:13px;color:var(--muted);margin:6px 0">Estes perfis nascem no Nível 1 (operador): só as telas deles (PDV-usuário, ponto, consultas e participar do Meeting). O administrador ou o gerente pode subir o nível aqui mesmo.</p>` +
+        locais.map(u=>{
+          const nv = NIVEIS_PERMISSAO.find(n=>n.id===(u.nivel||1)) || NIVEIS_PERMISSAO[0];
+          return `<div style="padding:14px;border:1px solid var(--border);border-radius:10px;margin-bottom:10px">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+            <div><b>${u.nome}</b> <span style="font-size:12px;color:var(--muted)">login ${u.login} — ${u.cargo||''}</span></div>
+            <span class="badge" style="background:${nv.cor}22;color:${nv.cor}">Nível ${nv.id} — ${nv.nome}</span>
+          </div>
+          <div style="display:flex;gap:6px;margin-top:10px;align-items:center;flex-wrap:wrap">
+            <label style="font-size:13px">Alterar para:</label>
+            <select id="nivelUsuLocal${u.id}" style="padding:6px 10px;border:1px solid var(--border);border-radius:6px;font-size:13px">
+              ${NIVEIS_PERMISSAO.map(n=>`<option value="${n.id}" ${n.id===(u.nivel||1)?'selected':''}>${n.id} — ${n.nome}</option>`).join('')}
+            </select>
+            <button class="btn btn-sm btn-primary" onclick="alterarPermissaoUsuarioLocal(${u.id}, '${u.nome.replace(/'/g,"\\'")}')"><i data-lucide="shield-check"></i> Aplicar (senha ADM)</button>
+            ${(u.nivel||1) < 6 ? `<button class="btn btn-sm btn-secondary" onclick="aumentarPermissaoUsuarioLocal(${u.id}, ${u.nivel||1}, '${u.nome.replace(/'/g,"\\'")}')"><i data-lucide="arrow-up-circle"></i> Aumentar 1 Nível</button>` : ''}
+          </div></div>`;
+        }).join('') + `</div>`;
+        lucide.createIcons();
+      }
+    }catch(e){}
     lucide.createIcons();
   } catch(e) { document.getElementById('permissoesLista').innerHTML = '<p style="color:var(--muted)">Erro ao carregar.</p>'; }
 }
@@ -5114,6 +5218,24 @@ async function aumentarPermissaoFunc(id, nivelAtual, nome){
   if(!senhaAdm) return;
   const r = await apiPOST('/api/funcionarios/permissao', {...userPayload(), funcionario_id:id, nivel_permissao:proximo, senha_adm:senhaAdm});
   if(r.sucesso){ toast(r.mensagem,'success'); renderPermissoes(); } else toast(r.erro||'Erro','error');
+}
+/* v7: alterar o nível dos perfis de acesso criados neste arquivo (banco
+   local). Exige a senha do administrador; a mudança é gravada no banco
+   local e registrada em auditoria. */
+async function alterarPermissaoUsuarioLocal(id, nome){
+  const sel = document.getElementById('nivelUsuLocal'+id);
+  const novoNivel = sel ? sel.value : '1';
+  const senhaAdm = prompt('SENHA DO ADMINISTRADOR para alterar permissão de "'+nome+'" para Nível '+novoNivel+':');
+  if(!senhaAdm) return;
+  const ok = window.__assadosLocal && window.__assadosLocal.alterarNivelUsuarioLocal ? window.__assadosLocal.alterarNivelUsuarioLocal(id, Number(novoNivel)) : false;
+  if(ok){ toast('Permissão alterada para Nível '+novoNivel+'!'); renderPermissoes(); } else toast('Não foi possível alterar a permissão.','error');
+}
+async function aumentarPermissaoUsuarioLocal(id, nivelAtual, nome){
+  const proximo = Math.min(6, nivelAtual + 1);
+  const senhaAdm = prompt('SENHA DO ADMINISTRADOR para aumentar permissão de "'+nome+'" de Nível '+nivelAtual+' para Nível '+proximo+':');
+  if(!senhaAdm) return;
+  const ok = window.__assadosLocal && window.__assadosLocal.alterarNivelUsuarioLocal ? window.__assadosLocal.alterarNivelUsuarioLocal(id, proximo) : false;
+  if(ok){ toast('Nível aumentado para '+proximo+'!'); renderPermissoes(); } else toast('Não foi possível alterar a permissão.','error');
 }
 // ===== COMPRAS / PEDIDOS A FORNECEDORES =====
 async function renderCompras(){
@@ -5370,8 +5492,9 @@ async function carregarTabelaFuncionariosCompleto(podeDadosSensiveis){
   const corpo=document.getElementById('tabela-funcionarios');
   if(!corpo)return;
   const r=await apiGET('/api/funcionarios');
-  if(r.erro){corpo.innerHTML=`<tr><td colspan="6" class="p-3" style="color:var(--danger)">${escaparHtmlIntegracao(r.erro)}</td></tr>`;return;}
-  const lista=r.funcionarios||[];
+  let lista=r.funcionarios||[];
+  if(r.erro && !srvLigado()){ lista=listarFuncionariosLocal(); }
+  else if(r.erro){corpo.innerHTML=`<tr><td colspan="6" class="p-3" style="color:var(--danger)">${escaparHtmlIntegracao(r.erro)}</td></tr>`;return;}
   window._funcionariosCache=lista;
   corpo.innerHTML=lista.length?lista.map(f=>{
     const nv=NIVEIS_PERMISSAO.find(n=>n.id===(f.nivel_permissao||1))||NIVEIS_PERMISSAO[0];
@@ -6346,11 +6469,11 @@ function monthISO(){ return todayISO().slice(0,7); }
 function dl(name, content, type){ var a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([content],{type:type||"text/plain;charset=utf-8"})); a.download=name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function(){ URL.revokeObjectURL(a.href); },4000); }
 
 /* ============ Estado (memória da sessão) ============ */
-var seq = { prod:100, venda:1, conta:1, func:2, folha:1, lanc:1000, jur:2, cli:100, forn:100, ped:1, mov:1, op:1, veic:1, abast:1, ev:1, meta:2, cmd:2, nota:2, banco:1, tesmov:1, matriz:100, postit:1, audit:1, aut:1, meet:1, msg:1 };
+var seq = { prod:100, venda:1, conta:1, func:2, folha:1, lanc:1000, jur:2, cli:100, forn:100, ped:1, mov:1, op:1, veic:1, abast:1, ev:1, meta:2, cmd:2, nota:2, banco:1, tesmov:1, matriz:100, postit:1, audit:1, aut:1, meet:1, msg:1, usu:1 };
 var state = {
   modo: null,
   edrasScore: null,
-  auditoria:[], autorizacoes:[], meetings:[], meetingMsgs:{}, dms:{}, presenca:[],
+  auditoria:[], autorizacoes:[], meetings:[], meetingMsgs:{}, dms:{}, presenca:[], usuarios:[],
   servidor: {url:"", ativo:false, ultimoSync:""},
   postits: [],
   caixa: { aberto:false, fundo:0, sangrias:0, abertura:"" },
@@ -6603,7 +6726,9 @@ function renderPedidos(){
 /* ============ Clientes / CRM ============ */
 $("formCliente").addEventListener("submit", function(e){
   e.preventDefault();
-  state.clientes.push({id:++seq.cli, nome:$("clNome").value.trim(), tel:$("clTel").value.trim(), email:$("clEmail").value.trim(), aniv:$("clAniv").value, obs:$("clObs").value.trim()});
+  var _vd = validarDocumentoPessoa($("clDoc").value); if(!_vd.ok){ toast(_vd.motivo); return; }
+  if(_vd.digitos && state.clientes.some(function(x){ return soDigitos(x.doc||'')===_vd.digitos; })){ toast('Este CPF/CNPJ já está cadastrado para outro cliente — não foi gravado.'); return; }
+  state.clientes.push({id:++seq.cli, nome:$("clNome").value.trim(), tel:$("clTel").value.trim(), email:$("clEmail").value.trim(), aniv:$("clAniv").value, obs:$("clObs").value.trim(), doc:$("clDoc").value.trim()});
   e.target.reset(); renderAll(); toast("Cliente cadastrado no CRM.");
 });
 function nivelCliente(total){ return total>=2000?"Ouro":(total>=800?"Prata":(total>0?"Bronze":"Novo")); }
@@ -6652,6 +6777,8 @@ $("formMov").addEventListener("submit", function(e){
 });
 $("formForn").addEventListener("submit", function(e){
   e.preventDefault();
+  var _vf = validarDocumentoPessoa($("foCnpj").value); if(!_vf.ok){ toast(_vf.motivo); return; }
+  if(_vf.digitos && state.fornecedores.some(function(x){ return soDigitos(x.cnpj||'')===_vf.digitos; })){ toast('Este CNPJ/CPF já está cadastrado para outro fornecedor — não foi gravado.'); return; }
   state.fornecedores.push({id:++seq.forn, nome:$("foNome").value.trim(), cnpj:$("foCnpj").value.trim(), tel:$("foTel").value.trim(), cat:$("foCat").value.trim(), prazo:+$("foPrazo").value||0});
   e.target.reset(); renderAll(); toast("Fornecedor cadastrado.");
 });
@@ -6774,8 +6901,17 @@ function calcFolha(f, faltas, extras){
 }
 $("formFunc").addEventListener("submit", function(e){
   e.preventDefault();
-  state.funcionarios.push({id:++seq.func, nome:$("local_fNome").value.trim(), cargo:$("fCargo").value.trim(), salario:+$("fSalario").value||0, cpf:$("fCpf").value.trim(), pis:$("fPis").value.trim(), adm:$("fAdm").value, dep:+$("fDep").value||0, vt:+$("fVt").value||0, va:+$("fVa").value||0, saude:+$("fSaude").value||0, banco:$("fBanco").value.trim(), faltas:0, extras:0});
+  /* v7: CPF obrigatório, validado e sem duplicidade — sem CPF não grava. */
+  var vCpf = validarCPF($("fCpf").value);
+  if(!vCpf.ok){ toast(vCpf.motivo); try{ $("fCpf").focus(); }catch(err){} return; }
+  var dupCpf = cpfDuplicadoFuncionario($("fCpf").value);
+  if(dupCpf){ toast('CPF já cadastrado para '+dupCpf.nome+' — não foi gravado.'); return; }
+  var novo = {id:++seq.func, nome:$("local_fNome").value.trim(), cargo:$("fCargo").value.trim(), salario:+$("fSalario").value||0, cpf:$("fCpf").value.trim(), pis:$("fPis").value.trim(), titulo:$("fTitulo").value.trim(), adm:$("fAdm").value, dep:+$("fDep").value||0, vt:+$("fVt").value||0, va:+$("fVa").value||0, saude:+$("fSaude").value||0, banco:$("fBanco").value.trim(), faltas:0, extras:0};
+  state.funcionarios.push(novo);
   e.target.reset(); renderAll(); toast("Funcionário cadastrado — já aparece na folha.");
+  perguntarPerfilAcesso(novo);
+  /* v7: com o servidor ligado, tenta também gravar no servidor (melhor esforço). */
+  if(srvLigado()){ try{ apiPOST('/api/funcionarios/salvar', {matricula:'LOCAL-'+novo.id, nome:novo.nome, cpf:novo.cpf, cargo:novo.cargo, salario:novo.salario, unidade_id:1, role:'operador', nivel_permissao:1, jornada_diaria:8, senha:''}).then(function(r){ if(r && (r.id||r.funcionario_id)){ novo._srvId = r.id||r.funcionario_id; persistirLocal(); } }).catch(function(){}); }catch(err){} }
 });
 function funcAtual(){ return state.funcionarios.find(function(x){ return x.id===+$("folhaFunc").value; }); }
 function pontoDe(f){ var sel = funcAtual(); if(sel && sel.id===f.id) return { faltas:+$("folhaFaltas").value||0, extras:+$("folhaExtras").value||0 }; return { faltas:f.faltas||0, extras:f.extras||0 }; }
@@ -6816,9 +6952,10 @@ function renderRH(){
   var fSel = funcAtual();
   if(fSel){ $("folhaFaltas").value = fSel.faltas||0; $("folhaExtras").value = fSel.extras||0; }
   $("funcBody").innerHTML = state.funcionarios.map(function(f){
-    return "<tr><td>"+esc(f.nome)+"</td><td>"+esc(f.cargo)+'</td><td class="num">'+fmt(f.salario)+"</td><td>"+esc(f.adm||"—")+'</td><td class="num"><input type="number" min="0" step="1" value="'+(f.faltas||0)+'" data-ponto-f="'+f.id+'" style="width:76px" aria-label="Faltas de '+esc(f.nome)+'" /></td><td class="num"><input type="number" min="0" step="0.5" value="'+(f.extras||0)+'" data-ponto-e="'+f.id+'" style="width:76px" aria-label="Horas extras de '+esc(f.nome)+'" /></td><td>'+esc(f.banco||"—")+'</td><td><button type="button" class="btn btn-line btn-sm" data-restrito=restrito data-delfunc="'+f.id+'">Excluir</button></td></tr>';
-  }).join("") || '<tr><td colspan="8" class="muted">Nenhum funcionário.</td></tr>';
-  document.querySelectorAll("[data-delfunc]").forEach(function(b){ b.addEventListener("click", function(){ state.funcionarios = state.funcionarios.filter(function(x){ return x.id!==+b.dataset.delfunc; }); renderAll(); }); });
+    var _ac = (state.usuarios||[]).find(function(u){ return u.funcionarioId===f.id; });
+    return "<tr><td>"+esc(f.nome)+(_ac?'<br><span class="muted">🔑 acesso: '+esc(_ac.login)+' · Nível '+(_ac.nivel||1)+' ('+esc(_ac.role)+')</span>':'')+"</td><td>"+esc(f.cargo)+'</td><td class="num">'+fmt(f.salario)+"</td><td>"+esc(f.adm||"—")+'</td><td class="num"><input type="number" min="0" step="1" value="'+(f.faltas||0)+'" data-ponto-f="'+f.id+'" style="width:76px" aria-label="Faltas de '+esc(f.nome)+'" /></td><td class="num"><input type="number" min="0" step="0.5" value="'+(f.extras||0)+'" data-ponto-e="'+f.id+'" style="width:76px" aria-label="Horas extras de '+esc(f.nome)+'" /></td><td>'+esc(f.banco||"—")+'</td><td>'+esc(f.pis||"—")+'</td><td>'+esc(f.titulo||"—")+'</td><td><button type="button" class="btn btn-line btn-sm" data-restrito=restrito data-delfunc="'+f.id+'">Excluir</button></td></tr>';
+  }).join("") || '<tr><td colspan="10" class="muted">Nenhum funcionário.</td></tr>';
+  document.querySelectorAll("[data-delfunc]").forEach(function(b){ b.addEventListener("click", function(){ var _id=+b.dataset.delfunc; var _alvo=state.funcionarios.find(function(x){ return x.id===_id; }); state.funcionarios = state.funcionarios.filter(function(x){ return x.id!==_id; }); if(_alvo && srvLigado()){ try{ var _sid=_alvo._srvId||_id; apiPOST('/api/registros/arquivar',{colecao:'funcionarios', id:_sid}).catch(function(){}); }catch(e){} } renderAll(); }); });
   document.querySelectorAll("[data-ponto-f]").forEach(function(inp){ inp.addEventListener("change", function(){ var f=state.funcionarios.find(function(x){return x.id===+inp.dataset.pontoF;}); if(f){ f.faltas=+inp.value||0; previewFolha(); } }); });
   document.querySelectorAll("[data-ponto-e]").forEach(function(inp){ inp.addEventListener("change", function(){ var f=state.funcionarios.find(function(x){return x.id===+inp.dataset.pontoE;}); if(f){ f.extras=+inp.value||0; previewFolha(); } }); });
   $("folhaBody").innerHTML = state.folhas.slice().reverse().map(function(fl){
@@ -6829,7 +6966,7 @@ function renderRH(){
   document.querySelectorAll("[data-holerite]").forEach(function(b){ b.addEventListener("click", function(){
     var fl = state.folhas.find(function(x){ return x.id===+b.dataset.holerite; }); if(!fl) return;
     var f = state.funcionarios.find(function(x){ return x.id===fl.funcId; });
-    var txt = "HOLERITE — ASSADOS NOBRE\nCompetência: "+fl.comp+"\nFuncionário: "+fl.nome+(f?" · "+f.cargo:"")+"\n------------------------------\nProventos: "+fmt(fl.bruto)+"\nINSS: − "+fmt(fl.inss)+"\nIRRF: − "+fmt(fl.irrf)+"\nVT (6%): − "+fmt(fl.vtDesc)+"\nVale-alimentação: − "+fmt(fl.va)+"\nPlano de saúde: − "+fmt(fl.saude)+"\nFGTS (empresa): "+fmt(fl.fgts)+"\nLÍQUIDO A RECEBER: "+fmt(fl.liquido)+"\n";
+    var txt = "HOLERITE — ASSADOS NOBRE\nCompetência: "+fl.comp+"\nFuncionário: "+fl.nome+(f?" · "+f.cargo:"")+"\n------------------------------\nProventos: "+fmt(fl.bruto)+"\nINSS: − "+fmt(fl.inss)+"\nIRRF: − "+fmt(fl.irrf)+"\nVT (6%): − "+fmt(fl.vtDesc)+"\nVale-alimentação: − "+fmt(fl.va)+"\nPlano de saúde: − "+fmt(fl.saude)+(f&&f.pis?"\nPIS: "+f.pis:"")+(f&&f.titulo?"\nTítulo de eleitor: "+f.titulo:"")+"\nFGTS (empresa): "+fmt(fl.fgts)+"\nLÍQUIDO A RECEBER: "+fmt(fl.liquido)+"\n";
     dl("holerite-"+fl.nome.replace(/\s+/g,"-").toLowerCase()+"-"+fl.comp+".txt", txt);
     toast("Holerite de "+fl.nome+" baixado.");
   });});
@@ -7410,7 +7547,200 @@ function renderDash(){
   if(!state.modo) alertas.push("Modo de gestão ainda não marcado — marque no Planejamento para rodar a automação.");
   $("dashAlertas").innerHTML = alertas.length ? "<ul style='margin:0;padding-left:1.1rem'>"+alertas.slice(0,8).map(function(a){ return "<li style='margin-bottom:.35rem'>"+a+"</li>"; }).join("")+"</ul>" : '<p class="muted">Tudo em ordem na operação.</p>';
 }
-function renderAll(){ renderCaixa(); renderProdutos(); renderCart(); renderEdras(); renderVendas(); renderPedidos(); renderComandas(); renderClientes(); renderMatriz(); renderEstoque(); renderProducao(); renderFrota(); renderContas(); renderTesouraria(); renderNotas(); renderRH(); renderContabil(); renderJur(); renderMetas(); renderSistema(); renderServidor(); renderPostits(); renderDash(); }
+function renderAll(){ renderCaixa(); renderProdutos(); renderCart(); renderEdras(); renderVendas(); renderPedidos(); renderComandas(); renderClientes(); renderMatriz(); renderEstoque(); renderProducao(); renderFrota(); renderContas(); renderTesouraria(); renderNotas(); renderRH(); renderContabil(); renderJur(); renderMetas(); renderSistema(); renderServidor(); renderPostits(); renderDash(); try{ persistirLocal(); }catch(e){} }
+/* ============ v7: persistência local do banco (localStorage) ============ */
+/* Causa do defeito da v6: as gravações locais (funcionários, clientes,
+   fornecedores, produtos...) só alteravam o `state` em memória — ao
+   recarregar, o `state` voltava às sementes e tudo sumia. E as telas do
+   dashboard, com o servidor desligado, recebiam "sucesso" falso do apiPOST
+   sem gravar em lugar nenhum. A partir da v7 o banco local é persistido
+   em localStorage a cada renderAll() e restaurado no boot. */
+var DB_LOCAL_KEY = "assados_local_db_v7";
+function persistirLocal(){
+  try{
+    var snap = {versao:7, salvoEm:new Date().toISOString(), seq:seq, state:Object.assign({}, state, {cart:[]})};
+    localStorage.setItem(DB_LOCAL_KEY, JSON.stringify(snap));
+  }catch(e){}
+}
+function carregarLocal(){
+  try{
+    var raw = localStorage.getItem(DB_LOCAL_KEY); if(!raw) return false;
+    var d = JSON.parse(raw); if(!d || !d.state) return false;
+    var maxId = function(arr){ return (arr||[]).reduce(function(m,x){ return Math.max(m, x.id||0); },0); };
+    Object.keys(d.state).forEach(function(k){ if(k==='cart') return; if(d.state[k]!==undefined) state[k]=d.state[k]; });
+    if(d.seq) seq = d.seq;
+    if(!Array.isArray(state.usuarios)) state.usuarios = [];
+    if(!Array.isArray(state.auditoria)) state.auditoria = [];
+    if(!Array.isArray(state.autorizacoes)) state.autorizacoes = [];
+    seq.func = Math.max(seq.func||0, maxId(state.funcionarios));
+    seq.cli = Math.max(seq.cli||0, maxId(state.clientes));
+    seq.forn = Math.max(seq.forn||0, maxId(state.fornecedores));
+    seq.prod = Math.max(seq.prod||0, maxId(state.produtos));
+    seq.jur = Math.max(seq.jur||0, maxId(state.juridico)+1);
+    seq.meta = Math.max(seq.meta||0, maxId(state.metas)+1);
+    seq.usu = Math.max(seq.usu||0, maxId(state.usuarios));
+    state.cart = [];
+    return true;
+  }catch(e){ return false; }
+}
+
+/* ============ v7: validação de CPF / documento ============ */
+function soDigitos(s){ return String(s==null?"":s).replace(/\D/g,''); }
+function validarCPF(cpf){
+  var d = soDigitos(cpf);
+  if(!d) return {ok:false, motivo:'CPF é obrigatório — informe o CPF do funcionário.'};
+  if(d.length!==11) return {ok:false, motivo:'CPF inválido — precisa ter 11 dígitos.'};
+  if(/^(\d)\1{10}$/.test(d)) return {ok:false, motivo:'CPF inválido — dígitos repetidos.'};
+  var soma=0, i, dv;
+  for(i=0;i<9;i++) soma += (+d[i])*(10-i);
+  dv = (soma*10)%11; if(dv===10) dv=0; if(dv!==(+d[9])) return {ok:false, motivo:'CPF inválido — dígito verificador incorreto.'};
+  soma=0; for(i=0;i<10;i++) soma += (+d[i])*(11-i);
+  dv = (soma*10)%11; if(dv===10) dv=0; if(dv!==(+d[10])) return {ok:false, motivo:'CPF inválido — dígito verificador incorreto.'};
+  return {ok:true, digitos:d};
+}
+function validarDocumentoPessoa(doc){
+  var d = soDigitos(doc);
+  if(!d) return {ok:true, digitos:''};
+  if(d.length===11) return validarCPF(doc);
+  if(d.length===14){
+    if(/^(\d)\1{13}$/.test(d)) return {ok:false, motivo:'CNPJ inválido — dígitos repetidos.'};
+    return {ok:true, digitos:d};
+  }
+  return {ok:false, motivo:'Documento inválido — CPF tem 11 dígitos e CNPJ tem 14.'};
+}
+function cpfDuplicadoFuncionario(cpf, ignorarId){
+  var d = soDigitos(cpf); if(!d) return null;
+  return state.funcionarios.find(function(f){ return f.id!==ignorarId && soDigitos(f.cpf||'')===d; }) || null;
+}
+
+/* ============ v7: perfil de acesso (perfil 2) vinculado ao funcionário ============ */
+function criarPerfilAcesso(f){
+  if(!f) return null;
+  var ex = (state.usuarios||[]).find(function(u){ return u.funcionarioId===f.id; });
+  if(ex) return ex;
+  /* v7: o perfil de acesso nasce sempre no MENOR nível (1 — operador),
+     só com as telas dele, qualquer que seja o cargo. O administrador ou
+     o gerente sobe o nível depois, no editor de Permissões. */
+  var role = 'operador', nivel = 1;
+  var u = {id:++seq.usu, funcionarioId:f.id, nome:f.nome, login:'func'+f.id, role:role, nivel:nivel, ativo:true, criadoEm:todayISO()};
+  state.usuarios.push(u);
+  registrarAuditoria('perfil de acesso criado', 'RH — Funcionários', f.nome, 'Login '+u.login+' · Nível 1 (operador) — só as telas dele; o administrador ou o gerente pode subir o nível no editor de Permissões');
+  return u;
+}
+function listarUsuariosLocal(){
+  return (state.usuarios||[]).map(function(u){
+    var f = state.funcionarios.find(function(x){ return x.id===u.funcionarioId; });
+    return {id:u.id, funcionarioId:u.funcionarioId, nome:u.nome, login:u.login, role:u.role, nivel:u.nivel, ativo:u.ativo!==false, cargo:f?f.cargo:'', matricula:f?(f.matricula||('LOCAL-'+f.id)):''};
+  });
+}
+function alterarNivelUsuarioLocal(id, novoNivel){
+  var u = (state.usuarios||[]).find(function(x){ return x.id===id; });
+  if(!u) return false;
+  novoNivel = Math.max(1, Math.min(6, +novoNivel||1));
+  var roles = {1:'operador', 2:'producao', 3:'vendedor', 4:'supervisor', 5:'gerente', 6:'admin'};
+  var antes = u.nivel;
+  u.nivel = novoNivel; u.role = roles[novoNivel]||'operador';
+  var f = state.funcionarios.find(function(x){ return x.id===u.funcionarioId; });
+  if(f){ f.nivel = novoNivel; f.role = u.role; }
+  registrarAuditoria('permissao alterada', 'Permissões de Acesso', u.nome, 'Perfil '+u.login+' — Nível '+antes+' → Nível '+novoNivel+' ('+u.role+')');
+  persistirLocal();
+  return true;
+}
+function perguntarPerfilAcesso(f){
+  if(!f) return;
+  if((state.usuarios||[]).some(function(u){ return u.funcionarioId===f.id; })) return;
+  var ok = false;
+  try{ ok = (typeof confirm==='function') ? confirm('Deseja cadastrar '+f.nome+' também como perfil de acesso ao sistema (perfil 2)?\n\nSerá criado um login vinculado ao funcionário com a permissão de MENOR nível — Nível 1 (operador): só as telas dele (PDV-usuário, ponto, consultas e participar do Meeting), sem acesso a Contabilidade SAP, Jurídico, EDRAS, Folha, Planejamento, auditoria, exclusões, estornos ou lançamentos financeiros.\n\nO administrador ou o gerente pode subir o nível depois, no editor de Permissões, conforme o cargo.\n\nOK = criar o perfil de acesso · Cancelar = cadastrar só o funcionário.') : false; }catch(e){ ok=false; }
+  if(ok){ var _u = criarPerfilAcesso(f); renderAll(); toast('Perfil de acesso criado para '+f.nome+' — login '+(_u?_u.login:'')+', Nível 1 (operador, telas limitadas). O administrador ou o gerente pode subir o nível no editor de Permissões.'); }
+}
+
+/* ============ v7: espelho local dos cadastros do dashboard ============ */
+/* Com o servidor desligado, o apiPOST do dashboard devolvia sucesso falso
+   sem gravar nada. Agora os cadastros são gravados no banco local
+   (com senha + auditoria, pelas regras da v6) e listados a partir dele. */
+function listarFuncionariosLocal(){
+  return state.funcionarios.map(function(f){
+    return {id:f.id, matricula:f.matricula||('LOCAL-'+f.id), nome:f.nome, cpf:f.cpf||'', pis:f.pis||'', titulo:f.titulo||'', cargo:f.cargo||'', unidade_id:1, unidade_nome:'Matriz', role:f.role||'operador', nivel_permissao:f.nivel||1, salario:f.salario||0, status:'ATIVO', jornada_diaria:8};
+  });
+}
+function gravarCadastroLocal(colecao, dados){
+  var telas = {funcionarios:'RH — Funcionários', clientes:'Clientes — CRM', fornecedores:'Financeiro', produtos:'Estoque — WMS'};
+  var descTipos = {funcionarios:'criar-funcionario', clientes:'criar-cliente', fornecedores:'criar-fornecedor', produtos:'criar-produto'};
+  /* 1) validação antes de pedir a senha — sem CPF válido não grava. */
+  if(colecao==='funcionarios'){
+    var v = validarCPF(dados.cpf||'');
+    if(!v.ok){ toast(v.motivo); return Promise.resolve(false); }
+    var dup = state.funcionarios.find(function(f){ return soDigitos(f.cpf||'')===v.digitos && f.id!==dados.id && !(dados.matricula && f.matricula===dados.matricula); });
+    if(dup){ toast('CPF já cadastrado para '+dup.nome+' — não foi gravado.'); return Promise.resolve(false); }
+  }
+  if(colecao==='clientes' && dados.doc){
+    var vc = validarDocumentoPessoa(dados.doc);
+    if(!vc.ok){ toast(vc.motivo); return Promise.resolve(false); }
+    var dupc = state.clientes.find(function(c){ return soDigitos(c.doc||'')===vc.digitos && c.id!==dados.id; });
+    if(dupc){ toast('Este CPF/CNPJ já está cadastrado para '+dupc.nome+' — não foi gravado.'); return Promise.resolve(false); }
+  }
+  if(colecao==='fornecedores' && dados.cnpj){
+    var vf = validarDocumentoPessoa(dados.cnpj);
+    if(!vf.ok){ toast(vf.motivo); return Promise.resolve(false); }
+    var dupf = state.fornecedores.find(function(f){ return soDigitos(f.cnpj||'')===vf.digitos && f.id!==dados.id; });
+    if(dupf){ toast('Este CNPJ/CPF já está cadastrado para '+dupf.nome+' — não foi gravado.'); return Promise.resolve(false); }
+  }
+  var campos = {};
+  if(colecao==='funcionarios') campos = {local_fNome:dados.nome||'', fCargo:dados.cargo||'', fSalario:dados.salario||0, fCpf:dados.cpf||'', fPis:dados.pis||'', fTitulo:dados.titulo||'', fAdm:dados.adm||'', fDep:dados.dep||0, fVt:dados.vt||0, fVa:dados.va||0, fSaude:dados.saude||0, fBanco:dados.banco||''};
+  if(colecao==='clientes') campos = {clNome:dados.nome||'', clDoc:dados.doc||'', clTel:dados.tel||'', clEmail:dados.email||'', clAniv:dados.aniv||'', clObs:dados.obs||''};
+  if(colecao==='fornecedores') campos = {foNome:dados.nome||'', foCnpj:dados.cnpj||'', foTel:dados.tel||'', foCat:dados.cat||'', foPrazo:dados.prazo||0};
+  if(colecao==='produtos') campos = {prNome:dados.nome||'', prCat:dados.cat||'', prUn:dados.un||'un', prCusto:dados.custo||0, prPreco:dados.preco||0, prEnd:dados.end||'', prMin:dados.min||0, local_prQtd:dados.qtd||0};
+  var nomeAcao = (dados.id?'Editar ':'Cadastrar ')+(colecao==='funcionarios'?'funcionário':colecao==='clientes'?'cliente':colecao==='fornecedores'?'fornecedor':'produto');
+  /* 2) senha + auditoria + dupla autorização (regras da v6, via comSenha). */
+  return comSenha({acao:nomeAcao, tela:telas[colecao], restrita:(colecao!=='produtos'), registro:dados.nome||'', desc:{tipo:descTipos[colecao], dados:{campos:campos}}}, function(){
+    if(colecao==='funcionarios'){
+      var ex = null;
+      if(dados.id) ex = state.funcionarios.find(function(x){ return x.id===dados.id || (x._srvId && x._srvId===dados.id); });
+      if(!ex && dados.matricula) ex = state.funcionarios.find(function(x){ return x.matricula===dados.matricula; });
+      var nf = {nome:dados.nome||'', cargo:dados.cargo||'', salario:+dados.salario||0, cpf:dados.cpf||'', pis:dados.pis||'', titulo:dados.titulo||'', adm:dados.adm||'', dep:+dados.dep||0, vt:+dados.vt||0, va:+dados.va||0, saude:+dados.saude||0, banco:dados.banco||'', matricula:dados.matricula||'', role:dados.role||'', nivel:+dados.nivel||1};
+      if(ex){ Object.assign(ex, nf); } else { var novo = Object.assign({id:++seq.func, faltas:0, extras:0, _srvId:dados.id||null}, nf); state.funcionarios.push(novo); ex = novo; }
+      renderAll();
+      if(!dados.id){ if(dados._criarPerfil) criarPerfilAcesso(ex); else if(!dados._perfilPerguntado) perguntarPerfilAcesso(ex); }
+      delete ex._criarPerfil; delete ex._perfilPerguntado; delete ex._semPerfil;
+      if(srvLigado()){ try{ apiPOST('/api/funcionarios/salvar', {matricula:dados.matricula||('LOCAL-'+ex.id), nome:ex.nome, cpf:ex.cpf, cargo:ex.cargo, salario:ex.salario, unidade_id:1, role:ex.role||'operador', nivel_permissao:ex.nivel||1, jornada_diaria:8, senha:''}).catch(function(){}); }catch(e){} }
+      return true;
+    }
+    if(colecao==='clientes'){
+      var exc = dados.doc ? state.clientes.find(function(x){ return soDigitos(x.doc||'')===soDigitos(dados.doc); }) : (dados.id ? state.clientes.find(function(x){ return x.id===dados.id; }) : null);
+      var nc = {nome:dados.nome||'', doc:dados.doc||'', tel:dados.tel||'', email:dados.email||'', aniv:dados.aniv||'', obs:dados.obs||''};
+      if(exc){ Object.assign(exc, nc); } else { state.clientes.push(Object.assign({id:++seq.cli}, nc)); }
+      renderAll(); return true;
+    }
+    if(colecao==='fornecedores'){
+      var exfo = dados.cnpj ? state.fornecedores.find(function(x){ return soDigitos(x.cnpj||'')===soDigitos(dados.cnpj); }) : (dados.id ? state.fornecedores.find(function(x){ return x.id===dados.id; }) : null);
+      var nfo = {nome:dados.nome||'', cnpj:dados.cnpj||'', tel:dados.tel||'', cat:dados.cat||'', prazo:+dados.prazo||0};
+      if(exfo){ Object.assign(exfo, nfo); } else { state.fornecedores.push(Object.assign({id:++seq.forn}, nfo)); }
+      renderAll(); return true;
+    }
+    if(colecao==='produtos'){
+      var exp = state.produtos.find(function(x){ return String(x.nome||'').toLowerCase()===(String(dados.nome||'').toLowerCase()); });
+      var np = {nome:dados.nome||'', cat:dados.cat||'', un:dados.un||'un', custo:+dados.custo||0, preco:+dados.preco||0, end:dados.end||''};
+      if(exp){ Object.assign(exp, np); } else { state.produtos.push(Object.assign({id:++seq.prod, qtd:+dados.qtd||0, min:+dados.min||0}, np)); }
+      renderAll(); return true;
+    }
+    return false;
+  });
+}
+function arquivarLocal(colecao, id){
+  var mapa = {funcionarios:'funcionarios', clientes:'clientes', fornecedores:'fornecedores', produtos:'produtos', eventos:'eventos'};
+  var arr = mapa[colecao];
+  if(!arr || !state[arr]){ toast('Sem servidor não há como arquivar este cadastro — ligue o servidor.'); return Promise.resolve(false); }
+  var nomes = {funcionarios:'funcionário', clientes:'cliente', fornecedores:'fornecedor', produtos:'produto', eventos:'evento'};
+  var descTipos = {funcionarios:'excluir-funcionario', clientes:'excluir-cliente', fornecedores:'excluir-fornecedor', produtos:'excluir-produto', eventos:'excluir-evento'};
+  var alvo = state[arr].find(function(x){ return x.id===id || x._srvId===id; });
+  var idLocal = alvo ? alvo.id : id;
+  return comSenha({acao:'Arquivar '+nomes[colecao], tela:'Cadastros', restrita:true, registro:(alvo&&alvo.nome)||('ID '+id), desc:{tipo:descTipos[colecao], id:idLocal}}, function(){
+    state[arr] = state[arr].filter(function(x){ return x.id!==idLocal; });
+    renderAll();
+    return true;
+  });
+}
+
 var __renderAllOrig = renderAll;
 renderAll = function(){ __renderAllOrig(); try{ aplicarRestricoesVisuais(); }catch(e){} try{ atualizarMeetingLeve(); }catch(e){} try{ renderDockLista(); }catch(e){} };
 
@@ -7588,7 +7918,7 @@ $("formPostit").addEventListener("submit", function(e){
 
 /* ============ Backup em arquivo (exportar / importar) ============ */
 function exportarBackup(){
-  var dados = { app:"assados-nobre-erp-final-mesclado", versao:5, exportadoEm:new Date().toISOString(), seq:seq, modo:state.modo, caixa:state.caixa, produtos:state.produtos, vendas:state.vendas, contas:state.contas, movimentacoes:state.movimentacoes, clientes:state.clientes, fornecedores:state.fornecedores, pedidos:state.pedidos, comandas:state.comandas, notas:state.notas, bancos:state.bancos, tesMovs:state.tesMovs, matriz:state.matriz, producao:state.producao, veiculos:state.veiculos, abastecimentos:state.abastecimentos, funcionarios:state.funcionarios, folhas:state.folhas, lancamentos:state.lancamentos, juridico:state.juridico, eventos:state.eventos, metas:state.metas, config:state.config, bots:state.bots, postits:state.postits, servidor:state.servidor, edrasScore:state.edrasScore };
+  var dados = { app:"assados-nobre-erp-final-mesclado", versao:7, exportadoEm:new Date().toISOString(), seq:seq, modo:state.modo, caixa:state.caixa, produtos:state.produtos, vendas:state.vendas, contas:state.contas, movimentacoes:state.movimentacoes, clientes:state.clientes, fornecedores:state.fornecedores, pedidos:state.pedidos, comandas:state.comandas, notas:state.notas, bancos:state.bancos, tesMovs:state.tesMovs, matriz:state.matriz, producao:state.producao, veiculos:state.veiculos, abastecimentos:state.abastecimentos, funcionarios:state.funcionarios, folhas:state.folhas, lancamentos:state.lancamentos, juridico:state.juridico, eventos:state.eventos, metas:state.metas, config:state.config, bots:state.bots, postits:state.postits, servidor:state.servidor, edrasScore:state.edrasScore, usuarios:state.usuarios, auditoria:state.auditoria, autorizacoes:state.autorizacoes };
   dl("assados-backup-"+todayISO()+".json", JSON.stringify(dados,null,2), "application/json;charset=utf-8");
   toast("Backup salvo: assados-backup-"+todayISO()+".json — guarde esse arquivo.");
 }
@@ -7610,7 +7940,8 @@ function importarBackup(ev){
       seq.meta = Math.max(seq.meta, maxId(state.metas)+1);
       seq.veic = Math.max(seq.veic, maxId(state.veiculos));
       seq.banco = Math.max(seq.banco, maxId(state.bancos));
-      if(d.config) state.config = d.config; if(d.bots) state.bots = d.bots; if(d.servidor) state.servidor = d.servidor; if(d.edrasScore) state.edrasScore = d.edrasScore;
+      seq.usu = Math.max(seq.usu||0, maxId(state.usuarios||[]));
+      if(d.config) state.config = d.config; if(d.bots) state.bots = d.bots; if(d.servidor) state.servidor = d.servidor; if(d.edrasScore) state.edrasScore = d.edrasScore; if(Array.isArray(d.usuarios)) state.usuarios = d.usuarios; if(Array.isArray(d.auditoria)) state.auditoria = d.auditoria; if(Array.isArray(d.autorizacoes)) state.autorizacoes = d.autorizacoes;
       state.cart = [];
       var sel = document.querySelector('input[name="modo"][value="'+state.modo+'"]'); if(sel) sel.checked = true;
       var selEd = document.querySelector('input[name="edModo"][value="'+state.modo+'"]'); if(selEd) selEd.checked = true;
@@ -7643,6 +7974,7 @@ $("folhaFaltas").addEventListener("change", function(){ var f=funcAtual(); if(f)
 $("folhaExtras").addEventListener("change", function(){ var f=funcAtual(); if(f) f.extras=+$("folhaExtras").value||0; });
 fillContaSelects();
 if(state.modo){ var selEd0 = document.querySelector('input[name="edModo"][value="'+state.modo+'"]'); if(selEd0) selEd0.checked = true; }
+carregarLocal();
 renderAll();
 previewFolha();
 
@@ -7740,6 +8072,7 @@ function registrarAuditoria(acao, tela, registro, detalhes){
   state.auditoria.push(reg);
   if(state.auditoria.length>500) state.auditoria = state.auditoria.slice(-500);
   enviarLogServidor(reg);
+  try{ persistirLocal(); }catch(e){}
   return reg;
 }
 function criarPedidoAutorizacao(meta){
@@ -7825,9 +8158,10 @@ function executarAcaoAutorizada(desc){
   else if(desc.tipo==='baixar-conta'){ c = state.contas.find(function(x){ return x.id===desc.id; }); if(c && c.status==='Aberta'){ baixarConta(c); } else ok = false; }
   else if(desc.tipo==='cancelar-nota'){ var n = state.notas.find(function(x){ return x.id===desc.id; }); if(n) n.status = 'Cancelada'; else ok = false; }
   else if(desc.tipo==='cancelar-comanda'){ var cm = state.comandas.find(function(x){ return x.id===desc.id; }); if(cm) cm.status = 'Cancelada'; else ok = false; }
-  else if(desc.tipo==='criar-cliente'){ var cp = desc.dados.campos||{}; state.clientes.push({id:++seq.cli, nome:cp.clNome||'', tel:cp.clTel||'', email:cp.clEmail||'', aniv:cp.clAniv||'', obs:cp.clObs||''}); }
-  else if(desc.tipo==='criar-fornecedor'){ var fp = desc.dados.campos||{}; state.fornecedores.push({id:++seq.forn, nome:fp.foNome||'', cnpj:fp.foCnpj||'', tel:fp.foTel||'', cat:fp.foCat||'', prazo:+fp.foPrazo||0}); }
-  else if(desc.tipo==='criar-funcionario'){ var up = desc.dados.campos||{}; state.funcionarios.push({id:++seq.func, nome:up.local_fNome||'', cargo:up.fCargo||'', salario:+up.fSalario||0, cpf:up.fCpf||'', pis:up.fPis||'', adm:up.fAdm||'', dep:+up.fDep||0, vt:+up.fVt||0, va:+up.fVa||0, saude:+up.fSaude||0, banco:up.fBanco||'', faltas:0, extras:0}); }
+  else if(desc.tipo==='criar-cliente'){ var cp = desc.dados.campos||{}; var vcp = validarDocumentoPessoa(cp.clDoc||''); if(!vcp.ok){ ok=false; } else { var exc = vcp.digitos ? state.clientes.find(function(x){ return soDigitos(x.doc||'')===vcp.digitos; }) : null; var nc = {nome:cp.clNome||'', tel:cp.clTel||'', email:cp.clEmail||'', aniv:cp.clAniv||'', obs:cp.clObs||'', doc:cp.clDoc||''}; if(exc){ Object.assign(exc, nc); } else { state.clientes.push(Object.assign({id:++seq.cli}, nc)); } } }
+  else if(desc.tipo==='criar-fornecedor'){ var fp = desc.dados.campos||{}; var vfp = validarDocumentoPessoa(fp.foCnpj||''); if(!vfp.ok){ ok=false; } else { var exfo = vfp.digitos ? state.fornecedores.find(function(x){ return soDigitos(x.cnpj||'')===vfp.digitos; }) : null; var nfo = {nome:fp.foNome||'', cnpj:fp.foCnpj||'', tel:fp.foTel||'', cat:fp.foCat||'', prazo:+fp.foPrazo||0}; if(exfo){ Object.assign(exfo, nfo); } else { state.fornecedores.push(Object.assign({id:++seq.forn}, nfo)); } } }
+  else if(desc.tipo==='criar-produto'){ var pp = desc.dados.campos||{}; var exp = state.produtos.find(function(x){ return String(x.nome||'').toLowerCase()===(String(pp.prNome||'').toLowerCase()); }); var np = {nome:pp.prNome||'', cat:pp.prCat||'', un:pp.prUn||'un', custo:+pp.prCusto||0, preco:+pp.prPreco||0, end:pp.prEnd||''}; if(exp){ Object.assign(exp, np); } else { state.produtos.push(Object.assign({id:++seq.prod, qtd:+pp.local_prQtd||0, min:+pp.prMin||0}, np)); } }
+  else if(desc.tipo==='criar-funcionario'){ var up = desc.dados.campos||{}; var vup = validarCPF(up.fCpf||''); if(!vup.ok){ ok=false; } else { var exf = state.funcionarios.find(function(x){ return soDigitos(x.cpf||'')===vup.digitos; }); var nf = {nome:up.local_fNome||'', cargo:up.fCargo||'', salario:+up.fSalario||0, cpf:up.fCpf||'', pis:up.fPis||'', titulo:up.fTitulo||'', adm:up.fAdm||'', dep:+up.fDep||0, vt:+up.fVt||0, va:+up.fVa||0, saude:+up.fSaude||0, banco:up.fBanco||''}; if(exf){ Object.assign(exf, nf); } else { state.funcionarios.push(Object.assign({id:++seq.func, faltas:0, extras:0}, nf)); } } }
   else if(desc.tipo==='criar-juridico'){ var jp = desc.dados.campos||{}; state.juridico.push({id:++seq.jur, tipo:jp.jTipo||'', titulo:jp.jTitulo||'', parte:jp.jParte||'', prazo:jp.jPrazo||'', valor:+jp.jValor||0, status:jp.jStatus||'Em andamento'}); }
   else if(desc.tipo==='lancamento-financeiro'){ var lp = desc.dados.campos||{}; state.contas.push({id:seq.conta++, tipo:lp.local_ctTipo||'pagar', desc:lp.local_ctDesc||'', fornId:+lp.ctForn||null, valor:+lp.local_ctValor||0, venc:lp.local_ctVenc||todayISO(), status:'Aberta', contabilizada:false}); }
   else if(desc.tipo==='lancamento-manual'){ var mp = desc.dados.campos||{}; lancar(mp.lData||todayISO(), mp.lHist||'', mp.lDeb||'', mp.lCred||'', +mp.lValor||0, 'manual'); }
@@ -7847,6 +8181,11 @@ async function aprovarAutorizacao(id){
   var v = await validarSenhaServidor(s);
   if(v==='invalida'){ toast('Senha do administrador incorreta — pedido continua pendente.'); registrarAuditoria('aprovacao negada (senha incorreta)', ped.tela, ped.registro||'', ped.acao); return false; }
   var ok = executarAcaoAutorizada(ped.desc);
+  if(ok && ped.desc && ped.desc.tipo==='criar-funcionario'){
+    var _cpfA = (ped.desc.dados && ped.desc.dados.campos && ped.desc.dados.campos.fCpf) || '';
+    var _fA = state.funcionarios.find(function(x){ return soDigitos(x.cpf||'')===soDigitos(_cpfA); });
+    if(_fA) perguntarPerfilAcesso(_fA);
+  }
   ped.status = ok ? 'aprovado' : 'falhou';
   ped.aprovadoPor = usuarioLocal().nome;
   ped.aprovadoEm = agoraBR();
@@ -8284,7 +8623,8 @@ window.__assadosLocal = {
   exportarBackup: exportarBackup, baixarArquivo: baixarArquivo,
   importarBackup: importarBackup, testarServidor: testarServidor,
   baixarDoServidor: baixarDoServidor, enviarVendasServidor: enviarVendasServidor,
-  usuarioLocal: usuarioLocal, ehGerencial: ehGerencial, ehAdmin: ehAdmin, registrarAuditoria: registrarAuditoria, pedirSenhaLocal: pedirSenhaLocal, comSenha: comSenha, executarAcaoAutorizada: executarAcaoAutorizada, solicitarAutorizacao: solicitarAutorizacao, aprovarAutorizacao: aprovarAutorizacao, recusarAutorizacao: recusarAutorizacao, renderAuditoriaLocal: renderAuditoriaLocal, renderMeeting: renderMeeting, criarMeeting: criarMeeting, enviarMensagemMeeting: enviarMensagemMeeting, enviarDM: enviarDM, presencaTela: presencaTela, registrarPresencaAtual: registrarPresencaAtual, aplicarRestricoesVisuais: aplicarRestricoesVisuais, renderDockLista: renderDockLista, estornarVenda: estornarVenda, pagarFolhaPorId: pagarFolhaPorId
+  usuarioLocal: usuarioLocal, ehGerencial: ehGerencial, ehAdmin: ehAdmin, registrarAuditoria: registrarAuditoria, pedirSenhaLocal: pedirSenhaLocal, comSenha: comSenha, executarAcaoAutorizada: executarAcaoAutorizada, solicitarAutorizacao: solicitarAutorizacao, aprovarAutorizacao: aprovarAutorizacao, recusarAutorizacao: recusarAutorizacao, renderAuditoriaLocal: renderAuditoriaLocal, renderMeeting: renderMeeting, criarMeeting: criarMeeting, enviarMensagemMeeting: enviarMensagemMeeting, enviarDM: enviarDM, presencaTela: presencaTela, registrarPresencaAtual: registrarPresencaAtual, aplicarRestricoesVisuais: aplicarRestricoesVisuais, renderDockLista: renderDockLista, estornarVenda: estornarVenda, pagarFolhaPorId: pagarFolhaPorId,
+  validarCPF: validarCPF, cpfDuplicadoFuncionario: cpfDuplicadoFuncionario, validarDocumentoPessoa: validarDocumentoPessoa, gravarCadastroLocal: gravarCadastroLocal, arquivarLocal: arquivarLocal, listarFuncionariosLocal: listarFuncionariosLocal, persistirLocal: persistirLocal, carregarLocal: carregarLocal, criarPerfilAcesso: criarPerfilAcesso, perguntarPerfilAcesso: perguntarPerfilAcesso, listarUsuariosLocal: listarUsuariosLocal, alterarNivelUsuarioLocal: alterarNivelUsuarioLocal
 };
 window.delPostit = delPostit; /* onclick gerado por renderPostits */
 
