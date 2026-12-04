@@ -1,6 +1,22 @@
 <!DOCTYPE html>
 <!-- ============================================================================
-  Assados Nobre ERP — VERSÃO FINAL MESCLADA v7 (2026-12-04)
+  Assados Nobre ERP — VERSÃO FINAL MESCLADA v8 (2026-12-04)
+  NOVO NA v8 (em relação à v7) — CORREÇÃO DO ERRO "NÃO EDITA NEM SALVA":
+  - Causa encontrada e reproduzida: com o servidor LIGADO (padrão da v7),
+    toda edição/salvamento ia para o Render (https://assados.onrender.com),
+    que não responde — o apiPOST devolvia erro e NADA era gravado. Além
+    disso, as sementes Maria Souza e José Almeida tinham CPF vazio e o CPF
+    é obrigatório, então nem a edição delas passava; e as listas de
+    clientes, produtos e fornecedores não tinham fallback local (só
+    funcionários tinham), então apareciam vazias com o servidor fora do ar.
+  - Correção: (1) servidor passa a nascer DESLIGADO na primeira abertura
+    (o botão ligar/desligar continua igual); (2) com o servidor ligado,
+    se a gravação falhar por servidor fora do ar, ela cai para o banco
+    local (com senha e auditoria) em vez de dar erro; (3) sementes com
+    CPF válido; (4) edição agora casa o registro pelo ID (antes casava
+    por nome/documento e criava duplicata ao trocar o nome ou o CPF/CNPJ);
+    (5) listas de clientes, produtos e fornecedores com fallback local;
+    (6) fechar de modal à prova de nulo.
   NOVO NA v7 (em relação à v6):
   - FUNCIONÁRIOS GRAVANDO DE VERDADE: causa encontrada — as gravações
     locais só alteravam o `state` em memória (ao recarregar, tudo sumia) e,
@@ -1199,7 +1215,9 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
 const API_BASE = window.ASSADOS_API_URL || (window.location.protocol.startsWith('http') && window.location.hostname && window.location.hostname!=='null' ? window.location.origin : 'https://assados.onrender.com');
 /* ===== Conexão com o servidor: LIGAR / DESLIGAR (v4) =====
    Estado salvo em localStorage ('assados_conexao_servidor' = '1'/'0';
-   padrão: ligada). Desligada, apiGET/apiPOST/segApi não fazem nenhuma
+   padrão: DESLIGADA na primeira abertura (v8) — o arquivo funciona
+   sozinho no banco local; ligue quando o servidor estiver no ar.
+   Ligada, apiGET/apiPOST/segApi não fazem nenhuma
    requisição e devolvem resultado neutro, sem erro na tela; o sistema
    trabalha só com os dados deste navegador. O endereço do ambiente pode
    ser alterado no Gerente do Ambiente e fica salvo em
@@ -1207,8 +1225,8 @@ const API_BASE = window.ASSADOS_API_URL || (window.location.protocol.startsWith(
 let __srvLigada = null;
 function conexaoServidorLigada(){
   if(__srvLigada === null){
-    try{ __srvLigada = localStorage.getItem('assados_conexao_servidor') !== '0'; }
-    catch(e){ __srvLigada = true; }
+    try{ __srvLigada = localStorage.getItem('assados_conexao_servidor') === '1'; }
+    catch(e){ __srvLigada = false; }
   }
   return __srvLigada;
 }
@@ -1346,12 +1364,20 @@ async function apiPOST(path, data){
     if(senhaOperador)headers['X-Operator-Confirm-Password']=String(senhaOperador);
     const sep = path.includes('?') ? '&' : '?';
     const url = API_BASE+path+sep+'_cb='+Date.now();
-    const response=await fetch(url,{method:'POST',headers,body:JSON.stringify(payload), cache:'no-store'});
+    let _ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
+    let _to=null;
+    if(_ctrl){ _to=setTimeout(()=>{ try{ _ctrl.abort(); }catch(e){} }, 20000); }
+    const response=await fetch(url,{method:'POST',headers,body:JSON.stringify(payload), cache:'no-store', ...(_ctrl?{signal:_ctrl.signal}:{})});
+    if(_to) clearTimeout(_to);
     const result=await response.json().catch(()=>({}));
     if(!response.ok)return{...result,erro:result.erro||`Falha ao salvar (HTTP ${response.status}).`};
     if(!result||typeof result!=='object'||Object.keys(result).length===0)return{erro:'O servidor retornou uma resposta vazia ou inválida.'};
     return result;
-  }catch(error){return{erro:'Não foi possível concluir a operação: '+error.message};}
+  }catch(error){
+    const _m=String((error && error.message) || error || '');
+    const _off=(error && (error.name==='TypeError' || error.name==='AbortError')) || /failed to fetch|network|offline|ECONN|ERR_NETWORK|Load failed|abort/i.test(_m);
+    return {erro:'Não foi possível concluir a operação: '+(_m || 'falha de rede'), offline:_off};
+  }
 }
 function instalarMascarasDeCampos(root=document){
   root.querySelectorAll('input:not([data-mascara-aplicada])').forEach(input=>{
@@ -1405,6 +1431,9 @@ function instalarOlhosDeSenha(root=document){
 instalarOlhosDeSenha();
 new MutationObserver(()=>{instalarOlhosDeSenha();instalarMascarasDeCampos();}).observe(document.body,{childList:true,subtree:true});
 function toast(msg, tipo='success'){ const t = document.createElement('div'); t.className = 'toast '+tipo; t.textContent = msg; document.getElementById('toastContainer').appendChild(t); setTimeout(()=>t.remove(), 3000); }
+/* v8: fechar o modal sem quebrar quando ele já não existe (era
+   fecharModalSeguro() direto — TypeError). */
+function fecharModalSeguro(){ try{ var _m=document.querySelector('.modal-overlay'); if(_m) _m.remove(); }catch(e){} }
 function pedirSenhaConfirmacaoCrud(mensagem){
   return new Promise(resolve=>{
     const root=document.getElementById('confirmPasswordContainer');
@@ -1445,6 +1474,11 @@ async function arquivarCadastro(colecao,id){
     return;
   }
   const r=await apiPOST('/api/registros/arquivar',{colecao,id});
+  if(!r.sucesso && r.offline){
+    /* v8: servidor fora do ar — arquiva no banco local em vez de dar erro. */
+    const _espA = window.__assadosLocal && window.__assadosLocal.arquivarLocal;
+    if(_espA){ const okA = await _espA(colecao, id, {senhaJaConfirmada:true}); if(okA){ toast('Servidor fora do ar — cadastro arquivado no banco local.'); const renderizarA={produtos:renderProdutos,clientes:renderClientes,fornecedores:renderFornecedores,funcionarios:renderFuncionarios,patrimonio:renderPatrimonio,imoveis:renderImoveis,fichas_tecnicas:renderFichasTecnicas,eventos:renderEventos}[colecao]; if(renderizarA) await renderizarA(); } return; }
+  }
   if(!r.sucesso){ toast(r.erro||'Não foi possível arquivar.','error'); return; }
   toast('Cadastro arquivado.');
   const renderizar={produtos:renderProdutos,clientes:renderClientes,fornecedores:renderFornecedores,funcionarios:renderFuncionarios,patrimonio:renderPatrimonio,imoveis:renderImoveis,fichas_tecnicas:renderFichasTecnicas,eventos:renderEventos}[colecao];
@@ -2414,7 +2448,8 @@ async function renderProdutos(){
     <div id="abaProducao" class="hidden"></div>`;
   lucide.createIcons();
   const r = await apiGET('/api/produtos');
-  window._produtosLista = (r.produtos || []).filter(p=>p.status!=='INATIVO' && !p.arquivado);
+  const _listaProd = (r.produtos && r.produtos.length) ? r.produtos : ((window.__assadosLocal && window.__assadosLocal.listarProdutosLocal) ? window.__assadosLocal.listarProdutosLocal() : []);
+  window._produtosLista = _listaProd.filter(p=>p.status!=='INATIVO' && !p.arquivado);
   let _aprov = {};
   try { const ap = await apiGET('/api/produtos/aprovacoes'); (ap.aprovacoes||[]).forEach(a=>{ _aprov[String(a.produto_id)] = a; }); } catch(e) {}
   window._aprovacoesMapa = _aprov;
@@ -2947,7 +2982,7 @@ async function salvarProduto(id){
     const espelhoProd = window.__assadosLocal && window.__assadosLocal.gravarCadastroLocal;
     if(!espelhoProd){ toast('Banco local indisponível — não foi gravado.','error'); return; }
     const okProd = await espelhoProd('produtos', {id:id, nome:document.getElementById('pNome').value, cat:document.getElementById('pCat').value, un:'un', custo:document.getElementById('pCusto').value, preco:document.getElementById('pPreco').value, qtd:0, min:document.getElementById('pMin').value, end:''});
-    if(okProd){ toast('Produto salvo no banco local!'); document.querySelector('.modal-overlay').remove(); renderProdutos(); }
+    if(okProd){ toast('Produto salvo no banco local!'); fecharModalSeguro(); renderProdutos(); }
     return;
   }
   const r = await apiPOST('/api/produtos/salvar', {...userPayload(), id,
@@ -2957,7 +2992,15 @@ async function salvarProduto(id){
     custo:document.getElementById('pCusto').value, estoque_minimo:document.getElementById('pMin').value,
     producao_propria: document.getElementById('pProdProp').value==='true',
     imagem: window._produtoImagem || ''});
-  if(r.sucesso){ toast('Produto salvo!'); document.querySelector('.modal-overlay').remove(); renderProdutos(); }
+  if(r.sucesso){ toast('Produto salvo!'); fecharModalSeguro(); renderProdutos(); }
+  else if(r.offline){
+    /* v8: servidor fora do ar — salva no banco local em vez de dar erro. */
+    toast('Servidor fora do ar — salvando no banco local.');
+    const _espP = window.__assadosLocal && window.__assadosLocal.gravarCadastroLocal;
+    const okLocalP = _espP ? await _espP('produtos', {id:id, nome:document.getElementById('pNome').value, cat:document.getElementById('pCat').value, un:'un', custo:document.getElementById('pCusto').value, preco:document.getElementById('pPreco').value, qtd:0, min:document.getElementById('pMin').value, end:''}, {senhaJaConfirmada:true}) : false;
+    if(okLocalP){ toast('Produto salvo no banco local!'); fecharModalSeguro(); renderProdutos(); }
+    return;
+  }
   else toast(r.erro||'Erro','error');
 }
 // ===== CLIENTES + FIDELIDADE =====
@@ -2968,7 +3011,8 @@ async function renderClientes(){
     <div class="card" id="cliTable"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
   lucide.createIcons();
   const r = await apiGET('/api/clientes');
-  document.getElementById('cliTable').innerHTML = tabelaSimples(r.clientes, [
+  const listaCli = (r.clientes && r.clientes.length) ? r.clientes : ((window.__assadosLocal && window.__assadosLocal.listarClientesLocal) ? window.__assadosLocal.listarClientesLocal() : []);
+  document.getElementById('cliTable').innerHTML = tabelaSimples(listaCli, [
     {chave:'nome',titulo:'Nome'}, {chave:'cpf_cnpj',titulo:'CPF/CNPJ'},
     {chave:'telefone',titulo:'Telefone'}, {chave:'email',titulo:'Email'},
     {chave:'fidelidade',titulo:'Pontos',render:d=>`<span class="badge cyan">${d.pontos_disponiveis||0} pts</span>`},
@@ -2998,7 +3042,7 @@ async function salvarCliente(id){
     const espelhoCli = window.__assadosLocal && window.__assadosLocal.gravarCadastroLocal;
     if(!espelhoCli){ toast('Banco local indisponível — não foi gravado.','error'); return; }
     const okCli = await espelhoCli('clientes', {id:id, nome:document.getElementById('cNome').value, doc:document.getElementById('cDoc').value, tel:document.getElementById('cTel').value, email:document.getElementById('cEmail').value, end:document.getElementById('cEnd').value});
-    if(okCli){ toast('Cliente salvo no banco local!'); document.querySelector('.modal-overlay').remove(); renderClientes(); }
+    if(okCli){ toast('Cliente salvo no banco local!'); fecharModalSeguro(); renderClientes(); }
     return;
   }
   const r = await apiPOST('/api/clientes/salvar', {...userPayload(),
@@ -3008,7 +3052,15 @@ async function salvarCliente(id){
     endereco:document.getElementById('cEnd').value,
     faturado: document.getElementById('cFat').value.includes('Sim'),
     limite_credito: document.getElementById('cLimite').value});
-  if(r.sucesso){ toast('Cliente salvo!'); document.querySelector('.modal-overlay').remove(); renderClientes(); }
+  if(r.sucesso){ toast('Cliente salvo!'); fecharModalSeguro(); renderClientes(); }
+  else if(r.offline){
+    /* v8: servidor fora do ar — salva no banco local em vez de dar erro. */
+    toast('Servidor fora do ar — salvando no banco local.');
+    const _espC = window.__assadosLocal && window.__assadosLocal.gravarCadastroLocal;
+    const okLocalC = _espC ? await _espC('clientes', {id:id, nome:document.getElementById('cNome').value, doc:document.getElementById('cDoc').value, tel:document.getElementById('cTel').value, email:document.getElementById('cEmail').value, end:document.getElementById('cEnd').value}, {senhaJaConfirmada:true}) : false;
+    if(okLocalC){ toast('Cliente salvo no banco local!'); fecharModalSeguro(); renderClientes(); }
+    return;
+  }
   else toast(r.erro||'Erro','error');
 }
 async function modalFidelidade(id, nome){
@@ -3030,7 +3082,7 @@ async function modalFidelidade(id, nome){
 }
 async function ajustarFidelidade(id){
   const r = await apiPOST('/api/fidelidade/ajustar', {...userPayload(), cliente_id:id, pontos:document.getElementById('fidPontos').value, motivo:document.getElementById('fidMotivo').value});
-  if(r.sucesso){ toast('Fidelidade atualizada!'); document.querySelector('.modal-overlay').remove(); renderClientes(); }
+  if(r.sucesso){ toast('Fidelidade atualizada!'); fecharModalSeguro(); renderClientes(); }
   else toast(r.erro||'Erro','error');
 }
 // ==========================================
@@ -3231,7 +3283,8 @@ async function renderFornecedores(){
     <div class="card" id="fornTable"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
   lucide.createIcons();
   const r = await apiGET('/api/fornecedores');
-  document.getElementById('fornTable').innerHTML = tabelaSimples(r.fornecedores, [
+  const listaFor = (r.fornecedores && r.fornecedores.length) ? r.fornecedores : ((window.__assadosLocal && window.__assadosLocal.listarFornecedoresLocal) ? window.__assadosLocal.listarFornecedoresLocal() : []);
+  document.getElementById('fornTable').innerHTML = tabelaSimples(listaFor, [
     {chave:'nome',titulo:'Nome'}, {chave:'cnpj',titulo:'CNPJ'},
     {chave:'categoria',titulo:'Categoria',render:d=>`<span class="badge info">${d.categoria_fornecimento||'-'}</span>`},
     {chave:'telefone',titulo:'Telefone'}, {chave:'email',titulo:'Email'},
@@ -3260,7 +3313,7 @@ async function salvarFornecedor(id){
     const espelhoFor = window.__assadosLocal && window.__assadosLocal.gravarCadastroLocal;
     if(!espelhoFor){ toast('Banco local indisponível — não foi gravado.','error'); return; }
     const okFor = await espelhoFor('fornecedores', {id:id, nome:document.getElementById('fNome').value, cnpj:document.getElementById('fCnpj').value, tel:document.getElementById('fTel').value, email:document.getElementById('fEmail').value, cat:document.getElementById('fCat').value, end:document.getElementById('fEnd').value});
-    if(okFor){ toast('Fornecedor salvo no banco local!'); document.querySelector('.modal-overlay').remove(); renderFornecedores(); }
+    if(okFor){ toast('Fornecedor salvo no banco local!'); fecharModalSeguro(); renderFornecedores(); }
     return;
   }
   const r = await apiPOST('/api/fornecedores/salvar', {...userPayload(),
@@ -3268,7 +3321,15 @@ async function salvarFornecedor(id){
     nome:document.getElementById('fNome').value, cnpj:document.getElementById('fCnpj').value,
     telefone:document.getElementById('fTel').value, email:document.getElementById('fEmail').value,
     categoria_fornecimento:document.getElementById('fCat').value, endereco:document.getElementById('fEnd').value});
-  if(r.sucesso){ toast('Fornecedor salvo!'); document.querySelector('.modal-overlay').remove(); renderFornecedores(); }
+  if(r.sucesso){ toast('Fornecedor salvo!'); fecharModalSeguro(); renderFornecedores(); }
+  else if(r.offline){
+    /* v8: servidor fora do ar — salva no banco local em vez de dar erro. */
+    toast('Servidor fora do ar — salvando no banco local.');
+    const _espFo = window.__assadosLocal && window.__assadosLocal.gravarCadastroLocal;
+    const okLocalFo = _espFo ? await _espFo('fornecedores', {id:id, nome:document.getElementById('fNome').value, cnpj:document.getElementById('fCnpj').value, tel:document.getElementById('fTel').value, email:document.getElementById('fEmail').value, cat:document.getElementById('fCat').value, end:document.getElementById('fEnd').value}, {senhaJaConfirmada:true}) : false;
+    if(okLocalFo){ toast('Fornecedor salvo no banco local!'); fecharModalSeguro(); renderFornecedores(); }
+    return;
+  }
   else toast(r.erro||'Erro','error');
 }
 // ===== FUNCIONARIOS =====
@@ -3344,11 +3405,19 @@ async function salvarFuncionario(id){
     const espelhoFunc = window.__assadosLocal && window.__assadosLocal.gravarCadastroLocal;
     if(!espelhoFunc){ toast('Banco local indisponível — não foi gravado.','error'); return; }
     const okFunc = await espelhoFunc('funcionarios', dadosFunc);
-    if(okFunc){ toast('Funcionário salvo no banco local!'); document.querySelector('.modal-overlay').remove(); renderFuncionarios(); }
+    if(okFunc){ toast('Funcionário salvo no banco local!'); fecharModalSeguro(); renderFuncionarios(); }
     return;
   }
   const r = await apiPOST('/api/funcionarios/salvar', {...userPayload(), ...dadosFunc});
-  if(r.sucesso){ toast('Funcionário salvo!'); document.querySelector('.modal-overlay').remove(); renderFuncionarios(); }
+  if(r.sucesso){ toast('Funcionário salvo!'); fecharModalSeguro(); renderFuncionarios(); }
+  else if(r.offline){
+    /* v8: servidor fora do ar — salva no banco local em vez de dar erro. */
+    toast('Servidor fora do ar — salvando no banco local.');
+    const _espF = window.__assadosLocal && window.__assadosLocal.gravarCadastroLocal;
+    const okLocalF = _espF ? await _espF('funcionarios', dadosFunc, {senhaJaConfirmada:true}) : false;
+    if(okLocalF){ toast('Funcionário salvo no banco local!'); fecharModalSeguro(); renderFuncionarios(); }
+    return;
+  }
   else toast(r.erro||'Erro','error');
 }
 // ===== PATRIMONIO =====
@@ -3397,7 +3466,7 @@ async function salvarPatrimonio(id){
     marca:document.getElementById('paMarca').value, modelo:document.getElementById('paModelo').value,
     numero_serie:document.getElementById('paSerie').value, valor_aquisicao:document.getElementById('paValor').value,
     localizacao_unidade_id:document.getElementById('paUnid').value, condicao_atual:document.getElementById('paCond').value});
-  if(r.sucesso){ toast(id?'Bem atualizado!':'Bem cadastrado! Etiqueta: '+r.codigo_etiqueta); document.querySelector('.modal-overlay').remove(); renderPatrimonio(); }
+  if(r.sucesso){ toast(id?'Bem atualizado!':'Bem cadastrado! Etiqueta: '+r.codigo_etiqueta); fecharModalSeguro(); renderPatrimonio(); }
   else toast(r.erro||'Erro','error');
 }
 async function transferirBem(id){
@@ -3460,7 +3529,7 @@ async function salvarImovel(id){
     contato_proprietario:document.getElementById('imCont').value, contrato_numero:document.getElementById('imContrato').value,
     data_inicio_contrato:document.getElementById('imIni').value, data_vencimento_contrato:document.getElementById('imVenc').value,
     valor_aluguel_mensal:document.getElementById('imValor').value});
-  if(r.sucesso){ toast('Imóvel salvo!'); document.querySelector('.modal-overlay').remove(); renderImoveis(); }
+  if(r.sucesso){ toast('Imóvel salvo!'); fecharModalSeguro(); renderImoveis(); }
   else toast(r.erro||'Erro','error');
 }
 async function renderPdvEmergencial(){
@@ -3547,7 +3616,7 @@ async function salvarFichaTecnica(id){
     nome_sabor:document.getElementById('ftNome').value, rendimento_por_lote:document.getElementById('ftRend').value,
     tempo_producao_min:document.getElementById('ftProd').value, tempo_embalagem_min:document.getElementById('ftEmb').value,
     tempo_acondicionamento_min:document.getElementById('ftAcond').value, insumos, passos, dicas:document.getElementById('ftDicas').value});
-  if(r.sucesso){ toast('Ficha salva!'); document.querySelector('.modal-overlay').remove(); renderFichasTecnicas(); }
+  if(r.sucesso){ toast('Ficha salva!'); fecharModalSeguro(); renderFichasTecnicas(); }
   else toast(r.erro||'Erro','error');
 }
 async function verFichaTecnica(id){
@@ -3607,7 +3676,7 @@ function modalOS(){
 }
 async function salvarOS(){
   const r = await apiPOST('/api/ordens-servico/criar', {...userPayload(), tipo:document.getElementById('osTipo').value, quantidade:document.getElementById('osQtd').value, pedido_especial:{observacao:document.getElementById('osEspecial').value}});
-  if(r.sucesso){ toast('OS '+r.codigo+' criada!'); document.querySelector('.modal-overlay').remove(); renderOrdensServico(); }
+  if(r.sucesso){ toast('OS '+r.codigo+' criada!'); fecharModalSeguro(); renderOrdensServico(); }
   else toast(r.erro||'Erro','error');
 }
 async function delegarOS(id){ const f = prompt('ID do funcionário:', '1'); if(!f) return; const r = await apiPOST('/api/ordens-servico/delegar', {...userPayload(), os_id:id, responsavel_id:f}); if(r.sucesso){ toast('Delegada!'); renderOrdensServico(); } else toast(r.erro||'Erro','error'); }
@@ -3715,7 +3784,7 @@ function modalEvento(evento={}){
 }
 async function salvarEvento(id){
   const r = await apiPOST('/api/eventos/salvar', {...userPayload(), id, nome_cliente:document.getElementById('evCliente').value, tipo:document.getElementById('evTipo').value, data_evento:document.getElementById('evData').value, local:document.getElementById('evLocal').value, qtd_pessoas:document.getElementById('evPessoas').value, valor_contrato:document.getElementById('evValor').value, cardapio:document.getElementById('evCardapio').value});
-  if(r.sucesso){ toast('Evento salvo!'); document.querySelector('.modal-overlay').remove(); renderEventos(); } else toast(r.erro||'Erro','error');
+  if(r.sucesso){ toast('Evento salvo!'); fecharModalSeguro(); renderEventos(); } else toast(r.erro||'Erro','error');
 }
 async function checklistEvento(id){ window.open('/api/checklists/imprimir/evento/'+id, '_blank'); }
 // ===== ESTOQUE =====
@@ -3755,7 +3824,7 @@ function modalMovEstoque(tipo){
 }
 async function salvarMovEstoque(tipo){
   const r = await apiPOST('/api/wms/'+tipo.toLowerCase(), {...userPayload(), produto_nome:document.getElementById('mProd').value, sku:document.getElementById('mSku').value, qty:document.getElementById('mQty').value, valor_unitario:document.getElementById('mVu').value, lote:document.getElementById('mLote').value, data_validade:document.getElementById('mVal').value, unidade_id:document.getElementById('mUnid').value, documento:document.getElementById('mDoc').value, product_id:Date.now()});
-  if(r.sucesso){ toast('Registrado!'); document.querySelector('.modal-overlay').remove(); renderEstoque(); } else toast(r.erro||'Erro','error');
+  if(r.sucesso){ toast('Registrado!'); fecharModalSeguro(); renderEstoque(); } else toast(r.erro||'Erro','error');
 }
 // ===== MOVIMENTACOES =====
 async function renderMovimentos(){
@@ -3807,7 +3876,7 @@ function modalRemessa(){
 async function salvarRemessa(){
   let itens; try{ itens = JSON.parse(document.getElementById('rmItens').value); }catch(e){ toast('JSON inválido','error'); return; }
   const r = await apiPOST('/api/remessas/criar', {...userPayload(), tipo:document.getElementById('rmTipo').value, destino_unidade_id:document.getElementById('rmDest').value, valor_malote:document.getElementById('rmMalote').value, itens, observacao:document.getElementById('rmObs').value});
-  if(r.sucesso){ toast('Remessa '+r.codigo+' enviada!'); document.querySelector('.modal-overlay').remove(); renderRemessas(); } else toast(r.erro||'Erro','error');
+  if(r.sucesso){ toast('Remessa '+r.codigo+' enviada!'); fecharModalSeguro(); renderRemessas(); } else toast(r.erro||'Erro','error');
 }
 async function receberRemessa(codigo){ const a = prompt('Assinatura de quem recebeu:'); if(!a) return; const r = await apiPOST('/api/remessas/receber', {...userPayload(), codigo, assinatura_recebedor:a}); if(r.sucesso){ toast('Recebida! Estoque atualizado.'); renderRemessas(); } else toast(r.erro||'Erro','error'); }
 // ===== CONTAS =====
@@ -3843,7 +3912,7 @@ function modalConta(){
 }
 async function salvarConta(){
   const r = await apiPOST('/api/contabilidade/conta/criar', {...userPayload(), tipo:document.getElementById('ctTipo').value, descricao:document.getElementById('ctDesc').value, pessoa:document.getElementById('ctPessoa').value, valor:document.getElementById('ctValor').value, vencimento:document.getElementById('ctVenc').value, categoria:document.getElementById('ctCat').value});
-  if(r.sucesso){ toast('Conta criada!'); document.querySelector('.modal-overlay').remove(); renderContas(); } else toast(r.erro||'Erro','error');
+  if(r.sucesso){ toast('Conta criada!'); fecharModalSeguro(); renderContas(); } else toast(r.erro||'Erro','error');
 }
 async function pagarConta(id){ const r = await apiPOST('/api/contabilidade/conta/pagar', {...userPayload(), conta_id:id}); if(r.sucesso){ toast('Baixa realizada!'); renderContas(); } else toast(r.erro||'Erro','error'); }
 // ===== TESOURARIA =====
@@ -3957,7 +4026,7 @@ function modalPonto(){
 }
 async function salvarPonto(){
   const r = await apiPOST('/api/rh/ponto/registrar', {...userPayload(), funcionario_matricula:document.getElementById('ptMat').value, data:document.getElementById('ptData').value, entrada:document.getElementById('ptEnt').value, saida_almoco:document.getElementById('ptSaiAlm').value, retorno_almoco:document.getElementById('ptRetAlm').value, saida:document.getElementById('ptSai').value});
-  if(r.sucesso){ toast('Ponto registrado!'); document.querySelector('.modal-overlay').remove(); renderPonto(); } else toast(r.erro||'Erro','error');
+  if(r.sucesso){ toast('Ponto registrado!'); fecharModalSeguro(); renderPonto(); } else toast(r.erro||'Erro','error');
 }
 async function acertarPonto(id){
   const ok = await pedirSenhaAdm('Acertar ponto #'+id, '<div class="form-group"><label>Justificativa do acerto</label><input id="motivoEstorno" placeholder="Ex: esqueceu de registrar saída"></div>');
@@ -4004,7 +4073,7 @@ function modalFerias(){
       <button class="btn btn-primary" onclick="salvarFerias()"><i data-lucide="save"></i> Salvar</button></div></div></div>`;
   lucide.createIcons();
 }
-async function salvarFerias(){ const r = await apiPOST('/api/rh/ferias/registrar', {...userPayload(), funcionario_matricula:document.getElementById('feMat').value, inicio:document.getElementById('feIni').value, fim:document.getElementById('feFim').value, dias:document.getElementById('feDias').value}); if(r.sucesso){ toast('Férias registradas! Valor: '+fmt(r.valor_total)); document.querySelector('.modal-overlay').remove(); renderFerias(); } else toast(r.erro||'Erro','error'); }
+async function salvarFerias(){ const r = await apiPOST('/api/rh/ferias/registrar', {...userPayload(), funcionario_matricula:document.getElementById('feMat').value, inicio:document.getElementById('feIni').value, fim:document.getElementById('feFim').value, dias:document.getElementById('feDias').value}); if(r.sucesso){ toast('Férias registradas! Valor: '+fmt(r.valor_total)); fecharModalSeguro(); renderFerias(); } else toast(r.erro||'Erro','error'); }
 async function calcular13(){ const mat = prompt('Matrícula do funcionário:'); if(!mat) return; const r = await apiGET('/api/rh/decimo-terceiro/'+mat); if(r.valor_proporcional){ alert('13º proporcional: '+fmt(r.valor_proporcional)+' ('+r.meses_trabalhados+' meses) — 1ª parcela: '+fmt(r.primeiraParcela)+' | 2ª: '+fmt(r.segundaParcela)); } else toast(r.erro||'Erro','error'); }
 // ===== HOLERITES =====
 async function renderHolerites(){
@@ -4038,7 +4107,7 @@ function modalHolerite(){
       <button class="btn btn-primary" onclick="salvarHolerite()"><i data-lucide="save"></i> Gerar</button></div></div></div>`;
   lucide.createIcons();
 }
-async function salvarHolerite(){ const r = await apiPOST('/api/rh/holerites/criar', {...userPayload(), funcionario_matricula:document.getElementById('hoMat').value, competencia:document.getElementById('hoComp').value, salario_base:document.getElementById('hoBase').value, valor_horas_extras:document.getElementById('hoExtra').value, abonos:document.getElementById('hoAbono').value, descontos_gancho:document.getElementById('hoDesc').value}); if(r.sucesso){ toast('Holerite gerado! Líquido: '+fmt(r.valor_liquido)); document.querySelector('.modal-overlay').remove(); renderHolerites(); } else toast(r.erro||'Erro','error'); }
+async function salvarHolerite(){ const r = await apiPOST('/api/rh/holerites/criar', {...userPayload(), funcionario_matricula:document.getElementById('hoMat').value, competencia:document.getElementById('hoComp').value, salario_base:document.getElementById('hoBase').value, valor_horas_extras:document.getElementById('hoExtra').value, abonos:document.getElementById('hoAbono').value, descontos_gancho:document.getElementById('hoDesc').value}); if(r.sucesso){ toast('Holerite gerado! Líquido: '+fmt(r.valor_liquido)); fecharModalSeguro(); renderHolerites(); } else toast(r.erro||'Erro','error'); }
 // ===== RESCISAO =====
 async function renderRescisao(){
   const c = document.getElementById('content');
@@ -4099,7 +4168,7 @@ function modalDocRH(){
       <button class="btn btn-primary" onclick="salvarDocRH()"><i data-lucide="save"></i> Salvar</button></div></div></div>`;
   lucide.createIcons();
 }
-async function salvarDocRH(){ const r = await apiPOST('/api/rh/documentos/salvar', {...userPayload(), funcionario_matricula:document.getElementById('drMat').value, tipo_documento:document.getElementById('drTipo').value, nome_arquivo:document.getElementById('drNome').value, caminho_arquivo:document.getElementById('drArq').value, data_documento:document.getElementById('drData').value}); if(r.sucesso){ toast('Documento enviado!'); document.querySelector('.modal-overlay').remove(); renderDocumentosRH(); } else toast(r.erro||'Erro','error'); }
+async function salvarDocRH(){ const r = await apiPOST('/api/rh/documentos/salvar', {...userPayload(), funcionario_matricula:document.getElementById('drMat').value, tipo_documento:document.getElementById('drTipo').value, nome_arquivo:document.getElementById('drNome').value, caminho_arquivo:document.getElementById('drArq').value, data_documento:document.getElementById('drData').value}); if(r.sucesso){ toast('Documento enviado!'); fecharModalSeguro(); renderDocumentosRH(); } else toast(r.erro||'Erro','error'); }
 // ===== LOGISTICA / FROTA =====
 async function renderLogistica(){
   const c = document.getElementById('content');
@@ -4151,7 +4220,7 @@ function modalLogistica(){
       <button class="btn btn-primary" onclick="salvarLogistica()"><i data-lucide="save"></i> Criar</button></div></div></div>`;
   lucide.createIcons();
 }
-async function salvarLogistica(){ const r = await apiPOST('/api/logistica/criar', {...userPayload(), produto_nome:document.getElementById('lgProd').value, qty:document.getElementById('lgQty').value, destino:document.getElementById('lgDest').value, motorista:document.getElementById('lgMot').value, placa:document.getElementById('lgPlaca').value}); if(r.sucesso){ toast('Entrega criada!'); document.querySelector('.modal-overlay').remove(); renderLogistica(); } else toast(r.erro||'Erro','error'); }
+async function salvarLogistica(){ const r = await apiPOST('/api/logistica/criar', {...userPayload(), produto_nome:document.getElementById('lgProd').value, qty:document.getElementById('lgQty').value, destino:document.getElementById('lgDest').value, motorista:document.getElementById('lgMot').value, placa:document.getElementById('lgPlaca').value}); if(r.sucesso){ toast('Entrega criada!'); fecharModalSeguro(); renderLogistica(); } else toast(r.erro||'Erro','error'); }
 async function concluirLog(id){ const r = await apiPOST('/api/logistica/concluir', {...userPayload(), logistica_id:id}); if(r.sucesso){ toast('Concluída!'); renderLogistica(); } else toast(r.erro||'Erro','error'); }
 function modalFrota(){
   document.getElementById('modalContainer').innerHTML = `<div class="modal-overlay" onclick="if(event.target===this)this.remove()">
@@ -4166,7 +4235,7 @@ function modalFrota(){
       <button class="btn btn-primary" onclick="salvarFrota()"><i data-lucide="save"></i> Salvar</button></div></div></div>`;
   lucide.createIcons();
 }
-async function salvarFrota(){ const r = await apiPOST('/api/frota/salvar', {...userPayload(), entregador_id:document.getElementById('frEnt').value, veiculo_placa:document.getElementById('frPlaca').value, veiculo_modelo:document.getElementById('frModelo').value, capacidade_kg:document.getElementById('frCap').value}); if(r.sucesso){ toast('Frota cadastrada!'); document.querySelector('.modal-overlay').remove(); renderLogistica(); } else toast(r.erro||'Erro','error'); }
+async function salvarFrota(){ const r = await apiPOST('/api/frota/salvar', {...userPayload(), entregador_id:document.getElementById('frEnt').value, veiculo_placa:document.getElementById('frPlaca').value, veiculo_modelo:document.getElementById('frModelo').value, capacidade_kg:document.getElementById('frCap').value}); if(r.sucesso){ toast('Frota cadastrada!'); fecharModalSeguro(); renderLogistica(); } else toast(r.erro||'Erro','error'); }
 // ===== CHECKLISTS =====
 function executarChecklist(tipo, nome){
   window.open('/api/checklists/executar/'+tipo, '_blank');
@@ -4405,7 +4474,7 @@ async function salvarContatoCRM(){
     cliente_nome:document.getElementById('crmCliente').value, tipo:document.getElementById('crmTipo').value,
     assunto:document.getElementById('crmAssunto').value, proximo_contato:document.getElementById('crmProx').value,
     status:document.getElementById('crmStatus').value});
-  if(r.sucesso){ toast('Contato registrado!'); document.querySelector('.modal-overlay').remove(); renderCRM(); }
+  if(r.sucesso){ toast('Contato registrado!'); fecharModalSeguro(); renderCRM(); }
   else toast(r.erro||'Erro','error');
 }
 async function finalizarContatoCRM(id){ const r = await apiPOST('/api/crm/contato/finalizar', {...userPayload(), contato_id:id}); if(r.sucesso){ toast('Contato finalizado!'); renderCRM(); } }
@@ -4666,7 +4735,7 @@ async function salvarMeta(){
     tipo: document.getElementById('metaTipo').value,
     valor_meta: Number(document.getElementById('metaValor').value),
     mes: document.getElementById('metaMes').value });
-  if(r.sucesso){ toast('Meta criada com sucesso!'); document.querySelector('.modal-overlay').remove(); renderMetas(); }
+  if(r.sucesso){ toast('Meta criada com sucesso!'); fecharModalSeguro(); renderMetas(); }
   else toast(r.erro||'Erro','error');
 }
 async function excluirMeta(id){ if(!confirm('Excluir esta meta?')) return; const r = await apiExcluir('/api/metas/excluir', {...userPayload(), id}); if(r.sucesso){ toast('Meta excluída'); renderMetas(); } }
@@ -4701,7 +4770,7 @@ async function aplicarMetasIA(){
   const selecionadas = [...sugestoes].filter(el => el.checked).map(el => _metasIASugeridas[Number(el.dataset.metaIa)]).filter(Boolean);
   if(!selecionadas.length){ toast('Selecione ao menos uma meta.','info'); return; }
   const r = await apiPOST('/api/metas/ia-aplicar', {...userPayload(), sugestoes: selecionadas});
-  if(r.sucesso){ toast(r.aplicadas + ' meta(s) criada(s)!'); document.querySelector('.modal-overlay').remove(); renderMetas(); }
+  if(r.sucesso){ toast(r.aplicadas + ' meta(s) criada(s)!'); fecharModalSeguro(); renderMetas(); }
   else toast(r.erro || 'Erro ao aplicar metas', 'error');
 }
 // ===== META IA — Assistente Inteligente =====
@@ -4838,7 +4907,7 @@ function modalAbrirChamado(){
 }
 async function salvarChamado(){
   const r = await apiPOST('/api/chamados/abrir', {...userPayload(), titulo:document.getElementById('chTitulo').value, motivo:document.getElementById('chMotivo').value, prioridade:document.getElementById('chPrioridade').value, aberto_por_id: userPayload().funcionario_id||1});
-  if(r.sucesso){ toast('Chamado '+r.protocolo+' aberto!'); document.querySelector('.modal-overlay').remove(); renderChamados(); }
+  if(r.sucesso){ toast('Chamado '+r.protocolo+' aberto!'); fecharModalSeguro(); renderChamados(); }
   else toast(r.erro||'Erro','error');
 }
 function modalTratativa(id){
@@ -4853,7 +4922,7 @@ function modalTratativa(id){
 }
 async function salvarTratativa(id){
   const r = await apiPOST('/api/chamados/tratativa', {...userPayload(), chamado_id:id, descricao:document.getElementById('trDesc').value, finalizar:document.getElementById('trFinalizar').value==='true'});
-  if(r.sucesso){ toast('Tratativa registrada!'); document.querySelector('.modal-overlay').remove(); renderChamados(); } else toast(r.erro||'Erro','error');
+  if(r.sucesso){ toast('Tratativa registrada!'); fecharModalSeguro(); renderChamados(); } else toast(r.erro||'Erro','error');
 }
 function modalDevolutiva(id){
   document.getElementById('modalContainer').innerHTML = `<div class="modal-overlay" onclick="if(event.target===this)this.remove()"><div class="modal"><h3><i data-lucide="reply"></i> Registrar Devolutiva</h3>
@@ -4867,7 +4936,7 @@ function modalDevolutiva(id){
 }
 async function salvarDevolutiva(id){
   const r = await apiPOST('/api/chamados/devolutiva', {...userPayload(), chamado_id:id, mensagem:document.getElementById('dvMsg').value, enviada_para:document.getElementById('dvPara').value});
-  if(r.sucesso){ toast('Devolutiva enviada!'); document.querySelector('.modal-overlay').remove(); renderChamados(); } else toast(r.erro||'Erro','error');
+  if(r.sucesso){ toast('Devolutiva enviada!'); fecharModalSeguro(); renderChamados(); } else toast(r.erro||'Erro','error');
 }
 function verChamado(id){ toast('Chamado #'+id+' — ver detalhes no painel.','info'); }
 // ===== CHAMADO SEM LOGIN (tela de acesso) =====
@@ -4895,7 +4964,7 @@ async function enviarChamadoSemLogin(){
     titulo, motivo, prioridade: document.getElementById('chSLPrioridade').value,
     aberto_por_nome: nome, contato, canal: 'sem_login'
   });
-  if(r.sucesso){ toast('Chamado '+r.protocolo+' aberto! Guarde o protocolo.'); document.querySelector('.modal-overlay').remove(); }
+  if(r.sucesso){ toast('Chamado '+r.protocolo+' aberto! Guarde o protocolo.'); fecharModalSeguro(); }
   else toast(r.erro || 'Erro ao abrir chamado', 'error');
 }
 // ===== PROTOCOLO DE ENTREGAS =====
@@ -4934,7 +5003,7 @@ function modalProtocolo(){
 }
 async function salvarProtocolo(){
   const r = await apiPOST('/api/protocolo-entregas/criar', {...userPayload(), destinatario:document.getElementById('ptDest').value, entregador:document.getElementById('ptEntreg').value, itens:document.getElementById('ptItens').value, valor:Number(document.getElementById('ptValor').value||0)});
-  if(r.sucesso){ toast('Protocolo '+r.protocolo+' gerado!'); document.querySelector('.modal-overlay').remove(); renderProtocoloEntregas(); } else toast(r.erro||'Erro','error');
+  if(r.sucesso){ toast('Protocolo '+r.protocolo+' gerado!'); fecharModalSeguro(); renderProtocoloEntregas(); } else toast(r.erro||'Erro','error');
 }
 async function confirmarEntrega(proto){
   const assinatura = prompt('Nome de quem recebeu (assinatura):');
@@ -5080,7 +5149,7 @@ function modalUnidade(id){
 }
 async function salvarUnidade(id){
   const r = await apiPOST('/api/unidades/salvar', {...userPayload(), id, nome:document.getElementById('unNome').value, tipo:document.getElementById('unTipo').value, cnpj:document.getElementById('unCnpj').value, responsavel:document.getElementById('unResp').value, endereco:document.getElementById('unEnd').value, cidade:document.getElementById('unCid').value, telefone:document.getElementById('unTel').value, nivel_permissao:Number(document.getElementById('unNivel').value)});
-  if(r.sucesso){ toast('Unidade salva!'); document.querySelector('.modal-overlay').remove(); renderUnidades(); } else toast(r.erro||'Erro','error');
+  if(r.sucesso){ toast('Unidade salva!'); fecharModalSeguro(); renderUnidades(); } else toast(r.erro||'Erro','error');
 }
 async function aumentarNivelUnidade(id, nivelAtual, nome){
   const proximo = Math.min(6, nivelAtual + 1);
@@ -6184,7 +6253,7 @@ function usuarioParaPersistir(usuario){
 }
 async function iniciarSessao(){
   try {
-    document.getElementById('loginScreen').classList.add('hidden');
+    var _ls = document.getElementById('loginScreen'); if(_ls) _ls.classList.add('hidden'); /* v8: login é separado (login.html); sem o guarda era TypeError no boot */
     const app=document.getElementById('app');
     if(app){ app.classList.remove('hidden'); app.classList.toggle('pdv-user-mode', isPdvUser()); }
   } catch(e){ console.log('Erro ao mostrar app', e); }
@@ -6501,8 +6570,8 @@ var state = {
   veiculos: [ {id:1, desc:"Fiat Strada — entregas", placa:"BRA2E19", km:48200, comb:"Flex", rev:"", ativo:true} ],
   abastecimentos: [],
   funcionarios: [
-    {id:1, nome:"Maria Souza", cargo:"Cozinheira", salario:2400, cpf:"", pis:"", adm:"2023-03-01", dep:1, vt:220, va:450, saude:89.90, banco:"Caixa · ag 1042 · cc 22110-3", faltas:0, extras:0},
-    {id:2, nome:"José Almeida", cargo:"Churrasqueiro", salario:3000, cpf:"", pis:"", adm:"2022-07-15", dep:0, vt:220, va:450, saude:0, banco:"Itaú · ag 0917 · cc 88412-0", faltas:0, extras:0}
+    {id:1, nome:"Maria Souza", cargo:"Cozinheira", salario:2400, cpf:"529.982.247-25", pis:"", adm:"2023-03-01", dep:1, vt:220, va:450, saude:89.90, banco:"Caixa · ag 1042 · cc 22110-3", faltas:0, extras:0},
+    {id:2, nome:"José Almeida", cargo:"Churrasqueiro", salario:3000, cpf:"111.444.777-35", pis:"", adm:"2022-07-15", dep:0, vt:220, va:450, saude:0, banco:"Itaú · ag 0917 · cc 88412-0", faltas:0, extras:0}
   ],
   folhas: [], lancamentos: [],
   juridico: [ {id:1, tipo:"Licença / alvará", titulo:"Alvará de funcionamento — renovação", parte:"Prefeitura", prazo:"", valor:0, status:"Em andamento"} ],
@@ -7663,26 +7732,44 @@ function listarFuncionariosLocal(){
     return {id:f.id, matricula:f.matricula||('LOCAL-'+f.id), nome:f.nome, cpf:f.cpf||'', pis:f.pis||'', titulo:f.titulo||'', cargo:f.cargo||'', unidade_id:1, unidade_nome:'Matriz', role:f.role||'operador', nivel_permissao:f.nivel||1, salario:f.salario||0, status:'ATIVO', jornada_diaria:8};
   });
 }
-function gravarCadastroLocal(colecao, dados){
+/* v8: mapeadores locais para as listas do dashboard — sem eles, com o
+   servidor fora do ar as telas de clientes, produtos e fornecedores
+   apareciam vazias ("Nenhum registro encontrado"). */
+function listarClientesLocal(){
+  return state.clientes.map(function(c){
+    return {id:c.id, nome:c.nome, cpf_cnpj:c.doc||'', telefone:c.tel||'', email:c.email||'', endereco:c.end||'', faturado:false, limite_credito:0, pontos_disponiveis:0, valor_total_gasto:0};
+  });
+}
+function listarFornecedoresLocal(){
+  return state.fornecedores.map(function(f){
+    return {id:f.id, nome:f.nome, cnpj:f.cnpj||'', categoria_fornecimento:f.cat||'', telefone:f.tel||'', email:f.email||'', status:'ATIVO'};
+  });
+}
+function listarProdutosLocal(){
+  return state.produtos.map(function(p){
+    return {id:p.id, sku:'LOCAL-'+p.id, nome:p.nome, categoria:p.cat||'', sabor:'', preco_venda:p.preco||0, preco_por_kg:'', custo:p.custo||0, estoque_minimo:p.min||0, producao_propria:false, imagem:'', status:'ATIVO'};
+  });
+}
+function gravarCadastroLocal(colecao, dados, opts){
   var telas = {funcionarios:'RH — Funcionários', clientes:'Clientes — CRM', fornecedores:'Financeiro', produtos:'Estoque — WMS'};
   var descTipos = {funcionarios:'criar-funcionario', clientes:'criar-cliente', fornecedores:'criar-fornecedor', produtos:'criar-produto'};
   /* 1) validação antes de pedir a senha — sem CPF válido não grava. */
   if(colecao==='funcionarios'){
     var v = validarCPF(dados.cpf||'');
     if(!v.ok){ toast(v.motivo); return Promise.resolve(false); }
-    var dup = state.funcionarios.find(function(f){ return soDigitos(f.cpf||'')===v.digitos && f.id!==dados.id && !(dados.matricula && f.matricula===dados.matricula); });
+    var dup = state.funcionarios.find(function(f){ return soDigitos(f.cpf||'')===v.digitos && f.id!==dados.id && !(f._srvId && f._srvId===dados.id) && !(dados.matricula && f.matricula===dados.matricula); });
     if(dup){ toast('CPF já cadastrado para '+dup.nome+' — não foi gravado.'); return Promise.resolve(false); }
   }
   if(colecao==='clientes' && dados.doc){
     var vc = validarDocumentoPessoa(dados.doc);
     if(!vc.ok){ toast(vc.motivo); return Promise.resolve(false); }
-    var dupc = state.clientes.find(function(c){ return soDigitos(c.doc||'')===vc.digitos && c.id!==dados.id; });
+    var dupc = state.clientes.find(function(c){ return soDigitos(c.doc||'')===vc.digitos && c.id!==dados.id && !(c._srvId && c._srvId===dados.id); });
     if(dupc){ toast('Este CPF/CNPJ já está cadastrado para '+dupc.nome+' — não foi gravado.'); return Promise.resolve(false); }
   }
   if(colecao==='fornecedores' && dados.cnpj){
     var vf = validarDocumentoPessoa(dados.cnpj);
     if(!vf.ok){ toast(vf.motivo); return Promise.resolve(false); }
-    var dupf = state.fornecedores.find(function(f){ return soDigitos(f.cnpj||'')===vf.digitos && f.id!==dados.id; });
+    var dupf = state.fornecedores.find(function(f){ return soDigitos(f.cnpj||'')===vf.digitos && f.id!==dados.id && !(f._srvId && f._srvId===dados.id); });
     if(dupf){ toast('Este CNPJ/CPF já está cadastrado para '+dupf.nome+' — não foi gravado.'); return Promise.resolve(false); }
   }
   var campos = {};
@@ -7692,7 +7779,7 @@ function gravarCadastroLocal(colecao, dados){
   if(colecao==='produtos') campos = {prNome:dados.nome||'', prCat:dados.cat||'', prUn:dados.un||'un', prCusto:dados.custo||0, prPreco:dados.preco||0, prEnd:dados.end||'', prMin:dados.min||0, local_prQtd:dados.qtd||0};
   var nomeAcao = (dados.id?'Editar ':'Cadastrar ')+(colecao==='funcionarios'?'funcionário':colecao==='clientes'?'cliente':colecao==='fornecedores'?'fornecedor':'produto');
   /* 2) senha + auditoria + dupla autorização (regras da v6, via comSenha). */
-  return comSenha({acao:nomeAcao, tela:telas[colecao], restrita:(colecao!=='produtos'), registro:dados.nome||'', desc:{tipo:descTipos[colecao], dados:{campos:campos}}}, function(){
+  return comSenha({acao:nomeAcao, tela:telas[colecao], restrita:(colecao!=='produtos'), registro:dados.nome||'', senhaJaConfirmada:!!(opts && opts.senhaJaConfirmada), desc:{tipo:descTipos[colecao], dados:{campos:campos}}}, function(){
     if(colecao==='funcionarios'){
       var ex = null;
       if(dados.id) ex = state.funcionarios.find(function(x){ return x.id===dados.id || (x._srvId && x._srvId===dados.id); });
@@ -7706,19 +7793,30 @@ function gravarCadastroLocal(colecao, dados){
       return true;
     }
     if(colecao==='clientes'){
-      var exc = dados.doc ? state.clientes.find(function(x){ return soDigitos(x.doc||'')===soDigitos(dados.doc); }) : (dados.id ? state.clientes.find(function(x){ return x.id===dados.id; }) : null);
+      /* v8: casa pelo ID primeiro — antes casava só pelo documento e, ao
+         trocar o CPF/CNPJ na edição, criava um registro duplicado. */
+      var exc = null;
+      if(dados.id) exc = state.clientes.find(function(x){ return x.id===dados.id || (x._srvId && x._srvId===dados.id); });
+      if(!exc && dados.doc) exc = state.clientes.find(function(x){ return soDigitos(x.doc||'')===soDigitos(dados.doc); });
       var nc = {nome:dados.nome||'', doc:dados.doc||'', tel:dados.tel||'', email:dados.email||'', aniv:dados.aniv||'', obs:dados.obs||''};
       if(exc){ Object.assign(exc, nc); } else { state.clientes.push(Object.assign({id:++seq.cli}, nc)); }
       renderAll(); return true;
     }
     if(colecao==='fornecedores'){
-      var exfo = dados.cnpj ? state.fornecedores.find(function(x){ return soDigitos(x.cnpj||'')===soDigitos(dados.cnpj); }) : (dados.id ? state.fornecedores.find(function(x){ return x.id===dados.id; }) : null);
+      /* v8: casa pelo ID primeiro (mesmo motivo dos clientes). */
+      var exfo = null;
+      if(dados.id) exfo = state.fornecedores.find(function(x){ return x.id===dados.id || (x._srvId && x._srvId===dados.id); });
+      if(!exfo && dados.cnpj) exfo = state.fornecedores.find(function(x){ return soDigitos(x.cnpj||'')===soDigitos(dados.cnpj); });
       var nfo = {nome:dados.nome||'', cnpj:dados.cnpj||'', tel:dados.tel||'', cat:dados.cat||'', prazo:+dados.prazo||0};
       if(exfo){ Object.assign(exfo, nfo); } else { state.fornecedores.push(Object.assign({id:++seq.forn}, nfo)); }
       renderAll(); return true;
     }
     if(colecao==='produtos'){
-      var exp = state.produtos.find(function(x){ return String(x.nome||'').toLowerCase()===(String(dados.nome||'').toLowerCase()); });
+      /* v8: casa pelo ID primeiro — antes casava só pelo nome e, ao
+         renomear o produto na edição, criava um duplicado. */
+      var exp = null;
+      if(dados.id) exp = state.produtos.find(function(x){ return x.id===dados.id || (x._srvId && x._srvId===dados.id); });
+      if(!exp) exp = state.produtos.find(function(x){ return String(x.nome||'').toLowerCase()===(String(dados.nome||'').toLowerCase()); });
       var np = {nome:dados.nome||'', cat:dados.cat||'', un:dados.un||'un', custo:+dados.custo||0, preco:+dados.preco||0, end:dados.end||''};
       if(exp){ Object.assign(exp, np); } else { state.produtos.push(Object.assign({id:++seq.prod, qtd:+dados.qtd||0, min:+dados.min||0}, np)); }
       renderAll(); return true;
@@ -7726,7 +7824,7 @@ function gravarCadastroLocal(colecao, dados){
     return false;
   });
 }
-function arquivarLocal(colecao, id){
+function arquivarLocal(colecao, id, opts){
   var mapa = {funcionarios:'funcionarios', clientes:'clientes', fornecedores:'fornecedores', produtos:'produtos', eventos:'eventos'};
   var arr = mapa[colecao];
   if(!arr || !state[arr]){ toast('Sem servidor não há como arquivar este cadastro — ligue o servidor.'); return Promise.resolve(false); }
@@ -7734,7 +7832,7 @@ function arquivarLocal(colecao, id){
   var descTipos = {funcionarios:'excluir-funcionario', clientes:'excluir-cliente', fornecedores:'excluir-fornecedor', produtos:'excluir-produto', eventos:'excluir-evento'};
   var alvo = state[arr].find(function(x){ return x.id===id || x._srvId===id; });
   var idLocal = alvo ? alvo.id : id;
-  return comSenha({acao:'Arquivar '+nomes[colecao], tela:'Cadastros', restrita:true, registro:(alvo&&alvo.nome)||('ID '+id), desc:{tipo:descTipos[colecao], id:idLocal}}, function(){
+  return comSenha({acao:'Arquivar '+nomes[colecao], tela:'Cadastros', restrita:true, registro:(alvo&&alvo.nome)||('ID '+id), senhaJaConfirmada:!!(opts && opts.senhaJaConfirmada), desc:{tipo:descTipos[colecao], id:idLocal}}, function(){
     state[arr] = state[arr].filter(function(x){ return x.id!==idLocal; });
     renderAll();
     return true;
@@ -8020,7 +8118,7 @@ function ehGerencial(u){ u = u||usuarioLocal(); return ['admin','adm','administr
 function ehAdmin(u){ u = u||usuarioLocal(); return ['admin','adm','administrador','administrador geral'].indexOf(u.role)!==-1 || u.nivel>=6; }
 function agoraBR(){ var d=new Date(); return d.toLocaleString('pt-BR'); }
 function baseServidor(){ try{ if(typeof API_BASE!=='undefined' && API_BASE) return API_BASE; }catch(e){} try{ if(window.__assadosLocal && window.__assadosLocal.state && window.__assadosLocal.state.servidor && window.__assadosLocal.state.servidor.url) return window.__assadosLocal.state.servidor.url; }catch(e){} return ''; }
-function servidorLigado(){ try{ if(typeof window.conexaoServidorLigada==='function') return window.conexaoServidorLigada(); }catch(e){} try{ return localStorage.getItem('assados_conexao_servidor')!=='0'; }catch(e){ return false; } }
+function servidorLigado(){ try{ if(typeof window.conexaoServidorLigada==='function') return window.conexaoServidorLigada(); }catch(e){} try{ return localStorage.getItem('assados_conexao_servidor')==='1'; }catch(e){ return false; } }
 function pedirSenhaLocal(titulo, resumo){
   return new Promise(function(resolve){
     var overlay = document.createElement('div');
@@ -8086,6 +8184,15 @@ function comSenha(meta, fn){
   return (async function(){
     var u = usuarioLocal();
     var restrita = !!meta.restrita;
+    /* v8: senha já confirmada pelo chamador (ex.: o modal do dashboard
+       antes de o servidor falhar) — não pede de novo, mas a trava de
+       nível continua valendo: ação restrita de não-gerencial cai no
+       fluxo normal de pedido de autorização. */
+    if(meta.senhaJaConfirmada && !(restrita && !ehGerencial(u))){
+      var okJa = await fn();
+      if(okJa !== false) registrarAuditoria(meta.acao, meta.tela, meta.registro||'', meta.resumo||'');
+      return true;
+    }
     if(restrita && !ehGerencial(u)){
       var s1 = await pedirSenhaLocal(meta.acao, meta.resumo);
       if(!s1){ toast('Operação cancelada — nada foi gravado.'); registrarAuditoria('gravacao negada (sem senha)', meta.tela, meta.registro||'', meta.acao); return false; }
@@ -8624,7 +8731,7 @@ window.__assadosLocal = {
   importarBackup: importarBackup, testarServidor: testarServidor,
   baixarDoServidor: baixarDoServidor, enviarVendasServidor: enviarVendasServidor,
   usuarioLocal: usuarioLocal, ehGerencial: ehGerencial, ehAdmin: ehAdmin, registrarAuditoria: registrarAuditoria, pedirSenhaLocal: pedirSenhaLocal, comSenha: comSenha, executarAcaoAutorizada: executarAcaoAutorizada, solicitarAutorizacao: solicitarAutorizacao, aprovarAutorizacao: aprovarAutorizacao, recusarAutorizacao: recusarAutorizacao, renderAuditoriaLocal: renderAuditoriaLocal, renderMeeting: renderMeeting, criarMeeting: criarMeeting, enviarMensagemMeeting: enviarMensagemMeeting, enviarDM: enviarDM, presencaTela: presencaTela, registrarPresencaAtual: registrarPresencaAtual, aplicarRestricoesVisuais: aplicarRestricoesVisuais, renderDockLista: renderDockLista, estornarVenda: estornarVenda, pagarFolhaPorId: pagarFolhaPorId,
-  validarCPF: validarCPF, cpfDuplicadoFuncionario: cpfDuplicadoFuncionario, validarDocumentoPessoa: validarDocumentoPessoa, gravarCadastroLocal: gravarCadastroLocal, arquivarLocal: arquivarLocal, listarFuncionariosLocal: listarFuncionariosLocal, persistirLocal: persistirLocal, carregarLocal: carregarLocal, criarPerfilAcesso: criarPerfilAcesso, perguntarPerfilAcesso: perguntarPerfilAcesso, listarUsuariosLocal: listarUsuariosLocal, alterarNivelUsuarioLocal: alterarNivelUsuarioLocal
+  validarCPF: validarCPF, cpfDuplicadoFuncionario: cpfDuplicadoFuncionario, validarDocumentoPessoa: validarDocumentoPessoa, gravarCadastroLocal: gravarCadastroLocal, arquivarLocal: arquivarLocal, listarFuncionariosLocal: listarFuncionariosLocal, listarClientesLocal: listarClientesLocal, listarFornecedoresLocal: listarFornecedoresLocal, listarProdutosLocal: listarProdutosLocal, persistirLocal: persistirLocal, carregarLocal: carregarLocal, criarPerfilAcesso: criarPerfilAcesso, perguntarPerfilAcesso: perguntarPerfilAcesso, listarUsuariosLocal: listarUsuariosLocal, alterarNivelUsuarioLocal: alterarNivelUsuarioLocal
 };
 window.delPostit = delPostit; /* onclick gerado por renderPostits */
 
