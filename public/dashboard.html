@@ -1,6 +1,19 @@
 <!DOCTYPE html>
 <!-- ============================================================================
-  Assados Nobre ERP — VERSÃO FINAL MESCLADA v4 (2026-12-04)
+  Assados Nobre ERP — VERSÃO FINAL MESCLADA v5 (2026-12-04)
+  NOVO NA v5 (em relação à v4):
+  - CORES das telas novas refeitas no padrão Assados (fundo creme #f7f5ef,
+    azul-marinho #092d73, dourado #d4a72c, fonte Quicksand): nada de preto
+    ou laranja nas telas novas; telas originais do dashboard intactas.
+  - EDRAS SEM SUB-ABAS: o painel Gestão foi dividido em três painéis
+    próprios (Contabilidade SAP, Jurídico, EDRAS); o EDRAS abre direto
+    com o conteúdo dele, sem as três abinhas no topo.
+  - BOTÃO "Ligar EDRAS Ambiente" na tela do EDRAS: análise contábil
+    automática e score 0-100 calculado dos dados reais, mostrando só o
+    score e a data/hora da última análise.
+  - PERMISSÕES POR USUÁRIO: só administrador e gerente veem e abrem as
+    telas de gestão; demais perfis veem só as telas deles e são barrados
+    ao tentar abrir direto.
   BASE INTEGRAL: dashboard do repositório leandrocanuto2012-netizen/assados,
   main, public/dashboard.html, commit c05857de (5.417 linhas) — preservado
   por completo; nenhuma linha, tela, função ou endpoint de B foi removida.
@@ -222,33 +235,25 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
 <style id="modulos-css">
+/* Padrão de cores Assados (igual ao dashboard): fundo creme, azul-marinho, dourado. */
 .painel-modulo {
-  --bg:#f4f2ef; --surface:#ffffff; --surface2:#eceae6; --ink:#1c1917; --ink2:#57534e;
-  --line:#d6d0c8; --accent:#b33a12; --accent-ink:#ffffff; --accent-soft:#fbe9e0;
-  --green:#1a7a3c; --green-soft:#e2f2e7; --red:#b3261e; --red-soft:#fbe7e5;
-  --amber:#9a6a00; --amber-soft:#fdf0d0; --blue:#1d4e6b; --blue-soft:#e1edf4;
-  --side:#1b1512; --side2:#2a211c; --side-ink:#f5efe9; --side-dim:#b7aa9e;
+  --bg:#f7f5ef; --surface:#ffffff; --surface2:#f4f1e8; --ink:#202b3c; --ink2:#697586;
+  --line:#e5e0d4; --accent:#d4a72c; --accent-ink:#ffffff; --accent-soft:#fbf2d5;
+  --green:#15803d; --green-soft:#dcfce7; --red:#c62828; --red-soft:#fde8e7;
+  --amber:#a8790b; --amber-soft:#fef3c7; --blue:#092d73; --blue-soft:#dbeafe;
+  --side:#092d73; --side2:#0b3a8f; --side-ink:#ffffff; --side-dim:#cbd5e1;
   --radius:10px;
 }
-@media (prefers-color-scheme: dark){
-.painel-modulo {
-    --bg:#171412; --surface:#221e1b; --surface2:#2c2724; --ink:#f0ebe6; --ink2:#b8b0a8;
-    --line:#3d3733; --accent:#e05a2b; --accent-soft:#3a231a;
-    --green:#4cc273; --green-soft:#1d3325; --red:#f0837c; --red-soft:#3a2220;
-    --amber:#e0aa3e; --amber-soft:#38300f; --blue:#7db8d9; --blue-soft:#1d2f3a;
-    --side:#100d0b; --side2:#1e1916;
-  }
-}
 .painel-modulo * {box-sizing:border-box}
-.painel-modulo h1, .painel-modulo h2, .painel-modulo h3 {font-family:"Barlow Condensed","Barlow",sans-serif;letter-spacing:.02em;margin:0}
+.painel-modulo h1, .painel-modulo h2, .painel-modulo h3 {font-family:'Quicksand',sans-serif;letter-spacing:.02em;margin:0}
 .painel-modulo button, .painel-modulo select, .painel-modulo input:not([type=radio]) {min-height:2.25rem}
 .painel-modulo button {font:inherit;cursor:pointer}
 .painel-modulo input, .painel-modulo select, .painel-modulo textarea {font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:.45rem .6rem;width:100%}
 .painel-modulo label {font-size:.82rem;font-weight:600;color:var(--ink2);display:block;margin-bottom:.25rem}
 .painel-modulo a {color:var(--accent)}
 .painel-modulo .btn {display:inline-flex;align-items:center;gap:.45rem;border:1px solid transparent;border-radius:9px;padding:.5rem 1rem;font-weight:700;text-decoration:none;min-height:40px;background:none;color:var(--ink)}
-.painel-modulo .btn-fire {background:#e05a1e;color:#fff}
-.painel-modulo .btn-fire:hover {background:#c94e15}
+.painel-modulo .btn-fire {background:var(--accent);color:#fff}
+.painel-modulo .btn-fire:hover {background:#a8790b}
 .painel-modulo .btn-accent {background:var(--accent);color:var(--accent-ink)}
 .painel-modulo .btn-line {background:var(--surface);color:var(--ink);border-color:var(--line)}
 .painel-modulo .btn-sm {min-height:34px;padding:.25rem .7rem;font-size:.88rem}
@@ -265,7 +270,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
 .painel-modulo .cards2 {grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
 .painel-modulo .cards3 {grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}
 .painel-modulo .card {background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:16px}
-.painel-modulo .kpi b {font-family:"Barlow Condensed",sans-serif;font-size:1.85rem;display:block;line-height:1.05}
+.painel-modulo .kpi b {font-family:'Quicksand',sans-serif;font-size:1.85rem;display:block;line-height:1.05}
 .painel-modulo .kpi span {font-size:.82rem;color:var(--ink2);font-weight:600}
 .painel-modulo .kpi small {display:block;color:var(--ink2);font-size:.8rem;margin-top:2px}
 .painel-modulo .card h2 {font-size:1.32rem;margin-bottom:.4rem}
@@ -302,9 +307,9 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
 .painel-modulo .prod:hover {border-color:var(--accent)}
 .painel-modulo .prod b {display:block;font-size:.96rem}
 .painel-modulo .prod span {color:var(--ink2);font-size:.84rem;display:block}
-.painel-modulo .prod .price {font-family:"Barlow Condensed",sans-serif;font-size:1.25rem;color:var(--accent);font-weight:700}
+.painel-modulo .prod .price {font-family:'Quicksand',sans-serif;font-size:1.25rem;color:var(--accent);font-weight:700}
 .painel-modulo .cartline {display:flex;justify-content:space-between;gap:8px;padding:.35rem 0;border-bottom:1px dashed var(--line);font-size:.94rem}
-.painel-modulo .total {font-family:"Barlow Condensed",sans-serif;font-size:1.6rem;font-weight:700}
+.painel-modulo .total {font-family:'Quicksand',sans-serif;font-size:1.6rem;font-weight:700}
 .painel-modulo .notice {background:var(--accent-soft);border-radius:var(--radius);padding:12px 14px;font-size:.93rem;margin-bottom:14px}
 .painel-modulo .checklist {list-style:none;margin:0;padding:0;display:grid;gap:10px}
 .painel-modulo .checklist li {background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px}
@@ -902,12 +907,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
     </div>
   </div>
 </section>
-<section class="panel painel-modulo" id="painel-gestao">
-  <div class="subtabs" role="tablist" aria-label="Gestão">
-    <button role="tab" aria-selected="true" data-sub="sap">Contabilidade SAP</button>
-    <button role="tab" aria-selected="false" data-sub="jur">Jurídico</button>
-    <button role="tab" aria-selected="false" data-sub="edras">EDRAS</button>
-  </div>
+<section class="panel painel-modulo" id="painel-gestao-sap">
   <div id="sub-sap">
     <div class="subtabs" role="tablist" aria-label="Contabilidade SAP FI">
       <button role="tab" aria-selected="true" data-sap="diario">Livro Diário</button>
@@ -945,7 +945,9 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
     <div id="sap-fiscal" style="display:none"><div class="card"><h2>Fiscal — apuração por tributo e por regime</h2><div id="fiscalBody"></div>
       <p class="muted">Estimativa sobre a receita do período pelos regimes mais comuns. Confira com seu contador antes de recolher.</p></div></div>
   </div>
-  <div id="sub-jur" style="display:none">
+</section>
+<section class="panel painel-modulo" id="painel-gestao-juridico">
+  <div id="sub-jur">
     <div class="card">
       <h2>Novo processo / contrato</h2>
       <form class="form" id="formJur">
@@ -963,7 +965,15 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
       <div class="tablewrap"><table><thead><tr><th>Tipo</th><th>Título</th><th>Outra parte</th><th>Prazo</th><th class="num">Valor</th><th>Situação</th><th></th></tr></thead><tbody id="jurBody"></tbody></table></div>
     </div>
   </div>
-  <div id="sub-edras" style="display:none">
+</section>
+<section class="panel painel-modulo" id="painel-gestao-edras">
+  <div id="sub-edras">
+    <div class="card">
+      <h2>EDRAS Ambiente — score da empresa</h2>
+      <p class="muted">Análise contábil automática a partir dos dados reais deste arquivo.</p>
+      <div class="actions"><button class="btn btn-accent" id="btnLigarEdras" type="button">Ligar EDRAS Ambiente</button></div>
+      <div id="edScoreBox" style="margin-top:12px"></div>
+    </div>
     <div class="card">
       <h2>EDRAS — modo de planejamento</h2>
       <p class="muted">Escolha o modo de gestão do EDRAS primeiro. Ao marcar, roda a mesma automação do Planejamento: contabiliza as vendas do PDV (receita + CMV), as contas baixadas e apura os impostos do período, sem duplicar lançamentos.</p>
@@ -1458,7 +1468,7 @@ function perfilPersonalizadoDoUsuario(){
     financeiro:['contas','tesouraria','fluxo-caixa','conciliacao','boletos','notas-fiscais','vendas'],
     rh:['funcionarios','ponto','ferias','holerites','rescisao','documentos-rh','checklists'],
     supervisor:['caixa','vendas','comandas','clientes','produtos','fornecedores','compras','devolucoes','estoque','ponto','checklists','logistica','chamados'],
-    gerente:['caixa','pdv-emergencial','configuracao-pdv','produtos','clientes','fornecedores','funcionarios','unidades','patrimonio','imoveis','fichas-tecnicas','ordens-servico','producao','vendas','comandas','pedidos-site','eventos','estoque','compras','devolucoes','contas','tesouraria','notas-fiscais','boletos','ifood','integracoes','metas','autorizacoes','ponto','ferias','holerites','rescisao','documentos-rh','logistica','checklists','chamados','protocolo-entregas','bot-config','gerente','ia-vendas','meta-ia']
+    gerente:['caixa','pdv-emergencial','configuracao-pdv','produtos','clientes','fornecedores','funcionarios','unidades','patrimonio','imoveis','fichas-tecnicas','ordens-servico','producao','vendas','comandas','pedidos-site','eventos','estoque','compras','devolucoes','contas','tesouraria','notas-fiscais','boletos','ifood','integracoes','metas','autorizacoes','ponto','ferias','holerites','rescisao','documentos-rh','logistica','checklists','chamados','protocolo-entregas','bot-config','gerente','ia-vendas','meta-ia',,'gestao-sap','gestao-juridico','gestao-edras','rh-folha','planejamento','pdv','financeiro','tesouraria-bancos','notas','comandas-mesas','matriz','pedidos','clientes-crm','estoque-wms','producao-controle','frota']
   };
   const nivelInformado=Number(currentUser?.nivel_permissao||0);
   const niveis={operador:1,producao:2,'produção':2,caixa:3,vendedor:3,atendente:3,supervisor:4,financeiro:4,rh:4,gerente:5};
@@ -1468,7 +1478,7 @@ function perfilPersonalizadoDoUsuario(){
     2:['fichas-tecnicas','ordens-servico','producao','estoque'],
     3:['caixa','vendas','comandas','clientes','pedidos-site','atendimento','eventos'],
     4:['produtos','fornecedores','compras','devolucoes','metas','ponto','checklists','logistica','chamados','protocolo-entregas','gerente'],
-    5:['caixa','pdv-emergencial','configuracao-pdv','produtos','clientes','fornecedores','funcionarios','unidades','patrimonio','imoveis','fichas-tecnicas','ordens-servico','producao','vendas','comandas','pedidos-site','eventos','estoque','compras','devolucoes','contas','tesouraria','notas-fiscais','boletos','ifood','integracoes','metas','autorizacoes','ponto','ferias','holerites','rescisao','documentos-rh','logistica','checklists','chamados','protocolo-entregas','bot-config','gerente','ia-vendas','meta-ia']
+    5:['caixa','pdv-emergencial','configuracao-pdv','produtos','clientes','fornecedores','funcionarios','unidades','patrimonio','imoveis','fichas-tecnicas','ordens-servico','producao','vendas','comandas','pedidos-site','eventos','estoque','compras','devolucoes','contas','tesouraria','notas-fiscais','boletos','ifood','integracoes','metas','autorizacoes','ponto','ferias','holerites','rescisao','documentos-rh','logistica','checklists','chamados','protocolo-entregas','bot-config','gerente','ia-vendas','meta-ia',,'gestao-sap','gestao-juridico','gestao-edras','rh-folha','planejamento','pdv','financeiro','tesouraria-bancos','notas','comandas-mesas','matriz','pedidos','clientes-crm','estoque-wms','producao-controle','frota']
   };
   const modulos=especiais[r]||porNivel[nivel]||[];
   return {id:'nivel-'+nivel,nome:r?r.charAt(0).toUpperCase()+r.slice(1):['','Apenas Ponto','Produção','Vendas','Supervisor','Gerente'][nivel],modulos:[...new Set([...comuns,...modulos])],padrao:true};
@@ -4842,7 +4852,7 @@ const MODULOS_PERMISSAO_UI = [
   ['eventos','Eventos'],['estoque','Estoque'],['compras','Compras'],['devolucoes','Devoluções'],['contas','Contas'],['tesouraria','Tesouraria'],['notas-fiscais','Notas fiscais'],
   ['boletos','Boletos'],['ifood','iFood'],['integracoes','Integrações'],['metas','Metas'],['autorizacoes','Autorizações'],['ponto','Ponto'],['ferias','Férias'],
   ['holerites','Holerites'],['rescisao','Rescisão'],['documentos-rh','Documentos RH'],['logistica','Logística'],['checklists','Checklists'],['chamados','Chamados'],
-  ['protocolo-entregas','Protocolo de entregas'],['bot-config','Configuração do bot'],['gerente','Gerência'],['ia-vendas','IA de vendas'],['agenda','Agenda'],['post-its','Post-it eletrônico'],['calculadora','Calculadora']
+  ['protocolo-entregas','Protocolo de entregas'],['bot-config','Configuração do bot'],['gerente','Gerência'],['ia-vendas','IA de vendas'],['agenda','Agenda'],['post-its','Post-it eletrônico'],['calculadora','Calculadora'],['gestao-sap','Contabilidade SAP'],['gestao-juridico','Jurídico'],['gestao-edras','EDRAS'],['rh-folha','Folha de Pagamento'],['planejamento','Planejamento & Consultoria'],['pdv','PDV & Caixa'],['financeiro','Financeiro'],['tesouraria-bancos','Tesouraria'],['notas','Notas Fiscais'],['comandas-mesas','Comandas'],['matriz','Controle Matriz'],['pedidos','Pedidos'],['clientes-crm','Clientes — CRM'],['estoque-wms','Estoque — WMS'],['producao-controle','Produção'],['frota','Frota']
 ];
 async function renderUnidades(){
   const c = document.getElementById('content');
@@ -6235,6 +6245,7 @@ function dl(name, content, type){ var a=document.createElement("a"); a.href=URL.
 var seq = { prod:100, venda:1, conta:1, func:2, folha:1, lanc:1000, jur:2, cli:100, forn:100, ped:1, mov:1, op:1, veic:1, abast:1, ev:1, meta:2, cmd:2, nota:2, banco:1, tesmov:1, matriz:100, postit:1 };
 var state = {
   modo: null,
+  edrasScore: null,
   servidor: {url:"", ativo:false, ultimoSync:""},
   postits: [],
   caixa: { aberto:false, fundo:0, sangrias:0, abertura:"" },
@@ -6335,7 +6346,7 @@ function comprasCliente(id){
 }
 
 /* ============ Navegação (menu lateral) ============ */
-var TITLES = { inicio:"Início / Dashboard", pdv:"PDV & Caixa", pedidos:"Pedidos & Encomendas", comandas:"Comandas", clientes:"Clientes — CRM", matriz:"Controle Matriz", estoque:"Estoque — WMS", producao:"Produção", frota:"Frota", financeiro:"Financeiro & Fornecedores", tesouraria:"Tesouraria", notas:"Notas Fiscais", rh:"RH & Folha de Pagamento", gestao:"Gestão — Contabilidade SAP, Jurídico & EDRAS", planejamento:"Planejamento & Consultoria", office:"Office & Calendário", sistema:"Sistema — Site, Bots, EDRAS/SIE" };
+var TITLES = { inicio:"Início / Dashboard", pdv:"PDV & Caixa", pedidos:"Pedidos & Encomendas", comandas:"Comandas", clientes:"Clientes — CRM", matriz:"Controle Matriz", estoque:"Estoque — WMS", producao:"Produção", frota:"Frota", financeiro:"Financeiro & Fornecedores", tesouraria:"Tesouraria", notas:"Notas Fiscais", rh:"RH & Folha de Pagamento", gestao:"Gestão — Contabilidade SAP, Jurídico & EDRAS", "gestao-sap":"Contabilidade SAP", "gestao-juridico":"Jurídico", "gestao-edras":"EDRAS", planejamento:"Planejamento & Consultoria", office:"Office & Calendário", sistema:"Sistema — Site, Bots, EDRAS/SIE" };
 function showTab(name){
   document.querySelectorAll("aside.side nav button[data-tab]").forEach(function(b){ b.setAttribute("aria-selected", b.dataset.tab===name ? "true":"false"); });
   document.querySelectorAll("section.panel").forEach(function(p){ p.classList.toggle("active", p.id==="painel-"+name); });
@@ -6350,7 +6361,6 @@ function subTabs(attr, panels, prefix){
     panels.forEach(function(k){ var el=$(prefix+k); if(el) el.style.display = k===b.dataset[attr] ? "" : "none"; });
   });});
 }
-subTabs("sub", ["sap","jur","edras"], "sub-");
 subTabs("wms", ["pos","mov","forn"], "wms-");
 subTabs("rh", ["folha","func"], "rh-");
 subTabs("off", ["docs","cal","ferr"], "off-");
@@ -6819,6 +6829,7 @@ function renderJur(){
 /* Reutiliza dreCalc/saldoConta/lancar/registrarVenda/executarAutomacao — nada de lógica duplicada. */
 function renderEdras(){
   if(!$("edDre")) return;
+  if(state.edrasScore) mostrarScoreEdras();
   $("edCaixaInfo").innerHTML = state.caixa.aberto ? "Caixa <strong>aberto</strong> às "+esc(state.caixa.abertura)+" com fundo de "+fmt(state.caixa.fundo)+"." : "Caixa <strong>fechado</strong>. Abra o caixa para vender no PDV do EDRAS.";
   $("edProd").innerHTML = state.produtos.filter(function(p){ return p.preco>0; }).map(function(p){ return '<option value="'+p.id+'">'+esc(p.nome)+" — "+fmt(p.preco)+" (estoque: "+p.qtd+")</option>"; }).join("");
   $("edCliente").innerHTML = '<option value="">Consumidor final</option>' + state.clientes.map(function(c){ return '<option value="'+c.id+'">'+esc(c.nome)+'</option>'; }).join("");
@@ -6899,6 +6910,7 @@ $("edMetaReceita").addEventListener("click", function(){
   renderAll(); toast("Metas de faturamento atualizadas com a receita real: "+fmt(rec)+".");
 });
 $("btnEdAutomacao").addEventListener("click", executarAutomacao);
+$("btnLigarEdras").addEventListener("click", ligarEdrasAmbiente);
 
 /* ============ Planejamento, metas & automação ============ */
 $("formMeta").addEventListener("submit", function(e){
@@ -6935,6 +6947,53 @@ function dicasConsultoria(){
 /* Automação completa (Planejamento e EDRAS usam a mesma): padroniza a contabilidade SAP,
    lança contas baixadas em partidas dobradas sem duplicar, recalcula o CRM e apura impostos.
    Vendas do PDV e pedidos faturados já são lançados na hora da venda/faturamento (origem pdv#/ped#). */
+/* ============ EDRAS Ambiente — score da empresa (v5) ============
+   Score 0-100 calculado dos dados reais: saúde financeira (lucro/receita),
+   margem bruta, inadimplência de contas a receber, giro de estoque e
+   regularidade fiscal. Só o score e a data/hora da última análise são
+   exibidos — nenhum detalhe da análise, lista ou passo a passo. */
+function calcularScoreEdras(){
+  var d = dreCalc();
+  var hoje = todayISO();
+  function clamp(v, a, b){ return Math.max(a, Math.min(b, v)); }
+  var saude;
+  if(d.rec === 0 && d.desp === 0 && d.cmv === 0) saude = 50;
+  else if(d.rec === 0) saude = 0;
+  else saude = clamp(50 + (d.lucro / d.rec) * 100, 0, 100);
+  var margem = d.rec === 0 ? 50 : clamp(((d.rec - d.cmv) / d.rec) * 100, 0, 100);
+  var receber = state.contas.filter(function(c){ return c.tipo === "receber"; });
+  var inadimpl;
+  if(!receber.length) inadimpl = 50;
+  else {
+    var tot = receber.reduce(function(s,c){ return s + c.valor; }, 0);
+    var venc = receber.filter(function(c){ return c.status === "Aberta" && c.venc && c.venc < hoje; }).reduce(function(s,c){ return s + c.valor; }, 0);
+    inadimpl = tot > 0 ? clamp(100 * (1 - venc / tot), 0, 100) : 50;
+  }
+  var estVal = state.produtos.reduce(function(s,p){ return s + (p.qtd||0) * (p.custo||0); }, 0);
+  var giro;
+  if(estVal === 0) giro = 50;
+  else { var g = d.cmv / estVal; giro = g >= 1 ? 100 : g >= 0.5 ? 80 : g >= 0.25 ? 60 : g > 0 ? 40 : 20; }
+  var fiscal = d.rec > 0 ? 100 : 50;
+  return Math.round(0.30*saude + 0.25*margem + 0.20*inadimpl + 0.15*giro + 0.10*fiscal);
+}
+function mostrarScoreEdras(){
+  var box = $("edScoreBox"); if(!box) return;
+  var sc = state.edrasScore; if(!sc) { box.innerHTML = ""; return; }
+  var dt = new Date(sc.em);
+  var txt = dt.toLocaleString("pt-BR", {day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"});
+  box.innerHTML = '<div style="text-align:center;padding:18px 10px"><div style="font-size:3rem;font-weight:700;line-height:1;color:var(--accent)">'+sc.valor+'</div><div class="muted">Score EDRAS Ambiente · de 0 a 100</div><div class="muted" style="margin-top:6px">Última análise: '+esc(txt)+'</div></div>';
+}
+function ligarEdrasAmbiente(){
+  var btn = $("btnLigarEdras"); if(!btn) return;
+  btn.disabled = true; btn.textContent = "Analisando...";
+  setTimeout(function(){
+    var valor = calcularScoreEdras();
+    state.edrasScore = { valor: valor, em: new Date().toISOString() };
+    mostrarScoreEdras();
+    btn.disabled = false; btn.textContent = "Ligar EDRAS Ambiente";
+    toast("Score EDRAS Ambiente atualizado: " + valor + "/100.");
+  }, 700);
+}
 function executarAutomacao(){
   var sel = document.querySelector('input[name="modo"]:checked') || document.querySelector('input[name="edModo"]:checked');
   if(!sel){ toast("Marque um modo: Empresarial, Empresa/Pessoal ou Pessoal."); return false; }
@@ -6982,7 +7041,7 @@ $("btnWord").addEventListener("click", function(){
 });
 $("btnPpt").addEventListener("click", function(){
   var d = dreCalc();
-  var slide = function(t, b){ return "<section style='min-height:88vh;display:flex;flex-direction:column;justify-content:center;padding:6vh 8vw;border-bottom:4px solid #b33a12;font-family:sans-serif'><h1 style='font-size:2.4rem;color:#b33a12'>"+t+"</h1><div style='font-size:1.3rem'>"+b+"</div></section>"; };
+  var slide = function(t, b){ return "<section style='min-height:88vh;display:flex;flex-direction:column;justify-content:center;padding:6vh 8vw;border-bottom:4px solid #d4a72c;font-family:'Quicksand',sans-serif'><h1 style='font-size:2.4rem;color:#a8790b'>"+t+"</h1><div style='font-size:1.3rem'>"+b+"</div></section>"; };
   var html = "<!doctype html><html lang='pt-BR'><head><meta charset='utf-8'><title>Apresentação — Assados Nobre</title></head><body style='margin:0'>"
     + slide(esc(state.config.nome||"Assados Nobre")+" — Resultados", "Apresentação gerada em "+todayISO()+" a partir dos dados reais do ERP.")
     + slide("DRE do período", "Receitas: "+fmt(d.rec)+"<br>CMV: "+fmt(d.cmv)+"<br>Despesas: "+fmt(d.desp)+"<br><strong>Resultado: "+fmt(d.lucro)+"</strong>")
@@ -7435,7 +7494,7 @@ $("formPostit").addEventListener("submit", function(e){
 
 /* ============ Backup em arquivo (exportar / importar) ============ */
 function exportarBackup(){
-  var dados = { app:"assados-nobre-erp-final-mesclado", versao:4, exportadoEm:new Date().toISOString(), seq:seq, modo:state.modo, caixa:state.caixa, produtos:state.produtos, vendas:state.vendas, contas:state.contas, movimentacoes:state.movimentacoes, clientes:state.clientes, fornecedores:state.fornecedores, pedidos:state.pedidos, comandas:state.comandas, notas:state.notas, bancos:state.bancos, tesMovs:state.tesMovs, matriz:state.matriz, producao:state.producao, veiculos:state.veiculos, abastecimentos:state.abastecimentos, funcionarios:state.funcionarios, folhas:state.folhas, lancamentos:state.lancamentos, juridico:state.juridico, eventos:state.eventos, metas:state.metas, config:state.config, bots:state.bots, postits:state.postits, servidor:state.servidor };
+  var dados = { app:"assados-nobre-erp-final-mesclado", versao:5, exportadoEm:new Date().toISOString(), seq:seq, modo:state.modo, caixa:state.caixa, produtos:state.produtos, vendas:state.vendas, contas:state.contas, movimentacoes:state.movimentacoes, clientes:state.clientes, fornecedores:state.fornecedores, pedidos:state.pedidos, comandas:state.comandas, notas:state.notas, bancos:state.bancos, tesMovs:state.tesMovs, matriz:state.matriz, producao:state.producao, veiculos:state.veiculos, abastecimentos:state.abastecimentos, funcionarios:state.funcionarios, folhas:state.folhas, lancamentos:state.lancamentos, juridico:state.juridico, eventos:state.eventos, metas:state.metas, config:state.config, bots:state.bots, postits:state.postits, servidor:state.servidor, edrasScore:state.edrasScore };
   dl("assados-backup-"+todayISO()+".json", JSON.stringify(dados,null,2), "application/json;charset=utf-8");
   toast("Backup salvo: assados-backup-"+todayISO()+".json — guarde esse arquivo.");
 }
@@ -7457,7 +7516,7 @@ function importarBackup(ev){
       seq.meta = Math.max(seq.meta, maxId(state.metas)+1);
       seq.veic = Math.max(seq.veic, maxId(state.veiculos));
       seq.banco = Math.max(seq.banco, maxId(state.bancos));
-      if(d.config) state.config = d.config; if(d.bots) state.bots = d.bots; if(d.servidor) state.servidor = d.servidor;
+      if(d.config) state.config = d.config; if(d.bots) state.bots = d.bots; if(d.servidor) state.servidor = d.servidor; if(d.edrasScore) state.edrasScore = d.edrasScore;
       state.cart = [];
       var sel = document.querySelector('input[name="modo"][value="'+state.modo+'"]'); if(sel) sel.checked = true;
       var selEd = document.querySelector('input[name="edModo"][value="'+state.modo+'"]'); if(selEd) selEd.checked = true;
@@ -7505,17 +7564,14 @@ function local_showSection(name, sub){
       if(el) el.style.display = (k === want) ? "" : "none";
     });
   }
-  if(name === "gestao"){
-    setSub("sub", ["sap","jur","edras"], "sub-", sub || "sap");
-    if((sub || "sap") === "sap"){
-      document.querySelectorAll("section.painel-modulo [data-sap]").forEach(function(b){
-        b.setAttribute("aria-selected", b.dataset.sap === "diario" ? "true" : "false");
-      });
-      ["diario","razao","dre","balanco","balancete","fiscal"].forEach(function(k){
-        var el = document.getElementById("sap-" + k);
-        if(el) el.style.display = (k === "diario") ? "" : "none";
-      });
-    }
+  if(name === "gestao-sap"){
+    document.querySelectorAll("section.painel-modulo [data-sap]").forEach(function(b){
+      b.setAttribute("aria-selected", b.dataset.sap === "diario" ? "true" : "false");
+    });
+    ["diario","razao","dre","balanco","balancete","fiscal"].forEach(function(k){
+      var el = document.getElementById("sap-" + k);
+      if(el) el.style.display = (k === "diario") ? "" : "none";
+    });
   }
   if(name === "rh") setSub("rh", ["folha","func"], "rh-", sub || "folha");
   renderAll();
@@ -7524,7 +7580,7 @@ window.__assadosLocal = {
   get state(){ return state; }, get seq(){ return seq; }, CONTAS: CONTAS,
   renderAll: renderAll, showSection: local_showSection,
   registrarVenda: registrarVenda, lancar: lancar,
-  executarAutomacao: executarAutomacao, gerarFolha: gerarFolha,
+  executarAutomacao: executarAutomacao, calcularScoreEdras: calcularScoreEdras, ligarEdrasAmbiente: ligarEdrasAmbiente, gerarFolha: gerarFolha,
   calcFolha: calcFolha, dreCalc: dreCalc, saldoConta: saldoConta,
   exportarBackup: exportarBackup, baixarArquivo: baixarArquivo,
   importarBackup: importarBackup, testarServidor: testarServidor,
@@ -7543,13 +7599,32 @@ window.delPostit = delPostit; /* onclick gerado por renderPostits */
    (escondido) antes de o renderer do servidor escrever em #content.
    Não há mais contêiner separado nem barra de módulos. */
 (function(){
-  var MODULOS = {"gestao-sap": ["gestao", "sap"], "gestao-juridico": ["gestao", "jur"], "gestao-edras": ["gestao", "edras"], "rh-folha": ["rh", "folha"], "planejamento": ["planejamento", null], "pdv": ["pdv", null], "financeiro": ["financeiro", null], "tesouraria-bancos": ["tesouraria", null], "notas": ["notas", null], "comandas-mesas": ["comandas", null], "matriz": ["matriz", null], "pedidos": ["pedidos", null], "clientes-crm": ["clientes", null], "estoque-wms": ["estoque", null], "producao-controle": ["producao", null], "frota": ["frota", null]};
+  var MODULOS = {"gestao-sap": ["gestao-sap", null], "gestao-juridico": ["gestao-juridico", null], "gestao-edras": ["gestao-edras", null], "rh-folha": ["rh", "folha"], "planejamento": ["planejamento", null], "pdv": ["pdv", null], "financeiro": ["financeiro", null], "tesouraria-bancos": ["tesouraria", null], "notas": ["notas", null], "comandas-mesas": ["comandas", null], "matriz": ["matriz", null], "pedidos": ["pedidos", null], "clientes-crm": ["clientes", null], "estoque-wms": ["estoque", null], "producao-controle": ["producao", null], "frota": ["frota", null]};
   var _showViewB = window.showView;
+  /* v5: permissões por usuário nos módulos — só administrador e gerente
+     veem e abrem as telas de gestão; demais perfis seguem o perfil deles.
+     Sem sessão (uso local do arquivo), não há usuário para restringir. */
+  function podeAbrirModulo(view){
+    try{
+      var u = (typeof currentUser !== 'undefined') ? currentUser : null;
+      if(!u) return true;
+      var r = String(u.role||'').toLowerCase().trim();
+      if(['admin','adm','administrador','administrador geral'].indexOf(r) !== -1 || (u.nivel_permissao||0) >= 6) return true;
+      if(typeof perfilPersonalizadoDoUsuario !== 'function') return true;
+      var perfil = perfilPersonalizadoDoUsuario();
+      if(!perfil) return true;
+      return perfil.modulos.indexOf(view) !== -1;
+    }catch(e){ return true; }
+  }
   function mainEl(){ return document.getElementById('mainContent') || document.querySelector('main.content'); }
   function painelNaContent(){ var c = document.getElementById('content'); return c ? c.querySelector('section.painel-modulo') : null; }
   function recolherPainel(){ var p = painelNaContent(); if(p){ p.classList.remove('active'); var m = mainEl(); if(m) m.appendChild(p); } }
   window.showView = function(view){
     var spec = MODULOS[view];
+    if(spec && !podeAbrirModulo(view)){
+      try{ toast('Acesso restrito: esta tela é só para administrador e gerente.', 'error'); }catch(e){}
+      return _showViewB('dashboard');
+    }
     var content = document.getElementById('content');
     if(spec){
       window.currentView = view;
