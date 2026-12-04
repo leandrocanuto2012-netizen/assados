@@ -1,4 +1,22 @@
 <!DOCTYPE html>
+<!-- ============================================================================
+  Assados Nobre ERP — VERSÃO FINAL MESCLADA v3 (2026-12-04)
+  BASE INTEGRAL: dashboard do repositório leandrocanuto2012-netizen/assados,
+  main, public/dashboard.html, commit c05857de (5.417 linhas) — preservado
+  por completo; nenhuma linha, tela, função ou endpoint de B foi removida.
+  MÓDULOS LOCAIS incorporados de assados-nobre-erp-final-mesclado-v2.html
+  (2.244 linhas): 14 seções — PDV & Caixa, Pedidos, Comandas, Clientes/CRM,
+  Controle Matriz, Estoque/WMS, Produção, Frota, Financeiro, Tesouraria,
+  Notas Fiscais, RH & Folha, Gestão (SAP FI + Jurídico + EDRAS) e
+  Planejamento & Consultoria. O JS de A roda dentro de uma IIFE (sem vazar
+  globais); os 9 IDs em colisão com B ganharam prefixo local_; o CSS de A
+  foi escopado sob #localViewRoot. Menu novo: grupo "Módulos Locais".
+  NÃO incorporado: Início/Dashboard de A (B já tem), Office & Calendário
+  (calculadora/docs — B já tem calculadora e agenda) e Sistema/Servidor
+  (config de site, bots e sync — orientado ao servidor; bots de A seguem
+  ligados por padrão). Login continua fora (login.html). Nada de meios de
+  pagamento de terceiros — só Assados.
+  ============================================================================ -->
 <!-- Assados Nobre ERP - ARQUIVO MESCLADO
   Base: dashboard__1__0_j79v.html (versao mais nova, 5414 linhas)
   Incorporado de: assados-nobre-erp-v20.html (V20)
@@ -182,6 +200,111 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
 
 </style>
 <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+<style id="local-modules-css">
+#localViewRoot {
+  --bg:#f4f2ef; --surface:#ffffff; --surface2:#eceae6; --ink:#1c1917; --ink2:#57534e;
+  --line:#d6d0c8; --accent:#b33a12; --accent-ink:#ffffff; --accent-soft:#fbe9e0;
+  --green:#1a7a3c; --green-soft:#e2f2e7; --red:#b3261e; --red-soft:#fbe7e5;
+  --amber:#9a6a00; --amber-soft:#fdf0d0; --blue:#1d4e6b; --blue-soft:#e1edf4;
+  --side:#1b1512; --side2:#2a211c; --side-ink:#f5efe9; --side-dim:#b7aa9e;
+  --radius:10px;
+}
+@media (prefers-color-scheme: dark){
+#localViewRoot {
+    --bg:#171412; --surface:#221e1b; --surface2:#2c2724; --ink:#f0ebe6; --ink2:#b8b0a8;
+    --line:#3d3733; --accent:#e05a2b; --accent-soft:#3a231a;
+    --green:#4cc273; --green-soft:#1d3325; --red:#f0837c; --red-soft:#3a2220;
+    --amber:#e0aa3e; --amber-soft:#38300f; --blue:#7db8d9; --blue-soft:#1d2f3a;
+    --side:#100d0b; --side2:#1e1916;
+  }
+}
+#localViewRoot * {box-sizing:border-box}
+#localViewRoot h1, #localViewRoot h2, #localViewRoot h3 {font-family:"Barlow Condensed","Barlow",sans-serif;letter-spacing:.02em;margin:0}
+#localViewRoot button, #localViewRoot select, #localViewRoot input:not([type=radio]) {min-height:2.25rem}
+#localViewRoot button {font:inherit;cursor:pointer}
+#localViewRoot input, #localViewRoot select, #localViewRoot textarea {font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:.45rem .6rem;width:100%}
+#localViewRoot label {font-size:.82rem;font-weight:600;color:var(--ink2);display:block;margin-bottom:.25rem}
+#localViewRoot a {color:var(--accent)}
+#localViewRoot .btn {display:inline-flex;align-items:center;gap:.45rem;border:1px solid transparent;border-radius:9px;padding:.5rem 1rem;font-weight:700;text-decoration:none;min-height:40px;background:none;color:var(--ink)}
+#localViewRoot .btn-fire {background:#e05a1e;color:#fff}
+#localViewRoot .btn-fire:hover {background:#c94e15}
+#localViewRoot .btn-accent {background:var(--accent);color:var(--accent-ink)}
+#localViewRoot .btn-line {background:var(--surface);color:var(--ink);border-color:var(--line)}
+#localViewRoot .btn-sm {min-height:34px;padding:.25rem .7rem;font-size:.88rem}
+#localViewRoot .btn:disabled {opacity:.45;cursor:not-allowed}
+#localViewRoot {max-width:1240px;margin:0 auto;padding:18px 20px 56px}
+#localViewRoot .strip {background:var(--accent-soft);border-radius:var(--radius);padding:10px 14px;font-size:.9rem;margin-bottom:14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+#localViewRoot section.panel {display:none}
+#localViewRoot section.panel.active {display:block}
+#localViewRoot .subtabs {display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
+#localViewRoot .subtabs button {background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:.4rem 1rem;font-weight:600;min-height:40px}
+#localViewRoot .subtabs button[aria-selected="true"] {background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+#localViewRoot .grid {display:grid;gap:14px}
+#localViewRoot .kpis {grid-template-columns:repeat(auto-fit,minmax(158px,1fr))}
+#localViewRoot .cards2 {grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+#localViewRoot .cards3 {grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}
+#localViewRoot .card {background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:16px}
+#localViewRoot .kpi b {font-family:"Barlow Condensed",sans-serif;font-size:1.85rem;display:block;line-height:1.05}
+#localViewRoot .kpi span {font-size:.82rem;color:var(--ink2);font-weight:600}
+#localViewRoot .kpi small {display:block;color:var(--ink2);font-size:.8rem;margin-top:2px}
+#localViewRoot .card h2 {font-size:1.32rem;margin-bottom:.4rem}
+#localViewRoot .card h3 {font-size:1.12rem;margin-bottom:.4rem}
+#localViewRoot .muted {color:var(--ink2);font-size:.92rem}
+#localViewRoot .pos {color:var(--green)}
+#localViewRoot .neg {color:var(--red)}
+#localViewRoot .pill {display:inline-block;border-radius:999px;padding:.08rem .6rem;font-size:.78rem;font-weight:700;white-space:nowrap}
+#localViewRoot .pill.g {background:var(--green-soft);color:var(--green)}
+#localViewRoot .pill.r {background:var(--red-soft);color:var(--red)}
+#localViewRoot .pill.a {background:var(--amber-soft);color:var(--amber)}
+#localViewRoot .pill.b {background:var(--blue-soft);color:var(--blue)}
+#localViewRoot .tablewrap {overflow-x:auto}
+#localViewRoot table {border-collapse:collapse;width:100%;font-size:.92rem}
+#localViewRoot th {text-align:left;font-size:.76rem;text-transform:uppercase;letter-spacing:.06em;color:var(--ink2);border-bottom:2px solid var(--line);padding:.45rem .5rem;white-space:nowrap}
+#localViewRoot td {border-bottom:1px solid var(--line);padding:.5rem;vertical-align:top}
+#localViewRoot td.num, #localViewRoot th.num {text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+#localViewRoot tfoot td {font-weight:700;border-top:2px solid var(--line);border-bottom:none}
+#localViewRoot .form {display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}
+#localViewRoot .form .full {grid-column:1/-1}
+#localViewRoot .actions {display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;align-items:center}
+#localViewRoot .bars {display:grid;gap:8px;margin-top:6px}
+#localViewRoot .bar-row {display:grid;grid-template-columns:130px 1fr 92px;gap:10px;align-items:center;font-size:.88rem}
+#localViewRoot .bar-track {background:var(--surface2);border-radius:999px;height:12px;overflow:hidden}
+#localViewRoot .bar-fill {background:var(--accent);height:100%;border-radius:999px}
+#localViewRoot .bar-fill.g {background:var(--green)}
+#localViewRoot .bar-fill.b {background:var(--blue)}
+#localViewRoot .pdv {display:grid;grid-template-columns:1fr;gap:14px}
+@media(min-width:900px){
+#localViewRoot .pdv {grid-template-columns:1.55fr 1fr}
+}
+#localViewRoot .prodgrid {display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:10px}
+#localViewRoot .prod {background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:12px;text-align:left;width:100%}
+#localViewRoot .prod:hover {border-color:var(--accent)}
+#localViewRoot .prod b {display:block;font-size:.96rem}
+#localViewRoot .prod span {color:var(--ink2);font-size:.84rem;display:block}
+#localViewRoot .prod .price {font-family:"Barlow Condensed",sans-serif;font-size:1.25rem;color:var(--accent);font-weight:700}
+#localViewRoot .cartline {display:flex;justify-content:space-between;gap:8px;padding:.35rem 0;border-bottom:1px dashed var(--line);font-size:.94rem}
+#localViewRoot .total {font-family:"Barlow Condensed",sans-serif;font-size:1.6rem;font-weight:700}
+#localViewRoot .notice {background:var(--accent-soft);border-radius:var(--radius);padding:12px 14px;font-size:.93rem;margin-bottom:14px}
+#localViewRoot .checklist {list-style:none;margin:0;padding:0;display:grid;gap:10px}
+#localViewRoot .checklist li {background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px}
+#localViewRoot .checklist label {display:flex;gap:10px;align-items:flex-start;font-size:1rem;color:var(--ink);margin:0;cursor:pointer;min-height:36px}
+#localViewRoot .checklist input[type="radio"] {width:20px;height:20px;margin-top:2px;accent-color:var(--accent)}
+#localViewRoot .checklist small {display:block;color:var(--ink2);font-weight:400;margin-top:2px}
+#localViewRoot .cal {display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+#localViewRoot .cal .dow {font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;color:var(--ink2);font-weight:700;text-align:center}
+#localViewRoot .cal .day {border:1px solid var(--line);border-radius:8px;min-height:64px;padding:5px 6px;font-size:.8rem;background:var(--surface)}
+#localViewRoot .cal .day.off {opacity:.35}
+#localViewRoot .cal .day.today {border-color:var(--accent);border-width:2px}
+#localViewRoot .cal .ev {display:block;background:var(--accent-soft);color:var(--ink);border-radius:5px;padding:.05rem .3rem;margin-top:3px;font-size:.72rem;font-weight:600}
+#localViewRoot .toggle-row {display:flex;justify-content:space-between;gap:10px;align-items:center;padding:.55rem 0;border-bottom:1px dashed var(--line)}
+#localViewRoot footer {border-top:1px solid var(--line);margin-top:34px;padding-top:14px}
+#localViewRoot .toast {position:fixed;left:50%;transform:translateX(-50%);bottom:18px;background:var(--side);color:var(--side-ink);padding:.7rem 1.1rem;border-radius:10px;font-weight:600;display:none;z-index:60;max-width:92vw;text-align:center}
+#localViewRoot .toast.show {display:block}
+@media(max-width:900px){
+#localViewRoot {padding:14px 12px 48px}
+#localViewRoot .bar-row {grid-template-columns:96px 1fr 78px}
+}
+</style>
 </head>
 <body>
 <div id="app">
@@ -370,9 +493,569 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
         <div class="menu-item" data-view="ia-vendas" onclick="showView('ia-vendas')"><i data-lucide="sparkles"></i> IA de Vendas</div>
       </div>
     </div>
+    <div class="menu-group" data-group="local">
+      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="layers"></i> Módulos Locais <i data-lucide="chevron-down" class="chev"></i></div>
+      <div class="menu-items">
+        <div class="menu-item" data-view="gestao-sap" onclick="showView('gestao-sap')"><i data-lucide="landmark"></i> Gestão — Contabilidade SAP</div>
+        <div class="menu-item" data-view="gestao-jur" onclick="showView('gestao-jur')"><i data-lucide="scale"></i> Gestão — Jurídico</div>
+        <div class="menu-item" data-view="gestao-edras" onclick="showView('gestao-edras')"><i data-lucide="layers"></i> Gestão — EDRAS</div>
+        <div class="menu-item" data-view="rh-folha" onclick="showView('rh-folha')"><i data-lucide="file-badge"></i> RH — Folha de Pagamento</div>
+        <div class="menu-item" data-view="pdv-local" onclick="showView('pdv-local')"><i data-lucide="cash-register"></i> PDV Local & Caixa</div>
+        <div class="menu-item" data-view="financeiro-local" onclick="showView('financeiro-local')"><i data-lucide="wallet"></i> Financeiro (local)</div>
+        <div class="menu-item" data-view="tesouraria-local" onclick="showView('tesouraria-local')"><i data-lucide="safe"></i> Tesouraria (local)</div>
+        <div class="menu-item" data-view="notas-local" onclick="showView('notas-local')"><i data-lucide="file-signature"></i> Notas Fiscais (local)</div>
+        <div class="menu-item" data-view="comandas-local" onclick="showView('comandas-local')"><i data-lucide="clipboard-list"></i> Comandas (local)</div>
+        <div class="menu-item" data-view="matriz-local" onclick="showView('matriz-local')"><i data-lucide="key-round"></i> Controle Matriz (local)</div>
+        <div class="menu-item" data-view="pedidos-local" onclick="showView('pedidos-local')"><i data-lucide="shopping-cart"></i> Pedidos (local)</div>
+        <div class="menu-item" data-view="clientes-local" onclick="showView('clientes-local')"><i data-lucide="users"></i> Clientes — CRM (local)</div>
+        <div class="menu-item" data-view="estoque-local" onclick="showView('estoque-local')"><i data-lucide="boxes"></i> Estoque — WMS (local)</div>
+        <div class="menu-item" data-view="producao-local" onclick="showView('producao-local')"><i data-lucide="chef-hat"></i> Produção (local)</div>
+        <div class="menu-item" data-view="frota-local" onclick="showView('frota-local')"><i data-lucide="truck"></i> Frota (local)</div>
+        <div class="menu-item" data-view="planejamento-local" onclick="showView('planejamento-local')"><i data-lucide="target"></i> Planejamento & Consultoria</div>
+      </div>
+    </div>
   </aside>
   <div id="sidebarBackdrop" class="sidebar-backdrop" onclick="toggleSidebar(false)"></div>
-  <main class="content"><div id="content"></div><footer class="support-footer"><span>Autoria: LCBankerAdvisory</span><span>Suporte: <a href="https://wa.me/5541984865913" target="_blank" rel="noopener noreferrer">(41) 98486-5913</a></span></footer></main>
+  <main class="content"><div id="content"></div>
+<div id="localViewRoot" style="display:none">
+<div class="local-toolbar" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px">
+  <span class="muted">Módulos locais — dados neste navegador (estado local). Use o backup JSON para guardar.</span>
+  <button class="btn btn-accent btn-sm" id="btnExport" type="button">Exportar backup (.json)</button>
+  <button class="btn btn-line btn-sm" id="btnExport2" type="button">Exportar backup (cópia)</button>
+  <button class="btn btn-fire btn-sm" id="btnDownload" type="button">Baixar o arquivo do sistema</button>
+  <label class="btn btn-line btn-sm" for="fileImport" style="cursor:pointer">Importar backup</label>
+  <input id="fileImport" type="file" accept=".json,application/json" style="display:none" />
+</div>
+<section class="panel" id="local-p-pdv">
+  <div class="grid cards3" style="margin-bottom:14px">
+    <div class="card"><h3>Caixa do dia</h3><p class="muted" id="caixaInfo">Caixa fechado. Abra com o fundo de troco para começar a vender.</p>
+      <div class="form"><div><label for="cxFundo">Fundo de troco (R$)</label><input id="cxFundo" type="number" min="0" step="0.01" value="100" /></div>
+      <div><label for="cxSangria">Sangria (R$)</label><input id="cxSangria" type="number" min="0" step="0.01" value="0" /></div></div>
+      <div class="actions"><button class="btn btn-accent" id="btnCaixa" type="button">Abrir caixa</button><button class="btn btn-line" id="btnSangria" type="button">Registrar sangria</button></div>
+      <div id="caixaResumo" style="margin-top:10px"></div>
+    </div>
+    <div class="card"><h3>Como o PDV lança</h3><p class="muted">Toda venda finalizada baixa o estoque, soma pontos do cliente no CRM e lança <strong>receita (4.1.01)</strong> e <strong>CMV (5.1.01)</strong> na Contabilidade SAP em partidas dobradas. Estorno devolve os itens ao estoque e reverte os lançamentos.</p></div>
+    <div class="card"><h3>Atendimento</h3><p class="muted">Informe mesa, balcão ou o nome do cliente no carrinho. Pedidos maiores, com data de entrega, vão para <strong>Pedidos &amp; Encomendas</strong>.</p></div>
+  </div>
+  <div class="pdv">
+    <div>
+      <h2 style="font-size:1.5rem;margin-bottom:8px">Produtos — toque para adicionar</h2>
+      <div class="form" style="margin-bottom:10px"><div><label for="pdvBusca">Buscar produto</label><input id="pdvBusca" type="search" placeholder="Ex.: frango, costela, cerveja…" /></div>
+      <div><label for="pdvCat">Categoria</label><select id="pdvCat"><option value="">Todas</option><option>Assados</option><option>Acompanhamentos</option><option>Bebidas</option></select></div></div>
+      <div class="prodgrid" id="prodGrid"></div>
+    </div>
+    <div class="card">
+      <h2>Carrinho</h2>
+      <div id="cartLines"><p class="muted">Carrinho vazio.</p></div>
+      <div class="form" style="margin-top:12px">
+        <div><label for="pdvPag">Pagamento</label><select id="pdvPag"><option>Dinheiro</option><option>Pix</option><option>Cartão de débito</option><option>Cartão de crédito</option></select></div>
+        <div><label for="pdvDesc">Desconto (R$)</label><input id="pdvDesc" type="number" min="0" step="0.01" value="0" /></div>
+        <div><label for="pdvMesa">Mesa / balcão / cliente</label><input id="pdvMesa" type="text" placeholder="Ex.: Mesa 4" /></div>
+        <div><label for="pdvCliente">Cliente (CRM — soma pontos)</label><select id="pdvCliente"><option value="">Consumidor final</option></select></div>
+      </div>
+      <p style="margin:.8rem 0 .2rem">Total<br /><span class="total" id="cartTotal">R$ 0,00</span></p>
+      <div class="actions"><button class="btn btn-accent" id="btnFinalizar" type="button">Finalizar venda</button><button class="btn btn-line" id="btnLimpar" type="button">Limpar</button></div>
+    </div>
+  </div>
+  <div class="card" style="margin-top:14px">
+    <h2>Vendas do dia</h2>
+    <div class="tablewrap"><table><thead><tr><th>#</th><th>Hora</th><th>Itens</th><th>Pagamento</th><th class="num">Total</th><th>Status</th><th></th></tr></thead><tbody id="salesBody"></tbody></table></div>
+  </div>
+</section>
+<section class="panel" id="local-p-pedidos">
+  <div class="card">
+    <h2>Novo pedido / encomenda</h2>
+    <form class="form" id="formPedido">
+      <div><label for="pdCliente">Cliente</label><select id="pdCliente"></select></div>
+      <div><label for="pdTipo">Tipo</label><select id="pdTipo"><option>Mesa</option><option>Balcão</option><option>Encomenda</option><option>Delivery</option></select></div>
+      <div><label for="pdDesc">Descrição do pedido</label><input id="pdDesc" required placeholder="Ex.: 2 frangos assados + 1 costela 1kg" /></div>
+      <div><label for="pdValor">Valor (R$)</label><input id="pdValor" type="number" min="0" step="0.01" required /></div>
+      <div><label for="pdEntrega">Entrega / retirada</label><input id="pdEntrega" type="datetime-local" /></div>
+      <div class="full actions"><button class="btn btn-accent" type="submit">Registrar pedido</button></div>
+    </form>
+  </div>
+  <div class="card" style="margin-top:14px">
+    <h2>Pedidos — mesa, balcão, encomenda e delivery</h2>
+    <p class="muted">Ao faturar, o pedido vira receita de encomendas (4.1.02) na Contabilidade SAP e soma pontos do cliente no CRM.</p>
+    <div class="tablewrap"><table><thead><tr><th>#</th><th>Cliente</th><th>Tipo</th><th>Descrição</th><th>Entrega</th><th class="num">Valor</th><th>Status</th><th></th></tr></thead><tbody id="pedBody"></tbody></table></div>
+  </div>
+</section>
+<section class="panel" id="local-p-comandas">
+  <div class="grid kpis" style="margin-bottom:14px">
+    <div class="card kpi"><span>Comandas abertas</span><b id="cmdAbertas">0</b><small>mesas em atendimento</small></div>
+    <div class="card kpi"><span>Valor em aberto</span><b id="cmdValorAberto">R$ 0,00</b><small>consumo não faturado</small></div>
+    <div class="card kpi"><span>Faturadas hoje</span><b id="cmdFaturadas">0</b><small>viraram venda no PDV</small></div>
+    <div class="card kpi"><span>Ticket médio comanda</span><b id="cmdTicket">R$ 0,00</b><small>por comanda faturada</small></div>
+  </div>
+  <div class="card">
+    <h2>Abrir nova comanda</h2>
+    <form class="form" id="formComanda">
+      <div><label for="cmMesa">Mesa / identificação</label><input id="cmMesa" required placeholder="Ex.: Mesa 7, Balcão 2, Varanda" /></div>
+      <div><label for="cmCliente">Cliente (CRM)</label><select id="cmCliente"><option value="">Consumidor final</option></select></div>
+      <div><label for="cmGarcom">Garçom / atendente</label><select id="cmGarcom"></select></div>
+      <div><label for="cmObs">Observação</label><input id="cmObs" placeholder="Ex.: sem cebola, ponto da carne" /></div>
+      <div class="full actions"><button class="btn btn-accent" type="submit">Abrir comanda</button><span class="muted">A comanda nasce aberta — adicione itens, depois fature para baixar estoque e lançar no PDV e na contabilidade.</span></div>
+    </form>
+  </div>
+  <div id="comandasGrid" class="grid cards2" style="margin-top:14px"></div>
+  <div class="card" style="margin-top:14px">
+    <h2>Histórico de comandas</h2>
+    <div class="tablewrap"><table><thead><tr><th>#</th><th>Mesa</th><th>Cliente</th><th>Itens</th><th>Abertura</th><th class="num">Total</th><th>Status</th></tr></thead><tbody id="cmdHistBody"></tbody></table></div>
+  </div>
+</section>
+<section class="panel" id="local-p-clientes">
+  <div class="card">
+    <h2>Cadastrar cliente — CRM</h2>
+    <form class="form" id="formCliente">
+      <div><label for="clNome">Nome</label><input id="clNome" required /></div>
+      <div><label for="clTel">Telefone / WhatsApp</label><input id="clTel" placeholder="(00) 90000-0000" /></div>
+      <div><label for="clEmail">E-mail</label><input id="clEmail" type="email" /></div>
+      <div><label for="clAniv">Aniversário</label><input id="clAniv" type="date" /></div>
+      <div><label for="clObs">Observações (preferências)</label><input id="clObs" placeholder="Ex.: gosta de frango bem dourado" /></div>
+      <div class="full actions"><button class="btn btn-accent" type="submit">Cadastrar cliente</button></div>
+    </form>
+  </div>
+  <div class="grid cards2" style="margin-top:14px">
+    <div class="card"><h2>Clientes, pontos e total comprado</h2>
+      <p class="muted">Pontos e totais são recalculados das vendas reais do PDV e dos pedidos faturados: 1 ponto a cada R$ 1,00.</p>
+      <div class="tablewrap"><table><thead><tr><th>Cliente</th><th>Contato</th><th class="num">Compras</th><th class="num">Total</th><th class="num">Pontos</th><th>Nível</th><th></th></tr></thead><tbody id="cliBody"></tbody></table></div>
+    </div>
+    <div class="card"><h2>Funil do CRM</h2><div class="bars" id="crmFunil"></div>
+      <h3 style="margin-top:14px">Aniversariantes do mês</h3><div id="crmAniv"><p class="muted">Nenhum aniversário neste mês.</p></div>
+    </div>
+  </div>
+</section>
+<section class="panel" id="local-p-matriz">
+  <div class="strip"><span><strong>Controle Matriz:</strong> visão consolidada da matriz sobre todas as áreas — vendas, estoque, financeiro, RH, produção e frota no mesmo quadro, com meta, realizado, desvio e responsável.</span><button class="btn btn-accent btn-sm" id="btnMatrizSync" type="button">Atualizar realizado pelos dados reais</button></div>
+  <div class="grid kpis" style="margin-bottom:14px">
+    <div class="card kpi"><span>Áreas acompanhadas</span><b id="mtzAreas">0</b><small>no quadro da matriz</small></div>
+    <div class="card kpi"><span>Metas atingidas</span><b id="mtzAtingidas">0</b><small id="mtzAtingidasSub">de 0 itens</small></div>
+    <div class="card kpi"><span>Em atenção</span><b id="mtzAtencao">0</b><small>abaixo de 80% da meta</small></div>
+    <div class="card kpi"><span>Desempenho geral</span><b id="mtzGeral">0%</b><small>média realizado / meta</small></div>
+  </div>
+  <div class="card">
+    <h2>Novo item de controle</h2>
+    <form class="form" id="formMatriz">
+      <div><label for="mzArea">Área</label><select id="mzArea"><option>Vendas</option><option>Estoque / WMS</option><option>Financeiro</option><option>Tesouraria</option><option>RH</option><option>Produção</option><option>Frota</option><option>Comandas</option><option>Notas Fiscais</option><option>Jurídico</option></select></div>
+      <div><label for="mzIndicador">Indicador</label><input id="mzIndicador" required placeholder="Ex.: Faturamento do mês" /></div>
+      <div><label for="mzMeta">Meta</label><input id="mzMeta" type="number" min="0" step="0.01" required /></div>
+      <div><label for="mzReal">Realizado</label><input id="mzReal" type="number" min="0" step="0.01" value="0" /></div>
+      <div><label for="mzUn">Unidade</label><select id="mzUn"><option value="R$">R$</option><option value="un">unidades</option><option value="%">%</option><option value="itens">itens</option></select></div>
+      <div><label for="mzResp">Responsável</label><select id="mzResp"></select></div>
+      <div class="full actions"><button class="btn btn-accent" type="submit">Adicionar ao quadro</button></div>
+    </form>
+  </div>
+  <div class="card" style="margin-top:14px">
+    <h2>Quadro da matriz — meta × realizado por área</h2>
+    <div class="tablewrap"><table><thead><tr><th>Área</th><th>Indicador</th><th>Responsável</th><th class="num">Meta</th><th class="num">Realizado</th><th>Progresso</th><th class="num">Desvio</th><th>Status</th><th></th></tr></thead><tbody id="matrizBody"></tbody></table></div>
+    <p class="muted" style="margin-top:10px">O botão “Atualizar realizado pelos dados reais” puxa automaticamente: faturamento das vendas + comandas faturadas, valor em estoque, contas recebidas, líquido da folha, ordens concluídas e saldo da tesouraria.</p>
+  </div>
+  <div class="grid cards3" style="margin-top:14px" id="matrizCards"></div>
+</section>
+<section class="panel" id="local-p-estoque">
+  <div class="subtabs" role="tablist" aria-label="Estoque WMS">
+    <button role="tab" aria-selected="true" data-wms="pos">Posição &amp; endereçamento</button>
+    <button role="tab" aria-selected="false" data-wms="mov">Movimentações</button>
+    <button role="tab" aria-selected="false" data-wms="forn">Fornecedores</button>
+  </div>
+  <div id="wms-pos">
+    <div class="card">
+      <h2>Cadastrar produto — com endereço no armazém (WMS)</h2>
+      <form class="form" id="formProd">
+        <div><label for="prNome">Nome</label><input id="prNome" required placeholder="Ex.: Frango assado inteiro" /></div>
+        <div><label for="prCat">Categoria</label><select id="prCat"><option>Assados</option><option>Acompanhamentos</option><option>Bebidas</option><option>Insumos</option></select></div>
+        <div><label for="prUn">Unidade</label><select id="prUn"><option>un</option><option>kg</option><option>porção</option><option>litro</option></select></div>
+        <div><label for="local_prQtd">Quantidade</label><input id="local_prQtd" type="number" min="0" step="0.01" required value="0" /></div>
+        <div><label for="prMin">Estoque mínimo</label><input id="prMin" type="number" min="0" step="0.01" value="5" /></div>
+        <div><label for="prCusto">Custo (R$)</label><input id="prCusto" type="number" min="0" step="0.01" required value="0" /></div>
+        <div><label for="prPreco">Preço de venda (R$)</label><input id="prPreco" type="number" min="0" step="0.01" required value="0" /></div>
+        <div><label for="prEnd">Endereço (corredor · prateleira)</label><input id="prEnd" placeholder="Ex.: A1 · P2" /></div>
+        <div><label for="prForn">Fornecedor principal</label><select id="prForn"></select></div>
+        <div class="full actions"><button class="btn btn-accent" type="submit">Adicionar ao estoque</button></div>
+      </form>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <h2>Estoque atual — posição por endereço</h2>
+      <div class="tablewrap"><table><thead><tr><th>Produto</th><th>Categoria</th><th>Endereço</th><th>Un.</th><th class="num">Qtd.</th><th class="num">Mín.</th><th class="num">Custo</th><th class="num">Preço</th><th class="num">Valor em estoque</th><th>Situação</th><th></th></tr></thead><tbody id="stockBody"></tbody></table></div>
+    </div>
+  </div>
+  <div id="wms-mov" style="display:none">
+    <div class="card">
+      <h2>Registrar movimentação — entrada, saída, ajuste, inventário</h2>
+      <form class="form" id="formMov">
+        <div><label for="mvProd">Produto</label><select id="mvProd"></select></div>
+        <div><label for="mvTipo">Tipo</label><select id="mvTipo"><option>Entrada (compra)</option><option>Saída (perda / consumo)</option><option>Ajuste de inventário</option></select></div>
+        <div><label for="mvQtd">Quantidade</label><input id="mvQtd" type="number" step="0.01" required /></div>
+        <div><label for="mvMotivo">Motivo / documento</label><input id="mvMotivo" placeholder="Ex.: NF 4521 do fornecedor" /></div>
+        <div class="full actions"><button class="btn btn-accent" type="submit">Registrar movimentação</button></div>
+      </form>
+    </div>
+    <div class="card" style="margin-top:14px"><h2>Histórico de movimentações</h2>
+      <div class="tablewrap"><table><thead><tr><th>Data</th><th>Produto</th><th>Tipo</th><th class="num">Qtd.</th><th>Motivo</th></tr></thead><tbody id="movBody"></tbody></table></div>
+    </div>
+  </div>
+  <div id="wms-forn" style="display:none">
+    <div class="card">
+      <h2>Cadastrar fornecedor</h2>
+      <form class="form" id="formForn">
+        <div><label for="foNome">Razão social / nome</label><input id="foNome" required /></div>
+        <div><label for="foCnpj">CNPJ / CPF</label><input id="foCnpj" /></div>
+        <div><label for="foTel">Telefone / WhatsApp</label><input id="foTel" /></div>
+        <div><label for="foCat">Fornece</label><input id="foCat" placeholder="Ex.: Frangos e miúdos" /></div>
+        <div><label for="foPrazo">Prazo de pagamento (dias)</label><input id="foPrazo" type="number" min="0" value="7" /></div>
+        <div class="full actions"><button class="btn btn-accent" type="submit">Cadastrar fornecedor</button></div>
+      </form>
+    </div>
+    <div class="card" style="margin-top:14px"><h2>Fornecedores</h2>
+      <div class="tablewrap"><table><thead><tr><th>Fornecedor</th><th>CNPJ/CPF</th><th>Contato</th><th>Fornece</th><th class="num">A pagar em aberto</th><th></th></tr></thead><tbody id="fornBody"></tbody></table></div>
+    </div>
+  </div>
+</section>
+<section class="panel" id="local-p-producao">
+  <div class="card">
+    <h2>Nova ordem de produção</h2>
+    <form class="form" id="formOP">
+      <div><label for="opProd">Produto final</label><select id="opProd"></select></div>
+      <div><label for="opQtd">Quantidade a produzir</label><input id="opQtd" type="number" min="0" step="0.01" required value="10" /></div>
+      <div><label for="opData">Data da produção</label><input id="opData" type="date" /></div>
+      <div><label for="opResp">Responsável</label><select id="opResp"></select></div>
+      <div><label for="opObs">Ficha técnica / observações</label><input id="opObs" placeholder="Ex.: tempero da casa, 1h20 de brasa" /></div>
+      <div class="full actions"><button class="btn btn-accent" type="submit">Abrir ordem de produção</button></div>
+    </form>
+    <p class="muted" style="margin-top:8px">Ao concluir, a quantidade entra no estoque do produto final (endereço de produção) e a ordem fica registrada para rastreio.</p>
+  </div>
+  <div class="card" style="margin-top:14px"><h2>Ordens de produção</h2>
+    <div class="tablewrap"><table><thead><tr><th>#</th><th>Produto</th><th class="num">Qtd.</th><th>Data</th><th>Responsável</th><th>Status</th><th></th></tr></thead><tbody id="opBody"></tbody></table></div>
+  </div>
+</section>
+<section class="panel" id="local-p-frota">
+  <div class="card">
+    <h2>Cadastrar veículo</h2>
+    <form class="form" id="formVeic">
+      <div><label for="veDesc">Veículo</label><input id="veDesc" required placeholder="Ex.: Fiat Strada — entregas" /></div>
+      <div><label for="vePlaca">Placa</label><input id="vePlaca" required placeholder="ABC1D23" /></div>
+      <div><label for="veKm">Km atual</label><input id="veKm" type="number" min="0" value="0" /></div>
+      <div><label for="veComb">Combustível</label><select id="veComb"><option>Flex</option><option>Diesel</option><option>Gasolina</option><option>Elétrico</option></select></div>
+      <div><label for="veRev">Próxima revisão</label><input id="veRev" type="date" /></div>
+      <div class="full actions"><button class="btn btn-accent" type="submit">Cadastrar veículo</button></div>
+    </form>
+  </div>
+  <div class="grid cards2" style="margin-top:14px">
+    <div class="card"><h2>Veículos</h2>
+      <div class="tablewrap"><table><thead><tr><th>Veículo</th><th>Placa</th><th class="num">Km</th><th>Revisão</th><th>Status</th><th></th></tr></thead><tbody id="veicBody"></tbody></table></div>
+    </div>
+    <div class="card"><h2>Abastecimentos e manutenção</h2>
+      <form class="form" id="formAbast">
+        <div><label for="abVeic">Veículo</label><select id="abVeic"></select></div>
+        <div><label for="abTipo">Tipo</label><select id="abTipo"><option>Abastecimento</option><option>Manutenção</option><option>Seguro / IPVA</option><option>Pedágio</option></select></div>
+        <div><label for="abValor">Valor (R$)</label><input id="abValor" type="number" min="0" step="0.01" required /></div>
+        <div><label for="abDesc">Descrição</label><input id="abDesc" placeholder="Ex.: 32 L etanol — posto Centro" /></div>
+        <div class="full actions"><button class="btn btn-accent" type="submit">Lançar custo</button><span class="muted">Vira conta a pagar no Financeiro.</span></div>
+      </form>
+      <div class="tablewrap" style="margin-top:10px"><table><thead><tr><th>Data</th><th>Veículo</th><th>Tipo</th><th class="num">Valor</th></tr></thead><tbody id="abastBody"></tbody></table></div>
+    </div>
+  </div>
+</section>
+<section class="panel" id="local-p-financeiro">
+  <div class="grid kpis" style="margin-bottom:14px">
+    <div class="card kpi"><span>Saldo em caixa + bancos (contábil)</span><b id="fSaldo">R$ 0,00</b></div>
+    <div class="card kpi"><span>A receber em aberto</span><b id="fReceber">R$ 0,00</b></div>
+    <div class="card kpi"><span>A pagar em aberto</span><b id="fPagar">R$ 0,00</b></div>
+    <div class="card kpi"><span>Resultado do período</span><b id="fResultado">R$ 0,00</b></div>
+  </div>
+  <div class="card">
+    <h2>Nova conta</h2>
+    <form class="form" id="formConta">
+      <div><label for="local_ctTipo">Tipo</label><select id="local_ctTipo"><option value="receber">A receber</option><option value="pagar">A pagar</option></select></div>
+      <div><label for="local_ctDesc">Descrição</label><input id="local_ctDesc" required placeholder="Ex.: Fornecedor de frangos" /></div>
+      <div><label for="ctForn">Fornecedor (se a pagar)</label><select id="ctForn"></select></div>
+      <div><label for="local_ctValor">Valor (R$)</label><input id="local_ctValor" type="number" min="0" step="0.01" required /></div>
+      <div><label for="local_ctVenc">Vencimento</label><input id="local_ctVenc" type="date" required /></div>
+      <div class="full actions"><button class="btn btn-accent" type="submit">Lançar conta</button></div>
+    </form>
+  </div>
+  <div class="grid cards2" style="margin-top:14px">
+    <div class="card"><h2>Contas a receber e a pagar</h2>
+      <div class="tablewrap"><table><thead><tr><th>Tipo</th><th>Descrição</th><th>Vencimento</th><th class="num">Valor</th><th>Status</th><th></th></tr></thead><tbody id="contasBody"></tbody></table></div>
+    </div>
+    <div class="card"><h2>Fluxo de caixa — movimentações contábeis de caixa/bancos</h2>
+      <div class="tablewrap"><table><thead><tr><th>Data</th><th>Histórico</th><th class="num">Entrada</th><th class="num">Saída</th></tr></thead><tbody id="fluxoBody"></tbody></table></div>
+    </div>
+  </div>
+</section>
+<section class="panel" id="local-p-tesouraria">
+  <div class="grid kpis" style="margin-bottom:14px">
+    <div class="card kpi"><span>Saldo total — bancos</span><b id="tesBancos">R$ 0,00</b><small id="tesContasN">0 conta(s)</small></div>
+    <div class="card kpi"><span>Saldo em caixa (1.1.01)</span><b id="tesCaixa">R$ 0,00</b><small>conta contábil SAP</small></div>
+    <div class="card kpi"><span>Entradas no mês</span><b id="tesEntradas">R$ 0,00</b><small>movimentações da tesouraria</small></div>
+    <div class="card kpi"><span>Saídas no mês</span><b id="tesSaidas">R$ 0,00</b><small>movimentações da tesouraria</small></div>
+  </div>
+  <div class="grid cards2">
+    <div class="card">
+      <h2>Contas bancárias</h2>
+      <form class="form" id="formBanco">
+        <div><label for="bkBanco">Banco</label><input id="bkBanco" required placeholder="Ex.: Banco do Brasil" /></div>
+        <div><label for="bkAg">Agência</label><input id="bkAg" placeholder="0001" /></div>
+        <div><label for="bkConta">Conta</label><input id="bkConta" placeholder="12345-6" /></div>
+        <div><label for="bkSaldo">Saldo inicial (R$)</label><input id="bkSaldo" type="number" step="0.01" value="0" /></div>
+        <div class="full actions"><button class="btn btn-accent" type="submit">Adicionar conta</button></div>
+      </form>
+      <div class="tablewrap" style="margin-top:10px"><table><thead><tr><th>Banco</th><th>Ag / Conta</th><th class="num">Saldo atual</th><th></th></tr></thead><tbody id="bancosBody"></tbody></table></div>
+    </div>
+    <div class="card">
+      <h2>Nova movimentação / transferência</h2>
+      <form class="form" id="formTesMov">
+        <div><label for="tmTipo">Tipo</label><select id="tmTipo"><option>Entrada</option><option>Saída</option><option>Transferência entre contas</option><option>Aplicação</option><option>Resgate</option></select></div>
+        <div><label for="tmConta">Conta</label><select id="tmConta"></select></div>
+        <div><label for="tmContaDest">Conta destino (transferência)</label><select id="tmContaDest"></select></div>
+        <div><label for="tmValor">Valor (R$)</label><input id="tmValor" type="number" min="0" step="0.01" required /></div>
+        <div><label for="tmDesc">Descrição</label><input id="tmDesc" required placeholder="Ex.: Recebimento Pix, pagamento fornecedor" /></div>
+        <div><label for="tmData">Data</label><input id="tmData" type="date" /></div>
+        <div class="full actions"><button class="btn btn-accent" type="submit">Lançar na tesouraria</button><span class="muted">Entrada e saída lançam também na Contabilidade SAP (Bancos 1.1.02). Transferência só move entre contas.</span></div>
+      </form>
+    </div>
+  </div>
+  <div class="card" style="margin-top:14px">
+    <h2>Extrato da tesouraria &amp; conciliação</h2>
+    <div class="tablewrap"><table><thead><tr><th>Data</th><th>Tipo</th><th>Conta</th><th>Descrição</th><th class="num">Valor</th><th>Conciliado</th><th></th></tr></thead><tbody id="tesMovBody"></tbody></table></div>
+  </div>
+</section>
+<section class="panel" id="local-p-notas">
+  <div class="grid kpis" style="margin-bottom:14px">
+    <div class="card kpi"><span>Notas emitidas</span><b id="nfEmitidas">0</b><small>NF-e + NFC-e no período</small></div>
+    <div class="card kpi"><span>Total de saídas</span><b id="nfSaidas">R$ 0,00</b><small>vendas documentadas</small></div>
+    <div class="card kpi"><span>Total de entradas</span><b id="nfEntradas">R$ 0,00</b><small>compras documentadas</small></div>
+    <div class="card kpi"><span>ICMS destacado</span><b id="nfIcms">R$ 0,00</b><small>soma das notas emitidas</small></div>
+  </div>
+  <div class="card">
+    <h2>Emitir / registrar nota fiscal</h2>
+    <form class="form" id="formNota">
+      <div><label for="nfModelo">Modelo</label><select id="nfModelo"><option>NF-e (55)</option><option>NFC-e (65)</option><option>CT-e</option><option>MDF-e</option></select></div>
+      <div><label for="nfTipo">Tipo</label><select id="nfTipo"><option>Saída — venda</option><option>Entrada — compra</option><option>Devolução</option><option>Remessa</option></select></div>
+      <div><label for="nfNumero">Número</label><input id="nfNumero" required placeholder="Ex.: 000123" /></div>
+      <div><label for="nfSerie">Série</label><input id="nfSerie" value="1" /></div>
+      <div><label for="nfDest">Cliente / fornecedor</label><input id="nfDest" required placeholder="Nome do destinatário / emitente" /></div>
+      <div><label for="nfDoc">CPF / CNPJ</label><input id="nfDoc" placeholder="000.000.000-00" /></div>
+      <div><label for="nfValor">Valor total (R$)</label><input id="nfValor" type="number" min="0" step="0.01" required /></div>
+      <div><label for="nfIcmsV">ICMS (R$)</label><input id="nfIcmsV" type="number" min="0" step="0.01" value="0" /></div>
+      <div><label for="nfData">Data de emissão</label><input id="nfData" type="date" /></div>
+      <div><label for="nfStatus">Status SEFAZ</label><select id="nfStatus"><option>Autorizada</option><option>Pendente</option><option>Cancelada</option><option>Denegada</option></select></div>
+      <div class="full"><label for="nfChave">Chave de acesso (44 dígitos)</label><input id="nfChave" placeholder="Gerada automaticamente se deixar em branco" maxlength="50" /></div>
+      <div class="full actions"><button class="btn btn-accent" type="submit">Registrar nota</button><span class="muted">Nota de saída autorizada gera conta a receber; nota de entrada autorizada gera conta a pagar — ambas aparecem no Financeiro e no Calendário fiscal.</span></div>
+    </form>
+  </div>
+  <div class="card" style="margin-top:14px">
+    <h2>Notas fiscais</h2>
+    <div class="tablewrap"><table><thead><tr><th>Modelo</th><th>Número / Série</th><th>Tipo</th><th>Destinatário</th><th>Emissão</th><th class="num">Valor</th><th class="num">ICMS</th><th>Status</th><th></th></tr></thead><tbody id="notasBody"></tbody></table></div>
+  </div>
+</section>
+<section class="panel" id="local-p-rh">
+  <div class="subtabs" role="tablist" aria-label="RH">
+    <button role="tab" aria-selected="true" data-rh="folha">Folha de pagamento</button>
+    <button role="tab" aria-selected="false" data-rh="func">Funcionários &amp; ponto</button>
+  </div>
+  <div id="rh-folha">
+    <div class="card">
+      <h2>Gerar folha de pagamento — por competência</h2>
+      <div class="form">
+        <div><label for="folhaFunc">Funcionário</label><select id="folhaFunc"></select></div>
+        <div><label for="folhaComp">Competência</label><input id="folhaComp" type="month" /></div>
+        <div><label for="folhaFaltas">Faltas no mês (dias)</label><input id="folhaFaltas" type="number" min="0" step="1" value="0" /></div>
+        <div><label for="folhaExtras">Horas extras (50%)</label><input id="folhaExtras" type="number" min="0" step="0.5" value="0" /></div>
+      </div>
+      <div id="folhaPreview" style="margin-top:12px"></div>
+      <div class="actions">
+        <button class="btn btn-line" id="btnPreview" type="button">Prévia ao vivo</button>
+        <button class="btn btn-accent" id="btnGerarUm" type="button">Gerar folha deste funcionário</button>
+        <button class="btn btn-line" id="btnGerarTodos" type="button">Gerar de todos</button>
+      </div>
+      <p class="muted" style="margin-top:8px">Cálculo padronizado a partir dos dados vinculados do cadastro: salário + horas extras (salário ÷ 220 × 1,5) − faltas (salário ÷ 30/dia) − INSS progressivo (tabela 2025) − IRRF (tabela 2025, R$ 189,59 por dependente) − VT de 6% do salário (limitado ao benefício) − VA e plano de saúde do cadastro. FGTS de 8% é custo da empresa. Ao pagar, lança salários, líquido e FGTS na Contabilidade SAP.</p>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <h2>Folhas geradas</h2>
+      <div class="tablewrap"><table><thead><tr><th>Competência</th><th>Funcionário</th><th class="num">Proventos</th><th class="num">INSS</th><th class="num">IRRF</th><th class="num">FGTS (empresa)</th><th class="num">Líquido</th><th>Status</th><th></th></tr></thead><tbody id="folhaBody"></tbody></table></div>
+    </div>
+  </div>
+  <div id="rh-func" style="display:none">
+    <div class="card">
+      <h2>Cadastro de funcionário — dados vinculados à folha</h2>
+      <form class="form" id="formFunc">
+        <div><label for="local_fNome">Nome completo</label><input id="local_fNome" required /></div>
+        <div><label for="fCargo">Cargo</label><input id="fCargo" required placeholder="Ex.: Churrasqueiro" /></div>
+        <div><label for="fSalario">Salário (R$)</label><input id="fSalario" type="number" min="0" step="0.01" required /></div>
+        <div><label for="fCpf">CPF</label><input id="fCpf" placeholder="000.000.000-00" /></div>
+        <div><label for="fPis">PIS</label><input id="fPis" /></div>
+        <div><label for="fAdm">Data de admissão</label><input id="fAdm" type="date" /></div>
+        <div><label for="fDep">Dependentes (IRRF)</label><input id="fDep" type="number" min="0" step="1" value="0" /></div>
+        <div><label for="fVt">Vale-transporte (R$/mês)</label><input id="fVt" type="number" min="0" step="0.01" value="0" /></div>
+        <div><label for="fVa">Vale-alimentação (R$/mês)</label><input id="fVa" type="number" min="0" step="0.01" value="0" /></div>
+        <div><label for="fSaude">Plano de saúde — parte do funcionário (R$)</label><input id="fSaude" type="number" min="0" step="0.01" value="0" /></div>
+        <div><label for="fBanco">Banco / agência / conta</label><input id="fBanco" placeholder="Ex.: Itaú · ag 1234 · cc 56789-0" /></div>
+        <div class="full actions"><button class="btn btn-accent" type="submit">Cadastrar funcionário</button></div>
+      </form>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <h2>Funcionários e ponto do mês</h2>
+      <p class="muted">Registre faltas e horas extras do mês aqui — os valores alimentam a prévia e a geração da folha.</p>
+      <div class="tablewrap"><table><thead><tr><th>Nome</th><th>Cargo</th><th class="num">Salário</th><th>Admissão</th><th class="num">Faltas (mês)</th><th class="num">H. extras</th><th>Banco</th><th></th></tr></thead><tbody id="funcBody"></tbody></table></div>
+    </div>
+  </div>
+</section>
+<section class="panel" id="local-p-gestao">
+  <div class="subtabs" role="tablist" aria-label="Gestão">
+    <button role="tab" aria-selected="true" data-sub="sap">Contabilidade SAP</button>
+    <button role="tab" aria-selected="false" data-sub="jur">Jurídico</button>
+    <button role="tab" aria-selected="false" data-sub="edras">EDRAS</button>
+  </div>
+  <div id="sub-sap">
+    <div class="subtabs" role="tablist" aria-label="Contabilidade SAP FI">
+      <button role="tab" aria-selected="true" data-sap="diario">Livro Diário</button>
+      <button role="tab" aria-selected="false" data-sap="razao">Razão — Plano de contas</button>
+      <button role="tab" aria-selected="false" data-sap="dre">DRE</button>
+      <button role="tab" aria-selected="false" data-sap="balanco">Balanço Patrimonial</button>
+      <button role="tab" aria-selected="false" data-sap="balancete">Balancete</button>
+      <button role="tab" aria-selected="false" data-sap="fiscal">Fiscal</button>
+    </div>
+    <div id="sap-diario">
+      <div class="card">
+        <h2>Novo documento contábil — partidas dobradas (SAP FI)</h2>
+        <form class="form" id="formLanc">
+          <div><label for="lData">Data do documento</label><input id="lData" type="date" required /></div>
+          <div><label for="lDeb">Conta débito — chave 40</label><select id="lDeb"></select></div>
+          <div><label for="lCred">Conta crédito — chave 50</label><select id="lCred"></select></div>
+          <div><label for="lValor">Valor (R$)</label><input id="lValor" type="number" min="0.01" step="0.01" required /></div>
+          <div class="full"><label for="lHist">Histórico</label><input id="lHist" required placeholder="Ex.: Pagamento de fornecedor ref. NF 1234" /></div>
+          <div class="full actions"><button class="btn btn-accent" type="submit">Lançar documento</button>
+          <span class="muted">O sistema confere o equilíbrio: total da chave 40 precisa ser igual ao da chave 50.</span></div>
+        </form>
+      </div>
+      <div class="card" style="margin-top:14px">
+        <h2>Livro Diário</h2>
+        <div class="form" style="max-width:260px;margin-bottom:10px"><div><label for="periodo">Período contábil</label><input id="periodo" type="month" /></div></div>
+        <div class="tablewrap"><table><thead><tr><th>Doc.</th><th>Data</th><th>Histórico</th><th>Chave</th><th>Conta</th><th class="num">Débito</th><th class="num">Crédito</th><th></th></tr></thead><tbody id="diarioBody"></tbody></table></div>
+      </div>
+    </div>
+    <div id="sap-razao" style="display:none"><div class="card"><h2>Razão — Plano de contas (30 contas)</h2>
+      <div class="tablewrap"><table><thead><tr><th>Código</th><th>Conta</th><th>Grupo</th><th class="num">Saldo</th></tr></thead><tbody id="razaoBody"></tbody></table></div></div></div>
+    <div id="sap-dre" style="display:none"><div class="card"><h2>DRE — Demonstração do Resultado</h2><div id="dreBody"></div></div></div>
+    <div id="sap-balanco" style="display:none"><div class="card"><h2>Balanço Patrimonial</h2><div id="balancoBody"></div></div></div>
+    <div id="sap-balancete" style="display:none"><div class="card"><h2>Balancete de verificação</h2>
+      <div class="tablewrap"><table><thead><tr><th>Código</th><th>Conta</th><th class="num">Débitos</th><th class="num">Créditos</th><th class="num">Saldo</th></tr></thead><tbody id="balanceteBody"></tbody><tfoot id="balanceteFoot"></tfoot></table></div></div></div>
+    <div id="sap-fiscal" style="display:none"><div class="card"><h2>Fiscal — apuração por tributo e por regime</h2><div id="fiscalBody"></div>
+      <p class="muted">Estimativa sobre a receita do período pelos regimes mais comuns. Confira com seu contador antes de recolher.</p></div></div>
+  </div>
+  <div id="sub-jur" style="display:none">
+    <div class="card">
+      <h2>Novo processo / contrato</h2>
+      <form class="form" id="formJur">
+        <div><label for="jTipo">Tipo</label><select id="jTipo"><option>Contrato</option><option>Processo trabalhista</option><option>Processo cível</option><option>Processo tributário</option><option>Licença / alvará</option><option>Outro</option></select></div>
+        <div><label for="jTitulo">Título</label><input id="jTitulo" required placeholder="Ex.: Contrato de locação do salão" /></div>
+        <div><label for="jParte">Outra parte</label><input id="jParte" placeholder="Ex.: Imobiliária Central" /></div>
+        <div><label for="jPrazo">Prazo / audiência</label><input id="jPrazo" type="date" /></div>
+        <div><label for="jValor">Valor envolvido (R$)</label><input id="jValor" type="number" min="0" step="0.01" value="0" /></div>
+        <div><label for="jStatus">Situação</label><select id="jStatus"><option>Em andamento</option><option>Aguardando</option><option>Concluído</option><option>Arquivado</option></select></div>
+        <div class="full actions"><button class="btn btn-accent" type="submit">Registrar</button></div>
+      </form>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <h2>Processos e contratos</h2>
+      <div class="tablewrap"><table><thead><tr><th>Tipo</th><th>Título</th><th>Outra parte</th><th>Prazo</th><th class="num">Valor</th><th>Situação</th><th></th></tr></thead><tbody id="jurBody"></tbody></table></div>
+    </div>
+  </div>
+  <div id="sub-edras" style="display:none">
+    <div class="card">
+      <h2>EDRAS — modo de planejamento</h2>
+      <p class="muted">Escolha o modo de gestão do EDRAS primeiro. Ao marcar, roda a mesma automação do Planejamento: contabiliza as vendas do PDV (receita + CMV), as contas baixadas e apura os impostos do período, sem duplicar lançamentos.</p>
+      <ul class="checklist" style="margin-top:12px">
+        <li><label><input type="radio" name="edModo" value="Empresarial" /><span>Empresarial<small>Só a empresa: contabilidade, fiscal e resultado separados da vida pessoal.</small></span></label></li>
+        <li><label><input type="radio" name="edModo" value="Empresa/Pessoal" /><span>Empresa / Pessoal<small>Empresa e finanças pessoais acompanhadas juntas, com contas separadas no Razão.</small></span></label></li>
+        <li><label><input type="radio" name="edModo" value="Pessoal" /><span>Pessoal<small>Foco nas finanças pessoais do proprietário.</small></span></label></li>
+      </ul>
+      <div class="actions"><button class="btn btn-accent" id="btnEdAutomacao" type="button">Marcar e rodar a automação do EDRAS</button></div>
+      <div id="edAutoResult" style="margin-top:12px"></div>
+    </div>
+    <div class="grid cards2" style="margin-top:14px">
+      <div class="card">
+        <h2>PDV do EDRAS — venda rápida</h2>
+        <p class="muted" id="edCaixaInfo">Caixa do PDV compartilhado com o Assados.</p>
+        <form class="form" id="formEdVenda">
+          <div><label for="edProd">Produto</label><select id="edProd"></select></div>
+          <div><label for="edQtd">Qtd.</label><input id="edQtd" type="number" min="1" step="1" value="1" /></div>
+          <div><label for="edPag">Pagamento</label><select id="edPag"><option>Dinheiro</option><option>Pix</option><option>Cartão débito</option><option>Cartão crédito</option></select></div>
+          <div><label for="edDesc">Desconto (R$)</label><input id="edDesc" type="number" min="0" step="0.01" value="0" /></div>
+          <div class="full"><label for="edCliente">Cliente (opcional)</label><select id="edCliente"></select></div>
+          <div class="full actions"><button class="btn btn-accent" type="submit">Finalizar venda do EDRAS</button>
+          <button class="btn btn-line" type="button" id="edAbrirCaixa">Abrir / fechar caixa</button>
+          <button class="btn btn-line" type="button" id="edIrPdv">Abrir o PDV completo</button></div>
+        </form>
+        <h3 style="margin-top:16px">Vendas recentes (EDRAS + PDV)</h3>
+        <div class="tablewrap"><table><thead><tr><th>#</th><th>Itens</th><th>Pagto</th><th class="num">Total</th><th>Status</th><th></th></tr></thead><tbody id="edVendasBody"></tbody></table></div>
+        <p class="muted">O estorno devolve os itens ao estoque e reverte os lançamentos — mesmo comportamento do PDV principal. Comandas: <button class="btn btn-line btn-sm" type="button" id="edIrComandas">abrir Comandas</button></p>
+      </div>
+      <div class="card">
+        <h2>Consultoria EDRAS — leitura dos seus números</h2>
+        <div id="edConsultoria"><p class="muted">Marque o modo de planejamento para ver as sugestões calculadas dos seus dados reais.</p></div>
+        <h3 style="margin-top:16px">Metas por objetivo</h3>
+        <form class="form" id="formEdMeta">
+          <div><label for="edMtNome">Objetivo</label><input id="edMtNome" required placeholder="Ex.: Faturamento do mês" /></div>
+          <div><label for="edMtAlvo">Meta (R$)</label><input id="edMtAlvo" type="number" min="0" step="0.01" required /></div>
+          <div><label for="edMtAtual">Realizado (R$)</label><input id="edMtAtual" type="number" min="0" step="0.01" value="0" /></div>
+          <div class="full actions"><button class="btn btn-accent" type="submit">Adicionar meta</button><button class="btn btn-line" id="edMetaReceita" type="button">Usar a receita real como realizado</button></div>
+        </form>
+        <div class="bars" id="edMetasBars" style="margin-top:12px"></div>
+      </div>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <h2>Contabilidade EDRAS — SAP FI (mesmos lançamentos do Assados)</h2>
+      <p class="muted">DRE, Balanço e Balancete calculados dos lançamentos reais em partidas dobradas (chave 40 × 50). O Livro Diário completo fica na aba Contabilidade SAP.</p>
+      <h3 style="margin-top:12px">DRE — lucro real × estimado</h3>
+      <div id="edDre"></div>
+      <h3 style="margin-top:16px">Balanço Patrimonial</h3>
+      <div id="edBalanco"></div>
+      <h3 style="margin-top:16px">Balancete de verificação</h3>
+      <div class="tablewrap"><table><thead><tr><th>Código</th><th>Conta</th><th class="num">Débitos</th><th class="num">Créditos</th><th class="num">Saldo</th></tr></thead><tbody id="edBalanceteBody"></tbody><tfoot id="edBalanceteFoot"></tfoot></table></div>
+      <h3 style="margin-top:16px">Últimos documentos do Diário</h3>
+      <div class="tablewrap"><table><thead><tr><th>Doc.</th><th>Data</th><th>Histórico</th><th>Chave</th><th>Conta</th><th class="num">Débito</th><th class="num">Crédito</th><th></th></tr></thead><tbody id="edDiarioBody"></tbody></table></div>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <h2>Fiscal EDRAS — apuração por tributo</h2>
+      <div id="edFiscalBody"></div>
+      <p class="muted">Estimativa sobre a receita real lançada na contabilidade. Alíquotas de referência do Lucro Presumido / regime cumulativo; confira com seu contador antes de recolher. IE incide sobre exportações — sem exportações lançadas, fica zerado.</p>
+    </div>
+  </div>
+</section>
+<section class="panel" id="local-p-planejamento">
+  <div class="card">
+    <h2>Planejamento &amp; Consultoria — modo de gestão</h2>
+    <p class="muted">Marque o modo da empresa. Ao marcar, a automação roda: padroniza a contabilidade SAP, lança vendas do PDV, pedidos faturados e contas pagas/recebidas em partidas dobradas sem duplicar, recalcula pontos e totais dos clientes no CRM e apura os impostos do período.</p>
+    <ul class="checklist" style="margin-top:12px">
+      <li><label><input type="radio" name="modo" value="Empresarial" /><span>Empresarial<small>Só a empresa: contabilidade, fiscal e resultado separados da vida pessoal.</small></span></label></li>
+      <li><label><input type="radio" name="modo" value="Empresa/Pessoal" /><span>Empresa / Pessoal<small>Empresa e finanças pessoais acompanhadas juntas, com contas separadas no Razão.</small></span></label></li>
+      <li><label><input type="radio" name="modo" value="Pessoal" /><span>Pessoal<small>Foco nas finanças pessoais do proprietário.</small></span></label></li>
+    </ul>
+    <div class="actions"><button class="btn btn-accent" id="btnAutomacao" type="button">Marcar e rodar a automação</button></div>
+    <div id="autoResult" style="margin-top:12px"></div>
+  </div>
+  <div class="grid cards2" style="margin-top:14px">
+    <div class="card">
+      <h2>Metas por objetivo</h2>
+      <form class="form" id="formMeta">
+        <div><label for="mtNome">Objetivo</label><input id="mtNome" required placeholder="Ex.: Faturamento do mês" /></div>
+        <div><label for="mtAlvo">Meta (R$)</label><input id="mtAlvo" type="number" min="0" step="0.01" required /></div>
+        <div><label for="mtAtual">Realizado (R$)</label><input id="mtAtual" type="number" min="0" step="0.01" value="0" /></div>
+        <div class="full actions"><button class="btn btn-accent" type="submit">Adicionar meta</button><button class="btn btn-line" id="btnMetaReceita" type="button">Usar a receita real como realizado</button></div>
+      </form>
+      <div class="bars" id="metasBars" style="margin-top:12px"></div>
+    </div>
+    <div class="card">
+      <h2>Consultoria — leitura dos seus números</h2>
+      <div id="consultoria"><p class="muted">Rode a automação para ver as sugestões calculadas dos seus dados reais de vendas, pedidos, contas, estoque e folha.</p></div>
+    </div>
+  </div>
+</section>
+<div class="toast" id="toast" role="status"></div>
+</div>
+<footer class="support-footer"><span>Autoria: LCBankerAdvisory</span><span>Suporte: <a href="https://wa.me/5541984865913" target="_blank" rel="noopener noreferrer">(41) 98486-5913</a></span></footer></main>
 </div>
 <div id="confirmPasswordContainer"></div>
 <div id="modalContainer"></div>
@@ -5413,6 +6096,1346 @@ async function verAtendimento(id){const r=await apiGET('/api/atendimento/registr
 })();
 
 
+</script>
+<script>
+/* ===== Módulos locais (de assados-nobre-erp-final-mesclado-v2.html) =====
+   Todo o JS de A roda dentro desta IIFE: nada vaza para o global de B
+   (sem colisão de funções/vars). IDs em colisão ganharam prefixo local_.
+   Login continua fora (login.html). Zero menções a meios de pagamento.
+   ================================================================= */
+(function(){
+"use strict";
+
+/* ============ Utilidades ============ */
+var BRL = new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"});
+function fmt(v){ return BRL.format(Math.round((+v||0)*100)/100); }
+function $(id){ var el=document.getElementById(id); if(el) return el;
+  /* Elemento de seção excluída (início/office/sistema): substituto destacado
+     que absorve leituras/escritas sem tocar em elementos de B. */
+  if(!$.__falta) $.__falta={};
+  if(!$.__falta[id]) $.__falta[id]=document.createElement("div");
+  return $.__falta[id]; }
+function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];}); }
+function toast(msg){ var t=$("toast"); t.textContent=msg; t.className="toast show"; setTimeout(function(){ t.className="toast"; },3400); }
+function todayISO(){ var d=new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
+function monthISO(){ return todayISO().slice(0,7); }
+function dl(name, content, type){ var a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([content],{type:type||"text/plain;charset=utf-8"})); a.download=name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function(){ URL.revokeObjectURL(a.href); },4000); }
+
+/* ============ Estado (memória da sessão) ============ */
+var seq = { prod:100, venda:1, conta:1, func:2, folha:1, lanc:1000, jur:2, cli:100, forn:100, ped:1, mov:1, op:1, veic:1, abast:1, ev:1, meta:2, cmd:2, nota:2, banco:1, tesmov:1, matriz:100, postit:1 };
+var state = {
+  modo: null,
+  servidor: {url:"", ativo:false, ultimoSync:""},
+  postits: [],
+  caixa: { aberto:false, fundo:0, sangrias:0, abertura:"" },
+  produtos: [
+    {id:1, nome:"Frango assado inteiro", cat:"Assados", un:"un", qtd:24, min:6, custo:18.50, preco:42.90, end:"A1 · P1"},
+    {id:2, nome:"Costela bovina assada", cat:"Assados", un:"kg", qtd:18, min:5, custo:32.00, preco:68.00, end:"A1 · P2"},
+    {id:3, nome:"Linguiça toscana (porção)", cat:"Assados", un:"porção", qtd:30, min:8, custo:9.00, preco:24.00, end:"A1 · P3"},
+    {id:4, nome:"Picanha na brasa", cat:"Assados", un:"kg", qtd:9, min:3, custo:58.00, preco:119.90, end:"A1 · P2"},
+    {id:5, nome:"Arroz branco (porção)", cat:"Acompanhamentos", un:"porção", qtd:40, min:10, custo:3.20, preco:12.00, end:"A2 · P1"},
+    {id:6, nome:"Feijão tropeiro (porção)", cat:"Acompanhamentos", un:"porção", qtd:35, min:10, custo:4.50, preco:15.00, end:"A2 · P1"},
+    {id:7, nome:"Refrigerante 2L", cat:"Bebidas", un:"un", qtd:48, min:12, custo:6.80, preco:13.00, end:"B1 · P1"},
+    {id:8, nome:"Cerveja long neck", cat:"Bebidas", un:"un", qtd:72, min:24, custo:4.20, preco:10.00, end:"B1 · P2"},
+    {id:9, nome:"Frango cru temperado (insumo)", cat:"Insumos", un:"kg", qtd:60, min:20, custo:11.90, preco:0, end:"C1 · Câmara fria"}
+  ],
+  cart: [], vendas: [], contas: [], movimentacoes: [],
+  clientes: [
+    {id:1, nome:"Carlos Mendes", tel:"(11) 98877-1020", email:"", aniv:"", obs:"Cliente de todo sábado"},
+    {id:2, nome:"Padaria Pão Dourado", tel:"(11) 97654-8890", email:"", aniv:"", obs:"Encomenda semanal para revenda"}
+  ],
+  fornecedores: [
+    {id:1, nome:"Avícola Serra Alta", cnpj:"", tel:"(11) 4002-7788", cat:"Frangos e miúdos", prazo:7},
+    {id:2, nome:"Frigorífico Boa Praça", cnpj:"", tel:"(11) 4002-9911", cat:"Carnes bovinas", prazo:14}
+  ],
+  pedidos: [], producao: [],
+  veiculos: [ {id:1, desc:"Fiat Strada — entregas", placa:"BRA2E19", km:48200, comb:"Flex", rev:"", ativo:true} ],
+  abastecimentos: [],
+  funcionarios: [
+    {id:1, nome:"Maria Souza", cargo:"Cozinheira", salario:2400, cpf:"", pis:"", adm:"2023-03-01", dep:1, vt:220, va:450, saude:89.90, banco:"Caixa · ag 1042 · cc 22110-3", faltas:0, extras:0},
+    {id:2, nome:"José Almeida", cargo:"Churrasqueiro", salario:3000, cpf:"", pis:"", adm:"2022-07-15", dep:0, vt:220, va:450, saude:0, banco:"Itaú · ag 0917 · cc 88412-0", faltas:0, extras:0}
+  ],
+  folhas: [], lancamentos: [],
+  juridico: [ {id:1, tipo:"Licença / alvará", titulo:"Alvará de funcionamento — renovação", parte:"Prefeitura", prazo:"", valor:0, status:"Em andamento"} ],
+  comandas: [
+    {id:1, mesa:"Mesa 3", clienteId:1, garcom:"Maria Souza", obs:"", abertura:"11:42", status:"Aberta", itens:[{prodId:1, nome:"Frango assado inteiro", preco:42.90, custo:18.50, qtd:1},{prodId:5, nome:"Arroz branco (porção)", preco:12.00, custo:3.20, qtd:2}]}
+  ],
+  notas: [
+    {id:1, modelo:"NFC-e (65)", tipo:"Saída — venda", numero:"000101", serie:"1", dest:"Consumidor final", doc:"", valor:42.90, icms:7.72, data:"", status:"Autorizada", chave:""}
+  ],
+  bancos: [ {id:1, banco:"Banco do Brasil", ag:"1234-5", conta:"22110-3", saldoInicial:1500} ],
+  tesMovs: [],
+  matriz: [
+    {id:1, area:"Vendas", indicador:"Faturamento do mês", meta:30000, real:0, un:"R$", resp:"Maria Souza", auto:"vendas"},
+    {id:2, area:"Estoque / WMS", indicador:"Valor em estoque (custo)", meta:8000, real:0, un:"R$", resp:"José Almeida", auto:"estoque"},
+    {id:3, area:"Financeiro", indicador:"Contas recebidas no período", meta:20000, real:0, un:"R$", resp:"Maria Souza", auto:"recebidas"},
+    {id:4, area:"RH", indicador:"Custo líquido da folha", meta:6000, real:0, un:"R$", resp:"Maria Souza", auto:"folha"},
+    {id:5, area:"Produção", indicador:"Ordens concluídas", meta:20, real:0, un:"itens", resp:"José Almeida", auto:"producao"},
+    {id:6, area:"Tesouraria", indicador:"Saldo em bancos", meta:10000, real:0, un:"R$", resp:"Maria Souza", auto:"tesouraria"}
+  ],
+  eventos: [], metas: [ {id:1, nome:"Faturamento do mês", alvo:30000, atual:0} ],
+  config: { nome:"Assados Nobre", end:"", tel:"", horario:"", desc:"" },
+  bots: [ {nome:"Automação contábil SAP", desc:"Lança PDV, pedidos e contas em partidas dobradas ao marcar o modo de gestão.", on:true},
+          {nome:"Recálculo de pontos do CRM", desc:"Atualiza pontos e totais dos clientes a partir das vendas reais.", on:true},
+          {nome:"Apuração fiscal do período", desc:"Estima impostos por regime sobre a receita lançada.", on:true},
+          {nome:"Alertas de estoque mínimo", desc:"Aponta produtos abaixo do mínimo no Dashboard e no WMS.", on:true} ]
+};
+
+/* ============ Plano de contas SAP FI (Razão, 30 contas) ============ */
+var CONTAS = [
+  ["1.1.01","Caixa","Ativo Circulante"],["1.1.02","Bancos conta movimento","Ativo Circulante"],
+  ["1.1.03","Clientes a receber","Ativo Circulante"],["1.1.04","Estoques de mercadorias","Ativo Circulante"],
+  ["1.1.05","Adiantamentos a fornecedores","Ativo Circulante"],["1.1.06","Impostos a recuperar","Ativo Circulante"],
+  ["1.2.01","Máquinas e equipamentos","Ativo Não Circulante"],["1.2.02","Veículos","Ativo Não Circulante"],
+  ["1.2.03","Móveis e utensílios","Ativo Não Circulante"],["1.2.04","(-) Depreciação acumulada","Ativo Não Circulante"],
+  ["2.1.01","Fornecedores","Passivo Circulante"],["2.1.02","Salários a pagar","Passivo Circulante"],
+  ["2.1.03","INSS a recolher","Passivo Circulante"],["2.1.04","FGTS a recolher","Passivo Circulante"],
+  ["2.1.05","IRRF a recolher","Passivo Circulante"],["2.1.06","Impostos sobre vendas a recolher","Passivo Circulante"],
+  ["2.1.07","Contas a pagar","Passivo Circulante"],["2.2.01","Empréstimos e financiamentos","Passivo Não Circulante"],
+  ["3.1.01","Capital social","Patrimônio Líquido"],["3.1.02","Lucros acumulados","Patrimônio Líquido"],
+  ["4.1.01","Receita de vendas PDV","Receitas"],["4.1.02","Receita de encomendas","Receitas"],
+  ["4.1.03","Outras receitas","Receitas"],["5.1.01","CMV — Custo das mercadorias vendidas","Custos"],
+  ["5.1.02","Salários e ordenados","Despesas"],["5.1.03","Encargos sociais (FGTS)","Despesas"],
+  ["5.1.04","Aluguel","Despesas"],["5.1.05","Energia, água e gás","Despesas"],
+  ["5.1.06","Impostos e taxas","Despesas"],["5.1.07","Despesas administrativas","Despesas"]
+];
+function contaNome(cod){ for(var i=0;i<CONTAS.length;i++) if(CONTAS[i][0]===cod) return CONTAS[i][1]; return cod; }
+function grupoDe(cod){ for(var i=0;i<CONTAS.length;i++) if(CONTAS[i][0]===cod) return CONTAS[i][2]; return ""; }
+function lancar(data, historico, debCod, credCod, valor, origem){
+  valor = Math.round(valor*100)/100;
+  if(!(valor>0)) return null;
+  var doc = ++seq.lanc;
+  state.lancamentos.push({doc:doc, data:data||todayISO(), historico:historico, deb:debCod, cred:credCod, valor:valor, origem:origem||"manual", estornado:false});
+  return doc;
+}
+function saldoConta(cod){
+  var s=0;
+  state.lancamentos.forEach(function(l){ if(l.estornado) return; if(l.deb===cod) s+=l.valor; if(l.cred===cod) s-=l.valor; });
+  var g=grupoDe(cod);
+  if(g.indexOf("Passivo")===0||g==="Patrimônio Líquido"||g==="Receitas") s=-s;
+  return Math.round(s*100)/100;
+}
+function receitaPeriodo(){ var s=0; state.lancamentos.forEach(function(l){ if(!l.estornado && grupoDe(l.cred)==="Receitas") s+=l.valor; }); return s; }
+function clienteNome(id){ var c=state.clientes.find(function(x){return x.id===id;}); return c?c.nome:"Consumidor final"; }
+function comprasCliente(id){
+  var total=0, n=0;
+  state.vendas.forEach(function(v){ if(!v.estornada && v.clienteId===id){ total+=v.total; n++; } });
+  state.pedidos.forEach(function(p){ if(p.status==="Faturado" && p.clienteId===id){ total+=p.valor; n++; } });
+  return { total:Math.round(total*100)/100, n:n, pontos:Math.floor(total) };
+}
+
+/* ============ Navegação (menu lateral) ============ */
+var TITLES = { inicio:"Início / Dashboard", pdv:"PDV & Caixa", pedidos:"Pedidos & Encomendas", comandas:"Comandas", clientes:"Clientes — CRM", matriz:"Controle Matriz", estoque:"Estoque — WMS", producao:"Produção", frota:"Frota", financeiro:"Financeiro & Fornecedores", tesouraria:"Tesouraria", notas:"Notas Fiscais", rh:"RH & Folha de Pagamento", gestao:"Gestão — Contabilidade SAP, Jurídico & EDRAS", planejamento:"Planejamento & Consultoria", office:"Office & Calendário", sistema:"Sistema — Site, Bots, EDRAS/SIE" };
+function showTab(name){
+  document.querySelectorAll("aside.side nav button[data-tab]").forEach(function(b){ b.setAttribute("aria-selected", b.dataset.tab===name ? "true":"false"); });
+  document.querySelectorAll("section.panel").forEach(function(p){ p.classList.toggle("active", p.id==="p-"+name); });
+  $("pageTitle").textContent = TITLES[name]||name;
+  window.scrollTo({top:0, behavior:"smooth"});
+  if(name==="office") renderCalendario();
+}
+document.querySelectorAll("aside.side nav button[data-tab]").forEach(function(b){ b.addEventListener("click", function(){ showTab(b.dataset.tab); }); });
+function subTabs(attr, panels, prefix){
+  document.querySelectorAll("[data-"+attr+"]").forEach(function(b){ b.addEventListener("click", function(){
+    document.querySelectorAll("[data-"+attr+"]").forEach(function(x){ x.setAttribute("aria-selected", x===b?"true":"false"); });
+    panels.forEach(function(k){ var el=$(prefix+k); if(el) el.style.display = k===b.dataset[attr] ? "" : "none"; });
+  });});
+}
+subTabs("sub", ["sap","jur","edras"], "sub-");
+subTabs("wms", ["pos","mov","forn"], "wms-");
+subTabs("rh", ["folha","func"], "rh-");
+subTabs("off", ["docs","cal","ferr"], "off-");
+document.querySelectorAll("[data-sap]").forEach(function(b){ b.addEventListener("click", function(){
+  document.querySelectorAll("[data-sap]").forEach(function(x){ x.setAttribute("aria-selected", x===b?"true":"false"); });
+  ["diario","razao","dre","balanco","balancete","fiscal"].forEach(function(k){ $("sap-"+k).style.display = k===b.dataset.sap ? "" : "none"; });
+  renderContabil();
+});});
+
+/* ============ Download do arquivo local ============ */
+function baixarArquivo(){
+  var html = "<!doctype html>\n" + document.documentElement.outerHTML;
+  dl("assados-nobre-erp-local.html", html, "text/html;charset=utf-8");
+  toast("Arquivo baixado: assados-nobre-erp-local.html — é só abrir com dois cliques, sem login.");
+}
+$("btnDownload").addEventListener("click", baixarArquivo);
+$("btnDownload2").addEventListener("click", baixarArquivo);
+
+/* ============ Caixa ============ */
+function vendasCaixa(){ return state.vendas.filter(function(v){ return !v.estornada; }).reduce(function(s,v){ return s+v.total; },0); }
+function renderCaixa(){
+  var c = state.caixa;
+  $("cntCaixa").textContent = c.aberto ? "Aberto" : "Fechado";
+  $("caixaInfo").innerHTML = c.aberto ? "Caixa <strong>aberto</strong> às "+esc(c.abertura)+" com fundo de "+fmt(c.fundo)+"." : "Caixa fechado. Abra com o fundo de troco para começar a vender.";
+  $("btnCaixa").textContent = c.aberto ? "Fechar caixa e conferir" : "Abrir caixa";
+  if(c.aberto){
+    var esperado = c.fundo + vendasCaixa() - c.sangrias;
+    $("caixaResumo").innerHTML = '<div class="tablewrap"><table><tbody>'
+      +'<tr><td>Fundo de troco</td><td class="num">'+fmt(c.fundo)+'</td></tr>'
+      +'<tr><td>Vendas concluídas</td><td class="num">'+fmt(vendasCaixa())+'</td></tr>'
+      +'<tr><td>Sangrias</td><td class="num">− '+fmt(c.sangrias)+'</td></tr>'
+      +'<tr><td><strong>Esperado em caixa</strong></td><td class="num"><strong>'+fmt(esperado)+'</strong></td></tr></tbody></table></div>';
+  } else $("caixaResumo").innerHTML = "";
+  $("topMeta").textContent = "Caixa "+(c.aberto?"aberto":"fechado")+" · Modo de gestão: "+(state.modo||"não definido");
+}
+$("btnCaixa").addEventListener("click", function(){
+  if(!state.caixa.aberto){ state.caixa.aberto=true; state.caixa.fundo=+$("cxFundo").value||0; state.caixa.sangrias=0; state.caixa.abertura=new Date().toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}); toast("Caixa aberto com fundo de "+fmt(state.caixa.fundo)+"."); }
+  else { var esp = state.caixa.fundo + vendasCaixa() - state.caixa.sangrias; state.caixa.aberto=false; toast("Caixa fechado. Esperado em caixa: "+fmt(esp)+" (fundo + vendas − sangrias)."); }
+  renderAll();
+});
+$("btnSangria").addEventListener("click", function(){
+  if(!state.caixa.aberto){ toast("Abra o caixa antes de registrar sangria."); return; }
+  var v = +$("cxSangria").value||0; if(!(v>0)){ toast("Informe o valor da sangria."); return; }
+  state.caixa.sangrias += v; $("cxSangria").value=0; renderAll(); toast("Sangria registrada: "+fmt(v)+".");
+});
+
+/* ============ PDV ============ */
+function renderProdutos(){
+  var busca = ($("pdvBusca").value||"").toLowerCase(), cat = $("pdvCat").value;
+  var lista = state.produtos.filter(function(p){ return p.preco>0 && (!cat||p.cat===cat) && (!busca||p.nome.toLowerCase().indexOf(busca)>=0); });
+  $("prodGrid").innerHTML = lista.map(function(p){
+    return '<button type="button" class="prod" data-add="'+p.id+'"><b>'+esc(p.nome)+'</b><span>Estoque: '+p.qtd+' '+esc(p.un)+' · '+esc(p.end||"")+'</span><span class="price">'+fmt(p.preco)+'</span></button>';
+  }).join("") || '<p class="muted">Nenhum produto encontrado. Cadastre em Estoque — WMS.</p>';
+  document.querySelectorAll("[data-add]").forEach(function(b){ b.addEventListener("click", function(){
+    var p = state.produtos.find(function(x){ return x.id===+b.dataset.add; });
+    if(!p) return;
+    if(p.qtd<=0){ toast("Sem estoque de "+p.nome); return; }
+    var line = state.cart.find(function(x){ return x.id===p.id; });
+    if(line){ if(line.qtd>=p.qtd){ toast("Estoque máximo atingido."); return; } line.qtd++; } else state.cart.push({id:p.id, nome:p.nome, preco:p.preco, custo:p.custo, qtd:1});
+    renderCart();
+  });});
+  $("pdvCliente").innerHTML = '<option value="">Consumidor final</option>' + state.clientes.map(function(c){ return '<option value="'+c.id+'">'+esc(c.nome)+'</option>'; }).join("");
+}
+$("pdvBusca").addEventListener("input", renderProdutos);
+$("pdvCat").addEventListener("change", renderProdutos);
+function cartSubtotal(){ return state.cart.reduce(function(s,l){ return s+l.preco*l.qtd; },0); }
+function renderCart(){
+  var box = $("cartLines");
+  if(!state.cart.length){ box.innerHTML = '<p class="muted">Carrinho vazio.</p>'; }
+  else box.innerHTML = state.cart.map(function(l,i){
+    return '<div class="cartline"><span>'+esc(l.nome)+' × '+l.qtd+'</span><span>'+fmt(l.preco*l.qtd)+' <button type="button" class="btn btn-line btn-sm" data-rm="'+i+'" aria-label="Remover '+esc(l.nome)+'">✕</button></span></div>';
+  }).join("");
+  document.querySelectorAll("[data-rm]").forEach(function(b){ b.addEventListener("click", function(){ state.cart.splice(+b.dataset.rm,1); renderCart(); }); });
+  var desc = Math.min(+$("pdvDesc").value||0, cartSubtotal());
+  $("cartTotal").textContent = fmt(Math.max(0, cartSubtotal()-desc));
+}
+$("pdvDesc").addEventListener("input", renderCart);
+$("btnLimpar").addEventListener("click", function(){ state.cart=[]; $("pdvDesc").value=0; renderCart(); });
+/* Registra uma venda do PDV (usado pelo PDV principal e pelo PDV do EDRAS): baixa o estoque,
+   lança receita + CMV em partidas dobradas (origem pdv#id, sem duplicar) e soma pontos no CRM. */
+function registrarVenda(itens, pag, ref, clienteId, desc){
+  var subtotal = itens.reduce(function(s,l){ return s+l.preco*l.qtd; },0);
+  var desconto = Math.min(desc||0, subtotal);
+  var total = Math.max(0, subtotal-desconto);
+  var cmv = 0;
+  var itensSnapshot = itens.map(function(l){ return {id:l.id, nome:l.nome, qtd:l.qtd}; });
+  itens.forEach(function(l){ var p=state.produtos.find(function(x){return x.id===l.id;}); if(p){ p.qtd=Math.round((p.qtd-l.qtd)*100)/100; } cmv += l.custo*l.qtd; });
+  var venda = {id:seq.venda++, hora:new Date().toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}), itens:itensSnapshot.map(function(l){return l.nome+" ×"+l.qtd;}).join(", "), itensDet:itensSnapshot, pag:pag, ref:ref||"", clienteId:clienteId||null, total:Math.round(total*100)/100, cmv:Math.round(cmv*100)/100, estornada:false};
+  state.vendas.push(venda);
+  lancar(todayISO(), "Venda PDV #"+venda.id+(venda.ref?" — "+venda.ref:""), "1.1.01", "4.1.01", venda.total, "pdv"+venda.id);
+  if(venda.cmv>0) lancar(todayISO(), "CMV venda PDV #"+venda.id, "5.1.01", "1.1.04", venda.cmv, "pdv"+venda.id);
+  return venda;
+}
+$("btnFinalizar").addEventListener("click", function(){
+  if(!state.cart.length){ toast("Carrinho vazio — toque em um produto para adicionar."); return; }
+  var venda = registrarVenda(state.cart.slice(), $("pdvPag").value, $("pdvMesa").value.trim(), +$("pdvCliente").value||null, +$("pdvDesc").value||0);
+  state.cart=[]; $("pdvDesc").value=0; $("pdvMesa").value="";
+  renderAll();
+  toast("Venda #"+venda.id+" finalizada: "+fmt(venda.total)+" — estoque baixado, pontos do CRM e contabilidade lançados.");
+});
+function renderVendas(){
+  $("salesBody").innerHTML = state.vendas.slice().reverse().map(function(v){
+    return "<tr><td>"+v.id+"</td><td>"+esc(v.hora)+"</td><td>"+esc(v.itens)+(v.ref?" · "+esc(v.ref):"")+(v.clienteId?" · "+esc(clienteNome(v.clienteId)):"")+'</td><td>'+esc(v.pag)+'</td><td class="num">'+fmt(v.total)+'</td><td>'+(v.estornada?'<span class="pill r">Estornada</span>':'<span class="pill g">Concluída</span>')+"</td><td>"+(v.estornada?"":'<button type="button" class="btn btn-line btn-sm" data-estorno="'+v.id+'">Estornar</button>')+"</td></tr>";
+  }).join("") || '<tr><td colspan="7" class="muted">Nenhuma venda ainda.</td></tr>';
+  document.querySelectorAll("[data-estorno]").forEach(function(b){ b.addEventListener("click", function(){
+    var v = state.vendas.find(function(x){ return x.id===+b.dataset.estorno; }); if(!v||v.estornada) return;
+    v.estornada = true;
+    (v.itensDet||[]).forEach(function(it){ var p=state.produtos.find(function(x){return x.id===it.id;}); if(p) p.qtd=Math.round((p.qtd+it.qtd)*100)/100; });
+    state.lancamentos.forEach(function(l){ if(l.origem==="pdv"+v.id) l.estornado=true; });
+    renderAll(); toast("Venda #"+v.id+" estornada — itens de volta ao estoque e lançamentos revertidos.");
+  });});
+}
+
+/* ============ Pedidos & Encomendas ============ */
+var PED_STATUS = ["Pendente","Em produção","Pronto","Entregue","Faturado","Cancelado"];
+$("formPedido").addEventListener("submit", function(e){
+  e.preventDefault();
+  state.pedidos.push({id:seq.ped++, clienteId:+$("pdCliente").value||null, tipo:$("pdTipo").value, desc:$("pdDesc").value.trim(), valor:+$("pdValor").value||0, entrega:$("pdEntrega").value, status:"Pendente"});
+  e.target.reset(); renderAll(); toast("Pedido registrado — acompanhe o status na tabela.");
+});
+function renderPedidos(){
+  $("pdCliente").innerHTML = state.clientes.map(function(c){ return '<option value="'+c.id+'">'+esc(c.nome)+'</option>'; }).join("") || '<option value="">Consumidor final</option>';
+  $("cntPed").textContent = state.pedidos.filter(function(p){ return p.status!=="Entregue"&&p.status!=="Faturado"&&p.status!=="Cancelado"; }).length;
+  $("pedBody").innerHTML = state.pedidos.slice().reverse().map(function(p){
+    var pillCls = p.status==="Faturado"?"g":(p.status==="Cancelado"?"r":(p.status==="Pronto"?"b":"a"));
+    var prox = PED_STATUS[PED_STATUS.indexOf(p.status)+1];
+    return "<tr><td>"+p.id+"</td><td>"+esc(clienteNome(p.clienteId))+"</td><td>"+esc(p.tipo)+"</td><td>"+esc(p.desc)+"</td><td>"+esc(p.entrega?p.entrega.replace("T"," "):"—")+'</td><td class="num">'+fmt(p.valor)+'</td><td><span class="pill '+pillCls+'">'+esc(p.status)+"</span></td><td style='white-space:nowrap'>"
+      +(prox&&p.status!=="Entregue"?'<button type="button" class="btn btn-line btn-sm" data-pednext="'+p.id+'">→ '+esc(prox)+"</button> ":"")
+      +(p.status==="Entregue"?'<button type="button" class="btn btn-accent btn-sm" data-pedfat="'+p.id+'">Faturar</button>':"")
+      +"</td></tr>";
+  }).join("") || '<tr><td colspan="8" class="muted">Nenhum pedido ainda.</td></tr>';
+  document.querySelectorAll("[data-pednext]").forEach(function(b){ b.addEventListener("click", function(){ var p=state.pedidos.find(function(x){return x.id===+b.dataset.pednext;}); if(p){ p.status = PED_STATUS[PED_STATUS.indexOf(p.status)+1]; } renderAll(); }); });
+  document.querySelectorAll("[data-pedfat]").forEach(function(b){ b.addEventListener("click", function(){
+    var p=state.pedidos.find(function(x){return x.id===+b.dataset.pedfat;}); if(!p||p.status!=="Entregue") return;
+    p.status="Faturado";
+    lancar(todayISO(), "Pedido #"+p.id+" faturado — "+p.desc, "1.1.03", "4.1.02", p.valor, "ped"+p.id);
+    renderAll(); toast("Pedido #"+p.id+" faturado: "+fmt(p.valor)+" lançado como receita de encomendas (4.1.02).");
+  });});
+}
+
+/* ============ Clientes / CRM ============ */
+$("formCliente").addEventListener("submit", function(e){
+  e.preventDefault();
+  state.clientes.push({id:++seq.cli, nome:$("clNome").value.trim(), tel:$("clTel").value.trim(), email:$("clEmail").value.trim(), aniv:$("clAniv").value, obs:$("clObs").value.trim()});
+  e.target.reset(); renderAll(); toast("Cliente cadastrado no CRM.");
+});
+function nivelCliente(total){ return total>=2000?"Ouro":(total>=800?"Prata":(total>0?"Bronze":"Novo")); }
+function renderClientes(){
+  $("cntCli").textContent = state.clientes.length;
+  $("cliBody").innerHTML = state.clientes.map(function(c){
+    var cp = comprasCliente(c.id);
+    return "<tr><td><strong>"+esc(c.nome)+"</strong>"+(c.obs?"<br><span class='muted'>"+esc(c.obs)+"</span>":"")+"</td><td>"+esc(c.tel||"—")+"</td><td class='num'>"+cp.n+"</td><td class='num'>"+fmt(cp.total)+"</td><td class='num'>"+cp.pontos+"</td><td><span class='pill b'>"+nivelCliente(cp.total)+"</span></td><td><button type='button' class='btn btn-line btn-sm' data-delcli='"+c.id+"'>Excluir</button></td></tr>";
+  }).join("") || '<tr><td colspan="7" class="muted">Nenhum cliente cadastrado.</td></tr>';
+  document.querySelectorAll("[data-delcli]").forEach(function(b){ b.addEventListener("click", function(){ state.clientes = state.clientes.filter(function(x){ return x.id!==+b.dataset.delcli; }); renderAll(); }); });
+  var niveis = { Novo:0, Bronze:0, Prata:0, Ouro:0 };
+  state.clientes.forEach(function(c){ niveis[nivelCliente(comprasCliente(c.id).total)]++; });
+  var maxN = Math.max(1, state.clientes.length);
+  $("crmFunil").innerHTML = ["Ouro","Prata","Bronze","Novo"].map(function(n){
+    return '<div class="bar-row"><span>'+n+'</span><div class="bar-track"><div class="bar-fill '+(n==="Ouro"?"g":"b")+'" style="width:'+Math.round(niveis[n]/maxN*100)+'%"></div></div><span class="num">'+niveis[n]+' cliente(s)</span></div>';
+  }).join("");
+  var mes = todayISO().slice(5,7);
+  var anivs = state.clientes.filter(function(c){ return c.aniv && c.aniv.slice(5,7)===mes; });
+  $("crmAniv").innerHTML = anivs.length ? anivs.map(function(c){ return "<p>🎂 "+esc(c.nome)+" — dia "+esc(c.aniv.slice(8,10))+"</p>"; }).join("") : '<p class="muted">Nenhum aniversário neste mês.</p>';
+}
+
+
+"use strict";
+/* ============ Estoque / WMS + Fornecedores ============ */
+function fillFornSelects(){
+  var opts = '<option value="">—</option>' + state.fornecedores.map(function(f){ return '<option value="'+f.id+'">'+esc(f.nome)+'</option>'; }).join("");
+  $("prForn").innerHTML = opts; $("ctForn").innerHTML = opts;
+  $("mvProd").innerHTML = state.produtos.map(function(p){ return '<option value="'+p.id+'">'+esc(p.nome)+'</option>'; }).join("");
+  $("opProd").innerHTML = state.produtos.map(function(p){ return '<option value="'+p.id+'">'+esc(p.nome)+'</option>'; }).join("");
+}
+$("formProd").addEventListener("submit", function(e){
+  e.preventDefault();
+  state.produtos.push({id:++seq.prod, nome:$("prNome").value.trim(), cat:$("prCat").value, un:$("prUn").value, qtd:+$("local_prQtd").value||0, min:+$("prMin").value||0, custo:+$("prCusto").value||0, preco:+$("prPreco").value||0, end:$("prEnd").value.trim()});
+  state.movimentacoes.push({id:seq.mov++, data:todayISO(), prod:$("prNome").value.trim(), tipo:"Cadastro inicial", qtd:+$("local_prQtd").value||0, motivo:"Endereço "+($("prEnd").value.trim()||"—")});
+  e.target.reset(); renderAll(); toast("Produto cadastrado no WMS com endereçamento.");
+});
+$("formMov").addEventListener("submit", function(e){
+  e.preventDefault();
+  var p = state.produtos.find(function(x){ return x.id===+$("mvProd").value; }); if(!p) return;
+  var tipo = $("mvTipo").value, q = +$("mvQtd").value||0;
+  if(tipo.indexOf("Entrada")===0) p.qtd = Math.round((p.qtd+q)*100)/100;
+  else if(tipo.indexOf("Saída")===0) p.qtd = Math.round((p.qtd-q)*100)/100;
+  else p.qtd = q;
+  state.movimentacoes.push({id:seq.mov++, data:todayISO(), prod:p.nome, tipo:tipo, qtd:q, motivo:$("mvMotivo").value.trim()});
+  e.target.reset(); renderAll(); toast("Movimentação registrada: "+tipo+" — "+p.nome+".");
+});
+$("formForn").addEventListener("submit", function(e){
+  e.preventDefault();
+  state.fornecedores.push({id:++seq.forn, nome:$("foNome").value.trim(), cnpj:$("foCnpj").value.trim(), tel:$("foTel").value.trim(), cat:$("foCat").value.trim(), prazo:+$("foPrazo").value||0});
+  e.target.reset(); renderAll(); toast("Fornecedor cadastrado.");
+});
+function renderEstoque(){
+  $("cntEst").textContent = state.produtos.reduce(function(s,p){ return s+(+p.qtd||0); },0);
+  $("stockBody").innerHTML = state.produtos.map(function(p){
+    var baixo = p.qtd <= (p.min||0);
+    return "<tr><td>"+esc(p.nome)+"</td><td>"+esc(p.cat||"")+"</td><td>"+esc(p.end||"—")+"</td><td>"+esc(p.un)+'</td><td class="num">'+p.qtd+'</td><td class="num">'+(p.min||0)+'</td><td class="num">'+fmt(p.custo)+'</td><td class="num">'+(p.preco>0?fmt(p.preco):"—")+'</td><td class="num">'+fmt(p.qtd*p.custo)+'</td><td>'+(baixo?'<span class="pill r">Abaixo do mínimo</span>':'<span class="pill g">OK</span>')+'</td><td><button type="button" class="btn btn-line btn-sm" data-delprod="'+p.id+'">Excluir</button></td></tr>';
+  }).join("") || '<tr><td colspan="11" class="muted">Estoque vazio.</td></tr>';
+  document.querySelectorAll("[data-delprod]").forEach(function(b){ b.addEventListener("click", function(){ state.produtos = state.produtos.filter(function(x){ return x.id!==+b.dataset.delprod; }); renderAll(); }); });
+  $("movBody").innerHTML = state.movimentacoes.slice().reverse().map(function(m){
+    return "<tr><td>"+esc(m.data)+"</td><td>"+esc(m.prod)+"</td><td>"+esc(m.tipo)+'</td><td class="num">'+m.qtd+"</td><td>"+esc(m.motivo||"—")+"</td></tr>";
+  }).join("") || '<tr><td colspan="5" class="muted">Nenhuma movimentação registrada.</td></tr>';
+  $("fornBody").innerHTML = state.fornecedores.map(function(f){
+    var aberto = state.contas.filter(function(c){ return c.fornId===f.id && c.tipo==="pagar" && c.status==="Aberta"; }).reduce(function(s,c){ return s+c.valor; },0);
+    return "<tr><td><strong>"+esc(f.nome)+"</strong></td><td>"+esc(f.cnpj||"—")+"</td><td>"+esc(f.tel||"—")+"</td><td>"+esc(f.cat||"—")+'</td><td class="num">'+fmt(aberto)+'</td><td><button type="button" class="btn btn-line btn-sm" data-delforn="'+f.id+'">Excluir</button></td></tr>';
+  }).join("") || '<tr><td colspan="6" class="muted">Nenhum fornecedor.</td></tr>';
+  document.querySelectorAll("[data-delforn]").forEach(function(b){ b.addEventListener("click", function(){ state.fornecedores = state.fornecedores.filter(function(x){ return x.id!==+b.dataset.delforn; }); renderAll(); }); });
+  fillFornSelects();
+}
+
+/* ============ Produção ============ */
+$("formOP").addEventListener("submit", function(e){
+  e.preventDefault();
+  var p = state.produtos.find(function(x){ return x.id===+$("opProd").value; }); if(!p) return;
+  state.producao.push({id:seq.op++, prodId:p.id, prod:p.nome, qtd:+$("opQtd").value||0, data:$("opData").value||todayISO(), resp:$("opResp").value, obs:$("opObs").value.trim(), status:"Em produção"});
+  e.target.reset(); $("opData").value = todayISO(); renderAll(); toast("Ordem de produção aberta para "+p.nome+".");
+});
+function renderProducao(){
+  $("opResp").innerHTML = state.funcionarios.map(function(f){ return '<option>'+esc(f.nome)+'</option>'; }).join("");
+  $("opBody").innerHTML = state.producao.slice().reverse().map(function(o){
+    return "<tr><td>"+o.id+"</td><td>"+esc(o.prod)+(o.obs?"<br><span class='muted'>"+esc(o.obs)+"</span>":"")+'</td><td class="num">'+o.qtd+"</td><td>"+esc(o.data)+"</td><td>"+esc(o.resp||"—")+'</td><td>'+(o.status==="Concluída"?'<span class="pill g">Concluída</span>':'<span class="pill a">Em produção</span>')+"</td><td>"+(o.status==="Concluída"?"":'<button type="button" class="btn btn-accent btn-sm" data-opok="'+o.id+'">Concluir → entra no estoque</button>')+"</td></tr>";
+  }).join("") || '<tr><td colspan="7" class="muted">Nenhuma ordem de produção.</td></tr>';
+  document.querySelectorAll("[data-opok]").forEach(function(b){ b.addEventListener("click", function(){
+    var o = state.producao.find(function(x){ return x.id===+b.dataset.opok; }); if(!o||o.status==="Concluída") return;
+    o.status = "Concluída";
+    var p = state.produtos.find(function(x){ return x.id===o.prodId; }); if(p) p.qtd = Math.round((p.qtd+o.qtd)*100)/100;
+    state.movimentacoes.push({id:seq.mov++, data:todayISO(), prod:o.prod, tipo:"Entrada (produção)", qtd:o.qtd, motivo:"OP #"+o.id});
+    renderAll(); toast("OP #"+o.id+" concluída — "+o.qtd+" adicionados ao estoque de "+o.prod+".");
+  });});
+}
+
+/* ============ Frota ============ */
+$("formVeic").addEventListener("submit", function(e){
+  e.preventDefault();
+  state.veiculos.push({id:++seq.veic, desc:$("veDesc").value.trim(), placa:$("vePlaca").value.trim().toUpperCase(), km:+$("veKm").value||0, comb:$("veComb").value, rev:$("veRev").value, ativo:true});
+  e.target.reset(); renderAll(); toast("Veículo cadastrado na frota.");
+});
+$("formAbast").addEventListener("submit", function(e){
+  e.preventDefault();
+  var v = state.veiculos.find(function(x){ return x.id===+$("abVeic").value; }); if(!v) return;
+  var valor = +$("abValor").value||0;
+  state.abastecimentos.push({id:seq.abast++, data:todayISO(), veic:v.desc, tipo:$("abTipo").value, valor:valor, desc:$("abDesc").value.trim()});
+  state.contas.push({id:seq.conta++, tipo:"pagar", desc:"Frota — "+$("abTipo").value+": "+v.desc+" ("+$("abDesc").value.trim()+")", fornId:null, valor:valor, venc:todayISO(), status:"Aberta", contabilizada:false});
+  e.target.reset(); renderAll(); toast("Custo de frota lançado e conta a pagar criada no Financeiro.");
+});
+function renderFrota(){
+  $("abVeic").innerHTML = state.veiculos.map(function(v){ return '<option value="'+v.id+'">'+esc(v.desc)+" — "+esc(v.placa)+'</option>'; }).join("");
+  $("veicBody").innerHTML = state.veiculos.map(function(v){
+    return "<tr><td>"+esc(v.desc)+"</td><td>"+esc(v.placa)+'</td><td class="num">'+v.km.toLocaleString("pt-BR")+"</td><td>"+esc(v.rev||"—")+"</td><td>"+(v.ativo?'<span class="pill g">Ativo</span>':'<span class="pill r">Inativo</span>')+'</td><td><button type="button" class="btn btn-line btn-sm" data-veictoggle="'+v.id+'">'+(v.ativo?"Desativar":"Ativar")+"</button></td></tr>";
+  }).join("") || '<tr><td colspan="6" class="muted">Nenhum veículo.</td></tr>';
+  document.querySelectorAll("[data-veictoggle]").forEach(function(b){ b.addEventListener("click", function(){ var v=state.veiculos.find(function(x){return x.id===+b.dataset.veictoggle;}); if(v) v.ativo=!v.ativo; renderAll(); }); });
+  $("abastBody").innerHTML = state.abastecimentos.slice().reverse().map(function(a){
+    return "<tr><td>"+esc(a.data)+"</td><td>"+esc(a.veic)+"</td><td>"+esc(a.tipo)+(a.desc?" — "+esc(a.desc):"")+'</td><td class="num">'+fmt(a.valor)+"</td></tr>";
+  }).join("") || '<tr><td colspan="4" class="muted">Nenhum lançamento de frota.</td></tr>';
+}
+
+/* ============ Financeiro ============ */
+$("formConta").addEventListener("submit", function(e){
+  e.preventDefault();
+  state.contas.push({id:seq.conta++, tipo:$("local_ctTipo").value, desc:$("local_ctDesc").value.trim(), fornId:+$("ctForn").value||null, valor:+$("local_ctValor").value||0, venc:$("local_ctVenc").value, status:"Aberta", contabilizada:false});
+  e.target.reset(); $("local_ctVenc").value = todayISO(); renderAll(); toast("Conta lançada.");
+});
+function baixarConta(c){
+  c.status = c.tipo==="receber" ? "Recebida" : "Paga"; c.contabilizada = true;
+  if(c.tipo==="receber") lancar(todayISO(), "Recebimento: "+c.desc, "1.1.02", "1.1.03", c.valor, "conta"+c.id);
+  else lancar(todayISO(), "Pagamento: "+c.desc, "5.1.07", "1.1.02", c.valor, "conta"+c.id);
+}
+function renderContas(){
+  $("contasBody").innerHTML = state.contas.map(function(c){
+    var vencida = c.status==="Aberta" && c.venc && c.venc < todayISO();
+    var pill = c.status==="Aberta" ? (vencida?'<span class="pill r">Vencida</span>':'<span class="pill a">Aberta</span>') : '<span class="pill g">'+(c.tipo==="receber"?"Recebida":"Paga")+"</span>";
+    return "<tr><td>"+(c.tipo==="receber"?"A receber":"A pagar")+"</td><td>"+esc(c.desc)+(c.fornId?"<br><span class='muted'>Fornecedor</span>":"")+"</td><td>"+esc(c.venc)+'</td><td class="num">'+fmt(c.valor)+"</td><td>"+pill+'</td><td>'+(c.status==="Aberta"?'<button type="button" class="btn btn-line btn-sm" data-baixa="'+c.id+'">'+(c.tipo==="receber"?"Receber":"Pagar")+"</button>":"")+"</td></tr>";
+  }).join("") || '<tr><td colspan="6" class="muted">Nenhuma conta lançada.</td></tr>';
+  document.querySelectorAll("[data-baixa]").forEach(function(b){ b.addEventListener("click", function(){
+    var c = state.contas.find(function(x){ return x.id===+b.dataset.baixa; }); if(!c||c.status!=="Aberta") return;
+    baixarConta(c); renderAll(); toast("Conta "+(c.tipo==="receber"?"recebida":"paga")+": "+c.desc+" — lançada na contabilidade SAP.");
+  });});
+  var fluxo = state.lancamentos.filter(function(l){ return !l.estornado && (l.deb==="1.1.01"||l.deb==="1.1.02"||l.cred==="1.1.01"||l.cred==="1.1.02"); });
+  $("fluxoBody").innerHTML = fluxo.slice().reverse().map(function(l){
+    var entrada = (l.deb==="1.1.01"||l.deb==="1.1.02") ? l.valor : 0;
+    return "<tr><td>"+esc(l.data)+"</td><td>"+esc(l.historico)+'</td><td class="num pos">'+(entrada?fmt(entrada):"")+'</td><td class="num neg">'+(entrada?"":fmt(l.valor))+"</td></tr>";
+  }).join("") || '<tr><td colspan="4" class="muted">Sem movimentação de caixa/bancos ainda.</td></tr>';
+  $("fSaldo").textContent = fmt(saldoConta("1.1.01")+saldoConta("1.1.02"));
+  $("fReceber").textContent = fmt(state.contas.filter(function(c){ return c.tipo==="receber"&&c.status==="Aberta"; }).reduce(function(s,c){ return s+c.valor; },0));
+  $("fPagar").textContent = fmt(state.contas.filter(function(c){ return c.tipo==="pagar"&&c.status==="Aberta"; }).reduce(function(s,c){ return s+c.valor; },0));
+}
+
+/* ============ RH — Folha de pagamento ============ */
+function inss2025(base){
+  var faixas=[[1518.00,0.075],[2793.88,0.09],[4190.83,0.12],[8157.41,0.14]], total=0, ant=0;
+  for(var i=0;i<faixas.length;i++){ if(base>ant){ total += (Math.min(base,faixas[i][0])-ant)*faixas[i][1]; ant=faixas[i][0]; } }
+  return Math.round(total*100)/100;
+}
+function irrf2025(bruto, inss, dep){
+  var bc = bruto - inss - dep*189.59, v=0;
+  if(bc>4664.68) v=bc*0.275-896.00; else if(bc>3751.05) v=bc*0.225-662.77; else if(bc>2826.65) v=bc*0.15-381.44; else if(bc>2259.20) v=bc*0.075-169.44;
+  return Math.round(Math.max(0,v)*100)/100;
+}
+function calcFolha(f, faltas, extras){
+  var faltaDesc = Math.round((f.salario/30)*faltas*100)/100;
+  var extraVal = Math.round((f.salario/220)*1.5*extras*100)/100;
+  var bruto = Math.round((f.salario - faltaDesc + extraVal)*100)/100;
+  var inss = inss2025(bruto);
+  var irrf = irrf2025(bruto, inss, f.dep||0);
+  var vtDesc = Math.round(Math.min(f.salario*0.06, f.vt||0)*100)/100;
+  var liquido = Math.round((bruto - inss - irrf - vtDesc - (f.va||0) - (f.saude||0))*100)/100;
+  var fgts = Math.round(bruto*0.08*100)/100;
+  return {faltaDesc:faltaDesc, extraVal:extraVal, bruto:bruto, inss:inss, irrf:irrf, vtDesc:vtDesc, va:f.va||0, saude:f.saude||0, liquido:liquido, fgts:fgts};
+}
+$("formFunc").addEventListener("submit", function(e){
+  e.preventDefault();
+  state.funcionarios.push({id:++seq.func, nome:$("local_fNome").value.trim(), cargo:$("fCargo").value.trim(), salario:+$("fSalario").value||0, cpf:$("fCpf").value.trim(), pis:$("fPis").value.trim(), adm:$("fAdm").value, dep:+$("fDep").value||0, vt:+$("fVt").value||0, va:+$("fVa").value||0, saude:+$("fSaude").value||0, banco:$("fBanco").value.trim(), faltas:0, extras:0});
+  e.target.reset(); renderAll(); toast("Funcionário cadastrado — já aparece na folha.");
+});
+function funcAtual(){ return state.funcionarios.find(function(x){ return x.id===+$("folhaFunc").value; }); }
+function pontoDe(f){ var sel = funcAtual(); if(sel && sel.id===f.id) return { faltas:+$("folhaFaltas").value||0, extras:+$("folhaExtras").value||0 }; return { faltas:f.faltas||0, extras:f.extras||0 }; }
+function previewFolha(){
+  var f = funcAtual(); var box = $("folhaPreview");
+  if(!f){ box.innerHTML = '<p class="muted">Cadastre um funcionário para gerar a folha.</p>'; return; }
+  var p = pontoDe(f); var c = calcFolha(f, p.faltas, p.extras);
+  box.innerHTML = '<div class="tablewrap"><table><tbody>'
+    +'<tr><td>Salário base</td><td class="num">'+fmt(f.salario)+'</td></tr>'
+    +(c.extraVal?'<tr><td>Horas extras 50%</td><td class="num pos">+ '+fmt(c.extraVal)+'</td></tr>':"")
+    +(c.faltaDesc?'<tr><td>Faltas</td><td class="num neg">− '+fmt(c.faltaDesc)+'</td></tr>':"")
+    +'<tr><td>INSS (progressivo 2025)</td><td class="num neg">− '+fmt(c.inss)+'</td></tr>'
+    +'<tr><td>IRRF (2025)</td><td class="num neg">− '+fmt(c.irrf)+'</td></tr>'
+    +(c.vtDesc?'<tr><td>Vale-transporte (6%)</td><td class="num neg">− '+fmt(c.vtDesc)+'</td></tr>':"")
+    +(c.va?'<tr><td>Vale-alimentação</td><td class="num neg">− '+fmt(c.va)+'</td></tr>':"")
+    +(c.saude?'<tr><td>Plano de saúde</td><td class="num neg">− '+fmt(c.saude)+'</td></tr>':"")
+    +'<tr><td><strong>Líquido a receber</strong></td><td class="num"><strong>'+fmt(c.liquido)+'</strong></td></tr>'
+    +'<tr><td>FGTS 8% (custo da empresa)</td><td class="num">'+fmt(c.fgts)+'</td></tr>'
+    +'</tbody></table></div>';
+}
+$("btnPreview").addEventListener("click", previewFolha);
+["folhaFaltas","folhaExtras","folhaFunc"].forEach(function(id){ $(id).addEventListener("input", previewFolha); $(id).addEventListener("change", previewFolha); });
+function gerarFolha(f){
+  var comp = $("folhaComp").value || monthISO();
+  var p = pontoDe(f); var c = calcFolha(f, p.faltas, p.extras);
+  var ja = state.folhas.find(function(x){ return x.funcId===f.id && x.comp===comp && !x.paga; });
+  if(ja){ Object.assign(ja, c); return ja; }
+  var folha = Object.assign({id:seq.folha++, funcId:f.id, nome:f.nome, comp:comp, paga:false}, c);
+  state.folhas.push(folha); return folha;
+}
+$("btnGerarUm").addEventListener("click", function(){ var f=funcAtual(); if(!f){ toast("Cadastre um funcionário primeiro."); return; } gerarFolha(f); renderAll(); toast("Folha de "+f.nome+" gerada para "+($("folhaComp").value||monthISO())+"."); });
+$("btnGerarTodos").addEventListener("click", function(){ if(!state.funcionarios.length){ toast("Nenhum funcionário cadastrado."); return; } state.funcionarios.forEach(gerarFolha); renderAll(); toast("Folha gerada para todos os "+state.funcionarios.length+" funcionários."); });
+function renderRH(){
+  $("cntFunc").textContent = state.funcionarios.length;
+  var selAtual = $("folhaFunc").value;
+  $("folhaFunc").innerHTML = state.funcionarios.map(function(f){ return '<option value="'+f.id+'">'+esc(f.nome)+'</option>'; }).join("");
+  if(selAtual) $("folhaFunc").value = selAtual;
+  var fSel = funcAtual();
+  if(fSel){ $("folhaFaltas").value = fSel.faltas||0; $("folhaExtras").value = fSel.extras||0; }
+  $("funcBody").innerHTML = state.funcionarios.map(function(f){
+    return "<tr><td>"+esc(f.nome)+"</td><td>"+esc(f.cargo)+'</td><td class="num">'+fmt(f.salario)+"</td><td>"+esc(f.adm||"—")+'</td><td class="num"><input type="number" min="0" step="1" value="'+(f.faltas||0)+'" data-ponto-f="'+f.id+'" style="width:76px" aria-label="Faltas de '+esc(f.nome)+'" /></td><td class="num"><input type="number" min="0" step="0.5" value="'+(f.extras||0)+'" data-ponto-e="'+f.id+'" style="width:76px" aria-label="Horas extras de '+esc(f.nome)+'" /></td><td>'+esc(f.banco||"—")+'</td><td><button type="button" class="btn btn-line btn-sm" data-delfunc="'+f.id+'">Excluir</button></td></tr>';
+  }).join("") || '<tr><td colspan="8" class="muted">Nenhum funcionário.</td></tr>';
+  document.querySelectorAll("[data-delfunc]").forEach(function(b){ b.addEventListener("click", function(){ state.funcionarios = state.funcionarios.filter(function(x){ return x.id!==+b.dataset.delfunc; }); renderAll(); }); });
+  document.querySelectorAll("[data-ponto-f]").forEach(function(inp){ inp.addEventListener("change", function(){ var f=state.funcionarios.find(function(x){return x.id===+inp.dataset.pontoF;}); if(f){ f.faltas=+inp.value||0; previewFolha(); } }); });
+  document.querySelectorAll("[data-ponto-e]").forEach(function(inp){ inp.addEventListener("change", function(){ var f=state.funcionarios.find(function(x){return x.id===+inp.dataset.pontoE;}); if(f){ f.extras=+inp.value||0; previewFolha(); } }); });
+  $("folhaBody").innerHTML = state.folhas.slice().reverse().map(function(fl){
+    return "<tr><td>"+esc(fl.comp)+"</td><td>"+esc(fl.nome)+'</td><td class="num">'+fmt(fl.bruto)+'</td><td class="num">'+fmt(fl.inss)+'</td><td class="num">'+fmt(fl.irrf)+'</td><td class="num">'+fmt(fl.fgts)+'</td><td class="num"><strong>'+fmt(fl.liquido)+'</strong></td><td>'+(fl.paga?'<span class="pill g">Paga</span>':'<span class="pill a">Gerada</span>')+'</td><td style="white-space:nowrap">'
+      +'<button type="button" class="btn btn-line btn-sm" data-holerite="'+fl.id+'">Holerite</button> '
+      +(fl.paga?"":'<button type="button" class="btn btn-accent btn-sm" data-pagarfolha="'+fl.id+'">Pagar</button>')+"</td></tr>";
+  }).join("") || '<tr><td colspan="9" class="muted">Nenhuma folha gerada ainda.</td></tr>';
+  document.querySelectorAll("[data-holerite]").forEach(function(b){ b.addEventListener("click", function(){
+    var fl = state.folhas.find(function(x){ return x.id===+b.dataset.holerite; }); if(!fl) return;
+    var f = state.funcionarios.find(function(x){ return x.id===fl.funcId; });
+    var txt = "HOLERITE — ASSADOS NOBRE\nCompetência: "+fl.comp+"\nFuncionário: "+fl.nome+(f?" · "+f.cargo:"")+"\n------------------------------\nProventos: "+fmt(fl.bruto)+"\nINSS: − "+fmt(fl.inss)+"\nIRRF: − "+fmt(fl.irrf)+"\nVT (6%): − "+fmt(fl.vtDesc)+"\nVale-alimentação: − "+fmt(fl.va)+"\nPlano de saúde: − "+fmt(fl.saude)+"\nFGTS (empresa): "+fmt(fl.fgts)+"\nLÍQUIDO A RECEBER: "+fmt(fl.liquido)+"\n";
+    dl("holerite-"+fl.nome.replace(/\s+/g,"-").toLowerCase()+"-"+fl.comp+".txt", txt);
+    toast("Holerite de "+fl.nome+" baixado.");
+  });});
+  document.querySelectorAll("[data-pagarfolha]").forEach(function(b){ b.addEventListener("click", function(){
+    var fl = state.folhas.find(function(x){ return x.id===+b.dataset.pagarfolha; }); if(!fl||fl.paga) return;
+    fl.paga = true;
+    lancar(todayISO(), "Folha "+fl.comp+" — salários: "+fl.nome, "5.1.02", "2.1.02", fl.bruto, "folha"+fl.id);
+    lancar(todayISO(), "Folha "+fl.comp+" — pagamento líquido: "+fl.nome, "2.1.02", "1.1.02", fl.liquido, "folha"+fl.id);
+    lancar(todayISO(), "Folha "+fl.comp+" — FGTS: "+fl.nome, "5.1.03", "2.1.04", fl.fgts, "folha"+fl.id);
+    renderAll(); toast("Folha de "+fl.nome+" paga e lançada na Contabilidade SAP.");
+  });});
+  previewFolha();
+}
+
+/* ============ Contabilidade SAP ============ */
+function fillContaSelects(){
+  var opts = CONTAS.map(function(c){ return '<option value="'+c[0]+'">'+c[0]+" — "+esc(c[1])+"</option>"; }).join("");
+  $("lDeb").innerHTML = opts; $("lCred").innerHTML = opts;
+  $("lDeb").value = "5.1.07"; $("lCred").value = "1.1.02";
+}
+$("formLanc").addEventListener("submit", function(e){
+  e.preventDefault();
+  var v = +$("lValor").value||0;
+  if($("lDeb").value===$("lCred").value){ toast("Conta de débito e de crédito precisam ser diferentes."); return; }
+  lancar($("lData").value, $("lHist").value.trim(), $("lDeb").value, $("lCred").value, v, "manual");
+  e.target.reset(); $("lData").value = todayISO(); fillContaSelects();
+  renderAll(); toast("Documento contábil lançado — chave 40 = chave 50: "+fmt(v)+".");
+});
+function dreCalc(){
+  var rec=0, cmv=0, desp=0;
+  state.lancamentos.forEach(function(l){ if(l.estornado) return; if(grupoDe(l.cred)==="Receitas") rec+=l.valor; var gd=grupoDe(l.deb); if(gd==="Custos") cmv+=l.valor; if(gd==="Despesas") desp+=l.valor; });
+  return { rec:rec, cmv:cmv, desp:desp, lucro:rec-cmv-desp };
+}
+function renderContabil(){
+  var per = $("periodo").value || monthISO();
+  var rows = state.lancamentos.filter(function(l){ return l.data.slice(0,7)===per; });
+  $("diarioBody").innerHTML = rows.map(function(l){
+    var st = l.estornado ? ' <span class="pill r">Estornado</span>' : "";
+    return "<tr><td>"+l.doc+"</td><td>"+esc(l.data)+"</td><td>"+esc(l.historico)+st+'</td><td>40</td><td>'+l.deb+" "+esc(contaNome(l.deb))+'</td><td class="num">'+fmt(l.valor)+'</td><td class="num"></td><td rowspan="2">'+(l.estornado?"":'<button type="button" class="btn btn-line btn-sm" data-estlanc="'+l.doc+'">Estornar</button>')+"</td></tr>"
+      +"<tr><td></td><td></td><td></td><td>50</td><td>"+l.cred+" "+esc(contaNome(l.cred))+'</td><td class="num"></td><td class="num">'+fmt(l.valor)+"</td></tr>";
+  }).join("") || '<tr><td colspan="8" class="muted">Nenhum documento neste período. Vendas do PDV, pedidos faturados, contas baixadas e folhas pagas aparecem aqui automaticamente.</td></tr>';
+  document.querySelectorAll("[data-estlanc]").forEach(function(b){ b.addEventListener("click", function(){
+    var l = state.lancamentos.find(function(x){ return x.doc===+b.dataset.estlanc; }); if(l) l.estornado=true; renderAll(); toast("Documento "+b.dataset.estlanc+" estornado no Livro Diário.");
+  });});
+  $("razaoBody").innerHTML = CONTAS.map(function(c){
+    return "<tr><td>"+c[0]+"</td><td>"+esc(c[1])+"</td><td>"+esc(c[2])+'</td><td class="num">'+fmt(saldoConta(c[0]))+"</td></tr>";
+  }).join("");
+  var d = dreCalc();
+  $("dreBody").innerHTML = '<div class="tablewrap"><table><tbody>'
+    +'<tr><td>Receita bruta (PDV + encomendas + outras)</td><td class="num">'+fmt(d.rec)+'</td></tr>'
+    +'<tr><td>(−) CMV</td><td class="num">'+fmt(d.cmv)+'</td></tr>'
+    +'<tr><td><strong>Lucro bruto</strong></td><td class="num"><strong>'+fmt(d.rec-d.cmv)+'</strong></td></tr>'
+    +'<tr><td>(−) Despesas operacionais (salários, encargos, administrativas)</td><td class="num">'+fmt(d.desp)+'</td></tr>'
+    +'<tr><td><strong>Resultado do período</strong></td><td class="num '+(d.lucro<0?"neg":"pos")+'"><strong>'+fmt(d.lucro)+'</strong></td></tr></tbody></table></div>';
+  var ativo=0, passivo=0, pl=0;
+  CONTAS.forEach(function(c){ var s=saldoConta(c[0]); if(c[2].indexOf("Ativo")===0) ativo+=s; else if(c[2].indexOf("Passivo")===0) passivo+=s; else if(c[2]==="Patrimônio Líquido") pl+=s; });
+  pl += d.lucro;
+  var dif = Math.round((ativo-(passivo+pl))*100)/100;
+  $("balancoBody").innerHTML = '<div class="tablewrap"><table><tbody>'
+    +'<tr><td>Total do Ativo</td><td class="num">'+fmt(ativo)+'</td></tr>'
+    +'<tr><td>Total do Passivo</td><td class="num">'+fmt(passivo)+'</td></tr>'
+    +'<tr><td>Patrimônio Líquido (incl. resultado do período)</td><td class="num">'+fmt(pl)+'</td></tr>'
+    +'<tr><td>Conferência Ativo − (Passivo + PL)</td><td class="num">'+fmt(dif)+'</td></tr></tbody></table></div>'
+    +'<p class="muted" style="margin-top:8px">Os documentos lançados no Diário sempre nascem equilibrados (40 = 50); diferenças aparecem enquanto houver movimentos sem contrapartida de abertura.</p>';
+  var td=0, tc=0;
+  $("balanceteBody").innerHTML = CONTAS.map(function(c){
+    var dd=0, cr=0;
+    state.lancamentos.forEach(function(l){ if(l.estornado) return; if(l.deb===c[0]) dd+=l.valor; if(l.cred===c[0]) cr+=l.valor; });
+    td+=dd; tc+=cr;
+    if(!dd && !cr) return "";
+    return "<tr><td>"+c[0]+"</td><td>"+esc(c[1])+'</td><td class="num">'+fmt(dd)+'</td><td class="num">'+fmt(cr)+'</td><td class="num">'+fmt(saldoConta(c[0]))+"</td></tr>";
+  }).join("") || '<tr><td colspan="5" class="muted">Sem movimentos.</td></tr>';
+  $("balanceteFoot").innerHTML = "<tr><td colspan='2'>Totais — precisam ser iguais</td><td class='num'>"+fmt(td)+"</td><td class='num'>"+fmt(tc)+"</td><td></td></tr>";
+  var base = receitaPeriodo();
+  var linhas = [["Simples Nacional (comércio, ~6% sobre a receita)", base*0.06],["Lucro Presumido (IRPJ+CSLL+PIS/COFINS+ICMS, ~11,33% ref.)", base*0.1133],["ICMS estimado (18% ref. sobre vendas)", base*0.18]];
+  $("fiscalBody").innerHTML = '<p class="muted">Receita acumulada lançada: <strong>'+fmt(base)+'</strong> · Modo de gestão: <strong>'+esc(state.modo||"não definido — marque no Planejamento")+'</strong></p><div class="tablewrap"><table><thead><tr><th>Tributo / regime</th><th class="num">Estimativa do período</th></tr></thead><tbody>'
+    + linhas.map(function(l){ return "<tr><td>"+esc(l[0])+'</td><td class="num">'+fmt(l[1])+"</td></tr>"; }).join("") + "</tbody></table></div>";
+  $("dashDre").innerHTML = '<div class="tablewrap"><table><tbody><tr><td>Receitas</td><td class="num">'+fmt(d.rec)+'</td></tr><tr><td>CMV</td><td class="num">'+fmt(d.cmv)+'</td></tr><tr><td>Despesas</td><td class="num">'+fmt(d.desp)+'</td></tr><tr><td><strong>Resultado</strong></td><td class="num"><strong>'+fmt(d.lucro)+'</strong></td></tr></tbody></table></div>';
+  $("fResultado").textContent = fmt(d.lucro);
+}
+
+/* ============ Jurídico ============ */
+$("formJur").addEventListener("submit", function(e){
+  e.preventDefault();
+  state.juridico.push({id:seq.jur++, tipo:$("jTipo").value, titulo:$("jTitulo").value.trim(), parte:$("jParte").value.trim(), prazo:$("jPrazo").value, valor:+$("jValor").value||0, status:$("jStatus").value});
+  e.target.reset(); renderAll(); toast("Registrado no Jurídico.");
+});
+function renderJur(){
+  $("jurBody").innerHTML = state.juridico.map(function(j){
+    return "<tr><td>"+esc(j.tipo)+"</td><td>"+esc(j.titulo)+"</td><td>"+esc(j.parte||"—")+"</td><td>"+esc(j.prazo||"—")+'</td><td class="num">'+fmt(j.valor)+"</td><td>"+esc(j.status)+'</td><td><button type="button" class="btn btn-line btn-sm" data-deljur="'+j.id+'">Excluir</button></td></tr>';
+  }).join("") || '<tr><td colspan="7" class="muted">Nada registrado.</td></tr>';
+  document.querySelectorAll("[data-deljur]").forEach(function(b){ b.addEventListener("click", function(){ state.juridico = state.juridico.filter(function(x){ return x.id!==+b.dataset.deljur; }); renderAll(); }); });
+}
+
+/* ============ EDRAS (aba da Gestão) ============ */
+/* Reutiliza dreCalc/saldoConta/lancar/registrarVenda/executarAutomacao — nada de lógica duplicada. */
+function renderEdras(){
+  if(!$("edDre")) return;
+  $("edCaixaInfo").innerHTML = state.caixa.aberto ? "Caixa <strong>aberto</strong> às "+esc(state.caixa.abertura)+" com fundo de "+fmt(state.caixa.fundo)+"." : "Caixa <strong>fechado</strong>. Abra o caixa para vender no PDV do EDRAS.";
+  $("edProd").innerHTML = state.produtos.filter(function(p){ return p.preco>0; }).map(function(p){ return '<option value="'+p.id+'">'+esc(p.nome)+" — "+fmt(p.preco)+" (estoque: "+p.qtd+")</option>"; }).join("");
+  $("edCliente").innerHTML = '<option value="">Consumidor final</option>' + state.clientes.map(function(c){ return '<option value="'+c.id+'">'+esc(c.nome)+'</option>'; }).join("");
+  $("edVendasBody").innerHTML = state.vendas.slice().reverse().slice(0,8).map(function(v){
+    return "<tr><td>"+v.id+"</td><td>"+esc(v.itens)+(v.ref?" · "+esc(v.ref):"")+(v.clienteId?" · "+esc(clienteNome(v.clienteId)):"")+'</td><td>'+esc(v.pag)+'</td><td class="num">'+fmt(v.total)+'</td><td>'+(v.estornada?'<span class="pill r">Estornada</span>':'<span class="pill g">Concluída</span>')+"</td><td>"+(v.estornada?"":'<button type="button" class="btn btn-line btn-sm" data-estorno="'+v.id+'">Estornar</button>')+"</td></tr>";
+  }).join("") || '<tr><td colspan="6" class="muted">Nenhuma venda ainda — faça a primeira no PDV do EDRAS acima.</td></tr>';
+  var d = dreCalc();
+  var estimado = state.metas.filter(function(m){ return m.nome.toLowerCase().indexOf("faturamento")>=0; }).reduce(function(s,m){ return s+m.alvo; },0);
+  $("edDre").innerHTML = '<div class="tablewrap"><table><tbody>'
+    +'<tr><td>Receita bruta (real, lançada)</td><td class="num">'+fmt(d.rec)+'</td></tr>'
+    +'<tr><td>Receita estimada (metas de faturamento)</td><td class="num">'+fmt(estimado)+'</td></tr>'
+    +'<tr><td>(−) CMV</td><td class="num">'+fmt(d.cmv)+'</td></tr>'
+    +'<tr><td><strong>Lucro bruto</strong></td><td class="num"><strong>'+fmt(d.rec-d.cmv)+'</strong></td></tr>'
+    +'<tr><td>(−) Despesas operacionais</td><td class="num">'+fmt(d.desp)+'</td></tr>'
+    +'<tr><td><strong>Resultado do período (lucro real)</strong></td><td class="num '+(d.lucro<0?"neg":"pos")+'"><strong>'+fmt(d.lucro)+'</strong></td></tr>'
+    +'<tr><td>Lucro estimado (meta − CMV − despesas)</td><td class="num">'+fmt(estimado-d.cmv-d.desp)+'</td></tr></tbody></table></div>';
+  var ativo=0, passivo=0, pl=0;
+  CONTAS.forEach(function(c){ var s=saldoConta(c[0]); if(c[2].indexOf("Ativo")===0) ativo+=s; else if(c[2].indexOf("Passivo")===0) passivo+=s; else if(c[2]==="Patrimônio Líquido") pl+=s; });
+  pl += d.lucro;
+  var dif = Math.round((ativo-(passivo+pl))*100)/100;
+  $("edBalanco").innerHTML = '<div class="tablewrap"><table><tbody>'
+    +'<tr><td>Total do Ativo</td><td class="num">'+fmt(ativo)+'</td></tr>'
+    +'<tr><td>Total do Passivo</td><td class="num">'+fmt(passivo)+'</td></tr>'
+    +'<tr><td>Patrimônio Líquido (incl. resultado do período)</td><td class="num">'+fmt(pl)+'</td></tr>'
+    +'<tr><td>Conferência Ativo − (Passivo + PL)</td><td class="num">'+fmt(dif)+'</td></tr></tbody></table></div>';
+  var td=0, tc=0;
+  $("edBalanceteBody").innerHTML = CONTAS.map(function(c){
+    var dd=0, cr=0;
+    state.lancamentos.forEach(function(l){ if(l.estornado) return; if(l.deb===c[0]) dd+=l.valor; if(l.cred===c[0]) cr+=l.valor; });
+    td+=dd; tc+=cr;
+    if(!dd && !cr) return "";
+    return "<tr><td>"+c[0]+"</td><td>"+esc(c[1])+'</td><td class="num">'+fmt(dd)+'</td><td class="num">'+fmt(cr)+'</td><td class="num">'+fmt(saldoConta(c[0]))+"</td></tr>";
+  }).join("") || '<tr><td colspan="5" class="muted">Sem movimentos.</td></tr>';
+  $("edBalanceteFoot").innerHTML = "<tr><td colspan='2'>Totais — precisam ser iguais</td><td class='num'>"+fmt(td)+"</td><td class='num'>"+fmt(tc)+"</td><td></td></tr>";
+  $("edDiarioBody").innerHTML = state.lancamentos.slice().reverse().slice(0,10).map(function(l){
+    var st = l.estornado ? ' <span class="pill r">Estornado</span>' : "";
+    return "<tr><td>"+l.doc+"</td><td>"+esc(l.data)+"</td><td>"+esc(l.historico)+st+'</td><td>40</td><td>'+l.deb+" "+esc(contaNome(l.deb))+'</td><td class="num">'+fmt(l.valor)+'</td><td class="num"></td><td rowspan="2">'+(l.estornado?"":'<button type="button" class="btn btn-line btn-sm" data-estlanc="'+l.doc+'">Estornar</button>')+"</td></tr>"
+      +"<tr><td></td><td></td><td></td><td>50</td><td>"+l.cred+" "+esc(contaNome(l.cred))+'</td><td class="num"></td><td class="num">'+fmt(l.valor)+"</td></tr>";
+  }).join("") || '<tr><td colspan="8" class="muted">Nenhum documento ainda.</td></tr>';
+  var base = receitaPeriodo();
+  var trib = [["IRPJ — 15% sobre 8% da receita (Lucro Presumido)", base*0.08*0.15],["CSLL — 9% sobre 12% da receita (Lucro Presumido)", base*0.12*0.09],["PIS — 0,65% cumulativo sobre a receita", base*0.0065],["COFINS — 3% cumulativo sobre a receita", base*0.03],["ICMS — 18% ref. sobre vendas", base*0.18],["IPI — 10% ref. sobre produtos industrializados", base*0.10],["ISS — 5% ref. sobre serviços", base*0.05],["IE — sobre exportações (sem exportações lançadas)", 0],["IOF — 0,38% ref. sobre operações financeiras", base*0.0038]];
+  $("edFiscalBody").innerHTML = '<p class="muted">Receita real lançada: <strong>'+fmt(base)+'</strong> · Modo de gestão: <strong>'+esc(state.modo||"não definido — marque o modo acima")+'</strong></p><div class="tablewrap"><table><thead><tr><th>Tributo</th><th class="num">Estimativa do período</th></tr></thead><tbody>'
+    + trib.map(function(t){ return "<tr><td>"+esc(t[0])+'</td><td class="num">'+fmt(t[1])+"</td></tr>"; }).join("") + "</tbody></table></div>";
+  $("edMetasBars").innerHTML = state.metas.map(function(m){
+    var pct = m.alvo>0 ? Math.min(100, Math.round(m.atual/m.alvo*100)) : 0;
+    return '<div class="bar-row"><span>'+esc(m.nome)+'</span><div class="bar-track"><div class="bar-fill '+(pct>=100?"g":"")+'" style="width:'+pct+'%"></div></div><span class="num">'+fmt(m.atual)+" / "+fmt(m.alvo)+'</span></div><p class="muted" style="margin:-4px 0 4px">'+pct+'% da meta · Aporte: <input type="number" min="0" step="0.01" placeholder="R$" style="width:110px" data-aporte="'+m.id+'" /> <button type="button" class="btn btn-line btn-sm" data-aportar="'+m.id+'">Aportar</button> <button type="button" class="btn btn-line btn-sm" data-delmeta="'+m.id+'">Excluir meta</button></p>';
+  }).join("") || '<p class="muted">Nenhuma meta cadastrada.</p>';
+  document.querySelectorAll("[data-aportar]").forEach(function(b){ b.addEventListener("click", function(){
+    var m = state.metas.find(function(x){ return x.id===+b.dataset.aportar; }); if(!m) return;
+    var inp = document.querySelector('[data-aporte="'+m.id+'"]'); var v = inp ? (+inp.value||0) : 0;
+    if(!(v>0)){ toast("Informe o valor do aporte."); return; }
+    m.atual = Math.round((m.atual+v)*100)/100; renderAll(); toast("Aporte de "+fmt(v)+" na meta "+m.nome+".");
+  });});
+  /* Os botões [data-delmeta] do EDRAS são ligados pelo bind global de renderMetas (roda depois de renderEdras no renderAll). */
+}
+$("formEdVenda").addEventListener("submit", function(e){
+  e.preventDefault();
+  var p = state.produtos.find(function(x){ return x.id===+$("edProd").value; });
+  if(!p){ toast("Escolha um produto."); return; }
+  var qtd = +$("edQtd").value||1;
+  if(p.qtd<qtd){ toast("Sem estoque de "+p.nome+" (tem "+p.qtd+")."); return; }
+  var venda = registrarVenda([{id:p.id, nome:p.nome, preco:p.preco, custo:p.custo, qtd:qtd}], $("edPag").value, "EDRAS", +$("edCliente").value||null, +$("edDesc").value||0);
+  e.target.reset(); $("edQtd").value=1; $("edDesc").value=0;
+  renderAll();
+  toast("Venda EDRAS #"+venda.id+" finalizada: "+fmt(venda.total)+" — estoque baixado e contabilidade lançada.");
+});
+$("edAbrirCaixa").addEventListener("click", function(){ $("btnCaixa").click(); });
+$("edIrPdv").addEventListener("click", function(){ showTab("pdv"); });
+$("edIrComandas").addEventListener("click", function(){ showTab("comandas"); });
+$("formEdMeta").addEventListener("submit", function(e){
+  e.preventDefault();
+  state.metas.push({id:seq.meta++, nome:$("edMtNome").value.trim(), alvo:+$("edMtAlvo").value||0, atual:+$("edMtAtual").value||0});
+  e.target.reset(); renderAll(); toast("Meta do EDRAS adicionada.");
+});
+$("edMetaReceita").addEventListener("click", function(){
+  var rec = receitaPeriodo();
+  state.metas.forEach(function(m){ if(m.nome.toLowerCase().indexOf("faturamento")>=0) m.atual = rec; });
+  renderAll(); toast("Metas de faturamento atualizadas com a receita real: "+fmt(rec)+".");
+});
+$("btnEdAutomacao").addEventListener("click", executarAutomacao);
+
+/* ============ Planejamento, metas & automação ============ */
+$("formMeta").addEventListener("submit", function(e){
+  e.preventDefault();
+  state.metas.push({id:seq.meta++, nome:$("mtNome").value.trim(), alvo:+$("mtAlvo").value||0, atual:+$("mtAtual").value||0});
+  e.target.reset(); renderAll(); toast("Meta adicionada.");
+});
+$("btnMetaReceita").addEventListener("click", function(){
+  var rec = receitaPeriodo();
+  state.metas.forEach(function(m){ if(m.nome.toLowerCase().indexOf("faturamento")>=0) m.atual = rec; });
+  renderAll(); toast("Metas de faturamento atualizadas com a receita real: "+fmt(rec)+".");
+});
+function renderMetas(){
+  $("metasBars").innerHTML = state.metas.map(function(m){
+    var pct = m.alvo>0 ? Math.min(100, Math.round(m.atual/m.alvo*100)) : 0;
+    return '<div class="bar-row"><span>'+esc(m.nome)+'</span><div class="bar-track"><div class="bar-fill '+(pct>=100?"g":"")+'" style="width:'+pct+'%"></div></div><span class="num">'+fmt(m.atual)+" / "+fmt(m.alvo)+'</span></div><p class="muted" style="margin:-4px 0 4px">'+pct+'% da meta · <button type="button" class="btn btn-line btn-sm" data-delmeta="'+m.id+'">Excluir meta</button></p>';
+  }).join("") || '<p class="muted">Nenhuma meta cadastrada.</p>';
+  document.querySelectorAll("[data-delmeta]").forEach(function(b){ b.addEventListener("click", function(){ state.metas = state.metas.filter(function(x){ return x.id!==+b.dataset.delmeta; }); renderAll(); }); });
+}
+/* Sugestões da consultoria, calculadas dos dados reais (vendas, pedidos, contas, estoque, folha, CRM). */
+function dicasConsultoria(){
+  var receita = receitaPeriodo();
+  var dicas = [];
+  dicas.push("Receita acumulada de "+fmt(receita)+" — "+state.vendas.filter(function(v){return !v.estornada;}).length+" venda(s) no PDV e "+state.pedidos.filter(function(p){return p.status==="Faturado";}).length+" pedido(s) faturado(s).");
+  var estoqueValor = state.produtos.reduce(function(s,p){ return s+p.qtd*p.custo; },0);
+  dicas.push("Você tem "+fmt(estoqueValor)+" parado em estoque (a custo). Confira os itens abaixo do mínimo no WMS antes de nova compra.");
+  var abertas = state.contas.filter(function(c){ return c.status==="Aberta"; });
+  dicas.push(abertas.length ? "Há "+abertas.length+" conta(s) em aberto somando "+fmt(abertas.reduce(function(s,c){return s+c.valor;},0))+" — confira os vencimentos no Financeiro e no Calendário." : "Nenhuma conta em aberto. Bom momento para revisar preços e margem.");
+  if(state.folhas.length) dicas.push("Folha: "+state.folhas.length+" holerite(s) gerado(s), líquido total de "+fmt(state.folhas.reduce(function(s,f){return s+f.liquido;},0))+".");
+  var top = state.clientes.map(function(c){ return { nome:c.nome, t:comprasCliente(c.id).total }; }).sort(function(a,b){ return b.t-a.t; })[0];
+  if(top && top.t>0) dicas.push("Melhor cliente do CRM: "+top.nome+", com "+fmt(top.t)+" em compras.");
+  return dicas;
+}
+/* Automação completa (Planejamento e EDRAS usam a mesma): padroniza a contabilidade SAP,
+   lança contas baixadas em partidas dobradas sem duplicar, recalcula o CRM e apura impostos.
+   Vendas do PDV e pedidos faturados já são lançados na hora da venda/faturamento (origem pdv#/ped#). */
+function executarAutomacao(){
+  var sel = document.querySelector('input[name="modo"]:checked') || document.querySelector('input[name="edModo"]:checked');
+  if(!sel){ toast("Marque um modo: Empresarial, Empresa/Pessoal ou Pessoal."); return false; }
+  state.modo = sel.value;
+  document.querySelectorAll('input[name="modo"]').forEach(function(r){ r.checked = r.value===state.modo; });
+  document.querySelectorAll('input[name="edModo"]').forEach(function(r){ r.checked = r.value===state.modo; });
+  var sincronizadas = 0;
+  state.contas.forEach(function(c){ if(c.status!=="Aberta" && !c.contabilizada){ baixarConta(c); sincronizadas++; } });
+  var receita = receitaPeriodo();
+  var impostos = receita*0.06;
+  var aviso = '<div class="notice" style="margin:0">Automação concluída no modo <strong>'+esc(state.modo)+'</strong>: contabilidade SAP padronizada com '+CONTAS.length+' contas · vendas do PDV e pedidos faturados já lançados em partidas dobradas (sem duplicar) · '+sincronizadas+' conta(s) sincronizada(s) · pontos do CRM recalculados das vendas reais · impostos do período apurados: <strong>'+fmt(impostos)+'</strong> (Simples, ref. 6% da receita de '+fmt(receita)+'). DRE, Balanço, Balancete e Calendário já refletem tudo.</div>';
+  if($("autoResult")) $("autoResult").innerHTML = aviso;
+  if($("edAutoResult")) $("edAutoResult").innerHTML = aviso;
+  var dicasHtml = "<ul style='margin:0;padding-left:1.1rem'>" + dicasConsultoria().map(function(d){ return "<li style='margin-bottom:.4rem'>"+esc(d)+"</li>"; }).join("") + "</ul>";
+  if($("consultoria")) $("consultoria").innerHTML = dicasHtml;
+  if($("edConsultoria")) $("edConsultoria").innerHTML = dicasHtml;
+  renderAll();
+  toast("Automação rodada no modo "+state.modo+".");
+  return true;
+}
+$("btnAutomacao").addEventListener("click", executarAutomacao);
+
+/* ============ Office & Calendário ============ */
+function csvEscape(v){ return '"'+String(v==null?"":v).replace(/"/g,'""')+'"'; }
+function baixarCSV(nome, linhas){ dl(nome, linhas.map(function(r){ return r.map(csvEscape).join(";"); }).join("\n"), "text/csv;charset=utf-8"); }
+document.querySelectorAll("[data-xls]").forEach(function(b){ b.addEventListener("click", function(){
+  var k = b.dataset.xls, d = dreCalc();
+  if(k==="estoque") baixarCSV("estoque.csv", [["Produto","Categoria","Endereço","Un","Qtd","Custo","Preço"]].concat(state.produtos.map(function(p){ return [p.nome,p.cat,p.end,p.un,p.qtd,String(p.custo).replace(".",","),String(p.preco).replace(".",",")]; })));
+  if(k==="dre") baixarCSV("dre.csv", [["Linha","Valor"],["Receitas",String(d.rec).replace(".",",")],["CMV",String(d.cmv).replace(".",",")],["Despesas",String(d.desp).replace(".",",")],["Resultado",String(d.lucro).replace(".",",")]]);
+  if(k==="contas") baixarCSV("contas.csv", [["Tipo","Descrição","Vencimento","Valor","Status"]].concat(state.contas.map(function(c){ return [c.tipo,c.desc,c.venc,String(c.valor).replace(".",","),c.status]; })));
+  if(k==="clientes") baixarCSV("clientes-crm.csv", [["Cliente","Telefone","Compras","Total","Pontos","Nível"]].concat(state.clientes.map(function(c){ var cp=comprasCliente(c.id); return [c.nome,c.tel,cp.n,String(cp.total).replace(".",","),cp.pontos,nivelCliente(cp.total)]; })));
+  if(k==="folha") baixarCSV("folha.csv", [["Competência","Funcionário","Proventos","INSS","IRRF","FGTS","Líquido","Status"]].concat(state.folhas.map(function(f){ return [f.comp,f.nome,String(f.bruto).replace(".",","),String(f.inss).replace(".",","),String(f.irrf).replace(".",","),String(f.fgts).replace(".",","),String(f.liquido).replace(".",","),f.paga?"Paga":"Gerada"]; })));
+  if(k==="notas") baixarCSV("notas-fiscais.csv", [["Modelo","Número","Série","Tipo","Destinatário","Emissão","Valor","ICMS","Status","Chave"]].concat((state.notas||[]).map(function(n){ return [n.modelo,n.numero,n.serie,n.tipo,n.dest,n.data,String(n.valor).replace(".",","),String(n.icms||0).replace(".",","),n.status,n.chave]; })));
+  if(k==="comandas") baixarCSV("comandas.csv", [["Comanda","Mesa","Cliente","Itens","Total","Status"]].concat((state.comandas||[]).map(function(c){ return [c.id,c.mesa,clienteNome(c.clienteId),(c.itens||[]).map(function(i){ return i.nome+" x"+i.qtd; }).join(" | "),String(totalComanda(c)).replace(".",","),c.status]; })));
+  if(k==="tesouraria") baixarCSV("tesouraria.csv", [["Data","Tipo","Descrição","Valor","Conciliado"]].concat((state.tesMovs||[]).map(function(m){ return [m.data,m.tipo,m.desc,String(m.valor).replace(".",","),m.conc?"Sim":"Não"]; })));
+  if(k==="matriz") baixarCSV("controle-matriz.csv", [["Área","Indicador","Responsável","Meta","Realizado","Unidade"]].concat((state.matriz||[]).map(function(m){ return [m.area,m.indicador,m.resp,String(m.meta).replace(".",","),String(m.real).replace(".",","),m.un]; })));
+  toast("Planilha exportada em CSV — abre direto no Excel.");
+});});
+$("btnWord").addEventListener("click", function(){
+  var titulo = $("docTitulo").value.trim()||"Documento — Assados Nobre";
+  var corpo = $("docTexto").value.split("\n").map(function(l){ return "<p>"+esc(l)+"</p>"; }).join("");
+  var html = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word'><head><meta charset='utf-8'><title>"+esc(titulo)+"</title></head><body><h1>"+esc(titulo)+"</h1>"+corpo+"<p><em>"+esc(state.config.nome||"Assados Nobre")+" · "+todayISO()+"</em></p></body></html>";
+  dl("documento-assados-nobre.doc", html, "application/msword;charset=utf-8");
+  toast("Documento gerado para o Word.");
+});
+$("btnPpt").addEventListener("click", function(){
+  var d = dreCalc();
+  var slide = function(t, b){ return "<section style='min-height:88vh;display:flex;flex-direction:column;justify-content:center;padding:6vh 8vw;border-bottom:4px solid #b33a12;font-family:sans-serif'><h1 style='font-size:2.4rem;color:#b33a12'>"+t+"</h1><div style='font-size:1.3rem'>"+b+"</div></section>"; };
+  var html = "<!doctype html><html lang='pt-BR'><head><meta charset='utf-8'><title>Apresentação — Assados Nobre</title></head><body style='margin:0'>"
+    + slide(esc(state.config.nome||"Assados Nobre")+" — Resultados", "Apresentação gerada em "+todayISO()+" a partir dos dados reais do ERP local.")
+    + slide("DRE do período", "Receitas: "+fmt(d.rec)+"<br>CMV: "+fmt(d.cmv)+"<br>Despesas: "+fmt(d.desp)+"<br><strong>Resultado: "+fmt(d.lucro)+"</strong>")
+    + slide("Operação", "Vendas no PDV: "+state.vendas.filter(function(v){return !v.estornada;}).length+"<br>Clientes no CRM: "+state.clientes.length+"<br>Funcionários: "+state.funcionarios.length+"<br>Itens em estoque: "+state.produtos.reduce(function(s,p){return s+p.qtd;},0))
+    + "</body></html>";
+  dl("apresentacao-assados-nobre.html", html, "text/html;charset=utf-8");
+  toast("Apresentação gerada — abra o arquivo no navegador.");
+});
+function eventosDoMes(){
+  var evs = [];
+  state.contas.forEach(function(c){ if(c.status==="Aberta"&&c.venc) evs.push({data:c.venc, txt:(c.tipo==="receber"?"Receber: ":"Pagar: ")+c.desc}); });
+  state.pedidos.forEach(function(p){ if(p.entrega) evs.push({data:p.entrega.slice(0,10), txt:"Pedido #"+p.id+" — "+p.desc}); });
+  state.juridico.forEach(function(j){ if(j.prazo) evs.push({data:j.prazo, txt:"Jurídico: "+j.titulo}); });
+  state.veiculos.forEach(function(v){ if(v.rev) evs.push({data:v.rev, txt:"Revisão: "+v.desc}); });
+  (state.notas||[]).forEach(function(n){ if(n.data&&n.status==="Pendente") evs.push({data:n.data, txt:"NF pendente: "+n.numero+" — "+n.dest}); });
+  (state.tesMovs||[]).forEach(function(m){ if(m.data&&!m.conc) evs.push({data:m.data, txt:"Tesouraria a conciliar: "+m.desc}); });
+  state.eventos.forEach(function(e){ evs.push({data:e.data, txt:e.titulo}); });
+  return evs;
+}
+function renderCalendario(){
+  var mes = $("calMes").value || monthISO();
+  var parts = mes.split("-"), ano=+parts[0], m=+parts[1]-1;
+  var primeiro = new Date(ano, m, 1), dias = new Date(ano, m+1, 0).getDate(), inicio = primeiro.getDay();
+  var evs = eventosDoMes();
+  var html = ["D","S","T","Q","Q","S","S"].map(function(d){ return '<div class="dow">'+d+"</div>"; }).join("");
+  for(var i=0;i<inicio;i++) html += '<div class="day off"></div>';
+  for(var dia=1; dia<=dias; dia++){
+    var iso = ano+"-"+String(m+1).padStart(2,"0")+"-"+String(dia).padStart(2,"0");
+    var doDia = evs.filter(function(e){ return e.data===iso; });
+    html += '<div class="day'+(iso===todayISO()?" today":"")+'"><strong>'+dia+"</strong>"+doDia.map(function(e){ return '<span class="ev">'+esc(e.txt)+"</span>"; }).join("")+"</div>";
+  }
+  $("calGrid").innerHTML = html;
+  $("evLista").innerHTML = state.eventos.length ? state.eventos.map(function(e){ return "<p>📅 "+esc(e.data)+" — "+esc(e.titulo)+' <button type="button" class="btn btn-line btn-sm" data-delev="'+e.id+'">Excluir</button></p>'; }).join("") : '<p class="muted">Nenhum compromisso manual. Vencimentos, entregas, prazos e revisões entram sozinhos.</p>';
+  document.querySelectorAll("[data-delev]").forEach(function(b){ b.addEventListener("click", function(){ state.eventos = state.eventos.filter(function(x){ return x.id!==+b.dataset.delev; }); renderAll(); renderCalendario(); }); });
+}
+$("calMes").addEventListener("change", renderCalendario);
+$("formEvento").addEventListener("submit", function(e){
+  e.preventDefault();
+  state.eventos.push({id:seq.ev++, titulo:$("evTitulo").value.trim(), data:$("local_evData").value});
+  e.target.reset(); renderAll(); renderCalendario(); toast("Compromisso adicionado ao calendário.");
+});
+
+/* ============ Sistema: site, bots, EDRAS/SIE ============ */
+function renderSistema(){
+  $("cfgNome").value = state.config.nome||""; $("cfgEnd").value = state.config.end||""; $("cfgTel").value = state.config.tel||""; $("cfgHorario").value = state.config.horario||""; $("cfgDesc").value = state.config.desc||"";
+  $("sitePreview").innerHTML = '<div class="notice" style="margin:0"><strong>'+esc(state.config.nome||"Assados Nobre")+"</strong>"+(state.config.desc?" — "+esc(state.config.desc):"")+"<br>"+esc(state.config.end||"Endereço não informado")+" · "+esc(state.config.horario||"Horário não informado")+(state.config.tel?" · "+esc(state.config.tel):"")+"</div>";
+  $("botsLista").innerHTML = state.bots.map(function(b, i){
+    return '<div class="toggle-row"><span><strong>'+esc(b.nome)+'</strong><br><span class="muted">'+esc(b.desc)+'</span></span><button type="button" class="btn '+(b.on?"btn-accent":"btn-line")+' btn-sm" data-bot="'+i+'">'+(b.on?"Ligado":"Desligado")+"</button></div>";
+  }).join("");
+  document.querySelectorAll("[data-bot]").forEach(function(btn){ btn.addEventListener("click", function(){ var b=state.bots[+btn.dataset.bot]; b.on=!b.on; renderSistema(); toast("Bot “"+b.nome+"” "+(b.on?"ligado":"desligado")+"."); }); });
+}
+$("formSite").addEventListener("submit", function(e){
+  e.preventDefault();
+  state.config = { nome:$("cfgNome").value.trim(), end:$("cfgEnd").value.trim(), tel:$("cfgTel").value.trim(), horario:$("cfgHorario").value.trim(), desc:$("cfgDesc").value.trim() };
+  renderSistema(); toast("Configuração do site salva — vale para os documentos e a apresentação gerados no Office.");
+});
+$("btnSyncEdras").addEventListener("click", function(){
+  $("edrasSync").innerHTML = '<p class="muted">Sincronização local simulada em '+new Date().toLocaleString("pt-BR")+': PDV, contabilidade SAP e repositório sistemaEdras conferidos. Na versão do espaço, a sincronização com o GitHub roda de verdade, toda manhã.</p>';
+});
+
+/* ============ Comandas ============ */
+function totalComanda(c){ return Math.round((c.itens||[]).reduce(function(s,i){ return s+i.preco*i.qtd; },0)*100)/100; }
+function cmvComanda(c){ return Math.round((c.itens||[]).reduce(function(s,i){ return s+(i.custo||0)*i.qtd; },0)*100)/100; }
+$("formComanda").addEventListener("submit", function(e){
+  e.preventDefault();
+  state.comandas.push({id:seq.cmd++, mesa:$("cmMesa").value.trim(), clienteId:+$("cmCliente").value||null, garcom:$("cmGarcom").value, obs:$("cmObs").value.trim(), abertura:new Date().toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}), status:"Aberta", itens:[]});
+  e.target.reset(); renderAll(); toast("Comanda aberta — adicione os itens no cartão da mesa.");
+});
+function renderComandas(){
+  if(!state.comandas) state.comandas=[];
+  $("cmCliente").innerHTML = '<option value="">Consumidor final</option>' + state.clientes.map(function(c){ return '<option value="'+c.id+'">'+esc(c.nome)+'</option>'; }).join("");
+  $("cmGarcom").innerHTML = state.funcionarios.map(function(f){ return '<option>'+esc(f.nome)+'</option>'; }).join("");
+  var abertas = state.comandas.filter(function(c){ return c.status==="Aberta"; });
+  var faturadas = state.comandas.filter(function(c){ return c.status==="Faturada"; });
+  $("cntComandas").textContent = abertas.length;
+  $("cmdAbertas").textContent = abertas.length;
+  $("cmdValorAberto").textContent = fmt(abertas.reduce(function(s,c){ return s+totalComanda(c); },0));
+  $("cmdFaturadas").textContent = faturadas.length;
+  $("cmdTicket").textContent = fmt(faturadas.length ? faturadas.reduce(function(s,c){ return s+totalComanda(c); },0)/faturadas.length : 0);
+  var prodOpts = state.produtos.filter(function(p){ return p.preco>0; }).map(function(p){ return '<option value="'+p.id+'">'+esc(p.nome)+' — '+fmt(p.preco)+'</option>'; }).join("");
+  $("comandasGrid").innerHTML = abertas.map(function(c){
+    var linhas = (c.itens||[]).map(function(it,idx){ return '<div class="cartline"><span>'+esc(it.nome)+' × '+it.qtd+'</span><span>'+fmt(it.preco*it.qtd)+' <button type="button" class="btn btn-line btn-sm" data-cmdrm="'+c.id+':'+idx+'">✕</button></span></div>'; }).join("") || '<p class="muted">Sem itens ainda.</p>';
+    return '<div class="card"><h2>'+esc(c.mesa)+' <span class="pill a">Aberta</span></h2><p class="muted">Comanda #'+c.id+' · aberta às '+esc(c.abertura)+' · '+esc(c.garcom||"")+' · '+esc(clienteNome(c.clienteId))+(c.obs?'<br>'+esc(c.obs):"")+'</p>'+linhas
+      +'<div class="form" style="margin-top:10px"><div><label>Adicionar item</label><select data-cmdprod="'+c.id+'">'+prodOpts+'</select></div><div><label>Qtd.</label><input type="number" min="1" step="1" value="1" data-cmdqtd="'+c.id+'" /></div></div>'
+      +'<p style="margin:.7rem 0 .2rem">Total<br><span class="total">'+fmt(totalComanda(c))+'</span></p>'
+      +'<div class="actions"><button type="button" class="btn btn-line" data-cmdadd="'+c.id+'">Adicionar item</button><button type="button" class="btn btn-accent" data-cmdfat="'+c.id+'">Faturar comanda → PDV</button><button type="button" class="btn btn-line" data-cmdcancel="'+c.id+'">Cancelar</button></div></div>';
+  }).join("") || '<div class="card"><h2>Nenhuma comanda aberta</h2><p class="muted">Abra uma comanda no formulário acima para atender uma mesa.</p></div>';
+  document.querySelectorAll("[data-cmdadd]").forEach(function(b){ b.addEventListener("click", function(){
+    var c = state.comandas.find(function(x){ return x.id===+b.dataset.cmdadd; }); if(!c) return;
+    var sel = document.querySelector('[data-cmdprod="'+c.id+'"]'); var qInp = document.querySelector('[data-cmdqtd="'+c.id+'"]');
+    var p = state.produtos.find(function(x){ return x.id===+sel.value; }); if(!p) return;
+    var q = Math.max(1, +qInp.value||1);
+    if(p.qtd < q){ toast("Estoque insuficiente de "+p.nome+" ("+p.qtd+" disp.)."); return; }
+    var ex = c.itens.find(function(i){ return i.prodId===p.id; });
+    if(ex) ex.qtd+=q; else c.itens.push({prodId:p.id, nome:p.nome, preco:p.preco, custo:p.custo, qtd:q});
+    renderAll();
+  });});
+  document.querySelectorAll("[data-cmdrm]").forEach(function(b){ b.addEventListener("click", function(){
+    var parts=b.dataset.cmdrm.split(":"); var c=state.comandas.find(function(x){ return x.id===+parts[0]; }); if(c) c.itens.splice(+parts[1],1); renderAll();
+  });});
+  document.querySelectorAll("[data-cmdcancel]").forEach(function(b){ b.addEventListener("click", function(){
+    var c=state.comandas.find(function(x){ return x.id===+b.dataset.cmdcancel; }); if(c) c.status="Cancelada"; renderAll(); toast("Comanda cancelada.");
+  });});
+  document.querySelectorAll("[data-cmdfat]").forEach(function(b){ b.addEventListener("click", function(){
+    var c=state.comandas.find(function(x){ return x.id===+b.dataset.cmdfat; }); if(!c||c.status!=="Aberta") return;
+    if(!c.itens.length){ toast("Comanda sem itens — adicione um produto antes de faturar."); return; }
+    var total=totalComanda(c), cmv=cmvComanda(c);
+    c.itens.forEach(function(it){ var p=state.produtos.find(function(x){ return x.id===it.prodId; }); if(p) p.qtd=Math.round((p.qtd-it.qtd)*100)/100; });
+    var venda={id:seq.venda++, hora:new Date().toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}), itens:c.itens.map(function(i){ return i.nome+" ×"+i.qtd; }).join(", "), itensDet:c.itens.map(function(i){ return {id:i.prodId, nome:i.nome, qtd:i.qtd}; }), pag:"Comanda", ref:c.mesa, clienteId:c.clienteId, total:total, cmv:cmv, estornada:false};
+    state.vendas.push(venda);
+    lancar(todayISO(), "Comanda #"+c.id+" faturada ("+c.mesa+") — venda PDV #"+venda.id, "1.1.01", "4.1.01", total, "pdv"+venda.id);
+    if(cmv>0) lancar(todayISO(), "CMV comanda #"+c.id, "5.1.01", "1.1.04", cmv, "pdv"+venda.id);
+    c.status="Faturada"; renderAll(); toast("Comanda #"+c.id+" faturada: "+fmt(total)+" — virou venda #"+venda.id+", estoque baixado e contabilidade lançada.");
+  });});
+  $("cmdHistBody").innerHTML = state.comandas.slice().reverse().map(function(c){
+    var cls=c.status==="Faturada"?"g":(c.status==="Cancelada"?"r":"a");
+    return "<tr><td>"+c.id+"</td><td>"+esc(c.mesa)+"</td><td>"+esc(clienteNome(c.clienteId))+"</td><td>"+esc((c.itens||[]).map(function(i){ return i.nome+" ×"+i.qtd; }).join(", ")||"—")+"</td><td>"+esc(c.abertura)+'</td><td class="num">'+fmt(totalComanda(c))+'</td><td><span class="pill '+cls+'">'+esc(c.status)+"</span></td></tr>";
+  }).join("") || '<tr><td colspan="7" class="muted">Nenhuma comanda ainda.</td></tr>';
+}
+
+/* ============ Controle Matriz ============ */
+function matrizReal(auto){
+  if(auto==="vendas") return Math.round(state.vendas.filter(function(v){ return !v.estornada; }).reduce(function(s,v){ return s+v.total; },0)*100)/100;
+  if(auto==="estoque") return Math.round(state.produtos.reduce(function(s,p){ return s+p.qtd*p.custo; },0)*100)/100;
+  if(auto==="recebidas") return Math.round(state.contas.filter(function(c){ return c.tipo==="receber"&&c.status!=="Aberta"; }).reduce(function(s,c){ return s+c.valor; },0)*100)/100;
+  if(auto==="folha") return Math.round(state.folhas.reduce(function(s,f){ return s+f.liquido; },0)*100)/100;
+  if(auto==="producao") return state.producao.filter(function(o){ return o.status==="Concluída"; }).length;
+  if(auto==="tesouraria") return Math.round(saldoTesourariaTotal()*100)/100;
+  return null;
+}
+$("formMatriz").addEventListener("submit", function(e){
+  e.preventDefault();
+  state.matriz.push({id:++seq.matriz, area:$("mzArea").value, indicador:$("mzIndicador").value.trim(), meta:+$("mzMeta").value||0, real:+$("mzReal").value||0, un:$("mzUn").value, resp:$("mzResp").value, auto:""});
+  e.target.reset(); renderAll(); toast("Item adicionado ao Controle Matriz.");
+});
+$("btnMatrizSync").addEventListener("click", function(){
+  state.matriz.forEach(function(m){ var r=matrizReal(m.auto); if(r!==null) m.real=r; });
+  renderAll(); toast("Controle Matriz atualizado com os dados reais de vendas, estoque, financeiro, folha, produção e tesouraria.");
+});
+function renderMatriz(){
+  if(!state.matriz) state.matriz=[];
+  $("mzResp").innerHTML = state.funcionarios.map(function(f){ return '<option>'+esc(f.nome)+'</option>'; }).join("");
+  var atingidas=0, atencao=0, somaPct=0;
+  state.matriz.forEach(function(m){ var pct=m.meta>0?m.real/m.meta:0; somaPct+=Math.min(1,pct); if(pct>=1) atingidas++; if(pct<0.8) atencao++; });
+  $("mtzAreas").textContent = state.matriz.length;
+  $("mtzAtingidas").textContent = atingidas; $("mtzAtingidasSub").textContent = "de "+state.matriz.length+" itens";
+  $("mtzAtencao").textContent = atencao;
+  $("mtzGeral").textContent = state.matriz.length ? Math.round(somaPct/state.matriz.length*100)+"%" : "0%";
+  $("matrizBody").innerHTML = state.matriz.map(function(m){
+    var pct=m.meta>0?Math.round(m.real/m.meta*100):0; var desvio=Math.round((m.real-m.meta)*100)/100;
+    var isMoney=m.un==="R$"; var f=function(v){ return isMoney?fmt(v):(v+" "+m.un); };
+    var status=pct>=100?'<span class="pill g">Meta atingida</span>':(pct>=80?'<span class="pill b">No caminho</span>':'<span class="pill a">Atenção</span>');
+    return "<tr><td>"+esc(m.area)+"</td><td>"+esc(m.indicador)+"</td><td>"+esc(m.resp||"—")+'</td><td class="num">'+f(m.meta)+'</td><td class="num">'+f(m.real)+'</td><td><div class="bar-track" style="min-width:110px"><div class="bar-fill '+(pct>=100?"g":"")+'" style="width:'+Math.min(100,pct)+'%"></div></div><span class="muted">'+pct+'%</span></td><td class="num '+(desvio<0?"neg":"pos")+'">'+(isMoney?fmt(desvio):desvio+" "+m.un)+"</td><td>"+status+'</td><td><button type="button" class="btn btn-line btn-sm" data-delmatriz="'+m.id+'">Excluir</button></td></tr>';
+  }).join("") || '<tr><td colspan="9" class="muted">Quadro vazio — adicione um item de controle.</td></tr>';
+  document.querySelectorAll("[data-delmatriz]").forEach(function(b){ b.addEventListener("click", function(){ state.matriz=state.matriz.filter(function(x){ return x.id!==+b.dataset.delmatriz; }); renderAll(); }); });
+  var areas={}; state.matriz.forEach(function(m){ areas[m.area]=areas[m.area]||[]; areas[m.area].push(m); });
+  $("matrizCards").innerHTML = Object.keys(areas).map(function(a){
+    var itens=areas[a]; var pct=Math.round(itens.reduce(function(s,m){ return s+(m.meta>0?Math.min(1,m.real/m.meta):0); },0)/itens.length*100);
+    return '<div class="card"><h3>'+esc(a)+'</h3><p class="muted">'+itens.length+' indicador(es) · desempenho médio '+pct+'%</p><div class="bar-track"><div class="bar-fill '+(pct>=100?"g":"b")+'" style="width:'+Math.min(100,pct)+'%"></div></div></div>';
+  }).join("");
+}
+
+/* ============ Tesouraria ============ */
+function saldoBanco(b){
+  var s=b.saldoInicial||0;
+  (state.tesMovs||[]).forEach(function(m){ if(m.contaId===b.id){ if(m.tipo==="Entrada"||m.tipo==="Resgate") s+=m.valor; if(m.tipo==="Saída"||m.tipo==="Aplicação") s-=m.valor; } if(m.destinoId===b.id&&m.tipo==="Transferência entre contas") s+=m.valor; if(m.contaId===b.id&&m.tipo==="Transferência entre contas") s-=m.valor; });
+  return Math.round(s*100)/100;
+}
+function saldoTesourariaTotal(){ return (state.bancos||[]).reduce(function(s,b){ return s+saldoBanco(b); },0); }
+$("formBanco").addEventListener("submit", function(e){
+  e.preventDefault();
+  state.bancos.push({id:++seq.banco, banco:$("bkBanco").value.trim(), ag:$("bkAg").value.trim(), conta:$("bkConta").value.trim(), saldoInicial:+$("bkSaldo").value||0});
+  e.target.reset(); renderAll(); toast("Conta bancária adicionada à tesouraria.");
+});
+$("formTesMov").addEventListener("submit", function(e){
+  e.preventDefault();
+  var tipo=$("tmTipo").value, valor=+$("tmValor").value||0, contaId=+$("tmConta").value, destId=+$("tmContaDest").value||null;
+  if(!(valor>0)){ toast("Informe o valor da movimentação."); return; }
+  var mov={id:seq.tesmov++, data:$("tmData").value||todayISO(), tipo:tipo, contaId:contaId, destinoId:destId, valor:valor, desc:$("tmDesc").value.trim(), conc:false};
+  state.tesMovs.push(mov);
+  var bc=state.bancos.find(function(x){ return x.id===contaId; }); var nomeConta=bc?bc.banco:"Banco";
+  if(tipo==="Entrada") lancar(mov.data, "Tesouraria — entrada: "+mov.desc+" ("+nomeConta+")", "1.1.02", "4.1.03", valor, "tes"+mov.id);
+  if(tipo==="Saída") lancar(mov.data, "Tesouraria — saída: "+mov.desc+" ("+nomeConta+")", "5.1.07", "1.1.02", valor, "tes"+mov.id);
+  e.target.reset(); $("tmData").value=todayISO(); renderAll(); toast("Movimentação de tesouraria lançada: "+tipo+" de "+fmt(valor)+".");
+});
+function renderTesouraria(){
+  if(!state.bancos) state.bancos=[]; if(!state.tesMovs) state.tesMovs=[];
+  $("cntTes").textContent = fmt(saldoTesourariaTotal()).replace("R$","R$ ");
+  $("tesBancos").textContent = fmt(saldoTesourariaTotal());
+  $("tesContasN").textContent = state.bancos.length+" conta(s)";
+  $("tesCaixa").textContent = fmt(saldoConta("1.1.01"));
+  var mes=monthISO();
+  $("tesEntradas").textContent = fmt(state.tesMovs.filter(function(m){ return m.data.slice(0,7)===mes&&(m.tipo==="Entrada"||m.tipo==="Resgate"); }).reduce(function(s,m){ return s+m.valor; },0));
+  $("tesSaidas").textContent = fmt(state.tesMovs.filter(function(m){ return m.data.slice(0,7)===mes&&(m.tipo==="Saída"||m.tipo==="Aplicação"); }).reduce(function(s,m){ return s+m.valor; },0));
+  $("bancosBody").innerHTML = state.bancos.map(function(b){
+    return "<tr><td><strong>"+esc(b.banco)+"</strong></td><td>"+esc(b.ag||"—")+" / "+esc(b.conta||"—")+'</td><td class="num"><strong>'+fmt(saldoBanco(b))+'</strong></td><td><button type="button" class="btn btn-line btn-sm" data-delbanco="'+b.id+'">Excluir</button></td></tr>';
+  }).join("") || '<tr><td colspan="4" class="muted">Nenhuma conta bancária.</td></tr>';
+  document.querySelectorAll("[data-delbanco]").forEach(function(b){ b.addEventListener("click", function(){ state.bancos=state.bancos.filter(function(x){ return x.id!==+b.dataset.delbanco; }); renderAll(); }); });
+  var opts=state.bancos.map(function(b){ return '<option value="'+b.id+'">'+esc(b.banco)+" — "+esc(b.conta||"")+'</option>'; }).join("");
+  $("tmConta").innerHTML=opts; $("tmContaDest").innerHTML='<option value="">—</option>'+opts;
+  $("tesMovBody").innerHTML = state.tesMovs.slice().reverse().map(function(m){
+    var bc=state.bancos.find(function(x){ return x.id===m.contaId; });
+    return "<tr><td>"+esc(m.data)+"</td><td>"+esc(m.tipo)+"</td><td>"+esc(bc?bc.banco:"—")+"</td><td>"+esc(m.desc)+'</td><td class="num">'+fmt(m.valor)+"</td><td>"+(m.conc?'<span class="pill g">Conciliado</span>':'<span class="pill a">Pendente</span>')+'</td><td><button type="button" class="btn btn-line btn-sm" data-conc="'+m.id+'">'+(m.conc?"Desfazer":"Conciliar")+"</button></td></tr>";
+  }).join("") || '<tr><td colspan="7" class="muted">Nenhuma movimentação — lançamentos do Financeiro aparecem no fluxo de caixa; aqui ficam as movimentações bancárias da tesouraria.</td></tr>';
+  document.querySelectorAll("[data-conc]").forEach(function(b){ b.addEventListener("click", function(){ var m=state.tesMovs.find(function(x){ return x.id===+b.dataset.conc; }); if(m) m.conc=!m.conc; renderAll(); }); });
+}
+
+/* ============ Notas Fiscais ============ */
+function chaveFake(){ var s=""; for(var i=0;i<44;i++) s+=Math.floor(Math.random()*10); return s; }
+$("formNota").addEventListener("submit", function(e){
+  e.preventDefault();
+  var nf={id:seq.nota++, modelo:$("nfModelo").value, tipo:$("nfTipo").value, numero:$("nfNumero").value.trim(), serie:$("nfSerie").value.trim(), dest:$("nfDest").value.trim(), doc:$("nfDoc").value.trim(), valor:+$("nfValor").value||0, icms:+$("nfIcmsV").value||0, data:$("nfData").value||todayISO(), status:$("nfStatus").value, chave:$("nfChave").value.trim()||chaveFake()};
+  state.notas.push(nf);
+  if(nf.status==="Autorizada"&&nf.tipo.indexOf("Saída")===0) state.contas.push({id:seq.conta++, tipo:"receber", desc:"NF "+nf.numero+"/"+nf.serie+" — "+nf.dest, fornId:null, valor:nf.valor, venc:nf.data, status:"Aberta", contabilizada:false});
+  if(nf.status==="Autorizada"&&nf.tipo.indexOf("Entrada")===0) state.contas.push({id:seq.conta++, tipo:"pagar", desc:"NF "+nf.numero+"/"+nf.serie+" — "+nf.dest, fornId:null, valor:nf.valor, venc:nf.data, status:"Aberta", contabilizada:false});
+  e.target.reset(); $("nfSerie").value="1"; $("nfData").value=todayISO(); renderAll(); toast("Nota fiscal "+nf.numero+" registrada como "+nf.status+".");
+});
+function renderNotas(){
+  if(!state.notas) state.notas=[];
+  state.notas.forEach(function(n){ if(!n.data) n.data=todayISO(); if(!n.chave) n.chave=chaveFake(); });
+  var aut=state.notas.filter(function(n){ return n.status==="Autorizada"; });
+  $("cntNotas").textContent = state.notas.length;
+  $("nfEmitidas").textContent = aut.length;
+  $("nfSaidas").textContent = fmt(aut.filter(function(n){ return n.tipo.indexOf("Saída")===0; }).reduce(function(s,n){ return s+n.valor; },0));
+  $("nfEntradas").textContent = fmt(aut.filter(function(n){ return n.tipo.indexOf("Entrada")===0; }).reduce(function(s,n){ return s+n.valor; },0));
+  $("nfIcms").textContent = fmt(aut.reduce(function(s,n){ return s+(n.icms||0); },0));
+  $("notasBody").innerHTML = state.notas.slice().reverse().map(function(n){
+    var cls=n.status==="Autorizada"?"g":(n.status==="Cancelada"||n.status==="Denegada"?"r":"a");
+    return "<tr><td>"+esc(n.modelo)+"</td><td>"+esc(n.numero)+" / "+esc(n.serie)+"</td><td>"+esc(n.tipo)+"</td><td>"+esc(n.dest)+"</td><td>"+esc(n.data)+'</td><td class="num">'+fmt(n.valor)+'</td><td class="num">'+fmt(n.icms||0)+'</td><td><span class="pill '+cls+'">'+esc(n.status)+'</span></td><td style="white-space:nowrap"><button type="button" class="btn btn-line btn-sm" data-danfe="'+n.id+'">DANFE</button> '+(n.status==="Autorizada"?'<button type="button" class="btn btn-line btn-sm" data-nfcancel="'+n.id+'">Cancelar</button>':"")+"</td></tr>";
+  }).join("") || '<tr><td colspan="9" class="muted">Nenhuma nota registrada.</td></tr>';
+  document.querySelectorAll("[data-danfe]").forEach(function(b){ b.addEventListener("click", function(){
+    var n=state.notas.find(function(x){ return x.id===+b.dataset.danfe; }); if(!n) return;
+    var txt="DANFE SIMPLIFICADO — "+n.modelo+"\nNota: "+n.numero+" Série: "+n.serie+"\nTipo: "+n.tipo+"\nDestinatário/Emitente: "+n.dest+(n.doc?" ("+n.doc+")":"")+"\nEmissão: "+n.data+"\nValor total: "+fmt(n.valor)+"\nICMS: "+fmt(n.icms||0)+"\nStatus SEFAZ: "+n.status+"\nChave de acesso: "+n.chave+"\n\nDocumento gerado pela Versão Local do Assados Nobre ERP para conferência.";
+    dl("danfe-nf-"+n.numero+".txt", txt); toast("DANFE da nota "+n.numero+" baixado.");
+  });});
+  document.querySelectorAll("[data-nfcancel]").forEach(function(b){ b.addEventListener("click", function(){
+    var n=state.notas.find(function(x){ return x.id===+b.dataset.nfcancel; }); if(n) n.status="Cancelada"; renderAll(); toast("Nota cancelada — confira a carta de correção / evento na SEFAZ no sistema emissor.");
+  });});
+}
+
+/* ============ Dashboard & render geral ============ */
+function renderDash(){
+  var vendasOk = state.vendas.filter(function(v){ return !v.estornada; });
+  var totalV = vendasOk.reduce(function(s,v){ return s+v.total; },0);
+  $("kVendas").textContent = fmt(totalV);
+  $("kVendasN").textContent = vendasOk.length+" venda(s)";
+  $("kTicket").textContent = fmt(vendasOk.length ? totalV/vendasOk.length : 0);
+  $("kPedidos").textContent = state.pedidos.filter(function(p){ return p.status!=="Entregue"&&p.status!=="Faturado"&&p.status!=="Cancelado"; }).length;
+  $("kEstoque").textContent = fmt(state.produtos.reduce(function(s,p){ return s+p.qtd*p.custo; },0));
+  $("kEstoqueN").textContent = state.produtos.reduce(function(s,p){ return s+(+p.qtd||0); },0)+" itens · "+state.produtos.filter(function(p){ return p.qtd<=(p.min||0); }).length+" abaixo do mínimo";
+  var rec = state.contas.filter(function(c){ return c.tipo==="receber"&&c.status==="Aberta"; });
+  var pag = state.contas.filter(function(c){ return c.tipo==="pagar"&&c.status==="Aberta"; });
+  $("kReceber").textContent = fmt(rec.reduce(function(s,c){ return s+c.valor; },0)); $("kReceberN").textContent = rec.length+" conta(s)";
+  $("kPagar").textContent = fmt(pag.reduce(function(s,c){ return s+c.valor; },0)); $("kPagarN").textContent = pag.length+" conta(s)";
+  $("kClientes").textContent = state.clientes.length;
+  $("kPontos").textContent = state.clientes.reduce(function(s,c){ return s+comprasCliente(c.id).pontos; },0)+" pontos no programa";
+  $("kFunc").textContent = state.funcionarios.length;
+  var folhaMes = state.folhas.filter(function(f){ return f.comp===monthISO(); });
+  $("kFolha").textContent = folhaMes.length ? folhaMes.length+" folha(s) no mês · líquido "+fmt(folhaMes.reduce(function(s,f){ return s+f.liquido; },0)) : "sem folha no mês";
+  var porProd = {};
+  vendasOk.forEach(function(v){ (v.itensDet||[]).forEach(function(it){ var p=state.produtos.find(function(x){return x.id===it.id;}); var val=it.qtd*(p?p.preco:0); porProd[it.nome]=(porProd[it.nome]||0)+val; }); });
+  var top = Object.keys(porProd).map(function(k){ return { nome:k, v:porProd[k] }; }).sort(function(a,b){ return b.v-a.v; }).slice(0,5);
+  var maxV = top.length ? top[0].v : 0;
+  $("dashBarras").innerHTML = top.length ? top.map(function(t){ return '<div class="bar-row"><span>'+esc(t.nome)+'</span><div class="bar-track"><div class="bar-fill" style="width:'+Math.round(t.v/maxV*100)+'%"></div></div><span class="num">'+fmt(t.v)+"</span></div>"; }).join("") : '<p class="muted">Sem vendas ainda — finalize uma venda no PDV.</p>';
+  $("dashVendas").innerHTML = vendasOk.length ? '<div class="tablewrap"><table><tbody>' + vendasOk.slice(-5).reverse().map(function(v){ return "<tr><td>#"+v.id+" · "+esc(v.itens)+'</td><td class="num">'+fmt(v.total)+"</td></tr>"; }).join("") + "</tbody></table></div>" : '<p class="muted">Nenhuma venda ainda. Abra o PDV para vender.</p>';
+  var alertas = [];
+  state.produtos.forEach(function(p){ if(p.qtd<=(p.min||0)) alertas.push("Estoque baixo: <strong>"+esc(p.nome)+"</strong> com "+p.qtd+" "+esc(p.un)+" (mínimo "+(p.min||0)+") — endereço "+esc(p.end||"—")+"."); });
+  state.contas.forEach(function(c){ if(c.status==="Aberta"&&c.venc&&c.venc<todayISO()) alertas.push("Conta <strong>vencida</strong>: "+esc(c.desc)+" — "+fmt(c.valor)+" (venc. "+esc(c.venc)+")."); });
+  state.pedidos.forEach(function(p){ if(p.status==="Pendente"||p.status==="Em produção") alertas.push("Pedido #"+p.id+" "+esc(p.status.toLowerCase())+": "+esc(p.desc)+"."); });
+  state.juridico.forEach(function(j){ if(j.status==="Em andamento") alertas.push("Jurídico em andamento: "+esc(j.titulo)+"."); });
+  (state.comandas||[]).forEach(function(c){ if(c.status==="Aberta") alertas.push("Comanda aberta: <strong>"+esc(c.mesa)+"</strong> — "+fmt(totalComanda(c))+" em consumo."); });
+  (state.notas||[]).forEach(function(n){ if(n.status==="Pendente") alertas.push("Nota fiscal <strong>pendente</strong> na SEFAZ: "+esc(n.numero)+" — "+esc(n.dest)+"."); });
+  if(!state.caixa.aberto) alertas.push("Caixa fechado — abra o caixa no PDV para começar o dia.");
+  if(!state.modo) alertas.push("Modo de gestão ainda não marcado — marque no Planejamento para rodar a automação.");
+  $("dashAlertas").innerHTML = alertas.length ? "<ul style='margin:0;padding-left:1.1rem'>"+alertas.slice(0,8).map(function(a){ return "<li style='margin-bottom:.35rem'>"+a+"</li>"; }).join("")+"</ul>" : '<p class="muted">Tudo em ordem na operação.</p>';
+}
+function renderAll(){ renderCaixa(); renderProdutos(); renderCart(); renderEdras(); renderVendas(); renderPedidos(); renderComandas(); renderClientes(); renderMatriz(); renderEstoque(); renderProducao(); renderFrota(); renderContas(); renderTesouraria(); renderNotas(); renderRH(); renderContabil(); renderJur(); renderMetas(); renderSistema(); renderServidor(); renderPostits(); renderDash(); }
+
+
+/* ============================================================================
+   MESCLA COM A VERSÃO GITHUB (dashboard__1__0_j79v.html)
+   Camada de API trazida da versão GitHub: API_BASE + apiGET/apiPOST/apiExcluir.
+   Na versão GitHub essas funções dependiam de sessão/token de login; aqui o
+   token é opcional (lido de localStorage 'erp_token' se existir) e o login
+   continua separado em /login.html. Por padrão o sistema trabalha LOCAL.
+   ============================================================================ */
+var API_BASE = (typeof window !== "undefined" && window.ASSADOS_API_URL) || (typeof window !== "undefined" && window.location && window.location.protocol && window.location.protocol.indexOf("http") === 0 && window.location.hostname && window.location.hostname !== "null" ? window.location.origin : "https://assados.onrender.com");
+function srvToken(){ try{ return localStorage.getItem("erp_token") || null; }catch(e){ return null; } }
+function srvUrl(){ var u = (state.servidor && state.servidor.url) || ""; return u.trim() || API_BASE; }
+async function apiGET(path, options){
+  options = options || {};
+  try{
+    var headers = {}; var tok = srvToken(); if(tok) headers.Authorization = "Bearer " + tok;
+    if(options.adminPassword) headers["X-Admin-Confirm-Password"] = String(options.adminPassword);
+    var sep = path.indexOf("?") >= 0 ? "&" : "?";
+    var url = srvUrl() + path + sep + "_cb=" + Date.now();
+    var response = await fetch(url, {headers: headers, cache: "no-store"});
+    var data = await response.json().catch(function(){ return {}; });
+    if(response.ok && (!data || Object.keys(data).length === 0)) return {erro: "O servidor retornou uma consulta vazia."};
+    return response.ok ? data : Object.assign({}, data, {erro: data.erro || ("Falha na consulta (HTTP " + response.status + ").")});
+  }catch(error){ return {erro: "Servidor offline ou resposta inválida: " + error.message}; }
+}
+async function apiPOST(path, data){
+  try{
+    var headers = {"Content-Type": "application/json"}; var tok = srvToken(); if(tok) headers.Authorization = "Bearer " + tok;
+    var response = await fetch(srvUrl() + path, {method: "POST", headers: headers, body: JSON.stringify(data || {})});
+    var res = await response.json().catch(function(){ return {}; });
+    return response.ok ? res : Object.assign({}, res, {erro: res.erro || ("Falha ao enviar (HTTP " + response.status + ").")});
+  }catch(error){ return {erro: "Servidor offline ou resposta inválida: " + error.message}; }
+}
+async function apiExcluir(url, corpo){
+  try{
+    var headers = {"Content-Type": "application/json"}; var tok = srvToken(); if(tok) headers.Authorization = "Bearer " + tok;
+    var response = await fetch(srvUrl() + url, {method: "DELETE", headers: headers, body: corpo ? JSON.stringify(corpo) : undefined});
+    var res = await response.json().catch(function(){ return {}; });
+    return response.ok ? res : Object.assign({}, res, {erro: res.erro || ("Falha ao excluir (HTTP " + response.status + ").")});
+  }catch(error){ return {erro: "Servidor offline ou resposta inválida: " + error.message}; }
+}
+
+/* ---- Cartão Servidor (Sistema) ---- */
+function renderServidor(){
+  var u = $("srvUrl"); if(!u) return;
+  if(!u.value) u.value = (state.servidor && state.servidor.url) || API_BASE;
+  var st = $("srvStatus"); if(!st) return;
+  if(state.servidor && state.servidor.ativo){ st.textContent = "Online"; st.className = "pill g"; }
+  else if(state.servidor && state.servidor.ultimoSync){ st.textContent = "Offline — última sync " + state.servidor.ultimoSync; st.className = "pill a"; }
+  else { st.textContent = "Não testado"; st.className = "pill a"; }
+  var m = $("srvMsg"); if(m) m.textContent = (state.servidor && state.servidor.ultimoSync) ? ("Última sincronização: " + state.servidor.ultimoSync) : "";
+}
+function srvSalvarUrl(){ state.servidor.url = ($("srvUrl").value || "").trim(); }
+async function testarServidor(){
+  srvSalvarUrl(); var d = $("srvDetalhe"); if(d) d.textContent = "Testando conexão com " + srvUrl() + " …";
+  var r = await apiGET("/api/caixa/status-online");
+  if(r && !r.erro){ state.servidor.ativo = true; state.servidor.ultimoSync = new Date().toLocaleString("pt-BR"); renderServidor(); if(d) d.innerHTML = "<span class=\"pill g\">Online</span> " + esc(JSON.stringify(r).slice(0, 300)); toast("Servidor online."); }
+  else { state.servidor.ativo = false; renderServidor(); if(d) d.innerHTML = "<span class=\"pill r\">Offline</span> " + esc((r && r.erro) || "sem resposta"); toast("Servidor offline: " + ((r && r.erro) || "sem resposta")); }
+}
+async function baixarDoServidor(){
+  srvSalvarUrl(); var d = $("srvDetalhe"); if(d) d.textContent = "Baixando produtos e clientes do servidor …";
+  var rp = await apiGET("/api/produtos"); var rc = await apiGET("/api/clientes");
+  if((rp && rp.erro) || (rc && rc.erro)){ if(d) d.innerHTML = "<span class=\"pill r\">Falhou</span> " + esc((rp && rp.erro) || (rc && rc.erro) || ""); toast("Não consegui baixar do servidor."); return; }
+  var arrP = (rp && rp.produtos) || rp || []; if(!Array.isArray(arrP)) arrP = [];
+  var arrC = (rc && rc.clientes) || rc || []; if(!Array.isArray(arrC)) arrC = [];
+  var addP = 0, addC = 0;
+  arrP.forEach(function(p){ var nome = String(p.nome || p.name || "").trim(); if(!nome) return;
+    var ex = state.produtos.some(function(x){ return String(x.nome).toLowerCase() === nome.toLowerCase(); }); if(ex) return;
+    state.produtos.push({id: ++seq.prod, nome: nome, cat: p.cat || p.categoria || "Geral", un: p.un || "un", qtd: +(p.qtd != null ? p.qtd : (p.estoque != null ? p.estoque : 0)) || 0, min: +(p.min || 0) || 0, custo: +(p.custo || 0) || 0, preco: +(p.preco || p.price || 0) || 0, end: p.end || p.endereco || ""}); addP++; });
+  arrC.forEach(function(c){ var nome = String(c.nome || c.name || "").trim(); if(!nome) return;
+    var ex = state.clientes.some(function(x){ return String(x.nome).toLowerCase() === nome.toLowerCase(); }); if(ex) return;
+    state.clientes.push({id: ++seq.cli, nome: nome, tel: c.tel || c.telefone || c.whatsapp || "", email: c.email || "", aniv: c.aniv || "", obs: c.obs || ""}); addC++; });
+  state.servidor.ativo = true; state.servidor.ultimoSync = new Date().toLocaleString("pt-BR");
+  renderAll(); if(d) d.innerHTML = "Baixados <strong>" + addP + "</strong> produtos novos e <strong>" + addC + "</strong> clientes novos do servidor (os que já existiam não foram duplicados).";
+  toast("Sincronizado: +" + addP + " produtos, +" + addC + " clientes.");
+}
+async function enviarVendasServidor(){
+  srvSalvarUrl(); var d = $("srvDetalhe");
+  var pend = state.vendas.filter(function(v){ return !v.enviada; });
+  if(!pend.length){ if(d) d.textContent = "Nenhuma venda local pendente de envio."; toast("Nenhuma venda pendente."); return; }
+  var ok = 0, fal = 0;
+  for(var i = 0; i < pend.length; i++){
+    var v = pend[i];
+    var r = await apiPOST("/api/vendas", {itens: v.itens || [], total: v.total, pagamento: v.pagamento, data: v.data, origem: "versao-local-mesclada"});
+    if(r && !r.erro){ v.enviada = true; ok++; } else { fal++; }
+  }
+  state.servidor.ultimoSync = new Date().toLocaleString("pt-BR"); renderAll();
+  if(d) d.innerHTML = "Enviadas <strong>" + ok + "</strong> vendas ao servidor" + (fal ? (" — <strong>" + fal + "</strong> falharam (servidor offline ou recusou).") : ".");
+  toast("Envio ao servidor: " + ok + " ok, " + fal + " falharam.");
+}
+async function statusIfood(){
+  srvSalvarUrl(); var d = $("srvDetalhe"); if(d) d.textContent = "Consultando status do iFood …";
+  var r = await apiGET("/api/ifood/status");
+  if(d) d.innerHTML = (r && !r.erro) ? ("<span class=\"pill g\">iFood</span> " + esc(JSON.stringify(r).slice(0, 300))) : ("<span class=\"pill r\">iFood</span> " + esc((r && r.erro) || "sem resposta"));
+}
+async function configBotServidor(){
+  srvSalvarUrl(); var d = $("srvDetalhe"); if(d) d.textContent = "Consultando config do bot …";
+  var r = await apiGET("/api/bot/config");
+  if(d) d.innerHTML = (r && !r.erro) ? ("<span class=\"pill b\">Bot</span> " + esc(JSON.stringify(r).slice(0, 300))) : ("<span class=\"pill r\">Bot</span> " + esc((r && r.erro) || "sem resposta"));
+}
+$("btnTestarSrv").addEventListener("click", testarServidor);
+$("btnBaixarSrv").addEventListener("click", baixarDoServidor);
+$("btnEnviarSrv").addEventListener("click", enviarVendasServidor);
+$("btnIfoodSrv").addEventListener("click", statusIfood);
+$("btnBotSrv").addEventListener("click", configBotServidor);
+
+/* ---- Ferramentas (Office) — Calculadora da versão GitHub ---- */
+var calculadoraAtual = "0", calculadoraAnterior = null, calculadoraOperador = null, calculadoraSubstituir = false;
+function calcularResultado(){
+  if(calculadoraOperador === null || calculadoraAnterior === null) return;
+  var b = Number(calculadoraAtual), resultado;
+  if(calculadoraOperador === "+") resultado = calculadoraAnterior + b;
+  if(calculadoraOperador === "-") resultado = calculadoraAnterior - b;
+  if(calculadoraOperador === "*") resultado = calculadoraAnterior * b;
+  if(calculadoraOperador === "/") resultado = b === 0 ? NaN : calculadoraAnterior / b;
+  if(!Number.isFinite(resultado)){ toast("Não é possível dividir por zero."); calculadoraAtual = "0"; }
+  else calculadoraAtual = String(Number(resultado.toPrecision(10)));
+  calculadoraAnterior = null; calculadoraOperador = null; calculadoraSubstituir = true;
+}
+function pressionarCalculadora(tecla){
+  var disp = $("calcDisplay");
+  if(tecla === "clear"){ calculadoraAtual = "0"; calculadoraAnterior = null; calculadoraOperador = null; }
+  else if(tecla === "sign"){ calculadoraAtual = String(-Number(calculadoraAtual || "0")); }
+  else if(tecla === "%"){ calculadoraAtual = String(Number(calculadoraAtual || "0") / 100); }
+  else if(tecla === "back"){ calculadoraAtual = calculadoraAtual.length > 1 ? calculadoraAtual.slice(0, -1) : "0"; }
+  else if(tecla === "="){ calcularResultado(); }
+  else if(tecla === "+" || tecla === "-" || tecla === "*" || tecla === "/"){ if(calculadoraOperador !== null) calcularResultado(); calculadoraAnterior = Number(calculadoraAtual); calculadoraOperador = tecla; calculadoraSubstituir = true; }
+  else if(tecla === "."){ if(calculadoraSubstituir){ calculadoraAtual = "0."; calculadoraSubstituir = false; } else if(calculadoraAtual.indexOf(".") < 0) calculadoraAtual += "."; }
+  else { if(calculadoraSubstituir || calculadoraAtual === "0"){ calculadoraAtual = tecla; calculadoraSubstituir = false; } else calculadoraAtual += tecla; }
+  if(disp) disp.textContent = calculadoraAtual;
+}
+function calcMargemPreco(){
+  var custo = +$("mgCusto").value || 0, mg = +$("mgMargem").value || 0;
+  if(!(custo > 0) || !(mg >= 0)){ $("mgResult").innerHTML = "<span class=\"pill r\">Informe custo e margem.</span>"; return; }
+  var preco = custo / (1 - mg / 100);
+  $("mgPreco").value = preco.toFixed(2);
+  $("mgResult").innerHTML = "Preço de venda: <strong>" + fmt(preco) + "</strong> (custo " + fmt(custo) + " + margem " + mg + "%).";
+}
+function calcMargemDePreco(){
+  var custo = +$("mgCusto").value || 0, preco = +$("mgPreco").value || 0;
+  if(!(custo > 0) || !(preco > 0)){ $("mgResult").innerHTML = "<span class=\"pill r\">Informe custo e preço.</span>"; return; }
+  var mg = (1 - custo / preco) * 100;
+  $("mgMargem").value = mg.toFixed(1);
+  $("mgResult").innerHTML = "Margem real: <strong>" + mg.toFixed(1) + "%</strong> (custo " + fmt(custo) + " sobre preço " + fmt(preco) + ").";
+}
+
+/* ---- Ferramentas (Office) — Post-its locais ---- */
+function renderPostits(){
+  var el = $("local_postitsLista"); if(!el) return;
+  if(!state.postits.length){ el.innerHTML = "<p class=\"muted\">Nenhum recado fixado.</p>"; return; }
+  el.innerHTML = state.postits.map(function(p){
+    return "<div class=\"toggle-row\"><span><strong>" + esc(p.texto) + "</strong><br><span class=\"muted\">" + esc(p.data || "") + "</span></span><button type=\"button\" class=\"btn btn-line btn-sm\" onclick=\"delPostit(" + p.id + ")\">Remover</button></div>";
+  }).join("");
+}
+function delPostit(id){ state.postits = state.postits.filter(function(p){ return p.id !== id; }); renderPostits(); }
+$("formPostit").addEventListener("submit", function(e){
+  e.preventDefault();
+  var t = $("local_postitTexto").value.trim(); if(!t) return;
+  state.postits.push({id: ++seq.postit, texto: t, data: new Date().toLocaleString("pt-BR")});
+  $("local_postitTexto").value = ""; renderPostits(); toast("Recado fixado.");
+});
+
+/* ============ Backup em arquivo (exportar / importar) ============ */
+function exportarBackup(){
+  var dados = { app:"assados-nobre-erp-final-mesclado", versao:4, exportadoEm:new Date().toISOString(), seq:seq, modo:state.modo, caixa:state.caixa, produtos:state.produtos, vendas:state.vendas, contas:state.contas, movimentacoes:state.movimentacoes, clientes:state.clientes, fornecedores:state.fornecedores, pedidos:state.pedidos, comandas:state.comandas, notas:state.notas, bancos:state.bancos, tesMovs:state.tesMovs, matriz:state.matriz, producao:state.producao, veiculos:state.veiculos, abastecimentos:state.abastecimentos, funcionarios:state.funcionarios, folhas:state.folhas, lancamentos:state.lancamentos, juridico:state.juridico, eventos:state.eventos, metas:state.metas, config:state.config, bots:state.bots, postits:state.postits, servidor:state.servidor };
+  dl("assados-backup-"+todayISO()+".json", JSON.stringify(dados,null,2), "application/json;charset=utf-8");
+  toast("Backup salvo: assados-backup-"+todayISO()+".json — guarde esse arquivo.");
+}
+$("btnExport").addEventListener("click", exportarBackup);
+$("btnExport2").addEventListener("click", exportarBackup);
+$("fileImport").addEventListener("change", function(){
+  var file = this.files && this.files[0]; if(!file) return;
+  var reader = new FileReader();
+  reader.onload = function(){
+    try{
+      var d = JSON.parse(String(reader.result));
+      if(!d || !Array.isArray(d.produtos) || !Array.isArray(d.lancamentos)) throw new Error("formato");
+      seq = d.seq || seq; state.modo = d.modo || null; if(d.caixa) state.caixa = d.caixa;
+      ["produtos","vendas","contas","movimentacoes","clientes","fornecedores","pedidos","comandas","notas","bancos","tesMovs","matriz","producao","veiculos","abastecimentos","funcionarios","folhas","lancamentos","juridico","eventos","metas","postits"].forEach(function(k){ if(Array.isArray(d[k])) state[k] = d[k]; });
+      /* Garante que os contadores de ID nunca colidam com registros já existentes (ex.: backups antigos com seq.meta=1 e meta semente id 1). */
+      var maxId = function(arr){ return (arr||[]).reduce(function(m,x){ return Math.max(m, x.id||0); },0); };
+      seq.func = Math.max(seq.func, maxId(state.funcionarios));
+      seq.jur = Math.max(seq.jur, maxId(state.juridico)+1);
+      seq.meta = Math.max(seq.meta, maxId(state.metas)+1);
+      seq.veic = Math.max(seq.veic, maxId(state.veiculos));
+      seq.banco = Math.max(seq.banco, maxId(state.bancos));
+      if(d.config) state.config = d.config; if(d.bots) state.bots = d.bots; if(d.servidor) state.servidor = d.servidor;
+      state.cart = [];
+      var sel = document.querySelector('input[name="modo"][value="'+state.modo+'"]'); if(sel) sel.checked = true;
+      var selEd = document.querySelector('input[name="edModo"][value="'+state.modo+'"]'); if(selEd) selEd.checked = true;
+      renderAll(); previewFolha();
+      toast("Backup importado — seus dados estão de volta.");
+    }catch(err){ toast("Não consegui ler esse arquivo. Use um backup exportado por esta versão."); }
+  };
+  reader.readAsText(file);
+  this.value = "";
+});
+
+/* ============ Início ============ */
+$("lData").value = todayISO();
+$("periodo").value = monthISO();
+$("folhaComp").value = monthISO();
+$("local_ctVenc").value = todayISO();
+$("opData").value = todayISO();
+$("local_evData").value = todayISO();
+$("calMes").value = monthISO();
+if($("nfData")) $("nfData").value = todayISO();
+if($("tmData")) $("tmData").value = todayISO();
+if(state.notas && state.notas[0] && !state.notas[0].data) state.notas[0].data = todayISO();
+$("periodo").addEventListener("change", renderContabil);
+$("folhaFaltas").addEventListener("change", function(){ var f=funcAtual(); if(f) f.faltas=+$("folhaFaltas").value||0; });
+$("folhaExtras").addEventListener("change", function(){ var f=funcAtual(); if(f) f.extras=+$("folhaExtras").value||0; });
+fillContaSelects();
+if(state.modo){ var selEd0 = document.querySelector('input[name="edModo"][value="'+state.modo+'"]'); if(selEd0) selEd0.checked = true; }
+renderAll();
+previewFolha();
+
+
+/* ============ Exposição controlada p/ o roteador de views e testes ============ */
+function local_showSection(name, sub){
+  document.querySelectorAll("#localViewRoot section.panel").forEach(function(p){
+    p.classList.toggle("active", p.id === "local-p-" + name);
+  });
+  function setSub(attr, panels, prefix, want){
+    if(!want) return;
+    document.querySelectorAll('#localViewRoot [data-' + attr + ']').forEach(function(b){
+      b.setAttribute("aria-selected", b.dataset[attr] === want ? "true" : "false");
+    });
+    panels.forEach(function(k){
+      var el = document.getElementById(prefix + k);
+      if(el) el.style.display = (k === want) ? "" : "none";
+    });
+  }
+  if(name === "gestao"){
+    setSub("sub", ["sap","jur","edras"], "sub-", sub || "sap");
+    if((sub || "sap") === "sap"){
+      document.querySelectorAll("#localViewRoot [data-sap]").forEach(function(b){
+        b.setAttribute("aria-selected", b.dataset.sap === "diario" ? "true" : "false");
+      });
+      ["diario","razao","dre","balanco","balancete","fiscal"].forEach(function(k){
+        var el = document.getElementById("sap-" + k);
+        if(el) el.style.display = (k === "diario") ? "" : "none";
+      });
+    }
+  }
+  if(name === "rh") setSub("rh", ["folha","func"], "rh-", sub || "folha");
+  renderAll();
+}
+window.__assadosLocal = {
+  get state(){ return state; }, get seq(){ return seq; }, CONTAS: CONTAS,
+  renderAll: renderAll, showSection: local_showSection,
+  registrarVenda: registrarVenda, lancar: lancar,
+  executarAutomacao: executarAutomacao, gerarFolha: gerarFolha,
+  calcFolha: calcFolha, dreCalc: dreCalc, saldoConta: saldoConta,
+  exportarBackup: exportarBackup
+};
+window.delPostit = delPostit; /* onclick gerado por renderPostits */
+
+})();
+</script>
+<script>
+/* ===== v3: roteador das views locais — NÃO altera showView de B =====
+   Views locais (prefixo local) mostram #localViewRoot e escondem #content;
+   qualquer outra view restaura #content e delega ao showView original de B. */
+(function(){
+  var LOCAL_VIEWS = {"gestao-sap": ["gestao", "sap"], "gestao-jur": ["gestao", "jur"], "gestao-edras": ["gestao", "edras"], "rh-folha": ["rh", "folha"], "pdv-local": ["pdv", null], "financeiro-local": ["financeiro", null], "tesouraria-local": ["tesouraria", null], "notas-local": ["notas", null], "comandas-local": ["comandas", null], "matriz-local": ["matriz", null], "pedidos-local": ["pedidos", null], "clientes-local": ["clientes", null], "estoque-local": ["estoque", null], "producao-local": ["producao", null], "frota-local": ["frota", null], "planejamento-local": ["planejamento", null]};
+  var _showViewB = window.showView;
+  window.showView = function(view){
+    var spec = LOCAL_VIEWS[view];
+    var root = document.getElementById('localViewRoot');
+    var content = document.getElementById('content');
+    if(spec){
+      window.currentView = view;
+      try{ if(window.matchMedia && window.matchMedia('(max-width: 760px)').matches && typeof toggleSidebar === 'function') toggleSidebar(false); }catch(e){}
+      document.querySelectorAll('.menu-item').forEach(function(m){ m.classList.toggle('active', m.dataset.view === view); });
+      if(content) content.style.display = 'none';
+      if(root) root.style.display = '';
+      if(window.__assadosLocal) window.__assadosLocal.showSection(spec[0], spec[1]);
+      try{ if(window.lucide) lucide.createIcons(); }catch(e){}
+      return;
+    }
+    if(content) content.style.display = '';
+    if(root) root.style.display = 'none';
+    return _showViewB(view);
+  };
+})();
 </script>
 </body>
 </html>
