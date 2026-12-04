@@ -1,16 +1,35 @@
 <!DOCTYPE html>
 <!-- ============================================================================
-  Assados Nobre ERP — VERSÃO FINAL MESCLADA v3 (2026-12-04)
+  Assados Nobre ERP — VERSÃO FINAL MESCLADA v4 (2026-12-04)
   BASE INTEGRAL: dashboard do repositório leandrocanuto2012-netizen/assados,
   main, public/dashboard.html, commit c05857de (5.417 linhas) — preservado
   por completo; nenhuma linha, tela, função ou endpoint de B foi removida.
-  MÓDULOS LOCAIS incorporados de assados-nobre-erp-final-mesclado-v2.html
-  (2.244 linhas): 14 seções — PDV & Caixa, Pedidos, Comandas, Clientes/CRM,
+  MÓDULOS incorporados de assados-nobre-erp-final-mesclado-v2.html
+  (14 painéis): PDV & Caixa, Pedidos, Comandas, Clientes/CRM,
   Controle Matriz, Estoque/WMS, Produção, Frota, Financeiro, Tesouraria,
   Notas Fiscais, RH & Folha, Gestão (SAP FI + Jurídico + EDRAS) e
-  Planejamento & Consultoria. O JS de A roda dentro de uma IIFE (sem vazar
-  globais); os 9 IDs em colisão com B ganharam prefixo local_; o CSS de A
-  foi escopado sob #localViewRoot. Menu novo: grupo "Módulos Locais".
+  Planejamento & Consultoria. O JS dos módulos roda dentro de uma IIFE
+  (sem vazar globais); os 9 IDs em colisão com B ganharam prefixo local_;
+  o CSS dos módulos foi escopado sob .painel-modulo.
+  NOVO NA v4 (em relação à v3):
+  - Grupo de módulos separados REMOVIDO do menu; grupo "Gestão" antigo
+    (links externos) REMOVIDO. Os módulos agora são itens NATIVOS do
+    menu, nas views normais do dashboard (showView), renderizando
+    dentro de #content — sem contêiner separado e sem barra de módulos.
+    As 5 telas principais ficam no grupo Gestão: Contabilidade SAP,
+    Jurídico, EDRAS, RH — Folha de Pagamento e Planejamento &
+    Consultoria. Os demais foram para os grupos existentes (Dashboard,
+    Cadastros, Produção, Vendas, Estoque/Remessas, Financeiro,
+    Logística). Nenhum rótulo de origem restante no menu ou nas telas.
+  - CONEXÃO COM O SERVIDOR com LIGAR/DESLIGAR: pílula no topo e cartão
+    em Gerente do Ambiente. Ligada, o sistema usa o endereço do
+    ambiente (API_BASE, editável e salvo) e fala com o banco do
+    servidor; desligada, nenhuma requisição é feita e o sistema
+    trabalha só com os dados deste navegador, sem erros na tela.
+    Estado salvo em localStorage e mantido ao recarregar.
+  - Backup dos dados (exportar/importar JSON e baixar o arquivo do
+    sistema) agora fica no cartão "Backup dos dados" em Gerente do
+    Ambiente.
   NÃO incorporado: Início/Dashboard de A (B já tem), Office & Calendário
   (calculadora/docs — B já tem calculadora e agenda) e Sistema/Servidor
   (config de site, bots e sync — orientado ao servidor; bots de A seguem
@@ -85,6 +104,8 @@ aside.sidebar{position:fixed;top:56px;left:0;bottom:0;width:248px;background:var
 .menu-item.active{background:var(--accent-soft);color:var(--accent-dark);font-weight:700;border-right:3px solid var(--accent)}
 .menu-item svg{width:15px;height:15px}
 main.content{margin-left:248px;margin-top:56px;padding:28px;flex:1;min-width:0}
+.srv-pill{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;border:1px solid #bbf7d0;background:#dcfce7;color:#15803d;font-weight:700;font-size:12px;cursor:pointer;white-space:nowrap;font-family:inherit}
+.srv-pill.off{background:#fee2e2;border-color:#fecaca;color:#b91c1c}
 .page-title{font-size:22px;font-weight:700;margin-bottom:4px}
 .page-sub{color:var(--muted);font-size:14px;margin-bottom:20px}
 .kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-bottom:20px}
@@ -200,8 +221,8 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
 
 </style>
 <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
-<style id="local-modules-css">
-#localViewRoot {
+<style id="modulos-css">
+.painel-modulo {
   --bg:#f4f2ef; --surface:#ffffff; --surface2:#eceae6; --ink:#1c1917; --ink2:#57534e;
   --line:#d6d0c8; --accent:#b33a12; --accent-ink:#ffffff; --accent-soft:#fbe9e0;
   --green:#1a7a3c; --green-soft:#e2f2e7; --red:#b3261e; --red-soft:#fbe7e5;
@@ -210,7 +231,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
   --radius:10px;
 }
 @media (prefers-color-scheme: dark){
-#localViewRoot {
+.painel-modulo {
     --bg:#171412; --surface:#221e1b; --surface2:#2c2724; --ink:#f0ebe6; --ink2:#b8b0a8;
     --line:#3d3733; --accent:#e05a2b; --accent-soft:#3a231a;
     --green:#4cc273; --green-soft:#1d3325; --red:#f0837c; --red-soft:#3a2220;
@@ -218,91 +239,91 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
     --side:#100d0b; --side2:#1e1916;
   }
 }
-#localViewRoot * {box-sizing:border-box}
-#localViewRoot h1, #localViewRoot h2, #localViewRoot h3 {font-family:"Barlow Condensed","Barlow",sans-serif;letter-spacing:.02em;margin:0}
-#localViewRoot button, #localViewRoot select, #localViewRoot input:not([type=radio]) {min-height:2.25rem}
-#localViewRoot button {font:inherit;cursor:pointer}
-#localViewRoot input, #localViewRoot select, #localViewRoot textarea {font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:.45rem .6rem;width:100%}
-#localViewRoot label {font-size:.82rem;font-weight:600;color:var(--ink2);display:block;margin-bottom:.25rem}
-#localViewRoot a {color:var(--accent)}
-#localViewRoot .btn {display:inline-flex;align-items:center;gap:.45rem;border:1px solid transparent;border-radius:9px;padding:.5rem 1rem;font-weight:700;text-decoration:none;min-height:40px;background:none;color:var(--ink)}
-#localViewRoot .btn-fire {background:#e05a1e;color:#fff}
-#localViewRoot .btn-fire:hover {background:#c94e15}
-#localViewRoot .btn-accent {background:var(--accent);color:var(--accent-ink)}
-#localViewRoot .btn-line {background:var(--surface);color:var(--ink);border-color:var(--line)}
-#localViewRoot .btn-sm {min-height:34px;padding:.25rem .7rem;font-size:.88rem}
-#localViewRoot .btn:disabled {opacity:.45;cursor:not-allowed}
-#localViewRoot {max-width:1240px;margin:0 auto;padding:18px 20px 56px}
-#localViewRoot .strip {background:var(--accent-soft);border-radius:var(--radius);padding:10px 14px;font-size:.9rem;margin-bottom:14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
-#localViewRoot section.panel {display:none}
-#localViewRoot section.panel.active {display:block}
-#localViewRoot .subtabs {display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
-#localViewRoot .subtabs button {background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:.4rem 1rem;font-weight:600;min-height:40px}
-#localViewRoot .subtabs button[aria-selected="true"] {background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
-#localViewRoot .grid {display:grid;gap:14px}
-#localViewRoot .kpis {grid-template-columns:repeat(auto-fit,minmax(158px,1fr))}
-#localViewRoot .cards2 {grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
-#localViewRoot .cards3 {grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}
-#localViewRoot .card {background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:16px}
-#localViewRoot .kpi b {font-family:"Barlow Condensed",sans-serif;font-size:1.85rem;display:block;line-height:1.05}
-#localViewRoot .kpi span {font-size:.82rem;color:var(--ink2);font-weight:600}
-#localViewRoot .kpi small {display:block;color:var(--ink2);font-size:.8rem;margin-top:2px}
-#localViewRoot .card h2 {font-size:1.32rem;margin-bottom:.4rem}
-#localViewRoot .card h3 {font-size:1.12rem;margin-bottom:.4rem}
-#localViewRoot .muted {color:var(--ink2);font-size:.92rem}
-#localViewRoot .pos {color:var(--green)}
-#localViewRoot .neg {color:var(--red)}
-#localViewRoot .pill {display:inline-block;border-radius:999px;padding:.08rem .6rem;font-size:.78rem;font-weight:700;white-space:nowrap}
-#localViewRoot .pill.g {background:var(--green-soft);color:var(--green)}
-#localViewRoot .pill.r {background:var(--red-soft);color:var(--red)}
-#localViewRoot .pill.a {background:var(--amber-soft);color:var(--amber)}
-#localViewRoot .pill.b {background:var(--blue-soft);color:var(--blue)}
-#localViewRoot .tablewrap {overflow-x:auto}
-#localViewRoot table {border-collapse:collapse;width:100%;font-size:.92rem}
-#localViewRoot th {text-align:left;font-size:.76rem;text-transform:uppercase;letter-spacing:.06em;color:var(--ink2);border-bottom:2px solid var(--line);padding:.45rem .5rem;white-space:nowrap}
-#localViewRoot td {border-bottom:1px solid var(--line);padding:.5rem;vertical-align:top}
-#localViewRoot td.num, #localViewRoot th.num {text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-#localViewRoot tfoot td {font-weight:700;border-top:2px solid var(--line);border-bottom:none}
-#localViewRoot .form {display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}
-#localViewRoot .form .full {grid-column:1/-1}
-#localViewRoot .actions {display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;align-items:center}
-#localViewRoot .bars {display:grid;gap:8px;margin-top:6px}
-#localViewRoot .bar-row {display:grid;grid-template-columns:130px 1fr 92px;gap:10px;align-items:center;font-size:.88rem}
-#localViewRoot .bar-track {background:var(--surface2);border-radius:999px;height:12px;overflow:hidden}
-#localViewRoot .bar-fill {background:var(--accent);height:100%;border-radius:999px}
-#localViewRoot .bar-fill.g {background:var(--green)}
-#localViewRoot .bar-fill.b {background:var(--blue)}
-#localViewRoot .pdv {display:grid;grid-template-columns:1fr;gap:14px}
+.painel-modulo * {box-sizing:border-box}
+.painel-modulo h1, .painel-modulo h2, .painel-modulo h3 {font-family:"Barlow Condensed","Barlow",sans-serif;letter-spacing:.02em;margin:0}
+.painel-modulo button, .painel-modulo select, .painel-modulo input:not([type=radio]) {min-height:2.25rem}
+.painel-modulo button {font:inherit;cursor:pointer}
+.painel-modulo input, .painel-modulo select, .painel-modulo textarea {font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:.45rem .6rem;width:100%}
+.painel-modulo label {font-size:.82rem;font-weight:600;color:var(--ink2);display:block;margin-bottom:.25rem}
+.painel-modulo a {color:var(--accent)}
+.painel-modulo .btn {display:inline-flex;align-items:center;gap:.45rem;border:1px solid transparent;border-radius:9px;padding:.5rem 1rem;font-weight:700;text-decoration:none;min-height:40px;background:none;color:var(--ink)}
+.painel-modulo .btn-fire {background:#e05a1e;color:#fff}
+.painel-modulo .btn-fire:hover {background:#c94e15}
+.painel-modulo .btn-accent {background:var(--accent);color:var(--accent-ink)}
+.painel-modulo .btn-line {background:var(--surface);color:var(--ink);border-color:var(--line)}
+.painel-modulo .btn-sm {min-height:34px;padding:.25rem .7rem;font-size:.88rem}
+.painel-modulo .btn:disabled {opacity:.45;cursor:not-allowed}
+.painel-modulo {max-width:1240px;margin:0 auto;padding:18px 20px 56px}
+.painel-modulo .strip {background:var(--accent-soft);border-radius:var(--radius);padding:10px 14px;font-size:.9rem;margin-bottom:14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.painel-modulo{display:none}
+#content .painel-modulo.active{display:block}
+.painel-modulo .subtabs {display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
+.painel-modulo .subtabs button {background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:.4rem 1rem;font-weight:600;min-height:40px}
+.painel-modulo .subtabs button[aria-selected="true"] {background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.painel-modulo .grid {display:grid;gap:14px}
+.painel-modulo .kpis {grid-template-columns:repeat(auto-fit,minmax(158px,1fr))}
+.painel-modulo .cards2 {grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+.painel-modulo .cards3 {grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}
+.painel-modulo .card {background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:16px}
+.painel-modulo .kpi b {font-family:"Barlow Condensed",sans-serif;font-size:1.85rem;display:block;line-height:1.05}
+.painel-modulo .kpi span {font-size:.82rem;color:var(--ink2);font-weight:600}
+.painel-modulo .kpi small {display:block;color:var(--ink2);font-size:.8rem;margin-top:2px}
+.painel-modulo .card h2 {font-size:1.32rem;margin-bottom:.4rem}
+.painel-modulo .card h3 {font-size:1.12rem;margin-bottom:.4rem}
+.painel-modulo .muted {color:var(--ink2);font-size:.92rem}
+.painel-modulo .pos {color:var(--green)}
+.painel-modulo .neg {color:var(--red)}
+.painel-modulo .pill {display:inline-block;border-radius:999px;padding:.08rem .6rem;font-size:.78rem;font-weight:700;white-space:nowrap}
+.painel-modulo .pill.g {background:var(--green-soft);color:var(--green)}
+.painel-modulo .pill.r {background:var(--red-soft);color:var(--red)}
+.painel-modulo .pill.a {background:var(--amber-soft);color:var(--amber)}
+.painel-modulo .pill.b {background:var(--blue-soft);color:var(--blue)}
+.painel-modulo .tablewrap {overflow-x:auto}
+.painel-modulo table {border-collapse:collapse;width:100%;font-size:.92rem}
+.painel-modulo th {text-align:left;font-size:.76rem;text-transform:uppercase;letter-spacing:.06em;color:var(--ink2);border-bottom:2px solid var(--line);padding:.45rem .5rem;white-space:nowrap}
+.painel-modulo td {border-bottom:1px solid var(--line);padding:.5rem;vertical-align:top}
+.painel-modulo td.num, .painel-modulo th.num {text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.painel-modulo tfoot td {font-weight:700;border-top:2px solid var(--line);border-bottom:none}
+.painel-modulo .form {display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}
+.painel-modulo .form .full {grid-column:1/-1}
+.painel-modulo .actions {display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;align-items:center}
+.painel-modulo .bars {display:grid;gap:8px;margin-top:6px}
+.painel-modulo .bar-row {display:grid;grid-template-columns:130px 1fr 92px;gap:10px;align-items:center;font-size:.88rem}
+.painel-modulo .bar-track {background:var(--surface2);border-radius:999px;height:12px;overflow:hidden}
+.painel-modulo .bar-fill {background:var(--accent);height:100%;border-radius:999px}
+.painel-modulo .bar-fill.g {background:var(--green)}
+.painel-modulo .bar-fill.b {background:var(--blue)}
+.painel-modulo .pdv {display:grid;grid-template-columns:1fr;gap:14px}
 @media(min-width:900px){
-#localViewRoot .pdv {grid-template-columns:1.55fr 1fr}
+.painel-modulo .pdv {grid-template-columns:1.55fr 1fr}
 }
-#localViewRoot .prodgrid {display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:10px}
-#localViewRoot .prod {background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:12px;text-align:left;width:100%}
-#localViewRoot .prod:hover {border-color:var(--accent)}
-#localViewRoot .prod b {display:block;font-size:.96rem}
-#localViewRoot .prod span {color:var(--ink2);font-size:.84rem;display:block}
-#localViewRoot .prod .price {font-family:"Barlow Condensed",sans-serif;font-size:1.25rem;color:var(--accent);font-weight:700}
-#localViewRoot .cartline {display:flex;justify-content:space-between;gap:8px;padding:.35rem 0;border-bottom:1px dashed var(--line);font-size:.94rem}
-#localViewRoot .total {font-family:"Barlow Condensed",sans-serif;font-size:1.6rem;font-weight:700}
-#localViewRoot .notice {background:var(--accent-soft);border-radius:var(--radius);padding:12px 14px;font-size:.93rem;margin-bottom:14px}
-#localViewRoot .checklist {list-style:none;margin:0;padding:0;display:grid;gap:10px}
-#localViewRoot .checklist li {background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px}
-#localViewRoot .checklist label {display:flex;gap:10px;align-items:flex-start;font-size:1rem;color:var(--ink);margin:0;cursor:pointer;min-height:36px}
-#localViewRoot .checklist input[type="radio"] {width:20px;height:20px;margin-top:2px;accent-color:var(--accent)}
-#localViewRoot .checklist small {display:block;color:var(--ink2);font-weight:400;margin-top:2px}
-#localViewRoot .cal {display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
-#localViewRoot .cal .dow {font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;color:var(--ink2);font-weight:700;text-align:center}
-#localViewRoot .cal .day {border:1px solid var(--line);border-radius:8px;min-height:64px;padding:5px 6px;font-size:.8rem;background:var(--surface)}
-#localViewRoot .cal .day.off {opacity:.35}
-#localViewRoot .cal .day.today {border-color:var(--accent);border-width:2px}
-#localViewRoot .cal .ev {display:block;background:var(--accent-soft);color:var(--ink);border-radius:5px;padding:.05rem .3rem;margin-top:3px;font-size:.72rem;font-weight:600}
-#localViewRoot .toggle-row {display:flex;justify-content:space-between;gap:10px;align-items:center;padding:.55rem 0;border-bottom:1px dashed var(--line)}
-#localViewRoot footer {border-top:1px solid var(--line);margin-top:34px;padding-top:14px}
-#localViewRoot .toast {position:fixed;left:50%;transform:translateX(-50%);bottom:18px;background:var(--side);color:var(--side-ink);padding:.7rem 1.1rem;border-radius:10px;font-weight:600;display:none;z-index:60;max-width:92vw;text-align:center}
-#localViewRoot .toast.show {display:block}
+.painel-modulo .prodgrid {display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:10px}
+.painel-modulo .prod {background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:12px;text-align:left;width:100%}
+.painel-modulo .prod:hover {border-color:var(--accent)}
+.painel-modulo .prod b {display:block;font-size:.96rem}
+.painel-modulo .prod span {color:var(--ink2);font-size:.84rem;display:block}
+.painel-modulo .prod .price {font-family:"Barlow Condensed",sans-serif;font-size:1.25rem;color:var(--accent);font-weight:700}
+.painel-modulo .cartline {display:flex;justify-content:space-between;gap:8px;padding:.35rem 0;border-bottom:1px dashed var(--line);font-size:.94rem}
+.painel-modulo .total {font-family:"Barlow Condensed",sans-serif;font-size:1.6rem;font-weight:700}
+.painel-modulo .notice {background:var(--accent-soft);border-radius:var(--radius);padding:12px 14px;font-size:.93rem;margin-bottom:14px}
+.painel-modulo .checklist {list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.painel-modulo .checklist li {background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px}
+.painel-modulo .checklist label {display:flex;gap:10px;align-items:flex-start;font-size:1rem;color:var(--ink);margin:0;cursor:pointer;min-height:36px}
+.painel-modulo .checklist input[type="radio"] {width:20px;height:20px;margin-top:2px;accent-color:var(--accent)}
+.painel-modulo .checklist small {display:block;color:var(--ink2);font-weight:400;margin-top:2px}
+.painel-modulo .cal {display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.painel-modulo .cal .dow {font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;color:var(--ink2);font-weight:700;text-align:center}
+.painel-modulo .cal .day {border:1px solid var(--line);border-radius:8px;min-height:64px;padding:5px 6px;font-size:.8rem;background:var(--surface)}
+.painel-modulo .cal .day.off {opacity:.35}
+.painel-modulo .cal .day.today {border-color:var(--accent);border-width:2px}
+.painel-modulo .cal .ev {display:block;background:var(--accent-soft);color:var(--ink);border-radius:5px;padding:.05rem .3rem;margin-top:3px;font-size:.72rem;font-weight:600}
+.painel-modulo .toggle-row {display:flex;justify-content:space-between;gap:10px;align-items:center;padding:.55rem 0;border-bottom:1px dashed var(--line)}
+.painel-modulo footer {border-top:1px solid var(--line);margin-top:34px;padding-top:14px}
+#toast {position:fixed;left:50%;transform:translateX(-50%);bottom:18px;background:var(--side);color:var(--side-ink);padding:.7rem 1.1rem;border-radius:10px;font-weight:600;display:none;z-index:60;max-width:92vw;text-align:center}
+#toast.show {display:block}
 @media(max-width:900px){
-#localViewRoot {padding:14px 12px 48px}
-#localViewRoot .bar-row {grid-template-columns:96px 1fr 78px}
+.painel-modulo {padding:14px 12px 48px}
+.painel-modulo .bar-row {grid-template-columns:96px 1fr 78px}
 }
 </style>
 </head>
@@ -319,6 +340,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
       <button class="btn btn-secondary btn-sm" onclick="showView('consultas-usuario')"><i data-lucide="receipt-text"></i> Consultas</button>
     </nav>
     <div id="statusSistemaTopo" style="margin-right:8px"></div>
+    <button class="srv-pill" id="srvPill" type="button" onclick="showView('gerente')" title="Conexão com o servidor — clique para gerenciar">● Servidor ligado</button>
     <div class="top-icon" onclick="showView('dashboard')" title="Início"><i data-lucide="layout-grid"></i></div>
     <div class="top-icon" onclick="showView('controle-matriz')" title="Controle Matriz"><i data-lucide="key-round"></i></div>
     <div class="top-icon" onclick="showView('ia-vendas')" title="IA de Vendas"><i data-lucide="sparkles"></i></div>
@@ -341,12 +363,14 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
       <div class="menu-items">
         <div class="menu-item active" data-view="dashboard" onclick="showView('dashboard')"><i data-lucide="activity"></i> Visão Geral</div>
         <div class="menu-item" data-view="controle-matriz" onclick="showView('controle-matriz')"><i data-lucide="key-round"></i> Controle Matriz</div>
+        <div class="menu-item" data-view="matriz" onclick="showView('matriz')"><i data-lucide="key-round"></i> Controle Matriz — Indicadores</div>
         <div class="menu-item" data-view="seguranca" onclick="showView('seguranca')"><i data-lucide="shield-alert"></i> Segurança / Pânico</div>
         <div class="menu-item" data-view="transporte" onclick="showView('transporte')"><i data-lucide="truck"></i> Transporte</div>
         <div class="menu-item" data-view="bot-celular" onclick="showView('bot-celular')"><i data-lucide="smartphone"></i> Bot no celular</div>
         <div class="menu-item" data-view="site-eventos" onclick="showView('site-eventos')"><i data-lucide="mouse-pointer-click"></i> Acessos do site</div>
         <div class="menu-item" data-view="auditoria-exclusoes" onclick="showView('auditoria-exclusoes')"><i data-lucide="shield-check"></i> Exclusões</div>
         <div class="menu-item" data-view="caixa" onclick="showView('caixa')"><i data-lucide="cash-register"></i> Caixa / PDV</div>
+        <div class="menu-item" data-view="pdv" onclick="showView('pdv')"><i data-lucide="cash-register"></i> PDV & Caixa</div>
         <div class="menu-item" data-view="configuracao-pdv" onclick="showView('configuracao-pdv')"><i data-lucide="settings-2"></i> Configuração do PDV</div>
         <div class="menu-item" data-view="pdv-emergencial" onclick="showView('pdv-emergencial')"><i data-lucide="alert-triangle"></i> PDV Emergencial</div>
       </div>
@@ -372,6 +396,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
       <div class="menu-items">
         <div class="menu-item" data-view="produtos" onclick="showView('produtos')"><i data-lucide="cooking-pot"></i> Produtos</div>
         <div class="menu-item" data-view="clientes" onclick="showView('clientes')"><i data-lucide="users"></i> Clientes + Fidelidade</div>
+        <div class="menu-item" data-view="clientes-crm" onclick="showView('clientes-crm')"><i data-lucide="users"></i> Clientes — CRM</div>
         <div class="menu-item" data-view="crm" onclick="showView('crm')"><i data-lucide="phone-call"></i> CRM / Contatos</div>
         <div class="menu-item" data-view="fornecedores" onclick="showView('fornecedores')"><i data-lucide="truck"></i> Fornecedores</div>
         <div class="menu-item" data-view="funcionarios" onclick="showView('funcionarios')"><i data-lucide="user-cog"></i> Funcionários</div>
@@ -387,6 +412,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
         <div class="menu-item" data-view="fichas-tecnicas" onclick="showView('fichas-tecnicas')"><i data-lucide="file-recipe"></i> Fichas Técnicas</div>
         <div class="menu-item" data-view="ordens-servico" onclick="showView('ordens-servico')"><i data-lucide="clipboard-check"></i> Ordens de Serviço</div>
         <div class="menu-item" data-view="producao" onclick="showView('producao')"><i data-lucide="calculator"></i> Produção / Insumos</div>
+        <div class="menu-item" data-view="producao-controle" onclick="showView('producao-controle')"><i data-lucide="chef-hat"></i> Produção — Controle</div>
       </div>
     </div>
     <div class="menu-group" data-group="vend">
@@ -394,7 +420,9 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
       <div class="menu-items">
         <div class="menu-item" data-view="vendas" onclick="showView('vendas')"><i data-lucide="receipt"></i> Vendas</div>
         <div class="menu-item" data-view="comandas" onclick="showView('comandas')"><i data-lucide="clipboard-list"></i> Comandas</div>
+        <div class="menu-item" data-view="comandas-mesas" onclick="showView('comandas-mesas')"><i data-lucide="clipboard-list"></i> Comandas — Mesas</div>
         <div class="menu-item" data-view="pedidos-site" onclick="showView('pedidos-site')"><i data-lucide="globe"></i> Pedidos / iFood</div>
+        <div class="menu-item" data-view="pedidos" onclick="showView('pedidos')"><i data-lucide="shopping-cart"></i> Pedidos & Encomendas</div>
         <div class="menu-item" data-view="atendimento" onclick="showView('atendimento')"><i data-lucide="messages-square"></i> Atendimento WhatsApp</div>
         <div class="menu-item" data-view="eventos" onclick="showView('eventos')"><i data-lucide="party-popper"></i> Eventos / Festas</div>
       </div>
@@ -413,6 +441,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
       <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="warehouse"></i> Estoque / Remessas <i data-lucide="chevron-down" class="chev"></i></div>
       <div class="menu-items">
         <div class="menu-item" data-view="estoque" onclick="showView('estoque')"><i data-lucide="boxes"></i> Estoque</div>
+        <div class="menu-item" data-view="estoque-wms" onclick="showView('estoque-wms')"><i data-lucide="boxes"></i> Estoque — WMS</div>
         <div class="menu-item" data-view="compras" onclick="showView('compras')"><i data-lucide="shopping-cart"></i> Compras (Fornecedores)</div>
         <div class="menu-item" data-view="devolucoes" onclick="showView('devolucoes')"><i data-lucide="undo-2"></i> Devoluções</div>
         <div class="menu-item" data-view="fluxo-caixa" onclick="showView('fluxo-caixa')"><i data-lucide="trending-up"></i> Fluxo de Caixa Futuro</div>
@@ -426,8 +455,11 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
       <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="wallet"></i> Financeiro <i data-lucide="chevron-down" class="chev"></i></div>
       <div class="menu-items">
         <div class="menu-item" data-view="contas" onclick="showView('contas')"><i data-lucide="file-text"></i> Contas a Pagar/Receber</div>
+        <div class="menu-item" data-view="financeiro" onclick="showView('financeiro')"><i data-lucide="wallet"></i> Financeiro & Fornecedores</div>
         <div class="menu-item" data-view="tesouraria" onclick="showView('tesouraria')"><i data-lucide="safe"></i> Tesouraria</div>
+        <div class="menu-item" data-view="tesouraria-bancos" onclick="showView('tesouraria-bancos')"><i data-lucide="safe"></i> Tesouraria — Bancos</div>
         <div class="menu-item" data-view="notas-fiscais" onclick="showView('notas-fiscais')"><i data-lucide="file-signature"></i> Notas Fiscais</div>
+        <div class="menu-item" data-view="notas" onclick="showView('notas')"><i data-lucide="file-signature"></i> Notas Fiscais — Emissão</div>
         <div class="menu-item" data-view="boletos" onclick="showView('boletos')"><i data-lucide="barcode"></i> Boletos / Bancos</div>
         <div class="menu-item" data-view="ifood" onclick="showView('ifood')"><i data-lucide="utensils"></i> Integração iFood</div>
         <div class="menu-item" data-view="integracoes" onclick="showView('integracoes')"><i data-lucide="mail"></i> Email / Excel / Word</div>
@@ -452,13 +484,11 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
     <div class="menu-group" data-group="gestao">
       <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="landmark"></i> Gestão <i data-lucide="chevron-down" class="chev"></i></div>
       <div class="menu-items">
-        <div class="menu-item" onclick="window.location.href='modulos-gestao.html#contabilidade'"><i data-lucide="calculator"></i> Contabilidade</div>
-
-<div class="menu-item"
-     onclick="window.location.href='/edras-estrategico.html'">
-  <i data-lucide="brain"></i> EDRAS
-</div>
-        <div class="menu-item" onclick="window.location.href='modulos-gestao.html#juridico'"><i data-lucide="scale"></i> Jurídico</div>
+        <div class="menu-item" data-view="gestao-sap" onclick="showView('gestao-sap')"><i data-lucide="calculator"></i> Contabilidade SAP</div>
+        <div class="menu-item" data-view="gestao-juridico" onclick="showView('gestao-juridico')"><i data-lucide="scale"></i> Jurídico</div>
+        <div class="menu-item" data-view="gestao-edras" onclick="showView('gestao-edras')"><i data-lucide="layers"></i> EDRAS</div>
+        <div class="menu-item" data-view="rh-folha" onclick="showView('rh-folha')"><i data-lucide="file-badge"></i> RH — Folha de Pagamento</div>
+        <div class="menu-item" data-view="planejamento" onclick="showView('planejamento')"><i data-lucide="target"></i> Planejamento & Consultoria</div>
       </div>
     </div>
     <div class="menu-group" data-group="rh">
@@ -475,6 +505,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
       <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="truck"></i> Logística <i data-lucide="chevron-down" class="chev"></i></div>
       <div class="menu-items">
         <div class="menu-item" data-view="logistica" onclick="showView('logistica')"><i data-lucide="route"></i> Entregas / Frota</div>
+        <div class="menu-item" data-view="frota" onclick="showView('frota')"><i data-lucide="truck"></i> Frota — Veículos</div>
       </div>
     </div>
     <div class="menu-group" data-group="chk">
@@ -493,40 +524,10 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
         <div class="menu-item" data-view="ia-vendas" onclick="showView('ia-vendas')"><i data-lucide="sparkles"></i> IA de Vendas</div>
       </div>
     </div>
-    <div class="menu-group" data-group="local">
-      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="layers"></i> Módulos Locais <i data-lucide="chevron-down" class="chev"></i></div>
-      <div class="menu-items">
-        <div class="menu-item" data-view="gestao-sap" onclick="showView('gestao-sap')"><i data-lucide="landmark"></i> Gestão — Contabilidade SAP</div>
-        <div class="menu-item" data-view="gestao-jur" onclick="showView('gestao-jur')"><i data-lucide="scale"></i> Gestão — Jurídico</div>
-        <div class="menu-item" data-view="gestao-edras" onclick="showView('gestao-edras')"><i data-lucide="layers"></i> Gestão — EDRAS</div>
-        <div class="menu-item" data-view="rh-folha" onclick="showView('rh-folha')"><i data-lucide="file-badge"></i> RH — Folha de Pagamento</div>
-        <div class="menu-item" data-view="pdv-local" onclick="showView('pdv-local')"><i data-lucide="cash-register"></i> PDV Local & Caixa</div>
-        <div class="menu-item" data-view="financeiro-local" onclick="showView('financeiro-local')"><i data-lucide="wallet"></i> Financeiro (local)</div>
-        <div class="menu-item" data-view="tesouraria-local" onclick="showView('tesouraria-local')"><i data-lucide="safe"></i> Tesouraria (local)</div>
-        <div class="menu-item" data-view="notas-local" onclick="showView('notas-local')"><i data-lucide="file-signature"></i> Notas Fiscais (local)</div>
-        <div class="menu-item" data-view="comandas-local" onclick="showView('comandas-local')"><i data-lucide="clipboard-list"></i> Comandas (local)</div>
-        <div class="menu-item" data-view="matriz-local" onclick="showView('matriz-local')"><i data-lucide="key-round"></i> Controle Matriz (local)</div>
-        <div class="menu-item" data-view="pedidos-local" onclick="showView('pedidos-local')"><i data-lucide="shopping-cart"></i> Pedidos (local)</div>
-        <div class="menu-item" data-view="clientes-local" onclick="showView('clientes-local')"><i data-lucide="users"></i> Clientes — CRM (local)</div>
-        <div class="menu-item" data-view="estoque-local" onclick="showView('estoque-local')"><i data-lucide="boxes"></i> Estoque — WMS (local)</div>
-        <div class="menu-item" data-view="producao-local" onclick="showView('producao-local')"><i data-lucide="chef-hat"></i> Produção (local)</div>
-        <div class="menu-item" data-view="frota-local" onclick="showView('frota-local')"><i data-lucide="truck"></i> Frota (local)</div>
-        <div class="menu-item" data-view="planejamento-local" onclick="showView('planejamento-local')"><i data-lucide="target"></i> Planejamento & Consultoria</div>
-      </div>
-    </div>
   </aside>
   <div id="sidebarBackdrop" class="sidebar-backdrop" onclick="toggleSidebar(false)"></div>
-  <main class="content"><div id="content"></div>
-<div id="localViewRoot" style="display:none">
-<div class="local-toolbar" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px">
-  <span class="muted">Módulos locais — dados neste navegador (estado local). Use o backup JSON para guardar.</span>
-  <button class="btn btn-accent btn-sm" id="btnExport" type="button">Exportar backup (.json)</button>
-  <button class="btn btn-line btn-sm" id="btnExport2" type="button">Exportar backup (cópia)</button>
-  <button class="btn btn-fire btn-sm" id="btnDownload" type="button">Baixar o arquivo do sistema</button>
-  <label class="btn btn-line btn-sm" for="fileImport" style="cursor:pointer">Importar backup</label>
-  <input id="fileImport" type="file" accept=".json,application/json" style="display:none" />
-</div>
-<section class="panel" id="local-p-pdv">
+  <main class="content" id="mainContent"><div id="content"></div>
+<section class="panel painel-modulo" id="painel-pdv">
   <div class="grid cards3" style="margin-bottom:14px">
     <div class="card"><h3>Caixa do dia</h3><p class="muted" id="caixaInfo">Caixa fechado. Abra com o fundo de troco para começar a vender.</p>
       <div class="form"><div><label for="cxFundo">Fundo de troco (R$)</label><input id="cxFundo" type="number" min="0" step="0.01" value="100" /></div>
@@ -562,7 +563,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
     <div class="tablewrap"><table><thead><tr><th>#</th><th>Hora</th><th>Itens</th><th>Pagamento</th><th class="num">Total</th><th>Status</th><th></th></tr></thead><tbody id="salesBody"></tbody></table></div>
   </div>
 </section>
-<section class="panel" id="local-p-pedidos">
+<section class="panel painel-modulo" id="painel-pedidos">
   <div class="card">
     <h2>Novo pedido / encomenda</h2>
     <form class="form" id="formPedido">
@@ -580,7 +581,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
     <div class="tablewrap"><table><thead><tr><th>#</th><th>Cliente</th><th>Tipo</th><th>Descrição</th><th>Entrega</th><th class="num">Valor</th><th>Status</th><th></th></tr></thead><tbody id="pedBody"></tbody></table></div>
   </div>
 </section>
-<section class="panel" id="local-p-comandas">
+<section class="panel painel-modulo" id="painel-comandas">
   <div class="grid kpis" style="margin-bottom:14px">
     <div class="card kpi"><span>Comandas abertas</span><b id="cmdAbertas">0</b><small>mesas em atendimento</small></div>
     <div class="card kpi"><span>Valor em aberto</span><b id="cmdValorAberto">R$ 0,00</b><small>consumo não faturado</small></div>
@@ -603,7 +604,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
     <div class="tablewrap"><table><thead><tr><th>#</th><th>Mesa</th><th>Cliente</th><th>Itens</th><th>Abertura</th><th class="num">Total</th><th>Status</th></tr></thead><tbody id="cmdHistBody"></tbody></table></div>
   </div>
 </section>
-<section class="panel" id="local-p-clientes">
+<section class="panel painel-modulo" id="painel-clientes">
   <div class="card">
     <h2>Cadastrar cliente — CRM</h2>
     <form class="form" id="formCliente">
@@ -625,7 +626,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
     </div>
   </div>
 </section>
-<section class="panel" id="local-p-matriz">
+<section class="panel painel-modulo" id="painel-matriz">
   <div class="strip"><span><strong>Controle Matriz:</strong> visão consolidada da matriz sobre todas as áreas — vendas, estoque, financeiro, RH, produção e frota no mesmo quadro, com meta, realizado, desvio e responsável.</span><button class="btn btn-accent btn-sm" id="btnMatrizSync" type="button">Atualizar realizado pelos dados reais</button></div>
   <div class="grid kpis" style="margin-bottom:14px">
     <div class="card kpi"><span>Áreas acompanhadas</span><b id="mtzAreas">0</b><small>no quadro da matriz</small></div>
@@ -652,7 +653,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
   </div>
   <div class="grid cards3" style="margin-top:14px" id="matrizCards"></div>
 </section>
-<section class="panel" id="local-p-estoque">
+<section class="panel painel-modulo" id="painel-estoque">
   <div class="subtabs" role="tablist" aria-label="Estoque WMS">
     <button role="tab" aria-selected="true" data-wms="pos">Posição &amp; endereçamento</button>
     <button role="tab" aria-selected="false" data-wms="mov">Movimentações</button>
@@ -711,7 +712,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
     </div>
   </div>
 </section>
-<section class="panel" id="local-p-producao">
+<section class="panel painel-modulo" id="painel-producao">
   <div class="card">
     <h2>Nova ordem de produção</h2>
     <form class="form" id="formOP">
@@ -728,7 +729,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
     <div class="tablewrap"><table><thead><tr><th>#</th><th>Produto</th><th class="num">Qtd.</th><th>Data</th><th>Responsável</th><th>Status</th><th></th></tr></thead><tbody id="opBody"></tbody></table></div>
   </div>
 </section>
-<section class="panel" id="local-p-frota">
+<section class="panel painel-modulo" id="painel-frota">
   <div class="card">
     <h2>Cadastrar veículo</h2>
     <form class="form" id="formVeic">
@@ -756,7 +757,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
     </div>
   </div>
 </section>
-<section class="panel" id="local-p-financeiro">
+<section class="panel painel-modulo" id="painel-financeiro">
   <div class="grid kpis" style="margin-bottom:14px">
     <div class="card kpi"><span>Saldo em caixa + bancos (contábil)</span><b id="fSaldo">R$ 0,00</b></div>
     <div class="card kpi"><span>A receber em aberto</span><b id="fReceber">R$ 0,00</b></div>
@@ -783,7 +784,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
     </div>
   </div>
 </section>
-<section class="panel" id="local-p-tesouraria">
+<section class="panel painel-modulo" id="painel-tesouraria">
   <div class="grid kpis" style="margin-bottom:14px">
     <div class="card kpi"><span>Saldo total — bancos</span><b id="tesBancos">R$ 0,00</b><small id="tesContasN">0 conta(s)</small></div>
     <div class="card kpi"><span>Saldo em caixa (1.1.01)</span><b id="tesCaixa">R$ 0,00</b><small>conta contábil SAP</small></div>
@@ -820,7 +821,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
     <div class="tablewrap"><table><thead><tr><th>Data</th><th>Tipo</th><th>Conta</th><th>Descrição</th><th class="num">Valor</th><th>Conciliado</th><th></th></tr></thead><tbody id="tesMovBody"></tbody></table></div>
   </div>
 </section>
-<section class="panel" id="local-p-notas">
+<section class="panel painel-modulo" id="painel-notas">
   <div class="grid kpis" style="margin-bottom:14px">
     <div class="card kpi"><span>Notas emitidas</span><b id="nfEmitidas">0</b><small>NF-e + NFC-e no período</small></div>
     <div class="card kpi"><span>Total de saídas</span><b id="nfSaidas">R$ 0,00</b><small>vendas documentadas</small></div>
@@ -849,7 +850,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
     <div class="tablewrap"><table><thead><tr><th>Modelo</th><th>Número / Série</th><th>Tipo</th><th>Destinatário</th><th>Emissão</th><th class="num">Valor</th><th class="num">ICMS</th><th>Status</th><th></th></tr></thead><tbody id="notasBody"></tbody></table></div>
   </div>
 </section>
-<section class="panel" id="local-p-rh">
+<section class="panel painel-modulo" id="painel-rh">
   <div class="subtabs" role="tablist" aria-label="RH">
     <button role="tab" aria-selected="true" data-rh="folha">Folha de pagamento</button>
     <button role="tab" aria-selected="false" data-rh="func">Funcionários &amp; ponto</button>
@@ -901,7 +902,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
     </div>
   </div>
 </section>
-<section class="panel" id="local-p-gestao">
+<section class="panel painel-modulo" id="painel-gestao">
   <div class="subtabs" role="tablist" aria-label="Gestão">
     <button role="tab" aria-selected="true" data-sub="sap">Contabilidade SAP</button>
     <button role="tab" aria-selected="false" data-sub="jur">Jurídico</button>
@@ -1024,7 +1025,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
     </div>
   </div>
 </section>
-<section class="panel" id="local-p-planejamento">
+<section class="panel painel-modulo" id="painel-planejamento">
   <div class="card">
     <h2>Planejamento &amp; Consultoria — modo de gestão</h2>
     <p class="muted">Marque o modo da empresa. Ao marcar, a automação roda: padroniza a contabilidade SAP, lança vendas do PDV, pedidos faturados e contas pagas/recebidas em partidas dobradas sem duplicar, recalcula pontos e totais dos clientes no CRM e apura os impostos do período.</p>
@@ -1054,7 +1055,6 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
   </div>
 </section>
 <div class="toast" id="toast" role="status"></div>
-</div>
 <footer class="support-footer"><span>Autoria: LCBankerAdvisory</span><span>Suporte: <a href="https://wa.me/5541984865913" target="_blank" rel="noopener noreferrer">(41) 98486-5913</a></span></footer></main>
 </div>
 <div id="confirmPasswordContainer"></div>
@@ -1063,6 +1063,61 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
 <script>
 
 const API_BASE = window.ASSADOS_API_URL || (window.location.protocol.startsWith('http') && window.location.hostname && window.location.hostname!=='null' ? window.location.origin : 'https://assados.onrender.com');
+/* ===== Conexão com o servidor: LIGAR / DESLIGAR (v4) =====
+   Estado salvo em localStorage ('assados_conexao_servidor' = '1'/'0';
+   padrão: ligada). Desligada, apiGET/apiPOST/segApi não fazem nenhuma
+   requisição e devolvem resultado neutro, sem erro na tela; o sistema
+   trabalha só com os dados deste navegador. O endereço do ambiente pode
+   ser alterado no Gerente do Ambiente e fica salvo em
+   'assados_api_url'. */
+let __srvLigada = null;
+function conexaoServidorLigada(){
+  if(__srvLigada === null){
+    try{ __srvLigada = localStorage.getItem('assados_conexao_servidor') !== '0'; }
+    catch(e){ __srvLigada = true; }
+  }
+  return __srvLigada;
+}
+function apiBaseEfetivo(){
+  try{ var u = localStorage.getItem('assados_api_url'); if(u && u.trim()) return u.trim(); }catch(e){}
+  try{ if(window.__assadosLocal && window.__assadosLocal.state && window.__assadosLocal.state.servidor && window.__assadosLocal.state.servidor.url) return window.__assadosLocal.state.servidor.url; }catch(e){}
+  return API_BASE;
+}
+function definirConexaoServidor(ligada){
+  __srvLigada = !!ligada;
+  try{ localStorage.setItem('assados_conexao_servidor', __srvLigada ? '1' : '0'); }catch(e){}
+  try{ if(window.__assadosLocal && window.__assadosLocal.state) window.__assadosLocal.state.servidor.ativo = __srvLigada; }catch(e){}
+  atualizarIndicadorConexao();
+}
+function alternarConexaoServidor(){
+  definirConexaoServidor(!conexaoServidorLigada());
+  if(window.currentView === 'gerente') showView('gerente');
+}
+function salvarEnderecoServidor(){
+  var inp = document.getElementById('srvUrl');
+  var url = inp ? inp.value.trim() : '';
+  try{ if(url) localStorage.setItem('assados_api_url', url); else localStorage.removeItem('assados_api_url'); }catch(e){}
+  try{ if(window.__assadosLocal) window.__assadosLocal.state.servidor.url = url; }catch(e){}
+  toast('Endereço do servidor salvo: ' + (url || API_BASE));
+  atualizarIndicadorConexao();
+}
+function atualizarIndicadorConexao(){
+  var ligada = conexaoServidorLigada();
+  var pill = document.getElementById('srvPill');
+  if(pill){ pill.textContent = ligada ? '● Servidor ligado' : '○ Servidor desligado'; pill.classList.toggle('off', !ligada); pill.title = ligada ? 'Conexão com o servidor ligada — clique para gerenciar' : 'Conexão com o servidor desligada — clique para gerenciar'; }
+  var st = document.getElementById('srvConnEstado');
+  if(st){ st.textContent = ligada ? 'LIGADA' : 'DESLIGADA'; st.style.color = ligada ? '#15803d' : '#b3261e'; }
+  var btn = document.getElementById('srvConnToggle');
+  if(btn){ btn.textContent = ligada ? 'Desligar conexão' : 'Ligar conexão'; }
+  var url = document.getElementById('srvUrl');
+  if(url && !url.value) url.value = apiBaseEfetivo();
+}
+window.conexaoServidorLigada = conexaoServidorLigada;
+window.definirConexaoServidor = definirConexaoServidor;
+window.alternarConexaoServidor = alternarConexaoServidor;
+window.salvarEnderecoServidor = salvarEnderecoServidor;
+window.atualizarIndicadorConexao = atualizarIndicadorConexao;
+atualizarIndicadorConexao();
 const LOGOS_DISPONIVEIS = [
   { valor: 'nobre_premium_moderno.png', nome: 'Premium Moderno' },
   { valor: 'nobre_dourado_metalico.png', nome: 'Dourado Metálico' },
@@ -1091,6 +1146,7 @@ function aplicarLogoSelecionada(arquivo = getLogoSelecionada()){
   if (select) select.value = arquivo;
 }
 async function apiGET(path, options={}){
+  if(!conexaoServidorLigada()) return {};
   try{
     const headers={};if(currentSessionToken)headers.Authorization='Bearer '+currentSessionToken;
     if(options?.adminPassword)headers['X-Admin-Confirm-Password']=String(options.adminPassword);
@@ -1134,6 +1190,7 @@ async function apiExcluir(url, corpo){
   return apiPOST(url, dados);
 }
 async function apiPOST(path, data){
+  if(!conexaoServidorLigada()) return {sucesso:true, modoLocal:true};
   try{
     let payload={...(data||{})};
     const confirmar=requerConfirmacaoDeSenha(path);
@@ -1253,6 +1310,12 @@ async function arquivarCadastro(colecao,id){
   if(renderizar) await renderizar();
 }
 async function carregarEstadoSistema(){
+  if(!conexaoServidorLigada()){
+    estadoSistema = {matriz_aberta:false, status_geral:'local', permite_pdv_emergencial:true, mensagem_aviso:'Conexão com o servidor desligada — trabalhando só com os dados deste navegador.'};
+    const el0 = document.getElementById('statusSistemaTopo');
+    if(el0) el0.innerHTML = '<span class="status-pill emergencial">MODO SEM SERVIDOR</span>';
+    return;
+  }
   const r = await apiGET('/api/controle-sistema/estado');
   if(!r.erro) estadoSistema = r;
   const el = document.getElementById('statusSistemaTopo');
@@ -1486,6 +1549,7 @@ function segMatriz(){
   return String(u.unidade_tipo||'').toLowerCase()==='matriz' || Number(u.unidade_id)===1 || ['admin','adm','administrador'].includes(String(u.role||'').toLowerCase());
 }
 function segApi(path,opts){
+  if(!conexaoServidorLigada()) return Promise.resolve({});
   return fetch(path,Object.assign({credentials:'include',headers:{'Content-Type':'application/json'}},opts||{})).then(r=>r.json());
 }
 function segAlarme(){
@@ -1736,7 +1800,9 @@ async function renderDashboardERP(){
   const hora = new Date().getHours();
   const saud = hora<12?'Bom dia':hora<18?'Boa tarde':'Boa noite';
   const mensagemAviso=String(estadoSistema.mensagem_aviso||(estadoSistema.matriz_aberta?'Sistema operando normalmente':'Matriz fechada — aguarde reabertura')).replace(/[&<>"']/g,caractere=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[caractere]));
-  const statusBanner = estadoSistema.matriz_aberta
+  const statusBanner = estadoSistema.status_geral==='local'
+    ? `<div class="alert-item" style="background:#e0e7ff;border-color:#c7d2fe;margin-bottom:16px"><i data-lucide="wifi-off" style="color:#4338ca"></i><span><b>MODO SEM SERVIDOR</b> — ${mensagemAviso} Ligue a conexão no Gerente do Ambiente para voltar a falar com o banco do servidor.</span></div>`
+    : estadoSistema.matriz_aberta
     ? `<div class="alert-item" style="background:#dcfce7;border-color:#bbf7d0;margin-bottom:16px"><i data-lucide="check-circle-2" style="color:#15803d"></i><span><b>SISTEMA ABERTO</b> — ${mensagemAviso}</span></div>`
     : `<div class="alert-item alerta" style="margin-bottom:16px"><i data-lucide="alert-triangle"></i><span><b>MATRIZ FECHADA</b> — ${mensagemAviso} Apenas PDV Emergencial e Ponto disponíveis para filiais.</span></div>`;
   atualizarListaDeLogos();
@@ -3984,8 +4050,37 @@ async function renderGerente(){
     <div class="grid-2">
       <div class="card"><div class="card-title"><i data-lucide="bell-ring"></i> Alertas Ativos</div><div id="gerenteAlertas" style="margin-top:14px"></div></div>
       <div class="card"><div class="card-title"><i data-lucide="bar-chart-3"></i> Vendas (7 dias)</div><div class="chart-container" id="gerenteChart" style="height:280px"></div></div>
+    </div>
+    <div class="grid-2" style="margin-top:16px">
+      <div class="card"><div class="card-title"><i data-lucide="server"></i> Servidor / Ambiente</div>
+        <p class="card-sub" style="margin-top:8px">Endereço do ambiente (API do servidor):</p>
+        <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
+          <input id="srvUrl" type="url" style="flex:1;min-width:220px;padding:10px;border:1px solid var(--border);border-radius:8px" value="${escaparHtmlIntegracao(apiBaseEfetivo())}">
+          <button class="btn btn-secondary btn-sm" onclick="salvarEnderecoServidor()">Salvar endereço</button>
+        </div>
+        <p style="margin-top:12px">Conexão com o servidor: <b id="srvConnEstado">${conexaoServidorLigada() ? 'LIGADA' : 'DESLIGADA'}</b> <span id="srvStatus" style="display:inline-block;border-radius:999px;padding:.08rem .6rem;font-size:.78rem;font-weight:700;background:#fdf0d0;color:#9a6a00">Não testado</span></p>
+        <p class="card-sub"><b>Ligada:</b> o sistema usa o endereço acima e fala com o banco do servidor (testar conexão, baixar produtos/clientes, enviar vendas). <b>Desligada:</b> nenhuma requisição é feita e o sistema trabalha só com os dados deste navegador, sem erros na tela. O estado fica salvo ao recarregar.</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+          <button class="btn btn-primary btn-sm" id="srvConnToggle" onclick="alternarConexaoServidor()">${conexaoServidorLigada() ? 'Desligar conexão' : 'Ligar conexão'}</button>
+          <button class="btn btn-secondary btn-sm" onclick="window.__assadosLocal && window.__assadosLocal.testarServidor()">Testar conexão</button>
+          <button class="btn btn-secondary btn-sm" onclick="window.__assadosLocal && window.__assadosLocal.baixarDoServidor()">Baixar produtos/clientes</button>
+          <button class="btn btn-secondary btn-sm" onclick="window.__assadosLocal && window.__assadosLocal.enviarVendasServidor()">Enviar vendas</button>
+        </div>
+        <div id="srvDetalhe" style="margin-top:10px;font-size:13px"></div>
+        <div id="srvMsg" class="card-sub" style="margin-top:6px"></div>
+      </div>
+      <div class="card"><div class="card-title"><i data-lucide="database-backup"></i> Backup dos dados</div>
+        <p class="card-sub" style="margin-top:8px">Cópia de segurança dos dados deste navegador em JSON. Guarde o arquivo para restaurar depois.</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+          <button class="btn btn-secondary btn-sm" onclick="window.__assadosLocal && window.__assadosLocal.exportarBackup()">Exportar backup (.json)</button>
+          <button class="btn btn-secondary btn-sm" onclick="window.__assadosLocal && window.__assadosLocal.baixarArquivo()">Baixar o arquivo do sistema</button>
+          <label class="btn btn-secondary btn-sm" for="bkImport" style="cursor:pointer">Importar backup</label>
+          <input id="bkImport" type="file" accept=".json,application/json" style="display:none" onchange="window.__assadosLocal && window.__assadosLocal.importarBackup(event)">
+        </div>
+      </div>
     </div>`;
   lucide.createIcons();
+  atualizarIndicadorConexao();
   const st = await apiGET('/api/gerente/status-modulos');
   document.getElementById('gerenteKpis').innerHTML = (st.modulos||[]).map(m=>`<div class="kpi-card">
     <div class="kpi-icon" style="background:${m.status==='ok'?'#dcfce7':m.status==='atencao'?'#fef3c7':'#fee2e2'}">
@@ -5873,6 +5968,18 @@ async function iniciarSessao(){
 }
 
 async function restaurarSessao(){
+  if(!conexaoServidorLigada()){
+    try{
+      const salvoOff=JSON.parse(localStorage.getItem('erp_user')||'null');
+      const tokOff=localStorage.getItem('erp_token');
+      if(salvoOff && salvoOff.matricula && tokOff){
+        currentUser=(typeof usuarioParaPersistir==='function')?usuarioParaPersistir(salvoOff):salvoOff;
+        currentSessionToken=tokOff;
+      }
+    }catch(e){}
+    try{ await iniciarSessao(); }catch(e){}
+    return;
+  }
   try{
     const salvo=JSON.parse(localStorage.getItem('erp_user')||'null');
     const token=localStorage.getItem('erp_token');
@@ -6098,10 +6205,13 @@ async function verAtendimento(id){const r=await apiGET('/api/atendimento/registr
 
 </script>
 <script>
-/* ===== Módulos locais (de assados-nobre-erp-final-mesclado-v2.html) =====
-   Todo o JS de A roda dentro desta IIFE: nada vaza para o global de B
-   (sem colisão de funções/vars). IDs em colisão ganharam prefixo local_.
-   Login continua fora (login.html). Zero menções a meios de pagamento.
+/* ===== Módulos (de assados-nobre-erp-final-mesclado-v2.html) — v4 =====
+   Todo o JS dos módulos roda dentro desta IIFE: nada vaza para o
+   global do dashboard (sem colisão de funções/vars). IDs em colisão
+   ganharam prefixo local_. Os painéis são <section class="painel-modulo">
+   filhas de <main>; o roteador move o painel ativo para dentro de
+   #content. Login continua fora (login.html). Zero menções a meios de
+   pagamento.
    ================================================================= */
 (function(){
 "use strict";
@@ -6228,7 +6338,7 @@ function comprasCliente(id){
 var TITLES = { inicio:"Início / Dashboard", pdv:"PDV & Caixa", pedidos:"Pedidos & Encomendas", comandas:"Comandas", clientes:"Clientes — CRM", matriz:"Controle Matriz", estoque:"Estoque — WMS", producao:"Produção", frota:"Frota", financeiro:"Financeiro & Fornecedores", tesouraria:"Tesouraria", notas:"Notas Fiscais", rh:"RH & Folha de Pagamento", gestao:"Gestão — Contabilidade SAP, Jurídico & EDRAS", planejamento:"Planejamento & Consultoria", office:"Office & Calendário", sistema:"Sistema — Site, Bots, EDRAS/SIE" };
 function showTab(name){
   document.querySelectorAll("aside.side nav button[data-tab]").forEach(function(b){ b.setAttribute("aria-selected", b.dataset.tab===name ? "true":"false"); });
-  document.querySelectorAll("section.panel").forEach(function(p){ p.classList.toggle("active", p.id==="p-"+name); });
+  document.querySelectorAll("section.panel").forEach(function(p){ p.classList.toggle("active", p.id==="painel-"+name); });
   $("pageTitle").textContent = TITLES[name]||name;
   window.scrollTo({top:0, behavior:"smooth"});
   if(name==="office") renderCalendario();
@@ -6250,11 +6360,11 @@ document.querySelectorAll("[data-sap]").forEach(function(b){ b.addEventListener(
   renderContabil();
 });});
 
-/* ============ Download do arquivo local ============ */
+/* ============ Download do arquivo ============ */
 function baixarArquivo(){
   var html = "<!doctype html>\n" + document.documentElement.outerHTML;
-  dl("assados-nobre-erp-local.html", html, "text/html;charset=utf-8");
-  toast("Arquivo baixado: assados-nobre-erp-local.html — é só abrir com dois cliques, sem login.");
+  dl("assados-nobre-erp.html", html, "text/html;charset=utf-8");
+  toast("Arquivo baixado: assados-nobre-erp.html — é só abrir com dois cliques, sem login.");
 }
 $("btnDownload").addEventListener("click", baixarArquivo);
 $("btnDownload2").addEventListener("click", baixarArquivo);
@@ -6776,8 +6886,8 @@ $("formEdVenda").addEventListener("submit", function(e){
   toast("Venda EDRAS #"+venda.id+" finalizada: "+fmt(venda.total)+" — estoque baixado e contabilidade lançada.");
 });
 $("edAbrirCaixa").addEventListener("click", function(){ $("btnCaixa").click(); });
-$("edIrPdv").addEventListener("click", function(){ showTab("pdv"); });
-$("edIrComandas").addEventListener("click", function(){ showTab("comandas"); });
+$("edIrPdv").addEventListener("click", function(){ window.showView("pdv"); });
+$("edIrComandas").addEventListener("click", function(){ window.showView("comandas-mesas"); });
 $("formEdMeta").addEventListener("submit", function(e){
   e.preventDefault();
   state.metas.push({id:seq.meta++, nome:$("edMtNome").value.trim(), alvo:+$("edMtAlvo").value||0, atual:+$("edMtAtual").value||0});
@@ -6874,7 +6984,7 @@ $("btnPpt").addEventListener("click", function(){
   var d = dreCalc();
   var slide = function(t, b){ return "<section style='min-height:88vh;display:flex;flex-direction:column;justify-content:center;padding:6vh 8vw;border-bottom:4px solid #b33a12;font-family:sans-serif'><h1 style='font-size:2.4rem;color:#b33a12'>"+t+"</h1><div style='font-size:1.3rem'>"+b+"</div></section>"; };
   var html = "<!doctype html><html lang='pt-BR'><head><meta charset='utf-8'><title>Apresentação — Assados Nobre</title></head><body style='margin:0'>"
-    + slide(esc(state.config.nome||"Assados Nobre")+" — Resultados", "Apresentação gerada em "+todayISO()+" a partir dos dados reais do ERP local.")
+    + slide(esc(state.config.nome||"Assados Nobre")+" — Resultados", "Apresentação gerada em "+todayISO()+" a partir dos dados reais do ERP.")
     + slide("DRE do período", "Receitas: "+fmt(d.rec)+"<br>CMV: "+fmt(d.cmv)+"<br>Despesas: "+fmt(d.desp)+"<br><strong>Resultado: "+fmt(d.lucro)+"</strong>")
     + slide("Operação", "Vendas no PDV: "+state.vendas.filter(function(v){return !v.estornada;}).length+"<br>Clientes no CRM: "+state.clientes.length+"<br>Funcionários: "+state.funcionarios.length+"<br>Itens em estoque: "+state.produtos.reduce(function(s,p){return s+p.qtd;},0))
     + "</body></html>";
@@ -6930,7 +7040,7 @@ $("formSite").addEventListener("submit", function(e){
   renderSistema(); toast("Configuração do site salva — vale para os documentos e a apresentação gerados no Office.");
 });
 $("btnSyncEdras").addEventListener("click", function(){
-  $("edrasSync").innerHTML = '<p class="muted">Sincronização local simulada em '+new Date().toLocaleString("pt-BR")+': PDV, contabilidade SAP e repositório sistemaEdras conferidos. Na versão do espaço, a sincronização com o GitHub roda de verdade, toda manhã.</p>';
+  $("edrasSync").innerHTML = '<p class="muted">Sincronização simulada em '+new Date().toLocaleString("pt-BR")+': PDV, contabilidade SAP e repositório sistemaEdras conferidos. Na versão do espaço, a sincronização com o GitHub roda de verdade, toda manhã.</p>';
 });
 
 /* ============ Comandas ============ */
@@ -7105,7 +7215,7 @@ function renderNotas(){
   }).join("") || '<tr><td colspan="9" class="muted">Nenhuma nota registrada.</td></tr>';
   document.querySelectorAll("[data-danfe]").forEach(function(b){ b.addEventListener("click", function(){
     var n=state.notas.find(function(x){ return x.id===+b.dataset.danfe; }); if(!n) return;
-    var txt="DANFE SIMPLIFICADO — "+n.modelo+"\nNota: "+n.numero+" Série: "+n.serie+"\nTipo: "+n.tipo+"\nDestinatário/Emitente: "+n.dest+(n.doc?" ("+n.doc+")":"")+"\nEmissão: "+n.data+"\nValor total: "+fmt(n.valor)+"\nICMS: "+fmt(n.icms||0)+"\nStatus SEFAZ: "+n.status+"\nChave de acesso: "+n.chave+"\n\nDocumento gerado pela Versão Local do Assados Nobre ERP para conferência.";
+    var txt="DANFE SIMPLIFICADO — "+n.modelo+"\nNota: "+n.numero+" Série: "+n.serie+"\nTipo: "+n.tipo+"\nDestinatário/Emitente: "+n.dest+(n.doc?" ("+n.doc+")":"")+"\nEmissão: "+n.data+"\nValor total: "+fmt(n.valor)+"\nICMS: "+fmt(n.icms||0)+"\nStatus SEFAZ: "+n.status+"\nChave de acesso: "+n.chave+"\n\nDocumento gerado pelo Assados Nobre ERP para conferência.";
     dl("danfe-nf-"+n.numero+".txt", txt); toast("DANFE da nota "+n.numero+" baixado.");
   });});
   document.querySelectorAll("[data-nfcancel]").forEach(function(b){ b.addEventListener("click", function(){
@@ -7157,13 +7267,17 @@ function renderAll(){ renderCaixa(); renderProdutos(); renderCart(); renderEdras
    Camada de API trazida da versão GitHub: API_BASE + apiGET/apiPOST/apiExcluir.
    Na versão GitHub essas funções dependiam de sessão/token de login; aqui o
    token é opcional (lido de localStorage 'erp_token' se existir) e o login
-   continua separado em /login.html. Por padrão o sistema trabalha LOCAL.
+   continua separado em /login.html. Por padrão o sistema trabalha com os
+   dados deste navegador; o servidor só é chamado quando a conexão está
+   ligada (ver Gerente do Ambiente).
    ============================================================================ */
 var API_BASE = (typeof window !== "undefined" && window.ASSADOS_API_URL) || (typeof window !== "undefined" && window.location && window.location.protocol && window.location.protocol.indexOf("http") === 0 && window.location.hostname && window.location.hostname !== "null" ? window.location.origin : "https://assados.onrender.com");
 function srvToken(){ try{ return localStorage.getItem("erp_token") || null; }catch(e){ return null; } }
+function srvLigado(){ try{ if(window.conexaoServidorLigada) return window.conexaoServidorLigada(); return localStorage.getItem("assados_conexao_servidor")!=="0"; }catch(e){ return true; } }
 function srvUrl(){ var u = (state.servidor && state.servidor.url) || ""; return u.trim() || API_BASE; }
 async function apiGET(path, options){
   options = options || {};
+  if(!srvLigado()) return {erro:"Conexão com o servidor desligada."};
   try{
     var headers = {}; var tok = srvToken(); if(tok) headers.Authorization = "Bearer " + tok;
     if(options.adminPassword) headers["X-Admin-Confirm-Password"] = String(options.adminPassword);
@@ -7176,6 +7290,7 @@ async function apiGET(path, options){
   }catch(error){ return {erro: "Servidor offline ou resposta inválida: " + error.message}; }
 }
 async function apiPOST(path, data){
+  if(!srvLigado()) return {erro:"Conexão com o servidor desligada."};
   try{
     var headers = {"Content-Type": "application/json"}; var tok = srvToken(); if(tok) headers.Authorization = "Bearer " + tok;
     var response = await fetch(srvUrl() + path, {method: "POST", headers: headers, body: JSON.stringify(data || {})});
@@ -7184,6 +7299,7 @@ async function apiPOST(path, data){
   }catch(error){ return {erro: "Servidor offline ou resposta inválida: " + error.message}; }
 }
 async function apiExcluir(url, corpo){
+  if(!srvLigado()) return {erro:"Conexão com o servidor desligada."};
   try{
     var headers = {"Content-Type": "application/json"}; var tok = srvToken(); if(tok) headers.Authorization = "Bearer " + tok;
     var response = await fetch(srvUrl() + url, {method: "DELETE", headers: headers, body: corpo ? JSON.stringify(corpo) : undefined});
@@ -7204,13 +7320,17 @@ function renderServidor(){
 }
 function srvSalvarUrl(){ state.servidor.url = ($("srvUrl").value || "").trim(); }
 async function testarServidor(){
-  srvSalvarUrl(); var d = $("srvDetalhe"); if(d) d.textContent = "Testando conexão com " + srvUrl() + " …";
+  srvSalvarUrl(); var d = $("srvDetalhe");
+  if(!srvLigado()){ if(d) d.innerHTML = "<span class=\"pill a\">Desligada</span> A conexão com o servidor está desligada. Ligue-a no Gerente do Ambiente para testar."; toast("Conexão com o servidor desligada."); return; }
+  if(d) d.textContent = "Testando conexão com " + srvUrl() + " …";
   var r = await apiGET("/api/caixa/status-online");
   if(r && !r.erro){ state.servidor.ativo = true; state.servidor.ultimoSync = new Date().toLocaleString("pt-BR"); renderServidor(); if(d) d.innerHTML = "<span class=\"pill g\">Online</span> " + esc(JSON.stringify(r).slice(0, 300)); toast("Servidor online."); }
   else { state.servidor.ativo = false; renderServidor(); if(d) d.innerHTML = "<span class=\"pill r\">Offline</span> " + esc((r && r.erro) || "sem resposta"); toast("Servidor offline: " + ((r && r.erro) || "sem resposta")); }
 }
 async function baixarDoServidor(){
-  srvSalvarUrl(); var d = $("srvDetalhe"); if(d) d.textContent = "Baixando produtos e clientes do servidor …";
+  srvSalvarUrl(); var d = $("srvDetalhe");
+  if(!srvLigado()){ if(d) d.innerHTML = "<span class=\"pill a\">Desligada</span> A conexão com o servidor está desligada. Ligue-a no Gerente do Ambiente para baixar."; toast("Conexão com o servidor desligada."); return; }
+  if(d) d.textContent = "Baixando produtos e clientes do servidor …";
   var rp = await apiGET("/api/produtos"); var rc = await apiGET("/api/clientes");
   if((rp && rp.erro) || (rc && rc.erro)){ if(d) d.innerHTML = "<span class=\"pill r\">Falhou</span> " + esc((rp && rp.erro) || (rc && rc.erro) || ""); toast("Não consegui baixar do servidor."); return; }
   var arrP = (rp && rp.produtos) || rp || []; if(!Array.isArray(arrP)) arrP = [];
@@ -7228,12 +7348,13 @@ async function baixarDoServidor(){
 }
 async function enviarVendasServidor(){
   srvSalvarUrl(); var d = $("srvDetalhe");
+  if(!srvLigado()){ if(d) d.innerHTML = "<span class=\"pill a\">Desligada</span> A conexão com o servidor está desligada. Ligue-a no Gerente do Ambiente para enviar as vendas."; toast("Conexão com o servidor desligada."); return; }
   var pend = state.vendas.filter(function(v){ return !v.enviada; });
-  if(!pend.length){ if(d) d.textContent = "Nenhuma venda local pendente de envio."; toast("Nenhuma venda pendente."); return; }
+  if(!pend.length){ if(d) d.textContent = "Nenhuma venda pendente de envio."; toast("Nenhuma venda pendente."); return; }
   var ok = 0, fal = 0;
   for(var i = 0; i < pend.length; i++){
     var v = pend[i];
-    var r = await apiPOST("/api/vendas", {itens: v.itens || [], total: v.total, pagamento: v.pagamento, data: v.data, origem: "versao-local-mesclada"});
+    var r = await apiPOST("/api/vendas", {itens: v.itens || [], total: v.total, pagamento: v.pagamento, data: v.data, origem: "assados-erp-v4"});
     if(r && !r.erro){ v.enviada = true; ok++; } else { fal++; }
   }
   state.servidor.ultimoSync = new Date().toLocaleString("pt-BR"); renderAll();
@@ -7320,8 +7441,8 @@ function exportarBackup(){
 }
 $("btnExport").addEventListener("click", exportarBackup);
 $("btnExport2").addEventListener("click", exportarBackup);
-$("fileImport").addEventListener("change", function(){
-  var file = this.files && this.files[0]; if(!file) return;
+function importarBackup(ev){
+  var input = (ev && ev.target) || this; var file = input.files && input.files[0]; if(!file) return;
   var reader = new FileReader();
   reader.onload = function(){
     try{
@@ -7345,8 +7466,9 @@ $("fileImport").addEventListener("change", function(){
     }catch(err){ toast("Não consegui ler esse arquivo. Use um backup exportado por esta versão."); }
   };
   reader.readAsText(file);
-  this.value = "";
-});
+  if(input) input.value = "";
+}
+$("fileImport").addEventListener("change", importarBackup);
 
 /* ============ Início ============ */
 $("lData").value = todayISO();
@@ -7370,12 +7492,12 @@ previewFolha();
 
 /* ============ Exposição controlada p/ o roteador de views e testes ============ */
 function local_showSection(name, sub){
-  document.querySelectorAll("#localViewRoot section.panel").forEach(function(p){
-    p.classList.toggle("active", p.id === "local-p-" + name);
+  document.querySelectorAll("section.painel-modulo").forEach(function(p){
+    p.classList.toggle("active", p.id === "painel-" + name);
   });
   function setSub(attr, panels, prefix, want){
     if(!want) return;
-    document.querySelectorAll('#localViewRoot [data-' + attr + ']').forEach(function(b){
+    document.querySelectorAll('section.painel-modulo [data-' + attr + ']').forEach(function(b){
       b.setAttribute("aria-selected", b.dataset[attr] === want ? "true" : "false");
     });
     panels.forEach(function(k){
@@ -7386,7 +7508,7 @@ function local_showSection(name, sub){
   if(name === "gestao"){
     setSub("sub", ["sap","jur","edras"], "sub-", sub || "sap");
     if((sub || "sap") === "sap"){
-      document.querySelectorAll("#localViewRoot [data-sap]").forEach(function(b){
+      document.querySelectorAll("section.painel-modulo [data-sap]").forEach(function(b){
         b.setAttribute("aria-selected", b.dataset.sap === "diario" ? "true" : "false");
       });
       ["diario","razao","dre","balanco","balancete","fiscal"].forEach(function(k){
@@ -7404,35 +7526,43 @@ window.__assadosLocal = {
   registrarVenda: registrarVenda, lancar: lancar,
   executarAutomacao: executarAutomacao, gerarFolha: gerarFolha,
   calcFolha: calcFolha, dreCalc: dreCalc, saldoConta: saldoConta,
-  exportarBackup: exportarBackup
+  exportarBackup: exportarBackup, baixarArquivo: baixarArquivo,
+  importarBackup: importarBackup, testarServidor: testarServidor,
+  baixarDoServidor: baixarDoServidor, enviarVendasServidor: enviarVendasServidor
 };
 window.delPostit = delPostit; /* onclick gerado por renderPostits */
 
 })();
 </script>
 <script>
-/* ===== v3: roteador das views locais — NÃO altera showView de B =====
-   Views locais (prefixo local) mostram #localViewRoot e escondem #content;
-   qualquer outra view restaura #content e delega ao showView original de B. */
+/* ===== v4: roteador das views dos módulos — nativo em #content =====
+   As views dos módulos (Contabilidade SAP, Jurídico, EDRAS, Folha,
+   Planejamento e as demais) são views normais do dashboard: o painel
+   correspondente é movido para dentro de #content e exibido ali; ao
+   voltar para uma view do servidor, o painel volta para <main>
+   (escondido) antes de o renderer do servidor escrever em #content.
+   Não há mais contêiner separado nem barra de módulos. */
 (function(){
-  var LOCAL_VIEWS = {"gestao-sap": ["gestao", "sap"], "gestao-jur": ["gestao", "jur"], "gestao-edras": ["gestao", "edras"], "rh-folha": ["rh", "folha"], "pdv-local": ["pdv", null], "financeiro-local": ["financeiro", null], "tesouraria-local": ["tesouraria", null], "notas-local": ["notas", null], "comandas-local": ["comandas", null], "matriz-local": ["matriz", null], "pedidos-local": ["pedidos", null], "clientes-local": ["clientes", null], "estoque-local": ["estoque", null], "producao-local": ["producao", null], "frota-local": ["frota", null], "planejamento-local": ["planejamento", null]};
+  var MODULOS = {"gestao-sap": ["gestao", "sap"], "gestao-juridico": ["gestao", "jur"], "gestao-edras": ["gestao", "edras"], "rh-folha": ["rh", "folha"], "planejamento": ["planejamento", null], "pdv": ["pdv", null], "financeiro": ["financeiro", null], "tesouraria-bancos": ["tesouraria", null], "notas": ["notas", null], "comandas-mesas": ["comandas", null], "matriz": ["matriz", null], "pedidos": ["pedidos", null], "clientes-crm": ["clientes", null], "estoque-wms": ["estoque", null], "producao-controle": ["producao", null], "frota": ["frota", null]};
   var _showViewB = window.showView;
+  function mainEl(){ return document.getElementById('mainContent') || document.querySelector('main.content'); }
+  function painelNaContent(){ var c = document.getElementById('content'); return c ? c.querySelector('section.painel-modulo') : null; }
+  function recolherPainel(){ var p = painelNaContent(); if(p){ p.classList.remove('active'); var m = mainEl(); if(m) m.appendChild(p); } }
   window.showView = function(view){
-    var spec = LOCAL_VIEWS[view];
-    var root = document.getElementById('localViewRoot');
+    var spec = MODULOS[view];
     var content = document.getElementById('content');
     if(spec){
       window.currentView = view;
       try{ if(window.matchMedia && window.matchMedia('(max-width: 760px)').matches && typeof toggleSidebar === 'function') toggleSidebar(false); }catch(e){}
       document.querySelectorAll('.menu-item').forEach(function(m){ m.classList.toggle('active', m.dataset.view === view); });
-      if(content) content.style.display = 'none';
-      if(root) root.style.display = '';
+      recolherPainel();
+      var painel = document.getElementById('painel-' + spec[0]);
+      if(content){ content.innerHTML = ''; if(painel) content.appendChild(painel); }
       if(window.__assadosLocal) window.__assadosLocal.showSection(spec[0], spec[1]);
       try{ if(window.lucide) lucide.createIcons(); }catch(e){}
       return;
     }
-    if(content) content.style.display = '';
-    if(root) root.style.display = 'none';
+    recolherPainel();
     return _showViewB(view);
   };
 })();
