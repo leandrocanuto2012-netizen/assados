@@ -688,7 +688,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
   <div class="card">
     <h2>Cadastrar cliente — CRM</h2>
     <form class="form" id="formCliente">
-      <div><label for="clNome">Nome</label><input id="clNome" required /></div>
+      <div><label for="clNome">Nome</label><input id="clNome" /></div>
       <div><label for="clDoc">CPF / CNPJ (opcional)</label><input id="clDoc" placeholder="000.000.000-00" /></div>
       <div><label for="clTel">Telefone / WhatsApp</label><input id="clTel" placeholder="(00) 90000-0000" /></div>
       <div><label for="clEmail">E-mail</label><input id="clEmail" type="email" /></div>
@@ -744,7 +744,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
     <div class="card">
       <h2>Cadastrar produto — com endereço no armazém (WMS)</h2>
       <form class="form" id="formProd">
-        <div><label for="prNome">Nome</label><input id="prNome" required placeholder="Ex.: Frango assado inteiro" /></div>
+        <div><label for="prNome">Nome</label><input id="prNome" placeholder="Ex.: Frango assado inteiro" /></div>
         <div><label for="prCat">Categoria</label><select id="prCat"><option>Assados</option><option>Acompanhamentos</option><option>Bebidas</option><option>Insumos</option></select></div>
         <div><label for="prUn">Unidade</label><select id="prUn"><option>un</option><option>kg</option><option>porção</option><option>litro</option></select></div>
         <div><label for="local_prQtd">Quantidade</label><input id="local_prQtd" type="number" min="0" step="0.01" required value="0" /></div>
@@ -780,7 +780,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
     <div class="card">
       <h2>Cadastrar fornecedor</h2>
       <form class="form" id="formForn">
-        <div><label for="foNome">Razão social / nome</label><input id="foNome" required /></div>
+        <div><label for="foNome">Razão social / nome</label><input id="foNome" /></div>
         <div><label for="foCnpj">CNPJ / CPF</label><input id="foCnpj" /></div>
         <div><label for="foTel">Telefone / WhatsApp</label><input id="foTel" /></div>
         <div><label for="foCat">Fornece</label><input id="foCat" placeholder="Ex.: Frangos e miúdos" /></div>
@@ -962,7 +962,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
     <div class="card">
       <h2>Cadastro de funcionário — dados vinculados à folha</h2>
       <form class="form" id="formFunc">
-        <div><label for="local_fNome">Nome completo</label><input id="local_fNome" required /></div>
+        <div><label for="local_fNome">Nome completo</label><input id="local_fNome" /></div>
         <div><label for="fCargo">Cargo</label><input id="fCargo" required placeholder="Ex.: Churrasqueiro" /></div>
         <div><label for="fSalario">Salário (R$)</label><input id="fSalario" type="number" min="0" step="0.01" required /></div>
         <div><label for="fCpf">CPF *</label><input id="fCpf" placeholder="000.000.000-00" /></div>
@@ -2978,6 +2978,8 @@ function modalProduto(p){
   lucide.createIcons();
 }
 async function salvarProduto(id){
+  /* v9: nome obrigatório — o modal salvava produto sem nome. */
+  if(!String(document.getElementById('pNome').value||'').trim()){ toast('Nome é obrigatório — informe o nome do produto antes de gravar.','error'); return; }
   if(!conexaoServidorLigada()){
     const espelhoProd = window.__assadosLocal && window.__assadosLocal.gravarCadastroLocal;
     if(!espelhoProd){ toast('Banco local indisponível — não foi gravado.','error'); return; }
@@ -3038,6 +3040,8 @@ function modalCliente(cliente={}){
   lucide.createIcons();
 }
 async function salvarCliente(id){
+  /* v9: nome obrigatório — o modal salvava cliente sem nome. */
+  if(!String(document.getElementById('cNome').value||'').trim()){ toast('Nome é obrigatório — informe o nome do cliente antes de gravar.','error'); return; }
   if(!conexaoServidorLigada()){
     const espelhoCli = window.__assadosLocal && window.__assadosLocal.gravarCadastroLocal;
     if(!espelhoCli){ toast('Banco local indisponível — não foi gravado.','error'); return; }
@@ -3309,6 +3313,8 @@ function modalFornecedor(fornecedor={}){
   lucide.createIcons();
 }
 async function salvarFornecedor(id){
+  /* v9: nome obrigatório — o modal salvava fornecedor sem nome. */
+  if(!String(document.getElementById('fNome').value||'').trim()){ toast('Nome é obrigatório — informe o nome do fornecedor antes de gravar.','error'); return; }
   if(!conexaoServidorLigada()){
     const espelhoFor = window.__assadosLocal && window.__assadosLocal.gravarCadastroLocal;
     if(!espelhoFor){ toast('Banco local indisponível — não foi gravado.','error'); return; }
@@ -3389,6 +3395,8 @@ async function salvarFuncionario(id){
     jornada_diaria:document.getElementById('fuJornada').value,
     senha:document.getElementById('fuSenha').value, salario:document.getElementById('fuSal').value,
     pis:document.getElementById('fuPis').value, titulo:document.getElementById('fuTitulo').value};
+  /* v9: nome obrigatório — o modal salvava funcionário sem nome. */
+  if(!String(dadosFunc.nome||'').trim()){ toast('Nome é obrigatório — informe o nome do funcionário antes de gravar.','error'); return; }
   /* v7: CPF obrigatório e validado nos dois modos (servidor ligado ou não). */
   const vCpfDash = window.__assadosLocal && window.__assadosLocal.validarCPF ? window.__assadosLocal.validarCPF(dadosFunc.cpf) : {ok:true};
   if(!vCpfDash.ok){ toast(vCpfDash.motivo,'error'); return; }
@@ -6795,6 +6803,8 @@ function renderPedidos(){
 /* ============ Clientes / CRM ============ */
 $("formCliente").addEventListener("submit", function(e){
   e.preventDefault();
+  /* v9: nome obrigatório. */
+  if(!$("clNome").value.trim()){ toast('Nome é obrigatório — informe o nome do cliente antes de gravar.'); try{ $("clNome").focus(); }catch(err){} return; }
   var _vd = validarDocumentoPessoa($("clDoc").value); if(!_vd.ok){ toast(_vd.motivo); return; }
   if(_vd.digitos && state.clientes.some(function(x){ return soDigitos(x.doc||'')===_vd.digitos; })){ toast('Este CPF/CNPJ já está cadastrado para outro cliente — não foi gravado.'); return; }
   state.clientes.push({id:++seq.cli, nome:$("clNome").value.trim(), tel:$("clTel").value.trim(), email:$("clEmail").value.trim(), aniv:$("clAniv").value, obs:$("clObs").value.trim(), doc:$("clDoc").value.trim()});
@@ -6830,6 +6840,8 @@ function fillFornSelects(){
 }
 $("formProd").addEventListener("submit", function(e){
   e.preventDefault();
+  /* v9: nome obrigatório. */
+  if(!$("prNome").value.trim()){ toast('Nome é obrigatório — informe o nome do produto antes de gravar.'); try{ $("prNome").focus(); }catch(err){} return; }
   state.produtos.push({id:++seq.prod, nome:$("prNome").value.trim(), cat:$("prCat").value, un:$("prUn").value, qtd:+$("local_prQtd").value||0, min:+$("prMin").value||0, custo:+$("prCusto").value||0, preco:+$("prPreco").value||0, end:$("prEnd").value.trim()});
   state.movimentacoes.push({id:seq.mov++, data:todayISO(), prod:$("prNome").value.trim(), tipo:"Cadastro inicial", qtd:+$("local_prQtd").value||0, motivo:"Endereço "+($("prEnd").value.trim()||"—")});
   e.target.reset(); renderAll(); toast("Produto cadastrado no WMS com endereçamento.");
@@ -6846,6 +6858,8 @@ $("formMov").addEventListener("submit", function(e){
 });
 $("formForn").addEventListener("submit", function(e){
   e.preventDefault();
+  /* v9: nome obrigatório. */
+  if(!$("foNome").value.trim()){ toast('Nome é obrigatório — informe o nome do fornecedor antes de gravar.'); try{ $("foNome").focus(); }catch(err){} return; }
   var _vf = validarDocumentoPessoa($("foCnpj").value); if(!_vf.ok){ toast(_vf.motivo); return; }
   if(_vf.digitos && state.fornecedores.some(function(x){ return soDigitos(x.cnpj||'')===_vf.digitos; })){ toast('Este CNPJ/CPF já está cadastrado para outro fornecedor — não foi gravado.'); return; }
   state.fornecedores.push({id:++seq.forn, nome:$("foNome").value.trim(), cnpj:$("foCnpj").value.trim(), tel:$("foTel").value.trim(), cat:$("foCat").value.trim(), prazo:+$("foPrazo").value||0});
@@ -6970,6 +6984,8 @@ function calcFolha(f, faltas, extras){
 }
 $("formFunc").addEventListener("submit", function(e){
   e.preventDefault();
+  /* v9: nome obrigatório — antes só o navegador (required) barrava, sem aviso do sistema. */
+  if(!$("local_fNome").value.trim()){ toast('Nome é obrigatório — informe o nome do funcionário antes de gravar.'); try{ $("local_fNome").focus(); }catch(err){} return; }
   /* v7: CPF obrigatório, validado e sem duplicidade — sem CPF não grava. */
   var vCpf = validarCPF($("fCpf").value);
   if(!vCpf.ok){ toast(vCpf.motivo); try{ $("fCpf").focus(); }catch(err){} return; }
@@ -7750,28 +7766,58 @@ function listarProdutosLocal(){
     return {id:p.id, sku:'LOCAL-'+p.id, nome:p.nome, categoria:p.cat||'', sabor:'', preco_venda:p.preco||0, preco_por_kg:'', custo:p.custo||0, estoque_minimo:p.min||0, producao_propria:false, imagem:'', status:'ATIVO'};
   });
 }
-function gravarCadastroLocal(colecao, dados, opts){
-  var telas = {funcionarios:'RH — Funcionários', clientes:'Clientes — CRM', fornecedores:'Financeiro', produtos:'Estoque — WMS'};
-  var descTipos = {funcionarios:'criar-funcionario', clientes:'criar-cliente', fornecedores:'criar-fornecedor', produtos:'criar-produto'};
-  /* 1) validação antes de pedir a senha — sem CPF válido não grava. */
+/* ============ v9: validação única da gravação (nome + documento) ============
+   Leandro estava certo: o nome nunca era validado em nenhum caminho de
+   gravação — só o CPF. O modal do dashboard salvava funcionário sem nome
+   ("Funcionário salvo no banco local!") e a aprovação de um pedido também
+   criava o registro sem nome. Esta é a função-portão única: nome
+   obrigatório em todos os cadastros, CPF obrigatório e único no
+   funcionário, documento válido e único quando informado. É chamada ANTES
+   da senha em todos os caminhos (modal, espelho local e guarda). */
+function validarGravacaoCadastro(colecao, dados){
+  var nome = String((dados && dados.nome) || '').trim();
+  if(!nome) return {ok:false, motivo:'Nome é obrigatório — informe o nome antes de gravar.'};
   if(colecao==='funcionarios'){
     var v = validarCPF(dados.cpf||'');
-    if(!v.ok){ toast(v.motivo); return Promise.resolve(false); }
+    if(!v.ok) return v;
     var dup = state.funcionarios.find(function(f){ return soDigitos(f.cpf||'')===v.digitos && f.id!==dados.id && !(f._srvId && f._srvId===dados.id) && !(dados.matricula && f.matricula===dados.matricula); });
-    if(dup){ toast('CPF já cadastrado para '+dup.nome+' — não foi gravado.'); return Promise.resolve(false); }
+    if(dup) return {ok:false, motivo:'CPF já cadastrado para '+dup.nome+' — não foi gravado.'};
   }
   if(colecao==='clientes' && dados.doc){
     var vc = validarDocumentoPessoa(dados.doc);
-    if(!vc.ok){ toast(vc.motivo); return Promise.resolve(false); }
+    if(!vc.ok) return vc;
     var dupc = state.clientes.find(function(c){ return soDigitos(c.doc||'')===vc.digitos && c.id!==dados.id && !(c._srvId && c._srvId===dados.id); });
-    if(dupc){ toast('Este CPF/CNPJ já está cadastrado para '+dupc.nome+' — não foi gravado.'); return Promise.resolve(false); }
+    if(dupc) return {ok:false, motivo:'Este CPF/CNPJ já está cadastrado para '+dupc.nome+' — não foi gravado.'};
   }
   if(colecao==='fornecedores' && dados.cnpj){
     var vf = validarDocumentoPessoa(dados.cnpj);
-    if(!vf.ok){ toast(vf.motivo); return Promise.resolve(false); }
+    if(!vf.ok) return vf;
     var dupf = state.fornecedores.find(function(f){ return soDigitos(f.cnpj||'')===vf.digitos && f.id!==dados.id && !(f._srvId && f._srvId===dados.id); });
-    if(dupf){ toast('Este CNPJ/CPF já está cadastrado para '+dupf.nome+' — não foi gravado.'); return Promise.resolve(false); }
+    if(dupf) return {ok:false, motivo:'Este CNPJ/CPF já está cadastrado para '+dupf.nome+' — não foi gravado.'};
   }
+  return {ok:true};
+}
+/* Valida os campos serializados de um pedido da guarda (submit de formulário
+   local) antes de pedir a senha — sem nome válido, nem a senha é pedida. */
+function validarDescGuarda(desc){
+  if(!desc || !desc.dados || !desc.dados.campos) return {ok:true};
+  var c = desc.dados.campos;
+  if(desc.tipo==='criar-funcionario') return validarGravacaoCadastro('funcionarios', {nome:c.local_fNome||'', cpf:c.fCpf||''});
+  if(desc.tipo==='criar-cliente') return validarGravacaoCadastro('clientes', {nome:c.clNome||'', doc:c.clDoc||''});
+  if(desc.tipo==='criar-fornecedor') return validarGravacaoCadastro('fornecedores', {nome:c.foNome||'', cnpj:c.foCnpj||''});
+  if(desc.tipo==='criar-produto') return validarGravacaoCadastro('produtos', {nome:c.prNome||''});
+  if(desc.tipo==='criar-juridico'){ if(!String(c.jTitulo||'').trim()) return {ok:false, motivo:'Título é obrigatório — informe o título do processo/contrato antes de gravar.'}; }
+  if(desc.tipo==='lancamento-financeiro'){ if(!String(c.local_ctDesc||'').trim()) return {ok:false, motivo:'Descrição é obrigatória — informe a descrição da conta antes de gravar.'}; }
+  return {ok:true};
+}
+function gravarCadastroLocal(colecao, dados, opts){
+  var telas = {funcionarios:'RH — Funcionários', clientes:'Clientes — CRM', fornecedores:'Financeiro', produtos:'Estoque — WMS'};
+  var descTipos = {funcionarios:'criar-funcionario', clientes:'criar-cliente', fornecedores:'criar-fornecedor', produtos:'criar-produto'};
+  /* 1) v9: validação única ANTES de pedir a senha — nome obrigatório em
+     todos os cadastros; CPF obrigatório e único no funcionário; documento
+     válido e único quando informado. Sem passar aqui, nem a senha é pedida. */
+  var vg = validarGravacaoCadastro(colecao, dados);
+  if(!vg.ok){ toast(vg.motivo); return Promise.resolve(false); }
   var campos = {};
   if(colecao==='funcionarios') campos = {local_fNome:dados.nome||'', fCargo:dados.cargo||'', fSalario:dados.salario||0, fCpf:dados.cpf||'', fPis:dados.pis||'', fTitulo:dados.titulo||'', fAdm:dados.adm||'', fDep:dados.dep||0, fVt:dados.vt||0, fVa:dados.va||0, fSaude:dados.saude||0, fBanco:dados.banco||''};
   if(colecao==='clientes') campos = {clNome:dados.nome||'', clDoc:dados.doc||'', clTel:dados.tel||'', clEmail:dados.email||'', clAniv:dados.aniv||'', clObs:dados.obs||''};
@@ -8265,12 +8311,12 @@ function executarAcaoAutorizada(desc){
   else if(desc.tipo==='baixar-conta'){ c = state.contas.find(function(x){ return x.id===desc.id; }); if(c && c.status==='Aberta'){ baixarConta(c); } else ok = false; }
   else if(desc.tipo==='cancelar-nota'){ var n = state.notas.find(function(x){ return x.id===desc.id; }); if(n) n.status = 'Cancelada'; else ok = false; }
   else if(desc.tipo==='cancelar-comanda'){ var cm = state.comandas.find(function(x){ return x.id===desc.id; }); if(cm) cm.status = 'Cancelada'; else ok = false; }
-  else if(desc.tipo==='criar-cliente'){ var cp = desc.dados.campos||{}; var vcp = validarDocumentoPessoa(cp.clDoc||''); if(!vcp.ok){ ok=false; } else { var exc = vcp.digitos ? state.clientes.find(function(x){ return soDigitos(x.doc||'')===vcp.digitos; }) : null; var nc = {nome:cp.clNome||'', tel:cp.clTel||'', email:cp.clEmail||'', aniv:cp.clAniv||'', obs:cp.clObs||'', doc:cp.clDoc||''}; if(exc){ Object.assign(exc, nc); } else { state.clientes.push(Object.assign({id:++seq.cli}, nc)); } } }
-  else if(desc.tipo==='criar-fornecedor'){ var fp = desc.dados.campos||{}; var vfp = validarDocumentoPessoa(fp.foCnpj||''); if(!vfp.ok){ ok=false; } else { var exfo = vfp.digitos ? state.fornecedores.find(function(x){ return soDigitos(x.cnpj||'')===vfp.digitos; }) : null; var nfo = {nome:fp.foNome||'', cnpj:fp.foCnpj||'', tel:fp.foTel||'', cat:fp.foCat||'', prazo:+fp.foPrazo||0}; if(exfo){ Object.assign(exfo, nfo); } else { state.fornecedores.push(Object.assign({id:++seq.forn}, nfo)); } } }
-  else if(desc.tipo==='criar-produto'){ var pp = desc.dados.campos||{}; var exp = state.produtos.find(function(x){ return String(x.nome||'').toLowerCase()===(String(pp.prNome||'').toLowerCase()); }); var np = {nome:pp.prNome||'', cat:pp.prCat||'', un:pp.prUn||'un', custo:+pp.prCusto||0, preco:+pp.prPreco||0, end:pp.prEnd||''}; if(exp){ Object.assign(exp, np); } else { state.produtos.push(Object.assign({id:++seq.prod, qtd:+pp.local_prQtd||0, min:+pp.prMin||0}, np)); } }
-  else if(desc.tipo==='criar-funcionario'){ var up = desc.dados.campos||{}; var vup = validarCPF(up.fCpf||''); if(!vup.ok){ ok=false; } else { var exf = state.funcionarios.find(function(x){ return soDigitos(x.cpf||'')===vup.digitos; }); var nf = {nome:up.local_fNome||'', cargo:up.fCargo||'', salario:+up.fSalario||0, cpf:up.fCpf||'', pis:up.fPis||'', titulo:up.fTitulo||'', adm:up.fAdm||'', dep:+up.fDep||0, vt:+up.fVt||0, va:+up.fVa||0, saude:+up.fSaude||0, banco:up.fBanco||''}; if(exf){ Object.assign(exf, nf); } else { state.funcionarios.push(Object.assign({id:++seq.func, faltas:0, extras:0}, nf)); } } }
-  else if(desc.tipo==='criar-juridico'){ var jp = desc.dados.campos||{}; state.juridico.push({id:++seq.jur, tipo:jp.jTipo||'', titulo:jp.jTitulo||'', parte:jp.jParte||'', prazo:jp.jPrazo||'', valor:+jp.jValor||0, status:jp.jStatus||'Em andamento'}); }
-  else if(desc.tipo==='lancamento-financeiro'){ var lp = desc.dados.campos||{}; state.contas.push({id:seq.conta++, tipo:lp.local_ctTipo||'pagar', desc:lp.local_ctDesc||'', fornId:+lp.ctForn||null, valor:+lp.local_ctValor||0, venc:lp.local_ctVenc||todayISO(), status:'Aberta', contabilizada:false}); }
+  else if(desc.tipo==='criar-cliente'){ var cp = desc.dados.campos||{}; if(!String(cp.clNome||'').trim()){ ok=false; toast('Nome é obrigatório — informe o nome do cliente antes de gravar.'); } else { var vcp = validarDocumentoPessoa(cp.clDoc||''); if(!vcp.ok){ ok=false; toast(vcp.motivo); } else { var exc = vcp.digitos ? state.clientes.find(function(x){ return soDigitos(x.doc||'')===vcp.digitos; }) : null; if(exc){ ok=false; toast('Este CPF/CNPJ já está cadastrado para '+exc.nome+' — não foi gravado.'); } else { var nc = {nome:cp.clNome||'', tel:cp.clTel||'', email:cp.clEmail||'', aniv:cp.clAniv||'', obs:cp.clObs||'', doc:cp.clDoc||''}; state.clientes.push(Object.assign({id:++seq.cli}, nc)); } } } }
+  else if(desc.tipo==='criar-fornecedor'){ var fp = desc.dados.campos||{}; if(!String(fp.foNome||'').trim()){ ok=false; toast('Nome é obrigatório — informe o nome do fornecedor antes de gravar.'); } else { var vfp = validarDocumentoPessoa(fp.foCnpj||''); if(!vfp.ok){ ok=false; toast(vfp.motivo); } else { var exfo = vfp.digitos ? state.fornecedores.find(function(x){ return soDigitos(x.cnpj||'')===vfp.digitos; }) : null; if(exfo){ ok=false; toast('Este CNPJ/CPF já está cadastrado para '+exfo.nome+' — não foi gravado.'); } else { var nfo = {nome:fp.foNome||'', cnpj:fp.foCnpj||'', tel:fp.foTel||'', cat:fp.foCat||'', prazo:+fp.foPrazo||0}; state.fornecedores.push(Object.assign({id:++seq.forn}, nfo)); } } } }
+  else if(desc.tipo==='criar-produto'){ var pp = desc.dados.campos||{}; if(!String(pp.prNome||'').trim()){ ok=false; toast('Nome é obrigatório — informe o nome do produto antes de gravar.'); } else { var exp = state.produtos.find(function(x){ return String(x.nome||'').toLowerCase()===(String(pp.prNome||'').toLowerCase()); }); var np = {nome:pp.prNome||'', cat:pp.prCat||'', un:pp.prUn||'un', custo:+pp.prCusto||0, preco:+pp.prPreco||0, end:pp.prEnd||''}; if(exp){ Object.assign(exp, np); } else { state.produtos.push(Object.assign({id:++seq.prod, qtd:+pp.local_prQtd||0, min:+pp.prMin||0}, np)); } } }
+  else if(desc.tipo==='criar-funcionario'){ var up = desc.dados.campos||{}; if(!String(up.local_fNome||'').trim()){ ok=false; toast('Nome é obrigatório — informe o nome do funcionário antes de gravar.'); } else { var vup = validarCPF(up.fCpf||''); if(!vup.ok){ ok=false; toast(vup.motivo); } else { var exf = state.funcionarios.find(function(x){ return soDigitos(x.cpf||'')===vup.digitos; }); if(exf){ ok=false; toast('CPF já cadastrado para '+exf.nome+' — não foi gravado.'); } else { var nf = {nome:up.local_fNome||'', cargo:up.fCargo||'', salario:+up.fSalario||0, cpf:up.fCpf||'', pis:up.fPis||'', titulo:up.fTitulo||'', adm:up.fAdm||'', dep:+up.fDep||0, vt:+up.fVt||0, va:+up.fVa||0, saude:+up.fSaude||0, banco:up.fBanco||''}; state.funcionarios.push(Object.assign({id:++seq.func, faltas:0, extras:0}, nf)); } } } }
+  else if(desc.tipo==='criar-juridico'){ var jp = desc.dados.campos||{}; if(!String(jp.jTitulo||'').trim()){ ok=false; toast('Título é obrigatório — informe o título do processo/contrato antes de gravar.'); } else { state.juridico.push({id:++seq.jur, tipo:jp.jTipo||'', titulo:jp.jTitulo||'', parte:jp.jParte||'', prazo:jp.jPrazo||'', valor:+jp.jValor||0, status:jp.jStatus||'Em andamento'}); } }
+  else if(desc.tipo==='lancamento-financeiro'){ var lp = desc.dados.campos||{}; if(!String(lp.local_ctDesc||'').trim()){ ok=false; toast('Descrição é obrigatória — informe a descrição da conta antes de gravar.'); } else { state.contas.push({id:seq.conta++, tipo:lp.local_ctTipo||'pagar', desc:lp.local_ctDesc||'', fornId:+lp.ctForn||null, valor:+lp.local_ctValor||0, venc:lp.local_ctVenc||todayISO(), status:'Aberta', contabilizada:false}); } }
   else if(desc.tipo==='lancamento-manual'){ var mp = desc.dados.campos||{}; lancar(mp.lData||todayISO(), mp.lHist||'', mp.lDeb||'', mp.lCred||'', +mp.lValor||0, 'manual'); }
   else ok = false;
   if(ok) renderAll();
@@ -8384,6 +8430,12 @@ function processarGuarda(g, el, form){
   var meta = {acao:g.acao, tela:g.tela, resumo:'', restrita:!!g.restrita, registro:'', desc:null};
   try{ if(g.registro) meta.registro = g.registro(el)||''; }catch(e){}
   try{ if(g.desc) meta.desc = g.desc(el, form); }catch(e){}
+  /* v9: valida os campos ANTES de pedir a senha — sem nome válido (ou CPF
+     inválido/duplicado), a senha nem é pedida e nada vai para autorização. */
+  if(meta.desc){
+    var _vg = validarDescGuarda(meta.desc);
+    if(!_vg.ok){ toast(_vg.motivo); return; }
+  }
   comSenha(meta, function(){
     __guardOk.add(form||el);
     if(form){ try{ form.requestSubmit(); }catch(e){ try{ form.submit(); }catch(e2){} } }
@@ -8731,7 +8783,7 @@ window.__assadosLocal = {
   importarBackup: importarBackup, testarServidor: testarServidor,
   baixarDoServidor: baixarDoServidor, enviarVendasServidor: enviarVendasServidor,
   usuarioLocal: usuarioLocal, ehGerencial: ehGerencial, ehAdmin: ehAdmin, registrarAuditoria: registrarAuditoria, pedirSenhaLocal: pedirSenhaLocal, comSenha: comSenha, executarAcaoAutorizada: executarAcaoAutorizada, solicitarAutorizacao: solicitarAutorizacao, aprovarAutorizacao: aprovarAutorizacao, recusarAutorizacao: recusarAutorizacao, renderAuditoriaLocal: renderAuditoriaLocal, renderMeeting: renderMeeting, criarMeeting: criarMeeting, enviarMensagemMeeting: enviarMensagemMeeting, enviarDM: enviarDM, presencaTela: presencaTela, registrarPresencaAtual: registrarPresencaAtual, aplicarRestricoesVisuais: aplicarRestricoesVisuais, renderDockLista: renderDockLista, estornarVenda: estornarVenda, pagarFolhaPorId: pagarFolhaPorId,
-  validarCPF: validarCPF, cpfDuplicadoFuncionario: cpfDuplicadoFuncionario, validarDocumentoPessoa: validarDocumentoPessoa, gravarCadastroLocal: gravarCadastroLocal, arquivarLocal: arquivarLocal, listarFuncionariosLocal: listarFuncionariosLocal, listarClientesLocal: listarClientesLocal, listarFornecedoresLocal: listarFornecedoresLocal, listarProdutosLocal: listarProdutosLocal, persistirLocal: persistirLocal, carregarLocal: carregarLocal, criarPerfilAcesso: criarPerfilAcesso, perguntarPerfilAcesso: perguntarPerfilAcesso, listarUsuariosLocal: listarUsuariosLocal, alterarNivelUsuarioLocal: alterarNivelUsuarioLocal
+  validarCPF: validarCPF, cpfDuplicadoFuncionario: cpfDuplicadoFuncionario, validarDocumentoPessoa: validarDocumentoPessoa, validarGravacaoCadastro: validarGravacaoCadastro, validarDescGuarda: validarDescGuarda, gravarCadastroLocal: gravarCadastroLocal, arquivarLocal: arquivarLocal, listarFuncionariosLocal: listarFuncionariosLocal, listarClientesLocal: listarClientesLocal, listarFornecedoresLocal: listarFornecedoresLocal, listarProdutosLocal: listarProdutosLocal, persistirLocal: persistirLocal, carregarLocal: carregarLocal, criarPerfilAcesso: criarPerfilAcesso, perguntarPerfilAcesso: perguntarPerfilAcesso, listarUsuariosLocal: listarUsuariosLocal, alterarNivelUsuarioLocal: alterarNivelUsuarioLocal
 };
 window.delPostit = delPostit; /* onclick gerado por renderPostits */
 
