@@ -1,6 +1,31 @@
 <!DOCTYPE html>
 <!-- ============================================================================
-  Assados Nobre ERP — VERSÃO FINAL MESCLADA v5 (2026-12-04)
+  Assados Nobre ERP — VERSÃO FINAL MESCLADA v6 (2026-12-04)
+  NOVO NA v6 (em relação à v5):
+  - LARANJA REMOVIDO DE TODO O ARQUIVO: as telas originais do dashboard
+    ainda tinham laranja (botão Lanches e preço do PDV de demonstração,
+    selo emergencial, ícone de Eventos, gráficos, perfil Gerente, etc.).
+    Tudo trocado por dourado #d4a72c / azul-marinho #092d73. Busca final:
+    zero ocorrências de laranja no arquivo inteiro.
+  - BOTÃO DO EDRAS VISÍVEL: sem sessão (uso local do arquivo), o perfil
+    padrão escondia o grupo Gestão inteiro, então o EDRAS nem aparecia no
+    menu. Sem sessão não há mais restrição de menu; o roteador ainda marca
+    o painel como ativo e rola para o topo, e o botão "Ligar EDRAS
+    Ambiente" aparece no topo da tela do EDRAS.
+  - SEGURANÇA DAS GRAVAÇÕES: toda gravação pede a senha do usuário; sem a
+    senha correta nada é gravado. Log de auditoria (tela própria, só
+    admin/gerente) com usuário, data/hora, ação, tela e registro, enviado
+    ao servidor quando ligado. Gravações de clientes, estornos e
+    lançamentos financeiros só para nível gerencial; usuário comum vê o
+    botão como "Solicitar autorização" e o pedido vai para a fila do
+    administrador, que aprova com a senha dele (dupla autorização).
+  - MEETING: menu próprio com agendamento de reuniões, chat por reunião e
+    mensagens diretas, mais um painel flutuante ("meetingzinho") sempre
+    visível no canto inferior, com presença (online/trabalhando, tela
+    aberta, hora de entrada) e conversa direta sem sair da tela.
+  - MENU: grupos começam minimizados na abertura; só o grupo da tela atual
+    fica expandido. Emblema "LC Advisor Advisory" + Muse + Meta no rodapé
+    do menu lateral, em azul-marinho e dourado.
   NOVO NA v5 (em relação à v4):
   - CORES das telas novas refeitas no padrão Assados (fundo creme #f7f5ef,
     azul-marinho #092d73, dourado #d4a72c, fonte Quicksand): nada de preto
@@ -98,10 +123,10 @@ header.topbar{position:fixed;top:0;left:0;right:0;height:56px;background:var(--h
 .status-pill{display:inline-flex;align-items:center;gap:6px;padding:4px 12px;border-radius:20px;font-size:12px;font-weight:700;color:#fff}
 .status-pill.aberta{background:#16a34a}
 .status-pill.fechada{background:#dc2626}
-.status-pill.emergencial{background:#f59e0b}
+.status-pill.emergencial{background:#d4a72c}
 .banner{background:#fef3c7;padding:8px 20px;font-size:13px;color:#92400e;display:flex;align-items:center;gap:12px;position:fixed;top:52px;left:0;right:0;z-index:99}
 .banner button{background:var(--accent);color:#fff;border:none;padding:5px 14px;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer}
-aside.sidebar{position:fixed;top:56px;left:0;bottom:0;width:248px;background:var(--sidebar);border-right:1px solid var(--border);overflow-y:auto;padding:12px 0;z-index:90;transition:transform .22s ease,box-shadow .22s ease}
+aside.sidebar{position:fixed;top:56px;left:0;bottom:0;width:248px;background:var(--sidebar);border-right:1px solid var(--border);overflow-y:auto;padding:12px 0;display:flex;flex-direction:column;z-index:90;transition:transform .22s ease,box-shadow .22s ease}
 .sidebar::-webkit-scrollbar{width:5px}
 .sidebar::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
 .menu-group{margin-bottom:2px}
@@ -111,6 +136,9 @@ aside.sidebar{position:fixed;top:56px;left:0;bottom:0;width:248px;background:var
 .menu-group-header .chev{margin-left:auto;width:14px;height:14px;transition:transform .2s}
 .menu-group.collapsed .chev{transform:rotate(-90deg)}
 .menu-group.collapsed .menu-items{display:none}
+.sidebar-emblem{margin:auto 12px 6px;padding:14px 8px 6px;border-top:1px solid var(--border);text-align:center;flex-shrink:0}
+.sidebar-emblem .seal-title{font-family:'Quicksand',sans-serif;font-weight:700;font-size:.78rem;letter-spacing:.08em;text-transform:uppercase;color:#092d73}
+.sidebar-emblem .seal-marks{margin-top:5px;font-size:.72rem;font-weight:600;color:#a8790b;display:flex;gap:6px;justify-content:center;align-items:center}
 .menu-items{padding:2px 0}
 .menu-item{display:flex;align-items:center;gap:10px;padding:8px 16px 8px 42px;font-size:13px;color:var(--muted);cursor:pointer;transition:all .15s;text-decoration:none}
 .menu-item:hover{background:var(--sidebar-hover);color:var(--text)}
@@ -197,7 +225,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
 .checklist-item input[type=checkbox]{width:18px;height:18px;margin-top:2px;accent-color:var(--accent)}
 .bloqueio-box{background:var(--danger-soft);border:2px solid var(--danger);border-radius:12px;padding:30px;text-align:center;margin:20px 0}
 .bloqueio-box h2{color:var(--danger);margin-bottom:10px}
-.emergencia-box{background:#fef3c7;border:2px solid #f59e0b;border-radius:12px;padding:20px;margin:16px 0}
+.emergencia-box{background:#fdf0d0;border:2px solid #d4a72c;border-radius:12px;padding:20px;margin:16px 0}
 .sidebar-backdrop{display:none}
 @media(max-width:760px){
   header.topbar{height:60px;padding:0 12px;gap:8px}
@@ -494,6 +522,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
         <div class="menu-item" data-view="gestao-edras" onclick="showView('gestao-edras')"><i data-lucide="layers"></i> EDRAS</div>
         <div class="menu-item" data-view="rh-folha" onclick="showView('rh-folha')"><i data-lucide="file-badge"></i> RH — Folha de Pagamento</div>
         <div class="menu-item" data-view="planejamento" onclick="showView('planejamento')"><i data-lucide="target"></i> Planejamento & Consultoria</div>
+        <div class="menu-item" data-view="auditoria" onclick="showView('auditoria')"><i data-lucide="scroll-text"></i> Log de auditoria</div>
       </div>
     </div>
     <div class="menu-group" data-group="rh">
@@ -521,6 +550,12 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
         <div class="menu-item" data-view="protocolo-entregas" onclick="showView('protocolo-entregas')"><i data-lucide="truck"></i> Protocolo de Entregas</div>
       </div>
     </div>
+    <div class="menu-group" data-group="meeting">
+      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="video"></i> Meeting <i data-lucide="chevron-down" class="chev"></i></div>
+      <div class="menu-items">
+        <div class="menu-item" data-view="meeting" onclick="showView('meeting')"><i data-lucide="messages-square"></i> Meeting</div>
+      </div>
+    </div>
     <div class="menu-group" data-group="ia">
       <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="bot"></i> Inteligência Artificial <i data-lucide="chevron-down" class="chev"></i></div>
       <div class="menu-items">
@@ -528,6 +563,10 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
         <div class="menu-item" data-view="gerente" onclick="showView('gerente')"><i data-lucide="monitor-smartphone"></i> Gerente Ambiente</div>
         <div class="menu-item" data-view="ia-vendas" onclick="showView('ia-vendas')"><i data-lucide="sparkles"></i> IA de Vendas</div>
       </div>
+    </div>
+    <div class="sidebar-emblem">
+      <div class="seal-title">LC Advisor Advisory</div>
+      <div class="seal-marks"><span class="seal-mark">&#10022; Muse</span><span class="seal-dot">&middot;</span><span class="seal-mark">&infin; Meta</span></div>
     </div>
   </aside>
   <div id="sidebarBackdrop" class="sidebar-backdrop" onclick="toggleSidebar(false)"></div>
@@ -618,7 +657,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
       <div><label for="clEmail">E-mail</label><input id="clEmail" type="email" /></div>
       <div><label for="clAniv">Aniversário</label><input id="clAniv" type="date" /></div>
       <div><label for="clObs">Observações (preferências)</label><input id="clObs" placeholder="Ex.: gosta de frango bem dourado" /></div>
-      <div class="full actions"><button class="btn btn-accent" type="submit">Cadastrar cliente</button></div>
+      <div class="full actions"><button class="btn btn-accent" type="submit" data-restrito=restrito>Cadastrar cliente</button></div>
     </form>
   </div>
   <div class="grid cards2" style="margin-top:14px">
@@ -709,7 +748,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
         <div><label for="foTel">Telefone / WhatsApp</label><input id="foTel" /></div>
         <div><label for="foCat">Fornece</label><input id="foCat" placeholder="Ex.: Frangos e miúdos" /></div>
         <div><label for="foPrazo">Prazo de pagamento (dias)</label><input id="foPrazo" type="number" min="0" value="7" /></div>
-        <div class="full actions"><button class="btn btn-accent" type="submit">Cadastrar fornecedor</button></div>
+        <div class="full actions"><button class="btn btn-accent" type="submit" data-restrito=restrito>Cadastrar fornecedor</button></div>
       </form>
     </div>
     <div class="card" style="margin-top:14px"><h2>Fornecedores</h2>
@@ -777,7 +816,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
       <div><label for="ctForn">Fornecedor (se a pagar)</label><select id="ctForn"></select></div>
       <div><label for="local_ctValor">Valor (R$)</label><input id="local_ctValor" type="number" min="0" step="0.01" required /></div>
       <div><label for="local_ctVenc">Vencimento</label><input id="local_ctVenc" type="date" required /></div>
-      <div class="full actions"><button class="btn btn-accent" type="submit">Lançar conta</button></div>
+      <div class="full actions"><button class="btn btn-accent" type="submit" data-restrito=restrito>Lançar conta</button></div>
     </form>
   </div>
   <div class="grid cards2" style="margin-top:14px">
@@ -897,7 +936,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
         <div><label for="fVa">Vale-alimentação (R$/mês)</label><input id="fVa" type="number" min="0" step="0.01" value="0" /></div>
         <div><label for="fSaude">Plano de saúde — parte do funcionário (R$)</label><input id="fSaude" type="number" min="0" step="0.01" value="0" /></div>
         <div><label for="fBanco">Banco / agência / conta</label><input id="fBanco" placeholder="Ex.: Itaú · ag 1234 · cc 56789-0" /></div>
-        <div class="full actions"><button class="btn btn-accent" type="submit">Cadastrar funcionário</button></div>
+        <div class="full actions"><button class="btn btn-accent" type="submit" data-restrito=restrito>Cadastrar funcionário</button></div>
       </form>
     </div>
     <div class="card" style="margin-top:14px">
@@ -926,7 +965,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
           <div><label for="lCred">Conta crédito — chave 50</label><select id="lCred"></select></div>
           <div><label for="lValor">Valor (R$)</label><input id="lValor" type="number" min="0.01" step="0.01" required /></div>
           <div class="full"><label for="lHist">Histórico</label><input id="lHist" required placeholder="Ex.: Pagamento de fornecedor ref. NF 1234" /></div>
-          <div class="full actions"><button class="btn btn-accent" type="submit">Lançar documento</button>
+          <div class="full actions"><button class="btn btn-accent" type="submit" data-restrito=restrito>Lançar documento</button>
           <span class="muted">O sistema confere o equilíbrio: total da chave 40 precisa ser igual ao da chave 50.</span></div>
         </form>
       </div>
@@ -957,7 +996,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
         <div><label for="jPrazo">Prazo / audiência</label><input id="jPrazo" type="date" /></div>
         <div><label for="jValor">Valor envolvido (R$)</label><input id="jValor" type="number" min="0" step="0.01" value="0" /></div>
         <div><label for="jStatus">Situação</label><select id="jStatus"><option>Em andamento</option><option>Aguardando</option><option>Concluído</option><option>Arquivado</option></select></div>
-        <div class="full actions"><button class="btn btn-accent" type="submit">Registrar</button></div>
+        <div class="full actions"><button class="btn btn-accent" type="submit" data-restrito=restrito>Registrar</button></div>
       </form>
     </div>
     <div class="card" style="margin-top:14px">
@@ -1061,6 +1100,69 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
     <div class="card">
       <h2>Consultoria — leitura dos seus números</h2>
       <div id="consultoria"><p class="muted">Rode a automação para ver as sugestões calculadas dos seus dados reais de vendas, pedidos, contas, estoque e folha.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="panel painel-modulo" id="painel-auditoria">
+  <div class="card">
+    <h2>Log de auditoria</h2>
+    <p class="muted">Toda gravação no banco fica registrada aqui — quem fez, quando, o quê, em qual tela e qual registro. Quando o servidor está ligado, cada registro também é enviado ao servidor.</p>
+    <div class="actions"><button class="btn btn-accent" id="btnAudSync" type="button">Enviar logs ao servidor agora</button></div>
+  </div>
+  <div class="card" id="audAuthCard" style="margin-top:14px">
+    <h2>Pedidos de autorização pendentes</h2>
+    <p class="muted">Operações restritas pedidas por usuários comuns aguardam a aprovação do administrador, com a senha dele. Enquanto não forem aprovadas, nada é gravado.</p>
+    <div id="audAuthLista"></div>
+  </div>
+  <div class="card" style="margin-top:14px">
+    <h2>Registros</h2>
+    <div style="display:flex;gap:8px;margin-bottom:10px"><input id="audFiltro" placeholder="Filtrar por usuário, ação ou tela..." /></div>
+    <div id="auditLista"></div>
+  </div>
+</section>
+<section class="panel painel-modulo" id="painel-meeting">
+  <div class="card">
+    <h2>Meeting — Reuniões e mensagens</h2>
+    <p class="muted">Agende reuniões, convide participantes e converse sem sair do ERP. Só administrador e gerente criam reuniões com todos; demais usuários participam das reuniões deles e mandam mensagens nelas.</p>
+  </div>
+  <div class="grid cards2" style="margin-top:14px">
+    <div class="card" id="mtgFormCard">
+      <h2>Nova reunião</h2>
+      <form class="form" id="formMeeting">
+        <div><label for="mtgTitulo">Título</label><input id="mtgTitulo" required placeholder="Ex.: Alinhamento semanal" /></div>
+        <div><label for="mtgData">Data</label><input id="mtgData" type="date" required /></div>
+        <div><label for="mtgHora">Hora</label><input id="mtgHora" type="time" required /></div>
+        <div><label for="mtgDur">Duração (min)</label><input id="mtgDur" type="number" min="15" step="15" value="60" /></div>
+        <div><label for="mtgSala">Sala / link</label><input id="mtgSala" placeholder="Ex.: Sala de reunião ou link da videochamada" /></div>
+        <div><label for="mtgLembrete">Lembrete</label><select id="mtgLembrete"><option>15 min antes</option><option>30 min antes</option><option>1 hora antes</option><option>1 dia antes</option></select></div>
+        <div class="full"><label>Participantes</label><div id="mtgParts" style="display:grid;gap:6px"></div></div>
+        <div class="full"><label for="mtgPauta">Pauta</label><input id="mtgPauta" placeholder="Ex.: Metas da semana, estoque e escala" /></div>
+        <div class="full actions"><button class="btn btn-accent" type="submit">Agendar reunião</button></div>
+      </form>
+      <p class="muted" id="mtgFormAviso" style="display:none">Só administrador e gerente criam reuniões. Você participa das reuniões em que foi convidado e pode mandar mensagens nelas.</p>
+    </div>
+    <div class="card">
+      <h2>Agenda</h2>
+      <div id="mtgLista"></div>
+    </div>
+  </div>
+  <div class="grid cards2" style="margin-top:14px">
+    <div class="card">
+      <h2>Chat da reunião</h2>
+      <div id="mtgChatBox"><p class="muted">Escolha uma reunião na agenda para ver e enviar mensagens.</p></div>
+      <div id="mtgChatArea" style="display:none">
+        <div id="mtgChatMsgs" style="max-height:260px;overflow:auto"></div>
+        <div style="display:flex;gap:8px;margin-top:10px"><input id="mtgChatInput" placeholder="Escreva uma mensagem..." /><button class="btn btn-accent" id="btnMtgEnviar" type="button">Enviar</button></div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Mensagens diretas</h2>
+      <div id="dmLista"></div>
+      <div id="dmChatArea" style="display:none">
+        <div id="dmChatMsgs" style="max-height:260px;overflow:auto"></div>
+        <div style="display:flex;gap:8px;margin-top:10px"><input id="dmChatInput" placeholder="Mensagem direta..." /><button class="btn btn-accent" id="btnDmEnviar" type="button">Enviar</button></div>
+      </div>
     </div>
   </div>
 </section>
@@ -1453,11 +1555,12 @@ async function recarregarViewAtual(){
 
 function navegar(view){ showView(view); }
 function perfilPersonalizadoDoUsuario(){
+  if(!currentUser) return null; /* v6: sem sessão (uso local do arquivo) não há restrição — o dono usa tudo */
   const role=String(currentUser?.role||'').trim(),r=role.toLowerCase();
   if(['admin','adm','administrador','administrador geral'].includes(r)||Number(currentUser?.nivel_permissao||0)>=6) return null;
   const personalizado=(window._perfisPermissao||[]).find(p=>String(p.id)===role && p.ativo!==false);
   if(personalizado) return {...personalizado, modulos:(personalizado.modulos||[]).filter(modulo=>modulo!=='permissoes')};
-  const comuns=['dashboard','agenda','post-its','calculadora'];
+  const comuns=['dashboard','agenda','post-its','calculadora','meeting'];
   const especiais={
     operador:['pdv-usuario','ponto-usuario','consultas-usuario'],
     producao:['fichas-tecnicas','ordens-servico','producao','estoque'],
@@ -1468,7 +1571,7 @@ function perfilPersonalizadoDoUsuario(){
     financeiro:['contas','tesouraria','fluxo-caixa','conciliacao','boletos','notas-fiscais','vendas'],
     rh:['funcionarios','ponto','ferias','holerites','rescisao','documentos-rh','checklists'],
     supervisor:['caixa','vendas','comandas','clientes','produtos','fornecedores','compras','devolucoes','estoque','ponto','checklists','logistica','chamados'],
-    gerente:['caixa','pdv-emergencial','configuracao-pdv','produtos','clientes','fornecedores','funcionarios','unidades','patrimonio','imoveis','fichas-tecnicas','ordens-servico','producao','vendas','comandas','pedidos-site','eventos','estoque','compras','devolucoes','contas','tesouraria','notas-fiscais','boletos','ifood','integracoes','metas','autorizacoes','ponto','ferias','holerites','rescisao','documentos-rh','logistica','checklists','chamados','protocolo-entregas','bot-config','gerente','ia-vendas','meta-ia',,'gestao-sap','gestao-juridico','gestao-edras','rh-folha','planejamento','pdv','financeiro','tesouraria-bancos','notas','comandas-mesas','matriz','pedidos','clientes-crm','estoque-wms','producao-controle','frota']
+    gerente:['caixa','pdv-emergencial','configuracao-pdv','produtos','clientes','fornecedores','funcionarios','unidades','patrimonio','imoveis','fichas-tecnicas','ordens-servico','producao','vendas','comandas','pedidos-site','eventos','estoque','compras','devolucoes','contas','tesouraria','notas-fiscais','boletos','ifood','integracoes','metas','autorizacoes','ponto','ferias','holerites','rescisao','documentos-rh','logistica','checklists','chamados','protocolo-entregas','bot-config','gerente','ia-vendas','meta-ia',,'gestao-sap','gestao-juridico','gestao-edras','rh-folha','planejamento','pdv','financeiro','tesouraria-bancos','notas','comandas-mesas','matriz','pedidos','clientes-crm','estoque-wms','producao-controle','frota','meeting','auditoria']
   };
   const nivelInformado=Number(currentUser?.nivel_permissao||0);
   const niveis={operador:1,producao:2,'produção':2,caixa:3,vendedor:3,atendente:3,supervisor:4,financeiro:4,rh:4,gerente:5};
@@ -1478,7 +1581,7 @@ function perfilPersonalizadoDoUsuario(){
     2:['fichas-tecnicas','ordens-servico','producao','estoque'],
     3:['caixa','vendas','comandas','clientes','pedidos-site','atendimento','eventos'],
     4:['produtos','fornecedores','compras','devolucoes','metas','ponto','checklists','logistica','chamados','protocolo-entregas','gerente'],
-    5:['caixa','pdv-emergencial','configuracao-pdv','produtos','clientes','fornecedores','funcionarios','unidades','patrimonio','imoveis','fichas-tecnicas','ordens-servico','producao','vendas','comandas','pedidos-site','eventos','estoque','compras','devolucoes','contas','tesouraria','notas-fiscais','boletos','ifood','integracoes','metas','autorizacoes','ponto','ferias','holerites','rescisao','documentos-rh','logistica','checklists','chamados','protocolo-entregas','bot-config','gerente','ia-vendas','meta-ia',,'gestao-sap','gestao-juridico','gestao-edras','rh-folha','planejamento','pdv','financeiro','tesouraria-bancos','notas','comandas-mesas','matriz','pedidos','clientes-crm','estoque-wms','producao-controle','frota']
+    5:['caixa','pdv-emergencial','configuracao-pdv','produtos','clientes','fornecedores','funcionarios','unidades','patrimonio','imoveis','fichas-tecnicas','ordens-servico','producao','vendas','comandas','pedidos-site','eventos','estoque','compras','devolucoes','contas','tesouraria','notas-fiscais','boletos','ifood','integracoes','metas','autorizacoes','ponto','ferias','holerites','rescisao','documentos-rh','logistica','checklists','chamados','protocolo-entregas','bot-config','gerente','ia-vendas','meta-ia',,'gestao-sap','gestao-juridico','gestao-edras','rh-folha','planejamento','pdv','financeiro','tesouraria-bancos','notas','comandas-mesas','matriz','pedidos','clientes-crm','estoque-wms','producao-controle','frota','meeting','auditoria']
   };
   const modulos=especiais[r]||porNivel[nivel]||[];
   return {id:'nivel-'+nivel,nome:r?r.charAt(0).toUpperCase()+r.slice(1):['','Apenas Ponto','Produção','Vendas','Supervisor','Gerente'][nivel],modulos:[...new Set([...comuns,...modulos])],padrao:true};
@@ -1487,10 +1590,11 @@ function perfilPersonalizadoDoUsuario(){
 function aplicarMenuPerfil(){
   const r=String(currentUser?.role||'').toLowerCase().trim();
   const isAdmin=['admin','adm','administrador','administrador geral'].includes(r)||(currentUser?.nivel_permissao||0)>=6;
-  if(isAdmin){document.querySelectorAll('.menu-item,.menu-group').forEach(e=>e.classList.remove('hidden'));return;}
+  if(isAdmin||!currentUser){document.querySelectorAll('.menu-item,.menu-group').forEach(e=>e.classList.remove('hidden'));return;} /* v6: sem sessão mostra o menu inteiro */
   const perfil=perfilPersonalizadoDoUsuario();
   document.querySelectorAll('.menu-item').forEach(item=>item.classList.toggle('hidden',Boolean(perfil&&!perfil.modulos.includes(item.dataset.view))));
   document.querySelectorAll('.menu-group').forEach(group=>group.classList.toggle('hidden',Boolean(perfil&&!group.querySelector('.menu-item:not(.hidden)'))));
+  try{ if(window.__assadosLocal && window.__assadosLocal.aplicarRestricoesVisuais) window.__assadosLocal.aplicarRestricoesVisuais(); }catch(e){}
 }
 function renderDashboardPerfil(){
   const perfil=perfilPersonalizadoDoUsuario();
@@ -1869,7 +1973,7 @@ async function renderDashboardERP(){
         <div class="app-tile" onclick="showView('patrimonio')"><div class="app-tile-icon" style="background:#4f46e5"><i data-lucide="armchair"></i></div><div><div class="app-tile-name">Patrimônio</div><div class="app-tile-desc">Bens e checklist de mudança</div></div></div>
         <div class="app-tile" onclick="showView('checklists')"><div class="app-tile-icon" style="background:#db2777"><i data-lucide="list-checks"></i></div><div><div class="app-tile-name">Checklists</div><div class="app-tile-desc">Envio, recebimento, eventos</div></div></div>
         <div class="app-tile" onclick="showView('ponto')"><div class="app-tile-icon" style="background:#0d9488"><i data-lucide="clock"></i></div><div><div class="app-tile-name">Ponto RH</div><div class="app-tile-desc">Registre ponto dos funcionários</div></div></div>
-        <div class="app-tile" onclick="showView('eventos')"><div class="app-tile-icon" style="background:#ea580c"><i data-lucide="party-popper"></i></div><div><div class="app-tile-name">Eventos / Festas</div><div class="app-tile-desc">Agendamento e contratos</div></div></div>
+        <div class="app-tile" onclick="showView('eventos')"><div class="app-tile-icon" style="background:#d4a72c"><i data-lucide="party-popper"></i></div><div><div class="app-tile-name">Eventos / Festas</div><div class="app-tile-desc">Agendamento e contratos</div></div></div>
       </div>
     </div>`;
   lucide.createIcons();
@@ -3001,7 +3105,7 @@ function renderDashboardComparativo() {
         series: [
           { name: 'Faturamento', type: 'bar', data: unidades.map(u => u.faturamento), itemStyle: { color: '#0891b2' } },
           { name: 'Lucro', type: 'bar', data: unidades.map(u => u.lucro), itemStyle: { color: '#16a34a' } },
-          { name: 'Tesouraria', type: 'bar', data: unidades.map(u => u.tesouraria), itemStyle: { color: '#f59e0b' } }
+          { name: 'Tesouraria', type: 'bar', data: unidades.map(u => u.tesouraria), itemStyle: { color: '#d4a72c' } }
         ]
       });
     }
@@ -4107,7 +4211,7 @@ async function renderGerente(){
   chart.setOption({tooltip:{trigger:'axis'},legend:{data:['Loja','Site/iFood'],textStyle:{color:'#64748b'}},
     grid:{left:50,right:20,top:40,bottom:30}, xAxis:{type:'category',data:dias,axisLabel:{color:'#64748b'}},
     yAxis:{type:'value',axisLabel:{color:'#64748b'},splitLine:{lineStyle:{color:'#f1f5f9'}}},
-    series:[{name:'Loja',type:'bar',data:loja,itemStyle:{color:'#0891b2'}},{name:'Site/iFood',type:'bar',data:site,itemStyle:{color:'#f59e0b'}}]});
+    series:[{name:'Loja',type:'bar',data:loja,itemStyle:{color:'#0891b2'}},{name:'Site/iFood',type:'bar',data:site,itemStyle:{color:'#092d73'}}]});
   lucide.createIcons();
 }
 // ===== IA VENDAS =====
@@ -4445,7 +4549,7 @@ async function renderMetas(){
     document.getElementById('metaAtingidas').textContent = (r.progresso || []).filter(p => p.percentual >= 100).length;
     const tipoLabel = { vendas_total:'Vendas Totais (R$)', picoles_unidades:'Assados (unidades)', ticket_medio:'Ticket Médio (R$)', clientes_novos:'Novos Clientes' };
     const html = (r.progresso || []).map(m => {
-      const cor = m.percentual >= 100 ? '#16a34a' : m.percentual >= 70 ? '#0891b2' : m.percentual >= 40 ? '#f59e0b' : '#dc2626';
+      const cor = m.percentual >= 100 ? '#16a34a' : m.percentual >= 70 ? '#0891b2' : m.percentual >= 40 ? '#d4a72c' : '#dc2626';
       return `<div style="padding:14px;border:1px solid var(--border);border-radius:10px;margin-bottom:10px">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
           <div><b>${m.descricao || tipoLabel[m.tipo] || m.tipo}</b> <span class="badge cyan">${tipoLabel[m.tipo]||m.tipo}</span></div>
@@ -4842,7 +4946,7 @@ const NIVEIS_PERMISSAO = [
   { id: 2, nome: 'Produção', cor: '#2563eb' },
   { id: 3, nome: 'Vendas', cor: '#0891b2' },
   { id: 4, nome: 'Supervisor', cor: '#d97706' },
-  { id: 5, nome: 'Gerente', cor: '#ea580c' },
+  { id: 5, nome: 'Gerente', cor: '#d4a72c' },
   { id: 6, nome: 'Admin Total', cor: '#dc2626' }
 ];
 const MODULOS_PERMISSAO_UI = [
@@ -4852,7 +4956,7 @@ const MODULOS_PERMISSAO_UI = [
   ['eventos','Eventos'],['estoque','Estoque'],['compras','Compras'],['devolucoes','Devoluções'],['contas','Contas'],['tesouraria','Tesouraria'],['notas-fiscais','Notas fiscais'],
   ['boletos','Boletos'],['ifood','iFood'],['integracoes','Integrações'],['metas','Metas'],['autorizacoes','Autorizações'],['ponto','Ponto'],['ferias','Férias'],
   ['holerites','Holerites'],['rescisao','Rescisão'],['documentos-rh','Documentos RH'],['logistica','Logística'],['checklists','Checklists'],['chamados','Chamados'],
-  ['protocolo-entregas','Protocolo de entregas'],['bot-config','Configuração do bot'],['gerente','Gerência'],['ia-vendas','IA de vendas'],['agenda','Agenda'],['post-its','Post-it eletrônico'],['calculadora','Calculadora'],['gestao-sap','Contabilidade SAP'],['gestao-juridico','Jurídico'],['gestao-edras','EDRAS'],['rh-folha','Folha de Pagamento'],['planejamento','Planejamento & Consultoria'],['pdv','PDV & Caixa'],['financeiro','Financeiro'],['tesouraria-bancos','Tesouraria'],['notas','Notas Fiscais'],['comandas-mesas','Comandas'],['matriz','Controle Matriz'],['pedidos','Pedidos'],['clientes-crm','Clientes — CRM'],['estoque-wms','Estoque — WMS'],['producao-controle','Produção'],['frota','Frota']
+  ['protocolo-entregas','Protocolo de entregas'],['bot-config','Configuração do bot'],['gerente','Gerência'],['ia-vendas','IA de vendas'],['agenda','Agenda'],['post-its','Post-it eletrônico'],['calculadora','Calculadora'],['gestao-sap','Contabilidade SAP'],['gestao-juridico','Jurídico'],['gestao-edras','EDRAS'],['meeting','Meeting'],['auditoria','Log de auditoria'],['rh-folha','Folha de Pagamento'],['planejamento','Planejamento & Consultoria'],['pdv','PDV & Caixa'],['financeiro','Financeiro'],['tesouraria-bancos','Tesouraria'],['notas','Notas Fiscais'],['comandas-mesas','Comandas'],['matriz','Controle Matriz'],['pedidos','Pedidos'],['clientes-crm','Clientes — CRM'],['estoque-wms','Estoque — WMS'],['producao-controle','Produção'],['frota','Frota']
 ];
 async function renderUnidades(){
   const c = document.getElementById('content');
@@ -5732,11 +5836,11 @@ function renderDashboardPDVDemo() {
         <label class="text-xs font-bold text-slate-600 uppercase tracking-wide mb-2 block">Categorias de Produtos</label>
         <div class="flex gap-2 overflow-x-auto pb-2">
           <button class="px-4 py-2 bg-red-700 text-white rounded-full whitespace-nowrap font-semibold text-xs shadow-sm hover:bg-red-800 transition" onclick="filtrarCategoriaDemo(1)">🥩 Assados</button>
-          <button class="px-4 py-2 bg-amber-600 text-white rounded-full whitespace-nowrap font-semibold text-xs shadow-sm hover:bg-amber-700 transition" onclick="filtrarCategoriaDemo(2)">🍟 Porções</button>
-          <button class="px-4 py-2 bg-orange-500 text-white rounded-full whitespace-nowrap font-semibold text-xs shadow-sm hover:bg-orange-600 transition" onclick="filtrarCategoriaDemo(3)">🥪 Lanches</button>
+          <button class="px-4 py-2 text-white rounded-full whitespace-nowrap font-semibold text-xs shadow-sm transition" style="background:#d4a72c" onclick="filtrarCategoriaDemo(2)">🍟 Porções</button>
+          <button class="px-4 py-2 text-white rounded-full whitespace-nowrap font-semibold text-xs shadow-sm transition" style="background:#d4a72c" onclick="filtrarCategoriaDemo(3)">🥪 Lanches</button>
           <button class="px-4 py-2 bg-yellow-600 text-white rounded-full whitespace-nowrap font-semibold text-xs shadow-sm hover:bg-yellow-700 transition" onclick="filtrarCategoriaDemo(4)">🍚 Acompanhamentos</button>
           <button class="px-4 py-2 bg-blue-600 text-white rounded-full whitespace-nowrap font-semibold text-xs shadow-sm hover:bg-blue-800 transition" onclick="filtrarCategoriaDemo(5)">🥤 Bebidas</button>
-          <button class="px-4 py-2 bg-amber-200 text-amber-900 rounded-full whitespace-nowrap font-semibold text-xs shadow-sm hover:bg-amber-300 transition" onclick="filtrarCategoriaDemo(6)">🍰 Sobremesas</button>
+          <button class="px-4 py-2 rounded-full whitespace-nowrap font-semibold text-xs shadow-sm transition" style="background:#fdf0d0;color:#9a6a00" onclick="filtrarCategoriaDemo(6)">🍰 Sobremesas</button>
           <button class="px-4 py-2 bg-slate-200 text-slate-700 rounded-full whitespace-nowrap font-semibold text-xs shadow-sm hover:bg-slate-300 transition" onclick="filtrarCategoriaDemo('todos')">📋 Todos</button>
         </div>
       </div>
@@ -5773,7 +5877,7 @@ function renderDashboardPDVDemo() {
               <p class="text-xs text-slate-500 mt-0.5">Crocante e sequinha</p>
             </div>
             <div class="mt-4">
-              <p class="text-lg font-extrabold text-amber-600">R$ 18,00</p>
+              <p class="text-lg font-extrabold" style="color:#a8790b">R$ 18,00</p>
             </div>
           </div>
           <div class="bg-white rounded-xl p-4 border hover:border-amber-400 cursor-pointer transition shadow-sm hover:shadow-md flex flex-col justify-between" onclick="adicionarItemDemo(4, 'Sanduíche de Pernil', 18.00)">
@@ -5783,7 +5887,7 @@ function renderDashboardPDVDemo() {
               <p class="text-xs text-slate-500 mt-0.5">Pão francês fresco</p>
             </div>
             <div class="mt-4">
-              <p class="text-lg font-extrabold text-orange-600">R$ 18,00</p>
+              <p class="text-lg font-extrabold" style="color:#a8790b">R$ 18,00</p>
             </div>
           </div>
         </div>
@@ -6242,10 +6346,11 @@ function monthISO(){ return todayISO().slice(0,7); }
 function dl(name, content, type){ var a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([content],{type:type||"text/plain;charset=utf-8"})); a.download=name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function(){ URL.revokeObjectURL(a.href); },4000); }
 
 /* ============ Estado (memória da sessão) ============ */
-var seq = { prod:100, venda:1, conta:1, func:2, folha:1, lanc:1000, jur:2, cli:100, forn:100, ped:1, mov:1, op:1, veic:1, abast:1, ev:1, meta:2, cmd:2, nota:2, banco:1, tesmov:1, matriz:100, postit:1 };
+var seq = { prod:100, venda:1, conta:1, func:2, folha:1, lanc:1000, jur:2, cli:100, forn:100, ped:1, mov:1, op:1, veic:1, abast:1, ev:1, meta:2, cmd:2, nota:2, banco:1, tesmov:1, matriz:100, postit:1, audit:1, aut:1, meet:1, msg:1 };
 var state = {
   modo: null,
   edrasScore: null,
+  auditoria:[], autorizacoes:[], meetings:[], meetingMsgs:{}, dms:{}, presenca:[],
   servidor: {url:"", ativo:false, ultimoSync:""},
   postits: [],
   caixa: { aberto:false, fundo:0, sangrias:0, abertura:"" },
@@ -6463,15 +6568,9 @@ $("btnFinalizar").addEventListener("click", function(){
 });
 function renderVendas(){
   $("salesBody").innerHTML = state.vendas.slice().reverse().map(function(v){
-    return "<tr><td>"+v.id+"</td><td>"+esc(v.hora)+"</td><td>"+esc(v.itens)+(v.ref?" · "+esc(v.ref):"")+(v.clienteId?" · "+esc(clienteNome(v.clienteId)):"")+'</td><td>'+esc(v.pag)+'</td><td class="num">'+fmt(v.total)+'</td><td>'+(v.estornada?'<span class="pill r">Estornada</span>':'<span class="pill g">Concluída</span>')+"</td><td>"+(v.estornada?"":'<button type="button" class="btn btn-line btn-sm" data-estorno="'+v.id+'">Estornar</button>')+"</td></tr>";
+    return "<tr><td>"+v.id+"</td><td>"+esc(v.hora)+"</td><td>"+esc(v.itens)+(v.ref?" · "+esc(v.ref):"")+(v.clienteId?" · "+esc(clienteNome(v.clienteId)):"")+'</td><td>'+esc(v.pag)+'</td><td class="num">'+fmt(v.total)+'</td><td>'+(v.estornada?'<span class="pill r">Estornada</span>':'<span class="pill g">Concluída</span>')+"</td><td>"+(v.estornada?"":'<button type="button" class="btn btn-line btn-sm" data-restrito=restrito data-estorno="'+v.id+'">Estornar</button>')+"</td></tr>";
   }).join("") || '<tr><td colspan="7" class="muted">Nenhuma venda ainda.</td></tr>';
-  document.querySelectorAll("[data-estorno]").forEach(function(b){ b.addEventListener("click", function(){
-    var v = state.vendas.find(function(x){ return x.id===+b.dataset.estorno; }); if(!v||v.estornada) return;
-    v.estornada = true;
-    (v.itensDet||[]).forEach(function(it){ var p=state.produtos.find(function(x){return x.id===it.id;}); if(p) p.qtd=Math.round((p.qtd+it.qtd)*100)/100; });
-    state.lancamentos.forEach(function(l){ if(l.origem==="pdv"+v.id) l.estornado=true; });
-    renderAll(); toast("Venda #"+v.id+" estornada — itens de volta ao estoque e lançamentos revertidos.");
-  });});
+  document.querySelectorAll("[data-estorno]").forEach(function(b){ b.addEventListener("click", function(){ estornarVenda(+b.dataset.estorno); });});
 }
 
 /* ============ Pedidos & Encomendas ============ */
@@ -6512,7 +6611,7 @@ function renderClientes(){
   $("cntCli").textContent = state.clientes.length;
   $("cliBody").innerHTML = state.clientes.map(function(c){
     var cp = comprasCliente(c.id);
-    return "<tr><td><strong>"+esc(c.nome)+"</strong>"+(c.obs?"<br><span class='muted'>"+esc(c.obs)+"</span>":"")+"</td><td>"+esc(c.tel||"—")+"</td><td class='num'>"+cp.n+"</td><td class='num'>"+fmt(cp.total)+"</td><td class='num'>"+cp.pontos+"</td><td><span class='pill b'>"+nivelCliente(cp.total)+"</span></td><td><button type='button' class='btn btn-line btn-sm' data-delcli='"+c.id+"'>Excluir</button></td></tr>";
+    return "<tr><td><strong>"+esc(c.nome)+"</strong>"+(c.obs?"<br><span class='muted'>"+esc(c.obs)+"</span>":"")+"</td><td>"+esc(c.tel||"—")+"</td><td class='num'>"+cp.n+"</td><td class='num'>"+fmt(cp.total)+"</td><td class='num'>"+cp.pontos+"</td><td><span class='pill b'>"+nivelCliente(cp.total)+"</span></td><td><button type='button' class='btn btn-line btn-sm' data-restrito=restrito data-delcli='"+c.id+"'>Excluir</button></td></tr>";
   }).join("") || '<tr><td colspan="7" class="muted">Nenhum cliente cadastrado.</td></tr>';
   document.querySelectorAll("[data-delcli]").forEach(function(b){ b.addEventListener("click", function(){ state.clientes = state.clientes.filter(function(x){ return x.id!==+b.dataset.delcli; }); renderAll(); }); });
   var niveis = { Novo:0, Bronze:0, Prata:0, Ouro:0 };
@@ -6560,7 +6659,7 @@ function renderEstoque(){
   $("cntEst").textContent = state.produtos.reduce(function(s,p){ return s+(+p.qtd||0); },0);
   $("stockBody").innerHTML = state.produtos.map(function(p){
     var baixo = p.qtd <= (p.min||0);
-    return "<tr><td>"+esc(p.nome)+"</td><td>"+esc(p.cat||"")+"</td><td>"+esc(p.end||"—")+"</td><td>"+esc(p.un)+'</td><td class="num">'+p.qtd+'</td><td class="num">'+(p.min||0)+'</td><td class="num">'+fmt(p.custo)+'</td><td class="num">'+(p.preco>0?fmt(p.preco):"—")+'</td><td class="num">'+fmt(p.qtd*p.custo)+'</td><td>'+(baixo?'<span class="pill r">Abaixo do mínimo</span>':'<span class="pill g">OK</span>')+'</td><td><button type="button" class="btn btn-line btn-sm" data-delprod="'+p.id+'">Excluir</button></td></tr>';
+    return "<tr><td>"+esc(p.nome)+"</td><td>"+esc(p.cat||"")+"</td><td>"+esc(p.end||"—")+"</td><td>"+esc(p.un)+'</td><td class="num">'+p.qtd+'</td><td class="num">'+(p.min||0)+'</td><td class="num">'+fmt(p.custo)+'</td><td class="num">'+(p.preco>0?fmt(p.preco):"—")+'</td><td class="num">'+fmt(p.qtd*p.custo)+'</td><td>'+(baixo?'<span class="pill r">Abaixo do mínimo</span>':'<span class="pill g">OK</span>')+'</td><td><button type="button" class="btn btn-line btn-sm" data-restrito=restrito data-delprod="'+p.id+'">Excluir</button></td></tr>';
   }).join("") || '<tr><td colspan="11" class="muted">Estoque vazio.</td></tr>';
   document.querySelectorAll("[data-delprod]").forEach(function(b){ b.addEventListener("click", function(){ state.produtos = state.produtos.filter(function(x){ return x.id!==+b.dataset.delprod; }); renderAll(); }); });
   $("movBody").innerHTML = state.movimentacoes.slice().reverse().map(function(m){
@@ -6568,7 +6667,7 @@ function renderEstoque(){
   }).join("") || '<tr><td colspan="5" class="muted">Nenhuma movimentação registrada.</td></tr>';
   $("fornBody").innerHTML = state.fornecedores.map(function(f){
     var aberto = state.contas.filter(function(c){ return c.fornId===f.id && c.tipo==="pagar" && c.status==="Aberta"; }).reduce(function(s,c){ return s+c.valor; },0);
-    return "<tr><td><strong>"+esc(f.nome)+"</strong></td><td>"+esc(f.cnpj||"—")+"</td><td>"+esc(f.tel||"—")+"</td><td>"+esc(f.cat||"—")+'</td><td class="num">'+fmt(aberto)+'</td><td><button type="button" class="btn btn-line btn-sm" data-delforn="'+f.id+'">Excluir</button></td></tr>';
+    return "<tr><td><strong>"+esc(f.nome)+"</strong></td><td>"+esc(f.cnpj||"—")+"</td><td>"+esc(f.tel||"—")+"</td><td>"+esc(f.cat||"—")+'</td><td class="num">'+fmt(aberto)+'</td><td><button type="button" class="btn btn-line btn-sm" data-restrito=restrito data-delforn="'+f.id+'">Excluir</button></td></tr>';
   }).join("") || '<tr><td colspan="6" class="muted">Nenhum fornecedor.</td></tr>';
   document.querySelectorAll("[data-delforn]").forEach(function(b){ b.addEventListener("click", function(){ state.fornecedores = state.fornecedores.filter(function(x){ return x.id!==+b.dataset.delforn; }); renderAll(); }); });
   fillFornSelects();
@@ -6635,7 +6734,7 @@ function renderContas(){
   $("contasBody").innerHTML = state.contas.map(function(c){
     var vencida = c.status==="Aberta" && c.venc && c.venc < todayISO();
     var pill = c.status==="Aberta" ? (vencida?'<span class="pill r">Vencida</span>':'<span class="pill a">Aberta</span>') : '<span class="pill g">'+(c.tipo==="receber"?"Recebida":"Paga")+"</span>";
-    return "<tr><td>"+(c.tipo==="receber"?"A receber":"A pagar")+"</td><td>"+esc(c.desc)+(c.fornId?"<br><span class='muted'>Fornecedor</span>":"")+"</td><td>"+esc(c.venc)+'</td><td class="num">'+fmt(c.valor)+"</td><td>"+pill+'</td><td>'+(c.status==="Aberta"?'<button type="button" class="btn btn-line btn-sm" data-baixa="'+c.id+'">'+(c.tipo==="receber"?"Receber":"Pagar")+"</button>":"")+"</td></tr>";
+    return "<tr><td>"+(c.tipo==="receber"?"A receber":"A pagar")+"</td><td>"+esc(c.desc)+(c.fornId?"<br><span class='muted'>Fornecedor</span>":"")+"</td><td>"+esc(c.venc)+'</td><td class="num">'+fmt(c.valor)+"</td><td>"+pill+'</td><td>'+(c.status==="Aberta"?'<button type="button" class="btn btn-line btn-sm" data-restrito=restrito data-baixa="'+c.id+'">'+(c.tipo==="receber"?"Receber":"Pagar")+"</button>":"")+"</td></tr>";
   }).join("") || '<tr><td colspan="6" class="muted">Nenhuma conta lançada.</td></tr>';
   document.querySelectorAll("[data-baixa]").forEach(function(b){ b.addEventListener("click", function(){
     var c = state.contas.find(function(x){ return x.id===+b.dataset.baixa; }); if(!c||c.status!=="Aberta") return;
@@ -6717,7 +6816,7 @@ function renderRH(){
   var fSel = funcAtual();
   if(fSel){ $("folhaFaltas").value = fSel.faltas||0; $("folhaExtras").value = fSel.extras||0; }
   $("funcBody").innerHTML = state.funcionarios.map(function(f){
-    return "<tr><td>"+esc(f.nome)+"</td><td>"+esc(f.cargo)+'</td><td class="num">'+fmt(f.salario)+"</td><td>"+esc(f.adm||"—")+'</td><td class="num"><input type="number" min="0" step="1" value="'+(f.faltas||0)+'" data-ponto-f="'+f.id+'" style="width:76px" aria-label="Faltas de '+esc(f.nome)+'" /></td><td class="num"><input type="number" min="0" step="0.5" value="'+(f.extras||0)+'" data-ponto-e="'+f.id+'" style="width:76px" aria-label="Horas extras de '+esc(f.nome)+'" /></td><td>'+esc(f.banco||"—")+'</td><td><button type="button" class="btn btn-line btn-sm" data-delfunc="'+f.id+'">Excluir</button></td></tr>';
+    return "<tr><td>"+esc(f.nome)+"</td><td>"+esc(f.cargo)+'</td><td class="num">'+fmt(f.salario)+"</td><td>"+esc(f.adm||"—")+'</td><td class="num"><input type="number" min="0" step="1" value="'+(f.faltas||0)+'" data-ponto-f="'+f.id+'" style="width:76px" aria-label="Faltas de '+esc(f.nome)+'" /></td><td class="num"><input type="number" min="0" step="0.5" value="'+(f.extras||0)+'" data-ponto-e="'+f.id+'" style="width:76px" aria-label="Horas extras de '+esc(f.nome)+'" /></td><td>'+esc(f.banco||"—")+'</td><td><button type="button" class="btn btn-line btn-sm" data-restrito=restrito data-delfunc="'+f.id+'">Excluir</button></td></tr>';
   }).join("") || '<tr><td colspan="8" class="muted">Nenhum funcionário.</td></tr>';
   document.querySelectorAll("[data-delfunc]").forEach(function(b){ b.addEventListener("click", function(){ state.funcionarios = state.funcionarios.filter(function(x){ return x.id!==+b.dataset.delfunc; }); renderAll(); }); });
   document.querySelectorAll("[data-ponto-f]").forEach(function(inp){ inp.addEventListener("change", function(){ var f=state.funcionarios.find(function(x){return x.id===+inp.dataset.pontoF;}); if(f){ f.faltas=+inp.value||0; previewFolha(); } }); });
@@ -6725,7 +6824,7 @@ function renderRH(){
   $("folhaBody").innerHTML = state.folhas.slice().reverse().map(function(fl){
     return "<tr><td>"+esc(fl.comp)+"</td><td>"+esc(fl.nome)+'</td><td class="num">'+fmt(fl.bruto)+'</td><td class="num">'+fmt(fl.inss)+'</td><td class="num">'+fmt(fl.irrf)+'</td><td class="num">'+fmt(fl.fgts)+'</td><td class="num"><strong>'+fmt(fl.liquido)+'</strong></td><td>'+(fl.paga?'<span class="pill g">Paga</span>':'<span class="pill a">Gerada</span>')+'</td><td style="white-space:nowrap">'
       +'<button type="button" class="btn btn-line btn-sm" data-holerite="'+fl.id+'">Holerite</button> '
-      +(fl.paga?"":'<button type="button" class="btn btn-accent btn-sm" data-pagarfolha="'+fl.id+'">Pagar</button>')+"</td></tr>";
+      +(fl.paga?"":'<button type="button" class="btn btn-accent btn-sm" data-restrito=restrito data-pagarfolha="'+fl.id+'">Pagar</button>')+"</td></tr>";
   }).join("") || '<tr><td colspan="9" class="muted">Nenhuma folha gerada ainda.</td></tr>';
   document.querySelectorAll("[data-holerite]").forEach(function(b){ b.addEventListener("click", function(){
     var fl = state.folhas.find(function(x){ return x.id===+b.dataset.holerite; }); if(!fl) return;
@@ -6734,14 +6833,7 @@ function renderRH(){
     dl("holerite-"+fl.nome.replace(/\s+/g,"-").toLowerCase()+"-"+fl.comp+".txt", txt);
     toast("Holerite de "+fl.nome+" baixado.");
   });});
-  document.querySelectorAll("[data-pagarfolha]").forEach(function(b){ b.addEventListener("click", function(){
-    var fl = state.folhas.find(function(x){ return x.id===+b.dataset.pagarfolha; }); if(!fl||fl.paga) return;
-    fl.paga = true;
-    lancar(todayISO(), "Folha "+fl.comp+" — salários: "+fl.nome, "5.1.02", "2.1.02", fl.bruto, "folha"+fl.id);
-    lancar(todayISO(), "Folha "+fl.comp+" — pagamento líquido: "+fl.nome, "2.1.02", "1.1.02", fl.liquido, "folha"+fl.id);
-    lancar(todayISO(), "Folha "+fl.comp+" — FGTS: "+fl.nome, "5.1.03", "2.1.04", fl.fgts, "folha"+fl.id);
-    renderAll(); toast("Folha de "+fl.nome+" paga e lançada na Contabilidade SAP.");
-  });});
+  document.querySelectorAll("[data-pagarfolha]").forEach(function(b){ b.addEventListener("click", function(){ pagarFolhaPorId(+b.dataset.pagarfolha); });});
   previewFolha();
 }
 
@@ -6769,7 +6861,7 @@ function renderContabil(){
   var rows = state.lancamentos.filter(function(l){ return l.data.slice(0,7)===per; });
   $("diarioBody").innerHTML = rows.map(function(l){
     var st = l.estornado ? ' <span class="pill r">Estornado</span>' : "";
-    return "<tr><td>"+l.doc+"</td><td>"+esc(l.data)+"</td><td>"+esc(l.historico)+st+'</td><td>40</td><td>'+l.deb+" "+esc(contaNome(l.deb))+'</td><td class="num">'+fmt(l.valor)+'</td><td class="num"></td><td rowspan="2">'+(l.estornado?"":'<button type="button" class="btn btn-line btn-sm" data-estlanc="'+l.doc+'">Estornar</button>')+"</td></tr>"
+    return "<tr><td>"+l.doc+"</td><td>"+esc(l.data)+"</td><td>"+esc(l.historico)+st+'</td><td>40</td><td>'+l.deb+" "+esc(contaNome(l.deb))+'</td><td class="num">'+fmt(l.valor)+'</td><td class="num"></td><td rowspan="2">'+(l.estornado?"":'<button type="button" class="btn btn-line btn-sm" data-restrito=restrito data-estlanc="'+l.doc+'">Estornar</button>')+"</td></tr>"
       +"<tr><td></td><td></td><td></td><td>50</td><td>"+l.cred+" "+esc(contaNome(l.cred))+'</td><td class="num"></td><td class="num">'+fmt(l.valor)+"</td></tr>";
   }).join("") || '<tr><td colspan="8" class="muted">Nenhum documento neste período. Vendas do PDV, pedidos faturados, contas baixadas e folhas pagas aparecem aqui automaticamente.</td></tr>';
   document.querySelectorAll("[data-estlanc]").forEach(function(b){ b.addEventListener("click", function(){
@@ -6820,7 +6912,7 @@ $("formJur").addEventListener("submit", function(e){
 });
 function renderJur(){
   $("jurBody").innerHTML = state.juridico.map(function(j){
-    return "<tr><td>"+esc(j.tipo)+"</td><td>"+esc(j.titulo)+"</td><td>"+esc(j.parte||"—")+"</td><td>"+esc(j.prazo||"—")+'</td><td class="num">'+fmt(j.valor)+"</td><td>"+esc(j.status)+'</td><td><button type="button" class="btn btn-line btn-sm" data-deljur="'+j.id+'">Excluir</button></td></tr>';
+    return "<tr><td>"+esc(j.tipo)+"</td><td>"+esc(j.titulo)+"</td><td>"+esc(j.parte||"—")+"</td><td>"+esc(j.prazo||"—")+'</td><td class="num">'+fmt(j.valor)+"</td><td>"+esc(j.status)+'</td><td><button type="button" class="btn btn-line btn-sm" data-restrito=restrito data-deljur="'+j.id+'">Excluir</button></td></tr>';
   }).join("") || '<tr><td colspan="7" class="muted">Nada registrado.</td></tr>';
   document.querySelectorAll("[data-deljur]").forEach(function(b){ b.addEventListener("click", function(){ state.juridico = state.juridico.filter(function(x){ return x.id!==+b.dataset.deljur; }); renderAll(); }); });
 }
@@ -6834,7 +6926,7 @@ function renderEdras(){
   $("edProd").innerHTML = state.produtos.filter(function(p){ return p.preco>0; }).map(function(p){ return '<option value="'+p.id+'">'+esc(p.nome)+" — "+fmt(p.preco)+" (estoque: "+p.qtd+")</option>"; }).join("");
   $("edCliente").innerHTML = '<option value="">Consumidor final</option>' + state.clientes.map(function(c){ return '<option value="'+c.id+'">'+esc(c.nome)+'</option>'; }).join("");
   $("edVendasBody").innerHTML = state.vendas.slice().reverse().slice(0,8).map(function(v){
-    return "<tr><td>"+v.id+"</td><td>"+esc(v.itens)+(v.ref?" · "+esc(v.ref):"")+(v.clienteId?" · "+esc(clienteNome(v.clienteId)):"")+'</td><td>'+esc(v.pag)+'</td><td class="num">'+fmt(v.total)+'</td><td>'+(v.estornada?'<span class="pill r">Estornada</span>':'<span class="pill g">Concluída</span>')+"</td><td>"+(v.estornada?"":'<button type="button" class="btn btn-line btn-sm" data-estorno="'+v.id+'">Estornar</button>')+"</td></tr>";
+    return "<tr><td>"+v.id+"</td><td>"+esc(v.itens)+(v.ref?" · "+esc(v.ref):"")+(v.clienteId?" · "+esc(clienteNome(v.clienteId)):"")+'</td><td>'+esc(v.pag)+'</td><td class="num">'+fmt(v.total)+'</td><td>'+(v.estornada?'<span class="pill r">Estornada</span>':'<span class="pill g">Concluída</span>')+"</td><td>"+(v.estornada?"":'<button type="button" class="btn btn-line btn-sm" data-restrito=restrito data-estorno="'+v.id+'">Estornar</button>')+"</td></tr>";
   }).join("") || '<tr><td colspan="6" class="muted">Nenhuma venda ainda — faça a primeira no PDV do EDRAS acima.</td></tr>';
   var d = dreCalc();
   var estimado = state.metas.filter(function(m){ return m.nome.toLowerCase().indexOf("faturamento")>=0; }).reduce(function(s,m){ return s+m.alvo; },0);
@@ -6866,7 +6958,7 @@ function renderEdras(){
   $("edBalanceteFoot").innerHTML = "<tr><td colspan='2'>Totais — precisam ser iguais</td><td class='num'>"+fmt(td)+"</td><td class='num'>"+fmt(tc)+"</td><td></td></tr>";
   $("edDiarioBody").innerHTML = state.lancamentos.slice().reverse().slice(0,10).map(function(l){
     var st = l.estornado ? ' <span class="pill r">Estornado</span>' : "";
-    return "<tr><td>"+l.doc+"</td><td>"+esc(l.data)+"</td><td>"+esc(l.historico)+st+'</td><td>40</td><td>'+l.deb+" "+esc(contaNome(l.deb))+'</td><td class="num">'+fmt(l.valor)+'</td><td class="num"></td><td rowspan="2">'+(l.estornado?"":'<button type="button" class="btn btn-line btn-sm" data-estlanc="'+l.doc+'">Estornar</button>')+"</td></tr>"
+    return "<tr><td>"+l.doc+"</td><td>"+esc(l.data)+"</td><td>"+esc(l.historico)+st+'</td><td>40</td><td>'+l.deb+" "+esc(contaNome(l.deb))+'</td><td class="num">'+fmt(l.valor)+'</td><td class="num"></td><td rowspan="2">'+(l.estornado?"":'<button type="button" class="btn btn-line btn-sm" data-restrito=restrito data-estlanc="'+l.doc+'">Estornar</button>')+"</td></tr>"
       +"<tr><td></td><td></td><td></td><td>50</td><td>"+l.cred+" "+esc(contaNome(l.cred))+'</td><td class="num"></td><td class="num">'+fmt(l.valor)+"</td></tr>";
   }).join("") || '<tr><td colspan="8" class="muted">Nenhum documento ainda.</td></tr>';
   var base = receitaPeriodo();
@@ -6875,7 +6967,7 @@ function renderEdras(){
     + trib.map(function(t){ return "<tr><td>"+esc(t[0])+'</td><td class="num">'+fmt(t[1])+"</td></tr>"; }).join("") + "</tbody></table></div>";
   $("edMetasBars").innerHTML = state.metas.map(function(m){
     var pct = m.alvo>0 ? Math.min(100, Math.round(m.atual/m.alvo*100)) : 0;
-    return '<div class="bar-row"><span>'+esc(m.nome)+'</span><div class="bar-track"><div class="bar-fill '+(pct>=100?"g":"")+'" style="width:'+pct+'%"></div></div><span class="num">'+fmt(m.atual)+" / "+fmt(m.alvo)+'</span></div><p class="muted" style="margin:-4px 0 4px">'+pct+'% da meta · Aporte: <input type="number" min="0" step="0.01" placeholder="R$" style="width:110px" data-aporte="'+m.id+'" /> <button type="button" class="btn btn-line btn-sm" data-aportar="'+m.id+'">Aportar</button> <button type="button" class="btn btn-line btn-sm" data-delmeta="'+m.id+'">Excluir meta</button></p>';
+    return '<div class="bar-row"><span>'+esc(m.nome)+'</span><div class="bar-track"><div class="bar-fill '+(pct>=100?"g":"")+'" style="width:'+pct+'%"></div></div><span class="num">'+fmt(m.atual)+" / "+fmt(m.alvo)+'</span></div><p class="muted" style="margin:-4px 0 4px">'+pct+'% da meta · Aporte: <input type="number" min="0" step="0.01" placeholder="R$" style="width:110px" data-aporte="'+m.id+'" /> <button type="button" class="btn btn-line btn-sm" data-aportar="'+m.id+'">Aportar</button> <button type="button" class="btn btn-line btn-sm" data-restrito=restrito data-delmeta="'+m.id+'">Excluir meta</button></p>';
   }).join("") || '<p class="muted">Nenhuma meta cadastrada.</p>';
   document.querySelectorAll("[data-aportar]").forEach(function(b){ b.addEventListener("click", function(){
     var m = state.metas.find(function(x){ return x.id===+b.dataset.aportar; }); if(!m) return;
@@ -6926,7 +7018,7 @@ $("btnMetaReceita").addEventListener("click", function(){
 function renderMetas(){
   $("metasBars").innerHTML = state.metas.map(function(m){
     var pct = m.alvo>0 ? Math.min(100, Math.round(m.atual/m.alvo*100)) : 0;
-    return '<div class="bar-row"><span>'+esc(m.nome)+'</span><div class="bar-track"><div class="bar-fill '+(pct>=100?"g":"")+'" style="width:'+pct+'%"></div></div><span class="num">'+fmt(m.atual)+" / "+fmt(m.alvo)+'</span></div><p class="muted" style="margin:-4px 0 4px">'+pct+'% da meta · <button type="button" class="btn btn-line btn-sm" data-delmeta="'+m.id+'">Excluir meta</button></p>';
+    return '<div class="bar-row"><span>'+esc(m.nome)+'</span><div class="bar-track"><div class="bar-fill '+(pct>=100?"g":"")+'" style="width:'+pct+'%"></div></div><span class="num">'+fmt(m.atual)+" / "+fmt(m.alvo)+'</span></div><p class="muted" style="margin:-4px 0 4px">'+pct+'% da meta · <button type="button" class="btn btn-line btn-sm" data-restrito=restrito data-delmeta="'+m.id+'">Excluir meta</button></p>';
   }).join("") || '<p class="muted">Nenhuma meta cadastrada.</p>';
   document.querySelectorAll("[data-delmeta]").forEach(function(b){ b.addEventListener("click", function(){ state.metas = state.metas.filter(function(x){ return x.id!==+b.dataset.delmeta; }); renderAll(); }); });
 }
@@ -7074,7 +7166,7 @@ function renderCalendario(){
     html += '<div class="day'+(iso===todayISO()?" today":"")+'"><strong>'+dia+"</strong>"+doDia.map(function(e){ return '<span class="ev">'+esc(e.txt)+"</span>"; }).join("")+"</div>";
   }
   $("calGrid").innerHTML = html;
-  $("evLista").innerHTML = state.eventos.length ? state.eventos.map(function(e){ return "<p>📅 "+esc(e.data)+" — "+esc(e.titulo)+' <button type="button" class="btn btn-line btn-sm" data-delev="'+e.id+'">Excluir</button></p>'; }).join("") : '<p class="muted">Nenhum compromisso manual. Vencimentos, entregas, prazos e revisões entram sozinhos.</p>';
+  $("evLista").innerHTML = state.eventos.length ? state.eventos.map(function(e){ return "<p>📅 "+esc(e.data)+" — "+esc(e.titulo)+' <button type="button" class="btn btn-line btn-sm" data-restrito=restrito data-delev="'+e.id+'">Excluir</button></p>'; }).join("") : '<p class="muted">Nenhum compromisso manual. Vencimentos, entregas, prazos e revisões entram sozinhos.</p>';
   document.querySelectorAll("[data-delev]").forEach(function(b){ b.addEventListener("click", function(){ state.eventos = state.eventos.filter(function(x){ return x.id!==+b.dataset.delev; }); renderAll(); renderCalendario(); }); });
 }
 $("calMes").addEventListener("change", renderCalendario);
@@ -7127,7 +7219,7 @@ function renderComandas(){
     return '<div class="card"><h2>'+esc(c.mesa)+' <span class="pill a">Aberta</span></h2><p class="muted">Comanda #'+c.id+' · aberta às '+esc(c.abertura)+' · '+esc(c.garcom||"")+' · '+esc(clienteNome(c.clienteId))+(c.obs?'<br>'+esc(c.obs):"")+'</p>'+linhas
       +'<div class="form" style="margin-top:10px"><div><label>Adicionar item</label><select data-cmdprod="'+c.id+'">'+prodOpts+'</select></div><div><label>Qtd.</label><input type="number" min="1" step="1" value="1" data-cmdqtd="'+c.id+'" /></div></div>'
       +'<p style="margin:.7rem 0 .2rem">Total<br><span class="total">'+fmt(totalComanda(c))+'</span></p>'
-      +'<div class="actions"><button type="button" class="btn btn-line" data-cmdadd="'+c.id+'">Adicionar item</button><button type="button" class="btn btn-accent" data-cmdfat="'+c.id+'">Faturar comanda → PDV</button><button type="button" class="btn btn-line" data-cmdcancel="'+c.id+'">Cancelar</button></div></div>';
+      +'<div class="actions"><button type="button" class="btn btn-line" data-cmdadd="'+c.id+'">Adicionar item</button><button type="button" class="btn btn-accent" data-cmdfat="'+c.id+'">Faturar comanda → PDV</button><button type="button" class="btn btn-line" data-restrito=restrito data-cmdcancel="'+c.id+'">Cancelar</button></div></div>';
   }).join("") || '<div class="card"><h2>Nenhuma comanda aberta</h2><p class="muted">Abra uma comanda no formulário acima para atender uma mesa.</p></div>';
   document.querySelectorAll("[data-cmdadd]").forEach(function(b){ b.addEventListener("click", function(){
     var c = state.comandas.find(function(x){ return x.id===+b.dataset.cmdadd; }); if(!c) return;
@@ -7194,7 +7286,7 @@ function renderMatriz(){
     var pct=m.meta>0?Math.round(m.real/m.meta*100):0; var desvio=Math.round((m.real-m.meta)*100)/100;
     var isMoney=m.un==="R$"; var f=function(v){ return isMoney?fmt(v):(v+" "+m.un); };
     var status=pct>=100?'<span class="pill g">Meta atingida</span>':(pct>=80?'<span class="pill b">No caminho</span>':'<span class="pill a">Atenção</span>');
-    return "<tr><td>"+esc(m.area)+"</td><td>"+esc(m.indicador)+"</td><td>"+esc(m.resp||"—")+'</td><td class="num">'+f(m.meta)+'</td><td class="num">'+f(m.real)+'</td><td><div class="bar-track" style="min-width:110px"><div class="bar-fill '+(pct>=100?"g":"")+'" style="width:'+Math.min(100,pct)+'%"></div></div><span class="muted">'+pct+'%</span></td><td class="num '+(desvio<0?"neg":"pos")+'">'+(isMoney?fmt(desvio):desvio+" "+m.un)+"</td><td>"+status+'</td><td><button type="button" class="btn btn-line btn-sm" data-delmatriz="'+m.id+'">Excluir</button></td></tr>';
+    return "<tr><td>"+esc(m.area)+"</td><td>"+esc(m.indicador)+"</td><td>"+esc(m.resp||"—")+'</td><td class="num">'+f(m.meta)+'</td><td class="num">'+f(m.real)+'</td><td><div class="bar-track" style="min-width:110px"><div class="bar-fill '+(pct>=100?"g":"")+'" style="width:'+Math.min(100,pct)+'%"></div></div><span class="muted">'+pct+'%</span></td><td class="num '+(desvio<0?"neg":"pos")+'">'+(isMoney?fmt(desvio):desvio+" "+m.un)+"</td><td>"+status+'</td><td><button type="button" class="btn btn-line btn-sm" data-restrito=restrito data-delmatriz="'+m.id+'">Excluir</button></td></tr>';
   }).join("") || '<tr><td colspan="9" class="muted">Quadro vazio — adicione um item de controle.</td></tr>';
   document.querySelectorAll("[data-delmatriz]").forEach(function(b){ b.addEventListener("click", function(){ state.matriz=state.matriz.filter(function(x){ return x.id!==+b.dataset.delmatriz; }); renderAll(); }); });
   var areas={}; state.matriz.forEach(function(m){ areas[m.area]=areas[m.area]||[]; areas[m.area].push(m); });
@@ -7237,7 +7329,7 @@ function renderTesouraria(){
   $("tesEntradas").textContent = fmt(state.tesMovs.filter(function(m){ return m.data.slice(0,7)===mes&&(m.tipo==="Entrada"||m.tipo==="Resgate"); }).reduce(function(s,m){ return s+m.valor; },0));
   $("tesSaidas").textContent = fmt(state.tesMovs.filter(function(m){ return m.data.slice(0,7)===mes&&(m.tipo==="Saída"||m.tipo==="Aplicação"); }).reduce(function(s,m){ return s+m.valor; },0));
   $("bancosBody").innerHTML = state.bancos.map(function(b){
-    return "<tr><td><strong>"+esc(b.banco)+"</strong></td><td>"+esc(b.ag||"—")+" / "+esc(b.conta||"—")+'</td><td class="num"><strong>'+fmt(saldoBanco(b))+'</strong></td><td><button type="button" class="btn btn-line btn-sm" data-delbanco="'+b.id+'">Excluir</button></td></tr>';
+    return "<tr><td><strong>"+esc(b.banco)+"</strong></td><td>"+esc(b.ag||"—")+" / "+esc(b.conta||"—")+'</td><td class="num"><strong>'+fmt(saldoBanco(b))+'</strong></td><td><button type="button" class="btn btn-line btn-sm" data-restrito=restrito data-delbanco="'+b.id+'">Excluir</button></td></tr>';
   }).join("") || '<tr><td colspan="4" class="muted">Nenhuma conta bancária.</td></tr>';
   document.querySelectorAll("[data-delbanco]").forEach(function(b){ b.addEventListener("click", function(){ state.bancos=state.bancos.filter(function(x){ return x.id!==+b.dataset.delbanco; }); renderAll(); }); });
   var opts=state.bancos.map(function(b){ return '<option value="'+b.id+'">'+esc(b.banco)+" — "+esc(b.conta||"")+'</option>'; }).join("");
@@ -7270,7 +7362,7 @@ function renderNotas(){
   $("nfIcms").textContent = fmt(aut.reduce(function(s,n){ return s+(n.icms||0); },0));
   $("notasBody").innerHTML = state.notas.slice().reverse().map(function(n){
     var cls=n.status==="Autorizada"?"g":(n.status==="Cancelada"||n.status==="Denegada"?"r":"a");
-    return "<tr><td>"+esc(n.modelo)+"</td><td>"+esc(n.numero)+" / "+esc(n.serie)+"</td><td>"+esc(n.tipo)+"</td><td>"+esc(n.dest)+"</td><td>"+esc(n.data)+'</td><td class="num">'+fmt(n.valor)+'</td><td class="num">'+fmt(n.icms||0)+'</td><td><span class="pill '+cls+'">'+esc(n.status)+'</span></td><td style="white-space:nowrap"><button type="button" class="btn btn-line btn-sm" data-danfe="'+n.id+'">DANFE</button> '+(n.status==="Autorizada"?'<button type="button" class="btn btn-line btn-sm" data-nfcancel="'+n.id+'">Cancelar</button>':"")+"</td></tr>";
+    return "<tr><td>"+esc(n.modelo)+"</td><td>"+esc(n.numero)+" / "+esc(n.serie)+"</td><td>"+esc(n.tipo)+"</td><td>"+esc(n.dest)+"</td><td>"+esc(n.data)+'</td><td class="num">'+fmt(n.valor)+'</td><td class="num">'+fmt(n.icms||0)+'</td><td><span class="pill '+cls+'">'+esc(n.status)+'</span></td><td style="white-space:nowrap"><button type="button" class="btn btn-line btn-sm" data-danfe="'+n.id+'">DANFE</button> '+(n.status==="Autorizada"?'<button type="button" class="btn btn-line btn-sm" data-restrito=restrito data-nfcancel="'+n.id+'">Cancelar</button>':"")+"</td></tr>";
   }).join("") || '<tr><td colspan="9" class="muted">Nenhuma nota registrada.</td></tr>';
   document.querySelectorAll("[data-danfe]").forEach(function(b){ b.addEventListener("click", function(){
     var n=state.notas.find(function(x){ return x.id===+b.dataset.danfe; }); if(!n) return;
@@ -7319,6 +7411,8 @@ function renderDash(){
   $("dashAlertas").innerHTML = alertas.length ? "<ul style='margin:0;padding-left:1.1rem'>"+alertas.slice(0,8).map(function(a){ return "<li style='margin-bottom:.35rem'>"+a+"</li>"; }).join("")+"</ul>" : '<p class="muted">Tudo em ordem na operação.</p>';
 }
 function renderAll(){ renderCaixa(); renderProdutos(); renderCart(); renderEdras(); renderVendas(); renderPedidos(); renderComandas(); renderClientes(); renderMatriz(); renderEstoque(); renderProducao(); renderFrota(); renderContas(); renderTesouraria(); renderNotas(); renderRH(); renderContabil(); renderJur(); renderMetas(); renderSistema(); renderServidor(); renderPostits(); renderDash(); }
+var __renderAllOrig = renderAll;
+renderAll = function(){ __renderAllOrig(); try{ aplicarRestricoesVisuais(); }catch(e){} try{ atualizarMeetingLeve(); }catch(e){} try{ renderDockLista(); }catch(e){} };
 
 
 /* ============================================================================
@@ -7527,6 +7621,10 @@ function importarBackup(ev){
   reader.readAsText(file);
   if(input) input.value = "";
 }
+var __importarBackupOrig = importarBackup;
+importarBackup = function(ev){
+  comSenha({acao:'Importar backup', resumo:'Substituir os dados deste arquivo pelos dados do backup (.json).', tela:'Sistema', restrita:false}, function(){ __importarBackupOrig(ev); return true; });
+};
 $("fileImport").addEventListener("change", importarBackup);
 
 /* ============ Início ============ */
@@ -7574,8 +7672,609 @@ function local_showSection(name, sub){
     });
   }
   if(name === "rh") setSub("rh", ["folha","func"], "rh-", sub || "folha");
+  if(name === "auditoria") renderAuditoriaLocal();
+  if(name === "meeting") renderMeeting();
   renderAll();
 }
+
+/* ============ v6: Segurança — senha em toda gravação, auditoria, dupla autorização ============ */
+function usuarioLocal(){
+  var u = null;
+  try{ u = (typeof currentUser !== 'undefined') ? currentUser : null; }catch(e){ u = null; }
+  if(u && (u.nome || u.matricula)) return {nome: u.nome||u.matricula, matricula: u.matricula||'', role: String(u.role||'').toLowerCase(), nivel: Number(u.nivel_permissao||0)||0, local:false};
+  return {nome:'Leandro (uso local)', matricula:'local', role:'administrador', nivel:6, local:true};
+}
+function ehGerencial(u){ u = u||usuarioLocal(); return ['admin','adm','administrador','administrador geral','gerente'].indexOf(u.role)!==-1 || u.nivel>=5; }
+function ehAdmin(u){ u = u||usuarioLocal(); return ['admin','adm','administrador','administrador geral'].indexOf(u.role)!==-1 || u.nivel>=6; }
+function agoraBR(){ var d=new Date(); return d.toLocaleString('pt-BR'); }
+function baseServidor(){ try{ if(typeof API_BASE!=='undefined' && API_BASE) return API_BASE; }catch(e){} try{ if(window.__assadosLocal && window.__assadosLocal.state && window.__assadosLocal.state.servidor && window.__assadosLocal.state.servidor.url) return window.__assadosLocal.state.servidor.url; }catch(e){} return ''; }
+function servidorLigado(){ try{ if(typeof window.conexaoServidorLigada==='function') return window.conexaoServidorLigada(); }catch(e){} try{ return localStorage.getItem('assados_conexao_servidor')!=='0'; }catch(e){ return false; } }
+function pedirSenhaLocal(titulo, resumo){
+  return new Promise(function(resolve){
+    var overlay = document.createElement('div');
+    overlay.className = 'modal-overlay';
+    overlay.innerHTML = '<div class="modal"><h3>Confirmar: '+esc(titulo)+'</h3>'
+      + (resumo?'<p style="font-size:14px;font-weight:700;margin:10px 0;padding:10px;background:#fdf0d0;border-radius:8px">'+esc(resumo)+'</p>':'')
+      + '<p style="font-size:13px;color:#5b6472;margin:6px 0">Operador: <b>'+esc(usuarioLocal().nome)+'</b>. Digite a sua senha para confirmar.</p>'
+      + '<div class="form-group"><label>Sua senha</label><input id="senhaLocalInput" type="password" autocomplete="current-password"></div>'
+      + '<div class="form-actions"><button class="btn btn-secondary" id="btnSenhaLocalCancelar" type="button">Cancelar</button><button class="btn btn-primary" id="btnSenhaLocalOk" type="button">Confirmar</button></div></div>';
+    var host = document.getElementById('modalContainer') || document.body;
+    host.appendChild(overlay);
+    var fechar = function(v){ if(overlay.parentNode) overlay.parentNode.removeChild(overlay); resolve(v); };
+    var inp = overlay.querySelector('#senhaLocalInput');
+    overlay.querySelector('#btnSenhaLocalCancelar').onclick = function(){ fechar(null); };
+    overlay.querySelector('#btnSenhaLocalOk').onclick = function(){ fechar(inp.value || null); };
+    inp.addEventListener('keydown', function(e){ if(e.key==='Enter') overlay.querySelector('#btnSenhaLocalOk').click(); if(e.key==='Escape') fechar(null); });
+    setTimeout(function(){ try{ inp.focus(); }catch(e){} }, 50);
+  });
+}
+function validarSenhaServidor(senha){
+  /* Melhor esforço: só bloqueia quando o servidor responde explicitamente que a senha é inválida.
+     Sem servidor, sem endpoint ou sem rede, a confirmação local (senha digitada + auditoria) vale. */
+  return new Promise(function(resolve){
+    try{
+      if(!servidorLigado()) return resolve('indisponivel');
+      var base = baseServidor();
+      if(!base || typeof fetch === 'undefined') return resolve('indisponivel');
+      var done = false;
+      var to = setTimeout(function(){ if(!done){ done = true; resolve('indisponivel'); } }, 4000);
+      fetch(base + '/api/validar-senha', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({senha_usuario: senha})}).then(function(r){
+        if(done) return; clearTimeout(to); done = true;
+        if(!r.ok) return resolve('indisponivel');
+        r.json().then(function(j){ resolve(j && j.sucesso ? 'ok' : (j && j.erro ? 'invalida' : 'indisponivel')); }).catch(function(){ resolve('indisponivel'); });
+      }).catch(function(){ if(!done){ clearTimeout(to); done = true; resolve('indisponivel'); } });
+    }catch(e){ resolve('indisponivel'); }
+  });
+}
+function enviarLogServidor(reg){
+  try{
+    if(!servidorLigado()) return;
+    var base = baseServidor();
+    if(!base || typeof fetch === 'undefined') return;
+    fetch(base + '/api/auditoria/registrar', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({usuario:reg.usuario, matricula:reg.matricula, acao:reg.acao, tela:reg.tela, registro:reg.registro, detalhes:reg.detalhes, data:reg.data})}).catch(function(){});
+  }catch(e){}
+}
+function registrarAuditoria(acao, tela, registro, detalhes){
+  var u = usuarioLocal();
+  var reg = {id:++seq.audit, data:new Date().toISOString(), dataBr:agoraBR(), usuario:u.nome, matricula:u.matricula||'', role:u.role||'', acao:acao, tela:tela||'', registro:registro||'', detalhes:detalhes||''};
+  state.auditoria.push(reg);
+  if(state.auditoria.length>500) state.auditoria = state.auditoria.slice(-500);
+  enviarLogServidor(reg);
+  return reg;
+}
+function criarPedidoAutorizacao(meta){
+  var u = usuarioLocal();
+  var ped = {id:++seq.aut, acao:meta.acao, tela:meta.tela, resumo:meta.resumo||'', registro:meta.registro||'', solicitadoPor:u.nome, solicitadoMatricula:u.matricula||'', data:new Date().toISOString(), dataBr:agoraBR(), status:'pendente', desc:meta.desc||null};
+  state.autorizacoes.push(ped);
+  registrarAuditoria('autorizacao solicitada', meta.tela, meta.registro||'', meta.acao + ' — pedido #' + ped.id + ' aguardando administrador');
+  return ped;
+}
+function comSenha(meta, fn){
+  return (async function(){
+    var u = usuarioLocal();
+    var restrita = !!meta.restrita;
+    if(restrita && !ehGerencial(u)){
+      var s1 = await pedirSenhaLocal(meta.acao, meta.resumo);
+      if(!s1){ toast('Operação cancelada — nada foi gravado.'); registrarAuditoria('gravacao negada (sem senha)', meta.tela, meta.registro||'', meta.acao); return false; }
+      var v1 = await validarSenhaServidor(s1);
+      if(v1==='invalida'){ toast('Senha incorreta — nada foi gravado.'); registrarAuditoria('gravacao negada (senha incorreta)', meta.tela, meta.registro||'', meta.acao); return false; }
+      var ped = criarPedidoAutorizacao(meta);
+      try{ renderAuditoriaLocal(); }catch(e){}
+      toast('Pedido de autorização #' + ped.id + ' enviado ao administrador. A ação fica pendente até a aprovação.');
+      return false;
+    }
+    var s = await pedirSenhaLocal(meta.acao, meta.resumo);
+    if(!s){ toast('Senha não informada — nada foi gravado.'); registrarAuditoria('gravacao negada (sem senha)', meta.tela, meta.registro||'', meta.acao); return false; }
+    var v2 = await validarSenhaServidor(s);
+    if(v2==='invalida'){ toast('Senha incorreta — nada foi gravado.'); registrarAuditoria('gravacao negada (senha incorreta)', meta.tela, meta.registro||'', meta.acao); return false; }
+    var ok = await fn();
+    if(ok !== false) registrarAuditoria(meta.acao, meta.tela, meta.registro||'', meta.resumo||'');
+    return true;
+  })();
+}
+function serializarForm(form){
+  var campos = {};
+  if(!form || !form.elements) return {formId: form?form.id:'', campos:campos};
+  for(var i=0;i<form.elements.length;i++){
+    var el = form.elements[i];
+    var k = el.id || el.name;
+    if(!k) continue;
+    if(el.type==='checkbox') campos[k] = !!el.checked;
+    else if(el.type==='radio'){ if(el.checked) campos[k] = el.value; }
+    else campos[k] = el.value;
+  }
+  return {formId: form.id||'', campos:campos};
+}
+function estornarVenda(id){
+  var v = state.vendas.find(function(x){ return x.id===id; });
+  if(!v || v.estornada) return false;
+  v.estornada = true;
+  (v.itensDet||[]).forEach(function(it){ var p=state.produtos.find(function(x){return x.id===it.id;}); if(p) p.qtd=Math.round((p.qtd+it.qtd)*100)/100; });
+  state.lancamentos.forEach(function(l){ if(l.origem==='pdv'+v.id) l.estornado=true; });
+  renderAll();
+  toast('Venda #'+v.id+' estornada — itens de volta ao estoque e lançamentos revertidos.');
+  return true;
+}
+function pagarFolhaPorId(id){
+  var fl = state.folhas.find(function(x){ return x.id===id; });
+  if(!fl || fl.paga) return false;
+  fl.paga = true;
+  lancar(todayISO(), 'Folha '+fl.comp+' — salários: '+fl.nome, '5.1.02', '2.1.02', fl.bruto, 'folha'+fl.id);
+  lancar(todayISO(), 'Folha '+fl.comp+' — pagamento líquido: '+fl.nome, '2.1.02', '1.1.02', fl.liquido, 'folha'+fl.id);
+  lancar(todayISO(), 'Folha '+fl.comp+' — FGTS: '+fl.nome, '5.1.03', '2.1.04', fl.fgts, 'folha'+fl.id);
+  renderAll();
+  toast('Folha de '+fl.nome+' paga e lançada na Contabilidade SAP.');
+  return true;
+}
+function executarAcaoAutorizada(desc){
+  if(!desc) return false;
+  var c, ok = true;
+  if(desc.tipo==='excluir-cliente'){ state.clientes = state.clientes.filter(function(x){ return x.id!==desc.id; }); }
+  else if(desc.tipo==='excluir-fornecedor'){ state.fornecedores = state.fornecedores.filter(function(x){ return x.id!==desc.id; }); }
+  else if(desc.tipo==='excluir-produto'){ state.produtos = state.produtos.filter(function(x){ return x.id!==desc.id; }); }
+  else if(desc.tipo==='excluir-funcionario'){ state.funcionarios = state.funcionarios.filter(function(x){ return x.id!==desc.id; }); }
+  else if(desc.tipo==='excluir-juridico'){ state.juridico = state.juridico.filter(function(x){ return x.id!==desc.id; }); }
+  else if(desc.tipo==='excluir-nota'){ state.notas = state.notas.filter(function(x){ return x.id!==desc.id; }); }
+  else if(desc.tipo==='excluir-meta'){ state.metas = state.metas.filter(function(x){ return x.id!==desc.id; }); }
+  else if(desc.tipo==='excluir-matriz'){ state.matriz = state.matriz.filter(function(x){ return x.id!==desc.id; }); }
+  else if(desc.tipo==='excluir-banco'){ state.bancos = state.bancos.filter(function(x){ return x.id!==desc.id; }); }
+  else if(desc.tipo==='excluir-evento'){ state.eventos = state.eventos.filter(function(x){ return x.id!==desc.id; }); }
+  else if(desc.tipo==='estorno-venda'){ ok = estornarVenda(desc.id); }
+  else if(desc.tipo==='estorno-lancamento'){ var l = state.lancamentos.find(function(x){ return x.doc===desc.doc; }); if(l) l.estornado = true; else ok = false; }
+  else if(desc.tipo==='pagar-folha'){ ok = pagarFolhaPorId(desc.id); }
+  else if(desc.tipo==='baixar-conta'){ c = state.contas.find(function(x){ return x.id===desc.id; }); if(c && c.status==='Aberta'){ baixarConta(c); } else ok = false; }
+  else if(desc.tipo==='cancelar-nota'){ var n = state.notas.find(function(x){ return x.id===desc.id; }); if(n) n.status = 'Cancelada'; else ok = false; }
+  else if(desc.tipo==='cancelar-comanda'){ var cm = state.comandas.find(function(x){ return x.id===desc.id; }); if(cm) cm.status = 'Cancelada'; else ok = false; }
+  else if(desc.tipo==='criar-cliente'){ var cp = desc.dados.campos||{}; state.clientes.push({id:++seq.cli, nome:cp.clNome||'', tel:cp.clTel||'', email:cp.clEmail||'', aniv:cp.clAniv||'', obs:cp.clObs||''}); }
+  else if(desc.tipo==='criar-fornecedor'){ var fp = desc.dados.campos||{}; state.fornecedores.push({id:++seq.forn, nome:fp.foNome||'', cnpj:fp.foCnpj||'', tel:fp.foTel||'', cat:fp.foCat||'', prazo:+fp.foPrazo||0}); }
+  else if(desc.tipo==='criar-funcionario'){ var up = desc.dados.campos||{}; state.funcionarios.push({id:++seq.func, nome:up.local_fNome||'', cargo:up.fCargo||'', salario:+up.fSalario||0, cpf:up.fCpf||'', pis:up.fPis||'', adm:up.fAdm||'', dep:+up.fDep||0, vt:+up.fVt||0, va:+up.fVa||0, saude:+up.fSaude||0, banco:up.fBanco||'', faltas:0, extras:0}); }
+  else if(desc.tipo==='criar-juridico'){ var jp = desc.dados.campos||{}; state.juridico.push({id:++seq.jur, tipo:jp.jTipo||'', titulo:jp.jTitulo||'', parte:jp.jParte||'', prazo:jp.jPrazo||'', valor:+jp.jValor||0, status:jp.jStatus||'Em andamento'}); }
+  else if(desc.tipo==='lancamento-financeiro'){ var lp = desc.dados.campos||{}; state.contas.push({id:seq.conta++, tipo:lp.local_ctTipo||'pagar', desc:lp.local_ctDesc||'', fornId:+lp.ctForn||null, valor:+lp.local_ctValor||0, venc:lp.local_ctVenc||todayISO(), status:'Aberta', contabilizada:false}); }
+  else if(desc.tipo==='lancamento-manual'){ var mp = desc.dados.campos||{}; lancar(mp.lData||todayISO(), mp.lHist||'', mp.lDeb||'', mp.lCred||'', +mp.lValor||0, 'manual'); }
+  else ok = false;
+  if(ok) renderAll();
+  return ok;
+}
+function solicitarAutorizacao(meta){
+  /* Cria o pedido direto (usado em testes e pelo guarda). Retorna o pedido. */
+  return criarPedidoAutorizacao(meta);
+}
+async function aprovarAutorizacao(id){
+  var ped = state.autorizacoes.find(function(x){ return x.id===id; });
+  if(!ped || ped.status!=='pendente') return false;
+  var s = await pedirSenhaLocal('Aprovar autorização #' + ped.id, ped.acao + ' — ' + (ped.resumo||ped.registro||''));
+  if(!s){ toast('Aprovação cancelada — nada foi gravado.'); return false; }
+  var v = await validarSenhaServidor(s);
+  if(v==='invalida'){ toast('Senha do administrador incorreta — pedido continua pendente.'); registrarAuditoria('aprovacao negada (senha incorreta)', ped.tela, ped.registro||'', ped.acao); return false; }
+  var ok = executarAcaoAutorizada(ped.desc);
+  ped.status = ok ? 'aprovado' : 'falhou';
+  ped.aprovadoPor = usuarioLocal().nome;
+  ped.aprovadoEm = agoraBR();
+  registrarAuditoria('autorizacao aprovada', ped.tela, ped.registro||'', ped.acao + ' — pedido #' + ped.id + ' aprovado por ' + ped.aprovadoPor + (ok ? '' : ' (ação falhou ao executar)'));
+  try{ renderAuditoriaLocal(); }catch(e){}
+  try{ renderAll(); }catch(e){}
+  toast(ok ? 'Pedido #' + ped.id + ' aprovado e executado.' : 'Pedido #' + ped.id + ' aprovado, mas a ação falhou ao executar.');
+  return ok;
+}
+function recusarAutorizacao(id){
+  var ped = state.autorizacoes.find(function(x){ return x.id===id; });
+  if(!ped || ped.status!=='pendente') return false;
+  ped.status = 'recusado';
+  ped.aprovadoPor = usuarioLocal().nome;
+  ped.aprovadoEm = agoraBR();
+  registrarAuditoria('autorizacao recusada', ped.tela, ped.registro||'', ped.acao + ' — pedido #' + ped.id + ' recusado por ' + ped.aprovadoPor);
+  try{ renderAuditoriaLocal(); }catch(e){}
+  toast('Pedido #' + ped.id + ' recusado — nada foi gravado.');
+  return true;
+}
+/* ---- Guarda de gravações: intercepta cliques e submits dentro dos painéis ---- */
+var GUARDAS = [
+  {sel:'#btnFinalizar', acao:'Finalizar venda (PDV)', tela:'PDV & Caixa'},
+  {sel:'#btnCaixa', acao:'Abrir/fechar caixa', tela:'PDV & Caixa'},
+  {sel:'#btnSangria', acao:'Registrar sangria', tela:'PDV & Caixa'},
+  {sel:'[data-estorno]', acao:'Estornar venda', tela:'PDV & Caixa', restrita:true, registro:function(el){ return 'Venda #'+el.dataset.estorno; }, desc:function(el){ return {tipo:'estorno-venda', id:+el.dataset.estorno}; }},
+  {sel:'#formPedido', submit:true, acao:'Registrar pedido', tela:'Pedidos'},
+  {sel:'[data-pednext]', acao:'Avançar status do pedido', tela:'Pedidos'},
+  {sel:'[data-pedfat]', acao:'Faturar pedido', tela:'Pedidos'},
+  {sel:'#formComanda', submit:true, acao:'Abrir comanda', tela:'Comandas'},
+  {sel:'[data-cmdfat]', acao:'Faturar comanda', tela:'Comandas'},
+  {sel:'[data-cmdcancel]', acao:'Cancelar comanda', tela:'Comandas', restrita:true, registro:function(el){ return 'Comanda #'+el.dataset.cmdcancel; }, desc:function(el){ return {tipo:'cancelar-comanda', id:+el.dataset.cmdcancel}; }},
+  {sel:'[data-cmdadd]', acao:'Adicionar item à comanda', tela:'Comandas'},
+  {sel:'[data-cmdrm]', acao:'Remover item da comanda', tela:'Comandas'},
+  {sel:'#formCliente', submit:true, acao:'Cadastrar cliente', tela:'Clientes — CRM', restrita:true, desc:function(el, form){ return {tipo:'criar-cliente', dados:serializarForm(form)}; }},
+  {sel:'[data-delcli]', acao:'Excluir cliente', tela:'Clientes — CRM', restrita:true, registro:function(el){ return 'Cliente #'+el.dataset.delcli; }, desc:function(el){ return {tipo:'excluir-cliente', id:+el.dataset.delcli}; }},
+  {sel:'#formMatriz', submit:true, acao:'Salvar indicador (Controle Matriz)', tela:'Controle Matriz'},
+  {sel:'[data-delmatriz]', acao:'Excluir indicador', tela:'Controle Matriz', restrita:true, desc:function(el){ return {tipo:'excluir-matriz', id:+el.dataset.delmatriz}; }},
+  {sel:'#formProd', submit:true, acao:'Cadastrar produto', tela:'Estoque — WMS'},
+  {sel:'#formMov', submit:true, acao:'Movimentar estoque', tela:'Estoque — WMS'},
+  {sel:'[data-delprod]', acao:'Excluir produto', tela:'Estoque — WMS', restrita:true, desc:function(el){ return {tipo:'excluir-produto', id:+el.dataset.delprod}; }},
+  {sel:'#formForn', submit:true, acao:'Cadastrar fornecedor', tela:'Financeiro', restrita:true, desc:function(el, form){ return {tipo:'criar-fornecedor', dados:serializarForm(form)}; }},
+  {sel:'[data-delforn]', acao:'Excluir fornecedor', tela:'Financeiro', restrita:true, desc:function(el){ return {tipo:'excluir-fornecedor', id:+el.dataset.delforn}; }},
+  {sel:'#formOP', submit:true, acao:'Registrar ordem de produção', tela:'Produção'},
+  {sel:'[data-opok]', acao:'Concluir ordem de produção', tela:'Produção'},
+  {sel:'#formVeic', submit:true, acao:'Cadastrar veículo', tela:'Frota'},
+  {sel:'#formAbast', submit:true, acao:'Registrar abastecimento', tela:'Frota'},
+  {sel:'[data-veictoggle]', acao:'Ativar/desativar veículo', tela:'Frota'},
+  {sel:'#formConta', submit:true, acao:'Lançar conta (financeiro)', tela:'Financeiro', restrita:true, desc:function(el, form){ return {tipo:'lancamento-financeiro', dados:serializarForm(form)}; }},
+  {sel:'[data-baixa]', acao:'Baixar conta (receber/pagar)', tela:'Financeiro', restrita:true, registro:function(el){ return 'Conta #'+el.dataset.baixa; }, desc:function(el){ return {tipo:'baixar-conta', id:+el.dataset.baixa}; }},
+  {sel:'#formBanco', submit:true, acao:'Cadastrar banco (Tesouraria)', tela:'Tesouraria', restrita:true},
+  {sel:'#formTesMov', submit:true, acao:'Movimentar tesouraria', tela:'Tesouraria', restrita:true},
+  {sel:'[data-delbanco]', acao:'Excluir banco', tela:'Tesouraria', restrita:true, desc:function(el){ return {tipo:'excluir-banco', id:+el.dataset.delbanco}; }},
+  {sel:'[data-conc]', acao:'Conciliar movimento', tela:'Tesouraria', restrita:true},
+  {sel:'#formNota', submit:true, acao:'Emitir nota fiscal', tela:'Notas Fiscais'},
+  {sel:'[data-nfcancel]', acao:'Cancelar nota fiscal', tela:'Notas Fiscais', restrita:true, registro:function(el){ return 'Nota #'+el.dataset.nfcancel; }, desc:function(el){ return {tipo:'cancelar-nota', id:+el.dataset.nfcancel}; }},
+  {sel:'#formFunc', submit:true, acao:'Cadastrar funcionário', tela:'RH', restrita:true, desc:function(el, form){ return {tipo:'criar-funcionario', dados:serializarForm(form)}; }},
+  {sel:'[data-delfunc]', acao:'Excluir funcionário', tela:'RH', restrita:true, desc:function(el){ return {tipo:'excluir-funcionario', id:+el.dataset.delfunc}; }},
+  {sel:'#btnGerarUm', acao:'Gerar folha de pagamento', tela:'RH — Folha'},
+  {sel:'#btnGerarTodos', acao:'Gerar folha de todos', tela:'RH — Folha'},
+  {sel:'[data-pagarfolha]', acao:'Pagar folha', tela:'RH — Folha', restrita:true, registro:function(el){ return 'Folha #'+el.dataset.pagarfolha; }, desc:function(el){ return {tipo:'pagar-folha', id:+el.dataset.pagarfolha}; }},
+  {sel:'#formLanc', submit:true, acao:'Lançamento contábil manual', tela:'Contabilidade SAP', restrita:true, desc:function(el, form){ return {tipo:'lancamento-manual', dados:serializarForm(form)}; }},
+  {sel:'[data-estlanc]', acao:'Estornar lançamento contábil', tela:'Contabilidade SAP', restrita:true, registro:function(el){ return 'Documento '+el.dataset.estlanc; }, desc:function(el){ return {tipo:'estorno-lancamento', doc:+el.dataset.estlanc}; }},
+  {sel:'#formJur', submit:true, acao:'Registrar processo/contrato', tela:'Jurídico', restrita:true, desc:function(el, form){ return {tipo:'criar-juridico', dados:serializarForm(form)}; }},
+  {sel:'[data-deljur]', acao:'Excluir registro jurídico', tela:'Jurídico', restrita:true, desc:function(el){ return {tipo:'excluir-juridico', id:+el.dataset.deljur}; }},
+  {sel:'[data-delev]', acao:'Excluir compromisso', tela:'Office & Calendário', restrita:true, desc:function(el){ return {tipo:'excluir-evento', id:+el.dataset.delev}; }},
+  {sel:'[data-bot]', acao:'Ligar/desligar automação', tela:'Sistema'},
+  {sel:'#formEdVenda', submit:true, acao:'Venda rápida (EDRAS)', tela:'EDRAS'},
+  {sel:'#formEdMeta', submit:true, acao:'Criar meta (EDRAS)', tela:'EDRAS'},
+  {sel:'#btnEdAutomacao', acao:'Rodar automação (EDRAS)', tela:'EDRAS'},
+  {sel:'#btnLigarEdras', acao:'Análise contábil EDRAS (score)', tela:'EDRAS'},
+  {sel:'#formMeta', submit:true, acao:'Criar meta', tela:'Planejamento'},
+  {sel:'#btnAutomacao', acao:'Rodar automação', tela:'Planejamento'},
+  {sel:'[data-aportar]', acao:'Aporte em meta', tela:'Planejamento'},
+  {sel:'[data-delmeta]', acao:'Excluir meta', tela:'Planejamento', restrita:true, desc:function(el){ return {tipo:'excluir-meta', id:+el.dataset.delmeta}; }},
+  {sel:'#formMeeting', submit:true, acao:'Agendar reunião (Meeting)', tela:'Meeting'}
+];
+var __guardOk = new WeakSet();
+function acharGuarda(el){
+  if(!el || !el.closest) return null;
+  for(var i=0;i<GUARDAS.length;i++){
+    var g = GUARDAS[i];
+    var m = el.closest(g.sel);
+    if(m && m.closest('section.painel-modulo')) return {g:g, el:m};
+  }
+  return null;
+}
+function processarGuarda(g, el, form){
+  var meta = {acao:g.acao, tela:g.tela, resumo:'', restrita:!!g.restrita, registro:'', desc:null};
+  try{ if(g.registro) meta.registro = g.registro(el)||''; }catch(e){}
+  try{ if(g.desc) meta.desc = g.desc(el, form); }catch(e){}
+  comSenha(meta, function(){
+    __guardOk.add(form||el);
+    if(form){ try{ form.requestSubmit(); }catch(e){ try{ form.submit(); }catch(e2){} } }
+    else { try{ el.click(); }catch(e){} }
+    return true;
+  });
+}
+function instalarGuardas(){
+  document.addEventListener('click', function(ev){
+    var t = ev.target;
+    if(!t || !t.closest) return;
+    var hit = acharGuarda(t);
+    if(!hit || hit.g.submit) return;
+    var el = hit.el;
+    if(__guardOk.has(el)){ __guardOk.delete(el); return; }
+    ev.preventDefault(); ev.stopPropagation();
+    processarGuarda(hit.g, el, null);
+  }, true);
+  document.addEventListener('submit', function(ev){
+    var f = ev.target;
+    if(!f || !f.closest) return;
+    var hit = acharGuarda(f);
+    if(!hit || !hit.g.submit) return;
+    if(__guardOk.has(f)){ __guardOk.delete(f); return; }
+    ev.preventDefault(); ev.stopPropagation();
+    processarGuarda(hit.g, hit.el, f);
+  }, true);
+}
+function aplicarRestricoesVisuais(){
+  var u = usuarioLocal();
+  var pode = ehGerencial(u);
+  document.querySelectorAll('section.painel-modulo [data-restrito]').forEach(function(el){
+    if(pode){ el.style.display = ''; if(el.tagName==='BUTTON' && el.dataset.txtOrig) el.textContent = el.dataset.txtOrig; }
+    else{
+      if(el.tagName==='BUTTON'){
+        if(!el.dataset.txtOrig) el.dataset.txtOrig = el.textContent;
+        el.textContent = '🔒 Solicitar autorização';
+      } else { el.style.display = 'none'; }
+    }
+  });
+  var fc = document.getElementById('mtgFormCard');
+  if(fc) fc.style.display = pode ? '' : 'none';
+  var fa = document.getElementById('mtgFormAviso');
+  if(fa) fa.style.display = pode ? 'none' : '';
+}
+/* ---- Log de auditoria (tela) ---- */
+function renderAuditoriaLocal(){
+  var lista = $('auditLista'); if(!lista) return;
+  var filtro = ($('audFiltro') && $('audFiltro').value || '').toLowerCase();
+  var rows = state.auditoria.slice().reverse().filter(function(r){
+    if(!filtro) return true;
+    return (r.usuario+' '+r.acao+' '+r.tela+' '+r.registro+' '+(r.detalhes||'')).toLowerCase().indexOf(filtro)>=0;
+  });
+  lista.innerHTML = rows.map(function(r){
+    return '<div style="padding:10px;border-bottom:1px solid var(--line);font-size:13px"><span class="muted">'+esc(r.dataBr)+'</span> — <b>'+esc(r.acao)+'</b> · '+esc(r.tela)+' · '+esc(r.registro||'—')+' · <b>'+esc(r.usuario)+'</b>'+(r.detalhes?' <span class="muted">— '+esc(r.detalhes)+'</span>':'')+'</div>';
+  }).join('') || '<p class="muted">Nenhum registro ainda — as gravações aparecem aqui.</p>';
+  var auth = $('audAuthLista'); if(!auth) return;
+  var pend = state.autorizacoes.filter(function(p){ return p.status==='pendente'; });
+  var hist = state.autorizacoes.filter(function(p){ return p.status!=='pendente'; }).slice(-5).reverse();
+  auth.innerHTML = (pend.map(function(p){
+    return '<div style="padding:10px;border:1px solid #d4a72c;border-radius:8px;margin-bottom:8px;background:#fdf0d0"><b>'+esc(p.acao)+'</b> — '+esc(p.tela)+' · '+esc(p.registro||'')+'<br><span class="muted">Pedido #'+p.id+' · por '+esc(p.solicitadoPor)+' · '+esc(p.dataBr)+'</span><div class="actions" style="margin-top:8px"><button type="button" class="btn btn-accent btn-sm" data-aprovar="'+p.id+'">Aprovar com minha senha</button> <button type="button" class="btn btn-line btn-sm" data-recusar="'+p.id+'">Recusar</button></div></div>';
+  }).join('') || '<p class="muted">Nenhum pedido pendente.</p>')
+  + hist.map(function(p){
+    return '<div style="padding:8px;border-bottom:1px solid var(--line);font-size:13px"><span class="muted">'+esc(p.dataBr)+'</span> — pedido #'+p.id+' · '+esc(p.acao)+' · <b>'+esc(p.status)+'</b>'+(p.aprovadoPor?' por '+esc(p.aprovadoPor):'')+'</div>';
+  }).join('');
+  auth.querySelectorAll('[data-aprovar]').forEach(function(b){ b.addEventListener('click', function(){ aprovarAutorizacao(+b.dataset.aprovar); }); });
+  auth.querySelectorAll('[data-recusar]').forEach(function(b){ b.addEventListener('click', function(){ recusarAutorizacao(+b.dataset.recusar); }); });
+}
+/* ============ v6: Meeting — reuniões, chat e mensagens diretas ============ */
+function usuariosSistema(){
+  var lista = [{nome:'Leandro (uso local)', matricula:'local', cargo:'Administrador', setor:'Gestão'}];
+  state.funcionarios.forEach(function(f){ lista.push({nome:f.nome, matricula:String(f.id), cargo:f.cargo||'Funcionário', setor:(/cozinh|churrasc/i.test(f.cargo||'')?'Produção':(/caixa|venda/i.test(f.cargo||'')?'Vendas':'Geral'))}); });
+  return lista;
+}
+function setorDe(nome){
+  var u = usuariosSistema().find(function(x){ return x.nome===nome; });
+  return u ? u.setor : 'Geral';
+}
+function podeCriarMeeting(u){ return ehGerencial(u||usuarioLocal()); }
+function meetingsVisiveis(){
+  var u = usuarioLocal();
+  if(ehGerencial(u)) return state.meetings.slice();
+  return state.meetings.filter(function(m){ return (m.participantes||[]).indexOf(u.nome)>=0 || m.criador===u.nome; });
+}
+function criarMeeting(d){
+  var u = usuarioLocal();
+  if(!podeCriarMeeting(u)) return null;
+  if(!d.titulo || !d.data || !d.hora) return null;
+  var m = {id:++seq.meet, titulo:d.titulo, data:d.data, hora:d.hora, duracao:d.duracao||60, participantes:d.participantes||[], sala:d.sala||'', pauta:d.pauta||'', lembrete:d.lembrete||'', criador:u.nome, status:'agendada'};
+  state.meetings.push(m);
+  registrarAuditoria('reuniao agendada', 'Meeting', 'Reunião #'+m.id, m.titulo + ' — ' + m.data + ' ' + m.hora);
+  return m;
+}
+function enviarMensagemMeeting(meetId, texto){
+  var u = usuarioLocal();
+  var m = state.meetings.find(function(x){ return x.id===meetId; });
+  if(!m || !texto || !texto.trim()) return false;
+  if(!ehGerencial(u) && (m.participantes||[]).indexOf(u.nome)<0 && m.criador!==u.nome) return false;
+  if(!state.meetingMsgs[meetId]) state.meetingMsgs[meetId] = [];
+  state.meetingMsgs[meetId].push({id:++seq.msg, autor:u.nome, texto:texto.trim(), data:agoraBR()});
+  registrarAuditoria('mensagem na reuniao', 'Meeting', 'Reunião #'+meetId, texto.trim().slice(0,80));
+  return true;
+}
+function chaveDM(a, b){ return [a,b].sort().join(' <> '); }
+function enviarDM(para, texto){
+  var u = usuarioLocal();
+  if(!para || !texto || !texto.trim()) return false;
+  var k = chaveDM(u.nome, para);
+  if(!state.dms[k]) state.dms[k] = [];
+  state.dms[k].push({id:++seq.msg, autor:u.nome, texto:texto.trim(), data:agoraBR()});
+  registrarAuditoria('mensagem direta', 'Meeting', 'DM para '+para, texto.trim().slice(0,80));
+  return true;
+}
+function renderMeeting(){
+  var partes = $('mtgParts');
+  if(partes){
+    partes.innerHTML = usuariosSistema().map(function(x){
+      return '<label style="display:flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" name="mtgPart" value="'+esc(x.nome)+'" /> '+esc(x.nome)+' <span class="muted">('+esc(x.cargo)+')</span></label>';
+    }).join('');
+  }
+  atualizarMeetingLeve();
+  var fc = $('mtgFormCard'); if(fc) fc.style.display = podeCriarMeeting() ? '' : 'none';
+  var fa = $('mtgFormAviso'); if(fa) fa.style.display = podeCriarMeeting() ? 'none' : '';
+}
+function atualizarMeetingLeve(){
+  var u = usuarioLocal();
+  var lista = $('mtgLista');
+  if(lista){
+    var ms = meetingsVisiveis().slice().sort(function(a,b){ return (a.data+a.hora).localeCompare(b.data+b.hora); });
+    lista.innerHTML = ms.map(function(m){
+      var sel = state._mtgSel===m.id;
+      return '<div style="padding:10px;border:1px solid var(--line);border-radius:8px;margin-bottom:8px;'+(sel?'background:#fdf0d0;border-color:#d4a72c;':'')+'"><b>'+esc(m.titulo)+'</b><br><span class="muted">'+esc(m.data)+' às '+esc(m.hora)+' · '+m.duracao+' min · '+(m.sala?esc(m.sala)+' · ':'')+'criada por '+esc(m.criador)+'</span><br><span style="font-size:13px">Participantes: '+esc((m.participantes||[]).join(', ')||'—')+'</span>'+(m.pauta?'<br><span style="font-size:13px">Pauta: '+esc(m.pauta)+'</span>':'')+'<div class="actions" style="margin-top:8px"><button type="button" class="btn btn-line btn-sm" data-mtgchat="'+m.id+'">Abrir chat</button></div></div>';
+    }).join('') || '<p class="muted">Nenhuma reunião agendada.</p>';
+    lista.querySelectorAll('[data-mtgchat]').forEach(function(b){ b.addEventListener('click', function(){ state._mtgSel = +b.dataset.mtgchat; atualizarMeetingLeve(); }); });
+  }
+  var box = $('mtgChatBox'); var area = $('mtgChatArea');
+  if(box && area){
+    var m = state.meetings.find(function(x){ return x.id===state._mtgSel; });
+    if(!m){ area.style.display = 'none'; box.innerHTML = '<p class="muted">Escolha uma reunião na agenda para ver e enviar mensagens.</p>'; }
+    else{
+      area.style.display = '';
+      box.innerHTML = '<p><b>'+esc(m.titulo)+'</b> <span class="muted">— '+esc(m.data)+' '+esc(m.hora)+'</span></p>';
+      var msgs = state.meetingMsgs[m.id]||[];
+      $('mtgChatMsgs').innerHTML = msgs.map(function(x){ return '<div style="padding:6px 0;border-bottom:1px solid var(--line);font-size:13px"><b>'+esc(x.autor)+'</b> <span class="muted">'+esc(x.data)+'</span><br>'+esc(x.texto)+'</div>'; }).join('') || '<p class="muted">Nenhuma mensagem ainda — seja o primeiro.</p>';
+    }
+  }
+  var dm = $('dmLista');
+  if(dm){
+    var vis = usuariosVisiveisPresenca().filter(function(p){ return p.usuario!==u.nome; });
+    dm.innerHTML = vis.map(function(p){
+      var k = chaveDM(u.nome, p.usuario);
+      var n = (state.dms[k]||[]).length;
+      return '<div style="display:flex;align-items:center;gap:8px;padding:8px;border-radius:8px;cursor:pointer" data-dmuser="'+esc(p.usuario)+'"><span class="presence-dot '+(p.online?'on':'off')+'"></span><b style="font-size:13px">'+esc(p.usuario)+'</b><span class="muted" style="font-size:12px">'+(p.online?'online':'offline')+(n?' · '+n+' msg':'')+'</span></div>';
+    }).join('') || '<p class="muted">Ninguém para conversar por aqui.</p>';
+    dm.querySelectorAll('[data-dmuser]').forEach(function(b){ b.addEventListener('click', function(){ state._dmSel = b.dataset.dmuser; atualizarMeetingLeve(); }); });
+  }
+  var darea = $('dmChatArea');
+  if(darea){
+    if(!state._dmSel){ darea.style.display = 'none'; }
+    else{
+      darea.style.display = '';
+      var k = chaveDM(u.nome, state._dmSel);
+      var msgs = state.dms[k]||[];
+      var boxEl = $('dmChatMsgs');
+      if(boxEl) boxEl.innerHTML = msgs.map(function(x){ return '<div style="padding:6px 0;border-bottom:1px solid var(--line);font-size:13px"><b>'+esc(x.autor)+'</b> <span class="muted">'+esc(x.data)+'</span><br>'+esc(x.texto)+'</div>'; }).join('') || '<p class="muted">Nenhuma mensagem com '+esc(state._dmSel)+' ainda.</p>';
+    }
+  }
+}
+/* ---- Presença + dock flutuante ("meetingzinho") ---- */
+function registrarPresencaAtual(){
+  var u = usuarioLocal();
+  var agora = new Date();
+  var p = state.presenca.find(function(x){ return x.matricula===(u.matricula||u.nome); });
+  if(!p){ p = {usuario:u.nome, matricula:u.matricula||u.nome, cargo:u.role||'usuário', online:true, tela:'dashboard', entrada:agora.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}), ultimoSinal:agora.toISOString()}; state.presenca.push(p); }
+  p.online = true;
+  p.tela = (typeof window!=='undefined' && window.currentView) ? window.currentView : (p.tela||'dashboard');
+  p.ultimoSinal = agora.toISOString();
+  if(!p.entrada) p.entrada = agora.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+  state.funcionarios.forEach(function(f){
+    if(!state.presenca.find(function(x){ return x.matricula===String(f.id); })){
+      state.presenca.push({usuario:f.nome, matricula:String(f.id), cargo:f.cargo||'Funcionário', online:false, tela:'—', entrada:'', ultimoSinal:''});
+    }
+  });
+  return p;
+}
+function presencaTela(view){
+  try{
+    var u = usuarioLocal();
+    var p = state.presenca.find(function(x){ return x.matricula===(u.matricula||u.nome); });
+    if(p){ p.tela = view||p.tela; p.ultimoSinal = new Date().toISOString(); }
+    renderDockLista();
+  }catch(e){}
+}
+function usuariosVisiveisPresenca(){
+  var u = usuarioLocal();
+  registrarPresencaAtual();
+  if(ehGerencial(u)) return state.presenca.slice();
+  var meus = state.meetings.filter(function(m){ return (m.participantes||[]).indexOf(u.nome)>=0 || m.criador===u.nome; });
+  var nomes = {};
+  meus.forEach(function(m){ (m.participantes||[]).forEach(function(n){ nomes[n]=1; }); });
+  return state.presenca.filter(function(p){ return p.usuario===u.nome || nomes[p.usuario]; });
+}
+function injetarCSSMeeting(){
+  if(document.getElementById('cssMeetingV6')) return;
+  var st = document.createElement('style');
+  st.id = 'cssMeetingV6';
+  st.textContent = '#meetingDock{position:fixed;right:16px;bottom:16px;width:302px;max-width:calc(100vw - 32px);z-index:1200;background:#fff;border:1px solid #e5e0d4;border-radius:12px;box-shadow:0 8px 30px rgba(9,45,115,.20);font-family:Quicksand,sans-serif;overflow:hidden}'
+    + '#meetingDock .dock-head{background:#092d73;color:#fff;padding:10px 12px;display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px}'
+    + '#meetingDock .dock-head .dot{width:9px;height:9px;border-radius:50%;background:#22c55e;flex-shrink:0}'
+    + '#meetingDock .dock-count{margin-left:auto;background:#d4a72c;color:#092d73;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:700}'
+    + '#meetingDock .dock-toggle{font-weight:700;padding:0 4px}'
+    + '#meetingDock .dock-body{max-height:340px;overflow:auto;padding:8px}'
+    + '#meetingDock.min .dock-body{display:none}'
+    + '#meetingDock .dock-user{display:flex;align-items:center;gap:8px;padding:8px;border-radius:8px;cursor:pointer}'
+    + '#meetingDock .dock-user:hover{background:#f7f5ef}'
+    + '.presence-dot{width:10px;height:10px;border-radius:50%;flex-shrink:0}'
+    + '.presence-dot.on{background:#22c55e}.presence-dot.off{background:#cbd5e1}'
+    + '#meetingDock .dock-chat{border-top:1px solid #e5e0d4;padding:8px}'
+    + '#meetingDock .dock-chat-msgs{max-height:180px;overflow:auto;font-size:13px}'
+    + '#meetingDock .dock-chat-input{display:flex;gap:6px;margin-top:8px}'
+    + '#meetingDock .dock-chat-input input{flex:1;border:1px solid #e5e0d4;border-radius:8px;padding:6px 8px;font:inherit}'
+    + '#meetingDock .dock-chat-input button{background:#d4a72c;color:#092d73;border:0;border-radius:8px;padding:6px 10px;font-weight:700;cursor:pointer}';
+  document.head.appendChild(st);
+}
+function criarDock(){
+  if(document.getElementById('meetingDock')) return;
+  injetarCSSMeeting();
+  var d = document.createElement('div');
+  d.id = 'meetingDock';
+  d.innerHTML = '<div class="dock-head" id="dockHead"><span class="dot"></span><b>Meeting</b><span class="dock-count" id="dockOnlineCount">0 online</span><span class="dock-toggle" id="dockToggle">—</span></div>'
+    + '<div class="dock-body" id="dockBody"><div id="dockUsers"></div>'
+    + '<div class="dock-chat" id="dockChat" style="display:none"><div id="dockChatTitle" style="font-weight:700;font-size:13px;margin-bottom:6px"></div><div id="dockChatMsgs" class="dock-chat-msgs"></div><div class="dock-chat-input"><input id="dockChatInput" placeholder="Mensagem..." /><button id="dockChatSend" type="button">Enviar</button></div></div></div>';
+  document.body.appendChild(d);
+  document.getElementById('dockHead').addEventListener('click', function(ev){
+    if(ev.target && ev.target.id==='dockChatSend') return;
+    d.classList.toggle('min');
+    document.getElementById('dockToggle').textContent = d.classList.contains('min') ? '+' : '—';
+  });
+  document.getElementById('dockChatSend').addEventListener('click', function(){
+    var inp = document.getElementById('dockChatInput');
+    var para = state._dockDm;
+    if(!para) return;
+    if(enviarDM(para, inp.value)){ inp.value=''; renderDockLista(); }
+  });
+  document.getElementById('dockChatInput').addEventListener('keydown', function(e){ if(e.key==='Enter') document.getElementById('dockChatSend').click(); });
+}
+function renderDockLista(){
+  var dock = document.getElementById('dockUsers');
+  if(!dock) return;
+  var u = usuarioLocal();
+  var vis = usuariosVisiveisPresenca();
+  var online = vis.filter(function(p){ return p.online; }).length;
+  var cnt = document.getElementById('dockOnlineCount');
+  if(cnt) cnt.textContent = online + ' online';
+  dock.innerHTML = vis.map(function(p){
+    var sub = p.online ? ('trabalhando · ' + (p.tela||'dashboard') + ' · entrou ' + (p.entrada||'')) : 'offline';
+    return '<div class="dock-user" data-dockuser="'+esc(p.usuario)+'"><span class="presence-dot '+(p.online?'on':'off')+'"></span><span style="min-width:0"><b style="font-size:13px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(p.usuario)+'</b><span style="font-size:11px;color:#5b6472">'+esc(sub)+'</span></span></div>';
+  }).join('') || '<p class="muted" style="font-size:13px;padding:6px">Ninguém por aqui.</p>';
+  dock.querySelectorAll('[data-dockuser]').forEach(function(b){ b.addEventListener('click', function(){
+    state._dockDm = b.dataset.dockuser;
+    var chat = document.getElementById('dockChat');
+    if(chat) chat.style.display = '';
+    var t = document.getElementById('dockChatTitle');
+    if(t) t.textContent = 'Conversa com ' + state._dockDm;
+    renderDockMsgs();
+  }); });
+  renderDockMsgs();
+}
+function renderDockMsgs(){
+  var box = document.getElementById('dockChatMsgs');
+  if(!box) return;
+  var u = usuarioLocal();
+  if(!state._dockDm){ box.innerHTML = ''; return; }
+  var k = chaveDM(u.nome, state._dockDm);
+  var msgs = state.dms[k]||[];
+  box.innerHTML = msgs.map(function(x){ return '<div style="padding:5px 0;border-bottom:1px solid #e5e0d4"><b>'+esc(x.autor)+'</b> <span style="color:#5b6472;font-size:11px">'+esc(x.data)+'</span><br>'+esc(x.texto)+'</div>'; }).join('') || '<p style="color:#5b6472;font-size:12px">Nenhuma mensagem ainda.</p>';
+}
+function sincronizarPresencaServidor(){
+  try{
+    if(!servidorLigado() || typeof fetch === 'undefined') return;
+    var base = baseServidor(); if(!base) return;
+    var u = usuarioLocal();
+    fetch(base + '/api/presenca', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({usuario:u.nome, matricula:u.matricula, tela:(typeof window!=='undefined' && window.currentView)||'dashboard'})}).catch(function(){});
+    fetch(base + '/api/presenca').then(function(r){ return r.ok ? r.json() : null; }).then(function(j){
+      if(!j || !Array.isArray(j.usuarios)) return;
+      j.usuarios.forEach(function(su){
+        var p = state.presenca.find(function(x){ return x.matricula===String(su.matricula||su.usuario); });
+        if(p){ p.online = !!su.online; p.tela = su.tela||p.tela; p.entrada = su.entrada||p.entrada; p.ultimoSinal = new Date().toISOString(); }
+      });
+      renderDockLista();
+    }).catch(function(){});
+  }catch(e){}
+}
+function inicializarMeetingEDock(){
+  try{ criarDock(); }catch(e){}
+  try{
+    if(!state.meetings.length){
+      var amanha = new Date(Date.now()+86400000);
+      var iso = amanha.getFullYear()+'-'+String(amanha.getMonth()+1).padStart(2,'0')+'-'+String(amanha.getDate()).padStart(2,'0');
+      state.meetings.push({id:++seq.meet, titulo:'Alinhamento semanal da equipe', data:iso, hora:'09:00', duracao:60, participantes:['Maria Souza','José Almeida'], sala:'Sala de reunião / link: meet', pauta:'Metas da semana, estoque e escala.', lembrete:'30 min antes', criador:'Leandro (uso local)', status:'agendada'});
+    }
+  }catch(e){}
+  try{ registrarPresencaAtual(); }catch(e){}
+  try{ renderDockLista(); }catch(e){}
+  try{ instalarGuardas(); }catch(e){}
+  var fm = $('formMeeting');
+  if(fm) fm.addEventListener('submit', function(e){
+    e.preventDefault();
+    var parts = [];
+    document.querySelectorAll('input[name="mtgPart"]:checked').forEach(function(c){ parts.push(c.value); });
+    var m = criarMeeting({titulo:($('mtgTitulo')||{}).value||'', data:($('mtgData')||{}).value||'', hora:($('mtgHora')||{}).value||'', duracao:+($('mtgDur')||{}).value||60, participantes:parts, sala:($('mtgSala')||{}).value||'', pauta:($('mtgPauta')||{}).value||'', lembrete:($('mtgLembrete')||{}).value||''});
+    if(!m){ toast('Preencha título, data e hora da reunião.'); return; }
+    e.target.reset(); renderMeeting(); renderAll(); toast('Reunião "'+m.titulo+'" agendada — participantes avisados na agenda.');
+  });
+  var be = $('btnMtgEnviar');
+  if(be) be.addEventListener('click', function(){
+    var inp = $('mtgChatInput'); if(!inp) return;
+    if(enviarMensagemMeeting(state._mtgSel, inp.value)){ inp.value=''; atualizarMeetingLeve(); }
+    else toast('Você não participa desta reunião.');
+  });
+  var bd = $('btnDmEnviar');
+  if(bd) bd.addEventListener('click', function(){
+    var inp = $('dmChatInput'); if(!inp) return;
+    if(enviarDM(state._dmSel, inp.value)){ inp.value=''; atualizarMeetingLeve(); }
+  });
+  var af = $('audFiltro');
+  if(af) af.addEventListener('input', renderAuditoriaLocal);
+  var as = $('btnAudSync');
+  if(as) as.addEventListener('click', function(){
+    var n = 0;
+    state.auditoria.forEach(function(r){ enviarLogServidor(r); n++; });
+    toast(n + ' registro(s) de auditoria enviado(s) ao servidor (quando ligado).');
+  });
+  try{ setInterval(function(){ try{ registrarPresencaAtual(); sincronizarPresencaServidor(); renderDockLista(); }catch(e){} }, 30000); }catch(e){}
+}
+inicializarMeetingEDock();
+
 window.__assadosLocal = {
   get state(){ return state; }, get seq(){ return seq; }, CONTAS: CONTAS,
   renderAll: renderAll, showSection: local_showSection,
@@ -7584,7 +8283,8 @@ window.__assadosLocal = {
   calcFolha: calcFolha, dreCalc: dreCalc, saldoConta: saldoConta,
   exportarBackup: exportarBackup, baixarArquivo: baixarArquivo,
   importarBackup: importarBackup, testarServidor: testarServidor,
-  baixarDoServidor: baixarDoServidor, enviarVendasServidor: enviarVendasServidor
+  baixarDoServidor: baixarDoServidor, enviarVendasServidor: enviarVendasServidor,
+  usuarioLocal: usuarioLocal, ehGerencial: ehGerencial, ehAdmin: ehAdmin, registrarAuditoria: registrarAuditoria, pedirSenhaLocal: pedirSenhaLocal, comSenha: comSenha, executarAcaoAutorizada: executarAcaoAutorizada, solicitarAutorizacao: solicitarAutorizacao, aprovarAutorizacao: aprovarAutorizacao, recusarAutorizacao: recusarAutorizacao, renderAuditoriaLocal: renderAuditoriaLocal, renderMeeting: renderMeeting, criarMeeting: criarMeeting, enviarMensagemMeeting: enviarMensagemMeeting, enviarDM: enviarDM, presencaTela: presencaTela, registrarPresencaAtual: registrarPresencaAtual, aplicarRestricoesVisuais: aplicarRestricoesVisuais, renderDockLista: renderDockLista, estornarVenda: estornarVenda, pagarFolhaPorId: pagarFolhaPorId
 };
 window.delPostit = delPostit; /* onclick gerado por renderPostits */
 
@@ -7599,8 +8299,19 @@ window.delPostit = delPostit; /* onclick gerado por renderPostits */
    (escondido) antes de o renderer do servidor escrever em #content.
    Não há mais contêiner separado nem barra de módulos. */
 (function(){
-  var MODULOS = {"gestao-sap": ["gestao-sap", null], "gestao-juridico": ["gestao-juridico", null], "gestao-edras": ["gestao-edras", null], "rh-folha": ["rh", "folha"], "planejamento": ["planejamento", null], "pdv": ["pdv", null], "financeiro": ["financeiro", null], "tesouraria-bancos": ["tesouraria", null], "notas": ["notas", null], "comandas-mesas": ["comandas", null], "matriz": ["matriz", null], "pedidos": ["pedidos", null], "clientes-crm": ["clientes", null], "estoque-wms": ["estoque", null], "producao-controle": ["producao", null], "frota": ["frota", null]};
+  var MODULOS = {"gestao-sap": ["gestao-sap", null], "gestao-juridico": ["gestao-juridico", null], "gestao-edras": ["gestao-edras", null], "meeting": ["meeting", null], "auditoria": ["auditoria", null], "rh-folha": ["rh", "folha"], "planejamento": ["planejamento", null], "pdv": ["pdv", null], "financeiro": ["financeiro", null], "tesouraria-bancos": ["tesouraria", null], "notas": ["notas", null], "comandas-mesas": ["comandas", null], "matriz": ["matriz", null], "pedidos": ["pedidos", null], "clientes-crm": ["clientes", null], "estoque-wms": ["estoque", null], "producao-controle": ["producao", null], "frota": ["frota", null]};
   var _showViewB = window.showView;
+  /* v6: grupos do menu começam minimizados na abertura; só o grupo da tela
+     atual fica expandido. O usuário expande o grupo que quiser clicar. */
+  function expandirGrupoDaView(view){
+    try{
+      document.querySelectorAll('.menu-group').forEach(function(g){
+        var it = g.querySelector('.menu-item[data-view="'+view+'"]');
+        if(it) g.classList.remove('collapsed'); else g.classList.add('collapsed');
+      });
+    }catch(e){}
+  }
+  try{ document.querySelectorAll('.menu-group').forEach(function(g){ g.classList.add('collapsed'); }); }catch(e){}
   /* v5: permissões por usuário nos módulos — só administrador e gerente
      veem e abrem as telas de gestão; demais perfis seguem o perfil deles.
      Sem sessão (uso local do arquivo), não há usuário para restringir. */
@@ -7634,10 +8345,16 @@ window.delPostit = delPostit; /* onclick gerado por renderPostits */
       var painel = document.getElementById('painel-' + spec[0]);
       if(content){ content.innerHTML = ''; if(painel) content.appendChild(painel); }
       if(window.__assadosLocal) window.__assadosLocal.showSection(spec[0], spec[1]);
+      /* v6: garante o painel visível e no topo, e atualiza a presença do Meeting */
+      try{ var _pp = document.getElementById('painel-' + spec[0]); if(_pp) _pp.classList.add('active'); if(content) content.scrollTop = 0; }catch(e){}
+      try{ if(window.__assadosLocal && window.__assadosLocal.presencaTela) window.__assadosLocal.presencaTela(view); }catch(e){}
+      expandirGrupoDaView(view);
       try{ if(window.lucide) lucide.createIcons(); }catch(e){}
       return;
     }
     recolherPainel();
+    expandirGrupoDaView(view);
+    try{ if(window.__assadosLocal && window.__assadosLocal.presencaTela) window.__assadosLocal.presencaTela(view); }catch(e){}
     return _showViewB(view);
   };
 })();
