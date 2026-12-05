@@ -1,7 +1,10 @@
 <!DOCTYPE html>
 <!-- ============================================================================
-  Assados Nobre ERP — VERSÃO FINAL MESCLADA v10 (2026-12-04)
-  NOVO NA v10 (em relação à v9) — SERVIDOR COMO FONTE PRINCIPAL:
+  Assados Nobre ERP — VERSÃO FINAL MESCLADA v11 (2026-12-04)
+  NOVO NA v11 (em relação à v10) — autorização/senha abre SEMPRE antes de gravar;
+  campo nome sempre visível (aba Funcionários & ponto com botão de acesso e Editar);
+  crachá com foto e QR (ponto por QR e validação por QR); auditoria mostra o NOME
+  do usuário (não o número) com filtros por nome e por data; SQL corrigido. SERVIDOR COMO FONTE PRINCIPAL:
   - Modo online por padrão: numa instalação nova o servidor nasce
     LIGADO (desde a v8 nascia desligado). O botão ligar/desligar e
     o estado salvo continuam valendo.
@@ -951,6 +954,8 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
   <div id="rh-folha">
     <div class="card">
       <h2>Gerar folha de pagamento — por competência</h2>
+      <p class="muted">Para cadastrar um funcionário novo (nome, CPF, PIS, título de eleitor, foto do crachá), abra a aba <b>Funcionários &amp; ponto</b>.</p>
+      <div class="actions" style="margin-bottom:10px"><button class="btn btn-accent btn-sm" id="btnIrCadastroFunc" type="button">＋ Cadastrar funcionário</button></div>
       <div class="form">
         <div><label for="folhaFunc">Funcionário</label><select id="folhaFunc"></select></div>
         <div><label for="folhaComp">Competência</label><input id="folhaComp" type="month" /></div>
@@ -975,8 +980,8 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
       <h2>Cadastro de funcionário — dados vinculados à folha</h2>
       <form class="form" id="formFunc">
         <div><label for="local_fNome">Nome completo</label><input id="local_fNome" /></div>
-        <div><label for="fCargo">Cargo</label><input id="fCargo" required placeholder="Ex.: Churrasqueiro" /></div>
-        <div><label for="fSalario">Salário (R$)</label><input id="fSalario" type="number" min="0" step="0.01" required /></div>
+        <div><label for="fCargo">Cargo</label><input id="fCargo" placeholder="Ex.: Churrasqueiro" /></div>
+        <div><label for="fSalario">Salário (R$)</label><input id="fSalario" type="number" min="0" step="0.01" /></div>
         <div><label for="fCpf">CPF *</label><input id="fCpf" placeholder="000.000.000-00" /></div>
         <div><label for="fPis">Nº do PIS (se houver)</label><input id="fPis" /></div>
         <div><label for="fTitulo">Título de eleitor (se houver)</label><input id="fTitulo" placeholder="Opcional" /></div>
@@ -986,6 +991,8 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
         <div><label for="fVa">Vale-alimentação (R$/mês)</label><input id="fVa" type="number" min="0" step="0.01" value="0" /></div>
         <div><label for="fSaude">Plano de saúde — parte do funcionário (R$)</label><input id="fSaude" type="number" min="0" step="0.01" value="0" /></div>
         <div><label for="fBanco">Banco / agência / conta</label><input id="fBanco" placeholder="Ex.: Itaú · ag 1234 · cc 56789-0" /></div>
+        <div><label for="fFotoInput">Foto do crachá</label><input id="fFotoInput" type="file" accept="image/*" /><input id="fFoto" type="hidden" /><input id="fIdEditando" type="hidden" /><div style="margin-top:6px"><img id="fFotoPrev" style="width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid var(--line);display:none"></div></div>
+        <div class="full"><label>Crachá — eletrônico e físico</label><div id="crachaLocal"></div><div class="actions" style="margin-top:8px"><button class="btn btn-line btn-sm" id="btnImprimirCrachaLocal" type="button">Imprimir crachá</button> <span class="muted">O QR do crachá serve para bater o ponto e validar operações.</span></div></div>
         <div class="full actions"><button class="btn btn-accent" type="submit" data-restrito=restrito>Cadastrar funcionário</button></div>
       </form>
     </div>
@@ -1167,7 +1174,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
   </div>
   <div class="card" style="margin-top:14px">
     <h2>Registros</h2>
-    <div style="display:flex;gap:8px;margin-bottom:10px"><input id="audFiltro" placeholder="Filtrar por usuário, ação ou tela..." /></div>
+    <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap"><input id="audFiltro" data-sem-mascara placeholder="Filtrar por nome do usuário, ação ou tela..." style="flex:2;min-width:180px" /><input id="audData" data-sem-mascara type="date" title="Filtrar por data" style="flex:1;min-width:150px" /></div>
     <div id="auditLista"></div>
   </div>
 </section>
@@ -1337,7 +1344,7 @@ function requerConfirmacaoDeSenha(path){
   return /\/(salvar|criar|editar|excluir|arquivar|registrar|configurar|config)$/.test(rota)||['/api/agenda','/api/post-its','/api/pdv/usuario/ponto','/api/perfis-permissao','/api/integracoes/personalizadas','/api/funcionarios/permissao','/api/caixa/movimento','/api/controle-sistema/mensagem','/api/backup/configuracoes','/api/bot/config','/api/bot/regras','/api/fidelidade/ajustar'].includes(rota);
 }
 function temDadosUtilizaveis(payload){
-  const ignorar=new Set(['matricula','funcionario_id','usuario','senha','senha_adm','senha_usuario','senha_confirmacao']);
+  const ignorar=new Set(['matricula','funcionario_id','usuario','senha','senha_adm','senha_usuario','senha_confirmacao','__qrValidado']);
   return Object.entries(payload||{}).some(([chave,valor])=>{
     if(ignorar.has(chave)||valor===null||valor===undefined)return false;
     if(typeof valor==='string')return valor.trim().length>0;
@@ -1370,14 +1377,16 @@ async function apiPOST(path, data){
     let senhaConfirmacao=payload.senha_usuario||payload.senha_confirmacao||'';
     const senhaAdmin=payload.senha_adm||'';
     const senhaOperador=payload.senha_operador||'';
-    if(confirmar&&!senhaConfirmacao){
+    /* v11: autorizado pelo QR do crachá — não pede a senha de novo (a validação
+       por QR já identificou o funcionário e ficou em auditoria). */
+    if(confirmar&&!senhaConfirmacao&&!payload.__qrValidado){
       const role=String(currentUser?.role||'').toLowerCase();
       const usuarioAdmin=['admin','adm','administrador','administrador geral'].includes(role)||Number(currentUser?.nivel_permissao||0)>=6;
       senhaConfirmacao=senhaAdmin&&usuarioAdmin?senhaAdmin:await pedirSenhaConfirmacaoCrud('Digite sua senha para confirmar o cadastro, edição ou exclusão.');
     }
-    if(confirmar&&(!senhaConfirmacao||!String(senhaConfirmacao).trim()))return{erro:'Operação cancelada: senha não informada.'};
+    if(confirmar&&!payload.__qrValidado&&(!senhaConfirmacao||!String(senhaConfirmacao).trim()))return{erro:'Operação cancelada: senha não informada.'};
     // Segredos vão em cabeçalhos separados; nunca entram no JSON dos registros.
-    delete payload.senha_usuario; delete payload.senha_confirmacao; delete payload.senha_adm; delete payload.senha_operador; delete payload.usuario;
+    delete payload.senha_usuario; delete payload.senha_confirmacao; delete payload.senha_adm; delete payload.senha_operador; delete payload.usuario; delete payload.__qrValidado;
     const headers={'Content-Type':'application/json'};if(currentSessionToken)headers.Authorization='Bearer '+currentSessionToken;
     if(senhaConfirmacao)headers['X-Confirm-Password']=String(senhaConfirmacao);
     if(senhaAdmin)headers['X-Admin-Confirm-Password']=String(senhaAdmin);
@@ -1401,6 +1410,10 @@ async function apiPOST(path, data){
 }
 function instalarMascarasDeCampos(root=document){
   root.querySelectorAll('input:not([data-mascara-aplicada])').forEach(input=>{
+    /* v11: campos de filtro e de QR nunca recebem máscara — o placeholder
+       "Filtrar por ... tela" casava /tel/ e a máscara de telefone apagava
+       tudo o que era digitado no filtro da auditoria. */
+    if(input.hasAttribute('data-sem-mascara')) return;
     const referencia=(input.id+' '+input.name+' '+input.placeholder).toLowerCase();
     const mascara=/cpf|cnpj|documento|doc/.test(referencia)?'documento':/telefone|celular|whatsapp|phone|tel/.test(referencia)?'telefone':/\bcep\b/.test(referencia)?'cep':'';
     if(!mascara)return;
@@ -3000,30 +3013,13 @@ function modalProduto(p){
 async function salvarProduto(id){
   /* v9: nome obrigatório — o modal salvava produto sem nome. */
   if(!String(document.getElementById('pNome').value||'').trim()){ toast('Nome é obrigatório — informe o nome do produto antes de gravar.','error'); return; }
-  if(!conexaoServidorLigada()){
-    const espelhoProd = window.__assadosLocal && window.__assadosLocal.gravarCadastroLocal;
-    if(!espelhoProd){ toast('Banco local indisponível — não foi gravado.','error'); return; }
-    const okProd = await espelhoProd('produtos', {id:id, nome:document.getElementById('pNome').value, cat:document.getElementById('pCat').value, un:'un', custo:document.getElementById('pCusto').value, preco:document.getElementById('pPreco').value, qtd:0, min:document.getElementById('pMin').value, end:''});
-    if(okProd){ toast('Produto salvo no banco local!'); fecharModalSeguro(); renderProdutos(); }
-    return;
-  }
-  const r = await apiPOST('/api/produtos/salvar', {...userPayload(), id,
-    nome:document.getElementById('pNome').value, sku:document.getElementById('pSku').value,
-    categoria:document.getElementById('pCat').value, sabor:document.getElementById('pSabor').value,
-    preco_venda:document.getElementById('pPreco').value, preco_por_kg:document.getElementById('pPrecoKg').value,
-    custo:document.getElementById('pCusto').value, estoque_minimo:document.getElementById('pMin').value,
-    producao_propria: document.getElementById('pProdProp').value==='true',
-    imagem: window._produtoImagem || ''});
-  if(r.sucesso){ toast('Produto salvo!'); fecharModalSeguro(); renderProdutos(); }
-  else if(r.offline){
-    /* v8: servidor fora do ar — salva no banco local em vez de dar erro. */
-    toast('Servidor fora do ar — salvando no banco local.');
-    const _espP = window.__assadosLocal && window.__assadosLocal.gravarCadastroLocal;
-    const okLocalP = _espP ? await _espP('produtos', {id:id, nome:document.getElementById('pNome').value, cat:document.getElementById('pCat').value, un:'un', custo:document.getElementById('pCusto').value, preco:document.getElementById('pPreco').value, qtd:0, min:document.getElementById('pMin').value, end:''}, {senhaJaConfirmada:true}) : false;
-    if(okLocalP){ toast('Produto salvo no banco local!'); fecharModalSeguro(); renderProdutos(); }
-    return;
-  }
-  else toast(r.erro||'Erro','error');
+  /* v11: mesmo caminho do funcionário — a tela de autorização/senha abre sempre
+     antes de gravar (via gravarCadastroLocal → comSenha); grava no banco local
+     e no servidor quando ligado. */
+  const espelhoProd = window.__assadosLocal && window.__assadosLocal.gravarCadastroLocal;
+  if(!espelhoProd){ toast('Banco local indisponível — não foi gravado.','error'); return; }
+  const okProd = await espelhoProd('produtos', {id:id, nome:document.getElementById('pNome').value, cat:document.getElementById('pCat').value, un:'un', custo:document.getElementById('pCusto').value, preco:document.getElementById('pPreco').value, qtd:0, min:document.getElementById('pMin').value, end:'', sku:document.getElementById('pSku').value, sabor:document.getElementById('pSabor').value, precoKg:document.getElementById('pPrecoKg').value, prodProp:document.getElementById('pProdProp').value==='true', imagem:window._produtoImagem||''});
+  if(okProd){ toast('Produto salvo!'); fecharModalSeguro(); renderProdutos(); }
 }
 // ===== CLIENTES + FIDELIDADE =====
 async function renderClientes(){
@@ -3062,30 +3058,13 @@ function modalCliente(cliente={}){
 async function salvarCliente(id){
   /* v9: nome obrigatório — o modal salvava cliente sem nome. */
   if(!String(document.getElementById('cNome').value||'').trim()){ toast('Nome é obrigatório — informe o nome do cliente antes de gravar.','error'); return; }
-  if(!conexaoServidorLigada()){
-    const espelhoCli = window.__assadosLocal && window.__assadosLocal.gravarCadastroLocal;
-    if(!espelhoCli){ toast('Banco local indisponível — não foi gravado.','error'); return; }
-    const okCli = await espelhoCli('clientes', {id:id, nome:document.getElementById('cNome').value, doc:document.getElementById('cDoc').value, tel:document.getElementById('cTel').value, email:document.getElementById('cEmail').value, end:document.getElementById('cEnd').value});
-    if(okCli){ toast('Cliente salvo no banco local!'); fecharModalSeguro(); renderClientes(); }
-    return;
-  }
-  const r = await apiPOST('/api/clientes/salvar', {...userPayload(),
-    id,
-    nome:document.getElementById('cNome').value, cpf_cnpj:document.getElementById('cDoc').value,
-    telefone:document.getElementById('cTel').value, email:document.getElementById('cEmail').value,
-    endereco:document.getElementById('cEnd').value,
-    faturado: document.getElementById('cFat').value.includes('Sim'),
-    limite_credito: document.getElementById('cLimite').value});
-  if(r.sucesso){ toast('Cliente salvo!'); fecharModalSeguro(); renderClientes(); }
-  else if(r.offline){
-    /* v8: servidor fora do ar — salva no banco local em vez de dar erro. */
-    toast('Servidor fora do ar — salvando no banco local.');
-    const _espC = window.__assadosLocal && window.__assadosLocal.gravarCadastroLocal;
-    const okLocalC = _espC ? await _espC('clientes', {id:id, nome:document.getElementById('cNome').value, doc:document.getElementById('cDoc').value, tel:document.getElementById('cTel').value, email:document.getElementById('cEmail').value, end:document.getElementById('cEnd').value}, {senhaJaConfirmada:true}) : false;
-    if(okLocalC){ toast('Cliente salvo no banco local!'); fecharModalSeguro(); renderClientes(); }
-    return;
-  }
-  else toast(r.erro||'Erro','error');
+  /* v11: mesmo caminho do funcionário — a tela de autorização/senha abre sempre
+     antes de gravar (via gravarCadastroLocal → comSenha); grava no banco local
+     e no servidor quando ligado. */
+  const espelhoCli = window.__assadosLocal && window.__assadosLocal.gravarCadastroLocal;
+  if(!espelhoCli){ toast('Banco local indisponível — não foi gravado.','error'); return; }
+  const okCli = await espelhoCli('clientes', {id:id, nome:document.getElementById('cNome').value, doc:document.getElementById('cDoc').value, tel:document.getElementById('cTel').value, email:document.getElementById('cEmail').value, end:document.getElementById('cEnd').value, fat:document.getElementById('cFat').value.includes('Sim'), limite:+document.getElementById('cLimite').value||0});
+  if(okCli){ toast('Cliente salvo!'); fecharModalSeguro(); renderClientes(); }
 }
 async function modalFidelidade(id, nome){
   const r = await apiGET('/api/fidelidade/'+id);
@@ -3335,28 +3314,13 @@ function modalFornecedor(fornecedor={}){
 async function salvarFornecedor(id){
   /* v9: nome obrigatório — o modal salvava fornecedor sem nome. */
   if(!String(document.getElementById('fNome').value||'').trim()){ toast('Nome é obrigatório — informe o nome do fornecedor antes de gravar.','error'); return; }
-  if(!conexaoServidorLigada()){
-    const espelhoFor = window.__assadosLocal && window.__assadosLocal.gravarCadastroLocal;
-    if(!espelhoFor){ toast('Banco local indisponível — não foi gravado.','error'); return; }
-    const okFor = await espelhoFor('fornecedores', {id:id, nome:document.getElementById('fNome').value, cnpj:document.getElementById('fCnpj').value, tel:document.getElementById('fTel').value, email:document.getElementById('fEmail').value, cat:document.getElementById('fCat').value, end:document.getElementById('fEnd').value});
-    if(okFor){ toast('Fornecedor salvo no banco local!'); fecharModalSeguro(); renderFornecedores(); }
-    return;
-  }
-  const r = await apiPOST('/api/fornecedores/salvar', {...userPayload(),
-    id,
-    nome:document.getElementById('fNome').value, cnpj:document.getElementById('fCnpj').value,
-    telefone:document.getElementById('fTel').value, email:document.getElementById('fEmail').value,
-    categoria_fornecimento:document.getElementById('fCat').value, endereco:document.getElementById('fEnd').value});
-  if(r.sucesso){ toast('Fornecedor salvo!'); fecharModalSeguro(); renderFornecedores(); }
-  else if(r.offline){
-    /* v8: servidor fora do ar — salva no banco local em vez de dar erro. */
-    toast('Servidor fora do ar — salvando no banco local.');
-    const _espFo = window.__assadosLocal && window.__assadosLocal.gravarCadastroLocal;
-    const okLocalFo = _espFo ? await _espFo('fornecedores', {id:id, nome:document.getElementById('fNome').value, cnpj:document.getElementById('fCnpj').value, tel:document.getElementById('fTel').value, email:document.getElementById('fEmail').value, cat:document.getElementById('fCat').value, end:document.getElementById('fEnd').value}, {senhaJaConfirmada:true}) : false;
-    if(okLocalFo){ toast('Fornecedor salvo no banco local!'); fecharModalSeguro(); renderFornecedores(); }
-    return;
-  }
-  else toast(r.erro||'Erro','error');
+  /* v11: mesmo caminho do funcionário — a tela de autorização/senha abre sempre
+     antes de gravar (via gravarCadastroLocal → comSenha); grava no banco local
+     e no servidor quando ligado. */
+  const espelhoFor = window.__assadosLocal && window.__assadosLocal.gravarCadastroLocal;
+  if(!espelhoFor){ toast('Banco local indisponível — não foi gravado.','error'); return; }
+  const okFor = await espelhoFor('fornecedores', {id:id, nome:document.getElementById('fNome').value, cnpj:document.getElementById('fCnpj').value, tel:document.getElementById('fTel').value, email:document.getElementById('fEmail').value, cat:document.getElementById('fCat').value, end:document.getElementById('fEnd').value});
+  if(okFor){ toast('Fornecedor salvo!'); fecharModalSeguro(); renderFornecedores(); }
 }
 // ===== FUNCIONARIOS =====
 async function renderFuncionarios(){
@@ -3366,9 +3330,14 @@ async function renderFuncionarios(){
     <div class="card" id="funcTable"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
   lucide.createIcons();
   const r = await apiGET('/api/funcionarios');
-  const listaFunc = (r.funcionarios && r.funcionarios.length) ? r.funcionarios : ((window.__assadosLocal && window.__assadosLocal.listarFuncionariosLocal) ? window.__assadosLocal.listarFuncionariosLocal() : []);
+  let listaFunc = (r.funcionarios && r.funcionarios.length) ? r.funcionarios : ((window.__assadosLocal && window.__assadosLocal.listarFuncionariosLocal) ? window.__assadosLocal.listarFuncionariosLocal() : []);
+  /* v11: o servidor só insere (nunca edita) — a lista dele pode trazer o mesmo
+     CPF duas vezes; mantém só o registro mais recente por CPF. */
+  const _vistos = {}; const _dedup = [];
+  for(let i = listaFunc.length-1; i>=0; i--){ var _f = listaFunc[i]; var _k = String(_f.cpf||'').replace(/\D/g,'') || ('id:'+_f.id); if(_vistos[_k]) continue; _vistos[_k]=1; _dedup.unshift(_f); }
+  listaFunc = _dedup;
   document.getElementById('funcTable').innerHTML = tabelaSimples(listaFunc, [
-    {chave:'matricula',titulo:'Matrícula'}, {chave:'nome',titulo:'Nome'},
+    {chave:'matricula',titulo:'Matrícula'}, {chave:'nome',titulo:'Nome',render:d=>((d.foto||d.foto_cracha)?`<img src="${d.foto||d.foto_cracha}" style="width:32px;height:32px;object-fit:cover;border-radius:50%;vertical-align:middle;margin-right:6px;border:1px solid var(--border)">`:'')+escaparHtmlIntegracao(d.nome||'')},
     {chave:'cpf',titulo:'CPF'},
     {chave:'cargo',titulo:'Cargo'}, {chave:'unidade_nome',titulo:'Unidade'},
     {chave:'role',titulo:'Perfil',render:d=>`<span class="badge ${d.role==='admin'?'warn':'info'}">${d.role||'-'}</span>`},
@@ -3392,10 +3361,25 @@ async function modalFuncionario(funcionario={}){
         <div class="form-group"><label>Nº do PIS (se houver)</label><input id="fuPis"></div>
         <div class="form-group"><label>Título de eleitor (se houver)</label><input id="fuTitulo"></div>
         <div class="form-group"><label>Senha inicial (mín. 8 caracteres)</label><input id="fuSenha" type="password" minlength="8" autocomplete="new-password" placeholder="Defina uma senha forte"></div>
+        <div class="form-group"><label>Foto do crachá</label><input id="fuFoto" type="file" accept="image/*"><div style="margin-top:6px"><img id="fuFotoPrev" style="width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid var(--border);display:none"></div></div>
+        <div class="form-group" style="grid-column:1/-1"><label>Crachá — eletrônico e físico</label><div id="fuCracha"></div><div class="form-actions" style="justify-content:flex-start;margin-top:8px"><button type="button" class="btn btn-secondary btn-sm" onclick="imprimirCrachaModal()">Imprimir crachá</button><span class="card-sub">O QR do crachá serve para bater o ponto e validar operações.</span></div></div>
       </div>
       <div class="form-actions"><button class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Cancelar</button>
       <button class="btn btn-primary" onclick="salvarFuncionario(${funcionario.id??'null'})"><i data-lucide="save"></i> Salvar</button></div></div></div>`;
   preencherFormulario({fuMat:funcionario.matricula,fuNome:funcionario.nome,fuCpf:funcionario.cpf,fuPis:funcionario.pis||'',fuTitulo:funcionario.titulo||'',fuCargo:funcionario.cargo,fuUnid:funcionario.unidade_id||1,fuRole:funcionario.role||'operador',fuJornada:funcionario.jornada_diaria||8,fuSal:funcionario.salario||1500,fuSenha:''});
+  /* v11: foto do crachá + prévia do crachá com QR (atualiza ao digitar). */
+  window._fotoCrachaModal = funcionario.foto||funcionario.foto_cracha||'';
+  if(window._fotoCrachaModal){ var _pv = document.getElementById('fuFotoPrev'); if(_pv){ _pv.src = window._fotoCrachaModal; _pv.style.display=''; } }
+  var _ff = document.getElementById('fuFoto');
+  if(_ff && window.__assadosLocal) _ff.addEventListener('change', function(){
+    window.__assadosLocal.lerFotoCrachaInput(_ff, function(url){
+      window._fotoCrachaModal = url||'';
+      var pv = document.getElementById('fuFotoPrev'); if(pv){ if(url){ pv.src=url; pv.style.display=''; } else pv.style.display='none'; }
+      atualizarCrachaModal();
+    });
+  });
+  ['fuNome','fuCpf','fuCargo','fuMat'].forEach(function(id){ var el=document.getElementById(id); if(el) el.addEventListener('input', atualizarCrachaModal); });
+  atualizarCrachaModal();
   const resposta=await apiGET('/api/perfis-permissao');
   if(resposta.perfis){
     window._perfisPermissao=resposta.perfis;
@@ -3404,6 +3388,18 @@ async function modalFuncionario(funcionario={}){
     seletor.value=funcionario.role||'operador';
   }
   lucide.createIcons();
+}
+/* v11: prévia do crachá no modal do funcionário (foto + QR com os dados digitados). */
+function atualizarCrachaModal(){
+  var L = window.__assadosLocal; if(!L) return;
+  var box = document.getElementById('fuCracha'); if(!box) return;
+  var d = {id:null, nome:(document.getElementById('fuNome')||{}).value||'', cpf:(document.getElementById('fuCpf')||{}).value||'', cargo:(document.getElementById('fuCargo')||{}).value||'', matricula:(document.getElementById('fuMat')||{}).value||'', foto:window._fotoCrachaModal||''};
+  box.innerHTML = L.htmlCracha(d);
+  L.gerarQRCodeCracha(box.querySelector('.qr-cracha'), d);
+}
+function imprimirCrachaModal(){
+  var L = window.__assadosLocal; if(!L) return;
+  L.imprimirCrachaPorDados({nome:(document.getElementById('fuNome')||{}).value||'', cpf:(document.getElementById('fuCpf')||{}).value||'', cargo:(document.getElementById('fuCargo')||{}).value||'', matricula:(document.getElementById('fuMat')||{}).value||'', foto:window._fotoCrachaModal||''}, document.querySelector('#fuCracha .qr-cracha'));
 }
 async function salvarFuncionario(id){
   const dadosFunc = {
@@ -3414,7 +3410,7 @@ async function salvarFuncionario(id){
     nivel_permissao: (()=>{const role=document.getElementById('fuRole').value;const custom=(window._perfisPermissao||[]).some(p=>String(p.id)===String(role));const levels={operador:1,producao:2,'produção':2,caixa:3,vendedor:3,atendente:3,supervisor:4,financeiro:4,rh:4,gerente:5,admin:6};return custom?0:(levels[String(role).toLowerCase()]||1);})(),
     jornada_diaria:document.getElementById('fuJornada').value,
     senha:document.getElementById('fuSenha').value, salario:document.getElementById('fuSal').value,
-    pis:document.getElementById('fuPis').value, titulo:document.getElementById('fuTitulo').value};
+    pis:document.getElementById('fuPis').value, titulo:document.getElementById('fuTitulo').value, foto:window._fotoCrachaModal||''};
   /* v9: nome obrigatório — o modal salvava funcionário sem nome. */
   if(!String(dadosFunc.nome||'').trim()){ toast('Nome é obrigatório — informe o nome do funcionário antes de gravar.','error'); return; }
   /* v7: CPF obrigatório e validado nos dois modos (servidor ligado ou não). */
@@ -3428,25 +3424,15 @@ async function salvarFuncionario(id){
     dadosFunc._perfilPerguntado = true;
     dadosFunc._criarPerfil = criarPerfil;
   }
-  /* v7: com o servidor desligado, grava no banco local (senha + auditoria) em vez do sucesso falso. */
-  if(!conexaoServidorLigada()){
-    const espelhoFunc = window.__assadosLocal && window.__assadosLocal.gravarCadastroLocal;
-    if(!espelhoFunc){ toast('Banco local indisponível — não foi gravado.','error'); return; }
-    const okFunc = await espelhoFunc('funcionarios', dadosFunc);
-    if(okFunc){ toast('Funcionário salvo no banco local!'); fecharModalSeguro(); renderFuncionarios(); }
-    return;
-  }
-  const r = await apiPOST('/api/funcionarios/salvar', {...userPayload(), ...dadosFunc});
-  if(r.sucesso){ toast('Funcionário salvo!'); fecharModalSeguro(); renderFuncionarios(); }
-  else if(r.offline){
-    /* v8: servidor fora do ar — salva no banco local em vez de dar erro. */
-    toast('Servidor fora do ar — salvando no banco local.');
-    const _espF = window.__assadosLocal && window.__assadosLocal.gravarCadastroLocal;
-    const okLocalF = _espF ? await _espF('funcionarios', dadosFunc, {senhaJaConfirmada:true}) : false;
-    if(okLocalF){ toast('Funcionário salvo no banco local!'); fecharModalSeguro(); renderFuncionarios(); }
-    return;
-  }
-  else toast(r.erro||'Erro','error');
+  /* v11: a tela de autorização/senha abre SEMPRE antes de gravar. O save passa
+     pelo espelho local (gravarCadastroLocal → comSenha): pede a senha, grava no
+     banco local e no servidor quando ligado. Sem autorização, nada é gravado.
+     Antes, com o servidor ligado, o modal chamava o apiPOST direto e a edição
+     nunca atualizava o banco local (e o servidor só insere, nunca edita). */
+  const espelhoFunc = window.__assadosLocal && window.__assadosLocal.gravarCadastroLocal;
+  if(!espelhoFunc){ toast('Banco local indisponível — não foi gravado.','error'); return; }
+  const okFunc = await espelhoFunc('funcionarios', dadosFunc);
+  if(okFunc){ window._fotoCrachaModal=''; toast('Funcionário salvo!'); fecharModalSeguro(); renderFuncionarios(); }
 }
 // ===== PATRIMONIO =====
 async function renderPatrimonio(){
@@ -4018,6 +4004,7 @@ async function renderPonto(){
       <button class="btn btn-secondary" onclick="abonoGancho()"><i data-lucide="clock"></i> Abono / Gancho (ADM)</button>
     </div>
     <div id="alertasPonto"></div>
+    <div class="card" style="margin-top:14px"><div class="card-title"><i data-lucide="qr-code"></i> Bater ponto pelo QR do crachá</div><p class="card-sub">Leia o QR do crachá do funcionário (ou cole o conteúdo do QR / digite a matrícula) para registrar a entrada ou a saída. A primeira leitura do dia registra a entrada; a segunda, a saída.</p><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><input id="pontoQrInput" data-sem-mascara placeholder="Conteúdo do QR do crachá ou matrícula" style="flex:2;min-width:200px"><button class="btn btn-primary" onclick="baterPontoQRForm()"><i data-lucide="clock"></i> Registrar ponto por QR</button></div><div id="pontoQrMsg" style="margin-top:10px"></div><div id="pontoQrLista" style="margin-top:10px"></div></div>
     <div class="card" id="pontoTable"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
   lucide.createIcons();
   // Alertas de ponto incompleto
@@ -4036,6 +4023,26 @@ async function renderPonto(){
     {chave:'bloqueado',titulo:'Bloqueado',render:d=>d.bloqueado?'<span class="badge info">Sim</span>':'<span class="badge ok">Não</span>'}
   ], d=>!d.bloqueado?`<button class="btn btn-sm btn-secondary" onclick="acertarPonto(${d.id})"><i data-lucide="pencil"></i> Acertar (ADM)</button>`:'');
   lucide.createIcons();
+  /* v11: registros de ponto por QR (banco local) — aparecem aqui mesmo com o servidor fora do ar. */
+  try{
+    var box = document.getElementById('pontoQrLista');
+    if(box){
+      var regs = (window.__assadosLocal.state.pontoRegistros||[]).slice().reverse().slice(0,20);
+      box.innerHTML = regs.length ? '<div class="card-title">Ponto por QR — hoje e recentes</div><div style="overflow-x:auto;margin-top:8px"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="text-align:left;color:var(--muted)"><th style="padding:6px">Funcionário</th><th style="padding:6px">Data</th><th style="padding:6px">Entrada</th><th style="padding:6px">Saída</th></tr></thead><tbody>'+regs.map(function(x){ return '<tr style="border-bottom:1px solid var(--border)"><td style="padding:6px">'+x.nome+'</td><td style="padding:6px">'+new Date(x.data+'T12:00:00').toLocaleDateString('pt-BR')+'</td><td style="padding:6px">'+(x.entrada||'—')+'</td><td style="padding:6px">'+(x.saida||'—')+'</td></tr>'; }).join('')+'</tbody></table></div>' : '<p class="card-sub">Nenhum ponto registrado por QR ainda.</p>';
+    }
+  }catch(e){}
+}
+/* v11: bater ponto lendo o QR do crachá (tela Ponto Eletrônico). */
+async function baterPontoQRForm(){
+  var L = window.__assadosLocal; if(!L){ toast('Banco local indisponível.','error'); return; }
+  var inp = document.getElementById('pontoQrInput');
+  var txt = (inp && inp.value || '').trim();
+  if(!txt){ toast('Cole o conteúdo do QR do crachá ou digite a matrícula.','error'); return; }
+  var r = L.baterPontoQR(txt);
+  var msg = document.getElementById('pontoQrMsg');
+  if(msg) msg.innerHTML = r.ok ? '<div class="alert-item" style="color:var(--ok)"><b>'+r.funcionario.nome+'</b> — '+r.acao+' registrada às '+r.hora+'.</div>' : '<div class="alert-item critico">QR não reconhecido.</div>';
+  if(inp) inp.value = '';
+  if(r.ok) renderPonto();
 }
 function modalPonto(){
   document.getElementById('modalContainer').innerHTML = `<div class="modal-overlay" onclick="if(event.target===this)this.remove()">
@@ -5526,15 +5533,31 @@ async function atualizarListaConciliacao(){
 // ===== LOG DE AUDITORIA =====
 async function renderAuditoria(){
   const c = document.getElementById('content');
-  c.innerHTML = `<h1 class="page-title">Log de Auditoria</h1><p class="page-sub">Registro de todas as ações sensíveis do sistema.</p>
-    <div class="card" id="audLista"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
+  c.innerHTML = `<h1 class="page-title">Log de Auditoria</h1><p class="page-sub">Registro de todas as ações sensíveis do sistema. Só administrador e gerente veem esta tela.</p>
+    <div class="card"><div style="display:flex;gap:8px;flex-wrap:wrap"><input id="audNomeFiltro" data-sem-mascara placeholder="Filtrar por nome do usuário..." style="flex:2;min-width:180px"><input id="audDataFiltro" data-sem-mascara type="date" title="Filtrar por data" style="flex:1;min-width:150px"></div><div id="audLista" style="margin-top:12px"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div></div>`;
   lucide.createIcons();
+  /* v11: só administrador e gerente (uso local sem sessão = o dono). */
+  var _u = (typeof currentUser!=='undefined') ? currentUser : null;
+  var _pode = !_u || Number(_u.nivel_permissao||0)>=5 || ['admin','adm','administrador','gerente'].includes(String(_u.role||'').toLowerCase());
+  if(!_pode){ document.getElementById('audLista').innerHTML='<div class="empty-state"><p>Acesso restrito — só administrador e gerente veem o log de auditoria.</p></div>'; return; }
   try {
     const r = await apiGET('/api/auditoria/lista');
-    document.getElementById('audLista').innerHTML = (r.logs||[]).map(x=>`
-      <div style="padding:10px;border-bottom:1px solid var(--border);font-size:13px">
-        <span style="color:var(--muted)">${(x.data||'').slice(0,16)}</span> — <b>${x.acao||'—'}</b> | ${x.detalhes||''} | Usuário: ${x.usuario_id||'—'}
-      </div>`).join('') || '<div class="empty-state"><i data-lucide="inbox"></i><p>Nenhum log registrado ainda.</p></div>';
+    const logs = (r.logs||[]);
+    /* v11: o log do servidor guarda só o ID/número do usuário — resolve para o
+       NOME usando o cadastro de funcionários (por id, matrícula ou CPF). */
+    if(!window._auditNomes){ try{ var rf = await apiGET('/api/funcionarios'); var mapa={}; (rf.funcionarios||[]).forEach(function(f){ if(f.id!=null) mapa[String(f.id)]=f.nome; if(f.matricula) mapa[String(f.matricula)]=f.nome; if(f.cpf) mapa[String(f.cpf)]=f.nome; }); window._auditNomes = mapa; }catch(e){ window._auditNomes = {}; } }
+    var nomes = window._auditNomes||{};
+    var nomeDe = function(x){ var id = String(x.usuario_id||x.usuario||x.matricula||''); var nm = String(x.usuario_nome||x.usuario||''); if(nm && !/^\d+$/.test(nm)) return nm; if(nomes[id]) return nomes[id]; if(nm) return nm; return id||'—'; };
+    window._auditLogsV11 = logs.map(function(x){ return {data:x.data||'', acao:x.acao||'—', detalhes:x.detalhes||'', usuario:nomeDe(x), usuarioId:String(x.usuario_id||'')}; });
+    var desenhar = function(){
+      var fn = (document.getElementById('audNomeFiltro').value||'').toLowerCase();
+      var fd = document.getElementById('audDataFiltro').value||'';
+      var rows = window._auditLogsV11.filter(function(x){ if(fn && x.usuario.toLowerCase().indexOf(fn)<0) return false; if(fd && String(x.data||'').slice(0,10)!==fd) return false; return true; });
+      document.getElementById('audLista').innerHTML = rows.map(function(x){ return `<div style="padding:10px;border-bottom:1px solid var(--border);font-size:13px"><span style="color:var(--muted)">${(x.data||'').slice(0,16).replace('T',' ')}</span> — <b>${x.acao}</b> | ${x.detalhes} | Usuário: <b>${x.usuario}</b>${x.usuarioId?' <span style="color:var(--muted)">('+x.usuarioId+')</span>':''}</div>`; }).join('') || '<div class="empty-state"><i data-lucide="inbox"></i><p>Nenhum log registrado ainda.</p></div>';
+    };
+    document.getElementById('audNomeFiltro').addEventListener('input', desenhar);
+    document.getElementById('audDataFiltro').addEventListener('change', desenhar);
+    desenhar();
     lucide.createIcons();
   } catch(e){ document.getElementById('audLista').innerHTML='<p style="color:var(--muted)">Erro.</p>'; }
 }
@@ -6566,7 +6589,7 @@ function monthISO(){ return todayISO().slice(0,7); }
 function dl(name, content, type){ var a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([content],{type:type||"text/plain;charset=utf-8"})); a.download=name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function(){ URL.revokeObjectURL(a.href); },4000); }
 
 /* ============ Estado (memória da sessão) ============ */
-var seq = { prod:100, venda:1, conta:1, func:2, folha:1, lanc:1000, jur:2, cli:100, forn:100, ped:1, mov:1, op:1, veic:1, abast:1, ev:1, meta:2, cmd:2, nota:2, banco:1, tesmov:1, matriz:100, postit:1, audit:1, aut:1, meet:1, msg:1, usu:1 };
+var seq = { prod:100, venda:1, conta:1, func:2, folha:1, lanc:1000, jur:2, cli:100, forn:100, ped:1, mov:1, op:1, veic:1, abast:1, ev:1, meta:2, cmd:2, nota:2, banco:1, tesmov:1, matriz:100, postit:1, audit:1, aut:1, meet:1, msg:1, usu:1, ponto:1 };
 var state = {
   modo: null,
   edrasScore: null,
@@ -6601,7 +6624,7 @@ var state = {
     {id:1, nome:"Maria Souza", cargo:"Cozinheira", salario:2400, cpf:"529.982.247-25", pis:"", adm:"2023-03-01", dep:1, vt:220, va:450, saude:89.90, banco:"Caixa · ag 1042 · cc 22110-3", faltas:0, extras:0},
     {id:2, nome:"José Almeida", cargo:"Churrasqueiro", salario:3000, cpf:"111.444.777-35", pis:"", adm:"2022-07-15", dep:0, vt:220, va:450, saude:0, banco:"Itaú · ag 0917 · cc 88412-0", faltas:0, extras:0}
   ],
-  folhas: [], lancamentos: [],
+  folhas: [], lancamentos: [], pontoRegistros: [],
   juridico: [ {id:1, tipo:"Licença / alvará", titulo:"Alvará de funcionamento — renovação", parte:"Prefeitura", prazo:"", valor:0, status:"Em andamento"} ],
   comandas: [
     {id:1, mesa:"Mesa 3", clienteId:1, garcom:"Maria Souza", obs:"", abertura:"11:42", status:"Aberta", itens:[{prodId:1, nome:"Frango assado inteiro", preco:42.90, custo:18.50, qtd:1},{prodId:5, nome:"Arroz branco (porção)", preco:12.00, custo:3.20, qtd:2}]}
@@ -7004,20 +7027,61 @@ function calcFolha(f, faltas, extras){
 }
 $("formFunc").addEventListener("submit", function(e){
   e.preventDefault();
-  /* v9: nome obrigatório — antes só o navegador (required) barrava, sem aviso do sistema. */
-  if(!$("local_fNome").value.trim()){ toast('Nome é obrigatório — informe o nome do funcionário antes de gravar.'); try{ $("local_fNome").focus(); }catch(err){} return; }
-  /* v7: CPF obrigatório, validado e sem duplicidade — sem CPF não grava. */
-  var vCpf = validarCPF($("fCpf").value);
-  if(!vCpf.ok){ toast(vCpf.motivo); try{ $("fCpf").focus(); }catch(err){} return; }
-  var dupCpf = cpfDuplicadoFuncionario($("fCpf").value);
-  if(dupCpf){ toast('CPF já cadastrado para '+dupCpf.nome+' — não foi gravado.'); return; }
-  var novo = {id:++seq.func, nome:$("local_fNome").value.trim(), cargo:$("fCargo").value.trim(), salario:+$("fSalario").value||0, cpf:$("fCpf").value.trim(), pis:$("fPis").value.trim(), titulo:$("fTitulo").value.trim(), adm:$("fAdm").value, dep:+$("fDep").value||0, vt:+$("fVt").value||0, va:+$("fVa").value||0, saude:+$("fSaude").value||0, banco:$("fBanco").value.trim(), faltas:0, extras:0};
-  state.funcionarios.push(novo);
-  e.target.reset(); renderAll(); toast("Funcionário cadastrado — já aparece na folha.");
-  perguntarPerfilAcesso(novo);
-  /* v7: com o servidor ligado, tenta também gravar no servidor (melhor esforço). */
-  if(srvLigado()){ try{ apiPOST('/api/funcionarios/salvar', {matricula:'LOCAL-'+novo.id, nome:novo.nome, cpf:novo.cpf, cargo:novo.cargo, salario:novo.salario, unidade_id:1, role:'operador', nivel_permissao:1, jornada_diaria:8, senha:''}).then(function(r){ if(r && (r.id||r.funcionario_id)){ novo._srvId = r.id||r.funcionario_id; persistirLocal(); } }).catch(function(){}); }catch(err){} }
+  /* v11: validação única ANTES da senha (nome obrigatório + CPF válido e único,
+     excluindo o funcionário em edição). Sem passar aqui, nem a senha é pedida.
+     E a gravação NUNCA acontece direto aqui: sempre passa pela autorização
+     (guarda ou comSenha abaixo) e pelo gravarCadastroLocal. */
+  var _vg = validarGravacaoCadastro('funcionarios', {nome:$("local_fNome").value, cpf:$("fCpf").value, id:_editandoFuncId||null});
+  if(!_vg.ok){ toast(_vg.motivo); try{ if(!String($("local_fNome").value||'').trim()) $("local_fNome").focus(); else $("fCpf").focus(); }catch(err){} return; }
+  var _dadosForm = {id:_editandoFuncId||null, nome:$("local_fNome").value.trim(), cargo:$("fCargo").value.trim(), salario:+$("fSalario").value||0, cpf:$("fCpf").value.trim(), pis:$("fPis").value.trim(), titulo:$("fTitulo").value.trim(), adm:$("fAdm").value, dep:+$("fDep").value||0, vt:+$("fVt").value||0, va:+$("fVa").value||0, saude:+$("fSaude").value||0, banco:$("fBanco").value.trim(), foto:_fotoCrachaForm||''};
+  var _gravarForm = function(){
+    var _senha = _senhaAutorizada||'';
+    _senhaAutorizada = '';
+    gravarCadastroLocal('funcionarios', _dadosForm, {senhaJaConfirmada:true, senhaConfirmada:_senha}).then(function(ok){
+      if(!ok) return;
+      e.target.reset();
+      _fotoCrachaForm = ''; _editandoFuncId = null;
+      var _hid = $('fFoto'); if(_hid) _hid.value = '';
+      var _hidId = $('fIdEditando'); if(_hidId) _hidId.value = '';
+      var _sb = document.querySelector('#formFunc button[type="submit"]'); if(_sb) _sb.textContent = 'Cadastrar funcionário';
+      atualizarCrachaLocal();
+      renderAll();
+      toast(_dadosForm.id ? 'Funcionário atualizado!' : 'Funcionário cadastrado — já aparece na folha.');
+    });
+  };
+  /* v11: a tela de autorização/senha abre SEMPRE antes de gravar. Se a guarda
+     já autorizou (dataset.autorizado), grava direto; senão pede a senha aqui. */
+  if(e.target.dataset.autorizado==='1'){ delete e.target.dataset.autorizado; _gravarForm(); return; }
+  comSenha({acao:(_editandoFuncId?'Editar funcionário':'Cadastrar funcionário'), tela:'RH — Funcionários', restrita:true, registro:$("local_fNome").value.trim(), desc:{tipo:'criar-funcionario', dados:{campos:{local_fNome:$("local_fNome").value, fCargo:$("fCargo").value, fSalario:$("fSalario").value, fCpf:$("fCpf").value, fPis:$("fPis").value, fTitulo:$("fTitulo").value, fAdm:$("fAdm").value, fDep:$("fDep").value, fVt:$("fVt").value, fVa:$("fVa").value, fSaude:$("fSaude").value, fBanco:$("fBanco").value, fFoto:_fotoCrachaForm||'', fIdEditando:_editandoFuncId||''}}}}, function(s){
+    _senhaAutorizada = (typeof s==='string') ? s : '';
+    e.target.dataset.autorizado = '1';
+    try{ e.target.requestSubmit(); }catch(err){ try{ e.target.submit(); }catch(err2){} }
+    return true;
+  });
 });
+/* v11: foto do crachá no formulário local + prévia do crachá com QR. */
+var _fFotoInput = $("fFotoInput");
+if(_fFotoInput) _fFotoInput.addEventListener("change", function(){
+  lerFotoCrachaInput(_fFotoInput, function(url){
+    _fotoCrachaForm = url||'';
+    var hid = $("fFoto"); if(hid) hid.value = url||'';
+    var pv = $("fFotoPrev"); if(pv){ if(url){ pv.src=url; pv.style.display=''; } else pv.style.display='none'; }
+    atualizarCrachaLocal();
+  });
+});
+["local_fNome","fCargo","fCpf"].forEach(function(id){ var el=$(id); if(el) el.addEventListener("input", atualizarCrachaLocal); });
+var _btnIrCad = $("btnIrCadastroFunc");
+if(_btnIrCad) _btnIrCad.addEventListener("click", function(){ mostrarSubRh("func"); try{ $("local_fNome").focus(); }catch(e){} });
+var _btnImpCracha = $("btnImprimirCrachaLocal");
+if(_btnImpCracha) _btnImpCracha.addEventListener("click", function(){
+  imprimirCrachaPorDados({id:_editandoFuncId, nome:($("local_fNome")||{}).value||'', cpf:($("fCpf")||{}).value||'', cargo:($("fCargo")||{}).value||'', matricula:_editandoFuncId?matriculaDe(state.funcionarios.find(function(x){ return x.id===_editandoFuncId; })||{id:_editandoFuncId}):'', foto:_fotoCrachaForm||''}, document.querySelector('#crachaLocal .qr-cracha'));
+});
+function atualizarCrachaLocal(){
+  var box = $("crachaLocal"); if(!box) return;
+  var d = {id:_editandoFuncId, nome:($("local_fNome")||{}).value||'', cpf:($("fCpf")||{}).value||'', cargo:($("fCargo")||{}).value||'', matricula:_editandoFuncId?matriculaDe(state.funcionarios.find(function(x){ return x.id===_editandoFuncId; })||{id:_editandoFuncId}):'', foto:_fotoCrachaForm||''};
+  box.innerHTML = htmlCracha(d);
+  gerarQRCodeCracha(box.querySelector('.qr-cracha'), d);
+}
 function funcAtual(){ return state.funcionarios.find(function(x){ return x.id===+$("folhaFunc").value; }); }
 function pontoDe(f){ var sel = funcAtual(); if(sel && sel.id===f.id) return { faltas:+$("folhaFaltas").value||0, extras:+$("folhaExtras").value||0 }; return { faltas:f.faltas||0, extras:f.extras||0 }; }
 function previewFolha(){
@@ -7049,6 +7113,43 @@ function gerarFolha(f){
 }
 $("btnGerarUm").addEventListener("click", function(){ var f=funcAtual(); if(!f){ toast("Cadastre um funcionário primeiro."); return; } gerarFolha(f); renderAll(); toast("Folha de "+f.nome+" gerada para "+($("folhaComp").value||monthISO())+"."); });
 $("btnGerarTodos").addEventListener("click", function(){ if(!state.funcionarios.length){ toast("Nenhum funcionário cadastrado."); return; } state.funcionarios.forEach(gerarFolha); renderAll(); toast("Folha gerada para todos os "+state.funcionarios.length+" funcionários."); });
+/* v11: mostra uma subaba do RH (a setSub só existe dentro do roteador). */
+function mostrarSubRh(want){
+  document.querySelectorAll('section.painel-modulo [data-rh]').forEach(function(b){
+    b.setAttribute("aria-selected", b.dataset.rh === want ? "true" : "false");
+  });
+  ["folha","func"].forEach(function(k){
+    var el = document.getElementById("rh-" + k);
+    if(el) el.style.display = (k === want) ? "" : "none";
+  });
+}
+/* v11: editar funcionário no formulário local (antes só existia Excluir). */
+function editarFuncionarioLocal(id){
+  var f = state.funcionarios.find(function(x){ return x.id===id; });
+  if(!f){ toast('Funcionário não encontrado.'); return; }
+  _editandoFuncId = f.id;
+  $("local_fNome").value = f.nome||'';
+  $("fCargo").value = f.cargo||'';
+  $("fSalario").value = f.salario||0;
+  $("fCpf").value = f.cpf||'';
+  $("fPis").value = f.pis||'';
+  $("fTitulo").value = f.titulo||'';
+  $("fAdm").value = f.adm||'';
+  $("fDep").value = f.dep||0;
+  $("fVt").value = f.vt||0;
+  $("fVa").value = f.va||0;
+  $("fSaude").value = f.saude||0;
+  $("fBanco").value = f.banco||'';
+  _fotoCrachaForm = f.foto||'';
+  var hid = $("fFoto"); if(hid) hid.value = f.foto||'';
+  var hidId = $("fIdEditando"); if(hidId) hidId.value = f.id;
+  var pv = $("fFotoPrev"); if(pv){ if(f.foto){ pv.src=f.foto; pv.style.display=''; } else pv.style.display='none'; }
+  var sb = document.querySelector('#formFunc button[type="submit"]'); if(sb) sb.textContent = 'Salvar alterações';
+  mostrarSubRh("func");
+  atualizarCrachaLocal();
+  try{ $("local_fNome").focus(); }catch(e){}
+  toast('Editando '+f.nome+' — altere os dados e clique em Salvar alterações.');
+}
 function renderRH(){
   $("cntFunc").textContent = state.funcionarios.length;
   var selAtual = $("folhaFunc").value;
@@ -7058,9 +7159,10 @@ function renderRH(){
   if(fSel){ $("folhaFaltas").value = fSel.faltas||0; $("folhaExtras").value = fSel.extras||0; }
   $("funcBody").innerHTML = state.funcionarios.map(function(f){
     var _ac = (state.usuarios||[]).find(function(u){ return u.funcionarioId===f.id; });
-    return "<tr><td>"+esc(f.nome)+(_ac?'<br><span class="muted">🔑 acesso: '+esc(_ac.login)+' · Nível '+(_ac.nivel||1)+' ('+esc(_ac.role)+')</span>':'')+"</td><td>"+esc(f.cargo)+'</td><td class="num">'+fmt(f.salario)+"</td><td>"+esc(f.adm||"—")+'</td><td class="num"><input type="number" min="0" step="1" value="'+(f.faltas||0)+'" data-ponto-f="'+f.id+'" style="width:76px" aria-label="Faltas de '+esc(f.nome)+'" /></td><td class="num"><input type="number" min="0" step="0.5" value="'+(f.extras||0)+'" data-ponto-e="'+f.id+'" style="width:76px" aria-label="Horas extras de '+esc(f.nome)+'" /></td><td>'+esc(f.banco||"—")+'</td><td>'+esc(f.pis||"—")+'</td><td>'+esc(f.titulo||"—")+'</td><td><button type="button" class="btn btn-line btn-sm" data-restrito=restrito data-delfunc="'+f.id+'">Excluir</button></td></tr>';
+    return "<tr><td>"+(f.foto?'<img src="'+esc(f.foto)+'" style="width:36px;height:36px;object-fit:cover;border-radius:50%;vertical-align:middle;margin-right:6px;border:1px solid var(--line)">':'')+esc(f.nome)+(_ac?'<br><span class="muted">🔑 acesso: '+esc(_ac.login)+' · Nível '+(_ac.nivel||1)+' ('+esc(_ac.role)+')</span>':'')+"</td><td>"+esc(f.cargo)+'</td><td class="num">'+fmt(f.salario)+"</td><td>"+esc(f.adm||"—")+'</td><td class="num"><input type="number" min="0" step="1" value="'+(f.faltas||0)+'" data-ponto-f="'+f.id+'" style="width:76px" aria-label="Faltas de '+esc(f.nome)+'" /></td><td class="num"><input type="number" min="0" step="0.5" value="'+(f.extras||0)+'" data-ponto-e="'+f.id+'" style="width:76px" aria-label="Horas extras de '+esc(f.nome)+'" /></td><td>'+esc(f.banco||"—")+'</td><td>'+esc(f.pis||"—")+'</td><td>'+esc(f.titulo||"—")+'</td><td style="white-space:nowrap"><button type="button" class="btn btn-line btn-sm" data-editfunc="'+f.id+'">Editar</button> <button type="button" class="btn btn-line btn-sm" data-restrito=restrito data-delfunc="'+f.id+'">Excluir</button></td></tr>';
   }).join("") || '<tr><td colspan="10" class="muted">Nenhum funcionário.</td></tr>';
   document.querySelectorAll("[data-delfunc]").forEach(function(b){ b.addEventListener("click", function(){ var _id=+b.dataset.delfunc; var _alvo=state.funcionarios.find(function(x){ return x.id===_id; }); state.funcionarios = state.funcionarios.filter(function(x){ return x.id!==_id; }); if(_alvo && srvLigado()){ try{ var _sid=_alvo._srvId||_id; apiPOST('/api/registros/arquivar',{colecao:'funcionarios', id:_sid}).catch(function(){}); }catch(e){} } renderAll(); }); });
+  document.querySelectorAll("[data-editfunc]").forEach(function(b){ b.addEventListener("click", function(){ editarFuncionarioLocal(+b.dataset.editfunc); }); });
   document.querySelectorAll("[data-ponto-f]").forEach(function(inp){ inp.addEventListener("change", function(){ var f=state.funcionarios.find(function(x){return x.id===+inp.dataset.pontoF;}); if(f){ f.faltas=+inp.value||0; previewFolha(); } }); });
   document.querySelectorAll("[data-ponto-e]").forEach(function(inp){ inp.addEventListener("change", function(){ var f=state.funcionarios.find(function(x){return x.id===+inp.dataset.pontoE;}); if(f){ f.extras=+inp.value||0; previewFolha(); } }); });
   $("folhaBody").innerHTML = state.folhas.slice().reverse().map(function(fl){
@@ -7677,6 +7779,7 @@ function carregarLocal(){
     if(!Array.isArray(state.usuarios)) state.usuarios = [];
     if(!Array.isArray(state.auditoria)) state.auditoria = [];
     if(!Array.isArray(state.autorizacoes)) state.autorizacoes = [];
+    if(!Array.isArray(state.pontoRegistros)) state.pontoRegistros = [];
     seq.func = Math.max(seq.func||0, maxId(state.funcionarios));
     seq.cli = Math.max(seq.cli||0, maxId(state.clientes));
     seq.forn = Math.max(seq.forn||0, maxId(state.fornecedores));
@@ -7765,7 +7868,7 @@ function perguntarPerfilAcesso(f){
    (com senha + auditoria, pelas regras da v6) e listados a partir dele. */
 function listarFuncionariosLocal(){
   return state.funcionarios.map(function(f){
-    return {id:f.id, matricula:f.matricula||('LOCAL-'+f.id), nome:f.nome, cpf:f.cpf||'', pis:f.pis||'', titulo:f.titulo||'', cargo:f.cargo||'', unidade_id:1, unidade_nome:'Matriz', role:f.role||'operador', nivel_permissao:f.nivel||1, salario:f.salario||0, status:'ATIVO', jornada_diaria:8};
+    return {id:f.id, matricula:f.matricula||('LOCAL-'+f.id), nome:f.nome, foto:f.foto||'', cpf:f.cpf||'', pis:f.pis||'', titulo:f.titulo||'', cargo:f.cargo||'', unidade_id:1, unidade_nome:'Matriz', role:f.role||'operador', nivel_permissao:f.nivel||1, salario:f.salario||0, status:'ATIVO', jornada_diaria:8};
   });
 }
 /* v8: mapeadores locais para as listas do dashboard — sem eles, com o
@@ -7822,7 +7925,7 @@ function validarGravacaoCadastro(colecao, dados){
 function validarDescGuarda(desc){
   if(!desc || !desc.dados || !desc.dados.campos) return {ok:true};
   var c = desc.dados.campos;
-  if(desc.tipo==='criar-funcionario') return validarGravacaoCadastro('funcionarios', {nome:c.local_fNome||'', cpf:c.fCpf||''});
+  if(desc.tipo==='criar-funcionario') return validarGravacaoCadastro('funcionarios', {nome:c.local_fNome||'', cpf:c.fCpf||'', id:c.fIdEditando ? +c.fIdEditando : null});
   if(desc.tipo==='criar-cliente') return validarGravacaoCadastro('clientes', {nome:c.clNome||'', doc:c.clDoc||''});
   if(desc.tipo==='criar-fornecedor') return validarGravacaoCadastro('fornecedores', {nome:c.foNome||'', cnpj:c.foCnpj||''});
   if(desc.tipo==='criar-produto') return validarGravacaoCadastro('produtos', {nome:c.prNome||''});
@@ -7839,23 +7942,27 @@ function gravarCadastroLocal(colecao, dados, opts){
   var vg = validarGravacaoCadastro(colecao, dados);
   if(!vg.ok){ toast(vg.motivo); return Promise.resolve(false); }
   var campos = {};
-  if(colecao==='funcionarios') campos = {local_fNome:dados.nome||'', fCargo:dados.cargo||'', fSalario:dados.salario||0, fCpf:dados.cpf||'', fPis:dados.pis||'', fTitulo:dados.titulo||'', fAdm:dados.adm||'', fDep:dados.dep||0, fVt:dados.vt||0, fVa:dados.va||0, fSaude:dados.saude||0, fBanco:dados.banco||''};
+  if(colecao==='funcionarios') campos = {local_fNome:dados.nome||'', fCargo:dados.cargo||'', fSalario:dados.salario||0, fCpf:dados.cpf||'', fPis:dados.pis||'', fTitulo:dados.titulo||'', fAdm:dados.adm||'', fDep:dados.dep||0, fVt:dados.vt||0, fVa:dados.va||0, fSaude:dados.saude||0, fBanco:dados.banco||'', fFoto:dados.foto||'', fIdEditando:dados.id||''};
   if(colecao==='clientes') campos = {clNome:dados.nome||'', clDoc:dados.doc||'', clTel:dados.tel||'', clEmail:dados.email||'', clAniv:dados.aniv||'', clObs:dados.obs||''};
   if(colecao==='fornecedores') campos = {foNome:dados.nome||'', foCnpj:dados.cnpj||'', foTel:dados.tel||'', foCat:dados.cat||'', foPrazo:dados.prazo||0};
   if(colecao==='produtos') campos = {prNome:dados.nome||'', prCat:dados.cat||'', prUn:dados.un||'un', prCusto:dados.custo||0, prPreco:dados.preco||0, prEnd:dados.end||'', prMin:dados.min||0, local_prQtd:dados.qtd||0};
   var nomeAcao = (dados.id?'Editar ':'Cadastrar ')+(colecao==='funcionarios'?'funcionário':colecao==='clientes'?'cliente':colecao==='fornecedores'?'fornecedor':'produto');
   /* 2) senha + auditoria + dupla autorização (regras da v6, via comSenha). */
-  return comSenha({acao:nomeAcao, tela:telas[colecao], restrita:(colecao!=='produtos'), registro:dados.nome||'', senhaJaConfirmada:!!(opts && opts.senhaJaConfirmada), desc:{tipo:descTipos[colecao], dados:{campos:campos}}}, function(){
+  return comSenha({acao:nomeAcao, tela:telas[colecao], restrita:(colecao!=='produtos'), registro:dados.nome||'', senhaJaConfirmada:!!(opts && opts.senhaJaConfirmada), senhaConfirmada:(opts && opts.senhaConfirmada)||'', desc:{tipo:descTipos[colecao], dados:{campos:campos}}}, function(s){
+    /* v11: a senha já confirmada segue para o servidor (não pede de novo); se
+       a autorização foi por QR do crachá, o servidor não pede senha. */
+    var qrValidado = (typeof s==='string' && s && s.indexOf('QR:')===0);
+    var senhaSrv = qrValidado ? '' : (s || (opts && opts.senhaConfirmada) || '');
     if(colecao==='funcionarios'){
       var ex = null;
       if(dados.id) ex = state.funcionarios.find(function(x){ return x.id===dados.id || (x._srvId && x._srvId===dados.id); });
       if(!ex && dados.matricula) ex = state.funcionarios.find(function(x){ return x.matricula===dados.matricula; });
-      var nf = {nome:dados.nome||'', cargo:dados.cargo||'', salario:+dados.salario||0, cpf:dados.cpf||'', pis:dados.pis||'', titulo:dados.titulo||'', adm:dados.adm||'', dep:+dados.dep||0, vt:+dados.vt||0, va:+dados.va||0, saude:+dados.saude||0, banco:dados.banco||'', matricula:dados.matricula||'', role:dados.role||'', nivel:+dados.nivel||1};
+      var nf = {nome:dados.nome||'', cargo:dados.cargo||'', salario:+dados.salario||0, cpf:dados.cpf||'', pis:dados.pis||'', titulo:dados.titulo||'', adm:dados.adm||'', dep:+dados.dep||0, vt:+dados.vt||0, va:+dados.va||0, saude:+dados.saude||0, banco:dados.banco||'', foto:dados.foto||'', matricula:dados.matricula||'', role:dados.role||'operador', nivel:+(dados.nivel_permissao||dados.nivel)||1};
       if(ex){ Object.assign(ex, nf); } else { var novo = Object.assign({id:++seq.func, faltas:0, extras:0, _srvId:dados.id||null}, nf); state.funcionarios.push(novo); ex = novo; }
       renderAll();
       if(!dados.id){ if(dados._criarPerfil) criarPerfilAcesso(ex); else if(!dados._perfilPerguntado) perguntarPerfilAcesso(ex); }
       delete ex._criarPerfil; delete ex._perfilPerguntado; delete ex._semPerfil;
-      if(srvLigado()){ try{ apiPOST('/api/funcionarios/salvar', {matricula:dados.matricula||('LOCAL-'+ex.id), nome:ex.nome, cpf:ex.cpf, cargo:ex.cargo, salario:ex.salario, unidade_id:1, role:ex.role||'operador', nivel_permissao:ex.nivel||1, jornada_diaria:8, senha:''}).catch(function(){}); }catch(e){} }
+      if(srvLigado()){ try{ apiPOST('/api/funcionarios/salvar', {matricula:dados.matricula||('LOCAL-'+ex.id), nome:ex.nome, cpf:ex.cpf, cargo:ex.cargo, salario:ex.salario, unidade_id:1, role:ex.role||'operador', nivel_permissao:ex.nivel||1, jornada_diaria:8, senha:dados.senha||'', pis:ex.pis||'', titulo:ex.titulo||'', foto_cracha:ex.foto||'', senha_usuario:senhaSrv, __qrValidado:qrValidado}).then(function(r){ if(r && (r.offline || /offline/i.test(String(r.erro||'')))) toast('Servidor fora do ar — salvo no banco local.'); }).catch(function(){ toast('Servidor fora do ar — salvo no banco local.'); }); }catch(e){} }
       return true;
     }
     if(colecao==='clientes'){
@@ -7864,8 +7971,10 @@ function gravarCadastroLocal(colecao, dados, opts){
       var exc = null;
       if(dados.id) exc = state.clientes.find(function(x){ return x.id===dados.id || (x._srvId && x._srvId===dados.id); });
       if(!exc && dados.doc) exc = state.clientes.find(function(x){ return soDigitos(x.doc||'')===soDigitos(dados.doc); });
-      var nc = {nome:dados.nome||'', doc:dados.doc||'', tel:dados.tel||'', email:dados.email||'', aniv:dados.aniv||'', obs:dados.obs||''};
-      if(exc){ Object.assign(exc, nc); } else { state.clientes.push(Object.assign({id:++seq.cli}, nc)); }
+      var nc = {nome:dados.nome||'', doc:dados.doc||'', tel:dados.tel||'', email:dados.email||'', aniv:dados.aniv||'', obs:dados.obs||'', fat:!!dados.fat, limite:+dados.limite||0};
+      var cliRec = null;
+      if(exc){ Object.assign(exc, nc); cliRec = exc; } else { cliRec = Object.assign({id:++seq.cli}, nc); state.clientes.push(cliRec); }
+      if(srvLigado()){ try{ apiPOST('/api/clientes/salvar', {id:cliRec.id, nome:nc.nome, cpf_cnpj:nc.doc, telefone:nc.tel, email:nc.email, endereco:dados.end||'', faturado:nc.fat, limite_credito:nc.limite, senha_usuario:senhaSrv, __qrValidado:qrValidado}).then(function(r){ if(r && (r.offline || /offline/i.test(String(r.erro||'')))) toast('Servidor fora do ar — salvo no banco local.'); }).catch(function(){ toast('Servidor fora do ar — salvo no banco local.'); }); }catch(e){} }
       renderAll(); return true;
     }
     if(colecao==='fornecedores'){
@@ -7873,8 +7982,10 @@ function gravarCadastroLocal(colecao, dados, opts){
       var exfo = null;
       if(dados.id) exfo = state.fornecedores.find(function(x){ return x.id===dados.id || (x._srvId && x._srvId===dados.id); });
       if(!exfo && dados.cnpj) exfo = state.fornecedores.find(function(x){ return soDigitos(x.cnpj||'')===soDigitos(dados.cnpj); });
-      var nfo = {nome:dados.nome||'', cnpj:dados.cnpj||'', tel:dados.tel||'', cat:dados.cat||'', prazo:+dados.prazo||0};
-      if(exfo){ Object.assign(exfo, nfo); } else { state.fornecedores.push(Object.assign({id:++seq.forn}, nfo)); }
+      var nfo = {nome:dados.nome||'', cnpj:dados.cnpj||'', tel:dados.tel||'', email:dados.email||'', cat:dados.cat||'', prazo:+dados.prazo||0, end:dados.end||''};
+      var foRec = null;
+      if(exfo){ Object.assign(exfo, nfo); foRec = exfo; } else { foRec = Object.assign({id:++seq.forn}, nfo); state.fornecedores.push(foRec); }
+      if(srvLigado()){ try{ apiPOST('/api/fornecedores/salvar', {id:foRec.id, nome:nfo.nome, cnpj:nfo.cnpj, telefone:nfo.tel, email:nfo.email, categoria_fornecimento:nfo.cat, endereco:nfo.end, senha_usuario:senhaSrv, __qrValidado:qrValidado}).then(function(r){ if(r && (r.offline || /offline/i.test(String(r.erro||'')))) toast('Servidor fora do ar — salvo no banco local.'); }).catch(function(){ toast('Servidor fora do ar — salvo no banco local.'); }); }catch(e){} }
       renderAll(); return true;
     }
     if(colecao==='produtos'){
@@ -7883,8 +7994,10 @@ function gravarCadastroLocal(colecao, dados, opts){
       var exp = null;
       if(dados.id) exp = state.produtos.find(function(x){ return x.id===dados.id || (x._srvId && x._srvId===dados.id); });
       if(!exp) exp = state.produtos.find(function(x){ return String(x.nome||'').toLowerCase()===(String(dados.nome||'').toLowerCase()); });
-      var np = {nome:dados.nome||'', cat:dados.cat||'', un:dados.un||'un', custo:+dados.custo||0, preco:+dados.preco||0, end:dados.end||''};
-      if(exp){ Object.assign(exp, np); } else { state.produtos.push(Object.assign({id:++seq.prod, qtd:+dados.qtd||0, min:+dados.min||0}, np)); }
+      var np = {nome:dados.nome||'', cat:dados.cat||'', un:dados.un||'un', custo:+dados.custo||0, preco:+dados.preco||0, end:dados.end||'', sku:dados.sku||'', sabor:dados.sabor||'', precoKg:+dados.precoKg||0, prodProp:!!dados.prodProp, imagem:dados.imagem||''};
+      var prRec = null;
+      if(exp){ Object.assign(exp, np); prRec = exp; } else { prRec = Object.assign({id:++seq.prod, qtd:+dados.qtd||0, min:+dados.min||0}, np); state.produtos.push(prRec); }
+      if(srvLigado()){ try{ apiPOST('/api/produtos/salvar', {id:prRec.id, nome:np.nome, sku:np.sku, categoria:np.cat, sabor:np.sabor, preco_venda:np.preco, preco_por_kg:np.precoKg, custo:np.custo, estoque_minimo:+dados.min||0, producao_propria:np.prodProp, imagem:np.imagem, senha_usuario:senhaSrv, __qrValidado:qrValidado}).then(function(r){ if(r && (r.offline || /offline/i.test(String(r.erro||'')))) toast('Servidor fora do ar — salvo no banco local.'); }).catch(function(){ toast('Servidor fora do ar — salvo no banco local.'); }); }catch(e){} }
       renderAll(); return true;
     }
     return false;
@@ -7940,10 +8053,17 @@ async function apiPOST(path, data){
   if(!srvLigado()) return {erro:"Conexão com o servidor desligada."};
   try{
     var headers = {"Content-Type": "application/json"}; var tok = srvToken(); if(tok) headers.Authorization = "Bearer " + tok;
-    var response = await fetch(srvUrl() + path, {method: "POST", headers: headers, body: JSON.stringify(data || {})});
+    /* v11: segredos nunca entram no JSON do registro — o servidor espalha o
+       body no cadastro e o upsert falharia com colunas inexistentes (e a
+       senha ficaria gravada no registro). Vão só no cabeçalho. */
+    var _body = Object.assign({}, data||{});
+    var _senhaConf = _body.senha_usuario || _body.senha_confirmacao || '';
+    delete _body.senha_usuario; delete _body.senha_confirmacao; delete _body.senha_adm; delete _body.senha_operador; delete _body.__qrValidado;
+    if(_senhaConf) headers["X-Confirm-Password"] = String(_senhaConf);
+    var response = await fetch(srvUrl() + path, {method: "POST", headers: headers, body: JSON.stringify(_body)});
     var res = await response.json().catch(function(){ return {}; });
     return response.ok ? res : Object.assign({}, res, {erro: res.erro || ("Falha ao enviar (HTTP " + response.status + ").")});
-  }catch(error){ return {erro: "Servidor offline ou resposta inválida: " + error.message}; }
+  }catch(error){ return {erro: "Servidor offline ou resposta inválida: " + error.message, offline:true}; }
 }
 async function apiExcluir(url, corpo){
   if(!srvLigado()) return {erro:"Conexão com o servidor desligada."};
@@ -8173,6 +8293,117 @@ function local_showSection(name, sub){
   renderAll();
 }
 
+/* ============ v11: Crachá — foto, QR code, ponto por QR e validação por QR ============ */
+var _fotoCrachaForm = '';
+var _senhaAutorizada = '';
+var _editandoFuncId = null;
+function matriculaDe(f){ return (f && (f.matricula || ('LOCAL-'+f.id))) || ''; }
+function gerarPayloadCracha(f){
+  if(!f) return '';
+  return JSON.stringify({tipo:'cracha', id:f.id||null, matricula:matriculaDe(f), nome:f.nome||'', cpf:f.cpf||'', cargo:f.cargo||''});
+}
+function resolverCrachaQR(texto){
+  if(!texto) return null;
+  var t = String(texto).trim();
+  var d = null;
+  try{ d = JSON.parse(t); }catch(e){ d = null; }
+  var mat = '', cpf = '', id = null;
+  if(d && typeof d==='object'){ mat = String(d.matricula||''); cpf = String(d.cpf||''); id = d.id!=null ? +d.id : null; }
+  else { mat = t; }
+  if(!mat && !cpf && id==null) return null;
+  var f = null;
+  if(id!=null) f = state.funcionarios.find(function(x){ return x.id===id; });
+  if(!f && mat) f = state.funcionarios.find(function(x){ return matriculaDe(x)===mat || String(x.id)===mat; });
+  if(!f && cpf) f = state.funcionarios.find(function(x){ return soDigitos(x.cpf||'')===soDigitos(cpf); });
+  return f || null;
+}
+function gerarQRCodeCracha(el, f){
+  if(!el) return false;
+  var payload = gerarPayloadCracha(f);
+  el.innerHTML = '';
+  if(window.QRCode){
+    try{ new QRCode(el, {text:payload, width:180, height:180}); return true; }catch(e){}
+  }
+  el.innerHTML = '<div style="font-size:11px;word-break:break-all;padding:8px;border:1px dashed var(--line);border-radius:8px">QR indisponível (biblioteca não carregou). Código do crachá:<br><b>'+esc(payload)+'</b></div>';
+  return false;
+}
+function lerFotoCrachaInput(input, cb){
+  var file = input && input.files && input.files[0];
+  if(!file){ if(cb) cb(''); return; }
+  var rd = new FileReader();
+  rd.onload = function(){
+    try{
+      var img = new Image();
+      img.onload = function(){
+        try{
+          var max = 320, w = img.width, h = img.height;
+          if(w>max || h>max){ var k = Math.min(max/w, max/h); w = Math.round(w*k); h = Math.round(h*k); }
+          var cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+          cv.getContext('2d').drawImage(img, 0, 0, w, h);
+          if(cb) cb(cv.toDataURL('image/jpeg', 0.82));
+        }catch(e){ if(cb) cb(rd.result); }
+      };
+      img.onerror = function(){ if(cb) cb(rd.result); };
+      img.src = rd.result;
+    }catch(e){ if(cb) cb(rd.result); }
+  };
+  rd.onerror = function(){ if(cb) cb(''); };
+  rd.readAsDataURL(file);
+}
+function htmlCracha(d){
+  var foto = d.foto ? '<img src="'+esc(d.foto)+'" style="width:72px;height:72px;object-fit:cover;border-radius:8px;border:2px solid #d4a72c">' : '<div style="width:72px;height:72px;border-radius:8px;border:2px dashed #d4a72c;display:flex;align-items:center;justify-content:center;font-size:11px;color:#5b6472;text-align:center">Sem<br>foto</div>';
+  return '<div style="display:flex;gap:12px;align-items:flex-start;background:#f7f5ef;border:1px solid #d4a72c;border-radius:12px;padding:12px">'
+    + '<div style="flex:1;min-width:0">'+foto
+    + '<div style="font-weight:800;color:#092d73;margin-top:8px">'+esc(d.nome||'—')+'</div>'
+    + '<div style="font-size:13px">'+esc(d.cargo||'—')+'</div>'
+    + '<div style="font-size:12px;color:#5b6472">Matrícula: <b>'+esc(d.matricula||'—')+'</b><br>CPF: '+esc(d.cpf||'—')+'</div></div>'
+    + '<div class="qr-cracha" style="flex:0 0 auto"></div></div>';
+}
+function imprimirCrachaPorDados(d, qrBox){
+  if(!d || !String(d.nome||'').trim()){ toast('Preencha o nome do funcionário para imprimir o crachá.'); return false; }
+  var payload = gerarPayloadCracha(d);
+  var qrImg = '';
+  try{
+    var box = qrBox || document.querySelector('.qr-cracha');
+    var img = box && box.querySelector('img');
+    var cv = box && box.querySelector('canvas');
+    if(img && img.src) qrImg = '<img src="'+img.src+'" style="width:180px;height:180px">';
+    else if(cv) qrImg = '<img src="'+cv.toDataURL()+'" style="width:180px;height:180px">';
+  }catch(e){}
+  if(!qrImg) qrImg = '<div style="font-size:11px;word-break:break-all;border:1px dashed #999;padding:8px">'+esc(payload)+'</div>';
+  var w = window.open('', '_blank', 'width=420,height=640');
+  if(!w){ toast('O navegador bloqueou a janela de impressão do crachá.'); return false; }
+  w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Crachá — '+esc(d.nome)+'</title><style>body{font-family:Quicksand,Arial,sans-serif;background:#f7f5ef;color:#202b3c;margin:0;padding:24px}.card{border:2px solid #092d73;border-radius:16px;padding:20px;max-width:340px;margin:0 auto;background:#fff;text-align:center}h1{color:#092d73;font-size:18px;margin:0 0 4px}.sub{color:#d4a72c;font-weight:700;font-size:12px;letter-spacing:2px}.foto{width:110px;height:110px;object-fit:cover;border-radius:12px;border:2px solid #d4a72c;margin:12px auto}.nome{font-size:20px;font-weight:800;color:#092d73}.cargo{font-size:14px}.mat{font-size:13px;color:#5b6472;margin:6px 0 12px}.qr{margin:8px auto}.cod{font-size:10px;word-break:break-all;color:#5b6472;margin-top:8px}</style></head><body><div class="card"><div class="sub">ASSADOS NOBRE</div><h1>Crachá do funcionário</h1>'
+    + (d.foto?'<img class="foto" src="'+esc(d.foto)+'">':'<div class="foto" style="display:flex;align-items:center;justify-content:center">Sem foto</div>')
+    + '<div class="nome">'+esc(d.nome)+'</div><div class="cargo">'+esc(d.cargo||'')+'</div><div class="mat">Matrícula: <b>'+esc(d.matricula||'')+'</b><br>CPF: '+esc(d.cpf||'')+'</div><div class="qr">'+qrImg+'</div><div class="cod">'+esc(payload)+'</div><p style="font-size:11px;color:#5b6472">Crachá eletrônico e físico — o QR serve para bater o ponto e validar operações.</p></div><script>window.onload=function(){window.print();}</'+'script></body></html>');
+  w.document.close();
+  registrarAuditoria('cracha impresso', 'RH — Funcionários', d.nome||'', 'Crachá de '+(d.nome||'')+' ('+(d.matricula||'')+') impresso.');
+  return true;
+}
+function baterPontoQR(texto){
+  var f = resolverCrachaQR(texto);
+  if(!f){ toast('QR do crachá não reconhecido — verifique a matrícula ou o código.','error'); return {ok:false, motivo:'QR não reconhecido'}; }
+  var hoje = dataHojeLocal();
+  var hora = new Date().toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'});
+  var regs = (state.pontoRegistros||[]).filter(function(x){ return x.funcId===f.id && x.data===hoje; });
+  var aberto = regs.find(function(x){ return !x.saida; });
+  var reg;
+  if(aberto){ aberto.saida = hora; reg = aberto; }
+  else { reg = {id:++seq.ponto, funcId:f.id, nome:f.nome, matricula:matriculaDe(f), data:hoje, entrada:hora, saida:''}; state.pontoRegistros.push(reg); }
+  persistirLocal();
+  var acao = aberto ? 'saída' : 'entrada';
+  registrarAuditoria('ponto por QR', 'Ponto Eletrônico', f.nome, 'Ponto por QR do crachá — '+acao+' às '+hora+' ('+hoje+')');
+  if(srvLigado()){ try{ apiPOST('/api/rh/ponto/registrar', {funcionario_matricula:matriculaDe(f), data:hoje, entrada:reg.entrada, saida:reg.saida||''}).catch(function(){}); }catch(e){} }
+  toast('Ponto de '+f.nome+' — '+acao+' registrada às '+hora+'.');
+  return {ok:true, acao:acao, funcionario:f, hora:hora, registro:reg};
+}
+function validarOperacaoQR(texto){
+  var f = resolverCrachaQR(texto);
+  if(!f) return null;
+  registrarAuditoria('operacao validada por QR', 'Autorização', f.nome, 'Operação validada com o QR do crachá de '+f.nome+' ('+matriculaDe(f)+')');
+  return f;
+}
+
 /* ============ v6: Segurança — senha em toda gravação, auditoria, dupla autorização ============ */
 function usuarioLocal(){
   var u = null;
@@ -8193,6 +8424,7 @@ function pedirSenhaLocal(titulo, resumo){
       + (resumo?'<p style="font-size:14px;font-weight:700;margin:10px 0;padding:10px;background:#fdf0d0;border-radius:8px">'+esc(resumo)+'</p>':'')
       + '<p style="font-size:13px;color:#5b6472;margin:6px 0">Operador: <b>'+esc(usuarioLocal().nome)+'</b>. Digite a sua senha para confirmar.</p>'
       + '<div class="form-group"><label>Sua senha</label><input id="senhaLocalInput" type="password" autocomplete="current-password"></div>'
+      + '<div style="border-top:1px solid var(--line);margin:12px 0;padding-top:12px"><p style="font-size:13px;color:#5b6472;margin:0 0 8px">Ou valide com o <b>QR do crachá</b> do funcionário (vale como identificação — fica registrado em auditoria).</p><div class="form-group"><label>Código do QR do crachá ou matrícula</label><input id="senhaQrInput" data-sem-mascara placeholder="Cole o conteúdo do QR ou digite a matrícula"></div><div class="form-actions" style="justify-content:flex-start"><button class="btn btn-line btn-sm" id="btnSenhaQr" type="button">Validar com QR</button></div><p id="senhaQrErro" style="font-size:12px;color:#b91c1c;margin:6px 0 0;display:none"></p></div>'
       + '<div class="form-actions"><button class="btn btn-secondary" id="btnSenhaLocalCancelar" type="button">Cancelar</button><button class="btn btn-primary" id="btnSenhaLocalOk" type="button">Confirmar</button></div></div>';
     var host = document.getElementById('modalContainer') || document.body;
     host.appendChild(overlay);
@@ -8201,6 +8433,14 @@ function pedirSenhaLocal(titulo, resumo){
     overlay.querySelector('#btnSenhaLocalCancelar').onclick = function(){ fechar(null); };
     overlay.querySelector('#btnSenhaLocalOk').onclick = function(){ fechar(inp.value || null); };
     inp.addEventListener('keydown', function(e){ if(e.key==='Enter') overlay.querySelector('#btnSenhaLocalOk').click(); if(e.key==='Escape') fechar(null); });
+    var qrBtn = overlay.querySelector('#btnSenhaQr');
+    if(qrBtn) qrBtn.onclick = function(){
+      var txt = (overlay.querySelector('#senhaQrInput').value||'').trim();
+      var f = resolverCrachaQR(txt);
+      var err = overlay.querySelector('#senhaQrErro');
+      if(!f){ if(err){ err.textContent = 'QR não reconhecido — confira o código ou a matrícula.'; err.style.display=''; } return; }
+      fechar('QR:'+matriculaDe(f));
+    };
     setTimeout(function(){ try{ inp.focus(); }catch(e){} }, 50);
   });
 }
@@ -8255,7 +8495,7 @@ function comSenha(meta, fn){
        nível continua valendo: ação restrita de não-gerencial cai no
        fluxo normal de pedido de autorização. */
     if(meta.senhaJaConfirmada && !(restrita && !ehGerencial(u))){
-      var okJa = await fn();
+      var okJa = await fn(meta.senhaConfirmada);
       if(okJa !== false) registrarAuditoria(meta.acao, meta.tela, meta.registro||'', meta.resumo||'');
       return true;
     }
@@ -8271,9 +8511,18 @@ function comSenha(meta, fn){
     }
     var s = await pedirSenhaLocal(meta.acao, meta.resumo);
     if(!s){ toast('Senha não informada — nada foi gravado.'); registrarAuditoria('gravacao negada (sem senha)', meta.tela, meta.registro||'', meta.acao); return false; }
+    /* v11: validação por QR do crachá — o QR confirma quem é o funcionário
+       (nome, CPF, cargo, matrícula) e dispensa a senha; fica em auditoria. */
+    if(String(s).indexOf('QR:')===0){
+      var fQr = resolverCrachaQR(String(s).slice(3));
+      if(!fQr){ toast('QR do crachá não reconhecido — nada foi gravado.'); registrarAuditoria('gravacao negada (QR invalido)', meta.tela, meta.registro||'', meta.acao); return false; }
+      var okQr = await fn(s);
+      if(okQr !== false) registrarAuditoria(meta.acao + ' (validado por QR do crachá — ' + fQr.nome + ')', meta.tela, meta.registro||'', meta.resumo||'');
+      return true;
+    }
     var v2 = await validarSenhaServidor(s);
     if(v2==='invalida'){ toast('Senha incorreta — nada foi gravado.'); registrarAuditoria('gravacao negada (senha incorreta)', meta.tela, meta.registro||'', meta.acao); return false; }
-    var ok = await fn();
+    var ok = await fn(s);
     if(ok !== false) registrarAuditoria(meta.acao, meta.tela, meta.registro||'', meta.resumo||'');
     return true;
   })();
@@ -8285,6 +8534,7 @@ function serializarForm(form){
     var el = form.elements[i];
     var k = el.id || el.name;
     if(!k) continue;
+    if(el.type==='file') continue;
     if(el.type==='checkbox') campos[k] = !!el.checked;
     else if(el.type==='radio'){ if(el.checked) campos[k] = el.value; }
     else campos[k] = el.value;
@@ -8334,7 +8584,7 @@ function executarAcaoAutorizada(desc){
   else if(desc.tipo==='criar-cliente'){ var cp = desc.dados.campos||{}; if(!String(cp.clNome||'').trim()){ ok=false; toast('Nome é obrigatório — informe o nome do cliente antes de gravar.'); } else { var vcp = validarDocumentoPessoa(cp.clDoc||''); if(!vcp.ok){ ok=false; toast(vcp.motivo); } else { var exc = vcp.digitos ? state.clientes.find(function(x){ return soDigitos(x.doc||'')===vcp.digitos; }) : null; if(exc){ ok=false; toast('Este CPF/CNPJ já está cadastrado para '+exc.nome+' — não foi gravado.'); } else { var nc = {nome:cp.clNome||'', tel:cp.clTel||'', email:cp.clEmail||'', aniv:cp.clAniv||'', obs:cp.clObs||'', doc:cp.clDoc||''}; state.clientes.push(Object.assign({id:++seq.cli}, nc)); } } } }
   else if(desc.tipo==='criar-fornecedor'){ var fp = desc.dados.campos||{}; if(!String(fp.foNome||'').trim()){ ok=false; toast('Nome é obrigatório — informe o nome do fornecedor antes de gravar.'); } else { var vfp = validarDocumentoPessoa(fp.foCnpj||''); if(!vfp.ok){ ok=false; toast(vfp.motivo); } else { var exfo = vfp.digitos ? state.fornecedores.find(function(x){ return soDigitos(x.cnpj||'')===vfp.digitos; }) : null; if(exfo){ ok=false; toast('Este CNPJ/CPF já está cadastrado para '+exfo.nome+' — não foi gravado.'); } else { var nfo = {nome:fp.foNome||'', cnpj:fp.foCnpj||'', tel:fp.foTel||'', cat:fp.foCat||'', prazo:+fp.foPrazo||0}; state.fornecedores.push(Object.assign({id:++seq.forn}, nfo)); } } } }
   else if(desc.tipo==='criar-produto'){ var pp = desc.dados.campos||{}; if(!String(pp.prNome||'').trim()){ ok=false; toast('Nome é obrigatório — informe o nome do produto antes de gravar.'); } else { var exp = state.produtos.find(function(x){ return String(x.nome||'').toLowerCase()===(String(pp.prNome||'').toLowerCase()); }); var np = {nome:pp.prNome||'', cat:pp.prCat||'', un:pp.prUn||'un', custo:+pp.prCusto||0, preco:+pp.prPreco||0, end:pp.prEnd||''}; if(exp){ Object.assign(exp, np); } else { state.produtos.push(Object.assign({id:++seq.prod, qtd:+pp.local_prQtd||0, min:+pp.prMin||0}, np)); } } }
-  else if(desc.tipo==='criar-funcionario'){ var up = desc.dados.campos||{}; if(!String(up.local_fNome||'').trim()){ ok=false; toast('Nome é obrigatório — informe o nome do funcionário antes de gravar.'); } else { var vup = validarCPF(up.fCpf||''); if(!vup.ok){ ok=false; toast(vup.motivo); } else { var exf = state.funcionarios.find(function(x){ return soDigitos(x.cpf||'')===vup.digitos; }); if(exf){ ok=false; toast('CPF já cadastrado para '+exf.nome+' — não foi gravado.'); } else { var nf = {nome:up.local_fNome||'', cargo:up.fCargo||'', salario:+up.fSalario||0, cpf:up.fCpf||'', pis:up.fPis||'', titulo:up.fTitulo||'', adm:up.fAdm||'', dep:+up.fDep||0, vt:+up.fVt||0, va:+up.fVa||0, saude:+up.fSaude||0, banco:up.fBanco||''}; state.funcionarios.push(Object.assign({id:++seq.func, faltas:0, extras:0}, nf)); } } } }
+  else if(desc.tipo==='criar-funcionario'){ var up = desc.dados.campos||{}; var _idEd = up.fIdEditando ? +up.fIdEditando : null; if(!String(up.local_fNome||'').trim()){ ok=false; toast('Nome é obrigatório — informe o nome do funcionário antes de gravar.'); } else { var vup = validarCPF(up.fCpf||''); if(!vup.ok){ ok=false; toast(vup.motivo); } else { var exf = state.funcionarios.find(function(x){ return soDigitos(x.cpf||'')===vup.digitos && x.id!==_idEd; }); if(exf){ ok=false; toast('CPF já cadastrado para '+exf.nome+' — não foi gravado.'); } else { var nf = {nome:up.local_fNome||'', cargo:up.fCargo||'', salario:+up.fSalario||0, cpf:up.fCpf||'', pis:up.fPis||'', titulo:up.fTitulo||'', adm:up.fAdm||'', dep:+up.fDep||0, vt:+up.fVt||0, va:+up.fVa||0, saude:+up.fSaude||0, banco:up.fBanco||'', foto:up.fFoto||'', matricula:up.fMat||''}; var _exA = _idEd ? state.funcionarios.find(function(x){ return x.id===_idEd; }) : null; if(_exA){ Object.assign(_exA, nf); } else { state.funcionarios.push(Object.assign({id:++seq.func, faltas:0, extras:0}, nf)); } } } } }
   else if(desc.tipo==='criar-juridico'){ var jp = desc.dados.campos||{}; if(!String(jp.jTitulo||'').trim()){ ok=false; toast('Título é obrigatório — informe o título do processo/contrato antes de gravar.'); } else { state.juridico.push({id:++seq.jur, tipo:jp.jTipo||'', titulo:jp.jTitulo||'', parte:jp.jParte||'', prazo:jp.jPrazo||'', valor:+jp.jValor||0, status:jp.jStatus||'Em andamento'}); } }
   else if(desc.tipo==='lancamento-financeiro'){ var lp = desc.dados.campos||{}; if(!String(lp.local_ctDesc||'').trim()){ ok=false; toast('Descrição é obrigatória — informe a descrição da conta antes de gravar.'); } else { state.contas.push({id:seq.conta++, tipo:lp.local_ctTipo||'pagar', desc:lp.local_ctDesc||'', fornId:+lp.ctForn||null, valor:+lp.local_ctValor||0, venc:lp.local_ctVenc||todayISO(), status:'Aberta', contabilizada:false}); } }
   else if(desc.tipo==='lancamento-manual'){ var mp = desc.dados.campos||{}; lancar(mp.lData||todayISO(), mp.lHist||'', mp.lDeb||'', mp.lCred||'', +mp.lValor||0, 'manual'); }
@@ -8354,6 +8604,10 @@ async function aprovarAutorizacao(id){
   var v = await validarSenhaServidor(s);
   if(v==='invalida'){ toast('Senha do administrador incorreta — pedido continua pendente.'); registrarAuditoria('aprovacao negada (senha incorreta)', ped.tela, ped.registro||'', ped.acao); return false; }
   var ok = executarAcaoAutorizada(ped.desc);
+  /* v11: pedido aprovado também sincroniza o funcionário no servidor (quando ligado). */
+  if(ok && ped.desc && ped.desc.tipo==='criar-funcionario' && srvLigado()){
+    try{ var _cpfS = (ped.desc.dados && ped.desc.dados.campos && ped.desc.dados.campos.fCpf) || ''; var _fS = state.funcionarios.find(function(x){ return soDigitos(x.cpf||'')===soDigitos(_cpfS); }); if(_fS) apiPOST('/api/funcionarios/salvar', {matricula:matriculaDe(_fS), nome:_fS.nome, cpf:_fS.cpf, cargo:_fS.cargo, salario:_fS.salario, unidade_id:1, role:_fS.role||'operador', nivel_permissao:_fS.nivel||1, jornada_diaria:8, senha:'', pis:_fS.pis||'', titulo:_fS.titulo||'', foto_cracha:_fS.foto||'', senha_usuario:s}).catch(function(){}); }catch(e){}
+  }
   if(ok && ped.desc && ped.desc.tipo==='criar-funcionario'){
     var _cpfA = (ped.desc.dados && ped.desc.dados.campos && ped.desc.dados.campos.fCpf) || '';
     var _fA = state.funcionarios.find(function(x){ return soDigitos(x.cpf||'')===soDigitos(_cpfA); });
@@ -8456,7 +8710,11 @@ function processarGuarda(g, el, form){
     var _vg = validarDescGuarda(meta.desc);
     if(!_vg.ok){ toast(_vg.motivo); return; }
   }
-  comSenha(meta, function(){
+  comSenha(meta, function(s){
+    /* v11: marca o formulário como já autorizado (o handler dele não pede a
+       senha de novo) e guarda a senha confirmada para a gravação não pedir
+       de novo no servidor. */
+    if(form){ try{ form.dataset.autorizado='1'; }catch(e){} _senhaAutorizada = (typeof s==='string') ? s : ''; }
     __guardOk.add(form||el);
     if(form){ try{ form.requestSubmit(); }catch(e){ try{ form.submit(); }catch(e2){} } }
     else { try{ el.click(); }catch(e){} }
@@ -8502,15 +8760,38 @@ function aplicarRestricoesVisuais(){
   if(fa) fa.style.display = pode ? 'none' : '';
 }
 /* ---- Log de auditoria (tela) ---- */
+/* v11: resolve o usuário do log para o NOME (o log antigo guardava só a
+   matrícula/número quando o usuário não tinha nome no cadastro). */
+function nomeUsuarioAudit(r){
+  var nome = String((r && r.usuario) || '');
+  if(nome && !/^\d+$/.test(nome)) return nome;
+  var chave = nome || String((r && r.matricula) || '');
+  if(!chave) return '—';
+  var f = state.funcionarios.find(function(x){ return String(x.id)===chave || String(x.matricula||'')===chave || ('LOCAL-'+x.id)===chave; });
+  if(f) return f.nome;
+  var u = (state.usuarios||[]).find(function(x){ return String(x.id)===chave || String(x.login||'')===chave; });
+  if(u && u.nome) return u.nome;
+  return nome || '—';
+}
 function renderAuditoriaLocal(){
   var lista = $('auditLista'); if(!lista) return;
   var filtro = ($('audFiltro') && $('audFiltro').value || '').toLowerCase();
+  var dataSel = ($('audData') && $('audData').value) || '';
+  var dataBrSel = '';
+  if(dataSel){ var _p = dataSel.split('-'); if(_p.length===3) dataBrSel = _p[2]+'/'+_p[1]+'/'+_p[0]; }
   var rows = state.auditoria.slice().reverse().filter(function(r){
+    if(dataSel){
+      var diaIso = String(r.data||'').slice(0,10);
+      var diaBr = String(r.dataBr||'').slice(0,10);
+      if(diaIso!==dataSel && diaBr!==dataBrSel) return false;
+    }
     if(!filtro) return true;
-    return (r.usuario+' '+r.acao+' '+r.tela+' '+r.registro+' '+(r.detalhes||'')).toLowerCase().indexOf(filtro)>=0;
+    return (nomeUsuarioAudit(r)+' '+r.acao+' '+r.tela+' '+r.registro+' '+(r.detalhes||'')).toLowerCase().indexOf(filtro)>=0;
   });
   lista.innerHTML = rows.map(function(r){
-    return '<div style="padding:10px;border-bottom:1px solid var(--line);font-size:13px"><span class="muted">'+esc(r.dataBr)+'</span> — <b>'+esc(r.acao)+'</b> · '+esc(r.tela)+' · '+esc(r.registro||'—')+' · <b>'+esc(r.usuario)+'</b>'+(r.detalhes?' <span class="muted">— '+esc(r.detalhes)+'</span>':'')+'</div>';
+    var nm = nomeUsuarioAudit(r);
+    var num = (String(r.usuario||'')!==nm && /^\d+$/.test(String(r.usuario||''))) ? ' <span class="muted">(' + esc(String(r.usuario)) + ')</span>' : '';
+    return '<div style="padding:10px;border-bottom:1px solid var(--line);font-size:13px"><span class="muted">'+esc(r.dataBr)+'</span> — <b>'+esc(r.acao)+'</b> · '+esc(r.tela)+' · '+esc(r.registro||'—')+' · <b>'+esc(nm)+'</b>'+num+(r.detalhes?' <span class="muted">— '+esc(r.detalhes)+'</span>':'')+'</div>';
   }).join('') || '<p class="muted">Nenhum registro ainda — as gravações aparecem aqui.</p>';
   var auth = $('audAuthLista'); if(!auth) return;
   var pend = state.autorizacoes.filter(function(p){ return p.status==='pendente'; });
@@ -8783,6 +9064,8 @@ function inicializarMeetingEDock(){
   });
   var af = $('audFiltro');
   if(af) af.addEventListener('input', renderAuditoriaLocal);
+  var ad = $('audData');
+  if(ad) ad.addEventListener('change', renderAuditoriaLocal);
   var as = $('btnAudSync');
   if(as) as.addEventListener('click', function(){
     var n = 0;
@@ -8803,7 +9086,8 @@ window.__assadosLocal = {
   importarBackup: importarBackup, testarServidor: testarServidor,
   baixarDoServidor: baixarDoServidor, enviarVendasServidor: enviarVendasServidor,
   usuarioLocal: usuarioLocal, ehGerencial: ehGerencial, ehAdmin: ehAdmin, registrarAuditoria: registrarAuditoria, pedirSenhaLocal: pedirSenhaLocal, comSenha: comSenha, executarAcaoAutorizada: executarAcaoAutorizada, solicitarAutorizacao: solicitarAutorizacao, aprovarAutorizacao: aprovarAutorizacao, recusarAutorizacao: recusarAutorizacao, renderAuditoriaLocal: renderAuditoriaLocal, renderMeeting: renderMeeting, criarMeeting: criarMeeting, enviarMensagemMeeting: enviarMensagemMeeting, enviarDM: enviarDM, presencaTela: presencaTela, registrarPresencaAtual: registrarPresencaAtual, aplicarRestricoesVisuais: aplicarRestricoesVisuais, renderDockLista: renderDockLista, estornarVenda: estornarVenda, pagarFolhaPorId: pagarFolhaPorId,
-  validarCPF: validarCPF, cpfDuplicadoFuncionario: cpfDuplicadoFuncionario, validarDocumentoPessoa: validarDocumentoPessoa, validarGravacaoCadastro: validarGravacaoCadastro, validarDescGuarda: validarDescGuarda, gravarCadastroLocal: gravarCadastroLocal, arquivarLocal: arquivarLocal, listarFuncionariosLocal: listarFuncionariosLocal, listarClientesLocal: listarClientesLocal, listarFornecedoresLocal: listarFornecedoresLocal, listarProdutosLocal: listarProdutosLocal, persistirLocal: persistirLocal, carregarLocal: carregarLocal, criarPerfilAcesso: criarPerfilAcesso, perguntarPerfilAcesso: perguntarPerfilAcesso, listarUsuariosLocal: listarUsuariosLocal, alterarNivelUsuarioLocal: alterarNivelUsuarioLocal
+  validarCPF: validarCPF, cpfDuplicadoFuncionario: cpfDuplicadoFuncionario, validarDocumentoPessoa: validarDocumentoPessoa, validarGravacaoCadastro: validarGravacaoCadastro, validarDescGuarda: validarDescGuarda, gravarCadastroLocal: gravarCadastroLocal, arquivarLocal: arquivarLocal, listarFuncionariosLocal: listarFuncionariosLocal, listarClientesLocal: listarClientesLocal, listarFornecedoresLocal: listarFornecedoresLocal, listarProdutosLocal: listarProdutosLocal, persistirLocal: persistirLocal, carregarLocal: carregarLocal, criarPerfilAcesso: criarPerfilAcesso, perguntarPerfilAcesso: perguntarPerfilAcesso, listarUsuariosLocal: listarUsuariosLocal, alterarNivelUsuarioLocal: alterarNivelUsuarioLocal,
+  gerarPayloadCracha: gerarPayloadCracha, resolverCrachaQR: resolverCrachaQR, gerarQRCodeCracha: gerarQRCodeCracha, lerFotoCrachaInput: lerFotoCrachaInput, htmlCracha: htmlCracha, imprimirCrachaPorDados: imprimirCrachaPorDados, baterPontoQR: baterPontoQR, validarOperacaoQR: validarOperacaoQR, nomeUsuarioAudit: nomeUsuarioAudit, editarFuncionarioLocal: editarFuncionarioLocal, matriculaDe: matriculaDe
 };
 window.delPostit = delPostit; /* onclick gerado por renderPostits */
 
