@@ -968,7 +968,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
         <button class="btn btn-accent" id="btnGerarUm" type="button">Gerar folha deste funcionário</button>
         <button class="btn btn-line" id="btnGerarTodos" type="button">Gerar de todos</button>
       </div>
-      <p class="muted" style="margin-top:8px">Cálculo padronizado a partir dos dados vinculados do cadastro: salário + horas extras (salário ÷ 220 × 1,5) − faltas (salário ÷ 30/dia) − INSS progressivo (tabela 2025) − IRRF (tabela 2025, R$ 189,59 por dependente) − VT de 6% do salário (limitado ao benefício) − VA e plano de saúde do cadastro. FGTS de 8% é custo da empresa. Ao pagar, lança salários, líquido e FGTS na Contabilidade SAP.</p>
+      <p class="muted" style="margin-top:8px">Cálculo padronizado a partir dos dados vinculados do cadastro: salário + horas extras (salário ÷ 220 × 1,5) − faltas (salário ÷ 30/dia) − INSS progressivo (tabela 2026) − IRRF (tabela 2026, R$ 189,59 por dependente, com redução da Lei 15.270/2025) − VT de 6% do salário (limitado ao benefício) − VA e plano de saúde do cadastro. FGTS de 8% é custo da empresa. Ao pagar, lança salários, líquido e FGTS na Contabilidade SAP.</p>
     </div>
     <div class="card" style="margin-top:14px">
       <h2>Folhas geradas</h2>
@@ -1401,6 +1401,27 @@ async function apiPOST(path, data){
     const result=await response.json().catch(()=>({}));
     if(!response.ok)return{...result,erro:result.erro||`Falha ao salvar (HTTP ${response.status}).`};
     if(!result||typeof result!=='object'||Object.keys(result).length===0)return{erro:'O servidor retornou uma resposta vazia ou inválida.'};
+    return result;
+  }catch(error){
+    const _m=String((error && error.message) || error || '');
+    const _off=(error && (error.name==='TypeError' || error.name==='AbortError')) || /failed to fetch|network|offline|ECONN|ERR_NETWORK|Load failed|abort/i.test(_m);
+    return {erro:'Não foi possível concluir a operação: '+(_m || 'falha de rede'), offline:_off};
+  }
+}
+/* v11: DELETE no servidor (exclusão de funcionário) — mesmo padrão do apiPOST. */
+async function apiDELETE(path){
+  if(!conexaoServidorLigada()) return {sucesso:true, modoLocal:true};
+  try{
+    const headers={'Content-Type':'application/json'};if(currentSessionToken)headers.Authorization='Bearer '+currentSessionToken;
+    const sep = path.includes('?') ? '&' : '?';
+    const url = apiUrl(path)+sep+'_cb='+Date.now();
+    let _ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
+    let _to=null;
+    if(_ctrl){ _to=setTimeout(()=>{ try{ _ctrl.abort(); }catch(e){} }, 20000); }
+    const response=await fetch(url,{method:'DELETE',headers, cache:'no-store', ...(_ctrl?{signal:_ctrl.signal}:{})});
+    if(_to) clearTimeout(_to);
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)return{...result,erro:result.erro||`Falha ao excluir (HTTP ${response.status}).`};
     return result;
   }catch(error){
     const _m=String((error && error.message) || error || '');
@@ -3336,6 +3357,7 @@ async function renderFuncionarios(){
   const _vistos = {}; const _dedup = [];
   for(let i = listaFunc.length-1; i>=0; i--){ var _f = listaFunc[i]; var _k = String(_f.cpf||'').replace(/\D/g,'') || ('id:'+_f.id); if(_vistos[_k]) continue; _vistos[_k]=1; _dedup.unshift(_f); }
   listaFunc = _dedup;
+  window._funcionariosDashboard = listaFunc;
   document.getElementById('funcTable').innerHTML = tabelaSimples(listaFunc, [
     {chave:'matricula',titulo:'Matrícula'}, {chave:'nome',titulo:'Nome',render:d=>((d.foto||d.foto_cracha)?`<img src="${d.foto||d.foto_cracha}" style="width:32px;height:32px;object-fit:cover;border-radius:50%;vertical-align:middle;margin-right:6px;border:1px solid var(--border)">`:'')+escaparHtmlIntegracao(d.nome||'')},
     {chave:'cpf',titulo:'CPF'},
@@ -3343,7 +3365,7 @@ async function renderFuncionarios(){
     {chave:'role',titulo:'Perfil',render:d=>`<span class="badge ${d.role==='admin'?'warn':'info'}">${d.role||'-'}</span>`},
     {chave:'salario',titulo:'Salário',render:d=>fmt(d.salario)},
     {chave:'status',titulo:'Status',render:d=>`<span class="badge ${d.status==='ATIVO'?'ok':'danger'}">${d.status||'-'}</span>`}
-  ], d=>botoesCadastro('funcionarios',d.id,`<button class="btn btn-sm btn-secondary" title="Editar" onclick="modalFuncionario(${JSON.stringify(d).replace(/"/g,'&quot;')})"><i data-lucide="pencil"></i></button>`));
+  ], d=>botoesCadastro('funcionarios',d.id,`<button class="btn btn-sm btn-secondary" title="Editar" onclick="modalFuncionario(${JSON.stringify(d).replace(/"/g,'&quot;')})"><i data-lucide="pencil"></i></button>`+` <button class="btn btn-sm btn-danger" title="Excluir funcionário" onclick="excluirFuncionario(${d.id})"><i data-lucide="trash-2"></i></button>`));
   lucide.createIcons();
 }
 async function modalFuncionario(funcionario={}){
@@ -3402,6 +3424,7 @@ function imprimirCrachaModal(){
   L.imprimirCrachaPorDados({nome:(document.getElementById('fuNome')||{}).value||'', cpf:(document.getElementById('fuCpf')||{}).value||'', cargo:(document.getElementById('fuCargo')||{}).value||'', matricula:(document.getElementById('fuMat')||{}).value||'', foto:window._fotoCrachaModal||''}, document.querySelector('#fuCracha .qr-cracha'));
 }
 async function salvarFuncionario(id){
+  try{
   const dadosFunc = {
     id: id||null,
     matricula:document.getElementById('fuMat').value, nome:document.getElementById('fuNome').value,
@@ -3433,6 +3456,38 @@ async function salvarFuncionario(id){
   if(!espelhoFunc){ toast('Banco local indisponível — não foi gravado.','error'); return; }
   const okFunc = await espelhoFunc('funcionarios', dadosFunc);
   if(okFunc){ window._fotoCrachaModal=''; toast('Funcionário salvo!'); fecharModalSeguro(); renderFuncionarios(); }
+  }catch(e){ toast('Não foi possível salvar o funcionário: '+((e&&e.message)||e), 'error'); }
+}
+/* v11: excluir funcionário de verdade — confirma, passa pela autorização
+   (comSenha, restrita), remove do banco local e do servidor, registra em
+   auditoria e remove o perfil de acesso vinculado. Operador vira pedido
+   pendente (o servidor só é tocado quando o admin aprova). */
+async function excluirFuncionario(id){
+  try{
+    const L = window.__assadosLocal;
+    const dash = window._funcionariosDashboard || [];
+    let alvo = dash.find(function(f){ return f.id==id || (f._srvId && f._srvId==id); }) || null;
+    if(!alvo && L) alvo = (L.state.funcionarios||[]).find(function(f){ return f.id==id || (f._srvId && f._srvId==id); }) || null;
+    const local = L ? ((L.state.funcionarios||[]).find(function(f){ return f.id==id || (f._srvId && f._srvId==id); }) || (alvo && alvo.cpf ? (L.state.funcionarios||[]).find(function(f){ return String(f.cpf||'').replace(/\D/g,'')===String(alvo.cpf||'').replace(/\D/g,''); }) : null) || null) : null;
+    const nomeAlvo = (local && local.nome) || (alvo && alvo.nome) || ('ID '+id);
+    if(!confirm('Excluir o funcionário '+nomeAlvo+'? Esta ação remove o cadastro (e o perfil de acesso vinculado) e não pode ser desfeita.')) return;
+    if(!L || !L.comSenha){ toast('Banco local indisponível — não foi excluído.','error'); return; }
+    const idLocal = local ? local.id : null;
+    const srvId = local ? (local._srvId || (String(id)!==String(local.id) ? id : null)) : id;
+    const ok = await L.comSenha({acao:'Excluir funcionário', tela:'RH — Funcionários', restrita:true, registro:nomeAlvo, desc:{tipo:'excluir-funcionario', id:idLocal}}, async function(s){
+      if(idLocal){ L.state.funcionarios = L.state.funcionarios.filter(function(x){ return x.id!==idLocal; }); L.state.usuarios = (L.state.usuarios||[]).filter(function(u){ return u.funcionarioId!==idLocal; }); }
+      L.registrarAuditoria('funcionário excluído', 'RH — Funcionários', nomeAlvo, 'Excluído por '+(L.usuarioLocal ? L.usuarioLocal().nome : '')+(srvId ? ' · servidor #'+srvId : ' · só no banco local'));
+      if(srvId && conexaoServidorLigada()){
+        try{
+          const r = await apiDELETE('/api/funcionarios/'+encodeURIComponent(srvId));
+          if(r && r.erro) toast('Servidor não excluiu: '+r.erro+' — removido só do banco local.','error');
+        }catch(e){ toast('Servidor fora do ar — removido só do banco local.','error'); }
+      }
+      try{ renderAll(); }catch(e){}
+      return true;
+    });
+    if(ok){ toast('Funcionário excluído.'); try{ renderFuncionarios(); }catch(e){} }
+  }catch(e){ toast('Não foi possível excluir o funcionário: '+((e&&e.message)||e), 'error'); }
 }
 // ===== PATRIMONIO =====
 async function renderPatrimonio(){
@@ -5044,7 +5099,23 @@ async function confirmarEntrega(proto){
   const assinatura = prompt('Nome de quem recebeu (assinatura):');
   if(!assinatura) return;
   const r = await apiPOST('/api/protocolo-entregas/confirmar', {...userPayload(), protocolo:proto, assinatura_recebedor:assinatura});
-  if(r.sucesso){ toast(r.mensagem); renderProtocoloEntregas(); } else toast(r.erro||'Erro','error');
+  if(r.sucesso){ toast(r.mensagem); await gerarNFeContaEntrega(proto); renderProtocoloEntregas(); } else toast(r.erro||'Erro','error');
+}
+/* v11: confirmar entrega gera NF de saída + conta a receber (regra do
+   Leandro) — passa pela autorização (comSenha, restrita); operador vira
+   pedido pendente e a NF só é gerada quando o admin aprova. */
+async function gerarNFeContaEntrega(proto){
+  const L = window.__assadosLocal;
+  if(!L || !L.gerarNFFiscal){ toast('Banco local indisponível — NF de saída não gerada.','error'); return; }
+  let prot = null;
+  try{ const r = await apiGET('/api/protocolo-entregas/lista'); prot = (r.protocolos||[]).find(function(x){ return x.protocolo===proto; }); }catch(e){}
+  if(!prot){ toast('Protocolo não encontrado para gerar a NF de saída.','error'); return; }
+  const valor = +prot.valor || 0;
+  if(!(valor>0)){ toast('Protocolo sem valor — NF de saída não gerada.','error'); return; }
+  const dados = {origem:'protocolo', ref:String(proto), dest:prot.destinatario||prot.cliente||'Cliente', doc:'', valor:valor};
+  let nfGerada = null;
+  const ok = await L.comSenha({acao:'Gerar NF de saída + conta a receber', tela:'Protocolo de Entregas', restrita:true, registro:'Protocolo '+proto, desc:{tipo:'gerar-nf-saida', dados:dados}}, function(s){ nfGerada = L.gerarNFFiscal(dados); return !!nfGerada; });
+  if(ok && nfGerada) toast('NF de saída '+nfGerada.numero+' gerada + conta a receber de '+fmt(nfGerada.valor)+' lançada.');
 }
 // ===== CHECKLISTS AVANÇADOS (com senha operador + ADM) =====
 let checklistAtual = null;
@@ -5392,7 +5463,25 @@ async function receberCompra(id){
   if(!confirm('Confirmar recebimento? A quantidade será adicionada ao estoque.'))return;
   const r=await apiPOST('/api/compras/receber',{...userPayload(),compra_id:id});
   if(!r.sucesso){toast(r.erro||'Não foi possível receber a compra.','error');return;}
-  toast(r.mensagem||'Compra recebida.');await renderCompras();
+  toast(r.mensagem||'Compra recebida.');
+  await gerarNFeContaRecebimento(id);
+  await renderCompras();
+}
+/* v11: confirmar recebimento gera NF de entrada + conta a pagar (regra do
+   Leandro) — passa pela autorização (comSenha, restrita); operador vira
+   pedido pendente e a NF só é gerada quando o admin aprova. */
+async function gerarNFeContaRecebimento(id){
+  const L = window.__assadosLocal;
+  if(!L || !L.gerarNFFiscal){ toast('Banco local indisponível — NF de entrada não gerada.','error'); return; }
+  let compra = null;
+  try{ const r = await apiGET('/api/compras/lista'); compra = (r.compras||[]).find(function(x){ return x.id==id; }); }catch(e){}
+  if(!compra){ toast('Compra não encontrada para gerar a NF de entrada.','error'); return; }
+  const valor = +compra.valor_total || 0;
+  if(!(valor>0)){ toast('Compra sem valor — NF de entrada não gerada.','error'); return; }
+  const dados = {origem:'compra', ref:String(id), dest:compra.fornecedor||'Fornecedor', doc:'', valor:valor};
+  let nfGerada = null;
+  const ok = await L.comSenha({acao:'Gerar NF de entrada + conta a pagar', tela:'Compras', restrita:true, registro:'Compra '+(compra.protocolo||('#'+id)), desc:{tipo:'gerar-nf-entrada', dados:dados}}, function(s){ nfGerada = L.gerarNFFiscal(dados); return !!nfGerada; });
+  if(ok && nfGerada) toast('NF de entrada '+nfGerada.numero+' gerada + conta a pagar de '+fmt(nfGerada.valor)+' lançada.');
 }
 function fecharModal(){document.getElementById('modalContainer').innerHTML='';}
 
@@ -5627,6 +5716,7 @@ async function carregarTabelaFuncionariosCompleto(podeDadosSensiveis){
       <td class="p-3"><span class="badge" style="background:${nv.cor}22;color:${nv.cor}">Nível ${nv.id} — ${nv.nome}</span></td>
       <td class="p-3 text-center">
         <button class="btn btn-sm btn-secondary" onclick='modalFuncionario(${JSON.stringify(f).replace(/'/g,"&#39;")})'>Editar</button>
+        <button class="btn btn-sm btn-danger" style="margin-left:4px" onclick="excluirFuncionario(${Number(f.id)})">Excluir</button>
         ${podeDadosSensiveis ? `<button class="btn btn-sm btn-secondary" style="margin-left:4px" onclick="modalDadosSensiveis(${Number(f.id)})">Sigilo</button>` : ''}
       </td>
     </tr>`;
@@ -7004,22 +7094,31 @@ function renderContas(){
 }
 
 /* ============ RH — Folha de pagamento ============ */
-function inss2025(base){
-  var faixas=[[1518.00,0.075],[2793.88,0.09],[4190.83,0.12],[8157.41,0.14]], total=0, ant=0;
+/* 2026: Portaria Interministerial MPS/MF nº 13/2026 — teto R$ 8.475,55, desconto máximo R$ 988,09. */
+function inss2026(base){
+  var faixas=[[1621.00,0.075],[2902.84,0.09],[4354.27,0.12],[8475.55,0.14]], total=0, ant=0;
   for(var i=0;i<faixas.length;i++){ if(base>ant){ total += (Math.min(base,faixas[i][0])-ant)*faixas[i][1]; ant=faixas[i][0]; } }
   return Math.round(total*100)/100;
 }
-function irrf2025(bruto, inss, dep){
+/* 2026: tabela de incidência mensal da Receita Federal (a partir de jan/2026) +
+   tabela de redução mensal da Lei nº 15.270/2025 (isenção até R$ 5.000). */
+function irrf2026(bruto, inss, dep){
   var bc = bruto - inss - dep*189.59, v=0;
-  if(bc>4664.68) v=bc*0.275-896.00; else if(bc>3751.05) v=bc*0.225-662.77; else if(bc>2826.65) v=bc*0.15-381.44; else if(bc>2259.20) v=bc*0.075-169.44;
+  if(bc>4664.68) v=bc*0.275-908.73; else if(bc>3751.05) v=bc*0.225-675.49; else if(bc>2826.65) v=bc*0.15-394.16; else if(bc>2428.80) v=bc*0.075-182.16;
+  if(v>0){
+    var red = 0;
+    if(bc<=5000) red = Math.min(312.89, v);
+    else if(bc<=7350) red = Math.min(Math.max(0, 978.62-0.133145*bc), v);
+    v = v - red;
+  }
   return Math.round(Math.max(0,v)*100)/100;
 }
 function calcFolha(f, faltas, extras){
   var faltaDesc = Math.round((f.salario/30)*faltas*100)/100;
   var extraVal = Math.round((f.salario/220)*1.5*extras*100)/100;
   var bruto = Math.round((f.salario - faltaDesc + extraVal)*100)/100;
-  var inss = inss2025(bruto);
-  var irrf = irrf2025(bruto, inss, f.dep||0);
+  var inss = inss2026(bruto);
+  var irrf = irrf2026(bruto, inss, f.dep||0);
   var vtDesc = Math.round(Math.min(f.salario*0.06, f.vt||0)*100)/100;
   var liquido = Math.round((bruto - inss - irrf - vtDesc - (f.va||0) - (f.saude||0))*100)/100;
   var fgts = Math.round(bruto*0.08*100)/100;
@@ -7092,8 +7191,8 @@ function previewFolha(){
     +'<tr><td>Salário base</td><td class="num">'+fmt(f.salario)+'</td></tr>'
     +(c.extraVal?'<tr><td>Horas extras 50%</td><td class="num pos">+ '+fmt(c.extraVal)+'</td></tr>':"")
     +(c.faltaDesc?'<tr><td>Faltas</td><td class="num neg">− '+fmt(c.faltaDesc)+'</td></tr>':"")
-    +'<tr><td>INSS (progressivo 2025)</td><td class="num neg">− '+fmt(c.inss)+'</td></tr>'
-    +'<tr><td>IRRF (2025)</td><td class="num neg">− '+fmt(c.irrf)+'</td></tr>'
+    +'<tr><td>INSS (progressivo 2026)</td><td class="num neg">− '+fmt(c.inss)+'</td></tr>'
+    +'<tr><td>IRRF (2026)</td><td class="num neg">− '+fmt(c.irrf)+'</td></tr>'
     +(c.vtDesc?'<tr><td>Vale-transporte (6%)</td><td class="num neg">− '+fmt(c.vtDesc)+'</td></tr>':"")
     +(c.va?'<tr><td>Vale-alimentação</td><td class="num neg">− '+fmt(c.va)+'</td></tr>':"")
     +(c.saude?'<tr><td>Plano de saúde</td><td class="num neg">− '+fmt(c.saude)+'</td></tr>':"")
@@ -7161,7 +7260,7 @@ function renderRH(){
     var _ac = (state.usuarios||[]).find(function(u){ return u.funcionarioId===f.id; });
     return "<tr><td>"+(f.foto?'<img src="'+esc(f.foto)+'" style="width:36px;height:36px;object-fit:cover;border-radius:50%;vertical-align:middle;margin-right:6px;border:1px solid var(--line)">':'')+esc(f.nome)+(_ac?'<br><span class="muted">🔑 acesso: '+esc(_ac.login)+' · Nível '+(_ac.nivel||1)+' ('+esc(_ac.role)+')</span>':'')+"</td><td>"+esc(f.cargo)+'</td><td class="num">'+fmt(f.salario)+"</td><td>"+esc(f.adm||"—")+'</td><td class="num"><input type="number" min="0" step="1" value="'+(f.faltas||0)+'" data-ponto-f="'+f.id+'" style="width:76px" aria-label="Faltas de '+esc(f.nome)+'" /></td><td class="num"><input type="number" min="0" step="0.5" value="'+(f.extras||0)+'" data-ponto-e="'+f.id+'" style="width:76px" aria-label="Horas extras de '+esc(f.nome)+'" /></td><td>'+esc(f.banco||"—")+'</td><td>'+esc(f.pis||"—")+'</td><td>'+esc(f.titulo||"—")+'</td><td style="white-space:nowrap"><button type="button" class="btn btn-line btn-sm" data-editfunc="'+f.id+'">Editar</button> <button type="button" class="btn btn-line btn-sm" data-restrito=restrito data-delfunc="'+f.id+'">Excluir</button></td></tr>';
   }).join("") || '<tr><td colspan="10" class="muted">Nenhum funcionário.</td></tr>';
-  document.querySelectorAll("[data-delfunc]").forEach(function(b){ b.addEventListener("click", function(){ var _id=+b.dataset.delfunc; var _alvo=state.funcionarios.find(function(x){ return x.id===_id; }); state.funcionarios = state.funcionarios.filter(function(x){ return x.id!==_id; }); if(_alvo && srvLigado()){ try{ var _sid=_alvo._srvId||_id; apiPOST('/api/registros/arquivar',{colecao:'funcionarios', id:_sid}).catch(function(){}); }catch(e){} } renderAll(); }); });
+  document.querySelectorAll("[data-delfunc]").forEach(function(b){ b.addEventListener("click", function(){ var _id=+b.dataset.delfunc; var _alvo=state.funcionarios.find(function(x){ return x.id===_id; }); var _nome=_alvo?_alvo.nome:('ID '+_id); state.funcionarios = state.funcionarios.filter(function(x){ return x.id!==_id; }); state.usuarios = (state.usuarios||[]).filter(function(u){ return u.funcionarioId!==_id; }); registrarAuditoria('funcionário excluído', 'RH — Funcionários', _nome, 'Excluído no painel RH'); if(_alvo && srvLigado()){ try{ var _sid=_alvo._srvId||_id; apiDELETE('/api/funcionarios/'+encodeURIComponent(_sid)).then(function(_r){ if(_r && _r.erro) toast('Servidor não excluiu: '+_r.erro+' — removido só do banco local.'); }).catch(function(){ toast('Servidor fora do ar — removido só do banco local.'); }); }catch(e){} } renderAll(); toast('Funcionário excluído.'); }); });
   document.querySelectorAll("[data-editfunc]").forEach(function(b){ b.addEventListener("click", function(){ editarFuncionarioLocal(+b.dataset.editfunc); }); });
   document.querySelectorAll("[data-ponto-f]").forEach(function(inp){ inp.addEventListener("change", function(){ var f=state.funcionarios.find(function(x){return x.id===+inp.dataset.pontoF;}); if(f){ f.faltas=+inp.value||0; previewFolha(); } }); });
   document.querySelectorAll("[data-ponto-e]").forEach(function(inp){ inp.addEventListener("change", function(){ var f=state.funcionarios.find(function(x){return x.id===+inp.dataset.pontoE;}); if(f){ f.extras=+inp.value||0; previewFolha(); } }); });
@@ -7695,6 +7794,39 @@ $("formNota").addEventListener("submit", function(e){
   if(nf.status==="Autorizada"&&nf.tipo.indexOf("Entrada")===0) state.contas.push({id:seq.conta++, tipo:"pagar", desc:"NF "+nf.numero+"/"+nf.serie+" — "+nf.dest, fornId:null, valor:nf.valor, venc:nf.data, status:"Aberta", contabilizada:false});
   e.target.reset(); $("nfSerie").value="1"; $("nfData").value=todayISO(); renderAll(); toast("Nota fiscal "+nf.numero+" registrada como "+nf.status+".");
 });
+/* v11: NF gerada na confirmação (regra do Leandro) — confirmar recebimento
+   gera NF de entrada + conta a pagar; confirmar entrega gera NF de saída +
+   conta a receber; as duas lançam na Contabilidade SAP (dupla entrada) com
+   o mesmo padrão da NF manual (formNota): vencimento = data da NF, série 1,
+   numeração sequencial de 6 dígitos a partir da maior existente. origemRef
+   evita gerar duas vezes para a mesma compra/protocolo. */
+function proximoNumeroNF(){
+  var mx = 0;
+  (state.notas||[]).forEach(function(n){ var v = parseInt(String(n.numero||'').replace(/\D/g,''), 10); if(!isNaN(v) && v>mx) mx = v; });
+  return String(mx+1).padStart(6,'0');
+}
+function gerarNFFiscal(dados){
+  if(!dados || (dados.origem!=='compra' && dados.origem!=='protocolo')) return null;
+  var valor = Math.round((+dados.valor||0)*100)/100;
+  if(!(valor>0)){ toast('Valor zerado — NF não gerada.'); return null; }
+  var origemRef = dados.origem+':'+String(dados.ref||'');
+  var ex = (state.notas||[]).find(function(n){ return n.origemRef===origemRef; });
+  if(ex){ toast('NF '+ex.numero+' já gerada para '+(dados.origem==='compra'?'esta compra':'este protocolo')+' — sem duplicar.'); return ex; }
+  var entrada = dados.origem==='compra';
+  var numero = proximoNumeroNF();
+  var dataNF = dados.data || todayISO();
+  var nf = {id:seq.nota++, modelo:entrada?'NF-e (55)':'NFC-e (65)', tipo:entrada?'Entrada — compra':'Saída — venda', numero:numero, serie:'1', dest:String(dados.dest||'').trim()||(entrada?'Fornecedor':'Cliente'), doc:String(dados.doc||'').trim(), valor:valor, icms:0, data:dataNF, status:'Autorizada', chave:chaveFake(), origemRef:origemRef};
+  state.notas.push(nf);
+  state.contas.push({id:seq.conta++, tipo:entrada?'pagar':'receber', desc:'NF '+nf.numero+'/'+nf.serie+' — '+nf.dest, fornId:null, valor:valor, venc:dataNF, status:'Aberta', contabilizada:false});
+  /* Dupla entrada SAP: entrada = estoque a pagar ao fornecedor; saída =
+     cliente a receber pela venda/encomenda. A baixa da conta lança depois o
+     segundo lançamento (caixa), como nas demais contas — sem duplicar. */
+  if(entrada) lancar(dataNF, 'NF entrada '+nf.numero+' — '+nf.dest, '1.1.04', '2.1.01', valor, 'nf'+nf.id);
+  else lancar(dataNF, 'NF saída '+nf.numero+' — '+nf.dest, '1.1.03', '4.1.02', valor, 'nf'+nf.id);
+  try{ persistirLocal(); }catch(e){}
+  renderAll();
+  return nf;
+}
 function renderNotas(){
   if(!state.notas) state.notas=[];
   state.notas.forEach(function(n){ if(!n.data) n.data=todayISO(); if(!n.chave) n.chave=chaveFake(); });
@@ -7897,13 +8029,28 @@ function listarProdutosLocal(){
    obrigatório em todos os cadastros, CPF obrigatório e único no
    funcionário, documento válido e único quando informado. É chamada ANTES
    da senha em todos os caminhos (modal, espelho local e guarda). */
+/* v11: localizar o funcionário em edição — o id pode ser do servidor (a lista
+   do dashboard traz os ids do servidor) ou local; o gêmeo local é o mesmo
+   registro por id, _srvId, matrícula ou CPF. Sem isso, editar um funcionário
+   vindo do servidor caía no "CPF já cadastrado" do próprio registro e o
+   Salvar não fazia nada (nem a senha era pedida). */
+function localizarFuncionarioParaEdicao(dados){
+  if(!dados) return null;
+  var ex = null;
+  if(dados.id) ex = state.funcionarios.find(function(x){ return x.id===dados.id; });
+  if(!ex && dados.id) ex = state.funcionarios.find(function(x){ return x._srvId && x._srvId===dados.id; });
+  if(!ex && dados.matricula) ex = state.funcionarios.find(function(x){ return x.matricula===dados.matricula; });
+  if(!ex && dados.cpf) ex = state.funcionarios.find(function(x){ return soDigitos(x.cpf||'')===soDigitos(dados.cpf||''); });
+  return ex || null;
+}
 function validarGravacaoCadastro(colecao, dados){
   var nome = String((dados && dados.nome) || '').trim();
   if(!nome) return {ok:false, motivo:'Nome é obrigatório — informe o nome antes de gravar.'};
   if(colecao==='funcionarios'){
     var v = validarCPF(dados.cpf||'');
     if(!v.ok) return v;
-    var dup = state.funcionarios.find(function(f){ return soDigitos(f.cpf||'')===v.digitos && f.id!==dados.id && !(f._srvId && f._srvId===dados.id) && !(dados.matricula && f.matricula===dados.matricula); });
+    var alvoEdicao = (dados.id || dados.matricula) ? localizarFuncionarioParaEdicao(dados) : null;
+    var dup = state.funcionarios.find(function(f){ return soDigitos(f.cpf||'')===v.digitos && !(alvoEdicao && f.id===alvoEdicao.id) && f.id!==dados.id && !(f._srvId && f._srvId===dados.id) && !(dados.matricula && f.matricula===dados.matricula); });
     if(dup) return {ok:false, motivo:'CPF já cadastrado para '+dup.nome+' — não foi gravado.'};
   }
   if(colecao==='clientes' && dados.doc){
@@ -7948,21 +8095,38 @@ function gravarCadastroLocal(colecao, dados, opts){
   if(colecao==='produtos') campos = {prNome:dados.nome||'', prCat:dados.cat||'', prUn:dados.un||'un', prCusto:dados.custo||0, prPreco:dados.preco||0, prEnd:dados.end||'', prMin:dados.min||0, local_prQtd:dados.qtd||0};
   var nomeAcao = (dados.id?'Editar ':'Cadastrar ')+(colecao==='funcionarios'?'funcionário':colecao==='clientes'?'cliente':colecao==='fornecedores'?'fornecedor':'produto');
   /* 2) senha + auditoria + dupla autorização (regras da v6, via comSenha). */
-  return comSenha({acao:nomeAcao, tela:telas[colecao], restrita:(colecao!=='produtos'), registro:dados.nome||'', senhaJaConfirmada:!!(opts && opts.senhaJaConfirmada), senhaConfirmada:(opts && opts.senhaConfirmada)||'', desc:{tipo:descTipos[colecao], dados:{campos:campos}}}, function(s){
+  return comSenha({acao:nomeAcao, tela:telas[colecao], restrita:(colecao!=='produtos'), registro:dados.nome||'', senhaJaConfirmada:!!(opts && opts.senhaJaConfirmada), senhaConfirmada:(opts && opts.senhaConfirmada)||'', desc:{tipo:descTipos[colecao], dados:{campos:campos}}}, async function(s){
     /* v11: a senha já confirmada segue para o servidor (não pede de novo); se
        a autorização foi por QR do crachá, o servidor não pede senha. */
     var qrValidado = (typeof s==='string' && s && s.indexOf('QR:')===0);
     var senhaSrv = qrValidado ? '' : (s || (opts && opts.senhaConfirmada) || '');
     if(colecao==='funcionarios'){
-      var ex = null;
-      if(dados.id) ex = state.funcionarios.find(function(x){ return x.id===dados.id || (x._srvId && x._srvId===dados.id); });
-      if(!ex && dados.matricula) ex = state.funcionarios.find(function(x){ return x.matricula===dados.matricula; });
+      /* v11: o id pode ser do servidor — casa com o gêmeo local por id,
+         _srvId, matrícula ou CPF e atualiza no lugar (sem duplicar). O _srvId
+         só recebe o id informado quando ele NÃO é um id local, para o
+         servidor atualizar o registro certo em vez de inserir outro. */
+      var idEhLocal = !!(dados.id && state.funcionarios.some(function(x){ return x.id===dados.id; }));
+      var ex = localizarFuncionarioParaEdicao(dados);
       var nf = {nome:dados.nome||'', cargo:dados.cargo||'', salario:+dados.salario||0, cpf:dados.cpf||'', pis:dados.pis||'', titulo:dados.titulo||'', adm:dados.adm||'', dep:+dados.dep||0, vt:+dados.vt||0, va:+dados.va||0, saude:+dados.saude||0, banco:dados.banco||'', foto:dados.foto||'', matricula:dados.matricula||'', role:dados.role||'operador', nivel:+(dados.nivel_permissao||dados.nivel)||1};
-      if(ex){ Object.assign(ex, nf); } else { var novo = Object.assign({id:++seq.func, faltas:0, extras:0, _srvId:dados.id||null}, nf); state.funcionarios.push(novo); ex = novo; }
+      if(ex){ Object.assign(ex, nf); if(dados.id && !idEhLocal) ex._srvId = dados.id; } else { var novo = Object.assign({id:++seq.func, faltas:0, extras:0, _srvId:(dados.id && !idEhLocal) ? dados.id : null}, nf); state.funcionarios.push(novo); ex = novo; }
       renderAll();
       if(!dados.id){ if(dados._criarPerfil) criarPerfilAcesso(ex); else if(!dados._perfilPerguntado) perguntarPerfilAcesso(ex); }
       delete ex._criarPerfil; delete ex._perfilPerguntado; delete ex._semPerfil;
-      if(srvLigado()){ try{ apiPOST('/api/funcionarios/salvar', {matricula:dados.matricula||('LOCAL-'+ex.id), nome:ex.nome, cpf:ex.cpf, cargo:ex.cargo, salario:ex.salario, unidade_id:1, role:ex.role||'operador', nivel_permissao:ex.nivel||1, jornada_diaria:8, senha:dados.senha||'', pis:ex.pis||'', titulo:ex.titulo||'', foto_cracha:ex.foto||'', senha_usuario:senhaSrv, __qrValidado:qrValidado}).then(function(r){ if(r && (r.offline || /offline/i.test(String(r.erro||'')))) toast('Servidor fora do ar — salvo no banco local.'); }).catch(function(){ toast('Servidor fora do ar — salvo no banco local.'); }); }catch(e){} }
+      /* v11: aguarda o servidor antes de devolver — antes o apiPOST era
+         "fogo e esquece" e a lista (que prefere os dados do servidor) era
+         recarregada antes de o INSERT chegar, então o funcionário novo não
+         aparecia e parecia "não gravar". O id devolvido fica guardado em
+         _srvId para a próxima edição atualizar em vez de duplicar. */
+      if(srvLigado()){
+        try{
+          var r = await apiPOST('/api/funcionarios/salvar', {id:ex._srvId||null, matricula:dados.matricula||('LOCAL-'+ex.id), nome:ex.nome, cpf:ex.cpf, cargo:ex.cargo, salario:ex.salario, unidade_id:1, role:ex.role||'operador', nivel_permissao:ex.nivel||1, jornada_diaria:8, senha:dados.senha||'', pis:ex.pis||'', titulo:ex.titulo||'', foto_cracha:ex.foto||'', senha_usuario:senhaSrv, __qrValidado:qrValidado});
+          if(r && r.id){ ex._srvId = r.id; try{ persistirLocal(); }catch(e){} }
+          if(r && r.erro){
+            if(r.offline || /offline/i.test(String(r.erro||''))) toast('Servidor fora do ar — salvo no banco local.');
+            else toast('Servidor recusou a gravação: '+r.erro+' — o cadastro ficou só no banco local.');
+          }
+        }catch(e){ toast('Servidor fora do ar — salvo no banco local.'); }
+      }
       return true;
     }
     if(colecao==='clientes'){
@@ -8568,7 +8732,7 @@ function executarAcaoAutorizada(desc){
   if(desc.tipo==='excluir-cliente'){ state.clientes = state.clientes.filter(function(x){ return x.id!==desc.id; }); }
   else if(desc.tipo==='excluir-fornecedor'){ state.fornecedores = state.fornecedores.filter(function(x){ return x.id!==desc.id; }); }
   else if(desc.tipo==='excluir-produto'){ state.produtos = state.produtos.filter(function(x){ return x.id!==desc.id; }); }
-  else if(desc.tipo==='excluir-funcionario'){ state.funcionarios = state.funcionarios.filter(function(x){ return x.id!==desc.id; }); }
+  else if(desc.tipo==='excluir-funcionario'){ state.funcionarios = state.funcionarios.filter(function(x){ return x.id!==desc.id; }); state.usuarios = (state.usuarios||[]).filter(function(u){ return u.funcionarioId!==desc.id; }); }
   else if(desc.tipo==='excluir-juridico'){ state.juridico = state.juridico.filter(function(x){ return x.id!==desc.id; }); }
   else if(desc.tipo==='excluir-nota'){ state.notas = state.notas.filter(function(x){ return x.id!==desc.id; }); }
   else if(desc.tipo==='excluir-meta'){ state.metas = state.metas.filter(function(x){ return x.id!==desc.id; }); }
@@ -8587,6 +8751,8 @@ function executarAcaoAutorizada(desc){
   else if(desc.tipo==='criar-funcionario'){ var up = desc.dados.campos||{}; var _idEd = up.fIdEditando ? +up.fIdEditando : null; if(!String(up.local_fNome||'').trim()){ ok=false; toast('Nome é obrigatório — informe o nome do funcionário antes de gravar.'); } else { var vup = validarCPF(up.fCpf||''); if(!vup.ok){ ok=false; toast(vup.motivo); } else { var exf = state.funcionarios.find(function(x){ return soDigitos(x.cpf||'')===vup.digitos && x.id!==_idEd; }); if(exf){ ok=false; toast('CPF já cadastrado para '+exf.nome+' — não foi gravado.'); } else { var nf = {nome:up.local_fNome||'', cargo:up.fCargo||'', salario:+up.fSalario||0, cpf:up.fCpf||'', pis:up.fPis||'', titulo:up.fTitulo||'', adm:up.fAdm||'', dep:+up.fDep||0, vt:+up.fVt||0, va:+up.fVa||0, saude:+up.fSaude||0, banco:up.fBanco||'', foto:up.fFoto||'', matricula:up.fMat||''}; var _exA = _idEd ? state.funcionarios.find(function(x){ return x.id===_idEd; }) : null; if(_exA){ Object.assign(_exA, nf); } else { state.funcionarios.push(Object.assign({id:++seq.func, faltas:0, extras:0}, nf)); } } } } }
   else if(desc.tipo==='criar-juridico'){ var jp = desc.dados.campos||{}; if(!String(jp.jTitulo||'').trim()){ ok=false; toast('Título é obrigatório — informe o título do processo/contrato antes de gravar.'); } else { state.juridico.push({id:++seq.jur, tipo:jp.jTipo||'', titulo:jp.jTitulo||'', parte:jp.jParte||'', prazo:jp.jPrazo||'', valor:+jp.jValor||0, status:jp.jStatus||'Em andamento'}); } }
   else if(desc.tipo==='lancamento-financeiro'){ var lp = desc.dados.campos||{}; if(!String(lp.local_ctDesc||'').trim()){ ok=false; toast('Descrição é obrigatória — informe a descrição da conta antes de gravar.'); } else { state.contas.push({id:seq.conta++, tipo:lp.local_ctTipo||'pagar', desc:lp.local_ctDesc||'', fornId:+lp.ctForn||null, valor:+lp.local_ctValor||0, venc:lp.local_ctVenc||todayISO(), status:'Aberta', contabilizada:false}); } }
+  else if(desc.tipo==='gerar-nf-entrada'){ var _nfE = gerarNFFiscal(desc.dados||{}); if(!_nfE){ ok=false; } }
+  else if(desc.tipo==='gerar-nf-saida'){ var _nfS = gerarNFFiscal(desc.dados||{}); if(!_nfS){ ok=false; } }
   else if(desc.tipo==='lancamento-manual'){ var mp = desc.dados.campos||{}; lancar(mp.lData||todayISO(), mp.lHist||'', mp.lDeb||'', mp.lCred||'', +mp.lValor||0, 'manual'); }
   else ok = false;
   if(ok) renderAll();
@@ -8603,10 +8769,18 @@ async function aprovarAutorizacao(id){
   if(!s){ toast('Aprovação cancelada — nada foi gravado.'); return false; }
   var v = await validarSenhaServidor(s);
   if(v==='invalida'){ toast('Senha do administrador incorreta — pedido continua pendente.'); registrarAuditoria('aprovacao negada (senha incorreta)', ped.tela, ped.registro||'', ped.acao); return false; }
+  /* v11: o _srvId do alvo da exclusão some quando executarAcaoAutorizada
+     remove o registro — captura antes de executar. */
+  var _srvIdExcluir = null;
+  if(ped.desc && ped.desc.tipo==='excluir-funcionario'){ var _fEx = state.funcionarios.find(function(x){ return x.id===ped.desc.id; }); _srvIdExcluir = _fEx ? (_fEx._srvId || null) : null; }
   var ok = executarAcaoAutorizada(ped.desc);
   /* v11: pedido aprovado também sincroniza o funcionário no servidor (quando ligado). */
   if(ok && ped.desc && ped.desc.tipo==='criar-funcionario' && srvLigado()){
-    try{ var _cpfS = (ped.desc.dados && ped.desc.dados.campos && ped.desc.dados.campos.fCpf) || ''; var _fS = state.funcionarios.find(function(x){ return soDigitos(x.cpf||'')===soDigitos(_cpfS); }); if(_fS) apiPOST('/api/funcionarios/salvar', {matricula:matriculaDe(_fS), nome:_fS.nome, cpf:_fS.cpf, cargo:_fS.cargo, salario:_fS.salario, unidade_id:1, role:_fS.role||'operador', nivel_permissao:_fS.nivel||1, jornada_diaria:8, senha:'', pis:_fS.pis||'', titulo:_fS.titulo||'', foto_cracha:_fS.foto||'', senha_usuario:s}).catch(function(){}); }catch(e){}
+    try{ var _cpfS = (ped.desc.dados && ped.desc.dados.campos && ped.desc.dados.campos.fCpf) || ''; var _fS = state.funcionarios.find(function(x){ return soDigitos(x.cpf||'')===soDigitos(_cpfS); }); if(_fS) apiPOST('/api/funcionarios/salvar', {id:_fS._srvId||null, matricula:matriculaDe(_fS), nome:_fS.nome, cpf:_fS.cpf, cargo:_fS.cargo, salario:_fS.salario, unidade_id:1, role:_fS.role||'operador', nivel_permissao:_fS.nivel||1, jornada_diaria:8, senha:'', pis:_fS.pis||'', titulo:_fS.titulo||'', foto_cracha:_fS.foto||'', senha_usuario:s}).then(function(_rS){ if(_rS && _rS.id){ _fS._srvId = _rS.id; try{ persistirLocal(); }catch(e){} } }).catch(function(){}); }catch(e){}
+  }
+  /* v11: pedido de exclusão aprovado também exclui no servidor. */
+  if(ok && ped.desc && ped.desc.tipo==='excluir-funcionario' && _srvIdExcluir && srvLigado()){
+    try{ apiDELETE('/api/funcionarios/'+encodeURIComponent(_srvIdExcluir)).catch(function(){}); }catch(e){}
   }
   if(ok && ped.desc && ped.desc.tipo==='criar-funcionario'){
     var _cpfA = (ped.desc.dados && ped.desc.dados.campos && ped.desc.dados.campos.fCpf) || '';
@@ -9086,7 +9260,7 @@ window.__assadosLocal = {
   importarBackup: importarBackup, testarServidor: testarServidor,
   baixarDoServidor: baixarDoServidor, enviarVendasServidor: enviarVendasServidor,
   usuarioLocal: usuarioLocal, ehGerencial: ehGerencial, ehAdmin: ehAdmin, registrarAuditoria: registrarAuditoria, pedirSenhaLocal: pedirSenhaLocal, comSenha: comSenha, executarAcaoAutorizada: executarAcaoAutorizada, solicitarAutorizacao: solicitarAutorizacao, aprovarAutorizacao: aprovarAutorizacao, recusarAutorizacao: recusarAutorizacao, renderAuditoriaLocal: renderAuditoriaLocal, renderMeeting: renderMeeting, criarMeeting: criarMeeting, enviarMensagemMeeting: enviarMensagemMeeting, enviarDM: enviarDM, presencaTela: presencaTela, registrarPresencaAtual: registrarPresencaAtual, aplicarRestricoesVisuais: aplicarRestricoesVisuais, renderDockLista: renderDockLista, estornarVenda: estornarVenda, pagarFolhaPorId: pagarFolhaPorId,
-  validarCPF: validarCPF, cpfDuplicadoFuncionario: cpfDuplicadoFuncionario, validarDocumentoPessoa: validarDocumentoPessoa, validarGravacaoCadastro: validarGravacaoCadastro, validarDescGuarda: validarDescGuarda, gravarCadastroLocal: gravarCadastroLocal, arquivarLocal: arquivarLocal, listarFuncionariosLocal: listarFuncionariosLocal, listarClientesLocal: listarClientesLocal, listarFornecedoresLocal: listarFornecedoresLocal, listarProdutosLocal: listarProdutosLocal, persistirLocal: persistirLocal, carregarLocal: carregarLocal, criarPerfilAcesso: criarPerfilAcesso, perguntarPerfilAcesso: perguntarPerfilAcesso, listarUsuariosLocal: listarUsuariosLocal, alterarNivelUsuarioLocal: alterarNivelUsuarioLocal,
+  validarCPF: validarCPF, cpfDuplicadoFuncionario: cpfDuplicadoFuncionario, validarDocumentoPessoa: validarDocumentoPessoa, validarGravacaoCadastro: validarGravacaoCadastro, validarDescGuarda: validarDescGuarda, gravarCadastroLocal: gravarCadastroLocal, gerarNFFiscal: gerarNFFiscal, arquivarLocal: arquivarLocal, listarFuncionariosLocal: listarFuncionariosLocal, listarClientesLocal: listarClientesLocal, listarFornecedoresLocal: listarFornecedoresLocal, listarProdutosLocal: listarProdutosLocal, persistirLocal: persistirLocal, carregarLocal: carregarLocal, criarPerfilAcesso: criarPerfilAcesso, perguntarPerfilAcesso: perguntarPerfilAcesso, listarUsuariosLocal: listarUsuariosLocal, alterarNivelUsuarioLocal: alterarNivelUsuarioLocal,
   gerarPayloadCracha: gerarPayloadCracha, resolverCrachaQR: resolverCrachaQR, gerarQRCodeCracha: gerarQRCodeCracha, lerFotoCrachaInput: lerFotoCrachaInput, htmlCracha: htmlCracha, imprimirCrachaPorDados: imprimirCrachaPorDados, baterPontoQR: baterPontoQR, validarOperacaoQR: validarOperacaoQR, nomeUsuarioAudit: nomeUsuarioAudit, editarFuncionarioLocal: editarFuncionarioLocal, matriculaDe: matriculaDe
 };
 window.delPostit = delPostit; /* onclick gerado por renderPostits */

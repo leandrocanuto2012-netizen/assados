@@ -1904,9 +1904,36 @@ app.post('/api/funcionarios/salvar', (req, res) => {
   if (payloadDefineAdmin(req.body) && !ehAdminTotal(req.usuario)) {
     return res.status(403).json({ sucesso: false, erro: 'Somente um administrador pode criar ou alterar funcionário administrador.' });
   }
-  DB.funcionarios.push({ id: nextId('funcionarios'), ...req.body, status: 'ATIVO', data_admissao: hoje() });
+  // v11: quando o id é informado e o registro existe, ATUALIZA no lugar em vez
+  // de inserir outro (antes toda edição criava um duplicado no servidor).
+  const idInformado = (req.body && req.body.id !== null && req.body.id !== undefined && req.body.id !== '') ? req.body.id : null;
+  if (idInformado !== null) {
+    const ex = (DB.funcionarios || []).find(f => f.id == idInformado);
+    if (ex) {
+      const { id: _ignorarId, ...campos } = req.body;
+      Object.assign(ex, campos);
+      saveDB();
+      return res.json({ sucesso: true, id: ex.id });
+    }
+  }
+  const { id: _ignorarId2, ...resto } = (req.body || {});
+  const novo = { id: nextId('funcionarios'), ...resto, status: 'ATIVO', data_admissao: hoje() };
+  DB.funcionarios.push(novo);
   saveDB();
-  res.json({ sucesso: true });
+  res.json({ sucesso: true, id: novo.id });
+});
+
+// v11: excluir funcionário de verdade (antes só existia arquivar).
+app.delete('/api/funcionarios/:id', (req, res) => {
+  const alvo = (DB.funcionarios || []).find(f => f.id == req.params.id);
+  if (!alvo) return res.status(404).json({ sucesso: false, erro: 'Funcionário não encontrado.' });
+  // Excluir administrador só com sessão de administrador (matriz ou nível 6).
+  if (payloadDefineAdmin(alvo) && !ehAdminTotal(req.usuario)) {
+    return res.status(403).json({ sucesso: false, erro: 'Somente um administrador pode excluir funcionário administrador.' });
+  }
+  DB.funcionarios = DB.funcionarios.filter(f => f.id != req.params.id);
+  saveDB();
+  res.json({ sucesso: true, id: alvo.id });
 });
 
 // ===== PATRIMÔNIO =====
