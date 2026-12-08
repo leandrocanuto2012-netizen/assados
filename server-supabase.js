@@ -1943,16 +1943,27 @@ app.post('/api/fornecedores/salvar', (req, res) => { DB.fornecedores.push({ id: 
 // ===== FUNCIONÁRIOS =====
 // v13: só colunas que existem em public.funcionarios entram no registro.
 // O painel envia campos que não existem na tabela (senha, senha_usuario,
-// __qrValidado, foto_cracha, pis, titulo) e eles são descartados aqui.
+// __qrValidado, foto_cracha) e eles são descartados aqui.
 // A senha inicial vira senha_hash (scrypt); a senha em texto puro nunca é
-// gravada. Não há política de tamanho na criação: a senha escolhida pelo
-// usuário (ex.: "teste") é aceita.
+// gravada. Política de tamanho (2026-12-08): senha nova com menos de 8
+// caracteres é recusada na rota de salvar — antes qualquer senha (ex.:
+// "teste") era aceita e o funcionário depois não conseguia logar.
 // v14 (correção do log do Render, 2026-12-07): a gravação falhava com
 // "null value in column deve_trocar_senha violates not-null constraint" —
 // algum registro em memória trazia deve_trocar_senha null e o upsert, que
 // manda a tabela inteira, rejeitava tudo. A normalização está em
 // normalizarFuncionariosParaUpsert (antes do upsert, em processarFilaSave).
-const COLUNAS_FUNCIONARIO = new Set(['matricula', 'nome', 'cargo', 'unidade_id', 'unidade_tipo', 'role', 'ultimas_senhas', 'status', 'nivel_permissao', 'salario_base', 'jornada_diaria', 'data_admissao', 'email', 'telefone', 'cpf', 'horas_extras', 'adicional_noturno', 'vr', 'va', 'combustivel', 'passagens', 'ultimo_aceite_lgpd', 'proximo_vencimento_lgpd']);
+const COLUNAS_FUNCIONARIO = new Set(['matricula', 'nome', 'cargo', 'unidade_id', 'unidade_tipo', 'role', 'ultimas_senhas', 'status', 'nivel_permissao', 'salario_base', 'jornada_diaria', 'data_admissao', 'email', 'telefone', 'cpf', 'pis', 'titulo', 'dep', 'vt', 'saude', 'banco', 'horas_extras', 'adicional_noturno', 'vr', 'va', 'combustivel', 'passagens', 'ultimo_aceite_lgpd', 'proximo_vencimento_lgpd']);
+/* Converte número em formato brasileiro ("1.500,00") para Number. */
+function numeroBR(v) {
+  if (typeof v === 'number') return v;
+  if (v === null || v === undefined) return 0;
+  var s = String(v).trim();
+  if (!s) return 0;
+  s = s.replace(/\./g, '').replace(',', '.');
+  var n = Number(s);
+  return Number.isFinite(n) ? n : 0;
+}
 function sanitizarFuncionario(body) {
   const campos = {};
   for (const chave of Object.keys(body || {})) {
@@ -1960,7 +1971,7 @@ function sanitizarFuncionario(body) {
   }
   // O app envia "salario"; a coluna da tabela é "salario_base".
   if (body && body.salario !== undefined && body.salario !== null && body.salario !== '') {
-    campos.salario_base = Number(body.salario) || 0;
+    campos.salario_base = numeroBR(body.salario) || 0;
   }
   const senha = (body && typeof body.senha === 'string') ? body.senha : '';
   if (senha) campos.senha_hash = hashSenha(senha);
@@ -1974,6 +1985,11 @@ app.post('/api/funcionarios/salvar', (req, res) => {
   if (payloadDefineAdmin(req.body) && !ehAdminTotal(req.usuario)) {
     return res.status(403).json({ sucesso: false, erro: 'Somente um administrador pode criar ou alterar funcionário administrador.' });
   }
+  // Senha inicial curta é recusada: funcionário com senha < 8 caracteres
+  // depois não consegue logar (o login só verifica senha_hash).
+  if (req.body && typeof req.body.senha === 'string' && req.body.senha.length > 0 && req.body.senha.length < 8) {
+    return res.status(400).json({ sucesso: false, erro: 'A senha inicial precisa ter no mínimo 8 caracteres.' });
+  }
   // v13: sanitiza para as colunas de public.funcionarios e transforma a
   // senha inicial em senha_hash (antes a senha ia em texto puro e o login,
   // que só verifica senha_hash, recusava sempre).
@@ -1981,13 +1997,19 @@ app.post('/api/funcionarios/salvar', (req, res) => {
   // v11: quando o id é informado e o registro existe, ATUALIZA no lugar em vez
   // de inserir outro (antes toda edição criava um duplicado no servidor).
   const idInformado = (req.body && req.body.id !== null && req.body.id !== undefined && req.body.id !== '') ? req.body.id : null;
+  // Matrícula obrigatória e única (a tela já valida; o servidor é a rede
+  // de segurança — a coluna é unique no banco).
+  var matReq = String((campos && campos.matricula) || '').trim();
+  if (!matReq) return res.status(400).json({ sucesso: false, erro: 'Matrícula é obrigatória — informe a matrícula do funcionário.' });
+  var matDup = (DB.funcionarios || []).find(function(f){ return String(f.matricula || '').trim() === matReq && String(f.id) !== String(idInformado); });
+  if (matDup) return res.status(400).json({ sucesso: false, erro: 'Matrícula já cadastrada para ' + (matDup.nome || '') + '.' });
   if (idInformado !== null) {
     const ex = (DB.funcionarios || []).find(f => f.id == idInformado);
     if (ex) {
       Object.assign(ex, campos);
       // Remove restos de texto puro de registros criados antes da v13, para
       // o upsert não voltar a falhar e o GET não expor a senha.
-      delete ex.senha; delete ex.senha_usuario; delete ex.__qrValidado; delete ex.foto_cracha; delete ex.pis; delete ex.titulo; delete ex.salario;
+      delete ex.senha; delete ex.senha_usuario; delete ex.__qrValidado; delete ex.foto_cracha; delete ex.salario;
       saveDB();
       return res.json({ sucesso: true, id: ex.id });
     }
@@ -2024,7 +2046,7 @@ function normalizarCargo(dados) {
   nivel = Math.min(6, Math.max(1, nivel));
   return {
     nome,
-    salario_base: Number((dados && dados.salario_base) || 0) || 0,
+    salario_base: numeroBR(dados && dados.salario_base) || 0,
     role,
     nivel_permissao: nivel,
     descricao: String((dados && dados.descricao) || '').trim(),
@@ -3907,6 +3929,10 @@ app.get('/api/funcionarios/completo', async (req, res) => {
 app.put('/api/funcionarios/:id', async (req, res) => {
   try {
     const { id } = req.params;
+    // Senha inicial curta é recusada (mesma regra do POST /salvar).
+    if (req.body && typeof req.body.senha === 'string' && req.body.senha.length > 0 && req.body.senha.length < 8) {
+      return res.status(400).json({ sucesso: false, erro: 'A senha inicial precisa ter no mínimo 8 caracteres.' });
+    }
     // Mesmo tratamento do POST /salvar (sanitizarFuncionario, v13): só colunas
     // de public.funcionarios entram, senha nova vira senha_hash e a senha em
     // texto puro nunca chega ao banco.

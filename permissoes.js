@@ -17,18 +17,29 @@ const ROLES_ADMIN = new Set(['admin', 'adm', 'administrador', 'administrador ger
 // Módulos comuns a qualquer funcionário autenticado (espelha o dashboard).
 const MODULOS_COMUNS = ['dashboard', 'agenda', 'post-its', 'calculadora'];
 
+// Módulos que SÓ o ADM vê (gerenciamento, bots, status, acessos e
+// monitorias — definição do usuário, 2026-12-08). Nenhum papel e nenhum
+// perfil personalizado libera estes módulos: o filtro é aplicado em
+// modulosDoUsuario() e espelhado no front (MODULOS_SO_ADM em dashboard.html).
+// 'seguranca' (Segurança/Pânico) fica fora de propósito: a política permite
+// que qualquer funcionário autenticado acione o alerta da filial.
+const MODULOS_SO_ADM = ['gerente', 'controle-matriz', 'matriz', 'gestao-sap', 'gestao-juridico', 'gestao-edras', 'rh-folha', 'planejamento', 'folha_pagamento', 'bot-config', 'bot-celular', 'ia-vendas', 'meta-ia', 'site-stats', 'site-eventos', 'site-clientes', 'site-pedidos', 'auditoria', 'auditoria-exclusoes', 'suporte_tecnico', 'backup', 'admin', 'folha', 'descontos-parceiros'];
+
 // Perfis padrão (mesma matriz usada em public/dashboard.html).
+// Caixa: SOMENTE Ponto e PDV. Atendente: PDV + consultar/cadastrar cliente
+// (+ Ponto, para bater o ponto). Gerente: telas operacionais, sem os
+// módulos só-de-ADM acima.
 const MODULOS_POR_ROLE = {
   operador: ['pdv-usuario', 'caixa', 'ponto-usuario', 'consultas-usuario'],
   producao: ['fichas-tecnicas', 'ordens-servico', 'producao', 'estoque'],
   'produção': ['fichas-tecnicas', 'ordens-servico', 'producao', 'estoque'],
-  caixa: ['pdv-usuario', 'caixa', 'vendas', 'comandas', 'clientes', 'ponto-usuario', 'consultas-usuario'],
+  caixa: ['pdv-usuario', 'caixa', 'ponto-usuario'],
   vendedor: ['pdv-usuario', 'caixa', 'vendas', 'comandas', 'clientes', 'pedidos-site', 'atendimento'],
-  atendente: ['pdv-usuario', 'caixa', 'vendas', 'comandas', 'clientes', 'pedidos-site', 'atendimento'],
+  atendente: ['pdv-usuario', 'caixa', 'clientes', 'ponto-usuario'],
   financeiro: ['contas', 'tesouraria', 'fluxo-caixa', 'conciliacao', 'boletos', 'notas-fiscais', 'vendas'],
   rh: ['funcionarios', 'cargos', 'ponto', 'ferias', 'holerites', 'rescisao', 'documentos-rh', 'checklists'],
   supervisor: ['caixa', 'vendas', 'comandas', 'clientes', 'produtos', 'fornecedores', 'compras', 'devolucoes', 'estoque', 'ponto', 'checklists', 'logistica', 'chamados'],
-  gerente: ['caixa', 'pdv-emergencial', 'configuracao-pdv', 'produtos', 'clientes', 'fornecedores', 'funcionarios', 'cargos', 'unidades', 'patrimonio', 'imoveis', 'fichas-tecnicas', 'ordens-servico', 'producao', 'vendas', 'comandas', 'pedidos-site', 'atendimento', 'eventos', 'estoque', 'compras', 'devolucoes', 'contas', 'tesouraria', 'notas-fiscais', 'boletos', 'ifood', 'integracoes', 'metas', 'autorizacoes', 'ponto', 'ferias', 'holerites', 'rescisao', 'documentos-rh', 'logistica', 'checklists', 'chamados', 'protocolo-entregas', 'bot-config', 'gerente', 'ia-vendas', 'meta-ia', 'site-pedidos', 'site-clientes', 'site-stats', 'auditoria']
+  gerente: ['caixa', 'pdv-emergencial', 'configuracao-pdv', 'produtos', 'clientes', 'fornecedores', 'funcionarios', 'cargos', 'unidades', 'patrimonio', 'imoveis', 'fichas-tecnicas', 'ordens-servico', 'producao', 'vendas', 'comandas', 'pedidos-site', 'atendimento', 'eventos', 'estoque', 'compras', 'devolucoes', 'contas', 'tesouraria', 'notas-fiscais', 'boletos', 'ifood', 'integracoes', 'metas', 'autorizacoes', 'ponto', 'ferias', 'holerites', 'rescisao', 'documentos-rh', 'logistica', 'checklists', 'chamados', 'protocolo-entregas']
 };
 
 const NIVEIS_ROLE = { operador: 1, producao: 2, 'produção': 2, caixa: 3, vendedor: 3, atendente: 3, supervisor: 4, financeiro: 4, rh: 4, gerente: 5 };
@@ -90,6 +101,9 @@ function modulosDoUsuario(usuario, perfis) {
     const nivel = Math.min(5, Math.max(1, nivelDe(usuario) || NIVEIS_ROLE[roleLower] || 1));
     modulos = MODULOS_POR_ROLE[roleLower] || MODULOS_POR_NIVEL[nivel] || [];
   }
+  // Módulos só-de-ADM nunca são liberados para quem não é administrador
+  // total, mesmo que constem da matriz do papel ou de um perfil personalizado.
+  modulos = modulos.filter(m => !MODULOS_SO_ADM.includes(String(m)));
   return new Set([...MODULOS_COMUNS, ...modulos]);
 }
 
@@ -428,6 +442,7 @@ function registrarNegacao(db, dados) {
 module.exports = {
   ROLES_ADMIN,
   MODULOS_COMUNS,
+  MODULOS_SO_ADM,
   MODULOS_POR_ROLE,
   MODULOS_POR_NIVEL,
   nivelDe,

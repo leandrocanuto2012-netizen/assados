@@ -637,7 +637,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
   <div class="pdv">
     <div>
       <h2 style="font-size:1.5rem;margin-bottom:8px">Produtos — toque para adicionar</h2>
-      <div class="form" style="margin-bottom:10px"><div><label for="pdvBusca">Buscar produto</label><input id="pdvBusca" type="search" placeholder="Ex.: frango, costela, cerveja…" /></div>
+      <div class="form" style="margin-bottom:10px"><div><label for="pdvBusca">Buscar produto</label><input id="pdvBusca" type="search" data-sem-mascara placeholder="Ex.: frango, costela, cerveja…" /></div>
       <div><label for="pdvCat">Categoria</label><select id="pdvCat"><option value="">Todas</option><option>Assados</option><option>Acompanhamentos</option><option>Bebidas</option></select></div></div>
       <div class="prodgrid" id="prodGrid"></div>
     </div>
@@ -665,7 +665,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
     <form class="form" id="formPedido">
       <div><label for="pdCliente">Cliente</label><select id="pdCliente"></select></div>
       <div><label for="pdTipo">Tipo</label><select id="pdTipo"><option>Mesa</option><option>Balcão</option><option>Encomenda</option><option>Delivery</option></select></div>
-      <div><label for="pdDesc">Descrição do pedido</label><input id="pdDesc" required placeholder="Ex.: 2 frangos assados + 1 costela 1kg" /></div>
+      <div><label for="pdDesc">Descrição do pedido</label><input id="pdDesc" required data-sem-mascara placeholder="Ex.: 2 frangos assados + 1 costela 1kg" /></div>
       <div><label for="pdValor">Valor (R$)</label><input id="pdValor" type="number" min="0" step="0.01" required /></div>
       <div><label for="pdEntrega">Entrega / retirada</label><input id="pdEntrega" type="datetime-local" /></div>
       <div class="full actions"><button class="btn btn-accent" type="submit">Registrar pedido</button></div>
@@ -982,15 +982,15 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
       <form class="form" id="formFunc">
         <div><label for="local_fNome">Nome completo</label><input id="local_fNome" /></div>
         <div><label for="fCargo">Cargo</label><input id="fCargo" placeholder="Ex.: Churrasqueiro" /></div>
-        <div><label for="fSalario">Salário (R$)</label><input id="fSalario" type="number" min="0" step="0.01" /></div>
+        <div><label for="fSalario">Salário (R$)</label><input id="fSalario" type="text" inputmode="decimal" data-decimal /></div>
         <div><label for="fCpf">CPF *</label><input id="fCpf" placeholder="000.000.000-00" /></div>
         <div><label for="fPis">Nº do PIS (se houver)</label><input id="fPis" /></div>
         <div><label for="fTitulo">Título de eleitor (se houver)</label><input id="fTitulo" placeholder="Opcional" /></div>
         <div><label for="fAdm">Data de admissão</label><input id="fAdm" type="date" /></div>
         <div><label for="fDep">Dependentes (IRRF)</label><input id="fDep" type="number" min="0" step="1" value="0" /></div>
-        <div><label for="fVt">Vale-transporte (R$/mês)</label><input id="fVt" type="number" min="0" step="0.01" value="0" /></div>
-        <div><label for="fVa">Vale-alimentação (R$/mês)</label><input id="fVa" type="number" min="0" step="0.01" value="0" /></div>
-        <div><label for="fSaude">Plano de saúde — parte do funcionário (R$)</label><input id="fSaude" type="number" min="0" step="0.01" value="0" /></div>
+        <div><label for="fVt">Vale-transporte (R$/mês)</label><input id="fVt" type="text" inputmode="decimal" data-decimal value="0" /></div>
+        <div><label for="fVa">Vale-alimentação (R$/mês)</label><input id="fVa" type="text" inputmode="decimal" data-decimal value="0" /></div>
+        <div><label for="fSaude">Plano de saúde — parte do funcionário (R$)</label><input id="fSaude" type="text" inputmode="decimal" data-decimal value="0" /></div>
         <div><label for="fBanco">Banco / agência / conta</label><input id="fBanco" placeholder="Ex.: Itaú · ag 1234 · cc 56789-0" /></div>
         <div><label for="fFotoInput">Foto do crachá</label><input id="fFotoInput" type="file" accept="image/*" /><input id="fFoto" type="hidden" /><input id="fIdEditando" type="hidden" /><div style="margin-top:6px"><img id="fFotoPrev" style="width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid var(--line);display:none"></div></div>
         <div class="full"><label>Crachá — eletrônico e físico</label><div id="crachaLocal"></div><div class="actions" style="margin-top:8px"><button class="btn btn-line btn-sm" id="btnImprimirCrachaLocal" type="button">Imprimir crachá</button> <span class="muted">O QR do crachá serve para bater o ponto e validar operações.</span></div></div>
@@ -1436,8 +1436,15 @@ function instalarMascarasDeCampos(root=document){
        "Filtrar por ... tela" casava /tel/ e a máscara de telefone apagava
        tudo o que era digitado no filtro da auditoria. */
     if(input.hasAttribute('data-sem-mascara')) return;
-    const referencia=(input.id+' '+input.name+' '+input.placeholder).toLowerCase();
-    const mascara=/cpf|cnpj|documento|doc/.test(referencia)?'documento':/telefone|celular|whatsapp|phone|tel/.test(referencia)?'telefone':/\bcep\b/.test(referencia)?'cep':'';
+    /* v12: casar por token/sufixo, não por substring — "costela" casava
+       /tel/ e "dockChatInput" casava /doc/, e a máscara apagava as letras
+       de campos de texto livre (busca de produto, descrição do pedido,
+       busca de cliente, chat). O id real do CPF é "fuCpf" (sem fronteira
+       de palavra antes de "cpf"), por isso o sufixo — /\bcpf\b/ quebraria
+       a máscara correta. */
+    const tokens=(input.id+' '+input.name+' '+input.placeholder).toLowerCase().split(/[\s,;:\/()\-]+/).filter(Boolean);
+    const tem=function(re){ return tokens.some(function(t){ return re.test(t); }); };
+    const mascara=tem(/(cpf|cnpj|doc)$/)||tem(/^(cpf|cnpj|documento)$/)?'documento':tem(/(tel|telefone|celular|whatsapp|phone|fone)$/)?'telefone':tem(/^cep$/)?'cep':'';
     if(!mascara)return;
     input.dataset.mascaraAplicada=mascara;
     input.inputMode='numeric';
@@ -1456,6 +1463,21 @@ function instalarMascarasDeCampos(root=document){
   });
 }
 instalarMascarasDeCampos();
+/* v12: campos decimais/moeda (salário, jornada, VT, VA, saúde) aceitam
+   vírgula no formato brasileiro — type="number" bloqueava a tecla da
+   vírgula e 1.500,00 virava 150000 ou sumia. O filtro só deixa dígitos,
+   ponto e vírgula; a conversão para número é feita por numeroBR() ao salvar. */
+function instalarMascarasDecimais(root=document){
+  root.querySelectorAll('input[data-decimal]:not([data-decimal-aplicada])').forEach(function(input){
+    input.dataset.decimalAplicada='decimal';
+    input.inputMode='decimal';
+    input.addEventListener('input',function(){
+      var v=input.value.replace(/[^\d.,]/g,'');
+      if(v!==input.value) input.value=v;
+    });
+  });
+}
+instalarMascarasDecimais();
 function alternarSenhaLogin(){
   const i=document.getElementById('loginSenha');
   const b=document.getElementById('btnOlhoLogin');
@@ -1484,7 +1506,7 @@ function instalarOlhosDeSenha(root=document){
 }
 
 instalarOlhosDeSenha();
-new MutationObserver(()=>{instalarOlhosDeSenha();instalarMascarasDeCampos();}).observe(document.body,{childList:true,subtree:true});
+new MutationObserver(()=>{instalarOlhosDeSenha();instalarMascarasDeCampos();instalarMascarasDecimais();}).observe(document.body,{childList:true,subtree:true});
 function toast(msg, tipo='success'){ const t = document.createElement('div'); t.className = 'toast '+tipo; t.textContent = msg; document.getElementById('toastContainer').appendChild(t); setTimeout(()=>t.remove(), 3000); }
 /* v8: fechar o modal sem quebrar quando ele já não existe (era
    fecharModalSeguro() direto — TypeError). */
@@ -1630,9 +1652,13 @@ function toggleSidebar(forceOpen){
   sidebar.classList.toggle('hidden', forceOpen === undefined ? !sidebar.classList.contains('hidden') : !forceOpen);
 }
 function showView(view){
-  if(isPdvUser()&&!['pdv-usuario','caixa','ponto-usuario','consultas-usuario'].includes(view)) view='pdv-usuario';
+  /* v12: usuário PDV (operador/caixa/vendedor/atendente) só abre as telas
+     do PDV + o próprio painel de atalhos ('dashboard' → painel do perfil)
+     + 'clientes' para o atendente (consultar/cadastrar cliente). O resto
+     cai no 'pdv-usuario'; o bloqueio fino por perfil acontece logo abaixo. */
+  if(isPdvUser()){ const _pdv=['pdv-usuario','caixa','ponto-usuario','consultas-usuario','dashboard']; if(String(currentUser?.role||'').toLowerCase()==='atendente') _pdv.push('clientes'); if(!_pdv.includes(view)) view='pdv-usuario'; }
   const perfil=perfilPersonalizadoDoUsuario();
-  const _role=String(currentUser?.role||'').toLowerCase().trim(); const _isAdmin=['admin','adm','administrador','administrador geral'].includes(_role)||(currentUser?.nivel_permissao||0)>=6; if(!_isAdmin && perfil&&!perfil.modulos.includes(view)) view=perfil.modulos.find(m=>document.querySelector(`.menu-item[data-view="${m}"]`))||'dashboard';
+  const _role=String(currentUser?.role||'').toLowerCase().trim(); const _isAdmin=['admin','adm','administrador','administrador geral'].includes(_role)||(currentUser?.nivel_permissao||0)>=6; if(!_isAdmin && perfil&&!perfil.modulos.includes(view)){ toast('Você não tem permissão para acessar esta tela.'); view=perfil.modulos.find(m=>document.querySelector(`.menu-item[data-view="${m}"]`))||'dashboard'; }
   currentView = view;
   if(window.matchMedia('(max-width: 760px)').matches) toggleSidebar(false);
   document.querySelectorAll('.menu-item').forEach(m=>m.classList.toggle('active', m.dataset.view===view));
@@ -1654,7 +1680,11 @@ function showView(view){
   'folha_pagamento': renderFolhaPagamento, 'treinamentos_viagens': renderTreinamentosViagens, 'crm_leads': renderCrmLeads, 'suporte_tecnico': renderSuporteTecnico, 'lgpd_aceite': renderLgpdAceite, seguranca: renderSeguranca, transporte: renderTransporte, 'bot-celular': renderBotCelular, 'site-eventos': renderSiteEventos, 'auditoria-exclusoes': renderAuditoriaExclusoes
   };
   if(perfil&&view==='dashboard') renderDashboardPerfil();
-  else (renderers[view] || renderDashboard)();
+  else if(renderers[view]) renderers[view]();
+  /* v12: tela sem render próprio nunca abre o dashboard do ADM para quem
+     não é ADM — volta ao painel do usuário; só o ADM cai no ERP. */
+  else if(perfil){ toast('Esta tela não tem uma visualização própria.'); renderDashboardPerfil(); }
+  else renderDashboardERP();
   lucide.createIcons();
 }
 
@@ -1672,6 +1702,10 @@ async function recarregarViewAtual(){
 }
 
 function navegar(view){ showView(view); }
+/* v12: espelho de MODULOS_SO_ADM (permissoes.js) — módulos só do ADM.
+   Quem não é administrador total nunca os recebe, nem por perfil
+   personalizado nem pela matriz do papel/nível. */
+const MODULOS_SO_ADM_FRONT=['gerente','controle-matriz','matriz','gestao-sap','gestao-juridico','gestao-edras','rh-folha','planejamento','folha_pagamento','bot-config','bot-celular','ia-vendas','meta-ia','site-stats','site-eventos','site-clientes','site-pedidos','auditoria','auditoria-exclusoes','suporte_tecnico','backup','admin','folha','descontos-parceiros'];
 function perfilPersonalizadoDoUsuario(){
   if(!currentUser) return null; /* v6: sem sessão (uso local do arquivo) não há restrição — o dono usa tudo */
   const role=String(currentUser?.role||'').trim(),r=role.toLowerCase();
@@ -1681,32 +1715,36 @@ function perfilPersonalizadoDoUsuario(){
   // (id numérico x nome), que nunca casava e fazia o perfil ser ignorado.
   // Registros antigos que tiveram o id numérico gravado como `role` precisam
   // ser regravados uma vez no cadastro do funcionário, escolhendo o perfil.
-  const personalizado=(window._perfisPermissao||[]).find(p=>String(p.nome||'').trim().toLowerCase()===r && p.ativo!==false);
-  if(personalizado) return {...personalizado, modulos:(personalizado.modulos||[]).filter(modulo=>modulo!=='permissoes')};
   const comuns=['dashboard','agenda','post-its','calculadora','meeting'];
+  const personalizado=(window._perfisPermissao||[]).find(p=>String(p.nome||'').trim().toLowerCase()===r && p.ativo!==false);
+  /* v12: o perfil personalizado recebe os módulos comuns (dashboard, agenda,
+     post-its, calculadora, meeting) junto com os marcados — antes os comuns
+     ficavam de fora e o usuário perdia até a agenda; e módulos só-de-ADM
+     nunca entram, mesmo que estejam gravados no perfil. */
+  if(personalizado) return {...personalizado, modulos:[...new Set([...comuns,...(personalizado.modulos||[]).filter(modulo=>modulo!=='permissoes' && !MODULOS_SO_ADM_FRONT.includes(String(modulo)))])]};
   const especiais={
-    operador:['pdv-usuario','ponto-usuario','consultas-usuario'],
+    operador:['pdv-usuario','caixa','ponto-usuario','consultas-usuario'],
     producao:['fichas-tecnicas','ordens-servico','producao','estoque'],
     'produção':['fichas-tecnicas','ordens-servico','producao','estoque'],
-    caixa:['pdv-usuario','caixa','vendas','comandas','clientes','ponto-usuario','consultas-usuario'],
+    caixa:['pdv-usuario','caixa','ponto-usuario','consultas-usuario'],
     vendedor:['pdv-usuario','caixa','vendas','comandas','clientes','pedidos-site','atendimento'],
-    atendente:['pdv-usuario','caixa','vendas','comandas','clientes','pedidos-site','atendimento'],
+    atendente:['pdv-usuario','caixa','clientes','ponto-usuario','consultas-usuario'],
     financeiro:['contas','tesouraria','fluxo-caixa','conciliacao','boletos','notas-fiscais','vendas'],
     rh:['funcionarios','cargos','ponto','ferias','holerites','rescisao','documentos-rh','checklists'],
     supervisor:['caixa','vendas','comandas','clientes','produtos','fornecedores','compras','devolucoes','estoque','ponto','checklists','logistica','chamados'],
-    gerente:['caixa','pdv-emergencial','configuracao-pdv','produtos','clientes','fornecedores','funcionarios','cargos','unidades','patrimonio','imoveis','fichas-tecnicas','ordens-servico','producao','vendas','comandas','pedidos-site','eventos','estoque','compras','devolucoes','contas','tesouraria','notas-fiscais','boletos','ifood','integracoes','metas','autorizacoes','ponto','ferias','holerites','rescisao','documentos-rh','logistica','checklists','chamados','protocolo-entregas','bot-config','gerente','ia-vendas','meta-ia',,'gestao-sap','gestao-juridico','gestao-edras','rh-folha','planejamento','pdv','financeiro','tesouraria-bancos','notas','comandas-mesas','matriz','pedidos','clientes-crm','estoque-wms','producao-controle','frota','meeting','auditoria']
+    gerente:['caixa','pdv-emergencial','configuracao-pdv','produtos','clientes','fornecedores','funcionarios','cargos','unidades','patrimonio','imoveis','fichas-tecnicas','ordens-servico','producao','vendas','comandas','pedidos-site','eventos','estoque','compras','devolucoes','contas','tesouraria','notas-fiscais','boletos','ifood','integracoes','metas','autorizacoes','ponto','ferias','holerites','rescisao','documentos-rh','logistica','checklists','chamados','protocolo-entregas','pdv','financeiro','tesouraria-bancos','notas','comandas-mesas','pedidos','clientes-crm','estoque-wms','producao-controle','frota','meeting']
   };
   const nivelInformado=Number(currentUser?.nivel_permissao||0);
   const niveis={operador:1,producao:2,'produção':2,caixa:3,vendedor:3,atendente:3,supervisor:4,financeiro:4,rh:4,gerente:5};
   const nivel=Math.min(5,Math.max(1,nivelInformado||niveis[r]||1));
   const porNivel={
-    1:['pdv-usuario','ponto-usuario','consultas-usuario'],
+    1:['pdv-usuario','caixa','ponto-usuario','consultas-usuario'],
     2:['fichas-tecnicas','ordens-servico','producao','estoque'],
     3:['caixa','vendas','comandas','clientes','pedidos-site','atendimento','eventos'],
     4:['produtos','fornecedores','compras','devolucoes','metas','ponto','checklists','logistica','chamados','protocolo-entregas','gerente'],
-    5:['caixa','pdv-emergencial','configuracao-pdv','produtos','clientes','fornecedores','funcionarios','cargos','unidades','patrimonio','imoveis','fichas-tecnicas','ordens-servico','producao','vendas','comandas','pedidos-site','eventos','estoque','compras','devolucoes','contas','tesouraria','notas-fiscais','boletos','ifood','integracoes','metas','autorizacoes','ponto','ferias','holerites','rescisao','documentos-rh','logistica','checklists','chamados','protocolo-entregas','bot-config','gerente','ia-vendas','meta-ia',,'gestao-sap','gestao-juridico','gestao-edras','rh-folha','planejamento','pdv','financeiro','tesouraria-bancos','notas','comandas-mesas','matriz','pedidos','clientes-crm','estoque-wms','producao-controle','frota','meeting','auditoria']
+    5:['caixa','pdv-emergencial','configuracao-pdv','produtos','clientes','fornecedores','funcionarios','cargos','unidades','patrimonio','imoveis','fichas-tecnicas','ordens-servico','producao','vendas','comandas','pedidos-site','eventos','estoque','compras','devolucoes','contas','tesouraria','notas-fiscais','boletos','ifood','integracoes','metas','autorizacoes','ponto','ferias','holerites','rescisao','documentos-rh','logistica','checklists','chamados','protocolo-entregas','pdv','financeiro','tesouraria-bancos','notas','comandas-mesas','pedidos','clientes-crm','estoque-wms','producao-controle','frota','meeting']
   };
-  const modulos=especiais[r]||porNivel[nivel]||[];
+  const modulos=(especiais[r]||porNivel[nivel]||[]).filter(modulo=>!MODULOS_SO_ADM_FRONT.includes(String(modulo)));
   return {id:'nivel-'+nivel,nome:r?r.charAt(0).toUpperCase()+r.slice(1):['','Apenas Ponto','Produção','Vendas','Supervisor','Gerente'][nivel],modulos:[...new Set([...comuns,...modulos])],padrao:true};
 }
 
@@ -1719,11 +1757,75 @@ function aplicarMenuPerfil(){
   document.querySelectorAll('.menu-group').forEach(group=>group.classList.toggle('hidden',Boolean(perfil&&!group.querySelector('.menu-item:not(.hidden)'))));
   try{ if(window.__assadosLocal && window.__assadosLocal.aplicarRestricoesVisuais) window.__assadosLocal.aplicarRestricoesVisuais(); }catch(e){}
 }
+/* v12: painel do usuário comum — só os atalhos das telas permitidas para
+   ele (o dashboard do ADM nunca aparece aqui), com atalhos arrastáveis
+   (ordem salva por usuário), plano de fundo configurável (salvo por
+   usuário) e atalhos para Excel, Outlook, Word e Meeting. */
 function renderDashboardPerfil(){
   const perfil=perfilPersonalizadoDoUsuario();
-  const icones={caixa:'cash-register',ponto:'clock',vendas:'receipt',estoque:'boxes',clientes:'users',produtos:'ice-cream-cone',comandas:'clipboard-list',agenda:'calendar-days','post-its':'sticky-note',calculadora:'calculator'};
-  const modulos=(perfil?.modulos||[]).filter(modulo=>modulo!=='dashboard');
-  document.getElementById('content').innerHTML=`<h1 class="page-title">Olá, ${escaparHtmlIntegracao((currentUser?.nome||'').split(' ')[0])}!</h1><p class="page-sub">Acessos disponíveis para o perfil ${escaparHtmlIntegracao(perfil?.nome)}.</p><div class="app-grid">${modulos.map(modulo=>{const dados=MODULOS_PERMISSAO_UI.find(item=>item[0]===modulo);return dados?`<div class="app-tile" onclick="showView('${modulo}')"><div class="app-tile-icon" style="background:#0d9488"><i data-lucide="${icones[modulo]||'layout-grid'}"></i></div><div><div class="app-tile-name">${dados[1]}</div></div></div>`:''}).join('')}</div>`;
+  const icones={caixa:'cash-register',ponto:'clock',vendas:'receipt',estoque:'boxes',clientes:'users',produtos:'ice-cream-cone',comandas:'clipboard-list',agenda:'calendar-days','post-its':'sticky-note',calculadora:'calculator',meeting:'video'};
+  /* o Meeting aparece como atalho extra (abaixo), não como tile de módulo */
+  const modulos=(perfil?.modulos||[]).filter(modulo=>modulo!=='dashboard'&&modulo!=='meeting');
+  const chaveUsuario=currentUser?.matricula||currentUser?.id||'padrao';
+  /* atalhos extras — o Meeting só aparece para quem tem o módulo 'meeting';
+     Excel, Word e Outlook são links externos do Microsoft 365 (abrem em
+     nova aba) e não têm módulo no ERP para travar por perfil. */
+  const extras=[];
+  if((perfil?.modulos||[]).includes('meeting')) extras.push({id:'meeting',nome:'Meeting',icone:'video',cor:'#7c3aed',interno:true});
+  extras.push({id:'excel',nome:'Excel',icone:'table',cor:'#217346',url:'https://www.office.com/launch/excel'});
+  extras.push({id:'word',nome:'Word',icone:'file-text',cor:'#2b579a',url:'https://www.office.com/launch/word'});
+  extras.push({id:'outlook',nome:'Outlook',icone:'mail',cor:'#0078d4',url:'https://outlook.office.com/mail/'});
+  const todos=[...modulos.map(m=>({id:m,tipo:'modulo'})),...extras.map(x=>({...x,tipo:'extra'}))];
+  const conhecidos=new Set(todos.map(t=>t.id));
+  let ordem=[]; try{ordem=JSON.parse(localStorage.getItem('erp_atalhos_ordem_'+chaveUsuario)||'[]');}catch(e){ordem=[];}
+  const ordenados=[...ordem.filter(id=>conhecidos.has(id)),...todos.map(t=>t.id).filter(id=>!ordem.includes(id))];
+  const porId={}; todos.forEach(t=>{porId[t.id]=t;});
+  /* plano de fundo da tela do usuário, salvo por usuário */
+  let fundo={cor:'',imagem:''}; try{fundo=JSON.parse(localStorage.getItem('erp_fundo_'+chaveUsuario)||'{}')||{};}catch(e){}
+  const estiloFundo=fundo.imagem?`background-image:url('${String(fundo.imagem).replace(/'/g,'')}');background-size:cover;background-position:center;`:(fundo.cor?`background:${fundo.cor};`:'');
+  const tileHtml=function(id){
+    const t=porId[id]; if(!t) return '';
+    if(t.tipo==='extra'){
+      if(t.interno) return `<div class="app-tile" draggable="true" data-atalho="${t.id}" onclick="showView('meeting')"><div class="app-tile-icon" style="background:${t.cor}"><i data-lucide="${t.icone}"></i></div><div><div class="app-tile-name">${t.nome}</div></div></div>`;
+      return `<a class="app-tile" draggable="true" data-atalho="${t.id}" href="${t.url}" target="_blank" rel="noopener" style="text-decoration:none;color:inherit"><div class="app-tile-icon" style="background:${t.cor}"><i data-lucide="${t.icone}"></i></div><div><div class="app-tile-name">${t.nome}</div></div></a>`;
+    }
+    const dados=MODULOS_PERMISSAO_UI.find(item=>item[0]===id);
+    return dados?`<div class="app-tile" draggable="true" data-atalho="${id}" onclick="showView('${id}')"><div class="app-tile-icon" style="background:#0d9488"><i data-lucide="${icones[id]||'layout-grid'}"></i></div><div><div class="app-tile-name">${dados[1]}</div></div></div>`:'';
+  };
+  document.getElementById('content').innerHTML=`<div id="painelUsuario" style="${estiloFundo}border-radius:12px;padding:6px"><h1 class="page-title">Olá, ${escaparHtmlIntegracao((currentUser?.nome||'').split(' ')[0])}!</h1><p class="page-sub">Acessos disponíveis para o perfil ${escaparHtmlIntegracao(perfil?.nome)}. Arraste os ícones para reorganizar.</p><div class="app-grid" id="atalhosUsuario">${ordenados.map(tileHtml).join('')}</div>
+  <div class="card" style="margin-top:16px"><div class="card-title"><i data-lucide="image"></i> Plano de fundo da minha tela</div><div class="form-grid" style="margin-top:12px"><div class="form-group"><label>Cor de fundo</label><input id="fundoCorUsuario" type="color" value="${/^#[0-9a-fA-F]{6}$/.test(fundo.cor||'')?fundo.cor:'#ffffff'}" style="height:38px;width:100%;padding:2px"></div><div class="form-group"><label>Imagem de fundo (URL, opcional)</label><input id="fundoImagemUsuario" placeholder="https://.../imagem.jpg" value="${escaparHtmlIntegracao(fundo.imagem||'')}"></div></div><div class="form-actions"><button class="btn btn-primary" onclick="salvarFundoUsuario()"><i data-lucide="save"></i> Aplicar fundo</button><button class="btn btn-secondary" onclick="restaurarFundoUsuario()">Restaurar padrão</button></div></div></div>`;
+  /* arrastar os ícones para reorganizar — a ordem é salva por usuário */
+  const grade=document.getElementById('atalhosUsuario');
+  let arrastado=null;
+  grade.querySelectorAll('.app-tile').forEach(function(tile){
+    tile.addEventListener('dragstart',function(e){arrastado=tile.dataset.atalho;try{e.dataTransfer.effectAllowed='move';}catch(err){}});
+    tile.addEventListener('dragover',function(e){e.preventDefault();try{e.dataTransfer.dropEffect='move';}catch(err){}});
+    tile.addEventListener('drop',function(e){
+      e.preventDefault();
+      if(!arrastado||arrastado===tile.dataset.atalho) return;
+      const nova=ordenados.slice();const de=nova.indexOf(arrastado),para=nova.indexOf(tile.dataset.atalho);
+      if(de<0||para<0) return;
+      nova.splice(para,0,nova.splice(de,1)[0]);
+      try{localStorage.setItem('erp_atalhos_ordem_'+chaveUsuario,JSON.stringify(nova));}catch(err){}
+      renderDashboardPerfil();
+    });
+  });
+  lucide.createIcons();
+}
+/* v12: plano de fundo da tela do usuário — salvo no navegador por matrícula. */
+function salvarFundoUsuario(){
+  const chave='erp_fundo_'+(currentUser?.matricula||currentUser?.id||'padrao');
+  const cor=document.getElementById('fundoCorUsuario')?.value||'';
+  const imagem=document.getElementById('fundoImagemUsuario')?.value.trim()||'';
+  try{localStorage.setItem(chave,JSON.stringify({cor,imagem}));}catch(e){}
+  toast('Plano de fundo salvo.');
+  renderDashboardPerfil();
+}
+function restaurarFundoUsuario(){
+  const chave='erp_fundo_'+(currentUser?.matricula||currentUser?.id||'padrao');
+  try{localStorage.removeItem(chave);}catch(e){}
+  toast('Plano de fundo restaurado.');
+  renderDashboardPerfil();
 }
 function renderPdvUsuario(){
   const c=document.getElementById('content');
@@ -1732,6 +1834,7 @@ function renderPdvUsuario(){
       <button class="app-tile" type="button" onclick="showView('caixa')"><span class="app-tile-icon" style="background:#0d9488"><i data-lucide="cash-register"></i></span><span><span class="app-tile-name">Abrir PDV</span><span class="app-tile-desc">Iniciar uma venda ou operar o caixa</span></span></button>
       <button class="app-tile" type="button" onclick="showView('ponto-usuario')"><span class="app-tile-icon" style="background:#2563eb"><i data-lucide="clock"></i></span><span><span class="app-tile-name">Meu ponto</span><span class="app-tile-desc">Registrar jornada e consultar marcações</span></span></button>
       <button class="app-tile" type="button" onclick="showView('consultas-usuario')"><span class="app-tile-icon" style="background:#b45309"><i data-lucide="receipt-text"></i></span><span><span class="app-tile-name">Minhas consultas</span><span class="app-tile-desc">Ver vendas registradas no seu usuário</span></span></button>
+      <button class="app-tile" type="button" onclick="showView('dashboard')"><span class="app-tile-icon" style="background:#7c3aed"><i data-lucide="layout-grid"></i></span><span><span class="app-tile-name">Meus atalhos</span><span class="app-tile-desc">Seus atalhos, Excel, Word, Outlook e Meeting</span></span></button>
     </div>
     <div class="grid-2" style="margin-top:16px"><div class="card"><div class="card-title"><i data-lucide="user-round"></i> Meu acesso</div><p style="margin-top:10px"><b>${escaparHtmlIntegracao(currentUser?.nome)}</b></p><p class="card-sub">Matrícula ${escaparHtmlIntegracao(currentUser?.matricula)} · Perfil ${escaparHtmlIntegracao(currentUser?.role)}</p></div><div class="card"><div class="card-title"><i data-lucide="circle-help"></i> Acesso ao caixa</div><p class="card-sub" style="margin-top:10px">Se a tesouraria ou o caixa estiver fechado, solicite a liberação ao gerente ou administrador.</p></div></div>`;
   lucide.createIcons();
@@ -3384,8 +3487,8 @@ async function modalFuncionario(funcionario={}){
         <div class="form-group"><label>Cargo</label><select id="fuCargo" onchange="aoEscolherCargoFuncionario()"><option value="">— Sem cargo definido —</option></select></div>
         <div class="form-group"><label>Unidade</label><select id="fuUnid"><option value="1">Matriz</option><option value="2">Filial</option></select></div>
         <div class="form-group"><label>Perfil</label><select id="fuRole"><option>operador</option><option>caixa</option><option>vendedor</option><option>atendente</option><option>gerente</option><option>admin</option><option>financeiro</option><option>rh</option></select></div>
-        <div class="form-group"><label>Jornada diária (hrs)</label><input id="fuJornada" type="number" step="0.5" value="8"></div>
-        <div class="form-group"><label>Salário</label><input id="fuSal" type="number" step="0.01" value="1500"></div>
+        <div class="form-group"><label>Jornada diária (hrs)</label><input id="fuJornada" type="text" inputmode="decimal" data-decimal value="8"></div>
+        <div class="form-group"><label>Salário</label><input id="fuSal" type="text" inputmode="decimal" data-decimal value="1500"></div>
         <div class="form-group"><label>Nº do PIS (se houver)</label><input id="fuPis"></div>
         <div class="form-group"><label>Título de eleitor (se houver)</label><input id="fuTitulo"></div>
         <div class="form-group"><label>Senha inicial (mín. 8 caracteres)</label><input id="fuSenha" type="password" minlength="8" autocomplete="new-password" placeholder="Defina uma senha forte"></div>
@@ -3439,14 +3542,18 @@ async function salvarFuncionario(id){
     cpf:document.getElementById('fuCpf').value, cargo:document.getElementById('fuCargo').value,
     unidade_id:document.getElementById('fuUnid').value, role:document.getElementById('fuRole').value,
     nivel_permissao: (()=>{const role=document.getElementById('fuRole').value;const custom=(window._perfisPermissao||[]).some(p=>String(p.nome||'').trim().toLowerCase()===String(role).trim().toLowerCase());if(custom) return 0;const cargoSel=(window._cargos||[]).find(c=>String(c.nome)===String(document.getElementById('fuCargo').value));if(cargoSel&&String(cargoSel.role||'').toLowerCase()===String(role).toLowerCase())return Math.min(6,Math.max(1,Number(cargoSel.nivel_permissao)||1));const levels={operador:1,producao:2,'produção':2,caixa:3,vendedor:3,atendente:3,supervisor:4,financeiro:4,rh:4,gerente:5,admin:6};return (levels[String(role).toLowerCase()]||1);})(),
-    jornada_diaria:document.getElementById('fuJornada').value,
-    senha:document.getElementById('fuSenha').value, salario:document.getElementById('fuSal').value,
+    jornada_diaria:numeroBR(document.getElementById('fuJornada').value),
+    senha:document.getElementById('fuSenha').value, salario:numeroBR(document.getElementById('fuSal').value),
     pis:document.getElementById('fuPis').value, titulo:document.getElementById('fuTitulo').value, foto:window._fotoCrachaModal||''};
   /* v9: nome obrigatório — o modal salvava funcionário sem nome. */
   if(!String(dadosFunc.nome||'').trim()){ toast('Nome é obrigatório — informe o nome do funcionário antes de gravar.','error'); return; }
   /* v7: CPF obrigatório e validado nos dois modos (servidor ligado ou não). */
   const vCpfDash = window.__assadosLocal && window.__assadosLocal.validarCPF ? window.__assadosLocal.validarCPF(dadosFunc.cpf) : {ok:true};
   if(!vCpfDash.ok){ toast(vCpfDash.motivo,'error'); return; }
+  /* v12: senha inicial — funcionário novo exige senha com 8+ caracteres;
+     na edição, campo vazio mantém a senha atual e preenchido exige 8+. */
+  if(!dadosFunc.id){ if(String(dadosFunc.senha||'').length<8){ toast('A senha inicial precisa ter no mínimo 8 caracteres.','error'); return; } }
+  else if(dadosFunc.senha && String(dadosFunc.senha).length<8){ toast('A senha inicial precisa ter no mínimo 8 caracteres.','error'); return; }
   /* v7: funcionário novo — pergunta se cria também o perfil de acesso (perfil 2). */
   if(!dadosFunc.id){
     let criarPerfil = true;
@@ -3533,7 +3640,7 @@ function modalCargo(id){
     <div class="modal"><h3><i data-lucide="briefcase"></i> ${cargo.id?'Editar':'Novo'} Cargo</h3>
       <div class="form-grid">
         <div class="form-group"><label>Nome do cargo *</label><input id="cgNome" placeholder="Ex.: Atendente, Gerente, Caixa..."></div>
-        <div class="form-group"><label>Salário-base (R$)</label><input id="cgSalario" type="number" step="0.01" min="0" value="1500"></div>
+        <div class="form-group"><label>Salário-base (R$)</label><input id="cgSalario" type="text" inputmode="decimal" data-decimal value="1500"></div>
         <div class="form-group"><label>Perfil padrão</label><select id="cgRole">${roles.map(r=>`<option value="${r}">${r}</option>`).join('')}</select></div>
         <div class="form-group"><label>Nível de permissão padrão</label><select id="cgNivel">${NIVEIS_PERMISSAO.map(n=>`<option value="${n.id}">${n.id} — ${n.nome}</option>`).join('')}</select></div>
         <div class="form-group" style="grid-column:1/-1"><label>Descrição</label><input id="cgDescricao" maxlength="180" placeholder="Responsabilidades deste cargo"></div>
@@ -3548,7 +3655,7 @@ function modalCargo(id){
 async function salvarCargo(id){
   const nome=document.getElementById('cgNome').value.trim();
   if(!nome){ toast('Informe o nome do cargo.','error'); return; }
-  const dados={...userPayload(), id:id||null, nome, salario_base:Number(document.getElementById('cgSalario').value)||0, role:document.getElementById('cgRole').value, nivel_permissao:Number(document.getElementById('cgNivel').value)||1, descricao:document.getElementById('cgDescricao').value, ativo:document.getElementById('cgAtivo').checked};
+  const dados={...userPayload(), id:id||null, nome, salario_base:numeroBR(document.getElementById('cgSalario').value)||0, role:document.getElementById('cgRole').value, nivel_permissao:Number(document.getElementById('cgNivel').value)||1, descricao:document.getElementById('cgDescricao').value, ativo:document.getElementById('cgAtivo').checked};
   const r=await apiPOST('/api/cargos', dados);
   if(r.sucesso){ toast('Cargo salvo!'); fecharModalSeguro(); renderCargos(); } else toast(r.erro||'Não foi possível salvar o cargo.','error');
 }
@@ -5299,7 +5406,13 @@ const MODULOS_PERMISSAO_UI = [
   ['eventos','Eventos'],['estoque','Estoque'],['compras','Compras'],['devolucoes','Devoluções'],['contas','Contas'],['tesouraria','Tesouraria'],['notas-fiscais','Notas fiscais'],
   ['boletos','Boletos'],['ifood','iFood'],['integracoes','Integrações'],['metas','Metas'],['autorizacoes','Autorizações'],['ponto','Ponto'],['ferias','Férias'],
   ['holerites','Holerites'],['rescisao','Rescisão'],['documentos-rh','Documentos RH'],['logistica','Logística'],['checklists','Checklists'],['chamados','Chamados'],
-  ['protocolo-entregas','Protocolo de entregas'],['bot-config','Configuração do bot'],['gerente','Gerência'],['ia-vendas','IA de vendas'],['agenda','Agenda'],['post-its','Post-it eletrônico'],['calculadora','Calculadora'],['gestao-sap','Contabilidade SAP'],['gestao-juridico','Jurídico'],['gestao-edras','EDRAS'],['meeting','Meeting'],['auditoria','Log de auditoria'],['rh-folha','Folha de Pagamento'],['planejamento','Planejamento & Consultoria'],['pdv','PDV & Caixa'],['financeiro','Financeiro'],['tesouraria-bancos','Tesouraria'],['notas','Notas Fiscais'],['comandas-mesas','Comandas'],['matriz','Controle Matriz'],['pedidos','Pedidos'],['clientes-crm','Clientes — CRM'],['estoque-wms','Estoque — WMS'],['producao-controle','Produção'],['frota','Frota']
+  ['protocolo-entregas','Protocolo de entregas'],['bot-config','Configuração do bot'],['gerente','Gerência'],['ia-vendas','IA de vendas'],['agenda','Agenda'],['post-its','Post-it eletrônico'],['calculadora','Calculadora'],['gestao-sap','Contabilidade SAP'],['gestao-juridico','Jurídico'],['gestao-edras','EDRAS'],['meeting','Meeting'],['auditoria','Log de auditoria'],['rh-folha','Folha de Pagamento'],['planejamento','Planejamento & Consultoria'],['pdv','PDV & Caixa'],['financeiro','Financeiro'],['tesouraria-bancos','Tesouraria'],['notas','Notas Fiscais'],['comandas-mesas','Comandas'],['matriz','Controle Matriz'],['pedidos','Pedidos'],['clientes-crm','Clientes — CRM'],['estoque-wms','Estoque — WMS'],['producao-controle','Produção'],['frota','Frota'],
+  /* v12: módulos que faltavam na lista de checkboxes — sem eles o perfil
+     não podia liberar (nem mostrar o nome de) telas que existem no menu. */
+  ['pdv-usuario','PDV do usuário'],['ponto-usuario','Meu ponto'],['consultas-usuario','Minhas consultas'],['seguranca','Segurança / Pânico'],['transporte','Transporte'],['bot-celular','Bot — celular'],['site-eventos','Eventos do site'],['auditoria-exclusoes','Auditoria de exclusões'],['funcionarios_completo','Funcionários (completo)'],['site-config','Config. do site'],
+  ['almoxarifado','Almoxarifado'],['endomarketing','Endomarketing'],['cursos','Cursos'],['crm','CRM'],['crm_leads','CRM — leads'],['fluxo-caixa','Fluxo de caixa'],['conciliacao','Conciliação'],['movimentos','Movimentos'],['remessas','Remessas'],['controle-matriz','Controle da matriz'],
+  ['folha_pagamento','Folha de pagamento'],['folha','Folha'],['treinamentos_viagens','Treinamentos e viagens'],['suporte_tecnico','Suporte técnico'],['lgpd_aceite','LGPD — aceite'],['tesouraria_unidade','Tesouraria da unidade'],['meta-ia','Meta IA'],['site-stats','Estatísticas do site'],['site-clientes','Clientes do site'],['site-pedidos','Pedidos do site'],
+  ['backup','Backup'],['admin','Administração'],['descontos-parceiros','Descontos de parceiros'],['atendimento','Atendimento'],['patrimonio','Patrimônio'],['imoveis','Imóveis']
 ];
 async function renderUnidades(){
   const c = document.getElementById('content');
@@ -5367,7 +5480,7 @@ async function renderPermissoes(){
   c.innerHTML = `<h1 class="page-title">Permissões de Acesso</h1><p class="page-sub">Aumente ou altere o nível de permissão de cada funcionário. Exige senha do administrador.</p>
     <div class="card"><div class="card-title"><i data-lucide="shield-plus"></i> Criar perfil de acesso</div>
       <div class="form-grid" style="margin-top:14px"><div class="form-group"><label>Nome do perfil *</label><input id="perfilPermissaoNome" maxlength="60" placeholder="Ex.: Estoquista"></div><div class="form-group"><label>Descrição</label><input id="perfilPermissaoDescricao" maxlength="180" placeholder="Responsabilidades deste perfil"></div></div>
-      <div class="form-group" style="margin-top:14px"><label>Módulos liberados</label><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin-top:8px">${MODULOS_PERMISSAO_UI.filter(([id])=>id!=='permissoes').map(([id,nome])=>`<label style="display:flex;align-items:center;gap:7px;font-size:12px"><input type="checkbox" name="moduloPerfilPermissao" value="${id}">${nome}</label>`).join('')}</div></div>
+      <div class="form-group" style="margin-top:14px"><label>Módulos liberados</label><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin-top:8px">${MODULOS_PERMISSAO_UI.filter(([id])=>id!=='permissoes').map(([id,nome])=>{const soAdm=MODULOS_SO_ADM_FRONT.includes(id);return `<label style="display:flex;align-items:center;gap:7px;font-size:12px;${soAdm?'opacity:.55':''}"><input type="checkbox" name="moduloPerfilPermissao" value="${id}"${soAdm?' disabled':''}>${nome}${soAdm?' (só ADM)':''}</label>`;}).join('')}</div><p class="card-sub" style="margin-top:8px">Módulos marcados "(só ADM)" só o administrador vê — não podem ser liberados por perfil.</p></div>
       <div class="form-actions"><button id="btnSalvarPerfilPermissao" class="btn btn-primary" onclick="salvarPerfilPermissao()"><i data-lucide="save"></i> Criar perfil</button><button id="btnCancelarEdicaoPerfil" class="btn btn-secondary" style="display:none" onclick="cancelarEdicaoPerfilPermissao()">Cancelar edição</button></div>
       <div id="perfisPermissaoLista" style="margin-top:16px"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando perfis...</p></div></div>
     </div>
@@ -5445,7 +5558,7 @@ function editarPerfilPermissao(id){
   perfilPermissaoEditando=perfil.id;
   document.getElementById('perfilPermissaoNome').value=perfil.nome||'';
   document.getElementById('perfilPermissaoDescricao').value=perfil.descricao||'';
-  document.querySelectorAll('input[name="moduloPerfilPermissao"]').forEach(input=>{input.checked=(perfil.modulos||[]).includes(input.value);});
+  document.querySelectorAll('input[name="moduloPerfilPermissao"]').forEach(input=>{input.checked=!input.disabled&&(perfil.modulos||[]).includes(input.value);});
   document.getElementById('btnSalvarPerfilPermissao').innerHTML='<i data-lucide="save"></i> Salvar alterações';
   document.getElementById('btnCancelarEdicaoPerfil').style.display='inline-flex';
   document.getElementById('perfilPermissaoNome').scrollIntoView({behavior:'smooth',block:'center'});lucide.createIcons();
@@ -5459,7 +5572,7 @@ function cancelarEdicaoPerfilPermissao(){
 }
 async function salvarPerfilPermissao(){
   const nome=document.getElementById('perfilPermissaoNome').value.trim();
-  const modulos=[...document.querySelectorAll('input[name="moduloPerfilPermissao"]:checked')].map(input=>input.value);
+  const modulos=[...document.querySelectorAll('input[name="moduloPerfilPermissao"]:checked')].filter(input=>!input.disabled).map(input=>input.value);
   const dados={nome,descricao:document.getElementById('perfilPermissaoDescricao').value,modulos};
   if(perfilPermissaoEditando!==null)dados.id=perfilPermissaoEditando;
   const r=await apiPOST('/api/perfis-permissao',dados);
@@ -6615,7 +6728,7 @@ async function renderSiteStats(){
 async function renderSiteClientes(){
   const c=document.getElementById('content');
   c.innerHTML=`<h1 class="page-title">Clientes Cadastrados no Site</h1><p class="page-sub">Todos os clientes que fizeram cadastro no site - integrado com banco</p>
-  <div class="card"><div class="card-header"><div class="card-title">Filtros</div><div style="display:flex;gap:8px"><input id="filtroClienteData" type="date" class="btn btn-secondary"><input id="filtroClienteBusca" placeholder="Buscar nome/telefone" style="padding:8px;border:1px solid var(--border);border-radius:6px"><button class="btn btn-primary" onclick="carregarClientesSite()">Filtrar</button></div></div><div id="tabelaClientesSite"><p class="page-sub">Carregando...</p></div></div>`;
+  <div class="card"><div class="card-header"><div class="card-title">Filtros</div><div style="display:flex;gap:8px"><input id="filtroClienteData" type="date" class="btn btn-secondary"><input id="filtroClienteBusca" data-sem-mascara placeholder="Buscar nome/telefone" style="padding:8px;border:1px solid var(--border);border-radius:6px"><button class="btn btn-primary" onclick="carregarClientesSite()">Filtrar</button></div></div><div id="tabelaClientesSite"><p class="page-sub">Carregando...</p></div></div>`;
   lucide.createIcons();
   await carregarClientesSite();
 }
@@ -7225,7 +7338,7 @@ $("formFunc").addEventListener("submit", function(e){
      (guarda ou comSenha abaixo) e pelo gravarCadastroLocal. */
   var _vg = validarGravacaoCadastro('funcionarios', {nome:$("local_fNome").value, cpf:$("fCpf").value, id:_editandoFuncId||null});
   if(!_vg.ok){ toast(_vg.motivo); try{ if(!String($("local_fNome").value||'').trim()) $("local_fNome").focus(); else $("fCpf").focus(); }catch(err){} return; }
-  var _dadosForm = {id:_editandoFuncId||null, nome:$("local_fNome").value.trim(), cargo:$("fCargo").value.trim(), salario:+$("fSalario").value||0, cpf:$("fCpf").value.trim(), pis:$("fPis").value.trim(), titulo:$("fTitulo").value.trim(), adm:$("fAdm").value, dep:+$("fDep").value||0, vt:+$("fVt").value||0, va:+$("fVa").value||0, saude:+$("fSaude").value||0, banco:$("fBanco").value.trim(), foto:_fotoCrachaForm||''};
+  var _dadosForm = {id:_editandoFuncId||null, nome:$("local_fNome").value.trim(), cargo:$("fCargo").value.trim(), salario:numeroBR($("fSalario").value)||0, cpf:$("fCpf").value.trim(), pis:$("fPis").value.trim(), titulo:$("fTitulo").value.trim(), adm:$("fAdm").value, dep:+$("fDep").value||0, vt:numeroBR($("fVt").value)||0, va:numeroBR($("fVa").value)||0, saude:numeroBR($("fSaude").value)||0, banco:$("fBanco").value.trim(), foto:_fotoCrachaForm||''};
   var _gravarForm = function(){
     var _senha = _senhaAutorizada||'';
     _senhaAutorizada = '';
@@ -8019,6 +8132,17 @@ function carregarLocal(){
 
 /* ============ v7: validação de CPF / documento ============ */
 function soDigitos(s){ return String(s==null?"":s).replace(/\D/g,''); }
+/* v12: converte número em formato brasileiro ("1.500,00") para Number —
+   os campos de moeda/decimal são type="text" (type="number" bloqueava a
+   vírgula no teclado) e a normalização acontece ao salvar. */
+function numeroBR(v){
+  if(typeof v==='number') return v;
+  var s=String(v==null?'':v).trim();
+  if(!s) return 0;
+  s=s.replace(/\./g,'').replace(',','.');
+  var n=Number(s);
+  return Number.isFinite(n)?n:0;
+}
 function validarCPF(cpf){
   var d = soDigitos(cpf);
   if(!d) return {ok:false, motivo:'CPF é obrigatório — informe o CPF do funcionário.'};
@@ -8093,7 +8217,7 @@ function perguntarPerfilAcesso(f){
    (com senha + auditoria, pelas regras da v6) e listados a partir dele. */
 function listarFuncionariosLocal(){
   return state.funcionarios.map(function(f){
-    return {id:f.id, matricula:f.matricula||('LOCAL-'+f.id), nome:f.nome, foto:f.foto||'', cpf:f.cpf||'', pis:f.pis||'', titulo:f.titulo||'', cargo:f.cargo||'', unidade_id:1, unidade_nome:'Matriz', role:f.role||'operador', nivel_permissao:f.nivel||1, salario:f.salario||0, status:'ATIVO', jornada_diaria:8};
+    return {id:f.id, matricula:f.matricula||('LOCAL-'+f.id), nome:f.nome, foto:f.foto||'', cpf:f.cpf||'', pis:f.pis||'', titulo:f.titulo||'', cargo:f.cargo||'', unidade_id:(+f.unidade_id||1), unidade_nome:((+f.unidade_id||1)===2?'Filial':'Matriz'), role:f.role||'operador', nivel_permissao:f.nivel||1, salario:f.salario||0, status:'ATIVO', jornada_diaria:f.jornada_diaria||8};
   });
 }
 /* v8: mapeadores locais para as listas do dashboard — sem eles, com o
@@ -8145,6 +8269,15 @@ function validarGravacaoCadastro(colecao, dados){
     var alvoEdicao = (dados.id || dados.matricula) ? localizarFuncionarioParaEdicao(dados) : null;
     var dup = state.funcionarios.find(function(f){ return soDigitos(f.cpf||'')===v.digitos && !(alvoEdicao && f.id===alvoEdicao.id) && f.id!==dados.id && !(f._srvId && f._srvId===dados.id) && !(dados.matricula && f.matricula===dados.matricula); });
     if(dup) return {ok:false, motivo:'CPF já cadastrado para '+dup.nome+' — não foi gravado.'};
+    /* v12: matrícula obrigatória e única (mesmo padrão do CPF duplicado).
+       Só valida quando o chamador informa a matrícula — o formulário local
+       (folha) não tem campo de matrícula e usa o id LOCAL. */
+    if(dados && Object.prototype.hasOwnProperty.call(dados,'matricula')){
+      var mat = String(dados.matricula||'').trim();
+      if(!mat) return {ok:false, motivo:'Matrícula é obrigatória — informe a matrícula do funcionário.'};
+      var dupMat = state.funcionarios.find(function(f){ return String(f.matricula||'').trim()===mat && f.id!==dados.id && !(f._srvId && f._srvId===dados.id); });
+      if(dupMat) return {ok:false, motivo:'Matrícula já cadastrada para '+dupMat.nome+' — não foi gravado.'};
+    }
   }
   if(colecao==='clientes' && dados.doc){
     var vc = validarDocumentoPessoa(dados.doc);
@@ -8200,7 +8333,7 @@ function gravarCadastroLocal(colecao, dados, opts){
          servidor atualizar o registro certo em vez de inserir outro. */
       var idEhLocal = !!(dados.id && state.funcionarios.some(function(x){ return x.id===dados.id; }));
       var ex = localizarFuncionarioParaEdicao(dados);
-      var nf = {nome:dados.nome||'', cargo:dados.cargo||'', salario:+dados.salario||0, cpf:dados.cpf||'', pis:dados.pis||'', titulo:dados.titulo||'', adm:dados.adm||'', dep:+dados.dep||0, vt:+dados.vt||0, va:+dados.va||0, saude:+dados.saude||0, banco:dados.banco||'', foto:dados.foto||'', matricula:dados.matricula||'', role:dados.role||'operador', nivel:+(dados.nivel_permissao||dados.nivel)||1};
+      var nf = {nome:dados.nome||'', cargo:dados.cargo||'', salario:numeroBR(dados.salario)||0, cpf:dados.cpf||'', pis:dados.pis||'', titulo:dados.titulo||'', adm:dados.adm||'', dep:+dados.dep||0, vt:numeroBR(dados.vt)||0, va:numeroBR(dados.va)||0, saude:numeroBR(dados.saude)||0, banco:dados.banco||'', foto:dados.foto||'', matricula:dados.matricula||'', role:dados.role||'operador', nivel:+(dados.nivel_permissao||dados.nivel)||1, jornada_diaria:numeroBR(dados.jornada_diaria)||8, unidade_id:+dados.unidade_id||1};
       if(ex){ Object.assign(ex, nf); if(dados.id && !idEhLocal) ex._srvId = dados.id; } else { var novo = Object.assign({id:++seq.func, faltas:0, extras:0, _srvId:(dados.id && !idEhLocal) ? dados.id : null}, nf); state.funcionarios.push(novo); ex = novo; }
       renderAll();
       if(!dados.id){ if(dados._criarPerfil) criarPerfilAcesso(ex); else if(!dados._perfilPerguntado) perguntarPerfilAcesso(ex); }
@@ -8212,7 +8345,7 @@ function gravarCadastroLocal(colecao, dados, opts){
          _srvId para a próxima edição atualizar em vez de duplicar. */
       if(srvLigado()){
         try{
-          var r = await apiPOST('/api/funcionarios/salvar', {id:ex._srvId||null, matricula:dados.matricula||('LOCAL-'+ex.id), nome:ex.nome, cpf:ex.cpf, cargo:ex.cargo, salario:ex.salario, unidade_id:1, role:ex.role||'operador', nivel_permissao:ex.nivel||1, jornada_diaria:8, senha:dados.senha||'', pis:ex.pis||'', titulo:ex.titulo||'', foto_cracha:ex.foto||'', senha_usuario:senhaSrv, __qrValidado:qrValidado});
+          var r = await apiPOST('/api/funcionarios/salvar', {id:ex._srvId||null, matricula:dados.matricula||('LOCAL-'+ex.id), nome:ex.nome, cpf:ex.cpf, cargo:ex.cargo, salario:ex.salario, unidade_id:ex.unidade_id||1, role:ex.role||'operador', nivel_permissao:ex.nivel||1, jornada_diaria:ex.jornada_diaria||8, senha:dados.senha||'', pis:ex.pis||'', titulo:ex.titulo||'', data_admissao:ex.adm||null, dep:ex.dep||0, vt:ex.vt||0, va:ex.va||0, saude:ex.saude||0, banco:ex.banco||'', foto_cracha:ex.foto||'', senha_usuario:senhaSrv, __qrValidado:qrValidado});
           if(r && r.id){ ex._srvId = r.id; try{ persistirLocal(); }catch(e){} }
           if(r && r.erro){
             if(r.offline || /offline/i.test(String(r.erro||''))) toast('Servidor fora do ar — salvo no banco local.');
@@ -9235,7 +9368,7 @@ function criarDock(){
   d.id = 'meetingDock';
   d.innerHTML = '<div class="dock-head" id="dockHead"><span class="dot"></span><b>Meeting</b><span class="dock-count" id="dockOnlineCount">0 online</span><span class="dock-toggle" id="dockToggle">—</span></div>'
     + '<div class="dock-body" id="dockBody"><div id="dockUsers"></div>'
-    + '<div class="dock-chat" id="dockChat" style="display:none"><div id="dockChatTitle" style="font-weight:700;font-size:13px;margin-bottom:6px"></div><div id="dockChatMsgs" class="dock-chat-msgs"></div><div class="dock-chat-input"><input id="dockChatInput" placeholder="Mensagem..." /><button id="dockChatSend" type="button">Enviar</button></div></div></div>';
+    + '<div class="dock-chat" id="dockChat" style="display:none"><div id="dockChatTitle" style="font-weight:700;font-size:13px;margin-bottom:6px"></div><div id="dockChatMsgs" class="dock-chat-msgs"></div><div class="dock-chat-input"><input id="dockChatInput" data-sem-mascara placeholder="Mensagem..." /><button id="dockChatSend" type="button">Enviar</button></div></div></div>';
   document.body.appendChild(d);
   document.getElementById('dockHead').addEventListener('click', function(ev){
     if(ev.target && ev.target.id==='dockChatSend') return;
