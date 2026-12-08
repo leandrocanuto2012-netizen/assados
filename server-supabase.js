@@ -1903,8 +1903,10 @@ async function adminPorSenha(req){
   return null;
 }
 
-// Baixa de estoque de uma lista de itens. Não baixa nada se algum
-// item não tiver estoque suficiente. O estoque usa a coluna qty e
+// Baixa de estoque de uma lista de itens, SOMENTE na unidade da venda.
+// Regra aprovada em 2026-12-08: a filial só vende o que tem no próprio
+// estoque — nunca cai para a matriz. Não baixa nada se algum item não
+// tiver estoque suficiente na unidade. O estoque usa a coluna qty e
 // registrarMovimento recebe a linha do estoque (não o produto).
 function baixarEstoqueItens(itens, unidadeId, motivo){
   const u = Number(unidadeId||1);
@@ -1912,20 +1914,31 @@ function baixarEstoqueItens(itens, unidadeId, motivo){
   for (const it of (itens||[])){
     const n = normItem(it);
     if (!n.produto_id || n.qty <= 0) continue;
-    const est = (DB.estoque||[]).find(e => e && String(e.produto_id)===String(n.produto_id) && Number(e.unidade_id)===u)
-      || (DB.estoque||[]).find(e => e && String(e.produto_id)===String(n.produto_id) && Number(e.unidade_id)===1);
-    if (!est || (est.qty||0) < n.qty) faltas.push({ produto_id: n.produto_id, pedido: n.qty, disponivel: est ? (est.qty||0) : 0 });
+    const est = (DB.estoque||[]).find(e => e && String(e.produto_id)===String(n.produto_id) && Number(e.unidade_id)===u);
+    if (!est || (est.qty||0) < n.qty) faltas.push({ produto_id: n.produto_id, nome: n.nome || ((DB.produtos||[]).find(p => String(p.id)===String(n.produto_id))||{}).nome || '', pedido: n.qty, disponivel: est ? (est.qty||0) : 0 });
   }
   if (faltas.length) return { ok: false, faltas };
   for (const it of (itens||[])){
     const n = normItem(it);
     if (!n.produto_id || n.qty <= 0) continue;
-    const est = (DB.estoque||[]).find(e => e && String(e.produto_id)===String(n.produto_id) && Number(e.unidade_id)===u)
-      || (DB.estoque||[]).find(e => e && String(e.produto_id)===String(n.produto_id) && Number(e.unidade_id)===1);
+    const est = (DB.estoque||[]).find(e => e && String(e.produto_id)===String(n.produto_id) && Number(e.unidade_id)===u);
     if (est){ const antes = Number(est.qty||0); est.qty = Math.max(0, antes - n.qty); registrarMovimento('SAIDA', est, antes - est.qty, motivo||'venda'); }
   }
   return { ok: true };
 }
+// Mensagem de erro da baixa de estoque: cita a unidade e, quando o
+// produto não existe nela, diz que não há estoque nesta unidade.
+function erroFaltaEstoque(baixa, unidadeId){
+  const un = nomeUnidade(unidadeId) || ('unidade ' + unidadeId);
+  return 'Sem estoque suficiente na ' + un + ': ' + baixa.faltas.map(f => 'produto ' + (f.nome || f.produto_id) + ' (pede ' + f.pedido + ', tem ' + f.disponivel + (f.disponivel === 0 ? ' — sem estoque nesta unidade' : '') + ')').join('; ');
+}
+// Devolução: volta o estoque para a unidade de origem da venda. O
+// fallback para a matriz (unidade 1) fica SÓ aqui e só vale para vendas
+// antigas — antes da regra "filial só vende o próprio estoque", a
+// filial podia consumir estoque da matriz, e nesses casos a devolução
+// volta para onde o estoque foi de fato retirado. Venda nova da filial
+// só existe se a linha da filial existir, então o fallback nunca
+// dispara para ela.
 function devolverEstoqueItens(itens, unidadeId, motivo){
   const u = Number(unidadeId||1);
   for (const it of (itens||[])){
@@ -1999,7 +2012,7 @@ function executarPedidoFinanceiro(pedido, caixa, autenticador){
 
 function efetivarVendaPedido(pedido, caixa, meio, resp, u){
   const baixa = baixarEstoqueItens(pedido.itens, u, 'venda pedido ' + pedido.codigo);
-  if (!baixa.ok) return { sucesso: false, erro: 'Sem estoque suficiente: ' + baixa.faltas.map(f => 'produto ' + f.produto_id + ' (pede ' + f.pedido + ', tem ' + f.disponivel + ')').join('; ') };
+  if (!baixa.ok) return { sucesso: false, erro: erroFaltaEstoque(baixa, u) };
   const venda = { id: nextId('vendas'), unidade_id: u, cliente: pedido.cliente_nome || 'balcao', itens: pedido.itens, total: pedido.total, forma_pagamento: pedido.forma_pagamento, meio_pagamento: meio, responsavel: resp, data: agora(), status: 'CONCLUIDA', origem: pedido.origem || 'pdv', pedido_id: pedido.id, comanda_id: pedido.comanda_id || null, desconto: 0, taxa_entrega: 0 };
   DB.vendas.push(venda);
   if (pedido.comanda_id){ const c = (DB.comandas||[]).find(x => x && Number(x.id)===Number(pedido.comanda_id)); if (c) c.status = 'FECHADA'; }
@@ -3486,7 +3499,7 @@ function registrarVendaPedidoSite(pedido){
   const tesouraria = (DB.tesouraria || []).find(t => t.status === 'aberta' && t.data === hoje() && Number(t.unidade_id) === unidadeId);
   if (!caixa || !tesouraria) return { sucesso: false, erro: 'Abra a tesouraria e o caixa da unidade antes de marcar o pedido como entregue.' };
   const baixa = baixarEstoqueItens(pedido.itens || [], unidadeId, 'venda site #' + pedido.id);
-  if (!baixa.ok) return { sucesso: false, erro: 'Estoque insuficiente: ' + baixa.faltas.map(f => 'produto ' + f.produto_id + ' (pede ' + f.pedido + ', tem ' + f.disponivel + ')').join('; ') };
+  if (!baixa.ok) return { sucesso: false, erro: erroFaltaEstoque(baixa, unidadeId) };
   DB.vendas = DB.vendas || [];
   const total = Number(pedido.total || 0);
   const venda = { id: nextId('vendas'), unidade_id: unidadeId, data: agora(), cliente_id: pedido.cliente_id, cliente_nome: pedido.cliente_nome, forma_pagamento: pedido.forma_pagamento || 'A_COMBINAR', origem: 'site', total, itens: (pedido.itens || []).map(i => ({ product_id: i.produto_id, nome: i.nome, qty: i.quantidade, preco: i.preco_unitario, total: i.total })), status: 'CONCLUIDA', operador_matricula: 'SITE', pedido_site_id: pedido.id, tipo_entrega: pedido.tipo_entrega, origem_pedido: pedido.origem || 'site' };
