@@ -4480,9 +4480,16 @@ async function renderConfiguracoes(){
           ${remoto?`<button class="btn btn-secondary" onclick="copiarAcessoRemoto()">Copiar link/ID</button>`:''}
         </div>
         <p style="font-size:12px;color:var(--muted);margin-top:8px">O botão abre a sessão remota configurada. Sem ferramenta externa instalada, não há como abrir o acesso — o ERP só guarda o link/ID e abre ele.</p>
+        <div style="border-top:1px solid var(--border);margin-top:12px;padding-top:12px">
+          <div class="card-title" style="font-size:15px"><i data-lucide="phone-call"></i> Chamadas de suporte</div>
+          <p style="font-size:13px;color:var(--muted)">Crie uma chamada para a pessoa do suporte; depois clique na chamada para abrir a sessão remota (AnyDesk).</p>
+          <div class="form-actions"><button class="btn btn-primary" onclick="criarChamadaSuporte()"><i data-lucide="phone-outgoing"></i> Criar chamada de suporte</button></div>
+          <div id="listaChamadasSuporte" style="margin-top:8px"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando chamadas...</p></div></div>
+        </div>
       </div>
     </div>`;
   lucide.createIcons();
+  carregarChamadasSuporte();
 }
 async function salvarDadosAdmin(){
   const dados = {...userPayload(),
@@ -4557,6 +4564,74 @@ async function copiarAcessoRemoto(){
   if(!url) return;
   try{ await navigator.clipboard.writeText(url); toast('Link/ID copiado.'); }
   catch(e){ prompt('Copie o link/ID do acesso remoto:', url); }
+}
+/* Chamadas de suporte remoto (AnyDesk): o ERP cria a chamada para
+   a pessoa do suporte; clicar na chamada abre a sessão remota com
+   o endereço configurado (esquema oficial anydesk:<id>). O ERP não
+   embute a sessão no navegador — o AnyDesk precisa estar instalado
+   no computador, e a outra ponta precisa aceitar (ou ter senha de
+   acesso autônomo). Sem endereço configurado, o clique abre o
+   cadastro dele, em vez de falhar em silêncio. */
+let _chamadasSuporte = [];
+async function carregarChamadasSuporte(){
+  const box = document.getElementById('listaChamadasSuporte');
+  if(!box) return;
+  const r = await apiGET('/api/suporte/chamadas');
+  if(r.erro){ box.innerHTML = `<p style="color:var(--danger);font-size:13px">${escaparHtmlIntegracao(r.erro)}</p>`; return; }
+  _chamadasSuporte = r.chamadas || [];
+  if(!_chamadasSuporte.length){ box.innerHTML = '<div class="empty-state"><i data-lucide="phone-call"></i><p>Nenhuma chamada de suporte ainda.</p></div>'; lucide.createIcons(); return; }
+  box.innerHTML = _chamadasSuporte.map(c=>{
+    const status = String(c.status||'aberta');
+    const badge = status==='encerrada' ? 'danger' : (status==='em_atendimento' ? 'ok' : 'warn');
+    const rotulo = status==='encerrada' ? 'Encerrada' : (status==='em_atendimento' ? 'Em atendimento' : 'Aberta');
+    return `<div class="card" style="padding:10px 12px;margin-bottom:8px">
+      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center">
+        <div><b>Chamada #${Number(c.id)}</b> <span class="badge ${badge}">${rotulo}</span>
+        <div style="font-size:12px;color:var(--muted)">${escaparHtmlIntegracao(c.solicitante_nome||c.solicitante_matricula||'')} · ${escaparHtmlIntegracao(c.telefone||'')} · criada em ${c.criado_em?new Date(c.criado_em).toLocaleString('pt-BR'):''}</div>
+        ${c.endereco_anydesk?`<div style="font-size:12px">AnyDesk: <span style="word-break:break-all">${escaparHtmlIntegracao(c.endereco_anydesk)}</span></div>`:''}
+        ${c.atendido_por?`<div style="font-size:12px;color:var(--muted)">Atendida por: ${escaparHtmlIntegracao(c.atendido_por)}</div>`:''}
+        ${c.encerrada_em?`<div style="font-size:12px;color:var(--muted)">Encerrada em ${new Date(c.encerrada_em).toLocaleString('pt-BR')}${c.encerrada_por?` por ${escaparHtmlIntegracao(c.encerrada_por)}`:''}</div>`:''}</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          ${status!=='encerrada'?`<button class="btn btn-sm btn-primary" onclick="abrirChamadaSuporte(${Number(c.id)})"><i data-lucide="monitor-up"></i> Abrir sessão</button>`:''}
+          ${status!=='encerrada'?`<button class="btn btn-sm btn-secondary" onclick="encerrarChamadaSuporte(${Number(c.id)})">Encerrar</button>`:''}
+        </div>
+      </div></div>`;
+  }).join('');
+  lucide.createIcons();
+}
+async function criarChamadaSuporte(){
+  const r = await apiPOST('/api/suporte/chamadas', {...userPayload()});
+  if(r.sucesso){ toast('Chamada de suporte #' + r.chamada.id + ' criada. Clique nela para abrir a sessão remota.'); carregarChamadasSuporte(); }
+  else toast(r.erro||'Erro ao criar a chamada.','error');
+}
+async function abrirChamadaSuporte(id){
+  const c = (_chamadasSuporte||[]).find(x=>Number(x.id)===Number(id));
+  const endereco = String((c && c.endereco_anydesk) || (window._acessoRemotoUrl || '')).trim();
+  if(!endereco){ toast('Endereço do acesso remoto não configurado — cadastre o link ou ID do AnyDesk.','error'); modalAcessoRemoto(''); return; }
+  // Abrir a sessão é o atendimento: marca a chamada como em atendimento.
+  try{ await apiPOST('/api/suporte/chamadas/' + Number(id) + '/atender', {...userPayload()}); }catch(e){}
+  abrirSessaoAnyDesk(endereco);
+  carregarChamadasSuporte();
+}
+function abrirSessaoAnyDesk(endereco){
+  const valor = String(endereco||'').trim();
+  if(/^https?:\/\//i.test(valor)){ window.open(valor, '_blank', 'noopener'); return; }
+  let uri = valor;
+  if(!/^anydesk(-[a-z0-9]+)?:/i.test(valor)){
+    // ID do AnyDesk (ex.: 123 456 789) ou alias (ex.: loja@assados):
+    // esquema oficial anydesk:<id-ou-alias>.
+    uri = /^[0-9][0-9\s-]*$/.test(valor) ? 'anydesk:' + valor.replace(/[\s-]/g,'') : 'anydesk:' + valor;
+  }
+  const a = document.createElement('a');
+  a.href = uri; a.rel = 'noopener';
+  document.body.appendChild(a); a.click(); a.remove();
+  toast('Abrindo o AnyDesk... se nada abrir, verifique se o AnyDesk está instalado neste computador.');
+}
+async function encerrarChamadaSuporte(id){
+  if(!confirm('Encerrar esta chamada de suporte?')) return;
+  const r = await apiPOST('/api/suporte/chamadas/' + Number(id) + '/encerrar', {...userPayload()});
+  if(r.sucesso){ toast('Chamada encerrada.'); carregarChamadasSuporte(); }
+  else toast(r.erro||'Erro ao encerrar.','error');
 }
 // ===== CONTAS =====
 async function renderContas(){

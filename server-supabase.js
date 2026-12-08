@@ -214,7 +214,7 @@ app.use(permissoes.middlewareApi({
 
 // ===== STORE - Supabase (se configurado) ou arquivo local =====
 let DB = {};
-const TABELAS = ['unidades','funcionarios','produtos','clientes','fidelidade','fornecedores','caixas','tesouraria','vendas','comandas','contas','notas_fiscais','autorizacoes','ponto','ferias','holerites','documentos_rh','remessas','patrimonio','imoveis','eventos','fichas_tecnicas','ordens_servico','estoque','mov_estoque','pdv_emergencial','log_bloqueio','log_caixa','mov_caixa','logistica','frota','checklists_exec','site_clientes','site_pedidos','site_acessos','bot_config','bot_regras','ia_pedidos','receitas','acertos','abonos','transferencias','bot_log','login_security','support_tickets','backup_settings','backup_runs','almoxarifado','endomarketing','treinamentos','avaliacoes_treinamento','agenda','post_its','integracoes_personalizadas','perfis_permissao','atendimento_conversas','atendimento_mensagens','atendimento_registros','atendimento_historico','bot_instancias','solicitacoes_senha','alertas_seguranca','produto_aprovacoes','ordens_transporte','ordens_producao','site_eventos','avaliacoes_produto','cte_emissoes','cargos','crm_contatos','devolucoes','bank_statement','gestao_lancamentos_contabeis','boletos','crm_atividades','crm_atividade_eventos','relatorios_diarios','pedidos_financeiro','banco_api_config','usuario_painel_prefs','sessoes','configuracoes_sistema'];
+const TABELAS = ['unidades','funcionarios','produtos','clientes','fidelidade','fornecedores','caixas','tesouraria','vendas','comandas','contas','notas_fiscais','autorizacoes','ponto','ferias','holerites','documentos_rh','remessas','patrimonio','imoveis','eventos','fichas_tecnicas','ordens_servico','estoque','mov_estoque','pdv_emergencial','log_bloqueio','log_caixa','mov_caixa','logistica','frota','checklists_exec','site_clientes','site_pedidos','site_acessos','bot_config','bot_regras','ia_pedidos','receitas','acertos','abonos','transferencias','bot_log','login_security','support_tickets','backup_settings','backup_runs','almoxarifado','endomarketing','treinamentos','avaliacoes_treinamento','agenda','post_its','integracoes_personalizadas','perfis_permissao','atendimento_conversas','atendimento_mensagens','atendimento_registros','atendimento_historico','bot_instancias','solicitacoes_senha','alertas_seguranca','produto_aprovacoes','ordens_transporte','ordens_producao','site_eventos','avaliacoes_produto','cte_emissoes','cargos','crm_contatos','devolucoes','bank_statement','gestao_lancamentos_contabeis','boletos','crm_atividades','crm_atividade_eventos','relatorios_diarios','pedidos_financeiro','banco_api_config','usuario_painel_prefs','sessoes','configuracoes_sistema','chamadas_suporte'];
 let STATUS_BANCO = { tipo: USAR_SUPABASE ? 'supabase' : 'local', conectado: !USAR_SUPABASE, tabelas_com_erro: [] };
 let backupTimer = null;
 
@@ -4575,6 +4575,60 @@ app.post('/api/admin/designar', (req, res) => {
   alvo.role = 'admin'; alvo.nivel_permissao = 6; alvo.atualizado_em = agora();
   saveDB();
   res.json({ sucesso: true, mensagem: (alvo.nome || alvo.matricula) + ' agora é administrador (perfil admin, nível 6).' });
+});
+
+// ===== CHAMADAS DE SUPORTE REMOTO (AnyDesk) =====
+// O ERP cria a chamada para a pessoa do suporte; clicar na chamada
+// abre a sessão remota com o endereço AnyDesk configurado. A chamada
+// fica registrada no servidor (tabela chamadas_suporte) com status
+// aberta → em_atendimento → encerrada. O ERP não embute a sessão no
+// navegador e não avisa a pessoa do suporte sozinho: o cliente
+// AnyDesk precisa estar instalado e a outra ponta precisa aceitar
+// (ou ter senha de acesso autônomo configurada no AnyDesk).
+app.get('/api/suporte/chamadas', (req, res) => {
+  if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador vê as chamadas de suporte.' });
+  res.json({ sucesso: true, chamadas: (DB.chamadas_suporte || []).slice().reverse().slice(0, 50) });
+});
+app.post('/api/suporte/chamadas', (req, res) => {
+  if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador cria chamadas de suporte.' });
+  const admin = (DB.funcionarios || []).find(f => String(f.id) === String(req.usuario && req.usuario.id));
+  const chamada = {
+    id: nextId('chamadas_suporte'),
+    solicitante_matricula: (req.usuario && req.usuario.matricula) || (req.body && req.body.matricula) || '',
+    solicitante_nome: (req.usuario && (req.usuario.nome || req.usuario.matricula)) || '',
+    telefone: (admin && admin.telefone) || (req.body && req.body.telefone) || '',
+    status: 'aberta',
+    endereco_anydesk: configSistema('acesso_remoto_url') || '',
+    criado_em: agora(),
+    atendido_por: null,
+    encerrada_em: null,
+    encerrada_por: null
+  };
+  DB.chamadas_suporte = DB.chamadas_suporte || [];
+  DB.chamadas_suporte.push(chamada);
+  saveDB();
+  res.json({ sucesso: true, chamada });
+});
+app.post('/api/suporte/chamadas/:id/atender', (req, res) => {
+  if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador atende chamadas de suporte.' });
+  const c = (DB.chamadas_suporte || []).find(x => String(x.id) === String(req.params.id));
+  if (!c) return res.status(404).json({ sucesso: false, erro: 'Chamada não encontrada.' });
+  if (c.status === 'encerrada') return res.status(400).json({ sucesso: false, erro: 'Chamada já encerrada.' });
+  c.status = 'em_atendimento';
+  c.atendido_por = (req.usuario && (req.usuario.nome || req.usuario.matricula)) || c.atendido_por || null;
+  saveDB();
+  res.json({ sucesso: true, chamada: c });
+});
+app.post('/api/suporte/chamadas/:id/encerrar', (req, res) => {
+  if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador encerra chamadas de suporte.' });
+  const c = (DB.chamadas_suporte || []).find(x => String(x.id) === String(req.params.id));
+  if (!c) return res.status(404).json({ sucesso: false, erro: 'Chamada não encontrada.' });
+  if (c.status === 'encerrada') return res.status(400).json({ sucesso: false, erro: 'Chamada já encerrada.' });
+  c.status = 'encerrada';
+  c.encerrada_em = agora();
+  c.encerrada_por = (req.usuario && (req.usuario.nome || req.usuario.matricula)) || null;
+  saveDB();
+  res.json({ sucesso: true, chamada: c });
 });
 
 // ===== HEALTH CHECK =====
