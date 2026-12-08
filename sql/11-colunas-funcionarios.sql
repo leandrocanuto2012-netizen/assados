@@ -1,17 +1,16 @@
 -- sql-11-colunas-funcionarios.sql
 -- Assados Nobre ERP - correcao do cadastro de funcionarios (2026-12-07)
 --
--- A tabela public.funcionarios tinha so 15 colunas. O servidor
--- (server-supabase.js, whitelist COLUNAS_FUNCIONARIO, v13) grava cpf,
--- salario_base, role, nivel_permissao, jornada_diaria, data_admissao etc.
--- em toda criacao/edicao. Como o upsert manda a tabela inteira, uma unica
--- coluna desconhecida rejeitava a gravacao inteira em silencio (a API ja
--- tinha devolvido sucesso) e os funcionarios so existiam na lista local
--- do app - por isso o login de LOCAL-3/LOCAL-4 falhava, o Perfil nascia
--- "sem-acesso" e os salarios apareciam R$ 0,00.
--- Estas 17 colunas alinham a tabela ao sql-01-estrutura-completa.sql.
--- Aplicar no SQL Editor do projeto "assassados" no Supabase.
--- Depois: salvar os funcionarios de teste de novo no app e testar o login.
+-- CORRECAO (2026-12-07 22:43): a primeira versao deste arquivo dizia que a
+-- tabela tinha so 15 colunas e que faltavam 17. Estava errado: a contagem
+-- veio de uma leitura incompleta do resultado. A tabela tem 124 colunas e
+-- TODAS as 17 ja existiam. Este ALTER nao adiciona nada (IF NOT EXISTS) e
+-- fica aqui so como registro/garantia. A causa real da falha ao gravar era
+-- outra: o log do Render mostrou "null value in column deve_trocar_senha
+-- violates not-null constraint" - um registro em memoria chegava com
+-- deve_trocar_senha null e o upsert, que manda a tabela inteira, rejeitava
+-- tudo em silencio (a API ja tinha devolvido sucesso). O conserto esta no
+-- servidor (normalizarFuncionariosParaUpsert + limite da fila de save, v14).
 
 alter table public.funcionarios
   add column if not exists role text not null default 'operador',

@@ -230,25 +230,58 @@ function saveDB() {
   processarFilaSave();
 }
 
+// Chave de conflito do upsert por tabela: quase todas usam id; login_security
+// não tem coluna id (a chave dela é matricula) e o upsert com onConflict 'id'
+// falhava sempre nela.
+const CHAVE_CONFLITO = { login_security: 'matricula' };
+// v14: normaliza funcionarios antes do upsert. O log do Render (2026-12-07)
+// mostrou "null value in column deve_trocar_senha violates not-null constraint":
+// algum registro em memória chegava com deve_trocar_senha null e, como o upsert
+// manda a tabela inteira, 1 nulo derrubava a gravação de todos. O default false
+// só vale quando a coluna é omitida; null explícito é rejeitado. Aqui nulo vira
+// false e salario nulo é omitido (a coluna é NOT NULL DEFAULT 0).
+function normalizarFuncionariosParaUpsert(linhas) {
+  return linhas.map(r => {
+    if (!r || typeof r !== 'object') return r;
+    const c = { ...r };
+    c.deve_trocar_senha = !!c.deve_trocar_senha;
+    if (c.salario == null) delete c.salario;
+    return c;
+  });
+}
+
 async function processarFilaSave() {
   if (salvando) return;
   salvando = true;
   try {
-    while (tabelasSujas.size > 0) {
+    // v14: limite de tentativas. Antes, se 1 tabela falhasse sempre, a fila
+    // entrava em loop infinito (o break só acontecia se TODAS as tabelas do
+    // lote falhassem, e o lote inclui tabelas vazias que nunca falham): o erro
+    // se repetia sem parar e salvando ficava true, descartando os saves
+    // seguintes. Agora desiste após 3 tentativas; o próximo saveDB() marca
+    // tudo sujo de novo e tenta outra vez.
+    let tentativas = 0;
+    while (tabelasSujas.size > 0 && tentativas < 3) {
+      tentativas++;
       const lote = [...tabelasSujas];
       tabelasSujas.clear();
       const falhas = [];
       for (const tabela of lote) {
-        const dados = DB[tabela] || [];
+        let dados = DB[tabela] || [];
         if (!dados.length) continue;
-        const { error } = await supabase.from(tabela).upsert(dados, { onConflict: 'id' });
+        if (tabela === 'funcionarios') dados = normalizarFuncionariosParaUpsert(dados);
+        const { error } = await supabase.from(tabela).upsert(dados, { onConflict: CHAVE_CONFLITO[tabela] || 'id' });
         if (error) { console.error(`Erro ao salvar ${tabela}:`, error.message); falhas.push(tabela); }
       }
       if (DB.controle_sistema) {
         const { error } = await supabase.from('controle_sistema').upsert(DB.controle_sistema, { onConflict: 'id' });
         if (error) console.error('Erro ao salvar controle_sistema:', error.message);
       }
-      if (falhas.length === lote.length) break;
+      if (!falhas.length) break;
+      if (tentativas >= 3) {
+        console.error('Desistindo de salvar após 3 tentativas; tabelas travadas (tentadas de novo no próximo save):', falhas.join(', '));
+        break;
+      }
       falhas.forEach(t => tabelasSujas.add(t));
     }
   } finally {
@@ -1898,14 +1931,17 @@ app.get('/api/fornecedores', (req, res) => res.json({ fornecedores: DB.fornecedo
 app.post('/api/fornecedores/salvar', (req, res) => { DB.fornecedores.push({ id: nextId('fornecedores'), ...req.body, status: 'ATIVO' }); saveDB(); res.json({ sucesso: true }); });
 
 // ===== FUNCIONÁRIOS =====
-// v13: só colunas que existem em public.funcionarios (sql-01) entram no
-// registro. O painel envia campos que não existem na tabela (senha,
-// senha_usuario, __qrValidado, foto_cracha, pis, titulo) e o upsert do
-// Supabase rejeita a tabela inteira quando qualquer linha traz coluna
-// desconhecida — por isso nada persistia e os LOCAL-3/LOCAL-4 viviam só
-// na memória do processo Render. A senha inicial vira senha_hash (scrypt)
-// aqui; a senha em texto puro nunca é gravada. Não há política de tamanho
-// na criação: a senha escolhida pelo usuário (ex.: "teste") é aceita.
+// v13: só colunas que existem em public.funcionarios entram no registro.
+// O painel envia campos que não existem na tabela (senha, senha_usuario,
+// __qrValidado, foto_cracha, pis, titulo) e eles são descartados aqui.
+// A senha inicial vira senha_hash (scrypt); a senha em texto puro nunca é
+// gravada. Não há política de tamanho na criação: a senha escolhida pelo
+// usuário (ex.: "teste") é aceita.
+// v14 (correção do log do Render, 2026-12-07): a gravação falhava com
+// "null value in column deve_trocar_senha violates not-null constraint" —
+// algum registro em memória trazia deve_trocar_senha null e o upsert, que
+// manda a tabela inteira, rejeitava tudo. A normalização está em
+// normalizarFuncionariosParaUpsert (antes do upsert, em processarFilaSave).
 const COLUNAS_FUNCIONARIO = new Set(['matricula', 'nome', 'cargo', 'unidade_id', 'unidade_tipo', 'role', 'ultimas_senhas', 'status', 'nivel_permissao', 'salario_base', 'jornada_diaria', 'data_admissao', 'email', 'telefone', 'cpf', 'horas_extras', 'adicional_noturno', 'vr', 'va', 'combustivel', 'passagens', 'ultimo_aceite_lgpd', 'proximo_vencimento_lgpd']);
 function sanitizarFuncionario(body) {
   const campos = {};
