@@ -26,9 +26,9 @@ const MODULOS_POR_ROLE = {
   vendedor: ['pdv-usuario', 'caixa', 'vendas', 'comandas', 'clientes', 'pedidos-site', 'atendimento'],
   atendente: ['pdv-usuario', 'caixa', 'vendas', 'comandas', 'clientes', 'pedidos-site', 'atendimento'],
   financeiro: ['contas', 'tesouraria', 'fluxo-caixa', 'conciliacao', 'boletos', 'notas-fiscais', 'vendas'],
-  rh: ['funcionarios', 'ponto', 'ferias', 'holerites', 'rescisao', 'documentos-rh', 'checklists'],
+  rh: ['funcionarios', 'cargos', 'ponto', 'ferias', 'holerites', 'rescisao', 'documentos-rh', 'checklists'],
   supervisor: ['caixa', 'vendas', 'comandas', 'clientes', 'produtos', 'fornecedores', 'compras', 'devolucoes', 'estoque', 'ponto', 'checklists', 'logistica', 'chamados'],
-  gerente: ['caixa', 'pdv-emergencial', 'configuracao-pdv', 'produtos', 'clientes', 'fornecedores', 'funcionarios', 'unidades', 'patrimonio', 'imoveis', 'fichas-tecnicas', 'ordens-servico', 'producao', 'vendas', 'comandas', 'pedidos-site', 'atendimento', 'eventos', 'estoque', 'compras', 'devolucoes', 'contas', 'tesouraria', 'notas-fiscais', 'boletos', 'ifood', 'integracoes', 'metas', 'autorizacoes', 'ponto', 'ferias', 'holerites', 'rescisao', 'documentos-rh', 'logistica', 'checklists', 'chamados', 'protocolo-entregas', 'bot-config', 'gerente', 'ia-vendas', 'meta-ia', 'site-pedidos', 'site-clientes', 'site-stats', 'auditoria']
+  gerente: ['caixa', 'pdv-emergencial', 'configuracao-pdv', 'produtos', 'clientes', 'fornecedores', 'funcionarios', 'cargos', 'unidades', 'patrimonio', 'imoveis', 'fichas-tecnicas', 'ordens-servico', 'producao', 'vendas', 'comandas', 'pedidos-site', 'atendimento', 'eventos', 'estoque', 'compras', 'devolucoes', 'contas', 'tesouraria', 'notas-fiscais', 'boletos', 'ifood', 'integracoes', 'metas', 'autorizacoes', 'ponto', 'ferias', 'holerites', 'rescisao', 'documentos-rh', 'logistica', 'checklists', 'chamados', 'protocolo-entregas', 'bot-config', 'gerente', 'ia-vendas', 'meta-ia', 'site-pedidos', 'site-clientes', 'site-stats', 'auditoria']
 };
 
 const NIVEIS_ROLE = { operador: 1, producao: 2, 'produção': 2, caixa: 3, vendedor: 3, atendente: 3, supervisor: 4, financeiro: 4, rh: 4, gerente: 5 };
@@ -77,7 +77,12 @@ function modulosDoUsuario(usuario, perfis) {
   if (ehAdminTotal(usuario)) return null;
   const role = String(usuario.role || '').trim();
   const roleLower = role.toLowerCase();
-  const personalizado = (perfis || []).find(p => String(p.id) === role && p.ativo !== false);
+  // Perfil personalizado é identificado pelo NOME (o campo `role` do funcionário
+  // guarda o nome do perfil). A comparação antiga usava `String(p.id) === role`
+  // (id numérico x nome), que nunca casava e fazia o perfil ser ignorado.
+  // Registros antigos que tiveram o id numérico gravado como `role` precisam
+  // ser regravados uma vez no cadastro do funcionário, escolhendo o perfil.
+  const personalizado = (perfis || []).find(p => String(p.nome || '').trim().toLowerCase() === roleLower && p.ativo !== false);
   let modulos;
   if (personalizado) {
     modulos = normalizarModulos(personalizado.modulos).filter(m => m !== 'permissoes');
@@ -158,6 +163,7 @@ const POLITICA = {
   'fidelidade': { ler: 'clientes', escrever: ['clientes', 'caixa', 'pdv-usuario'] },
   'fornecedores': { ler: null, escrever: 'fornecedores' },
   'funcionarios': { ler: 'funcionarios', escrever: 'funcionarios' },
+  'cargos': { ler: 'cargos', escrever: 'admin' },
   'patrimonio': { ler: 'patrimonio', escrever: 'patrimonio' },
   'imoveis': { ler: 'imoveis', escrever: 'imoveis' },
   'fichas-tecnicas': { ler: 'fichas-tecnicas', escrever: 'fichas-tecnicas' },

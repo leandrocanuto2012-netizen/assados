@@ -484,6 +484,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
         <div class="menu-item" data-view="crm" onclick="showView('crm')"><i data-lucide="phone-call"></i> CRM / Contatos</div>
         <div class="menu-item" data-view="fornecedores" onclick="showView('fornecedores')"><i data-lucide="truck"></i> Fornecedores</div>
         <div class="menu-item" data-view="funcionarios" onclick="showView('funcionarios')"><i data-lucide="user-cog"></i> Funcionários</div>
+        <div class="menu-item" data-view="cargos" onclick="showView('cargos')"><i data-lucide="briefcase"></i> Cargos e Salários</div>
         <div class="menu-item" data-view="unidades" onclick="showView('unidades')"><i data-lucide="building-2"></i> Unidades (Matriz/Filial)</div>
         <div class="menu-item" data-view="permissoes" onclick="showView('permissoes')"><i data-lucide="shield-check"></i> Permissões de Acesso</div>
         <div class="menu-item" data-view="patrimonio" onclick="showView('patrimonio')"><i data-lucide="armchair"></i> Patrimônio</div>
@@ -1640,7 +1641,7 @@ function showView(view){
     calculadora: renderCalculadora, agenda: renderAgenda, 'post-its': renderPostIts,
     'pdv-usuario': renderPdvUsuario, 'ponto-usuario': renderPontoUsuario, 'consultas-usuario': renderConsultasUsuario,
     'pdv-emergencial': renderPdvEmergencial, produtos: renderProdutos, clientes: renderClientes,
-    fornecedores: renderFornecedores, funcionarios: renderFuncionarios, patrimonio: renderPatrimonio, unidades: renderUnidades, permissoes: renderPermissoes,
+    fornecedores: renderFornecedores, funcionarios: renderFuncionarios, cargos: renderCargos, patrimonio: renderPatrimonio, unidades: renderUnidades, permissoes: renderPermissoes,
     imoveis: renderImoveis, 'fichas-tecnicas': renderFichasTecnicas, 'ordens-servico': renderOrdensServico,
     producao: renderProducao, vendas: renderVendas, comandas: renderComandas,
     'pedidos-site': renderPedidosSite, atendimento: renderAtendimento, 'site-stats': renderSiteStats, 'site-clientes': renderSiteClientes, 'site-pedidos': renderSitePedidos, eventos: renderEventos, estoque: renderEstoque, compras: renderCompras, devolucoes: renderDevolucoes, 'fluxo-caixa': renderFluxoCaixa, conciliacao: renderConciliacao, auditoria: renderAuditoria,
@@ -1675,7 +1676,12 @@ function perfilPersonalizadoDoUsuario(){
   if(!currentUser) return null; /* v6: sem sessão (uso local do arquivo) não há restrição — o dono usa tudo */
   const role=String(currentUser?.role||'').trim(),r=role.toLowerCase();
   if(['admin','adm','administrador','administrador geral'].includes(r)||Number(currentUser?.nivel_permissao||0)>=6) return null;
-  const personalizado=(window._perfisPermissao||[]).find(p=>String(p.id)===role && p.ativo!==false);
+  // Perfil personalizado é identificado pelo NOME (o campo `role` do funcionário
+  // guarda o nome do perfil). A comparação antiga usava `String(p.id) === role`
+  // (id numérico x nome), que nunca casava e fazia o perfil ser ignorado.
+  // Registros antigos que tiveram o id numérico gravado como `role` precisam
+  // ser regravados uma vez no cadastro do funcionário, escolhendo o perfil.
+  const personalizado=(window._perfisPermissao||[]).find(p=>String(p.nome||'').trim().toLowerCase()===r && p.ativo!==false);
   if(personalizado) return {...personalizado, modulos:(personalizado.modulos||[]).filter(modulo=>modulo!=='permissoes')};
   const comuns=['dashboard','agenda','post-its','calculadora','meeting'];
   const especiais={
@@ -1686,9 +1692,9 @@ function perfilPersonalizadoDoUsuario(){
     vendedor:['pdv-usuario','caixa','vendas','comandas','clientes','pedidos-site','atendimento'],
     atendente:['pdv-usuario','caixa','vendas','comandas','clientes','pedidos-site','atendimento'],
     financeiro:['contas','tesouraria','fluxo-caixa','conciliacao','boletos','notas-fiscais','vendas'],
-    rh:['funcionarios','ponto','ferias','holerites','rescisao','documentos-rh','checklists'],
+    rh:['funcionarios','cargos','ponto','ferias','holerites','rescisao','documentos-rh','checklists'],
     supervisor:['caixa','vendas','comandas','clientes','produtos','fornecedores','compras','devolucoes','estoque','ponto','checklists','logistica','chamados'],
-    gerente:['caixa','pdv-emergencial','configuracao-pdv','produtos','clientes','fornecedores','funcionarios','unidades','patrimonio','imoveis','fichas-tecnicas','ordens-servico','producao','vendas','comandas','pedidos-site','eventos','estoque','compras','devolucoes','contas','tesouraria','notas-fiscais','boletos','ifood','integracoes','metas','autorizacoes','ponto','ferias','holerites','rescisao','documentos-rh','logistica','checklists','chamados','protocolo-entregas','bot-config','gerente','ia-vendas','meta-ia',,'gestao-sap','gestao-juridico','gestao-edras','rh-folha','planejamento','pdv','financeiro','tesouraria-bancos','notas','comandas-mesas','matriz','pedidos','clientes-crm','estoque-wms','producao-controle','frota','meeting','auditoria']
+    gerente:['caixa','pdv-emergencial','configuracao-pdv','produtos','clientes','fornecedores','funcionarios','cargos','unidades','patrimonio','imoveis','fichas-tecnicas','ordens-servico','producao','vendas','comandas','pedidos-site','eventos','estoque','compras','devolucoes','contas','tesouraria','notas-fiscais','boletos','ifood','integracoes','metas','autorizacoes','ponto','ferias','holerites','rescisao','documentos-rh','logistica','checklists','chamados','protocolo-entregas','bot-config','gerente','ia-vendas','meta-ia',,'gestao-sap','gestao-juridico','gestao-edras','rh-folha','planejamento','pdv','financeiro','tesouraria-bancos','notas','comandas-mesas','matriz','pedidos','clientes-crm','estoque-wms','producao-controle','frota','meeting','auditoria']
   };
   const nivelInformado=Number(currentUser?.nivel_permissao||0);
   const niveis={operador:1,producao:2,'produção':2,caixa:3,vendedor:3,atendente:3,supervisor:4,financeiro:4,rh:4,gerente:5};
@@ -1698,7 +1704,7 @@ function perfilPersonalizadoDoUsuario(){
     2:['fichas-tecnicas','ordens-servico','producao','estoque'],
     3:['caixa','vendas','comandas','clientes','pedidos-site','atendimento','eventos'],
     4:['produtos','fornecedores','compras','devolucoes','metas','ponto','checklists','logistica','chamados','protocolo-entregas','gerente'],
-    5:['caixa','pdv-emergencial','configuracao-pdv','produtos','clientes','fornecedores','funcionarios','unidades','patrimonio','imoveis','fichas-tecnicas','ordens-servico','producao','vendas','comandas','pedidos-site','eventos','estoque','compras','devolucoes','contas','tesouraria','notas-fiscais','boletos','ifood','integracoes','metas','autorizacoes','ponto','ferias','holerites','rescisao','documentos-rh','logistica','checklists','chamados','protocolo-entregas','bot-config','gerente','ia-vendas','meta-ia',,'gestao-sap','gestao-juridico','gestao-edras','rh-folha','planejamento','pdv','financeiro','tesouraria-bancos','notas','comandas-mesas','matriz','pedidos','clientes-crm','estoque-wms','producao-controle','frota','meeting','auditoria']
+    5:['caixa','pdv-emergencial','configuracao-pdv','produtos','clientes','fornecedores','funcionarios','cargos','unidades','patrimonio','imoveis','fichas-tecnicas','ordens-servico','producao','vendas','comandas','pedidos-site','eventos','estoque','compras','devolucoes','contas','tesouraria','notas-fiscais','boletos','ifood','integracoes','metas','autorizacoes','ponto','ferias','holerites','rescisao','documentos-rh','logistica','checklists','chamados','protocolo-entregas','bot-config','gerente','ia-vendas','meta-ia',,'gestao-sap','gestao-juridico','gestao-edras','rh-folha','planejamento','pdv','financeiro','tesouraria-bancos','notas','comandas-mesas','matriz','pedidos','clientes-crm','estoque-wms','producao-controle','frota','meeting','auditoria']
   };
   const modulos=especiais[r]||porNivel[nivel]||[];
   return {id:'nivel-'+nivel,nome:r?r.charAt(0).toUpperCase()+r.slice(1):['','Apenas Ponto','Produção','Vendas','Supervisor','Gerente'][nivel],modulos:[...new Set([...comuns,...modulos])],padrao:true};
@@ -3375,7 +3381,7 @@ async function modalFuncionario(funcionario={}){
         <div class="form-group"><label>Matrícula *</label><input id="fuMat" placeholder="SV-2026-0006"></div>
         <div class="form-group"><label>Nome *</label><input id="fuNome"></div>
         <div class="form-group"><label>CPF *</label><input id="fuCpf" placeholder="000.000.000-00"></div>
-        <div class="form-group"><label>Cargo</label><input id="fuCargo" placeholder="Atendente, Produtor, Entregador..."></div>
+        <div class="form-group"><label>Cargo</label><select id="fuCargo" onchange="aoEscolherCargoFuncionario()"><option value="">— Sem cargo definido —</option></select></div>
         <div class="form-group"><label>Unidade</label><select id="fuUnid"><option value="1">Matriz</option><option value="2">Filial</option></select></div>
         <div class="form-group"><label>Perfil</label><select id="fuRole"><option>operador</option><option>caixa</option><option>vendedor</option><option>atendente</option><option>gerente</option><option>admin</option><option>financeiro</option><option>rh</option></select></div>
         <div class="form-group"><label>Jornada diária (hrs)</label><input id="fuJornada" type="number" step="0.5" value="8"></div>
@@ -3389,6 +3395,8 @@ async function modalFuncionario(funcionario={}){
       <div class="form-actions"><button class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Cancelar</button>
       <button class="btn btn-primary" onclick="salvarFuncionario(${funcionario.id??'null'})"><i data-lucide="save"></i> Salvar</button></div></div></div>`;
   preencherFormulario({fuMat:funcionario.matricula,fuNome:funcionario.nome,fuCpf:funcionario.cpf,fuPis:funcionario.pis||'',fuTitulo:funcionario.titulo||'',fuCargo:funcionario.cargo,fuUnid:funcionario.unidade_id||1,fuRole:funcionario.role||'operador',fuJornada:funcionario.jornada_diaria||8,fuSal:funcionario.salario||1500,fuSenha:''});
+  /* Cargos cadastrados: o campo Cargo vira lista e herda perfil/nível do cargo. */
+  carregarCargosFuncionario(funcionario.cargo);
   /* v11: foto do crachá + prévia do crachá com QR (atualiza ao digitar). */
   window._fotoCrachaModal = funcionario.foto||funcionario.foto_cracha||'';
   if(window._fotoCrachaModal){ var _pv = document.getElementById('fuFotoPrev'); if(_pv){ _pv.src = window._fotoCrachaModal; _pv.style.display=''; } }
@@ -3406,7 +3414,7 @@ async function modalFuncionario(funcionario={}){
   if(resposta.perfis){
     window._perfisPermissao=resposta.perfis;
     const seletor=document.getElementById('fuRole');
-    resposta.perfis.forEach(perfil=>{if(![...seletor.options].some(opcao=>opcao.value===perfil.id))seletor.add(new Option(perfil.nome,perfil.id));});
+    resposta.perfis.forEach(perfil=>{if(![...seletor.options].some(opcao=>opcao.value===perfil.nome))seletor.add(new Option(perfil.nome,perfil.nome));});
     seletor.value=funcionario.role||'operador';
   }
   lucide.createIcons();
@@ -3430,7 +3438,7 @@ async function salvarFuncionario(id){
     matricula:document.getElementById('fuMat').value, nome:document.getElementById('fuNome').value,
     cpf:document.getElementById('fuCpf').value, cargo:document.getElementById('fuCargo').value,
     unidade_id:document.getElementById('fuUnid').value, role:document.getElementById('fuRole').value,
-    nivel_permissao: (()=>{const role=document.getElementById('fuRole').value;const custom=(window._perfisPermissao||[]).some(p=>String(p.id)===String(role));const levels={operador:1,producao:2,'produção':2,caixa:3,vendedor:3,atendente:3,supervisor:4,financeiro:4,rh:4,gerente:5,admin:6};return custom?0:(levels[String(role).toLowerCase()]||1);})(),
+    nivel_permissao: (()=>{const role=document.getElementById('fuRole').value;const custom=(window._perfisPermissao||[]).some(p=>String(p.nome||'').trim().toLowerCase()===String(role).trim().toLowerCase());if(custom) return 0;const cargoSel=(window._cargos||[]).find(c=>String(c.nome)===String(document.getElementById('fuCargo').value));if(cargoSel&&String(cargoSel.role||'').toLowerCase()===String(role).toLowerCase())return Math.min(6,Math.max(1,Number(cargoSel.nivel_permissao)||1));const levels={operador:1,producao:2,'produção':2,caixa:3,vendedor:3,atendente:3,supervisor:4,financeiro:4,rh:4,gerente:5,admin:6};return (levels[String(role).toLowerCase()]||1);})(),
     jornada_diaria:document.getElementById('fuJornada').value,
     senha:document.getElementById('fuSenha').value, salario:document.getElementById('fuSal').value,
     pis:document.getElementById('fuPis').value, titulo:document.getElementById('fuTitulo').value, foto:window._fotoCrachaModal||''};
@@ -3488,6 +3496,91 @@ async function excluirFuncionario(id){
     });
     if(ok){ toast('Funcionário excluído.'); try{ renderFuncionarios(); }catch(e){} }
   }catch(e){ toast('Não foi possível excluir o funcionário: '+((e&&e.message)||e), 'error'); }
+}
+// ===== CARGOS E SALÁRIOS =====
+async function renderCargos(){
+  const c = document.getElementById('content');
+  c.innerHTML = `<h1 class="page-title">Cargos e Salários</h1><p class="page-sub">Cadastre os cargos da empresa com salário-base, perfil e nível de permissão padrão. Ao escolher o cargo no cadastro do funcionário, o perfil, o nível e o salário são herdados do cargo.</p>
+    <div class="card"><button class="btn btn-primary" onclick="modalCargo()"><i data-lucide="plus"></i> Novo Cargo</button></div>
+    <div class="card" id="cargosTabela"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
+  lucide.createIcons();
+  if(!conexaoServidorLigada()){
+    document.getElementById('cargosTabela').innerHTML = '<div class="empty-state"><i data-lucide="wifi-off"></i><p>Cadastro de cargos precisa do servidor ligado.</p></div>';
+    lucide.createIcons();
+    return;
+  }
+  const r = await apiGET('/api/cargos');
+  if(r.erro){ document.getElementById('cargosTabela').innerHTML = '<div class="empty-state"><i data-lucide="circle-alert"></i><p>'+escaparHtmlIntegracao(r.erro)+'</p></div>'; lucide.createIcons(); return; }
+  const lista = r.cargos || [];
+  window._cargos = lista;
+  document.getElementById('cargosTabela').innerHTML = tabelaSimples(lista, [
+    {chave:'nome',titulo:'Cargo'},
+    {chave:'salario_base',titulo:'Salário-base',render:d=>fmt(d.salario_base)},
+    {chave:'role',titulo:'Perfil padrão',render:d=>`<span class="badge info">${escaparHtmlIntegracao(d.role||'-')}</span>`},
+    {chave:'nivel_permissao',titulo:'Nível',render:d=>{const nv=NIVEIS_PERMISSAO.find(n=>n.id===Number(d.nivel_permissao))||NIVEIS_PERMISSAO[0];return `<span class="badge" style="background:${nv.cor}22;color:${nv.cor}">${nv.id} — ${nv.nome}</span>`;}},
+    {chave:'descricao',titulo:'Descrição'},
+    {chave:'ativo',titulo:'Status',render:d=>`<span class="badge ${d.ativo===false?'danger':'ok'}">${d.ativo===false?'Inativo':'Ativo'}</span>`}
+  ], d=>`<button class="btn btn-sm btn-secondary" title="Editar" onclick="modalCargo(${d.id})"><i data-lucide="pencil"></i></button> <button class="btn btn-sm btn-danger" title="Excluir cargo" onclick="excluirCargo(${d.id})"><i data-lucide="trash-2"></i></button>`);
+  lucide.createIcons();
+}
+function modalCargo(id){
+  const cargo = id ? ((window._cargos||[]).find(c=>c.id==id) || {}) : {};
+  const rolesPadrao=['operador','caixa','vendedor','atendente','producao','supervisor','financeiro','rh','gerente','admin'];
+  const rolesPerfis=(window._perfisPermissao||[]).map(p=>p.nome).filter(n=>n && !rolesPadrao.includes(String(n).toLowerCase()));
+  const roles=[...rolesPadrao, ...rolesPerfis];
+  if(cargo.role && !roles.some(r=>String(r).toLowerCase()===String(cargo.role).toLowerCase())) roles.push(cargo.role);
+  document.getElementById('modalContainer').innerHTML = `<div class="modal-overlay" onclick="if(event.target===this)this.remove()">
+    <div class="modal"><h3><i data-lucide="briefcase"></i> ${cargo.id?'Editar':'Novo'} Cargo</h3>
+      <div class="form-grid">
+        <div class="form-group"><label>Nome do cargo *</label><input id="cgNome" placeholder="Ex.: Atendente, Gerente, Caixa..."></div>
+        <div class="form-group"><label>Salário-base (R$)</label><input id="cgSalario" type="number" step="0.01" min="0" value="1500"></div>
+        <div class="form-group"><label>Perfil padrão</label><select id="cgRole">${roles.map(r=>`<option value="${r}">${r}</option>`).join('')}</select></div>
+        <div class="form-group"><label>Nível de permissão padrão</label><select id="cgNivel">${NIVEIS_PERMISSAO.map(n=>`<option value="${n.id}">${n.id} — ${n.nome}</option>`).join('')}</select></div>
+        <div class="form-group" style="grid-column:1/-1"><label>Descrição</label><input id="cgDescricao" maxlength="180" placeholder="Responsabilidades deste cargo"></div>
+        <div class="form-group"><label style="display:flex;align-items:center;gap:7px"><input type="checkbox" id="cgAtivo"> Ativo (aparece na lista de cargos do funcionário)</label></div>
+      </div>
+      <div class="form-actions"><button class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Cancelar</button>
+      <button class="btn btn-primary" onclick="salvarCargo(${cargo.id??'null'})"><i data-lucide="save"></i> Salvar</button></div></div></div>`;
+  preencherFormulario({cgNome:cargo.nome||'',cgSalario:(cargo.salario_base??1500),cgRole:cargo.role||'operador',cgNivel:cargo.nivel_permissao||1,cgDescricao:cargo.descricao||''});
+  document.getElementById('cgAtivo').checked = cargo.ativo!==false;
+  lucide.createIcons();
+}
+async function salvarCargo(id){
+  const nome=document.getElementById('cgNome').value.trim();
+  if(!nome){ toast('Informe o nome do cargo.','error'); return; }
+  const dados={...userPayload(), id:id||null, nome, salario_base:Number(document.getElementById('cgSalario').value)||0, role:document.getElementById('cgRole').value, nivel_permissao:Number(document.getElementById('cgNivel').value)||1, descricao:document.getElementById('cgDescricao').value, ativo:document.getElementById('cgAtivo').checked};
+  const r=await apiPOST('/api/cargos', dados);
+  if(r.sucesso){ toast('Cargo salvo!'); fecharModalSeguro(); renderCargos(); } else toast(r.erro||'Não foi possível salvar o cargo.','error');
+}
+async function excluirCargo(id){
+  const cargo=(window._cargos||[]).find(c=>c.id==id);
+  const nome=cargo?cargo.nome:('ID '+id);
+  if(!confirm('Excluir o cargo "'+nome+'"? Esta ação não pode ser desfeita.')) return;
+  const r=await apiDELETE('/api/cargos/'+encodeURIComponent(id));
+  if(r.sucesso){ toast('Cargo excluído.'); renderCargos(); } else toast(r.erro||'Não foi possível excluir o cargo.','error');
+}
+/* Lista de cargos no modal do funcionário: herda perfil, nível e salário. */
+async function carregarCargosFuncionario(cargoAtual){
+  const sel=document.getElementById('fuCargo'); if(!sel) return;
+  let lista=[];
+  try{ const r=await apiGET('/api/cargos'); lista=(r.cargos||[]).filter(c=>c.ativo!==false); }catch(e){ lista=[]; }
+  window._cargos=lista;
+  sel.innerHTML='';
+  sel.add(new Option('— Sem cargo definido —',''));
+  lista.forEach(c=>sel.add(new Option(c.nome+' — '+fmt(c.salario_base), c.nome)));
+  if(cargoAtual && ![...sel.options].some(o=>o.value===String(cargoAtual))) sel.add(new Option(String(cargoAtual)+' (não cadastrado)', String(cargoAtual)));
+  sel.value=cargoAtual||'';
+}
+function aoEscolherCargoFuncionario(){
+  const sel=document.getElementById('fuCargo'); if(!sel) return;
+  const cargo=(window._cargos||[]).find(c=>String(c.nome)===String(sel.value));
+  if(!cargo) return;
+  const roleSel=document.getElementById('fuRole'); if(!roleSel) return;
+  const roleCargo=String(cargo.role||'operador');
+  const opcao=[...roleSel.options].find(o=>String(o.value).toLowerCase()===roleCargo.toLowerCase());
+  if(opcao) roleSel.value=opcao.value; else { roleSel.add(new Option(roleCargo, roleCargo)); roleSel.value=roleCargo; }
+  const sal=document.getElementById('fuSal');
+  if(sal && cargo.salario_base!==undefined && cargo.salario_base!==null && cargo.salario_base!=='') sal.value=cargo.salario_base;
 }
 // ===== PATRIMONIO =====
 async function renderPatrimonio(){
@@ -5201,7 +5294,7 @@ const NIVEIS_PERMISSAO = [
 ];
 const MODULOS_PERMISSAO_UI = [
   ['dashboard','Visão geral'],['caixa','Caixa / PDV'],['pdv-emergencial','PDV emergencial'],['configuracao-pdv','Configuração do PDV'],
-  ['produtos','Produtos'],['clientes','Clientes'],['fornecedores','Fornecedores'],['funcionarios','Funcionários'],['unidades','Unidades'],['permissoes','Permissões'],
+  ['produtos','Produtos'],['clientes','Clientes'],['fornecedores','Fornecedores'],['funcionarios','Funcionários'],['cargos','Cargos e Salários'],['unidades','Unidades'],['permissoes','Permissões'],
   ['fichas-tecnicas','Fichas técnicas'],['ordens-servico','Ordens de serviço'],['producao','Produção'],['vendas','Vendas'],['comandas','Comandas'],['pedidos-site','Pedidos online'],
   ['eventos','Eventos'],['estoque','Estoque'],['compras','Compras'],['devolucoes','Devoluções'],['contas','Contas'],['tesouraria','Tesouraria'],['notas-fiscais','Notas fiscais'],
   ['boletos','Boletos'],['ifood','iFood'],['integracoes','Integrações'],['metas','Metas'],['autorizacoes','Autorizações'],['ponto','Ponto'],['ferias','Férias'],
