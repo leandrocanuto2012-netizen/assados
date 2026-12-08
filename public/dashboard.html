@@ -618,6 +618,8 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
         <div class="menu-item" data-view="ia-vendas" onclick="showView('ia-vendas')"><i data-lucide="sparkles"></i> IA de Vendas</div>
       </div>
     </div>
+    <!-- Acesso remoto (só ADM): item avulso logo abaixo de Inteligência Artificial, onde o usuário grifou — fora de grupo para nunca ficar escondido num grupo minimizado -->
+    <div class="menu-item" data-view="acesso-remoto" onclick="showView('acesso-remoto')"><i data-lucide="monitor-up"></i> Acesso remoto</div>
     <div class="sidebar-emblem">
       <div class="seal-title">LC Advisor Advisory</div>
       <div class="seal-marks"><span class="seal-mark">&#10022; Muse</span><span class="seal-dot">&middot;</span><span class="seal-mark">&infin; Meta</span></div>
@@ -1683,7 +1685,7 @@ function showView(view){
     producao: renderProducao, vendas: renderVendas, comandas: renderComandas,
     'pedidos-site': renderPedidosSite, atendimento: renderAtendimento, 'site-stats': renderSiteStats, 'site-clientes': renderSiteClientes, 'site-pedidos': renderSitePedidos, eventos: renderEventos, estoque: renderEstoque, compras: renderCompras, devolucoes: renderDevolucoes, 'fluxo-caixa': renderFluxoCaixa, conciliacao: renderConciliacao, auditoria: renderAuditoria,
     movimentos: renderMovimentos, remessas: renderRemessas, contas: renderContas,
-    tesouraria: renderTesouraria, 'caixas-adm': renderCaixasAdm, 'configuracoes': renderConfiguracoes, 'notas-fiscais': renderNotasFiscais, autorizacoes: renderAutorizacoes,
+    tesouraria: renderTesouraria, 'caixas-adm': renderCaixasAdm, 'configuracoes': renderConfiguracoes, 'acesso-remoto': renderAcessoRemoto, 'notas-fiscais': renderNotasFiscais, autorizacoes: renderAutorizacoes,
     ponto: renderPonto, ferias: renderFerias, holerites: renderHolerites, rescisao: renderRescisao,
     'documentos-rh': renderDocumentosRH, logistica: renderLogistica, checklists: renderChecklists, chamados: renderChamados, 'protocolo-entregas': renderProtocoloEntregas,
     'bot-config': renderBotConfig, gerente: renderGerente, 'ia-vendas': renderIAVendas,
@@ -1716,7 +1718,7 @@ function navegar(view){ showView(view); }
 /* v12: espelho de MODULOS_SO_ADM (permissoes.js) — módulos só do ADM.
    Quem não é administrador total nunca os recebe, nem por perfil
    personalizado nem pela matriz do papel/nível. */
-const MODULOS_SO_ADM_FRONT=['gerente','controle-matriz','matriz','gestao-sap','gestao-juridico','gestao-edras','rh-folha','planejamento','folha_pagamento','bot-config','bot-celular','ia-vendas','meta-ia','site-stats','site-eventos','site-clientes','site-pedidos','auditoria','auditoria-exclusoes','suporte_tecnico','backup','admin','folha','descontos-parceiros','caixas-adm','configuracoes'];
+const MODULOS_SO_ADM_FRONT=['gerente','controle-matriz','matriz','gestao-sap','gestao-juridico','gestao-edras','rh-folha','planejamento','folha_pagamento','bot-config','bot-celular','ia-vendas','meta-ia','site-stats','site-eventos','site-clientes','site-pedidos','auditoria','auditoria-exclusoes','suporte_tecnico','backup','admin','folha','descontos-parceiros','caixas-adm','configuracoes','acesso-remoto'];
 function perfilPersonalizadoDoUsuario(){
   if(!currentUser) return null; /* v6: sem sessão (uso local do arquivo) não há restrição — o dono usa tudo */
   const role=String(currentUser?.role||'').trim(),r=role.toLowerCase();
@@ -4423,6 +4425,12 @@ async function receberRemessa(codigo){ const a = prompt('Assinatura de quem rece
    Quem é o administrador (dados da pessoa), troca da senha do ADM e
    designação de outro administrador — mais a área de Ajuda com o
    telefone e o acesso remoto. Nenhuma senha aparece nesta tela. */
+/* Acesso remoto no menu lateral (só ADM): abre a tela de Configurações
+   direto na seção de Ajuda e suporte remoto (chamadas de suporte). */
+async function renderAcessoRemoto(){
+  await renderConfiguracoes();
+  document.getElementById('cfgAjudaBox')?.scrollIntoView({behavior:'smooth', block:'start'});
+}
 async function renderConfiguracoes(){
   const c = document.getElementById('content');
   c.innerHTML = `<h1 class="page-title">Configurações</h1><p class="page-sub">Dados do administrador, senha do ADM e ajuda — só o administrador vê esta tela.</p>
@@ -4471,7 +4479,7 @@ async function renderConfiguracoes(){
         <div class="form-grid"><div class="form-group" style="grid-column:1/-1"><label>Funcionário</label><select id="cfgDesignarFunc">${listaFuncs.map(f=>`<option value="${f.id}">${escaparHtmlIntegracao(f.nome||'')} — ${escaparHtmlIntegracao(f.matricula||'')} (${escaparHtmlIntegracao(f.cargo||f.role||'')})</option>`).join('') || '<option value="">Nenhum funcionário ativo disponível</option>'}</select></div></div>
         <div class="form-actions"><button class="btn btn-secondary" onclick="designarAdmin()"><i data-lucide="shield-check"></i> Tornar administrador</button></div>
       </div>
-      <div class="card"><div class="card-title"><i data-lucide="life-buoy"></i> Ajuda e suporte remoto</div>
+      <div class="card" id="cfgAjudaBox"><div class="card-title"><i data-lucide="life-buoy"></i> Ajuda e suporte remoto</div>
         <p class="card-sub" style="margin:8px 0">Telefone do administrador e acesso remoto para o suporte.</p>
         <p style="font-size:14px">Telefone do ADM: <b>${escaparHtmlIntegracao(a.telefone||'não cadastrado')}</b> ${a.telefone?`<a class="btn btn-sm btn-secondary" href="tel:${escaparHtmlIntegracao(String(a.telefone).replace(/[^0-9+]/g,''))}"><i data-lucide="phone"></i> Ligar</a>`:''}</p>
         <p style="font-size:13px;color:var(--muted)">Acesso remoto: ${remoto?`<b>configurado</b> <span style="word-break:break-all">${escaparHtmlIntegracao(remoto)}</span>`:'<b>não configurado</b> — o ERP não tem acesso remoto embutido; a sessão usa uma ferramenta externa (AnyDesk, TeamViewer ou similar).'}</p>
@@ -5992,7 +6000,7 @@ const MODULOS_PERMISSAO_UI = [
   ['pdv-usuario','PDV do usuário'],['ponto-usuario','Meu ponto'],['consultas-usuario','Minhas consultas'],['seguranca','Segurança / Pânico'],['transporte','Transporte'],['bot-celular','Bot — celular'],['site-eventos','Eventos do site'],['auditoria-exclusoes','Auditoria de exclusões'],['funcionarios_completo','Funcionários (completo)'],['site-config','Config. do site'],
   ['almoxarifado','Almoxarifado'],['endomarketing','Endomarketing'],['cursos','Cursos'],['crm','CRM'],['crm_leads','CRM — leads'],['fluxo-caixa','Fluxo de caixa'],['conciliacao','Conciliação'],['movimentos','Movimentos'],['remessas','Remessas'],['controle-matriz','Controle da matriz'],
   ['folha_pagamento','Folha de pagamento'],['folha','Folha'],['treinamentos_viagens','Treinamentos e viagens'],['suporte_tecnico','Suporte técnico'],['lgpd_aceite','LGPD — aceite'],['tesouraria_unidade','Tesouraria da unidade'],['meta-ia','Meta IA'],['site-stats','Estatísticas do site'],['site-clientes','Clientes do site'],['site-pedidos','Pedidos do site'],
-  ['backup','Backup'],['admin','Administração'],['descontos-parceiros','Descontos de parceiros'],['atendimento','Atendimento'],['patrimonio','Patrimônio'],['imoveis','Imóveis'],['caixas-adm','Caixas (ADM)'],['configuracoes','Configurações (ADM)']
+  ['backup','Backup'],['admin','Administração'],['descontos-parceiros','Descontos de parceiros'],['atendimento','Atendimento'],['patrimonio','Patrimônio'],['imoveis','Imóveis'],['caixas-adm','Caixas (ADM)'],['configuracoes','Configurações (ADM)'],['acesso-remoto','Acesso remoto (ADM)']
 ];
 async function renderUnidades(){
   const c = document.getElementById('content');
