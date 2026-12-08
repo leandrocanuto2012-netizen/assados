@@ -74,9 +74,10 @@
     mensagens diretas, mais um painel flutuante ("meetingzinho") sempre
     visível no canto inferior, com presença (online/trabalhando, tela
     aberta, hora de entrada) e conversa direta sem sair da tela.
-  - MENU: grupos começam minimizados na abertura; só o grupo da tela atual
-    fica expandido. Emblema "LC Advisor Advisory" + Muse + Meta no rodapé
-    do menu lateral, em azul-marinho e dourado.
+  - MENU: grupos começam minimizados na abertura e nenhum grupo abre
+    sozinho — só quando o usuário clica no cabeçalho do grupo. Emblema
+    "LC Advisor Advisory" + Muse + Meta no rodapé do menu lateral, em
+    azul-marinho e dourado.
   NOVO NA v5 (em relação à v4):
   - CORES das telas novas refeitas no padrão Assados (fundo creme #f7f5ef,
     azul-marinho #092d73, dourado #d4a72c, fonte Quicksand): nada de preto
@@ -195,6 +196,7 @@ aside.sidebar{position:fixed;top:56px;left:0;bottom:0;width:248px;background:var
 .menu-item:hover{background:var(--sidebar-hover);color:var(--text)}
 .menu-item.active{background:var(--accent-soft);color:var(--accent-dark);font-weight:700;border-right:3px solid var(--accent)}
 .menu-item svg{width:15px;height:15px}
+.muse-mark{font-style:normal;line-height:1;white-space:nowrap}
 main.content{margin-left:248px;margin-top:56px;padding:28px;flex:1;min-width:0}
 .srv-pill{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;border:1px solid #bbf7d0;background:#dcfce7;color:#15803d;font-weight:700;font-size:12px;cursor:pointer;white-space:nowrap;font-family:inherit}
 .srv-pill.off{background:#fee2e2;border-color:#fecaca;color:#b91c1c}
@@ -427,7 +429,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
     <button class="srv-pill" id="srvPill" type="button" onclick="showView('gerente')" title="Conexão com o servidor — clique para gerenciar">● Servidor ligado</button>
     <div class="top-icon" onclick="showView('dashboard')" title="Início"><i data-lucide="layout-grid"></i></div>
     <div class="top-icon" onclick="showView('controle-matriz')" title="Controle Matriz"><i data-lucide="key-round"></i></div>
-    <div class="top-icon" onclick="showView('ia-vendas')" title="IA de Vendas"><i data-lucide="sparkles"></i></div>
+    <div class="top-icon" onclick="showView('ia-vendas')" title="IA de Vendas"><span class="muse-mark" style="font-size:20px">&#10022; &infin;</span></div>
     <div class="top-icon" onclick="showView('gerente')" title="Alertas"><i data-lucide="bell"></i></div>
     <div class="user-avatar" onclick="fazerLogout()" title="Sair">AD</div>
   </header>
@@ -615,7 +617,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
       <div class="menu-items">
         <div class="menu-item" data-view="bot-config" onclick="showView('bot-config')"><i data-lucide="settings-2"></i> Config. do Bot</div>
         <div class="menu-item" data-view="gerente" onclick="showView('gerente')"><i data-lucide="monitor-smartphone"></i> Gerente Ambiente</div>
-        <div class="menu-item" data-view="ia-vendas" onclick="showView('ia-vendas')"><i data-lucide="sparkles"></i> IA de Vendas</div>
+        <div class="menu-item" data-view="ia-vendas" onclick="showView('ia-vendas')"><span class="muse-mark" style="font-size:15px">&#10022; &infin;</span> IA de Vendas</div>
       </div>
     </div>
     <!-- Acesso remoto (só ADM): item avulso logo abaixo de Inteligência Artificial, onde o usuário grifou — fora de grupo para nunca ficar escondido num grupo minimizado -->
@@ -5255,7 +5257,7 @@ async function renderIAVendas(){
       <div class="card" style="padding:0;overflow:hidden">
         <div style="background:linear-gradient(135deg,#7c3aed,#4f46e5);padding:12px 16px;display:flex;align-items:center;gap:10px">
           <div style="position:relative;width:32px;height:32px;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center;flex-shrink:0">
-            <i data-lucide="sparkles" style="color:#7c3aed;width:16px;height:16px"></i>
+            <span class="muse-mark" style="color:#7c3aed;font-size:16px">&#10022; &infin;</span>
             <span style="position:absolute;bottom:-2px;right:-2px;width:13px;height:13px;background:#1d9bf0;border-radius:50%;display:flex;align-items:center;justify-content:center;border:1.5px solid #fff">
               <svg width="7" height="7" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="4"><polyline points="20 6 9 17 4 12"/></svg>
             </span>
@@ -5558,7 +5560,7 @@ async function renderMetas(){
     </div>
     <div class="card" style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn btn-primary" onclick="modalMeta()"><i data-lucide="plus"></i> Nova Meta</button>
-      <button class="btn btn-secondary" style="background:linear-gradient(135deg,#7c3aed,#4f46e5);color:#fff;border:none" onclick="sugerirMetasIA()"><i data-lucide="sparkles"></i> Sugerir Metas com IA</button>
+      <button class="btn btn-secondary" style="background:linear-gradient(135deg,#7c3aed,#4f46e5);color:#fff;border:none" onclick="sugerirMetasIA()"><span class="muse-mark">&#10022; &infin;</span> Sugerir Metas com IA</button>
       <button class="btn btn-secondary" onclick="toast('Metas do mês copiadas!','info')"><i data-lucide="copy"></i> Copiar do Mês Anterior</button>
     </div>
     <div class="card" id="metasProgresso" style="margin-top:16px"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando metas...</p></div></div>`;
@@ -5621,14 +5623,14 @@ async function excluirMeta(id){ if(!confirm('Excluir esta meta?')) return; const
 let _metasIASugeridas = [];
 async function sugerirMetasIA(){
   const box = document.getElementById('modalContainer');
-  box.innerHTML = '<div class="modal-overlay"><div class="modal"><h3><i data-lucide="sparkles"></i> Metas sugeridas pela IA</h3><div class="empty-state"><i data-lucide="loader-2"></i><p>Analisando os últimos 3 meses...</p></div></div></div>';
+  box.innerHTML = '<div class="modal-overlay"><div class="modal"><h3><span class="muse-mark">&#10022; &infin;</span> Metas sugeridas pela IA</h3><div class="empty-state"><i data-lucide="loader-2"></i><p>Analisando os últimos 3 meses...</p></div></div></div>';
   lucide.createIcons();
   const r = await apiGET('/api/metas/ia-sugerir');
   if(r.erro){ box.innerHTML=''; toast(r.erro,'error'); return; }
   _metasIASugeridas = r.sugestoes || [];
   const tipoLabel = { vendas_total:'Vendas Totais (R$)', picoles_unidades:'Assados (unidades)', ticket_medio:'Ticket Médio (R$)', clientes_novos:'Novos Clientes' };
   const historico = (r.historico || []).map(h => `<div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted)"><span>${escaparHtmlIntegracao(h.mes)}</span><span>${fmt(h.total_vendas)} · ${h.picoles} assados · ${h.num_vendas} venda(s)</span></div>`).join('') || '<p style="font-size:12px;color:var(--muted)">Sem histórico de vendas nos últimos 3 meses — usando valores padrão.</p>';
-  box.innerHTML = `<div class="modal-overlay" onclick="if(event.target===this)this.remove()"><div class="modal"><h3><i data-lucide="sparkles"></i> Metas sugeridas pela IA</h3>
+  box.innerHTML = `<div class="modal-overlay" onclick="if(event.target===this)this.remove()"><div class="modal"><h3><span class="muse-mark">&#10022; &infin;</span> Metas sugeridas pela IA</h3>
     <p style="font-size:13px;color:var(--muted);margin-bottom:12px">Baseado nos últimos 3 meses, com crescimento projetado de 15%.</p>
     <div style="margin-bottom:16px">${historico}</div>
     ${metasSugeridasHtml(_metasIASugeridas, tipoLabel)}
@@ -5693,7 +5695,7 @@ function renderMetaIA(){
       <div id="iaChat" style="height:420px;overflow-y:auto;padding:20px;background:#f8fafc">
         <div style="display:flex;gap:10px;margin-bottom:14px">
           <div style="position:relative;width:36px;height:36px;border-radius:50%;background:linear-gradient(135deg,#7c3aed,#4f46e5);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:bold;flex-shrink:0">
-            <i data-lucide="sparkles" style="width:16px;height:16px"></i>
+            <span class="muse-mark" style="font-size:16px">&#10022; &infin;</span>
             <span style="position:absolute;bottom:-2px;right:-2px;width:12px;height:12px;background:#1d9bf0;border-radius:50%;display:flex;align-items:center;justify-content:center;border:1.5px solid #fff">
               <svg width="7" height="7" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="4"><polyline points="20 6 9 17 4 12"/></svg>
             </span>
@@ -5721,13 +5723,13 @@ async function enviarIA(){
   </div>`;
   input.value = ''; chat.scrollTop = chat.scrollHeight;
   // Typing indicator
-  chat.innerHTML += `<div id="iaTyping" style="display:flex;gap:10px;margin-bottom:14px"><div style="position:relative;width:36px;height:36px;border-radius:50%;background:linear-gradient(135deg,#7c3aed,#4f46e5);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:bold;flex-shrink:0"><i data-lucide="sparkles" style="width:16px;height:16px"></i><span style="position:absolute;bottom:-2px;right:-2px;width:12px;height:12px;background:#1d9bf0;border-radius:50%;display:flex;align-items:center;justify-content:center;border:1.5px solid #fff"><svg width="7" height="7" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="4"><polyline points="20 6 9 17 4 12"/></svg></span></div><div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:12px 16px;font-size:14px;color:#94a3b8">Analisando dados...</div></div>`;
+  chat.innerHTML += `<div id="iaTyping" style="display:flex;gap:10px;margin-bottom:14px"><div style="position:relative;width:36px;height:36px;border-radius:50%;background:linear-gradient(135deg,#7c3aed,#4f46e5);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:bold;flex-shrink:0"><span class="muse-mark" style="font-size:16px">&#10022; &infin;</span><span style="position:absolute;bottom:-2px;right:-2px;width:12px;height:12px;background:#1d9bf0;border-radius:50%;display:flex;align-items:center;justify-content:center;border:1.5px solid #fff"><svg width="7" height="7" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="4"><polyline points="20 6 9 17 4 12"/></svg></span></div><div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:12px 16px;font-size:14px;color:#94a3b8">Analisando dados...</div></div>`;
   chat.scrollTop = chat.scrollHeight;
   try {
     const r = await apiPOST('/api/meta-ia/chat', {...userPayload(), mensagem: msg});
     document.getElementById('iaTyping').remove();
     chat.innerHTML += `<div style="display:flex;gap:10px;margin-bottom:14px">
-      <div style="position:relative;width:36px;height:36px;border-radius:50%;background:linear-gradient(135deg,#7c3aed,#4f46e5);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:bold;flex-shrink:0"><i data-lucide="sparkles" style="width:16px;height:16px"></i><span style="position:absolute;bottom:-2px;right:-2px;width:12px;height:12px;background:#1d9bf0;border-radius:50%;display:flex;align-items:center;justify-content:center;border:1.5px solid #fff"><svg width="7" height="7" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="4"><polyline points="20 6 9 17 4 12"/></svg></span></div>
+      <div style="position:relative;width:36px;height:36px;border-radius:50%;background:linear-gradient(135deg,#7c3aed,#4f46e5);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:bold;flex-shrink:0"><span class="muse-mark" style="font-size:16px">&#10022; &infin;</span><span style="position:absolute;bottom:-2px;right:-2px;width:12px;height:12px;background:#1d9bf0;border-radius:50%;display:flex;align-items:center;justify-content:center;border:1.5px solid #fff"><svg width="7" height="7" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="4"><polyline points="20 6 9 17 4 12"/></svg></span></div>
       <div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px 12px 12px 4px;padding:12px 16px;max-width:85%;font-size:14px;line-height:1.7;white-space:pre-wrap">${r.resposta || 'Desculpe, não entendi. Tente perguntar sobre vendas, estoque ou metas.'}</div>
     </div>`;
   } catch(e) {
@@ -10219,15 +10221,11 @@ window.delPostit = delPostit; /* onclick gerado por renderPostits */
 (function(){
   var MODULOS = {"gestao-sap": ["gestao-sap", null], "gestao-juridico": ["gestao-juridico", null], "gestao-edras": ["gestao-edras", null], "meeting": ["meeting", null], "auditoria": ["auditoria", null], "rh-folha": ["rh", "folha"], "planejamento": ["planejamento", null], "pdv": ["pdv", null], "financeiro": ["financeiro", null], "tesouraria-bancos": ["tesouraria", null], "notas": ["notas", null], "comandas-mesas": ["comandas", null], "matriz": ["matriz", null], "pedidos": ["pedidos", null], "clientes-crm": ["clientes", null], "estoque-wms": ["estoque", null], "producao-controle": ["producao", null], "frota": ["frota", null]};
   var _showViewB = window.showView;
-  /* v6: grupos do menu começam minimizados na abertura; só o grupo da tela
-     atual fica expandido. O usuário expande o grupo que quiser clicar. */
+  /* v6: grupos do menu começam minimizados na abertura e NENHUM grupo abre
+     sozinho — nem o da tela atual. O grupo só abre quando o usuário clica
+     no cabeçalho dele (toggleGroup). */
   function expandirGrupoDaView(view){
-    try{
-      document.querySelectorAll('.menu-group').forEach(function(g){
-        var it = g.querySelector('.menu-item[data-view="'+view+'"]');
-        if(it) g.classList.remove('collapsed'); else g.classList.add('collapsed');
-      });
-    }catch(e){}
+    /* Intencionalmente vazio: a navegação nunca expande um grupo sozinha. */
   }
   try{ document.querySelectorAll('.menu-group').forEach(function(g){ g.classList.add('collapsed'); }); }catch(e){}
   /* v5: permissões por usuário nos módulos — só administrador e gerente
