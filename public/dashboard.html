@@ -1685,7 +1685,7 @@ function showView(view){
     fornecedores: renderFornecedores, funcionarios: renderFuncionarios, cargos: renderCargos, patrimonio: renderPatrimonio, unidades: renderUnidades, permissoes: renderPermissoes,
     imoveis: renderImoveis, 'fichas-tecnicas': renderFichasTecnicas, 'ordens-servico': renderOrdensServico,
     producao: renderProducao, vendas: renderVendas, comandas: renderComandas,
-    'pedidos-site': renderPedidosSite, atendimento: renderAtendimento, 'site-stats': renderSiteStats, 'site-clientes': renderSiteClientes, 'site-pedidos': renderSitePedidos, eventos: renderEventos, estoque: renderEstoque, compras: renderCompras, devolucoes: renderDevolucoes, 'fluxo-caixa': renderFluxoCaixa, conciliacao: renderConciliacao, auditoria: renderAuditoria,
+    'pedidos-site': renderPedidosSite, atendimento: renderAtendimento, 'site-stats': renderSiteStats, 'site-clientes': renderSiteClientes, 'site-pedidos': renderSitePedidos, eventos: renderEventos, estoque: renderEstoque, 'estoque-wms': renderEstoque, compras: renderCompras, devolucoes: renderDevolucoes, 'fluxo-caixa': renderFluxoCaixa, conciliacao: renderConciliacao, auditoria: renderAuditoria,
     movimentos: renderMovimentos, remessas: renderRemessas, contas: renderContas,
     tesouraria: renderTesouraria, 'caixas-adm': renderCaixasAdm, 'configuracoes': renderConfiguracoes, 'acesso-remoto': renderAcessoRemoto, 'notas-fiscais': renderNotasFiscais, autorizacoes: renderAutorizacoes,
     ponto: renderPonto, ferias: renderFerias, holerites: renderHolerites, rescisao: renderRescisao,
@@ -4332,16 +4332,43 @@ async function salvarEvento(id){
 }
 async function checklistEvento(id){ window.open('/api/checklists/imprimir/evento/'+id, '_blank'); }
 // ===== ESTOQUE =====
+// Visão total + por unidade, com dados do servidor: o servidor só devolve
+// o que o usuário pode ver — matriz/ADM vê o total e todas as unidades,
+// a filial vê só o estoque da própria unidade.
 async function renderEstoque(){
   const c = document.getElementById('content');
-  c.innerHTML = `<h1 class="page-title">Estoque</h1><p class="page-sub">Estoque por unidade com lotes e validade.</p>
+  c.innerHTML = `<h1 class="page-title">Estoque</h1><p class="page-sub">Estoque total e por unidade, com lotes e validade.</p>
     <div class="card" style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn btn-primary" onclick="modalMovEstoque('ENTRADA')"><i data-lucide="arrow-down-to-line"></i> Entrada</button>
       <button class="btn btn-secondary" onclick="modalMovEstoque('SAIDA')"><i data-lucide="arrow-up-from-line"></i> Saída</button></div>
+    <div class="card" id="estResumo"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>
+    <div class="card" id="estFiltro" style="display:none"></div>
     <div class="card" id="estTable"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
   lucide.createIcons();
   const r = await apiGET('/api/wms/estoque');
-  document.getElementById('estTable').innerHTML = tabelaSimples(r.estoque, [
+  window._estoqueUnidades = r.unidades || [];
+  window._estoqueLinhas = r.estoque || [];
+  const t = r.total || { itens: 0, qtd: 0, valor: 0 };
+  const pus = r.por_unidade || [];
+  let resumoHtml = '<div class="card-title">Estoque total — ' + fmt(t.valor) + ' em ' + t.itens + (t.itens === 1 ? ' item' : ' itens') + ' · ' + t.qtd + ' un.</div>';
+  if (pus.length > 1) {
+    resumoHtml += '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">' + pus.map(function(p){ return '<span class="badge">' + (p.unidade_nome || ('Unidade ' + p.unidade_id)) + ': ' + p.qtd + ' un. · ' + fmt(p.valor) + '</span>'; }).join('') + '</div>';
+  } else if (pus.length === 1) {
+    resumoHtml += '<p class="muted" style="margin-top:6px">Unidade: ' + (pus[0].unidade_nome || ('Unidade ' + pus[0].unidade_id)) + ' — você vê só o estoque da sua unidade.</p>';
+  }
+  document.getElementById('estResumo').innerHTML = resumoHtml;
+  const f = document.getElementById('estFiltro');
+  if ((window._estoqueUnidades || []).length > 1) {
+    f.style.display = '';
+    f.innerHTML = '<label for="estUnidFiltro" style="font-weight:600">Ver estoque de:</label> <select id="estUnidFiltro" style="max-width:260px"><option value="">Todas as unidades (total)</option>' + window._estoqueUnidades.map(function(u){ return '<option value="' + u.id + '">' + u.nome + '</option>'; }).join('') + '</select>';
+    document.getElementById('estUnidFiltro').addEventListener('change', function(){ desenharTabelaEstoque(this.value); });
+  }
+  desenharTabelaEstoque('');
+  lucide.createIcons();
+}
+function desenharTabelaEstoque(unidadeId){
+  const linhas = unidadeId ? (window._estoqueLinhas || []).filter(e => String(e.unidade_id) === String(unidadeId)) : (window._estoqueLinhas || []);
+  document.getElementById('estTable').innerHTML = tabelaSimples(linhas, [
     {chave:'produto_nome',titulo:'Produto'}, {chave:'sku',titulo:'SKU'}, {chave:'unidade_nome',titulo:'Unidade'},
     {chave:'lote',titulo:'Lote'}, {chave:'qty',titulo:'Qtd'}, {chave:'valor_unitario',titulo:'Vlr. Unit.',render:d=>fmt(d.valor_unitario)},
     {chave:'valor_total',titulo:'Vlr. Total',render:d=>fmt(d.valor_total)},
@@ -4359,7 +4386,7 @@ function modalMovEstoque(tipo){
         <div class="form-group"><label>Vlr. Unitário</label><input id="mVu" type="number" step="0.01" value="0"></div>
         <div class="form-group"><label>Lote</label><input id="mLote"></div>
         <div class="form-group"><label>Validade</label><input id="mVal" type="date"></div>
-        <div class="form-group"><label>Unidade</label><select id="mUnid"><option value="1">Matriz</option><option value="2">Filial</option></select></div>
+        <div class="form-group"><label>Unidade</label><select id="mUnid">${(window._estoqueUnidades && window._estoqueUnidades.length ? window._estoqueUnidades : [{id:1,nome:'Matriz'},{id:2,nome:'Filial'}]).map(function(u){ return '<option value="' + u.id + '">' + u.nome + '</option>'; }).join('')}</select></div>
         <div class="form-group"><label>Documento</label><input id="mDoc"></div>
       </div>
       <div class="form-actions"><button class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Cancelar</button>
@@ -7805,7 +7832,7 @@ $("formForn").addEventListener("submit", function(e){
   state.fornecedores.push({id:++seq.forn, nome:$("foNome").value.trim(), cnpj:$("foCnpj").value.trim(), tel:$("foTel").value.trim(), cat:$("foCat").value.trim(), prazo:+$("foPrazo").value||0});
   e.target.reset(); renderAll(); toast("Fornecedor cadastrado.");
 });
-function renderEstoque(){
+function renderEstoqueLocal(){
   $("cntEst").textContent = state.produtos.reduce(function(s,p){ return s+(+p.qtd||0); },0);
   $("stockBody").innerHTML = state.produtos.map(function(p){
     var baixo = p.qtd <= (p.min||0);
@@ -8730,7 +8757,7 @@ function renderDash(){
   if(!state.modo) alertas.push("Modo de gestão ainda não marcado — marque no Planejamento para rodar a automação.");
   $("dashAlertas").innerHTML = alertas.length ? "<ul style='margin:0;padding-left:1.1rem'>"+alertas.slice(0,8).map(function(a){ return "<li style='margin-bottom:.35rem'>"+a+"</li>"; }).join("")+"</ul>" : '<p class="muted">Tudo em ordem na operação.</p>';
 }
-function renderAll(){ renderCaixa(); renderProdutos(); renderCart(); renderEdras(); renderVendas(); renderPedidos(); renderComandas(); renderClientes(); renderMatriz(); renderEstoque(); renderProducao(); renderFrota(); renderContas(); renderTesouraria(); renderNotas(); renderRH(); renderContabil(); renderJur(); renderMetas(); renderSistema(); renderServidor(); renderPostits(); renderDash(); try{ persistirLocal(); }catch(e){} }
+function renderAll(){ renderCaixa(); renderProdutos(); renderCart(); renderEdras(); renderVendas(); renderPedidos(); renderComandas(); renderClientes(); renderMatriz(); renderEstoqueLocal(); renderProducao(); renderFrota(); renderContas(); renderTesouraria(); renderNotas(); renderRH(); renderContabil(); renderJur(); renderMetas(); renderSistema(); renderServidor(); renderPostits(); renderDash(); try{ persistirLocal(); }catch(e){} }
 /* ============ v7: persistência local do banco (localStorage) ============ */
 /* Causa do defeito da v6: as gravações locais (funcionários, clientes,
    fornecedores, produtos...) só alteravam o `state` em memória — ao

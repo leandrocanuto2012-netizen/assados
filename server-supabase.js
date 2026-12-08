@@ -840,6 +840,40 @@ function ehAdminERP(usuario) {
 function ehMatrizERP(usuario) {
   return !!usuario && (usuario.unidade_tipo === 'matriz' || Number(usuario.unidade_id) === 1);
 }
+// ===== ESTOQUE — visibilidade por unidade =====
+// Matriz/ADM vê o estoque total e o de todas as unidades; a filial só vê o
+// estoque da própria unidade (linhas e totais). O filtro é aplicado aqui,
+// na rota — a filial nunca recebe os dados das outras unidades. (O
+// middleware de APIs já reforça o mesmo escopo, mas a rota não depende dele.)
+function filtrarEstoquePorUsuario(lista, usuario) {
+  if (podeVerTodasFiliais(usuario)) return lista || [];
+  const uid = String(usuario?.unidade_id || '');
+  return (lista || []).filter(e => String(e.unidade_id) === uid);
+}
+function unidadesVisiveisEstoque(usuario) {
+  const todas = (DB.unidades || []).filter(u => u.ativo !== false);
+  if (podeVerTodasFiliais(usuario)) return todas;
+  return todas.filter(u => String(u.id) === String(usuario?.unidade_id || ''));
+}
+function resumoEstoque(linhas) {
+  const por_unidade = {};
+  let qtd = 0, valor = 0;
+  for (const e of linhas || []) {
+    const q = Number(e.qty || 0), v = q * Number(e.valor_unitario || 0);
+    qtd += q; valor += v;
+    const k = String(e.unidade_id);
+    por_unidade[k] = por_unidade[k] || { unidade_id: e.unidade_id, unidade_nome: e.unidade_nome || nomeUnidade(e.unidade_id), itens: 0, qtd: 0, valor: 0 };
+    por_unidade[k].itens += 1; por_unidade[k].qtd += q; por_unidade[k].valor += v;
+  }
+  return { total: { itens: (linhas || []).length, qtd, valor: Math.round(valor * 100) / 100 }, por_unidade: Object.values(por_unidade) };
+}
+function unidadeEstoqueEfetiva(req) {
+  // Unidade que o usuário logado pode movimentar: matriz/ADM escolhe no
+  // corpo da requisição; filial é sempre a própria unidade, mesmo que o
+  // corpo peça outra.
+  if (podeVerTodasFiliais(req.usuario)) return req.body?.unidade_id ? Number(req.body.unidade_id) : 1;
+  return Number(req.usuario?.unidade_id || 1);
+}
 function problemaSenha(v) {
   const s = String(v || '');
   if (s.length < SENHA_MIN) return `A senha precisa ter pelo menos ${SENHA_MIN} caracteres.`;
@@ -1687,7 +1721,7 @@ app.get('/api/dashboard/resumo', (req, res) => {
 
 app.get('/api/gerente/alertas', (req, res) => {
   const alertas = [];
-  const estoqueBaixo = (DB.estoque || []).filter(e => Number(e.qty || 0) < Number(e.estoque_minimo || 20));
+  const estoqueBaixo = filtrarEstoquePorUsuario(DB.estoque || [], req.usuario).filter(e => Number(e.qty || 0) < Number(e.estoque_minimo || 20));
   if (estoqueBaixo.length) alertas.push({ nivel: 'critico', mensagem: `${estoqueBaixo.length} produto(s) com estoque baixo` });
   const contasVencidas = (DB.contas || []).filter(c => c.status === 'ABERTO' && c.vencimento < hoje());
   if (contasVencidas.length) alertas.push({ nivel: 'alerta', mensagem: `${contasVencidas.length} conta(s) vencida(s)` });
@@ -2680,24 +2714,31 @@ app.get('/api/eventos', (req, res) => res.json({ eventos: DB.eventos || [] }));
 app.post('/api/eventos/salvar', (req, res) => { DB.eventos.push({ id: nextId('eventos'), ...req.body, status: 'orcamento', created_at: agora() }); saveDB(); res.json({ sucesso: true }); });
 
 // ===== ESTOQUE / WMS =====
-app.get('/api/wms/estoque', (req, res) => res.json({ estoque: (DB.estoque || []).map(e => ({ ...e, unidade_nome: ((DB.unidades || []).find(u => u.id === e.unidade_id) || {}).nome, valor_total: Number(e.qty || 0) * Number(e.valor_unitario || 0) })) }));
+app.get('/api/wms/estoque', (req, res) => {
+  // Visão total + por unidade, já filtrada: a filial só recebe a própria unidade.
+  const linhas = filtrarEstoquePorUsuario(DB.estoque || [], req.usuario).map(e => ({ ...e, unidade_nome: ((DB.unidades || []).find(u => u.id === e.unidade_id) || {}).nome, valor_total: Number(e.qty || 0) * Number(e.valor_unitario || 0) }));
+  const resumo = resumoEstoque(linhas);
+  res.json({ estoque: linhas, total: resumo.total, por_unidade: resumo.por_unidade, unidades: unidadesVisiveisEstoque(req.usuario).map(u => ({ id: u.id, nome: u.nome, tipo: u.tipo })) });
+});
 app.post('/api/wms/entrada', (req, res) => {
-  let est = (DB.estoque || []).find(e => e.sku === req.body.sku && e.unidade_id == req.body.unidade_id);
-  if (!est) { est = { id: nextId('estoque'), ...req.body, qty: 0 }; DB.estoque.push(est); }
+  const unidadeId = unidadeEstoqueEfetiva(req);
+  let est = (DB.estoque || []).find(e => e.sku === req.body.sku && e.unidade_id == unidadeId);
+  if (!est) { est = { id: nextId('estoque'), ...req.body, unidade_id: unidadeId, qty: 0 }; DB.estoque.push(est); }
   est.qty = Number(est.qty) + Number(req.body.qty);
   est.valor_unitario = req.body.valor_unitario || est.valor_unitario;
-  DB.mov_estoque.push({ id: nextId('mov_estoque'), tipo: 'ENTRADA', ...req.body, created_at: agora() });
+  DB.mov_estoque.push({ id: nextId('mov_estoque'), tipo: 'ENTRADA', ...req.body, unidade_id: unidadeId, created_at: agora() });
   saveDB();
   res.json({ sucesso: true });
 });
 app.post('/api/wms/saida', (req, res) => {
-  const est = (DB.estoque || []).find(e => e.sku === req.body.sku && e.unidade_id == req.body.unidade_id);
+  const unidadeId = unidadeEstoqueEfetiva(req);
+  const est = (DB.estoque || []).find(e => e.sku === req.body.sku && e.unidade_id == unidadeId);
   if (est) est.qty = Math.max(0, Number(est.qty) - Number(req.body.qty));
-  DB.mov_estoque.push({ id: nextId('mov_estoque'), tipo: 'SAIDA', ...req.body, created_at: agora() });
+  DB.mov_estoque.push({ id: nextId('mov_estoque'), tipo: 'SAIDA', ...req.body, unidade_id: unidadeId, created_at: agora() });
   saveDB();
   res.json({ sucesso: true });
 });
-app.get('/api/wms/movimentos', (req, res) => res.json({ movimentos: (DB.mov_estoque || []).slice(-100).reverse() }));
+app.get('/api/wms/movimentos', (req, res) => res.json({ movimentos: filtrarEstoquePorUsuario(DB.mov_estoque || [], req.usuario).map(m => ({ ...m, unidade_nome: ((DB.unidades || []).find(u => u.id === m.unidade_id) || {}).nome })).slice(-100).reverse() }));
 
 // ===== REMESSAS =====
 app.get('/api/remessas', (req, res) => res.json({ remessas: (DB.remessas || []).map(r => ({ ...r, origem_nome: ((DB.unidades || []).find(u => u.id === r.origem_unidade_id) || {}).nome, destino_nome: ((DB.unidades || []).find(u => u.id === r.destino_unidade_id) || {}).nome })) }));
@@ -3156,7 +3197,7 @@ app.get('/api/bot/dicas', (req, res) => {
   const total = recentes.reduce((s, v) => s + Number(v.total || 0), 0);
   const ticket = recentes.length ? total / recentes.length : 0;
   const semVenda = (DB.produtos || []).filter(p => p.status === 'ATIVO' && Number(p.preco_venda || 0) > 0 && !contagem[p.nome]);
-  const estoqueBaixo = (DB.estoque || []).filter(e => Number(e.qty || 0) <= 5).slice(0, 5);
+  const estoqueBaixo = filtrarEstoquePorUsuario(DB.estoque || [], req.usuario).filter(e => Number(e.qty || 0) <= 5).slice(0, 5);
   const dicas = [];
   if (top.length) dicas.push({ titulo: 'Seu campeao de vendas', valor: top[0].nome, detalhe: top[0].qtd + ' unidades em 30 dias', sugestao: 'Coloque o ' + top[0].nome + ' em destaque no topo do cardapio e crie um combo com bebida: tende a puxar o ticket medio.' });
   if (ticket > 0) dicas.push({ titulo: 'Ticket medio', valor: precoBR(ticket), detalhe: recentes.length + ' vendas em 30 dias', sugestao: ticket < 40 ? 'Ticket baixo: ofereca um adicional de R$ 5 a R$ 8 no fechamento ("quer acrescentar uma bebida gelada?").' : 'Ticket saudavel: mantenha o combo sugerido e ofereca encomenda para o fim de semana.' });
@@ -3701,7 +3742,7 @@ app.get('/api/export/excel/:tipo', (req, res) => {
     dados = (DB.vendas || []).map(v => ({ Data: (v.data||'').slice(0,10), Cliente: v.cliente_nome, FormaPagamento: v.forma_pagamento, Total: Number(v.total||0), Status: v.status, Operador: v.operador_matricula }));
     colunas = ['Data','Cliente','FormaPagamento','Total','Status','Operador'];
   } else if (tipo === 'estoque') {
-    dados = (DB.estoque || []).map(e => ({ SKU: e.sku, Produto: e.produto_nome, Quantidade: Number(e.qty||0), ValorUnit: Number(e.valor_unitario||0), Lote: e.lote, Unidade: e.unidade_id }));
+    dados = filtrarEstoquePorUsuario(DB.estoque || [], req.usuario).map(e => ({ SKU: e.sku, Produto: e.produto_nome, Quantidade: Number(e.qty||0), ValorUnit: Number(e.valor_unitario||0), Lote: e.lote, Unidade: e.unidade_id }));
     colunas = ['SKU','Produto','Quantidade','ValorUnit','Lote','Unidade'];
   } else if (tipo === 'financeiro') {
     dados = (DB.contas || []).map(c => ({ Descricao: c.descricao, Tipo: c.tipo, Valor: Number(c.valor||0), Vencimento: c.vencimento, Status: c.status, Categoria: c.categoria }));
@@ -3859,7 +3900,7 @@ app.post('/api/meta-ia/chat', (req, res) => {
   const totalMes = vendasMes.reduce((s,v) => s + Number(v.total || 0), 0);
   const picolesMes = vendasMes.flatMap(v => v.itens || []).filter(i => (i.produto_nome || '').toLowerCase().includes('picolé')).reduce((s,i) => s + Number(i.qty || 0), 0);
   const ticketMedio = vendasMes.length ? totalMes / vendasMes.length : 0;
-  const estoqueBaixo = (DB.estoque || []).filter(e => Number(e.qty || 0) < Number(e.estoque_minimo || 20));
+  const estoqueBaixo = filtrarEstoquePorUsuario(DB.estoque || [], req.usuario).filter(e => Number(e.qty || 0) < Number(e.estoque_minimo || 20));
   const contasVencer = (DB.contas || []).filter(c => c.status === 'ABERTO' && c.vencimento <= hojeStr).reduce((s,c) => s + Number(c.valor || 0), 0);
   const pontoIncompleto = (DB.ponto || []).filter(p => p.situacao === 'incompleto').length;
   const metas = (DB.metas || []).filter(m => m.mes === mesAtual);
@@ -4247,13 +4288,14 @@ app.get('/api/financeiro/fluxo-futuro', (req, res) => {
 // ===== AJUSTE DE ESTOQUE =====
 app.post('/api/estoque/ajuste', (req, res) => {
   DB.estoque_ajustes = DB.estoque_ajustes || [];
-  DB.estoque_ajustes.push({ id: nextId('ajustes'), ...req.body, criado_em: agora() });
+  // A filial só ajusta o estoque da própria unidade; matriz/ADM escolhe.
+  const unidadeId = unidadeEstoqueEfetiva(req);
+  DB.estoque_ajustes.push({ id: nextId('ajustes'), ...req.body, unidade_id: unidadeId, criado_em: agora() });
   DB.estoque = DB.estoque || [];
-  let e = DB.estoque.find(x => x.produto_id == req.body.produto_id);
-  if (e) {
-    e.qty = req.body.tipo === 'entrada' ? Number(e.qty||0) + Number(req.body.qty||0) : Number(e.qty||0) - Number(req.body.qty||0);
-    e.ultimo_ajuste = agora();
-  }
+  let e = DB.estoque.find(x => x.produto_id == req.body.produto_id && Number(x.unidade_id) === unidadeId);
+  if (!e) return res.status(404).json({ sucesso: false, erro: 'Produto sem estoque nesta unidade.' });
+  e.qty = req.body.tipo === 'entrada' ? Number(e.qty||0) + Number(req.body.qty||0) : Number(e.qty||0) - Number(req.body.qty||0);
+  e.ultimo_ajuste = agora();
   saveDB();
   res.json({ sucesso: true, mensagem: 'Ajuste de estoque realizado!' });
 });
