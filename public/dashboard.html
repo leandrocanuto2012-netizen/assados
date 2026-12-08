@@ -487,6 +487,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
         <div class="menu-item" data-view="cargos" onclick="showView('cargos')"><i data-lucide="briefcase"></i> Cargos e Salários</div>
         <div class="menu-item" data-view="unidades" onclick="showView('unidades')"><i data-lucide="building-2"></i> Unidades (Matriz/Filial)</div>
         <div class="menu-item" data-view="permissoes" onclick="showView('permissoes')"><i data-lucide="shield-check"></i> Permissões de Acesso</div>
+        <div class="menu-item" data-view="configuracoes" onclick="showView('configuracoes')"><i data-lucide="settings"></i> Configurações</div>
         <div class="menu-item" data-view="patrimonio" onclick="showView('patrimonio')"><i data-lucide="armchair"></i> Patrimônio</div>
         <div class="menu-item" data-view="imoveis" onclick="showView('imoveis')"><i data-lucide="building-2"></i> Imóveis / Aluguel</div>
       </div>
@@ -542,6 +543,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
         <div class="menu-item" data-view="contas" onclick="showView('contas')"><i data-lucide="file-text"></i> Contas a Pagar/Receber</div>
         <div class="menu-item" data-view="financeiro" onclick="showView('financeiro')"><i data-lucide="wallet"></i> Financeiro & Fornecedores</div>
         <div class="menu-item" data-view="tesouraria" onclick="showView('tesouraria')"><i data-lucide="safe"></i> Tesouraria</div>
+        <div class="menu-item" data-view="caixas-adm" onclick="showView('caixas-adm')"><i data-lucide="cash-register"></i> Caixas (ADM)</div>
         <div class="menu-item" data-view="tesouraria-bancos" onclick="showView('tesouraria-bancos')"><i data-lucide="safe"></i> Tesouraria — Bancos</div>
         <div class="menu-item" data-view="notas-fiscais" onclick="showView('notas-fiscais')"><i data-lucide="file-signature"></i> Notas Fiscais</div>
         <div class="menu-item" data-view="notas" onclick="showView('notas')"><i data-lucide="file-signature"></i> Notas Fiscais — Emissão</div>
@@ -1015,6 +1017,12 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
       <button role="tab" aria-selected="false" data-sap="fiscal">Fiscal</button>
     </div>
     <div id="sap-diario">
+      <div class="card">
+        <h2>Tesouraria — pagamentos e recebimentos</h2>
+        <p class="muted" style="margin:6px 0">Log do dia a partir da tesouraria: data, número, valor e horário de cada pagamento e recebimento, separados em créditos e débitos. Os lançamentos contábeis nascem do fechamento da tesouraria e já vêm conciliados.</p>
+        <div id="avisoTesourariaContabil" style="margin:8px 0"></div>
+        <div id="tesourariaLogContabil"><p class="muted">Carregando log da tesouraria...</p></div>
+      </div>
       <div class="card">
         <h2>Novo documento contábil — partidas dobradas (SAP FI)</h2>
         <form class="form" id="formLanc">
@@ -1660,6 +1668,9 @@ function showView(view){
   const perfil=perfilPersonalizadoDoUsuario();
   const _role=String(currentUser?.role||'').toLowerCase().trim(); const _isAdmin=['admin','adm','administrador','administrador geral'].includes(_role)||(currentUser?.nivel_permissao||0)>=6; if(!_isAdmin && perfil&&!perfil.modulos.includes(view)){ toast('Você não tem permissão para acessar esta tela.'); view=perfil.modulos.find(m=>document.querySelector(`.menu-item[data-view="${m}"]`))||'dashboard'; }
   currentView = view;
+  /* F5: a tela atual fica salva no servidor (prefs do painel) para o
+     recarregamento abrir na mesma tela. */
+  try{ if(typeof salvarPrefsPainelUsuario==='function') salvarPrefsPainelUsuario({tela_atual: view}); }catch(e){}
   if(window.matchMedia('(max-width: 760px)').matches) toggleSidebar(false);
   document.querySelectorAll('.menu-item').forEach(m=>m.classList.toggle('active', m.dataset.view===view));
   const renderers = {almoxarifado: renderAlmoxarifado, cursos: renderCursos, endomarketing: renderEndomarketing, 'site-config': renderEditorSite, 'dashboard_comparativo': renderDashboardComparativo,
@@ -1672,7 +1683,7 @@ function showView(view){
     producao: renderProducao, vendas: renderVendas, comandas: renderComandas,
     'pedidos-site': renderPedidosSite, atendimento: renderAtendimento, 'site-stats': renderSiteStats, 'site-clientes': renderSiteClientes, 'site-pedidos': renderSitePedidos, eventos: renderEventos, estoque: renderEstoque, compras: renderCompras, devolucoes: renderDevolucoes, 'fluxo-caixa': renderFluxoCaixa, conciliacao: renderConciliacao, auditoria: renderAuditoria,
     movimentos: renderMovimentos, remessas: renderRemessas, contas: renderContas,
-    tesouraria: renderTesouraria, 'notas-fiscais': renderNotasFiscais, autorizacoes: renderAutorizacoes,
+    tesouraria: renderTesouraria, 'caixas-adm': renderCaixasAdm, 'configuracoes': renderConfiguracoes, 'notas-fiscais': renderNotasFiscais, autorizacoes: renderAutorizacoes,
     ponto: renderPonto, ferias: renderFerias, holerites: renderHolerites, rescisao: renderRescisao,
     'documentos-rh': renderDocumentosRH, logistica: renderLogistica, checklists: renderChecklists, chamados: renderChamados, 'protocolo-entregas': renderProtocoloEntregas,
     'bot-config': renderBotConfig, gerente: renderGerente, 'ia-vendas': renderIAVendas,
@@ -1705,7 +1716,7 @@ function navegar(view){ showView(view); }
 /* v12: espelho de MODULOS_SO_ADM (permissoes.js) — módulos só do ADM.
    Quem não é administrador total nunca os recebe, nem por perfil
    personalizado nem pela matriz do papel/nível. */
-const MODULOS_SO_ADM_FRONT=['gerente','controle-matriz','matriz','gestao-sap','gestao-juridico','gestao-edras','rh-folha','planejamento','folha_pagamento','bot-config','bot-celular','ia-vendas','meta-ia','site-stats','site-eventos','site-clientes','site-pedidos','auditoria','auditoria-exclusoes','suporte_tecnico','backup','admin','folha','descontos-parceiros'];
+const MODULOS_SO_ADM_FRONT=['gerente','controle-matriz','matriz','gestao-sap','gestao-juridico','gestao-edras','rh-folha','planejamento','folha_pagamento','bot-config','bot-celular','ia-vendas','meta-ia','site-stats','site-eventos','site-clientes','site-pedidos','auditoria','auditoria-exclusoes','suporte_tecnico','backup','admin','folha','descontos-parceiros','caixas-adm','configuracoes'];
 function perfilPersonalizadoDoUsuario(){
   if(!currentUser) return null; /* v6: sem sessão (uso local do arquivo) não há restrição — o dono usa tudo */
   const role=String(currentUser?.role||'').trim(),r=role.toLowerCase();
@@ -1727,7 +1738,7 @@ function perfilPersonalizadoDoUsuario(){
     producao:['fichas-tecnicas','ordens-servico','producao','estoque'],
     'produção':['fichas-tecnicas','ordens-servico','producao','estoque'],
     caixa:['pdv-usuario','caixa','ponto-usuario','consultas-usuario'],
-    vendedor:['pdv-usuario','caixa','vendas','comandas','clientes','pedidos-site','atendimento'],
+    vendedor:['pdv-usuario','caixa','vendas','comandas','clientes','pedidos-site','atendimento','crm_leads'],
     atendente:['pdv-usuario','caixa','clientes','ponto-usuario','consultas-usuario'],
     financeiro:['contas','tesouraria','fluxo-caixa','conciliacao','boletos','notas-fiscais','vendas'],
     rh:['funcionarios','cargos','ponto','ferias','holerites','rescisao','documentos-rh','checklists'],
@@ -1740,7 +1751,7 @@ function perfilPersonalizadoDoUsuario(){
   const porNivel={
     1:['pdv-usuario','caixa','ponto-usuario','consultas-usuario'],
     2:['fichas-tecnicas','ordens-servico','producao','estoque'],
-    3:['caixa','vendas','comandas','clientes','pedidos-site','atendimento','eventos'],
+    3:['caixa','vendas','comandas','clientes','pedidos-site','atendimento','eventos','crm_leads'],
     4:['produtos','fornecedores','compras','devolucoes','metas','ponto','checklists','logistica','chamados','protocolo-entregas','gerente'],
     5:['caixa','pdv-emergencial','configuracao-pdv','produtos','clientes','fornecedores','funcionarios','cargos','unidades','patrimonio','imoveis','fichas-tecnicas','ordens-servico','producao','vendas','comandas','pedidos-site','eventos','estoque','compras','devolucoes','contas','tesouraria','notas-fiscais','boletos','ifood','integracoes','metas','autorizacoes','ponto','ferias','holerites','rescisao','documentos-rh','logistica','checklists','chamados','protocolo-entregas','pdv','financeiro','tesouraria-bancos','notas','comandas-mesas','pedidos','clientes-crm','estoque-wms','producao-controle','frota','meeting']
   };
@@ -1759,14 +1770,14 @@ function aplicarMenuPerfil(){
 }
 /* v12: painel do usuário comum — só os atalhos das telas permitidas para
    ele (o dashboard do ADM nunca aparece aqui), com atalhos arrastáveis
-   (ordem salva por usuário), plano de fundo configurável (salvo por
-   usuário) e atalhos para Excel, Outlook, Word e Meeting. */
-function renderDashboardPerfil(){
+   (ordem salva por usuário NO SERVIDOR), plano de fundo configurável
+   (salvo por usuário NO SERVIDOR) e atalhos para Excel, Outlook, Word
+   e Meeting. Nada fica em localStorage. */
+async function renderDashboardPerfil(){
   const perfil=perfilPersonalizadoDoUsuario();
   const icones={caixa:'cash-register',ponto:'clock',vendas:'receipt',estoque:'boxes',clientes:'users',produtos:'ice-cream-cone',comandas:'clipboard-list',agenda:'calendar-days','post-its':'sticky-note',calculadora:'calculator',meeting:'video'};
   /* o Meeting aparece como atalho extra (abaixo), não como tile de módulo */
   const modulos=(perfil?.modulos||[]).filter(modulo=>modulo!=='dashboard'&&modulo!=='meeting');
-  const chaveUsuario=currentUser?.matricula||currentUser?.id||'padrao';
   /* atalhos extras — o Meeting só aparece para quem tem o módulo 'meeting';
      Excel, Word e Outlook são links externos do Microsoft 365 (abrem em
      nova aba) e não têm módulo no ERP para travar por perfil. */
@@ -1777,11 +1788,12 @@ function renderDashboardPerfil(){
   extras.push({id:'outlook',nome:'Outlook',icone:'mail',cor:'#0078d4',url:'https://outlook.office.com/mail/'});
   const todos=[...modulos.map(m=>({id:m,tipo:'modulo'})),...extras.map(x=>({...x,tipo:'extra'}))];
   const conhecidos=new Set(todos.map(t=>t.id));
-  let ordem=[]; try{ordem=JSON.parse(localStorage.getItem('erp_atalhos_ordem_'+chaveUsuario)||'[]');}catch(e){ordem=[];}
+  const prefs = await carregarPrefsPainelUsuario();
+  let ordem = Array.isArray(prefs?.atalhos_ordem) ? prefs.atalhos_ordem : [];
   const ordenados=[...ordem.filter(id=>conhecidos.has(id)),...todos.map(t=>t.id).filter(id=>!ordem.includes(id))];
   const porId={}; todos.forEach(t=>{porId[t.id]=t;});
-  /* plano de fundo da tela do usuário, salvo por usuário */
-  let fundo={cor:'',imagem:''}; try{fundo=JSON.parse(localStorage.getItem('erp_fundo_'+chaveUsuario)||'{}')||{};}catch(e){}
+  /* plano de fundo da tela do usuário, salvo por usuário no servidor */
+  const fundo={cor: prefs?.fundo_cor || '', imagem: prefs?.fundo_imagem || ''};
   const estiloFundo=fundo.imagem?`background-image:url('${String(fundo.imagem).replace(/'/g,'')}');background-size:cover;background-position:center;`:(fundo.cor?`background:${fundo.cor};`:'');
   const tileHtml=function(id){
     const t=porId[id]; if(!t) return '';
@@ -1806,24 +1818,22 @@ function renderDashboardPerfil(){
       const nova=ordenados.slice();const de=nova.indexOf(arrastado),para=nova.indexOf(tile.dataset.atalho);
       if(de<0||para<0) return;
       nova.splice(para,0,nova.splice(de,1)[0]);
-      try{localStorage.setItem('erp_atalhos_ordem_'+chaveUsuario,JSON.stringify(nova));}catch(err){}
+      salvarPrefsPainelUsuario({atalhos_ordem: nova});
       renderDashboardPerfil();
     });
   });
   lucide.createIcons();
 }
-/* v12: plano de fundo da tela do usuário — salvo no navegador por matrícula. */
-function salvarFundoUsuario(){
-  const chave='erp_fundo_'+(currentUser?.matricula||currentUser?.id||'padrao');
+/* v12: plano de fundo da tela do usuário — salvo no servidor por matrícula. */
+async function salvarFundoUsuario(){
   const cor=document.getElementById('fundoCorUsuario')?.value||'';
   const imagem=document.getElementById('fundoImagemUsuario')?.value.trim()||'';
-  try{localStorage.setItem(chave,JSON.stringify({cor,imagem}));}catch(e){}
+  await salvarPrefsPainelUsuario({fundo_cor: cor, fundo_imagem: imagem});
   toast('Plano de fundo salvo.');
   renderDashboardPerfil();
 }
-function restaurarFundoUsuario(){
-  const chave='erp_fundo_'+(currentUser?.matricula||currentUser?.id||'padrao');
-  try{localStorage.removeItem(chave);}catch(e){}
+async function restaurarFundoUsuario(){
+  await salvarPrefsPainelUsuario({fundo_cor: '', fundo_imagem: ''});
   toast('Plano de fundo restaurado.');
   renderDashboardPerfil();
 }
@@ -2120,6 +2130,92 @@ function pedirSenhaAdm(titulo, extraHtml=''){
     setTimeout(()=>inp.focus(), 50);
   });
 }
+/* Preferências do painel do usuário — servidor (nada em localStorage).
+   Ordem dos atalhos, plano de fundo e posição do dock do Meeting. */
+async function carregarPrefsPainelUsuario(){
+  try{
+    const matricula = (currentUser && (currentUser.matricula||currentUser.id)) || '';
+    const r = await apiGET('/api/usuario/painel-prefs?matricula=' + encodeURIComponent(matricula));
+    return r.prefs || null;
+  }catch(e){ return null; }
+}
+async function salvarPrefsPainelUsuario(parcial){
+  try{
+    const matricula = (currentUser && (currentUser.matricula||currentUser.id)) || '';
+    const r = await apiPOST('/api/usuario/painel-prefs', {matricula, ...parcial});
+    return r;
+  }catch(e){ return {erro:String(e&&e.message||e)}; }
+}
+/* Autenticação do caixa de plantão: matrícula + senha. Para pagar
+   fornecedor, pede também a senha do administrador. */
+function pedirAutenticacaoCaixa(titulo, resumo, precisaSenhaAdm){
+  return new Promise(resolve=>{
+    document.getElementById('modalContainer').innerHTML = `<div class="modal-overlay">
+      <div class="modal"><h3><i data-lucide="lock"></i> ${titulo}</h3>
+        ${resumo?`<p style="font-size:14px;font-weight:700;margin:10px 0;padding:10px;background:var(--accent-soft);border-radius:8px">${resumo}</p>`:''}
+        <p style="font-size:13px;color:var(--muted);margin:6px 0">Só o caixa de plantão autentica. Digite a matrícula e a senha do caixa.</p>
+        <div class="form-group"><label>Matrícula do caixa</label><input id="caixaAuthMatricula" autocomplete="username" value="${escaparHtmlIntegracao(currentUser?.matricula||'')}"></div>
+        <div class="form-group"><label>Senha do caixa</label><input id="caixaAuthSenha" type="password" autocomplete="current-password"></div>
+        ${precisaSenhaAdm?`<div class="form-group"><label>Senha do administrador</label><input id="caixaAuthSenhaAdm" type="password" autocomplete="off"></div>`:''}
+        <div class="form-actions">
+          <button class="btn btn-secondary" id="btnCaixaAuthCancelar">Cancelar</button>
+          <button class="btn btn-primary" id="btnCaixaAuthOk">Autenticar e concluir</button>
+        </div></div></div>`;
+    lucide.createIcons();
+    const fechar = v=>{ document.getElementById('modalContainer').innerHTML=''; resolve(v); };
+    const inpS = document.getElementById('caixaAuthSenha');
+    document.getElementById('btnCaixaAuthCancelar').onclick = ()=>fechar(null);
+    document.getElementById('btnCaixaAuthOk').onclick = ()=>{
+      const v = {matricula: document.getElementById('caixaAuthMatricula').value.trim(), senha: inpS.value || null};
+      if(precisaSenhaAdm) v.senha_adm = document.getElementById('caixaAuthSenhaAdm').value || null;
+      fechar(v);
+    };
+    inpS.addEventListener('keydown', e=>{ if(e.key==='Enter') document.getElementById('btnCaixaAuthOk').click(); if(e.key==='Escape') fechar(null); });
+    setTimeout(()=>inpS.focus(), 50);
+  });
+}
+async function autenticarPedidoCaixa(pedidoId, titulo, resumo, precisaSenhaAdm){
+  const auth = await pedirAutenticacaoCaixa(titulo||'Autenticar pedido no caixa', resumo||'', !!precisaSenhaAdm);
+  if(!auth || !auth.matricula || !auth.senha){ toast('Autenticação cancelada','error'); return null; }
+  const r = await apiPOST('/api/caixa/autenticar-pedido', {...userPayload(), matricula: auth.matricula, senha: auth.senha, senha_adm: auth.senha_adm || undefined, pedido_id: pedidoId});
+  if(r.sucesso){ toast(r.mensagem || 'Pedido autenticado e concluído!'); return r; }
+  toast(r.erro||'Falha na autenticação','error'); return null;
+}
+/* Preferências do painel do usuário no servidor (item 12 + F5):
+   ordem dos atalhos, plano de fundo, posição do painel do Meeting e
+   tela atual. Nada fica em localStorage. */
+let _prefsPainelCache = null;
+async function carregarPrefsPainelUsuario(){
+  try{
+    const u = currentUser || (typeof usuarioLocal==='function' ? usuarioLocal() : null);
+    const matricula = (u && (u.matricula||u.id)) || '';
+    if(!matricula) return null;
+    if(_prefsPainelCache && _prefsPainelCache._matricula === matricula) return _prefsPainelCache;
+    const r = await apiGET('/api/usuario/painel-prefs?matricula=' + encodeURIComponent(matricula));
+    const prefs = (r && r.prefs) || null;
+    if(prefs){ prefs._matricula = matricula; _prefsPainelCache = prefs; }
+    return prefs;
+  }catch(e){ return null; }
+}
+async function salvarPrefsPainelUsuario(campos){
+  try{
+    const u = currentUser || (typeof usuarioLocal==='function' ? usuarioLocal() : null);
+    const matricula = (u && (u.matricula||u.id)) || '';
+    if(!matricula) return null;
+    const r = await apiPOST('/api/usuario/painel-prefs', {matricula, ...campos});
+    if(r && r.prefs){ r.prefs._matricula = matricula; _prefsPainelCache = r.prefs; }
+    return r;
+  }catch(e){ return null; }
+}
+function pedirMotivoEstorno(){
+  return new Promise(resolve=>{
+    document.getElementById('modalContainer').innerHTML = `<div class="modal-overlay"><div class="modal"><h3>Motivo do estorno</h3><div class="form-group"><label>Motivo</label><input id="motivoEstornoInput" placeholder="Ex.: lançamento errado"></div><div class="form-actions"><button class="btn btn-secondary" id="btnMotivoCancelar">Cancelar</button><button class="btn btn-primary" id="btnMotivoOk">Continuar</button></div></div></div>`;
+    const fechar = v=>{ document.getElementById('modalContainer').innerHTML=''; resolve(v); };
+    document.getElementById('btnMotivoCancelar').onclick = ()=>fechar(null);
+    document.getElementById('btnMotivoOk').onclick = ()=>fechar(document.getElementById('motivoEstornoInput').value || '');
+    setTimeout(()=>document.getElementById('motivoEstornoInput').focus(), 50);
+  });
+}
 function abrirJanelaImpressao(titulo, corpoHtml, largura, formato='termico'){
   const w = window.open('', '_blank', 'width='+(largura||380)+',height=640');
   if(!w){ toast('Libere pop-ups para imprimir','error'); return; }
@@ -2380,6 +2476,8 @@ async function renderConfiguracaoPdv(){
   document.getElementById('pdvBalanca').checked=cfg.habilitar_balanca;
   document.getElementById('pdvRodape').value=cfg.rodape_cupom;
   document.querySelectorAll('input[name="pdvFormaPagamento"]').forEach(el=>{el.checked=cfg.formas_pagamento.includes(el.value);});
+  if(ehAdminAtual()){ c.insertAdjacentHTML('beforeend', htmlSecaoBancoApiPix()); inicializarSecaoBancoApiPix(); }
+  else c.insertAdjacentHTML('beforeend', '<div class="card"><div class="card-title"><i data-lucide="landmark"></i> Banco / API Pix</div><p class="card-sub">A configuração do banco (API Pix) só o administrador vê e edita.</p></div>');
   lucide.createIcons();
 }
 async function salvarConfiguracaoPdv(){
@@ -2388,6 +2486,63 @@ async function salvarConfiguracaoPdv(){
   const r=await apiPOST('/api/pdv/configuracoes',{fundo_inicial:document.getElementById('pdvFundoInicial').value,forma_padrao:document.getElementById('pdvFormaPadrao').value,formas_pagamento:formas,habilitar_balanca:document.getElementById('pdvBalanca').checked,rodape_cupom:document.getElementById('pdvRodape').value});
   if(r.sucesso) toast('Configurações do PDV salvas.');
   else toast(r.erro||'Não foi possível salvar.','error');
+}
+/* Banco / API Pix — só a CONFIGURAÇÃO (a integração é um passo futuro).
+   Os valores ficam no servidor (tabela banco_api_config); só o ADM vê
+   e edita; segredos voltam mascarados (nunca o valor completo). */
+function ehAdminAtual(){
+  const r = String(currentUser?.role||'').toLowerCase().trim();
+  return ['admin','adm','administrador','administrador geral'].includes(r) || Number(currentUser?.nivel_permissao||0) >= 6;
+}
+async function carregarBancoApiConfig(){
+  const r = await apiGET('/api/banco/config');
+  if(r.erro){ toast(r.erro,'error'); return null; }
+  return r;
+}
+function preencherBancoApiConfig(cfg){
+  if(!cfg) return;
+  const set = (id, v)=>{ const el=document.getElementById(id); if(el) el.value = v||''; };
+  set('bancoApiBanco', cfg.banco); set('bancoApiAmbiente', cfg.ambiente||'sandbox');
+  set('bancoApiUrlBase', cfg.url_base); set('bancoApiClientId', cfg.client_id);
+  set('bancoApiClientSecret', cfg.client_secret); set('bancoApiToken', cfg.token);
+  set('bancoApiChavePix', cfg.chave_pix); set('bancoApiWebhook', cfg.webhook_url);
+  set('bancoApiCertificado', cfg.certificado_ref);
+}
+async function salvarBancoApiConfig(){
+  const v = id => document.getElementById(id)?.value || '';
+  const r = await apiPOST('/api/banco/config', {...userPayload(),
+    banco: v('bancoApiBanco'), ambiente: v('bancoApiAmbiente'), url_base: v('bancoApiUrlBase'),
+    client_id: v('bancoApiClientId'), client_secret: v('bancoApiClientSecret'), token: v('bancoApiToken'),
+    chave_pix: v('bancoApiChavePix'), webhook_url: v('bancoApiWebhook'), certificado_ref: v('bancoApiCertificado')});
+  if(r.sucesso){ toast('Configuração do banco salva no servidor.'); if(r.config) preencherBancoApiConfig(r.config); inicializarSecaoBancoApiPix(); }
+  else toast(r.erro||'Erro','error');
+}
+function htmlSecaoBancoApiPix(){
+  return `<div class="card"><div class="card-title"><i data-lucide="landmark"></i> Banco / API Pix</div>
+    <p class="card-sub" style="margin:8px 0 14px">Cadastro para a integração futura com a API do banco (Pix direto no caixa, com recebimento e pagamento automáticos). Hoje a confirmação de Pix/transferência/cartão é visual; a integração em si ainda não existe — aqui ficam só os dados para cadastrar quando ela chegar, sem precisar codar. Valores guardados no servidor; só o ADM vê/edita; segredos aparecem mascarados.</p>
+    <div id="bancoApiStatus" style="margin-bottom:10px"><span class="muted">Carregando...</span></div>
+    <div class="form-grid">
+      <div class="form-group"><label>Banco / provedor</label><input id="bancoApiBanco" placeholder="Ex.: Banco do Brasil, Itaú, Mercado Pago..."></div>
+      <div class="form-group"><label>Ambiente</label><select id="bancoApiAmbiente"><option value="sandbox">Sandbox (testes)</option><option value="producao">Produção</option></select></div>
+      <div class="form-group" style="grid-column:1/-1"><label>URL base da API</label><input id="bancoApiUrlBase" placeholder="https://api.banco.com.br"></div>
+      <div class="form-group"><label>Client ID</label><input id="bancoApiClientId" placeholder="Client ID da aplicação"></div>
+      <div class="form-group"><label>Client secret / token</label><input id="bancoApiClientSecret" type="password" placeholder="•••••••• (vazio = mantém o atual)"></div>
+      <div class="form-group"><label>Token (se houver)</label><input id="bancoApiToken" type="password" placeholder="•••••••• (vazio = mantém o atual)"></div>
+      <div class="form-group"><label>Chave Pix</label><input id="bancoApiChavePix" placeholder="CPF, CNPJ, e-mail, telefone ou aleatória"></div>
+      <div class="form-group" style="grid-column:1/-1"><label>URL do webhook</label><input id="bancoApiWebhook" placeholder="https://assados.onrender.com/api/banco/webhook"></div>
+      <div class="form-group" style="grid-column:1/-1"><label>Referência do certificado (se houver)</label><input id="bancoApiCertificado" placeholder="Ex.: certificado-pix-2026.p12 (referência, não o arquivo)"></div>
+    </div>
+    <div class="form-actions"><button class="btn btn-primary" onclick="salvarBancoApiConfig()"><i data-lucide="save"></i> Salvar configuração do banco</button></div></div>`;
+}
+async function inicializarSecaoBancoApiPix(){
+  const box = document.getElementById('bancoApiStatus'); if(!box) return;
+  const r = await carregarBancoApiConfig();
+  if(!r) return;
+  preencherBancoApiConfig(r.config);
+  const st = r.status||{};
+  box.innerHTML = st.configurada
+    ? `<span class="badge ok">API configurada — ${escaparHtmlIntegracao(st.banco||'')} (${escaparHtmlIntegracao(st.ambiente||'')})${st.tem_chave_pix?' · chave Pix cadastrada':''}${st.tem_webhook?' · webhook cadastrado':''}</span> <span class="muted" style="font-size:12px">A integração (chamar a API) ainda é um passo futuro.</span>`
+    : `<span class="badge warn">API não configurada</span> <span class="muted" style="font-size:12px">Preencha os campos para cadastrar quando a API chegar.</span>`;
 }
 // ===== CAIXA / PDV =====
 async function renderCaixa(){
@@ -2413,7 +2568,7 @@ async function renderCaixa(){
           <div class="form-group" style="grid-column:1/-1">
             <label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" id="chkComanda" checked onchange="alternarModoVenda('comanda')"> Venda por comanda (QR / nº)</label>
             <div style="display:flex;gap:6px;margin-top:6px"><select id="vComanda" style="flex:1"><option value="">Carregando comandas...</option></select><button class="btn btn-sm btn-secondary" type="button" title="Atualizar comandas abertas" onclick="carregarComandasAbertas()"><i data-lucide="refresh-cw"></i></button></div>
-            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:10px"><input type="checkbox" id="chkBalcao" onchange="alternarModoVenda('balcao')"> Cliente balcão (sem comanda) <span class="badge info">pede senha ADM</span></label>
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:10px"><input type="checkbox" id="chkBalcao" onchange="alternarModoVenda('balcao')"> Cliente balcão (sem comanda) <span class="badge info">autentica no caixa</span></label>
             <input id="vCliente" placeholder="Balcão" style="display:none;margin-top:6px">
           </div>
           <div class="form-group"><label>Forma Pagamento</label><select id="vPagto">${formasPagamento.map(forma=>`<option value="${forma}" ${forma===configPdv.forma_padrao?'selected':''}>${rotulosPagamento[forma]}</option>`).join('')}</select></div>
@@ -2447,6 +2602,18 @@ async function renderCaixa(){
         <div style="margin-top:16px"><div class="card-title" style="font-size:13px">Últimos Movimentos</div>
           <div id="ultimosMov" style="max-height:200px;overflow-y:auto;font-size:12px"></div></div>
       </div>
+    </div>
+    <div class="grid-2" style="margin-top:16px">
+      <div class="card"><div class="card-title"><i data-lucide="inbox"></i> Pedidos do Financeiro — aguardando o caixa</div>
+        <p class="card-sub" style="margin:8px 0">Vendas fechadas pelo vendedor, contas, estornos e devoluções só valem depois da autenticação do caixa de plantão.</p>
+        <div id="pedidosCaixa"><p class="muted">Carregando...</p></div>
+        <div class="form-actions"><button class="btn btn-secondary" onclick="carregarPedidosCaixa()"><i data-lucide="refresh-cw"></i> Atualizar</button></div>
+      </div>
+      <div class="card"><div class="card-title"><i data-lucide="clipboard-list"></i> Comandas abertas</div>
+        <p class="card-sub" style="margin:8px 0">Fechar a comanda envia a venda para o caixa autenticar (baixa o estoque e lança no caixa).</p>
+        <div id="comandasCaixa"><p class="muted">Carregando...</p></div>
+        <div class="form-actions"><button class="btn btn-primary" onclick="modalPagarFornecedor()"><i data-lucide="truck"></i> Pagar fornecedor</button></div>
+      </div>
     </div>`;
   lucide.createIcons();
   carregarComandasAbertas();
@@ -2461,6 +2628,8 @@ async function renderCaixa(){
   const um = document.getElementById('ultimosMov');
   if(um && movs.movimentos) um.innerHTML = (movs.movimentos.slice(0,10)).map(m=>
     `<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border)"><span>${m.tipo} - ${m.descricao||''}</span><span style="font-weight:700;color:${m.tipo==='ENTRADA'||m.tipo==='SUPRIMENTO'?'#15803d':'#dc2626'}">${fmt(m.valor)}</span></div>`).join('') || '<p style="color:var(--muted)">Nenhum movimento</p>';
+  carregarPedidosCaixa();
+  carregarComandasCaixa();
 }
 let itensVendaTemp = [];
 function adicionarItemVenda(){
@@ -2503,40 +2672,136 @@ async function carregarComandasAbertas(){
   if(lista.some(c=>String(c.id)===String(selecionada))) sel.value=String(selecionada);
   window._comandaPendentePdv=null;
 }
+/* Pedidos do Financeiro na tela do caixa (item 11): o caixa vê os
+   pedidos aguardando autenticação e autentica cada um. */
+async function carregarPedidosCaixa(){
+  const box = document.getElementById('pedidosCaixa'); if(!box) return;
+  const r = await apiGET('/api/pedidos-financeiro');
+  const lista = (r.pedidos||[]).filter(p=>['AGUARDANDO_CAIXA','AGUARDANDO_FINANCEIRO','LIBERADO'].includes(String(p.status||'')));
+  window._pedidosCaixa = lista;
+  if(!lista.length){ box.innerHTML = '<p class="muted">Nenhum pedido aguardando o caixa.</p>'; return; }
+  const rotuloTipo = {VENDA:'Venda',ESTORNO:'Estorno',DEVOLUCAO:'Devolução',CONTA_PAGAR:'Conta a pagar',CONTA_RECEBER:'Conta a receber',PAGAMENTO_FORNECEDOR:'Pagto. fornecedor'};
+  const rotuloStatus = {AGUARDANDO_CAIXA:'Aguardando caixa',AGUARDANDO_FINANCEIRO:'Aguardando Financeiro',LIBERADO:'Liberado'};
+  box.innerHTML = lista.slice(0,20).map(p=>{
+    const tipo = rotuloTipo[p.tipo]||p.tipo;
+    const status = rotuloStatus[p.status]||p.status;
+    let acao = '';
+    if(p.status==='AGUARDANDO_CAIXA' && p.tipo==='PAGAMENTO_FORNECEDOR') acao = `<button class="btn btn-sm btn-primary" onclick="aceitarPedidoFornecedor(${p.id})">Aceitar (OK)</button> <button class="btn btn-sm btn-secondary" onclick="autenticarPedidoDaLista(${p.id})">Finalizar</button>`;
+    else if(p.status==='AGUARDANDO_CAIXA' || p.status==='LIBERADO') acao = `<button class="btn btn-sm btn-primary" onclick="autenticarPedidoDaLista(${p.id})">Autenticar</button>`;
+    return `<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--border)"><span><b>${escaparHtmlIntegracao(p.codigo||'')}</b> · ${tipo} · ${escaparHtmlIntegracao(p.cliente_nome||p.fornecedor_nome||'')} <span class="badge warn">${status}</span>${p.despesa_eventual?' <span class="badge danger">despesa eventual</span>':''}</span><span style="display:flex;gap:6px;align-items:center"><b>${fmt(p.total)}</b>${acao}</span></div>`;
+  }).join('');
+}
+async function carregarComandasCaixa(){
+  const box = document.getElementById('comandasCaixa'); if(!box) return;
+  const r = await apiGET('/api/comandas/abertas');
+  const lista = r.comandas||[];
+  if(!lista.length){ box.innerHTML = '<p class="muted">Nenhuma comanda aberta.</p>'; return; }
+  box.innerHTML = lista.slice(0,10).map(c=>`<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--border)"><span><b>${escaparHtmlIntegracao(c.numero||'')}</b> · ${escaparHtmlIntegracao(c.cliente_nome||'sem nome')} · ${fmt(c.total)}</span><span style="display:flex;gap:6px"><button class="btn btn-sm btn-secondary" onclick="enviarComandaParaPdv(${c.id})">Enviar ao PDV</button><button class="btn btn-sm btn-primary" onclick="fecharComanda(${c.id})">Fechar e enviar ao caixa</button></span></div>`).join('');
+}
+async function autenticarPedidoDaLista(id){
+  const p = (window._pedidosCaixa||[]).find(x=>Number(x.id)===Number(id));
+  if(!p){ toast('Pedido não encontrado','error'); return; }
+  const rotuloTipo = {VENDA:'Venda',ESTORNO:'Estorno',DEVOLUCAO:'Devolução',CONTA_PAGAR:'Conta a pagar',CONTA_RECEBER:'Conta a receber',PAGAMENTO_FORNECEDOR:'Pagto. fornecedor'};
+  let resumo = p.codigo+' — '+(rotuloTipo[p.tipo]||p.tipo)+' — '+fmt(p.total)+' · '+(p.cliente_nome||p.fornecedor_nome||'');
+  if(p.tipo==='PAGAMENTO_FORNECEDOR'){
+    // Mostra os dados bancários já cadastrados do fornecedor antes de pagar.
+    try{
+      const fr = await apiGET('/api/fornecedores');
+      const forn = (fr.fornecedores||[]).find(f=>Number(f.id)===Number(p.fornecedor_id));
+      if(forn) resumo += ' · Banco: '+(forn.banco||'—')+' Ag: '+(forn.agencia||'—')+' Conta: '+(forn.conta||'—')+' Pix: '+(forn.chave_pix||'—');
+    }catch(e){}
+  }
+  const r = await autenticarPedidoCaixa(p.id, 'Autenticar pedido no caixa', resumo, p.tipo==='PAGAMENTO_FORNECEDOR');
+  if(r){ carregarPedidosCaixa(); renderCaixa(); }
+}
+async function aceitarPedidoFornecedor(id){
+  const auth = await pedirAutenticacaoCaixa('Aceitar pagamento no caixa', 'O caixa aceita (OK) o pagamento — depois o Financeiro precisa autorizar.', false);
+  if(!auth || !auth.matricula || !auth.senha){ toast('Aceite cancelado','error'); return; }
+  const r = await apiPOST('/api/pedidos-financeiro/'+id+'/aceitar-caixa', {...userPayload(), matricula: auth.matricula, senha: auth.senha});
+  if(r.sucesso){ toast(r.mensagem); carregarPedidosCaixa(); } else toast(r.erro||'Erro','error');
+}
+/* Pagar fornecedor (no caixa): escolhe o fornecedor cadastrado e o
+   tipo de transação; o pedido vai para o Financeiro autorizar e só
+   depois o caixa finaliza (com a senha do ADM). */
+async function modalPagarFornecedor(origem){
+  const origemFluxo = origem === 'financeiro' ? 'financeiro' : 'caixa';
+  const fr = await apiGET('/api/fornecedores');
+  const fornecedores = fr.fornecedores||[];
+  const st = await apiGET('/api/caixa/status-online');
+  const caixas = st.caixas_abertos||[];
+  document.getElementById('modalContainer').innerHTML = `<div class="modal-overlay" onclick="if(event.target===this)this.remove()">
+    <div class="modal"><h3><i data-lucide="truck"></i> Pagar fornecedor</h3>
+      <p style="font-size:13px;color:var(--muted)">${origemFluxo==='financeiro'?'O Financeiro solicita o pagamento: a solicitação chega ao caixa, o caixa aceita (OK) e pede a autorização do Financeiro; autorizado, o caixa finaliza com a senha do ADM. Os dados bancários do fornecedor são puxados do cadastro.':'O pedido vai para o Financeiro autorizar; depois o caixa finaliza com a senha do ADM. Os dados bancários do fornecedor são puxados do cadastro.'}</p>
+      <div class="form-grid">
+        <div class="form-group" style="grid-column:1/-1"><label>Fornecedor cadastrado</label><select id="pfFornecedor">${fornecedores.map(f=>`<option value="${f.id}">${escaparHtmlIntegracao(f.nome||'')} — ${escaparHtmlIntegracao(f.cnpj||'')}</option>`).join('') || '<option value="">Nenhum fornecedor cadastrado</option>'}</select></div>
+        <div class="form-group"><label>Valor (R$)</label><input id="pfValor" type="number" step="0.01" min="0.01"></div>
+        <div class="form-group"><label>Tipo de transação</label><select id="pfTipo"><option>PIX</option><option>TRANSFERENCIA</option><option>LINK</option><option>DINHEIRO</option></select></div>
+        <div class="form-group"><label>Caixa</label><select id="pfCaixa">${caixas.map(c=>`<option value="${c.id}">${escaparHtmlIntegracao(c.nome||('Caixa '+c.id))}</option>`).join('') || '<option value="">Nenhum caixa aberto</option>'}</select></div>
+        <div class="form-group"><label>Comprovante</label><select id="pfComprovanteTipo"><option>BOLETO</option><option>NOTA_FISCAL</option><option>RECIBO</option><option>COMPROVANTE</option></select></div>
+        <div class="form-group"><label>Nº do comprovante</label><input id="pfComprovanteRef" placeholder="Nº da NF / boleto / recibo"></div>
+        <div class="form-group" style="grid-column:1/-1"><label style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="pfDespesaEventual"> Despesa eventual (sem comprovante no momento — abre autorização para o ADM justificar)</label></div>
+        <div class="form-group" style="grid-column:1/-1"><label>Justificativa (despesa eventual)</label><input id="pfJustificativa" placeholder="O que é este pagamento?"></div>
+      </div>
+      <div class="form-actions"><button class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Cancelar</button>
+      <button class="btn btn-primary" onclick="solicitarPagamentoFornecedor('${origemFluxo}')"><i data-lucide="send"></i> ${origemFluxo==='financeiro'?'Enviar ao caixa':'Enviar ao Financeiro'}</button></div></div></div>`;
+  lucide.createIcons();
+}
+async function solicitarPagamentoFornecedor(origem){
+  const fornecedorId = document.getElementById('pfFornecedor')?.value;
+  const valor = parseFloat(document.getElementById('pfValor')?.value||'0');
+  if(!fornecedorId){ toast('Escolha o fornecedor','error'); return; }
+  if(!(valor > 0)){ toast('Informe o valor','error'); return; }
+  const dados = {...userPayload(),
+    fornecedor_id: parseInt(fornecedorId),
+    valor,
+    tipo_transacao: document.getElementById('pfTipo')?.value || 'PIX',
+    forma_pagamento: document.getElementById('pfTipo')?.value || 'PIX',
+    caixa_id: document.getElementById('pfCaixa')?.value || undefined,
+    comprovante_tipo: document.getElementById('pfComprovanteTipo')?.value || 'BOLETO',
+    comprovante_ref: document.getElementById('pfComprovanteRef')?.value || '',
+    despesa_eventual: document.getElementById('pfDespesaEventual')?.checked || false,
+    justificativa: document.getElementById('pfJustificativa')?.value || ''};
+  const rota = origem === 'financeiro' ? '/api/pedidos-financeiro/solicitar-pagamento-fornecedor' : '/api/pedidos-financeiro/criar';
+  const corpo = origem === 'financeiro' ? dados : {...dados, tipo: 'PAGAMENTO_FORNECEDOR', origem: 'caixa'};
+  const r = await apiPOST(rota, corpo);
+  if(!r.sucesso){ toast(r.erro||'Erro','error'); return; }
+  toast(r.mensagem || 'Solicitação enviada.');
+  fecharModalSeguro();
+  if(typeof carregarPedidosCaixa === 'function') carregarPedidosCaixa();
+  if(typeof renderContas === 'function' && window.currentView === 'contas') renderContas();
+}
 async function finalizarVenda(){
   if(!itensVendaTemp.length){ toast('Adicione itens à venda','error'); return; }
   const balcao = document.getElementById('chkBalcao').checked;
   const comanda_id = balcao ? null : document.getElementById('vComanda').value;
   if(!balcao && !comanda_id){ toast('Selecione a comanda ou marque Cliente balcão','error'); return; }
-  let senha_adm = null;
-  if(balcao){
-    const ok = await pedirSenhaAdm('Venda sem comanda (balcão)');
-    if(!ok || !ok.senha){ toast('Venda cancelada: senha ADM não informada','error'); return; }
-    senha_adm = ok.senha;
-  }
   const totalConf = itensVendaTemp.reduce((a,i)=>a+i.total,0);
-  const senha_usuario = await confirmarComSenha('Finalizar venda', 'Venda de '+fmt(totalConf)+' ('+itensVendaTemp.length+' item(ns)) - '+(balcao?'Balcão sem comanda':'Comanda selecionada'));
+  const senha_usuario = await confirmarComSenha('Fechar venda', 'Venda de '+fmt(totalConf)+' ('+itensVendaTemp.length+' item(ns)) - '+(balcao?'Venda balcão':'Comanda selecionada')+'. O pedido vai para o caixa autenticar.');
   if(!senha_usuario){ toast('Venda não confirmada','error'); return; }
   const st = await apiGET('/api/caixa/status-online');
   const caixa_id = (st.caixas_abertos||[])[0]?.id;
   const r = await apiPOST('/api/venda/criar', {...userPayload(), senha_usuario,
     cliente_nome: balcao ? (document.getElementById('vCliente').value||'Balcão') : undefined,
-    comanda_id: comanda_id ? parseInt(comanda_id) : null, senha_adm,
+    comanda_id: comanda_id ? parseInt(comanda_id) : null,
     forma_pagamento:document.getElementById('vPagto').value, itens:itensVendaTemp, caixa_id});
-  if(r.sucesso){
-    toast('Venda #'+r.venda_id+' finalizada! Total '+fmt(r.total));
-    itensVendaTemp=[]; window._comandaPendentePdv=null; renderCaixa();
-    if(confirm('Emitir cupom fiscal da venda #'+r.venda_id+'?')) imprimirCupom(r.venda_id);
-  } else toast(r.erro||'Erro ao finalizar','error');
+  if(!r.sucesso){ toast(r.erro||'Erro ao fechar a venda','error'); return; }
+  // O pedido só vira venda depois da autenticação do caixa de plantão.
+  const auth = await autenticarPedidoCaixa(r.pedido_id, 'Autenticar venda no caixa', 'Pedido '+r.codigo+' — '+fmt(r.total)+' ('+(balcao?'venda balcão':'comanda')+').');
+  if(!auth){ toast('Pedido '+r.codigo+' ficou aguardando autenticação do caixa.','warn'); itensVendaTemp=[]; window._comandaPendentePdv=null; renderCaixa(); return; }
+  toast('Venda #'+auth.venda_id+' finalizada! Total '+fmt(r.total));
+  itensVendaTemp=[]; window._comandaPendentePdv=null; renderCaixa();
+  if(auth.venda_id && confirm('Emitir cupom fiscal da venda #'+auth.venda_id+'?')) imprimirCupom(auth.venda_id);
 }
 async function estornarVenda(id){
-  const ok = await pedirSenhaAdm('Estornar venda #'+id,
-    '<div class="form-group"><label>Motivo do estorno</label><input id="motivoEstorno" placeholder="Ex.: lançamento errado"></div>');
-  if(!ok || !ok.senha){ toast('Estorno cancelado','error'); return; }
-  const senha_usuario = await confirmarComSenha('Estorno', 'Estornar a venda #'+id);
+  const motivo = await pedirMotivoEstorno();
+  if(motivo === null){ toast('Estorno cancelado','error'); return; }
+  const senha_usuario = await confirmarComSenha('Estorno', 'Estornar a venda #'+id+' — o estorno vira um pedido de ajuste e só se efetiva depois da autenticação do caixa (itens voltam ao estoque e o caixa é debitado).');
   if(!senha_usuario){ toast('Estorno não confirmado','error'); return; }
-  const r = await apiPOST('/api/venda/estornar', {...userPayload(), senha_usuario, venda_id:id, senha_adm:ok.senha, motivo:ok.motivo});
-  if(r.sucesso){ toast('Venda #'+id+' estornada'); renderVendas(); } else toast(r.erro||'Erro no estorno','error');
+  const r = await apiPOST('/api/venda/estornar', {...userPayload(), senha_usuario, venda_id:id, motivo});
+  if(!r.sucesso){ toast(r.erro||'Erro no estorno','error'); return; }
+  const auth = await autenticarPedidoCaixa(r.pedido_id, 'Autenticar estorno no caixa', 'Estorno '+r.codigo+' — venda #'+id+'.');
+  if(!auth){ toast('Estorno '+r.codigo+' ficou aguardando autenticação do caixa.','warn'); renderVendas(); return; }
+  toast('Venda #'+id+' estornada'); renderVendas();
 }
 async function imprimirCupom(id){
   const r = await apiGET('/api/venda/cupom?id='+id);
@@ -2576,7 +2841,7 @@ async function fecharCaixa(){
   const senha_usuario = await confirmarComSenha('Fechar caixa', 'Fechamento com saldo de '+fmt(st.saldo_atual));
   if(!senha_usuario){ toast('Fechamento não confirmado','error'); return; }
   const r = await apiPOST('/api/caixa/fechar', {...userPayload(), senha_usuario, caixa_id:cid, valor_fechamento:st.saldo_atual});
-  if(r.sucesso){ toast('Caixa fechado!'); renderCaixa(); } else toast(r.erro||'Erro','error');
+  if(r.sucesso){ toast('Caixa fechado! Créditos '+fmt(r.apuracao?.creditos)+' · Débitos '+fmt(r.apuracao?.debitos)+' · Crédito na tesouraria '+fmt(r.valor_fechamento)); renderCaixa(); } else toast(r.erro||'Erro','error');
 }
 async function registrarMovimento(){
   const tipoMov = document.getElementById('movTipo').value;
@@ -3435,10 +3700,16 @@ function modalFornecedor(fornecedor={}){
         <div class="form-group"><label>Email</label><input id="fEmail"></div>
         <div class="form-group"><label>Categoria</label><select id="fCat"><option>Insumos</option><option>Embalagens</option><option>Manutenção</option><option>Outros</option></select></div>
         <div class="form-group" style="grid-column:1/-1"><label>Endereço</label><input id="fEnd"></div>
+        <div class="form-group" style="grid-column:1/-1"><label style="font-weight:700">Dados bancários (usados no “Pagar fornecedor”)</label></div>
+        <div class="form-group"><label>Banco</label><input id="fBanco" placeholder="Ex.: Banco do Brasil"></div>
+        <div class="form-group"><label>Agência</label><input id="fAgencia" placeholder="Ex.: 1234-5"></div>
+        <div class="form-group"><label>Conta</label><input id="fConta" placeholder="Ex.: 12345-6"></div>
+        <div class="form-group"><label>Chave Pix</label><input id="fChavePix" placeholder="CPF, CNPJ, e-mail, telefone ou aleatória"></div>
+        <div class="form-group"><label>Tipo da chave Pix</label><select id="fTipoChavePix"><option value="">—</option><option>CPF</option><option>CNPJ</option><option>EMAIL</option><option>TELEFONE</option><option>ALEATORIA</option></select></div>
       </div>
       <div class="form-actions"><button class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Cancelar</button>
       <button class="btn btn-primary" onclick="salvarFornecedor(${fornecedor.id??'null'})"><i data-lucide="save"></i> Salvar</button></div></div></div>`;
-  preencherFormulario({fNome:fornecedor.nome,fCnpj:fornecedor.cnpj,fTel:fornecedor.telefone,fEmail:fornecedor.email,fCat:fornecedor.categoria_fornecimento||'Insumos',fEnd:fornecedor.endereco});
+  preencherFormulario({fNome:fornecedor.nome,fCnpj:fornecedor.cnpj,fTel:fornecedor.telefone,fEmail:fornecedor.email,fCat:fornecedor.categoria_fornecimento||'Insumos',fEnd:fornecedor.endereco,fBanco:fornecedor.banco,fAgencia:fornecedor.agencia,fConta:fornecedor.conta,fChavePix:fornecedor.chave_pix,fTipoChavePix:fornecedor.tipo_chave_pix||''});
   lucide.createIcons();
 }
 async function salvarFornecedor(id){
@@ -3449,7 +3720,7 @@ async function salvarFornecedor(id){
      e no servidor quando ligado. */
   const espelhoFor = window.__assadosLocal && window.__assadosLocal.gravarCadastroLocal;
   if(!espelhoFor){ toast('Banco local indisponível — não foi gravado.','error'); return; }
-  const okFor = await espelhoFor('fornecedores', {id:id, nome:document.getElementById('fNome').value, cnpj:document.getElementById('fCnpj').value, tel:document.getElementById('fTel').value, email:document.getElementById('fEmail').value, cat:document.getElementById('fCat').value, end:document.getElementById('fEnd').value});
+  const okFor = await espelhoFor('fornecedores', {id:id, nome:document.getElementById('fNome').value, cnpj:document.getElementById('fCnpj').value, tel:document.getElementById('fTel').value, email:document.getElementById('fEmail').value, cat:document.getElementById('fCat').value, end:document.getElementById('fEnd').value, banco:document.getElementById('fBanco').value, agencia:document.getElementById('fAgencia').value, conta:document.getElementById('fConta').value, chave_pix:document.getElementById('fChavePix').value, tipo_chave_pix:document.getElementById('fTipoChavePix').value});
   if(okFor){ toast('Fornecedor salvo!'); fecharModalSeguro(); renderFornecedores(); }
 }
 // ===== FUNCIONARIOS =====
@@ -3993,7 +4264,7 @@ async function renderComandas(){
   lucide.createIcons();
 }
 async function criarComanda(tipo){ const n = prompt('Nome do cliente (opcional):')||''; const r = await apiPOST('/api/comandas/criar', {...userPayload(), cliente_nome:n, tipo}); if(r.sucesso){ toast('Comanda '+r.numero+' criada. Imprima e envie ao PDV.'); renderComandas(); } else toast(r.erro||'Erro','error'); }
-async function fecharComanda(id){ const s = await confirmarComSenha('Fechar comanda #'+id, 'Baixar estoque e lançar no caixa'); if(!s){ toast('Cancelado','error'); return; } const r = await apiPOST('/api/comandas/fechar', {...userPayload(), comanda_id:id, senha_usuario:s}); if(r.sucesso){ toast('Fechada! Estoque baixado.'); renderComandas(); } else toast(r.erro||'Erro','error'); }
+async function fecharComanda(id){ const s = await confirmarComSenha('Fechar comanda #'+id, 'Baixar estoque e lançar no caixa'); if(!s){ toast('Cancelado','error'); return; } const r = await apiPOST('/api/comandas/fechar', {...userPayload(), comanda_id:id, senha_usuario:s}); if(!r.sucesso){ toast(r.erro||'Erro','error'); return; } const auth = await autenticarPedidoCaixa(r.pedido_id, 'Autenticar comanda no caixa', 'Comanda '+r.codigo+' — aguardando autenticação do caixa.'); if(!auth){ toast('Comanda '+r.codigo+' ficou aguardando autenticação do caixa.','warn'); renderComandas(); return; } toast('Comanda fechada! Estoque baixado e lançado no caixa.'); renderComandas(); }
 function enviarComandaParaPdv(id){ window._comandaPendentePdv=id; showView('caixa'); }
 function imprimirQR(id){ window.open('/api/comandas/qr/'+id, '_blank','width=440,height=620'); }
 // ===== PEDIDOS / IFOOD =====
@@ -4148,11 +4419,150 @@ async function salvarRemessa(){
   if(r.sucesso){ toast('Remessa '+r.codigo+' enviada!'); fecharModalSeguro(); renderRemessas(); } else toast(r.erro||'Erro','error');
 }
 async function receberRemessa(codigo){ const a = prompt('Assinatura de quem recebeu:'); if(!a) return; const r = await apiPOST('/api/remessas/receber', {...userPayload(), codigo, assinatura_recebedor:a}); if(r.sucesso){ toast('Recebida! Estoque atualizado.'); renderRemessas(); } else toast(r.erro||'Erro','error'); }
+/* ===== CONFIGURAÇÕES (só ADM) =====
+   Quem é o administrador (dados da pessoa), troca da senha do ADM e
+   designação de outro administrador — mais a área de Ajuda com o
+   telefone e o acesso remoto. Nenhuma senha aparece nesta tela. */
+async function renderConfiguracoes(){
+  const c = document.getElementById('content');
+  c.innerHTML = `<h1 class="page-title">Configurações</h1><p class="page-sub">Dados do administrador, senha do ADM e ajuda — só o administrador vê esta tela.</p>
+    <div class="card" id="cfgAdminBox"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
+  lucide.createIcons();
+  const [cfg, cargos, unidades, funcs] = await Promise.all([
+    apiGET('/api/admin/configuracoes'), apiGET('/api/cargos'), apiGET('/api/unidades'), apiGET('/api/funcionarios')
+  ]);
+  const box = document.getElementById('cfgAdminBox');
+  if(!box) return;
+  if(cfg.erro || !cfg.admin){ box.innerHTML = `<p style="color:var(--danger)">${escaparHtmlIntegracao(cfg.erro||'Não foi possível carregar as configurações.')}</p>`; return; }
+  const a = cfg.admin;
+  const listaCargos = (cargos.cargos||[]).map(x=>x.nome);
+  const listaUnidades = (unidades.unidades||[]).map(u=>`<option value="${u.id}" ${Number(a.unidade_id)===Number(u.id)?'selected':''}>${escaparHtmlIntegracao(u.nome||('Unidade '+u.id))}</option>`).join('') || `<option value="1" ${Number(a.unidade_id)===1?'selected':''}>Matriz</option><option value="2" ${Number(a.unidade_id)===2?'selected':''}>Filial</option>`;
+  const listaFuncs = (funcs.funcionarios||[]).filter(f=>String(f.status||'').toUpperCase()!=='INATIVO' && String(f.id)!==String(a.id));
+  const remoto = cfg.acesso_remoto_url || '';
+  window._acessoRemotoUrl = remoto;
+  box.innerHTML = `
+    <div class="grid-2">
+      <div class="card"><div class="card-title"><i data-lucide="user-cog"></i> Quem é o administrador</div>
+        <p class="card-sub" style="margin:8px 0">Dados da pessoa administradora. A matrícula é o login do ADM.</p>
+        <div class="form-grid">
+          <div class="form-group" style="grid-column:1/-1"><label>Nome *</label><input id="cfgAdmNome" value="${escaparHtmlIntegracao(a.nome||'')}"></div>
+          <div class="form-group"><label>Matrícula *</label><input id="cfgAdmMatricula" value="${escaparHtmlIntegracao(a.matricula||'')}"></div>
+          <div class="form-group"><label>Cargo</label><select id="cfgAdmCargo">${listaCargos.map(n=>`<option ${String(a.cargo||'')===n?'selected':''}>${escaparHtmlIntegracao(n)}</option>`).join('') || `<option>${escaparHtmlIntegracao(a.cargo||'Administrador')}</option>`}</select></div>
+          <div class="form-group"><label>E-mail</label><input id="cfgAdmEmail" type="email" value="${escaparHtmlIntegracao(a.email||'')}" placeholder="adm@assados.com.br"></div>
+          <div class="form-group"><label>Telefone</label><input id="cfgAdmTelefone" value="${escaparHtmlIntegracao(a.telefone||'')}" placeholder="(41) 99999-9999"></div>
+          <div class="form-group"><label>Unidade</label><select id="cfgAdmUnidade">${listaUnidades}</select></div>
+          <div class="form-group"><label>Perfil</label><input value="admin · nível 6" disabled></div>
+        </div>
+        <div class="form-actions"><button class="btn btn-primary" onclick="salvarDadosAdmin()"><i data-lucide="save"></i> Salvar dados do ADM</button></div>
+      </div>
+      <div class="card"><div class="card-title"><i data-lucide="key-round"></i> Alterar senha do ADM</div>
+        <p class="card-sub" style="margin:8px 0">A senha atual é conferida no servidor; a nova precisa ter no mínimo 8 caracteres e ser digitada duas vezes. A senha nunca aparece em texto puro em nenhuma tela.</p>
+        <div class="form-grid">
+          <div class="form-group" style="grid-column:1/-1"><label>Senha atual *</label><input id="cfgSenhaAtual" type="password" autocomplete="current-password"></div>
+          <div class="form-group"><label>Nova senha * (mín. 8 caracteres)</label><input id="cfgSenhaNova" type="password" minlength="8" autocomplete="new-password"></div>
+          <div class="form-group"><label>Confirmar nova senha *</label><input id="cfgSenhaConfirmar" type="password" minlength="8" autocomplete="new-password"></div>
+        </div>
+        <div class="form-actions"><button class="btn btn-primary" onclick="alterarSenhaAdmin()"><i data-lucide="key-round"></i> Alterar senha</button></div>
+      </div>
+    </div>
+    <div class="grid-2" style="margin-top:16px">
+      <div class="card"><div class="card-title"><i data-lucide="user-plus"></i> Designar outro administrador</div>
+        <p class="card-sub" style="margin:8px 0">Escolha um funcionário ativo para também ser administrador (perfil admin, nível 6). O ADM atual continua administrador — ninguém é rebaixado aqui.</p>
+        <div class="form-grid"><div class="form-group" style="grid-column:1/-1"><label>Funcionário</label><select id="cfgDesignarFunc">${listaFuncs.map(f=>`<option value="${f.id}">${escaparHtmlIntegracao(f.nome||'')} — ${escaparHtmlIntegracao(f.matricula||'')} (${escaparHtmlIntegracao(f.cargo||f.role||'')})</option>`).join('') || '<option value="">Nenhum funcionário ativo disponível</option>'}</select></div></div>
+        <div class="form-actions"><button class="btn btn-secondary" onclick="designarAdmin()"><i data-lucide="shield-check"></i> Tornar administrador</button></div>
+      </div>
+      <div class="card"><div class="card-title"><i data-lucide="life-buoy"></i> Ajuda e suporte remoto</div>
+        <p class="card-sub" style="margin:8px 0">Telefone do administrador e acesso remoto para o suporte.</p>
+        <p style="font-size:14px">Telefone do ADM: <b>${escaparHtmlIntegracao(a.telefone||'não cadastrado')}</b> ${a.telefone?`<a class="btn btn-sm btn-secondary" href="tel:${escaparHtmlIntegracao(String(a.telefone).replace(/[^0-9+]/g,''))}"><i data-lucide="phone"></i> Ligar</a>`:''}</p>
+        <p style="font-size:13px;color:var(--muted)">Acesso remoto: ${remoto?`<b>configurado</b> <span style="word-break:break-all">${escaparHtmlIntegracao(remoto)}</span>`:'<b>não configurado</b> — o ERP não tem acesso remoto embutido; a sessão usa uma ferramenta externa (AnyDesk, TeamViewer ou similar).'}</p>
+        <div class="form-actions">
+          <button class="btn btn-primary" onclick="abrirAcessoRemoto()"><i data-lucide="monitor-up"></i> ${remoto?'Abrir acesso remoto':'Configurar acesso remoto'}</button>
+          ${remoto?`<button class="btn btn-secondary" onclick="copiarAcessoRemoto()">Copiar link/ID</button>`:''}
+        </div>
+        <p style="font-size:12px;color:var(--muted);margin-top:8px">O botão abre a sessão remota configurada. Sem ferramenta externa instalada, não há como abrir o acesso — o ERP só guarda o link/ID e abre ele.</p>
+      </div>
+    </div>`;
+  lucide.createIcons();
+}
+async function salvarDadosAdmin(){
+  const dados = {...userPayload(),
+    nome: document.getElementById('cfgAdmNome')?.value.trim(),
+    matricula: document.getElementById('cfgAdmMatricula')?.value.trim(),
+    email: document.getElementById('cfgAdmEmail')?.value.trim(),
+    telefone: document.getElementById('cfgAdmTelefone')?.value.trim(),
+    cargo: document.getElementById('cfgAdmCargo')?.value,
+    unidade_id: document.getElementById('cfgAdmUnidade')?.value};
+  if(!dados.nome){ toast('Informe o nome do ADM.','error'); return; }
+  if(!dados.matricula){ toast('Informe a matrícula do ADM.','error'); return; }
+  const r = await apiPOST('/api/admin/configuracoes', dados);
+  if(r.sucesso){ toast('Dados do ADM salvos.'); renderConfiguracoes(); }
+  else toast(r.erro||'Erro','error');
+}
+async function alterarSenhaAdmin(){
+  const atual = document.getElementById('cfgSenhaAtual')?.value || '';
+  const nova = document.getElementById('cfgSenhaNova')?.value || '';
+  const confirmar = document.getElementById('cfgSenhaConfirmar')?.value || '';
+  if(!atual || !nova || !confirmar){ toast('Preencha a senha atual, a nova senha e a confirmação.','error'); return; }
+  if(nova.length < 8){ toast('A nova senha precisa ter no mínimo 8 caracteres.','error'); return; }
+  if(nova !== confirmar){ toast('A confirmação não confere com a nova senha.','error'); return; }
+  const r = await apiPOST('/api/admin/alterar-senha', {...userPayload(), senha_atual: atual, nova_senha: nova, confirmar_senha: confirmar});
+  if(r.sucesso){
+    toast(r.mensagem || 'Senha do ADM alterada.');
+    ['cfgSenhaAtual','cfgSenhaNova','cfgSenhaConfirmar'].forEach(id=>{ const el=document.getElementById(id); if(el) el.value=''; });
+  } else toast(r.erro||'Erro','error');
+}
+async function designarAdmin(){
+  const id = document.getElementById('cfgDesignarFunc')?.value;
+  if(!id){ toast('Escolha o funcionário.','error'); return; }
+  if(!confirm('Tornar este funcionário administrador (perfil admin, nível 6)?')) return;
+  const r = await apiPOST('/api/admin/designar', {...userPayload(), funcionario_id: id});
+  if(r.sucesso){ toast(r.mensagem); renderConfiguracoes(); }
+  else toast(r.erro||'Erro','error');
+}
+/* Acesso remoto (suporte): o ERP não tem área de trabalho remota
+   embutida — a sessão usa uma ferramenta externa. O botão abre o
+   link configurado; se for um ID (não um link), mostra para copiar
+   e colar na ferramenta. Sem nada configurado, abre o cadastro. */
+async function abrirAcessoRemoto(){
+  const cfg = await apiGET('/api/admin/configuracoes');
+  const url = (cfg.acesso_remoto_url || '').trim();
+  if(!url){ modalAcessoRemoto(''); return; }
+  if(/^https?:\/\//i.test(url)){ window.open(url, '_blank', 'noopener'); return; }
+  document.getElementById('modalContainer').innerHTML = `<div class="modal-overlay" onclick="if(event.target===this)this.remove()">
+    <div class="modal"><h3><i data-lucide="monitor-up"></i> Acesso remoto (suporte)</h3>
+      <p style="font-size:13px;color:var(--muted)">O acesso remoto está configurado como ID (não é um link). Copie o ID e cole na ferramenta de acesso remoto (AnyDesk, TeamViewer ou similar).</p>
+      <p style="font-size:18px;font-weight:700;word-break:break-all">${escaparHtmlIntegracao(url)}</p>
+      <div class="form-actions"><button class="btn btn-secondary" onclick="copiarAcessoRemoto()">Copiar ID</button>
+      <button class="btn btn-primary" onclick="fecharModalSeguro();modalAcessoRemoto(window._acessoRemotoUrl||'')">Alterar</button></div></div></div>`;
+  lucide.createIcons();
+}
+function modalAcessoRemoto(atual){
+  document.getElementById('modalContainer').innerHTML = `<div class="modal-overlay" onclick="if(event.target===this)this.remove()">
+    <div class="modal"><h3><i data-lucide="monitor-up"></i> Acesso remoto (suporte)</h3>
+      <p style="font-size:13px;color:var(--muted)">O ERP não tem acesso remoto embutido. A sessão de suporte usa uma ferramenta externa (AnyDesk, TeamViewer, RustDesk ou similar): cole abaixo o link da sessão ou o ID do computador (ex.: ID do AnyDesk). Quando configurado, o botão “Abrir acesso remoto” abre o link — ou mostra o ID para copiar e colar na ferramenta.</p>
+      <div class="form-grid"><div class="form-group" style="grid-column:1/-1"><label>Link da sessão ou ID do acesso remoto</label><input id="cfgAcessoRemoto" placeholder="https://... ou ID (ex.: 123 456 789)" value="${escaparHtmlIntegracao(atual||'')}"></div></div>
+      <div class="form-actions"><button class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Cancelar</button>
+      <button class="btn btn-primary" onclick="salvarAcessoRemoto()"><i data-lucide="save"></i> Salvar</button></div></div></div>`;
+  lucide.createIcons();
+}
+async function salvarAcessoRemoto(){
+  const url = document.getElementById('cfgAcessoRemoto')?.value.trim() || '';
+  const r = await apiPOST('/api/admin/configuracoes', {...userPayload(), acesso_remoto_url: url});
+  if(r.sucesso){ toast(url ? 'Acesso remoto configurado.' : 'Acesso remoto removido.'); fecharModalSeguro(); renderConfiguracoes(); }
+  else toast(r.erro||'Erro','error');
+}
+async function copiarAcessoRemoto(){
+  const cfg = await apiGET('/api/admin/configuracoes');
+  const url = (cfg.acesso_remoto_url || '').trim();
+  if(!url) return;
+  try{ await navigator.clipboard.writeText(url); toast('Link/ID copiado.'); }
+  catch(e){ prompt('Copie o link/ID do acesso remoto:', url); }
+}
 // ===== CONTAS =====
 async function renderContas(){
   const c = document.getElementById('content');
   c.innerHTML = `<h1 class="page-title">Contas a Pagar / Receber</h1><p class="page-sub">Títulos financeiros e faturamento a prazo.</p>
-    <div class="card"><button class="btn btn-primary" onclick="modalConta()"><i data-lucide="plus"></i> Nova Conta</button></div>
+    <div class="card" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-primary" onclick="modalConta()"><i data-lucide="plus"></i> Nova Conta</button><button class="btn btn-secondary" onclick="modalPagarFornecedor('financeiro')"><i data-lucide="truck"></i> Pagar fornecedor</button></div>
     <div class="card" id="contasTable"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
   lucide.createIcons();
   const r = await apiGET('/api/contas');
@@ -4161,7 +4571,7 @@ async function renderContas(){
     {chave:'descricao',titulo:'Descrição'}, {chave:'pessoa',titulo:'Pessoa'}, {chave:'valor',titulo:'Valor',render:d=>fmt(d.valor)},
     {chave:'vencimento',titulo:'Vencimento'}, {chave:'categoria',titulo:'Categoria'},
     {chave:'status',titulo:'Status',render:d=>`<span class="badge ${d.status==='PAGO'||d.status==='RECEBIDO'?'ok':'warn'}">${d.status||'-'}</span>`}
-  ], d=>d.status==='ABERTO'?`<button class="btn btn-sm btn-primary" onclick="pagarConta(${d.id})"><i data-lucide="check"></i> Pagar/Receber</button>`:'');
+  ], d=>d.status==='ABERTO'?`<button class="btn btn-sm btn-primary" onclick="pagarConta(${d.id})"><i data-lucide="check"></i> Pagar/Receber</button>`:(d.status==='AGUARDANDO_CAIXA'&&d.pedido_id?`<button class="btn btn-sm btn-primary" onclick="autenticarPedidoCaixa(${d.pedido_id},'Autenticar baixa no caixa','Conta #${d.id} — ${fmt(d.valor)}').then(r=>{if(r)renderContas();})"><i data-lucide="lock"></i> Autenticar no caixa</button>`:''));
   lucide.createIcons();
 }
 function modalConta(){
@@ -4183,7 +4593,46 @@ async function salvarConta(){
   const r = await apiPOST('/api/contabilidade/conta/criar', {...userPayload(), tipo:document.getElementById('ctTipo').value, descricao:document.getElementById('ctDesc').value, pessoa:document.getElementById('ctPessoa').value, valor:document.getElementById('ctValor').value, vencimento:document.getElementById('ctVenc').value, categoria:document.getElementById('ctCat').value});
   if(r.sucesso){ toast('Conta criada!'); fecharModalSeguro(); renderContas(); } else toast(r.erro||'Erro','error');
 }
-async function pagarConta(id){ const r = await apiPOST('/api/contabilidade/conta/pagar', {...userPayload(), conta_id:id}); if(r.sucesso){ toast('Baixa realizada!'); renderContas(); } else toast(r.erro||'Erro','error'); }
+async function pagarConta(id){
+  // Pré-lançamento: a conta vai para um caixa aberto escolhido; o
+  // caixa recebe o boleto e paga (ou confere o dinheiro e dá OK).
+  const contas = await apiGET('/api/contas');
+  const conta = (contas.contas||[]).find(c=>Number(c.id)===Number(id));
+  const st = await apiGET('/api/caixa/status-online');
+  const caixas = st.caixas_abertos||[];
+  document.getElementById('modalContainer').innerHTML = `<div class="modal-overlay" onclick="if(event.target===this)this.remove()">
+    <div class="modal"><h3><i data-lucide="file-text"></i> ${conta && String(conta.tipo||'').toUpperCase()==='RECEBER' ? 'Receber' : 'Pagar'} conta — ${escaparHtmlIntegracao(conta?.descricao||('#'+id))} · ${fmt(conta?.valor||0)}</h3>
+      <p style="font-size:13px;color:var(--muted)">O pré-lançamento vai para o caixa escolhido. Dinheiro soma no saldo do caixa; Pix, cartão ou transferência vão para a conta bancária (aparecem no movimento, sem somar no caixa).</p>
+      <div class="form-grid">
+        <div class="form-group"><label>Caixa aberto</label><select id="pcCaixa">${caixas.map(c=>`<option value="${c.id}">${escaparHtmlIntegracao(c.nome||('Caixa '+c.id))}</option>`).join('') || '<option value="">Nenhum caixa aberto</option>'}</select></div>
+        <div class="form-group"><label>Meio de pagamento</label><select id="pcMeio"><option>DINHEIRO</option><option>PIX</option><option>CARTAO</option><option>TRANSFERENCIA</option><option>BOLETO</option></select></div>
+        <div class="form-group"><label>Comprovante</label><select id="pcComprovanteTipo"><option>BOLETO</option><option>NOTA_FISCAL</option><option>RECIBO</option><option>COMPROVANTE</option></select></div>
+        <div class="form-group"><label>Nº do comprovante</label><input id="pcComprovanteRef" placeholder="Nº da NF / boleto / recibo"></div>
+        <div class="form-group" style="grid-column:1/-1"><label style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="pcDespesaEventual"> Despesa eventual (sem comprovante no momento — abre autorização para o ADM justificar)</label></div>
+        <div class="form-group" style="grid-column:1/-1"><label>Justificativa (despesa eventual)</label><input id="pcJustificativa" placeholder="O que é este pagamento?"></div>
+        <div class="form-group" style="grid-column:1/-1"><label>Confirmação (Pix visual / cartão pela maquininha)</label><input id="pcConfirmacao" placeholder="Ex.: Pix conferido no extrato · maquininha OK nº ..."></div>
+      </div>
+      <div class="form-actions"><button class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Cancelar</button>
+      <button class="btn btn-primary" onclick="confirmarPagarConta(${id})"><i data-lucide="send"></i> Enviar ao caixa</button></div></div></div>`;
+  lucide.createIcons();
+}
+async function confirmarPagarConta(id){
+  const r = await apiPOST('/api/contabilidade/conta/pagar', {...userPayload(), conta_id:id,
+    caixa_id: document.getElementById('pcCaixa')?.value || undefined,
+    forma_pagamento: document.getElementById('pcMeio')?.value || 'DINHEIRO',
+    meio_pagamento: document.getElementById('pcMeio')?.value || 'DINHEIRO',
+    comprovante_tipo: document.getElementById('pcComprovanteTipo')?.value || 'BOLETO',
+    comprovante_ref: document.getElementById('pcComprovanteRef')?.value || '',
+    despesa_eventual: document.getElementById('pcDespesaEventual')?.checked || false,
+    justificativa: document.getElementById('pcJustificativa')?.value || '',
+    confirmacao_visual: document.getElementById('pcConfirmacao')?.value || '',
+    autenticacao_maquininha: document.getElementById('pcConfirmacao')?.value || ''});
+  if(!r.sucesso){ toast(r.erro||'Erro','error'); return; }
+  fecharModalSeguro();
+  toast('Pré-lançamento '+r.codigo+' enviado ao caixa — aguardando autenticação.');
+  const auth = await autenticarPedidoCaixa(r.pedido_id, 'Autenticar baixa no caixa', 'Pré-lançamento '+r.codigo+'. O caixa confere o dinheiro/lançamento e dá OK.');
+  renderContas();
+}
 // ===== TESOURARIA =====
 async function renderTesouraria(){
   const c = document.getElementById('content');
@@ -4207,11 +4656,66 @@ async function renderTesouraria(){
       {chave:'tipo',titulo:'Tipo',render:d=>`<span class="badge ${d.tipo==='ENTRADA'||d.tipo==='VENDA'||d.tipo==='SUPRIMENTO'?'ok':'danger'}">${d.tipo||'-'}</span>`},
       {chave:'descricao',titulo:'Descrição'}, {chave:'valor',titulo:'Valor',render:d=>fmt(d.valor)},
       {chave:'operator_matricula',titulo:'Operador'}, {chave:'created_at',titulo:'Data',render:d=>new Date(d.created_at).toLocaleString('pt-BR')}
-    ])}`;
+    ])}
+    <h3 style="margin:16px 0 10px;font-size:15px">Relatório diário (fechamento da tesouraria)</h3>
+    <div id="relatorioTes" style="font-size:13px"><p class="muted">Carregando...</p></div>
+    <div style="display:flex;gap:8px;margin:16px 0;flex-wrap:wrap">
+      <button class="btn btn-secondary" onclick="showView('caixas-adm')"><i data-lucide="cash-register"></i> Ver caixas (ADM)</button>
+    </div>`;
+  lucide.createIcons();
+  carregarRelatorioTesouraria();
+}
+/* Último relatório diário gerado no fechamento da tesouraria. */
+async function carregarRelatorioTesouraria(){
+  const box = document.getElementById('relatorioTes'); if(!box) return;
+  const r = await apiGET('/api/tesouraria/relatorios');
+  const lista = r.relatorios||[];
+  if(!lista.length){ box.innerHTML = '<p class="muted">Nenhum relatório diário ainda — o relatório é gerado ao fechar a tesouraria.</p>'; return; }
+  const rel = lista[0];
+  const t = rel.totais||{}, pos = rel.posicao_contabil||{};
+  box.innerHTML = `<div class="card" style="margin-top:0"><div class="card-title"><i data-lucide="file-text"></i> Relatório de ${escaparHtmlIntegracao(rel.data||'')}</div>
+    <div style="display:flex;gap:18px;flex-wrap:wrap;margin:10px 0">
+      <span>Entradas: <b>${fmt(t.entradas)}</b></span><span>Saídas: <b>${fmt(t.saidas)}</b></span><span>Saldo do dia: <b>${fmt(t.saldo)}</b></span>
+      <span>Saldo inicial: <b>${fmt(rel.saldo_inicial)}</b></span><span>Saldo final: <b>${fmt(rel.saldo_final)}</b></span>
+    </div>
+    <div style="display:flex;gap:18px;flex-wrap:wrap">
+      <span>Caixa (1.1.01): <b>${fmt(pos.caixa_1_1_01)}</b></span><span>Bancos (1.1.02): <b>${fmt(pos.bancos_1_1_02)}</b></span>
+      <span>Receitas (4.1): <b>${fmt(pos.receitas_4_1)}</b></span><span>CMV (5.1.01): <b>${fmt(pos.cmv_5_1_01)}</b></span><span>Resultado: <b>${fmt(pos.resultado)}</b></span>
+    </div>
+    <div class="form-actions"><button class="btn btn-secondary" onclick="showView('gestao-sap')"><i data-lucide="calculator"></i> Ver na Contabilidade</button></div></div>`;
+  lucide.createIcons();
+}
+/* Visão do ADM dos caixas (item 10): quantos estão abertos, quais
+   estão movimentando, há quanto tempo estão abertos e o fechamento. */
+async function renderCaixasAdm(){
+  const c = document.getElementById('content');
+  c.innerHTML = `<h1 class="page-title">Caixas (ADM)</h1><p class="page-sub">Movimentação dos caixas — só o administrador vê esta tela.</p>
+    <div class="card" id="caixasAdmBox"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
+  lucide.createIcons();
+  const r = await apiGET('/api/caixas/adm');
+  if(r.erro){ document.getElementById('caixasAdmBox').innerHTML = `<p style="color:var(--danger)">${escaparHtmlIntegracao(r.erro)}</p>`; return; }
+  const fmtMin = m => m==null ? '—' : (m>=60 ? Math.floor(m/60)+'h '+String(m%60).padStart(2,'0')+'min' : m+' min');
+  document.getElementById('caixasAdmBox').innerHTML = `
+    <div class="kpi-grid">
+      <div class="kpi-card"><div class="kpi-icon" style="background:#dcfce7"><i data-lucide="cash-register" style="color:#15803d"></i></div><div><div class="kpi-label">Caixas abertos agora</div><div class="kpi-value">${r.abertos}</div><div class="kpi-sub">de ${(r.caixas||[]).length} caixa(s)</div></div></div>
+      <div class="kpi-card"><div class="kpi-icon" style="background:#dbeafe"><i data-lucide="safe" style="color:#2563eb"></i></div><div><div class="kpi-label">Tesouraria</div><div class="kpi-value" style="font-size:18px">${r.tesouraria?String(r.tesouraria.status||'').toUpperCase():'—'}</div><div class="kpi-sub">Saldo ${fmt(r.tesouraria?.saldo_atual||0)}</div></div></div>
+    </div>
+    ${tabelaSimples(r.caixas||[], [
+      {chave:'nome',titulo:'Caixa'},
+      {chave:'status',titulo:'Status',render:d=>`<span class="badge ${d.status==='aberto'?'ok':'danger'}">${d.status||'-'}</span>`},
+      {chave:'minutos_aberto',titulo:'Aberto há',render:d=>d.status==='aberto'?fmtMin(d.minutos_aberto):'—'},
+      {chave:'movimentos_hoje',titulo:'Movimentos hoje'},
+      {chave:'creditos_hoje',titulo:'Créditos hoje',render:d=>fmt(d.creditos_hoje)},
+      {chave:'debitos_hoje',titulo:'Débitos hoje',render:d=>fmt(d.debitos_hoje)},
+      {chave:'saldo_atual',titulo:'Saldo',render:d=>fmt(d.saldo_atual)},
+      {chave:'ultima_movimentacao',titulo:'Última movimentação',render:d=>d.ultima_movimentacao?new Date(d.ultima_movimentacao).toLocaleString('pt-BR'):'—'},
+      {chave:'fechada_em',titulo:'Fechamento',render:d=>d.fechada_em?new Date(d.fechada_em).toLocaleString('pt-BR'):'—'}
+    ])}
+    <div style="margin-top:12px"><button class="btn btn-secondary" onclick="showView('tesouraria')"><i data-lucide="safe"></i> Voltar à Tesouraria</button></div>`;
   lucide.createIcons();
 }
 async function abrirTesouraria(){ const s = await confirmarComSenha('Abrir Tesouraria', 'Abertura diária da tesouraria'); if(!s){ toast('Cancelado','error'); return; } const r = await apiPOST('/api/tesouraria/abrir', {...userPayload(), senha_usuario:s}); if(r.sucesso){ toast('Tesouraria aberta!'); renderTesouraria(); } else toast(r.erro||'Erro','error'); }
-async function fecharTesouraria(){ const s = await confirmarComSenha('Fechar Tesouraria', 'Encerramento do dia'); if(!s){ toast('Cancelado','error'); return; } const r = await apiPOST('/api/tesouraria/fechar', {...userPayload(), senha_usuario:s}); if(r.sucesso){ toast('Tesouraria fechada! Dia encerrado.'); renderTesouraria(); } else toast(r.erro||'Erro','error'); }
+async function fecharTesouraria(){ const s = await confirmarComSenha('Fechar Tesouraria', 'Encerramento do dia'); if(!s){ toast('Cancelado','error'); return; } const r = await apiPOST('/api/tesouraria/fechar', {...userPayload(), senha_usuario:s}); if(r.sucesso){ const rel=r.relatorio||{}; toast('Tesouraria fechada! Entradas '+fmt(rel.totais?.entradas)+' · Saídas '+fmt(rel.totais?.saidas)+' · '+(rel.lancamentos_gerados||0)+' lançamentos contábeis gerados.'); renderTesouraria(); } else toast(r.erro||'Erro','error'); }
 // ===== NOTAS FISCAIS =====
 async function renderNotasFiscais(){
   const c = document.getElementById('content');
@@ -4248,7 +4752,7 @@ async function renderAutorizacoes(){
     <button class="btn btn-sm btn-danger" style="margin-left:4px" onclick="decidirAut(${d.id},'negada')"><i data-lucide="x"></i> Rejeitar</button>`:'');
   lucide.createIcons();
 }
-async function decidirAut(id, dec){ const r = await apiPOST('/api/autorizacoes/decidir', {...userPayload(), autorizacao_id:id, decisao:dec}); if(r.sucesso){ toast('Decisão registrada!'); renderAutorizacoes(); } else toast(r.erro||'Erro','error'); }
+async function decidirAut(id, dec){ const r = await apiPOST('/api/autorizacoes/decidir', {...userPayload(), autorizacao_id:id, decisao:dec}); if(r.sucesso){ toast(r.detalhe || 'Decisão registrada!'); renderAutorizacoes(); } else toast(r.erro||'Erro','error'); }
 // ===== PONTO =====
 async function renderPonto(){
   const acesso = acessoLiberado('ponto');
@@ -4915,6 +5419,7 @@ async function renderIntegracoes(){
       </div>
     </div>`;
   lucide.createIcons();
+  if(ehAdminAtual()){ document.getElementById('content').insertAdjacentHTML('beforeend', htmlSecaoBancoApiPix()); inicializarSecaoBancoApiPix(); lucide.createIcons(); }
   const [banco,ifood,email]=await Promise.all([apiGET('/api/health'),apiGET('/api/ifood/status'),apiGET('/api/email/status')]);
   document.getElementById('integracaoBancoStatus').textContent=banco.tipo==='supabase'?(banco.status==='ok'?'Supabase conectado':'Supabase degradado'):'Modo local';
   document.getElementById('integracaoBancoDetalhe').textContent=banco.tipo==='supabase'?`${banco.tabelas_carregadas||0}/${banco.total_tabelas||0} tabelas carregadas`:'Dados armazenados em data.json';
@@ -5412,7 +5917,7 @@ const MODULOS_PERMISSAO_UI = [
   ['pdv-usuario','PDV do usuário'],['ponto-usuario','Meu ponto'],['consultas-usuario','Minhas consultas'],['seguranca','Segurança / Pânico'],['transporte','Transporte'],['bot-celular','Bot — celular'],['site-eventos','Eventos do site'],['auditoria-exclusoes','Auditoria de exclusões'],['funcionarios_completo','Funcionários (completo)'],['site-config','Config. do site'],
   ['almoxarifado','Almoxarifado'],['endomarketing','Endomarketing'],['cursos','Cursos'],['crm','CRM'],['crm_leads','CRM — leads'],['fluxo-caixa','Fluxo de caixa'],['conciliacao','Conciliação'],['movimentos','Movimentos'],['remessas','Remessas'],['controle-matriz','Controle da matriz'],
   ['folha_pagamento','Folha de pagamento'],['folha','Folha'],['treinamentos_viagens','Treinamentos e viagens'],['suporte_tecnico','Suporte técnico'],['lgpd_aceite','LGPD — aceite'],['tesouraria_unidade','Tesouraria da unidade'],['meta-ia','Meta IA'],['site-stats','Estatísticas do site'],['site-clientes','Clientes do site'],['site-pedidos','Pedidos do site'],
-  ['backup','Backup'],['admin','Administração'],['descontos-parceiros','Descontos de parceiros'],['atendimento','Atendimento'],['patrimonio','Patrimônio'],['imoveis','Imóveis']
+  ['backup','Backup'],['admin','Administração'],['descontos-parceiros','Descontos de parceiros'],['atendimento','Atendimento'],['patrimonio','Patrimônio'],['imoveis','Imóveis'],['caixas-adm','Caixas (ADM)'],['configuracoes','Configurações (ADM)']
 ];
 async function renderUnidades(){
   const c = document.getElementById('content');
@@ -5995,90 +6500,88 @@ function renderFolhaPagamento() {
 // ==========================================
 // 📞 CRM / LEADS
 // ==========================================
-function renderCrmLeads() {
-  return `
-  <div class="space-y-6">
-    <div class="flex justify-between items-center">
-      <div>
-        <h2 class="text-2xl font-bold text-slate-800">📞 CRM — Gestão de Leads</h2>
-        <p class="text-slate-500">Acompanhamento de prospects e distribuição inteligente</p>
-      </div>
-      <button onclick="modalNovoLead()" class="bg-green-600 text-white px-4 py-2 rounded-lg">+ Novo Lead</button>
+/* CRM de atividades (item 6): dados reais do servidor — o vendedor vê
+   e cadastra as PRÓPRIAS atividades; gerente/ADM veem todas. Cada
+   atividade tem evolução de etapa e linha do tempo de eventos. */
+async function renderCrmLeads() {
+  const c = document.getElementById('content');
+  c.innerHTML = `<h1 class="page-title">CRM — Atividades do vendedor</h1><p class="page-sub">Atividades que evoluem, cada uma com a sua linha do tempo. O vendedor vê e cadastra as próprias; gerente e ADM veem todas.</p>
+    <div class="card" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-primary" onclick="modalNovaAtividadeCrm()"><i data-lucide="plus"></i> Nova atividade</button><button class="btn btn-secondary" onclick="showView('crm')"><i data-lucide="phone-call"></i> Contatos CRM</button></div>
+    <div class="card" id="crmAtividadesBox"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
+  lucide.createIcons();
+  const r = await apiGET('/api/crm/atividades');
+  const box = document.getElementById('crmAtividadesBox');
+  if(!box) return;
+  if(r.erro){ box.innerHTML = `<p style="color:var(--danger)">${escaparHtmlIntegracao(r.erro)}</p>`; return; }
+  const lista = r.atividades||[];
+  window._atividadesCrm = lista;
+  const conta = s => lista.filter(a=>String(a.status||'')===s).length;
+  const etapas = ['pendente','em_andamento','aguardando_cliente','convertido','perdido'];
+  const rotuloEtapa = {pendente:'Pendente',em_andamento:'Em andamento',aguardando_cliente:'Aguardando cliente',convertido:'Convertido',perdido:'Perdido'};
+  box.innerHTML = `
+    <div class="kpi-grid">
+      <div class="kpi-card"><div class="kpi-label">Total de atividades</div><div class="kpi-value">${lista.length}</div></div>
+      <div class="kpi-card"><div class="kpi-label">Pendentes</div><div class="kpi-value">${conta('pendente')}</div></div>
+      <div class="kpi-card"><div class="kpi-label">Em andamento</div><div class="kpi-value">${conta('em_andamento')}</div></div>
+      <div class="kpi-card"><div class="kpi-label">Convertidas</div><div class="kpi-value">${conta('convertido')}</div></div>
     </div>
-    <div class="grid grid-cols-4 gap-4">
-      <div class="bg-slate-50 rounded-xl p-4 text-center">
-        <p class="text-2xl font-bold">24</p>
-        <p class="text-sm text-slate-500">Leads Novos</p>
+    ${lista.length ? lista.map(a=>`
+    <div class="card" style="margin-top:12px">
+      <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center">
+        <div><b>${escaparHtmlIntegracao(a.cliente_nome||'Cliente')}</b> · ${escaparHtmlIntegracao(a.tipo||'')} — ${escaparHtmlIntegracao(a.assunto||'')}
+        <div style="font-size:12px;color:var(--muted)">Vendedor: ${escaparHtmlIntegracao(a.vendedor_nome||'—')} · Criada em ${a.criado_em?new Date(a.criado_em).toLocaleString('pt-BR'):'—'} · Próx. contato: ${a.proximo_contato?new Date(a.proximo_contato).toLocaleDateString('pt-BR'):'—'}</div></div>
+        <div style="display:flex;gap:8px;align-items:center"><label style="font-size:12px">Etapa</label><select onchange="mudarEtapaAtividade(${a.id}, this.value)">${etapas.map(e=>`<option value="${e}" ${String(a.status)===e?'selected':''}>${rotuloEtapa[e]}</option>`).join('')}</select></div>
       </div>
-      <div class="bg-amber-50 rounded-xl p-4 text-center">
-        <p class="text-2xl font-bold">8</p>
-        <p class="text-sm text-amber-600">Aguardando Atendimento</p>
+      ${a.descricao?`<p style="font-size:13px;margin:8px 0">${escaparHtmlIntegracao(a.descricao)}</p>`:''}
+      <div style="margin-top:10px"><div style="font-weight:700;font-size:13px;margin-bottom:6px">Linha do tempo</div>
+        <div style="border-left:3px solid var(--border);padding-left:12px">${(a.eventos||[]).map(ev=>`<div style="padding:4px 0;font-size:13px"><b>${escaparHtmlIntegracao(ev.autor||'')}</b> <span style="color:var(--muted)">${ev.criado_em?new Date(ev.criado_em).toLocaleString('pt-BR'):''}</span><br>${escaparHtmlIntegracao(ev.texto||'')}</div>`).join('') || '<p class="muted" style="font-size:13px">Sem eventos ainda.</p>'}</div>
+        <div style="display:flex;gap:6px;margin-top:8px"><input id="eventoAtividade-${a.id}" placeholder="Registrar evento na linha do tempo..." style="flex:1"><button class="btn btn-sm btn-secondary" onclick="adicionarEventoAtividade(${a.id})">Registrar</button></div>
       </div>
-      <div class="bg-green-50 rounded-xl p-4 text-center">
-        <p class="text-2xl font-bold">12</p>
-        <p class="text-sm text-green-600">Convertidos</p>
+    </div>`).join('') : '<p class="muted" style="margin-top:12px">Nenhuma atividade ainda — crie a primeira.</p>'}`;
+  lucide.createIcons();
+}
+function modalNovoLead(){ modalNovaAtividadeCrm(); }
+async function modalNovaAtividadeCrm(){
+  const cli = await apiGET('/api/clientes');
+  const clientes = cli.clientes||[];
+  document.getElementById('modalContainer').innerHTML = `<div class="modal-overlay" onclick="if(event.target===this)this.remove()">
+    <div class="modal"><h3><i data-lucide="phone-call"></i> Nova atividade CRM</h3>
+      <div class="form-grid">
+        <div class="form-group" style="grid-column:1/-1"><label>Cliente</label><select id="crmAtCliente">${clientes.map(c=>`<option value="${c.id}">${escaparHtmlIntegracao(c.nome||'')}</option>`).join('') || '<option value="">Nenhum cliente cadastrado</option>'}</select><input id="crmAtClienteNome" placeholder="Ou digite o nome do cliente" style="margin-top:6px"></div>
+        <div class="form-group"><label>Tipo</label><select id="crmAtTipo"><option>ligacao</option><option>whatsapp</option><option>visita</option><option>email</option><option>proposta</option></select></div>
+        <div class="form-group"><label>Próximo contato</label><input id="crmAtProx" type="date"></div>
+        <div class="form-group" style="grid-column:1/-1"><label>Assunto</label><input id="crmAtAssunto" placeholder="Ex.: Orçamento de festa"></div>
+        <div class="form-group" style="grid-column:1/-1"><label>Descrição</label><input id="crmAtDesc" placeholder="Detalhes da atividade"></div>
       </div>
-      <div class="bg-red-50 rounded-xl p-4 text-center">
-        <p class="text-2xl font-bold">3</p>
-        <p class="text-sm text-red-600">Expirados</p>
-      </div>
-    </div>
-    <div class="bg-white rounded-2xl p-6 border">
-      <h3 class="font-bold text-lg mb-4">👥 Painel de Vendedores</h3>
-      <div class="overflow-x-auto">
-        <table class="w-full text-sm">
-          <thead>
-            <tr class="bg-slate-50">
-              <th class="text-left p-3">Vendedor</th>
-              <th class="text-center p-3">Status</th>
-              <th class="text-center p-3">Metas</th>
-              <th class="text-center p-3">Atendimentos</th>
-              <th class="text-center p-3">Conversão</th>
-              <th class="text-center p-3">Ação</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td class="p-3 font-medium">Maria Silva</td>
-              <td class="p-3 text-center"><span class="px-2 py-1 bg-green-100 text-green-700 rounded-full text-xs">✅ Disponível</span></td>
-              <td class="p-3 text-center"><span class="text-green-600 font-bold">102%</span></td>
-              <td class="p-3 text-center">18</td>
-              <td class="p-3 text-center">67%</td>
-              <td class="p-3 text-center"><button onclick="encaminharPara(2)" class="text-blue-600 hover:underline">Encaminhar</button></td>
-            </tr>
-            <tr>
-              <td class="p-3 font-medium">João Pereira</td>
-              <td class="p-3 text-center"><span class="px-2 py-1 bg-amber-100 text-amber-700 rounded-full text-xs">⏳ Ocupado</span></td>
-              <td class="p-3 text-center"><span class="text-red-600 font-bold">58%</span></td>
-              <td class="p-3 text-center">5</td>
-              <td class="p-3 text-center">20%</td>
-              <td class="p-3 text-center"><button class="text-slate-400 cursor-not-allowed">Indisponível</button></td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </div>
-    <div class="bg-white rounded-2xl p-6 border">
-      <h3 class="font-bold text-lg mb-4">📋 Leads e Tempo de Resposta</h3>
-      <div class="space-y-3">
-        <div class="p-3 border rounded-lg flex justify-between items-center">
-          <div>
-            <p class="font-medium">Cliente — Festa de Aniversário</p>
-            <p class="text-sm text-slate-500">Telefone: (41) 99999-1234 | Expira em: <span class="text-amber-600 font-bold">02h 15min</span></p>
-          </div>
-          <button onclick="iniciarAtendimento(101)" class="bg-green-600 text-white px-3 py-1 rounded-lg text-sm">Atender Agora</button>
-        </div>
-        <div class="p-3 border border-red-200 bg-red-50 rounded-lg flex justify-between items-center">
-          <div>
-            <p class="font-medium text-red-700">Empresa XYZ — Evento Corporativo</p>
-            <p class="text-sm text-red-500">⚠️ SEM CONTATO EM 24h — Expirado e redistribuído</p>
-          </div>
-          <span class="text-red-600 text-sm font-medium">Não Conforme</span>
-        </div>
-      </div>
-    </div>
-  </div>
-  `;
+      <div class="form-actions"><button class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Cancelar</button>
+      <button class="btn btn-primary" onclick="salvarAtividadeCrm()"><i data-lucide="save"></i> Salvar</button></div></div></div>`;
+  lucide.createIcons();
+}
+async function salvarAtividadeCrm(){
+  const sel = document.getElementById('crmAtCliente');
+  const clienteId = sel ? sel.value : '';
+  const clienteNome = document.getElementById('crmAtClienteNome')?.value.trim() || (sel && sel.selectedOptions[0] ? sel.selectedOptions[0].textContent : '');
+  const r = await apiPOST('/api/crm/atividades', {...userPayload(),
+    cliente_id: clienteId || null, cliente_nome: clienteNome || null,
+    tipo: document.getElementById('crmAtTipo')?.value || 'ligacao',
+    assunto: document.getElementById('crmAtAssunto')?.value || '',
+    descricao: document.getElementById('crmAtDesc')?.value || '',
+    proximo_contato: document.getElementById('crmAtProx')?.value || null});
+  if(r.sucesso){ toast('Atividade criada!'); fecharModalSeguro(); renderCrmLeads(); }
+  else toast(r.erro||'Erro','error');
+}
+async function mudarEtapaAtividade(id, etapa){
+  const r = await apiPOST('/api/crm/atividades/'+id+'/etapa', {...userPayload(), status: etapa});
+  if(r.sucesso){ toast('Etapa atualizada.'); renderCrmLeads(); }
+  else toast(r.erro||'Erro','error');
+}
+async function adicionarEventoAtividade(id){
+  const inp = document.getElementById('eventoAtividade-'+id);
+  const texto = (inp?.value||'').trim();
+  if(!texto){ toast('Escreva o evento.','error'); return; }
+  const r = await apiPOST('/api/crm/atividades/'+id+'/evento', {...userPayload(), texto});
+  if(r.sucesso){ toast('Evento registrado na linha do tempo.'); renderCrmLeads(); }
+  else toast(r.erro||'Erro','error');
 }
 // ==========================================
 // 📚 TREINAMENTOS & VIAGENS
@@ -6564,9 +7067,8 @@ function modalGerarFolha() { alert('Gerar folha de pagamento'); }
 function conferirFolha() { alert('Folha conferida ✅'); }
 function modalCompararFolha() { alert('Comparativo entre competências'); }
 function exportarFolha() { alert('Exportando...'); }
-function modalNovoLead() { alert('Novo lead'); }
-function encaminharPara(vendedorId) { alert(`Lead encaminhado para vendedor ${vendedorId}`); }
-function iniciarAtendimento(leadId) { alert(`Atendimento iniciado — contagem de tempo ativada`); }
+function encaminharPara(vendedorId) { toast('Use as atividades do CRM para acompanhar o vendedor.','info'); }
+function iniciarAtendimento(leadId) { showView('crm_leads'); }
 function modalNovoTreinamento() { alert('Novo treinamento'); }
 function modalNovaViagem() { alert('Nova viagem'); }
 function modalAbrirChamadoSuporte() { alert('Abrir chamado de suporte'); }
@@ -6612,9 +7114,23 @@ async function iniciarSessao(){
   try { atualizarListaDeLogos(); } catch(e){}
   try { aplicarLogoSelecionada(); } catch(e){}
   try { carregarEstadoSistema(); } catch(e){ console.log('carregarEstadoSistema falhou mas vou continuar', e); }
-  try { 
-    const view = (typeof isPdvUser==='function' && isPdvUser()) ? 'pdv-usuario' : 'dashboard';
-    showView(view); 
+  try {
+    /* F5: volta para a tela onde o usuário estava (salva no servidor).
+       Só vale se ele ainda pode abrir aquela tela; senão, a padrão. */
+    const padrao = (typeof isPdvUser==='function' && isPdvUser()) ? 'pdv-usuario' : 'dashboard';
+    let view = padrao;
+    try{
+      const prefs = await carregarPrefsPainelUsuario();
+      const salva = prefs && prefs.tela_atual;
+      if(salva && typeof salva === 'string'){
+        const perfil = perfilPersonalizadoDoUsuario();
+        const isAdmin = ['admin','adm','administrador','administrador geral'].includes(String(currentUser?.role||'').toLowerCase().trim()) || (currentUser?.nivel_permissao||0) >= 6;
+        const permitida = isAdmin || !perfil || (perfil.modulos||[]).includes(salva);
+        const temTela = salva === 'dashboard' || salva === 'pdv-usuario' || !!document.querySelector(`.menu-item[data-view="${salva}"]`);
+        if(permitida && temTela) view = salva;
+      }
+    }catch(e){}
+    showView(view);
   } catch(e){ console.log('showView falhou', e); }
   try { if(window.lucide) lucide.createIcons(); } catch(e){}
   console.log('✅ Sessão iniciada para', currentUser?.matricula);
@@ -7494,6 +8010,9 @@ function fillContaSelects(){
 }
 $("formLanc").addEventListener("submit", function(e){
   e.preventDefault();
+  /* Trava: com a tesouraria do dia aberta, nenhum lançamento contábil
+     manual é possível — os lançamentos nascem do fechamento. */
+  if(window._tesourariaAbertaContabil){ toast("Tesouraria aberta — lançamento só pelo fechamento."); return; }
   var v = +$("lValor").value||0;
   if($("lDeb").value===$("lCred").value){ toast("Conta de débito e de crédito precisam ser diferentes."); return; }
   lancar($("lData").value, $("lHist").value.trim(), $("lDeb").value, $("lCred").value, v, "manual");
@@ -7504,6 +8023,39 @@ function dreCalc(){
   var rec=0, cmv=0, desp=0;
   state.lancamentos.forEach(function(l){ if(l.estornado) return; if(grupoDe(l.cred)==="Receitas") rec+=l.valor; var gd=grupoDe(l.deb); if(gd==="Custos") cmv+=l.valor; if(gd==="Despesas") desp+=l.valor; });
   return { rec:rec, cmv:cmv, desp:desp, lucro:rec-cmv-desp };
+}
+/* Contabilidade a partir da tesouraria (item 5): ao abrir a tela, o
+   log de pagamentos e recebimentos vem do servidor (mov_caixa) com
+   data, número, valor e horário, separado em créditos e débitos.
+   Enquanto a tesouraria do dia estiver aberta, o formulário manual
+   de documento contábil fica bloqueado. */
+async function carregarLogTesourariaContabil(){
+  var box = $("tesourariaLogContabil"); if(!box) return;
+  var aviso = $("avisoTesourariaContabil");
+  try{
+    var r = await apiGET('/api/contabilidade/lancamentos');
+    if(!r || r.erro){ box.innerHTML = '<p class="muted">Log da tesouraria indisponível ('+esc((r && r.erro) || 'sem servidor')+').</p>'; return; }
+    window._tesourariaAbertaContabil = !!r.tesouraria_aberta;
+    var btn = document.querySelector('#formLanc button[type="submit"]');
+    if(btn) btn.disabled = !!r.tesouraria_aberta;
+    if(aviso) aviso.innerHTML = r.tesouraria_aberta
+      ? '<div class="alert-item atencao"><span><b>Tesouraria aberta — lançamento só pelo fechamento.</b> Enquanto o dia não fecha, nenhum lançamento contábil é possível; os lançamentos nascem do fechamento da tesouraria, já conciliados.</span></div>'
+      : '<div class="alert-item"><span>Tesouraria fechada — os lançamentos do dia já foram gerados pelo fechamento e estão conciliados.</span></div>';
+    var movs = r.movimentos || [];
+    var cred = movs.filter(function(m){ return m.natureza === 'CREDITO'; });
+    var deb = movs.filter(function(m){ return m.natureza !== 'CREDITO'; });
+    var linha = function(m){
+      var dt = String(m.created_at||'');
+      return "<tr><td>"+m.id+"</td><td>"+esc(dt.slice(0,10))+"</td><td>"+esc(dt.slice(11,19))+"</td><td>"+esc(m.tipo||"")+"</td><td>"+esc(m.descricao||"")+'</td><td class="num">'+fmt(m.valor)+"</td></tr>";
+    };
+    var soma = function(lista){ return lista.reduce(function(s,m){ return s+Number(m.valor||0); },0); };
+    box.innerHTML = '<div style="display:flex;gap:18px;flex-wrap:wrap;margin:8px 0"><span>Créditos do dia: <b>'+fmt(soma(cred))+'</b></span><span>Débitos do dia: <b>'+fmt(soma(deb))+'</b></span><span>Lançamentos conciliados do dia: <b>'+(r.lancamentos||[]).length+'</b></span></div>'
+      + '<h3 style="font-size:14px;margin:10px 0 6px">Créditos (recebimentos)</h3><div class="tablewrap"><table><thead><tr><th>Nº</th><th>Data</th><th>Horário</th><th>Tipo</th><th>Descrição</th><th class="num">Valor</th></tr></thead><tbody>'
+      + (cred.map(linha).join("") || '<tr><td colspan="6" class="muted">Sem créditos hoje.</td></tr>') + "</tbody></table></div>"
+      + '<h3 style="font-size:14px;margin:10px 0 6px">Débitos (pagamentos)</h3><div class="tablewrap"><table><thead><tr><th>Nº</th><th>Data</th><th>Horário</th><th>Tipo</th><th>Descrição</th><th class="num">Valor</th></tr></thead><tbody>'
+      + (deb.map(linha).join("") || '<tr><td colspan="6" class="muted">Sem débitos hoje.</td></tr>') + "</tbody></table></div>";
+    try{ if(window.lucide) lucide.createIcons(); }catch(e){}
+  }catch(e){ box.innerHTML = '<p class="muted">Log da tesouraria indisponível.</p>'; }
 }
 function renderContabil(){
   var per = $("periodo").value || monthISO();
@@ -7551,6 +8103,7 @@ function renderContabil(){
     + linhas.map(function(l){ return "<tr><td>"+esc(l[0])+'</td><td class="num">'+fmt(l[1])+"</td></tr>"; }).join("") + "</tbody></table></div>";
   $("dashDre").innerHTML = '<div class="tablewrap"><table><tbody><tr><td>Receitas</td><td class="num">'+fmt(d.rec)+'</td></tr><tr><td>CMV</td><td class="num">'+fmt(d.cmv)+'</td></tr><tr><td>Despesas</td><td class="num">'+fmt(d.desp)+'</td></tr><tr><td><strong>Resultado</strong></td><td class="num"><strong>'+fmt(d.lucro)+'</strong></td></tr></tbody></table></div>';
   $("fResultado").textContent = fmt(d.lucro);
+  carregarLogTesourariaContabil();
 }
 
 /* ============ Jurídico ============ */
@@ -8317,7 +8870,7 @@ function gravarCadastroLocal(colecao, dados, opts){
   var campos = {};
   if(colecao==='funcionarios') campos = {local_fNome:dados.nome||'', fCargo:dados.cargo||'', fSalario:dados.salario||0, fCpf:dados.cpf||'', fPis:dados.pis||'', fTitulo:dados.titulo||'', fAdm:dados.adm||'', fDep:dados.dep||0, fVt:dados.vt||0, fVa:dados.va||0, fSaude:dados.saude||0, fBanco:dados.banco||'', fFoto:dados.foto||'', fIdEditando:dados.id||''};
   if(colecao==='clientes') campos = {clNome:dados.nome||'', clDoc:dados.doc||'', clTel:dados.tel||'', clEmail:dados.email||'', clAniv:dados.aniv||'', clObs:dados.obs||''};
-  if(colecao==='fornecedores') campos = {foNome:dados.nome||'', foCnpj:dados.cnpj||'', foTel:dados.tel||'', foCat:dados.cat||'', foPrazo:dados.prazo||0};
+  if(colecao==='fornecedores') campos = {foNome:dados.nome||'', foCnpj:dados.cnpj||'', foTel:dados.tel||'', foCat:dados.cat||'', foPrazo:dados.prazo||0, foBanco:dados.banco||'', foAgencia:dados.agencia||'', foConta:dados.conta||'', foChavePix:dados.chave_pix||'', foTipoChavePix:dados.tipo_chave_pix||''};
   if(colecao==='produtos') campos = {prNome:dados.nome||'', prCat:dados.cat||'', prUn:dados.un||'un', prCusto:dados.custo||0, prPreco:dados.preco||0, prEnd:dados.end||'', prMin:dados.min||0, local_prQtd:dados.qtd||0};
   var nomeAcao = (dados.id?'Editar ':'Cadastrar ')+(colecao==='funcionarios'?'funcionário':colecao==='clientes'?'cliente':colecao==='fornecedores'?'fornecedor':'produto');
   /* 2) senha + auditoria + dupla autorização (regras da v6, via comSenha). */
@@ -8372,10 +8925,10 @@ function gravarCadastroLocal(colecao, dados, opts){
       var exfo = null;
       if(dados.id) exfo = state.fornecedores.find(function(x){ return x.id===dados.id || (x._srvId && x._srvId===dados.id); });
       if(!exfo && dados.cnpj) exfo = state.fornecedores.find(function(x){ return soDigitos(x.cnpj||'')===soDigitos(dados.cnpj); });
-      var nfo = {nome:dados.nome||'', cnpj:dados.cnpj||'', tel:dados.tel||'', email:dados.email||'', cat:dados.cat||'', prazo:+dados.prazo||0, end:dados.end||''};
+      var nfo = {nome:dados.nome||'', cnpj:dados.cnpj||'', tel:dados.tel||'', email:dados.email||'', cat:dados.cat||'', prazo:+dados.prazo||0, end:dados.end||'', banco:dados.banco||'', agencia:dados.agencia||'', conta:dados.conta||'', chave_pix:dados.chave_pix||'', tipo_chave_pix:dados.tipo_chave_pix||''};
       var foRec = null;
       if(exfo){ Object.assign(exfo, nfo); foRec = exfo; } else { foRec = Object.assign({id:++seq.forn}, nfo); state.fornecedores.push(foRec); }
-      if(srvLigado()){ try{ apiPOST('/api/fornecedores/salvar', {id:foRec.id, nome:nfo.nome, cnpj:nfo.cnpj, telefone:nfo.tel, email:nfo.email, categoria_fornecimento:nfo.cat, endereco:nfo.end, senha_usuario:senhaSrv, __qrValidado:qrValidado}).then(function(r){ if(r && (r.offline || /offline/i.test(String(r.erro||'')))) toast('Servidor fora do ar — salvo no banco local.'); }).catch(function(){ toast('Servidor fora do ar — salvo no banco local.'); }); }catch(e){} }
+      if(srvLigado()){ try{ apiPOST('/api/fornecedores/salvar', {id:foRec.id, nome:nfo.nome, cnpj:nfo.cnpj, telefone:nfo.tel, email:nfo.email, categoria_fornecimento:nfo.cat, endereco:nfo.end, banco:nfo.banco, agencia:nfo.agencia, conta:nfo.conta, chave_pix:nfo.chave_pix, tipo_chave_pix:nfo.tipo_chave_pix, senha_usuario:senhaSrv, __qrValidado:qrValidado}).then(function(r){ if(r && (r.offline || /offline/i.test(String(r.erro||'')))) toast('Servidor fora do ar — salvo no banco local.'); }).catch(function(){ toast('Servidor fora do ar — salvo no banco local.'); }); }catch(e){} }
       renderAll(); return true;
     }
     if(colecao==='produtos'){
@@ -9344,7 +9897,9 @@ function injetarCSSMeeting(){
   var st = document.createElement('style');
   st.id = 'cssMeetingV6';
   st.textContent = '#meetingDock{position:fixed;right:16px;bottom:16px;width:302px;max-width:calc(100vw - 32px);z-index:1200;background:#fff;border:1px solid #e5e0d4;border-radius:12px;box-shadow:0 8px 30px rgba(9,45,115,.20);font-family:Quicksand,sans-serif;overflow:hidden}'
-    + '#meetingDock .dock-head{background:#092d73;color:#fff;padding:10px 12px;display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px}'
+    + '#meetingDock.arrastando{box-shadow:0 14px 40px rgba(9,45,115,.30)}'
+    + '#meetingDock.arrastando .dock-head{cursor:grabbing}'
+    + '#meetingDock .dock-head{background:#092d73;color:#fff;padding:10px 12px;display:flex;align-items:center;gap:8px;cursor:grab;touch-action:none;user-select:none;font-size:13px}'
     + '#meetingDock .dock-head .dot{width:9px;height:9px;border-radius:50%;background:#22c55e;flex-shrink:0}'
     + '#meetingDock .dock-count{margin-left:auto;background:#d4a72c;color:#092d73;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:700}'
     + '#meetingDock .dock-toggle{font-weight:700;padding:0 4px}'
@@ -9372,9 +9927,13 @@ function criarDock(){
   document.body.appendChild(d);
   document.getElementById('dockHead').addEventListener('click', function(ev){
     if(ev.target && ev.target.id==='dockChatSend') return;
+    /* Depois de arrastar, o clique que fecha o arraste não minimiza. */
+    if(d._dockArrastou){ d._dockArrastou=false; return; }
     d.classList.toggle('min');
     document.getElementById('dockToggle').textContent = d.classList.contains('min') ? '+' : '—';
   });
+  tornarDockArrastavel(d);
+  aplicarPosicaoDockSalva(d);
   document.getElementById('dockChatSend').addEventListener('click', function(){
     var inp = document.getElementById('dockChatInput');
     var para = state._dockDm;
@@ -9382,6 +9941,79 @@ function criarDock(){
     if(enviarDM(para, inp.value)){ inp.value=''; renderDockLista(); }
   });
   document.getElementById('dockChatInput').addEventListener('keydown', function(e){ if(e.key==='Enter') document.getElementById('dockChatSend').click(); });
+}
+/* O painel do Meeting é arrastável pelo cabeçalho (mouse e toque).
+   A posição fica salva por usuário no servidor (nada em localStorage);
+   a posição inicial é embaixo à direita, como hoje. O minimizar
+   continua funcionando — o clique só é ignorado quando houve arraste. */
+function tornarDockArrastavel(d){
+  var head = document.getElementById('dockHead');
+  if(!head || head._arrasteInstalado) return;
+  head._arrasteInstalado = true;
+  var arrastando = false, comecou = null, base = null;
+  head.addEventListener('pointerdown', function(e){
+    if(e.button !== undefined && e.button !== 0) return;
+    var r = d.getBoundingClientRect();
+    comecou = {x: e.clientX, y: e.clientY};
+    base = {left: r.left, top: r.top};
+    arrastando = false;
+    try{ head.setPointerCapture(e.pointerId); }catch(err){}
+  });
+  head.addEventListener('pointermove', function(e){
+    if(!comecou) return;
+    var dx = e.clientX - comecou.x, dy = e.clientY - comecou.y;
+    if(!arrastando && Math.abs(dx) + Math.abs(dy) < 4) return;
+    if(!arrastando){
+      arrastando = true;
+      d._dockArrastou = true;
+      d.classList.add('arrastando');
+      // Converte a âncora direita/baixo para esquerda/topo.
+      d.style.left = base.left + 'px'; d.style.top = base.top + 'px';
+      d.style.right = 'auto'; d.style.bottom = 'auto';
+    }
+    var vw = window.innerWidth, vh = window.innerHeight;
+    var nl = Math.max(8, Math.min(vw - 80, base.left + dx));
+    var nt = Math.max(8, Math.min(vh - 48, base.top + dy));
+    d.style.left = nl + 'px'; d.style.top = nt + 'px';
+  });
+  function terminar(){
+    if(!comecou) return;
+    comecou = null; base = null;
+    if(arrastando){
+      arrastando = false;
+      d.classList.remove('arrastando');
+      salvarPosicaoDock(d);
+      // O clique do cabeçalho (minimizar) dispara logo depois do
+      // pointerup — a flag faz ele ser ignorado uma vez.
+      setTimeout(function(){ d._dockArrastou = false; }, 50);
+    }
+  }
+  head.addEventListener('pointerup', terminar);
+  head.addEventListener('pointercancel', terminar);
+}
+function aplicarPosicaoDockSalva(d){
+  try{
+    var u = usuarioLocal ? usuarioLocal() : null;
+    var matricula = (u && (u.matricula||u.id)) || '';
+    apiGET('/api/usuario/painel-prefs?matricula=' + encodeURIComponent(matricula)).then(function(r){
+      var pos = r && r.prefs && r.prefs.meeting_posicao;
+      if(!pos || !isFinite(+pos.left) || !isFinite(+pos.top)) return;
+      var vw = window.innerWidth, vh = window.innerHeight;
+      var left = Math.max(8, Math.min(vw - 80, +pos.left));
+      var top = Math.max(8, Math.min(vh - 48, +pos.top));
+      d.style.left = left + 'px'; d.style.top = top + 'px';
+      d.style.right = 'auto'; d.style.bottom = 'auto';
+    }).catch(function(){});
+  }catch(e){}
+}
+function salvarPosicaoDock(d){
+  try{
+    if(typeof servidorLigado === 'function' && !servidorLigado()) return;
+    var r = d.getBoundingClientRect();
+    var u = usuarioLocal ? usuarioLocal() : null;
+    var matricula = (u && (u.matricula||u.id)) || '';
+    apiPOST('/api/usuario/painel-prefs', {matricula: matricula, meeting_posicao: {left: Math.round(r.left), top: Math.round(r.top)}}).catch(function(){});
+  }catch(e){}
 }
 function renderDockLista(){
   var dock = document.getElementById('dockUsers');

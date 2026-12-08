@@ -80,21 +80,44 @@ function tokenDaRequisicao(req) {
   if (m && m[1]) return m[1].trim();
   return cookieSessao(req);
 }
-function criarSessao(funcionario, req) {
+/* Sessão persistida no Supabase (F5): o Map em memória continua sendo
+   o caminho rápido, mas a sessão também fica gravada na tabela
+   `sessoes` — depois de um restart do Render, o boot recarrega as
+   sessões válidas do banco para o Map (ver o startup, após loadDB).
+   Sem a migração sql/13, o insert falha e o login continua valendo
+   só até o restart (o erro é só registrado, não derruba o login). */
+async function criarSessao(funcionario, req) {
   const token = 'sess-' + crypto.randomBytes(32).toString('hex');
   const agoraMs = Date.now();
-  SESSOES.set(token, {
+  const sessao = {
     funcionario_id: funcionario.id,
     matricula: funcionario.matricula || null,
     criada_em: new Date(agoraMs).toISOString(),
     expira_em: agoraMs + SESSAO_TTL_MS,
     ip: (req && req.ip) ? String(req.ip) : null
-  });
+  };
+  SESSOES.set(token, sessao);
+  try {
+    DB.sessoes = DB.sessoes || [];
+    DB.sessoes.push({ token, funcionario_id: sessao.funcionario_id, matricula: sessao.matricula, criada_em: sessao.criada_em, expira_em: new Date(sessao.expira_em).toISOString(), ip: sessao.ip, ultimo_uso: sessao.criada_em });
+    if (USAR_SUPABASE) {
+      const { error } = await supabase.from('sessoes').insert({ token, funcionario_id: sessao.funcionario_id, matricula: sessao.matricula, criada_em: sessao.criada_em, expira_em: new Date(sessao.expira_em).toISOString(), ip: sessao.ip, ultimo_uso: sessao.criada_em });
+      if (error) console.error('Não foi possível persistir a sessão no Supabase:', error.message);
+    } else saveDB();
+  } catch (e) { console.error('Não foi possível persistir a sessão:', e.message); }
   return token;
 }
 function revogarSessao(token) {
   if (!token) return false;
-  return SESSOES.delete(String(token));
+  const chave = String(token);
+  const removida = SESSOES.delete(chave);
+  try {
+    if (Array.isArray(DB.sessoes)) DB.sessoes = DB.sessoes.filter(s => String(s.token) !== chave);
+    if (USAR_SUPABASE) {
+      supabase.from('sessoes').delete().eq('token', chave).then(({ error }) => { if (error) console.error('Não foi possível revogar a sessão no Supabase:', error.message); }).catch(e => console.error('Não foi possível revogar a sessão no Supabase:', e.message));
+    } else saveDB();
+  } catch (e) { console.error('Não foi possível revogar a sessão:', e.message); }
+  return removida;
 }
 function sessaoValida(token) {
   if (!token) return null;
@@ -112,6 +135,13 @@ const limpezaSessoes = setInterval(() => {
   for (const [chave, sessao] of SESSOES) {
     if (!sessao || !Number.isFinite(sessao.expira_em) || sessao.expira_em <= agoraMs) SESSOES.delete(chave);
   }
+  // Remove também as expiradas do banco (para o boot não recarregá-las).
+  try {
+    if (Array.isArray(DB.sessoes)) DB.sessoes = DB.sessoes.filter(s => new Date(s.expira_em || 0).getTime() > agoraMs);
+    if (USAR_SUPABASE) {
+      supabase.from('sessoes').delete().lt('expira_em', new Date(agoraMs).toISOString()).then(({ error }) => { if (error) console.error('Não foi possível limpar sessões expiradas no Supabase:', error.message); }).catch(e => console.error('Não foi possível limpar sessões expiradas no Supabase:', e.message));
+    }
+  } catch (e) { console.error('Falha ao limpar sessões expiradas:', e.message); }
 }, 10 * 60 * 1000);
 if (typeof limpezaSessoes.unref === 'function') limpezaSessoes.unref();
 
@@ -184,7 +214,7 @@ app.use(permissoes.middlewareApi({
 
 // ===== STORE - Supabase (se configurado) ou arquivo local =====
 let DB = {};
-const TABELAS = ['unidades','funcionarios','produtos','clientes','fidelidade','fornecedores','caixas','tesouraria','vendas','comandas','contas','notas_fiscais','autorizacoes','ponto','ferias','holerites','documentos_rh','remessas','patrimonio','imoveis','eventos','fichas_tecnicas','ordens_servico','estoque','mov_estoque','pdv_emergencial','log_bloqueio','log_caixa','mov_caixa','logistica','frota','checklists_exec','site_clientes','site_pedidos','site_acessos','bot_config','bot_regras','ia_pedidos','receitas','acertos','abonos','transferencias','bot_log','login_security','support_tickets','backup_settings','backup_runs','almoxarifado','endomarketing','treinamentos','avaliacoes_treinamento','agenda','post_its','integracoes_personalizadas','perfis_permissao','atendimento_conversas','atendimento_mensagens','atendimento_registros','atendimento_historico','bot_instancias','solicitacoes_senha','alertas_seguranca','produto_aprovacoes','ordens_transporte','ordens_producao','site_eventos','avaliacoes_produto','cte_emissoes','cargos'];
+const TABELAS = ['unidades','funcionarios','produtos','clientes','fidelidade','fornecedores','caixas','tesouraria','vendas','comandas','contas','notas_fiscais','autorizacoes','ponto','ferias','holerites','documentos_rh','remessas','patrimonio','imoveis','eventos','fichas_tecnicas','ordens_servico','estoque','mov_estoque','pdv_emergencial','log_bloqueio','log_caixa','mov_caixa','logistica','frota','checklists_exec','site_clientes','site_pedidos','site_acessos','bot_config','bot_regras','ia_pedidos','receitas','acertos','abonos','transferencias','bot_log','login_security','support_tickets','backup_settings','backup_runs','almoxarifado','endomarketing','treinamentos','avaliacoes_treinamento','agenda','post_its','integracoes_personalizadas','perfis_permissao','atendimento_conversas','atendimento_mensagens','atendimento_registros','atendimento_historico','bot_instancias','solicitacoes_senha','alertas_seguranca','produto_aprovacoes','ordens_transporte','ordens_producao','site_eventos','avaliacoes_produto','cte_emissoes','cargos','crm_contatos','devolucoes','bank_statement','gestao_lancamentos_contabeis','boletos','crm_atividades','crm_atividade_eventos','relatorios_diarios','pedidos_financeiro','banco_api_config','usuario_painel_prefs','sessoes','configuracoes_sistema'];
 let STATUS_BANCO = { tipo: USAR_SUPABASE ? 'supabase' : 'local', conectado: !USAR_SUPABASE, tabelas_com_erro: [] };
 let backupTimer = null;
 
@@ -232,8 +262,8 @@ function saveDB() {
 
 // Chave de conflito do upsert por tabela: quase todas usam id; login_security
 // não tem coluna id (a chave dela é matricula) e o upsert com onConflict 'id'
-// falhava sempre nela.
-const CHAVE_CONFLITO = { login_security: 'matricula' };
+// falhava sempre nela. O mesmo vale para usuario_painel_prefs (chave matricula).
+const CHAVE_CONFLITO = { login_security: 'matricula', usuario_painel_prefs: 'matricula', sessoes: 'token', configuracoes_sistema: 'chave' };
 // v14: normaliza funcionarios antes do upsert. O log do Render (2026-12-07)
 // mostrou "null value in column deve_trocar_senha violates not-null constraint":
 // algum registro em memória chegava com deve_trocar_senha null e, como o upsert
@@ -501,6 +531,7 @@ function segredoValido(recebido, esperado) {
 function fmt(v) { return 'R$ ' + Number(v || 0).toFixed(2).replace('.', ','); }
 function hoje() { return new Date().toISOString().slice(0, 10); }
 function agora() { return new Date().toISOString(); }
+function arred2(v) { return Math.round((Number(v) || 0) * 100) / 100; }
 // Data de encomenda: aceita somente AAAA-MM-DD existente no calendario.
 function dataISOValida(valor) {
   const texto = String(valor == null ? '' : valor).trim();
@@ -773,7 +804,7 @@ async function loginSeguro(req, res) {
   }
   const { senha_hash, ...usuario } = f;
   // Token aleatório com expiração registrada no servidor (revogável no logout).
-  const token = criarSessao(f, req);
+  const token = await criarSessao(f, req);
   const seguro = req.secure || String(req.get('x-forwarded-proto') || '').toLowerCase() === 'https';
   res.cookie('assados_session', token, { httpOnly: true, sameSite: 'lax', secure: seguro, path: '/', maxAge: SESSAO_TTL_MS });
   res.json({
@@ -1721,19 +1752,408 @@ app.post('/api/pdv-emergencial/registrar', (req, res) => {
   res.json({ sucesso: true, codigo, registro: reg });
 });
 app.post('/api/pdv-emergencial/sincronizar', (req, res) => {
+  // A venda emergencial também passa pelo caixa: cada registro vira um
+  // pedido (AGUARDANDO_CAIXA) e só vira venda depois da autenticação
+  // do caixa — aí baixa o estoque e lança no caixa/tesouraria.
   let sincronizados = 0;
+  const pedidos = [];
   (DB.pdv_emergencial || []).filter(p => !p.sincronizado).forEach(p => {
     const dados = p.dados_json || {};
-    DB.vendas.push({ id: nextId('vendas'), data: p.created_at, cliente_nome: dados.cliente_nome || 'Emergencial', forma_pagamento: dados.forma_pagamento || 'DINHEIRO', origem: 'emergencial', total: p.valor_total, itens: dados.itens || [], status: 'CONCLUIDA', operador_matricula: 'EMERG', observacao: 'Sincronizado de ' + p.codigo });
-    p.sincronizado = true; p.sincronizado_em = agora(); p.sincronizado_por = req.body.funcionario_id || 1;
+    const unidadeId = Number(dados.unidade_id || 1);
+    const caixa = caixaAbertoDaUnidade(unidadeId);
+    if (!caixa) { p.erro_sincronizacao = 'Nenhum caixa aberto na unidade.'; return; }
+    const r = criarPedidoFinanceiro({ tipo: 'VENDA', origem: 'emergencial', unidade_id: unidadeId, cliente_nome: dados.cliente_nome || 'Emergencial', itens: dados.itens || [], total: Number(p.valor_total||0), forma_pagamento: dados.forma_pagamento || 'DINHEIRO', caixa_id: caixa.id, criado_por: req.body.funcionario_id || 1, criado_por_nome: 'EMERG' });
+    if (!r.ok) { p.erro_sincronizacao = r.erro; return; }
+    p.sincronizado = true; p.sincronizado_em = agora(); p.sincronizado_por = req.body.funcionario_id || 1; p.pedido_id = r.pedido.id;
+    pedidos.push({ codigo: r.pedido.codigo, pedido_id: r.pedido.id });
     sincronizados++;
   });
   saveDB();
-  res.json({ sucesso: true, sincronizados });
+  res.json({ sucesso: true, sincronizados, aguardando_caixa: true, pedidos });
 });
 
 // ===== UNIDADES =====
 app.get('/api/unidades', (req, res) => res.json({ unidades: DB.unidades || [] }));
+
+// ===== FINANCEIRO / CAIXA / TESOURARIA / CONTABILIDADE =====
+// Regras aprovadas em 2026-12-08: toda movimentação financeira passa
+// pelo caixa (PDV) e pela tesouraria; a venda só nasce depois da
+// autenticação do caixa; o fechamento do caixa credita a tesouraria;
+// o fechamento da tesouraria gera o relatório diário e os lançamentos
+// contábeis (partidas dobradas, conciliados); a Contabilidade só lê
+// esses dados e não aceita lançamento manual com a tesouraria aberta.
+// A integração com a API do banco (Pix) é FUTURA: por enquanto a
+// confirmação de Pix/cartão/transferência é visual (ver
+// confirmarPagamentoBanco); a configuração já pode ser cadastrada em
+// banco_api_config (seção "Banco / API Pix").
+// O caixa só guarda DINHEIRO (numerário): Pix/cartão/transferência
+// NÃO somam no saldo do caixa, mas DEVEM aparecer no movimento.
+
+const TIPOS_CREDITO_MOV = ['ENTRADA','SUPRIMENTO','VENDA','RECEBIMENTO'];
+function naturezaDe(tipo){ return TIPOS_CREDITO_MOV.includes(String(tipo||'').toUpperCase()) ? 'CREDITO' : 'DEBITO'; }
+
+function meioPagamentoDe(forma){
+  const f = String(forma||'DINHEIRO').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  if (f.includes('DINHEIRO')) return 'DINHEIRO';
+  if (f.includes('PIX')) return 'PIX';
+  if (f.includes('CARTAO') || f.includes('CARD')) return 'CARTAO';
+  if (f.includes('TRANSF')) return 'TRANSFERENCIA';
+  if (f.includes('LINK')) return 'LINK';
+  if (f.includes('BOLETO')) return 'BOLETO';
+  return 'OUTRO';
+}
+const ehMeioDinheiro = meio => String(meio||'').toUpperCase() === 'DINHEIRO';
+
+function registrarMovCaixa(o){
+  const tipo = String(o.tipo||'ENTRADA').toUpperCase();
+  const meio = o.meio_pagamento || meioPagamentoDe(o.forma_pagamento);
+  const m = {
+    id: nextId('mov_caixa'), unidade_id: Number(o.unidade_id||1), caixa_id: o.caixa_id || null,
+    tipo, natureza: o.natureza || naturezaDe(tipo), valor: arred2(Number(o.valor||0)),
+    descricao: o.descricao || tipo, meio_pagamento: meio,
+    conta_bancaria: !!o.conta_bancaria, conciliado: !!o.conciliado,
+    referencia: o.referencia || null, responsavel: o.responsavel || 'sistema',
+    origem: o.origem || 'caixa', created_at: agora()
+  };
+  DB.mov_caixa.push(m);
+  return m;
+}
+
+function caixaAbertoDaUnidade(unidade_id){
+  const u = Number(unidade_id||1);
+  return (DB.caixas||[]).find(c => c && (Number(c.unidade_id||1)===u || c.unidade_id==null) && c.status === 'aberto') || null;
+}
+function tesourariaAbertaDaUnidade(unidade_id){
+  const u = Number(unidade_id||1);
+  return (DB.tesouraria||[]).find(t => t && (Number(t.unidade_id||1)===u || t.unidade_id==null) && t.status === 'aberta') || null;
+}
+// Normaliza um item de venda/comanda (o PDV manda product_id/qty;
+// o pedido do site manda produto_id/quantidade).
+function normItem(it){
+  return { produto_id: Number(it.produto_id||it.product_id||it.id||0), qty: Number(it.quantidade||it.qty||it.qtd||0), total: Number(it.total||0), nome: it.nome||it.produto_nome||'' };
+}
+
+// Recebimento: dinheiro soma no caixa; Pix/cartão/transferência vai
+// para a conta bancária (não soma no caixa) e fica para conciliar.
+function aplicarRecebimento(caixa, total, meio){
+  if (ehMeioDinheiro(meio) && caixa) caixa.saldo_atual = arred2((caixa.saldo_atual||0) + total);
+}
+function aplicarPagamento(caixa, total, meio){
+  if (ehMeioDinheiro(meio) && caixa) caixa.saldo_atual = arred2((caixa.saldo_atual||0) - total);
+}
+
+// Autenticação do caixa de plantão: matrícula + senha do funcionário
+// que está operando o caixa (caixa, operador, vendedor ou admin).
+async function autenticarCaixa(req){
+  const d = dadosConfirmacao(req);
+  const matricula = String(d.matricula||'').trim();
+  const senha = d.senha || '';
+  if (!matricula || !senha) return null;
+  const f = (DB.funcionarios||[]).find(x => x && String(x.matricula||'').trim().toUpperCase() === matricula.toUpperCase() && (x.status||'ativo').toLowerCase() !== 'inativo');
+  if (!f || !f.senha_hash) return null;
+  if (!(await verificarSenha(String(senha), String(f.senha_hash)))) return null;
+  const role = String(f.role||'').toLowerCase();
+  if (!['caixa','operador','vendedor','admin','adm','administrador'].includes(role) && Number(f.nivel_permissao||0) < 3) return null;
+  return f;
+}
+// Verifica a senha de um administrador (para o "pagar fornecedor").
+async function adminPorSenha(req){
+  const senha = senhaAdministradorDe(req);
+  if (!senha) return null;
+  for (const f of (DB.funcionarios||[])){
+    if (!f || !f.senha_hash) continue;
+    const role = String(f.role||'').toLowerCase();
+    const ehAdm = ['admin','adm','administrador'].includes(role) || Number(f.nivel_permissao||0) >= 6;
+    if (ehAdm && (f.status||'ativo').toLowerCase() !== 'inativo' && (await verificarSenha(String(senha), String(f.senha_hash)))) return f;
+  }
+  return null;
+}
+
+// Baixa de estoque de uma lista de itens. Não baixa nada se algum
+// item não tiver estoque suficiente. O estoque usa a coluna qty e
+// registrarMovimento recebe a linha do estoque (não o produto).
+function baixarEstoqueItens(itens, unidadeId, motivo){
+  const u = Number(unidadeId||1);
+  const faltas = [];
+  for (const it of (itens||[])){
+    const n = normItem(it);
+    if (!n.produto_id || n.qty <= 0) continue;
+    const est = (DB.estoque||[]).find(e => e && String(e.produto_id)===String(n.produto_id) && Number(e.unidade_id)===u)
+      || (DB.estoque||[]).find(e => e && String(e.produto_id)===String(n.produto_id) && Number(e.unidade_id)===1);
+    if (!est || (est.qty||0) < n.qty) faltas.push({ produto_id: n.produto_id, pedido: n.qty, disponivel: est ? (est.qty||0) : 0 });
+  }
+  if (faltas.length) return { ok: false, faltas };
+  for (const it of (itens||[])){
+    const n = normItem(it);
+    if (!n.produto_id || n.qty <= 0) continue;
+    const est = (DB.estoque||[]).find(e => e && String(e.produto_id)===String(n.produto_id) && Number(e.unidade_id)===u)
+      || (DB.estoque||[]).find(e => e && String(e.produto_id)===String(n.produto_id) && Number(e.unidade_id)===1);
+    if (est){ const antes = Number(est.qty||0); est.qty = Math.max(0, antes - n.qty); registrarMovimento('SAIDA', est, antes - est.qty, motivo||'venda'); }
+  }
+  return { ok: true };
+}
+function devolverEstoqueItens(itens, unidadeId, motivo){
+  const u = Number(unidadeId||1);
+  for (const it of (itens||[])){
+    const n = normItem(it);
+    if (!n.produto_id || n.qty <= 0) continue;
+    const est = (DB.estoque||[]).find(e => e && String(e.produto_id)===String(n.produto_id) && Number(e.unidade_id)===u)
+      || (DB.estoque||[]).find(e => e && String(e.produto_id)===String(n.produto_id) && Number(e.unidade_id)===1);
+    if (est){ const antes = Number(est.qty||0); est.qty = antes + n.qty; registrarMovimento('ENTRADA', est, n.qty, motivo||'estorno'); }
+  }
+}
+
+// Regra de comprovante: todo pagamento precisa de nota fiscal,
+// recibo ou comprovante; despesa eventual sem comprovante abre
+// autorização para o administrador justificar.
+function validarComprovante(d){
+  const tipo = String(d.tipo||'');
+  const ehPagamento = ['CONTA_PAGAR','PAGAMENTO_FORNECEDOR'].includes(tipo);
+  if (!ehPagamento) return { ok: true };
+  if (d.despesa_eventual){
+    if (!String(d.justificativa||'').trim()) return { ok: false, erro: 'Despesa eventual precisa da justificativa (o que é) para o administrador autorizar.' };
+    return { ok: true };
+  }
+  if (!String(d.comprovante_tipo||'').trim() && !String(d.comprovante_ref||'').trim())
+    return { ok: false, erro: 'Pagamento precisa de nota fiscal, recibo ou comprovante de pagamento — ou lance como despesa eventual (com justificativa).' };
+  return { ok: true };
+}
+
+// Cria um pedido Financeiro → Caixa (status AGUARDANDO_CAIXA).
+function criarPedidoFinanceiro(d){
+  const vc = validarComprovante(d);
+  if (!vc.ok) return { ok: false, erro: vc.erro };
+  if (!DB.pedidos_financeiro) return { ok: false, erro: 'Tabela pedidos_financeiro não encontrada no Supabase — rode a migração sql/13-servidor-tabelas.sql.' };
+  const id = nextId('pedidos_financeiro');
+  const p = {
+    id, codigo: 'PF-' + String(id).padStart(6,'0'),
+    unidade_id: Number(d.unidade_id||1), tipo: String(d.tipo||'VENDA'), status: 'AGUARDANDO_CAIXA',
+    origem: d.origem || 'financeiro', cliente_nome: d.cliente_nome || null,
+    fornecedor_id: d.fornecedor_id || null, fornecedor_nome: d.fornecedor_nome || null,
+    conta_id: d.conta_id || null, venda_id: d.venda_id || null, comanda_id: d.comanda_id || null,
+    devolucao_id: d.devolucao_id || null, boleto_id: d.boleto_id || null,
+    itens: Array.isArray(d.itens) ? d.itens : [],
+    total: arred2(Number(d.total||0)), forma_pagamento: d.forma_pagamento || 'DINHEIRO',
+    meio_pagamento: d.meio_pagamento || meioPagamentoDe(d.forma_pagamento),
+    comprovante_tipo: d.comprovante_tipo || null, comprovante_ref: d.comprovante_ref || null,
+    despesa_eventual: !!d.despesa_eventual, despesa_autorizada: false,
+    justificativa: d.justificativa || null, caixa_id: d.caixa_id || null,
+    criado_por: d.criado_por || null, criado_por_nome: d.criado_por_nome || null,
+    criado_em: agora()
+  };
+  DB.pedidos_financeiro.push(p);
+  // Despesa eventual: abre autorização para o administrador.
+  if (p.despesa_eventual){
+    DB.autorizacoes.push({ id: nextId('autorizacoes'), tipo_acao: 'despesa_eventual', motivo: 'Despesa eventual sem comprovante: ' + (p.justificativa||''), status: 'pendente', dados_acao: { pedido_id: p.id, valor: p.total, justificativa: p.justificativa }, criado_em: agora() });
+  }
+  return { ok: true, pedido: p };
+}
+
+// Executa um pedido já autenticado pelo caixa. Devolve {sucesso, erro}.
+function executarPedidoFinanceiro(pedido, caixa, autenticador){
+  const meio = pedido.meio_pagamento || meioPagamentoDe(pedido.forma_pagamento);
+  const u = Number(pedido.unidade_id||1);
+  const resp = autenticador ? (autenticador.nome||autenticador.matricula) : 'caixa';
+  if (pedido.tipo === 'VENDA') return efetivarVendaPedido(pedido, caixa, meio, resp, u);
+  if (pedido.tipo === 'ESTORNO') return efetivarEstorno(pedido, caixa, meio, resp, u);
+  if (pedido.tipo === 'DEVOLUCAO') return efetivarDevolucao(pedido, caixa, meio, resp, u);
+  if (pedido.tipo === 'CONTA_PAGAR') return efetivarBaixaConta(pedido, caixa, meio, resp, u, 'PAGAR');
+  if (pedido.tipo === 'CONTA_RECEBER') return efetivarBaixaConta(pedido, caixa, meio, resp, u, 'RECEBER');
+  if (pedido.tipo === 'PAGAMENTO_FORNECEDOR') return efetivarPagamentoFornecedor(pedido, caixa, meio, resp, u);
+  return { sucesso: false, erro: 'Tipo de pedido desconhecido: ' + pedido.tipo };
+}
+
+function efetivarVendaPedido(pedido, caixa, meio, resp, u){
+  const baixa = baixarEstoqueItens(pedido.itens, u, 'venda pedido ' + pedido.codigo);
+  if (!baixa.ok) return { sucesso: false, erro: 'Sem estoque suficiente: ' + baixa.faltas.map(f => 'produto ' + f.produto_id + ' (pede ' + f.pedido + ', tem ' + f.disponivel + ')').join('; ') };
+  const venda = { id: nextId('vendas'), unidade_id: u, cliente: pedido.cliente_nome || 'balcao', itens: pedido.itens, total: pedido.total, forma_pagamento: pedido.forma_pagamento, meio_pagamento: meio, responsavel: resp, data: agora(), status: 'CONCLUIDA', origem: pedido.origem || 'pdv', pedido_id: pedido.id, comanda_id: pedido.comanda_id || null, desconto: 0, taxa_entrega: 0 };
+  DB.vendas.push(venda);
+  if (pedido.comanda_id){ const c = (DB.comandas||[]).find(x => x && Number(x.id)===Number(pedido.comanda_id)); if (c) c.status = 'FECHADA'; }
+  registrarMovCaixa({ unidade_id: u, caixa_id: caixa ? caixa.id : null, tipo: 'VENDA', valor: pedido.total, descricao: 'Venda ' + pedido.codigo + ' (' + (pedido.cliente_nome||'balcão') + ')', meio_pagamento: meio, conta_bancaria: !ehMeioDinheiro(meio), referencia: pedido.codigo, responsavel: resp, origem: pedido.origem || 'pdv' });
+  aplicarRecebimento(caixa, pedido.total, meio);
+  // Fidelidade (mesma regra do PDV direto).
+  if (pedido.cliente_nome){
+    const cli = (DB.clientes||[]).find(c => c && c.nome === pedido.cliente_nome);
+    if (cli) {
+      const fid = (DB.fidelidade || []).find(f => f.cliente_id === cli.id);
+      if (fid) { const pts = Math.floor(pedido.total); fid.pontos_total += pts; fid.pontos_disponiveis += pts; fid.valor_total_gasto += pedido.total; cli.pontos_disponiveis = fid.pontos_disponiveis; cli.valor_total_gasto = fid.valor_total_gasto; }
+    }
+  }
+  return { sucesso: true, venda };
+}
+
+function efetivarEstorno(pedido, caixa, meio, resp, u){
+  const venda = (DB.vendas||[]).find(v => v && Number(v.id)===Number(pedido.venda_id));
+  if (!venda) return { sucesso: false, erro: 'Venda não encontrada.' };
+  if (venda.status === 'ESTORNADA') return { sucesso: false, erro: 'Venda já estornada.' };
+  devolverEstoqueItens(venda.itens, u, 'estorno venda ' + venda.id);
+  venda.status = 'ESTORNADA';
+  const valor = arred2(Number(pedido.total||venda.total||0));
+  registrarMovCaixa({ unidade_id: u, caixa_id: caixa ? caixa.id : null, tipo: 'ESTORNO', valor, descricao: 'Estorno da venda ' + venda.id + ' (' + pedido.codigo + ')', meio_pagamento: meio, conta_bancaria: !ehMeioDinheiro(meio), referencia: pedido.codigo, responsavel: resp, origem: pedido.origem || 'pdv' });
+  aplicarPagamento(caixa, valor, meio);
+  return { sucesso: true, venda };
+}
+
+function efetivarDevolucao(pedido, caixa, meio, resp, u){
+  const dev = (DB.devolucoes||[]).find(d => d && Number(d.id)===Number(pedido.devolucao_id||0));
+  if (!dev) return { sucesso: false, erro: 'Devolução não encontrada.' };
+  if (dev.status === 'concluida') return { sucesso: false, erro: 'Devolução já concluída.' };
+  devolverEstoqueItens(dev.itens, u, 'devolução ' + (dev.protocolo||dev.id));
+  dev.status = 'concluida';
+  const valor = arred2(Number(pedido.total||dev.valor||0));
+  registrarMovCaixa({ unidade_id: u, caixa_id: caixa ? caixa.id : null, tipo: 'DEVOLUCAO', valor, descricao: 'Devolução ' + (dev.protocolo||dev.id) + ' (' + pedido.codigo + ')', meio_pagamento: meio, conta_bancaria: !ehMeioDinheiro(meio), referencia: pedido.codigo, responsavel: resp, origem: pedido.origem || 'pdv' });
+  aplicarPagamento(caixa, valor, meio);
+  return { sucesso: true, devolucao: dev };
+}
+
+function efetivarBaixaConta(pedido, caixa, meio, resp, u, direcao){
+  const conta = (DB.contas||[]).find(c => c && Number(c.id)===Number(pedido.conta_id||0));
+  if (!conta) return { sucesso: false, erro: 'Conta não encontrada.' };
+  const valor = arred2(Number(pedido.total||conta.valor||0));
+  const ehPagar = direcao === 'PAGAR';
+  conta.status = ehPagar ? 'PAGO' : 'RECEBIDO';
+  conta.data_pagamento = agora();
+  if (pedido.boleto_id){ const b = (DB.boletos||[]).find(x => x && Number(x.id)===Number(pedido.boleto_id)); if (b) b.status = 'pago'; }
+  registrarMovCaixa({ unidade_id: u, caixa_id: caixa ? caixa.id : null, tipo: ehPagar ? 'PAGAMENTO' : 'RECEBIMENTO', valor, descricao: (ehPagar ? 'Pagamento: ' : 'Recebimento: ') + (conta.descricao||conta.titulo||('conta ' + conta.id)) + ' (' + pedido.codigo + ')', meio_pagamento: meio, conta_bancaria: !ehMeioDinheiro(meio), conciliado: false, referencia: pedido.codigo, responsavel: resp, origem: 'financeiro' });
+  if (ehPagar) aplicarPagamento(caixa, valor, meio); else aplicarRecebimento(caixa, valor, meio);
+  return { sucesso: true, conta };
+}
+
+function efetivarPagamentoFornecedor(pedido, caixa, meio, resp, u){
+  const valor = arred2(Number(pedido.total||0));
+  registrarMovCaixa({ unidade_id: u, caixa_id: caixa ? caixa.id : null, tipo: 'PAGAMENTO_FORNECEDOR', valor, descricao: 'Pagamento fornecedor ' + (pedido.fornecedor_nome||'') + ' (' + pedido.codigo + ')', meio_pagamento: meio, conta_bancaria: !ehMeioDinheiro(meio), conciliado: false, referencia: pedido.codigo, responsavel: resp, origem: 'financeiro' });
+  aplicarPagamento(caixa, valor, meio);
+  return { sucesso: true };
+}
+
+// Apuração do dia do caixa: soma créditos e débitos de mov_caixa
+// (sem FECHAMENTO_CAIXA, que é a transferência e não um movimento).
+function apurarDiaCaixa(unidadeId, caixaId, dataStr){
+  const movs = (DB.mov_caixa||[]).filter(m => m && Number(m.unidade_id||1)===Number(unidadeId||1) && (!caixaId || Number(m.caixa_id||0)===Number(caixaId)) && String(m.created_at||'').slice(0,10) === dataStr && String(m.tipo||'') !== 'FECHAMENTO_CAIXA');
+  const porTipo = {};
+  let creditos = 0, debitos = 0;
+  for (const m of movs){
+    const v = Number(m.valor||0);
+    porTipo[m.tipo] = arred2((porTipo[m.tipo]||0) + v);
+    if (m.natureza === 'CREDITO') creditos = arred2(creditos + v); else debitos = arred2(debitos + v);
+  }
+  return { movimentos: movs, porTipo, creditos, debitos, saldo: arred2(creditos - debitos) };
+}
+
+// CMV do dia: soma qty × custo dos produtos das vendas concluídas.
+function cmvDoDia(unidadeId, dataStr){
+  let cmv = 0;
+  for (const v of (DB.vendas||[])){
+    if (!v || v.status !== 'CONCLUIDA') continue;
+    if (Number(v.unidade_id||1) !== Number(unidadeId||1)) continue;
+    if (String(v.data||'').slice(0,10) !== dataStr) continue;
+    for (const it of (v.itens||[])){
+      const n = normItem(it);
+      const prod = (DB.produtos||[]).find(p => p && Number(p.id)===n.produto_id);
+      cmv += n.qty * Number(prod && prod.custo != null ? prod.custo : 0);
+    }
+  }
+  return arred2(cmv);
+}
+
+// Posição contábil do dia a partir dos mov_caixa (caixa = dinheiro,
+// bancos = Pix/cartão/transferência; receitas e CMV).
+function posicaoContabilDoDia(unidadeId, dataStr, movsDia){
+  const cash = { cred: 0, deb: 0 }, banco = { cred: 0, deb: 0 };
+  let receitas = 0;
+  for (const m of movsDia){
+    const alvo = ehMeioDinheiro(m.meio_pagamento) ? cash : banco;
+    if (m.natureza === 'CREDITO') alvo.cred = arred2(alvo.cred + Number(m.valor||0)); else alvo.deb = arred2(alvo.deb + Number(m.valor||0));
+    if (m.natureza === 'CREDITO' && ['VENDA','RECEBIMENTO'].includes(String(m.tipo||''))) receitas = arred2(receitas + Number(m.valor||0));
+  }
+  const cmv = cmvDoDia(unidadeId, dataStr);
+  return {
+    caixa_1_1_01: arred2(cash.cred - cash.deb),
+    bancos_1_1_02: arred2(banco.cred - banco.deb),
+    receitas_4_1: receitas,
+    cmv_5_1_01: cmv,
+    resultado: arred2(receitas - cmv)
+  };
+}
+
+// Gera os lançamentos em partidas dobradas do fechamento da
+// tesouraria a partir dos mov_caixa do dia, marcando tudo
+// conciliado. A receita das vendas do site já é lançada na criação
+// do pedido (origem 'site'); aqui entram só o CMV dela — as demais
+// vendas (PDV/comanda/emergencial) entram completas. Marca também
+// os lançamentos do site do dia como conciliados.
+function gerarLancamentosFechamento(unidadeId, dataStr, movsDia){
+  if (!DB.gestao_lancamentos_contabeis) return { criados: [], aviso: 'Tabela gestao_lancamentos_contabeis não encontrada no Supabase — rode a migração sql/13-servidor-tabelas.sql.' };
+  const comp = String(dataStr).slice(0,7) + '-01';
+  const criados = [];
+  function lancar(categoria, descricao, contaDeb, contaCred, valor, tipo){
+    if (!valor || valor <= 0) return;
+    const l = { id: nextId('gestao_lancamentos_contabeis'), unidade_id: Number(unidadeId||1), competencia: comp, data_lancamento: dataStr, tipo: tipo||'receita', categoria, descricao, documento_ref: 'fechamento_' + dataStr, centro_custo: 'tesouraria', conta_financeira: contaCred, conta_debito: contaDeb, conta_credito: contaCred, valor: arred2(valor), status: 'confirmado', conciliado: true, origem: 'fechamento_tesouraria', usuario_id: 'fechamento_tesouraria', criado_em: agora(), atualizado_em: agora() };
+    DB.gestao_lancamentos_contabeis.push(l);
+    criados.push(l);
+  }
+  const soma = {};
+  for (const m of movsDia){
+    const chave = String(m.tipo||'') + '|' + (ehMeioDinheiro(m.meio_pagamento) ? 'DINHEIRO' : 'BANCO') + '|' + (String(m.origem||'').toLowerCase() === 'site' ? 'site' : 'pdv');
+    soma[chave] = arred2((soma[chave]||0) + Number(m.valor||0));
+  }
+  const v = (tipo, meio, origem) => soma[tipo + '|' + meio + '|' + origem] || 0;
+  lancar('vendas', 'Vendas PDV em dinheiro — ' + dataStr, '1.1.01', '4.1.01', v('VENDA','DINHEIRO','pdv'), 'receita');
+  lancar('vendas', 'Vendas PDV Pix/cartão/transferência — ' + dataStr, '1.1.02', '4.1.01', v('VENDA','BANCO','pdv'), 'receita');
+  lancar('recebimentos', 'Recebimentos de contas em dinheiro — ' + dataStr, '1.1.01', '4.1.03', v('RECEBIMENTO','DINHEIRO','pdv'), 'receita');
+  lancar('recebimentos', 'Recebimentos de contas Pix/cartão/transferência — ' + dataStr, '1.1.02', '4.1.03', v('RECEBIMENTO','BANCO','pdv'), 'receita');
+  lancar('suprimentos', 'Suprimentos/entradas em dinheiro — ' + dataStr, '1.1.01', '2.1.08', v('ENTRADA','DINHEIRO','pdv') + v('SUPRIMENTO','DINHEIRO','pdv'), 'receita');
+  lancar('suprimentos', 'Suprimentos/entradas na conta — ' + dataStr, '1.1.02', '2.1.08', v('ENTRADA','BANCO','pdv') + v('SUPRIMENTO','BANCO','pdv'), 'receita');
+  lancar('pagamentos', 'Pagamentos de contas em dinheiro — ' + dataStr, '2.1.07', '1.1.01', v('PAGAMENTO','DINHEIRO','pdv'), 'despesa');
+  lancar('pagamentos', 'Pagamentos de contas Pix/cartão/transferência — ' + dataStr, '2.1.07', '1.1.02', v('PAGAMENTO','BANCO','pdv'), 'despesa');
+  lancar('pagamentos', 'Pagamentos a fornecedores em dinheiro — ' + dataStr, '2.1.01', '1.1.01', v('PAGAMENTO_FORNECEDOR','DINHEIRO','pdv'), 'despesa');
+  lancar('pagamentos', 'Pagamentos a fornecedores Pix/cartão/transferência — ' + dataStr, '2.1.01', '1.1.02', v('PAGAMENTO_FORNECEDOR','BANCO','pdv'), 'despesa');
+  lancar('saidas', 'Saídas/sangrias em dinheiro — ' + dataStr, '5.1.07', '1.1.01', v('SAIDA','DINHEIRO','pdv') + v('SANGRIA','DINHEIRO','pdv'), 'despesa');
+  lancar('estornos', 'Estornos/devoluções em dinheiro — ' + dataStr, '4.1.01', '1.1.01', v('ESTORNO','DINHEIRO','pdv') + v('DEVOLUCAO','DINHEIRO','pdv'), 'despesa');
+  lancar('estornos', 'Estornos/devoluções Pix/cartão/transferência — ' + dataStr, '4.1.01', '1.1.02', v('ESTORNO','BANCO','pdv') + v('DEVOLUCAO','BANCO','pdv'), 'despesa');
+  const cmv = cmvDoDia(unidadeId, dataStr);
+  lancar('cmv', 'CMV das vendas do dia — ' + dataStr, '5.1.01', '1.1.04', cmv, 'despesa');
+  for (const l of DB.gestao_lancamentos_contabeis){
+    if (l && l.origem === 'site' && String(l.data_lancamento||'').slice(0,10) === dataStr) l.conciliado = true;
+  }
+  return { criados };
+}
+
+// ===== INTEGRAÇÃO COM A API DO BANCO (FUTURA) =====
+// Hoje a confirmação de Pix/transferência/cartão é VISUAL (o caixa
+// confere e dá OK; o cartão confirma pela autenticação da
+// maquininha). Quando a API chegar, plugar aqui:
+//   - criarCobrancaPix(pedido) → POST {url_base}/pix/cobranças
+//   - confirmar por webhook → POST /api/banco/webhook (a confirmar)
+//   - pagarComAutorizacao(pedido) → POST {url_base}/pagamentos
+// A configuração já pode ser cadastrada (tabela banco_api_config,
+// seção "Banco / API Pix") — os segredos ficam só no servidor e
+// nunca voltam inteiros para o navegador (ver mascararSegredo).
+function confirmarPagamentoBanco(forma, dados){
+  const meio = meioPagamentoDe(forma);
+  if (meio === 'DINHEIRO') return { modo: 'visual', confirmado: true, observacao: 'Dinheiro conferido no caixa.' };
+  if (meio === 'CARTAO') return { modo: 'maquininha', confirmado: !!String((dados && dados.autenticacao_maquininha) || '').trim(), observacao: 'Cartão: confirmação pela autenticação da maquininha.' };
+  return { modo: 'visual', confirmado: !!String((dados && dados.confirmacao_visual) || '').trim(), observacao: 'Pix/transferência: confirmação visual no caixa.' };
+}
+function mascararSegredo(valor){
+  if (valor == null || String(valor) === '') return '';
+  return '••••••••';
+}
+function mascararClientId(valor){
+  if (!valor) return '';
+  const s = String(valor);
+  return s.length > 4 ? '••••' + s.slice(-4) : '••••';
+}
+function bancoApiConfigurada(){
+  const cfg = (DB.banco_api_config||[])[0] || null;
+  if (!cfg) return { configurada: false };
+  return { configurada: !!(cfg.banco && cfg.url_base && cfg.client_id), banco: cfg.banco || null, ambiente: cfg.ambiente || 'sandbox', tem_chave_pix: !!cfg.chave_pix, tem_webhook: !!cfg.webhook_url };
+}
+function bancoApiConfigPublica(){
+  const cfg = (DB.banco_api_config||[])[0] || null;
+  if (!cfg) return null;
+  return { id: cfg.id, unidade_id: cfg.unidade_id, banco: cfg.banco || '', ambiente: cfg.ambiente || 'sandbox', url_base: cfg.url_base || '', client_id: mascararClientId(cfg.client_id), client_secret: mascararSegredo(cfg.client_secret), token: mascararSegredo(cfg.token), chave_pix: cfg.chave_pix || '', webhook_url: cfg.webhook_url || '', certificado_ref: cfg.certificado_ref || '', atualizado_em: cfg.atualizado_em || null };
+}
 
 // ===== CAIXA / PDV =====
 app.get('/api/caixa/status-online', (req, res) => {
@@ -1780,8 +2200,19 @@ app.post('/api/caixa/fechar', verificarEstado, (req, res) => {
   }
   cx.status = 'fechado'; cx.fechada_por = (req.usuario && req.usuario.id) || req.body.funcionario_id || 1; cx.fechada_em = agora();
   DB.log_caixa.push({ id: nextId('log_caixa'), unidade_id: cx.unidade_id, caixa_id: cx.id, evento: 'FECHAMENTO_CAIXA', matricula: req.body.matricula || '-', created_at: agora() });
+  // Fechamento do caixa: apura o dia (créditos e débitos de mov_caixa,
+  // por tipo) e credita o saldo em dinheiro na tesouraria. O que não é
+  // dinheiro (Pix/cartão/transferência) já está na conta bancária e
+  // não entra no saldo do caixa.
+  const dataStr = hoje();
+  const apuracao = apurarDiaCaixa(cx.unidade_id, cx.id, dataStr);
+  const valorFechamento = arred2(Number(cx.saldo_atual || 0));
+  const tes = (DB.tesouraria || []).find(t => t.status === 'aberta' && t.data === dataStr && Number(t.unidade_id || 1) === Number(cx.unidade_id || 1));
+  if (tes) tes.saldo_atual = arred2((tes.saldo_atual || 0) + valorFechamento);
+  cx.saldo_atual = 0;
+  registrarMovCaixa({ unidade_id: cx.unidade_id, caixa_id: cx.id, tipo: 'FECHAMENTO_CAIXA', valor: valorFechamento, descricao: 'Fechamento do caixa ' + (cx.nome || cx.id) + ' — crédito na tesouraria', meio_pagamento: 'DINHEIRO', responsavel: req.body.matricula || '-', origem: 'caixa' });
   saveDB();
-  res.json({ sucesso: true, caixa_id: cx.id, unidade_id: cx.unidade_id });
+  res.json({ sucesso: true, caixa_id: cx.id, unidade_id: cx.unidade_id, apuracao: { creditos: apuracao.creditos, debitos: apuracao.debitos, saldo: apuracao.saldo, por_tipo: apuracao.porTipo }, valor_fechamento: valorFechamento, tesouraria_creditada: !!tes });
 });
 app.post('/api/caixa/movimento', verificarEstado, (req, res) => {
   const { tipo, valor, descricao } = req.body;
@@ -1798,12 +2229,13 @@ app.post('/api/caixa/movimento', verificarEstado, (req, res) => {
   if (!cx) return res.status(404).json({ sucesso: false, erro: 'Nenhum caixa aberto para a unidade informada.' });
   const precisaAut = ['REMESSA', 'RECOLHIMENTO', 'SANGRIA'].includes(tipo);
   if (precisaAut && !senhaAdministradorDe(req)) {
-    const aut = { id: nextId('autorizacoes'), codigo: 'AUT-' + Date.now(), tipo_acao: tipo.toLowerCase(), solicitante_id: req.body.funcionario_id || 2, dados_acao: { valor, descricao }, status: 'pendente', data_solicitacao: agora() };
+    const aut = { id: nextId('autorizacoes'), codigo: 'AUT-' + Date.now(), tipo_acao: tipo.toLowerCase(), solicitante_id: req.body.funcionario_id || 2, dados_acao: { valor, descricao, caixa_id: cx.id, unidade_id: cx.unidade_id }, status: 'pendente', data_solicitacao: agora() };
     DB.autorizacoes.push(aut); saveDB();
     return res.json({ autorizacao_pendente: true, autorizacao_id: aut.id });
   }
-  cx.saldo_atual = Number(cx.saldo_atual) + (['ENTRADA', 'SUPRIMENTO'].includes(tipo) ? Number(valor) : -Number(valor));
-  DB.mov_caixa.push({ id: nextId('mov_caixa'), unidade_id: cx.unidade_id, caixa_id: cx.id, tipo, valor, descricao, origem: 'caixa', created_at: agora(), responsavel: (req.usuario && req.usuario.matricula) || req.body.matricula || '-' });
+  // Movimento manual é em dinheiro: soma/subtrai só o saldo do caixa.
+  registrarMovCaixa({ unidade_id: cx.unidade_id, caixa_id: cx.id, tipo, valor: Number(valor), descricao, meio_pagamento: 'DINHEIRO', responsavel: (req.usuario && req.usuario.matricula) || req.body.matricula || '-', origem: 'caixa' });
+  if (['ENTRADA', 'SUPRIMENTO'].includes(tipo)) aplicarRecebimento(cx, Number(valor), 'DINHEIRO'); else aplicarPagamento(cx, Number(valor), 'DINHEIRO');
   saveDB();
   res.json({ sucesso: true });
 });
@@ -1812,37 +2244,38 @@ app.get('/api/log-caixa', (req, res) => res.json({ log: (DB.log_caixa || []).sli
 
 // ===== VENDAS =====
 app.post('/api/venda/criar', verificarEstado, (req, res) => {
+  // O vendedor fecha a venda, mas quem recebe é sempre o caixa: aqui
+  // só nasce o pedido (AGUARDANDO_CAIXA). A venda só existe depois
+  // da autenticação do caixa em /api/caixa/autenticar-pedido — aí
+  // baixa o estoque, grava o mov_caixa e soma na tesouraria.
   const { itens, forma_pagamento, comanda_id, cliente_nome } = req.body;
+  const unidadeId = Number(req.body.unidade_id || (req.usuario && req.usuario.unidade_id) || 1);
   const total = (itens || []).reduce((s, i) => s + Number(i.total || 0), 0);
-  const venda = { id: nextId('vendas'), data: agora(), cliente_nome: cliente_nome || 'Balcão', forma_pagamento, origem: comanda_id ? 'comanda' : 'balcao', total, itens, status: 'CONCLUIDA', operador_matricula: req.body.matricula || '-', comanda_id };
-  DB.vendas.push(venda);
-  // Baixa estoque
-  (itens || []).forEach(i => {
-    const _uid = Number((req.body && req.body.unidade_id) || (req.usuario && req.usuario.unidade_id) || 1);
-    const est = (DB.estoque || []).find(e => String(e.produto_id) === String(i.product_id) && Number(e.unidade_id) === _uid)
-      || (DB.estoque || []).find(e => String(e.produto_id) === String(i.product_id) && Number(e.unidade_id) === 1);
-    if (est) { const _antes = Number(est.qty || 0); est.qty = Math.max(0, _antes - Number(i.qty || 1)); registrarMovimento('SAIDA', est, _antes - est.qty, 'VENDA'); }
-  });
-  // Crédito no caixa
-  const cx = (DB.caixas || []).find(c => c.status === 'aberto');
-  if (cx) cx.saldo_atual = Number(cx.saldo_atual) + total;
-  // Fidelidade
-  const cli = (DB.clientes || []).find(c => c.nome === cliente_nome);
-  if (cli) {
-    const fid = (DB.fidelidade || []).find(f => f.cliente_id === cli.id);
-    if (fid) { const pts = Math.floor(total); fid.pontos_total += pts; fid.pontos_disponiveis += pts; fid.valor_total_gasto += total; cli.pontos_disponiveis = fid.pontos_disponiveis; cli.valor_total_gasto = fid.valor_total_gasto; }
-  }
+  if (!itens || !itens.length) return res.status(400).json({ sucesso: false, erro: 'Venda sem itens.' });
+  if (!(total > 0)) return res.status(400).json({ sucesso: false, erro: 'Total da venda inválido.' });
+  const caixa = caixaAbertoDaUnidade(unidadeId);
+  if (!caixa) return res.status(409).json({ sucesso: false, erro: 'Nenhum caixa aberto na unidade — abra o caixa antes de fechar a venda.' });
+  const r = criarPedidoFinanceiro({ tipo: 'VENDA', origem: comanda_id ? 'comanda' : 'balcao', unidade_id: unidadeId, cliente_nome: cliente_nome || 'Balcão', itens, total, forma_pagamento: forma_pagamento || 'DINHEIRO', comanda_id: comanda_id || null, caixa_id: caixa.id, criado_por: req.usuario && req.usuario.id, criado_por_nome: req.usuario && (req.usuario.nome || req.usuario.matricula) });
+  if (!r.ok) return res.status(400).json({ sucesso: false, erro: r.erro });
   saveDB();
-  res.json({ sucesso: true, venda_id: venda.id, total });
+  res.json({ sucesso: true, aguardando_caixa: true, pedido_id: r.pedido.id, codigo: r.pedido.codigo, status: 'AGUARDANDO_CAIXA', total, mensagem: 'Pedido ' + r.pedido.codigo + ' criado — aguardando autenticação do caixa.' });
 });
 app.post('/api/venda/estornar', (req, res) => {
+  // O estorno também passa pelo caixa: aqui só nasce o pedido de
+  // ajuste (AGUARDANDO_CAIXA). Depois da autenticação do caixa em
+  // /api/caixa/autenticar-pedido, os itens voltam ao estoque e o
+  // mov_caixa de débito é gerado.
   const v = (DB.vendas || []).find(x => x.id == req.body.venda_id);
   if (!v) return res.json({ erro: 'Venda não encontrada' });
-  v.status = 'ESTORNADA'; v.motivo_estorno = req.body.motivo; v.estornada_em = agora();
-  const cx = (DB.caixas || []).find(c => c.status === 'aberto');
-  if (cx) cx.saldo_atual = Number(cx.saldo_atual) - Number(v.total);
+  if (v.status === 'ESTORNADA') return res.json({ erro: 'Venda já estornada' });
+  const unidadeId = Number(req.body.unidade_id || v.unidade_id || (req.usuario && req.usuario.unidade_id) || 1);
+  const caixa = caixaAbertoDaUnidade(unidadeId);
+  if (!caixa) return res.status(409).json({ sucesso: false, erro: 'Nenhum caixa aberto na unidade — abra o caixa antes de estornar.' });
+  const r = criarPedidoFinanceiro({ tipo: 'ESTORNO', origem: v.origem || 'pdv', unidade_id: unidadeId, cliente_nome: v.cliente_nome || v.cliente || 'Balcão', venda_id: v.id, itens: v.itens || [], total: Number(v.total||0), forma_pagamento: v.forma_pagamento || 'DINHEIRO', caixa_id: caixa.id, criado_por: req.usuario && req.usuario.id, criado_por_nome: req.usuario && (req.usuario.nome || req.usuario.matricula) });
+  if (!r.ok) return res.status(400).json({ sucesso: false, erro: r.erro });
+  v.motivo_estorno = req.body.motivo; v.estorno_pedido_id = r.pedido.id;
   saveDB();
-  res.json({ sucesso: true });
+  res.json({ sucesso: true, aguardando_caixa: true, pedido_id: r.pedido.id, codigo: r.pedido.codigo, status: 'AGUARDANDO_CAIXA', mensagem: 'Estorno ' + r.pedido.codigo + ' criado — aguardando autenticação do caixa.' });
 });
 app.get('/api/venda/cupom', (req, res) => {
   const v = (DB.vendas || []).find(x => x.id == req.query.id);
@@ -2186,10 +2619,24 @@ app.post('/api/comandas/criar', (req, res) => {
   res.json({ sucesso: true, numero });
 });
 app.post('/api/comandas/fechar', (req, res) => {
+  // Fechar a comanda não é só mudar o status: cria o pedido de venda
+  // (AGUARDANDO_CAIXA) com os itens da comanda. A venda só existe
+  // depois da autenticação do caixa — aí baixa o estoque e lança no
+  // caixa. Sem itens, a comanda precisa ir ao PDV primeiro.
   const cmd = (DB.comandas || []).find(c => c.id == req.body.comanda_id);
-  if (cmd) { cmd.status = 'FECHADA'; cmd.fechada_em = agora(); }
+  if (!cmd) return res.status(404).json({ sucesso: false, erro: 'Comanda não encontrada.' });
+  if (cmd.status === 'FECHADA') return res.json({ erro: 'Comanda já fechada.' });
+  const itens = (req.body.itens && req.body.itens.length ? req.body.itens : (cmd.itens || []));
+  const total = Number(req.body.total || cmd.total || (itens || []).reduce((s, i) => s + Number(i.total || 0), 0));
+  if (!itens.length || !(total > 0)) return res.status(400).json({ sucesso: false, erro: 'Comanda sem itens — envie ao PDV para incluir os itens antes de fechar.' });
+  const unidadeId = Number(req.body.unidade_id || cmd.unidade_id || (req.usuario && req.usuario.unidade_id) || 1);
+  const caixa = caixaAbertoDaUnidade(unidadeId);
+  if (!caixa) return res.status(409).json({ sucesso: false, erro: 'Nenhum caixa aberto na unidade — abra o caixa antes de fechar a comanda.' });
+  const r = criarPedidoFinanceiro({ tipo: 'VENDA', origem: 'comanda', unidade_id: unidadeId, cliente_nome: req.body.cliente_nome || cmd.cliente_nome || 'Comanda ' + (cmd.numero || cmd.id), itens, total, forma_pagamento: req.body.forma_pagamento || 'DINHEIRO', comanda_id: cmd.id, caixa_id: caixa.id, criado_por: req.usuario && req.usuario.id, criado_por_nome: req.usuario && (req.usuario.nome || req.usuario.matricula) });
+  if (!r.ok) return res.status(400).json({ sucesso: false, erro: r.erro });
+  cmd.status = 'AGUARDANDO_CAIXA'; cmd.pedido_id = r.pedido.id;
   saveDB();
-  res.json({ sucesso: true });
+  res.json({ sucesso: true, aguardando_caixa: true, pedido_id: r.pedido.id, codigo: r.pedido.codigo, status: 'AGUARDANDO_CAIXA', mensagem: 'Comanda enviada ao caixa — pedido ' + r.pedido.codigo + ' aguardando autenticação.' });
 });
 app.get('/api/comandas/qr/:id', (req, res) => { const cmd = (DB.comandas || []).find(c => c.id == req.params.id); res.json({ qr: cmd ? 'QR-' + cmd.numero : null }); });
 
@@ -2198,14 +2645,20 @@ app.post('/api/site/pedidos/listar', (req, res) => {
   if (!adminERP(req)) return res.status(403).json({ erro: 'Confirme sua senha de administrador para consultar pedidos.' });
   res.json({ pedidos: DB.pedidos_site || [] });
 });
-app.post('/api/site/pedido/status', (req, res) => {
-  if (!adminERP(req)) return res.status(403).json({ sucesso: false, erro: 'Confirme sua senha de administrador para alterar o pedido.' });
+app.post('/api/site/pedido/status', async (req, res) => {
+  // A entrega/recebimento do pedido do site passa pela autenticação
+  // do caixa de plantão (matrícula + senha), não só do ADM.
+  let autorizado = adminERP(req);
+  let caixaAuth = null;
+  if (!autorizado) { caixaAuth = await autenticarCaixa(req); autorizado = !!caixaAuth; }
+  if (!autorizado) return res.status(403).json({ sucesso: false, erro: 'Confirme sua senha de administrador ou a senha do caixa de plantão para alterar o pedido.' });
   const p = (DB.pedidos_site || []).find(x => x.id == req.body.pedido_id);
   if (!p) return res.status(404).json({ sucesso: false, erro: 'Pedido não encontrado.' });
   const status = String(req.body.status || '');
   if (!['SOLICITADO','CONFIRMADO','EM_ENTREGA','ENTREGUE','CANCELADO'].includes(status)) return res.status(400).json({ sucesso: false, erro: 'Status inválido.' });
   if (p.status === 'ENTREGUE' && status !== 'ENTREGUE') return res.status(409).json({ sucesso: false, erro: 'Pedido entregue não pode voltar para outro status.' });
   if (status === 'ENTREGUE' && !p.venda_id) {
+    if (req.body.forma_pagamento) p.forma_pagamento = req.body.forma_pagamento;
     const resultado = registrarVendaPedidoSite(p);
     if (!resultado.sucesso) return res.status(409).json(resultado);
   }
@@ -2264,7 +2717,31 @@ app.post('/api/remessas/receber', (req, res) => {
 // ===== CONTAS =====
 app.get('/api/contas', (req, res) => res.json({ contas: DB.contas || [] }));
 app.post('/api/contabilidade/conta/criar', (req, res) => { DB.contas.push({ id: nextId('contas'), ...req.body, status: 'ABERTO' }); saveDB(); res.json({ sucesso: true }); });
-app.post('/api/contabilidade/conta/pagar', (req, res) => { const c = (DB.contas || []).find(x => x.id == req.body.conta_id); if (c) { c.status = c.tipo === 'RECEBER' ? 'RECEBIDO' : 'PAGO'; c.data_pagamento = hoje(); } saveDB(); res.json({ sucesso: true }); });
+app.post('/api/contabilidade/conta/pagar', (req, res) => {
+  // Pré-lançamento: a conta não baixa direto — vira um pedido para o
+  // caixa escolhido (AGUARDANDO_CAIXA). O caixa recebe o boleto e
+  // paga (ou confere o dinheiro e dá OK no recebimento); feito o
+  // pagamento, a solicitação no Financeiro avança e o caixa é
+  // debitado/creditado. Pix/cartão/transferência vão para a conta
+  // bancária (não somam no saldo do caixa) e ficam para conciliar.
+  const c = (DB.contas || []).find(x => x.id == req.body.conta_id);
+  if (!c) return res.status(404).json({ sucesso: false, erro: 'Conta não encontrada.' });
+  if (['PAGO','RECEBIDO'].includes(String(c.status||'').toUpperCase())) return res.status(409).json({ sucesso: false, erro: 'Conta já baixada.' });
+  const tipo = String(c.tipo || req.body.tipo || 'PAGAR').toUpperCase();
+  const ehPagar = tipo !== 'RECEBER';
+  const unidadeId = Number(req.body.unidade_id || c.unidade_id || (req.usuario && req.usuario.unidade_id) || 1);
+  let caixa = null;
+  if (req.body.caixa_id) caixa = (DB.caixas||[]).find(x => String(x.id) === String(req.body.caixa_id) && x.status === 'aberto') || null;
+  if (!caixa) caixa = caixaAbertoDaUnidade(unidadeId);
+  if (!caixa) return res.status(409).json({ sucesso: false, erro: 'Nenhum caixa aberto na unidade — abra o caixa antes de enviar a conta.' });
+  const meio = meioPagamentoDe(req.body.forma_pagamento || req.body.meio_pagamento || c.forma_pagamento || 'DINHEIRO');
+  const conf = confirmarPagamentoBanco(meio, req.body);
+  const r = criarPedidoFinanceiro({ tipo: ehPagar ? 'CONTA_PAGAR' : 'CONTA_RECEBER', origem: 'financeiro', unidade_id: unidadeId, cliente_nome: c.cliente_nome || c.fornecedor_nome || null, conta_id: c.id, boleto_id: req.body.boleto_id || c.boleto_id || null, total: Number(c.valor||0), forma_pagamento: meio, meio_pagamento: meio, comprovante_tipo: req.body.comprovante_tipo || c.comprovante_tipo || null, comprovante_ref: req.body.comprovante_ref || c.comprovante_ref || null, despesa_eventual: !!req.body.despesa_eventual, justificativa: req.body.justificativa || null, caixa_id: caixa.id, criado_por: req.usuario && req.usuario.id, criado_por_nome: req.usuario && (req.usuario.nome || req.usuario.matricula) });
+  if (!r.ok) return res.status(400).json({ sucesso: false, erro: r.erro });
+  c.status = 'AGUARDANDO_CAIXA'; c.pedido_id = r.pedido.id; c.caixa_id = caixa.id;
+  saveDB();
+  res.json({ sucesso: true, aguardando_caixa: true, pedido_id: r.pedido.id, codigo: r.pedido.codigo, status: 'AGUARDANDO_CAIXA', confirmacao: conf.modo, mensagem: 'Pré-lançamento ' + r.pedido.codigo + ' enviado ao caixa ' + (caixa.nome || caixa.id) + ' — aguardando autenticação do caixa.' });
+});
 
 // ===== TESOURARIA =====
 app.get('/api/tesouraria/status', (req, res) => {
@@ -2290,9 +2767,37 @@ app.post('/api/tesouraria/fechar', (req, res) => {
   const caixasAbertos = (DB.caixas || []).filter(c => c.status === 'aberto');
   if (caixasAbertos.length) return res.json({ erro: 'Existem ' + caixasAbertos.length + ' caixa(s) aberto(s). Feche todos primeiro.' });
   const tes = (DB.tesouraria || []).find(t => t.data === hoje());
-  if (tes) { tes.status = 'fechada'; tes.fechada_por = req.body.funcionario_id || 1; tes.fechada_em = agora(); }
+  if (!tes) return res.json({ erro: 'Nenhuma tesouraria aberta hoje.' });
+  if (!DB.relatorios_diarios) return res.status(500).json({ sucesso: false, erro: 'Tabela relatorios_diarios não encontrada no Supabase — rode a migração sql/13-servidor-tabelas.sql.' });
+  // Relatório diário: totais de entradas/saídas por origem e tipo,
+  // saldo inicial/final e a lista de movimentos com data, número,
+  // valor e horário. Posição contábil do dia (caixa, bancos, receitas,
+  // CMV) e lançamentos em partidas dobradas, conciliados.
+  const dataStr = hoje();
+  const unidadeId = Number(tes.unidade_id || 1);
+  const apuracao = apurarDiaCaixa(unidadeId, null, dataStr);
+  const movsDia = apuracao.movimentos;
+  const porOrigem = {};
+  for (const m of movsDia){ const o = String(m.origem||'caixa'); porOrigem[o] = porOrigem[o] || { creditos: 0, debitos: 0 }; if (m.natureza === 'CREDITO') porOrigem[o].creditos = arred2(porOrigem[o].creditos + Number(m.valor||0)); else porOrigem[o].debitos = arred2(porOrigem[o].debitos + Number(m.valor||0)); }
+  const posicao = posicaoContabilDoDia(unidadeId, dataStr, movsDia);
+  const lanc = gerarLancamentosFechamento(unidadeId, dataStr, movsDia);
+  const relatorioAnterior = (DB.relatorios_diarios || []).filter(r => r && Number(r.unidade_id||1) === unidadeId && String(r.data||'') < dataStr).sort((a,b) => String(b.data||'').localeCompare(String(a.data||'')))[0];
+  const saldoInicial = relatorioAnterior ? Number(relatorioAnterior.saldo_final||0) : 0;
+  const saldoFinal = arred2(Number(tes.saldo_atual||0));
+  const relatorio = {
+    id: nextId('relatorios_diarios'), unidade_id: unidadeId, data: dataStr, tesouraria_id: tes.id,
+    totais: { entradas: apuracao.creditos, saidas: apuracao.debitos, saldo: apuracao.saldo, por_tipo: apuracao.porTipo, por_origem: porOrigem, fechamentos_caixa: arred2((DB.mov_caixa||[]).filter(m => m && String(m.tipo||'') === 'FECHAMENTO_CAIXA' && String(m.created_at||'').slice(0,10) === dataStr).reduce((s,m) => s + Number(m.valor||0), 0)) },
+    saldo_inicial: saldoInicial, saldo_final: saldoFinal,
+    posicao_contabil: posicao,
+    criado_em: agora()
+  };
+  DB.relatorios_diarios.push(relatorio);
+  // Marca os movimentos do dia como conciliados e a tesouraria como fechada.
+  for (const m of movsDia) m.conciliado = true;
+  tes.status = 'fechada'; tes.fechada_por = req.body.funcionario_id || 1; tes.fechada_em = agora();
+  tes.saldo_final = saldoFinal;
   saveDB();
-  res.json({ sucesso: true, mensagem: 'Tesouraria fechada! Dia encerrado.' });
+  res.json({ sucesso: true, mensagem: 'Tesouraria fechada! Dia encerrado.', relatorio: { id: relatorio.id, data: dataStr, totais: relatorio.totais, saldo_inicial: saldoInicial, saldo_final: saldoFinal, posicao_contabil: posicao, lancamentos_gerados: lanc.criados.length, movimentos: movsDia.map(m => ({ id: m.id, data: String(m.created_at||'').slice(0,10), horario: String(m.created_at||'').slice(11,19), numero: m.id, valor: m.valor, tipo: m.tipo, natureza: m.natureza, descricao: m.descricao })) }, aviso: lanc.aviso || null });
 });
 
 // ===== NOTAS FISCAIS =====
@@ -2319,10 +2824,36 @@ app.get('/api/nf/danfe/:id', (req, res) => { const nf = (DB.notas_fiscais || [])
 // ===== AUTORIZAÇÕES =====
 app.get('/api/autorizacoes', (req, res) => res.json({ autorizacoes: (DB.autorizacoes || []).map(a => ({ ...a, solicitante_nome: ((DB.funcionarios || []).find(f => f.id === a.solicitante_id) || {}).nome })) }));
 app.post('/api/autorizacoes/decidir', (req, res) => {
+  // Antes só mudava o status — a fila era morta e o dinheiro nunca
+  // saía do caixa. Agora a aprovação EXECUTA o movimento.
   const a = (DB.autorizacoes || []).find(x => x.id == req.body.autorizacao_id);
-  if (a) { a.status = req.body.decisao; a.autorizador_id = req.body.funcionario_id || 1; a.data_autorizacao = agora(); }
+  if (!a) return res.status(404).json({ sucesso: false, erro: 'Autorização não encontrada.' });
+  const decisao = String(req.body.decisao || '').toLowerCase();
+  a.status = decisao; a.autorizador_id = req.body.funcionario_id || 1; a.data_autorizacao = agora();
+  let executado = false, detalhe = null;
+  if (decisao === 'aprovada') {
+    const dados = a.dados_acao || {};
+    if (['remessa','recolhimento','sangria'].includes(String(a.tipo_acao||'').toLowerCase())) {
+      const cx = (DB.caixas||[]).find(c => String(c.id) === String(dados.caixa_id)) || (DB.caixas||[]).find(c => c.status === 'aberto' && Number(c.unidade_id||1) === Number(dados.unidade_id||1));
+      if (cx) {
+        const valor = Number(dados.valor||0);
+        registrarMovCaixa({ unidade_id: cx.unidade_id, caixa_id: cx.id, tipo: String(a.tipo_acao||'').toUpperCase(), valor, descricao: dados.descricao || a.tipo_acao, meio_pagamento: 'DINHEIRO', referencia: a.codigo || ('AUT-' + a.id), responsavel: String(a.autorizador_id||''), origem: 'caixa' });
+        aplicarPagamento(cx, valor, 'DINHEIRO');
+        executado = true; detalhe = 'Movimento ' + String(a.tipo_acao||'').toUpperCase() + ' de R$ ' + valor.toFixed(2) + ' executado no caixa ' + (cx.nome || cx.id) + '.';
+      }
+    } else if (String(a.tipo_acao||'') === 'despesa_eventual') {
+      const p = (DB.pedidos_financeiro||[]).find(x => Number(x.id) === Number(dados.pedido_id||0));
+      if (p) { p.despesa_autorizada = true; executado = true; detalhe = 'Despesa eventual ' + p.codigo + ' autorizada pelo administrador (ainda precisa da autenticação do caixa para pagar).'; }
+    } else if (String(a.tipo_acao||'') === 'pagamento_fornecedor') {
+      const p = (DB.pedidos_financeiro||[]).find(x => Number(x.id) === Number(dados.pedido_id||0));
+      if (p) { p.status = 'LIBERADO'; p.autorizado_por = a.autorizador_id; p.autorizado_por_nome = (DB.funcionarios||[]).find(f => f.id === a.autorizador_id)?.nome || null; p.autorizado_em = agora(); executado = true; detalhe = 'Financeiro autorizou — pedido ' + p.codigo + ' liberado para o caixa finalizar o pagamento.'; }
+    }
+  } else if (decisao === 'negada' && String(a.tipo_acao||'') === 'pagamento_fornecedor') {
+    const p = (DB.pedidos_financeiro||[]).find(x => Number(x.id) === Number((a.dados_acao||{}).pedido_id||0));
+    if (p) { p.status = 'CANCELADO'; detalhe = 'Pagamento ao fornecedor negado pelo Financeiro — pedido ' + p.codigo + ' cancelado.'; }
+  }
   saveDB();
-  res.json({ sucesso: true });
+  res.json({ sucesso: true, executado, detalhe });
 });
 
 // ===== RH: PONTO =====
@@ -2913,21 +3444,18 @@ function registrarVendaPedidoSite(pedido){
   const caixa = (DB.caixas || []).find(c => c.status === 'aberto' && Number(c.unidade_id) === unidadeId);
   const tesouraria = (DB.tesouraria || []).find(t => t.status === 'aberta' && t.data === hoje() && Number(t.unidade_id) === unidadeId);
   if (!caixa || !tesouraria) return { sucesso: false, erro: 'Abra a tesouraria e o caixa da unidade antes de marcar o pedido como entregue.' };
-  for (const item of pedido.itens || []) {
-    const estoque = (DB.estoque || []).find(e => e.produto_id == item.produto_id && e.unidade_id == (item.unidade_id || 1));
-    if (estoque && Number(estoque.qty) < Number(item.quantidade)) return { sucesso: false, erro: `Estoque insuficiente para ${item.nome}.` };
-  }
+  const baixa = baixarEstoqueItens(pedido.itens || [], unidadeId, 'venda site #' + pedido.id);
+  if (!baixa.ok) return { sucesso: false, erro: 'Estoque insuficiente: ' + baixa.faltas.map(f => 'produto ' + f.produto_id + ' (pede ' + f.pedido + ', tem ' + f.disponivel + ')').join('; ') };
   DB.vendas = DB.vendas || [];
   const total = Number(pedido.total || 0);
   const venda = { id: nextId('vendas'), unidade_id: unidadeId, data: agora(), cliente_id: pedido.cliente_id, cliente_nome: pedido.cliente_nome, forma_pagamento: pedido.forma_pagamento || 'A_COMBINAR', origem: 'site', total, itens: (pedido.itens || []).map(i => ({ product_id: i.produto_id, nome: i.nome, qty: i.quantidade, preco: i.preco_unitario, total: i.total })), status: 'CONCLUIDA', operador_matricula: 'SITE', pedido_site_id: pedido.id, tipo_entrega: pedido.tipo_entrega, origem_pedido: pedido.origem || 'site' };
-  for (const item of pedido.itens || []) {
-    const estoque = (DB.estoque || []).find(e => e.produto_id == item.produto_id && e.unidade_id == (item.unidade_id || 1));
-    if (estoque) estoque.qty = Number(estoque.qty) - Number(item.quantidade);
-  }
-  caixa.saldo_atual = Number(caixa.saldo_atual || 0) + total;
-  tesouraria.saldo_atual = Number(tesouraria.saldo_atual || 0) + total;
-  DB.mov_caixa = DB.mov_caixa || [];
-  DB.mov_caixa.push({ id: nextId('mov_caixa'), unidade_id: unidadeId, caixa_id: caixa.id, tipo: 'VENDA', valor: total, descricao: `Venda ${pedido.origem === 'whatsapp' ? 'WhatsApp' : 'site'} #${pedido.id}`, origem: 'site', created_at: agora(), responsavel: 'SITE' });
+  // O dinheiro da venda do site passa pelo caixa como qualquer venda:
+  // só dinheiro soma no saldo do caixa; Pix/cartão/transferência vai
+  // para a conta bancária (aparece no movimento, sem somar no caixa).
+  // A tesouraria recebe o dinheiro no fechamento do caixa.
+  const meio = meioPagamentoDe(pedido.forma_pagamento || 'A_COMBINAR');
+  aplicarRecebimento(caixa, total, meio);
+  registrarMovCaixa({ unidade_id: unidadeId, caixa_id: caixa.id, tipo: 'VENDA', valor: total, descricao: `Venda ${pedido.origem === 'whatsapp' ? 'WhatsApp' : 'site'} #${pedido.id}`, meio_pagamento: meio, conta_bancaria: !ehMeioDinheiro(meio), origem: 'site', responsavel: 'SITE' });
   const fidelidade = (DB.fidelidade || []).find(f => f.cliente_id == pedido.cliente_id);
   if (fidelidade) {
     const pontos = Math.floor(total);
@@ -3079,10 +3607,23 @@ app.post('/api/boletos/gerar', (req, res) => {
   res.json({ sucesso: true, numero });
 });
 app.post('/api/boletos/pagar', (req, res) => {
+  // Pagar o boleto passa pelo caixa: vira um pedido (AGUARDANDO_CAIXA)
+  // com o boleto como comprovante. O caixa recebe o boleto e paga;
+  // feito o pagamento, o boleto fica pago e o caixa é debitado.
   const b = (DB.boletos || []).find(x => x.id == req.body.boleto_id);
-  if (b) { b.status = 'pago'; b.data_pagamento = agora(); }
+  if (!b) return res.status(404).json({ sucesso: false, erro: 'Boleto não encontrado.' });
+  if (String(b.status||'').toLowerCase() === 'pago') return res.status(409).json({ sucesso: false, erro: 'Boleto já pago.' });
+  const unidadeId = Number(req.body.unidade_id || b.unidade_id || (req.usuario && req.usuario.unidade_id) || 1);
+  let caixa = null;
+  if (req.body.caixa_id) caixa = (DB.caixas||[]).find(x => String(x.id) === String(req.body.caixa_id) && x.status === 'aberto') || null;
+  if (!caixa) caixa = caixaAbertoDaUnidade(unidadeId);
+  if (!caixa) return res.status(409).json({ sucesso: false, erro: 'Nenhum caixa aberto na unidade — abra o caixa antes de pagar o boleto.' });
+  const meio = meioPagamentoDe(req.body.forma_pagamento || req.body.meio_pagamento || 'BOLETO');
+  const r = criarPedidoFinanceiro({ tipo: 'CONTA_PAGAR', origem: 'financeiro', unidade_id: unidadeId, fornecedor_nome: b.fornecedor_nome || b.beneficiario || null, boleto_id: b.id, total: Number(b.valor||0), forma_pagamento: meio, meio_pagamento: meio, comprovante_tipo: 'BOLETO', comprovante_ref: b.numero || ('boleto ' + b.id), despesa_eventual: !!req.body.despesa_eventual, justificativa: req.body.justificativa || null, caixa_id: caixa.id, criado_por: req.usuario && req.usuario.id, criado_por_nome: req.usuario && (req.usuario.nome || req.usuario.matricula) });
+  if (!r.ok) return res.status(400).json({ sucesso: false, erro: r.erro });
+  b.status = 'AGUARDANDO_CAIXA'; b.pedido_id = r.pedido.id;
   saveDB();
-  res.json({ sucesso: true });
+  res.json({ sucesso: true, aguardando_caixa: true, pedido_id: r.pedido.id, codigo: r.pedido.codigo, status: 'AGUARDANDO_CAIXA', mensagem: 'Boleto enviado ao caixa — pedido ' + r.pedido.codigo + ' aguardando autenticação.' });
 });
 app.get('/api/boletos/imprimir/:id', (req, res) => {
   const b = (DB.boletos || []).find(x => x.id == req.params.id);
@@ -3643,19 +4184,30 @@ app.post('/api/compras/receber', (req, res) => {
 // ===== DEVOLUÇÕES DE VENDA =====
 app.get('/api/devolucoes/lista', (req, res) => res.json({ devolucoes: (DB.devolucoes || []).slice(-50).reverse() }));
 app.post('/api/devolucoes/registrar', (req, res) => {
+  // A devolução também passa pelo caixa: aqui só nasce o registro e o
+  // pedido de ajuste (AGUARDANDO_CAIXA). Depois da autenticação do
+  // caixa, os itens voltam ao estoque e o mov_caixa de débito é
+  // gerado. O valor é calculado dos itens da venda (preço × qty).
   DB.devolucoes = DB.devolucoes || [];
   const protocolo = 'DEV-' + hoje().replace(/-/g,'') + '-' + String(DB.devolucoes.length+1).padStart(4,'0');
-  DB.devolucoes.push({ id: nextId('devolucoes'), protocolo, ...req.body, criado_em: agora() });
   const venda = (DB.vendas || []).find(v => v.id == req.body.venda_id);
-  if (venda) {
-    (req.body.itens || []).forEach(i => {
-      DB.estoque = DB.estoque || [];
-      let e = DB.estoque.find(x => x.produto_id == i.produto_id);
-      if (e) e.qty = Number(e.qty||0) + Number(i.qty_devolvido||0);
-    });
-  }
+  if (!venda) return res.status(404).json({ sucesso: false, erro: 'Venda não encontrada.' });
+  let valor = 0;
+  (req.body.itens || []).forEach(i => {
+    const vi = (venda.itens || []).find(x => String(x.product_id || x.produto_id) === String(i.produto_id));
+    const preco = vi ? Number(vi.preco || (Number(vi.total||0) / Math.max(1, Number(vi.qty||vi.quantidade||1)))) : 0;
+    valor = arred2(valor + preco * Number(i.qty_devolvido||0));
+  });
+  const dev = { id: nextId('devolucoes'), protocolo, ...req.body, valor, status: 'AGUARDANDO_CAIXA', criado_em: agora() };
+  DB.devolucoes.push(dev);
+  const unidadeId = Number(req.body.unidade_id || venda.unidade_id || (req.usuario && req.usuario.unidade_id) || 1);
+  const caixa = caixaAbertoDaUnidade(unidadeId);
+  if (!caixa) return res.status(409).json({ sucesso: false, erro: 'Nenhum caixa aberto na unidade — abra o caixa antes de registrar a devolução.' });
+  const r = criarPedidoFinanceiro({ tipo: 'DEVOLUCAO', origem: venda.origem || 'pdv', unidade_id: unidadeId, cliente_nome: venda.cliente_nome || venda.cliente || null, venda_id: venda.id, devolucao_id: dev.id, itens: req.body.itens || [], total: valor, forma_pagamento: venda.forma_pagamento || 'DINHEIRO', caixa_id: caixa.id, criado_por: req.usuario && req.usuario.id, criado_por_nome: req.usuario && (req.usuario.nome || req.usuario.matricula) });
+  if (!r.ok) return res.status(400).json({ sucesso: false, erro: r.erro });
+  dev.pedido_id = r.pedido.id;
   saveDB();
-  res.json({ sucesso: true, protocolo, mensagem: 'Devolução registrada! Estoque estornado.' });
+  res.json({ sucesso: true, protocolo, aguardando_caixa: true, pedido_id: r.pedido.id, codigo: r.pedido.codigo, valor, mensagem: 'Devolução ' + protocolo + ' registrada — pedido ' + r.pedido.codigo + ' aguardando autenticação do caixa.' });
 });
 
 // ===== CONCILIAÇÃO BANCÁRIA =====
@@ -3720,6 +4272,309 @@ app.post('/api/frota/manutencao/registrar', (req, res) => {
   DB.frota_manutencao.push({ id: nextId('manutencao'), ...req.body, status: req.body.status || 'concluida', criado_em: agora() });
   saveDB();
   res.json({ sucesso: true });
+});
+
+// ===== PEDIDOS FINANCEIRO → CAIXA (Financeiro emite, caixa autentica) =====
+app.get('/api/pedidos-financeiro', (req, res) => {
+  let lista = (DB.pedidos_financeiro || []).slice().reverse();
+  if (req.query.status) lista = lista.filter(p => String(p.status||'') === String(req.query.status));
+  if (req.query.tipo) lista = lista.filter(p => String(p.tipo||'') === String(req.query.tipo));
+  if (req.query.caixa_id) lista = lista.filter(p => String(p.caixa_id||'') === String(req.query.caixa_id));
+  if (req.query.unidade_id) lista = lista.filter(p => Number(p.unidade_id||1) === Number(req.query.unidade_id));
+  res.json({ pedidos: lista.slice(0, 200) });
+});
+
+// Autenticação do caixa: o pedido só vira movimento depois que o
+// caixa de plantão confirma com matrícula + senha. Pagar fornecedor
+// exige também a senha do administrador.
+app.post('/api/caixa/autenticar-pedido', verificarEstado, async (req, res) => {
+  const caixa = await autenticarCaixa(req);
+  if (!caixa) return res.status(401).json({ sucesso: false, erro: 'Matrícula ou senha do caixa inválida — só o caixa de plantão autentica o pedido.' });
+  const pedido = (DB.pedidos_financeiro||[]).find(p => Number(p.id) === Number(req.body.pedido_id));
+  if (!pedido) return res.status(404).json({ sucesso: false, erro: 'Pedido não encontrado.' });
+  if (pedido.status === 'CONCLUIDO') return res.json({ sucesso: true, ja_concluido: true, mensagem: 'Pedido já concluído.' });
+  if (pedido.status === 'CANCELADO') return res.status(409).json({ sucesso: false, erro: 'Pedido cancelado.' });
+  if (pedido.status === 'AGUARDANDO_FINANCEIRO') return res.status(409).json({ sucesso: false, erro: 'Pedido aguardando autorização do Financeiro.' });
+  if (pedido.status !== 'AGUARDANDO_CAIXA' && pedido.status !== 'LIBERADO') return res.status(409).json({ sucesso: false, erro: 'Pedido no status ' + pedido.status + ' — não pode ser autenticado agora.' });
+  if (pedido.tipo === 'PAGAMENTO_FORNECEDOR') {
+    const adm = await adminPorSenha(req);
+    if (!adm) return res.status(401).json({ sucesso: false, erro: 'Senha do administrador inválida — o pagamento a fornecedor precisa da senha do ADM.' });
+    pedido.administrador_nome = adm.nome || adm.matricula;
+  }
+  if (pedido.despesa_eventual && !pedido.despesa_autorizada) return res.status(409).json({ sucesso: false, erro: 'Despesa eventual sem comprovante — aguarde a autorização do administrador com a justificativa.' });
+  const cx = (DB.caixas||[]).find(c => String(c.id) === String(pedido.caixa_id)) || caixaAbertoDaUnidade(pedido.unidade_id);
+  if (!cx || cx.status !== 'aberto') return res.status(409).json({ sucesso: false, erro: 'Nenhum caixa aberto para autenticar o pedido.' });
+  const conf = confirmarPagamentoBanco(pedido.forma_pagamento, req.body);
+  if (!conf.confirmado) return res.status(400).json({ sucesso: false, erro: 'Confirme o pagamento: ' + conf.observacao });
+  const r = executarPedidoFinanceiro(pedido, cx, caixa);
+  if (!r.sucesso) return res.status(409).json({ sucesso: false, erro: r.erro });
+  pedido.status = 'CONCLUIDO';
+  pedido.autenticado_por = caixa.id; pedido.autenticado_por_nome = caixa.nome || caixa.matricula; pedido.autenticado_em = agora(); pedido.finalizado_em = agora();
+  saveDB();
+  res.json({ sucesso: true, pedido_id: pedido.id, codigo: pedido.codigo, tipo: pedido.tipo, total: pedido.total, venda_id: r.venda ? r.venda.id : null, confirmacao: conf.modo, mensagem: 'Pedido ' + pedido.codigo + ' autenticado e concluído pelo caixa.' });
+});
+
+// Caixa aceita o pagamento a fornecedor (OK) — pede a autorização do
+// Financeiro; o Financeiro autoriza em /api/autorizacoes/decidir e
+// isso libera o caixa para finalizar.
+app.post('/api/pedidos-financeiro/:id/aceitar-caixa', verificarEstado, async (req, res) => {
+  const caixa = await autenticarCaixa(req);
+  if (!caixa) return res.status(401).json({ sucesso: false, erro: 'Matrícula ou senha do caixa inválida.' });
+  const pedido = (DB.pedidos_financeiro||[]).find(p => Number(p.id) === Number(req.params.id));
+  if (!pedido) return res.status(404).json({ sucesso: false, erro: 'Pedido não encontrado.' });
+  if (pedido.tipo !== 'PAGAMENTO_FORNECEDOR') return res.status(400).json({ sucesso: false, erro: 'Só o pagamento a fornecedor tem o aceite do caixa.' });
+  if (pedido.status !== 'AGUARDANDO_CAIXA') return res.status(409).json({ sucesso: false, erro: 'Pedido no status ' + pedido.status + '.' });
+  pedido.status = 'AGUARDANDO_FINANCEIRO';
+  pedido.aceito_por = caixa.id; pedido.aceito_por_nome = caixa.nome || caixa.matricula; pedido.aceito_em = agora();
+  DB.autorizacoes.push({ id: nextId('autorizacoes'), codigo: 'AUT-' + Date.now(), tipo_acao: 'pagamento_fornecedor', solicitante_id: caixa.id, dados_acao: { pedido_id: pedido.id, valor: pedido.total, fornecedor: pedido.fornecedor_nome }, status: 'pendente', data_solicitacao: agora(), motivo: 'Pagamento a fornecedor ' + (pedido.fornecedor_nome||'') + ' (' + pedido.codigo + ') — caixa aceitou, aguardando autorização do Financeiro.' });
+  saveDB();
+  res.json({ sucesso: true, status: 'AGUARDANDO_FINANCEIRO', mensagem: 'Caixa aceitou — agora o Financeiro precisa autorizar.' });
+});
+
+// Financeiro solicita o pagamento a um fornecedor (boleto de serviço).
+app.post('/api/pedidos-financeiro/solicitar-pagamento-fornecedor', verificarEstado, (req, res) => {
+  const fornecedor = (DB.fornecedores||[]).find(f => Number(f.id) === Number(req.body.fornecedor_id));
+  if (!fornecedor) return res.status(404).json({ sucesso: false, erro: 'Fornecedor não encontrado.' });
+  const unidadeId = Number(req.body.unidade_id || (req.usuario && req.usuario.unidade_id) || 1);
+  let caixa = null;
+  if (req.body.caixa_id) caixa = (DB.caixas||[]).find(x => String(x.id) === String(req.body.caixa_id) && x.status === 'aberto') || null;
+  if (!caixa) caixa = caixaAbertoDaUnidade(unidadeId);
+  if (!caixa) return res.status(409).json({ sucesso: false, erro: 'Nenhum caixa aberto — abra o caixa antes de solicitar o pagamento.' });
+  const meio = meioPagamentoDe(req.body.tipo_transacao || req.body.forma_pagamento || 'PIX');
+  const r = criarPedidoFinanceiro({ tipo: 'PAGAMENTO_FORNECEDOR', origem: 'financeiro', unidade_id: unidadeId, fornecedor_id: fornecedor.id, fornecedor_nome: fornecedor.nome, total: Number(req.body.valor||0), forma_pagamento: meio, meio_pagamento: meio, comprovante_tipo: req.body.comprovante_tipo || 'BOLETO', comprovante_ref: req.body.comprovante_ref || req.body.boleto_numero || null, despesa_eventual: !!req.body.despesa_eventual, justificativa: req.body.justificativa || null, caixa_id: caixa.id, criado_por: req.usuario && req.usuario.id, criado_por_nome: req.usuario && (req.usuario.nome || req.usuario.matricula) });
+  if (!r.ok) return res.status(400).json({ sucesso: false, erro: r.erro });
+  saveDB();
+  res.json({ sucesso: true, aguardando_caixa: true, pedido_id: r.pedido.id, codigo: r.pedido.codigo, status: 'AGUARDANDO_CAIXA', mensagem: 'Solicitação ' + r.pedido.codigo + ' enviada ao caixa — o caixa aceita (OK) e pede a autorização do Financeiro.' });
+});
+
+// Criação genérica de pedido. Pagamento a fornecedor iniciado no
+// caixa vai direto para AGUARDANDO_FINANCEIRO (precisa da
+// autorização do Financeiro antes de liberar a finalização).
+app.post('/api/pedidos-financeiro/criar', verificarEstado, (req, res) => {
+  const unidadeId = Number(req.body.unidade_id || (req.usuario && req.usuario.unidade_id) || 1);
+  let caixa = null;
+  if (req.body.caixa_id) caixa = (DB.caixas||[]).find(x => String(x.id) === String(req.body.caixa_id) && x.status === 'aberto') || null;
+  if (!caixa) caixa = caixaAbertoDaUnidade(unidadeId);
+  if (!caixa) return res.status(409).json({ sucesso: false, erro: 'Nenhum caixa aberto na unidade.' });
+  const r = criarPedidoFinanceiro({ ...req.body, unidade_id: unidadeId, caixa_id: caixa.id, criado_por: req.usuario && req.usuario.id, criado_por_nome: req.usuario && (req.usuario.nome || req.usuario.matricula) });
+  if (!r.ok) return res.status(400).json({ sucesso: false, erro: r.erro });
+  if (r.pedido.tipo === 'PAGAMENTO_FORNECEDOR') {
+    r.pedido.status = 'AGUARDANDO_FINANCEIRO';
+    DB.autorizacoes.push({ id: nextId('autorizacoes'), codigo: 'AUT-' + Date.now(), tipo_acao: 'pagamento_fornecedor', solicitante_id: req.usuario && req.usuario.id, dados_acao: { pedido_id: r.pedido.id, valor: r.pedido.total, fornecedor: r.pedido.fornecedor_nome }, status: 'pendente', data_solicitacao: agora(), motivo: 'Pagamento a fornecedor ' + (r.pedido.fornecedor_nome||'') + ' (' + r.pedido.codigo + ') — iniciado no caixa, aguardando autorização do Financeiro.' });
+  }
+  saveDB();
+  res.json({ sucesso: true, pedido_id: r.pedido.id, codigo: r.pedido.codigo, status: r.pedido.status, mensagem: 'Pedido ' + r.pedido.codigo + ' criado — status ' + r.pedido.status + '.' });
+});
+
+// ===== RELATÓRIOS DIÁRIOS DA TESOURARIA =====
+app.get('/api/tesouraria/relatorios', (req, res) => res.json({ relatorios: (DB.relatorios_diarios || []).slice().reverse().slice(0, 60) }));
+app.get('/api/tesouraria/relatorio/:data', (req, res) => {
+  const r = (DB.relatorios_diarios || []).find(x => String(x.data||'') === String(req.params.data));
+  if (!r) return res.status(404).json({ erro: 'Relatório não encontrado para ' + req.params.data });
+  res.json({ relatorio: r });
+});
+
+// ===== VISÃO DO ADM DOS CAIXAS =====
+app.get('/api/caixas/adm', (req, res) => {
+  if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador vê os caixas.' });
+  const hojeStr = hoje();
+  const caixas = (DB.caixas || []).map(c => {
+    const movsHoje = (DB.mov_caixa||[]).filter(m => Number(m.caixa_id||0) === Number(c.id) && String(m.created_at||'').slice(0,10) === hojeStr && String(m.tipo||'') !== 'FECHAMENTO_CAIXA');
+    const creditos = movsHoje.filter(m => m.natureza === 'CREDITO').reduce((s,m) => s + Number(m.valor||0), 0);
+    const debitos = movsHoje.filter(m => m.natureza !== 'CREDITO').reduce((s,m) => s + Number(m.valor||0), 0);
+    const ultimaMov = movsHoje[movsHoje.length - 1];
+    return { id: c.id, nome: c.nome, status: c.status, unidade_id: c.unidade_id, saldo_atual: c.saldo_atual, aberta_em: c.aberta_em, aberta_por: c.aberta_por, fechada_em: c.fechada_em, minutos_aberto: c.aberta_em ? Math.max(0, Math.round((Date.now() - new Date(c.aberta_em).getTime()) / 60000)) : null, movimentos_hoje: movsHoje.length, creditos_hoje: arred2(creditos), debitos_hoje: arred2(debitos), ultima_movimentacao: ultimaMov ? ultimaMov.created_at : null };
+  });
+  const tes = (DB.tesouraria || []).find(t => t.data === hojeStr) || null;
+  res.json({ caixas, abertos: caixas.filter(c => c.status === 'aberto').length, tesouraria: tes ? { id: tes.id, status: tes.status, saldo_atual: tes.saldo_atual, aberta_em: tes.aberta_em, fechada_em: tes.fechada_em } : null });
+});
+
+// ===== CONTABILIDADE A PARTIR DA TESOURARIA =====
+app.get('/api/contabilidade/lancamentos', (req, res) => {
+  const data = String(req.query.data || hoje());
+  const tes = (DB.tesouraria || []).find(t => t.data === data) || (DB.tesouraria || []).find(t => t.data === hoje()) || null;
+  const movs = (DB.mov_caixa || []).filter(m => String(m.created_at||'').slice(0,10) === data);
+  const lancamentos = (DB.gestao_lancamentos_contabeis || []).filter(l => String(l.data_lancamento||'').slice(0,10) === data);
+  res.json({ data, tesouraria_aberta: !!(tes && tes.status === 'aberta'), movimentos: movs.slice().reverse(), lancamentos: lancamentos.slice().reverse(), aviso_tesouraria_aberta: (tes && tes.status === 'aberta') ? 'tesouraria aberta — lançamento só pelo fechamento' : null });
+});
+
+// ===== CRM — ATIVIDADES COM LINHA DO TEMPO =====
+app.get('/api/crm/atividades', (req, res) => {
+  const u = req.usuario || {};
+  const ehGestor = ehAdminERP(u) || ['gerente'].includes(String(u.role||'').toLowerCase()) || Number(u.nivel_permissao||0) >= 5;
+  let lista = (DB.crm_atividades || []).slice().reverse();
+  if (!ehGestor) lista = lista.filter(a => String(a.vendedor_id||'') === String(u.id||'') || String(a.vendedor_nome||'') === String(u.nome||''));
+  if (req.query.cliente_id) lista = lista.filter(a => String(a.cliente_id||'') === String(req.query.cliente_id));
+  if (req.query.status) lista = lista.filter(a => String(a.status||'') === String(req.query.status));
+  const comEventos = lista.map(a => ({ ...a, eventos: (DB.crm_atividade_eventos||[]).filter(e => Number(e.atividade_id) === Number(a.id)).sort((x,y) => String(x.criado_em||'').localeCompare(String(y.criado_em||''))) }));
+  res.json({ atividades: comEventos.slice(0, 200) });
+});
+app.post('/api/crm/atividades', (req, res) => {
+  if (!DB.crm_atividades) return res.status(500).json({ sucesso: false, erro: 'Tabela crm_atividades não encontrada no Supabase — rode a migração sql/13-servidor-tabelas.sql.' });
+  const u = req.usuario || {};
+  const a = { id: nextId('crm_atividades'), unidade_id: Number(req.body.unidade_id || u.unidade_id || 1), cliente_id: req.body.cliente_id || null, cliente_nome: req.body.cliente_nome || null, vendedor_id: u.id || req.body.vendedor_id || null, vendedor_nome: u.nome || req.body.vendedor_nome || null, tipo: req.body.tipo || 'ligacao', assunto: req.body.assunto || '', descricao: req.body.descricao || '', status: req.body.status || 'pendente', proximo_contato: req.body.proximo_contato || null, criado_em: agora() };
+  DB.crm_atividades.push(a);
+  DB.crm_atividade_eventos = DB.crm_atividade_eventos || [];
+  DB.crm_atividade_eventos.push({ id: nextId('crm_atividade_eventos'), atividade_id: a.id, autor: a.vendedor_nome || 'sistema', texto: 'Atividade criada (' + a.tipo + ' — ' + (a.assunto||'') + ').', criado_em: agora() });
+  saveDB();
+  res.json({ sucesso: true, atividade: a });
+});
+app.post('/api/crm/atividades/:id/evento', (req, res) => {
+  const a = (DB.crm_atividades||[]).find(x => Number(x.id) === Number(req.params.id));
+  if (!a) return res.status(404).json({ sucesso: false, erro: 'Atividade não encontrada.' });
+  if (!DB.crm_atividade_eventos) return res.status(500).json({ sucesso: false, erro: 'Tabela crm_atividade_eventos não encontrada no Supabase — rode a migração sql/13-servidor-tabelas.sql.' });
+  const ev = { id: nextId('crm_atividade_eventos'), atividade_id: a.id, autor: (req.usuario && (req.usuario.nome || req.usuario.matricula)) || req.body.autor || 'sistema', texto: req.body.texto || '', criado_em: agora() };
+  DB.crm_atividade_eventos.push(ev);
+  saveDB();
+  res.json({ sucesso: true, evento: ev });
+});
+app.post('/api/crm/atividades/:id/etapa', (req, res) => {
+  const a = (DB.crm_atividades||[]).find(x => Number(x.id) === Number(req.params.id));
+  if (!a) return res.status(404).json({ sucesso: false, erro: 'Atividade não encontrada.' });
+  const etapa = String(req.body.status || req.body.etapa || '');
+  if (!etapa) return res.status(400).json({ sucesso: false, erro: 'Informe a etapa.' });
+  a.status = etapa;
+  if (req.body.proximo_contato !== undefined) a.proximo_contato = req.body.proximo_contato;
+  DB.crm_atividade_eventos = DB.crm_atividade_eventos || [];
+  DB.crm_atividade_eventos.push({ id: nextId('crm_atividade_eventos'), atividade_id: a.id, autor: (req.usuario && (req.usuario.nome || req.usuario.matricula)) || 'sistema', texto: 'Etapa alterada para ' + etapa + '.', criado_em: agora() });
+  saveDB();
+  res.json({ sucesso: true, atividade: a });
+});
+
+// ===== BANCO / API PIX — SÓ A CONFIGURAÇÃO (a integração é futura) =====
+app.get('/api/banco/config', (req, res) => {
+  if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador vê a configuração do banco.' });
+  res.json({ config: bancoApiConfigPublica(), status: bancoApiConfigurada() });
+});
+app.post('/api/banco/config', (req, res) => {
+  if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador edita a configuração do banco.' });
+  if (!DB.banco_api_config) return res.status(500).json({ sucesso: false, erro: 'Tabela banco_api_config não encontrada no Supabase — rode a migração sql/13-servidor-tabelas.sql.' });
+  let cfg = DB.banco_api_config[0] || null;
+  if (!cfg){ cfg = { id: nextId('banco_api_config'), unidade_id: 1 }; DB.banco_api_config.push(cfg); }
+  const b = req.body || {};
+  // Segredos: o front manda '••••••••' quando não mudou — nunca
+  // sobrescreve o valor guardado com a máscara.
+  if (b.banco !== undefined) cfg.banco = b.banco;
+  if (b.ambiente !== undefined) cfg.ambiente = b.ambiente;
+  if (b.url_base !== undefined) cfg.url_base = b.url_base;
+  if (b.client_id !== undefined && b.client_id !== '' && !String(b.client_id).includes('•')) cfg.client_id = b.client_id;
+  if (b.client_secret !== undefined && b.client_secret !== '' && !String(b.client_secret).includes('•')) cfg.client_secret = b.client_secret;
+  if (b.token !== undefined && b.token !== '' && !String(b.token).includes('•')) cfg.token = b.token;
+  if (b.chave_pix !== undefined) cfg.chave_pix = b.chave_pix;
+  if (b.webhook_url !== undefined) cfg.webhook_url = b.webhook_url;
+  if (b.certificado_ref !== undefined) cfg.certificado_ref = b.certificado_ref;
+  cfg.atualizado_por = (req.usuario && req.usuario.id) || null;
+  cfg.atualizado_em = agora();
+  saveDB();
+  res.json({ sucesso: true, config: bancoApiConfigPublica(), status: bancoApiConfigurada() });
+});
+
+// ===== PREFERÊNCIAS DO PAINEL DO USUÁRIO (servidor — nada no navegador) =====
+// Ordem dos atalhos, plano de fundo e posição do dock do Meeting.
+// Antes ficavam em localStorage (só no aparelho); agora ficam no
+// Supabase e valem em qualquer aparelho.
+app.get('/api/usuario/painel-prefs', (req, res) => {
+  const matricula = String(req.query.matricula || (req.usuario && req.usuario.matricula) || '').trim().toUpperCase();
+  if (!matricula) return res.json({ prefs: null });
+  const row = (DB.usuario_painel_prefs||[]).find(r => String(r.matricula||'').toUpperCase() === matricula) || null;
+  res.json({ prefs: row ? { matricula: row.matricula, atalhos_ordem: row.atalhos_ordem || [], fundo_cor: row.fundo_cor || null, fundo_imagem: row.fundo_imagem || null, meeting_posicao: row.meeting_posicao || null, tela_atual: row.tela_atual || null } : null });
+});
+app.post('/api/usuario/painel-prefs', (req, res) => {
+  const matricula = String(req.body.matricula || (req.usuario && req.usuario.matricula) || '').trim().toUpperCase();
+  if (!matricula) return res.status(400).json({ sucesso: false, erro: 'Matrícula não informada.' });
+  if (!DB.usuario_painel_prefs) return res.status(500).json({ sucesso: false, erro: 'Tabela usuario_painel_prefs não encontrada no Supabase — rode a migração sql/13-servidor-tabelas.sql.' });
+  let row = DB.usuario_painel_prefs.find(r => String(r.matricula||'').toUpperCase() === matricula);
+  if (!row){ row = { matricula, funcionario_id: (req.usuario && req.usuario.id) || null, atalhos_ordem: [], fundo_cor: null, fundo_imagem: null, meeting_posicao: null, tela_atual: null, atualizado_em: agora() }; DB.usuario_painel_prefs.push(row); }
+  if (req.body.atalhos_ordem !== undefined) row.atalhos_ordem = req.body.atalhos_ordem;
+  if (req.body.fundo_cor !== undefined) row.fundo_cor = req.body.fundo_cor;
+  if (req.body.fundo_imagem !== undefined) row.fundo_imagem = req.body.fundo_imagem;
+  if (req.body.meeting_posicao !== undefined) row.meeting_posicao = req.body.meeting_posicao;
+  if (req.body.tela_atual !== undefined) row.tela_atual = req.body.tela_atual;
+  row.atualizado_em = agora();
+  saveDB();
+  res.json({ sucesso: true, prefs: { matricula: row.matricula, atalhos_ordem: row.atalhos_ordem, fundo_cor: row.fundo_cor, fundo_imagem: row.fundo_imagem, meeting_posicao: row.meeting_posicao, tela_atual: row.tela_atual } });
+});
+
+// ===== CONFIGURAÇÕES DO ADM =====
+// Só o ADM vê/edita: dados da pessoa administradora, troca da senha
+// do ADM e designação de outro administrador. Nenhuma resposta expõe
+// senha ou hash — a troca de senha é só em /api/admin/alterar-senha.
+function adminSemSenha(f) {
+  if (!f) return null;
+  const { senha_hash, ultimas_senhas, senha, ...resto } = f;
+  return resto;
+}
+function configSistema(chave) {
+  const row = (DB.configuracoes_sistema || []).find(r => String(r.chave || '') === String(chave));
+  return row ? row.valor : null;
+}
+function salvarConfigSistema(chave, valor) {
+  DB.configuracoes_sistema = DB.configuracoes_sistema || [];
+  let row = DB.configuracoes_sistema.find(r => String(r.chave || '') === String(chave));
+  if (!row) { row = { chave, valor, atualizado_em: agora() }; DB.configuracoes_sistema.push(row); }
+  else { row.valor = valor; row.atualizado_em = agora(); }
+}
+app.get('/api/admin/configuracoes', (req, res) => {
+  if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador acessa as Configurações.' });
+  const admin = (DB.funcionarios || []).find(f => String(f.id) === String(req.usuario.id));
+  res.json({ sucesso: true, admin: adminSemSenha(admin), acesso_remoto_url: configSistema('acesso_remoto_url') });
+});
+app.post('/api/admin/configuracoes', (req, res) => {
+  if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador altera as Configurações.' });
+  const admin = (DB.funcionarios || []).find(f => String(f.id) === String(req.usuario.id));
+  if (!admin) return res.status(404).json({ sucesso: false, erro: 'Administrador não encontrado.' });
+  const b = req.body || {};
+  // Atualização parcial: dá para salvar só o acesso remoto sem
+  // reenviar os dados da pessoa. Senha nunca entra por aqui — a
+  // troca é só em /api/admin/alterar-senha.
+  const temDadosPessoa = b.nome !== undefined || b.matricula !== undefined || b.email !== undefined || b.telefone !== undefined || b.cargo !== undefined || b.unidade_id !== undefined;
+  if (temDadosPessoa) {
+    const nome = String(b.nome || '').trim();
+    const matricula = String(b.matricula || '').trim();
+    if (!nome) return res.status(400).json({ sucesso: false, erro: 'Nome é obrigatório.' });
+    if (!matricula) return res.status(400).json({ sucesso: false, erro: 'Matrícula é obrigatória.' });
+    const dup = (DB.funcionarios || []).find(f => String(f.matricula || '').trim() === matricula && String(f.id) !== String(admin.id));
+    if (dup) return res.status(400).json({ sucesso: false, erro: 'Matrícula já cadastrada para ' + (dup.nome || '') + '.' });
+    if (b.email !== undefined && b.email !== '' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(b.email))) return res.status(400).json({ sucesso: false, erro: 'E-mail inválido.' });
+    admin.nome = nome; admin.matricula = matricula;
+    if (b.email !== undefined) admin.email = String(b.email || '').trim();
+    if (b.telefone !== undefined) admin.telefone = String(b.telefone || '').trim();
+    if (b.cargo !== undefined) admin.cargo = String(b.cargo || '').trim();
+    if (b.unidade_id !== undefined && b.unidade_id !== null && b.unidade_id !== '') admin.unidade_id = Number(b.unidade_id);
+    admin.atualizado_em = agora();
+  }
+  if (b.acesso_remoto_url !== undefined) salvarConfigSistema('acesso_remoto_url', String(b.acesso_remoto_url || '').trim());
+  saveDB();
+  res.json({ sucesso: true, admin: adminSemSenha(admin), acesso_remoto_url: configSistema('acesso_remoto_url') });
+});
+app.post('/api/admin/alterar-senha', async (req, res) => {
+  if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador altera a senha do ADM.' });
+  const admin = (DB.funcionarios || []).find(f => String(f.id) === String(req.usuario.id));
+  if (!admin) return res.status(404).json({ sucesso: false, erro: 'Administrador não encontrado.' });
+  const b = req.body || {};
+  const atual = String(b.senha_atual || '');
+  const nova = String(b.nova_senha || '');
+  const confirmar = String(b.confirmar_senha || '');
+  if (!atual || !nova || !confirmar) return res.status(400).json({ sucesso: false, erro: 'Informe a senha atual, a nova senha e a confirmação.' });
+  if (!verificarSenha(admin.senha_hash, atual)) return res.status(401).json({ sucesso: false, erro: 'Senha atual incorreta.' });
+  if (nova.length < 8) return res.status(400).json({ sucesso: false, erro: 'A nova senha precisa ter no mínimo 8 caracteres.' });
+  if (nova !== confirmar) return res.status(400).json({ sucesso: false, erro: 'A confirmação não confere com a nova senha.' });
+  admin.senha_hash = hashSenha(nova);
+  admin.atualizado_em = agora();
+  if (USAR_SUPABASE) {
+    try { await supabase.from('funcionarios').update({ senha_hash: admin.senha_hash }).eq('id', admin.id); } catch (e) { console.error('Não foi possível salvar a nova senha do ADM no Supabase:', e.message); }
+  }
+  saveDB();
+  res.json({ sucesso: true, mensagem: 'Senha do ADM alterada. Use a nova senha no próximo login.' });
+});
+app.post('/api/admin/designar', (req, res) => {
+  if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador designa outro administrador.' });
+  const alvo = (DB.funcionarios || []).find(f => String(f.id) === String(req.body.funcionario_id));
+  if (!alvo) return res.status(404).json({ sucesso: false, erro: 'Funcionário não encontrado.' });
+  if (String(alvo.status || '').toUpperCase() === 'INATIVO') return res.status(400).json({ sucesso: false, erro: 'Funcionário inativo não pode ser administrador.' });
+  alvo.role = 'admin'; alvo.nivel_permissao = 6; alvo.atualizado_em = agora();
+  saveDB();
+  res.json({ sucesso: true, mensagem: (alvo.nome || alvo.matricula) + ' agora é administrador (perfil admin, nível 6).' });
 });
 
 // ===== HEALTH CHECK =====
@@ -3883,6 +4738,21 @@ app.get('/api/pdv/usuario/consultas', (req, res) => {
 // ===== STARTUP (carrega Supabase antes de subir) =====
 (async () => {
   await loadDB();
+  // Sessões persistidas (F5): depois de um restart do Render, as
+  // sessões ainda válidas voltam do Supabase para a memória — o F5
+  // não desloga enquanto a sessão for válida (8h padrão).
+  try {
+    const agoraMs = Date.now();
+    let restauradas = 0;
+    for (const s of (DB.sessoes || [])) {
+      if (!s || !s.token) continue;
+      const expira = new Date(s.expira_em || 0).getTime();
+      if (!Number.isFinite(expira) || expira <= agoraMs) continue;
+      SESSOES.set(String(s.token), { funcionario_id: s.funcionario_id, matricula: s.matricula || null, criada_em: s.criada_em || new Date(agoraMs).toISOString(), expira_em: expira, ip: s.ip || null });
+      restauradas++;
+    }
+    if (restauradas) console.log(`🔑 ${restauradas} sessão(ões) restaurada(s) do banco.`);
+  } catch (e) { console.error('Falha ao restaurar sessões do banco:', e.message); }
   // Unifica nomes: código interno usa pedidos_site; migração Supabase cria site_pedidos.
   if (!DB.site_pedidos) DB.site_pedidos = DB.pedidos_site || [];
   DB.pedidos_site = DB.site_pedidos;
