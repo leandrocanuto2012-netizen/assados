@@ -1898,26 +1898,53 @@ app.get('/api/fornecedores', (req, res) => res.json({ fornecedores: DB.fornecedo
 app.post('/api/fornecedores/salvar', (req, res) => { DB.fornecedores.push({ id: nextId('fornecedores'), ...req.body, status: 'ATIVO' }); saveDB(); res.json({ sucesso: true }); });
 
 // ===== FUNCIONÁRIOS =====
-app.get('/api/funcionarios', (req, res) => res.json({ funcionarios: (DB.funcionarios || []).map(({ senha_hash, ultimas_senhas, ...f }) => ({ ...f, unidade_nome: ((DB.unidades || []).find(u => u.id === f.unidade_id) || {}).nome })) }));
+// v13: só colunas que existem em public.funcionarios (sql-01) entram no
+// registro. O painel envia campos que não existem na tabela (senha,
+// senha_usuario, __qrValidado, foto_cracha, pis, titulo) e o upsert do
+// Supabase rejeita a tabela inteira quando qualquer linha traz coluna
+// desconhecida — por isso nada persistia e os LOCAL-3/LOCAL-4 viviam só
+// na memória do processo Render. A senha inicial vira senha_hash (scrypt)
+// aqui; a senha em texto puro nunca é gravada. Não há política de tamanho
+// na criação: a senha escolhida pelo usuário (ex.: "teste") é aceita.
+const COLUNAS_FUNCIONARIO = new Set(['matricula', 'nome', 'cargo', 'unidade_id', 'unidade_tipo', 'role', 'ultimas_senhas', 'status', 'nivel_permissao', 'salario_base', 'jornada_diaria', 'data_admissao', 'email', 'telefone', 'cpf', 'horas_extras', 'adicional_noturno', 'vr', 'va', 'combustivel', 'passagens', 'ultimo_aceite_lgpd', 'proximo_vencimento_lgpd']);
+function sanitizarFuncionario(body) {
+  const campos = {};
+  for (const chave of Object.keys(body || {})) {
+    if (COLUNAS_FUNCIONARIO.has(chave)) campos[chave] = body[chave];
+  }
+  // O app envia "salario"; a coluna da tabela é "salario_base".
+  if (body && body.salario !== undefined && body.salario !== null && body.salario !== '') {
+    campos.salario_base = Number(body.salario) || 0;
+  }
+  const senha = (body && typeof body.senha === 'string') ? body.senha : '';
+  if (senha) campos.senha_hash = hashSenha(senha);
+  return campos;
+}
+app.get('/api/funcionarios', (req, res) => res.json({ funcionarios: (DB.funcionarios || []).map(({ senha_hash, ultimas_senhas, ...f }) => ({ ...f, salario: f.salario_base ?? f.salario ?? 0, unidade_nome: ((DB.unidades || []).find(u => u.id === f.unidade_id) || {}).nome })) }));
 app.post('/api/funcionarios/salvar', (req, res) => {
   // Criar/promover administrador só com sessão de administrador (matriz ou nível 6).
   if (payloadDefineAdmin(req.body) && !ehAdminTotal(req.usuario)) {
     return res.status(403).json({ sucesso: false, erro: 'Somente um administrador pode criar ou alterar funcionário administrador.' });
   }
+  // v13: sanitiza para as colunas de public.funcionarios e transforma a
+  // senha inicial em senha_hash (antes a senha ia em texto puro e o login,
+  // que só verifica senha_hash, recusava sempre).
+  const campos = sanitizarFuncionario(req.body);
   // v11: quando o id é informado e o registro existe, ATUALIZA no lugar em vez
   // de inserir outro (antes toda edição criava um duplicado no servidor).
   const idInformado = (req.body && req.body.id !== null && req.body.id !== undefined && req.body.id !== '') ? req.body.id : null;
   if (idInformado !== null) {
     const ex = (DB.funcionarios || []).find(f => f.id == idInformado);
     if (ex) {
-      const { id: _ignorarId, ...campos } = req.body;
       Object.assign(ex, campos);
+      // Remove restos de texto puro de registros criados antes da v13, para
+      // o upsert não voltar a falhar e o GET não expor a senha.
+      delete ex.senha; delete ex.senha_usuario; delete ex.__qrValidado; delete ex.foto_cracha; delete ex.pis; delete ex.titulo; delete ex.salario;
       saveDB();
       return res.json({ sucesso: true, id: ex.id });
     }
   }
-  const { id: _ignorarId2, ...resto } = (req.body || {});
-  const novo = { id: nextId('funcionarios'), ...resto, status: 'ATIVO', data_admissao: hoje() };
+  const novo = { id: nextId('funcionarios'), ...campos, status: 'ATIVO', data_admissao: hoje() };
   DB.funcionarios.push(novo);
   saveDB();
   res.json({ sucesso: true, id: novo.id });
