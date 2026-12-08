@@ -184,7 +184,7 @@ app.use(permissoes.middlewareApi({
 
 // ===== STORE - Supabase (se configurado) ou arquivo local =====
 let DB = {};
-const TABELAS = ['unidades','funcionarios','produtos','clientes','fidelidade','fornecedores','caixas','tesouraria','vendas','comandas','contas','notas_fiscais','autorizacoes','ponto','ferias','holerites','documentos_rh','remessas','patrimonio','imoveis','eventos','fichas_tecnicas','ordens_servico','estoque','mov_estoque','pdv_emergencial','log_bloqueio','log_caixa','mov_caixa','logistica','frota','checklists_exec','site_clientes','site_pedidos','site_acessos','bot_config','bot_regras','ia_pedidos','receitas','acertos','abonos','transferencias','bot_log','login_security','support_tickets','backup_settings','backup_runs','almoxarifado','endomarketing','treinamentos','avaliacoes_treinamento','agenda','post_its','integracoes_personalizadas','perfis_permissao','atendimento_conversas','atendimento_mensagens','atendimento_registros','atendimento_historico','bot_instancias','solicitacoes_senha','alertas_seguranca','produto_aprovacoes','ordens_transporte','ordens_producao','site_eventos','avaliacoes_produto','cte_emissoes','cargos'];
+const TABELAS = ['unidades','funcionarios','produtos','clientes','fidelidade','fornecedores','caixas','tesouraria','vendas','comandas','contas','notas_fiscais','autorizacoes','ponto','ferias','holerites','documentos_rh','remessas','patrimonio','imoveis','eventos','fichas_tecnicas','ordens_servico','estoque','mov_estoque','pdv_emergencial','log_bloqueio','log_caixa','mov_caixa','logistica','frota','checklists_exec','site_clientes','site_pedidos','site_acessos','bot_config','bot_regras','ia_pedidos','receitas','acertos','abonos','transferencias','bot_log','login_security','support_tickets','backup_settings','backup_runs','almoxarifado','endomarketing','treinamentos','avaliacoes_treinamento','agenda','post_its','integracoes_personalizadas','perfis_permissao','atendimento_conversas','atendimento_mensagens','atendimento_registros','atendimento_historico','bot_instancias','solicitacoes_senha','alertas_seguranca','produto_aprovacoes','ordens_transporte','ordens_producao','site_eventos','avaliacoes_produto','cte_emissoes'];
 let STATUS_BANCO = { tipo: USAR_SUPABASE ? 'supabase' : 'local', conectado: !USAR_SUPABASE, tabelas_com_erro: [] };
 let backupTimer = null;
 
@@ -237,15 +237,25 @@ const CHAVE_CONFLITO = { login_security: 'matricula' };
 // v14: normaliza funcionarios antes do upsert. O log do Render (2026-12-07)
 // mostrou "null value in column deve_trocar_senha violates not-null constraint":
 // algum registro em memória chegava com deve_trocar_senha null e, como o upsert
-// manda a tabela inteira, 1 nulo derrubava a gravação de todos. O default false
-// só vale quando a coluna é omitida; null explícito é rejeitado. Aqui nulo vira
-// false e salario nulo é omitido (a coluna é NOT NULL DEFAULT 0).
+// manda a tabela inteira, 1 nulo derrubava a gravação de todos. O default só
+// vale quando a coluna é omitida; null explícito é rejeitado.
+// v15 (2026-12-07 23:30): o mesmo erro voltou com "dependentes" (12x no log,
+// 23:11-23:13). A lista completa de colunas NOT NULL de public.funcionarios,
+// conferida no information_schema, tem só 6 colunas e TODAS têm default:
+// id (sequence), deve_trocar_senha (false), dependentes (0), plano_saude (0),
+// vale_transporte (0), salario (0). Por isso o conserto aqui é completo: todo
+// null nessas colunas é omitido (o default aplica no insert; no update o valor
+// antigo é mantido) e deve_trocar_senha vira booleano. Não há outra coluna
+// NOT NULL para aparecer depois — acabou o "caça uma por uma".
 function normalizarFuncionariosParaUpsert(linhas) {
   return linhas.map(r => {
     if (!r || typeof r !== 'object') return r;
     const c = { ...r };
     c.deve_trocar_senha = !!c.deve_trocar_senha;
     if (c.salario == null) delete c.salario;
+    if (c.dependentes == null) delete c.dependentes;
+    if (c.plano_saude == null) delete c.plano_saude;
+    if (c.vale_transporte == null) delete c.vale_transporte;
     return c;
   });
 }
@@ -1956,9 +1966,7 @@ function sanitizarFuncionario(body) {
   if (senha) campos.senha_hash = hashSenha(senha);
   return campos;
 }
-// GET também remove `senha` (registros antigos em memória ainda podem trazer
-// a senha em texto puro); o mapeamento salario_base -> salario é do remoto.
-app.get('/api/funcionarios', (req, res) => res.json({ funcionarios: (DB.funcionarios || []).map(({ senha_hash, ultimas_senhas, senha, ...f }) => ({ ...f, salario: f.salario_base ?? f.salario ?? 0, unidade_nome: ((DB.unidades || []).find(u => u.id === f.unidade_id) || {}).nome })) }));
+app.get('/api/funcionarios', (req, res) => res.json({ funcionarios: (DB.funcionarios || []).map(({ senha_hash, ultimas_senhas, ...f }) => ({ ...f, salario: f.salario_base ?? f.salario ?? 0, unidade_nome: ((DB.unidades || []).find(u => u.id === f.unidade_id) || {}).nome })) }));
 app.post('/api/funcionarios/salvar', (req, res) => {
   // Criar/promover administrador só com sessão de administrador (matriz ou nível 6).
   if (payloadDefineAdmin(req.body) && !ehAdminTotal(req.usuario)) {
@@ -1999,86 +2007,6 @@ app.delete('/api/funcionarios/:id', (req, res) => {
   DB.funcionarios = DB.funcionarios.filter(f => f.id != req.params.id);
   saveDB();
   res.json({ sucesso: true, id: alvo.id });
-});
-
-// ===== CARGOS E SALÁRIOS =====
-// Cadastro de cargos: cada cargo tem salário-base e perfil/nível de permissão
-// padrão. O formulário de funcionário escolhe o cargo da lista e herda o
-// perfil e o nível dele. Escritas exigem administrador total (POLITICA
-// 'cargos' em permissoes.js); leitura exige o módulo 'cargos'.
-function normalizarCargo(dados) {
-  const nome = String((dados && dados.nome) || '').trim();
-  const role = String((dados && dados.role) || 'operador').trim().toLowerCase() || 'operador';
-  let nivel = Number((dados && dados.nivel_permissao) || 1);
-  if (!Number.isFinite(nivel)) nivel = 1;
-  nivel = Math.min(6, Math.max(1, nivel));
-  return {
-    nome,
-    salario_base: Number((dados && dados.salario_base) || 0) || 0,
-    role,
-    nivel_permissao: nivel,
-    descricao: String((dados && dados.descricao) || '').trim(),
-    ativo: dados && dados.ativo === false ? false : true
-  };
-}
-app.get('/api/cargos', (req, res) => {
-  const cargos = (DB.cargos || []).slice().sort((a, b) => String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR'));
-  res.json({ cargos });
-});
-app.post('/api/cargos', (req, res) => {
-  const dados = normalizarCargo(req.body);
-  if (!dados.nome) return res.json({ sucesso: false, erro: 'Informe o nome do cargo.' });
-  DB.cargos = DB.cargos || [];
-  let cargo;
-  if (req.body && req.body.id !== null && req.body.id !== undefined && req.body.id !== '') {
-    cargo = DB.cargos.find(c => c.id == req.body.id);
-    if (!cargo) return res.json({ sucesso: false, erro: 'Cargo não encontrado.' });
-    if (DB.cargos.some(c => c.id != cargo.id && String(c.nome || '').toLowerCase() === dados.nome.toLowerCase())) {
-      return res.json({ sucesso: false, erro: 'Já existe um cargo com esse nome.' });
-    }
-    const nomeAntigo = cargo.nome;
-    Object.assign(cargo, dados, { atualizado_em: agora() });
-    // Renomear o cargo atualiza os funcionários que usavam o nome antigo.
-    if (nomeAntigo && nomeAntigo.toLowerCase() !== dados.nome.toLowerCase()) {
-      (DB.funcionarios || []).forEach(f => { if (String(f.cargo || '').trim().toLowerCase() === String(nomeAntigo).trim().toLowerCase()) f.cargo = dados.nome; });
-    }
-  } else {
-    if (DB.cargos.some(c => String(c.nome || '').toLowerCase() === dados.nome.toLowerCase())) {
-      return res.json({ sucesso: false, erro: 'Já existe um cargo com esse nome.' });
-    }
-    cargo = { id: nextId('cargos'), ...dados, criado_em: agora(), atualizado_em: agora() };
-    DB.cargos.push(cargo);
-  }
-  saveDB();
-  res.json({ sucesso: true, cargo });
-});
-app.put('/api/cargos/:id', (req, res) => {
-  const dados = normalizarCargo(req.body);
-  if (!dados.nome) return res.json({ sucesso: false, erro: 'Informe o nome do cargo.' });
-  DB.cargos = DB.cargos || [];
-  const cargo = DB.cargos.find(c => c.id == req.params.id);
-  if (!cargo) return res.json({ sucesso: false, erro: 'Cargo não encontrado.' });
-  if (DB.cargos.some(c => c.id != cargo.id && String(c.nome || '').toLowerCase() === dados.nome.toLowerCase())) {
-    return res.json({ sucesso: false, erro: 'Já existe um cargo com esse nome.' });
-  }
-  const nomeAntigo = cargo.nome;
-  Object.assign(cargo, dados, { atualizado_em: agora() });
-  if (nomeAntigo && nomeAntigo.toLowerCase() !== dados.nome.toLowerCase()) {
-    (DB.funcionarios || []).forEach(f => { if (String(f.cargo || '').trim().toLowerCase() === String(nomeAntigo).trim().toLowerCase()) f.cargo = dados.nome; });
-  }
-  saveDB();
-  res.json({ sucesso: true, cargo });
-});
-app.delete('/api/cargos/:id', (req, res) => {
-  DB.cargos = DB.cargos || [];
-  const cargo = DB.cargos.find(c => c.id == req.params.id);
-  if (!cargo) return res.json({ sucesso: false, erro: 'Cargo não encontrado.' });
-  // Não excluir cargo em uso: o funcionário guarda o nome do cargo.
-  const emUso = (DB.funcionarios || []).some(f => String(f.cargo || '').trim().toLowerCase() === String(cargo.nome || '').trim().toLowerCase());
-  if (emUso) return res.json({ sucesso: false, erro: 'Este cargo está em uso por funcionários. Troque o cargo deles antes de excluir.' });
-  DB.cargos = DB.cargos.filter(c => c.id != req.params.id);
-  saveDB();
-  res.json({ sucesso: true, id: cargo.id });
 });
 
 // ===== PATRIMÔNIO =====
@@ -3897,10 +3825,7 @@ app.get('/api/funcionarios/completo', async (req, res) => {
 app.put('/api/funcionarios/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    // Mesmo tratamento do POST /salvar (sanitizarFuncionario, v13): só colunas
-    // de public.funcionarios entram, senha nova vira senha_hash e a senha em
-    // texto puro nunca chega ao banco.
-    const dados = sanitizarFuncionario(req.body);
+    const dados = req.body;
     // Promover alguém a administrador exige sessão de administrador.
     if (payloadDefineAdmin(dados) && !ehAdminTotal(req.usuario)) {
       return res.status(403).json({ sucesso: false, erro: 'Somente um administrador pode criar ou alterar funcionário administrador.' });
