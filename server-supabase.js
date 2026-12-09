@@ -510,10 +510,17 @@ function funcionarioERP(entrada){
 function adminERP(entrada){
   const funcionario = funcionarioERP(entrada);
   if (!funcionario) return null;
-  const unidade = (DB.unidades || []).find(u => u.id === funcionario.unidade_id) || {};
-  const ehAdmin = ['admin', 'adm', 'administrador', 'administrador geral'].includes(String(funcionario.role || '').toLowerCase()) || Number(funcionario.nivel_permissao || 0) >= 6;
-  const ehMatriz = String(funcionario.unidade_tipo || unidade.tipo || '').toLowerCase() === 'matriz';
-  return (ehAdmin || ehMatriz) ? funcionario : null;
+  /* Correção 09/12/2026: antes qualquer funcionário da matriz contava
+     como "administrador" aqui — a senha de um Gerente/Caixa da matriz
+     confirmava ações de ADM (consultar pedidos, movimentar o
+     almoxarifado). Só o administrador (papel/cargo de administrador ou
+     nível 6) confirma. Ser da matriz não é ser administrador. */
+  const cargo = String(funcionario.cargo || '').toLowerCase().trim();
+  const ehAdmin =
+    ['admin', 'adm', 'administrador', 'administrador geral'].includes(String(funcionario.role || '').toLowerCase()) ||
+    ['administrador', 'admin', 'administrador geral'].includes(cargo) ||
+    Number(funcionario.nivel_permissao || 0) >= 6;
+  return ehAdmin ? funcionario : null;
 }
 // Senha de administrador para ações pontuais (sangria, cancelamento de NF, etc.).
 function senhaAdministradorDe(req) {
@@ -732,7 +739,7 @@ app.use((req, res, next) => {
 });
 app.get('/api/auditoria/exclusoes', (req, res) => {
   const u = req.usuario || {};
-  if (!ehMatrizERP(u) && !ehAdminERP(u)) return res.status(403).json({ sucesso: false, erro: 'Somente a administracao ve a auditoria.' });
+  if (!ehAdminERP(u)) return res.status(403).json({ sucesso: false, erro: 'Somente a administracao ve a auditoria.' });
   const lista = (DB.auditoria_exclusoes || []).slice().sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em))).slice(0, 200);
   res.json({ exclusoes: lista });
 });
@@ -902,10 +909,11 @@ function funcionarioDaSessao(req) {
   return (DB.funcionarios || []).find(f => String(f.matricula) === String(u.matricula)) || u;
 }
 function ehAdminERP(usuario) {
-  if (!usuario) return false;
-  if (usuario.role === 'admin') return true;
-  if (usuario.unidade_tipo === 'matriz' && String(usuario.cargo || '').toLowerCase().includes('admin')) return true;
-  return String(usuario.cargo || '').toLowerCase().includes('administrador');
+  /* Correção 09/12/2026: antes, cargo contendo "admin" na matriz (ex.:
+     "Auxiliar Administrativo") ou contendo "administrador" contava como
+     administrador. Usa a checagem canônica (papel de administrador ou
+     nível 6). Ser da matriz não é ser administrador. */
+  return ehAdminTotal(usuario);
 }
 function ehMatrizERP(usuario) {
   return !!usuario && (usuario.unidade_tipo === 'matriz' || Number(usuario.unidade_id) === 1);
@@ -1378,11 +1386,11 @@ app.post('/api/site/produto/:id/avaliacao', async (req, res) => {
   res.json({ sucesso: true, avaliacao: registro, mensagem: 'Obrigado pelo seu comentario!' });
 });
 app.get('/api/avaliacoes', (req, res) => {
-  if (!ehMatrizERP(req.usuario) && !ehAdminERP(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente a administracao ve as avaliacoes.' });
+  if (!ehAdminERP(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente a administracao ve as avaliacoes.' });
   res.json({ avaliacoes: (DB.avaliacoes_produto || []).slice().sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em))).slice(0, 200) });
 });
 app.post('/api/avaliacoes/:id/status', (req, res) => {
-  if (!ehMatrizERP(req.usuario) && !ehAdminERP(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente a administracao modera.' });
+  if (!ehAdminERP(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente a administracao modera.' });
   const a = (DB.avaliacoes_produto || []).find(x => String(x.id) === String(req.params.id));
   if (!a) return res.status(404).json({ sucesso: false, erro: 'Avaliacao nao encontrada.' });
   a.status = String(req.body?.status || 'OCULTO').toUpperCase() === 'PUBLICADO' ? 'PUBLICADO' : 'OCULTO';
@@ -1501,7 +1509,7 @@ app.post('/api/site/evento', async (req, res) => {
   res.json({ sucesso: true });
 });
 app.get('/api/site/eventos/resumo', (req, res) => {
-  if (!ehMatrizERP(req.usuario) && !ehAdminERP(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente a administracao ve os acessos.' });
+  if (!ehAdminERP(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente a administracao ve os acessos.' });
   const dias = Number(req.query.dias || 7);
   const limite = new Date(Date.now() - dias * 86400000).toISOString();
   const lista = (DB.site_eventos || []).filter(e => String(e.criado_em || '') >= limite);
@@ -1734,7 +1742,15 @@ function perfisPermissaoNormalize(lista){
 }
 app.get('/api/perfis-permissao', (req, res) => {
   const perfis = perfisPermissaoNormalize(DB.perfis_permissao || []);
-  res.json({ perfis, total: perfis.length });
+  // Correção 09/12/2026: antes qualquer usuário autenticado recebia a
+  // lista completa de perfis — era assim que a tela Permissões carregava
+  // os dados mesmo para não-ADM. O front precisa do próprio perfil para
+  // resolver as telas permitidas, então o não-ADM recebe só o perfil
+  // dele; a lista completa é só do ADM.
+  if (ehAdminTotal(req.usuario)) return res.json({ perfis, total: perfis.length });
+  const meu = String((req.usuario && req.usuario.role) || '').trim().toLowerCase();
+  const proprios = perfis.filter(p => String(p.nome || '').trim().toLowerCase() === meu);
+  res.json({ perfis: proprios, total: proprios.length });
 });
 app.post('/api/perfis-permissao', (req, res) => {
   const nome = (req.body.nome||'').trim();
@@ -2487,8 +2503,9 @@ app.get('/api/vendas', (req, res) => res.json({ vendas: (DB.vendas || []).slice(
 
 // ===== PRODUTOS =====
 app.get('/api/produtos', (req, res) => {
-  // Sem sessao (loja publica) devolve so os campos publicos; com sessao devolve tudo.
-  if (!req.usuario) return res.json({ produtos: (DB.produtos || []).filter(p => p.status === 'ATIVO' && p.categoria !== 'Insumos').map(produtoPublico) });
+  // Sem sessao (loja publica) devolve so os campos publicos e sem os itens
+  // de teste (SKU TST-*); com sessao devolve tudo (uso interno/estoque).
+  if (!req.usuario) return res.json({ produtos: (DB.produtos || []).filter(p => p.status === 'ATIVO' && p.categoria !== 'Insumos' && !ehProdutoTeste(p)).map(produtoPublico) });
   res.json({ produtos: DB.produtos || [] });
 });
 app.post('/api/produtos/salvar', (req, res) => {
@@ -3676,7 +3693,7 @@ function salvarInstancia(reg) {
 app.get('/api/bot/instancia', (req, res) => {
   const i = instanciaBot() || {};
   const u = req.usuario || {};
-  const podeVerToken = ehMatrizERP(u) || ehAdminERP(u);
+  const podeVerToken = ehAdminERP(u);
   res.json({
     instancia: {
       numero: i.numero || '', status: i.status || 'SEM_NUMERO', qr: i.qr || '',
@@ -3688,7 +3705,7 @@ app.get('/api/bot/instancia', (req, res) => {
 });
 app.post('/api/bot/instancia', (req, res) => {
   const u = req.usuario || {};
-  if (!ehMatrizERP(u) && !ehAdminERP(u)) return res.status(403).json({ sucesso: false, erro: 'Somente a administracao configura o bot.' });
+  if (!ehAdminERP(u)) return res.status(403).json({ sucesso: false, erro: 'Somente a administracao configura o bot.' });
   const numero = String(req.body?.numero || '').replace(/\D/g, '');
   if (numero.length < 10 || numero.length > 13) return res.status(400).json({ sucesso: false, erro: 'Informe o numero com DDD, ex.: 41999998888.' });
   const atual = instanciaBot() || {};
@@ -3718,7 +3735,7 @@ app.post('/api/bot/instancia/qr', (req, res) => {
 });
 app.post('/api/bot/instancia/desconectar', (req, res) => {
   const u = req.usuario || {};
-  if (!ehMatrizERP(u) && !ehAdminERP(u)) return res.status(403).json({ sucesso: false, erro: 'Somente a administracao desconecta o bot.' });
+  if (!ehAdminERP(u)) return res.status(403).json({ sucesso: false, erro: 'Somente a administracao desconecta o bot.' });
   const i = instanciaBot();
   if (!i) return res.status(404).json({ sucesso: false, erro: 'Nenhuma instancia cadastrada.' });
   i.status = 'DESCONECTADO'; i.qr = ''; i.atualizado_em = agora();
@@ -3943,6 +3960,10 @@ app.get('/api/gerente/relatorio-vendas', (req, res) => {
 // ===== SITE (página pública com chatbot para celular) =====
 // Produto ATIVO sem preco nao entra no cardapio (evita R$ 0,00 no site).
 // Campos que podem ir para o navegador de qualquer cliente (sem custo, fornecedor ou margem).
+/* Itens de teste (SKU com prefixo TST-, ex.: TST-ITEM do sql/19) existem
+   no estoque para os testes internos, mas nunca aparecem na loja pública
+   (09/12/2026: o "Item Teste" R$ 10,00 estava visível no site). */
+function ehProdutoTeste(p){ return /^TST-/i.test(String((p && (p.sku || p.codigo)) || '').trim()); }
 function produtoPublico(p) {
   return {
     id: p.id, nome: p.nome, categoria: p.categoria, preco_venda: Number(p.preco_venda || 0),
@@ -3950,7 +3971,7 @@ function produtoPublico(p) {
     descricao: p.descricao || '', imagem: p.imagem || p.foto || ''
   };
 }
-app.get('/api/site/produtos', (req, res) => res.json({ produtos: (DB.produtos || []).filter(p => p.categoria !== 'Insumos' && p.status === 'ATIVO' && Number(p.preco_venda || 0) > 0).map(produtoPublico) }));
+app.get('/api/site/produtos', (req, res) => res.json({ produtos: (DB.produtos || []).filter(p => p.categoria !== 'Insumos' && p.status === 'ATIVO' && Number(p.preco_venda || 0) > 0 && !ehProdutoTeste(p)).map(produtoPublico) }));
 const CONFIG_SITE_PADRAO = {
   nomeLoja: 'Assados Nobre', titulo: 'Seu sabor favorito, no conforto da sua casa',
   descricao: 'Faça seu pedido online e receba com praticidade.', corPrincipal: '#a63b25', corFundo: '#fffaf5',
@@ -5203,25 +5224,28 @@ app.post('/api/banco/config', (req, res) => {
 // Antes ficavam em localStorage (só no aparelho); agora ficam no
 // Supabase e valem em qualquer aparelho.
 app.get('/api/usuario/painel-prefs', (req, res) => {
-  const matricula = String(req.query.matricula || (req.usuario && req.usuario.matricula) || '').trim().toUpperCase();
+  // Correção 09/12/2026: a matrícula vem da sessão, não da query — um
+  // usuário não pode ler as preferências do painel de outro.
+  const matricula = String((req.usuario && req.usuario.matricula) || '').trim().toUpperCase();
   if (!matricula) return res.json({ prefs: null });
   const row = (DB.usuario_painel_prefs||[]).find(r => String(r.matricula||'').toUpperCase() === matricula) || null;
-  res.json({ prefs: row ? { matricula: row.matricula, atalhos_ordem: row.atalhos_ordem || [], fundo_cor: row.fundo_cor || null, fundo_imagem: row.fundo_imagem || null, meeting_posicao: row.meeting_posicao || null, tela_atual: row.tela_atual || null } : null });
+  res.json({ prefs: row ? { matricula: row.matricula, atalhos_ordem: row.atalhos_ordem || [], atalhos_visiveis: row.atalhos_visiveis || null, fundo_cor: row.fundo_cor || null, fundo_imagem: row.fundo_imagem || null, meeting_posicao: row.meeting_posicao || null, tela_atual: row.tela_atual || null } : null });
 });
 app.post('/api/usuario/painel-prefs', (req, res) => {
-  const matricula = String(req.body.matricula || (req.usuario && req.usuario.matricula) || '').trim().toUpperCase();
+  const matricula = String((req.usuario && req.usuario.matricula) || '').trim().toUpperCase();
   if (!matricula) return res.status(400).json({ sucesso: false, erro: 'Matrícula não informada.' });
   if (!DB.usuario_painel_prefs) return res.status(500).json({ sucesso: false, erro: 'Tabela usuario_painel_prefs não encontrada no Supabase — rode a migração sql/13-servidor-tabelas.sql.' });
   let row = DB.usuario_painel_prefs.find(r => String(r.matricula||'').toUpperCase() === matricula);
-  if (!row){ row = { matricula, funcionario_id: (req.usuario && req.usuario.id) || null, atalhos_ordem: [], fundo_cor: null, fundo_imagem: null, meeting_posicao: null, tela_atual: null, atualizado_em: agora() }; DB.usuario_painel_prefs.push(row); }
+  if (!row){ row = { matricula, funcionario_id: (req.usuario && req.usuario.id) || null, atalhos_ordem: [], atalhos_visiveis: null, fundo_cor: null, fundo_imagem: null, meeting_posicao: null, tela_atual: null, atualizado_em: agora() }; DB.usuario_painel_prefs.push(row); }
   if (req.body.atalhos_ordem !== undefined) row.atalhos_ordem = req.body.atalhos_ordem;
+  if (req.body.atalhos_visiveis !== undefined) row.atalhos_visiveis = req.body.atalhos_visiveis;
   if (req.body.fundo_cor !== undefined) row.fundo_cor = req.body.fundo_cor;
   if (req.body.fundo_imagem !== undefined) row.fundo_imagem = req.body.fundo_imagem;
   if (req.body.meeting_posicao !== undefined) row.meeting_posicao = req.body.meeting_posicao;
   if (req.body.tela_atual !== undefined) row.tela_atual = req.body.tela_atual;
   row.atualizado_em = agora();
   saveDB();
-  res.json({ sucesso: true, prefs: { matricula: row.matricula, atalhos_ordem: row.atalhos_ordem, fundo_cor: row.fundo_cor, fundo_imagem: row.fundo_imagem, meeting_posicao: row.meeting_posicao, tela_atual: row.tela_atual } });
+  res.json({ sucesso: true, prefs: { matricula: row.matricula, atalhos_ordem: row.atalhos_ordem, atalhos_visiveis: row.atalhos_visiveis || null, fundo_cor: row.fundo_cor, fundo_imagem: row.fundo_imagem, meeting_posicao: row.meeting_posicao, tela_atual: row.tela_atual } });
 });
 
 // ===== CONFIGURAÇÕES DO ADM =====
@@ -5516,7 +5540,9 @@ app.post('/api/pdv/configuracoes', (req, res) => {
 });
 
 app.get('/api/pdv/usuario/ponto', (req, res) => {
-  const mat = String(req.query.matricula || '');
+  // Correção 09/12/2026: a matrícula vem da sessão — um usuário não pode
+  // consultar o ponto de outro funcionário.
+  const mat = String((req.usuario && req.usuario.matricula) || '');
   const f = (DB.funcionarios || []).find(x => String(x.matricula) === mat);
   if (!f) return res.status(404).json({ erro: 'Funcionário não encontrado.' });
   const registros = (DB.ponto || []).filter(p => String(p.funcionario_matricula) === mat || p.funcionario_id === f.id);
@@ -5524,7 +5550,10 @@ app.get('/api/pdv/usuario/ponto', (req, res) => {
 });
 
 app.post('/api/pdv/usuario/ponto', (req, res) => {
-  const { matricula, acao } = req.body || {};
+  // Correção 09/12/2026: a matrícula vem da sessão — um usuário não pode
+  // bater ponto por outro funcionário.
+  const { acao } = req.body || {};
+  const matricula = (req.usuario && req.usuario.matricula) || '';
   const f = (DB.funcionarios || []).find(x => String(x.matricula) === String(matricula || ''));
   if (!f) return res.status(404).json({ erro: 'Funcionário não encontrado.' });
   if (!['entrada','saida_almoco','retorno_almoco','saida'].includes(acao)) return res.status(400).json({ erro: 'Ação inválida.' });
@@ -5539,7 +5568,9 @@ app.post('/api/pdv/usuario/ponto', (req, res) => {
 });
 
 app.get('/api/pdv/usuario/consultas', (req, res) => {
-  const mat = String(req.query.matricula || '');
+  // Correção 09/12/2026: a matrícula vem da sessão — um usuário não pode
+  // consultar as vendas de outro funcionário.
+  const mat = String((req.usuario && req.usuario.matricula) || '');
   const vendas = (DB.vendas || []).filter(v => String(v.operador_matricula) === mat);
   res.json({ vendas });
 });

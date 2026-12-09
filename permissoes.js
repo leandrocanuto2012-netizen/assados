@@ -15,7 +15,7 @@
 const ROLES_ADMIN = new Set(['admin', 'adm', 'administrador', 'administrador geral']);
 
 // Módulos comuns a qualquer funcionário autenticado (espelha o dashboard).
-const MODULOS_COMUNS = ['dashboard', 'agenda', 'post-its', 'calculadora'];
+const MODULOS_COMUNS = ['dashboard', 'agenda', 'post-its', 'calculadora', 'ponto-usuario'];
 
 // Módulos que SÓ o ADM vê (gerenciamento, bots, status, acessos e
 // monitorias — definição do usuário, 2026-12-08). Nenhum papel e nenhum
@@ -23,7 +23,7 @@ const MODULOS_COMUNS = ['dashboard', 'agenda', 'post-its', 'calculadora'];
 // modulosDoUsuario() e espelhado no front (MODULOS_SO_ADM em dashboard.html).
 // 'seguranca' (Segurança/Pânico) fica fora de propósito: a política permite
 // que qualquer funcionário autenticado acione o alerta da filial.
-const MODULOS_SO_ADM = ['gerente', 'controle-matriz', 'matriz', 'gestao-sap', 'gestao-juridico', 'gestao-edras', 'planejamento', 'folha_pagamento', 'bot-config', 'bot-celular', 'ia-vendas', 'meta-ia', 'site-stats', 'site-eventos', 'site-clientes', 'site-pedidos', 'auditoria', 'auditoria-exclusoes', 'suporte_tecnico', 'backup', 'admin', 'descontos-parceiros', 'caixas-adm', 'configuracoes', 'acesso-remoto'];
+const MODULOS_SO_ADM = ['gerente', 'controle-matriz', 'matriz', 'gestao-sap', 'gestao-juridico', 'gestao-edras', 'planejamento', 'folha_pagamento', 'bot-config', 'bot-celular', 'ia-vendas', 'meta-ia', 'site-stats', 'site-eventos', 'site-clientes', 'site-pedidos', 'auditoria', 'auditoria-exclusoes', 'suporte_tecnico', 'backup', 'admin', 'descontos-parceiros', 'caixas-adm', 'configuracoes', 'acesso-remoto', 'permissoes'];
 
 // Perfis padrão (mesma matriz usada em public/dashboard.html).
 // Caixa: SOMENTE Ponto e PDV. Atendente: PDV + consultar/cadastrar cliente
@@ -164,7 +164,7 @@ const POLITICA = {
   'perfis-permissao': { ler: null, escrever: 'admin' },
   'agenda': { ler: 'agenda', escrever: 'agenda' },
   'post-its': { ler: 'post-its', escrever: 'post-its' },
-  'dashboard': { ler: 'dashboard' },
+  'dashboard': { ler: 'admin' },
   'gerente': { ler: 'gerente' },
   'controle-sistema': { ler: 'dashboard', escrever: 'admin' },
   'pdv-emergencial': { ler: 'pdv-emergencial', escrever: 'pdv-emergencial' },
@@ -261,6 +261,7 @@ function exigirAdmin(metodo, caminho) {
   if (/^\/api\/senha\/trocar$/.test(caminho)) return false;
   if (String(metodo).toUpperCase() === 'GET') {
     return /^\/api\/(auditoria|admin|descontos-parceiros|backup)/.test(caminho) ||
+      /^\/api\/bot\/(config|regras)/.test(caminho) ||
       /^\/api\/funcionarios\/completo$/.test(caminho);
   }
   return ROTAS_ADMIN.some(re => re.test(caminho));

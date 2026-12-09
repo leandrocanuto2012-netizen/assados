@@ -91,6 +91,7 @@ Para conectar o backend ao Supabase, configure `SUPABASE_URL` e `SUPABASE_KEY` n
 12. [sql/16-telas.sql](sql/16-telas.sql) — chamados e protocolos de entrega e as colunas das telas corrigidas.
 13. [sql/17-pedido-site.sql](sql/17-pedido-site.sql) — pedido do site com NR e consulta pelo cliente (`site_pedidos`, `pedidos_financeiro`, `vendas`).
 14. [sql/18-novos-itens.sql](sql/18-novos-itens.sql) — remessa para filial, auditoria de exclusões, eventos do e-Social e campos da NF (`remessas`, `auditoria_exclusoes`, `esocial_eventos`, `notas_fiscais`).
+15. [sql/20-painel-usuario-atalhos.sql](sql/20-painel-usuario-atalhos.sql) — atalhos escolhidos pelo usuário no próprio painel ("Montar meu painel") — coluna `atalhos_visiveis` em `usuario_painel_prefs`.
 
 As migrações são idempotentes (podem ser executadas mais de uma vez). Os arquivos no repositório já são as versões corrigidas, com SQL simples (sem bloco `DO ... FOREACH`). Revise e aplique no projeto Supabase correto antes de ativar os recursos relacionados; faça primeiro a validação em um ambiente de teste.
 

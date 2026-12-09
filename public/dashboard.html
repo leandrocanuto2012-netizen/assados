@@ -427,11 +427,11 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
       <button class="btn btn-secondary btn-sm" onclick="showView('consultas-usuario')"><i data-lucide="receipt-text"></i> Consultas</button>
     </nav>
     <div id="statusSistemaTopo" style="margin-right:8px"></div>
-    <button class="srv-pill" id="srvPill" type="button" onclick="showView('gerente')" title="Conexão com o servidor — clique para gerenciar">● Servidor ligado</button>
+    <button class="srv-pill" id="srvPill" type="button" data-so-adm onclick="showView('gerente')" title="Conexão com o servidor — clique para gerenciar">● Servidor ligado</button>
     <div class="top-icon" onclick="showView('dashboard')" title="Início"><i data-lucide="layout-grid"></i></div>
-    <div class="top-icon" onclick="showView('controle-matriz')" title="Controle Matriz"><i data-lucide="key-round"></i></div>
-    <div class="top-icon" onclick="showView('ia-vendas')" title="IA de Vendas"><span class="muse-mark" style="font-size:20px">&#10022; &infin;</span></div>
-    <div class="top-icon" onclick="showView('gerente')" title="Alertas"><i data-lucide="bell"></i></div>
+    <div class="top-icon" data-so-adm onclick="showView('controle-matriz')" title="Controle Matriz"><i data-lucide="key-round"></i></div>
+    <div class="top-icon" data-so-adm onclick="showView('ia-vendas')" title="IA de Vendas"><span class="muse-mark" style="font-size:20px">&#10022; &infin;</span></div>
+    <div class="top-icon" data-so-adm onclick="showView('gerente')" title="Alertas"><i data-lucide="bell"></i></div>
     <div class="user-avatar" onclick="fazerLogout()" title="Sair">AD</div>
   </header>
   <aside class="sidebar" id="sidebar">
@@ -1703,7 +1703,8 @@ async function fazerLogin(){
       window._perfisPermissao=perfisResposta.perfis||[];
     }catch(e){ window._perfisPermissao=[]; }
     const roleLower = String(currentUser.role||'').toLowerCase().trim();
-    // Apenas admin explícito, matriz ou nível 6 recebem acesso total.
+    // Apenas admin explícito (papel/cargo de administrador) ou nível 6
+    // recebem acesso total. Ser da matriz NÃO é ser administrador.
     const isAdminBase = ['admin','adm','administrador','administrador geral'].includes(roleLower) || (currentUser.nivel_permissao||0) >=6;
     if(!isAdminBase && !perfilPersonalizadoDoUsuario()){
       if(errEl) errEl.textContent='Perfil de acesso não configurado. Solicite ao administrador que atribua um nível de permissão.';
@@ -1739,7 +1740,13 @@ function showView(view){
      cai no 'pdv-usuario'; o bloqueio fino por perfil acontece logo abaixo. */
   if(isPdvUser()){ const _pdv=['pdv-usuario','caixa','ponto-usuario','consultas-usuario','dashboard']; if(String(currentUser?.role||'').toLowerCase()==='atendente') _pdv.push('clientes'); if(!_pdv.includes(view)) view='pdv-usuario'; }
   const perfil=perfilPersonalizadoDoUsuario();
-  const _role=String(currentUser?.role||'').toLowerCase().trim(); const _isAdmin=['admin','adm','administrador','administrador geral'].includes(_role)||(currentUser?.nivel_permissao||0)>=6; if(!_isAdmin && perfil&&!perfil.modulos.includes(view)){ toast('Você não tem permissão para acessar esta tela.'); view=perfil.modulos.find(m=>document.querySelector(`.menu-item[data-view="${m}"]`))||'dashboard'; }
+  const _role=String(currentUser?.role||'').toLowerCase().trim(); const _isAdmin=['admin','adm','administrador','administrador geral'].includes(_role)||(currentUser?.nivel_permissao||0)>=6;
+  /* Correção 09/12/2026 — bloqueio de tela: módulo só-de-ADM (ex.:
+     Permissões, Config. do Bot, Gerente do Ambiente) ou fora do perfil
+     não abre: mostra a mesma mensagem do Configurações e volta ao painel
+     do usuário. Antes a verificação só cobria perfil.modulos e era
+     contornada pela promoção a admin da matriz. */
+  if(!_isAdmin && perfil && (MODULOS_SO_ADM_FRONT.includes(String(view)) || !perfil.modulos.includes(view))){ toast(MODULOS_SO_ADM_FRONT.includes(String(view)) ? 'Ação exclusiva do administrador/master. Contate a matriz.' : 'Você não tem permissão para acessar esta tela.'); view=isPdvUser() ? 'pdv-usuario' : 'dashboard'; }
   currentView = view;
   /* F5: a tela atual fica salva no servidor (prefs do painel) para o
      recarregamento abrir na mesma tela. */
@@ -1789,7 +1796,7 @@ function navegar(view){ showView(view); }
 /* v12: espelho de MODULOS_SO_ADM (permissoes.js) — módulos só do ADM.
    Quem não é administrador total nunca os recebe, nem por perfil
    personalizado nem pela matriz do papel/nível. */
-const MODULOS_SO_ADM_FRONT=['gerente','controle-matriz','matriz','gestao-sap','gestao-juridico','gestao-edras','planejamento','folha_pagamento','bot-config','bot-celular','ia-vendas','meta-ia','site-stats','site-eventos','site-clientes','site-pedidos','auditoria','auditoria-exclusoes','suporte_tecnico','backup','admin','descontos-parceiros','caixas-adm','configuracoes','acesso-remoto'];
+const MODULOS_SO_ADM_FRONT=['gerente','controle-matriz','matriz','gestao-sap','gestao-juridico','gestao-edras','planejamento','folha_pagamento','bot-config','bot-celular','ia-vendas','meta-ia','site-stats','site-eventos','site-clientes','site-pedidos','auditoria','auditoria-exclusoes','suporte_tecnico','backup','admin','descontos-parceiros','caixas-adm','configuracoes','acesso-remoto','permissoes'];
 function perfilPersonalizadoDoUsuario(){
   if(!currentUser) return null; /* v6: sem sessão (uso local do arquivo) não há restrição — o dono usa tudo */
   const role=String(currentUser?.role||'').trim(),r=role.toLowerCase();
@@ -1799,7 +1806,7 @@ function perfilPersonalizadoDoUsuario(){
   // (id numérico x nome), que nunca casava e fazia o perfil ser ignorado.
   // Registros antigos que tiveram o id numérico gravado como `role` precisam
   // ser regravados uma vez no cadastro do funcionário, escolhendo o perfil.
-  const comuns=['dashboard','agenda','post-its','calculadora','meeting'];
+  const comuns=['dashboard','agenda','post-its','calculadora','meeting','ponto-usuario'];
   const personalizado=(window._perfisPermissao||[]).find(p=>String(p.nome||'').trim().toLowerCase()===r && p.ativo!==false);
   /* v12: o perfil personalizado recebe os módulos comuns (dashboard, agenda,
      post-its, calculadora, meeting) junto com os marcados — antes os comuns
@@ -1839,6 +1846,10 @@ function aplicarMenuPerfil(){
   const perfil=perfilPersonalizadoDoUsuario();
   document.querySelectorAll('.menu-item').forEach(item=>item.classList.toggle('hidden',Boolean(perfil&&!perfil.modulos.includes(item.dataset.view))));
   document.querySelectorAll('.menu-group').forEach(group=>group.classList.toggle('hidden',Boolean(perfil&&!group.querySelector('.menu-item:not(.hidden)'))));
+  /* Ícones do topo que abrem telas só-de-ADM (monitoramento, Controle
+     Matriz, IA de Vendas): escondidos para quem não é ADM — antes
+     apareciam para todo mundo, inclusive o "Acesso remoto" abaixo de IA. */
+  document.querySelectorAll('[data-so-adm]').forEach(e=>e.classList.toggle('hidden',Boolean(perfil)));
   try{ if(window.__assadosLocal && window.__assadosLocal.aplicarRestricoesVisuais) window.__assadosLocal.aplicarRestricoesVisuais(); }catch(e){}
 }
 /* v12: painel do usuário comum — só os atalhos das telas permitidas para
@@ -1863,7 +1874,15 @@ async function renderDashboardPerfil(){
   const conhecidos=new Set(todos.map(t=>t.id));
   const prefs = await carregarPrefsPainelUsuario();
   let ordem = Array.isArray(prefs?.atalhos_ordem) ? prefs.atalhos_ordem : [];
-  const ordenados=[...ordem.filter(id=>conhecidos.has(id)),...todos.map(t=>t.id).filter(id=>!ordem.includes(id))];
+  /* "Montar meu painel" (09/12/2026): o próprio usuário escolhe os
+     atalhos do painel dele (atalhos_visiveis, salvo no servidor). Só
+     entram atalhos que o perfil permite — `todos` já é filtrado pelo
+     perfil, então a escolha nunca inclui tela só-de-ADM. Sem escolha
+     salva (atalhos_visiveis ausente), mostra tudo que é permitido,
+     como antes. */
+  const temEscolha = Array.isArray(prefs?.atalhos_visiveis);
+  const visiveis = new Set(temEscolha ? prefs.atalhos_visiveis : todos.map(t=>t.id));
+  const ordenados=[...ordem.filter(id=>conhecidos.has(id) && visiveis.has(id)),...todos.map(t=>t.id).filter(id=>!ordem.includes(id) && visiveis.has(id))];
   const porId={}; todos.forEach(t=>{porId[t.id]=t;});
   /* plano de fundo da tela do usuário, salvo por usuário no servidor */
   const fundo={cor: prefs?.fundo_cor || '', imagem: prefs?.fundo_imagem || ''};
@@ -1878,6 +1897,7 @@ async function renderDashboardPerfil(){
     return dados?`<div class="app-tile" draggable="true" data-atalho="${id}" onclick="showView('${id}')"><div class="app-tile-icon" style="background:#0d9488"><i data-lucide="${icones[id]||'layout-grid'}"></i></div><div><div class="app-tile-name">${dados[1]}</div></div></div>`:'';
   };
   document.getElementById('content').innerHTML=`<div id="painelUsuario" style="${estiloFundo}border-radius:12px;padding:6px"><h1 class="page-title">Olá, ${escaparHtmlIntegracao((currentUser?.nome||'').split(' ')[0])}!</h1><p class="page-sub">Acessos disponíveis para o perfil ${escaparHtmlIntegracao(perfil?.nome)}. Arraste os ícones para reorganizar.</p><div class="app-grid" id="atalhosUsuario">${ordenados.map(tileHtml).join('')}</div>
+  <div class="card" style="margin-top:16px"><div class="card-title"><i data-lucide="layout-grid"></i> Montar meu painel</div><p class="card-sub" style="margin-top:6px">Escolha os atalhos que aparecem no seu painel. Só aparecem as telas que o seu perfil permite.</p><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin-top:12px">${todos.map(t=>{const nome=t.tipo==='extra'?t.nome:((MODULOS_PERMISSAO_UI.find(item=>item[0]===t.id)||[t.id,t.id])[1]);return `<label style="display:flex;align-items:center;gap:7px;font-size:13px"><input type="checkbox" name="atalhoPainel" value="${t.id}"${visiveis.has(t.id)?' checked':''}>${escaparHtmlIntegracao(nome)}</label>`;}).join('')}</div><div class="form-actions"><button class="btn btn-primary" onclick="salvarMontagemPainel()"><i data-lucide="save"></i> Salvar meu painel</button></div></div>
   <div class="card" style="margin-top:16px"><div class="card-title"><i data-lucide="image"></i> Plano de fundo da minha tela</div><div class="form-grid" style="margin-top:12px"><div class="form-group"><label>Cor de fundo</label><input id="fundoCorUsuario" type="color" value="${/^#[0-9a-fA-F]{6}$/.test(fundo.cor||'')?fundo.cor:'#ffffff'}" style="height:38px;width:100%;padding:2px"></div><div class="form-group"><label>Imagem de fundo (URL, opcional)</label><input id="fundoImagemUsuario" placeholder="https://.../imagem.jpg" value="${escaparHtmlIntegracao(fundo.imagem||'')}"></div></div><div class="form-actions"><button class="btn btn-primary" onclick="salvarFundoUsuario()"><i data-lucide="save"></i> Aplicar fundo</button><button class="btn btn-secondary" onclick="restaurarFundoUsuario()">Restaurar padrão</button></div></div></div>`;
   /* arrastar os ícones para reorganizar — a ordem é salva por usuário */
   const grade=document.getElementById('atalhosUsuario');
@@ -1891,7 +1911,8 @@ async function renderDashboardPerfil(){
       const nova=ordenados.slice();const de=nova.indexOf(arrastado),para=nova.indexOf(tile.dataset.atalho);
       if(de<0||para<0) return;
       nova.splice(para,0,nova.splice(de,1)[0]);
-      salvarPrefsPainelUsuario({atalhos_ordem: nova});
+      /* Mantém a escolha de "Montar meu painel" em sincronia com a ordem. */
+      salvarPrefsPainelUsuario(temEscolha ? {atalhos_ordem: nova, atalhos_visiveis: nova} : {atalhos_ordem: nova});
       renderDashboardPerfil();
     });
   });
@@ -1908,6 +1929,16 @@ async function salvarFundoUsuario(){
 async function restaurarFundoUsuario(){
   await salvarPrefsPainelUsuario({fundo_cor: '', fundo_imagem: ''});
   toast('Plano de fundo restaurado.');
+  renderDashboardPerfil();
+}
+/* "Montar meu painel" (09/12/2026): o próprio usuário escolhe os atalhos
+   do painel dele — a escolha é salva no servidor (atalhos_visiveis) e a
+   lista de opções já vem filtrada pelo perfil, então só entram telas que
+   ele tem permissão para usar. */
+async function salvarMontagemPainel(){
+  const escolhidos=[...document.querySelectorAll('input[name="atalhoPainel"]:checked')].map(e=>e.value);
+  await salvarPrefsPainelUsuario({atalhos_visiveis: escolhidos, atalhos_ordem: escolhidos});
+  toast('Painel salvo.');
   renderDashboardPerfil();
 }
 function renderPdvUsuario(){
@@ -7577,14 +7608,20 @@ function reenviarTermoLgpd(id) { alert(`Termo reenviado por SMS para o usuário 
 function usuarioParaPersistir(usuario){
   if(!usuario) return null;
 
-  const cargo = String(usuario.cargo || '').toLowerCase();
-  const unidadeTipo = String(usuario.unidade_tipo || '').toLowerCase();
-  const roleOriginal = String(usuario.role || '').toLowerCase();
+  const cargo = String(usuario.cargo || '').toLowerCase().trim();
+  const roleOriginal = String(usuario.role || '').toLowerCase().trim();
 
+  /* Correção 09/12/2026 — promoção indevida a admin: antes, QUALQUER
+     funcionário da matriz (unidade_tipo === 'matriz') virava 'admin' com
+     nível 6 no navegador, e qualquer cargo contendo "admin" (ex.:
+     "Auxiliar Administrativo") também. Resultado: Gerente, Caixa,
+     Produção, Financeiro, RH, Vendedor e Atendente da matriz viam o menu
+     inteiro, abriam Permissões e Config. do Bot e caíam no dashboard do
+     ADM. Só é administrador quem tem o papel/cargo de administrador ou
+     nível 6. Ser da matriz NÃO é ser administrador. */
   const ehAdmin =
     ['admin','adm','administrador','administrador geral'].includes(roleOriginal) ||
-    cargo.includes('admin') ||
-    unidadeTipo === 'matriz' ||
+    ['administrador','admin','administrador geral'].includes(cargo) ||
     Number(usuario.nivel_permissao || 0) >= 6;
 
   return {
