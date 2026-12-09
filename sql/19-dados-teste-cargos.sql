@@ -16,6 +16,7 @@
 -- antes não existe no código, então o teste usa a filial real.
 -- Cargos, perfis, níveis e salários-base: iguais à tabela
 -- public.cargos (sql/02-cargos.sql).
+-- IDs numéricos 9001-9016: no Supabase real o id de funcionarios é bigint (o sql/01 diz text, mas o banco usa bigint).
 -- ============================================================
 
 BEGIN;
@@ -29,23 +30,23 @@ insert into public.funcionarios
   (id, matricula, nome, cargo, unidade_id, unidade_tipo, role, nivel_permissao, senha_hash, status, salario_base, jornada_diaria, data_admissao)
 values
   -- Matriz (unidade_id 1)
-  ('TST-ADM-M', 'TST-ADM-M', 'Teste Administrador — Matriz', 'Administrador', 1, 'matriz', 'admin', 6, '123', 'ATIVO', 6000.00, 8, '2026-12-09'),
-  ('TST-GER-M', 'TST-GER-M', 'Teste Gerente — Matriz', 'Gerente', 1, 'matriz', 'gerente', 5, '123', 'ATIVO', 4500.00, 8, '2026-12-09'),
-  ('TST-FIN-M', 'TST-FIN-M', 'Teste Financeiro — Matriz', 'Financeiro', 1, 'matriz', 'financeiro', 4, '123', 'ATIVO', 3500.00, 8, '2026-12-09'),
-  ('TST-RH-M', 'TST-RH-M', 'Teste RH — Matriz', 'RH', 1, 'matriz', 'rh', 4, '123', 'ATIVO', 3500.00, 8, '2026-12-09'),
-  ('TST-CX-M', 'TST-CX-M', 'Teste Caixa — Matriz', 'Caixa', 1, 'matriz', 'caixa', 3, '123', 'ATIVO', 2000.00, 8, '2026-12-09'),
-  ('TST-ATD-M', 'TST-ATD-M', 'Teste Atendente — Matriz', 'Atendente', 1, 'matriz', 'atendente', 3, '123', 'ATIVO', 1800.00, 8, '2026-12-09'),
-  ('TST-VEN-M', 'TST-VEN-M', 'Teste Vendedor — Matriz', 'Vendedor', 1, 'matriz', 'vendedor', 3, '123', 'ATIVO', 2000.00, 8, '2026-12-09'),
-  ('TST-PRO-M', 'TST-PRO-M', 'Teste Produtor — Matriz', 'Produtor', 1, 'matriz', 'producao', 2, '123', 'ATIVO', 2200.00, 8, '2026-12-09'),
+  ('9001', 'TST-ADM-M', 'Teste Administrador — Matriz', 'Administrador', 1, 'matriz', 'admin', 6, '123', 'ATIVO', 6000.00, 8, '2026-12-09'),
+  ('9002', 'TST-GER-M', 'Teste Gerente — Matriz', 'Gerente', 1, 'matriz', 'gerente', 5, '123', 'ATIVO', 4500.00, 8, '2026-12-09'),
+  ('9003', 'TST-FIN-M', 'Teste Financeiro — Matriz', 'Financeiro', 1, 'matriz', 'financeiro', 4, '123', 'ATIVO', 3500.00, 8, '2026-12-09'),
+  ('9004', 'TST-RH-M', 'Teste RH — Matriz', 'RH', 1, 'matriz', 'rh', 4, '123', 'ATIVO', 3500.00, 8, '2026-12-09'),
+  ('9005', 'TST-CX-M', 'Teste Caixa — Matriz', 'Caixa', 1, 'matriz', 'caixa', 3, '123', 'ATIVO', 2000.00, 8, '2026-12-09'),
+  ('9006', 'TST-ATD-M', 'Teste Atendente — Matriz', 'Atendente', 1, 'matriz', 'atendente', 3, '123', 'ATIVO', 1800.00, 8, '2026-12-09'),
+  ('9007', 'TST-VEN-M', 'Teste Vendedor — Matriz', 'Vendedor', 1, 'matriz', 'vendedor', 3, '123', 'ATIVO', 2000.00, 8, '2026-12-09'),
+  ('9008', 'TST-PRO-M', 'Teste Produtor — Matriz', 'Produtor', 1, 'matriz', 'producao', 2, '123', 'ATIVO', 2200.00, 8, '2026-12-09'),
   -- Filial (unidade_id 2)
-  ('TST-ADM-F', 'TST-ADM-F', 'Teste Administrador — Filial', 'Administrador', 2, 'filial', 'admin', 6, '123', 'ATIVO', 6000.00, 8, '2026-12-09'),
-  ('TST-GER-F', 'TST-GER-F', 'Teste Gerente — Filial', 'Gerente', 2, 'filial', 'gerente', 5, '123', 'ATIVO', 4500.00, 8, '2026-12-09'),
-  ('TST-FIN-F', 'TST-FIN-F', 'Teste Financeiro — Filial', 'Financeiro', 2, 'filial', 'financeiro', 4, '123', 'ATIVO', 3500.00, 8, '2026-12-09'),
-  ('TST-RH-F', 'TST-RH-F', 'Teste RH — Filial', 'RH', 2, 'filial', 'rh', 4, '123', 'ATIVO', 3500.00, 8, '2026-12-09'),
-  ('TST-CX-F', 'TST-CX-F', 'Teste Caixa — Filial', 'Caixa', 2, 'filial', 'caixa', 3, '123', 'ATIVO', 2000.00, 8, '2026-12-09'),
-  ('TST-ATD-F', 'TST-ATD-F', 'Teste Atendente — Filial', 'Atendente', 2, 'filial', 'atendente', 3, '123', 'ATIVO', 1800.00, 8, '2026-12-09'),
-  ('TST-VEN-F', 'TST-VEN-F', 'Teste Vendedor — Filial', 'Vendedor', 2, 'filial', 'vendedor', 3, '123', 'ATIVO', 2000.00, 8, '2026-12-09'),
-  ('TST-PRO-F', 'TST-PRO-F', 'Teste Produtor — Filial', 'Produtor', 2, 'filial', 'producao', 2, '123', 'ATIVO', 2200.00, 8, '2026-12-09');
+  ('9009', 'TST-ADM-F', 'Teste Administrador — Filial', 'Administrador', 2, 'filial', 'admin', 6, '123', 'ATIVO', 6000.00, 8, '2026-12-09'),
+  ('9010', 'TST-GER-F', 'Teste Gerente — Filial', 'Gerente', 2, 'filial', 'gerente', 5, '123', 'ATIVO', 4500.00, 8, '2026-12-09'),
+  ('9011', 'TST-FIN-F', 'Teste Financeiro — Filial', 'Financeiro', 2, 'filial', 'financeiro', 4, '123', 'ATIVO', 3500.00, 8, '2026-12-09'),
+  ('9012', 'TST-RH-F', 'Teste RH — Filial', 'RH', 2, 'filial', 'rh', 4, '123', 'ATIVO', 3500.00, 8, '2026-12-09'),
+  ('9013', 'TST-CX-F', 'Teste Caixa — Filial', 'Caixa', 2, 'filial', 'caixa', 3, '123', 'ATIVO', 2000.00, 8, '2026-12-09'),
+  ('9014', 'TST-ATD-F', 'Teste Atendente — Filial', 'Atendente', 2, 'filial', 'atendente', 3, '123', 'ATIVO', 1800.00, 8, '2026-12-09'),
+  ('9015', 'TST-VEN-F', 'Teste Vendedor — Filial', 'Vendedor', 2, 'filial', 'vendedor', 3, '123', 'ATIVO', 2000.00, 8, '2026-12-09'),
+  ('9016', 'TST-PRO-F', 'Teste Produtor — Filial', 'Produtor', 2, 'filial', 'producao', 2, '123', 'ATIVO', 2200.00, 8, '2026-12-09');
 
 -- ===== ITEM DE TESTE: 1 produto com estoque nas 2 unidades =====
 -- id 100 não colide com o seed (produtos 1 a 10 do sql/04).
