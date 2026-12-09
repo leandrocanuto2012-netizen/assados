@@ -2,34 +2,37 @@
 
 **Gestão integrada para operações de alimentação**, com painel web e backend em Node.js. O projeto reúne recursos para vendas, caixa, estoque, produção, financeiro, unidades, RH, atendimento e acompanhamento operacional.
 
+**Site no ar:** https://assados.onrender.com — acesso interno em `/login.html`, com matrícula e senha. O Render publica automaticamente a cada push na branch `main`.
+
 > **Importante para compradores:** o painel contém módulos em diferentes estágios de implementação. Algumas telas e integrações podem ser demonstrativas ou depender de configuração e desenvolvimento adicional. Confira a seção [Escopo e integrações](#escopo-e-integrações) antes de contratar ou colocar o sistema em produção.
 
 ## Recursos do sistema
 
 O painel apresenta áreas para:
 
-- **Operação e vendas:** dashboard, caixa/PDV, comandas, pedidos, eventos e vendas
-- **Produtos e produção:** catálogo, estoque, insumos, receitas, fichas técnicas e ordens de serviço
-- **Gestão financeira:** tesouraria, contas, fluxo de caixa, remessas e relatórios
-- **Pessoas e unidades:** funcionários, permissões, ponto, férias e documentos de RH
-- **Relacionamento e suporte:** clientes, fidelidade, CRM, chamados e checklists
-- **Administração:** controle de matriz/filiais, auditoria, segurança de acesso e backups
+- **Operação e vendas:** dashboard, caixa/PDV, comandas (7 mesas), pedidos, eventos e vendas
+- **Produtos e produção:** catálogo, estoque (total e por unidade), insumos, receitas, fichas técnicas e ordens de serviço
+- **Gestão financeira:** tesouraria, contas, fluxo de caixa, remessas e relatórios — todo valor passa pelo caixa; o fechamento do caixa credita a tesouraria e o fechamento da tesouraria gera o relatório diário e a posição contábil
+- **Pessoas e unidades:** funcionários, cargos e salários, permissões por perfil (com checkboxes), ponto, férias e documentos de RH
+- **Folha de pagamento (RH):** emitir e configurar a folha, com INSS e IRRF progressivos, FGTS como custo da empresa, descontos, horas extras e faltas
+- **Relacionamento e suporte:** clientes, fidelidade, CRM com atividades e timeline por vendedor, chamados e checklists
+- **Administração:** controle de matriz/filiais, auditoria, segurança de acesso, acesso remoto (AnyDesk, por chamada de suporte) e backups
 
-A disponibilidade operacional de cada módulo depende da configuração do banco de dados e do estágio de implementação da respectiva funcionalidade.
+A disponibilidade operacional de cada módulo depende das migrações do Supabase aplicadas e do estágio de implementação da respectiva funcionalidade.
 
 ## Tecnologias
 
 - Node.js 18 ou superior
 - Express
 - HTML, CSS e JavaScript
-- Supabase como banco de dados opcional
-- Arquivo JSON local como alternativa para desenvolvimento
+- Supabase como banco de dados (obrigatório para uso em produção; os dados ficam no servidor, não no navegador)
+- Arquivo JSON local apenas como alternativa para desenvolvimento
 
 ## Requisitos
 
 - Node.js 18+
 - npm
-- Projeto Supabase configurado para uso com banco remoto; ou ambiente local para avaliação
+- Projeto Supabase configurado
 
 ## Executar localmente
 
@@ -40,17 +43,17 @@ npm install
 npm start
 ```
 
-O servidor usa a porta definida em `PORT`; se não estiver definida, inicia na porta `8080`. Abra `http://localhost:8080/` ou `http://localhost:8080/dashboard.html`.
+O servidor usa a porta definida em `PORT`; se não estiver definida, inicia na porta `10000`. Abra `http://localhost:10000/` ou `http://localhost:10000/dashboard.html`.
 
-Para modo local, sem Supabase, o backend usa `data.json`. A aplicação cria dados de demonstração quando não há dados locais.
+Para modo local, sem Supabase, o backend usa `data.json`. A aplicação cria dados de demonstração quando não há dados locais. Esse modo é só para desenvolvimento e avaliação.
 
 ### Credenciais de demonstração
 
-O código inclui usuários e senhas iniciais de demonstração para desenvolvimento. **Não publique nem use essas credenciais em produção.** Substitua ou remova os usuários de demonstração antes de disponibilizar o sistema a clientes e defina senhas individuais e fortes.
+O código inclui usuários e senhas iniciais de demonstração para desenvolvimento. **Não publique nem use essas credenciais em produção.** Troque a senha do ADM em Configurações e defina senhas individuais e fortes antes de disponibilizar o sistema.
 
 ## Configuração do ambiente
 
-Use [`.env.example`](.env.example) como referência. Configure variáveis no ambiente de execução, como Render, ou em um arquivo `.env` local que não seja versionado.
+Configure as variáveis no ambiente de execução, como Render, ou em um arquivo `.env` local que não seja versionado.
 
 Variáveis principais:
 
@@ -72,12 +75,19 @@ Use tokens aleatórios fortes e diferentes para `ADMIN_RECOVERY_TOKEN` e `BACKUP
 
 ## Supabase
 
-Para conectar o backend ao Supabase, configure `SUPABASE_URL` e `SUPABASE_KEY` no ambiente do servidor. Aplique as duas migrações no projeto Supabase, nesta ordem:
+Para conectar o backend ao Supabase, configure `SUPABASE_URL` e `SUPABASE_KEY` no ambiente do servidor. Aplique as migrações no projeto Supabase, **nesta ordem**:
 
 1. [sql/01-estrutura-completa.sql](sql/01-estrutura-completa.sql) — esquema completo do ERP (cadastros, caixa/PDV, produção, financeiro, RH, bot, metas, módulos do painel). Executar **primeiro**.
-2. [sql/02-seguranca-backups.sql](sql/02-seguranca-backups.sql) — segurança e backups (`login_security`, `support_tickets`) e estruturas da loja online (`site_clientes`, `site_pedidos`, `site_acessos`), CRM de leads, folha de pagamento, viagens, suporte técnico e LGPD, incluindo a função `clientes_por_data` usada pelas estatísticas do site. Executar **depois**.
+2. [sql/02-cargos.sql](sql/02-cargos.sql) — tabela de cargos e salários.
+3. [sql/02-seguranca-backups.sql](sql/02-seguranca-backups.sql) — segurança e backups (`login_security`, `support_tickets`) e estruturas da loja online (`site_clientes`, `site_pedidos`, `site_acessos`), CRM de leads, folha de pagamento, viagens, suporte técnico e LGPD, incluindo a função `clientes_por_data` usada pelas estatísticas do site.
+4. [sql/11-colunas-funcionarios.sql](sql/11-colunas-funcionarios.sql) — colunas que faltavam em `funcionarios`.
+5. [sql/12-campos-funcionario.sql](sql/12-campos-funcionario.sql) — campos do cadastro de funcionário (PIS, título, dependentes, VT, VA, saúde, banco).
+6. [sql/13-servidor-tabelas.sql](sql/13-servidor-tabelas.sql) — tabelas do servidor (CRM, devoluções, extrato, lançamentos contábeis, relatórios diários, pedidos do financeiro, sessões, configurações).
+7. [sql/14-chamadas-suporte.sql](sql/14-chamadas-suporte.sql) — chamadas de suporte remoto (AnyDesk).
+8. [sql/15-folha-pagamento.sql](sql/15-folha-pagamento.sql) — folha de pagamento e sua configuração.
+9. [sql/16-telas.sql](sql/16-telas.sql) — chamados e protocolos de entrega e as colunas das telas corrigidas.
 
-Ambas as migrações são idempotentes (podem ser executadas mais de uma vez) e terminam com um `SELECT` de confirmação. Revise e aplique no projeto Supabase correto antes de ativar os recursos relacionados; faça primeiro a validação em um ambiente de teste.
+As migrações são idempotentes (podem ser executadas mais de uma vez). Os arquivos no repositório já são as versões corrigidas, com SQL simples (sem bloco `DO ... FOREACH`). Revise e aplique no projeto Supabase correto antes de ativar os recursos relacionados; faça primeiro a validação em um ambiente de teste.
 
 ## Segurança e recuperação de acesso
 
@@ -100,28 +110,28 @@ As duas rotas exigem o cabeçalho `x-backup-admin-token`. A retenção automáti
 
 ## Deploy
 
-O projeto pode ser executado em um serviço Node.js, incluindo Render:
+O projeto roda em um serviço Node.js no Render:
 
-1. Publique o código em um repositório privado ou autorizado.
-2. Crie um serviço web Node.js e configure o comando de início `npm start`.
-3. Configure as variáveis de ambiente no painel do provedor.
-4. Configure Supabase e aplique as migrações necessárias.
+1. O código está no repositório `leandrocanuto2012-netizen/assados`, branch `main`.
+2. O serviço web Node.js usa o comando de início `npm start`.
+3. Configure as variáveis de ambiente no painel do Render.
+4. Configure o Supabase e aplique as migrações na ordem da seção [Supabase](#supabase).
 5. Se habilitar backups locais, configure armazenamento persistente.
 6. Valide login, permissões, operações críticas, e-mail e restauração de backup em ambiente de teste.
 
-O sistema também pode iniciar sem Supabase, usando armazenamento JSON local. Esse modo é destinado a desenvolvimento e avaliação, não substitui uma estratégia de banco de dados e alta disponibilidade para produção.
+Cada push na `main` publica uma nova versão no Render. O sistema também pode iniciar sem Supabase, usando armazenamento JSON local. Esse modo é destinado a desenvolvimento e avaliação, não substitui uma estratégia de banco de dados e alta disponibilidade para produção.
 
 ## Escopo e integrações
 
 - Os envios de e-mail exigem configuração SMTP válida.
 - O envio de SMS não está integrado por padrão; requer contratação e configuração de provedor compatível.
-- Integrações externas, como iFood, serviços fiscais, bancos, WhatsApp ou provedores de IA, podem exigir credenciais, homologação, contrato e implementação adicional.
+- Integrações externas, como iFood, serviços fiscais, bancos, WhatsApp ou provedores de IA, podem exigir credenciais, homologação, contrato e implementação adicional. A integração com a API Pix do banco é um passo futuro: hoje a confirmação de Pix, cartão e transferência é visual, e já existem campos para cadastrar as credenciais da API quando ela chegar.
 - Algumas telas do painel contêm dados de exemplo, ações simuladas ou recursos que precisam ser conectados ao backend.
 - O sistema não substitui validação contábil, fiscal, trabalhista ou jurídica. Confirme cálculos e obrigações legais com profissionais responsáveis antes do uso.
 
 ## Licenciamento comercial
 
-O modelo de contrato está em [CONTRATO-LICENCA.md](CONTRATO-LICENCA.md). É uma minuta para preencher e revisar juridicamente antes de assinar ou entregar o código.
+O modelo de contrato é uma minuta para preencher e revisar juridicamente antes de assinar ou entregar o código. (O arquivo do contrato não está neste repositório.)
 
 ### Termos propostos para a licença do comprador
 
