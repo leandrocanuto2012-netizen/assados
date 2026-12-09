@@ -35,16 +35,11 @@ create table if not exists public.chamadas_suporte (
 -- e 13-servidor-tabelas.sql): só o backend (service_role)
 -- acessa; nada no navegador.
 -- =====================================================
-do $$
-declare t text;
-begin
-  foreach t in array array['chamadas_suporte']
-  loop
-    execute format('alter table public.%I enable row level security', t);
-    execute format('drop policy if exists %I on public.%I', t || '_service_only', t);
-    execute format('create policy %I on public.%I for all to service_role using (true) with check (true)', t || '_service_only', t);
-    execute format('grant all on public.%I to service_role', t);
-  end loop;
-end $$;
+-- SQL simples, sem DO/FOREACH: o bloco anterior dava erro de
+-- sintaxe no editor do Supabase.
+alter table public.chamadas_suporte enable row level security;
+drop policy if exists chamadas_suporte_service_only on public.chamadas_suporte;
+create policy chamadas_suporte_service_only on public.chamadas_suporte for all to service_role using (true) with check (true);
+grant all on public.chamadas_suporte to service_role;
 
 grant usage, select on all sequences in schema public to service_role;

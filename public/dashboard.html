@@ -691,13 +691,18 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
     <div class="card kpi"><span>Ticket médio comanda</span><b id="cmdTicket">R$ 0,00</b><small>por comanda faturada</small></div>
   </div>
   <div class="card">
+    <h2>Mesas</h2>
+    <p class="muted">Toque numa mesa livre para abrir a comanda nela; numa mesa ocupada para ver a comanda aberta.</p>
+    <div id="mesasGrid" class="grid cards2" style="margin-top:10px"></div>
+  </div>
+  <div class="card">
     <h2>Abrir nova comanda</h2>
     <form class="form" id="formComanda">
       <div><label for="cmMesa">Mesa / identificação</label><input id="cmMesa" required placeholder="Ex.: Mesa 7, Balcão 2, Varanda" /></div>
       <div><label for="cmCliente">Cliente (CRM)</label><select id="cmCliente"><option value="">Consumidor final</option></select></div>
       <div><label for="cmGarcom">Garçom / atendente</label><select id="cmGarcom"></select></div>
       <div><label for="cmObs">Observação</label><input id="cmObs" placeholder="Ex.: sem cebola, ponto da carne" /></div>
-      <div class="full actions"><button class="btn btn-accent" type="submit">Abrir comanda</button><span class="muted">A comanda nasce aberta — adicione itens, depois fature para baixar estoque e lançar no PDV e na contabilidade.</span></div>
+      <div class="full actions"><button class="btn btn-accent" type="submit">Abrir comanda</button><span class="muted">A comanda nasce aberta — envie ao PDV para adicionar os itens; ao fechar, baixa o estoque e lança no caixa.</span></div>
     </form>
   </div>
   <div id="comandasGrid" class="grid cards2" style="margin-top:14px"></div>
@@ -975,10 +980,45 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
         <button class="btn btn-accent" id="btnGerarUm" type="button">Gerar folha deste funcionário</button>
         <button class="btn btn-line" id="btnGerarTodos" type="button">Gerar de todos</button>
       </div>
-      <p class="muted" style="margin-top:8px">Cálculo padronizado a partir dos dados vinculados do cadastro: salário + horas extras (salário ÷ 220 × 1,5) − faltas (salário ÷ 30/dia) − INSS progressivo (tabela 2026) − IRRF (tabela 2026, R$ 189,59 por dependente, com redução da Lei 15.270/2025) − VT de 6% do salário (limitado ao benefício) − VA e plano de saúde do cadastro. FGTS de 8% é custo da empresa. Ao pagar, lança salários, líquido e FGTS na Contabilidade SAP.</p>
+      <p class="muted" style="margin-top:8px">Cálculo padronizado a partir dos dados vinculados do cadastro: salário + horas extras (salário ÷ 220 × 1,5) − faltas (salário ÷ 30/dia) − INSS progressivo (tabela 2026) − IRRF (tabela 2026, R$ 189,59 por dependente, com redução da Lei 15.270/2025) − VT de 6% do salário (limitado ao benefício) − VA e plano de saúde do cadastro. FGTS de 8% é custo da empresa. A folha é emitida no servidor e fica gravada por competência (consulte em Folhas geradas); os parâmetros do cálculo estão na Configuração da folha abaixo. A prévia ao vivo usa a tabela 2026; a emissão usa os parâmetros salvos na configuração. O pagamento da folha é feito pelo fluxo Financeiro → Caixa (Contas a Pagar), não por esta tela.</p>
+    </div>
+    <div class="card" style="margin-top:14px" id="folhaConfigCard">
+      <h2>Configuração da folha de pagamento</h2>
+      <p class="muted">Os parâmetros abaixo valem para as próximas folhas emitidas (não mudam folhas já geradas). Salvos no servidor — valem para todos os usuários com acesso ao RH.</p>
+      <div class="form">
+        <div><label for="cfgFolhaVt">Vale-transporte (% do salário)</label><input id="cfgFolhaVt" type="number" min="0" max="100" step="0.5" /></div>
+        <div><label for="cfgFolhaFgts">FGTS (% sobre os proventos)</label><input id="cfgFolhaFgts" type="number" min="0" max="100" step="0.5" /></div>
+        <div><label for="cfgFolhaExtraMult">Hora extra — multiplicador</label><input id="cfgFolhaExtraMult" type="number" min="0.1" max="10" step="0.1" /></div>
+        <div><label for="cfgFolhaDivHoras">Divisor de horas (mês)</label><input id="cfgFolhaDivHoras" type="number" min="1" step="1" /></div>
+        <div><label for="cfgFolhaDivFaltas">Divisor de faltas (dias/mês)</label><input id="cfgFolhaDivFaltas" type="number" min="1" step="1" /></div>
+        <div><label for="cfgFolhaDeducaoDep">Dedução por dependente — IRRF (R$)</label><input id="cfgFolhaDeducaoDep" type="number" min="0" step="0.01" /></div>
+        <div><label for="cfgFolhaTetoInss">Teto do INSS (R$)</label><input id="cfgFolhaTetoInss" type="number" min="0" step="0.01" /></div>
+      </div>
+      <h3 style="margin-top:14px">INSS progressivo — faixas (limite R$ · alíquota %)</h3>
+      <div class="tablewrap"><table><thead><tr><th>Até (R$)</th><th>Alíquota (%)</th><th></th></tr></thead><tbody id="cfgInssBody"></tbody></table></div>
+      <div class="actions"><button class="btn btn-line btn-sm" id="btnAddInss" type="button">＋ Adicionar faixa de INSS</button></div>
+      <h3 style="margin-top:14px">IRRF — faixas (limite R$ · alíquota % · dedução R$)</h3>
+      <div class="tablewrap"><table><thead><tr><th>Acima de (R$)</th><th>Alíquota (%)</th><th>Dedução (R$)</th><th></th></tr></thead><tbody id="cfgIrrfBody"></tbody></table></div>
+      <div class="actions"><button class="btn btn-line btn-sm" id="btnAddIrrf" type="button">＋ Adicionar faixa de IRRF</button></div>
+      <h3 style="margin-top:14px">IRRF — redução (Lei 15.270/2025)</h3>
+      <div class="form">
+        <div><label for="cfgFolhaRedAte">Redução até base R$ 5.000 (R$)</label><input id="cfgFolhaRedAte" type="number" min="0" step="0.01" /></div>
+        <div><label for="cfgFolhaRedBase">Base da redução (R$)</label><input id="cfgFolhaRedBase" type="number" min="0" step="0.01" /></div>
+        <div><label for="cfgFolhaRedFator">Fator da redução</label><input id="cfgFolhaRedFator" type="number" min="0" max="1" step="0.000001" /></div>
+      </div>
+      <div class="actions" style="margin-top:12px">
+        <button class="btn btn-accent" id="btnSalvarConfigFolha" type="button">Salvar configuração</button>
+        <button class="btn btn-line" id="btnRestaurarConfigFolha" type="button">Restaurar padrão 2026</button>
+      </div>
+      <p class="muted" id="folhaConfigMsg" style="margin-top:8px"></p>
     </div>
     <div class="card" style="margin-top:14px">
       <h2>Folhas geradas</h2>
+      <div class="form" style="margin-bottom:10px">
+        <div><label for="folhaCompLista">Competência</label><input id="folhaCompLista" type="month" /></div>
+        <div><label>Ver competência</label><button class="btn btn-line btn-sm" id="btnFiltrarFolha" type="button">Mostrar</button></div>
+      </div>
+      <div id="folhaTotais" class="muted" style="margin-bottom:8px"></div>
       <div class="tablewrap"><table><thead><tr><th>Competência</th><th>Funcionário</th><th class="num">Proventos</th><th class="num">INSS</th><th class="num">IRRF</th><th class="num">FGTS (empresa)</th><th class="num">Líquido</th><th>Status</th><th></th></tr></thead><tbody id="folhaBody"></tbody></table></div>
     </div>
   </div>
@@ -1720,7 +1760,7 @@ function navegar(view){ showView(view); }
 /* v12: espelho de MODULOS_SO_ADM (permissoes.js) — módulos só do ADM.
    Quem não é administrador total nunca os recebe, nem por perfil
    personalizado nem pela matriz do papel/nível. */
-const MODULOS_SO_ADM_FRONT=['gerente','controle-matriz','matriz','gestao-sap','gestao-juridico','gestao-edras','rh-folha','planejamento','folha_pagamento','bot-config','bot-celular','ia-vendas','meta-ia','site-stats','site-eventos','site-clientes','site-pedidos','auditoria','auditoria-exclusoes','suporte_tecnico','backup','admin','folha','descontos-parceiros','caixas-adm','configuracoes','acesso-remoto'];
+const MODULOS_SO_ADM_FRONT=['gerente','controle-matriz','matriz','gestao-sap','gestao-juridico','gestao-edras','planejamento','folha_pagamento','bot-config','bot-celular','ia-vendas','meta-ia','site-stats','site-eventos','site-clientes','site-pedidos','auditoria','auditoria-exclusoes','suporte_tecnico','backup','admin','descontos-parceiros','caixas-adm','configuracoes','acesso-remoto'];
 function perfilPersonalizadoDoUsuario(){
   if(!currentUser) return null; /* v6: sem sessão (uso local do arquivo) não há restrição — o dono usa tudo */
   const role=String(currentUser?.role||'').trim(),r=role.toLowerCase();
@@ -1745,7 +1785,7 @@ function perfilPersonalizadoDoUsuario(){
     vendedor:['pdv-usuario','caixa','vendas','comandas','clientes','pedidos-site','atendimento','crm_leads'],
     atendente:['pdv-usuario','caixa','clientes','ponto-usuario','consultas-usuario'],
     financeiro:['contas','tesouraria','fluxo-caixa','conciliacao','boletos','notas-fiscais','vendas'],
-    rh:['funcionarios','cargos','ponto','ferias','holerites','rescisao','documentos-rh','checklists'],
+    rh:['funcionarios','cargos','ponto','ferias','holerites','rescisao','documentos-rh','checklists','rh-folha'],
     supervisor:['caixa','vendas','comandas','clientes','produtos','fornecedores','compras','devolucoes','estoque','ponto','checklists','logistica','chamados'],
     gerente:['caixa','pdv-emergencial','configuracao-pdv','produtos','clientes','fornecedores','funcionarios','cargos','unidades','patrimonio','imoveis','fichas-tecnicas','ordens-servico','producao','vendas','comandas','pedidos-site','eventos','estoque','compras','devolucoes','contas','tesouraria','notas-fiscais','boletos','ifood','integracoes','metas','autorizacoes','ponto','ferias','holerites','rescisao','documentos-rh','logistica','checklists','chamados','protocolo-entregas','pdv','financeiro','tesouraria-bancos','notas','comandas-mesas','pedidos','clientes-crm','estoque-wms','producao-controle','frota','meeting']
   };
@@ -2106,7 +2146,28 @@ function confirmarComSenha(acao, resumo){
     const fechar = v=>{ document.getElementById('modalContainer').innerHTML=''; resolve(v); };
     const inp = document.getElementById('senhaUsuarioInput');
     document.getElementById('btnConfCancelar').onclick = ()=>fechar(null);
-    document.getElementById('btnConfOk').onclick = ()=>fechar(inp.value || null);
+    document.getElementById('btnConfOk').onclick = async ()=>{
+      const v = inp.value || null;
+      if(!v){ fechar(null); return; }
+      /* Valida a senha no servidor antes de confirmar: antes qualquer
+         senha passava aqui e o erro só aparecia depois, na gravação
+         (foi o "NÃO SALVA" do editor do site). Sem servidor ou sem o
+         endpoint, a confirmação local continua valendo. */
+      if(typeof validarSenhaServidor === 'function'){
+        const btn = document.getElementById('btnConfOk');
+        btn.disabled = true; btn.textContent = 'Verificando...';
+        const r = await validarSenhaServidor(v);
+        if(r === 'invalida'){
+          btn.disabled = false; btn.textContent = 'Confirmar';
+          let err = document.getElementById('senhaConfErro');
+          if(!err){ err = document.createElement('p'); err.id = 'senhaConfErro'; err.style.cssText = 'color:#dc2626;font-size:13px;margin:6px 0'; inp.closest('.form-group').after(err); }
+          err.textContent = 'Senha incorreta — confira a senha de login e tente novamente.';
+          inp.select(); inp.focus();
+          return;
+        }
+      }
+      fechar(v);
+    };
     inp.addEventListener('keydown', e=>{ if(e.key==='Enter') document.getElementById('btnConfOk').click(); if(e.key==='Escape') fechar(null); });
     setTimeout(()=>inp.focus(), 50);
   });
@@ -4192,8 +4253,8 @@ async function renderOrdensServico(){
   lucide.createIcons();
   const r = await apiGET('/api/ordens-servico');
   document.getElementById('osTable').innerHTML = tabelaSimples(r.ordens, [
-    {chave:'codigo',titulo:'Código',render:d=>`<span class="badge cyan">${d.codigo}</span>`},
-    {chave:'tipo',titulo:'Tipo',render:d=>`<span class="badge info">${d.tipo}</span>`},
+    {chave:'codigo',titulo:'Código',render:d=>`<span class="badge cyan">${d.codigo||'—'}</span>`},
+    {chave:'tipo',titulo:'Tipo',render:d=>`<span class="badge info">${d.tipo||'—'}</span>`},
     {chave:'ficha_nome',titulo:'Produto/Sabor'}, {chave:'quantidade',titulo:'Qtd'},
     {chave:'responsavel_nome',titulo:'Delegado',render:d=>d.responsavel_nome||'<span class="badge warn">Não delegado</span>'},
     {chave:'status',titulo:'Status',render:d=>`<span class="badge ${d.status==='concluida'?'ok':d.status==='em_andamento'?'info':'warn'}">${d.status||'pendente'}</span>`},
@@ -4202,16 +4263,20 @@ async function renderOrdensServico(){
     const a = [];
     if(d.status==='pendente') a.push(`<button class="btn btn-sm btn-primary" onclick="delegarOS(${d.id})"><i data-lucide="user-plus"></i> Delegar</button>`);
     if(d.status!=='concluida') a.push(`<button class="btn btn-sm btn-secondary" onclick="concluirOS(${d.id})"><i data-lucide="check"></i> Concluir</button>`);
+    if(d.status!=='concluida') a.push(`<button class="btn btn-sm btn-danger" onclick="excluirOS(${d.id})"><i data-lucide="trash-2"></i> Excluir</button>`);
     return a.join(' ');
   });
   lucide.createIcons();
 }
-function modalOS(){
+async function modalOS(){
+  let fichas = [];
+  try{ const r = await apiGET('/api/fichas-tecnicas'); fichas = (r && r.fichas) || []; }catch(e){}
   document.getElementById('modalContainer').innerHTML = `<div class="modal-overlay" onclick="if(event.target===this)this.remove()">
     <div class="modal"><h3><i data-lucide="clipboard-check"></i> Nova Ordem de Serviço</h3>
       <div class="form-grid">
         <div class="form-group"><label>Tipo</label><select id="osTipo"><option>producao</option><option>especial</option><option>embalagem</option><option>entrega</option></select></div>
         <div class="form-group"><label>Quantidade</label><input id="osQtd" type="number" value="1"></div>
+        <div class="form-group" style="grid-column:1/-1"><label>Produto / Sabor (ficha técnica)</label><select id="osFicha"><option value="">— Sem ficha (só tipo e quantidade) —</option>${fichas.map(f=>`<option value="${f.id}">${f.nome_sabor||f.nome||('Ficha '+f.id)}</option>`).join('')}</select></div>
         <div class="form-group" style="grid-column:1/-1"><label>Pedido Especial (sabores/dicas do cliente)</label><textarea id="osEspecial" rows="2"></textarea></div>
       </div>
       <div class="form-actions"><button class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Cancelar</button>
@@ -4219,10 +4284,11 @@ function modalOS(){
   lucide.createIcons();
 }
 async function salvarOS(){
-  const r = await apiPOST('/api/ordens-servico/criar', {...userPayload(), tipo:document.getElementById('osTipo').value, quantidade:document.getElementById('osQtd').value, pedido_especial:{observacao:document.getElementById('osEspecial').value}});
+  const r = await apiPOST('/api/ordens-servico/criar', {...userPayload(), tipo:document.getElementById('osTipo').value, quantidade:document.getElementById('osQtd').value, ficha_tecnica_id:document.getElementById('osFicha').value||null, pedido_especial:{observacao:document.getElementById('osEspecial').value}});
   if(r.sucesso){ toast('OS '+r.codigo+' criada!'); fecharModalSeguro(); renderOrdensServico(); }
   else toast(r.erro||'Erro','error');
 }
+async function excluirOS(id){ if(!confirm('Excluir esta OS?')) return; const r = await apiPOST('/api/ordens-servico/excluir', {...userPayload(), os_id:id}); if(r.sucesso){ toast('OS excluída.'); renderOrdensServico(); } else toast(r.erro||'Erro','error'); }
 async function delegarOS(id){ const f = prompt('ID do funcionário:', '1'); if(!f) return; const r = await apiPOST('/api/ordens-servico/delegar', {...userPayload(), os_id:id, responsavel_id:f}); if(r.sucesso){ toast('Delegada!'); renderOrdensServico(); } else toast(r.erro||'Erro','error'); }
 async function concluirOS(id){ const t = prompt('Tempo real gasto (min):', '60'); const r = await apiPOST('/api/ordens-servico/concluir', {...userPayload(), os_id:id, tempo_gasto_real_min:t}); if(r.sucesso){ toast('Concluída!'); renderOrdensServico(); } else toast(r.erro||'Erro','error'); }
 // ===== VENDAS =====
@@ -4486,7 +4552,7 @@ async function renderConfiguracoes(){
           <div class="form-group"><label>Matrícula *</label><input id="cfgAdmMatricula" value="${escaparHtmlIntegracao(a.matricula||'')}"></div>
           <div class="form-group"><label>Cargo</label><select id="cfgAdmCargo">${listaCargos.map(n=>`<option ${String(a.cargo||'')===n?'selected':''}>${escaparHtmlIntegracao(n)}</option>`).join('') || `<option>${escaparHtmlIntegracao(a.cargo||'Administrador')}</option>`}</select></div>
           <div class="form-group"><label>E-mail</label><input id="cfgAdmEmail" type="email" value="${escaparHtmlIntegracao(a.email||'')}" placeholder="adm@assados.com.br"></div>
-          <div class="form-group"><label>Telefone</label><input id="cfgAdmTelefone" value="${escaparHtmlIntegracao(a.telefone||'')}" placeholder="(41) 99999-9999"></div>
+          <div class="form-group"><label>Telefone</label><input id="cfgAdmTelefone" value="${escaparHtmlIntegracao(a.telefone||'')}" placeholder="Ex.: (41) 99999-9999"></div>
           <div class="form-group"><label>Unidade</label><select id="cfgAdmUnidade">${listaUnidades}</select></div>
           <div class="form-group"><label>Perfil</label><input value="admin · nível 6" disabled></div>
         </div>
@@ -4510,8 +4576,9 @@ async function renderConfiguracoes(){
       </div>
       <div class="card" id="cfgAjudaBox"><div class="card-title"><i data-lucide="life-buoy"></i> Ajuda e suporte remoto</div>
         <p class="card-sub" style="margin:8px 0">Telefone do administrador e acesso remoto para o suporte.</p>
-        <p style="font-size:14px">Telefone do ADM: <b>${escaparHtmlIntegracao(a.telefone||'não cadastrado')}</b> ${a.telefone?`<a class="btn btn-sm btn-secondary" href="tel:${escaparHtmlIntegracao(String(a.telefone).replace(/[^0-9+]/g,''))}"><i data-lucide="phone"></i> Ligar</a>`:''}</p>
+        <p style="font-size:14px">Telefone do ADM: <b>${escaparHtmlIntegracao(a.telefone||'não cadastrado — preencha o Telefone acima e clique em Salvar dados do ADM')}</b> ${a.telefone?`<a class="btn btn-sm btn-secondary" href="tel:${escaparHtmlIntegracao(String(a.telefone).replace(/[^0-9+]/g,''))}"><i data-lucide="phone"></i> Ligar</a>`:''}</p>
         <p style="font-size:13px;color:var(--muted)">Acesso remoto: ${remoto?`<b>configurado</b> <span style="word-break:break-all">${escaparHtmlIntegracao(remoto)}</span>`:'<b>não configurado</b> — o ERP não tem acesso remoto embutido; a sessão usa uma ferramenta externa (AnyDesk, TeamViewer ou similar).'}</p>
+        ${cfg.aviso_config?`<p style="font-size:13px;color:var(--danger)">${escaparHtmlIntegracao(cfg.aviso_config)}</p>`:''}
         <div class="form-actions">
           <button class="btn btn-primary" onclick="abrirAcessoRemoto()"><i data-lucide="monitor-up"></i> ${remoto?'Abrir acesso remoto':'Configurar acesso remoto'}</button>
           ${remoto?`<button class="btn btn-secondary" onclick="copiarAcessoRemoto()">Copiar link/ID</button>`:''}
@@ -4903,24 +4970,46 @@ async function renderPonto(){
     }
   }catch(e){}
 }
-/* v11: bater ponto lendo o QR do crachá (tela Ponto Eletrônico). */
+/* v11: bater ponto lendo o QR do crachá (tela Ponto Eletrônico) — registra
+   no SERVIDOR (antes só gravava no banco local do navegador e o QR
+   "não reconhecido" não dizia por quê). 1ª leitura do dia = entrada,
+   2ª leitura = saída. */
 async function baterPontoQRForm(){
-  var L = window.__assadosLocal; if(!L){ toast('Banco local indisponível.','error'); return; }
   var inp = document.getElementById('pontoQrInput');
   var txt = (inp && inp.value || '').trim();
   if(!txt){ toast('Cole o conteúdo do QR do crachá ou digite a matrícula.','error'); return; }
-  var r = L.baterPontoQR(txt);
   var msg = document.getElementById('pontoQrMsg');
-  if(msg) msg.innerHTML = r.ok ? '<div class="alert-item" style="color:var(--ok)"><b>'+r.funcionario.nome+'</b> — '+r.acao+' registrada às '+r.hora+'.</div>' : '<div class="alert-item critico">QR não reconhecido.</div>';
-  if(inp) inp.value = '';
-  if(r.ok) renderPonto();
+  var matricula = txt;
+  try{ var d = JSON.parse(txt); if(d && d.matricula) matricula = String(d.matricula); }catch(e){}
+  matricula = String(matricula||'').trim();
+  try{
+    const funcs = await apiGET('/api/funcionarios');
+    const lista = (funcs && funcs.funcionarios) || [];
+    const f = lista.find(function(x){ return String(x.matricula||'').trim().toLowerCase() === matricula.toLowerCase(); });
+    if(!f){ if(msg) msg.innerHTML = '<div class="alert-item critico">Matrícula não encontrada no servidor: '+matricula+'</div>'; toast('Funcionário não encontrado no servidor.','error'); return; }
+    const agora = new Date();
+    const dataLocal = agora.getFullYear()+'-'+String(agora.getMonth()+1).padStart(2,'0')+'-'+String(agora.getDate()).padStart(2,'0');
+    const hora = agora.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+    const lp = await apiGET('/api/rh/ponto');
+    const regHoje = ((lp && lp.ponto)||[]).find(function(p){ return Number(p.funcionario_id)===Number(f.id) && String(p.data_registro||'').slice(0,10)===dataLocal; });
+    if(regHoje && regHoje.entrada && regHoje.saida){ if(msg) msg.innerHTML = '<div class="alert-item">Ponto de hoje já completo ('+regHoje.entrada+' – '+regHoje.saida+').</div>'; return; }
+    const corpo = {funcionario_matricula: f.matricula, data: dataLocal};
+    let acao = '';
+    if(!regHoje || !regHoje.entrada){ corpo.entrada = hora; acao = 'entrada'; }
+    else { corpo.saida = hora; acao = 'saída'; }
+    const r = await apiPOST('/api/rh/ponto/registrar', {...userPayload(), ...corpo});
+    if(!r.sucesso){ if(msg) msg.innerHTML = '<div class="alert-item critico">'+(r.erro||'Erro ao registrar o ponto.')+'</div>'; toast(r.erro||'Erro ao registrar o ponto.','error'); return; }
+    if(msg) msg.innerHTML = '<div class="alert-item" style="color:var(--ok)"><b>'+f.nome+'</b> — '+acao+' registrada às '+hora+' (servidor).</div>';
+    if(inp) inp.value = '';
+    renderPonto();
+  }catch(e){ if(msg) msg.innerHTML = '<div class="alert-item critico">Falha ao falar com o servidor.</div>'; }
 }
 function modalPonto(){
   document.getElementById('modalContainer').innerHTML = `<div class="modal-overlay" onclick="if(event.target===this)this.remove()">
     <div class="modal"><h3><i data-lucide="clock"></i> Registrar Ponto</h3>
       <div class="form-grid">
         <div class="form-group"><label>Funcionário (matrícula)</label><input id="ptMat" value="${currentUser?.matricula||''}"></div>
-        <div class="form-group"><label>Data</label><input id="ptData" type="date" value="${new Date().toISOString().slice(0,10)}"></div>
+        <div class="form-group"><label>Data</label><input id="ptData" type="date" value="${new Date(Date.now() - new Date().getTimezoneOffset()*60000).toISOString().slice(0,10)}"></div>
         <div class="form-group"><label>Entrada</label><input id="ptEnt" type="time" value="08:00"></div>
         <div class="form-group"><label>Saída Almoço</label><input id="ptSaiAlm" type="time"></div>
         <div class="form-group"><label>Retorno Almoço</label><input id="ptRetAlm" type="time"></div>
@@ -5084,7 +5173,7 @@ async function renderLogistica(){
       <div class="tab" onclick="tabLogistica('frota',this)">Frota / Entregadores</div>
     </div>
     <div id="abaEntregas">
-      <div class="card"><button class="btn btn-primary" onclick="modalLogistica()"><i data-lucide="plus"></i> Nova Entrega</button></div>
+      <div class="card" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-primary" onclick="modalLogistica()"><i data-lucide="plus"></i> Nova Entrega</button><button class="btn btn-secondary" onclick="baixarXmlTransporte()"><i data-lucide="download"></i> Exportar XML (transportes + entregas)</button></div>
       <div class="card" id="logTable"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>
     </div>
     <div id="abaFrota" class="hidden">
@@ -5097,7 +5186,13 @@ async function renderLogistica(){
     {chave:'tipo',titulo:'Tipo'}, {chave:'produto_nome',titulo:'Produto/Pedido'}, {chave:'qty',titulo:'Qtd'},
     {chave:'destino',titulo:'Destino'}, {chave:'motorista',titulo:'Entregador'}, {chave:'placa',titulo:'Placa'},
     {chave:'status',titulo:'Status',render:d=>`<span class="badge ${d.status==='CONCLUIDO'?'ok':'warn'}">${d.status||'-'}</span>`}
-  ], d=>d.status!=='CONCLUIDO'?`<button class="btn btn-sm btn-primary" onclick="concluirLog(${d.id})"><i data-lucide="check"></i> Concluir</button>`:'');
+  ], d=>{
+    const a = [];
+    if(d.status!=='CONCLUIDO') a.push(`<button class="btn btn-sm btn-primary" onclick="concluirLog(${d.id})"><i data-lucide="check"></i> Concluir</button>`);
+    if(!d.motorista || d.motorista==='A definir') a.push(`<button class="btn btn-sm btn-secondary" onclick="modalAtribuirLog(${d.id})"><i data-lucide="user-plus"></i> Atribuir</button>`);
+    a.push(`<button class="btn btn-sm btn-danger" onclick="excluirLog(${d.id})"><i data-lucide="trash-2"></i> Excluir</button>`);
+    return a.join(' ');
+  });
   const f = await apiGET('/api/frota');
   document.getElementById('frotaTable').innerHTML = tabelaSimples(f.frota, [
     {chave:'entregador_nome',titulo:'Entregador'}, {chave:'veiculo_modelo',titulo:'Veículo'},
@@ -5126,8 +5221,34 @@ function modalLogistica(){
       <button class="btn btn-primary" onclick="salvarLogistica()"><i data-lucide="save"></i> Criar</button></div></div></div>`;
   lucide.createIcons();
 }
-async function salvarLogistica(){ const r = await apiPOST('/api/logistica/criar', {...userPayload(), produto_nome:document.getElementById('lgProd').value, qty:document.getElementById('lgQty').value, destino:document.getElementById('lgDest').value, motorista:document.getElementById('lgMot').value, placa:document.getElementById('lgPlaca').value}); if(r.sucesso){ toast('Entrega criada!'); fecharModalSeguro(); renderLogistica(); } else toast(r.erro||'Erro','error'); }
+async function salvarLogistica(){
+  const prod=document.getElementById('lgProd').value.trim(), dest=document.getElementById('lgDest').value.trim(), mot=document.getElementById('lgMot').value.trim();
+  if(!prod||!dest||!mot){ toast('Informe o pedido/produto, o destino e o entregador.','error'); return; }
+  const r = await apiPOST('/api/logistica/criar', {...userPayload(), produto_nome:prod, qty:document.getElementById('lgQty').value, destino:dest, motorista:mot, placa:document.getElementById('lgPlaca').value}); if(r.sucesso){ toast('Entrega criada!'); fecharModalSeguro(); renderLogistica(); } else toast(r.erro||'Erro','error'); }
 async function concluirLog(id){ const r = await apiPOST('/api/logistica/concluir', {...userPayload(), logistica_id:id}); if(r.sucesso){ toast('Concluída!'); renderLogistica(); } else toast(r.erro||'Erro','error'); }
+async function excluirLog(id){ if(!confirm('Excluir esta entrega?')) return; const r = await apiPOST('/api/logistica/excluir', {...userPayload(), logistica_id:id}); if(r.sucesso){ toast('Entrega excluída.'); renderLogistica(); } else toast(r.erro||'Erro','error'); }
+async function modalAtribuirLog(id){
+  const f = await apiGET('/api/frota');
+  const lista = (f && f.frota) || [];
+  document.getElementById('modalContainer').innerHTML = `<div class="modal-overlay" onclick="if(event.target===this)this.remove()"><div class="modal"><h3><i data-lucide="user-plus"></i> Atribuir entregador</h3>
+    <div class="form-grid"><div class="form-group" style="grid-column:1/-1"><label>Entregador / veículo</label><select id="atribFrota">${lista.map(function(x){ return '<option value="'+x.id+'">'+esc(x.entregador_nome||('Entregador '+x.entregador_id))+' — '+esc((x.veiculo_modelo||x.modelo||'')+' '+(x.veiculo_placa||x.placa||''))+'</option>'; }).join('') || '<option value="">Nenhum entregador cadastrado</option>'}</select></div></div>
+    <div class="form-actions"><button class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Cancelar</button>
+    <button class="btn btn-primary" onclick="atribuirLog(${id})">Atribuir</button></div></div></div>`;
+  lucide.createIcons();
+}
+async function atribuirLog(id){ const frotaId = document.getElementById('atribFrota').value; if(!frotaId){ toast('Cadastre um entregador na aba Frota primeiro.','error'); return; } const r = await apiPOST('/api/logistica/atribuir', {...userPayload(), logistica_id:id, frota_id:frotaId}); if(r.sucesso){ toast('Entregador atribuído!'); fecharModalSeguro(); renderLogistica(); } else toast(r.erro||'Erro','error'); }
+async function baixarXmlTransporte(){
+  try{
+    const base = (typeof baseServidor === 'function' ? baseServidor() : '') || (typeof apiBaseEfetivo === 'function' ? apiBaseEfetivo() : '');
+    if(!base){ toast('Servidor fora do ar.','error'); return; }
+    const headers = {}; try{ if(typeof currentSessionToken !== 'undefined' && currentSessionToken) headers.Authorization = 'Bearer ' + currentSessionToken; }catch(e){}
+    const r = await fetch(base + '/api/transporte/relatorio/xml', {headers});
+    if(!r.ok){ toast('Falha ao gerar o XML.','error'); return; }
+    const blob = await r.blob();
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'transportes-' + new Date().toISOString().slice(0,10) + '.xml'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href), 5000);
+    toast('XML baixado.');
+  }catch(e){ toast('Falha ao baixar o XML.','error'); }
+}
 function modalFrota(){
   document.getElementById('modalContainer').innerHTML = `<div class="modal-overlay" onclick="if(event.target===this)this.remove()">
     <div class="modal"><h3><i data-lucide="car"></i> Cadastrar Frota/Entregador</h3>
@@ -5813,7 +5934,9 @@ function modalAbrirChamado(){
   lucide.createIcons();
 }
 async function salvarChamado(){
-  const r = await apiPOST('/api/chamados/abrir', {...userPayload(), titulo:document.getElementById('chTitulo').value, motivo:document.getElementById('chMotivo').value, prioridade:document.getElementById('chPrioridade').value, aberto_por_id: userPayload().funcionario_id||1});
+  const titulo=document.getElementById('chTitulo').value.trim(), motivo=document.getElementById('chMotivo').value.trim();
+  if(!titulo||!motivo){ toast('Informe o título e o motivo do chamado.','error'); return; }
+  const r = await apiPOST('/api/chamados/abrir', {...userPayload(), titulo, motivo, prioridade:document.getElementById('chPrioridade').value, aberto_por_id: userPayload().funcionario_id||1});
   if(r.sucesso){ toast('Chamado '+r.protocolo+' aberto!'); fecharModalSeguro(); renderChamados(); }
   else toast(r.erro||'Erro','error');
 }
@@ -5890,7 +6013,7 @@ async function renderProtocoloEntregas(){
           <div><b>${x.protocolo}</b> — ${x.destinatario||x.cliente||'Entrega'} <span class="badge ${x.status==='entregue'?'ok':'warn'}">${x.status}</span></div>
           <div style="font-size:12px;color:var(--muted)">${(x.criado_em||'').slice(0,16)}</div>
         </div>
-        <p style="font-size:13px;color:var(--muted);margin:6px 0"><b>Entregador:</b> ${x.entregador_nome||'—'} | <b>Itens:</b> ${x.itens||'—'} | <b>Valor:</b> ${fmt(x.valor||0)}</p>
+        <p style="font-size:13px;color:var(--muted);margin:6px 0"><b>Entregador:</b> ${x.entregador_nome||x.entregador||'—'} | <b>Itens:</b> ${x.itens||'—'} | <b>Valor:</b> ${fmt(x.valor||0)}</p>
         ${x.status!=='entregue'?`<button class="btn btn-sm btn-primary" onclick="confirmarEntrega('${x.protocolo}')" style="margin-top:6px"><i data-lucide="check"></i> Confirmar Entrega</button>`:`<p style="font-size:12px;color:#16a34a;margin-top:6px">✓ Entregue em ${(x.entregue_em||'').slice(0,16)} — Assinatura: ${x.assinatura_recebedor||'confirmado'}</p>`}
       </div>`).join('') || '<div class="empty-state"><i data-lucide="inbox"></i><p>Nenhum protocolo registrado.</p></div>';
     lucide.createIcons();
@@ -5909,7 +6032,10 @@ function modalProtocolo(){
   lucide.createIcons();
 }
 async function salvarProtocolo(){
-  const r = await apiPOST('/api/protocolo-entregas/criar', {...userPayload(), destinatario:document.getElementById('ptDest').value, entregador:document.getElementById('ptEntreg').value, itens:document.getElementById('ptItens').value, valor:Number(document.getElementById('ptValor').value||0)});
+  const dest=document.getElementById('ptDest').value.trim(), ent=document.getElementById('ptEntreg').value.trim(), itens=document.getElementById('ptItens').value.trim(), valor=Number(document.getElementById('ptValor').value||0);
+  if(!dest||!ent||!itens){ toast('Informe o destinatário, o entregador e os itens.','error'); return; }
+  if(!(valor>0)){ toast('Informe o valor da entrega (maior que zero).','error'); return; }
+  const r = await apiPOST('/api/protocolo-entregas/criar', {...userPayload(), destinatario:dest, entregador:ent, itens, valor});
   if(r.sucesso){ toast('Protocolo '+r.protocolo+' gerado!'); fecharModalSeguro(); renderProtocoloEntregas(); } else toast(r.erro||'Erro','error');
 }
 async function confirmarEntrega(proto){
@@ -7419,19 +7545,19 @@ async function renderEditorSite(){
   Object.entries(fields).forEach(([id,key])=>{const el=document.getElementById(id);if(el)el.value=String(siteConfigDraft[key]??'')});lucide.createIcons();
 }
 async function salvarEditorSite(){
-  const senha=await confirmarComSenha('Salvar o site da loja','As alterações serão exibidas aos clientes.');if(!senha)return;
+  const senha=await confirmarComSenha('Salvar o site da loja','As alterações serão exibidas aos clientes.');if(!senha){ document.getElementById('siteSaveMsg').textContent='Salvamento cancelado — digite a senha para salvar.'; return; }
   const fields={nomeLoja:'siteNome',titulo:'siteTitulo',descricao:'siteDescricao',corPrincipal:'siteCor',corFundo:'siteFundo',animacao:'siteAnimacao',promocaoAtiva:'sitePromoAtiva',promocaoTitulo:'sitePromoTitulo',promocaoTexto:'sitePromoTexto',cupomAtivo:'siteCupomAtivo',cupomCodigo:'siteCupomCodigo',cupomDesconto:'siteCupomDesconto',taxaEntrega:'siteTaxaEntrega',instagram:'siteInstagram',facebook:'siteFacebook',whatsapp:'siteWhatsapp'};
   Object.entries(fields).forEach(([key,id])=>siteConfigDraft[key]=document.getElementById(id).value);
   siteConfigDraft.promocaoAtiva=siteConfigDraft.promocaoAtiva==='true';siteConfigDraft.cupomAtivo=siteConfigDraft.cupomAtivo==='true';
   console.log('Salvando no banco /api/site/config', siteConfigDraft);
   const r=await apiPOST('/api/site/config',{...userPayload(),senha_usuario:senha,config:siteConfigDraft});
   console.log('Resposta save', r);
-  document.getElementById('siteSaveMsg').textContent=r.sucesso?'Site atualizado no banco! Abrindo loja...':(r.erro||'Falha ao salvar.');
-  if(r.sucesso){
-    siteConfigDraft=r.config;
-    // Força refresh do site sem cache
-    setTimeout(()=>{ window.open('/site.html?_='+Date.now(), '_blank'); }, 800);
-  }
+  if(!r.sucesso){ document.getElementById('siteSaveMsg').textContent=(r.erro||'Falha ao salvar.')+' — confira a senha de login do ADM e tente novamente.'; return; }
+  // Confirma que o servidor persistiu: lê a configuração de volta.
+  const conf=await apiGET('/api/site/config');
+  siteConfigDraft=(conf&&conf.config)||r.config;
+  document.getElementById('siteSaveMsg').textContent='Site salvo no servidor ✓';
+  setTimeout(()=>{ window.open('/site.html?_='+Date.now(), '_blank'); }, 800);
 }
 
 // ===== Atendimento WhatsApp =====
@@ -7664,19 +7790,72 @@ function renderCaixa(){
       +'<tr><td>Fundo de troco</td><td class="num">'+fmt(c.fundo)+'</td></tr>'
       +'<tr><td>Vendas concluídas</td><td class="num">'+fmt(vendasCaixa())+'</td></tr>'
       +'<tr><td>Sangrias</td><td class="num">− '+fmt(c.sangrias)+'</td></tr>'
+      +(c.saldoServidor!=null?'<tr><td>Saldo no servidor</td><td class="num">'+fmt(c.saldoServidor)+'</td></tr>':'')
       +'<tr><td><strong>Esperado em caixa</strong></td><td class="num"><strong>'+fmt(esperado)+'</strong></td></tr></tbody></table></div>';
   } else $("caixaResumo").innerHTML = "";
   $("topMeta").textContent = "Caixa "+(c.aberto?"aberto":"fechado")+" · Modo de gestão: "+(state.modo||"não definido");
 }
-$("btnCaixa").addEventListener("click", function(){
-  if(!state.caixa.aberto){ state.caixa.aberto=true; state.caixa.fundo=+$("cxFundo").value||0; state.caixa.sangrias=0; state.caixa.abertura=new Date().toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}); toast("Caixa aberto com fundo de "+fmt(state.caixa.fundo)+"."); }
-  else { var esp = state.caixa.fundo + vendasCaixa() - state.caixa.sangrias; state.caixa.aberto=false; toast("Caixa fechado. Esperado em caixa: "+fmt(esp)+" (fundo + vendas − sangrias)."); }
-  renderAll();
+/* O botão "Fechar caixa e conferir" só virava o estado no navegador e
+   nunca chamava o servidor — por isso fechar o caixa não creditava a
+   tesouraria. Agora abrir/fechar/sangria passam pelo servidor. */
+async function sincronizarCaixaLocal(){
+  try{
+    if(!servidorLigado()) return false;
+    const st = await apiGET('/api/caixa/status-online');
+    const cx = (st.caixas_abertos||[])[0];
+    if(cx){ state.caixa.aberto = true; state.caixa.fundo = Number(cx.saldo_inicial||0); state.caixa.saldoServidor = Number(st.saldo_atual||0); state.caixa.abertura = (cx.aberta_em||'').slice(11,16) || new Date().toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}); }
+    else { state.caixa.aberto = false; state.caixa.saldoServidor = null; }
+    renderAll();
+    return true;
+  }catch(e){ return false; }
+}
+$("btnCaixa").addEventListener("click", async function(){
+  if(!servidorLigado()){
+    if(!state.caixa.aberto){ state.caixa.aberto=true; state.caixa.fundo=+$("cxFundo").value||0; state.caixa.sangrias=0; state.caixa.abertura=new Date().toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}); toast("Caixa aberto com fundo de "+fmt(state.caixa.fundo)+" (só local — servidor fora do ar)."); }
+    else { var esp0 = state.caixa.fundo + vendasCaixa() - state.caixa.sangrias; state.caixa.aberto=false; toast("Caixa fechado. Esperado em caixa: "+fmt(esp0)+" (fundo + vendas − sangrias)."); }
+    renderAll(); return;
+  }
+  if(!state.caixa.aberto){
+    const tes = await apiGET('/api/tesouraria/status');
+    if(!tes.erro && !tes.tesouraria_aberta){ toast('Tesouraria fechada! Abra a tesouraria primeiro.','error'); showView('tesouraria'); return; }
+    const fundo = +$("cxFundo").value||0;
+    const senha = await confirmarComSenha('Abrir caixa', 'Fundo inicial: '+fmt(fundo));
+    if(!senha){ toast('Abertura não confirmada','error'); return; }
+    const r = await apiPOST('/api/caixa/abrir', {...userPayload(), senha_usuario:senha, fundo_inicial:fundo});
+    if(!r.sucesso){ toast(r.erro||'Erro ao abrir o caixa','error'); return; }
+    await sincronizarCaixaLocal();
+    toast('Caixa aberto com fundo de '+fmt(fundo)+'.');
+  } else {
+    const st = await apiGET('/api/caixa/status-online');
+    const cid = (st.caixas_abertos||[])[0] && (st.caixas_abertos||[])[0].id;
+    const senha = await confirmarComSenha('Fechar caixa', 'Fechamento com saldo de '+fmt(st.saldo_atual));
+    if(!senha){ toast('Fechamento não confirmado','error'); return; }
+    const r = await apiPOST('/api/caixa/fechar', {...userPayload(), senha_usuario:senha, caixa_id:cid, valor_fechamento:st.saldo_atual});
+    if(!r.sucesso){ toast(r.erro||'Erro ao fechar o caixa','error'); return; }
+    state.caixa.aberto = false; state.caixa.saldoServidor = null;
+    renderAll();
+    toast('Caixa fechado! Crédito na tesouraria '+fmt(r.valor_fechamento!=null?r.valor_fechamento:st.saldo_atual)+'.');
+    showView('tesouraria');
+  }
 });
-$("btnSangria").addEventListener("click", function(){
-  if(!state.caixa.aberto){ toast("Abra o caixa antes de registrar sangria."); return; }
+$("btnSangria").addEventListener("click", async function(){
   var v = +$("cxSangria").value||0; if(!(v>0)){ toast("Informe o valor da sangria."); return; }
-  state.caixa.sangrias += v; $("cxSangria").value=0; renderAll(); toast("Sangria registrada: "+fmt(v)+".");
+  if(!servidorLigado()){
+    if(!state.caixa.aberto){ toast("Abra o caixa antes de registrar sangria."); return; }
+    state.caixa.sangrias += v; $("cxSangria").value=0; renderAll(); toast("Sangria registrada: "+fmt(v)+" (só local — servidor fora do ar)."); return;
+  }
+  const st = await apiGET('/api/caixa/status-online');
+  const cid = (st.caixas_abertos||[])[0] && (st.caixas_abertos||[])[0].id;
+  if(!cid){ toast('Nenhum caixa aberto no servidor.','error'); return; }
+  const ok = await pedirSenhaAdm('Sangria de caixa', '<div class="form-group"><label>Motivo</label><input id="motivoEstorno" placeholder="Motivo da sangria"></div>');
+  if(!ok || !ok.senha){ toast('Operação cancelada','error'); return; }
+  const senha = await confirmarComSenha('Sangria de caixa', 'Sangria de '+fmt(v));
+  if(!senha){ toast('Sangria não confirmada','error'); return; }
+  const r = await apiPOST('/api/caixa/movimento', {...userPayload(), senha_usuario:senha, caixa_id:cid, tipo:'SANGRIA', valor:v, descricao:(ok.motivo||'Sangria')});
+  if(!r.sucesso && !r.autorizacao_pendente){ toast(r.erro||'Erro ao registrar sangria','error'); return; }
+  $("cxSangria").value=0;
+  await sincronizarCaixaLocal();
+  toast(r.autorizacao_pendente ? 'Sangria enviada para autorização.' : 'Sangria registrada: '+fmt(v)+'.');
 });
 
 /* ============ PDV ============ */
@@ -8044,8 +8223,187 @@ function gerarFolha(f){
   var folha = Object.assign({id:seq.folha++, funcId:f.id, nome:f.nome, comp:comp, paga:false}, c);
   state.folhas.push(folha); return folha;
 }
-$("btnGerarUm").addEventListener("click", function(){ var f=funcAtual(); if(!f){ toast("Cadastre um funcionário primeiro."); return; } gerarFolha(f); renderAll(); toast("Folha de "+f.nome+" gerada para "+($("folhaComp").value||monthISO())+"."); });
-$("btnGerarTodos").addEventListener("click", function(){ if(!state.funcionarios.length){ toast("Nenhum funcionário cadastrado."); return; } state.funcionarios.forEach(gerarFolha); renderAll(); toast("Folha gerada para todos os "+state.funcionarios.length+" funcionários."); });
+/* ---- Folha de pagamento no SERVIDOR (RH) ----
+   A emissão, a consulta e a configuração da folha vão ao servidor
+   (/api/folha e /api/folha/config) e ficam gravadas nas tabelas
+   folha_pagamento e folha_config. O cálculo usa o cadastro do servidor
+   (salário, dependentes, VT/VA/saúde, jornada) e os parâmetros da
+   configuração da folha. A prévia ao vivo e o gerarFolha() local
+   continuam só como rascunho na tela — a folha oficial é a do servidor. */
+window._folhasServidor = window._folhasServidor || [];
+window._folhaSrvComp = window._folhaSrvComp || '';
+window._folhaSrvTentativaEm = window._folhaSrvTentativaEm || 0;
+window._folhaTotais = window._folhaTotais || null;
+window._folhaConfigCarregada = window._folhaConfigCarregada || false;
+window._folhaConfigBotoesLigados = window._folhaConfigBotoesLigados || false;
+
+var FOLHA_CONFIG_PADRAO = {
+  inss_faixas: [[1621.00, 0.075], [2902.84, 0.09], [4354.27, 0.12], [8475.55, 0.14]],
+  inss_teto: 8475.55,
+  irrf_faixas: [[2428.80, 0.075, 182.16], [2826.65, 0.15, 394.16], [3751.05, 0.225, 675.49], [4664.68, 0.275, 908.73]],
+  irrf_deducao_dependente: 189.59,
+  irrf_reducao_ate_5000: 312.89,
+  irrf_reducao_base: 978.62,
+  irrf_reducao_fator: 0.133145,
+  vt_percentual: 0.06,
+  extra_multiplicador: 1.5,
+  divisor_horas: 220,
+  divisor_faltas: 30,
+  fgts_percentual: 0.08
+};
+
+async function carregarFolhasServidor(forcar){
+  var comp = ($("folhaCompLista") && $("folhaCompLista").value) || ($("folhaComp") && $("folhaComp").value) || monthISO();
+  if(!forcar && window._folhaSrvComp === comp) return;
+  if(!forcar && Date.now() - window._folhaSrvTentativaEm < 30000) return;
+  window._folhaSrvTentativaEm = Date.now();
+  var r = await apiGET('/api/folha?competencia=' + encodeURIComponent(comp));
+  if(r && r.erro){ window._folhaSrvComp = ''; if($("folhaBody")) $("folhaBody").innerHTML = '<tr><td colspan="9" class="muted">' + esc(r.erro) + '</td></tr>'; return; }
+  window._folhasServidor = (r && r.dados) || [];
+  window._folhaTotais = (r && r.totais) || null;
+  window._folhaSrvComp = comp;
+  // Espelho só-leitura para os widgets locais (dashboard "folha do mês",
+  // dica do bot, exportar CSV): só quando a competência carregada é o mês
+  // atual. A lista oficial continua sendo a do servidor.
+  if(comp === monthISO()){
+    state.folhas = window._folhasServidor.map(function(fl){
+      return { id: fl.id, funcId: +fl.funcionario_id || 0, nome: fl.nome || '', comp: fl.competencia,
+        bruto: +fl.total_proventos || 0, inss: +fl.inss || 0, irrf: +fl.irrf || 0, fgts: +fl.fgts || 0,
+        liquido: +fl.liquido_receber || 0, vtDesc: +fl.vt_desconto || 0, va: +fl.va || 0, saude: +fl.saude || 0,
+        paga: false, _srv: true };
+    });
+  }
+  renderFolhaServidorTabela();
+}
+function renderFolhaServidorTabela(){
+  var tb = $("folhaBody"); if(!tb) return;
+  var tot = window._folhaTotais;
+  var elTot = $("folhaTotais");
+  if(elTot) elTot.textContent = tot ? ('Total da competência — ' + tot.funcionarios + ' funcionário(s) · Proventos ' + fmt(tot.proventos) + ' · Descontos ' + fmt(tot.descontos) + ' · Líquido ' + fmt(tot.liquido) + ' · FGTS (empresa) ' + fmt(tot.fgts)) : '';
+  tb.innerHTML = window._folhasServidor.map(function(fl){
+    return "<tr><td>"+esc(fl.competencia)+"</td><td>"+esc(fl.nome||'')+(fl.cargo?' <span class="muted">· '+esc(fl.cargo)+'</span>':'')+"</td><td class=\"num\">"+fmt(fl.total_proventos)+"</td><td class=\"num\">"+fmt(fl.inss)+"</td><td class=\"num\">"+fmt(fl.irrf)+"</td><td class=\"num\">"+fmt(fl.fgts)+"</td><td class=\"num\"><strong>"+fmt(fl.liquido_receber)+"</strong></td><td>"+(fl.status==='conferida'?'<span class="pill g">Conferida</span>':'<span class="pill a">Gerada</span>')+"</td><td style=\"white-space:nowrap\">"
+      +'<button type="button" class="btn btn-line btn-sm" data-holeritesrv="'+fl.id+'">Holerite</button> '
+      +(fl.status==='conferida'?"":'<button type="button" class="btn btn-accent btn-sm" data-conferirfolha="'+fl.id+'">Conferir</button>')+"</td></tr>";
+  }).join("") || '<tr><td colspan="9" class="muted">Nenhuma folha gerada nesta competência.</td></tr>';
+  tb.querySelectorAll("[data-holeritesrv]").forEach(function(b){ b.addEventListener("click", function(){
+    var fl = window._folhasServidor.find(function(x){ return String(x.id)===String(b.dataset.holeritesrv); }); if(!fl) return;
+    var f = state.funcionarios.find(function(x){ return String(x.id)===String(fl.funcionario_id); });
+    var txt = "HOLERITE — ASSADOS NOBRE\nCompetência: "+fl.competencia+"\nFuncionário: "+(fl.nome||'')+(fl.cargo?" · "+fl.cargo:"")+"\n------------------------------\nSalário-base: "+fmt(fl.salario_base)+"\nFaltas ("+(fl.faltas_dias||0)+" dia(s)): − "+fmt(fl.falta_desc)+"\nHoras extras ("+(fl.horas_extras_qtd||0)+" h): + "+fmt(fl.extra_valor||fl.horas_extras)+"\nAdicional noturno: + "+fmt(fl.adicional_noturno)+"\nProventos: "+fmt(fl.total_proventos)+"\nINSS: − "+fmt(fl.inss)+"\nIRRF: − "+fmt(fl.irrf)+"\nVT: − "+fmt(fl.vt_desconto)+"\nVale-alimentação: − "+fmt(fl.va)+"\nPlano de saúde: − "+fmt(fl.saude)+(f&&f.pis?"\nPIS: "+f.pis:"")+(f&&f.titulo?"\nTítulo de eleitor: "+f.titulo:"")+"\nFGTS (empresa): "+fmt(fl.fgts)+"\nLÍQUIDO A RECEBER: "+fmt(fl.liquido_receber)+"\nStatus: "+(fl.status||'gerada')+"\n";
+    dl("holerite-"+(fl.nome||'funcionario').replace(/\s+/g,"-").toLowerCase()+"-"+fl.competencia+".txt", txt);
+    toast("Holerite de "+(fl.nome||'')+" baixado.");
+  });});
+  tb.querySelectorAll("[data-conferirfolha]").forEach(function(b){ b.addEventListener("click", async function(){
+    var r = await apiPUT('/api/folha/' + encodeURIComponent(b.dataset.conferirfolha) + '/conferir', {});
+    if(r && r.erro){ toast(r.erro, 'error'); return; }
+    toast('Folha conferida.');
+    carregarFolhasServidor(true);
+  });});
+}
+async function emitirFolhaServidor(soUm){
+  var comp = ($("folhaComp") && $("folhaComp").value) || monthISO();
+  var lista = [];
+  if(soUm){
+    var f = funcAtual(); if(!f){ toast("Cadastre um funcionário primeiro."); return; }
+    lista.push({ id: f.id, faltas: +($("folhaFaltas").value || 0), extras: +($("folhaExtras").value || 0) });
+  } else {
+    if(!state.funcionarios.length){ toast("Nenhum funcionário cadastrado."); return; }
+    lista = state.funcionarios.filter(function(x){ return String(x.status||'').toUpperCase() !== 'INATIVO'; }).map(function(x){ return { id: x.id, faltas: +(x.faltas||0), extras: +(x.extras||0) }; });
+  }
+  if(!lista.length){ toast("Nenhum funcionário ativo para gerar a folha."); return; }
+  var r = await apiPOST('/api/folha/gerar', { competencia: comp, funcionarios: lista });
+  if(r && r.erro){ toast(r.erro, 'error'); return; }
+  var n = (r.geradas || []).length;
+  var pul = (r.puladas || []).length;
+  toast("Folha de " + comp + " emitida no servidor: " + n + " funcionário(s), líquido total " + fmt(r.totais ? r.totais.liquido : 0) + (pul ? " — " + pul + " pulado(s)." : "."));
+  var cl = $("folhaCompLista"); if(cl) cl.value = comp;
+  carregarFolhasServidor(true);
+}
+function preencherConfigFolha(cfg){
+  cfg = cfg || FOLHA_CONFIG_PADRAO;
+  var set = function(id, v){ var el = $(id); if(el) el.value = (v === undefined || v === null) ? '' : v; };
+  set('cfgFolhaVt', Math.round((Number(cfg.vt_percentual)||0)*100*10)/10);
+  set('cfgFolhaFgts', Math.round((Number(cfg.fgts_percentual)||0)*100*10)/10);
+  set('cfgFolhaExtraMult', cfg.extra_multiplicador);
+  set('cfgFolhaDivHoras', cfg.divisor_horas);
+  set('cfgFolhaDivFaltas', cfg.divisor_faltas);
+  set('cfgFolhaDeducaoDep', cfg.irrf_deducao_dependente);
+  set('cfgFolhaTetoInss', cfg.inss_teto);
+  set('cfgFolhaRedAte', cfg.irrf_reducao_ate_5000);
+  set('cfgFolhaRedBase', cfg.irrf_reducao_base);
+  set('cfgFolhaRedFator', cfg.irrf_reducao_fator);
+  renderTabelaFaixas('cfgInssBody', (cfg.inss_faixas||[]), 2);
+  renderTabelaFaixas('cfgIrrfBody', (cfg.irrf_faixas||[]), 3);
+}
+function renderTabelaFaixas(bodyId, faixas, nCol){
+  var tb = $(bodyId); if(!tb) return;
+  tb.innerHTML = faixas.map(function(fx, i){
+    var lim = fx[0], aliq = Math.round((Number(fx[1])||0)*100*100)/100, ded = nCol === 3 ? (Number(fx[2])||0) : null;
+    return '<tr><td><input type="number" min="0" step="0.01" value="'+lim+'" data-fx-lim="'+i+'" style="width:120px" /></td>'
+      +'<td><input type="number" min="0" max="100" step="0.01" value="'+aliq+'" data-fx-aliq="'+i+'" style="width:90px" /></td>'
+      +(nCol === 3 ? '<td><input type="number" min="0" step="0.01" value="'+ded+'" data-fx-ded="'+i+'" style="width:110px" /></td>' : '')
+      +'<td><button type="button" class="btn btn-line btn-sm" data-fx-del="'+i+'">Remover</button></td></tr>';
+  }).join("");
+  tb.querySelectorAll("[data-fx-del]").forEach(function(b){ b.addEventListener("click", function(){
+    var linhas = lerTabelaFaixas(bodyId, nCol); linhas.splice(+b.dataset.fxDel, 1);
+    renderTabelaFaixas(bodyId, linhas, nCol);
+  });});
+}
+function lerTabelaFaixas(bodyId, nCol){
+  var tb = $(bodyId); if(!tb) return [];
+  var out = [];
+  tb.querySelectorAll("tr").forEach(function(tr){
+    var lim = tr.querySelector("[data-fx-lim]"), aliq = tr.querySelector("[data-fx-aliq]"), ded = tr.querySelector("[data-fx-ded]");
+    if(!lim || !aliq) return;
+    var fx = [Number(lim.value)||0, (Number(aliq.value)||0)/100];
+    if(nCol === 3) fx.push(Number(ded ? ded.value : 0)||0);
+    out.push(fx);
+  });
+  return out;
+}
+function lerConfigFolhaForm(){
+  var num = function(id, padrao){ var el = $(id); if(!el || el.value === '') return padrao; return Number(el.value); };
+  return {
+    vt_percentual: (num('cfgFolhaVt', 6))/100,
+    fgts_percentual: (num('cfgFolhaFgts', 8))/100,
+    extra_multiplicador: num('cfgFolhaExtraMult', 1.5),
+    divisor_horas: num('cfgFolhaDivHoras', 220),
+    divisor_faltas: num('cfgFolhaDivFaltas', 30),
+    irrf_deducao_dependente: num('cfgFolhaDeducaoDep', 189.59),
+    inss_teto: num('cfgFolhaTetoInss', 8475.55),
+    irrf_reducao_ate_5000: num('cfgFolhaRedAte', 312.89),
+    irrf_reducao_base: num('cfgFolhaRedBase', 978.62),
+    irrf_reducao_fator: num('cfgFolhaRedFator', 0.133145),
+    inss_faixas: lerTabelaFaixas('cfgInssBody', 2),
+    irrf_faixas: lerTabelaFaixas('cfgIrrfBody', 3)
+  };
+}
+async function carregarConfigFolha(){
+  if(window._folhaConfigCarregada) return;
+  var r = await apiGET('/api/folha/config');
+  var msg = $("folhaConfigMsg");
+  if(r && r.erro){ if(msg) msg.textContent = r.erro; return; }
+  window._folhaConfigCarregada = true;
+  preencherConfigFolha(r && r.config);
+}
+async function salvarConfigFolha(){
+  var cfg = lerConfigFolhaForm();
+  var r = await apiPOST('/api/folha/config', cfg);
+  var msg = $("folhaConfigMsg");
+  if(r && r.erro){ if(msg) msg.textContent = r.erro; toast(r.erro, 'error'); return; }
+  if(msg) msg.textContent = 'Configuração salva no servidor — vale para as próximas folhas emitidas.';
+  preencherConfigFolha(r && r.config);
+  toast('Configuração da folha salva.');
+}
+async function restaurarPadraoFolha(){
+  var r = await apiPOST('/api/folha/config', FOLHA_CONFIG_PADRAO);
+  var msg = $("folhaConfigMsg");
+  if(r && r.erro){ if(msg) msg.textContent = r.erro; toast(r.erro, 'error'); return; }
+  preencherConfigFolha(r && r.config);
+  if(msg) msg.textContent = 'Padrão 2026 restaurado.';
+  toast('Configuração padrão 2026 restaurada.');
+}
+$("btnGerarUm").addEventListener("click", function(){ emitirFolhaServidor(true); });
+$("btnGerarTodos").addEventListener("click", function(){ emitirFolhaServidor(false); });
 /* v11: mostra uma subaba do RH (a setSub só existe dentro do roteador). */
 function mostrarSubRh(want){
   document.querySelectorAll('section.painel-modulo [data-rh]').forEach(function(b){
@@ -8098,19 +8456,20 @@ function renderRH(){
   document.querySelectorAll("[data-editfunc]").forEach(function(b){ b.addEventListener("click", function(){ editarFuncionarioLocal(+b.dataset.editfunc); }); });
   document.querySelectorAll("[data-ponto-f]").forEach(function(inp){ inp.addEventListener("change", function(){ var f=state.funcionarios.find(function(x){return x.id===+inp.dataset.pontoF;}); if(f){ f.faltas=+inp.value||0; previewFolha(); } }); });
   document.querySelectorAll("[data-ponto-e]").forEach(function(inp){ inp.addEventListener("change", function(){ var f=state.funcionarios.find(function(x){return x.id===+inp.dataset.pontoE;}); if(f){ f.extras=+inp.value||0; previewFolha(); } }); });
-  $("folhaBody").innerHTML = state.folhas.slice().reverse().map(function(fl){
-    return "<tr><td>"+esc(fl.comp)+"</td><td>"+esc(fl.nome)+'</td><td class="num">'+fmt(fl.bruto)+'</td><td class="num">'+fmt(fl.inss)+'</td><td class="num">'+fmt(fl.irrf)+'</td><td class="num">'+fmt(fl.fgts)+'</td><td class="num"><strong>'+fmt(fl.liquido)+'</strong></td><td>'+(fl.paga?'<span class="pill g">Paga</span>':'<span class="pill a">Gerada</span>')+'</td><td style="white-space:nowrap">'
-      +'<button type="button" class="btn btn-line btn-sm" data-holerite="'+fl.id+'">Holerite</button> '
-      +(fl.paga?"":'<button type="button" class="btn btn-accent btn-sm" data-restrito=restrito data-pagarfolha="'+fl.id+'">Pagar</button>')+"</td></tr>";
-  }).join("") || '<tr><td colspan="9" class="muted">Nenhuma folha gerada ainda.</td></tr>';
-  document.querySelectorAll("[data-holerite]").forEach(function(b){ b.addEventListener("click", function(){
-    var fl = state.folhas.find(function(x){ return x.id===+b.dataset.holerite; }); if(!fl) return;
-    var f = state.funcionarios.find(function(x){ return x.id===fl.funcId; });
-    var txt = "HOLERITE — ASSADOS NOBRE\nCompetência: "+fl.comp+"\nFuncionário: "+fl.nome+(f?" · "+f.cargo:"")+"\n------------------------------\nProventos: "+fmt(fl.bruto)+"\nINSS: − "+fmt(fl.inss)+"\nIRRF: − "+fmt(fl.irrf)+"\nVT (6%): − "+fmt(fl.vtDesc)+"\nVale-alimentação: − "+fmt(fl.va)+"\nPlano de saúde: − "+fmt(fl.saude)+(f&&f.pis?"\nPIS: "+f.pis:"")+(f&&f.titulo?"\nTítulo de eleitor: "+f.titulo:"")+"\nFGTS (empresa): "+fmt(fl.fgts)+"\nLÍQUIDO A RECEBER: "+fmt(fl.liquido)+"\n";
-    dl("holerite-"+fl.nome.replace(/\s+/g,"-").toLowerCase()+"-"+fl.comp+".txt", txt);
-    toast("Holerite de "+fl.nome+" baixado.");
-  });});
-  document.querySelectorAll("[data-pagarfolha]").forEach(function(b){ b.addEventListener("click", function(){ pagarFolhaPorId(+b.dataset.pagarfolha); });});
+  // Folha do SERVIDOR: a lista vem de /api/folha (por competência) e a
+  // configuração de /api/folha/config — nada fica só no navegador.
+  if($("folhaCompLista") && !$("folhaCompLista").value) $("folhaCompLista").value = $("folhaComp").value || monthISO();
+  if(!window._folhaConfigBotoesLigados){
+    window._folhaConfigBotoesLigados = true;
+    $("btnSalvarConfigFolha").addEventListener("click", salvarConfigFolha);
+    $("btnRestaurarConfigFolha").addEventListener("click", restaurarPadraoFolha);
+    $("btnAddInss").addEventListener("click", function(){ var f = lerTabelaFaixas('cfgInssBody', 2); f.push([0, 0]); renderTabelaFaixas('cfgInssBody', f, 2); });
+    $("btnAddIrrf").addEventListener("click", function(){ var f = lerTabelaFaixas('cfgIrrfBody', 3); f.push([0, 0, 0]); renderTabelaFaixas('cfgIrrfBody', f, 3); });
+    $("btnFiltrarFolha").addEventListener("click", function(){ carregarFolhasServidor(true); });
+  }
+  renderFolhaServidorTabela();
+  carregarFolhasServidor(false);
+  carregarConfigFolha();
   previewFolha();
 }
 
@@ -8511,12 +8870,89 @@ $("btnSyncEdras").addEventListener("click", function(){
 /* ============ Comandas ============ */
 function totalComanda(c){ return Math.round((c.itens||[]).reduce(function(s,i){ return s+i.preco*i.qtd; },0)*100)/100; }
 function cmvComanda(c){ return Math.round((c.itens||[]).reduce(function(s,i){ return s+(i.custo||0)*i.qtd; },0)*100)/100; }
-$("formComanda").addEventListener("submit", function(e){
+$("formComanda").addEventListener("submit", async function(e){
   e.preventDefault();
-  state.comandas.push({id:seq.cmd++, mesa:$("cmMesa").value.trim(), clienteId:+$("cmCliente").value||null, garcom:$("cmGarcom").value, obs:$("cmObs").value.trim(), abertura:new Date().toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}), status:"Aberta", itens:[]});
-  e.target.reset(); renderAll(); toast("Comanda aberta — adicione os itens no cartão da mesa.");
+  const mesa = $("cmMesa").value.trim();
+  if(!mesa){ toast('Informe a mesa.','error'); return; }
+  const clienteSel = $("cmCliente");
+  const cliente_nome = clienteSel && clienteSel.selectedIndex >= 0 ? clienteSel.options[clienteSel.selectedIndex].text : '';
+  const r = await apiPOST('/api/comandas/criar', {...userPayload(), mesa, cliente_nome: (cliente_nome && cliente_nome !== 'Consumidor final') ? cliente_nome : '', garcom: $("cmGarcom").value, obs: $("cmObs").value.trim()});
+  if(!r.sucesso){ toast(r.erro||'Erro ao abrir a comanda','error'); return; }
+  e.target.reset(); toast('Comanda '+r.numero+' aberta na '+mesa+'.');
+  renderComandas();
 });
-function renderComandas(){
+/* ============ Comandas — Mesas (servidor) ============ */
+// Antes esta tela lia só o estado local do navegador: a comanda CMD-0005
+// criada no servidor nunca aparecia aqui e as 7 mesas não existiam.
+let _comandasServidor = [];
+let _clientesSrv = null, _funcsSrv = null;
+function numeroMesa(mesa){ const m = String(mesa||'').match(/(\d+)/); return m ? Number(m[1]) : null; }
+function totalComandaSrv(c){ const t = Number(c && c.total || 0); if(t>0) return t; return Math.round(((c && c.itens)||[]).reduce(function(s,i){ return s + (Number(i.total||0) || Number(i.preco||i.preco_unitario||0)*Number(i.qtd||i.quantidade||0)); },0)*100)/100; }
+async function renderComandas(){
+  let ok = false;
+  try{
+    if(servidorLigado()){
+      const r = await apiGET('/api/comandas');
+      _comandasServidor = (r && r.comandas) || [];
+      ok = true;
+      if(!_clientesSrv){ try{ const rc = await apiGET('/api/clientes'); _clientesSrv = (rc && rc.clientes) || []; }catch(e){ _clientesSrv = []; } }
+      if(!_funcsSrv){ try{ const rf = await apiGET('/api/funcionarios'); _funcsSrv = (rf && rf.funcionarios) || []; }catch(e){ _funcsSrv = []; } }
+    }
+  }catch(e){ ok = false; }
+  if(!ok){ renderComandasLocal(); return; }
+  const lista = _comandasServidor;
+  // Tela 'comandas' (tabela do servidor), sem o painel de mesas.
+  if(window.currentView === 'comandas'){
+    const c = document.getElementById('content');
+    c.innerHTML = `<h1 class="page-title">Comandas</h1><p class="page-sub">Crie a comanda, imprima o QR e envie-a ao PDV para concluir a venda.</p>
+    <div class="card" style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn btn-primary" onclick="criarComanda('individual')"><i data-lucide="plus"></i> Individual</button>
+      <button class="btn btn-secondary" onclick="criarComanda('grupo')"><i data-lucide="users"></i> Grupo</button></div>
+    <div class="card" id="cmdTable"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
+    lucide.createIcons();
+    document.getElementById('cmdTable').innerHTML = tabelaSimples(lista, [
+      {chave:'numero',titulo:'Número/QR'}, {chave:'tipo',titulo:'Tipo',render:d=>`<span class="badge ${d.tipo==='grupo'?'warn':'info'}">${d.tipo||'individual'}</span>`},
+      {chave:'cliente_nome',titulo:'Cliente'}, {chave:'mesa',titulo:'Mesa'}, {chave:'total',titulo:'Total',render:d=>fmt(totalComandaSrv(d))},
+      {chave:'status',titulo:'Status',render:d=>`<span class="badge ${d.status==='ABERTA'?'warn':'ok'}">${d.status||'-'}</span>`}
+    ], d=>d.status==='ABERTA'?`<button class="btn btn-sm btn-secondary" onclick="imprimirQR(${d.id})"><i data-lucide="printer"></i> Imprimir</button> <button class="btn btn-sm btn-primary" onclick="enviarComandaParaPdv(${d.id})"><i data-lucide="send"></i> Enviar ao PDV</button>`:'');
+    lucide.createIcons();
+    return;
+  }
+  const hojeISO = new Date(Date.now() - new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
+  const abertas = lista.filter(function(c){ return c.status==='ABERTA'; });
+  const faturadasHoje = lista.filter(function(c){ return c.status==='FECHADA' && String(c.fechada_em||c.entrada_at||c.criado_em||'').slice(0,10)===hojeISO; });
+  $("cmdAbertas").textContent = abertas.length;
+  $("cmdValorAberto").textContent = fmt(abertas.reduce(function(s,c){ return s+totalComandaSrv(c); },0));
+  $("cmdFaturadas").textContent = faturadasHoje.length;
+  $("cmdTicket").textContent = fmt(faturadasHoje.length ? faturadasHoje.reduce(function(s,c){ return s+totalComandaSrv(c); },0)/faturadasHoje.length : 0);
+  const cliSel = $("cmCliente"), garSel = $("cmGarcom");
+  if(cliSel){ const atual = cliSel.value; cliSel.innerHTML = '<option value="">Consumidor final</option>' + _clientesSrv.map(function(c){ return '<option value="'+c.id+'">'+esc(c.nome)+'</option>'; }).join(''); cliSel.value = atual; }
+  if(garSel){ const atualG = garSel.value; garSel.innerHTML = _funcsSrv.map(function(f){ return '<option>'+esc(f.nome)+'</option>'; }).join(''); if(atualG) garSel.value = atualG; }
+  // Grade das 7 mesas (livre/ocupada)
+  $("mesasGrid").innerHTML = [1,2,3,4,5,6,7].map(function(n){
+    const cmd = abertas.find(function(c){ return numeroMesa(c.mesa) === n; });
+    if(cmd) return '<div class="card" style="border-color:#dc2626"><h2>Mesa '+n+' <span class="pill r">Ocupada</span></h2><p class="muted">'+esc(cmd.numero)+' · '+esc(cmd.cliente_nome||'Consumidor final')+'<br>Total: '+fmt(totalComandaSrv(cmd))+'</p><div class="actions"><button type="button" class="btn btn-accent btn-sm" data-mesa-ver="'+cmd.id+'">Ver comanda</button></div></div>';
+    return '<div class="card"><h2>Mesa '+n+' <span class="pill g">Livre</span></h2><p class="muted">Sem comanda aberta.</p><div class="actions"><button type="button" class="btn btn-accent btn-sm" data-mesa-abrir="'+n+'">Abrir comanda</button></div></div>';
+  }).join('');
+  document.querySelectorAll("[data-mesa-abrir]").forEach(function(b){ b.addEventListener("click", function(){ $("cmMesa").value = 'Mesa '+b.dataset.mesaAbrir; $("cmMesa").focus(); document.getElementById('formComanda').scrollIntoView({behavior:'smooth', block:'center'}); }); });
+  document.querySelectorAll("[data-mesa-ver]").forEach(function(b){ b.addEventListener("click", function(){ const el = document.getElementById('cmd-card-'+b.dataset.mesaVer); if(el) el.scrollIntoView({behavior:'smooth', block:'center'}); }); });
+  // Cartões das comandas abertas
+  $("comandasGrid").innerHTML = abertas.map(function(c){
+    var linhas = (c.itens||[]).map(function(it){ return '<div class="cartline"><span>'+esc(it.nome||it.produto_nome||'Item')+' × '+(it.qtd||it.quantidade||1)+'</span><span>'+fmt(Number(it.total||0) || Number(it.preco||it.preco_unitario||0)*Number(it.qtd||it.quantidade||0))+'</span></div>'; }).join('') || '<p class="muted">Sem itens ainda — envie ao PDV para adicionar.</p>';
+    return '<div class="card" id="cmd-card-'+c.id+'"><h2>'+esc(c.mesa||c.numero)+' <span class="pill a">Aberta</span></h2><p class="muted">Comanda '+esc(c.numero)+' · aberta em '+esc((c.entrada_at||c.criado_em||'').slice(0,16))+' · '+esc(c.garcom||'')+' · '+esc(c.cliente_nome||'Consumidor final')+(c.obs?'<br>'+esc(c.obs):'')+'</p>'+linhas
+      +'<p style="margin:.7rem 0 .2rem">Total<br><span class="total">'+fmt(totalComandaSrv(c))+'</span></p>'
+      +'<div class="actions"><button type="button" class="btn btn-accent" data-cmdpdv="'+c.id+'">Enviar ao PDV</button><button type="button" class="btn btn-line" data-cmdfat="'+c.id+'">Fechar e enviar ao caixa</button><button type="button" class="btn btn-line" data-cmdcancel="'+c.id+'">Cancelar</button></div></div>';
+  }).join('') || '<div class="card"><h2>Nenhuma comanda aberta</h2><p class="muted">Abra uma comanda no formulário acima para atender uma mesa.</p></div>';
+  document.querySelectorAll("[data-cmdpdv]").forEach(function(b){ b.addEventListener("click", function(){ enviarComandaParaPdv(+b.dataset.cmdpdv); }); });
+  document.querySelectorAll("[data-cmdfat]").forEach(function(b){ b.addEventListener("click", function(){ fecharComanda(+b.dataset.cmdfat); }); });
+  document.querySelectorAll("[data-cmdcancel]").forEach(function(b){ b.addEventListener("click", async function(){ if(!confirm('Cancelar esta comanda?')) return; const r = await apiPOST('/api/comandas/cancelar', {...userPayload(), comanda_id:+b.dataset.cmdcancel}); if(r.sucesso){ toast('Comanda cancelada.'); renderComandas(); } else toast(r.erro||'Erro','error'); }); });
+  // Histórico (servidor)
+  $("cmdHistBody").innerHTML = lista.slice().reverse().map(function(c){
+    var cls=c.status==="FECHADA"?"g":(c.status==="CANCELADA"?"r":"a");
+    return "<tr><td>"+esc(c.numero||c.id)+"</td><td>"+esc(c.mesa||'—')+"</td><td>"+esc(c.cliente_nome||'Consumidor final')+"</td><td>"+esc((c.itens||[]).map(function(i){ return (i.nome||i.produto_nome||'Item')+" ×"+(i.qtd||i.quantidade||1); }).join(", ")||"—")+"</td><td>"+esc((c.entrada_at||c.criado_em||'').slice(0,16))+'</td><td class="num">'+fmt(totalComandaSrv(c))+'</td><td><span class="pill '+cls+'">'+esc(c.status||'—')+"</span></td></tr>";
+  }).join('') || '<tr><td colspan="7" class="muted">Nenhuma comanda ainda.</td></tr>';
+}
+function renderComandasLocal(){
   if(!state.comandas) state.comandas=[];
   $("cmCliente").innerHTML = '<option value="">Consumidor final</option>' + state.clientes.map(function(c){ return '<option value="'+c.id+'">'+esc(c.nome)+'</option>'; }).join("");
   $("cmGarcom").innerHTML = state.funcionarios.map(function(f){ return '<option>'+esc(f.nome)+'</option>'; }).join("");
@@ -8757,7 +9193,7 @@ function renderDash(){
   if(!state.modo) alertas.push("Modo de gestão ainda não marcado — marque no Planejamento para rodar a automação.");
   $("dashAlertas").innerHTML = alertas.length ? "<ul style='margin:0;padding-left:1.1rem'>"+alertas.slice(0,8).map(function(a){ return "<li style='margin-bottom:.35rem'>"+a+"</li>"; }).join("")+"</ul>" : '<p class="muted">Tudo em ordem na operação.</p>';
 }
-function renderAll(){ renderCaixa(); renderProdutos(); renderCart(); renderEdras(); renderVendas(); renderPedidos(); renderComandas(); renderClientes(); renderMatriz(); renderEstoqueLocal(); renderProducao(); renderFrota(); renderContas(); renderTesouraria(); renderNotas(); renderRH(); renderContabil(); renderJur(); renderMetas(); renderSistema(); renderServidor(); renderPostits(); renderDash(); try{ persistirLocal(); }catch(e){} }
+function renderAll(){ renderCaixa(); renderProdutos(); renderCart(); renderEdras(); renderVendas(); renderPedidos(); renderComandas(); renderClientes(); renderMatriz(); renderEstoqueLocal(); renderProducao(); renderFrota(); renderContas(); renderTesouraria(); renderNotas(); renderRH(); renderContabil(); renderJur(); renderMetas(); renderSistema(); renderServidor(); renderPostits(); renderDash(); try{ persistirLocal(); }catch(e){} if(!window.__caixaSincronizado){ window.__caixaSincronizado=true; try{ sincronizarCaixaLocal(); }catch(e){} } }
 /* ============ v7: persistência local do banco (localStorage) ============ */
 /* Causa do defeito da v6: as gravações locais (funcionários, clientes,
    fornecedores, produtos...) só alteravam o `state` em memória — ao
@@ -9119,6 +9555,15 @@ async function apiPOST(path, data){
     var res = await response.json().catch(function(){ return {}; });
     return response.ok ? res : Object.assign({}, res, {erro: res.erro || ("Falha ao enviar (HTTP " + response.status + ").")});
   }catch(error){ return {erro: "Servidor offline ou resposta inválida: " + error.message, offline:true}; }
+}
+async function apiPUT(path, data){
+  if(!srvLigado()) return {erro:"Conexão com o servidor desligada."};
+  try{
+    var headers = {"Content-Type": "application/json"}; var tok = srvToken(); if(tok) headers.Authorization = "Bearer " + tok;
+    var response = await fetch(srvUrl() + path, {method: "PUT", headers: headers, body: JSON.stringify(data||{})});
+    var res = await response.json().catch(function(){ return {}; });
+    return response.ok ? res : Object.assign({}, res, {erro: res.erro || ("Falha ao enviar (HTTP " + response.status + ").")});
+  }catch(error){ return {erro: "Servidor offline ou resposta inválida: " + error.message}; }
 }
 async function apiExcluir(url, corpo){
   if(!srvLigado()) return {erro:"Conexão com o servidor desligada."};
@@ -9509,7 +9954,10 @@ function validarSenhaServidor(senha){
       if(!base || typeof fetch === 'undefined') return resolve('indisponivel');
       var done = false;
       var to = setTimeout(function(){ if(!done){ done = true; resolve('indisponivel'); } }, 4000);
-      fetch(base + '/api/validar-senha', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({senha_usuario: senha})}).then(function(r){
+      var headers = {'Content-Type':'application/json'};
+      try{ if(typeof currentSessionToken !== 'undefined' && currentSessionToken) headers.Authorization = 'Bearer ' + currentSessionToken; }catch(e){}
+      var matricula = ''; try{ matricula = (typeof currentUser !== 'undefined' && currentUser && currentUser.matricula) || ''; }catch(e){}
+      fetch(base + '/api/validar-senha', {method:'POST', headers:headers, body: JSON.stringify({senha_usuario: senha, matricula: matricula})}).then(function(r){
         if(done) return; clearTimeout(to); done = true;
         if(!r.ok) return resolve('indisponivel');
         r.json().then(function(j){ resolve(j && j.sucesso ? 'ok' : (j && j.erro ? 'invalida' : 'indisponivel')); }).catch(function(){ resolve('indisponivel'); });

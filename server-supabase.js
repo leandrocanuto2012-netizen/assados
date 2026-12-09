@@ -214,7 +214,7 @@ app.use(permissoes.middlewareApi({
 
 // ===== STORE - Supabase (se configurado) ou arquivo local =====
 let DB = {};
-const TABELAS = ['unidades','funcionarios','produtos','clientes','fidelidade','fornecedores','caixas','tesouraria','vendas','comandas','contas','notas_fiscais','autorizacoes','ponto','ferias','holerites','documentos_rh','remessas','patrimonio','imoveis','eventos','fichas_tecnicas','ordens_servico','estoque','mov_estoque','pdv_emergencial','log_bloqueio','log_caixa','mov_caixa','logistica','frota','checklists_exec','site_clientes','site_pedidos','site_acessos','bot_config','bot_regras','ia_pedidos','receitas','acertos','abonos','transferencias','bot_log','login_security','support_tickets','backup_settings','backup_runs','almoxarifado','endomarketing','treinamentos','avaliacoes_treinamento','agenda','post_its','integracoes_personalizadas','perfis_permissao','atendimento_conversas','atendimento_mensagens','atendimento_registros','atendimento_historico','bot_instancias','solicitacoes_senha','alertas_seguranca','produto_aprovacoes','ordens_transporte','ordens_producao','site_eventos','avaliacoes_produto','cte_emissoes','cargos','crm_contatos','devolucoes','bank_statement','gestao_lancamentos_contabeis','boletos','crm_atividades','crm_atividade_eventos','relatorios_diarios','pedidos_financeiro','banco_api_config','usuario_painel_prefs','sessoes','configuracoes_sistema','chamadas_suporte'];
+const TABELAS = ['unidades','funcionarios','produtos','clientes','fidelidade','fornecedores','caixas','tesouraria','vendas','comandas','contas','notas_fiscais','autorizacoes','ponto','ferias','holerites','documentos_rh','remessas','patrimonio','imoveis','eventos','fichas_tecnicas','ordens_servico','estoque','mov_estoque','pdv_emergencial','log_bloqueio','log_caixa','mov_caixa','logistica','frota','checklists_exec','site_clientes','site_pedidos','site_acessos','bot_config','bot_regras','ia_pedidos','receitas','acertos','abonos','transferencias','bot_log','login_security','support_tickets','backup_settings','backup_runs','almoxarifado','endomarketing','treinamentos','avaliacoes_treinamento','agenda','post_its','integracoes_personalizadas','perfis_permissao','atendimento_conversas','atendimento_mensagens','atendimento_registros','atendimento_historico','bot_instancias','solicitacoes_senha','alertas_seguranca','produto_aprovacoes','ordens_transporte','ordens_producao','site_eventos','avaliacoes_produto','cte_emissoes','cargos','crm_contatos','devolucoes','bank_statement','gestao_lancamentos_contabeis','boletos','crm_atividades','crm_atividade_eventos','relatorios_diarios','pedidos_financeiro','banco_api_config','usuario_painel_prefs','sessoes','configuracoes_sistema','chamadas_suporte','folha_config','folha_pagamento','chamados','protocolos_entrega'];
 let STATUS_BANCO = { tipo: USAR_SUPABASE ? 'supabase' : 'local', conectado: !USAR_SUPABASE, tabelas_com_erro: [] };
 let backupTimer = null;
 
@@ -447,7 +447,7 @@ function setBackupSettings(payload = {}) {
   saveDB();
   return DB.backup_settings[0];
 }
-function nextId(col) { DB[col] = DB[col] || []; return (DB[col].reduce((m, r) => Math.max(m, r.id || 0), 0)) + 1; }
+function nextId(col) { DB[col] = DB[col] || []; return (DB[col].reduce((m, r) => { const n = Number(r && r.id); return Math.max(m, Number.isFinite(n) ? n : 0); }, 0)) + 1; }
 function hashSenha(senha) {
   const salt = crypto.randomBytes(16);
   const derived = crypto.scryptSync(String(senha), salt, 64);
@@ -687,6 +687,20 @@ app.get('/api/status', (req, res) => {
 
 app.post('/api/login', (req, res) => {
   void loginSeguro(req, res);
+});
+
+// Validação real da senha de confirmação (o front chamava este endpoint,
+// que não existia — toda confirmação passava sem validar e o erro só
+// aparecia depois, na gravação). Usado por confirmarComSenha().
+app.post('/api/validar-senha', (req, res) => {
+  const senha = String(req.body.senha_usuario || req.body.senha || '');
+  const sessao = usuarioPorToken(req);
+  const matricula = String(req.body.matricula || (sessao && (sessao.matricula || '')) || '').trim();
+  if (!senha || !matricula) return res.json({ sucesso: false, erro: 'Informe a matrícula e a senha.' });
+  const func = (DB.funcionarios || []).find(f => f && String(f.matricula || '').trim().toLowerCase() === matricula.toLowerCase() && f.status !== 'INATIVO');
+  if (!func) return res.json({ sucesso: false, erro: 'Funcionário não encontrado.' });
+  if (!verificarSenha(func.senha_hash, senha)) return res.json({ sucesso: false, erro: 'Senha incorreta.' });
+  res.json({ sucesso: true });
 });
 
 async function obterSegurancaLogin(matricula) {
@@ -1316,10 +1330,28 @@ app.get('/api/transporte/relatorio', (req, res) => {
     ordens: lista.map(o => ({ ...o, origem_nome: nomeUnidade(o.unidade_origem), destino_nome: nomeUnidade(o.unidade_destino), valor_produtos: Number((Number(o.quantidade || 0) * Number(((DB.produtos || []).find(x => String(x.id) === String(o.produto_id)) || {}).custo || 0)).toFixed(2)) }))
   });
 });
+function entregaTransporteXml(l) {
+  return [
+    '  <entrega id="' + xmlEscape(l.id) + '" tipo="' + xmlEscape(l.tipo || 'ENTREGA') + '">',
+    '    <pedido>' + xmlEscape(l.produto_nome || '') + '</pedido>',
+    '    <quantidade>' + Number(l.qty || 0) + '</quantidade>',
+    '    <destino>' + xmlEscape(l.destino || '') + '</destino>',
+    '    <entregador>' + xmlEscape(l.motorista || '') + '</entregador>',
+    '    <placa>' + xmlEscape(l.placa || '') + '</placa>',
+    '    <dataCriacao>' + xmlEscape(l.created_at || '') + '</dataCriacao>',
+    '    <situacao>' + xmlEscape(l.status || '') + '</situacao>',
+    '  </entrega>'
+  ].join('\n');
+}
 app.get('/api/transporte/relatorio/xml', (req, res) => {
   const lista = ordensDoPeriodo(req);
+  // O lote também traz as entregas (Logística): antes só vinham as ordens
+  // de transporte matriz→filial, por isso o XML saía vazio.
+  const inicio = req.query.inicio ? String(req.query.inicio).slice(0, 10) : null;
+  const fim = req.query.fim ? String(req.query.fim).slice(0, 10) : null;
+  const entregas = (DB.logistica || []).filter(l => { const dia = String(l.created_at || '').slice(0, 10); if (inicio && dia < inicio) return false; if (fim && dia > fim) return false; return true; }).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
   const corpo = ['<?xml version="1.0" encoding="UTF-8"?>', '<loteTransporte versao="1.0" geradoEm="' + xmlEscape(agora()) + '">']
-    .concat(lista.map(notaTransporteXml)).concat(['</loteTransporte>']).join('\n');
+    .concat(lista.map(notaTransporteXml)).concat(entregas.map(entregaTransporteXml)).concat(['</loteTransporte>']).join('\n');
   res.setHeader('Content-Type', 'application/xml; charset=utf-8');
   res.setHeader('Content-Disposition', 'attachment; filename="transportes-' + hoje() + '.xml"');
   res.send(corpo);
@@ -1980,7 +2012,7 @@ function criarPedidoFinanceiro(d){
     conta_id: d.conta_id || null, venda_id: d.venda_id || null, comanda_id: d.comanda_id || null,
     devolucao_id: d.devolucao_id || null, boleto_id: d.boleto_id || null,
     itens: Array.isArray(d.itens) ? d.itens : [],
-    total: arred2(Number(d.total||0)), forma_pagamento: d.forma_pagamento || 'DINHEIRO',
+    total: arred2(Number(d.total ?? d.valor ?? d.valor_total ?? 0)), forma_pagamento: d.forma_pagamento || 'DINHEIRO',
     meio_pagamento: d.meio_pagamento || meioPagamentoDe(d.forma_pagamento),
     comprovante_tipo: d.comprovante_tipo || null, comprovante_ref: d.comprovante_ref || null,
     despesa_eventual: !!d.despesa_eventual, despesa_autorizada: false,
@@ -2015,7 +2047,7 @@ function efetivarVendaPedido(pedido, caixa, meio, resp, u){
   if (!baixa.ok) return { sucesso: false, erro: erroFaltaEstoque(baixa, u) };
   const venda = { id: nextId('vendas'), unidade_id: u, cliente: pedido.cliente_nome || 'balcao', itens: pedido.itens, total: pedido.total, forma_pagamento: pedido.forma_pagamento, meio_pagamento: meio, responsavel: resp, data: agora(), status: 'CONCLUIDA', origem: pedido.origem || 'pdv', pedido_id: pedido.id, comanda_id: pedido.comanda_id || null, desconto: 0, taxa_entrega: 0 };
   DB.vendas.push(venda);
-  if (pedido.comanda_id){ const c = (DB.comandas||[]).find(x => x && Number(x.id)===Number(pedido.comanda_id)); if (c) c.status = 'FECHADA'; }
+  if (pedido.comanda_id){ const c = (DB.comandas||[]).find(x => x && Number(x.id)===Number(pedido.comanda_id)); if (c) { c.status = 'FECHADA'; c.fechada_em = agora(); } }
   registrarMovCaixa({ unidade_id: u, caixa_id: caixa ? caixa.id : null, tipo: 'VENDA', valor: pedido.total, descricao: 'Venda ' + pedido.codigo + ' (' + (pedido.cliente_nome||'balcão') + ')', meio_pagamento: meio, conta_bancaria: !ehMeioDinheiro(meio), referencia: pedido.codigo, responsavel: resp, origem: pedido.origem || 'pdv' });
   aplicarRecebimento(caixa, pedido.total, meio);
   // Fidelidade (mesma regra do PDV direto).
@@ -2304,6 +2336,9 @@ app.post('/api/venda/criar', verificarEstado, (req, res) => {
   if (!caixa) return res.status(409).json({ sucesso: false, erro: 'Nenhum caixa aberto na unidade — abra o caixa antes de fechar a venda.' });
   const r = criarPedidoFinanceiro({ tipo: 'VENDA', origem: comanda_id ? 'comanda' : 'balcao', unidade_id: unidadeId, cliente_nome: cliente_nome || 'Balcão', itens, total, forma_pagamento: forma_pagamento || 'DINHEIRO', comanda_id: comanda_id || null, caixa_id: caixa.id, criado_por: req.usuario && req.usuario.id, criado_por_nome: req.usuario && (req.usuario.nome || req.usuario.matricula) });
   if (!r.ok) return res.status(400).json({ sucesso: false, erro: r.erro });
+  // A comanda passa a carregar os itens e o total da venda do PDV — antes
+  // ficava com total 0 até a autenticação (e o caixa via R$ 0,00 nela).
+  if (comanda_id) { const cmd = (DB.comandas || []).find(x => x && String(x.id) === String(comanda_id)); if (cmd) { cmd.itens = itens; cmd.total = total; } }
   saveDB();
   res.json({ sucesso: true, aguardando_caixa: true, pedido_id: r.pedido.id, codigo: r.pedido.codigo, status: 'AGUARDANDO_CAIXA', total, mensagem: 'Pedido ' + r.pedido.codigo + ' criado — aguardando autenticação do caixa.' });
 });
@@ -2636,10 +2671,13 @@ app.post('/api/fichas-tecnicas/salvar', (req, res) => {
 });
 
 // ===== ORDENS DE SERVIÇO =====
-app.get('/api/ordens-servico', (req, res) => res.json({ ordens: (DB.ordens_servico || []).map(o => ({ ...o, ficha_nome: ((DB.fichas_tecnicas || []).find(f => f.id === o.ficha_tecnica_id) || {}).nome_sabor, responsavel_nome: ((DB.funcionarios || []).find(f => f.id === o.responsavel_id) || {}).nome })) }));
+app.get('/api/ordens-servico', (req, res) => res.json({ ordens: (DB.ordens_servico || []).map(o => ({ ...o, codigo: o.codigo || ('OS-' + String(o.created_at || '').slice(0, 10).replace(/-/g, '') + '-' + String(o.id).padStart(3, '0')), tipo: o.tipo || 'producao', ficha_nome: ((DB.fichas_tecnicas || []).find(f => Number(f.id) === Number(o.ficha_tecnica_id)) || {}).nome_sabor, responsavel_nome: ((DB.funcionarios || []).find(f => Number(f.id) === Number(o.responsavel_id)) || {}).nome })) }));
 app.post('/api/ordens-servico/criar', (req, res) => {
   const codigo = 'OS-' + hoje().replace(/-/g, '') + '-' + String((DB.ordens_servico || []).length + 1).padStart(3, '0');
-  DB.ordens_servico.push({ id: nextId('ordens_servico'), codigo, ...req.body, status: 'pendente', solicitante_id: req.body.funcionario_id || 1, created_at: agora() });
+  const tipo = String(req.body.tipo || 'producao').trim() || 'producao';
+  const quantidade = Math.max(1, Number(req.body.quantidade || 1));
+  const ficha_tecnica_id = req.body.ficha_tecnica_id ? Number(req.body.ficha_tecnica_id) : null;
+  DB.ordens_servico.push({ id: nextId('ordens_servico'), ...req.body, codigo, tipo, quantidade, ficha_tecnica_id, status: 'pendente', solicitante_id: req.body.funcionario_id || 1, created_at: agora() });
   saveDB();
   res.json({ sucesso: true, codigo });
 });
@@ -2655,15 +2693,34 @@ app.post('/api/ordens-servico/concluir', (req, res) => {
   saveDB();
   res.json({ sucesso: true });
 });
+app.post('/api/ordens-servico/excluir', (req, res) => {
+  const i = (DB.ordens_servico || []).findIndex(o => String(o.id) === String(req.body.os_id));
+  if (i < 0) return res.json({ erro: 'OS não encontrada' });
+  if (DB.ordens_servico[i].status === 'concluida') return res.json({ erro: 'OS concluída não pode ser excluída.' });
+  DB.ordens_servico.splice(i, 1);
+  saveDB();
+  res.json({ sucesso: true });
+});
 
 // ===== COMANDAS =====
-app.get('/api/comandas', (req, res) => res.json({ comandas: DB.comandas || [] }));
-app.get('/api/comandas/abertas', (req, res) => res.json({ comandas: (DB.comandas || []).filter(c => c.status === 'ABERTA') }));
+// Total da comanda: o valor gravado, ou a soma dos itens quando o valor
+// gravado é 0 (comandas criadas antes da correção do PDV).
+function totalComandaServidor(c) { const t = Number(c && c.total || 0); if (t > 0) return t; return arred2(((c && c.itens) || []).reduce((s, i) => s + (Number(i.total || 0) || Number(i.preco || i.preco_unitario || 0) * Number(i.qtd || i.quantidade || 0)), 0)); }
+app.get('/api/comandas', (req, res) => res.json({ comandas: (DB.comandas || []).map(c => ({ ...c, total: totalComandaServidor(c) })) }));
+app.get('/api/comandas/abertas', (req, res) => res.json({ comandas: (DB.comandas || []).filter(c => c.status === 'ABERTA').map(c => ({ ...c, total: totalComandaServidor(c) })) }));
 app.post('/api/comandas/criar', (req, res) => {
   const numero = 'CMD-' + String((DB.comandas || []).length + 1).padStart(4, '0');
   DB.comandas.push({ id: nextId('comandas'), numero, ...req.body, status: 'ABERTA', total: 0, entrada_at: agora() });
   saveDB();
   res.json({ sucesso: true, numero });
+});
+app.post('/api/comandas/cancelar', (req, res) => {
+  const c = (DB.comandas || []).find(x => x && String(x.id) === String(req.body.comanda_id));
+  if (!c) return res.json({ erro: 'Comanda não encontrada' });
+  if (c.status === 'FECHADA') return res.json({ erro: 'Comanda já fechada.' });
+  c.status = 'CANCELADA';
+  saveDB();
+  res.json({ sucesso: true });
 });
 app.post('/api/comandas/fechar', (req, res) => {
   // Fechar a comanda não é só mudar o status: cria o pedido de venda
@@ -2911,15 +2968,29 @@ app.post('/api/autorizacoes/decidir', (req, res) => {
 });
 
 // ===== RH: PONTO =====
-app.get('/api/rh/ponto', (req, res) => res.json({ ponto: (DB.ponto || []).slice(-100).reverse().map(p => ({ ...p, funcionario_nome: ((DB.funcionarios || []).find(f => f.id === p.funcionario_id) || {}).nome })) }));
+// Nome do funcionário pelo id (comparação numérica: o id pode vir como
+// texto do Supabase) com fallback para o nome gravado no registro.
+function nomeFuncionarioPorId(id, fallback) { const f = (DB.funcionarios || []).find(x => x && Number(x.id) === Number(id)); return (f && f.nome) || fallback || undefined; }
+app.get('/api/rh/ponto', (req, res) => res.json({ ponto: (DB.ponto || []).slice(-100).reverse().map(p => ({ ...p, funcionario_nome: nomeFuncionarioPorId(p.funcionario_id, p.funcionario_nome) })) }));
 app.get('/api/rh/ponto/incompletos', (req, res) => {
-  const incompletos = (DB.ponto || []).filter(p => p.situacao === 'incompleto').map(p => ({ ...p, funcionario_nome: ((DB.funcionarios || []).find(f => f.id === p.funcionario_id) || {}).nome, motivo: !p.entrada ? 'Sem entrada' : !p.saida ? 'Sem saída' : 'Dados parciais' }));
+  const incompletos = (DB.ponto || []).filter(p => p.situacao === 'incompleto').map(p => ({ ...p, funcionario_nome: nomeFuncionarioPorId(p.funcionario_id, p.funcionario_nome), motivo: !p.entrada ? 'Sem entrada' : !p.saida ? 'Sem saída' : 'Dados parciais' }));
   res.json({ incompletos });
 });
 app.post('/api/rh/ponto/registrar', (req, res) => {
-  const func = (DB.funcionarios || []).find(f => f.matricula === req.body.funcionario_matricula);
+  // Matrícula sem diferenciar maiúscula/minúscula nem espaços — o QR e o
+  // formulário nem sempre trazem o valor exatamente como cadastrado.
+  const matriculaBusca = String(req.body.funcionario_matricula || '').trim().toLowerCase();
+  const func = (DB.funcionarios || []).find(f => f && String(f.matricula || '').trim().toLowerCase() === matriculaBusca);
   if (!func) return res.json({ erro: 'Funcionário não encontrado' });
-  const { entrada, saida, saida_almoco, retorno_almoco } = req.body;
+  const data = req.body.data || hoje();
+  let reg = (DB.ponto || []).find(p => Number(p.funcionario_id) === Number(func.id) && p.data_registro === data);
+  if (!reg) { reg = { id: nextId('ponto'), funcionario_id: func.id, data_registro: data, created_at: agora() }; DB.ponto.push(reg); }
+  // Só sobrescreve os campos enviados: o QR manda só a entrada (1ª
+  // leitura) ou só a saída (2ª leitura) e não pode apagar a outra.
+  const entrada = req.body.entrada !== undefined ? req.body.entrada : reg.entrada;
+  const saida = req.body.saida !== undefined ? req.body.saida : reg.saida;
+  const saida_almoco = req.body.saida_almoco !== undefined ? req.body.saida_almoco : reg.saida_almoco;
+  const retorno_almoco = req.body.retorno_almoco !== undefined ? req.body.retorno_almoco : reg.retorno_almoco;
   let horas = 0, extras = 0, saldo = 0, situacao = 'completo';
   if (entrada && saida) {
     const e = new Date('1970-01-01T' + entrada); const s = new Date('1970-01-01T' + saida);
@@ -2929,9 +3000,7 @@ app.post('/api/rh/ponto/registrar', (req, res) => {
     extras = Math.max(0, horas - (func.jornada_diaria || 8));
     saldo = horas - (func.jornada_diaria || 8);
   } else situacao = 'incompleto';
-  let reg = (DB.ponto || []).find(p => p.funcionario_id === func.id && p.data_registro === req.body.data);
-  if (!reg) { reg = { id: nextId('ponto'), funcionario_id: func.id, data_registro: req.body.data, created_at: agora() }; DB.ponto.push(reg); }
-  Object.assign(reg, { entrada, saida, saida_almoco, retorno_almoco, horas_trabalhadas: Number(horas.toFixed(2)), horas_extras: Number(extras.toFixed(2)), saldo_horas: Number(saldo.toFixed(2)), situacao });
+  Object.assign(reg, { funcionario_nome: func.nome, entrada, saida, saida_almoco, retorno_almoco, horas_trabalhadas: Number(horas.toFixed(2)), horas_extras: Number(extras.toFixed(2)), saldo_horas: Number(saldo.toFixed(2)), situacao });
   saveDB();
   res.json({ sucesso: true, registro: reg });
 });
@@ -3015,8 +3084,25 @@ app.post('/api/rh/documentos/salvar', (req, res) => {
 
 // ===== LOGÍSTICA / FROTA =====
 app.get('/api/logistica/movimentos', (req, res) => res.json({ movimentos: DB.logistica || [] }));
-app.post('/api/logistica/criar', (req, res) => { DB.logistica.push({ id: nextId('logistica'), ...req.body, status: 'EM_TRANSITO', created_at: agora() }); saveDB(); res.json({ sucesso: true }); });
+app.post('/api/logistica/criar', (req, res) => {
+  const produto_nome = String(req.body.produto_nome || '').trim();
+  const destino = String(req.body.destino || '').trim();
+  const motorista = String(req.body.motorista || '').trim();
+  if (!produto_nome || !destino || !motorista) return res.json({ erro: 'Informe o pedido/produto, o destino e o entregador.' });
+  DB.logistica.push({ id: nextId('logistica'), ...req.body, produto_nome, destino, motorista, placa: String(req.body.placa || '').trim() || '-', qty: Number(req.body.qty || 1), status: 'EM_TRANSITO', created_at: agora() }); saveDB(); res.json({ sucesso: true }); });
 app.post('/api/logistica/concluir', (req, res) => { const l = (DB.logistica || []).find(x => x.id == req.body.logistica_id); if (l) l.status = 'CONCLUIDO'; saveDB(); res.json({ sucesso: true }); });
+app.post('/api/logistica/excluir', (req, res) => { const i = (DB.logistica || []).findIndex(x => String(x.id) === String(req.body.logistica_id)); if (i < 0) return res.json({ erro: 'Entrega não encontrada' }); (DB.logistica || []).splice(i, 1); saveDB(); res.json({ sucesso: true }); });
+app.post('/api/logistica/atribuir', (req, res) => {
+  const l = (DB.logistica || []).find(x => String(x.id) === String(req.body.logistica_id));
+  if (!l) return res.json({ erro: 'Entrega não encontrada' });
+  const f = (DB.frota || []).find(x => String(x.id) === String(req.body.frota_id));
+  if (!f) return res.json({ erro: 'Entregador não encontrado' });
+  l.motorista = f.entregador_nome || ((DB.funcionarios || []).find(x => Number(x.id) === Number(f.entregador_id)) || {}).nome || l.motorista;
+  l.placa = f.veiculo_placa || f.placa || '-';
+  l.entregador_id = f.entregador_id || null;
+  if (l.status === 'AGUARDANDO_DESPACHO') l.status = 'EM_TRANSITO';
+  saveDB(); res.json({ sucesso: true });
+});
 app.get('/api/frota', (req, res) => res.json({ frota: (DB.frota || []).map(f => ({ ...f, entregador_nome: ((DB.funcionarios || []).find(x => x.id === f.entregador_id) || {}).nome })) }));
 app.post('/api/frota/salvar', (req, res) => { DB.frota.push({ id: nextId('frota'), ...req.body, status: 'disponivel' }); saveDB(); res.json({ sucesso: true }); });
 
@@ -3482,7 +3568,14 @@ function cadastrarClienteDoPedido(pedido){
 }
 function gerarEntregaPedidoSite(pedido){
   DB.logistica = DB.logistica || [];
-  const entrega = { id: nextId('logistica'), tipo: 'ENTREGA_SITE', origem: 'site', pedido_site_id: pedido.id, produto_nome: `Pedido site #${pedido.id} - ${(pedido.itens || []).map(i => i.nome).join(', ')}`, qty: (pedido.itens || []).reduce((s, i) => s + Number(i.quantidade || 0), 0), destino: pedido.endereco, motorista: 'A definir', placa: '-', status: 'AGUARDANDO_DESPACHO', created_at: agora() };
+  // Número do pedido nunca NaN: se o id não for numérico, mostra 's/n'.
+  const numeroPedido = Number.isFinite(Number(pedido.id)) ? pedido.id : 's/n';
+  // Atribui o primeiro entregador disponível da frota (com placa); sem
+  // ninguém disponível, fica 'A definir' para atribuir na tela.
+  const frotaDisp = (DB.frota || []).find(f => f && f.status === 'disponivel');
+  const motorista = frotaDisp ? (frotaDisp.entregador_nome || ((DB.funcionarios || []).find(x => Number(x.id) === Number(frotaDisp.entregador_id)) || {}).nome || 'A definir') : 'A definir';
+  const placa = frotaDisp ? (frotaDisp.veiculo_placa || frotaDisp.placa || '-') : '-';
+  const entrega = { id: nextId('logistica'), tipo: 'ENTREGA_SITE', origem: 'site', pedido_site_id: pedido.id, produto_nome: `Pedido site #${numeroPedido} - ${(pedido.itens || []).map(i => i.nome).join(', ')}`, qty: (pedido.itens || []).reduce((s, i) => s + Number(i.quantidade || 0), 0), destino: pedido.endereco, motorista, placa, status: 'AGUARDANDO_DESPACHO', created_at: agora() };
   DB.logistica.push(entrega);
   pedido.entrega_id = entrega.id;
 }
@@ -4059,15 +4152,19 @@ app.get('/api/nf/cupom/:id', (req, res) => {
 app.get('/api/chamados/lista', (req, res) => {
   const chamados = (DB.chamados || []).slice(-50).reverse().map(c => ({
     ...c,
-    aberto_por_nome: ((DB.funcionarios || []).find(f => f.id === c.aberto_por_id) || {}).nome,
-    responsavel_nome: ((DB.funcionarios || []).find(f => f.id === c.responsavel_id) || {}).nome
+    aberto_por_nome: c.aberto_por_nome || ((DB.funcionarios || []).find(f => Number(f.id) === Number(c.aberto_por_id)) || {}).nome,
+    responsavel_nome: c.responsavel_nome || ((DB.funcionarios || []).find(f => Number(f.id) === Number(c.responsavel_id)) || {}).nome
   }));
   res.json({ chamados });
 });
 app.post('/api/chamados/abrir', (req, res) => {
+  const titulo = String(req.body.titulo || '').trim();
+  const motivo = String(req.body.motivo || req.body.descricao || '').trim();
+  if (!titulo || !motivo) return res.json({ erro: 'Informe o título e o motivo do chamado.' });
   const protocolo = 'CHM-' + new Date().getFullYear() + '-' + String((DB.chamados || []).length + 1).padStart(5, '0');
   DB.chamados = DB.chamados || [];
-  DB.chamados.push({ id: nextId('chamados'), protocolo, ...req.body, status: 'aberto', prioridade: req.body.prioridade || 'media', aberto_em: agora(), tratativas: [], devolutivas: [] });
+  const abertoPor = (DB.funcionarios || []).find(f => Number(f.id) === Number(req.body.aberto_por_id)) || (DB.funcionarios || []).find(f => String(f.matricula || '').trim().toLowerCase() === String(req.body.matricula || '').trim().toLowerCase());
+  DB.chamados.push({ id: nextId('chamados'), protocolo, ...req.body, titulo, motivo, aberto_por_nome: (abertoPor || {}).nome || req.body.aberto_por_nome || null, status: 'aberto', prioridade: req.body.prioridade || 'media', aberto_em: agora(), tratativas: [], devolutivas: [] });
   saveDB();
   res.json({ sucesso: true, protocolo });
 });
@@ -4094,14 +4191,20 @@ app.post('/api/chamados/devolutiva', (req, res) => {
 app.get('/api/protocolo-entregas/lista', (req, res) => {
   const protocolos = (DB.protocolos_entrega || []).slice(-50).reverse().map(p => ({
     ...p,
-    entregador_nome: ((DB.funcionarios || []).find(f => f.id === p.entregador_id) || {}).nome
+    entregador_nome: p.entregador_nome || p.entregador || ((DB.funcionarios || []).find(f => Number(f.id) === Number(p.entregador_id)) || {}).nome
   }));
   res.json({ protocolos });
 });
 app.post('/api/protocolo-entregas/criar', (req, res) => {
+  const destinatario = String(req.body.destinatario || req.body.cliente || '').trim();
+  const entregadorNome = String(req.body.entregador_nome || req.body.entregador || '').trim();
+  const itens = Array.isArray(req.body.itens) ? req.body.itens.join(', ') : String(req.body.itens || '').trim();
+  const valor = Number(req.body.valor ?? req.body.valor_total ?? 0);
+  if (!destinatario || !entregadorNome || !itens) return res.json({ erro: 'Informe o destinatário, o entregador e os itens da entrega.' });
+  if (!(valor > 0)) return res.json({ erro: 'Informe o valor da entrega (maior que zero).' });
   const protocolo = 'ENT-' + hoje().replace(/-/g, '') + '-' + String((DB.protocolos_entrega || []).length + 1).padStart(4, '0');
   DB.protocolos_entrega = DB.protocolos_entrega || [];
-  DB.protocolos_entrega.push({ id: nextId('protocolos_entrega'), protocolo, ...req.body, status: 'pendente', criado_em: agora(), assinatura_recebedor: null });
+  DB.protocolos_entrega.push({ id: nextId('protocolos_entrega'), protocolo, ...req.body, destinatario, entregador_nome: entregadorNome, itens, valor, status: 'pendente', criado_em: agora(), assinatura_recebedor: null });
   saveDB();
   res.json({ sucesso: true, protocolo });
 });
@@ -4572,9 +4675,14 @@ function salvarConfigSistema(chave, valor) {
 app.get('/api/admin/configuracoes', (req, res) => {
   if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador acessa as Configurações.' });
   const admin = (DB.funcionarios || []).find(f => String(f.id) === String(req.usuario.id));
-  res.json({ sucesso: true, admin: adminSemSenha(admin), acesso_remoto_url: configSistema('acesso_remoto_url') });
+  // Aviso quando a tabela de configurações não existe no Supabase: sem ela,
+  // o acesso remoto configurado não fica salvo após reiniciar o servidor.
+  const avisoConfig = (STATUS_BANCO.tabelas_com_erro || []).includes('configuracoes_sistema')
+    ? 'A tabela configuracoes_sistema não foi encontrada no Supabase — rode a migração sql/15-folha-pagamento.sql (ela também cria essa tabela). Sem ela, o acesso remoto configurado não fica salvo após reiniciar.'
+    : null;
+  res.json({ sucesso: true, admin: adminSemSenha(admin), acesso_remoto_url: configSistema('acesso_remoto_url'), aviso_config: avisoConfig });
 });
-app.post('/api/admin/configuracoes', (req, res) => {
+app.post('/api/admin/configuracoes', async (req, res) => {
   if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador altera as Configurações.' });
   const admin = (DB.funcionarios || []).find(f => String(f.id) === String(req.usuario.id));
   if (!admin) return res.status(404).json({ sucesso: false, erro: 'Administrador não encontrado.' });
@@ -4591,6 +4699,26 @@ app.post('/api/admin/configuracoes', (req, res) => {
     const dup = (DB.funcionarios || []).find(f => String(f.matricula || '').trim() === matricula && String(f.id) !== String(admin.id));
     if (dup) return res.status(400).json({ sucesso: false, erro: 'Matrícula já cadastrada para ' + (dup.nome || '') + '.' });
     if (b.email !== undefined && b.email !== '' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(b.email))) return res.status(400).json({ sucesso: false, erro: 'E-mail inválido.' });
+    // Gravação direta e aguardada no Supabase ANTES de mexer na memória:
+    // o saveDB() em fila é assíncrono e silencioso — se a coluna/tabela
+    // não existir no Supabase, o dado sumia no restart sem nenhum erro
+    // visível (foi o que aconteceu com o telefone do ADM e com o acesso
+    // remoto: a tela respondia sucesso, mas nada persistia). O upsert
+    // direto falha na hora e devolve o motivo exato. Em modo local
+    // (sem Supabase) o saveDB() já grava o arquivo e o upsert é pulado.
+    if (USAR_SUPABASE) {
+      try {
+        const rowFunc = { id: admin.id, nome, matricula };
+        if (b.email !== undefined) rowFunc.email = String(b.email || '').trim();
+        if (b.telefone !== undefined) rowFunc.telefone = String(b.telefone || '').trim();
+        if (b.cargo !== undefined) rowFunc.cargo = String(b.cargo || '').trim();
+        if (b.unidade_id !== undefined && b.unidade_id !== null && b.unidade_id !== '') rowFunc.unidade_id = Number(b.unidade_id);
+        const { error: erroFunc } = await supabase.from('funcionarios').upsert(rowFunc, { onConflict: 'id' });
+        if (erroFunc) throw erroFunc;
+      } catch (e) {
+        return res.status(500).json({ sucesso: false, erro: 'Não foi possível salvar os dados do ADM no Supabase: ' + (e.message || e) + ' — rode a migração sql/15-folha-pagamento.sql.' });
+      }
+    }
     admin.nome = nome; admin.matricula = matricula;
     if (b.email !== undefined) admin.email = String(b.email || '').trim();
     if (b.telefone !== undefined) admin.telefone = String(b.telefone || '').trim();
@@ -4598,7 +4726,18 @@ app.post('/api/admin/configuracoes', (req, res) => {
     if (b.unidade_id !== undefined && b.unidade_id !== null && b.unidade_id !== '') admin.unidade_id = Number(b.unidade_id);
     admin.atualizado_em = agora();
   }
-  if (b.acesso_remoto_url !== undefined) salvarConfigSistema('acesso_remoto_url', String(b.acesso_remoto_url || '').trim());
+  if (b.acesso_remoto_url !== undefined) {
+    const urlRemoto = String(b.acesso_remoto_url || '').trim();
+    if (USAR_SUPABASE) {
+      try {
+        const { error: erroCfg } = await supabase.from('configuracoes_sistema').upsert({ chave: 'acesso_remoto_url', valor: urlRemoto, atualizado_em: agora() }, { onConflict: 'chave' });
+        if (erroCfg) throw erroCfg;
+      } catch (e) {
+        return res.status(500).json({ sucesso: false, erro: 'Não foi possível salvar o acesso remoto no Supabase: ' + (e.message || e) + ' — rode a migração sql/15-folha-pagamento.sql.' });
+      }
+    }
+    salvarConfigSistema('acesso_remoto_url', urlRemoto);
+  }
   saveDB();
   res.json({ sucesso: true, admin: adminSemSenha(admin), acesso_remoto_url: configSistema('acesso_remoto_url') });
 });
@@ -5011,81 +5150,256 @@ app.post('/api/admin/funcionarios/:id/reset-senha', async (req, res) => {
 // 💰 FOLHA DE PAGAMENTO
 // ==========================================
 
-// Gerar folha
-app.post('/api/folha/gerar', async (req, res) => {
-  try {
-    const { competencia, funcionarios } = req.body;
-    const resultados = [];
+// ==========================================
+// 💰 FOLHA DE PAGAMENTO (dentro do RH)
+// ==========================================
+// A folha é emitida e configurada na aba RH → "Folha de pagamento"
+// (só ADM/RH — ver permissoes.js) e fica gravada no servidor
+// (tabelas folha_pagamento e folha_config, no espelho TABELAS).
+// Nada fica só no navegador: a aba do RH lê e grava por estas rotas.
+//
+// CÁLCULO (rubricas): o salário-base e os benefícios vêm do cadastro
+// do servidor (cargo/salário, dependentes, VT, VA, saúde, jornada).
+// Proventos: salário-base − desconto de faltas + horas extras
+// (salário ÷ divisor_horas × multiplicador) + adicional noturno.
+// Descontos: INSS (progressivo, sobre os proventos), IRRF (progressivo,
+// com dedução por dependente e redução da Lei 15.270/2025), VT
+// (percentual do salário, limitado ao benefício), VA, saúde, VR,
+// combustível e passagens (valores do cadastro). FGTS (8% sobre os
+// proventos) é CUSTO DO EMPREGADOR — aparece na folha, mas NÃO entra
+// nos descontos nem no líquido (o código antigo somava o FGTS aos
+// descontos; isso foi corrigido). Líquido = proventos − descontos.
+// As horas extras são informadas na emissão (não há registro de ponto
+// de extras no sistema); as faltas também são informadas na emissão.
+// Todos os parâmetros (alíquotas, faixas, divisores, percentuais) são
+// configuráveis na tela "Configuração da folha de pagamento" e ficam
+// salvos em folha_config (id 1); sem configuração salva, valem os
+// padrões 2026 (INSS Portaria MPS/MF 13/2026; IRRF tabela 2026).
 
-    for (const func of funcionarios) {
-      // Cálculos automáticos
-      const inss = Number((func.salario_base * 0.11).toFixed(2));
-      const fgts = Number((func.salario_base * 0.08).toFixed(2));
-      
-      // Cálculo IRRF (simplificado - alíquota padrão)
-      let irrf = 0;
-      if (func.salario_base > 2826.66) {
-        irrf = Number(((func.salario_base - 1903.98) * 0.15).toFixed(2));
-      }
+// Padrões 2026 (mesmos números da prévia que o RH já mostrava).
+const FOLHA_CONFIG_PADRAO = {
+  inss_faixas: [[1621.00, 0.075], [2902.84, 0.09], [4354.27, 0.12], [8475.55, 0.14]],
+  inss_teto: 8475.55,
+  irrf_faixas: [[2428.80, 0.075, 182.16], [2826.65, 0.15, 394.16], [3751.05, 0.225, 675.49], [4664.68, 0.275, 908.73]],
+  irrf_deducao_dependente: 189.59,
+  irrf_reducao_ate_5000: 312.89,
+  irrf_reducao_base: 978.62,
+  irrf_reducao_fator: 0.133145,
+  vt_percentual: 0.06,
+  extra_multiplicador: 1.5,
+  divisor_horas: 220,
+  divisor_faltas: 30,
+  fgts_percentual: 0.08
+};
 
-      const totalProventos = Number((
-        func.salario_base + 
-        (func.horas_extras || 0) + 
-        (func.adicional_noturno || 0)
-      ).toFixed(2));
+// Erro padrão quando a migração sql/15 ainda não foi rodada.
+function tabelaFolhaFalta() {
+  if (!DB.folha_pagamento || (STATUS_BANCO.tabelas_com_erro || []).includes('folha_pagamento')
+    || !DB.folha_config || (STATUS_BANCO.tabelas_com_erro || []).includes('folha_config'))
+    return 'Tabela da folha de pagamento não encontrada no Supabase — rode a migração sql/15-folha-pagamento.sql.';
+  return null;
+}
 
-      const totalDescontos = Number((
-        inss + irrf + fgts + 
-        (func.vr || 0) + (func.va || 0) + 
-        (func.combustivel || 0) + (func.passagens || 0)
-      ).toFixed(2));
+// Lê a configuração salva (linha id 1) mesclada com os padrões.
+function lerFolhaConfig() {
+  const row = (DB.folha_config || []).find(r => Number(r.id) === 1) || {};
+  const cfg = { ...FOLHA_CONFIG_PADRAO };
+  for (const k of Object.keys(FOLHA_CONFIG_PADRAO)) {
+    if (row[k] !== undefined && row[k] !== null && row[k] !== '') cfg[k] = row[k];
+  }
+  for (const k of ['inss_faixas', 'irrf_faixas']) {
+    if (typeof cfg[k] === 'string') { try { cfg[k] = JSON.parse(cfg[k]); } catch (e) { cfg[k] = FOLHA_CONFIG_PADRAO[k]; } }
+    if (!Array.isArray(cfg[k]) || !cfg[k].length) cfg[k] = FOLHA_CONFIG_PADRAO[k];
+    else cfg[k] = cfg[k].map(fx => (Array.isArray(fx) ? fx.map(Number) : fx)).sort((a, b) => (a[0] || 0) - (b[0] || 0));
+  }
+  return cfg;
+}
 
-      const liquido = Number((totalProventos - totalDescontos).toFixed(2));
-
-      const { data, error } = await supabase
-        .from('folha_pagamento')
-        .insert({
-          funcionario_id: func.id,
-          competencia,
-          salario_base: func.salario_base,
-          horas_extras: func.horas_extras || 0,
-          adicional_noturno: func.adicional_noturno || 0,
-          total_proventos: totalProventos,
-          inss, irrf, fgts,
-          vr: func.vr || 0,
-          va: func.va || 0,
-          combustivel: func.combustivel || 0,
-          passagens: func.passagens || 0,
-          total_descontos: totalDescontos,
-          liquido_receber: liquido,
-          status: 'gerada'
-        })
-        .select();
-
-      if (error) throw error;
-      resultados.push(data[0]);
+// Valida uma configuração enviada pelo navegador (parcial: só o que veio).
+function validarFolhaConfig(body) {
+  const atual = lerFolhaConfig();
+  const cfg = { ...atual };
+  const checarNum = (v, min, max, nome) => {
+    if (v === undefined || v === null || v === '') return null;
+    const n = Number(v);
+    if (!Number.isFinite(n)) return nome + ' inválido.';
+    if (min !== null && n < min) return nome + ' não pode ser menor que ' + min + '.';
+    if (max !== null && n > max) return nome + ' não pode ser maior que ' + max + '.';
+    return n;
+  };
+  const campos = [
+    ['vt_percentual', 'VT', 0, 1], ['fgts_percentual', 'FGTS', 0, 1],
+    ['extra_multiplicador', 'Multiplicador de horas extras', 0.1, 10],
+    ['divisor_horas', 'Divisor de horas', 1, 1000], ['divisor_faltas', 'Divisor de faltas', 1, 100],
+    ['irrf_deducao_dependente', 'Dedução por dependente (R$)', 0, 10000],
+    ['inss_teto', 'Teto do INSS (R$)', 0, 100000],
+    ['irrf_reducao_ate_5000', 'Redução do IRRF até R$ 5.000', 0, 10000],
+    ['irrf_reducao_base', 'Base da redução do IRRF', 0, 10000],
+    ['irrf_reducao_fator', 'Fator da redução do IRRF', 0, 1]
+  ];
+  for (const [chave, nome, min, max] of campos) {
+    if (body[chave] === undefined) continue;
+    const r = checarNum(body[chave], min, max, nome);
+    if (typeof r === 'string') return { ok: false, erro: r };
+    if (r !== null) cfg[chave] = r;
+  }
+  for (const chave of ['inss_faixas', 'irrf_faixas']) {
+    if (body[chave] === undefined) continue;
+    let arr = body[chave];
+    if (typeof arr === 'string') { try { arr = JSON.parse(arr); } catch (e) { return { ok: false, erro: 'Tabela ' + chave + ' inválida.' }; } }
+    if (!Array.isArray(arr) || !arr.length || arr.length > 10) return { ok: false, erro: 'Tabela ' + chave + ' inválida.' };
+    const nCol = chave === 'inss_faixas' ? 2 : 3;
+    for (const fx of arr) {
+      if (!Array.isArray(fx) || fx.length < nCol) return { ok: false, erro: 'Tabela ' + chave + ' inválida.' };
+      if (!Number.isFinite(Number(fx[0])) || Number(fx[0]) <= 0) return { ok: false, erro: 'Tabela ' + chave + ': limite inválido.' };
+      if (!Number.isFinite(Number(fx[1])) || Number(fx[1]) < 0 || Number(fx[1]) > 1) return { ok: false, erro: 'Tabela ' + chave + ': alíquota inválida (0 a 1).' };
+      if (nCol === 3 && (!Number.isFinite(Number(fx[2])) || Number(fx[2]) < 0)) return { ok: false, erro: 'Tabela ' + chave + ': dedução inválida.' };
     }
+    cfg[chave] = arr.map(fx => fx.map(Number)).sort((a, b) => a[0] - b[0]);
+  }
+  return { ok: true, config: cfg };
+}
 
-    res.json({ sucesso: true, dados: resultados });
+function inssProgressivo(base, faixas, teto) {
+  const b = Math.min(Number(base) || 0, Number(teto) || 0);
+  let total = 0, ant = 0;
+  for (const fx of faixas) {
+    const limite = Number(fx[0]), aliq = Number(fx[1]);
+    if (!Number.isFinite(limite) || !Number.isFinite(aliq)) continue;
+    if (b > ant) { total += (Math.min(b, limite) - ant) * aliq; ant = limite; }
+  }
+  return arred2(total);
+}
+
+function irrfProgressivo(bruto, inss, dep, cfg) {
+  const bc = (Number(bruto) || 0) - (Number(inss) || 0) - (Number(dep) || 0) * (Number(cfg.irrf_deducao_dependente) || 0);
+  let v = 0;
+  for (const fx of cfg.irrf_faixas) {
+    const limite = Number(fx[0]), aliq = Number(fx[1]), ded = Number(fx[2]) || 0;
+    if (!Number.isFinite(limite) || !Number.isFinite(aliq)) continue;
+    if (bc > limite) v = bc * aliq - ded;
+  }
+  if (v > 0) {
+    let red = 0;
+    if (bc <= 5000) red = Math.min(Number(cfg.irrf_reducao_ate_5000) || 0, v);
+    else if (bc <= 7350) red = Math.min(Math.max(0, (Number(cfg.irrf_reducao_base) || 0) - (Number(cfg.irrf_reducao_fator) || 0) * bc), v);
+    v -= red;
+  }
+  return arred2(Math.max(0, v));
+}
+
+// Calcula a folha de UM funcionário a partir do cadastro do servidor.
+function calcularFolhaServidor(f, cfg, faltas, extrasHoras) {
+  const salario = Number(f.salario ?? f.salario_base ?? 0) || 0;
+  const dep = Number(f.dep ?? f.dependentes ?? 0) || 0;
+  const vtBeneficio = Number(f.vt ?? f.vale_transporte ?? 0) || 0;
+  const va = Number(f.va ?? f.vale_alimentacao ?? 0) || 0;
+  const saude = Number(f.saude ?? f.plano_saude ?? 0) || 0;
+  const adicNoturno = Number(f.adicional_noturno ?? 0) || 0;
+  const vr = Number(f.vr ?? 0) || 0;
+  const combustivel = Number(f.combustivel ?? 0) || 0;
+  const passagens = Number(f.passagens ?? 0) || 0;
+  const faltaDesc = arred2(salario / (Number(cfg.divisor_faltas) || 30) * (Number(faltas) || 0));
+  const extraVal = arred2(salario / (Number(cfg.divisor_horas) || 220) * (Number(cfg.extra_multiplicador) || 1.5) * (Number(extrasHoras) || 0));
+  const bruto = arred2(salario - faltaDesc + extraVal + adicNoturno);
+  const inss = inssProgressivo(bruto, cfg.inss_faixas, cfg.inss_teto);
+  const irrf = irrfProgressivo(bruto, inss, dep, cfg);
+  const vtDesc = arred2(Math.min(salario * (Number(cfg.vt_percentual) || 0), vtBeneficio));
+  const descontos = arred2(inss + irrf + vtDesc + va + saude + vr + combustivel + passagens);
+  const liquido = arred2(bruto - descontos);
+  const fgts = arred2(bruto * (Number(cfg.fgts_percentual) || 0));
+  return {
+    salario_base: salario, faltas_dias: Number(faltas) || 0, horas_extras_qtd: Number(extrasHoras) || 0,
+    falta_desc: faltaDesc, horas_extras: extraVal, extra_valor: extraVal, adicional_noturno: adicNoturno,
+    total_proventos: bruto, inss, irrf, fgts, vr, va, combustivel, passagens,
+    vt_desconto: vtDesc, saude, dependentes: dep,
+    total_descontos: descontos, liquido_receber: liquido
+  };
+}
+
+function somarFolha(rows) {
+  const s = { funcionarios: (rows || []).length, proventos: 0, descontos: 0, liquido: 0, fgts: 0 };
+  for (const r of rows || []) {
+    s.proventos = arred2(s.proventos + (Number(r.total_proventos) || 0));
+    s.descontos = arred2(s.descontos + (Number(r.total_descontos) || 0));
+    s.liquido = arred2(s.liquido + (Number(r.liquido_receber) || 0));
+    s.fgts = arred2(s.fgts + (Number(r.fgts) || 0));
+  }
+  return s;
+}
+
+// Ler a configuração da folha (padrões 2026 quando nunca foi salva).
+app.get('/api/folha/config', (req, res) => {
+  const falta = tabelaFolhaFalta();
+  if (falta) return res.status(500).json({ sucesso: false, erro: falta });
+  res.json({ sucesso: true, config: lerFolhaConfig() });
+});
+
+// Salvar a configuração da folha (ADM/RH; só os campos enviados mudam).
+app.post('/api/folha/config', (req, res) => {
+  const falta = tabelaFolhaFalta();
+  if (falta) return res.status(500).json({ sucesso: false, erro: falta });
+  const v = validarFolhaConfig(req.body || {});
+  if (!v.ok) return res.status(400).json({ sucesso: false, erro: v.erro });
+  let row = (DB.folha_config || []).find(r => Number(r.id) === 1);
+  if (!row) { row = { id: 1 }; DB.folha_config.push(row); }
+  Object.assign(row, v.config, { atualizado_em: agora(), atualizado_por: (req.usuario && req.usuario.matricula) || '' });
+  saveDB();
+  res.json({ sucesso: true, config: lerFolhaConfig() });
+});
+
+// Gerar folha (emitir — servidor)
+// O navegador envia só {competencia, funcionarios:[{id, faltas, extras}]}.
+// Salário, dependentes, VT/VA/saúde e jornada vêm do cadastro do servidor.
+// A reemissão da mesma competência atualiza a linha existente (volta para 'gerada').
+app.post('/api/folha/gerar', async (req, res) => {
+  const falta = tabelaFolhaFalta();
+  if (falta) return res.status(500).json({ sucesso: false, erro: falta });
+  try {
+    const b = req.body || {};
+    const competencia = String(b.competencia || '').trim();
+    if (!/^\d{4}-\d{2}$/.test(competencia)) return res.status(400).json({ sucesso: false, erro: 'Competência inválida — use o formato AAAA-MM.' });
+    const lista = Array.isArray(b.funcionarios) ? b.funcionarios : [];
+    if (!lista.length) return res.status(400).json({ sucesso: false, erro: 'Nenhum funcionário informado para gerar a folha.' });
+    const cfg = lerFolhaConfig();
+    const geradas = [], puladas = [];
+    for (const item of lista) {
+      const func = (DB.funcionarios || []).find(f => String(f.id) === String(item.id));
+      if (!func) { puladas.push({ id: item.id, motivo: 'Funcionário não encontrado.' }); continue; }
+      if (String(func.status || '').toUpperCase() === 'INATIVO') { puladas.push({ id: func.id, nome: func.nome, motivo: 'Funcionário inativo.' }); continue; }
+      if (!podeVerTodasFiliais(req.usuario) && req.usuario && Number(req.usuario.unidade_id) > 0 && Number(func.unidade_id) !== Number(req.usuario.unidade_id)) { puladas.push({ id: func.id, nome: func.nome, motivo: 'Funcionário de outra unidade.' }); continue; }
+      const c = calcularFolhaServidor(func, cfg, item.faltas, item.extras);
+      const existente = (DB.folha_pagamento || []).find(r => String(r.funcionario_id) === String(func.id) && String(r.competencia) === competencia);
+      const base = { funcionario_id: String(func.id), competencia, unidade_id: func.unidade_id || null, ...c, status: 'gerada' };
+      if (existente) { Object.assign(existente, base, { conferida_por_id: null, conferida_em: null }); geradas.push({ ...existente, _reemitida: true }); }
+      else { const row = { id: nextId('folha_pagamento'), ...base }; DB.folha_pagamento.push(row); geradas.push(row); }
+    }
+    saveDB();
+    res.json({ sucesso: true, competencia, geradas, puladas, totais: somarFolha(geradas) });
   } catch (erro) {
     res.status(400).json({ sucesso: false, erro: erro.message });
   }
 });
 
-// Listar folhas
+// Listar folhas (servidor) — com nome/matrícula/cargo e totais da competência
 app.get('/api/folha', async (req, res) => {
+  const falta = tabelaFolhaFalta();
+  if (falta) return res.status(500).json({ sucesso: false, erro: falta });
   try {
-    const { competencia } = req.query;
-    let consulta = supabase.from('folha_pagamento').select(`
-      *,
-      funcionarios (nome, matricula)
-    `);
-    
-    if (competencia) consulta = consulta.eq('competencia', competencia);
-    
-    const { data, error } = await consulta.order('created_at', { ascending: false });
-    if (error) throw error;
-    res.json({ sucesso: true, dados: data });
+    const { competencia, status } = req.query;
+    let lista = (DB.folha_pagamento || []).slice();
+    if (competencia) lista = lista.filter(r => String(r.competencia) === String(competencia));
+    if (status) lista = lista.filter(r => String(r.status) === String(status));
+    // Escopo por unidade: quem não vê todas as filiais só vê a folha da própria unidade.
+    if (!podeVerTodasFiliais(req.usuario) && req.usuario && Number(req.usuario.unidade_id) > 0) {
+      lista = lista.filter(r => Number(r.unidade_id) === Number(req.usuario.unidade_id));
+    }
+    lista.sort((a, b) => (Number(b.id) || 0) - (Number(a.id) || 0));
+    const dados = lista.map(r => {
+      const f = (DB.funcionarios || []).find(x => String(x.id) === String(r.funcionario_id));
+      return { ...r, nome: f ? f.nome : '', matricula: f ? f.matricula : '', cargo: f ? f.cargo : '' };
+    });
+    res.json({ sucesso: true, dados, totais: somarFolha(dados) });
   } catch (erro) {
     res.status(400).json({ sucesso: false, erro: erro.message });
   }
@@ -5093,22 +5407,17 @@ app.get('/api/folha', async (req, res) => {
 
 // Conferir folha
 app.put('/api/folha/:id/conferir', async (req, res) => {
+  const falta = tabelaFolhaFalta();
+  if (falta) return res.status(500).json({ sucesso: false, erro: falta });
   try {
-    const { id } = req.params;
-    const { conferente_matricula } = req.body;
-
-    const { data, error } = await supabase
-      .from('folha_pagamento')
-      .update({
-        status: 'conferida',
-        conferida_por_id: conferente_matricula,
-        conferida_em: new Date()
-      })
-      .eq('id', id)
-      .select();
-
-    if (error) throw error;
-    res.json({ sucesso: true, dados: data[0] });
+    const id = req.params.id;
+    const row = (DB.folha_pagamento || []).find(r => String(r.id) === String(id));
+    if (!row) return res.status(404).json({ sucesso: false, erro: 'Folha não encontrada.' });
+    row.status = 'conferida';
+    row.conferida_por_id = String((req.body && req.body.conferente_matricula) || (req.usuario && req.usuario.matricula) || '');
+    row.conferida_em = agora();
+    saveDB();
+    res.json({ sucesso: true, dados: row });
   } catch (erro) {
     res.status(400).json({ sucesso: false, erro: erro.message });
   }

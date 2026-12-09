@@ -433,21 +433,66 @@ alter table public.configuracoes_sistema
 -- 5. SEGURANÇA (mesmo padrão de sql/01 e 03-modulos-gestao.sql):
 --    só o backend (service_role) acessa; nada no navegador.
 -- =====================================================
-do $$
-declare t text;
-begin
-  foreach t in array array[
-    'crm_contatos','devolucoes','bank_statement','gestao_lancamentos_contabeis',
-    'crm_atividades','crm_atividade_eventos','relatorios_diarios',
-    'pedidos_financeiro','banco_api_config','usuario_painel_prefs',
-    'sessoes','configuracoes_sistema'
-  ]
-  loop
-    execute format('alter table public.%I enable row level security', t);
-    execute format('drop policy if exists %I on public.%I', t || '_service_only', t);
-    execute format('create policy %I on public.%I for all to service_role using (true) with check (true)', t || '_service_only', t);
-    execute format('grant all on public.%I to service_role', t);
-  end loop;
-end $$;
+-- SQL simples, sem DO/FOREACH: o bloco anterior dava erro de
+-- sintaxe no editor do Supabase (e tinha "array array[").
+alter table public.crm_contatos enable row level security;
+drop policy if exists crm_contatos_service_only on public.crm_contatos;
+create policy crm_contatos_service_only on public.crm_contatos for all to service_role using (true) with check (true);
+grant all on public.crm_contatos to service_role;
+
+alter table public.devolucoes enable row level security;
+drop policy if exists devolucoes_service_only on public.devolucoes;
+create policy devolucoes_service_only on public.devolucoes for all to service_role using (true) with check (true);
+grant all on public.devolucoes to service_role;
+
+alter table public.bank_statement enable row level security;
+drop policy if exists bank_statement_service_only on public.bank_statement;
+create policy bank_statement_service_only on public.bank_statement for all to service_role using (true) with check (true);
+grant all on public.bank_statement to service_role;
+
+alter table public.gestao_lancamentos_contabeis enable row level security;
+drop policy if exists gestao_lancamentos_contabeis_service_only on public.gestao_lancamentos_contabeis;
+create policy gestao_lancamentos_contabeis_service_only on public.gestao_lancamentos_contabeis for all to service_role using (true) with check (true);
+grant all on public.gestao_lancamentos_contabeis to service_role;
+
+alter table public.crm_atividades enable row level security;
+drop policy if exists crm_atividades_service_only on public.crm_atividades;
+create policy crm_atividades_service_only on public.crm_atividades for all to service_role using (true) with check (true);
+grant all on public.crm_atividades to service_role;
+
+alter table public.crm_atividade_eventos enable row level security;
+drop policy if exists crm_atividade_eventos_service_only on public.crm_atividade_eventos;
+create policy crm_atividade_eventos_service_only on public.crm_atividade_eventos for all to service_role using (true) with check (true);
+grant all on public.crm_atividade_eventos to service_role;
+
+alter table public.relatorios_diarios enable row level security;
+drop policy if exists relatorios_diarios_service_only on public.relatorios_diarios;
+create policy relatorios_diarios_service_only on public.relatorios_diarios for all to service_role using (true) with check (true);
+grant all on public.relatorios_diarios to service_role;
+
+alter table public.pedidos_financeiro enable row level security;
+drop policy if exists pedidos_financeiro_service_only on public.pedidos_financeiro;
+create policy pedidos_financeiro_service_only on public.pedidos_financeiro for all to service_role using (true) with check (true);
+grant all on public.pedidos_financeiro to service_role;
+
+alter table public.banco_api_config enable row level security;
+drop policy if exists banco_api_config_service_only on public.banco_api_config;
+create policy banco_api_config_service_only on public.banco_api_config for all to service_role using (true) with check (true);
+grant all on public.banco_api_config to service_role;
+
+alter table public.usuario_painel_prefs enable row level security;
+drop policy if exists usuario_painel_prefs_service_only on public.usuario_painel_prefs;
+create policy usuario_painel_prefs_service_only on public.usuario_painel_prefs for all to service_role using (true) with check (true);
+grant all on public.usuario_painel_prefs to service_role;
+
+alter table public.sessoes enable row level security;
+drop policy if exists sessoes_service_only on public.sessoes;
+create policy sessoes_service_only on public.sessoes for all to service_role using (true) with check (true);
+grant all on public.sessoes to service_role;
+
+alter table public.configuracoes_sistema enable row level security;
+drop policy if exists configuracoes_sistema_service_only on public.configuracoes_sistema;
+create policy configuracoes_sistema_service_only on public.configuracoes_sistema for all to service_role using (true) with check (true);
+grant all on public.configuracoes_sistema to service_role;
 
 grant usage, select on all sequences in schema public to service_role;

@@ -23,7 +23,7 @@ const MODULOS_COMUNS = ['dashboard', 'agenda', 'post-its', 'calculadora'];
 // modulosDoUsuario() e espelhado no front (MODULOS_SO_ADM em dashboard.html).
 // 'seguranca' (Segurança/Pânico) fica fora de propósito: a política permite
 // que qualquer funcionário autenticado acione o alerta da filial.
-const MODULOS_SO_ADM = ['gerente', 'controle-matriz', 'matriz', 'gestao-sap', 'gestao-juridico', 'gestao-edras', 'rh-folha', 'planejamento', 'folha_pagamento', 'bot-config', 'bot-celular', 'ia-vendas', 'meta-ia', 'site-stats', 'site-eventos', 'site-clientes', 'site-pedidos', 'auditoria', 'auditoria-exclusoes', 'suporte_tecnico', 'backup', 'admin', 'folha', 'descontos-parceiros', 'caixas-adm', 'configuracoes', 'acesso-remoto'];
+const MODULOS_SO_ADM = ['gerente', 'controle-matriz', 'matriz', 'gestao-sap', 'gestao-juridico', 'gestao-edras', 'planejamento', 'folha_pagamento', 'bot-config', 'bot-celular', 'ia-vendas', 'meta-ia', 'site-stats', 'site-eventos', 'site-clientes', 'site-pedidos', 'auditoria', 'auditoria-exclusoes', 'suporte_tecnico', 'backup', 'admin', 'descontos-parceiros', 'caixas-adm', 'configuracoes', 'acesso-remoto'];
 
 // Perfis padrão (mesma matriz usada em public/dashboard.html).
 // Caixa: SOMENTE Ponto e PDV. Atendente: PDV + consultar/cadastrar cliente
@@ -37,7 +37,7 @@ const MODULOS_POR_ROLE = {
   vendedor: ['pdv-usuario', 'caixa', 'vendas', 'comandas', 'clientes', 'pedidos-site', 'atendimento', 'crm_leads'],
   atendente: ['pdv-usuario', 'caixa', 'clientes', 'ponto-usuario'],
   financeiro: ['contas', 'tesouraria', 'fluxo-caixa', 'conciliacao', 'boletos', 'notas-fiscais', 'vendas'],
-  rh: ['funcionarios', 'cargos', 'ponto', 'ferias', 'holerites', 'rescisao', 'documentos-rh', 'checklists'],
+  rh: ['funcionarios', 'cargos', 'ponto', 'ferias', 'holerites', 'rescisao', 'documentos-rh', 'checklists', 'rh-folha'],
   supervisor: ['caixa', 'vendas', 'comandas', 'clientes', 'produtos', 'fornecedores', 'compras', 'devolucoes', 'estoque', 'ponto', 'checklists', 'logistica', 'chamados'],
   gerente: ['caixa', 'pdv-emergencial', 'configuracao-pdv', 'produtos', 'clientes', 'fornecedores', 'funcionarios', 'cargos', 'unidades', 'patrimonio', 'imoveis', 'fichas-tecnicas', 'ordens-servico', 'producao', 'vendas', 'comandas', 'pedidos-site', 'atendimento', 'eventos', 'estoque', 'compras', 'devolucoes', 'contas', 'tesouraria', 'notas-fiscais', 'boletos', 'ifood', 'integracoes', 'metas', 'autorizacoes', 'ponto', 'ferias', 'holerites', 'rescisao', 'documentos-rh', 'logistica', 'checklists', 'chamados', 'protocolo-entregas']
 };
@@ -224,7 +224,7 @@ const POLITICA = {
   'pdv': { ler: null, escrever: null },
   'registros': { ler: null, escrever: 'admin' },
   'admin': { ler: 'admin', escrever: 'admin' },
-  'folha': { ler: 'admin', escrever: 'admin' },
+  'folha': { ler: 'rh-folha', escrever: 'rh-folha' },
   'descontos-parceiros': { ler: 'admin' },
   'backup': { ler: 'admin', escrever: 'admin' },
   'atendimento': { ler: null, escrever: null },
@@ -247,7 +247,6 @@ const ROTAS_ADMIN = [
   /^\/api\/registros\/arquivar$/,
   /^\/api\/site\/config$/,
   /^\/api\/bot\/(config|regras)/,
-  /^\/api\/folha/,
   /^\/api\/admin\//,
   /^\/api\/backup/,
   /^\/api\/almoxarifado/,
@@ -259,7 +258,7 @@ function exigirAdmin(metodo, caminho) {
   // Trocar a propria senha nao e acao de administrador: qualquer sessao pode.
   if (/^\/api\/senha\/trocar$/.test(caminho)) return false;
   if (String(metodo).toUpperCase() === 'GET') {
-    return /^\/api\/(auditoria|admin|folha|descontos-parceiros|backup)/.test(caminho) ||
+    return /^\/api\/(auditoria|admin|descontos-parceiros|backup)/.test(caminho) ||
       /^\/api\/funcionarios\/completo$/.test(caminho);
   }
   return ROTAS_ADMIN.some(re => re.test(caminho));
