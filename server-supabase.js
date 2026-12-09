@@ -4194,8 +4194,12 @@ function liberarPedidoSiteParaEntrega(pedidoFin){
 }
 app.get('/api/site/config', (req, res) => res.json({ config: lerConfigSite() }));
 app.post('/api/site/config', (req, res) => {
-  const matricula = textoSite(req.body?.usuario?.matricula, 100);
-  const senha = String(req.body?.senha_usuario || '');
+  // A senha de confirmação chega no cabeçalho X-Confirm-Password: o apiPOST
+  // do painel nunca envia segredos no JSON (apaga senha_usuario e usuario
+  // do corpo). Ler só de req.body devolvia 401 sempre, com qualquer senha
+  // — era o "Editar Site não salva". dadosConfirmacao aceita corpo,
+  // cabeçalho e sessão, como os demais handlers de confirmação.
+  const { matricula, senha } = dadosConfirmacao(req);
   const funcionario = (DB.funcionarios || []).find(f => f.matricula === matricula && f.status !== 'INATIVO');
   if (!funcionario || !verificarSenha(funcionario.senha_hash, senha)) return res.status(401).json({ sucesso: false, erro: 'Confirme sua senha para salvar as alterações.' });
   if (funcionario.role !== 'admin' && funcionario.unidade_tipo !== 'matriz') return res.status(403).json({ sucesso: false, erro: 'Somente a administração da matriz pode editar o site.' });
@@ -6208,9 +6212,11 @@ app.post('/api/treinamentos', (req, res) => {
   res.json({ sucesso: true, dados: { ...curso, avaliacao: avaliacao.map(q => ({ pergunta: q.pergunta })) } });
 });
 app.post('/api/treinamentos/avaliar', (req, res) => {
-  const matricula = String(req.body?.usuario?.matricula || '');
+  // Mesmo motivo do /api/site/config: a senha chega no cabeçalho
+  // X-Confirm-Password (o apiPOST apaga senha_usuario e usuario do corpo).
+  const { matricula, senha } = dadosConfirmacao(req);
   const funcionario = (DB.funcionarios || []).find(f => f.matricula === matricula && f.status !== 'INATIVO');
-  if (!funcionario || !verificarSenha(funcionario.senha_hash, String(req.body?.senha_usuario || ''))) return res.status(401).json({ sucesso: false, erro: 'Confirme sua senha para registrar a avaliação.' });
+  if (!funcionario || !verificarSenha(funcionario.senha_hash, senha)) return res.status(401).json({ sucesso: false, erro: 'Confirme sua senha para registrar a avaliação.' });
   const curso = (DB.treinamentos || []).find(t => String(t.id) === String(req.body.treinamento_id) && t.ativo !== false);
   if (!curso) return res.status(404).json({ sucesso: false, erro: 'Curso não encontrado.' });
   const respostas = Array.isArray(req.body.respostas) ? req.body.respostas : [];

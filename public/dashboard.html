@@ -10295,6 +10295,11 @@ function validarSenhaServidor(senha){
     }catch(e){ resolve('indisponivel'); }
   });
 }
+/* Exposto no global: confirmarComSenha() (script principal) valida a senha
+   no servidor antes de confirmar; sem isto, typeof validarSenhaServidor
+   era 'undefined' aqui fora da IIFE e qualquer senha passava no modal —
+   o erro só aparecia depois, na gravação. */
+window.validarSenhaServidor = validarSenhaServidor;
 function enviarLogServidor(reg){
   try{
     if(!servidorLigado()) return;
