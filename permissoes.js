@@ -162,6 +162,14 @@ function rotaPublica(metodo, caminho) {
 // ---------------------------------------------------------------------------
 const POLITICA = {
   'perfis-permissao': { ler: null, escrever: 'admin' },
+  // Preferências do próprio painel (Montar meu painel, fundo, ordem dos
+  // atalhos): qualquer usuário logado pode ler e gravar AS SUAS — o handler
+  // de /api/usuario/painel-prefs usa a matrícula da sessão e ignora a
+  // matrícula do corpo, então ninguém lê/grava a preferência de outro. Sem
+  // esta regra, o padrão de moduloDaRota (escrita sem regra = 'admin')
+  // devolvia 403 para todo não-ADM e o salvamento falhava em silêncio
+  // (o front dizia "Painel salvo." e a escolha voltava na hora).
+  'usuario': { ler: null, escrever: null },
   'agenda': { ler: 'agenda', escrever: 'agenda' },
   'post-its': { ler: 'post-its', escrever: 'post-its' },
   'dashboard': { ler: 'admin' },

@@ -1929,12 +1929,14 @@ async function renderDashboardPerfil(){
 async function salvarFundoUsuario(){
   const cor=document.getElementById('fundoCorUsuario')?.value||'';
   const imagem=document.getElementById('fundoImagemUsuario')?.value.trim()||'';
-  await salvarPrefsPainelUsuario({fundo_cor: cor, fundo_imagem: imagem});
+  const r=await salvarPrefsPainelUsuario({fundo_cor: cor, fundo_imagem: imagem});
+  if(!r || r.erro){ toast('Não consegui salvar o plano de fundo.' + (r && r.erro ? ' ' + r.erro : ''), 'error'); return; }
   toast('Plano de fundo salvo.');
   renderDashboardPerfil();
 }
 async function restaurarFundoUsuario(){
-  await salvarPrefsPainelUsuario({fundo_cor: '', fundo_imagem: ''});
+  const r=await salvarPrefsPainelUsuario({fundo_cor: '', fundo_imagem: ''});
+  if(!r || r.erro){ toast('Não consegui restaurar o plano de fundo.' + (r && r.erro ? ' ' + r.erro : ''), 'error'); return; }
   toast('Plano de fundo restaurado.');
   renderDashboardPerfil();
 }
@@ -1944,7 +1946,12 @@ async function restaurarFundoUsuario(){
    ele tem permissão para usar. */
 async function salvarMontagemPainel(){
   const escolhidos=[...document.querySelectorAll('input[name="atalhoPainel"]:checked')].map(e=>e.value);
-  await salvarPrefsPainelUsuario({atalhos_visiveis: escolhidos, atalhos_ordem: escolhidos});
+  const r=await salvarPrefsPainelUsuario({atalhos_visiveis: escolhidos, atalhos_ordem: escolhidos});
+  /* Antes o toast de sucesso era incondicional: se o servidor recusasse
+     (ex.: 403), a tela dizia "Painel salvo." e o re-render a partir do
+     cache antigo remarcava a caixa na hora. Agora o erro aparece e a
+     escolha do usuário fica na tela para tentar de novo. */
+  if(!r || r.erro){ toast('Não consegui salvar o painel.' + (r && r.erro ? ' ' + r.erro : ''), 'error'); return; }
   toast('Painel salvo.');
   renderDashboardPerfil();
 }
@@ -6447,7 +6454,7 @@ const MODULOS_PERMISSAO_UI = [
   ['fichas-tecnicas','Fichas técnicas'],['ordens-servico','Ordens de serviço'],['producao','Produção'],['vendas','Vendas'],['comandas','Comandas'],['pedidos-site','Pedidos online'],
   ['eventos','Eventos'],['estoque','Estoque'],['compras','Compras'],['devolucoes','Devoluções'],['contas','Contas'],['tesouraria','Tesouraria'],['notas-fiscais','Notas fiscais'],
   ['boletos','Boletos'],['ifood','iFood'],['integracoes','Integrações'],['metas','Metas'],['autorizacoes','Autorizações'],['ponto','Ponto'],['ferias','Férias'],
-  ['holerites','Holerites'],['rescisao','Rescisão'],['documentos-rh','Documentos RH'],['logistica','Logística'],['checklists','Checklists'],['chamados','Chamados'],
+  ['holerites','Holerites'],['rescisao','Rescisão'],['documentos-rh','Documentos RH'],['rh','RH'],['logistica','Logística'],['checklists','Checklists'],['chamados','Chamados'],
   ['protocolo-entregas','Protocolo de entregas'],['bot-config','Configuração do bot'],['gerente','Gerência'],['ia-vendas','IA de vendas'],['agenda','Agenda'],['post-its','Post-it eletrônico'],['calculadora','Calculadora'],['gestao-sap','Contabilidade SAP'],['gestao-juridico','Jurídico'],['gestao-edras','EDRAS'],['meeting','Meeting'],['auditoria','Log de auditoria'],['rh-folha','Folha de Pagamento'],['planejamento','Planejamento & Consultoria'],['pdv','PDV & Caixa'],['financeiro','Financeiro'],['tesouraria-bancos','Tesouraria'],['notas','Notas Fiscais'],['comandas-mesas','Comandas'],['matriz','Controle Matriz'],['pedidos','Pedidos'],['clientes-crm','Clientes — CRM'],['estoque-wms','Estoque — WMS'],['producao-controle','Produção'],['frota','Frota'],
   /* v12: módulos que faltavam na lista de checkboxes — sem eles o perfil
      não podia liberar (nem mostrar o nome de) telas que existem no menu. */
