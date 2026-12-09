@@ -74,11 +74,24 @@ button{cursor:pointer}
 </style>
 </head>
 <body>
-<header class="top"><div class="wrap"><a class="brand" href="/site.html"><img id="logo" src="/icons/nobre_premium_moderno.png" alt=""><span id="brand">Assados Nobre</span></a><nav class="nav"><button onclick="abrirConta()"><span id="nomeClienteTop">Minha conta</span></button><button class="btn" onclick="abrirCarrinho()">Carrinho <span class="count" id="count">0</span></button></nav></div></header>
+<header class="top"><div class="wrap"><a class="brand" href="/site.html"><img id="logo" src="/icons/nobre_premium_moderno.png" alt=""><span id="brand">Assados Nobre</span></a><nav class="nav"><a href="#consultar">Consultar pedido</a><button onclick="abrirConta()"><span id="nomeClienteTop">Minha conta</span></button><button class="btn" onclick="abrirCarrinho()">Carrinho <span class="count" id="count">0</span></button></nav></div></header>
 <main class="wrap">
 <section class="hero" id="hero"><div class="hero-copy"><span class="eyebrow" style="color:#fff">Feito com carinho</span><h1 id="title">Seu sabor favorito, no conforto da sua casa</h1><p id="description">Faça seu pedido online e receba com praticidade.</p><button class="btn" onclick="document.getElementById('catalog').scrollIntoView({behavior:'smooth'})">Ver produtos</button></div></section>
 <div id="promotion"></div>
 <section id="catalog"><div class="section-head"><div><span class="eyebrow">Cardápio online</span><h2>Escolha seus favoritos</h2><small id="prodInfo" style="color:#888"></small></div><input class="search" id="search" placeholder="Buscar produto..." oninput="filtrar()"></div><div class="grid" id="products"><div class="empty">Carregando produtos do banco…</div></div></section>
+<section id="consultar" style="margin:34px 0">
+  <div style="background:#fff;border:1px solid var(--line);border-radius:18px;padding:22px">
+    <span class="eyebrow">Acompanhe seu pedido</span>
+    <h2 style="margin:4px 0 6px;font-size:24px">Consultar pedido</h2>
+    <p style="color:var(--muted);margin:0 0 14px">Digite o número do pedido e o telefone usado na compra.</p>
+    <div class="formgrid">
+      <div class="field"><label>Nº do pedido</label><input id="consultaNumero" placeholder="Ex.: PED-20261209-0001"></div>
+      <div class="field"><label>Telefone</label><input id="consultaTelefone" placeholder="Ex.: 41999999999"></div>
+    </div>
+    <div class="actions" style="justify-content:flex-start"><button class="btn" onclick="consultarPedido()">Consultar</button></div>
+    <div id="consultaResultado" style="margin-top:14px"></div>
+  </div>
+</section>
 <section class="how"><div>🛒<b>1. Escolha</b><span>Adicione ao carrinho.</span></div><div>📍<b>2. Combine</b><span>Entrega, retirada ou encomenda.</span></div><div>💬<b>3. Tire dúvidas</b><span>Converse com nosso assistente.</span></div></section>
 <footer class="footer"><span>© <span id="year"></span> <b id="footerName">Assados Nobre</b></span><div id="social"></div></footer>
 </main>
@@ -210,4 +223,177 @@ function addCart(id){
 }
 function renderCart(){
   const box=document.getElementById('cartLines');
-  if(!cart.length){ box.innerHTML='<div cl
+  if(!cart.length){ box.innerHTML='<div style="padding:20px;text-align:center;color:#888">Seu carrinho está vazio.</div>'; }
+  else{
+    box.innerHTML=cart.map((c,idx)=>`<div class="line"><div><b>${esc(c.nome)}</b><div class="qty"><button onclick="mudarQtd(${idx},-1)">−</button><span>${c.qtd}</span><button onclick="mudarQtd(${idx},1)">+</button><button onclick="removerDoCarrinho(${idx})" style="color:#a00">Remover</button></div></div><span>${money(c.preco*c.qtd)}</span></div>`).join('');
+  }
+  atualizarTotal();
+}
+function mudarQtd(idx,d){ cart[idx].qtd+=d; if(cart[idx].qtd<=0) cart.splice(idx,1); saveCart(); renderCart(); }
+function removerDoCarrinho(idx){ cart.splice(idx,1); saveCart(); renderCart(); }
+function atualizarTotal(){
+  const sub=cart.reduce((s,c)=>s+Number(c.preco||0)*Number(c.qtd||0),0);
+  const tipo=document.getElementById('deliveryType').value;
+  const fee=tipo==='entrega'?Number(config.taxaEntrega||0):0;
+  document.getElementById('subtotal').textContent=money(sub);
+  document.getElementById('fee').textContent=money(fee);
+  document.getElementById('total').textContent=money(sub+fee);
+  document.getElementById('address').closest('.field').style.display=tipo==='entrega'?'':'none';
+  document.getElementById('orderDate').closest('.field').style.display=tipo==='encomenda'?'':'none';
+}
+function toast(msg){
+  let t=document.getElementById('siteToast');
+  if(!t){ t=document.createElement('div'); t.id='siteToast'; t.style.cssText='position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#202b3c;color:#fff;padding:12px 18px;border-radius:10px;z-index:9999;font-size:14px;box-shadow:0 8px 24px #0003'; document.body.appendChild(t); }
+  t.textContent=msg; t.style.display='block';
+  clearTimeout(window._toastTimer); window._toastTimer=setTimeout(()=>{ t.style.display='none'; }, 2600);
+}
+function closeModal(id){ document.getElementById(id).classList.remove('open'); }
+function fecharFora(e,id){ if(e.target.id===id) closeModal(id); }
+function abrirCarrinho(){ renderCart(); document.getElementById('cart').classList.add('open'); }
+function abrirConta(){
+  document.getElementById('account').classList.add('open');
+  const logado=!!account;
+  document.getElementById('formLogin').style.display=logado?'none':'';
+  document.getElementById('formCadastro').style.display='none';
+  document.getElementById('accountTabs').style.display=logado?'none':'';
+  document.getElementById('areaLogada').style.display=logado?'':'none';
+  if(logado){
+    document.getElementById('nomeLogado').textContent=account.nome||'';
+    document.getElementById('logadoTel').value=account.telefone||'';
+    document.getElementById('logadoEmail').value=account.email||'';
+  }
+  const ultimo=(()=>{ try{ return JSON.parse(localStorage.getItem('assados_ultimo_pedido')||'null'); }catch(e){ return null; } })();
+  document.getElementById('lastOrder').textContent=ultimo?('Último pedido: '+ultimo.numero+' — acompanhe em Consultar pedido.'):'';
+}
+function trocarTab(qual){
+  document.getElementById('tabLogin').classList.toggle('active', qual==='login');
+  document.getElementById('tabCadastro').classList.toggle('active', qual==='cadastro');
+  document.getElementById('formLogin').style.display=qual==='login'?'':'none';
+  document.getElementById('formCadastro').style.display=qual==='cadastro'?'':'none';
+}
+function salvarConta(cliente){
+  account=cliente;
+  localStorage.setItem('assados_site_account', JSON.stringify(cliente));
+  document.getElementById('nomeClienteTop').textContent=(cliente.nome||'Minha conta').split(' ')[0];
+  abrirConta();
+}
+async function loginCliente(e){
+  e.preventDefault();
+  const msg=document.getElementById('loginMsg'); msg.textContent='Entrando...';
+  try{
+    const r=await post('/api/site/cliente/login',{identificador:document.getElementById('loginIdent').value.trim(), senha:document.getElementById('loginSenha').value});
+    if(!r.sucesso) throw new Error(r.erro||'Falha no login');
+    salvarConta(r.cliente); toast('Bem-vindo(a), '+(r.cliente.nome||'')+'!');
+  }catch(err){ msg.innerHTML='<span style="color:#a00">'+esc(err.message)+'</span>'; }
+}
+async function cadastrarCliente(e){
+  e.preventDefault();
+  const msg=document.getElementById('cadastroMsg');
+  const s1=document.getElementById('accountSenha').value, s2=document.getElementById('accountSenha2').value;
+  if(s1!==s2){ msg.innerHTML='<span style="color:#a00">As senhas não conferem.</span>'; return; }
+  msg.textContent='Criando conta...';
+  try{
+    const r=await post('/api/site/cliente/cadastro',{nome:document.getElementById('accountName').value.trim(), telefone:document.getElementById('accountPhone').value.trim(), email:document.getElementById('accountEmail').value.trim(), senha:s1});
+    if(!r.sucesso) throw new Error(r.erro||'Falha no cadastro');
+    salvarConta(r.cliente); toast('Conta criada! Bem-vindo(a)!');
+  }catch(err){ msg.innerHTML='<span style="color:#a00">'+esc(err.message)+'</span>'; }
+}
+function sairCliente(){ account=null; localStorage.removeItem('assados_site_account'); document.getElementById('nomeClienteTop').textContent='Minha conta'; abrirConta(); }
+function toggleChat(){ document.getElementById('chat').classList.toggle('open'); }
+async function enviarChat(e){
+  e.preventDefault();
+  const input=document.getElementById('chatText');
+  const texto=input.value.trim(); if(!texto) return;
+  const box=document.getElementById('messages');
+  box.innerHTML+='<div class="bubble me">'+esc(texto)+'</div>'; input.value='';
+  box.scrollTop=box.scrollHeight;
+  try{
+    const r=await post('/api/bot/chat',{mensagem:texto, sessao:'site-'+(account?account.id:'visitante')});
+    box.innerHTML+='<div class="bubble">'+esc(r.resposta||'Pode tentar de novo?')+'</div>';
+  }catch(err){
+    box.innerHTML+='<div class="bubble">Tive um problema aqui. Pode tentar de novo? Se preferir, use o carrinho do site.</div>';
+  }
+  box.scrollTop=box.scrollHeight;
+}
+async function finalizar(e){
+  if(e) e.preventDefault();
+  const msg=document.getElementById('orderMessage');
+  if(!cart.length){ msg.innerHTML='<span style="color:#a00">Seu carrinho está vazio.</span>'; return; }
+  const nome=document.getElementById('customerName').value.trim();
+  const telefone=document.getElementById('customerPhone').value.trim();
+  const tipo=document.getElementById('deliveryType').value;
+  const endereco=document.getElementById('address').value.trim();
+  const dataEncomenda=document.getElementById('orderDate').value;
+  if(nome.length<2 || telefone.replace(/\D/g,'').length<10){ msg.innerHTML='<span style="color:#a00">Informe nome e telefone válido.</span>'; return; }
+  if(tipo==='entrega' && endereco.length<5){ msg.innerHTML='<span style="color:#a00">Informe o endereço para entrega.</span>'; return; }
+  if(tipo==='encomenda' && !dataEncomenda){ msg.innerHTML='<span style="color:#a00">Informe a data da encomenda.</span>'; return; }
+  const btn=document.getElementById('submitOrder'); btn.disabled=true; msg.textContent='Enviando pedido...';
+  try{
+    const r=await post('/api/site/pedido',{
+      cliente_nome:nome, telefone, email:document.getElementById('customerEmail').value.trim(),
+      endereco, tipo_entrega:tipo, data_encomenda:dataEncomenda,
+      cupom:document.getElementById('coupon').value.trim(), observacao:document.getElementById('note').value.trim(),
+      itens:cart.map(c=>({produto_id:c.id, quantidade:c.qtd}))
+    });
+    if(!r.sucesso) throw new Error(r.erro||'Falha ao enviar o pedido');
+    try{ localStorage.setItem('assados_ultimo_pedido', JSON.stringify({numero:r.numero, telefone})); }catch(e){}
+    cart=[]; saveCart(); renderCart();
+    msg.innerHTML='<div class="notice">✅ <b>Pedido enviado! Seu pedido nº '+esc(r.numero||'')+'</b><br>Total: '+money(r.total||0)+'<br>Acompanhe em <b>Consultar pedido</b> com o número e o telefone.</div>';
+    document.getElementById('consultaNumero').value=r.numero||'';
+    document.getElementById('consultaTelefone').value=telefone;
+  }catch(err){
+    msg.innerHTML='<span style="color:#a00">'+esc(err.message)+'</span>';
+  }finally{ btn.disabled=false; }
+}
+async function consultarPedido(){
+  const numero=document.getElementById('consultaNumero').value.trim();
+  const telefone=document.getElementById('consultaTelefone').value.trim();
+  const box=document.getElementById('consultaResultado');
+  if(!numero || telefone.replace(/\D/g,'').length<10){ box.innerHTML='<span style="color:#a00">Informe o número do pedido e o telefone.</span>'; return; }
+  box.textContent='Consultando...';
+  try{
+    const r=await get('/api/site/pedido/consultar?numero='+encodeURIComponent(numero)+'&telefone='+encodeURIComponent(telefone));
+    if(!r.sucesso) throw new Error(r.erro||'Pedido não encontrado');
+    const p=r.pedido;
+    const tipoLabel={entrega:'Entrega',retirada:'Retirada',encomenda:'Encomenda'}[p.tipo_entrega]||p.tipo_entrega||'';
+    box.innerHTML='<div style="border-top:1px solid var(--line);padding-top:14px">'
+      +'<div style="font-size:17px"><b>Pedido '+esc(p.numero||'')+'</b> · '+esc(p.status_rotulo||'')+'</div>'
+      +'<div style="color:#666;font-size:13px;margin:4px 0 10px">'+esc(p.cliente_nome||'')+' · '+tipoLabel+(p.data_encomenda?(' · '+esc(p.data_encomenda)):'' )+' · Total: <b>'+money(p.total)+'</b></div>'
+      +'<div style="display:flex;flex-direction:column;gap:8px">'+(p.linha_tempo||[]).map(l=>'<div style="display:flex;gap:10px;align-items:baseline"><span style="font-size:18px">'+(l.feito?'✅':'○')+'</span><span style="flex:1"><b>'+esc(l.rotulo)+'</b>'+(l.em?'<br><span style="font-size:12px;color:#888">'+new Date(l.em).toLocaleString('pt-BR')+'</span>':'')+'</span></div>').join('')+'</div>'
+      +(p.itens&&p.itens.length?'<div style="margin-top:12px;font-size:13px;color:#555">'+p.itens.map(i=>esc(i.nome)+' × '+i.quantidade+' — '+money(i.total)).join('<br>')+'</div>':'')
+      +(p.comprovante?'<div style="margin-top:10px;font-size:13px">Comprovante de entrega: <b>'+(p.comprovante.tipo==='fisico'?'Físico':'Sistema')+'</b>'+(p.comprovante.ref?(' — '+esc(p.comprovante.ref)):'')+'</div>':'')
+      +'</div>';
+  }catch(err){
+    box.innerHTML='<span style="color:#a00">'+esc(err.message)+'</span>';
+  }
+}
+function aplicarConfig(){
+  document.getElementById('brand').textContent=config.nomeLoja||'Assados Nobre';
+  document.getElementById('footerName').textContent=config.nomeLoja||'Assados Nobre';
+  document.getElementById('title').textContent=config.titulo||'';
+  document.getElementById('description').textContent=config.descricao||'';
+  document.getElementById('botName').textContent=config.nomeLoja||'Assistente';
+  if(config.logo) document.getElementById('logo').src=config.logo;
+  if(config.imagemDestaque) document.getElementById('hero').style.backgroundImage='linear-gradient(100deg,#241a17d9,#241a1744),url("'+config.imagemDestaque+'")';
+  if(config.corPrincipal) document.documentElement.style.setProperty('--accent', config.corPrincipal);
+  const promo=document.getElementById('promotion');
+  if(config.promocaoAtiva && config.promocaoTexto){ promo.innerHTML='<div class="promo"><span><b>'+esc(config.promocaoTitulo||'Oferta')+'</b> — '+esc(config.promocaoTexto)+'</span></div>'; }
+  else promo.innerHTML='';
+  const soc=[];
+  if(config.instagram) soc.push('<a href="'+esc(config.instagram)+'" target="_blank" rel="noopener">Instagram</a>');
+  if(config.facebook) soc.push('<a href="'+esc(config.facebook)+'" target="_blank" rel="noopener">Facebook</a>');
+  if(config.whatsapp) soc.push('<a href="https://wa.me/'+esc(config.whatsapp)+'" target="_blank" rel="noopener">WhatsApp</a>');
+  document.getElementById('social').innerHTML=soc.join(' · ');
+}
+(async function init(){
+  document.getElementById('year').textContent=new Date().getFullYear();
+  if(account) document.getElementById('nomeClienteTop').textContent=(account.nome||'Minha conta').split(' ')[0];
+  try{ const rc=await get('/api/site/config'); config=rc.config||{}; aplicarConfig(); }catch(e){}
+  try{ const rp=await get('/api/site/produtos'); products=rp.produtos||[]; renderProducts(products); }catch(e){ document.getElementById('prodInfo').textContent='Não foi possível carregar os produtos.'; }
+  saveCart(); renderCart(); registrarAcesso();
+  const ultimo=(()=>{ try{ return JSON.parse(localStorage.getItem('assados_ultimo_pedido')||'null'); }catch(e){ return null; } })();
+  if(ultimo){ document.getElementById('consultaNumero').value=ultimo.numero||''; document.getElementById('consultaTelefone').value=ultimo.telefone||''; }
+})();
+</script>
+</body>
+</html>

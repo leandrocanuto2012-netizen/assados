@@ -33,12 +33,12 @@ const MODULOS_POR_ROLE = {
   operador: ['pdv-usuario', 'caixa', 'ponto-usuario', 'consultas-usuario'],
   producao: ['fichas-tecnicas', 'ordens-servico', 'producao', 'estoque'],
   'produção': ['fichas-tecnicas', 'ordens-servico', 'producao', 'estoque'],
-  caixa: ['pdv-usuario', 'caixa', 'ponto-usuario'],
+  caixa: ['pdv-usuario', 'caixa', 'ponto-usuario', 'pedidos-site'],
   vendedor: ['pdv-usuario', 'caixa', 'vendas', 'comandas', 'clientes', 'pedidos-site', 'atendimento', 'crm_leads'],
   atendente: ['pdv-usuario', 'caixa', 'clientes', 'ponto-usuario'],
-  financeiro: ['contas', 'tesouraria', 'fluxo-caixa', 'conciliacao', 'boletos', 'notas-fiscais', 'vendas'],
+  financeiro: ['contas', 'tesouraria', 'fluxo-caixa', 'conciliacao', 'boletos', 'notas-fiscais', 'vendas', 'pedidos-site'],
   rh: ['funcionarios', 'cargos', 'ponto', 'ferias', 'holerites', 'rescisao', 'documentos-rh', 'checklists', 'rh-folha'],
-  supervisor: ['caixa', 'vendas', 'comandas', 'clientes', 'produtos', 'fornecedores', 'compras', 'devolucoes', 'estoque', 'ponto', 'checklists', 'logistica', 'chamados'],
+  supervisor: ['caixa', 'vendas', 'comandas', 'clientes', 'produtos', 'fornecedores', 'compras', 'devolucoes', 'estoque', 'ponto', 'checklists', 'logistica', 'chamados', 'pedidos-site'],
   gerente: ['caixa', 'pdv-emergencial', 'configuracao-pdv', 'produtos', 'clientes', 'fornecedores', 'funcionarios', 'cargos', 'unidades', 'patrimonio', 'imoveis', 'fichas-tecnicas', 'ordens-servico', 'producao', 'vendas', 'comandas', 'pedidos-site', 'atendimento', 'eventos', 'estoque', 'compras', 'devolucoes', 'contas', 'tesouraria', 'notas-fiscais', 'boletos', 'ifood', 'integracoes', 'metas', 'autorizacoes', 'ponto', 'ferias', 'holerites', 'rescisao', 'documentos-rh', 'logistica', 'checklists', 'chamados', 'protocolo-entregas']
 };
 
@@ -131,6 +131,8 @@ const ROTAS_PUBLICAS = [
   { metodo: 'GET', re: /^\/api\/site\/produtos$/ },
   { metodo: 'GET', re: /^\/api\/site\/config$/ },
   { metodo: 'POST', re: /^\/api\/site\/pedido$/ },
+  // Consulta do pedido pelo cliente (NR + telefone) — sem login.
+  { metodo: 'GET', re: /^\/api\/site\/pedido\/consultar$/ },
   { metodo: 'POST', re: /^\/api\/site\/cliente\/cadastro$/ },
   { metodo: 'POST', re: /^\/api\/site\/cliente\/login$/ },
   { metodo: 'POST', re: /^\/api\/site\/acesso$/ },

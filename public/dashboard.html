@@ -149,8 +149,8 @@
   --border:#e5e0d4; --header:#092d73; --sidebar:#fff; --sidebar-hover:#f4f1e8;
   --shadow:0 1px 3px rgba(0,0,0,.06);
 }
-*{margin:0;padding:0;box-sizing:border-box;font-family:'Quicksand',sans-serif}
-body{background:var(--bg);color:var(--text);font-size:14px}
+*{margin:0;padding:0;box-sizing:border-box;font-family:'Quicksand','Segoe UI',system-ui,-apple-system,Roboto,'Helvetica Neue',Arial,sans-serif}
+body{background:var(--bg);color:var(--text);font-size:14px;line-height:1.5}
 .hidden{display:none!important}
 .login-box{background:#fff;padding:40px;border-radius:16px;box-shadow:0 20px 60px rgba(0,0,0,.3);width:380px;max-width:90vw}
 .login-brand{display:block;width:220px;height:176px;object-fit:contain;background:#0645ad;border-radius:14px;margin:0 auto 20px}
@@ -181,26 +181,26 @@ header.topbar{position:fixed;top:0;left:0;right:0;height:56px;background:var(--h
 aside.sidebar{position:fixed;top:56px;left:0;bottom:0;width:248px;background:var(--sidebar);border-right:1px solid var(--border);overflow-y:auto;padding:12px 0;display:flex;flex-direction:column;z-index:90;transition:transform .22s ease,box-shadow .22s ease}
 .sidebar::-webkit-scrollbar{width:5px}
 .sidebar::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
-.menu-group{margin-bottom:2px}
-.menu-group-header{display:flex;align-items:center;gap:8px;padding:10px 16px;font-weight:700;font-size:13px;color:var(--text);cursor:pointer;user-select:none}
+.menu-group{margin-bottom:6px}
+.menu-group-header{display:flex;align-items:center;gap:8px;padding:12px 16px 8px;font-weight:700;font-size:12px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);cursor:pointer;user-select:none}
 .menu-group-header:hover{background:var(--sidebar-hover)}
 .menu-group-header svg{width:18px;height:18px;color:var(--muted)}
 .menu-group-header .chev{margin-left:auto;width:14px;height:14px;transition:transform .2s}
 .menu-group.collapsed .chev{transform:rotate(-90deg)}
 .menu-group.collapsed .menu-items{display:none}
 .sidebar-emblem{margin:auto 12px 6px;padding:14px 8px 6px;border-top:1px solid var(--border);text-align:center;flex-shrink:0}
-.sidebar-emblem .seal-title{font-family:'Quicksand',sans-serif;font-weight:700;font-size:.78rem;letter-spacing:.08em;text-transform:uppercase;color:#092d73}
+.sidebar-emblem .seal-title{font-family:'Quicksand','Segoe UI',system-ui,-apple-system,Roboto,'Helvetica Neue',Arial,sans-serif;font-weight:700;font-size:.78rem;letter-spacing:.08em;text-transform:uppercase;color:#092d73}
 .sidebar-emblem .seal-marks{margin-top:5px;font-size:.72rem;font-weight:600;color:#a8790b;display:flex;gap:6px;justify-content:center;align-items:center}
 .menu-items{padding:2px 0}
-.menu-item{display:flex;align-items:center;gap:10px;padding:8px 16px 8px 42px;font-size:13px;color:var(--muted);cursor:pointer;transition:all .15s;text-decoration:none}
+.menu-item{display:flex;align-items:center;gap:10px;padding:9px 16px 9px 42px;font-size:13.5px;line-height:1.4;color:var(--muted);cursor:pointer;transition:all .15s;text-decoration:none;overflow-wrap:break-word}
 .menu-item:hover{background:var(--sidebar-hover);color:var(--text)}
 .menu-item.active{background:var(--accent-soft);color:var(--accent-dark);font-weight:700;border-right:3px solid var(--accent)}
-.menu-item svg{width:15px;height:15px}
+.menu-item svg{width:15px;height:15px;flex-shrink:0}
 .muse-mark{font-style:normal;line-height:1;white-space:nowrap}
 main.content{margin-left:248px;margin-top:56px;padding:28px;flex:1;min-width:0}
 .srv-pill{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;border:1px solid #bbf7d0;background:#dcfce7;color:#15803d;font-weight:700;font-size:12px;cursor:pointer;white-space:nowrap;font-family:inherit}
 .srv-pill.off{background:#fee2e2;border-color:#fecaca;color:#b91c1c}
-.page-title{font-size:22px;font-weight:700;margin-bottom:4px}
+.page-title{font-size:22px;font-weight:700;line-height:1.25;letter-spacing:-.01em;margin-bottom:4px}
 .page-sub{color:var(--muted);font-size:14px;margin-bottom:20px}
 .kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-bottom:20px}
 .kpi-card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:16px;box-shadow:var(--shadow);display:flex;gap:12px;align-items:flex-start}
@@ -211,7 +211,7 @@ main.content{margin-left:248px;margin-top:56px;padding:28px;flex:1;min-width:0}
 .kpi-sub{font-size:12px;color:var(--muted);margin-top:2px}
 .card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:20px;box-shadow:var(--shadow);margin-bottom:16px}
 .card-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
-.card-title{font-size:15px;font-weight:700;display:flex;align-items:center;gap:8px}
+.card-title{font-size:16px;font-weight:700;display:flex;align-items:center;gap:8px}
 .card-title svg{width:18px;height:18px;color:var(--muted)}
 .card-sub{font-size:12px;color:var(--muted);margin-top:2px}
 .grid-2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
@@ -229,7 +229,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
 .badge.cyan{background:var(--accent-soft);color:var(--accent-dark)}
 .form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
 .form-group{display:flex;flex-direction:column;gap:4px}
-.form-group label{font-size:12px;font-weight:700;color:var(--text)}
+.form-group label{font-size:13px;font-weight:700;color:var(--text)}
 .form-group input,.form-group select,.form-group textarea{padding:9px 12px;border:1px solid var(--border);border-radius:7px;font-size:13px;outline:none;font-family:inherit}
 .form-group input:focus,.form-group select:focus{border-color:var(--accent)}
 .btn{padding:9px 18px;border-radius:7px;font-size:13px;font-weight:700;cursor:pointer;border:none;display:inline-flex;align-items:center;gap:6px;transition:all .15s}
@@ -290,6 +290,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
   #statusSistemaTopo{display:none}
   .logo{font-size:16px}
   .page-title{font-size:20px}
+  .menu-item{padding:10px 14px 10px 40px;font-size:14px}
   .kpi-grid{grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:10px}
   .kpi-card{padding:13px}
   .kpi-value{font-size:19px}
@@ -326,7 +327,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
   --radius:10px;
 }
 .painel-modulo * {box-sizing:border-box}
-.painel-modulo h1, .painel-modulo h2, .painel-modulo h3 {font-family:'Quicksand',sans-serif;letter-spacing:.02em;margin:0}
+.painel-modulo h1, .painel-modulo h2, .painel-modulo h3 {font-family:'Quicksand','Segoe UI',system-ui,-apple-system,Roboto,'Helvetica Neue',Arial,sans-serif;letter-spacing:.02em;margin:0}
 .painel-modulo button, .painel-modulo select, .painel-modulo input:not([type=radio]) {min-height:2.25rem}
 .painel-modulo button {font:inherit;cursor:pointer}
 .painel-modulo input, .painel-modulo select, .painel-modulo textarea {font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:.45rem .6rem;width:100%}
@@ -351,7 +352,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
 .painel-modulo .cards2 {grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
 .painel-modulo .cards3 {grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}
 .painel-modulo .card {background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:16px}
-.painel-modulo .kpi b {font-family:'Quicksand',sans-serif;font-size:1.85rem;display:block;line-height:1.05}
+.painel-modulo .kpi b {font-family:'Quicksand','Segoe UI',system-ui,-apple-system,Roboto,'Helvetica Neue',Arial,sans-serif;font-size:1.85rem;display:block;line-height:1.05}
 .painel-modulo .kpi span {font-size:.82rem;color:var(--ink2);font-weight:600}
 .painel-modulo .kpi small {display:block;color:var(--ink2);font-size:.8rem;margin-top:2px}
 .painel-modulo .card h2 {font-size:1.32rem;margin-bottom:.4rem}
@@ -388,9 +389,9 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
 .painel-modulo .prod:hover {border-color:var(--accent)}
 .painel-modulo .prod b {display:block;font-size:.96rem}
 .painel-modulo .prod span {color:var(--ink2);font-size:.84rem;display:block}
-.painel-modulo .prod .price {font-family:'Quicksand',sans-serif;font-size:1.25rem;color:var(--accent);font-weight:700}
+.painel-modulo .prod .price {font-family:'Quicksand','Segoe UI',system-ui,-apple-system,Roboto,'Helvetica Neue',Arial,sans-serif;font-size:1.25rem;color:var(--accent);font-weight:700}
 .painel-modulo .cartline {display:flex;justify-content:space-between;gap:8px;padding:.35rem 0;border-bottom:1px dashed var(--line);font-size:.94rem}
-.painel-modulo .total {font-family:'Quicksand',sans-serif;font-size:1.6rem;font-weight:700}
+.painel-modulo .total {font-family:'Quicksand','Segoe UI',system-ui,-apple-system,Roboto,'Helvetica Neue',Arial,sans-serif;font-size:1.6rem;font-weight:700}
 .painel-modulo .notice {background:var(--accent-soft);border-radius:var(--radius);padding:12px 14px;font-size:.93rem;margin-bottom:14px}
 .painel-modulo .checklist {list-style:none;margin:0;padding:0;display:grid;gap:10px}
 .painel-modulo .checklist li {background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px}
@@ -435,40 +436,13 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
   </header>
   <aside class="sidebar" id="sidebar">
     
-    <div class="menu-group" data-group="loja">
-      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="shopping-bag"></i> Loja Online <i data-lucide="chevron-down" class="chev"></i></div>
-      <div class="menu-items">
-        <div class="menu-item" data-view="site-stats" onclick="showView('site-stats')"><i data-lucide="bar-chart-3"></i> Acessos & Clientes</div>
-        <div class="menu-item" data-view="site-clientes" onclick="showView('site-clientes')"><i data-lucide="users"></i> Clientes Cadastrados</div>
-        <div class="menu-item" data-view="site-pedidos" onclick="showView('site-pedidos')"><i data-lucide="shopping-cart"></i> Pedidos do Site</div>
-      </div>
-    </div>
-
     <div class="menu-group" data-group="dash">
       <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="home"></i> Dashboard <i data-lucide="chevron-down" class="chev"></i></div>
       <div class="menu-items">
         <div class="menu-item active" data-view="dashboard" onclick="showView('dashboard')"><i data-lucide="activity"></i> Visão Geral</div>
-        <div class="menu-item" data-view="controle-matriz" onclick="showView('controle-matriz')"><i data-lucide="key-round"></i> Controle Matriz</div>
-        <div class="menu-item" data-view="matriz" onclick="showView('matriz')"><i data-lucide="key-round"></i> Controle Matriz — Indicadores</div>
-        <div class="menu-item" data-view="seguranca" onclick="showView('seguranca')"><i data-lucide="shield-alert"></i> Segurança / Pânico</div>
-        <div class="menu-item" data-view="transporte" onclick="showView('transporte')"><i data-lucide="truck"></i> Transporte</div>
-        <div class="menu-item" data-view="bot-celular" onclick="showView('bot-celular')"><i data-lucide="smartphone"></i> Bot no celular</div>
-        <div class="menu-item" data-view="site-eventos" onclick="showView('site-eventos')"><i data-lucide="mouse-pointer-click"></i> Acessos do site</div>
-        <div class="menu-item" data-view="auditoria-exclusoes" onclick="showView('auditoria-exclusoes')"><i data-lucide="shield-check"></i> Exclusões</div>
-        <div class="menu-item" data-view="caixa" onclick="showView('caixa')"><i data-lucide="cash-register"></i> Caixa / PDV</div>
-        <div class="menu-item" data-view="pdv" onclick="showView('pdv')"><i data-lucide="cash-register"></i> PDV & Caixa</div>
-        <div class="menu-item" data-view="configuracao-pdv" onclick="showView('configuracao-pdv')"><i data-lucide="settings-2"></i> Configuração do PDV</div>
-        <div class="menu-item" data-view="pdv-emergencial" onclick="showView('pdv-emergencial')"><i data-lucide="alert-triangle"></i> PDV Emergencial</div>
       </div>
     </div>
-    <div class="menu-group" data-group="ferramentas">
-      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="wrench"></i> Ferramentas <i data-lucide="chevron-down" class="chev"></i></div>
-      <div class="menu-items">
-        <div class="menu-item" data-view="calculadora" onclick="showView('calculadora')"><i data-lucide="calculator"></i> Calculadora</div>
-        <div class="menu-item" data-view="agenda" onclick="showView('agenda')"><i data-lucide="calendar-days"></i> Agenda</div>
-        <div class="menu-item" data-view="post-its" onclick="showView('post-its')"><i data-lucide="sticky-note"></i> Post-it eletrônico</div>
-      </div>
-    </div>
+
     <div class="menu-group" data-group="pdv-usuario">
       <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="user-round"></i> Meu PDV <i data-lucide="chevron-down" class="chev"></i></div>
       <div class="menu-items">
@@ -477,32 +451,18 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
         <div class="menu-item" data-view="consultas-usuario" onclick="showView('consultas-usuario')"><i data-lucide="receipt-text"></i> Minhas Consultas</div>
       </div>
     </div>
-    <div class="menu-group" data-group="cad">
-      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="database"></i> Cadastros <i data-lucide="chevron-down" class="chev"></i></div>
+
+    <div class="menu-group" data-group="caixa-pdv">
+      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="cash-register"></i> Caixa / PDV <i data-lucide="chevron-down" class="chev"></i></div>
       <div class="menu-items">
-        <div class="menu-item" data-view="produtos" onclick="showView('produtos')"><i data-lucide="cooking-pot"></i> Produtos</div>
-        <div class="menu-item" data-view="clientes" onclick="showView('clientes')"><i data-lucide="users"></i> Clientes + Fidelidade</div>
-        <div class="menu-item" data-view="clientes-crm" onclick="showView('clientes-crm')"><i data-lucide="users"></i> Clientes — CRM</div>
-        <div class="menu-item" data-view="crm" onclick="showView('crm')"><i data-lucide="phone-call"></i> CRM / Contatos</div>
-        <div class="menu-item" data-view="fornecedores" onclick="showView('fornecedores')"><i data-lucide="truck"></i> Fornecedores</div>
-        <div class="menu-item" data-view="funcionarios" onclick="showView('funcionarios')"><i data-lucide="user-cog"></i> Funcionários</div>
-        <div class="menu-item" data-view="cargos" onclick="showView('cargos')"><i data-lucide="briefcase"></i> Cargos e Salários</div>
-        <div class="menu-item" data-view="unidades" onclick="showView('unidades')"><i data-lucide="building-2"></i> Unidades (Matriz/Filial)</div>
-        <div class="menu-item" data-view="permissoes" onclick="showView('permissoes')"><i data-lucide="shield-check"></i> Permissões de Acesso</div>
-        <div class="menu-item" data-view="configuracoes" onclick="showView('configuracoes')"><i data-lucide="settings"></i> Configurações</div>
-        <div class="menu-item" data-view="patrimonio" onclick="showView('patrimonio')"><i data-lucide="armchair"></i> Patrimônio</div>
-        <div class="menu-item" data-view="imoveis" onclick="showView('imoveis')"><i data-lucide="building-2"></i> Imóveis / Aluguel</div>
+        <div class="menu-item" data-view="caixa" onclick="showView('caixa')"><i data-lucide="cash-register"></i> Caixa / PDV</div>
+        <div class="menu-item" data-view="pdv" onclick="showView('pdv')"><i data-lucide="cash-register"></i> PDV — Balcão</div>
+        <div class="menu-item" data-view="caixas-adm" onclick="showView('caixas-adm')"><i data-lucide="cash-register"></i> Caixas (ADM)</div>
+        <div class="menu-item" data-view="configuracao-pdv" onclick="showView('configuracao-pdv')"><i data-lucide="settings-2"></i> Configuração do PDV</div>
+        <div class="menu-item" data-view="pdv-emergencial" onclick="showView('pdv-emergencial')"><i data-lucide="alert-triangle"></i> PDV Emergencial</div>
       </div>
     </div>
-    <div class="menu-group" data-group="prod">
-      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="chef-hat"></i> Produção <i data-lucide="chevron-down" class="chev"></i></div>
-      <div class="menu-items">
-        <div class="menu-item" data-view="fichas-tecnicas" onclick="showView('fichas-tecnicas')"><i data-lucide="file-recipe"></i> Fichas Técnicas</div>
-        <div class="menu-item" data-view="ordens-servico" onclick="showView('ordens-servico')"><i data-lucide="clipboard-check"></i> Ordens de Serviço</div>
-        <div class="menu-item" data-view="producao" onclick="showView('producao')"><i data-lucide="calculator"></i> Produção / Insumos</div>
-        <div class="menu-item" data-view="producao-controle" onclick="showView('producao-controle')"><i data-lucide="chef-hat"></i> Produção — Controle</div>
-      </div>
-    </div>
+
     <div class="menu-group" data-group="vend">
       <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="shopping-cart"></i> Vendas <i data-lucide="chevron-down" class="chev"></i></div>
       <div class="menu-items">
@@ -515,6 +475,84 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
         <div class="menu-item" data-view="eventos" onclick="showView('eventos')"><i data-lucide="party-popper"></i> Eventos / Festas</div>
       </div>
     </div>
+
+    <div class="menu-group" data-group="loja">
+      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="shopping-bag"></i> Loja Online <i data-lucide="chevron-down" class="chev"></i></div>
+      <div class="menu-items">
+        <div class="menu-item" data-view="site-stats" onclick="showView('site-stats')"><i data-lucide="bar-chart-3"></i> Acessos & Clientes</div>
+        <div class="menu-item" data-view="site-clientes" onclick="showView('site-clientes')"><i data-lucide="users"></i> Clientes Cadastrados</div>
+        <div class="menu-item" data-view="site-pedidos" onclick="showView('site-pedidos')"><i data-lucide="shopping-cart"></i> Pedidos do Site</div>
+        <div class="menu-item" data-view="site-eventos" onclick="showView('site-eventos')"><i data-lucide="mouse-pointer-click"></i> Acessos do site</div>
+      </div>
+    </div>
+
+    <div class="menu-group" data-group="prod">
+      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="chef-hat"></i> Produção <i data-lucide="chevron-down" class="chev"></i></div>
+      <div class="menu-items">
+        <div class="menu-item" data-view="fichas-tecnicas" onclick="showView('fichas-tecnicas')"><i data-lucide="file-recipe"></i> Fichas Técnicas</div>
+        <div class="menu-item" data-view="ordens-servico" onclick="showView('ordens-servico')"><i data-lucide="clipboard-check"></i> Ordens de Serviço</div>
+        <div class="menu-item" data-view="producao" onclick="showView('producao')"><i data-lucide="calculator"></i> Produção / Insumos</div>
+        <div class="menu-item" data-view="producao-controle" onclick="showView('producao-controle')"><i data-lucide="chef-hat"></i> Produção — Controle</div>
+      </div>
+    </div>
+
+    <div class="menu-group" data-group="est">
+      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="warehouse"></i> Estoque / Remessas <i data-lucide="chevron-down" class="chev"></i></div>
+      <div class="menu-items">
+        <div class="menu-item" data-view="estoque" onclick="showView('estoque')"><i data-lucide="boxes"></i> Estoque</div>
+        <div class="menu-item" data-view="estoque-wms" onclick="showView('estoque-wms')"><i data-lucide="boxes"></i> Estoque — WMS</div>
+        <div class="menu-item" data-view="compras" onclick="showView('compras')"><i data-lucide="shopping-cart"></i> Compras (Fornecedores)</div>
+        <div class="menu-item" data-view="devolucoes" onclick="showView('devolucoes')"><i data-lucide="undo-2"></i> Devoluções</div>
+        <div class="menu-item" data-view="conciliacao" onclick="showView('conciliacao')"><i data-lucide="landmark"></i> Conciliação Bancária</div>
+        <div class="menu-item" data-view="movimentos" onclick="showView('movimentos')"><i data-lucide="arrow-left-right"></i> Movimentações</div>
+        <div class="menu-item" data-view="remessas" onclick="showView('remessas')"><i data-lucide="package-open"></i> Remessas p/ Filial</div>
+      </div>
+    </div>
+
+    <div class="menu-group" data-group="fin">
+      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="wallet"></i> Financeiro <i data-lucide="chevron-down" class="chev"></i></div>
+      <div class="menu-items">
+        <div class="menu-item" data-view="contas" onclick="showView('contas')"><i data-lucide="file-text"></i> Contas a Pagar/Receber</div>
+        <div class="menu-item" data-view="financeiro" onclick="showView('financeiro')"><i data-lucide="wallet"></i> Financeiro & Fornecedores</div>
+        <div class="menu-item" data-view="tesouraria" onclick="showView('tesouraria')"><i data-lucide="safe"></i> Tesouraria</div>
+        <div class="menu-item" data-view="tesouraria-bancos" onclick="showView('tesouraria-bancos')"><i data-lucide="safe"></i> Tesouraria — Bancos</div>
+        <div class="menu-item" data-view="notas-fiscais" onclick="showView('notas-fiscais')"><i data-lucide="file-signature"></i> Notas Fiscais</div>
+        <div class="menu-item" data-view="notas" onclick="showView('notas')"><i data-lucide="file-signature"></i> Notas Fiscais — Emissão</div>
+        <div class="menu-item" data-view="boletos" onclick="showView('boletos')"><i data-lucide="barcode"></i> Boletos / Bancos</div>
+        <div class="menu-item" data-view="ifood" onclick="showView('ifood')"><i data-lucide="utensils"></i> Integração iFood</div>
+        <div class="menu-item" data-view="autorizacoes" onclick="showView('autorizacoes')"><i data-lucide="shield-check"></i> Autorizações</div>
+        <div class="menu-item" data-view="fluxo-caixa" onclick="showView('fluxo-caixa')"><i data-lucide="trending-up"></i> Fluxo de Caixa Futuro</div>
+      </div>
+    </div>
+
+    <div class="menu-group" data-group="rh">
+      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="users-round"></i> RH <i data-lucide="chevron-down" class="chev"></i></div>
+      <div class="menu-items">
+        <div class="menu-item" data-view="funcionarios" onclick="showView('funcionarios')"><i data-lucide="user-cog"></i> Funcionários</div>
+        <div class="menu-item" data-view="ponto" onclick="showView('ponto')"><i data-lucide="clock"></i> Ponto</div>
+        <div class="menu-item" data-view="ferias" onclick="showView('ferias')"><i data-lucide="palmtree"></i> Férias / 13º</div>
+        <div class="menu-item" data-view="holerites" onclick="showView('holerites')"><i data-lucide="file-badge"></i> Holerites</div>
+        <div class="menu-item" data-view="rescisao" onclick="showView('rescisao')"><i data-lucide="scale"></i> Rescisão Simulada</div>
+        <div class="menu-item" data-view="documentos-rh" onclick="showView('documentos-rh')"><i data-lucide="folder-archive"></i> Documentos RH</div>
+        <div class="menu-item" data-view="cargos" onclick="showView('cargos')"><i data-lucide="briefcase"></i> Cargos e Salários</div>
+        <div class="menu-item" data-view="rh-folha" onclick="showView('rh-folha')"><i data-lucide="file-badge"></i> RH — Folha de Pagamento</div>
+      </div>
+    </div>
+
+    <div class="menu-group" data-group="cad">
+      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="database"></i> Cadastros <i data-lucide="chevron-down" class="chev"></i></div>
+      <div class="menu-items">
+        <div class="menu-item" data-view="produtos" onclick="showView('produtos')"><i data-lucide="cooking-pot"></i> Produtos</div>
+        <div class="menu-item" data-view="clientes" onclick="showView('clientes')"><i data-lucide="users"></i> Clientes + Fidelidade</div>
+        <div class="menu-item" data-view="clientes-crm" onclick="showView('clientes-crm')"><i data-lucide="users"></i> Clientes — CRM</div>
+        <div class="menu-item" data-view="crm" onclick="showView('crm')"><i data-lucide="phone-call"></i> CRM / Contatos</div>
+        <div class="menu-item" data-view="fornecedores" onclick="showView('fornecedores')"><i data-lucide="truck"></i> Fornecedores</div>
+        <div class="menu-item" data-view="unidades" onclick="showView('unidades')"><i data-lucide="building-2"></i> Unidades (Matriz/Filial)</div>
+        <div class="menu-item" data-view="patrimonio" onclick="showView('patrimonio')"><i data-lucide="armchair"></i> Patrimônio</div>
+        <div class="menu-item" data-view="imoveis" onclick="showView('imoveis')"><i data-lucide="building-2"></i> Imóveis / Aluguel</div>
+      </div>
+    </div>
+
     <div class="menu-group" data-group="loja-equipe">
       <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="store"></i> Loja e Equipe <i data-lucide="chevron-down" class="chev"></i></div>
       <div class="menu-items">
@@ -525,34 +563,67 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
         <div class="menu-item" data-view="cursos" onclick="showView('cursos')"><i data-lucide="graduation-cap"></i> Cursos / Treinamentos</div>
       </div>
     </div>
-    <div class="menu-group" data-group="est">
-      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="warehouse"></i> Estoque / Remessas <i data-lucide="chevron-down" class="chev"></i></div>
+
+    <div class="menu-group" data-group="log">
+      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="truck"></i> Logística <i data-lucide="chevron-down" class="chev"></i></div>
       <div class="menu-items">
-        <div class="menu-item" data-view="estoque" onclick="showView('estoque')"><i data-lucide="boxes"></i> Estoque</div>
-        <div class="menu-item" data-view="estoque-wms" onclick="showView('estoque-wms')"><i data-lucide="boxes"></i> Estoque — WMS</div>
-        <div class="menu-item" data-view="compras" onclick="showView('compras')"><i data-lucide="shopping-cart"></i> Compras (Fornecedores)</div>
-        <div class="menu-item" data-view="devolucoes" onclick="showView('devolucoes')"><i data-lucide="undo-2"></i> Devoluções</div>
-        <div class="menu-item" data-view="fluxo-caixa" onclick="showView('fluxo-caixa')"><i data-lucide="trending-up"></i> Fluxo de Caixa Futuro</div>
-        <div class="menu-item" data-view="conciliacao" onclick="showView('conciliacao')"><i data-lucide="landmark"></i> Conciliação Bancária</div>
-        <div class="menu-item" data-view="auditoria" onclick="showView('auditoria')"><i data-lucide="scroll-text"></i> Log de Auditoria</div>
-        <div class="menu-item" data-view="movimentos" onclick="showView('movimentos')"><i data-lucide="arrow-left-right"></i> Movimentações</div>
-        <div class="menu-item" data-view="remessas" onclick="showView('remessas')"><i data-lucide="package-open"></i> Remessas p/ Filial</div>
+        <div class="menu-item" data-view="logistica" onclick="showView('logistica')"><i data-lucide="route"></i> Entregas / Frota</div>
+        <div class="menu-item" data-view="frota" onclick="showView('frota')"><i data-lucide="truck"></i> Frota — Veículos</div>
+        <div class="menu-item" data-view="transporte" onclick="showView('transporte')"><i data-lucide="truck"></i> Transporte</div>
       </div>
     </div>
-    <div class="menu-group" data-group="fin">
-      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="wallet"></i> Financeiro <i data-lucide="chevron-down" class="chev"></i></div>
+
+    <div class="menu-group" data-group="chk">
+      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="list-checks"></i> Checklists <i data-lucide="chevron-down" class="chev"></i></div>
       <div class="menu-items">
-        <div class="menu-item" data-view="contas" onclick="showView('contas')"><i data-lucide="file-text"></i> Contas a Pagar/Receber</div>
-        <div class="menu-item" data-view="financeiro" onclick="showView('financeiro')"><i data-lucide="wallet"></i> Financeiro & Fornecedores</div>
-        <div class="menu-item" data-view="tesouraria" onclick="showView('tesouraria')"><i data-lucide="safe"></i> Tesouraria</div>
-        <div class="menu-item" data-view="caixas-adm" onclick="showView('caixas-adm')"><i data-lucide="cash-register"></i> Caixas (ADM)</div>
-        <div class="menu-item" data-view="tesouraria-bancos" onclick="showView('tesouraria-bancos')"><i data-lucide="safe"></i> Tesouraria — Bancos</div>
-        <div class="menu-item" data-view="notas-fiscais" onclick="showView('notas-fiscais')"><i data-lucide="file-signature"></i> Notas Fiscais</div>
-        <div class="menu-item" data-view="notas" onclick="showView('notas')"><i data-lucide="file-signature"></i> Notas Fiscais — Emissão</div>
-        <div class="menu-item" data-view="boletos" onclick="showView('boletos')"><i data-lucide="barcode"></i> Boletos / Bancos</div>
-        <div class="menu-item" data-view="ifood" onclick="showView('ifood')"><i data-lucide="utensils"></i> Integração iFood</div>
-        <div class="menu-item" data-view="integracoes" onclick="showView('integracoes')"><i data-lucide="mail"></i> Email / Excel / Word</div>
+        <div class="menu-item" data-view="checklists" onclick="showView('checklists')"><i data-lucide="clipboard-check"></i> Executar Checklist (com senha)</div>
+        <div class="menu-item" data-view="chamados" onclick="showView('chamados')"><i data-lucide="headset"></i> Chamados / Help Desk</div>
+        <div class="menu-item" data-view="protocolo-entregas" onclick="showView('protocolo-entregas')"><i data-lucide="truck"></i> Protocolo de Entregas</div>
+      </div>
+    </div>
+
+    <div class="menu-group" data-group="gestao">
+      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="landmark"></i> Gestão <i data-lucide="chevron-down" class="chev"></i></div>
+      <div class="menu-items">
+        <div class="menu-item" data-view="gestao-sap" onclick="showView('gestao-sap')"><i data-lucide="calculator"></i> Contabilidade SAP</div>
+        <div class="menu-item" data-view="gestao-juridico" onclick="showView('gestao-juridico')"><i data-lucide="scale"></i> Jurídico</div>
+        <div class="menu-item" data-view="gestao-edras" onclick="showView('gestao-edras')"><i data-lucide="layers"></i> EDRAS</div>
+        <div class="menu-item" data-view="planejamento" onclick="showView('planejamento')"><i data-lucide="target"></i> Planejamento & Consultoria</div>
+        <div class="menu-item" data-view="permissoes" onclick="showView('permissoes')"><i data-lucide="shield-check"></i> Permissões de Acesso</div>
+        <div class="menu-item" data-view="configuracoes" onclick="showView('configuracoes')"><i data-lucide="settings"></i> Configurações</div>
         <div class="menu-item" data-view="metas" onclick="showView('metas')"><i data-lucide="target"></i> Metas / Objetivos</div>
+        <div class="menu-item" data-view="controle-matriz" onclick="showView('controle-matriz')"><i data-lucide="key-round"></i> Controle Matriz</div>
+        <div class="menu-item" data-view="matriz" onclick="showView('matriz')"><i data-lucide="key-round"></i> Controle Matriz — Indicadores</div>
+        <div class="menu-item" data-view="seguranca" onclick="showView('seguranca')"><i data-lucide="shield-alert"></i> Segurança / Pânico</div>
+        <div class="menu-item" data-view="auditoria-exclusoes" onclick="showView('auditoria-exclusoes')"><i data-lucide="shield-check"></i> Exclusões</div>
+        <div class="menu-item" data-view="auditoria" onclick="showView('auditoria')"><i data-lucide="scroll-text"></i> Log de auditoria</div>
+      </div>
+    </div>
+
+    <div class="menu-group" data-group="ferramentas">
+      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="wrench"></i> Ferramentas <i data-lucide="chevron-down" class="chev"></i></div>
+      <div class="menu-items">
+        <div class="menu-item" data-view="calculadora" onclick="showView('calculadora')"><i data-lucide="calculator"></i> Calculadora</div>
+        <div class="menu-item" data-view="agenda" onclick="showView('agenda')"><i data-lucide="calendar-days"></i> Agenda</div>
+        <div class="menu-item" data-view="post-its" onclick="showView('post-its')"><i data-lucide="sticky-note"></i> Post-it eletrônico</div>
+        <div class="menu-item" data-view="integracoes" onclick="showView('integracoes')"><i data-lucide="mail"></i> Email / Excel / Word</div>
+      </div>
+    </div>
+
+    <div class="menu-group" data-group="meeting">
+      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="video"></i> Meeting <i data-lucide="chevron-down" class="chev"></i></div>
+      <div class="menu-items">
+        <div class="menu-item" data-view="meeting" onclick="showView('meeting')"><i data-lucide="messages-square"></i> Meeting</div>
+      </div>
+    </div>
+
+    <div class="menu-group" data-group="ia">
+      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="bot"></i> Inteligência Artificial <i data-lucide="chevron-down" class="chev"></i></div>
+      <div class="menu-items">
+        <div class="menu-item" data-view="bot-config" onclick="showView('bot-config')"><i data-lucide="settings-2"></i> Config. do Bot</div>
+        <div class="menu-item" data-view="gerente" onclick="showView('gerente')"><i data-lucide="monitor-smartphone"></i> Gerente Ambiente</div>
+        <div class="menu-item" data-view="ia-vendas" onclick="showView('ia-vendas')"><span class="muse-mark" style="font-size:15px">&#10022; &infin;</span> IA de Vendas</div>
+        <div class="menu-item" data-view="bot-celular" onclick="showView('bot-celular')"><i data-lucide="smartphone"></i> Bot no celular</div>
         <div class="menu-item" data-view="meta-ia" onclick="showView('meta-ia')" style="background:linear-gradient(135deg,#7c3aed22,#4f46e522);border-left:3px solid #7c3aed;position:relative">
           <span style="display:inline-flex;align-items:center;gap:6px">
             <span style="position:relative;display:inline-flex">
@@ -567,57 +638,6 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
             </span>
           </span>
         </div>
-        <div class="menu-item" data-view="autorizacoes" onclick="showView('autorizacoes')"><i data-lucide="shield-check"></i> Autorizações</div>
-      </div>
-    </div>
-    <div class="menu-group" data-group="gestao">
-      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="landmark"></i> Gestão <i data-lucide="chevron-down" class="chev"></i></div>
-      <div class="menu-items">
-        <div class="menu-item" data-view="gestao-sap" onclick="showView('gestao-sap')"><i data-lucide="calculator"></i> Contabilidade SAP</div>
-        <div class="menu-item" data-view="gestao-juridico" onclick="showView('gestao-juridico')"><i data-lucide="scale"></i> Jurídico</div>
-        <div class="menu-item" data-view="gestao-edras" onclick="showView('gestao-edras')"><i data-lucide="layers"></i> EDRAS</div>
-        <div class="menu-item" data-view="rh-folha" onclick="showView('rh-folha')"><i data-lucide="file-badge"></i> RH — Folha de Pagamento</div>
-        <div class="menu-item" data-view="planejamento" onclick="showView('planejamento')"><i data-lucide="target"></i> Planejamento & Consultoria</div>
-        <div class="menu-item" data-view="auditoria" onclick="showView('auditoria')"><i data-lucide="scroll-text"></i> Log de auditoria</div>
-      </div>
-    </div>
-    <div class="menu-group" data-group="rh">
-      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="users-round"></i> RH <i data-lucide="chevron-down" class="chev"></i></div>
-      <div class="menu-items">
-        <div class="menu-item" data-view="ponto" onclick="showView('ponto')"><i data-lucide="clock"></i> Ponto</div>
-        <div class="menu-item" data-view="ferias" onclick="showView('ferias')"><i data-lucide="palmtree"></i> Férias / 13º</div>
-        <div class="menu-item" data-view="holerites" onclick="showView('holerites')"><i data-lucide="file-badge"></i> Holerites</div>
-        <div class="menu-item" data-view="rescisao" onclick="showView('rescisao')"><i data-lucide="scale"></i> Rescisão Simulada</div>
-        <div class="menu-item" data-view="documentos-rh" onclick="showView('documentos-rh')"><i data-lucide="folder-archive"></i> Documentos RH</div>
-      </div>
-    </div>
-    <div class="menu-group" data-group="log">
-      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="truck"></i> Logística <i data-lucide="chevron-down" class="chev"></i></div>
-      <div class="menu-items">
-        <div class="menu-item" data-view="logistica" onclick="showView('logistica')"><i data-lucide="route"></i> Entregas / Frota</div>
-        <div class="menu-item" data-view="frota" onclick="showView('frota')"><i data-lucide="truck"></i> Frota — Veículos</div>
-      </div>
-    </div>
-    <div class="menu-group" data-group="chk">
-      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="list-checks"></i> Checklists <i data-lucide="chevron-down" class="chev"></i></div>
-      <div class="menu-items">
-        <div class="menu-item" data-view="checklists" onclick="showView('checklists')"><i data-lucide="clipboard-check"></i> Executar Checklist (com senha)</div>
-        <div class="menu-item" data-view="chamados" onclick="showView('chamados')"><i data-lucide="headset"></i> Chamados / Help Desk</div>
-        <div class="menu-item" data-view="protocolo-entregas" onclick="showView('protocolo-entregas')"><i data-lucide="truck"></i> Protocolo de Entregas</div>
-      </div>
-    </div>
-    <div class="menu-group" data-group="meeting">
-      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="video"></i> Meeting <i data-lucide="chevron-down" class="chev"></i></div>
-      <div class="menu-items">
-        <div class="menu-item" data-view="meeting" onclick="showView('meeting')"><i data-lucide="messages-square"></i> Meeting</div>
-      </div>
-    </div>
-    <div class="menu-group" data-group="ia">
-      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="bot"></i> Inteligência Artificial <i data-lucide="chevron-down" class="chev"></i></div>
-      <div class="menu-items">
-        <div class="menu-item" data-view="bot-config" onclick="showView('bot-config')"><i data-lucide="settings-2"></i> Config. do Bot</div>
-        <div class="menu-item" data-view="gerente" onclick="showView('gerente')"><i data-lucide="monitor-smartphone"></i> Gerente Ambiente</div>
-        <div class="menu-item" data-view="ia-vendas" onclick="showView('ia-vendas')"><span class="muse-mark" style="font-size:15px">&#10022; &infin;</span> IA de Vendas</div>
       </div>
     </div>
     <!-- Acesso remoto (só ADM): item avulso logo abaixo de Inteligência Artificial, onde o usuário grifou — fora de grupo para nunca ficar escondido num grupo minimizado -->
@@ -1781,12 +1801,12 @@ function perfilPersonalizadoDoUsuario(){
     operador:['pdv-usuario','caixa','ponto-usuario','consultas-usuario'],
     producao:['fichas-tecnicas','ordens-servico','producao','estoque'],
     'produção':['fichas-tecnicas','ordens-servico','producao','estoque'],
-    caixa:['pdv-usuario','caixa','ponto-usuario','consultas-usuario'],
+    caixa:['pdv-usuario','caixa','ponto-usuario','consultas-usuario','pedidos-site'],
     vendedor:['pdv-usuario','caixa','vendas','comandas','clientes','pedidos-site','atendimento','crm_leads'],
     atendente:['pdv-usuario','caixa','clientes','ponto-usuario','consultas-usuario'],
-    financeiro:['contas','tesouraria','fluxo-caixa','conciliacao','boletos','notas-fiscais','vendas'],
+    financeiro:['contas','tesouraria','fluxo-caixa','conciliacao','boletos','notas-fiscais','vendas','pedidos-site'],
     rh:['funcionarios','cargos','ponto','ferias','holerites','rescisao','documentos-rh','checklists','rh-folha'],
-    supervisor:['caixa','vendas','comandas','clientes','produtos','fornecedores','compras','devolucoes','estoque','ponto','checklists','logistica','chamados'],
+    supervisor:['caixa','vendas','comandas','clientes','produtos','fornecedores','compras','devolucoes','estoque','ponto','checklists','logistica','chamados','pedidos-site'],
     gerente:['caixa','pdv-emergencial','configuracao-pdv','produtos','clientes','fornecedores','funcionarios','cargos','unidades','patrimonio','imoveis','fichas-tecnicas','ordens-servico','producao','vendas','comandas','pedidos-site','eventos','estoque','compras','devolucoes','contas','tesouraria','notas-fiscais','boletos','ifood','integracoes','metas','autorizacoes','ponto','ferias','holerites','rescisao','documentos-rh','logistica','checklists','chamados','protocolo-entregas','pdv','financeiro','tesouraria-bancos','notas','comandas-mesas','pedidos','clientes-crm','estoque-wms','producao-controle','frota','meeting']
   };
   const nivelInformado=Number(currentUser?.nivel_permissao||0);
@@ -2679,6 +2699,11 @@ async function renderCaixa(){
         <div id="comandasCaixa"><p class="muted">Carregando...</p></div>
         <div class="form-actions"><button class="btn btn-primary" onclick="modalPagarFornecedor()"><i data-lucide="truck"></i> Pagar fornecedor</button></div>
       </div>
+    </div>
+    <div class="card" style="margin-top:16px"><div class="card-title"><i data-lucide="package-check"></i> Pedidos do site — entrega e pagamento</div>
+      <p class="card-sub" style="margin:8px 0">Retirada no balcão e pedidos entregues com comprovante: confirme o pagamento para a venda entrar no caixa.</p>
+      <div id="pedidosSiteCaixa"><p class="muted">Carregando...</p></div>
+      <div class="form-actions"><button class="btn btn-secondary" onclick="carregarPedidosSiteCaixa()"><i data-lucide="refresh-cw"></i> Atualizar</button></div>
     </div>`;
   lucide.createIcons();
   carregarComandasAbertas();
@@ -2694,6 +2719,7 @@ async function renderCaixa(){
   if(um && movs.movimentos) um.innerHTML = (movs.movimentos.slice(0,10)).map(m=>
     `<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border)"><span>${m.tipo} - ${m.descricao||''}</span><span style="font-weight:700;color:${m.tipo==='ENTRADA'||m.tipo==='SUPRIMENTO'?'#15803d':'#dc2626'}">${fmt(m.valor)}</span></div>`).join('') || '<p style="color:var(--muted)">Nenhum movimento</p>';
   carregarPedidosCaixa();
+  carregarPedidosSiteCaixa();
   carregarComandasCaixa();
 }
 let itensVendaTemp = [];
@@ -2745,15 +2771,37 @@ async function carregarPedidosCaixa(){
   const lista = (r.pedidos||[]).filter(p=>['AGUARDANDO_CAIXA','AGUARDANDO_FINANCEIRO','LIBERADO'].includes(String(p.status||'')));
   window._pedidosCaixa = lista;
   if(!lista.length){ box.innerHTML = '<p class="muted">Nenhum pedido aguardando o caixa.</p>'; return; }
-  const rotuloTipo = {VENDA:'Venda',ESTORNO:'Estorno',DEVOLUCAO:'Devolução',CONTA_PAGAR:'Conta a pagar',CONTA_RECEBER:'Conta a receber',PAGAMENTO_FORNECEDOR:'Pagto. fornecedor'};
+  let mapaSite = {};
+  try{ const s = await apiGET('/api/site/pedido/lista'); (s.pedidos||[]).forEach(x=>mapaSite[x.id]=x); window._pedidosSiteLista = s.pedidos||[]; }catch(e){}
+  const rotuloTipo = {VENDA:'Venda',ESTORNO:'Estorno',DEVOLUCAO:'Devolução',CONTA_PAGAR:'Conta a pagar',CONTA_RECEBER:'Conta a receber',PAGAMENTO_FORNECEDOR:'Pagto. fornecedor',VENDA_SITE:'Pedido do site'};
   const rotuloStatus = {AGUARDANDO_CAIXA:'Aguardando caixa',AGUARDANDO_FINANCEIRO:'Aguardando Financeiro',LIBERADO:'Liberado'};
   box.innerHTML = lista.slice(0,20).map(p=>{
     const tipo = rotuloTipo[p.tipo]||p.tipo;
     const status = rotuloStatus[p.status]||p.status;
+    const nrSite = (p.tipo==='VENDA_SITE' && p.pedido_site_id && mapaSite[p.pedido_site_id]) ? (' · ' + escaparHtmlIntegracao(mapaSite[p.pedido_site_id].numero||mapaSite[p.pedido_site_id].codigo||'')) : '';
     let acao = '';
     if(p.status==='AGUARDANDO_CAIXA' && p.tipo==='PAGAMENTO_FORNECEDOR') acao = `<button class="btn btn-sm btn-primary" onclick="aceitarPedidoFornecedor(${p.id})">Aceitar (OK)</button> <button class="btn btn-sm btn-secondary" onclick="autenticarPedidoDaLista(${p.id})">Finalizar</button>`;
+    else if(p.status==='AGUARDANDO_CAIXA' && p.tipo==='VENDA_SITE') acao = `<button class="btn btn-sm btn-primary" onclick="autenticarPedidoDaLista(${p.id})">Encaminhar para entrega</button>`;
     else if(p.status==='AGUARDANDO_CAIXA' || p.status==='LIBERADO') acao = `<button class="btn btn-sm btn-primary" onclick="autenticarPedidoDaLista(${p.id})">Autenticar</button>`;
-    return `<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--border)"><span><b>${escaparHtmlIntegracao(p.codigo||'')}</b> · ${tipo} · ${escaparHtmlIntegracao(p.cliente_nome||p.fornecedor_nome||'')} <span class="badge warn">${status}</span>${p.despesa_eventual?' <span class="badge danger">despesa eventual</span>':''}</span><span style="display:flex;gap:6px;align-items:center"><b>${fmt(p.total)}</b>${acao}</span></div>`;
+    return `<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--border)"><span><b>${escaparHtmlIntegracao(p.codigo||'')}</b>${nrSite} · ${tipo} · ${escaparHtmlIntegracao(p.cliente_nome||p.fornecedor_nome||'')} <span class="badge warn">${status}</span>${p.despesa_eventual?' <span class="badge danger">despesa eventual</span>':''}</span><span style="display:flex;gap:6px;align-items:center"><b>${fmt(p.total)}</b>${acao}</span></div>`;
+  }).join('');
+}
+/* Pedidos do site no caixa: retirada a confirmar e entregues com
+   comprovante aguardando a confirmação do pagamento. */
+async function carregarPedidosSiteCaixa(){
+  const box = document.getElementById('pedidosSiteCaixa'); if(!box) return;
+  const r = await apiGET('/api/site/pedido/lista');
+  const lista = (r.pedidos||[]).filter(p=> (p.status==='AGUARDANDO_ENTREGA' && String(p.tipo_entrega||'')==='retirada') || p.status==='ENTREGUE' || p.status==='RETIRADO');
+  window._pedidosSiteLista = r.pedidos||[];
+  if(!lista.length){ box.innerHTML = '<p class="muted">Nenhum pedido do site aguardando retirada ou pagamento.</p>'; return; }
+  box.innerHTML = lista.slice(0,20).map(p=>{
+    const nr = p.numero||p.codigo||('#'+p.id);
+    const tipo = ROTULO_TIPO_ENTREGA_SITE[p.tipo_entrega]||p.tipo_entrega||'';
+    let acao = '';
+    if(p.status==='AGUARDANDO_ENTREGA' && String(p.tipo_entrega||'')==='retirada') acao = `<button class="btn btn-sm btn-primary" onclick="window._telaPedidoSite='caixa';modalEntregueSite(${p.id})">Confirmar retirada</button>`;
+    else if(p.status==='ENTREGUE' || p.status==='RETIRADO') acao = `<button class="btn btn-sm btn-primary" onclick="window._telaPedidoSite='caixa';modalConfirmarPagamentoSite(${p.id})">Confirmar pagamento</button>`;
+    const comp = p.comprovante_tipo ? ` · Comprovante: ${p.comprovante_tipo==='fisico'?'Físico':'Sistema'}${p.comprovante_ref?(' — '+escaparHtmlIntegracao(p.comprovante_ref)):''}` : '';
+    return `<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--border)"><span><b>${escaparHtmlIntegracao(nr)}</b> · ${tipo} · ${escaparHtmlIntegracao(p.cliente_nome||'')} <span class="badge warn">${rotuloStatusPedidoSiteFront(p.status)}</span>${comp}</span><span style="display:flex;gap:6px;align-items:center"><b>${fmt(p.total)}</b>${acao}</span></div>`;
   }).join('');
 }
 async function carregarComandasCaixa(){
@@ -2766,8 +2814,14 @@ async function carregarComandasCaixa(){
 async function autenticarPedidoDaLista(id){
   const p = (window._pedidosCaixa||[]).find(x=>Number(x.id)===Number(id));
   if(!p){ toast('Pedido não encontrado','error'); return; }
-  const rotuloTipo = {VENDA:'Venda',ESTORNO:'Estorno',DEVOLUCAO:'Devolução',CONTA_PAGAR:'Conta a pagar',CONTA_RECEBER:'Conta a receber',PAGAMENTO_FORNECEDOR:'Pagto. fornecedor'};
+  const rotuloTipo = {VENDA:'Venda',ESTORNO:'Estorno',DEVOLUCAO:'Devolução',CONTA_PAGAR:'Conta a pagar',CONTA_RECEBER:'Conta a receber',PAGAMENTO_FORNECEDOR:'Pagto. fornecedor',VENDA_SITE:'Pedido do site'};
+  let tituloModal = 'Autenticar pedido no caixa';
   let resumo = p.codigo+' — '+(rotuloTipo[p.tipo]||p.tipo)+' — '+fmt(p.total)+' · '+(p.cliente_nome||p.fornecedor_nome||'');
+  if(p.tipo==='VENDA_SITE'){
+    tituloModal = 'Encaminhar para entrega';
+    const nr = (window._pedidosSiteLista||[]).find(x=>Number(x.id)===Number(p.pedido_site_id));
+    resumo = 'Pedido do site '+(nr?(nr.numero||nr.codigo||''):'')+' — '+fmt(p.total)+' · '+(p.cliente_nome||'')+'. Ao autenticar, o pedido vai para o setor de entrega. A venda só nasce quando o comprovante chegar ao PDV.';
+  }
   if(p.tipo==='PAGAMENTO_FORNECEDOR'){
     // Mostra os dados bancários já cadastrados do fornecedor antes de pagar.
     try{
@@ -2776,7 +2830,7 @@ async function autenticarPedidoDaLista(id){
       if(forn) resumo += ' · Banco: '+(forn.banco||'—')+' Ag: '+(forn.agencia||'—')+' Conta: '+(forn.conta||'—')+' Pix: '+(forn.chave_pix||'—');
     }catch(e){}
   }
-  const r = await autenticarPedidoCaixa(p.id, 'Autenticar pedido no caixa', resumo, p.tipo==='PAGAMENTO_FORNECEDOR');
+  const r = await autenticarPedidoCaixa(p.id, tituloModal, resumo, p.tipo==='PAGAMENTO_FORNECEDOR');
   if(r){ carregarPedidosCaixa(); renderCaixa(); }
 }
 async function aceitarPedidoFornecedor(id){
@@ -4338,22 +4392,104 @@ async function fecharComanda(id){ const s = await confirmarComSenha('Fechar coma
 function enviarComandaParaPdv(id){ window._comandaPendentePdv=id; showView('caixa'); }
 function imprimirQR(id){ window.open('/api/comandas/qr/'+id, '_blank','width=440,height=620'); }
 // ===== PEDIDOS / IFOOD =====
+/* Pedido do site: rótulos em português e linha do tempo (mesma ordem do servidor). */
+const ROTULO_STATUS_PEDIDO_SITE = {SOLICITADO:'Pedido solicitado',AGUARDANDO_PDV:'No Financeiro',AGUARDANDO_ENTREGA:'Liberado pelo caixa',EM_ENTREGA:'Saiu para entrega',ENTREGUE:'Entregue',RETIRADO:'Retirado no balcão',CONCLUIDO:'Pagamento confirmado',CANCELADO:'Cancelado'};
+const ROTULO_TIPO_ENTREGA_SITE = {entrega:'Entrega',retirada:'Retirada',encomenda:'Encomenda'};
+function rotuloStatusPedidoSiteFront(s){ return ROTULO_STATUS_PEDIDO_SITE[String(s||'')] || String(s||'—'); }
+function linhaTempoPedidoSiteFront(p){
+  const ehRetirada = String(p.tipo_entrega||'') === 'retirada';
+  const passos = ehRetirada
+    ? [['SOLICITADO','Pedido solicitado'],['AGUARDANDO_PDV','No Financeiro'],['AGUARDANDO_ENTREGA','Liberado pelo caixa'],['RETIRADO','Retirado no balcão'],['CONCLUIDO','Pagamento confirmado']]
+    : [['SOLICITADO','Pedido solicitado'],['AGUARDANDO_PDV','No Financeiro'],['AGUARDANDO_ENTREGA','Liberado pelo caixa'],['EM_ENTREGA','Saiu para entrega'],['ENTREGUE','Entregue'],['CONCLUIDO','Pagamento confirmado']];
+  const hist = Array.isArray(p.historico) ? p.historico : [];
+  return passos.map(([passo, rotulo])=>{ const reg = hist.find(h=>String(h.passo)===passo); return {passo, rotulo, em: reg ? (reg.em||null) : null, feito: !!reg}; });
+}
+function modalLinhaTempoPedidoSite(id){
+  const p = (window._pedidosSiteLista||[]).find(x=>Number(x.id)===Number(id));
+  if(!p){ toast('Pedido não encontrado','error'); return; }
+  const linha = linhaTempoPedidoSiteFront(p);
+  document.getElementById('modalContainer').innerHTML = `<div class="modal-overlay" onclick="if(event.target===this)this.remove()"><div class="modal"><h3>Pedido ${escaparHtmlIntegracao(p.numero||p.codigo||('#'+p.id))}</h3>
+    <p style="font-size:13px;color:var(--muted)">${escaparHtmlIntegracao(p.cliente_nome||'')} · ${ROTULO_TIPO_ENTREGA_SITE[p.tipo_entrega]||p.tipo_entrega||''}${p.data_encomenda?(' · '+p.data_encomenda):''} · <b>${fmt(p.total)}</b> · ${rotuloStatusPedidoSiteFront(p.status)}</p>
+    <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px">${linha.map(l=>`<div style="display:flex;gap:10px;align-items:baseline"><span style="font-size:18px">${l.feito?'✅':'○'}</span><span style="flex:1"><b>${l.rotulo}</b>${l.em?`<br><span style="font-size:12px;color:var(--muted)">${new Date(l.em).toLocaleString('pt-BR')}</span>`:''}</span></div>`).join('')}</div>
+    ${p.comprovante_tipo?`<p style="margin-top:12px;font-size:13px">Comprovante de entrega: <b>${p.comprovante_tipo==='fisico'?'Físico':'Sistema'}</b>${p.comprovante_ref?(' — '+escaparHtmlIntegracao(p.comprovante_ref)):''}</p>`:''}
+    <div class="form-actions"><button class="btn btn-primary" onclick="this.closest('.modal-overlay').remove()">Fechar</button></div></div></div>`;
+  lucide.createIcons();
+}
+async function encaminharPedidoSitePdv(id){
+  const r = await apiPOST('/api/site/pedido/encaminhar-pdv', {...userPayload(), pedido_id:id});
+  if(r.sucesso){ toast(r.mensagem||'Encaminhado ao PDV!'); renderPedidosSite(); } else toast(r.erro||'Erro','error');
+}
+/* PDV confirma o pagamento do pedido do site quando recebe o comprovante
+   de entrega: informa como o cliente pagou e autentica com a senha do caixa. */
+function modalConfirmarPagamentoSite(id){
+  const p = (window._pedidosSiteLista||[]).find(x=>Number(x.id)===Number(id));
+  if(!p){ toast('Pedido não encontrado','error'); return; }
+  window._telaPedidoSite = window._telaPedidoSite || 'pedidos';
+  document.getElementById('modalContainer').innerHTML = `<div class="modal-overlay"><div class="modal"><h3><i data-lucide="check"></i> Confirmar pagamento — pedido ${escaparHtmlIntegracao(p.numero||p.codigo||('#'+p.id))}</h3>
+    <p style="font-size:14px;margin:10px 0;padding:10px;background:var(--accent-soft);border-radius:8px"><b>${fmt(p.total)}</b> · ${escaparHtmlIntegracao(p.cliente_nome||'')}<br>Comprovante de entrega: <b>${p.comprovante_tipo==='fisico'?'Físico':'Sistema'}</b>${p.comprovante_ref?(' — '+escaparHtmlIntegracao(p.comprovante_ref)):''}</p>
+    <div class="form-grid"><div class="form-group"><label>Como o cliente pagou</label><select id="pgSiteMeio"><option value="DINHEIRO">Dinheiro</option><option value="PIX">Pix</option><option value="CARTAO">Cartão</option><option value="TRANSFERENCIA">Transferência</option></select></div>
+    <div class="form-group"><label>Matrícula do caixa</label><input id="pgSiteMatricula" value="${escaparHtmlIntegracao(currentUser?.matricula||'')}"></div>
+    <div class="form-group" style="grid-column:1/-1"><label>Senha do caixa</label><input id="pgSiteSenha" type="password"></div></div>
+    <div class="form-actions"><button class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Cancelar</button>
+    <button class="btn btn-primary" onclick="confirmarPagamentoSite(${p.id})">Confirmar pagamento</button></div></div></div>`;
+  lucide.createIcons();
+}
+async function confirmarPagamentoSite(id){
+  const meio = document.getElementById('pgSiteMeio').value;
+  const matricula = document.getElementById('pgSiteMatricula').value.trim();
+  const senha = document.getElementById('pgSiteSenha').value || '';
+  if(!matricula || !senha){ toast('Informe a matrícula e a senha do caixa.','error'); return; }
+  const r = await apiPOST('/api/site/pedido/confirmar-pagamento', {...userPayload(), pedido_id:id, forma_pagamento:meio, matricula, senha});
+  if(r.sucesso){ toast(r.mensagem||'Pagamento confirmado!'); document.getElementById('modalContainer').innerHTML=''; if(window._telaPedidoSite==='caixa') renderCaixa(); else renderPedidosSite(); }
+  else toast(r.erro||'Erro','error');
+}
+/* Comprovante de entrega/retirada do pedido do site: enviado pelo sistema
+   ou físico (referência digitada). Baixa o estoque neste momento. */
+function modalEntregueSite(id){
+  const p = (window._pedidosSiteLista||[]).find(x=>Number(x.id)===Number(id)) || (window._logisticaPedidosSite||{})[id];
+  const numero = p ? (p.numero||p.codigo||('#'+p.id)) : ('#'+id);
+  const ehRetirada = p && String(p.tipo_entrega||'') === 'retirada';
+  window._telaPedidoSite = window._telaPedidoSite || 'pedidos';
+  document.getElementById('modalContainer').innerHTML = `<div class="modal-overlay"><div class="modal"><h3><i data-lucide="package-check"></i> ${ehRetirada?'Confirmar retirada':'Entregue + comprovante'} — pedido ${escaparHtmlIntegracao(numero)}</h3>
+    <p style="font-size:13px;color:var(--muted);margin:6px 0">Ao confirmar, o estoque baixa e o pedido fica aguardando o PDV confirmar o pagamento.</p>
+    <div class="form-grid"><div class="form-group"><label>Comprovante</label><select id="entSiteTipo" onchange="document.getElementById('entSiteRef').style.display=this.value==='fisico'?'':'none'"><option value="sistema">Enviado pelo sistema</option><option value="fisico">Físico (código/assinatura)</option></select></div>
+    <div class="form-group" id="entSiteRef" style="display:none"><label>Referência do comprovante *</label><input id="entSiteRefInput" placeholder="Ex.: código ou assinatura"></div></div>
+    <div class="form-actions"><button class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Cancelar</button>
+    <button class="btn btn-primary" onclick="confirmarEntregueSite(${id})">Confirmar</button></div></div></div>`;
+  lucide.createIcons();
+}
+async function confirmarEntregueSite(id){
+  const tipo = document.getElementById('entSiteTipo').value;
+  const ref = (document.getElementById('entSiteRefInput').value||'').trim();
+  if(tipo==='fisico' && !ref){ toast('Informe a referência do comprovante físico.','error'); return; }
+  const r = await apiPOST('/api/site/pedido/entrega/entregue', {...userPayload(), pedido_id:id, comprovante_tipo:tipo, comprovante_ref:ref});
+  if(r.sucesso){ toast(r.mensagem||'Registrado!'); document.getElementById('modalContainer').innerHTML=''; if(window._telaPedidoSite==='caixa') renderCaixa(); else if(window._telaPedidoSite==='logistica') renderLogistica(); else renderPedidosSite(); }
+  else toast(r.erro||'Erro','error');
+}
 async function renderPedidosSite(){
   const c = document.getElementById('content');
-  c.innerHTML = `<h1 class="page-title">Pedidos / iFood</h1><p class="page-sub">Pedidos online — NF automática.</p>
+  c.innerHTML = `<h1 class="page-title">Pedidos / iFood</h1><p class="page-sub">Pedidos online — do site ao Financeiro, ao PDV e à entrega. NF automática.</p>
     <div class="card" id="pedTable"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
   lucide.createIcons();
-  const r = await apiGET('/api/site/pedidos');
-  document.getElementById('pedTable').innerHTML = tabelaSimples(r.pedidos, [
-    {chave:'id',titulo:'#'}, {chave:'origem',titulo:'Origem',render:d=>`<span class="badge ${d.origem==='ifood'?'warn':'cyan'}">${d.origem||'site'}</span>`},
-    {chave:'cliente_nome',titulo:'Cliente'}, {chave:'total',titulo:'Total',render:d=>fmt(d.total)},
+  window._telaPedidoSite = 'pedidos';
+  const r = await apiGET('/api/site/pedido/lista');
+  const lista = r.pedidos || [];
+  window._pedidosSiteLista = lista;
+  document.getElementById('pedTable').innerHTML = tabelaSimples(lista, [
+    {chave:'numero',titulo:'Nº pedido',render:d=>`<b>${escaparHtmlIntegracao(d.numero||d.codigo||('#'+d.id))}</b>`},
+    {chave:'origem',titulo:'Origem',render:d=>`<span class="badge ${d.origem==='ifood'?'warn':'cyan'}">${d.origem||'site'}</span>`},
+    {chave:'cliente_nome',titulo:'Cliente'},
+    {chave:'tipo_entrega',titulo:'Tipo',render:d=>`${ROTULO_TIPO_ENTREGA_SITE[d.tipo_entrega]||d.tipo_entrega||'-'}${d.data_encomenda?'<br><span style="font-size:11px;color:var(--muted)">'+d.data_encomenda+'</span>':''}`},
+    {chave:'total',titulo:'Total',render:d=>fmt(d.total)},
     {chave:'nf_emitida',titulo:'NF',render:d=>d.nf_emitida?'<span class="badge ok">Emitida</span>':'<span class="badge warn">Pendente</span>'},
-    {chave:'status',titulo:'Status',render:d=>`<span class="badge ${d.status==='ENTREGUE'?'ok':d.status==='CANCELADO'?'danger':'warn'}">${d.status||'-'}</span>`}
-  ], d=>`<select onchange="mudarStatusPedido(${d.id}, this.value)" style="padding:4px 8px;border-radius:5px;border:1px solid var(--border);font-size:12px">
-    <option ${d.status==='SOLICITADO'?'selected':''}>SOLICITADO</option><option ${d.status==='CONFIRMADO'?'selected':''}>CONFIRMADO</option>
-    <option ${d.status==='EM_ENTREGA'?'selected':''}>EM_ENTREGA</option><option ${d.status==='ENTREGUE'?'selected':''}>ENTREGUE</option>
-    <option ${d.status==='CANCELADO'?'selected':''}>CANCELADO</option></select>
-    ${!d.nf_emitida?`<button class="btn btn-sm btn-primary" style="margin-left:4px" onclick="emitirNFpedido(${d.id})"><i data-lucide="file-signature"></i> NF</button>`:''}`);
+    {chave:'status',titulo:'Status',render:d=>`<span class="badge ${d.status==='CONCLUIDO'?'ok':d.status==='CANCELADO'?'danger':'warn'}">${rotuloStatusPedidoSiteFront(d.status)}</span>`}
+  ], d=>{
+    const acoes = [`<button class="btn btn-sm btn-secondary" onclick="modalLinhaTempoPedidoSite(${d.id})">Ver</button>`];
+    if(d.status==='SOLICITADO') acoes.push(`<button class="btn btn-sm btn-primary" onclick="encaminharPedidoSitePdv(${d.id})">Encaminhar ao PDV</button>`);
+    if(d.status==='ENTREGUE' || d.status==='RETIRADO') acoes.push(`<button class="btn btn-sm btn-primary" onclick="modalConfirmarPagamentoSite(${d.id})">Confirmar pagamento</button>`);
+    if(!d.nf_emitida) acoes.push(`<button class="btn btn-sm btn-primary" onclick="emitirNFpedido(${d.id})"><i data-lucide="file-signature"></i> NF</button>`);
+    return acoes.join(' ');
+  });
   lucide.createIcons();
 }
 async function mudarStatusPedido(id, status){ const r = await apiPOST('/api/site/pedido/status', {...userPayload(), pedido_id:id, status}); if(r.sucesso) toast('Atualizado!'); else toast(r.erro||'Erro','error'); }
@@ -5182,13 +5318,20 @@ async function renderLogistica(){
     </div>`;
   lucide.createIcons();
   const r = await apiGET('/api/logistica/movimentos');
+  window._logisticaRows = r.movimentos || [];
+  let mapaPedidosSite = {};
+  try{ const s = await apiGET('/api/site/pedido/lista'); (s.pedidos||[]).forEach(x=>mapaPedidosSite[x.id]=x); window._pedidosSiteLista = s.pedidos||[]; window._logisticaPedidosSite = mapaPedidosSite; }catch(e){}
+  const rotuloStatusLog = {AGUARDANDO_LIBERACAO:'Aguardando liberação do caixa',AGUARDANDO_DESPACHO:'Aguardando despacho',EM_TRANSITO:'Em trânsito',CONCLUIDO:'Concluído',CANCELADO:'Cancelado'};
   document.getElementById('logTable').innerHTML = tabelaSimples(r.movimentos, [
     {chave:'tipo',titulo:'Tipo'}, {chave:'produto_nome',titulo:'Produto/Pedido'}, {chave:'qty',titulo:'Qtd'},
     {chave:'destino',titulo:'Destino'}, {chave:'motorista',titulo:'Entregador'}, {chave:'placa',titulo:'Placa'},
-    {chave:'status',titulo:'Status',render:d=>`<span class="badge ${d.status==='CONCLUIDO'?'ok':'warn'}">${d.status||'-'}</span>`}
+    {chave:'status',titulo:'Status',render:d=>`<span class="badge ${d.status==='CONCLUIDO'?'ok':'warn'}">${rotuloStatusLog[d.status]||d.status||'-'}</span>`}
   ], d=>{
     const a = [];
-    if(d.status!=='CONCLUIDO') a.push(`<button class="btn btn-sm btn-primary" onclick="concluirLog(${d.id})"><i data-lucide="check"></i> Concluir</button>`);
+    if(String(d.tipo||'')==='ENTREGA_SITE' && d.pedido_site_id){
+      if(d.status==='AGUARDANDO_DESPACHO') a.push(`<button class="btn btn-sm btn-primary" onclick="sairEntregaSite(${d.pedido_site_id})"><i data-lucide="truck"></i> Saiu para entrega</button>`);
+      else if(d.status==='EM_TRANSITO') a.push(`<button class="btn btn-sm btn-primary" onclick="window._telaPedidoSite='logistica';modalEntregueSite(${d.pedido_site_id})"><i data-lucide="package-check"></i> Entregue + comprovante</button>`);
+    } else if(d.status!=='CONCLUIDO') a.push(`<button class="btn btn-sm btn-primary" onclick="concluirLog(${d.id})"><i data-lucide="check"></i> Concluir</button>`);
     if(!d.motorista || d.motorista==='A definir') a.push(`<button class="btn btn-sm btn-secondary" onclick="modalAtribuirLog(${d.id})"><i data-lucide="user-plus"></i> Atribuir</button>`);
     a.push(`<button class="btn btn-sm btn-danger" onclick="excluirLog(${d.id})"><i data-lucide="trash-2"></i> Excluir</button>`);
     return a.join(' ');
@@ -5225,7 +5368,12 @@ async function salvarLogistica(){
   const prod=document.getElementById('lgProd').value.trim(), dest=document.getElementById('lgDest').value.trim(), mot=document.getElementById('lgMot').value.trim();
   if(!prod||!dest||!mot){ toast('Informe o pedido/produto, o destino e o entregador.','error'); return; }
   const r = await apiPOST('/api/logistica/criar', {...userPayload(), produto_nome:prod, qty:document.getElementById('lgQty').value, destino:dest, motorista:mot, placa:document.getElementById('lgPlaca').value}); if(r.sucesso){ toast('Entrega criada!'); fecharModalSeguro(); renderLogistica(); } else toast(r.erro||'Erro','error'); }
-async function concluirLog(id){ const r = await apiPOST('/api/logistica/concluir', {...userPayload(), logistica_id:id}); if(r.sucesso){ toast('Concluída!'); renderLogistica(); } else toast(r.erro||'Erro','error'); }
+async function sairEntregaSite(pedidoId){ window._telaPedidoSite='logistica'; const r = await apiPOST('/api/site/pedido/entrega/sair', {...userPayload(), pedido_id:pedidoId}); if(r.sucesso){ toast(r.mensagem||'Saiu para entrega!'); renderLogistica(); } else toast(r.erro||'Erro','error'); }
+async function concluirLog(id){
+  const linha = (window._logisticaRows||[]).find(x=>Number(x.id)===Number(id));
+  if(linha && String(linha.tipo||'')==='ENTREGA_SITE' && linha.pedido_site_id){ window._telaPedidoSite='logistica'; modalEntregueSite(linha.pedido_site_id); return; }
+  const r = await apiPOST('/api/logistica/concluir', {...userPayload(), logistica_id:id}); if(r.sucesso){ toast('Concluída!'); renderLogistica(); } else toast(r.erro||'Erro','error');
+}
 async function excluirLog(id){ if(!confirm('Excluir esta entrega?')) return; const r = await apiPOST('/api/logistica/excluir', {...userPayload(), logistica_id:id}); if(r.sucesso){ toast('Entrega excluída.'); renderLogistica(); } else toast(r.erro||'Erro','error'); }
 async function modalAtribuirLog(id){
   const f = await apiGET('/api/frota');
@@ -7515,7 +7663,7 @@ async function renderSitePedidos(){
     const r=await apiGET('/api/site/pedidos');
     const lista=r.pedidos||[];
     document.getElementById('tabelaPedidosSite').innerHTML = lista.length ? 
-      `<table class="data-table"><thead><tr><th>Data</th><th>Cliente</th><th>Telefone</th><th>Itens</th><th>Total</th><th>Status</th></tr></thead><tbody>${lista.map(p=>`<tr><td>${new Date(p.created_at).toLocaleString('pt-BR')}</td><td>${p.cliente_nome}</td><td>${p.telefone}</td><td>${p.itens?.length||0}</td><td>R$ ${Number(p.total||0).toFixed(2)}</td><td>${p.status||'novo'}</td></tr>`).join('')}</tbody></table>` 
+      `<table class="data-table"><thead><tr><th>Nº pedido</th><th>Data</th><th>Cliente</th><th>Telefone</th><th>Itens</th><th>Total</th><th>Status</th></tr></thead><tbody>${lista.map(p=>`<tr><td><b>${p.numero||p.codigo||('#'+p.id)}</b></td><td>${p.created_at?new Date(p.created_at).toLocaleString('pt-BR'):''}</td><td>${p.cliente_nome}</td><td>${p.telefone}</td><td>${p.itens?.length||0}</td><td>R$ ${Number(p.total||0).toFixed(2)}</td><td>${rotuloStatusPedidoSiteFront(p.status)}</td></tr>`).join('')}</tbody></table>` 
       : '<p class="page-sub">Nenhum pedido ainda.</p>';
   }catch(e){
     document.getElementById('tabelaPedidosSite').innerHTML='<p style="color:var(--danger)">Erro: '+e.message+'</p>';

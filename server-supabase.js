@@ -342,10 +342,11 @@ const atendimentoServico = atendimento.criarServicoAtendimento({
   persistir: persistirAtendimento,
   agora,
   nextId,
-  // Pedido/encomenda do bot marcado ENTREGUE gera venda, baixa de estoque e
-  // caixa exatamente como o pedido do site (mesma funcao, mesma validacao).
+  // Pedido/encomenda do bot marcado ENTREGUE baixa o estoque e registra
+  // o comprovante (passo 5); a venda só nasce no PDV, na confirmação
+  // do pagamento (passo 6).
   aoEntregarPedido: (pedido) => {
-    const resultado = registrarVendaPedidoSite(pedido);
+    const resultado = registrarEntregaPedidoSite(pedido, { tipo: 'sistema', ref: 'Confirmação pelo assistente' });
     if (resultado && resultado.sucesso) saveDB();
     return resultado;
   }
@@ -2010,7 +2011,7 @@ function criarPedidoFinanceiro(d){
     origem: d.origem || 'financeiro', cliente_nome: d.cliente_nome || null,
     fornecedor_id: d.fornecedor_id || null, fornecedor_nome: d.fornecedor_nome || null,
     conta_id: d.conta_id || null, venda_id: d.venda_id || null, comanda_id: d.comanda_id || null,
-    devolucao_id: d.devolucao_id || null, boleto_id: d.boleto_id || null,
+    devolucao_id: d.devolucao_id || null, boleto_id: d.boleto_id || null, pedido_site_id: d.pedido_site_id || null,
     itens: Array.isArray(d.itens) ? d.itens : [],
     total: arred2(Number(d.total ?? d.valor ?? d.valor_total ?? 0)), forma_pagamento: d.forma_pagamento || 'DINHEIRO',
     meio_pagamento: d.meio_pagamento || meioPagamentoDe(d.forma_pagamento),
@@ -2033,6 +2034,7 @@ function executarPedidoFinanceiro(pedido, caixa, autenticador){
   const meio = pedido.meio_pagamento || meioPagamentoDe(pedido.forma_pagamento);
   const u = Number(pedido.unidade_id||1);
   const resp = autenticador ? (autenticador.nome||autenticador.matricula) : 'caixa';
+  if (pedido.tipo === 'VENDA_SITE') return liberarPedidoSiteParaEntrega(pedido);
   if (pedido.tipo === 'VENDA') return efetivarVendaPedido(pedido, caixa, meio, resp, u);
   if (pedido.tipo === 'ESTORNO') return efetivarEstorno(pedido, caixa, meio, resp, u);
   if (pedido.tipo === 'DEVOLUCAO') return efetivarDevolucao(pedido, caixa, meio, resp, u);
@@ -2756,27 +2758,134 @@ app.post('/api/site/pedido/status', async (req, res) => {
   let caixaAuth = null;
   if (!autorizado) { caixaAuth = await autenticarCaixa(req); autorizado = !!caixaAuth; }
   if (!autorizado) return res.status(403).json({ sucesso: false, erro: 'Confirme sua senha de administrador ou a senha do caixa de plantão para alterar o pedido.' });
-  const p = (DB.pedidos_site || []).find(x => x.id == req.body.pedido_id);
+  const p = (DB.pedidos_site || DB.site_pedidos || []).find(x => x.id == req.body.pedido_id);
   if (!p) return res.status(404).json({ sucesso: false, erro: 'Pedido não encontrado.' });
   const status = String(req.body.status || '');
-  if (!['SOLICITADO','CONFIRMADO','EM_ENTREGA','ENTREGUE','CANCELADO'].includes(status)) return res.status(400).json({ sucesso: false, erro: 'Status inválido.' });
-  if (p.status === 'ENTREGUE' && status !== 'ENTREGUE') return res.status(409).json({ sucesso: false, erro: 'Pedido entregue não pode voltar para outro status.' });
-  if (status === 'ENTREGUE' && !p.venda_id) {
+  if (!['SOLICITADO','AGUARDANDO_PDV','AGUARDANDO_ENTREGA','EM_ENTREGA','ENTREGUE','RETIRADO','CONCLUIDO','CANCELADO'].includes(status)) return res.status(400).json({ sucesso: false, erro: 'Status inválido.' });
+  if (String(p.status || '') === 'CONCLUIDO') return res.status(409).json({ sucesso: false, erro: 'Pedido com pagamento confirmado não pode mudar de status.' });
+  if (String(p.status || '') === 'CANCELADO') return res.status(409).json({ sucesso: false, erro: 'Pedido cancelado não pode mudar de status.' });
+  if (status === 'CONCLUIDO') return res.status(400).json({ sucesso: false, erro: 'O pagamento só é confirmado pelo PDV quando o comprovante de entrega chega (botão Confirmar pagamento).' });
+  if (status === 'AGUARDANDO_PDV') return res.status(400).json({ sucesso: false, erro: 'Use o botão Encaminhar ao PDV na tela de pedidos.' });
+  if (status === 'AGUARDANDO_ENTREGA') return res.status(400).json({ sucesso: false, erro: 'O pedido só vai para entrega depois que o caixa autentica (tela do caixa).' });
+  if (status === 'SOLICITADO') return res.status(409).json({ sucesso: false, erro: 'Pedido não pode voltar para solicitado.' });
+  if (status === 'ENTREGUE' && String(p.tipo_entrega || '') === 'retirada') return res.status(400).json({ sucesso: false, erro: 'Retirada usa o status Retirado no balcão, não Entregue.' });
+  if (status === 'RETIRADO' && String(p.tipo_entrega || '') !== 'retirada') return res.status(400).json({ sucesso: false, erro: 'Só o pedido de retirada usa o status Retirado no balcão.' });
+  if ((status === 'ENTREGUE' || status === 'RETIRADO') && !p.venda_id) {
     if (req.body.forma_pagamento) p.forma_pagamento = req.body.forma_pagamento;
-    const resultado = registrarVendaPedidoSite(p);
+    const resultado = registrarEntregaPedidoSite(p, { tipo: req.body.comprovante_tipo || 'sistema', ref: req.body.comprovante_ref || '' });
     if (!resultado.sucesso) return res.status(409).json(resultado);
   }
-  if (status === 'CANCELADO' && p.entrega_id) {
-    const entrega = (DB.logistica || []).find(l => l.id == p.entrega_id);
-    if (entrega) entrega.status = 'CANCELADO';
+  if (status === 'CANCELADO') {
+    if (p.entrega_id) {
+      const entrega = (DB.logistica || []).find(l => l.id == p.entrega_id);
+      if (entrega) entrega.status = 'CANCELADO';
+    }
+    p.status = 'CANCELADO';
+    registrarPassoPedidoSite(p, 'CANCELADO', 'Cancelado');
+  } else if (status === 'EM_ENTREGA') {
+    if (String(p.status || '') !== 'AGUARDANDO_ENTREGA') return res.status(409).json({ sucesso: false, erro: 'Pedido no status ' + rotuloStatusPedidoSite(p.status) + ' — só sai para entrega depois de liberado pelo caixa.' });
+    p.status = 'EM_ENTREGA';
+    registrarPassoPedidoSite(p, 'EM_ENTREGA', 'Saiu para entrega');
+    if (p.entrega_id) {
+      const entrega = (DB.logistica || []).find(l => l.id == p.entrega_id);
+      if (entrega) entrega.status = 'EM_TRANSITO';
+    }
   }
-  if (status === 'EM_ENTREGA' && p.entrega_id) {
-    const entrega = (DB.logistica || []).find(l => l.id == p.entrega_id);
-    if (entrega) entrega.status = 'EM_TRANSITO';
-  }
-  p.status = status;
   saveDB();
   res.json({ sucesso: true, venda_id: p.venda_id || null, entrega_id: p.entrega_id || null });
+});
+
+// ===== PIPELINE DO PEDIDO DO SITE =====
+// Site -> Financeiro -> PDV -> Entrega -> comprovante -> PDV confirma o pagamento.
+// Lista do pipeline (Financeiro, caixa e logística): módulo 'pedidos-site'.
+app.get('/api/site/pedido/lista', async (req, res) => {
+  let lista = [...(DB.site_pedidos || DB.pedidos_site || [])].sort((a, b) => String(b.created_at || b.data || '').localeCompare(String(a.created_at || a.data || '')));
+  if (req.query.status) lista = lista.filter(p => String(p.status || '') === String(req.query.status));
+  if (req.query.tipo_entrega) lista = lista.filter(p => String(p.tipo_entrega || '') === String(req.query.tipo_entrega));
+  if (req.usuario && !podeVerTodasFiliais(req.usuario)) lista = lista.filter(p => Number(p.unidade_id || 1) === Number(req.usuario.unidade_id || 1));
+  res.json({ pedidos: lista.slice(0, 200) });
+});
+
+// Consulta pública do pedido pelo cliente: NR + telefone. Sem login e
+// sem expor pedidos de outros clientes (o telefone tem que conferir).
+app.get('/api/site/pedido/consultar', (req, res) => {
+  const numero = String(req.query.numero || '').trim().toUpperCase();
+  const telefoneDigitos = String(req.query.telefone || '').replace(/\D/g, '');
+  if (!numero || telefoneDigitos.length < 10) return res.status(400).json({ sucesso: false, erro: 'Informe o número do pedido e o telefone.' });
+  const pedido = (DB.site_pedidos || DB.pedidos_site || []).find(p => String(p.numero || p.codigo || '').trim().toUpperCase() === numero);
+  const naoEncontrado = { sucesso: false, erro: 'Pedido não encontrado — confira o número e o telefone.' };
+  if (!pedido) return res.status(404).json(naoEncontrado);
+  if (String(pedido.telefone || '').replace(/\D/g, '') !== telefoneDigitos) return res.status(404).json(naoEncontrado);
+  res.json({ sucesso: true, pedido: {
+    numero: pedido.numero || pedido.codigo || null, status: pedido.status, status_rotulo: rotuloStatusPedidoSite(pedido.status),
+    tipo_entrega: pedido.tipo_entrega, data_encomenda: pedido.data_encomenda || null,
+    cliente_nome: pedido.cliente_nome, total: Number(pedido.total || 0),
+    itens: (pedido.itens || []).map(i => ({ nome: i.nome, quantidade: i.quantidade, total: Number(i.total || 0) })),
+    comprovante: pedido.comprovante_tipo ? { tipo: pedido.comprovante_tipo, ref: pedido.comprovante_ref || null, em: pedido.comprovante_em || null } : null,
+    linha_tempo: linhaTempoPedidoSite(pedido)
+  } });
+});
+
+// Financeiro encaminha o pedido do site ao PDV para receber.
+app.post('/api/site/pedido/encaminhar-pdv', verificarEstado, (req, res) => {
+  const pedido = (DB.site_pedidos || DB.pedidos_site || []).find(p => String(p.id) === String(req.body.pedido_id));
+  if (!pedido) return res.status(404).json({ sucesso: false, erro: 'Pedido não encontrado.' });
+  if (String(pedido.status || '') !== 'SOLICITADO') return res.status(409).json({ sucesso: false, erro: 'Pedido no status ' + rotuloStatusPedidoSite(pedido.status) + ' — só o pedido solicitado vai para o PDV.' });
+  const unidadeId = Number(pedido.unidade_id || 1);
+  const caixa = caixaAbertoDaUnidade(unidadeId);
+  if (!caixa) return res.status(409).json({ sucesso: false, erro: 'Nenhum caixa aberto na unidade — abra o caixa antes de encaminhar.' });
+  const r = criarPedidoFinanceiro({ tipo: 'VENDA_SITE', origem: 'site', unidade_id: unidadeId, cliente_nome: pedido.cliente_nome, pedido_site_id: pedido.id, itens: pedido.itens || [], total: Number(pedido.total || 0), forma_pagamento: pedido.forma_pagamento || 'A_COMBINAR', meio_pagamento: meioPagamentoDe(pedido.forma_pagamento || 'A_COMBINAR'), caixa_id: caixa.id, criado_por: req.usuario && req.usuario.id, criado_por_nome: req.usuario && (req.usuario.nome || req.usuario.matricula) });
+  if (!r.ok) return res.status(400).json({ sucesso: false, erro: r.erro });
+  pedido.status = 'AGUARDANDO_PDV';
+  pedido.pedido_financeiro_id = r.pedido.id;
+  registrarPassoPedidoSite(pedido, 'AGUARDANDO_PDV', 'No Financeiro');
+  saveDB();
+  res.json({ sucesso: true, pedido_financeiro_id: r.pedido.id, codigo: r.pedido.codigo, numero: pedido.numero, status: 'AGUARDANDO_PDV', mensagem: 'Pedido ' + (pedido.numero || ('#' + pedido.id)) + ' encaminhado ao PDV — aguardando o caixa.' });
+});
+
+// Setor de entrega: saiu para entrega.
+app.post('/api/site/pedido/entrega/sair', verificarEstado, (req, res) => {
+  const pedido = (DB.site_pedidos || DB.pedidos_site || []).find(p => String(p.id) === String(req.body.pedido_id));
+  if (!pedido) return res.status(404).json({ sucesso: false, erro: 'Pedido não encontrado.' });
+  if (String(pedido.tipo_entrega || '') === 'retirada') return res.status(409).json({ sucesso: false, erro: 'Retirada não sai para entrega — confirme a retirada no balcão.' });
+  if (String(pedido.status || '') !== 'AGUARDANDO_ENTREGA') return res.status(409).json({ sucesso: false, erro: 'Pedido no status ' + rotuloStatusPedidoSite(pedido.status) + ' — só sai para entrega depois de liberado pelo caixa.' });
+  pedido.status = 'EM_ENTREGA';
+  registrarPassoPedidoSite(pedido, 'EM_ENTREGA', 'Saiu para entrega');
+  const entrega = (DB.logistica || []).find(l => l.id == pedido.entrega_id);
+  if (entrega) entrega.status = 'EM_TRANSITO';
+  saveDB();
+  res.json({ sucesso: true, numero: pedido.numero, status: 'EM_ENTREGA', mensagem: 'Pedido ' + (pedido.numero || ('#' + pedido.id)) + ' saiu para entrega.' });
+});
+
+// Entrega concluída (ou retirada no balcão): baixa o estoque e registra
+// o comprovante de entrega — enviado pelo sistema ou físico.
+app.post('/api/site/pedido/entrega/entregue', verificarEstado, (req, res) => {
+  const pedido = (DB.site_pedidos || DB.pedidos_site || []).find(p => String(p.id) === String(req.body.pedido_id));
+  if (!pedido) return res.status(404).json({ sucesso: false, erro: 'Pedido não encontrado.' });
+  const ehRetirada = String(pedido.tipo_entrega || '') === 'retirada';
+  const esperado = ehRetirada ? 'AGUARDANDO_ENTREGA' : 'EM_ENTREGA';
+  if (String(pedido.status || '') !== esperado) return res.status(409).json({ sucesso: false, erro: 'Pedido no status ' + rotuloStatusPedidoSite(pedido.status) + ' — ' + (ehRetirada ? 'a retirada só pode ser confirmada depois de liberada pelo caixa.' : 'a entrega só pode ser concluída depois de sair para entrega.') });
+  const resultado = registrarEntregaPedidoSite(pedido, { tipo: req.body.comprovante_tipo || 'sistema', ref: req.body.comprovante_ref || '' });
+  if (!resultado.sucesso) return res.status(409).json(resultado);
+  saveDB();
+  res.json({ sucesso: true, numero: pedido.numero, status: pedido.status, comprovante_tipo: pedido.comprovante_tipo, mensagem: (ehRetirada ? 'Retirada' : 'Entrega') + ' do pedido ' + (pedido.numero || ('#' + pedido.id)) + ' registrada — estoque baixado, aguardando o PDV confirmar o pagamento.' });
+});
+
+// PDV confirma o pagamento/recebimento quando recebe o comprovante de
+// entrega. Só aqui nasce a venda CONCLUÍDA e o recebimento entra no caixa.
+app.post('/api/site/pedido/confirmar-pagamento', verificarEstado, async (req, res) => {
+  const caixaAuth = await autenticarCaixa(req);
+  if (!caixaAuth) return res.status(401).json({ sucesso: false, erro: 'Matrícula ou senha do caixa inválida — só o caixa de plantão confirma o pagamento.' });
+  const pedido = (DB.site_pedidos || DB.pedidos_site || []).find(p => String(p.id) === String(req.body.pedido_id));
+  if (!pedido) return res.status(404).json({ sucesso: false, erro: 'Pedido não encontrado.' });
+  if (!['ENTREGUE', 'RETIRADO'].includes(String(pedido.status || ''))) return res.status(409).json({ sucesso: false, erro: 'Pedido no status ' + rotuloStatusPedidoSite(pedido.status) + ' — o pagamento só é confirmado depois da entrega/retirada com comprovante.' });
+  if (!pedido.comprovante_tipo) return res.status(409).json({ sucesso: false, erro: 'Sem comprovante de entrega registrado — o pagamento só é confirmado quando o comprovante chega ao PDV.' });
+  if (pedido.venda_id) return res.json({ sucesso: true, ja_confirmado: true, venda_id: pedido.venda_id, mensagem: 'Pagamento já confirmado.' });
+  const meio = meioPagamentoDe(req.body.forma_pagamento || req.body.meio_pagamento || pedido.forma_pagamento || 'DINHEIRO');
+  const resultado = faturarPedidoSite(pedido, null, meio, caixaAuth.nome || caixaAuth.matricula);
+  if (!resultado.sucesso) return res.status(409).json(resultado);
+  saveDB();
+  res.json({ sucesso: true, numero: pedido.numero, venda_id: resultado.venda_id, status: 'CONCLUIDO', mensagem: 'Pagamento do pedido ' + (pedido.numero || ('#' + pedido.id)) + ' confirmado — venda registrada no caixa.' });
 });
 
 // ===== EVENTOS =====
@@ -3090,7 +3199,14 @@ app.post('/api/logistica/criar', (req, res) => {
   const motorista = String(req.body.motorista || '').trim();
   if (!produto_nome || !destino || !motorista) return res.json({ erro: 'Informe o pedido/produto, o destino e o entregador.' });
   DB.logistica.push({ id: nextId('logistica'), ...req.body, produto_nome, destino, motorista, placa: String(req.body.placa || '').trim() || '-', qty: Number(req.body.qty || 1), status: 'EM_TRANSITO', created_at: agora() }); saveDB(); res.json({ sucesso: true }); });
-app.post('/api/logistica/concluir', (req, res) => { const l = (DB.logistica || []).find(x => x.id == req.body.logistica_id); if (l) l.status = 'CONCLUIDO'; saveDB(); res.json({ sucesso: true }); });
+app.post('/api/logistica/concluir', (req, res) => {
+  const l = (DB.logistica || []).find(x => x.id == req.body.logistica_id);
+  if (!l) return res.status(404).json({ sucesso: false, erro: 'Entrega não encontrada.' });
+  // Entrega de pedido do site: só conclui pelo pipeline (com comprovante,
+  // baixa de estoque e pagamento no PDV) — concluir direto pularia tudo.
+  if (String(l.tipo || '') === 'ENTREGA_SITE' && l.pedido_site_id) return res.status(409).json({ sucesso: false, erro: 'Entrega de pedido do site: use "Entregue + comprovante" na tela de Logística.' });
+  l.status = 'CONCLUIDO'; saveDB(); res.json({ sucesso: true });
+});
 app.post('/api/logistica/excluir', (req, res) => { const i = (DB.logistica || []).findIndex(x => String(x.id) === String(req.body.logistica_id)); if (i < 0) return res.json({ erro: 'Entrega não encontrada' }); (DB.logistica || []).splice(i, 1); saveDB(); res.json({ sucesso: true }); });
 app.post('/api/logistica/atribuir', (req, res) => {
   const l = (DB.logistica || []).find(x => String(x.id) === String(req.body.logistica_id));
@@ -3566,21 +3682,87 @@ function cadastrarClienteDoPedido(pedido){
   if (!DB.fidelidade.some(f => f.cliente_id == cliente.id)) DB.fidelidade.push({ id: nextId('fidelidade'), cliente_id: cliente.id, pontos_total: 0, pontos_disponiveis: 0, pontos_resgatados: 0, valor_total_gasto: 0, atualizado_em: agora() });
   return cliente;
 }
+// Número público do pedido do site: sequencial por dia (PED-AAAAMMDD-NNNN).
+// Nunca NaN: se não houver pedido no dia, começa em 0001.
+function gerarNumeroPedidoSite(){
+  const dia = hoje().replace(/-/g, '');
+  const prefixo = 'PED-' + dia + '-';
+  let maior = 0;
+  for (const p of (DB.site_pedidos || DB.pedidos_site || [])){
+    const n = String(p.numero || p.codigo || '');
+    if (!n.startsWith(prefixo)) continue;
+    const seq = Number(n.slice(prefixo.length));
+    if (Number.isFinite(seq) && seq > maior) maior = seq;
+  }
+  return prefixo + String(maior + 1).padStart(4, '0');
+}
+
+// Rótulos em português dos status do pedido do site (nada de código cru na tela).
+const STATUS_PEDIDO_SITE = {
+  SOLICITADO: 'Pedido solicitado',
+  AGUARDANDO_PDV: 'No Financeiro',
+  AGUARDANDO_ENTREGA: 'Liberado pelo caixa',
+  EM_ENTREGA: 'Saiu para entrega',
+  ENTREGUE: 'Entregue',
+  RETIRADO: 'Retirado no balcão',
+  CONCLUIDO: 'Pagamento confirmado',
+  CANCELADO: 'Cancelado'
+};
+function rotuloStatusPedidoSite(status){ return STATUS_PEDIDO_SITE[String(status || '')] || String(status || '—'); }
+
+// Registra um passo na linha do tempo do pedido (com data/hora).
+function registrarPassoPedidoSite(pedido, passo, rotulo){
+  if (!Array.isArray(pedido.historico)) pedido.historico = [];
+  if (!pedido.historico.length) pedido.historico.push({ passo: 'SOLICITADO', rotulo: 'Pedido solicitado', em: pedido.data || pedido.created_at || agora() });
+  pedido.historico.push({ passo: String(passo), rotulo: rotulo || rotuloStatusPedidoSite(passo), em: agora() });
+}
+
+// Linha do tempo do pedido para o cliente: cada passo com data/hora ou null.
+function linhaTempoPedidoSite(pedido){
+  const ehRetirada = String(pedido.tipo_entrega || '') === 'retirada';
+  const passos = ehRetirada
+    ? [['SOLICITADO', 'Pedido solicitado'], ['AGUARDANDO_PDV', 'No Financeiro'], ['AGUARDANDO_ENTREGA', 'Liberado pelo caixa'], ['RETIRADO', 'Retirado no balcão'], ['CONCLUIDO', 'Pagamento confirmado']]
+    : [['SOLICITADO', 'Pedido solicitado'], ['AGUARDANDO_PDV', 'No Financeiro'], ['AGUARDANDO_ENTREGA', 'Liberado pelo caixa'], ['EM_ENTREGA', 'Saiu para entrega'], ['ENTREGUE', 'Entregue'], ['CONCLUIDO', 'Pagamento confirmado']];
+  const hist = Array.isArray(pedido.historico) ? pedido.historico : [];
+  return passos.map(([passo, rotulo]) => {
+    const reg = hist.find(h => String(h.passo) === passo);
+    return { passo, rotulo, em: reg ? (reg.em || null) : null, feito: !!reg };
+  });
+}
 function gerarEntregaPedidoSite(pedido){
   DB.logistica = DB.logistica || [];
-  // Número do pedido nunca NaN: se o id não for numérico, mostra 's/n'.
-  const numeroPedido = Number.isFinite(Number(pedido.id)) ? pedido.id : 's/n';
+  // Número do pedido: o NR público (nunca 's/n' em pedido novo).
+  const numeroPedido = pedido.numero || pedido.codigo || ('#' + pedido.id);
   // Atribui o primeiro entregador disponível da frota (com placa); sem
   // ninguém disponível, fica 'A definir' para atribuir na tela.
   const frotaDisp = (DB.frota || []).find(f => f && f.status === 'disponivel');
   const motorista = frotaDisp ? (frotaDisp.entregador_nome || ((DB.funcionarios || []).find(x => Number(x.id) === Number(frotaDisp.entregador_id)) || {}).nome || 'A definir') : 'A definir';
   const placa = frotaDisp ? (frotaDisp.veiculo_placa || frotaDisp.placa || '-') : '-';
-  const entrega = { id: nextId('logistica'), tipo: 'ENTREGA_SITE', origem: 'site', pedido_site_id: pedido.id, produto_nome: `Pedido site #${numeroPedido} - ${(pedido.itens || []).map(i => i.nome).join(', ')}`, qty: (pedido.itens || []).reduce((s, i) => s + Number(i.quantidade || 0), 0), destino: pedido.endereco, motorista, placa, status: 'AGUARDANDO_DESPACHO', created_at: agora() };
+  // Entrega nasce PENDENTE (aguardando liberação): só fica despachável
+  // depois que o Financeiro encaminha ao PDV e o caixa autentica (passo 3).
+  const entrega = { id: nextId('logistica'), tipo: 'ENTREGA_SITE', origem: 'site', pedido_site_id: pedido.id, produto_nome: `Pedido ${numeroPedido} - ${(pedido.itens || []).map(i => i.nome).join(', ')}`, qty: (pedido.itens || []).reduce((s, i) => s + Number(i.quantidade || 0), 0), destino: pedido.endereco, motorista, placa, status: 'AGUARDANDO_LIBERACAO', created_at: agora() };
   DB.logistica.push(entrega);
   pedido.entrega_id = entrega.id;
 }
-function registrarVendaPedidoSite(pedido){
-  // Idempotencia: um pedido ja faturado nao gera segunda venda/segunda baixa.
+// Baixa o estoque do pedido do site (passo 5: na entrega/retirada).
+// Idempotente: pedido com estoque já baixado não baixa de novo.
+// Respeita a regra da filial: só vende o que tem no próprio estoque.
+function baixarEstoquePedidoSite(pedido){
+  if (pedido.estoque_baixado) return { sucesso: true, ja_baixado: true };
+  const unidadeId = Number(pedido.unidade_id || (pedido.itens || [])[0]?.unidade_id || 1);
+  pedido.unidade_id = unidadeId;
+  const baixa = baixarEstoqueItens(pedido.itens || [], unidadeId, 'entrega pedido site ' + (pedido.numero || ('#' + pedido.id)));
+  if (!baixa.ok) return { sucesso: false, erro: erroFaltaEstoque(baixa, unidadeId) };
+  pedido.estoque_baixado = true;
+  pedido.estoque_baixado_em = agora();
+  return { sucesso: true };
+}
+
+// Fatura o pedido do site (passo 6: o PDV confirma o pagamento quando
+// recebe o comprovante de entrega). Só aqui nasce a venda CONCLUÍDA e
+// o recebimento entra no caixa/tesouraria. Idempotente: pedido já
+// faturado não gera segunda venda.
+function faturarPedidoSite(pedido, caixa, meio, responsavel){
   if (pedido.venda_id) {
     const existente = (DB.vendas || []).find(v => String(v.id) === String(pedido.venda_id));
     if (existente) return { sucesso: true, venda_id: existente.id, ja_registrada: true };
@@ -3588,21 +3770,20 @@ function registrarVendaPedidoSite(pedido){
   // Caixa e tesouraria sao os da unidade do pedido (cabecalho ou primeiro item).
   const unidadeId = Number(pedido.unidade_id || (pedido.itens || [])[0]?.unidade_id || 1);
   pedido.unidade_id = unidadeId;
-  const caixa = (DB.caixas || []).find(c => c.status === 'aberto' && Number(c.unidade_id) === unidadeId);
+  const cx = caixa || (DB.caixas || []).find(c => c.status === 'aberto' && Number(c.unidade_id) === unidadeId);
   const tesouraria = (DB.tesouraria || []).find(t => t.status === 'aberta' && t.data === hoje() && Number(t.unidade_id) === unidadeId);
-  if (!caixa || !tesouraria) return { sucesso: false, erro: 'Abra a tesouraria e o caixa da unidade antes de marcar o pedido como entregue.' };
-  const baixa = baixarEstoqueItens(pedido.itens || [], unidadeId, 'venda site #' + pedido.id);
-  if (!baixa.ok) return { sucesso: false, erro: erroFaltaEstoque(baixa, unidadeId) };
-  DB.vendas = DB.vendas || [];
+  if (!cx || !tesouraria) return { sucesso: false, erro: 'Abra a tesouraria e o caixa da unidade antes de confirmar o pagamento.' };
   const total = Number(pedido.total || 0);
-  const venda = { id: nextId('vendas'), unidade_id: unidadeId, data: agora(), cliente_id: pedido.cliente_id, cliente_nome: pedido.cliente_nome, forma_pagamento: pedido.forma_pagamento || 'A_COMBINAR', origem: 'site', total, itens: (pedido.itens || []).map(i => ({ product_id: i.produto_id, nome: i.nome, qty: i.quantidade, preco: i.preco_unitario, total: i.total })), status: 'CONCLUIDA', operador_matricula: 'SITE', pedido_site_id: pedido.id, tipo_entrega: pedido.tipo_entrega, origem_pedido: pedido.origem || 'site' };
+  if (!(total > 0)) return { sucesso: false, erro: 'O pedido está sem valor — não é possível confirmar o pagamento.' };
+  DB.vendas = DB.vendas || [];
+  const venda = { id: nextId('vendas'), unidade_id: unidadeId, data: agora(), cliente_id: pedido.cliente_id, cliente_nome: pedido.cliente_nome, forma_pagamento: pedido.forma_pagamento || 'A_COMBINAR', origem: 'site', total, itens: (pedido.itens || []).map(i => ({ product_id: i.produto_id, nome: i.nome, qty: i.quantidade, preco: i.preco_unitario, total: i.total })), status: 'CONCLUIDA', operador_matricula: responsavel || 'SITE', pedido_site_id: pedido.id, tipo_entrega: pedido.tipo_entrega, origem_pedido: pedido.origem || 'site' };
   // O dinheiro da venda do site passa pelo caixa como qualquer venda:
   // só dinheiro soma no saldo do caixa; Pix/cartão/transferência vai
   // para a conta bancária (aparece no movimento, sem somar no caixa).
   // A tesouraria recebe o dinheiro no fechamento do caixa.
-  const meio = meioPagamentoDe(pedido.forma_pagamento || 'A_COMBINAR');
-  aplicarRecebimento(caixa, total, meio);
-  registrarMovCaixa({ unidade_id: unidadeId, caixa_id: caixa.id, tipo: 'VENDA', valor: total, descricao: `Venda ${pedido.origem === 'whatsapp' ? 'WhatsApp' : 'site'} #${pedido.id}`, meio_pagamento: meio, conta_bancaria: !ehMeioDinheiro(meio), origem: 'site', responsavel: 'SITE' });
+  const meioFinal = meioPagamentoDe(meio || pedido.forma_pagamento || 'A_COMBINAR');
+  aplicarRecebimento(cx, total, meioFinal);
+  registrarMovCaixa({ unidade_id: unidadeId, caixa_id: cx.id, tipo: 'VENDA', valor: total, descricao: `Venda ${pedido.origem === 'whatsapp' ? 'WhatsApp' : 'site'} ${pedido.numero || ('#' + pedido.id)}`, meio_pagamento: meioFinal, conta_bancaria: !ehMeioDinheiro(meioFinal), origem: 'site', responsavel: responsavel || 'SITE' });
   const fidelidade = (DB.fidelidade || []).find(f => f.cliente_id == pedido.cliente_id);
   if (fidelidade) {
     const pontos = Math.floor(total);
@@ -3613,9 +3794,52 @@ function registrarVendaPedidoSite(pedido){
   }
   DB.vendas.push(venda);
   pedido.venda_id = venda.id;
+  pedido.forma_pagamento = meioFinal;
+  pedido.pagamento_confirmado_em = agora();
+  pedido.status = 'CONCLUIDO';
+  registrarPassoPedidoSite(pedido, 'CONCLUIDO', 'Pagamento confirmado');
+  return { sucesso: true, venda_id: venda.id };
+}
+
+// Entrega/retirada concluída (passo 5): baixa o estoque NESTE momento
+// e registra o comprovante de entrega — enviado pelo sistema ou físico
+// (referência digitada). A venda só nasce no passo 6, no PDV.
+function registrarEntregaPedidoSite(pedido, comprovante){
+  const ehRetirada = String(pedido.tipo_entrega || '') === 'retirada';
+  const passoEntrega = ehRetirada ? 'RETIRADO' : 'ENTREGUE';
+  if (String(pedido.status || '') === passoEntrega || String(pedido.status || '') === 'CONCLUIDO') return { sucesso: true, ja_registrado: true };
+  // Pedido do bot pode chegar aqui sem ter passado pelo Financeiro/PDV:
+  // a entrega é registrada do mesmo jeito e o pagamento continua
+  // dependendo da confirmação do PDV (passo 6).
+  if (!['EM_ENTREGA', 'AGUARDANDO_ENTREGA', 'AGUARDANDO_PDV', 'SOLICITADO'].includes(String(pedido.status || ''))) return { sucesso: false, erro: 'Pedido no status ' + rotuloStatusPedidoSite(pedido.status) + ' — a entrega só pode ser concluída depois de sair para entrega.' };
+  const tipoComp = String((comprovante && comprovante.tipo) || 'sistema').toLowerCase();
+  if (!['sistema', 'fisico'].includes(tipoComp)) return { sucesso: false, erro: 'Informe o tipo do comprovante: sistema ou físico.' };
+  const refComp = String((comprovante && comprovante.ref) || '').trim();
+  if (tipoComp === 'fisico' && !refComp) return { sucesso: false, erro: 'Comprovante físico: informe a referência (código ou assinatura).' };
+  const baixa = baixarEstoquePedidoSite(pedido);
+  if (!baixa.sucesso) return baixa;
+  pedido.comprovante_tipo = tipoComp;
+  pedido.comprovante_ref = tipoComp === 'fisico' ? refComp : 'Confirmação registrada pelo sistema';
+  pedido.comprovante_em = agora();
   pedido.entregue_em = agora();
+  pedido.status = passoEntrega;
+  registrarPassoPedidoSite(pedido, passoEntrega, ehRetirada ? 'Retirado no balcão' : 'Entregue');
   const entrega = (DB.logistica || []).find(l => l.id == pedido.entrega_id);
-  if (entrega) entrega.status = 'CONCLUIDO';
+  if (entrega) { entrega.status = 'CONCLUIDO'; entrega.entregue_em = agora(); }
+  return { sucesso: true };
+}
+
+// Libera o pedido do site para a entrega (passo 3: o caixa autentica o
+// pedido do Financeiro). Não cria venda, não baixa estoque, não lança
+// no caixa — isso só acontece nos passos 5 e 6.
+function liberarPedidoSiteParaEntrega(pedidoFin){
+  const pedido = (DB.site_pedidos || DB.pedidos_site || []).find(p => String(p.id) === String(pedidoFin.pedido_site_id));
+  if (!pedido) return { sucesso: false, erro: 'Pedido do site não encontrado.' };
+  if (String(pedido.status || '') !== 'AGUARDANDO_PDV') return { sucesso: false, erro: 'Pedido do site no status ' + rotuloStatusPedidoSite(pedido.status) + ' — só vai para entrega depois do Financeiro encaminhar ao PDV.' };
+  pedido.status = 'AGUARDANDO_ENTREGA';
+  registrarPassoPedidoSite(pedido, 'AGUARDANDO_ENTREGA', 'Liberado pelo caixa');
+  const entrega = (DB.logistica || []).find(l => l.id == pedido.entrega_id);
+  if (entrega && String(entrega.status || '') === 'AGUARDANDO_LIBERACAO') entrega.status = 'AGUARDANDO_DESPACHO';
   return { sucesso: true };
 }
 app.get('/api/site/config', (req, res) => res.json({ config: lerConfigSite() }));
@@ -3685,10 +3909,23 @@ async function pedidoSiteHandler(req, res) {
     taxa_entrega: taxaEntrega, total: Math.max(0, Math.round((subtotal - desconto + taxaEntrega) * 100) / 100),
     origem: 'site', status: 'SOLICITADO', nf_emitida: false, data: agora()
   };
+  // NR público sequencial do dia: o cliente acompanha o pedido por ele.
+  const numeroPedido = gerarNumeroPedidoSite();
+  pedido.numero = numeroPedido;
+  pedido.codigo = numeroPedido;
+  pedido.historico = [{ passo: 'SOLICITADO', rotulo: 'Pedido solicitado', em: agora() }];
+  pedido.pedido_financeiro_id = null;
+  pedido.estoque_baixado = false;
+  pedido.comprovante_tipo = null;
+  pedido.comprovante_ref = null;
+  pedido.comprovante_em = null;
+  pedido.pagamento_confirmado_em = null;
   if (!(Number(pedido.total) > 0)) return res.status(400).json({ sucesso: false, erro: 'O total do pedido deve ser maior que zero.' });
   pedido.cliente_id = cadastrarClienteDoPedido(pedido).id;
   DB.pedidos_site.push(pedido);
-  if (tipoEntrega === 'entrega') gerarEntregaPedidoSite(pedido);
+  // Entrega e encomenda criam a entrega PENDENTE (só libera no passo 3);
+  // retirada não cria entrega — a retirada é confirmada no balcão.
+  if (tipoEntrega === 'entrega' || tipoEntrega === 'encomenda') gerarEntregaPedidoSite(pedido);
   // Integração contábil automática: gera 1 lançamento de receita por unidade (itens rateados).
   try {
     if (!DB.gestao_lancamentos_contabeis) DB.gestao_lancamentos_contabeis = [];
@@ -3697,7 +3934,7 @@ async function pedidoSiteHandler(req, res) {
     const comp = new Date().toISOString().slice(0, 7) + '-01';
     const linhas = Object.entries(porUnidade).map(([uid, valor]) => ({
       id: nextId('gestao_lancamentos_contabeis'), unidade_id: Number(uid), competencia: comp,
-      tipo: 'receita', categoria: 'Vendas do site', descricao: `Pedido #${pedido.id} via site (${pedido.origem})`,
+      tipo: 'receita', categoria: 'Vendas do site', descricao: `Pedido ${pedido.numero} via site (${pedido.origem})`,
       documento_ref: `site_pedido_${pedido.id}`, valor: Math.round(valor * 100) / 100,
       status: 'confirmado', origem: 'site', usuario_id: 'site', data_lancamento: hoje().slice(0, 10)
     }));
@@ -3707,7 +3944,7 @@ async function pedidoSiteHandler(req, res) {
     }
   } catch (e) { console.error('Erro na integração contábil do pedido site:', e.message); }
   saveDB();
-  res.json({ sucesso: true, pedido_id: pedido.id, total: pedido.total, cupom_aplicado: cupomValido });
+  res.json({ sucesso: true, pedido_id: pedido.id, numero: pedido.numero, total: pedido.total, cupom_aplicado: cupomValido });
 }
 
 // ===== CRM / CONTATOS =====
@@ -4462,7 +4699,12 @@ app.post('/api/caixa/autenticar-pedido', verificarEstado, async (req, res) => {
   if (pedido.despesa_eventual && !pedido.despesa_autorizada) return res.status(409).json({ sucesso: false, erro: 'Despesa eventual sem comprovante — aguarde a autorização do administrador com a justificativa.' });
   const cx = (DB.caixas||[]).find(c => String(c.id) === String(pedido.caixa_id)) || caixaAbertoDaUnidade(pedido.unidade_id);
   if (!cx || cx.status !== 'aberto') return res.status(409).json({ sucesso: false, erro: 'Nenhum caixa aberto para autenticar o pedido.' });
-  const conf = confirmarPagamentoBanco(pedido.forma_pagamento, req.body);
+  // Pedido do site: o pagamento ainda não foi recebido — o caixa só
+  // libera para a entrega; a confirmação do pagamento acontece no
+  // passo 6, quando o comprovante de entrega chega ao PDV.
+  const conf = pedido.tipo === 'VENDA_SITE'
+    ? { modo: 'aguardando_pagamento', confirmado: true, observacao: 'Pagamento confirmado na entrega do comprovante.' }
+    : confirmarPagamentoBanco(pedido.forma_pagamento, req.body);
   if (!conf.confirmado) return res.status(400).json({ sucesso: false, erro: 'Confirme o pagamento: ' + conf.observacao });
   const r = executarPedidoFinanceiro(pedido, cx, caixa);
   if (!r.sucesso) return res.status(409).json({ sucesso: false, erro: r.erro });
