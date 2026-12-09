@@ -17,6 +17,7 @@
 -- Cargos, perfis, níveis e salários-base: iguais à tabela
 -- public.cargos (sql/02-cargos.sql).
 -- IDs numéricos 9001-9016: no Supabase real o id de funcionarios é bigint (o sql/01 diz text, mas o banco usa bigint).
+-- Estoque: ids 90001/90002 explícitos — no Supabase real o id de estoque não tem valor automático (o sql/01 diz identity, mas o banco não gera).
 -- ============================================================
 
 BEGIN;
@@ -61,10 +62,10 @@ values
   (100, 'TST-ITEM', 'Item Teste', 'Assados', 10.00, 5.00, 0, false, 'ATIVO', 1);
 
 insert into public.estoque
-  (unidade_id, produto_id, produto_nome, sku, qty, valor_unitario)
+  (id, unidade_id, produto_id, produto_nome, sku, qty, valor_unitario)
 values
-  (1, 100, 'Item Teste', 'TST-ITEM', 100, 5.00),
-  (2, 100, 'Item Teste', 'TST-ITEM', 50, 5.00);
+  (90001, 1, 100, 'Item Teste', 'TST-ITEM', 100, 5.00),
+  (90002, 2, 100, 'Item Teste', 'TST-ITEM', 50, 5.00);
 
 COMMIT;
 
