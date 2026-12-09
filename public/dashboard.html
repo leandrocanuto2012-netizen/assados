@@ -1923,6 +1923,11 @@ function renderPdvUsuario(){
   lucide.createIcons();
 }
 function dataHojeLocal(){return new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);}
+// Exibe um instante ISO (UTC, vindo do servidor) no fuso do navegador (São Paulo).
+// As telas de log fatiavam a string ISO direto (.slice(0,16)), mostrando a hora UTC.
+function dataHoraBRDe(iso){ var d=new Date(iso); return isNaN(d)?'':d.toLocaleString('pt-BR'); }
+// Data local (AAAA-MM-DD) de um instante ISO — para comparar com <input type="date">.
+function dataLocalDe(iso){ var d=new Date(iso); if(isNaN(d)) return ''; return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10); }
 async function renderPontoUsuario(){
   const c=document.getElementById('content');
   c.innerHTML=`<h1 class="page-title">Meu ponto</h1><p class="page-sub">Marque entrada, intervalo e saída. Os horários são registrados pelo servidor.</p><div id="pontoPdvConteudo"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando marcações...</p></div></div>`;
@@ -2021,7 +2026,7 @@ function segCarregar(silencioso){
     const titulo = matriz ? 'Alertas da rede' : 'Alertas da sua unidade';
     const linhas = lista.length ? lista.slice(0,40).map(a=>{
       const aberto=a.status==='ABERTO';
-      const quando=String(a.criado_em||'').slice(0,16).replace('T',' ');
+      const quando=dataHoraBRDe(a.criado_em);
       const acao = aberto&&matriz ? `<button class="btn btn-primary" style="padding:6px 12px;font-size:12px" onclick="segAtender(${a.id})">Atender</button>` : (a.atendido_por?('por '+a.atendido_por):'');
       return `<tr style="border-bottom:1px solid var(--border)">
         <td style="padding:10px 8px">${quando}</td>
@@ -3309,7 +3314,7 @@ async function renderAuditoriaExclusoes(){
   const r=await apiGET('/api/auditoria/exclusoes');
   const lista=(r&&r.exclusoes)||[];
   const linhas=lista.length?lista.map(x=>{ const det = String(x.detalhe || ''); return `<tr style="border-bottom:1px solid var(--border)">
-      <td style="padding:8px">${String(x.criado_em||'').slice(0,16).replace('T',' ')}</td>
+      <td style="padding:8px">${dataHoraBRDe(x.criado_em)}</td>
       <td style="padding:8px"><b>${x.nome_excluiu||'-'}</b><br><small style="color:var(--muted)">${x.quem_excluiu||''}</small></td>
       <td style="padding:8px">${x.nome_autorizou||'-'}<br><small style="color:var(--muted)">${x.quem_autorizou||''}</small></td>
       <td style="padding:8px;font-size:12px">${x.rota||''}</td>
@@ -3410,7 +3415,7 @@ async function renderTransporte(){
   try { await renderCte(matriz, ordensRecebidas(ro.ordens||[])); } catch(e) {}
   const prodOrdens = (rprod && rprod.ordens) || [];
   const linhasP = prodOrdens.length ? prodOrdens.map(o=>`<tr style="border-bottom:1px solid var(--border)">
-      <td style="padding:10px 8px">${String(o.criado_em||'').slice(0,16).replace('T',' ')}</td>
+      <td style="padding:10px 8px">${dataHoraBRDe(o.criado_em)}</td>
       <td style="padding:10px 8px"><b>${o.produto_nome||''}</b><br><small style="color:var(--muted)">${o.sku||''}</small></td>
       <td style="padding:10px 8px">${Number(o.quantidade||0)}</td>
       <td style="padding:10px 8px">${o.solicitante_nome||'Matriz'}</td>
@@ -3425,7 +3430,7 @@ async function renderTransporte(){
     <tbody>${linhasP}</tbody></table></div>`; lucide.createIcons(); }
   const ordens=ro.ordens||[];
   const linhasT = ordens.length ? ordens.map(o=>`<tr style="border-bottom:1px solid var(--border)">
-      <td style="padding:10px 8px">${String(o.criado_em||'').slice(0,16).replace('T',' ')}</td>
+      <td style="padding:10px 8px">${dataHoraBRDe(o.criado_em)}</td>
       <td style="padding:10px 8px"><b>${o.produto_nome||''}</b><br><small style="color:var(--muted)">${o.sku||''}</small></td>
       <td style="padding:10px 8px">${o.origem_nome||'Matriz'} → ${o.destino_nome||('Unidade '+o.unidade_destino)}</td>
       <td style="padding:10px 8px">${Number(o.quantidade||0)}</td>
@@ -5193,11 +5198,11 @@ async function renderPonto(){
   const al = await apiGET('/api/rh/ponto/incompletos');
   const ab = document.getElementById('alertasPonto');
   if(al.incompletos && al.incompletos.length){
-    ab.innerHTML = `<div class="alert-item critico" style="margin-bottom:16px"><i data-lucide="alert-octagon"></i><div><b>${al.incompletos.length} registro(s) de ponto incompleto(s):</b><div style="font-size:12px;margin-top:4px">${al.incompletos.map(p=>`${p.funcionario_nome} (${new Date(p.data_registro).toLocaleDateString('pt-BR')}) — ${p.motivo}`).join('; ')}</div></div></div>`;
+    ab.innerHTML = `<div class="alert-item critico" style="margin-bottom:16px"><i data-lucide="alert-octagon"></i><div><b>${al.incompletos.length} registro(s) de ponto incompleto(s):</b><div style="font-size:12px;margin-top:4px">${al.incompletos.map(p=>`${p.funcionario_nome} (${new Date(p.data_registro+'T12:00:00').toLocaleDateString('pt-BR')}) — ${p.motivo}`).join('; ')}</div></div></div>`;
   }
   const r = await apiGET('/api/rh/ponto');
   document.getElementById('pontoTable').innerHTML = tabelaSimples(r.ponto, [
-    {chave:'funcionario_nome',titulo:'Funcionário'}, {chave:'data_registro',titulo:'Data',render:d=>new Date(d.data_registro).toLocaleDateString('pt-BR')},
+    {chave:'funcionario_nome',titulo:'Funcionário'}, {chave:'data_registro',titulo:'Data',render:d=>new Date(d.data_registro+'T12:00:00').toLocaleDateString('pt-BR')},
     {chave:'entrada',titulo:'Entrada'}, {chave:'saida',titulo:'Saída'},
     {chave:'horas_trabalhadas',titulo:'Horas'}, {chave:'horas_extras',titulo:'Extras'},
     {chave:'saldo_horas',titulo:'Saldo',render:d=>`<span class="badge ${d.saldo_horas>=0?'ok':'danger'}">${d.saldo_horas||0}h</span>`},
@@ -5354,7 +5359,7 @@ async function renderRescisao(){
     <div class="card">
       <div class="form-grid">
         <div class="form-group"><label>Matrícula do Funcionário</label><input id="rsMat"></div>
-        <div class="form-group"><label>Data de Desligamento</label><input id="rsData" type="date" value="${new Date().toISOString().slice(0,10)}"></div>
+        <div class="form-group"><label>Data de Desligamento</label><input id="rsData" type="date" value="${new Date(Date.now() - new Date().getTimezoneOffset()*60000).toISOString().slice(0,10)}"></div>
         <div class="form-group"><label>Saldo de Salário (R$)</label><input id="rsSaldo" type="number" step="0.01" value="0"></div>
       </div>
       <div class="form-actions"><button class="btn btn-primary" onclick="simularRescisao()"><i data-lucide="calculator"></i> Simular Rescisão</button></div>
@@ -6165,7 +6170,7 @@ async function renderChamados(){
       <div style="padding:14px;border:1px solid var(--border);border-radius:10px;margin-bottom:10px">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
           <div><b>${c.protocolo}</b> — ${c.titulo||'Sem título'} <span class="badge" style="background:${cor[c.status]||'#64748b'}22;color:${cor[c.status]||'#64748b'}">${c.status}</span></div>
-          <div style="font-size:12px;color:var(--muted)">${(c.aberto_em||'').slice(0,16)}</div>
+          <div style="font-size:12px;color:var(--muted)">${dataHoraBRDe(c.aberto_em)}</div>
         </div>
         <p style="font-size:13px;color:var(--muted);margin:4px 0"><b>Quem abriu:</b> ${c.aberto_por_nome||'—'} | <b>Motivo:</b> ${c.motivo||c.descricao||'—'}</p>
         <p style="font-size:13px;color:var(--muted);margin:4px 0"><b>Tratativas:</b> ${(c.tratativas||[]).length} | <b>Devolutivas:</b> ${(c.devolutivas||[]).length}</p>
@@ -6267,10 +6272,10 @@ async function renderProtocoloEntregas(){
       <div style="padding:14px;border:1px solid var(--border);border-radius:10px;margin-bottom:10px">
         <div style="display:flex;justify-content:space-between;align-items:center">
           <div><b>${x.protocolo}</b> — ${x.destinatario||x.cliente||'Entrega'} <span class="badge ${x.status==='entregue'?'ok':'warn'}">${x.status}</span></div>
-          <div style="font-size:12px;color:var(--muted)">${(x.criado_em||'').slice(0,16)}</div>
+          <div style="font-size:12px;color:var(--muted)">${dataHoraBRDe(x.criado_em)}</div>
         </div>
         <p style="font-size:13px;color:var(--muted);margin:6px 0"><b>Entregador:</b> ${x.entregador_nome||x.entregador||'—'} | <b>Itens:</b> ${x.itens||'—'} | <b>Valor:</b> ${fmt(x.valor||0)}</p>
-        ${x.status!=='entregue'?`<button class="btn btn-sm btn-primary" onclick="confirmarEntrega('${x.protocolo}')" style="margin-top:6px"><i data-lucide="check"></i> Confirmar Entrega</button>`:`<p style="font-size:12px;color:#16a34a;margin-top:6px">✓ Entregue em ${(x.entregue_em||'').slice(0,16)} — Assinatura: ${x.assinatura_recebedor||'confirmado'}</p>`}
+        ${x.status!=='entregue'?`<button class="btn btn-sm btn-primary" onclick="confirmarEntrega('${x.protocolo}')" style="margin-top:6px"><i data-lucide="check"></i> Confirmar Entrega</button>`:`<p style="font-size:12px;color:#16a34a;margin-top:6px">✓ Entregue em ${dataHoraBRDe(x.entregue_em)} — Assinatura: ${x.assinatura_recebedor||'confirmado'}</p>`}
       </div>`).join('') || '<div class="empty-state"><i data-lucide="inbox"></i><p>Nenhum protocolo registrado.</p></div>';
     lucide.createIcons();
   } catch(e) { document.getElementById('protoLista').innerHTML = '<p style="color:var(--muted)">Erro ao carregar.</p>'; }
@@ -6721,7 +6726,7 @@ async function renderDevolucoes(){
     const r = await apiGET('/api/devolucoes/lista');
     document.getElementById('devLista').innerHTML = (r.devolucoes||[]).map(x=>`
       <div style="padding:14px;border:1px solid var(--border);border-radius:10px;margin-bottom:10px">
-        <b>${x.protocolo}</b> — Venda #${x.venda_id||'—'} | Motivo: ${x.motivo||'—'} | ${(x.criado_em||'').slice(0,16)}
+        <b>${x.protocolo}</b> — Venda #${x.venda_id||'—'} | Motivo: ${x.motivo||'—'} | ${dataHoraBRDe(x.criado_em)}
       </div>`).join('') || '<div class="empty-state"><i data-lucide="inbox"></i><p>Nenhuma devolução registrada.</p></div>';
     lucide.createIcons();
   } catch(e){ document.getElementById('devLista').innerHTML='<p style="color:var(--muted)">Erro.</p>'; }
@@ -6846,8 +6851,8 @@ async function renderAuditoria(){
     var desenhar = function(){
       var fn = (document.getElementById('audNomeFiltro').value||'').toLowerCase();
       var fd = document.getElementById('audDataFiltro').value||'';
-      var rows = window._auditLogsV11.filter(function(x){ if(fn && x.usuario.toLowerCase().indexOf(fn)<0) return false; if(fd && String(x.data||'').slice(0,10)!==fd) return false; return true; });
-      document.getElementById('audLista').innerHTML = rows.map(function(x){ return `<div style="padding:10px;border-bottom:1px solid var(--border);font-size:13px"><span style="color:var(--muted)">${(x.data||'').slice(0,16).replace('T',' ')}</span> — <b>${x.acao}</b> | ${x.detalhes} | Usuário: <b>${x.usuario}</b>${x.usuarioId?' <span style="color:var(--muted)">('+x.usuarioId+')</span>':''}</div>`; }).join('') || '<div class="empty-state"><i data-lucide="inbox"></i><p>Nenhum log registrado ainda.</p></div>';
+      var rows = window._auditLogsV11.filter(function(x){ if(fn && x.usuario.toLowerCase().indexOf(fn)<0) return false; if(fd && dataLocalDe(x.data)!==fd) return false; return true; });
+      document.getElementById('audLista').innerHTML = rows.map(function(x){ return `<div style="padding:10px;border-bottom:1px solid var(--border);font-size:13px"><span style="color:var(--muted)">${dataHoraBRDe(x.data)}</span> — <b>${x.acao}</b> | ${x.detalhes} | Usuário: <b>${x.usuario}</b>${x.usuarioId?' <span style="color:var(--muted)">('+x.usuarioId+')</span>':''}</div>`; }).join('') || '<div class="empty-state"><i data-lucide="inbox"></i><p>Nenhum log registrado ainda.</p></div>';
     };
     document.getElementById('audNomeFiltro').addEventListener('input', desenhar);
     document.getElementById('audDataFiltro').addEventListener('change', desenhar);
@@ -8059,7 +8064,7 @@ async function sincronizarCaixaLocal(){
     if(!servidorLigado()) return false;
     const st = await apiGET('/api/caixa/status-online');
     const cx = (st.caixas_abertos||[])[0];
-    if(cx){ state.caixa.aberto = true; state.caixa.fundo = Number(cx.saldo_inicial||0); state.caixa.saldoServidor = Number(st.saldo_atual||0); state.caixa.abertura = (cx.aberta_em||'').slice(11,16) || new Date().toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}); }
+    if(cx){ state.caixa.aberto = true; state.caixa.fundo = Number(cx.saldo_inicial||0); state.caixa.saldoServidor = Number(st.saldo_atual||0); state.caixa.abertura = dataHoraBRDe(cx.aberta_em).slice(11,16) || new Date().toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}); }
     else { state.caixa.aberto = false; state.caixa.saldoServidor = null; }
     renderAll();
     return true;
@@ -8788,7 +8793,7 @@ async function carregarLogTesourariaContabil(){
     var cred = movs.filter(function(m){ return m.natureza === 'CREDITO'; });
     var deb = movs.filter(function(m){ return m.natureza !== 'CREDITO'; });
     var linha = function(m){
-      var dt = String(m.created_at||'');
+      var dt = dataHoraBRDe(m.created_at);
       return "<tr><td>"+m.id+"</td><td>"+esc(dt.slice(0,10))+"</td><td>"+esc(dt.slice(11,19))+"</td><td>"+esc(m.tipo||"")+"</td><td>"+esc(m.descricao||"")+'</td><td class="num">'+fmt(m.valor)+"</td></tr>";
     };
     var soma = function(lista){ return lista.reduce(function(s,m){ return s+Number(m.valor||0); },0); };
@@ -9192,7 +9197,7 @@ async function renderComandas(){
   }
   const hojeISO = new Date(Date.now() - new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
   const abertas = lista.filter(function(c){ return c.status==='ABERTA'; });
-  const faturadasHoje = lista.filter(function(c){ return c.status==='FECHADA' && String(c.fechada_em||c.entrada_at||c.criado_em||'').slice(0,10)===hojeISO; });
+  const faturadasHoje = lista.filter(function(c){ return c.status==='FECHADA' && dataLocalDe(c.fechada_em||c.entrada_at||c.criado_em)===hojeISO; });
   $("cmdAbertas").textContent = abertas.length;
   $("cmdValorAberto").textContent = fmt(abertas.reduce(function(s,c){ return s+totalComandaSrv(c); },0));
   $("cmdFaturadas").textContent = faturadasHoje.length;
@@ -9211,7 +9216,7 @@ async function renderComandas(){
   // Cartões das comandas abertas
   $("comandasGrid").innerHTML = abertas.map(function(c){
     var linhas = (c.itens||[]).map(function(it){ return '<div class="cartline"><span>'+esc(it.nome||it.produto_nome||'Item')+' × '+(it.qtd||it.quantidade||1)+'</span><span>'+fmt(Number(it.total||0) || Number(it.preco||it.preco_unitario||0)*Number(it.qtd||it.quantidade||0))+'</span></div>'; }).join('') || '<p class="muted">Sem itens ainda — envie ao PDV para adicionar.</p>';
-    return '<div class="card" id="cmd-card-'+c.id+'"><h2>'+esc(c.mesa||c.numero)+' <span class="pill a">Aberta</span></h2><p class="muted">Comanda '+esc(c.numero)+' · aberta em '+esc((c.entrada_at||c.criado_em||'').slice(0,16))+' · '+esc(c.garcom||'')+' · '+esc(c.cliente_nome||'Consumidor final')+(c.obs?'<br>'+esc(c.obs):'')+'</p>'+linhas
+    return '<div class="card" id="cmd-card-'+c.id+'"><h2>'+esc(c.mesa||c.numero)+' <span class="pill a">Aberta</span></h2><p class="muted">Comanda '+esc(c.numero)+' · aberta em '+esc(dataHoraBRDe(c.entrada_at||c.criado_em))+' · '+esc(c.garcom||'')+' · '+esc(c.cliente_nome||'Consumidor final')+(c.obs?'<br>'+esc(c.obs):'')+'</p>'+linhas
       +'<p style="margin:.7rem 0 .2rem">Total<br><span class="total">'+fmt(totalComandaSrv(c))+'</span></p>'
       +'<div class="actions"><button type="button" class="btn btn-accent" data-cmdpdv="'+c.id+'">Enviar ao PDV</button><button type="button" class="btn btn-line" data-cmdfat="'+c.id+'">Fechar e enviar ao caixa</button><button type="button" class="btn btn-line" data-cmdcancel="'+c.id+'">Cancelar</button></div></div>';
   }).join('') || '<div class="card"><h2>Nenhuma comanda aberta</h2><p class="muted">Abra uma comanda no formulário acima para atender uma mesa.</p></div>';
@@ -9221,7 +9226,7 @@ async function renderComandas(){
   // Histórico (servidor)
   $("cmdHistBody").innerHTML = lista.slice().reverse().map(function(c){
     var cls=c.status==="FECHADA"?"g":(c.status==="CANCELADA"?"r":"a");
-    return "<tr><td>"+esc(c.numero||c.id)+"</td><td>"+esc(c.mesa||'—')+"</td><td>"+esc(c.cliente_nome||'Consumidor final')+"</td><td>"+esc((c.itens||[]).map(function(i){ return (i.nome||i.produto_nome||'Item')+" ×"+(i.qtd||i.quantidade||1); }).join(", ")||"—")+"</td><td>"+esc((c.entrada_at||c.criado_em||'').slice(0,16))+'</td><td class="num">'+fmt(totalComandaSrv(c))+'</td><td><span class="pill '+cls+'">'+esc(c.status||'—')+"</span></td></tr>";
+    return "<tr><td>"+esc(c.numero||c.id)+"</td><td>"+esc(c.mesa||'—')+"</td><td>"+esc(c.cliente_nome||'Consumidor final')+"</td><td>"+esc((c.itens||[]).map(function(i){ return (i.nome||i.produto_nome||'Item')+" ×"+(i.qtd||i.quantidade||1); }).join(", ")||"—")+"</td><td>"+esc(dataHoraBRDe(c.entrada_at||c.criado_em))+'</td><td class="num">'+fmt(totalComandaSrv(c))+'</td><td><span class="pill '+cls+'">'+esc(c.status||'—')+"</span></td></tr>";
   }).join('') || '<tr><td colspan="7" class="muted">Nenhuma comanda ainda.</td></tr>';
 }
 function renderComandasLocal(){

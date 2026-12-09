@@ -532,7 +532,60 @@ function segredoValido(recebido, esperado) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 function fmt(v) { return 'R$ ' + Number(v || 0).toFixed(2).replace('.', ','); }
-function hoje() { return new Date().toISOString().slice(0, 10); }
+// ===== FUSO HORÁRIO — SÃO PAULO (America/Sao_Paulo) =====
+// O servidor roda no Render em UTC. Sem isto, "hoje" virava o dia seguinte
+// entre 21h e 23h59 no Brasil e os carimbos de hora saíam 3h adiantados.
+// Regra: data/hora de parede (dia, hora, saudação, códigos do dia, datas de
+// documentos) usam São Paulo; instantes guardados no banco continuam em ISO
+// (UTC) e a tela converte para o fuso do navegador ao exibir.
+const TZ_SP = 'America/Sao_Paulo';
+function partesSP(data) {
+  const d = data ? new Date(data) : new Date();
+  const alvo = Number.isNaN(d.getTime()) ? new Date() : d;
+  const p = {};
+  for (const x of new Intl.DateTimeFormat('en-CA', { timeZone: TZ_SP, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(alvo)) if (x.type !== 'literal') p[x.type] = x.value;
+  return p;
+}
+// Data de hoje em São Paulo, AAAA-MM-DD.
+function hoje() { const p = partesSP(); return p.year + '-' + p.month + '-' + p.day; }
+// Data (AAAA-MM-DD) de um instante, no calendário de São Paulo. Sem valor, ''.
+function dataSP(data) { if (!data) return ''; const p = partesSP(data); return p.year + '-' + p.month + '-' + p.day; }
+// Hora de parede em São Paulo, HH:MM.
+function horaSP(data) { const p = partesSP(data); return p.hour + ':' + p.minute; }
+// Hora de parede em São Paulo, HH:MM:SS.
+function horaSegSP(data) { const p = partesSP(data); return p.hour + ':' + p.minute + ':' + p.second; }
+// Data em pt-BR (DD/MM/AAAA) em São Paulo — para documentos gerados no servidor.
+function dataBR(data) { const p = partesSP(data); return p.day + '/' + p.month + '/' + p.year; }
+// Ano e ano-mês em São Paulo (códigos PAT-/CHM- e chaves NF-e/CT-e).
+function anoSP(data) { return Number(partesSP(data).year); }
+function aammSP(data) { const p = partesSP(data); return p.year.slice(2) + p.month; }
+function mesSP(data) { const p = partesSP(data); return p.year + '-' + p.month; }
+// Desloca uma data AAAA-MM-DD em N dias no calendário de São Paulo.
+function deslocarDataSP(isoData, dias) {
+  const base = new Date(isoData + 'T12:00:00-03:00');
+  base.setDate(base.getDate() + dias);
+  return dataSP(base);
+}
+// Instante ISO da meia-noite de hoje em São Paulo (limite >= em timestamptz).
+function inicioHojeSPISO() {
+  const p = partesSP();
+  const base = Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), 12, 0, 0);
+  const q = partesSP(new Date(base));
+  const offsetHoras = Number(q.hour) - 12 + Number(q.minute) / 60;
+  return new Date(base - (12 + offsetHoras) * 3600000).toISOString();
+}
+// Instante em ISO com o deslocamento de São Paulo (dhEmi de NF-e/CT-e).
+function dataHoraSPISO(data) {
+  const d = data ? new Date(data) : new Date();
+  const alvo = Number.isNaN(d.getTime()) ? new Date() : d;
+  const p = partesSP(alvo);
+  const utcMs = Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour), Number(p.minute), Number(p.second));
+  const offMin = Math.round((utcMs - alvo.getTime()) / 60000);
+  const sinal = offMin <= 0 ? '-' : '+';
+  const abs = Math.abs(offMin);
+  const off = sinal + String(Math.floor(abs / 60)).padStart(2, '0') + ':' + String(abs % 60).padStart(2, '0');
+  return p.year + '-' + p.month + '-' + p.day + 'T' + p.hour + ':' + p.minute + ':' + p.second + off;
+}
 function agora() { return new Date().toISOString(); }
 function arred2(v) { return Math.round((Number(v) || 0) * 100) / 100; }
 // Data de encomenda: aceita somente AAAA-MM-DD existente no calendario.
@@ -1086,7 +1139,7 @@ function dvMod11(chave43) {
   return dv >= 10 ? 0 : dv;
 }
 function montarChaveCte(cfg, numero, serie, cNF) {
-  const aamm = String(new Date().toISOString().slice(2, 4)) + String(new Date().toISOString().slice(5, 7));
+  const aamm = aammSP();
   const cnpj = String(cfg.cnpj || '').replace(/\D/g, '').padStart(14, '0').slice(0, 14);
   const cuf = String(cfg.cuf || '').padStart(2, '0').slice(0, 2);
   const base = cuf + aamm + cnpj + '57' + String(serie).padStart(3, '0') + String(numero).padStart(9, '0') + '1' + String(cNF).padStart(8, '0');
@@ -1102,7 +1155,7 @@ function cteXml(o, cfg, numero, chave, protocolo) {
   const qtd = Number(o.quantidade || 0);
   const valorCarga = qtd * Number(p.custo || 0);
   const frete = Number(o.custo_frete || 0);
-  const dh = String(o.recebido_em || o.criado_em || agora());
+  const dh = dataHoraSPISO(o.recebido_em || o.criado_em || agora());
   const L = [];
   L.push('<?xml version="1.0" encoding="UTF-8"?>');
   L.push('<CTe xmlns="http://www.portalfiscal.inf.br/cte">');
@@ -1370,7 +1423,7 @@ function ordensDoPeriodo(req) {
   return (DB.ordens_transporte || []).filter(o => {
     if (unidade && String(o.unidade_destino) !== String(unidade)) return false;
     if (!matriz && String(o.unidade_destino) !== String(u.unidade_id)) return false;
-    const dia = String(o.criado_em || '').slice(0, 10);
+    const dia = dataSP(o.criado_em);
     if (inicio && dia < inicio) return false;
     if (fim && dia > fim) return false;
     return true;
@@ -1415,7 +1468,7 @@ app.get('/api/transporte/relatorio/xml', (req, res) => {
   // de transporte matriz→filial, por isso o XML saía vazio.
   const inicio = req.query.inicio ? String(req.query.inicio).slice(0, 10) : null;
   const fim = req.query.fim ? String(req.query.fim).slice(0, 10) : null;
-  const entregas = (DB.logistica || []).filter(l => { const dia = String(l.created_at || '').slice(0, 10); if (inicio && dia < inicio) return false; if (fim && dia > fim) return false; return true; }).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+  const entregas = (DB.logistica || []).filter(l => { const dia = dataSP(l.created_at); if (inicio && dia < inicio) return false; if (fim && dia > fim) return false; return true; }).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
   const corpo = ['<?xml version="1.0" encoding="UTF-8"?>', '<loteTransporte versao="1.0" geradoEm="' + xmlEscape(agora()) + '">']
     .concat(lista.map(notaTransporteXml)).concat(entregas.map(entregaTransporteXml)).concat(['</loteTransporte>']).join('\n');
   res.setHeader('Content-Type', 'application/xml; charset=utf-8');
@@ -1801,18 +1854,17 @@ app.post('/api/registros/arquivar', (req, res) => {
 
 // ===== DASHBOARD =====
 app.get('/api/dashboard/resumo', (req, res) => {
-  const vendasHoje = (DB.vendas || []).filter(v => (v.data || '').slice(0, 10) === hoje());
+  const vendasHoje = (DB.vendas || []).filter(v => dataSP(v.data) === hoje());
   const totalHoje = vendasHoje.reduce((s, v) => s + Number(v.total || 0), 0);
-  const vendasMes = (DB.vendas || []).filter(v => (v.data || '').slice(0, 7) === hoje().slice(0, 7));
+  const vendasMes = (DB.vendas || []).filter(v => mesSP(v.data) === mesSP());
   const totalMes = vendasMes.reduce((s, v) => s + Number(v.total || 0), 0);
   const picoles = vendasHoje.flatMap(v => v.itens || []).filter(i => (i.produto_nome || '').toLowerCase().includes('picolé')).reduce((s, i) => s + Number(i.qty || 0), 0);
   const receber = (DB.contas || []).filter(c => c.tipo === 'RECEBER' && c.status === 'ABERTO' && c.vencimento <= hoje()).reduce((s, c) => s + Number(c.valor || 0), 0);
   const pagar = (DB.contas || []).filter(c => c.tipo === 'PAGAR' && c.status === 'ABERTO' && c.vencimento <= hoje()).reduce((s, c) => s + Number(c.valor || 0), 0);
   const vendas7d = [];
   for (let i = 6; i >= 0; i--) {
-    const d = new Date(); d.setDate(d.getDate() - i);
-    const ds = d.toISOString().slice(0, 10);
-    vendas7d.push({ dia: ds, valor: (DB.vendas || []).filter(v => (v.data || '').slice(0, 10) === ds).reduce((s, v) => s + Number(v.total || 0), 0) });
+    const ds = deslocarDataSP(hoje(), -i);
+    vendas7d.push({ dia: ds, valor: (DB.vendas || []).filter(v => dataSP(v.data) === ds).reduce((s, v) => s + Number(v.total || 0), 0) });
   }
   res.json({ saldo_bancos: 5000, receber_hoje: receber, pagar_hoje: pagar, vendas_hoje: totalHoje, vendas_mes: totalMes, picoles_hoje: picoles, vendas_7d: vendas7d });
 });
@@ -2175,7 +2227,7 @@ function efetivarPagamentoFornecedor(pedido, caixa, meio, resp, u){
 // Apuração do dia do caixa: soma créditos e débitos de mov_caixa
 // (sem FECHAMENTO_CAIXA, que é a transferência e não um movimento).
 function apurarDiaCaixa(unidadeId, caixaId, dataStr){
-  const movs = (DB.mov_caixa||[]).filter(m => m && Number(m.unidade_id||1)===Number(unidadeId||1) && (!caixaId || Number(m.caixa_id||0)===Number(caixaId)) && String(m.created_at||'').slice(0,10) === dataStr && String(m.tipo||'') !== 'FECHAMENTO_CAIXA');
+  const movs = (DB.mov_caixa||[]).filter(m => m && Number(m.unidade_id||1)===Number(unidadeId||1) && (!caixaId || Number(m.caixa_id||0)===Number(caixaId)) && dataSP(m.created_at) === dataStr && String(m.tipo||'') !== 'FECHAMENTO_CAIXA');
   const porTipo = {};
   let creditos = 0, debitos = 0;
   for (const m of movs){
@@ -2192,7 +2244,7 @@ function cmvDoDia(unidadeId, dataStr){
   for (const v of (DB.vendas||[])){
     if (!v || v.status !== 'CONCLUIDA') continue;
     if (Number(v.unidade_id||1) !== Number(unidadeId||1)) continue;
-    if (String(v.data||'').slice(0,10) !== dataStr) continue;
+    if (dataSP(v.data) !== dataStr) continue;
     for (const it of (v.itens||[])){
       const n = normItem(it);
       const prod = (DB.produtos||[]).find(p => p && Number(p.id)===n.produto_id);
@@ -2736,7 +2788,7 @@ app.post('/api/cargos/excluir', (req, res) => {
 // ===== PATRIMÔNIO =====
 app.get('/api/patrimonio', (req, res) => res.json({ bens: (DB.patrimonio || []).map(p => ({ ...p, unidade_nome: ((DB.unidades || []).find(u => u.id === p.localizacao_unidade_id) || {}).nome })) }));
 app.post('/api/patrimonio/salvar', (req, res) => {
-  const codigo = 'PAT-' + new Date().getFullYear() + '-' + String((DB.patrimonio || []).length + 1).padStart(5, '0');
+  const codigo = 'PAT-' + anoSP() + '-' + String((DB.patrimonio || []).length + 1).padStart(5, '0');
   DB.patrimonio.push({ id: nextId('patrimonio'), codigo_etiqueta: codigo, ...req.body, status: 'ativo', condicao_atual: req.body.condicao_atual || 'bom', data_ultima_verificacao: hoje() });
   saveDB();
   res.json({ sucesso: true, codigo_etiqueta: codigo });
@@ -2776,7 +2828,7 @@ app.post('/api/fichas-tecnicas/salvar', (req, res) => {
 });
 
 // ===== ORDENS DE SERVIÇO =====
-app.get('/api/ordens-servico', (req, res) => res.json({ ordens: (DB.ordens_servico || []).map(o => ({ ...o, codigo: o.codigo || ('OS-' + String(o.created_at || '').slice(0, 10).replace(/-/g, '') + '-' + String(o.id).padStart(3, '0')), tipo: o.tipo || 'producao', ficha_nome: ((DB.fichas_tecnicas || []).find(f => Number(f.id) === Number(o.ficha_tecnica_id)) || {}).nome_sabor, responsavel_nome: ((DB.funcionarios || []).find(f => Number(f.id) === Number(o.responsavel_id)) || {}).nome })) }));
+app.get('/api/ordens-servico', (req, res) => res.json({ ordens: (DB.ordens_servico || []).map(o => ({ ...o, codigo: o.codigo || ('OS-' + dataSP(o.created_at).replace(/-/g, '') + '-' + String(o.id).padStart(3, '0')), tipo: o.tipo || 'producao', ficha_nome: ((DB.fichas_tecnicas || []).find(f => Number(f.id) === Number(o.ficha_tecnica_id)) || {}).nome_sabor, responsavel_nome: ((DB.funcionarios || []).find(f => Number(f.id) === Number(o.responsavel_id)) || {}).nome })) }));
 app.post('/api/ordens-servico/criar', (req, res) => {
   const codigo = 'OS-' + hoje().replace(/-/g, '') + '-' + String((DB.ordens_servico || []).length + 1).padStart(3, '0');
   const tipo = String(req.body.tipo || 'producao').trim() || 'producao';
@@ -3177,7 +3229,7 @@ app.post('/api/tesouraria/fechar', (req, res) => {
   const saldoFinal = arred2(Number(tes.saldo_atual||0));
   const relatorio = {
     id: nextId('relatorios_diarios'), unidade_id: unidadeId, data: dataStr, tesouraria_id: tes.id,
-    totais: { entradas: apuracao.creditos, saidas: apuracao.debitos, saldo: apuracao.saldo, por_tipo: apuracao.porTipo, por_origem: porOrigem, fechamentos_caixa: arred2((DB.mov_caixa||[]).filter(m => m && String(m.tipo||'') === 'FECHAMENTO_CAIXA' && String(m.created_at||'').slice(0,10) === dataStr).reduce((s,m) => s + Number(m.valor||0), 0)) },
+    totais: { entradas: apuracao.creditos, saidas: apuracao.debitos, saldo: apuracao.saldo, por_tipo: apuracao.porTipo, por_origem: porOrigem, fechamentos_caixa: arred2((DB.mov_caixa||[]).filter(m => m && String(m.tipo||'') === 'FECHAMENTO_CAIXA' && dataSP(m.created_at) === dataStr).reduce((s,m) => s + Number(m.valor||0), 0)) },
     saldo_inicial: saldoInicial, saldo_final: saldoFinal,
     posicao_contabil: posicao,
     criado_em: agora()
@@ -3188,7 +3240,7 @@ app.post('/api/tesouraria/fechar', (req, res) => {
   tes.status = 'fechada'; tes.fechada_por = req.body.funcionario_id || 1; tes.fechada_em = agora();
   tes.saldo_final = saldoFinal;
   saveDB();
-  res.json({ sucesso: true, mensagem: 'Tesouraria fechada! Dia encerrado.', relatorio: { id: relatorio.id, data: dataStr, totais: relatorio.totais, saldo_inicial: saldoInicial, saldo_final: saldoFinal, posicao_contabil: posicao, lancamentos_gerados: lanc.criados.length, movimentos: movsDia.map(m => ({ id: m.id, data: String(m.created_at||'').slice(0,10), horario: String(m.created_at||'').slice(11,19), numero: m.id, valor: m.valor, tipo: m.tipo, natureza: m.natureza, descricao: m.descricao })) }, aviso: lanc.aviso || null });
+  res.json({ sucesso: true, mensagem: 'Tesouraria fechada! Dia encerrado.', relatorio: { id: relatorio.id, data: dataStr, totais: relatorio.totais, saldo_inicial: saldoInicial, saldo_final: saldoFinal, posicao_contabil: posicao, lancamentos_gerados: lanc.criados.length, movimentos: movsDia.map(m => ({ id: m.id, data: dataSP(m.created_at), horario: horaSegSP(m.created_at), numero: m.id, valor: m.valor, tipo: m.tipo, natureza: m.natureza, descricao: m.descricao })) }, aviso: lanc.aviso || null });
 });
 
 // ===== NOTAS FISCAIS =====
@@ -3200,7 +3252,7 @@ function calcularImposto(valorBruto, regime) {
 }
 // ===== NF-e: CHAVE 44 DÍGITOS E XML 4.00 (geração; transmissão é passo futuro) =====
 function montarChaveNfe(cfg, numero, serie, cNF){
-  const aamm = String(new Date().toISOString().slice(2, 4)) + String(new Date().toISOString().slice(5, 7));
+  const aamm = aammSP();
   const cnpj = String(cfg.cnpj || '').replace(/\D/g, '').padStart(14, '0').slice(0, 14);
   const cuf = String(cfg.cuf || '').padStart(2, '0').slice(0, 2);
   const base = cuf + aamm + cnpj + '55' + String(serie).padStart(3, '0') + String(numero).padStart(9, '0') + '1' + String(cNF).padStart(8, '0');
@@ -3215,7 +3267,7 @@ function montarXmlNfe(nf, emit, dest, itens){
   L.push('<NFe xmlns="http://www.portalfiscal.inf.br/nfe">');
   L.push('  <infNFe versao="4.00" Id="NFe' + (nf.chave_acesso || '') + '">');
   L.push('    <ide><cUF>' + xmlEscape(emit.cuf || '') + '</cUF><cNF>' + cNF + '</cNF><natOp>VENDA</natOp><mod>55</mod><serie>' + xmlEscape(String(nf.serie || '1')) + '</serie><nNF>' + num + '</nNF>');
-  L.push('      <dhEmi>' + xmlEscape(String(nf.data_emissao || agora())) + '</dhEmi><tpNF>1</tpNF><idDest>1</idDest><cMunFG>' + xmlEscape(emit.cMun || '') + '</cMunFG><tpImp>1</tpImp><tpEmis>1</tpEmis>');
+  L.push('      <dhEmi>' + xmlEscape(dataHoraSPISO(nf.data_emissao || agora())) + '</dhEmi><tpNF>1</tpNF><idDest>1</idDest><cMunFG>' + xmlEscape(emit.cMun || '') + '</cMunFG><tpImp>1</tpImp><tpEmis>1</tpEmis>');
   L.push('      <cDV>' + String(nf.chave_acesso || '').slice(-1) + '</cDV><tpAmb>2</tpAmb><finNFe>1</finNFe><indFinal>1</indFinal><indPres>1</indPres><procEmi>0</procEmi><verProc>Assados 1.0</verProc></ide>');
   L.push('    <emit><CNPJ>' + xmlEscape((emit.cnpj || '').replace(/\D/g, '')) + '</CNPJ><xNome>' + xmlEscape(emit.razao_social || '') + '</xNome><xFant>' + xmlEscape(emit.nome_fantasia || '') + '</xFant>');
   L.push('      <enderEmit><xLgr>' + xmlEscape(emit.endereco || 'NAO INFORMADO') + '</xLgr><nro>S/N</nro><xBairro>CENTRO</xBairro><cMun>' + xmlEscape(emit.cMun || '') + '</cMun><xMun>' + xmlEscape(emit.cidade || '') + '</xMun><UF>' + xmlEscape(emit.uf || '') + '</UF><CEP>00000000</CEP></enderEmit>');
@@ -3529,7 +3581,7 @@ function nomeDoBot() {
   return ((DB.bot_config || []).find(c => c.nome === 'nome_bot') || {}).valor || 'Assados Nobre';
 }
 function saudacaoHora() {
-  const h = new Date().getHours();
+  const h = Number(partesSP().hour);
   if (h < 12) return 'Bom dia';
   if (h < 18) return 'Boa tarde';
   return 'Boa noite';
@@ -3868,7 +3920,7 @@ app.post('/api/ia-vendas/salvar-pedido', (req, res) => {
 // ===== GERENTE =====
 app.get('/api/gerente/status-modulos', (req, res) => {
   const modulos = [
-    { modulo: 'Vendas Hoje', valor: fmt((DB.vendas || []).filter(v => (v.data || '').slice(0, 10) === hoje()).reduce((s, v) => s + Number(v.total || 0), 0)), status: 'ok' },
+    { modulo: 'Vendas Hoje', valor: fmt((DB.vendas || []).filter(v => dataSP(v.data) === hoje()).reduce((s, v) => s + Number(v.total || 0), 0)), status: 'ok' },
     { modulo: 'Caixa', valor: (DB.caixas || []).some(c => c.status === 'aberto') ? 'Aberto' : 'Fechado', status: (DB.caixas || []).some(c => c.status === 'aberto') ? 'ok' : 'atencao' },
     { modulo: 'Tesouraria', valor: (DB.tesouraria || []).some(t => t.status === 'aberta' && t.data === hoje()) ? 'Aberta' : 'Fechada', status: (DB.tesouraria || []).some(t => t.status === 'aberta' && t.data === hoje()) ? 'ok' : 'atencao' },
     { modulo: 'Estoque Baixo', valor: (DB.estoque || []).filter(e => Number(e.qty || 0) < 20).length + ' itens', status: (DB.estoque || []).filter(e => Number(e.qty || 0) < 20).length ? 'critico' : 'ok' },
@@ -3880,8 +3932,8 @@ app.get('/api/gerente/status-modulos', (req, res) => {
 app.get('/api/gerente/relatorio-vendas', (req, res) => {
   const vendas = [];
   for (let i = 6; i >= 0; i--) {
-    const d = new Date(); d.setDate(d.getDate() - i); const ds = d.toISOString().slice(0, 10);
-    const doDia = (DB.vendas || []).filter(v => (v.data || '').slice(0, 10) === ds);
+    const ds = deslocarDataSP(hoje(), -i);
+    const doDia = (DB.vendas || []).filter(v => dataSP(v.data) === ds);
     vendas.push({ dia: ds, origem: 'loja', valor: doDia.filter(v => v.origem !== 'site').reduce((s, v) => s + Number(v.total || 0), 0) });
     vendas.push({ dia: ds, origem: 'site', valor: doDia.filter(v => v.origem === 'site' || v.origem === 'ifood').reduce((s, v) => s + Number(v.total || 0), 0) });
   }
@@ -4208,7 +4260,7 @@ async function pedidoSiteHandler(req, res) {
     if (!DB.gestao_lancamentos_contabeis) DB.gestao_lancamentos_contabeis = [];
     const porUnidade = {};
     for (const it of itens) { const uid = Number(it.unidade_id) || 1; porUnidade[uid] = (porUnidade[uid] || 0) + Number(it.total || 0); }
-    const comp = new Date().toISOString().slice(0, 7) + '-01';
+    const comp = mesSP() + '-01';
     const linhas = Object.entries(porUnidade).map(([uid, valor]) => ({
       id: nextId('gestao_lancamentos_contabeis'), unidade_id: Number(uid), competencia: comp,
       tipo: 'receita', categoria: 'Vendas do site', descricao: `Pedido ${pedido.numero} via site (${pedido.origem})`,
@@ -4230,7 +4282,7 @@ app.get('/api/crm/contatos', (req, res) => {
   const hojeStr = hoje();
   res.json({
     total_clientes: (DB.clientes || []).length,
-    contatos_hoje: contatos.filter(c => (c.data || '').slice(0,10) === hojeStr).length,
+    contatos_hoje: contatos.filter(c => dataSP(c.data) === hojeStr).length,
     oportunidades: contatos.filter(c => c.status === 'pendente' || c.status === 'em_andamento').length,
     clientes_vip: (DB.clientes || []).filter(c => Number(c.valor_total_gasto || 0) > 500).length,
     contatos
@@ -4298,8 +4350,8 @@ app.get('/api/ifood/status', (req, res) => {
   const hojeStr = hoje();
   res.json({
     conectado: cfg.conectado || false,
-    pedidos_hoje: pedidos.filter(p => (p.data || '').slice(0,10) === hojeStr).length,
-    valor_hoje: pedidos.filter(p => (p.data || '').slice(0,10) === hojeStr).reduce((s,p) => s + Number(p.total || 0), 0),
+    pedidos_hoje: pedidos.filter(p => dataSP(p.data) === hojeStr).length,
+    valor_hoje: pedidos.filter(p => dataSP(p.data) === hojeStr).reduce((s,p) => s + Number(p.total || 0), 0),
     taxa_media: 12,
     pedidos
   });
@@ -4316,7 +4368,7 @@ app.get('/api/lojas/status', (req, res) => {
     id: u.id, nome: u.nome, tipo: u.tipo, e_matriz: u.e_matriz,
     online: true,
     caixa_aberto: (DB.caixas || []).some(c => c.unidade_id === u.id && c.status === 'aberto'),
-    vendas_hoje: (DB.vendas || []).filter(v => (v.data || '').slice(0,10) === hoje() && v.unidade_id === u.id).reduce((s,v) => s + Number(v.total || 0), 0),
+    vendas_hoje: (DB.vendas || []).filter(v => dataSP(v.data) === hoje() && v.unidade_id === u.id).reduce((s,v) => s + Number(v.total || 0), 0),
     pedidos_pendentes: (DB.pedidos_site || []).filter(p => p.unidade_id === u.id && p.status !== 'ENTREGUE' && p.status !== 'CANCELADO').length
   }));
   res.json({ lojas, matriz_aberta: DB.controle_sistema?.matriz_aberta || false });
@@ -4359,7 +4411,7 @@ app.get('/api/export/excel/:tipo', (req, res) => {
   const tipo = req.params.tipo;
   let dados = [], colunas = [];
   if (tipo === 'vendas') {
-    dados = (DB.vendas || []).map(v => ({ Data: (v.data||'').slice(0,10), Cliente: v.cliente_nome, FormaPagamento: v.forma_pagamento, Total: Number(v.total||0), Status: v.status, Operador: v.operador_matricula }));
+    dados = (DB.vendas || []).map(v => ({ Data: dataSP(v.data), Cliente: v.cliente_nome, FormaPagamento: v.forma_pagamento, Total: Number(v.total||0), Status: v.status, Operador: v.operador_matricula }));
     colunas = ['Data','Cliente','FormaPagamento','Total','Status','Operador'];
   } else if (tipo === 'estoque') {
     dados = filtrarEstoquePorUsuario(DB.estoque || [], req.usuario).map(e => ({ SKU: e.sku, Produto: e.produto_nome, Quantidade: Number(e.qty||0), ValorUnit: Number(e.valor_unitario||0), Lote: e.lote, Unidade: e.unidade_id }));
@@ -4400,7 +4452,7 @@ app.get('/api/export/word/:tipo', (req, res) => {
   if (tipo === 'orcamento') {
     titulo = 'Orçamento de Evento / Festa';
     const itens = (DB.produtos || []).filter(p => p.categoria !== 'Insumos').slice(0,5);
-    conteudo = `<h1>${titulo}</h1><p>Data: ${new Date().toLocaleDateString('pt-BR')}</p><p>Validade: 7 dias</p><table border="1" cellpadding="6" style="border-collapse:collapse"><tr><th>Item</th><th>Qtd</th><th>Valor Unit.</th><th>Total</th></tr>` +
+    conteudo = `<h1>${titulo}</h1><p>Data: ${dataBR()}</p><p>Validade: 7 dias</p><table border="1" cellpadding="6" style="border-collapse:collapse"><tr><th>Item</th><th>Qtd</th><th>Valor Unit.</th><th>Total</th></tr>` +
       itens.map(p => `<tr><td>${p.nome}</td><td>10</td><td>R$ ${Number(p.preco_venda).toFixed(2)}</td><td>R$ ${(10*Number(p.preco_venda)).toFixed(2)}</td></tr>`).join('') +
       `<tr><td colspan="3"><b>Total</b></td><td><b>R$ ${itens.reduce((s,p)=>s+10*Number(p.preco_venda),0).toFixed(2)}</b></td></tr></table><p>Condições de pagamento: 50% na reserva, 50% no dia do evento.</p>`;
   } else if (tipo === 'contrato') {
@@ -4410,12 +4462,12 @@ app.get('/api/export/word/:tipo', (req, res) => {
     const f = (DB.funcionarios || [])[0] || { nome:'Funcionário', matricula:'0001', cargo:'Atendente', salario_base:1500 };
     const base = Number(f.salario_base||1500);
     const inss = base*0.075, irrf = Math.max(0,(base-inss)*0.075), fgts = base*0.08;
-    conteudo = `<h1>Holerite / Recibo de Pagamento</h1><p>Funcionário: ${f.nome} - Matrícula: ${f.matricula}</p><p>Cargo: ${f.cargo} - Competência: ${new Date().toLocaleDateString('pt-BR')}</p><table border="1" cellpadding="6" style="border-collapse:collapse"><tr><th>Descrição</th><th>Referência</th><th>Proventos</th><th>Descontos</th></tr><tr><td>Salário Base</td><td>30 dias</td><td>R$ ${base.toFixed(2)}</td><td></td></tr><tr><td>INSS</td><td>7,5%</td><td></td><td>R$ ${inss.toFixed(2)}</td></tr><tr><td>IRRF</td><td>7,5%</td><td></td><td>R$ ${irrf.toFixed(2)}</td></tr><tr><td>FGTS</td><td>8%</td><td></td><td>R$ ${fgts.toFixed(2)}</td></tr><tr><td colspan="2"><b>Líquido</b></td><td colspan="2"><b>R$ ${(base-inss-irrf).toFixed(2)}</b></td></tr></table>`;
+    conteudo = `<h1>Holerite / Recibo de Pagamento</h1><p>Funcionário: ${f.nome} - Matrícula: ${f.matricula}</p><p>Cargo: ${f.cargo} - Competência: ${dataBR()}</p><table border="1" cellpadding="6" style="border-collapse:collapse"><tr><th>Descrição</th><th>Referência</th><th>Proventos</th><th>Descontos</th></tr><tr><td>Salário Base</td><td>30 dias</td><td>R$ ${base.toFixed(2)}</td><td></td></tr><tr><td>INSS</td><td>7,5%</td><td></td><td>R$ ${inss.toFixed(2)}</td></tr><tr><td>IRRF</td><td>7,5%</td><td></td><td>R$ ${irrf.toFixed(2)}</td></tr><tr><td>FGTS</td><td>8%</td><td></td><td>R$ ${fgts.toFixed(2)}</td></tr><tr><td colspan="2"><b>Líquido</b></td><td colspan="2"><b>R$ ${(base-inss-irrf).toFixed(2)}</b></td></tr></table>`;
   } else if (tipo === 'relatorio-vendas') {
     const vendas = (DB.vendas || []).slice(-30);
     const total = vendas.reduce((s,v)=>s+Number(v.total||0),0);
-    conteudo = `<h1>Relatório de Vendas</h1><p>Período: últimos 30 registros - ${new Date().toLocaleDateString('pt-BR')}</p><p>Total: R$ ${total.toFixed(2)}</p><table border="1" cellpadding="6" style="border-collapse:collapse"><tr><th>Data</th><th>Cliente</th><th>Forma Pagto</th><th>Total</th><th>Status</th></tr>` +
-      vendas.map(v => `<tr><td>${(v.data||'').slice(0,10)}</td><td>${v.cliente_nome||''}</td><td>${v.forma_pagamento||''}</td><td>R$ ${Number(v.total||0).toFixed(2)}</td><td>${v.status||''}</td></tr>`).join('') + '</table>';
+    conteudo = `<h1>Relatório de Vendas</h1><p>Período: últimos 30 registros - ${dataBR()}</p><p>Total: R$ ${total.toFixed(2)}</p><table border="1" cellpadding="6" style="border-collapse:collapse"><tr><th>Data</th><th>Cliente</th><th>Forma Pagto</th><th>Total</th><th>Status</th></tr>` +
+      vendas.map(v => `<tr><td>${dataSP(v.data)}</td><td>${v.cliente_nome||''}</td><td>${v.forma_pagamento||''}</td><td>R$ ${Number(v.total||0).toFixed(2)}</td><td>${v.status||''}</td></tr>`).join('') + '</table>';
   } else {
     return res.status(400).json({ erro: 'Tipo inválido. Use: orcamento, contrato, holerite, relatorio-vendas' });
   }
@@ -4450,7 +4502,7 @@ app.post('/api/metas/excluir', (req, res) => {
 });
 app.get('/api/metas/progresso', (req, res) => {
   const mesAtual = hoje().slice(0, 7);
-  const vendasMes = (DB.vendas || []).filter(v => (v.data || '').slice(0,7) === mesAtual);
+  const vendasMes = (DB.vendas || []).filter(v => mesSP(v.data) === mesAtual);
   const totalVendas = vendasMes.reduce((s,v) => s + Number(v.total || 0), 0);
   const picoles = vendasMes.flatMap(v => v.itens || []).filter(i => (i.produto_nome || '').toLowerCase().includes('picolé')).reduce((s,i) => s + Number(i.qty || 0), 0);
   const metas = (DB.metas || []).filter(m => m.mes === mesAtual || !m.mes);
@@ -4459,7 +4511,7 @@ app.get('/api/metas/progresso', (req, res) => {
     if (m.tipo === 'vendas_total') atual = totalVendas;
     else if (m.tipo === 'picoles_unidades') atual = picoles;
     else if (m.tipo === 'ticket_medio') atual = vendasMes.length ? totalVendas / vendasMes.length : 0;
-    else if (m.tipo === 'clientes_novos') atual = (DB.clientes || []).filter(c => (c.data_cadastro || '').slice(0,7) === mesAtual).length;
+    else if (m.tipo === 'clientes_novos') atual = (DB.clientes || []).filter(c => mesSP(c.data_cadastro) === mesAtual).length;
     else atual = totalVendas * 0.5;
     return { ...m, atual, percentual: m.valor_meta > 0 ? Math.min(100, (atual / m.valor_meta) * 100) : 0 };
   });
@@ -4472,12 +4524,13 @@ app.get('/api/metas/ia-sugerir', (req, res) => {
   const mesAtual = hojeStr.slice(0, 7);
   // Pega últimos 3 meses
   const meses = [];
+  const baseMes = new Date(mesSP() + '-01T12:00:00-03:00');
   for (let i = 1; i <= 3; i++) {
-    const d = new Date(); d.setMonth(d.getMonth() - i);
-    meses.push(d.toISOString().slice(0, 7));
+    const d = new Date(baseMes); d.setMonth(d.getMonth() - i);
+    meses.push(mesSP(d));
   }
   const historico = meses.map(m => {
-    const vendas = (DB.vendas || []).filter(v => (v.data || '').slice(0,7) === m);
+    const vendas = (DB.vendas || []).filter(v => mesSP(v.data) === m);
     const total = vendas.reduce((s,v) => s + Number(v.total || 0), 0);
     const picoles = vendas.flatMap(v => v.itens || []).filter(i => (i.produto_nome || '').toLowerCase().includes('picolé')).reduce((s,i) => s + Number(i.qty || 0), 0);
     const ticket = vendas.length ? total / vendas.length : 0;
@@ -4514,9 +4567,9 @@ app.post('/api/meta-ia/chat', (req, res) => {
   const mesAtual = hojeStr.slice(0, 7);
   
   // Dados do negócio
-  const vendasHoje = (DB.vendas || []).filter(v => (v.data || '').slice(0,10) === hojeStr);
+  const vendasHoje = (DB.vendas || []).filter(v => dataSP(v.data) === hojeStr);
   const totalHoje = vendasHoje.reduce((s,v) => s + Number(v.total || 0), 0);
-  const vendasMes = (DB.vendas || []).filter(v => (v.data || '').slice(0,7) === mesAtual);
+  const vendasMes = (DB.vendas || []).filter(v => mesSP(v.data) === mesAtual);
   const totalMes = vendasMes.reduce((s,v) => s + Number(v.total || 0), 0);
   const picolesMes = vendasMes.flatMap(v => v.itens || []).filter(i => (i.produto_nome || '').toLowerCase().includes('picolé')).reduce((s,i) => s + Number(i.qty || 0), 0);
   const ticketMedio = vendasMes.length ? totalMes / vendasMes.length : 0;
@@ -4675,7 +4728,7 @@ app.post('/api/chamados/abrir', (req, res) => {
   const titulo = String(req.body.titulo || '').trim();
   const motivo = String(req.body.motivo || req.body.descricao || '').trim();
   if (!titulo || !motivo) return res.json({ erro: 'Informe o título e o motivo do chamado.' });
-  const protocolo = 'CHM-' + new Date().getFullYear() + '-' + String((DB.chamados || []).length + 1).padStart(5, '0');
+  const protocolo = 'CHM-' + anoSP() + '-' + String((DB.chamados || []).length + 1).padStart(5, '0');
   DB.chamados = DB.chamados || [];
   const abertoPor = (DB.funcionarios || []).find(f => Number(f.id) === Number(req.body.aberto_por_id)) || (DB.funcionarios || []).find(f => String(f.matricula || '').trim().toLowerCase() === String(req.body.matricula || '').trim().toLowerCase());
   DB.chamados.push({ id: nextId('chamados'), protocolo, ...req.body, titulo, motivo, aberto_por_nome: (abertoPor || {}).nome || req.body.aberto_por_nome || null, status: 'aberto', prioridade: req.body.prioridade || 'media', aberto_em: agora(), tratativas: [], devolutivas: [] });
@@ -4906,8 +4959,7 @@ app.get('/api/financeiro/fluxo-futuro', (req, res) => {
   const aPagar = (DB.contas || []).filter(c => c.tipo === 'pagar' && c.status === 'ABERTO' && c.vencimento >= hojeStr);
   const projecao = [];
   for (let d = 0; d < dias; d++) {
-    const data = new Date(); data.setDate(data.getDate() + d);
-    const ds = data.toISOString().slice(0,10);
+    const ds = deslocarDataSP(hojeStr, d);
     const receber = aReceber.filter(c => c.vencimento === ds).reduce((s,c)=>s+Number(c.valor||0),0);
     const pagar = aPagar.filter(c => c.vencimento === ds).reduce((s,c)=>s+Number(c.valor||0),0);
     projecao.push({ data: ds, receber, pagar, saldo_projetado: receber - pagar });
@@ -5056,7 +5108,7 @@ app.get('/api/caixas/adm', (req, res) => {
   if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador vê os caixas.' });
   const hojeStr = hoje();
   const caixas = (DB.caixas || []).map(c => {
-    const movsHoje = (DB.mov_caixa||[]).filter(m => Number(m.caixa_id||0) === Number(c.id) && String(m.created_at||'').slice(0,10) === hojeStr && String(m.tipo||'') !== 'FECHAMENTO_CAIXA');
+    const movsHoje = (DB.mov_caixa||[]).filter(m => Number(m.caixa_id||0) === Number(c.id) && dataSP(m.created_at) === hojeStr && String(m.tipo||'') !== 'FECHAMENTO_CAIXA');
     const creditos = movsHoje.filter(m => m.natureza === 'CREDITO').reduce((s,m) => s + Number(m.valor||0), 0);
     const debitos = movsHoje.filter(m => m.natureza !== 'CREDITO').reduce((s,m) => s + Number(m.valor||0), 0);
     const ultimaMov = movsHoje[movsHoje.length - 1];
@@ -5070,7 +5122,7 @@ app.get('/api/caixas/adm', (req, res) => {
 app.get('/api/contabilidade/lancamentos', (req, res) => {
   const data = String(req.query.data || hoje());
   const tes = (DB.tesouraria || []).find(t => t.data === data) || (DB.tesouraria || []).find(t => t.data === hoje()) || null;
-  const movs = (DB.mov_caixa || []).filter(m => String(m.created_at||'').slice(0,10) === data);
+  const movs = (DB.mov_caixa || []).filter(m => dataSP(m.created_at) === data);
   const lancamentos = (DB.gestao_lancamentos_contabeis || []).filter(l => String(l.data_lancamento||'').slice(0,10) === data);
   res.json({ data, tesouraria_aberta: !!(tes && tes.status === 'aberta'), movimentos: movs.slice().reverse(), lancamentos: lancamentos.slice().reverse(), aviso_tesouraria_aberta: (tes && tes.status === 'aberta') ? 'tesouraria aberta — lançamento só pelo fechamento' : null });
 });
@@ -5476,10 +5528,10 @@ app.post('/api/pdv/usuario/ponto', (req, res) => {
   const f = (DB.funcionarios || []).find(x => String(x.matricula) === String(matricula || ''));
   if (!f) return res.status(404).json({ erro: 'Funcionário não encontrado.' });
   if (!['entrada','saida_almoco','retorno_almoco','saida'].includes(acao)) return res.status(400).json({ erro: 'Ação inválida.' });
-  const hoje = new Date().toISOString().slice(0, 10);
-  const hora = new Date().toTimeString().slice(0, 5);
+  const dataHoje = hoje();
+  const hora = horaSP();
   if (!DB.ponto) DB.ponto = [];
-  let reg = DB.ponto.find(p => String(p.funcionario_matricula) === String(f.matricula) && p.data_registro === hoje);
+  let reg = DB.ponto.find(p => String(p.funcionario_matricula) === String(f.matricula) && p.data_registro === dataHoje);
   if (!reg) { reg = { id: Date.now(), funcionario_matricula: f.matricula, funcionario_nome: f.nome, data_registro: hoje, entrada: null, saida_almoco: null, retorno_almoco: null, saida: null }; DB.ponto.push(reg); }
   reg[acao] = hora;
   if (!USAR_SUPABASE) saveDB();
@@ -6440,7 +6492,7 @@ app.get('/api/site/clientes', async (req,res)=>{
       let lista = [...(DB.site_clientes || [])].sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));
       const b = req.query.busca;
       if(b) lista = lista.filter(c => [c.nome,c.telefone,c.email].some(v => String(v||'').toLowerCase().includes(String(b).toLowerCase())));
-      if(req.query.data) lista = lista.filter(c => String(c.created_at||'').slice(0,10) === String(req.query.data));
+      if(req.query.data) lista = lista.filter(c => dataSP(c.created_at) === String(req.query.data));
       return res.json({clientes: lista.slice(0, 500)});
     }
     let q = supabase.from('site_clientes').select('*').order('created_at',{ascending:false}).limit(500);
@@ -6481,19 +6533,19 @@ app.get('/api/site/pedidos', async (req,res)=>{
 app.get('/api/site/stats', async (req,res)=>{
   try{
     if(!USAR_SUPABASE){
-      const hoje = new Date().toISOString().slice(0,10);
+      const hojeSP = hoje();
       const cli = DB.site_clientes || [], ped = DB.site_pedidos || [], ac = DB.site_acessos || [];
-      const dia = x => String(x?.created_at||'').slice(0,10) === hoje;
+      const dia = x => dataSP(x?.created_at) === hojeSP;
       const porData = {};
-      cli.forEach(c=>{const d=String(c.created_at||'').slice(0,10); if(d) porData[d]=(porData[d]||0)+1;});
+      cli.forEach(c=>{const d=dataSP(c.created_at); if(d) porData[d]=(porData[d]||0)+1;});
       return res.json({acessos_hoje: ac.filter(dia).length, clientes_hoje: cli.filter(dia).length, total_clientes: cli.length, pedidos_hoje: ped.filter(dia).length, por_data: Object.entries(porData).sort().map(([data,qtd])=>({data,qtd}))});
     }
-    const hoje=new Date().toISOString().split('T')[0];
-    const {count:a}=await supabase.from('site_acessos').select('*',{count:'exact',head:true}).gte('created_at', hoje);
-    const {count:c}=await supabase.from('site_clientes').select('*',{count:'exact',head:true}).gte('created_at', hoje);
+    const hojeSP = inicioHojeSPISO();
+    const {count:a}=await supabase.from('site_acessos').select('*',{count:'exact',head:true}).gte('created_at', hojeSP);
+    const {count:c}=await supabase.from('site_clientes').select('*',{count:'exact',head:true}).gte('created_at', hojeSP);
     const {count:t}=await supabase.from('site_clientes').select('*',{count:'exact',head:true});
     const {data:por_data}=await supabase.rpc('clientes_por_data');
-    const {count:p}=await supabase.from('site_pedidos').select('*',{count:'exact',head:true}).gte('created_at', hoje);
+    const {count:p}=await supabase.from('site_pedidos').select('*',{count:'exact',head:true}).gte('created_at', hojeSP);
     res.json({acessos_hoje:a||0, clientes_hoje:c||0, total_clientes:t||0, pedidos_hoje:p||0, por_data:por_data||[]});
   }catch(e){
     res.json({acessos_hoje:0, clientes_hoje:0, total_clientes:0, pedidos_hoje:0, por_data:[], erro:e.message});
