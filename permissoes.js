@@ -30,7 +30,7 @@ const MODULOS_SO_ADM = ['gerente', 'controle-matriz', 'matriz', 'gestao-sap', 'g
 // (+ Ponto, para bater o ponto). Gerente: telas operacionais, sem os
 // módulos só-de-ADM acima.
 const MODULOS_POR_ROLE = {
-  operador: ['pdv-usuario', 'caixa', 'ponto-usuario', 'consultas-usuario'],
+  operador: ['pdv-usuario', 'caixa', 'ponto-usuario'],
   producao: ['fichas-tecnicas', 'ordens-servico', 'producao', 'estoque'],
   'produção': ['fichas-tecnicas', 'ordens-servico', 'producao', 'estoque'],
   caixa: ['pdv-usuario', 'caixa', 'ponto-usuario', 'pedidos-site'],
@@ -45,7 +45,7 @@ const MODULOS_POR_ROLE = {
 const NIVEIS_ROLE = { operador: 1, producao: 2, 'produção': 2, caixa: 3, vendedor: 3, atendente: 3, supervisor: 4, financeiro: 4, rh: 4, gerente: 5 };
 
 const MODULOS_POR_NIVEL = {
-  1: ['pdv-usuario', 'caixa', 'ponto-usuario', 'consultas-usuario'],
+  1: ['pdv-usuario', 'caixa', 'ponto-usuario'],
   2: ['fichas-tecnicas', 'ordens-servico', 'producao', 'estoque'],
   3: ['caixa', 'vendas', 'comandas', 'clientes', 'pedidos-site', 'atendimento', 'eventos'],
   4: ['produtos', 'fornecedores', 'compras', 'devolucoes', 'metas', 'ponto', 'checklists', 'logistica', 'chamados', 'protocolo-entregas', 'gerente'],

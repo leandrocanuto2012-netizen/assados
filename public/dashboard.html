@@ -431,7 +431,6 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
       <button class="btn btn-secondary btn-sm" onclick="showView('pdv-usuario')"><i data-lucide="layout-dashboard"></i> Início</button>
       <button class="btn btn-secondary btn-sm" onclick="showView('caixa')"><i data-lucide="cash-register"></i> PDV</button>
       <button class="btn btn-secondary btn-sm" onclick="showView('ponto-usuario')"><i data-lucide="clock"></i> Ponto</button>
-      <button class="btn btn-secondary btn-sm" onclick="showView('consultas-usuario')"><i data-lucide="receipt-text"></i> Consultas</button>
     </nav>
     <div id="statusSistemaTopo" style="margin-right:8px"></div>
     <button class="srv-pill" id="srvPill" type="button" data-so-adm onclick="showView('gerente')" title="Conexão com o servidor — clique para gerenciar">● Servidor ligado</button>
@@ -455,7 +454,6 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
       <div class="menu-items">
         <div class="menu-item" data-view="pdv-usuario" onclick="showView('pdv-usuario')"><i data-lucide="layout-dashboard"></i> Início PDV</div>
         <div class="menu-item" data-view="ponto-usuario" onclick="showView('ponto-usuario')"><i data-lucide="clock"></i> Meu Ponto</div>
-        <div class="menu-item" data-view="consultas-usuario" onclick="showView('consultas-usuario')"><i data-lucide="receipt-text"></i> Minhas Consultas</div>
       </div>
     </div>
 
@@ -602,7 +600,6 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
         <div class="menu-item" data-view="controle-matriz" onclick="showView('controle-matriz')"><i data-lucide="key-round"></i> Controle Matriz</div>
         <div class="menu-item" data-view="matriz" onclick="showView('matriz')"><i data-lucide="key-round"></i> Controle Matriz — Indicadores</div>
         <div class="menu-item" data-view="seguranca" onclick="showView('seguranca')"><i data-lucide="shield-alert"></i> Segurança / Pânico</div>
-        <div class="menu-item" data-view="auditoria-exclusoes" onclick="showView('auditoria-exclusoes')"><i data-lucide="shield-check"></i> Exclusões</div>
         <div class="menu-item" data-view="auditoria" onclick="showView('auditoria')"><i data-lucide="scroll-text"></i> Log de auditoria</div>
       </div>
     </div>
@@ -1819,14 +1816,14 @@ function perfilPersonalizadoDoUsuario(){
      post-its, calculadora, meeting) junto com os marcados — antes os comuns
      ficavam de fora e o usuário perdia até a agenda; e módulos só-de-ADM
      nunca entram, mesmo que estejam gravados no perfil. */
-  if(personalizado) return {...personalizado, modulos:[...new Set([...comuns,...(personalizado.modulos||[]).filter(modulo=>modulo!=='permissoes' && !MODULOS_SO_ADM_FRONT.includes(String(modulo)))])]};
+  if(personalizado) return {...personalizado, modulos:[...new Set([...comuns,...(personalizado.modulos||[]).filter(modulo=>modulo!=='permissoes' && modulo!=='consultas-usuario' && !MODULOS_SO_ADM_FRONT.includes(String(modulo)))])]};
   const especiais={
-    operador:['pdv-usuario','caixa','ponto-usuario','consultas-usuario'],
+    operador:['pdv-usuario','caixa','ponto-usuario'],
     producao:['fichas-tecnicas','ordens-servico','producao','estoque'],
     'produção':['fichas-tecnicas','ordens-servico','producao','estoque'],
-    caixa:['pdv-usuario','caixa','ponto-usuario','consultas-usuario','pedidos-site'],
+    caixa:['pdv-usuario','caixa','ponto-usuario','pedidos-site'],
     vendedor:['pdv-usuario','caixa','vendas','comandas','clientes','pedidos-site','atendimento','crm_leads'],
-    atendente:['pdv-usuario','caixa','clientes','ponto-usuario','consultas-usuario'],
+    atendente:['pdv-usuario','caixa','clientes','ponto-usuario'],
     financeiro:['contas','tesouraria','fluxo-caixa','conciliacao','boletos','notas-fiscais','vendas','pedidos-site'],
     rh:['funcionarios','cargos','ponto','ferias','holerites','rescisao','documentos-rh','checklists','rh-folha'],
     supervisor:['caixa','vendas','comandas','clientes','produtos','fornecedores','compras','devolucoes','estoque','ponto','checklists','logistica','chamados','pedidos-site'],
@@ -1836,7 +1833,7 @@ function perfilPersonalizadoDoUsuario(){
   const niveis={operador:1,producao:2,'produção':2,caixa:3,vendedor:3,atendente:3,supervisor:4,financeiro:4,rh:4,gerente:5};
   const nivel=Math.min(5,Math.max(1,nivelInformado||niveis[r]||1));
   const porNivel={
-    1:['pdv-usuario','caixa','ponto-usuario','consultas-usuario'],
+    1:['pdv-usuario','caixa','ponto-usuario'],
     2:['fichas-tecnicas','ordens-servico','producao','estoque'],
     3:['caixa','vendas','comandas','clientes','pedidos-site','atendimento','eventos','crm_leads'],
     4:['produtos','fornecedores','compras','devolucoes','metas','ponto','checklists','logistica','chamados','protocolo-entregas','gerente'],
@@ -1961,7 +1958,6 @@ function renderPdvUsuario(){
     <div class="app-grid">
       <button class="app-tile" type="button" onclick="showView('caixa')"><span class="app-tile-icon" style="background:#0d9488"><i data-lucide="cash-register"></i></span><span><span class="app-tile-name">Abrir PDV</span><span class="app-tile-desc">Iniciar uma venda ou operar o caixa</span></span></button>
       <button class="app-tile" type="button" onclick="showView('ponto-usuario')"><span class="app-tile-icon" style="background:#2563eb"><i data-lucide="clock"></i></span><span><span class="app-tile-name">Meu ponto</span><span class="app-tile-desc">Registrar jornada e consultar marcações</span></span></button>
-      <button class="app-tile" type="button" onclick="showView('consultas-usuario')"><span class="app-tile-icon" style="background:#b45309"><i data-lucide="receipt-text"></i></span><span><span class="app-tile-name">Minhas consultas</span><span class="app-tile-desc">Ver vendas registradas no seu usuário</span></span></button>
       <button class="app-tile" type="button" onclick="showView('dashboard')"><span class="app-tile-icon" style="background:#7c3aed"><i data-lucide="layout-grid"></i></span><span><span class="app-tile-name">Meus atalhos</span><span class="app-tile-desc">Seus atalhos, Excel, Word, Outlook e Meeting</span></span></button>
     </div>
     <div class="grid-2" style="margin-top:16px"><div class="card"><div class="card-title"><i data-lucide="user-round"></i> Meu acesso</div><p style="margin-top:10px"><b>${escaparHtmlIntegracao(currentUser?.nome)}</b></p><p class="card-sub">Matrícula ${escaparHtmlIntegracao(currentUser?.matricula)} · Perfil ${escaparHtmlIntegracao(currentUser?.role)}</p></div><div class="card"><div class="card-title"><i data-lucide="circle-help"></i> Acesso ao caixa</div><p class="card-sub" style="margin-top:10px">Se a tesouraria ou o caixa estiver fechado, solicite a liberação ao gerente ou administrador.</p></div></div>`;
@@ -6458,7 +6454,7 @@ const MODULOS_PERMISSAO_UI = [
   ['protocolo-entregas','Protocolo de entregas'],['bot-config','Configuração do bot'],['gerente','Gerência'],['ia-vendas','IA de vendas'],['agenda','Agenda'],['post-its','Post-it eletrônico'],['calculadora','Calculadora'],['gestao-sap','Contabilidade SAP'],['gestao-juridico','Jurídico'],['gestao-edras','EDRAS'],['meeting','Meeting'],['auditoria','Log de auditoria'],['rh-folha','Folha de Pagamento'],['planejamento','Planejamento & Consultoria'],['pdv','PDV & Caixa'],['financeiro','Financeiro'],['tesouraria-bancos','Tesouraria'],['notas','Notas Fiscais'],['comandas-mesas','Comandas'],['matriz','Controle Matriz'],['pedidos','Pedidos'],['clientes-crm','Clientes — CRM'],['estoque-wms','Estoque — WMS'],['producao-controle','Produção'],['frota','Frota'],
   /* v12: módulos que faltavam na lista de checkboxes — sem eles o perfil
      não podia liberar (nem mostrar o nome de) telas que existem no menu. */
-  ['pdv-usuario','PDV do usuário'],['ponto-usuario','Meu ponto'],['consultas-usuario','Minhas consultas'],['seguranca','Segurança / Pânico'],['transporte','Transporte'],['bot-celular','Bot — celular'],['site-eventos','Eventos do site'],['auditoria-exclusoes','Auditoria de exclusões'],['funcionarios_completo','Funcionários (completo)'],['site-config','Config. do site'],
+  ['pdv-usuario','PDV do usuário'],['ponto-usuario','Meu ponto'],['seguranca','Segurança / Pânico'],['transporte','Transporte'],['bot-celular','Bot — celular'],['site-eventos','Eventos do site'],['funcionarios_completo','Funcionários (completo)'],['site-config','Config. do site'],
   ['almoxarifado','Almoxarifado'],['endomarketing','Endomarketing'],['cursos','Cursos'],['crm','CRM'],['crm_leads','CRM — leads'],['fluxo-caixa','Fluxo de caixa'],['conciliacao','Conciliação'],['movimentos','Movimentos'],['remessas','Remessas'],['controle-matriz','Controle da matriz'],
   ['folha_pagamento','Folha de pagamento'],['folha','Folha'],['treinamentos_viagens','Treinamentos e viagens'],['suporte_tecnico','Suporte técnico'],['lgpd_aceite','LGPD — aceite'],['tesouraria_unidade','Tesouraria da unidade'],['meta-ia','Meta IA'],['site-stats','Estatísticas do site'],['site-clientes','Clientes do site'],['site-pedidos','Pedidos do site'],
   ['backup','Backup'],['admin','Administração'],['descontos-parceiros','Descontos de parceiros'],['atendimento','Atendimento'],['patrimonio','Patrimônio'],['imoveis','Imóveis'],['caixas-adm','Caixas (ADM)'],['configuracoes','Configurações (ADM)'],['acesso-remoto','Acesso remoto (ADM)']
