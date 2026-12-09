@@ -2,7 +2,7 @@
 const fs=require('node:fs');
 const assert=require('node:assert/strict');
 const router=fs.readFileSync(__dirname+'/gestao-router.js','utf8');
-const sql=fs.readFileSync(__dirname+'/03-modulos-gestao.sql','utf8');
+const sql=fs.readFileSync(__dirname+'/sql/03-modulos-gestao.sql','utf8');
 const html=fs.readFileSync(__dirname+'/public/modulos-gestao.html','utf8');
 for(const route of ['/dashboard/meu-painel','/dashboard/filiais','/contabilidade/lancamentos','/edras/movimentos','/juridico/processos','/juridico/prazos']) assert.ok(router.includes(route),`Rota ausente: ${route}`);
 for(const table of ['gestao_lancamentos_contabeis','edras_movimentos','juridico_processos','juridico_prazos','juridico_documentos','gestao_auditoria']) assert.ok(sql.includes('public.'+table),`Tabela ausente: ${table}`);

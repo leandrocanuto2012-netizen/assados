@@ -564,7 +564,7 @@ test('servidor expõe rotas de atendimento e mantém envio desativado', () => {
 });
 
 test('migração SQL cria as tabelas, RLS, idempotência e unidade em site_pedidos', () => {
-  const sql = fs.readFileSync(path.join(RAIZ, '06-atendimento-whatsapp.sql'), 'utf8');
+  const sql = fs.readFileSync(path.join(RAIZ, 'sql', '06-atendimento-whatsapp.sql'), 'utf8');
   for (const tabela of ['bot_instancias', 'atendimento_conversas', 'atendimento_mensagens', 'atendimento_registros', 'atendimento_historico']) {
     assert.ok(sql.includes('public.' + tabela), `Tabela ausente na migração: ${tabela}`);
   }

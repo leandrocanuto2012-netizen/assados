@@ -80,12 +80,17 @@ Para conectar o backend ao Supabase, configure `SUPABASE_URL` e `SUPABASE_KEY` n
 1. [sql/01-estrutura-completa.sql](sql/01-estrutura-completa.sql) — esquema completo do ERP (cadastros, caixa/PDV, produção, financeiro, RH, bot, metas, módulos do painel). Executar **primeiro**.
 2. [sql/02-cargos.sql](sql/02-cargos.sql) — tabela de cargos e salários.
 3. [sql/02-seguranca-backups.sql](sql/02-seguranca-backups.sql) — segurança e backups (`login_security`, `support_tickets`) e estruturas da loja online (`site_clientes`, `site_pedidos`, `site_acessos`), CRM de leads, folha de pagamento, viagens, suporte técnico e LGPD, incluindo a função `clientes_por_data` usada pelas estatísticas do site.
-4. [sql/11-colunas-funcionarios.sql](sql/11-colunas-funcionarios.sql) — colunas que faltavam em `funcionarios`.
-5. [sql/12-campos-funcionario.sql](sql/12-campos-funcionario.sql) — campos do cadastro de funcionário (PIS, título, dependentes, VT, VA, saúde, banco).
-6. [sql/13-servidor-tabelas.sql](sql/13-servidor-tabelas.sql) — tabelas do servidor (CRM, devoluções, extrato, lançamentos contábeis, relatórios diários, pedidos do financeiro, sessões, configurações).
-7. [sql/14-chamadas-suporte.sql](sql/14-chamadas-suporte.sql) — chamadas de suporte remoto (AnyDesk).
-8. [sql/15-folha-pagamento.sql](sql/15-folha-pagamento.sql) — folha de pagamento e sua configuração.
-9. [sql/16-telas.sql](sql/16-telas.sql) — chamados e protocolos de entrega e as colunas das telas corrigidas.
+4. [sql/03-modulos-gestao.sql](sql/03-modulos-gestao.sql) — módulos de gestão: Contabilidade, EDRAS, Jurídico e auditoria (`gestao_lancamentos_contabeis`, `edras_movimentos`, `juridico_processos`, `juridico_prazos`, `juridico_documentos`, `gestao_auditoria`).
+5. [sql/04-seed-dados-teste.sql](sql/04-seed-dados-teste.sql) — dados fictícios de teste (unidades, funcionários, produtos e clientes de exemplo — só para ambiente de teste).
+6. [sql/06-atendimento-whatsapp.sql](sql/06-atendimento-whatsapp.sql) — atendimento WhatsApp: conversas, mensagens, registros e histórico (`bot_instancias`, `atendimento_conversas`, `atendimento_mensagens`, `atendimento_registros`, `atendimento_historico`).
+7. [sql/11-colunas-funcionarios.sql](sql/11-colunas-funcionarios.sql) — colunas que faltavam em `funcionarios`.
+8. [sql/12-campos-funcionario.sql](sql/12-campos-funcionario.sql) — campos do cadastro de funcionário (PIS, título, dependentes, VT, VA, saúde, banco).
+9. [sql/13-servidor-tabelas.sql](sql/13-servidor-tabelas.sql) — tabelas do servidor (CRM, devoluções, extrato, lançamentos contábeis, relatórios diários, pedidos do financeiro, sessões, configurações).
+10. [sql/14-chamadas-suporte.sql](sql/14-chamadas-suporte.sql) — chamadas de suporte remoto (AnyDesk).
+11. [sql/15-folha-pagamento.sql](sql/15-folha-pagamento.sql) — folha de pagamento e sua configuração.
+12. [sql/16-telas.sql](sql/16-telas.sql) — chamados e protocolos de entrega e as colunas das telas corrigidas.
+13. [sql/17-pedido-site.sql](sql/17-pedido-site.sql) — pedido do site com NR e consulta pelo cliente (`site_pedidos`, `pedidos_financeiro`, `vendas`).
+14. [sql/18-novos-itens.sql](sql/18-novos-itens.sql) — remessa para filial, auditoria de exclusões, eventos do e-Social e campos da NF (`remessas`, `auditoria_exclusoes`, `esocial_eventos`, `notas_fiscais`).
 
 As migrações são idempotentes (podem ser executadas mais de uma vez). Os arquivos no repositório já são as versões corrigidas, com SQL simples (sem bloco `DO ... FOREACH`). Revise e aplique no projeto Supabase correto antes de ativar os recursos relacionados; faça primeiro a validação em um ambiente de teste.
 

@@ -5493,7 +5493,7 @@ app.get('/api/pdv/usuario/consultas', (req, res) => {
 });
 
 // ===== MÓDULOS DE GESTÃO (Contabilidade / EDRAS / Jurídico) =====
-// Exigem Supabase: as tabelas estão em 03-modulos-gestao.sql (RLS service_role only).
+// Exigem Supabase: as tabelas estão em sql/03-modulos-gestao.sql (RLS service_role only).
 // Em modo local (JSON) as rotas respondem 503 com mensagem explicativa.
 (function ativarModulosGestao() {
   const authenticateGestao = (req, res, next) => {
@@ -5527,8 +5527,8 @@ app.get('/api/pdv/usuario/consultas', (req, res) => {
       console.error('⚠️  Não foi possível ativar os módulos de gestão:', e.message);
     }
   } else {
-    app.use('/api/gestao', (req, res) => res.status(503).json({ sucesso: false, erro: 'Módulos de gestão (Contabilidade/EDRAS/Jurídico) exigem banco Supabase. Defina SUPABASE_URL e SUPABASE_KEY e aplique 03-modulos-gestao.sql.' }));
-    console.log('📊 Módulos de gestão desativados: exigem Supabase (SUPABASE_URL + SUPABASE_KEY + migração 03-modulos-gestao.sql).');
+    app.use('/api/gestao', (req, res) => res.status(503).json({ sucesso: false, erro: 'Módulos de gestão (Contabilidade/EDRAS/Jurídico) exigem banco Supabase. Defina SUPABASE_URL e SUPABASE_KEY e aplique sql/03-modulos-gestao.sql.' }));
+    console.log('📊 Módulos de gestão desativados: exigem Supabase (SUPABASE_URL + SUPABASE_KEY + migração sql/03-modulos-gestao.sql).');
   }
 })();
 
