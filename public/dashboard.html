@@ -1041,6 +1041,15 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
       <div id="folhaTotais" class="muted" style="margin-bottom:8px"></div>
       <div class="tablewrap"><table><thead><tr><th>Competência</th><th>Funcionário</th><th class="num">Proventos</th><th class="num">INSS</th><th class="num">IRRF</th><th class="num">FGTS (empresa)</th><th class="num">Líquido</th><th>Status</th><th></th></tr></thead><tbody id="folhaBody"></tbody></table></div>
     </div>
+    <div class="card" style="margin-top:14px">
+      <h2>Eventos e-Social</h2>
+      <p class="muted">Gerados a partir da folha da competência: S-1200 (remuneração) e S-2200 (admissão). Ficam como rascunho no sistema — ainda não transmitidos. A transmissão real exige o certificado A1 e o acesso gov.br (Configurações → Integrações fiscais).</p>
+      <div class="actions" style="margin:10px 0">
+        <button class="btn btn-line btn-sm" type="button" onclick="gerarEventosEsocial()">Gerar eventos e-Social da competência</button>
+        <button class="btn btn-line btn-sm" type="button" onclick="carregarEventosEsocial()">Mostrar eventos</button>
+      </div>
+      <div class="tablewrap"><table><thead><tr><th>Evento</th><th>Funcionário</th><th>Matrícula</th><th>Competência</th><th>Status</th><th>Transmitido</th></tr></thead><tbody id="esocialBody"><tr><td colspan="6" class="muted">Clique em "Mostrar eventos".</td></tr></tbody></table></div>
+    </div>
   </div>
   <div id="rh-func" style="display:none">
     <div class="card">
@@ -3299,16 +3308,17 @@ async function renderAuditoriaExclusoes(){
   lucide.createIcons();
   const r=await apiGET('/api/auditoria/exclusoes');
   const lista=(r&&r.exclusoes)||[];
-  const linhas=lista.length?lista.map(x=>`<tr style="border-bottom:1px solid var(--border)">
+  const linhas=lista.length?lista.map(x=>{ const det = String(x.detalhe || ''); return `<tr style="border-bottom:1px solid var(--border)">
       <td style="padding:8px">${String(x.criado_em||'').slice(0,16).replace('T',' ')}</td>
       <td style="padding:8px"><b>${x.nome_excluiu||'-'}</b><br><small style="color:var(--muted)">${x.quem_excluiu||''}</small></td>
       <td style="padding:8px">${x.nome_autorizou||'-'}<br><small style="color:var(--muted)">${x.quem_autorizou||''}</small></td>
       <td style="padding:8px;font-size:12px">${x.rota||''}</td>
-      <td style="padding:8px">${x.alvo||''}</td></tr>`).join('')
-    : '<tr><td colspan="5" style="padding:16px;text-align:center;color:var(--muted)">Nenhuma exclusão registrada.</td></tr>';
+      <td style="padding:8px">${x.alvo||''}</td>
+      <td style="padding:8px;font-size:12px" title="${det.replace(/"/g,'&quot;')}">${det.length > 90 ? det.slice(0, 90) + '…' : (det || '-')}</td></tr>`; }).join('')
+    : '<tr><td colspan="6" style="padding:16px;text-align:center;color:var(--muted)">Nenhuma exclusão registrada.</td></tr>';
   document.getElementById('exclAud').innerHTML=`<div class="card-title">Registro de exclusões</div>
     <div style="overflow-x:auto;margin-top:12px"><table style="width:100%;border-collapse:collapse;font-size:13px">
-    <thead><tr style="text-align:left;color:var(--muted);font-size:12px"><th style="padding:8px">Quando</th><th style="padding:8px">Quem excluiu</th><th style="padding:8px">Quem autorizou</th><th style="padding:8px">Rota</th><th style="padding:8px">Alvo</th></tr></thead>
+    <thead><tr style="text-align:left;color:var(--muted);font-size:12px"><th style="padding:8px">Quando</th><th style="padding:8px">Quem excluiu</th><th style="padding:8px">Quem autorizou</th><th style="padding:8px">Rota</th><th style="padding:8px">Alvo</th><th style="padding:8px">O que foi excluído</th></tr></thead>
     <tbody>${linhas}</tbody></table></div>`;
   lucide.createIcons();
 }
@@ -3969,29 +3979,18 @@ async function salvarFuncionario(id){
    pendente (o servidor só é tocado quando o admin aprova). */
 async function excluirFuncionario(id){
   try{
-    const L = window.__assadosLocal;
     const dash = window._funcionariosDashboard || [];
-    let alvo = dash.find(function(f){ return f.id==id || (f._srvId && f._srvId==id); }) || null;
-    if(!alvo && L) alvo = (L.state.funcionarios||[]).find(function(f){ return f.id==id || (f._srvId && f._srvId==id); }) || null;
-    const local = L ? ((L.state.funcionarios||[]).find(function(f){ return f.id==id || (f._srvId && f._srvId==id); }) || (alvo && alvo.cpf ? (L.state.funcionarios||[]).find(function(f){ return String(f.cpf||'').replace(/\D/g,'')===String(alvo.cpf||'').replace(/\D/g,''); }) : null) || null) : null;
-    const nomeAlvo = (local && local.nome) || (alvo && alvo.nome) || ('ID '+id);
+    const alvo = dash.find(function(f){ return f.id==id || (f._srvId && f._srvId==id); }) || null;
+    const nomeAlvo = (alvo && alvo.nome) || ('ID '+id);
     if(!confirm('Excluir o funcionário '+nomeAlvo+'? Esta ação remove o cadastro (e o perfil de acesso vinculado) e não pode ser desfeita.')) return;
-    if(!L || !L.comSenha){ toast('Banco local indisponível — não foi excluído.','error'); return; }
-    const idLocal = local ? local.id : null;
-    const srvId = local ? (local._srvId || (String(id)!==String(local.id) ? id : null)) : id;
-    const ok = await L.comSenha({acao:'Excluir funcionário', tela:'RH — Funcionários', restrita:true, registro:nomeAlvo, desc:{tipo:'excluir-funcionario', id:idLocal}}, async function(s){
-      if(idLocal){ L.state.funcionarios = L.state.funcionarios.filter(function(x){ return x.id!==idLocal; }); L.state.usuarios = (L.state.usuarios||[]).filter(function(u){ return u.funcionarioId!==idLocal; }); }
-      L.registrarAuditoria('funcionário excluído', 'RH — Funcionários', nomeAlvo, 'Excluído por '+(L.usuarioLocal ? L.usuarioLocal().nome : '')+(srvId ? ' · servidor #'+srvId : ' · só no banco local'));
-      if(srvId && conexaoServidorLigada()){
-        try{
-          const r = await apiDELETE('/api/funcionarios/'+encodeURIComponent(srvId));
-          if(r && r.erro) toast('Servidor não excluiu: '+r.erro+' — removido só do banco local.','error');
-        }catch(e){ toast('Servidor fora do ar — removido só do banco local.','error'); }
-      }
-      try{ renderAll(); }catch(e){}
-      return true;
-    });
-    if(ok){ toast('Funcionário excluído.'); try{ renderFuncionarios(); }catch(e){} }
+    // Exclui no SERVIDOR com senha de confirmação (apiExcluir) e fica
+    // registrado na tela Exclusões. Antes apagava só no navegador e o
+    // registro voltava no F5.
+    const r = await apiExcluir('/api/funcionarios/excluir', {...userPayload(), id});
+    if(r.sucesso){
+      try{ const L = window.__assadosLocal; if(L){ L.state.funcionarios = (L.state.funcionarios||[]).filter(function(x){ return String(x.id)!==String(id) && String(x._srvId||'')!==String(id); }); L.state.usuarios = (L.state.usuarios||[]).filter(function(u){ return String(u.funcionarioId)!==String(id); }); } }catch(e){}
+      toast('Funcionário excluído.'); renderFuncionarios();
+    } else toast(r.erro||'Não foi possível excluir o funcionário.','error');
   }catch(e){ toast('Não foi possível excluir o funcionário: '+((e&&e.message)||e), 'error'); }
 }
 // ===== CARGOS E SALÁRIOS =====
@@ -4053,7 +4052,7 @@ async function excluirCargo(id){
   const cargo=(window._cargos||[]).find(c=>c.id==id);
   const nome=cargo?cargo.nome:('ID '+id);
   if(!confirm('Excluir o cargo "'+nome+'"? Esta ação não pode ser desfeita.')) return;
-  const r=await apiDELETE('/api/cargos/'+encodeURIComponent(id));
+  const r=await apiExcluir('/api/cargos/excluir',{...userPayload(), id});
   if(r.sucesso){ toast('Cargo excluído.'); renderCargos(); } else toast(r.erro||'Não foi possível excluir o cargo.','error');
 }
 /* Lista de cargos no modal do funcionário: herda perfil, nível e salário. */
@@ -4342,7 +4341,7 @@ async function salvarOS(){
   if(r.sucesso){ toast('OS '+r.codigo+' criada!'); fecharModalSeguro(); renderOrdensServico(); }
   else toast(r.erro||'Erro','error');
 }
-async function excluirOS(id){ if(!confirm('Excluir esta OS?')) return; const r = await apiPOST('/api/ordens-servico/excluir', {...userPayload(), os_id:id}); if(r.sucesso){ toast('OS excluída.'); renderOrdensServico(); } else toast(r.erro||'Erro','error'); }
+async function excluirOS(id){ if(!confirm('Excluir esta OS?')) return; const r = await apiExcluir('/api/ordens-servico/excluir', {...userPayload(), os_id:id}); if(r.sucesso){ toast('OS excluída.'); renderOrdensServico(); } else toast(r.erro||'Erro','error'); }
 async function delegarOS(id){ const f = prompt('ID do funcionário:', '1'); if(!f) return; const r = await apiPOST('/api/ordens-servico/delegar', {...userPayload(), os_id:id, responsavel_id:f}); if(r.sucesso){ toast('Delegada!'); renderOrdensServico(); } else toast(r.erro||'Erro','error'); }
 async function concluirOS(id){ const t = prompt('Tempo real gasto (min):', '60'); const r = await apiPOST('/api/ordens-servico/concluir', {...userPayload(), os_id:id, tempo_gasto_real_min:t}); if(r.sucesso){ toast('Concluída!'); renderOrdensServico(); } else toast(r.erro||'Erro','error'); }
 // ===== VENDAS =====
@@ -4493,7 +4492,7 @@ async function renderPedidosSite(){
   lucide.createIcons();
 }
 async function mudarStatusPedido(id, status){ const r = await apiPOST('/api/site/pedido/status', {...userPayload(), pedido_id:id, status}); if(r.sucesso) toast('Atualizado!'); else toast(r.erro||'Erro','error'); }
-async function emitirNFpedido(id){ const r = await apiPOST('/api/nf/emitir', {...userPayload(), pedido_id:id}); if(r.sucesso){ toast('NF '+r.numero+' emitida!'); renderPedidosSite(); } else toast(r.erro||'Erro','error'); }
+async function emitirNFpedido(id){ const r = await apiPOST('/api/nf/emitir', {...userPayload(), pedido_id:id}); if(r.sucesso){ toast(r.mensagem || ('NF '+r.numero+' gerada.')); renderPedidosSite(); } else toast(r.erro||'Erro','error'); }
 // ===== EVENTOS =====
 async function renderEventos(){
   const c = document.getElementById('content');
@@ -4626,20 +4625,23 @@ async function renderRemessas(){
     {chave:'codigo',titulo:'Código',render:d=>`<span class="badge cyan">${d.codigo}</span>`},
     {chave:'tipo',titulo:'Tipo',render:d=>`<span class="badge info">${d.tipo}</span>`},
     {chave:'origem_nome',titulo:'Origem'}, {chave:'destino_nome',titulo:'Destino'},
-    {chave:'valor_malote',titulo:'Malote',render:d=>d.valor_malote>0?fmt(d.valor_malote):'-'},
+    {chave:'valor_malote',titulo:'Malote',render:d=>(Number(d.valor_malote ?? d.valor) > 0) ? fmt(d.valor_malote ?? d.valor) : '-'},
     {chave:'status',titulo:'Status',render:d=>`<span class="badge ${d.status==='recebida'?'ok':d.status==='em_transito'?'info':'warn'}">${d.status||'enviada'}</span>`},
     {chave:'data_envio',titulo:'Envio',render:d=>new Date(d.data_envio).toLocaleString('pt-BR')}
   ], d=>d.status!=='recebida'?`<button class="btn btn-sm btn-primary" onclick="receberRemessa('${d.codigo}')"><i data-lucide="check"></i> Receber</button>`:'');
   lucide.createIcons();
 }
-function modalRemessa(){
+async function modalRemessa(){
+  let filiais = [];
+  try{ const ru = await apiGET('/api/unidades'); filiais = ((ru && ru.unidades) || []).filter(u => Number(u.id) !== 1); }catch(e){ filiais = []; }
+  if(!filiais.length) filiais = [{ id: 2, nome: 'Filial' }];
   document.getElementById('modalContainer').innerHTML = `<div class="modal-overlay" onclick="if(event.target===this)this.remove()">
     <div class="modal"><h3><i data-lucide="package-open"></i> Nova Remessa</h3>
       <div class="form-grid">
         <div class="form-group"><label>Tipo</label><select id="rmTipo"><option>produtos</option><option>malote</option><option>valores</option><option>misto</option></select></div>
-        <div class="form-group"><label>Destino</label><select id="rmDest"><option value="2">Filial</option></select></div>
+        <div class="form-group"><label>Destino</label><select id="rmDest">${filiais.map(u=>`<option value="${u.id}">${u.nome || ('Filial ' + u.id)}</option>`).join('')}</select></div>
         <div class="form-group"><label>Valor Malote (R$)</label><input id="rmMalote" type="number" step="0.01" value="0"></div>
-        <div class="form-group" style="grid-column:1/-1"><label>Itens (JSON: [{"produtoId":1,"quantidade":50}])</label><textarea id="rmItens" rows="2">[]</textarea></div>
+        <div class="form-group" style="grid-column:1/-1"><label>Itens (JSON: [{"produto_id":1,"quantidade":50}])</label><textarea id="rmItens" rows="2">[]</textarea></div>
         <div class="form-group" style="grid-column:1/-1"><label>Observação</label><input id="rmObs"></div>
       </div>
       <div class="form-actions"><button class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Cancelar</button>
@@ -4647,11 +4649,17 @@ function modalRemessa(){
   lucide.createIcons();
 }
 async function salvarRemessa(){
-  let itens; try{ itens = JSON.parse(document.getElementById('rmItens').value); }catch(e){ toast('JSON inválido','error'); return; }
-  const r = await apiPOST('/api/remessas/criar', {...userPayload(), tipo:document.getElementById('rmTipo').value, destino_unidade_id:document.getElementById('rmDest').value, valor_malote:document.getElementById('rmMalote').value, itens, observacao:document.getElementById('rmObs').value});
+  let itens; try{ itens = JSON.parse(document.getElementById('rmItens').value || '[]'); }catch(e){ toast('JSON inválido — use [{"produto_id":1,"quantidade":50}]','error'); return; }
+  if(!Array.isArray(itens)){ toast('Itens precisam ser uma lista.','error'); return; }
+  const tipo = document.getElementById('rmTipo').value;
+  const malote = Number(document.getElementById('rmMalote').value || 0);
+  if((tipo === 'malote' || tipo === 'valores') && !(malote > 0)){ toast('Informe o valor do malote (maior que zero).','error'); return; }
+  if((tipo === 'produtos' || tipo === 'misto') && !itens.length){ toast('Informe ao menos um item.','error'); return; }
+  for(const it of itens){ const pid = Number(it.produto_id ?? it.produtoId ?? it.product_id ?? it.id ?? 0); const qtd = Number(it.quantidade ?? it.qty ?? 0); if(!pid || !(qtd > 0)){ toast('Item inválido — todo item precisa de produto e quantidade maior que zero.','error'); return; } }
+  const r = await apiPOST('/api/remessas/criar', {...userPayload(), tipo, destino_unidade_id:document.getElementById('rmDest').value, valor_malote:malote, itens, observacao:document.getElementById('rmObs').value});
   if(r.sucesso){ toast('Remessa '+r.codigo+' enviada!'); fecharModalSeguro(); renderRemessas(); } else toast(r.erro||'Erro','error');
 }
-async function receberRemessa(codigo){ const a = prompt('Assinatura de quem recebeu:'); if(!a) return; const r = await apiPOST('/api/remessas/receber', {...userPayload(), codigo, assinatura_recebedor:a}); if(r.sucesso){ toast('Recebida! Estoque atualizado.'); renderRemessas(); } else toast(r.erro||'Erro','error'); }
+async function receberRemessa(codigo){ const a = (prompt('Assinatura de quem recebeu:') || '').trim(); if(!a){ toast('Informe a assinatura de quem recebeu na filial.','error'); return; } const r = await apiPOST('/api/remessas/receber', {...userPayload(), codigo, assinatura_recebedor:a}); if(r.sucesso){ toast('Recebida! Estoque atualizado.'); renderRemessas(); } else toast(r.erro||'Erro','error'); }
 /* ===== CONFIGURAÇÕES (só ADM) =====
    Quem é o administrador (dados da pessoa), troca da senha do ADM e
    designação de outro administrador — mais a área de Ajuda com o
@@ -4664,7 +4672,7 @@ async function renderAcessoRemoto(){
 }
 async function renderConfiguracoes(){
   const c = document.getElementById('content');
-  c.innerHTML = `<h1 class="page-title">Configurações</h1><p class="page-sub">Dados do administrador, senha do ADM e ajuda — só o administrador vê esta tela.</p>
+  c.innerHTML = `<h1 class="page-title">Configurações</h1><p class="page-sub">Dados do administrador, dados da matriz/empresa, integrações fiscais, senha do ADM e ajuda — só o administrador vê esta tela.</p>
     <div class="card" id="cfgAdminBox"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
   lucide.createIcons();
   const [cfg, cargos, unidades, funcs] = await Promise.all([
@@ -4678,6 +4686,7 @@ async function renderConfiguracoes(){
   const listaUnidades = (unidades.unidades||[]).map(u=>`<option value="${u.id}" ${Number(a.unidade_id)===Number(u.id)?'selected':''}>${escaparHtmlIntegracao(u.nome||('Unidade '+u.id))}</option>`).join('') || `<option value="1" ${Number(a.unidade_id)===1?'selected':''}>Matriz</option><option value="2" ${Number(a.unidade_id)===2?'selected':''}>Filial</option>`;
   const listaFuncs = (funcs.funcionarios||[]).filter(f=>String(f.status||'').toUpperCase()!=='INATIVO' && String(f.id)!==String(a.id));
   const remoto = cfg.acesso_remoto_url || '';
+  const emp = cfg.empresa_matriz || {};
   window._acessoRemotoUrl = remoto;
   box.innerHTML = `
     <div class="grid-2">
@@ -4702,6 +4711,38 @@ async function renderConfiguracoes(){
           <div class="form-group"><label>Confirmar nova senha *</label><input id="cfgSenhaConfirmar" type="password" minlength="8" autocomplete="new-password"></div>
         </div>
         <div class="form-actions"><button class="btn btn-primary" onclick="alterarSenhaAdmin()"><i data-lucide="key-round"></i> Alterar senha</button></div>
+      </div>
+    </div>
+    <div class="grid-2" style="margin-top:16px">
+      <div class="card"><div class="card-title"><i data-lucide="building-2"></i> Dados da matriz / empresa</div>
+        <p class="card-sub" style="margin:8px 0">Os dados da empresa são usados como emitente nas notas fiscais (NF-e/CT-e) e onde o sistema mostrar a empresa. Começam vazios — preencha e salve.</p>
+        <div class="form-grid">
+          <div class="form-group" style="grid-column:1/-1"><label>Razão social</label><input id="cfgEmpRazao" value="${escaparHtmlIntegracao(emp.razao_social||'')}"></div>
+          <div class="form-group"><label>Nome fantasia</label><input id="cfgEmpFantasia" value="${escaparHtmlIntegracao(emp.nome_fantasia||'')}"></div>
+          <div class="form-group"><label>CNPJ</label><input id="cfgEmpCnpj" value="${escaparHtmlIntegracao(emp.cnpj||'')}" placeholder="00.000.000/0000-00"></div>
+          <div class="form-group"><label>Inscrição estadual (IE)</label><input id="cfgEmpIe" value="${escaparHtmlIntegracao(emp.ie||'')}"></div>
+          <div class="form-group" style="grid-column:1/-1"><label>Endereço</label><input id="cfgEmpEndereco" value="${escaparHtmlIntegracao(emp.endereco||'')}"></div>
+          <div class="form-group"><label>Telefone</label><input id="cfgEmpTelefone" value="${escaparHtmlIntegracao(emp.telefone||'')}"></div>
+          <div class="form-group"><label>E-mail</label><input id="cfgEmpEmail" type="email" value="${escaparHtmlIntegracao(emp.email||'')}"></div>
+        </div>
+        <div class="form-actions"><button class="btn btn-primary" onclick="salvarDadosMatriz()"><i data-lucide="save"></i> Salvar dados da matriz</button></div>
+      </div>
+      <div class="card"><div class="card-title"><i data-lucide="landmark"></i> Integrações fiscais — eCAC / e-Social</div>
+        <p class="card-sub" style="margin:8px 0">Configuração para a emissão de notas (NF-e) e os eventos do e-Social. Só os campos — nenhum valor de exemplo é guardado. Sem o certificado A1 do dono e sem homologação na SEFAZ não há transmissão real.</p>
+        <div class="form-grid">
+          <div class="form-group"><label>Ambiente fiscal</label><select id="fiAmb"><option value="2">Homologação (testes)</option><option value="1">Produção</option></select></div>
+          <div class="form-group"><label>Ambiente e-Social</label><select id="fiEsocialAmb"><option value="2">Homologação (testes)</option><option value="1">Produção</option></select></div>
+          <div class="form-group" style="grid-column:1/-1"><label>Certificado digital A1 (e-CNPJ) — nome do arquivo</label><input id="fiCertNome" placeholder="Ex.: certificado.pfx"></div>
+          <div class="form-group" style="grid-column:1/-1"><label>Certificado A1 (base64)</label><textarea id="fiCertBase64" rows="2" placeholder="Cole o conteúdo base64 do certificado .pfx"></textarea></div>
+          <div class="form-group"><label>Senha do certificado A1</label><input id="fiCertSenha" type="password" autocomplete="off"></div>
+          <div class="form-group"><label>Usuário gov.br (eCAC)</label><input id="fiEcacUsuario" autocomplete="off"></div>
+          <div class="form-group"><label>Senha gov.br (eCAC)</label><input id="fiEcacSenha" type="password" autocomplete="off"></div>
+          <div class="form-group"><label>e-Social usa o mesmo certificado A1</label><input id="fiEsocialMesmoCert" type="checkbox" checked style="width:auto;height:18px"></div>
+        </div>
+        <p id="fiCertStatus" style="font-size:13px;color:var(--muted)"></p>
+        <p id="fiEcacStatus" style="font-size:13px;color:var(--muted)"></p>
+        <p id="fiFiscalStatus" style="font-size:13px"></p>
+        <div class="form-actions"><button class="btn btn-primary" onclick="salvarConfigFiscalAdm()"><i data-lucide="save"></i> Salvar integrações fiscais</button></div>
       </div>
     </div>
     <div class="grid-2" style="margin-top:16px">
@@ -4730,6 +4771,54 @@ async function renderConfiguracoes(){
     </div>`;
   lucide.createIcons();
   carregarChamadasSuporte();
+  carregarConfigFiscalAdm();
+}
+async function salvarDadosMatriz(){
+  const empresa_matriz = {
+    razao_social: document.getElementById('cfgEmpRazao').value,
+    nome_fantasia: document.getElementById('cfgEmpFantasia').value,
+    cnpj: document.getElementById('cfgEmpCnpj').value,
+    ie: document.getElementById('cfgEmpIe').value,
+    endereco: document.getElementById('cfgEmpEndereco').value,
+    telefone: document.getElementById('cfgEmpTelefone').value,
+    email: document.getElementById('cfgEmpEmail').value
+  };
+  const r = await apiPOST('/api/admin/configuracoes', { empresa_matriz });
+  if(r && r.sucesso){ toast('Dados da matriz salvos.'); renderConfiguracoes(); } else toast((r && r.erro) || 'Não foi possível salvar os dados da matriz', 'error');
+}
+async function salvarConfigFiscalAdm(){
+  const corpo = {
+    ambiente: document.getElementById('fiAmb').value,
+    ecac_usuario: document.getElementById('fiEcacUsuario').value,
+    esocial_ambiente: document.getElementById('fiEsocialAmb').value,
+    esocial_mesmo_certificado: document.getElementById('fiEsocialMesmoCert').checked,
+    certificado_nome: document.getElementById('fiCertNome').value
+  };
+  const b64 = document.getElementById('fiCertBase64').value.trim(); if(b64) corpo.certificado_base64 = b64;
+  const senhaCert = document.getElementById('fiCertSenha').value.trim(); if(senhaCert) corpo.certificado_senha = senhaCert;
+  const senhaEcac = document.getElementById('fiEcacSenha').value.trim(); if(senhaEcac) corpo.ecac_senha = senhaEcac;
+  const r = await apiPOST('/api/fiscal/config', corpo);
+  if(r && r.sucesso){ toast('Integrações fiscais salvas.'); renderConfiguracoes(); } else toast((r && r.erro) || 'Não foi possível salvar', 'error');
+}
+async function carregarConfigFiscalAdm(){
+  try{
+    const [fc, fi] = await Promise.all([apiGET('/api/fiscal/config'), apiGET('/api/fiscal/integracoes')]);
+    const cfg = (fc && fc.config) || {};
+    const set = (id, v) => { const el = document.getElementById(id); if(el) el.value = v; };
+    set('fiAmb', String(cfg.ambiente || 2));
+    set('fiCertNome', cfg.certificado_nome || '');
+    set('fiEcacUsuario', cfg.ecac_usuario || '');
+    set('fiEsocialAmb', String(cfg.esocial_ambiente || 2));
+    const chk = document.getElementById('fiEsocialMesmoCert'); if(chk) chk.checked = cfg.esocial_mesmo_certificado !== false;
+    const st = document.getElementById('fiFiscalStatus');
+    if(st && fi && fi.sucesso){
+      st.innerHTML = (fi.faltando && fi.faltando.length ? '<span style="color:#a00">Falta configurar: ' + escaparHtmlIntegracao(fi.faltando.join(', ')) + '.</span>' : '<span style="color:#166534">Configuração completa.</span>') + '<br><span style="color:var(--muted)">' + escaparHtmlIntegracao(fi.mensagem || '') + '</span>';
+    }
+    const cert = document.getElementById('fiCertStatus');
+    if(cert) cert.textContent = cfg.certificado_preenchido ? ('Certificado cadastrado' + (cfg.certificado_nome ? ': ' + cfg.certificado_nome : '') + ' — deixe os campos em branco para manter.') : 'Nenhum certificado cadastrado.';
+    const ecac = document.getElementById('fiEcacStatus');
+    if(ecac) ecac.textContent = cfg.ecac_senha_preenchida ? 'Senha gov.br já cadastrada — deixe em branco para manter.' : '';
+  }catch(e){}
 }
 async function salvarDadosAdmin(){
   const dados = {...userPayload(),
@@ -5035,8 +5124,25 @@ async function fecharTesouraria(){ const s = await confirmarComSenha('Fechar Tes
 async function renderNotasFiscais(){
   const c = document.getElementById('content');
   c.innerHTML = `<h1 class="page-title">Notas Fiscais</h1><p class="page-sub">NF-e com cálculo de imposto nos 3 regimes: Simples, Presumido, Real.</p>
+    <div class="card" id="nfFiscal"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando integrações fiscais...</p></div></div>
     <div class="card" id="nfTable"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
   lucide.createIcons();
+  try{
+    const fi = await apiGET('/api/fiscal/integracoes');
+    const el = document.getElementById('nfFiscal');
+    if(el && fi && fi.sucesso){
+      el.innerHTML = `<div class="card-title">Integrações fiscais — eCAC / e-Social / SEFAZ</div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;font-size:13px">
+        <span class="badge ${fi.faltando && fi.faltando.length ? 'warn' : 'ok'}">Ambiente: ${fi.ambiente_rotulo || ''}</span>
+        <span class="badge ${fi.certificado_presente ? 'ok' : 'warn'}">Certificado A1: ${fi.certificado_presente ? (fi.certificado_nome || 'cadastrado') : 'não cadastrado'}</span>
+        <span class="badge ${fi.ecac_configurado ? 'ok' : 'warn'}">eCAC gov.br: ${fi.ecac_configurado ? (fi.ecac_usuario || 'configurado') : 'não configurado'}</span>
+        <span class="badge info">e-Social: ${fi.esocial_ambiente_rotulo || ''}${fi.esocial_mesmo_certificado ? ' · mesmo certificado A1' : ''}</span>
+      </div>
+      <p style="margin:10px 0 0;font-size:13px;color:var(--muted)">Emitente: <b>${(fi.emitente && fi.emitente.razao_social) || 'não cadastrado'}</b>${fi.emitente && fi.emitente.cnpj ? ' · CNPJ ' + fi.emitente.cnpj : ''}${fi.emitente && fi.emitente.ie ? ' · IE ' + fi.emitente.ie : ''}</p>
+      <p style="margin:6px 0 0;font-size:13px;color:${fi.faltando && fi.faltando.length ? '#a00' : 'var(--muted)'}">${fi.mensagem || ''}</p>
+      <p style="margin:6px 0 0;font-size:13px">Sem o certificado A1 do dono e sem homologação na SEFAZ não há transmissão real — as notas ficam geradas com XML, aguardando transmissão. Configure em <b>Configurações → Integrações fiscais</b>.</p>`;
+    }
+  }catch(e){}
   const r = await apiGET('/api/nf/lista');
   document.getElementById('nfTable').innerHTML = tabelaSimples(r.notas, [
     {chave:'numero',titulo:'Número'}, {chave:'origem_tipo',titulo:'Origem',render:d=>`<span class="badge info">${d.origem_tipo}</span>`},
@@ -5044,13 +5150,15 @@ async function renderNotasFiscais(){
     {chave:'regime_tributario',titulo:'Regime',render:d=>`<span class="badge cyan">${d.regime_tributario}</span>`},
     {chave:'aliquota',titulo:'Alíquota',render:d=>d.aliquota+'%'},
     {chave:'valor_imposto',titulo:'Imposto',render:d=>fmt(d.valor_imposto)},
-    {chave:'status',titulo:'Status',render:d=>`<span class="badge ${d.status==='autorizada'?'ok':'warn'}">${d.status||'-'}</span>`}
-  ], d=>d.status!=='autorizada'?`<button class="btn btn-sm btn-primary" onclick="emitirNF(${d.id})"><i data-lucide="file-signature"></i> Emitir</button>`:
-    `<button class="btn btn-sm btn-secondary" onclick="danfeNF(${d.id})"><i data-lucide="printer"></i> DANFE</button>`);
+    {chave:'status',titulo:'Status',render:d=>`<span class="badge ${d.status==='autorizada'?'ok':d.status==='aguardando_transmissao'?'info':'warn'}">${d.status||'-'}</span>`},
+    {chave:'mensagem_transmissao',titulo:'Transmissão',render:d=>{ const m = String(d.mensagem_transmissao || ''); return `<span style="font-size:12px" title="${m.replace(/"/g,'&quot;')}">${m.length > 80 ? m.slice(0, 80) + '…' : (m || '-')}</span>`; }}
+  ], d=>(d.status!=='autorizada'?`<button class="btn btn-sm btn-primary" onclick="emitirNF(${d.id})"><i data-lucide="file-signature"></i> Emitir</button> `:'')+
+    `<button class="btn btn-sm btn-secondary" onclick="danfeNF(${d.id})"><i data-lucide="printer"></i> DANFE</button> <button class="btn btn-sm btn-secondary" onclick="xmlNF(${d.id})"><i data-lucide="file-code"></i> XML</button>`);
   lucide.createIcons();
 }
-async function emitirNF(id){ const r = await apiPOST('/api/nf/emitir', {...userPayload(), nf_id:id}); if(r.sucesso){ toast('NF autorizada!'); renderNotasFiscais(); } else toast(r.erro||'Erro','error'); }
+async function emitirNF(id){ const r = await apiPOST('/api/nf/emitir', {...userPayload(), nf_id:id}); if(r.sucesso){ toast(r.mensagem || ('NF '+r.numero+' gerada.')); renderNotasFiscais(); } else toast(r.erro||'Erro','error'); }
 function danfeNF(id){ window.open('/api/nf/danfe/'+id, '_blank'); }
+function xmlNF(id){ window.open('/api/nf/'+id+'/xml', '_blank'); }
 // ===== AUTORIZACOES =====
 async function renderAutorizacoes(){
   const c = document.getElementById('content');
@@ -5374,7 +5482,7 @@ async function concluirLog(id){
   if(linha && String(linha.tipo||'')==='ENTREGA_SITE' && linha.pedido_site_id){ window._telaPedidoSite='logistica'; modalEntregueSite(linha.pedido_site_id); return; }
   const r = await apiPOST('/api/logistica/concluir', {...userPayload(), logistica_id:id}); if(r.sucesso){ toast('Concluída!'); renderLogistica(); } else toast(r.erro||'Erro','error');
 }
-async function excluirLog(id){ if(!confirm('Excluir esta entrega?')) return; const r = await apiPOST('/api/logistica/excluir', {...userPayload(), logistica_id:id}); if(r.sucesso){ toast('Entrega excluída.'); renderLogistica(); } else toast(r.erro||'Erro','error'); }
+async function excluirLog(id){ if(!confirm('Excluir esta entrega?')) return; const r = await apiExcluir('/api/logistica/excluir', {...userPayload(), logistica_id:id}); if(r.sucesso){ toast('Entrega excluída.'); renderLogistica(); } else toast(r.erro||'Erro','error'); }
 async function modalAtribuirLog(id){
   const f = await apiGET('/api/frota');
   const lista = (f && f.frota) || [];
@@ -8422,6 +8530,22 @@ async function carregarFolhasServidor(forcar){
     });
   }
   renderFolhaServidorTabela();
+  carregarEventosEsocial();
+}
+async function carregarEventosEsocial(){
+  var tb = $("esocialBody"); if(!tb) return;
+  var comp = ($("folhaCompLista") && $("folhaCompLista").value) || monthISO();
+  var r = await apiGET('/api/esocial/eventos?competencia=' + encodeURIComponent(comp));
+  var lista = (r && r.eventos) || [];
+  tb.innerHTML = lista.length ? lista.map(function(e){
+    return "<tr><td><strong>" + esc(e.tipo) + "</strong></td><td>" + esc(e.funcionario_nome || '') + "</td><td>" + esc(e.matricula || '') + "</td><td>" + esc(e.competencia || '') + "</td><td>" + esc(e.status || 'rascunho') + "</td><td>" + (e.transmitido ? "Sim" : "<span class=\"pill a\">Não transmitido</span>") + "</td></tr>";
+  }).join('') : '<tr><td colspan="6" class="muted">Nenhum evento e-Social nesta competência.</td></tr>';
+}
+async function gerarEventosEsocial(){
+  var comp = ($("folhaCompLista") && $("folhaCompLista").value) || monthISO();
+  var r = await apiPOST('/api/esocial/eventos/gerar', {...userPayload(), competencia: comp});
+  if(r && r.sucesso){ toast(r.mensagem || 'Eventos gerados.'); carregarEventosEsocial(); }
+  else toast((r && r.erro) || 'Não foi possível gerar os eventos.', 'error');
 }
 function renderFolhaServidorTabela(){
   var tb = $("folhaBody"); if(!tb) return;
@@ -9713,15 +9837,11 @@ async function apiPUT(path, data){
     return response.ok ? res : Object.assign({}, res, {erro: res.erro || ("Falha ao enviar (HTTP " + response.status + ").")});
   }catch(error){ return {erro: "Servidor offline ou resposta inválida: " + error.message}; }
 }
-async function apiExcluir(url, corpo){
-  if(!srvLigado()) return {erro:"Conexão com o servidor desligada."};
-  try{
-    var headers = {"Content-Type": "application/json"}; var tok = srvToken(); if(tok) headers.Authorization = "Bearer " + tok;
-    var response = await fetch(srvUrl() + url, {method: "DELETE", headers: headers, body: corpo ? JSON.stringify(corpo) : undefined});
-    var res = await response.json().catch(function(){ return {}; });
-    return response.ok ? res : Object.assign({}, res, {erro: res.erro || ("Falha ao excluir (HTTP " + response.status + ").")});
-  }catch(error){ return {erro: "Servidor offline ou resposta inválida: " + error.message}; }
-}
+// apiExcluir (com senha) existe uma só vez, no início do arquivo (linha
+// ~1431): pede a senha de confirmação (+ autorizador) e faz POST.
+// NÃO redefinir aqui: uma segunda definição sombreava a primeira e
+// mandava DELETE sem senha para rotas que só aceitam POST — por isso
+// vários botões Excluir não faziam nada.
 
 /* ---- Cartão Servidor (Sistema) ---- */
 function renderServidor(){

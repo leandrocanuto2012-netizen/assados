@@ -172,11 +172,13 @@ app.use((req, res, next) => {
 });
 
 // Loja pública (site.html) — arquivo explicitamente liberado da raiz.
+// O site.html da raiz é o arquivo atual (fluxo do pedido com NR e
+// "Consultar pedido"). A cópia velha public/Site.html foi excluída
+// (2026-12-09): ela sombreava o arquivo novo e deixava o site no ar
+// desatualizado mesmo com o código novo no GitHub/Render.
 app.get(['/site.html', '/Site.html'], (req, res) => {
-  const p1 = path.join(__dirname, 'public', 'Site.html');
-  const p2 = path.join(__dirname, 'site.html');
+  const p1 = path.join(__dirname, 'site.html');
   if (fs.existsSync(p1)) return res.sendFile(p1);
-  if (fs.existsSync(p2)) return res.sendFile(p2);
   return res.status(404).send('site.html não encontrado');
 });
 
@@ -214,7 +216,7 @@ app.use(permissoes.middlewareApi({
 
 // ===== STORE - Supabase (se configurado) ou arquivo local =====
 let DB = {};
-const TABELAS = ['unidades','funcionarios','produtos','clientes','fidelidade','fornecedores','caixas','tesouraria','vendas','comandas','contas','notas_fiscais','autorizacoes','ponto','ferias','holerites','documentos_rh','remessas','patrimonio','imoveis','eventos','fichas_tecnicas','ordens_servico','estoque','mov_estoque','pdv_emergencial','log_bloqueio','log_caixa','mov_caixa','logistica','frota','checklists_exec','site_clientes','site_pedidos','site_acessos','bot_config','bot_regras','ia_pedidos','receitas','acertos','abonos','transferencias','bot_log','login_security','support_tickets','backup_settings','backup_runs','almoxarifado','endomarketing','treinamentos','avaliacoes_treinamento','agenda','post_its','integracoes_personalizadas','perfis_permissao','atendimento_conversas','atendimento_mensagens','atendimento_registros','atendimento_historico','bot_instancias','solicitacoes_senha','alertas_seguranca','produto_aprovacoes','ordens_transporte','ordens_producao','site_eventos','avaliacoes_produto','cte_emissoes','cargos','crm_contatos','devolucoes','bank_statement','gestao_lancamentos_contabeis','boletos','crm_atividades','crm_atividade_eventos','relatorios_diarios','pedidos_financeiro','banco_api_config','usuario_painel_prefs','sessoes','configuracoes_sistema','chamadas_suporte','folha_config','folha_pagamento','chamados','protocolos_entrega'];
+const TABELAS = ['unidades','funcionarios','produtos','clientes','fidelidade','fornecedores','caixas','tesouraria','vendas','comandas','contas','notas_fiscais','autorizacoes','ponto','ferias','holerites','documentos_rh','remessas','patrimonio','imoveis','eventos','fichas_tecnicas','ordens_servico','estoque','mov_estoque','pdv_emergencial','log_bloqueio','log_caixa','mov_caixa','logistica','frota','checklists_exec','site_clientes','site_pedidos','site_acessos','bot_config','bot_regras','ia_pedidos','receitas','acertos','abonos','transferencias','bot_log','login_security','support_tickets','backup_settings','backup_runs','almoxarifado','endomarketing','treinamentos','avaliacoes_treinamento','agenda','post_its','integracoes_personalizadas','perfis_permissao','atendimento_conversas','atendimento_mensagens','atendimento_registros','atendimento_historico','bot_instancias','solicitacoes_senha','alertas_seguranca','produto_aprovacoes','ordens_transporte','ordens_producao','site_eventos','avaliacoes_produto','cte_emissoes','cargos','crm_contatos','devolucoes','bank_statement','gestao_lancamentos_contabeis','boletos','crm_atividades','crm_atividade_eventos','relatorios_diarios','pedidos_financeiro','banco_api_config','usuario_painel_prefs','sessoes','configuracoes_sistema','chamadas_suporte','folha_config','folha_pagamento','chamados','protocolos_entrega','auditoria_exclusoes','esocial_eventos'];
 let STATUS_BANCO = { tipo: USAR_SUPABASE ? 'supabase' : 'local', conectado: !USAR_SUPABASE, tabelas_com_erro: [] };
 let backupTimer = null;
 
@@ -629,17 +631,17 @@ function ehAdministrador(func) {
   const papel = String((func && func.role) || '').toLowerCase();
   return papel === 'admin' || papel === 'adm' || papel === 'administrador' || Number((func && func.nivel_permissao) || 0) >= 6;
 }
-function registrarExclusao(req) {
+function registrarExclusao(req, detalheExtra) {
   const marca = req._exclusao || {};
   const corpo = Object.assign({}, req.body || {});
   ['senha', 'senha_usuario', 'confirmar_senha', 'autorizador_senha', 'senha_autorizador'].forEach(k => { delete corpo[k]; });
-  let detalhe = '';
-  try { detalhe = JSON.stringify(corpo).slice(0, 800); } catch (e) { detalhe = ''; }
+  let detalhe = detalheExtra || '';
+  if (!detalhe) { try { detalhe = JSON.stringify(corpo).slice(0, 800); } catch (e) { detalhe = ''; } }
   const registro = {
     quem_excluiu: marca.quem || '', nome_excluiu: marca.nome || '',
     quem_autorizou: marca.autorizou || '', nome_autorizou: marca.nomeAutorizou || '',
     rota: req.method + ' ' + req.path,
-    alvo: String((req.params && req.params.id) || (req.body && req.body.id) || ''),
+    alvo: String((req.params && req.params.id) || (req.body && (req.body.id || req.body.os_id || req.body.logistica_id || req.body.funcionario_id)) || ''),
     detalhe, criado_em: agora()
   };
   DB.auditoria_exclusoes = DB.auditoria_exclusoes || [];
@@ -1051,7 +1053,27 @@ function configFiscal() {
   const registro = (DB.bot_config || []).find(x => x.nome === 'fiscal_config');
   let base = {};
   try { base = registro ? JSON.parse(registro.valor || '{}') : {}; } catch (e) { base = {}; }
-  return Object.assign({ uf: '', cuf: '', cnpj: '', ie: '', cidade: '', cMun: '', ambiente: 2, serie: 1, cfop: '5353', certificado: false, certificado_nome: '', certificado_base64: '', certificado_senha: '', url_teste: 'https://brasilapi.com.br/api/feriados/v1/2026' }, base);
+  return Object.assign({ uf: '', cuf: '', cnpj: '', ie: '', cidade: '', cMun: '', ambiente: 2, serie: 1, cfop: '5353', certificado: false, certificado_nome: '', certificado_base64: '', certificado_senha: '', url_teste: 'https://brasilapi.com.br/api/feriados/v1/2026', ecac_usuario: '', ecac_senha: '', esocial_ambiente: 2, esocial_mesmo_certificado: true }, base);
+}
+// Dados da empresa/matriz (Configurações do ADM, item 4) + config fiscal:
+// o emitente da NF-e e do CT-e. A matriz cadastrada manda; a config
+// fiscal e a unidade 1 completam o que faltar. Nada é inventado: sem
+// dado cadastrado o campo fica vazio e a emissão avisa o que falta.
+function dadosEmitente(){
+  let matriz = {};
+  try { matriz = JSON.parse(configSistema('empresa_matriz') || '{}') || {}; } catch (e) { matriz = {}; }
+  const fiscal = configFiscal();
+  const un1 = (DB.unidades || []).find(u => Number(u.id) === 1) || (DB.unidades || [])[0] || {};
+  return {
+    razao_social: matriz.razao_social || un1.nome || '',
+    nome_fantasia: matriz.nome_fantasia || '',
+    cnpj: (matriz.cnpj || fiscal.cnpj || un1.cnpj || '').replace(/\D/g, ''),
+    ie: matriz.ie || fiscal.ie || '',
+    endereco: matriz.endereco || un1.endereco || '',
+    telefone: matriz.telefone || un1.telefone || '',
+    email: matriz.email || '',
+    uf: fiscal.uf || '', cidade: fiscal.cidade || '', cMun: fiscal.cMun || '', cuf: fiscal.cuf || ''
+  };
 }
 function dvMod11(chave43) {
   let soma = 0, peso = 2;
@@ -1074,6 +1096,9 @@ function cteXml(o, cfg, numero, chave, protocolo) {
   const p = (DB.produtos || []).find(x => String(x.id) === String(o.produto_id)) || {};
   const emit = (DB.unidades || []).find(u => String(u.id) === String(o.unidade_origem)) || {};
   const dest = (DB.unidades || []).find(u => String(u.id) === String(o.unidade_destino)) || {};
+  const emitente = dadosEmitente();
+  const nomeEmit = emitente.razao_social || emit.nome || '';
+  const endEmit = emitente.endereco || emit.endereco || 'NAO INFORMADO';
   const qtd = Number(o.quantidade || 0);
   const valorCarga = qtd * Number(p.custo || 0);
   const frete = Number(o.custo_frete || 0);
@@ -1097,10 +1122,10 @@ function cteXml(o, cfg, numero, chave, protocolo) {
   L.push('      <cMunFim>' + xmlEscape(cfg.cMun || '') + '</cMunFim><xMunFim>' + xmlEscape(cfg.cidade || '') + '</xMunFim><UFFim>' + xmlEscape(cfg.uf || '') + '</UFFim>');
   L.push('      <retira>1</retira><indIEToma>9</indIEToma><toma3><toma>3</toma></toma3>');
   L.push('    </ide>');
-  L.push('    <emit><CNPJ>' + xmlEscape((cfg.cnpj || '').replace(/\D/g, '')) + '</CNPJ><IE>' + xmlEscape(cfg.ie || '') + '</IE><xNome>' + xmlEscape(emit.nome || '') + '</xNome>');
-  L.push('      <enderEmit><xLgr>' + xmlEscape(emit.endereco || 'NAO INFORMADO') + '</xLgr><nro>S/N</nro><xBairro>CENTRO</xBairro><cMun>' + xmlEscape(cfg.cMun || '') + '</cMun><xMun>' + xmlEscape(cfg.cidade || '') + '</xMun><UF>' + xmlEscape(cfg.uf || '') + '</UF><CEP>00000000</CEP></enderEmit></emit>');
-  L.push('    <rem><CNPJ>' + xmlEscape((cfg.cnpj || '').replace(/\D/g, '')) + '</CNPJ><IE>' + xmlEscape(cfg.ie || '') + '</IE><xNome>' + xmlEscape(emit.nome || '') + '</xNome>');
-  L.push('      <enderReme><xLgr>' + xmlEscape(emit.endereco || 'NAO INFORMADO') + '</xLgr><nro>S/N</nro><xBairro>CENTRO</xBairro><cMun>' + xmlEscape(cfg.cMun || '') + '</cMun><xMun>' + xmlEscape(cfg.cidade || '') + '</xMun><UF>' + xmlEscape(cfg.uf || '') + '</UF><CEP>00000000</CEP></enderReme></rem>');
+  L.push('    <emit><CNPJ>' + xmlEscape((cfg.cnpj || '').replace(/\D/g, '')) + '</CNPJ><IE>' + xmlEscape(cfg.ie || '') + '</IE><xNome>' + xmlEscape(nomeEmit) + '</xNome>');
+  L.push('      <enderEmit><xLgr>' + xmlEscape(endEmit) + '</xLgr><nro>S/N</nro><xBairro>CENTRO</xBairro><cMun>' + xmlEscape(cfg.cMun || '') + '</cMun><xMun>' + xmlEscape(cfg.cidade || '') + '</xMun><UF>' + xmlEscape(cfg.uf || '') + '</UF><CEP>00000000</CEP></enderEmit></emit>');
+  L.push('    <rem><CNPJ>' + xmlEscape((cfg.cnpj || '').replace(/\D/g, '')) + '</CNPJ><IE>' + xmlEscape(cfg.ie || '') + '</IE><xNome>' + xmlEscape(nomeEmit) + '</xNome>');
+  L.push('      <enderReme><xLgr>' + xmlEscape(endEmit) + '</xLgr><nro>S/N</nro><xBairro>CENTRO</xBairro><cMun>' + xmlEscape(cfg.cMun || '') + '</cMun><xMun>' + xmlEscape(cfg.cidade || '') + '</xMun><UF>' + xmlEscape(cfg.uf || '') + '</UF><CEP>00000000</CEP></enderReme></rem>');
   L.push('    <dest><CNPJ>' + xmlEscape((dest.cnpj || cfg.cnpj || '').replace(/\D/g, '')) + '</CNPJ><IE>' + xmlEscape(dest.ie || '') + '</IE><xNome>' + xmlEscape(dest.nome || '') + '</xNome>');
   L.push('      <enderDest><xLgr>' + xmlEscape(dest.endereco || 'NAO INFORMADO') + '</xLgr><nro>S/N</nro><xBairro>CENTRO</xBairro><cMun>' + xmlEscape(cfg.cMun || '') + '</cMun><xMun>' + xmlEscape(cfg.cidade || '') + '</xMun><UF>' + xmlEscape(cfg.uf || '') + '</UF><CEP>00000000</CEP></enderDest></dest>');
   L.push('    <vPrest><vTPrest>' + frete.toFixed(2) + '</vTPrest><vRec>' + frete.toFixed(2) + '</vRec>');
@@ -1122,8 +1147,10 @@ app.get('/api/fiscal/config', (req, res) => {
   const seguro = Object.assign({}, cfg);
   seguro.certificado_preenchido = !!cfg.certificado_base64;
   seguro.certificado_senha_preenchida = !!cfg.certificado_senha;
+  seguro.ecac_senha_preenchida = !!cfg.ecac_senha;
   delete seguro.certificado_base64;
   delete seguro.certificado_senha;
+  delete seguro.ecac_senha;
   res.json({ config: Object.assign(seguro, { certificado: !!cfg.certificado }) });
 });
 app.post('/api/fiscal/testar-comunicacao', async (req, res) => {
@@ -1156,12 +1183,17 @@ app.post('/api/fiscal/config', (req, res) => {
     ambiente: Number(req.body?.ambiente || atual.ambiente || 2) === 1 ? 1 : 2,
     serie: Number(req.body?.serie || atual.serie || 1),
     certificado: req.body?.certificado !== undefined ? !!req.body.certificado : atual.certificado,
+    ecac_usuario: String(req.body?.ecac_usuario || atual.ecac_usuario || '').trim().slice(0, 120),
+    esocial_ambiente: Number(req.body?.esocial_ambiente || atual.esocial_ambiente || 2) === 1 ? 1 : 2,
+    esocial_mesmo_certificado: req.body?.esocial_mesmo_certificado !== undefined ? !!req.body.esocial_mesmo_certificado : (atual.esocial_mesmo_certificado !== false),
     url_teste: String(req.body?.url_teste || atual.url_teste || '').slice(0, 300)
   });
   // Campos do certificado so mudam quando vem conteudo novo; em branco preserva o que ja existe.
   if (req.body?.certificado_nome !== undefined) novo.certificado_nome = String(req.body.certificado_nome || '').slice(0, 120);
   if (req.body?.certificado_base64) novo.certificado_base64 = String(req.body.certificado_base64).slice(0, 20000);
   if (req.body?.certificado_senha) novo.certificado_senha = String(req.body.certificado_senha).slice(0, 200);
+  // A senha gov.br (eCAC) segue o mesmo padrão: só muda quando vem nova.
+  if (req.body?.ecac_senha) novo.ecac_senha = String(req.body.ecac_senha).slice(0, 200);
   if (req.body?.limpar_certificado === true) { novo.certificado_base64 = ''; novo.certificado_senha = ''; novo.certificado_nome = ''; novo.certificado = false; }
   DB.bot_config = DB.bot_config || [];
   let reg = DB.bot_config.find(x => x.nome === 'fiscal_config');
@@ -1169,6 +1201,39 @@ app.post('/api/fiscal/config', (req, res) => {
   reg.valor = JSON.stringify(novo);
   saveDB();
   res.json({ sucesso: true, config: novo });
+});
+// ===== INTEGRAÇÕES FISCAIS (eCAC / e-Social) =====
+// Resumo do que falta para transmitir de verdade. Sem o certificado A1
+// do dono e sem a credencial gov.br não há transmissão real à SEFAZ:
+// as notas ficam geradas com XML, aguardando transmissão.
+app.get('/api/fiscal/integracoes', (req, res) => {
+  const cfg = configFiscal();
+  const emit = dadosEmitente();
+  const faltando = [];
+  if (!emit.cnpj) faltando.push('CNPJ da matriz');
+  if (!emit.ie) faltando.push('inscrição estadual');
+  if (!emit.razao_social) faltando.push('razão social da matriz');
+  if (!emit.uf || !emit.cMun) faltando.push('UF/código IBGE do município');
+  if (!cfg.certificado_base64) faltando.push('certificado digital A1 (e-CNPJ)');
+  if (!cfg.ecac_usuario) faltando.push('usuário gov.br (eCAC)');
+  if (!cfg.ecac_senha) faltando.push('senha gov.br (eCAC)');
+  res.json({
+    sucesso: true,
+    ambiente: Number(cfg.ambiente || 2),
+    ambiente_rotulo: Number(cfg.ambiente) === 1 ? 'Produção' : 'Homologação',
+    certificado_presente: !!cfg.certificado_base64,
+    certificado_nome: cfg.certificado_nome || '',
+    ecac_usuario: cfg.ecac_usuario || '',
+    ecac_configurado: !!(cfg.ecac_usuario && cfg.ecac_senha),
+    esocial_ambiente: Number(cfg.esocial_ambiente || 2),
+    esocial_ambiente_rotulo: Number(cfg.esocial_ambiente) === 1 ? 'Produção' : 'Homologação',
+    esocial_mesmo_certificado: cfg.esocial_mesmo_certificado !== false,
+    emitente: { razao_social: emit.razao_social, cnpj: emit.cnpj, ie: emit.ie },
+    faltando,
+    mensagem: faltando.length
+      ? ('Falta configurar: ' + faltando.join(', ') + '. Sem o certificado A1 e a credencial gov.br não há transmissão real à SEFAZ — as notas ficam geradas com XML, aguardando transmissão.')
+      : 'Configuração completa. A transmissão real ainda depende da homologação na SEFAZ.'
+  });
 });
 app.get('/api/cte', (req, res) => {
   const u = req.usuario || {};
@@ -1897,7 +1962,7 @@ function tesourariaAbertaDaUnidade(unidade_id){
 // Normaliza um item de venda/comanda (o PDV manda product_id/qty;
 // o pedido do site manda produto_id/quantidade).
 function normItem(it){
-  return { produto_id: Number(it.produto_id||it.product_id||it.id||0), qty: Number(it.quantidade||it.qty||it.qtd||0), total: Number(it.total||0), nome: it.nome||it.produto_nome||'' };
+  return { produto_id: Number(it.produto_id||it.produtoId||it.product_id||it.id||0), qty: Number(it.quantidade||it.qty||it.qtd||0), total: Number(it.total||0), nome: it.nome||it.produto_nome||'' };
 }
 
 // Recebimento: dinheiro soma no caixa; Pix/cartão/transferência vai
@@ -2547,6 +2612,25 @@ app.delete('/api/funcionarios/:id', (req, res) => {
   }
   DB.funcionarios = DB.funcionarios.filter(f => f.id != req.params.id);
   saveDB();
+  // O DELETE não passa pelo middleware de exclusão (a rota não tem
+  // /excluir), então registra a auditoria aqui com o usuário da sessão.
+  try {
+    const u = req.usuario || {};
+    req._exclusao = { quem: u.matricula || '', nome: u.nome || '', autorizou: u.matricula || '', nomeAutorizou: u.nome || '' };
+    registrarExclusao(req, 'Funcionário excluído: ' + (alvo.nome || '') + ' (matrícula ' + (alvo.matricula || '') + ', id ' + alvo.id + ')');
+  } catch (e) { console.error('Falha ao auditar exclusao:', e.message); }
+  res.json({ sucesso: true, id: alvo.id });
+});
+// POST com senha + auditoria (middleware de exclusão): a frente usa esta
+// rota; o DELETE acima fica para compatibilidade.
+app.post('/api/funcionarios/excluir', (req, res) => {
+  const alvo = (DB.funcionarios || []).find(f => f.id == req.body.id);
+  if (!alvo) return res.status(404).json({ sucesso: false, erro: 'Funcionário não encontrado.' });
+  if (payloadDefineAdmin(alvo) && !ehAdminTotal(req.usuario)) {
+    return res.status(403).json({ sucesso: false, erro: 'Somente um administrador pode excluir funcionário administrador.' });
+  }
+  DB.funcionarios = DB.funcionarios.filter(f => f.id != req.body.id);
+  saveDB();
   res.json({ sucesso: true, id: alvo.id });
 });
 
@@ -2626,6 +2710,25 @@ app.delete('/api/cargos/:id', (req, res) => {
   const emUso = (DB.funcionarios || []).some(f => String(f.cargo || '').trim().toLowerCase() === String(cargo.nome || '').trim().toLowerCase());
   if (emUso) return res.json({ sucesso: false, erro: 'Este cargo está em uso por funcionários. Troque o cargo deles antes de excluir.' });
   DB.cargos = DB.cargos.filter(c => c.id != req.params.id);
+  saveDB();
+  // O DELETE não passa pelo middleware de exclusão (a rota não tem
+  // /excluir), então registra a auditoria aqui com o usuário da sessão.
+  try {
+    const u = req.usuario || {};
+    req._exclusao = { quem: u.matricula || '', nome: u.nome || '', autorizou: u.matricula || '', nomeAutorizou: u.nome || '' };
+    registrarExclusao(req, 'Cargo excluído: ' + (cargo.nome || '') + ' (id ' + cargo.id + ')');
+  } catch (e) { console.error('Falha ao auditar exclusao:', e.message); }
+  res.json({ sucesso: true, id: cargo.id });
+});
+// POST com senha + auditoria (middleware de exclusão): a frente usa esta
+// rota; o DELETE acima fica para compatibilidade.
+app.post('/api/cargos/excluir', (req, res) => {
+  DB.cargos = DB.cargos || [];
+  const cargo = DB.cargos.find(c => c.id == req.body.id);
+  if (!cargo) return res.status(404).json({ sucesso: false, erro: 'Cargo não encontrado.' });
+  const emUso = (DB.funcionarios || []).some(f => String(f.cargo || '').trim().toLowerCase() === String(cargo.nome || '').trim().toLowerCase());
+  if (emUso) return res.status(409).json({ sucesso: false, erro: 'Este cargo está em uso por funcionários. Troque o cargo deles antes de excluir.' });
+  DB.cargos = DB.cargos.filter(c => c.id != req.body.id);
   saveDB();
   res.json({ sucesso: true, id: cargo.id });
 });
@@ -2921,17 +3024,85 @@ app.get('/api/wms/movimentos', (req, res) => res.json({ movimentos: filtrarEstoq
 
 // ===== REMESSAS =====
 app.get('/api/remessas', (req, res) => res.json({ remessas: (DB.remessas || []).map(r => ({ ...r, origem_nome: ((DB.unidades || []).find(u => u.id === r.origem_unidade_id) || {}).nome, destino_nome: ((DB.unidades || []).find(u => u.id === r.destino_unidade_id) || {}).nome })) }));
+// ===== REMESSAS =====
+// Código sequencial por dia a partir do MAIOR sufixo já usado no dia
+// (não do tamanho da lista: excluir uma remessa não pode repetir código).
+function proximoCodigoRemessa(){
+  const hojeNum = hoje().replace(/-/g, '');
+  const prefixo = 'REM-' + hojeNum + '-';
+  let maior = 0;
+  for (const r of (DB.remessas || [])){
+    const c = String(r.codigo || '');
+    if (c.indexOf(prefixo) === 0){
+      const n = Number(c.slice(prefixo.length));
+      if (Number.isFinite(n) && n > maior) maior = n;
+    }
+  }
+  return prefixo + String(maior + 1).padStart(3, '0');
+}
+// Entrada de estoque na filial ao receber a remessa: soma a quantidade
+// na linha da unidade de destino (cria a linha se não existir) e
+// registra o movimento. A filial só vende o que tem no próprio estoque,
+// então a remessa é o jeito de o estoque chegar até ela.
+function entrarEstoqueRemessa(itens, unidadeId, motivo){
+  const u = Number(unidadeId);
+  for (const it of (itens || [])){
+    const n = normItem(it);
+    if (!n.produto_id || !(n.qty > 0)) continue;
+    const produto = (DB.produtos || []).find(p => String(p.id) === String(n.produto_id)) || {};
+    let est = (DB.estoque || []).find(e => e && String(e.produto_id) === String(n.produto_id) && Number(e.unidade_id) === u);
+    if (!est){
+      est = { id: nextId('estoque'), unidade_id: u, produto_id: n.produto_id, produto_nome: n.nome || produto.nome || '', sku: produto.sku || '', qty: 0, valor_unitario: Number(produto.preco_venda || produto.custo || 0) };
+      DB.estoque.push(est);
+    }
+    est.qty = Number(est.qty || 0) + n.qty;
+    registrarMovimento('ENTRADA', est, n.qty, motivo);
+  }
+}
 app.post('/api/remessas/criar', (req, res) => {
-  const codigo = 'REM-' + hoje().replace(/-/g, '') + '-' + String((DB.remessas || []).length + 1).padStart(3, '0');
-  DB.remessas.push({ id: nextId('remessas'), codigo, origem_unidade_id: 1, ...req.body, status: 'enviada', data_envio: agora(), responsavel_envio_id: req.body.funcionario_id || 1 });
+  const b = req.body || {};
+  const tipo = String(b.tipo || '').toLowerCase();
+  if (!['produtos', 'malote', 'valores', 'misto'].includes(tipo)) return res.status(400).json({ sucesso: false, erro: 'Tipo da remessa inválido — escolha produtos, malote, valores ou misto.' });
+  const destino = (DB.unidades || []).find(u => String(u.id) === String(b.destino_unidade_id));
+  if (!destino) return res.status(400).json({ sucesso: false, erro: 'Destino inválido — escolha a filial.' });
+  if (Number(destino.id) === 1) return res.status(400).json({ sucesso: false, erro: 'A remessa sai da matriz — o destino tem que ser uma filial.' });
+  const valorMalote = Math.max(0, Number(b.valor_malote ?? b.valor ?? 0) || 0);
+  if ((tipo === 'malote' || tipo === 'valores') && !(valorMalote > 0)) return res.status(400).json({ sucesso: false, erro: 'Informe o valor do malote (maior que zero).' });
+  const itens = Array.isArray(b.itens) ? b.itens.map(it => { const n = normItem(it); return { produto_id: n.produto_id, quantidade: n.qty, nome: n.nome || '' }; }) : [];
+  if ((tipo === 'produtos' || tipo === 'misto') && !itens.length) return res.status(400).json({ sucesso: false, erro: 'Informe ao menos um item (produto e quantidade).' });
+  for (const it of itens){
+    if (!it.produto_id || !(it.quantidade > 0)) return res.status(400).json({ sucesso: false, erro: 'Item inválido — todo item precisa de produto e quantidade maior que zero.' });
+    if (!(DB.produtos || []).some(p => String(p.id) === String(it.produto_id))) return res.status(400).json({ sucesso: false, erro: 'Produto ' + it.produto_id + ' não encontrado no cadastro.' });
+  }
+  const codigo = proximoCodigoRemessa();
+  // A remessa sai do estoque da MATRIZ na hora do envio: se não houver
+  // estoque suficiente, nada é criado (a remessa não nasce sem lastro).
+  if (itens.length){
+    const baixa = baixarEstoqueItens(itens, 1, 'remessa ' + codigo);
+    if (!baixa.ok) return res.status(409).json({ sucesso: false, erro: erroFaltaEstoque(baixa, 1) });
+  }
+  const u = req.usuario || {};
+  const rem = { id: nextId('remessas'), codigo, origem_unidade_id: 1, destino_unidade_id: Number(destino.id), tipo, itens, valor: valorMalote, valor_malote: valorMalote, observacao: String(b.observacao || '').slice(0, 500), status: 'enviada', data_envio: agora(), responsavel_envio_id: u.matricula || u.id || '', responsavel_envio_nome: u.nome || '', estoque_baixado: itens.length > 0, estoque_recebido: false };
+  DB.remessas.push(rem);
   saveDB();
   res.json({ sucesso: true, codigo });
 });
 app.post('/api/remessas/receber', (req, res) => {
-  const rem = (DB.remessas || []).find(r => r.codigo === req.body.codigo);
-  if (rem) { rem.status = 'recebida'; rem.data_recebimento = agora(); rem.assinatura_recebedor = req.body.assinatura_recebedor; rem.responsavel_recebimento_id = req.body.funcionario_id || 2; }
+  const codigo = String(req.body?.codigo || '').trim();
+  const rem = (DB.remessas || []).find(r => String(r.codigo) === codigo);
+  if (!rem) return res.status(404).json({ sucesso: false, erro: 'Remessa ' + (codigo || '(sem código)') + ' não encontrada.' });
+  if (String(rem.status) === 'recebida') return res.status(409).json({ sucesso: false, erro: 'Remessa ' + codigo + ' já foi recebida em ' + String(rem.data_recebimento || '').slice(0, 16).replace('T', ' ') + ' — o estoque já entrou na filial.' });
+  const assinatura = String(req.body?.assinatura_recebedor || '').trim();
+  if (!assinatura) return res.status(400).json({ sucesso: false, erro: 'Informe a assinatura de quem recebeu na filial.' });
+  // A conferência com assinatura entra o estoque na FILIAL de destino.
+  if (Array.isArray(rem.itens) && rem.itens.length) entrarEstoqueRemessa(rem.itens, rem.destino_unidade_id, 'remessa ' + codigo + ' recebida');
+  const u = req.usuario || {};
+  rem.status = 'recebida'; rem.data_recebimento = agora(); rem.assinatura_recebedor = assinatura;
+  rem.responsavel_recebimento_id = u.matricula || u.id || '';
+  rem.responsavel_recebimento_nome = u.nome || '';
+  rem.estoque_recebido = true;
   saveDB();
-  res.json({ sucesso: true });
+  res.json({ sucesso: true, codigo });
 });
 
 // ===== CONTAS =====
@@ -3027,19 +3198,125 @@ function calcularImposto(valorBruto, regime) {
   const aliq = aliquotas[regime] || 6;
   return { aliquota: aliq, valor_imposto: valorBruto * aliq / 100, base_calculo: valorBruto };
 }
+// ===== NF-e: CHAVE 44 DÍGITOS E XML 4.00 (geração; transmissão é passo futuro) =====
+function montarChaveNfe(cfg, numero, serie, cNF){
+  const aamm = String(new Date().toISOString().slice(2, 4)) + String(new Date().toISOString().slice(5, 7));
+  const cnpj = String(cfg.cnpj || '').replace(/\D/g, '').padStart(14, '0').slice(0, 14);
+  const cuf = String(cfg.cuf || '').padStart(2, '0').slice(0, 2);
+  const base = cuf + aamm + cnpj + '55' + String(serie).padStart(3, '0') + String(numero).padStart(9, '0') + '1' + String(cNF).padStart(8, '0');
+  return base + dvMod11(base);
+}
+function montarXmlNfe(nf, emit, dest, itens){
+  const num = Number(String(nf.numero || '').replace(/\D/g, '')) || 0;
+  const cNF = String(nf.chave_acesso || '').slice(35, 43) || '00000000';
+  const lista = Array.isArray(itens) && itens.length ? itens : [{ nome: 'VENDA', quantidade: 1, preco_unitario: Number(nf.valor_bruto || 0) }];
+  const L = [];
+  L.push('<?xml version="1.0" encoding="UTF-8"?>');
+  L.push('<NFe xmlns="http://www.portalfiscal.inf.br/nfe">');
+  L.push('  <infNFe versao="4.00" Id="NFe' + (nf.chave_acesso || '') + '">');
+  L.push('    <ide><cUF>' + xmlEscape(emit.cuf || '') + '</cUF><cNF>' + cNF + '</cNF><natOp>VENDA</natOp><mod>55</mod><serie>' + xmlEscape(String(nf.serie || '1')) + '</serie><nNF>' + num + '</nNF>');
+  L.push('      <dhEmi>' + xmlEscape(String(nf.data_emissao || agora())) + '</dhEmi><tpNF>1</tpNF><idDest>1</idDest><cMunFG>' + xmlEscape(emit.cMun || '') + '</cMunFG><tpImp>1</tpImp><tpEmis>1</tpEmis>');
+  L.push('      <cDV>' + String(nf.chave_acesso || '').slice(-1) + '</cDV><tpAmb>2</tpAmb><finNFe>1</finNFe><indFinal>1</indFinal><indPres>1</indPres><procEmi>0</procEmi><verProc>Assados 1.0</verProc></ide>');
+  L.push('    <emit><CNPJ>' + xmlEscape((emit.cnpj || '').replace(/\D/g, '')) + '</CNPJ><xNome>' + xmlEscape(emit.razao_social || '') + '</xNome><xFant>' + xmlEscape(emit.nome_fantasia || '') + '</xFant>');
+  L.push('      <enderEmit><xLgr>' + xmlEscape(emit.endereco || 'NAO INFORMADO') + '</xLgr><nro>S/N</nro><xBairro>CENTRO</xBairro><cMun>' + xmlEscape(emit.cMun || '') + '</cMun><xMun>' + xmlEscape(emit.cidade || '') + '</xMun><UF>' + xmlEscape(emit.uf || '') + '</UF><CEP>00000000</CEP></enderEmit>');
+  L.push('      <IE>' + xmlEscape(emit.ie || '') + '</IE><CRT>1</CRT></emit>');
+  L.push('    <dest><xNome>' + xmlEscape(dest.nome || 'CONSUMIDOR FINAL') + '</xNome>');
+  L.push('      <enderDest><xLgr>' + xmlEscape(dest.endereco || 'NAO INFORMADO') + '</xLgr><nro>S/N</nro><xBairro>CENTRO</xBairro><cMun>' + xmlEscape(emit.cMun || '') + '</cMun><xMun>' + xmlEscape(emit.cidade || '') + '</xMun><UF>' + xmlEscape(emit.uf || '') + '</UF><CEP>00000000</CEP></enderDest>');
+  L.push('      <indIEDest>9</indIEDest></dest>');
+  lista.forEach((it, i) => {
+    const qtd = Number(it.quantidade || it.qty || 1);
+    const unit = Number(it.preco_unitario || it.preco || it.total || 0);
+    const tot = Number(it.total || (qtd * unit));
+    L.push('    <det nItem="' + (i + 1) + '"><prod><cProd>' + xmlEscape(String(it.produto_id || it.id || (i + 1))) + '</cProd><cEAN>SEM GTIN</cEAN><xProd>' + xmlEscape(it.nome || it.produto_nome || 'ITEM') + '</xProd><NCM>00000000</NCM><CFOP>5102</CFOP><uCom>UN</uCom><qCom>' + qtd + '</qCom><vUnCom>' + unit.toFixed(2) + '</vUnCom><vProd>' + tot.toFixed(2) + '</vProd><cEANTrib>SEM GTIN</cEANTrib><uTrib>UN</uTrib><qTrib>' + qtd + '</qTrib><vUnTrib>' + unit.toFixed(2) + '</vUnTrib><indTot>1</indTot></prod>');
+    L.push('      <imposto><ICMS><ICMSSN102><orig>0</orig><CSOSN>102</CSOSN></ICMSSN102></ICMS><PIS><PISNT><CST>04</CST></PISNT></PIS><COFINS><COFINSNT><CST>04</CST></COFINSNT></COFINS></imposto></det>');
+  });
+  L.push('    <total><ICMSTot><vBC>0.00</vBC><vICMS>0.00</vICMS><vICMSDeson>0.00</vICMSDeson><vFCP>0.00</vFCP><vBCST>0.00</vBCST><vST>0.00</vST><vFCPST>0.00</vFCPST><vFCPSTRet>0.00</vFCPSTRet><vProd>' + Number(nf.valor_bruto || 0).toFixed(2) + '</vProd><vFrete>0.00</vFrete><vSeg>0.00</vSeg><vDesc>0.00</vDesc><vII>0.00</vII><vIPI>0.00</vIPI><vIPIDevol>0.00</vIPIDevol><vPIS>0.00</vPIS><vCOFINS>0.00</vCOFINS><vOutro>0.00</vOutro><vNF>' + Number(nf.valor_bruto || 0).toFixed(2) + '</vNF></ICMSTot></total>');
+  L.push('    <transp><modFrete>9</modFrete></transp>');
+  L.push('    <pag><detPag><indPag>0</indPag><tPag>01</tPag><vPag>' + Number(nf.valor_bruto || 0).toFixed(2) + '</vPag></detPag></pag>');
+  L.push('    <infAdic><infCpl>NF GERADA PELO ERP ASSADOS — AGUARDANDO TRANSMISSAO A SEFAZ. ' + xmlEscape(nf.mensagem_transmissao || '') + '</infCpl></infAdic>');
+  L.push('  </infNFe>');
+  L.push('</NFe>');
+  return L.join('\n');
+}
 app.post('/api/nf/emitir', (req, res) => {
-  const { pedido_id, nf_id } = req.body;
-  const pedido = (DB.pedidos_site || []).find(p => p.id == pedido_id) || { total: 0, cliente_nome: 'Cliente' };
-  const numero = 'NF-' + String((DB.notas_fiscais || []).length + 1).padStart(6, '0');
+  const { pedido_id, nf_id } = req.body || {};
+  const pedido = (DB.pedidos_site || []).find(p => p.id == pedido_id) || null;
   const regime = (DB.unidades || [])[0]?.regime_tributario || 'simples_nacional';
-  const imp = calcularImposto(Number(pedido.total || 100), regime);
-  const nf = { id: nextId('notas_fiscais'), numero, serie: '1', origem_tipo: pedido_id ? 'ifood' : 'venda', origem_id: pedido_id || nf_id, razao_social_destinatario: pedido.cliente_nome || 'Cliente', valor_bruto: pedido.total || 100, regime_tributario: regime, ...imp, status: 'autorizada', chave_acesso: 'CHV' + Date.now(), data_emissao: agora() };
-  DB.notas_fiscais.push(nf);
-  if (pedido_id) pedido.nf_emitida = true;
+  const emit = dadosEmitente();
+  const fiscal = configFiscal();
+  const valorBruto = Number((pedido && pedido.total) || 100);
+  const imp = calcularImposto(valorBruto, regime);
+  // Número sequencial a partir do MAIOR já usado (não do tamanho da lista).
+  const numeroSeq = (DB.notas_fiscais || []).reduce((m, n) => { const d = Number(String(n.numero || '').replace(/\D/g, '')); return Number.isFinite(d) && d > m ? d : m; }, 0) + 1;
+  let nf = nf_id ? (DB.notas_fiscais || []).find(n => String(n.id) === String(nf_id)) : null;
+  const numero = nf ? nf.numero : ('NF-' + String(numeroSeq).padStart(6, '0'));
+  const faltando = [];
+  if (!emit.cnpj) faltando.push('CNPJ da matriz');
+  if (!emit.ie) faltando.push('inscrição estadual');
+  if (!emit.razao_social) faltando.push('razão social da matriz');
+  if (!emit.uf || !emit.cMun) faltando.push('UF/código IBGE do município');
+  if (!fiscal.certificado_base64) faltando.push('certificado digital A1 (e-CNPJ)');
+  const cNF = String(Math.floor(Math.random() * 99999999)).padStart(8, '0');
+  const chave = emit.cnpj ? montarChaveNfe({ cnpj: emit.cnpj, cuf: emit.cuf }, numeroSeq, Number(fiscal.serie || 1), cNF) : null;
+  // A emissão aqui GERA a nota e o XML com os dados do emitente, mas NÃO
+  // transmite: sem certificado A1 não há transmissão real à SEFAZ. Por
+  // isso o status nunca é 'autorizada' nesta etapa.
+  const status = faltando.length ? 'pendente_config' : 'aguardando_transmissao';
+  const mensagem = faltando.length
+    ? ('Falta configurar: ' + faltando.join(', ') + '. A nota foi gerada com o XML, mas não pode ser transmitida.')
+    : 'Nota gerada com XML e pronta para transmitir. A transmissão real à SEFAZ depende do certificado A1 e da homologação.';
+  const dados = { numero, serie: String(fiscal.serie || 1), origem_tipo: pedido_id ? 'site' : 'venda', origem_id: pedido_id || nf_id || null, razao_social_destinatario: (pedido && pedido.cliente_nome) || 'Cliente', valor_bruto: valorBruto, regime_tributario: regime, ...imp, status, chave_acesso: chave, data_emissao: agora(), razao_social_emitente: emit.razao_social, cnpj_emitente: emit.cnpj, ie_emitente: emit.ie, endereco_emitente: emit.endereco, telefone_emitente: emit.telefone, email_emitente: emit.email, mensagem_transmissao: mensagem };
+  dados.xml_nfe = montarXmlNfe(dados, emit, { nome: dados.razao_social_destinatario, endereco: (pedido && pedido.endereco) || '' }, (pedido && pedido.itens) || null);
+  if (nf) Object.assign(nf, dados);
+  else { nf = { id: nextId('notas_fiscais'), ...dados }; DB.notas_fiscais.push(nf); }
+  if (pedido_id && pedido) pedido.nf_emitida = true;
   saveDB();
-  res.json({ sucesso: true, numero, ...nf });
+  res.json({ sucesso: true, numero, mensagem, ...nf });
 });
 app.get('/api/nf/danfe/:id', (req, res) => { const nf = (DB.notas_fiscais || []).find(n => n.id == req.params.id); res.json({ danfe: nf || null }); });
+app.get('/api/nf/:id/xml', (req, res) => {
+  const nf = (DB.notas_fiscais || []).find(n => String(n.id) === String(req.params.id));
+  if (!nf) return res.status(404).send('NF não encontrada.');
+  const xml = nf.xml_nfe || montarXmlNfe(nf, dadosEmitente(), { nome: nf.razao_social_destinatario || 'CONSUMIDOR FINAL' }, null);
+  res.type('application/xml').send(xml);
+});
+
+// ===== e-SOCIAL (eventos a partir da folha — rascunho, sem transmissão) =====
+// Gera os eventos como registro no sistema, marcando o que ainda não foi
+// transmitido. A transmissão real ao e-Social exige o certificado A1 e
+// o acesso gov.br configurados em Integrações fiscais.
+app.get('/api/esocial/eventos', (req, res) => {
+  const { competencia, tipo, status } = req.query || {};
+  let lista = (DB.esocial_eventos || []).slice();
+  if (competencia) lista = lista.filter(e => String(e.competencia) === String(competencia));
+  if (tipo) lista = lista.filter(e => String(e.tipo) === String(tipo));
+  if (status) lista = lista.filter(e => String(e.status) === String(status));
+  if (!podeVerTodasFiliais(req.usuario) && req.usuario && Number(req.usuario.unidade_id) > 0) lista = lista.filter(e => Number(e.unidade_id) === Number(req.usuario.unidade_id));
+  lista.sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)));
+  res.json({ eventos: lista.slice(0, 200) });
+});
+app.post('/api/esocial/eventos/gerar', (req, res) => {
+  const competencia = String(req.body?.competencia || '').trim();
+  if (!/^\d{4}-\d{2}$/.test(competencia)) return res.status(400).json({ sucesso: false, erro: 'Competência inválida — use o formato AAAA-MM.' });
+  DB.esocial_eventos = DB.esocial_eventos || [];
+  const criados = [];
+  // S-1200 remuneração: uma por linha da folha da competência.
+  for (const row of (DB.folha_pagamento || []).filter(r => String(r.competencia) === competencia)){
+    const f = (DB.funcionarios || []).find(x => String(x.id) === String(row.funcionario_id));
+    if (!f) continue;
+    if (DB.esocial_eventos.some(e => e.tipo === 'S-1200' && String(e.funcionario_id) === String(f.id) && String(e.competencia) === competencia)) continue;
+    criados.push({ id: nextId('esocial_eventos'), tipo: 'S-1200', funcionario_id: String(f.id), funcionario_nome: f.nome || '', matricula: f.matricula || '', competencia, unidade_id: row.unidade_id || f.unidade_id || null, dados: { cpf: f.cpf || '', salario_base: row.salario_base, total_proventos: row.total_proventos, inss: row.inss, irrf: row.irrf, fgts: row.fgts, liquido_receber: row.liquido_receber }, status: 'rascunho', transmitido: false, transmitido_em: null, criado_em: agora() });
+  }
+  // S-2200 admissão: funcionários admitidos no mês da competência.
+  for (const f of (DB.funcionarios || []).filter(x => String(x.status || '').toUpperCase() !== 'INATIVO' && String(x.data_admissao || '').slice(0, 7) === competencia)){
+    if (DB.esocial_eventos.some(e => e.tipo === 'S-2200' && String(e.funcionario_id) === String(f.id) && String(e.competencia) === competencia)) continue;
+    const folha = (DB.folha_pagamento || []).find(r => String(r.funcionario_id) === String(f.id) && String(r.competencia) === competencia);
+    criados.push({ id: nextId('esocial_eventos'), tipo: 'S-2200', funcionario_id: String(f.id), funcionario_nome: f.nome || '', matricula: f.matricula || '', competencia, unidade_id: f.unidade_id || null, dados: { cpf: f.cpf || '', pis: f.pis || '', data_admissao: f.data_admissao || '', cargo: f.cargo || '', salario_base: folha ? folha.salario_base : (Number(f.salario ?? f.salario_base) || 0) }, status: 'rascunho', transmitido: false, transmitido_em: null, criado_em: agora() });
+  }
+  DB.esocial_eventos.push(...criados);
+  saveDB();
+  res.json({ sucesso: true, criados: criados.length, mensagem: criados.length ? (criados.length + ' evento(s) e-Social gerado(s) como rascunho — ainda não transmitidos.') : 'Nenhum evento novo: a folha desta competência não tem linhas novas nem admissões no mês.' });
+});
 
 // ===== AUTORIZAÇÕES =====
 app.get('/api/autorizacoes', (req, res) => res.json({ autorizacoes: (DB.autorizacoes || []).map(a => ({ ...a, solicitante_nome: ((DB.funcionarios || []).find(f => f.id === a.solicitante_id) || {}).nome })) }));
@@ -4914,6 +5191,11 @@ function salvarConfigSistema(chave, valor) {
   if (!row) { row = { chave, valor, atualizado_em: agora() }; DB.configuracoes_sistema.push(row); }
   else { row.valor = valor; row.atualizado_em = agora(); }
 }
+// Dados da matriz/empresa (Configurações do ADM): começam vazios, o dono
+// preenche. Usados como emitente da NF-e/CT-e (dadosEmitente).
+function empresaMatriz(){
+  try { return JSON.parse(configSistema('empresa_matriz') || '{}') || {}; } catch (e) { return {}; }
+}
 app.get('/api/admin/configuracoes', (req, res) => {
   if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador acessa as Configurações.' });
   const admin = (DB.funcionarios || []).find(f => String(f.id) === String(req.usuario.id));
@@ -4922,7 +5204,7 @@ app.get('/api/admin/configuracoes', (req, res) => {
   const avisoConfig = (STATUS_BANCO.tabelas_com_erro || []).includes('configuracoes_sistema')
     ? 'A tabela configuracoes_sistema não foi encontrada no Supabase — rode a migração sql/15-folha-pagamento.sql (ela também cria essa tabela). Sem ela, o acesso remoto configurado não fica salvo após reiniciar.'
     : null;
-  res.json({ sucesso: true, admin: adminSemSenha(admin), acesso_remoto_url: configSistema('acesso_remoto_url'), aviso_config: avisoConfig });
+  res.json({ sucesso: true, admin: adminSemSenha(admin), acesso_remoto_url: configSistema('acesso_remoto_url'), empresa_matriz: empresaMatriz(), aviso_config: avisoConfig });
 });
 app.post('/api/admin/configuracoes', async (req, res) => {
   if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador altera as Configurações.' });
@@ -4980,8 +5262,33 @@ app.post('/api/admin/configuracoes', async (req, res) => {
     }
     salvarConfigSistema('acesso_remoto_url', urlRemoto);
   }
+  // Dados da matriz/empresa: validados e gravados com upsert aguardado
+  // no Supabase (mesmo padrão do acesso remoto — sem sucesso falso).
+  if (b.empresa_matriz !== undefined && b.empresa_matriz !== null) {
+    const m = b.empresa_matriz || {};
+    const empresa = {
+      razao_social: String(m.razao_social || '').trim().slice(0, 200),
+      nome_fantasia: String(m.nome_fantasia || '').trim().slice(0, 200),
+      cnpj: String(m.cnpj || '').replace(/\D/g, '').slice(0, 14),
+      ie: String(m.ie || '').trim().slice(0, 20),
+      endereco: String(m.endereco || '').trim().slice(0, 300),
+      telefone: String(m.telefone || '').trim().slice(0, 30),
+      email: String(m.email || '').trim().slice(0, 120)
+    };
+    if (empresa.cnpj && empresa.cnpj.length !== 14) return res.status(400).json({ sucesso: false, erro: 'CNPJ inválido — precisa ter 14 dígitos.' });
+    if (empresa.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(empresa.email)) return res.status(400).json({ sucesso: false, erro: 'E-mail da empresa inválido.' });
+    if (USAR_SUPABASE) {
+      try {
+        const { error: erroEmp } = await supabase.from('configuracoes_sistema').upsert({ chave: 'empresa_matriz', valor: JSON.stringify(empresa), atualizado_em: agora() }, { onConflict: 'chave' });
+        if (erroEmp) throw erroEmp;
+      } catch (e) {
+        return res.status(500).json({ sucesso: false, erro: 'Não foi possível salvar os dados da matriz no Supabase: ' + (e.message || e) + ' — rode a migração sql/15-folha-pagamento.sql.' });
+      }
+    }
+    salvarConfigSistema('empresa_matriz', JSON.stringify(empresa));
+  }
   saveDB();
-  res.json({ sucesso: true, admin: adminSemSenha(admin), acesso_remoto_url: configSistema('acesso_remoto_url') });
+  res.json({ sucesso: true, admin: adminSemSenha(admin), acesso_remoto_url: configSistema('acesso_remoto_url'), empresa_matriz: empresaMatriz() });
 });
 app.post('/api/admin/alterar-senha', async (req, res) => {
   if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador altera a senha do ADM.' });
