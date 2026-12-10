@@ -10680,6 +10680,32 @@ function meetingsVisiveis(){
    com o servidor desligado/fora do ar, cai no modo local (só neste
    navegador) e avisa, em vez de fingir que foi enviado. */
 function dataBRDe(iso){ try{ var d=new Date(iso); return isNaN(d)?String(iso||''):d.toLocaleString('pt-BR'); }catch(e){ return String(iso||''); } }
+/* v12 (2026-12-10): recado para quem está offline. A mensagem fica no
+   servidor e aparece quando o outro entra; o "visto" fica guardado
+   neste navegador, então mensagem que chega depois da última leitura
+   apita com "Recado de ...". Na primeira sincronização de um navegador
+   novo, tudo é marcado como visto sem apitar (senão apitaria o
+   histórico inteiro). */
+var DM_VISTO_KEY = 'assados_dm_visto_v1';
+function lerDmVistos(){ try{ return JSON.parse(localStorage.getItem(DM_VISTO_KEY)||'{}')||{}; }catch(e){ return {}; } }
+function salvarDmVistos(v){ try{ localStorage.setItem(DM_VISTO_KEY, JSON.stringify(v)); }catch(e){} }
+function marcarDmLida(chave){
+  var v = lerDmVistos(); var max = Number(v[chave]||0);
+  (state.dms[chave]||[]).forEach(function(x){ max = Math.max(max, Number(x.id)||0); });
+  v[chave] = max; salvarDmVistos(v);
+}
+function avisarRecadosNovos(dms, eu){
+  var v = lerDmVistos(); var mudou = false; var avisos = [];
+  Object.keys(dms||{}).forEach(function(k){
+    var lista = dms[k]||[]; if(!lista.length) return;
+    var max = 0; lista.forEach(function(x){ max = Math.max(max, Number(x.id)||0); });
+    if(v[k] === undefined){ v[k] = max; mudou = true; return; }
+    lista.forEach(function(x){ if(Number(x.id) > Number(v[k]) && x.autor !== eu) avisos.push(x); });
+    if(max > Number(v[k])){ v[k] = max; mudou = true; }
+  });
+  if(mudou) salvarDmVistos(v);
+  avisos.slice(0, 3).forEach(function(x){ toast('Recado de ' + x.autor + ': ' + String(x.texto||'').slice(0, 80)); });
+}
 async function carregarMeetingServidor(){
   try{
     if(typeof servidorLigado==='function' && !servidorLigado()) return false;
@@ -10692,6 +10718,7 @@ async function carregarMeetingServidor(){
     var dms = {};
     (r.dms||[]).forEach(function(x){ var k = chaveDM(x.de, x.para); (dms[k] = dms[k] || []).push({id:Number(x.id), autor:x.de, texto:x.texto, data:dataBRDe(x.data)}); });
     state.dms = dms;
+    try{ avisarRecadosNovos(dms, usuarioLocal().nome); }catch(e){}
     seq.meet = Math.max(seq.meet||0, state.meetings.reduce(function(a,m){ return Math.max(a, Number(m.id)||0); }, 0));
     var maxMsg = 0;
     Object.keys(msgs).forEach(function(k){ msgs[k].forEach(function(x){ maxMsg = Math.max(maxMsg, Number(x.id)||0); }); });
@@ -10804,9 +10831,11 @@ function atualizarMeetingLeve(){
     dm.innerHTML = vis.map(function(p){
       var k = chaveDM(u.nome, p.usuario);
       var n = (state.dms[k]||[]).length;
-      return '<div style="display:flex;align-items:center;gap:8px;padding:8px;border-radius:8px;cursor:pointer" data-dmuser="'+esc(p.usuario)+'"><span class="presence-dot '+(p.online?'on':'off')+'"></span><b style="font-size:13px">'+esc(p.usuario)+'</b><span class="muted" style="font-size:12px">'+(p.online?'online':'offline')+(n?' · '+n+' msg':'')+'</span></div>';
+      var vistos = lerDmVistos();
+      var novas = (state.dms[k]||[]).filter(function(x){ return x.autor !== u.nome && Number(x.id) > Number(vistos[k]||0); }).length;
+      return '<div style="display:flex;align-items:center;gap:8px;padding:8px;border-radius:8px;cursor:pointer" data-dmuser="'+esc(p.usuario)+'"><span class="presence-dot '+(p.online?'on':'off')+'"></span><b style="font-size:13px">'+esc(p.usuario)+'</b><span class="muted" style="font-size:12px">'+(p.online?'online':'offline')+(n?' · '+n+' msg':'')+(novas?' · '+novas+' nova(s)':'')+'</span></div>';
     }).join('') || '<p class="muted">Ninguém para conversar por aqui.</p>';
-    dm.querySelectorAll('[data-dmuser]').forEach(function(b){ b.addEventListener('click', function(){ state._dmSel = b.dataset.dmuser; atualizarMeetingLeve(); }); });
+    dm.querySelectorAll('[data-dmuser]').forEach(function(b){ b.addEventListener('click', function(){ state._dmSel = b.dataset.dmuser; try{ marcarDmLida(chaveDM(u.nome, state._dmSel)); }catch(e){} atualizarMeetingLeve(); }); });
   }
   var darea = $('dmChatArea');
   if(darea){
@@ -10846,13 +10875,13 @@ function presencaTela(view){
   }catch(e){}
 }
 function usuariosVisiveisPresenca(){
-  var u = usuarioLocal();
+  /* v12 (2026-12-10): o Meeting mostra TODOS os usuários, mesmo offline,
+     como era antigamente. Antes só apareciam os participantes das
+     reuniões do usuário — quem não tinha reunião com ninguém não via
+     ninguém no dock nem na lista de mensagens diretas, e não conseguia
+     mandar recado para quem estava offline. */
   registrarPresencaAtual();
-  if(ehGerencial(u)) return state.presenca.slice();
-  var meus = state.meetings.filter(function(m){ return (m.participantes||[]).indexOf(u.nome)>=0 || m.criador===u.nome; });
-  var nomes = {};
-  meus.forEach(function(m){ (m.participantes||[]).forEach(function(n){ nomes[n]=1; }); });
-  return state.presenca.filter(function(p){ return p.usuario===u.nome || nomes[p.usuario]; });
+  return state.presenca.slice();
 }
 function injetarCSSMeeting(){
   if(document.getElementById('cssMeetingV6')) return;
@@ -10995,6 +11024,7 @@ function renderDockLista(){
     if(chat) chat.style.display = '';
     var t = document.getElementById('dockChatTitle');
     if(t) t.textContent = 'Conversa com ' + state._dockDm;
+    try{ marcarDmLida(chaveDM(u.nome, state._dockDm)); }catch(e){}
     renderDockMsgs();
   }); });
   renderDockMsgs();
@@ -11019,9 +11049,17 @@ async function sincronizarPresencaServidor(){
     await apiPOST('/api/presenca', {usuario:u.nome, matricula:u.matricula, tela:(typeof window!=='undefined' && window.currentView)||'dashboard'});
     var j = await apiGET('/api/presenca');
     if(!j || !Array.isArray(j.usuarios)) return;
+    var onlineMat = {};
     j.usuarios.forEach(function(su){
+      onlineMat[String(su.matricula||su.usuario)] = true;
       var p = state.presenca.find(function(x){ return x.matricula===String(su.matricula||su.usuario); });
       if(p){ p.online = !!su.online; p.tela = su.tela||p.tela; p.entrada = su.entrada||p.entrada; p.ultimoSinal = new Date().toISOString(); }
+    });
+    /* Quem não está na lista de online do servidor está offline — antes
+       o sinal ficava preso em "online" para sempre. O usuário continua
+       aparecendo na lista (offline), só muda o bolinha. */
+    state.presenca.forEach(function(p){
+      if(p.usuario !== u.nome && !onlineMat[String(p.matricula||p.usuario)]) p.online = false;
     });
     renderDockLista();
   }catch(e){}
