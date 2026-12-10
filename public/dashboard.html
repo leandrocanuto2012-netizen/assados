@@ -427,7 +427,12 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
     <div class="top-icon" onclick="toggleSidebar()"><i data-lucide="menu"></i></div>
     <div class="logo"><img class="brand-logo" src="/icons/nobre_premium_moderno.png" alt="" aria-hidden="true"><span>ERP</span></div>
     <div class="spacer"></div>
+    <!-- v12 (2026-12-10): botão "Painel" — volta ao painel inicial do
+         usuário (atalhos dele; para o ADM, o dashboard do ERP). Fica no
+         topo para todo mundo, não só no menu. -->
+    <button class="btn btn-secondary btn-sm" onclick="showView('dashboard')" title="Meu painel inicial" style="white-space:nowrap"><i data-lucide="layout-grid"></i> Painel</button>
     <nav id="pdvUserNav" aria-label="Navegação do PDV">
+      <button class="btn btn-secondary btn-sm" onclick="showView('dashboard')"><i data-lucide="layout-grid"></i> Painel</button>
       <button class="btn btn-secondary btn-sm" onclick="showView('pdv-usuario')"><i data-lucide="layout-dashboard"></i> Início</button>
       <button class="btn btn-secondary btn-sm" onclick="showView('caixa')"><i data-lucide="cash-register"></i> PDV</button>
       <button class="btn btn-secondary btn-sm" onclick="showView('ponto-usuario')"><i data-lucide="clock"></i> Ponto</button>
@@ -445,7 +450,8 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
     <div class="menu-group" data-group="dash">
       <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="home"></i> Dashboard <i data-lucide="chevron-down" class="chev"></i></div>
       <div class="menu-items">
-        <div class="menu-item active" data-view="dashboard" onclick="showView('dashboard')"><i data-lucide="activity"></i> Visão Geral</div>
+        <div class="menu-item active" data-view="dashboard" onclick="showView('dashboard')"><i data-lucide="layout-grid"></i> Painel</div>
+        <div class="menu-item" data-view="dashboard" onclick="showView('dashboard')"><i data-lucide="activity"></i> Visão Geral</div>
       </div>
     </div>
 
