@@ -5232,7 +5232,7 @@ async function renderPonto(){
       <button class="btn btn-secondary" onclick="abonoGancho()"><i data-lucide="clock"></i> Abono / Gancho (ADM)</button>
     </div>
     <div id="alertasPonto"></div>
-    <div class="card" style="margin-top:14px"><div class="card-title"><i data-lucide="qr-code"></i> Bater ponto pelo QR do crachá</div><p class="card-sub">Leia o QR do crachá do funcionário (ou cole o conteúdo do QR / digite a matrícula) para registrar a entrada ou a saída. A primeira leitura do dia registra a entrada; a segunda, a saída.</p><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><input id="pontoQrInput" data-sem-mascara placeholder="Conteúdo do QR do crachá ou matrícula" style="flex:2;min-width:200px"><button class="btn btn-primary" onclick="baterPontoQRForm()"><i data-lucide="clock"></i> Registrar ponto por QR</button></div><div id="pontoQrMsg" style="margin-top:10px"></div><div id="pontoQrLista" style="margin-top:10px"></div></div>
+    <div class="card" style="margin-top:14px"><div class="card-title"><i data-lucide="qr-code"></i> Bater ponto pelo QR do crachá</div><p class="card-sub">Leia o QR do crachá do funcionário (ou cole o conteúdo do QR / digite a matrícula). As leituras do dia seguem a ordem: entrada, saída para intervalo, retorno do intervalo e saída.</p><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><input id="pontoQrInput" data-sem-mascara placeholder="Conteúdo do QR do crachá ou matrícula" style="flex:2;min-width:200px"><button class="btn btn-primary" onclick="baterPontoQRForm()"><i data-lucide="clock"></i> Registrar ponto por QR</button></div><div id="pontoQrMsg" style="margin-top:10px"></div><div id="pontoQrLista" style="margin-top:10px"></div></div>
     <div class="card" id="pontoTable"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
   lucide.createIcons();
   // Alertas de ponto incompleto
@@ -5244,7 +5244,7 @@ async function renderPonto(){
   const r = await apiGET('/api/rh/ponto');
   document.getElementById('pontoTable').innerHTML = tabelaSimples(r.ponto, [
     {chave:'funcionario_nome',titulo:'Funcionário'}, {chave:'data_registro',titulo:'Data',render:d=>new Date(d.data_registro+'T12:00:00').toLocaleDateString('pt-BR')},
-    {chave:'entrada',titulo:'Entrada'}, {chave:'saida',titulo:'Saída'},
+    {chave:'entrada',titulo:'Entrada'}, {chave:'saida_almoco',titulo:'Intervalo'}, {chave:'retorno_almoco',titulo:'Retorno'}, {chave:'saida',titulo:'Saída'},
     {chave:'horas_trabalhadas',titulo:'Horas'}, {chave:'horas_extras',titulo:'Extras'},
     {chave:'saldo_horas',titulo:'Saldo',render:d=>`<span class="badge ${d.saldo_horas>=0?'ok':'danger'}">${d.saldo_horas||0}h</span>`},
     {chave:'situacao',titulo:'Situação',render:d=>`<span class="badge ${d.situacao==='completo'?'ok':'warn'}">${d.situacao||'-'}</span>`},
@@ -5256,14 +5256,14 @@ async function renderPonto(){
     var box = document.getElementById('pontoQrLista');
     if(box){
       var regs = (window.__assadosLocal.state.pontoRegistros||[]).slice().reverse().slice(0,20);
-      box.innerHTML = regs.length ? '<div class="card-title">Ponto por QR — hoje e recentes</div><div style="overflow-x:auto;margin-top:8px"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="text-align:left;color:var(--muted)"><th style="padding:6px">Funcionário</th><th style="padding:6px">Data</th><th style="padding:6px">Entrada</th><th style="padding:6px">Saída</th></tr></thead><tbody>'+regs.map(function(x){ return '<tr style="border-bottom:1px solid var(--border)"><td style="padding:6px">'+x.nome+'</td><td style="padding:6px">'+new Date(x.data+'T12:00:00').toLocaleDateString('pt-BR')+'</td><td style="padding:6px">'+(x.entrada||'—')+'</td><td style="padding:6px">'+(x.saida||'—')+'</td></tr>'; }).join('')+'</tbody></table></div>' : '<p class="card-sub">Nenhum ponto registrado por QR ainda.</p>';
+      box.innerHTML = regs.length ? '<div class="card-title">Ponto por QR — hoje e recentes</div><div style="overflow-x:auto;margin-top:8px"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="text-align:left;color:var(--muted)"><th style="padding:6px">Funcionário</th><th style="padding:6px">Data</th><th style="padding:6px">Entrada</th><th style="padding:6px">Intervalo</th><th style="padding:6px">Retorno</th><th style="padding:6px">Saída</th></tr></thead><tbody>'+regs.map(function(x){ return '<tr style="border-bottom:1px solid var(--border)"><td style="padding:6px">'+x.nome+'</td><td style="padding:6px">'+new Date(x.data+'T12:00:00').toLocaleDateString('pt-BR')+'</td><td style="padding:6px">'+(x.entrada||'—')+'</td><td style="padding:6px">'+(x.saida_almoco||'—')+'</td><td style="padding:6px">'+(x.retorno_almoco||'—')+'</td><td style="padding:6px">'+(x.saida||'—')+'</td></tr>'; }).join('')+'</tbody></table></div>' : '<p class="card-sub">Nenhum ponto registrado por QR ainda.</p>';
     }
   }catch(e){}
 }
 /* v11: bater ponto lendo o QR do crachá (tela Ponto Eletrônico) — registra
    no SERVIDOR (antes só gravava no banco local do navegador e o QR
-   "não reconhecido" não dizia por quê). 1ª leitura do dia = entrada,
-   2ª leitura = saída. */
+   "não reconhecido" não dizia por quê). Leituras do dia, em ordem:
+   entrada, saída p/ intervalo, retorno do intervalo e saída. */
 async function baterPontoQRForm(){
   var inp = document.getElementById('pontoQrInput');
   var txt = (inp && inp.value || '').trim();
@@ -5285,7 +5285,12 @@ async function baterPontoQRForm(){
     if(regHoje && regHoje.entrada && regHoje.saida){ if(msg) msg.innerHTML = '<div class="alert-item">Ponto de hoje já completo ('+regHoje.entrada+' – '+regHoje.saida+').</div>'; return; }
     const corpo = {funcionario_matricula: f.matricula, data: dataLocal};
     let acao = '';
+    /* v12 (2026-12-10): o QR era só entrada → saída — a 2ª leitura do dia
+       fechava a jornada e o intervalo não existia. Agora o ciclo é
+       entrada → saída p/ intervalo → retorno do intervalo → saída. */
     if(!regHoje || !regHoje.entrada){ corpo.entrada = hora; acao = 'entrada'; }
+    else if(!regHoje.saida_almoco){ corpo.saida_almoco = hora; acao = 'saída para intervalo'; }
+    else if(!regHoje.retorno_almoco){ corpo.retorno_almoco = hora; acao = 'retorno do intervalo'; }
     else { corpo.saida = hora; acao = 'saída'; }
     const r = await apiPOST('/api/rh/ponto/registrar', {...userPayload(), ...corpo});
     if(!r.sucesso){ if(msg) msg.innerHTML = '<div class="alert-item critico">'+(r.erro||'Erro ao registrar o ponto.')+'</div>'; toast(r.erro||'Erro ao registrar o ponto.','error'); return; }
@@ -10213,13 +10218,17 @@ function baterPontoQR(texto){
   var hora = new Date().toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'});
   var regs = (state.pontoRegistros||[]).filter(function(x){ return x.funcId===f.id && x.data===hoje; });
   var aberto = regs.find(function(x){ return !x.saida; });
-  var reg;
-  if(aberto){ aberto.saida = hora; reg = aberto; }
-  else { reg = {id:++seq.ponto, funcId:f.id, nome:f.nome, matricula:matriculaDe(f), data:hoje, entrada:hora, saida:''}; state.pontoRegistros.push(reg); }
+  var reg, acao;
+  /* v12 (2026-12-10): o QR era só entrada → saída — o intervalo não
+     existia. Agora o ciclo é entrada → saída p/ intervalo → retorno
+     do intervalo → saída. */
+  if(!aberto){ reg = {id:++seq.ponto, funcId:f.id, nome:f.nome, matricula:matriculaDe(f), data:hoje, entrada:hora, saida_almoco:'', retorno_almoco:'', saida:''}; state.pontoRegistros.push(reg); acao = 'entrada'; }
+  else if(!aberto.saida_almoco){ aberto.saida_almoco = hora; reg = aberto; acao = 'saída para intervalo'; }
+  else if(!aberto.retorno_almoco){ aberto.retorno_almoco = hora; reg = aberto; acao = 'retorno do intervalo'; }
+  else { aberto.saida = hora; reg = aberto; acao = 'saída'; }
   persistirLocal();
-  var acao = aberto ? 'saída' : 'entrada';
   registrarAuditoria('ponto por QR', 'Ponto Eletrônico', f.nome, 'Ponto por QR do crachá — '+acao+' às '+hora+' ('+hoje+')');
-  if(srvLigado()){ try{ apiPOST('/api/rh/ponto/registrar', {funcionario_matricula:matriculaDe(f), data:hoje, entrada:reg.entrada, saida:reg.saida||''}).catch(function(){}); }catch(e){} }
+  if(srvLigado()){ try{ apiPOST('/api/rh/ponto/registrar', {funcionario_matricula:matriculaDe(f), data:hoje, entrada:reg.entrada, saida_almoco:reg.saida_almoco||'', retorno_almoco:reg.retorno_almoco||'', saida:reg.saida||''}).catch(function(){}); }catch(e){} }
   toast('Ponto de '+f.nome+' — '+acao+' registrada às '+hora+'.');
   return {ok:true, acao:acao, funcionario:f, hora:hora, registro:reg};
 }

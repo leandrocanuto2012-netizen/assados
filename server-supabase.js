@@ -3447,12 +3447,15 @@ app.post('/api/rh/ponto/registrar', (req, res) => {
   const data = req.body.data || hoje();
   let reg = (DB.ponto || []).find(p => Number(p.funcionario_id) === Number(func.id) && p.data_registro === data);
   if (!reg) { reg = { id: nextId('ponto'), funcionario_id: func.id, data_registro: data, created_at: agora() }; DB.ponto.push(reg); }
-  // Só sobrescreve os campos enviados: o QR manda só a entrada (1ª
-  // leitura) ou só a saída (2ª leitura) e não pode apagar a outra.
-  const entrada = req.body.entrada !== undefined ? req.body.entrada : reg.entrada;
-  const saida = req.body.saida !== undefined ? req.body.saida : reg.saida;
-  const saida_almoco = req.body.saida_almoco !== undefined ? req.body.saida_almoco : reg.saida_almoco;
-  const retorno_almoco = req.body.retorno_almoco !== undefined ? req.body.retorno_almoco : reg.retorno_almoco;
+  // Só sobrescreve os campos enviados com valor: o QR manda só a entrada
+  // (1ª leitura) ou só a saída (2ª leitura) e não pode apagar a outra; o
+  // formulário manual manda "" nos campos de intervalo não preenchidos e
+  // "" não pode apagar um intervalo já registrado (2026-12-10).
+  const campo = (v, atual) => (v !== undefined && String(v).trim() !== '') ? v : atual;
+  const entrada = campo(req.body.entrada, reg.entrada);
+  const saida = campo(req.body.saida, reg.saida);
+  const saida_almoco = campo(req.body.saida_almoco, reg.saida_almoco);
+  const retorno_almoco = campo(req.body.retorno_almoco, reg.retorno_almoco);
   let horas = 0, extras = 0, saldo = 0, situacao = 'completo';
   if (entrada && saida) {
     const e = new Date('1970-01-01T' + entrada); const s = new Date('1970-01-01T' + saida);
