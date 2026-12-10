@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!-- ============================================================================
-  Assados Nobre ERP — VERSÃO FINAL MESCLADA v11 (2026-12-04)
+  LcA-ERP — VERSÃO FINAL MESCLADA v11 (2026-12-04)
   NOVO NA v11 (em relação à v10) — autorização/senha abre SEMPRE antes de gravar;
   campo nome sempre visível (aba Funcionários & ponto com botão de acesso e Editar);
   crachá com foto e QR (ponto por QR e validação por QR); auditoria mostra o NOME
@@ -126,7 +126,7 @@
   ligados por padrão). Login continua fora (login.html). Nada de meios de
   pagamento de terceiros — só Assados.
   ============================================================================ -->
-<!-- Assados Nobre ERP - ARQUIVO MESCLADO
+<!-- LcA-ERP - ARQUIVO MESCLADO
   Base: dashboard__1__0_j79v.html (versao mais nova, 5414 linhas)
   Incorporado de: assados-nobre-erp-v20.html (V20)
     - Login REMOVIDO a pedido: fica separado em /login.html; #app inicia visivel
@@ -136,7 +136,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Assados Nobre ERP - Gestão Completa</title>
+<title>LcA-ERP - Gestão Completa</title>
 <link rel="icon" type="image/png" href="/icons/nobre_premium_moderno.png">
 <link href="https://fonts.googleapis.com/css2?family=Quicksand:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
@@ -2373,7 +2373,7 @@ function abrirJanelaImpressao(titulo, corpoHtml, largura, formato='termico'){
     ? '@page{size:A4;margin:14mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;font-size:11px;color:#1f2937;margin:0}.relatorio{max-width:182mm;margin:0 auto}.relatorio-cabecalho{border-bottom:3px solid #0b315d;padding-bottom:12px;margin-bottom:18px}.relatorio-marca{font-size:12px;font-weight:700;letter-spacing:1px;color:#a8790b}.relatorio-cabecalho h1{font-size:22px;margin:8px 0 4px;color:#0b315d}.relatorio-meta{color:#64748b;font-size:10px;margin:0}.relatorio-footer{border-top:1px solid #d5dbe3;margin-top:18px;padding-top:8px;text-align:center;color:#64748b;font-size:9px}h2{font-size:15px;margin:12px 0 8px}table{width:100%;border-collapse:collapse;margin:10px 0;font-size:10px}thead{display:table-header-group}th{background:#edf2f7;color:#23364d;text-align:left;font-weight:700}td,th{padding:7px 8px;border-bottom:1px solid #dce2e9}tbody tr:nth-child(even){background:#f8fafc}tr{break-inside:avoid}td.r,th.r{text-align:right}.c{text-align:center}.l{border-top:1px solid #d5dbe3;margin:10px 0}.resumo-relatorio{display:flex;gap:18px;flex-wrap:wrap;margin:12px 0}.resumo-relatorio b{color:#0b315d}.no-print{margin:18px 0;text-align:center}@media print{.no-print{display:none!important}.relatorio{max-width:none}}'
     : '@page{size:80mm auto;margin:3mm}body{font-family:"Courier New",monospace;font-size:12px;width:74mm;margin:0 auto;color:#000}h2{text-align:center;margin:4px 0}.c{text-align:center}.l{border-top:1px dashed #000;margin:6px 0}table{width:100%;border-collapse:collapse}td,th{padding:2px 0;text-align:left}td.r,th.r{text-align:right}.no-print{text-align:center;margin-top:12px}@media print{.no-print{display:none!important}}';
   const cabecalho=relatorio?`<header class="relatorio-cabecalho"><div class="relatorio-marca">ASSADOS NOBRE · ERP</div><h1>${escaparHtmlIntegracao(titulo)}</h1><p class="relatorio-meta">Emitido em ${new Date().toLocaleString('pt-BR')}</p></header>`:'';
-  const rodape=relatorio?'<footer class="relatorio-footer">Documento gerado pelo Assados Nobre ERP</footer>':'';
+  const rodape=relatorio?'<footer class="relatorio-footer">Documento gerado pelo LcA-ERP</footer>':'';
   w.document.write('<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+escaparHtmlIntegracao(titulo)+'</title><style>'+estilos+'</style></head><body class="'+(relatorio?'relatorio':'termico')+'">'+(relatorio?'<div class="relatorio">':'')+cabecalho+corpoHtml+rodape+(relatorio?'</div>':'')+
     '<p class="no-print"><button onclick="window.print()">Imprimir</button></p></body></html>');
   w.document.close(); w.focus(); setTimeout(()=>w.print(), 400);
@@ -5600,7 +5600,7 @@ async function renderBotConfig(){
       <div id="botStatusEnvio" style="margin-top:10px"><span class="card-sub">Verificando conexão com o WhatsApp...</span></div>
       <div class="form-group" style="margin-top:12px"><label>Enviar a resposta também para um número do WhatsApp (opcional)</label><input id="botTelefone" placeholder="Ex.: 5541999999999"></div>
       <div class="chat-box" style="margin-top:14px;height:300px">
-        <div class="chat-messages" id="botTestMsgs"><div class="chat-msg bot">Olá! Eu sou o bot da Assados Nobre. Me pergunte sobre pães, bolos, assados ou encomendas!</div></div>
+        <div class="chat-messages" id="botTestMsgs"><div class="chat-msg bot">Olá! Eu sou o assistente do LcA-ERP. Me pergunte sobre vendas, estoque, pedidos ou encomendas!</div></div>
         <div class="chat-input"><input id="botTestInput" placeholder="Digite uma mensagem..." onkeypress="if(event.key==='Enter')testarBot()">
           <button onclick="testarBot()"><i data-lucide="send" style="width:16px;height:16px"></i></button></div></div></div>`;
   lucide.createIcons();
@@ -6505,7 +6505,7 @@ function modalUnidade(id){
   const editar = id ? true : false;
   document.getElementById('modalContainer').innerHTML = `<div class="modal-overlay" onclick="if(event.target===this)this.remove()"><div class="modal"><h3><i data-lucide="building-2"></i> ${editar?'Editar':'Nova'} Unidade</h3>
     <div class="form-grid">
-      <div class="form-group"><label>Nome da Unidade</label><input id="unNome" placeholder="Ex: Assados Nobre Centro"></div>
+      <div class="form-group"><label>Nome da Unidade</label><input id="unNome" placeholder="Ex: Matriz Centro"></div>
       <div class="form-group"><label>Tipo</label><select id="unTipo"><option value="filial">Filial</option><option value="matriz">Matriz</option></select></div>
       <div class="form-group"><label>CNPJ</label><input id="unCnpj" placeholder="00.000.000/0000-00"></div>
       <div class="form-group"><label>Responsável</label><input id="unResp" placeholder="Nome do gerente"></div>
@@ -9493,7 +9493,7 @@ function renderNotas(){
   }).join("") || '<tr><td colspan="9" class="muted">Nenhuma nota registrada.</td></tr>';
   document.querySelectorAll("[data-danfe]").forEach(function(b){ b.addEventListener("click", function(){
     var n=state.notas.find(function(x){ return x.id===+b.dataset.danfe; }); if(!n) return;
-    var txt="DANFE SIMPLIFICADO — "+n.modelo+"\nNota: "+n.numero+" Série: "+n.serie+"\nTipo: "+n.tipo+"\nDestinatário/Emitente: "+n.dest+(n.doc?" ("+n.doc+")":"")+"\nEmissão: "+n.data+"\nValor total: "+fmt(n.valor)+"\nICMS: "+fmt(n.icms||0)+"\nStatus SEFAZ: "+n.status+"\nChave de acesso: "+n.chave+"\n\nDocumento gerado pelo Assados Nobre ERP para conferência.";
+    var txt="DANFE SIMPLIFICADO — "+n.modelo+"\nNota: "+n.numero+" Série: "+n.serie+"\nTipo: "+n.tipo+"\nDestinatário/Emitente: "+n.dest+(n.doc?" ("+n.doc+")":"")+"\nEmissão: "+n.data+"\nValor total: "+fmt(n.valor)+"\nICMS: "+fmt(n.icms||0)+"\nStatus SEFAZ: "+n.status+"\nChave de acesso: "+n.chave+"\n\nDocumento gerado pelo LcA-ERP para conferência.";
     dl("danfe-nf-"+n.numero+".txt", txt); toast("DANFE da nota "+n.numero+" baixado.");
   });});
   document.querySelectorAll("[data-nfcancel]").forEach(function(b){ b.addEventListener("click", function(){
