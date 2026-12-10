@@ -312,6 +312,13 @@ async function processarFilaSave() {
         let dados = DB[tabela] || [];
         if (!dados.length) continue;
         if (tabela === 'funcionarios') dados = normalizarFuncionariosParaUpsert(dados);
+        // Ponto do PDV: funcionario_matricula/funcionario_nome só existem
+        // na tabela depois de rodar sql/21-meeting-ponto.sql. Até lá, o
+        // upsert com essas colunas falharia e NENHUM ponto persistiria.
+        // Em memória elas continuam (o front usa a matrícula); no
+        // Supabase grava só as colunas que já existem — funcionario_id
+        // é a chave que o RH e o GET do PDV usam para casar o registro.
+        if (tabela === 'ponto') dados = dados.map(r => { const c = { ...r }; delete c.funcionario_matricula; delete c.funcionario_nome; return c; });
         const { error } = await supabase.from(tabela).upsert(dados, { onConflict: CHAVE_CONFLITO[tabela] || 'id' });
         if (error) { console.error(`Erro ao salvar ${tabela}:`, error.message); falhas.push(tabela); }
       }
@@ -5685,7 +5692,7 @@ app.post('/api/pdv/usuario/ponto', (req, res) => {
   // fundidos no primeiro: nenhuma marcação antiga se perde.
   const doDia = DB.ponto.filter(p => (String(p.funcionario_matricula) === String(f.matricula) || Number(p.funcionario_id) === Number(f.id)) && String(p.data_registro) === dataHoje);
   let reg = doDia[0];
-  if (!reg) { reg = { id: nextId('ponto'), funcionario_id: f.id, funcionario_matricula: f.matricula, funcionario_nome: f.nome, data_registro: dataHoje, entrada: null, saida_almoco: null, retorno_almoco: null, saida: null, horas_trabalhadas: 0, horas_extras: 0, saldo_horas: 0, situacao: 'incompleto', criado_em: agora() }; DB.ponto.push(reg); }
+  if (!reg) { reg = { id: nextId('ponto'), funcionario_id: f.id, funcionario_matricula: f.matricula, funcionario_nome: f.nome, data_registro: dataHoje, entrada: null, saida_almoco: null, retorno_almoco: null, saida: null, horas_trabalhadas: 0, horas_extras: 0, saldo_horas: 0, situacao: 'incompleto', created_at: agora() }; DB.ponto.push(reg); }
   for (const dup of doDia.slice(1)) {
     for (const campo of ['entrada','saida_almoco','retorno_almoco','saida']) if (!reg[campo] && dup[campo]) reg[campo] = dup[campo];
     DB.ponto = DB.ponto.filter(p => p !== dup);
