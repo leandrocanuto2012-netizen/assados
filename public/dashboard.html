@@ -1742,7 +1742,12 @@ function showView(view){
      do PDV + o próprio painel de atalhos ('dashboard' → painel do perfil)
      + 'clientes' para o atendente (consultar/cadastrar cliente). O resto
      cai no 'pdv-usuario'; o bloqueio fino por perfil acontece logo abaixo. */
-  if(isPdvUser()){ const _pdv=['pdv-usuario','caixa','ponto-usuario','consultas-usuario','dashboard']; if(String(currentUser?.role||'').toLowerCase()==='atendente') _pdv.push('clientes'); if(!_pdv.includes(view)) view='pdv-usuario'; }
+  /* v12 (2026-12-10): agenda, post-its, calculadora e meeting são
+     ferramentas comuns — para TODOS os usuários, inclusive PDV
+     (operador/caixa/vendedor/atendente). Antes o item aparecia no menu
+     (o perfil inclui os comuns), mas o clique caía aqui e voltava para
+     'pdv-usuario', então o usuário nunca abria a tela. */
+  if(isPdvUser()){ const _pdv=['pdv-usuario','caixa','ponto-usuario','consultas-usuario','dashboard','agenda','post-its','calculadora','meeting']; if(String(currentUser?.role||'').toLowerCase()==='atendente') _pdv.push('clientes'); if(!_pdv.includes(view)) view='pdv-usuario'; }
   const perfil=perfilPersonalizadoDoUsuario();
   const _role=String(currentUser?.role||'').toLowerCase().trim(); const _isAdmin=['admin','adm','administrador','administrador geral'].includes(_role)||(currentUser?.nivel_permissao||0)>=6;
   /* Correção 09/12/2026 — bloqueio de tela: módulo só-de-ADM (ex.:
