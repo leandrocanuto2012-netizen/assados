@@ -216,7 +216,7 @@ app.use(permissoes.middlewareApi({
 
 // ===== STORE - Supabase (se configurado) ou arquivo local =====
 let DB = {};
-const TABELAS = ['unidades','funcionarios','produtos','clientes','fidelidade','fornecedores','caixas','tesouraria','vendas','comandas','contas','notas_fiscais','autorizacoes','ponto','ferias','holerites','documentos_rh','remessas','patrimonio','imoveis','eventos','fichas_tecnicas','ordens_servico','estoque','mov_estoque','pdv_emergencial','log_bloqueio','log_caixa','mov_caixa','logistica','frota','checklists_exec','site_clientes','site_pedidos','site_acessos','bot_config','bot_regras','ia_pedidos','receitas','acertos','abonos','transferencias','bot_log','login_security','support_tickets','backup_settings','backup_runs','almoxarifado','endomarketing','treinamentos','avaliacoes_treinamento','agenda','post_its','integracoes_personalizadas','perfis_permissao','atendimento_conversas','atendimento_mensagens','atendimento_registros','atendimento_historico','bot_instancias','solicitacoes_senha','alertas_seguranca','produto_aprovacoes','ordens_transporte','ordens_producao','site_eventos','avaliacoes_produto','cte_emissoes','cargos','crm_contatos','devolucoes','bank_statement','gestao_lancamentos_contabeis','boletos','crm_atividades','crm_atividade_eventos','relatorios_diarios','pedidos_financeiro','banco_api_config','usuario_painel_prefs','sessoes','configuracoes_sistema','chamadas_suporte','folha_config','folha_pagamento','chamados','protocolos_entrega','auditoria_exclusoes','esocial_eventos'];
+const TABELAS = ['unidades','funcionarios','produtos','clientes','fidelidade','fornecedores','caixas','tesouraria','vendas','comandas','contas','notas_fiscais','autorizacoes','ponto','ferias','holerites','documentos_rh','remessas','patrimonio','imoveis','eventos','fichas_tecnicas','ordens_servico','estoque','mov_estoque','pdv_emergencial','log_bloqueio','log_caixa','mov_caixa','logistica','frota','checklists_exec','site_clientes','site_pedidos','site_acessos','bot_config','bot_regras','ia_pedidos','receitas','acertos','abonos','transferencias','bot_log','login_security','support_tickets','backup_settings','backup_runs','almoxarifado','endomarketing','treinamentos','avaliacoes_treinamento','agenda','post_its','integracoes_personalizadas','perfis_permissao','atendimento_conversas','atendimento_mensagens','atendimento_registros','atendimento_historico','bot_instancias','solicitacoes_senha','alertas_seguranca','produto_aprovacoes','ordens_transporte','ordens_producao','site_eventos','avaliacoes_produto','cte_emissoes','cargos','crm_contatos','devolucoes','bank_statement','gestao_lancamentos_contabeis','boletos','crm_atividades','crm_atividade_eventos','relatorios_diarios','pedidos_financeiro','banco_api_config','usuario_painel_prefs','sessoes','configuracoes_sistema','chamadas_suporte','folha_config','folha_pagamento','chamados','protocolos_entrega','auditoria_exclusoes','esocial_eventos','meetings','meeting_mensagens','meeting_dms','meeting_presenca'];
 let STATUS_BANCO = { tipo: USAR_SUPABASE ? 'supabase' : 'local', conectado: !USAR_SUPABASE, tabelas_com_erro: [] };
 let backupTimer = null;
 
@@ -265,7 +265,7 @@ function saveDB() {
 // Chave de conflito do upsert por tabela: quase todas usam id; login_security
 // não tem coluna id (a chave dela é matricula) e o upsert com onConflict 'id'
 // falhava sempre nela. O mesmo vale para usuario_painel_prefs (chave matricula).
-const CHAVE_CONFLITO = { login_security: 'matricula', usuario_painel_prefs: 'matricula', sessoes: 'token', configuracoes_sistema: 'chave' };
+const CHAVE_CONFLITO = { login_security: 'matricula', usuario_painel_prefs: 'matricula', sessoes: 'token', configuracoes_sistema: 'chave', meeting_presenca: 'matricula' };
 // v14: normaliza funcionarios antes do upsert. O log do Render (2026-12-07)
 // mostrou "null value in column deve_trocar_senha violates not-null constraint":
 // algum registro em memória chegava com deve_trocar_senha null e, como o upsert
@@ -5252,6 +5252,104 @@ app.post('/api/usuario/painel-prefs', (req, res) => {
   res.json({ sucesso: true, prefs: { matricula: row.matricula, atalhos_ordem: row.atalhos_ordem, atalhos_visiveis: row.atalhos_visiveis || null, fundo_cor: row.fundo_cor, fundo_imagem: row.fundo_imagem, meeting_posicao: row.meeting_posicao, tela_atual: row.tela_atual } });
 });
 
+// ===== MEETING (2026-12-10) =====
+// Causa do bug: o Meeting do dashboard (reuniões, chat da reunião, DMs
+// e presença) só existia no `state` em memória / localStorage de cada
+// navegador — criarMeeting/enviarMensagemMeeting/enviarDM nunca chamavam
+// o servidor, e sincronizarPresencaServidor chamava /api/presenca, que
+// nem existia. O dock aparecia, mas ninguém via a reunião, a mensagem
+// ou a presença de ninguém. Agora tudo passa pelo servidor/Supabase
+// (tabelas em sql/21-meeting-ponto.sql) e o front sincroniza a cada 30s.
+function ehGerencialMeeting(u) {
+  if (!u) return false;
+  const role = String(u.role || '').trim().toLowerCase();
+  return ['admin','adm','administrador','administrador geral','gerente'].includes(role) || Number(u.nivel_permissao || 0) >= 5;
+}
+function meetingVisivelPara(m, u) {
+  if (ehGerencialMeeting(u)) return true;
+  const nome = String((u && u.nome) || '');
+  return (Array.isArray(m.participantes) && m.participantes.includes(nome)) || String(m.criador || '') === nome;
+}
+app.get('/api/meetings', (req, res) => {
+  const u = req.usuario || {};
+  const meetings = (DB.meetings || []).filter(m => meetingVisivelPara(m, u));
+  const ids = new Set(meetings.map(m => Number(m.id)));
+  const mensagens = {};
+  for (const msg of (DB.meeting_mensagens || [])) {
+    if (!ids.has(Number(msg.meeting_id))) continue;
+    (mensagens[msg.meeting_id] = mensagens[msg.meeting_id] || []).push(msg);
+  }
+  const nome = String(u.nome || '');
+  const dms = (DB.meeting_dms || []).filter(d => String(d.de) === nome || String(d.para) === nome);
+  res.json({ meetings, mensagens, dms });
+});
+app.post('/api/meetings', (req, res) => {
+  const u = req.usuario || {};
+  if (!ehGerencialMeeting(u)) return res.status(403).json({ sucesso: false, erro: 'Só administrador e gerente criam reuniões.' });
+  const titulo = String(req.body.titulo || '').trim();
+  const data = String(req.body.data || '').trim();
+  const hora = String(req.body.hora || '').trim();
+  if (!titulo || !data || !hora) return res.json({ sucesso: false, erro: 'Informe título, data e hora da reunião.' });
+  DB.meetings = DB.meetings || [];
+  const m = { id: nextId('meetings'), titulo, data, hora, duracao: Number(req.body.duracao || 60), participantes: Array.isArray(req.body.participantes) ? req.body.participantes : [], sala: String(req.body.sala || ''), pauta: String(req.body.pauta || ''), lembrete: String(req.body.lembrete || ''), criador: u.nome || '', criador_matricula: u.matricula || '', status: 'agendada', criado_em: agora() };
+  DB.meetings.push(m);
+  saveDB();
+  res.json({ sucesso: true, meeting: m });
+});
+app.post('/api/meetings/:id/mensagens', (req, res) => {
+  const u = req.usuario || {};
+  const m = (DB.meetings || []).find(x => String(x.id) === String(req.params.id));
+  if (!m) return res.json({ sucesso: false, erro: 'Reunião não encontrada.' });
+  if (!meetingVisivelPara(m, u)) return res.status(403).json({ sucesso: false, erro: 'Você não participa desta reunião.' });
+  const texto = String(req.body.texto || '').trim();
+  if (!texto) return res.json({ sucesso: false, erro: 'Escreva uma mensagem.' });
+  DB.meeting_mensagens = DB.meeting_mensagens || [];
+  const msg = { id: nextId('meeting_mensagens'), meeting_id: Number(m.id), autor: u.nome || '', autor_matricula: u.matricula || '', texto, data: agora() };
+  DB.meeting_mensagens.push(msg);
+  saveDB();
+  res.json({ sucesso: true, mensagem: msg });
+});
+app.get('/api/meeting/dms', (req, res) => {
+  const nome = String((req.usuario && req.usuario.nome) || '');
+  res.json({ dms: (DB.meeting_dms || []).filter(d => String(d.de) === nome || String(d.para) === nome) });
+});
+app.post('/api/meeting/dms', (req, res) => {
+  const u = req.usuario || {};
+  const para = String(req.body.para || '').trim();
+  const texto = String(req.body.texto || '').trim();
+  if (!para || !texto) return res.json({ sucesso: false, erro: 'Informe o destinatário e a mensagem.' });
+  DB.meeting_dms = DB.meeting_dms || [];
+  const chave = [String(u.nome || ''), para].sort().join(' <> ');
+  const msg = { id: nextId('meeting_dms'), chave, de: u.nome || '', de_matricula: u.matricula || '', para, texto, data: agora() };
+  DB.meeting_dms.push(msg);
+  saveDB();
+  res.json({ sucesso: true, mensagem: msg });
+});
+app.post('/api/presenca', (req, res) => {
+  const u = req.usuario || {};
+  const matricula = String(u.matricula || req.body.matricula || '').trim().toUpperCase();
+  if (!matricula) return res.status(400).json({ sucesso: false, erro: 'Matrícula não informada.' });
+  DB.meeting_presenca = DB.meeting_presenca || [];
+  let row = DB.meeting_presenca.find(r => String(r.matricula || '').toUpperCase() === matricula);
+  const agoraIso = new Date().toISOString();
+  if (!row) { row = { matricula, usuario: u.nome || '', cargo: u.cargo || u.role || '', tela: '', entrada: '', ultimo_sinal: agoraIso }; DB.meeting_presenca.push(row); }
+  row.usuario = u.nome || row.usuario; row.cargo = u.cargo || u.role || row.cargo;
+  row.tela = String(req.body.tela || row.tela || 'dashboard');
+  if (!row.entrada) row.entrada = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  row.ultimo_sinal = agoraIso;
+  saveDB();
+  res.json({ sucesso: true });
+});
+app.get('/api/presenca', (req, res) => {
+  // Online = sinal nos últimos 120s. O front já conhece os funcionários
+  // e marca os demais como offline; aqui só voltam os que estão ativos.
+  const limite = Date.now() - 120000;
+  const usuarios = (DB.meeting_presenca || [])
+    .filter(r => new Date(r.ultimo_sinal || 0).getTime() >= limite)
+    .map(r => ({ usuario: r.usuario, matricula: r.matricula, cargo: r.cargo, tela: r.tela, entrada: r.entrada, online: true, ultimo_sinal: r.ultimo_sinal }));
+  res.json({ usuarios });
+});
+
 // ===== CONFIGURAÇÕES DO ADM =====
 // Só o ADM vê/edita: dados da pessoa administradora, troca da senha
 // do ADM e designação de outro administrador. Nenhuma resposta expõe
@@ -5549,8 +5647,18 @@ app.get('/api/pdv/usuario/ponto', (req, res) => {
   const mat = String((req.usuario && req.usuario.matricula) || '');
   const f = (DB.funcionarios || []).find(x => String(x.matricula) === mat);
   if (!f) return res.status(404).json({ erro: 'Funcionário não encontrado.' });
-  const registros = (DB.ponto || []).filter(p => String(p.funcionario_matricula) === mat || p.funcionario_id === f.id);
-  res.json({ registros });
+  const meus = (DB.ponto || []).filter(p => String(p.funcionario_matricula) === mat || Number(p.funcionario_id) === Number(f.id));
+  // Funde linhas duplicadas do mesmo dia (legado do bug data_registro:
+  // cada marcação virou uma linha) numa só, para o front achar o
+  // registro de hoje e mostrar saída/intervalo, não só entrada.
+  const porDia = {};
+  for (const p of meus) {
+    const dia = String(p.data_registro || '');
+    if (!dia) continue;
+    if (!porDia[dia]) porDia[dia] = { ...p };
+    else for (const campo of ['entrada','saida_almoco','retorno_almoco','saida','horas_trabalhadas','horas_extras','saldo_horas','situacao']) if (!porDia[dia][campo] && p[campo]) porDia[dia][campo] = p[campo];
+  }
+  res.json({ registros: Object.values(porDia) });
 });
 
 app.post('/api/pdv/usuario/ponto', (req, res) => {
@@ -5564,10 +5672,34 @@ app.post('/api/pdv/usuario/ponto', (req, res) => {
   const dataHoje = hoje();
   const hora = horaSP();
   if (!DB.ponto) DB.ponto = [];
-  let reg = DB.ponto.find(p => String(p.funcionario_matricula) === String(f.matricula) && p.data_registro === dataHoje);
-  if (!reg) { reg = { id: Date.now(), funcionario_matricula: f.matricula, funcionario_nome: f.nome, data_registro: hoje, entrada: null, saida_almoco: null, retorno_almoco: null, saida: null }; DB.ponto.push(reg); }
+  // BUG 2026-12-10: aqui era `data_registro: hoje` — `hoje` é a FUNÇÃO
+  // (linha 557), não a data de hoje. O registro nascia com data_registro
+  // igual a uma função: o find() nunca achava o registro do dia (função
+  // !== "2026-12-10"), cada marcação criava uma linha nova só com aquela
+  // ação, e ao serializar para JSON/Supabase a função sumia — o front
+  // nunca encontrava o registro de hoje e só oferecia "Registrar entrada".
+  // Correção: data_registro é a string dataHoje, e o registro passa a
+  // carregar funcionario_id (coluna da tabela ponto) para casar com o
+  // endpoint /api/rh/ponto/registrar.
+  // Registros duplicados do dia (um por marcação, criados pelo bug) são
+  // fundidos no primeiro: nenhuma marcação antiga se perde.
+  const doDia = DB.ponto.filter(p => (String(p.funcionario_matricula) === String(f.matricula) || Number(p.funcionario_id) === Number(f.id)) && String(p.data_registro) === dataHoje);
+  let reg = doDia[0];
+  if (!reg) { reg = { id: nextId('ponto'), funcionario_id: f.id, funcionario_matricula: f.matricula, funcionario_nome: f.nome, data_registro: dataHoje, entrada: null, saida_almoco: null, retorno_almoco: null, saida: null, horas_trabalhadas: 0, horas_extras: 0, saldo_horas: 0, situacao: 'incompleto', criado_em: agora() }; DB.ponto.push(reg); }
+  for (const dup of doDia.slice(1)) {
+    for (const campo of ['entrada','saida_almoco','retorno_almoco','saida']) if (!reg[campo] && dup[campo]) reg[campo] = dup[campo];
+    DB.ponto = DB.ponto.filter(p => p !== dup);
+  }
+  reg.funcionario_id = f.id; reg.funcionario_matricula = f.matricula; reg.funcionario_nome = f.nome; reg.data_registro = dataHoje;
   reg[acao] = hora;
-  if (!USAR_SUPABASE) saveDB();
+  if (reg.entrada && reg.saida) {
+    const e = new Date('1970-01-01T' + reg.entrada); const s = new Date('1970-01-01T' + reg.saida);
+    let intervalo = 0;
+    if (reg.saida_almoco && reg.retorno_almoco) intervalo = (new Date('1970-01-01T' + reg.retorno_almoco) - new Date('1970-01-01T' + reg.saida_almoco)) / 3600000;
+    const horas = ((s - e) / 3600000) - intervalo;
+    reg.horas_trabalhadas = Number(horas.toFixed(2)); reg.horas_extras = Number(Math.max(0, horas - (f.jornada_diaria || 8)).toFixed(2)); reg.saldo_horas = Number((horas - (f.jornada_diaria || 8)).toFixed(2)); reg.situacao = 'completo';
+  } else reg.situacao = 'incompleto';
+  saveDB();
   res.json({ sucesso: true, registro: reg });
 });
 

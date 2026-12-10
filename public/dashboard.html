@@ -10665,29 +10665,88 @@ function meetingsVisiveis(){
   if(ehGerencial(u)) return state.meetings.slice();
   return state.meetings.filter(function(m){ return (m.participantes||[]).indexOf(u.nome)>=0 || m.criador===u.nome; });
 }
-function criarMeeting(d){
+/* v12 (2026-12-10): o Meeting agora é servidor — antes criar/enviar
+   só empurravam para o state local e ninguém via nada. Com o servidor
+   ligado, tudo vai por apiPOST e volta por carregarMeetingServidor();
+   com o servidor desligado/fora do ar, cai no modo local (só neste
+   navegador) e avisa, em vez de fingir que foi enviado. */
+function dataBRDe(iso){ try{ var d=new Date(iso); return isNaN(d)?String(iso||''):d.toLocaleString('pt-BR'); }catch(e){ return String(iso||''); } }
+async function carregarMeetingServidor(){
+  try{
+    if(typeof servidorLigado==='function' && !servidorLigado()) return false;
+    var r = await apiGET('/api/meetings');
+    if(!r || r.erro || !Array.isArray(r.meetings)) return false;
+    state.meetings = r.meetings.map(function(m){ return {id:Number(m.id), titulo:m.titulo, data:String(m.data||'').slice(0,10), hora:m.hora, duracao:Number(m.duracao||60), participantes:Array.isArray(m.participantes)?m.participantes:[], sala:m.sala||'', pauta:m.pauta||'', lembrete:m.lembrete||'', criador:m.criador||'', status:m.status||'agendada'}; });
+    var msgs = {};
+    Object.keys(r.mensagens||{}).forEach(function(k){ msgs[k] = (r.mensagens[k]||[]).map(function(x){ return {id:Number(x.id), autor:x.autor, texto:x.texto, data:dataBRDe(x.data)}; }); });
+    state.meetingMsgs = msgs;
+    var dms = {};
+    (r.dms||[]).forEach(function(x){ var k = chaveDM(x.de, x.para); (dms[k] = dms[k] || []).push({id:Number(x.id), autor:x.de, texto:x.texto, data:dataBRDe(x.data)}); });
+    state.dms = dms;
+    seq.meet = Math.max(seq.meet||0, state.meetings.reduce(function(a,m){ return Math.max(a, Number(m.id)||0); }, 0));
+    var maxMsg = 0;
+    Object.keys(msgs).forEach(function(k){ msgs[k].forEach(function(x){ maxMsg = Math.max(maxMsg, Number(x.id)||0); }); });
+    Object.keys(dms).forEach(function(k){ dms[k].forEach(function(x){ maxMsg = Math.max(maxMsg, Number(x.id)||0); }); });
+    seq.msg = Math.max(seq.msg||0, maxMsg);
+    return true;
+  }catch(e){ return false; }
+}
+async function criarMeeting(d){
   var u = usuarioLocal();
   if(!podeCriarMeeting(u)) return null;
   if(!d.titulo || !d.data || !d.hora) return null;
-  var m = {id:++seq.meet, titulo:d.titulo, data:d.data, hora:d.hora, duracao:d.duracao||60, participantes:d.participantes||[], sala:d.sala||'', pauta:d.pauta||'', lembrete:d.lembrete||'', criador:u.nome, status:'agendada'};
-  state.meetings.push(m);
-  registrarAuditoria('reuniao agendada', 'Meeting', 'Reunião #'+m.id, m.titulo + ' — ' + m.data + ' ' + m.hora);
-  return m;
+  if(typeof servidorLigado==='function' && servidorLigado()){
+    var r = await apiPOST('/api/meetings', d);
+    if(r && r.sucesso && r.meeting){
+      var m = {id:Number(r.meeting.id), titulo:r.meeting.titulo, data:String(r.meeting.data||'').slice(0,10), hora:r.meeting.hora, duracao:Number(r.meeting.duracao||60), participantes:r.meeting.participantes||[], sala:r.meeting.sala||'', pauta:r.meeting.pauta||'', lembrete:r.meeting.lembrete||'', criador:r.meeting.criador||u.nome, status:'agendada'};
+      state.meetings.push(m);
+      registrarAuditoria('reuniao agendada', 'Meeting', 'Reunião #'+m.id, m.titulo + ' — ' + m.data + ' ' + m.hora);
+      return m;
+    }
+    toast('Servidor não gravou a reunião ('+(r && (r.erro||'falha') || 'sem resposta')+') — ficou só neste aparelho.', 'error');
+  }
+  var m2 = {id:++seq.meet, titulo:d.titulo, data:d.data, hora:d.hora, duracao:d.duracao||60, participantes:d.participantes||[], sala:d.sala||'', pauta:d.pauta||'', lembrete:d.lembrete||'', criador:u.nome, status:'agendada'};
+  state.meetings.push(m2);
+  registrarAuditoria('reuniao agendada', 'Meeting', 'Reunião #'+m2.id, m2.titulo + ' — ' + m2.data + ' ' + m2.hora);
+  return m2;
 }
-function enviarMensagemMeeting(meetId, texto){
+async function enviarMensagemMeeting(meetId, texto){
   var u = usuarioLocal();
   var m = state.meetings.find(function(x){ return x.id===meetId; });
   if(!m || !texto || !texto.trim()) return false;
   if(!ehGerencial(u) && (m.participantes||[]).indexOf(u.nome)<0 && m.criador!==u.nome) return false;
+  if(typeof servidorLigado==='function' && servidorLigado()){
+    var r = await apiPOST('/api/meetings/' + meetId + '/mensagens', {texto: texto.trim()});
+    if(r && r.sucesso && r.mensagem){
+      if(!state.meetingMsgs[meetId]) state.meetingMsgs[meetId] = [];
+      state.meetingMsgs[meetId].push({id:Number(r.mensagem.id), autor:r.mensagem.autor||u.nome, texto:r.mensagem.texto, data:dataBRDe(r.mensagem.data)});
+      registrarAuditoria('mensagem na reuniao', 'Meeting', 'Reunião #'+meetId, texto.trim().slice(0,80));
+      return true;
+    }
+    toast('Mensagem não foi enviada ('+(r && (r.erro||'servidor fora do ar') || 'sem resposta')+').', 'error');
+    return false;
+  }
   if(!state.meetingMsgs[meetId]) state.meetingMsgs[meetId] = [];
   state.meetingMsgs[meetId].push({id:++seq.msg, autor:u.nome, texto:texto.trim(), data:agoraBR()});
   registrarAuditoria('mensagem na reuniao', 'Meeting', 'Reunião #'+meetId, texto.trim().slice(0,80));
   return true;
 }
 function chaveDM(a, b){ return [a,b].sort().join(' <> '); }
-function enviarDM(para, texto){
+async function enviarDM(para, texto){
   var u = usuarioLocal();
   if(!para || !texto || !texto.trim()) return false;
+  if(typeof servidorLigado==='function' && servidorLigado()){
+    var r = await apiPOST('/api/meeting/dms', {para: para, texto: texto.trim()});
+    if(r && r.sucesso && r.mensagem){
+      var k2 = chaveDM(u.nome, para);
+      if(!state.dms[k2]) state.dms[k2] = [];
+      state.dms[k2].push({id:Number(r.mensagem.id), autor:r.mensagem.de||u.nome, texto:r.mensagem.texto, data:dataBRDe(r.mensagem.data)});
+      registrarAuditoria('mensagem direta', 'Meeting', 'DM para '+para, texto.trim().slice(0,80));
+      return true;
+    }
+    toast('Mensagem não foi enviada ('+(r && (r.erro||'servidor fora do ar') || 'sem resposta')+').', 'error');
+    return false;
+  }
   var k = chaveDM(u.nome, para);
   if(!state.dms[k]) state.dms[k] = [];
   state.dms[k].push({id:++seq.msg, autor:u.nome, texto:texto.trim(), data:agoraBR()});
@@ -10701,6 +10760,9 @@ function renderMeeting(){
       return '<label style="display:flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" name="mtgPart" value="'+esc(x.nome)+'" /> '+esc(x.nome)+' <span class="muted">('+esc(x.cargo)+')</span></label>';
     }).join('');
   }
+  /* v12: ao abrir a tela, busca as reuniões/mensagens do servidor para
+     não mostrar só o que foi criado neste navegador. */
+  try{ carregarMeetingServidor().then(function(){ try{ atualizarMeetingLeve(); }catch(e){} }); }catch(e){}
   atualizarMeetingLeve();
   var fc = $('mtgFormCard'); if(fc) fc.style.display = podeCriarMeeting() ? '' : 'none';
   var fa = $('mtgFormAviso'); if(fa) fa.style.display = podeCriarMeeting() ? 'none' : '';
@@ -10825,11 +10887,11 @@ function criarDock(){
   });
   tornarDockArrastavel(d);
   aplicarPosicaoDockSalva(d);
-  document.getElementById('dockChatSend').addEventListener('click', function(){
+  document.getElementById('dockChatSend').addEventListener('click', async function(){
     var inp = document.getElementById('dockChatInput');
     var para = state._dockDm;
     if(!para) return;
-    if(enviarDM(para, inp.value)){ inp.value=''; renderDockLista(); }
+    if(await enviarDM(para, inp.value)){ inp.value=''; renderDockLista(); }
   });
   document.getElementById('dockChatInput').addEventListener('keydown', function(e){ if(e.key==='Enter') document.getElementById('dockChatSend').click(); });
 }
@@ -10937,53 +10999,61 @@ function renderDockMsgs(){
   var msgs = state.dms[k]||[];
   box.innerHTML = msgs.map(function(x){ return '<div style="padding:5px 0;border-bottom:1px solid #e5e0d4"><b>'+esc(x.autor)+'</b> <span style="color:#5b6472;font-size:11px">'+esc(x.data)+'</span><br>'+esc(x.texto)+'</div>'; }).join('') || '<p style="color:#5b6472;font-size:12px">Nenhuma mensagem ainda.</p>';
 }
-function sincronizarPresencaServidor(){
+/* v12 (2026-12-10): /api/presenca não existia no servidor — o fetch
+   caía em 404 silencioso e ninguém via ninguém online. Agora o
+   endpoint existe (server-supabase.js) e a sincronização usa apiPOST/
+   apiGET, com o token da sessão. */
+async function sincronizarPresencaServidor(){
   try{
     if(!servidorLigado() || typeof fetch === 'undefined') return;
-    var base = baseServidor(); if(!base) return;
     var u = usuarioLocal();
-    fetch(base + '/api/presenca', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({usuario:u.nome, matricula:u.matricula, tela:(typeof window!=='undefined' && window.currentView)||'dashboard'})}).catch(function(){});
-    fetch(base + '/api/presenca').then(function(r){ return r.ok ? r.json() : null; }).then(function(j){
-      if(!j || !Array.isArray(j.usuarios)) return;
-      j.usuarios.forEach(function(su){
-        var p = state.presenca.find(function(x){ return x.matricula===String(su.matricula||su.usuario); });
-        if(p){ p.online = !!su.online; p.tela = su.tela||p.tela; p.entrada = su.entrada||p.entrada; p.ultimoSinal = new Date().toISOString(); }
-      });
-      renderDockLista();
-    }).catch(function(){});
+    await apiPOST('/api/presenca', {usuario:u.nome, matricula:u.matricula, tela:(typeof window!=='undefined' && window.currentView)||'dashboard'});
+    var j = await apiGET('/api/presenca');
+    if(!j || !Array.isArray(j.usuarios)) return;
+    j.usuarios.forEach(function(su){
+      var p = state.presenca.find(function(x){ return x.matricula===String(su.matricula||su.usuario); });
+      if(p){ p.online = !!su.online; p.tela = su.tela||p.tela; p.entrada = su.entrada||p.entrada; p.ultimoSinal = new Date().toISOString(); }
+    });
+    renderDockLista();
   }catch(e){}
 }
 function inicializarMeetingEDock(){
   try{ criarDock(); }catch(e){}
+  /* v12: com o servidor ligado, as reuniões vêm dele (carregarMeetingServidor)
+     — a reunião de exemplo "Alinhamento semanal" só nasce quando NÃO há
+     servidor, para não aparecer uma reunião falsa para todo mundo. */
   try{
-    if(!state.meetings.length){
-      var amanha = new Date(Date.now()+86400000);
-      var iso = amanha.getFullYear()+'-'+String(amanha.getMonth()+1).padStart(2,'0')+'-'+String(amanha.getDate()).padStart(2,'0');
-      state.meetings.push({id:++seq.meet, titulo:'Alinhamento semanal da equipe', data:iso, hora:'09:00', duracao:60, participantes:['Maria Souza','José Almeida'], sala:'Sala de reunião / link: meet', pauta:'Metas da semana, estoque e escala.', lembrete:'30 min antes', criador:'Leandro (uso local)', status:'agendada'});
-    }
+    carregarMeetingServidor().then(function(ok){
+      if(!ok && !state.meetings.length){
+        var amanha = new Date(Date.now()+86400000);
+        var iso = amanha.getFullYear()+'-'+String(amanha.getMonth()+1).padStart(2,'0')+'-'+String(amanha.getDate()).padStart(2,'0');
+        state.meetings.push({id:++seq.meet, titulo:'Alinhamento semanal da equipe', data:iso, hora:'09:00', duracao:60, participantes:['Maria Souza','José Almeida'], sala:'Sala de reunião / link: meet', pauta:'Metas da semana, estoque e escala.', lembrete:'30 min antes', criador:'Leandro (uso local)', status:'agendada'});
+      }
+      try{ renderMeeting(); }catch(e){}
+    });
   }catch(e){}
   try{ registrarPresencaAtual(); }catch(e){}
   try{ renderDockLista(); }catch(e){}
   try{ instalarGuardas(); }catch(e){}
   var fm = $('formMeeting');
-  if(fm) fm.addEventListener('submit', function(e){
+  if(fm) fm.addEventListener('submit', async function(e){
     e.preventDefault();
     var parts = [];
     document.querySelectorAll('input[name="mtgPart"]:checked').forEach(function(c){ parts.push(c.value); });
-    var m = criarMeeting({titulo:($('mtgTitulo')||{}).value||'', data:($('mtgData')||{}).value||'', hora:($('mtgHora')||{}).value||'', duracao:+($('mtgDur')||{}).value||60, participantes:parts, sala:($('mtgSala')||{}).value||'', pauta:($('mtgPauta')||{}).value||'', lembrete:($('mtgLembrete')||{}).value||''});
+    var m = await criarMeeting({titulo:($('mtgTitulo')||{}).value||'', data:($('mtgData')||{}).value||'', hora:($('mtgHora')||{}).value||'', duracao:+($('mtgDur')||{}).value||60, participantes:parts, sala:($('mtgSala')||{}).value||'', pauta:($('mtgPauta')||{}).value||'', lembrete:($('mtgLembrete')||{}).value||''});
     if(!m){ toast('Preencha título, data e hora da reunião.'); return; }
     e.target.reset(); renderMeeting(); renderAll(); toast('Reunião "'+m.titulo+'" agendada — participantes avisados na agenda.');
   });
   var be = $('btnMtgEnviar');
-  if(be) be.addEventListener('click', function(){
+  if(be) be.addEventListener('click', async function(){
     var inp = $('mtgChatInput'); if(!inp) return;
-    if(enviarMensagemMeeting(state._mtgSel, inp.value)){ inp.value=''; atualizarMeetingLeve(); }
+    if(await enviarMensagemMeeting(state._mtgSel, inp.value)){ inp.value=''; atualizarMeetingLeve(); }
     else toast('Você não participa desta reunião.');
   });
   var bd = $('btnDmEnviar');
-  if(bd) bd.addEventListener('click', function(){
+  if(bd) bd.addEventListener('click', async function(){
     var inp = $('dmChatInput'); if(!inp) return;
-    if(enviarDM(state._dmSel, inp.value)){ inp.value=''; atualizarMeetingLeve(); }
+    if(await enviarDM(state._dmSel, inp.value)){ inp.value=''; atualizarMeetingLeve(); }
   });
   var af = $('audFiltro');
   if(af) af.addEventListener('input', renderAuditoriaLocal);
@@ -10995,7 +11065,7 @@ function inicializarMeetingEDock(){
     state.auditoria.forEach(function(r){ enviarLogServidor(r); n++; });
     toast(n + ' registro(s) de auditoria enviado(s) ao servidor (quando ligado).');
   });
-  try{ setInterval(function(){ try{ registrarPresencaAtual(); sincronizarPresencaServidor(); renderDockLista(); }catch(e){} }, 30000); }catch(e){}
+  try{ setInterval(function(){ try{ registrarPresencaAtual(); sincronizarPresencaServidor(); renderDockLista(); carregarMeetingServidor().then(function(){ try{ atualizarMeetingLeve(); }catch(e){} }); }catch(e){} }, 30000); }catch(e){}
 }
 inicializarMeetingEDock();
 
