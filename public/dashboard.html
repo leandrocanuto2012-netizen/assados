@@ -152,6 +152,7 @@
 *{margin:0;padding:0;box-sizing:border-box;font-family:'Quicksand','Segoe UI',system-ui,-apple-system,Roboto,'Helvetica Neue',Arial,sans-serif}
 body{background:var(--bg);color:var(--text);font-size:14px;line-height:1.5}
 .hidden{display:none!important}
+.menu-item.hidden-segmento,.menu-group.hidden-segmento{display:none!important}
 .login-box{background:#fff;padding:40px;border-radius:16px;box-shadow:0 20px 60px rgba(0,0,0,.3);width:380px;max-width:90vw}
 .login-brand{display:block;width:220px;height:176px;object-fit:contain;background:#0645ad;border-radius:14px;margin:0 auto 20px}
 .login-box h1{font-size:28px;font-weight:700;color:var(--accent-dark);margin-bottom:4px}
@@ -1392,6 +1393,114 @@ const LOGOS_DISPONIVEIS = [
   { valor: 'nobre_dourado_metalico.png', nome: 'Dourado Metálico' },
   { valor: 'nobre_bordogold_metalico.png', nome: 'Bordo Gold Metálico' }
 ];
+/* Segmento da empresa (Configurações > Segmento, salvo no servidor):
+   os módulos de alimentação só aparecem para segmentos de alimentação.
+   Sem segmento salvo, mostra tudo (comportamento de antes). */
+const SEGMENTOS_EMPRESA = {
+  acougue: 'Açougue e Casa de Carnes', mercearia: 'Mercearia e Mercado',
+  padaria: 'Padaria e Confeitaria', restaurante: 'Restaurante e Lanchonete',
+  vestuario: 'Vestuário e Calçados', autopecas: 'Autopeças e Mecânica',
+  farmacia: 'Farmácia e Drogaria', papelaria: 'Papelaria e Livraria',
+  eletronicos: 'Eletrônicos e Informática', moveis: 'Móveis e Decoração',
+  geral: 'Comércio em Geral'
+};
+const SEGMENTOS_ALIMENTACAO = ['acougue', 'mercearia', 'padaria', 'restaurante'];
+/* Módulos de comida: comandas, fichas técnicas (= receitas), ordens de
+   produção e produção. */
+const MODULOS_ALIMENTACAO = ['comandas', 'comandas-mesas', 'fichas-tecnicas', 'ordens-servico', 'producao', 'producao-controle'];
+/* Mapa de módulos essenciais por segmento (aba Segmento). Base = o que
+   todo comércio usa; extras = o essencial de cada segmento. Os módulos
+   de alimentação valem para todo segmento de alimentação. */
+const MODULOS_BASE = ['dashboard', 'caixa', 'pdv', 'vendas', 'estoque', 'compras', 'contas', 'financeiro', 'fluxo-caixa', 'notas-fiscais', 'notas', 'boletos', 'clientes', 'crm', 'clientes-crm', 'funcionarios', 'ponto', 'meeting', 'agenda', 'post-its', 'calculadora', 'configuracoes'];
+const MODULOS_EXTRAS_SEGMENTO = {
+  acougue: ['comandas', 'pedidos', 'fichas-tecnicas', 'producao', 'producao-controle', 'eventos'],
+  mercearia: ['pedidos', 'pedidos-site'],
+  padaria: ['comandas', 'fichas-tecnicas', 'producao', 'producao-controle', 'pedidos', 'eventos'],
+  restaurante: ['comandas', 'comandas-mesas', 'pedidos-site', 'ifood', 'fichas-tecnicas', 'producao', 'eventos'],
+  vestuario: ['pedidos', 'pedidos-site'],
+  autopecas: ['ordens-servico', 'estoque-wms', 'transporte'],
+  farmacia: ['estoque-wms'],
+  papelaria: [],
+  eletronicos: ['ordens-servico', 'estoque-wms'],
+  moveis: ['pedidos', 'ordens-servico', 'transporte'],
+  geral: []
+};
+/* Universo curado pelo mapa: só estes módulos podem ser escondidos por
+   segmento. Qualquer outro módulo (RH, logística, admin, infra etc.)
+   nunca é tocado pelo segmento — não some nada que o mapa não conhece. */
+const MODULOS_MAPA_UNIVERSO = new Set([...MODULOS_BASE, ...Object.values(MODULOS_EXTRAS_SEGMENTO).flat(), ...MODULOS_ALIMENTACAO]);
+/* Segmento padrão da Casa de Assados: sem segmento publicado, ou com
+   açougue/mercearia, vale o comportamento de hoje — todos os módulos
+   visíveis. O mapa só esconde módulos depois que um segmento diferente
+   for publicado. */
+const SEGMENTOS_PADRAO = ['acougue', 'mercearia'];
+function mapaModulosSegmento(seg){
+  if (!seg) return null;
+  return new Set([...MODULOS_BASE, ...(MODULOS_EXTRAS_SEGMENTO[seg] || []), ...(SEGMENTOS_ALIMENTACAO.includes(seg) ? MODULOS_ALIMENTACAO : [])]);
+}
+function moduloPermitidoPeloSegmento(view){
+  if (!empresaSegmento) return true; // nada publicado: tudo como hoje
+  if (SEGMENTOS_PADRAO.includes(empresaSegmento)) return true; // padrão: nada some
+  if (!MODULOS_MAPA_UNIVERSO.has(view)) return true; // fora da curadoria: não some
+  const mapa = mapaModulosSegmento(empresaSegmento);
+  return mapa ? mapa.has(view) : true;
+}
+let empresaSegmento = null; // null = sem segmento salvo no servidor
+let empresaLogoPublicada = null; // data URI da logo enviada (servidor)
+let empresaCategorias = []; // categorias de produtos (servidor)
+function segmentoEhAlimentacao(){ return !empresaSegmento || SEGMENTOS_ALIMENTACAO.includes(empresaSegmento); }
+/* Categorias-base de cada segmento (botão "Aplicar modelos do segmento").
+   Só entram as que ainda não existem — nunca duplica. */
+const CATEGORIAS_SEGMENTO = {
+  acougue: ['Carnes Bovinas', 'Carnes Suínas', 'Aves', 'Linguiças e Embutidos', 'Bebidas', 'Carvão e Acessórios'],
+  mercearia: ['Mercearia', 'Bebidas', 'Limpeza', 'Higiene', 'Hortifruti', 'Padaria'],
+  padaria: ['Pães', 'Bolos', 'Salgados', 'Doces', 'Bebidas', 'Insumos'],
+  restaurante: ['Entradas', 'Pratos Principais', 'Bebidas', 'Sobremesas', 'Marmitex'],
+  vestuario: ['Masculino', 'Feminino', 'Infantil', 'Calçados', 'Acessórios'],
+  autopecas: ['Motor', 'Freios', 'Suspensão', 'Elétrica', 'Filtros', 'Óleos e Fluidos'],
+  farmacia: ['Medicamentos', 'Higiene', 'Cosméticos', 'Perfumaria', 'Conveniência'],
+  papelaria: ['Papelaria', 'Escritório', 'Escolar', 'Informática', 'Artesanato'],
+  eletronicos: ['Celulares', 'Informática', 'Áudio e Vídeo', 'Acessórios', 'Eletrodomésticos'],
+  moveis: ['Sala', 'Quarto', 'Cozinha', 'Escritório', 'Decoração'],
+  geral: ['Geral']
+};
+/* Ordem da logo: logo enviada (servidor) > logo pronta (navegador) > padrão. */
+function resolverLogoSrc(){
+  if (empresaLogoPublicada) return empresaLogoPublicada;
+  return '/icons/' + getLogoSelecionada();
+}
+function aplicarLogo(){
+  const src = resolverLogoSrc();
+  document.querySelectorAll('.brand-logo').forEach(img => { if (img) img.src = src; });
+  const favicon = document.querySelector('link[rel="icon"]');
+  if (favicon) favicon.href = src;
+}
+function aplicarFiltroSegmentoMenu(){
+  document.querySelectorAll('.menu-item').forEach(item => {
+    item.classList.toggle('hidden-segmento', !moduloPermitidoPeloSegmento(item.dataset.view));
+  });
+  document.querySelectorAll('.menu-group').forEach(group => {
+    group.classList.toggle('hidden-segmento', Boolean(!group.querySelector('.menu-item:not(.hidden):not(.hidden-segmento)')));
+  });
+}
+/* Identidade da empresa no servidor (/api/empresa-publica, sem login):
+   segmento + logo publicada. Vale para todos os usuários, não só para
+   o navegador do admin. Falha silenciosa — mantém o que já estava. */
+async function carregarIdentidadeEmpresa(){
+  let ctrl = null, timer = null;
+  try{
+    if (typeof AbortController !== 'undefined'){ ctrl = new AbortController(); timer = setTimeout(()=>{ try{ ctrl.abort(); }catch(e){} }, 8000); }
+    const r = await fetch(apiUrl('/api/empresa-publica') + '?_cb=' + Date.now(), { cache: 'no-store', ...(ctrl ? { signal: ctrl.signal } : {}) });
+    if (timer) clearTimeout(timer);
+    if (!r.ok) return;
+    const d = await r.json().catch(()=>({}));
+    empresaSegmento = (d.segmento || '').trim() || null;
+    empresaLogoPublicada = (d.logo || '').trim() || null;
+    empresaCategorias = Array.isArray(d.categorias) ? d.categorias.filter(c => typeof c === 'string' && c.trim()) : [];
+    aplicarLogo();
+    aplicarFiltroSegmentoMenu();
+  }catch(e){ if (timer) clearTimeout(timer); }
+}
 let currentUser = null;
 let currentSessionToken = null;
 let currentView = 'dashboard';
@@ -1405,14 +1514,10 @@ function atualizarListaDeLogos(){
 }
 function aplicarLogoSelecionada(arquivo = getLogoSelecionada()){
   localStorage.setItem('assados_logo_selecionada', arquivo);
-  const caminho = '/icons/' + arquivo;
-  document.querySelectorAll('.brand-logo').forEach(img => {
-    if (img) img.src = caminho;
-  });
-  const favicon = document.querySelector('link[rel="icon"]');
-  if (favicon) favicon.href = caminho;
   const select = document.getElementById('brandLogoSelect');
   if (select) select.value = arquivo;
+  /* A logo enviada no servidor tem prioridade: sem ela, vale a pronta. */
+  aplicarLogo();
 }
 async function apiGET(path, options={}){
   if(!conexaoServidorLigada()) return {};
@@ -1752,6 +1857,11 @@ function showView(view){
      (o perfil inclui os comuns), mas o clique caía aqui e voltava para
      'pdv-usuario', então o usuário nunca abria a tela. */
   if(isPdvUser()){ const _pdv=['pdv-usuario','caixa','ponto-usuario','consultas-usuario','dashboard','agenda','post-its','calculadora','meeting']; if(String(currentUser?.role||'').toLowerCase()==='atendente') _pdv.push('clientes'); if(!_pdv.includes(view)) view='pdv-usuario'; }
+  /* Segmento: módulos fora do mapa do segmento publicado não abrem
+     (também somem do menu em aplicarFiltroSegmentoMenu). Sem segmento
+     publicado, ou com o segmento padrão (açougue/mercearia), tudo abre
+     como hoje. */
+  if (!moduloPermitidoPeloSegmento(view)){ toast('Este módulo não faz parte do segmento atual da empresa.'); view = isPdvUser() ? 'pdv-usuario' : 'dashboard'; }
   const perfil=perfilPersonalizadoDoUsuario();
   const _role=String(currentUser?.role||'').toLowerCase().trim(); const _isAdmin=['admin','adm','administrador','administrador geral'].includes(_role)||(currentUser?.nivel_permissao||0)>=6;
   /* Correção 09/12/2026 — bloqueio de tela: módulo só-de-ADM (ex.:
@@ -1855,10 +1965,11 @@ function perfilPersonalizadoDoUsuario(){
 function aplicarMenuPerfil(){
   const r=String(currentUser?.role||'').toLowerCase().trim();
   const isAdmin=['admin','adm','administrador','administrador geral'].includes(r)||(currentUser?.nivel_permissao||0)>=6;
-  if(isAdmin||!currentUser){document.querySelectorAll('.menu-item,.menu-group').forEach(e=>e.classList.remove('hidden'));return;} /* v6: sem sessão mostra o menu inteiro */
+  if(isAdmin||!currentUser){document.querySelectorAll('.menu-item,.menu-group').forEach(e=>e.classList.remove('hidden'));aplicarFiltroSegmentoMenu();return;} /* v6: sem sessão mostra o menu inteiro */
   const perfil=perfilPersonalizadoDoUsuario();
   document.querySelectorAll('.menu-item').forEach(item=>item.classList.toggle('hidden',Boolean(perfil&&!perfil.modulos.includes(item.dataset.view))));
   document.querySelectorAll('.menu-group').forEach(group=>group.classList.toggle('hidden',Boolean(perfil&&!group.querySelector('.menu-item:not(.hidden)'))));
+  aplicarFiltroSegmentoMenu();
   /* Ícones do topo que abrem telas só-de-ADM (monitoramento, Controle
      Matriz, IA de Vendas): escondidos para quem não é ADM — antes
      apareciam para todo mundo, inclusive o "Acesso remoto" abaixo de IA. */
@@ -3553,6 +3664,20 @@ function produtoFotoRemover(){
   const inp = document.getElementById('pFoto');
   if(inp){ inp.value = ''; }
 }
+/* Categorias do produto: quando a empresa já tem categorias aplicadas
+   (aba Segmento), o select usa elas; sem categorias, usa a lista de
+   sempre. A categoria do produto em edição é mantida mesmo se não
+   estiver na lista. */
+function preencherCategoriasProduto(categoriaAtual){
+  const sel = document.getElementById('pCat');
+  if (!sel) return;
+  const lista = (Array.isArray(empresaCategorias) && empresaCategorias.length) ? empresaCategorias : ['Pães','Bolos','Assados','Salgados','Bebidas','Complementos','Insumos'];
+  const atual = String(categoriaAtual || '');
+  const opcoes = [...lista];
+  if (atual && !opcoes.includes(atual)) opcoes.unshift(atual);
+  sel.innerHTML = opcoes.map(c => `<option>${escaparHtmlIntegracao(c)}</option>`).join('');
+  sel.value = atual || opcoes[0];
+}
 function modalProduto(p){
   p = p || {};
   document.getElementById('modalContainer').innerHTML = `<div class="modal-overlay" onclick="if(event.target===this)this.remove()">
@@ -3581,6 +3706,7 @@ function modalProduto(p){
       <div class="form-actions"><button class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Cancelar</button>
       <button class="btn btn-primary" onclick="salvarProduto(${p.id??'null'})"><i data-lucide="save"></i> Salvar</button></div></div></div>`;
   preencherFormulario({pNome:p.nome,pSku:p.sku,pCat:p.categoria||'Pães',pSabor:p.sabor,pPreco:p.preco_venda||0,pPrecoKg:p.preco_por_kg||0,pCusto:p.custo||0,pMin:p.estoque_minimo??20,pProdProp:String(p.producao_propria!==false)});
+  preencherCategoriasProduto(p.categoria);
   window._produtoImagem = p.imagem || '';
   if(window._produtoImagem){
     const _pv=document.getElementById('pFotoPreview'), _st=document.getElementById('pFotoStatus');
@@ -4742,6 +4868,11 @@ async function renderConfiguracoes(){
   const listaFuncs = (funcs.funcionarios||[]).filter(f=>String(f.status||'').toUpperCase()!=='INATIVO' && String(f.id)!==String(a.id));
   const remoto = cfg.acesso_remoto_url || '';
   const emp = cfg.empresa_matriz || {};
+  const segmentoSalvo = cfg.empresa_segmento || 'acougue';
+  const logoSalva = cfg.empresa_logo || '';
+  const catsAplicadas = Array.isArray(cfg.empresa_categorias) ? cfg.empresa_categorias : [];
+  const opcoesSegmento = Object.entries(SEGMENTOS_EMPRESA).map(([v, rotulo]) => `<option value="${v}" ${v === segmentoSalvo ? 'selected' : ''}>${escaparHtmlIntegracao(rotulo)}</option>`).join('');
+  const opcoesLogoPronta = LOGOS_DISPONIVEIS.map(l => `<option value="${l.valor}">${escaparHtmlIntegracao(l.nome)}</option>`).join('');
   window._acessoRemotoUrl = remoto;
   box.innerHTML = `
     <div class="grid-2">
@@ -4801,6 +4932,25 @@ async function renderConfiguracoes(){
       </div>
     </div>
     <div class="grid-2" style="margin-top:16px">
+      <div class="card" style="grid-column:1/-1"><div class="card-title"><i data-lucide="store"></i> Segmento e logo da empresa</div>
+        <p class="card-sub" style="margin:8px 0">O segmento define os módulos essenciais que aparecem no menu e as categorias-base dos produtos. Sem segmento publicado, ou com açougue/mercearia, tudo continua como hoje — nada some. A logo publicada vale para todos os usuários e para a tela de login.</p>
+        <div class="form-grid">
+          <div class="form-group"><label>Segmento da empresa</label><select id="cfgSegmento" onchange="atualizarMapaSegmento()">${opcoesSegmento}</select></div>
+          <div class="form-group"><label>Logo pronta</label><select id="cfgLogoPronta" onchange="aplicarLogoSelecionada(this.value)">${opcoesLogoPronta}</select></div>
+          <div class="form-group" style="grid-column:1/-1"><label>Enviar nova logo (PNG, JPG, WEBP ou GIF — até 500 KB)</label><input id="cfgLogoArquivo" type="file" accept="image/png,image/jpeg,image/webp,image/gif" onchange="aoEscolherLogoArquivo(this)"></div>
+          <div class="form-group" style="grid-column:1/-1"><label>Prévia da logo</label><img id="cfgLogoPrevia" style="max-height:90px;max-width:260px;object-fit:contain;background:#f1f5f9;border-radius:8px" ${logoSalva ? `src="${escaparHtmlIntegracao(logoSalva)}"` : ''} alt="Prévia da logo"></div>
+          <div class="form-group" style="grid-column:1/-1"><label>Modelos do segmento</label><div id="cfgMapaSegmento" style="font-size:13px"></div></div>
+          <div class="form-group" style="grid-column:1/-1"><label>Categorias aplicadas</label><div id="cfgCategoriasAplicadas" style="font-size:13px">${catsAplicadas.length ? catsAplicadas.map(escaparHtmlIntegracao).join(' · ') : 'Nenhuma categoria aplicada ainda.'}</div></div>
+        </div>
+        <div class="form-actions">
+          <button class="btn btn-secondary" onclick="aplicarModelosSegmento()"><i data-lucide="layout-template"></i> Aplicar modelos do segmento</button>
+          <button class="btn btn-secondary" onclick="removerLogoPublicada()">Remover logo enviada</button>
+          <button class="btn btn-primary" onclick="publicarSegmentoLogo()"><i data-lucide="megaphone"></i> Publicar</button>
+        </div>
+        <p id="cfgSegmentoStatus" style="font-size:13px;color:var(--muted)">${logoSalva ? 'Há uma logo enviada publicada — a logo pronta só vale se não houver logo enviada.' : 'Sem logo enviada: vale a logo pronta selecionada.'}</p>
+      </div>
+    </div>
+    <div class="grid-2" style="margin-top:16px">
       <div class="card"><div class="card-title"><i data-lucide="user-plus"></i> Designar outro administrador</div>
         <p class="card-sub" style="margin:8px 0">Escolha um funcionário ativo para também ser administrador (perfil admin, nível 6). O ADM atual continua administrador — ninguém é rebaixado aqui.</p>
         <div class="form-grid"><div class="form-group" style="grid-column:1/-1"><label>Funcionário</label><select id="cfgDesignarFunc">${listaFuncs.map(f=>`<option value="${f.id}">${escaparHtmlIntegracao(f.nome||'')} — ${escaparHtmlIntegracao(f.matricula||'')} (${escaparHtmlIntegracao(f.cargo||f.role||'')})</option>`).join('') || '<option value="">Nenhum funcionário ativo disponível</option>'}</select></div></div>
@@ -4827,6 +4977,8 @@ async function renderConfiguracoes(){
   lucide.createIcons();
   carregarChamadasSuporte();
   carregarConfigFiscalAdm();
+  const _lp = document.getElementById('cfgLogoPronta'); if (_lp) _lp.value = getLogoSelecionada();
+  atualizarMapaSegmento();
 }
 async function salvarDadosMatriz(){
   const empresa_matriz = {
@@ -4840,6 +4992,78 @@ async function salvarDadosMatriz(){
   };
   const r = await apiPOST('/api/admin/configuracoes', { empresa_matriz });
   if(r && r.sucesso){ toast('Dados da matriz salvos.'); renderConfiguracoes(); } else toast((r && r.erro) || 'Não foi possível salvar os dados da matriz', 'error');
+}
+/* Segmento e logo (aba Segmento): publicar grava no servidor e vale
+   para todos os usuários; sem servidor, avisa que não salvou (sem
+   sucesso falso). A logo enviada tem prioridade sobre a logo pronta. */
+let _logoUploadDataUrl = null;
+function aoEscolherLogoArquivo(input){
+  const f = input.files && input.files[0];
+  const prev = document.getElementById('cfgLogoPrevia');
+  if (!f){ _logoUploadDataUrl = null; if (prev) prev.removeAttribute('src'); return; }
+  if (!/^image\//.test(f.type)){ toast('Envie uma imagem (PNG, JPG, WEBP ou GIF).','error'); input.value=''; return; }
+  if (f.size > 500*1024){ toast('A logo precisa ter no máximo 500 KB.','error'); input.value=''; return; }
+  const rd = new FileReader();
+  rd.onload = ()=>{ _logoUploadDataUrl = String(rd.result||''); if (prev) prev.src = _logoUploadDataUrl; };
+  rd.readAsDataURL(f);
+}
+function atualizarMapaSegmento(){
+  const seg = document.getElementById('cfgSegmento')?.value || '';
+  const el = document.getElementById('cfgMapaSegmento');
+  if (!el) return;
+  if (!seg){ el.textContent = 'Escolha o segmento para ver os módulos essenciais.'; return; }
+  if (SEGMENTOS_PADRAO.includes(seg)){ el.innerHTML = '<b>Segmento padrão:</b> todos os módulos atuais continuam visíveis — nada some.'; return; }
+  const mapa = mapaModulosSegmento(seg);
+  const nomes = [...mapa].map(id => (MODULOS_PERMISSAO_UI.find(m => m[0] === id) || [id, id])[1]);
+  el.innerHTML = '<b>Módulos essenciais deste segmento:</b> ' + nomes.map(escaparHtmlIntegracao).join(' · ');
+}
+async function publicarSegmentoLogo(){
+  const segmento = document.getElementById('cfgSegmento')?.value || '';
+  if (!segmento || !SEGMENTOS_EMPRESA[segmento]){ toast('Escolha o segmento.','error'); return; }
+  const corpo = { empresa_segmento: segmento };
+  if (_logoUploadDataUrl) corpo.empresa_logo = _logoUploadDataUrl;
+  const r = await apiPOST('/api/admin/configuracoes', corpo);
+  if (r && r.modoLocal){ toast('Servidor offline — a publicação não foi salva no servidor.','error'); return; }
+  if (r && r.sucesso){
+    empresaSegmento = r.empresa_segmento || segmento || null;
+    if (r.empresa_logo !== undefined) empresaLogoPublicada = r.empresa_logo || null;
+    _logoUploadDataUrl = null;
+    aplicarLogo();
+    aplicarFiltroSegmentoMenu();
+    toast('Segmento e logo publicados para todos os usuários.');
+    renderConfiguracoes();
+  } else toast((r && r.erro) || 'Não foi possível publicar.', 'error');
+}
+async function removerLogoPublicada(){
+  if (!confirm('Remover a logo enviada? Volta a valer a logo pronta selecionada.')) return;
+  const r = await apiPOST('/api/admin/configuracoes', { empresa_logo: '' });
+  if (r && r.modoLocal){ toast('Servidor offline — a remoção não foi salva no servidor.','error'); return; }
+  if (r && r.sucesso){ empresaLogoPublicada = null; aplicarLogo(); toast('Logo enviada removida.'); renderConfiguracoes(); }
+  else toast((r && r.erro) || 'Não foi possível remover a logo.', 'error');
+}
+/* Modelos do segmento: insere as categorias-base do segmento, só as que
+   ainda não existem (sem duplicar). Se o catálogo já tiver produtos,
+   pede confirmação antes. */
+async function aplicarModelosSegmento(){
+  const segmento = document.getElementById('cfgSegmento')?.value || empresaSegmento || '';
+  if (!segmento || !CATEGORIAS_SEGMENTO[segmento]){ toast('Escolha o segmento primeiro.','error'); return; }
+  const modelos = CATEGORIAS_SEGMENTO[segmento];
+  const cfg = await apiGET('/api/admin/configuracoes');
+  if (cfg.erro){ toast(cfg.erro || 'Não foi possível carregar as categorias atuais.', 'error'); return; }
+  const atuais = Array.isArray(cfg.empresa_categorias) ? cfg.empresa_categorias : [];
+  const novas = modelos.filter(c => !atuais.includes(c));
+  if (!novas.length){ toast('As categorias deste segmento já estão aplicadas.'); return; }
+  let totalProdutos = 0;
+  try { const rp = await apiGET('/api/produtos'); totalProdutos = (rp.produtos || []).length; } catch(e){}
+  if (totalProdutos > 0 && !confirm(`O catálogo já tem ${totalProdutos} produto(s). Aplicar as categorias do segmento ${SEGMENTOS_EMPRESA[segmento]}? As categorias novas serão acrescentadas às que já existem, sem apagar nenhuma.`)) return;
+  const lista = [...atuais, ...novas];
+  const r = await apiPOST('/api/admin/configuracoes', { empresa_categorias: lista });
+  if (r && r.modoLocal){ toast('Servidor offline — as categorias não foram salvas no servidor.','error'); return; }
+  if (r && r.sucesso){
+    empresaCategorias = Array.isArray(r.empresa_categorias) ? r.empresa_categorias : lista;
+    toast(`Modelos aplicados: ${novas.length} categoria(s) nova(s) — ${novas.join(', ')}.`);
+    renderConfiguracoes();
+  } else toast((r && r.erro) || 'Não foi possível aplicar os modelos.', 'error');
 }
 async function salvarConfigFiscalAdm(){
   const corpo = {
@@ -7676,6 +7900,9 @@ async function iniciarSessao(){
   } catch(e){}
   try { atualizarListaDeLogos(); } catch(e){}
   try { aplicarLogoSelecionada(); } catch(e){}
+  /* Identidade da empresa no servidor (segmento + logo publicada): vale
+     para todos os usuários. Carrega antes de abrir a tela inicial. */
+  try { await carregarIdentidadeEmpresa(); } catch(e){}
   try { carregarEstadoSistema(); } catch(e){ console.log('carregarEstadoSistema falhou mas vou continuar', e); }
   try {
     /* F5: volta para a tela onde o usuário estava (salva no servidor).

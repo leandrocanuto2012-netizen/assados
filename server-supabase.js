@@ -5384,6 +5384,34 @@ function salvarConfigSistema(chave, valor) {
 function empresaMatriz(){
   try { return JSON.parse(configSistema('empresa_matriz') || '{}') || {}; } catch (e) { return {}; }
 }
+// Categorias de produtos da empresa (aba Segmento > modelos): lista de
+// nomes guardada como JSON na mesma chave/valor. O formulário de produto
+// usa essa lista quando ela existe; sem ela, usa a lista padrão.
+function lerCategoriasEmpresa(){
+  try {
+    const v = JSON.parse(configSistema('empresa_categorias') || '[]');
+    return Array.isArray(v) ? v.filter(x => typeof x === 'string' && x.trim()).map(x => x.trim()) : [];
+  } catch (e) { return []; }
+}
+// Segmento da empresa (aba Segmento nas Configurações do ADM): o segmento
+// decide quais módulos aparecem no menu — os módulos de alimentação só
+// aparecem para segmentos de alimentação — e a logo publicada vale para
+// todos os usuários e para a tela de login.
+const SEGMENTOS_EMPRESA = {
+  acougue: 'Açougue e Casa de Carnes',
+  mercearia: 'Mercearia e Mercado',
+  padaria: 'Padaria e Confeitaria',
+  restaurante: 'Restaurante e Lanchonete',
+  vestuario: 'Vestuário e Calçados',
+  autopecas: 'Autopeças e Mecânica',
+  farmacia: 'Farmácia e Drogaria',
+  papelaria: 'Papelaria e Livraria',
+  eletronicos: 'Eletrônicos e Informática',
+  moveis: 'Móveis e Decoração',
+  geral: 'Comércio em Geral'
+};
+const SEGMENTOS_ALIMENTACAO = ['acougue', 'mercearia', 'padaria', 'restaurante'];
+const EMPRESA_LOGO_MAX_BYTES = 700 * 1024; // data URI da logo enviada (coluna valor é text)
 app.get('/api/admin/configuracoes', (req, res) => {
   if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador acessa as Configurações.' });
   const admin = (DB.funcionarios || []).find(f => String(f.id) === String(req.usuario.id));
@@ -5392,7 +5420,7 @@ app.get('/api/admin/configuracoes', (req, res) => {
   const avisoConfig = (STATUS_BANCO.tabelas_com_erro || []).includes('configuracoes_sistema')
     ? 'A tabela configuracoes_sistema não foi encontrada no Supabase — rode a migração sql/15-folha-pagamento.sql (ela também cria essa tabela). Sem ela, o acesso remoto configurado não fica salvo após reiniciar.'
     : null;
-  res.json({ sucesso: true, admin: adminSemSenha(admin), acesso_remoto_url: configSistema('acesso_remoto_url'), empresa_matriz: empresaMatriz(), aviso_config: avisoConfig });
+  res.json({ sucesso: true, admin: adminSemSenha(admin), acesso_remoto_url: configSistema('acesso_remoto_url'), empresa_matriz: empresaMatriz(), empresa_segmento: configSistema('empresa_segmento') || '', empresa_logo: configSistema('empresa_logo') || '', empresa_categorias: lerCategoriasEmpresa(), aviso_config: avisoConfig });
 });
 app.post('/api/admin/configuracoes', async (req, res) => {
   if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador altera as Configurações.' });
@@ -5450,6 +5478,57 @@ app.post('/api/admin/configuracoes', async (req, res) => {
     }
     salvarConfigSistema('acesso_remoto_url', urlRemoto);
   }
+  // Segmento da empresa: só aceita um valor da lista SEGMENTOS_EMPRESA.
+  // Gravado com upsert aguardado no Supabase (mesmo padrão do acesso
+  // remoto — sem sucesso falso).
+  if (b.empresa_segmento !== undefined) {
+    const segmento = String(b.empresa_segmento || '').trim();
+    if (segmento && !SEGMENTOS_EMPRESA[segmento]) return res.status(400).json({ sucesso: false, erro: 'Segmento inválido.' });
+    if (USAR_SUPABASE) {
+      try {
+        const { error: erroSeg } = await supabase.from('configuracoes_sistema').upsert({ chave: 'empresa_segmento', valor: segmento, atualizado_em: agora() }, { onConflict: 'chave' });
+        if (erroSeg) throw erroSeg;
+      } catch (e) {
+        return res.status(500).json({ sucesso: false, erro: 'Não foi possível salvar o segmento no Supabase: ' + (e.message || e) + ' — rode a migração sql/15-folha-pagamento.sql.' });
+      }
+    }
+    salvarConfigSistema('empresa_segmento', segmento);
+  }
+  // Logo enviada da empresa: data URI de imagem (PNG, JPG, WEBP, GIF ou
+  // SVG), no máximo ~700 KB. Vazio limpa a logo enviada (volta a valer a
+  // logo pronta). Mesmo padrão de upsert aguardado — sem sucesso falso.
+  if (b.empresa_logo !== undefined) {
+    const logo = String(b.empresa_logo || '').trim();
+    if (logo && !/^data:image\/(png|jpe?g|webp|gif|svg\+xml);base64,/.test(logo)) return res.status(400).json({ sucesso: false, erro: 'Logo inválida — envie uma imagem (PNG, JPG, WEBP, GIF ou SVG).' });
+    if (logo && Buffer.byteLength(logo, 'utf8') > EMPRESA_LOGO_MAX_BYTES) return res.status(400).json({ sucesso: false, erro: 'Logo muito grande — no máximo 700 KB.' });
+    if (USAR_SUPABASE) {
+      try {
+        const { error: erroLogo } = await supabase.from('configuracoes_sistema').upsert({ chave: 'empresa_logo', valor: logo, atualizado_em: agora() }, { onConflict: 'chave' });
+        if (erroLogo) throw erroLogo;
+      } catch (e) {
+        return res.status(500).json({ sucesso: false, erro: 'Não foi possível salvar a logo no Supabase: ' + (e.message || e) + ' — rode a migração sql/15-folha-pagamento.sql.' });
+      }
+    }
+    salvarConfigSistema('empresa_logo', logo);
+  }
+  // Categorias de produtos (aba Segmento > modelos): lista de nomes
+  // (array JSON). Só aceita textos curtos, sem duplicar, no máximo 40.
+  // Mesmo padrão de upsert aguardado — sem sucesso falso.
+  if (b.empresa_categorias !== undefined) {
+    const lista = Array.isArray(b.empresa_categorias) ? b.empresa_categorias : null;
+    if (!lista) return res.status(400).json({ sucesso: false, erro: 'Categorias inválidas.' });
+    const categorias = [...new Set(lista.filter(x => typeof x === 'string').map(x => x.trim()).filter(x => x))].slice(0, 40);
+    if (categorias.some(c => c.length > 80)) return res.status(400).json({ sucesso: false, erro: 'Categoria muito longa — no máximo 80 caracteres.' });
+    if (USAR_SUPABASE) {
+      try {
+        const { error: erroCat } = await supabase.from('configuracoes_sistema').upsert({ chave: 'empresa_categorias', valor: JSON.stringify(categorias), atualizado_em: agora() }, { onConflict: 'chave' });
+        if (erroCat) throw erroCat;
+      } catch (e) {
+        return res.status(500).json({ sucesso: false, erro: 'Não foi possível salvar as categorias no Supabase: ' + (e.message || e) + ' — rode a migração sql/15-folha-pagamento.sql.' });
+      }
+    }
+    salvarConfigSistema('empresa_categorias', JSON.stringify(categorias));
+  }
   // Dados da matriz/empresa: validados e gravados com upsert aguardado
   // no Supabase (mesmo padrão do acesso remoto — sem sucesso falso).
   if (b.empresa_matriz !== undefined && b.empresa_matriz !== null) {
@@ -5476,7 +5555,15 @@ app.post('/api/admin/configuracoes', async (req, res) => {
     salvarConfigSistema('empresa_matriz', JSON.stringify(empresa));
   }
   saveDB();
-  res.json({ sucesso: true, admin: adminSemSenha(admin), acesso_remoto_url: configSistema('acesso_remoto_url'), empresa_matriz: empresaMatriz() });
+  res.json({ sucesso: true, admin: adminSemSenha(admin), acesso_remoto_url: configSistema('acesso_remoto_url'), empresa_matriz: empresaMatriz(), empresa_segmento: configSistema('empresa_segmento') || '', empresa_logo: configSistema('empresa_logo') || '', empresa_categorias: lerCategoriasEmpresa() });
+});
+// Identidade pública da empresa — SEM autenticação (rota pública em
+// permissoes.js): só nome fantasia, segmento, logo e categorias, para a
+// tela de login e para o dashboard aplicarem antes/depois do login.
+// Nada secreto aqui.
+app.get('/api/empresa-publica', (req, res) => {
+  const matriz = empresaMatriz();
+  res.json({ nome_fantasia: matriz.nome_fantasia || '', segmento: configSistema('empresa_segmento') || '', logo: configSistema('empresa_logo') || '', categorias: lerCategoriasEmpresa() });
 });
 app.post('/api/admin/alterar-senha', async (req, res) => {
   if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador altera a senha do ADM.' });

@@ -109,6 +109,23 @@ try{
     document.getElementById('ok').textContent='Você já está logado como '+(parsed.nome||parsed.matricula||'usuário')+'. Clique em Entrar para ir ao dashboard ou Limpar sessão.';
   }
 }catch(e){}
+
+// Logo publicada da empresa (Configurações > Segmento): se o servidor
+// tiver uma logo, usa ela no lugar do PNG atual; se a busca falhar, o
+// login continua normal com o PNG. Não mexe no fluxo de login.
+try{
+  fetch('/api/empresa-publica?_cb='+Date.now(), { cache: 'no-store' })
+    .then(function(r){ return r.ok ? r.json() : null; })
+    .then(function(d){
+      if(d && d.logo){
+        var img = document.querySelector('.login-brand');
+        if(img) img.src = d.logo;
+        var fav = document.querySelector('link[rel="icon"]');
+        if(fav) fav.href = d.logo;
+      }
+    })
+    .catch(function(){});
+}catch(e){}
 </script>
 </body>
 </html>

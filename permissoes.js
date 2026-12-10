@@ -122,6 +122,10 @@ function podeAcessarModulo(usuario, modulo, perfis) {
 const ROTAS_PUBLICAS = [
   { metodo: 'GET', re: /^\/api\/status$/ },
   { metodo: 'GET', re: /^\/api\/health$/ },
+  // Identidade pública da empresa (nome fantasia, segmento e logo) — usada
+  // pela tela de login e pelo dashboard antes/depois do login. Só devolve
+  // dados de exibição, nada secreto.
+  { metodo: 'GET', re: /^\/api\/empresa-publica$/ },
   { metodo: 'POST', re: /^\/api\/login$/ },
   { metodo: 'POST', re: /^\/api\/senha\/solicitar$/ },
   { metodo: 'POST', re: /^\/api\/logout$/ },
