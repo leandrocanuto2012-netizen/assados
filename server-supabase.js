@@ -207,7 +207,7 @@ app.get('/loja', (req, res) => res.redirect('/site.html'));
 // Toda rota /api exige sessão válida, exceto a lista pública de permissoes.js
 // (login, site, webhook do bot e o mínimo que a loja consome).
 const permissoes = require('./permissoes');
-const { ehAdminTotal, podeVerTodasFiliais } = permissoes;
+const { ehAdminTotal, podeVerTodasFiliais, lerMapaFiliais, unidadesVisiveis } = permissoes;
 app.use(permissoes.middlewareApi({
   obterUsuario: (req) => usuarioPorToken(req),
   obterDB: () => DB,
@@ -926,19 +926,21 @@ function ehMatrizERP(usuario) {
   return !!usuario && (usuario.unidade_tipo === 'matriz' || Number(usuario.unidade_id) === 1);
 }
 // ===== ESTOQUE — visibilidade por unidade =====
-// Matriz/ADM vê o estoque total e o de todas as unidades; a filial só vê o
-// estoque da própria unidade (linhas e totais). O filtro é aplicado aqui,
-// na rota — a filial nunca recebe os dados das outras unidades. (O
+// Matriz/ADM vê o estoque total e o de todas as unidades; a filial vê o
+// estoque da própria unidade + o das filiais liberadas para ela no mapa
+// `filiais_por_funcionario` (configuracoes_sistema). O filtro é aplicado
+// aqui, na rota — a filial nunca recebe os dados das outras unidades. (O
 // middleware de APIs já reforça o mesmo escopo, mas a rota não depende dele.)
 function filtrarEstoquePorUsuario(lista, usuario) {
-  if (podeVerTodasFiliais(usuario)) return lista || [];
-  const uid = String(usuario?.unidade_id || '');
-  return (lista || []).filter(e => String(e.unidade_id) === uid);
+  const visiveis = unidadesVisiveisDoUsuario(usuario);
+  if (visiveis === null) return lista || [];
+  return (lista || []).filter(e => visiveis.includes(Number(e.unidade_id)));
 }
 function unidadesVisiveisEstoque(usuario) {
   const todas = (DB.unidades || []).filter(u => u.ativo !== false);
-  if (podeVerTodasFiliais(usuario)) return todas;
-  return todas.filter(u => String(u.id) === String(usuario?.unidade_id || ''));
+  const visiveis = unidadesVisiveisDoUsuario(usuario);
+  if (visiveis === null) return todas;
+  return todas.filter(u => visiveis.includes(Number(u.id)));
 }
 function resumoEstoque(linhas) {
   const por_unidade = {};
@@ -954,9 +956,11 @@ function resumoEstoque(linhas) {
 }
 function unidadeEstoqueEfetiva(req) {
   // Unidade que o usuário logado pode movimentar: matriz/ADM escolhe no
-  // corpo da requisição; filial é sempre a própria unidade, mesmo que o
-  // corpo peça outra.
+  // corpo da requisição; filial movimenta a própria unidade ou uma das
+  // filiais liberadas para ela — qualquer outra volta para a própria.
   if (podeVerTodasFiliais(req.usuario)) return req.body?.unidade_id ? Number(req.body.unidade_id) : 1;
+  const pedido = Number(req.body?.unidade_id);
+  if (Number.isFinite(pedido) && pedido > 0 && podeOperarUnidade(req.usuario, pedido)) return pedido;
   return Number(req.usuario?.unidade_id || 1);
 }
 function problemaSenha(v) {
@@ -1022,7 +1026,8 @@ app.post('/api/senha/solicitar', async (req, res) => {
 app.get('/api/senha/solicitacoes', (req, res) => {
   if (!ehAdminERP(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador ve as solicitacoes.' });
   const todas = (DB.solicitacoes_senha || []).slice().sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)));
-  const lista = ehMatrizERP(req.usuario) ? todas : todas.filter(s => String(s.unidade_id || '') === String(req.usuario?.unidade_id || ''));
+  const visiveis = unidadesVisiveisSemAdmin(req.usuario);
+  const lista = ehMatrizERP(req.usuario) ? todas : todas.filter(s => visiveis.includes(Number(s.unidade_id)));
   res.json({ solicitacoes: lista, pendentes: lista.filter(s => s.status === 'PENDENTE').length });
 });
 
@@ -1041,7 +1046,7 @@ app.post('/api/senha/redefinir', async (req, res) => {
   const s = (DB.solicitacoes_senha || []).find(x => String(x.id) === String(id));
   if (!s) return res.status(404).json({ sucesso: false, erro: 'Solicitacao nao encontrada.' });
   if (s.status !== 'PENDENTE') return res.status(409).json({ sucesso: false, erro: 'Essa solicitacao ja foi atendida.' });
-  if (!ehMatrizERP(req.usuario) && String(s.unidade_id || '') !== String(req.usuario?.unidade_id || '')) {
+  if (!ehMatrizERP(req.usuario) && !unidadesVisiveisSemAdmin(req.usuario).includes(Number(s.unidade_id))) {
     return res.status(403).json({ sucesso: false, erro: 'Voce so pode desbloquear solicitacoes da sua unidade.' });
   }
   const f = (DB.funcionarios || []).find(x => String(x.id) === String(s.funcionario_id) || String(x.matricula) === String(s.matricula));
@@ -1067,7 +1072,8 @@ function alertasOrdenados() {
 app.get('/api/seguranca/alertas', (req, res) => {
   const u = req.usuario || {};
   const todas = ehMatrizERP(u);
-  const lista = alertasOrdenados().filter(a => todas || String(a.unidade_id || '') === String(u.unidade_id || ''));
+  const visiveis = unidadesVisiveisSemAdmin(u);
+  const lista = alertasOrdenados().filter(a => todas || visiveis.includes(Number(a.unidade_id)));
   res.json({ alertas: lista, abertos: lista.filter(a => a.status === 'ABERTO').length, matriz: todas });
 });
 app.post('/api/seguranca/panico', async (req, res) => {
@@ -1306,11 +1312,12 @@ app.get('/api/fiscal/integracoes', (req, res) => {
 app.get('/api/cte', (req, res) => {
   const u = req.usuario || {};
   const matriz = ehMatrizERP(u);
+  const visiveis = unidadesVisiveisSemAdmin(u);
   const lista = (DB.cte_emissoes || []).slice()
     .filter(c => {
       if (matriz) return true;
       const o = (DB.ordens_transporte || []).find(x => String(x.id) === String(c.ordem_id));
-      return o && String(o.unidade_destino) === String(u.unidade_id);
+      return o && visiveis.includes(Number(o.unidade_destino));
     })
     .sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)))
     .map(c => ({ id: c.id, ordem_id: c.ordem_id, numero: c.numero, serie: c.serie, chave: c.chave, status: c.status, ambiente: c.ambiente, criado_em: c.criado_em, mensagem: c.mensagem }));
@@ -1355,7 +1362,7 @@ app.get('/api/cte/:id/xml', (req, res) => {
   const c = (DB.cte_emissoes || []).find(x => String(x.id) === String(req.params.id));
   if (!c) return res.status(404).json({ sucesso: false, erro: 'CT-e nao encontrado.' });
   const o = (DB.ordens_transporte || []).find(x => String(x.id) === String(c.ordem_id));
-  if (!ehMatrizERP(u) && (!o || String(o.unidade_destino) !== String(u.unidade_id))) return res.status(403).json({ sucesso: false, erro: 'CT-e de outra unidade.' });
+  if (!ehMatrizERP(u) && (!o || !unidadesVisiveisSemAdmin(u).includes(Number(o.unidade_destino)))) return res.status(403).json({ sucesso: false, erro: 'CT-e de outra unidade.' });
   res.setHeader('Content-Type', 'application/xml; charset=utf-8');
   res.setHeader('Content-Disposition', 'attachment; filename="cte-' + c.chave + '.xml"');
   res.send(c.xml || '');
@@ -1432,12 +1439,13 @@ function notaTransporteXml(o) {
 function ordensDoPeriodo(req) {
   const u = req.usuario || {};
   const matriz = ehMatrizERP(u);
-  const unidade = matriz ? (req.query.unidade_id || null) : u.unidade_id;
+  const visiveis = unidadesVisiveisSemAdmin(u);
+  const unidade = matriz ? (req.query.unidade_id || null) : null;
   const inicio = req.query.inicio ? String(req.query.inicio).slice(0, 10) : null;
   const fim = req.query.fim ? String(req.query.fim).slice(0, 10) : null;
   return (DB.ordens_transporte || []).filter(o => {
     if (unidade && String(o.unidade_destino) !== String(unidade)) return false;
-    if (!matriz && String(o.unidade_destino) !== String(u.unidade_id)) return false;
+    if (!matriz && !visiveis.includes(Number(o.unidade_destino))) return false;
     const dia = dataSP(o.criado_em);
     if (inicio && dia < inicio) return false;
     if (fim && dia > fim) return false;
@@ -1494,7 +1502,7 @@ app.get('/api/transporte/ordens/:id/xml', (req, res) => {
   const u = req.usuario || {};
   const o = (DB.ordens_transporte || []).find(x => String(x.id) === String(req.params.id));
   if (!o) return res.status(404).json({ sucesso: false, erro: 'Ordem nao encontrada.' });
-  if (!ehMatrizERP(u) && String(o.unidade_destino) !== String(u.unidade_id)) return res.status(403).json({ sucesso: false, erro: 'Ordem de outra unidade.' });
+  if (!ehMatrizERP(u) && !unidadesVisiveisSemAdmin(u).includes(Number(o.unidade_destino))) return res.status(403).json({ sucesso: false, erro: 'Ordem de outra unidade.' });
   const corpo = ['<?xml version="1.0" encoding="UTF-8"?>', '<notaFiscalTransporte versao="1.0">', notaTransporteXml(o).split('\n').map(l => l.replace(/^  /, '')).join('\n'), '</notaFiscalTransporte>'].join('\n');
   res.setHeader('Content-Type', 'application/xml; charset=utf-8');
   res.setHeader('Content-Disposition', 'attachment; filename="transporte-' + o.id + '.xml"');
@@ -1550,8 +1558,9 @@ function registrarMovimento(tipo, linha, qtd, origem) {
 app.get('/api/producao/ordens', (req, res) => {
   const u = req.usuario || {};
   const matriz = ehMatrizERP(u);
+  const visiveis = unidadesVisiveisSemAdmin(u);
   const lista = (DB.ordens_producao || []).slice()
-    .filter(o => matriz || String(o.unidade_solicitante) === String(u.unidade_id))
+    .filter(o => matriz || visiveis.includes(Number(o.unidade_solicitante)))
     .sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)))
     .map(o => ({ ...o, solicitante_nome: nomeUnidade(o.unidade_solicitante) }));
   res.json({ ordens: lista, matriz });
@@ -1562,7 +1571,9 @@ app.post('/api/producao/ordens', async (req, res) => {
   if (!p) return res.status(404).json({ sucesso: false, erro: 'Produto nao encontrado.' });
   const qtd = Number(req.body?.quantidade || 0);
   if (!(qtd > 0)) return res.status(400).json({ sucesso: false, erro: 'Informe a quantidade a produzir.' });
-  const solicitante = ehMatrizERP(u) ? Number(req.body?.unidade_solicitante || u.unidade_id || 1) : Number(u.unidade_id);
+  const visiveisProd = unidadesVisiveisSemAdmin(u);
+  const solicitado = Number(req.body?.unidade_solicitante);
+  const solicitante = ehMatrizERP(u) ? Number(req.body?.unidade_solicitante || u.unidade_id || 1) : (Number.isFinite(solicitado) && visiveisProd.includes(solicitado) ? solicitado : Number(u.unidade_id));
   const registro = { produto_id: p.id, produto_nome: p.nome, sku: p.sku, quantidade: qtd, unidade_solicitante: solicitante, unidade_producao: 1, status: 'PENDENTE', criado_em: agora(), criado_por: u.matricula || '' };
   DB.ordens_producao = DB.ordens_producao || [];
   if (USAR_SUPABASE) {
@@ -1634,9 +1645,12 @@ async function gravarAprovacao(registro) {
 app.get('/api/produtos/aprovacoes', (req, res) => {
   const u = req.usuario || {};
   const matriz = ehMatrizERP(u);
+  const visiveis = unidadesVisiveisSemAdmin(u);
   const unidadeAlvo = matriz ? (req.query.unidade_id || null) : u.unidade_id;
   const produtos = (DB.produtos || []).filter(p => p.status !== 'INATIVO' && !p.arquivado);
-  const unidades = unidadeAlvo ? (DB.unidades || []).filter(x => String(x.id) === String(unidadeAlvo)) : (DB.unidades || []);
+  const unidades = matriz
+    ? (unidadeAlvo ? (DB.unidades || []).filter(x => String(x.id) === String(unidadeAlvo)) : (DB.unidades || []))
+    : (DB.unidades || []).filter(x => visiveis.includes(Number(x.id)));
   const linhas = [];
   produtos.forEach(p => {
     unidades.forEach(un => {
@@ -1658,10 +1672,9 @@ app.post('/api/produtos/:id/aprovar', async (req, res) => {
   const matriz = ehMatrizERP(u);
   const decisao = String(req.body?.decisao || '').toUpperCase();
   if (!['APROVAR', 'RECUSAR'].includes(decisao)) return res.status(400).json({ sucesso: false, erro: 'Informe APROVAR ou RECUSAR.' });
-  const unidadeId = matriz ? (req.body?.unidade_id || u.unidade_id) : u.unidade_id;
-  if (!matriz && String(req.body?.unidade_id || u.unidade_id) !== String(u.unidade_id)) {
-    return res.status(403).json({ sucesso: false, erro: 'Voce so aprova produtos da sua unidade.' });
-  }
+  const visiveisAprov = unidadesVisiveisSemAdmin(u);
+  const unidadePedida = Number(req.body?.unidade_id);
+  const unidadeId = matriz ? (req.body?.unidade_id || u.unidade_id) : (Number.isFinite(unidadePedida) && visiveisAprov.includes(unidadePedida) ? unidadePedida : u.unidade_id);
   if (!ehAdminERP(u)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador da unidade aprova.' });
   const confirmacao = String(req.body?.matricula || '').trim();
   if (confirmacao !== String(u.matricula || '')) return res.status(400).json({ sucesso: false, erro: 'Confirme com a sua matricula para aprovar.' });
@@ -1682,8 +1695,9 @@ app.post('/api/produtos/:id/aprovar', async (req, res) => {
 app.get('/api/transporte/ordens', (req, res) => {
   const u = req.usuario || {};
   const matriz = ehMatrizERP(u);
+  const visiveis = unidadesVisiveisSemAdmin(u);
   const lista = (DB.ordens_transporte || []).slice()
-    .filter(o => matriz || String(o.unidade_destino) === String(u.unidade_id))
+    .filter(o => matriz || visiveis.includes(Number(o.unidade_destino)))
     .sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)))
     .map(o => ({ ...o, origem_nome: nomeUnidade(o.unidade_origem), destino_nome: nomeUnidade(o.unidade_destino) }));
   res.json({ ordens: lista, matriz });
@@ -1716,7 +1730,7 @@ app.post('/api/transporte/ordens/:id/receber', async (req, res) => {
   const u = req.usuario || {};
   const o = (DB.ordens_transporte || []).find(x => String(x.id) === String(req.params.id));
   if (!o) return res.status(404).json({ sucesso: false, erro: 'Ordem nao encontrada.' });
-  if (!ehMatrizERP(u) && String(o.unidade_destino) !== String(u.unidade_id)) return res.status(403).json({ sucesso: false, erro: 'Essa ordem nao e da sua unidade.' });
+  if (!ehMatrizERP(u) && !unidadesVisiveisSemAdmin(u).includes(Number(o.unidade_destino))) return res.status(403).json({ sucesso: false, erro: 'Essa ordem nao e da sua unidade.' });
   if (o.status === 'RECEBIDA') return res.status(409).json({ sucesso: false, erro: 'Essa ordem ja foi recebida.' });
   const p = (DB.produtos || []).find(x => String(x.id) === String(o.produto_id));
   if (!p) return res.status(404).json({ sucesso: false, erro: 'Produto da ordem nao encontrado.' });
@@ -2378,16 +2392,20 @@ function bancoApiConfigPublica(){
 
 // ===== CAIXA / PDV =====
 app.get('/api/caixa/status-online', (req, res) => {
-  const abertos = (DB.caixas || []).filter(c => c.status === 'aberto');
+  // Só os caixas das unidades que o usuário pode ver (antes somava os
+  // caixas abertos de todas as unidades para qualquer usuário).
+  const visiveis = unidadesVisiveisDoUsuario(req.usuario);
+  const abertos = (DB.caixas || []).filter(c => c.status === 'aberto' && (visiveis === null || visiveis.includes(Number(c.unidade_id))));
   const saldo = abertos.reduce((s, c) => s + Number(c.saldo_atual || 0), 0);
-  const autPend = (DB.autorizacoes || []).filter(a => a.status === 'pendente').length;
+  const autPend = (DB.autorizacoes || []).filter(a => a.status === 'pendente' && (visiveis === null || visiveis.includes(Number((a.dados_acao || {}).unidade_id)))).length;
   res.json({ caixas_abertos: abertos, saldo_atual: saldo, autorizacoes_pendentes: autPend });
 });
 app.post('/api/caixa/abrir', verificarEstado, (req, res) => {
-  // Unidade obrigatória e sempre a do usuário (salvo matriz/admin).
+  // Unidade obrigatória: a do usuário, uma das filiais liberadas para ele,
+  // ou qualquer uma (matriz/admin).
   const unidadeId = Number(req.body.unidade_id || (req.usuario && req.usuario.unidade_id) || 0);
   if (!Number.isFinite(unidadeId) || unidadeId <= 0) return res.status(400).json({ sucesso: false, erro: 'Informe a unidade do caixa.' });
-  if (!podeVerTodasFiliais(req.usuario) && Number(req.usuario.unidade_id) !== unidadeId) {
+  if (!podeOperarUnidade(req.usuario, unidadeId)) {
     return res.status(403).json({ sucesso: false, erro: 'Você só pode abrir o caixa da sua unidade.' });
   }
   const tesAberta = (DB.tesouraria || []).some(t => t.status === 'aberta' && t.data === hoje() && (podeVerTodasFiliais(req.usuario) || Number(t.unidade_id || 1) === unidadeId));
@@ -2408,7 +2426,7 @@ app.post('/api/caixa/abrir', verificarEstado, (req, res) => {
 app.post('/api/caixa/fechar', verificarEstado, (req, res) => {
   // Fecha o caixa da unidade informada (nunca "o primeiro da lista").
   const unidadeId = Number(req.body.unidade_id || (req.usuario && req.usuario.unidade_id) || 0);
-  if (!podeVerTodasFiliais(req.usuario) && Number(req.usuario && req.usuario.unidade_id) !== unidadeId) {
+  if (!podeOperarUnidade(req.usuario, unidadeId)) {
     return res.status(403).json({ sucesso: false, erro: 'Você só pode fechar o caixa da sua unidade.' });
   }
   const lista = DB.caixas || [];
@@ -2416,7 +2434,7 @@ app.post('/api/caixa/fechar', verificarEstado, (req, res) => {
   if (req.body.caixa_id !== undefined && req.body.caixa_id !== null && req.body.caixa_id !== '') cx = lista.find(c => String(c.id) === String(req.body.caixa_id)) || null;
   if (!cx && unidadeId > 0) cx = lista.find(c => Number(c.unidade_id) === unidadeId && c.status === 'aberto') || lista.find(c => Number(c.unidade_id) === unidadeId) || null;
   if (!cx) return res.status(404).json({ sucesso: false, erro: 'Nenhum caixa encontrado para a unidade informada.' });
-  if (!podeVerTodasFiliais(req.usuario) && Number(cx.unidade_id) !== Number(req.usuario.unidade_id)) {
+  if (!podeOperarUnidade(req.usuario, cx.unidade_id)) {
     return res.status(403).json({ sucesso: false, erro: 'Você só pode fechar o caixa da sua unidade.' });
   }
   cx.status = 'fechado'; cx.fechada_por = (req.usuario && req.usuario.id) || req.body.funcionario_id || 1; cx.fechada_em = agora();
@@ -2439,7 +2457,7 @@ app.post('/api/caixa/movimento', verificarEstado, (req, res) => {
   const { tipo, valor, descricao } = req.body;
   // Movimento no caixa da unidade informada (nao no primeiro caixa aberto da lista).
   const unidadeId = Number(req.body.unidade_id || (req.usuario && req.usuario.unidade_id) || 0);
-  if (!podeVerTodasFiliais(req.usuario) && Number(req.usuario && req.usuario.unidade_id) !== unidadeId) {
+  if (!podeOperarUnidade(req.usuario, unidadeId)) {
     return res.status(403).json({ sucesso: false, erro: 'Você só pode movimentar o caixa da sua unidade.' });
   }
   const lista = DB.caixas || [];
@@ -2448,6 +2466,9 @@ app.post('/api/caixa/movimento', verificarEstado, (req, res) => {
   if (!cx && unidadeId > 0) cx = lista.find(c => c.status === 'aberto' && Number(c.unidade_id) === unidadeId) || null;
   if (!cx && unidadeId <= 0) cx = lista.find(c => c.status === 'aberto') || null;
   if (!cx) return res.status(404).json({ sucesso: false, erro: 'Nenhum caixa aberto para a unidade informada.' });
+  if (!podeOperarUnidade(req.usuario, cx.unidade_id)) {
+    return res.status(403).json({ sucesso: false, erro: 'Você só pode movimentar o caixa da sua unidade.' });
+  }
   const precisaAut = ['REMESSA', 'RECOLHIMENTO', 'SANGRIA'].includes(tipo);
   if (precisaAut && !senhaAdministradorDe(req)) {
     const aut = { id: nextId('autorizacoes'), codigo: 'AUT-' + Date.now(), tipo_acao: tipo.toLowerCase(), solicitante_id: req.body.funcionario_id || 2, dados_acao: { valor, descricao, caixa_id: cx.id, unidade_id: cx.unidade_id }, status: 'pendente', data_solicitacao: agora() };
@@ -2492,6 +2513,7 @@ app.post('/api/venda/estornar', (req, res) => {
   const v = (DB.vendas || []).find(x => x.id == req.body.venda_id);
   if (!v) return res.json({ erro: 'Venda não encontrada' });
   if (v.status === 'ESTORNADA') return res.json({ erro: 'Venda já estornada' });
+  if (v.unidade_id && !podeOperarUnidade(req.usuario, v.unidade_id)) return res.status(403).json({ sucesso: false, erro: 'Venda de outra unidade.' });
   const unidadeId = Number(req.body.unidade_id || v.unidade_id || (req.usuario && req.usuario.unidade_id) || 1);
   const caixa = caixaAbertoDaUnidade(unidadeId);
   if (!caixa) return res.status(409).json({ sucesso: false, erro: 'Nenhum caixa aberto na unidade — abra o caixa antes de estornar.' });
@@ -2637,7 +2659,7 @@ function sanitizarFuncionario(body) {
 }
 // GET também remove `senha` (registros antigos em memória ainda podem trazer
 // a senha em texto puro); o mapeamento salario_base -> salario é do remoto.
-app.get('/api/funcionarios', (req, res) => res.json({ funcionarios: (DB.funcionarios || []).map(({ senha_hash, ultimas_senhas, senha, ...f }) => ({ ...f, salario: f.salario_base ?? f.salario ?? 0, unidade_nome: ((DB.unidades || []).find(u => u.id === f.unidade_id) || {}).nome })) }));
+app.get('/api/funcionarios', (req, res) => res.json({ funcionarios: (DB.funcionarios || []).map(({ senha_hash, ultimas_senhas, senha, ...f }) => ({ ...f, salario: f.salario_base ?? f.salario ?? 0, unidade_nome: ((DB.unidades || []).find(u => u.id === f.unidade_id) || {}).nome, filiais_liberadas: (lerMapaFiliaisServidor()[String(f.id)] || []) })) }));
 app.post('/api/funcionarios/salvar', (req, res) => {
   // Criar/promover administrador só com sessão de administrador (matriz ou nível 6).
   if (payloadDefineAdmin(req.body) && !ehAdminTotal(req.usuario)) {
@@ -2911,6 +2933,7 @@ app.post('/api/comandas/fechar', (req, res) => {
   const cmd = (DB.comandas || []).find(c => c.id == req.body.comanda_id);
   if (!cmd) return res.status(404).json({ sucesso: false, erro: 'Comanda não encontrada.' });
   if (cmd.status === 'FECHADA') return res.json({ erro: 'Comanda já fechada.' });
+  if (cmd.unidade_id && !podeOperarUnidade(req.usuario, cmd.unidade_id)) return res.status(403).json({ sucesso: false, erro: 'Comanda de outra unidade.' });
   const itens = (req.body.itens && req.body.itens.length ? req.body.itens : (cmd.itens || []));
   const total = Number(req.body.total || cmd.total || (itens || []).reduce((s, i) => s + Number(i.total || 0), 0));
   if (!itens.length || !(total > 0)) return res.status(400).json({ sucesso: false, erro: 'Comanda sem itens — envie ao PDV para incluir os itens antes de fechar.' });
@@ -2981,7 +3004,10 @@ app.get('/api/site/pedido/lista', async (req, res) => {
   let lista = [...(DB.site_pedidos || DB.pedidos_site || [])].sort((a, b) => String(b.created_at || b.data || '').localeCompare(String(a.created_at || a.data || '')));
   if (req.query.status) lista = lista.filter(p => String(p.status || '') === String(req.query.status));
   if (req.query.tipo_entrega) lista = lista.filter(p => String(p.tipo_entrega || '') === String(req.query.tipo_entrega));
-  if (req.usuario && !podeVerTodasFiliais(req.usuario)) lista = lista.filter(p => Number(p.unidade_id || 1) === Number(req.usuario.unidade_id || 1));
+  if (req.usuario) {
+    const visiveisPedidos = unidadesVisiveisDoUsuario(req.usuario);
+    if (visiveisPedidos !== null) lista = lista.filter(p => visiveisPedidos.includes(Number(p.unidade_id || 1)));
+  }
   res.json({ pedidos: lista.slice(0, 200) });
 });
 
@@ -3010,6 +3036,7 @@ app.post('/api/site/pedido/encaminhar-pdv', verificarEstado, (req, res) => {
   const pedido = (DB.site_pedidos || DB.pedidos_site || []).find(p => String(p.id) === String(req.body.pedido_id));
   if (!pedido) return res.status(404).json({ sucesso: false, erro: 'Pedido não encontrado.' });
   if (String(pedido.status || '') !== 'SOLICITADO') return res.status(409).json({ sucesso: false, erro: 'Pedido no status ' + rotuloStatusPedidoSite(pedido.status) + ' — só o pedido solicitado vai para o PDV.' });
+  if (pedido.unidade_id && !podeOperarUnidade(req.usuario, pedido.unidade_id)) return res.status(403).json({ sucesso: false, erro: 'Pedido de outra unidade.' });
   const unidadeId = Number(pedido.unidade_id || 1);
   const caixa = caixaAbertoDaUnidade(unidadeId);
   if (!caixa) return res.status(409).json({ sucesso: false, erro: 'Nenhum caixa aberto na unidade — abra o caixa antes de encaminhar.' });
@@ -3196,6 +3223,7 @@ app.post('/api/contabilidade/conta/pagar', (req, res) => {
   if (['PAGO','RECEBIDO'].includes(String(c.status||'').toUpperCase())) return res.status(409).json({ sucesso: false, erro: 'Conta já baixada.' });
   const tipo = String(c.tipo || req.body.tipo || 'PAGAR').toUpperCase();
   const ehPagar = tipo !== 'RECEBER';
+  if (c.unidade_id && !podeOperarUnidade(req.usuario, c.unidade_id)) return res.status(403).json({ sucesso: false, erro: 'Conta de outra unidade.' });
   const unidadeId = Number(req.body.unidade_id || c.unidade_id || (req.usuario && req.usuario.unidade_id) || 1);
   let caixa = null;
   if (req.body.caixa_id) caixa = (DB.caixas||[]).find(x => String(x.id) === String(req.body.caixa_id) && x.status === 'aberto') || null;
@@ -3212,17 +3240,23 @@ app.post('/api/contabilidade/conta/pagar', (req, res) => {
 
 // ===== TESOURARIA =====
 app.get('/api/tesouraria/status', (req, res) => {
-  const tes = (DB.tesouraria || []).find(t => t.data === hoje());
+  // Só a tesouraria, os caixas e os movimentos das unidades que o usuário
+  // pode ver (antes a tesouraria e o saldo eram os da primeira unidade
+  // do dia, qualquer que fosse o usuário).
+  const visiveisTes = unidadesVisiveisDoUsuario(req.usuario);
+  const veUnidade = id => visiveisTes === null || visiveisTes.includes(Number(id));
+  const tes = (DB.tesouraria || []).find(t => t.data === hoje() && veUnidade(t.unidade_id || 1));
   const aberta = tes && tes.status === 'aberta';
-  const caixasAbertos = (DB.caixas || []).filter(c => c.status === 'aberto');
-  const movs = (DB.mov_caixa || []).slice(-20).reverse();
+  const caixasAbertos = (DB.caixas || []).filter(c => c.status === 'aberto' && veUnidade(c.unidade_id));
+  const movs = (DB.mov_caixa || []).filter(m => veUnidade(m.unidade_id)).slice(-20).reverse();
   res.json({ tesouraria_aberta: aberta, saldo_atual: tes ? tes.saldo_atual : 0, caixas_abertos: caixasAbertos, movimentos: movs });
 });
 app.post('/api/tesouraria/abrir', (req, res) => {
-  // Unidade obrigatória e sempre a do usuário (salvo matriz/admin).
+  // Unidade obrigatória: a do usuário, uma das filiais liberadas para ele,
+  // ou qualquer uma (matriz/admin).
   const unidadeId = Number(req.body.unidade_id || (req.usuario && req.usuario.unidade_id) || 0);
   if (!Number.isFinite(unidadeId) || unidadeId <= 0) return res.status(400).json({ sucesso: false, erro: 'Informe a unidade da tesouraria.' });
-  if (!podeVerTodasFiliais(req.usuario) && Number(req.usuario.unidade_id) !== unidadeId) {
+  if (!podeOperarUnidade(req.usuario, unidadeId)) {
     return res.status(403).json({ sucesso: false, erro: 'Você só pode abrir a tesouraria da sua unidade.' });
   }
   if ((DB.tesouraria || []).some(t => t.data === hoje() && t.status === 'aberta' && Number(t.unidade_id || 1) === unidadeId)) return res.json({ erro: 'Tesouraria já aberta hoje' });
@@ -3367,7 +3401,10 @@ app.get('/api/esocial/eventos', (req, res) => {
   if (competencia) lista = lista.filter(e => String(e.competencia) === String(competencia));
   if (tipo) lista = lista.filter(e => String(e.tipo) === String(tipo));
   if (status) lista = lista.filter(e => String(e.status) === String(status));
-  if (!podeVerTodasFiliais(req.usuario) && req.usuario && Number(req.usuario.unidade_id) > 0) lista = lista.filter(e => Number(e.unidade_id) === Number(req.usuario.unidade_id));
+  if (req.usuario) {
+    const visiveisEsocial = unidadesVisiveisDoUsuario(req.usuario);
+    if (visiveisEsocial !== null && Number(req.usuario.unidade_id) > 0) lista = lista.filter(e => visiveisEsocial.includes(Number(e.unidade_id)));
+  }
   lista.sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)));
   res.json({ eventos: lista.slice(0, 200) });
 });
@@ -4361,6 +4398,7 @@ app.post('/api/boletos/pagar', (req, res) => {
   const b = (DB.boletos || []).find(x => x.id == req.body.boleto_id);
   if (!b) return res.status(404).json({ sucesso: false, erro: 'Boleto não encontrado.' });
   if (String(b.status||'').toLowerCase() === 'pago') return res.status(409).json({ sucesso: false, erro: 'Boleto já pago.' });
+  if (b.unidade_id && !podeOperarUnidade(req.usuario, b.unidade_id)) return res.status(403).json({ sucesso: false, erro: 'Boleto de outra unidade.' });
   const unidadeId = Number(req.body.unidade_id || b.unidade_id || (req.usuario && req.usuario.unidade_id) || 1);
   let caixa = null;
   if (req.body.caixa_id) caixa = (DB.caixas||[]).find(x => String(x.id) === String(req.body.caixa_id) && x.status === 'aberto') || null;
@@ -4917,6 +4955,45 @@ app.post('/api/funcionarios/permissao', (req, res) => {
   res.json({ sucesso: true, mensagem: 'Permissão de ' + f.nome + ' alterada para Nível ' + nivel_permissao + ' (' + ['', 'Apenas Ponto', 'Produção', 'Vendas', 'Supervisor', 'Gerente', 'Admin Total'][nivel_permissao] + ')' });
 });
 
+// ===== FILIAIS LIBERADAS POR FUNCIONÁRIO =====
+// O administrador escolhe quais filiais cada funcionário pode ver e
+// operar. Guardado em `configuracoes_sistema`, chave
+// `filiais_por_funcionario` — sem migração e sem coluna nova. Sem o mapa,
+// tudo funciona como hoje. A própria unidade do funcionário é sempre
+// liberada (vai junto na lista salva). Mesmo padrão de upsert aguardado
+// do acesso remoto/segmento — erro do Supabase retorna 500 com o motivo,
+// sem sucesso falso.
+app.post('/api/funcionarios/filiais', async (req, res) => {
+  if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador libera filiais.' });
+  const b = req.body || {};
+  const funcionarioId = b.funcionario_id ?? b.id;
+  if (funcionarioId === undefined || funcionarioId === null || funcionarioId === '') return res.status(400).json({ sucesso: false, erro: 'Informe o funcionário.' });
+  const f = (DB.funcionarios || []).find(x => String(x.id) === String(funcionarioId));
+  if (!f) return res.status(404).json({ sucesso: false, erro: 'Funcionário não encontrado.' });
+  if (!Array.isArray(b.unidades)) return res.status(400).json({ sucesso: false, erro: 'Informe as unidades liberadas.' });
+  const idsExistentes = new Set((DB.unidades || []).map(u => Number(u.id)));
+  const idsPedido = b.unidades.map(n => Number(n));
+  const idInvalido = idsPedido.find(n => !Number.isFinite(n) || n <= 0 || !idsExistentes.has(n));
+  if (idInvalido !== undefined) return res.status(400).json({ sucesso: false, erro: 'Unidade ' + idInvalido + ' não existe.' });
+  const unidades = [...new Set(idsPedido)];
+  const own = Number(f.unidade_id);
+  if (Number.isFinite(own) && own > 0 && !unidades.includes(own)) unidades.push(own);
+  unidades.sort((a, c) => a - c);
+  const mapa = lerMapaFiliaisServidor();
+  mapa[String(f.id)] = unidades;
+  if (USAR_SUPABASE) {
+    try {
+      const { error: erroMapa } = await supabase.from('configuracoes_sistema').upsert({ chave: 'filiais_por_funcionario', valor: JSON.stringify(mapa), atualizado_em: agora() }, { onConflict: 'chave' });
+      if (erroMapa) throw erroMapa;
+    } catch (e) {
+      return res.status(500).json({ sucesso: false, erro: 'Não foi possível salvar as filiais no Supabase: ' + (e.message || e) + ' — rode a migração sql/15-folha-pagamento.sql.' });
+    }
+  }
+  salvarConfigSistema('filiais_por_funcionario', JSON.stringify(mapa));
+  saveDB();
+  res.json({ sucesso: true, funcionario_id: f.id, unidades, mapa });
+});
+
 // ===== COMPRAS / PEDIDOS A FORNECEDORES =====
 app.get('/api/compras/lista', (req, res) => res.json({ compras: (DB.compras || []).slice(-50).reverse() }));
 app.post('/api/compras/criar', (req, res) => {
@@ -4951,6 +5028,7 @@ app.post('/api/devolucoes/registrar', (req, res) => {
   const protocolo = 'DEV-' + hoje().replace(/-/g,'') + '-' + String(DB.devolucoes.length+1).padStart(4,'0');
   const venda = (DB.vendas || []).find(v => v.id == req.body.venda_id);
   if (!venda) return res.status(404).json({ sucesso: false, erro: 'Venda não encontrada.' });
+  if (venda.unidade_id && !podeOperarUnidade(req.usuario, venda.unidade_id)) return res.status(403).json({ sucesso: false, erro: 'Venda de outra unidade.' });
   let valor = 0;
   (req.body.itens || []).forEach(i => {
     const vi = (venda.itens || []).find(x => String(x.product_id || x.produto_id) === String(i.produto_id));
@@ -5379,6 +5457,41 @@ function salvarConfigSistema(chave, valor) {
   if (!row) { row = { chave, valor, atualizado_em: agora() }; DB.configuracoes_sistema.push(row); }
   else { row.valor = valor; row.atualizado_em = agora(); }
 }
+// Filiais liberadas por funcionário (permissão por filial): mapa guardado
+// em `configuracoes_sistema`, chave `filiais_por_funcionario`, valor JSON
+// `{ "<funcionario_id>": [unidade_id, ...] }`. Sem o mapa, o comportamento
+// é exatamente o de hoje. `unidadesVisiveisDoUsuario` devolve `null`
+// quando o usuário vê todas as filiais (matriz/admin) ou a lista de ids
+// que ele pode ver e operar (a própria unidade sempre incluída).
+function lerMapaFiliaisServidor() {
+  return lerMapaFiliais(DB.configuracoes_sistema || []);
+}
+function unidadesVisiveisDoUsuario(usuario) {
+  return unidadesVisiveis(usuario, lerMapaFiliaisServidor(), DB.unidades || []);
+}
+function podeOperarUnidade(usuario, unidadeId) {
+  const visiveis = unidadesVisiveisDoUsuario(usuario);
+  if (visiveis === null) return true;
+  return visiveis.includes(Number(unidadeId));
+}
+// Conjunto de unidades visíveis nas rotas que hoje liberam tudo só para
+// a matriz (ehMatrizERP): a própria unidade + as liberadas no mapa.
+// Sem mapa, é exatamente a própria unidade — o comportamento de hoje.
+// (O atalho de administrador total NÃO vale aqui: nessas rotas, hoje,
+// um admin de filial só vê a própria unidade.)
+function unidadesVisiveisSemAdmin(usuario) {
+  const own = Number(usuario?.unidade_id);
+  const ids = (Number.isFinite(own) && own > 0) ? [own] : [];
+  const mapa = lerMapaFiliaisServidor();
+  const liberadas = (mapa && mapa[String(usuario?.id)]) || [];
+  for (const n of liberadas) {
+    const id = Number(n);
+    if (Number.isFinite(id) && id > 0) ids.push(id);
+  }
+  const unidades = DB.unidades || [];
+  const validas = unidades.length ? ids.filter(id => unidades.some(u => Number(u.id) === Number(id))) : ids;
+  return [...new Set(validas)];
+}
 // Dados da matriz/empresa (Configurações do ADM): começam vazios, o dono
 // preenche. Usados como emitente da NF-e/CT-e (dadosEmitente).
 function empresaMatriz(){
@@ -5708,7 +5821,9 @@ function usuarioPorToken(req) {
 app.get('/api/session', (req, res) => {
   const u = usuarioPorToken(req);
   if (!u) return res.status(401).json({ sucesso: false, erro: 'Sessão inválida ou expirada.' });
-  res.json({ sucesso: true, usuario: u });
+  // filiais_visiveis: null = todas (matriz/admin); senão, a lista de ids
+  // que o usuário pode ver e operar (a própria unidade sempre incluída).
+  res.json({ sucesso: true, usuario: { ...u, filiais_visiveis: unidadesVisiveisDoUsuario(u) } });
 });
 
 app.post('/api/logout', (req, res) => {

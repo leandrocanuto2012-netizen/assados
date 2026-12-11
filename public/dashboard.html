@@ -6778,8 +6778,22 @@ async function renderPermissoes(){
   try {
     const r = await apiGET('/api/funcionarios');
     const f = r.funcionarios || [];
+    let unidadesLista = [];
+    try { const ru = await apiGET('/api/unidades'); unidadesLista = ru.unidades || []; } catch(e) { unidadesLista = []; }
     document.getElementById('permissoesLista').innerHTML = f.map(x=>{
       const nv = NIVEIS_PERMISSAO.find(n=>n.id===(x.nivel_permissao||1)) || NIVEIS_PERMISSAO[0];
+      /* Filiais liberadas: a unidade do próprio funcionário vem marcada e
+         travada; matriz/admin já vê tudo e não usa esta lista. */
+      const unidFunc = unidadesLista.find(u => Number(u.id) === Number(x.unidade_id)) || {};
+      const ehVeTudo = String(unidFunc.tipo || '').toLowerCase() === 'matriz' || ['admin','adm','administrador','administrador geral'].includes(String(x.role || '').trim().toLowerCase()) || Number(x.nivel_permissao || 0) >= 6;
+      const liberadas = Array.isArray(x.filiais_liberadas) ? x.filiais_liberadas.map(n => Number(n)) : [];
+      const filiaisHtml = ehVeTudo
+        ? `<p class="card-sub" style="margin-top:8px">Matriz/administrador — já vê todas as filiais.</p>`
+        : `<div style="margin-top:10px"><label style="font-size:13px">Filiais liberadas:</label><div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px">${unidadesLista.map(u => {
+            const propria = Number(u.id) === Number(x.unidade_id);
+            const marcada = propria || liberadas.includes(Number(u.id));
+            return `<label style="display:flex;align-items:center;gap:5px;font-size:13px"><input type="checkbox" name="filialFunc${x.id}" value="${u.id}"${marcada ? ' checked' : ''}${propria ? ' disabled' : ''}>${escaparHtmlIntegracao(u.nome || ('Unidade ' + u.id))}${propria ? ' (própria)' : ''}</label>`;
+          }).join('')}</div><button class="btn btn-sm btn-secondary" style="margin-top:8px" onclick="salvarFiliaisFunc('${x.id}')"><i data-lucide="save"></i> Salvar filiais</button></div>`;
       return `<div style="padding:14px;border:1px solid var(--border);border-radius:10px;margin-bottom:10px">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
           <div><b>${x.nome}</b> <span style="font-size:12px;color:var(--muted)">${x.matricula||''} — ${x.cargo||''}</span></div>
@@ -6793,6 +6807,7 @@ async function renderPermissoes(){
           <button class="btn btn-sm btn-primary" onclick="alterarPermissaoFunc(${x.id}, '${x.nome}')"><i data-lucide="shield-check"></i> Aplicar (senha ADM)</button>
           ${(x.nivel_permissao||1) < 6 ? `<button class="btn btn-sm btn-secondary" onclick="aumentarPermissaoFunc(${x.id}, ${x.nivel_permissao||1}, '${x.nome}')"><i data-lucide="arrow-up-circle"></i> Aumentar 1 Nível</button>` : ''}
         </div>
+        ${filiaisHtml}
       </div>`;
     }).join('') || '<div class="empty-state"><i data-lucide="users"></i><p>Nenhum funcionário cadastrado.</p></div>';
     /* v7: perfis de acesso criados neste arquivo (banco local) — o editor do
@@ -6882,6 +6897,18 @@ async function aumentarPermissaoFunc(id, nivelAtual, nome){
   if(!senhaAdm) return;
   const r = await apiPOST('/api/funcionarios/permissao', {...userPayload(), funcionario_id:id, nivel_permissao:proximo, senha_adm:senhaAdm});
   if(r.sucesso){ toast(r.mensagem,'success'); renderPermissoes(); } else toast(r.erro||'Erro','error');
+}
+/* Filiais liberadas por funcionário (permissão por filial): o admin marca
+   as unidades que o funcionário pode ver e operar. A unidade do próprio
+   funcionário vem marcada e travada. Matriz/admin já vê tudo e não usa
+   esta lista. Offline nunca dá sucesso falso. */
+async function salvarFiliaisFunc(id){
+  const marcadas = [...document.querySelectorAll('input[name="filialFunc' + id + '"]:checked')].map(i => Number(i.value)).filter(n => Number.isFinite(n) && n > 0);
+  const r = await apiPOST('/api/funcionarios/filiais', { funcionario_id: id, unidades: marcadas });
+  if (r.modoLocal) { toast('Servidor offline — as filiais não foram salvas no servidor.', 'error'); return; }
+  if (!r.sucesso) { toast(r.erro || 'Não foi possível salvar as filiais.', 'error'); return; }
+  toast('Filiais liberadas salvas.');
+  renderPermissoes();
 }
 /* v7: alterar o nível dos perfis de acesso criados neste arquivo (banco
    local). Exige a senha do administrador; a mudança é gravada no banco
@@ -7881,7 +7908,8 @@ function usuarioParaPersistir(usuario){
     nivel_permissao: ehAdmin ? 6 : Number(usuario.nivel_permissao || 0),
     unidade_id: usuario.unidade_id || null,
     unidade_tipo: usuario.unidade_tipo || '',
-    unidade_nome: usuario.unidade_nome || ''
+    unidade_nome: usuario.unidade_nome || '',
+    filiais_visiveis: usuario.filiais_visiveis ?? null
   };
 }
 async function iniciarSessao(){

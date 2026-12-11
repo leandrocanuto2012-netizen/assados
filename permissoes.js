@@ -71,6 +71,48 @@ function podeVerTodasFiliais(usuario) {
   return ehAdminTotal(usuario) || ehMatriz(usuario);
 }
 
+// ---------------------------------------------------------------------------
+// Filiais liberadas por funcionário (permissão por filial).
+// Mapa guardado em `configuracoes_sistema`, chave `filiais_por_funcionario`,
+// valor JSON: { "<funcionario_id>": [unidade_id, ...] }. Sem o mapa, o
+// comportamento é exatamente o de hoje (matriz/admin vê tudo; filial só
+// vê a própria unidade). `unidadesVisiveis` devolve `null` quando o
+// usuário vê todas as filiais, ou a lista de ids que ele pode ver e
+// operar (a própria unidade sempre incluída).
+// ---------------------------------------------------------------------------
+function lerMapaFiliais(configuracoes) {
+  try {
+    const rows = Array.isArray(configuracoes) ? configuracoes : [];
+    const row = rows.find(r => String(r.chave || '') === 'filiais_por_funcionario');
+    if (!row || !row.valor) return {};
+    const v = JSON.parse(row.valor);
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return {};
+    const mapa = {};
+    for (const [k, lista] of Object.entries(v)) {
+      if (!Array.isArray(lista)) continue;
+      mapa[String(k)] = [...new Set(lista.map(n => Number(n)).filter(n => Number.isFinite(n) && n > 0))];
+    }
+    return mapa;
+  } catch { return {}; }
+}
+
+function unidadesVisiveis(usuario, mapa, unidades) {
+  if (!usuario) return [];
+  if (podeVerTodasFiliais(usuario)) return null;
+  const ids = [];
+  const own = Number(usuario.unidade_id);
+  if (Number.isFinite(own) && own > 0) ids.push(own);
+  const liberadas = (mapa && mapa[String(usuario.id)]) || [];
+  for (const n of liberadas) {
+    const id = Number(n);
+    if (Number.isFinite(id) && id > 0) ids.push(id);
+  }
+  const validas = Array.isArray(unidades) && unidades.length
+    ? ids.filter(id => unidades.some(u => Number(u.id) === Number(id)))
+    : ids;
+  return [...new Set(validas)];
+}
+
 function normalizarModulos(lista) {
   if (Array.isArray(lista)) return lista.map(String);
   if (typeof lista === 'string') {
@@ -257,6 +299,7 @@ const ROTAS_ADMIN = [
   /^\/api\/controle-sistema\/(abrir|fechar|mensagem)$/,
   /^\/api\/unidades\/(salvar|excluir)$/,
   /^\/api\/funcionarios\/permissao$/,
+  /^\/api\/funcionarios\/filiais$/,
   /^\/api\/funcionarios\/completo$/,
   /^\/api\/registros\/arquivar$/,
   /^\/api\/site\/config$/,
@@ -330,15 +373,23 @@ function autorizar(usuario, metodo, caminho, perfis) {
 // ---------------------------------------------------------------------------
 // Isolamento por unidade
 // ---------------------------------------------------------------------------
-function escopoDe(req) {
+function escopoDe(req, mapa, unidades) {
   const usuario = (req && req.usuario) || null;
   const todas = podeVerTodasFiliais(usuario);
   const unidadeId = Number(usuario && usuario.unidade_id);
-  return { usuario, todas, unidadeId: Number.isFinite(unidadeId) && unidadeId > 0 ? unidadeId : null };
+  return { usuario, todas, unidadeId: Number.isFinite(unidadeId) && unidadeId > 0 ? unidadeId : null, unidades: unidadesVisiveis(usuario, mapa, unidades) };
 }
 
-function filtrarLista(lista, unidadeId) {
+function normalizarIdsUnidade(unidadeIds) {
+  if (unidadeIds === null || unidadeIds === undefined) return null;
+  const ids = (Array.isArray(unidadeIds) ? unidadeIds : [unidadeIds]).map(n => Number(n)).filter(n => Number.isFinite(n));
+  return ids;
+}
+
+function filtrarLista(lista, unidadeIds) {
   if (!Array.isArray(lista)) return lista;
+  const ids = normalizarIdsUnidade(unidadeIds);
+  if (ids === null) return lista;
   const objetos = lista.filter(x => x && typeof x === 'object' && !Array.isArray(x));
   const temUnidade = objetos.some(x => x.unidade_id !== undefined || x.unidadeId !== undefined);
   if (!temUnidade) return lista;
@@ -346,26 +397,27 @@ function filtrarLista(lista, unidadeId) {
     if (!x || typeof x !== 'object' || Array.isArray(x)) return true;
     const uid = x.unidade_id !== undefined ? x.unidade_id : x.unidadeId;
     if (uid === undefined || uid === null || uid === '') return true;
-    return Number(uid) === Number(unidadeId);
+    return ids.includes(Number(uid));
   });
 }
 
 const CHAVES_SEM_FILTRO = new Set(['itens', 'produtos', 'dados_json', 'resumo', 'totais', 'alertas', 'modulos', 'permissoes', 'configuracoes']);
 
-function filtrarPorEscopo(payload, unidadeId, profundidade = 0) {
-  if (unidadeId === null || unidadeId === undefined) return payload;
-  if (Array.isArray(payload)) return filtrarLista(payload, unidadeId);
+function filtrarPorEscopo(payload, unidadeIds, profundidade = 0) {
+  if (unidadeIds === null || unidadeIds === undefined) return payload;
+  if (Array.isArray(payload)) return filtrarLista(payload, unidadeIds);
   if (!payload || typeof payload !== 'object') return payload;
   // Registro único de outra unidade: bloqueia o conteúdo.
-  if (payload.id !== undefined && payload.unidade_id !== undefined && Number(payload.unidade_id) !== Number(unidadeId)) {
+  const ids = normalizarIdsUnidade(unidadeIds);
+  if (payload.id !== undefined && payload.unidade_id !== undefined && !ids.includes(Number(payload.unidade_id))) {
     return { sucesso: false, erro: 'Registro pertence a outra unidade.' };
   }
   if (profundidade >= 2) return payload;
   const copia = {};
   for (const [chave, valor] of Object.entries(payload)) {
     if (CHAVES_SEM_FILTRO.has(chave)) { copia[chave] = valor; continue; }
-    if (Array.isArray(valor)) copia[chave] = filtrarLista(valor, unidadeId);
-    else if (valor && typeof valor === 'object') copia[chave] = filtrarPorEscopo(valor, unidadeId, profundidade + 1);
+    if (Array.isArray(valor)) copia[chave] = filtrarLista(valor, unidadeIds);
+    else if (valor && typeof valor === 'object') copia[chave] = filtrarPorEscopo(valor, unidadeIds, profundidade + 1);
     else copia[chave] = valor;
   }
   return copia;
@@ -425,18 +477,27 @@ function middlewareApi({ obterUsuario, obterDB, agora }) {
     }
 
     // Reforço de escopo: usuário de filial não escolhe outra unidade no corpo.
-    const { todas, unidadeId } = escopoDe(req);
+    // Unidade liberada no mapa pode ser escolhida; qualquer outra volta
+    // para a unidade do usuário. Sem mapa, só a própria unidade vale.
+    const mapaFiliais = lerMapaFiliais(db && db.configuracoes_sistema);
+    const unidadesLista = (db && db.unidades) || [];
+    const { todas, unidadeId, unidades } = escopoDe(req, mapaFiliais, unidadesLista);
     const escopoProprio = ROTAS_ESCOPO_PROPRIO.some(re => re.test(caminho));
     if (!todas && unidadeId && !escopoProprio && req.body && typeof req.body === 'object' && !Array.isArray(req.body)) {
-      if (Object.prototype.hasOwnProperty.call(req.body, 'unidade_id')) req.body.unidade_id = unidadeId;
-      if (Object.prototype.hasOwnProperty.call(req.body, 'unidadeId')) req.body.unidadeId = unidadeId;
+      const visiveis = Array.isArray(unidades) ? unidades : [];
+      for (const chave of ['unidade_id', 'unidadeId']) {
+        if (Object.prototype.hasOwnProperty.call(req.body, chave)) {
+          const pedido = Number(req.body[chave]);
+          req.body[chave] = (Number.isFinite(pedido) && visiveis.includes(pedido)) ? pedido : unidadeId;
+        }
+      }
     }
 
     // Filtro de resposta (rede de segurança para rotas de leitura não ajustadas).
     if (String(req.method).toUpperCase() === 'GET' && !todas && unidadeId && !escopoProprio && SEGMENTOS_COM_ESCOPO.has(segmentoDaRota(caminho))) {
       const jsonOriginal = res.json.bind(res);
       res.json = function (payload) {
-        try { payload = filtrarPorEscopo(payload, unidadeId); } catch (e) { /* nunca quebra a resposta */ }
+        try { payload = filtrarPorEscopo(payload, unidades); } catch (e) { /* nunca quebra a resposta */ }
         return jsonOriginal(payload);
       };
     }
@@ -463,6 +524,8 @@ module.exports = {
   ehAdminTotal,
   ehMatriz,
   podeVerTodasFiliais,
+  lerMapaFiliais,
+  unidadesVisiveis,
   modulosDoUsuario,
   podeAcessarModulo,
   rotaPublica,
