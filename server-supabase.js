@@ -349,6 +349,9 @@ async function processarFilaSave() {
         let dados = DB[tabela] || [];
         if (!dados.length) continue;
         if (tabela === 'funcionarios') dados = normalizarFuncionariosParaUpsert(dados);
+        // meeting_posicao é NOT NULL no banco vivo: null derruba o upsert
+        // da tabela inteira (log Render 11/12/2026). Normaliza para {}.
+        if (tabela === 'usuario_painel_prefs') dados = dados.map(r => (r && r.meeting_posicao == null) ? { ...r, meeting_posicao: {} } : r);
         // Ponto do PDV: funcionario_matricula/funcionario_nome só existem
         // na tabela depois de rodar sql/21-meeting-ponto.sql. Até lá, o
         // upsert com essas colunas falharia e NENHUM ponto persistiria.
@@ -1806,7 +1809,7 @@ function perfisPermissaoNormalize(lista){
   return (lista||[]).map(p => ({ id:p.id, nome:p.nome, descricao:p.descricao||'', modulos:(typeof p.modulos==='string'?(()=>{try{return JSON.parse(p.modulos||'[]')}catch(e){return []}})():(p.modulos||[])) }));
 }
 app.get('/api/perfis-permissao', (req, res) => {
-  const perfis = perfisPermissaoNormalizedaEmpresa(req, DB.perfis_permissao || []);
+  const perfis = perfisPermissaoNormalize(daEmpresa(req, DB.perfis_permissao || []));
   // Correção 09/12/2026: antes qualquer usuário autenticado recebia a
   // lista completa de perfis — era assim que a tela Permissões carregava
   // os dados mesmo para não-ADM. O front precisa do próprio perfil para
@@ -5695,7 +5698,7 @@ app.post('/api/usuario/painel-prefs', (req, res) => {
   if (!matricula) return res.status(400).json({ sucesso: false, erro: 'Matrícula não informada.' });
   if (!DB.usuario_painel_prefs) return res.status(500).json({ sucesso: false, erro: 'Tabela usuario_painel_prefs não encontrada no Supabase — rode a migração sql/13-servidor-tabelas.sql.' });
   let row = daEmpresa(req, DB.usuario_painel_prefs || []).find(r => String(r.matricula||'').toUpperCase() === matricula);
-  if (!row){ row = { matricula, funcionario_id: (req.usuario && req.usuario.id) || null, atalhos_ordem: [], atalhos_visiveis: null, fundo_cor: null, fundo_imagem: null, meeting_posicao: null, tela_atual: null, atualizado_em: agora() }; DB.usuario_painel_prefs.push(carimbarEmpresa(req, row)); }
+  if (!row){ row = { matricula, funcionario_id: (req.usuario && req.usuario.id) || null, atalhos_ordem: [], atalhos_visiveis: null, fundo_cor: null, fundo_imagem: null, meeting_posicao: {}, tela_atual: null, atualizado_em: agora() }; DB.usuario_painel_prefs.push(carimbarEmpresa(req, row)); }
   if (req.body.atalhos_ordem !== undefined) row.atalhos_ordem = req.body.atalhos_ordem;
   if (req.body.atalhos_visiveis !== undefined) row.atalhos_visiveis = req.body.atalhos_visiveis;
   if (req.body.fundo_cor !== undefined) row.fundo_cor = req.body.fundo_cor;

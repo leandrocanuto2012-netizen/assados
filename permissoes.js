@@ -491,7 +491,11 @@ function middlewareApi({ obterUsuario, obterDB, agora }) {
   return function (req, res, next) {
     const caminho = String(req.originalUrl || req.url || '').split('?')[0];
     if (!caminho.startsWith('/api/')) return next();
-    if (rotaPublica(req.method, caminho)) return next();
+    // Rota pública não exige sessão, mas se houver sessão válida ela é
+    // resolvida: sem isso, GET /api/produtos logado caía no ramo público
+    // (empresa padrão) e vazava o catálogo da empresa 1 para as outras
+    // (teste de vazamento multinegócio, 11/12/2026).
+    if (rotaPublica(req.method, caminho)) { req.usuario = obterUsuario(req) || null; return next(); }
 
     const usuario = obterUsuario(req);
     req.usuario = usuario || null;
