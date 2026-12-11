@@ -5,6 +5,8 @@
  * Instalar:  npm i whatsapp-web.js
  * Rodar:     node bot-whatsapp.js
  * Variáveis: ERP_URL (ex.: https://assados.onrender.com) e BOT_TOKEN (o token mostrado no painel)
+ * Multinegócio: serviço separado, sem banco; fala com o ERP pela API
+ * (empresa padrão nesta fase — bot por empresa é fase posterior).
  */
 const { Client, LocalAuth } = require('whatsapp-web.js');
 

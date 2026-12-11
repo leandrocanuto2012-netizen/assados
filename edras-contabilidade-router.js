@@ -17,6 +17,8 @@ module.exports = function createEdrasContabilidadeRouter({ supabase, authenticat
   router.use(authenticate);
 
   const unitId = req => Number(req.user && req.user.unidade_id);
+  // Multinegócio (fase 1): a empresa vem do funcionário da sessão.
+  const empresaId = req => Number(req.user && req.user.empresa_id) || 1;
   const userId = req => String((req.user && (req.user.id ?? req.user.matricula)) ?? '');
   const fail = (res, msg, status=400) => res.status(status).json({ sucesso:false, erro:msg });
   const can = (moduleName, action='consultar') => authorize(moduleName, action);
@@ -32,10 +34,10 @@ module.exports = function createEdrasContabilidadeRouter({ supabase, authenticat
   const sum = (rows, predicate, field='valor') =>
     money(rows.filter(predicate).reduce((t, r) => t + Number(r[field] || 0), 0));
 
-  async function getLancamentos(uid, inicio, fim) {
+  async function getLancamentos(uid, inicio, fim, empresa) {
     const { data, error } = await supabase.from('gestao_lancamentos_contabeis')
       .select('id,unidade_id,competencia,tipo,categoria,descricao,valor,status,origem')
-      .eq('unidade_id', uid).eq('status', 'confirmado')
+      .eq('unidade_id', uid).eq('empresa_id', empresa).eq('status', 'confirmado')
       .gte('competencia', inicio).lt('competencia', fim)
       .order('competencia', { ascending:true });
     if (error) throw new Error('Falha ao consultar lançamentos contábeis: ' + error.message);
@@ -54,7 +56,7 @@ module.exports = function createEdrasContabilidadeRouter({ supabase, authenticat
     try {
       if (!validUnit(req)) return fail(res,'Usuário sem unidade válida.',403);
       const mes = validMonth(req.query.mes) ? req.query.mes : new Date().toISOString().slice(0,7);
-      const rows = await getLancamentos(unitId(req), monthStart(mes), monthStart(shiftMonth(mes,1)));
+      const rows = await getLancamentos(unitId(req), monthStart(mes), monthStart(shiftMonth(mes,1)), empresaId(req));
       const receitas = sum(rows, x => x.tipo === 'receita');
       const despesas = sum(rows, x => x.tipo === 'despesa');
       const porCategoria = {};
@@ -79,7 +81,7 @@ module.exports = function createEdrasContabilidadeRouter({ supabase, authenticat
       if (!validUnit(req)) return fail(res,'Usuário sem unidade válida.',403);
       const mes = validMonth(req.query.mes) ? req.query.mes : new Date().toISOString().slice(0,7);
       const anterior = shiftMonth(mes,-1), seguinte = shiftMonth(mes,1);
-      const rows = await getLancamentos(unitId(req), monthStart(anterior), monthStart(shiftMonth(seguinte,1)));
+      const rows = await getLancamentos(unitId(req), monthStart(anterior), monthStart(shiftMonth(seguinte,1)), empresaId(req));
       const atual = totalMes(rows,mes), prev = totalMes(rows,anterior);
       // Projeção simples e explicitamente identificada: replica o valor do mês atual.
       // Não é previsão estatística nem orçamento aprovado.
@@ -96,6 +98,8 @@ module.exports = function createEdrasContabilidadeRouter({ supabase, authenticat
   });
 
   // GET /balanco?ate=AAAA-MM — partidas dobradas; exige saldo inicial contabilizado.
+  // Multinegócio: gestao_partidas_contabeis/gestao_plano_contas não entraram
+  // na sql/22; o isolamento aqui continua só por unidade até a coluna existir.
   router.get('/balanco', can('edras'), async (req,res) => {
     try {
       if (!validUnit(req)) return fail(res,'Usuário sem unidade válida.',403);

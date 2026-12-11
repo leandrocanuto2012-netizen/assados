@@ -91,6 +91,7 @@ async function criarSessao(funcionario, req) {
   const agoraMs = Date.now();
   const sessao = {
     funcionario_id: funcionario.id,
+    empresa_id: empresaIdDe(funcionario),
     matricula: funcionario.matricula || null,
     criada_em: new Date(agoraMs).toISOString(),
     expira_em: agoraMs + SESSAO_TTL_MS,
@@ -99,9 +100,9 @@ async function criarSessao(funcionario, req) {
   SESSOES.set(token, sessao);
   try {
     DB.sessoes = DB.sessoes || [];
-    DB.sessoes.push({ token, funcionario_id: sessao.funcionario_id, matricula: sessao.matricula, criada_em: sessao.criada_em, expira_em: new Date(sessao.expira_em).toISOString(), ip: sessao.ip, ultimo_uso: sessao.criada_em });
+    DB.sessoes.push({ token, funcionario_id: sessao.funcionario_id, empresa_id: sessao.empresa_id, matricula: sessao.matricula, criada_em: sessao.criada_em, expira_em: new Date(sessao.expira_em).toISOString(), ip: sessao.ip, ultimo_uso: sessao.criada_em });
     if (USAR_SUPABASE) {
-      const { error } = await supabase.from('sessoes').insert({ token, funcionario_id: sessao.funcionario_id, matricula: sessao.matricula, criada_em: sessao.criada_em, expira_em: new Date(sessao.expira_em).toISOString(), ip: sessao.ip, ultimo_uso: sessao.criada_em });
+      const { error } = await supabase.from('sessoes').insert({ token, funcionario_id: sessao.funcionario_id, empresa_id: sessao.empresa_id, matricula: sessao.matricula, criada_em: sessao.criada_em, expira_em: new Date(sessao.expira_em).toISOString(), ip: sessao.ip, ultimo_uso: sessao.criada_em });
       if (error) console.error('Não foi possível persistir a sessão no Supabase:', error.message);
     } else saveDB();
   } catch (e) { console.error('Não foi possível persistir a sessão:', e.message); }
@@ -218,6 +219,42 @@ app.use(permissoes.middlewareApi({
 let DB = {};
 const TABELAS = ['unidades','funcionarios','produtos','clientes','fidelidade','fornecedores','caixas','tesouraria','vendas','comandas','contas','notas_fiscais','autorizacoes','ponto','ferias','holerites','documentos_rh','remessas','patrimonio','imoveis','eventos','fichas_tecnicas','ordens_servico','estoque','mov_estoque','pdv_emergencial','log_bloqueio','log_caixa','mov_caixa','logistica','frota','checklists_exec','site_clientes','site_pedidos','site_acessos','bot_config','bot_regras','ia_pedidos','receitas','acertos','abonos','transferencias','bot_log','login_security','support_tickets','backup_settings','backup_runs','almoxarifado','endomarketing','treinamentos','avaliacoes_treinamento','agenda','post_its','integracoes_personalizadas','perfis_permissao','atendimento_conversas','atendimento_mensagens','atendimento_registros','atendimento_historico','bot_instancias','solicitacoes_senha','alertas_seguranca','produto_aprovacoes','ordens_transporte','ordens_producao','site_eventos','avaliacoes_produto','cte_emissoes','cargos','crm_contatos','devolucoes','bank_statement','gestao_lancamentos_contabeis','boletos','crm_atividades','crm_atividade_eventos','relatorios_diarios','pedidos_financeiro','banco_api_config','usuario_painel_prefs','sessoes','configuracoes_sistema','chamadas_suporte','folha_config','folha_pagamento','chamados','protocolos_entrega','auditoria_exclusoes','esocial_eventos','meetings','meeting_mensagens','meeting_dms','meeting_presenca'];
 let STATUS_BANCO = { tipo: USAR_SUPABASE ? 'supabase' : 'local', conectado: !USAR_SUPABASE, tabelas_com_erro: [] };
+
+// ===== MULTINEGÓCIO — isolamento por empresa (fase 1) =====
+// A Assados Nobre é a empresa nº 1 (sql/22). Toda leitura de lista filtra
+// pela empresa da sessão e toda criação carimba empresa_id; registro sem
+// empresa_id (legado) conta como empresa padrão. A empresa NUNCA vem do
+// navegador: vem do funcionário da sessão (req.usuario).
+const EMPRESA_PADRAO = 1;
+// Aceita req (usa req.usuario), um id numérico ou um registro com
+// empresa_id (helpers internos derivam a empresa do registro relacionado,
+// ex.: pedido/produto/caixa). Sem nada disso, empresa padrão.
+function empresaIdDe(req) {
+  if (req && typeof req === 'object') {
+    const bruto = (req.usuario && req.usuario.empresa_id) ?? req.empresa_id;
+    const n = Number(bruto);
+    if (Number.isFinite(n) && n > 0) return n;
+    return EMPRESA_PADRAO;
+  }
+  const n = Number(req);
+  return Number.isFinite(n) && n > 0 ? n : EMPRESA_PADRAO;
+}
+function daEmpresa(req, lista) {
+  const empresaId = empresaIdDe(req);
+  return (lista || []).filter(r => Number((r && r.empresa_id) || EMPRESA_PADRAO) === empresaId);
+}
+function carimbarEmpresa(req, registro) {
+  if (registro && typeof registro === 'object') registro.empresa_id = empresaIdDe(req);
+  return registro;
+}
+function pertenceEmpresa(req, registro) {
+  return !!registro && Number(registro.empresa_id || EMPRESA_PADRAO) === empresaIdDe(req);
+}
+// Empresa dona de uma unidade (para helpers que só recebem unidade_id).
+function empresaDaUnidade(unidadeId) {
+  const un = (DB.unidades || []).find(u => Number(u.id) === Number(unidadeId));
+  return un ? empresaIdDe(un) : EMPRESA_PADRAO;
+}
 let backupTimer = null;
 
 async function loadDB() {
@@ -235,11 +272,11 @@ async function loadDB() {
     try {
       const { data, error } = await supabase.from('controle_sistema').select('*').limit(1).maybeSingle();
       if (error) { falhas.push('controle_sistema'); console.error('Erro ao ler tabela controle_sistema:', error.message); }
-      DB.controle_sistema = data || { id:1, matriz_aberta:true, status_geral:'aberta', permite_pdv_emergencial:true, mensagem_aviso:'Sistema operando normalmente' };
+      DB.controle_sistema = data || { id:1, empresa_id: 1, matriz_aberta:true, status_geral:'aberta', permite_pdv_emergencial:true, mensagem_aviso:'Sistema operando normalmente' }; // multinegócio fase 2: controle_sistema por empresa
     } catch(e) {
       falhas.push('controle_sistema');
       console.error('Erro ao ler tabela controle_sistema:', e.message);
-      DB.controle_sistema = { id:1, matriz_aberta:true, status_geral:'aberta', permite_pdv_emergencial:true, mensagem_aviso:'Sistema operando normalmente' };
+      DB.controle_sistema = { id:1, empresa_id: 1, matriz_aberta:true, status_geral:'aberta', permite_pdv_emergencial:true, mensagem_aviso:'Sistema operando normalmente' }; // multinegócio fase 2: controle_sistema por empresa
     }
     STATUS_BANCO = { tipo: 'supabase', conectado: falhas.length === 0, tabelas_carregadas: TABELAS.length + 1 - falhas.length, total_tabelas: TABELAS.length + 1, tabelas_com_erro: [...new Set(falhas)] };
     console.log(STATUS_BANCO.conectado ? '✅ Supabase carregado -' : '⚠️ Supabase carregado parcialmente -', STATUS_BANCO.tabelas_carregadas, '/', STATUS_BANCO.total_tabelas, 'tabelas');
@@ -511,8 +548,9 @@ function dadosConfirmacao(entrada) {
 function funcionarioERP(entrada){
   const { matricula, senha } = dadosConfirmacao(entrada);
   if (!matricula || !senha) return null;
-  const funcionario = (DB.funcionarios || []).find(x => String(x.matricula) === matricula && x.status !== 'INATIVO');
-  return funcionario && verificarSenha(funcionario.senha_hash, senha) ? funcionario : null;
+  const candidatos = (DB.funcionarios || []).filter(x => String(x.matricula) === matricula && x.status !== 'INATIVO');
+  const funcionario = candidatos.find(x => verificarSenha(x.senha_hash, senha) && (!(entrada && entrada.usuario) || pertenceEmpresa(entrada, x))) || null;
+  return funcionario;
 }
 function adminERP(entrada){
   const funcionario = funcionarioERP(entrada);
@@ -614,30 +652,30 @@ function dataISOValida(valor) {
 // ===== SEED INICIAL =====
 function seed() {
   DB.unidades = [
-    { id: 1, nome: 'Matriz - Sede', tipo: 'matriz', e_matriz: true, regime_tributario: 'simples_nacional', ativo: true },
-    { id: 2, nome: 'Filial - Centro', tipo: 'filial', e_matriz: false, regime_tributario: 'simples_nacional', ativo: true }
+    { id: 1, empresa_id: 1, nome: 'Matriz - Sede', tipo: 'matriz', e_matriz: true, regime_tributario: 'simples_nacional', ativo: true },
+    { id: 2, empresa_id: 1, nome: 'Filial - Centro', tipo: 'filial', e_matriz: false, regime_tributario: 'simples_nacional', ativo: true }
   ];
   DB.funcionarios = [
-    { id: 1, matricula: 'SV-2026-0001', nome: 'Administrador Geral', cargo: 'Administrador', unidade_id: 1, unidade_tipo: 'matriz', role: 'admin', senha_hash: '123', status: 'ATIVO', salario_base: 5000, jornada_diaria: 8, data_admissao: '2024-01-01' },
-  { id: 'adm', matricula: 'adm', nome: 'ADM Sistema', cargo: 'Administrador', unidade_id: 1, unidade_tipo: 'matriz', role: 'admin', senha_hash: '123', status: 'ATIVO', salario_base: 5000, jornada_diaria: 8, data_admissao: '2024-01-01' },
-  { id: 'as', matricula: 'as', nome: 'AS Admin', cargo: 'Administrador', unidade_id: 1, unidade_tipo: 'matriz', role: 'admin', senha_hash: '123', status: 'ATIVO', salario_base: 5000, jornada_diaria: 8, data_admissao: '2024-01-01' },
-  { id: 'SV-2026-0001', nome: 'Administrador Geral', cargo: 'Administrador', unidade_id: 1, unidade_tipo: 'matriz', role: 'admin', senha_hash: '123', status: 'ATIVO', salario_base: 5000, jornada_diaria: 8, data_admissao: '2024-01-15' },
-  { id: 'adm', matricula: 'adm', nome: 'ADM Sistema', cargo: 'Administrador', unidade_id: 1, unidade_tipo: 'matriz', role: 'admin', senha_hash: '123', status: 'ATIVO', salario_base: 5000, jornada_diaria: 8, data_admissao: '2024-01-01' },
-  { id: 'as', matricula: 'as', nome: 'AS Admin', cargo: 'Administrador', unidade_id: 1, unidade_tipo: 'matriz', role: 'admin', senha_hash: '123', status: 'ATIVO', salario_base: 5000, jornada_diaria: 8, data_admissao: '2024-01-01' },
-    { id: 2, matricula: 'SV-2026-0002', nome: 'Maria Silva', cargo: 'Atendente', unidade_id: 2, unidade_tipo: 'filial', role: 'operador', senha_hash: '123', status: 'ATIVO', salario_base: 1600, jornada_diaria: 8, data_admissao: '2025-03-10' }
+    { id: 1, empresa_id: 1, matricula: 'SV-2026-0001', nome: 'Administrador Geral', cargo: 'Administrador', unidade_id: 1, unidade_tipo: 'matriz', role: 'admin', senha_hash: '123', status: 'ATIVO', salario_base: 5000, jornada_diaria: 8, data_admissao: '2024-01-01' },
+  { id: 'adm', empresa_id: 1, matricula: 'adm', nome: 'ADM Sistema', cargo: 'Administrador', unidade_id: 1, unidade_tipo: 'matriz', role: 'admin', senha_hash: '123', status: 'ATIVO', salario_base: 5000, jornada_diaria: 8, data_admissao: '2024-01-01' },
+  { id: 'as', empresa_id: 1, matricula: 'as', nome: 'AS Admin', cargo: 'Administrador', unidade_id: 1, unidade_tipo: 'matriz', role: 'admin', senha_hash: '123', status: 'ATIVO', salario_base: 5000, jornada_diaria: 8, data_admissao: '2024-01-01' },
+  { id: 'SV-2026-0001', empresa_id: 1, nome: 'Administrador Geral', cargo: 'Administrador', unidade_id: 1, unidade_tipo: 'matriz', role: 'admin', senha_hash: '123', status: 'ATIVO', salario_base: 5000, jornada_diaria: 8, data_admissao: '2024-01-15' },
+  { id: 'adm', empresa_id: 1, matricula: 'adm', nome: 'ADM Sistema', cargo: 'Administrador', unidade_id: 1, unidade_tipo: 'matriz', role: 'admin', senha_hash: '123', status: 'ATIVO', salario_base: 5000, jornada_diaria: 8, data_admissao: '2024-01-01' },
+  { id: 'as', empresa_id: 1, matricula: 'as', nome: 'AS Admin', cargo: 'Administrador', unidade_id: 1, unidade_tipo: 'matriz', role: 'admin', senha_hash: '123', status: 'ATIVO', salario_base: 5000, jornada_diaria: 8, data_admissao: '2024-01-01' },
+    { id: 2, empresa_id: 1, matricula: 'SV-2026-0002', nome: 'Maria Silva', cargo: 'Atendente', unidade_id: 2, unidade_tipo: 'filial', role: 'operador', senha_hash: '123', status: 'ATIVO', salario_base: 1600, jornada_diaria: 8, data_admissao: '2025-03-10' }
   ];
-  DB.controle_sistema = { id: 1, matriz_aberta: true, status_geral: 'aberta', permite_pdv_emergencial: true, mensagem_aviso: 'Sistema operando normalmente', updated_at: agora() };
+  DB.controle_sistema = { id: 1, empresa_id: 1, matriz_aberta: true, status_geral: 'aberta', permite_pdv_emergencial: true, mensagem_aviso: 'Sistema operando normalmente', updated_at: agora() };
   DB.produtos = [
-    { id: 1, sku: 'PAO-FRA', nome: 'Pão Francês 1kg', categoria: 'Pães', sabor: 'Tradicional', preco_venda: 45.90, preco_por_kg: 22.95, custo: 18, estoque_minimo: 20, producao_propria: true, status: 'ATIVO', unidade_id: 1 },
-    { id: 2, sku: 'BOL-CHOC', nome: 'Bolo de Chocolate', categoria: 'Bolos', sabor: 'Chocolate', preco_venda: 4.50, custo: 1.20, estoque_minimo: 100, producao_propria: true, status: 'ATIVO', unidade_id: 1 },
-    { id: 3, sku: 'FRA-ASS', nome: 'Frango Assado Inteiro', categoria: 'Assados', sabor: 'Temperado', preco_venda: 12.90, custo: 4.50, estoque_minimo: 30, producao_propria: true, status: 'ATIVO', unidade_id: 1 },
-    { id: 4, sku: 'BEB-COLA', nome: 'Refrigerante Cola 350ml', categoria: 'Bebidas', preco_venda: 5.00, custo: 2.50, estoque_minimo: 48, producao_propria: false, status: 'ATIVO', unidade_id: 1 },
-    { id: 5, sku: 'INS-LEITE', nome: 'Leite Integral 1L', categoria: 'Insumos', preco_venda: 6.50, custo: 4.80, estoque_minimo: 50, producao_propria: false, status: 'ATIVO', unidade_id: 1 }
+    { id: 1, empresa_id: 1, sku: 'PAO-FRA', nome: 'Pão Francês 1kg', categoria: 'Pães', sabor: 'Tradicional', preco_venda: 45.90, preco_por_kg: 22.95, custo: 18, estoque_minimo: 20, producao_propria: true, status: 'ATIVO', unidade_id: 1 },
+    { id: 2, empresa_id: 1, sku: 'BOL-CHOC', nome: 'Bolo de Chocolate', categoria: 'Bolos', sabor: 'Chocolate', preco_venda: 4.50, custo: 1.20, estoque_minimo: 100, producao_propria: true, status: 'ATIVO', unidade_id: 1 },
+    { id: 3, empresa_id: 1, sku: 'FRA-ASS', nome: 'Frango Assado Inteiro', categoria: 'Assados', sabor: 'Temperado', preco_venda: 12.90, custo: 4.50, estoque_minimo: 30, producao_propria: true, status: 'ATIVO', unidade_id: 1 },
+    { id: 4, empresa_id: 1, sku: 'BEB-COLA', nome: 'Refrigerante Cola 350ml', categoria: 'Bebidas', preco_venda: 5.00, custo: 2.50, estoque_minimo: 48, producao_propria: false, status: 'ATIVO', unidade_id: 1 },
+    { id: 5, empresa_id: 1, sku: 'INS-LEITE', nome: 'Leite Integral 1L', categoria: 'Insumos', preco_venda: 6.50, custo: 4.80, estoque_minimo: 50, producao_propria: false, status: 'ATIVO', unidade_id: 1 }
   ];
-  DB.clientes = [{ id: 1, nome: 'Cliente Balcão', cpf_cnpj: '', telefone: '', ativo: true, pontos_disponiveis: 0, valor_total_gasto: 0 }];
-  DB.fidelidade = [{ id: 1, cliente_id: 1, pontos_total: 0, pontos_disponiveis: 0, valor_total_gasto: 0 }];
-  DB.fornecedores = [{ id: 1, nome: 'Laticínios Bom Leite', cnpj: '00.000.000/0001-00', telefone: '(41) 3333-3333', categoria_fornecimento: 'Insumos', status: 'ATIVO' }];
-  DB.caixas = [{ id: 1, nome: 'Caixa Principal', status: 'fechado', saldo_inicial: 0, saldo_atual: 0, unidade_id: 1, ativo: true }];
+  DB.clientes = [{ id: 1, empresa_id: 1, nome: 'Cliente Balcão', cpf_cnpj: '', telefone: '', ativo: true, pontos_disponiveis: 0, valor_total_gasto: 0 }];
+  DB.fidelidade = [{ id: 1, empresa_id: 1, cliente_id: 1, pontos_total: 0, pontos_disponiveis: 0, valor_total_gasto: 0 }];
+  DB.fornecedores = [{ id: 1, empresa_id: 1, nome: 'Laticínios Bom Leite', cnpj: '00.000.000/0001-00', telefone: '(41) 3333-3333', categoria_fornecimento: 'Insumos', status: 'ATIVO' }];
+  DB.caixas = [{ id: 1, empresa_id: 1, nome: 'Caixa Principal', status: 'fechado', saldo_inicial: 0, saldo_atual: 0, unidade_id: 1, ativo: true }];
   DB.tesouraria = [];
   DB.vendas = []; DB.comandas = []; DB.contas = []; DB.notas_fiscais = []; DB.autorizacoes = [];
   DB.ponto = []; DB.ferias = []; DB.holerites = []; DB.documentos_rh = [];
@@ -647,15 +685,15 @@ function seed() {
   DB.logistica = []; DB.frota = []; DB.checklists_exec = []; DB.pedidos_site = [];
   DB.atendimento_conversas = []; DB.atendimento_mensagens = []; DB.atendimento_registros = []; DB.atendimento_historico = [];
   DB.bot_instancias = [];
-  DB.login_security = []; DB.support_tickets = []; DB.backup_runs = []; DB.backup_settings = [{ id: 1, habilitado: false, destino: 'local', intervalo_horas: 24, retencao: 7, atualizado_em: agora() }];
-  DB.bot_config = [{ nome: 'nome_bot', valor: 'AssadosBot' }, { nome: 'saudacao', valor: 'Olá! Bem-vindo à Assados Nobre!' }];
+  DB.login_security = []; DB.support_tickets = []; DB.backup_runs = []; DB.backup_settings = [{ id: 1, empresa_id: 1, habilitado: false, destino: 'local', intervalo_horas: 24, retencao: 7, atualizado_em: agora() }];
+  DB.bot_config = [{ empresa_id: 1, nome: 'nome_bot', valor: 'AssadosBot' }, { empresa_id: 1, nome: 'saudacao', valor: 'Olá! Bem-vindo à Assados Nobre!' }];
   DB.bot_regras = [
-    { id: 1, palavras_chave: 'cardapio|menu|carne|assado', resposta: 'Temos Costela, Picanha, Cupim, Frango Assado, Linguiça e Kafta! Qual você deseja?' },
-    { id: 2, palavras_chave: 'preco|preço|valor|quanto', resposta: 'Costela R$ 89,90/kg | Picanha R$ 129,90/kg | Frango R$ 49,90/kg | Acompanhamentos a partir de R$ 12,90' },
-    { id: 3, palavras_chave: 'horario|horário|abre|fecha|funcionamento', resposta: 'Funcionamos de segunda a domingo, das 10h as 20h! Faça seu pedido.' },
-    { id: 4, palavras_chave: 'evento|festa|aniversario|empresa', resposta: 'Fazemos assados para eventos! Informe data, quantidade de pessoas e local que enviamos o orcamento.' },
-    { id: 5, palavras_chave: 'ifood|delivery|entrega|entregador', resposta: 'Estamos no iFood! Ou fazemos entrega propria - informe seu endereco.' },
-    { id: 6, palavras_chave: 'acompanhamento|maionese|farofa|arroz', resposta: 'Acompanhamentos: Maionese, Farofa, Arroz, Vinagrete, Pao com alho!' }
+    { id: 1, empresa_id: 1, palavras_chave: 'cardapio|menu|carne|assado', resposta: 'Temos Costela, Picanha, Cupim, Frango Assado, Linguiça e Kafta! Qual você deseja?' },
+    { id: 2, empresa_id: 1, palavras_chave: 'preco|preço|valor|quanto', resposta: 'Costela R$ 89,90/kg | Picanha R$ 129,90/kg | Frango R$ 49,90/kg | Acompanhamentos a partir de R$ 12,90' },
+    { id: 3, empresa_id: 1, palavras_chave: 'horario|horário|abre|fecha|funcionamento', resposta: 'Funcionamos de segunda a domingo, das 10h as 20h! Faça seu pedido.' },
+    { id: 4, empresa_id: 1, palavras_chave: 'evento|festa|aniversario|empresa', resposta: 'Fazemos assados para eventos! Informe data, quantidade de pessoas e local que enviamos o orcamento.' },
+    { id: 5, empresa_id: 1, palavras_chave: 'ifood|delivery|entrega|entregador', resposta: 'Estamos no iFood! Ou fazemos entrega propria - informe seu endereco.' },
+    { id: 6, empresa_id: 1, palavras_chave: 'acompanhamento|maionese|farofa|arroz', resposta: 'Acompanhamentos: Maionese, Farofa, Arroz, Vinagrete, Pao com alho!' }
   ];
   DB.ia_pedidos = [];
   DB.almoxarifado = []; DB.endomarketing = []; DB.treinamentos = []; DB.avaliacoes_treinamento = [];
@@ -669,7 +707,7 @@ function verificarEstado(req, res, next) {
   const unidadeId = body.unidade_id || 1;
   const modulo = req.path.split('/')[2] || 'geral';
   const cs = DB.controle_sistema;
-  const unidade = (DB.unidades || []).find(u => u.id == unidadeId);
+  const unidade = daEmpresa(req, DB.unidades || []).find(u => u.id == unidadeId);
   // Matriz sempre liberada
   if (unidade && unidade.e_matriz) return next();
   // Matriz aberta → tudo liberado
@@ -678,7 +716,7 @@ function verificarEstado(req, res, next) {
   const permitidos = ['pdv-emergencial', 'rh'];
   if (cs.permite_pdv_emergencial && permitidos.some(p => req.path.includes(p))) return next();
   // Bloqueia
-  DB.log_bloqueio.push({ id: nextId('log_bloqueio'), unidade_id: unidadeId, funcionario_id: body.funcionario_id || null, modulo_tentado: modulo, data_tentativa: agora(), mensagem_retorno: cs.mensagem_aviso });
+  DB.log_bloqueio.push(carimbarEmpresa(req, { id: nextId('log_bloqueio'), unidade_id: unidadeId, funcionario_id: body.funcionario_id || null, modulo_tentado: modulo, data_tentativa: agora(), mensagem_retorno: cs.mensagem_aviso }));
   saveDB();
   return res.json({ erro: cs.mensagem_aviso || 'Matriz fechada', codigo: 'MATRIZ_FECHADA', liberado: false });
 }
@@ -705,6 +743,7 @@ function registrarExclusao(req, detalheExtra) {
   let detalhe = detalheExtra || '';
   if (!detalhe) { try { detalhe = JSON.stringify(corpo).slice(0, 800); } catch (e) { detalhe = ''; } }
   const registro = {
+    empresa_id: empresaIdDe(req),
     quem_excluiu: marca.quem || '', nome_excluiu: marca.nome || '',
     quem_autorizou: marca.autorizou || '', nome_autorizou: marca.nomeAutorizou || '',
     rota: req.method + ' ' + req.path,
@@ -712,7 +751,7 @@ function registrarExclusao(req, detalheExtra) {
     detalhe, criado_em: agora()
   };
   DB.auditoria_exclusoes = DB.auditoria_exclusoes || [];
-  DB.auditoria_exclusoes.push({ id: nextId('auditoria_exclusoes'), ...registro });
+  DB.auditoria_exclusoes.push(carimbarEmpresa(req, { id: nextId('auditoria_exclusoes'), ...registro }));
   saveDB();
   if (USAR_SUPABASE) { try { supabase.from('auditoria_exclusoes').insert(registro).then(() => {}).catch(() => {}); } catch (e) {} }
   return registro;
@@ -726,7 +765,7 @@ app.use((req, res, next) => {
   const corpo = req.body || {};
   const senhaLogado = corpo.senha || corpo.senha_usuario || corpo.confirmar_senha;
   if (!senhaLogado) return res.status(400).json({ sucesso: false, erro: 'Confirme com a sua senha para excluir.' });
-  const candidatos = (DB.funcionarios || []).filter(f => String(f.matricula) === String(u.matricula) || String(f.id) === String(u.id));
+  const candidatos = daEmpresa(req, DB.funcionarios || []).filter(f => String(f.matricula) === String(u.matricula) || String(f.id) === String(u.id));
   const eu = candidatos.find(f => senhaConfere(f, senhaLogado)) || candidatos[0] || {};
   if (!senhaConfere(eu, senhaLogado)) return res.status(403).json({ sucesso: false, erro: 'Senha incorreta. Nada foi excluido.' });
   const matAut = corpo.autorizador_matricula || corpo.matricula_autorizador;
@@ -734,7 +773,7 @@ app.use((req, res, next) => {
   let autorizador = eu;
   if (matAut || senhaAut) {
     if (!matAut || !senhaAut) return res.status(400).json({ sucesso: false, erro: 'Informe matricula e senha de quem autoriza.' });
-    const achados = (DB.funcionarios || []).filter(f => String(f.matricula) === String(matAut));
+    const achados = daEmpresa(req, DB.funcionarios || []).filter(f => String(f.matricula) === String(matAut));
     if (!achados.length) return res.status(404).json({ sucesso: false, erro: 'Autorizador nao encontrado.' });
     autorizador = achados.find(f => senhaConfere(f, senhaAut)) || null;
     if (!autorizador) return res.status(403).json({ sucesso: false, erro: 'Senha do autorizador incorreta.' });
@@ -747,12 +786,12 @@ app.use((req, res, next) => {
 app.get('/api/auditoria/exclusoes', (req, res) => {
   const u = req.usuario || {};
   if (!ehAdminERP(u)) return res.status(403).json({ sucesso: false, erro: 'Somente a administracao ve a auditoria.' });
-  const lista = (DB.auditoria_exclusoes || []).slice().sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em))).slice(0, 200);
+  const lista = daEmpresa(req, DB.auditoria_exclusoes || []).slice().sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em))).slice(0, 200);
   res.json({ exclusoes: lista });
 });
 
 app.get('/api/status', (req, res) => {
-  res.json({ ok:true, banco: STATUS_BANCO, total_funcionarios: (DB.funcionarios||[]).length, usando_supabase: USAR_SUPABASE, hora: new Date().toISOString() });
+  res.json({ ok:true, banco: STATUS_BANCO, total_funcionarios: daEmpresa(req, DB.funcionarios || []).length, usando_supabase: USAR_SUPABASE, hora: new Date().toISOString() });
 });
 
 app.post('/api/login', (req, res) => {
@@ -767,7 +806,7 @@ app.post('/api/validar-senha', (req, res) => {
   const sessao = usuarioPorToken(req);
   const matricula = String(req.body.matricula || (sessao && (sessao.matricula || '')) || '').trim();
   if (!senha || !matricula) return res.json({ sucesso: false, erro: 'Informe a matrícula e a senha.' });
-  const func = (DB.funcionarios || []).find(f => f && String(f.matricula || '').trim().toLowerCase() === matricula.toLowerCase() && f.status !== 'INATIVO');
+  const func = daEmpresa(req, DB.funcionarios || []).find(f => f && String(f.matricula || '').trim().toLowerCase() === matricula.toLowerCase() && f.status !== 'INATIVO');
   if (!func) return res.json({ sucesso: false, erro: 'Funcionário não encontrado.' });
   if (!verificarSenha(func.senha_hash, senha)) return res.json({ sucesso: false, erro: 'Senha incorreta.' });
   res.json({ sucesso: true });
@@ -777,7 +816,7 @@ async function obterSegurancaLogin(matricula) {
   if (!USAR_SUPABASE) {
     DB.login_security = DB.login_security || [];
     let estado = DB.login_security.find(x => x.matricula === matricula);
-    if (!estado) { estado = { matricula, tentativas: 0, bloqueado_ate: null }; DB.login_security.push(estado); }
+    if (!estado) { estado = { matricula, empresa_id: EMPRESA_PADRAO, tentativas: 0, bloqueado_ate: null }; DB.login_security.push(estado); } // multinegócio fase 1: login_security ainda é por matrícula; empresa entra na chave composta (sql/23)
     return estado;
   }
   const { data, error } = await supabase.from('login_security').select('*').eq('matricula', matricula).maybeSingle();
@@ -787,7 +826,7 @@ async function obterSegurancaLogin(matricula) {
     }
     throw error;
   }
-  return data || { matricula, tentativas: 0, bloqueado_ate: null };
+  return data || { matricula, empresa_id: EMPRESA_PADRAO, tentativas: 0, bloqueado_ate: null };
 }
 
 async function guardarSegurancaLogin(estado) {
@@ -800,7 +839,7 @@ async function guardarSegurancaLogin(estado) {
 async function notificarBloqueioLogin(funcionario, matricula) {
   const protocolo = 'ALT-' + Date.now();
   const descricao = `Matrícula bloqueada temporariamente após ${LOGIN_MAX_ATTEMPTS} tentativas inválidas. Nenhuma senha foi apagada ou enviada.`;
-  const ticket = { protocolo, matricula, funcionario_id: funcionario?.id || null, assunto: 'Bloqueio de acesso por tentativas inválidas', descricao, prioridade: 'alta', status: 'aberto', aberto_em: agora() };
+  const ticket = { protocolo, matricula, empresa_id: empresaIdDe(funcionario), funcionario_id: funcionario?.id || null, assunto: 'Bloqueio de acesso por tentativas inválidas', descricao, prioridade: 'alta', status: 'aberto', aberto_em: agora() };
   let chamadoCriado = false;
   try {
     if (USAR_SUPABASE) {
@@ -852,10 +891,13 @@ async function loginSeguro(req, res) {
   }
 
   console.log('[LOGIN] Tentativa matricula:', matricula, 'senha recebida:', senha ? '***' : 'vazia');
-  const todos = (DB.funcionarios || []).map(x => x.matricula);
-  const f = (DB.funcionarios || []).find(x => x.matricula === matricula && x.status !== 'INATIVO');
+  const todos = daEmpresa(req, DB.funcionarios || []).map(x => x.matricula);
+  // Multinegócio: a mesma matrícula pode existir em empresas diferentes;
+  // entra o funcionário cuja senha confere (sem enfraquecer a verificação).
+  const candidatos = (DB.funcionarios || []).filter(x => x.matricula === matricula && x.status !== 'INATIVO'); // login busca em todas as empresas: a empresa vem do funcionário cuja senha confere
+  const f = candidatos.find(x => verificarSenha(x.senha_hash, senha)) || candidatos[0] || null;
   console.log('[LOGIN] Funcionario encontrado?', !!f, f ? f.matricula : 'nenhum');
-  
+
   // Verifica senha - permite senha plain 123 ou hash scrypt
   let senhaOk = false;
   console.log('[LOGIN] Verificando senha para:', f?.matricula);
@@ -875,6 +917,7 @@ async function loginSeguro(req, res) {
   }
 
   estado.tentativas = 0;
+  estado.empresa_id = empresaIdDe(f);
   estado.bloqueado_ate = null;
   estado.ultima_tentativa = agora();
   // Se senha ainda está em texto puro, converte para hash
@@ -897,7 +940,7 @@ async function loginSeguro(req, res) {
     expira_em: new Date(Date.now() + SESSAO_TTL_MS).toISOString(),
     usuario,
     deve_trocar_senha: !!f.deve_trocar_senha,
-    unidade: (DB.unidades || []).find(u => u.id === f.unidade_id)
+    unidade: daEmpresa(f, daEmpresa(req, DB.unidades || [])).find(u => u.id === f.unidade_id)
   });
 }
 
@@ -913,7 +956,7 @@ const SENHA_PADRAO = '123'; // padrao da rede: o desbloqueio volta a senha para 
 function funcionarioDaSessao(req) {
   const u = req.usuario || null;
   if (!u) return null;
-  return (DB.funcionarios || []).find(f => String(f.matricula) === String(u.matricula)) || u;
+  return daEmpresa(req, DB.funcionarios || []).find(f => String(f.matricula) === String(u.matricula)) || u;
 }
 function ehAdminERP(usuario) {
   /* Correção 09/12/2026: antes, cargo contendo "admin" na matriz (ex.:
@@ -937,7 +980,7 @@ function filtrarEstoquePorUsuario(lista, usuario) {
   return (lista || []).filter(e => visiveis.includes(Number(e.unidade_id)));
 }
 function unidadesVisiveisEstoque(usuario) {
-  const todas = (DB.unidades || []).filter(u => u.ativo !== false);
+  const todas = daEmpresa(usuario, DB.unidades || []).filter(u => u.ativo !== false);
   const visiveis = unidadesVisiveisDoUsuario(usuario);
   if (visiveis === null) return todas;
   return todas.filter(u => visiveis.includes(Number(u.id)));
@@ -949,7 +992,7 @@ function resumoEstoque(linhas) {
     const q = Number(e.qty || 0), v = q * Number(e.valor_unitario || 0);
     qtd += q; valor += v;
     const k = String(e.unidade_id);
-    por_unidade[k] = por_unidade[k] || { unidade_id: e.unidade_id, unidade_nome: e.unidade_nome || nomeUnidade(e.unidade_id), itens: 0, qtd: 0, valor: 0 };
+    por_unidade[k] = por_unidade[k] || { unidade_id: e.unidade_id, unidade_nome: e.unidade_nome || nomeUnidade(e.unidade_id, e.empresa_id), itens: 0, qtd: 0, valor: 0 };
     por_unidade[k].itens += 1; por_unidade[k].qtd += q; por_unidade[k].valor += v;
   }
   return { total: { itens: (linhas || []).length, qtd, valor: Math.round(valor * 100) / 100 }, por_unidade: Object.values(por_unidade) };
@@ -1003,10 +1046,10 @@ app.post('/api/senha/solicitar', async (req, res) => {
   const motivo = String(req.body?.motivo || '').slice(0, 300);
   if (!matricula) return res.status(400).json({ sucesso: false, erro: 'Informe a matricula.' });
   const resposta = { sucesso: true, mensagem: 'Solicitacao registrada. O administrador vai redefinir sua senha.' };
-  const f = (DB.funcionarios || []).find(x => String(x.matricula) === matricula);
+  const f = daEmpresa(req, DB.funcionarios || []).find(x => String(x.matricula) === matricula);
   if (f) {
     DB.solicitacoes_senha = DB.solicitacoes_senha || [];
-    const aberta = DB.solicitacoes_senha.find(s => String(s.matricula) === matricula && s.status === 'PENDENTE');
+    const aberta = daEmpresa(req, DB.solicitacoes_senha || []).find(s => String(s.matricula) === matricula && s.status === 'PENDENTE');
     if (!aberta) {
       const registro = { funcionario_id: f.id, matricula, nome: f.nome || '', unidade_id: f.unidade_id || null, motivo, status: 'PENDENTE', criado_em: agora() };
       if (USAR_SUPABASE) {
@@ -1016,7 +1059,7 @@ app.post('/api/senha/solicitar', async (req, res) => {
           registro.id = data && data[0] ? data[0].id : nextId('solicitacoes_senha');
         } catch (e) { console.error('Falha ao gravar solicitacao:', e.message); registro.id = nextId('solicitacoes_senha'); }
       } else { registro.id = nextId('solicitacoes_senha'); }
-      DB.solicitacoes_senha.push(registro);
+      DB.solicitacoes_senha.push(carimbarEmpresa(EMPRESA_PADRAO, registro)); // multinegócio: loja/bot por empresa é fase posterior
       if (!USAR_SUPABASE) saveDB();
     }
   }
@@ -1025,7 +1068,7 @@ app.post('/api/senha/solicitar', async (req, res) => {
 
 app.get('/api/senha/solicitacoes', (req, res) => {
   if (!ehAdminERP(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador ve as solicitacoes.' });
-  const todas = (DB.solicitacoes_senha || []).slice().sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)));
+  const todas = daEmpresa(req, DB.solicitacoes_senha || []).slice().sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)));
   const visiveis = unidadesVisiveisSemAdmin(req.usuario);
   const lista = ehMatrizERP(req.usuario) ? todas : todas.filter(s => visiveis.includes(Number(s.unidade_id)));
   res.json({ solicitacoes: lista, pendentes: lista.filter(s => s.status === 'PENDENTE').length });
@@ -1043,13 +1086,13 @@ app.post('/api/senha/redefinir', async (req, res) => {
   if (!ehAdminERP(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador redefine senhas.' });
   const id = req.body?.solicitacao_id;
   const temporaria = String(req.body?.senha_temporaria || '').trim() || SENHA_PADRAO;
-  const s = (DB.solicitacoes_senha || []).find(x => String(x.id) === String(id));
+  const s = daEmpresa(req, DB.solicitacoes_senha || []).find(x => String(x.id) === String(id));
   if (!s) return res.status(404).json({ sucesso: false, erro: 'Solicitacao nao encontrada.' });
   if (s.status !== 'PENDENTE') return res.status(409).json({ sucesso: false, erro: 'Essa solicitacao ja foi atendida.' });
   if (!ehMatrizERP(req.usuario) && !unidadesVisiveisSemAdmin(req.usuario).includes(Number(s.unidade_id))) {
     return res.status(403).json({ sucesso: false, erro: 'Voce so pode desbloquear solicitacoes da sua unidade.' });
   }
-  const f = (DB.funcionarios || []).find(x => String(x.id) === String(s.funcionario_id) || String(x.matricula) === String(s.matricula));
+  const f = daEmpresa(req, DB.funcionarios || []).find(x => String(x.id) === String(s.funcionario_id) || String(x.matricula) === String(s.matricula));
   if (!f) return res.status(404).json({ sucesso: false, erro: 'Funcionario nao encontrado.' });
   f.senha_hash = hashSenha(temporaria);
   f.deve_trocar_senha = true;
@@ -1065,23 +1108,23 @@ app.post('/api/senha/redefinir', async (req, res) => {
 
 // ===== SEGURANCA / PANICO =====
 // Filial aciona, matriz atende. Filial so ve os alertas da propria unidade.
-function nomeUnidade(id) { const u = (DB.unidades || []).find(x => String(x.id) === String(id)); return u ? u.nome : ''; }
-function alertasOrdenados() {
-  return (DB.alertas_seguranca || []).slice().sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)));
+function nomeUnidade(id, empresaId) { const u = (empresaId === undefined ? (DB.unidades || []) : daEmpresa(empresaId, DB.unidades || [])).find(x => String(x.id) === String(id)); return u ? u.nome : ''; }
+function alertasOrdenados(empresaId) {
+  return daEmpresa(empresaId, DB.alertas_seguranca || []).slice().sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)));
 }
 app.get('/api/seguranca/alertas', (req, res) => {
   const u = req.usuario || {};
   const todas = ehMatrizERP(u);
   const visiveis = unidadesVisiveisSemAdmin(u);
-  const lista = alertasOrdenados().filter(a => todas || visiveis.includes(Number(a.unidade_id)));
+  const lista = alertasOrdenados(empresaIdDe(req)).filter(a => todas || visiveis.includes(Number(a.unidade_id)));
   res.json({ alertas: lista, abertos: lista.filter(a => a.status === 'ABERTO').length, matriz: todas });
 });
 app.post('/api/seguranca/panico', async (req, res) => {
   const u = req.usuario || {};
-  const f = (DB.funcionarios || []).find(x => String(x.matricula) === String(u.matricula)) || u;
+  const f = daEmpresa(req, DB.funcionarios || []).find(x => String(x.matricula) === String(u.matricula)) || u;
   const registro = {
     unidade_id: f.unidade_id || null,
-    unidade_nome: nomeUnidade(f.unidade_id),
+    unidade_nome: nomeUnidade(f.unidade_id, empresaIdDe(req)),
     funcionario_id: f.id || null,
     funcionario_nome: f.nome || '',
     matricula: f.matricula || '',
@@ -1098,13 +1141,13 @@ app.post('/api/seguranca/panico', async (req, res) => {
       registro.id = data && data[0] ? data[0].id : nextId('alertas_seguranca');
     } catch (e) { console.error('Falha ao gravar alerta:', e.message); registro.id = nextId('alertas_seguranca'); }
   } else { registro.id = nextId('alertas_seguranca'); }
-  DB.alertas_seguranca.push(registro);
+  DB.alertas_seguranca.push(carimbarEmpresa(req, registro));
   if (!USAR_SUPABASE) saveDB();
   res.json({ sucesso: true, alerta: registro, mensagem: 'Alerta enviado para a matriz.' });
 });
 app.post('/api/seguranca/alertas/:id/resolver', async (req, res) => {
   if (!ehMatrizERP(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente a matriz atende os alertas.' });
-  const a = (DB.alertas_seguranca || []).find(x => String(x.id) === String(req.params.id));
+  const a = daEmpresa(req, DB.alertas_seguranca || []).find(x => String(x.id) === String(req.params.id));
   if (!a) return res.status(404).json({ sucesso: false, erro: 'Alerta nao encontrado.' });
   if (a.status !== 'ABERTO') return res.status(409).json({ sucesso: false, erro: 'Esse alerta ja foi atendido.' });
   a.status = 'ATENDIDO';
@@ -1123,8 +1166,8 @@ app.post('/api/seguranca/alertas/:id/resolver', async (req, res) => {
 // A transmissao real a SEFAZ depende de certificado digital A1 (e-CNPJ) e da
 // inscricao estadual habilitada. Sem isso o documento fica na fila como
 // PENDENTE_CERTIFICADO / PENDENTE_CONFIG, nunca como autorizado.
-function configFiscal() {
-  const registro = (DB.bot_config || []).find(x => x.nome === 'fiscal_config');
+function configFiscal(empresaId) {
+  const registro = daEmpresa(empresaId, DB.bot_config || []).find(x => x.nome === 'fiscal_config');
   let base = {};
   try { base = registro ? JSON.parse(registro.valor || '{}') : {}; } catch (e) { base = {}; }
   return Object.assign({ uf: '', cuf: '', cnpj: '', ie: '', cidade: '', cMun: '', ambiente: 2, serie: 1, cfop: '5353', certificado: false, certificado_nome: '', certificado_base64: '', certificado_senha: '', url_teste: 'https://brasilapi.com.br/api/feriados/v1/2026', ecac_usuario: '', ecac_senha: '', esocial_ambiente: 2, esocial_mesmo_certificado: true }, base);
@@ -1133,11 +1176,12 @@ function configFiscal() {
 // o emitente da NF-e e do CT-e. A matriz cadastrada manda; a config
 // fiscal e a unidade 1 completam o que faltar. Nada é inventado: sem
 // dado cadastrado o campo fica vazio e a emissão avisa o que falta.
-function dadosEmitente(){
+function dadosEmitente(empresaId){
   let matriz = {};
-  try { matriz = JSON.parse(configSistema('empresa_matriz') || '{}') || {}; } catch (e) { matriz = {}; }
-  const fiscal = configFiscal();
-  const un1 = (DB.unidades || []).find(u => Number(u.id) === 1) || (DB.unidades || [])[0] || {};
+  try { matriz = JSON.parse(configSistema('empresa_matriz', empresaId) || '{}') || {}; } catch (e) { matriz = {}; }
+  const fiscal = configFiscal(empresaId);
+  const unidadesEmpresa = daEmpresa(empresaId, DB.unidades || []);
+  const un1 = unidadesEmpresa.find(u => u.e_matriz === true || String(u.tipo || '').toLowerCase() === 'matriz') || unidadesEmpresa[0] || {};
   return {
     razao_social: matriz.razao_social || un1.nome || '',
     nome_fantasia: matriz.nome_fantasia || '',
@@ -1167,10 +1211,10 @@ function montarChaveCte(cfg, numero, serie, cNF) {
   return base + dvMod11(base);
 }
 function cteXml(o, cfg, numero, chave, protocolo) {
-  const p = (DB.produtos || []).find(x => String(x.id) === String(o.produto_id)) || {};
-  const emit = (DB.unidades || []).find(u => String(u.id) === String(o.unidade_origem)) || {};
-  const dest = (DB.unidades || []).find(u => String(u.id) === String(o.unidade_destino)) || {};
-  const emitente = dadosEmitente();
+  const p = daEmpresa(o, DB.produtos || []).find(x => String(x.id) === String(o.produto_id)) || {};
+  const emit = daEmpresa(o, DB.unidades || []).find(u => String(u.id) === String(o.unidade_origem)) || {};
+  const dest = daEmpresa(o, DB.unidades || []).find(u => String(u.id) === String(o.unidade_destino)) || {};
+  const emitente = dadosEmitente(empresaIdDe(o));
   const nomeEmit = emitente.razao_social || emit.nome || '';
   const endEmit = emitente.endereco || emit.endereco || 'NAO INFORMADO';
   const qtd = Number(o.quantidade || 0);
@@ -1216,7 +1260,7 @@ function cteXml(o, cfg, numero, chave, protocolo) {
   return L.join('\n');
 }
 app.get('/api/fiscal/config', (req, res) => {
-  const cfg = configFiscal();
+  const cfg = configFiscal(empresaIdDe(req));
   // Nunca devolve a senha nem o conteudo do certificado: so se estao preenchidos.
   const seguro = Object.assign({}, cfg);
   seguro.certificado_preenchido = !!cfg.certificado_base64;
@@ -1229,7 +1273,7 @@ app.get('/api/fiscal/config', (req, res) => {
 });
 app.post('/api/fiscal/testar-comunicacao', async (req, res) => {
   if (!ehMatrizERP(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente a matriz testa a comunicacao.' });
-  const cfg = configFiscal();
+  const cfg = configFiscal(empresaIdDe(req));
   const alvo = String(req.body?.url || cfg.url_teste || 'https://brasilapi.com.br/api/feriados/v1/2026');
   const inicio = Date.now();
   try {
@@ -1246,7 +1290,7 @@ app.post('/api/fiscal/testar-comunicacao', async (req, res) => {
 });
 app.post('/api/fiscal/config', (req, res) => {
   if (!ehMatrizERP(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente a matriz configura o fiscal.' });
-  const atual = configFiscal();
+  const atual = configFiscal(empresaIdDe(req));
   const novo = Object.assign(atual, {
     uf: String(req.body?.uf || atual.uf || '').toUpperCase().slice(0, 2),
     cuf: String(req.body?.cuf || atual.cuf || '').slice(0, 2),
@@ -1270,8 +1314,8 @@ app.post('/api/fiscal/config', (req, res) => {
   if (req.body?.ecac_senha) novo.ecac_senha = String(req.body.ecac_senha).slice(0, 200);
   if (req.body?.limpar_certificado === true) { novo.certificado_base64 = ''; novo.certificado_senha = ''; novo.certificado_nome = ''; novo.certificado = false; }
   DB.bot_config = DB.bot_config || [];
-  let reg = DB.bot_config.find(x => x.nome === 'fiscal_config');
-  if (!reg) { reg = { id: nextId('bot_config'), nome: 'fiscal_config', valor: '{}' }; DB.bot_config.push(reg); }
+  let reg = daEmpresa(req, DB.bot_config || []).find(x => x.nome === 'fiscal_config');
+  if (!reg) { reg = { id: nextId('bot_config'), nome: 'fiscal_config', valor: '{}' }; DB.bot_config.push(carimbarEmpresa(req, reg)); }
   reg.valor = JSON.stringify(novo);
   saveDB();
   res.json({ sucesso: true, config: novo });
@@ -1281,8 +1325,8 @@ app.post('/api/fiscal/config', (req, res) => {
 // do dono e sem a credencial gov.br não há transmissão real à SEFAZ:
 // as notas ficam geradas com XML, aguardando transmissão.
 app.get('/api/fiscal/integracoes', (req, res) => {
-  const cfg = configFiscal();
-  const emit = dadosEmitente();
+  const cfg = configFiscal(empresaIdDe(req));
+  const emit = dadosEmitente(empresaIdDe(req));
   const faltando = [];
   if (!emit.cnpj) faltando.push('CNPJ da matriz');
   if (!emit.ie) faltando.push('inscrição estadual');
@@ -1313,25 +1357,25 @@ app.get('/api/cte', (req, res) => {
   const u = req.usuario || {};
   const matriz = ehMatrizERP(u);
   const visiveis = unidadesVisiveisSemAdmin(u);
-  const lista = (DB.cte_emissoes || []).slice()
+  const lista = daEmpresa(req, DB.cte_emissoes || []).slice()
     .filter(c => {
       if (matriz) return true;
-      const o = (DB.ordens_transporte || []).find(x => String(x.id) === String(c.ordem_id));
+      const o = daEmpresa(req, DB.ordens_transporte || []).find(x => String(x.id) === String(c.ordem_id));
       return o && visiveis.includes(Number(o.unidade_destino));
     })
     .sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)))
     .map(c => ({ id: c.id, ordem_id: c.ordem_id, numero: c.numero, serie: c.serie, chave: c.chave, status: c.status, ambiente: c.ambiente, criado_em: c.criado_em, mensagem: c.mensagem }));
-  res.json({ ctes: lista, matriz, configurado: !!(configFiscal().cnpj && configFiscal().uf) });
+  res.json({ ctes: lista, matriz, configurado: !!(configFiscal(empresaIdDe(req)).cnpj && configFiscal(empresaIdDe(req)).uf) });
 });
 app.post('/api/cte/emitir', async (req, res) => {
   const u = req.usuario || {};
   if (!ehMatrizERP(u)) return res.status(403).json({ sucesso: false, erro: 'Somente a matriz emite o CT-e.' });
-  const o = (DB.ordens_transporte || []).find(x => String(x.id) === String(req.body?.ordem_id));
+  const o = daEmpresa(req, DB.ordens_transporte || []).find(x => String(x.id) === String(req.body?.ordem_id));
   if (!o) return res.status(404).json({ sucesso: false, erro: 'Ordem de transporte nao encontrada.' });
   if (o.status !== 'RECEBIDA') return res.status(409).json({ sucesso: false, erro: 'O CT-e e emitido depois do recebimento na filial.' });
-  const jaTem = (DB.cte_emissoes || []).find(c => String(c.ordem_id) === String(o.id) && c.status !== 'CANCELADO');
+  const jaTem = daEmpresa(req, DB.cte_emissoes || []).find(c => String(c.ordem_id) === String(o.id) && c.status !== 'CANCELADO');
   if (jaTem) return res.status(409).json({ sucesso: false, erro: 'Essa ordem ja tem CT-e emitido.', cte: jaTem });
-  const cfg = configFiscal();
+  const cfg = configFiscal(empresaIdDe(req));
   DB.cte_emissoes = DB.cte_emissoes || [];
   const numero = Number(req.body?.numero || (DB.cte_emissoes.reduce((m, c) => Math.max(m, Number(c.numero || 0)), 0) + 1));
   const cNF = String(Math.floor(Math.random() * 99999999)).padStart(8, '0');
@@ -1348,20 +1392,20 @@ app.post('/api/cte/emitir', async (req, res) => {
   };
   if (USAR_SUPABASE) {
     try {
-      const { data, error } = await supabase.from('cte_emissoes').insert({ ordem_id: registro.ordem_id, numero: registro.numero, serie: registro.serie, chave: registro.chave, status: registro.status, ambiente: registro.ambiente, xml: registro.xml, mensagem: registro.mensagem }).select();
+      const { data, error } = await supabase.from('cte_emissoes').insert({ empresa_id: registro.empresa_id || EMPRESA_PADRAO, ordem_id: registro.ordem_id, numero: registro.numero, serie: registro.serie, chave: registro.chave, status: registro.status, ambiente: registro.ambiente, xml: registro.xml, mensagem: registro.mensagem }).select();
       if (error) console.error('Falha ao gravar CT-e:', error.message);
       registro.id = data && data[0] ? data[0].id : nextId('cte_emissoes');
     } catch (e) { console.error('Falha ao gravar CT-e:', e.message); registro.id = nextId('cte_emissoes'); }
   } else { registro.id = nextId('cte_emissoes'); }
-  DB.cte_emissoes.push(registro);
+  DB.cte_emissoes.push(carimbarEmpresa(req, registro));
   if (!USAR_SUPABASE) saveDB();
   res.json({ sucesso: true, cte: { id: registro.id, numero, chave, status, mensagem: registro.mensagem } });
 });
 app.get('/api/cte/:id/xml', (req, res) => {
   const u = req.usuario || {};
-  const c = (DB.cte_emissoes || []).find(x => String(x.id) === String(req.params.id));
+  const c = daEmpresa(req, DB.cte_emissoes || []).find(x => String(x.id) === String(req.params.id));
   if (!c) return res.status(404).json({ sucesso: false, erro: 'CT-e nao encontrado.' });
-  const o = (DB.ordens_transporte || []).find(x => String(x.id) === String(c.ordem_id));
+  const o = daEmpresa(req, DB.ordens_transporte || []).find(x => String(x.id) === String(c.ordem_id));
   if (!ehMatrizERP(u) && (!o || !unidadesVisiveisSemAdmin(u).includes(Number(o.unidade_destino)))) return res.status(403).json({ sucesso: false, erro: 'CT-e de outra unidade.' });
   res.setHeader('Content-Type', 'application/xml; charset=utf-8');
   res.setHeader('Content-Disposition', 'attachment; filename="cte-' + c.chave + '.xml"');
@@ -1370,7 +1414,7 @@ app.get('/api/cte/:id/xml', (req, res) => {
 
 // ===== AVALIACOES DE PRODUTO NO SITE =====
 app.get('/api/site/produto/:id/avaliacoes', (req, res) => {
-  const lista = (DB.avaliacoes_produto || [])
+  const lista = daEmpresa(req, DB.avaliacoes_produto || [])
     .filter(a => String(a.produto_id) === String(req.params.id) && a.status === 'PUBLICADO')
     .sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)))
     .slice(0, 50)
@@ -1379,7 +1423,7 @@ app.get('/api/site/produto/:id/avaliacoes', (req, res) => {
   res.json({ avaliacoes: lista, media, total: lista.length });
 });
 app.post('/api/site/produto/:id/avaliacao', async (req, res) => {
-  const prod = (DB.produtos || []).find(x => String(x.id) === String(req.params.id));
+  const prod = daEmpresa(req, DB.produtos || []).find(x => String(x.id) === String(req.params.id));
   if (!prod) return res.status(404).json({ sucesso: false, erro: 'Produto nao encontrado.' });
   const nota = Math.min(5, Math.max(1, Number(req.body?.nota || 5)));
   const comentario = String(req.body?.comentario || '').trim().slice(0, 600);
@@ -1395,17 +1439,17 @@ app.post('/api/site/produto/:id/avaliacao', async (req, res) => {
       registro.id = data && data[0] ? data[0].id : nextId('avaliacoes_produto');
     } catch (e) { console.error('Falha ao gravar avaliacao:', e.message); registro.id = nextId('avaliacoes_produto'); }
   } else { registro.id = nextId('avaliacoes_produto'); }
-  DB.avaliacoes_produto.push(registro);
+  DB.avaliacoes_produto.push(carimbarEmpresa(EMPRESA_PADRAO, registro)); // multinegócio: loja/bot por empresa é fase posterior
   if (!USAR_SUPABASE) saveDB();
   res.json({ sucesso: true, avaliacao: registro, mensagem: 'Obrigado pelo seu comentario!' });
 });
 app.get('/api/avaliacoes', (req, res) => {
   if (!ehAdminERP(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente a administracao ve as avaliacoes.' });
-  res.json({ avaliacoes: (DB.avaliacoes_produto || []).slice().sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em))).slice(0, 200) });
+  res.json({ avaliacoes: daEmpresa(req, DB.avaliacoes_produto || []).slice().sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em))).slice(0, 200) });
 });
 app.post('/api/avaliacoes/:id/status', (req, res) => {
   if (!ehAdminERP(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente a administracao modera.' });
-  const a = (DB.avaliacoes_produto || []).find(x => String(x.id) === String(req.params.id));
+  const a = daEmpresa(req, DB.avaliacoes_produto || []).find(x => String(x.id) === String(req.params.id));
   if (!a) return res.status(404).json({ sucesso: false, erro: 'Avaliacao nao encontrada.' });
   a.status = String(req.body?.status || 'OCULTO').toUpperCase() === 'PUBLICADO' ? 'PUBLICADO' : 'OCULTO';
   saveDB();
@@ -1417,13 +1461,13 @@ function xmlEscape(v) {
   return String(v === null || v === undefined ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 }
 function notaTransporteXml(o) {
-  const p = (DB.produtos || []).find(x => String(x.id) === String(o.produto_id)) || {};
+  const p = daEmpresa(o, DB.produtos || []).find(x => String(x.id) === String(o.produto_id)) || {};
   const qtd = Number(o.quantidade || 0);
   const unit = Number(p.custo || 0);
   const totalProd = qtd * unit;
   const frete = Number(o.custo_frete || 0);
-  const emit = (DB.unidades || []).find(u => String(u.id) === String(o.unidade_origem)) || {};
-  const dest = (DB.unidades || []).find(u => String(u.id) === String(o.unidade_destino)) || {};
+  const emit = daEmpresa(o, DB.unidades || []).find(u => String(u.id) === String(o.unidade_origem)) || {};
+  const dest = daEmpresa(o, DB.unidades || []).find(u => String(u.id) === String(o.unidade_destino)) || {};
   return [
     '  <nota numero="' + xmlEscape(o.id) + '" serie="TR">',
     '    <emitente><nome>' + xmlEscape(emit.nome || 'Matriz') + '</nome><cnpj>' + xmlEscape(emit.cnpj || '') + '</cnpj></emitente>',
@@ -1443,7 +1487,7 @@ function ordensDoPeriodo(req) {
   const unidade = matriz ? (req.query.unidade_id || null) : null;
   const inicio = req.query.inicio ? String(req.query.inicio).slice(0, 10) : null;
   const fim = req.query.fim ? String(req.query.fim).slice(0, 10) : null;
-  return (DB.ordens_transporte || []).filter(o => {
+  return daEmpresa(req, DB.ordens_transporte || []).filter(o => {
     if (unidade && String(o.unidade_destino) !== String(unidade)) return false;
     if (!matriz && !visiveis.includes(Number(o.unidade_destino))) return false;
     const dia = dataSP(o.criado_em);
@@ -1457,19 +1501,19 @@ app.get('/api/transporte/relatorio', (req, res) => {
   const porUnidade = {};
   let qtdTotal = 0, freteTotal = 0, valorProdutos = 0;
   lista.forEach(o => {
-    const p = (DB.produtos || []).find(x => String(x.id) === String(o.produto_id)) || {};
+    const p = daEmpresa(req, DB.produtos || []).find(x => String(x.id) === String(o.produto_id)) || {};
     const valor = Number(o.quantidade || 0) * Number(p.custo || 0);
     const frete = Number(o.custo_frete || 0);
     qtdTotal += Number(o.quantidade || 0); freteTotal += frete; valorProdutos += valor;
     const k = String(o.unidade_destino);
-    porUnidade[k] = porUnidade[k] || { unidade_id: o.unidade_destino, unidade_nome: nomeUnidade(o.unidade_destino), ordens: 0, quantidade: 0, valor_produtos: 0, frete: 0 };
+    porUnidade[k] = porUnidade[k] || { unidade_id: o.unidade_destino, unidade_nome: nomeUnidade(o.unidade_destino, empresaIdDe(req)), ordens: 0, quantidade: 0, valor_produtos: 0, frete: 0 };
     porUnidade[k].ordens++; porUnidade[k].quantidade += Number(o.quantidade || 0);
     porUnidade[k].valor_produtos += valor; porUnidade[k].frete += frete;
   });
   res.json({
     resumo: { ordens: lista.length, quantidade: qtdTotal, valor_produtos: Number(valorProdutos.toFixed(2)), frete: Number(freteTotal.toFixed(2)), total: Number((valorProdutos + freteTotal).toFixed(2)) },
     por_unidade: Object.values(porUnidade),
-    ordens: lista.map(o => ({ ...o, origem_nome: nomeUnidade(o.unidade_origem), destino_nome: nomeUnidade(o.unidade_destino), valor_produtos: Number((Number(o.quantidade || 0) * Number(((DB.produtos || []).find(x => String(x.id) === String(o.produto_id)) || {}).custo || 0)).toFixed(2)) }))
+    ordens: lista.map(o => ({ ...o, origem_nome: nomeUnidade(o.unidade_origem, empresaIdDe(req)), destino_nome: nomeUnidade(o.unidade_destino, empresaIdDe(req)), valor_produtos: Number((Number(o.quantidade || 0) * Number((daEmpresa(req, DB.produtos || []).find(x => String(x.id) === String(o.produto_id)) || {}).custo || 0)).toFixed(2)) }))
   });
 });
 function entregaTransporteXml(l) {
@@ -1491,7 +1535,7 @@ app.get('/api/transporte/relatorio/xml', (req, res) => {
   // de transporte matriz→filial, por isso o XML saía vazio.
   const inicio = req.query.inicio ? String(req.query.inicio).slice(0, 10) : null;
   const fim = req.query.fim ? String(req.query.fim).slice(0, 10) : null;
-  const entregas = (DB.logistica || []).filter(l => { const dia = dataSP(l.created_at); if (inicio && dia < inicio) return false; if (fim && dia > fim) return false; return true; }).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+  const entregas = daEmpresa(req, DB.logistica || []).filter(l => { const dia = dataSP(l.created_at); if (inicio && dia < inicio) return false; if (fim && dia > fim) return false; return true; }).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
   const corpo = ['<?xml version="1.0" encoding="UTF-8"?>', '<loteTransporte versao="1.0" geradoEm="' + xmlEscape(agora()) + '">']
     .concat(lista.map(notaTransporteXml)).concat(entregas.map(entregaTransporteXml)).concat(['</loteTransporte>']).join('\n');
   res.setHeader('Content-Type', 'application/xml; charset=utf-8');
@@ -1500,7 +1544,7 @@ app.get('/api/transporte/relatorio/xml', (req, res) => {
 });
 app.get('/api/transporte/ordens/:id/xml', (req, res) => {
   const u = req.usuario || {};
-  const o = (DB.ordens_transporte || []).find(x => String(x.id) === String(req.params.id));
+  const o = daEmpresa(req, DB.ordens_transporte || []).find(x => String(x.id) === String(req.params.id));
   if (!o) return res.status(404).json({ sucesso: false, erro: 'Ordem nao encontrada.' });
   if (!ehMatrizERP(u) && !unidadesVisiveisSemAdmin(u).includes(Number(o.unidade_destino))) return res.status(403).json({ sucesso: false, erro: 'Ordem de outra unidade.' });
   const corpo = ['<?xml version="1.0" encoding="UTF-8"?>', '<notaFiscalTransporte versao="1.0">', notaTransporteXml(o).split('\n').map(l => l.replace(/^  /, '')).join('\n'), '</notaFiscalTransporte>'].join('\n');
@@ -1519,7 +1563,7 @@ app.post('/api/site/evento', async (req, res) => {
   };
   DB.site_eventos = DB.site_eventos || [];
   if (USAR_SUPABASE) { try { await supabase.from('site_eventos').insert(registro); } catch (e) { console.error('Falha ao gravar evento:', e.message); } }
-  DB.site_eventos.push({ id: nextId('site_eventos'), ...registro });
+  DB.site_eventos.push(carimbarEmpresa(EMPRESA_PADRAO, { id: nextId('site_eventos'), ...registro })); // multinegócio: loja/bot por empresa é fase posterior
   if (!USAR_SUPABASE) saveDB();
   res.json({ sucesso: true });
 });
@@ -1527,7 +1571,7 @@ app.get('/api/site/eventos/resumo', (req, res) => {
   if (!ehAdminERP(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente a administracao ve os acessos.' });
   const dias = Number(req.query.dias || 7);
   const limite = new Date(Date.now() - dias * 86400000).toISOString();
-  const lista = (DB.site_eventos || []).filter(e => String(e.criado_em || '') >= limite);
+  const lista = daEmpresa(req, DB.site_eventos || []).filter(e => String(e.criado_em || '') >= limite);
   const porTipo = {};
   lista.forEach(e => { porTipo[e.tipo] = (porTipo[e.tipo] || 0) + 1; });
   const sessoes = new Set(lista.map(e => e.sessao).filter(Boolean));
@@ -1547,11 +1591,11 @@ app.get('/api/site/eventos/resumo', (req, res) => {
 function registrarMovimento(tipo, linha, qtd, origem) {
   if (!linha || !(qtd > 0)) return;
   DB.mov_estoque = DB.mov_estoque || [];
-  DB.mov_estoque.push({
+  DB.mov_estoque.push(carimbarEmpresa(linha, {
     id: nextId('mov_estoque'), tipo, produto_id: linha.produto_id, produto_nome: linha.produto_nome,
     sku: linha.sku, qty: Number(qtd), unidade_id: linha.unidade_id, origem,
     saldo_apos: Number(linha.qty || 0), created_at: agora()
-  });
+  }));
 }
 
 // ===== ORDEM DE PRODUCAO: filial pede, matriz produz e o item sai para a filial =====
@@ -1559,15 +1603,15 @@ app.get('/api/producao/ordens', (req, res) => {
   const u = req.usuario || {};
   const matriz = ehMatrizERP(u);
   const visiveis = unidadesVisiveisSemAdmin(u);
-  const lista = (DB.ordens_producao || []).slice()
+  const lista = daEmpresa(req, DB.ordens_producao || []).slice()
     .filter(o => matriz || visiveis.includes(Number(o.unidade_solicitante)))
     .sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)))
-    .map(o => ({ ...o, solicitante_nome: nomeUnidade(o.unidade_solicitante) }));
+    .map(o => ({ ...o, solicitante_nome: nomeUnidade(o.unidade_solicitante, empresaIdDe(req)) }));
   res.json({ ordens: lista, matriz });
 });
 app.post('/api/producao/ordens', async (req, res) => {
   const u = req.usuario || {};
-  const p = (DB.produtos || []).find(x => String(x.id) === String(req.body?.produto_id));
+  const p = daEmpresa(req, DB.produtos || []).find(x => String(x.id) === String(req.body?.produto_id));
   if (!p) return res.status(404).json({ sucesso: false, erro: 'Produto nao encontrado.' });
   const qtd = Number(req.body?.quantidade || 0);
   if (!(qtd > 0)) return res.status(400).json({ sucesso: false, erro: 'Informe a quantidade a produzir.' });
@@ -1583,17 +1627,17 @@ app.post('/api/producao/ordens', async (req, res) => {
       registro.id = data && data[0] ? data[0].id : nextId('ordens_producao');
     } catch (e) { console.error('Falha ao gravar ordem de producao:', e.message); registro.id = nextId('ordens_producao'); }
   } else { registro.id = nextId('ordens_producao'); }
-  DB.ordens_producao.push(registro);
+  DB.ordens_producao.push(carimbarEmpresa(req, registro));
   if (!USAR_SUPABASE) saveDB();
   res.json({ sucesso: true, ordem: registro });
 });
 app.post('/api/producao/ordens/:id/concluir', async (req, res) => {
   const u = req.usuario || {};
   if (!ehMatrizERP(u)) return res.status(403).json({ sucesso: false, erro: 'Somente a matriz conclui a producao.' });
-  const o = (DB.ordens_producao || []).find(x => String(x.id) === String(req.params.id));
+  const o = daEmpresa(req, DB.ordens_producao || []).find(x => String(x.id) === String(req.params.id));
   if (!o) return res.status(404).json({ sucesso: false, erro: 'Ordem de producao nao encontrada.' });
   if (o.status === 'CONCLUIDA') return res.status(409).json({ sucesso: false, erro: 'Essa ordem ja foi concluida.' });
-  const p = (DB.produtos || []).find(x => String(x.id) === String(o.produto_id));
+  const p = daEmpresa(req, DB.produtos || []).find(x => String(x.id) === String(o.produto_id));
   if (!p) return res.status(404).json({ sucesso: false, erro: 'Produto da ordem nao encontrado.' });
   const qtd = Number(o.quantidade || 0);
   const linha = garantirLinhaEstoque(p, 1);
@@ -1617,19 +1661,19 @@ app.post('/api/producao/ordens/:id/concluir', async (req, res) => {
 // com a matricula do administrador dela para poder vender/estoquear. A saida da
 // matriz para a filial acontece por ordem de transporte com recebimento na filial.
 function linhaEstoque(produto_id, unidade_id) {
-  return (DB.estoque || []).find(e => String(e.produto_id) === String(produto_id) && String(e.unidade_id) === String(unidade_id));
+  return daEmpresa(empresaDaUnidade(unidade_id), DB.estoque || []).find(e => String(e.produto_id) === String(produto_id) && String(e.unidade_id) === String(unidade_id));
 }
 function garantirLinhaEstoque(produto, unidade_id) {
   let est = linhaEstoque(produto.id, unidade_id);
   if (!est) {
     est = { id: nextId('estoque'), produto_id: produto.id, produto_nome: produto.nome, sku: produto.sku, qty: 0, valor_unitario: produto.custo || 0, unidade_id: Number(unidade_id), lote: 'LOTE-' + hoje(), data_validade: null };
     DB.estoque = DB.estoque || [];
-    DB.estoque.push(est);
+    DB.estoque.push(carimbarEmpresa(produto, est));
   }
   return est;
 }
 function aprovacaoDe(produto_id, unidade_id) {
-  return (DB.produto_aprovacoes || []).find(a => String(a.produto_id) === String(produto_id) && String(a.unidade_id) === String(unidade_id));
+  return daEmpresa(empresaDaUnidade(unidade_id), DB.produto_aprovacoes || []).find(a => String(a.produto_id) === String(produto_id) && String(a.unidade_id) === String(unidade_id));
 }
 async function gravarAprovacao(registro) {
   if (USAR_SUPABASE) {
@@ -1647,10 +1691,10 @@ app.get('/api/produtos/aprovacoes', (req, res) => {
   const matriz = ehMatrizERP(u);
   const visiveis = unidadesVisiveisSemAdmin(u);
   const unidadeAlvo = matriz ? (req.query.unidade_id || null) : u.unidade_id;
-  const produtos = (DB.produtos || []).filter(p => p.status !== 'INATIVO' && !p.arquivado);
+  const produtos = daEmpresa(req, DB.produtos || []).filter(p => p.status !== 'INATIVO' && !p.arquivado);
   const unidades = matriz
-    ? (unidadeAlvo ? (DB.unidades || []).filter(x => String(x.id) === String(unidadeAlvo)) : (DB.unidades || []))
-    : (DB.unidades || []).filter(x => visiveis.includes(Number(x.id)));
+    ? (unidadeAlvo ? daEmpresa(req, DB.unidades || []).filter(x => String(x.id) === String(unidadeAlvo)) : daEmpresa(req, DB.unidades || []))
+    : daEmpresa(req, DB.unidades || []).filter(x => visiveis.includes(Number(x.id)));
   const linhas = [];
   produtos.forEach(p => {
     unidades.forEach(un => {
@@ -1678,11 +1722,11 @@ app.post('/api/produtos/:id/aprovar', async (req, res) => {
   if (!ehAdminERP(u)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador da unidade aprova.' });
   const confirmacao = String(req.body?.matricula || '').trim();
   if (confirmacao !== String(u.matricula || '')) return res.status(400).json({ sucesso: false, erro: 'Confirme com a sua matricula para aprovar.' });
-  const p = (DB.produtos || []).find(x => String(x.id) === String(req.params.id));
+  const p = daEmpresa(req, DB.produtos || []).find(x => String(x.id) === String(req.params.id));
   if (!p) return res.status(404).json({ sucesso: false, erro: 'Produto nao encontrado.' });
   DB.produto_aprovacoes = DB.produto_aprovacoes || [];
   let registro = aprovacaoDe(p.id, unidadeId);
-  if (!registro) { registro = { produto_id: p.id, unidade_id: Number(unidadeId) }; DB.produto_aprovacoes.push(registro); }
+  if (!registro) { registro = { produto_id: p.id, unidade_id: Number(unidadeId) }; DB.produto_aprovacoes.push(carimbarEmpresa(req, registro)); }
   registro.status = decisao === 'APROVAR' ? 'APROVADO' : 'RECUSADO';
   registro.matricula = u.matricula || '';
   registro.nome = u.nome || '';
@@ -1696,16 +1740,16 @@ app.get('/api/transporte/ordens', (req, res) => {
   const u = req.usuario || {};
   const matriz = ehMatrizERP(u);
   const visiveis = unidadesVisiveisSemAdmin(u);
-  const lista = (DB.ordens_transporte || []).slice()
+  const lista = daEmpresa(req, DB.ordens_transporte || []).slice()
     .filter(o => matriz || visiveis.includes(Number(o.unidade_destino)))
     .sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)))
-    .map(o => ({ ...o, origem_nome: nomeUnidade(o.unidade_origem), destino_nome: nomeUnidade(o.unidade_destino) }));
+    .map(o => ({ ...o, origem_nome: nomeUnidade(o.unidade_origem, empresaIdDe(req)), destino_nome: nomeUnidade(o.unidade_destino, empresaIdDe(req)) }));
   res.json({ ordens: lista, matriz });
 });
 app.post('/api/transporte/ordens', async (req, res) => {
   const u = req.usuario || {};
   if (!ehMatrizERP(u)) return res.status(403).json({ sucesso: false, erro: 'Somente a matriz cria ordem de transporte.' });
-  const p = (DB.produtos || []).find(x => String(x.id) === String(req.body?.produto_id));
+  const p = daEmpresa(req, DB.produtos || []).find(x => String(x.id) === String(req.body?.produto_id));
   if (!p) return res.status(404).json({ sucesso: false, erro: 'Produto nao encontrado.' });
   const destino = req.body?.unidade_destino;
   if (!destino || String(destino) === '1') return res.status(400).json({ sucesso: false, erro: 'Escolha a filial de destino.' });
@@ -1722,17 +1766,17 @@ app.post('/api/transporte/ordens', async (req, res) => {
       registro.id = data && data[0] ? data[0].id : nextId('ordens_transporte');
     } catch (e) { console.error('Falha ao gravar ordem:', e.message); registro.id = nextId('ordens_transporte'); }
   } else { registro.id = nextId('ordens_transporte'); }
-  DB.ordens_transporte.push(registro);
+  DB.ordens_transporte.push(carimbarEmpresa(req, registro));
   if (!USAR_SUPABASE) saveDB();
   res.json({ sucesso: true, ordem: registro });
 });
 app.post('/api/transporte/ordens/:id/receber', async (req, res) => {
   const u = req.usuario || {};
-  const o = (DB.ordens_transporte || []).find(x => String(x.id) === String(req.params.id));
+  const o = daEmpresa(req, DB.ordens_transporte || []).find(x => String(x.id) === String(req.params.id));
   if (!o) return res.status(404).json({ sucesso: false, erro: 'Ordem nao encontrada.' });
   if (!ehMatrizERP(u) && !unidadesVisiveisSemAdmin(u).includes(Number(o.unidade_destino))) return res.status(403).json({ sucesso: false, erro: 'Essa ordem nao e da sua unidade.' });
   if (o.status === 'RECEBIDA') return res.status(409).json({ sucesso: false, erro: 'Essa ordem ja foi recebida.' });
-  const p = (DB.produtos || []).find(x => String(x.id) === String(o.produto_id));
+  const p = daEmpresa(req, DB.produtos || []).find(x => String(x.id) === String(o.produto_id));
   if (!p) return res.status(404).json({ sucesso: false, erro: 'Produto da ordem nao encontrado.' });
   const qtd = Number(o.quantidade || 0);
   const central = garantirLinhaEstoque(p, 1);
@@ -1762,7 +1806,7 @@ function perfisPermissaoNormalize(lista){
   return (lista||[]).map(p => ({ id:p.id, nome:p.nome, descricao:p.descricao||'', modulos:(typeof p.modulos==='string'?(()=>{try{return JSON.parse(p.modulos||'[]')}catch(e){return []}})():(p.modulos||[])) }));
 }
 app.get('/api/perfis-permissao', (req, res) => {
-  const perfis = perfisPermissaoNormalize(DB.perfis_permissao || []);
+  const perfis = perfisPermissaoNormalizedaEmpresa(req, DB.perfis_permissao || []);
   // Correção 09/12/2026: antes qualquer usuário autenticado recebia a
   // lista completa de perfis — era assim que a tela Permissões carregava
   // os dados mesmo para não-ADM. O front precisa do próprio perfil para
@@ -1779,12 +1823,12 @@ app.post('/api/perfis-permissao', (req, res) => {
   DB.perfis_permissao = DB.perfis_permissao || [];
   let perfil;
   if (req.body.id) {
-    perfil = DB.perfis_permissao.find(p => p.id == req.body.id);
+    perfil = daEmpresa(req, DB.perfis_permissao || []).find(p => p.id == req.body.id);
     if (!perfil) return res.json({ sucesso:false, erro:'Perfil não encontrado.' });
   } else {
     if (DB.perfis_permissao.some(p => (p.nome||'').toLowerCase() === nome.toLowerCase())) return res.json({ sucesso:false, erro:'Já existe um perfil com esse nome.' });
     perfil = { id: nextId('perfis_permissao'), nome };
-    DB.perfis_permissao.push(perfil);
+    DB.perfis_permissao.push(carimbarEmpresa(req, perfil));
   }
   perfil.nome = nome;
   perfil.descricao = req.body.descricao || '';
@@ -1796,7 +1840,7 @@ app.post('/api/perfis-permissao', (req, res) => {
 app.post('/api/perfis-permissao/excluir', (req, res) => {
   DB.perfis_permissao = DB.perfis_permissao || [];
   const antes = DB.perfis_permissao.length;
-  DB.perfis_permissao = DB.perfis_permissao.filter(p => p.id != req.body.id);
+  DB.perfis_permissao = DB.perfis_permissao.filter(p => p.id != req.body.id || !pertenceEmpresa(req, p));
   if (DB.perfis_permissao.length === antes) return res.json({ sucesso:false, erro:'Perfil não encontrado.' });
   saveDB();
   res.json({ sucesso:true });
@@ -1805,7 +1849,7 @@ app.post('/api/perfis-permissao/excluir', (req, res) => {
 // ===== AGENDA (compromissos por usuário) =====
 app.get('/api/agenda', (req, res) => {
   const usuario = req.query.usuario || req.query.matricula || '';
-  let itens = DB.agenda || [];
+  let itens = daEmpresa(req, DB.agenda || []);
   if (usuario) itens = itens.filter(c => c.usuario === usuario);
   res.json({ compromissos: itens });
 });
@@ -1815,14 +1859,14 @@ app.post('/api/agenda', (req, res) => {
   if (!titulo || !data_hora) return res.json({ sucesso:false, erro:'Informe título e data/horário.' });
   DB.agenda = DB.agenda || [];
   const item = { id: nextId('agenda'), usuario: req.body.usuario || req.body.matricula || '', titulo, data_hora, descricao: req.body.descricao || '', criado_em: agora() };
-  DB.agenda.push(item);
+  DB.agenda.push(carimbarEmpresa(req, item));
   saveDB();
   res.json({ sucesso:true, compromisso: item });
 });
 app.post('/api/agenda/excluir', (req, res) => {
   DB.agenda = DB.agenda || [];
   const antes = DB.agenda.length;
-  DB.agenda = DB.agenda.filter(c => String(c.id) !== String(req.body.id));
+  DB.agenda = DB.agenda.filter(c => String(c.id) !== String(req.body.id) || !pertenceEmpresa(req, c));
   if (DB.agenda.length === antes) return res.json({ sucesso:false, erro:'Compromisso não encontrado.' });
   saveDB();
   res.json({ sucesso:true });
@@ -1831,7 +1875,7 @@ app.post('/api/agenda/excluir', (req, res) => {
 // ===== POST-ITS (anotações por usuário) =====
 app.get('/api/post-its', (req, res) => {
   const usuario = req.query.usuario || req.query.matricula || '';
-  let itens = DB.post_its || [];
+  let itens = daEmpresa(req, DB.post_its || []);
   if (usuario) itens = itens.filter(n => n.usuario === usuario);
   res.json({ notas: itens });
 });
@@ -1841,14 +1885,14 @@ app.post('/api/post-its', (req, res) => {
   if (!titulo || !texto) return res.json({ sucesso:false, erro:'Informe título e anotação.' });
   DB.post_its = DB.post_its || [];
   const item = { id: nextId('post_its'), usuario: req.body.usuario || req.body.matricula || '', titulo, texto, cor: req.body.cor || 'amarelo', criado_em: agora() };
-  DB.post_its.push(item);
+  DB.post_its.push(carimbarEmpresa(req, item));
   saveDB();
   res.json({ sucesso:true, nota: item });
 });
 app.post('/api/post-its/excluir', (req, res) => {
   DB.post_its = DB.post_its || [];
   const antes = DB.post_its.length;
-  DB.post_its = DB.post_its.filter(n => String(n.id) !== String(req.body.id));
+  DB.post_its = DB.post_its.filter(n => String(n.id) !== String(req.body.id) || !pertenceEmpresa(req, n));
   if (DB.post_its.length === antes) return res.json({ sucesso:false, erro:'Anotação não encontrada.' });
   saveDB();
   res.json({ sucesso:true });
@@ -1856,21 +1900,21 @@ app.post('/api/post-its/excluir', (req, res) => {
 
 // ===== INTEGRAÇÕES PERSONALIZADAS =====
 app.get('/api/integracoes/personalizadas', (req, res) => {
-  res.json({ integracoes: DB.integracoes_personalizadas || [] });
+  res.json({ integracoes: daEmpresa(req, DB.integracoes_personalizadas || []) });
 });
 app.post('/api/integracoes/personalizadas', (req, res) => {
   const nome = (req.body.nome||'').trim();
   if (!nome) return res.json({ sucesso:false, erro:'Informe o nome da integração.' });
   DB.integracoes_personalizadas = DB.integracoes_personalizadas || [];
   const item = { id: nextId('integracoes_personalizadas'), nome, categoria: req.body.categoria || 'Outra', descricao: req.body.descricao || '', url: req.body.url || '', criado_em: agora() };
-  DB.integracoes_personalizadas.push(item);
+  DB.integracoes_personalizadas.push(carimbarEmpresa(req, item));
   saveDB();
   res.json({ sucesso:true, integracao: item });
 });
 app.post('/api/integracoes/personalizadas/excluir', (req, res) => {
   DB.integracoes_personalizadas = DB.integracoes_personalizadas || [];
   const antes = DB.integracoes_personalizadas.length;
-  DB.integracoes_personalizadas = DB.integracoes_personalizadas.filter(i => String(i.id) !== String(req.body.id));
+  DB.integracoes_personalizadas = DB.integracoes_personalizadas.filter(i => String(i.id) !== String(req.body.id) || !pertenceEmpresa(req, i));
   if (DB.integracoes_personalizadas.length === antes) return res.json({ sucesso:false, erro:'Integração não encontrada.' });
   saveDB();
   res.json({ sucesso:true });
@@ -1891,30 +1935,30 @@ app.post('/api/registros/arquivar', (req, res) => {
 
 // ===== DASHBOARD =====
 app.get('/api/dashboard/resumo', (req, res) => {
-  const vendasHoje = (DB.vendas || []).filter(v => dataSP(v.data) === hoje());
+  const vendasHoje = daEmpresa(req, DB.vendas || []).filter(v => dataSP(v.data) === hoje());
   const totalHoje = vendasHoje.reduce((s, v) => s + Number(v.total || 0), 0);
-  const vendasMes = (DB.vendas || []).filter(v => mesSP(v.data) === mesSP());
+  const vendasMes = daEmpresa(req, DB.vendas || []).filter(v => mesSP(v.data) === mesSP());
   const totalMes = vendasMes.reduce((s, v) => s + Number(v.total || 0), 0);
   const picoles = vendasHoje.flatMap(v => v.itens || []).filter(i => (i.produto_nome || '').toLowerCase().includes('picolé')).reduce((s, i) => s + Number(i.qty || 0), 0);
-  const receber = (DB.contas || []).filter(c => c.tipo === 'RECEBER' && c.status === 'ABERTO' && c.vencimento <= hoje()).reduce((s, c) => s + Number(c.valor || 0), 0);
-  const pagar = (DB.contas || []).filter(c => c.tipo === 'PAGAR' && c.status === 'ABERTO' && c.vencimento <= hoje()).reduce((s, c) => s + Number(c.valor || 0), 0);
+  const receber = daEmpresa(req, DB.contas || []).filter(c => c.tipo === 'RECEBER' && c.status === 'ABERTO' && c.vencimento <= hoje()).reduce((s, c) => s + Number(c.valor || 0), 0);
+  const pagar = daEmpresa(req, DB.contas || []).filter(c => c.tipo === 'PAGAR' && c.status === 'ABERTO' && c.vencimento <= hoje()).reduce((s, c) => s + Number(c.valor || 0), 0);
   const vendas7d = [];
   for (let i = 6; i >= 0; i--) {
     const ds = deslocarDataSP(hoje(), -i);
-    vendas7d.push({ dia: ds, valor: (DB.vendas || []).filter(v => dataSP(v.data) === ds).reduce((s, v) => s + Number(v.total || 0), 0) });
+    vendas7d.push({ dia: ds, valor: daEmpresa(req, DB.vendas || []).filter(v => dataSP(v.data) === ds).reduce((s, v) => s + Number(v.total || 0), 0) });
   }
   res.json({ saldo_bancos: 5000, receber_hoje: receber, pagar_hoje: pagar, vendas_hoje: totalHoje, vendas_mes: totalMes, picoles_hoje: picoles, vendas_7d: vendas7d });
 });
 
 app.get('/api/gerente/alertas', (req, res) => {
   const alertas = [];
-  const estoqueBaixo = filtrarEstoquePorUsuario(DB.estoque || [], req.usuario).filter(e => Number(e.qty || 0) < Number(e.estoque_minimo || 20));
+  const estoqueBaixo = filtrarEstoquePorUsuario(daEmpresa(req, DB.estoque || []), req.usuario).filter(e => Number(e.qty || 0) < Number(e.estoque_minimo || 20));
   if (estoqueBaixo.length) alertas.push({ nivel: 'critico', mensagem: `${estoqueBaixo.length} produto(s) com estoque baixo` });
-  const contasVencidas = (DB.contas || []).filter(c => c.status === 'ABERTO' && c.vencimento < hoje());
+  const contasVencidas = daEmpresa(req, DB.contas || []).filter(c => c.status === 'ABERTO' && c.vencimento < hoje());
   if (contasVencidas.length) alertas.push({ nivel: 'alerta', mensagem: `${contasVencidas.length} conta(s) vencida(s)` });
-  const emergPend = (DB.pdv_emergencial || []).filter(p => !p.sincronizado);
+  const emergPend = daEmpresa(req, DB.pdv_emergencial || []).filter(p => !p.sincronizado);
   if (emergPend.length) alertas.push({ nivel: 'alerta', mensagem: `${emergPend.length} registro(s) emergencial(is) pendente(s) de sincronização` });
-  const pontoIncompleto = (DB.ponto || []).filter(p => p.situacao === 'incompleto');
+  const pontoIncompleto = daEmpresa(req, DB.ponto || []).filter(p => p.situacao === 'incompleto');
   if (pontoIncompleto.length) alertas.push({ nivel: 'alerta', mensagem: `${pontoIncompleto.length} ponto(s) incompleto(s)` });
   res.json({ alertas });
 });
@@ -1932,7 +1976,7 @@ app.get('/api/controle-sistema/estado', (req, res) => {
 });
 app.post('/api/controle-sistema/abrir', (req, res) => {
   const { unidade_id, mensagem_aviso } = req.body;
-  const unidade = (DB.unidades || []).find(u => u.id == unidade_id);
+  const unidade = daEmpresa(req, DB.unidades || []).find(u => u.id == unidade_id);
   if (!unidade || !unidade.e_matriz) return res.json({ erro: 'Apenas Matriz pode abrir o sistema' });
   DB.controle_sistema = { ...DB.controle_sistema, matriz_aberta: true, status_geral: 'aberta', data_abertura: agora(), aberta_por: req.body.funcionario_id || 1, mensagem_aviso: mensagem_aviso || 'Sistema operando normalmente', updated_at: agora() };
   saveDB();
@@ -1943,7 +1987,7 @@ app.post('/api/controle-sistema/fechar', (req, res) => {
   // Fechar a rede inteira exige sessão de administrador e a unidade matriz explícita.
   if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador da matriz pode fechar o sistema.' });
   if (unidade_id === undefined || unidade_id === null || unidade_id === '') return res.status(400).json({ sucesso: false, erro: 'Informe a unidade matriz que está fechando o sistema.' });
-  const unidade = (DB.unidades || []).find(u => u.id == unidade_id);
+  const unidade = daEmpresa(req, DB.unidades || []).find(u => u.id == unidade_id);
   if (!unidade || !unidade.e_matriz) return res.status(403).json({ sucesso: false, erro: 'Apenas Matriz pode fechar o sistema' });
   DB.controle_sistema = { ...DB.controle_sistema, matriz_aberta: false, status_geral: 'fechada', data_fechamento: agora(), fechada_por: req.body.funcionario_id || 1, mensagem_aviso: mensagem_aviso || 'Matriz fechada - aguarde reabertura', updated_at: agora() };
   saveDB();
@@ -1956,19 +2000,19 @@ app.post('/api/controle-sistema/mensagem', (req, res) => {
   res.json({ sucesso: true });
 });
 app.get('/api/controle-sistema/log-bloqueios', (req, res) => {
-  const logs = (DB.log_bloqueio || []).slice(-50).reverse().map(l => ({ ...l, unidade_nome: ((DB.unidades || []).find(u => u.id === l.unidade_id) || {}).nome }));
+  const logs = daEmpresa(req, DB.log_bloqueio || []).slice(-50).reverse().map(l => ({ ...l, unidade_nome: (daEmpresa(req, DB.unidades || []).find(u => u.id === l.unidade_id) || {}).nome }));
   res.json({ logs });
 });
 
 // ===== PDV EMERGENCIAL =====
 app.get('/api/pdv-emergencial/pendentes', (req, res) => {
-  const registros = (DB.pdv_emergencial || []).slice(-50).reverse().map(r => ({ ...r, unidade_nome: ((DB.unidades || []).find(u => u.id === r.unidade_id) || {}).nome }));
+  const registros = daEmpresa(req, DB.pdv_emergencial || []).slice(-50).reverse().map(r => ({ ...r, unidade_nome: (daEmpresa(req, DB.unidades || []).find(u => u.id === r.unidade_id) || {}).nome }));
   res.json({ total: registros.filter(r => !r.sincronizado).length, registros });
 });
 app.post('/api/pdv-emergencial/registrar', (req, res) => {
-  const codigo = 'EMERG-' + hoje().replace(/-/g, '') + '-' + String((DB.pdv_emergencial || []).length + 1).padStart(3, '0');
+  const codigo = 'EMERG-' + hoje().replace(/-/g, '') + '-' + String(daEmpresa(req, DB.pdv_emergencial || []).length + 1).padStart(3, '0');
   const reg = { id: nextId('pdv_emergencial'), codigo, unidade_id: req.body.unidade_id || 2, funcionario_id: req.body.funcionario_id || 2, tipo_registro: 'venda', dados_json: req.body, valor_total: req.body.valor_total || 0, sincronizado: false, created_at: agora() };
-  DB.pdv_emergencial.push(reg);
+  DB.pdv_emergencial.push(carimbarEmpresa(req, reg));
   saveDB();
   res.json({ sucesso: true, codigo, registro: reg });
 });
@@ -1978,7 +2022,7 @@ app.post('/api/pdv-emergencial/sincronizar', (req, res) => {
   // do caixa — aí baixa o estoque e lança no caixa/tesouraria.
   let sincronizados = 0;
   const pedidos = [];
-  (DB.pdv_emergencial || []).filter(p => !p.sincronizado).forEach(p => {
+  daEmpresa(req, DB.pdv_emergencial || []).filter(p => !p.sincronizado).forEach(p => {
     const dados = p.dados_json || {};
     const unidadeId = Number(dados.unidade_id || 1);
     const caixa = caixaAbertoDaUnidade(unidadeId);
@@ -1994,7 +2038,7 @@ app.post('/api/pdv-emergencial/sincronizar', (req, res) => {
 });
 
 // ===== UNIDADES =====
-app.get('/api/unidades', (req, res) => res.json({ unidades: DB.unidades || [] }));
+app.get('/api/unidades', (req, res) => res.json({ unidades: daEmpresa(req, DB.unidades || []) }));
 
 // ===== FINANCEIRO / CAIXA / TESOURARIA / CONTABILIDADE =====
 // Regras aprovadas em 2026-12-08: toda movimentação financeira passa
@@ -2036,17 +2080,17 @@ function registrarMovCaixa(o){
     referencia: o.referencia || null, responsavel: o.responsavel || 'sistema',
     origem: o.origem || 'caixa', created_at: agora()
   };
-  DB.mov_caixa.push(m);
+  DB.mov_caixa.push(carimbarEmpresa(Number(o.empresa_id) || empresaDaUnidade(o.unidade_id), m));
   return m;
 }
 
 function caixaAbertoDaUnidade(unidade_id){
   const u = Number(unidade_id||1);
-  return (DB.caixas||[]).find(c => c && (Number(c.unidade_id||1)===u || c.unidade_id==null) && c.status === 'aberto') || null;
+  return daEmpresa(empresaDaUnidade(u), DB.caixas || []).find(c => c && (Number(c.unidade_id||1)===u || c.unidade_id==null) && c.status === 'aberto') || null;
 }
 function tesourariaAbertaDaUnidade(unidade_id){
   const u = Number(unidade_id||1);
-  return (DB.tesouraria||[]).find(t => t && (Number(t.unidade_id||1)===u || t.unidade_id==null) && t.status === 'aberta') || null;
+  return daEmpresa(empresaDaUnidade(u), DB.tesouraria || []).find(t => t && (Number(t.unidade_id||1)===u || t.unidade_id==null) && t.status === 'aberta') || null;
 }
 // Normaliza um item de venda/comanda (o PDV manda product_id/qty;
 // o pedido do site manda produto_id/quantidade).
@@ -2070,7 +2114,7 @@ async function autenticarCaixa(req){
   const matricula = String(d.matricula||'').trim();
   const senha = d.senha || '';
   if (!matricula || !senha) return null;
-  const f = (DB.funcionarios||[]).find(x => x && String(x.matricula||'').trim().toUpperCase() === matricula.toUpperCase() && (x.status||'ativo').toLowerCase() !== 'inativo');
+  const f = daEmpresa(req, DB.funcionarios || []).find(x => x && String(x.matricula||'').trim().toUpperCase() === matricula.toUpperCase() && (x.status||'ativo').toLowerCase() !== 'inativo');
   if (!f || !f.senha_hash) return null;
   if (!(await verificarSenha(String(senha), String(f.senha_hash)))) return null;
   const role = String(f.role||'').toLowerCase();
@@ -2081,7 +2125,7 @@ async function autenticarCaixa(req){
 async function adminPorSenha(req){
   const senha = senhaAdministradorDe(req);
   if (!senha) return null;
-  for (const f of (DB.funcionarios||[])){
+  for (const f of daEmpresa(req, DB.funcionarios || [])){
     if (!f || !f.senha_hash) continue;
     const role = String(f.role||'').toLowerCase();
     const ehAdm = ['admin','adm','administrador'].includes(role) || Number(f.nivel_permissao||0) >= 6;
@@ -2101,14 +2145,14 @@ function baixarEstoqueItens(itens, unidadeId, motivo){
   for (const it of (itens||[])){
     const n = normItem(it);
     if (!n.produto_id || n.qty <= 0) continue;
-    const est = (DB.estoque||[]).find(e => e && String(e.produto_id)===String(n.produto_id) && Number(e.unidade_id)===u);
-    if (!est || (est.qty||0) < n.qty) faltas.push({ produto_id: n.produto_id, nome: n.nome || ((DB.produtos||[]).find(p => String(p.id)===String(n.produto_id))||{}).nome || '', pedido: n.qty, disponivel: est ? (est.qty||0) : 0 });
+    const est = daEmpresa(empresaDaUnidade(u), DB.estoque || []).find(e => e && String(e.produto_id)===String(n.produto_id) && Number(e.unidade_id)===u);
+    if (!est || (est.qty||0) < n.qty) faltas.push({ produto_id: n.produto_id, nome: n.nome || (daEmpresa(empresaDaUnidade(u), DB.produtos || []).find(p => String(p.id)===String(n.produto_id))||{}).nome || '', pedido: n.qty, disponivel: est ? (est.qty||0) : 0 });
   }
   if (faltas.length) return { ok: false, faltas };
   for (const it of (itens||[])){
     const n = normItem(it);
     if (!n.produto_id || n.qty <= 0) continue;
-    const est = (DB.estoque||[]).find(e => e && String(e.produto_id)===String(n.produto_id) && Number(e.unidade_id)===u);
+    const est = daEmpresa(empresaDaUnidade(u), DB.estoque || []).find(e => e && String(e.produto_id)===String(n.produto_id) && Number(e.unidade_id)===u);
     if (est){ const antes = Number(est.qty||0); est.qty = Math.max(0, antes - n.qty); registrarMovimento('SAIDA', est, antes - est.qty, motivo||'venda'); }
   }
   return { ok: true };
@@ -2116,7 +2160,7 @@ function baixarEstoqueItens(itens, unidadeId, motivo){
 // Mensagem de erro da baixa de estoque: cita a unidade e, quando o
 // produto não existe nela, diz que não há estoque nesta unidade.
 function erroFaltaEstoque(baixa, unidadeId){
-  const un = nomeUnidade(unidadeId) || ('unidade ' + unidadeId);
+  const un = nomeUnidade(unidadeId, empresaDaUnidade(unidadeId)) || ('unidade ' + unidadeId);
   return 'Sem estoque suficiente na ' + un + ': ' + baixa.faltas.map(f => 'produto ' + (f.nome || f.produto_id) + ' (pede ' + f.pedido + ', tem ' + f.disponivel + (f.disponivel === 0 ? ' — sem estoque nesta unidade' : '') + ')').join('; ');
 }
 // Devolução: volta o estoque para a unidade de origem da venda. O
@@ -2131,8 +2175,8 @@ function devolverEstoqueItens(itens, unidadeId, motivo){
   for (const it of (itens||[])){
     const n = normItem(it);
     if (!n.produto_id || n.qty <= 0) continue;
-    const est = (DB.estoque||[]).find(e => e && String(e.produto_id)===String(n.produto_id) && Number(e.unidade_id)===u)
-      || (DB.estoque||[]).find(e => e && String(e.produto_id)===String(n.produto_id) && Number(e.unidade_id)===1);
+    const est = daEmpresa(empresaDaUnidade(u), DB.estoque || []).find(e => e && String(e.produto_id)===String(n.produto_id) && Number(e.unidade_id)===u)
+      || daEmpresa(empresaDaUnidade(u), DB.estoque || []).find(e => e && String(e.produto_id)===String(n.produto_id) && Number(e.unidade_id)===1);
     if (est){ const antes = Number(est.qty||0); est.qty = antes + n.qty; registrarMovimento('ENTRADA', est, n.qty, motivo||'estorno'); }
   }
 }
@@ -2175,10 +2219,10 @@ function criarPedidoFinanceiro(d){
     criado_por: d.criado_por || null, criado_por_nome: d.criado_por_nome || null,
     criado_em: agora()
   };
-  DB.pedidos_financeiro.push(p);
+  DB.pedidos_financeiro.push(carimbarEmpresa(Number(d.empresa_id) || empresaDaUnidade(d.unidade_id), p));
   // Despesa eventual: abre autorização para o administrador.
   if (p.despesa_eventual){
-    DB.autorizacoes.push({ id: nextId('autorizacoes'), tipo_acao: 'despesa_eventual', motivo: 'Despesa eventual sem comprovante: ' + (p.justificativa||''), status: 'pendente', dados_acao: { pedido_id: p.id, valor: p.total, justificativa: p.justificativa }, criado_em: agora() });
+    DB.autorizacoes.push(carimbarEmpresa(p, { id: nextId('autorizacoes'), tipo_acao: 'despesa_eventual', motivo: 'Despesa eventual sem comprovante: ' + (p.justificativa||''), status: 'pendente', dados_acao: { pedido_id: p.id, valor: p.total, justificativa: p.justificativa }, criado_em: agora() }));
   }
   return { ok: true, pedido: p };
 }
@@ -2202,15 +2246,15 @@ function efetivarVendaPedido(pedido, caixa, meio, resp, u){
   const baixa = baixarEstoqueItens(pedido.itens, u, 'venda pedido ' + pedido.codigo);
   if (!baixa.ok) return { sucesso: false, erro: erroFaltaEstoque(baixa, u) };
   const venda = { id: nextId('vendas'), unidade_id: u, cliente: pedido.cliente_nome || 'balcao', itens: pedido.itens, total: pedido.total, forma_pagamento: pedido.forma_pagamento, meio_pagamento: meio, responsavel: resp, data: agora(), status: 'CONCLUIDA', origem: pedido.origem || 'pdv', pedido_id: pedido.id, comanda_id: pedido.comanda_id || null, desconto: 0, taxa_entrega: 0 };
-  DB.vendas.push(venda);
-  if (pedido.comanda_id){ const c = (DB.comandas||[]).find(x => x && Number(x.id)===Number(pedido.comanda_id)); if (c) { c.status = 'FECHADA'; c.fechada_em = agora(); } }
+  DB.vendas.push(carimbarEmpresa(pedido, venda));
+  if (pedido.comanda_id){ const c = daEmpresa(pedido, DB.comandas||[]).find(x => x && Number(x.id)===Number(pedido.comanda_id)); if (c) { c.status = 'FECHADA'; c.fechada_em = agora(); } }
   registrarMovCaixa({ unidade_id: u, caixa_id: caixa ? caixa.id : null, tipo: 'VENDA', valor: pedido.total, descricao: 'Venda ' + pedido.codigo + ' (' + (pedido.cliente_nome||'balcão') + ')', meio_pagamento: meio, conta_bancaria: !ehMeioDinheiro(meio), referencia: pedido.codigo, responsavel: resp, origem: pedido.origem || 'pdv' });
   aplicarRecebimento(caixa, pedido.total, meio);
   // Fidelidade (mesma regra do PDV direto).
   if (pedido.cliente_nome){
-    const cli = (DB.clientes||[]).find(c => c && c.nome === pedido.cliente_nome);
+    const cli = daEmpresa(pedido, DB.clientes||[]).find(c => c && c.nome === pedido.cliente_nome);
     if (cli) {
-      const fid = (DB.fidelidade || []).find(f => f.cliente_id === cli.id);
+      const fid = daEmpresa(pedido, DB.fidelidade || []).find(f => f.cliente_id === cli.id);
       if (fid) { const pts = Math.floor(pedido.total); fid.pontos_total += pts; fid.pontos_disponiveis += pts; fid.valor_total_gasto += pedido.total; cli.pontos_disponiveis = fid.pontos_disponiveis; cli.valor_total_gasto = fid.valor_total_gasto; }
     }
   }
@@ -2218,7 +2262,7 @@ function efetivarVendaPedido(pedido, caixa, meio, resp, u){
 }
 
 function efetivarEstorno(pedido, caixa, meio, resp, u){
-  const venda = (DB.vendas||[]).find(v => v && Number(v.id)===Number(pedido.venda_id));
+  const venda = daEmpresa(pedido, DB.vendas || []).find(v => v && Number(v.id)===Number(pedido.venda_id));
   if (!venda) return { sucesso: false, erro: 'Venda não encontrada.' };
   if (venda.status === 'ESTORNADA') return { sucesso: false, erro: 'Venda já estornada.' };
   devolverEstoqueItens(venda.itens, u, 'estorno venda ' + venda.id);
@@ -2230,7 +2274,7 @@ function efetivarEstorno(pedido, caixa, meio, resp, u){
 }
 
 function efetivarDevolucao(pedido, caixa, meio, resp, u){
-  const dev = (DB.devolucoes||[]).find(d => d && Number(d.id)===Number(pedido.devolucao_id||0));
+  const dev = daEmpresa(pedido, DB.devolucoes || []).find(d => d && Number(d.id)===Number(pedido.devolucao_id||0));
   if (!dev) return { sucesso: false, erro: 'Devolução não encontrada.' };
   if (dev.status === 'concluida') return { sucesso: false, erro: 'Devolução já concluída.' };
   devolverEstoqueItens(dev.itens, u, 'devolução ' + (dev.protocolo||dev.id));
@@ -2242,13 +2286,13 @@ function efetivarDevolucao(pedido, caixa, meio, resp, u){
 }
 
 function efetivarBaixaConta(pedido, caixa, meio, resp, u, direcao){
-  const conta = (DB.contas||[]).find(c => c && Number(c.id)===Number(pedido.conta_id||0));
+  const conta = daEmpresa(pedido, DB.contas || []).find(c => c && Number(c.id)===Number(pedido.conta_id||0));
   if (!conta) return { sucesso: false, erro: 'Conta não encontrada.' };
   const valor = arred2(Number(pedido.total||conta.valor||0));
   const ehPagar = direcao === 'PAGAR';
   conta.status = ehPagar ? 'PAGO' : 'RECEBIDO';
   conta.data_pagamento = agora();
-  if (pedido.boleto_id){ const b = (DB.boletos||[]).find(x => x && Number(x.id)===Number(pedido.boleto_id)); if (b) b.status = 'pago'; }
+  if (pedido.boleto_id){ const b = daEmpresa(pedido, DB.boletos || []).find(x => x && Number(x.id)===Number(pedido.boleto_id)); if (b) b.status = 'pago'; }
   registrarMovCaixa({ unidade_id: u, caixa_id: caixa ? caixa.id : null, tipo: ehPagar ? 'PAGAMENTO' : 'RECEBIMENTO', valor, descricao: (ehPagar ? 'Pagamento: ' : 'Recebimento: ') + (conta.descricao||conta.titulo||('conta ' + conta.id)) + ' (' + pedido.codigo + ')', meio_pagamento: meio, conta_bancaria: !ehMeioDinheiro(meio), conciliado: false, referencia: pedido.codigo, responsavel: resp, origem: 'financeiro' });
   if (ehPagar) aplicarPagamento(caixa, valor, meio); else aplicarRecebimento(caixa, valor, meio);
   return { sucesso: true, conta };
@@ -2264,7 +2308,7 @@ function efetivarPagamentoFornecedor(pedido, caixa, meio, resp, u){
 // Apuração do dia do caixa: soma créditos e débitos de mov_caixa
 // (sem FECHAMENTO_CAIXA, que é a transferência e não um movimento).
 function apurarDiaCaixa(unidadeId, caixaId, dataStr){
-  const movs = (DB.mov_caixa||[]).filter(m => m && Number(m.unidade_id||1)===Number(unidadeId||1) && (!caixaId || Number(m.caixa_id||0)===Number(caixaId)) && dataSP(m.created_at) === dataStr && String(m.tipo||'') !== 'FECHAMENTO_CAIXA');
+  const movs = daEmpresa(empresaDaUnidade(unidadeId), DB.mov_caixa || []).filter(m => m && Number(m.unidade_id||1)===Number(unidadeId||1) && (!caixaId || Number(m.caixa_id||0)===Number(caixaId)) && dataSP(m.created_at) === dataStr && String(m.tipo||'') !== 'FECHAMENTO_CAIXA');
   const porTipo = {};
   let creditos = 0, debitos = 0;
   for (const m of movs){
@@ -2278,13 +2322,13 @@ function apurarDiaCaixa(unidadeId, caixaId, dataStr){
 // CMV do dia: soma qty × custo dos produtos das vendas concluídas.
 function cmvDoDia(unidadeId, dataStr){
   let cmv = 0;
-  for (const v of (DB.vendas||[])){
+  for (const v of daEmpresa(empresaDaUnidade(unidadeId), DB.vendas || [])){
     if (!v || v.status !== 'CONCLUIDA') continue;
     if (Number(v.unidade_id||1) !== Number(unidadeId||1)) continue;
     if (dataSP(v.data) !== dataStr) continue;
     for (const it of (v.itens||[])){
       const n = normItem(it);
-      const prod = (DB.produtos||[]).find(p => p && Number(p.id)===n.produto_id);
+      const prod = daEmpresa(empresaDaUnidade(unidadeId), DB.produtos || []).find(p => p && Number(p.id)===n.produto_id);
       cmv += n.qty * Number(prod && prod.custo != null ? prod.custo : 0);
     }
   }
@@ -2324,7 +2368,7 @@ function gerarLancamentosFechamento(unidadeId, dataStr, movsDia){
   function lancar(categoria, descricao, contaDeb, contaCred, valor, tipo){
     if (!valor || valor <= 0) return;
     const l = { id: nextId('gestao_lancamentos_contabeis'), unidade_id: Number(unidadeId||1), competencia: comp, data_lancamento: dataStr, tipo: tipo||'receita', categoria, descricao, documento_ref: 'fechamento_' + dataStr, centro_custo: 'tesouraria', conta_financeira: contaCred, conta_debito: contaDeb, conta_credito: contaCred, valor: arred2(valor), status: 'confirmado', conciliado: true, origem: 'fechamento_tesouraria', usuario_id: 'fechamento_tesouraria', criado_em: agora(), atualizado_em: agora() };
-    DB.gestao_lancamentos_contabeis.push(l);
+    DB.gestao_lancamentos_contabeis.push(carimbarEmpresa(empresaDaUnidade(unidadeId), l));
     criados.push(l);
   }
   const soma = {};
@@ -2348,8 +2392,8 @@ function gerarLancamentosFechamento(unidadeId, dataStr, movsDia){
   lancar('estornos', 'Estornos/devoluções Pix/cartão/transferência — ' + dataStr, '4.1.01', '1.1.02', v('ESTORNO','BANCO','pdv') + v('DEVOLUCAO','BANCO','pdv'), 'despesa');
   const cmv = cmvDoDia(unidadeId, dataStr);
   lancar('cmv', 'CMV das vendas do dia — ' + dataStr, '5.1.01', '1.1.04', cmv, 'despesa');
-  for (const l of DB.gestao_lancamentos_contabeis){
-    if (l && l.origem === 'site' && String(l.data_lancamento||'').slice(0,10) === dataStr) l.conciliado = true;
+  for (const l of daEmpresa(empresaDaUnidade(unidadeId), DB.gestao_lancamentos_contabeis || [])){
+    if (l && l.origem === 'site' && Number(l.unidade_id) === Number(unidadeId) && String(l.data_lancamento||'').slice(0,10) === dataStr) l.conciliado = true;
   }
   return { criados };
 }
@@ -2379,13 +2423,13 @@ function mascararClientId(valor){
   const s = String(valor);
   return s.length > 4 ? '••••' + s.slice(-4) : '••••';
 }
-function bancoApiConfigurada(){
-  const cfg = (DB.banco_api_config||[])[0] || null;
+function bancoApiConfigurada(empresaId){
+  const cfg = daEmpresa(empresaId, DB.banco_api_config || [])[0] || null;
   if (!cfg) return { configurada: false };
   return { configurada: !!(cfg.banco && cfg.url_base && cfg.client_id), banco: cfg.banco || null, ambiente: cfg.ambiente || 'sandbox', tem_chave_pix: !!cfg.chave_pix, tem_webhook: !!cfg.webhook_url };
 }
-function bancoApiConfigPublica(){
-  const cfg = (DB.banco_api_config||[])[0] || null;
+function bancoApiConfigPublica(empresaId){
+  const cfg = daEmpresa(empresaId, DB.banco_api_config || [])[0] || null;
   if (!cfg) return null;
   return { id: cfg.id, unidade_id: cfg.unidade_id, banco: cfg.banco || '', ambiente: cfg.ambiente || 'sandbox', url_base: cfg.url_base || '', client_id: mascararClientId(cfg.client_id), client_secret: mascararSegredo(cfg.client_secret), token: mascararSegredo(cfg.token), chave_pix: cfg.chave_pix || '', webhook_url: cfg.webhook_url || '', certificado_ref: cfg.certificado_ref || '', atualizado_em: cfg.atualizado_em || null };
 }
@@ -2395,9 +2439,9 @@ app.get('/api/caixa/status-online', (req, res) => {
   // Só os caixas das unidades que o usuário pode ver (antes somava os
   // caixas abertos de todas as unidades para qualquer usuário).
   const visiveis = unidadesVisiveisDoUsuario(req.usuario);
-  const abertos = (DB.caixas || []).filter(c => c.status === 'aberto' && (visiveis === null || visiveis.includes(Number(c.unidade_id))));
+  const abertos = daEmpresa(req, DB.caixas || []).filter(c => c.status === 'aberto' && (visiveis === null || visiveis.includes(Number(c.unidade_id))));
   const saldo = abertos.reduce((s, c) => s + Number(c.saldo_atual || 0), 0);
-  const autPend = (DB.autorizacoes || []).filter(a => a.status === 'pendente' && (visiveis === null || visiveis.includes(Number((a.dados_acao || {}).unidade_id)))).length;
+  const autPend = daEmpresa(req, DB.autorizacoes || []).filter(a => a.status === 'pendente' && (visiveis === null || visiveis.includes(Number((a.dados_acao || {}).unidade_id)))).length;
   res.json({ caixas_abertos: abertos, saldo_atual: saldo, autorizacoes_pendentes: autPend });
 });
 app.post('/api/caixa/abrir', verificarEstado, (req, res) => {
@@ -2408,18 +2452,18 @@ app.post('/api/caixa/abrir', verificarEstado, (req, res) => {
   if (!podeOperarUnidade(req.usuario, unidadeId)) {
     return res.status(403).json({ sucesso: false, erro: 'Você só pode abrir o caixa da sua unidade.' });
   }
-  const tesAberta = (DB.tesouraria || []).some(t => t.status === 'aberta' && t.data === hoje() && (podeVerTodasFiliais(req.usuario) || Number(t.unidade_id || 1) === unidadeId));
+  const tesAberta = daEmpresa(req, DB.tesouraria || []).some(t => t.status === 'aberta' && t.data === hoje() && (podeVerTodasFiliais(req.usuario) || Number(t.unidade_id || 1) === unidadeId));
   if (!tesAberta) return res.json({ erro: 'Tesouraria fechada! Abra a tesouraria primeiro.' });
   DB.caixas = DB.caixas || [];
-  let cx = DB.caixas.find(c => Number(c.unidade_id) === unidadeId);
+  let cx = daEmpresa(req, DB.caixas || []).find(c => Number(c.unidade_id) === unidadeId);
   // Filial sem caixa cadastrado ganha o seu na primeira abertura (o seed so cria o da matriz).
   if (!cx) {
     cx = { id: nextId('caixas'), nome: 'Caixa Unidade ' + unidadeId, status: 'fechado', saldo_inicial: 0, saldo_atual: 0, unidade_id: unidadeId, ativo: true };
-    DB.caixas.push(cx);
+    DB.caixas.push(carimbarEmpresa(req, cx));
   }
   cx.status = 'aberto'; cx.saldo_inicial = req.body.fundo_inicial || 0; cx.saldo_atual = req.body.fundo_inicial || 0;
   cx.aberta_por = (req.usuario && req.usuario.id) || req.body.funcionario_id || 1; cx.aberta_em = agora();
-  DB.log_caixa.push({ id: nextId('log_caixa'), unidade_id: unidadeId, caixa_id: cx.id, evento: 'ABERTURA_CAIXA', matricula: (req.usuario && req.usuario.matricula) || req.body.matricula || '-', created_at: agora() });
+  DB.log_caixa.push(carimbarEmpresa(req, { id: nextId('log_caixa'), unidade_id: unidadeId, caixa_id: cx.id, evento: 'ABERTURA_CAIXA', matricula: (req.usuario && req.usuario.matricula) || req.body.matricula || '-', created_at: agora() }));
   saveDB();
   res.json({ sucesso: true });
 });
@@ -2429,7 +2473,7 @@ app.post('/api/caixa/fechar', verificarEstado, (req, res) => {
   if (!podeOperarUnidade(req.usuario, unidadeId)) {
     return res.status(403).json({ sucesso: false, erro: 'Você só pode fechar o caixa da sua unidade.' });
   }
-  const lista = DB.caixas || [];
+  const lista = daEmpresa(req, DB.caixas || []);
   let cx = null;
   if (req.body.caixa_id !== undefined && req.body.caixa_id !== null && req.body.caixa_id !== '') cx = lista.find(c => String(c.id) === String(req.body.caixa_id)) || null;
   if (!cx && unidadeId > 0) cx = lista.find(c => Number(c.unidade_id) === unidadeId && c.status === 'aberto') || lista.find(c => Number(c.unidade_id) === unidadeId) || null;
@@ -2438,7 +2482,7 @@ app.post('/api/caixa/fechar', verificarEstado, (req, res) => {
     return res.status(403).json({ sucesso: false, erro: 'Você só pode fechar o caixa da sua unidade.' });
   }
   cx.status = 'fechado'; cx.fechada_por = (req.usuario && req.usuario.id) || req.body.funcionario_id || 1; cx.fechada_em = agora();
-  DB.log_caixa.push({ id: nextId('log_caixa'), unidade_id: cx.unidade_id, caixa_id: cx.id, evento: 'FECHAMENTO_CAIXA', matricula: req.body.matricula || '-', created_at: agora() });
+  DB.log_caixa.push(carimbarEmpresa(req, { id: nextId('log_caixa'), unidade_id: cx.unidade_id, caixa_id: cx.id, evento: 'FECHAMENTO_CAIXA', matricula: req.body.matricula || '-', created_at: agora() }));
   // Fechamento do caixa: apura o dia (créditos e débitos de mov_caixa,
   // por tipo) e credita o saldo em dinheiro na tesouraria. O que não é
   // dinheiro (Pix/cartão/transferência) já está na conta bancária e
@@ -2446,7 +2490,7 @@ app.post('/api/caixa/fechar', verificarEstado, (req, res) => {
   const dataStr = hoje();
   const apuracao = apurarDiaCaixa(cx.unidade_id, cx.id, dataStr);
   const valorFechamento = arred2(Number(cx.saldo_atual || 0));
-  const tes = (DB.tesouraria || []).find(t => t.status === 'aberta' && t.data === dataStr && Number(t.unidade_id || 1) === Number(cx.unidade_id || 1));
+  const tes = daEmpresa(req, DB.tesouraria || []).find(t => t.status === 'aberta' && t.data === dataStr && Number(t.unidade_id || 1) === Number(cx.unidade_id || 1));
   if (tes) tes.saldo_atual = arred2((tes.saldo_atual || 0) + valorFechamento);
   cx.saldo_atual = 0;
   registrarMovCaixa({ unidade_id: cx.unidade_id, caixa_id: cx.id, tipo: 'FECHAMENTO_CAIXA', valor: valorFechamento, descricao: 'Fechamento do caixa ' + (cx.nome || cx.id) + ' — crédito na tesouraria', meio_pagamento: 'DINHEIRO', responsavel: req.body.matricula || '-', origem: 'caixa' });
@@ -2460,7 +2504,7 @@ app.post('/api/caixa/movimento', verificarEstado, (req, res) => {
   if (!podeOperarUnidade(req.usuario, unidadeId)) {
     return res.status(403).json({ sucesso: false, erro: 'Você só pode movimentar o caixa da sua unidade.' });
   }
-  const lista = DB.caixas || [];
+  const lista = daEmpresa(req, DB.caixas || []);
   let cx = null;
   if (req.body.caixa_id !== undefined && req.body.caixa_id !== null && req.body.caixa_id !== '') cx = lista.find(c => String(c.id) === String(req.body.caixa_id)) || null;
   if (!cx && unidadeId > 0) cx = lista.find(c => c.status === 'aberto' && Number(c.unidade_id) === unidadeId) || null;
@@ -2472,7 +2516,7 @@ app.post('/api/caixa/movimento', verificarEstado, (req, res) => {
   const precisaAut = ['REMESSA', 'RECOLHIMENTO', 'SANGRIA'].includes(tipo);
   if (precisaAut && !senhaAdministradorDe(req)) {
     const aut = { id: nextId('autorizacoes'), codigo: 'AUT-' + Date.now(), tipo_acao: tipo.toLowerCase(), solicitante_id: req.body.funcionario_id || 2, dados_acao: { valor, descricao, caixa_id: cx.id, unidade_id: cx.unidade_id }, status: 'pendente', data_solicitacao: agora() };
-    DB.autorizacoes.push(aut); saveDB();
+    DB.autorizacoes.push(carimbarEmpresa(req, aut)); saveDB();
     return res.json({ autorizacao_pendente: true, autorizacao_id: aut.id });
   }
   // Movimento manual é em dinheiro: soma/subtrai só o saldo do caixa.
@@ -2481,8 +2525,8 @@ app.post('/api/caixa/movimento', verificarEstado, (req, res) => {
   saveDB();
   res.json({ sucesso: true });
 });
-app.get('/api/caixa/movimentos', (req, res) => res.json({ movimentos: (DB.mov_caixa || []).slice(-50).reverse() }));
-app.get('/api/log-caixa', (req, res) => res.json({ log: (DB.log_caixa || []).slice(-100).reverse() }));
+app.get('/api/caixa/movimentos', (req, res) => res.json({ movimentos: daEmpresa(req, DB.mov_caixa || []).slice(-50).reverse() }));
+app.get('/api/log-caixa', (req, res) => res.json({ log: daEmpresa(req, DB.log_caixa || []).slice(-100).reverse() }));
 
 // ===== VENDAS =====
 app.post('/api/venda/criar', verificarEstado, (req, res) => {
@@ -2501,7 +2545,7 @@ app.post('/api/venda/criar', verificarEstado, (req, res) => {
   if (!r.ok) return res.status(400).json({ sucesso: false, erro: r.erro });
   // A comanda passa a carregar os itens e o total da venda do PDV — antes
   // ficava com total 0 até a autenticação (e o caixa via R$ 0,00 nela).
-  if (comanda_id) { const cmd = (DB.comandas || []).find(x => x && String(x.id) === String(comanda_id)); if (cmd) { cmd.itens = itens; cmd.total = total; } }
+  if (comanda_id) { const cmd = daEmpresa(req, DB.comandas || []).find(x => x && String(x.id) === String(comanda_id)); if (cmd) { cmd.itens = itens; cmd.total = total; } }
   saveDB();
   res.json({ sucesso: true, aguardando_caixa: true, pedido_id: r.pedido.id, codigo: r.pedido.codigo, status: 'AGUARDANDO_CAIXA', total, mensagem: 'Pedido ' + r.pedido.codigo + ' criado — aguardando autenticação do caixa.' });
 });
@@ -2510,7 +2554,7 @@ app.post('/api/venda/estornar', (req, res) => {
   // ajuste (AGUARDANDO_CAIXA). Depois da autenticação do caixa em
   // /api/caixa/autenticar-pedido, os itens voltam ao estoque e o
   // mov_caixa de débito é gerado.
-  const v = (DB.vendas || []).find(x => x.id == req.body.venda_id);
+  const v = daEmpresa(req, DB.vendas || []).find(x => x.id == req.body.venda_id);
   if (!v) return res.json({ erro: 'Venda não encontrada' });
   if (v.status === 'ESTORNADA') return res.json({ erro: 'Venda já estornada' });
   if (v.unidade_id && !podeOperarUnidade(req.usuario, v.unidade_id)) return res.status(403).json({ sucesso: false, erro: 'Venda de outra unidade.' });
@@ -2524,26 +2568,26 @@ app.post('/api/venda/estornar', (req, res) => {
   res.json({ sucesso: true, aguardando_caixa: true, pedido_id: r.pedido.id, codigo: r.pedido.codigo, status: 'AGUARDANDO_CAIXA', mensagem: 'Estorno ' + r.pedido.codigo + ' criado — aguardando autenticação do caixa.' });
 });
 app.get('/api/venda/cupom', (req, res) => {
-  const v = (DB.vendas || []).find(x => x.id == req.query.id);
+  const v = daEmpresa(req, DB.vendas || []).find(x => x.id == req.query.id);
   if (!v) return res.json({ erro: 'Não encontrada' });
   res.json({ venda: v, itens: v.itens || [] });
 });
-app.get('/api/vendas', (req, res) => res.json({ vendas: (DB.vendas || []).slice(-100).reverse() }));
+app.get('/api/vendas', (req, res) => res.json({ vendas: daEmpresa(req, DB.vendas || []).slice(-100).reverse() }));
 
 // ===== PRODUTOS =====
 app.get('/api/produtos', (req, res) => {
   // Sem sessao (loja publica) devolve so os campos publicos e sem os itens
   // de teste (SKU TST-*); com sessao devolve tudo (uso interno/estoque).
-  if (!req.usuario) return res.json({ produtos: (DB.produtos || []).filter(p => p.status === 'ATIVO' && p.categoria !== 'Insumos' && !ehProdutoTeste(p)).map(produtoPublico) });
-  res.json({ produtos: DB.produtos || [] });
+  if (!req.usuario) return res.json({ produtos: daEmpresa(req, DB.produtos || []).filter(p => p.status === 'ATIVO' && p.categoria !== 'Insumos' && !ehProdutoTeste(p)).map(produtoPublico) });
+  res.json({ produtos: daEmpresa(req, DB.produtos || []) });
 });
 app.post('/api/produtos/salvar', (req, res) => {
   const { id } = req.body;
   if (id) {
-    const p = (DB.produtos || []).find(x => x.id == id);
+    const p = daEmpresa(req, DB.produtos || []).find(x => x.id == id);
     if (p) Object.assign(p, req.body);
   } else {
-    DB.produtos.push({ id: nextId('produtos'), ...req.body, status: 'ATIVO' });
+    DB.produtos.push(carimbarEmpresa(req, { id: nextId('produtos'), ...req.body, status: 'ATIVO' }));
   }
   saveDB();
   res.json({ sucesso: true });
@@ -2558,25 +2602,25 @@ app.post('/api/produtos/salvar', (req, res) => {
 // hoje. Escopo por unidade/filial igual ao restante (unidadesVisiveisDoUsuario
 // / podeOperarUnidade): a filial só vê e opera os dados da própria unidade
 // + das liberadas no mapa `filiais_por_funcionario`.
-function lerJSONConfig(chave, padrao) {
+function lerJSONConfig(chave, padrao, empresaId) {
   try {
-    const raw = configSistema(chave);
+    const raw = configSistema(chave, empresaId);
     if (raw === null || raw === undefined || raw === '') return padrao;
     const v = JSON.parse(raw);
     return v === null || v === undefined ? padrao : v;
   } catch (e) { return padrao; }
 }
-function salvarJSONConfig(chave, valor) {
-  salvarConfigSistema(chave, JSON.stringify(valor));
+function salvarJSONConfig(chave, valor, empresaId) {
+  salvarConfigSistema(chave, JSON.stringify(valor), empresaId);
   saveDB();
 }
-function segmentoEmpresa() { return String(configSistema('empresa_segmento') || '').trim(); }
+function segmentoEmpresa(empresaId) { return String(configSistema('empresa_segmento', empresaId) || '').trim(); }
 // Recurso -> segmento que o habilita. Decisão mínima: grade só no
 // vestuário, lotes só na farmácia, garantia só em eletrônicos.
 const SEGMENTO_DO_RECURSO = { grade: 'vestuario', lotes: 'farmacia', garantia: 'eletronicos' };
-function recursoHabilitado(recurso) { return segmentoEmpresa() === SEGMENTO_DO_RECURSO[recurso]; }
-function exigirRecurso(recurso, res) {
-  if (recursoHabilitado(recurso)) return true;
+function recursoHabilitado(recurso, empresaId) { return segmentoEmpresa(empresaId) === SEGMENTO_DO_RECURSO[recurso]; }
+function exigirRecurso(recurso, res, req) {
+  if (recursoHabilitado(recurso, req ? empresaIdDe(req) : undefined)) return true;
   res.status(400).json({ sucesso: false, erro: 'Este recurso só vale para o segmento ' + (SEGMENTOS_EMPRESA[SEGMENTO_DO_RECURSO[recurso]] || SEGMENTO_DO_RECURSO[recurso]) + '. Publique o segmento em Configurações > Segmento.' });
   return false;
 }
@@ -2604,27 +2648,27 @@ function diasAte(dataISO) {
 function sincronizarEstoqueLote(produto, unidadeId, delta) {
   if (!delta) return;
   DB.estoque = DB.estoque || [];
-  let est = (DB.estoque || []).find(e => String(e.produto_id) === String(produto.id) && Number(e.unidade_id) === Number(unidadeId));
+  let est = daEmpresa(produto, DB.estoque || []).find(e => String(e.produto_id) === String(produto.id) && Number(e.unidade_id) === Number(unidadeId));
   if (!est) {
     if (delta <= 0) return;
     est = { id: nextId('estoque'), produto_id: produto.id, produto_nome: produto.nome, sku: produto.sku, qty: 0, valor_unitario: produto.custo || 0, unidade_id: Number(unidadeId), lote: '', data_validade: null };
-    DB.estoque.push(est);
+    DB.estoque.push(carimbarEmpresa(produto, est));
   }
   est.qty = Math.max(0, Number(est.qty || 0) + Number(delta));
   est.ultimo_ajuste = agora();
 }
 function chaveGrade(produtoId) { return 'grade_produto_' + produtoId; }
 function chaveLotes(produtoId) { return 'lotes_produto_' + produtoId; }
-function lerGrade(produtoId) {
-  const g = lerJSONConfig(chaveGrade(produtoId), []);
+function lerGrade(produtoId, empresaId) {
+  const g = lerJSONConfig(chaveGrade(produtoId), [], empresaId);
   return Array.isArray(g) ? g : [];
 }
-function lerLotes(produtoId) {
-  const l = lerJSONConfig(chaveLotes(produtoId), []);
+function lerLotes(produtoId, empresaId) {
+  const l = lerJSONConfig(chaveLotes(produtoId), [], empresaId);
   return Array.isArray(l) ? l : [];
 }
-function lerGarantias() {
-  const g = lerJSONConfig('garantias', []);
+function lerGarantias(empresaId) {
+  const g = lerJSONConfig('garantias', [], empresaId);
   return Array.isArray(g) ? g : [];
 }
 function statusGarantia(g) {
@@ -2635,15 +2679,15 @@ function statusGarantia(g) {
 
 // --- Grade de tamanhos/cor (vestuário) ---
 app.get('/api/produtos/:id/grade', (req, res) => {
-  if (!exigirRecurso('grade', res)) return;
-  const produto = (DB.produtos || []).find(p => String(p.id) === String(req.params.id));
+  if (!exigirRecurso('grade', res, req)) return;
+  const produto = daEmpresa(req, DB.produtos || []).find(p => String(p.id) === String(req.params.id));
   if (!produto) return res.status(404).json({ sucesso: false, erro: 'Produto não encontrado.' });
-  const grade = lerGrade(produto.id);
+  const grade = lerGrade(produto.id, empresaIdDe(req));
   res.json({ sucesso: true, produto_id: produto.id, grade, total_estoque: grade.reduce((s, v) => s + Number(v.estoque || 0), 0) });
 });
 app.post('/api/produtos/:id/grade', (req, res) => {
-  if (!exigirRecurso('grade', res)) return;
-  const produto = (DB.produtos || []).find(p => String(p.id) === String(req.params.id));
+  if (!exigirRecurso('grade', res, req)) return;
+  const produto = daEmpresa(req, DB.produtos || []).find(p => String(p.id) === String(req.params.id));
   if (!produto) return res.status(404).json({ sucesso: false, erro: 'Produto não encontrado.' });
   if (!podeOperarUnidade(req.usuario, produto.unidade_id || 1)) return res.status(403).json({ sucesso: false, erro: 'Produto de outra unidade.' });
   const entrada = (req.body && Array.isArray(req.body.grade)) ? req.body.grade : null;
@@ -2665,22 +2709,22 @@ app.post('/api/produtos/:id/grade', (req, res) => {
     if (preco !== null && (!Number.isFinite(preco) || preco < 0)) return res.status(400).json({ sucesso: false, erro: 'Preço inválido na variação ' + tamanho + (cor ? ' / ' + cor : '') + '.' });
     grade.push({ id: proximoId++, tamanho, cor, estoque, preco_venda: preco });
   }
-  salvarJSONConfig(chaveGrade(produto.id), grade);
+  salvarJSONConfig(chaveGrade(produto.id), grade, empresaIdDe(req));
   res.json({ sucesso: true, grade, total_estoque: grade.reduce((s, v) => s + Number(v.estoque || 0), 0) });
 });
 app.post('/api/produtos/:id/grade/ajuste', (req, res) => {
-  if (!exigirRecurso('grade', res)) return;
-  const produto = (DB.produtos || []).find(p => String(p.id) === String(req.params.id));
+  if (!exigirRecurso('grade', res, req)) return;
+  const produto = daEmpresa(req, DB.produtos || []).find(p => String(p.id) === String(req.params.id));
   if (!produto) return res.status(404).json({ sucesso: false, erro: 'Produto não encontrado.' });
   if (!podeOperarUnidade(req.usuario, produto.unidade_id || 1)) return res.status(403).json({ sucesso: false, erro: 'Produto de outra unidade.' });
-  const grade = lerGrade(produto.id);
+  const grade = lerGrade(produto.id, empresaIdDe(req));
   const variacao = grade.find(v => String(v.id) === String(req.body && req.body.variacao_id));
   if (!variacao) return res.status(404).json({ sucesso: false, erro: 'Variação não encontrada.' });
   const delta = Number(req.body && req.body.delta);
   if (!Number.isFinite(delta) || delta === 0 || !Number.isInteger(delta)) return res.status(400).json({ sucesso: false, erro: 'Informe a quantidade a ajustar (número inteiro diferente de zero).' });
   if (Number(variacao.estoque || 0) + delta < 0) return res.status(400).json({ sucesso: false, erro: 'Ajuste maior que o estoque da variação.' });
   variacao.estoque = Number(variacao.estoque || 0) + delta;
-  salvarJSONConfig(chaveGrade(produto.id), grade);
+  salvarJSONConfig(chaveGrade(produto.id), grade, empresaIdDe(req));
   res.json({ sucesso: true, variacao, total_estoque: grade.reduce((s, v) => s + Number(v.estoque || 0), 0) });
 });
 
@@ -2695,17 +2739,17 @@ function ordenarLotesFEFO(lotes) {
   });
 }
 app.get('/api/produtos/:id/lotes', (req, res) => {
-  if (!exigirRecurso('lotes', res)) return;
-  const produto = (DB.produtos || []).find(p => String(p.id) === String(req.params.id));
+  if (!exigirRecurso('lotes', res, req)) return;
+  const produto = daEmpresa(req, DB.produtos || []).find(p => String(p.id) === String(req.params.id));
   if (!produto) return res.status(404).json({ sucesso: false, erro: 'Produto não encontrado.' });
-  const lotes = ordenarLotesFEFO(lerLotes(produto.id));
+  const lotes = ordenarLotesFEFO(lerLotes(produto.id, empresaIdDe(req)));
   const vencidos = lotes.filter(l => l.validade && l.validade < hoje() && Number(l.quantidade || 0) > 0);
   const vencendo = lotes.filter(l => { const d = diasAte(l.validade); return d !== null && d >= 0 && d <= 30 && Number(l.quantidade || 0) > 0; });
   res.json({ sucesso: true, produto_id: produto.id, lotes, total: lotes.reduce((s, l) => s + Number(l.quantidade || 0), 0), vencidos: vencidos.length, vencendo_30d: vencendo.length });
 });
 app.post('/api/produtos/:id/lotes', (req, res) => {
-  if (!exigirRecurso('lotes', res)) return;
-  const produto = (DB.produtos || []).find(p => String(p.id) === String(req.params.id));
+  if (!exigirRecurso('lotes', res, req)) return;
+  const produto = daEmpresa(req, DB.produtos || []).find(p => String(p.id) === String(req.params.id));
   if (!produto) return res.status(404).json({ sucesso: false, erro: 'Produto não encontrado.' });
   const unidadeId = unidadeEstoqueEfetiva(req);
   const numero = String((req.body && req.body.numero) || '').trim().slice(0, 60);
@@ -2714,13 +2758,13 @@ app.post('/api/produtos/:id/lotes', (req, res) => {
   if (!numero) return res.status(400).json({ sucesso: false, erro: 'Informe o número do lote.' });
   if (!dataISOValida(validade)) return res.status(400).json({ sucesso: false, erro: 'Informe a validade no formato AAAA-MM-DD.' });
   if (!Number.isFinite(quantidade) || quantidade <= 0 || !Number.isInteger(quantidade)) return res.status(400).json({ sucesso: false, erro: 'Informe a quantidade (número inteiro maior que zero).' });
-  const lotes = lerLotes(produto.id);
+  const lotes = lerLotes(produto.id, empresaIdDe(req));
   if (lotes.some(l => String(l.numero || '').trim().toLowerCase() === numero.toLowerCase() && Number(l.unidade_id) === Number(unidadeId))) {
     return res.status(400).json({ sucesso: false, erro: 'Já existe um lote com esse número nesta unidade.' });
   }
   const novo = { id: (lotes.reduce((m, l) => Math.max(m, Number(l.id) || 0), 0)) + 1, numero, validade, quantidade, unidade_id: Number(unidadeId), criado_em: agora(), criado_por: (req.usuario && req.usuario.matricula) || '' };
   lotes.push(novo);
-  salvarJSONConfig(chaveLotes(produto.id), lotes);
+  salvarJSONConfig(chaveLotes(produto.id), lotes, empresaIdDe(req));
   sincronizarEstoqueLote(produto, unidadeId, quantidade);
   saveDB();
   res.json({ sucesso: true, lote: novo, total: lotes.reduce((s, l) => s + Number(l.quantidade || 0), 0) });
@@ -2729,13 +2773,13 @@ app.post('/api/produtos/:id/lotes', (req, res) => {
 // lote vencido se houver lote válido com saldo (o vencido só é consumido
 // quando não há outro — e o alerta de vencidos continua visível).
 app.post('/api/produtos/:id/lotes/baixa', (req, res) => {
-  if (!exigirRecurso('lotes', res)) return;
-  const produto = (DB.produtos || []).find(p => String(p.id) === String(req.params.id));
+  if (!exigirRecurso('lotes', res, req)) return;
+  const produto = daEmpresa(req, DB.produtos || []).find(p => String(p.id) === String(req.params.id));
   if (!produto) return res.status(404).json({ sucesso: false, erro: 'Produto não encontrado.' });
   const unidadeId = unidadeEstoqueEfetiva(req);
   const quantidade = Number(req.body && req.body.quantidade);
   if (!Number.isFinite(quantidade) || quantidade <= 0 || !Number.isInteger(quantidade)) return res.status(400).json({ sucesso: false, erro: 'Informe a quantidade a baixar (número inteiro maior que zero).' });
-  const lotes = lerLotes(produto.id).filter(l => Number(l.unidade_id) === Number(unidadeId));
+  const lotes = lerLotes(produto.id, empresaIdDe(req)).filter(l => Number(l.unidade_id) === Number(unidadeId));
   const disponivel = lotes.reduce((s, l) => s + Number(l.quantidade || 0), 0);
   if (disponivel < quantidade) return res.status(400).json({ sucesso: false, erro: 'Lotes insuficientes nesta unidade: tem ' + disponivel + ', pede ' + quantidade + '.' });
   const hojeStr = hoje();
@@ -2756,41 +2800,41 @@ app.post('/api/produtos/:id/lotes/baixa', (req, res) => {
     baixados.push({ lote_id: lote.id, numero: lote.numero, validade: lote.validade, quantidade: usar });
   }
   // Grava o mapa completo (inclui lotes de outras unidades, sem mexer neles).
-  const todos = lerLotes(produto.id).map(l => {
+  const todos = lerLotes(produto.id, empresaIdDe(req)).map(l => {
     const alt = baixados.find(b => b.lote_id === l.id && Number(l.unidade_id) === Number(unidadeId));
     return alt ? { ...l, quantidade: Number(l.quantidade || 0) - Number(alt.quantidade) } : l;
   });
-  salvarJSONConfig(chaveLotes(produto.id), todos);
+  salvarJSONConfig(chaveLotes(produto.id), todos, empresaIdDe(req));
   sincronizarEstoqueLote(produto, unidadeId, -quantidade);
   saveDB();
   res.json({ sucesso: true, baixados, restante: disponivel - quantidade });
 });
 app.delete('/api/produtos/:id/lotes/:loteId', (req, res) => {
-  if (!exigirRecurso('lotes', res)) return;
-  const produto = (DB.produtos || []).find(p => String(p.id) === String(req.params.id));
+  if (!exigirRecurso('lotes', res, req)) return;
+  const produto = daEmpresa(req, DB.produtos || []).find(p => String(p.id) === String(req.params.id));
   if (!produto) return res.status(404).json({ sucesso: false, erro: 'Produto não encontrado.' });
-  const lotes = lerLotes(produto.id);
+  const lotes = lerLotes(produto.id, empresaIdDe(req));
   const lote = lotes.find(l => String(l.id) === String(req.params.loteId));
   if (!lote) return res.status(404).json({ sucesso: false, erro: 'Lote não encontrado.' });
   if (!podeOperarUnidade(req.usuario, lote.unidade_id || 1)) return res.status(403).json({ sucesso: false, erro: 'Lote de outra unidade.' });
   const restantes = lotes.filter(l => String(l.id) !== String(req.params.loteId));
-  salvarJSONConfig(chaveLotes(produto.id), restantes);
+  salvarJSONConfig(chaveLotes(produto.id), restantes, empresaIdDe(req));
   sincronizarEstoqueLote(produto, lote.unidade_id, -Number(lote.quantidade || 0));
   saveDB();
   res.json({ sucesso: true, total: restantes.reduce((s, l) => s + Number(l.quantidade || 0), 0) });
 });
 app.get('/api/farmacia/alertas-lotes', (req, res) => {
-  if (!exigirRecurso('lotes', res)) return;
+  if (!exigirRecurso('lotes', res, req)) return;
   const dias = Math.max(1, Math.min(180, Number(req.query.dias) || 30));
   const visiveis = unidadesVisiveisDoUsuario(req.usuario);
   const vencidos = [], vencendo = [];
-  for (const produto of (DB.produtos || [])) {
-    for (const lote of lerLotes(produto.id)) {
+  for (const produto of daEmpresa(req, DB.produtos || [])) {
+    for (const lote of lerLotes(produto.id, empresaIdDe(req))) {
       if (Number(lote.quantidade || 0) <= 0) continue;
       if (visiveis !== null && !visiveis.includes(Number(lote.unidade_id))) continue;
       const d = diasAte(lote.validade);
       if (d === null) continue;
-      const item = { produto_id: produto.id, produto_nome: produto.nome, sku: produto.sku, lote_id: lote.id, numero: lote.numero, validade: lote.validade, quantidade: Number(lote.quantidade || 0), unidade_id: lote.unidade_id, unidade_nome: ((DB.unidades || []).find(u => u.id === lote.unidade_id) || {}).nome || '', dias_restantes: d };
+      const item = { produto_id: produto.id, produto_nome: produto.nome, sku: produto.sku, lote_id: lote.id, numero: lote.numero, validade: lote.validade, quantidade: Number(lote.quantidade || 0), unidade_id: lote.unidade_id, unidade_nome: (daEmpresa(req, DB.unidades || []).find(u => u.id === lote.unidade_id) || {}).nome || '', dias_restantes: d };
       if (d < 0) vencidos.push(item);
       else if (d <= dias) vencendo.push(item);
     }
@@ -2802,13 +2846,13 @@ app.get('/api/farmacia/alertas-lotes', (req, res) => {
 
 // --- Garantia (eletrônicos) ---
 app.post('/api/garantias', (req, res) => {
-  if (!exigirRecurso('garantia', res)) return;
+  if (!exigirRecurso('garantia', res, req)) return;
   const b = req.body || {};
-  const venda = (DB.vendas || []).find(v => String(v.id) === String(b.venda_id));
+  const venda = daEmpresa(req, DB.vendas || []).find(v => String(v.id) === String(b.venda_id));
   if (!venda) return res.status(404).json({ sucesso: false, erro: 'Venda não encontrada.' });
   if (String(venda.status || '') === 'ESTORNADA') return res.status(400).json({ sucesso: false, erro: 'Venda estornada não tem garantia.' });
   if (!podeOperarUnidade(req.usuario, venda.unidade_id || 1)) return res.status(403).json({ sucesso: false, erro: 'Venda de outra unidade.' });
-  const produto = (DB.produtos || []).find(p => String(p.id) === String(b.produto_id));
+  const produto = daEmpresa(req, DB.produtos || []).find(p => String(p.id) === String(b.produto_id));
   if (!produto) return res.status(404).json({ sucesso: false, erro: 'Produto não encontrado.' });
   const itens = Array.isArray(venda.itens) ? venda.itens : [];
   if (!itens.some(it => String(it.produto_id) === String(produto.id))) return res.status(400).json({ sucesso: false, erro: 'Este produto não está nos itens da venda #' + venda.id + '.' });
@@ -2816,43 +2860,43 @@ app.post('/api/garantias', (req, res) => {
   if (!serial) return res.status(400).json({ sucesso: false, erro: 'Informe o número de série do produto.' });
   const meses = Number(b.meses);
   if (!Number.isFinite(meses) || !Number.isInteger(meses) || meses < 1 || meses > 60) return res.status(400).json({ sucesso: false, erro: 'Prazo de garantia inválido — informe de 1 a 60 meses.' });
-  const garantias = lerGarantias();
+  const garantias = lerGarantias(empresaIdDe(req));
   if (garantias.some(g => String(g.serial || '').trim().toLowerCase() === serial.toLowerCase())) return res.status(400).json({ sucesso: false, erro: 'Já existe uma garantia registrada para este número de série.' });
   const inicio = hoje();
   const nova = { id: (garantias.reduce((m, g) => Math.max(m, Number(g.id) || 0), 0)) + 1, venda_id: Number(venda.id), produto_id: Number(produto.id), produto_nome: produto.nome, cliente: venda.cliente || venda.cliente_nome || '', serial, meses, inicio, fim: somarMesesISO(inicio, meses), status: 'ATIVA', observacao: '', criado_em: agora(), criado_por: (req.usuario && req.usuario.matricula) || '' };
   garantias.push(nova);
-  salvarJSONConfig('garantias', garantias);
+  salvarJSONConfig('garantias', garantias, empresaIdDe(req));
   res.json({ sucesso: true, garantia: { ...nova, status: statusGarantia(nova) } });
 });
 app.get('/api/garantias', (req, res) => {
-  if (!exigirRecurso('garantia', res)) return;
+  if (!exigirRecurso('garantia', res, req)) return;
   const busca = String(req.query.busca || '').trim().toLowerCase();
   const visiveis = unidadesVisiveisDoUsuario(req.usuario);
-  let lista = lerGarantias().slice().reverse();
+  let lista = lerGarantias(empresaIdDe(req)).slice().reverse();
   if (busca) {
     lista = lista.filter(g => String(g.serial || '').toLowerCase().includes(busca) || String(g.venda_id) === busca || String(g.produto_nome || '').toLowerCase().includes(busca));
   }
   lista = lista.filter(g => {
-    const venda = (DB.vendas || []).find(v => String(v.id) === String(g.venda_id));
+    const venda = daEmpresa(req, DB.vendas || []).find(v => String(v.id) === String(g.venda_id));
     if (!venda) return visiveis === null;
     return visiveis === null || visiveis.includes(Number(venda.unidade_id || 1));
   }).slice(0, 100).map(g => ({ ...g, status: statusGarantia(g) }));
   res.json({ sucesso: true, garantias: lista });
 });
 app.get('/api/garantias/:id', (req, res) => {
-  if (!exigirRecurso('garantia', res)) return;
-  const g = lerGarantias().find(x => String(x.id) === String(req.params.id));
+  if (!exigirRecurso('garantia', res, req)) return;
+  const g = lerGarantias(empresaIdDe(req)).find(x => String(x.id) === String(req.params.id));
   if (!g) return res.status(404).json({ sucesso: false, erro: 'Garantia não encontrada.' });
-  const venda = (DB.vendas || []).find(v => String(v.id) === String(g.venda_id));
+  const venda = daEmpresa(req, DB.vendas || []).find(v => String(v.id) === String(g.venda_id));
   if (venda && !podeOperarUnidade(req.usuario, venda.unidade_id || 1)) return res.status(403).json({ sucesso: false, erro: 'Garantia de outra unidade.' });
   res.json({ sucesso: true, garantia: { ...g, status: statusGarantia(g), venda: venda ? { id: venda.id, data: venda.data, total: venda.total, cliente: venda.cliente || venda.cliente_nome || '' } : null } });
 });
 app.post('/api/garantias/:id/acionar', (req, res) => {
-  if (!exigirRecurso('garantia', res)) return;
-  const garantias = lerGarantias();
+  if (!exigirRecurso('garantia', res, req)) return;
+  const garantias = lerGarantias(empresaIdDe(req));
   const g = garantias.find(x => String(x.id) === String(req.params.id));
   if (!g) return res.status(404).json({ sucesso: false, erro: 'Garantia não encontrada.' });
-  const venda = (DB.vendas || []).find(v => String(v.id) === String(g.venda_id));
+  const venda = daEmpresa(req, DB.vendas || []).find(v => String(v.id) === String(g.venda_id));
   if (venda && !podeOperarUnidade(req.usuario, venda.unidade_id || 1)) return res.status(403).json({ sucesso: false, erro: 'Garantia de outra unidade.' });
   if (String(g.status || '') === 'ACIONADA') return res.status(400).json({ sucesso: false, erro: 'Garantia já acionada.' });
   if (statusGarantia(g) === 'EXPIRADA') return res.status(400).json({ sucesso: false, erro: 'Garantia expirada em ' + (g.fim || '') + ' — não pode ser acionada.' });
@@ -2860,32 +2904,32 @@ app.post('/api/garantias/:id/acionar', (req, res) => {
   g.observacao = String((req.body && req.body.observacao) || '').trim().slice(0, 500);
   g.acionada_em = agora();
   g.acionada_por = (req.usuario && req.usuario.matricula) || '';
-  salvarJSONConfig('garantias', garantias);
+  salvarJSONConfig('garantias', garantias, empresaIdDe(req));
   res.json({ sucesso: true, garantia: { ...g, status: statusGarantia(g) } });
 });
 
 // ===== PRODUÇÃO / RECEITAS =====
 app.get('/api/producao/receitas', (req, res) => {
-  const recs = (DB.receitas || []).filter(r => r.produto_id == req.query.produto_id);
+  const recs = daEmpresa(req, DB.receitas || []).filter(r => r.produto_id == req.query.produto_id);
   res.json({ receitas: recs });
 });
 app.post('/api/producao/receita/salvar', (req, res) => {
   DB.receitas = DB.receitas || [];
-  DB.receitas.push({ id: nextId('receitas'), ...req.body });
+  DB.receitas.push(carimbarEmpresa(req, { id: nextId('receitas'), ...req.body }));
   saveDB();
   res.json({ sucesso: true });
 });
 app.post('/api/producao/receita/excluir', (req, res) => {
-  DB.receitas = (DB.receitas || []).filter(r => r.id != req.body.id);
+  DB.receitas = (DB.receitas || []).filter(r => r.id != req.body.id || !pertenceEmpresa(req, r));
   saveDB();
   res.json({ sucesso: true });
 });
 app.post('/api/producao/simular', (req, res) => {
   const { produto_id, qtd } = req.body;
-  const prod = (DB.produtos || []).find(p => p.id == produto_id);
-  const recs = (DB.receitas || []).filter(r => r.produto_id == produto_id);
+  const prod = daEmpresa(req, DB.produtos || []).find(p => p.id == produto_id);
+  const recs = daEmpresa(req, DB.receitas || []).filter(r => r.produto_id == produto_id);
   const ingredientes = recs.map(r => {
-    const est = (DB.estoque || []).find(e => e.produto_id == r.insumo_id);
+    const est = daEmpresa(req, DB.estoque || []).find(e => e.produto_id == r.insumo_id);
     const necessario = Number(r.quantidade_por_unidade) * Number(qtd);
     const disponivel = est ? Number(est.qty) : 0;
     return { insumo: r.insumo_nome, necessario, disponivel, unidade: r.unidade || 'UN', suficiente: disponivel >= necessario };
@@ -2895,16 +2939,16 @@ app.post('/api/producao/simular', (req, res) => {
 });
 app.post('/api/producao/confirmar', (req, res) => {
   const { produto_id, qtd } = req.body;
-  const prod = (DB.produtos || []).find(p => p.id == produto_id);
+  const prod = daEmpresa(req, DB.produtos || []).find(p => p.id == produto_id);
   // Baixa insumos
-  (DB.receitas || []).filter(r => r.produto_id == produto_id).forEach(r => {
-    const est = (DB.estoque || []).find(e => String(e.produto_id) === String(r.insumo_id) && Number(e.unidade_id) === 1)
-      || (DB.estoque || []).find(e => String(e.produto_id) === String(r.insumo_id));
+  daEmpresa(req, DB.receitas || []).filter(r => r.produto_id == produto_id).forEach(r => {
+    const est = daEmpresa(req, DB.estoque || []).find(e => String(e.produto_id) === String(r.insumo_id) && Number(e.unidade_id) === 1)
+      || daEmpresa(req, DB.estoque || []).find(e => String(e.produto_id) === String(r.insumo_id));
     if (est) { const _a = Number(est.qty || 0); est.qty = Math.max(0, _a - Number(r.quantidade_por_unidade) * Number(qtd)); registrarMovimento('SAIDA', est, _a - est.qty, 'PRODUCAO_INSUMO'); }
   });
   // Adiciona produto acabado ao estoque
-  let est = (DB.estoque || []).find(e => String(e.produto_id) === String(produto_id) && Number(e.unidade_id) === 1);
-  if (!est) { est = { id: nextId('estoque'), produto_id, produto_nome: prod.nome, sku: prod.sku, qty: 0, valor_unitario: prod.custo, unidade_id: 1, lote: 'LOTE-' + hoje(), data_validade: null }; DB.estoque.push(est); }
+  let est = daEmpresa(req, DB.estoque || []).find(e => String(e.produto_id) === String(produto_id) && Number(e.unidade_id) === 1);
+  if (!est) { est = { id: nextId('estoque'), produto_id, produto_nome: prod.nome, sku: prod.sku, qty: 0, valor_unitario: prod.custo, unidade_id: 1, lote: 'LOTE-' + hoje(), data_validade: null }; DB.estoque.push(carimbarEmpresa(req, est)); }
   est.qty = Number(est.qty) + Number(qtd);
   registrarMovimento('ENTRADA', est, qtd, 'PRODUCAO');
   saveDB();
@@ -2912,28 +2956,28 @@ app.post('/api/producao/confirmar', (req, res) => {
 });
 
 // ===== CLIENTES + FIDELIDADE =====
-app.get('/api/clientes', (req, res) => res.json({ clientes: (DB.clientes || []).map(c => ({ ...c, pontos_disponiveis: ((DB.fidelidade || []).find(f => f.cliente_id === c.id) || {}).pontos_disponiveis || 0, valor_total_gasto: ((DB.fidelidade || []).find(f => f.cliente_id === c.id) || {}).valor_total_gasto || 0 })) }));
+app.get('/api/clientes', (req, res) => res.json({ clientes: daEmpresa(req, DB.clientes || []).map(c => ({ ...c, pontos_disponiveis: (daEmpresa(req, DB.fidelidade || []).find(f => f.cliente_id === c.id) || {}).pontos_disponiveis || 0, valor_total_gasto: (daEmpresa(req, DB.fidelidade || []).find(f => f.cliente_id === c.id) || {}).valor_total_gasto || 0 })) }));
 app.post('/api/clientes/salvar', (req, res) => {
   const c = { id: nextId('clientes'), ...req.body, ativo: true, data_cadastro: hoje() };
-  DB.clientes.push(c);
-  DB.fidelidade.push({ id: nextId('fidelidade'), cliente_id: c.id, pontos_total: 0, pontos_disponiveis: 0, pontos_resgatados: 0, valor_total_gasto: 0, atualizado_em: agora() });
+  DB.clientes.push(carimbarEmpresa(req, c));
+  DB.fidelidade.push(carimbarEmpresa(req, { id: nextId('fidelidade'), cliente_id: c.id, pontos_total: 0, pontos_disponiveis: 0, pontos_resgatados: 0, valor_total_gasto: 0, atualizado_em: agora() }));
   saveDB();
   res.json({ sucesso: true });
 });
 app.get('/api/fidelidade/:id', (req, res) => {
-  const fid = (DB.fidelidade || []).find(f => f.cliente_id == req.params.id);
+  const fid = daEmpresa(req, DB.fidelidade || []).find(f => f.cliente_id == req.params.id);
   res.json({ fidelidade: fid || { pontos_disponiveis: 0, pontos_total: 0, valor_total_gasto: 0 } });
 });
 app.post('/api/fidelidade/ajustar', (req, res) => {
-  const fid = (DB.fidelidade || []).find(f => f.cliente_id == req.body.cliente_id);
+  const fid = daEmpresa(req, DB.fidelidade || []).find(f => f.cliente_id == req.body.cliente_id);
   if (fid) { fid.pontos_disponiveis = Math.max(0, Number(fid.pontos_disponiveis) + Number(req.body.pontos)); fid.atualizado_em = agora(); }
   saveDB();
   res.json({ sucesso: true });
 });
 
 // ===== FORNECEDORES =====
-app.get('/api/fornecedores', (req, res) => res.json({ fornecedores: DB.fornecedores || [] }));
-app.post('/api/fornecedores/salvar', (req, res) => { DB.fornecedores.push({ id: nextId('fornecedores'), ...req.body, status: 'ATIVO' }); saveDB(); res.json({ sucesso: true }); });
+app.get('/api/fornecedores', (req, res) => res.json({ fornecedores: daEmpresa(req, DB.fornecedores || []) }));
+app.post('/api/fornecedores/salvar', (req, res) => { DB.fornecedores.push(carimbarEmpresa(req, { id: nextId('fornecedores'), ...req.body, status: 'ATIVO' })); saveDB(); res.json({ sucesso: true }); });
 
 // ===== FUNCIONÁRIOS =====
 // v13: só colunas que existem em public.funcionarios entram no registro.
@@ -2974,7 +3018,7 @@ function sanitizarFuncionario(body) {
 }
 // GET também remove `senha` (registros antigos em memória ainda podem trazer
 // a senha em texto puro); o mapeamento salario_base -> salario é do remoto.
-app.get('/api/funcionarios', (req, res) => res.json({ funcionarios: (DB.funcionarios || []).map(({ senha_hash, ultimas_senhas, senha, ...f }) => ({ ...f, salario: f.salario_base ?? f.salario ?? 0, unidade_nome: ((DB.unidades || []).find(u => u.id === f.unidade_id) || {}).nome, filiais_liberadas: (lerMapaFiliaisServidor()[String(f.id)] || []) })) }));
+app.get('/api/funcionarios', (req, res) => res.json({ funcionarios: daEmpresa(req, DB.funcionarios || []).map(({ senha_hash, ultimas_senhas, senha, ...f }) => ({ ...f, salario: f.salario_base ?? f.salario ?? 0, unidade_nome: (daEmpresa(req, DB.unidades || []).find(u => u.id === f.unidade_id) || {}).nome, filiais_liberadas: (lerMapaFiliaisServidor(req)[String(f.id)] || []) })) }));
 app.post('/api/funcionarios/salvar', (req, res) => {
   // Criar/promover administrador só com sessão de administrador (matriz ou nível 6).
   if (payloadDefineAdmin(req.body) && !ehAdminTotal(req.usuario)) {
@@ -2996,10 +3040,10 @@ app.post('/api/funcionarios/salvar', (req, res) => {
   // de segurança — a coluna é unique no banco).
   var matReq = String((campos && campos.matricula) || '').trim();
   if (!matReq) return res.status(400).json({ sucesso: false, erro: 'Matrícula é obrigatória — informe a matrícula do funcionário.' });
-  var matDup = (DB.funcionarios || []).find(function(f){ return String(f.matricula || '').trim() === matReq && String(f.id) !== String(idInformado); });
+  var matDup = daEmpresa(req, DB.funcionarios || []).find(function(f){ return String(f.matricula || '').trim() === matReq && String(f.id) !== String(idInformado); });
   if (matDup) return res.status(400).json({ sucesso: false, erro: 'Matrícula já cadastrada para ' + (matDup.nome || '') + '.' });
   if (idInformado !== null) {
-    const ex = (DB.funcionarios || []).find(f => f.id == idInformado);
+    const ex = daEmpresa(req, DB.funcionarios || []).find(f => f.id == idInformado);
     if (ex) {
       Object.assign(ex, campos);
       // Remove restos de texto puro de registros criados antes da v13, para
@@ -3010,20 +3054,20 @@ app.post('/api/funcionarios/salvar', (req, res) => {
     }
   }
   const novo = { id: nextId('funcionarios'), ...campos, status: 'ATIVO', data_admissao: hoje() };
-  DB.funcionarios.push(novo);
+  DB.funcionarios.push(carimbarEmpresa(req, novo));
   saveDB();
   res.json({ sucesso: true, id: novo.id });
 });
 
 // v11: excluir funcionário de verdade (antes só existia arquivar).
 app.delete('/api/funcionarios/:id', (req, res) => {
-  const alvo = (DB.funcionarios || []).find(f => f.id == req.params.id);
+  const alvo = daEmpresa(req, DB.funcionarios || []).find(f => f.id == req.params.id);
   if (!alvo) return res.status(404).json({ sucesso: false, erro: 'Funcionário não encontrado.' });
   // Excluir administrador só com sessão de administrador (matriz ou nível 6).
   if (payloadDefineAdmin(alvo) && !ehAdminTotal(req.usuario)) {
     return res.status(403).json({ sucesso: false, erro: 'Somente um administrador pode excluir funcionário administrador.' });
   }
-  DB.funcionarios = DB.funcionarios.filter(f => f.id != req.params.id);
+  DB.funcionarios = DB.funcionarios.filter(f => f.id != req.params.id || !pertenceEmpresa(req, f));
   saveDB();
   // O DELETE não passa pelo middleware de exclusão (a rota não tem
   // /excluir), então registra a auditoria aqui com o usuário da sessão.
@@ -3037,12 +3081,12 @@ app.delete('/api/funcionarios/:id', (req, res) => {
 // POST com senha + auditoria (middleware de exclusão): a frente usa esta
 // rota; o DELETE acima fica para compatibilidade.
 app.post('/api/funcionarios/excluir', (req, res) => {
-  const alvo = (DB.funcionarios || []).find(f => f.id == req.body.id);
+  const alvo = daEmpresa(req, DB.funcionarios || []).find(f => f.id == req.body.id);
   if (!alvo) return res.status(404).json({ sucesso: false, erro: 'Funcionário não encontrado.' });
   if (payloadDefineAdmin(alvo) && !ehAdminTotal(req.usuario)) {
     return res.status(403).json({ sucesso: false, erro: 'Somente um administrador pode excluir funcionário administrador.' });
   }
-  DB.funcionarios = DB.funcionarios.filter(f => f.id != req.body.id);
+  DB.funcionarios = DB.funcionarios.filter(f => f.id != req.body.id || !pertenceEmpresa(req, f));
   saveDB();
   res.json({ sucesso: true, id: alvo.id });
 });
@@ -3068,7 +3112,7 @@ function normalizarCargo(dados) {
   };
 }
 app.get('/api/cargos', (req, res) => {
-  const cargos = (DB.cargos || []).slice().sort((a, b) => String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR'));
+  const cargos = daEmpresa(req, DB.cargos || []).slice().sort((a, b) => String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR'));
   res.json({ cargos });
 });
 app.post('/api/cargos', (req, res) => {
@@ -3077,7 +3121,7 @@ app.post('/api/cargos', (req, res) => {
   DB.cargos = DB.cargos || [];
   let cargo;
   if (req.body && req.body.id !== null && req.body.id !== undefined && req.body.id !== '') {
-    cargo = DB.cargos.find(c => c.id == req.body.id);
+    cargo = daEmpresa(req, DB.cargos || []).find(c => c.id == req.body.id);
     if (!cargo) return res.json({ sucesso: false, erro: 'Cargo não encontrado.' });
     if (DB.cargos.some(c => c.id != cargo.id && String(c.nome || '').toLowerCase() === dados.nome.toLowerCase())) {
       return res.json({ sucesso: false, erro: 'Já existe um cargo com esse nome.' });
@@ -3086,14 +3130,14 @@ app.post('/api/cargos', (req, res) => {
     Object.assign(cargo, dados, { atualizado_em: agora() });
     // Renomear o cargo atualiza os funcionários que usavam o nome antigo.
     if (nomeAntigo && nomeAntigo.toLowerCase() !== dados.nome.toLowerCase()) {
-      (DB.funcionarios || []).forEach(f => { if (String(f.cargo || '').trim().toLowerCase() === String(nomeAntigo).trim().toLowerCase()) f.cargo = dados.nome; });
+      daEmpresa(req, DB.funcionarios || []).forEach(f => { if (String(f.cargo || '').trim().toLowerCase() === String(nomeAntigo).trim().toLowerCase()) f.cargo = dados.nome; });
     }
   } else {
     if (DB.cargos.some(c => String(c.nome || '').toLowerCase() === dados.nome.toLowerCase())) {
       return res.json({ sucesso: false, erro: 'Já existe um cargo com esse nome.' });
     }
     cargo = { id: nextId('cargos'), ...dados, criado_em: agora(), atualizado_em: agora() };
-    DB.cargos.push(cargo);
+    DB.cargos.push(carimbarEmpresa(req, cargo));
   }
   saveDB();
   res.json({ sucesso: true, cargo });
@@ -3102,7 +3146,7 @@ app.put('/api/cargos/:id', (req, res) => {
   const dados = normalizarCargo(req.body);
   if (!dados.nome) return res.json({ sucesso: false, erro: 'Informe o nome do cargo.' });
   DB.cargos = DB.cargos || [];
-  const cargo = DB.cargos.find(c => c.id == req.params.id);
+  const cargo = daEmpresa(req, DB.cargos || []).find(c => c.id == req.params.id);
   if (!cargo) return res.json({ sucesso: false, erro: 'Cargo não encontrado.' });
   if (DB.cargos.some(c => c.id != cargo.id && String(c.nome || '').toLowerCase() === dados.nome.toLowerCase())) {
     return res.json({ sucesso: false, erro: 'Já existe um cargo com esse nome.' });
@@ -3110,19 +3154,19 @@ app.put('/api/cargos/:id', (req, res) => {
   const nomeAntigo = cargo.nome;
   Object.assign(cargo, dados, { atualizado_em: agora() });
   if (nomeAntigo && nomeAntigo.toLowerCase() !== dados.nome.toLowerCase()) {
-    (DB.funcionarios || []).forEach(f => { if (String(f.cargo || '').trim().toLowerCase() === String(nomeAntigo).trim().toLowerCase()) f.cargo = dados.nome; });
+    daEmpresa(req, DB.funcionarios || []).forEach(f => { if (String(f.cargo || '').trim().toLowerCase() === String(nomeAntigo).trim().toLowerCase()) f.cargo = dados.nome; });
   }
   saveDB();
   res.json({ sucesso: true, cargo });
 });
 app.delete('/api/cargos/:id', (req, res) => {
   DB.cargos = DB.cargos || [];
-  const cargo = DB.cargos.find(c => c.id == req.params.id);
+  const cargo = daEmpresa(req, DB.cargos || []).find(c => c.id == req.params.id);
   if (!cargo) return res.json({ sucesso: false, erro: 'Cargo não encontrado.' });
   // Não excluir cargo em uso: o funcionário guarda o nome do cargo.
-  const emUso = (DB.funcionarios || []).some(f => String(f.cargo || '').trim().toLowerCase() === String(cargo.nome || '').trim().toLowerCase());
+  const emUso = daEmpresa(req, DB.funcionarios || []).some(f => String(f.cargo || '').trim().toLowerCase() === String(cargo.nome || '').trim().toLowerCase());
   if (emUso) return res.json({ sucesso: false, erro: 'Este cargo está em uso por funcionários. Troque o cargo deles antes de excluir.' });
-  DB.cargos = DB.cargos.filter(c => c.id != req.params.id);
+  DB.cargos = DB.cargos.filter(c => c.id != req.params.id || !pertenceEmpresa(req, c));
   saveDB();
   // O DELETE não passa pelo middleware de exclusão (a rota não tem
   // /excluir), então registra a auditoria aqui com o usuário da sessão.
@@ -3137,28 +3181,28 @@ app.delete('/api/cargos/:id', (req, res) => {
 // rota; o DELETE acima fica para compatibilidade.
 app.post('/api/cargos/excluir', (req, res) => {
   DB.cargos = DB.cargos || [];
-  const cargo = DB.cargos.find(c => c.id == req.body.id);
+  const cargo = daEmpresa(req, DB.cargos || []).find(c => c.id == req.body.id);
   if (!cargo) return res.status(404).json({ sucesso: false, erro: 'Cargo não encontrado.' });
-  const emUso = (DB.funcionarios || []).some(f => String(f.cargo || '').trim().toLowerCase() === String(cargo.nome || '').trim().toLowerCase());
+  const emUso = daEmpresa(req, DB.funcionarios || []).some(f => String(f.cargo || '').trim().toLowerCase() === String(cargo.nome || '').trim().toLowerCase());
   if (emUso) return res.status(409).json({ sucesso: false, erro: 'Este cargo está em uso por funcionários. Troque o cargo deles antes de excluir.' });
-  DB.cargos = DB.cargos.filter(c => c.id != req.body.id);
+  DB.cargos = DB.cargos.filter(c => c.id != req.body.id || !pertenceEmpresa(req, c));
   saveDB();
   res.json({ sucesso: true, id: cargo.id });
 });
 
 // ===== PATRIMÔNIO =====
-app.get('/api/patrimonio', (req, res) => res.json({ bens: (DB.patrimonio || []).map(p => ({ ...p, unidade_nome: ((DB.unidades || []).find(u => u.id === p.localizacao_unidade_id) || {}).nome })) }));
+app.get('/api/patrimonio', (req, res) => res.json({ bens: daEmpresa(req, DB.patrimonio || []).map(p => ({ ...p, unidade_nome: (daEmpresa(req, DB.unidades || []).find(u => u.id === p.localizacao_unidade_id) || {}).nome })) }));
 app.post('/api/patrimonio/salvar', (req, res) => {
-  const codigo = 'PAT-' + anoSP() + '-' + String((DB.patrimonio || []).length + 1).padStart(5, '0');
-  DB.patrimonio.push({ id: nextId('patrimonio'), codigo_etiqueta: codigo, ...req.body, status: 'ativo', condicao_atual: req.body.condicao_atual || 'bom', data_ultima_verificacao: hoje() });
+  const codigo = 'PAT-' + anoSP() + '-' + String(daEmpresa(req, DB.patrimonio || []).length + 1).padStart(5, '0');
+  DB.patrimonio.push(carimbarEmpresa(req, { id: nextId('patrimonio'), codigo_etiqueta: codigo, ...req.body, status: 'ativo', condicao_atual: req.body.condicao_atual || 'bom', data_ultima_verificacao: hoje() }));
   saveDB();
   res.json({ sucesso: true, codigo_etiqueta: codigo });
 });
 app.post('/api/patrimonio/transferir', (req, res) => {
-  const bem = (DB.patrimonio || []).find(p => p.id == req.body.patrimonio_id);
+  const bem = daEmpresa(req, DB.patrimonio || []).find(p => p.id == req.body.patrimonio_id);
   if (bem) {
     DB.transferencias = DB.transferencias || [];
-    DB.transferencias.push({ id: nextId('transferencias'), patrimonio_id: bem.id, origem_unidade_id: bem.localizacao_unidade_id, destino_unidade_id: req.body.destino_unidade_id, motivo: req.body.motivo, data_saida: agora() });
+    DB.transferencias.push(carimbarEmpresa(req, { id: nextId('transferencias'), patrimonio_id: bem.id, origem_unidade_id: bem.localizacao_unidade_id, destino_unidade_id: req.body.destino_unidade_id, motivo: req.body.motivo, data_saida: agora() }));
     bem.localizacao_unidade_id = req.body.destino_unidade_id;
     bem.data_ultima_verificacao = hoje();
   }
@@ -3166,53 +3210,53 @@ app.post('/api/patrimonio/transferir', (req, res) => {
   res.json({ sucesso: true });
 });
 app.post('/api/patrimonio/checklist-mudanca', (req, res) => {
-  const bens = (DB.patrimonio || []).filter(p => p.localizacao_unidade_id == req.body.unidade_id);
+  const bens = daEmpresa(req, DB.patrimonio || []).filter(p => p.localizacao_unidade_id == req.body.unidade_id);
   const chk = { id: nextId('checklists_exec'), modelo_id: 3, referencia_externa_id: req.body.unidade_id, responsavel_execucao_id: req.body.funcionario_id || 1, unidade_id: req.body.unidade_id, status: 'incompleto', data_execucao: agora(), itens: bens.map(b => ({ texto: b.codigo_etiqueta + ' - ' + b.descricao, respondido: false })) };
-  DB.checklists_exec.push(chk);
+  DB.checklists_exec.push(carimbarEmpresa(req, chk));
   saveDB();
   res.json({ sucesso: true, checklist_id: chk.id, totalItens: bens.length });
 });
 
 // ===== IMÓVEIS =====
-app.get('/api/imoveis', (req, res) => res.json({ imoveis: (DB.imoveis || []).map(i => ({ ...i, unidade_nome: ((DB.unidades || []).find(u => u.id === i.unidade_id) || {}).nome })) }));
-app.post('/api/imoveis/salvar', (req, res) => { DB.imoveis.push({ id: nextId('imoveis'), ...req.body, status: 'ativo' }); saveDB(); res.json({ sucesso: true }); });
+app.get('/api/imoveis', (req, res) => res.json({ imoveis: daEmpresa(req, DB.imoveis || []).map(i => ({ ...i, unidade_nome: (daEmpresa(req, DB.unidades || []).find(u => u.id === i.unidade_id) || {}).nome })) }));
+app.post('/api/imoveis/salvar', (req, res) => { DB.imoveis.push(carimbarEmpresa(req, { id: nextId('imoveis'), ...req.body, status: 'ativo' })); saveDB(); res.json({ sucesso: true }); });
 
 // ===== FICHAS TÉCNICAS =====
-app.get('/api/fichas-tecnicas', (req, res) => res.json({ fichas: DB.fichas_tecnicas || [] }));
-app.get('/api/fichas-tecnicas/:id', (req, res) => { const f = (DB.fichas_tecnicas || []).find(x => x.id == req.params.id); res.json({ ficha: f || null }); });
+app.get('/api/fichas-tecnicas', (req, res) => res.json({ fichas: daEmpresa(req, DB.fichas_tecnicas || []) }));
+app.get('/api/fichas-tecnicas/:id', (req, res) => { const f = daEmpresa(req, DB.fichas_tecnicas || []).find(x => x.id == req.params.id); res.json({ ficha: f || null }); });
 app.post('/api/fichas-tecnicas/salvar', (req, res) => {
   const { tempo_producao_min, tempo_embalagem_min, tempo_acondicionamento_min } = req.body;
   const tempo_total = Number(tempo_producao_min || 0) + Number(tempo_embalagem_min || 0) + Number(tempo_acondicionamento_min || 0);
-  DB.fichas_tecnicas.push({ id: nextId('fichas_tecnicas'), ...req.body, tempo_total_min: tempo_total, ativo: true });
+  DB.fichas_tecnicas.push(carimbarEmpresa(req, { id: nextId('fichas_tecnicas'), ...req.body, tempo_total_min: tempo_total, ativo: true }));
   saveDB();
   res.json({ sucesso: true });
 });
 
 // ===== ORDENS DE SERVIÇO =====
-app.get('/api/ordens-servico', (req, res) => res.json({ ordens: (DB.ordens_servico || []).map(o => ({ ...o, codigo: o.codigo || ('OS-' + dataSP(o.created_at).replace(/-/g, '') + '-' + String(o.id).padStart(3, '0')), tipo: o.tipo || 'producao', ficha_nome: ((DB.fichas_tecnicas || []).find(f => Number(f.id) === Number(o.ficha_tecnica_id)) || {}).nome_sabor, responsavel_nome: ((DB.funcionarios || []).find(f => Number(f.id) === Number(o.responsavel_id)) || {}).nome })) }));
+app.get('/api/ordens-servico', (req, res) => res.json({ ordens: daEmpresa(req, DB.ordens_servico || []).map(o => ({ ...o, codigo: o.codigo || ('OS-' + dataSP(o.created_at).replace(/-/g, '') + '-' + String(o.id).padStart(3, '0')), tipo: o.tipo || 'producao', ficha_nome: (daEmpresa(req, DB.fichas_tecnicas || []).find(f => Number(f.id) === Number(o.ficha_tecnica_id)) || {}).nome_sabor, responsavel_nome: (daEmpresa(req, DB.funcionarios || []).find(f => Number(f.id) === Number(o.responsavel_id)) || {}).nome })) }));
 app.post('/api/ordens-servico/criar', (req, res) => {
-  const codigo = 'OS-' + hoje().replace(/-/g, '') + '-' + String((DB.ordens_servico || []).length + 1).padStart(3, '0');
+  const codigo = 'OS-' + hoje().replace(/-/g, '') + '-' + String(daEmpresa(req, DB.ordens_servico || []).length + 1).padStart(3, '0');
   const tipo = String(req.body.tipo || 'producao').trim() || 'producao';
   const quantidade = Math.max(1, Number(req.body.quantidade || 1));
   const ficha_tecnica_id = req.body.ficha_tecnica_id ? Number(req.body.ficha_tecnica_id) : null;
-  DB.ordens_servico.push({ id: nextId('ordens_servico'), ...req.body, codigo, tipo, quantidade, ficha_tecnica_id, status: 'pendente', solicitante_id: req.body.funcionario_id || 1, created_at: agora() });
+  DB.ordens_servico.push(carimbarEmpresa(req, { id: nextId('ordens_servico'), ...req.body, codigo, tipo, quantidade, ficha_tecnica_id, status: 'pendente', solicitante_id: req.body.funcionario_id || 1, created_at: agora() }));
   saveDB();
   res.json({ sucesso: true, codigo });
 });
 app.post('/api/ordens-servico/delegar', (req, res) => {
-  const os = (DB.ordens_servico || []).find(o => o.id == req.body.os_id);
+  const os = daEmpresa(req, DB.ordens_servico || []).find(o => o.id == req.body.os_id);
   if (os) { os.responsavel_id = req.body.responsavel_id; os.status = 'em_andamento'; os.data_inicio = agora(); }
   saveDB();
   res.json({ sucesso: true });
 });
 app.post('/api/ordens-servico/concluir', (req, res) => {
-  const os = (DB.ordens_servico || []).find(o => o.id == req.body.os_id);
+  const os = daEmpresa(req, DB.ordens_servico || []).find(o => o.id == req.body.os_id);
   if (os) { os.status = 'concluida'; os.data_conclusao = agora(); os.tempo_gasto_real_min = req.body.tempo_gasto_real_min; }
   saveDB();
   res.json({ sucesso: true });
 });
 app.post('/api/ordens-servico/excluir', (req, res) => {
-  const i = (DB.ordens_servico || []).findIndex(o => String(o.id) === String(req.body.os_id));
+  const i = (DB.ordens_servico || []).findIndex(o => String(o.id) === String(req.body.os_id) && pertenceEmpresa(req, o));
   if (i < 0) return res.json({ erro: 'OS não encontrada' });
   if (DB.ordens_servico[i].status === 'concluida') return res.json({ erro: 'OS concluída não pode ser excluída.' });
   DB.ordens_servico.splice(i, 1);
@@ -3224,16 +3268,16 @@ app.post('/api/ordens-servico/excluir', (req, res) => {
 // Total da comanda: o valor gravado, ou a soma dos itens quando o valor
 // gravado é 0 (comandas criadas antes da correção do PDV).
 function totalComandaServidor(c) { const t = Number(c && c.total || 0); if (t > 0) return t; return arred2(((c && c.itens) || []).reduce((s, i) => s + (Number(i.total || 0) || Number(i.preco || i.preco_unitario || 0) * Number(i.qtd || i.quantidade || 0)), 0)); }
-app.get('/api/comandas', (req, res) => res.json({ comandas: (DB.comandas || []).map(c => ({ ...c, total: totalComandaServidor(c) })) }));
-app.get('/api/comandas/abertas', (req, res) => res.json({ comandas: (DB.comandas || []).filter(c => c.status === 'ABERTA').map(c => ({ ...c, total: totalComandaServidor(c) })) }));
+app.get('/api/comandas', (req, res) => res.json({ comandas: daEmpresa(req, DB.comandas || []).map(c => ({ ...c, total: totalComandaServidor(c) })) }));
+app.get('/api/comandas/abertas', (req, res) => res.json({ comandas: daEmpresa(req, DB.comandas || []).filter(c => c.status === 'ABERTA').map(c => ({ ...c, total: totalComandaServidor(c) })) }));
 app.post('/api/comandas/criar', (req, res) => {
-  const numero = 'CMD-' + String((DB.comandas || []).length + 1).padStart(4, '0');
-  DB.comandas.push({ id: nextId('comandas'), numero, ...req.body, status: 'ABERTA', total: 0, entrada_at: agora() });
+  const numero = 'CMD-' + String(daEmpresa(req, DB.comandas || []).length + 1).padStart(4, '0');
+  DB.comandas.push(carimbarEmpresa(req, { id: nextId('comandas'), numero, ...req.body, status: 'ABERTA', total: 0, entrada_at: agora() }));
   saveDB();
   res.json({ sucesso: true, numero });
 });
 app.post('/api/comandas/cancelar', (req, res) => {
-  const c = (DB.comandas || []).find(x => x && String(x.id) === String(req.body.comanda_id));
+  const c = daEmpresa(req, DB.comandas || []).find(x => x && String(x.id) === String(req.body.comanda_id));
   if (!c) return res.json({ erro: 'Comanda não encontrada' });
   if (c.status === 'FECHADA') return res.json({ erro: 'Comanda já fechada.' });
   c.status = 'CANCELADA';
@@ -3245,7 +3289,7 @@ app.post('/api/comandas/fechar', (req, res) => {
   // (AGUARDANDO_CAIXA) com os itens da comanda. A venda só existe
   // depois da autenticação do caixa — aí baixa o estoque e lança no
   // caixa. Sem itens, a comanda precisa ir ao PDV primeiro.
-  const cmd = (DB.comandas || []).find(c => c.id == req.body.comanda_id);
+  const cmd = daEmpresa(req, DB.comandas || []).find(c => c.id == req.body.comanda_id);
   if (!cmd) return res.status(404).json({ sucesso: false, erro: 'Comanda não encontrada.' });
   if (cmd.status === 'FECHADA') return res.json({ erro: 'Comanda já fechada.' });
   if (cmd.unidade_id && !podeOperarUnidade(req.usuario, cmd.unidade_id)) return res.status(403).json({ sucesso: false, erro: 'Comanda de outra unidade.' });
@@ -3261,12 +3305,12 @@ app.post('/api/comandas/fechar', (req, res) => {
   saveDB();
   res.json({ sucesso: true, aguardando_caixa: true, pedido_id: r.pedido.id, codigo: r.pedido.codigo, status: 'AGUARDANDO_CAIXA', mensagem: 'Comanda enviada ao caixa — pedido ' + r.pedido.codigo + ' aguardando autenticação.' });
 });
-app.get('/api/comandas/qr/:id', (req, res) => { const cmd = (DB.comandas || []).find(c => c.id == req.params.id); res.json({ qr: cmd ? 'QR-' + cmd.numero : null }); });
+app.get('/api/comandas/qr/:id', (req, res) => { const cmd = daEmpresa(req, DB.comandas || []).find(c => c.id == req.params.id); res.json({ qr: cmd ? 'QR-' + cmd.numero : null }); });
 
 // ===== PEDIDOS SITE / IFOOD =====
 app.post('/api/site/pedidos/listar', (req, res) => {
   if (!adminERP(req)) return res.status(403).json({ erro: 'Confirme sua senha de administrador para consultar pedidos.' });
-  res.json({ pedidos: DB.pedidos_site || [] });
+  res.json({ pedidos: daEmpresa(req, DB.pedidos_site || []) });
 });
 app.post('/api/site/pedido/status', async (req, res) => {
   // A entrega/recebimento do pedido do site passa pela autenticação
@@ -3275,7 +3319,7 @@ app.post('/api/site/pedido/status', async (req, res) => {
   let caixaAuth = null;
   if (!autorizado) { caixaAuth = await autenticarCaixa(req); autorizado = !!caixaAuth; }
   if (!autorizado) return res.status(403).json({ sucesso: false, erro: 'Confirme sua senha de administrador ou a senha do caixa de plantão para alterar o pedido.' });
-  const p = (DB.pedidos_site || DB.site_pedidos || []).find(x => x.id == req.body.pedido_id);
+  const p = (DB.pedidos_site || daEmpresa(req, DB.site_pedidos || [])).find(x => x.id == req.body.pedido_id);
   if (!p) return res.status(404).json({ sucesso: false, erro: 'Pedido não encontrado.' });
   const status = String(req.body.status || '');
   if (!['SOLICITADO','AGUARDANDO_PDV','AGUARDANDO_ENTREGA','EM_ENTREGA','ENTREGUE','RETIRADO','CONCLUIDO','CANCELADO'].includes(status)) return res.status(400).json({ sucesso: false, erro: 'Status inválido.' });
@@ -3294,7 +3338,7 @@ app.post('/api/site/pedido/status', async (req, res) => {
   }
   if (status === 'CANCELADO') {
     if (p.entrega_id) {
-      const entrega = (DB.logistica || []).find(l => l.id == p.entrega_id);
+      const entrega = daEmpresa(req, DB.logistica || []).find(l => l.id == p.entrega_id);
       if (entrega) entrega.status = 'CANCELADO';
     }
     p.status = 'CANCELADO';
@@ -3304,7 +3348,7 @@ app.post('/api/site/pedido/status', async (req, res) => {
     p.status = 'EM_ENTREGA';
     registrarPassoPedidoSite(p, 'EM_ENTREGA', 'Saiu para entrega');
     if (p.entrega_id) {
-      const entrega = (DB.logistica || []).find(l => l.id == p.entrega_id);
+      const entrega = daEmpresa(req, DB.logistica || []).find(l => l.id == p.entrega_id);
       if (entrega) entrega.status = 'EM_TRANSITO';
     }
   }
@@ -3316,7 +3360,7 @@ app.post('/api/site/pedido/status', async (req, res) => {
 // Site -> Financeiro -> PDV -> Entrega -> comprovante -> PDV confirma o pagamento.
 // Lista do pipeline (Financeiro, caixa e logística): módulo 'pedidos-site'.
 app.get('/api/site/pedido/lista', async (req, res) => {
-  let lista = [...(DB.site_pedidos || DB.pedidos_site || [])].sort((a, b) => String(b.created_at || b.data || '').localeCompare(String(a.created_at || a.data || '')));
+  let lista = [...(DB.site_pedidos || daEmpresa(req, DB.pedidos_site || []))].sort((a, b) => String(b.created_at || b.data || '').localeCompare(String(a.created_at || a.data || '')));
   if (req.query.status) lista = lista.filter(p => String(p.status || '') === String(req.query.status));
   if (req.query.tipo_entrega) lista = lista.filter(p => String(p.tipo_entrega || '') === String(req.query.tipo_entrega));
   if (req.usuario) {
@@ -3332,7 +3376,7 @@ app.get('/api/site/pedido/consultar', (req, res) => {
   const numero = String(req.query.numero || '').trim().toUpperCase();
   const telefoneDigitos = String(req.query.telefone || '').replace(/\D/g, '');
   if (!numero || telefoneDigitos.length < 10) return res.status(400).json({ sucesso: false, erro: 'Informe o número do pedido e o telefone.' });
-  const pedido = (DB.site_pedidos || DB.pedidos_site || []).find(p => String(p.numero || p.codigo || '').trim().toUpperCase() === numero);
+  const pedido = (DB.site_pedidos || daEmpresa(req, DB.pedidos_site || [])).find(p => String(p.numero || p.codigo || '').trim().toUpperCase() === numero);
   const naoEncontrado = { sucesso: false, erro: 'Pedido não encontrado — confira o número e o telefone.' };
   if (!pedido) return res.status(404).json(naoEncontrado);
   if (String(pedido.telefone || '').replace(/\D/g, '') !== telefoneDigitos) return res.status(404).json(naoEncontrado);
@@ -3348,7 +3392,7 @@ app.get('/api/site/pedido/consultar', (req, res) => {
 
 // Financeiro encaminha o pedido do site ao PDV para receber.
 app.post('/api/site/pedido/encaminhar-pdv', verificarEstado, (req, res) => {
-  const pedido = (DB.site_pedidos || DB.pedidos_site || []).find(p => String(p.id) === String(req.body.pedido_id));
+  const pedido = (DB.site_pedidos || daEmpresa(req, DB.pedidos_site || [])).find(p => String(p.id) === String(req.body.pedido_id));
   if (!pedido) return res.status(404).json({ sucesso: false, erro: 'Pedido não encontrado.' });
   if (String(pedido.status || '') !== 'SOLICITADO') return res.status(409).json({ sucesso: false, erro: 'Pedido no status ' + rotuloStatusPedidoSite(pedido.status) + ' — só o pedido solicitado vai para o PDV.' });
   if (pedido.unidade_id && !podeOperarUnidade(req.usuario, pedido.unidade_id)) return res.status(403).json({ sucesso: false, erro: 'Pedido de outra unidade.' });
@@ -3366,13 +3410,13 @@ app.post('/api/site/pedido/encaminhar-pdv', verificarEstado, (req, res) => {
 
 // Setor de entrega: saiu para entrega.
 app.post('/api/site/pedido/entrega/sair', verificarEstado, (req, res) => {
-  const pedido = (DB.site_pedidos || DB.pedidos_site || []).find(p => String(p.id) === String(req.body.pedido_id));
+  const pedido = (DB.site_pedidos || daEmpresa(req, DB.pedidos_site || [])).find(p => String(p.id) === String(req.body.pedido_id));
   if (!pedido) return res.status(404).json({ sucesso: false, erro: 'Pedido não encontrado.' });
   if (String(pedido.tipo_entrega || '') === 'retirada') return res.status(409).json({ sucesso: false, erro: 'Retirada não sai para entrega — confirme a retirada no balcão.' });
   if (String(pedido.status || '') !== 'AGUARDANDO_ENTREGA') return res.status(409).json({ sucesso: false, erro: 'Pedido no status ' + rotuloStatusPedidoSite(pedido.status) + ' — só sai para entrega depois de liberado pelo caixa.' });
   pedido.status = 'EM_ENTREGA';
   registrarPassoPedidoSite(pedido, 'EM_ENTREGA', 'Saiu para entrega');
-  const entrega = (DB.logistica || []).find(l => l.id == pedido.entrega_id);
+  const entrega = daEmpresa(req, DB.logistica || []).find(l => l.id == pedido.entrega_id);
   if (entrega) entrega.status = 'EM_TRANSITO';
   saveDB();
   res.json({ sucesso: true, numero: pedido.numero, status: 'EM_ENTREGA', mensagem: 'Pedido ' + (pedido.numero || ('#' + pedido.id)) + ' saiu para entrega.' });
@@ -3381,7 +3425,7 @@ app.post('/api/site/pedido/entrega/sair', verificarEstado, (req, res) => {
 // Entrega concluída (ou retirada no balcão): baixa o estoque e registra
 // o comprovante de entrega — enviado pelo sistema ou físico.
 app.post('/api/site/pedido/entrega/entregue', verificarEstado, (req, res) => {
-  const pedido = (DB.site_pedidos || DB.pedidos_site || []).find(p => String(p.id) === String(req.body.pedido_id));
+  const pedido = (DB.site_pedidos || daEmpresa(req, DB.pedidos_site || [])).find(p => String(p.id) === String(req.body.pedido_id));
   if (!pedido) return res.status(404).json({ sucesso: false, erro: 'Pedido não encontrado.' });
   const ehRetirada = String(pedido.tipo_entrega || '') === 'retirada';
   const esperado = ehRetirada ? 'AGUARDANDO_ENTREGA' : 'EM_ENTREGA';
@@ -3397,7 +3441,7 @@ app.post('/api/site/pedido/entrega/entregue', verificarEstado, (req, res) => {
 app.post('/api/site/pedido/confirmar-pagamento', verificarEstado, async (req, res) => {
   const caixaAuth = await autenticarCaixa(req);
   if (!caixaAuth) return res.status(401).json({ sucesso: false, erro: 'Matrícula ou senha do caixa inválida — só o caixa de plantão confirma o pagamento.' });
-  const pedido = (DB.site_pedidos || DB.pedidos_site || []).find(p => String(p.id) === String(req.body.pedido_id));
+  const pedido = (DB.site_pedidos || daEmpresa(req, DB.pedidos_site || [])).find(p => String(p.id) === String(req.body.pedido_id));
   if (!pedido) return res.status(404).json({ sucesso: false, erro: 'Pedido não encontrado.' });
   if (!['ENTREGUE', 'RETIRADO'].includes(String(pedido.status || ''))) return res.status(409).json({ sucesso: false, erro: 'Pedido no status ' + rotuloStatusPedidoSite(pedido.status) + ' — o pagamento só é confirmado depois da entrega/retirada com comprovante.' });
   if (!pedido.comprovante_tipo) return res.status(409).json({ sucesso: false, erro: 'Sem comprovante de entrega registrado — o pagamento só é confirmado quando o comprovante chega ao PDV.' });
@@ -3410,41 +3454,42 @@ app.post('/api/site/pedido/confirmar-pagamento', verificarEstado, async (req, re
 });
 
 // ===== EVENTOS =====
-app.get('/api/eventos', (req, res) => res.json({ eventos: DB.eventos || [] }));
-app.post('/api/eventos/salvar', (req, res) => { DB.eventos.push({ id: nextId('eventos'), ...req.body, status: 'orcamento', created_at: agora() }); saveDB(); res.json({ sucesso: true }); });
+app.get('/api/eventos', (req, res) => res.json({ eventos: daEmpresa(req, DB.eventos || []) }));
+app.post('/api/eventos/salvar', (req, res) => { DB.eventos.push(carimbarEmpresa(req, { id: nextId('eventos'), ...req.body, status: 'orcamento', created_at: agora() })); saveDB(); res.json({ sucesso: true }); });
 
 // ===== ESTOQUE / WMS =====
 app.get('/api/wms/estoque', (req, res) => {
   // Visão total + por unidade, já filtrada: a filial só recebe a própria unidade.
-  const linhas = filtrarEstoquePorUsuario(DB.estoque || [], req.usuario).map(e => ({ ...e, unidade_nome: ((DB.unidades || []).find(u => u.id === e.unidade_id) || {}).nome, valor_total: Number(e.qty || 0) * Number(e.valor_unitario || 0) }));
+  const linhas = filtrarEstoquePorUsuario(daEmpresa(req, DB.estoque || []), req.usuario).map(e => ({ ...e, unidade_nome: (daEmpresa(req, DB.unidades || []).find(u => u.id === e.unidade_id) || {}).nome, valor_total: Number(e.qty || 0) * Number(e.valor_unitario || 0) }));
   const resumo = resumoEstoque(linhas);
   res.json({ estoque: linhas, total: resumo.total, por_unidade: resumo.por_unidade, unidades: unidadesVisiveisEstoque(req.usuario).map(u => ({ id: u.id, nome: u.nome, tipo: u.tipo })) });
 });
 app.post('/api/wms/entrada', (req, res) => {
   const unidadeId = unidadeEstoqueEfetiva(req);
-  let est = (DB.estoque || []).find(e => e.sku === req.body.sku && e.unidade_id == unidadeId);
-  if (!est) { est = { id: nextId('estoque'), ...req.body, unidade_id: unidadeId, qty: 0 }; DB.estoque.push(est); }
+  let est = daEmpresa(req, DB.estoque || []).find(e => e.sku === req.body.sku && e.unidade_id == unidadeId);
+  if (!est) { est = { id: nextId('estoque'), ...req.body, unidade_id: unidadeId, qty: 0 }; DB.estoque.push(carimbarEmpresa(req, est)); }
   est.qty = Number(est.qty) + Number(req.body.qty);
   est.valor_unitario = req.body.valor_unitario || est.valor_unitario;
-  DB.mov_estoque.push({ id: nextId('mov_estoque'), tipo: 'ENTRADA', ...req.body, unidade_id: unidadeId, created_at: agora() });
+  DB.mov_estoque.push(carimbarEmpresa(req, { id: nextId('mov_estoque'), tipo: 'ENTRADA', ...req.body, unidade_id: unidadeId, created_at: agora() }));
   saveDB();
   res.json({ sucesso: true });
 });
 app.post('/api/wms/saida', (req, res) => {
   const unidadeId = unidadeEstoqueEfetiva(req);
-  const est = (DB.estoque || []).find(e => e.sku === req.body.sku && e.unidade_id == unidadeId);
+  const est = daEmpresa(req, DB.estoque || []).find(e => e.sku === req.body.sku && e.unidade_id == unidadeId);
   if (est) est.qty = Math.max(0, Number(est.qty) - Number(req.body.qty));
-  DB.mov_estoque.push({ id: nextId('mov_estoque'), tipo: 'SAIDA', ...req.body, unidade_id: unidadeId, created_at: agora() });
+  DB.mov_estoque.push(carimbarEmpresa(req, { id: nextId('mov_estoque'), tipo: 'SAIDA', ...req.body, unidade_id: unidadeId, created_at: agora() }));
   saveDB();
   res.json({ sucesso: true });
 });
-app.get('/api/wms/movimentos', (req, res) => res.json({ movimentos: filtrarEstoquePorUsuario(DB.mov_estoque || [], req.usuario).map(m => ({ ...m, unidade_nome: ((DB.unidades || []).find(u => u.id === m.unidade_id) || {}).nome })).slice(-100).reverse() }));
+app.get('/api/wms/movimentos', (req, res) => res.json({ movimentos: filtrarEstoquePorUsuario(DB.mov_estoque || [], req.usuario).map(m => ({ ...m, unidade_nome: (daEmpresa(req, DB.unidades || []).find(u => u.id === m.unidade_id) || {}).nome })).slice(-100).reverse() }));
 
 // ===== REMESSAS =====
-app.get('/api/remessas', (req, res) => res.json({ remessas: (DB.remessas || []).map(r => ({ ...r, origem_nome: ((DB.unidades || []).find(u => u.id === r.origem_unidade_id) || {}).nome, destino_nome: ((DB.unidades || []).find(u => u.id === r.destino_unidade_id) || {}).nome })) }));
+app.get('/api/remessas', (req, res) => res.json({ remessas: daEmpresa(req, DB.remessas || []).map(r => ({ ...r, origem_nome: (daEmpresa(req, DB.unidades || []).find(u => u.id === r.origem_unidade_id) || {}).nome, destino_nome: (daEmpresa(req, DB.unidades || []).find(u => u.id === r.destino_unidade_id) || {}).nome })) }));
 // ===== REMESSAS =====
 // Código sequencial por dia a partir do MAIOR sufixo já usado no dia
 // (não do tamanho da lista: excluir uma remessa não pode repetir código).
+// multinegócio: código sequencial continua global nesta fase (por empresa é fase posterior)
 function proximoCodigoRemessa(){
   const hojeNum = hoje().replace(/-/g, '');
   const prefixo = 'REM-' + hojeNum + '-';
@@ -3467,11 +3512,11 @@ function entrarEstoqueRemessa(itens, unidadeId, motivo){
   for (const it of (itens || [])){
     const n = normItem(it);
     if (!n.produto_id || !(n.qty > 0)) continue;
-    const produto = (DB.produtos || []).find(p => String(p.id) === String(n.produto_id)) || {};
-    let est = (DB.estoque || []).find(e => e && String(e.produto_id) === String(n.produto_id) && Number(e.unidade_id) === u);
+    const produto = daEmpresa(empresaDaUnidade(unidadeId), DB.produtos || []).find(p => String(p.id) === String(n.produto_id)) || {};
+    let est = daEmpresa(empresaDaUnidade(unidadeId), DB.estoque || []).find(e => e && String(e.produto_id) === String(n.produto_id) && Number(e.unidade_id) === u);
     if (!est){
       est = { id: nextId('estoque'), unidade_id: u, produto_id: n.produto_id, produto_nome: n.nome || produto.nome || '', sku: produto.sku || '', qty: 0, valor_unitario: Number(produto.preco_venda || produto.custo || 0) };
-      DB.estoque.push(est);
+      DB.estoque.push(carimbarEmpresa(empresaDaUnidade(unidadeId), est));
     }
     est.qty = Number(est.qty || 0) + n.qty;
     registrarMovimento('ENTRADA', est, n.qty, motivo);
@@ -3481,7 +3526,7 @@ app.post('/api/remessas/criar', (req, res) => {
   const b = req.body || {};
   const tipo = String(b.tipo || '').toLowerCase();
   if (!['produtos', 'malote', 'valores', 'misto'].includes(tipo)) return res.status(400).json({ sucesso: false, erro: 'Tipo da remessa inválido — escolha produtos, malote, valores ou misto.' });
-  const destino = (DB.unidades || []).find(u => String(u.id) === String(b.destino_unidade_id));
+  const destino = daEmpresa(req, DB.unidades || []).find(u => String(u.id) === String(b.destino_unidade_id));
   if (!destino) return res.status(400).json({ sucesso: false, erro: 'Destino inválido — escolha a filial.' });
   if (Number(destino.id) === 1) return res.status(400).json({ sucesso: false, erro: 'A remessa sai da matriz — o destino tem que ser uma filial.' });
   const valorMalote = Math.max(0, Number(b.valor_malote ?? b.valor ?? 0) || 0);
@@ -3490,7 +3535,7 @@ app.post('/api/remessas/criar', (req, res) => {
   if ((tipo === 'produtos' || tipo === 'misto') && !itens.length) return res.status(400).json({ sucesso: false, erro: 'Informe ao menos um item (produto e quantidade).' });
   for (const it of itens){
     if (!it.produto_id || !(it.quantidade > 0)) return res.status(400).json({ sucesso: false, erro: 'Item inválido — todo item precisa de produto e quantidade maior que zero.' });
-    if (!(DB.produtos || []).some(p => String(p.id) === String(it.produto_id))) return res.status(400).json({ sucesso: false, erro: 'Produto ' + it.produto_id + ' não encontrado no cadastro.' });
+    if (!daEmpresa(req, DB.produtos || []).some(p => String(p.id) === String(it.produto_id))) return res.status(400).json({ sucesso: false, erro: 'Produto ' + it.produto_id + ' não encontrado no cadastro.' });
   }
   const codigo = proximoCodigoRemessa();
   // A remessa sai do estoque da MATRIZ na hora do envio: se não houver
@@ -3501,13 +3546,13 @@ app.post('/api/remessas/criar', (req, res) => {
   }
   const u = req.usuario || {};
   const rem = { id: nextId('remessas'), codigo, origem_unidade_id: 1, destino_unidade_id: Number(destino.id), tipo, itens, valor: valorMalote, valor_malote: valorMalote, observacao: String(b.observacao || '').slice(0, 500), status: 'enviada', data_envio: agora(), responsavel_envio_id: u.matricula || u.id || '', responsavel_envio_nome: u.nome || '', estoque_baixado: itens.length > 0, estoque_recebido: false };
-  DB.remessas.push(rem);
+  DB.remessas.push(carimbarEmpresa(req, rem));
   saveDB();
   res.json({ sucesso: true, codigo });
 });
 app.post('/api/remessas/receber', (req, res) => {
   const codigo = String(req.body?.codigo || '').trim();
-  const rem = (DB.remessas || []).find(r => String(r.codigo) === codigo);
+  const rem = daEmpresa(req, DB.remessas || []).find(r => String(r.codigo) === codigo);
   if (!rem) return res.status(404).json({ sucesso: false, erro: 'Remessa ' + (codigo || '(sem código)') + ' não encontrada.' });
   if (String(rem.status) === 'recebida') return res.status(409).json({ sucesso: false, erro: 'Remessa ' + codigo + ' já foi recebida em ' + String(rem.data_recebimento || '').slice(0, 16).replace('T', ' ') + ' — o estoque já entrou na filial.' });
   const assinatura = String(req.body?.assinatura_recebedor || '').trim();
@@ -3524,8 +3569,8 @@ app.post('/api/remessas/receber', (req, res) => {
 });
 
 // ===== CONTAS =====
-app.get('/api/contas', (req, res) => res.json({ contas: DB.contas || [] }));
-app.post('/api/contabilidade/conta/criar', (req, res) => { DB.contas.push({ id: nextId('contas'), ...req.body, status: 'ABERTO' }); saveDB(); res.json({ sucesso: true }); });
+app.get('/api/contas', (req, res) => res.json({ contas: daEmpresa(req, DB.contas || []) }));
+app.post('/api/contabilidade/conta/criar', (req, res) => { DB.contas.push(carimbarEmpresa(req, { id: nextId('contas'), ...req.body, status: 'ABERTO' })); saveDB(); res.json({ sucesso: true }); });
 app.post('/api/contabilidade/conta/pagar', (req, res) => {
   // Pré-lançamento: a conta não baixa direto — vira um pedido para o
   // caixa escolhido (AGUARDANDO_CAIXA). O caixa recebe o boleto e
@@ -3533,7 +3578,7 @@ app.post('/api/contabilidade/conta/pagar', (req, res) => {
   // pagamento, a solicitação no Financeiro avança e o caixa é
   // debitado/creditado. Pix/cartão/transferência vão para a conta
   // bancária (não somam no saldo do caixa) e ficam para conciliar.
-  const c = (DB.contas || []).find(x => x.id == req.body.conta_id);
+  const c = daEmpresa(req, DB.contas || []).find(x => x.id == req.body.conta_id);
   if (!c) return res.status(404).json({ sucesso: false, erro: 'Conta não encontrada.' });
   if (['PAGO','RECEBIDO'].includes(String(c.status||'').toUpperCase())) return res.status(409).json({ sucesso: false, erro: 'Conta já baixada.' });
   const tipo = String(c.tipo || req.body.tipo || 'PAGAR').toUpperCase();
@@ -3541,7 +3586,7 @@ app.post('/api/contabilidade/conta/pagar', (req, res) => {
   if (c.unidade_id && !podeOperarUnidade(req.usuario, c.unidade_id)) return res.status(403).json({ sucesso: false, erro: 'Conta de outra unidade.' });
   const unidadeId = Number(req.body.unidade_id || c.unidade_id || (req.usuario && req.usuario.unidade_id) || 1);
   let caixa = null;
-  if (req.body.caixa_id) caixa = (DB.caixas||[]).find(x => String(x.id) === String(req.body.caixa_id) && x.status === 'aberto') || null;
+  if (req.body.caixa_id) caixa = daEmpresa(req, DB.caixas || []).find(x => String(x.id) === String(req.body.caixa_id) && x.status === 'aberto') || null;
   if (!caixa) caixa = caixaAbertoDaUnidade(unidadeId);
   if (!caixa) return res.status(409).json({ sucesso: false, erro: 'Nenhum caixa aberto na unidade — abra o caixa antes de enviar a conta.' });
   const meio = meioPagamentoDe(req.body.forma_pagamento || req.body.meio_pagamento || c.forma_pagamento || 'DINHEIRO');
@@ -3560,10 +3605,10 @@ app.get('/api/tesouraria/status', (req, res) => {
   // do dia, qualquer que fosse o usuário).
   const visiveisTes = unidadesVisiveisDoUsuario(req.usuario);
   const veUnidade = id => visiveisTes === null || visiveisTes.includes(Number(id));
-  const tes = (DB.tesouraria || []).find(t => t.data === hoje() && veUnidade(t.unidade_id || 1));
+  const tes = daEmpresa(req, DB.tesouraria || []).find(t => t.data === hoje() && veUnidade(t.unidade_id || 1));
   const aberta = tes && tes.status === 'aberta';
-  const caixasAbertos = (DB.caixas || []).filter(c => c.status === 'aberto' && veUnidade(c.unidade_id));
-  const movs = (DB.mov_caixa || []).filter(m => veUnidade(m.unidade_id)).slice(-20).reverse();
+  const caixasAbertos = daEmpresa(req, DB.caixas || []).filter(c => c.status === 'aberto' && veUnidade(c.unidade_id));
+  const movs = daEmpresa(req, DB.mov_caixa || []).filter(m => veUnidade(m.unidade_id)).slice(-20).reverse();
   res.json({ tesouraria_aberta: aberta, saldo_atual: tes ? tes.saldo_atual : 0, caixas_abertos: caixasAbertos, movimentos: movs });
 });
 app.post('/api/tesouraria/abrir', (req, res) => {
@@ -3574,15 +3619,15 @@ app.post('/api/tesouraria/abrir', (req, res) => {
   if (!podeOperarUnidade(req.usuario, unidadeId)) {
     return res.status(403).json({ sucesso: false, erro: 'Você só pode abrir a tesouraria da sua unidade.' });
   }
-  if ((DB.tesouraria || []).some(t => t.data === hoje() && t.status === 'aberta' && Number(t.unidade_id || 1) === unidadeId)) return res.json({ erro: 'Tesouraria já aberta hoje' });
-  DB.tesouraria.push({ id: nextId('tesouraria'), data: hoje(), status: 'aberta', saldo_inicial: 0, saldo_atual: 0, aberta_por: (req.usuario && req.usuario.id) || req.body.funcionario_id || 1, aberta_em: agora(), unidade_id: unidadeId });
+  if (daEmpresa(req, DB.tesouraria || []).some(t => t.data === hoje() && t.status === 'aberta' && Number(t.unidade_id || 1) === unidadeId)) return res.json({ erro: 'Tesouraria já aberta hoje' });
+  DB.tesouraria.push(carimbarEmpresa(req, { id: nextId('tesouraria'), data: hoje(), status: 'aberta', saldo_inicial: 0, saldo_atual: 0, aberta_por: (req.usuario && req.usuario.id) || req.body.funcionario_id || 1, aberta_em: agora(), unidade_id: unidadeId }));
   saveDB();
   res.json({ sucesso: true });
 });
 app.post('/api/tesouraria/fechar', (req, res) => {
-  const caixasAbertos = (DB.caixas || []).filter(c => c.status === 'aberto');
+  const caixasAbertos = daEmpresa(req, DB.caixas || []).filter(c => c.status === 'aberto');
   if (caixasAbertos.length) return res.json({ erro: 'Existem ' + caixasAbertos.length + ' caixa(s) aberto(s). Feche todos primeiro.' });
-  const tes = (DB.tesouraria || []).find(t => t.data === hoje());
+  const tes = daEmpresa(req, DB.tesouraria || []).find(t => t.data === hoje());
   if (!tes) return res.json({ erro: 'Nenhuma tesouraria aberta hoje.' });
   if (!DB.relatorios_diarios) return res.status(500).json({ sucesso: false, erro: 'Tabela relatorios_diarios não encontrada no Supabase — rode a migração sql/13-servidor-tabelas.sql.' });
   // Relatório diário: totais de entradas/saídas por origem e tipo,
@@ -3597,17 +3642,17 @@ app.post('/api/tesouraria/fechar', (req, res) => {
   for (const m of movsDia){ const o = String(m.origem||'caixa'); porOrigem[o] = porOrigem[o] || { creditos: 0, debitos: 0 }; if (m.natureza === 'CREDITO') porOrigem[o].creditos = arred2(porOrigem[o].creditos + Number(m.valor||0)); else porOrigem[o].debitos = arred2(porOrigem[o].debitos + Number(m.valor||0)); }
   const posicao = posicaoContabilDoDia(unidadeId, dataStr, movsDia);
   const lanc = gerarLancamentosFechamento(unidadeId, dataStr, movsDia);
-  const relatorioAnterior = (DB.relatorios_diarios || []).filter(r => r && Number(r.unidade_id||1) === unidadeId && String(r.data||'') < dataStr).sort((a,b) => String(b.data||'').localeCompare(String(a.data||'')))[0];
+  const relatorioAnterior = daEmpresa(req, DB.relatorios_diarios || []).filter(r => r && Number(r.unidade_id||1) === unidadeId && String(r.data||'') < dataStr).sort((a,b) => String(b.data||'').localeCompare(String(a.data||'')))[0];
   const saldoInicial = relatorioAnterior ? Number(relatorioAnterior.saldo_final||0) : 0;
   const saldoFinal = arred2(Number(tes.saldo_atual||0));
   const relatorio = {
     id: nextId('relatorios_diarios'), unidade_id: unidadeId, data: dataStr, tesouraria_id: tes.id,
-    totais: { entradas: apuracao.creditos, saidas: apuracao.debitos, saldo: apuracao.saldo, por_tipo: apuracao.porTipo, por_origem: porOrigem, fechamentos_caixa: arred2((DB.mov_caixa||[]).filter(m => m && String(m.tipo||'') === 'FECHAMENTO_CAIXA' && dataSP(m.created_at) === dataStr).reduce((s,m) => s + Number(m.valor||0), 0)) },
+    totais: { entradas: apuracao.creditos, saidas: apuracao.debitos, saldo: apuracao.saldo, por_tipo: apuracao.porTipo, por_origem: porOrigem, fechamentos_caixa: arred2(daEmpresa(req, DB.mov_caixa || []).filter(m => m && String(m.tipo||'') === 'FECHAMENTO_CAIXA' && dataSP(m.created_at) === dataStr).reduce((s,m) => s + Number(m.valor||0), 0)) },
     saldo_inicial: saldoInicial, saldo_final: saldoFinal,
     posicao_contabil: posicao,
     criado_em: agora()
   };
-  DB.relatorios_diarios.push(relatorio);
+  DB.relatorios_diarios.push(carimbarEmpresa(req, relatorio));
   // Marca os movimentos do dia como conciliados e a tesouraria como fechada.
   for (const m of movsDia) m.conciliado = true;
   tes.status = 'fechada'; tes.fechada_por = req.body.funcionario_id || 1; tes.fechada_em = agora();
@@ -3617,7 +3662,7 @@ app.post('/api/tesouraria/fechar', (req, res) => {
 });
 
 // ===== NOTAS FISCAIS =====
-app.get('/api/nf/lista', (req, res) => res.json({ notas: DB.notas_fiscais || [] }));
+app.get('/api/nf/lista', (req, res) => res.json({ notas: daEmpresa(req, DB.notas_fiscais || []) }));
 function calcularImposto(valorBruto, regime) {
   const aliquotas = { simples_nacional: 6, lucro_presumido: 12, lucro_real: 15 };
   const aliq = aliquotas[regime] || 6;
@@ -3665,15 +3710,15 @@ function montarXmlNfe(nf, emit, dest, itens){
 }
 app.post('/api/nf/emitir', (req, res) => {
   const { pedido_id, nf_id } = req.body || {};
-  const pedido = (DB.pedidos_site || []).find(p => p.id == pedido_id) || null;
-  const regime = (DB.unidades || [])[0]?.regime_tributario || 'simples_nacional';
-  const emit = dadosEmitente();
-  const fiscal = configFiscal();
+  const pedido = daEmpresa(req, DB.pedidos_site || []).find(p => p.id == pedido_id) || null;
+  const regime = daEmpresa(req, DB.unidades || [])[0]?.regime_tributario || 'simples_nacional';
+  const emit = dadosEmitente(empresaIdDe(req));
+  const fiscal = configFiscal(empresaIdDe(req));
   const valorBruto = Number((pedido && pedido.total) || 100);
   const imp = calcularImposto(valorBruto, regime);
   // Número sequencial a partir do MAIOR já usado (não do tamanho da lista).
-  const numeroSeq = (DB.notas_fiscais || []).reduce((m, n) => { const d = Number(String(n.numero || '').replace(/\D/g, '')); return Number.isFinite(d) && d > m ? d : m; }, 0) + 1;
-  let nf = nf_id ? (DB.notas_fiscais || []).find(n => String(n.id) === String(nf_id)) : null;
+  const numeroSeq = daEmpresa(req, DB.notas_fiscais || []).reduce((m, n) => { const d = Number(String(n.numero || '').replace(/\D/g, '')); return Number.isFinite(d) && d > m ? d : m; }, 0) + 1;
+  let nf = nf_id ? daEmpresa(req, DB.notas_fiscais || []).find(n => String(n.id) === String(nf_id)) : null;
   const numero = nf ? nf.numero : ('NF-' + String(numeroSeq).padStart(6, '0'));
   const faltando = [];
   if (!emit.cnpj) faltando.push('CNPJ da matriz');
@@ -3693,16 +3738,16 @@ app.post('/api/nf/emitir', (req, res) => {
   const dados = { numero, serie: String(fiscal.serie || 1), origem_tipo: pedido_id ? 'site' : 'venda', origem_id: pedido_id || nf_id || null, razao_social_destinatario: (pedido && pedido.cliente_nome) || 'Cliente', valor_bruto: valorBruto, regime_tributario: regime, ...imp, status, chave_acesso: chave, data_emissao: agora(), razao_social_emitente: emit.razao_social, cnpj_emitente: emit.cnpj, ie_emitente: emit.ie, endereco_emitente: emit.endereco, telefone_emitente: emit.telefone, email_emitente: emit.email, mensagem_transmissao: mensagem };
   dados.xml_nfe = montarXmlNfe(dados, emit, { nome: dados.razao_social_destinatario, endereco: (pedido && pedido.endereco) || '' }, (pedido && pedido.itens) || null);
   if (nf) Object.assign(nf, dados);
-  else { nf = { id: nextId('notas_fiscais'), ...dados }; DB.notas_fiscais.push(nf); }
+  else { nf = { id: nextId('notas_fiscais'), ...dados }; DB.notas_fiscais.push(carimbarEmpresa(req, nf)); }
   if (pedido_id && pedido) pedido.nf_emitida = true;
   saveDB();
   res.json({ sucesso: true, numero, mensagem, ...nf });
 });
-app.get('/api/nf/danfe/:id', (req, res) => { const nf = (DB.notas_fiscais || []).find(n => n.id == req.params.id); res.json({ danfe: nf || null }); });
+app.get('/api/nf/danfe/:id', (req, res) => { const nf = daEmpresa(req, DB.notas_fiscais || []).find(n => n.id == req.params.id); res.json({ danfe: nf || null }); });
 app.get('/api/nf/:id/xml', (req, res) => {
-  const nf = (DB.notas_fiscais || []).find(n => String(n.id) === String(req.params.id));
+  const nf = daEmpresa(req, DB.notas_fiscais || []).find(n => String(n.id) === String(req.params.id));
   if (!nf) return res.status(404).send('NF não encontrada.');
-  const xml = nf.xml_nfe || montarXmlNfe(nf, dadosEmitente(), { nome: nf.razao_social_destinatario || 'CONSUMIDOR FINAL' }, null);
+  const xml = nf.xml_nfe || montarXmlNfe(nf, dadosEmitente(empresaIdDe(req)), { nome: nf.razao_social_destinatario || 'CONSUMIDOR FINAL' }, null);
   res.type('application/xml').send(xml);
 });
 
@@ -3712,7 +3757,7 @@ app.get('/api/nf/:id/xml', (req, res) => {
 // o acesso gov.br configurados em Integrações fiscais.
 app.get('/api/esocial/eventos', (req, res) => {
   const { competencia, tipo, status } = req.query || {};
-  let lista = (DB.esocial_eventos || []).slice();
+  let lista = daEmpresa(req, DB.esocial_eventos || []).slice();
   if (competencia) lista = lista.filter(e => String(e.competencia) === String(competencia));
   if (tipo) lista = lista.filter(e => String(e.tipo) === String(tipo));
   if (status) lista = lista.filter(e => String(e.status) === String(status));
@@ -3729,29 +3774,30 @@ app.post('/api/esocial/eventos/gerar', (req, res) => {
   DB.esocial_eventos = DB.esocial_eventos || [];
   const criados = [];
   // S-1200 remuneração: uma por linha da folha da competência.
-  for (const row of (DB.folha_pagamento || []).filter(r => String(r.competencia) === competencia)){
-    const f = (DB.funcionarios || []).find(x => String(x.id) === String(row.funcionario_id));
+  for (const row of daEmpresa(req, DB.folha_pagamento || []).filter(r => String(r.competencia) === competencia)){
+    const f = daEmpresa(req, DB.funcionarios || []).find(x => String(x.id) === String(row.funcionario_id));
     if (!f) continue;
     if (DB.esocial_eventos.some(e => e.tipo === 'S-1200' && String(e.funcionario_id) === String(f.id) && String(e.competencia) === competencia)) continue;
     criados.push({ id: nextId('esocial_eventos'), tipo: 'S-1200', funcionario_id: String(f.id), funcionario_nome: f.nome || '', matricula: f.matricula || '', competencia, unidade_id: row.unidade_id || f.unidade_id || null, dados: { cpf: f.cpf || '', salario_base: row.salario_base, total_proventos: row.total_proventos, inss: row.inss, irrf: row.irrf, fgts: row.fgts, liquido_receber: row.liquido_receber }, status: 'rascunho', transmitido: false, transmitido_em: null, criado_em: agora() });
   }
   // S-2200 admissão: funcionários admitidos no mês da competência.
-  for (const f of (DB.funcionarios || []).filter(x => String(x.status || '').toUpperCase() !== 'INATIVO' && String(x.data_admissao || '').slice(0, 7) === competencia)){
+  for (const f of daEmpresa(req, DB.funcionarios || []).filter(x => String(x.status || '').toUpperCase() !== 'INATIVO' && String(x.data_admissao || '').slice(0, 7) === competencia)){
     if (DB.esocial_eventos.some(e => e.tipo === 'S-2200' && String(e.funcionario_id) === String(f.id) && String(e.competencia) === competencia)) continue;
-    const folha = (DB.folha_pagamento || []).find(r => String(r.funcionario_id) === String(f.id) && String(r.competencia) === competencia);
+    const folha = daEmpresa(req, DB.folha_pagamento || []).find(r => String(r.funcionario_id) === String(f.id) && String(r.competencia) === competencia);
     criados.push({ id: nextId('esocial_eventos'), tipo: 'S-2200', funcionario_id: String(f.id), funcionario_nome: f.nome || '', matricula: f.matricula || '', competencia, unidade_id: f.unidade_id || null, dados: { cpf: f.cpf || '', pis: f.pis || '', data_admissao: f.data_admissao || '', cargo: f.cargo || '', salario_base: folha ? folha.salario_base : (Number(f.salario ?? f.salario_base) || 0) }, status: 'rascunho', transmitido: false, transmitido_em: null, criado_em: agora() });
   }
+  criados.forEach(r => carimbarEmpresa(req, r));
   DB.esocial_eventos.push(...criados);
   saveDB();
   res.json({ sucesso: true, criados: criados.length, mensagem: criados.length ? (criados.length + ' evento(s) e-Social gerado(s) como rascunho — ainda não transmitidos.') : 'Nenhum evento novo: a folha desta competência não tem linhas novas nem admissões no mês.' });
 });
 
 // ===== AUTORIZAÇÕES =====
-app.get('/api/autorizacoes', (req, res) => res.json({ autorizacoes: (DB.autorizacoes || []).map(a => ({ ...a, solicitante_nome: ((DB.funcionarios || []).find(f => f.id === a.solicitante_id) || {}).nome })) }));
+app.get('/api/autorizacoes', (req, res) => res.json({ autorizacoes: daEmpresa(req, DB.autorizacoes || []).map(a => ({ ...a, solicitante_nome: (daEmpresa(req, DB.funcionarios || []).find(f => f.id === a.solicitante_id) || {}).nome })) }));
 app.post('/api/autorizacoes/decidir', (req, res) => {
   // Antes só mudava o status — a fila era morta e o dinheiro nunca
   // saía do caixa. Agora a aprovação EXECUTA o movimento.
-  const a = (DB.autorizacoes || []).find(x => x.id == req.body.autorizacao_id);
+  const a = daEmpresa(req, DB.autorizacoes || []).find(x => x.id == req.body.autorizacao_id);
   if (!a) return res.status(404).json({ sucesso: false, erro: 'Autorização não encontrada.' });
   const decisao = String(req.body.decisao || '').toLowerCase();
   a.status = decisao; a.autorizador_id = req.body.funcionario_id || 1; a.data_autorizacao = agora();
@@ -3759,7 +3805,7 @@ app.post('/api/autorizacoes/decidir', (req, res) => {
   if (decisao === 'aprovada') {
     const dados = a.dados_acao || {};
     if (['remessa','recolhimento','sangria'].includes(String(a.tipo_acao||'').toLowerCase())) {
-      const cx = (DB.caixas||[]).find(c => String(c.id) === String(dados.caixa_id)) || (DB.caixas||[]).find(c => c.status === 'aberto' && Number(c.unidade_id||1) === Number(dados.unidade_id||1));
+      const cx = daEmpresa(req, DB.caixas || []).find(c => String(c.id) === String(dados.caixa_id)) || daEmpresa(req, DB.caixas || []).find(c => c.status === 'aberto' && Number(c.unidade_id||1) === Number(dados.unidade_id||1));
       if (cx) {
         const valor = Number(dados.valor||0);
         registrarMovCaixa({ unidade_id: cx.unidade_id, caixa_id: cx.id, tipo: String(a.tipo_acao||'').toUpperCase(), valor, descricao: dados.descricao || a.tipo_acao, meio_pagamento: 'DINHEIRO', referencia: a.codigo || ('AUT-' + a.id), responsavel: String(a.autorizador_id||''), origem: 'caixa' });
@@ -3767,14 +3813,14 @@ app.post('/api/autorizacoes/decidir', (req, res) => {
         executado = true; detalhe = 'Movimento ' + String(a.tipo_acao||'').toUpperCase() + ' de R$ ' + valor.toFixed(2) + ' executado no caixa ' + (cx.nome || cx.id) + '.';
       }
     } else if (String(a.tipo_acao||'') === 'despesa_eventual') {
-      const p = (DB.pedidos_financeiro||[]).find(x => Number(x.id) === Number(dados.pedido_id||0));
+      const p = daEmpresa(req, DB.pedidos_financeiro || []).find(x => Number(x.id) === Number(dados.pedido_id||0));
       if (p) { p.despesa_autorizada = true; executado = true; detalhe = 'Despesa eventual ' + p.codigo + ' autorizada pelo administrador (ainda precisa da autenticação do caixa para pagar).'; }
     } else if (String(a.tipo_acao||'') === 'pagamento_fornecedor') {
-      const p = (DB.pedidos_financeiro||[]).find(x => Number(x.id) === Number(dados.pedido_id||0));
-      if (p) { p.status = 'LIBERADO'; p.autorizado_por = a.autorizador_id; p.autorizado_por_nome = (DB.funcionarios||[]).find(f => f.id === a.autorizador_id)?.nome || null; p.autorizado_em = agora(); executado = true; detalhe = 'Financeiro autorizou — pedido ' + p.codigo + ' liberado para o caixa finalizar o pagamento.'; }
+      const p = daEmpresa(req, DB.pedidos_financeiro || []).find(x => Number(x.id) === Number(dados.pedido_id||0));
+      if (p) { p.status = 'LIBERADO'; p.autorizado_por = a.autorizador_id; p.autorizado_por_nome = daEmpresa(req, DB.funcionarios || []).find(f => f.id === a.autorizador_id)?.nome || null; p.autorizado_em = agora(); executado = true; detalhe = 'Financeiro autorizou — pedido ' + p.codigo + ' liberado para o caixa finalizar o pagamento.'; }
     }
   } else if (decisao === 'negada' && String(a.tipo_acao||'') === 'pagamento_fornecedor') {
-    const p = (DB.pedidos_financeiro||[]).find(x => Number(x.id) === Number((a.dados_acao||{}).pedido_id||0));
+    const p = daEmpresa(req, DB.pedidos_financeiro || []).find(x => Number(x.id) === Number((a.dados_acao||{}).pedido_id||0));
     if (p) { p.status = 'CANCELADO'; detalhe = 'Pagamento ao fornecedor negado pelo Financeiro — pedido ' + p.codigo + ' cancelado.'; }
   }
   saveDB();
@@ -3784,21 +3830,21 @@ app.post('/api/autorizacoes/decidir', (req, res) => {
 // ===== RH: PONTO =====
 // Nome do funcionário pelo id (comparação numérica: o id pode vir como
 // texto do Supabase) com fallback para o nome gravado no registro.
-function nomeFuncionarioPorId(id, fallback) { const f = (DB.funcionarios || []).find(x => x && Number(x.id) === Number(id)); return (f && f.nome) || fallback || undefined; }
-app.get('/api/rh/ponto', (req, res) => res.json({ ponto: (DB.ponto || []).slice(-100).reverse().map(p => ({ ...p, funcionario_nome: nomeFuncionarioPorId(p.funcionario_id, p.funcionario_nome) })) }));
+function nomeFuncionarioPorId(id, fallback) { const f = daEmpresa(req, DB.funcionarios || []).find(x => x && Number(x.id) === Number(id)); return (f && f.nome) || fallback || undefined; }
+app.get('/api/rh/ponto', (req, res) => res.json({ ponto: daEmpresa(req, DB.ponto || []).slice(-100).reverse().map(p => ({ ...p, funcionario_nome: nomeFuncionarioPorId(p.funcionario_id, p.funcionario_nome) })) }));
 app.get('/api/rh/ponto/incompletos', (req, res) => {
-  const incompletos = (DB.ponto || []).filter(p => p.situacao === 'incompleto').map(p => ({ ...p, funcionario_nome: nomeFuncionarioPorId(p.funcionario_id, p.funcionario_nome), motivo: !p.entrada ? 'Sem entrada' : !p.saida ? 'Sem saída' : 'Dados parciais' }));
+  const incompletos = daEmpresa(req, DB.ponto || []).filter(p => p.situacao === 'incompleto').map(p => ({ ...p, funcionario_nome: nomeFuncionarioPorId(p.funcionario_id, p.funcionario_nome), motivo: !p.entrada ? 'Sem entrada' : !p.saida ? 'Sem saída' : 'Dados parciais' }));
   res.json({ incompletos });
 });
 app.post('/api/rh/ponto/registrar', (req, res) => {
   // Matrícula sem diferenciar maiúscula/minúscula nem espaços — o QR e o
   // formulário nem sempre trazem o valor exatamente como cadastrado.
   const matriculaBusca = String(req.body.funcionario_matricula || '').trim().toLowerCase();
-  const func = (DB.funcionarios || []).find(f => f && String(f.matricula || '').trim().toLowerCase() === matriculaBusca);
+  const func = daEmpresa(req, DB.funcionarios || []).find(f => f && String(f.matricula || '').trim().toLowerCase() === matriculaBusca);
   if (!func) return res.json({ erro: 'Funcionário não encontrado' });
   const data = req.body.data || hoje();
-  let reg = (DB.ponto || []).find(p => Number(p.funcionario_id) === Number(func.id) && p.data_registro === data);
-  if (!reg) { reg = { id: nextId('ponto'), funcionario_id: func.id, data_registro: data, created_at: agora() }; DB.ponto.push(reg); }
+  let reg = daEmpresa(req, DB.ponto || []).find(p => Number(p.funcionario_id) === Number(func.id) && p.data_registro === data);
+  if (!reg) { reg = { id: nextId('ponto'), funcionario_id: func.id, data_registro: data, created_at: agora() }; DB.ponto.push(carimbarEmpresa(req, reg)); }
   // Só sobrescreve os campos enviados com valor: o QR manda só a entrada
   // (1ª leitura) ou só a saída (2ª leitura) e não pode apagar a outra; o
   // formulário manual manda "" nos campos de intervalo não preenchidos e
@@ -3822,38 +3868,38 @@ app.post('/api/rh/ponto/registrar', (req, res) => {
   res.json({ sucesso: true, registro: reg });
 });
 app.post('/api/rh/ponto/acertar', (req, res) => {
-  const reg = (DB.ponto || []).find(p => p.id == req.body.registro_id);
+  const reg = daEmpresa(req, DB.ponto || []).find(p => p.id == req.body.registro_id);
   if (!reg) return res.json({ erro: 'Registro não encontrado' });
   DB.acertos = DB.acertos || [];
-  DB.acertos.push({ id: nextId('acertos'), registro_ponto_id: reg.id, solicitado_por: req.body.funcionario_id || 1, autorizado_por: req.body.funcionario_id || 1, campo_alterado: req.body.campo, valor_anterior: reg[req.body.campo], valor_novo: req.body.valor_novo, justificativa: req.body.justificativa, data_acordo: agora() });
+  DB.acertos.push(carimbarEmpresa(req, { id: nextId('acertos'), registro_ponto_id: reg.id, solicitado_por: req.body.funcionario_id || 1, autorizado_por: req.body.funcionario_id || 1, campo_alterado: req.body.campo, valor_anterior: reg[req.body.campo], valor_novo: req.body.valor_novo, justificativa: req.body.justificativa, data_acordo: agora() }));
   reg[req.body.campo] = req.body.valor_novo;
   reg.bloqueado = true; reg.alterado_por = req.body.funcionario_id || 1; reg.data_alteracao = agora();
   saveDB();
   res.json({ sucesso: true });
 });
 app.post('/api/rh/abono-gancho', (req, res) => {
-  const func = (DB.funcionarios || []).find(f => f.matricula === req.body.funcionario_matricula);
+  const func = daEmpresa(req, DB.funcionarios || []).find(f => f.matricula === req.body.funcionario_matricula);
   if (!func) return res.json({ erro: 'Funcionário não encontrado' });
   DB.abonos = DB.abonos || [];
-  DB.abonos.push({ id: nextId('abonos'), funcionario_id: func.id, tipo: req.body.tipo, quantidade_horas: req.body.quantidade_horas, justificativa: req.body.justificativa || '', autorizado_por: req.body.funcionario_id || 1, lancado_em: agora() });
+  DB.abonos.push(carimbarEmpresa(req, { id: nextId('abonos'), funcionario_id: func.id, tipo: req.body.tipo, quantidade_horas: req.body.quantidade_horas, justificativa: req.body.justificativa || '', autorizado_por: req.body.funcionario_id || 1, lancado_em: agora() }));
   saveDB();
   res.json({ sucesso: true });
 });
 
 // ===== RH: FÉRIAS / 13º =====
-app.get('/api/rh/ferias', (req, res) => res.json({ ferias: (DB.ferias || []).map(f => ({ ...f, funcionario_nome: ((DB.funcionarios || []).find(x => x.id === f.funcionario_id) || {}).nome })) }));
+app.get('/api/rh/ferias', (req, res) => res.json({ ferias: daEmpresa(req, DB.ferias || []).map(f => ({ ...f, funcionario_nome: (daEmpresa(req, DB.funcionarios || []).find(x => x.id === f.funcionario_id) || {}).nome })) }));
 app.post('/api/rh/ferias/registrar', (req, res) => {
-  const func = (DB.funcionarios || []).find(f => f.matricula === req.body.funcionario_matricula);
+  const func = daEmpresa(req, DB.funcionarios || []).find(f => f.matricula === req.body.funcionario_matricula);
   if (!func) return res.json({ erro: 'Funcionário não encontrado' });
   const valor = func.salario_base;
   const umTerco = valor / 3;
   const total = valor + umTerco;
-  DB.ferias.push({ id: nextId('ferias'), funcionario_id: func.id, ...req.body, valor_ferias: valor, um_terco_constitucional: umTerco, valor_total: total, status: 'aprovada', created_at: agora() });
+  DB.ferias.push(carimbarEmpresa(req, { id: nextId('ferias'), funcionario_id: func.id, ...req.body, valor_ferias: valor, um_terco_constitucional: umTerco, valor_total: total, status: 'aprovada', created_at: agora() }));
   saveDB();
   res.json({ sucesso: true, valor_total: total });
 });
 app.get('/api/rh/decimo-terceiro/:mat', (req, res) => {
-  const func = (DB.funcionarios || []).find(f => f.matricula === req.params.mat);
+  const func = daEmpresa(req, DB.funcionarios || []).find(f => f.matricula === req.params.mat);
   if (!func) return res.json({ erro: 'Funcionário não encontrado' });
   const meses = Math.min(12, Math.max(1, Math.floor((new Date() - new Date(func.data_admissao)) / (1000 * 60 * 60 * 24 * 30))));
   const valor = (func.salario_base / 12) * meses;
@@ -3861,9 +3907,9 @@ app.get('/api/rh/decimo-terceiro/:mat', (req, res) => {
 });
 
 // ===== RH: HOLERITES =====
-app.get('/api/rh/holerites', (req, res) => res.json({ holerites: (DB.holerites || []).map(h => ({ ...h, funcionario_nome: ((DB.funcionarios || []).find(f => f.id === h.funcionario_id) || {}).nome })) }));
+app.get('/api/rh/holerites', (req, res) => res.json({ holerites: daEmpresa(req, DB.holerites || []).map(h => ({ ...h, funcionario_nome: (daEmpresa(req, DB.funcionarios || []).find(f => f.id === h.funcionario_id) || {}).nome })) }));
 app.post('/api/rh/holerites/criar', (req, res) => {
-  const func = (DB.funcionarios || []).find(f => f.matricula === req.body.funcionario_matricula);
+  const func = daEmpresa(req, DB.funcionarios || []).find(f => f.matricula === req.body.funcionario_matricula);
   if (!func) return res.json({ erro: 'Funcionário não encontrado' });
   const base = Number(req.body.salario_base || func.salario_base);
   const extras = Number(req.body.valor_horas_extras || 0);
@@ -3871,14 +3917,14 @@ app.post('/api/rh/holerites/criar', (req, res) => {
   const descontos = Number(req.body.descontos_gancho || 0);
   const inss = base * 0.075; const irrf = Math.max(0, (base - inss) * 0.075); const fgts = base * 0.08;
   const liquido = base + extras + abonos - inss - irrf - descontos;
-  DB.holerites.push({ id: nextId('holerites'), funcionario_id: func.id, ...req.body, salario_base: base, inss, irrf, fgts, pis_cofins: base * 0.03, valor_liquido: Number(liquido.toFixed(2)), status: 'processada', data_geracao: agora() });
+  DB.holerites.push(carimbarEmpresa(req, { id: nextId('holerites'), funcionario_id: func.id, ...req.body, salario_base: base, inss, irrf, fgts, pis_cofins: base * 0.03, valor_liquido: Number(liquido.toFixed(2)), status: 'processada', data_geracao: agora() }));
   saveDB();
   res.json({ sucesso: true, valor_liquido: liquido });
 });
 
 // ===== RH: RESCISÃO =====
 app.post('/api/rh/rescisao/simular', (req, res) => {
-  const func = (DB.funcionarios || []).find(f => f.matricula === req.body.funcionario_matricula);
+  const func = daEmpresa(req, DB.funcionarios || []).find(f => f.matricula === req.body.funcionario_matricula);
   if (!func) return res.json({ erro: 'Funcionário não encontrado' });
   const diasServico = Math.ceil((new Date(req.body.data_desligamento) - new Date(func.data_admissao)) / 86400000);
   const meses = Math.min(12, Math.max(1, Math.floor(diasServico / 30)));
@@ -3891,73 +3937,74 @@ app.post('/api/rh/rescisao/simular', (req, res) => {
 });
 
 // ===== RH: DOCUMENTOS =====
-app.get('/api/rh/documentos', (req, res) => res.json({ documentos: (DB.documentos_rh || []).map(d => ({ ...d, funcionario_nome: ((DB.funcionarios || []).find(f => f.id === d.funcionario_id) || {}).nome })) }));
+app.get('/api/rh/documentos', (req, res) => res.json({ documentos: daEmpresa(req, DB.documentos_rh || []).map(d => ({ ...d, funcionario_nome: (daEmpresa(req, DB.funcionarios || []).find(f => f.id === d.funcionario_id) || {}).nome })) }));
 app.post('/api/rh/documentos/salvar', (req, res) => {
-  const func = (DB.funcionarios || []).find(f => f.matricula === req.body.funcionario_matricula);
-  DB.documentos_rh.push({ id: nextId('documentos_rh'), funcionario_id: func ? func.id : 1, ...req.body, data_cadastro: agora() });
+  const func = daEmpresa(req, DB.funcionarios || []).find(f => f.matricula === req.body.funcionario_matricula);
+  DB.documentos_rh.push(carimbarEmpresa(req, { id: nextId('documentos_rh'), funcionario_id: func ? func.id : 1, ...req.body, data_cadastro: agora() }));
   saveDB();
   res.json({ sucesso: true });
 });
 
 // ===== LOGÍSTICA / FROTA =====
-app.get('/api/logistica/movimentos', (req, res) => res.json({ movimentos: DB.logistica || [] }));
+app.get('/api/logistica/movimentos', (req, res) => res.json({ movimentos: daEmpresa(req, DB.logistica || []) }));
 app.post('/api/logistica/criar', (req, res) => {
   const produto_nome = String(req.body.produto_nome || '').trim();
   const destino = String(req.body.destino || '').trim();
   const motorista = String(req.body.motorista || '').trim();
   if (!produto_nome || !destino || !motorista) return res.json({ erro: 'Informe o pedido/produto, o destino e o entregador.' });
-  DB.logistica.push({ id: nextId('logistica'), ...req.body, produto_nome, destino, motorista, placa: String(req.body.placa || '').trim() || '-', qty: Number(req.body.qty || 1), status: 'EM_TRANSITO', created_at: agora() }); saveDB(); res.json({ sucesso: true }); });
+  DB.logistica.push(carimbarEmpresa(req, { id: nextId('logistica'), ...req.body, produto_nome, destino, motorista, placa: String(req.body.placa || '').trim() || '-', qty: Number(req.body.qty || 1), status: 'EM_TRANSITO', created_at: agora() })); saveDB(); res.json({ sucesso: true }); });
 app.post('/api/logistica/concluir', (req, res) => {
-  const l = (DB.logistica || []).find(x => x.id == req.body.logistica_id);
+  const l = daEmpresa(req, DB.logistica || []).find(x => x.id == req.body.logistica_id);
   if (!l) return res.status(404).json({ sucesso: false, erro: 'Entrega não encontrada.' });
   // Entrega de pedido do site: só conclui pelo pipeline (com comprovante,
   // baixa de estoque e pagamento no PDV) — concluir direto pularia tudo.
   if (String(l.tipo || '') === 'ENTREGA_SITE' && l.pedido_site_id) return res.status(409).json({ sucesso: false, erro: 'Entrega de pedido do site: use "Entregue + comprovante" na tela de Logística.' });
   l.status = 'CONCLUIDO'; saveDB(); res.json({ sucesso: true });
 });
-app.post('/api/logistica/excluir', (req, res) => { const i = (DB.logistica || []).findIndex(x => String(x.id) === String(req.body.logistica_id)); if (i < 0) return res.json({ erro: 'Entrega não encontrada' }); (DB.logistica || []).splice(i, 1); saveDB(); res.json({ sucesso: true }); });
+app.post('/api/logistica/excluir', (req, res) => { const i = (DB.logistica || []).findIndex(x => String(x.id) === String(req.body.logistica_id) && pertenceEmpresa(req, x)); if (i < 0) return res.json({ erro: 'Entrega não encontrada' }); (DB.logistica || []).splice(i, 1); saveDB(); res.json({ sucesso: true }); });
 app.post('/api/logistica/atribuir', (req, res) => {
-  const l = (DB.logistica || []).find(x => String(x.id) === String(req.body.logistica_id));
+  const l = daEmpresa(req, DB.logistica || []).find(x => String(x.id) === String(req.body.logistica_id));
   if (!l) return res.json({ erro: 'Entrega não encontrada' });
-  const f = (DB.frota || []).find(x => String(x.id) === String(req.body.frota_id));
+  const f = daEmpresa(req, DB.frota || []).find(x => String(x.id) === String(req.body.frota_id));
   if (!f) return res.json({ erro: 'Entregador não encontrado' });
-  l.motorista = f.entregador_nome || ((DB.funcionarios || []).find(x => Number(x.id) === Number(f.entregador_id)) || {}).nome || l.motorista;
+  l.motorista = f.entregador_nome || (daEmpresa(req, DB.funcionarios || []).find(x => Number(x.id) === Number(f.entregador_id)) || {}).nome || l.motorista;
   l.placa = f.veiculo_placa || f.placa || '-';
   l.entregador_id = f.entregador_id || null;
   if (l.status === 'AGUARDANDO_DESPACHO') l.status = 'EM_TRANSITO';
   saveDB(); res.json({ sucesso: true });
 });
-app.get('/api/frota', (req, res) => res.json({ frota: (DB.frota || []).map(f => ({ ...f, entregador_nome: ((DB.funcionarios || []).find(x => x.id === f.entregador_id) || {}).nome })) }));
-app.post('/api/frota/salvar', (req, res) => { DB.frota.push({ id: nextId('frota'), ...req.body, status: 'disponivel' }); saveDB(); res.json({ sucesso: true }); });
+app.get('/api/frota', (req, res) => res.json({ frota: daEmpresa(req, DB.frota || []).map(f => ({ ...f, entregador_nome: (daEmpresa(req, DB.funcionarios || []).find(x => x.id === f.entregador_id) || {}).nome })) }));
+app.post('/api/frota/salvar', (req, res) => { DB.frota.push(carimbarEmpresa(req, { id: nextId('frota'), ...req.body, status: 'disponivel' })); saveDB(); res.json({ sucesso: true }); });
 
 // ===== CHECKLISTS =====
-app.get('/api/checklists/concluidos', (req, res) => res.json({ checklists: (DB.checklists_exec || []).slice(-50).reverse() }));
+app.get('/api/checklists/concluidos', (req, res) => res.json({ checklists: daEmpresa(req, DB.checklists_exec || []).slice(-50).reverse() }));
 app.get('/api/checklists/executar/:tipo', (req, res) => res.json({ tipo: req.params.tipo, mensagem: 'Checklist aberto para execução' }));
 app.get('/api/checklists/imprimir/:id', (req, res) => res.json({ checklist_id: req.params.id, mensagem: 'Impressão gerada' }));
 app.get('/api/checklists/imprimir/evento/:id', (req, res) => res.json({ evento_id: req.params.id, mensagem: 'Checklist do evento gerado' }));
 
 // ===== BOT WHATSAPP / CELULAR =====
-app.get('/api/bot/config', (req, res) => res.json({ config_geral: DB.bot_config || [], regras: DB.bot_regras || [] }));
+app.get('/api/bot/config', (req, res) => res.json({ config_geral: daEmpresa(req, DB.bot_config || []), regras: daEmpresa(req, DB.bot_regras || []) }));
 app.post('/api/bot/config', (req, res) => {
   ['nome_bot', 'saudacao', 'horario_atendimento', 'endereco'].forEach(k => {
     if (req.body[k] !== undefined) {
-      let cfg = (DB.bot_config || []).find(c => c.nome === k);
-      if (!cfg) { cfg = { nome: k, valor: '' }; DB.bot_config.push(cfg); }
+      let cfg = daEmpresa(req, DB.bot_config || []).find(c => c.nome === k);
+      if (!cfg) { cfg = { nome: k, valor: '' }; DB.bot_config.push(carimbarEmpresa(req, cfg)); }
       cfg.valor = req.body[k];
     }
   });
   saveDB();
   res.json({ sucesso: true });
 });
-app.post('/api/bot/regras', (req, res) => { DB.bot_regras.push({ id: nextId('bot_regras'), palavras_chave: req.body.palavras_chave, resposta: req.body.resposta }); saveDB(); res.json({ sucesso: true }); });
-app.post('/api/bot/regras/excluir', (req, res) => { DB.bot_regras = (DB.bot_regras || []).filter(r => r.id != req.body.id); saveDB(); res.json({ sucesso: true }); });
+app.post('/api/bot/regras', (req, res) => { DB.bot_regras.push(carimbarEmpresa(req, { id: nextId('bot_regras'), palavras_chave: req.body.palavras_chave, resposta: req.body.resposta })); saveDB(); res.json({ sucesso: true }); });
+app.post('/api/bot/regras/excluir', (req, res) => { DB.bot_regras = (DB.bot_regras || []).filter(r => r.id != req.body.id || !pertenceEmpresa(req, r)); saveDB(); res.json({ sucesso: true }); });
 // Endpoint principal do bot - usado pelo WhatsApp (webhook) e pelo site/celular
 // ===== BOT HUMANIZADO =====
 function semAcento(t) {
   return String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 }
 function nomeDoBot() {
-  return ((DB.bot_config || []).find(c => c.nome === 'nome_bot') || {}).valor || 'Assados Nobre';
+  // multinegócio: loja/bot por empresa é fase posterior (empresa padrão)
+  return (daEmpresa(EMPRESA_PADRAO, DB.bot_config || []).find(c => c.nome === 'nome_bot') || {}).valor || 'Assados Nobre';
 }
 function saudacaoHora() {
   const h = Number(partesSP().hour);
@@ -3969,7 +4016,8 @@ function precoBR(v) {
   return 'R$ ' + Number(v || 0).toFixed(2).replace('.', ',');
 }
 function produtosParaMostrar(limite) {
-  return (DB.produtos || [])
+  // multinegócio: loja/bot por empresa é fase posterior (empresa padrão)
+  return daEmpresa(EMPRESA_PADRAO, DB.produtos || [])
     .filter(p => p.status === 'ATIVO' && p.categoria !== 'Insumos' && Number(p.preco_venda || 0) > 0)
     .sort((a, b) => Number(b.preco_venda || 0) - Number(a.preco_venda || 0))
     .slice(0, limite || 5);
@@ -3987,7 +4035,7 @@ function humanizar(texto, extras) {
 }
 function responderBot(mensagem) {
   const msg = semAcento(mensagem);
-  const regra = (DB.bot_regras || []).find(r => String(r.palavras_chave || '').split('|').some(kw => kw.trim() && msg.includes(semAcento(kw.trim()))));
+  const regra = daEmpresa(EMPRESA_PADRAO, DB.bot_regras || []).find(r => String(r.palavras_chave || '').split('|').some(kw => kw.trim() && msg.includes(semAcento(kw.trim())))); // multinegócio: bot por empresa é fase posterior
   if (regra) return humanizar(regra.resposta, { pergunta: 'Posso te ajudar em mais alguma coisa? 😊' });
 
   const nome = nomeDoBot();
@@ -4004,7 +4052,7 @@ function responderBot(mensagem) {
       { sugestao: 'Dica de quem entende: o assado rende mais acompanhado de uma bebida gelada e de um pão de alho. 🍞', pergunta: 'Quer que eu monte um combo pra você ou prefere escolher item por item?' });
   }
   if (tem('preco', 'quanto', 'valor', 'custa', 'quanto e')) {
-    const nomeBuscado = (DB.produtos || []).find(p => msg.includes(semAcento(p.nome || '').split(' ')[0]) && Number(p.preco_venda || 0) > 0);
+    const nomeBuscado = daEmpresa(EMPRESA_PADRAO, DB.produtos || []).find(p => msg.includes(semAcento(p.nome || '').split(' ')[0]) && Number(p.preco_venda || 0) > 0); // multinegócio: bot por empresa é fase posterior
     if (nomeBuscado) {
       return humanizar('O *' + nomeBuscado.nome + '* está ' + precoBR(nomeBuscado.preco_venda) + '. 🍽️',
         { sugestao: 'Levando 2 unidades o valor fica mais em conta e rende a refeição da família.', pergunta: 'Quer que eu já reserve pra você?' });
@@ -4048,6 +4096,7 @@ function instanciaBot() {
 }
 function salvarInstancia(reg) {
   DB.bot_instancias = DB.bot_instancias || [];
+  carimbarEmpresa(Number(reg.empresa_id) || empresaDaUnidade(reg.unidade_id), reg);
   if (DB.bot_instancias.length) DB.bot_instancias[0] = reg; else DB.bot_instancias.push(reg);
   saveDB();
   return reg;
@@ -4107,7 +4156,7 @@ app.post('/api/bot/instancia/desconectar', (req, res) => {
 
 // ===== DICAS E SAIDAS GRAFICAS DO NEGOCIO =====
 app.get('/api/bot/dicas', (req, res) => {
-  const vendas = (DB.vendas || []).filter(v => String(v.status || '').toUpperCase() !== 'CANCELADA');
+  const vendas = daEmpresa(req, DB.vendas || []).filter(v => String(v.status || '').toUpperCase() !== 'CANCELADA');
   const hoje = new Date();
   const dias30 = new Date(Date.now() - 30 * 86400000).toISOString();
   const recentes = vendas.filter(v => String(v.data || v.created_at || '') >= dias30);
@@ -4119,8 +4168,8 @@ app.get('/api/bot/dicas', (req, res) => {
   const top = Object.entries(contagem).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([nome, qtd]) => ({ nome, qtd }));
   const total = recentes.reduce((s, v) => s + Number(v.total || 0), 0);
   const ticket = recentes.length ? total / recentes.length : 0;
-  const semVenda = (DB.produtos || []).filter(p => p.status === 'ATIVO' && Number(p.preco_venda || 0) > 0 && !contagem[p.nome]);
-  const estoqueBaixo = filtrarEstoquePorUsuario(DB.estoque || [], req.usuario).filter(e => Number(e.qty || 0) <= 5).slice(0, 5);
+  const semVenda = daEmpresa(req, DB.produtos || []).filter(p => p.status === 'ATIVO' && Number(p.preco_venda || 0) > 0 && !contagem[p.nome]);
+  const estoqueBaixo = filtrarEstoquePorUsuario(daEmpresa(req, DB.estoque || []), req.usuario).filter(e => Number(e.qty || 0) <= 5).slice(0, 5);
   const dicas = [];
   if (top.length) dicas.push({ titulo: 'Seu campeao de vendas', valor: top[0].nome, detalhe: top[0].qtd + ' unidades em 30 dias', sugestao: 'Coloque o ' + top[0].nome + ' em destaque no topo do cardapio e crie um combo com bebida: tende a puxar o ticket medio.' });
   if (ticket > 0) dicas.push({ titulo: 'Ticket medio', valor: precoBR(ticket), detalhe: recentes.length + ' vendas em 30 dias', sugestao: ticket < 40 ? 'Ticket baixo: ofereca um adicional de R$ 5 a R$ 8 no fechamento ("quer acrescentar uma bebida gelada?").' : 'Ticket saudavel: mantenha o combo sugerido e ofereca encomenda para o fim de semana.' });
@@ -4164,12 +4213,12 @@ app.post('/api/bot/webhook', async (req, res) => {
     });
     const resposta = responderBot(entrada.mensagem);
     DB.bot_log = DB.bot_log || [];
-    DB.bot_log.push({
+    DB.bot_log.push(carimbarEmpresa(EMPRESA_PADRAO, {
       id: nextId('bot_log'), remetente: entrada.contato, mensagem: entrada.mensagem, resposta,
       categoria: resultado.registro ? resultado.registro.categoria : 'outro',
       registro_id: resultado.registro ? resultado.registro.id : null,
       provedor: entrada.provedor, enviado: false, data: agora()
-    });
+    })); // multinegócio: loja/bot por empresa é fase posterior
     saveDB();
     return res.json({
       sucesso: true,
@@ -4190,7 +4239,7 @@ app.post('/api/bot/webhook', async (req, res) => {
     return res.status(500).json({ sucesso: false, erro: 'Falha ao registrar o atendimento.' });
   }
 });
-app.get('/api/bot/log', (req, res) => res.json({ log: (DB.bot_log || []).slice(-50).reverse() }));
+app.get('/api/bot/log', (req, res) => res.json({ log: daEmpresa(req, DB.bot_log || []).slice(-50).reverse() }));
 
 // Status do bot/WhatsApp (usado pelo dashboard). O envio permanece desativado por escopo.
 app.get('/api/bot/status', (req, res) => {
@@ -4221,7 +4270,7 @@ app.post('/api/bot/chat', async (req, res, next) => {
       mensagem: req.body?.mensagem || req.body?.message || '',
       ctx: {
         nomeLoja: cfg.nomeLoja, taxaEntrega: cfg.taxaEntrega,
-        produtos: (DB.produtos || []).filter(p => p.categoria !== 'Insumos' && p.status === 'ATIVO' && Number(p.preco_venda || 0) > 0),
+        produtos: daEmpresa(req, DB.produtos || []).filter(p => p.categoria !== 'Insumos' && p.status === 'ATIVO' && Number(p.preco_venda || 0) > 0),
         criarPedido: criarPedidoSite
       }
     });
@@ -4253,7 +4302,7 @@ app.post('/api/bot/chat', async (req, res, next) => {
     }
   } catch (e) { console.error('Erro ao registrar chat do painel no atendimento:', e.message); }
   DB.bot_log = DB.bot_log || [];
-  DB.bot_log.push({ id: nextId('bot_log'), remetente: numero, mensagem: msg, resposta, origem: 'painel', enviado: false, data: agora() });
+  DB.bot_log.push(carimbarEmpresa(EMPRESA_PADRAO, { id: nextId('bot_log'), remetente: numero, mensagem: msg, resposta, origem: 'painel', enviado: false, data: agora() })); // multinegócio: loja/bot por empresa é fase posterior
   saveDB();
   res.json({
     resposta,
@@ -4276,22 +4325,22 @@ app.use('/api/atendimento', atendimento.criarRouterAtendimento({
 }));
 
 // ===== IA VENDAS =====
-app.get('/api/ia-vendas/metricas', (req, res) => res.json({ total_pedidos: (DB.ia_pedidos || []).length, receita_ia: (DB.ia_pedidos || []).reduce((s, p) => s + Number(p.total || 0), 0), clientes_site: new Set((DB.ia_pedidos || []).map(p => p.cliente_nome)).size }));
-app.get('/api/ia-vendas/produtos-recomendados', (req, res) => res.json({ recomendados: (DB.produtos || []).filter(p => p.categoria !== 'Insumos').slice(0, 5) }));
+app.get('/api/ia-vendas/metricas', (req, res) => res.json({ total_pedidos: daEmpresa(req, DB.ia_pedidos || []).length, receita_ia: daEmpresa(req, DB.ia_pedidos || []).reduce((s, p) => s + Number(p.total || 0), 0), clientes_site: new Set(daEmpresa(req, DB.ia_pedidos || []).map(p => p.cliente_nome)).size }));
+app.get('/api/ia-vendas/produtos-recomendados', (req, res) => res.json({ recomendados: daEmpresa(req, DB.produtos || []).filter(p => p.categoria !== 'Insumos').slice(0, 5) }));
 app.post('/api/ia-vendas/chat', (req, res) => {
   const msg = (req.body.mensagem || '').toLowerCase();
   let resposta = responderBot(msg);
   let produtos = [];
   if (msg.includes('combo') || msg.includes('promo') || msg.includes('recomenda')) {
-    produtos = (DB.produtos || []).filter(p => ['Pães', 'Bolos', 'Assados', 'Salgados'].includes(p.categoria)).slice(0, 3);
+    produtos = daEmpresa(req, DB.produtos || []).filter(p => ['Pães', 'Bolos', 'Assados', 'Salgados'].includes(p.categoria)).slice(0, 3);
     resposta = 'Montei um combo especial para você: ' + produtos.map(p => p.nome + ' (' + fmt(p.preco_venda) + ')').join(', ') + '. Posso adicionar ao pedido?';
   }
   res.json({ resposta, produtos });
 });
 app.post('/api/ia-vendas/salvar-pedido', (req, res) => {
   const pedido = { id: nextId('ia_pedidos'), ...req.body, status: 'CONFIRMADO', data: agora() };
-  DB.ia_pedidos.push(pedido);
-  DB.pedidos_site.push({ id: nextId('pedidos_site'), ...req.body, origem: 'site_ia', status: 'CONFIRMADO', nf_emitida: false, data: agora() });
+  DB.ia_pedidos.push(carimbarEmpresa(req, pedido));
+  DB.pedidos_site.push(carimbarEmpresa(req, { id: nextId('pedidos_site'), ...req.body, origem: 'site_ia', status: 'CONFIRMADO', nf_emitida: false, data: agora() }));
   saveDB();
   res.json({ sucesso: true, pedido_id: pedido.id });
 });
@@ -4299,12 +4348,12 @@ app.post('/api/ia-vendas/salvar-pedido', (req, res) => {
 // ===== GERENTE =====
 app.get('/api/gerente/status-modulos', (req, res) => {
   const modulos = [
-    { modulo: 'Vendas Hoje', valor: fmt((DB.vendas || []).filter(v => dataSP(v.data) === hoje()).reduce((s, v) => s + Number(v.total || 0), 0)), status: 'ok' },
-    { modulo: 'Caixa', valor: (DB.caixas || []).some(c => c.status === 'aberto') ? 'Aberto' : 'Fechado', status: (DB.caixas || []).some(c => c.status === 'aberto') ? 'ok' : 'atencao' },
-    { modulo: 'Tesouraria', valor: (DB.tesouraria || []).some(t => t.status === 'aberta' && t.data === hoje()) ? 'Aberta' : 'Fechada', status: (DB.tesouraria || []).some(t => t.status === 'aberta' && t.data === hoje()) ? 'ok' : 'atencao' },
-    { modulo: 'Estoque Baixo', valor: (DB.estoque || []).filter(e => Number(e.qty || 0) < 20).length + ' itens', status: (DB.estoque || []).filter(e => Number(e.qty || 0) < 20).length ? 'critico' : 'ok' },
-    { modulo: 'Remessas em Trânsito', valor: (DB.remessas || []).filter(r => r.status !== 'recebida').length, status: (DB.remessas || []).filter(r => r.status !== 'recebida').length ? 'atencao' : 'ok' },
-    { modulo: 'Ponto Incompleto', valor: (DB.ponto || []).filter(p => p.situacao === 'incompleto').length, status: (DB.ponto || []).filter(p => p.situacao === 'incompleto').length ? 'atencao' : 'ok' }
+    { modulo: 'Vendas Hoje', valor: fmt(daEmpresa(req, DB.vendas || []).filter(v => dataSP(v.data) === hoje()).reduce((s, v) => s + Number(v.total || 0), 0)), status: 'ok' },
+    { modulo: 'Caixa', valor: daEmpresa(req, DB.caixas || []).some(c => c.status === 'aberto') ? 'Aberto' : 'Fechado', status: daEmpresa(req, DB.caixas || []).some(c => c.status === 'aberto') ? 'ok' : 'atencao' },
+    { modulo: 'Tesouraria', valor: daEmpresa(req, DB.tesouraria || []).some(t => t.status === 'aberta' && t.data === hoje()) ? 'Aberta' : 'Fechada', status: daEmpresa(req, DB.tesouraria || []).some(t => t.status === 'aberta' && t.data === hoje()) ? 'ok' : 'atencao' },
+    { modulo: 'Estoque Baixo', valor: daEmpresa(req, DB.estoque || []).filter(e => Number(e.qty || 0) < 20).length + ' itens', status: daEmpresa(req, DB.estoque || []).filter(e => Number(e.qty || 0) < 20).length ? 'critico' : 'ok' },
+    { modulo: 'Remessas em Trânsito', valor: daEmpresa(req, DB.remessas || []).filter(r => r.status !== 'recebida').length, status: daEmpresa(req, DB.remessas || []).filter(r => r.status !== 'recebida').length ? 'atencao' : 'ok' },
+    { modulo: 'Ponto Incompleto', valor: daEmpresa(req, DB.ponto || []).filter(p => p.situacao === 'incompleto').length, status: daEmpresa(req, DB.ponto || []).filter(p => p.situacao === 'incompleto').length ? 'atencao' : 'ok' }
   ];
   res.json({ modulos });
 });
@@ -4312,7 +4361,7 @@ app.get('/api/gerente/relatorio-vendas', (req, res) => {
   const vendas = [];
   for (let i = 6; i >= 0; i--) {
     const ds = deslocarDataSP(hoje(), -i);
-    const doDia = (DB.vendas || []).filter(v => dataSP(v.data) === ds);
+    const doDia = daEmpresa(req, DB.vendas || []).filter(v => dataSP(v.data) === ds);
     vendas.push({ dia: ds, origem: 'loja', valor: doDia.filter(v => v.origem !== 'site').reduce((s, v) => s + Number(v.total || 0), 0) });
     vendas.push({ dia: ds, origem: 'site', valor: doDia.filter(v => v.origem === 'site' || v.origem === 'ifood').reduce((s, v) => s + Number(v.total || 0), 0) });
   }
@@ -4333,7 +4382,7 @@ function produtoPublico(p) {
     descricao: p.descricao || '', imagem: p.imagem || p.foto || ''
   };
 }
-app.get('/api/site/produtos', (req, res) => res.json({ produtos: (DB.produtos || []).filter(p => p.categoria !== 'Insumos' && p.status === 'ATIVO' && Number(p.preco_venda || 0) > 0 && !ehProdutoTeste(p)).map(produtoPublico) }));
+app.get('/api/site/produtos', (req, res) => res.json({ produtos: daEmpresa(req, DB.produtos || []).filter(p => p.categoria !== 'Insumos' && p.status === 'ATIVO' && Number(p.preco_venda || 0) > 0 && !ehProdutoTeste(p)).map(produtoPublico) }));
 const CONFIG_SITE_PADRAO = {
   nomeLoja: 'Assados Nobre', titulo: 'Seu sabor favorito, no conforto da sua casa',
   descricao: 'Faça seu pedido online e receba com praticidade.', corPrincipal: '#a63b25', corFundo: '#fffaf5',
@@ -4342,7 +4391,8 @@ const CONFIG_SITE_PADRAO = {
   instagram: '', facebook: '', whatsapp: ''
 };
 function lerConfigSite(){
-  const registro = (DB.bot_config || []).find(x => x.nome === 'site_config');
+  // multinegócio: loja/bot por empresa é fase posterior (empresa padrão)
+  const registro = daEmpresa(EMPRESA_PADRAO, DB.bot_config || []).find(x => x.nome === 'site_config');
   try { return { ...CONFIG_SITE_PADRAO, ...(registro ? JSON.parse(registro.valor || '{}') : {}) }; }
   catch { return { ...CONFIG_SITE_PADRAO }; }
 }
@@ -4383,19 +4433,20 @@ function cadastrarClienteDoPedido(pedido){
   DB.clientes = DB.clientes || [];
   DB.fidelidade = DB.fidelidade || [];
   const telefone = String(pedido.telefone || '').replace(/\D/g, '');
-  let cliente = DB.clientes.find(c => String(c.telefone || '').replace(/\D/g, '') === telefone);
+  let cliente = daEmpresa(pedido, DB.clientes).find(c => String(c.telefone || '').replace(/\D/g, '') === telefone);
   if (!cliente) {
     cliente = { id: nextId('clientes'), nome: pedido.cliente_nome, cpf_cnpj: '', telefone: pedido.telefone, email: pedido.email || '', ativo: true, pontos_disponiveis: 0, valor_total_gasto: 0, data_cadastro: hoje(), origem: 'site' };
-    DB.clientes.push(cliente);
+    DB.clientes.push(carimbarEmpresa(pedido, cliente));
   } else {
     cliente.nome = pedido.cliente_nome || cliente.nome;
     cliente.email = pedido.email || cliente.email || '';
   }
-  if (!DB.fidelidade.some(f => f.cliente_id == cliente.id)) DB.fidelidade.push({ id: nextId('fidelidade'), cliente_id: cliente.id, pontos_total: 0, pontos_disponiveis: 0, pontos_resgatados: 0, valor_total_gasto: 0, atualizado_em: agora() });
+  if (!daEmpresa(pedido, DB.fidelidade).some(f => f.cliente_id == cliente.id)) DB.fidelidade.push(carimbarEmpresa(pedido, { id: nextId('fidelidade'), cliente_id: cliente.id, pontos_total: 0, pontos_disponiveis: 0, pontos_resgatados: 0, valor_total_gasto: 0, atualizado_em: agora() }));
   return cliente;
 }
 // Número público do pedido do site: sequencial por dia (PED-AAAAMMDD-NNNN).
 // Nunca NaN: se não houver pedido no dia, começa em 0001.
+// multinegócio: número do pedido continua global nesta fase (por empresa é fase posterior)
 function gerarNumeroPedidoSite(){
   const dia = hoje().replace(/-/g, '');
   const prefixo = 'PED-' + dia + '-';
@@ -4447,13 +4498,13 @@ function gerarEntregaPedidoSite(pedido){
   const numeroPedido = pedido.numero || pedido.codigo || ('#' + pedido.id);
   // Atribui o primeiro entregador disponível da frota (com placa); sem
   // ninguém disponível, fica 'A definir' para atribuir na tela.
-  const frotaDisp = (DB.frota || []).find(f => f && f.status === 'disponivel');
-  const motorista = frotaDisp ? (frotaDisp.entregador_nome || ((DB.funcionarios || []).find(x => Number(x.id) === Number(frotaDisp.entregador_id)) || {}).nome || 'A definir') : 'A definir';
+  const frotaDisp = daEmpresa(pedido, DB.frota || []).find(f => f && f.status === 'disponivel');
+  const motorista = frotaDisp ? (frotaDisp.entregador_nome || (daEmpresa(pedido, DB.funcionarios || []).find(x => Number(x.id) === Number(frotaDisp.entregador_id)) || {}).nome || 'A definir') : 'A definir';
   const placa = frotaDisp ? (frotaDisp.veiculo_placa || frotaDisp.placa || '-') : '-';
   // Entrega nasce PENDENTE (aguardando liberação): só fica despachável
   // depois que o Financeiro encaminha ao PDV e o caixa autentica (passo 3).
   const entrega = { id: nextId('logistica'), tipo: 'ENTREGA_SITE', origem: 'site', pedido_site_id: pedido.id, produto_nome: `Pedido ${numeroPedido} - ${(pedido.itens || []).map(i => i.nome).join(', ')}`, qty: (pedido.itens || []).reduce((s, i) => s + Number(i.quantidade || 0), 0), destino: pedido.endereco, motorista, placa, status: 'AGUARDANDO_LIBERACAO', created_at: agora() };
-  DB.logistica.push(entrega);
+  DB.logistica.push(carimbarEmpresa(pedido, entrega));
   pedido.entrega_id = entrega.id;
 }
 // Baixa o estoque do pedido do site (passo 5: na entrega/retirada).
@@ -4476,14 +4527,14 @@ function baixarEstoquePedidoSite(pedido){
 // faturado não gera segunda venda.
 function faturarPedidoSite(pedido, caixa, meio, responsavel){
   if (pedido.venda_id) {
-    const existente = (DB.vendas || []).find(v => String(v.id) === String(pedido.venda_id));
+    const existente = daEmpresa(pedido, DB.vendas || []).find(v => String(v.id) === String(pedido.venda_id));
     if (existente) return { sucesso: true, venda_id: existente.id, ja_registrada: true };
   }
   // Caixa e tesouraria sao os da unidade do pedido (cabecalho ou primeiro item).
   const unidadeId = Number(pedido.unidade_id || (pedido.itens || [])[0]?.unidade_id || 1);
   pedido.unidade_id = unidadeId;
-  const cx = caixa || (DB.caixas || []).find(c => c.status === 'aberto' && Number(c.unidade_id) === unidadeId);
-  const tesouraria = (DB.tesouraria || []).find(t => t.status === 'aberta' && t.data === hoje() && Number(t.unidade_id) === unidadeId);
+  const cx = caixa || daEmpresa(pedido, DB.caixas || []).find(c => c.status === 'aberto' && Number(c.unidade_id) === unidadeId);
+  const tesouraria = daEmpresa(pedido, DB.tesouraria || []).find(t => t.status === 'aberta' && t.data === hoje() && Number(t.unidade_id) === unidadeId);
   if (!cx || !tesouraria) return { sucesso: false, erro: 'Abra a tesouraria e o caixa da unidade antes de confirmar o pagamento.' };
   const total = Number(pedido.total || 0);
   if (!(total > 0)) return { sucesso: false, erro: 'O pedido está sem valor — não é possível confirmar o pagamento.' };
@@ -4496,7 +4547,7 @@ function faturarPedidoSite(pedido, caixa, meio, responsavel){
   const meioFinal = meioPagamentoDe(meio || pedido.forma_pagamento || 'A_COMBINAR');
   aplicarRecebimento(cx, total, meioFinal);
   registrarMovCaixa({ unidade_id: unidadeId, caixa_id: cx.id, tipo: 'VENDA', valor: total, descricao: `Venda ${pedido.origem === 'whatsapp' ? 'WhatsApp' : 'site'} ${pedido.numero || ('#' + pedido.id)}`, meio_pagamento: meioFinal, conta_bancaria: !ehMeioDinheiro(meioFinal), origem: 'site', responsavel: responsavel || 'SITE' });
-  const fidelidade = (DB.fidelidade || []).find(f => f.cliente_id == pedido.cliente_id);
+  const fidelidade = daEmpresa(pedido, DB.fidelidade || []).find(f => f.cliente_id == pedido.cliente_id);
   if (fidelidade) {
     const pontos = Math.floor(total);
     fidelidade.pontos_total = Number(fidelidade.pontos_total || 0) + pontos;
@@ -4504,7 +4555,7 @@ function faturarPedidoSite(pedido, caixa, meio, responsavel){
     fidelidade.valor_total_gasto = Number(fidelidade.valor_total_gasto || 0) + total;
     fidelidade.atualizado_em = agora();
   }
-  DB.vendas.push(venda);
+  DB.vendas.push(carimbarEmpresa(pedido, venda));
   pedido.venda_id = venda.id;
   pedido.forma_pagamento = meioFinal;
   pedido.pagamento_confirmado_em = agora();
@@ -4536,7 +4587,7 @@ function registrarEntregaPedidoSite(pedido, comprovante){
   pedido.entregue_em = agora();
   pedido.status = passoEntrega;
   registrarPassoPedidoSite(pedido, passoEntrega, ehRetirada ? 'Retirado no balcão' : 'Entregue');
-  const entrega = (DB.logistica || []).find(l => l.id == pedido.entrega_id);
+  const entrega = daEmpresa(pedido, DB.logistica || []).find(l => l.id == pedido.entrega_id);
   if (entrega) { entrega.status = 'CONCLUIDO'; entrega.entregue_em = agora(); }
   return { sucesso: true };
 }
@@ -4545,12 +4596,12 @@ function registrarEntregaPedidoSite(pedido, comprovante){
 // pedido do Financeiro). Não cria venda, não baixa estoque, não lança
 // no caixa — isso só acontece nos passos 5 e 6.
 function liberarPedidoSiteParaEntrega(pedidoFin){
-  const pedido = (DB.site_pedidos || DB.pedidos_site || []).find(p => String(p.id) === String(pedidoFin.pedido_site_id));
+  const pedido = daEmpresa(pedidoFin, DB.site_pedidos || DB.pedidos_site || []).find(p => String(p.id) === String(pedidoFin.pedido_site_id));
   if (!pedido) return { sucesso: false, erro: 'Pedido do site não encontrado.' };
   if (String(pedido.status || '') !== 'AGUARDANDO_PDV') return { sucesso: false, erro: 'Pedido do site no status ' + rotuloStatusPedidoSite(pedido.status) + ' — só vai para entrega depois do Financeiro encaminhar ao PDV.' };
   pedido.status = 'AGUARDANDO_ENTREGA';
   registrarPassoPedidoSite(pedido, 'AGUARDANDO_ENTREGA', 'Liberado pelo caixa');
-  const entrega = (DB.logistica || []).find(l => l.id == pedido.entrega_id);
+  const entrega = daEmpresa(pedido, DB.logistica || []).find(l => l.id == pedido.entrega_id);
   if (entrega && String(entrega.status || '') === 'AGUARDANDO_LIBERACAO') entrega.status = 'AGUARDANDO_DESPACHO';
   return { sucesso: true };
 }
@@ -4562,15 +4613,15 @@ app.post('/api/site/config', (req, res) => {
   // — era o "Editar Site não salva". dadosConfirmacao aceita corpo,
   // cabeçalho e sessão, como os demais handlers de confirmação.
   const { matricula, senha } = dadosConfirmacao(req);
-  const funcionario = (DB.funcionarios || []).find(f => f.matricula === matricula && f.status !== 'INATIVO');
+  const funcionario = daEmpresa(req, DB.funcionarios || []).find(f => f.matricula === matricula && f.status !== 'INATIVO');
   if (!funcionario || !verificarSenha(funcionario.senha_hash, senha)) return res.status(401).json({ sucesso: false, erro: 'Confirme sua senha para salvar as alterações.' });
   if (funcionario.role !== 'admin' && funcionario.unidade_tipo !== 'matriz') return res.status(403).json({ sucesso: false, erro: 'Somente a administração da matriz pode editar o site.' });
   const recebido = req.body?.config || {};
   if (String(recebido.logo || '').length > 6 * 1024 * 1024 || String(recebido.imagemDestaque || '').length > 6 * 1024 * 1024) return res.status(413).json({ sucesso: false, erro: 'Cada imagem deve ter no máximo 4 MB.' });
   const config = normalizarConfigSite(recebido);
   DB.bot_config = DB.bot_config || [];
-  let registro = DB.bot_config.find(x => x.nome === 'site_config');
-  if (!registro) { registro = { id: nextId('bot_config'), nome: 'site_config', valor: '' }; DB.bot_config.push(registro); }
+  let registro = daEmpresa(req, DB.bot_config || []).find(x => x.nome === 'site_config');
+  if (!registro) { registro = { id: nextId('bot_config'), nome: 'site_config', valor: '' }; DB.bot_config.push(carimbarEmpresa(req, registro)); }
   registro.valor = JSON.stringify(config);
   saveDB();
   res.json({ sucesso: true, config });
@@ -4592,7 +4643,7 @@ async function pedidoSiteHandler(req, res) {
   if (nome.length < 2 || telefoneDigitos.length < 10 || !itensRecebidos.length || itensRecebidos.length > 50) return res.status(400).json({ sucesso: false, erro: 'Informe nome, telefone válido e ao menos um produto.' });
   const itens = [];
   for (const item of itensRecebidos) {
-    const produto = (DB.produtos || []).find(p => String(p.id) === String(item.produto_id) && p.status === 'ATIVO' && p.categoria !== 'Insumos');
+    const produto = daEmpresa(req, DB.produtos || []).find(p => String(p.id) === String(item.produto_id) && p.status === 'ATIVO' && p.categoria !== 'Insumos');
     const quantidade = Number(item.quantidade);
     if (!produto || !Number.isFinite(quantidade) || quantidade <= 0 || quantidade > 50) return res.status(400).json({ sucesso: false, erro: 'Um produto do pedido não está disponível ou tem quantidade inválida.' });
     const preco = Number(produto.preco_venda || 0);
@@ -4619,7 +4670,7 @@ async function pedidoSiteHandler(req, res) {
   // Unidade do cabecalho: a do primeiro item do pedido (os itens mantem a sua).
   const unidadePedido = Number(itens[0]?.unidade_id) || 1;
   const pedido = {
-    id: nextId('pedidos_site'), unidade_id: unidadePedido, cliente_nome: nome, telefone, email: textoSite(req.body?.email, 120),
+    id: nextId('pedidos_site'), empresa_id: EMPRESA_PADRAO, unidade_id: unidadePedido, cliente_nome: nome, telefone, email: textoSite(req.body?.email, 120), // multinegócio: loja/bot por empresa é fase posterior
     tipo_entrega: tipoEntrega, endereco, data_encomenda: dataEncomenda,
     observacao: textoSite(req.body?.observacao, 500), itens, subtotal, cupom: cupomValido ? codigo : '', desconto,
     taxa_entrega: taxaEntrega, total: Math.max(0, Math.round((subtotal - desconto + taxaEntrega) * 100) / 100),
@@ -4638,7 +4689,7 @@ async function pedidoSiteHandler(req, res) {
   pedido.pagamento_confirmado_em = null;
   if (!(Number(pedido.total) > 0)) return res.status(400).json({ sucesso: false, erro: 'O total do pedido deve ser maior que zero.' });
   pedido.cliente_id = cadastrarClienteDoPedido(pedido).id;
-  DB.pedidos_site.push(pedido);
+  DB.pedidos_site.push(carimbarEmpresa(req, pedido));
   // Entrega e encomenda criam a entrega PENDENTE (só libera no passo 3);
   // retirada não cria entrega — a retirada é confirmada no balcão.
   if (tipoEntrega === 'entrega' || tipoEntrega === 'encomenda') gerarEntregaPedidoSite(pedido);
@@ -4655,6 +4706,7 @@ async function pedidoSiteHandler(req, res) {
       status: 'confirmado', origem: 'site', usuario_id: 'site', data_lancamento: hoje().slice(0, 10)
     }));
     if (linhas.length) {
+      linhas.forEach(l => carimbarEmpresa(pedido, l));
       DB.gestao_lancamentos_contabeis.push(...linhas);
       if (USAR_SUPABASE) { try { await supabase.from('gestao_lancamentos_contabeis').insert(linhas); } catch (e) { console.error('Erro ao gerar lançamento contábil do pedido site:', e.message); } }
     }
@@ -4665,24 +4717,24 @@ async function pedidoSiteHandler(req, res) {
 
 // ===== CRM / CONTATOS =====
 app.get('/api/crm/contatos', (req, res) => {
-  const contatos = (DB.crm_contatos || []).slice(-50).reverse();
+  const contatos = daEmpresa(req, DB.crm_contatos || []).slice(-50).reverse();
   const hojeStr = hoje();
   res.json({
-    total_clientes: (DB.clientes || []).length,
+    total_clientes: daEmpresa(req, DB.clientes || []).length,
     contatos_hoje: contatos.filter(c => dataSP(c.data) === hojeStr).length,
     oportunidades: contatos.filter(c => c.status === 'pendente' || c.status === 'em_andamento').length,
-    clientes_vip: (DB.clientes || []).filter(c => Number(c.valor_total_gasto || 0) > 500).length,
+    clientes_vip: daEmpresa(req, DB.clientes || []).filter(c => Number(c.valor_total_gasto || 0) > 500).length,
     contatos
   });
 });
 app.post('/api/crm/contato/salvar', (req, res) => {
   DB.crm_contatos = DB.crm_contatos || [];
-  DB.crm_contatos.push({ id: nextId('crm_contatos'), ...req.body, data: agora(), status: req.body.status || 'pendente' });
+  DB.crm_contatos.push(carimbarEmpresa(req, { id: nextId('crm_contatos'), ...req.body, data: agora(), status: req.body.status || 'pendente' }));
   saveDB();
   res.json({ sucesso: true });
 });
 app.post('/api/crm/contato/finalizar', (req, res) => {
-  const c = (DB.crm_contatos || []).find(x => x.id == req.body.contato_id);
+  const c = daEmpresa(req, DB.crm_contatos || []).find(x => x.id == req.body.contato_id);
   if (c) c.status = 'concluido';
   saveDB();
   res.json({ sucesso: true });
@@ -4690,7 +4742,7 @@ app.post('/api/crm/contato/finalizar', (req, res) => {
 
 // ===== BOLETOS / BANCOS =====
 app.get('/api/boletos/lista', (req, res) => {
-  const boletos = (DB.boletos || []).slice(-50).reverse();
+  const boletos = daEmpresa(req, DB.boletos || []).slice(-50).reverse();
   res.json({
     boletos,
     pagos: boletos.filter(b => b.status === 'pago').length,
@@ -4700,9 +4752,9 @@ app.get('/api/boletos/lista', (req, res) => {
   });
 });
 app.post('/api/boletos/gerar', (req, res) => {
-  const numero = 'BOL-' + String((DB.boletos || []).length + 1).padStart(6, '0');
+  const numero = 'BOL-' + String(daEmpresa(req, DB.boletos || []).length + 1).padStart(6, '0');
   DB.boletos = DB.boletos || [];
-  DB.boletos.push({ id: nextId('boletos'), numero, ...req.body, status: 'pendente', data_geracao: agora() });
+  DB.boletos.push(carimbarEmpresa(req, { id: nextId('boletos'), numero, ...req.body, status: 'pendente', data_geracao: agora() }));
   saveDB();
   res.json({ sucesso: true, numero });
 });
@@ -4710,13 +4762,13 @@ app.post('/api/boletos/pagar', (req, res) => {
   // Pagar o boleto passa pelo caixa: vira um pedido (AGUARDANDO_CAIXA)
   // com o boleto como comprovante. O caixa recebe o boleto e paga;
   // feito o pagamento, o boleto fica pago e o caixa é debitado.
-  const b = (DB.boletos || []).find(x => x.id == req.body.boleto_id);
+  const b = daEmpresa(req, DB.boletos || []).find(x => x.id == req.body.boleto_id);
   if (!b) return res.status(404).json({ sucesso: false, erro: 'Boleto não encontrado.' });
   if (String(b.status||'').toLowerCase() === 'pago') return res.status(409).json({ sucesso: false, erro: 'Boleto já pago.' });
   if (b.unidade_id && !podeOperarUnidade(req.usuario, b.unidade_id)) return res.status(403).json({ sucesso: false, erro: 'Boleto de outra unidade.' });
   const unidadeId = Number(req.body.unidade_id || b.unidade_id || (req.usuario && req.usuario.unidade_id) || 1);
   let caixa = null;
-  if (req.body.caixa_id) caixa = (DB.caixas||[]).find(x => String(x.id) === String(req.body.caixa_id) && x.status === 'aberto') || null;
+  if (req.body.caixa_id) caixa = daEmpresa(req, DB.caixas || []).find(x => String(x.id) === String(req.body.caixa_id) && x.status === 'aberto') || null;
   if (!caixa) caixa = caixaAbertoDaUnidade(unidadeId);
   if (!caixa) return res.status(409).json({ sucesso: false, erro: 'Nenhum caixa aberto na unidade — abra o caixa antes de pagar o boleto.' });
   const meio = meioPagamentoDe(req.body.forma_pagamento || req.body.meio_pagamento || 'BOLETO');
@@ -4727,14 +4779,14 @@ app.post('/api/boletos/pagar', (req, res) => {
   res.json({ sucesso: true, aguardando_caixa: true, pedido_id: r.pedido.id, codigo: r.pedido.codigo, status: 'AGUARDANDO_CAIXA', mensagem: 'Boleto enviado ao caixa — pedido ' + r.pedido.codigo + ' aguardando autenticação.' });
 });
 app.get('/api/boletos/imprimir/:id', (req, res) => {
-  const b = (DB.boletos || []).find(x => x.id == req.params.id);
+  const b = daEmpresa(req, DB.boletos || []).find(x => x.id == req.params.id);
   res.json({ boleto: b, linha_digitavel: '0019050095401448160690601020000058185000000000' });
 });
 
 // ===== IFOOD =====
 app.get('/api/ifood/status', (req, res) => {
   const cfg = DB.ifood_config || { conectado: false };
-  const pedidos = (DB.pedidos_site || []).filter(p => p.origem === 'ifood').slice(-20).reverse();
+  const pedidos = daEmpresa(req, DB.pedidos_site || []).filter(p => p.origem === 'ifood').slice(-20).reverse();
   const hojeStr = hoje();
   res.json({
     conectado: cfg.conectado || false,
@@ -4752,12 +4804,12 @@ app.post('/api/ifood/configurar', (req, res) => {
 
 // ===== STATUS DAS LOJAS (para dashboard) =====
 app.get('/api/lojas/status', (req, res) => {
-  const lojas = (DB.unidades || []).map(u => ({
+  const lojas = daEmpresa(req, DB.unidades || []).map(u => ({
     id: u.id, nome: u.nome, tipo: u.tipo, e_matriz: u.e_matriz,
     online: true,
-    caixa_aberto: (DB.caixas || []).some(c => c.unidade_id === u.id && c.status === 'aberto'),
-    vendas_hoje: (DB.vendas || []).filter(v => dataSP(v.data) === hoje() && v.unidade_id === u.id).reduce((s,v) => s + Number(v.total || 0), 0),
-    pedidos_pendentes: (DB.pedidos_site || []).filter(p => p.unidade_id === u.id && p.status !== 'ENTREGUE' && p.status !== 'CANCELADO').length
+    caixa_aberto: daEmpresa(req, DB.caixas || []).some(c => c.unidade_id === u.id && c.status === 'aberto'),
+    vendas_hoje: daEmpresa(req, DB.vendas || []).filter(v => dataSP(v.data) === hoje() && v.unidade_id === u.id).reduce((s,v) => s + Number(v.total || 0), 0),
+    pedidos_pendentes: daEmpresa(req, DB.pedidos_site || []).filter(p => p.unidade_id === u.id && p.status !== 'ENTREGUE' && p.status !== 'CANCELADO').length
   }));
   res.json({ lojas, matriz_aberta: DB.controle_sistema?.matriz_aberta || false });
 });
@@ -4788,7 +4840,7 @@ app.post('/api/email/enviar', async (req, res) => {
     }
     const info = await transporter.sendMail(mailOptions);
     DB.email_log = DB.email_log || [];
-    DB.email_log.push({ id: nextId('email_log'), para, assunto, enviado_em: agora(), status: 'enviado' });
+    DB.email_log.push(carimbarEmpresa(req, { id: nextId('email_log'), para, assunto, enviado_em: agora(), status: 'enviado' }));
     saveDB();
     res.json({ sucesso: true, messageId: info.messageId });
   } catch(e) { res.json({ erro: e.message }); }
@@ -4799,19 +4851,19 @@ app.get('/api/export/excel/:tipo', (req, res) => {
   const tipo = req.params.tipo;
   let dados = [], colunas = [];
   if (tipo === 'vendas') {
-    dados = (DB.vendas || []).map(v => ({ Data: dataSP(v.data), Cliente: v.cliente_nome, FormaPagamento: v.forma_pagamento, Total: Number(v.total||0), Status: v.status, Operador: v.operador_matricula }));
+    dados = daEmpresa(req, DB.vendas || []).map(v => ({ Data: dataSP(v.data), Cliente: v.cliente_nome, FormaPagamento: v.forma_pagamento, Total: Number(v.total||0), Status: v.status, Operador: v.operador_matricula }));
     colunas = ['Data','Cliente','FormaPagamento','Total','Status','Operador'];
   } else if (tipo === 'estoque') {
-    dados = filtrarEstoquePorUsuario(DB.estoque || [], req.usuario).map(e => ({ SKU: e.sku, Produto: e.produto_nome, Quantidade: Number(e.qty||0), ValorUnit: Number(e.valor_unitario||0), Lote: e.lote, Unidade: e.unidade_id }));
+    dados = filtrarEstoquePorUsuario(daEmpresa(req, DB.estoque || []), req.usuario).map(e => ({ SKU: e.sku, Produto: e.produto_nome, Quantidade: Number(e.qty||0), ValorUnit: Number(e.valor_unitario||0), Lote: e.lote, Unidade: e.unidade_id }));
     colunas = ['SKU','Produto','Quantidade','ValorUnit','Lote','Unidade'];
   } else if (tipo === 'financeiro') {
-    dados = (DB.contas || []).map(c => ({ Descricao: c.descricao, Tipo: c.tipo, Valor: Number(c.valor||0), Vencimento: c.vencimento, Status: c.status, Categoria: c.categoria }));
+    dados = daEmpresa(req, DB.contas || []).map(c => ({ Descricao: c.descricao, Tipo: c.tipo, Valor: Number(c.valor||0), Vencimento: c.vencimento, Status: c.status, Categoria: c.categoria }));
     colunas = ['Descricao','Tipo','Valor','Vencimento','Status','Categoria'];
   } else if (tipo === 'clientes') {
-    dados = (DB.clientes || []).map(c => ({ Nome: c.nome, CPF_CNPJ: c.cpf_cnpj, Telefone: c.telefone, Email: c.email, Pontos: Number(c.pontos_disponiveis||0), TotalGasto: Number(c.valor_total_gasto||0) }));
+    dados = daEmpresa(req, DB.clientes || []).map(c => ({ Nome: c.nome, CPF_CNPJ: c.cpf_cnpj, Telefone: c.telefone, Email: c.email, Pontos: Number(c.pontos_disponiveis||0), TotalGasto: Number(c.valor_total_gasto||0) }));
     colunas = ['Nome','CPF_CNPJ','Telefone','Email','Pontos','TotalGasto'];
   } else if (tipo === 'rh') {
-    dados = (DB.funcionarios || []).map(f => ({ Matricula: f.matricula, Nome: f.nome, Cargo: f.cargo, Salario: Number(f.salario_base||0), Unidade: f.unidade_id, Status: f.status }));
+    dados = daEmpresa(req, DB.funcionarios || []).map(f => ({ Matricula: f.matricula, Nome: f.nome, Cargo: f.cargo, Salario: Number(f.salario_base||0), Unidade: f.unidade_id, Status: f.status }));
     colunas = ['Matricula','Nome','Cargo','Salario','Unidade','Status'];
   } else {
     return res.status(400).json({ erro: 'Tipo inválido. Use: vendas, estoque, financeiro, clientes, rh' });
@@ -4839,7 +4891,7 @@ app.get('/api/export/word/:tipo', (req, res) => {
   let titulo = 'Documento', conteudo = '';
   if (tipo === 'orcamento') {
     titulo = 'Orçamento de Evento / Festa';
-    const itens = (DB.produtos || []).filter(p => p.categoria !== 'Insumos').slice(0,5);
+    const itens = daEmpresa(req, DB.produtos || []).filter(p => p.categoria !== 'Insumos').slice(0,5);
     conteudo = `<h1>${titulo}</h1><p>Data: ${dataBR()}</p><p>Validade: 7 dias</p><table border="1" cellpadding="6" style="border-collapse:collapse"><tr><th>Item</th><th>Qtd</th><th>Valor Unit.</th><th>Total</th></tr>` +
       itens.map(p => `<tr><td>${p.nome}</td><td>10</td><td>R$ ${Number(p.preco_venda).toFixed(2)}</td><td>R$ ${(10*Number(p.preco_venda)).toFixed(2)}</td></tr>`).join('') +
       `<tr><td colspan="3"><b>Total</b></td><td><b>R$ ${itens.reduce((s,p)=>s+10*Number(p.preco_venda),0).toFixed(2)}</b></td></tr></table><p>Condições de pagamento: 50% na reserva, 50% no dia do evento.</p>`;
@@ -4847,12 +4899,12 @@ app.get('/api/export/word/:tipo', (req, res) => {
     titulo = 'Contrato de Prestação de Serviços';
     conteudo = `<h1>${titulo}</h1><p>CONTRATANTE: ___________________________</p><p>CONTRATADA: Assados Nobre ERP Ltda.</p><p>CLÁUSULA 1ª - Do Objeto: A contratada se obriga a fornecer produtos de padaria e assados (pães, bolos, salgados e frangos) para o evento.</p><p>CLÁUSULA 2ª - Do Valor: R$ ______________</p><p>CLÁUSULA 3ª - Da Forma de Pagamento: 50% na assinatura, 50% na entrega.</p><p>CLÁUSULA 4ª - Do Prazo: Evento realizado em ___/___/______.</p><p>E por estar assim contratado, assinam o presente instrumento em 2 vias de igual teor.</p><br><p>____________________________________<br>CONTRATANTE</p><p>____________________________________<br>CONTRATADA</p>`;
   } else if (tipo === 'holerite') {
-    const f = (DB.funcionarios || [])[0] || { nome:'Funcionário', matricula:'0001', cargo:'Atendente', salario_base:1500 };
+    const f = daEmpresa(req, DB.funcionarios || [])[0] || { nome:'Funcionário', matricula:'0001', cargo:'Atendente', salario_base:1500 };
     const base = Number(f.salario_base||1500);
     const inss = base*0.075, irrf = Math.max(0,(base-inss)*0.075), fgts = base*0.08;
     conteudo = `<h1>Holerite / Recibo de Pagamento</h1><p>Funcionário: ${f.nome} - Matrícula: ${f.matricula}</p><p>Cargo: ${f.cargo} - Competência: ${dataBR()}</p><table border="1" cellpadding="6" style="border-collapse:collapse"><tr><th>Descrição</th><th>Referência</th><th>Proventos</th><th>Descontos</th></tr><tr><td>Salário Base</td><td>30 dias</td><td>R$ ${base.toFixed(2)}</td><td></td></tr><tr><td>INSS</td><td>7,5%</td><td></td><td>R$ ${inss.toFixed(2)}</td></tr><tr><td>IRRF</td><td>7,5%</td><td></td><td>R$ ${irrf.toFixed(2)}</td></tr><tr><td>FGTS</td><td>8%</td><td></td><td>R$ ${fgts.toFixed(2)}</td></tr><tr><td colspan="2"><b>Líquido</b></td><td colspan="2"><b>R$ ${(base-inss-irrf).toFixed(2)}</b></td></tr></table>`;
   } else if (tipo === 'relatorio-vendas') {
-    const vendas = (DB.vendas || []).slice(-30);
+    const vendas = daEmpresa(req, DB.vendas || []).slice(-30);
     const total = vendas.reduce((s,v)=>s+Number(v.total||0),0);
     conteudo = `<h1>Relatório de Vendas</h1><p>Período: últimos 30 registros - ${dataBR()}</p><p>Total: R$ ${total.toFixed(2)}</p><table border="1" cellpadding="6" style="border-collapse:collapse"><tr><th>Data</th><th>Cliente</th><th>Forma Pagto</th><th>Total</th><th>Status</th></tr>` +
       vendas.map(v => `<tr><td>${dataSP(v.data)}</td><td>${v.cliente_nome||''}</td><td>${v.forma_pagamento||''}</td><td>R$ ${Number(v.total||0).toFixed(2)}</td><td>${v.status||''}</td></tr>`).join('') + '</table>';
@@ -4867,7 +4919,7 @@ app.get('/api/export/word/:tipo', (req, res) => {
 
 // ===== METAS / OBJETIVOS =====
 app.get('/api/metas/lista', (req, res) => {
-  const metas = DB.metas || [];
+  const metas = daEmpresa(req, DB.metas || []);
   const mesAtual = hoje().slice(0, 7);
   res.json({ metas: metas.filter(m => m.mes === mesAtual || !m.mes), mes: mesAtual });
 });
@@ -4875,31 +4927,31 @@ app.post('/api/metas/salvar', (req, res) => {
   DB.metas = DB.metas || [];
   const { id } = req.body;
   if (id) {
-    const m = DB.metas.find(x => x.id == id);
+    const m = daEmpresa(req, DB.metas || []).find(x => x.id == id);
     if (m) Object.assign(m, req.body);
   } else {
-    DB.metas.push({ id: nextId('metas'), ...req.body, mes: req.body.mes || hoje().slice(0,7), criado_em: agora() });
+    DB.metas.push(carimbarEmpresa(req, { id: nextId('metas'), ...req.body, mes: req.body.mes || hoje().slice(0,7), criado_em: agora() }));
   }
   saveDB();
   res.json({ sucesso: true });
 });
 app.post('/api/metas/excluir', (req, res) => {
-  DB.metas = (DB.metas || []).filter(m => m.id != req.body.id);
+  DB.metas = (DB.metas || []).filter(m => m.id != req.body.id || !pertenceEmpresa(req, m));
   saveDB();
   res.json({ sucesso: true });
 });
 app.get('/api/metas/progresso', (req, res) => {
   const mesAtual = hoje().slice(0, 7);
-  const vendasMes = (DB.vendas || []).filter(v => mesSP(v.data) === mesAtual);
+  const vendasMes = daEmpresa(req, DB.vendas || []).filter(v => mesSP(v.data) === mesAtual);
   const totalVendas = vendasMes.reduce((s,v) => s + Number(v.total || 0), 0);
   const picoles = vendasMes.flatMap(v => v.itens || []).filter(i => (i.produto_nome || '').toLowerCase().includes('picolé')).reduce((s,i) => s + Number(i.qty || 0), 0);
-  const metas = (DB.metas || []).filter(m => m.mes === mesAtual || !m.mes);
+  const metas = daEmpresa(req, DB.metas || []).filter(m => m.mes === mesAtual || !m.mes);
   const progresso = metas.map(m => {
     let atual = 0;
     if (m.tipo === 'vendas_total') atual = totalVendas;
     else if (m.tipo === 'picoles_unidades') atual = picoles;
     else if (m.tipo === 'ticket_medio') atual = vendasMes.length ? totalVendas / vendasMes.length : 0;
-    else if (m.tipo === 'clientes_novos') atual = (DB.clientes || []).filter(c => mesSP(c.data_cadastro) === mesAtual).length;
+    else if (m.tipo === 'clientes_novos') atual = daEmpresa(req, DB.clientes || []).filter(c => mesSP(c.data_cadastro) === mesAtual).length;
     else atual = totalVendas * 0.5;
     return { ...m, atual, percentual: m.valor_meta > 0 ? Math.min(100, (atual / m.valor_meta) * 100) : 0 };
   });
@@ -4918,7 +4970,7 @@ app.get('/api/metas/ia-sugerir', (req, res) => {
     meses.push(mesSP(d));
   }
   const historico = meses.map(m => {
-    const vendas = (DB.vendas || []).filter(v => mesSP(v.data) === m);
+    const vendas = daEmpresa(req, DB.vendas || []).filter(v => mesSP(v.data) === m);
     const total = vendas.reduce((s,v) => s + Number(v.total || 0), 0);
     const picoles = vendas.flatMap(v => v.itens || []).filter(i => (i.produto_nome || '').toLowerCase().includes('picolé')).reduce((s,i) => s + Number(i.qty || 0), 0);
     const ticket = vendas.length ? total / vendas.length : 0;
@@ -4942,7 +4994,7 @@ app.post('/api/metas/ia-aplicar', (req, res) => {
   DB.metas = DB.metas || [];
   const mesAtual = hoje().slice(0, 7);
   sugestoes.forEach(s => {
-    DB.metas.push({ id: nextId('metas'), ...s, mes: mesAtual, criado_por_ia: true, criado_em: agora() });
+    DB.metas.push(carimbarEmpresa(req, { id: nextId('metas'), ...s, mes: mesAtual, criado_por_ia: true, criado_em: agora() }));
   });
   saveDB();
   res.json({ sucesso: true, aplicadas: sugestoes.length });
@@ -4955,16 +5007,16 @@ app.post('/api/meta-ia/chat', (req, res) => {
   const mesAtual = hojeStr.slice(0, 7);
   
   // Dados do negócio
-  const vendasHoje = (DB.vendas || []).filter(v => dataSP(v.data) === hojeStr);
+  const vendasHoje = daEmpresa(req, DB.vendas || []).filter(v => dataSP(v.data) === hojeStr);
   const totalHoje = vendasHoje.reduce((s,v) => s + Number(v.total || 0), 0);
-  const vendasMes = (DB.vendas || []).filter(v => mesSP(v.data) === mesAtual);
+  const vendasMes = daEmpresa(req, DB.vendas || []).filter(v => mesSP(v.data) === mesAtual);
   const totalMes = vendasMes.reduce((s,v) => s + Number(v.total || 0), 0);
   const picolesMes = vendasMes.flatMap(v => v.itens || []).filter(i => (i.produto_nome || '').toLowerCase().includes('picolé')).reduce((s,i) => s + Number(i.qty || 0), 0);
   const ticketMedio = vendasMes.length ? totalMes / vendasMes.length : 0;
-  const estoqueBaixo = filtrarEstoquePorUsuario(DB.estoque || [], req.usuario).filter(e => Number(e.qty || 0) < Number(e.estoque_minimo || 20));
-  const contasVencer = (DB.contas || []).filter(c => c.status === 'ABERTO' && c.vencimento <= hojeStr).reduce((s,c) => s + Number(c.valor || 0), 0);
-  const pontoIncompleto = (DB.ponto || []).filter(p => p.situacao === 'incompleto').length;
-  const metas = (DB.metas || []).filter(m => m.mes === mesAtual);
+  const estoqueBaixo = filtrarEstoquePorUsuario(daEmpresa(req, DB.estoque || []), req.usuario).filter(e => Number(e.qty || 0) < Number(e.estoque_minimo || 20));
+  const contasVencer = daEmpresa(req, DB.contas || []).filter(c => c.status === 'ABERTO' && c.vencimento <= hojeStr).reduce((s,c) => s + Number(c.valor || 0), 0);
+  const pontoIncompleto = daEmpresa(req, DB.ponto || []).filter(p => p.situacao === 'incompleto').length;
+  const metas = daEmpresa(req, DB.metas || []).filter(m => m.mes === mesAtual);
   
   let resposta = '';
   
@@ -4988,11 +5040,11 @@ app.post('/api/meta-ia/chat', (req, res) => {
       resposta = `🎯 Nenhuma meta definida para este mês.\n\n💡 Recomendação: Vá em "Metas/Objetivos" e clique em "Sugerir Metas com IA" - eu analiso os últimos 3 meses e sugiro metas realistas com +15% de crescimento.`;
     }
   } else if (msg.includes('financeiro') || msg.includes('conta') || msg.includes('pagar') || msg.includes('dinheiro') || msg.includes('caixa')) {
-    resposta = `💰 Análise Financeira:\n\n• Contas a vencer/vencidas: ${fmt(contasVencer)}\n• Caixa(s) aberto(s): ${(DB.caixas || []).filter(c => c.status === 'aberto').length}\n• Tesouraria: ${(DB.tesouraria || []).some(t => t.status === 'aberta' && t.data === hojeStr) ? 'ABERTA' : 'FECHADA'}\n• Boletos pendentes: ${(DB.boletos || []).filter(b => b.status === 'pendente').length}\n\n💡 Recomendação: ${contasVencer > 0 ? 'Existem contas a vencer! Priorize os pagamentos para evitar juros.' : 'Financeiro em dia! Ótimo controle.'}`;
+    resposta = `💰 Análise Financeira:\n\n• Contas a vencer/vencidas: ${fmt(contasVencer)}\n• Caixa(s) aberto(s): ${daEmpresa(req, DB.caixas || []).filter(c => c.status === 'aberto').length}\n• Tesouraria: ${daEmpresa(req, DB.tesouraria || []).some(t => t.status === 'aberta' && t.data === hojeStr) ? 'ABERTA' : 'FECHADA'}\n• Boletos pendentes: ${daEmpresa(req, DB.boletos || []).filter(b => b.status === 'pendente').length}\n\n💡 Recomendação: ${contasVencer > 0 ? 'Existem contas a vencer! Priorize os pagamentos para evitar juros.' : 'Financeiro em dia! Ótimo controle.'}`;
   } else if (msg.includes('rh') || msg.includes('funcionario') || msg.includes('ponto') || msg.includes('funcionário')) {
-    resposta = `👥 RH e Equipe:\n\n• Funcionários ativos: ${(DB.funcionarios || []).filter(f => f.status === 'ATIVO').length}\n• Ponto incompleto hoje: ${pontoIncompleto} registro(s)\n• Férias programadas: ${(DB.ferias || []).filter(f => f.status === 'aprovada').length}\n\n💡 Recomendação: ${pontoIncompleto > 0 ? 'Há ponto(s) incompleto(s)! Verifique com os funcionários o motivo.' : 'Ponto em dia! Bom controle de jornada.'}`;
+    resposta = `👥 RH e Equipe:\n\n• Funcionários ativos: ${daEmpresa(req, DB.funcionarios || []).filter(f => f.status === 'ATIVO').length}\n• Ponto incompleto hoje: ${pontoIncompleto} registro(s)\n• Férias programadas: ${daEmpresa(req, DB.ferias || []).filter(f => f.status === 'aprovada').length}\n\n💡 Recomendação: ${pontoIncompleto > 0 ? 'Há ponto(s) incompleto(s)! Verifique com os funcionários o motivo.' : 'Ponto em dia! Bom controle de jornada.'}`;
   } else if (msg.includes('ifood') || msg.includes('delivery') || msg.includes('pedido')) {
-    const pedidosIfood = (DB.pedidos_site || []).filter(p => p.origem === 'ifood');
+    const pedidosIfood = daEmpresa(req, DB.pedidos_site || []).filter(p => p.origem === 'ifood');
     resposta = `🛵 Delivery / iFood:\n\n• Pedidos iFood totais: ${pedidosIfood.length}\n• Status da integração: ${(DB.ifood_config || {}).conectado ? 'CONECTADO' : 'NÃO CONECTADO'}\n\n💡 Recomendação: ${(DB.ifood_config || {}).conectado ? 'Integração ativa! Acompanhe os pedidos em tempo real.' : 'Conecte o iFood no menu "Integração iFood" para receber pedidos automáticos no PDV.'}`;
   } else if (msg.includes('dica') || msg.includes('recomenda') || msg.includes('sugest') || msg.includes('melhorar') || msg.includes('aumentar')) {
     resposta = `🚀 5 Recomendações da Meta IA para hoje:\n\n1. 📈 ${totalHoje < 500 ? 'Ative promoção de combo (pão + assado) para impulsionar vendas.' : 'Mantenha o ritmo - upsell de complementos aumenta ticket médio.'}\n2. 📦 ${estoqueBaixo.length ? `Reabasteça ${estoqueBaixo.length} produto(s) com estoque baixo.` : 'Estoque OK - verifique validades (FEFO).'}\n3. 💰 ${contasVencer > 0 ? `Pague contas a vencer (${fmt(contasVencer)}) para evitar juros.` : 'Financeiro em dia.'}\n4. 👥 ${pontoIncompleto > 0 ? `Regularize ${pontoIncompleto} ponto(s) incompleto(s).` : 'Ponto em dia.'}\n5. 🎯 ${metas.length ? 'Acompanhe o progresso das metas no menu "Metas/Objetivos".' : 'Defina metas do mês com IA - clique em "Sugerir Metas com IA".'}`;
@@ -5075,40 +5127,40 @@ app.post('/api/meta-ia/chat', (req, res) => {
   }
   
   DB.meta_ia_log = DB.meta_ia_log || [];
-  DB.meta_ia_log.push({ id: nextId('meta_ia_log'), mensagem: req.body.mensagem, resposta, data: agora() });
+  DB.meta_ia_log.push(carimbarEmpresa(req, { id: nextId('meta_ia_log'), mensagem: req.body.mensagem, resposta, data: agora() }));
   saveDB();
   res.json({ resposta });
 });
-app.get('/api/meta-ia/historico', (req, res) => res.json({ historico: (DB.meta_ia_log || []).slice(-20).reverse() }));
+app.get('/api/meta-ia/historico', (req, res) => res.json({ historico: daEmpresa(req, DB.meta_ia_log || []).slice(-20).reverse() }));
 
 // ===== NOTA FISCAL - CANCELAMENTO (integrado com vendas/PDV) =====
 app.post('/api/nf/cancelar', async (req, res) => {
   const { nf_id, motivo } = req.body;
   const senha_adm = senhaAdministradorDe(req);
   if (!senha_adm) return res.json({ erro: 'Cancelamento de NF exige senha do administrador' });
-  const adm = (DB.funcionarios || []).find(f => verificarSenha(f.senha_hash, senha_adm) && f.role === 'admin');
+  const adm = daEmpresa(req, DB.funcionarios || []).find(f => verificarSenha(f.senha_hash, senha_adm) && f.role === 'admin');
   if (!adm) return res.json({ erro: 'Senha de administrador inválida' });
-  const nf = (DB.notas_fiscais || []).find(n => n.id == nf_id);
+  const nf = daEmpresa(req, DB.notas_fiscais || []).find(n => n.id == nf_id);
   if (!nf) return res.json({ erro: 'NF não encontrada' });
   if (nf.status === 'cancelada') return res.json({ erro: 'NF já está cancelada' });
   nf.status = 'cancelada'; nf.motivo_cancelamento = motivo; nf.cancelada_por = adm.nome; nf.cancelada_em = agora();
-  const venda = (DB.vendas || []).find(v => v.id == nf.origem_id);
+  const venda = daEmpresa(req, DB.vendas || []).find(v => v.id == nf.origem_id);
   if (venda) { venda.status = 'ESTORNADA'; venda.motivo_estorno = 'NF cancelada: ' + motivo; }
   saveDB();
   res.json({ sucesso: true, mensagem: 'NF ' + nf.numero + ' cancelada! Venda estornada.' });
 });
 app.get('/api/nf/cupom/:id', (req, res) => {
-  const nf = (DB.notas_fiscais || []).find(n => n.id == req.params.id);
+  const nf = daEmpresa(req, DB.notas_fiscais || []).find(n => n.id == req.params.id);
   if (!nf) return res.status(404).json({ erro: 'NF não encontrada' });
   res.json({ cupom: { ...nf, danfe: 'DANFE gerada - código: ' + (nf.chave_acesso || 'SEM-CHAVE'), prefeitura_integrado: true } });
 });
 
 // ===== CHAMADOS / HELP DESK =====
 app.get('/api/chamados/lista', (req, res) => {
-  const chamados = (DB.chamados || []).slice(-50).reverse().map(c => ({
+  const chamados = daEmpresa(req, DB.chamados || []).slice(-50).reverse().map(c => ({
     ...c,
-    aberto_por_nome: c.aberto_por_nome || ((DB.funcionarios || []).find(f => Number(f.id) === Number(c.aberto_por_id)) || {}).nome,
-    responsavel_nome: c.responsavel_nome || ((DB.funcionarios || []).find(f => Number(f.id) === Number(c.responsavel_id)) || {}).nome
+    aberto_por_nome: c.aberto_por_nome || (daEmpresa(req, DB.funcionarios || []).find(f => Number(f.id) === Number(c.aberto_por_id)) || {}).nome,
+    responsavel_nome: c.responsavel_nome || (daEmpresa(req, DB.funcionarios || []).find(f => Number(f.id) === Number(c.responsavel_id)) || {}).nome
   }));
   res.json({ chamados });
 });
@@ -5116,15 +5168,15 @@ app.post('/api/chamados/abrir', (req, res) => {
   const titulo = String(req.body.titulo || '').trim();
   const motivo = String(req.body.motivo || req.body.descricao || '').trim();
   if (!titulo || !motivo) return res.json({ erro: 'Informe o título e o motivo do chamado.' });
-  const protocolo = 'CHM-' + anoSP() + '-' + String((DB.chamados || []).length + 1).padStart(5, '0');
+  const protocolo = 'CHM-' + anoSP() + '-' + String(daEmpresa(req, DB.chamados || []).length + 1).padStart(5, '0');
   DB.chamados = DB.chamados || [];
-  const abertoPor = (DB.funcionarios || []).find(f => Number(f.id) === Number(req.body.aberto_por_id)) || (DB.funcionarios || []).find(f => String(f.matricula || '').trim().toLowerCase() === String(req.body.matricula || '').trim().toLowerCase());
-  DB.chamados.push({ id: nextId('chamados'), protocolo, ...req.body, titulo, motivo, aberto_por_nome: (abertoPor || {}).nome || req.body.aberto_por_nome || null, status: 'aberto', prioridade: req.body.prioridade || 'media', aberto_em: agora(), tratativas: [], devolutivas: [] });
+  const abertoPor = daEmpresa(req, DB.funcionarios || []).find(f => Number(f.id) === Number(req.body.aberto_por_id)) || daEmpresa(req, DB.funcionarios || []).find(f => String(f.matricula || '').trim().toLowerCase() === String(req.body.matricula || '').trim().toLowerCase());
+  DB.chamados.push(carimbarEmpresa(req, { id: nextId('chamados'), protocolo, ...req.body, titulo, motivo, aberto_por_nome: (abertoPor || {}).nome || req.body.aberto_por_nome || null, status: 'aberto', prioridade: req.body.prioridade || 'media', aberto_em: agora(), tratativas: [], devolutivas: [] }));
   saveDB();
   res.json({ sucesso: true, protocolo });
 });
 app.post('/api/chamados/tratativa', (req, res) => {
-  const c = (DB.chamados || []).find(x => x.id == req.body.chamado_id);
+  const c = daEmpresa(req, DB.chamados || []).find(x => x.id == req.body.chamado_id);
   if (!c) return res.json({ erro: 'Chamado não encontrado' });
   c.tratativas = c.tratativas || [];
   c.tratativas.push({ id: nextId('tratativas'), ...req.body, data: agora() });
@@ -5134,7 +5186,7 @@ app.post('/api/chamados/tratativa', (req, res) => {
   res.json({ sucesso: true });
 });
 app.post('/api/chamados/devolutiva', (req, res) => {
-  const c = (DB.chamados || []).find(x => x.id == req.body.chamado_id);
+  const c = daEmpresa(req, DB.chamados || []).find(x => x.id == req.body.chamado_id);
   if (!c) return res.json({ erro: 'Chamado não encontrado' });
   c.devolutivas = c.devolutivas || [];
   c.devolutivas.push({ id: nextId('devolutivas'), ...req.body, data: agora(), enviada_para: req.body.enviada_para || 'cliente' });
@@ -5144,9 +5196,9 @@ app.post('/api/chamados/devolutiva', (req, res) => {
 
 // ===== PROTOCOLO DE ENTREGAS =====
 app.get('/api/protocolo-entregas/lista', (req, res) => {
-  const protocolos = (DB.protocolos_entrega || []).slice(-50).reverse().map(p => ({
+  const protocolos = daEmpresa(req, DB.protocolos_entrega || []).slice(-50).reverse().map(p => ({
     ...p,
-    entregador_nome: p.entregador_nome || p.entregador || ((DB.funcionarios || []).find(f => Number(f.id) === Number(p.entregador_id)) || {}).nome
+    entregador_nome: p.entregador_nome || p.entregador || (daEmpresa(req, DB.funcionarios || []).find(f => Number(f.id) === Number(p.entregador_id)) || {}).nome
   }));
   res.json({ protocolos });
 });
@@ -5157,14 +5209,14 @@ app.post('/api/protocolo-entregas/criar', (req, res) => {
   const valor = Number(req.body.valor ?? req.body.valor_total ?? 0);
   if (!destinatario || !entregadorNome || !itens) return res.json({ erro: 'Informe o destinatário, o entregador e os itens da entrega.' });
   if (!(valor > 0)) return res.json({ erro: 'Informe o valor da entrega (maior que zero).' });
-  const protocolo = 'ENT-' + hoje().replace(/-/g, '') + '-' + String((DB.protocolos_entrega || []).length + 1).padStart(4, '0');
+  const protocolo = 'ENT-' + hoje().replace(/-/g, '') + '-' + String(daEmpresa(req, DB.protocolos_entrega || []).length + 1).padStart(4, '0');
   DB.protocolos_entrega = DB.protocolos_entrega || [];
-  DB.protocolos_entrega.push({ id: nextId('protocolos_entrega'), protocolo, ...req.body, destinatario, entregador_nome: entregadorNome, itens, valor, status: 'pendente', criado_em: agora(), assinatura_recebedor: null });
+  DB.protocolos_entrega.push(carimbarEmpresa(req, { id: nextId('protocolos_entrega'), protocolo, ...req.body, destinatario, entregador_nome: entregadorNome, itens, valor, status: 'pendente', criado_em: agora(), assinatura_recebedor: null }));
   saveDB();
   res.json({ sucesso: true, protocolo });
 });
 app.post('/api/protocolo-entregas/confirmar', (req, res) => {
-  const p = (DB.protocolos_entrega || []).find(x => x.protocolo === req.body.protocolo);
+  const p = daEmpresa(req, DB.protocolos_entrega || []).find(x => x.protocolo === req.body.protocolo);
   if (!p) return res.json({ erro: 'Protocolo não encontrado' });
   p.status = 'entregue'; p.entregue_em = agora(); p.assinatura_recebedor = req.body.assinatura_recebedor || 'confirmado'; p.observacao_entrega = req.body.observacao || '';
   saveDB();
@@ -5186,9 +5238,9 @@ app.get('/api/checklists/modelos', (req, res) => {
 });
 app.post('/api/checklist/iniciar', (req, res) => {
   const itens = (req.body.itens || []).map((texto, i) => ({ id: i + 1, texto, marcado: false, marcado_por: null, marcado_em: null }));
-  const protocolo = 'CHK-' + hoje().replace(/-/g, '') + '-' + String((DB.checklists_exec || []).length + 1).padStart(4, '0');
+  const protocolo = 'CHK-' + hoje().replace(/-/g, '') + '-' + String(daEmpresa(req, DB.checklists_exec || []).length + 1).padStart(4, '0');
   DB.checklists_exec = DB.checklists_exec || [];
-  DB.checklists_exec.push({ id: nextId('checklists_exec'), protocolo, nome: req.body.nome || 'Checklist', itens, status: 'em_andamento', iniciado_por: req.body.funcionario_id || 1, iniciado_em: agora(), finalizado: false, aprovado: false });
+  DB.checklists_exec.push(carimbarEmpresa(req, { id: nextId('checklists_exec'), protocolo, nome: req.body.nome || 'Checklist', itens, status: 'em_andamento', iniciado_por: req.body.funcionario_id || 1, iniciado_em: agora(), finalizado: false, aprovado: false }));
   saveDB();
   res.json({ sucesso: true, protocolo, checklist_id: DB.checklists_exec[DB.checklists_exec.length - 1].id });
 });
@@ -5198,11 +5250,11 @@ app.post('/api/checklist/marcar-item', (req, res) => {
   const senha_adm = senhaAdministradorDe(req);
   if (!senha_operador) return res.json({ erro: 'Senha do operador obrigatória' });
   if (!senha_adm) return res.json({ erro: 'Senha do ADMINISTRADOR obrigatória' });
-  const op = (DB.funcionarios || []).find(f => verificarSenha(f.senha_hash, senha_operador));
-  const adm = (DB.funcionarios || []).find(f => verificarSenha(f.senha_hash, senha_adm) && f.role === 'admin');
+  const op = daEmpresa(req, DB.funcionarios || []).find(f => verificarSenha(f.senha_hash, senha_operador));
+  const adm = daEmpresa(req, DB.funcionarios || []).find(f => verificarSenha(f.senha_hash, senha_adm) && f.role === 'admin');
   if (!op) return res.json({ erro: 'Senha do operador inválida' });
   if (!adm) return res.json({ erro: 'Senha do administrador inválida' });
-  const chk = (DB.checklists_exec || []).find(c => c.id == checklist_id);
+  const chk = daEmpresa(req, DB.checklists_exec || []).find(c => c.id == checklist_id);
   if (!chk) return res.json({ erro: 'Checklist não encontrado' });
   const item = (chk.itens || []).find(i => i.id == item_id);
   if (!item) return res.json({ erro: 'Item não encontrado' });
@@ -5214,9 +5266,9 @@ app.post('/api/checklist/finalizar', (req, res) => {
   const { checklist_id } = req.body;
   const senha_adm = senhaAdministradorDe(req);
   if (!senha_adm) return res.json({ erro: 'Finalizar exige senha do administrador' });
-  const adm = (DB.funcionarios || []).find(f => verificarSenha(f.senha_hash, senha_adm) && f.role === 'admin');
+  const adm = daEmpresa(req, DB.funcionarios || []).find(f => verificarSenha(f.senha_hash, senha_adm) && f.role === 'admin');
   if (!adm) return res.json({ erro: 'Senha do administrador inválida' });
-  const chk = (DB.checklists_exec || []).find(c => c.id == checklist_id);
+  const chk = daEmpresa(req, DB.checklists_exec || []).find(c => c.id == checklist_id);
   if (!chk) return res.json({ erro: 'Checklist não encontrado' });
   const pendentes = (chk.itens || []).filter(i => !i.marcado).length;
   if (pendentes > 0) return res.json({ erro: 'Ainda existem ' + pendentes + ' item(ns) sem confirmação dupla (operador + ADM).' });
@@ -5227,7 +5279,7 @@ app.post('/api/checklist/finalizar', (req, res) => {
 
 // ===== UNIDADES (MATRIZ / FILIAL) - CRUD completo com nível de permissão =====
 app.get('/api/unidades', (req, res) => {
-  const unidades = (DB.unidades || []).map(u => ({
+  const unidades = daEmpresa(req, DB.unidades || []).map(u => ({
     ...u,
     nivel_permissao_label: ['', 'Apenas Ponto', 'Produção', 'Vendas', 'Supervisor', 'Gerente', 'Admin Total'][u.nivel_permissao || 1]
   }));
@@ -5237,19 +5289,19 @@ app.post('/api/unidades/salvar', (req, res) => {
   DB.unidades = DB.unidades || [];
   const { id } = req.body;
   if (id) {
-    const u = DB.unidades.find(x => x.id == id);
+    const u = daEmpresa(req, DB.unidades || []).find(x => x.id == id);
     if (u) Object.assign(u, req.body);
     else return res.json({ erro: 'Unidade não encontrada' });
   } else {
-    DB.unidades.push({ id: nextId('unidades'), ...req.body, criado_em: agora() });
+    DB.unidades.push(carimbarEmpresa(req, { id: nextId('unidades'), ...req.body, criado_em: agora() }));
   }
   saveDB();
   res.json({ sucesso: true });
 });
 app.post('/api/unidades/excluir', (req, res) => {
-  const u = (DB.unidades || []).find(x => x.id == req.body.id);
+  const u = daEmpresa(req, DB.unidades || []).find(x => x.id == req.body.id);
   if (u && u.tipo === 'matriz') return res.json({ erro: 'Não é possível excluir a Matriz!' });
-  DB.unidades = (DB.unidades || []).filter(x => x.id != req.body.id);
+  DB.unidades = (DB.unidades || []).filter(x => x.id != req.body.id || !pertenceEmpresa(req, x));
   saveDB();
   res.json({ sucesso: true });
 });
@@ -5259,9 +5311,9 @@ app.post('/api/funcionarios/permissao', (req, res) => {
   const { funcionario_id, nivel_permissao } = req.body;
   const senha_adm = senhaAdministradorDe(req);
   if (!senha_adm) return res.json({ erro: 'Alterar permissão exige senha do administrador' });
-  const adm = (DB.funcionarios || []).find(f => verificarSenha(f.senha_hash, senha_adm) && f.role === 'admin');
+  const adm = daEmpresa(req, DB.funcionarios || []).find(f => verificarSenha(f.senha_hash, senha_adm) && f.role === 'admin');
   if (!adm) return res.json({ erro: 'Senha do administrador inválida' });
-  const f = (DB.funcionarios || []).find(x => x.id == funcionario_id);
+  const f = daEmpresa(req, DB.funcionarios || []).find(x => x.id == funcionario_id);
   if (!f) return res.json({ erro: 'Funcionário não encontrado' });
   f.nivel_permissao = Number(nivel_permissao);
   f.permissao_alterada_por = adm.nome;
@@ -5283,10 +5335,10 @@ app.post('/api/funcionarios/filiais', async (req, res) => {
   const b = req.body || {};
   const funcionarioId = b.funcionario_id ?? b.id;
   if (funcionarioId === undefined || funcionarioId === null || funcionarioId === '') return res.status(400).json({ sucesso: false, erro: 'Informe o funcionário.' });
-  const f = (DB.funcionarios || []).find(x => String(x.id) === String(funcionarioId));
+  const f = daEmpresa(req, DB.funcionarios || []).find(x => String(x.id) === String(funcionarioId));
   if (!f) return res.status(404).json({ sucesso: false, erro: 'Funcionário não encontrado.' });
   if (!Array.isArray(b.unidades)) return res.status(400).json({ sucesso: false, erro: 'Informe as unidades liberadas.' });
-  const idsExistentes = new Set((DB.unidades || []).map(u => Number(u.id)));
+  const idsExistentes = new Set(daEmpresa(req, DB.unidades || []).map(u => Number(u.id)));
   const idsPedido = b.unidades.map(n => Number(n));
   const idInvalido = idsPedido.find(n => !Number.isFinite(n) || n <= 0 || !idsExistentes.has(n));
   if (idInvalido !== undefined) return res.status(400).json({ sucesso: false, erro: 'Unidade ' + idInvalido + ' não existe.' });
@@ -5294,46 +5346,46 @@ app.post('/api/funcionarios/filiais', async (req, res) => {
   const own = Number(f.unidade_id);
   if (Number.isFinite(own) && own > 0 && !unidades.includes(own)) unidades.push(own);
   unidades.sort((a, c) => a - c);
-  const mapa = lerMapaFiliaisServidor();
+  const mapa = lerMapaFiliaisServidor(req);
   mapa[String(f.id)] = unidades;
   if (USAR_SUPABASE) {
     try {
-      const { error: erroMapa } = await supabase.from('configuracoes_sistema').upsert({ chave: 'filiais_por_funcionario', valor: JSON.stringify(mapa), atualizado_em: agora() }, { onConflict: 'chave' });
+      const { error: erroMapa } = await supabase.from('configuracoes_sistema').upsert({ chave: 'filiais_por_funcionario', valor: JSON.stringify(mapa), empresa_id: empresaIdDe(req), atualizado_em: agora() }, { onConflict: 'chave' });
       if (erroMapa) throw erroMapa;
     } catch (e) {
       return res.status(500).json({ sucesso: false, erro: 'Não foi possível salvar as filiais no Supabase: ' + (e.message || e) + ' — rode a migração sql/15-folha-pagamento.sql.' });
     }
   }
-  salvarConfigSistema('filiais_por_funcionario', JSON.stringify(mapa));
+  salvarConfigSistema('filiais_por_funcionario', JSON.stringify(mapa), empresaIdDe(req));
   saveDB();
   res.json({ sucesso: true, funcionario_id: f.id, unidades, mapa });
 });
 
 // ===== COMPRAS / PEDIDOS A FORNECEDORES =====
-app.get('/api/compras/lista', (req, res) => res.json({ compras: (DB.compras || []).slice(-50).reverse() }));
+app.get('/api/compras/lista', (req, res) => res.json({ compras: daEmpresa(req, DB.compras || []).slice(-50).reverse() }));
 app.post('/api/compras/criar', (req, res) => {
   DB.compras = DB.compras || [];
   const protocolo = 'CMP-' + hoje().replace(/-/g,'') + '-' + String(DB.compras.length+1).padStart(4,'0');
-  DB.compras.push({ id: nextId('compras'), protocolo, ...req.body, status: 'pendente', criado_em: agora() });
+  DB.compras.push(carimbarEmpresa(req, { id: nextId('compras'), protocolo, ...req.body, status: 'pendente', criado_em: agora() }));
   saveDB();
   res.json({ sucesso: true, protocolo });
 });
 app.post('/api/compras/receber', (req, res) => {
-  const c = (DB.compras || []).find(x => x.id == req.body.compra_id);
+  const c = daEmpresa(req, DB.compras || []).find(x => x.id == req.body.compra_id);
   if (!c) return res.json({ erro: 'Compra não encontrada' });
   c.status = 'recebida'; c.recebido_em = agora(); c.observacao_recebimento = req.body.observacao || '';
   (c.itens || []).forEach(i => {
     DB.estoque = DB.estoque || [];
-    let e = DB.estoque.find(x => x.produto_id == i.produto_id);
+    let e = daEmpresa(req, DB.estoque || []).find(x => x.produto_id == i.produto_id);
     if (e) e.qty = Number(e.qty||0) + Number(i.qty||0);
-    else DB.estoque.push({ produto_id: i.produto_id, produto_nome: i.produto_nome, qty: Number(i.qty||0), valor_unitario: Number(i.valor_unitario||0), lote: 'CMP-'+c.id, validade: req.body.validade || null });
+    else DB.estoque.push(carimbarEmpresa(req, { produto_id: i.produto_id, produto_nome: i.produto_nome, qty: Number(i.qty||0), valor_unitario: Number(i.valor_unitario||0), lote: 'CMP-'+c.id, validade: req.body.validade || null }));
   });
   saveDB();
   res.json({ sucesso: true, mensagem: 'Compra '+c.protocolo+' recebida! Estoque atualizado.' });
 });
 
 // ===== DEVOLUÇÕES DE VENDA =====
-app.get('/api/devolucoes/lista', (req, res) => res.json({ devolucoes: (DB.devolucoes || []).slice(-50).reverse() }));
+app.get('/api/devolucoes/lista', (req, res) => res.json({ devolucoes: daEmpresa(req, DB.devolucoes || []).slice(-50).reverse() }));
 app.post('/api/devolucoes/registrar', (req, res) => {
   // A devolução também passa pelo caixa: aqui só nasce o registro e o
   // pedido de ajuste (AGUARDANDO_CAIXA). Depois da autenticação do
@@ -5341,7 +5393,7 @@ app.post('/api/devolucoes/registrar', (req, res) => {
   // gerado. O valor é calculado dos itens da venda (preço × qty).
   DB.devolucoes = DB.devolucoes || [];
   const protocolo = 'DEV-' + hoje().replace(/-/g,'') + '-' + String(DB.devolucoes.length+1).padStart(4,'0');
-  const venda = (DB.vendas || []).find(v => v.id == req.body.venda_id);
+  const venda = daEmpresa(req, DB.vendas || []).find(v => v.id == req.body.venda_id);
   if (!venda) return res.status(404).json({ sucesso: false, erro: 'Venda não encontrada.' });
   if (venda.unidade_id && !podeOperarUnidade(req.usuario, venda.unidade_id)) return res.status(403).json({ sucesso: false, erro: 'Venda de outra unidade.' });
   let valor = 0;
@@ -5351,7 +5403,7 @@ app.post('/api/devolucoes/registrar', (req, res) => {
     valor = arred2(valor + preco * Number(i.qty_devolvido||0));
   });
   const dev = { id: nextId('devolucoes'), protocolo, ...req.body, valor, status: 'AGUARDANDO_CAIXA', criado_em: agora() };
-  DB.devolucoes.push(dev);
+  DB.devolucoes.push(carimbarEmpresa(req, dev));
   const unidadeId = Number(req.body.unidade_id || venda.unidade_id || (req.usuario && req.usuario.unidade_id) || 1);
   const caixa = caixaAbertoDaUnidade(unidadeId);
   if (!caixa) return res.status(409).json({ sucesso: false, erro: 'Nenhum caixa aberto na unidade — abra o caixa antes de registrar a devolução.' });
@@ -5363,16 +5415,16 @@ app.post('/api/devolucoes/registrar', (req, res) => {
 });
 
 // ===== CONCILIAÇÃO BANCÁRIA =====
-app.get('/api/banco/extrato/lista', (req, res) => res.json({ extrato: (DB.bank_statement || []).slice(-100).reverse() }));
+app.get('/api/banco/extrato/lista', (req, res) => res.json({ extrato: daEmpresa(req, DB.bank_statement || []).slice(-100).reverse() }));
 app.post('/api/banco/extrato/importar', (req, res) => {
   DB.bank_statement = DB.bank_statement || [];
   const linhas = req.body.linhas || [];
-  linhas.forEach(l => DB.bank_statement.push({ id: nextId('bank'), ...l, conciliado: false, importado_em: agora() }));
+  linhas.forEach(l => DB.bank_statement.push(carimbarEmpresa(req, { id: nextId('bank'), ...l, conciliado: false, importado_em: agora() })));
   saveDB();
   res.json({ sucesso: true, importadas: linhas.length });
 });
 app.post('/api/banco/conciliar', (req, res) => {
-  const l = (DB.bank_statement || []).find(x => x.id == req.body.linha_id);
+  const l = daEmpresa(req, DB.bank_statement || []).find(x => x.id == req.body.linha_id);
   if (!l) return res.json({ erro: 'Linha não encontrada' });
   l.conciliado = true; l.conciliado_em = agora(); l.conta_correspondente = req.body.conta_id || null;
   saveDB();
@@ -5383,8 +5435,8 @@ app.post('/api/banco/conciliar', (req, res) => {
 app.get('/api/financeiro/fluxo-futuro', (req, res) => {
   const dias = Number(req.query.dias || 30);
   const hojeStr = hoje();
-  const aReceber = (DB.contas || []).filter(c => c.tipo === 'receber' && c.status === 'ABERTO' && c.vencimento >= hojeStr);
-  const aPagar = (DB.contas || []).filter(c => c.tipo === 'pagar' && c.status === 'ABERTO' && c.vencimento >= hojeStr);
+  const aReceber = daEmpresa(req, DB.contas || []).filter(c => c.tipo === 'receber' && c.status === 'ABERTO' && c.vencimento >= hojeStr);
+  const aPagar = daEmpresa(req, DB.contas || []).filter(c => c.tipo === 'pagar' && c.status === 'ABERTO' && c.vencimento >= hojeStr);
   const projecao = [];
   for (let d = 0; d < dias; d++) {
     const ds = deslocarDataSP(hojeStr, d);
@@ -5400,9 +5452,9 @@ app.post('/api/estoque/ajuste', (req, res) => {
   DB.estoque_ajustes = DB.estoque_ajustes || [];
   // A filial só ajusta o estoque da própria unidade; matriz/ADM escolhe.
   const unidadeId = unidadeEstoqueEfetiva(req);
-  DB.estoque_ajustes.push({ id: nextId('ajustes'), ...req.body, unidade_id: unidadeId, criado_em: agora() });
+  DB.estoque_ajustes.push(carimbarEmpresa(req, { id: nextId('ajustes'), ...req.body, unidade_id: unidadeId, criado_em: agora() }));
   DB.estoque = DB.estoque || [];
-  let e = DB.estoque.find(x => x.produto_id == req.body.produto_id && Number(x.unidade_id) === unidadeId);
+  let e = daEmpresa(req, DB.estoque || []).find(x => x.produto_id == req.body.produto_id && Number(x.unidade_id) === unidadeId);
   if (!e) return res.status(404).json({ sucesso: false, erro: 'Produto sem estoque nesta unidade.' });
   e.qty = req.body.tipo === 'entrada' ? Number(e.qty||0) + Number(req.body.qty||0) : Number(e.qty||0) - Number(req.body.qty||0);
   e.ultimo_ajuste = agora();
@@ -5411,24 +5463,24 @@ app.post('/api/estoque/ajuste', (req, res) => {
 });
 
 // ===== LOG DE AUDITORIA =====
-app.get('/api/auditoria/lista', (req, res) => res.json({ logs: (DB.audit_log || []).slice(-200).reverse() }));
-function registrarAuditoria(acao, detalhes, usuario_id) {
+app.get('/api/auditoria/lista', (req, res) => res.json({ logs: daEmpresa(req, DB.audit_log || []).slice(-200).reverse() }));
+function registrarAuditoria(acao, detalhes, usuario_id, empresaId) {
   DB.audit_log = DB.audit_log || [];
-  DB.audit_log.push({ id: nextId('audit'), acao, detalhes, usuario_id, data: agora() });
+  DB.audit_log.push(carimbarEmpresa(empresaId, { id: nextId('audit'), acao, detalhes, usuario_id, data: agora() }));
 }
 
 // ===== MANUTENÇÃO DE FROTA =====
-app.get('/api/frota/manutencoes', (req, res) => res.json({ manutencoes: (DB.frota_manutencao || []).slice(-50).reverse() }));
+app.get('/api/frota/manutencoes', (req, res) => res.json({ manutencoes: daEmpresa(req, DB.frota_manutencao || []).slice(-50).reverse() }));
 app.post('/api/frota/manutencao/registrar', (req, res) => {
   DB.frota_manutencao = DB.frota_manutencao || [];
-  DB.frota_manutencao.push({ id: nextId('manutencao'), ...req.body, status: req.body.status || 'concluida', criado_em: agora() });
+  DB.frota_manutencao.push(carimbarEmpresa(req, { id: nextId('manutencao'), ...req.body, status: req.body.status || 'concluida', criado_em: agora() }));
   saveDB();
   res.json({ sucesso: true });
 });
 
 // ===== PEDIDOS FINANCEIRO → CAIXA (Financeiro emite, caixa autentica) =====
 app.get('/api/pedidos-financeiro', (req, res) => {
-  let lista = (DB.pedidos_financeiro || []).slice().reverse();
+  let lista = daEmpresa(req, DB.pedidos_financeiro || []).slice().reverse();
   if (req.query.status) lista = lista.filter(p => String(p.status||'') === String(req.query.status));
   if (req.query.tipo) lista = lista.filter(p => String(p.tipo||'') === String(req.query.tipo));
   if (req.query.caixa_id) lista = lista.filter(p => String(p.caixa_id||'') === String(req.query.caixa_id));
@@ -5442,7 +5494,7 @@ app.get('/api/pedidos-financeiro', (req, res) => {
 app.post('/api/caixa/autenticar-pedido', verificarEstado, async (req, res) => {
   const caixa = await autenticarCaixa(req);
   if (!caixa) return res.status(401).json({ sucesso: false, erro: 'Matrícula ou senha do caixa inválida — só o caixa de plantão autentica o pedido.' });
-  const pedido = (DB.pedidos_financeiro||[]).find(p => Number(p.id) === Number(req.body.pedido_id));
+  const pedido = daEmpresa(req, DB.pedidos_financeiro || []).find(p => Number(p.id) === Number(req.body.pedido_id));
   if (!pedido) return res.status(404).json({ sucesso: false, erro: 'Pedido não encontrado.' });
   if (pedido.status === 'CONCLUIDO') return res.json({ sucesso: true, ja_concluido: true, mensagem: 'Pedido já concluído.' });
   if (pedido.status === 'CANCELADO') return res.status(409).json({ sucesso: false, erro: 'Pedido cancelado.' });
@@ -5454,7 +5506,7 @@ app.post('/api/caixa/autenticar-pedido', verificarEstado, async (req, res) => {
     pedido.administrador_nome = adm.nome || adm.matricula;
   }
   if (pedido.despesa_eventual && !pedido.despesa_autorizada) return res.status(409).json({ sucesso: false, erro: 'Despesa eventual sem comprovante — aguarde a autorização do administrador com a justificativa.' });
-  const cx = (DB.caixas||[]).find(c => String(c.id) === String(pedido.caixa_id)) || caixaAbertoDaUnidade(pedido.unidade_id);
+  const cx = daEmpresa(req, DB.caixas || []).find(c => String(c.id) === String(pedido.caixa_id)) || caixaAbertoDaUnidade(pedido.unidade_id);
   if (!cx || cx.status !== 'aberto') return res.status(409).json({ sucesso: false, erro: 'Nenhum caixa aberto para autenticar o pedido.' });
   // Pedido do site: o pagamento ainda não foi recebido — o caixa só
   // libera para a entrega; a confirmação do pagamento acontece no
@@ -5477,24 +5529,24 @@ app.post('/api/caixa/autenticar-pedido', verificarEstado, async (req, res) => {
 app.post('/api/pedidos-financeiro/:id/aceitar-caixa', verificarEstado, async (req, res) => {
   const caixa = await autenticarCaixa(req);
   if (!caixa) return res.status(401).json({ sucesso: false, erro: 'Matrícula ou senha do caixa inválida.' });
-  const pedido = (DB.pedidos_financeiro||[]).find(p => Number(p.id) === Number(req.params.id));
+  const pedido = daEmpresa(req, DB.pedidos_financeiro || []).find(p => Number(p.id) === Number(req.params.id));
   if (!pedido) return res.status(404).json({ sucesso: false, erro: 'Pedido não encontrado.' });
   if (pedido.tipo !== 'PAGAMENTO_FORNECEDOR') return res.status(400).json({ sucesso: false, erro: 'Só o pagamento a fornecedor tem o aceite do caixa.' });
   if (pedido.status !== 'AGUARDANDO_CAIXA') return res.status(409).json({ sucesso: false, erro: 'Pedido no status ' + pedido.status + '.' });
   pedido.status = 'AGUARDANDO_FINANCEIRO';
   pedido.aceito_por = caixa.id; pedido.aceito_por_nome = caixa.nome || caixa.matricula; pedido.aceito_em = agora();
-  DB.autorizacoes.push({ id: nextId('autorizacoes'), codigo: 'AUT-' + Date.now(), tipo_acao: 'pagamento_fornecedor', solicitante_id: caixa.id, dados_acao: { pedido_id: pedido.id, valor: pedido.total, fornecedor: pedido.fornecedor_nome }, status: 'pendente', data_solicitacao: agora(), motivo: 'Pagamento a fornecedor ' + (pedido.fornecedor_nome||'') + ' (' + pedido.codigo + ') — caixa aceitou, aguardando autorização do Financeiro.' });
+  DB.autorizacoes.push(carimbarEmpresa(req, { id: nextId('autorizacoes'), codigo: 'AUT-' + Date.now(), tipo_acao: 'pagamento_fornecedor', solicitante_id: caixa.id, dados_acao: { pedido_id: pedido.id, valor: pedido.total, fornecedor: pedido.fornecedor_nome }, status: 'pendente', data_solicitacao: agora(), motivo: 'Pagamento a fornecedor ' + (pedido.fornecedor_nome||'') + ' (' + pedido.codigo + ') — caixa aceitou, aguardando autorização do Financeiro.' }));
   saveDB();
   res.json({ sucesso: true, status: 'AGUARDANDO_FINANCEIRO', mensagem: 'Caixa aceitou — agora o Financeiro precisa autorizar.' });
 });
 
 // Financeiro solicita o pagamento a um fornecedor (boleto de serviço).
 app.post('/api/pedidos-financeiro/solicitar-pagamento-fornecedor', verificarEstado, (req, res) => {
-  const fornecedor = (DB.fornecedores||[]).find(f => Number(f.id) === Number(req.body.fornecedor_id));
+  const fornecedor = daEmpresa(req, DB.fornecedores || []).find(f => Number(f.id) === Number(req.body.fornecedor_id));
   if (!fornecedor) return res.status(404).json({ sucesso: false, erro: 'Fornecedor não encontrado.' });
   const unidadeId = Number(req.body.unidade_id || (req.usuario && req.usuario.unidade_id) || 1);
   let caixa = null;
-  if (req.body.caixa_id) caixa = (DB.caixas||[]).find(x => String(x.id) === String(req.body.caixa_id) && x.status === 'aberto') || null;
+  if (req.body.caixa_id) caixa = daEmpresa(req, DB.caixas || []).find(x => String(x.id) === String(req.body.caixa_id) && x.status === 'aberto') || null;
   if (!caixa) caixa = caixaAbertoDaUnidade(unidadeId);
   if (!caixa) return res.status(409).json({ sucesso: false, erro: 'Nenhum caixa aberto — abra o caixa antes de solicitar o pagamento.' });
   const meio = meioPagamentoDe(req.body.tipo_transacao || req.body.forma_pagamento || 'PIX');
@@ -5510,23 +5562,23 @@ app.post('/api/pedidos-financeiro/solicitar-pagamento-fornecedor', verificarEsta
 app.post('/api/pedidos-financeiro/criar', verificarEstado, (req, res) => {
   const unidadeId = Number(req.body.unidade_id || (req.usuario && req.usuario.unidade_id) || 1);
   let caixa = null;
-  if (req.body.caixa_id) caixa = (DB.caixas||[]).find(x => String(x.id) === String(req.body.caixa_id) && x.status === 'aberto') || null;
+  if (req.body.caixa_id) caixa = daEmpresa(req, DB.caixas || []).find(x => String(x.id) === String(req.body.caixa_id) && x.status === 'aberto') || null;
   if (!caixa) caixa = caixaAbertoDaUnidade(unidadeId);
   if (!caixa) return res.status(409).json({ sucesso: false, erro: 'Nenhum caixa aberto na unidade.' });
   const r = criarPedidoFinanceiro({ ...req.body, unidade_id: unidadeId, caixa_id: caixa.id, criado_por: req.usuario && req.usuario.id, criado_por_nome: req.usuario && (req.usuario.nome || req.usuario.matricula) });
   if (!r.ok) return res.status(400).json({ sucesso: false, erro: r.erro });
   if (r.pedido.tipo === 'PAGAMENTO_FORNECEDOR') {
     r.pedido.status = 'AGUARDANDO_FINANCEIRO';
-    DB.autorizacoes.push({ id: nextId('autorizacoes'), codigo: 'AUT-' + Date.now(), tipo_acao: 'pagamento_fornecedor', solicitante_id: req.usuario && req.usuario.id, dados_acao: { pedido_id: r.pedido.id, valor: r.pedido.total, fornecedor: r.pedido.fornecedor_nome }, status: 'pendente', data_solicitacao: agora(), motivo: 'Pagamento a fornecedor ' + (r.pedido.fornecedor_nome||'') + ' (' + r.pedido.codigo + ') — iniciado no caixa, aguardando autorização do Financeiro.' });
+    DB.autorizacoes.push(carimbarEmpresa(req, { id: nextId('autorizacoes'), codigo: 'AUT-' + Date.now(), tipo_acao: 'pagamento_fornecedor', solicitante_id: req.usuario && req.usuario.id, dados_acao: { pedido_id: r.pedido.id, valor: r.pedido.total, fornecedor: r.pedido.fornecedor_nome }, status: 'pendente', data_solicitacao: agora(), motivo: 'Pagamento a fornecedor ' + (r.pedido.fornecedor_nome||'') + ' (' + r.pedido.codigo + ') — iniciado no caixa, aguardando autorização do Financeiro.' }));
   }
   saveDB();
   res.json({ sucesso: true, pedido_id: r.pedido.id, codigo: r.pedido.codigo, status: r.pedido.status, mensagem: 'Pedido ' + r.pedido.codigo + ' criado — status ' + r.pedido.status + '.' });
 });
 
 // ===== RELATÓRIOS DIÁRIOS DA TESOURARIA =====
-app.get('/api/tesouraria/relatorios', (req, res) => res.json({ relatorios: (DB.relatorios_diarios || []).slice().reverse().slice(0, 60) }));
+app.get('/api/tesouraria/relatorios', (req, res) => res.json({ relatorios: daEmpresa(req, DB.relatorios_diarios || []).slice().reverse().slice(0, 60) }));
 app.get('/api/tesouraria/relatorio/:data', (req, res) => {
-  const r = (DB.relatorios_diarios || []).find(x => String(x.data||'') === String(req.params.data));
+  const r = daEmpresa(req, DB.relatorios_diarios || []).find(x => String(x.data||'') === String(req.params.data));
   if (!r) return res.status(404).json({ erro: 'Relatório não encontrado para ' + req.params.data });
   res.json({ relatorio: r });
 });
@@ -5535,23 +5587,23 @@ app.get('/api/tesouraria/relatorio/:data', (req, res) => {
 app.get('/api/caixas/adm', (req, res) => {
   if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador vê os caixas.' });
   const hojeStr = hoje();
-  const caixas = (DB.caixas || []).map(c => {
-    const movsHoje = (DB.mov_caixa||[]).filter(m => Number(m.caixa_id||0) === Number(c.id) && dataSP(m.created_at) === hojeStr && String(m.tipo||'') !== 'FECHAMENTO_CAIXA');
+  const caixas = daEmpresa(req, DB.caixas || []).map(c => {
+    const movsHoje = daEmpresa(req, DB.mov_caixa || []).filter(m => Number(m.caixa_id||0) === Number(c.id) && dataSP(m.created_at) === hojeStr && String(m.tipo||'') !== 'FECHAMENTO_CAIXA');
     const creditos = movsHoje.filter(m => m.natureza === 'CREDITO').reduce((s,m) => s + Number(m.valor||0), 0);
     const debitos = movsHoje.filter(m => m.natureza !== 'CREDITO').reduce((s,m) => s + Number(m.valor||0), 0);
     const ultimaMov = movsHoje[movsHoje.length - 1];
     return { id: c.id, nome: c.nome, status: c.status, unidade_id: c.unidade_id, saldo_atual: c.saldo_atual, aberta_em: c.aberta_em, aberta_por: c.aberta_por, fechada_em: c.fechada_em, minutos_aberto: c.aberta_em ? Math.max(0, Math.round((Date.now() - new Date(c.aberta_em).getTime()) / 60000)) : null, movimentos_hoje: movsHoje.length, creditos_hoje: arred2(creditos), debitos_hoje: arred2(debitos), ultima_movimentacao: ultimaMov ? ultimaMov.created_at : null };
   });
-  const tes = (DB.tesouraria || []).find(t => t.data === hojeStr) || null;
+  const tes = daEmpresa(req, DB.tesouraria || []).find(t => t.data === hojeStr) || null;
   res.json({ caixas, abertos: caixas.filter(c => c.status === 'aberto').length, tesouraria: tes ? { id: tes.id, status: tes.status, saldo_atual: tes.saldo_atual, aberta_em: tes.aberta_em, fechada_em: tes.fechada_em } : null });
 });
 
 // ===== CONTABILIDADE A PARTIR DA TESOURARIA =====
 app.get('/api/contabilidade/lancamentos', (req, res) => {
   const data = String(req.query.data || hoje());
-  const tes = (DB.tesouraria || []).find(t => t.data === data) || (DB.tesouraria || []).find(t => t.data === hoje()) || null;
-  const movs = (DB.mov_caixa || []).filter(m => dataSP(m.created_at) === data);
-  const lancamentos = (DB.gestao_lancamentos_contabeis || []).filter(l => String(l.data_lancamento||'').slice(0,10) === data);
+  const tes = daEmpresa(req, DB.tesouraria || []).find(t => t.data === data) || daEmpresa(req, DB.tesouraria || []).find(t => t.data === hoje()) || null;
+  const movs = daEmpresa(req, DB.mov_caixa || []).filter(m => dataSP(m.created_at) === data);
+  const lancamentos = daEmpresa(req, DB.gestao_lancamentos_contabeis || []).filter(l => String(l.data_lancamento||'').slice(0,10) === data);
   res.json({ data, tesouraria_aberta: !!(tes && tes.status === 'aberta'), movimentos: movs.slice().reverse(), lancamentos: lancamentos.slice().reverse(), aviso_tesouraria_aberta: (tes && tes.status === 'aberta') ? 'tesouraria aberta — lançamento só pelo fechamento' : null });
 });
 
@@ -5559,41 +5611,41 @@ app.get('/api/contabilidade/lancamentos', (req, res) => {
 app.get('/api/crm/atividades', (req, res) => {
   const u = req.usuario || {};
   const ehGestor = ehAdminERP(u) || ['gerente'].includes(String(u.role||'').toLowerCase()) || Number(u.nivel_permissao||0) >= 5;
-  let lista = (DB.crm_atividades || []).slice().reverse();
+  let lista = daEmpresa(req, DB.crm_atividades || []).slice().reverse();
   if (!ehGestor) lista = lista.filter(a => String(a.vendedor_id||'') === String(u.id||'') || String(a.vendedor_nome||'') === String(u.nome||''));
   if (req.query.cliente_id) lista = lista.filter(a => String(a.cliente_id||'') === String(req.query.cliente_id));
   if (req.query.status) lista = lista.filter(a => String(a.status||'') === String(req.query.status));
-  const comEventos = lista.map(a => ({ ...a, eventos: (DB.crm_atividade_eventos||[]).filter(e => Number(e.atividade_id) === Number(a.id)).sort((x,y) => String(x.criado_em||'').localeCompare(String(y.criado_em||''))) }));
+  const comEventos = lista.map(a => ({ ...a, eventos: daEmpresa(req, DB.crm_atividade_eventos || []).filter(e => Number(e.atividade_id) === Number(a.id)).sort((x,y) => String(x.criado_em||'').localeCompare(String(y.criado_em||''))) }));
   res.json({ atividades: comEventos.slice(0, 200) });
 });
 app.post('/api/crm/atividades', (req, res) => {
   if (!DB.crm_atividades) return res.status(500).json({ sucesso: false, erro: 'Tabela crm_atividades não encontrada no Supabase — rode a migração sql/13-servidor-tabelas.sql.' });
   const u = req.usuario || {};
   const a = { id: nextId('crm_atividades'), unidade_id: Number(req.body.unidade_id || u.unidade_id || 1), cliente_id: req.body.cliente_id || null, cliente_nome: req.body.cliente_nome || null, vendedor_id: u.id || req.body.vendedor_id || null, vendedor_nome: u.nome || req.body.vendedor_nome || null, tipo: req.body.tipo || 'ligacao', assunto: req.body.assunto || '', descricao: req.body.descricao || '', status: req.body.status || 'pendente', proximo_contato: req.body.proximo_contato || null, criado_em: agora() };
-  DB.crm_atividades.push(a);
+  DB.crm_atividades.push(carimbarEmpresa(req, a));
   DB.crm_atividade_eventos = DB.crm_atividade_eventos || [];
-  DB.crm_atividade_eventos.push({ id: nextId('crm_atividade_eventos'), atividade_id: a.id, autor: a.vendedor_nome || 'sistema', texto: 'Atividade criada (' + a.tipo + ' — ' + (a.assunto||'') + ').', criado_em: agora() });
+  DB.crm_atividade_eventos.push(carimbarEmpresa(req, { id: nextId('crm_atividade_eventos'), atividade_id: a.id, autor: a.vendedor_nome || 'sistema', texto: 'Atividade criada (' + a.tipo + ' — ' + (a.assunto||'') + ').', criado_em: agora() }));
   saveDB();
   res.json({ sucesso: true, atividade: a });
 });
 app.post('/api/crm/atividades/:id/evento', (req, res) => {
-  const a = (DB.crm_atividades||[]).find(x => Number(x.id) === Number(req.params.id));
+  const a = daEmpresa(req, DB.crm_atividades || []).find(x => Number(x.id) === Number(req.params.id));
   if (!a) return res.status(404).json({ sucesso: false, erro: 'Atividade não encontrada.' });
   if (!DB.crm_atividade_eventos) return res.status(500).json({ sucesso: false, erro: 'Tabela crm_atividade_eventos não encontrada no Supabase — rode a migração sql/13-servidor-tabelas.sql.' });
   const ev = { id: nextId('crm_atividade_eventos'), atividade_id: a.id, autor: (req.usuario && (req.usuario.nome || req.usuario.matricula)) || req.body.autor || 'sistema', texto: req.body.texto || '', criado_em: agora() };
-  DB.crm_atividade_eventos.push(ev);
+  DB.crm_atividade_eventos.push(carimbarEmpresa(req, ev));
   saveDB();
   res.json({ sucesso: true, evento: ev });
 });
 app.post('/api/crm/atividades/:id/etapa', (req, res) => {
-  const a = (DB.crm_atividades||[]).find(x => Number(x.id) === Number(req.params.id));
+  const a = daEmpresa(req, DB.crm_atividades || []).find(x => Number(x.id) === Number(req.params.id));
   if (!a) return res.status(404).json({ sucesso: false, erro: 'Atividade não encontrada.' });
   const etapa = String(req.body.status || req.body.etapa || '');
   if (!etapa) return res.status(400).json({ sucesso: false, erro: 'Informe a etapa.' });
   a.status = etapa;
   if (req.body.proximo_contato !== undefined) a.proximo_contato = req.body.proximo_contato;
   DB.crm_atividade_eventos = DB.crm_atividade_eventos || [];
-  DB.crm_atividade_eventos.push({ id: nextId('crm_atividade_eventos'), atividade_id: a.id, autor: (req.usuario && (req.usuario.nome || req.usuario.matricula)) || 'sistema', texto: 'Etapa alterada para ' + etapa + '.', criado_em: agora() });
+  DB.crm_atividade_eventos.push(carimbarEmpresa(req, { id: nextId('crm_atividade_eventos'), atividade_id: a.id, autor: (req.usuario && (req.usuario.nome || req.usuario.matricula)) || 'sistema', texto: 'Etapa alterada para ' + etapa + '.', criado_em: agora() }));
   saveDB();
   res.json({ sucesso: true, atividade: a });
 });
@@ -5601,13 +5653,13 @@ app.post('/api/crm/atividades/:id/etapa', (req, res) => {
 // ===== BANCO / API PIX — SÓ A CONFIGURAÇÃO (a integração é futura) =====
 app.get('/api/banco/config', (req, res) => {
   if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador vê a configuração do banco.' });
-  res.json({ config: bancoApiConfigPublica(), status: bancoApiConfigurada() });
+  res.json({ config: bancoApiConfigPublica(empresaIdDe(req)), status: bancoApiConfigurada(empresaIdDe(req)) });
 });
 app.post('/api/banco/config', (req, res) => {
   if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador edita a configuração do banco.' });
   if (!DB.banco_api_config) return res.status(500).json({ sucesso: false, erro: 'Tabela banco_api_config não encontrada no Supabase — rode a migração sql/13-servidor-tabelas.sql.' });
-  let cfg = DB.banco_api_config[0] || null;
-  if (!cfg){ cfg = { id: nextId('banco_api_config'), unidade_id: 1 }; DB.banco_api_config.push(cfg); }
+  let cfg = daEmpresa(req, DB.banco_api_config || [])[0] || null;
+  if (!cfg){ cfg = { id: nextId('banco_api_config'), unidade_id: 1 }; DB.banco_api_config.push(carimbarEmpresa(req, cfg)); }
   const b = req.body || {};
   // Segredos: o front manda '••••••••' quando não mudou — nunca
   // sobrescreve o valor guardado com a máscara.
@@ -5623,7 +5675,7 @@ app.post('/api/banco/config', (req, res) => {
   cfg.atualizado_por = (req.usuario && req.usuario.id) || null;
   cfg.atualizado_em = agora();
   saveDB();
-  res.json({ sucesso: true, config: bancoApiConfigPublica(), status: bancoApiConfigurada() });
+  res.json({ sucesso: true, config: bancoApiConfigPublica(empresaIdDe(req)), status: bancoApiConfigurada(empresaIdDe(req)) });
 });
 
 // ===== PREFERÊNCIAS DO PAINEL DO USUÁRIO (servidor — nada no navegador) =====
@@ -5635,15 +5687,15 @@ app.get('/api/usuario/painel-prefs', (req, res) => {
   // usuário não pode ler as preferências do painel de outro.
   const matricula = String((req.usuario && req.usuario.matricula) || '').trim().toUpperCase();
   if (!matricula) return res.json({ prefs: null });
-  const row = (DB.usuario_painel_prefs||[]).find(r => String(r.matricula||'').toUpperCase() === matricula) || null;
+  const row = daEmpresa(req, DB.usuario_painel_prefs || []).find(r => String(r.matricula||'').toUpperCase() === matricula) || null;
   res.json({ prefs: row ? { matricula: row.matricula, atalhos_ordem: row.atalhos_ordem || [], atalhos_visiveis: row.atalhos_visiveis || null, fundo_cor: row.fundo_cor || null, fundo_imagem: row.fundo_imagem || null, meeting_posicao: row.meeting_posicao || null, tela_atual: row.tela_atual || null } : null });
 });
 app.post('/api/usuario/painel-prefs', (req, res) => {
   const matricula = String((req.usuario && req.usuario.matricula) || '').trim().toUpperCase();
   if (!matricula) return res.status(400).json({ sucesso: false, erro: 'Matrícula não informada.' });
   if (!DB.usuario_painel_prefs) return res.status(500).json({ sucesso: false, erro: 'Tabela usuario_painel_prefs não encontrada no Supabase — rode a migração sql/13-servidor-tabelas.sql.' });
-  let row = DB.usuario_painel_prefs.find(r => String(r.matricula||'').toUpperCase() === matricula);
-  if (!row){ row = { matricula, funcionario_id: (req.usuario && req.usuario.id) || null, atalhos_ordem: [], atalhos_visiveis: null, fundo_cor: null, fundo_imagem: null, meeting_posicao: null, tela_atual: null, atualizado_em: agora() }; DB.usuario_painel_prefs.push(row); }
+  let row = daEmpresa(req, DB.usuario_painel_prefs || []).find(r => String(r.matricula||'').toUpperCase() === matricula);
+  if (!row){ row = { matricula, funcionario_id: (req.usuario && req.usuario.id) || null, atalhos_ordem: [], atalhos_visiveis: null, fundo_cor: null, fundo_imagem: null, meeting_posicao: null, tela_atual: null, atualizado_em: agora() }; DB.usuario_painel_prefs.push(carimbarEmpresa(req, row)); }
   if (req.body.atalhos_ordem !== undefined) row.atalhos_ordem = req.body.atalhos_ordem;
   if (req.body.atalhos_visiveis !== undefined) row.atalhos_visiveis = req.body.atalhos_visiveis;
   if (req.body.fundo_cor !== undefined) row.fundo_cor = req.body.fundo_cor;
@@ -5675,15 +5727,15 @@ function meetingVisivelPara(m, u) {
 }
 app.get('/api/meetings', (req, res) => {
   const u = req.usuario || {};
-  const meetings = (DB.meetings || []).filter(m => meetingVisivelPara(m, u));
+  const meetings = daEmpresa(req, DB.meetings || []).filter(m => meetingVisivelPara(m, u));
   const ids = new Set(meetings.map(m => Number(m.id)));
   const mensagens = {};
-  for (const msg of (DB.meeting_mensagens || [])) {
+  for (const msg of daEmpresa(req, DB.meeting_mensagens || [])) {
     if (!ids.has(Number(msg.meeting_id))) continue;
     (mensagens[msg.meeting_id] = mensagens[msg.meeting_id] || []).push(msg);
   }
   const nome = String(u.nome || '');
-  const dms = (DB.meeting_dms || []).filter(d => String(d.de) === nome || String(d.para) === nome);
+  const dms = daEmpresa(req, DB.meeting_dms || []).filter(d => String(d.de) === nome || String(d.para) === nome);
   res.json({ meetings, mensagens, dms });
 });
 app.post('/api/meetings', (req, res) => {
@@ -5695,26 +5747,26 @@ app.post('/api/meetings', (req, res) => {
   if (!titulo || !data || !hora) return res.json({ sucesso: false, erro: 'Informe título, data e hora da reunião.' });
   DB.meetings = DB.meetings || [];
   const m = { id: nextId('meetings'), titulo, data, hora, duracao: Number(req.body.duracao || 60), participantes: Array.isArray(req.body.participantes) ? req.body.participantes : [], sala: String(req.body.sala || ''), pauta: String(req.body.pauta || ''), lembrete: String(req.body.lembrete || ''), criador: u.nome || '', criador_matricula: u.matricula || '', status: 'agendada', criado_em: agora() };
-  DB.meetings.push(m);
+  DB.meetings.push(carimbarEmpresa(req, m));
   saveDB();
   res.json({ sucesso: true, meeting: m });
 });
 app.post('/api/meetings/:id/mensagens', (req, res) => {
   const u = req.usuario || {};
-  const m = (DB.meetings || []).find(x => String(x.id) === String(req.params.id));
+  const m = daEmpresa(req, DB.meetings || []).find(x => String(x.id) === String(req.params.id));
   if (!m) return res.json({ sucesso: false, erro: 'Reunião não encontrada.' });
   if (!meetingVisivelPara(m, u)) return res.status(403).json({ sucesso: false, erro: 'Você não participa desta reunião.' });
   const texto = String(req.body.texto || '').trim();
   if (!texto) return res.json({ sucesso: false, erro: 'Escreva uma mensagem.' });
   DB.meeting_mensagens = DB.meeting_mensagens || [];
   const msg = { id: nextId('meeting_mensagens'), meeting_id: Number(m.id), autor: u.nome || '', autor_matricula: u.matricula || '', texto, data: agora() };
-  DB.meeting_mensagens.push(msg);
+  DB.meeting_mensagens.push(carimbarEmpresa(req, msg));
   saveDB();
   res.json({ sucesso: true, mensagem: msg });
 });
 app.get('/api/meeting/dms', (req, res) => {
   const nome = String((req.usuario && req.usuario.nome) || '');
-  res.json({ dms: (DB.meeting_dms || []).filter(d => String(d.de) === nome || String(d.para) === nome) });
+  res.json({ dms: daEmpresa(req, DB.meeting_dms || []).filter(d => String(d.de) === nome || String(d.para) === nome) });
 });
 app.post('/api/meeting/dms', (req, res) => {
   const u = req.usuario || {};
@@ -5724,7 +5776,7 @@ app.post('/api/meeting/dms', (req, res) => {
   DB.meeting_dms = DB.meeting_dms || [];
   const chave = [String(u.nome || ''), para].sort().join(' <> ');
   const msg = { id: nextId('meeting_dms'), chave, de: u.nome || '', de_matricula: u.matricula || '', para, texto, data: agora() };
-  DB.meeting_dms.push(msg);
+  DB.meeting_dms.push(carimbarEmpresa(req, msg));
   saveDB();
   res.json({ sucesso: true, mensagem: msg });
 });
@@ -5733,9 +5785,9 @@ app.post('/api/presenca', (req, res) => {
   const matricula = String(u.matricula || req.body.matricula || '').trim().toUpperCase();
   if (!matricula) return res.status(400).json({ sucesso: false, erro: 'Matrícula não informada.' });
   DB.meeting_presenca = DB.meeting_presenca || [];
-  let row = DB.meeting_presenca.find(r => String(r.matricula || '').toUpperCase() === matricula);
+  let row = daEmpresa(req, DB.meeting_presenca || []).find(r => String(r.matricula || '').toUpperCase() === matricula);
   const agoraIso = new Date().toISOString();
-  if (!row) { row = { matricula, usuario: u.nome || '', cargo: u.cargo || u.role || '', tela: '', entrada: '', ultimo_sinal: agoraIso }; DB.meeting_presenca.push(row); }
+  if (!row) { row = { matricula, usuario: u.nome || '', cargo: u.cargo || u.role || '', tela: '', entrada: '', ultimo_sinal: agoraIso }; DB.meeting_presenca.push(carimbarEmpresa(req, row)); }
   row.usuario = u.nome || row.usuario; row.cargo = u.cargo || u.role || row.cargo;
   row.tela = String(req.body.tela || row.tela || 'dashboard');
   if (!row.entrada) row.entrada = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
@@ -5747,7 +5799,7 @@ app.get('/api/presenca', (req, res) => {
   // Online = sinal nos últimos 120s. O front já conhece os funcionários
   // e marca os demais como offline; aqui só voltam os que estão ativos.
   const limite = Date.now() - 120000;
-  const usuarios = (DB.meeting_presenca || [])
+  const usuarios = daEmpresa(req, DB.meeting_presenca || [])
     .filter(r => new Date(r.ultimo_sinal || 0).getTime() >= limite)
     .map(r => ({ usuario: r.usuario, matricula: r.matricula, cargo: r.cargo, tela: r.tela, entrada: r.entrada, online: true, ultimo_sinal: r.ultimo_sinal }));
   res.json({ usuarios });
@@ -5762,14 +5814,16 @@ function adminSemSenha(f) {
   const { senha_hash, ultimas_senhas, senha, ...resto } = f;
   return resto;
 }
-function configSistema(chave) {
-  const row = (DB.configuracoes_sistema || []).find(r => String(r.chave || '') === String(chave));
+function configSistema(chave, empresaId) {
+  const empresa = empresaIdDe(empresaId);
+  const row = (DB.configuracoes_sistema || []).find(r => String(r.chave || '') === String(chave) && Number(r.empresa_id || EMPRESA_PADRAO) === empresa);
   return row ? row.valor : null;
 }
-function salvarConfigSistema(chave, valor) {
+function salvarConfigSistema(chave, valor, empresaId) {
+  const empresa = empresaIdDe(empresaId);
   DB.configuracoes_sistema = DB.configuracoes_sistema || [];
-  let row = DB.configuracoes_sistema.find(r => String(r.chave || '') === String(chave));
-  if (!row) { row = { chave, valor, atualizado_em: agora() }; DB.configuracoes_sistema.push(row); }
+  let row = DB.configuracoes_sistema.find(r => String(r.chave || '') === String(chave) && Number(r.empresa_id || EMPRESA_PADRAO) === empresa);
+  if (!row) { row = { chave, valor, empresa_id: empresa, atualizado_em: agora() }; DB.configuracoes_sistema.push(row); }
   else { row.valor = valor; row.atualizado_em = agora(); }
 }
 // Filiais liberadas por funcionário (permissão por filial): mapa guardado
@@ -5778,11 +5832,11 @@ function salvarConfigSistema(chave, valor) {
 // é exatamente o de hoje. `unidadesVisiveisDoUsuario` devolve `null`
 // quando o usuário vê todas as filiais (matriz/admin) ou a lista de ids
 // que ele pode ver e operar (a própria unidade sempre incluída).
-function lerMapaFiliaisServidor() {
-  return lerMapaFiliais(DB.configuracoes_sistema || []);
+function lerMapaFiliaisServidor(empresaId) {
+  return lerMapaFiliais(DB.configuracoes_sistema || [], empresaIdDe(empresaId));
 }
 function unidadesVisiveisDoUsuario(usuario) {
-  return unidadesVisiveis(usuario, lerMapaFiliaisServidor(), DB.unidades || []);
+  return unidadesVisiveis(usuario, lerMapaFiliaisServidor(usuario), daEmpresa(usuario, DB.unidades || []));
 }
 function podeOperarUnidade(usuario, unidadeId) {
   const visiveis = unidadesVisiveisDoUsuario(usuario);
@@ -5797,27 +5851,27 @@ function podeOperarUnidade(usuario, unidadeId) {
 function unidadesVisiveisSemAdmin(usuario) {
   const own = Number(usuario?.unidade_id);
   const ids = (Number.isFinite(own) && own > 0) ? [own] : [];
-  const mapa = lerMapaFiliaisServidor();
+  const mapa = lerMapaFiliaisServidor(usuario);
   const liberadas = (mapa && mapa[String(usuario?.id)]) || [];
   for (const n of liberadas) {
     const id = Number(n);
     if (Number.isFinite(id) && id > 0) ids.push(id);
   }
-  const unidades = DB.unidades || [];
+  const unidades = daEmpresa(usuario, DB.unidades || []);
   const validas = unidades.length ? ids.filter(id => unidades.some(u => Number(u.id) === Number(id))) : ids;
   return [...new Set(validas)];
 }
 // Dados da matriz/empresa (Configurações do ADM): começam vazios, o dono
 // preenche. Usados como emitente da NF-e/CT-e (dadosEmitente).
-function empresaMatriz(){
-  try { return JSON.parse(configSistema('empresa_matriz') || '{}') || {}; } catch (e) { return {}; }
+function empresaMatriz(empresaId){
+  try { return JSON.parse(configSistema('empresa_matriz', empresaId) || '{}') || {}; } catch (e) { return {}; }
 }
 // Categorias de produtos da empresa (aba Segmento > modelos): lista de
 // nomes guardada como JSON na mesma chave/valor. O formulário de produto
 // usa essa lista quando ela existe; sem ela, usa a lista padrão.
-function lerCategoriasEmpresa(){
+function lerCategoriasEmpresa(empresaId){
   try {
-    const v = JSON.parse(configSistema('empresa_categorias') || '[]');
+    const v = JSON.parse(configSistema('empresa_categorias', empresaId) || '[]');
     return Array.isArray(v) ? v.filter(x => typeof x === 'string' && x.trim()).map(x => x.trim()) : [];
   } catch (e) { return []; }
 }
@@ -5842,17 +5896,17 @@ const SEGMENTOS_ALIMENTACAO = ['acougue', 'mercearia', 'padaria', 'restaurante']
 const EMPRESA_LOGO_MAX_BYTES = 700 * 1024; // data URI da logo enviada (coluna valor é text)
 app.get('/api/admin/configuracoes', (req, res) => {
   if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador acessa as Configurações.' });
-  const admin = (DB.funcionarios || []).find(f => String(f.id) === String(req.usuario.id));
+  const admin = daEmpresa(req, DB.funcionarios || []).find(f => String(f.id) === String(req.usuario.id));
   // Aviso quando a tabela de configurações não existe no Supabase: sem ela,
   // o acesso remoto configurado não fica salvo após reiniciar o servidor.
   const avisoConfig = (STATUS_BANCO.tabelas_com_erro || []).includes('configuracoes_sistema')
     ? 'A tabela configuracoes_sistema não foi encontrada no Supabase — rode a migração sql/15-folha-pagamento.sql (ela também cria essa tabela). Sem ela, o acesso remoto configurado não fica salvo após reiniciar.'
     : null;
-  res.json({ sucesso: true, admin: adminSemSenha(admin), acesso_remoto_url: configSistema('acesso_remoto_url'), empresa_matriz: empresaMatriz(), empresa_segmento: configSistema('empresa_segmento') || '', empresa_logo: configSistema('empresa_logo') || '', empresa_categorias: lerCategoriasEmpresa(), aviso_config: avisoConfig });
+  res.json({ sucesso: true, admin: adminSemSenha(admin), acesso_remoto_url: configSistema('acesso_remoto_url', empresaIdDe(req)), empresa_matriz: empresaMatriz(empresaIdDe(req)), empresa_segmento: configSistema('empresa_segmento', empresaIdDe(req)) || '', empresa_logo: configSistema('empresa_logo', empresaIdDe(req)) || '', empresa_categorias: lerCategoriasEmpresa(empresaIdDe(req)), aviso_config: avisoConfig });
 });
 app.post('/api/admin/configuracoes', async (req, res) => {
   if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador altera as Configurações.' });
-  const admin = (DB.funcionarios || []).find(f => String(f.id) === String(req.usuario.id));
+  const admin = daEmpresa(req, DB.funcionarios || []).find(f => String(f.id) === String(req.usuario.id));
   if (!admin) return res.status(404).json({ sucesso: false, erro: 'Administrador não encontrado.' });
   const b = req.body || {};
   // Atualização parcial: dá para salvar só o acesso remoto sem
@@ -5864,7 +5918,7 @@ app.post('/api/admin/configuracoes', async (req, res) => {
     const matricula = String(b.matricula || '').trim();
     if (!nome) return res.status(400).json({ sucesso: false, erro: 'Nome é obrigatório.' });
     if (!matricula) return res.status(400).json({ sucesso: false, erro: 'Matrícula é obrigatória.' });
-    const dup = (DB.funcionarios || []).find(f => String(f.matricula || '').trim() === matricula && String(f.id) !== String(admin.id));
+    const dup = daEmpresa(req, DB.funcionarios || []).find(f => String(f.matricula || '').trim() === matricula && String(f.id) !== String(admin.id));
     if (dup) return res.status(400).json({ sucesso: false, erro: 'Matrícula já cadastrada para ' + (dup.nome || '') + '.' });
     if (b.email !== undefined && b.email !== '' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(b.email))) return res.status(400).json({ sucesso: false, erro: 'E-mail inválido.' });
     // Gravação direta e aguardada no Supabase ANTES de mexer na memória:
@@ -5898,13 +5952,13 @@ app.post('/api/admin/configuracoes', async (req, res) => {
     const urlRemoto = String(b.acesso_remoto_url || '').trim();
     if (USAR_SUPABASE) {
       try {
-        const { error: erroCfg } = await supabase.from('configuracoes_sistema').upsert({ chave: 'acesso_remoto_url', valor: urlRemoto, atualizado_em: agora() }, { onConflict: 'chave' });
+        const { error: erroCfg } = await supabase.from('configuracoes_sistema').upsert({ chave: 'acesso_remoto_url', valor: urlRemoto, empresa_id: empresaIdDe(req), atualizado_em: agora() }, { onConflict: 'chave' });
         if (erroCfg) throw erroCfg;
       } catch (e) {
         return res.status(500).json({ sucesso: false, erro: 'Não foi possível salvar o acesso remoto no Supabase: ' + (e.message || e) + ' — rode a migração sql/15-folha-pagamento.sql.' });
       }
     }
-    salvarConfigSistema('acesso_remoto_url', urlRemoto);
+    salvarConfigSistema('acesso_remoto_url', urlRemoto, empresaIdDe(req));
   }
   // Segmento da empresa: só aceita um valor da lista SEGMENTOS_EMPRESA.
   // Gravado com upsert aguardado no Supabase (mesmo padrão do acesso
@@ -5914,13 +5968,13 @@ app.post('/api/admin/configuracoes', async (req, res) => {
     if (segmento && !SEGMENTOS_EMPRESA[segmento]) return res.status(400).json({ sucesso: false, erro: 'Segmento inválido.' });
     if (USAR_SUPABASE) {
       try {
-        const { error: erroSeg } = await supabase.from('configuracoes_sistema').upsert({ chave: 'empresa_segmento', valor: segmento, atualizado_em: agora() }, { onConflict: 'chave' });
+        const { error: erroSeg } = await supabase.from('configuracoes_sistema').upsert({ chave: 'empresa_segmento', valor: segmento, empresa_id: empresaIdDe(req), atualizado_em: agora() }, { onConflict: 'chave' });
         if (erroSeg) throw erroSeg;
       } catch (e) {
         return res.status(500).json({ sucesso: false, erro: 'Não foi possível salvar o segmento no Supabase: ' + (e.message || e) + ' — rode a migração sql/15-folha-pagamento.sql.' });
       }
     }
-    salvarConfigSistema('empresa_segmento', segmento);
+    salvarConfigSistema('empresa_segmento', segmento, empresaIdDe(req));
   }
   // Logo enviada da empresa: data URI de imagem (PNG, JPG, WEBP, GIF ou
   // SVG), no máximo ~700 KB. Vazio limpa a logo enviada (volta a valer a
@@ -5931,13 +5985,13 @@ app.post('/api/admin/configuracoes', async (req, res) => {
     if (logo && Buffer.byteLength(logo, 'utf8') > EMPRESA_LOGO_MAX_BYTES) return res.status(400).json({ sucesso: false, erro: 'Logo muito grande — no máximo 700 KB.' });
     if (USAR_SUPABASE) {
       try {
-        const { error: erroLogo } = await supabase.from('configuracoes_sistema').upsert({ chave: 'empresa_logo', valor: logo, atualizado_em: agora() }, { onConflict: 'chave' });
+        const { error: erroLogo } = await supabase.from('configuracoes_sistema').upsert({ chave: 'empresa_logo', valor: logo, empresa_id: empresaIdDe(req), atualizado_em: agora() }, { onConflict: 'chave' });
         if (erroLogo) throw erroLogo;
       } catch (e) {
         return res.status(500).json({ sucesso: false, erro: 'Não foi possível salvar a logo no Supabase: ' + (e.message || e) + ' — rode a migração sql/15-folha-pagamento.sql.' });
       }
     }
-    salvarConfigSistema('empresa_logo', logo);
+    salvarConfigSistema('empresa_logo', logo, empresaIdDe(req));
   }
   // Categorias de produtos (aba Segmento > modelos): lista de nomes
   // (array JSON). Só aceita textos curtos, sem duplicar, no máximo 40.
@@ -5949,13 +6003,13 @@ app.post('/api/admin/configuracoes', async (req, res) => {
     if (categorias.some(c => c.length > 80)) return res.status(400).json({ sucesso: false, erro: 'Categoria muito longa — no máximo 80 caracteres.' });
     if (USAR_SUPABASE) {
       try {
-        const { error: erroCat } = await supabase.from('configuracoes_sistema').upsert({ chave: 'empresa_categorias', valor: JSON.stringify(categorias), atualizado_em: agora() }, { onConflict: 'chave' });
+        const { error: erroCat } = await supabase.from('configuracoes_sistema').upsert({ chave: 'empresa_categorias', valor: JSON.stringify(categorias), empresa_id: empresaIdDe(req), atualizado_em: agora() }, { onConflict: 'chave' });
         if (erroCat) throw erroCat;
       } catch (e) {
         return res.status(500).json({ sucesso: false, erro: 'Não foi possível salvar as categorias no Supabase: ' + (e.message || e) + ' — rode a migração sql/15-folha-pagamento.sql.' });
       }
     }
-    salvarConfigSistema('empresa_categorias', JSON.stringify(categorias));
+    salvarConfigSistema('empresa_categorias', JSON.stringify(categorias), empresaIdDe(req));
   }
   // Dados da matriz/empresa: validados e gravados com upsert aguardado
   // no Supabase (mesmo padrão do acesso remoto — sem sucesso falso).
@@ -5974,28 +6028,29 @@ app.post('/api/admin/configuracoes', async (req, res) => {
     if (empresa.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(empresa.email)) return res.status(400).json({ sucesso: false, erro: 'E-mail da empresa inválido.' });
     if (USAR_SUPABASE) {
       try {
-        const { error: erroEmp } = await supabase.from('configuracoes_sistema').upsert({ chave: 'empresa_matriz', valor: JSON.stringify(empresa), atualizado_em: agora() }, { onConflict: 'chave' });
+        const { error: erroEmp } = await supabase.from('configuracoes_sistema').upsert({ chave: 'empresa_matriz', valor: JSON.stringify(empresa), empresa_id: empresaIdDe(req), atualizado_em: agora() }, { onConflict: 'chave' });
         if (erroEmp) throw erroEmp;
       } catch (e) {
         return res.status(500).json({ sucesso: false, erro: 'Não foi possível salvar os dados da matriz no Supabase: ' + (e.message || e) + ' — rode a migração sql/15-folha-pagamento.sql.' });
       }
     }
-    salvarConfigSistema('empresa_matriz', JSON.stringify(empresa));
+    salvarConfigSistema('empresa_matriz', JSON.stringify(empresa), empresaIdDe(req));
   }
   saveDB();
-  res.json({ sucesso: true, admin: adminSemSenha(admin), acesso_remoto_url: configSistema('acesso_remoto_url'), empresa_matriz: empresaMatriz(), empresa_segmento: configSistema('empresa_segmento') || '', empresa_logo: configSistema('empresa_logo') || '', empresa_categorias: lerCategoriasEmpresa() });
+  res.json({ sucesso: true, admin: adminSemSenha(admin), acesso_remoto_url: configSistema('acesso_remoto_url', empresaIdDe(req)), empresa_matriz: empresaMatriz(empresaIdDe(req)), empresa_segmento: configSistema('empresa_segmento', empresaIdDe(req)) || '', empresa_logo: configSistema('empresa_logo', empresaIdDe(req)) || '', empresa_categorias: lerCategoriasEmpresa(empresaIdDe(req)) });
 });
 // Identidade pública da empresa — SEM autenticação (rota pública em
 // permissoes.js): só nome fantasia, segmento, logo e categorias, para a
 // tela de login e para o dashboard aplicarem antes/depois do login.
 // Nada secreto aqui.
 app.get('/api/empresa-publica', (req, res) => {
+  // multinegócio: identidade pública é da empresa padrão nesta fase
   const matriz = empresaMatriz();
   res.json({ nome_fantasia: matriz.nome_fantasia || '', segmento: configSistema('empresa_segmento') || '', logo: configSistema('empresa_logo') || '', categorias: lerCategoriasEmpresa() });
 });
 app.post('/api/admin/alterar-senha', async (req, res) => {
   if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador altera a senha do ADM.' });
-  const admin = (DB.funcionarios || []).find(f => String(f.id) === String(req.usuario.id));
+  const admin = daEmpresa(req, DB.funcionarios || []).find(f => String(f.id) === String(req.usuario.id));
   if (!admin) return res.status(404).json({ sucesso: false, erro: 'Administrador não encontrado.' });
   const b = req.body || {};
   const atual = String(b.senha_atual || '');
@@ -6015,7 +6070,7 @@ app.post('/api/admin/alterar-senha', async (req, res) => {
 });
 app.post('/api/admin/designar', (req, res) => {
   if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador designa outro administrador.' });
-  const alvo = (DB.funcionarios || []).find(f => String(f.id) === String(req.body.funcionario_id));
+  const alvo = daEmpresa(req, DB.funcionarios || []).find(f => String(f.id) === String(req.body.funcionario_id));
   if (!alvo) return res.status(404).json({ sucesso: false, erro: 'Funcionário não encontrado.' });
   if (String(alvo.status || '').toUpperCase() === 'INATIVO') return res.status(400).json({ sucesso: false, erro: 'Funcionário inativo não pode ser administrador.' });
   alvo.role = 'admin'; alvo.nivel_permissao = 6; alvo.atualizado_em = agora();
@@ -6033,31 +6088,31 @@ app.post('/api/admin/designar', (req, res) => {
 // (ou ter senha de acesso autônomo configurada no AnyDesk).
 app.get('/api/suporte/chamadas', (req, res) => {
   if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador vê as chamadas de suporte.' });
-  res.json({ sucesso: true, chamadas: (DB.chamadas_suporte || []).slice().reverse().slice(0, 50) });
+  res.json({ sucesso: true, chamadas: daEmpresa(req, DB.chamadas_suporte || []).slice().reverse().slice(0, 50) });
 });
 app.post('/api/suporte/chamadas', (req, res) => {
   if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador cria chamadas de suporte.' });
-  const admin = (DB.funcionarios || []).find(f => String(f.id) === String(req.usuario && req.usuario.id));
+  const admin = daEmpresa(req, DB.funcionarios || []).find(f => String(f.id) === String(req.usuario && req.usuario.id));
   const chamada = {
     id: nextId('chamadas_suporte'),
     solicitante_matricula: (req.usuario && req.usuario.matricula) || (req.body && req.body.matricula) || '',
     solicitante_nome: (req.usuario && (req.usuario.nome || req.usuario.matricula)) || '',
     telefone: (admin && admin.telefone) || (req.body && req.body.telefone) || '',
     status: 'aberta',
-    endereco_anydesk: configSistema('acesso_remoto_url') || '',
+    endereco_anydesk: configSistema('acesso_remoto_url', empresaIdDe(req)) || '',
     criado_em: agora(),
     atendido_por: null,
     encerrada_em: null,
     encerrada_por: null
   };
   DB.chamadas_suporte = DB.chamadas_suporte || [];
-  DB.chamadas_suporte.push(chamada);
+  DB.chamadas_suporte.push(carimbarEmpresa(req, chamada));
   saveDB();
   res.json({ sucesso: true, chamada });
 });
 app.post('/api/suporte/chamadas/:id/atender', (req, res) => {
   if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador atende chamadas de suporte.' });
-  const c = (DB.chamadas_suporte || []).find(x => String(x.id) === String(req.params.id));
+  const c = daEmpresa(req, DB.chamadas_suporte || []).find(x => String(x.id) === String(req.params.id));
   if (!c) return res.status(404).json({ sucesso: false, erro: 'Chamada não encontrada.' });
   if (c.status === 'encerrada') return res.status(400).json({ sucesso: false, erro: 'Chamada já encerrada.' });
   c.status = 'em_atendimento';
@@ -6067,7 +6122,7 @@ app.post('/api/suporte/chamadas/:id/atender', (req, res) => {
 });
 app.post('/api/suporte/chamadas/:id/encerrar', (req, res) => {
   if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador encerra chamadas de suporte.' });
-  const c = (DB.chamadas_suporte || []).find(x => String(x.id) === String(req.params.id));
+  const c = daEmpresa(req, DB.chamadas_suporte || []).find(x => String(x.id) === String(req.params.id));
   if (!c) return res.status(404).json({ sucesso: false, erro: 'Chamada não encontrada.' });
   if (c.status === 'encerrada') return res.status(400).json({ sucesso: false, erro: 'Chamada já encerrada.' });
   c.status = 'encerrada';
@@ -6118,14 +6173,17 @@ function usuarioPorToken(req) {
     const token = tokenDaRequisicao(req);
     const sessao = sessaoValida(token);
     if (!sessao) return null;
-    const lista = DB.funcionarios || [];
-    const f = lista.find(x => String(x.id) === String(sessao.funcionario_id));
+    // Autenticação: a empresa vem do funcionário da sessão (req.usuario
+    // ainda não existe aqui), por isso a busca é em todas as empresas.
+    const f = (DB.funcionarios || []).find(x => String(x.id) === String(sessao.funcionario_id)
+      && Number(x.empresa_id || EMPRESA_PADRAO) === (Number(sessao.empresa_id) || Number(x.empresa_id) || EMPRESA_PADRAO));
     if (!f) { revogarSessao(token); return null; }
     if (String(f.status || '').toUpperCase() === 'INATIVO') { revogarSessao(token); return null; }
-    const un = (DB.unidades || []).find(u => u.id === f.unidade_id) || {};
+    const un = daEmpresa(f, DB.unidades || []).find(u => u.id === f.unidade_id) || {};
     const { senha_hash, ...usuario } = f;
     return {
       ...usuario,
+      empresa_id: Number(f.empresa_id || sessao.empresa_id) || EMPRESA_PADRAO,
       unidade_tipo: un.tipo || usuario.unidade_tipo || '',
       unidade_nome: un.nome || '',
       sessao: { criada_em: sessao.criada_em, expira_em: new Date(sessao.expira_em).toISOString() }
@@ -6172,9 +6230,9 @@ app.get('/api/pdv/usuario/ponto', (req, res) => {
   // Correção 09/12/2026: a matrícula vem da sessão — um usuário não pode
   // consultar o ponto de outro funcionário.
   const mat = String((req.usuario && req.usuario.matricula) || '');
-  const f = (DB.funcionarios || []).find(x => String(x.matricula) === mat);
+  const f = daEmpresa(req, DB.funcionarios || []).find(x => String(x.matricula) === mat);
   if (!f) return res.status(404).json({ erro: 'Funcionário não encontrado.' });
-  const meus = (DB.ponto || []).filter(p => String(p.funcionario_matricula) === mat || Number(p.funcionario_id) === Number(f.id));
+  const meus = daEmpresa(req, DB.ponto || []).filter(p => String(p.funcionario_matricula) === mat || Number(p.funcionario_id) === Number(f.id));
   // Funde linhas duplicadas do mesmo dia (legado do bug data_registro:
   // cada marcação virou uma linha) numa só, para o front achar o
   // registro de hoje e mostrar saída/intervalo, não só entrada.
@@ -6193,7 +6251,7 @@ app.post('/api/pdv/usuario/ponto', (req, res) => {
   // bater ponto por outro funcionário.
   const { acao } = req.body || {};
   const matricula = (req.usuario && req.usuario.matricula) || '';
-  const f = (DB.funcionarios || []).find(x => String(x.matricula) === String(matricula || ''));
+  const f = daEmpresa(req, DB.funcionarios || []).find(x => String(x.matricula) === String(matricula || ''));
   if (!f) return res.status(404).json({ erro: 'Funcionário não encontrado.' });
   if (!['entrada','saida_almoco','retorno_almoco','saida'].includes(acao)) return res.status(400).json({ erro: 'Ação inválida.' });
   const dataHoje = hoje();
@@ -6210,9 +6268,9 @@ app.post('/api/pdv/usuario/ponto', (req, res) => {
   // endpoint /api/rh/ponto/registrar.
   // Registros duplicados do dia (um por marcação, criados pelo bug) são
   // fundidos no primeiro: nenhuma marcação antiga se perde.
-  const doDia = DB.ponto.filter(p => (String(p.funcionario_matricula) === String(f.matricula) || Number(p.funcionario_id) === Number(f.id)) && String(p.data_registro) === dataHoje);
+  const doDia = daEmpresa(req, DB.ponto || []).filter(p => (String(p.funcionario_matricula) === String(f.matricula) || Number(p.funcionario_id) === Number(f.id)) && String(p.data_registro) === dataHoje);
   let reg = doDia[0];
-  if (!reg) { reg = { id: nextId('ponto'), funcionario_id: f.id, funcionario_matricula: f.matricula, funcionario_nome: f.nome, data_registro: dataHoje, entrada: null, saida_almoco: null, retorno_almoco: null, saida: null, horas_trabalhadas: 0, horas_extras: 0, saldo_horas: 0, situacao: 'incompleto', created_at: agora() }; DB.ponto.push(reg); }
+  if (!reg) { reg = { id: nextId('ponto'), funcionario_id: f.id, funcionario_matricula: f.matricula, funcionario_nome: f.nome, data_registro: dataHoje, entrada: null, saida_almoco: null, retorno_almoco: null, saida: null, horas_trabalhadas: 0, horas_extras: 0, saldo_horas: 0, situacao: 'incompleto', created_at: agora() }; DB.ponto.push(carimbarEmpresa(req, reg)); }
   for (const dup of doDia.slice(1)) {
     for (const campo of ['entrada','saida_almoco','retorno_almoco','saida']) if (!reg[campo] && dup[campo]) reg[campo] = dup[campo];
     DB.ponto = DB.ponto.filter(p => p !== dup);
@@ -6234,7 +6292,7 @@ app.get('/api/pdv/usuario/consultas', (req, res) => {
   // Correção 09/12/2026: a matrícula vem da sessão — um usuário não pode
   // consultar as vendas de outro funcionário.
   const mat = String((req.usuario && req.usuario.matricula) || '');
-  const vendas = (DB.vendas || []).filter(v => String(v.operador_matricula) === mat);
+  const vendas = daEmpresa(req, DB.vendas || []).filter(v => String(v.operador_matricula) === mat);
   res.json({ vendas });
 });
 
@@ -6291,7 +6349,7 @@ app.get('/api/pdv/usuario/consultas', (req, res) => {
       if (!s || !s.token) continue;
       const expira = new Date(s.expira_em || 0).getTime();
       if (!Number.isFinite(expira) || expira <= agoraMs) continue;
-      SESSOES.set(String(s.token), { funcionario_id: s.funcionario_id, matricula: s.matricula || null, criada_em: s.criada_em || new Date(agoraMs).toISOString(), expira_em: expira, ip: s.ip || null });
+      SESSOES.set(String(s.token), { funcionario_id: s.funcionario_id, empresa_id: Number(s.empresa_id) || EMPRESA_PADRAO, matricula: s.matricula || null, criada_em: s.criada_em || new Date(agoraMs).toISOString(), expira_em: expira, ip: s.ip || null });
       restauradas++;
     }
     if (restauradas) console.log(`🔑 ${restauradas} sessão(ões) restaurada(s) do banco.`);
@@ -6419,7 +6477,7 @@ app.post('/api/admin/funcionarios/:id/reset-senha', async (req, res) => {
       if (error) throw error;
       funcionario = data;
     } else {
-      funcionario = (DB.funcionarios || []).find(f => String(f.id) === String(id));
+      funcionario = daEmpresa(req, DB.funcionarios || []).find(f => String(f.id) === String(id));
       if (funcionario) { funcionario.senha_hash = hashSenha(nova_senha); saveDB(); }
     }
     if (!funcionario) return res.status(404).json({ sucesso: false, erro: 'Funcionário não encontrado.' });
@@ -6496,8 +6554,8 @@ function tabelaFolhaFalta() {
 }
 
 // Lê a configuração salva (linha id 1) mesclada com os padrões.
-function lerFolhaConfig() {
-  const row = (DB.folha_config || []).find(r => Number(r.id) === 1) || {};
+function lerFolhaConfig(empresaId) {
+  const row = daEmpresa(empresaId, DB.folha_config || []).find(r => Number(r.id) === 1) || daEmpresa(empresaId, DB.folha_config || [])[0] || {};
   const cfg = { ...FOLHA_CONFIG_PADRAO };
   for (const k of Object.keys(FOLHA_CONFIG_PADRAO)) {
     if (row[k] !== undefined && row[k] !== null && row[k] !== '') cfg[k] = row[k];
@@ -6511,8 +6569,8 @@ function lerFolhaConfig() {
 }
 
 // Valida uma configuração enviada pelo navegador (parcial: só o que veio).
-function validarFolhaConfig(body) {
-  const atual = lerFolhaConfig();
+function validarFolhaConfig(body, empresaId) {
+  const atual = lerFolhaConfig(empresaId);
   const cfg = { ...atual };
   const checarNum = (v, min, max, nome) => {
     if (v === undefined || v === null || v === '') return null;
@@ -6627,20 +6685,20 @@ function somarFolha(rows) {
 app.get('/api/folha/config', (req, res) => {
   const falta = tabelaFolhaFalta();
   if (falta) return res.status(500).json({ sucesso: false, erro: falta });
-  res.json({ sucesso: true, config: lerFolhaConfig() });
+  res.json({ sucesso: true, config: lerFolhaConfig(empresaIdDe(req)) });
 });
 
 // Salvar a configuração da folha (ADM/RH; só os campos enviados mudam).
 app.post('/api/folha/config', (req, res) => {
   const falta = tabelaFolhaFalta();
   if (falta) return res.status(500).json({ sucesso: false, erro: falta });
-  const v = validarFolhaConfig(req.body || {});
+  const v = validarFolhaConfig(req.body || {}, empresaIdDe(req));
   if (!v.ok) return res.status(400).json({ sucesso: false, erro: v.erro });
-  let row = (DB.folha_config || []).find(r => Number(r.id) === 1);
-  if (!row) { row = { id: 1 }; DB.folha_config.push(row); }
+  let row = daEmpresa(req, DB.folha_config || []).find(r => Number(r.id) === 1);
+  if (!row) { row = { id: 1 }; DB.folha_config.push(carimbarEmpresa(req, row)); }
   Object.assign(row, v.config, { atualizado_em: agora(), atualizado_por: (req.usuario && req.usuario.matricula) || '' });
   saveDB();
-  res.json({ sucesso: true, config: lerFolhaConfig() });
+  res.json({ sucesso: true, config: lerFolhaConfig(empresaIdDe(req)) });
 });
 
 // Gerar folha (emitir — servidor)
@@ -6656,18 +6714,18 @@ app.post('/api/folha/gerar', async (req, res) => {
     if (!/^\d{4}-\d{2}$/.test(competencia)) return res.status(400).json({ sucesso: false, erro: 'Competência inválida — use o formato AAAA-MM.' });
     const lista = Array.isArray(b.funcionarios) ? b.funcionarios : [];
     if (!lista.length) return res.status(400).json({ sucesso: false, erro: 'Nenhum funcionário informado para gerar a folha.' });
-    const cfg = lerFolhaConfig();
+    const cfg = lerFolhaConfig(empresaIdDe(req));
     const geradas = [], puladas = [];
     for (const item of lista) {
-      const func = (DB.funcionarios || []).find(f => String(f.id) === String(item.id));
+      const func = daEmpresa(req, DB.funcionarios || []).find(f => String(f.id) === String(item.id));
       if (!func) { puladas.push({ id: item.id, motivo: 'Funcionário não encontrado.' }); continue; }
       if (String(func.status || '').toUpperCase() === 'INATIVO') { puladas.push({ id: func.id, nome: func.nome, motivo: 'Funcionário inativo.' }); continue; }
       if (!podeVerTodasFiliais(req.usuario) && req.usuario && Number(req.usuario.unidade_id) > 0 && Number(func.unidade_id) !== Number(req.usuario.unidade_id)) { puladas.push({ id: func.id, nome: func.nome, motivo: 'Funcionário de outra unidade.' }); continue; }
       const c = calcularFolhaServidor(func, cfg, item.faltas, item.extras);
-      const existente = (DB.folha_pagamento || []).find(r => String(r.funcionario_id) === String(func.id) && String(r.competencia) === competencia);
+      const existente = daEmpresa(req, DB.folha_pagamento || []).find(r => String(r.funcionario_id) === String(func.id) && String(r.competencia) === competencia);
       const base = { funcionario_id: String(func.id), competencia, unidade_id: func.unidade_id || null, ...c, status: 'gerada' };
       if (existente) { Object.assign(existente, base, { conferida_por_id: null, conferida_em: null }); geradas.push({ ...existente, _reemitida: true }); }
-      else { const row = { id: nextId('folha_pagamento'), ...base }; DB.folha_pagamento.push(row); geradas.push(row); }
+      else { const row = { id: nextId('folha_pagamento'), ...base }; DB.folha_pagamento.push(carimbarEmpresa(req, row)); geradas.push(row); }
     }
     saveDB();
     res.json({ sucesso: true, competencia, geradas, puladas, totais: somarFolha(geradas) });
@@ -6682,7 +6740,7 @@ app.get('/api/folha', async (req, res) => {
   if (falta) return res.status(500).json({ sucesso: false, erro: falta });
   try {
     const { competencia, status } = req.query;
-    let lista = (DB.folha_pagamento || []).slice();
+    let lista = daEmpresa(req, DB.folha_pagamento || []).slice();
     if (competencia) lista = lista.filter(r => String(r.competencia) === String(competencia));
     if (status) lista = lista.filter(r => String(r.status) === String(status));
     // Escopo por unidade: quem não vê todas as filiais só vê a folha da própria unidade.
@@ -6691,7 +6749,7 @@ app.get('/api/folha', async (req, res) => {
     }
     lista.sort((a, b) => (Number(b.id) || 0) - (Number(a.id) || 0));
     const dados = lista.map(r => {
-      const f = (DB.funcionarios || []).find(x => String(x.id) === String(r.funcionario_id));
+      const f = daEmpresa(req, DB.funcionarios || []).find(x => String(x.id) === String(r.funcionario_id));
       return { ...r, nome: f ? f.nome : '', matricula: f ? f.matricula : '', cargo: f ? f.cargo : '' };
     });
     res.json({ sucesso: true, dados, totais: somarFolha(dados) });
@@ -6706,7 +6764,7 @@ app.put('/api/folha/:id/conferir', async (req, res) => {
   if (falta) return res.status(500).json({ sucesso: false, erro: falta });
   try {
     const id = req.params.id;
-    const row = (DB.folha_pagamento || []).find(r => String(r.id) === String(id));
+    const row = daEmpresa(req, DB.folha_pagamento || []).find(r => String(r.id) === String(id));
     if (!row) return res.status(404).json({ sucesso: false, erro: 'Folha não encontrada.' });
     row.status = 'conferida';
     row.conferida_por_id = String((req.body && req.body.conferente_matricula) || (req.usuario && req.usuario.matricula) || '');
@@ -6746,6 +6804,7 @@ app.get('/api/leads', async (req, res) => {
         *,
         funcionarios:vendedor_id (nome, matricula)
       `)
+      .eq('empresa_id', empresaIdDe(req))
       .order('created_at', { ascending: false });
     
     if (error) throw error;
@@ -6775,6 +6834,7 @@ app.post('/api/leads', async (req, res) => {
       .from('leads')
       .insert({
         nome, telefone, email, origem, vendedor_id,
+        empresa_id: empresaIdDe(req),
         status: 'novo',
         expira_em
       })
@@ -6796,6 +6856,7 @@ app.post('/api/leads/:id/contato', async (req, res) => {
     const { error } = await supabase
       .from('leads_contatos')
       .insert({
+        empresa_id: empresaIdDe(req),
         lead_id: id,
         funcionario_id,
         tipo,
@@ -6808,7 +6869,7 @@ app.post('/api/leads/:id/contato', async (req, res) => {
     if (error) throw error;
 
     // Atualiza status do lead
-    await supabase.from('leads').update({ status: 'em_atendimento' }).eq('id', id);
+    await supabase.from('leads').update({ status: 'em_atendimento' }).eq('id', id).eq('empresa_id', empresaIdDe(req));
 
     res.json({ sucesso: true, mensagem: 'Contato registrado' });
   } catch (erro) {
@@ -6828,7 +6889,8 @@ app.put('/api/leads/:id/redistribuir', async (req, res) => {
         vendedor_id: novo_vendedor_id,
         status: 'redistribuido'
       })
-      .eq('id', id);
+      .eq('id', id)
+      .eq('empresa_id', empresaIdDe(req));
 
     if (error) throw error;
     res.json({ sucesso: true, mensagem: 'Redistribuído com sucesso' });
@@ -6851,7 +6913,7 @@ function arquivoTreinamentoSeguro(valor, tipo){
 app.get('/api/treinamentos', (req, res) => res.status(403).json({ erro: 'Acesso restrito à equipe.' }));
 app.post('/api/treinamentos/listar', (req, res) => {
   if (!funcionarioERP(req)) return res.status(401).json({ erro: 'Confirme sua senha para acessar os treinamentos.' });
-  const dados = (DB.treinamentos || []).filter(t => t.ativo !== false).slice().sort((a,b) => String(b.data_inicio || '').localeCompare(String(a.data_inicio || '')))
+  const dados = daEmpresa(req, DB.treinamentos || []).filter(t => t.ativo !== false).slice().sort((a,b) => String(b.data_inicio || '').localeCompare(String(a.data_inicio || '')))
     .map(t => ({ ...t, avaliacao: (t.avaliacao || []).map(q => ({ pergunta: q.pergunta })) }));
   res.json({ sucesso: true, dados });
 });
@@ -6867,16 +6929,16 @@ app.post('/api/treinamentos', (req, res) => {
   if ((b.material_dados && !material) || (b.video_dados && !video)) return res.status(400).json({ sucesso: false, erro: 'Arquivo inválido. Use cartilha PDF de até 4 MB e vídeo MP4/WebM de até 4 MB, ou URL HTTPS.' });
   DB.treinamentos = DB.treinamentos || [];
   const curso = { id: nextId('treinamentos'), titulo, descricao: textoSite(b.descricao, 1000), data_inicio: textoSite(b.data_inicio, 20), material_nome: textoSite(b.material_nome, 150), material_dados: material, video_nome: textoSite(b.video_nome, 150), video_dados: video, avaliacao, ativo: true, criado_por: admin.matricula, criado_em: agora() };
-  DB.treinamentos.push(curso); saveDB();
+  DB.treinamentos.push(carimbarEmpresa(req, curso)); saveDB();
   res.json({ sucesso: true, dados: { ...curso, avaliacao: avaliacao.map(q => ({ pergunta: q.pergunta })) } });
 });
 app.post('/api/treinamentos/avaliar', (req, res) => {
   // Mesmo motivo do /api/site/config: a senha chega no cabeçalho
   // X-Confirm-Password (o apiPOST apaga senha_usuario e usuario do corpo).
   const { matricula, senha } = dadosConfirmacao(req);
-  const funcionario = (DB.funcionarios || []).find(f => f.matricula === matricula && f.status !== 'INATIVO');
+  const funcionario = daEmpresa(req, DB.funcionarios || []).find(f => f.matricula === matricula && f.status !== 'INATIVO');
   if (!funcionario || !verificarSenha(funcionario.senha_hash, senha)) return res.status(401).json({ sucesso: false, erro: 'Confirme sua senha para registrar a avaliação.' });
-  const curso = (DB.treinamentos || []).find(t => String(t.id) === String(req.body.treinamento_id) && t.ativo !== false);
+  const curso = daEmpresa(req, DB.treinamentos || []).find(t => String(t.id) === String(req.body.treinamento_id) && t.ativo !== false);
   if (!curso) return res.status(404).json({ sucesso: false, erro: 'Curso não encontrado.' });
   const respostas = Array.isArray(req.body.respostas) ? req.body.respostas : [];
   const questoes = curso.avaliacao || [];
@@ -6885,14 +6947,14 @@ app.post('/api/treinamentos/avaliar', (req, res) => {
   const nota = Math.round(acertos / questoes.length * 100);
   DB.avaliacoes_treinamento = DB.avaliacoes_treinamento || [];
   const registro = { id: nextId('avaliacoes_treinamento'), treinamento_id: curso.id, matricula, respostas, nota, criado_em: agora() };
-  DB.avaliacoes_treinamento.push(registro); saveDB();
+  DB.avaliacoes_treinamento.push(carimbarEmpresa(req, registro)); saveDB();
   res.json({ sucesso: true, nota, aprovado: nota >= 70, total: questoes.length });
 });
 
 app.get('/api/almoxarifado', (req, res) => res.status(403).json({ erro: 'Acesso restrito ao painel.' }));
 app.post('/api/almoxarifado/listar', (req, res) => {
   if (!adminERP(req)) return res.status(403).json({ erro: 'Confirme sua senha de administrador para consultar o almoxarifado.' });
-  const itens = DB.almoxarifado || [];
+  const itens = daEmpresa(req, DB.almoxarifado || []);
   const alertas = itens.filter(i => Number(i.quantidade) <= Number(i.quantidade_minima)).map(i => ({ id: i.id, nome: i.nome, quantidade: i.quantidade, quantidade_minima: i.quantidade_minima, mensagem: `Reposição necessária: ${i.nome} tem ${i.quantidade} ${i.unidade} (mínimo ${i.quantidade_minima}).` }));
   res.json({ itens, alertas, mensagem_ia: alertas.length ? `Atenção: ${alertas.length} material(is) no limite ou abaixo do estoque mínimo. Priorize a reposição: ${alertas.map(a => a.nome).join(', ')}.` : 'Estoque de almoxarifado dentro dos níveis mínimos.' });
 });
@@ -6903,13 +6965,13 @@ app.post('/api/almoxarifado/salvar', (req, res) => {
   if (!nome || !Number.isFinite(quantidade) || quantidade < 0 || !Number.isFinite(minimo) || minimo < 0) return res.status(400).json({ sucesso: false, erro: 'Informe nome, quantidade e estoque mínimo válidos.' });
   DB.almoxarifado = DB.almoxarifado || [];
   const item = { id: b.id ? Number(b.id) : nextId('almoxarifado'), nome, codigo: textoSite(b.codigo, 60), categoria: textoSite(b.categoria, 80), quantidade, quantidade_minima: minimo, unidade: textoSite(b.unidade, 20) || 'un', atualizado_em: agora() };
-  const indice = DB.almoxarifado.findIndex(x => x.id === item.id);
-  if (indice >= 0) DB.almoxarifado[indice] = item; else DB.almoxarifado.push(item);
+  const indice = daEmpresa(req, DB.almoxarifado || []).findIndex(x => x.id === item.id && pertenceEmpresa(req, x));
+  if (indice >= 0) DB.almoxarifado[indice] = item; else DB.almoxarifado.push(carimbarEmpresa(req, item));
   saveDB(); res.json({ sucesso: true, item });
 });
 app.post('/api/almoxarifado/movimentar', (req, res) => {
   if (!adminERP(req)) return res.status(403).json({ sucesso: false, erro: 'Apenas administrador da matriz pode movimentar estoque. Confirme sua senha.' });
-  const item = (DB.almoxarifado || []).find(x => x.id == req.body.item_id); const qtd = Number(req.body.quantidade);
+  const item = daEmpresa(req, DB.almoxarifado || []).find(x => x.id == req.body.item_id); const qtd = Number(req.body.quantidade);
   if (!item || !Number.isFinite(qtd) || qtd <= 0 || !['entrada','saida'].includes(req.body.tipo)) return res.status(400).json({ sucesso: false, erro: 'Movimentação inválida.' });
   if (req.body.tipo === 'saida' && qtd > Number(item.quantidade)) return res.status(400).json({ sucesso: false, erro: 'Quantidade insuficiente no almoxarifado.' });
   item.quantidade = Number(item.quantidade) + (req.body.tipo === 'entrada' ? qtd : -qtd); item.atualizado_em = agora(); saveDB(); res.json({ sucesso: true, item });
@@ -6918,7 +6980,7 @@ app.post('/api/almoxarifado/movimentar', (req, res) => {
 app.get('/api/endomarketing', (req, res) => res.status(403).json({ erro: 'Acesso restrito à equipe.' }));
 app.post('/api/endomarketing/listar', (req, res) => {
   if (!funcionarioERP(req)) return res.status(401).json({ erro: 'Confirme sua senha para consultar comunicados.' });
-  res.json({ comunicados: (DB.endomarketing || []).slice().sort((a,b) => String(b.criado_em).localeCompare(String(a.criado_em))) });
+  res.json({ comunicados: daEmpresa(req, DB.endomarketing || []).slice().sort((a,b) => String(b.criado_em).localeCompare(String(a.criado_em))) });
 });
 app.post('/api/endomarketing', (req, res) => {
   const admin = adminERP(req);
@@ -6928,7 +6990,7 @@ app.post('/api/endomarketing', (req, res) => {
   if (!titulo || !mensagem) return res.status(400).json({ sucesso: false, erro: 'Preencha título e mensagem.' });
   DB.endomarketing = DB.endomarketing || [];
   const comunicado = { id: nextId('endomarketing'), titulo, tipo, mensagem, publico: textoSite(b.publico, 80) || 'todos', data_evento: textoSite(b.data_evento, 20), curso_id: Number(b.curso_id) || null, status: 'PUBLICADO', criado_por: admin.nome, criado_em: agora() };
-  DB.endomarketing.push(comunicado); saveDB(); res.json({ sucesso: true, comunicado });
+  DB.endomarketing.push(carimbarEmpresa(req, comunicado)); saveDB(); res.json({ sucesso: true, comunicado });
 });
 
 app.get('/api/viagens', async (req, res) => {
@@ -6936,6 +6998,7 @@ app.get('/api/viagens', async (req, res) => {
     const { data, error } = await supabase
       .from('viagens')
       .select('*, funcionarios(nome, matricula)')
+      .eq('empresa_id', empresaIdDe(req))
       .order('data_saida', { ascending: false });
     if (error) throw error;
     res.json({ sucesso: true, dados: data });
@@ -6946,7 +7009,7 @@ app.get('/api/viagens', async (req, res) => {
 
 app.post('/api/viagens', async (req, res) => {
   try {
-    const { data, error } = await supabase.from('viagens').insert(req.body).select();
+    const { data, error } = await supabase.from('viagens').insert({ ...req.body, empresa_id: empresaIdDe(req) }).select();
     if (error) throw error;
     res.json({ sucesso: true, dados: data[0] });
   } catch (erro) {
@@ -7027,6 +7090,7 @@ app.post('/api/lgpd/aceitar', async (req, res) => {
     const { error } = await supabase
       .from('lgpd_termos')
       .insert({
+        empresa_id: empresaIdDe(req),
         entidade_tipo,
         entidade_id,
         aceitou: true,
@@ -7042,7 +7106,7 @@ app.post('/api/lgpd/aceitar', async (req, res) => {
       await supabase.from('funcionarios').update({
         ultimo_aceite_lgpd: new Date(),
         proximo_vencimento_lgpd: proximo_vencimento
-      }).eq('id', entidade_id);
+      }).eq('id', entidade_id).eq('empresa_id', empresaIdDe(req));
     }
 
     res.json({ sucesso: true, proximo_vencimento });
@@ -7062,6 +7126,7 @@ app.get('/api/lgpd/verificar/:tipo/:id', async (req, res) => {
       .select('proximo_vencimento, aceitou, data_aceite')
       .eq('entidade_tipo', tipo)
       .eq('entidade_id', id)
+      .eq('empresa_id', empresaIdDe(req))
       .order('data_aceite', { ascending: false })
       .limit(1)
       .single();
@@ -7091,24 +7156,24 @@ app.post('/api/site/cliente/cadastro', async (req,res)=>{
     const emailNorm = String(email).toLowerCase();
     if(!USAR_SUPABASE){
       if(!DB.site_clientes) DB.site_clientes = [];
-      const existe = DB.site_clientes.find(c => String(c.telefone)===String(telefone) || String(c.email).toLowerCase()===emailNorm);
+      const existe = daEmpresa(req, DB.site_clientes || []).find(c => String(c.telefone)===String(telefone) || String(c.email).toLowerCase()===emailNorm);
       if(existe) return res.json({sucesso:false, ja_existe:true, erro:'Já existe cadastro com este telefone ou e-mail. Faça login.'});
       const novo = {id:Date.now(), nome, telefone, email:emailNorm, senha, origem:'site', created_at:new Date().toISOString()};
-      DB.site_clientes.push(novo); saveDB();
+      DB.site_clientes.push(carimbarEmpresa(EMPRESA_PADRAO, novo)); saveDB(); // multinegócio: loja/bot por empresa é fase posterior
       return res.json({sucesso:true, cliente:novo});
     }
     // Verifica se já existe por telefone ou email
-    const {data:existe} = await supabase.from('site_clientes').select('id, nome, email, telefone').or(`telefone.eq.${telefone},email.eq.${email}`).limit(1);
+    const {data:existe} = await supabase.from('site_clientes').select('id, nome, email, telefone').eq('empresa_id', EMPRESA_PADRAO).or(`telefone.eq.${telefone},email.eq.${email}`).limit(1); // multinegócio: loja/bot por empresa é fase posterior
     if(existe && existe.length>0){
       return res.json({sucesso:false, ja_existe:true, erro:'Já existe cadastro com este telefone ou e-mail. Faça login.'});
     }
     // Verifica nome + email igual (mesmo nome e mesmo email)
-    const {data:existeNomeEmail} = await supabase.from('site_clientes').select('id').eq('nome', nome).eq('email', email).limit(1);
+    const {data:existeNomeEmail} = await supabase.from('site_clientes').select('id').eq('empresa_id', EMPRESA_PADRAO).eq('nome', nome).eq('email', email).limit(1); // multinegócio: loja/bot por empresa é fase posterior
     if(existeNomeEmail && existeNomeEmail.length>0){
       return res.json({sucesso:false, ja_existe:true, erro:'Já existe cadastro com mesmo nome e e-mail.'});
     }
 
-    const {data, error} = await supabase.from('site_clientes').insert({nome, telefone, email: email.toLowerCase(), senha, origem:'site'}).select().single();
+    const {data, error} = await supabase.from('site_clientes').insert({nome, telefone, email: email.toLowerCase(), senha, origem:'site', empresa_id: EMPRESA_PADRAO}).select().single(); // multinegócio: loja/bot por empresa é fase posterior
     if(error) throw error;
     
     res.json({sucesso:true, cliente:data});
@@ -7124,13 +7189,13 @@ app.post('/api/site/cliente/login', async (req,res)=>{
     const {identificador, senha} = req.body;
     if(!identificador||!senha) return res.status(400).json({sucesso:false, erro:'Informe telefone/e-mail e senha'});
     if(!USAR_SUPABASE){
-      const lista = DB.site_clientes || [];
+      const lista = daEmpresa(req, DB.site_clientes || []);
       const cli = lista.find(c => (String(c.telefone)===String(identificador) || String(c.email).toLowerCase()===String(identificador).toLowerCase()) && String(c.senha)===String(senha));
       if(!cli) return res.status(401).json({sucesso:false, erro:'Telefone/e-mail ou senha incorretos'});
       return res.json({sucesso:true, cliente:cli});
     }
     const idLower = identificador.toLowerCase();
-    const {data, error} = await supabase.from('site_clientes').select('*').or(`telefone.eq.${identificador},email.eq.${idLower}`).eq('senha', senha).limit(1).single();
+    const {data, error} = await supabase.from('site_clientes').select('*').eq('empresa_id', EMPRESA_PADRAO).or(`telefone.eq.${identificador},email.eq.${idLower}`).eq('senha', senha).limit(1).single(); // multinegócio: loja/bot por empresa é fase posterior
     if(error||!data) return res.status(401).json({sucesso:false, erro:'Telefone/e-mail ou senha incorretos'});
     
     res.json({sucesso:true, cliente:data});
@@ -7157,7 +7222,7 @@ app.post('/api/site/cliente/editar', async (req,res)=>{
     if(email) update.email = email.toLowerCase();
     if(senha) update.senha = senha;
     
-    const {data, error} = await supabase.from('site_clientes').update(update).eq('id', id).select().single();
+    const {data, error} = await supabase.from('site_clientes').update(update).eq('id', id).eq('empresa_id', empresaIdDe(req)).select().single();
     if(error) throw error;
     
     res.json({sucesso:true, cliente:data});
@@ -7172,7 +7237,7 @@ app.post('/api/site/cliente/excluir', async (req,res)=>{
     const {id} = req.body;
     if(!id) return res.status(400).json({sucesso:false, erro:'ID obrigatório'});
     
-    const {error} = await supabase.from('site_clientes').delete().eq('id', id);
+    const {error} = await supabase.from('site_clientes').delete().eq('id', id).eq('empresa_id', empresaIdDe(req));
     if(error) throw error;
     
     res.json({sucesso:true});
@@ -7185,13 +7250,13 @@ app.post('/api/site/cliente/excluir', async (req,res)=>{
 app.get('/api/site/clientes', async (req,res)=>{
   try{
     if(!USAR_SUPABASE){
-      let lista = [...(DB.site_clientes || [])].sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));
+      let lista = [...daEmpresa(req, DB.site_clientes || [])].sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));
       const b = req.query.busca;
       if(b) lista = lista.filter(c => [c.nome,c.telefone,c.email].some(v => String(v||'').toLowerCase().includes(String(b).toLowerCase())));
       if(req.query.data) lista = lista.filter(c => dataSP(c.created_at) === String(req.query.data));
       return res.json({clientes: lista.slice(0, 500)});
     }
-    let q = supabase.from('site_clientes').select('*').order('created_at',{ascending:false}).limit(500);
+    let q = supabase.from('site_clientes').select('*').eq('empresa_id', empresaIdDe(req)).order('created_at',{ascending:false}).limit(500);
     if(req.query.busca){
       const b = req.query.busca;
       q = q.or(`nome.ilike.%${b}%,telefone.ilike.%${b}%,email.ilike.%${b}%`);
@@ -7213,10 +7278,10 @@ app.get('/api/site/clientes', async (req,res)=>{
 app.get('/api/site/pedidos', async (req,res)=>{
   try{
     if(!USAR_SUPABASE){
-      const lista = [...(DB.site_pedidos || [])].sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));
+      const lista = [...daEmpresa(req, DB.site_pedidos || [])].sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));
       return res.json({pedidos: lista.slice(0,100)});
     }
-    const {data, error} = await supabase.from('site_pedidos').select('*').order('created_at',{ascending:false}).limit(100);
+    const {data, error} = await supabase.from('site_pedidos').select('*').eq('empresa_id', empresaIdDe(req)).order('created_at',{ascending:false}).limit(100);
     if(error) throw error;
     res.json({pedidos:data||[]});
   }catch(e){
@@ -7230,18 +7295,18 @@ app.get('/api/site/stats', async (req,res)=>{
   try{
     if(!USAR_SUPABASE){
       const hojeSP = hoje();
-      const cli = DB.site_clientes || [], ped = DB.site_pedidos || [], ac = DB.site_acessos || [];
+      const cli = daEmpresa(req, DB.site_clientes || []), ped = daEmpresa(req, DB.site_pedidos || []), ac = daEmpresa(req, DB.site_acessos || []);
       const dia = x => dataSP(x?.created_at) === hojeSP;
       const porData = {};
       cli.forEach(c=>{const d=dataSP(c.created_at); if(d) porData[d]=(porData[d]||0)+1;});
       return res.json({acessos_hoje: ac.filter(dia).length, clientes_hoje: cli.filter(dia).length, total_clientes: cli.length, pedidos_hoje: ped.filter(dia).length, por_data: Object.entries(porData).sort().map(([data,qtd])=>({data,qtd}))});
     }
     const hojeSP = inicioHojeSPISO();
-    const {count:a}=await supabase.from('site_acessos').select('*',{count:'exact',head:true}).gte('created_at', hojeSP);
-    const {count:c}=await supabase.from('site_clientes').select('*',{count:'exact',head:true}).gte('created_at', hojeSP);
-    const {count:t}=await supabase.from('site_clientes').select('*',{count:'exact',head:true});
-    const {data:por_data}=await supabase.rpc('clientes_por_data');
-    const {count:p}=await supabase.from('site_pedidos').select('*',{count:'exact',head:true}).gte('created_at', hojeSP);
+    const {count:a}=await supabase.from('site_acessos').select('*',{count:'exact',head:true}).eq('empresa_id', empresaIdDe(req)).gte('created_at', hojeSP);
+    const {count:c}=await supabase.from('site_clientes').select('*',{count:'exact',head:true}).eq('empresa_id', empresaIdDe(req)).gte('created_at', hojeSP);
+    const {count:t}=await supabase.from('site_clientes').select('*',{count:'exact',head:true}).eq('empresa_id', empresaIdDe(req));
+    const {data:por_data}=await supabase.rpc('clientes_por_data'); // multinegócio: RPC ainda soma todas as empresas (ajustar a função SQL em fase posterior)
+    const {count:p}=await supabase.from('site_pedidos').select('*',{count:'exact',head:true}).eq('empresa_id', empresaIdDe(req)).gte('created_at', hojeSP);
     res.json({acessos_hoje:a||0, clientes_hoje:c||0, total_clientes:t||0, pedidos_hoje:p||0, por_data:por_data||[]});
   }catch(e){
     res.json({acessos_hoje:0, clientes_hoje:0, total_clientes:0, pedidos_hoje:0, por_data:[], erro:e.message});
@@ -7252,11 +7317,11 @@ app.post('/api/site/acesso', async (req,res)=>{
   try{
     if(!USAR_SUPABASE){
       if(!DB.site_acessos) DB.site_acessos = [];
-      DB.site_acessos.push({id:Date.now(), pagina:req.body.pagina, referrer:req.body.referrer, user_agent:req.headers['user-agent'], created_at:new Date().toISOString()});
+      DB.site_acessos.push(carimbarEmpresa(EMPRESA_PADRAO, {id:Date.now(), pagina:req.body.pagina, referrer:req.body.referrer, user_agent:req.headers['user-agent'], created_at:new Date().toISOString()})); // multinegócio: loja/bot por empresa é fase posterior
       saveDB();
       return res.json({sucesso:true});
     }
-    await supabase.from('site_acessos').insert({pagina:req.body.pagina, referrer:req.body.referrer, user_agent:req.headers['user-agent'], ip:req.ip});
+    await supabase.from('site_acessos').insert({pagina:req.body.pagina, referrer:req.body.referrer, user_agent:req.headers['user-agent'], ip:req.ip, empresa_id: EMPRESA_PADRAO}); // multinegócio: loja/bot por empresa é fase posterior
     res.json({sucesso:true});
   }catch(e){
     res.json({sucesso:true});
@@ -7274,12 +7339,12 @@ app.post('/api/site/cliente', async (req,res)=>{
     const {nome, telefone, email} = req.body;
     if(!telefone) return res.json({sucesso:true});
     
-    const {data:existe} = await supabase.from('site_clientes').select('id').eq('telefone', telefone).limit(1);
+    const {data:existe} = await supabase.from('site_clientes').select('id').eq('empresa_id', EMPRESA_PADRAO).eq('telefone', telefone).limit(1); // multinegócio: loja/bot por empresa é fase posterior
     if(existe && existe.length>0){
       return res.json({sucesso:true, ja_existe:true});
     }
     
-    const {data, error} = await supabase.from('site_clientes').insert({nome, telefone, email: email?.toLowerCase(), origem:'site'}).select().single();
+    const {data, error} = await supabase.from('site_clientes').insert({nome, telefone, email: email?.toLowerCase(), origem:'site', empresa_id: EMPRESA_PADRAO}).select().single(); // multinegócio: loja/bot por empresa é fase posterior
     if(error) throw error;
     res.json({sucesso:true, cliente:data});
   }catch(e){
@@ -7304,3 +7369,7 @@ app.post('/api/site/cliente', async (req,res)=>{
   });
 
 })();
+
+// Multinegócio (fase 1): acessor mínimo para middleware/auth.js conferir a
+// unidade do header contra a empresa da sessão (o servidor não exportava nada).
+module.exports = { usuarioPorToken, obterDB: () => DB, EMPRESA_PADRAO, empresaIdDe, daEmpresa, pertenceEmpresa };

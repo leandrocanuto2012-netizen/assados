@@ -52,6 +52,18 @@ const MODULOS_POR_NIVEL = {
   5: MODULOS_POR_ROLE.gerente
 };
 
+// ===== MULTINEGÓCIO — isolamento por empresa (fase 1) =====
+// A empresa vem do funcionário da sessão (usuario.empresa_id); registro
+// sem empresa_id (legado) conta como empresa padrão (Assados Nobre, nº 1).
+const EMPRESA_PADRAO = 1;
+function empresaIdDoUsuario(usuario) {
+  return Number(usuario && usuario.empresa_id) || EMPRESA_PADRAO;
+}
+function daEmpresaDoUsuario(usuario, lista) {
+  const empresaId = empresaIdDoUsuario(usuario);
+  return (lista || []).filter(r => Number((r && r.empresa_id) || EMPRESA_PADRAO) === empresaId);
+}
+
 function nivelDe(usuario) {
   return Number(usuario && usuario.nivel_permissao ? usuario.nivel_permissao : 0) || 0;
 }
@@ -80,10 +92,11 @@ function podeVerTodasFiliais(usuario) {
 // usuário vê todas as filiais, ou a lista de ids que ele pode ver e
 // operar (a própria unidade sempre incluída).
 // ---------------------------------------------------------------------------
-function lerMapaFiliais(configuracoes) {
+function lerMapaFiliais(configuracoes, empresaId) {
   try {
     const rows = Array.isArray(configuracoes) ? configuracoes : [];
-    const row = rows.find(r => String(r.chave || '') === 'filiais_por_funcionario');
+    const empresa = Number(empresaId) || EMPRESA_PADRAO;
+    const row = rows.find(r => String(r.chave || '') === 'filiais_por_funcionario' && Number(r.empresa_id || EMPRESA_PADRAO) === empresa);
     if (!row || !row.valor) return {};
     const v = JSON.parse(row.valor);
     if (!v || typeof v !== 'object' || Array.isArray(v)) return {};
@@ -107,8 +120,9 @@ function unidadesVisiveis(usuario, mapa, unidades) {
     const id = Number(n);
     if (Number.isFinite(id) && id > 0) ids.push(id);
   }
-  const validas = Array.isArray(unidades) && unidades.length
-    ? ids.filter(id => unidades.some(u => Number(u.id) === Number(id)))
+  const unidadesDaEmpresa = daEmpresaDoUsuario(usuario, Array.isArray(unidades) ? unidades : []);
+  const validas = unidadesDaEmpresa.length
+    ? ids.filter(id => unidadesDaEmpresa.some(u => Number(u.id) === Number(id)))
     : ids;
   return [...new Set(validas)];
 }
@@ -135,7 +149,7 @@ function modulosDoUsuario(usuario, perfis) {
   // (id numérico x nome), que nunca casava e fazia o perfil ser ignorado.
   // Registros antigos que tiveram o id numérico gravado como `role` precisam
   // ser regravados uma vez no cadastro do funcionário, escolhendo o perfil.
-  const personalizado = (perfis || []).find(p => String(p.nome || '').trim().toLowerCase() === roleLower && p.ativo !== false);
+  const personalizado = daEmpresaDoUsuario(usuario, perfis || []).find(p => String(p.nome || '').trim().toLowerCase() === roleLower && p.ativo !== false);
   let modulos;
   if (personalizado) {
     modulos = normalizarModulos(personalizado.modulos).filter(m => m !== 'permissoes');
@@ -377,7 +391,7 @@ function escopoDe(req, mapa, unidades) {
   const usuario = (req && req.usuario) || null;
   const todas = podeVerTodasFiliais(usuario);
   const unidadeId = Number(usuario && usuario.unidade_id);
-  return { usuario, todas, unidadeId: Number.isFinite(unidadeId) && unidadeId > 0 ? unidadeId : null, unidades: unidadesVisiveis(usuario, mapa, unidades) };
+  return { usuario, todas, empresaId: empresaIdDoUsuario(usuario), unidadeId: Number.isFinite(unidadeId) && unidadeId > 0 ? unidadeId : null, unidades: unidadesVisiveis(usuario, mapa, unidades) };
 }
 
 function normalizarIdsUnidade(unidadeIds) {
@@ -402,6 +416,36 @@ function filtrarLista(lista, unidadeIds) {
 }
 
 const CHAVES_SEM_FILTRO = new Set(['itens', 'produtos', 'dados_json', 'resumo', 'totais', 'alertas', 'modulos', 'permissoes', 'configuracoes']);
+
+// Multinegócio: mesma rede de segurança, por empresa. Só filtra listas em
+// que os registros têm empresa_id (catálogo/config sem empresa_id passa);
+// registro único de outra empresa tem o conteúdo bloqueado.
+function filtrarListaPorEmpresa(lista, empresaId) {
+  if (!Array.isArray(lista)) return lista;
+  const objetos = lista.filter(x => x && typeof x === 'object' && !Array.isArray(x));
+  if (!objetos.some(x => x.empresa_id !== undefined)) return lista;
+  return lista.filter(x => {
+    if (!x || typeof x !== 'object' || Array.isArray(x)) return true;
+    return Number(x.empresa_id || EMPRESA_PADRAO) === empresaId;
+  });
+}
+
+function filtrarPorEmpresa(payload, empresaId, profundidade = 0) {
+  if (Array.isArray(payload)) return filtrarListaPorEmpresa(payload, empresaId);
+  if (!payload || typeof payload !== 'object') return payload;
+  if (payload.id !== undefined && payload.empresa_id !== undefined && Number(payload.empresa_id || EMPRESA_PADRAO) !== empresaId) {
+    return { sucesso: false, erro: 'Registro pertence a outra empresa.' };
+  }
+  if (profundidade >= 2) return payload;
+  const copia = {};
+  for (const [chave, valor] of Object.entries(payload)) {
+    if (CHAVES_SEM_FILTRO.has(chave)) { copia[chave] = valor; continue; }
+    if (Array.isArray(valor)) copia[chave] = filtrarListaPorEmpresa(valor, empresaId);
+    else if (valor && typeof valor === 'object') copia[chave] = filtrarPorEmpresa(valor, empresaId, profundidade + 1);
+    else copia[chave] = valor;
+  }
+  return copia;
+}
 
 function filtrarPorEscopo(payload, unidadeIds, profundidade = 0) {
   if (unidadeIds === null || unidadeIds === undefined) return payload;
@@ -452,7 +496,7 @@ function middlewareApi({ obterUsuario, obterDB, agora }) {
     const usuario = obterUsuario(req);
     req.usuario = usuario || null;
     const db = typeof obterDB === 'function' ? obterDB() : null;
-    const perfis = (db && db.perfis_permissao) || [];
+    const perfis = daEmpresaDoUsuario(usuario, (db && db.perfis_permissao) || []);
 
     if (!usuario) {
       registrarNegacao(db, { tipo: 'sem_sessao', metodo: req.method, rota: caminho, ip: req.ip, quando: agora ? agora() : new Date().toISOString() });
@@ -464,6 +508,7 @@ function middlewareApi({ obterUsuario, obterDB, agora }) {
       registrarNegacao(db, {
         tipo: 'sem_permissao',
         funcionario: usuario.nome || usuario.matricula || usuario.id,
+        empresa_id: empresaIdDoUsuario(usuario),
         matricula: usuario.matricula || null,
         role: usuario.role || null,
         unidade_id: usuario.unidade_id || null,
@@ -479,10 +524,21 @@ function middlewareApi({ obterUsuario, obterDB, agora }) {
     // Reforço de escopo: usuário de filial não escolhe outra unidade no corpo.
     // Unidade liberada no mapa pode ser escolhida; qualquer outra volta
     // para a unidade do usuário. Sem mapa, só a própria unidade vale.
-    const mapaFiliais = lerMapaFiliais(db && db.configuracoes_sistema);
+    const mapaFiliais = lerMapaFiliais(db && db.configuracoes_sistema, empresaIdDoUsuario(usuario));
     const unidadesLista = (db && db.unidades) || [];
-    const { todas, unidadeId, unidades } = escopoDe(req, mapaFiliais, unidadesLista);
+    const { todas, unidadeId, unidades, empresaId } = escopoDe(req, mapaFiliais, unidadesLista);
     const escopoProprio = ROTAS_ESCOPO_PROPRIO.some(re => re.test(caminho));
+    if (!escopoProprio && req.body && typeof req.body === 'object' && !Array.isArray(req.body)) {
+      for (const chave of ['unidade_id', 'unidadeId']) {
+        if (Object.prototype.hasOwnProperty.call(req.body, chave)) {
+          const pedido = Number(req.body[chave]);
+          const unidadePedida = unidadesLista.find(u => Number(u.id) === pedido);
+          if (unidadePedida && Number(unidadePedida.empresa_id || EMPRESA_PADRAO) !== empresaId) {
+            req.body[chave] = unidadeId || null;
+          }
+        }
+      }
+    }
     if (!todas && unidadeId && !escopoProprio && req.body && typeof req.body === 'object' && !Array.isArray(req.body)) {
       const visiveis = Array.isArray(unidades) ? unidades : [];
       for (const chave of ['unidade_id', 'unidadeId']) {
@@ -494,10 +550,16 @@ function middlewareApi({ obterUsuario, obterDB, agora }) {
     }
 
     // Filtro de resposta (rede de segurança para rotas de leitura não ajustadas).
-    if (String(req.method).toUpperCase() === 'GET' && !todas && unidadeId && !escopoProprio && SEGMENTOS_COM_ESCOPO.has(segmentoDaRota(caminho))) {
+    // Por empresa vale para todo autenticado; por unidade, como antes.
+    // controle_sistema continua singleton nesta fase (multinegócio fase 2).
+    const filtrarUnidade = !todas && unidadeId && SEGMENTOS_COM_ESCOPO.has(segmentoDaRota(caminho));
+    if (String(req.method).toUpperCase() === 'GET' && !escopoProprio && segmentoDaRota(caminho) !== 'controle-sistema') {
       const jsonOriginal = res.json.bind(res);
       res.json = function (payload) {
-        try { payload = filtrarPorEscopo(payload, unidades); } catch (e) { /* nunca quebra a resposta */ }
+        try { payload = filtrarPorEmpresa(payload, empresaId); } catch (e) { /* nunca quebra a resposta */ }
+        if (filtrarUnidade) {
+          try { payload = filtrarPorEscopo(payload, unidades); } catch (e) { /* nunca quebra a resposta */ }
+        }
         return jsonOriginal(payload);
       };
     }
@@ -533,9 +595,13 @@ module.exports = {
   moduloDaRota,
   exigirAdmin,
   escopoDe,
+  EMPRESA_PADRAO,
+  empresaIdDoUsuario,
+  daEmpresaDoUsuario,
   SEGMENTOS_COM_ESCOPO,
   filtrarLista,
   filtrarPorEscopo,
+  filtrarPorEmpresa,
   middlewareApi,
   registrarNegacao
 };

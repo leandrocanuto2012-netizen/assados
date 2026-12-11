@@ -15,11 +15,13 @@ module.exports = function createGestaoRouter({ supabase, authenticate, authorize
   const can = (moduleName, action='consultar') => authorize(moduleName, action);
   const userId = req => String(req.user.id ?? req.user.matricula ?? '');
   const unitId = req => Number(req.user.unidade_id);
+  // Multinegócio (fase 1): a empresa vem do funcionário da sessão.
+  const empresaId = req => Number(req.user && req.user.empresa_id) || 1;
   const fail = (res, error, status=400) => res.status(status).json({ sucesso:false, erro: error });
   const audit = async (req, modulo, acao, registroId, detalhes={}) => {
-    await supabase.from('gestao_auditoria').insert({ unidade_id:unitId(req), usuario_id:userId(req), modulo, acao, registro_id:registroId ? String(registroId) : null, detalhes });
+    await supabase.from('gestao_auditoria').insert({ empresa_id:empresaId(req), unidade_id:unitId(req), usuario_id:userId(req), modulo, acao, registro_id:registroId ? String(registroId) : null, detalhes });
   };
-  const scoped = (query, req) => query.eq('unidade_id', unitId(req));
+  const scoped = (query, req) => query.eq('unidade_id', unitId(req)).eq('empresa_id', empresaId(req));
   const validUnit = req => Number.isSafeInteger(unitId(req)) && unitId(req) > 0;
 
   router.get('/dashboard/meu-painel', can('dashboard_usuario'), async(req,res)=>{
@@ -35,17 +37,17 @@ module.exports = function createGestaoRouter({ supabase, authenticate, authorize
     const matriz = req.user.unidade_tipo === 'matriz' || req.user.role === 'admin';
     let unidades = (req.unidadesPermitidas || []).map(Number);
     if (matriz && req.user.pode_ver_todas_filiais === true) {
-      const { data, error } = await supabase.from('unidades').select('id,nome,tipo,ativo');
+      const { data, error } = await supabase.from('unidades').select('id,nome,tipo,ativo').eq('empresa_id', empresaId(req));
       if (error) return fail(res,'Falha ao consultar filiais.',500);
       unidades = (data||[]).filter(u=>u.ativo !== false).map(u=>Number(u.id));
     }
     if (!unidades.length) unidades=[unitId(req)];
-    const { data, error } = await supabase.from('gestao_lancamentos_contabeis').select('unidade_id,tipo,valor,competencia,origem').in('unidade_id',unidades).eq('status','confirmado');
+    const { data, error } = await supabase.from('gestao_lancamentos_contabeis').select('unidade_id,tipo,valor,competencia,origem').in('unidade_id',unidades).eq('empresa_id', empresaId(req)).eq('status','confirmado');
     if (error) return fail(res,'Falha ao consolidar indicadores.',500);
     // Integração com o site: pedidos online entram na receita por unidade (cada item tem sua unidade_id).
     const sitePorUnidade = {};
     try {
-      const { data: pedSite } = await supabase.from('site_pedidos').select('id,status,itens').neq('status','CANCELADO');
+      const { data: pedSite } = await supabase.from('site_pedidos').select('id,status,itens').eq('empresa_id', empresaId(req)).neq('status','CANCELADO');
       for (const p of (pedSite || [])) {
         for (const it of (Array.isArray(p.itens) ? p.itens : [])) {
           const uid = Number(it.unidade_id) || unitId(req);
@@ -66,14 +68,14 @@ module.exports = function createGestaoRouter({ supabase, authenticate, authorize
 
   router.get('/contabilidade/lancamentos', can('contabilidade'), async (req,res)=>{
     if(!validUnit(req)) return fail(res,'Filial inválida.',403);
-    let q=supabase.from('gestao_lancamentos_contabeis').select('*').order('competencia',{ascending:false}).limit(500);
+    let q=supabase.from('gestao_lancamentos_contabeis').select('*').eq('empresa_id', empresaId(req)).order('competencia',{ascending:false}).limit(500);
     if(req.query.unidade_id && req.user.pode_ver_todas_filiais===true) q=q.eq('unidade_id',Number(req.query.unidade_id)); else q=q.eq('unidade_id',unitId(req));
     if(req.query.competencia) q=q.eq('competencia',req.query.competencia);
     const {data,error}=await q; if(error) return fail(res,'Falha ao consultar lançamentos.',500); res.json({sucesso:true,itens:data||[]});
   });
   router.post('/contabilidade/lancamentos', can('contabilidade','criar'), async(req,res)=>{
     const b=req.body||{}; if(!validUnit(req)||!['receita','despesa','transferencia','ajuste'].includes(b.tipo)||!b.categoria||!b.descricao||!b.competencia||!Number.isFinite(Number(b.valor))||Number(b.valor)<0) return fail(res,'Preencha tipo, categoria, descrição, competência e valor válido.');
-    const row={unidade_id:unitId(req),usuario_id:userId(req),tipo:b.tipo,categoria:String(b.categoria).slice(0,80),descricao:String(b.descricao).slice(0,240),competencia:b.competencia,data_lancamento:b.data_lancamento||new Date().toISOString().slice(0,10),valor:Number(b.valor),documento_ref:b.documento_ref||null,centro_custo:b.centro_custo||null,conta_financeira:b.conta_financeira||null,status:'rascunho'};
+    const row={empresa_id:empresaId(req),unidade_id:unitId(req),usuario_id:userId(req),tipo:b.tipo,categoria:String(b.categoria).slice(0,80),descricao:String(b.descricao).slice(0,240),competencia:b.competencia,data_lancamento:b.data_lancamento||new Date().toISOString().slice(0,10),valor:Number(b.valor),documento_ref:b.documento_ref||null,centro_custo:b.centro_custo||null,conta_financeira:b.conta_financeira||null,status:'rascunho'};
     const {data,error}=await supabase.from('gestao_lancamentos_contabeis').insert(row).select('*').single(); if(error) return fail(res,'Não foi possível criar lançamento.',500); await audit(req,'contabilidade','criar',data.id); res.status(201).json({sucesso:true,item:data});
   });
   router.patch('/contabilidade/lancamentos/:id/confirmar', can('contabilidade','confirmar'), async(req,res)=>{
@@ -87,9 +89,9 @@ module.exports = function createGestaoRouter({ supabase, authenticate, authorize
   const num = v => { const n = Number(v); return Number.isFinite(n) && n >= 0 ? n : 0; };
 
   // Receita/despesa confirmadas de uma unidade no mes e nos ultimos 12 meses
-  async function baseDaUnidade(uid, mes) {
+  async function baseDaUnidade(uid, mes, empresa) {
     const { data, error } = await supabase.from('gestao_lancamentos_contabeis')
-      .select('tipo,valor,competencia,status').eq('unidade_id', uid).eq('status','confirmado');
+      .select('tipo,valor,competencia,status').eq('unidade_id', uid).eq('empresa_id', empresa).eq('status','confirmado');
     if (error) throw new Error('Falha ao ler lançamentos.');
     const rows = data || [];
     const fim = new Date(mes + '-01T00:00:00Z');
@@ -126,7 +128,7 @@ module.exports = function createGestaoRouter({ supabase, authenticate, authorize
         uid = Number(b.unidade_id);
       }
       const mes = /^\d{4}-\d{2}$/.test(String(b.mes||'')) ? b.mes : mesAtualISO();
-      const base = await baseDaUnidade(uid, mes);
+      const base = await baseDaUnidade(uid, mes, empresaId(req));
       const entrada = entradaEstimador(b, base);
       if (!(entrada.receitaMes > 0)) return fail(res,'Sem receita confirmada neste mês. Informe a receita do mês ou confirme lançamentos.');
       const resultado = impostos.estimar(entrada);
@@ -144,14 +146,14 @@ module.exports = function createGestaoRouter({ supabase, authenticate, authorize
       let unidades = [unitId(req)];
       let nomes = {};
       if (ehMatrizVendoTudo(req) && req.user.pode_ver_todas_filiais === true) {
-        const { data, error } = await supabase.from('unidades').select('id,nome,ativo');
+        const { data, error } = await supabase.from('unidades').select('id,nome,ativo').eq('empresa_id', empresaId(req));
         if (error) return fail(res,'Falha ao consultar filiais.',500);
         const ativas = (data||[]).filter(u => u.ativo !== false);
         unidades = ativas.map(u => Number(u.id)); ativas.forEach(u => nomes[Number(u.id)] = u.nome);
       }
       const itens = []; 
       for (const uid of unidades) {
-        const base = await baseDaUnidade(uid, mes);
+        const base = await baseDaUnidade(uid, mes, empresaId(req));
         const entrada = entradaEstimador(b, base);
         if (!(entrada.receitaMes > 0)) { itens.push({ unidade_id: uid, nome: nomes[uid] || null, sem_receita: true }); continue; }
         const r = impostos.estimar(entrada);
@@ -172,23 +174,23 @@ module.exports = function createGestaoRouter({ supabase, authenticate, authorize
   });
   router.post('/edras/movimentos', can('edras','criar'), async(req,res)=>{
     const b=req.body||{}; if(!['receita','despesa','meta','divida','reserva'].includes(b.tipo)||!b.descricao||!Number.isFinite(Number(b.valor))||Number(b.valor)<0) return fail(res,'Informe tipo, descrição e valor válido.');
-    const row={unidade_id:unitId(req),usuario_id:userId(req),tipo:b.tipo,descricao:String(b.descricao).slice(0,200),categoria:String(b.categoria||'Geral').slice(0,80),valor:Number(b.valor),data_referencia:b.data_referencia||new Date().toISOString().slice(0,10),vencimento:b.vencimento||null,status:b.status==='realizado'?'realizado':'planejado',observacoes:b.observacoes||null};
+    const row={empresa_id:empresaId(req),unidade_id:unitId(req),usuario_id:userId(req),tipo:b.tipo,descricao:String(b.descricao).slice(0,200),categoria:String(b.categoria||'Geral').slice(0,80),valor:Number(b.valor),data_referencia:b.data_referencia||new Date().toISOString().slice(0,10),vencimento:b.vencimento||null,status:b.status==='realizado'?'realizado':'planejado',observacoes:b.observacoes||null};
     const {data,error}=await supabase.from('edras_movimentos').insert(row).select('*').single(); if(error) return fail(res,'Não foi possível salvar movimento.',500); await audit(req,'edras','criar',data.id); res.status(201).json({sucesso:true,item:data});
   });
 
   router.get('/juridico/processos', can('juridico'), async(req,res)=>{
-    let q=supabase.from('juridico_processos').select('id,unidade_id,numero_processo,tipo,titulo,responsavel,status,nivel_sigilo,data_abertura,proximo_prazo').order('proximo_prazo',{ascending:true}).limit(300);
+    let q=supabase.from('juridico_processos').select('id,unidade_id,numero_processo,tipo,titulo,responsavel,status,nivel_sigilo,data_abertura,proximo_prazo').eq('empresa_id', empresaId(req)).order('proximo_prazo',{ascending:true}).limit(300);
     q=q.eq('unidade_id',unitId(req)); const {data,error}=await q; if(error) return fail(res,'Falha ao consultar processos.',500); res.json({sucesso:true,itens:data||[]});
   });
   router.post('/juridico/processos', can('juridico','criar'), async(req,res)=>{
     const b=req.body||{}; if(!b.tipo||!b.titulo||!b.responsavel) return fail(res,'Informe tipo, título e responsável.');
-    const row={unidade_id:unitId(req),tipo:String(b.tipo).slice(0,80),titulo:String(b.titulo).slice(0,240),numero_processo:b.numero_processo||null,parte_contraria:b.parte_contraria||null,responsavel:String(b.responsavel).slice(0,160),advogado:b.advogado||null,proximo_prazo:b.proximo_prazo||null,observacoes:b.observacoes||null,nivel_sigilo:b.nivel_sigilo==='confidencial'?'confidencial':'restrito',criado_por:userId(req)};
+    const row={empresa_id:empresaId(req),unidade_id:unitId(req),tipo:String(b.tipo).slice(0,80),titulo:String(b.titulo).slice(0,240),numero_processo:b.numero_processo||null,parte_contraria:b.parte_contraria||null,responsavel:String(b.responsavel).slice(0,160),advogado:b.advogado||null,proximo_prazo:b.proximo_prazo||null,observacoes:b.observacoes||null,nivel_sigilo:b.nivel_sigilo==='confidencial'?'confidencial':'restrito',criado_por:userId(req)};
     const {data,error}=await supabase.from('juridico_processos').insert(row).select('id,unidade_id,tipo,titulo,responsavel,status,nivel_sigilo,data_abertura,proximo_prazo').single(); if(error) return fail(res,'Não foi possível registrar processo.',500); await audit(req,'juridico','criar_processo',data.id); res.status(201).json({sucesso:true,item:data});
   });
   router.post('/juridico/prazos', can('juridico','criar'), async(req,res)=>{
     const b=req.body||{}; if(!b.processo_id||!b.titulo||!b.data_prazo||!b.responsavel) return fail(res,'Informe processo, título, prazo e responsável.');
     const {data:proc,error:pe}=await scoped(supabase.from('juridico_processos').select('id').eq('id',b.processo_id),req).maybeSingle(); if(pe||!proc) return fail(res,'Processo não encontrado nesta filial.',404);
-    const {data,error}=await supabase.from('juridico_prazos').insert({processo_id:b.processo_id,unidade_id:unitId(req),titulo:String(b.titulo).slice(0,200),data_prazo:b.data_prazo,responsavel:String(b.responsavel).slice(0,160),observacoes:b.observacoes||null}).select('*').single(); if(error) return fail(res,'Falha ao registrar prazo.',500); await audit(req,'juridico','criar_prazo',data.id); res.status(201).json({sucesso:true,item:data});
+    const {data,error}=await supabase.from('juridico_prazos').insert({empresa_id:empresaId(req),processo_id:b.processo_id,unidade_id:unitId(req),titulo:String(b.titulo).slice(0,200),data_prazo:b.data_prazo,responsavel:String(b.responsavel).slice(0,160),observacoes:b.observacoes||null}).select('*').single(); if(error) return fail(res,'Falha ao registrar prazo.',500); await audit(req,'juridico','criar_prazo',data.id); res.status(201).json({sucesso:true,item:data});
   });
 
   // Alterações controladas: somente rascunhos na contabilidade; EDRAS é privado por usuário.
@@ -230,6 +232,8 @@ module.exports = function createGestaoRouter({ supabase, authenticate, authorize
   });
 
   // ===== DOCUMENTOS DA EMPRESA E FUNCIONARIOS =====
+  // Multinegócio: gestao_documentos não entrou na sql/22; o isolamento aqui
+  // continua só por unidade até a coluna empresa_id existir na tabela.
   const BUCKET_DOCUMENTOS = 'documentos-erp';
   const MAX_DOCUMENTO_BYTES = 10 * 1024 * 1024;
   const TIPOS_DOCUMENTO = new Set([

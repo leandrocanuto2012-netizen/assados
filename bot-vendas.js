@@ -5,6 +5,8 @@
  * pelo mesmo caminho do carrinho (criarPedido, injetado pelo servidor).
  *
  * Fluxo: itens -> nome -> telefone -> entrega/retirada -> endereco -> resumo -> confirma.
+ * Multinegócio: sem banco próprio; produtos/pedido vêm do servidor
+ * (empresa padrão nesta fase — loja/bot por empresa é fase posterior).
  */
 
 const SESSOES = new Map();

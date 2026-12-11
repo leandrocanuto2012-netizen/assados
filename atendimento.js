@@ -744,6 +744,21 @@ function criarServicoAtendimento(opcoes = {}) {
     return base;
   }
 
+  // Multinegócio (fase 1): a empresa vem do funcionário da sessão; nas
+  // entradas sem sessão (webhook/painel), da unidade dona do registro.
+  // Registro sem empresa_id (legado) conta como empresa padrão (nº 1).
+  const EMPRESA_PADRAO = 1;
+  function empresaDaUnidade(d, unidadeId) {
+    const unidade = (d.unidades || []).find((u) => Number(u.id) === Number(unidadeId));
+    return Number(unidade && unidade.empresa_id) || EMPRESA_PADRAO;
+  }
+  function daEmpresaId(empresaId, lista) {
+    return (lista || []).filter((r) => Number((r && r.empresa_id) || EMPRESA_PADRAO) === empresaId);
+  }
+  function pertenceEmpresaId(empresaId, registro) {
+    return !!registro && Number(registro.empresa_id || EMPRESA_PADRAO) === empresaId;
+  }
+
   function escopoDe(usuario) {
     const unidadeId = Number(usuario && usuario.unidade_id);
     const tipo = String((usuario && usuario.unidade_tipo) || '').toLowerCase();
@@ -751,6 +766,7 @@ function criarServicoAtendimento(opcoes = {}) {
     const todas = (usuario && usuario.pode_ver_todas_filiais === true) || tipo === 'matriz' || role === 'admin';
     return {
       unidade_id: Number.isInteger(unidadeId) && unidadeId > 0 ? unidadeId : null,
+      empresa_id: Number(usuario && usuario.empresa_id) || EMPRESA_PADRAO,
       todas,
       tipo,
       role
@@ -768,7 +784,7 @@ function criarServicoAtendimento(opcoes = {}) {
   function unidadesVisiveis(usuario) {
     const d = db();
     const escopo = exigirEscopo(usuario);
-    if (escopo.todas) return d.unidades.map((u) => Number(u.id));
+    if (escopo.todas) return daEmpresaId(escopo.empresa_id, d.unidades).map((u) => Number(u.id));
     return [escopo.unidade_id];
   }
 
@@ -779,6 +795,9 @@ function criarServicoAtendimento(opcoes = {}) {
       throw new ErroAtendimento('unidade_id inválido.', 400, 'unidade_invalida');
     }
     const escopo = exigirEscopo(usuario);
+    if (empresaDaUnidade(db(), numero) !== escopo.empresa_id) {
+      throw new ErroAtendimento('Sem permissão para acessar outra filial.', 403, 'fora_do_escopo');
+    }
     if (!escopo.todas && numero !== escopo.unidade_id) {
       throw new ErroAtendimento('Sem permissão para acessar outra filial.', 403, 'fora_do_escopo');
     }
@@ -816,6 +835,7 @@ function criarServicoAtendimento(opcoes = {}) {
   function criarHistorico(d, { registro, statusAnterior, statusNovo, observacao, usuarioId, ts }) {
     const historico = {
       id: nextId('atendimento_historico'),
+      empresa_id: Number(registro.empresa_id) || empresaDaUnidade(d, registro.unidade_id),
       registro_id: registro.id,
       unidade_id: registro.unidade_id,
       status_anterior: statusAnterior,
@@ -834,8 +854,10 @@ function criarServicoAtendimento(opcoes = {}) {
 
   function localizarRegistroVisivel(d, id, usuario) {
     const registro = d.atendimento_registros.find((r) => String(r.id) === String(id));
-    if (!registro) throw new ErroAtendimento('Registro de atendimento não encontrado.', 404, 'nao_encontrado');
     const escopo = exigirEscopo(usuario);
+    if (!registro || !pertenceEmpresaId(escopo.empresa_id, registro)) {
+      throw new ErroAtendimento('Registro de atendimento não encontrado.', 404, 'nao_encontrado');
+    }
     if (!escopo.todas && Number(registro.unidade_id) !== escopo.unidade_id) {
       throw new ErroAtendimento('Registro pertence a outra filial.', 403, 'fora_do_escopo');
     }
@@ -845,7 +867,8 @@ function criarServicoAtendimento(opcoes = {}) {
   async function garantirCliente(d, { unidadeId, telefone, nome, ts }) {
     const digitos = apenasDigitos(telefone);
     if (!digitos) return { cliente: null, criado: false };
-    const procurar = (lista) => (Array.isArray(lista) ? lista : [])
+    const empresaId = empresaDaUnidade(d, unidadeId);
+    const procurar = (lista) => daEmpresaId(empresaId, Array.isArray(lista) ? lista : [])
       .find((c) => apenasDigitos(c.telefone || c.celular || c.whatsapp || '') === digitos);
     let cliente = procurar(d.clientes) || procurar(d.site_clientes);
     if (cliente) return { cliente, criado: false };
@@ -853,6 +876,7 @@ function criarServicoAtendimento(opcoes = {}) {
     if (!Array.isArray(d.site_clientes)) d.site_clientes = [];
     cliente = {
       id: nextId('site_clientes'),
+      empresa_id: empresaId,
       nome: limitarTexto(nome, 120) || 'Contato WhatsApp',
       telefone: digitos,
       telefone_e164: paraE164(digitos),
@@ -873,6 +897,7 @@ function criarServicoAtendimento(opcoes = {}) {
     const tipoEntrega = categoria === 'encomenda' ? 'encomenda' : (dados.entrega ? 'entrega' : 'retirada');
     return {
       id: nextId('site_pedidos'),
+      empresa_id: Number(registro.empresa_id) || empresaDaUnidade(d, unidadeId),
       unidade_id: unidadeId,
       cliente_id: cliente ? cliente.id : null,
       cliente_nome: (cliente && cliente.nome) || 'Contato WhatsApp',
@@ -913,6 +938,7 @@ function criarServicoAtendimento(opcoes = {}) {
     if (!d.unidades.some((u) => Number(u.id) === unidadeId)) {
       throw new ErroAtendimento('Unidade (filial/matriz) não encontrada.', 422, 'unidade_invalida');
     }
+    const empresaId = empresaDaUnidade(d, unidadeId);
 
     const canal = CANAIS.includes(entrada.canal) ? entrada.canal : 'whatsapp';
     const origem = ORIGENS.includes(entrada.origem) ? entrada.origem : 'whatsapp';
@@ -921,7 +947,7 @@ function criarServicoAtendimento(opcoes = {}) {
 
     const externalId = limitarTexto(entrada.external_message_id, 200) || null;
     if (externalId) {
-      const existente = d.atendimento_mensagens.find((m) => String(m.external_message_id || '') === externalId);
+      const existente = daEmpresaId(empresaId, d.atendimento_mensagens).find((m) => String(m.external_message_id || '') === externalId);
       if (existente) {
         const registro = d.atendimento_registros.find((r) => String(r.mensagem_id) === String(existente.id)) || null;
         return {
@@ -940,7 +966,7 @@ function criarServicoAtendimento(opcoes = {}) {
     const mensagemTexto = limitarTexto(entrada.mensagem, 4000);
     const tipo = limitarTexto(entrada.tipo, 20) || 'texto';
 
-    let conversa = d.atendimento_conversas
+    let conversa = daEmpresaId(empresaId, d.atendimento_conversas)
       .filter((c) => Number(c.unidade_id) === unidadeId
         && c.canal === canal
         && apenasDigitos(c.contato_digitos || c.contato_e164) === contato
@@ -950,6 +976,7 @@ function criarServicoAtendimento(opcoes = {}) {
     if (!conversa) {
       conversa = {
         id: nextId('atendimento_conversas'),
+        empresa_id: empresaId,
         unidade_id: unidadeId,
         canal,
         instancia: limitarTexto(entrada.instancia, 120) || null,
@@ -974,6 +1001,7 @@ function criarServicoAtendimento(opcoes = {}) {
 
     const mensagem = {
       id: nextId('atendimento_mensagens'),
+      empresa_id: empresaId,
       conversa_id: conversa.id,
       unidade_id: unidadeId,
       direcao: 'entrada',
@@ -997,7 +1025,7 @@ function criarServicoAtendimento(opcoes = {}) {
       await persistir('atendimento_conversas', conversa, 'upsert');
     }
 
-    const produtos = d.produtos.filter((p) => Number(p.unidade_id) === unidadeId
+    const produtos = daEmpresaId(empresaId, d.produtos).filter((p) => Number(p.unidade_id) === unidadeId
       && String(p.status || 'ATIVO').toUpperCase() !== 'INATIVO'
       && p.categoria !== 'Insumos');
     const classificacao = classificar(mensagemTexto, { produtos });
@@ -1010,6 +1038,7 @@ function criarServicoAtendimento(opcoes = {}) {
       const statusInicial = STATUS_INICIAL[classificacao.categoria];
       registro = {
         id: nextId('atendimento_registros'),
+        empresa_id: empresaId,
         protocolo: gerarProtocolo(d, ts),
         unidade_id: unidadeId,
         conversa_id: conversa.id,
@@ -1124,7 +1153,9 @@ function criarServicoAtendimento(opcoes = {}) {
     let pedidoId = null;
     if (dados.pedido_id !== undefined && dados.pedido_id !== null && String(dados.pedido_id).trim() !== '') {
       const pedido = d.site_pedidos.find((p) => String(p.id) === String(dados.pedido_id));
-      if (!pedido) throw new ErroAtendimento('Pedido não encontrado.', 422, 'pedido_invalido');
+      if (!pedido || !pertenceEmpresaId(escopo.empresa_id, pedido)) {
+        throw new ErroAtendimento('Pedido não encontrado.', 422, 'pedido_invalido');
+      }
       const unidadePedido = Number(pedido.unidade_id
         || (Array.isArray(pedido.itens) && pedido.itens[0] && pedido.itens[0].unidade_id));
       if (Number.isFinite(unidadePedido) && unidadePedido !== Number(unidadeId)) {
@@ -1148,6 +1179,7 @@ function criarServicoAtendimento(opcoes = {}) {
 
     const registro = {
       id: nextId('atendimento_registros'),
+      empresa_id: empresaDaUnidade(d, unidadeId),
       protocolo: gerarProtocolo(d, ts),
       unidade_id: Number(unidadeId),
       conversa_id: null,
@@ -1221,7 +1253,7 @@ function criarServicoAtendimento(opcoes = {}) {
     const d = db();
     const unidades = unidadesDoFiltro(usuario, filtros);
     const permitidos = new Set(unidades.map(Number));
-    let registros = d.atendimento_registros.filter((r) => permitidos.has(Number(r.unidade_id)));
+    let registros = daEmpresaId(exigirEscopo(usuario).empresa_id, d.atendimento_registros).filter((r) => permitidos.has(Number(r.unidade_id)));
     registros = aplicarFiltros(registros, filtros);
 
     const ordenar = String(filtros.ordenar || 'criado_em_desc');
@@ -1371,7 +1403,7 @@ function criarServicoAtendimento(opcoes = {}) {
     const d = db();
     const unidades = unidadesDoFiltro(usuario, filtros);
     const permitidos = new Set(unidades.map(Number));
-    let registros = d.atendimento_registros.filter((r) => permitidos.has(Number(r.unidade_id)));
+    let registros = daEmpresaId(exigirEscopo(usuario).empresa_id, d.atendimento_registros).filter((r) => permitidos.has(Number(r.unidade_id)));
     registros = aplicarFiltros(registros, filtros);
 
     const porCategoria = {};
@@ -1411,7 +1443,7 @@ function criarServicoAtendimento(opcoes = {}) {
     const d = db();
     const unidades = unidadesDoFiltro(usuario, filtros);
     const permitidos = new Set(unidades.map(Number));
-    let conversas = d.atendimento_conversas.filter((c) => permitidos.has(Number(c.unidade_id)));
+    let conversas = daEmpresaId(exigirEscopo(usuario).empresa_id, d.atendimento_conversas).filter((c) => permitidos.has(Number(c.unidade_id)));
     if (filtros.status) conversas = conversas.filter((c) => c.status === filtros.status);
     if (filtros.contato) {
       const digitos = apenasDigitos(filtros.contato);
@@ -1442,8 +1474,10 @@ function criarServicoAtendimento(opcoes = {}) {
   async function obterConversa({ id, usuario } = {}) {
     const d = db();
     const conversa = d.atendimento_conversas.find((c) => String(c.id) === String(id));
-    if (!conversa) throw new ErroAtendimento('Conversa não encontrada.', 404, 'nao_encontrado');
     const escopo = exigirEscopo(usuario);
+    if (!conversa || !pertenceEmpresaId(escopo.empresa_id, conversa)) {
+      throw new ErroAtendimento('Conversa não encontrada.', 404, 'nao_encontrado');
+    }
     if (!escopo.todas && Number(conversa.unidade_id) !== escopo.unidade_id) {
       throw new ErroAtendimento('Conversa pertence a outra filial.', 403, 'fora_do_escopo');
     }
@@ -1462,9 +1496,10 @@ function criarServicoAtendimento(opcoes = {}) {
 
   function classificarTexto(texto, opcoes = {}) {
     const d = db();
+    const empresaId = Number(opcoes.empresa_id || (opcoes.usuario && opcoes.usuario.empresa_id)) || EMPRESA_PADRAO;
     const produtos = Array.isArray(opcoes.produtos)
       ? opcoes.produtos
-      : d.produtos.filter((p) => p.categoria !== 'Insumos');
+      : daEmpresaId(empresaId, d.produtos).filter((p) => p.categoria !== 'Insumos');
     const classificacao = classificar(texto, { produtos });
     const dados = extrairDados(texto, { produtos });
     return { classificacao, dados };
@@ -1476,7 +1511,7 @@ function criarServicoAtendimento(opcoes = {}) {
       throw new ErroAtendimento('Apenas a matriz pode consultar o vínculo de instâncias.', 403, 'apenas_matriz');
     }
     const d = db();
-    return d.bot_instancias.map((i) => ({
+    return daEmpresaId(escopo.empresa_id, d.bot_instancias).map((i) => ({
       ...i,
       unidade_nome: nomeUnidade(d, i.unidade_id)
     }));
@@ -1491,11 +1526,12 @@ function criarServicoAtendimento(opcoes = {}) {
     const nome = limitarTexto(instancia, 120);
     if (!nome) throw new ErroAtendimento('Informe o nome da instância.', 400, 'instancia_obrigatoria');
     const unidadeId = Number(unidade_id);
-    if (!Number.isInteger(unidadeId) || !d.unidades.some((u) => Number(u.id) === unidadeId)) {
+    if (!Number.isInteger(unidadeId) || !d.unidades.some((u) => Number(u.id) === unidadeId)
+      || empresaDaUnidade(d, unidadeId) !== escopo.empresa_id) {
       throw new ErroAtendimento('Unidade (filial/matriz) não encontrada.', 422, 'unidade_invalida');
     }
     const ts = agora();
-    let registro = d.bot_instancias.find((i) => String(i.instancia) === nome);
+    let registro = daEmpresaId(escopo.empresa_id, d.bot_instancias).find((i) => String(i.instancia) === nome);
     if (registro) {
       registro.unidade_id = unidadeId;
       registro.ativo = ativo !== false;
@@ -1503,6 +1539,7 @@ function criarServicoAtendimento(opcoes = {}) {
     } else {
       registro = {
         id: nextId('bot_instancias'),
+        empresa_id: escopo.empresa_id,
         instancia: nome,
         unidade_id: unidadeId,
         ativo: ativo !== false,
@@ -1612,7 +1649,7 @@ function criarRouterAtendimento({ servico, autenticar } = {}) {
 
   router.post('/classificar', handle(async (req, res) => {
     const texto = (req.body || {}).texto || (req.body || {}).mensagem || '';
-    ok(res, servico.classificarTexto(texto));
+    ok(res, servico.classificarTexto(texto, { usuario: usuario(req) }));
   }));
 
   router.get('/instancias', handle(async (req, res) => {
