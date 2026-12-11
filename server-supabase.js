@@ -2549,6 +2549,321 @@ app.post('/api/produtos/salvar', (req, res) => {
   res.json({ sucesso: true });
 });
 
+// ===== MÓDULOS ESSENCIAIS POR SEGMENTO (grade / lotes / garantia) =====
+// Armazenamento: JSON em `configuracoes_sistema` (chaves abaixo) — zero
+// migração, nenhuma tabela nova, /api/status continua 94/94. O dado só
+// vale para o segmento correspondente; sem o segmento publicado, os
+// endpoints recusam (400) e o front nem mostra as telas. Outros segmentos
+// não mudam: sem grade/lote/garantia, o produto e a venda funcionam como
+// hoje. Escopo por unidade/filial igual ao restante (unidadesVisiveisDoUsuario
+// / podeOperarUnidade): a filial só vê e opera os dados da própria unidade
+// + das liberadas no mapa `filiais_por_funcionario`.
+function lerJSONConfig(chave, padrao) {
+  try {
+    const raw = configSistema(chave);
+    if (raw === null || raw === undefined || raw === '') return padrao;
+    const v = JSON.parse(raw);
+    return v === null || v === undefined ? padrao : v;
+  } catch (e) { return padrao; }
+}
+function salvarJSONConfig(chave, valor) {
+  salvarConfigSistema(chave, JSON.stringify(valor));
+  saveDB();
+}
+function segmentoEmpresa() { return String(configSistema('empresa_segmento') || '').trim(); }
+// Recurso -> segmento que o habilita. Decisão mínima: grade só no
+// vestuário, lotes só na farmácia, garantia só em eletrônicos.
+const SEGMENTO_DO_RECURSO = { grade: 'vestuario', lotes: 'farmacia', garantia: 'eletronicos' };
+function recursoHabilitado(recurso) { return segmentoEmpresa() === SEGMENTO_DO_RECURSO[recurso]; }
+function exigirRecurso(recurso, res) {
+  if (recursoHabilitado(recurso)) return true;
+  res.status(400).json({ sucesso: false, erro: 'Este recurso só vale para o segmento ' + (SEGMENTOS_EMPRESA[SEGMENTO_DO_RECURSO[recurso]] || SEGMENTO_DO_RECURSO[recurso]) + '. Publique o segmento em Configurações > Segmento.' });
+  return false;
+}
+function dataISOValida(s) {
+  if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const d = new Date(s + 'T00:00:00Z');
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
+function somarMesesISO(dataISO, meses) {
+  const d = new Date(dataISO + 'T00:00:00Z');
+  const dia = d.getUTCDate();
+  d.setUTCMonth(d.getUTCMonth() + meses);
+  // Se o mês de destino não tem o dia (ex.: 31/01 + 1 mês), volta ao último dia do mês.
+  if (d.getUTCDate() !== dia) d.setUTCDate(0);
+  return d.toISOString().slice(0, 10);
+}
+function diasAte(dataISO) {
+  if (!dataISOValida(dataISO)) return null;
+  const hojeMs = Date.parse(hoje() + 'T00:00:00Z');
+  return Math.round((Date.parse(dataISO + 'T00:00:00Z') - hojeMs) / 86400000);
+}
+// Ajusta o estoque "oficial" (tabela estoque, que o PDV consulta) quando
+// um lote entra/sai: o lote é o detalhamento e o estoque é o total. Se a
+// linha não existir e o delta for positivo, ela é criada.
+function sincronizarEstoqueLote(produto, unidadeId, delta) {
+  if (!delta) return;
+  DB.estoque = DB.estoque || [];
+  let est = (DB.estoque || []).find(e => String(e.produto_id) === String(produto.id) && Number(e.unidade_id) === Number(unidadeId));
+  if (!est) {
+    if (delta <= 0) return;
+    est = { id: nextId('estoque'), produto_id: produto.id, produto_nome: produto.nome, sku: produto.sku, qty: 0, valor_unitario: produto.custo || 0, unidade_id: Number(unidadeId), lote: '', data_validade: null };
+    DB.estoque.push(est);
+  }
+  est.qty = Math.max(0, Number(est.qty || 0) + Number(delta));
+  est.ultimo_ajuste = agora();
+}
+function chaveGrade(produtoId) { return 'grade_produto_' + produtoId; }
+function chaveLotes(produtoId) { return 'lotes_produto_' + produtoId; }
+function lerGrade(produtoId) {
+  const g = lerJSONConfig(chaveGrade(produtoId), []);
+  return Array.isArray(g) ? g : [];
+}
+function lerLotes(produtoId) {
+  const l = lerJSONConfig(chaveLotes(produtoId), []);
+  return Array.isArray(l) ? l : [];
+}
+function lerGarantias() {
+  const g = lerJSONConfig('garantias', []);
+  return Array.isArray(g) ? g : [];
+}
+function statusGarantia(g) {
+  if (String(g.status || '') === 'ACIONADA') return 'ACIONADA';
+  if (g.fim && dataISOValida(g.fim) && g.fim < hoje()) return 'EXPIRADA';
+  return 'ATIVA';
+}
+
+// --- Grade de tamanhos/cor (vestuário) ---
+app.get('/api/produtos/:id/grade', (req, res) => {
+  if (!exigirRecurso('grade', res)) return;
+  const produto = (DB.produtos || []).find(p => String(p.id) === String(req.params.id));
+  if (!produto) return res.status(404).json({ sucesso: false, erro: 'Produto não encontrado.' });
+  const grade = lerGrade(produto.id);
+  res.json({ sucesso: true, produto_id: produto.id, grade, total_estoque: grade.reduce((s, v) => s + Number(v.estoque || 0), 0) });
+});
+app.post('/api/produtos/:id/grade', (req, res) => {
+  if (!exigirRecurso('grade', res)) return;
+  const produto = (DB.produtos || []).find(p => String(p.id) === String(req.params.id));
+  if (!produto) return res.status(404).json({ sucesso: false, erro: 'Produto não encontrado.' });
+  if (!podeOperarUnidade(req.usuario, produto.unidade_id || 1)) return res.status(403).json({ sucesso: false, erro: 'Produto de outra unidade.' });
+  const entrada = (req.body && Array.isArray(req.body.grade)) ? req.body.grade : null;
+  if (!entrada) return res.status(400).json({ sucesso: false, erro: 'Envie a grade (lista de variações).' });
+  if (entrada.length > 100) return res.status(400).json({ sucesso: false, erro: 'A grade aceita no máximo 100 variações.' });
+  const vistas = new Set();
+  const grade = [];
+  let proximoId = 1;
+  for (const v of entrada) {
+    const tamanho = String((v && v.tamanho) || '').trim().slice(0, 20);
+    const cor = String((v && v.cor) || '').trim().slice(0, 30);
+    if (!tamanho) return res.status(400).json({ sucesso: false, erro: 'Toda variação precisa de um tamanho (ex.: P, M, G, 42).' });
+    const chave = (tamanho + '|' + cor).toLowerCase();
+    if (vistas.has(chave)) return res.status(400).json({ sucesso: false, erro: 'Variação duplicada: ' + tamanho + (cor ? ' / ' + cor : '') + '.' });
+    vistas.add(chave);
+    const estoque = Number(v.estoque);
+    if (!Number.isFinite(estoque) || estoque < 0) return res.status(400).json({ sucesso: false, erro: 'Estoque inválido na variação ' + tamanho + (cor ? ' / ' + cor : '') + '.' });
+    const preco = (v.preco_venda === undefined || v.preco_venda === null || v.preco_venda === '') ? null : Number(v.preco_venda);
+    if (preco !== null && (!Number.isFinite(preco) || preco < 0)) return res.status(400).json({ sucesso: false, erro: 'Preço inválido na variação ' + tamanho + (cor ? ' / ' + cor : '') + '.' });
+    grade.push({ id: proximoId++, tamanho, cor, estoque, preco_venda: preco });
+  }
+  salvarJSONConfig(chaveGrade(produto.id), grade);
+  res.json({ sucesso: true, grade, total_estoque: grade.reduce((s, v) => s + Number(v.estoque || 0), 0) });
+});
+app.post('/api/produtos/:id/grade/ajuste', (req, res) => {
+  if (!exigirRecurso('grade', res)) return;
+  const produto = (DB.produtos || []).find(p => String(p.id) === String(req.params.id));
+  if (!produto) return res.status(404).json({ sucesso: false, erro: 'Produto não encontrado.' });
+  if (!podeOperarUnidade(req.usuario, produto.unidade_id || 1)) return res.status(403).json({ sucesso: false, erro: 'Produto de outra unidade.' });
+  const grade = lerGrade(produto.id);
+  const variacao = grade.find(v => String(v.id) === String(req.body && req.body.variacao_id));
+  if (!variacao) return res.status(404).json({ sucesso: false, erro: 'Variação não encontrada.' });
+  const delta = Number(req.body && req.body.delta);
+  if (!Number.isFinite(delta) || delta === 0 || !Number.isInteger(delta)) return res.status(400).json({ sucesso: false, erro: 'Informe a quantidade a ajustar (número inteiro diferente de zero).' });
+  if (Number(variacao.estoque || 0) + delta < 0) return res.status(400).json({ sucesso: false, erro: 'Ajuste maior que o estoque da variação.' });
+  variacao.estoque = Number(variacao.estoque || 0) + delta;
+  salvarJSONConfig(chaveGrade(produto.id), grade);
+  res.json({ sucesso: true, variacao, total_estoque: grade.reduce((s, v) => s + Number(v.estoque || 0), 0) });
+});
+
+// --- Lotes e validade (farmácia) ---
+function ordenarLotesFEFO(lotes) {
+  return (lotes || []).slice().sort((a, b) => {
+    const va = a.validade || '', vb = b.validade || '';
+    if (!va && !vb) return 0;
+    if (!va) return 1;
+    if (!vb) return -1;
+    return va < vb ? -1 : (va > vb ? 1 : 0);
+  });
+}
+app.get('/api/produtos/:id/lotes', (req, res) => {
+  if (!exigirRecurso('lotes', res)) return;
+  const produto = (DB.produtos || []).find(p => String(p.id) === String(req.params.id));
+  if (!produto) return res.status(404).json({ sucesso: false, erro: 'Produto não encontrado.' });
+  const lotes = ordenarLotesFEFO(lerLotes(produto.id));
+  const vencidos = lotes.filter(l => l.validade && l.validade < hoje() && Number(l.quantidade || 0) > 0);
+  const vencendo = lotes.filter(l => { const d = diasAte(l.validade); return d !== null && d >= 0 && d <= 30 && Number(l.quantidade || 0) > 0; });
+  res.json({ sucesso: true, produto_id: produto.id, lotes, total: lotes.reduce((s, l) => s + Number(l.quantidade || 0), 0), vencidos: vencidos.length, vencendo_30d: vencendo.length });
+});
+app.post('/api/produtos/:id/lotes', (req, res) => {
+  if (!exigirRecurso('lotes', res)) return;
+  const produto = (DB.produtos || []).find(p => String(p.id) === String(req.params.id));
+  if (!produto) return res.status(404).json({ sucesso: false, erro: 'Produto não encontrado.' });
+  const unidadeId = unidadeEstoqueEfetiva(req);
+  const numero = String((req.body && req.body.numero) || '').trim().slice(0, 60);
+  const validade = String((req.body && req.body.validade) || '').trim();
+  const quantidade = Number(req.body && req.body.quantidade);
+  if (!numero) return res.status(400).json({ sucesso: false, erro: 'Informe o número do lote.' });
+  if (!dataISOValida(validade)) return res.status(400).json({ sucesso: false, erro: 'Informe a validade no formato AAAA-MM-DD.' });
+  if (!Number.isFinite(quantidade) || quantidade <= 0 || !Number.isInteger(quantidade)) return res.status(400).json({ sucesso: false, erro: 'Informe a quantidade (número inteiro maior que zero).' });
+  const lotes = lerLotes(produto.id);
+  if (lotes.some(l => String(l.numero || '').trim().toLowerCase() === numero.toLowerCase() && Number(l.unidade_id) === Number(unidadeId))) {
+    return res.status(400).json({ sucesso: false, erro: 'Já existe um lote com esse número nesta unidade.' });
+  }
+  const novo = { id: (lotes.reduce((m, l) => Math.max(m, Number(l.id) || 0), 0)) + 1, numero, validade, quantidade, unidade_id: Number(unidadeId), criado_em: agora(), criado_por: (req.usuario && req.usuario.matricula) || '' };
+  lotes.push(novo);
+  salvarJSONConfig(chaveLotes(produto.id), lotes);
+  sincronizarEstoqueLote(produto, unidadeId, quantidade);
+  saveDB();
+  res.json({ sucesso: true, lote: novo, total: lotes.reduce((s, l) => s + Number(l.quantidade || 0), 0) });
+});
+// Baixa por FEFO: consome primeiro os lotes que vencem antes. Não usa
+// lote vencido se houver lote válido com saldo (o vencido só é consumido
+// quando não há outro — e o alerta de vencidos continua visível).
+app.post('/api/produtos/:id/lotes/baixa', (req, res) => {
+  if (!exigirRecurso('lotes', res)) return;
+  const produto = (DB.produtos || []).find(p => String(p.id) === String(req.params.id));
+  if (!produto) return res.status(404).json({ sucesso: false, erro: 'Produto não encontrado.' });
+  const unidadeId = unidadeEstoqueEfetiva(req);
+  const quantidade = Number(req.body && req.body.quantidade);
+  if (!Number.isFinite(quantidade) || quantidade <= 0 || !Number.isInteger(quantidade)) return res.status(400).json({ sucesso: false, erro: 'Informe a quantidade a baixar (número inteiro maior que zero).' });
+  const lotes = lerLotes(produto.id).filter(l => Number(l.unidade_id) === Number(unidadeId));
+  const disponivel = lotes.reduce((s, l) => s + Number(l.quantidade || 0), 0);
+  if (disponivel < quantidade) return res.status(400).json({ sucesso: false, erro: 'Lotes insuficientes nesta unidade: tem ' + disponivel + ', pede ' + quantidade + '.' });
+  const hojeStr = hoje();
+  const ordenados = ordenarLotesFEFO(lotes).sort((a, b) => {
+    const av = (a.validade && a.validade < hojeStr) ? 1 : 0;
+    const bv = (b.validade && b.validade < hojeStr) ? 1 : 0;
+    return av - bv;
+  });
+  let falta = quantidade;
+  const baixados = [];
+  for (const lote of ordenados) {
+    if (falta <= 0) break;
+    const saldo = Number(lote.quantidade || 0);
+    if (saldo <= 0) continue;
+    const usar = Math.min(saldo, falta);
+    lote.quantidade = saldo - usar;
+    falta -= usar;
+    baixados.push({ lote_id: lote.id, numero: lote.numero, validade: lote.validade, quantidade: usar });
+  }
+  // Grava o mapa completo (inclui lotes de outras unidades, sem mexer neles).
+  const todos = lerLotes(produto.id).map(l => {
+    const alt = baixados.find(b => b.lote_id === l.id && Number(l.unidade_id) === Number(unidadeId));
+    return alt ? { ...l, quantidade: Number(l.quantidade || 0) - Number(alt.quantidade) } : l;
+  });
+  salvarJSONConfig(chaveLotes(produto.id), todos);
+  sincronizarEstoqueLote(produto, unidadeId, -quantidade);
+  saveDB();
+  res.json({ sucesso: true, baixados, restante: disponivel - quantidade });
+});
+app.delete('/api/produtos/:id/lotes/:loteId', (req, res) => {
+  if (!exigirRecurso('lotes', res)) return;
+  const produto = (DB.produtos || []).find(p => String(p.id) === String(req.params.id));
+  if (!produto) return res.status(404).json({ sucesso: false, erro: 'Produto não encontrado.' });
+  const lotes = lerLotes(produto.id);
+  const lote = lotes.find(l => String(l.id) === String(req.params.loteId));
+  if (!lote) return res.status(404).json({ sucesso: false, erro: 'Lote não encontrado.' });
+  if (!podeOperarUnidade(req.usuario, lote.unidade_id || 1)) return res.status(403).json({ sucesso: false, erro: 'Lote de outra unidade.' });
+  const restantes = lotes.filter(l => String(l.id) !== String(req.params.loteId));
+  salvarJSONConfig(chaveLotes(produto.id), restantes);
+  sincronizarEstoqueLote(produto, lote.unidade_id, -Number(lote.quantidade || 0));
+  saveDB();
+  res.json({ sucesso: true, total: restantes.reduce((s, l) => s + Number(l.quantidade || 0), 0) });
+});
+app.get('/api/farmacia/alertas-lotes', (req, res) => {
+  if (!exigirRecurso('lotes', res)) return;
+  const dias = Math.max(1, Math.min(180, Number(req.query.dias) || 30));
+  const visiveis = unidadesVisiveisDoUsuario(req.usuario);
+  const vencidos = [], vencendo = [];
+  for (const produto of (DB.produtos || [])) {
+    for (const lote of lerLotes(produto.id)) {
+      if (Number(lote.quantidade || 0) <= 0) continue;
+      if (visiveis !== null && !visiveis.includes(Number(lote.unidade_id))) continue;
+      const d = diasAte(lote.validade);
+      if (d === null) continue;
+      const item = { produto_id: produto.id, produto_nome: produto.nome, sku: produto.sku, lote_id: lote.id, numero: lote.numero, validade: lote.validade, quantidade: Number(lote.quantidade || 0), unidade_id: lote.unidade_id, unidade_nome: ((DB.unidades || []).find(u => u.id === lote.unidade_id) || {}).nome || '', dias_restantes: d };
+      if (d < 0) vencidos.push(item);
+      else if (d <= dias) vencendo.push(item);
+    }
+  }
+  vencidos.sort((a, b) => String(a.validade).localeCompare(String(b.validade)));
+  vencendo.sort((a, b) => a.dias_restantes - b.dias_restantes);
+  res.json({ sucesso: true, dias, vencidos, vencendo });
+});
+
+// --- Garantia (eletrônicos) ---
+app.post('/api/garantias', (req, res) => {
+  if (!exigirRecurso('garantia', res)) return;
+  const b = req.body || {};
+  const venda = (DB.vendas || []).find(v => String(v.id) === String(b.venda_id));
+  if (!venda) return res.status(404).json({ sucesso: false, erro: 'Venda não encontrada.' });
+  if (String(venda.status || '') === 'ESTORNADA') return res.status(400).json({ sucesso: false, erro: 'Venda estornada não tem garantia.' });
+  if (!podeOperarUnidade(req.usuario, venda.unidade_id || 1)) return res.status(403).json({ sucesso: false, erro: 'Venda de outra unidade.' });
+  const produto = (DB.produtos || []).find(p => String(p.id) === String(b.produto_id));
+  if (!produto) return res.status(404).json({ sucesso: false, erro: 'Produto não encontrado.' });
+  const itens = Array.isArray(venda.itens) ? venda.itens : [];
+  if (!itens.some(it => String(it.produto_id) === String(produto.id))) return res.status(400).json({ sucesso: false, erro: 'Este produto não está nos itens da venda #' + venda.id + '.' });
+  const serial = String(b.serial || '').trim().slice(0, 60);
+  if (!serial) return res.status(400).json({ sucesso: false, erro: 'Informe o número de série do produto.' });
+  const meses = Number(b.meses);
+  if (!Number.isFinite(meses) || !Number.isInteger(meses) || meses < 1 || meses > 60) return res.status(400).json({ sucesso: false, erro: 'Prazo de garantia inválido — informe de 1 a 60 meses.' });
+  const garantias = lerGarantias();
+  if (garantias.some(g => String(g.serial || '').trim().toLowerCase() === serial.toLowerCase())) return res.status(400).json({ sucesso: false, erro: 'Já existe uma garantia registrada para este número de série.' });
+  const inicio = hoje();
+  const nova = { id: (garantias.reduce((m, g) => Math.max(m, Number(g.id) || 0), 0)) + 1, venda_id: Number(venda.id), produto_id: Number(produto.id), produto_nome: produto.nome, cliente: venda.cliente || venda.cliente_nome || '', serial, meses, inicio, fim: somarMesesISO(inicio, meses), status: 'ATIVA', observacao: '', criado_em: agora(), criado_por: (req.usuario && req.usuario.matricula) || '' };
+  garantias.push(nova);
+  salvarJSONConfig('garantias', garantias);
+  res.json({ sucesso: true, garantia: { ...nova, status: statusGarantia(nova) } });
+});
+app.get('/api/garantias', (req, res) => {
+  if (!exigirRecurso('garantia', res)) return;
+  const busca = String(req.query.busca || '').trim().toLowerCase();
+  const visiveis = unidadesVisiveisDoUsuario(req.usuario);
+  let lista = lerGarantias().slice().reverse();
+  if (busca) {
+    lista = lista.filter(g => String(g.serial || '').toLowerCase().includes(busca) || String(g.venda_id) === busca || String(g.produto_nome || '').toLowerCase().includes(busca));
+  }
+  lista = lista.filter(g => {
+    const venda = (DB.vendas || []).find(v => String(v.id) === String(g.venda_id));
+    if (!venda) return visiveis === null;
+    return visiveis === null || visiveis.includes(Number(venda.unidade_id || 1));
+  }).slice(0, 100).map(g => ({ ...g, status: statusGarantia(g) }));
+  res.json({ sucesso: true, garantias: lista });
+});
+app.get('/api/garantias/:id', (req, res) => {
+  if (!exigirRecurso('garantia', res)) return;
+  const g = lerGarantias().find(x => String(x.id) === String(req.params.id));
+  if (!g) return res.status(404).json({ sucesso: false, erro: 'Garantia não encontrada.' });
+  const venda = (DB.vendas || []).find(v => String(v.id) === String(g.venda_id));
+  if (venda && !podeOperarUnidade(req.usuario, venda.unidade_id || 1)) return res.status(403).json({ sucesso: false, erro: 'Garantia de outra unidade.' });
+  res.json({ sucesso: true, garantia: { ...g, status: statusGarantia(g), venda: venda ? { id: venda.id, data: venda.data, total: venda.total, cliente: venda.cliente || venda.cliente_nome || '' } : null } });
+});
+app.post('/api/garantias/:id/acionar', (req, res) => {
+  if (!exigirRecurso('garantia', res)) return;
+  const garantias = lerGarantias();
+  const g = garantias.find(x => String(x.id) === String(req.params.id));
+  if (!g) return res.status(404).json({ sucesso: false, erro: 'Garantia não encontrada.' });
+  const venda = (DB.vendas || []).find(v => String(v.id) === String(g.venda_id));
+  if (venda && !podeOperarUnidade(req.usuario, venda.unidade_id || 1)) return res.status(403).json({ sucesso: false, erro: 'Garantia de outra unidade.' });
+  if (String(g.status || '') === 'ACIONADA') return res.status(400).json({ sucesso: false, erro: 'Garantia já acionada.' });
+  if (statusGarantia(g) === 'EXPIRADA') return res.status(400).json({ sucesso: false, erro: 'Garantia expirada em ' + (g.fim || '') + ' — não pode ser acionada.' });
+  g.status = 'ACIONADA';
+  g.observacao = String((req.body && req.body.observacao) || '').trim().slice(0, 500);
+  g.acionada_em = agora();
+  g.acionada_por = (req.usuario && req.usuario.matricula) || '';
+  salvarJSONConfig('garantias', garantias);
+  res.json({ sucesso: true, garantia: { ...g, status: statusGarantia(g) } });
+});
+
 // ===== PRODUÇÃO / RECEITAS =====
 app.get('/api/producao/receitas', (req, res) => {
   const recs = (DB.receitas || []).filter(r => r.produto_id == req.query.produto_id);

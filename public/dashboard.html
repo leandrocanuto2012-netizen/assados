@@ -3703,10 +3703,12 @@ function modalProduto(p){
           </div>
         </div>
       </div>
+      <div id="pModuloSegmento" style="margin-top:14px"></div>
       <div class="form-actions"><button class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Cancelar</button>
       <button class="btn btn-primary" onclick="salvarProduto(${p.id??'null'})"><i data-lucide="save"></i> Salvar</button></div></div></div>`;
   preencherFormulario({pNome:p.nome,pSku:p.sku,pCat:p.categoria||'Pães',pSabor:p.sabor,pPreco:p.preco_venda||0,pPrecoKg:p.preco_por_kg||0,pCusto:p.custo||0,pMin:p.estoque_minimo??20,pProdProp:String(p.producao_propria!==false)});
   preencherCategoriasProduto(p.categoria);
+  carregarModuloProduto(p.id);
   window._produtoImagem = p.imagem || '';
   if(window._produtoImagem){
     const _pv=document.getElementById('pFotoPreview'), _st=document.getElementById('pFotoStatus');
@@ -3725,6 +3727,120 @@ async function salvarProduto(id){
   if(!espelhoProd){ toast('Banco local indisponível — não foi gravado.','error'); return; }
   const okProd = await espelhoProd('produtos', {id:id, nome:document.getElementById('pNome').value, cat:document.getElementById('pCat').value, un:'un', custo:document.getElementById('pCusto').value, preco:document.getElementById('pPreco').value, qtd:0, min:document.getElementById('pMin').value, end:'', sku:document.getElementById('pSku').value, sabor:document.getElementById('pSabor').value, precoKg:document.getElementById('pPrecoKg').value, prodProp:document.getElementById('pProdProp').value==='true', imagem:window._produtoImagem||''});
   if(okProd){ toast('Produto salvo!'); fecharModalSeguro(); renderProdutos(); }
+}
+/* ===== MÓDULOS ESSENCIAIS POR SEGMENTO (grade / lotes / garantia) =====
+   As seções só aparecem no segmento correspondente (empresaSegmento vem
+   de /api/empresa-publica). Sem grade/lote/garantia, o produto funciona
+   como hoje. A grade e os lotes só existem para produto já salvo (id). */
+async function carregarModuloProduto(produtoId){
+  const box = document.getElementById('pModuloSegmento');
+  if(!box) return;
+  box.innerHTML = '';
+  if(!produtoId){
+    if(['vestuario','farmacia'].includes(empresaSegmento)) box.innerHTML = `<p style="font-size:13px;color:var(--muted)">Salve o produto primeiro para cadastrar ${empresaSegmento==='vestuario'?'a grade de tamanhos e cores':'os lotes e validades'}.</p>`;
+    return;
+  }
+  if(empresaSegmento === 'vestuario') return carregarGradeProduto(produtoId, box);
+  if(empresaSegmento === 'farmacia') return carregarLotesProduto(produtoId, box);
+  if(empresaSegmento === 'eletronicos') box.innerHTML = `<p style="font-size:13px;color:var(--muted)">A garantia deste produto é registrada na venda (tela Vendas → botão Garantia), com número de série e prazo em meses.</p>`;
+}
+function totalGrade(grade){ return (grade||[]).reduce((s,v)=>s+Number(v.estoque||0),0); }
+async function carregarGradeProduto(produtoId, box){
+  box.innerHTML = '<p style="font-size:13px;color:var(--muted)">Carregando grade...</p>';
+  const r = await apiGET('/api/produtos/' + produtoId + '/grade');
+  if(r.erro){ box.innerHTML = `<p style="font-size:13px;color:var(--danger)">${escaparHtmlIntegracao(r.erro)}</p>`; return; }
+  window._gradeEdicao = (r.grade || []).map(v=>({tamanho:v.tamanho||'', cor:v.cor||'', estoque:Number(v.estoque||0), preco_venda:(v.preco_venda===null||v.preco_venda===undefined)?'':v.preco_venda}));
+  window._gradeProdutoId = produtoId;
+  desenharGradeProduto(box);
+}
+function desenharGradeProduto(box){
+  const g = window._gradeEdicao || [];
+  box.innerHTML = `<div class="card" style="margin:0">
+    <div class="card-title"><i data-lucide="shirt"></i> Grade de tamanhos e cores</div>
+    <p class="card-sub" style="margin:8px 0">Variações do produto com estoque próprio. Sem grade, o produto funciona como hoje. Estoque total da grade: <b>${totalGrade(g)} un.</b></p>
+    ${g.length ? `<table class="data-table"><thead><tr><th>Tamanho</th><th>Cor</th><th>Estoque</th><th>Preço (opcional)</th><th></th></tr></thead><tbody>
+      ${g.map((v,i)=>`<tr><td>${escaparHtmlIntegracao(v.tamanho)}</td><td>${escaparHtmlIntegracao(v.cor||'-')}</td>
+      <td><input type="number" min="0" step="1" value="${Number(v.estoque||0)}" style="max-width:90px" onchange="window._gradeEdicao[${i}].estoque=Number(this.value||0);document.getElementById('gradeTotal').textContent=totalGrade(window._gradeEdicao)+' un.'"></td>
+      <td><input type="number" min="0" step="0.01" value="${v.preco_venda===null||v.preco_venda===undefined||v.preco_venda===''?'':v.preco_venda}" placeholder="Preço do produto" style="max-width:110px" onchange="window._gradeEdicao[${i}].preco_venda=this.value===''?'':Number(this.value)"></td>
+      <td><button class="btn btn-sm btn-danger" onclick="window._gradeEdicao.splice(${i},1);desenharGradeProduto(document.getElementById('pModuloSegmento'))"><i data-lucide="trash-2"></i></button></td></tr>`).join('')}
+    </tbody></table>` : '<p style="font-size:13px;color:var(--muted)">Nenhuma variação ainda.</p>'}
+    <p style="font-size:13px;margin-top:10px">Estoque total da grade: <b id="gradeTotal">${totalGrade(g)} un.</b></p>
+    <div class="form-grid" style="margin-top:10px">
+      <div class="form-group"><label>Tamanho *</label><input id="gradeTam" placeholder="Ex.: P, M, G, 42"></div>
+      <div class="form-group"><label>Cor</label><input id="gradeCor" placeholder="Ex.: Preto, Azul"></div>
+      <div class="form-group"><label>Estoque inicial</label><input id="gradeEst" type="number" min="0" step="1" value="0"></div>
+      <div class="form-group"><label>Preço (opcional)</label><input id="gradePreco" type="number" min="0" step="0.01" placeholder="Preço do produto"></div>
+    </div>
+    <div class="form-actions"><button class="btn btn-secondary btn-sm" onclick="adicionarVariacaoGrade()"><i data-lucide="plus"></i> Adicionar variação</button>
+    <button class="btn btn-primary btn-sm" onclick="salvarGradeProduto()"><i data-lucide="save"></i> Salvar grade</button></div>
+  </div>`;
+  lucide.createIcons();
+}
+function adicionarVariacaoGrade(){
+  const tamanho = String(document.getElementById('gradeTam').value||'').trim();
+  const cor = String(document.getElementById('gradeCor').value||'').trim();
+  const estoque = Number(document.getElementById('gradeEst').value||0);
+  const preco = document.getElementById('gradePreco').value;
+  if(!tamanho){ toast('Informe o tamanho da variação.','error'); return; }
+  window._gradeEdicao = window._gradeEdicao || [];
+  if(window._gradeEdicao.some(v=>String(v.tamanho).toLowerCase()===tamanho.toLowerCase() && String(v.cor||'').toLowerCase()===cor.toLowerCase())){ toast('Essa variação já existe na grade.','error'); return; }
+  window._gradeEdicao.push({tamanho, cor, estoque: Number.isFinite(estoque)&&estoque>=0?estoque:0, preco_venda: preco===''?'':Number(preco)});
+  desenharGradeProduto(document.getElementById('pModuloSegmento'));
+}
+async function salvarGradeProduto(){
+  const r = await apiPOST('/api/produtos/' + window._gradeProdutoId + '/grade', {grade: window._gradeEdicao || []});
+  if(r && r.sucesso){ toast('Grade salva! Estoque total: ' + (r.total_estoque||0) + ' un.'); carregarGradeProduto(window._gradeProdutoId, document.getElementById('pModuloSegmento')); }
+  else toast((r && r.erro) || 'Não foi possível salvar a grade.', 'error');
+}
+async function carregarLotesProduto(produtoId, box){
+  box.innerHTML = '<p style="font-size:13px;color:var(--muted)">Carregando lotes...</p>';
+  const r = await apiGET('/api/produtos/' + produtoId + '/lotes');
+  if(r.erro){ box.innerHTML = `<p style="font-size:13px;color:var(--danger)">${escaparHtmlIntegracao(r.erro)}</p>`; return; }
+  window._lotesProdutoId = produtoId;
+  const lotes = r.lotes || [];
+  const badge = l => {
+    const hoje = new Date().toISOString().slice(0,10);
+    if(l.validade && l.validade < hoje) return '<span class="badge danger">Vencido</span>';
+    if(l.validade){ const d = Math.round((new Date(l.validade+'T00:00:00Z') - new Date(hoje+'T00:00:00Z'))/86400000); if(d <= 30) return '<span class="badge warn">Vence em '+d+'d</span>'; }
+    return '<span class="badge ok">Válido</span>';
+  };
+  box.innerHTML = `<div class="card" style="margin:0">
+    <div class="card-title"><i data-lucide="package"></i> Lotes e validade</div>
+    <p class="card-sub" style="margin:8px 0">Cada lote tem número, validade e quantidade. A baixa usa FEFO (sai primeiro o lote que vence antes). Total em lotes: <b>${r.total||0} un.</b>${r.vencidos?` · <b style="color:var(--danger)">${r.vencidos} vencido(s)</b>`:''}${r.vencendo_30d?` · <b style="color:var(--warn)">${r.vencendo_30d} vencendo em 30 dias</b>`:''}</p>
+    ${lotes.length ? `<table class="data-table"><thead><tr><th>Lote</th><th>Validade</th><th>Qtd</th><th>Unidade</th><th>Status</th><th></th></tr></thead><tbody>
+      ${lotes.map(l=>`<tr><td>${escaparHtmlIntegracao(l.numero)}</td><td>${l.validade?new Date(l.validade+'T00:00:00Z').toLocaleDateString('pt-BR'):'-'}</td><td>${l.quantidade}</td><td>${escaparHtmlIntegracao(l.unidade_nome||('Unidade '+l.unidade_id))}</td><td>${badge(l)}</td>
+      <td><button class="btn btn-sm btn-danger" onclick="excluirLoteProduto(${l.id})"><i data-lucide="trash-2"></i></button></td></tr>`).join('')}
+    </tbody></table>` : '<p style="font-size:13px;color:var(--muted)">Nenhum lote ainda. Sem lote, o produto funciona como hoje.</p>'}
+    <div class="form-grid" style="margin-top:10px">
+      <div class="form-group"><label>Número do lote *</label><input id="loteNum" placeholder="Ex.: L2026-001"></div>
+      <div class="form-group"><label>Validade *</label><input id="loteVal" type="date"></div>
+      <div class="form-group"><label>Quantidade *</label><input id="loteQtd" type="number" min="1" step="1" value="1"></div>
+    </div>
+    <div class="form-actions"><button class="btn btn-secondary btn-sm" onclick="adicionarLoteProduto()"><i data-lucide="plus"></i> Adicionar lote</button></div>
+    <div class="form-grid" style="margin-top:12px">
+      <div class="form-group"><label>Baixar do estoque (FEFO)</label><input id="loteBaixaQtd" type="number" min="1" step="1" placeholder="Quantidade"></div>
+    </div>
+    <div class="form-actions"><button class="btn btn-primary btn-sm" onclick="baixarLoteProduto()"><i data-lucide="arrow-up-from-line"></i> Baixar (primeiro a vencer)</button></div>
+  </div>`;
+  lucide.createIcons();
+}
+async function adicionarLoteProduto(){
+  const r = await apiPOST('/api/produtos/' + window._lotesProdutoId + '/lotes', {numero: document.getElementById('loteNum').value, validade: document.getElementById('loteVal').value, quantidade: Number(document.getElementById('loteQtd').value||0)});
+  if(r && r.sucesso){ toast('Lote adicionado! Total: ' + (r.total||0) + ' un.'); carregarLotesProduto(window._lotesProdutoId, document.getElementById('pModuloSegmento')); }
+  else toast((r && r.erro) || 'Não foi possível adicionar o lote.', 'error');
+}
+async function baixarLoteProduto(){
+  const qtd = Number(document.getElementById('loteBaixaQtd').value||0);
+  if(!(qtd > 0)){ toast('Informe a quantidade a baixar.','error'); return; }
+  const r = await apiPOST('/api/produtos/' + window._lotesProdutoId + '/lotes/baixa', {quantidade: qtd});
+  if(r && r.sucesso){ toast('Baixa FEFO feita: ' + (r.baixados||[]).map(b=>b.numero+' ('+b.quantidade+')').join(', ') + '.'); carregarLotesProduto(window._lotesProdutoId, document.getElementById('pModuloSegmento')); }
+  else toast((r && r.erro) || 'Não foi possível baixar.', 'error');
+}
+async function excluirLoteProduto(loteId){
+  if(!confirm('Excluir este lote? A quantidade dele sai do estoque.')) return;
+  const j = await apiDELETE('/api/produtos/' + window._lotesProdutoId + '/lotes/' + loteId);
+  if(j && j.sucesso){ toast('Lote excluído.'); carregarLotesProduto(window._lotesProdutoId, document.getElementById('pModuloSegmento')); }
+  else toast((j && j.erro) || 'Não foi possível excluir o lote.', 'error');
 }
 // ===== CLIENTES + FIDELIDADE =====
 async function renderClientes(){
@@ -4530,16 +4646,78 @@ async function renderVendas(){
   const c = document.getElementById('content');
   c.innerHTML = `<h1 class="page-title">Vendas</h1><p class="page-sub">Histórico de vendas.</p>
     <div class="card"><button class="btn btn-secondary" onclick="imprimirRelatorioVendas()"><i data-lucide="printer"></i> Imprimir relatório de vendas</button></div>
+    ${empresaSegmento === 'eletronicos' ? `<div class="card" id="garantiaConsultaCard">
+      <div class="card-title"><i data-lucide="shield-check"></i> Consultar garantia</div>
+      <p class="card-sub" style="margin:8px 0">Busque pelo número de série, pelo nº da venda ou pelo produto.</p>
+      <div class="form-grid"><div class="form-group"><label>Buscar</label><input id="garantiaBusca" placeholder="Ex.: SN12345, venda 12 ou TV 55&quot;"></div></div>
+      <div class="form-actions"><button class="btn btn-primary btn-sm" onclick="consultarGarantia()"><i data-lucide="search"></i> Consultar</button></div>
+      <div id="garantiaResultados" style="margin-top:10px"></div>
+    </div>` : ''}
     <div class="card" id="vendasTable"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
   lucide.createIcons();
   const r = await apiGET('/api/vendas');
+  window._vendasLista = r.vendas || [];
   document.getElementById('vendasTable').innerHTML = tabelaSimples(r.vendas, [
     {chave:'id',titulo:'#'}, {chave:'data',titulo:'Data',render:d=>new Date(d.data).toLocaleString('pt-BR')},
     {chave:'cliente_nome',titulo:'Cliente'}, {chave:'forma_pagamento',titulo:'Pagamento',render:d=>`<span class="badge info">${d.forma_pagamento||'-'}</span>`},
     {chave:'origem',titulo:'Origem',render:d=>`<span class="badge ${d.origem==='ifood'?'warn':'cyan'}">${d.origem||'loja'}</span>`},
     {chave:'total',titulo:'Total',render:d=>fmt(d.total)},
     {chave:'status',titulo:'Status',render:d=>`<span class="badge ${d.status==='ESTORNADA'?'danger':'ok'}">${d.status||'-'}</span>`}
-  ], d=>`<button class="btn btn-sm btn-secondary" onclick="imprimirCupom(${d.id})">Cupom</button> `+(d.status==='ESTORNADA'?'':`<button class="btn btn-sm btn-danger" onclick="estornarVenda(${d.id})">Estornar</button>`));
+  ], d=>`<button class="btn btn-sm btn-secondary" onclick="imprimirCupom(${d.id})">Cupom</button> `+(empresaSegmento==='eletronicos'&&d.status!=='ESTORNADA'?`<button class="btn btn-sm btn-secondary" onclick="modalGarantiaVenda(${d.id})">Garantia</button> `:'')+(d.status==='ESTORNADA'?'':`<button class="btn btn-sm btn-danger" onclick="estornarVenda(${d.id})">Estornar</button>`));
+  lucide.createIcons();
+}
+// ===== GARANTIA (só eletrônicos) =====
+function modalGarantiaVenda(vendaId){
+  const venda = (window._vendasLista||[]).find(v=>Number(v.id)===Number(vendaId));
+  if(!venda){ toast('Venda não encontrada.','error'); return; }
+  const itens = Array.isArray(venda.itens) ? venda.itens : [];
+  document.getElementById('modalContainer').innerHTML = `<div class="modal-overlay" onclick="if(event.target===this)this.remove()"><div class="modal"><h3><i data-lucide="shield-check"></i> Garantia — venda #${venda.id}</h3>
+    <p style="font-size:13px;color:var(--muted)">${escaparHtmlIntegracao(venda.cliente_nome||venda.cliente||'Balcão')} · ${new Date(venda.data).toLocaleString('pt-BR')} · <b>${fmt(venda.total)}</b></p>
+    <div id="garantiaVendaLista" style="margin-top:10px"><p style="font-size:13px;color:var(--muted)">Carregando garantias desta venda...</p></div>
+    ${itens.length ? `<div class="form-grid" style="margin-top:12px">
+      <div class="form-group"><label>Produto da venda *</label><select id="garProduto">${itens.map(it=>`<option value="${it.produto_id}">${escaparHtmlIntegracao(it.nome||it.produto_nome||('Produto '+it.produto_id))} (x${it.qty||it.quantidade||1})</option>`).join('')}</select></div>
+      <div class="form-group"><label>Nº de série *</label><input id="garSerial" placeholder="Ex.: SN12345"></div>
+      <div class="form-group"><label>Prazo (meses) *</label><input id="garMeses" type="number" min="1" max="60" step="1" value="12"></div>
+    </div>
+    <div class="form-actions"><button class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Fechar</button>
+    <button class="btn btn-primary" onclick="registrarGarantiaVenda(${venda.id})"><i data-lucide="save"></i> Registrar garantia</button></div>`
+    : '<p style="font-size:13px;color:var(--muted)">Esta venda não tem itens registrados para vincular a garantia.</p>'}
+  </div></div>`;
+  lucide.createIcons();
+  carregarGarantiasVenda(vendaId);
+}
+async function carregarGarantiasVenda(vendaId){
+  const box = document.getElementById('garantiaVendaLista');
+  if(!box) return;
+  const r = await apiGET('/api/garantias?busca=' + encodeURIComponent(vendaId));
+  const lista = (r.garantias||[]).filter(g=>Number(g.venda_id)===Number(vendaId));
+  if(!lista.length){ box.innerHTML = '<p style="font-size:13px;color:var(--muted)">Nenhuma garantia registrada para esta venda.</p>'; return; }
+  box.innerHTML = '<table class="data-table"><thead><tr><th>Produto</th><th>Série</th><th>Início</th><th>Fim</th><th>Status</th><th></th></tr></thead><tbody>'
+    + lista.map(g=>`<tr><td>${escaparHtmlIntegracao(g.produto_nome||'')}</td><td>${escaparHtmlIntegracao(g.serial||'')}</td><td>${g.inicio?new Date(g.inicio+'T00:00:00Z').toLocaleDateString('pt-BR'):'-'}</td><td>${g.fim?new Date(g.fim+'T00:00:00Z').toLocaleDateString('pt-BR'):'-'}</td><td><span class="badge ${g.status==='ATIVA'?'ok':g.status==='ACIONADA'?'warn':'danger'}">${g.status}</span></td><td>${g.status==='ATIVA'?`<button class="btn btn-sm btn-secondary" onclick="acionarGarantia(${g.id}, ${vendaId})">Acionar</button>`:''}</td></tr>`).join('') + '</tbody></table>';
+  lucide.createIcons();
+}
+async function registrarGarantiaVenda(vendaId){
+  const r = await apiPOST('/api/garantias', {venda_id: vendaId, produto_id: Number(document.getElementById('garProduto').value), serial: document.getElementById('garSerial').value, meses: Number(document.getElementById('garMeses').value||0)});
+  if(r && r.sucesso){ toast('Garantia registrada! Válida até ' + new Date(r.garantia.fim+'T00:00:00Z').toLocaleDateString('pt-BR') + '.'); carregarGarantiasVenda(vendaId); }
+  else toast((r && r.erro) || 'Não foi possível registrar a garantia.', 'error');
+}
+async function acionarGarantia(garantiaId, vendaId){
+  const obs = prompt('Observação do acionamento (opcional):')||'';
+  const r = await apiPOST('/api/garantias/' + garantiaId + '/acionar', {observacao: obs});
+  if(r && r.sucesso){ toast('Garantia acionada.'); if(vendaId) carregarGarantiasVenda(vendaId); else consultarGarantia(); }
+  else toast((r && r.erro) || 'Não foi possível acionar a garantia.', 'error');
+}
+async function consultarGarantia(){
+  const busca = String(document.getElementById('garantiaBusca').value||'').trim();
+  const box = document.getElementById('garantiaResultados');
+  if(!busca){ box.innerHTML = '<p style="font-size:13px;color:var(--muted)">Informe um número de série, nº de venda ou produto.</p>'; return; }
+  box.innerHTML = '<p style="font-size:13px;color:var(--muted)">Consultando...</p>';
+  const r = await apiGET('/api/garantias?busca=' + encodeURIComponent(busca));
+  if(r.erro){ box.innerHTML = `<p style="font-size:13px;color:var(--danger)">${escaparHtmlIntegracao(r.erro)}</p>`; return; }
+  const lista = r.garantias || [];
+  if(!lista.length){ box.innerHTML = '<p style="font-size:13px">Nenhuma garantia encontrada para "' + escaparHtmlIntegracao(busca) + '".</p>'; return; }
+  box.innerHTML = '<table class="data-table"><thead><tr><th>Série</th><th>Produto</th><th>Venda</th><th>Cliente</th><th>Início</th><th>Fim</th><th>Status</th><th></th></tr></thead><tbody>'
+    + lista.map(g=>`<tr><td>${escaparHtmlIntegracao(g.serial||'')}</td><td>${escaparHtmlIntegracao(g.produto_nome||'')}</td><td>#${g.venda_id}</td><td>${escaparHtmlIntegracao(g.cliente||'')}</td><td>${g.inicio?new Date(g.inicio+'T00:00:00Z').toLocaleDateString('pt-BR'):'-'}</td><td>${g.fim?new Date(g.fim+'T00:00:00Z').toLocaleDateString('pt-BR'):'-'}</td><td><span class="badge ${g.status==='ATIVA'?'ok':g.status==='ACIONADA'?'warn':'danger'}">${g.status}</span></td><td>${g.status==='ATIVA'?`<button class="btn btn-sm btn-secondary" onclick="acionarGarantia(${g.id})">Acionar</button>`:''}</td></tr>`).join('') + '</tbody></table>';
   lucide.createIcons();
 }
 async function imprimirRelatorioVendas(){
@@ -4724,6 +4902,7 @@ async function renderEstoque(){
       <button class="btn btn-primary" onclick="modalMovEstoque('ENTRADA')"><i data-lucide="arrow-down-to-line"></i> Entrada</button>
       <button class="btn btn-secondary" onclick="modalMovEstoque('SAIDA')"><i data-lucide="arrow-up-from-line"></i> Saída</button></div>
     <div class="card" id="estResumo"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>
+    <div class="card" id="estAlertasLotes" style="display:none"></div>
     <div class="card" id="estFiltro" style="display:none"></div>
     <div class="card" id="estTable"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
   lucide.createIcons();
@@ -4746,6 +4925,7 @@ async function renderEstoque(){
     document.getElementById('estUnidFiltro').addEventListener('change', function(){ desenharTabelaEstoque(this.value); });
   }
   desenharTabelaEstoque('');
+  if (empresaSegmento === 'farmacia') carregarAlertasLotes();
   lucide.createIcons();
 }
 function desenharTabelaEstoque(unidadeId){
@@ -4756,6 +4936,27 @@ function desenharTabelaEstoque(unidadeId){
     {chave:'valor_total',titulo:'Vlr. Total',render:d=>fmt(d.valor_total)},
     {chave:'data_validade',titulo:'Validade',render:d=>d.data_validade?new Date(d.data_validade).toLocaleDateString('pt-BR'):'-'}
   ]);
+  lucide.createIcons();
+}
+// Alertas de lotes (só farmácia): vencidos e vencendo em 30 dias, só das
+// unidades que o usuário pode ver.
+async function carregarAlertasLotes(){
+  const box = document.getElementById('estAlertasLotes');
+  if(!box) return;
+  const r = await apiGET('/api/farmacia/alertas-lotes?dias=30');
+  if(r.erro){ box.style.display = 'none'; return; }
+  const vencidos = r.vencidos || [], vencendo = r.vencendo || [];
+  if(!vencidos.length && !vencendo.length){
+    box.style.display = '';
+    box.innerHTML = '<div class="card-title"><i data-lucide="shield-check"></i> Lotes e validade</div><p class="muted" style="margin:6px 0 0">Nenhum lote vencido ou vencendo nos próximos 30 dias.</p>';
+    lucide.createIcons();
+    return;
+  }
+  const linha = (a, cor) => `<tr><td>${escaparHtmlIntegracao(a.produto_nome)}</td><td>${escaparHtmlIntegracao(a.numero)}</td><td>${a.quantidade} un.</td><td>${a.validade?new Date(a.validade+'T00:00:00Z').toLocaleDateString('pt-BR'):'-'}</td><td>${escaparHtmlIntegracao(a.unidade_nome||'')}</td><td><b style="color:${cor}">${a.dias_restantes < 0 ? 'Vencido há ' + (-a.dias_restantes) + 'd' : 'Vence em ' + a.dias_restantes + 'd'}</b></td></tr>`;
+  box.style.display = '';
+  box.innerHTML = '<div class="card-title"><i data-lucide="alert-triangle"></i> Lotes e validade — alerta</div>'
+    + (vencidos.length ? `<p style="color:var(--danger);font-weight:600;margin:10px 0 6px">${vencidos.length} lote(s) vencido(s):</p><table class="data-table"><thead><tr><th>Produto</th><th>Lote</th><th>Qtd</th><th>Validade</th><th>Unidade</th><th>Status</th></tr></thead><tbody>${vencidos.map(a=>linha(a,'var(--danger)')).join('')}</tbody></table>` : '')
+    + (vencendo.length ? `<p style="color:var(--warn);font-weight:600;margin:10px 0 6px">${vencendo.length} lote(s) vencendo em 30 dias:</p><table class="data-table"><thead><tr><th>Produto</th><th>Lote</th><th>Qtd</th><th>Validade</th><th>Unidade</th><th>Status</th></tr></thead><tbody>${vencendo.map(a=>linha(a,'var(--warn)')).join('')}</tbody></table>` : '');
   lucide.createIcons();
 }
 function modalMovEstoque(tipo){
@@ -4933,7 +5134,16 @@ async function renderConfiguracoes(){
     </div>
     <div class="grid-2" style="margin-top:16px">
       <div class="card" style="grid-column:1/-1"><div class="card-title"><i data-lucide="store"></i> Segmento e logo da empresa</div>
-        <p class="card-sub" style="margin:8px 0">O segmento define os módulos essenciais que aparecem no menu e as categorias-base dos produtos. Sem segmento publicado, ou com açougue/mercearia, tudo continua como hoje — nada some. A logo publicada vale para todos os usuários e para a tela de login.</p>
+        <p class="card-sub" style="margin:8px 0">O segmento define os módulos essenciais que aparecem no menu e as categorias-base dos produtos. Sem segmento publicado, ou com açougue/mercearia, tudo continua como hoje — nada some. A logo publicada vale para todos os usuários e para a tela de login. O segmento também liga os recursos de produto: grade (vestuário), lotes e validade (farmácia) e garantia (eletrônicos).</p>
+        ${(!cfg.empresa_segmento && !(emp.nome_fantasia||'').trim()) ? `<div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:12px 14px;margin-bottom:12px">
+          <b>👋 Primeiros passos da empresa</b>
+          <ol style="margin:8px 0 0 18px;font-size:13px;line-height:1.7">
+            <li>Preencha o <b>nome fantasia</b> em "Dados da matriz" e salve.</li>
+            <li>Escolha o <b>segmento</b> aqui embaixo, envie a <b>logo</b> e clique em <b>Publicar</b>.</li>
+            <li>Clique em <b>Aplicar modelos do segmento</b> para trazer as categorias-base do segmento.</li>
+            <li>Depois cadastre os produtos — a grade (vestuário), os lotes (farmácia) e a garantia (eletrônicos) aparecem conforme o segmento publicado.</li>
+          </ol>
+        </div>` : ''}
         <div class="form-grid">
           <div class="form-group"><label>Segmento da empresa</label><select id="cfgSegmento" onchange="atualizarMapaSegmento()">${opcoesSegmento}</select></div>
           <div class="form-group"><label>Logo pronta</label><select id="cfgLogoPronta" onchange="aplicarLogoSelecionada(this.value)">${opcoesLogoPronta}</select></div>
