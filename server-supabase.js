@@ -1307,6 +1307,12 @@ function partesSP(data) {
 }
 // Data de hoje em São Paulo, AAAA-MM-DD.
 function hoje() { const p = partesSP(); return p.year + '-' + p.month + '-' + p.day; }
+// Dia (AAAA-MM-DD) de um valor de data vindo do banco: a coluna pode
+// voltar como '2026-12-12' ou '2026-12-12T00:00:00+00:00' conforme o
+// tipo no Supabase — comparar a string inteira com hoje() falhava após
+// restart e a tesouraria do dia "sumia" da memória (duplicava contra o
+// unique unidade+data ao abrir de novo).
+function diaDe(v) { return String(v || '').slice(0, 10); }
 // Data (AAAA-MM-DD) de um instante, no calendário de São Paulo. Sem valor, ''.
 function dataSP(data) { if (!data) return ''; const p = partesSP(data); return p.year + '-' + p.month + '-' + p.day; }
 // Hora de parede em São Paulo, HH:MM.
@@ -4930,7 +4936,7 @@ app.post('/api/caixa/abrir', verificarEstado, (req, res) => {
   if (!podeOperarUnidade(req.usuario, unidadeId)) {
     return res.status(403).json({ sucesso: false, erro: 'Você só pode abrir o caixa da sua unidade.' });
   }
-  const tesAberta = daEmpresa(req, DB.tesouraria || []).some(t => t.status === 'aberta' && t.data === hoje() && (podeVerTodasFiliais(req.usuario) || Number(t.unidade_id || 1) === unidadeId));
+  const tesAberta = daEmpresa(req, DB.tesouraria || []).some(t => t.status === 'aberta' && diaDe(t.data) === hoje() && (podeVerTodasFiliais(req.usuario) || Number(t.unidade_id || 1) === unidadeId));
   if (!tesAberta) return res.json({ erro: 'Tesouraria fechada! Abra a tesouraria primeiro.' });
   DB.caixas = DB.caixas || [];
   let cx = daEmpresa(req, DB.caixas || []).find(c => Number(c.unidade_id) === unidadeId);
@@ -4977,7 +4983,7 @@ app.post('/api/caixa/fechar', verificarEstado, (req, res) => {
   const dataStr = hoje();
   const apuracao = apurarDiaCaixa(cx.unidade_id, cx.id, dataStr);
   const valorFechamento = arred2(Number(cx.saldo_atual || 0));
-  const tes = daEmpresa(req, DB.tesouraria || []).find(t => t.status === 'aberta' && t.data === dataStr && Number(t.unidade_id || 1) === Number(cx.unidade_id || 1));
+  const tes = daEmpresa(req, DB.tesouraria || []).find(t => t.status === 'aberta' && diaDe(t.data) === dataStr && Number(t.unidade_id || 1) === Number(cx.unidade_id || 1));
   if (tes) tes.saldo_atual = arred2((tes.saldo_atual || 0) + valorFechamento);
   cx.saldo_atual = 0;
   registrarMovCaixa({ unidade_id: cx.unidade_id, caixa_id: cx.id, tipo: 'FECHAMENTO_CAIXA', valor: valorFechamento, descricao: 'Fechamento do caixa ' + (cx.nome || cx.id) + ' — crédito na tesouraria', meio_pagamento: 'DINHEIRO', responsavel: req.body.matricula || '-', origem: 'caixa' });
@@ -6280,7 +6286,7 @@ app.get('/api/tesouraria/status', (req, res) => {
   // do dia, qualquer que fosse o usuário).
   const visiveisTes = unidadesVisiveisDoUsuario(req.usuario);
   const veUnidade = id => visiveisTes === null || visiveisTes.includes(Number(id));
-  const tes = daEmpresa(req, DB.tesouraria || []).find(t => t.data === hoje() && veUnidade(t.unidade_id || 1));
+  const tes = daEmpresa(req, DB.tesouraria || []).find(t => diaDe(t.data) === hoje() && veUnidade(t.unidade_id || 1));
   const aberta = tes && tes.status === 'aberta';
   const caixasAbertos = daEmpresa(req, DB.caixas || []).filter(c => c.status === 'aberto' && veUnidade(c.unidade_id));
   const movs = daEmpresa(req, DB.mov_caixa || []).filter(m => veUnidade(m.unidade_id)).slice(-20).reverse();
@@ -6298,12 +6304,13 @@ app.post('/api/tesouraria/abrir', (req, res) => {
   // unique do banco é (unidade_id, data) — linha antiga com empresa_id
   // errado/ausente (pré-multinegócio) precisa ser reaproveitada, senão a
   // linha nova viola a constraint. Ao reaproveitar, corrige a empresa.
-  const tesHojeUnidade = (DB.tesouraria || []).find(t => t.data === hoje() && Number(t.unidade_id || 1) === unidadeId);
+  const tesHojeUnidade = (DB.tesouraria || []).find(t => diaDe(t.data) === hoje() && Number(t.unidade_id || 1) === unidadeId);
   if (tesHojeUnidade && tesHojeUnidade.status === 'aberta') return res.status(409).json({ sucesso: false, erro: 'Tesouraria já aberta hoje nesta unidade. O saldo atual foi preservado.' });
   if (tesHojeUnidade) {
     // Reabertura no mesmo dia: reaproveita a linha do dia (o banco tem
     // unique unidade+data; linha nova violava a constraint e a gravação
     // falhava — antes em silêncio, agora visível). Saldo preservado.
+    tesHojeUnidade.data = hoje();
     tesHojeUnidade.empresa_id = empresaIdDe(req);
     tesHojeUnidade.status = 'aberta';
     tesHojeUnidade.aberta_por = (req.usuario && req.usuario.id) || req.body.funcionario_id || 1;
@@ -6319,7 +6326,7 @@ app.post('/api/tesouraria/fechar', (req, res) => {
   if (caixasAbertos.length) return res.json({ erro: 'Existem ' + caixasAbertos.length + ' caixa(s) aberto(s). Feche todos primeiro.' });
   // Prefere a tesouraria aberta de hoje (pode ter sido reaberta após um
   // fechamento); só recusa quando a de hoje existe e já está fechada.
-  const tesHoje = daEmpresa(req, DB.tesouraria || []).filter(t => t.data === hoje());
+  const tesHoje = daEmpresa(req, DB.tesouraria || []).filter(t => diaDe(t.data) === hoje());
   const tes = tesHoje.find(t => t.status === 'aberta') || tesHoje[0];
   if (!tes) return res.json({ erro: 'Nenhuma tesouraria aberta hoje.' });
   if (tes.status !== 'aberta') return res.status(409).json({ sucesso: false, erro: 'A tesouraria de hoje já está fechada. Nenhum novo fechamento foi registrado.' });

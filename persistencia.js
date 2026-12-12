@@ -250,7 +250,7 @@ function criarPersistencia(opcoes) {
             tabela, dados.length === 1 && semIdConfig ? dados[0] : dados,
             chaveConflito[tabela] || 'id', chaveLegado[tabela], semIdConfig);
           if (resultado.error) {
-            falhas.push({ tabela, registros: lote.length, operacao: 'gravar', erro: resultado.error.message || String(resultado.error) });
+            falhas.push({ tabela, registros: lote.length, operacao: 'gravar', chaves: lote.slice(0, 5).map(([k]) => k), erro: resultado.error.message || String(resultado.error) });
             sujas.add(tabela);
             return; // não tenta excluir com a gravação falhando
           }
