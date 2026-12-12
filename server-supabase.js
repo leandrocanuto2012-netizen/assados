@@ -202,6 +202,7 @@ app.get('/dashboard', (req, res) => res.redirect('/dashboard.html'));
 app.get('/site', (req, res) => res.redirect('/site.html'));
 app.get('/painel', (req, res) => res.redirect('/dashboard.html'));
 app.get('/loja', (req, res) => res.redirect('/site.html'));
+app.get('/erp', (req, res) => res.redirect('/erp.html'));
 //app.use('/api/gestao/edras-contabilidade', createEdrasContabilidadeRouter({supabase, authenticate, authorize}));
 
 // ===== AUTENTICAÇÃO DAS APIs =====
