@@ -5910,9 +5910,21 @@ async function renderGrupoEmpresas(){
       <div class="card-title" style="font-size:15px"><i data-lucide="clipboard-check"></i> Prestação de contas ao grupo</div>
       <p class="card-sub" style="margin:8px 0">Todo mês, envie o resumo da sua empresa para a diretoria: os números são gerados dos lançamentos reais e ficam gravados como registro. Depois de enviada, não se edita — correção só com reabertura do diretor do grupo.</p>
       <div id="grupoMinhaPrestacaoBox"><p class="card-sub">Carregando prestação...</p></div>
+    </div>
+    <div style="border-top:1px solid var(--border);margin-top:18px;padding-top:16px">
+      <div class="card-title" style="font-size:15px"><i data-lucide="handshake"></i> Compra/venda de marcas no grupo</div>
+      <p class="card-sub" style="margin:8px 0">Proponha comprar a marca de outra empresa do grupo ou vender a sua, pelo valor que combinarem (a referência é a estimativa do painel). A outra parte aceita/recusa e a conclusão exige as duas confirmações — nenhum dado é movido e o dono não muda automaticamente.</p>
+      <div id="grupoMinhasMarcasBox"><p class="card-sub">Carregando propostas...</p></div>
+    </div>
+    <div style="border-top:1px solid var(--border);margin-top:18px;padding-top:16px">
+      <div class="card-title" style="font-size:15px"><i data-lucide="vote"></i> Eleição para CEO do grupo</div>
+      <p class="card-sub" style="margin:8px 0">Sua empresa tem 1 voto, dado por você (ADM). Candidatos são diretores ativos do grupo; a posse do vencedor só vale com a confirmação do diretor do grupo.</p>
+      <div id="grupoMinhaEleicaoBox"><p class="card-sub">Carregando eleições...</p></div>
     </div>`;
   lucide.createIcons();
   carregarMinhaPrestacaoGrupo();
+  carregarMarcasMinhaEmpresaGrupo();
+  carregarEleicoesGrupo('empresa');
 }
 /* Prestação de contas da minha empresa (sql/28): resumo gerado do
    mês, observação do ADM e envio registrado. */
@@ -6041,7 +6053,7 @@ async function renderGrupoDiretoria(c, periodo){
   const kpi = (rotulo, valor, sub) => `<div class="kpi-card"><div><div class="kpi-label">${rotulo}</div><div class="kpi-value">${valor}</div>${sub ? `<div class="kpi-sub">${sub}</div>` : ''}</div></div>`;
   const linhasEmpresas = (r.comparativo || []).map(e => `<tr>
       <td><b>${escaparHtmlIntegracao(e.nome||'')}</b><br><small style="color:var(--muted)">${escaparHtmlIntegracao(e.plano||'')} · ${escaparHtmlIntegracao(e.status||'')}${e.dias_restantes_trial !== null && e.dias_restantes_trial !== undefined ? ' · trial: ' + e.dias_restantes_trial + ' dia(s)' : ''}</small></td>
-      <td>${escaparHtmlIntegracao(e.regiao||'Sem região')}${ehDiretorGrupo ? `<div style="display:flex;gap:6px;margin-top:6px"><input id="grpRegiaoEmpresa-${e.empresa_id}" value="${escaparHtmlIntegracao(e.regiao||'')}" placeholder="Região" style="padding:6px 8px;border:1px solid var(--border);border-radius:7px;max-width:150px"><button class="btn btn-sm btn-secondary" onclick="salvarRegiaoEmpresaGrupo(${e.empresa_id})">Salvar</button></div>` : ''}</td>
+      <td>${escaparHtmlIntegracao(e.regiao||'Sem região')}${ehDiretorGrupo ? `<div style="display:flex;gap:6px;margin-top:6px"><input id="grpRegiaoEmpresa-${e.empresa_id}" value="${escaparHtmlIntegracao(e.regiao||'')}" placeholder="Região" style="padding:6px 8px;border:1px solid var(--border);border-radius:7px;max-width:150px"><button class="btn btn-sm btn-secondary" onclick="salvarRegiaoEmpresaGrupo(${e.empresa_id})">Salvar</button><button class="btn btn-sm btn-danger" onclick="desvincularEmpresaGrupo(${e.empresa_id})">Remover do grupo</button></div>` : ''}</td>
       <td>${e.unidades||0}</td><td>${e.funcionarios||0}</td><td>${e.produtos||0}</td><td>${e.clientes||0}</td>
       <td><b>${fmt(e.vendas_periodo||0)}</b><br><small style="color:var(--muted)">${e.qtd_vendas_periodo||0} venda(s) · ${Number(e.participacao_vendas_pct||0).toLocaleString('pt-BR')}%</small>
         <div style="height:6px;background:#e5e7eb;border-radius:99px;margin-top:5px;min-width:90px"><div style="height:6px;border-radius:99px;background:var(--accent);width:${Math.max(0,Math.min(100,Number(e.participacao_vendas_pct||0)))}%"></div></div></td>
@@ -6145,6 +6157,21 @@ async function renderGrupoDiretoria(c, periodo){
     <div class="card-title" style="font-size:15px;margin-top:18px"><i data-lucide="clipboard-check"></i> Prestação de contas ao grupo</div>
     <p class="card-sub" style="margin:6px 0 10px">Cada empresa presta contas do mês: resumo gerado dos lançamentos reais, enviado pelo ADM dela. Enviada não se edita — correção só com reabertura do diretor do grupo e novo envio.</p>
     <div id="grupoPrestacoesBox"><p class="card-sub">Carregando prestações...</p></div>
+    <div class="card-title" style="font-size:15px;margin-top:18px"><i data-lucide="sunrise"></i> Análise matinal do grupo</div>
+    <p class="card-sub" style="margin:6px 0 10px">Resumo do dia gerado por regras dos dados reais — semáforos, vencidos, prestação pendente, variação da marca e projeção. Gerado sob demanda e registrado; sem envio agendado (nenhum canal da diretoria configurado).</p>
+    <div id="grupoAnaliseBox"><p class="card-sub">Carregando análise...</p></div>
+    <div class="card-title" style="font-size:15px;margin-top:18px"><i data-lucide="trending-up"></i> Projeção e estratégias</div>
+    <p class="card-sub" style="margin:6px 0 10px">Projeção de lucro/prejuízo dos próximos 3 meses (estimativa pelo histórico real) e estratégias para déficit/superávit por regras abertas — cada sugestão mostra a regra que disparou.</p>
+    <div id="grupoProjecaoBox"><p class="card-sub">Carregando projeção...</p></div>
+    <div class="card-title" style="font-size:15px;margin-top:18px"><i data-lucide="handshake"></i> Compra/venda de marcas no grupo</div>
+    <p class="card-sub" style="margin:6px 0 10px">Propostas entre as empresas do grupo, com valor de referência do painel e opt-in dos dois lados. A diretoria acompanha; quem decide é o ADM de cada empresa.</p>
+    <div id="grupoMarcasBox"><p class="card-sub">Carregando propostas...</p></div>
+    <div class="card-title" style="font-size:15px;margin-top:18px"><i data-lucide="vote"></i> Eleição para CEO do grupo</div>
+    <p class="card-sub" style="margin:6px 0 10px">Candidatura de diretores ativos, 1 voto por empresa (ADM) + 1 por diretor, apuração transparente e posse só com confirmação do diretor do grupo.</p>
+    <div id="grupoEleicoesBox"><p class="card-sub">Carregando eleições...</p></div>
+    ${ehDiretorGrupo ? `<div class="card-title" style="font-size:15px;margin-top:18px"><i data-lucide="scroll-text"></i> Auditoria das camadas do grupo</div>
+    <p class="card-sub" style="margin:6px 0 10px">Análises geradas, propostas de marca, eleições e remoções de empresas — quem fez, quando.</p>
+    <div id="grupoAuditoriaBox"><p class="card-sub">Carregando auditoria...</p></div>` : ''}
     <div class="card-title" style="font-size:15px;margin-top:18px"><i data-lucide="bar-chart-3"></i> Comparativo entre empresas</div>
     <div class="tablewrap" style="overflow-x:auto;margin-top:10px"><table class="data-table"><thead><tr><th>Empresa</th><th>Região</th><th>Unidades</th><th>Funcionários</th><th>Produtos</th><th>Clientes</th><th>Vendas no período</th><th>A receber</th><th>A pagar</th></tr></thead>
       <tbody>${linhasEmpresas || '<tr><td colspan="9">Nenhuma empresa neste escopo. ' + (r.escopo?.tipo === 'regiao' ? 'Confira se as empresas estão com a região definida igual à sua.' : 'Convide empresas pelo código do grupo.') + '</td></tr>'}</tbody></table></div>
@@ -6174,6 +6201,11 @@ async function renderGrupoDiretoria(c, periodo){
   lucide.createIcons();
   if(veMercado) carregarMercadoGrupo();
   carregarPrestacoesGrupo();
+  carregarAnaliseMatinalGrupo();
+  carregarProjecaoEstrategiasGrupo();
+  carregarMarcasDiretoriaGrupo();
+  carregarEleicoesGrupo('diretoria');
+  if(ehDiretorGrupo) carregarAuditoriaGrupo();
 }
 /* Prestação de contas (sql/28): carrega separada do consolidado.
    Regional vê só a região dele; vista vale para diretor do grupo,
@@ -6341,6 +6373,298 @@ async function redefinirSenhaDiretorGrupo(id){
   if(r && r.sucesso) alert('Nova senha temporária: ' + (r.senha_temporaria || '') + '\n\nEla só aparece agora e será trocada no próximo acesso do diretor.');
   else toast((r && r.erro) || 'Não foi possível redefinir a senha.', 'error');
 }
+/* ===== GRUPO: CAMADAS SEGUINTES (projeção, estratégias, análise
+   matinal, marcas, eleição de CEO) =====
+   Tudo calculado/registrado no servidor dos dados reais; a tela só
+   mostra método, regra e auditoria. Diretoria lê o escopo dela;
+   ADM decide pela empresa dele (opt-in nas propostas e no voto). */
+function seloStatusPropostaMarca(status){
+  const mapa = { PROPOSTA:['warn','📨 Proposta'], ACEITA:['info','🤝 Aceita'], RECUSADA:['danger','🚫 Recusada'], CONCLUIDA:['ok','✅ Concluída'], CANCELADA:['info','↩️ Cancelada'] };
+  const s = mapa[status] || mapa.PROPOSTA;
+  return `<span class="badge ${s[0]}">${s[1]}</span>`;
+}
+function seloStatusEleicao(status){
+  const mapa = { AGENDADA:['info','🗓️ Agendada'], ABERTA:['warn','🗳️ Votação aberta'], ENCERRADA:['info','⏳ Aguardando apuração'], APURADA:['info','🧮 Apurada'], POSSE_CONFIRMADA:['ok','👑 Posse confirmada'], CANCELADA:['danger','🚫 Cancelada'] };
+  const s = mapa[status] || mapa.ABERTA;
+  return `<span class="badge ${s[0]}">${s[1]}</span>`;
+}
+
+/* --- Análise matinal --- */
+async function carregarAnaliseMatinalGrupo(){
+  const box = document.getElementById('grupoAnaliseBox');
+  if(!box) return;
+  const r = await apiGET('/api/grupo/analise-matinal');
+  if(!document.getElementById('grupoAnaliseBox')) return;
+  if(r.erro || !r.sucesso){
+    box.innerHTML = `<p style="color:var(--danger)">${escaparHtmlIntegracao(r.erro || 'Não foi possível carregar a análise matinal.')}</p>`;
+    return;
+  }
+  const a = r.ultima;
+  const corpo = a ? `
+    <p class="card-sub" style="margin:0 0 8px">Última análise: <b>${escaparHtmlIntegracao(String(a.data||'').split('-').reverse().join('/'))}</b> · gerada por ${escaparHtmlIntegracao(a.gerada_por||'')} às ${fmtDataHoraGrupo(a.gerada_em)} · ${a.escopo?.tipo === 'regiao' ? 'região ' + escaparHtmlIntegracao(a.escopo.regiao||'') : 'grupo todo'}</p>
+    <ul style="margin:0 0 10px;padding-left:18px;font-size:13px;line-height:1.7">${(a.destaques||[]).map(d => `<li>${escaparHtmlIntegracao(d)}</li>`).join('')}</ul>
+    ${(a.sugestoes||[]).length ? `<div class="card-title" style="font-size:14px">Sugestões do dia (por regra)</div>
+    <ul style="margin:6px 0 10px;padding-left:18px;font-size:13px;line-height:1.7">${a.sugestoes.map(s => `<li><b>${escaparHtmlIntegracao(s.empresa||'')}</b> <span class="badge info">${escaparHtmlIntegracao(s.regra||'')}</span> ${escaparHtmlIntegracao(s.sugestao||'')}</li>`).join('')}</ul>` : ''}
+    <small style="color:var(--muted)">${escaparHtmlIntegracao(a.metodo||'')}</small>`
+    : '<p class="card-sub">Nenhuma análise gerada ainda neste escopo. Gere a primeira com o botão abaixo — ela fica registrada com data e autor.</p>';
+  box.innerHTML = corpo + `
+    <div class="form-actions" style="margin-top:12px"><button class="btn btn-primary" onclick="gerarAnaliseMatinalGrupo()"><i data-lucide="sunrise"></i> Gerar análise de hoje</button></div>
+    <small style="color:var(--muted)">${escaparHtmlIntegracao(r.aviso_envio||'')}</small>`;
+  lucide.createIcons();
+}
+async function gerarAnaliseMatinalGrupo(){
+  const r = await apiPOST('/api/grupo/analise-matinal/gerar', {});
+  if(r && r.sucesso){ toast(r.mensagem || 'Análise gerada.'); carregarAnaliseMatinalGrupo(); }
+  else toast((r && r.erro) || 'Não foi possível gerar a análise.', 'error');
+}
+
+/* --- Projeção + estratégias --- */
+async function carregarProjecaoEstrategiasGrupo(){
+  const box = document.getElementById('grupoProjecaoBox');
+  if(!box) return;
+  const [rp, re] = await Promise.all([apiGET('/api/grupo/projecao'), apiGET('/api/grupo/estrategias')]);
+  if(!document.getElementById('grupoProjecaoBox')) return;
+  if(rp.erro || !rp.sucesso){
+    box.innerHTML = `<p style="color:var(--danger)">${escaparHtmlIntegracao(rp.erro || 'Não foi possível carregar a projeção.')}</p>`;
+    return;
+  }
+  const estrategiasPorEmpresa = {};
+  (re.empresas || []).forEach(e => { estrategiasPorEmpresa[e.empresa_id] = e.estrategias || []; });
+  const linhas = (rp.empresas || []).map(p => {
+    const meses = p.disponivel
+      ? p.meses.map(m => `${escaparHtmlIntegracao(m.rotulo)}: <b style="color:${m.resultado_projetado < 0 ? '#b91c1c' : '#15803d'}">${fmt(m.resultado_projetado)}</b>${m.sazonalidade_aplicada ? ' (sazonalidade ×' + m.fator_sazonal + ')' : ''}`).join(' · ')
+      : `<span style="color:var(--muted)">${escaparHtmlIntegracao(p.motivo || 'Sem dados suficientes.')}</span>`;
+    const estrategias = (estrategiasPorEmpresa[p.empresa_id] || []).map(s =>
+      `<li><span class="badge info">${escaparHtmlIntegracao(s.regra)}</span> ${escaparHtmlIntegracao(s.sugestao)}<br><small style="color:var(--muted)">Regra: ${escaparHtmlIntegracao(s.quando)}</small></li>`).join('');
+    return `<tr>
+      <td><b>${escaparHtmlIntegracao(p.nome||'')}</b><br><small style="color:var(--muted)">${escaparHtmlIntegracao(p.regiao||'Sem região')}</small></td>
+      <td style="font-size:13px">${meses}${p.disponivel ? `<br>Total 3 meses: <b>${fmt(p.total_projetado)}</b> · média mensal histórica ${fmt(p.media_mensal_resultado)} · tendência ${Number(p.tendencia_mensal_pct||0).toLocaleString('pt-BR')}%/mês<br><small style="color:var(--muted)">Caixa conhecido no horizonte: a receber ${fmt(p.caixa_conhecido_horizonte.receber_aberto_ate_fim_horizonte)} − a pagar ${fmt(p.caixa_conhecido_horizonte.pagar_aberto_ate_fim_horizonte)} = ${fmt(p.caixa_conhecido_horizonte.saldo)}</small>` : ''}</td>
+      <td style="font-size:13px">${estrategias ? `<ul style="margin:0;padding-left:16px;line-height:1.6">${estrategias}</ul>` : '<span style="color:var(--muted)">Nenhuma regra disparada.</span>'}</td>
+    </tr>`;
+  }).join('');
+  const regras = (re.regras || []).map(r => `<li><span class="badge info">${escaparHtmlIntegracao(r.codigo)}</span> <b>Quando:</b> ${escaparHtmlIntegracao(r.quando)}<br>${escaparHtmlIntegracao(r.sugestao)}</li>`).join('');
+  box.innerHTML = `
+    <p class="card-sub" style="margin:0 0 10px">${escaparHtmlIntegracao(rp.aviso||'')} ${rp.grupo?.disponivel ? 'Total do escopo nos próximos 3 meses: <b>' + fmt(rp.grupo.total_projetado) + '</b> (' + rp.grupo.empresas_com_projecao + ' empresa(s) com histórico' + (rp.grupo.empresas_sem_dados ? ', ' + rp.grupo.empresas_sem_dados + ' sem dados' : '') + ').' : 'Nenhuma empresa do escopo tem histórico suficiente ainda.'}</p>
+    <div class="tablewrap" style="overflow-x:auto"><table class="data-table"><thead><tr><th>Empresa</th><th>Projeção (estimativa, 3 meses)</th><th>Estratégias sugeridas (regra que disparou)</th></tr></thead>
+    <tbody>${linhas || '<tr><td colspan="3">Nenhuma empresa neste escopo.</td></tr>'}</tbody></table></div>
+    <details style="margin-top:10px"><summary style="cursor:pointer;font-size:13px;color:var(--muted)">Método da projeção e biblioteca completa de regras</summary>
+      <p style="font-size:12px;color:var(--muted);margin:8px 0">Projeção: média mensal ponderada do resultado (vendas − despesas pagas) dos últimos 6 meses fechados com dado, tendência média das vendas limitada a ±15%/mês, sazonalidade só quando há o mesmo mês do ano anterior lançado. Contas abertas vencendo no horizonte entram como ajuste de caixa separado. Sem lançamento no histórico = sem dados suficientes, sem número inventado.</p>
+      <ul style="margin:0;padding-left:16px;font-size:12px;color:var(--muted);line-height:1.7">${regras}</ul>
+    </details>`;
+  lucide.createIcons();
+}
+
+/* --- Compra/venda de marcas --- */
+function linhasPropostasMarcaGrupo(propostas, acoesPorProposta){
+  return (propostas || []).map(p => `<tr>
+    <td><b>${escaparHtmlIntegracao(p.empresa_marca_nome||'')}</b> → ${escaparHtmlIntegracao(p.empresa_compradora_nome||'')}<br><small style="color:var(--muted)">proposta por ${escaparHtmlIntegracao(p.proposta_por||'')} em ${fmtDataHoraGrupo(p.proposta_em)}</small></td>
+    <td>${fmt(p.valor_acordado||0)}<br><small style="color:var(--muted)">referência do painel: ${fmt(p.valor_referencia||0)}</small>${p.observacao ? '<br><i style="font-size:12px">“' + escaparHtmlIntegracao(p.observacao) + '”</i>' : ''}</td>
+    <td>${seloStatusPropostaMarca(p.status)}${p.resposta_em ? '<br><small style="color:var(--muted)">' + escaparHtmlIntegracao(p.resposta_por||'') + ' · ' + fmtDataHoraGrupo(p.resposta_em) + '</small>' : ''}</td>
+    <td>${acoesPorProposta ? acoesPorProposta(p) : ''}</td>
+  </tr>`).join('');
+}
+async function carregarMarcasDiretoriaGrupo(){
+  const box = document.getElementById('grupoMarcasBox');
+  if(!box) return;
+  const r = await apiGET('/api/grupo/marcas/propostas');
+  if(!document.getElementById('grupoMarcasBox')) return;
+  if(r.erro || !r.sucesso){
+    box.innerHTML = `<p style="color:var(--danger)">${escaparHtmlIntegracao(r.erro || 'Não foi possível carregar as propostas de marca.')}</p>`;
+    return;
+  }
+  box.innerHTML = `
+    <div class="tablewrap" style="overflow-x:auto"><table class="data-table"><thead><tr><th>Marca → compradora</th><th>Valor acordado</th><th>Status</th><th></th></tr></thead>
+    <tbody>${linhasPropostasMarcaGrupo(r.propostas, null) || '<tr><td colspan="4">Nenhuma proposta de compra/venda de marca neste escopo. Quem propõe é o ADM de uma das empresas; a outra aceita/recusa e as duas confirmam a conclusão.</td></tr>'}</tbody></table></div>
+    <small style="color:var(--muted)">Registro auditado do negócio entre as empresas: nenhum dado operacional é movido e o dono não muda automaticamente — a formalização é fora do sistema.</small>`;
+  lucide.createIcons();
+}
+async function carregarMarcasMinhaEmpresaGrupo(){
+  const box = document.getElementById('grupoMinhasMarcasBox');
+  if(!box) return;
+  const r = await apiGET('/api/grupo/marcas/propostas');
+  if(!document.getElementById('grupoMinhasMarcasBox')) return;
+  if(r.erro || !r.sucesso){
+    box.innerHTML = `<p style="color:var(--danger)">${escaparHtmlIntegracao(r.erro || 'Não foi possível carregar as propostas de marca.')}</p>`;
+    return;
+  }
+  const opcoes = (r.empresas_grupo || []).map(e =>
+    `<option value="${e.empresa_id}">${escaparHtmlIntegracao(e.nome||'')} (marca estimada ${fmt(e.valor_marca||0)} · ${escaparHtmlIntegracao(e.saude_rotulo||'')})</option>`).join('');
+  const acoes = (p) => {
+    const botoes = [];
+    if(p.status === 'PROPOSTA') botoes.push(`<button class="btn btn-sm btn-primary" onclick="responderPropostaMarcaGrupo(${p.id},'aceitar')">Aceitar</button> <button class="btn btn-sm btn-danger" onclick="responderPropostaMarcaGrupo(${p.id},'recusar')">Recusar</button> <button class="btn btn-sm btn-secondary" onclick="responderPropostaMarcaGrupo(${p.id},'cancelar')">Cancelar</button>`);
+    if(p.status === 'ACEITA') botoes.push(`<button class="btn btn-sm btn-primary" onclick="concluirPropostaMarcaGrupo(${p.id})">Confirmar conclusão</button> <button class="btn btn-sm btn-secondary" onclick="responderPropostaMarcaGrupo(${p.id},'cancelar')">Cancelar</button>`);
+    return botoes.join(' ');
+  };
+  box.innerHTML = `
+    <p class="card-sub" style="margin:0 0 10px">Valor da sua marca (estimativa do painel): <b>${fmt(r.meu_valor_marca||0)}</b>. Proponha comprar a marca de outra empresa do grupo ou vender a sua — a outra parte aceita/recusa e a conclusão exige a confirmação das duas. Nada muda sozinho: sem mover dado, sem trocar dono automaticamente.</p>
+    <div class="form-grid">
+      <div class="form-group"><label>Eu quero</label><select id="grpMarcaPapel"><option value="compradora">Comprar a marca da outra empresa</option><option value="vendedora">Vender a minha marca</option></select></div>
+      <div class="form-group"><label>Outra empresa do grupo</label><select id="grpMarcaContraparte">${opcoes || '<option value="">Nenhuma outra empresa no grupo</option>'}</select></div>
+      <div class="form-group"><label>Valor acordado proposto (R$) *</label><input id="grpMarcaValor" inputmode="decimal" placeholder="Ex.: 150000"></div>
+      <div class="form-group"><label>Observação</label><input id="grpMarcaObs" maxlength="1000" placeholder="Ex.: pagamento em 12x"></div>
+    </div>
+    <label style="display:flex;gap:8px;align-items:flex-start;margin-top:12px;font-size:13px"><input id="grpMarcaConfirmacao" type="checkbox" style="width:auto;height:18px;margin-top:1px"> Confirmo a proposta pela minha empresa (opt-in do administrador).</label>
+    <div class="form-actions"><button class="btn btn-primary" onclick="proporMarcaGrupo()"><i data-lucide="handshake"></i> Registrar proposta</button></div>
+    <div class="tablewrap" style="overflow-x:auto;margin-top:14px"><table class="data-table"><thead><tr><th>Marca → compradora</th><th>Valor acordado</th><th>Status</th><th></th></tr></thead>
+    <tbody>${linhasPropostasMarcaGrupo(r.propostas, acoes) || '<tr><td colspan="4">Nenhuma proposta envolvendo a sua empresa.</td></tr>'}</tbody></table></div>`;
+  lucide.createIcons();
+}
+async function proporMarcaGrupo(){
+  const corpo = {
+    papel: document.getElementById('grpMarcaPapel')?.value || '',
+    empresa_contraparte_id: Number(document.getElementById('grpMarcaContraparte')?.value || 0),
+    valor_acordado: document.getElementById('grpMarcaValor')?.value || '',
+    observacao: document.getElementById('grpMarcaObs')?.value || '',
+    confirmacao: !!document.getElementById('grpMarcaConfirmacao')?.checked
+  };
+  if(!corpo.confirmacao){ toast('Confirme a proposta pela sua empresa.', 'error'); return; }
+  const r = await apiPOST('/api/grupo/marcas/propostas', corpo);
+  if(r && r.sucesso){ toast(r.mensagem || 'Proposta registrada.'); carregarMarcasMinhaEmpresaGrupo(); }
+  else toast((r && r.erro) || 'Não foi possível registrar a proposta.', 'error');
+}
+async function responderPropostaMarcaGrupo(id, decisao){
+  if(!confirm('Confirmar: ' + decisao + ' esta proposta pela sua empresa?')) return;
+  const r = await apiPOST('/api/grupo/marcas/propostas/' + id + '/responder', { decisao, confirmacao: true });
+  if(r && r.sucesso){ toast(r.mensagem || 'Decisão registrada.'); carregarMarcasMinhaEmpresaGrupo(); }
+  else toast((r && r.erro) || 'Não foi possível registrar a decisão.', 'error');
+}
+async function concluirPropostaMarcaGrupo(id){
+  if(!confirm('Confirmar a conclusão desta transação pela sua empresa? A outra empresa também precisa confirmar.')) return;
+  const r = await apiPOST('/api/grupo/marcas/propostas/' + id + '/concluir', { confirmacao: true });
+  if(r && r.sucesso){ toast(r.mensagem || 'Confirmação registrada.'); carregarMarcasMinhaEmpresaGrupo(); }
+  else toast((r && r.erro) || 'Não foi possível confirmar a conclusão.', 'error');
+}
+
+/* --- Eleição de CEO --- */
+async function carregarEleicoesGrupo(modo){
+  const box = document.getElementById(modo === 'diretoria' ? 'grupoEleicoesBox' : 'grupoMinhaEleicaoBox');
+  if(!box) return;
+  const r = await apiGET('/api/grupo/eleicoes');
+  if(!document.getElementById(box.id)) return;
+  if(r.erro || !r.sucesso){
+    box.innerHTML = `<p style="color:var(--danger)">${escaparHtmlIntegracao(r.erro || 'Não foi possível carregar as eleições.')}</p>`;
+    return;
+  }
+  const ehDiretorGrupo = currentUser?.papel_grupo === 'DIRETOR_GRUPO';
+  const agora = new Date();
+  const isoLocal = (d) => { const p = (n) => String(n).padStart(2,'0'); return d.getFullYear() + '-' + p(d.getMonth()+1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes()); };
+  const dataLocal = (d) => isoLocal(d).slice(0,10);
+  const formAbrir = (modo === 'diretoria' && ehDiretorGrupo) ? `
+    <div style="border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin:0 0 14px">
+      <div class="card-title" style="font-size:15px"><i data-lucide="vote"></i> Abrir eleição para CEO</div>
+      <p class="card-sub" style="margin:8px 0">Regra: 1 voto por empresa do grupo (pelo ADM dela) + 1 voto por diretor ativo. Candidatos são diretores ativos que se candidatam. A posse só vale após a sua confirmação — o papel não troca sozinho.</p>
+      <div class="form-grid">
+        <div class="form-group" style="grid-column:1/-1"><label>Título</label><input id="grpEleicaoTitulo" placeholder="Ex.: Eleição para CEO 2027"></div>
+        <div class="form-group"><label>Votação começa</label><input id="grpEleicaoInicio" type="datetime-local" value="${isoLocal(agora)}"></div>
+        <div class="form-group"><label>Votação termina</label><input id="grpEleicaoFim" type="datetime-local" value="${isoLocal(new Date(agora.getTime() + 7*86400000))}"></div>
+        <div class="form-group"><label>Mandato começa</label><input id="grpEleicaoMandatoInicio" type="date" value="${dataLocal(new Date(agora.getTime() + 7*86400000))}"></div>
+        <div class="form-group"><label>Mandato termina</label><input id="grpEleicaoMandatoFim" type="date" value="${dataLocal(new Date(agora.getTime() + 372*86400000))}"></div>
+      </div>
+      <div class="form-actions"><button class="btn btn-primary" onclick="abrirEleicaoGrupo()"><i data-lucide="vote"></i> Abrir eleição</button></div>
+    </div>` : '';
+  const cartaoEleicao = (e) => {
+    const candidatos = (e.candidatos || []).map(c => `<tr>
+      <td><b>${escaparHtmlIntegracao(c.nome||'')}</b><br><small style="color:var(--muted)">${escaparHtmlIntegracao(c.papel_atual_rotulo||'')}${c.proposta ? ' · “' + escaparHtmlIntegracao(c.proposta) + '”' : ''}</small></td>
+      <td><b>${c.votos||0}</b> voto(s)</td>
+      <td>${e.status === 'ABERTA' ? `<button class="btn btn-sm btn-primary" onclick="votarEleicaoGrupo(${e.id},${c.diretor_id},'${modo}')">Votar</button>` : ''}${e.empate && e.status === 'APURADA' && ehDiretorGrupo && modo === 'diretoria' ? ` <button class="btn btn-sm btn-secondary" onclick="confirmarPosseGrupo(${e.id},${c.diretor_id})">Desempatar e dar posse</button>` : ''}</td>
+    </tr>`).join('');
+    const acoesDiretor = (modo === 'diretoria' && ehDiretorGrupo) ? [
+      (e.status === 'ABERTA' || e.status === 'ENCERRADA') ? `<button class="btn btn-sm btn-primary" onclick="apurarEleicaoGrupo(${e.id})">Apurar</button>` : '',
+      (e.status === 'APURADA' && !e.empate) ? `<button class="btn btn-sm btn-primary" onclick="confirmarPosseGrupo(${e.id},null)">Confirmar posse do vencedor</button>` : '',
+      (e.status === 'ABERTA' || e.status === 'AGENDADA' || e.status === 'ENCERRADA') ? `<button class="btn btn-sm btn-danger" onclick="cancelarEleicaoGrupo(${e.id})">Cancelar eleição</button>` : ''
+    ].filter(Boolean).join(' ') : '';
+    const candidatar = (modo === 'diretoria' && (e.status === 'ABERTA' || e.status === 'AGENDADA')) ? `
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:10px">
+        <div class="form-group" style="flex:1;min-width:220px"><label>Sua proposta (opcional)</label><input id="grpEleicaoProposta-${e.id}" maxlength="1000" placeholder="Ex.: dobrar o grupo em 2 anos"></div>
+        <button class="btn btn-secondary" onclick="candidatarEleicaoGrupo(${e.id})"><i data-lucide="megaphone"></i> Candidatar-me a CEO</button>
+      </div>` : '';
+    return `<div style="border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin:0 0 12px">
+      <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start">
+        <div><b>${escaparHtmlIntegracao(e.titulo||'Eleição para CEO')}</b><br>
+        <small style="color:var(--muted)">Votação ${fmtDataHoraGrupo(e.votacao_inicio)} a ${fmtDataHoraGrupo(e.votacao_fim)} · mandato ${escaparHtmlIntegracao(String(e.mandato_inicio||'').split('-').reverse().join('/'))} a ${escaparHtmlIntegracao(String(e.mandato_fim||'').split('-').reverse().join('/'))} · ${e.total_votos||0} de ${e.total_eleitores||0} voto(s)</small></div>
+        ${seloStatusEleicao(e.status)}
+      </div>
+      <div class="tablewrap" style="overflow-x:auto;margin-top:10px"><table class="data-table"><thead><tr><th>Candidato</th><th>Votos</th><th></th></tr></thead>
+      <tbody>${candidatos || '<tr><td colspan="3">Nenhum candidato ainda. Diretores ativos se candidatam aqui.</td></tr>'}</tbody></table></div>
+      ${(e.votantes||[]).length ? `<small style="color:var(--muted)">Já votaram: ${e.votantes.map(v => escaparHtmlIntegracao(v.rotulo||'')).join(' · ')}</small><br>` : ''}
+      ${e.empate && e.status === 'APURADA' ? '<p style="font-size:13px;margin:8px 0"><b>Empate na apuração.</b> O diretor do grupo decide entre os empatados na confirmação da posse.</p>' : ''}
+      ${e.posse_confirmada_em ? `<small style="color:var(--muted)">Posse confirmada por ${escaparHtmlIntegracao(e.posse_confirmada_por||'')} em ${fmtDataHoraGrupo(e.posse_confirmada_em)}.</small><br>` : ''}
+      ${candidatar}
+      ${acoesDiretor ? `<div class="form-actions" style="margin-top:10px">${acoesDiretor}</div>` : ''}
+      <small style="color:var(--muted)">${escaparHtmlIntegracao(e.regra||'')}</small>
+    </div>`;
+  };
+  box.innerHTML = formAbrir + ((r.eleicoes || []).map(cartaoEleicao).join('')
+    || '<p class="card-sub">Nenhuma eleição registrada. ' + (ehDiretorGrupo && modo === 'diretoria' ? 'Abra a primeira acima.' : 'O diretor do grupo abre a eleição; sua empresa vota pelo ADM.') + '</p>');
+  lucide.createIcons();
+}
+async function abrirEleicaoGrupo(){
+  const corpo = {
+    titulo: document.getElementById('grpEleicaoTitulo')?.value || '',
+    votacao_inicio: document.getElementById('grpEleicaoInicio')?.value || '',
+    votacao_fim: document.getElementById('grpEleicaoFim')?.value || '',
+    mandato_inicio: document.getElementById('grpEleicaoMandatoInicio')?.value || '',
+    mandato_fim: document.getElementById('grpEleicaoMandatoFim')?.value || ''
+  };
+  const r = await apiPOST('/api/grupo/eleicoes', corpo);
+  if(r && r.sucesso){ toast(r.mensagem || 'Eleição aberta.'); carregarEleicoesGrupo('diretoria'); }
+  else toast((r && r.erro) || 'Não foi possível abrir a eleição.', 'error');
+}
+async function candidatarEleicaoGrupo(id){
+  const r = await apiPOST('/api/grupo/eleicoes/' + id + '/candidatar', {
+    proposta: document.getElementById('grpEleicaoProposta-' + id)?.value || ''
+  });
+  if(r && r.sucesso){ toast(r.mensagem || 'Candidatura registrada.'); carregarEleicoesGrupo('diretoria'); }
+  else toast((r && r.erro) || 'Não foi possível registrar a candidatura.', 'error');
+}
+async function votarEleicaoGrupo(id, candidatoId, modo){
+  if(!confirm('Confirmar o voto? É 1 voto por empresa (ADM) e 1 por diretor — não dá para votar de novo.')) return;
+  const r = await apiPOST('/api/grupo/eleicoes/' + id + '/votar', { candidato_diretor_id: candidatoId });
+  if(r && r.sucesso){ toast(r.mensagem || 'Voto registrado.'); carregarEleicoesGrupo(modo); }
+  else toast((r && r.erro) || 'Não foi possível registrar o voto.', 'error');
+}
+async function apurarEleicaoGrupo(id){
+  const encerrar = confirm('Apurar agora? Se a votação ainda estiver aberta, apurar encerra a votação.');
+  if(!encerrar) return;
+  const r = await apiPOST('/api/grupo/eleicoes/' + id + '/apurar', { encerrar_agora: true });
+  if(r && r.sucesso){ toast(r.mensagem || 'Eleição apurada.'); carregarEleicoesGrupo('diretoria'); }
+  else toast((r && r.erro) || 'Não foi possível apurar.', 'error');
+}
+async function confirmarPosseGrupo(id, candidatoId){
+  if(!confirm('Confirmar a posse do CEO eleito? O papel dele muda para CEO com o mandato da eleição.')) return;
+  const corpo = { confirmacao: true };
+  if(candidatoId) corpo.candidato_diretor_id = candidatoId;
+  const r = await apiPOST('/api/grupo/eleicoes/' + id + '/confirmar-posse', corpo);
+  if(r && r.sucesso){ toast(r.mensagem || 'Posse confirmada.'); recarregarConsolidadoGrupo(); }
+  else toast((r && r.erro) || 'Não foi possível confirmar a posse.', 'error');
+}
+async function cancelarEleicaoGrupo(id){
+  if(!confirm('Cancelar esta eleição? O cancelamento fica registrado.')) return;
+  const r = await apiPOST('/api/grupo/eleicoes/' + id + '/cancelar', {});
+  if(r && r.sucesso){ toast(r.mensagem || 'Eleição cancelada.'); carregarEleicoesGrupo('diretoria'); }
+  else toast((r && r.erro) || 'Não foi possível cancelar.', 'error');
+}
+async function desvincularEmpresaGrupo(empresaId){
+  if(!confirm('Remover esta empresa do grupo? A diretoria deixa de ver os números dela na hora. A operação da empresa não muda e o ADM dela pode entrar de novo pelo código.')) return;
+  const r = await apiPOST('/api/grupo/empresas/' + empresaId + '/desvincular', { confirmacao: true });
+  if(r && r.sucesso){ toast(r.mensagem || 'Empresa removida do grupo.'); recarregarConsolidadoGrupo(); }
+  else toast((r && r.erro) || 'Não foi possível remover a empresa do grupo.', 'error');
+}
+async function carregarAuditoriaGrupo(){
+  const box = document.getElementById('grupoAuditoriaBox');
+  if(!box) return;
+  const r = await apiGET('/api/grupo/auditoria');
+  if(!document.getElementById('grupoAuditoriaBox')) return;
+  if(r.erro || !r.sucesso){
+    box.innerHTML = `<p class="card-sub">${escaparHtmlIntegracao(r.erro || 'Auditoria indisponível.')}</p>`;
+    return;
+  }
+  const linhas = (r.auditoria || []).map(a => `<tr><td style="white-space:nowrap">${fmtDataHoraGrupo(a.em)}</td><td>${escaparHtmlIntegracao(a.ator||'')}</td><td>${escaparHtmlIntegracao(a.acao||'')}</td><td>${escaparHtmlIntegracao(a.detalhe||'')}</td></tr>`).join('');
+  box.innerHTML = `<div class="tablewrap" style="overflow-x:auto"><table class="data-table"><thead><tr><th>Quando</th><th>Quem</th><th>Ação</th><th>Detalhe</th></tr></thead>
+    <tbody>${linhas || '<tr><td colspan="4">Nenhum registro ainda (análises, propostas, eleições e remoções aparecem aqui).</td></tr>'}</tbody></table></div>`;
+  lucide.createIcons();
+}
+
 async function renderConfiguracoes(){
   const c = document.getElementById('content');
   c.innerHTML = `<h1 class="page-title">Configurações</h1><p class="page-sub">Dados do administrador, dados da matriz/empresa, integrações fiscais, senha do ADM e ajuda — só o administrador vê esta tela.</p>
