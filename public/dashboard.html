@@ -179,6 +179,13 @@ header.topbar{position:fixed;top:0;left:0;right:0;height:56px;background:var(--h
 .status-pill.emergencial{background:#d4a72c}
 .banner{background:#fef3c7;padding:8px 20px;font-size:13px;color:#92400e;display:flex;align-items:center;gap:12px;position:fixed;top:52px;left:0;right:0;z-index:99}
 .banner button{background:var(--accent);color:#fff;border:none;padding:5px 14px;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer}
+/* Aviso permanente quando a conexão com o servidor está desligada:
+   nenhuma tela pode fingir que salvou no servidor (2026-12-12). */
+#avisoSemServidor{display:none;position:fixed;top:56px;left:248px;right:0;z-index:98;background:#b3261e;color:#fff;padding:9px 20px;font-size:13px;font-weight:700}
+body.sem-servidor #avisoSemServidor{display:block}
+body.sem-servidor main.content{margin-top:98px}
+@media(max-width:760px){#avisoSemServidor{left:0}body.sem-servidor main.content{margin-top:118px}}
+.aviso-tela-local{background:#fef3c7;border:1px solid #d4a72c;color:#92400e;border-radius:10px;padding:11px 14px;font-size:13px;font-weight:600;margin-bottom:14px}
 aside.sidebar{position:fixed;top:56px;left:0;bottom:0;width:248px;background:var(--sidebar);border-right:1px solid var(--border);overflow-y:auto;padding:12px 0;display:flex;flex-direction:column;z-index:90;transition:transform .22s ease,box-shadow .22s ease}
 /* Anti-flash do menu (09/12/2026): a navegação nasce oculta e só aparece
    depois que aplicarMenuPerfil() filtra por perfil (o <body> ganha a
@@ -508,6 +515,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
     <div class="top-icon" data-so-adm onclick="showView('gerente')" title="Alertas"><i data-lucide="bell"></i></div>
     <div class="user-avatar" onclick="fazerLogout()" title="Sair">AD</div>
   </header>
+  <div id="avisoSemServidor" role="alert">⚠ Conexão com o servidor DESLIGADA — nada é salvo no servidor. As telas oficiais não gravam; só as telas “(neste aparelho)” guardam dados, e só neste navegador. Ligue a conexão no Gerente do Ambiente para voltar ao normal.</div>
   <aside class="sidebar" id="sidebar">
     
     <div class="menu-group" data-group="dash">
@@ -530,6 +538,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
       <div class="menu-items">
         <div class="menu-item" data-view="caixa" onclick="showView('caixa')"><i data-lucide="cash-register"></i> Caixa / PDV</div>
         <div class="menu-item" data-view="pdv" onclick="showView('pdv')"><i data-lucide="cash-register"></i> PDV — Balcão</div>
+        <div class="menu-item" data-view="pdv-local" onclick="showView('pdv-local')"><i data-lucide="cash-register"></i> PDV — Balcão (neste aparelho)</div>
         <div class="menu-item" data-view="caixas-adm" onclick="showView('caixas-adm')"><i data-lucide="cash-register"></i> Caixas (ADM)</div>
         <div class="menu-item" data-view="configuracao-pdv" onclick="showView('configuracao-pdv')"><i data-lucide="settings-2"></i> Configuração do PDV</div>
         <div class="menu-item" data-view="pdv-emergencial" onclick="showView('pdv-emergencial')"><i data-lucide="alert-triangle"></i> PDV Emergencial</div>
@@ -542,8 +551,10 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
         <div class="menu-item" data-view="vendas" onclick="showView('vendas')"><i data-lucide="receipt"></i> Vendas</div>
         <div class="menu-item" data-view="comandas" onclick="showView('comandas')"><i data-lucide="clipboard-list"></i> Comandas</div>
         <div class="menu-item" data-view="comandas-mesas" onclick="showView('comandas-mesas')"><i data-lucide="clipboard-list"></i> Comandas — Mesas</div>
+        <div class="menu-item" data-view="comandas-mesas-local" onclick="showView('comandas-mesas-local')"><i data-lucide="clipboard-list"></i> Comandas — Mesas (neste aparelho)</div>
         <div class="menu-item" data-view="pedidos-site" onclick="showView('pedidos-site')"><i data-lucide="globe"></i> Pedidos / iFood</div>
         <div class="menu-item" data-view="pedidos" onclick="showView('pedidos')"><i data-lucide="shopping-cart"></i> Pedidos & Encomendas</div>
+        <div class="menu-item" data-view="pedidos-local" onclick="showView('pedidos-local')"><i data-lucide="shopping-cart"></i> Pedidos & Encomendas (neste aparelho)</div>
         <div class="menu-item" data-view="atendimento" onclick="showView('atendimento')"><i data-lucide="messages-square"></i> Atendimento WhatsApp</div>
         <div class="menu-item" data-view="eventos" onclick="showView('eventos')"><i data-lucide="party-popper"></i> Eventos / Festas</div>
       </div>
@@ -566,6 +577,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
         <div class="menu-item" data-view="ordens-servico" onclick="showView('ordens-servico')"><i data-lucide="clipboard-check"></i> Ordens de Serviço</div>
         <div class="menu-item" data-view="producao" onclick="showView('producao')"><i data-lucide="calculator"></i> Produção / Insumos</div>
         <div class="menu-item" data-view="producao-controle" onclick="showView('producao-controle')"><i data-lucide="chef-hat"></i> Produção — Controle</div>
+        <div class="menu-item" data-view="producao-controle-local" onclick="showView('producao-controle-local')"><i data-lucide="chef-hat"></i> Produção — Controle (neste aparelho)</div>
       </div>
     </div>
 
@@ -574,6 +586,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
       <div class="menu-items">
         <div class="menu-item" data-view="estoque" onclick="showView('estoque')"><i data-lucide="boxes"></i> Estoque</div>
         <div class="menu-item" data-view="estoque-wms" onclick="showView('estoque-wms')"><i data-lucide="boxes"></i> Estoque — WMS</div>
+        <div class="menu-item" data-view="estoque-wms-local" onclick="showView('estoque-wms-local')"><i data-lucide="boxes"></i> Estoque — WMS (neste aparelho)</div>
         <div class="menu-item" data-view="compras" onclick="showView('compras')"><i data-lucide="shopping-cart"></i> Compras (Fornecedores)</div>
         <div class="menu-item" data-view="devolucoes" onclick="showView('devolucoes')"><i data-lucide="undo-2"></i> Devoluções</div>
         <div class="menu-item" data-view="conciliacao" onclick="showView('conciliacao')"><i data-lucide="landmark"></i> Conciliação Bancária</div>
@@ -587,10 +600,13 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
       <div class="menu-items">
         <div class="menu-item" data-view="contas" onclick="showView('contas')"><i data-lucide="file-text"></i> Contas a Pagar/Receber</div>
         <div class="menu-item" data-view="financeiro" onclick="showView('financeiro')"><i data-lucide="wallet"></i> Financeiro & Fornecedores</div>
+        <div class="menu-item" data-view="financeiro-local" onclick="showView('financeiro-local')"><i data-lucide="wallet"></i> Financeiro & Fornecedores (neste aparelho)</div>
         <div class="menu-item" data-view="tesouraria" onclick="showView('tesouraria')"><i data-lucide="safe"></i> Tesouraria</div>
         <div class="menu-item" data-view="tesouraria-bancos" onclick="showView('tesouraria-bancos')"><i data-lucide="safe"></i> Tesouraria — Bancos</div>
+        <div class="menu-item" data-view="tesouraria-bancos-local" onclick="showView('tesouraria-bancos-local')"><i data-lucide="safe"></i> Tesouraria — Bancos (neste aparelho)</div>
         <div class="menu-item" data-view="notas-fiscais" onclick="showView('notas-fiscais')"><i data-lucide="file-signature"></i> Notas Fiscais</div>
         <div class="menu-item" data-view="notas" onclick="showView('notas')"><i data-lucide="file-signature"></i> Notas Fiscais — Emissão</div>
+        <div class="menu-item" data-view="notas-local" onclick="showView('notas-local')"><i data-lucide="file-signature"></i> Notas Fiscais — Emissão (neste aparelho)</div>
         <div class="menu-item" data-view="boletos" onclick="showView('boletos')"><i data-lucide="barcode"></i> Boletos / Bancos</div>
         <div class="menu-item" data-view="ifood" onclick="showView('ifood')"><i data-lucide="utensils"></i> Integração iFood</div>
         <div class="menu-item" data-view="autorizacoes" onclick="showView('autorizacoes')"><i data-lucide="shield-check"></i> Autorizações</div>
@@ -608,7 +624,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
         <div class="menu-item" data-view="rescisao" onclick="showView('rescisao')"><i data-lucide="scale"></i> Rescisão Simulada</div>
         <div class="menu-item" data-view="documentos-rh" onclick="showView('documentos-rh')"><i data-lucide="folder-archive"></i> Documentos RH</div>
         <div class="menu-item" data-view="cargos" onclick="showView('cargos')"><i data-lucide="briefcase"></i> Cargos e Salários</div>
-        <div class="menu-item" data-view="rh-folha" onclick="showView('rh-folha')"><i data-lucide="file-badge"></i> RH — Folha de Pagamento</div>
+        <div class="menu-item" data-view="rh-folha" onclick="showView('rh-folha')"><i data-lucide="file-badge"></i> RH — Folha de Pagamento (neste aparelho)</div>
       </div>
     </div>
 
@@ -618,6 +634,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
         <div class="menu-item" data-view="produtos" onclick="showView('produtos')"><i data-lucide="cooking-pot"></i> Produtos</div>
         <div class="menu-item" data-view="clientes" onclick="showView('clientes')"><i data-lucide="users"></i> Clientes + Fidelidade</div>
         <div class="menu-item" data-view="clientes-crm" onclick="showView('clientes-crm')"><i data-lucide="users"></i> Clientes — CRM</div>
+        <div class="menu-item" data-view="clientes-crm-local" onclick="showView('clientes-crm-local')"><i data-lucide="users"></i> Clientes — CRM (neste aparelho)</div>
         <div class="menu-item" data-view="crm" onclick="showView('crm')"><i data-lucide="phone-call"></i> CRM / Contatos</div>
         <div class="menu-item" data-view="fornecedores" onclick="showView('fornecedores')"><i data-lucide="truck"></i> Fornecedores</div>
         <div class="menu-item" data-view="unidades" onclick="showView('unidades')"><i data-lucide="building-2"></i> Unidades (Matriz/Filial)</div>
@@ -642,6 +659,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
       <div class="menu-items">
         <div class="menu-item" data-view="logistica" onclick="showView('logistica')"><i data-lucide="route"></i> Entregas / Frota</div>
         <div class="menu-item" data-view="frota" onclick="showView('frota')"><i data-lucide="truck"></i> Frota — Veículos</div>
+        <div class="menu-item" data-view="frota-local" onclick="showView('frota-local')"><i data-lucide="truck"></i> Frota — Veículos (neste aparelho)</div>
         <div class="menu-item" data-view="transporte" onclick="showView('transporte')"><i data-lucide="truck"></i> Transporte</div>
       </div>
     </div>
@@ -658,18 +676,18 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
     <div class="menu-group" data-group="gestao">
       <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="landmark"></i> Gestão <i data-lucide="chevron-down" class="chev"></i></div>
       <div class="menu-items">
-        <div class="menu-item" data-view="gestao-sap" onclick="showView('gestao-sap')"><i data-lucide="calculator"></i> Contabilidade SAP</div>
-        <div class="menu-item" data-view="gestao-juridico" onclick="showView('gestao-juridico')"><i data-lucide="scale"></i> Jurídico</div>
-        <div class="menu-item" data-view="gestao-edras" onclick="showView('gestao-edras')"><i data-lucide="layers"></i> EDRAS</div>
-        <div class="menu-item" data-view="planejamento" onclick="showView('planejamento')"><i data-lucide="target"></i> Planejamento & Consultoria</div>
+        <div class="menu-item" data-view="gestao-sap" onclick="showView('gestao-sap')"><i data-lucide="calculator"></i> Contabilidade SAP (neste aparelho)</div>
+        <div class="menu-item" data-view="gestao-juridico" onclick="showView('gestao-juridico')"><i data-lucide="scale"></i> Jurídico (neste aparelho)</div>
+        <div class="menu-item" data-view="gestao-edras" onclick="showView('gestao-edras')"><i data-lucide="layers"></i> EDRAS (neste aparelho)</div>
+        <div class="menu-item" data-view="planejamento" onclick="showView('planejamento')"><i data-lucide="target"></i> Planejamento & Consultoria (neste aparelho)</div>
         <div class="menu-item" data-view="permissoes" onclick="showView('permissoes')"><i data-lucide="shield-check"></i> Permissões de Acesso</div>
         <div class="menu-item" data-view="configuracoes" onclick="showView('configuracoes')"><i data-lucide="settings"></i> Configurações</div>
         <div class="menu-item" data-view="grupo-empresas" onclick="showView('grupo-empresas')"><i data-lucide="landmark"></i> Grupo de empresas</div>
         <div class="menu-item" data-view="metas" onclick="showView('metas')"><i data-lucide="target"></i> Metas / Objetivos</div>
         <div class="menu-item" data-view="controle-matriz" onclick="showView('controle-matriz')"><i data-lucide="key-round"></i> Controle Matriz</div>
-        <div class="menu-item" data-view="matriz" onclick="showView('matriz')"><i data-lucide="key-round"></i> Controle Matriz — Indicadores</div>
+        <div class="menu-item" data-view="matriz" onclick="showView('matriz')"><i data-lucide="key-round"></i> Controle Matriz — Indicadores (neste aparelho)</div>
         <div class="menu-item" data-view="seguranca" onclick="showView('seguranca')"><i data-lucide="shield-alert"></i> Segurança / Pânico</div>
-        <div class="menu-item" data-view="auditoria" onclick="showView('auditoria')"><i data-lucide="scroll-text"></i> Log de auditoria</div>
+        <div class="menu-item" data-view="auditoria" onclick="showView('auditoria')"><i data-lucide="scroll-text"></i> Log de auditoria (neste aparelho)</div>
       </div>
     </div>
 
@@ -1432,7 +1450,7 @@ function salvarEnderecoServidor(){
   var url = inp ? inp.value.trim() : '';
   try{ if(url) localStorage.setItem('assados_api_url', url); else localStorage.removeItem('assados_api_url'); }catch(e){}
   try{ if(window.__assadosLocal) window.__assadosLocal.state.servidor.url = url; }catch(e){}
-  toast('Endereço do servidor salvo: ' + (url || API_BASE));
+  toast('Endereço do servidor salvo neste aparelho: ' + (url || API_BASE));
   atualizarIndicadorConexao();
 }
 function atualizarIndicadorConexao(){
@@ -1445,6 +1463,7 @@ function atualizarIndicadorConexao(){
   if(btn){ btn.textContent = ligada ? 'Desligar conexão' : 'Ligar conexão'; }
   var url = document.getElementById('srvUrl');
   if(url && !url.value) url.value = apiBaseEfetivo();
+  try{ document.body.classList.toggle('sem-servidor', !ligada); }catch(e){}
 }
 window.conexaoServidorLigada = conexaoServidorLigada;
 window.definirConexaoServidor = definirConexaoServidor;
@@ -1503,6 +1522,8 @@ function mapaModulosSegmento(seg){
   return new Set([...MODULOS_BASE, ...(MODULOS_EXTRAS_SEGMENTO[seg] || []), ...(SEGMENTOS_ALIMENTACAO.includes(seg) ? MODULOS_ALIMENTACAO : [])]);
 }
 function moduloPermitidoPeloSegmento(view){
+  /* Telas "(neste aparelho)" seguem o segmento da tela oficial gêmea. */
+  if (typeof view === 'string' && view.endsWith('-local')) view = view.slice(0, -6);
   if (!empresaSegmento) return true; // nada publicado: tudo como hoje
   if (SEGMENTOS_PADRAO.includes(empresaSegmento)) return true; // padrão: nada some
   if (!MODULOS_MAPA_UNIVERSO.has(view)) return true; // fora da curadoria: não some
@@ -1591,7 +1612,7 @@ function aplicarLogoSelecionada(arquivo = getLogoSelecionada()){
   aplicarLogo();
 }
 async function apiGET(path, options={}){
-  if(!conexaoServidorLigada()) return {};
+  if(!conexaoServidorLigada()) return {erro:'Conexão com o servidor desligada — não foi possível consultar. Ligue a conexão no Gerente do Ambiente.', modoLocal:true, offline:true};
   try{
     const headers={};if(currentSessionToken)headers.Authorization='Bearer '+currentSessionToken;
     if(options?.adminPassword)headers['X-Admin-Confirm-Password']=String(options.adminPassword);
@@ -1660,7 +1681,9 @@ function _concluirIdempotencia(info, sucesso){
   if(info && sucesso) delete _chavesIdempotencia[info.sig];
 }
 async function apiPOST(path, data){
-  if(!conexaoServidorLigada()) return {sucesso:true, modoLocal:true};
+  /* Sem servidor NÃO há sucesso: quem chama mostra o erro e mantém o
+     formulário aberto com o que foi digitado (2026-12-12). */
+  if(!conexaoServidorLigada()) return {sucesso:false, modoLocal:true, offline:true, erro:'Não salvou — a conexão com o servidor está desligada. Ligue a conexão no Gerente do Ambiente e tente de novo; o que você digitou continua na tela.'};
   try{
     let payload={...(data||{})};
     const confirmar=requerConfirmacaoDeSenha(path);
@@ -1698,12 +1721,12 @@ async function apiPOST(path, data){
   }catch(error){
     const _m=String((error && error.message) || error || '');
     const _off=(error && (error.name==='TypeError' || error.name==='AbortError')) || /failed to fetch|network|offline|ECONN|ERR_NETWORK|Load failed|abort/i.test(_m);
-    return {erro:'Não foi possível concluir a operação: '+(_m || 'falha de rede'), offline:_off};
+    return {erro:(_off ? 'Não salvou — sem conexão com o servidor. Verifique a internet e tente de novo; o que você digitou continua na tela.' : 'Não foi possível concluir a operação: '+(_m || 'falha de rede')), offline:_off};
   }
 }
 /* v11: DELETE no servidor (exclusão de funcionário) — mesmo padrão do apiPOST. */
 async function apiDELETE(path){
-  if(!conexaoServidorLigada()) return {sucesso:true, modoLocal:true};
+  if(!conexaoServidorLigada()) return {sucesso:false, modoLocal:true, offline:true, erro:'Não excluiu — a conexão com o servidor está desligada. Ligue a conexão no Gerente do Ambiente e tente de novo.'};
   try{
     const headers={'Content-Type':'application/json'};if(currentSessionToken)headers.Authorization='Bearer '+currentSessionToken;
     const sep = path.includes('?') ? '&' : '?';
@@ -1719,7 +1742,7 @@ async function apiDELETE(path){
   }catch(error){
     const _m=String((error && error.message) || error || '');
     const _off=(error && (error.name==='TypeError' || error.name==='AbortError')) || /failed to fetch|network|offline|ECONN|ERR_NETWORK|Load failed|abort/i.test(_m);
-    return {erro:'Não foi possível concluir a operação: '+(_m || 'falha de rede'), offline:_off};
+    return {erro:(_off ? 'Não salvou — sem conexão com o servidor. Verifique a internet e tente de novo; o que você digitou continua na tela.' : 'Não foi possível concluir a operação: '+(_m || 'falha de rede')), offline:_off};
   }
 }
 function instalarMascarasDeCampos(root=document){
@@ -1835,20 +1858,10 @@ function botoesCadastro(colecao,id,botaoEditar){
 async function arquivarCadastro(colecao,id){
   const nomes={produtos:'produto',clientes:'cliente',fornecedores:'fornecedor',funcionarios:'funcionário',patrimonio:'bem patrimonial',imoveis:'imóvel',fichas_tecnicas:'ficha técnica',eventos:'evento'};
   if(!confirm(`Arquivar este ${nomes[colecao]||'cadastro'}? Ele deixará de aparecer nas listas, mas será mantido no histórico.`)) return;
-  if(!conexaoServidorLigada()){
-    const espelhoArq = window.__assadosLocal && window.__assadosLocal.arquivarLocal;
-    if(!espelhoArq){ toast('Banco local indisponível — não foi gravado.','error'); return; }
-    const okArq = await espelhoArq(colecao, id);
-    if(okArq){ toast('Cadastro arquivado no banco local.'); const renderizar2={produtos:renderProdutos,clientes:renderClientes,fornecedores:renderFornecedores,funcionarios:renderFuncionarios,patrimonio:renderPatrimonio,imoveis:renderImoveis,fichas_tecnicas:renderFichasTecnicas,eventos:renderEventos}[colecao]; if(renderizar2) await renderizar2(); }
-    return;
-  }
+  /* Sem confirmação do servidor nada é arquivado — nem "no banco local"
+     fingindo sucesso na tela oficial (2026-12-12). */
   const r=await apiPOST('/api/registros/arquivar',{colecao,id});
-  if(!r.sucesso && r.offline){
-    /* v8: servidor fora do ar — arquiva no banco local em vez de dar erro. */
-    const _espA = window.__assadosLocal && window.__assadosLocal.arquivarLocal;
-    if(_espA){ const okA = await _espA(colecao, id, {senhaJaConfirmada:true}); if(okA){ toast('Servidor fora do ar — cadastro arquivado no banco local.'); const renderizarA={produtos:renderProdutos,clientes:renderClientes,fornecedores:renderFornecedores,funcionarios:renderFuncionarios,patrimonio:renderPatrimonio,imoveis:renderImoveis,fichas_tecnicas:renderFichasTecnicas,eventos:renderEventos}[colecao]; if(renderizarA) await renderizarA(); } return; }
-  }
-  if(!r.sucesso){ toast(r.erro||'Não foi possível arquivar.','error'); return; }
+  if(!r.sucesso){ toast(r.erro||'Não arquivou — verifique a conexão e tente de novo.','error'); return; }
   toast('Cadastro arquivado.');
   const renderizar={produtos:renderProdutos,clientes:renderClientes,fornecedores:renderFornecedores,funcionarios:renderFuncionarios,patrimonio:renderPatrimonio,imoveis:renderImoveis,fichas_tecnicas:renderFichasTecnicas,eventos:renderEventos}[colecao];
   if(renderizar) await renderizar();
@@ -2039,7 +2052,7 @@ function perfilPersonalizadoDoUsuario(){
      post-its, calculadora, meeting) junto com os marcados — antes os comuns
      ficavam de fora e o usuário perdia até a agenda; e módulos só-de-ADM
      nunca entram, mesmo que estejam gravados no perfil. */
-  if(personalizado) return {...personalizado, modulos:[...new Set([...comuns,...(personalizado.modulos||[]).filter(modulo=>modulo!=='permissoes' && modulo!=='consultas-usuario' && !MODULOS_SO_ADM_FRONT.includes(String(modulo)))])]};
+  if(personalizado){ const _mods=[...new Set([...comuns,...(personalizado.modulos||[]).filter(modulo=>modulo!=='permissoes' && modulo!=='consultas-usuario' && !MODULOS_SO_ADM_FRONT.includes(String(modulo)))])]; ['pdv','comandas-mesas','pedidos','producao-controle','estoque-wms','financeiro','tesouraria-bancos','notas','clientes-crm','frota'].forEach(function(v){ if(_mods.includes(v) && !_mods.includes(v+'-local')) _mods.push(v+'-local'); }); return {...personalizado, modulos:_mods}; }
   const especiais={
     operador:['pdv-usuario','caixa','ponto-usuario'],
     producao:['fichas-tecnicas','ordens-servico','producao','estoque'],
@@ -2063,6 +2076,8 @@ function perfilPersonalizadoDoUsuario(){
     5:['caixa','pdv-emergencial','configuracao-pdv','produtos','clientes','fornecedores','funcionarios','cargos','unidades','patrimonio','imoveis','fichas-tecnicas','ordens-servico','producao','vendas','comandas','pedidos-site','eventos','estoque','compras','devolucoes','contas','tesouraria','notas-fiscais','boletos','ifood','integracoes','metas','autorizacoes','ponto','ferias','holerites','rescisao','documentos-rh','logistica','checklists','chamados','protocolo-entregas','pdv','financeiro','tesouraria-bancos','notas','comandas-mesas','pedidos','clientes-crm','estoque-wms','producao-controle','frota','meeting']
   };
   const modulos=(especiais[r]||porNivel[nivel]||[]).filter(modulo=>!MODULOS_SO_ADM_FRONT.includes(String(modulo)));
+  /* Quem pode abrir a tela oficial pode abrir a gêmea "(neste aparelho)". */
+  ['pdv','comandas-mesas','pedidos','producao-controle','estoque-wms','financeiro','tesouraria-bancos','notas','clientes-crm','frota'].forEach(function(v){ if(modulos.includes(v)) modulos.push(v+'-local'); });
   return {id:'nivel-'+nivel,nome:r?r.charAt(0).toUpperCase()+r.slice(1):['','Apenas Ponto','Produção','Vendas','Supervisor','Gerente'][nivel],modulos:[...new Set([...comuns,...modulos])],padrao:true};
 }
 
@@ -2248,7 +2263,7 @@ function segMatriz(){
   return String(u.unidade_tipo||'').toLowerCase()==='matriz' || Number(u.unidade_id)===1 || ['admin','adm','administrador'].includes(String(u.role||'').toLowerCase());
 }
 function segApi(path,opts){
-  if(!conexaoServidorLigada()) return Promise.resolve({});
+  if(!conexaoServidorLigada()) return Promise.resolve({sucesso:false, erro:'Não enviou — a conexão com o servidor está desligada. Ligue a conexão no Gerente do Ambiente.'});
   return fetch(apiUrl(path),Object.assign({credentials:'include',headers:{'Content-Type':'application/json'}},opts||{})).then(r=>r.json());
 }
 function segAlarme(){
@@ -8206,7 +8221,7 @@ const MODULOS_PERMISSAO_UI = [
   ['eventos','Eventos'],['estoque','Estoque'],['compras','Compras'],['devolucoes','Devoluções'],['contas','Contas'],['tesouraria','Tesouraria'],['notas-fiscais','Notas fiscais'],
   ['boletos','Boletos'],['ifood','iFood'],['integracoes','Integrações'],['metas','Metas'],['autorizacoes','Autorizações'],['ponto','Ponto'],['ferias','Férias'],
   ['holerites','Holerites'],['rescisao','Rescisão'],['documentos-rh','Documentos RH'],['rh','RH'],['logistica','Logística'],['checklists','Checklists'],['chamados','Chamados'],
-  ['protocolo-entregas','Protocolo de entregas'],['bot-config','Configuração do bot'],['gerente','Gerência'],['ia-vendas','IA de vendas'],['agenda','Agenda'],['post-its','Post-it eletrônico'],['calculadora','Calculadora'],['gestao-sap','Contabilidade SAP'],['gestao-juridico','Jurídico'],['gestao-edras','EDRAS'],['meeting','Meeting'],['auditoria','Log de auditoria'],['rh-folha','Folha de Pagamento'],['planejamento','Planejamento & Consultoria'],['pdv','PDV & Caixa'],['financeiro','Financeiro'],['tesouraria-bancos','Tesouraria'],['notas','Notas Fiscais'],['comandas-mesas','Comandas'],['matriz','Controle Matriz'],['pedidos','Pedidos'],['clientes-crm','Clientes — CRM'],['estoque-wms','Estoque — WMS'],['producao-controle','Produção'],['frota','Frota'],
+  ['protocolo-entregas','Protocolo de entregas'],['bot-config','Configuração do bot'],['gerente','Gerência'],['ia-vendas','IA de vendas'],['agenda','Agenda'],['post-its','Post-it eletrônico'],['calculadora','Calculadora'],['gestao-sap','Contabilidade SAP (neste aparelho)'],['gestao-juridico','Jurídico (neste aparelho)'],['gestao-edras','EDRAS (neste aparelho)'],['meeting','Meeting'],['auditoria','Log de auditoria (neste aparelho)'],['rh-folha','Folha de Pagamento (neste aparelho)'],['planejamento','Planejamento & Consultoria (neste aparelho)'],['pdv','PDV & Caixa'],['financeiro','Financeiro'],['tesouraria-bancos','Tesouraria'],['notas','Notas Fiscais'],['comandas-mesas','Comandas'],['matriz','Controle Matriz — Indicadores (neste aparelho)'],['pedidos','Pedidos'],['clientes-crm','Clientes — CRM'],['estoque-wms','Estoque — WMS'],['producao-controle','Produção'],['frota','Frota'],
   /* v12: módulos que faltavam na lista de checkboxes — sem eles o perfil
      não podia liberar (nem mostrar o nome de) telas que existem no menu. */
   ['pdv-usuario','PDV do usuário'],['ponto-usuario','Meu ponto'],['seguranca','Segurança / Pânico'],['transporte','Transporte'],['bot-celular','Bot — celular'],['site-eventos','Eventos do site'],['funcionarios_completo','Funcionários (completo)'],['site-config','Config. do site'],
@@ -9356,8 +9371,8 @@ function finalizarVendaDemo() {
   const tipo = document.getElementById('pdv-tipo')?.value || 'consumir';
   const total = pedidoItensDemo.reduce((s, i) => s + (i.preco * i.quantidade), 0);
   if (confirm(`Confirmar fechamento do pedido?\nMesa/Local: ${mesa}\nTotal: R$ ${total.toFixed(2).replace('.', ',')}`)) {
-    if (typeof toast === 'function') toast('✅ Venda finalizada com sucesso!');
-    else alert(`✅ Venda finalizada com sucesso!\nTotal: R$ ${total.toFixed(2).replace('.', ',')}`);
+    if (typeof toast === 'function') toast('Demonstração encerrada — nenhuma venda foi registrada no servidor.', 'error');
+    else alert(`Demonstração encerrada — nenhuma venda foi registrada no servidor.\nTotal simulado: R$ ${total.toFixed(2).replace('.', ',')}`);
     pedidoItensDemo = [];
     atualizarPedidoDemo();
   }
@@ -11483,9 +11498,12 @@ function perguntarPerfilAcesso(f){
 }
 
 /* ============ v7: espelho local dos cadastros do dashboard ============ */
-/* Com o servidor desligado, o apiPOST do dashboard devolvia sucesso falso
-   sem gravar nada. Agora os cadastros são gravados no banco local
-   (com senha + auditoria, pelas regras da v6) e listados a partir dele. */
+/* 2026-12-12 (sucesso falso): cadastro de tela oficial (produtos,
+   clientes, fornecedores, funcionários) só é sucesso com confirmação
+   do servidor. Sem conexão, ou com erro/recusa do servidor, nada é
+   dado como salvo, o espelho local é desfeito e o formulário continua
+   aberto com o que foi digitado. O espelho local continua existindo
+   para as telas "(neste aparelho)" e para casar edições (_srvId). */
 function listarFuncionariosLocal(){
   return state.funcionarios.map(function(f){
     return {id:f.id, matricula:f.matricula||('LOCAL-'+f.id), nome:f.nome, foto:f.foto||'', cpf:f.cpf||'', pis:f.pis||'', titulo:f.titulo||'', cargo:f.cargo||'', unidade_id:(+f.unidade_id||1), unidade_nome:((+f.unidade_id||1)===2?'Filial':'Matriz'), role:f.role||'operador', nivel_permissao:f.nivel||1, salario:f.salario||0, status:'ATIVO', jornada_diaria:f.jornada_diaria||8};
@@ -11577,6 +11595,17 @@ function validarDescGuarda(desc){
   if(desc.tipo==='lancamento-financeiro'){ if(!String(c.local_ctDesc||'').trim()) return {ok:false, motivo:'Descrição é obrigatória — informe a descrição da conta antes de gravar.'}; }
   return {ok:true};
 }
+/* Desfaz o espelho local quando o servidor não confirma: registro novo
+   sai da lista local; edição volta ao conteúdo anterior. Sem isso, o
+   dado fantasma bloqueava a nova tentativa (documento duplicado). */
+function desfazerEspelho(colecao, rec, antes){
+  try{
+    var arr = state[colecao]; if(!arr || !rec) return;
+    if(antes){ Object.assign(rec, antes); }
+    else { var i = arr.indexOf(rec); if(i >= 0) arr.splice(i, 1); }
+    renderAll();
+  }catch(e){}
+}
 function gravarCadastroLocal(colecao, dados, opts){
   var telas = {funcionarios:'RH — Funcionários', clientes:'Clientes — CRM', fornecedores:'Financeiro', produtos:'Estoque — WMS'};
   var descTipos = {funcionarios:'criar-funcionario', clientes:'criar-cliente', fornecedores:'criar-fornecedor', produtos:'criar-produto'};
@@ -11585,6 +11614,7 @@ function gravarCadastroLocal(colecao, dados, opts){
      válido e único quando informado. Sem passar aqui, nem a senha é pedida. */
   var vg = validarGravacaoCadastro(colecao, dados);
   if(!vg.ok){ toast(vg.motivo); return Promise.resolve(false); }
+  if(!srvLigado()){ toast('Não salvou — a conexão com o servidor está desligada. Ligue a conexão no Gerente do Ambiente e tente de novo; o que você digitou continua na tela.'); return Promise.resolve(false); }
   var campos = {};
   if(colecao==='funcionarios') campos = {local_fNome:dados.nome||'', fCargo:dados.cargo||'', fSalario:dados.salario||0, fCpf:dados.cpf||'', fPis:dados.pis||'', fTitulo:dados.titulo||'', fAdm:dados.adm||'', fDep:dados.dep||0, fVt:dados.vt||0, fVa:dados.va||0, fSaude:dados.saude||0, fBanco:dados.banco||'', fFoto:dados.foto||'', fIdEditando:dados.id||''};
   if(colecao==='clientes') campos = {clNome:dados.nome||'', clDoc:dados.doc||'', clTel:dados.tel||'', clEmail:dados.email||'', clAniv:dados.aniv||'', clObs:dados.obs||''};
@@ -11604,26 +11634,30 @@ function gravarCadastroLocal(colecao, dados, opts){
          servidor atualizar o registro certo em vez de inserir outro. */
       var idEhLocal = !!(dados.id && state.funcionarios.some(function(x){ return x.id===dados.id; }));
       var ex = localizarFuncionarioParaEdicao(dados);
+      var _antesFunc = ex ? Object.assign({}, ex) : null;
       var nf = {nome:dados.nome||'', cargo:dados.cargo||'', salario:numeroBR(dados.salario)||0, cpf:dados.cpf||'', pis:dados.pis||'', titulo:dados.titulo||'', adm:dados.adm||'', dep:+dados.dep||0, vt:numeroBR(dados.vt)||0, va:numeroBR(dados.va)||0, saude:numeroBR(dados.saude)||0, banco:dados.banco||'', foto:dados.foto||'', matricula:dados.matricula||'', role:dados.role||'operador', nivel:+(dados.nivel_permissao||dados.nivel)||1, jornada_diaria:numeroBR(dados.jornada_diaria)||8, unidade_id:+dados.unidade_id||1};
       if(ex){ Object.assign(ex, nf); if(dados.id && !idEhLocal) ex._srvId = dados.id; } else { var novo = Object.assign({id:++seq.func, faltas:0, extras:0, _srvId:(dados.id && !idEhLocal) ? dados.id : null}, nf); state.funcionarios.push(novo); ex = novo; }
       renderAll();
-      if(!dados.id){ if(dados._criarPerfil) criarPerfilAcesso(ex); else if(!dados._perfilPerguntado) perguntarPerfilAcesso(ex); }
       delete ex._criarPerfil; delete ex._perfilPerguntado; delete ex._semPerfil;
       /* v11: aguarda o servidor antes de devolver — antes o apiPOST era
          "fogo e esquece" e a lista (que prefere os dados do servidor) era
          recarregada antes de o INSERT chegar, então o funcionário novo não
          aparecia e parecia "não gravar". O id devolvido fica guardado em
          _srvId para a próxima edição atualizar em vez de duplicar. */
-      if(srvLigado()){
-        try{
-          var r = await apiPOST('/api/funcionarios/salvar', {id:ex._srvId||null, matricula:dados.matricula||('LOCAL-'+ex.id), nome:ex.nome, cpf:ex.cpf, cargo:ex.cargo, salario:ex.salario, unidade_id:ex.unidade_id||1, role:ex.role||'operador', nivel_permissao:ex.nivel||1, jornada_diaria:ex.jornada_diaria||8, senha:dados.senha||'', pis:ex.pis||'', titulo:ex.titulo||'', data_admissao:ex.adm||null, dep:ex.dep||0, vt:ex.vt||0, va:ex.va||0, saude:ex.saude||0, banco:ex.banco||'', foto_cracha:ex.foto||'', senha_usuario:senhaSrv, __qrValidado:qrValidado});
-          if(r && r.id){ ex._srvId = r.id; try{ persistirLocal(); }catch(e){} }
-          if(r && r.erro){
-            if(r.offline || /offline/i.test(String(r.erro||''))) toast('Servidor fora do ar — salvo no banco local.');
-            else toast('Servidor recusou a gravação: '+r.erro+' — o cadastro ficou só no banco local.');
-          }
-        }catch(e){ toast('Servidor fora do ar — salvo no banco local.'); }
+      try{
+        var r = await apiPOST('/api/funcionarios/salvar', {id:ex._srvId||null, matricula:dados.matricula||('LOCAL-'+ex.id), nome:ex.nome, cpf:ex.cpf, cargo:ex.cargo, salario:ex.salario, unidade_id:ex.unidade_id||1, role:ex.role||'operador', nivel_permissao:ex.nivel||1, jornada_diaria:ex.jornada_diaria||8, senha:dados.senha||'', pis:ex.pis||'', titulo:ex.titulo||'', data_admissao:ex.adm||null, dep:ex.dep||0, vt:ex.vt||0, va:ex.va||0, saude:ex.saude||0, banco:ex.banco||'', foto_cracha:ex.foto||'', senha_usuario:senhaSrv, __qrValidado:qrValidado});
+        if(r && r.id){ ex._srvId = r.id; try{ persistirLocal(); }catch(e){} }
+        if(!r || r.erro || !r.sucesso){
+          desfazerEspelho('funcionarios', ex, _antesFunc);
+          toast('Não salvou no servidor: '+((r && r.erro) || 'resposta inválida do servidor.')+' Verifique a conexão e tente de novo — o formulário continua aberto.');
+          return false;
+        }
+      }catch(e){
+        desfazerEspelho('funcionarios', ex, _antesFunc);
+        toast('Não salvou — sem conexão com o servidor. Verifique a internet e tente de novo; o formulário continua aberto.');
+        return false;
       }
+      if(!dados.id){ if(dados._criarPerfil) criarPerfilAcesso(ex); else if(!dados._perfilPerguntado) perguntarPerfilAcesso(ex); }
       return true;
     }
     if(colecao==='clientes'){
@@ -11634,8 +11668,13 @@ function gravarCadastroLocal(colecao, dados, opts){
       if(!exc && dados.doc) exc = state.clientes.find(function(x){ return soDigitos(x.doc||'')===soDigitos(dados.doc); });
       var nc = {nome:dados.nome||'', doc:dados.doc||'', tel:dados.tel||'', email:dados.email||'', aniv:dados.aniv||'', obs:dados.obs||'', fat:!!dados.fat, limite:+dados.limite||0};
       var cliRec = null;
+      var _antesCli = exc ? Object.assign({}, exc) : null;
       if(exc){ Object.assign(exc, nc); cliRec = exc; } else { cliRec = Object.assign({id:++seq.cli}, nc); state.clientes.push(cliRec); }
-      if(srvLigado()){ try{ apiPOST('/api/clientes/salvar', {id:cliRec._srvId||null, nome:nc.nome, cpf_cnpj:nc.doc, telefone:nc.tel, email:nc.email, endereco:dados.end||'', faturado:nc.fat, limite_credito:nc.limite, senha_usuario:senhaSrv, __qrValidado:qrValidado}).then(function(r){ if(r && r.id){ cliRec._srvId=r.id; try{ persistirLocal(); }catch(e){} } if(r && r.erro){ if(r.offline || /offline/i.test(String(r.erro||''))) toast('Servidor fora do ar — salvo no banco local.'); else toast('Servidor recusou a gravação: '+r.erro); } }).catch(function(){ toast('Servidor fora do ar — salvo no banco local.'); }); }catch(e){} }
+      try{
+        var rCli = await apiPOST('/api/clientes/salvar', {id:cliRec._srvId||null, nome:nc.nome, cpf_cnpj:nc.doc, telefone:nc.tel, email:nc.email, endereco:dados.end||'', faturado:nc.fat, limite_credito:nc.limite, senha_usuario:senhaSrv, __qrValidado:qrValidado});
+        if(rCli && rCli.id){ cliRec._srvId=rCli.id; try{ persistirLocal(); }catch(e){} }
+        if(!rCli || rCli.erro || !rCli.sucesso){ desfazerEspelho('clientes', cliRec, _antesCli); toast('Não salvou no servidor: '+((rCli && rCli.erro) || 'resposta inválida do servidor.')+' Verifique a conexão e tente de novo — o formulário continua aberto.'); return false; }
+      }catch(e){ desfazerEspelho('clientes', cliRec, _antesCli); toast('Não salvou — sem conexão com o servidor. Verifique a internet e tente de novo; o formulário continua aberto.'); return false; }
       renderAll(); return true;
     }
     if(colecao==='fornecedores'){
@@ -11645,8 +11684,13 @@ function gravarCadastroLocal(colecao, dados, opts){
       if(!exfo && dados.cnpj) exfo = state.fornecedores.find(function(x){ return soDigitos(x.cnpj||'')===soDigitos(dados.cnpj); });
       var nfo = {nome:dados.nome||'', cnpj:dados.cnpj||'', tel:dados.tel||'', email:dados.email||'', cat:dados.cat||'', prazo:+dados.prazo||0, end:dados.end||'', banco:dados.banco||'', agencia:dados.agencia||'', conta:dados.conta||'', chave_pix:dados.chave_pix||'', tipo_chave_pix:dados.tipo_chave_pix||''};
       var foRec = null;
+      var _antesFo = exfo ? Object.assign({}, exfo) : null;
       if(exfo){ Object.assign(exfo, nfo); foRec = exfo; } else { foRec = Object.assign({id:++seq.forn}, nfo); state.fornecedores.push(foRec); }
-      if(srvLigado()){ try{ apiPOST('/api/fornecedores/salvar', {id:foRec._srvId||null, nome:nfo.nome, cnpj:nfo.cnpj, telefone:nfo.tel, email:nfo.email, categoria_fornecimento:nfo.cat, endereco:nfo.end, banco:nfo.banco, agencia:nfo.agencia, conta:nfo.conta, chave_pix:nfo.chave_pix, tipo_chave_pix:nfo.tipo_chave_pix, senha_usuario:senhaSrv, __qrValidado:qrValidado}).then(function(r){ if(r && r.id){ foRec._srvId=r.id; try{ persistirLocal(); }catch(e){} } if(r && r.erro){ if(r.offline || /offline/i.test(String(r.erro||''))) toast('Servidor fora do ar — salvo no banco local.'); else toast('Servidor recusou a gravação: '+r.erro); } }).catch(function(){ toast('Servidor fora do ar — salvo no banco local.'); }); }catch(e){} }
+      try{
+        var rFo = await apiPOST('/api/fornecedores/salvar', {id:foRec._srvId||null, nome:nfo.nome, cnpj:nfo.cnpj, telefone:nfo.tel, email:nfo.email, categoria_fornecimento:nfo.cat, endereco:nfo.end, banco:nfo.banco, agencia:nfo.agencia, conta:nfo.conta, chave_pix:nfo.chave_pix, tipo_chave_pix:nfo.tipo_chave_pix, senha_usuario:senhaSrv, __qrValidado:qrValidado});
+        if(rFo && rFo.id){ foRec._srvId=rFo.id; try{ persistirLocal(); }catch(e){} }
+        if(!rFo || rFo.erro || !rFo.sucesso){ desfazerEspelho('fornecedores', foRec, _antesFo); toast('Não salvou no servidor: '+((rFo && rFo.erro) || 'resposta inválida do servidor.')+' Verifique a conexão e tente de novo — o formulário continua aberto.'); return false; }
+      }catch(e){ desfazerEspelho('fornecedores', foRec, _antesFo); toast('Não salvou — sem conexão com o servidor. Verifique a internet e tente de novo; o formulário continua aberto.'); return false; }
       renderAll(); return true;
     }
     if(colecao==='produtos'){
@@ -11657,8 +11701,13 @@ function gravarCadastroLocal(colecao, dados, opts){
       if(!exp) exp = state.produtos.find(function(x){ return String(x.nome||'').toLowerCase()===(String(dados.nome||'').toLowerCase()); });
       var np = {nome:dados.nome||'', cat:dados.cat||'', un:dados.un||'un', custo:+dados.custo||0, preco:+dados.preco||0, end:dados.end||'', sku:dados.sku||'', sabor:dados.sabor||'', precoKg:+dados.precoKg||0, prodProp:!!dados.prodProp, imagem:dados.imagem||''};
       var prRec = null;
+      var _antesPr = exp ? Object.assign({}, exp) : null;
       if(exp){ Object.assign(exp, np); prRec = exp; } else { prRec = Object.assign({id:++seq.prod, qtd:+dados.qtd||0, min:+dados.min||0}, np); state.produtos.push(prRec); }
-      if(srvLigado()){ try{ apiPOST('/api/produtos/salvar', {id:prRec._srvId||null, nome:np.nome, sku:np.sku, categoria:np.cat, sabor:np.sabor, preco_venda:np.preco, preco_por_kg:np.precoKg, custo:np.custo, estoque_minimo:+dados.min||0, producao_propria:np.prodProp, imagem:np.imagem, senha_usuario:senhaSrv, __qrValidado:qrValidado}).then(function(r){ if(r && r.id){ prRec._srvId=r.id; try{ persistirLocal(); }catch(e){} } if(r && r.erro){ if(r.offline || /offline/i.test(String(r.erro||''))) toast('Servidor fora do ar — salvo no banco local.'); else toast('Servidor recusou a gravação: '+r.erro); } }).catch(function(){ toast('Servidor fora do ar — salvo no banco local.'); }); }catch(e){} }
+      try{
+        var rPr = await apiPOST('/api/produtos/salvar', {id:prRec._srvId||null, nome:np.nome, sku:np.sku, categoria:np.cat, sabor:np.sabor, preco_venda:np.preco, preco_por_kg:np.precoKg, custo:np.custo, estoque_minimo:+dados.min||0, producao_propria:np.prodProp, imagem:np.imagem, senha_usuario:senhaSrv, __qrValidado:qrValidado});
+        if(rPr && rPr.id){ prRec._srvId=rPr.id; try{ persistirLocal(); }catch(e){} }
+        if(!rPr || rPr.erro || !rPr.sucesso){ desfazerEspelho('produtos', prRec, _antesPr); toast('Não salvou no servidor: '+((rPr && rPr.erro) || 'resposta inválida do servidor.')+' Verifique a conexão e tente de novo — o formulário continua aberto.'); return false; }
+      }catch(e){ desfazerEspelho('produtos', prRec, _antesPr); toast('Não salvou — sem conexão com o servidor. Verifique a internet e tente de novo; o formulário continua aberto.'); return false; }
       renderAll(); return true;
     }
     return false;
@@ -12077,8 +12126,16 @@ function baterPontoQR(texto){
   else { aberto.saida = hora; reg = aberto; acao = 'saída'; }
   persistirLocal();
   registrarAuditoria('ponto por QR', 'Ponto Eletrônico', f.nome, 'Ponto por QR do crachá — '+acao+' às '+hora+' ('+hoje+')');
-  if(srvLigado()){ try{ apiPOST('/api/rh/ponto/registrar', {funcionario_matricula:matriculaDe(f), data:hoje, entrada:reg.entrada, saida_almoco:reg.saida_almoco||'', retorno_almoco:reg.retorno_almoco||'', saida:reg.saida||''}).catch(function(){}); }catch(e){} }
-  toast('Ponto de '+f.nome+' — '+acao+' registrada às '+hora+'.');
+  if(srvLigado()){
+    /* Só confirma depois que o servidor aceita; se ele recusar ou não
+       responder, avisa que ficou só neste aparelho (2026-12-12). */
+    apiPOST('/api/rh/ponto/registrar', {funcionario_matricula:matriculaDe(f), data:hoje, entrada:reg.entrada, saida_almoco:reg.saida_almoco||'', retorno_almoco:reg.retorno_almoco||'', saida:reg.saida||''}).then(function(r){
+      if(r && !r.erro && r.sucesso !== false) toast('Ponto de '+f.nome+' — '+acao+' registrada às '+hora+' (confirmado no servidor).');
+      else toast('Ponto de '+f.nome+' guardado SÓ neste aparelho — o servidor não confirmou: '+((r && r.erro) || 'sem resposta')+'. Avise o responsável.', 'error');
+    }).catch(function(){ toast('Ponto de '+f.nome+' guardado SÓ neste aparelho — sem conexão com o servidor. Avise o responsável.', 'error'); });
+  } else {
+    toast('Ponto de '+f.nome+' — '+acao+' guardada SÓ neste aparelho (servidor desligado) às '+hora+'.', 'error');
+  }
   return {ok:true, acao:acao, funcionario:f, hora:hora, registro:reg};
 }
 function validarOperacaoQR(texto){
@@ -13115,7 +13172,25 @@ window.delPostit = delPostit; /* onclick gerado por renderPostits */
    (escondido) antes de o renderer do servidor escrever em #content.
    Não há mais contêiner separado nem barra de módulos. */
 (function(){
-  var MODULOS = {"gestao-sap": ["gestao-sap", null], "gestao-juridico": ["gestao-juridico", null], "gestao-edras": ["gestao-edras", null], "meeting": ["meeting", null], "auditoria": ["auditoria", null], "rh-folha": ["rh", "folha"], "planejamento": ["planejamento", null], "pdv": ["pdv", null], "financeiro": ["financeiro", null], "tesouraria-bancos": ["tesouraria", null], "notas": ["notas", null], "comandas-mesas": ["comandas", null], "matriz": ["matriz", null], "pedidos": ["pedidos", null], "clientes-crm": ["clientes", null], "estoque-wms": ["estoque", null], "producao-controle": ["producao", null], "frota": ["frota", null]};
+  /* 2026-12-12 (sucesso falso / telas gêmeas): as views oficiais
+     (pdv, pedidos, comandas-mesas, clientes-crm, estoque-wms,
+     producao-controle, financeiro, tesouraria-bancos, notas, frota)
+     NÃO estão mais aqui — caem nos renderizadores do servidor que já
+     existiam em showView (renderCaixa, renderPedidosEncomendas etc.).
+     Os painéis locais continuam acessíveis, rotulados, pelas views
+     "<view>-local" ("(neste aparelho)" no menu); nenhum dado local é
+     apagado. Os demais painéis deste mapa são locais por natureza e
+     também ganharam o rótulo no menu. Meeting fica fora do rótulo:
+     com o servidor ligado ele usa o servidor. */
+  var MODULOS = {"gestao-sap": ["gestao-sap", null], "gestao-juridico": ["gestao-juridico", null], "gestao-edras": ["gestao-edras", null], "meeting": ["meeting", null], "auditoria": ["auditoria", null], "rh-folha": ["rh", "folha"], "planejamento": ["planejamento", null], "matriz": ["matriz", null], "pdv-local": ["pdv", null], "financeiro-local": ["financeiro", null], "tesouraria-bancos-local": ["tesouraria", null], "notas-local": ["notas", null], "comandas-mesas-local": ["comandas", null], "pedidos-local": ["pedidos", null], "clientes-crm-local": ["clientes", null], "estoque-wms-local": ["estoque", null], "producao-controle-local": ["producao", null], "frota-local": ["frota", null]};
+  var VIEWS_LOCAIS = {"gestao-sap":1, "gestao-juridico":1, "gestao-edras":1, "auditoria":1, "rh-folha":1, "planejamento":1, "matriz":1, "pdv-local":1, "financeiro-local":1, "tesouraria-bancos-local":1, "notas-local":1, "comandas-mesas-local":1, "pedidos-local":1, "clientes-crm-local":1, "estoque-wms-local":1, "producao-controle-local":1, "frota-local":1};
+  function rotularPainelLocal(painel){
+    if(!painel || painel.querySelector('.aviso-tela-local')) return;
+    var aviso = document.createElement('div');
+    aviso.className = 'aviso-tela-local';
+    aviso.textContent = 'Tela local (neste aparelho): o que você gravar aqui fica só neste navegador e NÃO vai para o servidor — outras pessoas e outros aparelhos não veem. Para o registro oficial da empresa, use a tela de mesmo nome sem “(neste aparelho)” no menu.';
+    painel.insertBefore(aviso, painel.firstChild);
+  }
   var _showViewB = window.showView;
   /* v6: grupos do menu começam minimizados na abertura e NENHUM grupo abre
      sozinho — nem o da tela atual. O grupo só abre quando o usuário clica
@@ -13155,6 +13230,7 @@ window.delPostit = delPostit; /* onclick gerado por renderPostits */
       document.querySelectorAll('.menu-item').forEach(function(m){ m.classList.toggle('active', m.dataset.view === view); });
       recolherPainel();
       var painel = document.getElementById('painel-' + spec[0]);
+      if(VIEWS_LOCAIS[view]) rotularPainelLocal(painel);
       if(content){ content.innerHTML = ''; if(painel) content.appendChild(painel); }
       if(window.__assadosLocal) window.__assadosLocal.showSection(spec[0], spec[1]);
       /* v6: garante o painel visível e no topo, e atualiza a presença do Meeting */
