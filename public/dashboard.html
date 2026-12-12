@@ -1533,7 +1533,6 @@ function moduloPermitidoPeloSegmento(view){
 let empresaSegmento = null; // null = sem segmento salvo no servidor
 let empresaLogoPublicada = null; // data URI da logo enviada (servidor)
 let empresaCategorias = []; // categorias de produtos (servidor)
-function segmentoEhAlimentacao(){ return !empresaSegmento || SEGMENTOS_ALIMENTACAO.includes(empresaSegmento); }
 /* Categorias-base de cada segmento (botão "Aplicar modelos do segmento").
    Só entram as que ainda não existem — nunca duplica. */
 const CATEGORIAS_SEGMENTO = {
@@ -1793,14 +1792,6 @@ function instalarMascarasDecimais(root=document){
   });
 }
 instalarMascarasDecimais();
-function alternarSenhaLogin(){
-  const i=document.getElementById('loginSenha');
-  const b=document.getElementById('btnOlhoLogin');
-  if(!i) return;
-  const m=i.type==='password';
-  i.type=m?'text':'password';
-  if(b) b.textContent=m?'🙈':'👁️';
-}
 function instalarOlhosDeSenha(root=document){
   const campos=root.querySelectorAll('input[type="password"]:not([data-olho-senha]):not(#loginSenha)');
   if(!campos.length) return;
@@ -2020,17 +2011,6 @@ function showView(view){
 }
 
 // Helper para forçar atualização sem cache
-async function recarregarViewAtual(){
-  const view = window.currentView || 'dashboard';
-  // Limpa cache de qualquer variavel global
-  try{
-    // Força novo fetch chamando a render da view
-    if(typeof showView === 'function'){
-      // Pequeno delay para garantir que o banco salvou
-      setTimeout(()=>{ showView(view); }, 300);
-    }
-  }catch(e){}
-}
 
 function navegar(view){ showView(view); }
 /* v12: espelho de MODULOS_SO_ADM (permissoes.js) — módulos só do ADM.
@@ -2438,12 +2418,6 @@ async function excluirPostIt(id){
   if(!r.sucesso){toast(r.erro||'Não foi possível remover.','error');return;}
   toast('Anotação removida.');await atualizarPostIts();
 }
-function atualizarDadosComparativo() {
-  navegar('dashboard_comparativo');
-}
-function proporAporte(de, para, valor) {
-  toast('Transferência entre unidades ainda não é registrada por aqui — nada foi lançado. Use Tesouraria/Remessas.','info');
-}
 // ==========================================
 // 📈 DASHBOARD COMPARATIVO DE UNIDADES
 // ==========================================
@@ -2511,22 +2485,6 @@ function pedirSenhaAdm(titulo, extraHtml=''){
     inp.addEventListener('keydown', e=>{ if(e.key==='Enter') document.getElementById('btnSenhaOk').click(); });
     setTimeout(()=>inp.focus(), 50);
   });
-}
-/* Preferências do painel do usuário — servidor (nada em localStorage).
-   Ordem dos atalhos, plano de fundo e posição do dock do Meeting. */
-async function carregarPrefsPainelUsuario(){
-  try{
-    const matricula = (currentUser && (currentUser.matricula||currentUser.id)) || '';
-    const r = await apiGET('/api/usuario/painel-prefs?matricula=' + encodeURIComponent(matricula));
-    return r.prefs || null;
-  }catch(e){ return null; }
-}
-async function salvarPrefsPainelUsuario(parcial){
-  try{
-    const matricula = (currentUser && (currentUser.matricula||currentUser.id)) || '';
-    const r = await apiPOST('/api/usuario/painel-prefs', {matricula, ...parcial});
-    return r;
-  }catch(e){ return {erro:String(e&&e.message||e)}; }
 }
 /* Autenticação do caixa de plantão: matrícula + senha. Para pagar
    fornecedor, pede também a senha do administrador. */
@@ -5046,7 +5004,6 @@ async function renderPedidosSite(){
   });
   lucide.createIcons();
 }
-async function mudarStatusPedido(id, status){ const r = await apiPOST('/api/site/pedido/status', {...userPayload(), pedido_id:id, status}); if(r.sucesso) toast('Atualizado!'); else toast(r.erro||'Erro','error'); }
 async function emitirNFpedido(id){ const r = await apiPOST('/api/nf/emitir', {...userPayload(), pedido_id:id}); if(r.sucesso){ toast(r.mensagem || ('NF '+r.numero+' gerada.')); if(window._telaPedidoSite==='pedidos') renderPedidosEncomendas(); else renderPedidosSite(); } else toast(r.erro||'Erro','error'); }
 // ===== MENUS QUE NAO ABRIAM (2026-12-11): pedidos, comandas-mesas,
 // producao-controle, notas e clientes-crm ganham tela propria reaproveitando
@@ -5875,10 +5832,6 @@ const PAPEIS_DIRETORIA_FRONT = [
   ['CFO','CFO'],
   ['CONSELHEIRO','Conselheiro']
 ];
-function rotuloPapelDiretoria(papel){
-  const achado = PAPEIS_DIRETORIA_FRONT.find(p => p[0] === papel);
-  return achado ? achado[1] : (papel || '');
-}
 async function renderGrupoEmpresas(){
   const c = document.getElementById('content');
   if(ehDiretoriaGrupoFront()) return renderGrupoDiretoria(c);
@@ -7363,10 +7316,6 @@ function modalFrota(){
 }
 async function salvarFrota(){ const r = await apiPOST('/api/frota/salvar', {...userPayload(), entregador_id:document.getElementById('frEnt').value, veiculo_placa:document.getElementById('frPlaca').value, veiculo_modelo:document.getElementById('frModelo').value, capacidade_kg:document.getElementById('frCap').value}); if(r.sucesso){ toast('Frota cadastrada!'); fecharModalSeguro(); if(window.currentView==='frota') renderFrotaVeiculos(); else renderLogistica(); } else toast(r.erro||'Erro','error'); }
 // ===== CHECKLISTS =====
-function executarChecklist(tipo, nome){
-  window.open('/api/checklists/executar/'+tipo, '_blank');
-  toast('Checklist "'+nome+'" aberto para execução.');
-}
 // ===== BOT CONFIG =====
 async function renderBotConfig(){
   const c = document.getElementById('content');
@@ -8125,20 +8074,6 @@ function verChamado(id){
   lucide.createIcons();
 }
 // ===== CHAMADO SEM LOGIN (tela de acesso) =====
-function abrirChamadoSemLogin(){
-  document.getElementById('modalContainer').innerHTML = `<div class="modal-overlay" onclick="if(event.target===this)this.remove()"><div class="modal"><h3><i data-lucide="headset"></i> Abrir Chamado sem Login</h3>
-    <p style="font-size:13px;color:var(--muted);margin-bottom:12px">Informe seu nome e contato para que a equipe retorne com o protocolo.</p>
-    <div class="form-grid">
-      <div class="form-group"><label>Seu nome</label><input id="chSLNome" placeholder="Nome completo"></div>
-      <div class="form-group"><label>Telefone / e-mail</label><input id="chSLContato" placeholder="(00) 00000-0000"></div>
-      <div class="form-group"><label>Prioridade</label><select id="chSLPrioridade"><option>baixa</option><option selected>media</option><option>alta</option><option>urgente</option></select></div>
-      <div class="form-group"><label>Assunto</label><input id="chSLTitulo" placeholder="Ex: Não consigo entrar no sistema"></div>
-      <div class="form-group" style="grid-column:1/-1"><label>Descrição</label><textarea id="chSLMotivo" rows="3" placeholder="Descreva o problema..."></textarea></div>
-    </div>
-    <div class="form-actions"><button class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Cancelar</button>
-    <button class="btn btn-primary" onclick="enviarChamadoSemLogin()"><i data-lucide="send"></i> Abrir Chamado</button></div></div></div>`;
-  lucide.createIcons();
-}
 async function enviarChamadoSemLogin(){
   const nome = document.getElementById('chSLNome').value.trim();
   const contato = document.getElementById('chSLContato').value.trim();
@@ -8279,15 +8214,6 @@ async function finalizarAprovarChecklist(id){
   else toast(r.erro||'Erro','error');
 }
 // ===== CANCELAR NF (integrado com vendas/PDV) =====
-async function cancelarNF(nfId){
-  const motivo = prompt('Motivo do cancelamento da NF:');
-  if(!motivo) return;
-  const senhaAdm = prompt('SENHA DO ADMINISTRADOR (obrigatória para cancelar NF):');
-  if(!senhaAdm) return;
-  const r = await apiPOST('/api/nf/cancelar', {...userPayload(), nf_id:nfId, motivo, senha_adm:senhaAdm});
-  if(r.sucesso){ toast(r.mensagem,'success'); if(typeof renderNotasFiscais==='function') renderNotasFiscais(); }
-  else toast(r.erro||'Erro','error');
-}
 // ===== UNIDADES (MATRIZ / FILIAL) — CRUD completo =====
 const NIVEIS_PERMISSAO = [
   { id: 1, nome: 'Apenas Ponto', cor: '#64748b' },
@@ -8904,7 +8830,6 @@ async function renderCrmLeads() {
     </div>`).join('') : '<p class="muted" style="margin-top:12px">Nenhuma atividade ainda — crie a primeira.</p>'}`;
   lucide.createIcons();
 }
-function modalNovoLead(){ modalNovaAtividadeCrm(); }
 async function modalNovaAtividadeCrm(){
   const cli = await apiGET('/api/clientes');
   const clientes = cli.clientes||[];
@@ -9228,8 +9153,6 @@ function filtrarCategoriaDemo(catId) {
   }
 }
 // Funções auxiliares (chamadas pelos botões)
-function modalNovoFuncionario() { modalFuncionario(); }
-function modalEditarFuncionario(id) { modalFuncionario((window._funcionariosCache||[]).find(f=>f.id==id) || {}); }
 async function modalDadosSensiveis(id){
   const base=await pedirSenhaAdm('Dados sensíveis do funcionário #'+id);
   if(!base || !base.senha){ toast('Acesso cancelado','error'); return; }
@@ -9245,16 +9168,6 @@ async function modalDadosSensiveis(id){
     <div class="form-actions"><button class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Fechar</button></div></div></div>`;
   lucide.createIcons();
 }
-function modalGerarFolha() { toast('A folha oficial é gerada em Holerites, a partir do ponto e do cadastro.','info'); showView('holerites'); }
-function conferirFolha() { toast('Confira a folha em Holerites — esta ação antiga não conferia nada.','info'); showView('holerites'); }
-function modalCompararFolha() { toast('Comparativo de competências ainda não existe no servidor.','info'); }
-function exportarFolha() { toast('Exportação da folha ainda não existe — nada foi exportado.','info'); }
-function encaminharPara(vendedorId) { toast('Use as atividades do CRM para acompanhar o vendedor.','info'); }
-function iniciarAtendimento(leadId) { showView('crm_leads'); }
-function modalNovoTreinamento() { showView('cursos'); }
-function modalNovaViagem() { toast('Cadastro de viagem ainda não tem tela — nada foi registrado.','info'); }
-function modalAbrirChamadoSuporte() { showView('chamados'); }
-function reenviarTermoLgpd(id) { toast('Não há envio de SMS configurado — nenhum termo foi reenviado.','info'); }
 
 // ===== Funcoes exclusivas do GitHub (sessao, almoxarifado, cursos, endomarketing, editor de site) =====
 function usuarioParaPersistir(usuario){
@@ -11731,20 +11644,6 @@ function pressionarCalculadora(tecla){
   else { if(calculadoraSubstituir || calculadoraAtual === "0"){ calculadoraAtual = tecla; calculadoraSubstituir = false; } else calculadoraAtual += tecla; }
   if(disp) disp.textContent = calculadoraAtual;
 }
-function calcMargemPreco(){
-  var custo = +$("mgCusto").value || 0, mg = +$("mgMargem").value || 0;
-  if(!(custo > 0) || !(mg >= 0)){ $("mgResult").innerHTML = "<span class=\"pill r\">Informe custo e margem.</span>"; return; }
-  var preco = custo / (1 - mg / 100);
-  $("mgPreco").value = preco.toFixed(2);
-  $("mgResult").innerHTML = "Preço de venda: <strong>" + fmt(preco) + "</strong> (custo " + fmt(custo) + " + margem " + mg + "%).";
-}
-function calcMargemDePreco(){
-  var custo = +$("mgCusto").value || 0, preco = +$("mgPreco").value || 0;
-  if(!(custo > 0) || !(preco > 0)){ $("mgResult").innerHTML = "<span class=\"pill r\">Informe custo e preço.</span>"; return; }
-  var mg = (1 - custo / preco) * 100;
-  $("mgMargem").value = mg.toFixed(1);
-  $("mgResult").innerHTML = "Margem real: <strong>" + mg.toFixed(1) + "%</strong> (custo " + fmt(custo) + " sobre preço " + fmt(preco) + ").";
-}
 
 /* ---- Ferramentas (Office) — Post-its locais ---- */
 function renderPostits(){
@@ -12442,10 +12341,6 @@ function usuariosSistema(){
     lista.push({nome:u.nome, matricula:String(u.matricula||''), ref:minhaRefMeeting(), cargo:u.role||'Funcionário', setor:'Geral'});
   }
   return lista;
-}
-function setorDe(nome){
-  var u = usuariosSistema().find(function(x){ return x.nome===nome; });
-  return u ? u.setor : 'Geral';
 }
 function podeCriarMeeting(u){ u = u||usuarioLocal(); return u.tipo_usuario==='diretoria' || ehGerencial(u); }
 function meetingsVisiveis(){
