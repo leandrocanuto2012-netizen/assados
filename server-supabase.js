@@ -1135,7 +1135,9 @@ const atendimentoServico = atendimento.criarServicoAtendimento({
   getDB: () => DB,
   persistir: persistirAtendimento,
   agora,
-  nextId,
+  // site_pedidos tem id UUID no banco vivo: pedido do bot com id
+  // numérico envenenava a fila de persistência (2026-12-12).
+  nextId: (tabela) => tabela === 'site_pedidos' ? novoIdLegado('site_pedidos') : nextId(tabela),
   // Pedido/encomenda do bot marcado ENTREGUE baixa o estoque e registra
   // o comprovante (passo 5); a venda só nasce no PDV, na confirmação
   // do pagamento (passo 6).

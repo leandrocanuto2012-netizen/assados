@@ -40,6 +40,18 @@
  * gera o valor), e o id gerado volta para a memória via select.
  */
 
+const crypto = require('crypto');
+// Tabelas legadas cujo id é UUID no banco vivo (nasceram assim; a
+// conversão para bigint não se aplicou). Registro em memória com id
+// numérico (criado por caminho antigo, ex.: pedido do bot de
+// atendimento) envenenava a fila para sempre: todo retry falhava com
+// "invalid input syntax for type uuid" e escrita confirmada ficava
+// presa (reproduzido ao vivo em 2026-12-12, site_pedidos e
+// gestao_lancamentos_contabeis com id "1"). Aqui o id inválido ganha
+// UUID válido no próprio objeto em memória, com log alto do id antigo,
+// e o registro persiste — nunca é descartado em silêncio.
+const TABELAS_ID_UUID = new Set(['site_pedidos', 'gestao_lancamentos_contabeis']);
+const REGEX_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ATRASOS_RETRY_MS = [1000, 2000, 5000, 15000, 30000, 60000];
 const TAMANHO_LOTE = 500;
 // Trava de segurança contra exclusão em massa acidental (bug que esvazia
@@ -196,11 +208,70 @@ function criarPersistencia(opcoes) {
     return geracao;
   }
 
+  // Fidelidade: o banco vivo tem índice único ux_fidelidade_cliente
+  // (cliente_id). Duas linhas em memória para o mesmo cliente (ex.:
+  // cliente recriado reusando id, ou criação duplicada) derrubavam o
+  // upsert por id com duplicate key e travavam a fila. Funde as
+  // duplicadas em memória mantendo os maiores pontos/gasto (não perde
+  // ponto de ninguém) e loga alto.
+  function fundirFidelidadeDuplicada(linhas) {
+    const porCliente = new Map();
+    for (let i = linhas.length - 1; i >= 0; i--) {
+      const r = linhas[i];
+      if (!r || typeof r !== 'object' || r.cliente_id === null || r.cliente_id === undefined) continue;
+      const k = String(r.cliente_id);
+      const mantida = porCliente.get(k);
+      if (!mantida) { porCliente.set(k, r); continue; }
+      for (const campo of ['pontos_total', 'pontos_disponiveis', 'pontos_resgatados', 'valor_total_gasto']) {
+        mantida[campo] = Math.max(Number(mantida[campo] || 0), Number(r[campo] || 0));
+      }
+      log.error(`[persistência] fidelidade: linhas duplicadas para cliente_id ${k} (ids ${mantida.id} e ${r.id}) fundidas mantendo os maiores pontos; a duplicada saiu da memória.`);
+      linhas.splice(i, 1);
+    }
+  }
+
+  // Recuperação do duplicate key de fidelidade: a linha já existe no
+  // banco com OUTRO id (memória divergiu do banco). Adota o id real do
+  // banco no objeto em memória e devolve true para retentar o upsert —
+  // o registro persiste atualizando a linha certa, sem descartar dado.
+  async function recuperarFidelidade(lote) {
+    let recuperou = false;
+    for (const entrada of lote) {
+      const v = entrada[1];
+      if (!v.row || v.row.cliente_id === null || v.row.cliente_id === undefined) continue;
+      try {
+        const { data, error } = await supabase.from('fidelidade').select('id,cliente_id').eq('cliente_id', v.row.cliente_id).maybeSingle();
+        if (!error && data && String(data.id) !== String(v.row.id)) {
+          log.error(`[persistência] fidelidade: cliente_id ${v.row.cliente_id} já existia no banco com id ${data.id}; memória tinha id ${v.row.id}. Adotando o id do banco e retentando.`);
+          if (v.memoria && typeof v.memoria === 'object') v.memoria.id = data.id;
+          v.row = { ...v.row, id: data.id };
+          v.json = JSON.stringify(v.row);
+          v.valores = [data.id];
+          entrada[0] = String(data.id);
+          recuperou = true;
+        }
+      } catch (e) { /* sem recuperação: a falha original segue visível */ }
+    }
+    return recuperou;
+  }
+
   async function gravarTabela(tabela, falhas) {
     const linhas = obterLinhas(tabela) || [];
+    if (tabela === 'fidelidade') fundirFidelidadeDuplicada(linhas);
+    // Tabela de id UUID: id numérico/inválido em memória ganha UUID
+    // válido (ver TABELAS_ID_UUID) em vez de travar a fila para sempre.
+    if (TABELAS_ID_UUID.has(tabela)) {
+      for (const r of linhas) {
+        if (r && typeof r === 'object' && !REGEX_UUID.test(String(r.id || ''))) {
+          const antigo = r.id;
+          r.id = crypto.randomUUID();
+          log.error(`[persistência] ${tabela}: id inválido para uuid (${JSON.stringify(antigo)}) convertido para ${r.id} para poder persistir; nenhum dado descartado.`);
+        }
+      }
+    }
     // Registro em tabela de id sem id: gera o próximo (mesma regra do
     // nextId do servidor) em vez de mandar id NULL para o banco.
-    if (camposChave(tabela).join(',') === 'id') {
+    if (camposChave(tabela).join(',') === 'id' && !TABELAS_ID_UUID.has(tabela)) {
       let maior = 0;
       for (const r of linhas) { const n = Number(r && r.id); if (Number.isFinite(n) && n > maior) maior = n; }
       for (const r of linhas) {
@@ -226,6 +297,16 @@ function criarPersistencia(opcoes) {
     });
     const excluidos = [...fotoTabela.entries()]
       .filter(([k]) => !atuais.has(k))
+      // Chave inválida para uuid nunca existiu no banco (foi convertida
+      // acima): excluir por ela falharia e travaria a fila de novo.
+      .filter(([k, v]) => {
+        if (TABELAS_ID_UUID.has(tabela) && !REGEX_UUID.test(String(v.valores[0] || ''))) {
+          log.warn(`[persistência] ${tabela}: exclusão da chave inválida ${k} ignorada (registro convertido para UUID, nunca existiu no banco com esse id).`);
+          fotoTabela.delete(k);
+          return false;
+        }
+        return true;
+      })
       .map(([k, v]) => ({ texto: k, valores: v.valores }));
 
     // (b) Upsert só dos registros alterados/novos.
@@ -246,9 +327,15 @@ function criarPersistencia(opcoes) {
             if (!semIdConfig) return v.row;
             const c = { ...v.row }; delete c.id_config; return c;
           });
-          const resultado = await upsertComFallback(
+          let resultado = await upsertComFallback(
             tabela, dados.length === 1 && semIdConfig ? dados[0] : dados,
             chaveConflito[tabela] || 'id', chaveLegado[tabela], semIdConfig);
+          if (resultado.error && tabela === 'fidelidade' && /duplicate key|ux_fidelidade/i.test(String(resultado.error.message || resultado.error))) {
+            if (await recuperarFidelidade(lote)) {
+              const dadosRetry = lote.map(([, v]) => v.row);
+              resultado = await upsertComFallback(tabela, dadosRetry, chaveConflito[tabela] || 'id', chaveLegado[tabela], false);
+            }
+          }
           if (resultado.error) {
             falhas.push({ tabela, registros: lote.length, operacao: 'gravar', chaves: lote.slice(0, 5).map(([k]) => k), erro: resultado.error.message || String(resultado.error) });
             sujas.add(tabela);
