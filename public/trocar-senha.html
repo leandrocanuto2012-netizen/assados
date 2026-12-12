@@ -58,4 +58,5 @@ function salvar(){
   .catch(function(e){aviso(e.message,'erro');btn.disabled=false;btn.textContent='Salvar nova senha';});
 }
 (function(){ if(!localStorage.getItem('erp_token')&&!localStorage.getItem('token')){ location.href='/login.html'; } })();
-</script></body></html>
+</script><script src="/i18n.js" defer></script>
+</body></html>

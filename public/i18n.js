@@ -1,0 +1,723 @@
+/* LcA-ERP i18n — idiomas inglês e espanhol (fase 1, 2026-12-12).
+ *
+ * Como funciona: o português é o texto original das telas e continua sendo
+ * o padrão, idêntico a antes. Para EN/ES, este arquivo traduz os textos
+ * conhecidos do dicionário abaixo (menu, páginas públicas, loja, botões,
+ * campos, status e mensagens comuns). Texto fora do dicionário fica em
+ * português — nunca quebra a tela. A preferência fica salva no aparelho
+ * (localStorage "lca_idioma") e pode vir por ?lang=en|es|pt.
+ *
+ * Para ampliar a cobertura: acrescente linhas [português, inglês, espanhol]
+ * em DICIONARIO. A chave é o texto exato em português (sem espaços nas
+ * pontas). O sufixo "(neste aparelho)" é tratado automaticamente.
+ */
+(function () {
+  'use strict';
+  if (window.__lcaI18n) return;
+  window.__lcaI18n = true;
+
+  var DICIONARIO = [
+    /* ===== seletor / geral ===== */
+    ['Idioma', 'Language', 'Idioma'],
+    ['Português', 'Portuguese', 'Portugués'],
+    ['Inglês', 'English', 'Inglés'],
+    ['Espanhol', 'Spanish', 'Español'],
+    ['(neste aparelho)', '(on this device)', '(en este dispositivo)'],
+    ['neste aparelho', 'on this device', 'en este dispositivo'],
+    ['Carregando...', 'Loading...', 'Cargando...'],
+    ['Carregando…', 'Loading…', 'Cargando…'],
+    ['Verificando...', 'Checking...', 'Verificando...'],
+    ['Erro ao carregar.', 'Error loading.', 'Error al cargar.'],
+    ['Erro.', 'Error.', 'Error.'],
+    ['Salvo!', 'Saved!', '¡Guardado!'],
+    ['Cancelado', 'Cancelled', 'Cancelado'],
+    ['Operação cancelada', 'Operation cancelled', 'Operación cancelada'],
+    ['Pedido não encontrado', 'Order not found', 'Pedido no encontrado'],
+    ['Sem conexão com o servidor.', 'No connection to the server.', 'Sin conexión con el servidor.'],
+    ['Não salvou — sem conexão com o servidor. Verifique a internet e tente de novo; o formulário continua aberto.',
+     'Not saved — no connection to the server. Check your internet and try again; the form stays open.',
+     'No se guardó — sin conexión con el servidor. Verifique internet e inténtelo de nuevo; el formulario sigue abierto.'],
+    ['Banco local indisponível — não foi gravado.', 'Local database unavailable — nothing was saved.', 'Base local no disponible — no se guardó nada.'],
+    ['Senha incorreta — nada foi gravado.', 'Incorrect password — nothing was saved.', 'Contraseña incorrecta — no se guardó nada.'],
+    ['Tesouraria fechada! Abra a tesouraria primeiro.', 'Treasury closed! Open the treasury first.', '¡Tesorería cerrada! Abra la tesorería primero.'],
+    ['Produção concluída. Estoque da matriz atualizado.', 'Production completed. Head office stock updated.', 'Producción completada. Stock de la matriz actualizado.'],
+    ['Pedido de produção enviado à matriz.', 'Production order sent to head office.', 'Pedido de producción enviado a la matriz.'],
+    ['Funcionário excluído.', 'Employee deleted.', 'Empleado eliminado.'],
+    ['Código do grupo copiado.', 'Group code copied.', 'Código del grupo copiado.'],
+    ['Não foi possível alterar a permissão.', 'Could not change the permission.', 'No se pudo cambiar el permiso.'],
+    ['Fechamento não confirmado', 'Closing not confirmed', 'Cierre no confirmado'],
+
+    /* ===== ações comuns ===== */
+    ['Salvar', 'Save', 'Guardar'],
+    ['Cancelar', 'Cancel', 'Cancelar'],
+    ['Excluir', 'Delete', 'Eliminar'],
+    ['Editar', 'Edit', 'Editar'],
+    ['Buscar', 'Search', 'Buscar'],
+    ['Novo', 'New', 'Nuevo'],
+    ['Nova', 'New', 'Nueva'],
+    ['Voltar', 'Back', 'Volver'],
+    ['Entrar', 'Sign in', 'Ingresar'],
+    ['Sair', 'Sign out', 'Salir'],
+    ['Fechar', 'Close', 'Cerrar'],
+    ['Confirmar', 'Confirm', 'Confirmar'],
+    ['Enviar', 'Send', 'Enviar'],
+    ['Adicionar', 'Add', 'Agregar'],
+    ['Remover', 'Remove', 'Quitar'],
+    ['Atualizar', 'Refresh', 'Actualizar'],
+    ['Imprimir', 'Print', 'Imprimir'],
+    ['Exportar', 'Export', 'Exportar'],
+    ['Importar', 'Import', 'Importar'],
+    ['Cadastrar', 'Register', 'Registrar'],
+    ['Registrar', 'Record', 'Registrar'],
+    ['Abrir', 'Open', 'Abrir'],
+    ['Ver', 'View', 'Ver'],
+    ['Sim', 'Yes', 'Sí'],
+    ['Não', 'No', 'No'],
+    ['Todas', 'All', 'Todas'],
+    ['Todos', 'All', 'Todos'],
+    ['Limpar', 'Clear', 'Limpiar'],
+    ['Continuar', 'Continue', 'Continuar'],
+    ['Consultar', 'Look up', 'Consultar'],
+    ['Estornar', 'Reverse', 'Revertir'],
+    ['Confirmar pagamento', 'Confirm payment', 'Confirmar pago'],
+    ['Finalizar venda', 'Complete sale', 'Finalizar venta'],
+    ['Abrir caixa', 'Open register', 'Abrir caja'],
+    ['Fechar caixa', 'Close register', 'Cerrar caja'],
+    ['Abrir comanda', 'Open tab', 'Abrir comanda'],
+    ['Cadastrar cliente', 'Register customer', 'Registrar cliente'],
+    ['Cadastrar fornecedor', 'Register supplier', 'Registrar proveedor'],
+    ['Cadastrar funcionário', 'Register employee', 'Registrar empleado'],
+    ['Cadastrar veículo', 'Register vehicle', 'Registrar vehículo'],
+    ['Cadastrar produto', 'Register product', 'Registrar producto'],
+
+    /* ===== campos / colunas / status ===== */
+    ['Nome', 'Name', 'Nombre'],
+    ['Nome *', 'Name *', 'Nombre *'],
+    ['Nome completo', 'Full name', 'Nombre completo'],
+    ['Descrição', 'Description', 'Descripción'],
+    ['Produto', 'Product', 'Producto'],
+    ['Produtos', 'Products', 'Productos'],
+    ['Cliente', 'Customer', 'Cliente'],
+    ['Clientes', 'Customers', 'Clientes'],
+    ['Fornecedor', 'Supplier', 'Proveedor'],
+    ['Fornecedores', 'Suppliers', 'Proveedores'],
+    ['Funcionário', 'Employee', 'Empleado'],
+    ['Funcionários', 'Employees', 'Empleados'],
+    ['Empresa', 'Company', 'Empresa'],
+    ['Quantidade', 'Quantity', 'Cantidad'],
+    ['Qtd', 'Qty', 'Cant.'],
+    ['Qtd.', 'Qty.', 'Cant.'],
+    ['Valor', 'Amount', 'Importe'],
+    ['Total', 'Total', 'Total'],
+    ['Subtotal', 'Subtotal', 'Subtotal'],
+    ['Preço', 'Price', 'Precio'],
+    ['Custo', 'Cost', 'Costo'],
+    ['Categoria', 'Category', 'Categoría'],
+    ['Unidade', 'Unit', 'Unidad'],
+    ['Un.', 'Unit', 'Un.'],
+    ['Data', 'Date', 'Fecha'],
+    ['Hora', 'Time', 'Hora'],
+    ['Status', 'Status', 'Estado'],
+    ['Situação', 'Status', 'Situación'],
+    ['Tipo', 'Type', 'Tipo'],
+    ['Conta', 'Account', 'Cuenta'],
+    ['Banco', 'Bank', 'Banco'],
+    ['Agência', 'Branch', 'Sucursal'],
+    ['Telefone', 'Phone', 'Teléfono'],
+    ['Telefone / WhatsApp', 'Phone / WhatsApp', 'Teléfono / WhatsApp'],
+    ['E-mail', 'Email', 'Correo electrónico'],
+    ['Endereço', 'Address', 'Dirección'],
+    ['Responsável', 'Responsible', 'Responsable'],
+    ['Observação', 'Note', 'Observación'],
+    ['Observações', 'Notes', 'Observaciones'],
+    ['Motivo', 'Reason', 'Motivo'],
+    ['Título', 'Title', 'Título'],
+    ['Código', 'Code', 'Código'],
+    ['Saldo', 'Balance', 'Saldo'],
+    ['Vencimento', 'Due date', 'Vencimiento'],
+    ['Pagamento', 'Payment', 'Pago'],
+    ['Competência', 'Period', 'Período'],
+    ['Matrícula', 'Employee ID', 'Legajo'],
+    ['Cargo', 'Role', 'Cargo'],
+    ['Salário', 'Salary', 'Salario'],
+    ['Região', 'Region', 'Región'],
+    ['Matriz', 'Head office', 'Casa matriz'],
+    ['Filial', 'Branch', 'Sucursal'],
+    ['Placa', 'License plate', 'Patente'],
+    ['Veículo', 'Vehicle', 'Vehículo'],
+    ['Lote', 'Batch', 'Lote'],
+    ['Validade', 'Expiry date', 'Vencimiento'],
+    ['Cor', 'Color', 'Color'],
+    ['Tamanho', 'Size', 'Talle'],
+    ['Estoque', 'Stock', 'Stock'],
+    ['Itens', 'Items', 'Ítems'],
+    ['Mesa', 'Table', 'Mesa'],
+    ['Entrega', 'Delivery', 'Entrega'],
+    ['Retirada', 'Pickup', 'Retiro'],
+    ['Encomenda', 'Pre-order', 'Encargo'],
+    ['Dinheiro', 'Cash', 'Efectivo'],
+    ['Cartão de débito', 'Debit card', 'Tarjeta de débito'],
+    ['Cartão de crédito', 'Credit card', 'Tarjeta de crédito'],
+    ['Consumidor final', 'Walk-in customer', 'Consumidor final'],
+    ['Pendente', 'Pending', 'Pendiente'],
+    ['Aberta', 'Open', 'Abierta'],
+    ['Aberto', 'Open', 'Abierto'],
+    ['Fechada', 'Closed', 'Cerrada'],
+    ['Fechado', 'Closed', 'Cerrado'],
+    ['Ativo', 'Active', 'Activo'],
+    ['Inativo', 'Inactive', 'Inactivo'],
+    ['Concluída', 'Completed', 'Completada'],
+    ['Concluído', 'Completed', 'Completado'],
+    ['Em andamento', 'In progress', 'En curso'],
+    ['A receber', 'Receivable', 'A cobrar'],
+    ['A pagar', 'Payable', 'A pagar'],
+    ['Entrada', 'Inflow', 'Entrada'],
+    ['Saída', 'Outflow', 'Salida'],
+    ['Conciliado', 'Reconciled', 'Conciliado'],
+    ['Modelo', 'Model', 'Modelo'],
+    ['Série', 'Series', 'Serie'],
+    ['Histórico', 'History', 'Historial'],
+    ['Destino', 'Destination', 'Destino'],
+    ['Área', 'Area', 'Área'],
+    ['Indicador', 'Indicator', 'Indicador'],
+    ['Meta', 'Target', 'Meta'],
+    ['Realizado', 'Actual', 'Realizado'],
+    ['Assunto', 'Subject', 'Asunto'],
+    ['Contato', 'Contact', 'Contacto'],
+    ['Início', 'Start', 'Inicio'],
+    ['Fim', 'End', 'Fin'],
+    ['Venda', 'Sale', 'Venta'],
+    ['Vendas', 'Sales', 'Ventas'],
+    ['Desconectado', 'Disconnected', 'Desconectado'],
+    ['Conectado', 'Connected', 'Conectado'],
+    ['Nenhuma comanda aberta', 'No open tabs', 'Ninguna comanda abierta'],
+    ['Carrinho vazio.', 'Cart is empty.', 'Carrito vacío.'],
+    ['Nenhum aniversário neste mês.', 'No birthdays this month.', 'Ningún cumpleaños este mes.'],
+    ['Buscar produto', 'Search product', 'Buscar producto'],
+    ['Buscar produto...', 'Search product...', 'Buscar producto...'],
+
+    /* ===== menu do painel (grupos) ===== */
+    ['Visão Geral', 'Overview', 'Visión general'],
+    ['Dashboard', 'Dashboard', 'Panel'],
+    ['Meu PDV', 'My POS', 'Mi POS'],
+    ['Caixa / PDV', 'Register / POS', 'Caja / POS'],
+    ['Loja Online', 'Online Store', 'Tienda en línea'],
+    ['Produção', 'Production', 'Producción'],
+    ['Estoque / Remessas', 'Stock / Shipments', 'Stock / Remesas'],
+    ['Financeiro', 'Finance', 'Finanzas'],
+    ['RH', 'HR', 'RR. HH.'],
+    ['Cadastros', 'Records', 'Registros'],
+    ['Loja e Equipe', 'Store & Team', 'Tienda y equipo'],
+    ['Logística', 'Logistics', 'Logística'],
+    ['Checklists', 'Checklists', 'Checklists'],
+    ['Gestão', 'Management', 'Gestión'],
+    ['Ferramentas', 'Tools', 'Herramientas'],
+    ['Meeting', 'Meeting', 'Reuniones'],
+    ['Inteligência Artificial', 'Artificial Intelligence', 'Inteligencia artificial'],
+
+    /* ===== menu do painel (itens) ===== */
+    ['Início', 'Home', 'Inicio'],
+    ['Meu Ponto', 'My Time Clock', 'Mi fichaje'],
+    ['PDV — Balcão', 'POS — Counter', 'POS — Mostrador'],
+    ['Caixas (ADM)', 'Registers (Admin)', 'Cajas (Admin)'],
+    ['Configuração do PDV', 'POS Settings', 'Configuración del POS'],
+    ['PDV Emergencial', 'Emergency POS', 'POS de emergencia'],
+    ['Comandas', 'Tabs', 'Comandas'],
+    ['Comandas — Mesas', 'Tabs — Tables', 'Comandas — Mesas'],
+    ['Pedidos / iFood', 'Orders / iFood', 'Pedidos / iFood'],
+    ['Pedidos & Encomendas', 'Orders & Pre-orders', 'Pedidos y encargos'],
+    ['Atendimento WhatsApp', 'WhatsApp Support', 'Atención WhatsApp'],
+    ['Eventos / Festas', 'Events / Parties', 'Eventos / Fiestas'],
+    ['Acessos & Clientes', 'Access & Customers', 'Accesos y clientes'],
+    ['Clientes Cadastrados', 'Registered Customers', 'Clientes registrados'],
+    ['Pedidos do Site', 'Website Orders', 'Pedidos del sitio'],
+    ['Acessos do site', 'Website access', 'Accesos del sitio'],
+    ['Fichas Técnicas', 'Recipe Cards', 'Fichas técnicas'],
+    ['Ordens de Serviço', 'Service Orders', 'Órdenes de servicio'],
+    ['Produção / Insumos', 'Production / Inputs', 'Producción / Insumos'],
+    ['Produção — Controle', 'Production — Control', 'Producción — Control'],
+    ['Estoque — WMS', 'Stock — WMS', 'Stock — WMS'],
+    ['Compras (Fornecedores)', 'Purchases (Suppliers)', 'Compras (Proveedores)'],
+    ['Devoluções', 'Returns', 'Devoluciones'],
+    ['Conciliação Bancária', 'Bank Reconciliation', 'Conciliación bancaria'],
+    ['Movimentações', 'Movements', 'Movimientos'],
+    ['Remessas p/ Filial', 'Shipments to Branch', 'Remesas a sucursal'],
+    ['Contas a Pagar/Receber', 'Payables/Receivables', 'Cuentas a pagar/cobrar'],
+    ['Financeiro & Fornecedores', 'Finance & Suppliers', 'Finanzas y proveedores'],
+    ['Tesouraria', 'Treasury', 'Tesorería'],
+    ['Tesouraria — Bancos', 'Treasury — Banks', 'Tesorería — Bancos'],
+    ['Notas Fiscais', 'Invoices', 'Facturas'],
+    ['Notas Fiscais — Emissão', 'Invoices — Issuing', 'Facturas — Emisión'],
+    ['Boletos / Bancos', 'Bank Slips / Banks', 'Boletos / Bancos'],
+    ['Integração iFood', 'iFood Integration', 'Integración iFood'],
+    ['Autorizações', 'Authorizations', 'Autorizaciones'],
+    ['Fluxo de Caixa Futuro', 'Future Cash Flow', 'Flujo de caja futuro'],
+    ['Ponto', 'Time Clock', 'Fichaje'],
+    ['Férias / 13º', 'Vacation / 13th Salary', 'Vacaciones / Aguinaldo'],
+    ['Holerites', 'Payslips', 'Recibos de sueldo'],
+    ['Rescisão Simulada', 'Termination Simulation', 'Simulación de despido'],
+    ['Documentos RH', 'HR Documents', 'Documentos RR. HH.'],
+    ['Cargos e Salários', 'Roles & Salaries', 'Cargos y salarios'],
+    ['RH — Folha de Pagamento', 'HR — Payroll', 'RR. HH. — Nómina'],
+    ['Clientes + Fidelidade', 'Customers + Loyalty', 'Clientes + Fidelidad'],
+    ['Clientes — CRM', 'Customers — CRM', 'Clientes — CRM'],
+    ['CRM / Contatos', 'CRM / Contacts', 'CRM / Contactos'],
+    ['Unidades (Matriz/Filial)', 'Units (Head Office/Branch)', 'Unidades (Matriz/Sucursal)'],
+    ['Patrimônio', 'Assets', 'Patrimonio'],
+    ['Imóveis / Aluguel', 'Properties / Rent', 'Inmuebles / Alquiler'],
+    ['Equipe', 'Team', 'Equipo'],
+    ['Editar Site da Loja', 'Edit Store Website', 'Editar sitio de la tienda'],
+    ['Almoxarifado', 'Warehouse', 'Depósito'],
+    ['Endomarketing', 'Internal Marketing', 'Endomarketing'],
+    ['Cursos / Treinamentos', 'Courses / Training', 'Cursos / Capacitaciones'],
+    ['Entregas / Frota', 'Deliveries / Fleet', 'Entregas / Flota'],
+    ['Frota — Veículos', 'Fleet — Vehicles', 'Flota — Vehículos'],
+    ['Transporte', 'Transport', 'Transporte'],
+    ['Executar Checklist (com senha)', 'Run Checklist (with password)', 'Ejecutar checklist (con contraseña)'],
+    ['Chamados / Help Desk', 'Tickets / Help Desk', 'Tickets / Help Desk'],
+    ['Protocolo de Entregas', 'Delivery Protocol', 'Protocolo de entregas'],
+    ['Contabilidade SAP', 'SAP Accounting', 'Contabilidad SAP'],
+    ['Jurídico', 'Legal', 'Legal'],
+    ['Planejamento & Consultoria', 'Planning & Consulting', 'Planificación y consultoría'],
+    ['Permissões de Acesso', 'Access Permissions', 'Permisos de acceso'],
+    ['Configurações', 'Settings', 'Configuración'],
+    ['Grupo de empresas', 'Company Group', 'Grupo de empresas'],
+    ['Metas / Objetivos', 'Targets / Goals', 'Metas / Objetivos'],
+    ['Controle Matriz', 'Head Office Control', 'Control matriz'],
+    ['Controle Matriz — Indicadores', 'Head Office Control — Indicators', 'Control matriz — Indicadores'],
+    ['Segurança / Pânico', 'Security / Panic', 'Seguridad / Pánico'],
+    ['Log de auditoria', 'Audit log', 'Registro de auditoría'],
+    ['Calculadora', 'Calculator', 'Calculadora'],
+    ['Agenda', 'Calendar', 'Agenda'],
+    ['Post-it eletrônico', 'Electronic sticky notes', 'Notas electrónicas'],
+    ['Config. do Bot', 'Bot Settings', 'Config. del bot'],
+    ['Gerente', 'Manager', 'Gerente'],
+    ['Ambiente', 'Environment', 'Ambiente'],
+    ['IA de Vendas', 'Sales AI', 'IA de ventas'],
+    ['Bot no celular', 'Bot on phone', 'Bot en el celular'],
+    ['Acesso remoto', 'Remote access', 'Acceso remoto'],
+    ['LcA-ERP - Gestão Completa', 'LcA-ERP - Complete Management', 'LcA-ERP - Gestión completa'],
+
+    /* ===== login / conta / senha ===== */
+    ['Login - LcA-ERP', 'Login - LcA-ERP', 'Ingreso - LcA-ERP'],
+    ['Acesso da equipe', 'Team access', 'Acceso del equipo'],
+    ['Senha', 'Password', 'Contraseña'],
+    ['Informe sua matrícula', 'Enter your employee ID', 'Ingrese su legajo'],
+    ['Sua senha', 'Your password', 'Su contraseña'],
+    ['Use as credenciais fornecidas pela administração. A diretoria de grupo de empresas entra aqui também, com o login próprio dela.',
+     'Use the credentials provided by management. Company group directors also sign in here with their own login.',
+     'Use las credenciales entregadas por la administración. La dirección del grupo de empresas también ingresa aquí, con su propio usuario.'],
+    ['Criar conta grátis por 30 dias', 'Create a free 30-day account', 'Crear cuenta gratis por 30 días'],
+    ['Bloqueei minha senha / esqueci a senha', 'I locked / forgot my password', 'Bloqueé / olvidé mi contraseña'],
+    ['← Voltar para a loja', '← Back to the store', '← Volver a la tienda'],
+    ['Conheça o', 'Discover', 'Conozca'],
+    ['— sistema de gestão para comércio', '— management system for retail', '— sistema de gestión para comercios'],
+    ['Conheça também o', 'Also discover', 'Conozca también'],
+    ['— Grupo LcAdvisory', '— LcAdvisory Group', '— Grupo LcAdvisory'],
+    ['Limpar sessão e tentar novamente', 'Clear session and try again', 'Limpiar sesión e intentarlo de nuevo'],
+    ['Criar conta grátis - LcA-ERP', 'Create free account - LcA-ERP', 'Crear cuenta gratis - LcA-ERP'],
+    ['Crie a conta da sua empresa —', 'Create your company account —', 'Cree la cuenta de su empresa —'],
+    ['30 dias grátis', '30 days free', '30 días gratis'],
+    [', sem cartão.', ', no card required.', ', sin tarjeta.'],
+    ['Nome da empresa', 'Company name', 'Nombre de la empresa'],
+    ['CNPJ (opcional)', 'Tax ID (optional)', 'CUIT/RUT (opcional)'],
+    ['Seu nome (administrador)', 'Your name (administrator)', 'Su nombre (administrador)'],
+    ['Matrícula de acesso do administrador', 'Administrator login ID', 'Legajo de acceso del administrador'],
+    ['Senha (mínimo 8 caracteres)', 'Password (minimum 8 characters)', 'Contraseña (mínimo 8 caracteres)'],
+    ['Confirmar senha', 'Confirm password', 'Confirmar contraseña'],
+    ['Sua empresa nasce com unidade matriz, cargos padrão e você como administrador. Depois do período grátis, você escolhe o plano.',
+     'Your company starts with a head-office unit, standard roles and you as administrator. After the free period, you choose a plan.',
+     'Su empresa nace con unidad matriz, cargos estándar y usted como administrador. Después del período gratis, elige el plan.'],
+    ['Já tenho conta — entrar', 'I already have an account — sign in', 'Ya tengo cuenta — ingresar'],
+    ['Ex.: Padaria do Bairro', 'E.g.: Neighborhood Bakery', 'Ej.: Panadería del Barrio'],
+    ['Somente números', 'Numbers only', 'Solo números'],
+    ['Nome do responsável', 'Owner name', 'Nombre del responsable'],
+    ['Crie uma senha', 'Create a password', 'Cree una contraseña'],
+    ['Repita a senha', 'Repeat the password', 'Repita la contraseña'],
+    ['Solicitar nova senha - LcA-ERP', 'Request new password - LcA-ERP', 'Solicitar nueva contraseña - LcA-ERP'],
+    ['Senha bloqueada', 'Password locked', 'Contraseña bloqueada'],
+    ['Sua senha so e reinicializada por solicitacao ao administrador. Envie o pedido abaixo e aguarde a liberacao.',
+     'Your password is only reset by request to the administrator. Send the request below and wait for approval.',
+     'Su contraseña solo se restablece por solicitud al administrador. Envíe el pedido abajo y espere la liberación.'],
+    ['Matricula', 'Employee ID', 'Legajo'],
+    ['Codigo da empresa (opcional)', 'Company code (optional)', 'Código de la empresa (opcional)'],
+    ['O que aconteceu (opcional)', 'What happened (optional)', 'Qué pasó (opcional)'],
+    ['Enviar solicitacao ao administrador', 'Send request to administrator', 'Enviar solicitud al administrador'],
+    ['Voltar ao login', 'Back to login', 'Volver al ingreso'],
+    ['Sua matricula', 'Your employee ID', 'Su legajo'],
+    ['So se o administrador tiver informado', 'Only if the administrator told you', 'Solo si el administrador lo informó'],
+    ['Ex: bloqueei a senha apos varias tentativas', 'E.g.: I locked my password after several attempts', 'Ej.: bloqueé la contraseña tras varios intentos'],
+    ['Definir senha - LcA-ERP', 'Set password - LcA-ERP', 'Definir contraseña - LcA-ERP'],
+    ['Defina sua senha', 'Set your password', 'Defina su contraseña'],
+    ['Primeiro acesso: troque a senha temporaria por uma sua. Depois disso ela so muda por solicitacao ao administrador.',
+     'First access: replace the temporary password with your own. After that it only changes by request to the administrator.',
+     'Primer acceso: cambie la contraseña temporaria por una propia. Después solo cambia por solicitud al administrador.'],
+    ['Senha atual (temporaria)', 'Current password (temporary)', 'Contraseña actual (temporaria)'],
+    ['Nova senha', 'New password', 'Nueva contraseña'],
+    ['Repita a nova senha', 'Repeat the new password', 'Repita la nueva contraseña'],
+    ['Salvar nova senha', 'Save new password', 'Guardar nueva contraseña'],
+    ['Sair e entrar depois', 'Sign out and come back later', 'Salir e ingresar después'],
+    ['Senha que voce usou para entrar', 'Password you used to sign in', 'Contraseña que usó para ingresar'],
+    ['Minimo 8 caracteres, com letras e numeros', 'Minimum 8 characters, with letters and numbers', 'Mínimo 8 caracteres, con letras y números'],
+
+    /* ===== página pública do ERP (/erp) ===== */
+    ['LcA-ERP — Sistema de gestão para comércio | 30 dias grátis',
+     'LcA-ERP — Management system for retail | 30 days free',
+     'LcA-ERP — Sistema de gestión para comercios | 30 días gratis'],
+    ['Grupo LcAdvisory', 'LcAdvisory Group', 'Grupo LcAdvisory'],
+    ['Criar conta grátis', 'Create free account', 'Crear cuenta gratis'],
+    ['30 dias grátis · sem cartão de crédito', '30 days free · no credit card', '30 días gratis · sin tarjeta de crédito'],
+    ['O sistema de gestão para o seu comércio,', 'The management system for your business,', 'El sistema de gestión para su comercio,'],
+    ['com ou sem filiais', 'with or without branches', 'con o sin sucursales'],
+    ['O LcA-ERP junta caixa, estoque, financeiro, pedidos e equipe num sistema só — feito para a rotina real de quem vende, produz e entrega todos os dias.',
+     'LcA-ERP brings register, stock, finance, orders and team into one system — built for the real routine of those who sell, produce and deliver every day.',
+     'LcA-ERP reúne caja, stock, finanzas, pedidos y equipo en un solo sistema — hecho para la rutina real de quien vende, produce y entrega todos los días.'],
+    ['Sua empresa nasce pronta: unidade matriz, cargos padrão e você como administrador.',
+     'Your company starts ready: head-office unit, standard roles and you as administrator.',
+     'Su empresa nace lista: unidad matriz, cargos estándar y usted como administrador.'],
+    ['Tudo que a sua operação precisa, num lugar só', 'Everything your operation needs, in one place', 'Todo lo que su operación necesita, en un solo lugar'],
+    ['Do balcão ao financeiro: cada venda, cada item do estoque e cada conta sob controle, sem planilha paralela.',
+     'From the counter to finance: every sale, every stock item and every account under control, no side spreadsheets.',
+     'Del mostrador a las finanzas: cada venta, cada ítem de stock y cada cuenta bajo control, sin planillas paralelas.'],
+    ['PDV e caixa', 'POS and register', 'POS y caja'],
+    ['Venda no balcão e por comanda, abertura e fechamento de caixa, formas de pagamento e cupom.',
+     'Counter and tab sales, register opening and closing, payment methods and receipts.',
+     'Venta en mostrador y por comanda, apertura y cierre de caja, formas de pago y ticket.'],
+    ['Saldo por unidade ou consolidado, ajustes, compras e transferência entre filiais.',
+     'Balance per unit or consolidated, adjustments, purchases and transfers between branches.',
+     'Saldo por unidad o consolidado, ajustes, compras y transferencias entre sucursales.'],
+    ['Financeiro e contas', 'Finance and accounts', 'Finanzas y cuentas'],
+    ['Contas a pagar e receber, fluxo de caixa, boletos, tesouraria e conciliação bancária.',
+     'Payables and receivables, cash flow, bank slips, treasury and bank reconciliation.',
+     'Cuentas a pagar y cobrar, flujo de caja, boletos, tesorería y conciliación bancaria.'],
+    ['Comandas e mesas', 'Tabs and tables', 'Comandas y mesas'],
+    ['Comandas por mesa com QR, total por mesa e envio direto para o caixa na hora de fechar.',
+     'Table tabs with QR, total per table and direct sending to the register at closing.',
+     'Comandas por mesa con QR, total por mesa y envío directo a caja al cerrar.'],
+    ['Pedidos e encomendas', 'Orders and pre-orders', 'Pedidos y encargos'],
+    ['Pedidos da loja e encomendas com data, acompanhamento e encaminhamento para o PDV.',
+     'Store orders and dated pre-orders, tracking and forwarding to the POS.',
+     'Pedidos de la tienda y encargos con fecha, seguimiento y envío al POS.'],
+    ['Ordens de produção e fichas técnicas (receitas) com baixa de insumos do estoque.',
+     'Production orders and recipe cards with input stock deduction.',
+     'Órdenes de producción y fichas técnicas (recetas) con baja de insumos del stock.'],
+    ['Emissão de NF a partir do pedido, com DANFE e XML organizados por venda.',
+     'Invoice issuing from the order, with DANFE and XML organized per sale.',
+     'Emisión de factura desde el pedido, con DANFE y XML organizados por venta.'],
+    ['CRM e fidelidade', 'CRM and loyalty', 'CRM y fidelidad'],
+    ['Histórico do cliente, pontos de fidelidade, contatos e retornos programados.',
+     'Customer history, loyalty points, contacts and scheduled follow-ups.',
+     'Historial del cliente, puntos de fidelidad, contactos y seguimientos programados.'],
+    ['Frota e entregas', 'Fleet and deliveries', 'Flota y entregas'],
+    ['Veículos, entregadores, entregas em andamento e controle de manutenção da frota.',
+     'Vehicles, couriers, deliveries in progress and fleet maintenance control.',
+     'Vehículos, repartidores, entregas en curso y control de mantenimiento de la flota.'],
+    ['Ponto eletrônico', 'Electronic time clock', 'Fichaje electrónico'],
+    ['Entrada, intervalo, retorno e saída da equipe, com QR e registro manual do gestor.',
+     'Team clock-in, break, return and clock-out, with QR and manager manual entry.',
+     'Entrada, pausa, regreso y salida del equipo, con QR y registro manual del gerente.'],
+    ['Matriz e filiais', 'Head office and branches', 'Matriz y sucursales'],
+    ['Cada funcionário vê só as unidades liberadas para ele; a matriz enxerga o consolidado.',
+     'Each employee sees only the units released to them; head office sees the consolidated view.',
+     'Cada empleado ve solo las unidades liberadas para él; la matriz ve el consolidado.'],
+    ['Meeting interno', 'Internal meeting', 'Reuniones internas'],
+    ['Reuniões, recados e presença da equipe dentro do próprio sistema, sem sair dele.',
+     'Team meetings, messages and presence inside the system itself.',
+     'Reuniones, mensajes y presencia del equipo dentro del propio sistema.'],
+    ['Feito para o seu segmento', 'Built for your segment', 'Hecho para su rubro'],
+    ['Você escolhe o segmento da empresa e o sistema mostra os módulos essenciais dele — sem tela sobrando, sem função faltando.',
+     'You choose the company segment and the system shows its essential modules — no extra screens, no missing features.',
+     'Usted elige el rubro de la empresa y el sistema muestra sus módulos esenciales — sin pantallas de más, sin funciones faltantes.'],
+    ['Açougue e Casa de Carnes', 'Butcher Shop', 'Carnicería'],
+    ['Mercearia e Mercado', 'Grocery and Market', 'Almacén y Mercado'],
+    ['Padaria e Confeitaria', 'Bakery and Pastry', 'Panadería y Confitería'],
+    ['Restaurante e Lanchonete', 'Restaurant and Diner', 'Restaurante y Bar'],
+    ['Vestuário e Calçados', 'Clothing and Footwear', 'Indumentaria y Calzado'],
+    ['Autopeças e Mecânica', 'Auto Parts and Mechanic', 'Autopartes y Mecánica'],
+    ['Farmácia e Drogaria', 'Pharmacy and Drugstore', 'Farmacia y Droguería'],
+    ['Papelaria e Livraria', 'Stationery and Bookstore', 'Papelería y Librería'],
+    ['Eletrônicos e Informática', 'Electronics and IT', 'Electrónica e Informática'],
+    ['Móveis e Decoração', 'Furniture and Decor', 'Muebles y Decoración'],
+    ['Comércio em Geral', 'General Retail', 'Comercio en general'],
+    ['Alimentação', 'Food', 'Alimentación'],
+    ['Comandas, fichas técnicas, ordens de produção e encomendas para açougue, mercearia, padaria e restaurante.',
+     'Tabs, recipe cards, production orders and pre-orders for butcher shops, groceries, bakeries and restaurants.',
+     'Comandas, fichas técnicas, órdenes de producción y encargos para carnicería, almacén, panadería y restaurante.'],
+    ['Vestuário', 'Clothing', 'Indumentaria'],
+    ['Grade de tamanhos e cores com estoque próprio por variação.',
+     'Size and color grid with its own stock per variation.',
+     'Grilla de talles y colores con stock propio por variación.'],
+    ['Farmácia', 'Pharmacy', 'Farmacia'],
+    ['Controle de lote e validade com baixa FEFO e alerta do que vence em 30 dias.',
+     'Batch and expiry control with FEFO deduction and alerts for items expiring in 30 days.',
+     'Control de lote y vencimiento con baja FEFO y alerta de lo que vence en 30 días.'],
+    ['Eletrônicos', 'Electronics', 'Electrónica'],
+    ['Garantia por venda com número de série e prazo acompanhado no sistema.',
+     'Warranty per sale with serial number and term tracked in the system.',
+     'Garantía por venta con número de serie y plazo seguido en el sistema.'],
+    ['Autopeças e móveis', 'Auto parts and furniture', 'Autopartes y muebles'],
+    ['Ordens de serviço, estoque organizado e transporte/entregas acompanhados.',
+     'Service orders, organized stock and tracked transport/deliveries.',
+     'Órdenes de servicio, stock organizado y transporte/entregas seguidos.'],
+    ['Comércio em geral', 'General retail', 'Comercio en general'],
+    ['Base completa de vendas, estoque e financeiro, pronta para crescer com filiais.',
+     'Complete sales, stock and finance base, ready to grow with branches.',
+     'Base completa de ventas, stock y finanzas, lista para crecer con sucursales.'],
+    ['Comece em minutos', 'Start in minutes', 'Empiece en minutos'],
+    ['Sem instalação, sem cartão e sem compromisso: você testa com a sua operação de verdade.',
+     'No installation, no card and no commitment: test it with your real operation.',
+     'Sin instalación, sin tarjeta y sin compromiso: pruébelo con su operación real.'],
+    ['Crie a conta', 'Create the account', 'Cree la cuenta'],
+    ['Sua empresa nasce com unidade matriz, cargos padrão e você como administrador.',
+     'Your company starts with a head-office unit, standard roles and you as administrator.',
+     'Su empresa nace con unidad matriz, cargos estándar y usted como administrador.'],
+    ['Escolha o segmento', 'Choose the segment', 'Elija el rubro'],
+    ['Publique o segmento da empresa e veja só os módulos essenciais para o seu ramo.',
+     'Publish the company segment and see only the essential modules for your trade.',
+     'Publique el rubro de la empresa y vea solo los módulos esenciales para su actividad.'],
+    ['Use 30 dias grátis', 'Use 30 days free', 'Use 30 días gratis'],
+    ['Venda, controle o estoque e feche o caixa. Depois do período grátis, você escolhe o plano.',
+     'Sell, control stock and close the register. After the free period, you choose a plan.',
+     'Venda, controle el stock y cierre la caja. Después del período gratis, elige el plan.'],
+    ['Teste o LcA-ERP por 30 dias, grátis', 'Try LcA-ERP for 30 days, free', 'Pruebe LcA-ERP por 30 días, gratis'],
+    ['Sem cartão de crédito e sem fidelidade. Se fizer sentido para a sua empresa, você continua; se não fizer, seus dados continuam seus.',
+     'No credit card and no lock-in. If it makes sense for your company, you continue; if not, your data remains yours.',
+     'Sin tarjeta de crédito y sin permanencia. Si tiene sentido para su empresa, continúa; si no, sus datos siguen siendo suyos.'],
+    ['Fale com a gente', 'Talk to us', 'Hable con nosotros'],
+    ['Dúvida sobre o sistema, o seu segmento ou a implantação? Chama no WhatsApp que a gente responde.',
+     'Questions about the system, your segment or setup? Message us on WhatsApp and we will reply.',
+     '¿Dudas sobre el sistema, su rubro o la implementación? Escríbanos por WhatsApp y respondemos.'],
+    ['Atendimento rápido para conhecer o LcA-ERP e tirar dúvidas.',
+     'Quick support to learn about LcA-ERP and ask questions.',
+     'Atención rápida para conocer LcA-ERP y resolver dudas.'],
+    ['Consultoria e diagnóstico completo da sua empresa, também do Grupo LcAdvisory.',
+     'Consulting and complete diagnosis of your company, also from the LcAdvisory Group.',
+     'Consultoría y diagnóstico completo de su empresa, también del Grupo LcAdvisory.'],
+    ['Conheça o EDRAS 360°', 'Discover EDRAS 360°', 'Conozca EDRAS 360°'],
+    ['Sistema de gestão para comércio com ou sem filiais.',
+     'Management system for retail with or without branches.',
+     'Sistema de gestión para comercios con o sin sucursales.'],
+    ['Veja a loja de um cliente', 'See a customer store', 'Vea la tienda de un cliente'],
+    ['LcAdvisory — LcA-ERP. Todos os direitos reservados.',
+     'LcAdvisory — LcA-ERP. All rights reserved.',
+     'LcAdvisory — LcA-ERP. Todos los derechos reservados.'],
+
+    /* ===== loja pública ===== */
+    ['Consultar pedido', 'Track order', 'Consultar pedido'],
+    ['Minha conta', 'My account', 'Mi cuenta'],
+    ['Carrinho', 'Cart', 'Carrito'],
+    ['Feito com carinho', 'Made with care', 'Hecho con cariño'],
+    ['Seu sabor favorito, no conforto da sua casa', 'Your favorite flavor, in the comfort of your home', 'Su sabor favorito, en la comodidad de su casa'],
+    ['Faça seu pedido online e receba com praticidade.', 'Order online and receive it with ease.', 'Haga su pedido en línea y recíbalo con practicidad.'],
+    ['Ver produtos', 'See products', 'Ver productos'],
+    ['Cardápio online', 'Online menu', 'Menú en línea'],
+    ['Escolha seus favoritos', 'Choose your favorites', 'Elija sus favoritos'],
+    ['Carregando produtos do banco…', 'Loading products…', 'Cargando productos…'],
+    ['Acompanhe seu pedido', 'Track your order', 'Siga su pedido'],
+    ['Digite o número do pedido e o telefone usado na compra.',
+     'Enter the order number and the phone used for the purchase.',
+     'Ingrese el número de pedido y el teléfono usado en la compra.'],
+    ['Nº do pedido', 'Order no.', 'N.º de pedido'],
+    ['1. Escolha', '1. Choose', '1. Elija'],
+    ['Adicione ao carrinho.', 'Add to cart.', 'Agregue al carrito.'],
+    ['2. Combine', '2. Arrange', '2. Coordine'],
+    ['Entrega, retirada ou encomenda.', 'Delivery, pickup or pre-order.', 'Entrega, retiro o encargo.'],
+    ['3. Tire dúvidas', '3. Ask questions', '3. Resuelva dudas'],
+    ['Converse com nosso assistente.', 'Chat with our assistant.', 'Hable con nuestro asistente.'],
+    ['💬 Precisa de ajuda?', '💬 Need help?', '💬 ¿Necesita ayuda?'],
+    ['Assistente', 'Assistant', 'Asistente'],
+    ['Seu carrinho', 'Your cart', 'Su carrito'],
+    ['Taxa entrega', 'Delivery fee', 'Costo de entrega'],
+    ['Endereço (se entrega)', 'Address (if delivery)', 'Dirección (si es entrega)'],
+    ['Data encomenda', 'Pre-order date', 'Fecha del encargo'],
+    ['Cupom', 'Coupon', 'Cupón'],
+    ['Obs', 'Notes', 'Obs.'],
+    ['Enviar pedido', 'Send order', 'Enviar pedido'],
+    ['Já sou cadastrado - Entrar', 'I already have an account - Sign in', 'Ya tengo cuenta - Ingresar'],
+    ['Novo cadastro', 'New account', 'Nuevo registro'],
+    ['Login da empresa', 'Company login', 'Ingreso de la empresa'],
+    ['Telefone ou E-mail', 'Phone or Email', 'Teléfono o correo'],
+    ['Nome completo *', 'Full name *', 'Nombre completo *'],
+    ['Telefone *', 'Phone *', 'Teléfono *'],
+    ['E-mail *', 'Email *', 'Correo *'],
+    ['Senha *', 'Password *', 'Contraseña *'],
+    ['Confirmar senha *', 'Confirm password *', 'Confirmar contraseña *'],
+    ['Criar conta e entrar', 'Create account and sign in', 'Crear cuenta e ingresar'],
+    ['✅ Logado como', '✅ Signed in as', '✅ Sesión iniciada como'],
+    ['Sair da conta', 'Sign out', 'Cerrar sesión'],
+    ['Ir pro carrinho', 'Go to cart', 'Ir al carrito'],
+    ['Digite sua dúvida...', 'Type your question...', 'Escriba su duda...'],
+    ['Seu nome', 'Your name', 'Su nombre'],
+    ['Conte como foi: gostou, não gostou, o que pode melhorar...',
+     'Tell us how it was: liked it, did not, what could improve...',
+     'Cuente cómo fue: le gustó, no le gustó, qué puede mejorar...']
+  ];
+
+  var MAPAS = { en: {}, es: {} };
+  DICIONARIO.forEach(function (linha) {
+    MAPAS.en[linha[0]] = linha[1];
+    MAPAS.es[linha[0]] = linha[2];
+  });
+
+  var LOCALES = { pt: 'pt-BR', en: 'en-US', es: 'es-ES' };
+  var idioma = 'pt';
+  try {
+    var q = new URLSearchParams(location.search).get('lang');
+    var salvo = localStorage.getItem('lca_idioma');
+    if (q && LOCALES[q]) idioma = q;
+    else if (salvo && LOCALES[salvo]) idioma = salvo;
+  } catch (e) { /* sem storage: fica PT */ }
+
+  function traduzirTexto(texto, lang) {
+    if (lang === 'pt') return texto;
+    var mapa = MAPAS[lang];
+    if (!mapa) return texto;
+    if (Object.prototype.hasOwnProperty.call(mapa, texto)) return mapa[texto];
+    var sufixo = ' (neste aparelho)';
+    if (texto.length > sufixo.length && texto.slice(-sufixo.length) === sufixo) {
+      var base = texto.slice(0, -sufixo.length);
+      if (Object.prototype.hasOwnProperty.call(mapa, base)) {
+        return mapa[base] + ' ' + mapa['(neste aparelho)'];
+      }
+    }
+    return texto;
+  }
+
+  var observador = null;
+  var aplicando = false;
+
+  function aplicarNo(no) {
+    if (!no || no.nodeType !== 1) return;
+    var walker = document.createTreeWalker(no, NodeFilter.SHOW_TEXT, {
+      acceptNode: function (n) {
+        var pai = n.parentNode;
+        if (!pai) return NodeFilter.FILTER_REJECT;
+        var tag = (pai.tagName || '').toUpperCase();
+        if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'TEXTAREA' || tag === 'CODE') return NodeFilter.FILTER_REJECT;
+        if (pai.closest && pai.closest('#lca-idioma-seletor')) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      }
+    });
+    var n;
+    while ((n = walker.nextNode())) {
+      if (n.__lcaPt === undefined) n.__lcaPt = n.nodeValue;
+      var original = n.__lcaPt;
+      var aparado = original.trim();
+      if (!aparado) continue;
+      var traduzido = traduzirTexto(aparado, idioma);
+      var novo = original.replace(aparado, traduzido);
+      if (n.nodeValue !== novo) n.nodeValue = novo;
+    }
+    var attrs = ['placeholder', 'title', 'aria-label'];
+    var elementos = no.querySelectorAll ? no.querySelectorAll('[placeholder],[title],[aria-label]') : [];
+    elementos.forEach(function (el) {
+      if (el.closest && el.closest('#lca-idioma-seletor')) return;
+      attrs.forEach(function (a) {
+        if (!el.hasAttribute(a)) return;
+        var chave = '__lcaPt_' + a;
+        if (el[chave] === undefined) el[chave] = el.getAttribute(a);
+        var novo = traduzirTexto(el[chave].trim(), idioma);
+        if (el.getAttribute(a) !== novo) el.setAttribute(a, novo);
+      });
+    });
+  }
+
+  function aplicar() {
+    if (aplicando || !document.body) return;
+    aplicando = true;
+    if (observador) observador.disconnect();
+    try {
+      document.documentElement.lang = LOCALES[idioma];
+      if (document.title) {
+        if (document.__lcaTituloPt === undefined) document.__lcaTituloPt = document.title;
+        document.title = traduzirTexto(document.__lcaTituloPt.trim(), idioma);
+      }
+      aplicarNo(document.body);
+      marcarSeletor();
+    } finally {
+      aplicando = false;
+      observar();
+    }
+  }
+
+  var timer = null;
+  function observar() {
+    if (!document.body || typeof MutationObserver === 'undefined') return;
+    if (!observador) {
+      observador = new MutationObserver(function () {
+        if (idioma === 'pt' || aplicando) return;
+        clearTimeout(timer);
+        timer = setTimeout(aplicar, 120);
+      });
+    }
+    observador.observe(document.body, { childList: true, subtree: true, characterData: true });
+  }
+
+  function marcarSeletor() {
+    var sel = document.getElementById('lca-idioma-seletor');
+    if (!sel) return;
+    sel.querySelectorAll('button').forEach(function (b) {
+      var ativo = b.getAttribute('data-lang') === idioma;
+      b.style.background = ativo ? '#092d73' : 'transparent';
+      b.style.color = ativo ? '#fff' : '#092d73';
+      b.setAttribute('aria-pressed', ativo ? 'true' : 'false');
+    });
+  }
+
+  function criarSeletor() {
+    if (!document.body || document.getElementById('lca-idioma-seletor')) return;
+    var caixa = document.createElement('div');
+    caixa.id = 'lca-idioma-seletor';
+    caixa.setAttribute('role', 'group');
+    caixa.setAttribute('aria-label', 'Idioma / Language / Idioma');
+    caixa.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:9999;display:flex;gap:2px;' +
+      'background:rgba(255,255,255,.95);border:1px solid #d8d2c2;border-radius:999px;padding:3px;' +
+      'box-shadow:0 2px 10px rgba(0,0,0,.18);font:600 12px system-ui,sans-serif';
+    [['pt', 'PT'], ['en', 'EN'], ['es', 'ES']].forEach(function (par) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = par[1];
+      b.setAttribute('data-lang', par[0]);
+      b.title = { pt: 'Português', en: 'English', es: 'Español' }[par[0]];
+      b.style.cssText = 'border:0;border-radius:999px;padding:5px 10px;cursor:pointer;background:transparent;color:#092d73;font:inherit';
+      b.addEventListener('click', function () { definir(par[0]); });
+      caixa.appendChild(b);
+    });
+    document.body.appendChild(caixa);
+    marcarSeletor();
+  }
+
+  function definir(lang) {
+    if (!LOCALES[lang]) return;
+    idioma = lang;
+    try { localStorage.setItem('lca_idioma', lang); } catch (e) {}
+    aplicar();
+  }
+
+  /* Formatação por idioma (valores gravados não mudam; moeda continua BRL,
+     só o formato muda: pt R$ 1.234,56 · en R$1,234.56 · es 1234,56 R$). */
+  function moeda(valor) {
+    try {
+      return new Intl.NumberFormat(LOCALES[idioma], { style: 'currency', currency: 'BRL' }).format(Number(valor) || 0);
+    } catch (e) { return 'R$ ' + (Number(valor) || 0).toFixed(2); }
+  }
+  function data(valor) {
+    var d = valor instanceof Date ? valor : new Date(valor);
+    if (isNaN(d)) return String(valor == null ? '' : valor);
+    try { return new Intl.DateTimeFormat(LOCALES[idioma]).format(d); }
+    catch (e) { return d.toISOString().slice(0, 10); }
+  }
+
+  window.LCA_I18N = {
+    get idioma() { return idioma; },
+    definir: definir,
+    t: function (texto) { return traduzirTexto(String(texto).trim(), idioma); },
+    moeda: moeda,
+    data: data,
+    aplicar: aplicar
+  };
+
+  function iniciar() { criarSeletor(); aplicar(); }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar);
+  else iniciar();
+})();
