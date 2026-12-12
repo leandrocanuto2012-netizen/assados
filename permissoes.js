@@ -312,7 +312,12 @@ const POLITICA = {
   'gestao': { ler: null, escrever: null },
   // Grupos de empresas: o handler decide (ADM da empresa forma/entra/sai;
   // diretoria vê o consolidado). Funcionário comum recebe 403 no handler.
-  'grupo': { ler: null, escrever: null }
+  'grupo': { ler: null, escrever: null },
+  // Meeting/presença: ferramenta comum de todos; o escopo (empresa,
+  // diretoria do grupo, CEO vendo todos) é imposto no handler.
+  'meetings': { ler: null, escrever: null },
+  'meeting': { ler: null, escrever: null },
+  'presenca': { ler: null, escrever: null }
 };
 
 // Exceções explícitas (subcaminho completo) que exigem administrador total.
@@ -378,15 +383,21 @@ function moduloDaRota(metodo, caminho) {
 // ---------------------------------------------------------------------------
 // Diretoria de grupo (sql/25): sessão acima das empresas, SOMENTE leitura
 // consolidada. O diretor não é funcionário de empresa nenhuma e não opera
-// dentro delas: fora das rotas do grupo (e sessão/logout/troca da própria
-// senha), qualquer API responde 403 — inclusive as públicas quando o token
-// da diretoria é apresentado.
+// dentro delas: fora das rotas do grupo, do meeting do grupo (escopo por
+// papel imposto no handler: CEO vê todos, restante da diretoria só a
+// diretoria) e sessão/logout/troca da própria senha, qualquer API
+// responde 403 — inclusive as públicas quando o token da diretoria é
+// apresentado.
 // ---------------------------------------------------------------------------
 function ehDiretoriaGrupo(usuario) {
   return !!usuario && (usuario.tipo_usuario === 'diretoria' || usuario.tipo_sessao === 'diretoria');
 }
 function rotaPermitidaDiretoria(caminho) {
   return /^\/api\/grupo(\/|$)/.test(caminho)
+    || caminho === '/api/meetings'
+    || /^\/api\/meetings\/[^/]+\/mensagens$/.test(caminho)
+    || caminho === '/api/meeting/dms'
+    || caminho === '/api/presenca'
     || caminho === '/api/session'
     || caminho === '/api/logout'
     || caminho === '/api/senha/trocar'
@@ -399,7 +410,7 @@ function autorizar(usuario, metodo, caminho, perfis) {
   if (ehDiretoriaGrupo(usuario)) {
     return rotaPermitidaDiretoria(caminho)
       ? { ok: true }
-      : { ok: false, status: 403, erro: 'A diretoria do grupo tem visão consolidada somente leitura e não opera dentro das empresas.' };
+      : { ok: false, status: 403, erro: 'A diretoria do grupo tem visão consolidada somente leitura e não opera dentro das empresas (o meeting do grupo é a exceção, com escopo por papel).' };
   }
   if (ehAdminTotal(usuario)) return { ok: true };
   if (exigirAdmin(metodo, caminho)) {
@@ -499,7 +510,7 @@ function filtrarPorEscopo(payload, unidadeIds, profundidade = 0) {
 }
 
 // Rotas que já aplicam o próprio escopo e não devem ser filtradas de novo.
-const ROTAS_ESCOPO_PROPRIO = [/^\/api\/atendimento/, /^\/api\/gestao/, /^\/api\/site\//, /^\/api\/bot\//, /^\/api\/grupo\//];
+const ROTAS_ESCOPO_PROPRIO = [/^\/api\/atendimento/, /^\/api\/gestao/, /^\/api\/site\//, /^\/api\/bot\//, /^\/api\/grupo\//, /^\/api\/meetings(\/|$)/, /^\/api\/meeting\//, /^\/api\/presenca$/];
 
 // Somente segmentos transacionais são filtrados por unidade. Catálogos
 // compartilhados (produtos, clientes, fornecedores, unidades) continuam
@@ -531,7 +542,7 @@ function middlewareApi({ obterUsuario, obterDB, agora }) {
       // Token da diretoria não abre nem rota pública operacional (ex.:
       // catálogo da loja): a visão dela é só o consolidado do grupo.
       if (ehDiretoriaGrupo(req.usuario) && !rotaPermitidaDiretoria(caminho) && caminho !== '/api/login') {
-        return res.status(403).json({ sucesso: false, erro: 'A diretoria do grupo tem visão consolidada somente leitura e não opera dentro das empresas.' });
+        return res.status(403).json({ sucesso: false, erro: 'A diretoria do grupo tem visão consolidada somente leitura e não opera dentro das empresas (o meeting do grupo é a exceção, com escopo por papel).' });
       }
       return next();
     }

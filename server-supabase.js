@@ -7420,88 +7420,416 @@ app.post('/api/usuario/painel-prefs', (req, res) => {
   res.json({ sucesso: true, prefs: { matricula: row.matricula, atalhos_ordem: row.atalhos_ordem, atalhos_visiveis: row.atalhos_visiveis || null, fundo_cor: row.fundo_cor, fundo_imagem: row.fundo_imagem, meeting_posicao: row.meeting_posicao, tela_atual: row.tela_atual } });
 });
 
-// ===== MEETING (2026-12-10) =====
-// Causa do bug: o Meeting do dashboard (reuniões, chat da reunião, DMs
-// e presença) só existia no `state` em memória / localStorage de cada
-// navegador — criarMeeting/enviarMensagemMeeting/enviarDM nunca chamavam
-// o servidor, e sincronizarPresencaServidor chamava /api/presenca, que
-// nem existia. O dock aparecia, mas ninguém via a reunião, a mensagem
-// ou a presença de ninguém. Agora tudo passa pelo servidor/Supabase
-// (tabelas em sql/21-meeting-ponto.sql) e o front sincroniza a cada 30s.
+// ===== MEETING (2026-12-10) + MEETING DO GRUPO (2026-12-12) =====
+// Causa do bug original: o Meeting do dashboard (reuniões, chat da
+// reunião, DMs e presença) só existia no `state` em memória /
+// localStorage de cada navegador. Agora tudo passa pelo
+// servidor/Supabase (tabelas em sql/21-meeting-ponto.sql) e o front
+// sincroniza a cada 30s.
+//
+// Meeting do grupo — visibilidade por papel, imposta NO SERVIDOR em
+// toda listagem, presença, DM e reunião (nunca confiar no front):
+// - CEO do grupo: vê TODAS as pessoas do grupo (funcionários de todas
+//   as empresas do grupo + toda a diretoria) e chama qualquer um.
+//   É o ÚNICO com essa visão total (nem o vice).
+// - Restante da diretoria (diretor do grupo, regional, vice, CFO,
+//   conselheiro): vê e conversa só com a diretoria/gestão do grupo.
+// - Funcionário/ADM de empresa: continua vendo só a própria empresa.
+//   Se o CEO chamar, o recado chega (inclusive offline) e ele pode
+//   responder ao CEO na conversa aberta pelo CEO — mas a lista dele
+//   não passa a mostrar o grupo, e ele não chama a diretoria por
+//   conta própria.
+// - Empresa sem grupo / Assados: meeting exatamente como antes.
+// Sem migração nova: a identidade de grupo viaja nos campos que já
+// existem — referência de pessoa "F:<empresa>:<matrícula>" (funcionário)
+// ou "D:<diretor_id>" (diretoria) na `chave` da DM de grupo e nos
+// participantes (jsonb) da reunião de grupo. DM/reunião só da empresa
+// mantém o formato legado (nomes), idêntico ao de antes.
 function ehGerencialMeeting(u) {
   if (!u) return false;
   const role = String(u.role || '').trim().toLowerCase();
   return ['admin','adm','administrador','administrador geral','gerente'].includes(role) || Number(u.nivel_permissao || 0) >= 5;
 }
+function refFuncionarioMeeting(empresaId, matricula) {
+  return 'F:' + Number(empresaId || EMPRESA_PADRAO) + ':' + String(matricula || '').trim().toUpperCase();
+}
+function refDiretorMeeting(diretorId) { return 'D:' + Number(diretorId); }
+function funcionarioAtivoMeeting(f) {
+  return !!f && f.ativo !== false && String(f.status || '').toUpperCase() !== 'INATIVO';
+}
+function nomeExibicaoDiretorMeeting(diretor) {
+  const grupo = grupoPorId(diretor.grupo_id);
+  const rotulo = ROTULOS_PAPEL_DIRETORIA[diretor.papel] || diretor.papel;
+  return String(diretor.nome || '') + ' — ' + rotulo + ' do grupo' + (grupo && grupo.nome ? ' ' + grupo.nome : '');
+}
+function pessoaFuncionarioMeeting(f) {
+  const empresaId = Number(f.empresa_id || EMPRESA_PADRAO);
+  return {
+    ref: refFuncionarioMeeting(empresaId, f.matricula),
+    tipo: 'funcionario',
+    nome: f.nome || '',
+    usuario: f.nome || '',
+    matricula: String(f.matricula || ''),
+    cargo: f.cargo || f.role || 'Funcionário',
+    empresa_id: empresaId,
+    empresa_nome: nomePublicoEmpresa(empresaId)
+  };
+}
+function pessoaDiretorMeeting(diretor) {
+  const grupo = grupoPorId(diretor.grupo_id);
+  return {
+    ref: refDiretorMeeting(diretor.id),
+    tipo: 'diretoria',
+    nome: nomeExibicaoDiretorMeeting(diretor),
+    nome_puro: diretor.nome || '',
+    usuario: nomeExibicaoDiretorMeeting(diretor),
+    matricula: String(diretor.matricula || ''),
+    cargo: (ROTULOS_PAPEL_DIRETORIA[diretor.papel] || diretor.papel) + ' do grupo' + (grupo && grupo.nome ? ' ' + grupo.nome : ''),
+    papel: diretor.papel,
+    papel_rotulo: ROTULOS_PAPEL_DIRETORIA[diretor.papel] || diretor.papel,
+    grupo_id: Number(diretor.grupo_id),
+    grupo_nome: grupo ? grupo.nome : '',
+    empresa_id: null,
+    empresa_nome: grupo ? grupo.nome : ''
+  };
+}
+// Identidade de quem está na sessão, sempre do cadastro atual.
+function identidadeMeeting(u) {
+  if (!u) return null;
+  if (u.tipo_usuario === 'diretoria') {
+    const diretor = diretorPorId(u.diretor_id);
+    const grupo = diretor ? grupoPorId(diretor.grupo_id) : null;
+    if (!diretor || diretor.ativo === false || !grupo || grupo.ativo === false) return null;
+    return {
+      tipo: 'diretoria', ref: refDiretorMeeting(diretor.id),
+      nome: nomeExibicaoDiretorMeeting(diretor), matricula: String(diretor.matricula || ''),
+      diretor, grupo, papel: diretor.papel, empresa_id: null
+    };
+  }
+  const empresaId = Number(u.empresa_id || EMPRESA_PADRAO);
+  const empresa = registroEmpresaGrupo(empresaId);
+  const grupo = empresa && empresa.grupo_id ? grupoPorId(empresa.grupo_id) : null;
+  return {
+    tipo: 'funcionario', ref: refFuncionarioMeeting(empresaId, u.matricula),
+    nome: u.nome || '', matricula: String(u.matricula || ''),
+    empresa_id: empresaId, empresa, grupo: grupo && grupo.ativo !== false ? grupo : null,
+    gerencial: ehGerencialMeeting(u)
+  };
+}
+function diretoresAtivosGrupoMeeting(grupoId) {
+  return (DB.grupo_diretores || []).filter(d => Number(d.grupo_id) === Number(grupoId) && d.ativo !== false);
+}
+function funcionariosAtivosEmpresaMeeting(empresaId) {
+  return daEmpresa(empresaId, DB.funcionarios || []).filter(funcionarioAtivoMeeting);
+}
+// Lista de pessoas do escopo de quem pede — a regra central do pedido.
+function pessoasEscopoMeeting(idt) {
+  if (!idt) return [];
+  if (idt.tipo === 'diretoria') {
+    const diretoria = diretoresAtivosGrupoMeeting(idt.grupo.id).map(pessoaDiretorMeeting);
+    if (idt.papel !== 'CEO') return diretoria;
+    const funcionarios = empresasDoGrupo(idt.grupo.id)
+      .flatMap(e => funcionariosAtivosEmpresaMeeting(e.id).map(pessoaFuncionarioMeeting));
+    return [...funcionarios, ...diretoria]
+      .sort((a, b) => String(a.empresa_nome).localeCompare(String(b.empresa_nome), 'pt-BR') || String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+  }
+  return funcionariosAtivosEmpresaMeeting(idt.empresa_id).map(pessoaFuncionarioMeeting);
+}
+function resolverPessoaRefMeeting(ref) {
+  const bruto = String(ref || '').trim();
+  const mDir = bruto.match(/^D:(\d+)$/i);
+  if (mDir) {
+    const diretor = diretorPorId(Number(mDir[1]));
+    const grupo = diretor ? grupoPorId(diretor.grupo_id) : null;
+    if (!diretor || diretor.ativo === false || !grupo || grupo.ativo === false) return null;
+    return { ...pessoaDiretorMeeting(diretor), diretor, grupo };
+  }
+  const mFunc = bruto.match(/^F:(\d+):(.+)$/i);
+  if (mFunc) {
+    const empresaId = Number(mFunc[1]);
+    const matricula = mFunc[2].trim().toUpperCase();
+    const f = funcionariosAtivosEmpresaMeeting(empresaId)
+      .find(x => String(x.matricula || '').trim().toUpperCase() === matricula);
+    if (!f) return null;
+    const empresa = registroEmpresaGrupo(empresaId);
+    const grupo = empresa && empresa.grupo_id ? grupoPorId(empresa.grupo_id) : null;
+    return { ...pessoaFuncionarioMeeting(f), funcionario: f, empresa, grupo: grupo && grupo.ativo !== false ? grupo : null };
+  }
+  return null;
+}
+function chaveDmGrupoMeeting(refA, refB) {
+  return 'GRP|' + [String(refA), String(refB)].sort().join('|');
+}
+function refsDaChaveDmMeeting(chave) {
+  const bruto = String(chave || '');
+  if (!bruto.startsWith('GRP|')) return null;
+  const partes = bruto.split('|').slice(1);
+  return partes.length === 2 ? partes : null;
+}
+// O CEO abriu conversa com este funcionário? (recado dele já existe)
+function ceoJaChamouMeeting(idtFuncionario, pessoaDiretor) {
+  const chave = chaveDmGrupoMeeting(idtFuncionario.ref, pessoaDiretor.ref);
+  return (DB.meeting_dms || []).some(d => String(d.chave || '') === chave
+    && String(d.de_matricula || '').trim().toUpperCase() === String(pessoaDiretor.matricula || '').trim().toUpperCase());
+}
+// Quem pode chamar quem no meeting (DM). Reunião usa podeConvidarMeeting.
+function podeChamarMeeting(idt, destino) {
+  if (!idt || !destino) return { ok: false, erro: 'Destinatário não encontrado.' };
+  if (destino.ref === idt.ref) return { ok: false, erro: 'Você não manda recado para si mesmo.' };
+  if (idt.tipo === 'diretoria' && idt.papel === 'CEO') {
+    if (destino.tipo === 'diretoria' && Number(destino.grupo_id) === Number(idt.grupo.id)) return { ok: true };
+    if (destino.tipo === 'funcionario' && destino.grupo && Number(destino.grupo.id) === Number(idt.grupo.id)) return { ok: true };
+    return { ok: false, erro: 'O CEO só chama pessoas do grupo dele.' };
+  }
+  if (idt.tipo === 'diretoria') {
+    if (destino.tipo === 'diretoria' && Number(destino.grupo_id) === Number(idt.grupo.id)) return { ok: true };
+    return { ok: false, erro: 'A diretoria conversa no meeting só com a diretoria e a gestão do grupo. Quem chama funcionários é o CEO.' };
+  }
+  // Funcionário/ADM de empresa.
+  if (destino.tipo === 'funcionario' && Number(destino.empresa_id) === Number(idt.empresa_id)) return { ok: true };
+  if (destino.tipo === 'diretoria' && destino.papel === 'CEO' && idt.grupo
+      && Number(destino.grupo_id) === Number(idt.grupo.id) && ceoJaChamouMeeting(idt, destino)) {
+    return { ok: true }; // responder ao CEO na conversa que ele abriu
+  }
+  if (destino.tipo === 'diretoria') {
+    return { ok: false, erro: 'Você conversa no meeting só com a sua empresa. Se o CEO do grupo te chamar, o recado chega aqui e você responde por ele.' };
+  }
+  return { ok: false, erro: 'Você conversa no meeting só com pessoas da sua empresa.' };
+}
+function podeConvidarMeeting(idt, destino) {
+  if (!idt || !destino || destino.ref === idt.ref) return false;
+  if (idt.tipo === 'diretoria' && idt.papel === 'CEO') {
+    return (destino.tipo === 'diretoria' && Number(destino.grupo_id) === Number(idt.grupo.id))
+      || (destino.tipo === 'funcionario' && destino.grupo && Number(destino.grupo.id) === Number(idt.grupo.id));
+  }
+  if (idt.tipo === 'diretoria') {
+    return destino.tipo === 'diretoria' && Number(destino.grupo_id) === Number(idt.grupo.id);
+  }
+  return destino.tipo === 'funcionario' && Number(destino.empresa_id) === Number(idt.empresa_id);
+}
+function dmVisivelMeeting(d, idt) {
+  if (!idt) return false;
+  const refs = refsDaChaveDmMeeting(d.chave);
+  if (refs) return refs.includes(idt.ref);
+  // DM legada, só da empresa: como antes.
+  return idt.tipo === 'funcionario'
+    && Number(d.empresa_id || EMPRESA_PADRAO) === Number(idt.empresa_id)
+    && (String(d.de) === idt.nome || String(d.para) === idt.nome);
+}
+function dmRespostaMeeting(d) {
+  const refs = refsDaChaveDmMeeting(d.chave);
+  const saida = { ...d };
+  if (refs) {
+    // de_ref é quem mandou (casa pela matrícula do remetente).
+    const deRef = refs.find(r => {
+      const p = resolverPessoaRefMeeting(r);
+      return p && String(p.matricula || '').trim().toUpperCase() === String(d.de_matricula || '').trim().toUpperCase();
+    }) || refs[0];
+    saida.de_ref = deRef;
+    saida.para_ref = refs.find(r => r !== deRef) || refs[1];
+  }
+  return saida;
+}
+function dmsVisiveisMeeting(idt) {
+  return (DB.meeting_dms || []).filter(d => dmVisivelMeeting(d, idt)).map(dmRespostaMeeting);
+}
+// Participantes podem ser nomes (legado, só empresa) ou {ref, nome}
+// (reunião de grupo). Devolve sempre as referências resolvidas.
+function refsParticipantesMeeting(m) {
+  const refs = [];
+  for (const p of (Array.isArray(m.participantes) ? m.participantes : [])) {
+    if (p && typeof p === 'object' && p.ref) { refs.push(String(p.ref)); continue; }
+    const nome = String(p || '');
+    const f = funcionariosAtivosEmpresaMeeting(m.empresa_id || EMPRESA_PADRAO).find(x => String(x.nome || '') === nome);
+    if (f) refs.push(refFuncionarioMeeting(m.empresa_id || EMPRESA_PADRAO, f.matricula));
+  }
+  // Criador: matrícula de diretoria é única na plataforma; a de
+  // funcionário vale dentro da empresa da reunião.
+  const matCriador = String(m.criador_matricula || '').trim().toUpperCase();
+  if (matCriador) {
+    const diretor = (DB.grupo_diretores || []).find(d => String(d.matricula || '').trim().toUpperCase() === matCriador);
+    refs.push(diretor ? refDiretorMeeting(diretor.id) : refFuncionarioMeeting(m.empresa_id || EMPRESA_PADRAO, matCriador));
+  }
+  return [...new Set(refs)];
+}
+function ehMeetingGrupo(m) {
+  if ((Array.isArray(m.participantes) ? m.participantes : []).some(p => p && typeof p === 'object' && p.ref)) return true;
+  return refsParticipantesMeeting(m).some(r => r.startsWith('D:'));
+}
 function meetingVisivelPara(m, u) {
-  if (ehGerencialMeeting(u)) return true;
-  const nome = String((u && u.nome) || '');
+  const idt = identidadeMeeting(u);
+  if (!idt) return false;
+  if (ehMeetingGrupo(m)) return refsParticipantesMeeting(m).includes(idt.ref);
+  if (idt.tipo !== 'funcionario') return false;
+  if (Number(m.empresa_id || EMPRESA_PADRAO) !== Number(idt.empresa_id)) return false;
+  if (idt.gerencial) return true;
+  const nome = idt.nome;
   return (Array.isArray(m.participantes) && m.participantes.includes(nome)) || String(m.criador || '') === nome;
 }
+function meetingRespostaMeeting(m) {
+  const participantes = Array.isArray(m.participantes) ? m.participantes : [];
+  return {
+    ...m,
+    participantes_nomes: participantes.map(p => (p && typeof p === 'object') ? String(p.nome || '') : String(p || '')),
+    participantes_refs: refsParticipantesMeeting(m),
+    grupo: ehMeetingGrupo(m)
+  };
+}
 app.get('/api/meetings', (req, res) => {
-  const u = req.usuario || {};
-  const meetings = daEmpresa(req, DB.meetings || []).filter(m => meetingVisivelPara(m, u));
+  const idt = identidadeMeeting(req.usuario);
+  if (!idt) return res.status(403).json({ sucesso: false, erro: 'Sessão sem acesso ao meeting.' });
+  const meetings = (DB.meetings || []).filter(m => meetingVisivelPara(m, req.usuario));
   const ids = new Set(meetings.map(m => Number(m.id)));
   const mensagens = {};
-  for (const msg of daEmpresa(req, DB.meeting_mensagens || [])) {
+  for (const msg of (DB.meeting_mensagens || [])) {
     if (!ids.has(Number(msg.meeting_id))) continue;
     (mensagens[msg.meeting_id] = mensagens[msg.meeting_id] || []).push(msg);
   }
-  const nome = String(u.nome || '');
-  const dms = daEmpresa(req, DB.meeting_dms || []).filter(d => String(d.de) === nome || String(d.para) === nome);
-  res.json({ meetings, mensagens, dms });
+  res.json({ meetings: meetings.map(meetingRespostaMeeting), mensagens, dms: dmsVisiveisMeeting(idt) });
 });
 app.post('/api/meetings', (req, res) => {
-  const u = req.usuario || {};
-  if (!ehGerencialMeeting(u)) return res.status(403).json({ sucesso: false, erro: 'Só administrador e gerente criam reuniões.' });
+  const idt = identidadeMeeting(req.usuario);
+  if (!idt) return res.status(403).json({ sucesso: false, erro: 'Sessão sem acesso ao meeting.' });
+  if (idt.tipo === 'funcionario' && !idt.gerencial) {
+    return res.status(403).json({ sucesso: false, erro: 'Só administrador e gerente criam reuniões.' });
+  }
   const titulo = String(req.body.titulo || '').trim();
   const data = String(req.body.data || '').trim();
   const hora = String(req.body.hora || '').trim();
   if (!titulo || !data || !hora) return res.json({ sucesso: false, erro: 'Informe título, data e hora da reunião.' });
+  // Participantes: referências (grupo) ou nomes (legado da empresa).
+  const pedidos = Array.isArray(req.body.participantes) ? req.body.participantes : [];
+  const resolvidos = [];
+  for (const pedido of pedidos) {
+    const ref = (pedido && typeof pedido === 'object') ? String(pedido.ref || '') : String(pedido || '');
+    let pessoa = /^[FD]:/i.test(ref) ? resolverPessoaRefMeeting(ref) : null;
+    if (!pessoa && idt.tipo === 'funcionario') {
+      const f = funcionariosAtivosEmpresaMeeting(idt.empresa_id).find(x => String(x.nome || '') === String(pedido || ''));
+      if (f) pessoa = resolverPessoaRefMeeting(refFuncionarioMeeting(idt.empresa_id, f.matricula));
+    }
+    if (!pessoa && idt.tipo === 'diretoria') {
+      const candidatos = pessoasEscopoMeeting(idt).filter(p => p.nome === String(pedido || '') || p.nome_puro === String(pedido || ''));
+      if (candidatos.length === 1) pessoa = resolverPessoaRefMeeting(candidatos[0].ref);
+    }
+    if (!pessoa) {
+      // Nome legado desconhecido só da empresa continua aceito como
+      // antes; referência fora do escopo, nunca.
+      if (idt.tipo === 'funcionario' && !/^[FD]:/i.test(ref) && String(pedido || '').trim()) {
+        resolvidos.push({ legado: String(pedido).trim() });
+        continue;
+      }
+      return res.status(403).json({ sucesso: false, erro: 'Participante fora do seu escopo no meeting: ' + String((pedido && pedido.nome) || pedido || '') });
+    }
+    if (pessoa.ref === idt.ref) continue;
+    if (!podeConvidarMeeting(idt, pessoa)) {
+      return res.status(403).json({ sucesso: false, erro: idt.tipo === 'diretoria' && idt.papel !== 'CEO'
+        ? 'A diretoria reúne no meeting só a diretoria e a gestão do grupo. Quem chama funcionários é o CEO.'
+        : 'Participante fora do seu escopo no meeting: ' + pessoa.nome });
+    }
+    if (!resolvidos.some(r => r.pessoa && r.pessoa.ref === pessoa.ref)) resolvidos.push({ pessoa });
+  }
+  const deGrupo = idt.tipo === 'diretoria'
+    || resolvidos.some(r => r.pessoa && (r.pessoa.tipo === 'diretoria' || Number(r.pessoa.empresa_id) !== Number(idt.empresa_id)));
+  const participantes = deGrupo
+    ? resolvidos.filter(r => r.pessoa).map(r => ({ ref: r.pessoa.ref, nome: r.pessoa.nome }))
+    : resolvidos.map(r => r.legado || r.pessoa.nome);
   DB.meetings = DB.meetings || [];
-  const m = { id: nextId('meetings'), titulo, data, hora, duracao: Number(req.body.duracao || 60), participantes: Array.isArray(req.body.participantes) ? req.body.participantes : [], sala: String(req.body.sala || ''), pauta: String(req.body.pauta || ''), lembrete: String(req.body.lembrete || ''), criador: u.nome || '', criador_matricula: u.matricula || '', status: 'agendada', criado_em: agora() };
-  DB.meetings.push(carimbarEmpresa(req, m));
+  const m = {
+    id: nextId('meetings'), titulo, data, hora, duracao: Number(req.body.duracao || 60),
+    participantes, sala: String(req.body.sala || ''), pauta: String(req.body.pauta || ''),
+    lembrete: String(req.body.lembrete || ''), criador: idt.nome, criador_matricula: idt.matricula,
+    status: 'agendada', criado_em: agora(),
+    empresa_id: idt.tipo === 'funcionario' ? idt.empresa_id : Number(idt.grupo.dono_empresa_id || EMPRESA_PADRAO)
+  };
+  DB.meetings.push(m);
   saveDB();
-  res.json({ sucesso: true, meeting: m });
+  res.json({ sucesso: true, meeting: meetingRespostaMeeting(m) });
 });
 app.post('/api/meetings/:id/mensagens', (req, res) => {
-  const u = req.usuario || {};
-  const m = daEmpresa(req, DB.meetings || []).find(x => String(x.id) === String(req.params.id));
+  const idt = identidadeMeeting(req.usuario);
+  if (!idt) return res.status(403).json({ sucesso: false, erro: 'Sessão sem acesso ao meeting.' });
+  const m = (DB.meetings || []).find(x => String(x.id) === String(req.params.id));
   if (!m) return res.json({ sucesso: false, erro: 'Reunião não encontrada.' });
-  if (!meetingVisivelPara(m, u)) return res.status(403).json({ sucesso: false, erro: 'Você não participa desta reunião.' });
+  if (!meetingVisivelPara(m, req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Você não participa desta reunião.' });
   const texto = String(req.body.texto || '').trim();
   if (!texto) return res.json({ sucesso: false, erro: 'Escreva uma mensagem.' });
   DB.meeting_mensagens = DB.meeting_mensagens || [];
-  const msg = { id: nextId('meeting_mensagens'), meeting_id: Number(m.id), autor: u.nome || '', autor_matricula: u.matricula || '', texto, data: agora() };
-  DB.meeting_mensagens.push(carimbarEmpresa(req, msg));
+  const msg = {
+    id: nextId('meeting_mensagens'), meeting_id: Number(m.id), autor: idt.nome,
+    autor_matricula: idt.matricula, texto, data: agora(),
+    empresa_id: Number(m.empresa_id || EMPRESA_PADRAO)
+  };
+  DB.meeting_mensagens.push(msg);
   saveDB();
   res.json({ sucesso: true, mensagem: msg });
 });
 app.get('/api/meeting/dms', (req, res) => {
-  const nome = String((req.usuario && req.usuario.nome) || '');
-  res.json({ dms: daEmpresa(req, DB.meeting_dms || []).filter(d => String(d.de) === nome || String(d.para) === nome) });
+  const idt = identidadeMeeting(req.usuario);
+  if (!idt) return res.status(403).json({ sucesso: false, erro: 'Sessão sem acesso ao meeting.' });
+  res.json({ dms: dmsVisiveisMeeting(idt) });
 });
 app.post('/api/meeting/dms', (req, res) => {
-  const u = req.usuario || {};
-  const para = String(req.body.para || '').trim();
+  const idt = identidadeMeeting(req.usuario);
+  if (!idt) return res.status(403).json({ sucesso: false, erro: 'Sessão sem acesso ao meeting.' });
   const texto = String(req.body.texto || '').trim();
-  if (!para || !texto) return res.json({ sucesso: false, erro: 'Informe o destinatário e a mensagem.' });
+  if (!texto) return res.json({ sucesso: false, erro: 'Informe a mensagem.' });
+  let destino = req.body.para_ref ? resolverPessoaRefMeeting(req.body.para_ref) : null;
+  const paraNome = String(req.body.para || '').trim();
+  if (!destino && paraNome) {
+    if (idt.tipo === 'funcionario') {
+      const f = funcionariosAtivosEmpresaMeeting(idt.empresa_id).find(x => String(x.nome || '') === paraNome);
+      if (f) destino = resolverPessoaRefMeeting(refFuncionarioMeeting(idt.empresa_id, f.matricula));
+      if (!destino && idt.grupo) {
+        // Nome da diretoria do grupo: resolve para a regra barrar (ou
+        // liberar a resposta ao CEO) com a mensagem certa.
+        const d = diretoresAtivosGrupoMeeting(idt.grupo.id)
+          .find(x => nomeExibicaoDiretorMeeting(x) === paraNome || String(x.nome || '') === paraNome);
+        if (d) destino = resolverPessoaRefMeeting(refDiretorMeeting(d.id));
+      }
+    } else {
+      const candidatos = pessoasEscopoMeeting(idt).filter(p => p.nome === paraNome || p.nome_puro === paraNome);
+      if (candidatos.length > 1) return res.status(400).json({ sucesso: false, erro: 'Mais de uma pessoa com esse nome no grupo — escolha pela lista (referência).' });
+      if (candidatos.length === 1) destino = resolverPessoaRefMeeting(candidatos[0].ref);
+    }
+  }
+  if (!destino) return res.status(404).json({ sucesso: false, erro: 'Destinatário não encontrado no seu escopo do meeting.' });
+  const permissao = podeChamarMeeting(idt, destino);
+  if (!permissao.ok) return res.status(403).json({ sucesso: false, erro: permissao.erro });
   DB.meeting_dms = DB.meeting_dms || [];
-  const chave = [String(u.nome || ''), para].sort().join(' <> ');
-  const msg = { id: nextId('meeting_dms'), chave, de: u.nome || '', de_matricula: u.matricula || '', para, texto, data: agora() };
-  DB.meeting_dms.push(carimbarEmpresa(req, msg));
+  const deGrupo = idt.tipo === 'diretoria' || destino.tipo === 'diretoria'
+    || Number(destino.empresa_id) !== Number(idt.empresa_id);
+  const chave = deGrupo ? chaveDmGrupoMeeting(idt.ref, destino.ref) : [idt.nome, destino.nome].sort().join(' <> ');
+  const msg = {
+    id: nextId('meeting_dms'), chave, de: idt.nome, de_matricula: idt.matricula,
+    para: destino.nome, texto, data: agora(),
+    empresa_id: destino.tipo === 'funcionario' ? Number(destino.empresa_id)
+      : (idt.tipo === 'funcionario' ? idt.empresa_id : Number(idt.grupo.dono_empresa_id || EMPRESA_PADRAO))
+  };
+  DB.meeting_dms.push(msg);
   saveDB();
-  res.json({ sucesso: true, mensagem: msg });
+  res.json({ sucesso: true, mensagem: dmRespostaMeeting(msg) });
 });
 app.post('/api/presenca', (req, res) => {
-  const u = req.usuario || {};
-  const matricula = String(u.matricula || req.body.matricula || '').trim().toUpperCase();
+  const idt = identidadeMeeting(req.usuario);
+  if (!idt) return res.status(403).json({ sucesso: false, erro: 'Sessão sem acesso ao meeting.' });
+  const matricula = String(idt.matricula || '').trim().toUpperCase();
   if (!matricula) return res.status(400).json({ sucesso: false, erro: 'Matrícula não informada.' });
+  // Presença da diretoria mora na empresa dona do grupo (a chave é
+  // matrícula+empresa); a listagem filtra pelo escopo, então o
+  // funcionário da dona nunca lista a diretoria.
+  const empresaId = idt.tipo === 'funcionario' ? idt.empresa_id : Number(idt.grupo.dono_empresa_id || EMPRESA_PADRAO);
   DB.meeting_presenca = DB.meeting_presenca || [];
-  let row = daEmpresa(req, DB.meeting_presenca || []).find(r => String(r.matricula || '').toUpperCase() === matricula);
+  let row = DB.meeting_presenca.find(r => Number(r.empresa_id || EMPRESA_PADRAO) === empresaId
+    && String(r.matricula || '').trim().toUpperCase() === matricula);
   const agoraIso = new Date().toISOString();
-  if (!row) { row = { matricula, usuario: u.nome || '', cargo: u.cargo || u.role || '', tela: '', entrada: '', ultimo_sinal: agoraIso }; DB.meeting_presenca.push(carimbarEmpresa(req, row)); }
-  row.usuario = u.nome || row.usuario; row.cargo = u.cargo || u.role || row.cargo;
+  if (!row) {
+    row = { matricula, usuario: idt.nome, cargo: '', tela: '', entrada: '', ultimo_sinal: agoraIso, empresa_id: empresaId };
+    DB.meeting_presenca.push(row);
+  }
+  row.usuario = idt.nome;
+  row.cargo = idt.tipo === 'diretoria'
+    ? (ROTULOS_PAPEL_DIRETORIA[idt.papel] || idt.papel) + ' do grupo ' + (idt.grupo.nome || '')
+    : ((req.usuario && (req.usuario.cargo || req.usuario.role)) || row.cargo || '');
   row.tela = String(req.body.tela || row.tela || 'dashboard');
   if (!row.entrada) row.entrada = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
   row.ultimo_sinal = agoraIso;
@@ -7509,13 +7837,36 @@ app.post('/api/presenca', (req, res) => {
   res.json({ sucesso: true });
 });
 app.get('/api/presenca', (req, res) => {
-  // Online = sinal nos últimos 120s. O front já conhece os funcionários
-  // e marca os demais como offline; aqui só voltam os que estão ativos.
+  // Pessoas do escopo (online e offline — recado para offline fica
+  // guardado) + `usuarios` online no formato de sempre.
+  const idt = identidadeMeeting(req.usuario);
+  if (!idt) return res.status(403).json({ sucesso: false, erro: 'Sessão sem acesso ao meeting.' });
   const limite = Date.now() - 120000;
-  const usuarios = daEmpresa(req, DB.meeting_presenca || [])
-    .filter(r => new Date(r.ultimo_sinal || 0).getTime() >= limite)
-    .map(r => ({ usuario: r.usuario, matricula: r.matricula, cargo: r.cargo, tela: r.tela, entrada: r.entrada, online: true, ultimo_sinal: r.ultimo_sinal }));
-  res.json({ usuarios });
+  const presencas = DB.meeting_presenca || [];
+  const presencaDaPessoa = (pessoa) => presencas.find(r => {
+    if (new Date(r.ultimo_sinal || 0).getTime() < limite) return false;
+    if (String(r.matricula || '').trim().toUpperCase() !== String(pessoa.matricula || '').trim().toUpperCase()) return false;
+    // Funcionário: presença é da empresa dele. Diretoria: matrícula
+    // única na plataforma, presença gravada na empresa dona.
+    return pessoa.tipo === 'diretoria'
+      || Number(r.empresa_id || EMPRESA_PADRAO) === Number(pessoa.empresa_id);
+  });
+  const pessoas = pessoasEscopoMeeting(idt).map(pessoa => {
+    const row = presencaDaPessoa(pessoa);
+    return {
+      ...pessoa,
+      online: !!row,
+      tela: row ? (row.tela || 'dashboard') : '—',
+      entrada: row ? (row.entrada || '') : '',
+      ultimo_sinal: row ? row.ultimo_sinal : null
+    };
+  });
+  const usuarios = pessoas.filter(p => p.online).map(p => ({
+    usuario: p.nome, matricula: p.matricula, cargo: p.cargo, tela: p.tela,
+    entrada: p.entrada, online: true, ultimo_sinal: p.ultimo_sinal,
+    ref: p.ref, tipo: p.tipo, empresa_id: p.empresa_id, empresa_nome: p.empresa_nome
+  }));
+  res.json({ usuarios, pessoas, escopo: idt.tipo === 'diretoria' ? (idt.papel === 'CEO' ? 'grupo-todo' : 'diretoria') : 'empresa' });
 });
 
 // ===== CONFIGURAÇÕES DO ADM =====

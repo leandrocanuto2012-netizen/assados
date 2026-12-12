@@ -1273,7 +1273,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
 <section class="panel painel-modulo" id="painel-meeting">
   <div class="card">
     <h2>Meeting — Reuniões e mensagens</h2>
-    <p class="muted">Agende reuniões, convide participantes e converse sem sair do ERP. Só administrador e gerente criam reuniões com todos; demais usuários participam das reuniões deles e mandam mensagens nelas.</p>
+    <p class="muted">Agende reuniões, convide participantes e converse sem sair do ERP. No grupo de empresas: o CEO vê e chama todos; o restante da diretoria conversa só com a diretoria; funcionário conversa só com a própria empresa — se o CEO chamar, o recado chega aqui e você responde por ele.</p>
   </div>
   <div class="grid cards2" style="margin-top:14px">
     <div class="card" id="mtgFormCard">
@@ -1859,8 +1859,8 @@ function toggleSidebar(forceOpen){
   sidebar.classList.toggle('hidden', forceOpen === undefined ? !sidebar.classList.contains('hidden') : !forceOpen);
 }
 function showView(view){
-  /* Diretoria de grupo: só a visão consolidada existe para ela. */
-  if(typeof ehDiretoriaGrupoFront==='function' && ehDiretoriaGrupoFront()) view='grupo-empresas';
+  /* Diretoria de grupo: visão consolidada + meeting do grupo. */
+  if(typeof ehDiretoriaGrupoFront==='function' && ehDiretoriaGrupoFront() && view!=='meeting') view='grupo-empresas';
   /* v12: usuário PDV (operador/caixa/vendedor/atendente) só abre as telas
      do PDV + o próprio painel de atalhos ('dashboard' → painel do perfil)
      + 'clientes' para o atendente (consultar/cadastrar cliente). O resto
@@ -1979,8 +1979,8 @@ function perfilPersonalizadoDoUsuario(){
 
 function aplicarMenuPerfil(){
   if(typeof ehDiretoriaGrupoFront==='function' && ehDiretoriaGrupoFront()){
-    document.querySelectorAll('.menu-item').forEach(item=>item.classList.toggle('hidden', item.dataset.view!=='grupo-empresas'));
-    document.querySelectorAll('.menu-group').forEach(group=>group.classList.toggle('hidden', !group.querySelector('.menu-item[data-view="grupo-empresas"]')));
+    document.querySelectorAll('.menu-item').forEach(item=>item.classList.toggle('hidden', !['grupo-empresas','meeting'].includes(item.dataset.view)));
+    document.querySelectorAll('.menu-group').forEach(group=>group.classList.toggle('hidden', !group.querySelector('.menu-item[data-view="grupo-empresas"], .menu-item[data-view="meeting"]')));
     document.querySelectorAll('[data-so-adm]').forEach(e=>e.classList.add('hidden'));
     return;
   }
@@ -5833,7 +5833,7 @@ async function renderGrupoDiretoria(c, periodo){
   const inicioPadrao = fimPadrao.slice(0,8) + '01';
   const inicio = periodo?.inicio || inicioPadrao;
   const fim = periodo?.fim || fimPadrao;
-  c.innerHTML = `<h1 class="page-title">Diretoria do grupo</h1><p class="page-sub">Visão consolidada somente leitura — a diretoria não opera dentro das empresas.</p>
+  c.innerHTML = `<h1 class="page-title">Diretoria do grupo</h1><p class="page-sub">Visão consolidada somente leitura — a diretoria não opera dentro das empresas. No Meeting, o CEO vê e chama todos do grupo; o restante da diretoria conversa só com a diretoria.</p>
     <div class="card" id="grupoDiretoriaBox"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando consolidado...</p></div></div>`;
   lucide.createIcons();
   const r = await apiGET('/api/grupo/consolidado?inicio=' + encodeURIComponent(inicio) + '&fim=' + encodeURIComponent(fim));
@@ -11791,7 +11791,7 @@ function validarOperacaoQR(texto){
 function usuarioLocal(){
   var u = null;
   try{ u = (typeof currentUser !== 'undefined') ? currentUser : null; }catch(e){ u = null; }
-  if(u && (u.nome || u.matricula)) return {nome: u.nome||u.matricula, matricula: u.matricula||'', role: String(u.role||'').toLowerCase(), nivel: Number(u.nivel_permissao||0)||0, local:false};
+  if(u && (u.nome || u.matricula)) return {nome: u.nome||u.matricula, matricula: u.matricula||'', role: String(u.role||'').toLowerCase(), nivel: Number(u.nivel_permissao||0)||0, local:false, tipo_usuario: u.tipo_usuario||'', diretor_id: u.diretor_id||u.id||null, empresa_id: u.empresa_id||null, grupo_id: u.grupo_id||null, papel_grupo: u.papel_grupo||''};
   return {nome:'Leandro (uso local)', matricula:'local', role:'administrador', nivel:6, local:true};
 }
 function ehGerencial(u){ u = u||usuarioLocal(); return ['admin','adm','administrador','administrador geral','gerente'].indexOf(u.role)!==-1 || u.nivel>=5; }
@@ -12207,12 +12207,36 @@ function renderAuditoriaLocal(){
   auth.querySelectorAll('[data-recusar]').forEach(function(b){ b.addEventListener('click', function(){ recusarAutorizacao(+b.dataset.recusar); }); });
 }
 /* ============ v6: Meeting — reuniões, chat e mensagens diretas ============ */
+/* Meeting do grupo: identidade por referência — funcionário
+   "F:<empresa>:<matrícula>", diretoria "D:<diretor_id>". A lista de
+   pessoas vem do servidor já no escopo do papel (CEO: todos do grupo;
+   restante da diretoria: só a diretoria; funcionário: só a empresa).
+   O servidor impõe o mesmo escopo em DM/reunião/presença. */
+function minhaRefMeeting(){
+  var u = usuarioLocal();
+  if(u.tipo_usuario==='diretoria') return 'D:' + (u.diretor_id||'');
+  if(u.local) return '';
+  return 'F:' + (u.empresa_id||1) + ':' + String(u.matricula||'').toUpperCase();
+}
+function nomeExibicaoMeeting(u){
+  if(u && u.tipo_usuario==='diretoria'){
+    var rotulos = {DIRETOR_GRUPO:'Diretor do grupo', DIRETOR_REGIONAL:'Diretor regional', CEO:'CEO', VICE_PRESIDENTE:'Vice-presidente', CFO:'CFO', CONSELHEIRO:'Conselheiro'};
+    return u.nome + ' — ' + (rotulos[u.papel_grupo]||u.papel_grupo||'Diretoria') + ' do grupo';
+  }
+  return (u && u.nome) || '';
+}
 function usuariosSistema(){
   var u = usuarioLocal();
+  /* Com servidor, a lista é a do escopo que ele devolveu em /api/presenca. */
+  if(!u.local && Array.isArray(state.meetingPessoas) && state.meetingPessoas.length){
+    return state.meetingPessoas.map(function(p){
+      return {nome:p.nome, matricula:String(p.matricula||''), ref:p.ref||'', cargo:p.cargo||'Funcionário', empresa_nome:p.empresa_nome||'', tipo:p.tipo||'funcionario', setor:p.empresa_nome||'Geral'};
+    });
+  }
   var lista = u.local ? [{nome:'Leandro (uso local)', matricula:'local', cargo:'Administrador', setor:'Gestão'}] : [];
-  state.funcionarios.forEach(function(f){ lista.push({nome:f.nome, matricula:String(f.matricula||f.id), cargo:f.cargo||'Funcionário', setor:(/cozinh|churrasc/i.test(f.cargo||'')?'Produção':(/caixa|venda/i.test(f.cargo||'')?'Vendas':'Geral'))}); });
+  state.funcionarios.forEach(function(f){ lista.push({nome:f.nome, matricula:String(f.matricula||f.id), ref:'F:'+(u.empresa_id||1)+':'+String(f.matricula||f.id).toUpperCase(), cargo:f.cargo||'Funcionário', setor:(/cozinh|churrasc/i.test(f.cargo||'')?'Produção':(/caixa|venda/i.test(f.cargo||'')?'Vendas':'Geral'))}); });
   if(!u.local && !lista.some(function(x){ return x.matricula===String(u.matricula||''); })){
-    lista.push({nome:u.nome, matricula:String(u.matricula||''), cargo:u.role||'Funcionário', setor:'Geral'});
+    lista.push({nome:u.nome, matricula:String(u.matricula||''), ref:minhaRefMeeting(), cargo:u.role||'Funcionário', setor:'Geral'});
   }
   return lista;
 }
@@ -12220,9 +12244,12 @@ function setorDe(nome){
   var u = usuariosSistema().find(function(x){ return x.nome===nome; });
   return u ? u.setor : 'Geral';
 }
-function podeCriarMeeting(u){ return ehGerencial(u||usuarioLocal()); }
+function podeCriarMeeting(u){ u = u||usuarioLocal(); return u.tipo_usuario==='diretoria' || ehGerencial(u); }
 function meetingsVisiveis(){
   var u = usuarioLocal();
+  /* Com servidor ligado a lista já vem filtrada pelo escopo dele
+     (empresa / diretoria / CEO) — não refiltrar por nome aqui. */
+  if(!u.local && typeof servidorLigado==='function' && servidorLigado()) return state.meetings.slice();
   if(ehGerencial(u)) return state.meetings.slice();
   return state.meetings.filter(function(m){ return (m.participantes||[]).indexOf(u.nome)>=0 || m.criador===u.nome; });
 }
@@ -12265,14 +12292,28 @@ async function carregarMeetingServidor(){
     if(typeof servidorLigado==='function' && !servidorLigado()) return false;
     var r = await apiGET('/api/meetings');
     if(!r || r.erro || !Array.isArray(r.meetings)) return false;
-    state.meetings = r.meetings.map(function(m){ return {id:Number(m.id), titulo:m.titulo, data:String(m.data||'').slice(0,10), hora:m.hora, duracao:Number(m.duracao||60), participantes:Array.isArray(m.participantes)?m.participantes:[], sala:m.sala||'', pauta:m.pauta||'', lembrete:m.lembrete||'', criador:m.criador||'', status:m.status||'agendada'}; });
+    state.meetings = r.meetings.map(function(m){ return {id:Number(m.id), titulo:m.titulo, data:String(m.data||'').slice(0,10), hora:m.hora, duracao:Number(m.duracao||60), participantes:(m.participantes_nomes||(Array.isArray(m.participantes)?m.participantes.map(function(p){ return (p&&typeof p==='object')?String(p.nome||''):String(p||''); }):[])), sala:m.sala||'', pauta:m.pauta||'', lembrete:m.lembrete||'', criador:m.criador||'', status:m.status||'agendada'}; });
     var msgs = {};
     Object.keys(r.mensagens||{}).forEach(function(k){ msgs[k] = (r.mensagens[k]||[]).map(function(x){ return {id:Number(x.id), autor:x.autor, texto:x.texto, data:dataBRDe(x.data)}; }); });
     state.meetingMsgs = msgs;
     var dms = {};
-    (r.dms||[]).forEach(function(x){ var k = chaveDM(x.de, x.para); (dms[k] = dms[k] || []).push({id:Number(x.id), autor:x.de, texto:x.texto, data:dataBRDe(x.data)}); });
+    var parceiros = {};
+    var minhaRef = minhaRefMeeting();
+    (r.dms||[]).forEach(function(x){
+      var k = x.chave || chaveDM(x.de, x.para);
+      (dms[k] = dms[k] || []).push({id:Number(x.id), autor:x.de, texto:x.texto, data:dataBRDe(x.data)});
+      /* Parceiro de conversa fora da lista do escopo (ex.: o CEO que
+         chamou o funcionário): a conversa aparece para responder,
+         sem a lista passar a mostrar o grupo. */
+      if(x.de_ref && x.para_ref){
+        var outroRef = x.de_ref===minhaRef ? x.para_ref : x.de_ref;
+        var outroNome = x.de_ref===minhaRef ? x.para : x.de;
+        if(outroRef && outroRef!==minhaRef) parceiros[outroRef] = {ref:outroRef, nome:outroNome, cargo:(/^D:/.test(outroRef)?'Diretoria do grupo':'Funcionário'), empresa_nome:''};
+      }
+    });
     state.dms = dms;
-    try{ avisarRecadosNovos(dms, usuarioLocal().nome); }catch(e){}
+    state.dmParceiros = parceiros;
+    try{ avisarRecadosNovos(dms, nomeExibicaoMeeting(usuarioLocal())); }catch(e){}
     seq.meet = Math.max(seq.meet||0, state.meetings.reduce(function(a,m){ return Math.max(a, Number(m.id)||0); }, 0));
     var maxMsg = 0;
     Object.keys(msgs).forEach(function(k){ msgs[k].forEach(function(x){ maxMsg = Math.max(maxMsg, Number(x.id)||0); }); });
@@ -12288,7 +12329,7 @@ async function criarMeeting(d){
   if(typeof servidorLigado==='function' && servidorLigado()){
     var r = await apiPOST('/api/meetings', d);
     if(r && r.sucesso && r.meeting){
-      var m = {id:Number(r.meeting.id), titulo:r.meeting.titulo, data:String(r.meeting.data||'').slice(0,10), hora:r.meeting.hora, duracao:Number(r.meeting.duracao||60), participantes:r.meeting.participantes||[], sala:r.meeting.sala||'', pauta:r.meeting.pauta||'', lembrete:r.meeting.lembrete||'', criador:r.meeting.criador||u.nome, status:'agendada'};
+      var m = {id:Number(r.meeting.id), titulo:r.meeting.titulo, data:String(r.meeting.data||'').slice(0,10), hora:r.meeting.hora, duracao:Number(r.meeting.duracao||60), participantes:(r.meeting.participantes_nomes||[]), sala:r.meeting.sala||'', pauta:r.meeting.pauta||'', lembrete:r.meeting.lembrete||'', criador:r.meeting.criador||u.nome, status:'agendada'};
       state.meetings.push(m);
       registrarAuditoria('reuniao agendada', 'Meeting', 'Reunião #'+m.id, m.titulo + ' — ' + m.data + ' ' + m.hora);
       return m;
@@ -12304,7 +12345,7 @@ async function enviarMensagemMeeting(meetId, texto){
   var u = usuarioLocal();
   var m = state.meetings.find(function(x){ return x.id===meetId; });
   if(!m || !texto || !texto.trim()) return false;
-  if(!ehGerencial(u) && (m.participantes||[]).indexOf(u.nome)<0 && m.criador!==u.nome) return false;
+  if(u.tipo_usuario!=='diretoria' && !ehGerencial(u) && (m.participantes||[]).indexOf(u.nome)<0 && m.criador!==u.nome && !(typeof servidorLigado==='function' && servidorLigado())) return false;
   if(typeof servidorLigado==='function' && servidorLigado()){
     var r = await apiPOST('/api/meetings/' + meetId + '/mensagens', {texto: texto.trim()});
     if(r && r.sucesso && r.mensagem){
@@ -12322,37 +12363,61 @@ async function enviarMensagemMeeting(meetId, texto){
   return true;
 }
 function chaveDM(a, b){ return [a,b].sort().join(' <> '); }
+/* Chave da conversa: referência de grupo quando envolve diretoria ou
+   outra empresa; nome<>nome no legado só da empresa (igual ao servidor). */
+function chaveConversaDM(paraRef, paraNome){
+  var u = usuarioLocal();
+  var minhaRef = minhaRefMeeting();
+  var deGrupo = u.tipo_usuario==='diretoria' || /^D:/.test(String(paraRef||''))
+    || (/^F:(\d+):/.test(String(paraRef||'')) && Number(String(paraRef).split(':')[1]) !== Number(u.empresa_id||1));
+  if(deGrupo && minhaRef && paraRef) return 'GRP|' + [minhaRef, paraRef].sort().join('|');
+  return chaveDM(nomeExibicaoMeeting(u), paraNome||paraRef);
+}
+function pessoaDmPorRef(ref){
+  var lista = usuariosSistema();
+  var achada = lista.find(function(x){ return x.ref===ref; });
+  if(achada) return achada;
+  if(state.dmParceiros && state.dmParceiros[ref]) return state.dmParceiros[ref];
+  return {ref:ref, nome:ref, cargo:''};
+}
 async function enviarDM(para, texto){
   var u = usuarioLocal();
   if(!para || !texto || !texto.trim()) return false;
+  var paraRef = /^[FD]:/.test(String(para)) ? String(para) : '';
+  var paraNome = paraRef ? pessoaDmPorRef(paraRef).nome : String(para);
   if(typeof servidorLigado==='function' && servidorLigado()){
-    var r = await apiPOST('/api/meeting/dms', {para: para, texto: texto.trim()});
+    var r = await apiPOST('/api/meeting/dms', {para: paraNome, para_ref: paraRef || undefined, texto: texto.trim()});
     if(r && r.sucesso && r.mensagem){
-      var k2 = chaveDM(u.nome, para);
+      var k2 = r.mensagem.chave || chaveConversaDM(paraRef, paraNome);
       if(!state.dms[k2]) state.dms[k2] = [];
-      state.dms[k2].push({id:Number(r.mensagem.id), autor:r.mensagem.de||u.nome, texto:r.mensagem.texto, data:dataBRDe(r.mensagem.data)});
-      registrarAuditoria('mensagem direta', 'Meeting', 'DM para '+para, texto.trim().slice(0,80));
+      state.dms[k2].push({id:Number(r.mensagem.id), autor:r.mensagem.de||nomeExibicaoMeeting(u), texto:r.mensagem.texto, data:dataBRDe(r.mensagem.data)});
+      registrarAuditoria('mensagem direta', 'Meeting', 'DM para '+paraNome, texto.trim().slice(0,80));
       return true;
     }
     toast('Mensagem não foi enviada ('+(r && (r.erro||'servidor fora do ar') || 'sem resposta')+').', 'error');
     return false;
   }
-  var k = chaveDM(u.nome, para);
+  var k = chaveConversaDM(paraRef, paraNome);
   if(!state.dms[k]) state.dms[k] = [];
-  state.dms[k].push({id:++seq.msg, autor:u.nome, texto:texto.trim(), data:agoraBR()});
-  registrarAuditoria('mensagem direta', 'Meeting', 'DM para '+para, texto.trim().slice(0,80));
+  state.dms[k].push({id:++seq.msg, autor:nomeExibicaoMeeting(u), texto:texto.trim(), data:agoraBR()});
+  registrarAuditoria('mensagem direta', 'Meeting', 'DM para '+paraNome, texto.trim().slice(0,80));
   return true;
 }
-function renderMeeting(){
+function renderMeetingPartes(){
   var partes = $('mtgParts');
   if(partes){
-    partes.innerHTML = usuariosSistema().map(function(x){
-      return '<label style="display:flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" name="mtgPart" value="'+esc(x.nome)+'" /> '+esc(x.nome)+' <span class="muted">('+esc(x.cargo)+')</span></label>';
-    }).join('');
+    var minhaRef = minhaRefMeeting();
+    partes.innerHTML = usuariosSistema().filter(function(x){ return x.ref!==minhaRef; }).map(function(x){
+      var detalhe = [x.cargo, x.empresa_nome].filter(Boolean).join(' · ');
+      return '<label style="display:flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" name="mtgPart" value="'+esc(x.ref||x.nome)+'" /> '+esc(x.nome)+' <span class="muted">('+esc(detalhe)+')</span></label>';
+    }).join('') || '<p class="muted">Ninguém no seu escopo do meeting.</p>';
   }
+}
+function renderMeeting(){
+  renderMeetingPartes();
   /* v12: ao abrir a tela, busca as reuniões/mensagens do servidor para
      não mostrar só o que foi criado neste navegador. */
-  try{ carregarMeetingServidor().then(function(){ try{ atualizarMeetingLeve(); }catch(e){} }); }catch(e){}
+  try{ sincronizarPresencaServidor().then(function(){ renderMeetingPartes(); }); carregarMeetingServidor().then(function(){ try{ atualizarMeetingLeve(); }catch(e){} }); }catch(e){}
   atualizarMeetingLeve();
   var fc = $('mtgFormCard'); if(fc) fc.style.display = podeCriarMeeting() ? '' : 'none';
   var fa = $('mtgFormAviso'); if(fa) fa.style.display = podeCriarMeeting() ? 'none' : '';
@@ -12381,22 +12446,30 @@ function atualizarMeetingLeve(){
   }
   var dm = $('dmLista');
   if(dm){
-    var vis = usuariosVisiveisPresenca().filter(function(p){ return p.usuario!==u.nome; });
+    var minhaRef = minhaRefMeeting();
+    var vis = usuariosVisiveisPresenca().filter(function(p){ return (p.ref||'')!==minhaRef && p.usuario!==nomeExibicaoMeeting(u); });
+    var refsVis = {};
+    vis.forEach(function(p){ if(p.ref) refsVis[p.ref]=true; });
+    Object.keys(state.dmParceiros||{}).forEach(function(ref){
+      if(!refsVis[ref]) vis.push({usuario:state.dmParceiros[ref].nome, ref:ref, cargo:state.dmParceiros[ref].cargo, online:false});
+    });
     dm.innerHTML = vis.map(function(p){
-      var k = chaveDM(u.nome, p.usuario);
+      var alvo = p.ref || p.usuario;
+      var k = chaveConversaDM(p.ref||'', p.usuario);
       var n = (state.dms[k]||[]).length;
       var vistos = lerDmVistos();
-      var novas = (state.dms[k]||[]).filter(function(x){ return x.autor !== u.nome && Number(x.id) > Number(vistos[k]||0); }).length;
-      return '<div style="display:flex;align-items:center;gap:8px;padding:8px;border-radius:8px;cursor:pointer" data-dmuser="'+esc(p.usuario)+'"><span class="presence-dot '+(p.online?'on':'off')+'"></span><b style="font-size:13px">'+esc(p.usuario)+'</b><span class="muted" style="font-size:12px">'+(p.online?'online':'offline')+(n?' · '+n+' msg':'')+(novas?' · '+novas+' nova(s)':'')+'</span></div>';
+      var novas = (state.dms[k]||[]).filter(function(x){ return x.autor !== nomeExibicaoMeeting(u) && Number(x.id) > Number(vistos[k]||0); }).length;
+      var detalhe = [p.online?'online':'offline', p.empresa_nome||'', p.cargo||''].filter(Boolean).join(' · ');
+      return '<div style="display:flex;align-items:center;gap:8px;padding:8px;border-radius:8px;cursor:pointer" data-dmuser="'+esc(alvo)+'"><span class="presence-dot '+(p.online?'on':'off')+'"></span><span style="min-width:0"><b style="font-size:13px;display:block">'+esc(p.usuario)+'</b><span class="muted" style="font-size:12px">'+esc(detalhe)+(n?' · '+n+' msg':'')+(novas?' · '+novas+' nova(s)':'')+'</span></span></div>';
     }).join('') || '<p class="muted">Ninguém para conversar por aqui.</p>';
-    dm.querySelectorAll('[data-dmuser]').forEach(function(b){ b.addEventListener('click', function(){ state._dmSel = b.dataset.dmuser; try{ marcarDmLida(chaveDM(u.nome, state._dmSel)); }catch(e){} atualizarMeetingLeve(); }); });
+    dm.querySelectorAll('[data-dmuser]').forEach(function(b){ b.addEventListener('click', function(){ state._dmSel = b.dataset.dmuser; try{ marcarDmLida(chaveConversaDM(/^[FD]:/.test(state._dmSel)?state._dmSel:'', pessoaDmPorRef(state._dmSel).nome)); }catch(e){} atualizarMeetingLeve(); }); });
   }
   var darea = $('dmChatArea');
   if(darea){
     if(!state._dmSel){ darea.style.display = 'none'; }
     else{
       darea.style.display = '';
-      var k = chaveDM(u.nome, state._dmSel);
+      var k = chaveConversaDM(/^[FD]:/.test(String(state._dmSel))?state._dmSel:'', pessoaDmPorRef(state._dmSel).nome);
       var msgs = state.dms[k]||[];
       var boxEl = $('dmChatMsgs');
       if(boxEl) boxEl.innerHTML = msgs.map(function(x){ return '<div style="padding:6px 0;border-bottom:1px solid var(--line);font-size:13px"><b>'+esc(x.autor)+'</b> <span class="muted">'+esc(x.data)+'</span><br>'+esc(x.texto)+'</div>'; }).join('') || '<p class="muted">Nenhuma mensagem com '+esc(state._dmSel)+' ainda.</p>';
@@ -12410,16 +12483,18 @@ function registrarPresencaAtual(){
      registrada antes de o usuário da sessão carregar. */
   if(!u.local) state.presenca = state.presenca.filter(function(x){ return x.matricula!=='local'; });
   var agora = new Date();
-  var p = state.presenca.find(function(x){ return x.matricula===(u.matricula||u.nome); });
-  if(!p){ p = {usuario:u.nome, matricula:u.matricula||u.nome, cargo:u.role||'usuário', online:true, tela:'dashboard', entrada:agora.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}), ultimoSinal:agora.toISOString()}; state.presenca.push(p); }
+  var minhaRef = minhaRefMeeting();
+  var p = state.presenca.find(function(x){ return (minhaRef && x.ref===minhaRef) || x.matricula===(u.matricula||u.nome); });
+  if(!p){ p = {usuario:nomeExibicaoMeeting(u), matricula:u.matricula||u.nome, ref:minhaRef, cargo:u.role||'usuário', online:true, tela:'dashboard', entrada:agora.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}), ultimoSinal:agora.toISOString()}; state.presenca.push(p); }
+  p.ref = minhaRef || p.ref; p.usuario = nomeExibicaoMeeting(u);
   p.online = true;
   p.tela = (typeof window!=='undefined' && window.currentView) ? window.currentView : (p.tela||'dashboard');
   p.ultimoSinal = agora.toISOString();
   if(!p.entrada) p.entrada = agora.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
-  state.funcionarios.forEach(function(f){
+  if(u.tipo_usuario!=='diretoria') state.funcionarios.forEach(function(f){
     var mat = String(f.matricula || f.id);
     if(!state.presenca.find(function(x){ return x.matricula===mat; })){
-      state.presenca.push({usuario:f.nome, matricula:mat, cargo:f.cargo||'Funcionário', online:false, tela:'—', entrada:'', ultimoSinal:''});
+      state.presenca.push({usuario:f.nome, matricula:mat, ref:'F:'+(u.empresa_id||1)+':'+mat.toUpperCase(), cargo:f.cargo||'Funcionário', online:false, tela:'—', entrada:'', ultimoSinal:''});
     }
   });
   return p;
@@ -12572,17 +12647,24 @@ function renderDockLista(){
   var online = vis.filter(function(p){ return p.online; }).length;
   var cnt = document.getElementById('dockOnlineCount');
   if(cnt) cnt.textContent = online + ' online';
+  var minhaRef = minhaRefMeeting();
+  var refsDock = {};
+  vis.forEach(function(p){ if(p.ref) refsDock[p.ref]=true; });
+  Object.keys(state.dmParceiros||{}).forEach(function(ref){
+    if(!refsDock[ref]) vis.push({usuario:state.dmParceiros[ref].nome, ref:ref, cargo:state.dmParceiros[ref].cargo, online:false, tela:'—', entrada:''});
+  });
   dock.innerHTML = vis.map(function(p){
     var sub = p.online ? ('trabalhando · ' + (p.tela||'dashboard') + ' · entrou ' + (p.entrada||'')) : 'offline';
-    return '<div class="dock-user" data-dockuser="'+esc(p.usuario)+'"><span class="presence-dot '+(p.online?'on':'off')+'"></span><span style="min-width:0"><b style="font-size:13px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(p.usuario)+'</b><span style="font-size:11px;color:#5b6472">'+esc(sub)+'</span></span></div>';
+    if(p.empresa_nome) sub += ' · ' + p.empresa_nome;
+    return '<div class="dock-user" data-dockuser="'+esc(p.ref||p.usuario)+'"><span class="presence-dot '+(p.online?'on':'off')+'"></span><span style="min-width:0"><b style="font-size:13px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(p.usuario)+'</b><span style="font-size:11px;color:#5b6472">'+esc(sub)+'</span></span></div>';
   }).join('') || '<p class="muted" style="font-size:13px;padding:6px">Ninguém por aqui.</p>';
   dock.querySelectorAll('[data-dockuser]').forEach(function(b){ b.addEventListener('click', function(){
     state._dockDm = b.dataset.dockuser;
     var chat = document.getElementById('dockChat');
     if(chat) chat.style.display = '';
     var t = document.getElementById('dockChatTitle');
-    if(t) t.textContent = 'Conversa com ' + state._dockDm;
-    try{ marcarDmLida(chaveDM(u.nome, state._dockDm)); }catch(e){}
+    if(t) t.textContent = 'Conversa com ' + pessoaDmPorRef(state._dockDm).nome;
+    try{ marcarDmLida(chaveConversaDM(/^[FD]:/.test(state._dockDm)?state._dockDm:'', pessoaDmPorRef(state._dockDm).nome)); }catch(e){}
     renderDockMsgs();
   }); });
   renderDockMsgs();
@@ -12592,7 +12674,7 @@ function renderDockMsgs(){
   if(!box) return;
   var u = usuarioLocal();
   if(!state._dockDm){ box.innerHTML = ''; return; }
-  var k = chaveDM(u.nome, state._dockDm);
+  var k = chaveConversaDM(/^[FD]:/.test(String(state._dockDm))?state._dockDm:'', pessoaDmPorRef(state._dockDm).nome);
   var msgs = state.dms[k]||[];
   box.innerHTML = msgs.map(function(x){ return '<div style="padding:5px 0;border-bottom:1px solid #e5e0d4"><b>'+esc(x.autor)+'</b> <span style="color:#5b6472;font-size:11px">'+esc(x.data)+'</span><br>'+esc(x.texto)+'</div>'; }).join('') || '<p style="color:#5b6472;font-size:12px">Nenhuma mensagem ainda.</p>';
 }
@@ -12607,6 +12689,20 @@ async function sincronizarPresencaServidor(){
     await apiPOST('/api/presenca', {usuario:u.nome, matricula:u.matricula, tela:(typeof window!=='undefined' && window.currentView)||'dashboard'});
     var j = await apiGET('/api/presenca');
     if(!j || !Array.isArray(j.usuarios)) return;
+    /* Meeting do grupo: o servidor devolve as pessoas do escopo do
+       papel (online e offline). Essa lista manda — CEO vê todos do
+       grupo, restante da diretoria só a diretoria, funcionário só a
+       empresa. Sem `pessoas` (servidor antigo), cai no caminho legado. */
+    if(Array.isArray(j.pessoas)){
+      state.meetingPessoas = j.pessoas;
+      state.presenca = j.pessoas.map(function(p){
+        return {usuario:p.nome, matricula:String(p.matricula||''), ref:p.ref||'', cargo:p.cargo||'Funcionário', empresa_nome:p.empresa_nome||'', tipo:p.tipo||'funcionario', online:!!p.online, tela:p.tela||'—', entrada:p.entrada||'', ultimoSinal:p.ultimo_sinal||''};
+      });
+      registrarPresencaAtual();
+      renderDockLista();
+      try{ atualizarMeetingLeve(); }catch(e){}
+      return;
+    }
     /* Multinegócio: a base da lista são os funcionários REAIS da empresa
        (servidor, já filtrado por empresa) — ninguém de outra empresa e
        nenhum nome demo. Sem permissão para listar funcionários, mantém
