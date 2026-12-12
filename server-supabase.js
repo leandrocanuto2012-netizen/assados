@@ -196,8 +196,11 @@ app.get('/login.html', (req, res) => {
 
 
 // Rotas amigáveis (sem .html)
-// A entrada pública abre a loja; o painel continua em /dashboard.html e pede autenticação.
-app.get('/', (req, res) => res.redirect('/site.html'));
+// A chamada principal (raiz) abre o site do LcA-ERP — a plataforma
+// multinegócios. A loja de cada cliente fica dentro, no endereço dela
+// (/loja e /site.html — hoje a loja da Casa de Assados, cliente-exemplo);
+// o painel continua em /dashboard.html e pede autenticação.
+app.get('/', (req, res) => res.redirect('/erp.html'));
 app.get('/dashboard', (req, res) => res.redirect('/dashboard.html'));
 app.get('/site', (req, res) => res.redirect('/site.html'));
 app.get('/painel', (req, res) => res.redirect('/dashboard.html'));
