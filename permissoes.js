@@ -309,7 +309,10 @@ const POLITICA = {
   'seguranca': { ler: null, escrever: null },
   // Aprovacao de produto pela filial e ordens de transporte matriz->filial.
   'transporte': { ler: null, escrever: null },
-  'gestao': { ler: null, escrever: null }
+  'gestao': { ler: null, escrever: null },
+  // Grupos de empresas: o handler decide (ADM da empresa forma/entra/sai;
+  // diretoria vê o consolidado). Funcionário comum recebe 403 no handler.
+  'grupo': { ler: null, escrever: null }
 };
 
 // Exceções explícitas (subcaminho completo) que exigem administrador total.
@@ -372,8 +375,32 @@ function moduloDaRota(metodo, caminho) {
   return valor === undefined ? (escrita ? 'admin' : null) : valor;
 }
 
+// ---------------------------------------------------------------------------
+// Diretoria de grupo (sql/25): sessão acima das empresas, SOMENTE leitura
+// consolidada. O diretor não é funcionário de empresa nenhuma e não opera
+// dentro delas: fora das rotas do grupo (e sessão/logout/troca da própria
+// senha), qualquer API responde 403 — inclusive as públicas quando o token
+// da diretoria é apresentado.
+// ---------------------------------------------------------------------------
+function ehDiretoriaGrupo(usuario) {
+  return !!usuario && (usuario.tipo_usuario === 'diretoria' || usuario.tipo_sessao === 'diretoria');
+}
+function rotaPermitidaDiretoria(caminho) {
+  return /^\/api\/grupo(\/|$)/.test(caminho)
+    || caminho === '/api/session'
+    || caminho === '/api/logout'
+    || caminho === '/api/senha/trocar'
+    || caminho === '/api/status'
+    || caminho === '/api/health';
+}
+
 function autorizar(usuario, metodo, caminho, perfis) {
   if (!usuario) return { ok: false, status: 401, erro: 'Sessão inválida ou expirada. Faça login novamente.' };
+  if (ehDiretoriaGrupo(usuario)) {
+    return rotaPermitidaDiretoria(caminho)
+      ? { ok: true }
+      : { ok: false, status: 403, erro: 'A diretoria do grupo tem visão consolidada somente leitura e não opera dentro das empresas.' };
+  }
   if (ehAdminTotal(usuario)) return { ok: true };
   if (exigirAdmin(metodo, caminho)) {
     return { ok: false, status: 403, erro: 'Ação exclusiva do administrador/master. Contate a matriz.' };
@@ -472,7 +499,7 @@ function filtrarPorEscopo(payload, unidadeIds, profundidade = 0) {
 }
 
 // Rotas que já aplicam o próprio escopo e não devem ser filtradas de novo.
-const ROTAS_ESCOPO_PROPRIO = [/^\/api\/atendimento/, /^\/api\/gestao/, /^\/api\/site\//, /^\/api\/bot\//];
+const ROTAS_ESCOPO_PROPRIO = [/^\/api\/atendimento/, /^\/api\/gestao/, /^\/api\/site\//, /^\/api\/bot\//, /^\/api\/grupo\//];
 
 // Somente segmentos transacionais são filtrados por unidade. Catálogos
 // compartilhados (produtos, clientes, fornecedores, unidades) continuam
@@ -499,7 +526,15 @@ function middlewareApi({ obterUsuario, obterDB, agora }) {
     // resolvida: sem isso, GET /api/produtos logado caía no ramo público
     // (empresa padrão) e vazava o catálogo da empresa 1 para as outras
     // (teste de vazamento multinegócio, 11/12/2026).
-    if (rotaPublica(req.method, caminho)) { req.usuario = obterUsuario(req) || null; return next(); }
+    if (rotaPublica(req.method, caminho)) {
+      req.usuario = obterUsuario(req) || null;
+      // Token da diretoria não abre nem rota pública operacional (ex.:
+      // catálogo da loja): a visão dela é só o consolidado do grupo.
+      if (ehDiretoriaGrupo(req.usuario) && !rotaPermitidaDiretoria(caminho) && caminho !== '/api/login') {
+        return res.status(403).json({ sucesso: false, erro: 'A diretoria do grupo tem visão consolidada somente leitura e não opera dentro das empresas.' });
+      }
+      return next();
+    }
 
     const usuario = obterUsuario(req);
     req.usuario = usuario || null;
@@ -612,5 +647,7 @@ module.exports = {
   filtrarPorEscopo,
   filtrarPorEmpresa,
   middlewareApi,
-  registrarNegacao
+  registrarNegacao,
+  ehDiretoriaGrupo,
+  rotaPermitidaDiretoria
 };

@@ -601,6 +601,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
         <div class="menu-item" data-view="planejamento" onclick="showView('planejamento')"><i data-lucide="target"></i> Planejamento & Consultoria</div>
         <div class="menu-item" data-view="permissoes" onclick="showView('permissoes')"><i data-lucide="shield-check"></i> Permissões de Acesso</div>
         <div class="menu-item" data-view="configuracoes" onclick="showView('configuracoes')"><i data-lucide="settings"></i> Configurações</div>
+        <div class="menu-item" data-view="grupo-empresas" onclick="showView('grupo-empresas')"><i data-lucide="landmark"></i> Grupo de empresas</div>
         <div class="menu-item" data-view="metas" onclick="showView('metas')"><i data-lucide="target"></i> Metas / Objetivos</div>
         <div class="menu-item" data-view="controle-matriz" onclick="showView('controle-matriz')"><i data-lucide="key-round"></i> Controle Matriz</div>
         <div class="menu-item" data-view="matriz" onclick="showView('matriz')"><i data-lucide="key-round"></i> Controle Matriz — Indicadores</div>
@@ -1543,6 +1544,7 @@ async function apiGET(path, options={}){
 function requerConfirmacaoDeSenha(path){
   const rota=String(path).split('?')[0];
   if(['/api/site/cliente/cadastro','/api/site/cliente/login','/api/site/pedido','/api/site/acesso'].includes(rota))return false;
+  if(rota.startsWith('/api/grupo/'))return false; /* grupo/diretoria: a sessao ja autoriza; senha_diretoria e campo proprio */
   return /\/(salvar|criar|editar|excluir|arquivar|registrar|configurar|config)$/.test(rota)||['/api/agenda','/api/post-its','/api/pdv/usuario/ponto','/api/perfis-permissao','/api/integracoes/personalizadas','/api/funcionarios/permissao','/api/caixa/movimento','/api/controle-sistema/mensagem','/api/backup/configuracoes','/api/bot/config','/api/bot/regras','/api/fidelidade/ajustar'].includes(rota);
 }
 function temDadosUtilizaveis(payload){
@@ -1818,15 +1820,18 @@ async function fazerLogin(){
     currentSessionToken = r.token;
     try{localStorage.setItem('erp_user',JSON.stringify(currentUser));localStorage.setItem('erp_token',currentSessionToken);}catch(e){}
     // Busca perfis mas não trava o login se falhar - fix do bug que deixava na tela de login
-    try{
-      const perfisResposta=await apiGET('/api/perfis-permissao');
-      window._perfisPermissao=perfisResposta.perfis||[];
-    }catch(e){ window._perfisPermissao=[]; }
+    // Diretoria de grupo não tem perfil de funcionário: pula a busca.
+    if(currentUser?.tipo_usuario !== 'diretoria'){
+      try{
+        const perfisResposta=await apiGET('/api/perfis-permissao');
+        window._perfisPermissao=perfisResposta.perfis||[];
+      }catch(e){ window._perfisPermissao=[]; }
+    } else window._perfisPermissao=[];
     const roleLower = String(currentUser.role||'').toLowerCase().trim();
     // Apenas admin explícito (papel/cargo de administrador) ou nível 6
     // recebem acesso total. Ser da matriz NÃO é ser administrador.
     const isAdminBase = ['admin','adm','administrador','administrador geral'].includes(roleLower) || (currentUser.nivel_permissao||0) >=6;
-    if(!isAdminBase && !perfilPersonalizadoDoUsuario()){
+    if(currentUser?.tipo_usuario !== 'diretoria' && !isAdminBase && !perfilPersonalizadoDoUsuario()){
       if(errEl) errEl.textContent='Perfil de acesso não configurado. Solicite ao administrador que atribua um nível de permissão.';
       currentUser=null; currentSessionToken=null;
       try{localStorage.removeItem('erp_user');localStorage.removeItem('erp_token');}catch(e){}
@@ -1854,6 +1859,8 @@ function toggleSidebar(forceOpen){
   sidebar.classList.toggle('hidden', forceOpen === undefined ? !sidebar.classList.contains('hidden') : !forceOpen);
 }
 function showView(view){
+  /* Diretoria de grupo: só a visão consolidada existe para ela. */
+  if(typeof ehDiretoriaGrupoFront==='function' && ehDiretoriaGrupoFront()) view='grupo-empresas';
   /* v12: usuário PDV (operador/caixa/vendedor/atendente) só abre as telas
      do PDV + o próprio painel de atalhos ('dashboard' → painel do perfil)
      + 'clientes' para o atendente (consultar/cadastrar cliente). O resto
@@ -1896,6 +1903,7 @@ function showView(view){
     tesouraria: renderTesouraria, 'tesouraria-bancos': renderTesourariaBancos, 'caixas-adm': renderCaixasAdm, 'configuracoes': renderConfiguracoes, 'acesso-remoto': renderAcessoRemoto, 'notas-fiscais': renderNotasFiscais, autorizacoes: renderAutorizacoes,
     ponto: renderPonto, ferias: renderFerias, holerites: renderHolerites, rescisao: renderRescisao,
     'documentos-rh': renderDocumentosRH, logistica: renderLogistica, frota: renderFrotaVeiculos, checklists: renderChecklists, chamados: renderChamados, 'protocolo-entregas': renderProtocoloEntregas,
+    'grupo-empresas': renderGrupoEmpresas,
     'bot-config': renderBotConfig, gerente: renderGerente, 'ia-vendas': renderIAVendas,
     crm: renderCRM, boletos: renderBoletos, ifood: renderIfood, integracoes: renderIntegracoes, metas: renderMetas, 'meta-ia': renderMetaIA,'funcionarios_completo': renderFuncionariosCompleto,
   'folha_pagamento': renderFolhaPagamento, 'treinamentos_viagens': renderTreinamentosViagens, 'crm_leads': renderCrmLeads, 'suporte_tecnico': renderSuporteTecnico, 'lgpd_aceite': renderLgpdAceite, seguranca: renderSeguranca, transporte: renderTransporte, 'bot-celular': renderBotCelular, 'site-eventos': renderSiteEventos, 'auditoria-exclusoes': renderAuditoriaExclusoes
@@ -1970,6 +1978,12 @@ function perfilPersonalizadoDoUsuario(){
 }
 
 function aplicarMenuPerfil(){
+  if(typeof ehDiretoriaGrupoFront==='function' && ehDiretoriaGrupoFront()){
+    document.querySelectorAll('.menu-item').forEach(item=>item.classList.toggle('hidden', item.dataset.view!=='grupo-empresas'));
+    document.querySelectorAll('.menu-group').forEach(group=>group.classList.toggle('hidden', !group.querySelector('.menu-item[data-view="grupo-empresas"]')));
+    document.querySelectorAll('[data-so-adm]').forEach(e=>e.classList.add('hidden'));
+    return;
+  }
   const r=String(currentUser?.role||'').toLowerCase().trim();
   const isAdmin=['admin','adm','administrador','administrador geral'].includes(r)||(currentUser?.nivel_permissao||0)>=6;
   if(isAdmin||!currentUser){document.querySelectorAll('.menu-item,.menu-group').forEach(e=>e.classList.remove('hidden'));aplicarFiltroSegmentoMenu();return;} /* v6: sem sessão mostra o menu inteiro */
@@ -5669,6 +5683,274 @@ async function copiarLinkLojaEmpresa(){
   catch(e){ input.select(); document.execCommand('copy'); }
   if(status) status.textContent='Link copiado ✓';
 }
+/* ===== GRUPOS DE EMPRESAS E DIRETORIA (sql/25) =====
+   ADM da empresa: forma o grupo, entra pelo código (opt-in), sai e
+   define a região. Diretoria: visão consolidada somente leitura do
+   grupo (regional só a região dele); o diretor do grupo cadastra
+   diretores e define regiões. Nada aqui opera dentro das empresas. */
+function ehDiretoriaGrupoFront(user){
+  const u = user || currentUser;
+  return !!u && u.tipo_usuario === 'diretoria';
+}
+const PAPEIS_DIRETORIA_FRONT = [
+  ['DIRETOR_GRUPO','Diretor do grupo'],
+  ['DIRETOR_REGIONAL','Diretor regional'],
+  ['CEO','CEO'],
+  ['CFO','CFO'],
+  ['CONSELHEIRO','Conselheiro']
+];
+function rotuloPapelDiretoria(papel){
+  const achado = PAPEIS_DIRETORIA_FRONT.find(p => p[0] === papel);
+  return achado ? achado[1] : (papel || '');
+}
+async function renderGrupoEmpresas(){
+  const c = document.getElementById('content');
+  if(ehDiretoriaGrupoFront()) return renderGrupoDiretoria(c);
+  c.innerHTML = `<h1 class="page-title">Grupo de empresas</h1><p class="page-sub">Forme um grupo econômico, entre num grupo existente pelo código ou gerencie o vínculo da sua empresa. A operação continua isolada — a diretoria só enxerga o consolidado.</p>
+    <div class="card" id="grupoEmpresaBox"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
+  lucide.createIcons();
+  const r = await apiGET('/api/grupo/minha-empresa');
+  const box = document.getElementById('grupoEmpresaBox');
+  if(!box) return;
+  if(r.erro || !r.sucesso){
+    box.innerHTML = `<div class="card-title"><i data-lucide="building-2"></i> Grupo de empresas</div>
+      <p style="color:var(--danger);margin-top:10px">${escaparHtmlIntegracao(r.erro || 'Não foi possível carregar o grupo da empresa.')}</p>`;
+    lucide.createIcons();
+    return;
+  }
+  const emp = r.empresa || {};
+  const grupo = r.grupo;
+  if(!grupo){
+    box.innerHTML = `
+    <div class="grid-2">
+      <div class="card" style="margin:0"><div class="card-title"><i data-lucide="landmark"></i> Formar um grupo</div>
+        <p class="card-sub" style="margin:8px 0">Sua empresa (<b>${escaparHtmlIntegracao(emp.nome||'')}</b>) entra como a primeira e você vira o <b>diretor do grupo</b>, com login de diretoria próprio (mesma tela de login, visão consolidada somente leitura).</p>
+        <div class="form-grid">
+          <div class="form-group" style="grid-column:1/-1"><label>Nome do grupo *</label><input id="grpNome" placeholder="Ex.: Grupo Silva de Comércio"></div>
+          <div class="form-group"><label>Região da sua empresa</label><input id="grpRegiao" placeholder="Ex.: Curitiba e região"></div>
+          <div class="form-group"><label>Matrícula da diretoria *</label><input id="grpMatricula" placeholder="Ex.: DIR-SILVA" autocomplete="off"></div>
+          <div class="form-group"><label>Nome do diretor</label><input id="grpNomeDiretor" value="${escaparHtmlIntegracao(currentUser?.nome||'')}"></div>
+          <div class="form-group"><label>Senha da diretoria</label><input id="grpSenha" type="password" autocomplete="new-password" placeholder="Mín. 8, letras e números — ou deixe vazio p/ temporária"></div>
+        </div>
+        <p style="font-size:12px;color:var(--muted);margin-top:8px">A matrícula da diretoria é um login novo, diferente do seu login de ADM. Sem senha definida, o sistema gera uma temporária (troca obrigatória no primeiro acesso).</p>
+        <div class="form-actions"><button class="btn btn-primary" onclick="criarGrupoEmpresas()"><i data-lucide="landmark"></i> Formar grupo</button></div>
+      </div>
+      <div class="card" style="margin:0"><div class="card-title"><i data-lucide="key-round"></i> Entrar num grupo existente</div>
+        <p class="card-sub" style="margin:8px 0">Informe o código que o diretor do grupo te passou. Nenhuma empresa entra sem a confirmação do ADM dela — a sua operação, funcionários e dados continuam isolados; a diretoria passa a ver só o consolidado.</p>
+        <div class="form-grid">
+          <div class="form-group"><label>Código do grupo *</label><input id="grpCodigo" placeholder="GRP-XXXXXX" autocomplete="off" style="text-transform:uppercase"></div>
+          <div class="form-group"><label>Região da sua empresa</label><input id="grpEntrarRegiao" placeholder="Ex.: Sul"></div>
+        </div>
+        <label style="display:flex;gap:8px;align-items:flex-start;margin-top:12px;font-size:13px"><input id="grpConfirmacao" type="checkbox" style="width:auto;height:18px;margin-top:1px"> Confirmo que quero vincular a minha empresa a este grupo e autorizo a diretoria a ver os números consolidados dela.</label>
+        <div class="form-actions"><button class="btn btn-primary" onclick="entrarGrupoEmpresas()"><i data-lucide="log-in"></i> Entrar no grupo</button></div>
+      </div>
+    </div>`;
+    lucide.createIcons();
+    return;
+  }
+  const empresas = (r.empresas_grupo || []).map(e => `<tr><td>${escaparHtmlIntegracao(e.nome||('Empresa '+e.empresa_id))}</td><td>${escaparHtmlIntegracao(e.regiao||'Sem região')}</td></tr>`).join('');
+  box.innerHTML = `
+    <div class="card-title"><i data-lucide="landmark"></i> ${escaparHtmlIntegracao(grupo.nome||'Grupo de empresas')}</div>
+    <p class="card-sub" style="margin:8px 0">Sua empresa faz parte deste grupo${emp.grupo_entrou_em ? ' desde ' + escaparHtmlIntegracao(String(emp.grupo_entrou_em).slice(0,10).split('-').reverse().join('/')) : ''}. A diretoria vê o consolidado; sua operação continua isolada das outras empresas.</p>
+    ${grupo.codigo ? `<div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:12px 14px;margin:12px 0">
+      <b>Código do grupo para convidar outras empresas:</b>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px">
+        <input id="grpCodigoAtual" readonly value="${escaparHtmlIntegracao(grupo.codigo)}" style="flex:1;min-width:180px;padding:10px;border:1px solid #bbf7d0;border-radius:10px;background:#fff;font-weight:700;letter-spacing:1px">
+        <button class="btn btn-secondary" onclick="copiarCodigoGrupo()">Copiar código</button>
+      </div>
+      <p style="font-size:12px;color:var(--muted);margin:8px 0 0">O ADM de cada empresa confirma a entrada com este código. Guarde como convite: quem tem o código pode pedir para entrar.</p>
+    </div>` : ''}
+    <div class="grid-2">
+      <div>
+        <div class="card-title" style="font-size:15px"><i data-lucide="building-2"></i> Empresas do grupo (${grupo.total_empresas||0})</div>
+        <div class="tablewrap" style="margin-top:10px"><table class="data-table"><thead><tr><th>Empresa</th><th>Região</th></tr></thead><tbody>${empresas || '<tr><td colspan="2">Nenhuma empresa vinculada.</td></tr>'}</tbody></table></div>
+      </div>
+      <div>
+        <div class="card-title" style="font-size:15px"><i data-lucide="map-pin"></i> Região da sua empresa</div>
+        <p class="card-sub" style="margin:8px 0">O diretor regional enxerga só as empresas da região dele. Texto livre — combine o nome da região com a diretoria.</p>
+        <div class="form-grid"><div class="form-group"><label>Região</label><input id="grpMinhaRegiao" value="${escaparHtmlIntegracao(emp.regiao||'')}" placeholder="Ex.: Curitiba e região"></div></div>
+        <div class="form-actions"><button class="btn btn-secondary" onclick="salvarRegiaoMinhaEmpresa()"><i data-lucide="save"></i> Salvar região</button></div>
+        <div style="border-top:1px solid var(--border);margin-top:16px;padding-top:14px">
+          <div class="card-title" style="font-size:15px"><i data-lucide="log-out"></i> Sair do grupo</div>
+          <p class="card-sub" style="margin:8px 0">Ao sair, a diretoria deixa de ver os números da sua empresa na hora. Nada da sua operação muda.</p>
+          <div class="form-actions"><button class="btn btn-danger" onclick="sairGrupoEmpresas()">Sair do grupo</button></div>
+        </div>
+      </div>
+    </div>`;
+  lucide.createIcons();
+}
+async function criarGrupoEmpresas(){
+  const corpo = {
+    nome: document.getElementById('grpNome')?.value || '',
+    regiao: document.getElementById('grpRegiao')?.value || '',
+    matricula_diretoria: document.getElementById('grpMatricula')?.value || '',
+    nome_diretor: document.getElementById('grpNomeDiretor')?.value || '',
+    senha_diretoria: document.getElementById('grpSenha')?.value || ''
+  };
+  const r = await apiPOST('/api/grupo/criar', corpo);
+  if(r && r.sucesso){
+    let aviso = 'Grupo formado!\n\nCódigo do grupo: ' + (r.grupo?.codigo || '') + '\nLogin de diretoria: ' + (r.diretor?.matricula || '');
+    if(r.senha_temporaria) aviso += '\nSenha temporária da diretoria: ' + r.senha_temporaria + '\n\nGuarde agora — ela só aparece aqui e será trocada no primeiro acesso.';
+    else aviso += '\n\nEntre com a matrícula da diretoria e a senha que você definiu para ver o consolidado.';
+    alert(aviso);
+    toast('Grupo de empresas formado.');
+    renderGrupoEmpresas();
+  } else toast((r && r.erro) || 'Não foi possível formar o grupo.', 'error');
+}
+async function entrarGrupoEmpresas(){
+  const corpo = {
+    codigo: document.getElementById('grpCodigo')?.value || '',
+    regiao: document.getElementById('grpEntrarRegiao')?.value || '',
+    confirmacao: !!document.getElementById('grpConfirmacao')?.checked
+  };
+  if(!corpo.confirmacao){ toast('Confirme a entrada da sua empresa no grupo.', 'error'); return; }
+  const r = await apiPOST('/api/grupo/entrar', corpo);
+  if(r && r.sucesso){ toast(r.mensagem || 'Sua empresa entrou no grupo.'); renderGrupoEmpresas(); }
+  else toast((r && r.erro) || 'Não foi possível entrar no grupo.', 'error');
+}
+async function sairGrupoEmpresas(){
+  if(!confirm('Sair do grupo de empresas? A diretoria deixa de ver os números da sua empresa imediatamente.')) return;
+  const r = await apiPOST('/api/grupo/sair', { confirmacao: true });
+  if(r && r.sucesso){ toast(r.mensagem || 'Sua empresa saiu do grupo.'); renderGrupoEmpresas(); }
+  else toast((r && r.erro) || 'Não foi possível sair do grupo.', 'error');
+}
+async function salvarRegiaoMinhaEmpresa(){
+  const r = await apiPOST('/api/grupo/minha-empresa/regiao', { regiao: document.getElementById('grpMinhaRegiao')?.value || '' });
+  if(r && r.sucesso){ toast('Região salva.'); renderGrupoEmpresas(); }
+  else toast((r && r.erro) || 'Não foi possível salvar a região.', 'error');
+}
+function copiarCodigoGrupo(){
+  const campo = document.getElementById('grpCodigoAtual');
+  if(!campo) return;
+  campo.select();
+  try{ navigator.clipboard.writeText(campo.value); toast('Código do grupo copiado.'); }
+  catch(e){ document.execCommand('copy'); toast('Código do grupo copiado.'); }
+}
+async function renderGrupoDiretoria(c, periodo){
+  const hoje = new Date();
+  const fimPadrao = hoje.toISOString().slice(0,10);
+  const inicioPadrao = fimPadrao.slice(0,8) + '01';
+  const inicio = periodo?.inicio || inicioPadrao;
+  const fim = periodo?.fim || fimPadrao;
+  c.innerHTML = `<h1 class="page-title">Diretoria do grupo</h1><p class="page-sub">Visão consolidada somente leitura — a diretoria não opera dentro das empresas.</p>
+    <div class="card" id="grupoDiretoriaBox"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando consolidado...</p></div></div>`;
+  lucide.createIcons();
+  const r = await apiGET('/api/grupo/consolidado?inicio=' + encodeURIComponent(inicio) + '&fim=' + encodeURIComponent(fim));
+  const box = document.getElementById('grupoDiretoriaBox');
+  if(!box) return;
+  if(r.erro || !r.sucesso){
+    box.innerHTML = `<p style="color:var(--danger)">${escaparHtmlIntegracao(r.erro || 'Não foi possível carregar o consolidado do grupo.')}</p>`;
+    return;
+  }
+  const t = r.totais || {};
+  const ehDiretorGrupo = r.diretor?.papel === 'DIRETOR_GRUPO';
+  const kpi = (rotulo, valor, sub) => `<div class="kpi-card"><div><div class="kpi-label">${rotulo}</div><div class="kpi-value">${valor}</div>${sub ? `<div class="kpi-sub">${sub}</div>` : ''}</div></div>`;
+  const linhasEmpresas = (r.comparativo || []).map(e => `<tr>
+      <td><b>${escaparHtmlIntegracao(e.nome||'')}</b><br><small style="color:var(--muted)">${escaparHtmlIntegracao(e.plano||'')} · ${escaparHtmlIntegracao(e.status||'')}${e.dias_restantes_trial !== null && e.dias_restantes_trial !== undefined ? ' · trial: ' + e.dias_restantes_trial + ' dia(s)' : ''}</small></td>
+      <td>${escaparHtmlIntegracao(e.regiao||'Sem região')}${ehDiretorGrupo ? `<div style="display:flex;gap:6px;margin-top:6px"><input id="grpRegiaoEmpresa-${e.empresa_id}" value="${escaparHtmlIntegracao(e.regiao||'')}" placeholder="Região" style="padding:6px 8px;border:1px solid var(--border);border-radius:7px;max-width:150px"><button class="btn btn-sm btn-secondary" onclick="salvarRegiaoEmpresaGrupo(${e.empresa_id})">Salvar</button></div>` : ''}</td>
+      <td>${e.unidades||0}</td><td>${e.funcionarios||0}</td><td>${e.produtos||0}</td><td>${e.clientes||0}</td>
+      <td><b>${fmt(e.vendas_periodo||0)}</b><br><small style="color:var(--muted)">${e.qtd_vendas_periodo||0} venda(s) · ${Number(e.participacao_vendas_pct||0).toLocaleString('pt-BR')}%</small>
+        <div style="height:6px;background:#e5e7eb;border-radius:99px;margin-top:5px;min-width:90px"><div style="height:6px;border-radius:99px;background:var(--accent);width:${Math.max(0,Math.min(100,Number(e.participacao_vendas_pct||0)))}%"></div></div></td>
+      <td>${fmt(e.contas_receber_abertas||0)}</td><td>${fmt(e.contas_pagar_abertas||0)}</td>
+    </tr>`).join('');
+  const linhasRegioes = (r.por_regiao || []).map(x => `<tr><td>${escaparHtmlIntegracao(x.regiao)}</td><td>${x.empresas}</td><td>${fmt(x.vendas_periodo)}</td><td>${fmt(x.contas_receber_abertas)}</td><td>${fmt(x.contas_pagar_abertas)}</td></tr>`).join('');
+  const opcoesPapel = (atual) => PAPEIS_DIRETORIA_FRONT.map(p => `<option value="${p[0]}" ${p[0]===atual?'selected':''}>${p[1]}</option>`).join('');
+  const linhasDiretores = (r.diretores || []).map(d => `<tr>
+      <td><b>${escaparHtmlIntegracao(d.nome||'')}</b><br><small style="color:var(--muted)">${escaparHtmlIntegracao(d.matricula||'')}${d.deve_trocar_senha ? ' · troca de senha pendente' : ''}</small></td>
+      <td>${ehDiretorGrupo ? `<select id="grpDirPapel-${d.id}" style="padding:6px 8px;border:1px solid var(--border);border-radius:7px">${opcoesPapel(d.papel)}</select>` : escaparHtmlIntegracao(d.papel_rotulo||d.papel||'')}</td>
+      <td>${ehDiretorGrupo ? `<input id="grpDirRegiao-${d.id}" value="${escaparHtmlIntegracao(d.regiao||'')}" placeholder="Só regional" style="padding:6px 8px;border:1px solid var(--border);border-radius:7px;max-width:150px">` : escaparHtmlIntegracao(d.regiao||'—')}</td>
+      <td><span class="badge ${d.ativo ? 'ok' : 'danger'}">${d.ativo ? 'Ativo' : 'Inativo'}</span></td>
+      <td>${ehDiretorGrupo ? `<div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-sm btn-secondary" onclick="salvarDiretorGrupo(${d.id})">Salvar</button><button class="btn btn-sm btn-secondary" onclick="redefinirSenhaDiretorGrupo(${d.id})">Nova senha temporária</button>${d.ativo ? `<button class="btn btn-sm btn-danger" onclick="desativarDiretorGrupo(${d.id})">Desativar</button>` : ''}</div>` : ''}</td>
+    </tr>`).join('');
+  box.innerHTML = `
+    <div class="card-title"><i data-lucide="landmark"></i> ${escaparHtmlIntegracao(r.grupo?.nome||'Grupo de empresas')}</div>
+    <p class="card-sub" style="margin:8px 0">${escaparHtmlIntegracao(r.diretor?.nome||'')} · ${escaparHtmlIntegracao(r.diretor?.papel_rotulo||'')}${r.escopo?.tipo === 'regiao' ? ' · região: <b>' + escaparHtmlIntegracao(r.escopo.regiao||'não definida') + '</b> (você vê só as empresas dela)' : ' · visão do grupo todo'}${r.grupo?.codigo ? ' · código do grupo: <b>' + escaparHtmlIntegracao(r.grupo.codigo) + '</b>' : ''}</p>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin:12px 0">
+      <div class="form-group"><label>Vendas de</label><input id="grpPeriodoInicio" type="date" value="${escaparHtmlIntegracao(r.periodo?.inicio||inicio)}"></div>
+      <div class="form-group"><label>até</label><input id="grpPeriodoFim" type="date" value="${escaparHtmlIntegracao(r.periodo?.fim||fim)}"></div>
+      <button class="btn btn-secondary" onclick="recarregarConsolidadoGrupo()"><i data-lucide="refresh-cw"></i> Atualizar período</button>
+    </div>
+    <div class="kpi-grid">
+      ${kpi('Empresas', t.empresas||0, (t.unidades||0) + ' unidade(s) · ' + (t.funcionarios||0) + ' funcionário(s)')}
+      ${kpi('Vendas no período', fmt(t.vendas_periodo||0), (t.qtd_vendas_periodo||0) + ' venda(s)')}
+      ${kpi('A receber em aberto', fmt(t.contas_receber_abertas||0), '')}
+      ${kpi('A pagar em aberto', fmt(t.contas_pagar_abertas||0), '')}
+      ${kpi('Produtos / clientes', (t.produtos||0) + ' / ' + (t.clientes||0), 'catálogo e base somados')}
+    </div>
+    <div class="card-title" style="font-size:15px;margin-top:8px"><i data-lucide="bar-chart-3"></i> Comparativo entre empresas</div>
+    <div class="tablewrap" style="overflow-x:auto;margin-top:10px"><table class="data-table"><thead><tr><th>Empresa</th><th>Região</th><th>Unidades</th><th>Funcionários</th><th>Produtos</th><th>Clientes</th><th>Vendas no período</th><th>A receber</th><th>A pagar</th></tr></thead>
+      <tbody>${linhasEmpresas || '<tr><td colspan="9">Nenhuma empresa neste escopo. ' + (r.escopo?.tipo === 'regiao' ? 'Confira se as empresas estão com a região definida igual à sua.' : 'Convide empresas pelo código do grupo.') + '</td></tr>'}</tbody></table></div>
+    <div class="grid-2" style="margin-top:16px">
+      <div>
+        <div class="card-title" style="font-size:15px"><i data-lucide="map"></i> Por região</div>
+        <div class="tablewrap" style="overflow-x:auto;margin-top:10px"><table class="data-table"><thead><tr><th>Região</th><th>Empresas</th><th>Vendas</th><th>A receber</th><th>A pagar</th></tr></thead>
+        <tbody>${linhasRegioes || '<tr><td colspan="5">Sem empresas neste escopo.</td></tr>'}</tbody></table></div>
+      </div>
+      <div>
+        <div class="card-title" style="font-size:15px"><i data-lucide="users"></i> Diretoria</div>
+        <div class="tablewrap" style="overflow-x:auto;margin-top:10px"><table class="data-table"><thead><tr><th>Diretor</th><th>Papel</th><th>Região</th><th>Status</th><th></th></tr></thead>
+        <tbody>${linhasDiretores || '<tr><td colspan="5">Nenhum diretor cadastrado.</td></tr>'}</tbody></table></div>
+      </div>
+    </div>
+    ${ehDiretorGrupo ? `<div style="border-top:1px solid var(--border);margin-top:18px;padding-top:16px">
+      <div class="card-title" style="font-size:15px"><i data-lucide="user-plus"></i> Cadastrar diretor (regional ou alto escalão)</div>
+      <p class="card-sub" style="margin:8px 0">Diretor regional vê só a região dele; CEO, CFO e conselheiro veem o grupo todo, somente leitura. A senha é temporária e trocada no primeiro acesso.</p>
+      <div class="form-grid">
+        <div class="form-group"><label>Nome *</label><input id="grpNovoDirNome"></div>
+        <div class="form-group"><label>Matrícula da diretoria *</label><input id="grpNovoDirMatricula" placeholder="Ex.: DIR-SUL" autocomplete="off"></div>
+        <div class="form-group"><label>Papel</label><select id="grpNovoDirPapel">${opcoesPapel('DIRETOR_REGIONAL')}</select></div>
+        <div class="form-group"><label>Região (só regional)</label><input id="grpNovoDirRegiao" placeholder="Ex.: Sul"></div>
+      </div>
+      <div class="form-actions"><button class="btn btn-primary" onclick="cadastrarDiretorGrupo()"><i data-lucide="user-plus"></i> Cadastrar diretor</button></div>
+    </div>` : ''}`;
+  lucide.createIcons();
+}
+function recarregarConsolidadoGrupo(){
+  renderGrupoDiretoria(document.getElementById('content'), {
+    inicio: document.getElementById('grpPeriodoInicio')?.value || '',
+    fim: document.getElementById('grpPeriodoFim')?.value || ''
+  });
+}
+async function salvarRegiaoEmpresaGrupo(empresaId){
+  const r = await apiPOST('/api/grupo/empresas/' + empresaId + '/regiao', { regiao: document.getElementById('grpRegiaoEmpresa-' + empresaId)?.value || '' });
+  if(r && r.sucesso){ toast('Região da empresa salva.'); recarregarConsolidadoGrupo(); }
+  else toast((r && r.erro) || 'Não foi possível salvar a região.', 'error');
+}
+async function cadastrarDiretorGrupo(){
+  const corpo = {
+    nome: document.getElementById('grpNovoDirNome')?.value || '',
+    matricula: document.getElementById('grpNovoDirMatricula')?.value || '',
+    papel: document.getElementById('grpNovoDirPapel')?.value || '',
+    regiao: document.getElementById('grpNovoDirRegiao')?.value || ''
+  };
+  const r = await apiPOST('/api/grupo/diretores', corpo);
+  if(r && r.sucesso){
+    alert('Diretor cadastrado!\n\nLogin de diretoria: ' + (r.diretor?.matricula || '') + '\nSenha temporária: ' + (r.senha_temporaria || '') + '\n\nEntregue ao diretor — a senha só aparece agora e será trocada no primeiro acesso.');
+    toast('Diretor cadastrado.');
+    recarregarConsolidadoGrupo();
+  } else toast((r && r.erro) || 'Não foi possível cadastrar o diretor.', 'error');
+}
+async function salvarDiretorGrupo(id){
+  const corpo = {
+    papel: document.getElementById('grpDirPapel-' + id)?.value || '',
+    regiao: document.getElementById('grpDirRegiao-' + id)?.value || ''
+  };
+  const r = await apiPOST('/api/grupo/diretores/' + id + '/editar', corpo);
+  if(r && r.sucesso){ toast('Diretor salvo.'); recarregarConsolidadoGrupo(); }
+  else toast((r && r.erro) || 'Não foi possível salvar o diretor.', 'error');
+}
+async function desativarDiretorGrupo(id){
+  if(!confirm('Desativar este acesso de diretoria? As sessões dele são encerradas na hora.')) return;
+  const r = await apiPOST('/api/grupo/diretores/' + id + '/desativar', {});
+  if(r && r.sucesso){ toast(r.mensagem || 'Diretor desativado.'); recarregarConsolidadoGrupo(); }
+  else toast((r && r.erro) || 'Não foi possível desativar o diretor.', 'error');
+}
+async function redefinirSenhaDiretorGrupo(id){
+  if(!confirm('Gerar uma nova senha temporária para este diretor? A senha atual deixa de valer e as sessões dele são encerradas.')) return;
+  const r = await apiPOST('/api/grupo/diretores/' + id + '/redefinir-senha', {});
+  if(r && r.sucesso) alert('Nova senha temporária: ' + (r.senha_temporaria || '') + '\n\nEla só aparece agora e será trocada no próximo acesso do diretor.');
+  else toast((r && r.erro) || 'Não foi possível redefinir a senha.', 'error');
+}
 async function renderConfiguracoes(){
   const c = document.getElementById('content');
   c.innerHTML = `<h1 class="page-title">Configurações</h1><p class="page-sub">Dados do administrador, dados da matriz/empresa, integrações fiscais, senha do ADM e ajuda — só o administrador vê esta tela.</p>
@@ -8793,7 +9075,15 @@ function usuarioParaPersistir(usuario){
     unidade_id: usuario.unidade_id || null,
     unidade_tipo: usuario.unidade_tipo || '',
     unidade_nome: usuario.unidade_nome || '',
-    filiais_visiveis: usuario.filiais_visiveis ?? null
+    filiais_visiveis: usuario.filiais_visiveis ?? null,
+    tipo_usuario: usuario.tipo_usuario || null,
+    grupo_id: usuario.grupo_id ?? null,
+    grupo_nome: usuario.grupo_nome || '',
+    papel_grupo: usuario.papel_grupo || null,
+    papel_grupo_rotulo: usuario.papel_grupo_rotulo || '',
+    regiao: usuario.regiao || null,
+    diretor_id: usuario.diretor_id ?? null,
+    deve_trocar_senha: !!usuario.deve_trocar_senha
   };
 }
 async function iniciarSessao(){
@@ -8812,6 +9102,12 @@ async function iniciarSessao(){
   } catch(e){}
   try { atualizarListaDeLogos(); } catch(e){}
   try { aplicarLogoSelecionada(); } catch(e){}
+  if(typeof ehDiretoriaGrupoFront==='function' && ehDiretoriaGrupoFront()){
+    try { showView('grupo-empresas'); } catch(e){ console.log('showView diretoria falhou', e); }
+    try { if(window.lucide) lucide.createIcons(); } catch(e){}
+    console.log('✅ Sessão de diretoria iniciada para', currentUser?.matricula);
+    return;
+  }
   /* Identidade da empresa no servidor (segmento + logo publicada): vale
      para todos os usuários. Carrega antes de abrir a tela inicial. */
   try { await carregarIdentidadeEmpresa(); } catch(e){}
@@ -8865,8 +9161,12 @@ async function restaurarSessao(){
     }
     currentUser=usuarioParaPersistir(validacao.usuario);
     localStorage.setItem('erp_user',JSON.stringify(currentUser));
-    const perfisResposta=await apiGET('/api/perfis-permissao');
-    window._perfisPermissao=perfisResposta.perfis||[];
+    if(currentUser?.tipo_usuario === 'diretoria'){
+      window._perfisPermissao=[];
+    } else {
+      const perfisResposta=await apiGET('/api/perfis-permissao');
+      window._perfisPermissao=perfisResposta.perfis||[];
+    }
     await iniciarSessao();
   }catch(e){
     currentUser=null; currentSessionToken=null;

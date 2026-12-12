@@ -86,27 +86,74 @@ function tokenDaRequisicao(req) {
    sessões válidas do banco para o Map (ver o startup, após loadDB).
    Sem a migração sql/13, o insert falha e o login continua valendo
    só até o restart (o erro é só registrado, não derruba o login). */
-async function criarSessao(funcionario, req) {
+async function registrarSessao(sessao, req) {
   const token = 'sess-' + crypto.randomBytes(32).toString('hex');
   const agoraMs = Date.now();
-  const sessao = {
-    funcionario_id: funcionario.id,
-    empresa_id: empresaIdDe(funcionario),
-    matricula: funcionario.matricula || null,
-    criada_em: new Date(agoraMs).toISOString(),
-    expira_em: agoraMs + SESSAO_TTL_MS,
-    ip: (req && req.ip) ? String(req.ip) : null
-  };
+  sessao.criada_em = new Date(agoraMs).toISOString();
+  sessao.expira_em = agoraMs + SESSAO_TTL_MS;
+  sessao.ip = (req && req.ip) ? String(req.ip) : null;
   SESSOES.set(token, sessao);
   try {
     DB.sessoes = DB.sessoes || [];
-    DB.sessoes.push({ token, funcionario_id: sessao.funcionario_id, empresa_id: sessao.empresa_id, matricula: sessao.matricula, criada_em: sessao.criada_em, expira_em: new Date(sessao.expira_em).toISOString(), ip: sessao.ip, ultimo_uso: sessao.criada_em });
+    const linha = { token, funcionario_id: sessao.funcionario_id ?? null, empresa_id: sessao.empresa_id ?? null, matricula: sessao.matricula || null, criada_em: sessao.criada_em, expira_em: new Date(sessao.expira_em).toISOString(), ip: sessao.ip, ultimo_uso: sessao.criada_em };
+    // Escopo da diretoria (sql/25) só entra na linha da sessão dela —
+    // a linha do funcionário continua idêntica à de antes da migração.
+    if (sessao.tipo_sessao === 'diretoria') {
+      linha.tipo_sessao = 'diretoria';
+      linha.grupo_id = sessao.grupo_id;
+      linha.diretor_id = sessao.diretor_id;
+      linha.papel_grupo = sessao.papel_grupo;
+      linha.regiao_grupo = sessao.regiao_grupo || null;
+    }
+    DB.sessoes.push(linha);
     if (USAR_SUPABASE) {
-      const { error } = await supabase.from('sessoes').insert({ token, funcionario_id: sessao.funcionario_id, empresa_id: sessao.empresa_id, matricula: sessao.matricula, criada_em: sessao.criada_em, expira_em: new Date(sessao.expira_em).toISOString(), ip: sessao.ip, ultimo_uso: sessao.criada_em });
+      let { error } = await supabase.from('sessoes').insert(linha);
+      if (error && linha.tipo_sessao === 'diretoria') {
+        // Colunas da sql/25 ainda não existem: a sessão vale em memória
+        // até o restart (as rotas de grupo pedem a migração de qualquer
+        // forma) e o login não quebra.
+        const legada = { ...linha };
+        delete legada.tipo_sessao; delete legada.grupo_id; delete legada.diretor_id;
+        delete legada.papel_grupo; delete legada.regiao_grupo;
+        ({ error } = await supabase.from('sessoes').insert(legada));
+      }
       if (error) console.error('Não foi possível persistir a sessão no Supabase:', error.message);
     } else saveDB();
   } catch (e) { console.error('Não foi possível persistir a sessão:', e.message); }
   return token;
+}
+async function criarSessao(funcionario, req) {
+  return registrarSessao({
+    funcionario_id: funcionario.id,
+    empresa_id: empresaIdDe(funcionario),
+    matricula: funcionario.matricula || null
+  }, req);
+}
+// Sessão da diretoria de grupo: não pertence a empresa nenhuma — carrega
+// grupo, diretor, papel e região. O middleware (permissoes.js) barra
+// qualquer API operacional para ela; só /api/grupo/* responde.
+async function criarSessaoDiretoria(diretor, req) {
+  return registrarSessao({
+    funcionario_id: null,
+    empresa_id: null,
+    matricula: diretor.matricula || null,
+    tipo_sessao: 'diretoria',
+    grupo_id: Number(diretor.grupo_id),
+    diretor_id: diretor.id,
+    papel_grupo: diretor.papel,
+    regiao_grupo: diretor.regiao || null
+  }, req);
+}
+function revogarSessoesDiretor(diretorId) {
+  for (const [token, sessao] of SESSOES) {
+    if (sessao && sessao.tipo_sessao === 'diretoria' && String(sessao.diretor_id) === String(diretorId)) SESSOES.delete(token);
+  }
+  try {
+    if (Array.isArray(DB.sessoes)) DB.sessoes = DB.sessoes.filter(s => !(s && s.tipo_sessao === 'diretoria' && String(s.diretor_id) === String(diretorId)));
+    if (USAR_SUPABASE) {
+      supabase.from('sessoes').delete().eq('diretor_id', diretorId).then(({ error }) => { if (error) console.error('Não foi possível revogar sessões do diretor:', error.message); }).catch(e => console.error('Não foi possível revogar sessões do diretor:', e.message));
+    } else saveDB();
+  } catch (e) { console.error('Não foi possível revogar sessões do diretor:', e.message); }
 }
 function revogarSessao(token) {
   if (!token) return false;
@@ -285,6 +332,12 @@ app.use(permissoes.middlewareApi({
 let DB = {};
 const TABELAS = ['empresas','unidades','funcionarios','produtos','clientes','fidelidade','fornecedores','caixas','tesouraria','vendas','comandas','contas','notas_fiscais','autorizacoes','ponto','ferias','holerites','documentos_rh','remessas','patrimonio','imoveis','eventos','fichas_tecnicas','ordens_servico','estoque','mov_estoque','pdv_emergencial','log_bloqueio','log_caixa','mov_caixa','logistica','frota','checklists_exec','site_clientes','site_pedidos','site_acessos','bot_config','bot_regras','ia_pedidos','receitas','acertos','abonos','transferencias','bot_log','login_security','support_tickets','backup_settings','backup_runs','almoxarifado','endomarketing','treinamentos','avaliacoes_treinamento','agenda','post_its','integracoes_personalizadas','perfis_permissao','atendimento_conversas','atendimento_mensagens','atendimento_registros','atendimento_historico','bot_instancias','solicitacoes_senha','alertas_seguranca','produto_aprovacoes','ordens_transporte','ordens_producao','site_eventos','avaliacoes_produto','cte_emissoes','cargos','crm_contatos','devolucoes','bank_statement','gestao_lancamentos_contabeis','boletos','crm_atividades','crm_atividade_eventos','relatorios_diarios','pedidos_financeiro','banco_api_config','usuario_painel_prefs','sessoes','configuracoes_sistema','chamadas_suporte','folha_config','folha_pagamento','chamados','protocolos_entrega','auditoria_exclusoes','esocial_eventos','meetings','meeting_mensagens','meeting_dms','meeting_presenca'];
 let STATUS_BANCO = { tipo: USAR_SUPABASE ? 'supabase' : 'local', conectado: !USAR_SUPABASE, tabelas_com_erro: [] };
+// Grupos de empresas (sql/25): tabelas opcionais na janela deploy ->
+// migração. Sem a migração, o ERP funciona como hoje e só /api/grupo/*
+// responde pedindo a sql/25 — por isso grupos/grupo_diretores NÃO entram
+// em TABELAS (a ausência não degrada o banco nem trava o backup).
+let GRUPOS_MIGRACAO_OK = !USAR_SUPABASE;
+let SESSOES_GRUPO_OK = !USAR_SUPABASE;
 
 // ===== MULTINEGÓCIO — isolamento por empresa (fase 1) =====
 // A Assados Nobre é a empresa nº 1 (sql/22). Toda leitura de lista filtra
@@ -500,10 +553,34 @@ async function loadDB() {
       DB.controle_sistema = [controleSistemaPadrao(EMPRESA_PADRAO)];
     }
     normalizarControleSistema();
+    // Grupos (sql/25): carga opcional, fora da contagem de saúde do banco.
+    try {
+      const g = await supabase.from('grupos').select('*');
+      const d = await supabase.from('grupo_diretores').select('*');
+      const e = await supabase.from('empresas').select('id, grupo_id, regiao').limit(1);
+      if (!g.error && !d.error && !e.error) {
+        DB.grupos = g.data || [];
+        DB.grupo_diretores = d.data || [];
+        GRUPOS_MIGRACAO_OK = true;
+      } else {
+        DB.grupos = []; DB.grupo_diretores = [];
+        GRUPOS_MIGRACAO_OK = false;
+        console.warn('[grupos] sql/25-grupos.sql ainda não rodada no Supabase — grupos de empresas indisponíveis até a migração; o resto do ERP segue normal.');
+      }
+      const ses = await supabase.from('sessoes').select('token, tipo_sessao, grupo_id, diretor_id').limit(1);
+      SESSOES_GRUPO_OK = !ses.error;
+    } catch (e) {
+      DB.grupos = []; DB.grupo_diretores = [];
+      GRUPOS_MIGRACAO_OK = false; SESSOES_GRUPO_OK = false;
+      console.warn('[grupos] falha ao carregar grupos (sql/25):', e.message);
+    }
     STATUS_BANCO = { tipo: 'supabase', conectado: falhas.length === 0, tabelas_carregadas: TABELAS.length + 1 - falhas.length, total_tabelas: TABELAS.length + 1, tabelas_com_erro: [...new Set(falhas)] };
     console.log(STATUS_BANCO.conectado ? '✅ Supabase carregado -' : '⚠️ Supabase carregado parcialmente -', STATUS_BANCO.tabelas_carregadas, '/', STATUS_BANCO.total_tabelas, 'tabelas');
   } else {
     try { if (fs.existsSync(DATA_FILE)) DB = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); } catch(e) { DB = {}; }
+    DB.grupos = DB.grupos || [];
+    DB.grupo_diretores = DB.grupo_diretores || [];
+    GRUPOS_MIGRACAO_OK = true; SESSOES_GRUPO_OK = true;
     if (!DB.unidades || !DB.unidades.length) seed();
     normalizarControleSistema();
     STATUS_BANCO = { tipo: 'local', conectado: true, tabelas_carregadas: Object.keys(DB).length, total_tabelas: Object.keys(DB).length, tabelas_com_erro: [] };
@@ -635,6 +712,11 @@ async function processarFilaSave() {
         let dados = DB[tabela] || [];
         if (!dados.length) continue;
         if (tabela === 'funcionarios') dados = normalizarFuncionariosParaUpsert(dados);
+        // Janela pré-sql/25: sem as colunas de grupo, o upsert de empresas
+        // com grupo_id/regiao derrubaria a gravação de TODAS as empresas.
+        // Remove só os campos novos; o resto grava como hoje.
+        if (tabela === 'empresas' && !GRUPOS_MIGRACAO_OK) dados = dados.map(r => { const c = { ...r }; delete c.grupo_id; delete c.regiao; delete c.grupo_entrou_em; delete c.grupo_entrou_por; return c; });
+        if (tabela === 'sessoes' && !SESSOES_GRUPO_OK) dados = dados.map(r => { const c = { ...r }; delete c.tipo_sessao; delete c.grupo_id; delete c.diretor_id; delete c.papel_grupo; delete c.regiao_grupo; return c; });
         // meeting_posicao é NOT NULL no banco vivo: null derruba o upsert
         // da tabela inteira (log Render 11/12/2026). Normaliza para {}.
         if (tabela === 'usuario_painel_prefs') dados = dados.map(r => (r && r.meeting_posicao == null) ? { ...r, meeting_posicao: {} } : r);
@@ -714,6 +796,13 @@ async function criarBackup() {
       const { data: controle, error } = await supabase.from('controle_sistema').select('*');
       if (error) throw new Error(`Falha lendo controle_sistema: ${error.message}`);
       colecoes.controle_sistema = controle || [];
+      if (GRUPOS_MIGRACAO_OK) {
+        for (const tabela of ['grupos', 'grupo_diretores']) {
+          const { data, error: erroGrupo } = await supabase.from(tabela).select('*');
+          if (erroGrupo) throw new Error(`Falha lendo ${tabela}: ${erroGrupo.message}`);
+          colecoes[tabela] = data || [];
+        }
+      }
       dados = { sistema: 'Assados ERP', criado_em: criadoEm, colecoes };
     } else {
       const conteudo = await fs.promises.readFile(DATA_FILE, 'utf8');
@@ -1365,6 +1454,55 @@ async function loginSeguro(req, res) {
   const candidatos = (DB.funcionarios || []).filter(x => x.matricula === matricula && x.status !== 'INATIVO'); // login busca em todas as empresas: a empresa vem do funcionário cuja senha confere
   const f = candidatos.find(x => verificarSenha(x.senha_hash, senha)) || null;
   console.log('[LOGIN] Funcionario encontrado?', !!f, f ? f.matricula : 'nenhum');
+  // Diretoria de grupo (sql/25): mesma tela de login, login próprio fora
+  // das empresas. A matrícula da diretoria nunca coincide com a de um
+  // funcionário (validado no cadastro), então não há ambiguidade: ou é
+  // funcionário, ou é diretor. Sem a migração, este ramo nem existe.
+  const diretoresCandidatos = GRUPOS_MIGRACAO_OK
+    ? (DB.grupo_diretores || []).filter(d => d.matricula === matricula && d.ativo !== false && grupoPorId(d.grupo_id) && grupoPorId(d.grupo_id).ativo !== false)
+    : [];
+  const diretor = !f ? (diretoresCandidatos.find(d => verificarSenha(d.senha_hash, senha)) || null) : null;
+  if (diretor) {
+    if (diretor.bloqueado_ate && new Date(diretor.bloqueado_ate).getTime() > Date.now()) {
+      const minutos = Math.ceil((new Date(diretor.bloqueado_ate).getTime() - Date.now()) / 60000);
+      return res.status(423).json({ sucesso: false, bloqueado: true, erro: `Acesso temporariamente bloqueado após tentativas inválidas. Tente novamente em aproximadamente ${minutos} minuto(s) ou contate o diretor do grupo.` });
+    }
+    diretor.tentativas_login = 0;
+    diretor.bloqueado_ate = null;
+    diretor.ultimo_login_em = agora();
+    try { await persistirDiretor(diretor); } catch (e) { console.error('Falha ao registrar login da diretoria:', e.message); }
+    const grupo = grupoPorId(diretor.grupo_id);
+    const token = await criarSessaoDiretoria(diretor, req);
+    const seguro = req.secure || String(req.get('x-forwarded-proto') || '').toLowerCase() === 'https';
+    res.cookie('assados_session', token, { httpOnly: true, sameSite: 'lax', secure: seguro, path: '/', maxAge: SESSAO_TTL_MS });
+    return res.json({
+      sucesso: true,
+      token,
+      expira_em: new Date(Date.now() + SESSAO_TTL_MS).toISOString(),
+      usuario: usuarioDiretoria(diretor, grupo),
+      deve_trocar_senha: !!diretor.deve_trocar_senha,
+      unidade: null,
+      empresa: null,
+      grupo: grupoPublico(grupo, diretor.papel === 'DIRETOR_GRUPO')
+    });
+  }
+  if (!f && diretoresCandidatos.length && !candidatos.length) {
+    // Matrícula só da diretoria com senha errada: o contador é do diretor,
+    // nunca o login_security de empresa nenhuma.
+    let bloqueou = false;
+    let restantes = LOGIN_MAX_ATTEMPTS;
+    for (const d of diretoresCandidatos) {
+      d.tentativas_login = Number(d.tentativas_login || 0) + 1;
+      if (d.tentativas_login >= LOGIN_MAX_ATTEMPTS) {
+        d.bloqueado_ate = new Date(Date.now() + LOGIN_LOCK_HOURS * 3600000).toISOString();
+        bloqueou = true;
+      }
+      restantes = Math.min(restantes, LOGIN_MAX_ATTEMPTS - d.tentativas_login);
+      try { await persistirDiretor(d); } catch (e) { console.error('Falha ao salvar tentativa da diretoria:', e.message); }
+    }
+    if (bloqueou) return res.status(423).json({ sucesso: false, bloqueado: true, erro: `Acesso bloqueado por 24 horas após ${LOGIN_MAX_ATTEMPTS} tentativas.` });
+    return res.status(401).json({ sucesso: false, tentativas_restantes: restantes, erro: `Matrícula ou senha inválidos. Restam ${restantes} tentativa(s).` });
+  }
 
   // Contador de bloqueio por (matrícula, empresa): só as empresas dos
   // candidatos entram; matrícula desconhecida conta na empresa padrão,
@@ -1539,6 +1677,28 @@ async function gravarSenhaFuncionario(f) {
 }
 
 app.post('/api/senha/trocar', async (req, res) => {
+  // Diretoria troca a própria senha pelo mesmo fluxo (senha temporária
+  // do primeiro acesso inclusive), gravando em grupo_diretores.
+  if (req.usuario && req.usuario.tipo_usuario === 'diretoria') {
+    const diretor = diretorPorId(req.usuario.diretor_id);
+    if (!diretor || diretor.ativo === false) return res.status(401).json({ sucesso: false, erro: 'Sessao invalida. Entre novamente.' });
+    const atualDir = String(req.body?.senha_atual || '');
+    const novaDir = String(req.body?.nova_senha || '');
+    if (!verificarSenha(diretor.senha_hash, atualDir)) return res.status(403).json({ sucesso: false, erro: 'A senha atual nao confere.' });
+    const problemaDir = problemaSenha(novaDir);
+    if (problemaDir) return res.status(400).json({ sucesso: false, erro: problemaDir });
+    if (atualDir === novaDir) return res.status(400).json({ sucesso: false, erro: 'A nova senha precisa ser diferente da atual.' });
+    const anteriorDir = { senha_hash: diretor.senha_hash, deve_trocar_senha: diretor.deve_trocar_senha };
+    diretor.senha_hash = hashSenha(novaDir);
+    diretor.deve_trocar_senha = false;
+    try {
+      await persistirDiretor(diretor);
+    } catch (e) {
+      Object.assign(diretor, anteriorDir);
+      return res.status(500).json({ sucesso: false, erro: 'Não foi possível salvar a nova senha: ' + e.message });
+    }
+    return res.json({ sucesso: true, mensagem: 'Senha alterada com sucesso.' });
+  }
   const f = funcionarioDaSessao(req);
   if (!f) return res.status(401).json({ sucesso: false, erro: 'Sessao invalida. Entre novamente.' });
   const atual = String(req.body?.senha_atual || '');
@@ -1630,6 +1790,679 @@ app.post('/api/senha/redefinir', async (req, res) => {
   if (USAR_SUPABASE) { try { await supabase.from('solicitacoes_senha').upsert(s, { onConflict: 'id' }); } catch (e) { console.error('Falha ao atualizar solicitacao:', e.message); } }
   else saveDB();
   res.json({ sucesso: true, mensagem: `Senha desbloqueada: voltou para ${temporaria}. O funcionario entra com ela e troca no primeiro acesso.`, matricula: f.matricula, senha_padrao: temporaria });
+});
+
+// ===== GRUPOS DE EMPRESAS E DIRETORIA (sql/25) =====
+// Camada acima do condomínio: plataforma -> GRUPO -> região -> empresa
+// -> filial. Fundação somente leitura para a diretoria:
+// - ADM de uma empresa forma o grupo (vira DIRETOR_GRUPO com login
+//   próprio) ou entra num grupo existente pelo código, com opt-in dele.
+// - Diretor (grupo/regional/CEO/CFO/conselheiro) entra pela mesma tela
+//   de login, com sessão de diretoria: vê o consolidado do grupo (o
+//   regional, só a região dele) e NÃO opera dentro das empresas — o
+//   middleware de permissoes.js barra qualquer outra API para ele.
+// - Empresa sem grupo (grupo_id null) se comporta exatamente como hoje.
+const PAPEIS_DIRETORIA = ['DIRETOR_GRUPO', 'DIRETOR_REGIONAL', 'CEO', 'CFO', 'CONSELHEIRO'];
+const ROTULOS_PAPEL_DIRETORIA = {
+  DIRETOR_GRUPO: 'Diretor do grupo',
+  DIRETOR_REGIONAL: 'Diretor regional',
+  CEO: 'CEO',
+  CFO: 'CFO',
+  CONSELHEIRO: 'Conselheiro'
+};
+const ERRO_GRUPOS_MIGRACAO = 'Grupos de empresas ainda não ativados neste servidor: rode a migração sql/25-grupos.sql no SQL Editor do Supabase. O restante do ERP segue funcionando normalmente.';
+
+function gruposIndisponiveis(res) {
+  if (GRUPOS_MIGRACAO_OK) return false;
+  res.status(503).json({ sucesso: false, disponivel: false, erro: ERRO_GRUPOS_MIGRACAO });
+  return true;
+}
+function grupoPorId(id) {
+  return (DB.grupos || []).find(g => Number(g.id) === Number(id)) || null;
+}
+function diretorPorId(id) {
+  return (DB.grupo_diretores || []).find(d => Number(d.id) === Number(id)) || null;
+}
+function empresasDoGrupo(grupoId) {
+  return (DB.empresas || []).filter(e => Number(e.grupo_id) === Number(grupoId));
+}
+function normalizarTextoGrupo(valor, max) {
+  return String(valor == null ? '' : valor).trim().replace(/\s+/g, ' ').slice(0, max || 120);
+}
+function chaveRegiao(regiao) {
+  return String(regiao || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+}
+function mesmaRegiao(a, b) {
+  const ka = chaveRegiao(a);
+  return !!ka && ka === chaveRegiao(b);
+}
+function gerarCodigoGrupo() {
+  const alfabeto = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  for (let tentativa = 0; tentativa < 50; tentativa++) {
+    let sufixo = '';
+    for (let i = 0; i < 6; i++) sufixo += alfabeto[crypto.randomInt(alfabeto.length)];
+    const codigo = 'GRP-' + sufixo;
+    if (!(DB.grupos || []).some(g => String(g.codigo || '').toUpperCase() === codigo)) return codigo;
+  }
+  return 'GRP-' + Date.now().toString(36).toUpperCase().slice(-6);
+}
+function gerarSenhaTemporariaDiretoria() {
+  return 'Temp' + String(crypto.randomInt(100000, 1000000)) + 'A1';
+}
+// A matrícula da diretoria entra na MESMA tela de login do funcionário:
+// para o login nunca ficar ambíguo, ela não pode coincidir com matrícula
+// de funcionário nem de outro diretor (a unicidade no grupo é o mínimo;
+// aqui vale a plataforma inteira, que é o que a tela única exige).
+function problemaMatriculaDiretoria(matricula, ignorarDiretorId) {
+  const m = String(matricula || '').trim();
+  if (m.length < 3 || m.length > 60) return 'A matrícula da diretoria precisa ter de 3 a 60 caracteres.';
+  if (!/^[A-Za-z0-9._-]+$/.test(m)) return 'A matrícula da diretoria só pode ter letras, números, ponto, hífen e sublinhado.';
+  const chave = m.toLowerCase();
+  if ((DB.funcionarios || []).some(f => String(f.matricula || '').trim().toLowerCase() === chave)) {
+    return 'Essa matrícula já é de um funcionário. A diretoria tem login próprio: escolha outra matrícula (ex.: DIR-NOME).';
+  }
+  if ((DB.grupo_diretores || []).some(d => String(d.matricula || '').trim().toLowerCase() === chave && String(d.id) !== String(ignorarDiretorId))) {
+    return 'Essa matrícula de diretoria já existe. Escolha outra.';
+  }
+  return '';
+}
+function linhaGrupo(grupo) {
+  return {
+    id: grupo.id, nome: grupo.nome, codigo: grupo.codigo,
+    dono_empresa_id: Number(grupo.dono_empresa_id), ativo: grupo.ativo !== false,
+    criado_em: grupo.criado_em || agora(), atualizado_em: grupo.atualizado_em || agora()
+  };
+}
+function linhaDiretor(diretor) {
+  return {
+    id: diretor.id, grupo_id: Number(diretor.grupo_id), nome: diretor.nome,
+    matricula: diretor.matricula, senha_hash: diretor.senha_hash, papel: diretor.papel,
+    regiao: diretor.regiao || null, ativo: diretor.ativo !== false,
+    deve_trocar_senha: !!diretor.deve_trocar_senha,
+    tentativas_login: Number(diretor.tentativas_login || 0),
+    bloqueado_ate: diretor.bloqueado_ate || null,
+    ultimo_login_em: diretor.ultimo_login_em || null,
+    criado_em: diretor.criado_em || agora(), atualizado_em: diretor.atualizado_em || agora()
+  };
+}
+async function persistirGrupo(grupo) {
+  grupo.atualizado_em = agora();
+  if (!USAR_SUPABASE) { saveDB(); return; }
+  const { error } = await supabase.from('grupos').upsert(linhaGrupo(grupo), { onConflict: 'id' });
+  if (error) throw error;
+}
+async function persistirDiretor(diretor) {
+  diretor.atualizado_em = agora();
+  if (!USAR_SUPABASE) { saveDB(); return; }
+  const { error } = await supabase.from('grupo_diretores').upsert(linhaDiretor(diretor), { onConflict: 'id' });
+  if (error) throw error;
+}
+async function persistirVinculoEmpresa(empresa) {
+  if (!USAR_SUPABASE) { saveDB(); return; }
+  const { error } = await supabase.from('empresas').update({
+    grupo_id: empresa.grupo_id || null,
+    regiao: empresa.regiao || null,
+    grupo_entrou_em: empresa.grupo_entrou_em || null,
+    grupo_entrou_por: empresa.grupo_entrou_por || null
+  }).eq('id', empresa.id);
+  if (error) throw error;
+}
+function registroEmpresaGrupo(empresaId) {
+  let empresa = (DB.empresas || []).find(e => Number(e.id) === Number(empresaId)) || null;
+  if (!empresa && Number(empresaId) === EMPRESA_PADRAO) {
+    // Instalação local antiga sem linha da empresa 1: sintetiza em memória
+    // (no Supabase a linha sempre existe — sql/22). Sem grupo, como hoje.
+    DB.empresas = DB.empresas || [];
+    empresa = { id: EMPRESA_PADRAO, nome: 'Assados Nobre', plano: 'full', status: 'ativa', grupo_id: null, regiao: null };
+    DB.empresas.push(empresa);
+  }
+  return empresa;
+}
+function grupoPublico(grupo, mostrarCodigo) {
+  if (!grupo) return null;
+  const saida = {
+    id: grupo.id, nome: grupo.nome, dono_empresa_id: Number(grupo.dono_empresa_id),
+    ativo: grupo.ativo !== false, criado_em: grupo.criado_em || null,
+    total_empresas: empresasDoGrupo(grupo.id).length
+  };
+  if (mostrarCodigo) saida.codigo = grupo.codigo;
+  return saida;
+}
+function diretorPublico(diretor) {
+  return {
+    id: diretor.id, grupo_id: Number(diretor.grupo_id), nome: diretor.nome,
+    matricula: diretor.matricula, papel: diretor.papel,
+    papel_rotulo: ROTULOS_PAPEL_DIRETORIA[diretor.papel] || diretor.papel,
+    regiao: diretor.regiao || null, ativo: diretor.ativo !== false,
+    deve_trocar_senha: !!diretor.deve_trocar_senha,
+    ultimo_login_em: diretor.ultimo_login_em || null,
+    criado_em: diretor.criado_em || null
+  };
+}
+function usuarioDiretoria(diretor, grupo) {
+  return {
+    id: diretor.id,
+    diretor_id: diretor.id,
+    matricula: diretor.matricula,
+    nome: diretor.nome,
+    cargo: ROTULOS_PAPEL_DIRETORIA[diretor.papel] || diretor.papel,
+    role: 'diretoria_grupo',
+    nivel_permissao: 0,
+    tipo_usuario: 'diretoria',
+    grupo_id: Number(diretor.grupo_id),
+    grupo_nome: grupo ? grupo.nome : '',
+    papel_grupo: diretor.papel,
+    papel_grupo_rotulo: ROTULOS_PAPEL_DIRETORIA[diretor.papel] || diretor.papel,
+    regiao: diretor.regiao || null,
+    empresa_id: null,
+    unidade_id: null,
+    unidade_tipo: '',
+    deve_trocar_senha: !!diretor.deve_trocar_senha
+  };
+}
+function exigirAdminEmpresaGrupo(req, res) {
+  if (req.usuario && req.usuario.tipo_usuario === 'diretoria') {
+    res.status(403).json({ sucesso: false, erro: 'A diretoria não altera o vínculo das empresas; quem forma, entra ou sai do grupo é o ADM de cada empresa.' });
+    return null;
+  }
+  if (!ehAdminTotal(req.usuario)) {
+    res.status(403).json({ sucesso: false, erro: 'Somente o administrador da empresa gerencia o grupo de empresas.' });
+    return null;
+  }
+  const empresa = registroEmpresaGrupo(empresaIdDe(req));
+  if (!empresa) {
+    res.status(404).json({ sucesso: false, erro: 'Empresa da sessão não encontrada.' });
+    return null;
+  }
+  return empresa;
+}
+function exigirDiretorGrupo(req, res) {
+  const u = req.usuario || {};
+  if (u.tipo_usuario !== 'diretoria') {
+    res.status(403).json({ sucesso: false, erro: 'A visão consolidada é da diretoria do grupo. Entre com o login de diretoria.' });
+    return null;
+  }
+  // Papel/região valem do cadastro atual, não da sessão antiga.
+  const diretor = diretorPorId(u.diretor_id);
+  const grupo = diretor ? grupoPorId(diretor.grupo_id) : null;
+  if (!diretor || diretor.ativo === false || !grupo || grupo.ativo === false || Number(diretor.grupo_id) !== Number(u.grupo_id)) {
+    res.status(403).json({ sucesso: false, erro: 'Acesso de diretoria inativo ou grupo desativado. Contate o diretor do grupo.' });
+    return null;
+  }
+  return { diretor, grupo };
+}
+function periodoConsolidado(req) {
+  const fimPadrao = hoje();
+  const inicioPadrao = fimPadrao.slice(0, 8) + '01';
+  // dataISOValida existe em duas versoes neste arquivo (a segunda, booleana,
+  // sobrescreve a primeira): valida e usa a string, nunca o retorno.
+  const inicioBruto = String((req.query && req.query.inicio) || '').trim();
+  const fimBruto = String((req.query && req.query.fim) || '').trim();
+  const inicio = dataISOValida(inicioBruto) ? inicioBruto : inicioPadrao;
+  const fim = dataISOValida(fimBruto) ? fimBruto : fimPadrao;
+  if (inicio > fim) return null;
+  return { inicio, fim };
+}
+function resumoEmpresaGrupo(empresa, periodo) {
+  const empresaId = Number(empresa.id);
+  const vendas = daEmpresa(empresaId, DB.vendas || []).filter(v => {
+    const status = String(v.status || '').toUpperCase();
+    if (status.includes('CANCEL') || status.includes('ESTORN')) return false;
+    const dia = dataSP(v.data || v.criado_em || v.created_at);
+    return dia >= periodo.inicio && dia <= periodo.fim;
+  });
+  const contasAbertas = daEmpresa(empresaId, DB.contas || []).filter(c =>
+    ['ABERTO', 'ABERTA', 'PENDENTE', 'AGUARDANDO_CAIXA', 'VENCIDO', 'VENCIDA'].includes(String(c.status || '').toUpperCase()));
+  const somaContas = (tipos) => arred2(contasAbertas
+    .filter(c => tipos.includes(String(c.tipo || '').toUpperCase()))
+    .reduce((s, c) => s + Number(c.valor_aberto ?? c.valor ?? 0), 0));
+  let diasTrial = null;
+  if (empresa.trial_ate) {
+    const fim = new Date(String(empresa.trial_ate).slice(0, 10) + 'T12:00:00Z');
+    const hojeData = new Date(hoje() + 'T12:00:00Z');
+    if (!Number.isNaN(fim.getTime())) diasTrial = Math.round((fim - hojeData) / 86400000);
+  }
+  return {
+    empresa_id: empresaId,
+    nome: nomePublicoEmpresa(empresaId),
+    regiao: empresa.regiao || null,
+    plano: empresa.plano || '',
+    status: empresa.status || '',
+    trial_ate: empresa.trial_ate || null,
+    dias_restantes_trial: diasTrial,
+    grupo_entrou_em: empresa.grupo_entrou_em || null,
+    unidades: daEmpresa(empresaId, DB.unidades || []).filter(u => u.ativo !== false).length,
+    funcionarios: daEmpresa(empresaId, DB.funcionarios || []).filter(f => f.ativo !== false && String(f.status || '').toUpperCase() !== 'INATIVO').length,
+    produtos: daEmpresa(empresaId, DB.produtos || []).filter(p => !p.arquivado && !['INATIVO', 'ARQUIVADO'].includes(String(p.status || '').toUpperCase())).length,
+    clientes: daEmpresa(empresaId, DB.clientes || []).filter(c => c.ativo !== false && String(c.status || '').toUpperCase() !== 'INATIVO').length,
+    vendas_periodo: arred2(vendas.reduce((s, v) => s + Number(v.total ?? v.valor_total ?? v.valor ?? 0), 0)),
+    qtd_vendas_periodo: vendas.length,
+    contas_receber_abertas: somaContas(['RECEBER', 'RECEITA', 'CREDITO', 'CRÉDITO']),
+    contas_pagar_abertas: somaContas(['PAGAR', 'DESPESA', 'DEBITO', 'DÉBITO'])
+  };
+}
+function consolidadoGrupo(diretor, grupo, periodo) {
+  let empresas = empresasDoGrupo(grupo.id);
+  if (diretor.papel === 'DIRETOR_REGIONAL') {
+    empresas = empresas.filter(e => mesmaRegiao(e.regiao, diretor.regiao));
+  }
+  const resumos = empresas.map(e => resumoEmpresaGrupo(e, periodo))
+    .sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+  const totalVendas = arred2(resumos.reduce((s, e) => s + e.vendas_periodo, 0));
+  resumos.forEach(e => { e.participacao_vendas_pct = totalVendas > 0 ? arred2(e.vendas_periodo / totalVendas * 100) : 0; });
+  const somar = (campo) => arred2(resumos.reduce((s, e) => s + Number(e[campo] || 0), 0));
+  const porRegiao = {};
+  for (const e of resumos) {
+    const regiao = e.regiao || 'Sem região';
+    porRegiao[regiao] = porRegiao[regiao] || { regiao, empresas: 0, vendas_periodo: 0, contas_receber_abertas: 0, contas_pagar_abertas: 0 };
+    porRegiao[regiao].empresas += 1;
+    porRegiao[regiao].vendas_periodo = arred2(porRegiao[regiao].vendas_periodo + e.vendas_periodo);
+    porRegiao[regiao].contas_receber_abertas = arred2(porRegiao[regiao].contas_receber_abertas + e.contas_receber_abertas);
+    porRegiao[regiao].contas_pagar_abertas = arred2(porRegiao[regiao].contas_pagar_abertas + e.contas_pagar_abertas);
+  }
+  return {
+    sucesso: true,
+    grupo: grupoPublico(grupo, diretor.papel === 'DIRETOR_GRUPO'),
+    diretor: diretorPublico(diretor),
+    periodo,
+    escopo: diretor.papel === 'DIRETOR_REGIONAL'
+      ? { tipo: 'regiao', regiao: diretor.regiao || null }
+      : { tipo: 'grupo', regiao: null },
+    totais: {
+      empresas: resumos.length,
+      unidades: somar('unidades'),
+      funcionarios: somar('funcionarios'),
+      produtos: somar('produtos'),
+      clientes: somar('clientes'),
+      vendas_periodo: totalVendas,
+      qtd_vendas_periodo: somar('qtd_vendas_periodo'),
+      contas_receber_abertas: somar('contas_receber_abertas'),
+      contas_pagar_abertas: somar('contas_pagar_abertas')
+    },
+    empresas: resumos,
+    comparativo: resumos.slice().sort((a, b) => b.vendas_periodo - a.vendas_periodo),
+    por_regiao: Object.values(porRegiao).sort((a, b) => b.vendas_periodo - a.vendas_periodo),
+    diretores: (DB.grupo_diretores || [])
+      .filter(d => Number(d.grupo_id) === Number(grupo.id))
+      .map(diretorPublico)
+      .sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'))
+  };
+}
+
+app.get('/api/grupo/minha-empresa', (req, res) => {
+  const empresa = exigirAdminEmpresaGrupo(req, res);
+  if (!empresa) return;
+  if (gruposIndisponiveis(res)) return;
+  const grupo = empresa.grupo_id ? grupoPorId(empresa.grupo_id) : null;
+  res.json({
+    sucesso: true,
+    disponivel: true,
+    empresa: {
+      id: Number(empresa.id), nome: nomePublicoEmpresa(empresa.id),
+      grupo_id: empresa.grupo_id || null, regiao: empresa.regiao || null,
+      grupo_entrou_em: empresa.grupo_entrou_em || null,
+      grupo_entrou_por: empresa.grupo_entrou_por || null
+    },
+    grupo: grupoPublico(grupo, !!grupo && Number(grupo.dono_empresa_id) === Number(empresa.id)),
+    empresas_grupo: grupo ? empresasDoGrupo(grupo.id).map(e => ({
+      empresa_id: Number(e.id), nome: nomePublicoEmpresa(e.id), regiao: e.regiao || null
+    })).sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR')) : []
+  });
+});
+
+app.post('/api/grupo/criar', async (req, res) => {
+  const empresa = exigirAdminEmpresaGrupo(req, res);
+  if (!empresa) return;
+  if (gruposIndisponiveis(res)) return;
+  const b = req.body || {};
+  const nome = normalizarTextoGrupo(b.nome, 120);
+  const matricula = String(b.matricula_diretoria || '').trim();
+  const nomeDiretor = normalizarTextoGrupo(b.nome_diretor || req.usuario.nome || '', 120);
+  const regiao = normalizarTextoGrupo(b.regiao, 80) || null;
+  const senhaDefinida = String(b.senha_diretoria || '').trim();
+  if (empresa.grupo_id) return res.status(409).json({ sucesso: false, erro: 'Sua empresa já faz parte de um grupo. Saia do grupo atual antes de formar outro.' });
+  if (nome.length < 2) return res.status(400).json({ sucesso: false, erro: 'Informe o nome do grupo de empresas.' });
+  if (!nomeDiretor) return res.status(400).json({ sucesso: false, erro: 'Informe o nome do diretor do grupo.' });
+  const problemaMatricula = problemaMatriculaDiretoria(matricula);
+  if (problemaMatricula) return res.status(400).json({ sucesso: false, erro: problemaMatricula });
+  if (senhaDefinida) {
+    const problema = problemaSenha(senhaDefinida);
+    if (problema) return res.status(400).json({ sucesso: false, erro: problema });
+  }
+  const senhaTemporaria = senhaDefinida ? null : gerarSenhaTemporariaDiretoria();
+  const grupo = {
+    nome, codigo: gerarCodigoGrupo(), dono_empresa_id: Number(empresa.id),
+    ativo: true, criado_em: agora(), atualizado_em: agora()
+  };
+  const diretor = {
+    grupo_id: null, nome: nomeDiretor, matricula,
+    senha_hash: hashSenha(senhaDefinida || senhaTemporaria),
+    papel: 'DIRETOR_GRUPO', regiao: null, ativo: true,
+    deve_trocar_senha: !senhaDefinida, tentativas_login: 0,
+    bloqueado_ate: null, ultimo_login_em: null,
+    criado_em: agora(), atualizado_em: agora()
+  };
+  const vinculoAnterior = { grupo_id: empresa.grupo_id || null, regiao: empresa.regiao || null, grupo_entrou_em: empresa.grupo_entrou_em || null, grupo_entrou_por: empresa.grupo_entrou_por || null };
+  try {
+    if (USAR_SUPABASE) {
+      const { data, error } = await supabase.from('grupos').insert({
+        nome: grupo.nome, codigo: grupo.codigo, dono_empresa_id: grupo.dono_empresa_id,
+        ativo: true, criado_em: grupo.criado_em, atualizado_em: grupo.atualizado_em
+      }).select().single();
+      if (error) throw error;
+      grupo.id = data.id;
+    } else {
+      grupo.id = nextId('grupos');
+    }
+    DB.grupos = DB.grupos || [];
+    DB.grupos.push(grupo);
+    diretor.grupo_id = Number(grupo.id);
+    if (USAR_SUPABASE) {
+      const { data, error } = await supabase.from('grupo_diretores').insert({
+        grupo_id: diretor.grupo_id, nome: diretor.nome, matricula: diretor.matricula,
+        senha_hash: diretor.senha_hash, papel: diretor.papel, regiao: null, ativo: true,
+        deve_trocar_senha: diretor.deve_trocar_senha, criado_em: diretor.criado_em, atualizado_em: diretor.atualizado_em
+      }).select().single();
+      if (error) throw error;
+      diretor.id = data.id;
+    } else {
+      diretor.id = nextId('grupo_diretores');
+    }
+    DB.grupo_diretores = DB.grupo_diretores || [];
+    DB.grupo_diretores.push(diretor);
+    empresa.grupo_id = Number(grupo.id);
+    empresa.regiao = regiao;
+    empresa.grupo_entrou_em = agora();
+    empresa.grupo_entrou_por = req.usuario.matricula || String(req.usuario.id || '');
+    await persistirVinculoEmpresa(empresa);
+    if (!USAR_SUPABASE) saveDB();
+  } catch (e) {
+    // Desfaz o que entrou: grupo sem diretor ou empresa vinculada a grupo
+    // que não existe seriam estados piores que o erro.
+    Object.assign(empresa, vinculoAnterior);
+    DB.grupos = (DB.grupos || []).filter(g => g !== grupo);
+    DB.grupo_diretores = (DB.grupo_diretores || []).filter(d => d !== diretor);
+    if (USAR_SUPABASE && grupo.id) {
+      try { await supabase.from('grupo_diretores').delete().eq('grupo_id', grupo.id); } catch {}
+      try { await supabase.from('grupos').delete().eq('id', grupo.id); } catch {}
+    }
+    console.error('Falha ao formar grupo de empresas:', e.message);
+    return res.status(500).json({ sucesso: false, erro: 'Não foi possível formar o grupo: ' + e.message });
+  }
+  res.status(201).json({
+    sucesso: true,
+    grupo: grupoPublico(grupo, true),
+    diretor: diretorPublico(diretor),
+    senha_temporaria: senhaTemporaria,
+    mensagem: senhaTemporaria
+      ? 'Grupo formado. Guarde o código do grupo e a senha temporária da diretoria — ela só aparece agora e será trocada no primeiro acesso.'
+      : 'Grupo formado. Guarde o código do grupo para convidar as outras empresas; o login de diretoria já vale na tela de login.'
+  });
+});
+
+app.post('/api/grupo/entrar', async (req, res) => {
+  const empresa = exigirAdminEmpresaGrupo(req, res);
+  if (!empresa) return;
+  if (gruposIndisponiveis(res)) return;
+  const b = req.body || {};
+  const codigo = String(b.codigo || '').trim().toUpperCase();
+  const regiao = normalizarTextoGrupo(b.regiao, 80) || null;
+  if (b.confirmacao !== true) return res.status(400).json({ sucesso: false, erro: 'Confirme a entrada da sua empresa no grupo (opt-in do administrador).' });
+  if (!codigo) return res.status(400).json({ sucesso: false, erro: 'Informe o código do grupo.' });
+  if (empresa.grupo_id) return res.status(409).json({ sucesso: false, erro: 'Sua empresa já faz parte de um grupo. Saia do grupo atual antes de entrar em outro.' });
+  const grupo = (DB.grupos || []).find(g => String(g.codigo || '').toUpperCase() === codigo && g.ativo !== false);
+  if (!grupo) return res.status(404).json({ sucesso: false, erro: 'Código de grupo não encontrado ou grupo desativado. Confira o código com o diretor do grupo.' });
+  const anterior = { grupo_id: empresa.grupo_id || null, regiao: empresa.regiao || null, grupo_entrou_em: empresa.grupo_entrou_em || null, grupo_entrou_por: empresa.grupo_entrou_por || null };
+  empresa.grupo_id = Number(grupo.id);
+  empresa.regiao = regiao;
+  empresa.grupo_entrou_em = agora();
+  empresa.grupo_entrou_por = req.usuario.matricula || String(req.usuario.id || '');
+  try {
+    await persistirVinculoEmpresa(empresa);
+  } catch (e) {
+    Object.assign(empresa, anterior);
+    return res.status(500).json({ sucesso: false, erro: 'Não foi possível entrar no grupo: ' + e.message });
+  }
+  res.json({ sucesso: true, grupo: grupoPublico(grupo, false), regiao: empresa.regiao, mensagem: 'Sua empresa entrou no grupo ' + grupo.nome + '. A diretoria passa a ver o consolidado; sua operação continua isolada.' });
+});
+
+app.post('/api/grupo/sair', async (req, res) => {
+  const empresa = exigirAdminEmpresaGrupo(req, res);
+  if (!empresa) return;
+  if (gruposIndisponiveis(res)) return;
+  if ((req.body || {}).confirmacao !== true) return res.status(400).json({ sucesso: false, erro: 'Confirme a saída da sua empresa do grupo.' });
+  if (!empresa.grupo_id) return res.status(409).json({ sucesso: false, erro: 'Sua empresa não faz parte de grupo nenhum.' });
+  const grupo = grupoPorId(empresa.grupo_id);
+  const anterior = { grupo_id: empresa.grupo_id, regiao: empresa.regiao || null, grupo_entrou_em: empresa.grupo_entrou_em || null, grupo_entrou_por: empresa.grupo_entrou_por || null };
+  empresa.grupo_id = null;
+  empresa.regiao = null;
+  empresa.grupo_entrou_em = null;
+  empresa.grupo_entrou_por = null;
+  try {
+    await persistirVinculoEmpresa(empresa);
+  } catch (e) {
+    Object.assign(empresa, anterior);
+    return res.status(500).json({ sucesso: false, erro: 'Não foi possível sair do grupo: ' + e.message });
+  }
+  res.json({ sucesso: true, mensagem: 'Sua empresa saiu do grupo' + (grupo ? ' ' + grupo.nome : '') + '. A diretoria não vê mais os dados dela.' });
+});
+
+app.post('/api/grupo/minha-empresa/regiao', async (req, res) => {
+  const empresa = exigirAdminEmpresaGrupo(req, res);
+  if (!empresa) return;
+  if (gruposIndisponiveis(res)) return;
+  if (!empresa.grupo_id) return res.status(409).json({ sucesso: false, erro: 'Sua empresa não faz parte de grupo nenhum.' });
+  const anterior = empresa.regiao || null;
+  empresa.regiao = normalizarTextoGrupo((req.body || {}).regiao, 80) || null;
+  try {
+    await persistirVinculoEmpresa(empresa);
+  } catch (e) {
+    empresa.regiao = anterior;
+    return res.status(500).json({ sucesso: false, erro: 'Não foi possível salvar a região: ' + e.message });
+  }
+  res.json({ sucesso: true, regiao: empresa.regiao });
+});
+
+app.get('/api/grupo/consolidado', (req, res) => {
+  const ctx = exigirDiretorGrupo(req, res);
+  if (!ctx) return;
+  if (gruposIndisponiveis(res)) return;
+  const periodo = periodoConsolidado(req);
+  if (!periodo) return res.status(400).json({ sucesso: false, erro: 'Período inválido: a data inicial precisa ser anterior à final.' });
+  res.json(consolidadoGrupo(ctx.diretor, ctx.grupo, periodo));
+});
+
+app.get('/api/grupo/diretores', (req, res) => {
+  const ctx = exigirDiretorGrupo(req, res);
+  if (!ctx) return;
+  if (gruposIndisponiveis(res)) return;
+  res.json({
+    sucesso: true,
+    diretores: (DB.grupo_diretores || [])
+      .filter(d => Number(d.grupo_id) === Number(ctx.grupo.id))
+      .map(diretorPublico)
+      .sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'))
+  });
+});
+
+function exigirDiretorDoGrupoGestao(req, res) {
+  const ctx = exigirDiretorGrupo(req, res);
+  if (!ctx) return null;
+  if (ctx.diretor.papel !== 'DIRETOR_GRUPO') {
+    res.status(403).json({ sucesso: false, erro: 'Somente o diretor do grupo cadastra diretores e define regiões das empresas.' });
+    return null;
+  }
+  return ctx;
+}
+function validarPapelRegiaoDiretor(papel, regiao) {
+  if (!PAPEIS_DIRETORIA.includes(papel)) return 'Papel de diretoria inválido.';
+  if (papel === 'DIRETOR_REGIONAL' && !regiao) return 'Diretor regional precisa de uma região.';
+  return '';
+}
+
+app.post('/api/grupo/diretores', async (req, res) => {
+  const ctx = exigirDiretorDoGrupoGestao(req, res);
+  if (!ctx) return;
+  if (gruposIndisponiveis(res)) return;
+  const b = req.body || {};
+  const nome = normalizarTextoGrupo(b.nome, 120);
+  const matricula = String(b.matricula || '').trim();
+  const papel = String(b.papel || '').trim().toUpperCase();
+  const regiao = papel === 'DIRETOR_REGIONAL' ? (normalizarTextoGrupo(b.regiao, 80) || null) : null;
+  const senhaDefinida = String(b.senha_temporaria || '').trim();
+  if (!nome) return res.status(400).json({ sucesso: false, erro: 'Informe o nome do diretor.' });
+  const problemaMatricula = problemaMatriculaDiretoria(matricula);
+  if (problemaMatricula) return res.status(400).json({ sucesso: false, erro: problemaMatricula });
+  const problemaPapel = validarPapelRegiaoDiretor(papel, regiao);
+  if (problemaPapel) return res.status(400).json({ sucesso: false, erro: problemaPapel });
+  if (senhaDefinida) {
+    const problema = problemaSenha(senhaDefinida);
+    if (problema) return res.status(400).json({ sucesso: false, erro: problema });
+  }
+  const senhaTemporaria = senhaDefinida || gerarSenhaTemporariaDiretoria();
+  const diretor = {
+    grupo_id: Number(ctx.grupo.id), nome, matricula,
+    senha_hash: hashSenha(senhaTemporaria), papel, regiao, ativo: true,
+    deve_trocar_senha: true, tentativas_login: 0, bloqueado_ate: null,
+    ultimo_login_em: null, criado_em: agora(), atualizado_em: agora()
+  };
+  try {
+    if (USAR_SUPABASE) {
+      const { data, error } = await supabase.from('grupo_diretores').insert({
+        grupo_id: diretor.grupo_id, nome, matricula, senha_hash: diretor.senha_hash,
+        papel, regiao, ativo: true, deve_trocar_senha: true,
+        criado_em: diretor.criado_em, atualizado_em: diretor.atualizado_em
+      }).select().single();
+      if (error) throw error;
+      diretor.id = data.id;
+    } else {
+      diretor.id = nextId('grupo_diretores');
+    }
+    DB.grupo_diretores = DB.grupo_diretores || [];
+    DB.grupo_diretores.push(diretor);
+    if (!USAR_SUPABASE) saveDB();
+  } catch (e) {
+    return res.status(500).json({ sucesso: false, erro: 'Não foi possível cadastrar o diretor: ' + e.message });
+  }
+  res.status(201).json({
+    sucesso: true, diretor: diretorPublico(diretor), senha_temporaria: senhaTemporaria,
+    mensagem: 'Diretor cadastrado. Entregue a matrícula e a senha temporária — ela só aparece agora e será trocada no primeiro acesso.'
+  });
+});
+
+app.post('/api/grupo/diretores/:id/editar', async (req, res) => {
+  const ctx = exigirDiretorDoGrupoGestao(req, res);
+  if (!ctx) return;
+  if (gruposIndisponiveis(res)) return;
+  const diretor = diretorPorId(req.params.id);
+  if (!diretor || Number(diretor.grupo_id) !== Number(ctx.grupo.id)) {
+    return res.status(404).json({ sucesso: false, erro: 'Diretor não encontrado neste grupo.' });
+  }
+  const b = req.body || {};
+  const anterior = { ...diretor };
+  if (b.nome !== undefined) diretor.nome = normalizarTextoGrupo(b.nome, 120) || diretor.nome;
+  if (b.papel !== undefined) diretor.papel = String(b.papel || '').trim().toUpperCase();
+  diretor.regiao = diretor.papel === 'DIRETOR_REGIONAL'
+    ? (normalizarTextoGrupo(b.regiao !== undefined ? b.regiao : diretor.regiao, 80) || null)
+    : null;
+  if (b.ativo !== undefined) diretor.ativo = b.ativo !== false;
+  const problemaPapel = validarPapelRegiaoDiretor(diretor.papel, diretor.regiao);
+  if (problemaPapel) { Object.assign(diretor, anterior); return res.status(400).json({ sucesso: false, erro: problemaPapel }); }
+  const souEu = String(diretor.id) === String(ctx.diretor.id);
+  if (souEu && (diretor.papel !== 'DIRETOR_GRUPO' || diretor.ativo === false)) {
+    Object.assign(diretor, anterior);
+    return res.status(409).json({ sucesso: false, erro: 'Você não pode rebaixar nem desativar o seu próprio acesso de diretor do grupo.' });
+  }
+  if (anterior.papel === 'DIRETOR_GRUPO' && anterior.ativo !== false && (diretor.papel !== 'DIRETOR_GRUPO' || diretor.ativo === false)) {
+    const outros = (DB.grupo_diretores || []).filter(d => Number(d.grupo_id) === Number(ctx.grupo.id) && d.papel === 'DIRETOR_GRUPO' && d.ativo !== false && String(d.id) !== String(diretor.id));
+    if (!outros.length) {
+      Object.assign(diretor, anterior);
+      return res.status(409).json({ sucesso: false, erro: 'O grupo precisa de pelo menos um diretor do grupo ativo.' });
+    }
+  }
+  try {
+    await persistirDiretor(diretor);
+  } catch (e) {
+    Object.assign(diretor, anterior);
+    return res.status(500).json({ sucesso: false, erro: 'Não foi possível salvar o diretor: ' + e.message });
+  }
+  if (diretor.ativo === false) revogarSessoesDiretor(diretor.id);
+  res.json({ sucesso: true, diretor: diretorPublico(diretor) });
+});
+
+app.post('/api/grupo/diretores/:id/desativar', async (req, res) => {
+  const ctx = exigirDiretorDoGrupoGestao(req, res);
+  if (!ctx) return;
+  if (gruposIndisponiveis(res)) return;
+  const diretor = diretorPorId(req.params.id);
+  if (!diretor || Number(diretor.grupo_id) !== Number(ctx.grupo.id)) {
+    return res.status(404).json({ sucesso: false, erro: 'Diretor não encontrado neste grupo.' });
+  }
+  if (String(diretor.id) === String(ctx.diretor.id)) {
+    return res.status(409).json({ sucesso: false, erro: 'Você não pode desativar o seu próprio acesso.' });
+  }
+  if (diretor.papel === 'DIRETOR_GRUPO' && diretor.ativo !== false) {
+    const outros = (DB.grupo_diretores || []).filter(d => Number(d.grupo_id) === Number(ctx.grupo.id) && d.papel === 'DIRETOR_GRUPO' && d.ativo !== false && String(d.id) !== String(diretor.id));
+    if (!outros.length) return res.status(409).json({ sucesso: false, erro: 'O grupo precisa de pelo menos um diretor do grupo ativo.' });
+  }
+  const anterior = diretor.ativo;
+  diretor.ativo = false;
+  try {
+    await persistirDiretor(diretor);
+  } catch (e) {
+    diretor.ativo = anterior;
+    return res.status(500).json({ sucesso: false, erro: 'Não foi possível desativar o diretor: ' + e.message });
+  }
+  revogarSessoesDiretor(diretor.id);
+  res.json({ sucesso: true, diretor: diretorPublico(diretor), mensagem: 'Acesso de diretoria desativado e sessões encerradas.' });
+});
+
+app.post('/api/grupo/diretores/:id/redefinir-senha', async (req, res) => {
+  const ctx = exigirDiretorDoGrupoGestao(req, res);
+  if (!ctx) return;
+  if (gruposIndisponiveis(res)) return;
+  const diretor = diretorPorId(req.params.id);
+  if (!diretor || Number(diretor.grupo_id) !== Number(ctx.grupo.id)) {
+    return res.status(404).json({ sucesso: false, erro: 'Diretor não encontrado neste grupo.' });
+  }
+  const senhaDefinida = String((req.body || {}).senha_temporaria || '').trim();
+  if (senhaDefinida) {
+    const problema = problemaSenha(senhaDefinida);
+    if (problema) return res.status(400).json({ sucesso: false, erro: problema });
+  }
+  const senhaTemporaria = senhaDefinida || gerarSenhaTemporariaDiretoria();
+  const anterior = { senha_hash: diretor.senha_hash, deve_trocar_senha: diretor.deve_trocar_senha, tentativas_login: diretor.tentativas_login, bloqueado_ate: diretor.bloqueado_ate };
+  diretor.senha_hash = hashSenha(senhaTemporaria);
+  diretor.deve_trocar_senha = true;
+  diretor.tentativas_login = 0;
+  diretor.bloqueado_ate = null;
+  try {
+    await persistirDiretor(diretor);
+  } catch (e) {
+    Object.assign(diretor, anterior);
+    return res.status(500).json({ sucesso: false, erro: 'Não foi possível redefinir a senha: ' + e.message });
+  }
+  revogarSessoesDiretor(diretor.id);
+  res.json({ sucesso: true, senha_temporaria: senhaTemporaria, mensagem: 'Senha temporária gerada — ela só aparece agora e será trocada no próximo acesso do diretor.' });
+});
+
+app.post('/api/grupo/empresas/:id/regiao', async (req, res) => {
+  const ctx = exigirDiretorDoGrupoGestao(req, res);
+  if (!ctx) return;
+  if (gruposIndisponiveis(res)) return;
+  const empresa = (DB.empresas || []).find(e => Number(e.id) === Number(req.params.id));
+  if (!empresa || Number(empresa.grupo_id) !== Number(ctx.grupo.id)) {
+    return res.status(404).json({ sucesso: false, erro: 'Empresa não encontrada neste grupo.' });
+  }
+  const anterior = empresa.regiao || null;
+  empresa.regiao = normalizarTextoGrupo((req.body || {}).regiao, 80) || null;
+  try {
+    await persistirVinculoEmpresa(empresa);
+  } catch (e) {
+    empresa.regiao = anterior;
+    return res.status(500).json({ sucesso: false, erro: 'Não foi possível salvar a região: ' + e.message });
+  }
+  res.json({ sucesso: true, empresa_id: Number(empresa.id), regiao: empresa.regiao });
 });
 
 // ===== SEGURANCA / PANICO =====
@@ -6848,6 +7681,18 @@ function usuarioPorToken(req) {
     const token = tokenDaRequisicao(req);
     const sessao = sessaoValida(token);
     if (!sessao) return null;
+    if (sessao.tipo_sessao === 'diretoria') {
+      const diretor = diretorPorId(sessao.diretor_id);
+      const grupo = diretor ? grupoPorId(diretor.grupo_id) : null;
+      if (!diretor || diretor.ativo === false || !grupo || grupo.ativo === false || Number(diretor.grupo_id) !== Number(sessao.grupo_id)) {
+        revogarSessao(token);
+        return null;
+      }
+      return {
+        ...usuarioDiretoria(diretor, grupo),
+        sessao: { criada_em: sessao.criada_em, expira_em: new Date(sessao.expira_em).toISOString() }
+      };
+    }
     // Autenticação: a empresa vem do funcionário da sessão (req.usuario
     // ainda não existe aqui), por isso a busca é em todas as empresas.
     const f = (DB.funcionarios || []).find(x => String(x.id) === String(sessao.funcionario_id)
@@ -7045,7 +7890,17 @@ app.get('/api/pdv/usuario/consultas', (req, res) => {
       if (!s || !s.token) continue;
       const expira = new Date(s.expira_em || 0).getTime();
       if (!Number.isFinite(expira) || expira <= agoraMs) continue;
-      SESSOES.set(String(s.token), { funcionario_id: s.funcionario_id, empresa_id: Number(s.empresa_id) || EMPRESA_PADRAO, matricula: s.matricula || null, criada_em: s.criada_em || new Date(agoraMs).toISOString(), expira_em: expira, ip: s.ip || null });
+      SESSOES.set(String(s.token), {
+        funcionario_id: s.funcionario_id ?? null,
+        empresa_id: s.tipo_sessao === 'diretoria' ? null : (Number(s.empresa_id) || EMPRESA_PADRAO),
+        matricula: s.matricula || null,
+        tipo_sessao: s.tipo_sessao || null,
+        grupo_id: s.grupo_id ? Number(s.grupo_id) : null,
+        diretor_id: s.diretor_id ?? null,
+        papel_grupo: s.papel_grupo || null,
+        regiao_grupo: s.regiao_grupo || null,
+        criada_em: s.criada_em || new Date(agoraMs).toISOString(), expira_em: expira, ip: s.ip || null
+      });
       restauradas++;
     }
     if (restauradas) console.log(`🔑 ${restauradas} sessão(ões) restaurada(s) do banco.`);
