@@ -5661,6 +5661,14 @@ async function renderAcessoRemoto(){
   await renderConfiguracoes();
   document.getElementById('cfgAjudaBox')?.scrollIntoView({behavior:'smooth', block:'start'});
 }
+async function copiarLinkLojaEmpresa(){
+  const input=document.getElementById('cfgLojaUrl');
+  const status=document.getElementById('cfgLojaStatus');
+  if(!input) return;
+  try{ await navigator.clipboard.writeText(input.value); }
+  catch(e){ input.select(); document.execCommand('copy'); }
+  if(status) status.textContent='Link copiado ✓';
+}
 async function renderConfiguracoes(){
   const c = document.getElementById('content');
   c.innerHTML = `<h1 class="page-title">Configurações</h1><p class="page-sub">Dados do administrador, dados da matriz/empresa, integrações fiscais, senha do ADM e ajuda — só o administrador vê esta tela.</p>
@@ -5681,6 +5689,8 @@ async function renderConfiguracoes(){
   const segmentoSalvo = cfg.empresa_segmento || 'acougue';
   const logoSalva = cfg.empresa_logo || '';
   const catsAplicadas = Array.isArray(cfg.empresa_categorias) ? cfg.empresa_categorias : [];
+  const lojaUrl = cfg.loja_url || '/loja';
+  const lojaUrlAbsoluta = location.origin + lojaUrl;
   const opcoesSegmento = Object.entries(SEGMENTOS_EMPRESA).map(([v, rotulo]) => `<option value="${v}" ${v === segmentoSalvo ? 'selected' : ''}>${escaparHtmlIntegracao(rotulo)}</option>`).join('');
   const opcoesLogoPronta = LOGOS_DISPONIVEIS.map(l => `<option value="${l.valor}">${escaparHtmlIntegracao(l.nome)}</option>`).join('');
   window._acessoRemotoUrl = remoto;
@@ -5744,6 +5754,16 @@ async function renderConfiguracoes(){
     <div class="grid-2" style="margin-top:16px">
       <div class="card" style="grid-column:1/-1"><div class="card-title"><i data-lucide="store"></i> Segmento e logo da empresa</div>
         <p class="card-sub" style="margin:8px 0">O segmento define os módulos essenciais que aparecem no menu e as categorias-base dos produtos. Sem segmento publicado, ou com açougue/mercearia, tudo continua como hoje — nada some. A logo publicada vale para todos os usuários e para a tela de login. O segmento também liga os recursos de produto: grade (vestuário), lotes e validade (farmácia) e garantia (eletrônicos).</p>
+        <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:12px 14px;margin-bottom:12px">
+          <b>🛍️ Loja online da sua empresa</b>
+          <p style="font-size:13px;margin:6px 0 10px">Este é o endereço da sua loja para divulgar aos clientes. O catálogo mostra só os seus produtos e os pedidos caem direto no seu painel.</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <input id="cfgLojaUrl" readonly value="${escaparHtmlIntegracao(lojaUrlAbsoluta)}" style="flex:1;min-width:240px;padding:10px;border:1px solid #bbf7d0;border-radius:10px;background:#fff">
+            <a class="btn btn-secondary" href="${escaparHtmlIntegracao(lojaUrl)}" target="_blank" rel="noopener">Abrir loja</a>
+            <button class="btn btn-secondary" onclick="copiarLinkLojaEmpresa()">Copiar link</button>
+          </div>
+          <p id="cfgLojaStatus" style="font-size:13px;color:var(--muted);margin:8px 0 0"></p>
+        </div>
         ${(!cfg.empresa_segmento && !(emp.nome_fantasia||'').trim()) ? `<div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:12px 14px;margin-bottom:12px">
           <b>👋 Primeiros passos da empresa</b>
           <ol style="margin:8px 0 0 18px;font-size:13px;line-height:1.7">
@@ -5751,6 +5771,7 @@ async function renderConfiguracoes(){
             <li>Escolha o <b>segmento</b> aqui embaixo, envie a <b>logo</b> e clique em <b>Publicar</b>.</li>
             <li>Clique em <b>Aplicar modelos do segmento</b> para trazer as categorias-base do segmento.</li>
             <li>Depois cadastre os produtos — a grade (vestuário), os lotes (farmácia) e a garantia (eletrônicos) aparecem conforme o segmento publicado.</li>
+            <li>Divulgue a <b>loja online</b>: <a href="${escaparHtmlIntegracao(lojaUrl)}" target="_blank" rel="noopener">${escaparHtmlIntegracao(lojaUrlAbsoluta)}</a> — os pedidos caem direto no seu painel.</li>
           </ol>
         </div>` : ''}
         <div class="form-grid">
@@ -8921,9 +8942,20 @@ async function renderSitePedidos(){
   }
 }
 
+let siteLojaUrl='/loja';
+async function copiarLinkEditorSite(){
+  const status=document.getElementById('siteLojaStatus');
+  const url=location.origin+siteLojaUrl;
+  try{ await navigator.clipboard.writeText(url); }
+  catch(e){
+    const input=document.createElement('input'); input.value=url; document.body.appendChild(input);
+    input.select(); document.execCommand('copy'); input.remove();
+  }
+  if(status) status.textContent='Link copiado ✓';
+}
 async function renderEditorSite(){
   const c=document.getElementById('content');
-  c.innerHTML=`<h1 class="page-title">Editar Site da Loja</h1><p class="page-sub">Personalize a loja online sem alterar código. Pedidos do site aparecem em Vendas → Pedidos / iFood.</p>
+  c.innerHTML=`<h1 class="page-title">Editar Site da Loja</h1><p class="page-sub">Personalize a loja online sem alterar código. Pedidos do site aparecem em Vendas → Pedidos / iFood.<br>Endereço da sua loja: <a id="siteLojaLink" href="/loja" target="_blank" rel="noopener">carregando…</a> <button class="btn btn-sm btn-secondary" onclick="copiarLinkEditorSite()">Copiar link</button> <span id="siteLojaStatus"></span></p>
   <div class="card"><div class="form-grid">
     <div class="form-group"><label>Nome da loja</label><input id="siteNome"></div><div class="form-group"><label>Título da página</label><input id="siteTitulo"></div>
     <div class="form-group" style="grid-column:1/-1"><label>Descrição da vitrine</label><textarea id="siteDescricao" rows="2"></textarea></div>
@@ -8938,8 +8970,13 @@ async function renderEditorSite(){
     <div class="form-group"><label>Taxa de entrega (R$)</label><input id="siteTaxaEntrega" type="number" min="0" step="0.01"></div>
     <div class="form-group"><label>Instagram (URL)</label><input id="siteInstagram" placeholder="https://instagram.com/..."></div><div class="form-group"><label>Facebook (URL)</label><input id="siteFacebook" placeholder="https://facebook.com/..."></div>
     <div class="form-group"><label>WhatsApp (código do país + número)</label><input id="siteWhatsapp" placeholder="5541999999999"></div>
-  </div><div style="display:flex;gap:10px;align-items:center;margin-top:18px;flex-wrap:wrap"><button class="btn btn-primary" onclick="salvarEditorSite()"><i data-lucide="save"></i> Salvar alterações</button><a class="btn btn-secondary" href="/site.html" target="_blank" rel="noopener">Abrir loja</a><span id="siteSaveMsg" class="page-sub"></span></div></div>`;
+  </div><div style="display:flex;gap:10px;align-items:center;margin-top:18px;flex-wrap:wrap"><button class="btn btn-primary" onclick="salvarEditorSite()"><i data-lucide="save"></i> Salvar alterações</button><a class="btn btn-secondary" id="siteAbrirLoja" href="/loja" target="_blank" rel="noopener">Abrir loja</a><span id="siteSaveMsg" class="page-sub"></span></div></div>`;
   const r=await apiGET('/api/site/config');siteConfigDraft=r.config||{};
+  siteLojaUrl=(r.empresa&&r.empresa.loja_url)||siteConfigDraft.loja_url||'/loja';
+  const linkLoja=document.getElementById('siteLojaLink');
+  if(linkLoja){ linkLoja.href=siteLojaUrl; linkLoja.textContent=location.origin+siteLojaUrl; }
+  const abrirLoja=document.getElementById('siteAbrirLoja');
+  if(abrirLoja) abrirLoja.href=siteLojaUrl;
   const fields={siteNome:'nomeLoja',siteTitulo:'titulo',siteDescricao:'descricao',siteCor:'corPrincipal',siteFundo:'corFundo',siteAnimacao:'animacao',sitePromoAtiva:'promocaoAtiva',sitePromoTitulo:'promocaoTitulo',sitePromoTexto:'promocaoTexto',siteCupomAtivo:'cupomAtivo',siteCupomCodigo:'cupomCodigo',siteCupomDesconto:'cupomDesconto',siteTaxaEntrega:'taxaEntrega',siteInstagram:'instagram',siteFacebook:'facebook',siteWhatsapp:'whatsapp'};
   Object.entries(fields).forEach(([id,key])=>{const el=document.getElementById(id);if(el)el.value=String(siteConfigDraft[key]??'')});lucide.createIcons();
 }
@@ -8955,8 +8992,13 @@ async function salvarEditorSite(){
   // Confirma que o servidor persistiu: lê a configuração de volta.
   const conf=await apiGET('/api/site/config');
   siteConfigDraft=(conf&&conf.config)||r.config;
+  siteLojaUrl=(conf&&conf.empresa&&conf.empresa.loja_url)||(siteConfigDraft&&siteConfigDraft.loja_url)||(r.empresa&&r.empresa.loja_url)||siteLojaUrl||'/loja';
+  const linkLoja=document.getElementById('siteLojaLink');
+  if(linkLoja){ linkLoja.href=siteLojaUrl; linkLoja.textContent=location.origin+siteLojaUrl; }
+  const abrirLoja=document.getElementById('siteAbrirLoja');
+  if(abrirLoja) abrirLoja.href=siteLojaUrl;
   document.getElementById('siteSaveMsg').textContent='Site salvo no servidor ✓';
-  setTimeout(()=>{ window.open('/site.html?_='+Date.now(), '_blank'); }, 800);
+  setTimeout(()=>{ window.open((siteLojaUrl==='/loja'?'/site.html':siteLojaUrl)+'?_='+Date.now(), '_blank'); }, 800);
 }
 
 // ===== Atendimento WhatsApp =====

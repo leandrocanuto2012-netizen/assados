@@ -205,6 +205,17 @@ app.get('/dashboard', (req, res) => res.redirect('/dashboard.html'));
 app.get('/site', (req, res) => res.redirect('/site.html'));
 app.get('/painel', (req, res) => res.redirect('/dashboard.html'));
 app.get('/loja', (req, res) => res.redirect('/site.html'));
+// Loja própria de cada empresa: /loja/<nome>-<id> (o id no fim garante
+// unicidade sem migração; /loja/<id> também resolve). O caminho é
+// preservado para o site.html saber de qual loja buscar os dados.
+app.get(['/loja/:loja', '/site/:loja'], (req, res) => {
+  if (!resolverEmpresaLoja(req.params.loja)) {
+    return res.status(404).type('text/plain; charset=utf-8').send('Loja não encontrada.');
+  }
+  const p1 = path.join(__dirname, 'site.html');
+  if (fs.existsSync(p1)) return res.sendFile(p1);
+  return res.status(404).send('site.html não encontrado');
+});
 app.get('/erp', (req, res) => res.redirect('/erp.html'));
 //app.use('/api/gestao/edras-contabilidade', createEdrasContabilidadeRouter({supabase, authenticate, authorize}));
 
@@ -213,6 +224,9 @@ app.get('/erp', (req, res) => res.redirect('/erp.html'));
 // (login, site, webhook do bot e o mínimo que a loja consome).
 const permissoes = require('./permissoes');
 const { ehAdminTotal, podeVerTodasFiliais, lerMapaFiliais, unidadesVisiveis } = permissoes;
+// Contexto da loja pública (?loja=<slug-ou-id>): só vale nos endpoints
+// públicos da vitrine — fora deles a empresa continua vindo da sessão.
+app.use(contextoLojaPublica);
 app.use(permissoes.middlewareApi({
   obterUsuario: (req) => usuarioPorToken(req),
   obterDB: () => DB,
@@ -227,15 +241,20 @@ let STATUS_BANCO = { tipo: USAR_SUPABASE ? 'supabase' : 'local', conectado: !USA
 // ===== MULTINEGÓCIO — isolamento por empresa (fase 1) =====
 // A Assados Nobre é a empresa nº 1 (sql/22). Toda leitura de lista filtra
 // pela empresa da sessão e toda criação carimba empresa_id; registro sem
-// empresa_id (legado) conta como empresa padrão. A empresa NUNCA vem do
-// navegador: vem do funcionário da sessão (req.usuario).
+// empresa_id (legado) conta como empresa padrão. No painel, a empresa vem
+// do funcionário da sessão (req.usuario), nunca do navegador. A única
+// exceção é a vitrine pública: ?loja=<slug-ou-id> é validado contra as
+// empresas existentes e guardado em req.loja_empresa_id somente nos
+// endpoints públicos da loja (contextoLojaPublica).
 const EMPRESA_PADRAO = 1;
 // Aceita req (usa req.usuario), um id numérico ou um registro com
 // empresa_id (helpers internos derivam a empresa do registro relacionado,
 // ex.: pedido/produto/caixa). Sem nada disso, empresa padrão.
 function empresaIdDe(req) {
   if (req && typeof req === 'object') {
-    const bruto = (req.usuario && req.usuario.empresa_id) ?? req.empresa_id;
+    // Na vitrine pública, a loja visitada manda — mesmo se quem visita
+    // estiver logado no painel de outra empresa.
+    const bruto = req.loja_empresa_id ?? (req.usuario && req.usuario.empresa_id) ?? req.empresa_id;
     const n = Number(bruto);
     if (Number.isFinite(n) && n > 0) return n;
     return EMPRESA_PADRAO;
@@ -261,6 +280,120 @@ function corpoSemChaves(body) { const { id, empresa_id, ...resto } = body || {};
 function empresaDaUnidade(unidadeId) {
   const un = (DB.unidades || []).find(u => Number(u.id) === Number(unidadeId));
   return un ? empresaIdDe(un) : EMPRESA_PADRAO;
+}
+// ===== LOJA POR EMPRESA (endereço público da vitrine) =====
+// /loja continua sendo a Casa de Assados (empresa 1). Cada outra empresa
+// ganha /loja/<nome>-<id>: slug derivado do nome público, sempre com o id
+// no fim para ser único sem precisar de coluna/migração. /loja/<id>
+// também resolve. Slug de empresa inexistente é 404 — nunca cai na
+// Assados em silêncio.
+function slugBaseLoja(nome) {
+  const base = String(nome || '')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+    .slice(0, 48).replace(/-+$/g, '');
+  return base || 'loja';
+}
+function registroEmpresaLoja(empresaId) {
+  return (DB.empresas || []).find(e => Number(e.id) === Number(empresaId)) || null;
+}
+function nomePublicoEmpresa(empresaId) {
+  const id = empresaIdDe(empresaId);
+  const empresa = registroEmpresaLoja(id) || {};
+  const matriz = empresaMatriz(id) || {};
+  const unidades = daEmpresa(id, DB.unidades || []);
+  const unidadeMatriz = unidades.find(u => u.e_matriz || String(u.tipo || '').toLowerCase() === 'matriz') || unidades[0] || {};
+  const candidatos = [
+    matriz.nome_fantasia, empresa.nome_fantasia, empresa.nome,
+    empresa.razao_social, matriz.razao_social,
+    /^matriz$/i.test(String(unidadeMatriz.nome || '').trim()) ? '' : unidadeMatriz.nome
+  ];
+  for (const candidato of candidatos) {
+    const nome = String(candidato || '').trim();
+    if (nome) return nome;
+  }
+  return id === EMPRESA_PADRAO ? 'Assados Nobre' : 'Loja ' + id;
+}
+function slugLojaEmpresa(empresaId) {
+  const id = empresaIdDe(empresaId);
+  const base = slugBaseLoja(nomePublicoEmpresa(id));
+  return base.endsWith('-' + id) ? base : base + '-' + id;
+}
+function caminhoLojaEmpresa(empresaId) {
+  const id = empresaIdDe(empresaId);
+  return id === EMPRESA_PADRAO ? '/loja' : '/loja/' + slugLojaEmpresa(id);
+}
+function idsEmpresasLoja() {
+  const ids = new Set([EMPRESA_PADRAO]);
+  (DB.empresas || []).forEach(e => { const id = Number(e && e.id); if (Number.isFinite(id) && id > 0) ids.add(id); });
+  (DB.unidades || []).forEach(u => { const id = Number(u && u.empresa_id); if (Number.isFinite(id) && id > 0) ids.add(id); });
+  return ids;
+}
+function resolverEmpresaLoja(valor) {
+  const bruto = String(valor == null ? '' : valor).trim().toLowerCase();
+  if (!bruto) return null;
+  const ids = idsEmpresasLoja();
+  if (/^\d+$/.test(bruto)) {
+    const id = Number(bruto);
+    return ids.has(id) ? id : null;
+  }
+  const m = bruto.match(/-(\d+)$/);
+  if (m) {
+    const id = Number(m[1]);
+    return ids.has(id) ? id : null;
+  }
+  // Slug sem id: só resolve se for inequívoco.
+  const achadas = [...ids].filter(id => slugBaseLoja(nomePublicoEmpresa(id)) === bruto);
+  return achadas.length === 1 ? achadas[0] : null;
+}
+function unidadeMatrizEmpresa(empresaId) {
+  const unidades = daEmpresa(empresaId, DB.unidades || []);
+  const matriz = unidades.find(u => u.e_matriz || String(u.tipo || '').toLowerCase() === 'matriz') || unidades[0];
+  return matriz ? Number(matriz.id) || null : null;
+}
+function identidadePublicaEmpresa(empresaId) {
+  const id = empresaIdDe(empresaId);
+  const segmento = String(configSistema('empresa_segmento', id) || '').trim();
+  return {
+    empresa_id: id,
+    nome_fantasia: nomePublicoEmpresa(id),
+    segmento,
+    segmento_rotulo: SEGMENTOS_EMPRESA[segmento] || segmento,
+    logo: configSistema('empresa_logo', id) || '',
+    categorias: lerCategoriasEmpresa(id),
+    loja_slug: slugLojaEmpresa(id),
+    loja_url: caminhoLojaEmpresa(id)
+  };
+}
+// Endpoints públicos da vitrine que aceitam ?loja=. Qualquer outra rota
+// ignora o parâmetro: no painel, quem manda é a sessão.
+const ROTAS_LOJA_PUBLICA = [
+  /^GET \/api\/empresa-publica$/,
+  /^GET \/api\/produtos$/,
+  /^GET \/api\/site\/produtos$/,
+  /^GET \/api\/site\/config$/,
+  /^GET \/api\/site\/pedido\/consultar$/,
+  /^GET \/api\/site\/produto\/[^/]+\/avaliacoes$/,
+  /^POST \/api\/site\/pedido$/,
+  /^POST \/api\/site\/cliente\/cadastro$/,
+  /^POST \/api\/site\/cliente\/login$/,
+  /^POST \/api\/site\/cliente$/,
+  /^POST \/api\/site\/acesso$/,
+  /^POST \/api\/site\/evento$/,
+  /^POST \/api\/site\/produto\/[^/]+\/avaliacao$/,
+  /^POST \/api\/bot\/chat$/,
+  /^POST \/api\/bot\/responder$/
+];
+function contextoLojaPublica(req, res, next) {
+  const alvo = String(req.method || '').toUpperCase() + ' ' + String(req.path || '');
+  if (!ROTAS_LOJA_PUBLICA.some(re => re.test(alvo))) return next();
+  const bruto = (req.query && req.query.loja) ?? (req.body && req.body.loja);
+  if (bruto === undefined || bruto === null || String(bruto).trim() === '') return next();
+  const empresaId = resolverEmpresaLoja(bruto);
+  if (!empresaId) return res.status(404).json({ sucesso: false, erro: 'Loja não encontrada.' });
+  req.loja_empresa_id = empresaId;
+  req.loja_slug = slugLojaEmpresa(empresaId);
+  return next();
 }
 // ===== CONTROLE DO SISTEMA POR EMPRESA (multinegócio) =====
 // DB.controle_sistema é uma LISTA: uma linha por empresa (a linha legada,
@@ -1763,7 +1896,11 @@ app.post('/api/site/produto/:id/avaliacao', async (req, res) => {
   const nome = String(req.body?.nome || '').trim().slice(0, 80);
   if (!nome) return res.status(400).json({ sucesso: false, erro: 'Informe seu nome.' });
   if (!comentario) return res.status(400).json({ sucesso: false, erro: 'Escreva seu comentario.' });
-  const registro = { produto_id: prod.id, cliente_id: Number(req.body?.cliente_id || 0) || null, cliente_nome: nome, nota, comentario, status: 'PUBLICADO', criado_em: agora() };
+  const clienteIdInformado = Number(req.body?.cliente_id || 0) || null;
+  const clienteDaLoja = clienteIdInformado
+    ? daEmpresa(req, DB.site_clientes || []).find(c => String(c.id) === String(clienteIdInformado))
+    : null;
+  const registro = { produto_id: prod.id, cliente_id: clienteDaLoja ? clienteDaLoja.id : null, cliente_nome: nome, nota, comentario, status: 'PUBLICADO', criado_em: agora(), empresa_id: empresaIdDe(req) };
   DB.avaliacoes_produto = DB.avaliacoes_produto || [];
   if (USAR_SUPABASE) {
     try {
@@ -1772,7 +1909,7 @@ app.post('/api/site/produto/:id/avaliacao', async (req, res) => {
       registro.id = data && data[0] ? data[0].id : nextId('avaliacoes_produto');
     } catch (e) { console.error('Falha ao gravar avaliacao:', e.message); registro.id = nextId('avaliacoes_produto'); }
   } else { registro.id = nextId('avaliacoes_produto'); }
-  DB.avaliacoes_produto.push(carimbarEmpresa(EMPRESA_PADRAO, registro)); // multinegócio: loja/bot por empresa é fase posterior
+  DB.avaliacoes_produto.push(carimbarEmpresa(req, registro));
   if (!USAR_SUPABASE) saveDB();
   res.json({ sucesso: true, avaliacao: registro, mensagem: 'Obrigado pelo seu comentario!' });
 });
@@ -1890,13 +2027,17 @@ app.get('/api/transporte/ordens/:id/xml', (req, res) => {
 app.post('/api/site/evento', async (req, res) => {
   const tipo = String(req.body?.tipo || '').toUpperCase().slice(0, 40);
   if (!tipo) return res.status(400).json({ sucesso: false, erro: 'Informe o tipo do evento.' });
+  const unidadeInformada = Number(req.body?.unidade_id || 0);
+  const unidadeEvento = daEmpresa(req, DB.unidades || []).some(u => Number(u.id) === unidadeInformada)
+    ? unidadeInformada
+    : unidadeMatrizEmpresa(req);
   const registro = {
     tipo, sessao: String(req.body?.sessao || '').slice(0, 60), pagina: String(req.body?.pagina || '').slice(0, 120),
-    dados_json: JSON.stringify(req.body?.dados || {}).slice(0, 1000), unidade_id: Number(req.body?.unidade_id || 1), criado_em: agora()
+    dados_json: JSON.stringify(req.body?.dados || {}).slice(0, 1000), unidade_id: unidadeEvento, criado_em: agora(), empresa_id: empresaIdDe(req)
   };
   DB.site_eventos = DB.site_eventos || [];
   if (USAR_SUPABASE) { try { await supabase.from('site_eventos').insert(registro); } catch (e) { console.error('Falha ao gravar evento:', e.message); } }
-  DB.site_eventos.push(carimbarEmpresa(EMPRESA_PADRAO, { id: nextId('site_eventos'), ...registro })); // multinegócio: loja/bot por empresa é fase posterior
+  DB.site_eventos.push(carimbarEmpresa(req, { id: nextId('site_eventos'), ...registro }));
   if (!USAR_SUPABASE) saveDB();
   res.json({ sucesso: true });
 });
@@ -2915,7 +3056,9 @@ app.get('/api/vendas', (req, res) => res.json({ vendas: daEmpresa(req, DB.vendas
 app.get('/api/produtos', (req, res) => {
   // Sem sessao (loja publica) devolve so os campos publicos e sem os itens
   // de teste (SKU TST-*); com sessao devolve tudo (uso interno/estoque).
-  if (!req.usuario) return res.json({ produtos: daEmpresa(req, DB.produtos || []).filter(p => p.status === 'ATIVO' && p.categoria !== 'Insumos' && !ehProdutoTeste(p)).map(produtoPublico) });
+  // Com ?loja= é sempre vitrine pública, mesmo logado no painel de outra
+  // empresa — nunca expõe custo/fornecedor da loja visitada.
+  if (!req.usuario || req.loja_empresa_id) return res.json({ produtos: daEmpresa(req, DB.produtos || []).filter(p => p.status === 'ATIVO' && p.categoria !== 'Insumos' && !ehProdutoTeste(p)).map(produtoPublico) });
   res.json({ produtos: daEmpresa(req, DB.produtos || []) });
 });
 app.post('/api/produtos/salvar', (req, res) => {
@@ -4340,9 +4483,11 @@ app.post('/api/bot/regras/excluir', (req, res) => { DB.bot_regras = (DB.bot_regr
 function semAcento(t) {
   return String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 }
-function nomeDoBot() {
-  // multinegócio: loja/bot por empresa é fase posterior (empresa padrão)
-  return (daEmpresa(EMPRESA_PADRAO, DB.bot_config || []).find(c => c.nome === 'nome_bot') || {}).valor || 'Assados Nobre';
+function nomeDoBot(empresaId) {
+  const id = empresaIdDe(empresaId);
+  return (daEmpresa(id, DB.bot_config || []).find(c => c.nome === 'nome_bot') || {}).valor
+    || lerConfigSite(id).nomeLoja
+    || nomePublicoEmpresa(id);
 }
 function saudacaoHora() {
   const h = Number(partesSP().hour);
@@ -4353,10 +4498,9 @@ function saudacaoHora() {
 function precoBR(v) {
   return 'R$ ' + Number(v || 0).toFixed(2).replace('.', ',');
 }
-function produtosParaMostrar(limite) {
-  // multinegócio: loja/bot por empresa é fase posterior (empresa padrão)
-  return daEmpresa(EMPRESA_PADRAO, DB.produtos || [])
-    .filter(p => p.status === 'ATIVO' && p.categoria !== 'Insumos' && Number(p.preco_venda || 0) > 0)
+function produtosParaMostrar(limite, empresaId) {
+  return daEmpresa(empresaId, DB.produtos || [])
+    .filter(p => p.status === 'ATIVO' && p.categoria !== 'Insumos' && Number(p.preco_venda || 0) > 0 && !ehProdutoTeste(p))
     .sort((a, b) => Number(b.preco_venda || 0) - Number(a.preco_venda || 0))
     .slice(0, limite || 5);
 }
@@ -4371,43 +4515,60 @@ function humanizar(texto, extras) {
   if (extras && extras.pergunta) partes.push(extras.pergunta);
   return partes.join('\n\n');
 }
-function responderBot(mensagem) {
+// Bot de regras escopado pela empresa: regras, nome e produtos são os da
+// loja/painel de origem. Sem empresa informada (WhatsApp atual), empresa 1.
+// Textos de alimentação só aparecem para a Assados ou segmento de comida.
+function responderBot(mensagem, empresaId) {
+  const id = empresaIdDe(empresaId);
   const msg = semAcento(mensagem);
-  const regra = daEmpresa(EMPRESA_PADRAO, DB.bot_regras || []).find(r => String(r.palavras_chave || '').split('|').some(kw => kw.trim() && msg.includes(semAcento(kw.trim())))); // multinegócio: bot por empresa é fase posterior
+  const regra = daEmpresa(id, DB.bot_regras || []).find(r => String(r.palavras_chave || '').split('|').some(kw => kw.trim() && msg.includes(semAcento(kw.trim()))));
   if (regra) return humanizar(regra.resposta, { pergunta: 'Posso te ajudar em mais alguma coisa? 😊' });
 
-  const nome = nomeDoBot();
+  const nome = nomeDoBot(id);
+  const segmento = String(configSistema('empresa_segmento', id) || '').trim();
+  const ehAlimentacao = id === EMPRESA_PADRAO || SEGMENTOS_ALIMENTACAO.includes(segmento);
+  const catalogo = ehAlimentacao ? 'cardápio' : 'catálogo';
   const tem = (...termos) => termos.some(t => msg.includes(t));
 
   if (tem('oi', 'ola', 'bom dia', 'boa tarde', 'boa noite', 'eai', 'opa') && msg.length < 40) {
     return humanizar(saudacaoHora() + '! 😊 Aqui é o atendimento da ' + nome + '.',
-      { sugestao: 'Hoje temos pão quentinho saindo do forno, assados na hora e bolos caseiros.', pergunta: 'Você quer ver o cardápio, fazer uma encomenda ou saber sobre entrega?' });
+      ehAlimentacao
+        ? { sugestao: 'Hoje temos pão quentinho saindo do forno, assados na hora e bolos caseiros.', pergunta: 'Você quer ver o cardápio, fazer uma encomenda ou saber sobre entrega?' }
+        : { sugestao: 'Posso te mostrar os produtos, preços e condições de entrega.', pergunta: 'Você quer ver o catálogo ou saber sobre entrega?' });
   }
   const querPreco = tem('preco', 'quanto', 'valor', 'custa');
-  if (!querPreco && tem('cardapio', 'menu', 'o que tem', 'opcoes', 'produtos', 'salgado', 'assado', 'pao', 'bolo', 'doce')) {
-    const lista = produtosParaMostrar(6).map(linhaProduto).join('\n');
-    return humanizar('Olha só o que está saindo hoje 👇\n\n' + (lista || 'Estamos atualizando o cardápio, já te passo novidades em instantes.'),
-      { sugestao: 'Dica de quem entende: o assado rende mais acompanhado de uma bebida gelada e de um pão de alho. 🍞', pergunta: 'Quer que eu monte um combo pra você ou prefere escolher item por item?' });
+  const querCatalogo = tem('cardapio', 'catalogo', 'menu', 'o que tem', 'opcoes', 'produtos')
+    || (ehAlimentacao && tem('salgado', 'assado', 'pao', 'bolo', 'doce'));
+  if (!querPreco && querCatalogo) {
+    const lista = produtosParaMostrar(6, id).map(linhaProduto).join('\n');
+    return humanizar((ehAlimentacao ? 'Olha só o que está saindo hoje 👇\n\n' : 'Olha só o nosso catálogo 👇\n\n') + (lista || 'Estamos atualizando o ' + catalogo + ', já te passo novidades em instantes.'),
+      ehAlimentacao
+        ? { sugestao: 'Dica de quem entende: o assado rende mais acompanhado de uma bebida gelada e de um pão de alho. 🍞', pergunta: 'Quer que eu monte um combo pra você ou prefere escolher item por item?' }
+        : { pergunta: 'Quer que eu te passe o preço de algum item ou prefere fazer o pedido pelo site?' });
   }
-  if (tem('preco', 'quanto', 'valor', 'custa', 'quanto e')) {
-    const nomeBuscado = daEmpresa(EMPRESA_PADRAO, DB.produtos || []).find(p => msg.includes(semAcento(p.nome || '').split(' ')[0]) && Number(p.preco_venda || 0) > 0); // multinegócio: bot por empresa é fase posterior
+  if (querPreco) {
+    const nomeBuscado = daEmpresa(id, DB.produtos || []).find(p => msg.includes(semAcento(p.nome || '').split(' ')[0]) && Number(p.preco_venda || 0) > 0 && !ehProdutoTeste(p));
     if (nomeBuscado) {
-      return humanizar('O *' + nomeBuscado.nome + '* está ' + precoBR(nomeBuscado.preco_venda) + '. 🍽️',
-        { sugestao: 'Levando 2 unidades o valor fica mais em conta e rende a refeição da família.', pergunta: 'Quer que eu já reserve pra você?' });
+      return humanizar('O *' + nomeBuscado.nome + '* está ' + precoBR(nomeBuscado.preco_venda) + '.' + (ehAlimentacao ? ' 🍽️' : ''),
+        ehAlimentacao
+          ? { sugestao: 'Levando 2 unidades o valor fica mais em conta e rende a refeição da família.', pergunta: 'Quer que eu já reserve pra você?' }
+          : { pergunta: 'Quer que eu já reserve pra você?' });
     }
-    const lista = produtosParaMostrar(4).map(linhaProduto).join('\n');
+    const lista = produtosParaMostrar(4, id).map(linhaProduto).join('\n');
     return humanizar('Te passo os valores agora 👇\n\n' + lista, { pergunta: 'Qual desses te interessou mais?' });
   }
   if (tem('encomenda', 'encomendar', 'festa', 'aniversario', 'evento', 'quantidade grande', 'atacado')) {
-    return humanizar('Encomenda a gente faz com carinho e com antecedência combinada. 🎉',
-      { sugestao: 'Para festas, o ideal é fechar com 48h de antecedência e escolher 2 ou 3 itens do cardápio para não faltar.', pergunta: 'Me conta a data, quantas pessoas e o que você imaginou que eu já te passo o orçamento.' });
+    return humanizar(ehAlimentacao ? 'Encomenda a gente faz com carinho e com antecedência combinada. 🎉' : 'Pedido programado a gente combina com antecedência. 🎉',
+      ehAlimentacao
+        ? { sugestao: 'Para festas, o ideal é fechar com 48h de antecedência e escolher 2 ou 3 itens do cardápio para não faltar.', pergunta: 'Me conta a data, quantas pessoas e o que você imaginou que eu já te passo o orçamento.' }
+        : { pergunta: 'Me conta a data e o que você precisa que eu já te passo o orçamento.' });
   }
   if (tem('entrega', 'delivery', 'entregam', 'frete', 'taxa', 'ifood', 'leva')) {
     return humanizar('Fazemos entrega na região e também temos retirada no balcão. 🛵',
       { sugestao: 'Se o pedido passar de um valor combinado, a entrega sai sem taxa — vale juntar a compra da semana.', pergunta: 'Me manda o seu bairro ou CEP que eu confirmo o prazo e a taxa.' });
   }
   if (tem('horario', 'abre', 'fecha', 'funciona', 'aberto')) {
-    return humanizar('Nosso atendimento funciona de segunda a sábado, com o forno ligado desde cedo. ⏰',
+    return humanizar(ehAlimentacao ? 'Nosso atendimento funciona de segunda a sábado, com o forno ligado desde cedo. ⏰' : 'Nosso atendimento funciona de segunda a sábado. ⏰',
       { pergunta: 'Quer que eu já deixe algo separado pro horário que você pretende passar?' });
   }
   if (tem('pagamento', 'pix', 'cartao', 'dinheiro', 'debito', 'credito')) {
@@ -4415,16 +4576,20 @@ function responderBot(mensagem) {
       { sugestao: 'No Pix o pedido já entra na fila na hora, sem esperar a maquininha.', pergunta: 'Prefere pagar como?' });
   }
   if (tem('obrigado', 'obrigada', 'valeu', 'agradeco')) {
-    return 'Eu que agradeço! 🙏 Volte sempre que o forno estiver quentinho. Se precisar de algo, é só chamar por aqui.';
+    return ehAlimentacao
+      ? 'Eu que agradeço! 🙏 Volte sempre que o forno estiver quentinho. Se precisar de algo, é só chamar por aqui.'
+      : 'Eu que agradeço! 🙏 Se precisar de algo, é só chamar por aqui.';
   }
   if (tem('reclama', 'ruim', 'estragado', 'frio', 'errado', 'demorou', 'problema')) {
     return humanizar('Sinto muito por isso, e obrigado por me contar. 🙏 Vou registrar para o gerente olhar com atenção.',
       { pergunta: 'Pode me dizer o que aconteceu e a data da compra? Assim consigo resolver do jeito certo.' });
   }
 
-  const lista = produtosParaMostrar(4).map(linhaProduto).join('\n');
-  return humanizar('Oi! 😊 Eu sou o atendimento da ' + nome + ' e posso te ajudar com cardápio, preço, encomenda, entrega e pagamento.\n\n' + lista,
-    { sugestao: 'Se quiser, me diz o que você procura (por exemplo: "assado para 10 pessoas") que eu já te sugiro a melhor opção.', pergunta: 'Por onde começamos?' });
+  const lista = produtosParaMostrar(4, id).map(linhaProduto).join('\n');
+  return humanizar('Oi! 😊 Eu sou o atendimento da ' + nome + ' e posso te ajudar com ' + catalogo + ', preço, encomenda, entrega e pagamento.\n\n' + lista,
+    ehAlimentacao
+      ? { sugestao: 'Se quiser, me diz o que você procura (por exemplo: "assado para 10 pessoas") que eu já te sugiro a melhor opção.', pergunta: 'Por onde começamos?' }
+      : { sugestao: 'Se quiser, me diz o nome do produto que você procura que eu já te sugiro a melhor opção.', pergunta: 'Por onde começamos?' });
 }
 
 // ===== INSTANCIA DO BOT NO CELULAR (QR) =====
@@ -4517,7 +4682,7 @@ app.get('/api/bot/dicas', (req, res) => {
   res.json({ dicas, top, ticket_medio: Number(ticket.toFixed(2)), vendas_30d: recentes.length, total_30d: Number(total.toFixed(2)) });
 });
 
-app.post('/api/bot/responder', (req, res) => res.json({ resposta: responderBot(req.body.mensagem) }));
+app.post('/api/bot/responder', (req, res) => res.json({ resposta: responderBot(req.body.mensagem, req) }));
 // Webhook do WhatsApp (Evolution API / Z-API / Twilio ou formato legado).
 // SOMENTE registra o atendimento no ERP. Nenhuma mensagem é enviada ao cliente por este endpoint.
 app.post('/api/bot/webhook', async (req, res) => {
@@ -4549,14 +4714,14 @@ app.post('/api/bot/webhook', async (req, res) => {
       payload: entrada.payload,
       origem: 'whatsapp'
     });
-    const resposta = responderBot(entrada.mensagem);
+    const resposta = responderBot(entrada.mensagem, empresaDaUnidade(unidadeId));
     DB.bot_log = DB.bot_log || [];
-    DB.bot_log.push(carimbarEmpresa(EMPRESA_PADRAO, {
+    DB.bot_log.push(carimbarEmpresa(empresaDaUnidade(unidadeId), {
       id: nextId('bot_log'), remetente: entrada.contato, mensagem: entrada.mensagem, resposta,
       categoria: resultado.registro ? resultado.registro.categoria : 'outro',
       registro_id: resultado.registro ? resultado.registro.id : null,
       provedor: entrada.provedor, enviado: false, data: agora()
-    })); // multinegócio: loja/bot por empresa é fase posterior
+    }));
     saveDB();
     return res.json({
       sucesso: true,
@@ -4599,17 +4764,24 @@ app.get('/api/bot/status', (req, res) => {
 const botVendas = require('./bot-vendas');
 app.post('/api/bot/chat', async (req, res, next) => {
   const sessaoLogada = usuarioPorToken(req);
-  if (sessaoLogada) return next();
+  if (sessaoLogada && !req.loja_empresa_id) return next();
   // Visitante do site: bot de vendas por etapas, pedido real, sem WhatsApp.
+  // Produtos, nome, taxa, sessão e pedido são os da loja visitada.
   try {
-    const cfg = lerConfigSite();
+    const empresaId = empresaIdDe(req);
+    const cfg = lerConfigSite(empresaId);
+    const produtosLoja = daEmpresa(empresaId, DB.produtos || []).filter(p => p.categoria !== 'Insumos' && p.status === 'ATIVO' && Number(p.preco_venda || 0) > 0 && !ehProdutoTeste(p));
+    const ehAlimentacao = empresaId === EMPRESA_PADRAO || SEGMENTOS_ALIMENTACAO.includes(cfg.segmento);
     const r = await botVendas.conversar({
-      sessaoId: req.body?.sessao || req.ip,
+      sessaoId: 'empresa-' + empresaId + '-' + (req.body?.sessao || req.ip),
       mensagem: req.body?.mensagem || req.body?.message || '',
       ctx: {
         nomeLoja: cfg.nomeLoja, taxaEntrega: cfg.taxaEntrega,
-        produtos: daEmpresa(req, DB.produtos || []).filter(p => p.categoria !== 'Insumos' && p.status === 'ATIVO' && Number(p.preco_venda || 0) > 0),
-        criarPedido: criarPedidoSite
+        rotuloCatalogo: ehAlimentacao ? 'cardápio' : 'catálogo',
+        exemploPedido: ehAlimentacao ? '"2 frango assado e 1 bolo"' : (produtosLoja[0] ? '"1 ' + produtosLoja[0].nome + '"' : '"o nome do produto"'),
+        horario: empresaId === EMPRESA_PADRAO ? undefined : 'Consulte o horário de atendimento da loja ou faça seu pedido pelo site.',
+        produtos: produtosLoja,
+        criarPedido: (body) => criarPedidoSite(body, empresaId)
       }
     });
     return res.json({ ...r, enviado: false });
@@ -4620,8 +4792,8 @@ app.post('/api/bot/chat', async (req, res, next) => {
 }, async (req, res) => {
   const msg = req.body.mensagem || req.body.message || req.body.text || '';
   const numero = req.body.numero || req.body.from || 'painel';
-  const resposta = responderBot(msg);
   const sessao = usuarioPorToken(req);
+  const resposta = responderBot(msg, sessao);
   let registroId = null;
   try {
     const unidadeId = sessao ? Number(sessao.unidade_id) : atendimento.resolverUnidadePorInstancia({ db: DB, fallback: 1 });
@@ -4640,7 +4812,7 @@ app.post('/api/bot/chat', async (req, res, next) => {
     }
   } catch (e) { console.error('Erro ao registrar chat do painel no atendimento:', e.message); }
   DB.bot_log = DB.bot_log || [];
-  DB.bot_log.push(carimbarEmpresa(EMPRESA_PADRAO, { id: nextId('bot_log'), remetente: numero, mensagem: msg, resposta, origem: 'painel', enviado: false, data: agora() })); // multinegócio: loja/bot por empresa é fase posterior
+  DB.bot_log.push(carimbarEmpresa(sessao, { id: nextId('bot_log'), remetente: numero, mensagem: msg, resposta, origem: 'painel', enviado: false, data: agora() }));
   saveDB();
   res.json({
     resposta,
@@ -4667,7 +4839,7 @@ app.get('/api/ia-vendas/metricas', (req, res) => res.json({ total_pedidos: daEmp
 app.get('/api/ia-vendas/produtos-recomendados', (req, res) => res.json({ recomendados: daEmpresa(req, DB.produtos || []).filter(p => p.categoria !== 'Insumos').slice(0, 5) }));
 app.post('/api/ia-vendas/chat', (req, res) => {
   const msg = (req.body.mensagem || '').toLowerCase();
-  let resposta = responderBot(msg);
+  let resposta = responderBot(msg, req);
   let produtos = [];
   if (msg.includes('combo') || msg.includes('promo') || msg.includes('recomenda')) {
     produtos = daEmpresa(req, DB.produtos || []).filter(p => ['Pães', 'Bolos', 'Assados', 'Salgados'].includes(p.categoria)).slice(0, 3);
@@ -4714,9 +4886,13 @@ app.get('/api/gerente/relatorio-vendas', (req, res) => {
    (09/12/2026: o "Item Teste" R$ 10,00 estava visível no site). */
 function ehProdutoTeste(p){ return /^TST-/i.test(String((p && (p.sku || p.codigo)) || '').trim()); }
 function produtoPublico(p) {
+  const empresaId = empresaIdDe(p);
+  const unidadeDoProduto = daEmpresa(empresaId, DB.unidades || []).some(u => Number(u.id) === Number(p.unidade_id))
+    ? Number(p.unidade_id)
+    : unidadeMatrizEmpresa(empresaId);
   return {
     id: p.id, nome: p.nome, categoria: p.categoria, preco_venda: Number(p.preco_venda || 0),
-    unidade_id: p.unidade_id || 1, status: p.status,
+    unidade_id: unidadeDoProduto, status: p.status,
     descricao: p.descricao || '', imagem: p.imagem || p.foto || ''
   };
 }
@@ -4728,11 +4904,46 @@ const CONFIG_SITE_PADRAO = {
   promocaoTexto: '', cupomAtivo: false, cupomCodigo: 'BEMVINDO', cupomDesconto: 10, taxaEntrega: 0,
   instagram: '', facebook: '', whatsapp: ''
 };
-function lerConfigSite(){
-  // multinegócio: loja/bot por empresa é fase posterior (empresa padrão)
-  const registro = daEmpresa(EMPRESA_PADRAO, DB.bot_config || []).find(x => x.nome === 'site_config');
-  try { return { ...CONFIG_SITE_PADRAO, ...(registro ? JSON.parse(registro.valor || '{}') : {}) }; }
-  catch { return { ...CONFIG_SITE_PADRAO }; }
+// Padrão da vitrine por empresa: a Assados mantém exatamente o padrão de
+// hoje; qualquer outra empresa nasce com a própria identidade (nome
+// fantasia/logo/segmento publicados) — nunca com nome, cupom, promoção ou
+// contatos da Assados.
+function configSitePadrao(empresaId){
+  const id = empresaIdDe(empresaId);
+  if (id === EMPRESA_PADRAO) return { ...CONFIG_SITE_PADRAO };
+  const nome = nomePublicoEmpresa(id);
+  return {
+    nomeLoja: nome,
+    titulo: 'Bem-vindo à ' + nome,
+    descricao: 'Faça seu pedido online e receba com praticidade.',
+    corPrincipal: '#2563eb', corFundo: '#f8fafc',
+    logo: configSistema('empresa_logo', id) || '', imagemDestaque: '', animacao: 'suave',
+    promocaoAtiva: false, promocaoTitulo: 'Oferta especial', promocaoTexto: '',
+    cupomAtivo: false, cupomCodigo: '', cupomDesconto: 0, taxaEntrega: 0,
+    instagram: '', facebook: '', whatsapp: ''
+  };
+}
+function lerConfigSite(empresaId){
+  const id = empresaIdDe(empresaId);
+  const registro = daEmpresa(id, DB.bot_config || []).find(x => x.nome === 'site_config');
+  let salvo = {};
+  try { salvo = registro ? (JSON.parse(registro.valor || '{}') || {}) : {}; } catch { salvo = {}; }
+  const config = { ...configSitePadrao(id), ...salvo };
+  if (id !== EMPRESA_PADRAO) {
+    // Configuração salva antes da loja por empresa pode ter herdado os
+    // padrões da Assados no editor; isso é vazamento de padrão, não
+    // escolha do dono — volta para a identidade da empresa.
+    if (config.nomeLoja === CONFIG_SITE_PADRAO.nomeLoja) config.nomeLoja = nomePublicoEmpresa(id);
+    if (config.titulo === CONFIG_SITE_PADRAO.titulo) config.titulo = 'Bem-vindo à ' + nomePublicoEmpresa(id);
+    if (!config.logo) config.logo = configSistema('empresa_logo', id) || '';
+  }
+  const identidade = identidadePublicaEmpresa(id);
+  config.empresa_id = id;
+  config.loja_slug = identidade.loja_slug;
+  config.loja_url = identidade.loja_url;
+  config.segmento = identidade.segmento;
+  config.segmento_rotulo = identidade.segmento_rotulo;
+  return config;
 }
 function textoSite(valor, max = 180){ return String(valor == null ? '' : valor).trim().slice(0, max); }
 function urlSite(valor){
@@ -4746,8 +4957,8 @@ function imagemSite(valor){
   if (imagem.length > 6 * 1024 * 1024) return '';
   return /^data:image\/(png|jpeg|webp|gif);base64,[a-z0-9+/=]+$/i.test(imagem) ? imagem : urlSite(imagem);
 }
-function normalizarConfigSite(input = {}){
-  const padrao = CONFIG_SITE_PADRAO;
+function normalizarConfigSite(input = {}, empresaId){
+  const padrao = configSitePadrao(empresaId);
   const cor = (v, fallback) => /^#[0-9a-f]{6}$/i.test(String(v || '')) ? String(v) : fallback;
   return {
     nomeLoja: textoSite(input.nomeLoja, 80) || padrao.nomeLoja,
@@ -4782,14 +4993,15 @@ function cadastrarClienteDoPedido(pedido){
   if (!daEmpresa(pedido, DB.fidelidade).some(f => f.cliente_id == cliente.id)) DB.fidelidade.push(carimbarEmpresa(pedido, { id: nextId('fidelidade'), cliente_id: cliente.id, pontos_total: 0, pontos_disponiveis: 0, pontos_resgatados: 0, valor_total_gasto: 0, atualizado_em: agora() }));
   return cliente;
 }
-// Número público do pedido do site: sequencial por dia (PED-AAAAMMDD-NNNN).
-// Nunca NaN: se não houver pedido no dia, começa em 0001.
-// multinegócio: número do pedido continua global nesta fase (por empresa é fase posterior)
-function gerarNumeroPedidoSite(){
+// Número público do pedido do site: sequencial por dia e por empresa
+// (PED-AAAAMMDD-NNNN). Nunca NaN: sem pedido no dia, começa em 0001.
+// A consulta pública também é escopada pela loja, então números iguais
+// em empresas diferentes não se misturam.
+function gerarNumeroPedidoSite(empresaId){
   const dia = hoje().replace(/-/g, '');
   const prefixo = 'PED-' + dia + '-';
   let maior = 0;
-  for (const p of (DB.site_pedidos || DB.pedidos_site || [])){
+  for (const p of daEmpresa(empresaId, DB.site_pedidos || DB.pedidos_site || [])){
     const n = String(p.numero || p.codigo || '');
     if (!n.startsWith(prefixo)) continue;
     const seq = Number(n.slice(prefixo.length));
@@ -4848,9 +5060,17 @@ function gerarEntregaPedidoSite(pedido){
 // Baixa o estoque do pedido do site (passo 5: na entrega/retirada).
 // Idempotente: pedido com estoque já baixado não baixa de novo.
 // Respeita a regra da filial: só vende o que tem no próprio estoque.
+function unidadePedidoSite(pedido){
+  const unidades = daEmpresa(pedido, DB.unidades || []);
+  const candidatos = [pedido.unidade_id, ...((pedido.itens || []).map(i => i.unidade_id))];
+  for (const candidato of candidatos) {
+    if (unidades.some(u => Number(u.id) === Number(candidato))) return Number(candidato);
+  }
+  return unidadeMatrizEmpresa(pedido) || (empresaIdDe(pedido) === EMPRESA_PADRAO ? 1 : null);
+}
 function baixarEstoquePedidoSite(pedido){
   if (pedido.estoque_baixado) return { sucesso: true, ja_baixado: true };
-  const unidadeId = Number(pedido.unidade_id || (pedido.itens || [])[0]?.unidade_id || 1);
+  const unidadeId = unidadePedidoSite(pedido);
   pedido.unidade_id = unidadeId;
   const baixa = baixarEstoqueItens(pedido.itens || [], unidadeId, 'entrega pedido site ' + (pedido.numero || ('#' + pedido.id)));
   if (!baixa.ok) return { sucesso: false, erro: erroFaltaEstoque(baixa, unidadeId) };
@@ -4868,8 +5088,8 @@ function faturarPedidoSite(pedido, caixa, meio, responsavel){
     const existente = daEmpresa(pedido, DB.vendas || []).find(v => String(v.id) === String(pedido.venda_id));
     if (existente) return { sucesso: true, venda_id: existente.id, ja_registrada: true };
   }
-  // Caixa e tesouraria sao os da unidade do pedido (cabecalho ou primeiro item).
-  const unidadeId = Number(pedido.unidade_id || (pedido.itens || [])[0]?.unidade_id || 1);
+  // Caixa e tesouraria sao os da unidade do pedido (validada na empresa dele).
+  const unidadeId = unidadePedidoSite(pedido);
   pedido.unidade_id = unidadeId;
   const cx = caixa || daEmpresa(pedido, DB.caixas || []).find(c => c.status === 'aberto' && Number(c.unidade_id) === unidadeId);
   const tesouraria = daEmpresa(pedido, DB.tesouraria || []).find(t => t.status === 'aberta' && t.data === hoje() && Number(t.unidade_id) === unidadeId);
@@ -4943,7 +5163,7 @@ function liberarPedidoSiteParaEntrega(pedidoFin){
   if (entrega && String(entrega.status || '') === 'AGUARDANDO_LIBERACAO') entrega.status = 'AGUARDANDO_DESPACHO';
   return { sucesso: true };
 }
-app.get('/api/site/config', (req, res) => res.json({ config: lerConfigSite() }));
+app.get('/api/site/config', (req, res) => res.json({ config: lerConfigSite(req), empresa: identidadePublicaEmpresa(req) }));
 app.post('/api/site/config', (req, res) => {
   // A senha de confirmação chega no cabeçalho X-Confirm-Password: o apiPOST
   // do painel nunca envia segredos no JSON (apaga senha_usuario e usuario
@@ -4956,17 +5176,17 @@ app.post('/api/site/config', (req, res) => {
   if (funcionario.role !== 'admin' && funcionario.unidade_tipo !== 'matriz') return res.status(403).json({ sucesso: false, erro: 'Somente a administração da matriz pode editar o site.' });
   const recebido = req.body?.config || {};
   if (String(recebido.logo || '').length > 6 * 1024 * 1024 || String(recebido.imagemDestaque || '').length > 6 * 1024 * 1024) return res.status(413).json({ sucesso: false, erro: 'Cada imagem deve ter no máximo 4 MB.' });
-  const config = normalizarConfigSite(recebido);
+  const config = normalizarConfigSite(recebido, req);
   DB.bot_config = DB.bot_config || [];
   let registro = daEmpresa(req, DB.bot_config || []).find(x => x.nome === 'site_config');
   if (!registro) { registro = { id: nextId('bot_config'), nome: 'site_config', valor: '' }; DB.bot_config.push(carimbarEmpresa(req, registro)); }
   registro.valor = JSON.stringify(config);
   saveDB();
-  res.json({ sucesso: true, config });
+  res.json({ sucesso: true, config: lerConfigSite(req), empresa: identidadePublicaEmpresa(req) });
 });
 // Handler unico do pedido do site: o carrinho e o bot de vendas gravam pelo mesmo caminho.
-async function criarPedidoSite(body) {
-  const req = { body: body || {} };
+async function criarPedidoSite(body, empresaId) {
+  const req = { body: body || {}, loja_empresa_id: empresaId ? empresaIdDe(empresaId) : undefined };
   let status = 200, payload = null;
   const res = { status(c){ status = c; return res; }, json(o){ payload = o; return res; } };
   await pedidoSiteHandler(req, res);
@@ -4974,6 +5194,7 @@ async function criarPedidoSite(body) {
 }
 app.post('/api/site/pedido', (req, res) => pedidoSiteHandler(req, res));
 async function pedidoSiteHandler(req, res) {
+  const empresaId = empresaIdDe(req);
   const nome = textoSite(req.body?.cliente_nome, 100);
   const telefone = textoSite(req.body?.telefone, 24);
   const telefoneDigitos = telefone.replace(/\D/g, '');
@@ -4987,10 +5208,10 @@ async function pedidoSiteHandler(req, res) {
     const preco = Number(produto.preco_venda || 0);
     // Produto ATIVO sem preco nao fecha pedido (nao pode virar R$ 0,00).
     if (!Number.isFinite(preco) || preco <= 0) return res.status(400).json({ sucesso: false, erro: `O produto ${textoSite(produto.nome, 100)} está sem preço de venda. Fale com a loja.` });
-    itens.push({ produto_id: produto.id, unidade_id: produto.unidade_id || 1, nome: textoSite(produto.nome, 100), quantidade, preco_unitario: preco, total: Math.round(preco * quantidade * 100) / 100 });
+    itens.push({ produto_id: produto.id, unidade_id: produtoPublico(produto).unidade_id, nome: textoSite(produto.nome, 100), quantidade, preco_unitario: preco, total: Math.round(preco * quantidade * 100) / 100 });
   }
   const subtotal = Math.round(itens.reduce((s, item) => s + item.total, 0) * 100) / 100;
-  const config = lerConfigSite();
+  const config = lerConfigSite(empresaId);
   const codigo = textoSite(req.body?.cupom, 24).toUpperCase();
   const cupomValido = !!(codigo && config.cupomAtivo && config.cupomCodigo && codigo === config.cupomCodigo);
   const desconto = cupomValido ? Math.round(subtotal * Math.min(80, Number(config.cupomDesconto) || 0)) / 100 : 0;
@@ -5005,17 +5226,17 @@ async function pedidoSiteHandler(req, res) {
     if (dataValida < hoje()) return res.status(400).json({ sucesso: false, erro: 'A data da encomenda não pode estar no passado.' });
   }
   const taxaEntrega = tipoEntrega === 'entrega' ? Math.max(0, Number(config.taxaEntrega) || 0) : 0;
-  // Unidade do cabecalho: a do primeiro item do pedido (os itens mantem a sua).
-  const unidadePedido = Number(itens[0]?.unidade_id) || 1;
+  // Unidade do cabecalho: a do primeiro item (validada na empresa da loja).
+  const unidadePedido = Number(itens[0]?.unidade_id) || unidadeMatrizEmpresa(empresaId);
   const pedido = {
-    id: nextId('pedidos_site'), empresa_id: EMPRESA_PADRAO, unidade_id: unidadePedido, cliente_nome: nome, telefone, email: textoSite(req.body?.email, 120), // multinegócio: loja/bot por empresa é fase posterior
+    id: nextId('pedidos_site'), empresa_id: empresaId, unidade_id: unidadePedido, cliente_nome: nome, telefone, email: textoSite(req.body?.email, 120),
     tipo_entrega: tipoEntrega, endereco, data_encomenda: dataEncomenda,
     observacao: textoSite(req.body?.observacao, 500), itens, subtotal, cupom: cupomValido ? codigo : '', desconto,
     taxa_entrega: taxaEntrega, total: Math.max(0, Math.round((subtotal - desconto + taxaEntrega) * 100) / 100),
     origem: 'site', status: 'SOLICITADO', nf_emitida: false, data: agora()
   };
   // NR público sequencial do dia: o cliente acompanha o pedido por ele.
-  const numeroPedido = gerarNumeroPedidoSite();
+  const numeroPedido = gerarNumeroPedidoSite(empresaId);
   pedido.numero = numeroPedido;
   pedido.codigo = numeroPedido;
   pedido.historico = [{ passo: 'SOLICITADO', rotulo: 'Pedido solicitado', em: agora() }];
@@ -5035,7 +5256,7 @@ async function pedidoSiteHandler(req, res) {
   try {
     if (!DB.gestao_lancamentos_contabeis) DB.gestao_lancamentos_contabeis = [];
     const porUnidade = {};
-    for (const it of itens) { const uid = Number(it.unidade_id) || 1; porUnidade[uid] = (porUnidade[uid] || 0) + Number(it.total || 0); }
+    for (const it of itens) { const uid = Number(it.unidade_id) || unidadePedido; porUnidade[uid] = (porUnidade[uid] || 0) + Number(it.total || 0); }
     const comp = mesSP() + '-01';
     const linhas = Object.entries(porUnidade).map(([uid, valor]) => ({
       id: nextId('gestao_lancamentos_contabeis'), unidade_id: Number(uid), competencia: comp,
@@ -5050,7 +5271,7 @@ async function pedidoSiteHandler(req, res) {
     }
   } catch (e) { console.error('Erro na integração contábil do pedido site:', e.message); }
   saveDB();
-  res.json({ sucesso: true, pedido_id: pedido.id, numero: pedido.numero, total: pedido.total, cupom_aplicado: cupomValido });
+  res.json({ sucesso: true, pedido_id: pedido.id, numero: pedido.numero, total: pedido.total, cupom_aplicado: cupomValido, empresa_id: empresaId, loja_url: caminhoLojaEmpresa(empresaId) });
 }
 
 // ===== CRM / CONTATOS =====
@@ -6240,7 +6461,7 @@ app.get('/api/admin/configuracoes', (req, res) => {
   const avisoConfig = (STATUS_BANCO.tabelas_com_erro || []).includes('configuracoes_sistema')
     ? 'A tabela configuracoes_sistema não foi encontrada no Supabase — rode a migração sql/15-folha-pagamento.sql (ela também cria essa tabela). Sem ela, o acesso remoto configurado não fica salvo após reiniciar.'
     : null;
-  res.json({ sucesso: true, admin: adminSemSenha(admin), acesso_remoto_url: configSistema('acesso_remoto_url', empresaIdDe(req)), empresa_matriz: empresaMatriz(empresaIdDe(req)), empresa_segmento: configSistema('empresa_segmento', empresaIdDe(req)) || '', empresa_logo: configSistema('empresa_logo', empresaIdDe(req)) || '', empresa_categorias: lerCategoriasEmpresa(empresaIdDe(req)), aviso_config: avisoConfig });
+  res.json({ sucesso: true, admin: adminSemSenha(admin), acesso_remoto_url: configSistema('acesso_remoto_url', empresaIdDe(req)), empresa_matriz: empresaMatriz(empresaIdDe(req)), empresa_segmento: configSistema('empresa_segmento', empresaIdDe(req)) || '', empresa_logo: configSistema('empresa_logo', empresaIdDe(req)) || '', empresa_categorias: lerCategoriasEmpresa(empresaIdDe(req)), loja_slug: slugLojaEmpresa(empresaIdDe(req)), loja_url: caminhoLojaEmpresa(empresaIdDe(req)), aviso_config: avisoConfig });
 });
 app.post('/api/admin/configuracoes', async (req, res) => {
   if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador altera as Configurações.' });
@@ -6375,16 +6596,18 @@ app.post('/api/admin/configuracoes', async (req, res) => {
     salvarConfigSistema('empresa_matriz', JSON.stringify(empresa), empresaIdDe(req));
   }
   saveDB();
-  res.json({ sucesso: true, admin: adminSemSenha(admin), acesso_remoto_url: configSistema('acesso_remoto_url', empresaIdDe(req)), empresa_matriz: empresaMatriz(empresaIdDe(req)), empresa_segmento: configSistema('empresa_segmento', empresaIdDe(req)) || '', empresa_logo: configSistema('empresa_logo', empresaIdDe(req)) || '', empresa_categorias: lerCategoriasEmpresa(empresaIdDe(req)) });
+  res.json({ sucesso: true, admin: adminSemSenha(admin), acesso_remoto_url: configSistema('acesso_remoto_url', empresaIdDe(req)), empresa_matriz: empresaMatriz(empresaIdDe(req)), empresa_segmento: configSistema('empresa_segmento', empresaIdDe(req)) || '', empresa_logo: configSistema('empresa_logo', empresaIdDe(req)) || '', empresa_categorias: lerCategoriasEmpresa(empresaIdDe(req)), loja_slug: slugLojaEmpresa(empresaIdDe(req)), loja_url: caminhoLojaEmpresa(empresaIdDe(req)) });
 });
 // Identidade pública da empresa — SEM autenticação (rota pública em
 // permissoes.js): só nome fantasia, segmento, logo e categorias, para a
 // tela de login e para o dashboard aplicarem antes/depois do login.
 // Nada secreto aqui.
 app.get('/api/empresa-publica', (req, res) => {
-  // multinegócio: identidade pública é da empresa padrão nesta fase
-  const matriz = empresaMatriz();
-  res.json({ nome_fantasia: matriz.nome_fantasia || '', segmento: configSistema('empresa_segmento') || '', logo: configSistema('empresa_logo') || '', categorias: lerCategoriasEmpresa() });
+  const identidade = identidadePublicaEmpresa(req);
+  // Sem ?loja=, a resposta continua a da Assados como hoje (nome fantasia
+  // só quando publicado); com ?loja=, é a identidade daquela empresa.
+  if (!req.loja_empresa_id) identidade.nome_fantasia = empresaMatriz(EMPRESA_PADRAO).nome_fantasia || '';
+  res.json(identidade);
 });
 app.post('/api/admin/alterar-senha', async (req, res) => {
   if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador altera a senha do ADM.' });
@@ -7519,6 +7742,7 @@ app.get('/api/lgpd/verificar/:tipo/:id', async (req, res) => {
 // 1. CADASTRO COM VERIFICAÇÃO DE DUPLICIDADE NOME+EMAIL/TELEFONE
 app.post('/api/site/cliente/cadastro', async (req,res)=>{
   try{
+    const empresaId = empresaIdDe(req);
     const {nome, telefone, email, senha} = req.body;
     if(!nome||!telefone||!email||!senha) return res.status(400).json({sucesso:false, erro:'Preencha nome, telefone, e-mail e senha'});
     const emailNorm = String(email).toLowerCase();
@@ -7527,21 +7751,21 @@ app.post('/api/site/cliente/cadastro', async (req,res)=>{
       const existe = daEmpresa(req, DB.site_clientes || []).find(c => String(c.telefone)===String(telefone) || String(c.email).toLowerCase()===emailNorm);
       if(existe) return res.json({sucesso:false, ja_existe:true, erro:'Já existe cadastro com este telefone ou e-mail. Faça login.'});
       const novo = {id:Date.now(), nome, telefone, email:emailNorm, senha, origem:'site', created_at:new Date().toISOString()};
-      DB.site_clientes.push(carimbarEmpresa(EMPRESA_PADRAO, novo)); saveDB(); // multinegócio: loja/bot por empresa é fase posterior
+      DB.site_clientes.push(carimbarEmpresa(req, novo)); saveDB();
       return res.json({sucesso:true, cliente:novo});
     }
     // Verifica se já existe por telefone ou email
-    const {data:existe} = await supabase.from('site_clientes').select('id, nome, email, telefone').eq('empresa_id', EMPRESA_PADRAO).or(`telefone.eq.${telefone},email.eq.${email}`).limit(1); // multinegócio: loja/bot por empresa é fase posterior
+    const {data:existe} = await supabase.from('site_clientes').select('id, nome, email, telefone').eq('empresa_id', empresaId).or(`telefone.eq.${telefone},email.eq.${email}`).limit(1);
     if(existe && existe.length>0){
       return res.json({sucesso:false, ja_existe:true, erro:'Já existe cadastro com este telefone ou e-mail. Faça login.'});
     }
     // Verifica nome + email igual (mesmo nome e mesmo email)
-    const {data:existeNomeEmail} = await supabase.from('site_clientes').select('id').eq('empresa_id', EMPRESA_PADRAO).eq('nome', nome).eq('email', email).limit(1); // multinegócio: loja/bot por empresa é fase posterior
+    const {data:existeNomeEmail} = await supabase.from('site_clientes').select('id').eq('empresa_id', empresaId).eq('nome', nome).eq('email', email).limit(1);
     if(existeNomeEmail && existeNomeEmail.length>0){
       return res.json({sucesso:false, ja_existe:true, erro:'Já existe cadastro com mesmo nome e e-mail.'});
     }
 
-    const {data, error} = await supabase.from('site_clientes').insert({nome, telefone, email: email.toLowerCase(), senha, origem:'site', empresa_id: EMPRESA_PADRAO}).select().single(); // multinegócio: loja/bot por empresa é fase posterior
+    const {data, error} = await supabase.from('site_clientes').insert({nome, telefone, email: email.toLowerCase(), senha, origem:'site', empresa_id: empresaId}).select().single();
     if(error) throw error;
     
     res.json({sucesso:true, cliente:data});
@@ -7554,6 +7778,7 @@ app.post('/api/site/cliente/cadastro', async (req,res)=>{
 // 2. LOGIN CLIENTE
 app.post('/api/site/cliente/login', async (req,res)=>{
   try{
+    const empresaId = empresaIdDe(req);
     const {identificador, senha} = req.body;
     if(!identificador||!senha) return res.status(400).json({sucesso:false, erro:'Informe telefone/e-mail e senha'});
     if(!USAR_SUPABASE){
@@ -7563,7 +7788,7 @@ app.post('/api/site/cliente/login', async (req,res)=>{
       return res.json({sucesso:true, cliente:cli});
     }
     const idLower = identificador.toLowerCase();
-    const {data, error} = await supabase.from('site_clientes').select('*').eq('empresa_id', EMPRESA_PADRAO).or(`telefone.eq.${identificador},email.eq.${idLower}`).eq('senha', senha).limit(1).single(); // multinegócio: loja/bot por empresa é fase posterior
+    const {data, error} = await supabase.from('site_clientes').select('*').eq('empresa_id', empresaId).or(`telefone.eq.${identificador},email.eq.${idLower}`).eq('senha', senha).limit(1).single();
     if(error||!data) return res.status(401).json({sucesso:false, erro:'Telefone/e-mail ou senha incorretos'});
     
     res.json({sucesso:true, cliente:data});
@@ -7683,13 +7908,14 @@ app.get('/api/site/stats', async (req,res)=>{
 
 app.post('/api/site/acesso', async (req,res)=>{
   try{
+    const empresaId = empresaIdDe(req);
     if(!USAR_SUPABASE){
       if(!DB.site_acessos) DB.site_acessos = [];
-      DB.site_acessos.push(carimbarEmpresa(EMPRESA_PADRAO, {id:Date.now(), pagina:req.body.pagina, referrer:req.body.referrer, user_agent:req.headers['user-agent'], created_at:new Date().toISOString()})); // multinegócio: loja/bot por empresa é fase posterior
+      DB.site_acessos.push(carimbarEmpresa(req, {id:Date.now(), pagina:req.body.pagina, referrer:req.body.referrer, user_agent:req.headers['user-agent'], created_at:new Date().toISOString()}));
       saveDB();
       return res.json({sucesso:true});
     }
-    await supabase.from('site_acessos').insert({pagina:req.body.pagina, referrer:req.body.referrer, user_agent:req.headers['user-agent'], ip:req.ip, empresa_id: EMPRESA_PADRAO}); // multinegócio: loja/bot por empresa é fase posterior
+    await supabase.from('site_acessos').insert({pagina:req.body.pagina, referrer:req.body.referrer, user_agent:req.headers['user-agent'], ip:req.ip, empresa_id: empresaId});
     res.json({sucesso:true});
   }catch(e){
     res.json({sucesso:true});
@@ -7704,15 +7930,23 @@ app.post('/api/site/cliente', async (req,res)=>{
   req.body.senha = req.body.senha || '1234'; // senha padrão se não veio
   // Chama mesma lógica de cadastro mas sem erro de duplicidade para compatibilidade
   try{
+    const empresaId = empresaIdDe(req);
     const {nome, telefone, email} = req.body;
     if(!telefone) return res.json({sucesso:true});
-    
-    const {data:existe} = await supabase.from('site_clientes').select('id').eq('empresa_id', EMPRESA_PADRAO).eq('telefone', telefone).limit(1); // multinegócio: loja/bot por empresa é fase posterior
+    if(!USAR_SUPABASE){
+      if(!DB.site_clientes) DB.site_clientes = [];
+      const existeLocal = daEmpresa(req, DB.site_clientes || []).find(c => String(c.telefone)===String(telefone));
+      if(existeLocal) return res.json({sucesso:true, ja_existe:true});
+      const novoLocal = {id:Date.now(), nome, telefone, email: email?.toLowerCase(), senha:req.body.senha, origem:'site', created_at:new Date().toISOString()};
+      DB.site_clientes.push(carimbarEmpresa(req, novoLocal)); saveDB();
+      return res.json({sucesso:true, cliente:novoLocal});
+    }
+    const {data:existe} = await supabase.from('site_clientes').select('id').eq('empresa_id', empresaId).eq('telefone', telefone).limit(1);
     if(existe && existe.length>0){
       return res.json({sucesso:true, ja_existe:true});
     }
-    
-    const {data, error} = await supabase.from('site_clientes').insert({nome, telefone, email: email?.toLowerCase(), origem:'site', empresa_id: EMPRESA_PADRAO}).select().single(); // multinegócio: loja/bot por empresa é fase posterior
+
+    const {data, error} = await supabase.from('site_clientes').insert({nome, telefone, email: email?.toLowerCase(), origem:'site', empresa_id: empresaId}).select().single();
     if(error) throw error;
     res.json({sucesso:true, cliente:data});
   }catch(e){

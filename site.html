@@ -74,11 +74,11 @@ button{cursor:pointer}
 </style>
 </head>
 <body>
-<header class="top"><div class="wrap"><a class="brand" href="/site.html"><img id="logo" src="/icons/nobre_premium_moderno.png" alt=""><span id="brand">Assados Nobre</span></a><nav class="nav"><a href="#consultar">Consultar pedido</a><button onclick="abrirConta()"><span id="nomeClienteTop">Minha conta</span></button><button class="btn" onclick="abrirCarrinho()">Carrinho <span class="count" id="count">0</span></button></nav></div></header>
+<header class="top"><div class="wrap"><a class="brand" id="brandLink" href="/loja"><img id="logo" src="/icons/nobre_premium_moderno.png" alt=""><span id="brand">Assados Nobre</span></a><nav class="nav"><a href="#consultar">Consultar pedido</a><button onclick="abrirConta()"><span id="nomeClienteTop">Minha conta</span></button><button class="btn" onclick="abrirCarrinho()">Carrinho <span class="count" id="count">0</span></button></nav></div></header>
 <main class="wrap">
-<section class="hero" id="hero"><div class="hero-copy"><span class="eyebrow" style="color:#fff">Feito com carinho</span><h1 id="title">Seu sabor favorito, no conforto da sua casa</h1><p id="description">Faça seu pedido online e receba com praticidade.</p><button class="btn" onclick="document.getElementById('catalog').scrollIntoView({behavior:'smooth'})">Ver produtos</button></div></section>
+<section class="hero" id="hero"><div class="hero-copy"><span class="eyebrow" id="heroEyebrow" style="color:#fff">Feito com carinho</span><h1 id="title">Seu sabor favorito, no conforto da sua casa</h1><p id="description">Faça seu pedido online e receba com praticidade.</p><button class="btn" onclick="document.getElementById('catalog').scrollIntoView({behavior:'smooth'})">Ver produtos</button></div></section>
 <div id="promotion"></div>
-<section id="catalog"><div class="section-head"><div><span class="eyebrow">Cardápio online</span><h2>Escolha seus favoritos</h2><small id="prodInfo" style="color:#888"></small></div><input class="search" id="search" placeholder="Buscar produto..." oninput="filtrar()"></div><div class="grid" id="products"><div class="empty">Carregando produtos do banco…</div></div></section>
+<section id="catalog"><div class="section-head"><div><span class="eyebrow" id="catalogEyebrow">Cardápio online</span><h2>Escolha seus favoritos</h2><small id="prodInfo" style="color:#888"></small></div><input class="search" id="search" placeholder="Buscar produto..." oninput="filtrar()"></div><div class="grid" id="products"><div class="empty">Carregando produtos do banco…</div></div></section>
 <section id="consultar" style="margin:34px 0">
   <div style="background:#fff;border:1px solid var(--line);border-radius:18px;padding:22px">
     <span class="eyebrow">Acompanhe seu pedido</span>
@@ -143,16 +143,32 @@ button{cursor:pointer}
 
 <script>
 const API='';
-let config={}, products=[], cart=(()=>{try{return JSON.parse(localStorage.getItem('assados_cart')||'[]')}catch(e){return []}})(), account=(()=>{try{return JSON.parse(localStorage.getItem('assados_site_account')||'null')}catch(e){return null}})();
+// Loja por empresa: /loja/<slug> identifica a vitrine; /loja e /site.html
+// sem parâmetro continuam sendo a loja da Assados, como hoje.
+const LOJA_PARAM=(()=>{ const m=location.pathname.match(/^\/(?:loja|site)\/([^/]+)\/?$/i); if(m) return decodeURIComponent(m[1]); return new URLSearchParams(location.search).get('loja')||''; })();
+const LOJA_QUERY=LOJA_PARAM?'loja='+encodeURIComponent(LOJA_PARAM):'';
+// Carrinho, conta e último pedido são por loja no navegador. Sem parâmetro
+// (Assados) as chaves antigas são preservadas para não perder nada.
+const LOJA_ID=(LOJA_PARAM.match(/-(\d+)$/)||LOJA_PARAM.match(/^(\d+)$/)||[])[1]||'';
+const STORAGE_PREFIX=LOJA_PARAM?'lca_loja_'+(LOJA_ID?'empresa_'+LOJA_ID:LOJA_PARAM.replace(/[^a-z0-9_-]/gi,'_'))+'_':'assados_';
+const STORAGE_KEYS={cart:STORAGE_PREFIX+'cart', account:STORAGE_PREFIX+'site_account', ultimoPedido:STORAGE_PREFIX+'ultimo_pedido'};
+function nomeDaLojaPeloSlug(){ return LOJA_PARAM.replace(/-\d+$/,'').split('-').filter(Boolean).map(w=>w.charAt(0).toUpperCase()+w.slice(1)).join(' ')||'Loja'; }
+function apiPath(path){
+  if(!LOJA_QUERY || !path.startsWith('/api/')) return path;
+  return path+(path.includes('?')?'&':'?')+LOJA_QUERY;
+}
+let config={}, products=[], cart=(()=>{try{return JSON.parse(localStorage.getItem(STORAGE_KEYS.cart)||'[]')}catch(e){return []}})(), account=(()=>{try{return JSON.parse(localStorage.getItem(STORAGE_KEYS.account)||'null')}catch(e){return null}})();
 function money(v){return 'R$ '+Number(v||0).toFixed(2).replace('.',',')}
 function esc(s){return String(s||'').replace(/[<>&"]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]))}
 async function get(path){
+  path=apiPath(path);
   const sep=path.includes('?')?'&':'?';
   const r=await fetch(API+path+sep+'_cb='+Date.now(),{cache:'no-store', headers:{'Cache-Control':'no-cache'}});
   if(!r.ok) throw new Error('GET '+path+' '+r.status);
   return r.json();
 }
 async function post(path,data){
+  path=apiPath(path);
   const sep=path.includes('?')?'&':'?';
   const r=await fetch(API+path+sep+'_cb='+Date.now(),{method:'POST',headers:{'Content-Type':'application/json','Cache-Control':'no-cache'},body:JSON.stringify(data),cache:'no-store'});
   const j=await r.json().catch(()=>({}));
@@ -160,13 +176,14 @@ async function post(path,data){
   return j;
 }
 async function registrarAcesso(){ try{ await post('/api/site/acesso',{pagina:location.pathname, referrer:document.referrer||''}); }catch(e){} }
-function saveCart(){ localStorage.setItem('assados_cart', JSON.stringify(cart)); document.getElementById('count').textContent=cart.reduce((a,b)=>a+b.qtd,0); }
+function saveCart(){ localStorage.setItem(STORAGE_KEYS.cart, JSON.stringify(cart)); document.getElementById('count').textContent=cart.reduce((a,b)=>a+b.qtd,0); }
 function filtrar(){ const q=document.getElementById('search').value.toLowerCase(); const filtered=products.filter(p=>(p.nome||'').toLowerCase().includes(q)||(p.descricao||'').toLowerCase().includes(q)); renderProducts(filtered); }
 function renderProducts(list){
   const box=document.getElementById('products');
   document.getElementById('prodInfo').textContent = list.length+' produtos do banco';
   if(!list.length){ box.innerHTML='<div class="empty">Nenhum produto no banco. Cadastre produtos no ERP → Cadastros → Produtos e marque para exibir no site.</div>'; return }
-  box.innerHTML=list.map(p=>`<div class="product"><div class="image">${p.imagem?`<img src="${esc(p.imagem)}" onerror="this.parentNode.innerHTML='🍖'">`:'🍖'}</div><div class="pinfo"><span class="category">${esc(p.categoria||'')}</span><h3>${esc(p.nome)}</h3><p>${esc(p.descricao||'')}</p><div class="buy"><span class="price">${money(p.preco||p.preco_venda||0)}</span><button class="btn" onclick="addCart('${p.id}')">Adicionar</button><button class="btn" style="background:#fff;color:#a63b25;border:1px solid #d9c3b8;margin-left:6px" onclick="abrirAvaliacao('${p.id}')">★ Avaliar</button></div></div></div>`).join('');
+  const icone=(!LOJA_PARAM||['acougue','mercearia','padaria','restaurante'].includes(config.segmento))?'🍖':'🛍️';
+  box.innerHTML=list.map(p=>`<div class="product"><div class="image">${p.imagem?`<img src="${esc(p.imagem)}" onerror="this.parentNode.innerHTML='${icone}'">`:icone}</div><div class="pinfo"><span class="category">${esc(p.categoria||'')}</span><h3>${esc(p.nome)}</h3><p>${esc(p.descricao||'')}</p><div class="buy"><span class="price">${money(p.preco||p.preco_venda||0)}</span><button class="btn" onclick="addCart('${p.id}')">Adicionar</button><button class="btn" style="background:#fff;color:var(--accent);border:1px solid var(--line);margin-left:6px" onclick="abrirAvaliacao('${p.id}')">★ Avaliar</button></div></div></div>`).join('');
 }
 async function abrirAvaliacao(produtoId){
   const antigo=document.getElementById('avaliacaoOverlay'); if(antigo) antigo.remove();
@@ -189,7 +206,7 @@ async function abrirAvaliacao(produtoId){
   window._notaAvaliacao=5;
   desenharEstrelas();
   try{
-    const r=await fetch('/api/site/produto/'+produtoId+'/avaliacoes').then(x=>x.json());
+    const r=await get('/api/site/produto/'+produtoId+'/avaliacoes');
     const lista=document.getElementById('avaliacaoLista');
     if(!lista) return;
     if(!r.avaliacoes || !r.avaliacoes.length){ lista.innerHTML='<i>Seja o primeiro a avaliar este produto.</i>'; return; }
@@ -209,7 +226,7 @@ async function enviarAvaliacao(produtoId){
   if(!nome||!comentario){ msg.innerHTML='<span style="color:#a00">Informe seu nome e o comentário.</span>'; return }
   msg.textContent='Enviando...';
   try{
-    const r=await fetch('/api/site/produto/'+produtoId+'/avaliacao',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({nome:nome, comentario:comentario, nota:window._notaAvaliacao||5, cliente_id:(account&&account.id)?account.id:null})}).then(x=>x.json());
+    const r=await post('/api/site/produto/'+produtoId+'/avaliacao',{nome:nome, comentario:comentario, nota:window._notaAvaliacao||5, cliente_id:(account&&account.id)?account.id:null});
     if(!r.sucesso) throw new Error(r.erro||'Falha ao enviar');
     msg.innerHTML='<span style="color:#166534">Obrigado pelo seu comentário!</span>';
     document.getElementById('avaliacaoTexto').value='';
@@ -262,7 +279,7 @@ function abrirConta(){
     document.getElementById('logadoTel').value=account.telefone||'';
     document.getElementById('logadoEmail').value=account.email||'';
   }
-  const ultimo=(()=>{ try{ return JSON.parse(localStorage.getItem('assados_ultimo_pedido')||'null'); }catch(e){ return null; } })();
+  const ultimo=(()=>{ try{ return JSON.parse(localStorage.getItem(STORAGE_KEYS.ultimoPedido)||'null'); }catch(e){ return null; } })();
   document.getElementById('lastOrder').textContent=ultimo?('Último pedido: '+ultimo.numero+' — acompanhe em Consultar pedido.'):'';
 }
 function trocarTab(qual){
@@ -273,7 +290,7 @@ function trocarTab(qual){
 }
 function salvarConta(cliente){
   account=cliente;
-  localStorage.setItem('assados_site_account', JSON.stringify(cliente));
+  localStorage.setItem(STORAGE_KEYS.account, JSON.stringify(cliente));
   document.getElementById('nomeClienteTop').textContent=(cliente.nome||'Minha conta').split(' ')[0];
   abrirConta();
 }
@@ -298,7 +315,7 @@ async function cadastrarCliente(e){
     salvarConta(r.cliente); toast('Conta criada! Bem-vindo(a)!');
   }catch(err){ msg.innerHTML='<span style="color:#a00">'+esc(err.message)+'</span>'; }
 }
-function sairCliente(){ account=null; localStorage.removeItem('assados_site_account'); document.getElementById('nomeClienteTop').textContent='Minha conta'; abrirConta(); }
+function sairCliente(){ account=null; localStorage.removeItem(STORAGE_KEYS.account); document.getElementById('nomeClienteTop').textContent='Minha conta'; abrirConta(); }
 function toggleChat(){ document.getElementById('chat').classList.toggle('open'); }
 async function enviarChat(e){
   e.preventDefault();
@@ -308,7 +325,7 @@ async function enviarChat(e){
   box.innerHTML+='<div class="bubble me">'+esc(texto)+'</div>'; input.value='';
   box.scrollTop=box.scrollHeight;
   try{
-    const r=await post('/api/bot/chat',{mensagem:texto, sessao:'site-'+(account?account.id:'visitante')});
+    const r=await post('/api/bot/chat',{mensagem:texto, sessao:'site-'+(LOJA_PARAM||'assados')+'-'+(account?account.id:'visitante')});
     box.innerHTML+='<div class="bubble">'+esc(r.resposta||'Pode tentar de novo?')+'</div>';
   }catch(err){
     box.innerHTML+='<div class="bubble">Tive um problema aqui. Pode tentar de novo? Se preferir, use o carrinho do site.</div>';
@@ -336,7 +353,7 @@ async function finalizar(e){
       itens:cart.map(c=>({produto_id:c.id, quantidade:c.qtd}))
     });
     if(!r.sucesso) throw new Error(r.erro||'Falha ao enviar o pedido');
-    try{ localStorage.setItem('assados_ultimo_pedido', JSON.stringify({numero:r.numero, telefone})); }catch(e){}
+    try{ localStorage.setItem(STORAGE_KEYS.ultimoPedido, JSON.stringify({numero:r.numero, telefone})); }catch(e){}
     cart=[]; saveCart(); renderCart();
     msg.innerHTML='<div class="notice">✅ <b>Pedido enviado! Seu pedido nº '+esc(r.numero||'')+'</b><br>Total: '+money(r.total||0)+'<br>Acompanhe em <b>Consultar pedido</b> com o número e o telefone.</div>';
     document.getElementById('consultaNumero').value=r.numero||'';
@@ -368,14 +385,24 @@ async function consultarPedido(){
   }
 }
 function aplicarConfig(){
-  document.getElementById('brand').textContent=config.nomeLoja||'Assados Nobre';
-  document.getElementById('footerName').textContent=config.nomeLoja||'Assados Nobre';
+  const nomeLoja=config.nomeLoja||(LOJA_PARAM?nomeDaLojaPeloSlug():'Assados Nobre');
+  document.getElementById('brand').textContent=nomeLoja;
+  document.getElementById('footerName').textContent=nomeLoja;
+  document.title='Loja | '+nomeLoja;
+  document.getElementById('brandLink').href=config.loja_url||(LOJA_PARAM?location.pathname:'/loja');
   document.getElementById('title').textContent=config.titulo||'';
   document.getElementById('description').textContent=config.descricao||'';
-  document.getElementById('botName').textContent=config.nomeLoja||'Assistente';
-  if(config.logo) document.getElementById('logo').src=config.logo;
+  document.getElementById('botName').textContent=nomeLoja||'Assistente';
+  const ehAlimentacao=!LOJA_PARAM||['acougue','mercearia','padaria','restaurante'].includes(config.segmento);
+  document.getElementById('heroEyebrow').textContent=config.segmento_rotulo||(LOJA_PARAM?'Loja online':'Feito com carinho');
+  document.getElementById('catalogEyebrow').textContent=ehAlimentacao?'Cardápio online':'Catálogo online';
+  const logo=document.getElementById('logo');
+  if(config.logo){ logo.src=config.logo; logo.style.display=''; }
+  else if(LOJA_PARAM){ logo.removeAttribute('src'); logo.style.display='none'; }
   if(config.imagemDestaque) document.getElementById('hero').style.backgroundImage='linear-gradient(100deg,#241a17d9,#241a1744),url("'+config.imagemDestaque+'")';
+  else if(LOJA_PARAM && config.corPrincipal) document.getElementById('hero').style.backgroundImage='linear-gradient(100deg,rgba(15,23,42,.82),rgba(15,23,42,.35)),linear-gradient(135deg,'+config.corPrincipal+','+config.corPrincipal+')';
   if(config.corPrincipal) document.documentElement.style.setProperty('--accent', config.corPrincipal);
+  if(LOJA_PARAM && config.corFundo) document.documentElement.style.setProperty('--paper', config.corFundo);
   const promo=document.getElementById('promotion');
   if(config.promocaoAtiva && config.promocaoTexto){ promo.innerHTML='<div class="promo"><span><b>'+esc(config.promocaoTitulo||'Oferta')+'</b> — '+esc(config.promocaoTexto)+'</span></div>'; }
   else promo.innerHTML='';
@@ -387,11 +414,21 @@ function aplicarConfig(){
 }
 (async function init(){
   document.getElementById('year').textContent=new Date().getFullYear();
+  if(LOJA_PARAM){
+    const nomeInicial=nomeDaLojaPeloSlug();
+    document.getElementById('brand').textContent=nomeInicial;
+    document.getElementById('footerName').textContent=nomeInicial;
+    document.getElementById('botName').textContent=nomeInicial;
+    document.title='Loja | '+nomeInicial;
+    document.getElementById('brandLink').href=location.pathname;
+    const logoInicial=document.getElementById('logo');
+    logoInicial.removeAttribute('src'); logoInicial.style.display='none';
+  }
   if(account) document.getElementById('nomeClienteTop').textContent=(account.nome||'Minha conta').split(' ')[0];
   try{ const rc=await get('/api/site/config'); config=rc.config||{}; aplicarConfig(); }catch(e){}
   try{ const rp=await get('/api/site/produtos'); products=rp.produtos||[]; renderProducts(products); }catch(e){ document.getElementById('prodInfo').textContent='Não foi possível carregar os produtos.'; }
   saveCart(); renderCart(); registrarAcesso();
-  const ultimo=(()=>{ try{ return JSON.parse(localStorage.getItem('assados_ultimo_pedido')||'null'); }catch(e){ return null; } })();
+  const ultimo=(()=>{ try{ return JSON.parse(localStorage.getItem(STORAGE_KEYS.ultimoPedido)||'null'); }catch(e){ return null; } })();
   if(ultimo){ document.getElementById('consultaNumero').value=ultimo.numero||''; document.getElementById('consultaTelefone').value=ultimo.telefone||''; }
 })();
 </script>

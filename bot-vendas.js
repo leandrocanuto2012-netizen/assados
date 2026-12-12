@@ -5,8 +5,8 @@
  * pelo mesmo caminho do carrinho (criarPedido, injetado pelo servidor).
  *
  * Fluxo: itens -> nome -> telefone -> entrega/retirada -> endereco -> resumo -> confirma.
- * Multinegócio: sem banco próprio; produtos/pedido vêm do servidor
- * (empresa padrão nesta fase — loja/bot por empresa é fase posterior).
+ * Multinegócio: sem banco próprio; produtos, nome, taxa e pedido vêm do
+ * servidor já escopados pela loja visitada (empresa dona da vitrine).
  */
 
 const SESSOES = new Map();
@@ -111,10 +111,12 @@ async function conversar({ sessaoId, mensagem, ctx }) {
   const t = semAcento(bruto);
   const s = sessao(sessaoId);
   const loja = ctx.nomeLoja || 'Assados Nobre';
+  const catalogo = ctx.rotuloCatalogo || 'cardápio';
+  const exemplo = ctx.exemploPedido || '"2 frango assado e 1 bolo"';
   const produtos = (ctx.produtos || []).filter(p => Number(p.preco_venda) > 0);
   const taxa = Number(ctx.taxaEntrega || 0);
 
-  if (!t) return { resposta: 'Pode falar! Me diz o que você quer pedir ou pergunta o cardápio. 😊' };
+  if (!t) return { resposta: 'Pode falar! Me diz o que você quer pedir ou pergunta o ' + catalogo + '. 😊' };
 
   if (/\b(cancelar pedido|cancela tudo|limpar|recomecar|comecar de novo|zerar)\b/.test(t)) {
     SESSOES.delete(String(sessaoId || 'anon').slice(0, 80));
@@ -209,11 +211,11 @@ async function conversar({ sessaoId, mensagem, ctx }) {
     return { resposta: 'Vamos fechar! Seu pedido:\n\n' + linhasCarrinho(s) + '\nSubtotal ' + brl(subtotal(s)) + '\n\nPara começar, qual o seu nome?' };
   }
   if (/\b(carrinho|meu pedido|o que pedi|resumo)\b/.test(t)) {
-    if (!s.itens.length) return { resposta: 'Seu carrinho está vazio. Quer ver o cardápio?' };
+    if (!s.itens.length) return { resposta: 'Seu carrinho está vazio. Quer ver o ' + catalogo + '?' };
     return { resposta: 'Seu pedido até agora:\n\n' + linhasCarrinho(s) + '\nSubtotal ' + brl(subtotal(s)) + '\n\nDiga "fechar" para finalizar.' };
   }
   if (/\b(cardapio|menu|o que tem|opcoes|produtos|catalogo|lista)\b/.test(t)) {
-    return { resposta: produtos.length ? 'Nosso cardápio hoje:\n\n' + cardapio(produtos, 10) + '\n\nÉ só me dizer o que quer e a quantidade. Exemplo: "2 frango assado e 1 bolo". 😊' : 'Estamos atualizando o cardápio, volte em instantes.' };
+    return { resposta: produtos.length ? 'Nosso ' + catalogo + ' hoje:\n\n' + cardapio(produtos, 10) + '\n\nÉ só me dizer o que quer e a quantidade. Exemplo: ' + exemplo + '. 😊' : 'Estamos atualizando o ' + catalogo + ', volte em instantes.' };
   }
   if (/\b(horario|abre|fecha|funciona|aberto)\b/.test(t)) {
     return { resposta: ctx.horario || 'Atendemos de segunda a sábado das 10h às 22h e domingo das 11h às 20h.' };
@@ -225,15 +227,17 @@ async function conversar({ sessaoId, mensagem, ctx }) {
     return { resposta: 'Aceitamos Pix, dinheiro, débito e crédito. O pagamento é combinado na entrega ou retirada.' };
   }
   if (/\b(encomenda|festa|aniversario|evento|atacado)\b/.test(t)) {
-    return { resposta: 'Fazemos encomendas para festas e eventos! Para um orçamento, use o carrinho do site escolhendo "Encomenda" com a data, ou me diga os itens e a quantidade que eu anoto.' };
+    return { resposta: catalogo === 'cardápio'
+      ? 'Fazemos encomendas para festas e eventos! Para um orçamento, use o carrinho do site escolhendo "Encomenda" com a data, ou me diga os itens e a quantidade que eu anoto.'
+      : 'Fazemos pedidos programados! Para um orçamento, use o carrinho do site escolhendo "Encomenda" com a data, ou me diga os itens e a quantidade que eu anoto.' };
   }
   if (/\b(oi|ola|bom dia|boa tarde|boa noite|eai|opa|e ai)\b/.test(t) && t.length < 30) {
-    return { resposta: 'Olá! 😊 Sou o assistente da ' + loja + '. Posso mostrar o cardápio e já anotar seu pedido. O que você gostaria?' };
+    return { resposta: 'Olá! 😊 Sou o assistente da ' + loja + '. Posso mostrar o ' + catalogo + ' e já anotar seu pedido. O que você gostaria?' };
   }
   if (/\b(obrigad|valeu|agradec)\b/.test(t)) return { resposta: 'Por nada! Qualquer coisa é só chamar. 🙏' };
 
   return {
-    resposta: 'Não encontrei esse item no cardápio. Veja o que temos:\n\n' + cardapio(produtos, 8) + '\n\nMe diga o nome e a quantidade que eu anoto o pedido. 😊'
+    resposta: 'Não encontrei esse item no ' + catalogo + '. Veja o que temos:\n\n' + cardapio(produtos, 8) + '\n\nMe diga o nome e a quantidade que eu anoto o pedido. 😊'
   };
 }
 
