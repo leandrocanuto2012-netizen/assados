@@ -9133,20 +9133,39 @@ function suporteSemMigracao(res, erro) {
   res.status(503).json({ sucesso: false, erro: ERRO_SUPORTE_MIGRACAO });
   return true;
 }
+// Colunas reais da tabela (sql/02 + sql/27). solicitante_id e
+// responsavel_id são text SEM chave estrangeira: join PostgREST
+// (solicitante: solicitante_id (nome)) nunca funcionou contra o
+// Supabase real — respondia 400 "Could not find a relationship".
+// O nome é resolvido em memória, só entre funcionários da empresa
+// da sessão. O campo do chamado é `assunto` (não `titulo`); `titulo`
+// é aceito na entrada e devolvido como apelido por compatibilidade.
+const COLUNAS_SUPORTE = 'id, empresa_id, unidade_id, protocolo, solicitante_id, responsavel_id, assunto, descricao, categoria, prioridade, status, solucao_aplicada, data_resolucao, created_at';
+function nomeFuncionarioSuporte(req, referencia) {
+  if (referencia === null || referencia === undefined || referencia === '') return null;
+  const ref = String(referencia);
+  const f = daEmpresa(req, DB.funcionarios || []).find(x => String(x.matricula) === ref || String(x.id) === ref);
+  return f ? { nome: f.nome || null } : null;
+}
+function enriquecerChamadoSuporte(req, chamado) {
+  if (!chamado || typeof chamado !== 'object') return chamado;
+  return {
+    ...chamado,
+    titulo: chamado.assunto ?? null,
+    solicitante: nomeFuncionarioSuporte(req, chamado.solicitante_id),
+    responsavel: nomeFuncionarioSuporte(req, chamado.responsavel_id)
+  };
+}
 
 app.get('/api/suporte', async (req, res) => {
   try {
     const { data, error } = await supabase
       .from('suporte_chamados')
-      .select(`
-        *,
-        solicitante: solicitante_id (nome),
-        responsavel: responsavel_id (nome)
-      `)
+      .select(COLUNAS_SUPORTE)
       .eq('empresa_id', empresaIdDe(req))
       .order('created_at', { ascending: false });
     if (error) throw error;
-    res.json({ sucesso: true, dados: data });
+    res.json({ sucesso: true, dados: (data || []).map(c => enriquecerChamadoSuporte(req, c)) });
   } catch (erro) {
     if (suporteSemMigracao(res, erro)) return;
     res.status(400).json({ sucesso: false, erro: erro.message });
@@ -9155,13 +9174,27 @@ app.get('/api/suporte', async (req, res) => {
 
 app.post('/api/suporte', async (req, res) => {
   try {
-    const protocolo = `SUP-${Date.now().toString().slice(-8)}`;
+    const corpo = req.body || {};
+    // Só colunas reais entram: campo desconhecido (ex.: titulo sem
+    // mapeamento) derrubaria o insert com erro de schema cache.
+    const registro = { protocolo: `SUP-${Date.now().toString().slice(-8)}`, empresa_id: empresaIdDe(req) };
+    const assunto = corpo.assunto ?? corpo.titulo;
+    if (assunto !== undefined) registro.assunto = assunto;
+    for (const campo of ['descricao', 'categoria', 'prioridade', 'status', 'responsavel_id']) {
+      if (corpo[campo] !== undefined && corpo[campo] !== null && corpo[campo] !== '') registro[campo] = String(corpo[campo]);
+    }
+    if (corpo.unidade_id !== undefined && corpo.unidade_id !== null && corpo.unidade_id !== '') {
+      const unidadeId = Number(corpo.unidade_id);
+      if (Number.isFinite(unidadeId)) registro.unidade_id = unidadeId;
+    }
+    const solicitante = corpo.solicitante_id ?? (req.usuario && (req.usuario.matricula || req.usuario.id));
+    if (solicitante !== undefined && solicitante !== null && solicitante !== '') registro.solicitante_id = String(solicitante);
     const { data, error } = await supabase
       .from('suporte_chamados')
-      .insert({ ...corpoSemChaves(req.body), protocolo, empresa_id: empresaIdDe(req) })
-      .select();
+      .insert(registro)
+      .select(COLUNAS_SUPORTE);
     if (error) throw error;
-    res.json({ sucesso: true, dados: data[0] });
+    res.json({ sucesso: true, dados: enriquecerChamadoSuporte(req, data[0]) });
   } catch (erro) {
     if (suporteSemMigracao(res, erro)) return;
     res.status(400).json({ sucesso: false, erro: erro.message });
@@ -9171,24 +9204,25 @@ app.post('/api/suporte', async (req, res) => {
 app.put('/api/suporte/:id/fechar', async (req, res) => {
   try {
     const { id } = req.params;
-    const { solucao_aplicada } = req.body;
+    const corpo = req.body || {};
+    const solucao_aplicada = corpo.solucao_aplicada ?? corpo.solucao ?? null;
 
     const { data, error } = await supabase
       .from('suporte_chamados')
       .update({
         status: 'resolvido',
         solucao_aplicada,
-        data_resolucao: new Date()
+        data_resolucao: new Date().toISOString()
       })
       .eq('id', id)
       .eq('empresa_id', empresaIdDe(req))
-      .select();
+      .select(COLUNAS_SUPORTE);
 
     if (error) throw error;
     // Chamado de outra empresa (ou inexistente): nada foi alterado e a
     // existência não vaza.
     if (!data || !data.length) return res.status(404).json({ sucesso: false, erro: 'Chamado não encontrado.' });
-    res.json({ sucesso: true, dados: data[0] });
+    res.json({ sucesso: true, dados: enriquecerChamadoSuporte(req, data[0]) });
   } catch (erro) {
     if (suporteSemMigracao(res, erro)) return;
     res.status(400).json({ sucesso: false, erro: erro.message });
