@@ -338,6 +338,14 @@ let STATUS_BANCO = { tipo: USAR_SUPABASE ? 'supabase' : 'local', conectado: !USA
 // em TABELAS (a ausência não degrada o banco nem trava o backup).
 let GRUPOS_MIGRACAO_OK = !USAR_SUPABASE;
 let SESSOES_GRUPO_OK = !USAR_SUPABASE;
+// Histórico do valor da marca + prestação de contas (sql/28): mesmo
+// padrão opcional — sem a migração, o painel do grupo funciona como
+// hoje (sem histórico/prestação, com aviso) e nada mais muda. A
+// detecção é refeita em tempo de execução (garantirTabelasGrupo28),
+// então rodar a sql/28 liga o recurso sem restart do servidor.
+// GRUPO_SQL28_DESLIGADO=1 força a janela pré-migração (testes).
+let GRUPO_SQL28_OK = !USAR_SUPABASE && process.env.GRUPO_SQL28_DESLIGADO !== '1';
+let grupoSql28UltimaTentativa = 0;
 
 // ===== MULTINEGÓCIO — isolamento por empresa (fase 1) =====
 // A Assados Nobre é a empresa nº 1 (sql/22). Toda leitura de lista filtra
@@ -574,13 +582,35 @@ async function loadDB() {
       GRUPOS_MIGRACAO_OK = false; SESSOES_GRUPO_OK = false;
       console.warn('[grupos] falha ao carregar grupos (sql/25):', e.message);
     }
+    // Histórico do valor da marca + prestação de contas (sql/28):
+    // carga opcional igual à dos grupos, fora da saúde do banco.
+    try {
+      const h = await supabase.from('grupo_valor_marca_historico').select('*');
+      const p = await supabase.from('grupo_prestacoes').select('*');
+      if (!h.error && !p.error && process.env.GRUPO_SQL28_DESLIGADO !== '1') {
+        DB.grupo_valor_marca_historico = h.data || [];
+        DB.grupo_prestacoes = p.data || [];
+        GRUPO_SQL28_OK = true;
+      } else {
+        DB.grupo_valor_marca_historico = []; DB.grupo_prestacoes = [];
+        GRUPO_SQL28_OK = false;
+        console.warn('[grupos] sql/28-valor-marca-historico.sql ainda não rodada no Supabase — histórico do valor da marca e prestação de contas indisponíveis até a migração; o painel do grupo segue normal.');
+      }
+    } catch (e) {
+      DB.grupo_valor_marca_historico = []; DB.grupo_prestacoes = [];
+      GRUPO_SQL28_OK = false;
+      console.warn('[grupos] falha ao carregar histórico/prestações (sql/28):', e.message);
+    }
     STATUS_BANCO = { tipo: 'supabase', conectado: falhas.length === 0, tabelas_carregadas: TABELAS.length + 1 - falhas.length, total_tabelas: TABELAS.length + 1, tabelas_com_erro: [...new Set(falhas)] };
     console.log(STATUS_BANCO.conectado ? '✅ Supabase carregado -' : '⚠️ Supabase carregado parcialmente -', STATUS_BANCO.tabelas_carregadas, '/', STATUS_BANCO.total_tabelas, 'tabelas');
   } else {
     try { if (fs.existsSync(DATA_FILE)) DB = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); } catch(e) { DB = {}; }
     DB.grupos = DB.grupos || [];
     DB.grupo_diretores = DB.grupo_diretores || [];
+    DB.grupo_valor_marca_historico = DB.grupo_valor_marca_historico || [];
+    DB.grupo_prestacoes = DB.grupo_prestacoes || [];
     GRUPOS_MIGRACAO_OK = true; SESSOES_GRUPO_OK = true;
+    GRUPO_SQL28_OK = process.env.GRUPO_SQL28_DESLIGADO !== '1';
     if (!DB.unidades || !DB.unidades.length) seed();
     normalizarControleSistema();
     STATUS_BANCO = { tipo: 'local', conectado: true, tabelas_carregadas: Object.keys(DB).length, total_tabelas: Object.keys(DB).length, tabelas_com_erro: [] };
@@ -797,7 +827,10 @@ async function criarBackup() {
       if (error) throw new Error(`Falha lendo controle_sistema: ${error.message}`);
       colecoes.controle_sistema = controle || [];
       if (GRUPOS_MIGRACAO_OK) {
-        for (const tabela of ['grupos', 'grupo_diretores']) {
+        const tabelasGrupo = GRUPO_SQL28_OK
+          ? ['grupos', 'grupo_diretores', 'grupo_valor_marca_historico', 'grupo_prestacoes']
+          : ['grupos', 'grupo_diretores'];
+        for (const tabela of tabelasGrupo) {
           const { data, error: erroGrupo } = await supabase.from(tabela).select('*');
           if (erroGrupo) throw new Error(`Falha lendo ${tabela}: ${erroGrupo.message}`);
           colecoes[tabela] = data || [];
@@ -2180,6 +2213,10 @@ function consolidadoGrupo(diretor, grupo, periodo) {
   const presencas = presencasOnlineGrupo();
   const resumos = empresas.map(e => resumoEmpresaGrupo(e, periodo, presencas))
     .sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+  // Histórico do valor da marca (sql/28): série + variação por empresa.
+  // Sem a migração, disponivel:false e o cartão fica como hoje.
+  resumos.forEach(e => { e.valor_marca_historico = historicoValorMarcaEmpresa(e.empresa_id); });
+  const variacaoMarcas = variacaoValorMarcaEscopo(resumos);
   const diretoriaOnline = diretoriaOnlineGrupo(grupo.id, presencas);
   const totalVendas = arred2(resumos.reduce((s, e) => s + e.vendas_periodo, 0));
   resumos.forEach(e => { e.participacao_vendas_pct = totalVendas > 0 ? arred2(e.vendas_periodo / totalVendas * 100) : 0; });
@@ -2216,6 +2253,9 @@ function consolidadoGrupo(diretor, grupo, periodo) {
       resultado_periodo: somar('resultado_periodo'),
       posicao_aberta: somar('posicao_aberta'),
       valor_marca: somar('valor_marca'),
+      valor_marca_variacao_pct: variacaoMarcas.variacao_pct,
+      valor_marca_variacao_desde: variacaoMarcas.variacao_desde,
+      historico_valor_marca_disponivel: GRUPO_SQL28_OK,
       empresas_superavit: resumos.filter(e => e.saude === 'superavit').length,
       empresas_atencao: resumos.filter(e => e.saude === 'atencao').length,
       empresas_deficit: resumos.filter(e => e.saude === 'deficit').length,
@@ -2241,6 +2281,212 @@ function consolidadoGrupo(diretor, grupo, periodo) {
   };
 }
 
+
+// ===== HISTÓRICO DO VALOR DA MARCA + PRESTAÇÃO DE CONTAS (sql/28) =====
+// Histórico: snapshot do valor da marca no máximo 1x/dia por empresa,
+// gravado automaticamente quando a diretoria lê o consolidado (sem job
+// externo), sempre com o período canônico (mês corrente, do dia 1 até
+// hoje) para os valores serem comparáveis entre dias — independente do
+// período que o leitor escolheu na tela. Só empresas do escopo de quem
+// lê ganham snapshot (regional não grava dado de outra região).
+// Prestação de contas: resumo mensal gerado dos dados reais; o ADM da
+// empresa envia (registro, não se edita), a diretoria vê por escopo e
+// marca vista; correção só com reabertura do diretor do grupo + novo
+// envio, tudo auditado (quem/quando, nº de envios).
+// Janela pré-sql/28: consolidado funciona como hoje, sem histórico;
+// prestação responde indisponível com aviso claro. Rodar a sql/28
+// liga tudo sem restart (detecção refeita aqui, com trava de 1 min).
+const ERRO_GRUPO_SQL28 = 'Histórico do valor da marca e prestação de contas ainda não ativados neste servidor: rode a migração sql/28-valor-marca-historico.sql no SQL Editor do Supabase. O painel do grupo segue funcionando normalmente.';
+async function garantirTabelasGrupo28() {
+  if (GRUPO_SQL28_OK) return true;
+  if (process.env.GRUPO_SQL28_DESLIGADO === '1') return false;
+  if (!USAR_SUPABASE) { GRUPO_SQL28_OK = true; return true; }
+  if (Date.now() - grupoSql28UltimaTentativa < 60000) return false;
+  grupoSql28UltimaTentativa = Date.now();
+  try {
+    const h = await supabase.from('grupo_valor_marca_historico').select('*');
+    const p = await supabase.from('grupo_prestacoes').select('*');
+    if (h.error || p.error) return false;
+    DB.grupo_valor_marca_historico = h.data || [];
+    DB.grupo_prestacoes = p.data || [];
+    GRUPO_SQL28_OK = true;
+    console.log('[grupos] sql/28 detectada — histórico do valor da marca e prestação de contas ativados.');
+    return true;
+  } catch (e) { return false; }
+}
+function periodoMesCorrenteGrupo() {
+  const fim = hoje();
+  return { inicio: fim.slice(0, 8) + '01', fim };
+}
+function periodoDoMesGrupo(periodo) {
+  // 'AAAA-MM' -> { inicio, fim } do mês (mês corrente corta em hoje).
+  const m = /^(\d{4})-(\d{2})$/.exec(String(periodo || '').trim());
+  if (!m) return null;
+  const ano = Number(m[1]); const mes = Number(m[2]);
+  if (mes < 1 || mes > 12) return null;
+  const ultimoDia = new Date(Date.UTC(ano, mes, 0)).getUTCDate();
+  const inicio = m[1] + '-' + m[2] + '-01';
+  let fim = m[1] + '-' + m[2] + '-' + String(ultimoDia).padStart(2, '0');
+  if (fim > hoje()) fim = hoje();
+  if (inicio > hoje()) return null;
+  return { inicio, fim };
+}
+async function snapshotValorMarcaGrupo(grupo, empresasEscopo) {
+  if (!(await garantirTabelasGrupo28())) return;
+  const data = hoje();
+  const periodo = periodoMesCorrenteGrupo();
+  DB.grupo_valor_marca_historico = DB.grupo_valor_marca_historico || [];
+  let gravou = false;
+  for (const empresa of empresasEscopo) {
+    const empresaId = Number(empresa.id);
+    const jaTem = DB.grupo_valor_marca_historico.some(s =>
+      Number(s.empresa_id) === empresaId && String(s.data).slice(0, 10) === data);
+    if (jaTem) continue;
+    const resumo = resumoEmpresaGrupo(empresa, periodo, []);
+    const snapshot = {
+      grupo_id: Number(grupo.id), empresa_id: empresaId, data,
+      valor: resumo.valor_marca, semaforo: resumo.saude,
+      resultado_periodo: resumo.resultado_periodo,
+      vendas_periodo: resumo.vendas_periodo,
+      criado_em: agora()
+    };
+    try {
+      if (USAR_SUPABASE) {
+        const { data: inserido, error } = await supabase
+          .from('grupo_valor_marca_historico').insert(snapshot).select().single();
+        if (error) {
+          // Corrida com outra leitura simultânea: o único empresa+data
+          // barra o segundo insert — não é erro para o painel.
+          if (/duplicate|unique/i.test(String(error.message || ''))) continue;
+          throw error;
+        }
+        snapshot.id = inserido.id;
+      } else {
+        snapshot.id = nextId('grupo_valor_marca_historico');
+      }
+      DB.grupo_valor_marca_historico.push(snapshot);
+      gravou = true;
+    } catch (e) {
+      // Histórico nunca derruba o consolidado: registra e segue.
+      console.warn('[grupos] falha ao gravar snapshot do valor da marca:', e.message);
+      if (/grupo_valor_marca_historico|schema cache|PGRST|42P01/i.test(String(e.message || ''))) {
+        GRUPO_SQL28_OK = false;
+        grupoSql28UltimaTentativa = Date.now();
+      }
+      return;
+    }
+  }
+  if (gravou && !USAR_SUPABASE) saveDB();
+}
+function historicoValorMarcaEmpresa(empresaId) {
+  if (!GRUPO_SQL28_OK) return { disponivel: false, serie: [], variacao_pct: null, variacao_desde: null, valor_anterior: null };
+  const serie = (DB.grupo_valor_marca_historico || [])
+    .filter(s => Number(s.empresa_id) === Number(empresaId))
+    .sort((a, b) => String(a.data).localeCompare(String(b.data)))
+    .map(s => ({ data: String(s.data).slice(0, 10), valor: Number(s.valor || 0), semaforo: s.semaforo || null }));
+  const atual = serie[serie.length - 1] || null;
+  const anterior = serie.length > 1 ? serie[serie.length - 2] : null;
+  return {
+    disponivel: true,
+    serie: serie.slice(-12),
+    variacao_pct: (atual && anterior && anterior.valor > 0)
+      ? arred2((atual.valor / anterior.valor - 1) * 100) : null,
+    variacao_desde: anterior ? anterior.data : null,
+    valor_anterior: anterior ? anterior.valor : null
+  };
+}
+// Variação do total do escopo: soma o snapshot mais recente de cada
+// empresa contra o anterior dela (só empresas com os dois entram,
+// para a comparação ser do mesmo conjunto).
+function variacaoValorMarcaEscopo(resumos) {
+  let totalAtual = 0; let totalAnterior = 0; let desde = null; let comparadas = 0;
+  for (const e of resumos) {
+    const h = e.valor_marca_historico;
+    if (!h || !h.disponivel || h.valor_anterior === null || !h.serie.length) continue;
+    totalAtual += h.serie[h.serie.length - 1].valor;
+    totalAnterior += h.valor_anterior;
+    comparadas += 1;
+    if (!desde || h.variacao_desde < desde) desde = h.variacao_desde;
+  }
+  return {
+    variacao_pct: (comparadas && totalAnterior > 0) ? arred2((totalAtual / totalAnterior - 1) * 100) : null,
+    variacao_desde: comparadas ? desde : null,
+    empresas_comparadas: comparadas
+  };
+}
+
+// ----- Prestação de contas mensal -----
+function resumoPrestacaoGrupo(empresa, periodoMes) {
+  const periodo = periodoDoMesGrupo(periodoMes);
+  const r = resumoEmpresaGrupo(empresa, periodo, []);
+  return {
+    periodo: periodoMes,
+    periodo_inicio: periodo.inicio,
+    periodo_fim: periodo.fim,
+    vendas: r.vendas_periodo,
+    qtd_vendas: r.qtd_vendas_periodo,
+    despesas_pagas: r.despesas_periodo,
+    resultado: r.resultado_periodo,
+    margem_pct: r.margem_pct,
+    // Abertos são a foto do momento do envio (não há como reconstruir
+    // o aberto histórico) — rotulado assim na tela.
+    contas_receber_abertas: r.contas_receber_abertas,
+    contas_pagar_abertas: r.contas_pagar_abertas,
+    contas_pagar_vencidas: r.contas_pagar_vencidas,
+    posicao_aberta: r.posicao_aberta,
+    valor_marca: r.valor_marca,
+    saude: r.saude,
+    saude_rotulo: r.saude_rotulo,
+    funcionarios: r.funcionarios,
+    unidades: r.unidades,
+    gerado_em: agora()
+  };
+}
+function prestacaoPublica(p) {
+  if (!p) return null;
+  return {
+    id: p.id, grupo_id: Number(p.grupo_id), empresa_id: Number(p.empresa_id),
+    periodo: p.periodo, status: p.status || 'PENDENTE',
+    resumo: p.resumo || null, observacao: p.observacao || null,
+    enviada_por: p.enviada_por || null, enviada_em: p.enviada_em || null,
+    vista_por: p.vista_por || null, vista_em: p.vista_em || null,
+    reaberta_por: p.reaberta_por || null, reaberta_em: p.reaberta_em || null,
+    envios: Number(p.envios || 0)
+  };
+}
+function prestacaoDaEmpresaPeriodo(empresaId, periodo) {
+  return (DB.grupo_prestacoes || []).find(p =>
+    Number(p.empresa_id) === Number(empresaId) && String(p.periodo) === String(periodo)) || null;
+}
+async function persistirPrestacao(prestacao) {
+  prestacao.atualizado_em = agora();
+  if (!USAR_SUPABASE) { saveDB(); return; }
+  const linha = {
+    grupo_id: Number(prestacao.grupo_id), empresa_id: Number(prestacao.empresa_id),
+    periodo: prestacao.periodo, status: prestacao.status, resumo: prestacao.resumo || null,
+    observacao: prestacao.observacao || null,
+    enviada_por: prestacao.enviada_por || null, enviada_em: prestacao.enviada_em || null,
+    vista_por: prestacao.vista_por || null, vista_em: prestacao.vista_em || null,
+    reaberta_por: prestacao.reaberta_por || null, reaberta_em: prestacao.reaberta_em || null,
+    envios: Number(prestacao.envios || 0),
+    criado_em: prestacao.criado_em || agora(), atualizado_em: prestacao.atualizado_em
+  };
+  if (prestacao.id) {
+    const { error } = await supabase.from('grupo_prestacoes').update(linha).eq('id', prestacao.id);
+    if (error) throw error;
+  } else {
+    const { data, error } = await supabase.from('grupo_prestacoes').insert(linha).select().single();
+    if (error) throw error;
+    prestacao.id = data.id;
+  }
+}
+function empresasEscopoDiretor(diretor, grupo) {
+  let empresas = empresasDoGrupo(grupo.id);
+  if (diretor.papel === 'DIRETOR_REGIONAL') {
+    empresas = empresas.filter(e => mesmaRegiao(e.regiao, diretor.regiao));
+  }
+  return empresas;
+}
 
 // ===== FAIXA DE MERCADO DA DIRETORIA (só CEO e vice-presidente) =====
 // Dólar, Ibovespa e maiores altas/quedas das ações mais líquidas do
@@ -2614,12 +2860,16 @@ app.post('/api/grupo/minha-empresa/regiao', async (req, res) => {
   res.json({ sucesso: true, regiao: empresa.regiao });
 });
 
-app.get('/api/grupo/consolidado', (req, res) => {
+app.get('/api/grupo/consolidado', async (req, res) => {
   const ctx = exigirDiretorGrupo(req, res);
   if (!ctx) return;
   if (gruposIndisponiveis(res)) return;
   const periodo = periodoConsolidado(req);
   if (!periodo) return res.status(400).json({ sucesso: false, erro: 'Período inválido: a data inicial precisa ser anterior à final.' });
+  // Snapshot diário do valor da marca (sql/28) das empresas do escopo
+  // de quem lê, antes de montar a resposta — a série já inclui hoje.
+  // Falha aqui nunca derruba o consolidado.
+  try { await snapshotValorMarcaGrupo(ctx.grupo, empresasEscopoDiretor(ctx.diretor, ctx.grupo)); } catch (e) { /* histórico é acessório */ }
   res.json(consolidadoGrupo(ctx.diretor, ctx.grupo, periodo));
 });
 
@@ -2830,6 +3080,200 @@ app.post('/api/grupo/empresas/:id/regiao', async (req, res) => {
     return res.status(500).json({ sucesso: false, erro: 'Não foi possível salvar a região: ' + e.message });
   }
   res.json({ sucesso: true, empresa_id: Number(empresa.id), regiao: empresa.regiao });
+});
+
+// ----- Prestação de contas mensal ao grupo (sql/28) -----
+// ADM da empresa (em grupo) vê o resumo gerado do mês e envia com
+// observação opcional. Enviada não se edita: correção só com
+// reabertura do diretor do grupo + novo envio (auditado). Diretoria
+// vê por escopo (regional só a região dele); marcar vista vale para
+// diretor do grupo, CEO, vice e regional (na região dele); CFO e
+// conselheiro só leem. Quem não enviou aparece como PENDENTE.
+const PAPEIS_VISTA_PRESTACAO = ['DIRETOR_GRUPO', 'CEO', 'VICE_PRESIDENTE', 'DIRETOR_REGIONAL'];
+function periodoPrestacaoPedido(req) {
+  const bruto = String((req.query && req.query.periodo) || (req.body && req.body.periodo) || '').trim();
+  const periodo = bruto || hoje().slice(0, 7);
+  return periodoDoMesGrupo(periodo) ? periodo : null;
+}
+
+app.get('/api/grupo/minha-empresa/prestacao', async (req, res) => {
+  const empresa = exigirAdminEmpresaGrupo(req, res);
+  if (!empresa) return;
+  if (gruposIndisponiveis(res)) return;
+  const periodo = periodoPrestacaoPedido(req);
+  if (!periodo) return res.status(400).json({ sucesso: false, erro: 'Período inválido: use AAAA-MM, sem mês futuro.' });
+  const grupo = empresa.grupo_id ? grupoPorId(empresa.grupo_id) : null;
+  if (!grupo) return res.json({ sucesso: true, disponivel: false, em_grupo: false, periodo, erro: 'Sua empresa não faz parte de grupo nenhum.' });
+  if (!(await garantirTabelasGrupo28())) {
+    return res.json({ sucesso: true, disponivel: false, em_grupo: true, periodo, grupo: grupoPublico(grupo, false), erro: ERRO_GRUPO_SQL28 });
+  }
+  const prestacao = prestacaoDaEmpresaPeriodo(empresa.id, periodo);
+  const historico = (DB.grupo_prestacoes || [])
+    .filter(p => Number(p.empresa_id) === Number(empresa.id) && String(p.periodo) !== periodo)
+    .sort((a, b) => String(b.periodo).localeCompare(String(a.periodo)))
+    .slice(0, 12).map(prestacaoPublica);
+  res.json({
+    sucesso: true, disponivel: true, em_grupo: true, periodo,
+    grupo: grupoPublico(grupo, false),
+    status: prestacao ? prestacao.status : 'PENDENTE',
+    prestacao: prestacaoPublica(prestacao),
+    // Resumo ao vivo só enquanto não enviou; depois vale o registro.
+    resumo_atual: (!prestacao || prestacao.status === 'PENDENTE')
+      ? resumoPrestacaoGrupo(empresa, periodo) : null,
+    historico
+  });
+});
+
+app.post('/api/grupo/minha-empresa/prestacao/enviar', async (req, res) => {
+  const empresa = exigirAdminEmpresaGrupo(req, res);
+  if (!empresa) return;
+  if (gruposIndisponiveis(res)) return;
+  const periodo = periodoPrestacaoPedido(req);
+  if (!periodo) return res.status(400).json({ sucesso: false, erro: 'Período inválido: use AAAA-MM, sem mês futuro.' });
+  const grupo = empresa.grupo_id ? grupoPorId(empresa.grupo_id) : null;
+  if (!grupo) return res.status(409).json({ sucesso: false, erro: 'Sua empresa não faz parte de grupo nenhum — não há a quem prestar contas.' });
+  if (!(await garantirTabelasGrupo28())) {
+    return res.status(503).json({ sucesso: false, disponivel: false, erro: ERRO_GRUPO_SQL28 });
+  }
+  let prestacao = prestacaoDaEmpresaPeriodo(empresa.id, periodo);
+  if (prestacao && prestacao.status !== 'PENDENTE') {
+    return res.status(409).json({ sucesso: false, erro: 'A prestação de ' + periodo + ' já foi enviada e não se edita. Para corrigir, peça a reabertura ao diretor do grupo.' });
+  }
+  const observacao = String((req.body || {}).observacao || '').trim().slice(0, 2000) || null;
+  const anterior = prestacao ? { ...prestacao } : null;
+  if (!prestacao) {
+    prestacao = {
+      grupo_id: Number(grupo.id), empresa_id: Number(empresa.id), periodo,
+      status: 'PENDENTE', resumo: null, observacao: null,
+      enviada_por: null, enviada_em: null, vista_por: null, vista_em: null,
+      reaberta_por: null, reaberta_em: null, envios: 0, criado_em: agora()
+    };
+    DB.grupo_prestacoes = DB.grupo_prestacoes || [];
+    if (!USAR_SUPABASE) prestacao.id = nextId('grupo_prestacoes');
+    DB.grupo_prestacoes.push(prestacao);
+  }
+  prestacao.grupo_id = Number(grupo.id);
+  prestacao.status = 'ENVIADA';
+  prestacao.resumo = resumoPrestacaoGrupo(empresa, periodo);
+  prestacao.observacao = observacao;
+  prestacao.enviada_por = (req.usuario.nome || '') + (req.usuario.matricula ? ' (' + req.usuario.matricula + ')' : '');
+  prestacao.enviada_em = agora();
+  prestacao.vista_por = null;
+  prestacao.vista_em = null;
+  prestacao.envios = Number(prestacao.envios || 0) + 1;
+  try {
+    await persistirPrestacao(prestacao);
+    if (!USAR_SUPABASE) saveDB();
+  } catch (e) {
+    if (anterior) Object.assign(prestacao, anterior);
+    else DB.grupo_prestacoes = (DB.grupo_prestacoes || []).filter(p => p !== prestacao);
+    return res.status(500).json({ sucesso: false, erro: 'Não foi possível enviar a prestação de contas: ' + e.message });
+  }
+  res.json({ sucesso: true, prestacao: prestacaoPublica(prestacao), mensagem: 'Prestação de contas de ' + periodo + ' enviada ao grupo ' + grupo.nome + '.' });
+});
+
+app.get('/api/grupo/prestacoes', async (req, res) => {
+  const ctx = exigirDiretorGrupo(req, res);
+  if (!ctx) return;
+  if (gruposIndisponiveis(res)) return;
+  const periodo = periodoPrestacaoPedido(req);
+  if (!periodo) return res.status(400).json({ sucesso: false, erro: 'Período inválido: use AAAA-MM, sem mês futuro.' });
+  if (!(await garantirTabelasGrupo28())) {
+    return res.json({ sucesso: true, disponivel: false, periodo, prestacoes: [], erro: ERRO_GRUPO_SQL28 });
+  }
+  const empresas = empresasEscopoDiretor(ctx.diretor, ctx.grupo)
+    .sort((a, b) => String(nomePublicoEmpresa(a.id)).localeCompare(String(nomePublicoEmpresa(b.id)), 'pt-BR'));
+  const prestacoes = empresas.map(empresa => {
+    const p = prestacaoDaEmpresaPeriodo(empresa.id, periodo);
+    return {
+      empresa_id: Number(empresa.id),
+      nome: nomePublicoEmpresa(empresa.id),
+      regiao: empresa.regiao || null,
+      periodo,
+      status: p ? p.status : 'PENDENTE',
+      prestacao: prestacaoPublica(p)
+    };
+  });
+  res.json({
+    sucesso: true, disponivel: true, periodo,
+    escopo: ctx.diretor.papel === 'DIRETOR_REGIONAL'
+      ? { tipo: 'regiao', regiao: ctx.diretor.regiao || null }
+      : { tipo: 'grupo', regiao: null },
+    pode_marcar_vista: PAPEIS_VISTA_PRESTACAO.includes(ctx.diretor.papel),
+    pode_reabrir: ctx.diretor.papel === 'DIRETOR_GRUPO',
+    prestacoes
+  });
+});
+
+function prestacaoNoEscopoDiretor(ctx, id) {
+  const p = (DB.grupo_prestacoes || []).find(x => Number(x.id) === Number(id));
+  if (!p || Number(p.grupo_id) !== Number(ctx.grupo.id)) return null;
+  const noEscopo = empresasEscopoDiretor(ctx.diretor, ctx.grupo)
+    .some(e => Number(e.id) === Number(p.empresa_id));
+  return noEscopo ? p : null;
+}
+
+app.post('/api/grupo/prestacoes/:id/vista', async (req, res) => {
+  const ctx = exigirDiretorGrupo(req, res);
+  if (!ctx) return;
+  if (gruposIndisponiveis(res)) return;
+  if (!PAPEIS_VISTA_PRESTACAO.includes(ctx.diretor.papel)) {
+    return res.status(403).json({ sucesso: false, erro: 'Quem marca a prestação como vista é o diretor do grupo, o CEO, o vice-presidente ou o diretor regional da região.' });
+  }
+  if (!(await garantirTabelasGrupo28())) {
+    return res.status(503).json({ sucesso: false, disponivel: false, erro: ERRO_GRUPO_SQL28 });
+  }
+  const prestacao = prestacaoNoEscopoDiretor(ctx, req.params.id);
+  if (!prestacao) return res.status(404).json({ sucesso: false, erro: 'Prestação de contas não encontrada neste escopo.' });
+  if (prestacao.status === 'PENDENTE') {
+    return res.status(409).json({ sucesso: false, erro: 'A empresa ainda não enviou a prestação deste período.' });
+  }
+  if (prestacao.status === 'VISTA') {
+    return res.json({ sucesso: true, prestacao: prestacaoPublica(prestacao), mensagem: 'Prestação já estava marcada como vista.' });
+  }
+  const anterior = { status: prestacao.status, vista_por: prestacao.vista_por, vista_em: prestacao.vista_em };
+  prestacao.status = 'VISTA';
+  prestacao.vista_por = ctx.diretor.nome + ' (' + (ROTULOS_PAPEL_DIRETORIA[ctx.diretor.papel] || ctx.diretor.papel) + ')';
+  prestacao.vista_em = agora();
+  try {
+    await persistirPrestacao(prestacao);
+    if (!USAR_SUPABASE) saveDB();
+  } catch (e) {
+    Object.assign(prestacao, anterior);
+    return res.status(500).json({ sucesso: false, erro: 'Não foi possível marcar como vista: ' + e.message });
+  }
+  res.json({ sucesso: true, prestacao: prestacaoPublica(prestacao), mensagem: 'Prestação de contas marcada como vista.' });
+});
+
+app.post('/api/grupo/prestacoes/:id/reabrir', async (req, res) => {
+  const ctx = exigirDiretorGrupo(req, res);
+  if (!ctx) return;
+  if (gruposIndisponiveis(res)) return;
+  if (ctx.diretor.papel !== 'DIRETOR_GRUPO') {
+    return res.status(403).json({ sucesso: false, erro: 'Somente o diretor do grupo reabre uma prestação de contas enviada.' });
+  }
+  if (!(await garantirTabelasGrupo28())) {
+    return res.status(503).json({ sucesso: false, disponivel: false, erro: ERRO_GRUPO_SQL28 });
+  }
+  const prestacao = prestacaoNoEscopoDiretor(ctx, req.params.id);
+  if (!prestacao) return res.status(404).json({ sucesso: false, erro: 'Prestação de contas não encontrada neste escopo.' });
+  if (prestacao.status === 'PENDENTE') {
+    return res.status(409).json({ sucesso: false, erro: 'Esta prestação já está pendente de envio.' });
+  }
+  const anterior = { ...prestacao };
+  prestacao.status = 'PENDENTE';
+  prestacao.vista_por = null;
+  prestacao.vista_em = null;
+  prestacao.reaberta_por = ctx.diretor.nome + ' (' + (ROTULOS_PAPEL_DIRETORIA[ctx.diretor.papel] || ctx.diretor.papel) + ')';
+  prestacao.reaberta_em = agora();
+  try {
+    await persistirPrestacao(prestacao);
+    if (!USAR_SUPABASE) saveDB();
+  } catch (e) {
+    Object.assign(prestacao, anterior);
+    return res.status(500).json({ sucesso: false, erro: 'Não foi possível reabrir a prestação: ' + e.message });
+  }
+  res.json({ sucesso: true, prestacao: prestacaoPublica(prestacao), mensagem: 'Prestação reaberta: o ADM da empresa pode corrigir a observação e enviar de novo. O envio anterior fica auditado.' });
 });
 
 // ===== SEGURANCA / PANICO =====

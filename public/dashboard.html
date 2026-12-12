@@ -5777,8 +5777,73 @@ async function renderGrupoEmpresas(){
           <div class="form-actions"><button class="btn btn-danger" onclick="sairGrupoEmpresas()">Sair do grupo</button></div>
         </div>
       </div>
+    </div>
+    <div style="border-top:1px solid var(--border);margin-top:18px;padding-top:16px">
+      <div class="card-title" style="font-size:15px"><i data-lucide="clipboard-check"></i> Prestação de contas ao grupo</div>
+      <p class="card-sub" style="margin:8px 0">Todo mês, envie o resumo da sua empresa para a diretoria: os números são gerados dos lançamentos reais e ficam gravados como registro. Depois de enviada, não se edita — correção só com reabertura do diretor do grupo.</p>
+      <div id="grupoMinhaPrestacaoBox"><p class="card-sub">Carregando prestação...</p></div>
     </div>`;
   lucide.createIcons();
+  carregarMinhaPrestacaoGrupo();
+}
+/* Prestação de contas da minha empresa (sql/28): resumo gerado do
+   mês, observação do ADM e envio registrado. */
+async function carregarMinhaPrestacaoGrupo(periodo){
+  const box = document.getElementById('grupoMinhaPrestacaoBox');
+  if(!box) return;
+  const mesAtual = new Date().toISOString().slice(0,7);
+  const periodoAtual = periodo || document.getElementById('grpMinhaPrestacaoPeriodo')?.value || mesAtual;
+  const r = await apiGET('/api/grupo/minha-empresa/prestacao?periodo=' + encodeURIComponent(periodoAtual));
+  if(!document.getElementById('grupoMinhaPrestacaoBox')) return;
+  if(r.erro && !r.sucesso){
+    box.innerHTML = `<p style="color:var(--danger)">${escaparHtmlIntegracao(r.erro || 'Não foi possível carregar a prestação de contas.')}</p>`;
+    return;
+  }
+  const seletor = `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin:0 0 12px">
+      <div class="form-group"><label>Mês</label><input id="grpMinhaPrestacaoPeriodo" type="month" value="${escaparHtmlIntegracao(r.periodo||periodoAtual)}" max="${mesAtual}"></div>
+      <button class="btn btn-secondary" onclick="carregarMinhaPrestacaoGrupo()"><i data-lucide="refresh-cw"></i> Ver mês</button>
+      ${r.disponivel ? seloStatusPrestacao(r.status) : ''}
+    </div>`;
+  if(!r.disponivel){
+    box.innerHTML = seletor + `<p class="card-sub">${escaparHtmlIntegracao(r.erro || 'Prestação de contas ainda não ativada neste servidor.')}</p>`;
+    lucide.createIcons();
+    return;
+  }
+  const p = r.prestacao || {};
+  const resumo = r.resumo_atual || p.resumo || null;
+  const numeros = resumo ? `<div class="kpi-grid" style="margin:0 0 12px">
+      <div class="kpi-card"><div><div class="kpi-label">Vendas no mês</div><div class="kpi-value">${fmt(resumo.vendas||0)}</div><div class="kpi-sub">${resumo.qtd_vendas||0} venda(s)</div></div></div>
+      <div class="kpi-card"><div><div class="kpi-label">Resultado no mês</div><div class="kpi-value" style="color:${(resumo.resultado||0) < 0 ? '#b91c1c' : '#15803d'}">${fmt(resumo.resultado||0)}</div><div class="kpi-sub">despesas pagas ${fmt(resumo.despesas_pagas||0)}${resumo.margem_pct !== null && resumo.margem_pct !== undefined ? ' · margem ' + Number(resumo.margem_pct).toLocaleString('pt-BR') + '%' : ''}</div></div></div>
+      <div class="kpi-card"><div><div class="kpi-label">Valor da marca (estimativa)</div><div class="kpi-value">${fmt(resumo.valor_marca||0)}</div><div class="kpi-sub">${escaparHtmlIntegracao(resumo.saude_rotulo||'')}</div></div></div>
+    </div>
+    <p style="font-size:13px;margin:0 0 12px">A receber em aberto <b>${fmt(resumo.contas_receber_abertas||0)}</b> · A pagar em aberto <b>${fmt(resumo.contas_pagar_abertas||0)}</b>${resumo.contas_pagar_vencidas > 0 ? ' · <span style="color:#b91c1c;font-weight:700">vencidas ' + fmt(resumo.contas_pagar_vencidas) + '</span>' : ''} · Posição aberta <b>${fmt(resumo.posicao_aberta||0)}</b></p>` : '';
+  const historico = (r.historico || []).map(h => `<tr><td>${escaparHtmlIntegracao(h.periodo||'')}</td><td>${seloStatusPrestacao(h.status)}</td><td>${h.resumo ? fmt(h.resumo.resultado||0) : '—'}</td><td style="font-size:12px;color:var(--muted)">${h.enviada_em ? 'enviada em ' + fmtDataHoraGrupo(h.enviada_em) : ''}${h.vista_em ? '<br>vista por ' + escaparHtmlIntegracao(h.vista_por||'') : ''}</td></tr>`).join('');
+  let corpo = '';
+  if(r.status === 'PENDENTE'){
+    corpo = `${numeros}
+      ${p.reaberta_em ? `<p class="card-sub" style="margin:0 0 10px">Prestação reaberta por ${escaparHtmlIntegracao(p.reaberta_por||'')} em ${fmtDataHoraGrupo(p.reaberta_em)} — corrija a observação e envie de novo.</p>` : ''}
+      <div class="form-grid"><div class="form-group" style="grid-column:1/-1"><label>Observação para a diretoria (opcional)</label><textarea id="grpMinhaPrestacaoObs" rows="3" maxlength="2000" placeholder="Ex.: mês fraco por causa da reforma da loja; expectativa de recuperar em janeiro.">${escaparHtmlIntegracao(p.observacao||'')}</textarea></div></div>
+      <div class="form-actions"><button class="btn btn-primary" onclick="enviarMinhaPrestacaoGrupo()"><i data-lucide="send"></i> Enviar prestação de ${escaparHtmlIntegracao(r.periodo||'')}</button></div>
+      <small style="color:var(--muted)">Os números acima são gerados agora dos lançamentos reais e ficam gravados no envio. Contas em aberto são a foto do momento do envio.</small>`;
+  } else {
+    corpo = `${numeros}
+      ${p.observacao ? `<p style="font-size:13px;margin:0 0 10px"><i>“${escaparHtmlIntegracao(p.observacao)}”</i></p>` : ''}
+      <p class="card-sub" style="margin:0">Enviada por ${escaparHtmlIntegracao(p.enviada_por||'')} em ${fmtDataHoraGrupo(p.enviada_em)}${p.envios > 1 ? ' (' + p.envios + ' envios)' : ''}.${p.vista_em ? ' Vista por ' + escaparHtmlIntegracao(p.vista_por||'') + ' em ' + fmtDataHoraGrupo(p.vista_em) + '.' : ' Aguardando a diretoria ver.'} Para corrigir, peça a reabertura ao diretor do grupo.</p>`;
+  }
+  box.innerHTML = seletor + corpo + (historico ? `
+    <div class="card-title" style="font-size:14px;margin-top:16px"><i data-lucide="history"></i> Meses anteriores</div>
+    <div class="tablewrap" style="overflow-x:auto;margin-top:8px"><table class="data-table"><thead><tr><th>Mês</th><th>Status</th><th>Resultado</th><th>Registro</th></tr></thead><tbody>${historico}</tbody></table></div>` : '');
+  lucide.createIcons();
+}
+async function enviarMinhaPrestacaoGrupo(){
+  const periodo = document.getElementById('grpMinhaPrestacaoPeriodo')?.value || '';
+  if(!confirm('Enviar a prestação de contas de ' + periodo + ' ao grupo? Depois de enviada, ela não se edita.')) return;
+  const r = await apiPOST('/api/grupo/minha-empresa/prestacao/enviar', {
+    periodo,
+    observacao: document.getElementById('grpMinhaPrestacaoObs')?.value || ''
+  });
+  if(r && r.sucesso){ toast(r.mensagem || 'Prestação de contas enviada.'); carregarMinhaPrestacaoGrupo(periodo); }
+  else toast((r && r.erro) || 'Não foi possível enviar a prestação de contas.', 'error');
 }
 async function criarGrupoEmpresas(){
   const corpo = {
@@ -5864,8 +5929,30 @@ async function renderGrupoDiretoria(c, periodo){
     return `<span class="badge ${s[0]}">${s[1]}</span>`;
   };
   const corSaude = (e) => ({ superavit:'#15803d', atencao:'#d97706', deficit:'#b91c1c', sem_dados:'#9ca3af' }[e.saude] || '#9ca3af');
+  /* Histórico do valor da marca (sql/28): variação contra o snapshot
+     anterior e mini-série dos últimos registros diários. */
+  const fmtVariacaoMarca = (pct, desde) => {
+    if(pct === null || pct === undefined) return '';
+    const n = Number(pct);
+    const cor = n > 0 ? '#15803d' : (n < 0 ? '#b91c1c' : 'var(--muted)');
+    const seta = n > 0 ? '▲' : (n < 0 ? '▼' : '■');
+    const dataFmt = desde ? String(desde).slice(0,10).split('-').reverse().slice(0,2).join('/') : '';
+    return `<span style="color:${cor};font-weight:700">${seta} ${Math.abs(n).toLocaleString('pt-BR',{maximumFractionDigits:1})}%</span>${dataFmt ? ' desde ' + dataFmt : ''}`;
+  };
+  const miniSerieMarca = (h) => {
+    const serie = (h && h.serie) || [];
+    if(serie.length < 2) return '';
+    const valores = serie.map(s => Number(s.valor||0));
+    const min = Math.min(...valores), max = Math.max(...valores);
+    const amplitude = (max - min) || 1;
+    const pontos = valores.map((v,i) => (i/(valores.length-1)*100).toFixed(1) + ',' + (26 - (v-min)/amplitude*22).toFixed(1)).join(' ');
+    const subiu = valores[valores.length-1] >= valores[0];
+    return `<svg viewBox="0 0 100 30" preserveAspectRatio="none" style="width:100%;height:30px;display:block;margin-top:4px" aria-hidden="true"><polyline points="${pontos}" fill="none" stroke="${subiu ? '#15803d' : '#b91c1c'}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
+      <small style="color:var(--muted)">${serie.length} registro(s) diário(s) do valor da marca</small>`;
+  };
   const fotoEmpresa = (e) => {
     const d = e.valor_marca_detalhe || {};
+    const hist = e.valor_marca_historico || {};
     const trial = e.dias_restantes_trial !== null && e.dias_restantes_trial !== undefined
       ? (e.dias_restantes_trial >= 0 ? 'trial: ' + e.dias_restantes_trial + ' dia(s) restantes' : 'trial vencido há ' + Math.abs(e.dias_restantes_trial) + ' dia(s)') : '';
     return `<div class="card" style="margin:0;border-top:4px solid ${corSaude(e)}">
@@ -5879,7 +5966,7 @@ async function renderGrupoDiretoria(c, periodo){
         : '<span style="color:var(--muted)">○ ninguém online agora</span>'}
         · ${e.unidades||0} unidade(s) · ${e.funcionarios||0} funcionário(s)</p>
       <div class="kpi-grid" style="margin:12px 0 0">
-        <div class="kpi-card"><div><div class="kpi-label">Valor da marca (estimativa)</div><div class="kpi-value">${fmt(e.valor_marca||0)}</div><div class="kpi-sub">${Number(e.participacao_vendas_pct||0).toLocaleString('pt-BR')}% das vendas do escopo</div></div></div>
+        <div class="kpi-card"><div><div class="kpi-label">Valor da marca (estimativa)</div><div class="kpi-value">${fmt(e.valor_marca||0)}</div><div class="kpi-sub">${hist.variacao_pct !== null && hist.variacao_pct !== undefined ? fmtVariacaoMarca(hist.variacao_pct, hist.variacao_desde) + ' · ' : ''}${Number(e.participacao_vendas_pct||0).toLocaleString('pt-BR')}% das vendas do escopo</div>${miniSerieMarca(hist)}</div></div>
         <div class="kpi-card"><div><div class="kpi-label">Resultado no período</div><div class="kpi-value" style="color:${(e.resultado_periodo||0) < 0 ? '#b91c1c' : '#15803d'}">${fmt(e.resultado_periodo||0)}</div><div class="kpi-sub">vendas ${fmt(e.vendas_periodo||0)} − despesas pagas ${fmt(e.despesas_periodo||0)}${e.margem_pct !== null && e.margem_pct !== undefined ? ' · margem ' + Number(e.margem_pct).toLocaleString('pt-BR') + '%' : ''}</div></div></div>
       </div>
       <p style="font-size:13px;margin:10px 0 0">A receber <b>${fmt(e.contas_receber_abertas||0)}</b> · A pagar <b>${fmt(e.contas_pagar_abertas||0)}</b>${e.contas_pagar_vencidas > 0 ? ' · <span style="color:#b91c1c;font-weight:700">vencidas ' + fmt(e.contas_pagar_vencidas) + '</span>' : ''} · Posição aberta <b>${fmt(e.posicao_aberta||0)}</b></p>
@@ -5917,7 +6004,7 @@ async function renderGrupoDiretoria(c, periodo){
     ${faixaOnline}
     <div class="kpi-grid">
       ${kpi('Empresas', t.empresas||0, (t.unidades||0) + ' unidade(s) · ' + (t.funcionarios||0) + ' funcionário(s)')}
-      ${kpi('Valor das marcas do grupo', fmt(t.valor_marca||0), 'estimativa interna · 🟢 ' + (t.empresas_superavit||0) + ' · 🟡 ' + (t.empresas_atencao||0) + ' · 🔴 ' + (t.empresas_deficit||0) + (t.empresas_sem_dados ? ' · ⚪ ' + t.empresas_sem_dados : ''))}
+      ${kpi('Valor das marcas do grupo', fmt(t.valor_marca||0), (t.valor_marca_variacao_pct !== null && t.valor_marca_variacao_pct !== undefined ? fmtVariacaoMarca(t.valor_marca_variacao_pct, t.valor_marca_variacao_desde) + ' · ' : '') + 'estimativa interna · 🟢 ' + (t.empresas_superavit||0) + ' · 🟡 ' + (t.empresas_atencao||0) + ' · 🔴 ' + (t.empresas_deficit||0) + (t.empresas_sem_dados ? ' · ⚪ ' + t.empresas_sem_dados : ''))}
       ${kpi('Vendas no período', fmt(t.vendas_periodo||0), (t.qtd_vendas_periodo||0) + ' venda(s)')}
       ${kpi('Resultado no período', fmt(t.resultado_periodo||0), 'despesas pagas ' + fmt(t.despesas_periodo||0))}
       ${kpi('A receber em aberto', fmt(t.contas_receber_abertas||0), '')}
@@ -5927,6 +6014,9 @@ async function renderGrupoDiretoria(c, periodo){
     <div class="card-title" style="font-size:15px;margin-top:8px"><i data-lucide="camera"></i> Foto das empresas</div>
     <p class="card-sub" style="margin:6px 0 10px">Como cada empresa está agora: online, saúde financeira e valor da marca estimado dos lançamentos reais. Semáforo: 🔴 déficit (resultado negativo ou a pagar aberto maior que a receber + vendas) · 🟡 atenção (posição aberta negativa, conta vencida ou margem abaixo de 5%) · 🟢 superávit.</p>
     <div class="grid-2">${fotosEmpresas || '<p class="card-sub">Nenhuma empresa neste escopo. ' + (r.escopo?.tipo === 'regiao' ? 'Confira se as empresas estão com a região definida igual à sua.' : 'Convide empresas pelo código do grupo.') + '</p>'}</div>
+    <div class="card-title" style="font-size:15px;margin-top:18px"><i data-lucide="clipboard-check"></i> Prestação de contas ao grupo</div>
+    <p class="card-sub" style="margin:6px 0 10px">Cada empresa presta contas do mês: resumo gerado dos lançamentos reais, enviado pelo ADM dela. Enviada não se edita — correção só com reabertura do diretor do grupo e novo envio.</p>
+    <div id="grupoPrestacoesBox"><p class="card-sub">Carregando prestações...</p></div>
     <div class="card-title" style="font-size:15px;margin-top:18px"><i data-lucide="bar-chart-3"></i> Comparativo entre empresas</div>
     <div class="tablewrap" style="overflow-x:auto;margin-top:10px"><table class="data-table"><thead><tr><th>Empresa</th><th>Região</th><th>Unidades</th><th>Funcionários</th><th>Produtos</th><th>Clientes</th><th>Vendas no período</th><th>A receber</th><th>A pagar</th></tr></thead>
       <tbody>${linhasEmpresas || '<tr><td colspan="9">Nenhuma empresa neste escopo. ' + (r.escopo?.tipo === 'regiao' ? 'Confira se as empresas estão com a região definida igual à sua.' : 'Convide empresas pelo código do grupo.') + '</td></tr>'}</tbody></table></div>
@@ -5955,6 +6045,79 @@ async function renderGrupoDiretoria(c, periodo){
     </div>` : ''}`;
   lucide.createIcons();
   if(veMercado) carregarMercadoGrupo();
+  carregarPrestacoesGrupo();
+}
+/* Prestação de contas (sql/28): carrega separada do consolidado.
+   Regional vê só a região dele; vista vale para diretor do grupo,
+   CEO, vice e regional; reabrir, só o diretor do grupo. */
+function seloStatusPrestacao(status){
+  const mapa = { PENDENTE:['warn','⏳ Pendente'], ENVIADA:['info','📨 Enviada'], VISTA:['ok','✅ Vista'] };
+  const s = mapa[status] || mapa.PENDENTE;
+  return `<span class="badge ${s[0]}">${s[1]}</span>`;
+}
+function fmtDataHoraGrupo(iso){
+  if(!iso) return '';
+  const d = new Date(iso);
+  return isNaN(d.getTime()) ? '' : d.toLocaleDateString('pt-BR') + ' ' + d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+}
+async function carregarPrestacoesGrupo(periodo){
+  const box = document.getElementById('grupoPrestacoesBox');
+  if(!box) return;
+  const mesAtual = new Date().toISOString().slice(0,7);
+  const periodoAtual = periodo || document.getElementById('grpPrestacaoPeriodo')?.value || mesAtual;
+  const r = await apiGET('/api/grupo/prestacoes?periodo=' + encodeURIComponent(periodoAtual));
+  if(!document.getElementById('grupoPrestacoesBox')) return;
+  if(r.erro || !r.sucesso){
+    box.innerHTML = `<p style="color:var(--danger)">${escaparHtmlIntegracao(r.erro || 'Não foi possível carregar as prestações de contas.')}</p>`;
+    return;
+  }
+  const seletor = `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin:0 0 12px">
+      <div class="form-group"><label>Mês da prestação</label><input id="grpPrestacaoPeriodo" type="month" value="${escaparHtmlIntegracao(r.periodo||periodoAtual)}" max="${mesAtual}"></div>
+      <button class="btn btn-secondary" onclick="carregarPrestacoesGrupo()"><i data-lucide="refresh-cw"></i> Ver mês</button>
+    </div>`;
+  if(!r.disponivel){
+    box.innerHTML = seletor + `<p class="card-sub">${escaparHtmlIntegracao(r.erro || 'Prestação de contas ainda não ativada neste servidor.')}</p>`;
+    lucide.createIcons();
+    return;
+  }
+  const linhas = (r.prestacoes || []).map(item => {
+    const p = item.prestacao || {};
+    const resumo = p.resumo || null;
+    const numeros = resumo ? `Vendas <b>${fmt(resumo.vendas||0)}</b> · Despesas pagas <b>${fmt(resumo.despesas_pagas||0)}</b> · Resultado <b style="color:${(resumo.resultado||0) < 0 ? '#b91c1c' : '#15803d'}">${fmt(resumo.resultado||0)}</b>${resumo.margem_pct !== null && resumo.margem_pct !== undefined ? ' · margem ' + Number(resumo.margem_pct).toLocaleString('pt-BR') + '%' : ''}<br>
+      A receber <b>${fmt(resumo.contas_receber_abertas||0)}</b> · A pagar <b>${fmt(resumo.contas_pagar_abertas||0)}</b>${resumo.contas_pagar_vencidas > 0 ? ' · <span style="color:#b91c1c;font-weight:700">vencidas ' + fmt(resumo.contas_pagar_vencidas) + '</span>' : ''} · Valor da marca <b>${fmt(resumo.valor_marca||0)}</b> · ${escaparHtmlIntegracao(resumo.saude_rotulo||'')}` : '<span style="color:var(--muted)">A empresa ainda não enviou a prestação deste mês.</span>';
+    const auditoria = [
+      p.enviada_em ? 'enviada por ' + escaparHtmlIntegracao(p.enviada_por||'') + ' em ' + fmtDataHoraGrupo(p.enviada_em) + (p.envios > 1 ? ' (' + p.envios + ' envios)' : '') : '',
+      p.vista_em ? 'vista por ' + escaparHtmlIntegracao(p.vista_por||'') + ' em ' + fmtDataHoraGrupo(p.vista_em) : '',
+      p.reaberta_em && item.status === 'PENDENTE' ? 'reaberta por ' + escaparHtmlIntegracao(p.reaberta_por||'') + ' em ' + fmtDataHoraGrupo(p.reaberta_em) + ' — aguardando novo envio' : ''
+    ].filter(Boolean).join('<br>');
+    const acoes = [
+      (r.pode_marcar_vista && item.status === 'ENVIADA' && p.id) ? `<button class="btn btn-sm btn-primary" onclick="marcarVistaPrestacaoGrupo(${p.id})">Marcar como vista</button>` : '',
+      (r.pode_reabrir && item.status !== 'PENDENTE' && p.id) ? `<button class="btn btn-sm btn-secondary" onclick="reabrirPrestacaoGrupo(${p.id})">Reabrir</button>` : ''
+    ].filter(Boolean).join(' ');
+    return `<tr>
+      <td><b>${escaparHtmlIntegracao(item.nome||'')}</b><br><small style="color:var(--muted)">${escaparHtmlIntegracao(item.regiao||'Sem região')}</small></td>
+      <td>${seloStatusPrestacao(item.status)}</td>
+      <td style="font-size:13px">${numeros}${p.observacao ? '<br><i>“' + escaparHtmlIntegracao(p.observacao) + '”</i>' : ''}</td>
+      <td style="font-size:12px;color:var(--muted)">${auditoria || '—'}</td>
+      <td>${acoes}</td>
+    </tr>`;
+  }).join('');
+  box.innerHTML = seletor + `
+    <div class="tablewrap" style="overflow-x:auto"><table class="data-table"><thead><tr><th>Empresa</th><th>Status</th><th>Resumo do mês</th><th>Registro</th><th></th></tr></thead>
+    <tbody>${linhas || '<tr><td colspan="5">Nenhuma empresa neste escopo.</td></tr>'}</tbody></table></div>
+    <small style="color:var(--muted)">Contas em aberto são a foto do momento do envio. O resumo fica gravado como registro — não muda se os lançamentos mudarem depois.</small>`;
+  lucide.createIcons();
+}
+async function marcarVistaPrestacaoGrupo(id){
+  const r = await apiPOST('/api/grupo/prestacoes/' + id + '/vista', {});
+  if(r && r.sucesso){ toast(r.mensagem || 'Prestação marcada como vista.'); carregarPrestacoesGrupo(); }
+  else toast((r && r.erro) || 'Não foi possível marcar como vista.', 'error');
+}
+async function reabrirPrestacaoGrupo(id){
+  if(!confirm('Reabrir esta prestação? O ADM da empresa poderá corrigir a observação e enviar de novo; o envio anterior fica auditado.')) return;
+  const r = await apiPOST('/api/grupo/prestacoes/' + id + '/reabrir', {});
+  if(r && r.sucesso){ toast(r.mensagem || 'Prestação reaberta.'); carregarPrestacoesGrupo(); }
+  else toast((r && r.erro) || 'Não foi possível reabrir a prestação.', 'error');
 }
 /* Faixa de mercado: só CEO e vice-presidente (o servidor também barra
    os demais papéis com 403). Carrega separada do consolidado para o
