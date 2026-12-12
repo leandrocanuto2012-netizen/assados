@@ -250,10 +250,46 @@ function carimbarEmpresa(req, registro) {
 function pertenceEmpresa(req, registro) {
   return !!registro && Number(registro.empresa_id || EMPRESA_PADRAO) === empresaIdDe(req);
 }
+// Corpo de edição sem as chaves de identidade: o cliente não troca o id nem
+// a empresa de um registro existente mandando id/empresa_id no corpo.
+function corpoSemChaves(body) { const { id, empresa_id, ...resto } = body || {}; return resto; }
 // Empresa dona de uma unidade (para helpers que só recebem unidade_id).
 function empresaDaUnidade(unidadeId) {
   const un = (DB.unidades || []).find(u => Number(u.id) === Number(unidadeId));
   return un ? empresaIdDe(un) : EMPRESA_PADRAO;
+}
+// ===== CONTROLE DO SISTEMA POR EMPRESA (multinegócio) =====
+// DB.controle_sistema é uma LISTA: uma linha por empresa (a linha legada,
+// sem empresa_id ou objeto único no arquivo local, vira a da empresa 1 —
+// comportamento da Assados idêntico ao de antes). Empresa sem linha ainda
+// nasce "aberta" em memória e persiste no próximo saveDB().
+function controleSistemaPadrao(empresaId) {
+  return { id: empresaId, empresa_id: empresaId, matriz_aberta: true, status_geral: 'aberta', permite_pdv_emergencial: true, mensagem_aviso: 'Sistema operando normalmente' };
+}
+function normalizarControleSistema() {
+  const atual = DB.controle_sistema;
+  if (Array.isArray(atual) && atual.length && atual.every(r => r && typeof r === 'object' && Number(r.empresa_id) > 0)) return atual;
+  const linhas = Array.isArray(atual) ? atual : (atual ? [atual] : []);
+  const porEmpresa = new Map();
+  for (const linha of linhas) {
+    if (!linha || typeof linha !== 'object') continue;
+    const empresa = Number(linha.empresa_id) || EMPRESA_PADRAO;
+    if (!porEmpresa.has(empresa)) porEmpresa.set(empresa, { ...linha, empresa_id: empresa, id: linha.id ?? empresa });
+  }
+  if (!porEmpresa.has(EMPRESA_PADRAO)) porEmpresa.set(EMPRESA_PADRAO, controleSistemaPadrao(EMPRESA_PADRAO));
+  DB.controle_sistema = [...porEmpresa.values()];
+  return DB.controle_sistema;
+}
+function controleSistemaDe(req) {
+  const empresa = empresaIdDe(req);
+  const linhas = normalizarControleSistema();
+  let row = linhas.find(r => Number(r.empresa_id) === empresa);
+  if (!row) {
+    row = controleSistemaPadrao(empresa);
+    row.id = nextId('controle_sistema');
+    linhas.push(row);
+  }
+  return row;
 }
 let backupTimer = null;
 
@@ -270,19 +306,21 @@ async function loadDB() {
       } catch(e) { DB[tabela] = []; falhas.push(tabela); console.error(`Erro ao ler tabela ${tabela}:`, e.message); }
     }
     try {
-      const { data, error } = await supabase.from('controle_sistema').select('*').limit(1).maybeSingle();
+      const { data, error } = await supabase.from('controle_sistema').select('*');
       if (error) { falhas.push('controle_sistema'); console.error('Erro ao ler tabela controle_sistema:', error.message); }
-      DB.controle_sistema = data || { id:1, empresa_id: 1, matriz_aberta:true, status_geral:'aberta', permite_pdv_emergencial:true, mensagem_aviso:'Sistema operando normalmente' }; // multinegócio fase 2: controle_sistema por empresa
+      DB.controle_sistema = Array.isArray(data) && data.length ? data : [controleSistemaPadrao(EMPRESA_PADRAO)];
     } catch(e) {
       falhas.push('controle_sistema');
       console.error('Erro ao ler tabela controle_sistema:', e.message);
-      DB.controle_sistema = { id:1, empresa_id: 1, matriz_aberta:true, status_geral:'aberta', permite_pdv_emergencial:true, mensagem_aviso:'Sistema operando normalmente' }; // multinegócio fase 2: controle_sistema por empresa
+      DB.controle_sistema = [controleSistemaPadrao(EMPRESA_PADRAO)];
     }
+    normalizarControleSistema();
     STATUS_BANCO = { tipo: 'supabase', conectado: falhas.length === 0, tabelas_carregadas: TABELAS.length + 1 - falhas.length, total_tabelas: TABELAS.length + 1, tabelas_com_erro: [...new Set(falhas)] };
     console.log(STATUS_BANCO.conectado ? '✅ Supabase carregado -' : '⚠️ Supabase carregado parcialmente -', STATUS_BANCO.tabelas_carregadas, '/', STATUS_BANCO.total_tabelas, 'tabelas');
   } else {
     try { if (fs.existsSync(DATA_FILE)) DB = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); } catch(e) { DB = {}; }
     if (!DB.unidades || !DB.unidades.length) seed();
+    normalizarControleSistema();
     STATUS_BANCO = { tipo: 'local', conectado: true, tabelas_carregadas: Object.keys(DB).length, total_tabelas: Object.keys(DB).length, tabelas_com_erro: [] };
   }
 }
@@ -299,10 +337,67 @@ function saveDB() {
   processarFilaSave();
 }
 
-// Chave de conflito do upsert por tabela: quase todas usam id; login_security
-// não tem coluna id (a chave dela é matricula) e o upsert com onConflict 'id'
-// falhava sempre nela. O mesmo vale para usuario_painel_prefs (chave matricula).
-const CHAVE_CONFLITO = { login_security: 'matricula', usuario_painel_prefs: 'matricula', sessoes: 'token', configuracoes_sistema: 'chave', meeting_presenca: 'matricula' };
+// Chave de conflito do upsert por tabela: quase todas usam id; as tabelas
+// chave/valor e por matrícula usam a chave COMPOSTA com empresa_id
+// (sql/23-multinegocio-chaves.sql troca a PK simples pela composta).
+// JANELA PRÉ-MIGRAÇÃO: o deploy do código chega antes de o usuário rodar a
+// sql/23 no Supabase. Sem a constraint composta, o upsert composto é
+// recusado pelo Postgres (42P10) — upsertComFallback cai para a chave
+// legada (comportamento de antes, sem quebrar a gravação da empresa 1) e
+// registra o aviso no log. Depois da sql/23, vale a composta.
+const CHAVE_CONFLITO = { login_security: 'matricula,empresa_id', usuario_painel_prefs: 'matricula,empresa_id', sessoes: 'token', configuracoes_sistema: 'chave,empresa_id', meeting_presenca: 'matricula,empresa_id' };
+const CHAVE_CONFLITO_LEGADO = { login_security: 'matricula', usuario_painel_prefs: 'matricula', configuracoes_sistema: 'chave', meeting_presenca: 'matricula' };
+function erroSemChaveComposta(error) {
+  const msg = String((error && error.message) || error || '');
+  return (error && error.code === '42P10') || /no unique or exclusion constraint|ON CONFLICT specification/i.test(msg);
+}
+function erroSemColunaEmpresa(error) {
+  const msg = String((error && error.message) || error || '');
+  return /empresa_id/.test(msg) && /(column|schema cache|PGRST204|42703)/i.test(msg);
+}
+// Remove duplicidades da chave de conflito dentro do lote (o Postgres
+// recusa upsert com a mesma chave duas vezes na mesma instrução). Na chave
+// legada (janela pré-sql/23) a linha da empresa 1 tem prioridade, para a
+// gravação da Assados nunca ser derrubada pela linha de outra empresa.
+function dedupePorChave(dados, conflito, preferirEmpresaPadrao) {
+  if (!Array.isArray(dados) || !conflito || conflito === 'id') return dados;
+  const chaves = conflito.split(',').map(s => s.trim()).filter(Boolean);
+  const mapa = new Map();
+  for (const r of dados) {
+    if (!r || typeof r !== 'object') continue;
+    const k = chaves.map(c => String(r[c] ?? '')).join('|');
+    const atual = mapa.get(k);
+    if (!atual) mapa.set(k, r);
+    else if (preferirEmpresaPadrao) {
+      if (Number(atual.empresa_id || EMPRESA_PADRAO) !== EMPRESA_PADRAO && Number(r.empresa_id || EMPRESA_PADRAO) === EMPRESA_PADRAO) mapa.set(k, r);
+    } else mapa.set(k, r);
+  }
+  return [...mapa.values()];
+}
+async function upsertComFallback(tabela, dados, conflito, conflitoLegado) {
+  let payload = dedupePorChave(dados, conflito, false);
+  let { error } = await supabase.from(tabela).upsert(payload, { onConflict: conflito });
+  if (error && conflitoLegado && conflitoLegado !== conflito && erroSemChaveComposta(error)) {
+    console.warn(`[multinegócio] ${tabela}: constraint composta (${conflito}) ainda não existe — rode sql/23-multinegocio-chaves.sql no Supabase. Gravando com a chave legada (${conflitoLegado}) nesta janela.`);
+    payload = dedupePorChave(dados, conflitoLegado, true);
+    ({ error } = await supabase.from(tabela).upsert(payload, { onConflict: conflitoLegado }));
+  }
+  if (error && erroSemColunaEmpresa(error)) {
+    console.warn(`[multinegócio] ${tabela}: coluna empresa_id ausente — rode sql/23-multinegocio-chaves.sql no Supabase. Gravando sem empresa_id nesta janela.`);
+    const lista = Array.isArray(payload) ? payload : [payload];
+    const semEmpresa = lista.map(r => { const c = { ...r }; delete c.empresa_id; return c; });
+    const conf = (conflitoLegado || conflito || 'id').split(',').map(s => s.trim()).filter(c => c && c !== 'empresa_id').join(',') || 'id';
+    const lote = dedupePorChave(semEmpresa, conf, true);
+    ({ error } = await supabase.from(tabela).upsert(Array.isArray(dados) ? lote : lote[0], { onConflict: conf }));
+  }
+  return { error };
+}
+// Gravação direta (aguardada) de uma configuração chave/valor da empresa.
+async function upsertConfigSistema(chave, valor, empresaId) {
+  return upsertComFallback('configuracoes_sistema',
+    { chave, valor, empresa_id: empresaIdDe(empresaId), atualizado_em: agora() },
+    CHAVE_CONFLITO.configuracoes_sistema, CHAVE_CONFLITO_LEGADO.configuracoes_sistema);
+}
 // v14: normaliza funcionarios antes do upsert. O log do Render (2026-12-07)
 // mostrou "null value in column deve_trocar_senha violates not-null constraint":
 // algum registro em memória chegava com deve_trocar_senha null e, como o upsert
@@ -365,11 +460,11 @@ async function processarFilaSave() {
         // Supabase grava só as colunas que já existem — funcionario_id
         // é a chave que o RH e o GET do PDV usam para casar o registro.
         if (tabela === 'ponto') dados = dados.map(r => { const c = { ...r }; delete c.funcionario_matricula; delete c.funcionario_nome; return c; });
-        const { error } = await supabase.from(tabela).upsert(dados, { onConflict: CHAVE_CONFLITO[tabela] || 'id' });
+        const { error } = await upsertComFallback(tabela, dados, CHAVE_CONFLITO[tabela] || 'id', CHAVE_CONFLITO_LEGADO[tabela]);
         if (error) { console.error(`Erro ao salvar ${tabela}:`, error.message); falhas.push(tabela); }
       }
       if (DB.controle_sistema) {
-        const { error } = await supabase.from('controle_sistema').upsert(DB.controle_sistema, { onConflict: 'id' });
+        const { error } = await upsertComFallback('controle_sistema', normalizarControleSistema(), 'id', null);
         if (error) console.error('Erro ao salvar controle_sistema:', error.message);
       }
       if (!falhas.length) break;
@@ -431,9 +526,9 @@ async function criarBackup() {
         if (error) throw new Error(`Falha lendo ${tabela}: ${error.message}. Execute a migração de segurança antes de habilitar backups.`);
         colecoes[tabela] = data || [];
       }
-      const { data: controle, error } = await supabase.from('controle_sistema').select('*').limit(1).maybeSingle();
+      const { data: controle, error } = await supabase.from('controle_sistema').select('*');
       if (error) throw new Error(`Falha lendo controle_sistema: ${error.message}`);
-      colecoes.controle_sistema = controle;
+      colecoes.controle_sistema = controle || [];
       dados = { sistema: 'Assados ERP', criado_em: criadoEm, colecoes };
     } else {
       const conteudo = await fs.promises.readFile(DATA_FILE, 'utf8');
@@ -673,7 +768,7 @@ function seed() {
   { id: 'as', empresa_id: 1, matricula: 'as', nome: 'AS Admin', cargo: 'Administrador', unidade_id: 1, unidade_tipo: 'matriz', role: 'admin', senha_hash: '123', status: 'ATIVO', salario_base: 5000, jornada_diaria: 8, data_admissao: '2024-01-01' },
     { id: 2, empresa_id: 1, matricula: 'SV-2026-0002', nome: 'Maria Silva', cargo: 'Atendente', unidade_id: 2, unidade_tipo: 'filial', role: 'operador', senha_hash: '123', status: 'ATIVO', salario_base: 1600, jornada_diaria: 8, data_admissao: '2025-03-10' }
   ];
-  DB.controle_sistema = { id: 1, empresa_id: 1, matriz_aberta: true, status_geral: 'aberta', permite_pdv_emergencial: true, mensagem_aviso: 'Sistema operando normalmente', updated_at: agora() };
+  DB.controle_sistema = [{ id: 1, empresa_id: 1, matriz_aberta: true, status_geral: 'aberta', permite_pdv_emergencial: true, mensagem_aviso: 'Sistema operando normalmente', updated_at: agora() }];
   DB.produtos = [
     { id: 1, empresa_id: 1, sku: 'PAO-FRA', nome: 'Pão Francês 1kg', categoria: 'Pães', sabor: 'Tradicional', preco_venda: 45.90, preco_por_kg: 22.95, custo: 18, estoque_minimo: 20, producao_propria: true, status: 'ATIVO', unidade_id: 1 },
     { id: 2, empresa_id: 1, sku: 'BOL-CHOC', nome: 'Bolo de Chocolate', categoria: 'Bolos', sabor: 'Chocolate', preco_venda: 4.50, custo: 1.20, estoque_minimo: 100, producao_propria: true, status: 'ATIVO', unidade_id: 1 },
@@ -715,7 +810,7 @@ function verificarEstado(req, res, next) {
   const body = req.body || {};
   const unidadeId = body.unidade_id || 1;
   const modulo = req.path.split('/')[2] || 'geral';
-  const cs = DB.controle_sistema;
+  const cs = controleSistemaDe(req);
   const unidade = daEmpresa(req, DB.unidades || []).find(u => u.id == unidadeId);
   // Matriz sempre liberada
   if (unidade && unidade.e_matriz) return next();
@@ -989,27 +1084,52 @@ app.post('/api/validar-senha', (req, res) => {
   res.json({ sucesso: true });
 });
 
-async function obterSegurancaLogin(matricula) {
+// Multinegócio: o contador de bloqueio é por (matrícula, empresa) — errar a
+// senha na empresa 2 não bloqueia a mesma matrícula na Assados. A mesma
+// matrícula pode existir em empresas diferentes; quem identifica a empresa
+// é a senha que confere (ver loginSeguro). Linha legada sem empresa_id
+// conta como empresa 1.
+function espelharSegurancaLogin(estado) {
+  DB.login_security = DB.login_security || [];
+  const empresa = Number(estado.empresa_id) || EMPRESA_PADRAO;
+  const idx = DB.login_security.findIndex(x => x.matricula === estado.matricula && Number(x.empresa_id || EMPRESA_PADRAO) === empresa);
+  if (idx >= 0) DB.login_security[idx] = estado; else DB.login_security.push(estado);
+  return estado;
+}
+async function obterSegurancasLogin(matricula, empresas) {
+  const listaEmpresas = [...new Set((empresas && empresas.length ? empresas : [EMPRESA_PADRAO]).map(e => Number(e) || EMPRESA_PADRAO))];
+  const mapa = new Map();
   if (!USAR_SUPABASE) {
     DB.login_security = DB.login_security || [];
-    let estado = DB.login_security.find(x => x.matricula === matricula);
-    if (!estado) { estado = { matricula, empresa_id: EMPRESA_PADRAO, tentativas: 0, bloqueado_ate: null }; DB.login_security.push(estado); } // multinegócio fase 1: login_security ainda é por matrícula; empresa entra na chave composta (sql/23)
-    return estado;
+    for (const empresa of listaEmpresas) {
+      let estado = DB.login_security.find(x => x.matricula === matricula && Number(x.empresa_id || EMPRESA_PADRAO) === empresa);
+      if (!estado) { estado = { matricula, empresa_id: empresa, tentativas: 0, bloqueado_ate: null }; DB.login_security.push(estado); }
+      mapa.set(empresa, estado);
+    }
+    return mapa;
   }
-  const { data, error } = await supabase.from('login_security').select('*').eq('matricula', matricula).maybeSingle();
+  const { data, error } = await supabase.from('login_security').select('*').eq('matricula', matricula);
   if (error) {
     if (error.code === 'PGRST205' || error.code === '42P01' || /login_security.*(not found|does not exist|schema cache)/i.test(error.message || '')) {
       throw new Error('Tabela public.login_security ausente. Execute sql/02-seguranca-backups.sql no SQL Editor do Supabase.');
     }
     throw error;
   }
-  return data || { matricula, empresa_id: EMPRESA_PADRAO, tentativas: 0, bloqueado_ate: null };
+  const linhas = data || [];
+  for (const empresa of listaEmpresas) {
+    const estado = linhas.find(x => Number(x.empresa_id || EMPRESA_PADRAO) === empresa)
+      || { matricula, empresa_id: empresa, tentativas: 0, bloqueado_ate: null };
+    mapa.set(empresa, espelharSegurancaLogin(estado));
+  }
+  return mapa;
 }
 
 async function guardarSegurancaLogin(estado) {
+  estado.empresa_id = Number(estado.empresa_id) || EMPRESA_PADRAO;
   estado.atualizado_em = agora();
+  espelharSegurancaLogin(estado);
   if (!USAR_SUPABASE) { saveDB(); return; }
-  const { error } = await supabase.from('login_security').upsert(estado, { onConflict: 'matricula' });
+  const { error } = await upsertComFallback('login_security', estado, CHAVE_CONFLITO.login_security, CHAVE_CONFLITO_LEGADO.login_security);
   if (error) throw error;
 }
 
@@ -1054,45 +1174,59 @@ async function loginSeguro(req, res) {
     return res.status(400).json({ sucesso: false, erro: 'Informe matrícula e senha.' });
   }
 
-  let estado;
-  try { estado = await obterSegurancaLogin(matricula); }
+  console.log('[LOGIN] Tentativa matricula:', matricula, 'senha recebida:', senha ? '***' : 'vazia');
+  // Multinegócio: a mesma matrícula pode existir em empresas diferentes;
+  // entra o funcionário cuja senha confere (sem enfraquecer a verificação).
+  const candidatos = (DB.funcionarios || []).filter(x => x.matricula === matricula && x.status !== 'INATIVO'); // login busca em todas as empresas: a empresa vem do funcionário cuja senha confere
+  const f = candidatos.find(x => verificarSenha(x.senha_hash, senha)) || null;
+  console.log('[LOGIN] Funcionario encontrado?', !!f, f ? f.matricula : 'nenhum');
+
+  // Contador de bloqueio por (matrícula, empresa): só as empresas dos
+  // candidatos entram; matrícula desconhecida conta na empresa padrão,
+  // como antes.
+  const empresasAlvo = candidatos.length ? [...new Set(candidatos.map(x => empresaIdDe(x)))] : [EMPRESA_PADRAO];
+  let estados;
+  try { estados = await obterSegurancasLogin(matricula, empresasAlvo); }
   catch (e) {
     console.error('Falha ao consultar proteção de login:', e.message);
     const tabelaAusente = /public\.login_security ausente/i.test(e.message || '');
     return res.status(503).json({ sucesso: false, erro: tabelaAusente ? e.message : 'Não foi possível validar o acesso. Tente novamente mais tarde.' });
   }
-
-  if (estado.bloqueado_ate && new Date(estado.bloqueado_ate).getTime() > Date.now()) {
+  const bloqueado = (estado) => !!(estado && estado.bloqueado_ate && new Date(estado.bloqueado_ate).getTime() > Date.now());
+  const respostaBloqueado = (estado) => {
     const minutos = Math.ceil((new Date(estado.bloqueado_ate).getTime() - Date.now()) / 60000);
     return res.status(423).json({ sucesso: false, bloqueado: true, erro: `Acesso temporariamente bloqueado após tentativas inválidas. Tente novamente em aproximadamente ${minutos} minuto(s) ou contate o administrador.` });
-  }
+  };
+  // Senha certa mas a conta daquela empresa está bloqueada: não entra.
+  if (f && bloqueado(estados.get(empresaIdDe(f)))) return respostaBloqueado(estados.get(empresaIdDe(f)));
+  // Todas as contas com essa matrícula bloqueadas: recusa sem queimar
+  // tentativa nova (comportamento de antes para a empresa 1).
+  if (!f && empresasAlvo.every(emp => bloqueado(estados.get(emp)))) return respostaBloqueado(estados.get(empresasAlvo[0]));
 
-  console.log('[LOGIN] Tentativa matricula:', matricula, 'senha recebida:', senha ? '***' : 'vazia');
-  const todos = daEmpresa(req, DB.funcionarios || []).map(x => x.matricula);
-  // Multinegócio: a mesma matrícula pode existir em empresas diferentes;
-  // entra o funcionário cuja senha confere (sem enfraquecer a verificação).
-  const candidatos = (DB.funcionarios || []).filter(x => x.matricula === matricula && x.status !== 'INATIVO'); // login busca em todas as empresas: a empresa vem do funcionário cuja senha confere
-  const f = candidatos.find(x => verificarSenha(x.senha_hash, senha)) || candidatos[0] || null;
-  console.log('[LOGIN] Funcionario encontrado?', !!f, f ? f.matricula : 'nenhum');
-
-  // Verifica senha - permite senha plain 123 ou hash scrypt
-  let senhaOk = false;
-  console.log('[LOGIN] Verificando senha para:', f?.matricula);
-  if (f) {
-    senhaOk = verificarSenha(f.senha_hash, senha);
-  }
-  if (!f || !senhaOk) {
-    estado.tentativas = Number(estado.tentativas || 0) + 1;
-    estado.ultima_tentativa = agora();
-    if (estado.tentativas >= LOGIN_MAX_ATTEMPTS) {
-      estado.bloqueado_ate = new Date(Date.now() + LOGIN_LOCK_HOURS * 3600000).toISOString();
-      try { await guardarSegurancaLogin(estado); } catch (e) { console.error('Falha ao salvar bloqueio:', e.message); }
+  if (!f) {
+    // Senha não conferiu com nenhum candidato: a tentativa conta para as
+    // empresas que têm essa matrícula (com um candidato só — o caso normal
+    // e o da Assados — é exatamente o comportamento de antes).
+    let bloqueou = false;
+    let restantes = LOGIN_MAX_ATTEMPTS;
+    for (const emp of empresasAlvo) {
+      const estado = estados.get(emp);
+      estado.tentativas = Number(estado.tentativas || 0) + 1;
+      estado.ultima_tentativa = agora();
+      if (estado.tentativas >= LOGIN_MAX_ATTEMPTS) {
+        estado.bloqueado_ate = new Date(Date.now() + LOGIN_LOCK_HOURS * 3600000).toISOString();
+        bloqueou = true;
+      }
+      restantes = Math.min(restantes, LOGIN_MAX_ATTEMPTS - estado.tentativas);
+      try { await guardarSegurancaLogin(estado); } catch (e) { if (bloqueou) console.error('Falha ao salvar bloqueio:', e.message); }
+    }
+    if (bloqueou) {
       return res.status(423).json({ sucesso: false, bloqueado: true, erro: `Acesso bloqueado por 24 horas após ${LOGIN_MAX_ATTEMPTS} tentativas.` });
     }
-    try { await guardarSegurancaLogin(estado); } catch {}
-    return res.status(401).json({ sucesso: false, tentativas_restantes: LOGIN_MAX_ATTEMPTS - estado.tentativas, erro: `Matrícula ou senha inválidos. Restam ${LOGIN_MAX_ATTEMPTS - estado.tentativas} tentativa(s).` });
+    return res.status(401).json({ sucesso: false, tentativas_restantes: restantes, erro: `Matrícula ou senha inválidos. Restam ${restantes} tentativa(s).` });
   }
 
+  const estado = estados.get(empresaIdDe(f));
   estado.tentativas = 0;
   estado.empresa_id = empresaIdDe(f);
   estado.bloqueado_ate = null;
@@ -1127,7 +1261,7 @@ async function loginSeguro(req, res) {
     expira_em: new Date(Date.now() + SESSAO_TTL_MS).toISOString(),
     usuario,
     deve_trocar_senha: !!f.deve_trocar_senha,
-    unidade: daEmpresa(f, daEmpresa(req, DB.unidades || [])).find(u => u.id === f.unidade_id),
+    unidade: daEmpresa(f, DB.unidades || []).find(u => u.id === f.unidade_id),
     empresa: empresaDoFuncionario ? {
       id: empresaDoFuncionario.id,
       nome: empresaDoFuncionario.nome || '',
@@ -2120,7 +2254,7 @@ const COLECOES_ARQUIVAVEIS = ['produtos','clientes','fornecedores','funcionarios
 app.post('/api/registros/arquivar', (req, res) => {
   const colecao = req.body.colecao, id = req.body.id;
   if (!COLECOES_ARQUIVAVEIS.includes(colecao)) return res.json({ sucesso:false, erro:'Coleção não arquivável.' });
-  const registro = (DB[colecao]||[]).find(r => String(r.id) === String(id));
+  const registro = daEmpresa(req, DB[colecao] || []).find(r => String(r.id) === String(id));
   if (!registro) return res.json({ sucesso:false, erro:'Registro não encontrado.' });
   registro.status = 'ARQUIVADO';
   registro.arquivado_em = agora();
@@ -2159,8 +2293,11 @@ app.get('/api/gerente/alertas', (req, res) => {
 });
 
 // ===== CONTROLE SISTEMA (Matriz) =====
+// Uma linha por empresa: abrir/fechar/mensagem valem só para a empresa da
+// sessão (sem sessão = empresa 1, como antes). O admin da empresa 2 não
+// fecha mais a Assados, e vice-versa.
 app.get('/api/controle-sistema/estado', (req, res) => {
-  const estado = DB.controle_sistema || {};
+  const estado = controleSistemaDe(req);
   res.json({
     matriz_aberta: estado.matriz_aberta ?? true,
     status_geral: estado.status_geral || 'aberta',
@@ -2173,7 +2310,7 @@ app.post('/api/controle-sistema/abrir', (req, res) => {
   const { unidade_id, mensagem_aviso } = req.body;
   const unidade = daEmpresa(req, DB.unidades || []).find(u => u.id == unidade_id);
   if (!unidade || !unidade.e_matriz) return res.json({ erro: 'Apenas Matriz pode abrir o sistema' });
-  DB.controle_sistema = { ...DB.controle_sistema, matriz_aberta: true, status_geral: 'aberta', data_abertura: agora(), aberta_por: req.body.funcionario_id || 1, mensagem_aviso: mensagem_aviso || 'Sistema operando normalmente', updated_at: agora() };
+  Object.assign(controleSistemaDe(req), { matriz_aberta: true, status_geral: 'aberta', data_abertura: agora(), aberta_por: req.body.funcionario_id || 1, mensagem_aviso: mensagem_aviso || 'Sistema operando normalmente', updated_at: agora() });
   saveDB();
   res.json({ sucesso: true, mensagem: 'Sistema aberto! Filiais liberadas.' });
 });
@@ -2184,13 +2321,14 @@ app.post('/api/controle-sistema/fechar', (req, res) => {
   if (unidade_id === undefined || unidade_id === null || unidade_id === '') return res.status(400).json({ sucesso: false, erro: 'Informe a unidade matriz que está fechando o sistema.' });
   const unidade = daEmpresa(req, DB.unidades || []).find(u => u.id == unidade_id);
   if (!unidade || !unidade.e_matriz) return res.status(403).json({ sucesso: false, erro: 'Apenas Matriz pode fechar o sistema' });
-  DB.controle_sistema = { ...DB.controle_sistema, matriz_aberta: false, status_geral: 'fechada', data_fechamento: agora(), fechada_por: req.body.funcionario_id || 1, mensagem_aviso: mensagem_aviso || 'Matriz fechada - aguarde reabertura', updated_at: agora() };
+  Object.assign(controleSistemaDe(req), { matriz_aberta: false, status_geral: 'fechada', data_fechamento: agora(), fechada_por: req.body.funcionario_id || 1, mensagem_aviso: mensagem_aviso || 'Matriz fechada - aguarde reabertura', updated_at: agora() });
   saveDB();
   res.json({ sucesso: true, mensagem: 'Sistema fechado! Filiais bloqueadas.' });
 });
 app.post('/api/controle-sistema/mensagem', (req, res) => {
-  DB.controle_sistema.mensagem_aviso = req.body.mensagem_aviso;
-  DB.controle_sistema.updated_at = agora();
+  const controle = controleSistemaDe(req);
+  controle.mensagem_aviso = req.body.mensagem_aviso;
+  controle.updated_at = agora();
   saveDB();
   res.json({ sucesso: true });
 });
@@ -2780,9 +2918,9 @@ app.post('/api/produtos/salvar', (req, res) => {
   const { id } = req.body;
   if (id) {
     const p = daEmpresa(req, DB.produtos || []).find(x => x.id == id);
-    if (p) Object.assign(p, req.body);
+    if (p) Object.assign(p, corpoSemChaves(req.body));
   } else {
-    DB.produtos.push(carimbarEmpresa(req, { id: nextId('produtos'), ...req.body, status: 'ATIVO' }));
+    DB.produtos.push(carimbarEmpresa(req, { ...req.body, id: nextId('produtos'), status: 'ATIVO' }));
   }
   saveDB();
   res.json({ sucesso: true });
@@ -3110,7 +3248,7 @@ app.get('/api/producao/receitas', (req, res) => {
 });
 app.post('/api/producao/receita/salvar', (req, res) => {
   DB.receitas = DB.receitas || [];
-  DB.receitas.push(carimbarEmpresa(req, { id: nextId('receitas'), ...req.body }));
+  DB.receitas.push(carimbarEmpresa(req, { ...req.body, id: nextId('receitas') }));
   saveDB();
   res.json({ sucesso: true });
 });
@@ -3153,7 +3291,7 @@ app.post('/api/producao/confirmar', (req, res) => {
 // ===== CLIENTES + FIDELIDADE =====
 app.get('/api/clientes', (req, res) => res.json({ clientes: daEmpresa(req, DB.clientes || []).map(c => ({ ...c, pontos_disponiveis: (daEmpresa(req, DB.fidelidade || []).find(f => f.cliente_id === c.id) || {}).pontos_disponiveis || 0, valor_total_gasto: (daEmpresa(req, DB.fidelidade || []).find(f => f.cliente_id === c.id) || {}).valor_total_gasto || 0 })) }));
 app.post('/api/clientes/salvar', (req, res) => {
-  const c = { id: nextId('clientes'), ...req.body, ativo: true, data_cadastro: hoje() };
+  const c = { ...req.body, id: nextId('clientes'), ativo: true, data_cadastro: hoje() };
   DB.clientes.push(carimbarEmpresa(req, c));
   DB.fidelidade.push(carimbarEmpresa(req, { id: nextId('fidelidade'), cliente_id: c.id, pontos_total: 0, pontos_disponiveis: 0, pontos_resgatados: 0, valor_total_gasto: 0, atualizado_em: agora() }));
   saveDB();
@@ -3172,7 +3310,7 @@ app.post('/api/fidelidade/ajustar', (req, res) => {
 
 // ===== FORNECEDORES =====
 app.get('/api/fornecedores', (req, res) => res.json({ fornecedores: daEmpresa(req, DB.fornecedores || []) }));
-app.post('/api/fornecedores/salvar', (req, res) => { DB.fornecedores.push(carimbarEmpresa(req, { id: nextId('fornecedores'), ...req.body, status: 'ATIVO' })); saveDB(); res.json({ sucesso: true }); });
+app.post('/api/fornecedores/salvar', (req, res) => { DB.fornecedores.push(carimbarEmpresa(req, { ...req.body, id: nextId('fornecedores'), status: 'ATIVO' })); saveDB(); res.json({ sucesso: true }); });
 
 // ===== FUNCIONÁRIOS =====
 // v13: só colunas que existem em public.funcionarios entram no registro.
@@ -3389,18 +3527,19 @@ app.post('/api/cargos/excluir', (req, res) => {
 app.get('/api/patrimonio', (req, res) => res.json({ bens: daEmpresa(req, DB.patrimonio || []).map(p => ({ ...p, unidade_nome: (daEmpresa(req, DB.unidades || []).find(u => u.id === p.localizacao_unidade_id) || {}).nome })) }));
 app.post('/api/patrimonio/salvar', (req, res) => {
   const codigo = 'PAT-' + anoSP() + '-' + String(daEmpresa(req, DB.patrimonio || []).length + 1).padStart(5, '0');
-  DB.patrimonio.push(carimbarEmpresa(req, { id: nextId('patrimonio'), codigo_etiqueta: codigo, ...req.body, status: 'ativo', condicao_atual: req.body.condicao_atual || 'bom', data_ultima_verificacao: hoje() }));
+  DB.patrimonio.push(carimbarEmpresa(req, { ...req.body, codigo_etiqueta: codigo, id: nextId('patrimonio'), status: 'ativo', condicao_atual: req.body.condicao_atual || 'bom', data_ultima_verificacao: hoje() }));
   saveDB();
   res.json({ sucesso: true, codigo_etiqueta: codigo });
 });
 app.post('/api/patrimonio/transferir', (req, res) => {
   const bem = daEmpresa(req, DB.patrimonio || []).find(p => p.id == req.body.patrimonio_id);
-  if (bem) {
-    DB.transferencias = DB.transferencias || [];
-    DB.transferencias.push(carimbarEmpresa(req, { id: nextId('transferencias'), patrimonio_id: bem.id, origem_unidade_id: bem.localizacao_unidade_id, destino_unidade_id: req.body.destino_unidade_id, motivo: req.body.motivo, data_saida: agora() }));
-    bem.localizacao_unidade_id = req.body.destino_unidade_id;
-    bem.data_ultima_verificacao = hoje();
-  }
+  if (!bem) return res.status(404).json({ sucesso: false, erro: 'Patrimônio não encontrado.' });
+  const destino = daEmpresa(req, DB.unidades || []).find(u => u.id == req.body.destino_unidade_id);
+  if (!destino) return res.status(400).json({ sucesso: false, erro: 'Unidade de destino inválida para esta empresa.' });
+  DB.transferencias = DB.transferencias || [];
+  DB.transferencias.push(carimbarEmpresa(req, { id: nextId('transferencias'), patrimonio_id: bem.id, origem_unidade_id: bem.localizacao_unidade_id, destino_unidade_id: destino.id, motivo: req.body.motivo, data_saida: agora() }));
+  bem.localizacao_unidade_id = destino.id;
+  bem.data_ultima_verificacao = hoje();
   saveDB();
   res.json({ sucesso: true });
 });
@@ -3414,7 +3553,7 @@ app.post('/api/patrimonio/checklist-mudanca', (req, res) => {
 
 // ===== IMÓVEIS =====
 app.get('/api/imoveis', (req, res) => res.json({ imoveis: daEmpresa(req, DB.imoveis || []).map(i => ({ ...i, unidade_nome: (daEmpresa(req, DB.unidades || []).find(u => u.id === i.unidade_id) || {}).nome })) }));
-app.post('/api/imoveis/salvar', (req, res) => { DB.imoveis.push(carimbarEmpresa(req, { id: nextId('imoveis'), ...req.body, status: 'ativo' })); saveDB(); res.json({ sucesso: true }); });
+app.post('/api/imoveis/salvar', (req, res) => { DB.imoveis.push(carimbarEmpresa(req, { ...req.body, id: nextId('imoveis'), status: 'ativo' })); saveDB(); res.json({ sucesso: true }); });
 
 // ===== FICHAS TÉCNICAS =====
 app.get('/api/fichas-tecnicas', (req, res) => res.json({ fichas: daEmpresa(req, DB.fichas_tecnicas || []) }));
@@ -3422,7 +3561,7 @@ app.get('/api/fichas-tecnicas/:id', (req, res) => { const f = daEmpresa(req, DB.
 app.post('/api/fichas-tecnicas/salvar', (req, res) => {
   const { tempo_producao_min, tempo_embalagem_min, tempo_acondicionamento_min } = req.body;
   const tempo_total = Number(tempo_producao_min || 0) + Number(tempo_embalagem_min || 0) + Number(tempo_acondicionamento_min || 0);
-  DB.fichas_tecnicas.push(carimbarEmpresa(req, { id: nextId('fichas_tecnicas'), ...req.body, tempo_total_min: tempo_total, ativo: true }));
+  DB.fichas_tecnicas.push(carimbarEmpresa(req, { ...req.body, id: nextId('fichas_tecnicas'), tempo_total_min: tempo_total, ativo: true }));
   saveDB();
   res.json({ sucesso: true });
 });
@@ -3434,7 +3573,7 @@ app.post('/api/ordens-servico/criar', (req, res) => {
   const tipo = String(req.body.tipo || 'producao').trim() || 'producao';
   const quantidade = Math.max(1, Number(req.body.quantidade || 1));
   const ficha_tecnica_id = req.body.ficha_tecnica_id ? Number(req.body.ficha_tecnica_id) : null;
-  DB.ordens_servico.push(carimbarEmpresa(req, { id: nextId('ordens_servico'), ...req.body, codigo, tipo, quantidade, ficha_tecnica_id, status: 'pendente', solicitante_id: req.body.funcionario_id || 1, created_at: agora() }));
+  DB.ordens_servico.push(carimbarEmpresa(req, { ...req.body, id: nextId('ordens_servico'), codigo, tipo, quantidade, ficha_tecnica_id, status: 'pendente', solicitante_id: req.body.funcionario_id || 1, created_at: agora() }));
   saveDB();
   res.json({ sucesso: true, codigo });
 });
@@ -3467,7 +3606,7 @@ app.get('/api/comandas', (req, res) => res.json({ comandas: daEmpresa(req, DB.co
 app.get('/api/comandas/abertas', (req, res) => res.json({ comandas: daEmpresa(req, DB.comandas || []).filter(c => c.status === 'ABERTA').map(c => ({ ...c, total: totalComandaServidor(c) })) }));
 app.post('/api/comandas/criar', (req, res) => {
   const numero = 'CMD-' + String(daEmpresa(req, DB.comandas || []).length + 1).padStart(4, '0');
-  DB.comandas.push(carimbarEmpresa(req, { id: nextId('comandas'), numero, ...req.body, status: 'ABERTA', total: 0, entrada_at: agora() }));
+  DB.comandas.push(carimbarEmpresa(req, { ...req.body, numero, id: nextId('comandas'), status: 'ABERTA', total: 0, entrada_at: agora() }));
   saveDB();
   res.json({ sucesso: true, numero });
 });
@@ -3514,7 +3653,7 @@ app.post('/api/site/pedido/status', async (req, res) => {
   let caixaAuth = null;
   if (!autorizado) { caixaAuth = await autenticarCaixa(req); autorizado = !!caixaAuth; }
   if (!autorizado) return res.status(403).json({ sucesso: false, erro: 'Confirme sua senha de administrador ou a senha do caixa de plantão para alterar o pedido.' });
-  const p = (DB.pedidos_site || daEmpresa(req, DB.site_pedidos || [])).find(x => x.id == req.body.pedido_id);
+  const p = daEmpresa(req, DB.site_pedidos || DB.pedidos_site || []).find(x => x.id == req.body.pedido_id);
   if (!p) return res.status(404).json({ sucesso: false, erro: 'Pedido não encontrado.' });
   const status = String(req.body.status || '');
   if (!['SOLICITADO','AGUARDANDO_PDV','AGUARDANDO_ENTREGA','EM_ENTREGA','ENTREGUE','RETIRADO','CONCLUIDO','CANCELADO'].includes(status)) return res.status(400).json({ sucesso: false, erro: 'Status inválido.' });
@@ -3555,7 +3694,7 @@ app.post('/api/site/pedido/status', async (req, res) => {
 // Site -> Financeiro -> PDV -> Entrega -> comprovante -> PDV confirma o pagamento.
 // Lista do pipeline (Financeiro, caixa e logística): módulo 'pedidos-site'.
 app.get('/api/site/pedido/lista', async (req, res) => {
-  let lista = [...(DB.site_pedidos || daEmpresa(req, DB.pedidos_site || []))].sort((a, b) => String(b.created_at || b.data || '').localeCompare(String(a.created_at || a.data || '')));
+  let lista = [...daEmpresa(req, DB.site_pedidos || DB.pedidos_site || [])].sort((a, b) => String(b.created_at || b.data || '').localeCompare(String(a.created_at || a.data || '')));
   if (req.query.status) lista = lista.filter(p => String(p.status || '') === String(req.query.status));
   if (req.query.tipo_entrega) lista = lista.filter(p => String(p.tipo_entrega || '') === String(req.query.tipo_entrega));
   if (req.usuario) {
@@ -3571,7 +3710,7 @@ app.get('/api/site/pedido/consultar', (req, res) => {
   const numero = String(req.query.numero || '').trim().toUpperCase();
   const telefoneDigitos = String(req.query.telefone || '').replace(/\D/g, '');
   if (!numero || telefoneDigitos.length < 10) return res.status(400).json({ sucesso: false, erro: 'Informe o número do pedido e o telefone.' });
-  const pedido = (DB.site_pedidos || daEmpresa(req, DB.pedidos_site || [])).find(p => String(p.numero || p.codigo || '').trim().toUpperCase() === numero);
+  const pedido = daEmpresa(req, DB.site_pedidos || DB.pedidos_site || []).find(p => String(p.numero || p.codigo || '').trim().toUpperCase() === numero);
   const naoEncontrado = { sucesso: false, erro: 'Pedido não encontrado — confira o número e o telefone.' };
   if (!pedido) return res.status(404).json(naoEncontrado);
   if (String(pedido.telefone || '').replace(/\D/g, '') !== telefoneDigitos) return res.status(404).json(naoEncontrado);
@@ -3587,7 +3726,7 @@ app.get('/api/site/pedido/consultar', (req, res) => {
 
 // Financeiro encaminha o pedido do site ao PDV para receber.
 app.post('/api/site/pedido/encaminhar-pdv', verificarEstado, (req, res) => {
-  const pedido = (DB.site_pedidos || daEmpresa(req, DB.pedidos_site || [])).find(p => String(p.id) === String(req.body.pedido_id));
+  const pedido = daEmpresa(req, DB.site_pedidos || DB.pedidos_site || []).find(p => String(p.id) === String(req.body.pedido_id));
   if (!pedido) return res.status(404).json({ sucesso: false, erro: 'Pedido não encontrado.' });
   if (String(pedido.status || '') !== 'SOLICITADO') return res.status(409).json({ sucesso: false, erro: 'Pedido no status ' + rotuloStatusPedidoSite(pedido.status) + ' — só o pedido solicitado vai para o PDV.' });
   if (pedido.unidade_id && !podeOperarUnidade(req.usuario, pedido.unidade_id)) return res.status(403).json({ sucesso: false, erro: 'Pedido de outra unidade.' });
@@ -3605,7 +3744,7 @@ app.post('/api/site/pedido/encaminhar-pdv', verificarEstado, (req, res) => {
 
 // Setor de entrega: saiu para entrega.
 app.post('/api/site/pedido/entrega/sair', verificarEstado, (req, res) => {
-  const pedido = (DB.site_pedidos || daEmpresa(req, DB.pedidos_site || [])).find(p => String(p.id) === String(req.body.pedido_id));
+  const pedido = daEmpresa(req, DB.site_pedidos || DB.pedidos_site || []).find(p => String(p.id) === String(req.body.pedido_id));
   if (!pedido) return res.status(404).json({ sucesso: false, erro: 'Pedido não encontrado.' });
   if (String(pedido.tipo_entrega || '') === 'retirada') return res.status(409).json({ sucesso: false, erro: 'Retirada não sai para entrega — confirme a retirada no balcão.' });
   if (String(pedido.status || '') !== 'AGUARDANDO_ENTREGA') return res.status(409).json({ sucesso: false, erro: 'Pedido no status ' + rotuloStatusPedidoSite(pedido.status) + ' — só sai para entrega depois de liberado pelo caixa.' });
@@ -3620,7 +3759,7 @@ app.post('/api/site/pedido/entrega/sair', verificarEstado, (req, res) => {
 // Entrega concluída (ou retirada no balcão): baixa o estoque e registra
 // o comprovante de entrega — enviado pelo sistema ou físico.
 app.post('/api/site/pedido/entrega/entregue', verificarEstado, (req, res) => {
-  const pedido = (DB.site_pedidos || daEmpresa(req, DB.pedidos_site || [])).find(p => String(p.id) === String(req.body.pedido_id));
+  const pedido = daEmpresa(req, DB.site_pedidos || DB.pedidos_site || []).find(p => String(p.id) === String(req.body.pedido_id));
   if (!pedido) return res.status(404).json({ sucesso: false, erro: 'Pedido não encontrado.' });
   const ehRetirada = String(pedido.tipo_entrega || '') === 'retirada';
   const esperado = ehRetirada ? 'AGUARDANDO_ENTREGA' : 'EM_ENTREGA';
@@ -3636,7 +3775,7 @@ app.post('/api/site/pedido/entrega/entregue', verificarEstado, (req, res) => {
 app.post('/api/site/pedido/confirmar-pagamento', verificarEstado, async (req, res) => {
   const caixaAuth = await autenticarCaixa(req);
   if (!caixaAuth) return res.status(401).json({ sucesso: false, erro: 'Matrícula ou senha do caixa inválida — só o caixa de plantão confirma o pagamento.' });
-  const pedido = (DB.site_pedidos || daEmpresa(req, DB.pedidos_site || [])).find(p => String(p.id) === String(req.body.pedido_id));
+  const pedido = daEmpresa(req, DB.site_pedidos || DB.pedidos_site || []).find(p => String(p.id) === String(req.body.pedido_id));
   if (!pedido) return res.status(404).json({ sucesso: false, erro: 'Pedido não encontrado.' });
   if (!['ENTREGUE', 'RETIRADO'].includes(String(pedido.status || ''))) return res.status(409).json({ sucesso: false, erro: 'Pedido no status ' + rotuloStatusPedidoSite(pedido.status) + ' — o pagamento só é confirmado depois da entrega/retirada com comprovante.' });
   if (!pedido.comprovante_tipo) return res.status(409).json({ sucesso: false, erro: 'Sem comprovante de entrega registrado — o pagamento só é confirmado quando o comprovante chega ao PDV.' });
@@ -3650,7 +3789,7 @@ app.post('/api/site/pedido/confirmar-pagamento', verificarEstado, async (req, re
 
 // ===== EVENTOS =====
 app.get('/api/eventos', (req, res) => res.json({ eventos: daEmpresa(req, DB.eventos || []) }));
-app.post('/api/eventos/salvar', (req, res) => { DB.eventos.push(carimbarEmpresa(req, { id: nextId('eventos'), ...req.body, status: 'orcamento', created_at: agora() })); saveDB(); res.json({ sucesso: true }); });
+app.post('/api/eventos/salvar', (req, res) => { DB.eventos.push(carimbarEmpresa(req, { ...req.body, id: nextId('eventos'), status: 'orcamento', created_at: agora() })); saveDB(); res.json({ sucesso: true }); });
 
 // ===== ESTOQUE / WMS =====
 app.get('/api/wms/estoque', (req, res) => {
@@ -3662,10 +3801,10 @@ app.get('/api/wms/estoque', (req, res) => {
 app.post('/api/wms/entrada', (req, res) => {
   const unidadeId = unidadeEstoqueEfetiva(req);
   let est = daEmpresa(req, DB.estoque || []).find(e => e.sku === req.body.sku && e.unidade_id == unidadeId);
-  if (!est) { est = { id: nextId('estoque'), ...req.body, unidade_id: unidadeId, qty: 0 }; DB.estoque.push(carimbarEmpresa(req, est)); }
+  if (!est) { est = { ...req.body, id: nextId('estoque'), unidade_id: unidadeId, qty: 0 }; DB.estoque.push(carimbarEmpresa(req, est)); }
   est.qty = Number(est.qty) + Number(req.body.qty);
   est.valor_unitario = req.body.valor_unitario || est.valor_unitario;
-  DB.mov_estoque.push(carimbarEmpresa(req, { id: nextId('mov_estoque'), tipo: 'ENTRADA', ...req.body, unidade_id: unidadeId, created_at: agora() }));
+  DB.mov_estoque.push(carimbarEmpresa(req, { ...req.body, tipo: 'ENTRADA', id: nextId('mov_estoque'), unidade_id: unidadeId, created_at: agora() }));
   saveDB();
   res.json({ sucesso: true });
 });
@@ -3673,7 +3812,7 @@ app.post('/api/wms/saida', (req, res) => {
   const unidadeId = unidadeEstoqueEfetiva(req);
   const est = daEmpresa(req, DB.estoque || []).find(e => e.sku === req.body.sku && e.unidade_id == unidadeId);
   if (est) est.qty = Math.max(0, Number(est.qty) - Number(req.body.qty));
-  DB.mov_estoque.push(carimbarEmpresa(req, { id: nextId('mov_estoque'), tipo: 'SAIDA', ...req.body, unidade_id: unidadeId, created_at: agora() }));
+  DB.mov_estoque.push(carimbarEmpresa(req, { ...req.body, tipo: 'SAIDA', id: nextId('mov_estoque'), unidade_id: unidadeId, created_at: agora() }));
   saveDB();
   res.json({ sucesso: true });
 });
@@ -3765,7 +3904,7 @@ app.post('/api/remessas/receber', (req, res) => {
 
 // ===== CONTAS =====
 app.get('/api/contas', (req, res) => res.json({ contas: daEmpresa(req, DB.contas || []) }));
-app.post('/api/contabilidade/conta/criar', (req, res) => { DB.contas.push(carimbarEmpresa(req, { id: nextId('contas'), ...req.body, status: 'ABERTO' })); saveDB(); res.json({ sucesso: true }); });
+app.post('/api/contabilidade/conta/criar', (req, res) => { DB.contas.push(carimbarEmpresa(req, { ...req.body, id: nextId('contas'), status: 'ABERTO' })); saveDB(); res.json({ sucesso: true }); });
 app.post('/api/contabilidade/conta/pagar', (req, res) => {
   // Pré-lançamento: a conta não baixa direto — vira um pedido para o
   // caixa escolhido (AGUARDANDO_CAIXA). O caixa recebe o boleto e
@@ -4089,7 +4228,7 @@ app.post('/api/rh/ferias/registrar', (req, res) => {
   const valor = func.salario_base;
   const umTerco = valor / 3;
   const total = valor + umTerco;
-  DB.ferias.push(carimbarEmpresa(req, { id: nextId('ferias'), funcionario_id: func.id, ...req.body, valor_ferias: valor, um_terco_constitucional: umTerco, valor_total: total, status: 'aprovada', created_at: agora() }));
+  DB.ferias.push(carimbarEmpresa(req, { ...req.body, funcionario_id: func.id, id: nextId('ferias'), valor_ferias: valor, um_terco_constitucional: umTerco, valor_total: total, status: 'aprovada', created_at: agora() }));
   saveDB();
   res.json({ sucesso: true, valor_total: total });
 });
@@ -4112,7 +4251,7 @@ app.post('/api/rh/holerites/criar', (req, res) => {
   const descontos = Number(req.body.descontos_gancho || 0);
   const inss = base * 0.075; const irrf = Math.max(0, (base - inss) * 0.075); const fgts = base * 0.08;
   const liquido = base + extras + abonos - inss - irrf - descontos;
-  DB.holerites.push(carimbarEmpresa(req, { id: nextId('holerites'), funcionario_id: func.id, ...req.body, salario_base: base, inss, irrf, fgts, pis_cofins: base * 0.03, valor_liquido: Number(liquido.toFixed(2)), status: 'processada', data_geracao: agora() }));
+  DB.holerites.push(carimbarEmpresa(req, { ...req.body, funcionario_id: func.id, id: nextId('holerites'), salario_base: base, inss, irrf, fgts, pis_cofins: base * 0.03, valor_liquido: Number(liquido.toFixed(2)), status: 'processada', data_geracao: agora() }));
   saveDB();
   res.json({ sucesso: true, valor_liquido: liquido });
 });
@@ -4135,7 +4274,7 @@ app.post('/api/rh/rescisao/simular', (req, res) => {
 app.get('/api/rh/documentos', (req, res) => res.json({ documentos: daEmpresa(req, DB.documentos_rh || []).map(d => ({ ...d, funcionario_nome: (daEmpresa(req, DB.funcionarios || []).find(f => f.id === d.funcionario_id) || {}).nome })) }));
 app.post('/api/rh/documentos/salvar', (req, res) => {
   const func = daEmpresa(req, DB.funcionarios || []).find(f => f.matricula === req.body.funcionario_matricula);
-  DB.documentos_rh.push(carimbarEmpresa(req, { id: nextId('documentos_rh'), funcionario_id: func ? func.id : 1, ...req.body, data_cadastro: agora() }));
+  DB.documentos_rh.push(carimbarEmpresa(req, { ...req.body, funcionario_id: func ? func.id : 1, id: nextId('documentos_rh'), data_cadastro: agora() }));
   saveDB();
   res.json({ sucesso: true });
 });
@@ -4147,7 +4286,7 @@ app.post('/api/logistica/criar', (req, res) => {
   const destino = String(req.body.destino || '').trim();
   const motorista = String(req.body.motorista || '').trim();
   if (!produto_nome || !destino || !motorista) return res.json({ erro: 'Informe o pedido/produto, o destino e o entregador.' });
-  DB.logistica.push(carimbarEmpresa(req, { id: nextId('logistica'), ...req.body, produto_nome, destino, motorista, placa: String(req.body.placa || '').trim() || '-', qty: Number(req.body.qty || 1), status: 'EM_TRANSITO', created_at: agora() })); saveDB(); res.json({ sucesso: true }); });
+  DB.logistica.push(carimbarEmpresa(req, { ...req.body, id: nextId('logistica'), produto_nome, destino, motorista, placa: String(req.body.placa || '').trim() || '-', qty: Number(req.body.qty || 1), status: 'EM_TRANSITO', created_at: agora() })); saveDB(); res.json({ sucesso: true }); });
 app.post('/api/logistica/concluir', (req, res) => {
   const l = daEmpresa(req, DB.logistica || []).find(x => x.id == req.body.logistica_id);
   if (!l) return res.status(404).json({ sucesso: false, erro: 'Entrega não encontrada.' });
@@ -4169,7 +4308,7 @@ app.post('/api/logistica/atribuir', (req, res) => {
   saveDB(); res.json({ sucesso: true });
 });
 app.get('/api/frota', (req, res) => res.json({ frota: daEmpresa(req, DB.frota || []).map(f => ({ ...f, entregador_nome: (daEmpresa(req, DB.funcionarios || []).find(x => x.id === f.entregador_id) || {}).nome })) }));
-app.post('/api/frota/salvar', (req, res) => { DB.frota.push(carimbarEmpresa(req, { id: nextId('frota'), ...req.body, status: 'disponivel' })); saveDB(); res.json({ sucesso: true }); });
+app.post('/api/frota/salvar', (req, res) => { DB.frota.push(carimbarEmpresa(req, { ...req.body, id: nextId('frota'), status: 'disponivel' })); saveDB(); res.json({ sucesso: true }); });
 
 // ===== CHECKLISTS =====
 app.get('/api/checklists/concluidos', (req, res) => res.json({ checklists: daEmpresa(req, DB.checklists_exec || []).slice(-50).reverse() }));
@@ -4533,9 +4672,9 @@ app.post('/api/ia-vendas/chat', (req, res) => {
   res.json({ resposta, produtos });
 });
 app.post('/api/ia-vendas/salvar-pedido', (req, res) => {
-  const pedido = { id: nextId('ia_pedidos'), ...req.body, status: 'CONFIRMADO', data: agora() };
+  const pedido = { ...req.body, id: nextId('ia_pedidos'), status: 'CONFIRMADO', data: agora() };
   DB.ia_pedidos.push(carimbarEmpresa(req, pedido));
-  DB.pedidos_site.push(carimbarEmpresa(req, { id: nextId('pedidos_site'), ...req.body, origem: 'site_ia', status: 'CONFIRMADO', nf_emitida: false, data: agora() }));
+  DB.pedidos_site.push(carimbarEmpresa(req, { ...req.body, id: nextId('pedidos_site'), origem: 'site_ia', status: 'CONFIRMADO', nf_emitida: false, data: agora() }));
   saveDB();
   res.json({ sucesso: true, pedido_id: pedido.id });
 });
@@ -4924,7 +5063,7 @@ app.get('/api/crm/contatos', (req, res) => {
 });
 app.post('/api/crm/contato/salvar', (req, res) => {
   DB.crm_contatos = DB.crm_contatos || [];
-  DB.crm_contatos.push(carimbarEmpresa(req, { id: nextId('crm_contatos'), ...req.body, data: agora(), status: req.body.status || 'pendente' }));
+  DB.crm_contatos.push(carimbarEmpresa(req, { ...req.body, id: nextId('crm_contatos'), data: agora(), status: req.body.status || 'pendente' }));
   saveDB();
   res.json({ sucesso: true });
 });
@@ -4949,7 +5088,7 @@ app.get('/api/boletos/lista', (req, res) => {
 app.post('/api/boletos/gerar', (req, res) => {
   const numero = 'BOL-' + String(daEmpresa(req, DB.boletos || []).length + 1).padStart(6, '0');
   DB.boletos = DB.boletos || [];
-  DB.boletos.push(carimbarEmpresa(req, { id: nextId('boletos'), numero, ...req.body, status: 'pendente', data_geracao: agora() }));
+  DB.boletos.push(carimbarEmpresa(req, { ...req.body, numero, id: nextId('boletos'), status: 'pendente', data_geracao: agora() }));
   saveDB();
   res.json({ sucesso: true, numero });
 });
@@ -5006,7 +5145,7 @@ app.get('/api/lojas/status', (req, res) => {
     vendas_hoje: daEmpresa(req, DB.vendas || []).filter(v => dataSP(v.data) === hoje() && v.unidade_id === u.id).reduce((s,v) => s + Number(v.total || 0), 0),
     pedidos_pendentes: daEmpresa(req, DB.pedidos_site || []).filter(p => p.unidade_id === u.id && p.status !== 'ENTREGUE' && p.status !== 'CANCELADO').length
   }));
-  res.json({ lojas, matriz_aberta: DB.controle_sistema?.matriz_aberta || false });
+  res.json({ lojas, matriz_aberta: controleSistemaDe(req).matriz_aberta || false });
 });
 
 // ===== EMAIL (Outlook / Gmail via SMTP) =====
@@ -5123,9 +5262,9 @@ app.post('/api/metas/salvar', (req, res) => {
   const { id } = req.body;
   if (id) {
     const m = daEmpresa(req, DB.metas || []).find(x => x.id == id);
-    if (m) Object.assign(m, req.body);
+    if (m) Object.assign(m, corpoSemChaves(req.body));
   } else {
-    DB.metas.push(carimbarEmpresa(req, { id: nextId('metas'), ...req.body, mes: req.body.mes || hoje().slice(0,7), criado_em: agora() }));
+    DB.metas.push(carimbarEmpresa(req, { ...req.body, id: nextId('metas'), mes: req.body.mes || hoje().slice(0,7), criado_em: agora() }));
   }
   saveDB();
   res.json({ sucesso: true });
@@ -5366,7 +5505,7 @@ app.post('/api/chamados/abrir', (req, res) => {
   const protocolo = 'CHM-' + anoSP() + '-' + String(daEmpresa(req, DB.chamados || []).length + 1).padStart(5, '0');
   DB.chamados = DB.chamados || [];
   const abertoPor = daEmpresa(req, DB.funcionarios || []).find(f => Number(f.id) === Number(req.body.aberto_por_id)) || daEmpresa(req, DB.funcionarios || []).find(f => String(f.matricula || '').trim().toLowerCase() === String(req.body.matricula || '').trim().toLowerCase());
-  DB.chamados.push(carimbarEmpresa(req, { id: nextId('chamados'), protocolo, ...req.body, titulo, motivo, aberto_por_nome: (abertoPor || {}).nome || req.body.aberto_por_nome || null, status: 'aberto', prioridade: req.body.prioridade || 'media', aberto_em: agora(), tratativas: [], devolutivas: [] }));
+  DB.chamados.push(carimbarEmpresa(req, { ...req.body, protocolo, id: nextId('chamados'), titulo, motivo, aberto_por_nome: (abertoPor || {}).nome || req.body.aberto_por_nome || null, status: 'aberto', prioridade: req.body.prioridade || 'media', aberto_em: agora(), tratativas: [], devolutivas: [] }));
   saveDB();
   res.json({ sucesso: true, protocolo });
 });
@@ -5374,7 +5513,7 @@ app.post('/api/chamados/tratativa', (req, res) => {
   const c = daEmpresa(req, DB.chamados || []).find(x => x.id == req.body.chamado_id);
   if (!c) return res.json({ erro: 'Chamado não encontrado' });
   c.tratativas = c.tratativas || [];
-  c.tratativas.push({ id: nextId('tratativas'), ...req.body, data: agora() });
+  c.tratativas.push({ ...req.body, id: nextId('tratativas'), data: agora() });
   c.status = req.body.finalizar ? 'fechado' : 'em_andamento';
   if (req.body.finalizar) c.fechado_em = agora();
   saveDB();
@@ -5384,7 +5523,7 @@ app.post('/api/chamados/devolutiva', (req, res) => {
   const c = daEmpresa(req, DB.chamados || []).find(x => x.id == req.body.chamado_id);
   if (!c) return res.json({ erro: 'Chamado não encontrado' });
   c.devolutivas = c.devolutivas || [];
-  c.devolutivas.push({ id: nextId('devolutivas'), ...req.body, data: agora(), enviada_para: req.body.enviada_para || 'cliente' });
+  c.devolutivas.push({ ...req.body, id: nextId('devolutivas'), data: agora(), enviada_para: req.body.enviada_para || 'cliente' });
   saveDB();
   res.json({ sucesso: true, mensagem: 'Devolutiva registrada!' });
 });
@@ -5406,7 +5545,7 @@ app.post('/api/protocolo-entregas/criar', (req, res) => {
   if (!(valor > 0)) return res.json({ erro: 'Informe o valor da entrega (maior que zero).' });
   const protocolo = 'ENT-' + hoje().replace(/-/g, '') + '-' + String(daEmpresa(req, DB.protocolos_entrega || []).length + 1).padStart(4, '0');
   DB.protocolos_entrega = DB.protocolos_entrega || [];
-  DB.protocolos_entrega.push(carimbarEmpresa(req, { id: nextId('protocolos_entrega'), protocolo, ...req.body, destinatario, entregador_nome: entregadorNome, itens, valor, status: 'pendente', criado_em: agora(), assinatura_recebedor: null }));
+  DB.protocolos_entrega.push(carimbarEmpresa(req, { ...req.body, protocolo, id: nextId('protocolos_entrega'), destinatario, entregador_nome: entregadorNome, itens, valor, status: 'pendente', criado_em: agora(), assinatura_recebedor: null }));
   saveDB();
   res.json({ sucesso: true, protocolo });
 });
@@ -5485,10 +5624,10 @@ app.post('/api/unidades/salvar', (req, res) => {
   const { id } = req.body;
   if (id) {
     const u = daEmpresa(req, DB.unidades || []).find(x => x.id == id);
-    if (u) Object.assign(u, req.body);
+    if (u) Object.assign(u, corpoSemChaves(req.body));
     else return res.json({ erro: 'Unidade não encontrada' });
   } else {
-    DB.unidades.push(carimbarEmpresa(req, { id: nextId('unidades'), ...req.body, criado_em: agora() }));
+    DB.unidades.push(carimbarEmpresa(req, { ...req.body, id: nextId('unidades'), criado_em: agora() }));
   }
   saveDB();
   res.json({ sucesso: true });
@@ -5545,7 +5684,7 @@ app.post('/api/funcionarios/filiais', async (req, res) => {
   mapa[String(f.id)] = unidades;
   if (USAR_SUPABASE) {
     try {
-      const { error: erroMapa } = await supabase.from('configuracoes_sistema').upsert({ chave: 'filiais_por_funcionario', valor: JSON.stringify(mapa), empresa_id: empresaIdDe(req), atualizado_em: agora() }, { onConflict: 'chave' });
+      const { error: erroMapa } = await upsertConfigSistema('filiais_por_funcionario', JSON.stringify(mapa), empresaIdDe(req));
       if (erroMapa) throw erroMapa;
     } catch (e) {
       return res.status(500).json({ sucesso: false, erro: 'Não foi possível salvar as filiais no Supabase: ' + (e.message || e) + ' — rode a migração sql/15-folha-pagamento.sql.' });
@@ -5561,7 +5700,7 @@ app.get('/api/compras/lista', (req, res) => res.json({ compras: daEmpresa(req, D
 app.post('/api/compras/criar', (req, res) => {
   DB.compras = DB.compras || [];
   const protocolo = 'CMP-' + hoje().replace(/-/g,'') + '-' + String(DB.compras.length+1).padStart(4,'0');
-  DB.compras.push(carimbarEmpresa(req, { id: nextId('compras'), protocolo, ...req.body, status: 'pendente', criado_em: agora() }));
+  DB.compras.push(carimbarEmpresa(req, { ...req.body, protocolo, id: nextId('compras'), status: 'pendente', criado_em: agora() }));
   saveDB();
   res.json({ sucesso: true, protocolo });
 });
@@ -5597,7 +5736,7 @@ app.post('/api/devolucoes/registrar', (req, res) => {
     const preco = vi ? Number(vi.preco || (Number(vi.total||0) / Math.max(1, Number(vi.qty||vi.quantidade||1)))) : 0;
     valor = arred2(valor + preco * Number(i.qty_devolvido||0));
   });
-  const dev = { id: nextId('devolucoes'), protocolo, ...req.body, valor, status: 'AGUARDANDO_CAIXA', criado_em: agora() };
+  const dev = { ...req.body, protocolo, id: nextId('devolucoes'), valor, status: 'AGUARDANDO_CAIXA', criado_em: agora() };
   DB.devolucoes.push(carimbarEmpresa(req, dev));
   const unidadeId = Number(req.body.unidade_id || venda.unidade_id || (req.usuario && req.usuario.unidade_id) || 1);
   const caixa = caixaAbertoDaUnidade(unidadeId);
@@ -5614,7 +5753,7 @@ app.get('/api/banco/extrato/lista', (req, res) => res.json({ extrato: daEmpresa(
 app.post('/api/banco/extrato/importar', (req, res) => {
   DB.bank_statement = DB.bank_statement || [];
   const linhas = req.body.linhas || [];
-  linhas.forEach(l => DB.bank_statement.push(carimbarEmpresa(req, { id: nextId('bank'), ...l, conciliado: false, importado_em: agora() })));
+  linhas.forEach(l => DB.bank_statement.push(carimbarEmpresa(req, { ...l, id: nextId('bank'), conciliado: false, importado_em: agora() })));
   saveDB();
   res.json({ sucesso: true, importadas: linhas.length });
 });
@@ -5647,7 +5786,7 @@ app.post('/api/estoque/ajuste', (req, res) => {
   DB.estoque_ajustes = DB.estoque_ajustes || [];
   // A filial só ajusta o estoque da própria unidade; matriz/ADM escolhe.
   const unidadeId = unidadeEstoqueEfetiva(req);
-  DB.estoque_ajustes.push(carimbarEmpresa(req, { id: nextId('ajustes'), ...req.body, unidade_id: unidadeId, criado_em: agora() }));
+  DB.estoque_ajustes.push(carimbarEmpresa(req, { ...req.body, id: nextId('ajustes'), unidade_id: unidadeId, criado_em: agora() }));
   DB.estoque = DB.estoque || [];
   let e = daEmpresa(req, DB.estoque || []).find(x => x.produto_id == req.body.produto_id && Number(x.unidade_id) === unidadeId);
   if (!e) return res.status(404).json({ sucesso: false, erro: 'Produto sem estoque nesta unidade.' });
@@ -5668,7 +5807,7 @@ function registrarAuditoria(acao, detalhes, usuario_id, empresaId) {
 app.get('/api/frota/manutencoes', (req, res) => res.json({ manutencoes: daEmpresa(req, DB.frota_manutencao || []).slice(-50).reverse() }));
 app.post('/api/frota/manutencao/registrar', (req, res) => {
   DB.frota_manutencao = DB.frota_manutencao || [];
-  DB.frota_manutencao.push(carimbarEmpresa(req, { id: nextId('manutencao'), ...req.body, status: req.body.status || 'concluida', criado_em: agora() }));
+  DB.frota_manutencao.push(carimbarEmpresa(req, { ...req.body, id: nextId('manutencao'), status: req.body.status || 'concluida', criado_em: agora() }));
   saveDB();
   res.json({ sucesso: true });
 });
@@ -6147,7 +6286,7 @@ app.post('/api/admin/configuracoes', async (req, res) => {
     const urlRemoto = String(b.acesso_remoto_url || '').trim();
     if (USAR_SUPABASE) {
       try {
-        const { error: erroCfg } = await supabase.from('configuracoes_sistema').upsert({ chave: 'acesso_remoto_url', valor: urlRemoto, empresa_id: empresaIdDe(req), atualizado_em: agora() }, { onConflict: 'chave' });
+        const { error: erroCfg } = await upsertConfigSistema('acesso_remoto_url', urlRemoto, empresaIdDe(req));
         if (erroCfg) throw erroCfg;
       } catch (e) {
         return res.status(500).json({ sucesso: false, erro: 'Não foi possível salvar o acesso remoto no Supabase: ' + (e.message || e) + ' — rode a migração sql/15-folha-pagamento.sql.' });
@@ -6163,7 +6302,7 @@ app.post('/api/admin/configuracoes', async (req, res) => {
     if (segmento && !SEGMENTOS_EMPRESA[segmento]) return res.status(400).json({ sucesso: false, erro: 'Segmento inválido.' });
     if (USAR_SUPABASE) {
       try {
-        const { error: erroSeg } = await supabase.from('configuracoes_sistema').upsert({ chave: 'empresa_segmento', valor: segmento, empresa_id: empresaIdDe(req), atualizado_em: agora() }, { onConflict: 'chave' });
+        const { error: erroSeg } = await upsertConfigSistema('empresa_segmento', segmento, empresaIdDe(req));
         if (erroSeg) throw erroSeg;
       } catch (e) {
         return res.status(500).json({ sucesso: false, erro: 'Não foi possível salvar o segmento no Supabase: ' + (e.message || e) + ' — rode a migração sql/15-folha-pagamento.sql.' });
@@ -6180,7 +6319,7 @@ app.post('/api/admin/configuracoes', async (req, res) => {
     if (logo && Buffer.byteLength(logo, 'utf8') > EMPRESA_LOGO_MAX_BYTES) return res.status(400).json({ sucesso: false, erro: 'Logo muito grande — no máximo 700 KB.' });
     if (USAR_SUPABASE) {
       try {
-        const { error: erroLogo } = await supabase.from('configuracoes_sistema').upsert({ chave: 'empresa_logo', valor: logo, empresa_id: empresaIdDe(req), atualizado_em: agora() }, { onConflict: 'chave' });
+        const { error: erroLogo } = await upsertConfigSistema('empresa_logo', logo, empresaIdDe(req));
         if (erroLogo) throw erroLogo;
       } catch (e) {
         return res.status(500).json({ sucesso: false, erro: 'Não foi possível salvar a logo no Supabase: ' + (e.message || e) + ' — rode a migração sql/15-folha-pagamento.sql.' });
@@ -6198,7 +6337,7 @@ app.post('/api/admin/configuracoes', async (req, res) => {
     if (categorias.some(c => c.length > 80)) return res.status(400).json({ sucesso: false, erro: 'Categoria muito longa — no máximo 80 caracteres.' });
     if (USAR_SUPABASE) {
       try {
-        const { error: erroCat } = await supabase.from('configuracoes_sistema').upsert({ chave: 'empresa_categorias', valor: JSON.stringify(categorias), empresa_id: empresaIdDe(req), atualizado_em: agora() }, { onConflict: 'chave' });
+        const { error: erroCat } = await upsertConfigSistema('empresa_categorias', JSON.stringify(categorias), empresaIdDe(req));
         if (erroCat) throw erroCat;
       } catch (e) {
         return res.status(500).json({ sucesso: false, erro: 'Não foi possível salvar as categorias no Supabase: ' + (e.message || e) + ' — rode a migração sql/15-folha-pagamento.sql.' });
@@ -6223,7 +6362,7 @@ app.post('/api/admin/configuracoes', async (req, res) => {
     if (empresa.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(empresa.email)) return res.status(400).json({ sucesso: false, erro: 'E-mail da empresa inválido.' });
     if (USAR_SUPABASE) {
       try {
-        const { error: erroEmp } = await supabase.from('configuracoes_sistema').upsert({ chave: 'empresa_matriz', valor: JSON.stringify(empresa), empresa_id: empresaIdDe(req), atualizado_em: agora() }, { onConflict: 'chave' });
+        const { error: erroEmp } = await upsertConfigSistema('empresa_matriz', JSON.stringify(empresa), empresaIdDe(req));
         if (erroEmp) throw erroEmp;
       } catch (e) {
         return res.status(500).json({ sucesso: false, erro: 'Não foi possível salvar os dados da matriz no Supabase: ' + (e.message || e) + ' — rode a migração sql/15-folha-pagamento.sql.' });
@@ -6328,17 +6467,25 @@ app.post('/api/suporte/chamadas/:id/encerrar', (req, res) => {
 });
 
 // ===== HEALTH CHECK =====
-app.get('/api/health', (req, res) => res.status(STATUS_BANCO.conectado ? 200 : 503).json({ status: STATUS_BANCO.conectado ? 'ok' : 'degradado', sistema: DB.controle_sistema?.status_geral, ...STATUS_BANCO, hora: agora() }));
+app.get('/api/health', (req, res) => res.status(STATUS_BANCO.conectado ? 200 : 503).json({ status: STATUS_BANCO.conectado ? 'ok' : 'degradado', sistema: controleSistemaDe(EMPRESA_PADRAO).status_geral, ...STATUS_BANCO, hora: agora() }));
 
 // Operações administrativas não usam dados de navegador nem ficam públicas.
+// O backup cobre a plataforma inteira (todas as empresas): só o admin da
+// empresa padrão (empresa 1) configura e dispara; admin de outra empresa
+// recebe 403 claro. As rotas /api/admin/backups* por token são de
+// infraestrutura e não mudam.
+function backupPermitido(req) { return empresaIdDe(req) === EMPRESA_PADRAO; }
+const ERRO_BACKUP_EMPRESA = 'Backup é da plataforma e só pode ser acessado pela empresa principal.';
 app.get('/api/backup/configuracoes', async (req, res) => {
   if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Configuração de backup é exclusiva do administrador.' });
+  if (!backupPermitido(req)) return res.status(403).json({ sucesso: false, erro: ERRO_BACKUP_EMPRESA });
   const status = await statusBackups();
   const config = status.configuracao || getBackupSettings();
   res.json({ sucesso: true, configuracao: config, status });
 });
 app.post('/api/backup/configuracoes', (req, res) => {
   if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Configuração de backup é exclusiva do administrador.' });
+  if (!backupPermitido(req)) return res.status(403).json({ sucesso: false, erro: ERRO_BACKUP_EMPRESA });
   const payload = req.body || {};
   const config = setBackupSettings({
     habilitado: payload.habilitado,
@@ -6349,6 +6496,7 @@ app.post('/api/backup/configuracoes', (req, res) => {
   res.json({ sucesso: true, configuracao: config });
 });
 app.post('/api/backup/criar', async (req, res) => {
+  if (!backupPermitido(req)) return res.status(403).json({ sucesso: false, erro: ERRO_BACKUP_EMPRESA });
   const resultado = await criarBackup();
   res.status(resultado.sucesso ? 201 : 503).json(resultado);
 });
@@ -6401,24 +6549,45 @@ app.post('/api/logout', (req, res) => {
   res.json({ sucesso: true, revogado });
 });
 
+// Configuração do PDV por empresa: guardada em configuracoes_sistema
+// (chave pdv_configuracao, valor JSON) e persistida no Supabase — antes era
+// um objeto global em memória que vazava entre empresas e sumia no restart.
+// Sem configuração salva, devolve o padrão de sempre. O objeto legado
+// DB.pdv_configuracao (arquivo local antigo) continua valendo para a
+// empresa 1 até a primeira gravação nova.
+const PDV_CONFIG_PADRAO = {
+  fundo_inicial: 100, formas_pagamento: ['DINHEIRO','PIX','CARTAO','BOLETO','IFOOD'],
+  forma_padrao: 'DINHEIRO', habilitar_balanca: true, rodape_cupom: 'Obrigado, volte sempre!'
+};
+function pdvConfiguracaoDe(req) {
+  try {
+    const salva = JSON.parse(configSistema('pdv_configuracao', empresaIdDe(req)) || 'null');
+    if (salva && typeof salva === 'object') return { ...PDV_CONFIG_PADRAO, ...salva };
+  } catch {}
+  if (empresaIdDe(req) === EMPRESA_PADRAO && DB.pdv_configuracao) return DB.pdv_configuracao;
+  return { ...PDV_CONFIG_PADRAO };
+}
 app.get('/api/pdv/configuracoes', (req, res) => {
-  res.json({ configuracao: DB.pdv_configuracao || {
-    fundo_inicial: 100, formas_pagamento: ['DINHEIRO','PIX','CARTAO','BOLETO','IFOOD'],
-    forma_padrao: 'DINHEIRO', habilitar_balanca: true, rodape_cupom: 'Obrigado, volte sempre!'
-  }});
+  res.json({ configuracao: pdvConfiguracaoDe(req) });
 });
 
-app.post('/api/pdv/configuracoes', (req, res) => {
+app.post('/api/pdv/configuracoes', async (req, res) => {
   const c = req.body || {};
-  DB.pdv_configuracao = {
+  const configuracao = {
     fundo_inicial: Number(c.fundo_inicial || 100),
     formas_pagamento: Array.isArray(c.formas_pagamento) ? c.formas_pagamento : ['DINHEIRO','PIX','CARTAO','BOLETO','IFOOD'],
     forma_padrao: String(c.forma_padrao || 'DINHEIRO'),
     habilitar_balanca: Boolean(c.habilitar_balanca),
     rodape_cupom: String(c.rodape_cupom || 'Obrigado, volte sempre!')
   };
-  if (!USAR_SUPABASE) saveDB();
-  res.json({ sucesso: true, configuracao: DB.pdv_configuracao });
+  if (USAR_SUPABASE) {
+    const { error } = await upsertConfigSistema('pdv_configuracao', JSON.stringify(configuracao), empresaIdDe(req));
+    if (error) return res.status(500).json({ sucesso: false, erro: 'Falha ao salvar configuração do PDV: ' + error.message + ' Execute sql/15-folha-pagamento.sql e sql/23-multinegocio-chaves.sql no Supabase.' });
+  }
+  salvarConfigSistema('pdv_configuracao', JSON.stringify(configuracao), empresaIdDe(req));
+  if (empresaIdDe(req) === EMPRESA_PADRAO) DB.pdv_configuracao = configuracao;
+  saveDB();
+  res.json({ sucesso: true, configuracao });
 });
 
 app.get('/api/pdv/usuario/ponto', (req, res) => {
@@ -7204,7 +7373,7 @@ app.get('/api/viagens', async (req, res) => {
 
 app.post('/api/viagens', async (req, res) => {
   try {
-    const { data, error } = await supabase.from('viagens').insert({ ...req.body, empresa_id: empresaIdDe(req) }).select();
+    const { data, error } = await supabase.from('viagens').insert({ ...corpoSemChaves(req.body), empresa_id: empresaIdDe(req) }).select();
     if (error) throw error;
     res.json({ sucesso: true, dados: data[0] });
   } catch (erro) {
@@ -7238,7 +7407,7 @@ app.post('/api/suporte', async (req, res) => {
     const protocolo = `SUP-${Date.now().toString().slice(-8)}`;
     const { data, error } = await supabase
       .from('suporte_chamados')
-      .insert({ ...req.body, protocolo })
+      .insert({ ...corpoSemChaves(req.body), protocolo })
       .select();
     if (error) throw error;
     res.json({ sucesso: true, dados: data[0] });
