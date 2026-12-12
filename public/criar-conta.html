@@ -46,13 +46,19 @@ input:focus{border-color:#d4a72c}
       <input id="senha" type="password" placeholder="Crie uma senha" autocomplete="new-password">
       <button id="btnOlho" type="button" onclick="document.getElementById('senha').type=document.getElementById('senha').type==='password'?'text':'password'">👁️</button>
     </div>
+    <label for="plano">Plano depois dos 30 dias grátis (pode trocar depois)</label>
+    <select id="plano" style="width:100%;padding:12px;border:1px solid #d8d2c4;border-radius:10px;font-size:15px;background:#fff">
+      <option value="">Decidir depois — testar tudo no período grátis</option>
+      <option value="essencial">Essencial — R$ 79,90/mês (empresa única, loja online)</option>
+      <option value="completo">Completo — R$ 149,90/mês (filiais, segmentos avançados, grupo)</option>
+    </select>
     <label for="senha2">Confirmar senha</label>
     <input id="senha2" type="password" placeholder="Repita a senha" autocomplete="new-password">
     <button class="btn-entrar" id="btnCriar" type="submit">Criar conta grátis por 30 dias</button>
   </form>
   <div id="error"></div>
   <div id="ok"></div>
-  <div class="hint">Sua empresa nasce com unidade matriz, cargos padrão e você como administrador. Depois do período grátis, você escolhe o plano.</div>
+  <div class="hint">Sua empresa nasce com unidade matriz, cargos padrão e você como administrador. Depois do período grátis, o plano escolhido (Essencial R$ 79,90/mês ou Completo R$ 149,90/mês) é pago via Pix na tela Assinatura — sem cartão para testar.</div>
   <a class="link-voltar" href="/login.html">Já tenho conta — entrar</a>
   <a class="link-voltar" href="/erp.html">Conheça o <strong>LcA-ERP</strong> — sistema de gestão para comércio</a>
   <a class="link-voltar" href="https://sistemaedras.onrender.com/site" target="_blank" rel="noopener">Conheça também o <strong>EDRAS 360°</strong> — Grupo LcAdvisory</a>
@@ -70,7 +76,8 @@ document.getElementById('formCadastro').addEventListener('submit', async functio
     nome_adm: document.getElementById('nomeAdm').value.trim(),
     email: document.getElementById('email').value.trim(),
     matricula: document.getElementById('matricula').value.trim(),
-    senha: document.getElementById('senha').value
+    senha: document.getElementById('senha').value,
+    plano: document.getElementById('plano').value || undefined
   };
   var senha2 = document.getElementById('senha2').value;
   if (dados.nome_empresa.length < 2) { err.textContent = 'Informe o nome da empresa.'; return; }

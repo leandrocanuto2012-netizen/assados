@@ -683,6 +683,8 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
         <div class="menu-item" data-view="permissoes" onclick="showView('permissoes')"><i data-lucide="shield-check"></i> Permissões de Acesso</div>
         <div class="menu-item" data-view="configuracoes" onclick="showView('configuracoes')"><i data-lucide="settings"></i> Configurações</div>
         <div class="menu-item" data-view="grupo-empresas" onclick="showView('grupo-empresas')"><i data-lucide="landmark"></i> Grupo de empresas</div>
+        <div class="menu-item" data-view="assinatura" onclick="showView('assinatura')"><i data-lucide="receipt-text"></i> Assinatura</div>
+        <div class="menu-item hidden" data-view="plataforma-empresas" data-plataforma="1" onclick="showView('plataforma-empresas')"><i data-lucide="building"></i> Empresas e Assinaturas</div>
         <div class="menu-item" data-view="metas" onclick="showView('metas')"><i data-lucide="target"></i> Metas / Objetivos</div>
         <div class="menu-item" data-view="controle-matriz" onclick="showView('controle-matriz')"><i data-lucide="key-round"></i> Controle Matriz</div>
         <div class="menu-item" data-view="matriz" onclick="showView('matriz')"><i data-lucide="key-round"></i> Controle Matriz — Indicadores (neste aparelho)</div>
@@ -739,7 +741,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
     </div>
   </aside>
   <div id="sidebarBackdrop" class="sidebar-backdrop" onclick="toggleSidebar(false)"></div>
-  <main class="content" id="mainContent"><div id="content"></div>
+  <main class="content" id="mainContent"><div id="bannerAssinatura"></div><div id="content"></div>
 <section class="panel painel-modulo" id="painel-pdv">
   <div class="grid cards3" style="margin-bottom:14px">
     <div class="card"><h3>Caixa do dia</h3><p class="muted" id="caixaInfo">Caixa fechado. Abra com o fundo de troco para começar a vender.</p>
@@ -1620,6 +1622,7 @@ async function apiGET(path, options={}){
     const url = apiUrl(path)+sep+'_cb='+Date.now();
     const response=await fetch(url,{headers, cache:'no-store'});
     const data=await response.json().catch(()=>({}));
+    if(response.status===402&&data&&data.assinatura_bloqueada){ try{ toast(data.erro||'Assinatura bloqueada.','error'); carregarBannerAssinatura(); }catch(e){} }
     if(response.ok&&(!data||Object.keys(data).length===0))return{erro:'O servidor retornou uma consulta vazia.'};
     return response.ok?data:{...data,erro:data.erro||`Falha na consulta (HTTP ${response.status}).`};
   }catch(error){return{erro:'Servidor offline ou resposta inválida: '+error.message};}
@@ -1628,6 +1631,7 @@ function requerConfirmacaoDeSenha(path){
   const rota=String(path).split('?')[0];
   if(['/api/site/cliente/cadastro','/api/site/cliente/login','/api/site/pedido','/api/site/acesso'].includes(rota))return false;
   if(rota.startsWith('/api/grupo/'))return false; /* grupo/diretoria: a sessao ja autoriza; senha_diretoria e campo proprio */
+  if(rota.startsWith('/api/assinatura/')||rota.startsWith('/api/plataforma/'))return false; /* cobranca: ADM da empresa / allowlist da plataforma autorizam */
   return /\/(salvar|criar|editar|excluir|arquivar|registrar|configurar|config)$/.test(rota)||['/api/agenda','/api/post-its','/api/pdv/usuario/ponto','/api/perfis-permissao','/api/integracoes/personalizadas','/api/funcionarios/permissao','/api/caixa/movimento','/api/controle-sistema/mensagem','/api/backup/configuracoes','/api/bot/config','/api/bot/regras','/api/fidelidade/ajustar'].includes(rota);
 }
 function temDadosUtilizaveis(payload){
@@ -1713,6 +1717,7 @@ async function apiPOST(path, data){
     const response=await fetch(url,{method:'POST',headers,body:JSON.stringify(payload), cache:'no-store', ...(_ctrl?{signal:_ctrl.signal}:{})});
     if(_to) clearTimeout(_to);
     const result=await response.json().catch(()=>({}));
+    if(response.status===402&&result&&result.assinatura_bloqueada){ try{ toast(result.erro||'Assinatura bloqueada.','error'); carregarBannerAssinatura(); }catch(e){} }
     if(!response.ok)return{...result,erro:result.erro||`Falha ao salvar (HTTP ${response.status}).`};
     if(!result||typeof result!=='object'||Object.keys(result).length===0)return{erro:'O servidor retornou uma resposta vazia ou inválida.'};
     _concluirIdempotencia(_idem,true);
@@ -1952,6 +1957,8 @@ function toggleSidebar(forceOpen){
   sidebar.classList.toggle('hidden', forceOpen === undefined ? !sidebar.classList.contains('hidden') : !forceOpen);
 }
 function showView(view){
+  /* Plataforma (Empresas e Assinaturas): só allowlist do servidor. */
+  if(view==='plataforma-empresas' && !(currentUser && currentUser.plataforma_admin)){ toast('Área da plataforma: somente o administrador da plataforma acessa.'); view='dashboard'; }
   /* Diretoria de grupo: visão consolidada + meeting do grupo. */
   if(typeof ehDiretoriaGrupoFront==='function' && ehDiretoriaGrupoFront() && view!=='meeting') view='grupo-empresas';
   /* v12: usuário PDV (operador/caixa/vendedor/atendente) só abre as telas
@@ -1996,7 +2003,7 @@ function showView(view){
     tesouraria: renderTesouraria, 'tesouraria-bancos': renderTesourariaBancos, 'caixas-adm': renderCaixasAdm, 'configuracoes': renderConfiguracoes, 'acesso-remoto': renderAcessoRemoto, 'notas-fiscais': renderNotasFiscais, autorizacoes: renderAutorizacoes,
     ponto: renderPonto, ferias: renderFerias, holerites: renderHolerites, rescisao: renderRescisao,
     'documentos-rh': renderDocumentosRH, logistica: renderLogistica, frota: renderFrotaVeiculos, checklists: renderChecklists, chamados: renderChamados, 'protocolo-entregas': renderProtocoloEntregas,
-    'grupo-empresas': renderGrupoEmpresas,
+    'grupo-empresas': renderGrupoEmpresas, 'assinatura': renderAssinatura, 'plataforma-empresas': renderPlataformaEmpresas,
     'bot-config': renderBotConfig, gerente: renderGerente, 'ia-vendas': renderIAVendas,
     crm: renderCRM, boletos: renderBoletos, ifood: renderIfood, integracoes: renderIntegracoes, metas: renderMetas, 'meta-ia': renderMetaIA,'funcionarios_completo': renderFuncionariosCompleto,
   'folha_pagamento': renderFolhaPagamento, 'treinamentos_viagens': renderTreinamentosViagens, 'crm_leads': renderCrmLeads, 'suporte_tecnico': renderSuporteTecnico, 'lgpd_aceite': renderLgpdAceite, seguranca: renderSeguranca, transporte: renderTransporte, 'bot-celular': renderBotCelular, 'site-eventos': renderSiteEventos, 'auditoria-exclusoes': renderAuditoriaExclusoes
@@ -2016,7 +2023,7 @@ function navegar(view){ showView(view); }
 /* v12: espelho de MODULOS_SO_ADM (permissoes.js) — módulos só do ADM.
    Quem não é administrador total nunca os recebe, nem por perfil
    personalizado nem pela matriz do papel/nível. */
-const MODULOS_SO_ADM_FRONT=['gerente','controle-matriz','matriz','gestao-sap','gestao-juridico','gestao-edras','planejamento','folha_pagamento','bot-config','bot-celular','ia-vendas','meta-ia','site-stats','site-eventos','site-clientes','site-pedidos','auditoria','auditoria-exclusoes','suporte_tecnico','backup','admin','descontos-parceiros','caixas-adm','configuracoes','acesso-remoto','permissoes'];
+const MODULOS_SO_ADM_FRONT=['gerente','controle-matriz','matriz','gestao-sap','gestao-juridico','gestao-edras','planejamento','folha_pagamento','bot-config','bot-celular','ia-vendas','meta-ia','site-stats','site-eventos','site-clientes','site-pedidos','auditoria','auditoria-exclusoes','suporte_tecnico','backup','admin','descontos-parceiros','caixas-adm','configuracoes','acesso-remoto','permissoes','assinatura','plataforma-empresas'];
 function perfilPersonalizadoDoUsuario(){
   if(!currentUser) return null; /* v6: sem sessão (uso local do arquivo) não há restrição — o dono usa tudo */
   const role=String(currentUser?.role||'').trim(),r=role.toLowerCase();
@@ -5832,6 +5839,240 @@ const PAPEIS_DIRETORIA_FRONT = [
   ['CFO','CFO'],
   ['CONSELHEIRO','Conselheiro']
 ];
+/* ===== COBRANÇA RECORRENTE — ASSINATURA (item 6) =====
+   Planos: Essencial R$ 79,90/mês (empresa única) e Completo
+   R$ 149,90/mês (filiais, segmentos avançados, grupo/diretoria).
+   Pix manual: a empresa paga na chave da plataforma, registra o
+   comprovante e a plataforma confirma (tela Empresas e
+   Assinaturas, só allowlist do servidor). Banner mostra situação e
+   vencimento; empresa 1 isenta nunca vê banner. */
+function dataBRDash(iso){ return iso ? String(iso).slice(0,10).split('-').reverse().join('/') : '—'; }
+function moedaDash(v){ return 'R$ ' + Number(v||0).toFixed(2).replace('.', ','); }
+function atualizarMenuPlataformaAssinatura(){
+  document.querySelectorAll('[data-plataforma]').forEach(function(el){
+    el.classList.toggle('hidden', !(currentUser && currentUser.plataforma_admin));
+  });
+}
+async function carregarBannerAssinatura(){
+  const box = document.getElementById('bannerAssinatura');
+  if(!box || !currentUser || (typeof ehDiretoriaGrupoFront==='function' && ehDiretoriaGrupoFront())) return;
+  const r = await apiGET('/api/assinatura/resumo');
+  if(!r || r.erro || !r.assinatura){ box.innerHTML=''; return; }
+  mostrarBannerAssinatura(r.assinatura);
+}
+function mostrarBannerAssinatura(a){
+  const box = document.getElementById('bannerAssinatura');
+  if(!box || !a) return;
+  const ehAdm = !!a.eh_admin;
+  let mostrar = false, cor = '#eff6ff', borda = '#bfdbfe', texto = '#1e3a8a';
+  if(a.situacao==='trial'){ mostrar = true; }
+  else if(a.situacao==='vencida'){ mostrar = true; cor='#fffbeb'; borda='#fde68a'; texto='#92400e'; }
+  else if(a.situacao==='bloqueada'){ mostrar = true; cor='#fef2f2'; borda='#fecaca'; texto='#991b1b'; }
+  else if(a.situacao==='sem_plano' && ehAdm){ mostrar = true; }
+  else if(a.situacao==='ativa' && a.dias_restantes!==null && a.dias_restantes<=7){ mostrar = true; cor='#fffbeb'; borda='#fde68a'; texto='#92400e'; }
+  if(!mostrar){ box.innerHTML=''; return; }
+  box.innerHTML = '<div style="background:'+cor+';border:1px solid '+borda+';color:'+texto+';border-radius:12px;padding:12px 16px;margin:0 0 14px;display:flex;gap:12px;flex-wrap:wrap;align-items:center;justify-content:space-between">'
+    + '<span style="font-size:14px"><b>Assinatura:</b> ' + escaparHtmlIntegracao(a.mensagem||'') + '</span>'
+    + (ehAdm
+      ? '<button class="btn btn-primary btn-sm" onclick="showView(\'assinatura\')">Abrir Assinatura</button>'
+      : '<span style="font-size:13px">Fale com o administrador da empresa.</span>')
+    + '</div>';
+}
+async function renderAssinatura(){
+  const c = document.getElementById('content');
+  c.innerHTML = '<h1 class="page-title">Assinatura</h1><p class="page-sub">Plano, vencimento e pagamento via Pix da sua empresa no LcA-ERP.</p>'
+    + '<div class="card" id="assinaturaBox"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>';
+  lucide.createIcons();
+  const r = await apiGET('/api/assinatura');
+  const box = document.getElementById('assinaturaBox');
+  if(!box) return;
+  if(r.erro || !r.sucesso){
+    box.innerHTML = '<p style="color:var(--danger)">' + escaparHtmlIntegracao(r.erro || 'Não foi possível carregar a assinatura.') + '</p>';
+    return;
+  }
+  const a = r.assinatura || {};
+  const pix = r.pix || {};
+  const planosHtml = (r.planos||[]).map(function(p){
+    const atual = a.plano === p.id;
+    return '<div class="card" style="margin:0;' + (atual ? 'border:2px solid var(--accent,#2563eb)' : '') + '">'
+      + '<div class="card-title">' + escaparHtmlIntegracao(p.nome) + (atual ? ' <span class="badge ok">plano atual</span>' : '') + '</div>'
+      + '<p style="font-size:26px;font-weight:800;margin:8px 0 2px">' + escaparHtmlIntegracao(p.preco_formatado) + '<span style="font-size:13px;font-weight:600;color:var(--muted)">/mês por empresa</span></p>'
+      + '<p class="card-sub">' + escaparHtmlIntegracao(p.resumo) + '</p>'
+      + '<ul style="margin:10px 0 0 18px;font-size:13px;line-height:1.7">' + (p.inclui||[]).map(function(i){ return '<li>' + escaparHtmlIntegracao(i) + '</li>'; }).join('') + '</ul>'
+      + (atual || a.situacao==='isenta' ? '' : '<div class="form-actions"><button class="btn btn-primary" onclick="trocarPlanoAssinatura(\'' + p.id + '\')">Trocar para o ' + escaparHtmlIntegracao(p.nome) + '</button></div>')
+      + '</div>';
+  }).join('');
+  const pagamentosHtml = (r.pagamentos||[]).length
+    ? '<div class="tablewrap"><table class="data-table"><thead><tr><th>Data</th><th>Plano</th><th>Valor</th><th>Referência</th><th>Status</th><th>Detalhe</th></tr></thead><tbody>'
+      + r.pagamentos.map(function(p){
+          const rotulo = {aguardando_confirmacao:'Aguardando confirmação', confirmado:'Confirmado', recusado:'Recusado'}[p.status] || p.status;
+          const detalhe = p.status==='confirmado' ? 'Vencimento até ' + dataBRDash(p.vencimento_depois)
+            : p.status==='recusado' ? escaparHtmlIntegracao(p.motivo_recusa||'') : 'A plataforma confirma manualmente.';
+          return '<tr><td>' + dataBRDash(p.data_pagamento) + '</td><td>' + escaparHtmlIntegracao(p.plano||'—') + '</td><td>' + moedaDash(p.valor) + '</td><td>' + escaparHtmlIntegracao(p.referencia||'') + '</td><td>' + escaparHtmlIntegracao(rotulo) + '</td><td>' + detalhe + '</td></tr>';
+        }).join('')
+      + '</tbody></table></div>'
+    : '<p class="card-sub">Nenhum pagamento registrado ainda.</p>';
+  const valorSugerido = a.preco ? String(a.preco).replace('.', ',') : '';
+  box.innerHTML =
+    '<div class="card-title"><i data-lucide="receipt-text"></i> ' + escaparHtmlIntegracao(a.empresa_nome||'Sua empresa') + ' — ' + escaparHtmlIntegracao(a.situacao_rotulo||'') + '</div>'
+    + '<p style="margin:10px 0">' + escaparHtmlIntegracao(a.mensagem||'') + '</p>'
+    + '<p class="card-sub">Plano atual: <b>' + escaparHtmlIntegracao(a.plano_rotulo || 'não escolhido') + '</b>'
+    + (a.preco_formatado ? ' (' + escaparHtmlIntegracao(a.preco_formatado) + '/mês)' : '')
+    + ' · Trial até: <b>' + dataBRDash(a.trial_ate) + '</b> · Vencimento: <b>' + dataBRDash(a.vencimento) + '</b>'
+    + ' · Modo de cobrança do servidor: <b>' + escaparHtmlIntegracao(a.modo||'aviso') + '</b>'
+    + (a.modo==='aviso' ? ' (nada bloqueia neste modo)' : '') + '</p>'
+    + '<div class="grid-2" style="margin-top:16px">' + planosHtml + '</div>'
+    + (a.situacao==='isenta'
+      ? '<p style="margin-top:16px">Empresa isenta de cobrança da plataforma — nenhum pagamento é necessário.</p>'
+      : '<div style="border-top:1px solid var(--border);margin-top:18px;padding-top:16px">'
+        + '<div class="card-title" style="font-size:15px"><i data-lucide="qr-code"></i> Pagar via Pix (manual)</div>'
+        + (pix.configurada
+          ? '<p class="card-sub" style="margin:8px 0">Pague <b>' + escaparHtmlIntegracao(a.preco_formatado || 'o valor do plano') + '</b> na chave Pix da plataforma e registre o comprovante abaixo. A confirmação é manual e estende o vencimento por um mês.</p>'
+            + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input id="pixChaveAssinatura" readonly value="' + escaparHtmlIntegracao(pix.chave||'') + '" style="flex:1;min-width:220px;padding:10px;border:1px solid var(--border);border-radius:10px;font-weight:700">'
+            + '<button class="btn btn-secondary" onclick="copiarChavePixAssinatura()">Copiar chave</button></div>'
+            + (pix.nome ? '<p class="card-sub" style="margin-top:6px">Recebedor: ' + escaparHtmlIntegracao(pix.nome) + '</p>' : '')
+            + '<p class="card-sub" style="margin-top:6px">' + escaparHtmlIntegracao(pix.instrucoes||'') + '</p>'
+          : '<p style="color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:12px;margin:8px 0">A chave Pix da plataforma ainda não foi configurada no servidor (ASSINATURA_PIX_CHAVE). Fale com a LcAdvisory para pagar; o registro do comprovante abaixo continua disponível.</p>')
+        + '<div class="form-grid" style="margin-top:12px">'
+        + '<div class="form-group"><label>Valor pago (R$) *</label><input id="pixValorAssinatura" value="' + escaparHtmlIntegracao(valorSugerido) + '" placeholder="Ex.: 79,90"></div>'
+        + '<div class="form-group"><label>Data do pagamento *</label><input id="pixDataAssinatura" type="date"></div>'
+        + '<div class="form-group" style="grid-column:1/-1"><label>Referência do comprovante *</label><input id="pixReferenciaAssinatura" placeholder="Código da transação Pix ou identificador do comprovante" maxlength="160"></div>'
+        + '</div><div class="form-actions"><button class="btn btn-primary" onclick="registrarPixAssinatura()">Registrar comprovante Pix</button></div></div>')
+    + '<div style="border-top:1px solid var(--border);margin-top:18px;padding-top:16px">'
+    + '<div class="card-title" style="font-size:15px"><i data-lucide="history"></i> Histórico de pagamentos</div>'
+    + '<div style="margin-top:10px">' + pagamentosHtml + '</div></div>';
+  const campoData = document.getElementById('pixDataAssinatura');
+  if(campoData) campoData.value = new Date().toISOString().slice(0,10);
+  lucide.createIcons();
+}
+async function trocarPlanoAssinatura(plano){
+  if(!confirm('Trocar para o plano ' + plano + '? O valor novo vale do próximo pagamento (sem cobrança proporcional). Filial/grupo/segmento que já existe não é apagado.')) return;
+  const r = await apiPOST('/api/assinatura/plano', { plano: plano });
+  if(r.sucesso){
+    toast(r.mensagem || 'Plano alterado.');
+    (r.avisos||[]).forEach(function(av){ toast(av, 'error'); });
+    carregarBannerAssinatura();
+    renderAssinatura();
+  } else toast(r.erro || 'Não foi possível trocar o plano.', 'error');
+}
+function copiarChavePixAssinatura(){
+  const campo = document.getElementById('pixChaveAssinatura');
+  if(!campo) return;
+  campo.select();
+  if(navigator.clipboard) navigator.clipboard.writeText(campo.value).then(function(){ toast('Chave Pix copiada.'); });
+  else { document.execCommand('copy'); toast('Chave Pix copiada.'); }
+}
+async function registrarPixAssinatura(){
+  const valor = document.getElementById('pixValorAssinatura')?.value.trim();
+  const data = document.getElementById('pixDataAssinatura')?.value;
+  const referencia = document.getElementById('pixReferenciaAssinatura')?.value.trim();
+  if(!valor || !referencia){ toast('Informe o valor pago e a referência do comprovante.', 'error'); return; }
+  const r = await apiPOST('/api/assinatura/pagamento-pix', { valor: valor, data_pagamento: data, referencia: referencia });
+  if(r.sucesso){ toast(r.mensagem || 'Comprovante registrado.'); carregarBannerAssinatura(); renderAssinatura(); }
+  else toast(r.erro || 'Não foi possível registrar o comprovante.', 'error');
+}
+async function renderPlataformaEmpresas(){
+  const c = document.getElementById('content');
+  c.innerHTML = '<h1 class="page-title">Empresas e Assinaturas</h1><p class="page-sub">Plataforma LcAdvisory: confirmar Pix, estender trial, trocar plano e isentar empresas. Toda ação fica registrada na auditoria da empresa.</p>'
+    + '<div id="plataformaBox"><div class="card"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div></div>';
+  lucide.createIcons();
+  const r = await apiGET('/api/plataforma/empresas');
+  const box = document.getElementById('plataformaBox');
+  if(!box) return;
+  if(r.erro || !r.sucesso){
+    box.innerHTML = '<div class="card"><p style="color:var(--danger)">' + escaparHtmlIntegracao(r.erro || 'Não foi possível carregar as empresas.') + '</p></div>';
+    return;
+  }
+  const cabecalho = '<div class="card"><p>Modo de cobrança: <b>' + escaparHtmlIntegracao(r.modo) + '</b>'
+    + (r.modo==='aviso' ? ' (nada bloqueia — ligue suave/total em ASSINATURA_MODO no servidor quando quiser)' : '')
+    + ' · Pix da plataforma: <b>' + (r.pix_configurada ? 'configurada' : 'NÃO configurada (ASSINATURA_PIX_CHAVE)') + '</b>'
+    + ' · sql/33: <b>' + (r.sql33_ok ? 'aplicada' : 'pendente (estado em configuracoes_sistema)') + '</b></p></div>';
+  box.innerHTML = cabecalho + (r.empresas||[]).map(function(e){
+    const pendentes = (e.pagamentos||[]).filter(function(p){ return p.status==='aguardando_confirmacao'; });
+    const pendentesHtml = pendentes.length
+      ? pendentes.map(function(p){
+          return '<div style="background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:12px;margin:10px 0">'
+            + '<b>Comprovante Pix aguardando:</b> ' + moedaDash(p.valor) + ' · ' + escaparHtmlIntegracao(p.plano||'') + ' · pago em ' + dataBRDash(p.data_pagamento)
+            + ' · referência <b>' + escaparHtmlIntegracao(p.referencia||'') + '</b> · registrado por ' + escaparHtmlIntegracao(p.registrado_por||'')
+            + '<div class="form-actions" style="margin-top:10px">'
+            + '<button class="btn btn-primary btn-sm" onclick="confirmarPagamentoPlataforma(' + e.empresa_id + ',\'' + p.id + '\')">Confirmar e estender 1 mês</button>'
+            + '<button class="btn btn-danger btn-sm" onclick="recusarPagamentoPlataforma(' + e.empresa_id + ',\'' + p.id + '\')">Recusar</button></div></div>';
+        }).join('')
+      : '';
+    const historico = (e.pagamentos||[]).slice(0,5).map(function(p){
+      return '<li>' + dataBRDash(p.data_pagamento) + ' — ' + moedaDash(p.valor) + ' (' + escaparHtmlIntegracao(p.plano||'') + ') · ' + escaparHtmlIntegracao(p.status) + (p.vencimento_depois ? ' · vencimento ' + dataBRDash(p.vencimento_depois) : '') + '</li>';
+    }).join('');
+    return '<div class="card" style="margin-top:14px">'
+      + '<div class="card-title"><i data-lucide="building-2"></i> #' + e.empresa_id + ' ' + escaparHtmlIntegracao(e.empresa_nome||'') + ' — ' + escaparHtmlIntegracao(e.situacao_rotulo||'') + '</div>'
+      + '<p style="margin:8px 0">' + escaparHtmlIntegracao(e.mensagem||'') + '</p>'
+      + '<p class="card-sub">Plano: <b>' + escaparHtmlIntegracao(e.plano_rotulo||'não escolhido') + '</b> · Trial até ' + dataBRDash(e.trial_ate)
+      + ' · Vencimento ' + dataBRDash(e.vencimento) + ' · Unidades: ' + (e.uso ? e.uso.unidades : '—') + ' · Grupo: ' + (e.uso && e.uso.grupo ? 'sim' : 'não') + '</p>'
+      + pendentesHtml
+      + '<div class="form-grid" style="margin-top:12px">'
+      + '<div class="form-group"><label>Trocar plano</label><select id="platPlano' + e.empresa_id + '"><option value="essencial"' + (e.plano==='essencial'?' selected':'') + '>Essencial — R$ 79,90/mês</option><option value="completo"' + (e.plano==='completo'?' selected':'') + '>Completo — R$ 149,90/mês</option></select></div>'
+      + '<div class="form-group"><label>Estender trial (dias)</label><input id="platTrialDias' + e.empresa_id + '" type="number" min="1" max="90" value="15"></div>'
+      + '<div class="form-group"><label>Ajustar vencimento</label><input id="platVencimento' + e.empresa_id + '" type="date" value="' + escaparHtmlIntegracao(e.vencimento||'') + '"></div>'
+      + '<div class="form-group" style="grid-column:1/-1"><label>Motivo (trial / isenção / vencimento — fica registrado)</label><input id="platMotivo' + e.empresa_id + '" placeholder="Ex.: implantação assistida"></div>'
+      + '</div>'
+      + '<div class="form-actions" style="flex-wrap:wrap">'
+      + '<button class="btn btn-secondary btn-sm" onclick="trocarPlanoPlataforma(' + e.empresa_id + ')">Aplicar plano</button>'
+      + '<button class="btn btn-secondary btn-sm" onclick="estenderTrialPlataforma(' + e.empresa_id + ')">Estender trial</button>'
+      + '<button class="btn btn-secondary btn-sm" onclick="ajustarVencimentoPlataforma(' + e.empresa_id + ')">Ajustar vencimento</button>'
+      + (e.isenta_manual
+        ? '<button class="btn btn-secondary btn-sm" onclick="isencaoPlataforma(' + e.empresa_id + ',false)">Remover isenção</button>'
+        : '<button class="btn btn-secondary btn-sm" onclick="isencaoPlataforma(' + e.empresa_id + ',true)">Isentar empresa</button>')
+      + '</div>'
+      + (historico ? '<p class="card-sub" style="margin-top:12px"><b>Últimos pagamentos:</b></p><ul style="margin:4px 0 0 18px;font-size:13px;line-height:1.7">' + historico + '</ul>' : '')
+      + '</div>';
+  }).join('');
+  lucide.createIcons();
+}
+async function confirmarPagamentoPlataforma(empresaId, pagamentoId){
+  if(!confirm('Confirmar este Pix e estender o vencimento por um mês?')) return;
+  const r = await apiPOST('/api/plataforma/empresas/' + empresaId + '/confirmar-pagamento', { pagamento_id: pagamentoId });
+  if(r.sucesso){ toast(r.mensagem || 'Pagamento confirmado.'); renderPlataformaEmpresas(); }
+  else toast(r.erro || 'Não foi possível confirmar.', 'error');
+}
+async function recusarPagamentoPlataforma(empresaId, pagamentoId){
+  const motivo = prompt('Motivo da recusa (a empresa vê este texto):');
+  if(!motivo || !motivo.trim()) return;
+  const r = await apiPOST('/api/plataforma/empresas/' + empresaId + '/recusar-pagamento', { pagamento_id: pagamentoId, motivo: motivo.trim() });
+  if(r.sucesso){ toast(r.mensagem || 'Comprovante recusado.'); renderPlataformaEmpresas(); }
+  else toast(r.erro || 'Não foi possível recusar.', 'error');
+}
+function motivoPlataforma(empresaId){
+  const campo = document.getElementById('platMotivo' + empresaId);
+  return campo ? campo.value.trim() : '';
+}
+async function trocarPlanoPlataforma(empresaId){
+  const plano = document.getElementById('platPlano' + empresaId)?.value;
+  const r = await apiPOST('/api/plataforma/empresas/' + empresaId + '/plano', { plano: plano });
+  if(r.sucesso){ toast(r.mensagem || 'Plano alterado.'); renderPlataformaEmpresas(); }
+  else toast(r.erro || 'Não foi possível trocar o plano.', 'error');
+}
+async function estenderTrialPlataforma(empresaId){
+  const dias = Number(document.getElementById('platTrialDias' + empresaId)?.value);
+  const motivo = motivoPlataforma(empresaId);
+  if(!motivo){ toast('Informe o motivo da extensão do trial.', 'error'); return; }
+  const r = await apiPOST('/api/plataforma/empresas/' + empresaId + '/estender-trial', { dias: dias, motivo: motivo });
+  if(r.sucesso){ toast(r.mensagem || 'Trial estendido.'); renderPlataformaEmpresas(); }
+  else toast(r.erro || 'Não foi possível estender o trial.', 'error');
+}
+async function ajustarVencimentoPlataforma(empresaId){
+  const vencimento = document.getElementById('platVencimento' + empresaId)?.value || '';
+  const motivo = motivoPlataforma(empresaId);
+  if(!motivo){ toast('Informe o motivo do ajuste de vencimento.', 'error'); return; }
+  const r = await apiPOST('/api/plataforma/empresas/' + empresaId + '/vencimento', { vencimento: vencimento, motivo: motivo });
+  if(r.sucesso){ toast(r.mensagem || 'Vencimento ajustado.'); renderPlataformaEmpresas(); }
+  else toast(r.erro || 'Não foi possível ajustar o vencimento.', 'error');
+}
+async function isencaoPlataforma(empresaId, isenta){
+  const motivo = motivoPlataforma(empresaId);
+  if(isenta && !motivo){ toast('Informe o motivo da isenção.', 'error'); return; }
+  const r = await apiPOST('/api/plataforma/empresas/' + empresaId + '/isencao', { isenta: isenta, motivo: motivo });
+  if(r.sucesso){ toast(r.mensagem || 'Isenção atualizada.'); renderPlataformaEmpresas(); }
+  else toast(r.erro || 'Não foi possível atualizar a isenção.', 'error');
+}
 async function renderGrupoEmpresas(){
   const c = document.getElementById('content');
   if(ehDiretoriaGrupoFront()) return renderGrupoDiretoria(c);
@@ -9524,6 +9765,8 @@ function usuarioParaPersistir(usuario){
     unidade_tipo: usuario.unidade_tipo || '',
     unidade_nome: usuario.unidade_nome || '',
     filiais_visiveis: usuario.filiais_visiveis ?? null,
+    empresa_id: usuario.empresa_id ?? null,
+    plataforma_admin: !!usuario.plataforma_admin,
     tipo_usuario: usuario.tipo_usuario || null,
     grupo_id: usuario.grupo_id ?? null,
     grupo_nome: usuario.grupo_nome || '',
@@ -9559,6 +9802,7 @@ async function iniciarSessao(){
   /* Identidade da empresa no servidor (segmento + logo publicada): vale
      para todos os usuários. Carrega antes de abrir a tela inicial. */
   try { await carregarIdentidadeEmpresa(); } catch(e){}
+  try { atualizarMenuPlataformaAssinatura(); carregarBannerAssinatura(); } catch(e){}
   try { carregarEstadoSistema(); } catch(e){ console.log('carregarEstadoSistema falhou mas vou continuar', e); }
   try {
     /* F5: volta para a tela onde o usuário estava (salva no servidor).

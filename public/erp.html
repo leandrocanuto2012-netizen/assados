@@ -69,6 +69,20 @@ h2{font-size:clamp(24px,4vw,34px);font-weight:800;text-align:center;margin-botto
 .passo h3{font-size:16px;font-weight:800;margin-bottom:6px}
 .passo p{font-size:14px;color:var(--muted)}
 
+/* ===== Planos ===== */
+.planos{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px;max-width:820px;margin:0 auto}
+.plano{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:28px;text-align:left}
+.plano.destaque{border:2px solid var(--gold);box-shadow:0 14px 34px rgba(2,6,23,.10)}
+.plano h3{font-size:20px;font-weight:800;margin-bottom:4px}
+.plano .preco{font-size:38px;font-weight:800;color:var(--navy-800);margin:10px 0 2px}
+.plano .preco small{font-size:14px;font-weight:600;color:var(--muted)}
+.plano p{font-size:14px;color:var(--muted);margin-bottom:14px}
+.plano ul{list-style:none;margin:0 0 22px}
+.plano li{font-size:14px;padding:6px 0 6px 24px;position:relative}
+.plano li::before{content:"✓";position:absolute;left:0;color:var(--gold-dark);font-weight:800}
+.plano .btn{display:block}
+.planos-nota{text-align:center;color:var(--muted);font-size:14px;max-width:680px;margin:26px auto 0}
+
 /* ===== Trial / contato ===== */
 .trial{background:radial-gradient(1000px 500px at 80% 0%, var(--navy-700) 0%, var(--navy-800) 50%, var(--navy-900) 100%);color:#fff;text-align:center}
 .trial h2{color:#fff}
@@ -259,6 +273,43 @@ footer .links{margin:14px 0;display:flex;flex-wrap:wrap;gap:8px 22px;justify-con
         <p>Venda, controle o estoque e feche o caixa. Depois do período grátis, você escolhe o plano.</p>
       </div>
     </div>
+  </div>
+</section>
+
+<section class="clara" id="planos">
+  <div class="wrap">
+    <h2>Planos simples, por empresa</h2>
+    <p class="sub-secao">30 dias grátis para testar com a sua operação de verdade, sem cartão. Depois, você escolhe o plano e paga via Pix na tela Assinatura do sistema.</p>
+    <div class="planos">
+      <div class="plano">
+        <h3>Essencial</h3>
+        <div class="preco">R$ 79,90<small>/mês por empresa</small></div>
+        <p>Para a empresa única: operação completa da matriz, com loja online.</p>
+        <ul>
+          <li>Empresa única (unidade matriz)</li>
+          <li>PDV e caixa, comandas e pedidos</li>
+          <li>Estoque, compras e financeiro/contas</li>
+          <li>Clientes, CRM e fidelidade</li>
+          <li>Equipe, cargos e ponto eletrônico</li>
+          <li>Loja online própria da empresa</li>
+          <li>Segmentos comuns (alimentação, papelaria, móveis e comércio em geral)</li>
+        </ul>
+        <a class="btn btn-navy" href="/criar-conta.html">Começar 30 dias grátis</a>
+      </div>
+      <div class="plano destaque">
+        <h3>Completo</h3>
+        <div class="preco">R$ 149,90<small>/mês por empresa</small></div>
+        <p>Para quem cresce: filiais, segmentos avançados e grupo de empresas.</p>
+        <ul>
+          <li>Tudo do plano Essencial</li>
+          <li>Filiais (matriz + filiais, permissões por unidade e consolidado)</li>
+          <li>Segmentos avançados: vestuário (grade), farmácia (lote/FEFO), eletrônicos e autopeças (garantia e aplicação veicular)</li>
+          <li>Grupo de empresas e diretoria (consolidado, regiões e prestação de contas)</li>
+        </ul>
+        <a class="btn btn-ouro" href="/criar-conta.html">Começar 30 dias grátis</a>
+      </div>
+    </div>
+    <p class="planos-nota">Pagamento via Pix com confirmação manual pela plataforma — você registra o comprovante na tela Assinatura e o vencimento estende por um mês. Dúvida sobre qual plano cabe na sua empresa? Chama no WhatsApp.</p>
   </div>
 </section>
 
