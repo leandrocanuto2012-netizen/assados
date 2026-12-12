@@ -4154,10 +4154,12 @@ app.get('/api/site/eventos/resumo', (req, res) => {
 function registrarMovimento(tipo, linha, qtd, origem) {
   if (!linha || !(qtd > 0)) return;
   DB.mov_estoque = DB.mov_estoque || [];
+  // Colunas do schema vivo (sql/01): motivo, sem origem/saldo_apos —
+  // campo fora do schema envenenava a fila de persistência (2026-12-12).
   DB.mov_estoque.push(carimbarEmpresa(linha, {
     id: nextId('mov_estoque'), tipo, produto_id: linha.produto_id, produto_nome: linha.produto_nome,
-    sku: linha.sku, qty: Number(qtd), unidade_id: linha.unidade_id, origem,
-    saldo_apos: Number(linha.qty || 0), created_at: agora()
+    sku: linha.sku, qty: Number(qtd), unidade_id: linha.unidade_id, motivo: origem,
+    created_at: agora()
   }));
 }
 
@@ -4983,7 +4985,11 @@ function executarPedidoFinanceiro(pedido, caixa, autenticador){
 function efetivarVendaPedido(pedido, caixa, meio, resp, u){
   const baixa = baixarEstoqueItens(pedido.itens, u, 'venda pedido ' + pedido.codigo);
   if (!baixa.ok) return { sucesso: false, erro: erroFaltaEstoque(baixa, u) };
-  const venda = { id: nextId('vendas'), unidade_id: u, cliente: pedido.cliente_nome || 'balcao', itens: pedido.itens, total: pedido.total, forma_pagamento: pedido.forma_pagamento, meio_pagamento: meio, responsavel: resp, data: agora(), status: 'CONCLUIDA', origem: pedido.origem || 'pdv', pedido_id: pedido.id, comanda_id: pedido.comanda_id || null, desconto: 0, taxa_entrega: 0 };
+  // Colunas do schema vivo (sql/01): cliente_nome/operador_matricula —
+  // cliente/meio_pagamento/responsavel/pedido_id/desconto/taxa_entrega
+  // não existem em vendas e envenenavam a fila (2026-12-12). O meio de
+  // pagamento fica no mov_caixa; o pedido, na observação.
+  const venda = { id: nextId('vendas'), unidade_id: u, cliente_nome: pedido.cliente_nome || 'balcao', itens: pedido.itens, total: pedido.total, forma_pagamento: pedido.forma_pagamento, operador_matricula: resp, data: agora(), status: 'CONCLUIDA', origem: pedido.origem || 'pdv', comanda_id: pedido.comanda_id || null, observacao: 'Pedido ' + pedido.codigo };
   DB.vendas.push(carimbarEmpresa(pedido, venda));
   if (pedido.comanda_id){ const c = daEmpresa(pedido, DB.comandas||[]).find(x => x && Number(x.id)===Number(pedido.comanda_id)); if (c) { c.status = 'FECHADA'; c.fechada_em = agora(); } }
   registrarMovCaixa({ unidade_id: u, caixa_id: caixa ? caixa.id : null, tipo: 'VENDA', valor: pedido.total, descricao: 'Venda ' + pedido.codigo + ' (' + (pedido.cliente_nome||'balcão') + ')', meio_pagamento: meio, conta_bancaria: !ehMeioDinheiro(meio), referencia: pedido.codigo, responsavel: resp, origem: pedido.origem || 'pdv' });
@@ -5528,7 +5534,7 @@ function sincronizarEstoqueLote(produto, unidadeId, delta) {
     DB.estoque.push(carimbarEmpresa(produto, est));
   }
   est.qty = Math.max(0, Number(est.qty || 0) + Number(delta));
-  est.ultimo_ajuste = agora();
+  est.atualizado_em = agora();
 }
 // Estoque geral coerente com a grade: a soma das linhas de estoque do
 // produto (todas as unidades da empresa) acompanha o total da grade.
@@ -5548,7 +5554,7 @@ function sincronizarEstoqueGrade(produto, unidadeId, totalGrade) {
     DB.estoque.push(carimbarEmpresa(produto, est));
   }
   est.qty = alvo;
-  est.ultimo_ajuste = agora();
+  est.atualizado_em = agora();
 }
 function chaveGrade(produtoId) { return 'grade_produto_' + produtoId; }
 function chaveLotes(produtoId) { return 'lotes_produto_' + produtoId; }
@@ -8743,7 +8749,7 @@ app.post('/api/estoque/ajuste', (req, res) => {
   DB.estoque_ajustes = DB.estoque_ajustes || [];
   DB.estoque_ajustes.push(carimbarEmpresa(req, { produto_id: e.produto_id, tipo: tipoAjuste, qty: qtdAjuste.valor, id: nextId('ajustes'), unidade_id: unidadeId, criado_em: agora() }));
   e.qty = novaQtd;
-  e.ultimo_ajuste = agora();
+  e.atualizado_em = agora();
   saveDB();
   res.json({ sucesso: true, mensagem: 'Ajuste de estoque realizado!', qty: e.qty });
 });

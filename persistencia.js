@@ -69,6 +69,21 @@ function erroSemColunaEmpresa(error) {
   const msg = String((error && error.message) || error || '');
   return /empresa_id/.test(msg) && /(column|schema cache|PGRST204|42703)/i.test(msg);
 }
+// Coluna que o código grava mas o schema vivo não tem (ex.: vendas.cliente
+// — a coluna é cliente_nome; estoque.ultimo_ajuste; mov_estoque.saldo_apos,
+// reproduzido ao vivo em 2026-12-12: uma venda do PDV envenenava a fila
+// para sempre, porque todo retry mandava a coluna inexistente de novo).
+// A coluna é removida do payload, o resto do registro persiste e o log
+// avisa alto qual campo ficou de fora (correção é alinhar o código ou
+// rodar a migração que cria a coluna).
+function colunaDesconhecida(error) {
+  const msg = String((error && error.message) || error || '');
+  let m = msg.match(/Could not find the '([^']+)' column of/i);
+  if (m) return m[1];
+  m = msg.match(/column "?([a-zA-Z0-9_]+)"? of relation/i);
+  if (m && /does not exist|42703/i.test(msg + ' ' + ((error && error.code) || ''))) return m[1];
+  return null;
+}
 
 function criarPersistencia(opcoes) {
   const o = opcoes || {};
@@ -96,6 +111,7 @@ function criarPersistencia(opcoes) {
   let ultimaFalha = null;
   let ultimoSucessoEm = null;
   const avisosLegado = new Set(); // tabelas aguardando migração de chave composta
+  const colunasInexistentes = new Map(); // tabela -> Set(colunas fora do schema vivo)
 
   function camposChave(tabela) {
     return String(chaveConflito[tabela] || 'id').split(',').map(s => s.trim()).filter(Boolean);
@@ -139,7 +155,28 @@ function criarPersistencia(opcoes) {
       return { data, error, enviados: Array.isArray(payload) ? payload : [payload], legado: false };
     };
     let payload = dedupePorChave(dados, conflito, false);
+    // Colunas já descobertas fora do schema saem antes de mandar.
+    const conhecidas = colunasInexistentes.get(tabela);
+    if (conhecidas && conhecidas.size) {
+      const lista = Array.isArray(payload) ? payload : [payload];
+      payload = lista.map(r => { const c = { ...r }; conhecidas.forEach(col => delete c[col]); return c; });
+      if (!Array.isArray(dados)) payload = payload[0];
+    }
     let resultado = await executar(payload, conflito);
+    // Coluna desconhecida nova: remove do payload e retenta (até 12),
+    // em vez de envenenar a fila. Nunca remove campo da chave de conflito.
+    for (let tentativa = 0; resultado.error && tentativa < 12; tentativa++) {
+      const coluna = colunaDesconhecida(resultado.error);
+      if (!coluna) break;
+      const camposConflito = String(conflito || 'id').split(',').map(s => s.trim());
+      if (camposConflito.includes(coluna)) break;
+      if (!colunasInexistentes.has(tabela)) colunasInexistentes.set(tabela, new Set());
+      colunasInexistentes.get(tabela).add(coluna);
+      log.error(`[persistência] ${tabela}: coluna '${coluna}' não existe no schema vivo — gravando sem ela (o valor desse campo NÃO persiste). Alinhe o código ou rode a migração que cria a coluna.`);
+      const lista = Array.isArray(payload) ? payload : [payload];
+      payload = lista.map(r => { const c = { ...r }; delete c[coluna]; return c; });
+      resultado = await executar(Array.isArray(dados) ? payload : payload[0], conflito);
+    }
     if (resultado.error && conflitoLegado && conflitoLegado !== conflito && erroSemChaveComposta(resultado.error)) {
       log.warn(`[persistência] ${tabela}: constraint composta (${conflito}) ainda não existe — rode sql/23-multinegocio-chaves.sql no Supabase. Gravando com a chave legada (${conflitoLegado}) nesta janela.`);
       payload = dedupePorChave(dados, conflitoLegado, true);

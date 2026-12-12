@@ -190,3 +190,45 @@ test('tabela bloqueada (erro na carga) não é gravada por cima', async () => {
   assert.equal(banco.produtos.size, 1, 'dado real preservado');
   assert.equal(controle.deletes.length, 0);
 });
+
+test('coluna fora do schema não envenena a fila: remove e persiste o resto', async () => {
+  // Reproduz 2026-12-12: venda do PDV gravava vendas.cliente (a coluna
+  // é cliente_nome) e a fila retentava para sempre com a mesma coluna.
+  const banco = {};
+  const DB = { vendas: [{ id: 10, cliente: 'Balcão', cliente_nome: 'Balcão', total: 100, campo_novo: 'x' }] };
+  const supabase = {
+    from(tabela) {
+      banco[tabela] = banco[tabela] || new Map();
+      return {
+        upsert(dados) {
+          const lista = Array.isArray(dados) ? dados : [dados];
+          const executar = () => {
+            for (const col of ['cliente', 'campo_novo']) {
+              if (lista.some(r => col in r)) {
+                return { data: null, error: { code: 'PGRST204', message: `Could not find the '${col}' column of 'vendas' in the schema cache` } };
+              }
+            }
+            lista.forEach(r => banco[tabela].set(String(r.id), { ...r }));
+            return { data: lista, error: null };
+          };
+          const p = Promise.resolve().then(executar);
+          p.select = () => p;
+          return p;
+        },
+        delete() { const q = { in: () => q, eq: () => q, then: (res) => res({ error: null }) }; return q; }
+      };
+    }
+  };
+  const persistencia = criarPersistencia({
+    supabase, tabelas: ['vendas'], obterLinhas: (t) => DB[t] || [],
+    log: { log() {}, warn() {}, error() {} }
+  });
+  persistencia.registrarFotoInicial();
+  DB.vendas[0].total = 120; // força reenvio do registro
+  const r = await persistencia.aguardarConfirmacao(persistencia.marcarSujo(), 2000);
+  assert.equal(r.ok, true, JSON.stringify(r.falhas));
+  const gravada = banco.vendas.get('10');
+  assert.equal(gravada.total, 120);
+  assert.equal(gravada.cliente_nome, 'Balcão');
+  assert.ok(!('cliente' in gravada) && !('campo_novo' in gravada), 'colunas fora do schema ficaram de fora');
+});
