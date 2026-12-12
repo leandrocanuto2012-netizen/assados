@@ -3665,7 +3665,7 @@ async function renderTransporte(){
     <div class="card" id="trLista"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
   lucide.createIcons();
   const [rp, ru, ro, rprod] = await Promise.all([apiGET('/api/produtos'), apiGET('/api/unidades'), apiGET('/api/transporte/ordens'), apiGET('/api/producao/ordens')]);
-  const produtos=(rp.produtos||[]).filter(p=>p.status!=='INATIVO');
+  const produtos=(rp.produtos||[]).filter(p=>p.status!=='INATIVO' && String(p.status||'').toUpperCase()!=='ARQUIVADO' && !p.arquivado);
   const unidades=(ru.unidades||[]).filter(u=>String(u.id)!=='1');
   if(matriz){
     document.getElementById('trForm').innerHTML = `
@@ -4056,7 +4056,7 @@ function renderTesourariaUnidade() {
       <div class="empty-state">
         <svg data-lucide="wallet"></svg>
         <h3 style="margin-bottom:8px">Nenhuma unidade selecionada</h3>
-        <p>Volte ao painel consolidado e escolha uma unidade para visualizar o caixa individual.</p>
+        <p>Veja os saldos por unidade na tela de Tesouraria.</p><button class="btn btn-primary" onclick="showView('tesouraria')">Abrir Tesouraria</button>
       </div>
     </div>
   `;
@@ -4954,7 +4954,7 @@ async function renderProducaoControle(){
   lucide.createIcons();
   const [r, rp] = await Promise.all([apiGET('/api/producao/ordens'), apiGET('/api/produtos')]);
   const box = document.getElementById('pcTable'); if(!box) return;
-  const produtos = ((rp && rp.produtos) || []).filter(p=>p.status!=='INATIVO');
+  const produtos = ((rp && rp.produtos) || []).filter(p=>p.status!=='INATIVO' && String(p.status||'').toUpperCase()!=='ARQUIVADO' && !p.arquivado);
   const form = document.getElementById('pcForm');
   if(form){
     form.innerHTML = produtos.length ? `<div class="form-grid">
@@ -7330,7 +7330,7 @@ async function renderCRM(){
     </div>
     <div class="card" style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn btn-primary" onclick="modalContatoCRM()"><i data-lucide="plus"></i> Novo Contato/Atendimento</button>
-      <button class="btn btn-secondary" onclick="toast('WhatsApp: (41) 99999-9999','info')"><i data-lucide="message-circle"></i> Abrir WhatsApp</button>
+      <button class="btn btn-secondary" onclick="showView('atendimento')"><i data-lucide="message-circle"></i> Abrir WhatsApp</button>
     </div>
     <div class="card" id="crmTable"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
   lucide.createIcons();
@@ -7382,7 +7382,7 @@ async function renderBoletos(){
     </div>
     <div class="card" style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn btn-primary" onclick="gerarBoleto()"><i data-lucide="plus"></i> Gerar Boleto Automático</button>
-      <button class="btn btn-secondary" onclick="toast('Conciliação bancária sincronizada!','info')"><i data-lucide="refresh-cw"></i> Sincronizar Banco</button>
+      <button class="btn btn-secondary" onclick="toast('Sincronização bancária automática não está configurada — nada foi sincronizado. Use a Conciliação Bancária para conferir os lançamentos.','info')"><i data-lucide="refresh-cw"></i> Sincronizar Banco</button>
     </div>
     <div class="card" id="bolTable"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
   lucide.createIcons();
@@ -7427,7 +7427,7 @@ async function renderIfood(){
         <div class="form-group"><label>Status</label><select id="ifAtivo"><option>Conectado</option><option>Desconectado</option></select></div>
       </div>
       <div class="form-actions"><button class="btn btn-primary" onclick="salvarIfood()"><i data-lucide="save"></i> Salvar e Conectar</button>
-      <button class="btn btn-secondary" onclick="toast('Pedidos do iFood sincronizados!','info')"><i data-lucide="refresh-cw"></i> Sincronizar Pedidos</button></div>
+      <button class="btn btn-secondary" onclick="renderIfood()"><i data-lucide="refresh-cw"></i> Sincronizar Pedidos</button></div>
     </div>
     <div class="card" style="margin-top:16px">
       <div class="card-title"><i data-lucide="bike"></i> Uber Eats / Uber Direct — campos prontos</div>
@@ -7526,8 +7526,8 @@ async function renderIntegracoes(){
         <div class="form-group" style="grid-column:1/-1"><label>Mensagem</label><textarea id="emailCorpo" rows="3" placeholder="Digite a mensagem..."></textarea></div>
       </div>
       <div class="form-actions"><button class="btn btn-primary" onclick="enviarEmail()"><i data-lucide="send"></i> Enviar E-mail</button>
-      <button class="btn btn-secondary" onclick="toast('NF enviada por e-mail!','info')"><i data-lucide="file-signature"></i> Enviar NF por E-mail</button>
-      <button class="btn btn-secondary" onclick="toast('Boleto enviado por e-mail!','info')"><i data-lucide="barcode"></i> Enviar Boleto por E-mail</button></div>
+      <button class="btn btn-secondary" onclick="toast('Envio de NF por e-mail não está configurado — nada foi enviado.','info')"><i data-lucide="file-signature"></i> Enviar NF por E-mail</button>
+      <button class="btn btn-secondary" onclick="toast('Envio de boleto por e-mail não está configurado — nada foi enviado.','info')"><i data-lucide="barcode"></i> Enviar Boleto por E-mail</button></div>
     </div>
     <div class="card" style="margin-top:16px">
       <div class="card-title"><i data-lucide="file-spreadsheet"></i> Exportar para Excel (.xlsx)</div>
@@ -7618,7 +7618,7 @@ async function renderMetas(){
     <div class="card" style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn btn-primary" onclick="modalMeta()"><i data-lucide="plus"></i> Nova Meta</button>
       <button class="btn btn-secondary" style="background:linear-gradient(135deg,#7c3aed,#4f46e5);color:#fff;border:none" onclick="sugerirMetasIA()"><span class="muse-mark">&#10022; &infin;</span> Sugerir Metas com IA</button>
-      <button class="btn btn-secondary" onclick="toast('Metas do mês copiadas!','info')"><i data-lucide="copy"></i> Copiar do Mês Anterior</button>
+      <button class="btn btn-secondary" onclick="toast('Cópia de metas do mês anterior ainda não existe — nenhuma meta foi copiada.','info')"><i data-lucide="copy"></i> Copiar do Mês Anterior</button>
     </div>
     <div class="card" id="metasProgresso" style="margin-top:16px"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando metas...</p></div></div>`;
   lucide.createIcons();
@@ -7809,7 +7809,7 @@ async function renderChamados(){
   lucide.createIcons();
   try {
     const r = await apiGET('/api/chamados/lista');
-    const ch = r.chamados || [];
+    const ch = r.chamados || []; window._chamadosCache = ch;
     document.getElementById('chAbertos').textContent = ch.filter(c=>c.status==='aberto').length;
     document.getElementById('chAndamento').textContent = ch.filter(c=>c.status==='em_andamento').length;
     document.getElementById('chFechados').textContent = ch.filter(c=>c.status==='fechado').length;
@@ -7877,7 +7877,19 @@ async function salvarDevolutiva(id){
   const r = await apiPOST('/api/chamados/devolutiva', {...userPayload(), chamado_id:id, mensagem:document.getElementById('dvMsg').value, enviada_para:document.getElementById('dvPara').value});
   if(r.sucesso){ toast('Devolutiva enviada!'); fecharModalSeguro(); renderChamados(); } else toast(r.erro||'Erro','error');
 }
-function verChamado(id){ toast('Chamado #'+id+' — ver detalhes no painel.','info'); }
+function verChamado(id){
+  const c = (window._chamadosCache || []).find(x => String(x.id) === String(id));
+  if (!c) { toast('Chamado não encontrado na lista carregada.','error'); return; }
+  const esc = escaparHtmlIntegracao;
+  document.getElementById('modalContainer').innerHTML = `<div class="modal-overlay" onclick="if(event.target===this)this.remove()"><div class="modal"><h3><i data-lucide="headset"></i> ${esc(c.protocolo || ('Chamado #' + c.id))}</h3>
+    <p style="font-size:14px"><b>${esc(c.titulo || 'Sem título')}</b> — ${esc(c.status || '')}</p>
+    <p style="font-size:13px;color:var(--muted)"><b>Quem abriu:</b> ${esc(c.aberto_por_nome || '—')} · ${esc(dataHoraBRDe(c.aberto_em))}</p>
+    <p style="font-size:13px"><b>Motivo:</b> ${esc(c.motivo || c.descricao || '—')}</p>
+    <p style="font-size:13px"><b>Tratativas:</b> ${(c.tratativas || []).length} · <b>Devolutivas:</b> ${(c.devolutivas || []).length}</p>
+    ${(c.tratativas || []).map(t => '<p style="font-size:13px;border-left:3px solid var(--border);padding-left:10px">' + esc(t.descricao || t.texto || '') + '</p>').join('')}
+    <div class="form-actions"><button class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Fechar</button></div></div></div>`;
+  lucide.createIcons();
+}
 // ===== CHAMADO SEM LOGIN (tela de acesso) =====
 function abrirChamadoSemLogin(){
   document.getElementById('modalContainer').innerHTML = `<div class="modal-overlay" onclick="if(event.target===this)this.remove()"><div class="modal"><h3><i data-lucide="headset"></i> Abrir Chamado sem Login</h3>
@@ -12756,9 +12768,11 @@ window.__assadosLocal = {
   baixarDoServidor: baixarDoServidor, enviarVendasServidor: enviarVendasServidor,
   usuarioLocal: usuarioLocal, ehGerencial: ehGerencial, ehAdmin: ehAdmin, registrarAuditoria: registrarAuditoria, pedirSenhaLocal: pedirSenhaLocal, comSenha: comSenha, executarAcaoAutorizada: executarAcaoAutorizada, solicitarAutorizacao: solicitarAutorizacao, aprovarAutorizacao: aprovarAutorizacao, recusarAutorizacao: recusarAutorizacao, renderAuditoriaLocal: renderAuditoriaLocal, renderMeeting: renderMeeting, criarMeeting: criarMeeting, enviarMensagemMeeting: enviarMensagemMeeting, enviarDM: enviarDM, presencaTela: presencaTela, registrarPresencaAtual: registrarPresencaAtual, aplicarRestricoesVisuais: aplicarRestricoesVisuais, renderDockLista: renderDockLista, estornarVenda: estornarVenda, pagarFolhaPorId: pagarFolhaPorId,
   validarCPF: validarCPF, cpfDuplicadoFuncionario: cpfDuplicadoFuncionario, validarDocumentoPessoa: validarDocumentoPessoa, validarGravacaoCadastro: validarGravacaoCadastro, validarDescGuarda: validarDescGuarda, gravarCadastroLocal: gravarCadastroLocal, gerarNFFiscal: gerarNFFiscal, arquivarLocal: arquivarLocal, listarFuncionariosLocal: listarFuncionariosLocal, listarClientesLocal: listarClientesLocal, listarFornecedoresLocal: listarFornecedoresLocal, listarProdutosLocal: listarProdutosLocal, persistirLocal: persistirLocal, carregarLocal: carregarLocal, criarPerfilAcesso: criarPerfilAcesso, perguntarPerfilAcesso: perguntarPerfilAcesso, listarUsuariosLocal: listarUsuariosLocal, alterarNivelUsuarioLocal: alterarNivelUsuarioLocal,
+  gerarEventosEsocial: gerarEventosEsocial, carregarEventosEsocial: carregarEventosEsocial,
   gerarPayloadCracha: gerarPayloadCracha, resolverCrachaQR: resolverCrachaQR, gerarQRCodeCracha: gerarQRCodeCracha, lerFotoCrachaInput: lerFotoCrachaInput, htmlCracha: htmlCracha, imprimirCrachaPorDados: imprimirCrachaPorDados, baterPontoQR: baterPontoQR, validarOperacaoQR: validarOperacaoQR, nomeUsuarioAudit: nomeUsuarioAudit, editarFuncionarioLocal: editarFuncionarioLocal, matriculaDe: matriculaDe
 };
 window.delPostit = delPostit; /* onclick gerado por renderPostits */
+window.gerarEventosEsocial = gerarEventosEsocial; window.carregarEventosEsocial = carregarEventosEsocial; /* onclick do painel rh-folha */
 
 })();
 </script>
