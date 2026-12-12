@@ -6278,12 +6278,17 @@ app.post('/api/tesouraria/abrir', (req, res) => {
   if (!podeOperarUnidade(req.usuario, unidadeId)) {
     return res.status(403).json({ sucesso: false, erro: 'Você só pode abrir a tesouraria da sua unidade.' });
   }
-  const tesHojeUnidade = daEmpresa(req, DB.tesouraria || []).find(t => t.data === hoje() && Number(t.unidade_id || 1) === unidadeId);
+  // Busca sem filtro de empresa: a unidade pertence a uma empresa só e o
+  // unique do banco é (unidade_id, data) — linha antiga com empresa_id
+  // errado/ausente (pré-multinegócio) precisa ser reaproveitada, senão a
+  // linha nova viola a constraint. Ao reaproveitar, corrige a empresa.
+  const tesHojeUnidade = (DB.tesouraria || []).find(t => t.data === hoje() && Number(t.unidade_id || 1) === unidadeId);
   if (tesHojeUnidade && tesHojeUnidade.status === 'aberta') return res.status(409).json({ sucesso: false, erro: 'Tesouraria já aberta hoje nesta unidade. O saldo atual foi preservado.' });
   if (tesHojeUnidade) {
     // Reabertura no mesmo dia: reaproveita a linha do dia (o banco tem
     // unique unidade+data; linha nova violava a constraint e a gravação
     // falhava — antes em silêncio, agora visível). Saldo preservado.
+    tesHojeUnidade.empresa_id = empresaIdDe(req);
     tesHojeUnidade.status = 'aberta';
     tesHojeUnidade.aberta_por = (req.usuario && req.usuario.id) || req.body.funcionario_id || 1;
     tesHojeUnidade.aberta_em = agora();
@@ -6325,7 +6330,7 @@ app.post('/api/tesouraria/fechar', (req, res) => {
     posicao_contabil: posicao,
     criado_em: agora()
   };
-  const relatorioHoje = daEmpresa(req, DB.relatorios_diarios || []).find(r => r && Number(r.unidade_id || 1) === unidadeId && String(r.data || '') === dataStr);
+  const relatorioHoje = (DB.relatorios_diarios || []).find(r => r && Number(r.unidade_id || 1) === unidadeId && String(r.data || '') === dataStr);
   if (relatorioHoje) Object.assign(relatorioHoje, relatorio, { id: relatorioHoje.id });
   else DB.relatorios_diarios.push(carimbarEmpresa(req, relatorio));
   // Marca os movimentos do dia como conciliados e a tesouraria como fechada.
