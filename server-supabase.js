@@ -1253,6 +1253,22 @@ function setBackupSettings(payload = {}) {
   return DB.backup_settings[0];
 }
 function nextId(col) { DB[col] = DB[col] || []; return (DB[col].reduce((m, r) => { const n = Number(r && r.id); return Math.max(m, Number.isFinite(n) ? n : 0); }, 0)) + 1; }
+// Tabelas legadas com id UUID no banco vivo (site_pedidos e
+// gestao_lancamentos_contabeis nasceram UUID; a conversão para bigint
+// da sql/13 não se aplicou): gerar id numérico nelas derrubava a
+// persistência para sempre ("invalid input syntax for type uuid") e
+// envenenava a fila — toda escrita seguinte respondia 503 que gravava
+// em memória (reproduzido ao vivo em 2026-12-12). Com Supabase e sem
+// linhas numéricas existentes, o id novo é UUID; em modo arquivo ou
+// com ids numéricos já existentes, continua numérico como hoje.
+const REGEX_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function novoIdLegado(col) {
+  const linhas = DB[col] || DB[col === 'pedidos_site' ? 'site_pedidos' : col] || [];
+  const temUuid = linhas.some(r => r && REGEX_UUID.test(String(r.id || '')));
+  const temNumerico = linhas.some(r => r && Number.isFinite(Number(r.id)) && String(r.id).trim() !== '');
+  if (temUuid || (USAR_SUPABASE && !temNumerico)) return require('crypto').randomUUID();
+  return nextId(col);
+}
 function hashSenha(senha) {
   const salt = crypto.randomBytes(16);
   const derived = crypto.scryptSync(String(senha), salt, 64);
@@ -4902,7 +4918,7 @@ function gerarLancamentosFechamento(unidadeId, dataStr, movsDia){
   const criados = [];
   function lancar(categoria, descricao, contaDeb, contaCred, valor, tipo){
     if (!valor || valor <= 0) return;
-    const l = { id: nextId('gestao_lancamentos_contabeis'), unidade_id: Number(unidadeId||1), competencia: comp, data_lancamento: dataStr, tipo: tipo||'receita', categoria, descricao, documento_ref: 'fechamento_' + dataStr, centro_custo: 'tesouraria', conta_financeira: contaCred, conta_debito: contaDeb, conta_credito: contaCred, valor: arred2(valor), status: 'confirmado', conciliado: true, origem: 'fechamento_tesouraria', usuario_id: 'fechamento_tesouraria', criado_em: agora(), atualizado_em: agora() };
+    const l = { id: novoIdLegado('gestao_lancamentos_contabeis'), unidade_id: Number(unidadeId||1), competencia: comp, data_lancamento: dataStr, tipo: tipo||'receita', categoria, descricao, documento_ref: 'fechamento_' + dataStr, centro_custo: 'tesouraria', conta_financeira: contaCred, conta_debito: contaDeb, conta_credito: contaCred, valor: arred2(valor), status: 'confirmado', conciliado: true, origem: 'fechamento_tesouraria', usuario_id: 'fechamento_tesouraria', criado_em: agora(), atualizado_em: agora() };
     DB.gestao_lancamentos_contabeis.push(carimbarEmpresa(empresaDaUnidade(unidadeId), l));
     criados.push(l);
   }
@@ -5655,7 +5671,16 @@ app.post('/api/clientes/salvar', (req, res) => {
   if (erroDupNovoCli) return responderErro(res, 409, erroDupNovoCli);
   const c = carimbarEmpresa(req, { ...dados, id: nextId('clientes'), ativo: true, data_cadastro: hoje() });
   DB.clientes.push(c);
-  DB.fidelidade.push(carimbarEmpresa(req, { id: nextId('fidelidade'), cliente_id: c.id, pontos_total: 0, pontos_disponiveis: 0, pontos_resgatados: 0, valor_total_gasto: 0, atualizado_em: agora() }));
+  // Fidelidade órfã de cliente excluído com o mesmo id (índice único
+  // ux_fidelidade_cliente) derrubava a persistência: reaproveita a
+  // linha zerada em vez de inserir outra.
+  const fidOrfa = (DB.fidelidade || []).find(f => String(f.cliente_id) === String(c.id));
+  if (fidOrfa) {
+    Object.assign(fidOrfa, { pontos_total: 0, pontos_disponiveis: 0, pontos_resgatados: 0, valor_total_gasto: 0, atualizado_em: agora() });
+    carimbarEmpresa(req, fidOrfa);
+  } else {
+    DB.fidelidade.push(carimbarEmpresa(req, { id: nextId('fidelidade'), cliente_id: c.id, pontos_total: 0, pontos_disponiveis: 0, pontos_resgatados: 0, valor_total_gasto: 0, atualizado_em: agora() }));
+  }
   idempotenciaRegistrar(req, 'clientes', 'clientes', c.id);
   saveDB();
   res.json({ sucesso: true, id: c.id, versao_registro: 1 });
@@ -7224,7 +7249,7 @@ app.post('/api/ia-vendas/chat', (req, res) => {
 app.post('/api/ia-vendas/salvar-pedido', (req, res) => {
   const pedido = { ...req.body, id: nextId('ia_pedidos'), status: 'CONFIRMADO', data: agora() };
   DB.ia_pedidos.push(carimbarEmpresa(req, pedido));
-  DB.pedidos_site.push(carimbarEmpresa(req, { ...req.body, id: nextId('pedidos_site'), origem: 'site_ia', status: 'CONFIRMADO', nf_emitida: false, data: agora() }));
+  DB.pedidos_site.push(carimbarEmpresa(req, { ...req.body, id: novoIdLegado('pedidos_site'), origem: 'site_ia', status: 'CONFIRMADO', nf_emitida: false, data: agora() }));
   saveDB();
   res.json({ sucesso: true, pedido_id: pedido.id });
 });
@@ -7364,7 +7389,7 @@ function cadastrarClienteDoPedido(pedido){
     cliente.nome = pedido.cliente_nome || cliente.nome;
     cliente.email = pedido.email || cliente.email || '';
   }
-  if (!daEmpresa(pedido, DB.fidelidade).some(f => f.cliente_id == cliente.id)) DB.fidelidade.push(carimbarEmpresa(pedido, { id: nextId('fidelidade'), cliente_id: cliente.id, pontos_total: 0, pontos_disponiveis: 0, pontos_resgatados: 0, valor_total_gasto: 0, atualizado_em: agora() }));
+  if (!(DB.fidelidade || []).some(f => String(f.cliente_id) === String(cliente.id))) DB.fidelidade.push(carimbarEmpresa(pedido, { id: nextId('fidelidade'), cliente_id: cliente.id, pontos_total: 0, pontos_disponiveis: 0, pontos_resgatados: 0, valor_total_gasto: 0, atualizado_em: agora() }));
   return cliente;
 }
 // Número público do pedido do site: sequencial por dia e por empresa
@@ -7610,7 +7635,7 @@ async function pedidoSiteHandler(req, res) {
   // Unidade do cabecalho: a do primeiro item (validada na empresa da loja).
   const unidadePedido = Number(itens[0]?.unidade_id) || unidadeMatrizEmpresa(empresaId);
   const pedido = {
-    id: nextId('pedidos_site'), empresa_id: empresaId, unidade_id: unidadePedido, cliente_nome: nome, telefone, email: textoSite(req.body?.email, 120),
+    id: novoIdLegado('pedidos_site'), empresa_id: empresaId, unidade_id: unidadePedido, cliente_nome: nome, telefone, email: textoSite(req.body?.email, 120),
     tipo_entrega: tipoEntrega, endereco, data_encomenda: dataEncomenda,
     observacao: textoSite(req.body?.observacao, 500), itens, subtotal, cupom: cupomValido ? codigo : '', desconto,
     taxa_entrega: taxaEntrega, total: Math.max(0, Math.round((subtotal - desconto + taxaEntrega) * 100) / 100),
@@ -7641,7 +7666,7 @@ async function pedidoSiteHandler(req, res) {
     for (const it of itens) { const uid = Number(it.unidade_id) || unidadePedido; porUnidade[uid] = (porUnidade[uid] || 0) + Number(it.total || 0); }
     const comp = mesSP() + '-01';
     const linhas = Object.entries(porUnidade).map(([uid, valor]) => ({
-      id: nextId('gestao_lancamentos_contabeis'), unidade_id: Number(uid), competencia: comp,
+      id: novoIdLegado('gestao_lancamentos_contabeis'), unidade_id: Number(uid), competencia: comp,
       tipo: 'receita', categoria: 'Vendas do site', descricao: `Pedido ${pedido.numero} via site (${pedido.origem})`,
       documento_ref: `site_pedido_${pedido.id}`, valor: Math.round(valor * 100) / 100,
       status: 'confirmado', origem: 'site', usuario_id: 'site', data_lancamento: hoje().slice(0, 10)
