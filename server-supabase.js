@@ -510,6 +510,15 @@ function corpoSemChaves(body) {
 // migração e nenhuma coluna nova nas tabelas de cadastro.
 const TEXTO_CURTO_MAX = 200;
 const TEXTO_LONGO_MAX = 2000;
+// Tetos de sanidade (2026-12-12, teste de entradas proibidas): valor
+// absurdo (preço/conta/meta/movimento de caixa de R$ 1e15, estoque de
+// 999.999.999) entrava na memória, estourava a coluna numérica do banco
+// e envenenava a fila de persistência (503 que "gravava" em memória e
+// duplicava na repetição). Limites generosos para comércio real:
+// dinheiro até R$ 10 milhões por lançamento/cadastro, estoque até
+// 1 milhão de unidades.
+const VALOR_MAX = 10000000;
+const ESTOQUE_MAX = 1000000;
 function responderErro(res, status, mensagem, extra) {
   return res.status(status).json({ sucesso: false, erro: mensagem, ...(extra || {}) });
 }
@@ -537,7 +546,7 @@ function validarNumero(dados, campo, rotulo, opcoes) {
   if (o.inteiro && !Number.isInteger(r.valor)) return rotulo + ' inválido — informe um número inteiro.';
   if (o.maiorQue !== undefined && !(r.valor > o.maiorQue)) return rotulo + ' precisa ser maior que ' + o.maiorQue + '.';
   if (o.min !== undefined && r.valor < o.min) return rotulo + ' não pode ser negativo.';
-  if (o.max !== undefined && r.valor > o.max) return rotulo + ' acima do limite permitido (' + o.max + ').';
+  if (o.max !== undefined && r.valor > o.max) return rotulo + ' acima do limite permitido (' + Number(o.max).toLocaleString('pt-BR') + ') — confira o valor informado.';
   dados[campo] = r.valor;
   return null;
 }
@@ -564,6 +573,48 @@ function validarTextosGenericos(dados) {
     if (typeof v !== 'string') continue;
     if (CAMPOS_SEM_SANITIZAR.test(campo) || /^\s*data:/i.test(v)) continue;
     if (v.length > TEXTO_LONGO_MAX) return 'Campo "' + campo + '" muito longo — máximo de ' + TEXTO_LONGO_MAX + ' caracteres.';
+  }
+  return null;
+}
+// Campo de cadastro é escalar (texto/número/booleano): objeto/array em
+// campo comum (ex.: matrícula {x:1}) gravava lixo na memória e derrubava
+// o upsert da tabela (503 que "gravava"). Campos JSON conhecidos ficam
+// de fora via `permitidos`.
+function validarCamposEscalares(dados, permitidos) {
+  const ok = new Set(permitidos || []);
+  for (const campo of Object.keys(dados || {})) {
+    const v = dados[campo];
+    if (v !== null && typeof v === 'object' && !ok.has(campo)) {
+      return 'Campo "' + campo + '" inválido — informe um valor simples (texto ou número).';
+    }
+  }
+  return null;
+}
+// Unicidade de cliente/fornecedor por documento e e-mail na mesma
+// empresa (2026-12-12): mesmo CPF/CNPJ ou e-mail criava 2, 3 registros —
+// e, onde o banco tem unique, derrubava a persistência (503 que gravava
+// em memória). Só vale para documento/e-mail preenchidos; sem documento
+// continua permitido. Na edição, campo inalterado não é conferido (dado
+// antigo duplicado da Assados não trava a edição dos outros campos).
+function conferirUnicidadeCadastro(req, colecao, dados, idInformado, existente, rotulo) {
+  const docsNovos = ['cpf_cnpj', 'cpf', 'cnpj'].map(c => digitosDe(dados[c])).filter(d => d.length >= 11);
+  const emailNovo = String(dados.email || '').trim().toLowerCase();
+  const docsAntigos = existente ? ['cpf_cnpj', 'cpf', 'cnpj'].map(c => digitosDe(existente[c])).filter(d => d.length >= 11) : [];
+  const emailAntigo = existente ? String(existente.email || '').trim().toLowerCase() : '';
+  const conferirDoc = docsNovos.some(d => !docsAntigos.includes(d));
+  const conferirEmail = !!emailNovo && emailNovo !== emailAntigo;
+  if (!conferirDoc && !conferirEmail) return null;
+  const outros = daEmpresa(req, DB[colecao] || []).filter(x =>
+    String(x.id) !== String(idInformado)
+    && x.ativo !== false
+    && !['INATIVO', 'ARQUIVADO'].includes(String(x.status || '').toUpperCase()));
+  if (conferirDoc) {
+    const dup = outros.find(x => ['cpf_cnpj', 'cpf', 'cnpj'].some(c => docsNovos.includes(digitosDe(x[c]))));
+    if (dup) return 'Já existe ' + rotulo + ' com este CPF/CNPJ (' + (dup.nome || 'sem nome') + '). Edite o cadastro existente em vez de criar outro.';
+  }
+  if (conferirEmail) {
+    const dup = outros.find(x => String(x.email || '').trim().toLowerCase() === emailNovo);
+    if (dup) return 'Já existe ' + rotulo + ' com este e-mail (' + (dup.nome || 'sem nome') + '). Edite o cadastro existente em vez de criar outro.';
   }
   return null;
 }
@@ -969,7 +1020,7 @@ async function aguardarPersistencia(geracaoAlvo) {
       ? { ok: false, falhas: [{ tabela: 'arquivo_local', erro: falhaArquivoLocal }] }
       : { ok: true, falhas: [] };
   }
-  return persistencia.aguardarConfirmacao(geracaoAlvo, 10000);
+  return persistencia.aguardarConfirmacao(geracaoAlvo, 15000);
 }
 function geracaoPersistencia() {
   return USAR_SUPABASE ? persistencia.geracaoAtual() : 0;
@@ -4950,7 +5001,11 @@ app.post('/api/caixa/abrir', verificarEstado, (req, res) => {
   if (cx.status === 'aberto') {
     return res.status(409).json({ sucesso: false, erro: 'O caixa desta unidade já está aberto. O saldo atual foi preservado — feche o caixa antes de abrir de novo.', caixa_id: cx.id, unidade_id: unidadeId, saldo_atual: arred2(Number(cx.saldo_atual || 0)) });
   }
-  cx.status = 'aberto'; cx.saldo_inicial = req.body.fundo_inicial || 0; cx.saldo_atual = req.body.fundo_inicial || 0;
+  const fundo = numeroFlexivel(req.body.fundo_inicial);
+  if (fundo.erro || (fundo.presente && (fundo.valor < 0 || fundo.valor > VALOR_MAX))) {
+    return res.status(400).json({ sucesso: false, erro: 'Fundo inicial inválido — informe um valor entre 0 e ' + VALOR_MAX.toLocaleString('pt-BR') + '.' });
+  }
+  cx.status = 'aberto'; cx.saldo_inicial = fundo.presente ? fundo.valor : 0; cx.saldo_atual = cx.saldo_inicial;
   cx.aberta_por = (req.usuario && req.usuario.id) || req.body.funcionario_id || 1; cx.aberta_em = agora();
   DB.log_caixa.push(carimbarEmpresa(req, { id: nextId('log_caixa'), unidade_id: unidadeId, caixa_id: cx.id, evento: 'ABERTURA_CAIXA', matricula: (req.usuario && req.usuario.matricula) || req.body.matricula || '-', created_at: agora() }));
   saveDB();
@@ -4991,7 +5046,24 @@ app.post('/api/caixa/fechar', verificarEstado, (req, res) => {
   res.json({ sucesso: true, caixa_id: cx.id, unidade_id: cx.unidade_id, apuracao: { creditos: apuracao.creditos, debitos: apuracao.debitos, saldo: apuracao.saldo, por_tipo: apuracao.porTipo }, valor_fechamento: valorFechamento, tesouraria_creditada: !!tes });
 });
 app.post('/api/caixa/movimento', verificarEstado, (req, res) => {
-  const { tipo, valor, descricao } = req.body;
+  // Validação (2026-12-12): sem ela, {} virava ENTRADA 0, tipo "XYZ"
+  // virava débito, valor negativo/"abc" gravava e 1e15 creditou
+  // R$ 1 quatrilhão que foi parar na tesouraria. Tipo só do conjunto
+  // manual da tela, valor numérico positivo com teto — recusa não grava.
+  const TIPOS_MOV_MANUAL = ['ENTRADA', 'SAIDA', 'SUPRIMENTO', 'SANGRIA', 'REMESSA', 'RECOLHIMENTO'];
+  const tipo = String((req.body && req.body.tipo) || '').trim().toUpperCase();
+  if (!TIPOS_MOV_MANUAL.includes(tipo)) {
+    return res.status(400).json({ sucesso: false, erro: 'Tipo de movimento inválido — informe um destes: ' + TIPOS_MOV_MANUAL.join(', ') + '.' });
+  }
+  const valorMov = numeroFlexivel(req.body && req.body.valor);
+  if (valorMov.erro || !valorMov.presente || !(valorMov.valor > 0) || valorMov.valor > VALOR_MAX) {
+    return res.status(400).json({ sucesso: false, erro: 'Valor do movimento inválido — informe um valor maior que zero e até ' + VALOR_MAX.toLocaleString('pt-BR') + '.' });
+  }
+  const valor = arred2(valorMov.valor);
+  if (req.body.descricao !== null && req.body.descricao !== undefined && typeof req.body.descricao !== 'string') {
+    return res.status(400).json({ sucesso: false, erro: 'Descrição inválida — informe um texto.' });
+  }
+  const descricao = String(req.body.descricao || '').trim().slice(0, 500);
   // Movimento no caixa da unidade informada (nao no primeiro caixa aberto da lista).
   const unidadeId = Number(req.body.unidade_id || (req.usuario && req.usuario.unidade_id) || 0);
   if (!podeOperarUnidade(req.usuario, unidadeId)) {
@@ -5013,8 +5085,8 @@ app.post('/api/caixa/movimento', verificarEstado, (req, res) => {
     return res.json({ autorizacao_pendente: true, autorizacao_id: aut.id });
   }
   // Movimento manual é em dinheiro: soma/subtrai só o saldo do caixa.
-  registrarMovCaixa({ unidade_id: cx.unidade_id, caixa_id: cx.id, tipo, valor: Number(valor), descricao, meio_pagamento: 'DINHEIRO', responsavel: (req.usuario && req.usuario.matricula) || req.body.matricula || '-', origem: 'caixa' });
-  if (['ENTRADA', 'SUPRIMENTO'].includes(tipo)) aplicarRecebimento(cx, Number(valor), 'DINHEIRO'); else aplicarPagamento(cx, Number(valor), 'DINHEIRO');
+  registrarMovCaixa({ unidade_id: cx.unidade_id, caixa_id: cx.id, tipo, valor, descricao, meio_pagamento: 'DINHEIRO', responsavel: (req.usuario && req.usuario.matricula) || req.body.matricula || '-', origem: 'caixa' });
+  if (['ENTRADA', 'SUPRIMENTO'].includes(tipo)) aplicarRecebimento(cx, valor, 'DINHEIRO'); else aplicarPagamento(cx, valor, 'DINHEIRO');
   saveDB();
   res.json({ sucesso: true });
 });
@@ -5027,12 +5099,62 @@ app.post('/api/venda/criar', verificarEstado, (req, res) => {
   // só nasce o pedido (AGUARDANDO_CAIXA). A venda só existe depois
   // da autenticação do caixa em /api/caixa/autenticar-pedido — aí
   // baixa o estoque, grava o mov_caixa e soma na tesouraria.
+  // Repetição com a mesma chave devolve o pedido já criado (antes a
+  // venda ignorava a idempotência e duplicava no retry/clique duplo).
+  const repetida = idempotenciaBuscar(req, 'vendas');
+  if (repetida) {
+    const jaCriado = daEmpresa(req, DB.pedidos_financeiro || []).find(x => String(x.id) === String(repetida.id));
+    if (jaCriado) return res.json({ sucesso: true, aguardando_caixa: jaCriado.status === 'AGUARDANDO_CAIXA', pedido_id: jaCriado.id, codigo: jaCriado.codigo, status: jaCriado.status, total: jaCriado.total, repetido: true, mensagem: 'Pedido ' + jaCriado.codigo + ' já criado — repetição ignorada.' });
+  }
   const { itens, forma_pagamento, comanda_id, cliente_nome } = req.body;
   const unidadeId = Number(req.body.unidade_id || (req.usuario && req.usuario.unidade_id) || 1);
   if (!Array.isArray(itens) || !itens.length) return res.status(400).json({ sucesso: false, erro: 'Venda sem itens.' });
+  if (itens.length > 200) return res.status(400).json({ sucesso: false, erro: 'Venda com itens demais — máximo de 200 itens por venda.' });
   if (itens.some(i => !i || typeof i !== 'object' || Array.isArray(i))) return res.status(400).json({ sucesso: false, erro: 'Itens da venda inválidos.' });
-  const total = itens.reduce((s, i) => s + Number(i.total || 0), 0);
-  if (!(total > 0)) return res.status(400).json({ sucesso: false, erro: 'Total da venda inválido.' });
+  if (cliente_nome !== null && cliente_nome !== undefined && (typeof cliente_nome !== 'string' || cliente_nome.length > 200)) {
+    return res.status(400).json({ sucesso: false, erro: 'Nome do cliente inválido.' });
+  }
+  // Itens validados (2026-12-12): produto inexistente e quantidade
+  // negativa criavam pedido financeiro normalmente. Produto precisa
+  // existir na empresa e estar vendável; quantidade positiva (peso em
+  // kg pode ser decimal); preço/total coerentes com qtd x preço.
+  let total = 0;
+  for (const item of itens) {
+    const produtoId = item.produto_id ?? item.produtoId ?? item.product_id ?? item.id;
+    const produto = (produtoId !== null && produtoId !== undefined && produtoId !== '')
+      ? daEmpresa(req, DB.produtos || []).find(x => String(x.id) === String(produtoId)) : null;
+    if (!produto) return res.status(400).json({ sucesso: false, erro: 'Item da venda com produto inexistente nesta empresa — recarregue os produtos e tente de novo.' });
+    if (['ARQUIVADO', 'INATIVO'].includes(String(produto.status || '').toUpperCase()) || produto.arquivado) {
+      return res.status(400).json({ sucesso: false, erro: 'O produto ' + (produto.nome || produto.id) + ' está arquivado/inativo e não pode ser vendido.' });
+    }
+    const qtd = numeroFlexivel(item.quantidade ?? item.qty ?? item.qtd);
+    if (qtd.erro || !qtd.presente || !(qtd.valor > 0) || qtd.valor > 100000) {
+      return res.status(400).json({ sucesso: false, erro: 'Quantidade inválida no item ' + (produto.nome || produto.id) + ' — informe uma quantidade maior que zero.' });
+    }
+    const precoBruto = item.unit_price ?? item.preco_unitario ?? item.preco ?? item.valor_unitario;
+    const preco = numeroFlexivel(precoBruto);
+    if (preco.erro || (preco.presente && (preco.valor < 0 || preco.valor > VALOR_MAX))) {
+      return res.status(400).json({ sucesso: false, erro: 'Preço inválido no item ' + (produto.nome || produto.id) + '.' });
+    }
+    const precoUnit = preco.presente ? preco.valor : Number(produto.preco_venda || produto.preco_por_kg || 0);
+    const totalItemBruto = numeroFlexivel(item.total);
+    if (totalItemBruto.erro || (totalItemBruto.presente && (totalItemBruto.valor < 0 || totalItemBruto.valor > VALOR_MAX))) {
+      return res.status(400).json({ sucesso: false, erro: 'Total inválido no item ' + (produto.nome || produto.id) + '.' });
+    }
+    const esperado = arred2(qtd.valor * precoUnit);
+    const totalItem = totalItemBruto.presente ? arred2(totalItemBruto.valor) : esperado;
+    if (!(totalItem > 0)) return res.status(400).json({ sucesso: false, erro: 'Total do item ' + (produto.nome || produto.id) + ' precisa ser maior que zero.' });
+    if (preco.presente && Math.abs(totalItem - esperado) > Math.max(0.05, esperado * 0.01)) {
+      return res.status(400).json({ sucesso: false, erro: 'Total do item ' + (produto.nome || produto.id) + ' não confere com quantidade x preço — confira a venda.' });
+    }
+    item.total = totalItem;
+    total = arred2(total + totalItem);
+  }
+  if (!(total > 0) || total > VALOR_MAX) return res.status(400).json({ sucesso: false, erro: 'Total da venda inválido.' });
+  if (comanda_id !== null && comanda_id !== undefined && comanda_id !== '') {
+    const cmdExiste = daEmpresa(req, DB.comandas || []).some(x => x && String(x.id) === String(comanda_id));
+    if (!cmdExiste) return res.status(404).json({ sucesso: false, erro: 'Comanda não encontrada nesta empresa.' });
+  }
   const caixa = caixaAbertoDaUnidade(unidadeId);
   if (!caixa) return res.status(409).json({ sucesso: false, erro: 'Nenhum caixa aberto na unidade — abra o caixa antes de fechar a venda.' });
   const r = criarPedidoFinanceiro({ tipo: 'VENDA', origem: comanda_id ? 'comanda' : 'balcao', unidade_id: unidadeId, cliente_nome: cliente_nome || 'Balcão', itens, total, forma_pagamento: forma_pagamento || 'DINHEIRO', comanda_id: comanda_id || null, caixa_id: caixa.id, criado_por: req.usuario && req.usuario.id, criado_por_nome: req.usuario && (req.usuario.nome || req.usuario.matricula) });
@@ -5040,6 +5162,7 @@ app.post('/api/venda/criar', verificarEstado, (req, res) => {
   // A comanda passa a carregar os itens e o total da venda do PDV — antes
   // ficava com total 0 até a autenticação (e o caixa via R$ 0,00 nela).
   if (comanda_id) { const cmd = daEmpresa(req, DB.comandas || []).find(x => x && String(x.id) === String(comanda_id)); if (cmd) { cmd.itens = itens; cmd.total = total; } }
+  idempotenciaRegistrar(req, 'vendas', 'pedidos_financeiro', r.pedido.id);
   saveDB();
   res.json({ sucesso: true, aguardando_caixa: true, pedido_id: r.pedido.id, codigo: r.pedido.codigo, status: 'AGUARDANDO_CAIXA', total, mensagem: 'Pedido ' + r.pedido.codigo + ' criado — aguardando autenticação do caixa.' });
 });
@@ -5082,17 +5205,18 @@ app.get('/api/produtos', (req, res) => {
 app.post('/api/produtos/salvar', (req, res) => {
   const dados = corpoSemChaves(req.body);
   const erro = validarTextosGenericos(dados)
+    || validarCamposEscalares(dados)
     || validarTexto(dados, 'nome', 'Nome do produto', { obrigatorio: true })
     || validarTexto(dados, 'sku', 'SKU', { max: 60 })
     || validarTexto(dados, 'categoria', 'Categoria', { max: 80 })
     || validarTexto(dados, 'sabor', 'Sabor', { max: 80 })
-    || validarNumero(dados, 'preco_venda', 'Preço de venda', { min: 0 })
-    || validarNumero(dados, 'preco_por_kg', 'Preço por kg', { min: 0 })
-    || validarNumero(dados, 'custo', 'Custo', { min: 0 })
-    || validarNumero(dados, 'estoque_minimo', 'Estoque mínimo', { min: 0 })
-    || validarNumero(dados, 'estoque', 'Estoque', { min: 0 })
-    || validarNumero(dados, 'qtd', 'Quantidade em estoque', { min: 0 })
-    || validarNumero(dados, 'quantidade', 'Quantidade', { min: 0 });
+    || validarNumero(dados, 'preco_venda', 'Preço de venda', { min: 0, max: VALOR_MAX })
+    || validarNumero(dados, 'preco_por_kg', 'Preço por kg', { min: 0, max: VALOR_MAX })
+    || validarNumero(dados, 'custo', 'Custo', { min: 0, max: VALOR_MAX })
+    || validarNumero(dados, 'estoque_minimo', 'Estoque mínimo', { min: 0, max: ESTOQUE_MAX })
+    || validarNumero(dados, 'estoque', 'Estoque', { min: 0, max: ESTOQUE_MAX })
+    || validarNumero(dados, 'qtd', 'Quantidade em estoque', { min: 0, max: ESTOQUE_MAX })
+    || validarNumero(dados, 'quantidade', 'Quantidade', { min: 0, max: ESTOQUE_MAX });
   if (erro) return responderErro(res, 400, erro);
   if (!((Number(dados.preco_venda) > 0) || (Number(dados.preco_por_kg) > 0) || (Number(dados.custo) > 0))) {
     return responderErro(res, 400, 'Informe o preço do produto (preço de venda, preço por kg ou custo maior que zero).');
@@ -5502,17 +5626,20 @@ app.get('/api/clientes', (req, res) => res.json({ clientes: comVersaoRegistro(re
 app.post('/api/clientes/salvar', (req, res) => {
   const dados = corpoSemChaves(req.body);
   const erro = validarTextosGenericos(dados)
+    || validarCamposEscalares(dados)
     || validarTexto(dados, 'nome', 'Nome do cliente', { obrigatorio: true })
     || validarEmail(dados, 'email')
     || validarDocumento(dados, 'cpf_cnpj', 'CPF/CNPJ do cliente')
     || validarDocumento(dados, 'cpf', 'CPF do cliente', 'cpf')
     || validarDocumento(dados, 'cnpj', 'CNPJ do cliente', 'cnpj')
-    || validarNumero(dados, 'limite_credito', 'Limite de crédito', { min: 0 });
+    || validarNumero(dados, 'limite_credito', 'Limite de crédito', { min: 0, max: VALOR_MAX });
   if (erro) return responderErro(res, 400, erro);
   const idInformado = (req.body && req.body.id !== null && req.body.id !== undefined && req.body.id !== '') ? req.body.id : null;
   if (idInformado !== null) {
     const existente = daEmpresa(req, DB.clientes || []).find(x => String(x.id) === String(idInformado));
     if (!existente) return responderErro(res, 404, 'Cliente não encontrado — recarregue a lista e tente de novo.');
+    const erroDupCli = conferirUnicidadeCadastro(req, 'clientes', dados, idInformado, existente, 'cliente');
+    if (erroDupCli) return responderErro(res, 409, erroDupCli);
     if (!conferirVersaoRegistro(req, res, 'clientes', existente)) return;
     Object.assign(existente, dados);
     const versao = avancarVersaoRegistro(req, 'clientes', existente.id);
@@ -5524,6 +5651,8 @@ app.post('/api/clientes/salvar', (req, res) => {
     const jaCriado = daEmpresa(req, DB.clientes || []).find(x => String(x.id) === String(repetido.id));
     if (jaCriado) return res.json({ sucesso: true, id: jaCriado.id, versao_registro: versaoAtualRegistro(req, 'clientes', jaCriado.id), repetido: true });
   }
+  const erroDupNovoCli = conferirUnicidadeCadastro(req, 'clientes', dados, null, null, 'cliente');
+  if (erroDupNovoCli) return responderErro(res, 409, erroDupNovoCli);
   const c = carimbarEmpresa(req, { ...dados, id: nextId('clientes'), ativo: true, data_cadastro: hoje() });
   DB.clientes.push(c);
   DB.fidelidade.push(carimbarEmpresa(req, { id: nextId('fidelidade'), cliente_id: c.id, pontos_total: 0, pontos_disponiveis: 0, pontos_resgatados: 0, valor_total_gasto: 0, atualizado_em: agora() }));
@@ -5550,6 +5679,7 @@ app.get('/api/fornecedores', (req, res) => res.json({ fornecedores: comVersaoReg
 app.post('/api/fornecedores/salvar', (req, res) => {
   const dados = corpoSemChaves(req.body);
   const erro = validarTextosGenericos(dados)
+    || validarCamposEscalares(dados)
     || validarTexto(dados, 'nome', 'Nome do fornecedor', { obrigatorio: true })
     || validarEmail(dados, 'email')
     || validarDocumento(dados, 'cnpj', 'CNPJ do fornecedor', 'cnpj')
@@ -5559,6 +5689,8 @@ app.post('/api/fornecedores/salvar', (req, res) => {
   if (idInformado !== null) {
     const existente = daEmpresa(req, DB.fornecedores || []).find(x => String(x.id) === String(idInformado));
     if (!existente) return responderErro(res, 404, 'Fornecedor não encontrado — recarregue a lista e tente de novo.');
+    const erroDupFor = conferirUnicidadeCadastro(req, 'fornecedores', dados, idInformado, existente, 'fornecedor');
+    if (erroDupFor) return responderErro(res, 409, erroDupFor);
     if (!conferirVersaoRegistro(req, res, 'fornecedores', existente)) return;
     Object.assign(existente, dados);
     const versao = avancarVersaoRegistro(req, 'fornecedores', existente.id);
@@ -5570,6 +5702,8 @@ app.post('/api/fornecedores/salvar', (req, res) => {
     const jaCriado = daEmpresa(req, DB.fornecedores || []).find(x => String(x.id) === String(repetido.id));
     if (jaCriado) return res.json({ sucesso: true, id: jaCriado.id, versao_registro: versaoAtualRegistro(req, 'fornecedores', jaCriado.id), repetido: true });
   }
+  const erroDupNovoFor = conferirUnicidadeCadastro(req, 'fornecedores', dados, null, null, 'fornecedor');
+  if (erroDupNovoFor) return responderErro(res, 409, erroDupNovoFor);
   const novo = carimbarEmpresa(req, { ...dados, id: nextId('fornecedores'), status: dados.status || 'ATIVO' });
   DB.fornecedores.push(novo);
   idempotenciaRegistrar(req, 'fornecedores', 'fornecedores', novo.id);
@@ -5636,15 +5770,17 @@ app.post('/api/funcionarios/salvar', (req, res) => {
   // com mensagem clara; nome é obrigatório na criação.
   const idParaValidar = (req.body && req.body.id !== null && req.body.id !== undefined && req.body.id !== '') ? req.body.id : null;
   const erroFunc = validarTextosGenericos(campos)
+    || validarCamposEscalares(campos, ['ultimas_senhas'])
+    || validarTexto(campos, 'matricula', 'Matrícula', { max: 60 })
     || validarTexto(campos, 'nome', 'Nome do funcionário', { obrigatorio: idParaValidar === null })
     || validarEmail(campos, 'email')
     || validarData(campos, 'data_admissao', 'Data de admissão')
-    || validarNumero(campos, 'salario_base', 'Salário', { min: 0 })
+    || validarNumero(campos, 'salario_base', 'Salário', { min: 0, max: VALOR_MAX })
     || validarNumero(campos, 'jornada_diaria', 'Jornada diária', { maiorQue: 0, max: 24 });
   if (erroFunc) return responderErro(res, 400, erroFunc);
   if (req.body && req.body.salario !== undefined && req.body.salario !== null && req.body.salario !== '') {
     const sal = numeroFlexivel(req.body.salario);
-    if (sal.erro || sal.valor < 0) return responderErro(res, 400, 'Salário inválido — informe um valor maior ou igual a zero.');
+    if (sal.erro || sal.valor < 0 || sal.valor > VALOR_MAX) return responderErro(res, 400, 'Salário inválido — informe um valor maior ou igual a zero e até ' + VALOR_MAX.toLocaleString('pt-BR') + '.');
   }
   // v11: quando o id é informado e o registro existe, ATUALIZA no lugar em vez
   // de inserir outro (antes toda edição criava um duplicado no servidor).
@@ -5894,10 +6030,19 @@ app.get('/api/comandas/abertas', (req, res) => res.json({ comandas: daEmpresa(re
 app.post('/api/comandas/criar', (req, res) => {
   const dados = corpoSemChaves(req.body);
   const erro = validarTextosGenericos(dados)
+    || validarCamposEscalares(dados, ['itens'])
     || validarTexto(dados, 'cliente_nome', 'Nome do cliente')
     || validarTexto(dados, 'garcom', 'Garçom')
+    || validarTexto(dados, 'tipo', 'Tipo da comanda', { max: 30 })
     || validarTexto(dados, 'obs', 'Observação', { max: 500 });
   if (erro) return responderErro(res, 400, erro);
+  // Corpo totalmente vazio abria comanda fantasma (2026-12-12). Comanda
+  // individual/grupo sem mesa e sem nome continua valendo (fluxo da
+  // tela) — o que não entra é pedido sem nenhuma identificação.
+  const temMesa = dados.mesa !== null && dados.mesa !== undefined && String(dados.mesa).trim() !== '';
+  if (!temMesa && !String(dados.cliente_nome || '').trim() && !String(dados.tipo || '').trim()) {
+    return responderErro(res, 400, 'Informe a mesa, o nome do cliente ou o tipo da comanda para abrir a comanda.');
+  }
   // Mesa é identificação livre ("Mesa 7", "Balcão 2", "Varanda"), mas
   // número absurdo/negativo não entra (diagnóstico: 99999 e -3 aceitos).
   let mesaNorm = '';
@@ -6241,10 +6386,11 @@ app.post('/api/contabilidade/conta/criar', (req, res) => {
   }
   dados.tipo = tipoNorm;
   const erro = validarTextosGenericos(dados)
+    || validarCamposEscalares(dados)
     || validarTexto(dados, 'descricao', 'Descrição da conta', { obrigatorio: true })
     || validarTexto(dados, 'pessoa', 'Pessoa/fornecedor da conta')
     || validarTexto(dados, 'categoria', 'Categoria', { max: 80 })
-    || validarNumero(dados, 'valor', 'Valor da conta', { obrigatorio: true, maiorQue: 0 })
+    || validarNumero(dados, 'valor', 'Valor da conta', { obrigatorio: true, maiorQue: 0, max: VALOR_MAX })
     || validarData(dados, 'vencimento', 'Vencimento da conta');
   if (erro) return responderErro(res, 400, erro);
   const repetido = idempotenciaBuscar(req, 'contas');
@@ -7423,6 +7569,13 @@ async function criarPedidoSite(body, empresaId) {
 app.post('/api/site/pedido', (req, res) => pedidoSiteHandler(req, res));
 async function pedidoSiteHandler(req, res) {
   const empresaId = empresaIdDe(req);
+  // Repetição com a mesma chave devolve o pedido já criado (antes o
+  // pedido da loja ignorava a idempotência e duplicava no retry).
+  const repetidoSite = idempotenciaBuscar(req, 'pedido_site');
+  if (repetidoSite) {
+    const jaCriado = daEmpresa(req, DB.pedidos_site || []).find(x => String(x.id) === String(repetidoSite.id));
+    if (jaCriado) return res.json({ sucesso: true, pedido_id: jaCriado.id, numero: jaCriado.numero, total: jaCriado.total, empresa_id: empresaId, loja_url: caminhoLojaEmpresa(empresaId), repetido: true });
+  }
   const nome = textoSite(req.body?.cliente_nome, 100);
   const telefone = textoSite(req.body?.telefone, 24);
   const telefoneDigitos = telefone.replace(/\D/g, '');
@@ -7477,6 +7630,7 @@ async function pedidoSiteHandler(req, res) {
   if (!(Number(pedido.total) > 0)) return res.status(400).json({ sucesso: false, erro: 'O total do pedido deve ser maior que zero.' });
   pedido.cliente_id = cadastrarClienteDoPedido(pedido).id;
   DB.pedidos_site.push(carimbarEmpresa(req, pedido));
+  idempotenciaRegistrar(req, 'pedido_site', 'pedidos_site', pedido.id);
   // Entrega e encomenda criam a entrega PENDENTE (só libera no passo 3);
   // retirada não cria entrega — a retirada é confirmada no balcão.
   if (tipoEntrega === 'entrega' || tipoEntrega === 'encomenda') gerarEntregaPedidoSite(pedido);
@@ -7761,9 +7915,10 @@ app.post('/api/metas/salvar', (req, res) => {
   DB.metas = DB.metas || [];
   const dados = corpoSemChaves(req.body);
   const erro = validarTextosGenericos(dados)
+    || validarCamposEscalares(dados)
     || validarTexto(dados, 'descricao', 'Descrição da meta', { obrigatorio: true })
     || validarTexto(dados, 'tipo', 'Tipo da meta', { max: 80 })
-    || validarNumero(dados, 'valor_meta', 'Valor da meta', { obrigatorio: true, maiorQue: 0 });
+    || validarNumero(dados, 'valor_meta', 'Valor da meta', { obrigatorio: true, maiorQue: 0, max: VALOR_MAX });
   if (erro) return responderErro(res, 400, erro);
   if (dados.mes !== null && dados.mes !== undefined && String(dados.mes).trim() !== '') {
     const mes = String(dados.mes).trim();
@@ -8305,17 +8460,30 @@ app.get('/api/financeiro/fluxo-futuro', (req, res) => {
 
 // ===== AJUSTE DE ESTOQUE =====
 app.post('/api/estoque/ajuste', (req, res) => {
-  DB.estoque_ajustes = DB.estoque_ajustes || [];
   // A filial só ajusta o estoque da própria unidade; matriz/ADM escolhe.
+  // Validação antes de gravar (2026-12-12): o ajuste órfão era gravado
+  // antes de conferir o produto, e quantidade absurda/negativa passava.
   const unidadeId = unidadeEstoqueEfetiva(req);
-  DB.estoque_ajustes.push(carimbarEmpresa(req, { ...req.body, id: nextId('ajustes'), unidade_id: unidadeId, criado_em: agora() }));
+  const tipoAjuste = String((req.body && req.body.tipo) || '').trim().toLowerCase();
+  if (!['entrada', 'saida', 'saída'].includes(tipoAjuste)) {
+    return res.status(400).json({ sucesso: false, erro: 'Tipo de ajuste inválido — informe entrada ou saida.' });
+  }
+  const qtdAjuste = numeroFlexivel(req.body && (req.body.qty ?? req.body.quantidade));
+  if (qtdAjuste.erro || !qtdAjuste.presente || !(qtdAjuste.valor > 0) || qtdAjuste.valor > ESTOQUE_MAX) {
+    return res.status(400).json({ sucesso: false, erro: 'Quantidade do ajuste inválida — informe um valor maior que zero e até ' + ESTOQUE_MAX.toLocaleString('pt-BR') + '.' });
+  }
   DB.estoque = DB.estoque || [];
   let e = daEmpresa(req, DB.estoque || []).find(x => x.produto_id == req.body.produto_id && Number(x.unidade_id) === unidadeId);
   if (!e) return res.status(404).json({ sucesso: false, erro: 'Produto sem estoque nesta unidade.' });
-  e.qty = req.body.tipo === 'entrada' ? Number(e.qty||0) + Number(req.body.qty||0) : Number(e.qty||0) - Number(req.body.qty||0);
+  const novaQtd = tipoAjuste === 'entrada' ? Number(e.qty || 0) + qtdAjuste.valor : Number(e.qty || 0) - qtdAjuste.valor;
+  if (novaQtd < 0) return res.status(400).json({ sucesso: false, erro: 'Ajuste maior que o estoque atual nesta unidade.' });
+  if (novaQtd > ESTOQUE_MAX) return res.status(400).json({ sucesso: false, erro: 'Estoque acima do limite permitido (' + ESTOQUE_MAX.toLocaleString('pt-BR') + ') — confira a quantidade.' });
+  DB.estoque_ajustes = DB.estoque_ajustes || [];
+  DB.estoque_ajustes.push(carimbarEmpresa(req, { produto_id: e.produto_id, tipo: tipoAjuste, qty: qtdAjuste.valor, id: nextId('ajustes'), unidade_id: unidadeId, criado_em: agora() }));
+  e.qty = novaQtd;
   e.ultimo_ajuste = agora();
   saveDB();
-  res.json({ sucesso: true, mensagem: 'Ajuste de estoque realizado!' });
+  res.json({ sucesso: true, mensagem: 'Ajuste de estoque realizado!', qty: e.qty });
 });
 
 // ===== LOG DE AUDITORIA =====

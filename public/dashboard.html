@@ -1662,7 +1662,7 @@ async function apiExcluir(url, corpo){
    é esquecida depois do sucesso — cadastrar outro igual em seguida é uma
    submissão nova, com chave nova. */
 var _chavesIdempotencia = {};
-var _ROTAS_CRIACAO_IDEMPOTENTE = ['/api/produtos/salvar','/api/clientes/salvar','/api/fornecedores/salvar','/api/funcionarios/salvar','/api/contabilidade/conta/criar','/api/comandas/criar','/api/metas/salvar'];
+var _ROTAS_CRIACAO_IDEMPOTENTE = ['/api/produtos/salvar','/api/clientes/salvar','/api/fornecedores/salvar','/api/funcionarios/salvar','/api/contabilidade/conta/criar','/api/comandas/criar','/api/metas/salvar','/api/venda/criar'];
 function _assinaturaSubmissao(path, data){
   var copia = Object.assign({}, data || {});
   delete copia.senha_usuario; delete copia.senha_confirmacao; delete copia.senha_adm; delete copia.senha_operador; delete copia.__qrValidado; delete copia.senha;

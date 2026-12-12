@@ -409,13 +409,16 @@ async function finalizar(e){
   if(tipo==='encomenda' && !dataEncomenda){ msg.innerHTML='<span style="color:#a00">Informe a data da encomenda.</span>'; return; }
   const btn=document.getElementById('submitOrder'); btn.disabled=true; msg.textContent='Enviando pedido...';
   try{
+    if(!window._chavePedidoSite) window._chavePedidoSite='loja-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,12);
     const r=await post('/api/site/pedido',{
+      chave_idempotencia:window._chavePedidoSite,
       cliente_nome:nome, telefone, email:document.getElementById('customerEmail').value.trim(),
       endereco, tipo_entrega:tipo, data_encomenda:dataEncomenda,
       cupom:document.getElementById('coupon').value.trim(), observacao:document.getElementById('note').value.trim(),
       itens:cart.map(c=>({produto_id:c.id, quantidade:c.qtd}))
     });
     if(!r.sucesso) throw new Error(r.erro||'Falha ao enviar o pedido');
+    window._chavePedidoSite=null;
     try{ localStorage.setItem(STORAGE_KEYS.ultimoPedido, JSON.stringify({numero:r.numero, telefone})); }catch(e){}
     cart=[]; saveCart(); renderCart();
     msg.innerHTML='<div class="notice">✅ <b>Pedido enviado! Seu pedido nº '+esc(r.numero||'')+'</b><br>Total: '+money(r.total||0)+'<br>Acompanhe em <b>Consultar pedido</b> com o número e o telefone.</div>';
