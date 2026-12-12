@@ -23,7 +23,7 @@ const MODULOS_COMUNS = ['dashboard', 'agenda', 'post-its', 'calculadora', 'ponto
 // modulosDoUsuario() e espelhado no front (MODULOS_SO_ADM em dashboard.html).
 // 'seguranca' (Segurança/Pânico) fica fora de propósito: a política permite
 // que qualquer funcionário autenticado acione o alerta da filial.
-const MODULOS_SO_ADM = ['gerente', 'controle-matriz', 'matriz', 'gestao-sap', 'gestao-juridico', 'gestao-edras', 'planejamento', 'folha_pagamento', 'bot-config', 'bot-celular', 'ia-vendas', 'meta-ia', 'site-stats', 'site-eventos', 'site-clientes', 'site-pedidos', 'auditoria', 'auditoria-exclusoes', 'suporte_tecnico', 'backup', 'admin', 'descontos-parceiros', 'caixas-adm', 'configuracoes', 'acesso-remoto', 'permissoes'];
+const MODULOS_SO_ADM = ['gerente', 'controle-matriz', 'matriz', 'gestao-sap', 'gestao-juridico', 'gestao-edras', 'planejamento', 'folha_pagamento', 'bot-config', 'bot-celular', 'ia-vendas', 'meta-ia', 'site-stats', 'site-eventos', 'site-clientes', 'site-pedidos', 'auditoria', 'auditoria-exclusoes', 'suporte_tecnico', 'backup', 'admin', 'descontos-parceiros', 'caixas-adm', 'configuracoes', 'acesso-remoto', 'permissoes', 'assinatura', 'plataforma-empresas'];
 
 // Perfis padrão (mesma matriz usada em public/dashboard.html).
 // Caixa: SOMENTE Ponto e PDV. Atendente: PDV + consultar/cadastrar cliente
@@ -317,7 +317,12 @@ const POLITICA = {
   // diretoria do grupo, CEO vendo todos) é imposto no handler.
   'meetings': { ler: null, escrever: null },
   'meeting': { ler: null, escrever: null },
-  'presenca': { ler: null, escrever: null }
+  'presenca': { ler: null, escrever: null },
+  // Cobrança (item 6): o handler decide — resumo para qualquer logado,
+  // tela Assinatura só do ADM da empresa, plataforma só da allowlist
+  // do ambiente (PLATAFORMA_ADMIN_MATRICULAS/ADMIN_EMAIL).
+  'assinatura': { ler: null, escrever: null },
+  'plataforma': { ler: null, escrever: null }
 };
 
 // Exceções explícitas (subcaminho completo) que exigem administrador total.
@@ -513,7 +518,7 @@ function filtrarPorEscopo(payload, unidadeIds, profundidade = 0) {
 }
 
 // Rotas que já aplicam o próprio escopo e não devem ser filtradas de novo.
-const ROTAS_ESCOPO_PROPRIO = [/^\/api\/atendimento/, /^\/api\/gestao/, /^\/api\/site\//, /^\/api\/bot\//, /^\/api\/grupo\//, /^\/api\/meetings(\/|$)/, /^\/api\/meeting\//, /^\/api\/presenca$/];
+const ROTAS_ESCOPO_PROPRIO = [/^\/api\/atendimento/, /^\/api\/gestao/, /^\/api\/site\//, /^\/api\/bot\//, /^\/api\/grupo\//, /^\/api\/meetings(\/|$)/, /^\/api\/meeting\//, /^\/api\/presenca$/, /^\/api\/assinatura(\/|$)/, /^\/api\/plataforma(\/|$)/];
 
 // Somente segmentos transacionais são filtrados por unidade. Catálogos
 // compartilhados (produtos, clientes, fornecedores, unidades) continuam

@@ -27,6 +27,7 @@ const gzipAsync = promisify(zlib.gzip);
 const { createClient } = require('@supabase/supabase-js');
 const atendimento = require('./atendimento');
 const { criarPersistencia } = require('./persistencia');
+const assinatura = require('./assinatura');
 let nodemailer, XLSX, docx;
 try { nodemailer = require('nodemailer'); } catch(e) { console.log('nodemailer não instalado - email desativado'); }
 try { XLSX = require('xlsx'); } catch(e) { console.log('xlsx não instalado - Excel desativado'); }
@@ -38,6 +39,25 @@ const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_KEY;
 const USAR_SUPABASE = !!(SUPABASE_URL && SUPABASE_KEY);
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || '';
+// Cobrança recorrente (item 6): modo de bloqueio e Pix manual.
+// ASSINATURA_MODO=aviso (padrão: ninguém bloqueado) | suave | total.
+// Só o usuário liga suave/total no ambiente — deploy nunca bloqueia.
+// Pix manual: ASSINATURA_PIX_CHAVE/NOME/INSTRUCOES (chave da plataforma
+// mostrada na tela Assinatura; sem chave, a tela avisa que falta
+// configurar e o registro de comprovante continua possível).
+// Plataforma (tela Empresas e Assinaturas): PLATAFORMA_ADMIN_MATRICULAS
+// (matrículas separadas por vírgula) e/ou ADMIN_EMAIL (e-mail do ADM).
+const ASSINATURA_MODO = assinatura.normalizarModo(process.env.ASSINATURA_MODO);
+if (process.env.ASSINATURA_MODO && ASSINATURA_MODO !== String(process.env.ASSINATURA_MODO).trim().toLowerCase()) {
+  console.warn('[assinatura] ASSINATURA_MODO inválido ("' + process.env.ASSINATURA_MODO + '") — usando "aviso" (nada bloqueia). Valores: aviso, suave, total.');
+}
+const ASSINATURA_PIX = {
+  chave: String(process.env.ASSINATURA_PIX_CHAVE || '').trim(),
+  nome: String(process.env.ASSINATURA_PIX_NOME || '').trim(),
+  instrucoes: String(process.env.ASSINATURA_PIX_INSTRUCOES || '').trim()
+};
+const PLATAFORMA_ADMIN_MATRICULAS = new Set(String(process.env.PLATAFORMA_ADMIN_MATRICULAS || '')
+  .split(',').map(s => s.trim().toLowerCase()).filter(Boolean));
 const ADMIN_RECOVERY_TOKEN = process.env.ADMIN_RECOVERY_TOKEN || '';
 const BACKUP_ADMIN_TOKEN = process.env.BACKUP_ADMIN_TOKEN || '';
 const BACKUP_DIR = process.env.BACKUP_DIR || (process.env.RENDER_DISK_PATH ? path.join(process.env.RENDER_DISK_PATH, 'backups') : path.join(__dirname, 'backups'));
@@ -249,7 +269,7 @@ app.use((req, res, next) => {
 // ===== ARQUIVOS PÚBLICOS (lista fechada) =====
 // Nada da raiz do projeto é servido como estático: data.json, server-supabase.js,
 // package.json, .git, *.sql e afins ficam inacessíveis por HTTP.
-const ARQUIVO_SENSIVEL = /^\/(?:data\.json|server-supabase\.js|server_antes_seguranca\.js|gestao-router(?:\.original)?\.js|atendimento\.js|permissoes\.js|package(?:-lock)?\.json|node_modules(?:\/|$)|backups?(?:\/|$)|\.git(?:\/|$)|\.env[^/]*|\.gitignore|[^/]*\.sql|[^/]*\.log|[^/]*\.md|testes?(?:\/|$)|[^/]*\.test\.js)$/i;
+const ARQUIVO_SENSIVEL = /^\/(?:data\.json|server-supabase\.js|server_antes_seguranca\.js|gestao-router(?:\.original)?\.js|atendimento\.js|permissoes\.js|assinatura\.js|persistencia\.js|package(?:-lock)?\.json|node_modules(?:\/|$)|backups?(?:\/|$)|\.git(?:\/|$)|\.env[^/]*|\.gitignore|[^/]*\.sql|[^/]*\.log|[^/]*\.md|testes?(?:\/|$)|[^/]*\.test\.js)$/i;
 app.use((req, res, next) => {
   if (ARQUIVO_SENSIVEL.test(req.path)) return res.status(404).type('text/plain').send('Não encontrado.');
   return next();
@@ -363,6 +383,53 @@ app.use(permissoes.middlewareApi({
   agora
 }));
 
+// ===== COBRANÇA: PORTÃO DE BLOQUEIO POR ASSINATURA (item 6) =====
+// Roda depois da autenticação (req.usuario pronto) e antes de qualquer
+// rota. Modo AVISO (padrão) nunca bloqueia — só banner/tela mostram a
+// situação. SUAVE recusa escrita nova da empresa bloqueada mantendo a
+// leitura. TOTAL devolve 402 ao usuário comum e deixa o ADM em sessão
+// restrita (tela Assinatura para pagar + exportar). Empresa 1 sempre
+// isenta antes de qualquer regra; diretoria de grupo (somente leitura
+// consolidada, sem empresa própria) e rotas públicas (loja, login,
+// status) não passam pelo portão. Sessões já abertas passam a receber
+// 402 na próxima requisição — o estado é lido a cada chamada.
+app.use((req, res, next) => {
+  if (ASSINATURA_MODO === 'aviso') return next();
+  const caminho = String(req.path || '');
+  if (!caminho.startsWith('/api/')) return next();
+  const usuario = req.usuario;
+  if (!usuario) return next(); // sem sessão: loja pública/login seguem livres
+  // Rota pública COM sessão do painel passa pelo portão (ex.: GET
+  // /api/produtos é público para a vitrine, mas logado é leitura do
+  // ERP). Ficam livres login/status/identidade e a vitrine com ?loja=.
+  if (permissoes.rotaPublica(req.method, caminho)
+    && (req.loja_empresa_id
+      || ['/api/login', '/api/logout', '/api/status', '/api/health', '/api/empresa-publica'].includes(caminho))) {
+    return next();
+  }
+  if (usuario.tipo_usuario === 'diretoria' || usuario.tipo_sessao === 'diretoria') return next();
+  const empresaId = empresaIdDe(req);
+  if (empresaId === EMPRESA_PADRAO) return next(); // Assados isenta sempre
+  const empresa = empresaAssinaturaDe(empresaId);
+  if (!empresa) return next();
+  const { estado } = assinaturaDaEmpresa(empresa);
+  const decisao = assinatura.decisaoAcesso({
+    estado, modo: ASSINATURA_MODO, eh_admin: ehAdminTotal(usuario),
+    metodo: req.method, caminho
+  });
+  if (decisao.permitido) return next();
+  return res.status(decisao.status).json({
+    sucesso: false,
+    assinatura_bloqueada: true,
+    situacao: estado.situacao,
+    modo: ASSINATURA_MODO,
+    plano: estado.plano,
+    vencimento: estado.referencia,
+    carencia_ate: estado.carencia_ate,
+    erro: decisao.mensagem
+  });
+});
+
 // ===== ESCRITA SÓ RESPONDE SUCESSO DEPOIS DE PERSISTIDA (2026-12-12) =====
 // Diagnóstico profundo item 2(a): a rota respondia sucesso e a gravação
 // acontecia depois (ou nunca, se a fila desistisse/restart). Este
@@ -452,6 +519,14 @@ let SESSOES_GRUPO_OK = !USAR_SUPABASE;
 // GRUPO_SQL28_DESLIGADO=1 força a janela pré-migração (testes).
 let GRUPO_SQL28_OK = !USAR_SUPABASE && process.env.GRUPO_SQL28_DESLIGADO !== '1';
 let grupoSql28UltimaTentativa = 0;
+// Cobrança (sql/33): colunas de assinatura em empresas + tabela
+// pagamentos_assinatura. Mesmo padrão opcional: sem a migração, o
+// estado vive em configuracoes_sistema (chave assinatura_estado, JSON
+// por empresa) e tudo funciona; rodar a sql/33 liga o espelho nas
+// colunas/tabela sem restart (garantirAssinaturaSql33).
+// ASSINATURA_SQL33_DESLIGADO=1 força a janela pré-migração (testes).
+let ASSINATURA_SQL33_OK = !USAR_SUPABASE && process.env.ASSINATURA_SQL33_DESLIGADO !== '1';
+let assinaturaSql33UltimaTentativa = 0;
 
 // ===== MULTINEGÓCIO — isolamento por empresa (fase 1) =====
 // A Assados Nobre é a empresa nº 1 (sql/22). Toda leitura de lista filtra
@@ -971,6 +1046,25 @@ async function loadDB() {
       GRUPO_SQL28_OK = false;
       console.warn('[grupos] falha ao carregar histórico/prestações (sql/28):', e.message);
     }
+    // Cobrança (sql/33): carga opcional igual à dos grupos, fora da
+    // saúde do banco (status segue 95/95). Sem a migração, o estado da
+    // assinatura vem de configuracoes_sistema e nada mais muda.
+    try {
+      const p = await supabase.from('pagamentos_assinatura').select('*');
+      const e = await supabase.from('empresas').select('id, assinatura_vencimento, assinatura_isenta').limit(1);
+      if (!p.error && !e.error && process.env.ASSINATURA_SQL33_DESLIGADO !== '1') {
+        DB.pagamentos_assinatura = p.data || [];
+        ASSINATURA_SQL33_OK = true;
+      } else {
+        DB.pagamentos_assinatura = [];
+        ASSINATURA_SQL33_OK = false;
+        console.warn('[assinatura] sql/33-assinatura.sql ainda não rodada no Supabase — cobrança funcionando via configuracoes_sistema (assinatura_estado); rode a migração para espelhar em empresas/pagamentos_assinatura.');
+      }
+    } catch (e) {
+      DB.pagamentos_assinatura = [];
+      ASSINATURA_SQL33_OK = false;
+      console.warn('[assinatura] falha ao carregar pagamentos_assinatura (sql/33):', e.message);
+    }
     STATUS_BANCO = { tipo: 'supabase', conectado: falhas.length === 0, tabelas_carregadas: TABELAS.length + 1 - falhas.length, total_tabelas: TABELAS.length + 1, tabelas_com_erro: [...new Set(falhas)] };
     console.log(STATUS_BANCO.conectado ? '✅ Supabase carregado -' : '⚠️ Supabase carregado parcialmente -', STATUS_BANCO.tabelas_carregadas, '/', STATUS_BANCO.total_tabelas, 'tabelas');
   } else {
@@ -979,6 +1073,8 @@ async function loadDB() {
     DB.grupo_diretores = DB.grupo_diretores || [];
     DB.grupo_valor_marca_historico = DB.grupo_valor_marca_historico || [];
     DB.grupo_prestacoes = DB.grupo_prestacoes || [];
+    DB.pagamentos_assinatura = DB.pagamentos_assinatura || [];
+    ASSINATURA_SQL33_OK = process.env.ASSINATURA_SQL33_DESLIGADO !== '1';
     GRUPOS_MIGRACAO_OK = true; SESSOES_GRUPO_OK = true;
     GRUPO_SQL28_OK = process.env.GRUPO_SQL28_DESLIGADO !== '1';
     if (!DB.unidades || !DB.unidades.length) seed();
@@ -1065,6 +1161,10 @@ function prepararLinhasPersistencia(tabela, linhas) {
   // Janela pré-sql/25: sem as colunas de grupo, o upsert de empresas com
   // grupo_id/regiao derrubaria a gravação de TODAS as empresas.
   if (tabela === 'empresas' && !GRUPOS_MIGRACAO_OK) dados = dados.map(r => { const c = { ...r }; delete c.grupo_id; delete c.regiao; delete c.grupo_entrou_em; delete c.grupo_entrou_por; return c; });
+  // Janela pré-sql/33: sem as colunas de assinatura, o upsert de
+  // empresas com assinatura_* derrubaria a gravação de TODAS as
+  // empresas. Em memória e em configuracoes_sistema o estado segue.
+  if (tabela === 'empresas' && !ASSINATURA_SQL33_OK) dados = dados.map(r => { const c = { ...r }; delete c.assinatura_vencimento; delete c.assinatura_isenta; delete c.assinatura_isenta_motivo; delete c.assinatura_atualizado_em; delete c.assinatura_atualizado_por; return c; });
   if (tabela === 'sessoes' && !SESSOES_GRUPO_OK) dados = dados.map(r => { const c = { ...r }; delete c.tipo_sessao; delete c.grupo_id; delete c.diretor_id; delete c.papel_grupo; delete c.regiao_grupo; return c; });
   // meeting_posicao é NOT NULL no banco vivo: null derruba o upsert.
   if (tabela === 'usuario_painel_prefs') dados = dados.map(r => (r && r.meeting_posicao == null) ? { ...r, meeting_posicao: {} } : r);
@@ -1635,8 +1735,543 @@ app.get('/api/auditoria/exclusoes', (req, res) => {
 });
 
 app.get('/api/status', (req, res) => {
-  res.json({ ok:true, banco: STATUS_BANCO, persistencia: persistencia ? persistencia.estado() : { tipo: 'arquivo_local', falha: falhaArquivoLocal }, instancia: estadoInstancia(), total_funcionarios: daEmpresa(req, DB.funcionarios || []).length, usando_supabase: USAR_SUPABASE, hora: new Date().toISOString() });
+  res.json({ ok:true, banco: STATUS_BANCO, persistencia: persistencia ? persistencia.estado() : { tipo: 'arquivo_local', falha: falhaArquivoLocal }, instancia: estadoInstancia(), assinatura: { modo: ASSINATURA_MODO, sql33_ok: ASSINATURA_SQL33_OK, pix_configurada: !!ASSINATURA_PIX.chave }, total_funcionarios: daEmpresa(req, DB.funcionarios || []).length, usando_supabase: USAR_SUPABASE, hora: new Date().toISOString() });
 });
+
+// ===== COBRANÇA RECORRENTE — ASSINATURA POR EMPRESA (item 6) =====
+// Planos decididos em 2026-12-12: Essencial R$ 79,90/mês (empresa
+// única, módulos essenciais, loja) e Completo R$ 149,90/mês (filiais,
+// segmentos avançados, grupo/diretoria) — divisão completa em
+// assinatura.js. Trial de 30 dias do cadastro público ligado ao
+// estado; carência de 7 dias após o vencimento; modos por ambiente
+// ASSINATURA_MODO=aviso|suave|total (padrão aviso: ninguém bloqueado
+// sem o usuário ligar). Empresa 1 (Casa de Assados) sempre isenta.
+//
+// Armazenamento: o estado canônico vive em configuracoes_sistema,
+// chave `assinatura_estado` (JSON por empresa: plano, vencimento,
+// isenção, pagamentos Pix e eventos de auditoria) — funciona antes da
+// sql/33 e persiste com upsert aguardado (sem sucesso falso). Depois
+// da sql/33, o mesmo estado é espelhado nas colunas empresas.
+// assinatura_* e na tabela pagamentos_assinatura (relatório/SQL); se
+// o espelho falhar, a resposta avisa (espelho_erro) sem desfazer o
+// registro canônico já confirmado. empresas.plano/trial_ate (colunas
+// que já existem) acompanham plano/trial como sempre.
+//
+// Pix MANUAL nesta etapa (sem provedor automático): a tela mostra
+// valor + chave da plataforma (ASSINATURA_PIX_*), a empresa registra
+// o comprovante (valor/data/referência) e a plataforma confirma na
+// tela Empresas e Assinaturas, estendendo o ciclo com auditoria.
+function empresaAssinaturaDe(empresaId) {
+  const id = Number(empresaId) || EMPRESA_PADRAO;
+  const empresa = (DB.empresas || []).find(e => Number(e && e.id) === id) || null;
+  if (empresa) return empresa;
+  // A empresa 1 pode não ter linha em empresas no modo local/legado.
+  if (id === EMPRESA_PADRAO) return { id: EMPRESA_PADRAO, nome: 'Casa de Assados', plano: 'full', status: 'ativa' };
+  return null;
+}
+function lerEstadoAssinaturaSalvo(empresaId) {
+  try {
+    const bruto = configSistema('assinatura_estado', empresaId);
+    const v = bruto ? JSON.parse(bruto) : null;
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+      return {
+        plano: assinatura.normalizarPlano(v.plano),
+        vencimento: assinatura.dataValidaISO(v.vencimento),
+        isenta: v.isenta === true,
+        isenta_motivo: v.isenta_motivo || null,
+        pagamentos: Array.isArray(v.pagamentos) ? v.pagamentos : [],
+        eventos: Array.isArray(v.eventos) ? v.eventos : [],
+        atualizado_em: v.atualizado_em || null,
+        atualizado_por: v.atualizado_por || null
+      };
+    }
+  } catch (e) { /* JSON ilegível: cai para as colunas da empresa */ }
+  return { plano: null, vencimento: null, isenta: false, isenta_motivo: null, pagamentos: [], eventos: [], atualizado_em: null, atualizado_por: null };
+}
+function assinaturaDaEmpresa(empresa) {
+  const salvo = lerEstadoAssinaturaSalvo(empresa.id);
+  const plano = salvo.plano || assinatura.normalizarPlano(empresa.plano);
+  const vencimento = salvo.vencimento || assinatura.dataValidaISO(empresa.assinatura_vencimento);
+  const isenta = salvo.isenta || empresa.assinatura_isenta === true;
+  const estado = assinatura.estadoAssinatura({
+    empresa_id: empresa.id, plano, trial_ate: empresa.trial_ate,
+    vencimento, isenta, hoje: hoje()
+  });
+  return { salvo, estado, plano, vencimento, isenta };
+}
+function usoAssinaturaEmpresa(empresa) {
+  const unidades = (DB.unidades || []).filter(u => Number((u && u.empresa_id) || EMPRESA_PADRAO) === Number(empresa.id) && u.ativo !== false);
+  return {
+    unidades: unidades.length,
+    filiais: unidades.filter(u => String(u.tipo || '').toLowerCase() === 'filial' || u.e_matriz === false).length,
+    grupo: !!empresa.grupo_id,
+    segmento: String(configSistema('empresa_segmento', empresa.id) || '').trim() || null
+  };
+}
+function ehPlataformaAdmin(usuario) {
+  if (!usuario || usuario.tipo_usuario === 'diretoria' || usuario.tipo_sessao === 'diretoria') return false;
+  const matricula = String(usuario.matricula || '').trim().toLowerCase();
+  if (matricula && PLATAFORMA_ADMIN_MATRICULAS.has(matricula)) return true;
+  const email = String(usuario.email || '').trim().toLowerCase();
+  if (email && ADMIN_EMAIL && email === String(ADMIN_EMAIL).trim().toLowerCase()) return true;
+  return false;
+}
+function resumoAssinatura(empresa, usuario) {
+  const { estado, isenta } = assinaturaDaEmpresa(empresa);
+  const info = assinatura.planoInfo(estado.plano);
+  return {
+    empresa_id: Number(empresa.id),
+    empresa_nome: empresa.nome || empresa.razao_social || ('Empresa ' + empresa.id),
+    situacao: estado.situacao,
+    situacao_rotulo: assinatura.ROTULOS_SITUACAO[estado.situacao] || estado.situacao,
+    plano: estado.plano,
+    plano_rotulo: info ? info.nome : null,
+    preco: info ? info.preco : null,
+    preco_formatado: info ? assinatura.precoFormatado(info.id) : null,
+    trial_ate: estado.trial_ate,
+    vencimento: estado.vencimento,
+    referencia: estado.referencia,
+    dias_restantes: estado.dias_restantes,
+    dias_vencida: estado.dias_vencida,
+    carencia_ate: estado.carencia_ate,
+    bloqueada: estado.bloqueada,
+    isenta: estado.situacao === 'isenta',
+    isenta_manual: isenta,
+    modo: ASSINATURA_MODO,
+    mensagem: assinatura.mensagemSituacao(estado, ASSINATURA_MODO),
+    eh_admin: ehAdminTotal(usuario),
+    plataforma_admin: ehPlataformaAdmin(usuario),
+    uso: usoAssinaturaEmpresa(empresa),
+    limites: info ? info.limites : null
+  };
+}
+function linhaPagamentoAssinatura(empresaId, p) {
+  return {
+    id: String(p.id),
+    empresa_id: Number(empresaId),
+    plano: p.plano || null,
+    valor: Number(p.valor || 0),
+    data_pagamento: p.data_pagamento || null,
+    referencia: p.referencia || null,
+    status: p.status || 'aguardando_confirmacao',
+    registrado_por: p.registrado_por || null,
+    registrado_em: p.registrado_em || null,
+    confirmado_por: p.confirmado_por || null,
+    confirmado_em: p.confirmado_em || null,
+    motivo_recusa: p.motivo_recusa || null,
+    vencimento_antes: p.vencimento_antes || null,
+    vencimento_depois: p.vencimento_depois || null,
+    criado_em: p.registrado_em || agora(),
+    atualizado_em: agora()
+  };
+}
+// Re-detecta a sql/33 em tempo de execução (padrão grupo sql/28):
+// rodar a migração liga o espelho sem restart. Pagamentos que só
+// existam na tabela (ex.: gravados por outra via) entram no estado.
+async function garantirAssinaturaSql33() {
+  if (ASSINATURA_SQL33_OK) return true;
+  if (process.env.ASSINATURA_SQL33_DESLIGADO === '1') return false;
+  if (!USAR_SUPABASE) { ASSINATURA_SQL33_OK = true; return true; }
+  if (Date.now() - assinaturaSql33UltimaTentativa < 60000) return false;
+  assinaturaSql33UltimaTentativa = Date.now();
+  try {
+    const p = await supabase.from('pagamentos_assinatura').select('*');
+    const e = await supabase.from('empresas').select('id, assinatura_vencimento, assinatura_isenta').limit(1);
+    if (p.error || e.error) return false;
+    DB.pagamentos_assinatura = p.data || [];
+    ASSINATURA_SQL33_OK = true;
+    console.log('[assinatura] sql/33 detectada — espelho em empresas/pagamentos_assinatura ligado.');
+    return true;
+  } catch (err) { return false; }
+}
+// Grava o estado com upsert aguardado; falha desfaz a memória (sem
+// sucesso falso). `evento` entra na auditoria do próprio estado.
+async function gravarAssinatura(empresa, salvo, ator, evento) {
+  const anteriorSalvo = lerEstadoAssinaturaSalvo(empresa.id);
+  const anteriorEmpresa = {
+    plano: empresa.plano, trial_ate: empresa.trial_ate,
+    assinatura_vencimento: empresa.assinatura_vencimento,
+    assinatura_isenta: empresa.assinatura_isenta,
+    assinatura_isenta_motivo: empresa.assinatura_isenta_motivo,
+    assinatura_atualizado_em: empresa.assinatura_atualizado_em,
+    assinatura_atualizado_por: empresa.assinatura_atualizado_por
+  };
+  salvo.atualizado_em = agora();
+  salvo.atualizado_por = ator || null;
+  if (evento) {
+    salvo.eventos = [...(salvo.eventos || []), { em: agora(), por: ator || null, ...evento }].slice(-200);
+  }
+  if (salvo.plano) empresa.plano = salvo.plano;
+  empresa.assinatura_vencimento = salvo.vencimento || null;
+  empresa.assinatura_isenta = salvo.isenta === true;
+  empresa.assinatura_isenta_motivo = salvo.isenta_motivo || null;
+  empresa.assinatura_atualizado_em = salvo.atualizado_em;
+  empresa.assinatura_atualizado_por = ator || null;
+  try {
+    if (USAR_SUPABASE) {
+      const { error } = await upsertConfigSistema('assinatura_estado', JSON.stringify(salvo), empresa.id);
+      if (error) throw error;
+    }
+  } catch (e) {
+    Object.assign(empresa, anteriorEmpresa);
+    salvarConfigSistema('assinatura_estado', JSON.stringify(anteriorSalvo), empresa.id);
+    throw e;
+  }
+  salvarConfigSistema('assinatura_estado', JSON.stringify(salvo), empresa.id);
+  saveDB(['empresas', 'configuracoes_sistema']);
+  let espelhoErro = null;
+  if (ASSINATURA_SQL33_OK && USAR_SUPABASE && Array.isArray(salvo.pagamentos) && salvo.pagamentos.length) {
+    try {
+      const linhas = salvo.pagamentos.map(p => linhaPagamentoAssinatura(empresa.id, p));
+      const { error } = await supabase.from('pagamentos_assinatura').upsert(linhas, { onConflict: 'id' });
+      if (error) espelhoErro = error.message;
+      else {
+        DB.pagamentos_assinatura = DB.pagamentos_assinatura || [];
+        for (const linha of linhas) {
+          const i = DB.pagamentos_assinatura.findIndex(x => String(x.id) === String(linha.id));
+          if (i >= 0) DB.pagamentos_assinatura[i] = linha; else DB.pagamentos_assinatura.push(linha);
+        }
+      }
+    } catch (e) { espelhoErro = e.message; }
+    if (espelhoErro) console.error('[assinatura] espelho pagamentos_assinatura falhou (estado canônico já gravado):', espelhoErro);
+  } else if (!USAR_SUPABASE && Array.isArray(salvo.pagamentos)) {
+    DB.pagamentos_assinatura = (DB.pagamentos_assinatura || [])
+      .filter(x => Number(x.empresa_id) !== Number(empresa.id))
+      .concat(salvo.pagamentos.map(p => linhaPagamentoAssinatura(empresa.id, p)));
+    saveDB();
+  }
+  return { espelho_erro: espelhoErro };
+}
+function atorAssinatura(req) {
+  const u = req.usuario || {};
+  return u.matricula || (u.id !== undefined ? String(u.id) : null);
+}
+function exigirAdmAssinatura(req, res) {
+  if (!ehAdminTotal(req.usuario)) {
+    res.status(403).json({ sucesso: false, erro: 'Somente o administrador da empresa gerencia a assinatura.' });
+    return null;
+  }
+  const empresa = empresaAssinaturaDe(empresaIdDe(req));
+  if (!empresa) {
+    res.status(404).json({ sucesso: false, erro: 'Empresa da sessão não encontrada.' });
+    return null;
+  }
+  return empresa;
+}
+function exigirPlataforma(req, res) {
+  if (ehPlataformaAdmin(req.usuario)) return true;
+  const configurado = PLATAFORMA_ADMIN_MATRICULAS.size > 0 || !!ADMIN_EMAIL;
+  res.status(403).json({
+    sucesso: false,
+    erro: configurado
+      ? 'Área da plataforma: somente o administrador da plataforma (LcAdvisory) acessa Empresas e Assinaturas.'
+      : 'Área da plataforma ainda não configurada: defina PLATAFORMA_ADMIN_MATRICULAS (matrículas separadas por vírgula) e/ou ADMIN_EMAIL no ambiente do servidor e reinicie.'
+  });
+  return false;
+}
+function catalogoPlanosAssinatura() {
+  return Object.values(assinatura.PLANOS).map(p => ({
+    id: p.id, nome: p.nome, preco: p.preco,
+    preco_formatado: assinatura.precoFormatado(p.id),
+    resumo: p.resumo, inclui: p.inclui, limites: p.limites
+  }));
+}
+
+// Resumo para banner/login: qualquer usuário logado vê a situação da
+// própria empresa (sem chave Pix nem histórico — isso é do ADM).
+app.get('/api/assinatura/resumo', (req, res) => {
+  const empresa = empresaAssinaturaDe(empresaIdDe(req));
+  if (!empresa) return res.status(404).json({ sucesso: false, erro: 'Empresa da sessão não encontrada.' });
+  res.json({ sucesso: true, assinatura: resumoAssinatura(empresa, req.usuario) });
+});
+
+// Tela Assinatura do ADM: plano, situação, vencimento, Pix manual e
+// histórico de pagamentos/eventos da própria empresa.
+app.get('/api/assinatura', async (req, res) => {
+  const empresa = exigirAdmAssinatura(req, res);
+  if (!empresa) return;
+  await garantirAssinaturaSql33();
+  const { salvo } = assinaturaDaEmpresa(empresa);
+  res.json({
+    sucesso: true,
+    assinatura: resumoAssinatura(empresa, req.usuario),
+    planos: catalogoPlanosAssinatura(),
+    pix: {
+      configurada: !!ASSINATURA_PIX.chave,
+      chave: ASSINATURA_PIX.chave || null,
+      nome: ASSINATURA_PIX.nome || null,
+      instrucoes: ASSINATURA_PIX.instrucoes || 'Pague o valor do plano na chave Pix acima e registre o comprovante aqui (valor, data e referência). A confirmação é manual pela plataforma e estende o vencimento por um mês.'
+    },
+    pagamentos: [...(salvo.pagamentos || [])].reverse(),
+    eventos: [...(salvo.eventos || [])].reverse().slice(0, 50),
+    sql33_ok: ASSINATURA_SQL33_OK
+  });
+});
+
+// Trocar de plano (ADM). Sem prorata nesta etapa: o novo plano vale
+// nos limites desde já e o valor novo vale do próximo pagamento.
+// Downgrade não apaga filial/grupo/segmento existente — só recusa
+// criação nova fora do plano (aviso no retorno).
+app.post('/api/assinatura/plano', async (req, res) => {
+  const empresa = exigirAdmAssinatura(req, res);
+  if (!empresa) return;
+  const plano = assinatura.normalizarPlano((req.body || {}).plano);
+  if (!plano) return res.status(400).json({ sucesso: false, erro: 'Plano inválido — escolha essencial ou completo.' });
+  const { salvo, estado } = assinaturaDaEmpresa(empresa);
+  if (estado.situacao === 'isenta') return res.status(409).json({ sucesso: false, erro: 'Empresa isenta de cobrança: não há plano para trocar.' });
+  const anterior = salvo.plano || assinatura.normalizarPlano(empresa.plano);
+  salvo.plano = plano;
+  try {
+    const gravacao = await gravarAssinatura(empresa, salvo, atorAssinatura(req),
+      { tipo: 'troca_plano', de: anterior, para: plano, origem: 'adm_empresa' });
+    const uso = usoAssinaturaEmpresa(empresa);
+    const avisos = [];
+    if (plano === 'essencial' && uso.unidades > 1) avisos.push('Sua empresa já tem ' + uso.unidades + ' unidades: elas continuam funcionando; o Essencial só recusa criar filial nova.');
+    if (plano === 'essencial' && uso.grupo) avisos.push('Sua empresa já está num grupo: o vínculo continua; o Essencial só recusa formar/entrar em grupo novo.');
+    if (plano === 'essencial' && assinatura.SEGMENTOS_AVANCADOS.includes(uso.segmento || '')) avisos.push('O segmento avançado já publicado continua; o Essencial só recusa publicar segmento avançado novo.');
+    res.json({
+      sucesso: true,
+      mensagem: 'Plano alterado para ' + assinatura.PLANOS[plano].nome + ' (' + assinatura.precoFormatado(plano) + '/mês). O valor novo vale do próximo pagamento; sem cobrança proporcional nesta etapa.',
+      avisos, espelho_erro: gravacao.espelho_erro,
+      assinatura: resumoAssinatura(empresa, req.usuario)
+    });
+  } catch (e) {
+    res.status(500).json({ sucesso: false, erro: 'Não foi possível gravar o plano: ' + e.message });
+  }
+});
+
+// Registrar comprovante Pix (ADM): fica aguardando a confirmação
+// manual da plataforma. Mesma referência pendente não duplica.
+app.post('/api/assinatura/pagamento-pix', async (req, res) => {
+  const empresa = exigirAdmAssinatura(req, res);
+  if (!empresa) return;
+  const { salvo, estado, plano } = assinaturaDaEmpresa(empresa);
+  if (estado.situacao === 'isenta') return res.status(409).json({ sucesso: false, erro: 'Empresa isenta de cobrança: não há pagamento para registrar.' });
+  const b = req.body || {};
+  const planoPagamento = assinatura.normalizarPlano(b.plano) || plano;
+  if (!planoPagamento) return res.status(400).json({ sucesso: false, erro: 'Escolha o plano (Essencial ou Completo) antes de registrar o pagamento.' });
+  const validacao = assinatura.validarPagamentoPix(
+    { plano: planoPagamento, valor: b.valor === undefined || b.valor === '' ? assinatura.PLANOS[planoPagamento].preco : b.valor, data_pagamento: b.data_pagamento, referencia: b.referencia },
+    hoje());
+  if (validacao.erro) return res.status(400).json({ sucesso: false, erro: validacao.erro });
+  const dados = validacao.pagamento;
+  const duplicado = (salvo.pagamentos || []).find(p => p.status === 'aguardando_confirmacao'
+    && String(p.referencia || '').trim().toLowerCase() === dados.referencia.toLowerCase());
+  if (duplicado) {
+    return res.status(409).json({ sucesso: false, erro: 'Já existe um comprovante aguardando confirmação com esta referência (' + duplicado.id + '). Aguarde a plataforma confirmar ou use outra referência.', pagamento: duplicado });
+  }
+  const pagamento = {
+    id: 'pag-' + crypto.randomUUID(),
+    plano: dados.plano, valor: dados.valor,
+    data_pagamento: dados.data_pagamento, referencia: dados.referencia,
+    status: 'aguardando_confirmacao',
+    registrado_por: atorAssinatura(req), registrado_em: agora(),
+    confirmado_por: null, confirmado_em: null, motivo_recusa: null,
+    vencimento_antes: null, vencimento_depois: null
+  };
+  salvo.pagamentos = [...(salvo.pagamentos || []), pagamento];
+  if (!salvo.plano) salvo.plano = planoPagamento;
+  try {
+    const gravacao = await gravarAssinatura(empresa, salvo, atorAssinatura(req),
+      { tipo: 'pagamento_pix_registrado', pagamento_id: pagamento.id, plano: dados.plano, valor: dados.valor, referencia: dados.referencia });
+    res.status(201).json({
+      sucesso: true, pagamento, espelho_erro: gravacao.espelho_erro,
+      mensagem: 'Comprovante registrado. A plataforma confirma manualmente e o vencimento estende por um mês a partir da confirmação.',
+      assinatura: resumoAssinatura(empresa, req.usuario)
+    });
+  } catch (e) {
+    res.status(500).json({ sucesso: false, erro: 'Não foi possível registrar o comprovante: ' + e.message });
+  }
+});
+
+// ===== PLATAFORMA — EMPRESAS E ASSINATURAS (só LcAdvisory) =====
+app.get('/api/plataforma/empresas', async (req, res) => {
+  if (!exigirPlataforma(req, res)) return;
+  await garantirAssinaturaSql33();
+  const lista = [...(DB.empresas || [])];
+  if (!lista.some(e => Number(e.id) === EMPRESA_PADRAO)) lista.unshift(empresaAssinaturaDe(EMPRESA_PADRAO));
+  const empresas = lista
+    .sort((x, y) => Number(x.id) - Number(y.id))
+    .map(empresa => {
+      const { salvo } = assinaturaDaEmpresa(empresa);
+      return {
+        ...resumoAssinatura(empresa, req.usuario),
+        status_empresa: empresa.status || null,
+        criado_em: empresa.criado_em || null,
+        pagamentos: [...(salvo.pagamentos || [])].reverse(),
+        pagamentos_pendentes: (salvo.pagamentos || []).filter(p => p.status === 'aguardando_confirmacao').length,
+        eventos: [...(salvo.eventos || [])].reverse().slice(0, 30)
+      };
+    });
+  res.json({
+    sucesso: true, modo: ASSINATURA_MODO, sql33_ok: ASSINATURA_SQL33_OK,
+    pix_configurada: !!ASSINATURA_PIX.chave,
+    planos: catalogoPlanosAssinatura(), empresas
+  });
+});
+function empresaPlataforma(req, res) {
+  const empresa = empresaAssinaturaDe(Number(req.params.id));
+  if (!empresa) res.status(404).json({ sucesso: false, erro: 'Empresa não encontrada.' });
+  return empresa;
+}
+// Confirmar pagamento Pix: estende o ciclo por um mês com auditoria.
+// Confirmar de novo não estende outra vez (idempotente).
+app.post('/api/plataforma/empresas/:id/confirmar-pagamento', async (req, res) => {
+  if (!exigirPlataforma(req, res)) return;
+  const empresa = empresaPlataforma(req, res);
+  if (!empresa) return;
+  await garantirAssinaturaSql33();
+  const { salvo, vencimento } = assinaturaDaEmpresa(empresa);
+  const pagamentoId = String((req.body || {}).pagamento_id || '');
+  const pagamento = (salvo.pagamentos || []).find(p => String(p.id) === pagamentoId);
+  if (!pagamento) return res.status(404).json({ sucesso: false, erro: 'Pagamento não encontrado nesta empresa.' });
+  if (pagamento.status === 'confirmado') {
+    return res.json({ sucesso: true, ja_confirmado: true, pagamento, mensagem: 'Este pagamento já estava confirmado — o vencimento não foi estendido de novo.', assinatura: resumoAssinatura(empresa, req.usuario) });
+  }
+  if (pagamento.status !== 'aguardando_confirmacao') {
+    return res.status(409).json({ sucesso: false, erro: 'Pagamento com status "' + pagamento.status + '" não pode ser confirmado.' });
+  }
+  const vencimentoAntes = vencimento || null;
+  const vencimentoDepois = assinatura.proximoVencimento(vencimentoAntes, hoje());
+  pagamento.status = 'confirmado';
+  pagamento.confirmado_por = atorAssinatura(req);
+  pagamento.confirmado_em = agora();
+  pagamento.vencimento_antes = vencimentoAntes;
+  pagamento.vencimento_depois = vencimentoDepois;
+  if (pagamento.plano) salvo.plano = pagamento.plano;
+  salvo.vencimento = vencimentoDepois;
+  try {
+    const gravacao = await gravarAssinatura(empresa, salvo, atorAssinatura(req),
+      { tipo: 'pagamento_confirmado', pagamento_id: pagamento.id, valor: pagamento.valor, vencimento_antes: vencimentoAntes, vencimento_depois: vencimentoDepois });
+    res.json({
+      sucesso: true, pagamento, espelho_erro: gravacao.espelho_erro,
+      mensagem: 'Pagamento confirmado. Novo vencimento: ' + vencimentoDepois.split('-').reverse().join('/') + '.',
+      assinatura: resumoAssinatura(empresa, req.usuario)
+    });
+  } catch (e) {
+    res.status(500).json({ sucesso: false, erro: 'Não foi possível confirmar o pagamento: ' + e.message });
+  }
+});
+app.post('/api/plataforma/empresas/:id/recusar-pagamento', async (req, res) => {
+  if (!exigirPlataforma(req, res)) return;
+  const empresa = empresaPlataforma(req, res);
+  if (!empresa) return;
+  const { salvo } = assinaturaDaEmpresa(empresa);
+  const b = req.body || {};
+  const motivo = String(b.motivo || '').trim().slice(0, 300);
+  if (motivo.length < 3) return res.status(400).json({ sucesso: false, erro: 'Informe o motivo da recusa (fica registrado para a empresa).' });
+  const pagamento = (salvo.pagamentos || []).find(p => String(p.id) === String(b.pagamento_id || ''));
+  if (!pagamento) return res.status(404).json({ sucesso: false, erro: 'Pagamento não encontrado nesta empresa.' });
+  if (pagamento.status !== 'aguardando_confirmacao') {
+    return res.status(409).json({ sucesso: false, erro: 'Pagamento com status "' + pagamento.status + '" não pode ser recusado.' });
+  }
+  pagamento.status = 'recusado';
+  pagamento.motivo_recusa = motivo;
+  pagamento.confirmado_por = atorAssinatura(req);
+  pagamento.confirmado_em = agora();
+  try {
+    const gravacao = await gravarAssinatura(empresa, salvo, atorAssinatura(req),
+      { tipo: 'pagamento_recusado', pagamento_id: pagamento.id, motivo });
+    res.json({ sucesso: true, pagamento, espelho_erro: gravacao.espelho_erro, mensagem: 'Comprovante recusado com motivo registrado.', assinatura: resumoAssinatura(empresa, req.usuario) });
+  } catch (e) {
+    res.status(500).json({ sucesso: false, erro: 'Não foi possível recusar o pagamento: ' + e.message });
+  }
+});
+// Estender trial com motivo registrado (auditoria).
+app.post('/api/plataforma/empresas/:id/estender-trial', async (req, res) => {
+  if (!exigirPlataforma(req, res)) return;
+  const empresa = empresaPlataforma(req, res);
+  if (!empresa) return;
+  const b = req.body || {};
+  const dias = Number(b.dias);
+  const motivo = String(b.motivo || '').trim().slice(0, 300);
+  if (!Number.isInteger(dias) || dias < 1 || dias > 90) return res.status(400).json({ sucesso: false, erro: 'Informe quantos dias estender (1 a 90).' });
+  if (motivo.length < 3) return res.status(400).json({ sucesso: false, erro: 'Informe o motivo da extensão do trial (fica registrado).' });
+  const { salvo } = assinaturaDaEmpresa(empresa);
+  const trialAntes = assinatura.dataValidaISO(empresa.trial_ate);
+  const trialDepois = assinatura.estenderTrialAte(trialAntes, dias, hoje());
+  empresa.trial_ate = trialDepois;
+  try {
+    const gravacao = await gravarAssinatura(empresa, salvo, atorAssinatura(req),
+      { tipo: 'trial_estendido', dias, motivo, trial_antes: trialAntes, trial_depois: trialDepois });
+    res.json({ sucesso: true, trial_ate: trialDepois, espelho_erro: gravacao.espelho_erro, mensagem: 'Trial estendido até ' + trialDepois.split('-').reverse().join('/') + ' (' + dias + ' dia(s)).', assinatura: resumoAssinatura(empresa, req.usuario) });
+  } catch (e) {
+    empresa.trial_ate = trialAntes;
+    res.status(500).json({ sucesso: false, erro: 'Não foi possível estender o trial: ' + e.message });
+  }
+});
+app.post('/api/plataforma/empresas/:id/plano', async (req, res) => {
+  if (!exigirPlataforma(req, res)) return;
+  const empresa = empresaPlataforma(req, res);
+  if (!empresa) return;
+  const plano = assinatura.normalizarPlano((req.body || {}).plano);
+  if (!plano) return res.status(400).json({ sucesso: false, erro: 'Plano inválido — escolha essencial ou completo.' });
+  const { salvo } = assinaturaDaEmpresa(empresa);
+  const anterior = salvo.plano || assinatura.normalizarPlano(empresa.plano);
+  salvo.plano = plano;
+  try {
+    const gravacao = await gravarAssinatura(empresa, salvo, atorAssinatura(req),
+      { tipo: 'troca_plano', de: anterior, para: plano, origem: 'plataforma' });
+    res.json({ sucesso: true, espelho_erro: gravacao.espelho_erro, mensagem: 'Plano da empresa alterado para ' + assinatura.PLANOS[plano].nome + '.', assinatura: resumoAssinatura(empresa, req.usuario) });
+  } catch (e) {
+    res.status(500).json({ sucesso: false, erro: 'Não foi possível trocar o plano: ' + e.message });
+  }
+});
+app.post('/api/plataforma/empresas/:id/isencao', async (req, res) => {
+  if (!exigirPlataforma(req, res)) return;
+  const empresa = empresaPlataforma(req, res);
+  if (!empresa) return;
+  const b = req.body || {};
+  if (typeof b.isenta !== 'boolean') return res.status(400).json({ sucesso: false, erro: 'Informe isenta: true ou false.' });
+  const motivo = String(b.motivo || '').trim().slice(0, 300);
+  if (b.isenta && motivo.length < 3) return res.status(400).json({ sucesso: false, erro: 'Informe o motivo da isenção (fica registrado).' });
+  const { salvo } = assinaturaDaEmpresa(empresa);
+  salvo.isenta = b.isenta;
+  salvo.isenta_motivo = b.isenta ? motivo : null;
+  try {
+    const gravacao = await gravarAssinatura(empresa, salvo, atorAssinatura(req),
+      { tipo: b.isenta ? 'isencao_concedida' : 'isencao_removida', motivo: motivo || null });
+    res.json({
+      sucesso: true, espelho_erro: gravacao.espelho_erro,
+      mensagem: Number(empresa.id) === EMPRESA_PADRAO
+        ? 'A empresa 1 (Casa de Assados) é isenta sempre, independente deste registro.'
+        : (b.isenta ? 'Empresa isenta de cobrança.' : 'Isenção removida — vale o plano/vencimento registrados.'),
+      assinatura: resumoAssinatura(empresa, req.usuario)
+    });
+  } catch (e) {
+    res.status(500).json({ sucesso: false, erro: 'Não foi possível gravar a isenção: ' + e.message });
+  }
+});
+// Ajuste manual de vencimento (regularização fora do Pix), auditado.
+app.post('/api/plataforma/empresas/:id/vencimento', async (req, res) => {
+  if (!exigirPlataforma(req, res)) return;
+  const empresa = empresaPlataforma(req, res);
+  if (!empresa) return;
+  const b = req.body || {};
+  const vencimento = b.vencimento === null || b.vencimento === '' ? null : assinatura.dataValidaISO(b.vencimento);
+  if (b.vencimento && !vencimento) return res.status(400).json({ sucesso: false, erro: 'Vencimento inválido — use AAAA-MM-DD ou vazio para limpar.' });
+  const motivo = String(b.motivo || '').trim().slice(0, 300);
+  if (motivo.length < 3) return res.status(400).json({ sucesso: false, erro: 'Informe o motivo do ajuste de vencimento (fica registrado).' });
+  const { salvo, vencimento: vencimentoAntes } = assinaturaDaEmpresa(empresa);
+  salvo.vencimento = vencimento;
+  try {
+    const gravacao = await gravarAssinatura(empresa, salvo, atorAssinatura(req),
+      { tipo: 'vencimento_ajustado', motivo, vencimento_antes: vencimentoAntes || null, vencimento_depois: vencimento });
+    res.json({ sucesso: true, espelho_erro: gravacao.espelho_erro, mensagem: vencimento ? 'Vencimento ajustado para ' + vencimento.split('-').reverse().join('/') + '.' : 'Vencimento limpo.', assinatura: resumoAssinatura(empresa, req.usuario) });
+  } catch (e) {
+    res.status(500).json({ sucesso: false, erro: 'Não foi possível ajustar o vencimento: ' + e.message });
+  }
+});
+// Limite suave de plano para criação nova (filial/grupo/segmento):
+// devolve a mensagem de recusa ou null. Nunca apaga o que já existe.
+function recusaLimitePlano(req, recurso, contexto) {
+  const empresa = empresaAssinaturaDe(empresaIdDe(req));
+  if (!empresa || Number(empresa.id) === EMPRESA_PADRAO) return null;
+  const { estado, plano } = assinaturaDaEmpresa(empresa);
+  if (estado.situacao === 'isenta') return null;
+  const limite = assinatura.limitePlano(plano, recurso, contexto || {});
+  return limite.permitido ? null : limite.mensagem;
+}
 
 app.post('/api/login', (req, res) => {
   void loginSeguro(req, res);
@@ -1710,15 +2345,19 @@ app.post('/api/cadastro-empresa', async (req, res) => {
     return res.status(409).json({ sucesso: false, erro: 'Já existe uma empresa cadastrada com este CNPJ.' });
   }
   const trial = new Date(hoje() + 'T12:00:00Z');
-  trial.setUTCDate(trial.getUTCDate() + 30);
+  trial.setUTCDate(trial.getUTCDate() + assinatura.TRIAL_DIAS);
   const trialAte = trial.toISOString().slice(0, 10);
+  // Plano escolhido já no cadastro (opcional): o trial de 30 dias vale
+  // igual; o plano escolhido passa a valer nos limites e no primeiro
+  // pagamento. Sem escolha, plano 'trial' (testa tudo, escolhe depois).
+  const planoEscolhido = assinatura.normalizarPlano(b.plano);
   const empresa = {
     id: Math.max(2, nextId('empresas')),
     nome: nomeEmpresa,
     razao_social: nomeEmpresa,
     cnpj: cnpj || null,
     segmento: null,
-    plano: 'trial',
+    plano: planoEscolhido || 'trial',
     trial_ate: trialAte,
     status: 'ativa',
     criado_em: agora()
@@ -1800,11 +2439,23 @@ app.post('/api/cadastro-empresa', async (req, res) => {
       }
     }
   }
+  // Estado inicial da assinatura (trial ligado ao plano escolhido).
+  // Se esta gravação falhar, a conta continua válida: plano/trial já
+  // estão na linha da empresa e o estado é derivado deles.
+  try {
+    await gravarAssinatura(empresa, {
+      plano: planoEscolhido, vencimento: null, isenta: false, isenta_motivo: null,
+      pagamentos: [], eventos: []
+    }, matricula, { tipo: 'trial_iniciado', trial_ate: trialAte, plano: planoEscolhido });
+  } catch (e) {
+    console.error('[CADASTRO-EMPRESA] estado inicial da assinatura não gravado (conta criada mesmo assim):', e.message);
+  }
   saveDB();
   console.log('[CADASTRO-EMPRESA] Nova empresa', empresa.id, nomeEmpresa, 'ADM', matricula, 'trial até', trialAte);
   return res.status(201).json({
     sucesso: true,
     empresa: { id: empresa.id, nome: empresa.nome, plano: empresa.plano, trial_ate: empresa.trial_ate },
+    assinatura: resumoAssinatura(empresa, adm),
     matricula: adm.matricula,
     mensagem: 'Conta criada! Você tem 30 dias grátis. Entre com a matrícula e a senha que você cadastrou.'
   });
@@ -2029,7 +2680,13 @@ async function loginSeguro(req, res) {
       status: empresaDoFuncionario.status || '',
       trial_ate: empresaDoFuncionario.trial_ate || null,
       dias_restantes_trial: diasRestantesTrial
-    } : null
+    } : null,
+    // Cobrança (item 6): situação da assinatura já no login. O login
+    // em si nunca é barrado por assinatura — quem decide é o portão
+    // por modo (aviso não bloqueia; total deixa o ADM restrito para
+    // pagar e o usuário comum recebe 402 nas APIs).
+    assinatura: resumoAssinatura(empresaDoFuncionario || empresaAssinaturaDe(empresaIdDe(f)), f),
+    plataforma_admin: ehPlataformaAdmin(f)
   });
 }
 
@@ -3147,6 +3804,9 @@ app.post('/api/grupo/criar', async (req, res) => {
   const empresa = exigirAdminEmpresaGrupo(req, res);
   if (!empresa) return;
   if (gruposIndisponiveis(res)) return;
+  // Limite suave de plano: grupo/diretoria é do Completo.
+  const recusaGrupo = recusaLimitePlano(req, 'grupo', {});
+  if (recusaGrupo) return res.status(403).json({ sucesso: false, plano_limite: true, erro: recusaGrupo });
   const b = req.body || {};
   const nome = normalizarTextoGrupo(b.nome, 120);
   const matricula = String(b.matricula_diretoria || '').trim();
@@ -3237,6 +3897,9 @@ app.post('/api/grupo/entrar', async (req, res) => {
   const empresa = exigirAdminEmpresaGrupo(req, res);
   if (!empresa) return;
   if (gruposIndisponiveis(res)) return;
+  // Limite suave de plano: grupo/diretoria é do Completo.
+  const recusaGrupo = recusaLimitePlano(req, 'grupo', {});
+  if (recusaGrupo) return res.status(403).json({ sucesso: false, plano_limite: true, erro: recusaGrupo });
   const b = req.body || {};
   const codigo = String(b.codigo || '').trim().toUpperCase();
   const regiao = normalizarTextoGrupo(b.regiao, 80) || null;
@@ -10175,6 +10838,14 @@ app.post('/api/checklist/finalizar', (req, res) => {
 app.post('/api/unidades/salvar', (req, res) => {
   DB.unidades = DB.unidades || [];
   const { id } = req.body;
+  if (!id) {
+    // Limite suave de plano: Essencial é empresa única — recusa criar
+    // unidade nova com mensagem clara (editar a existente segue livre,
+    // e filial que já existe nunca é apagada por troca de plano).
+    const totalUnidades = daEmpresa(req, DB.unidades || []).filter(u => u.ativo !== false).length;
+    const recusa = recusaLimitePlano(req, 'filial', { total_unidades: totalUnidades });
+    if (recusa) return res.status(403).json({ sucesso: false, plano_limite: true, erro: recusa });
+  }
   if (id) {
     const u = daEmpresa(req, DB.unidades || []).find(x => x.id == id);
     if (u) Object.assign(u, corpoSemChaves(req.body));
@@ -11238,6 +11909,13 @@ app.post('/api/admin/configuracoes', async (req, res) => {
   if (b.empresa_segmento !== undefined) {
     const segmento = String(b.empresa_segmento || '').trim();
     if (segmento && !SEGMENTOS_EMPRESA[segmento]) return res.status(400).json({ sucesso: false, erro: 'Segmento inválido.' });
+    // Limite suave de plano: segmento avançado novo é do Completo.
+    // O segmento já publicado continua valendo (só a troca é recusada).
+    const segmentoAtual = String(configSistema('empresa_segmento', empresaIdDe(req)) || '').trim();
+    if (segmento && segmento !== segmentoAtual) {
+      const recusa = recusaLimitePlano(req, 'segmento_avancado', { segmento });
+      if (recusa) return res.status(403).json({ sucesso: false, plano_limite: true, erro: recusa });
+    }
     if (USAR_SUPABASE) {
       try {
         const { error: erroSeg } = await upsertConfigSistema('empresa_segmento', segmento, empresaIdDe(req));
@@ -11491,7 +12169,14 @@ app.get('/api/session', (req, res) => {
   if (!u) return res.status(401).json({ sucesso: false, erro: 'Sessão inválida ou expirada.' });
   // filiais_visiveis: null = todas (matriz/admin); senão, a lista de ids
   // que o usuário pode ver e operar (a própria unidade sempre incluída).
-  res.json({ sucesso: true, usuario: { ...u, filiais_visiveis: unidadesVisiveisDoUsuario(u) } });
+  // assinatura/plataforma_admin alimentam o banner e o menu da plataforma.
+  const empresaSessao = (u.tipo_usuario === 'diretoria' || u.tipo_sessao === 'diretoria')
+    ? null : empresaAssinaturaDe(empresaIdDe(u));
+  res.json({
+    sucesso: true,
+    usuario: { ...u, filiais_visiveis: unidadesVisiveisDoUsuario(u), plataforma_admin: ehPlataformaAdmin(u) },
+    assinatura: empresaSessao ? resumoAssinatura(empresaSessao, u) : null
+  });
 });
 
 app.post('/api/logout', (req, res) => {
