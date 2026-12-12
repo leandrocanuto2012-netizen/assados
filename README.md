@@ -40,13 +40,17 @@ Conheça também o **[EDRAS 360°](https://sistemaedras.onrender.com/site)**, a 
 
 ### Segmentos
 
-O administrador pode escolher e publicar o segmento da empresa, a logo e as categorias-base. Entre os módulos essenciais por segmento estão:
+O administrador pode escolher e publicar o segmento da empresa, a logo e as categorias-base. O menu passa a destacar os módulos do segmento. Sem segmento publicado, o comportamento atual da empresa é preservado — **regra permanente do produto: o que já funciona para o cliente atual não quebra; o comportamento só muda quando um segmento diferente é escolhido e publicado.**
 
-- **Vestuário:** grade de tamanhos e variações.
-- **Farmácia:** lote, validade, baixa FEFO e alerta de vencimento.
+Estado honesto de cada segmento (verificação ao vivo em 2026-12-12):
+
+- **Restaurante — o mais completo:** comandas por mesa, pedidos do site, ficha técnica e produção. Lacunas são refinamento (taxa de serviço, tela de cozinha em tempo real).
+- **Açougue — funciona com lacunas:** preço por kg e peso manual no PDV. Falta validade dos cortes e rendimento/desossa.
+- **Farmácia — funciona com lacunas:** lote, validade, baixa FEFO e alerta de vencimento funcionam; a venda no PDV ainda não baixa o lote automaticamente.
+- **Vestuário — funciona com lacunas:** grade de tamanhos/cores funciona; a venda ainda não baixa a variação escolhida.
+- **Mercado/mercearia — funciona com lacunas:** PDV e categorias de gôndola; validade de perecível ainda não liberada para o segmento.
 - **Eletrônicos:** garantia por venda, número de série e prazo configurável.
-
-Sem segmento publicado, o comportamento atual da empresa é preservado.
+- **Autopeças — não pronto:** ainda sem campo de aplicação veicular (veículo/modelo/ano) e sem garantia liberada para o segmento; hoje é comércio genérico com categorias de autopeças.
 
 ## Grupos de empresas e diretoria
 
@@ -60,7 +64,10 @@ Empresas podem formar um grupo econômico sem perder o isolamento operacional:
 - Diretor regional enxerga somente as empresas da própria região. CEO, vice-presidente, CFO, conselheiro e diretor do grupo enxergam o consolidado do grupo.
 - A visão da diretoria é **somente leitura**: ela não opera dentro das empresas nem grava dados operacionais.
 - O consolidado mostra empresas, regiões, unidades, funcionários, vendas do período, contas abertas, produtos, clientes, comparativo entre empresas e subtotais por região.
+- O painel do grupo traz a foto de cada empresa com semáforo financeiro (sem dados, déficit, atenção ou superávit), resultado e margem do período, contas abertas e vencidas, quem está online agora e o **valor da marca estimado** de cada empresa — estimativa interna calculada dos dados reais, com a fórmula exibida no cartão e histórico diário com variação.
+- **Prestação de contas mensal:** o administrador de cada empresa envia a prestação do mês com resumo gerado dos dados reais; a diretoria vê as pendentes e registra a vista. Prestação enviada não se edita — só o diretor do grupo pode reabrir, com auditoria.
 - A faixa de mercado do painel — dólar, PTAX, Ibovespa e maiores altas e quedas — é visível somente para **CEO e vice-presidente**.
+- **Meeting por nível:** o CEO vê e pode chamar qualquer pessoa do grupo (funcionários de todas as empresas e a diretoria); o restante da diretoria conversa somente com a diretoria/gestão do grupo; o funcionário continua vendo apenas a própria empresa e pode receber e responder ao CEO.
 
 ## Recursos do sistema
 
@@ -74,6 +81,17 @@ Empresas podem formar um grupo econômico sem perder o isolamento operacional:
 - **Recuperação de senha:** solicitação pública por empresa, aprovação pelo administrador da própria empresa, senha temporária de uso único e troca obrigatória no acesso seguinte.
 
 A disponibilidade de cada módulo depende das migrações aplicadas no Supabase e do estágio de implementação da funcionalidade.
+
+### Qualidade e honestidade das telas
+
+- Validação no servidor nos cadastros principais: campo vazio, valor negativo ou absurdo, data impossível, documento inválido e duplicados são recusados com mensagem em português nomeando o campo — nada grava em recusa.
+- Idempotência nas criações: clique duplo ou repetição após queda de conexão devolve o registro já criado, sem duplicar. SKU é único por empresa e só existe uma comanda aberta por mesa.
+- Nenhuma tela mostra sucesso sem confirmação do servidor. Painéis que guardam dado só no navegador são rotulados **“(neste aparelho)”** e não se confundem com o registro oficial.
+- Nenhuma página exibe número fictício como se fosse real; recurso que ainda não existe avisa em vez de fingir sucesso.
+
+### Idiomas
+
+Português é o padrão e permanece idêntico. Inglês e espanhol estão em implantação (fase 1 publicada): seletor de idioma nas páginas públicas, loja, login e menu do painel, com preferência salva. Telas internas profundas ainda podem cair para português nesta fase.
 
 ## Instalação limpa
 
@@ -196,20 +214,40 @@ O projeto roda como serviço Node.js no Render:
 
 Cada push na `main` publica uma nova versão no Render. O modo com JSON local é apenas para desenvolvimento e avaliação, não uma estratégia de produção.
 
+## Cobrança e trial
+
+O cadastro público concede **trial de 30 dias**. A cobrança recorrente está desenhada, mas **ainda não está ligada**: preço mensal por empresa a definir (nenhum valor é prometido neste README), bloqueio ao vencer o trial com sessão restrita do administrador para pagar, e a empresa 1 (Casa de Assados) sempre isenta. Enquanto a cobrança não é ligada, o trial não bloqueia o acesso.
+
+## Estrutura do repositório
+
+- `server-supabase.js` — servidor principal (Express + Supabase; modo arquivo local para desenvolvimento).
+- `permissoes.js` — autenticação, sessões e permissões por empresa/unidade/grupo.
+- `persistencia.js` — escrita confirmada no banco, fila com retry e exclusão real.
+- `public/` — painel (`dashboard.html`), login, cadastro, site do ERP e páginas públicas; `public/i18n.js` é o dicionário de idiomas.
+- `site.html` — loja online (vitrine por empresa).
+- `sql/` — migrações numeradas do Supabase.
+- `docs/` — guias, como a instalação limpa. `scripts/` — utilitários de implantação. `testes/` — testes automatizados.
+
+## Limites conhecidos
+
+- **Instância única:** rode um único processo do servidor (ver “Persistência confirmada e instância única”). Duas instâncias ao mesmo tempo podem sobrescrever dado novo uma da outra até o redesenho transacional completo.
+- **WhatsApp em instância única:** o atendimento/bot de WhatsApp atende hoje a empresa 1; WhatsApp próprio por empresa é passo futuro.
+- Baixa automática de grade (vestuário) e de lote FEFO (farmácia) na venda ainda não ligadas; autopeças não está pronto para venda (ver Segmentos).
+
 ## Roteiro
 
 Os itens abaixo estão em construção ou planejamento e **não devem ser tratados como funcionalidades prontas**:
 
-- Cobrança recorrente das empresas da plataforma.
+- Cobrança recorrente das empresas da plataforma (desenho pronto, preço a definir).
 - Ponte autorizada entre o LcA-ERP e o EDRAS 360°, para diagnóstico e relatórios com consentimento de cada empresa.
-- Camadas seguintes dos grupos de empresas, incluindo prestação de contas, valor da marca, projeções e análise matinal assistida por IA.
+- Camadas seguintes dos grupos de empresas: projeção de lucro/prejuízo, estratégias para déficit/superávit, análise matinal assistida por IA, compra/venda de marcas e eleição para CEO.
 
 ## Escopo e integrações
 
 - Os envios de e-mail exigem configuração SMTP válida.
 - O envio de SMS não está integrado por padrão; requer contratação e configuração de provedor compatível.
 - Integrações externas, como iFood, serviços fiscais, bancos, WhatsApp ou provedores de IA, podem exigir credenciais, homologação, contrato e implementação adicional. A integração com a API Pix do banco é um passo futuro: hoje a confirmação de Pix, cartão e transferência é visual, e já existem campos para cadastrar as credenciais da API quando ela chegar.
-- Algumas telas do painel contêm dados de exemplo, ações simuladas ou recursos que precisam ser conectados ao backend.
+- Painéis rotulados “(neste aparelho)” guardam dado somente naquele navegador e não são o registro oficial da empresa; as telas oficiais são as ligadas ao servidor.
 - O sistema não substitui validação contábil, fiscal, trabalhista ou jurídica. Confirme cálculos e obrigações legais com profissionais responsáveis antes do uso.
 
 ## Licenciamento comercial
