@@ -4033,6 +4033,229 @@ app.post('/api/grupo/analise-matinal/gerar', async (req, res) => {
 });
 
 
+// ----- 4) Compra/venda de marcas dentro do grupo -----
+// Registro de proposta/transação entre empresas do grupo: valor de
+// referência = valor da marca calculado (estimativa do painel),
+// valor acordado livre entre as partes. Fluxo com opt-in dos dois
+// lados: quem propõe é o ADM da empresa compradora ou vendedora; a
+// outra empresa aceita/recusa pelo ADM dela; concluir exige as duas
+// confirmações registradas. Nada muda sozinho: não move dado
+// operacional, não troca dono, não mexe no vínculo com o grupo — é o
+// registro auditado do negócio para as partes formalizarem fora.
+const STATUS_PROPOSTA_MARCA = ['PROPOSTA', 'ACEITA', 'RECUSADA', 'CONCLUIDA', 'CANCELADA'];
+function propostaMarcaPublica(p) {
+  return {
+    id: p.id, grupo_id: Number(p.grupo_id),
+    empresa_marca_id: Number(p.empresa_marca_id),
+    empresa_marca_nome: nomePublicoEmpresa(p.empresa_marca_id),
+    empresa_compradora_id: Number(p.empresa_compradora_id),
+    empresa_compradora_nome: nomePublicoEmpresa(p.empresa_compradora_id),
+    valor_referencia: p.valor_referencia,
+    valor_acordado: p.valor_acordado,
+    observacao: p.observacao || null,
+    status: p.status,
+    proposta_por: p.proposta_por, proposta_em: p.proposta_em,
+    resposta_por: p.resposta_por || null, resposta_em: p.resposta_em || null,
+    conclusao_compradora_por: p.conclusao_compradora_por || null,
+    conclusao_compradora_em: p.conclusao_compradora_em || null,
+    conclusao_vendedora_por: p.conclusao_vendedora_por || null,
+    conclusao_vendedora_em: p.conclusao_vendedora_em || null,
+    historico: p.historico || []
+  };
+}
+function empresasGrupoPorId(grupoId, empresaId) {
+  return empresasDoGrupo(grupoId).find(e => Number(e.id) === Number(empresaId)) || null;
+}
+
+app.get('/api/grupo/marcas/propostas', (req, res) => {
+  // Diretoria lê (regional: só propostas com alguma parte na região
+  // dele); ADM lê as que envolvem a empresa dele.
+  if (req.usuario && req.usuario.tipo_usuario === 'diretoria') {
+    const ctx = exigirDiretorGrupo(req, res);
+    if (!ctx) return;
+    if (gruposIndisponiveis(res)) return;
+    const camadas = lerCamadasGrupo(ctx.grupo);
+    let propostas = camadas.propostas_marca;
+    if (ctx.diretor.papel === 'DIRETOR_REGIONAL') {
+      const idsRegiao = new Set(empresasEscopoDiretor(ctx.diretor, ctx.grupo).map(e => Number(e.id)));
+      propostas = propostas.filter(p => idsRegiao.has(Number(p.empresa_marca_id)) || idsRegiao.has(Number(p.empresa_compradora_id)));
+    }
+    return res.json({ sucesso: true, propostas: propostas.slice().reverse().map(propostaMarcaPublica) });
+  }
+  const empresa = exigirAdminEmpresaGrupo(req, res);
+  if (!empresa) return;
+  if (gruposIndisponiveis(res)) return;
+  const grupo = empresa.grupo_id ? grupoPorId(empresa.grupo_id) : null;
+  if (!grupo) return res.json({ sucesso: true, em_grupo: false, propostas: [], empresas_grupo: [] });
+  const camadas = lerCamadasGrupo(grupo);
+  const minhas = camadas.propostas_marca.filter(p =>
+    Number(p.empresa_marca_id) === Number(empresa.id) || Number(p.empresa_compradora_id) === Number(empresa.id));
+  res.json({
+    sucesso: true, em_grupo: true,
+    propostas: minhas.slice().reverse().map(propostaMarcaPublica),
+    empresas_grupo: empresasDoGrupo(grupo.id)
+      .filter(e => Number(e.id) !== Number(empresa.id))
+      .map(e => {
+        const resumo = resumoEmpresaGrupo(e, periodoMesCorrenteGrupo(), []);
+        return { empresa_id: Number(e.id), nome: resumo.nome, regiao: e.regiao || null, valor_marca: resumo.valor_marca, saude_rotulo: resumo.saude_rotulo };
+      }),
+    meu_valor_marca: resumoEmpresaGrupo(empresa, periodoMesCorrenteGrupo(), []).valor_marca
+  });
+});
+
+app.post('/api/grupo/marcas/propostas', (req, res) => {
+  const empresa = exigirAdminEmpresaGrupo(req, res);
+  if (!empresa) return;
+  if (gruposIndisponiveis(res)) return;
+  const grupo = empresa.grupo_id ? grupoPorId(empresa.grupo_id) : null;
+  if (!grupo) return res.status(409).json({ sucesso: false, erro: 'Sua empresa não faz parte de grupo nenhum — compra/venda de marca é entre empresas do grupo.' });
+  const b = req.body || {};
+  if (b.confirmacao !== true) return res.status(400).json({ sucesso: false, erro: 'Confirme a proposta (opt-in do administrador da sua empresa).' });
+  const papel = String(b.papel || '').trim().toLowerCase();
+  if (!['compradora', 'vendedora'].includes(papel)) {
+    return res.status(400).json({ sucesso: false, erro: 'Informe o seu papel na proposta: compradora (quer comprar a marca da outra) ou vendedora (quer vender a sua marca).' });
+  }
+  const outra = empresasGrupoPorId(grupo.id, b.empresa_contraparte_id);
+  if (!outra || Number(outra.id) === Number(empresa.id)) {
+    return res.status(400).json({ sucesso: false, erro: 'Escolha a outra empresa do grupo (contraparte) — ela precisa fazer parte do mesmo grupo.' });
+  }
+  const dados = { valor_acordado: b.valor_acordado };
+  const problemaValor = validarNumero(dados, 'valor_acordado', 'Valor acordado', { obrigatorio: true, maiorQue: 0, max: VALOR_MAX * 100 });
+  if (problemaValor) return res.status(400).json({ sucesso: false, erro: problemaValor });
+  const empresaMarca = papel === 'vendedora' ? empresa : outra;
+  const empresaCompradora = papel === 'vendedora' ? outra : empresa;
+  const camadas = lerCamadasGrupo(grupo);
+  const abertaIgual = camadas.propostas_marca.some(p =>
+    ['PROPOSTA', 'ACEITA'].includes(p.status)
+    && Number(p.empresa_marca_id) === Number(empresaMarca.id)
+    && Number(p.empresa_compradora_id) === Number(empresaCompradora.id));
+  if (abertaIgual) {
+    return res.status(409).json({ sucesso: false, erro: 'Já existe proposta aberta desta marca para esta compradora. Responda ou cancele a existente antes de abrir outra.' });
+  }
+  const referencia = resumoEmpresaGrupo(empresaMarca, periodoMesCorrenteGrupo(), []).valor_marca;
+  const proposta = {
+    id: proximoIdCamada(camadas.propostas_marca),
+    grupo_id: Number(grupo.id),
+    empresa_marca_id: Number(empresaMarca.id),
+    empresa_compradora_id: Number(empresaCompradora.id),
+    valor_referencia: referencia,
+    valor_acordado: arred2(dados.valor_acordado),
+    observacao: String(b.observacao || '').trim().slice(0, 1000) || null,
+    status: 'PROPOSTA',
+    proposta_por: atorAdmEmpresa(req, empresa),
+    proposta_por_empresa_id: Number(empresa.id),
+    proposta_em: agora(),
+    resposta_por: null, resposta_em: null,
+    conclusao_compradora_por: null, conclusao_compradora_em: null,
+    conclusao_vendedora_por: null, conclusao_vendedora_em: null,
+    historico: [{ em: agora(), ator: atorAdmEmpresa(req, empresa), acao: 'proposta_criada', detalhe: 'Valor acordado proposto: ' + arred2(dados.valor_acordado) + ' (referência do painel: ' + referencia + ')' }]
+  };
+  camadas.propostas_marca.push(proposta);
+  auditarCamadaGrupo(camadas, atorAdmEmpresa(req, empresa), 'proposta_marca_criada',
+    nomePublicoEmpresa(empresaCompradora.id) + ' x marca de ' + nomePublicoEmpresa(empresaMarca.id));
+  salvarCamadasGrupo(grupo, camadas);
+  res.status(201).json({
+    sucesso: true, proposta: propostaMarcaPublica(proposta),
+    mensagem: 'Proposta registrada. A outra empresa aceita ou recusa pelo ADM dela — nada muda até as duas confirmarem.'
+  });
+});
+
+app.post('/api/grupo/marcas/propostas/:id/responder', (req, res) => {
+  const empresa = exigirAdminEmpresaGrupo(req, res);
+  if (!empresa) return;
+  if (gruposIndisponiveis(res)) return;
+  const grupo = empresa.grupo_id ? grupoPorId(empresa.grupo_id) : null;
+  if (!grupo) return res.status(409).json({ sucesso: false, erro: 'Sua empresa não faz parte de grupo nenhum.' });
+  const b = req.body || {};
+  const decisao = String(b.decisao || '').trim().toLowerCase();
+  if (!['aceitar', 'recusar', 'cancelar'].includes(decisao)) {
+    return res.status(400).json({ sucesso: false, erro: 'Informe a decisão: aceitar, recusar ou cancelar.' });
+  }
+  if (b.confirmacao !== true) return res.status(400).json({ sucesso: false, erro: 'Confirme a decisão (opt-in do administrador da sua empresa).' });
+  const camadas = lerCamadasGrupo(grupo);
+  const proposta = camadas.propostas_marca.find(p => Number(p.id) === Number(req.params.id));
+  if (!proposta) return res.status(404).json({ sucesso: false, erro: 'Proposta de marca não encontrada neste grupo.' });
+  const souMarca = Number(proposta.empresa_marca_id) === Number(empresa.id);
+  const souCompradora = Number(proposta.empresa_compradora_id) === Number(empresa.id);
+  if (!souMarca && !souCompradora) {
+    return res.status(403).json({ sucesso: false, erro: 'Sua empresa não é parte desta proposta.' });
+  }
+  const ator = atorAdmEmpresa(req, empresa);
+  if (decisao === 'cancelar') {
+    if (!['PROPOSTA', 'ACEITA'].includes(proposta.status)) {
+      return res.status(409).json({ sucesso: false, erro: 'Proposta ' + proposta.status.toLowerCase() + ' não pode ser cancelada.' });
+    }
+    proposta.status = 'CANCELADA';
+    proposta.historico.push({ em: agora(), ator, acao: 'proposta_cancelada', detalhe: '' });
+  } else {
+    if (proposta.status !== 'PROPOSTA') {
+      return res.status(409).json({ sucesso: false, erro: 'Esta proposta já foi respondida (' + proposta.status.toLowerCase() + ').' });
+    }
+    // Quem propôs não responde a própria proposta: responde a outra parte.
+    const propusEu = Number(proposta.proposta_por_empresa_id) === Number(empresa.id);
+    if (propusEu) {
+      return res.status(403).json({ sucesso: false, erro: 'Quem fez a proposta não responde a ela — a decisão é do ADM da outra empresa. Para desistir, cancele.' });
+    }
+    proposta.status = decisao === 'aceitar' ? 'ACEITA' : 'RECUSADA';
+    proposta.resposta_por = ator;
+    proposta.resposta_em = agora();
+    proposta.historico.push({ em: agora(), ator, acao: decisao === 'aceitar' ? 'proposta_aceita' : 'proposta_recusada', detalhe: '' });
+  }
+  auditarCamadaGrupo(camadas, ator, 'proposta_marca_' + decisao, 'Proposta #' + proposta.id + ' -> ' + proposta.status);
+  salvarCamadasGrupo(grupo, camadas);
+  res.json({ sucesso: true, proposta: propostaMarcaPublica(proposta), mensagem: 'Decisão registrada: proposta ' + proposta.status.toLowerCase() + '.' });
+});
+
+app.post('/api/grupo/marcas/propostas/:id/concluir', (req, res) => {
+  const empresa = exigirAdminEmpresaGrupo(req, res);
+  if (!empresa) return;
+  if (gruposIndisponiveis(res)) return;
+  const grupo = empresa.grupo_id ? grupoPorId(empresa.grupo_id) : null;
+  if (!grupo) return res.status(409).json({ sucesso: false, erro: 'Sua empresa não faz parte de grupo nenhum.' });
+  if ((req.body || {}).confirmacao !== true) {
+    return res.status(400).json({ sucesso: false, erro: 'Confirme a conclusão pela sua empresa (opt-in do administrador).' });
+  }
+  const camadas = lerCamadasGrupo(grupo);
+  const proposta = camadas.propostas_marca.find(p => Number(p.id) === Number(req.params.id));
+  if (!proposta) return res.status(404).json({ sucesso: false, erro: 'Proposta de marca não encontrada neste grupo.' });
+  const souMarca = Number(proposta.empresa_marca_id) === Number(empresa.id);
+  const souCompradora = Number(proposta.empresa_compradora_id) === Number(empresa.id);
+  if (!souMarca && !souCompradora) {
+    return res.status(403).json({ sucesso: false, erro: 'Sua empresa não é parte desta proposta.' });
+  }
+  if (proposta.status === 'CONCLUIDA') {
+    return res.json({ sucesso: true, proposta: propostaMarcaPublica(proposta), mensagem: 'Transação já estava concluída e registrada.' });
+  }
+  if (proposta.status !== 'ACEITA') {
+    return res.status(409).json({ sucesso: false, erro: 'Só proposta aceita pode ser concluída (atual: ' + proposta.status.toLowerCase() + ').' });
+  }
+  const ator = atorAdmEmpresa(req, empresa);
+  if (souCompradora && !proposta.conclusao_compradora_em) {
+    proposta.conclusao_compradora_por = ator;
+    proposta.conclusao_compradora_em = agora();
+    proposta.historico.push({ em: agora(), ator, acao: 'conclusao_confirmada_compradora', detalhe: '' });
+  }
+  if (souMarca && !proposta.conclusao_vendedora_em) {
+    proposta.conclusao_vendedora_por = ator;
+    proposta.conclusao_vendedora_em = agora();
+    proposta.historico.push({ em: agora(), ator, acao: 'conclusao_confirmada_vendedora', detalhe: '' });
+  }
+  const concluida = !!(proposta.conclusao_compradora_em && proposta.conclusao_vendedora_em);
+  if (concluida) {
+    proposta.status = 'CONCLUIDA';
+    proposta.historico.push({ em: agora(), ator, acao: 'transacao_concluida', detalhe: 'Registro concluído pelas duas empresas. Nenhum dado operacional foi movido e o dono não muda automaticamente — formalize fora do sistema.' });
+  }
+  auditarCamadaGrupo(camadas, ator, 'proposta_marca_concluir', 'Proposta #' + proposta.id + ' -> ' + proposta.status);
+  salvarCamadasGrupo(grupo, camadas);
+  res.json({
+    sucesso: true, proposta: propostaMarcaPublica(proposta),
+    mensagem: concluida
+      ? 'Transação registrada como concluída pelas duas empresas. Nenhum dado foi movido — a formalização (contrato/pagamento) é fora do sistema.'
+      : 'Confirmação da sua empresa registrada. Falta a confirmação da outra empresa para concluir.'
+  });
+});
+
+
 // ===== SEGURANCA / PANICO =====
 // Filial aciona, matriz atende. Filial so ve os alertas da propria unidade.
 function nomeUnidade(id, empresaId) { const u = (empresaId === undefined ? (DB.unidades || []) : daEmpresa(empresaId, DB.unidades || [])).find(x => String(x.id) === String(id)); return u ? u.nome : ''; }
