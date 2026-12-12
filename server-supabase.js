@@ -387,6 +387,13 @@ app.use((req, res, next) => {
   if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(metodo)) return next();
   if (!String(req.path || '').startsWith('/api/')) return next();
   if (ROTAS_SEM_ESPERA_PERSISTENCIA.some(re => re.test(req.path))) return next();
+  // Modo seguro opt-in (INSTANCIA_UNICA_ESTRITA=1): com segunda
+  // instância confirmada há 3+ min, recusa escrita com 503 claro em
+  // vez de gerar conflito. Desligado por padrão: deploy sobreposto
+  // normal nunca trava a produção (ver heartbeat de instância).
+  if (typeof segundaInstanciaConfirmada === 'function' && INSTANCIA_ESTRITA && segundaInstanciaConfirmada()) {
+    return res.status(503).json({ sucesso: false, segunda_instancia: true, erro: 'Há duas instâncias do servidor rodando ao mesmo tempo e o modo estrito está ligado: escrita recusada para não gerar conflito. Reduza o Render para uma instância e tente de novo.' });
+  }
   const geracaoInicio = geracaoPersistencia();
   const falhasAnteriores = new Set((persistencia && persistencia.estado().ultima_falha && persistencia.estado().tentativas_seguidas > 0)
     ? persistencia.estado().ultima_falha.falhas.map(f => f.tabela) : []);
@@ -1100,39 +1107,89 @@ async function upsertConfigSistema(chave, valor, empresaId) {
     CHAVE_CONFLITO.configuracoes_sistema, CHAVE_CONFLITO_LEGADO.configuracoes_sistema);
 }
 
-// ===== INSTÂNCIA ÚNICA (limite restante, item e) =====
-// O estado de trabalho é a memória deste processo: duas instâncias ao
-// mesmo tempo podem sobrescrever dado novo uma da outra nos registros
-// que tocarem. Até o redesenho completo (escrita transacional direto no
-// banco), o Render deve rodar UMA instância. Este heartbeat em
-// configuracoes_sistema (chave instancia_servidor, empresa 1) avisa alto
-// no log se outra instância estiver viva — não bloqueia nada.
+// ===== INSTÂNCIA ÚNICA (limite restante, item 5) =====
+// O estado de trabalho é a memória deste processo: o Render deve rodar
+// UMA instância até o redesenho completo (escrita transacional direto
+// no banco). A trava contra foto velha (persistencia.js) já impede a
+// perda silenciosa nos registros críticos, mas duas instâncias vivas
+// geram conflitos 503 e fluxos fora da trava continuam expostos.
+//
+// Heartbeat reforçado (2026-12-12): a cada 60s esta instância RELÊ a
+// linha instancia_servidor direto no banco (antes lia a própria
+// memória, que nunca via a outra instância depois do boot). Se o
+// heartbeat gravado é de outra instância e está fresco, ela bateu
+// desde o nosso último beat. Detecção isolada é o deploy sobreposto
+// normal do Render (a antiga morre em segundos) — só avisa no log e
+// NÃO trava nada. Detecções contínuas por 3+ minutos = segunda
+// instância confirmada (réplica esquecida): log alto a cada beat,
+// estado em /api/status e, com INSTANCIA_UNICA_ESTRITA=1, escritas
+// recusadas com 503 claro (modo seguro opt-in; padrão desligado para
+// deploy normal nunca travar a produção).
 const INSTANCIA_ID = require('crypto').randomUUID();
-let outraInstanciaDetectada = null;
+const INSTANCIA_ESTRITA = process.env.INSTANCIA_UNICA_ESTRITA === '1';
+let outraInstancia = null; // { id, desde_ms, ultimo_ms, confirmada }
+function registrarDeteccaoOutraInstancia(idOutra, emIso) {
+  const agoraMs = Date.now();
+  if (!outraInstancia || outraInstancia.id !== idOutra) {
+    outraInstancia = { id: idOutra, desde_ms: agoraMs, ultimo_ms: agoraMs, confirmada: false };
+    console.error('[persistência] ATENÇÃO: outra instância do servidor parece viva (heartbeat de ' + (emIso || 'agora') + '). Se for o deploy sobreposto do Render, ela morre em segundos; se persistir, reduza para UMA instância. Registros críticos estão protegidos contra sobrescrita silenciosa (conflito vira 503 claro).');
+    return;
+  }
+  outraInstancia.ultimo_ms = agoraMs;
+  if (!outraInstancia.confirmada && agoraMs - outraInstancia.desde_ms >= 180000) {
+    outraInstancia.confirmada = true;
+    console.error('[persistência] SEGUNDA INSTÂNCIA CONFIRMADA há mais de 3 minutos — isto não é deploy sobreposto. Reduza o Render para UMA instância agora.' + (INSTANCIA_ESTRITA ? ' Modo estrito ligado: escritas recusadas com 503 até resolver.' : ' Escritas continuam, mas conflitos de foto velha vão responder 503; ligue INSTANCIA_UNICA_ESTRITA=1 para recusar escritas neste estado.'));
+  } else if (outraInstancia.confirmada) {
+    console.error('[persistência] SEGUNDA INSTÂNCIA continua viva (desde ' + new Date(outraInstancia.desde_ms).toISOString() + '). Reduza o Render para UMA instância.');
+  }
+}
+function segundaInstanciaConfirmada() {
+  return !!(outraInstancia && outraInstancia.confirmada && Date.now() - outraInstancia.ultimo_ms < 150000);
+}
+function estadoInstancia() {
+  return {
+    id: INSTANCIA_ID,
+    modo_estrito: INSTANCIA_ESTRITA,
+    outra_instancia: outraInstancia && Date.now() - outraInstancia.ultimo_ms < 150000
+      ? { detectada_desde: new Date(outraInstancia.desde_ms).toISOString(), confirmada: segundaInstanciaConfirmada() }
+      : null
+  };
+}
 function iniciarHeartbeatInstancia() {
   if (!USAR_SUPABASE) return;
   try {
     const anterior = JSON.parse(configSistema('instancia_servidor', EMPRESA_PADRAO) || 'null');
     if (anterior && anterior.id && anterior.id !== INSTANCIA_ID
         && Date.now() - Date.parse(anterior.em || 0) < 90000) {
-      outraInstanciaDetectada = anterior.id;
-      console.error('[persistência] ATENÇÃO: outra instância do servidor parece viva (heartbeat de ' + anterior.em + '). O LcA-ERP deve rodar em INSTÂNCIA ÚNICA — duas instâncias podem sobrescrever dados uma da outra. Verifique o Render (réplicas/deploy sobreposto).');
+      registrarDeteccaoOutraInstancia(anterior.id, anterior.em);
     }
   } catch (e) { /* heartbeat ilegível não trava o boot */ }
-  const bater = () => {
+  const bater = async () => {
     try {
-      const atual = JSON.parse(configSistema('instancia_servidor', EMPRESA_PADRAO) || 'null');
-      if (atual && atual.id && atual.id !== INSTANCIA_ID && Date.now() - Date.parse(atual.em || 0) < 90000
-          && outraInstanciaDetectada !== atual.id) {
-        outraInstanciaDetectada = atual.id;
-        console.error('[persistência] ATENÇÃO: outra instância do servidor detectada pelo heartbeat. Instância única é obrigatória até o redesenho da persistência.');
+      // Relê direto no banco: a memória local só tem o nosso heartbeat.
+      let consulta = supabase.from('configuracoes_sistema').select('valor')
+        .eq('chave', 'instancia_servidor').eq('empresa_id', EMPRESA_PADRAO).maybeSingle();
+      let { data, error } = await consulta;
+      if (error && /empresa_id/.test(String(error.message || ''))) {
+        ({ data, error } = await supabase.from('configuracoes_sistema').select('valor')
+          .eq('chave', 'instancia_servidor').maybeSingle());
       }
-    } catch (e) { /* idem */ }
+      if (!error && data && data.valor) {
+        const atual = JSON.parse(data.valor);
+        if (atual && atual.id && atual.id !== INSTANCIA_ID
+            && Date.now() - Date.parse(atual.em || 0) < 150000) {
+          registrarDeteccaoOutraInstancia(atual.id, atual.em);
+        } else if (outraInstancia && Date.now() - outraInstancia.ultimo_ms >= 150000) {
+          console.log('[persistência] outra instância não bate mais — seguindo em instância única.');
+          outraInstancia = null;
+        }
+      }
+    } catch (e) { /* heartbeat ilegível não trava o servidor */ }
     salvarConfigSistema('instancia_servidor', JSON.stringify({ id: INSTANCIA_ID, em: new Date().toISOString() }), EMPRESA_PADRAO);
     saveDB(['configuracoes_sistema']);
   };
-  bater();
-  const timer = setInterval(bater, 60000);
+  void bater();
+  const timer = setInterval(() => { void bater(); }, 60000);
   if (timer.unref) timer.unref();
 }
 
@@ -1578,7 +1635,7 @@ app.get('/api/auditoria/exclusoes', (req, res) => {
 });
 
 app.get('/api/status', (req, res) => {
-  res.json({ ok:true, banco: STATUS_BANCO, persistencia: persistencia ? persistencia.estado() : { tipo: 'arquivo_local', falha: falhaArquivoLocal }, total_funcionarios: daEmpresa(req, DB.funcionarios || []).length, usando_supabase: USAR_SUPABASE, hora: new Date().toISOString() });
+  res.json({ ok:true, banco: STATUS_BANCO, persistencia: persistencia ? persistencia.estado() : { tipo: 'arquivo_local', falha: falhaArquivoLocal }, instancia: estadoInstancia(), total_funcionarios: daEmpresa(req, DB.funcionarios || []).length, usando_supabase: USAR_SUPABASE, hora: new Date().toISOString() });
 });
 
 app.post('/api/login', (req, res) => {
@@ -2277,10 +2334,28 @@ function linhaDiretor(diretor) {
   };
 }
 async function persistirDiretor(diretor) {
+  const atualizadoAnterior = diretor.atualizado_em || null;
   diretor.atualizado_em = agora();
   if (!USAR_SUPABASE) { saveDB(); return; }
-  const { error } = await supabase.from('grupo_diretores').upsert(linhaDiretor(diretor), { onConflict: 'id' });
+  // Trava otimista (item 5): update só vale se o atualizado_em no
+  // banco ainda é o que esta instância leu. Outra instância/tela
+  // gravou antes = 0 linhas: adota a versão do banco e recusa com
+  // conflito claro, em vez de sobrescrever (ex.: senha/papel).
+  let consulta = supabase.from('grupo_diretores').update(linhaDiretor(diretor)).eq('id', diretor.id);
+  if (atualizadoAnterior) consulta = consulta.eq('atualizado_em', atualizadoAnterior);
+  const { data, error } = await consulta.select('id');
   if (error) throw error;
+  if (Array.isArray(data) && data.length) return;
+  const { data: atual } = await supabase.from('grupo_diretores').select('*').eq('id', diretor.id).maybeSingle();
+  if (!atual) {
+    const { error: erroInsert } = await supabase.from('grupo_diretores').upsert(linhaDiretor(diretor), { onConflict: 'id' });
+    if (erroInsert) throw erroInsert;
+    return;
+  }
+  Object.assign(diretor, atual);
+  const conflito = new Error('Este diretor foi alterado por outra pessoa ou tela enquanto você editava. Recarregue e confira antes de salvar de novo.');
+  conflito.statusCode = 409;
+  throw conflito;
 }
 async function persistirVinculoEmpresa(empresa) {
   if (!USAR_SUPABASE) { saveDB(); return; }
@@ -2809,6 +2884,7 @@ function prestacaoDaEmpresaPeriodo(empresaId, periodo) {
     Number(p.empresa_id) === Number(empresaId) && String(p.periodo) === String(periodo)) || null;
 }
 async function persistirPrestacao(prestacao) {
+  const atualizadoAnterior = prestacao.atualizado_em || null;
   prestacao.atualizado_em = agora();
   if (!USAR_SUPABASE) { saveDB(); return; }
   const linha = {
@@ -2822,8 +2898,18 @@ async function persistirPrestacao(prestacao) {
     criado_em: prestacao.criado_em || agora(), atualizado_em: prestacao.atualizado_em
   };
   if (prestacao.id) {
-    const { error } = await supabase.from('grupo_prestacoes').update(linha).eq('id', prestacao.id);
+    // Trava otimista por atualizado_em (mesmo desenho de persistirDiretor).
+    let consulta = supabase.from('grupo_prestacoes').update(linha).eq('id', prestacao.id);
+    if (atualizadoAnterior) consulta = consulta.eq('atualizado_em', atualizadoAnterior);
+    const { data, error } = await consulta.select('id');
     if (error) throw error;
+    if (!Array.isArray(data) || !data.length) {
+      const { data: atual } = await supabase.from('grupo_prestacoes').select('*').eq('id', prestacao.id).maybeSingle();
+      if (atual) Object.assign(prestacao, atual);
+      const conflito = new Error('Esta prestação foi alterada por outra pessoa ou tela enquanto você editava. Recarregue e confira antes de salvar de novo.');
+      conflito.statusCode = 409;
+      throw conflito;
+    }
   } else {
     const { data, error } = await supabase.from('grupo_prestacoes').insert(linha).select().single();
     if (error) throw error;
@@ -6168,7 +6254,7 @@ app.get('/api/caixa/status-online', (req, res) => {
   const abertos = daEmpresa(req, DB.caixas || []).filter(c => c.status === 'aberto' && (visiveis === null || visiveis.includes(Number(c.unidade_id))));
   const saldo = abertos.reduce((s, c) => s + Number(c.saldo_atual || 0), 0);
   const autPend = daEmpresa(req, DB.autorizacoes || []).filter(a => a.status === 'pendente' && (visiveis === null || visiveis.includes(Number((a.dados_acao || {}).unidade_id)))).length;
-  res.json({ caixas_abertos: abertos, saldo_atual: saldo, autorizacoes_pendentes: autPend });
+  res.json({ caixas_abertos: comVersaoRegistro(req, 'caixas', abertos), saldo_atual: saldo, autorizacoes_pendentes: autPend });
 });
 app.post('/api/caixa/abrir', verificarEstado, (req, res) => {
   // Unidade obrigatória: a do usuário, uma das filiais liberadas para ele,
@@ -6189,6 +6275,7 @@ app.post('/api/caixa/abrir', verificarEstado, (req, res) => {
   }
   // Reabrir caixa já aberto zerava o saldo sem movimento (diagnóstico
   // 2026-12-12): clique duplo/duas telas faziam o dinheiro sumir.
+  if (!conferirVersaoRegistro(req, res, 'caixas', cx)) return;
   if (cx.status === 'aberto') {
     return res.status(409).json({ sucesso: false, erro: 'O caixa desta unidade já está aberto. O saldo atual foi preservado — feche o caixa antes de abrir de novo.', caixa_id: cx.id, unidade_id: unidadeId, saldo_atual: arred2(Number(cx.saldo_atual || 0)) });
   }
@@ -6199,8 +6286,9 @@ app.post('/api/caixa/abrir', verificarEstado, (req, res) => {
   cx.status = 'aberto'; cx.saldo_inicial = fundo.presente ? fundo.valor : 0; cx.saldo_atual = cx.saldo_inicial;
   cx.aberta_por = (req.usuario && req.usuario.id) || req.body.funcionario_id || 1; cx.aberta_em = agora();
   DB.log_caixa.push(carimbarEmpresa(req, { id: nextId('log_caixa'), unidade_id: unidadeId, caixa_id: cx.id, evento: 'ABERTURA_CAIXA', matricula: (req.usuario && req.usuario.matricula) || req.body.matricula || '-', created_at: agora() }));
+  const versaoCaixaAberto = avancarVersaoRegistro(req, 'caixas', cx.id);
   saveDB();
-  res.json({ sucesso: true });
+  res.json({ sucesso: true, caixa_id: cx.id, versao_registro: versaoCaixaAberto });
 });
 app.post('/api/caixa/fechar', verificarEstado, (req, res) => {
   // Fecha o caixa da unidade informada (nunca "o primeiro da lista").
@@ -6217,6 +6305,7 @@ app.post('/api/caixa/fechar', verificarEstado, (req, res) => {
     return res.status(403).json({ sucesso: false, erro: 'Você só pode fechar o caixa da sua unidade.' });
   }
   // Fechar de novo gerava um segundo fechamento/movimento (2026-12-12).
+  if (!conferirVersaoRegistro(req, res, 'caixas', cx)) return;
   if (cx.status !== 'aberto') {
     return res.status(409).json({ sucesso: false, erro: 'O caixa desta unidade já está fechado. Nenhum novo fechamento foi registrado.', caixa_id: cx.id, unidade_id: cx.unidade_id });
   }
@@ -6234,7 +6323,7 @@ app.post('/api/caixa/fechar', verificarEstado, (req, res) => {
   cx.saldo_atual = 0;
   registrarMovCaixa({ unidade_id: cx.unidade_id, caixa_id: cx.id, tipo: 'FECHAMENTO_CAIXA', valor: valorFechamento, descricao: 'Fechamento do caixa ' + (cx.nome || cx.id) + ' — crédito na tesouraria', meio_pagamento: 'DINHEIRO', responsavel: req.body.matricula || '-', origem: 'caixa' });
   saveDB();
-  res.json({ sucesso: true, caixa_id: cx.id, unidade_id: cx.unidade_id, apuracao: { creditos: apuracao.creditos, debitos: apuracao.debitos, saldo: apuracao.saldo, por_tipo: apuracao.porTipo }, valor_fechamento: valorFechamento, tesouraria_creditada: !!tes });
+  res.json({ sucesso: true, caixa_id: cx.id, unidade_id: cx.unidade_id, versao_registro: avancarVersaoRegistro(req, 'caixas', cx.id), apuracao: { creditos: apuracao.creditos, debitos: apuracao.debitos, saldo: apuracao.saldo, por_tipo: apuracao.porTipo }, valor_fechamento: valorFechamento, tesouraria_creditada: !!tes });
 });
 app.post('/api/caixa/movimento', verificarEstado, (req, res) => {
   // Validação (2026-12-12): sem ela, {} virava ENTRADA 0, tipo "XYZ"
@@ -6269,6 +6358,7 @@ app.post('/api/caixa/movimento', verificarEstado, (req, res) => {
   if (!podeOperarUnidade(req.usuario, cx.unidade_id)) {
     return res.status(403).json({ sucesso: false, erro: 'Você só pode movimentar o caixa da sua unidade.' });
   }
+  if (!conferirVersaoRegistro(req, res, 'caixas', cx)) return;
   const precisaAut = ['REMESSA', 'RECOLHIMENTO', 'SANGRIA'].includes(tipo);
   if (precisaAut && !senhaAdministradorDe(req)) {
     const aut = { id: nextId('autorizacoes'), codigo: 'AUT-' + Date.now(), tipo_acao: tipo.toLowerCase(), solicitante_id: req.body.funcionario_id || 2, dados_acao: { valor, descricao, caixa_id: cx.id, unidade_id: cx.unidade_id }, status: 'pendente', data_solicitacao: agora() };
@@ -6278,8 +6368,9 @@ app.post('/api/caixa/movimento', verificarEstado, (req, res) => {
   // Movimento manual é em dinheiro: soma/subtrai só o saldo do caixa.
   registrarMovCaixa({ unidade_id: cx.unidade_id, caixa_id: cx.id, tipo, valor, descricao, meio_pagamento: 'DINHEIRO', responsavel: (req.usuario && req.usuario.matricula) || req.body.matricula || '-', origem: 'caixa' });
   if (['ENTRADA', 'SUPRIMENTO'].includes(tipo)) aplicarRecebimento(cx, valor, 'DINHEIRO'); else aplicarPagamento(cx, valor, 'DINHEIRO');
+  const versaoCaixaMov = avancarVersaoRegistro(req, 'caixas', cx.id);
   saveDB();
-  res.json({ sucesso: true });
+  res.json({ sucesso: true, caixa_id: cx.id, saldo_atual: arred2(Number(cx.saldo_atual || 0)), versao_registro: versaoCaixaMov });
 });
 app.get('/api/caixa/movimentos', (req, res) => res.json({ movimentos: daEmpresa(req, DB.mov_caixa || []).slice(-50).reverse() }));
 app.get('/api/log-caixa', (req, res) => res.json({ log: daEmpresa(req, DB.log_caixa || []).slice(-100).reverse() }));
@@ -7851,6 +7942,7 @@ app.post('/api/contabilidade/conta/pagar', (req, res) => {
   const c = daEmpresa(req, DB.contas || []).find(x => x.id == req.body.conta_id);
   if (!c) return res.status(404).json({ sucesso: false, erro: 'Conta não encontrada.' });
   if (['PAGO','RECEBIDO'].includes(String(c.status||'').toUpperCase())) return res.status(409).json({ sucesso: false, erro: 'Conta já baixada.' });
+  if (!conferirVersaoRegistro(req, res, 'contas', c)) return;
   const tipo = String(c.tipo || req.body.tipo || 'PAGAR').toUpperCase();
   const ehPagar = tipo !== 'RECEBER';
   if (c.unidade_id && !podeOperarUnidade(req.usuario, c.unidade_id)) return res.status(403).json({ sucesso: false, erro: 'Conta de outra unidade.' });
@@ -7864,8 +7956,9 @@ app.post('/api/contabilidade/conta/pagar', (req, res) => {
   const r = criarPedidoFinanceiro({ tipo: ehPagar ? 'CONTA_PAGAR' : 'CONTA_RECEBER', origem: 'financeiro', unidade_id: unidadeId, cliente_nome: c.cliente_nome || c.fornecedor_nome || null, conta_id: c.id, boleto_id: req.body.boleto_id || c.boleto_id || null, total: Number(c.valor||0), forma_pagamento: meio, meio_pagamento: meio, comprovante_tipo: req.body.comprovante_tipo || c.comprovante_tipo || null, comprovante_ref: req.body.comprovante_ref || c.comprovante_ref || null, despesa_eventual: !!req.body.despesa_eventual, justificativa: req.body.justificativa || null, caixa_id: caixa.id, criado_por: req.usuario && req.usuario.id, criado_por_nome: req.usuario && (req.usuario.nome || req.usuario.matricula) });
   if (!r.ok) return res.status(400).json({ sucesso: false, erro: r.erro });
   c.status = 'AGUARDANDO_CAIXA'; c.pedido_id = r.pedido.id; c.caixa_id = caixa.id;
+  const versaoConta = avancarVersaoRegistro(req, 'contas', c.id);
   saveDB();
-  res.json({ sucesso: true, aguardando_caixa: true, pedido_id: r.pedido.id, codigo: r.pedido.codigo, status: 'AGUARDANDO_CAIXA', confirmacao: conf.modo, mensagem: 'Pré-lançamento ' + r.pedido.codigo + ' enviado ao caixa ' + (caixa.nome || caixa.id) + ' — aguardando autenticação do caixa.' });
+  res.json({ sucesso: true, aguardando_caixa: true, pedido_id: r.pedido.id, codigo: r.pedido.codigo, status: 'AGUARDANDO_CAIXA', versao_registro: versaoConta, confirmacao: conf.modo, mensagem: 'Pré-lançamento ' + r.pedido.codigo + ' enviado ao caixa ' + (caixa.nome || caixa.id) + ' — aguardando autenticação do caixa.' });
 });
 
 // ===== TESOURARIA =====
@@ -7879,7 +7972,7 @@ app.get('/api/tesouraria/status', (req, res) => {
   const aberta = tes && tes.status === 'aberta';
   const caixasAbertos = daEmpresa(req, DB.caixas || []).filter(c => c.status === 'aberto' && veUnidade(c.unidade_id));
   const movs = daEmpresa(req, DB.mov_caixa || []).filter(m => veUnidade(m.unidade_id)).slice(-20).reverse();
-  res.json({ tesouraria_aberta: aberta, saldo_atual: tes ? tes.saldo_atual : 0, caixas_abertos: caixasAbertos, movimentos: movs });
+  res.json({ tesouraria_aberta: aberta, saldo_atual: tes ? tes.saldo_atual : 0, versao_registro: tes ? versaoAtualRegistro(req, 'tesouraria', tes.id) : null, caixas_abertos: comVersaoRegistro(req, 'caixas', caixasAbertos), movimentos: movs });
 });
 app.post('/api/tesouraria/abrir', (req, res) => {
   // Unidade obrigatória: a do usuário, uma das filiais liberadas para ele,
@@ -7894,6 +7987,7 @@ app.post('/api/tesouraria/abrir', (req, res) => {
   // errado/ausente (pré-multinegócio) precisa ser reaproveitada, senão a
   // linha nova viola a constraint. Ao reaproveitar, corrige a empresa.
   const tesHojeUnidade = (DB.tesouraria || []).find(t => diaDe(t.data) === hoje() && Number(t.unidade_id || 1) === unidadeId);
+  if (tesHojeUnidade && !conferirVersaoRegistro(req, res, 'tesouraria', tesHojeUnidade)) return;
   if (tesHojeUnidade && tesHojeUnidade.status === 'aberta') return res.status(409).json({ sucesso: false, erro: 'Tesouraria já aberta hoje nesta unidade. O saldo atual foi preservado.' });
   if (tesHojeUnidade) {
     // Reabertura no mesmo dia: reaproveita a linha do dia (o banco tem
@@ -7907,8 +8001,10 @@ app.post('/api/tesouraria/abrir', (req, res) => {
   } else {
     DB.tesouraria.push(carimbarEmpresa(req, { id: nextId('tesouraria'), data: hoje(), status: 'aberta', saldo_inicial: 0, saldo_atual: 0, aberta_por: (req.usuario && req.usuario.id) || req.body.funcionario_id || 1, aberta_em: agora(), unidade_id: unidadeId }));
   }
+  const tesAbertaAgora = (DB.tesouraria || []).find(t => diaDe(t.data) === hoje() && Number(t.unidade_id || 1) === unidadeId);
+  const versaoTesAberta = tesAbertaAgora ? avancarVersaoRegistro(req, 'tesouraria', tesAbertaAgora.id) : null;
   saveDB();
-  res.json({ sucesso: true });
+  res.json({ sucesso: true, versao_registro: versaoTesAberta });
 });
 app.post('/api/tesouraria/fechar', (req, res) => {
   const caixasAbertos = daEmpresa(req, DB.caixas || []).filter(c => c.status === 'aberto');
@@ -7918,6 +8014,7 @@ app.post('/api/tesouraria/fechar', (req, res) => {
   const tesHoje = daEmpresa(req, DB.tesouraria || []).filter(t => diaDe(t.data) === hoje());
   const tes = tesHoje.find(t => t.status === 'aberta') || tesHoje[0];
   if (!tes) return res.json({ erro: 'Nenhuma tesouraria aberta hoje.' });
+  if (!conferirVersaoRegistro(req, res, 'tesouraria', tes)) return;
   if (tes.status !== 'aberta') return res.status(409).json({ sucesso: false, erro: 'A tesouraria de hoje já está fechada. Nenhum novo fechamento foi registrado.' });
   if (!DB.relatorios_diarios) return res.status(500).json({ sucesso: false, erro: 'Tabela relatorios_diarios não encontrada no Supabase — rode a migração sql/13-servidor-tabelas.sql.' });
   // Relatório diário: totais de entradas/saídas por origem e tipo,
@@ -7950,7 +8047,7 @@ app.post('/api/tesouraria/fechar', (req, res) => {
   tes.status = 'fechada'; tes.fechada_por = req.body.funcionario_id || 1; tes.fechada_em = agora();
   tes.saldo_final = saldoFinal;
   saveDB();
-  res.json({ sucesso: true, mensagem: 'Tesouraria fechada! Dia encerrado.', relatorio: { id: relatorio.id, data: dataStr, totais: relatorio.totais, saldo_inicial: saldoInicial, saldo_final: saldoFinal, posicao_contabil: posicao, lancamentos_gerados: lanc.criados.length, movimentos: movsDia.map(m => ({ id: m.id, data: dataSP(m.created_at), horario: horaSegSP(m.created_at), numero: m.id, valor: m.valor, tipo: m.tipo, natureza: m.natureza, descricao: m.descricao })) }, aviso: lanc.aviso || null });
+  res.json({ sucesso: true, mensagem: 'Tesouraria fechada! Dia encerrado.', versao_registro: avancarVersaoRegistro(req, 'tesouraria', tes.id), relatorio: { id: relatorio.id, data: dataStr, totais: relatorio.totais, saldo_inicial: saldoInicial, saldo_final: saldoFinal, posicao_contabil: posicao, lancamentos_gerados: lanc.criados.length, movimentos: movsDia.map(m => ({ id: m.id, data: dataSP(m.created_at), horario: horaSegSP(m.created_at), numero: m.id, valor: m.valor, tipo: m.tipo, natureza: m.natureza, descricao: m.descricao })) }, aviso: lanc.aviso || null });
 });
 
 // ===== NOTAS FISCAIS =====
@@ -10270,6 +10367,7 @@ app.post('/api/estoque/ajuste', (req, res) => {
   DB.estoque = DB.estoque || [];
   let e = daEmpresa(req, DB.estoque || []).find(x => x.produto_id == req.body.produto_id && Number(x.unidade_id) === unidadeId);
   if (!e) return res.status(404).json({ sucesso: false, erro: 'Produto sem estoque nesta unidade.' });
+  if (!conferirVersaoRegistro(req, res, 'estoque', e)) return;
   const novaQtd = tipoAjuste === 'entrada' ? Number(e.qty || 0) + qtdAjuste.valor : Number(e.qty || 0) - qtdAjuste.valor;
   if (novaQtd < 0) return res.status(400).json({ sucesso: false, erro: 'Ajuste maior que o estoque atual nesta unidade.' });
   if (novaQtd > ESTOQUE_MAX) return res.status(400).json({ sucesso: false, erro: 'Estoque acima do limite permitido (' + ESTOQUE_MAX.toLocaleString('pt-BR') + ') — confira a quantidade.' });
@@ -10277,8 +10375,9 @@ app.post('/api/estoque/ajuste', (req, res) => {
   DB.estoque_ajustes.push(carimbarEmpresa(req, { produto_id: e.produto_id, tipo: tipoAjuste, qty: qtdAjuste.valor, id: nextId('ajustes'), unidade_id: unidadeId, criado_em: agora() }));
   e.qty = novaQtd;
   e.atualizado_em = agora();
+  const versaoEstoque = avancarVersaoRegistro(req, 'estoque', e.id);
   saveDB();
-  res.json({ sucesso: true, mensagem: 'Ajuste de estoque realizado!', qty: e.qty });
+  res.json({ sucesso: true, mensagem: 'Ajuste de estoque realizado!', qty: e.qty, versao_registro: versaoEstoque });
 });
 
 // ===== LOG DE AUDITORIA =====
@@ -11072,10 +11171,13 @@ app.get('/api/admin/configuracoes', (req, res) => {
   const avisoConfig = (STATUS_BANCO.tabelas_com_erro || []).includes('configuracoes_sistema')
     ? 'A tabela configuracoes_sistema não foi encontrada no Supabase — rode a migração sql/15-folha-pagamento.sql (ela também cria essa tabela). Sem ela, o acesso remoto configurado não fica salvo após reiniciar.'
     : null;
-  res.json({ sucesso: true, admin: adminSemSenha(admin), acesso_remoto_url: configSistema('acesso_remoto_url', empresaIdDe(req)), empresa_matriz: empresaMatriz(empresaIdDe(req)), empresa_segmento: configSistema('empresa_segmento', empresaIdDe(req)) || '', empresa_logo: configSistema('empresa_logo', empresaIdDe(req)) || '', empresa_categorias: lerCategoriasEmpresa(empresaIdDe(req)), loja_slug: slugLojaEmpresa(empresaIdDe(req)), loja_url: caminhoLojaEmpresa(empresaIdDe(req)), aviso_config: avisoConfig });
+  res.json({ sucesso: true, admin: adminSemSenha(admin), acesso_remoto_url: configSistema('acesso_remoto_url', empresaIdDe(req)), empresa_matriz: empresaMatriz(empresaIdDe(req)), empresa_segmento: configSistema('empresa_segmento', empresaIdDe(req)) || '', empresa_logo: configSistema('empresa_logo', empresaIdDe(req)) || '', empresa_categorias: lerCategoriasEmpresa(empresaIdDe(req)), loja_slug: slugLojaEmpresa(empresaIdDe(req)), loja_url: caminhoLojaEmpresa(empresaIdDe(req)), versao_registro: versaoAtualRegistro(req, 'configuracoes_empresa', empresaIdDe(req)), aviso_config: avisoConfig });
 });
 app.post('/api/admin/configuracoes', async (req, res) => {
   if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador altera as Configurações.' });
+  // Edição simultânea das configurações (segmento/logo/categorias):
+  // versão velha = 409 em vez de uma aba sobrescrever a outra.
+  if (!conferirVersaoRegistro(req, res, 'configuracoes_empresa', { id: empresaIdDe(req) })) return;
   const admin = daEmpresa(req, DB.funcionarios || []).find(f => String(f.id) === String(req.usuario.id));
   if (!admin) return res.status(404).json({ sucesso: false, erro: 'Administrador não encontrado.' });
   const b = req.body || {};
@@ -11207,7 +11309,7 @@ app.post('/api/admin/configuracoes', async (req, res) => {
     salvarConfigSistema('empresa_matriz', JSON.stringify(empresa), empresaIdDe(req));
   }
   saveDB();
-  res.json({ sucesso: true, admin: adminSemSenha(admin), acesso_remoto_url: configSistema('acesso_remoto_url', empresaIdDe(req)), empresa_matriz: empresaMatriz(empresaIdDe(req)), empresa_segmento: configSistema('empresa_segmento', empresaIdDe(req)) || '', empresa_logo: configSistema('empresa_logo', empresaIdDe(req)) || '', empresa_categorias: lerCategoriasEmpresa(empresaIdDe(req)), loja_slug: slugLojaEmpresa(empresaIdDe(req)), loja_url: caminhoLojaEmpresa(empresaIdDe(req)) });
+  res.json({ sucesso: true, admin: adminSemSenha(admin), acesso_remoto_url: configSistema('acesso_remoto_url', empresaIdDe(req)), empresa_matriz: empresaMatriz(empresaIdDe(req)), empresa_segmento: configSistema('empresa_segmento', empresaIdDe(req)) || '', empresa_logo: configSistema('empresa_logo', empresaIdDe(req)) || '', empresa_categorias: lerCategoriasEmpresa(empresaIdDe(req)), loja_slug: slugLojaEmpresa(empresaIdDe(req)), loja_url: caminhoLojaEmpresa(empresaIdDe(req)), versao_registro: avancarVersaoRegistro(req, 'configuracoes_empresa', empresaIdDe(req)) });
 });
 // Identidade pública da empresa — SEM autenticação (rota pública em
 // permissoes.js): só nome fantasia, segmento, logo e categorias, para a
