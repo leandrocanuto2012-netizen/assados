@@ -1424,14 +1424,6 @@ function dataHoraSPISO(data) {
 }
 function agora() { return new Date().toISOString(); }
 function arred2(v) { return Math.round((Number(v) || 0) * 100) / 100; }
-// Data de encomenda: aceita somente AAAA-MM-DD existente no calendario.
-function dataISOValida(valor) {
-  const texto = String(valor == null ? '' : valor).trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(texto)) return null;
-  const data = new Date(texto + 'T00:00:00Z');
-  if (Number.isNaN(data.getTime())) return null;
-  return data.toISOString().slice(0, 10) === texto ? texto : null;
-}
 
 // ===== SEED INICIAL =====
 function seed() {
@@ -1813,35 +1805,6 @@ async function guardarSegurancaLogin(estado) {
   if (error) throw error;
 }
 
-async function notificarBloqueioLogin(funcionario, matricula) {
-  const protocolo = 'ALT-' + Date.now();
-  const descricao = `Matrícula bloqueada temporariamente após ${LOGIN_MAX_ATTEMPTS} tentativas inválidas. Nenhuma senha foi apagada ou enviada.`;
-  const ticket = { protocolo, matricula, empresa_id: empresaIdDe(funcionario), funcionario_id: funcionario?.id || null, assunto: 'Bloqueio de acesso por tentativas inválidas', descricao, prioridade: 'alta', status: 'aberto', aberto_em: agora() };
-  let chamadoCriado = false;
-  try {
-    if (USAR_SUPABASE) {
-      const { error } = await supabase.from('support_tickets').insert(ticket);
-      if (error) throw error;
-    } else {
-      DB.support_tickets = DB.support_tickets || [];
-      DB.support_tickets.push({ id: nextId('support_tickets'), ...ticket });
-      saveDB();
-    }
-    chamadoCriado = true;
-  } catch (e) { console.error('Não foi possível registrar chamado de bloqueio:', e.message); }
-
-  if (transporter && ADMIN_EMAIL) {
-    try {
-      await transporter.sendMail({
-        from: SMTP_USER,
-        to: ADMIN_EMAIL,
-        subject: `[${protocolo}] Acesso bloqueado - matrícula ${matricula}`,
-        text: `${descricao}\nProtocolo: ${protocolo}\nBloqueio até ${new Date(Date.now() + LOGIN_LOCK_HOURS * 3600000).toISOString()}.`
-      });
-    } catch (e) { console.error('Não foi possível enviar alerta por e-mail:', e.message); }
-  }
-  return chamadoCriado;
-}
 
 
 async function loginSeguro(req, res) {
@@ -2302,12 +2265,6 @@ function linhaDiretor(diretor) {
     criado_em: diretor.criado_em || agora(), atualizado_em: diretor.atualizado_em || agora()
   };
 }
-async function persistirGrupo(grupo) {
-  grupo.atualizado_em = agora();
-  if (!USAR_SUPABASE) { saveDB(); return; }
-  const { error } = await supabase.from('grupos').upsert(linhaGrupo(grupo), { onConflict: 'id' });
-  if (error) throw error;
-}
 async function persistirDiretor(diretor) {
   diretor.atualizado_em = agora();
   if (!USAR_SUPABASE) { saveDB(); return; }
@@ -2411,8 +2368,7 @@ function exigirDiretorGrupo(req, res) {
 function periodoConsolidado(req) {
   const fimPadrao = hoje();
   const inicioPadrao = fimPadrao.slice(0, 8) + '01';
-  // dataISOValida existe em duas versoes neste arquivo (a segunda, booleana,
-  // sobrescreve a primeira): valida e usa a string, nunca o retorno.
+  // dataISOValida e booleana: valida e usa a string, nunca o retorno.
   const inicioBruto = String((req.query && req.query.inicio) || '').trim();
   const fimBruto = String((req.query && req.query.fim) || '').trim();
   const inicio = dataISOValida(inicioBruto) ? inicioBruto : inicioPadrao;
@@ -4654,10 +4610,6 @@ function registrarMovCaixa(o){
 function caixaAbertoDaUnidade(unidade_id){
   const u = Number(unidade_id||1);
   return daEmpresa(empresaDaUnidade(u), DB.caixas || []).find(c => c && (Number(c.unidade_id||1)===u || c.unidade_id==null) && c.status === 'aberto') || null;
-}
-function tesourariaAbertaDaUnidade(unidade_id){
-  const u = Number(unidade_id||1);
-  return daEmpresa(empresaDaUnidade(u), DB.tesouraria || []).find(t => t && (Number(t.unidade_id||1)===u || t.unidade_id==null) && t.status === 'aberta') || null;
 }
 // Normaliza um item de venda/comanda (o PDV manda product_id/qty;
 // o pedido do site manda produto_id/quantidade).
@@ -9088,13 +9040,9 @@ app.post('/api/checklist/finalizar', (req, res) => {
 });
 
 // ===== UNIDADES (MATRIZ / FILIAL) - CRUD completo com nível de permissão =====
-app.get('/api/unidades', (req, res) => {
-  const unidades = daEmpresa(req, DB.unidades || []).map(u => ({
-    ...u,
-    nivel_permissao_label: ['', 'Apenas Ponto', 'Produção', 'Vendas', 'Supervisor', 'Gerente', 'Admin Total'][u.nivel_permissao || 1]
-  }));
-  res.json({ unidades });
-});
+// (GET /api/unidades fica registrado uma unica vez, na secao UNIDADES acima;
+// havia um segundo registro aqui que nunca executava — o Express responde
+// no primeiro handler.)
 app.post('/api/unidades/salvar', (req, res) => {
   DB.unidades = DB.unidades || [];
   const { id } = req.body;
