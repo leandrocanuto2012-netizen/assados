@@ -1802,11 +1802,12 @@ app.post('/api/senha/redefinir', async (req, res) => {
 //   regional, só a região dele) e NÃO opera dentro das empresas — o
 //   middleware de permissoes.js barra qualquer outra API para ele.
 // - Empresa sem grupo (grupo_id null) se comporta exatamente como hoje.
-const PAPEIS_DIRETORIA = ['DIRETOR_GRUPO', 'DIRETOR_REGIONAL', 'CEO', 'CFO', 'CONSELHEIRO'];
+const PAPEIS_DIRETORIA = ['DIRETOR_GRUPO', 'DIRETOR_REGIONAL', 'CEO', 'VICE_PRESIDENTE', 'CFO', 'CONSELHEIRO'];
 const ROTULOS_PAPEL_DIRETORIA = {
   DIRETOR_GRUPO: 'Diretor do grupo',
   DIRETOR_REGIONAL: 'Diretor regional',
   CEO: 'CEO',
+  VICE_PRESIDENTE: 'Vice-presidente',
   CFO: 'CFO',
   CONSELHEIRO: 'Conselheiro'
 };
@@ -2089,6 +2090,205 @@ function consolidadoGrupo(diretor, grupo, periodo) {
   };
 }
 
+
+// ===== FAIXA DE MERCADO DA DIRETORIA (só CEO e vice-presidente) =====
+// Dólar, Ibovespa e maiores altas/quedas das ações mais líquidas do
+// índice, buscados pelo SERVIDOR em fontes públicas sem chave:
+// - Dólar comercial: AwesomeAPI; PTAX oficial: Banco Central (Olinda).
+// - Ibovespa e ações: Yahoo Finance (chart/spark), em lote.
+// Cache em memória de 12 min; falha de fonte serve o último dado bom
+// marcado como desatualizado — o painel nunca quebra por causa disso.
+// Fim de semana/feriado mostra o último fechamento, com a data dele.
+const PAPEIS_MERCADO_GRUPO = ['CEO', 'VICE_PRESIDENTE'];
+const MERCADO_CACHE_MS = Math.max(1000, Number(process.env.MERCADO_CACHE_MS || 12 * 60 * 1000));
+const MERCADO_URLS = {
+  dolar: process.env.MERCADO_DOLAR_URL || 'https://economia.awesomeapi.com.br/last/USD-BRL',
+  ptax: process.env.MERCADO_PTAX_URL || 'https://olinda.bcb.gov.br/olinda/servico/PTAX/versao/v1/odata/CotacaoDolarPeriodo',
+  yahoo: process.env.MERCADO_YAHOO_URL || 'https://query1.finance.yahoo.com'
+};
+const ACOES_IBOVESPA_MERCADO = [
+  ['PETR4', 'Petrobras PN'], ['PETR3', 'Petrobras ON'], ['VALE3', 'Vale'],
+  ['ITUB4', 'Itaú Unibanco'], ['BBDC4', 'Bradesco'], ['BBAS3', 'Banco do Brasil'],
+  ['ABEV3', 'Ambev'], ['WEGE3', 'WEG'], ['RENT3', 'Localiza'],
+  ['MGLU3', 'Magazine Luiza'], ['LREN3', 'Lojas Renner'], ['HAPV3', 'Hapvida'],
+  ['YDUQ3', 'Yduqs'], ['CURY3', 'Cury'], ['AXIA3', 'Axia Energia'],
+  ['EMBJ3', 'Embraer'], ['PRIO3', 'PRIO'], ['B3SA3', 'B3'],
+  ['SUZB3', 'Suzano'], ['GGBR4', 'Gerdau'], ['CSAN3', 'Cosan'],
+  ['EQTL3', 'Equatorial'], ['RADL3', 'RaiaDrogasil'], ['VBBR3', 'Vibra'],
+  ['BPAC11', 'BTG Pactual'], ['SANB11', 'Santander'], ['ITSA4', 'Itaúsa'],
+  ['BBSE3', 'BB Seguridade'], ['CMIG4', 'Cemig'], ['SBSP3', 'Sabesp'],
+  ['RAIL3', 'Rumo']
+];
+let mercadoCache = null; // { dados, buscadoEm }
+let mercadoBuscaEmAndamento = null;
+
+async function fetchJsonMercado(url) {
+  const controle = new AbortController();
+  const timer = setTimeout(() => controle.abort(), 8000);
+  try {
+    const resposta = await fetch(url, {
+      method: 'GET', signal: controle.signal,
+      headers: { 'Accept': 'application/json', 'User-Agent': 'Mozilla/5.0 (LcA-ERP mercado)' }
+    });
+    if (!resposta.ok) throw new Error('HTTP ' + resposta.status);
+    return await resposta.json();
+  } finally { clearTimeout(timer); }
+}
+function numeroMercado(v) {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+async function buscarDolarMercado() {
+  const [comercial, ptax] = await Promise.allSettled([
+    fetchJsonMercado(MERCADO_URLS.dolar),
+    (async () => {
+      const fim = new Date(hoje() + 'T12:00:00Z');
+      const inicio = new Date(fim.getTime() - 10 * 86400000);
+      const fmt = (d) => String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + String(d.getUTCDate()).padStart(2, '0') + '-' + d.getUTCFullYear();
+      const url = MERCADO_URLS.ptax + "(dataInicial=@dataInicial,dataFinalCotacao=@dataFinalCotacao)?@dataInicial='" + fmt(inicio) + "'&@dataFinalCotacao='" + fmt(fim) + "'&$format=json";
+      const dados = await fetchJsonMercado(url);
+      const valores = (dados && dados.value) || [];
+      if (!valores.length) throw new Error('PTAX sem cotações no período');
+      const ultima = valores[valores.length - 1];
+      const anterior = valores.length > 1 ? valores[valores.length - 2] : null;
+      const venda = numeroMercado(ultima.cotacaoVenda);
+      const vendaAnterior = anterior ? numeroMercado(anterior.cotacaoVenda) : null;
+      return {
+        valor: venda,
+        variacao_pct: (venda && vendaAnterior) ? arred2((venda / vendaAnterior - 1) * 100) : null,
+        referencia: String(ultima.dataHoraCotacao || '').slice(0, 10) || null
+      };
+    })()
+  ]);
+  let dolar = null;
+  if (comercial.status === 'fulfilled') {
+    const u = (comercial.value && comercial.value.USDBRL) || {};
+    const bid = numeroMercado(u.bid);
+    if (bid) {
+      dolar = {
+        valor: bid,
+        variacao_pct: numeroMercado(u.pctChange),
+        maxima: numeroMercado(u.high),
+        minima: numeroMercado(u.low),
+        fonte: 'comercial',
+        referencia: String(u.create_date || '').slice(0, 10) || null,
+        referencia_hora: String(u.create_date || '').slice(11, 16) || null
+      };
+    }
+  }
+  const ptaxOk = ptax.status === 'fulfilled' && ptax.value && ptax.value.valor ? ptax.value : null;
+  if (!dolar && ptaxOk) {
+    dolar = { valor: ptaxOk.valor, variacao_pct: ptaxOk.variacao_pct, maxima: null, minima: null, fonte: 'PTAX', referencia: ptaxOk.referencia, referencia_hora: null };
+  }
+  if (!dolar) throw new Error('dólar indisponível nas fontes');
+  dolar.ptax = ptaxOk ? ptaxOk.valor : null;
+  dolar.ptax_referencia = ptaxOk ? ptaxOk.referencia : null;
+  return dolar;
+}
+function metaYahooMercado(meta) {
+  if (!meta) return null;
+  const preco = numeroMercado(meta.regularMarketPrice);
+  if (preco === null) return null;
+  return {
+    valor: preco,
+    variacao_pct: numeroMercado(meta.regularMarketChangePercent),
+    referencia: meta.regularMarketTime ? dataSP(new Date(meta.regularMarketTime * 1000)) : null,
+    referencia_hora: meta.regularMarketTime ? horaSP(new Date(meta.regularMarketTime * 1000)) : null
+  };
+}
+async function buscarIbovespaMercado() {
+  const dados = await fetchJsonMercado(MERCADO_URLS.yahoo + '/v8/finance/chart/%5EBVSP?range=5d&interval=1d');
+  const resultado = dados && dados.chart && dados.chart.result && dados.chart.result[0];
+  const ibov = metaYahooMercado(resultado && resultado.meta);
+  if (!ibov) throw new Error('Ibovespa indisponível na fonte');
+  return ibov;
+}
+async function buscarAcoesMercado() {
+  const nomes = Object.fromEntries(ACOES_IBOVESPA_MERCADO);
+  const simbolos = ACOES_IBOVESPA_MERCADO.map(a => a[0] + '.SA');
+  const cotacoes = [];
+  // Spark em lotes de 15 (lote maior volta vazio); se o spark falhar,
+  // cai para o chart individual de cada ação.
+  const lotes = [];
+  for (let i = 0; i < simbolos.length; i += 15) lotes.push(simbolos.slice(i, i + 15));
+  const respostas = await Promise.allSettled(lotes.map(lote =>
+    fetchJsonMercado(MERCADO_URLS.yahoo + '/v7/finance/spark?symbols=' + lote.join(',') + '&range=2d&interval=1d')));
+  for (const r of respostas) {
+    if (r.status !== 'fulfilled') continue;
+    for (const item of ((r.value && r.value.spark && r.value.spark.result) || [])) {
+      const meta = item && item.response && item.response[0] && item.response[0].meta;
+      const cotacao = metaYahooMercado(meta);
+      const codigo = String(item.symbol || '').replace(/\.SA$/, '');
+      if (cotacao && nomes[codigo]) cotacoes.push({ codigo, nome: nomes[codigo], preco: cotacao.valor, variacao_pct: cotacao.variacao_pct, referencia: cotacao.referencia });
+    }
+  }
+  if (cotacoes.length < 10) {
+    const individuais = await Promise.allSettled(simbolos.map(simbolo =>
+      fetchJsonMercado(MERCADO_URLS.yahoo + '/v8/finance/chart/' + encodeURIComponent(simbolo) + '?range=5d&interval=1d')));
+    cotacoes.length = 0;
+    individuais.forEach((r, i) => {
+      if (r.status !== 'fulfilled') return;
+      const resultado = r.value && r.value.chart && r.value.chart.result && r.value.chart.result[0];
+      const cotacao = metaYahooMercado(resultado && resultado.meta);
+      const codigo = simbolos[i].replace(/\.SA$/, '');
+      if (cotacao) cotacoes.push({ codigo, nome: nomes[codigo], preco: cotacao.valor, variacao_pct: cotacao.variacao_pct, referencia: cotacao.referencia });
+    });
+  }
+  if (!cotacoes.length) throw new Error('ações indisponíveis na fonte');
+  const comVariacao = cotacoes.filter(c => c.variacao_pct !== null);
+  const ordenadas = comVariacao.slice().sort((a, b) => b.variacao_pct - a.variacao_pct);
+  return {
+    altas: ordenadas.filter(c => c.variacao_pct > 0).slice(0, 5),
+    quedas: ordenadas.filter(c => c.variacao_pct < 0).slice(-5).reverse(),
+    total_acompanhadas: cotacoes.length,
+    referencia: cotacoes.map(c => c.referencia).filter(Boolean).sort().pop() || null
+  };
+}
+async function buscarMercadoGrupo() {
+  const [dolar, ibovespa, acoes] = await Promise.allSettled([
+    buscarDolarMercado(), buscarIbovespaMercado(), buscarAcoesMercado()
+  ]);
+  const anterior = mercadoCache ? mercadoCache.dados : null;
+  const secao = (resultado, chave) => resultado.status === 'fulfilled'
+    ? resultado.value
+    : (anterior ? anterior[chave] : null);
+  const dados = {
+    dolar: secao(dolar, 'dolar'),
+    ibovespa: secao(ibovespa, 'ibovespa'),
+    acoes: secao(acoes, 'acoes'),
+    atualizado_em: agora(),
+    desatualizado: [dolar, ibovespa, acoes].some(r => r.status !== 'fulfilled')
+  };
+  if (!dados.dolar && !dados.ibovespa && !dados.acoes) {
+    // Nenhuma fonte respondeu e não há cache: painel mostra o aviso,
+    // sem quebrar. Não grava cache para tentar de novo na próxima.
+    return { ...dados, disponivel: false };
+  }
+  dados.disponivel = true;
+  mercadoCache = { dados, buscadoEm: Date.now() };
+  return dados;
+}
+async function mercadoGrupo() {
+  if (mercadoCache && Date.now() - mercadoCache.buscadoEm < MERCADO_CACHE_MS) {
+    return mercadoCache.dados;
+  }
+  if (!mercadoBuscaEmAndamento) {
+    mercadoBuscaEmAndamento = buscarMercadoGrupo()
+      .catch(() => mercadoCache
+        ? { ...mercadoCache.dados, desatualizado: true }
+        : { dolar: null, ibovespa: null, acoes: null, atualizado_em: agora(), desatualizado: true, disponivel: false })
+      .finally(() => { mercadoBuscaEmAndamento = null; });
+  }
+  return mercadoBuscaEmAndamento;
+}
+function erroCadastroVice(e, papel) {
+  // Janela pré-sql/26: o CHECK de papéis ainda não conhece o vice.
+  if (papel === 'VICE_PRESIDENTE' && /check|constraint|papel/i.test(String(e && e.message || ''))) {
+    return 'O papel vice-presidente ainda não foi ativado neste servidor: rode a migração sql/26-vice-presidente.sql no SQL Editor do Supabase. Os demais papéis seguem funcionando.';
+  }
+  return null;
+}
+
 app.get('/api/grupo/minha-empresa', (req, res) => {
   const empresa = exigirAdminEmpresaGrupo(req, res);
   if (!empresa) return;
@@ -2272,6 +2472,18 @@ app.get('/api/grupo/consolidado', (req, res) => {
   res.json(consolidadoGrupo(ctx.diretor, ctx.grupo, periodo));
 });
 
+
+app.get('/api/grupo/mercado', async (req, res) => {
+  const ctx = exigirDiretorGrupo(req, res);
+  if (!ctx) return;
+  if (!PAPEIS_MERCADO_GRUPO.includes(ctx.diretor.papel)) {
+    return res.status(403).json({ sucesso: false, erro: 'A faixa de mercado é exclusiva do CEO e do vice-presidente do grupo.' });
+  }
+  if (gruposIndisponiveis(res)) return;
+  const mercado = await mercadoGrupo();
+  res.json({ sucesso: true, mercado });
+});
+
 app.get('/api/grupo/diretores', (req, res) => {
   const ctx = exigirDiretorGrupo(req, res);
   if (!ctx) return;
@@ -2342,6 +2554,8 @@ app.post('/api/grupo/diretores', async (req, res) => {
     DB.grupo_diretores.push(diretor);
     if (!USAR_SUPABASE) saveDB();
   } catch (e) {
+    const erroVice = erroCadastroVice(e, papel);
+    if (erroVice) return res.status(503).json({ sucesso: false, erro: erroVice });
     return res.status(500).json({ sucesso: false, erro: 'Não foi possível cadastrar o diretor: ' + e.message });
   }
   res.status(201).json({
@@ -2384,6 +2598,8 @@ app.post('/api/grupo/diretores/:id/editar', async (req, res) => {
     await persistirDiretor(diretor);
   } catch (e) {
     Object.assign(diretor, anterior);
+    const erroVice = erroCadastroVice(e, diretor.papel);
+    if (erroVice) return res.status(503).json({ sucesso: false, erro: erroVice });
     return res.status(500).json({ sucesso: false, erro: 'Não foi possível salvar o diretor: ' + e.message });
   }
   if (diretor.ativo === false) revogarSessoesDiretor(diretor.id);
