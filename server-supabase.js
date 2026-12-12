@@ -7421,69 +7421,350 @@ function responderBot(mensagem, empresaId) {
       : { sugestao: 'Se quiser, me diz o nome do produto que você procura que eu já te sugiro a melhor opção.', pergunta: 'Por onde começamos?' });
 }
 
-// ===== INSTANCIA DO BOT NO CELULAR (QR) =====
-function instanciaBot() {
-  DB.bot_instancias = DB.bot_instancias || [];
-  return DB.bot_instancias[0] || null;
+// ===== WHATSAPP POR EMPRESA (instância, número, provedor e tokens) =====
+// Cada empresa tem a SUA configuração, guardada em configuracoes_sistema
+// (chave 'whatsapp_config', JSON por empresa_id — mesmo padrão do segmento
+// e das autopeças, sem migração). A Casa de Assados (empresa 1) continua
+// exatamente como hoje: sem config nova, vale o registro legado de
+// bot_instancias (número/QR/token atuais) e as variáveis de ambiente.
+// Isolamento: número/instância de uma empresa nunca roteia, aparece ou
+// responde em outra; segredos só saem mascarados na leitura e o token do
+// serviço só é devolvido ao ADM da própria empresa ao gerar/salvar.
+const WHATSAPP_PROVEDORES = ['whatsapp-web.js', 'evolution', 'zapi', 'twilio', 'meta', 'outro'];
+function digitosFone(valor) { return String(valor == null ? '' : valor).replace(/\D/g, ''); }
+function foneNormalizado(valor) {
+  let d = digitosFone(valor);
+  if ((d.length === 12 || d.length === 13) && d.startsWith('55')) d = d.slice(2);
+  return d;
 }
-function salvarInstancia(reg) {
-  DB.bot_instancias = DB.bot_instancias || [];
-  carimbarEmpresa(Number(reg.empresa_id) || empresaDaUnidade(reg.unidade_id), reg);
-  if (DB.bot_instancias.length) DB.bot_instancias[0] = reg; else DB.bot_instancias.push(reg);
-  saveDB();
-  return reg;
+function foneEquivale(a, b) {
+  const x = foneNormalizado(a); const y = foneNormalizado(b);
+  return !!x && x === y;
 }
-app.get('/api/bot/instancia', (req, res) => {
-  const i = instanciaBot() || {};
+function matrizDaEmpresa(empresaId) {
+  const unidades = daEmpresa(empresaId, DB.unidades || []);
+  const matriz = unidades.find(u => u.e_matriz === true || String(u.tipo || '').toLowerCase() === 'matriz') || unidades[0];
+  return matriz ? Number(matriz.id) : (empresaIdDe(empresaId) === EMPRESA_PADRAO ? 1 : null);
+}
+function configWhatsappBruta(empresaId) {
+  try {
+    const bruto = configSistema('whatsapp_config', empresaId);
+    const cfg = bruto ? JSON.parse(bruto) : null;
+    return (cfg && typeof cfg === 'object' && !Array.isArray(cfg)) ? cfg : null;
+  } catch { return null; }
+}
+function registroInstanciaLegado(empresaId) {
+  // daEmpresa trata registro sem empresa_id como empresa 1 (legado).
+  return daEmpresa(empresaId, DB.bot_instancias || [])[0] || null;
+}
+function whatsappDaEmpresa(empresaId) {
+  const id = empresaIdDe(empresaId);
+  const cfg = configWhatsappBruta(id) || {};
+  const legado = registroInstanciaLegado(id) || {};
+  const numero = digitosFone(cfg.numero || legado.numero || '');
+  const instancia = String(cfg.instancia || legado.instancia || '').trim();
+  const provedor = WHATSAPP_PROVEDORES.includes(cfg.provedor) ? cfg.provedor
+    : (id === EMPRESA_PADRAO && process.env.WHATSAPP_PROVIDER ? String(process.env.WHATSAPP_PROVIDER).toLowerCase() : 'whatsapp-web.js');
+  const unidadeCfg = Number(cfg.unidade_id || legado.unidade_id || 0);
+  const unidadeValida = unidadeCfg && daEmpresa(id, DB.unidades || []).some(u => Number(u.id) === unidadeCfg);
+  return {
+    empresa_id: id,
+    numero,
+    instancia,
+    provedor,
+    ativo: cfg.ativo !== false && legado.ativo !== false,
+    configurado: !!(numero || instancia),
+    status: String(cfg.status || legado.status || (numero || instancia ? 'AGUARDANDO_QR' : 'SEM_NUMERO')).toUpperCase(),
+    qr: cfg.qr || legado.qr || '',
+    conectado_em: cfg.conectado_em || legado.conectado_em || null,
+    atualizado_em: cfg.atualizado_em || legado.atualizado_em || null,
+    unidade_id: unidadeValida ? unidadeCfg : matrizDaEmpresa(id),
+    token_servico: cfg.token_servico || legado.token || '',
+    token_provedor: cfg.token_provedor || '',
+    webhook_token: cfg.webhook_token || '',
+    tem_config_propria: !!configWhatsappBruta(id)
+  };
+}
+function estadoWhatsapp(cfg) {
+  if (!cfg.configurado) return 'nao_configurado';
+  if (!cfg.ativo) return 'inativo';
+  if (cfg.status === 'CONECTADO') return 'conectado';
+  if (cfg.status === 'AGUARDANDO_LEITURA') return 'aguardando_leitura_qr';
+  if (cfg.status === 'DESCONECTADO') return 'desconectado';
+  return 'aguardando_conexao';
+}
+function whatsappPublico(empresaId) {
+  const cfg = whatsappDaEmpresa(empresaId);
+  return {
+    empresa_id: cfg.empresa_id,
+    configurado: cfg.configurado,
+    estado: estadoWhatsapp(cfg),
+    numero: cfg.numero,
+    instancia: cfg.instancia,
+    provedor: cfg.provedor,
+    ativo: cfg.ativo,
+    status: cfg.status,
+    qr: cfg.ativo ? cfg.qr : '',
+    conectado_em: cfg.conectado_em,
+    atualizado_em: cfg.atualizado_em,
+    unidade_id: cfg.unidade_id,
+    webhook_url: '/api/bot/webhook',
+    token_servico: mascararSegredo(cfg.token_servico),
+    tem_token_servico: !!cfg.token_servico,
+    token_provedor: mascararSegredo(cfg.token_provedor),
+    tem_token_provedor: !!cfg.token_provedor,
+    webhook_token: mascararSegredo(cfg.webhook_token),
+    tem_webhook_token: !!cfg.webhook_token,
+    envio_whatsapp: false,
+    modo: 'registro_somente'
+  };
+}
+function idsEmpresasWhatsapp() {
+  const ids = new Set([EMPRESA_PADRAO]);
+  (DB.empresas || []).forEach(e => { const n = Number(e && e.id); if (n > 0) ids.add(n); });
+  (DB.configuracoes_sistema || []).forEach(r => { if (r && r.chave === 'whatsapp_config') ids.add(Number(r.empresa_id) || EMPRESA_PADRAO); });
+  (DB.bot_instancias || []).forEach(r => ids.add(Number(r && r.empresa_id) || EMPRESA_PADRAO));
+  return [...ids];
+}
+// Número/instância são únicos entre empresas: outra empresa não pode
+// cadastrar o mesmo destino (roteamento ambíguo = vazamento).
+function conflitoWhatsapp(empresaId, numero, instancia) {
+  const id = empresaIdDe(empresaId);
+  for (const outra of idsEmpresasWhatsapp()) {
+    if (outra === id) continue;
+    const cfg = whatsappDaEmpresa(outra);
+    if (numero && cfg.numero && foneEquivale(numero, cfg.numero)) return 'numero';
+    if (instancia && cfg.instancia && cfg.instancia.toLowerCase() === String(instancia).toLowerCase()) return 'instancia';
+  }
+  if (instancia) {
+    const linha = (DB.bot_instancias || []).find(r => String(r.instancia || '').toLowerCase() === String(instancia).toLowerCase()
+      && Number(r.empresa_id || EMPRESA_PADRAO) !== id);
+    if (linha) return 'instancia';
+  }
+  return null;
+}
+function sincronizarIndiceInstancia(empresaId, cfg) {
+  // bot_instancias continua como índice de roteamento (colunas reais:
+  // instancia/unidade_id/ativo/empresa_id), um registro por empresa.
+  if (!cfg.instancia) return;
+  DB.bot_instancias = DB.bot_instancias || [];
+  let linha = DB.bot_instancias.find(r => String(r.instancia || '').toLowerCase() === cfg.instancia.toLowerCase()
+    && Number(r.empresa_id || EMPRESA_PADRAO) === empresaId);
+  if (!linha) linha = registroInstanciaLegado(empresaId);
+  if (!linha) {
+    linha = { id: nextId('bot_instancias'), criado_em: agora() };
+    DB.bot_instancias.push(linha);
+  }
+  linha.instancia = cfg.instancia;
+  linha.empresa_id = empresaId;
+  linha.unidade_id = cfg.unidade_id || matrizDaEmpresa(empresaId);
+  linha.ativo = cfg.ativo !== false;
+  linha.atualizado_em = agora();
+}
+function gravarWhatsappDaEmpresa(empresaId, cfg) {
+  const id = empresaIdDe(empresaId);
+  const registro = {
+    numero: cfg.numero || '', instancia: cfg.instancia || '', provedor: cfg.provedor || 'whatsapp-web.js',
+    ativo: cfg.ativo !== false, status: cfg.status || 'SEM_NUMERO', qr: cfg.qr || '',
+    conectado_em: cfg.conectado_em || null, unidade_id: cfg.unidade_id || matrizDaEmpresa(id),
+    token_servico: cfg.token_servico || '', token_provedor: cfg.token_provedor || '',
+    webhook_token: cfg.webhook_token || '', atualizado_em: agora()
+  };
+  salvarConfigSistema('whatsapp_config', JSON.stringify(registro), id);
+  sincronizarIndiceInstancia(id, registro);
+  // Espelho em memória do registro legado da própria empresa (leitores
+  // antigos); colunas fora do schema são tratadas pela fila de persistência.
+  const legado = registroInstanciaLegado(id);
+  if (legado) {
+    legado.numero = registro.numero; legado.status = registro.status; legado.qr = registro.qr;
+    legado.token = registro.token_servico; legado.conectado_em = registro.conectado_em;
+    legado.unidade_id = registro.unidade_id; legado.ativo = registro.ativo;
+    legado.atualizado_em = registro.atualizado_em;
+  }
+  saveDB(['configuracoes_sistema', 'bot_instancias']);
+  return whatsappDaEmpresa(id);
+}
+// Resolve o destino de uma mensagem que CHEGOU (webhook/serviço do bot).
+// Destino informado e desconhecido NUNCA cai na empresa 1 nem em outra.
+function resolverDestinoWhatsapp({ instancia, numero } = {}) {
+  const nomeInstancia = String(instancia || '').trim();
+  const numeroDestino = digitosFone(numero || '');
+  if (!nomeInstancia && !numeroDestino) return { via: 'sem_destino' };
+  let porInstancia = null; let porNumero = null;
+  for (const id of idsEmpresasWhatsapp()) {
+    const cfg = whatsappDaEmpresa(id);
+    if (nomeInstancia && cfg.instancia && cfg.instancia.toLowerCase() === nomeInstancia.toLowerCase()) porInstancia = cfg;
+    if (numeroDestino && cfg.numero && foneEquivale(numeroDestino, cfg.numero)) porNumero = cfg;
+  }
+  if (!porInstancia && nomeInstancia) {
+    // Vínculo legado instância->unidade (env WHATSAPP_INSTANCIA_UNIDADE,
+    // bot_config.instancia_unidade ou linha de bot_instancias).
+    const unidadeId = atendimento.resolverUnidadePorInstancia({ db: DB, instancia: nomeInstancia, estrito: true });
+    if (unidadeId) {
+      const empresaId = empresaDaUnidade(unidadeId);
+      porInstancia = { ...whatsappDaEmpresa(empresaId), unidade_id: unidadeId };
+    }
+  }
+  if (porInstancia && porNumero && porInstancia.empresa_id !== porNumero.empresa_id) return { erro: 'ambiguo' };
+  const cfg = porInstancia || porNumero;
+  if (!cfg) return { erro: 'desconhecido' };
+  if (!cfg.ativo) return { erro: 'inativo', cfg };
+  return { cfg, via: porInstancia ? 'instancia' : 'numero' };
+}
+function empresaPorTokenServico(token) {
+  if (!token) return null;
+  for (const id of idsEmpresasWhatsapp()) {
+    const cfg = whatsappDaEmpresa(id);
+    if (cfg.token_servico && segredoValido(token, cfg.token_servico)) return cfg;
+  }
+  return null;
+}
+function salvarWhatsappDoPedido(req, res) {
   const u = req.usuario || {};
-  const podeVerToken = ehAdminERP(u);
+  if (!ehAdminERP(u)) return res.status(403).json({ sucesso: false, erro: 'Somente a administração da empresa configura o WhatsApp.' });
+  const empresaId = empresaIdDe(req);
+  const body = req.body || {};
+  const atual = whatsappDaEmpresa(empresaId);
+  if (body.limpar === true) {
+    const limpo = gravarWhatsappDaEmpresa(empresaId, { ...atual, numero: '', instancia: '', ativo: false, status: 'SEM_NUMERO', qr: '', conectado_em: null, token_provedor: '', webhook_token: '' });
+    return res.json({ sucesso: true, whatsapp: whatsappPublico(empresaId), estado: estadoWhatsapp(limpo) });
+  }
+  const numero = body.numero !== undefined ? digitosFone(body.numero) : atual.numero;
+  if (numero && (numero.length < 10 || numero.length > 13)) {
+    return res.status(400).json({ sucesso: false, erro: 'Informe o número com DDD, ex.: 41999998888.' });
+  }
+  const instancia = body.instancia !== undefined ? String(body.instancia || '').trim().slice(0, 120) : atual.instancia;
+  if (!numero && !instancia) {
+    return res.status(400).json({ sucesso: false, erro: 'Informe o número do WhatsApp da empresa (ou o nome da instância do provedor).' });
+  }
+  const provedor = body.provedor !== undefined ? String(body.provedor || '').toLowerCase() : atual.provedor;
+  if (!WHATSAPP_PROVEDORES.includes(provedor)) {
+    return res.status(400).json({ sucesso: false, erro: 'Provedor inválido. Use: ' + WHATSAPP_PROVEDORES.join(', ') + '.' });
+  }
+  let unidadeId = atual.unidade_id;
+  if (body.unidade_id !== undefined && body.unidade_id !== null && body.unidade_id !== '') {
+    unidadeId = Number(body.unidade_id);
+    if (!daEmpresa(empresaId, DB.unidades || []).some(un => Number(un.id) === unidadeId)) {
+      return res.status(422).json({ sucesso: false, erro: 'Unidade não pertence a esta empresa.' });
+    }
+  }
+  const conflito = conflitoWhatsapp(empresaId, numero, instancia);
+  if (conflito) {
+    return res.status(409).json({ sucesso: false, erro: conflito === 'numero'
+      ? 'Este número de WhatsApp já está configurado em outra empresa.'
+      : 'Esta instância de WhatsApp já está configurada em outra empresa.' });
+  }
+  const segredoDoPedido = (valor, atualValor, remover, gerar) => {
+    if (remover === true) return { valor: '', gerado: null };
+    if (gerar === true) { const novo = crypto.randomBytes(24).toString('hex'); return { valor: novo, gerado: novo }; }
+    const texto = typeof valor === 'string' ? valor.trim() : '';
+    // Campo vazio ou máscara devolvida pela tela = mantém o segredo atual.
+    if (!texto || /^•+$/.test(texto)) return { valor: atualValor || '', gerado: null };
+    if (texto.length < 8 || texto.length > 300) return { erro: true };
+    return { valor: texto, gerado: null };
+  };
+  const tokenProvedor = segredoDoPedido(body.token_provedor, atual.token_provedor, body.remover_token_provedor, false);
+  const webhookToken = segredoDoPedido(body.webhook_token, atual.webhook_token, body.remover_webhook_token, body.gerar_webhook_token);
+  const tokenServico = segredoDoPedido(null, atual.token_servico, false, body.gerar_token_servico);
+  if (tokenProvedor.erro || webhookToken.erro) {
+    return res.status(400).json({ sucesso: false, erro: 'Token deve ter entre 8 e 300 caracteres.' });
+  }
+  let tokenServicoFinal = tokenServico.valor;
+  let tokenServicoGerado = tokenServico.gerado;
+  if (!tokenServicoFinal) {
+    tokenServicoFinal = crypto.randomBytes(16).toString('hex');
+    tokenServicoGerado = tokenServicoFinal;
+  }
+  const numeroMudou = numero !== atual.numero || instancia !== atual.instancia;
+  const cfg = gravarWhatsappDaEmpresa(empresaId, {
+    ...atual, numero, instancia, provedor, unidade_id: unidadeId,
+    ativo: body.ativo !== undefined ? body.ativo !== false : atual.ativo,
+    status: numeroMudou ? 'AGUARDANDO_QR' : atual.status,
+    qr: numeroMudou ? '' : atual.qr,
+    conectado_em: numeroMudou ? null : atual.conectado_em,
+    token_servico: tokenServicoFinal,
+    token_provedor: tokenProvedor.valor,
+    webhook_token: webhookToken.valor
+  });
+  const resposta = { sucesso: true, whatsapp: whatsappPublico(empresaId), estado: estadoWhatsapp(cfg) };
+  // Segredo novo só aparece uma vez, nesta resposta, para o ADM da empresa.
+  if (tokenServicoGerado) resposta.token_servico_gerado = tokenServicoGerado;
+  if (webhookToken.gerado) resposta.webhook_token_gerado = webhookToken.gerado;
+  return res.json(resposta);
+}
+app.get('/api/bot/whatsapp', (req, res) => res.json({ sucesso: true, whatsapp: whatsappPublico(req) }));
+app.post('/api/bot/whatsapp', salvarWhatsappDoPedido);
+// Compatibilidade com a tela atual (Bot no celular): mesma configuração,
+// sempre a da empresa da sessão — nunca a de outra empresa.
+app.get('/api/bot/instancia', (req, res) => {
+  const pub = whatsappPublico(req);
   res.json({
     instancia: {
-      numero: i.numero || '', status: i.status || 'SEM_NUMERO', qr: i.qr || '',
-      atualizado_em: i.atualizado_em || null, conectado_em: i.conectado_em || null, unidade_id: i.unidade_id || 1,
-      token: podeVerToken ? (i.token || '') : ''
+      numero: pub.numero, instancia: pub.instancia, provedor: pub.provedor, ativo: pub.ativo,
+      configurado: pub.configurado, estado: pub.estado,
+      status: pub.configurado ? pub.status : 'SEM_NUMERO', qr: pub.qr,
+      atualizado_em: pub.atualizado_em, conectado_em: pub.conectado_em,
+      unidade_id: pub.unidade_id, token: pub.token_servico, tem_token: pub.tem_token_servico,
+      webhook_url: pub.webhook_url, tem_webhook_token: pub.tem_webhook_token, tem_token_provedor: pub.tem_token_provedor
     },
-    servico: { qr_recebido: !!i.qr, precisa_servico: true }
+    servico: { qr_recebido: !!pub.qr, precisa_servico: true }
   });
 });
 app.post('/api/bot/instancia', (req, res) => {
-  const u = req.usuario || {};
-  if (!ehAdminERP(u)) return res.status(403).json({ sucesso: false, erro: 'Somente a administracao configura o bot.' });
-  const numero = String(req.body?.numero || '').replace(/\D/g, '');
-  if (numero.length < 10 || numero.length > 13) return res.status(400).json({ sucesso: false, erro: 'Informe o numero com DDD, ex.: 41999998888.' });
-  const atual = instanciaBot() || {};
-  const reg = {
-    id: atual.id || nextId('bot_instancias'),
-    numero, status: 'AGUARDANDO_QR', qr: '', unidade_id: Number(req.body?.unidade_id || atual.unidade_id || u.unidade_id || 1),
-    token: atual.token || (require('crypto').randomBytes(16).toString('hex')),
-    atualizado_em: agora(), conectado_em: null, criado_em: atual.criado_em || agora()
+  // Resposta antiga trazia o token; mantém só para o ADM da própria empresa.
+  const jsonOriginal = res.json.bind(res);
+  res.json = (corpo) => {
+    if (corpo && corpo.sucesso && corpo.whatsapp) {
+      const cfg = whatsappDaEmpresa(req);
+      return jsonOriginal({ sucesso: true, instancia: { numero: cfg.numero, status: cfg.status, token: cfg.token_servico }, whatsapp: corpo.whatsapp });
+    }
+    return jsonOriginal(corpo);
   };
-  salvarInstancia(reg);
-  res.json({ sucesso: true, instancia: { numero: reg.numero, status: reg.status, token: reg.token } });
+  return salvarWhatsappDoPedido(req, res);
 });
-// O servico do bot (whatsapp-web.js) empurra o QR para ca.
+// O serviço do bot (whatsapp-web.js) empurra o QR para cá. A empresa é a
+// dona do token do serviço; token de outra empresa não mexe nesta.
 app.post('/api/bot/instancia/qr', (req, res) => {
-  const i = instanciaBot();
-  if (!i) return res.status(404).json({ sucesso: false, erro: 'Cadastre o numero do bot primeiro.' });
   const token = req.get('x-bot-token') || req.body?.token || req.query?.token || '';
-  const esperado = i.token || process.env.BOT_TOKEN || '';
-  if (esperado && String(token) !== String(esperado)) return res.status(401).json({ sucesso: false, erro: 'Token do bot invalido.' });
+  let cfg = empresaPorTokenServico(token);
+  if (!cfg && token && process.env.BOT_TOKEN && segredoValido(token, process.env.BOT_TOKEN)) {
+    cfg = whatsappDaEmpresa(EMPRESA_PADRAO);
+  }
+  if (!cfg && !token) {
+    // Legado da Assados: sem token cadastrado em lugar nenhum, o fluxo
+    // atual continua aceito somente para a empresa 1.
+    const legado = whatsappDaEmpresa(EMPRESA_PADRAO);
+    if (!legado.token_servico && !process.env.BOT_TOKEN) cfg = legado;
+  }
+  if (!cfg) return res.status(401).json({ sucesso: false, erro: 'Token do bot inválido.' });
+  if (!cfg.configurado) return res.status(404).json({ sucesso: false, erro: 'Cadastre o número do bot primeiro.' });
   const qr = String(req.body?.qr || '').slice(0, 4000);
-  i.qr = qr;
-  i.status = String(req.body?.status || (qr ? 'AGUARDANDO_LEITURA' : i.status)).toUpperCase().slice(0, 30);
-  i.atualizado_em = agora();
-  if (i.status === 'CONECTADO') { i.conectado_em = agora(); i.qr = ''; }
-  salvarInstancia(i);
-  res.json({ sucesso: true, status: i.status });
+  const status = String(req.body?.status || (qr ? 'AGUARDANDO_LEITURA' : cfg.status)).toUpperCase().slice(0, 30);
+  if (cfg.tem_config_propria || cfg.empresa_id !== EMPRESA_PADRAO) {
+    gravarWhatsappDaEmpresa(cfg.empresa_id, {
+      ...cfg, qr: status === 'CONECTADO' ? '' : qr, status,
+      conectado_em: status === 'CONECTADO' ? agora() : cfg.conectado_em
+    });
+  } else {
+    // Empresa 1 sem config nova: atualiza o registro legado como hoje.
+    const legado = registroInstanciaLegado(EMPRESA_PADRAO);
+    if (legado) {
+      legado.qr = status === 'CONECTADO' ? '' : qr;
+      legado.status = status;
+      legado.atualizado_em = agora();
+      if (status === 'CONECTADO') legado.conectado_em = agora();
+      saveDB(['bot_instancias']);
+    }
+  }
+  res.json({ sucesso: true, status, empresa_id: cfg.empresa_id });
 });
 app.post('/api/bot/instancia/desconectar', (req, res) => {
   const u = req.usuario || {};
-  if (!ehAdminERP(u)) return res.status(403).json({ sucesso: false, erro: 'Somente a administracao desconecta o bot.' });
-  const i = instanciaBot();
-  if (!i) return res.status(404).json({ sucesso: false, erro: 'Nenhuma instancia cadastrada.' });
-  i.status = 'DESCONECTADO'; i.qr = ''; i.atualizado_em = agora();
-  salvarInstancia(i);
-  res.json({ sucesso: true, status: i.status });
+  if (!ehAdminERP(u)) return res.status(403).json({ sucesso: false, erro: 'Somente a administração desconecta o bot.' });
+  const cfg = whatsappDaEmpresa(req);
+  if (!cfg.configurado) return res.status(404).json({ sucesso: false, erro: 'WhatsApp não configurado para esta empresa.' });
+  gravarWhatsappDaEmpresa(cfg.empresa_id, { ...cfg, status: 'DESCONECTADO', qr: '' });
+  res.json({ sucesso: true, status: 'DESCONECTADO', empresa_id: cfg.empresa_id });
 });
 
 // ===== DICAS E SAIDAS GRAFICAS DO NEGOCIO =====
@@ -7511,22 +7792,68 @@ app.get('/api/bot/dicas', (req, res) => {
   res.json({ dicas, top, ticket_medio: Number(ticket.toFixed(2)), vendas_30d: recentes.length, total_30d: Number(total.toFixed(2)) });
 });
 
-app.post('/api/bot/responder', (req, res) => res.json({ resposta: responderBot(req.body.mensagem, req) }));
-// Webhook do WhatsApp (Evolution API / Z-API / Twilio ou formato legado).
-// SOMENTE registra o atendimento no ERP. Nenhuma mensagem é enviada ao cliente por este endpoint.
-app.post('/api/bot/webhook', async (req, res) => {
-  const tokenEsperado = process.env.WHATSAPP_WEBHOOK_TOKEN || process.env.ATENDIMENTO_WEBHOOK_TOKEN || '';
-  if (tokenEsperado) {
-    const recebido = req.get('x-webhook-token') || req.get('apikey') || req.query.token || '';
-    if (!segredoValido(recebido, tokenEsperado)) {
-      return res.status(401).json({ sucesso: false, erro: 'Token do webhook inválido.' });
-    }
+app.post('/api/bot/responder', (req, res) => {
+  // Quem pergunta: sessão do painel (empresa da sessão), serviço do bot
+  // (empresa dona do token) ou destino informado. Destino desconhecido
+  // não recebe resposta como se fosse outra empresa; sem nada disso,
+  // o fluxo legado responde como a empresa 1 (serviço atual da Assados).
+  const sessao = usuarioPorToken(req);
+  if (sessao) return res.json({ resposta: responderBot(req.body?.mensagem, sessao), empresa_id: empresaIdDe(sessao) });
+  const token = req.get('x-bot-token') || req.body?.token || '';
+  const porToken = empresaPorTokenServico(token);
+  if (porToken) {
+    if (!porToken.ativo) return res.status(403).json({ sucesso: false, erro: 'WhatsApp desta empresa está inativo.' });
+    return res.json({ resposta: responderBot(req.body?.mensagem, porToken.empresa_id), empresa_id: porToken.empresa_id });
   }
+  if (token) return res.status(401).json({ sucesso: false, erro: 'Token do bot inválido.' });
+  const destino = resolverDestinoWhatsapp({ instancia: req.body?.instancia || req.body?.instance, numero: req.body?.numero_destino || req.body?.destino });
+  if (destino.erro === 'desconhecido' || destino.erro === 'ambiguo') {
+    console.warn('[whatsapp] responder recusado: destino não configurado (instância=%s, número final %s).', String(req.body?.instancia || req.body?.instance || '-').slice(0, 60), digitosFone(req.body?.numero_destino || req.body?.destino).slice(-4) || '-');
+    return res.status(404).json({ sucesso: false, erro: 'Número/instância de WhatsApp não configurado.' });
+  }
+  if (destino.erro === 'inativo') return res.status(403).json({ sucesso: false, erro: 'WhatsApp desta empresa está inativo.' });
+  const empresaId = destino.cfg ? destino.cfg.empresa_id : EMPRESA_PADRAO;
+  return res.json({ resposta: responderBot(req.body?.mensagem, empresaId), empresa_id: empresaId });
+});
+// Webhook do WhatsApp (Evolution API / Z-API / Twilio / Meta ou legado).
+// Roteia pela instância/número de DESTINO para a empresa dona dele.
+// Destino desconhecido é recusado com log — nunca cai na empresa 1.
+// SOMENTE registra o atendimento no ERP; a resposta volta no retorno
+// para o provedor/serviço entregar (nenhum envio sai daqui).
+app.post('/api/bot/webhook', async (req, res) => {
   const entrada = atendimento.normalizarPayloadWebhook(req.body || {});
   if (entrada.ignorar) {
     return res.json({ sucesso: true, recebido: false, motivo: entrada.motivo, enviado: false });
   }
-  const unidadeId = atendimento.resolverUnidadePorInstancia({ db: DB, instancia: entrada.instancia, fallback: 1 });
+  const destino = resolverDestinoWhatsapp({ instancia: entrada.instancia, numero: entrada.destino_numero });
+  // Token: o da empresa dona do destino e/ou o global do ambiente (legado
+  // da Assados). Empresa sem token próprio e sem token global mantém o
+  // fluxo atual; com qualquer um configurado, exige um deles válido.
+  const tokenGlobal = process.env.WHATSAPP_WEBHOOK_TOKEN || process.env.ATENDIMENTO_WEBHOOK_TOKEN || '';
+  const tokenEmpresa = destino.cfg ? (destino.cfg.webhook_token || '') : '';
+  if (tokenGlobal || tokenEmpresa) {
+    const recebido = req.get('x-webhook-token') || req.get('apikey') || req.query.token || '';
+    const valido = (tokenGlobal && segredoValido(recebido, tokenGlobal)) || (tokenEmpresa && segredoValido(recebido, tokenEmpresa));
+    if (!valido) return res.status(401).json({ sucesso: false, erro: 'Token do webhook inválido.' });
+  }
+  if (destino.erro) {
+    console.warn('[whatsapp] webhook recusado (%s): provedor=%s instância=%s número destino final %s — nenhuma empresa assumiu a conversa.',
+      destino.erro, entrada.provedor || '-', String(entrada.instancia || '-').slice(0, 60), digitosFone(entrada.destino_numero).slice(-4) || '-');
+    if (destino.erro === 'inativo') {
+      return res.status(403).json({ sucesso: false, erro: 'WhatsApp desta empresa está inativo.', codigo: 'whatsapp_inativo', enviado: false });
+    }
+    return res.status(404).json({ sucesso: false, erro: 'Número/instância de WhatsApp não configurado.', codigo: 'whatsapp_nao_configurado', enviado: false });
+  }
+  let empresaId; let unidadeId;
+  if (destino.cfg) {
+    empresaId = destino.cfg.empresa_id;
+    unidadeId = destino.cfg.unidade_id || matrizDaEmpresa(empresaId);
+  } else {
+    // Sem destino no payload: fluxo legado atual (instância única da
+    // Assados). Payload COM destino desconhecido já foi recusado acima.
+    unidadeId = atendimento.resolverUnidadePorInstancia({ db: DB, instancia: entrada.instancia, fallback: 1 });
+    empresaId = unidadeId ? empresaDaUnidade(unidadeId) : EMPRESA_PADRAO;
+  }
   if (!unidadeId) {
     return res.status(422).json({ sucesso: false, erro: 'Instância do WhatsApp sem unidade vinculada.' });
   }
@@ -7543,9 +7870,9 @@ app.post('/api/bot/webhook', async (req, res) => {
       payload: entrada.payload,
       origem: 'whatsapp'
     });
-    const resposta = responderBot(entrada.mensagem, empresaDaUnidade(unidadeId));
+    const resposta = responderBot(entrada.mensagem, empresaId);
     DB.bot_log = DB.bot_log || [];
-    DB.bot_log.push(carimbarEmpresa(empresaDaUnidade(unidadeId), {
+    DB.bot_log.push(carimbarEmpresa(empresaId, {
       id: nextId('bot_log'), remetente: entrada.contato, mensagem: entrada.mensagem, resposta,
       categoria: resultado.registro ? resultado.registro.categoria : 'outro',
       registro_id: resultado.registro ? resultado.registro.id : null,
@@ -7560,6 +7887,7 @@ app.post('/api/bot/webhook', async (req, res) => {
       categoria: resultado.registro ? resultado.registro.categoria : 'outro',
       registro_id: resultado.registro ? resultado.registro.id : null,
       protocolo: resultado.registro ? resultado.registro.protocolo : null,
+      empresa_id: empresaId,
       unidade_id: unidadeId,
       resposta
     });
@@ -7573,20 +7901,34 @@ app.post('/api/bot/webhook', async (req, res) => {
 });
 app.get('/api/bot/log', (req, res) => res.json({ log: daEmpresa(req, DB.bot_log || []).slice(-50).reverse() }));
 
-// Status do bot/WhatsApp (usado pelo dashboard). O envio permanece desativado por escopo.
+// Status do WhatsApp DA EMPRESA DA SESSÃO (dashboard). Sem sessão, não
+// expõe configuração de empresa nenhuma. O envio direto permanece
+// desativado: registro no ERP + resposta devolvida ao provedor/serviço.
 app.get('/api/bot/status', (req, res) => {
-  const provider = process.env.WHATSAPP_PROVIDER || '';
-  const apiKey = process.env.WHATSAPP_API_KEY || process.env.EVOLUTION_API_KEY || process.env.ZAPI_TOKEN || '';
+  const sessao = usuarioPorToken(req);
+  if (!sessao) {
+    return res.json({ configurado: false, estado: 'nao_configurado', provider: null, falta: [], envio_whatsapp: false, modo: 'registro_somente', atendimento: { webhook_url: '/api/bot/webhook', webhook_token_configurado: !!(process.env.WHATSAPP_WEBHOOK_TOKEN || process.env.ATENDIMENTO_WEBHOOK_TOKEN) } });
+  }
+  const cfg = whatsappDaEmpresa(sessao);
   const falta = [];
-  if (!provider) falta.push('WHATSAPP_PROVIDER');
-  if (!apiKey) falta.push('WHATSAPP_API_KEY');
+  if (!cfg.configurado) falta.push('número ou instância do WhatsApp da empresa');
+  if (cfg.configurado && !cfg.ativo) falta.push('ativar o WhatsApp da empresa');
+  const provedorComToken = ['evolution', 'zapi', 'twilio', 'meta'].includes(cfg.provedor);
+  const tokenAmbiente = cfg.empresa_id === EMPRESA_PADRAO && !!(process.env.WHATSAPP_API_KEY || process.env.EVOLUTION_API_KEY || process.env.ZAPI_TOKEN);
+  if (cfg.configurado && provedorComToken && !cfg.token_provedor && !tokenAmbiente) falta.push('token do provedor');
   res.json({
-    configurado: !!(provider && apiKey),
-    provider: provider || null,
+    configurado: cfg.configurado && cfg.ativo,
+    estado: estadoWhatsapp(cfg),
+    provider: cfg.configurado ? cfg.provedor : null,
+    numero: cfg.numero || null,
+    instancia: cfg.instancia || null,
     falta,
     envio_whatsapp: false,
     modo: 'registro_somente',
-    atendimento: { webhook_token_configurado: !!(process.env.WHATSAPP_WEBHOOK_TOKEN || process.env.ATENDIMENTO_WEBHOOK_TOKEN) }
+    atendimento: {
+      webhook_url: '/api/bot/webhook',
+      webhook_token_configurado: !!cfg.webhook_token || (cfg.empresa_id === EMPRESA_PADRAO && !!(process.env.WHATSAPP_WEBHOOK_TOKEN || process.env.ATENDIMENTO_WEBHOOK_TOKEN))
+    }
   });
 });
 // Chat do painel: registra o atendimento no ERP e NUNCA envia pelo WhatsApp.
@@ -7625,7 +7967,7 @@ app.post('/api/bot/chat', async (req, res, next) => {
   const resposta = responderBot(msg, sessao);
   let registroId = null;
   try {
-    const unidadeId = sessao ? Number(sessao.unidade_id) : atendimento.resolverUnidadePorInstancia({ db: DB, fallback: 1 });
+    const unidadeId = sessao ? (Number(sessao.unidade_id) || matrizDaEmpresa(sessao)) : null;
     if (numero && numero !== 'painel' && unidadeId) {
       const resultado = await atendimentoServico.registrarEntrada({
         unidade_id: unidadeId,
@@ -7646,7 +7988,10 @@ app.post('/api/bot/chat', async (req, res, next) => {
   res.json({
     resposta,
     enviado: false,
-    motivo: 'Envio automático desativado: o atendimento é somente registrado no ERP.',
+    motivo: whatsappDaEmpresa(sessao).configurado
+      ? 'Envio automático desativado: o atendimento é somente registrado no ERP.'
+      : 'WhatsApp não configurado para esta empresa: configure em Bot no celular. Nada foi enviado por outra empresa.',
+    whatsapp_configurado: whatsappDaEmpresa(sessao).configurado,
     registro_id: registroId
   });
 });

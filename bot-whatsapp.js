@@ -5,8 +5,10 @@
  * Instalar:  npm i whatsapp-web.js
  * Rodar:     node bot-whatsapp.js
  * Variáveis: ERP_URL (ex.: https://assados.onrender.com) e BOT_TOKEN (o token mostrado no painel)
- * Multinegócio: serviço separado, sem banco; fala com o ERP pela API
- * (empresa padrão nesta fase — bot por empresa é fase posterior).
+ * Multinegócio: um serviço por empresa/número. O BOT_TOKEN é o token do
+ * serviço daquela empresa (gerado em Bot no celular no painel dela) e é
+ * ele que diz ao ERP de qual empresa é a conversa — nunca misture tokens
+ * nem números entre empresas. Opcional: BOT_INSTANCIA (nome da instância).
  */
 const { Client, LocalAuth } = require('whatsapp-web.js');
 
@@ -53,10 +55,11 @@ client.on('message', async (msg) => {
     if (msg.from && msg.from.includes('@g.us')) return; // ignora grupos
     const texto = (msg.body || '').trim();
     if (!texto) return;
+    const destino = (client.info && client.info.wid && client.info.wid.user) || '';
     const r = await fetch(ERP + '/api/bot/responder', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mensagem: texto })
+      headers: { 'Content-Type': 'application/json', 'x-bot-token': TOKEN },
+      body: JSON.stringify({ mensagem: texto, numero_destino: destino, instancia: process.env.BOT_INSTANCIA || '' })
     }).then((x) => x.json());
     if (r && r.resposta) await msg.reply(r.resposta);
   } catch (e) {

@@ -580,6 +580,28 @@ function normalizarPayloadWebhook(body = {}) {
   const dadosBrutos = Array.isArray(payload.data) ? payload.data[0] : payload.data;
   const dados = dadosBrutos && typeof dadosBrutos === 'object' ? dadosBrutos : null;
 
+  // Meta WhatsApp Cloud API (entry[].changes[].value.messages[])
+  const mudancaMeta = payload.entry && payload.entry[0] && payload.entry[0].changes && payload.entry[0].changes[0];
+  const valorMeta = mudancaMeta && mudancaMeta.value;
+  if (valorMeta && Array.isArray(valorMeta.messages)) {
+    const msgMeta = valorMeta.messages[0] || {};
+    const meta = valorMeta.metadata || {};
+    if (!msgMeta.from) return { ignorar: true, motivo: 'sem_mensagem', provedor: 'meta' };
+    return {
+      ignorar: false,
+      provedor: 'meta',
+      evento: 'mensagem',
+      instancia: String(meta.phone_number_id || ''),
+      destino_numero: String(meta.display_phone_number || ''),
+      external_message_id: msgMeta.id || null,
+      contato: String(msgMeta.from),
+      nome_contato: (valorMeta.contacts && valorMeta.contacts[0] && valorMeta.contacts[0].profile && valorMeta.contacts[0].profile.name) || '',
+      mensagem: String((msgMeta.text && msgMeta.text.body) || ''),
+      tipo: msgMeta.type === 'text' ? 'texto' : String(msgMeta.type || 'outro'),
+      payload
+    };
+  }
+
   // Evolution API v2 (messages.upsert)
   if (dados && (dados.key || evento.includes('messages.upsert'))) {
     const key = dados.key || {};
@@ -612,6 +634,7 @@ function normalizarPayloadWebhook(body = {}) {
       provedor: 'evolution',
       evento: payload.event || '',
       instancia: String(payload.instance || dados.instance || ''),
+      destino_numero: String(payload.sender || dados.sender || '').split('@')[0],
       external_message_id: key.id || dados.id || null,
       contato: remoteJid.split('@')[0],
       nome_contato: dados.pushName || payload.pushName || '',
@@ -629,6 +652,7 @@ function normalizarPayloadWebhook(body = {}) {
       provedor: 'zapi',
       evento: payload.type || 'mensagem',
       instancia: String(payload.instance || payload.instancia || ''),
+      destino_numero: String(payload.connectedPhone || payload.numero_destino || ''),
       external_message_id: payload.messageId || payload.id || null,
       contato: String(payload.phone),
       nome_contato: payload.senderName || payload.pushName || '',
@@ -645,6 +669,7 @@ function normalizarPayloadWebhook(body = {}) {
       provedor: 'twilio',
       evento: 'mensagem',
       instancia: String(payload.instance || payload.instancia || ''),
+      destino_numero: String(payload.To || ''),
       external_message_id: payload.MessageSid || payload.SmsMessageSid || null,
       contato: String(payload.From),
       nome_contato: payload.ProfileName || '',
@@ -665,6 +690,7 @@ function normalizarPayloadWebhook(body = {}) {
     provedor: 'legado',
     evento: payload.event || 'mensagem',
     instancia: String(payload.instance || payload.instancia || ''),
+    destino_numero: String(payload.numero_destino || payload.destino || payload.to || payload.para || ''),
     external_message_id: payload.message_id || payload.id || null,
     contato: String(contato),
     nome_contato: payload.nome || payload.pushName || '',
@@ -679,7 +705,7 @@ function normalizarPayloadWebhook(body = {}) {
  * Ordem: tabela bot_instancias -> env WHATSAPP_INSTANCIA_UNIDADE -> bot_config.instancia_unidade -> fallback/matriz.
  * Nunca infere unidade pelo produto.
  */
-function resolverUnidadePorInstancia({ db = {}, instancia, fallback } = {}) {
+function resolverUnidadePorInstancia({ db = {}, instancia, fallback, estrito } = {}) {
   const nome = String(instancia == null ? '' : instancia).trim();
   const unidades = Array.isArray(db.unidades) ? db.unidades : [];
   const existe = (id) => Number.isFinite(Number(id)) && unidades.some((u) => Number(u.id) === Number(id));
@@ -699,6 +725,7 @@ function resolverUnidadePorInstancia({ db = {}, instancia, fallback } = {}) {
     }
   }
 
+  if (estrito) return null;
   if (fallback !== undefined && fallback !== null && existe(fallback)) return Number(fallback);
   const matriz = unidades.find((u) => u.e_matriz === true || String(u.tipo || '').toLowerCase() === 'matriz');
   if (matriz) return Number(matriz.id);
@@ -1511,10 +1538,10 @@ function criarServicoAtendimento(opcoes = {}) {
       throw new ErroAtendimento('Apenas a matriz pode consultar o vínculo de instâncias.', 403, 'apenas_matriz');
     }
     const d = db();
-    return daEmpresaId(escopo.empresa_id, d.bot_instancias).map((i) => ({
-      ...i,
-      unidade_nome: nomeUnidade(d, i.unidade_id)
-    }));
+    return daEmpresaId(escopo.empresa_id, d.bot_instancias).map((i) => {
+      const { token, token_servico, token_provedor, webhook_token, qr, ...publico } = i;
+      return { ...publico, unidade_nome: nomeUnidade(d, i.unidade_id) };
+    });
   }
 
   async function salvarInstancia({ usuario, instancia, unidade_id, ativo } = {}) {
@@ -1529,6 +1556,11 @@ function criarServicoAtendimento(opcoes = {}) {
     if (!Number.isInteger(unidadeId) || !d.unidades.some((u) => Number(u.id) === unidadeId)
       || empresaDaUnidade(d, unidadeId) !== escopo.empresa_id) {
       throw new ErroAtendimento('Unidade (filial/matriz) não encontrada.', 422, 'unidade_invalida');
+    }
+    const deOutraEmpresa = (d.bot_instancias || []).some((i) => String(i.instancia || '').toLowerCase() === nome.toLowerCase()
+      && Number(i.empresa_id || EMPRESA_PADRAO) !== escopo.empresa_id);
+    if (deOutraEmpresa) {
+      throw new ErroAtendimento('Esta instância de WhatsApp já está vinculada a outra empresa.', 409, 'instancia_outra_empresa');
     }
     const ts = agora();
     let registro = daEmpresaId(escopo.empresa_id, d.bot_instancias).find((i) => String(i.instancia) === nome);

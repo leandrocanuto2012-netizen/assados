@@ -3643,42 +3643,69 @@ async function renderBotCelular(){
 }
 async function carregarBotInstancia(){
   const box=document.getElementById('botConexao'); if(!box) return;
-  const r=await apiGET('/api/bot/instancia');
-  const i=(r&&r.instancia)||{};
-  const cor = i.status==='CONECTADO'?'ok':(i.status==='AGUARDANDO_LEITURA'||i.status==='AGUARDANDO_QR'?'info':'danger');
-  const rotulo = i.status==='CONECTADO'?'Conectado':(i.status==='AGUARDANDO_LEITURA'?'Aguardando leitura do QR':(i.status==='AGUARDANDO_QR'?'Aguardando o serviço do bot':'Desconectado'));
-  box.innerHTML=`<div class="card-title">Conectar o bot do celular <span class="badge ${cor}" style="margin-left:8px">${rotulo}</span></div>
-    <div class="card-sub">O número fica salvo no sistema. Ao conectar, o WhatsApp do celular passa a responder pelo bot.</div>
+  // Não apaga o que o ADM está digitando no polling de 6s.
+  if(box.contains(document.activeElement) && document.activeElement.tagName!=='BUTTON') return;
+  const r=await apiGET('/api/bot/whatsapp');
+  const w=(r&&r.whatsapp)||{};
+  const estados={conectado:['ok','Conectado'],aguardando_leitura_qr:['info','Aguardando leitura do QR'],aguardando_conexao:['info','Aguardando conexão'],desconectado:['danger','Desconectado'],inativo:['warn','Inativo'],nao_configurado:['warn','Não configurado']};
+  const [cor,rotulo]=estados[w.estado]||['danger','Desconectado'];
+  const provedores=[['whatsapp-web.js','Celular com QR (serviço do bot)'],['evolution','Evolution API'],['zapi','Z-API'],['twilio','Twilio'],['meta','Meta WhatsApp Cloud API'],['outro','Outro provedor']];
+  box.innerHTML=`<div class="card-title">WhatsApp da sua empresa <span class="badge ${cor}" style="margin-left:8px">${rotulo}</span></div>
+    <div class="card-sub">${w.configurado
+      ? 'Este número/instância é só da sua empresa: as conversas que chegarem nele nascem aqui e não aparecem em nenhuma outra empresa.'
+      : '<b>Não configurado.</b> Informe o número de WhatsApp da sua empresa (ou a instância do provedor) para ativar. Enquanto não configurar, nada é enviado nem recebido em nome da sua empresa — e nenhuma outra empresa responde por você.'}</div>
     <div class="form-grid" style="margin-top:12px">
-      <div class="form-group"><label>Número do celular do bot (com DDD)</label><input id="botNumero" placeholder="41999998888" value="${i.numero||''}"></div>
+      <div class="form-group"><label>Número do WhatsApp da empresa (com DDD)</label><input id="botNumero" placeholder="41999998888" value="${escaparHtmlIntegracao(w.numero||'')}"></div>
+      <div class="form-group"><label>Provedor / forma de conexão</label><select id="botProvedor">${provedores.map(([v,l])=>`<option value="${v}"${w.provedor===v?' selected':''}>${l}</option>`).join('')}</select></div>
+      <div class="form-group"><label>Nome da instância no provedor (se houver)</label><input id="botInstancia" placeholder="ex.: minha-empresa" value="${escaparHtmlIntegracao(w.instancia||'')}"></div>
+      <div class="form-group"><label>Token do provedor ${w.tem_token_provedor?'(já salvo — deixe vazio para manter)':'(se o provedor exigir)'}</label><input id="botTokenProvedor" type="password" autocomplete="off" placeholder="${w.tem_token_provedor?'••••••••':''}"></div>
+      <div class="form-group"><label>Token do webhook ${w.tem_webhook_token?'(já salvo — deixe vazio para manter)':'(recomendado)'}</label><input id="botWebhookToken" type="password" autocomplete="off" placeholder="${w.tem_webhook_token?'••••••••':''}"></div>
+      <div class="form-group"><label>Ativo</label><select id="botAtivo"><option value="1"${w.ativo?' selected':''}>Sim — receber conversas neste número</option><option value="0"${!w.ativo?' selected':''}>Não — recusar mensagens deste número</option></select></div>
     </div>
     <div class="form-actions">
-      <button class="btn btn-primary" onclick="salvarNumeroBot()"><i data-lucide="save"></i> Salvar número</button>
-      ${i.status==='CONECTADO'?`<button class="btn btn-secondary" onclick="desconectarBot()"><i data-lucide="power"></i> Desconectar</button>`:''}
+      <button class="btn btn-primary" onclick="salvarNumeroBot()"><i data-lucide="save"></i> Salvar configuração</button>
+      ${w.estado==='conectado'?`<button class="btn btn-secondary" onclick="desconectarBot()"><i data-lucide="power"></i> Desconectar</button>`:''}
+      <button class="btn btn-secondary" onclick="gerarTokenBotServico()"><i data-lucide="key-round"></i> Gerar token do serviço do bot</button>
     </div>
+    <div id="botTokenGerado" style="margin-top:10px"></div>
     <div style="display:flex;gap:20px;flex-wrap:wrap;margin-top:16px;align-items:flex-start">
-      <div id="botQr" style="width:240px;height:240px;border:1px dashed var(--border);border-radius:12px;display:flex;align-items:center;justify-content:center;text-align:center;padding:10px;color:var(--muted);font-size:12px">${i.qr?'':'Sem QR no momento'}</div>
+      <div id="botQr" style="width:240px;height:240px;border:1px dashed var(--border);border-radius:12px;display:flex;align-items:center;justify-content:center;text-align:center;padding:10px;color:var(--muted);font-size:12px">${w.qr?'':'Sem QR no momento'}</div>
       <div style="flex:1;min-width:240px;font-size:13px;line-height:1.7">
-        <b>Como conectar</b><br>
-        1. Salve o número do celular que vai ser o bot.<br>
-        2. O serviço do bot gera o QR e envia para cá automaticamente.<br>
-        3. No celular, abra o WhatsApp → Aparelhos conectados → Conectar aparelho.<br>
-        4. Aponte a câmera para o QR e aguarde o status ficar Conectado.<br>
-        <span style="color:var(--muted)">O QR é gerado pelo serviço do bot (Render), não pelo painel: é ele que mantém a sessão do WhatsApp.</span>
-        ${i.numero?`<div style="margin-top:8px;font-size:11px;color:var(--muted);word-break:break-all">Token do serviço: <code>${i.token||''}</code></div>`:''}
+        <b>Como ativar</b><br>
+        1. Salve o número/instância da sua empresa acima.<br>
+        2. <b>Celular com QR:</b> o serviço do bot da sua empresa gera o QR e envia para cá; no celular, WhatsApp → Aparelhos conectados → Conectar aparelho → aponte para o QR.<br>
+        3. <b>Provedor (Evolution/Z-API/Twilio/Meta):</b> aponte o webhook do provedor para <code>${escaparHtmlIntegracao(location.origin+(w.webhook_url||'/api/bot/webhook'))}</code>${w.tem_webhook_token?' enviando o token do webhook no cabeçalho <code>x-webhook-token</code>':''}.<br>
+        4. As mensagens do bot (nome, saudação e regras) ficam em <b>Config. do Bot</b> e valem só para a sua empresa.<br>
+        <span style="color:var(--muted)">Hoje o ERP registra a conversa e devolve a resposta ao provedor/serviço do bot entregar; o envio direto pelo ERP ainda não está ligado.</span>
       </div>
     </div>`;
   lucide.createIcons();
-  if(i.qr && window.QRCode){
+  if(w.qr && window.QRCode){
     const alvo=document.getElementById('botQr');
-    if(alvo){ alvo.innerHTML=''; alvo.style.border='0'; new QRCode(alvo,{text:i.qr, width:220, height:220}); }
+    if(alvo){ alvo.innerHTML=''; alvo.style.border='0'; new QRCode(alvo,{text:w.qr, width:220, height:220}); }
   }
 }
 async function salvarNumeroBot(){
-  const numero=document.getElementById('botNumero').value.trim();
-  const r=await apiPOST('/api/bot/instancia',{numero});
-  if(r&&r.sucesso){ toast('Número salvo. Aguardando o QR do serviço do bot.'); carregarBotInstancia(); }
+  const dados={
+    numero:document.getElementById('botNumero').value.trim(),
+    provedor:document.getElementById('botProvedor').value,
+    instancia:document.getElementById('botInstancia').value.trim(),
+    ativo:document.getElementById('botAtivo').value==='1'
+  };
+  const tp=document.getElementById('botTokenProvedor').value.trim(); if(tp) dados.token_provedor=tp;
+  const wt=document.getElementById('botWebhookToken').value.trim(); if(wt) dados.webhook_token=wt;
+  const r=await apiPOST('/api/bot/whatsapp',dados);
+  if(r&&r.sucesso){ toast('WhatsApp da empresa salvo.'); carregarBotInstancia(); }
   else toast((r&&r.erro)||'Não foi possível salvar','error');
+}
+async function gerarTokenBotServico(){
+  if(!confirm('Gerar um novo token do serviço do bot? O token anterior para de funcionar e o serviço precisa ser atualizado.')) return;
+  const r=await apiPOST('/api/bot/whatsapp',{gerar_token_servico:true});
+  const box=document.getElementById('botTokenGerado');
+  if(r&&r.sucesso&&r.token_servico_gerado){
+    if(box) box.innerHTML=`<div style="border:1px solid var(--border);border-radius:8px;padding:10px;font-size:12px;word-break:break-all">Token do serviço do bot (copie agora, ele não aparece de novo): <code>${escaparHtmlIntegracao(r.token_servico_gerado)}</code></div>`;
+    toast('Token gerado. Copie agora.');
+  } else toast((r&&r.erro)||'Configure o número antes de gerar o token.','error');
 }
 async function desconectarBot(){
   if(!confirm('Desconectar o bot deste celular?')) return;
@@ -7384,8 +7411,8 @@ async function carregarStatusWhatsApp(){
   const el=document.getElementById('botStatusEnvio'); if(!el) return;
   const r=await apiGET('/api/bot/status');
   el.innerHTML = r.configurado
-    ? `<span class="badge ok">WhatsApp conectado (${escaparHtmlIntegracao(r.provider)})</span> <span class="card-sub">As respostas enviadas com número serão entregues pelo WhatsApp.</span>`
-    : `<span class="badge warn">WhatsApp não configurado</span> <span class="card-sub">Configure no Render: ${escaparHtmlIntegracao((r.falta||[]).join(', ')||'WHATSAPP_PROVIDER, WHATSAPP_API_KEY')}. Sem isso o bot só responde na tela.</span>`;
+    ? `<span class="badge ok">WhatsApp da empresa configurado (${escaparHtmlIntegracao(r.provider||'')})</span> <span class="card-sub">Conversas deste número nascem só na sua empresa. O ERP registra e devolve a resposta ao provedor/serviço do bot.</span>`
+    : `<span class="badge warn">WhatsApp não configurado para esta empresa</span> <span class="card-sub">Configure em <b>Bot no celular</b>${(r.falta||[]).length?': falta '+escaparHtmlIntegracao(r.falta.join(', ')):''}. Sem isso o bot só responde na tela e nada sai por outra empresa.</span>`;
 }
 async function testarBot(){
   const input=document.getElementById('botTestInput'); const msg=input.value; if(!msg) return;
