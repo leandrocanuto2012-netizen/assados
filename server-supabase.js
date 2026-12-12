@@ -1075,7 +1075,18 @@ const persistencia = USAR_SUPABASE ? criarPersistencia({
   prepararLinhas: prepararLinhasPersistencia,
   tabelasBloqueadas: () => new Set(STATUS_BANCO.tabelas_com_erro || []),
   permitirExclusaoEmMassa: process.env.PERSISTENCIA_PERMITIR_EXCLUSAO_EM_MASSA === '1',
-  empresaPadrao: EMPRESA_PADRAO
+  empresaPadrao: EMPRESA_PADRAO,
+  // Trava contra foto velha (item 5): registros críticos são relidos
+  // no banco antes de gravar; conflito vira 503 claro em vez de perda
+  // silenciosa (merge em 3 vias em persistencia.js). Fora da lista:
+  // tabelas de sessão/presença/log (churn, baixo valor) e append-only.
+  tabelasProtegidas: ['caixas', 'tesouraria', 'contas', 'estoque', 'vendas', 'comandas',
+    'empresas', 'unidades', 'produtos', 'clientes', 'fornecedores', 'funcionarios',
+    'configuracoes_sistema'],
+  // O heartbeat da instância é escrito pelas duas instâncias de
+  // propósito durante o deploy sobreposto: fora da trava.
+  registroForaDaTrava: (tabela, row) => tabela === 'configuracoes_sistema' && String((row && row.chave) || '') === 'instancia_servidor',
+  chavesMesclaJSON: ['versoes_registros', 'idempotencia_criacoes']
 }) : null;
 function upsertComFallback(tabela, dados, conflito, conflitoLegado) {
   return persistencia.upsertComFallback(tabela, dados, conflito, conflitoLegado);

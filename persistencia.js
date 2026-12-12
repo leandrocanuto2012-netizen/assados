@@ -29,6 +29,21 @@
  *      instância, nunca a tabela inteira), mas não elimina o risco.
  *      O servidor registra heartbeat em configuracoes_sistema e avisa
  *      alto no log se detectar outra instância viva (ver server).
+ *  (f) TRAVA CONTRA FOTO VELHA (2026-12-12, item 5): nas tabelas
+ *      críticas (opção tabelasProtegidas), antes de gravar um registro
+ *      alterado/excluído a fila relê a linha atual no banco e faz merge
+ *      em 3 vias (foto confirmada × banco × memória): campo que só o
+ *      outro lado mudou é adotado (nada reverte em silêncio); campo que
+ *      os dois lados mudaram para valores diferentes NÃO é sobrescrito
+ *      — a escrita falha com conflito claro (503 para quem escreveu),
+ *      a memória adota a versão do banco e repetir a operação já parte
+ *      do dado atual. Id novo que já existe no banco (colisão de nextId
+ *      entre instâncias) e exclusão de registro alterado pelo outro
+ *      lado seguem a mesma regra. Isso não torna o sistema
+ *      multi-instância (resta a janela entre conferir e gravar e os
+ *      fluxos fora das tabelas protegidas), mas acaba com a perda
+ *      silenciosa nos registros críticos. Ver
+ *      docs/INSTANCIA_UNICA_E_CONFLITOS.md.
  *
  * id_config (log do Render 2026-12-12): configuracoes_sistema no banco
  * vivo tem a coluna id_config NOT NULL (com default de sequence). Linha
@@ -95,6 +110,15 @@ function criarPersistencia(opcoes) {
   const prepararLinhas = o.prepararLinhas || ((tabela, linhas) => linhas); // normalizações 1:1
   const tabelasBloqueadas = o.tabelasBloqueadas || (() => new Set()); // falharam na carga: nunca gravar por cima
   const permitirExclusaoEmMassa = !!o.permitirExclusaoEmMassa;
+  // Tabelas críticas com trava contra foto velha (ver cabeçalho, item f).
+  const tabelasProtegidas = new Set(o.tabelasProtegidas || []);
+  // Registro fora da trava mesmo em tabela protegida (ex.: heartbeat da
+  // instância, que as duas instâncias escrevem de propósito no deploy).
+  const registroForaDaTrava = o.registroForaDaTrava || (() => false);
+  // Chaves de configuracoes_sistema cujo valor JSON é mapa mesclável
+  // (versões/idempotência): os dois lados mexendo em chaves diferentes
+  // do mapa não é conflito — mescla em vez de recusar.
+  const chavesMesclaJSON = new Set(o.chavesMesclaJSON || []);
   const empresaPadrao = o.empresaPadrao || 1;
   const log = o.log || console;
 
@@ -112,6 +136,8 @@ function criarPersistencia(opcoes) {
   let ultimoSucessoEm = null;
   const avisosLegado = new Set(); // tabelas aguardando migração de chave composta
   const colunasInexistentes = new Map(); // tabela -> Set(colunas fora do schema vivo)
+  const conflitosRecentes = []; // últimos conflitos de foto velha (visível em /api/status)
+  let totalConflitos = 0;
 
   function camposChave(tabela) {
     return String(chaveConflito[tabela] || 'id').split(',').map(s => s.trim()).filter(Boolean);
@@ -292,6 +318,215 @@ function criarPersistencia(opcoes) {
     return recuperou;
   }
 
+
+  // ===== TRAVA CONTRA FOTO VELHA (merge em 3 vias) =====
+  // atualizado_em/updated_at são metadado de escrita: divergência só
+  // neles nunca é conflito nem reverte dado.
+  const CAMPOS_IGNORADOS_TRAVA = new Set(['atualizado_em', 'updated_at']);
+  function canonico(v) {
+    if (Array.isArray(v)) return '[' + v.map(canonico).join(',') + ']';
+    if (v && typeof v === 'object') {
+      return '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + canonico(v[k])).join(',') + '}';
+    }
+    return JSON.stringify(v === undefined ? null : v);
+  }
+  // Igualdade tolerante às conversões do banco: número × texto numérico
+  // (aberta_por é text e a memória guarda número), numeric arredondado
+  // na escala da coluna, timestamptz com fuso × ISO com Z, date ×
+  // datetime do mesmo dia, booleano × 'true'/'false', null × ausente.
+  function valoresIguais(a, b) {
+    if (a === null || a === undefined) return b === null || b === undefined;
+    if (b === null || b === undefined) return false;
+    if (typeof a === 'object' || typeof b === 'object') return canonico(a) === canonico(b);
+    if (typeof a === 'boolean' || typeof b === 'boolean') return String(a) === String(b);
+    const na = typeof a === 'number' ? a : (/^-?\d+(\.\d+)?$/.test(String(a).trim()) ? Number(a) : NaN);
+    const nb = typeof b === 'number' ? b : (/^-?\d+(\.\d+)?$/.test(String(b).trim()) ? Number(b) : NaN);
+    if (Number.isFinite(na) && Number.isFinite(nb)) return Math.abs(na - nb) <= 0.0011;
+    const sa = String(a); const sb = String(b);
+    if (sa === sb) return true;
+    const dataSo = /^\d{4}-\d{2}-\d{2}$/;
+    if (dataSo.test(sa) && sb.startsWith(sa)) return true;
+    if (dataSo.test(sb) && sa.startsWith(sb)) return true;
+    if (/^\d{4}-\d{2}-\d{2}T/.test(sa) && /^\d{4}-\d{2}-\d{2}T/.test(sb)) {
+      const ta = Date.parse(sa); const tb = Date.parse(sb);
+      if (Number.isFinite(ta) && Number.isFinite(tb)) return Math.abs(ta - tb) <= 1000;
+    }
+    return false;
+  }
+  function linhasIguaisTrava(tabela, x, y) {
+    const desconhecidas = colunasInexistentes.get(tabela) || new Set();
+    const campos = new Set([...Object.keys(x || {}), ...Object.keys(y || {})]);
+    for (const campo of campos) {
+      if (CAMPOS_IGNORADOS_TRAVA.has(campo) || desconhecidas.has(campo)) continue;
+      if (!(campo in (y || {}))) continue; // coluna que o banco não devolve não compara
+      if (!valoresIguais((x || {})[campo], y[campo])) return false;
+    }
+    return true;
+  }
+  function registrarConflito(tabela, chave, detalhe) {
+    totalConflitos++;
+    conflitosRecentes.push({ em: new Date().toISOString(), tabela, chave, detalhe });
+    while (conflitosRecentes.length > 10) conflitosRecentes.shift();
+    log.error(`[persistência] CONFLITO em ${tabela} (${chave}): ${detalhe} Nada foi sobrescrito; a memória adotou a versão do banco — confira e repita a operação se ainda fizer sentido.`);
+  }
+  // Adota a linha do banco na memória (mesmo objeto, referências vivas
+  // continuam válidas) e na foto: a próxima escrita parte do dado atual.
+  function adotarLinhaDoBanco(tabela, fotoTabela, chave, memoria, linhaBanco) {
+    if (memoria && typeof memoria === 'object') {
+      for (const k of Object.keys(memoria)) delete memoria[k];
+      Object.assign(memoria, JSON.parse(JSON.stringify(linhaBanco)));
+    }
+    const preparada = prepararLinhas(tabela, [JSON.parse(JSON.stringify(linhaBanco))])[0];
+    fotoTabela.set(chave, { json: JSON.stringify(preparada), valores: chaveDe(tabela, preparada).valores });
+  }
+  // Relê no banco as linhas alteradas/excluídas de uma tabela protegida.
+  // Retorna Map(chave -> linha do banco) ou { erro }.
+  async function relerLinhasDoBanco(tabela, chavesValores) {
+    const campos = camposChave(tabela);
+    const mapa = new Map();
+    for (let i = 0; i < chavesValores.length; i += 200) {
+      const lote = chavesValores.slice(i, i + 200);
+      const { data, error } = await supabase.from(tabela).select('*').in(campos[0], lote.map(v => v[0]));
+      if (error) return { erro: error };
+      for (const linha of data || []) {
+        // Janela pré-sql/23: sem empresa_id no banco, a linha legada é
+        // da empresa padrão para fins de comparação.
+        const copia = { ...linha };
+        if (campos.includes('empresa_id') && (copia.empresa_id === null || copia.empresa_id === undefined)) copia.empresa_id = empresaPadrao;
+        const k = chaveDe(tabela, copia);
+        if (k) mapa.set(k.texto, copia);
+      }
+    }
+    return { mapa };
+  }
+  // Merge em 3 vias dos alterados/excluídos. Devolve as listas já
+  // filtradas (conflitos saem da gravação e viram falha clara) ou null
+  // se a releitura falhou (não grava no escuro: falha + retry).
+  async function conferirTravaFotoVelha(tabela, linhas, fotoTabela, alterados, excluidos, falhas) {
+    const relevantesAlterados = alterados.filter(([, v]) => !registroForaDaTrava(tabela, v.row));
+    const relevantesExcluidos = excluidos.filter(e => {
+      const antes = fotoTabela.get(e.texto);
+      return !registroForaDaTrava(tabela, antes ? JSON.parse(antes.json) : {});
+    });
+    if (!relevantesAlterados.length && !relevantesExcluidos.length) return { alterados, excluidos };
+    const chavesValores = [
+      ...relevantesAlterados.map(([, v]) => v.valores),
+      ...relevantesExcluidos.map(e => e.valores)
+    ];
+    const { mapa, erro } = await relerLinhasDoBanco(tabela, chavesValores);
+    if (erro) {
+      falhas.push({ tabela, registros: chavesValores.length, operacao: 'conferir', erro: 'não foi possível conferir a versão atual no banco antes de gravar: ' + (erro.message || String(erro)) });
+      sujas.add(tabela);
+      return null;
+    }
+    const desconhecidas = colunasInexistentes.get(tabela) || new Set();
+    const camposChaveSet = new Set(camposChave(tabela));
+    const foraAlterados = new Set();
+    const foraExcluidos = new Set();
+    let conflitos = 0;
+    for (const [chave, v] of relevantesAlterados) {
+      const antes = fotoTabela.get(chave);
+      const fotoRow = antes ? JSON.parse(antes.json) : null;
+      const bancoRow = mapa.get(chave) || null;
+      if (!bancoRow) {
+        if (fotoRow) {
+          // Excluído pelo outro lado enquanto editávamos aqui:
+          // recriar ressuscitaria o registro. Adota a exclusão.
+          conflitos++;
+          registrarConflito(tabela, chave, 'o registro foi excluído no banco por outra instância/tela enquanto era editado aqui.');
+          const idx = linhas.indexOf(v.memoria);
+          if (idx >= 0) linhas.splice(idx, 1);
+          fotoTabela.delete(chave);
+          foraAlterados.add(chave);
+        }
+        continue; // novo de verdade: grava
+      }
+      if (!fotoRow) {
+        // Id novo aqui, mas já existe no banco (colisão entre
+        // instâncias ou retry de escrita já confirmada).
+        if (linhasIguaisTrava(tabela, v.row, bancoRow)) {
+          adotarLinhaDoBanco(tabela, fotoTabela, chave, v.memoria, bancoRow); // já estava gravado: idempotente
+        } else {
+          conflitos++;
+          registrarConflito(tabela, chave, 'já existe no banco um registro diferente com a mesma chave (criado por outra instância/tela).');
+          adotarLinhaDoBanco(tabela, fotoTabela, chave, v.memoria, bancoRow);
+        }
+        foraAlterados.add(chave);
+        continue;
+      }
+      // Existente nos três lados: campo a campo.
+      const campos = new Set([...Object.keys(fotoRow), ...Object.keys(v.row), ...Object.keys(bancoRow)]);
+      const camposConflito = [];
+      const camposAdotar = [];
+      for (const campo of campos) {
+        if (CAMPOS_IGNORADOS_TRAVA.has(campo) || camposChaveSet.has(campo) || desconhecidas.has(campo)) continue;
+        if (!(campo in bancoRow)) continue;
+        const mudouBanco = !valoresIguais(fotoRow[campo], bancoRow[campo]);
+        if (!mudouBanco) continue;
+        const mudouAqui = !valoresIguais(fotoRow[campo], v.row[campo]);
+        if (!mudouAqui) { camposAdotar.push(campo); continue; }
+        if (valoresIguais(v.row[campo], bancoRow[campo])) continue; // os dois chegaram ao mesmo valor
+        // Mapa JSON mesclável (versões/idempotência): une as chaves.
+        if (campo === 'valor' && tabela === 'configuracoes_sistema' && chavesMesclaJSON.has(String(v.row.chave || ''))) {
+          try {
+            const mapaBanco = JSON.parse(bancoRow.valor || '{}');
+            const mapaAqui = JSON.parse(v.row.valor || '{}');
+            if (mapaBanco && mapaAqui && typeof mapaBanco === 'object' && typeof mapaAqui === 'object'
+                && !Array.isArray(mapaBanco) && !Array.isArray(mapaAqui)) {
+              const mesclado = { ...mapaBanco };
+              for (const [k, valorAqui] of Object.entries(mapaAqui)) {
+                const valorBanco = mesclado[k];
+                mesclado[k] = (typeof valorAqui === 'number' && typeof valorBanco === 'number')
+                  ? Math.max(valorAqui, valorBanco) : valorAqui;
+              }
+              v.row = { ...v.row, valor: JSON.stringify(mesclado) };
+              if (v.memoria && typeof v.memoria === 'object') v.memoria.valor = v.row.valor;
+              v.json = JSON.stringify(v.row);
+              continue;
+            }
+          } catch (e) { /* JSON ilegível: cai no conflito abaixo */ }
+        }
+        camposConflito.push(campo);
+      }
+      if (camposConflito.length) {
+        conflitos++;
+        registrarConflito(tabela, chave, 'o registro foi alterado no banco por outra instância/tela nos mesmos campos (' + camposConflito.join(', ') + ').');
+        adotarLinhaDoBanco(tabela, fotoTabela, chave, v.memoria, bancoRow);
+        foraAlterados.add(chave);
+        continue;
+      }
+      // Sem conflito: adota o que só o banco mudou (nunca reverte) e
+      // grava o que só aqui mudou, já sobre a versão atual.
+      for (const campo of camposAdotar) {
+        v.row = { ...v.row, [campo]: bancoRow[campo] };
+        if (v.memoria && typeof v.memoria === 'object') v.memoria[campo] = bancoRow[campo];
+      }
+      if (camposAdotar.length) v.json = JSON.stringify(v.row);
+    }
+    for (const e of relevantesExcluidos) {
+      const bancoRow = mapa.get(e.texto) || null;
+      if (!bancoRow) continue; // já não existe: exclusão idempotente
+      const antes = fotoTabela.get(e.texto);
+      const fotoRow = antes ? JSON.parse(antes.json) : {};
+      if (linhasIguaisTrava(tabela, fotoRow, bancoRow)) continue;
+      conflitos++;
+      registrarConflito(tabela, e.texto, 'o registro foi alterado no banco por outra instância/tela e a exclusão daqui não foi aplicada.');
+      linhas.push(JSON.parse(JSON.stringify(bancoRow)));
+      adotarLinhaDoBanco(tabela, fotoTabela, e.texto, linhas[linhas.length - 1], bancoRow);
+      foraExcluidos.add(e.texto);
+    }
+    if (conflitos) {
+      falhas.push({
+        tabela, registros: conflitos, operacao: 'conflito',
+        erro: conflitos + ' registro(s) alterado(s) por outra instância/tela ao mesmo tempo — nada foi sobrescrito e a tela já está com a versão atual do banco. Confira o registro e repita a operação se ainda fizer sentido.'
+      });
+    }
+    return {
+      alterados: alterados.filter(([k]) => !foraAlterados.has(k)),
+      excluidos: excluidos.filter(e => !foraExcluidos.has(e.texto))
+    };
+  }
+
   async function gravarTabela(tabela, falhas) {
     const linhas = obterLinhas(tabela) || [];
     if (tabela === 'fidelidade') fundirFidelidadeDuplicada(linhas);
@@ -328,11 +563,11 @@ function criarPersistencia(opcoes) {
       if (atuais.has(k.texto)) log.warn(`[persistência] ${tabela}: chave duplicada em memória (${k.texto}); vale o último registro.`);
       atuais.set(k.texto, { json: JSON.stringify(row), valores: k.valores, row, memoria: linhas[i] });
     });
-    const alterados = [...atuais.entries()].filter(([k, v]) => {
+    let alterados = [...atuais.entries()].filter(([k, v]) => {
       const antes = fotoTabela.get(k);
       return !antes || antes.json !== v.json;
     });
-    const excluidos = [...fotoTabela.entries()]
+    let excluidos = [...fotoTabela.entries()]
       .filter(([k]) => !atuais.has(k))
       // Chave inválida para uuid nunca existiu no banco (foi convertida
       // acima): excluir por ela falharia e travaria a fila de novo.
@@ -345,6 +580,15 @@ function criarPersistencia(opcoes) {
         return true;
       })
       .map(([k, v]) => ({ texto: k, valores: v.valores }));
+
+    // (f) Trava contra foto velha nas tabelas críticas: relê o banco
+    // e faz merge em 3 vias antes de gravar (ver conferirTravaFotoVelha).
+    if (tabelasProtegidas.has(tabela) && (alterados.length || excluidos.length)) {
+      const conferido = await conferirTravaFotoVelha(tabela, linhas, fotoTabela, alterados, excluidos, falhas);
+      if (!conferido) return; // releitura falhou: não grava no escuro
+      alterados = conferido.alterados;
+      excluidos = conferido.excluidos;
+    }
 
     // (b) Upsert só dos registros alterados/novos.
     let pendenteLegado = false;
@@ -507,7 +751,8 @@ function criarPersistencia(opcoes) {
       tentativas_seguidas: tentativasSeguidas,
       ultima_falha: ultimaFalha,
       ultimo_sucesso_em: ultimoSucessoEm,
-      aguardando_migracao_chave_composta: [...avisosLegado]
+      aguardando_migracao_chave_composta: [...avisosLegado],
+      conflitos_foto_velha: { total: totalConflitos, recentes: conflitosRecentes.slice() }
     };
   }
 
