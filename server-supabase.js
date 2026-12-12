@@ -1139,9 +1139,9 @@ const atendimentoServico = atendimento.criarServicoAtendimento({
   getDB: () => DB,
   persistir: persistirAtendimento,
   agora,
-  // site_pedidos tem id UUID no banco vivo: pedido do bot com id
-  // numérico envenenava a fila de persistência (2026-12-12).
-  nextId: (tabela) => tabela === 'site_pedidos' ? novoIdLegado('site_pedidos') : nextId(tabela),
+  // site_pedidos/site_clientes têm id UUID no banco vivo: registro do
+  // bot com id numérico envenenava a fila de persistência (2026-12-12).
+  nextId: (tabela) => (tabela === 'site_pedidos' || tabela === 'site_clientes') ? novoIdLegado(tabela) : nextId(tabela),
   // Pedido/encomenda do bot marcado ENTREGUE baixa o estoque e registra
   // o comprovante (passo 5); a venda só nasce no PDV, na confirmação
   // do pagamento (passo 6).
@@ -7576,7 +7576,8 @@ function gravarWhatsappDaEmpresa(empresaId, cfg) {
   // antigos); colunas fora do schema são tratadas pela fila de persistência.
   const legado = registroInstanciaLegado(id);
   if (legado) {
-    legado.numero = registro.numero; legado.status = registro.status; legado.qr = registro.qr;
+    legado.numero = registro.numero; legado.instancia = registro.instancia;
+    legado.status = registro.status; legado.qr = registro.qr;
     legado.token = registro.token_servico; legado.conectado_em = registro.conectado_em;
     legado.unidade_id = registro.unidade_id; legado.ativo = registro.ativo;
     legado.atualizado_em = registro.atualizado_em;
@@ -7626,7 +7627,7 @@ function salvarWhatsappDoPedido(req, res) {
   const body = req.body || {};
   const atual = whatsappDaEmpresa(empresaId);
   if (body.limpar === true) {
-    const limpo = gravarWhatsappDaEmpresa(empresaId, { ...atual, numero: '', instancia: '', ativo: false, status: 'SEM_NUMERO', qr: '', conectado_em: null, token_provedor: '', webhook_token: '' });
+    const limpo = gravarWhatsappDaEmpresa(empresaId, { ...atual, numero: '', instancia: '', ativo: false, status: 'SEM_NUMERO', qr: '', conectado_em: null, token_servico: '', token_provedor: '', webhook_token: '' });
     return res.json({ sucesso: true, whatsapp: whatsappPublico(empresaId), estado: estadoWhatsapp(limpo) });
   }
   const numero = body.numero !== undefined ? digitosFone(body.numero) : atual.numero;

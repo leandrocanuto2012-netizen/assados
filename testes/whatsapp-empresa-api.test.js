@@ -213,6 +213,15 @@ test('whatsapp por empresa: config mascarada, roteamento e isolamento', async ()
   });
   assert.equal(webhookInativo.status, 403, JSON.stringify(webhookInativo.json));
 
+  // Limpar a configuração volta a "não configurado" e o destino some.
+  const limparA = await api('/api/bot/whatsapp', { method: 'POST', token: tokenA, body: { limpar: true } });
+  assert.equal(limparA.json.estado, 'nao_configurado', JSON.stringify(limparA.json));
+  const webhookLimpo = await api('/api/bot/webhook', {
+    method: 'POST', headers: { 'x-webhook-token': 'segredo-webhook-a' },
+    body: { instance: 'empresa-a', data: { key: { id: 'msg-a-3', remoteJid: '5541988887777@s.whatsapp.net' }, message: { conversation: 'oi' } } }
+  });
+  assert.equal(webhookLimpo.status, 404, JSON.stringify(webhookLimpo.json));
+
   // Legado sem destino: continua empresa 1 (instância atual da Assados).
   const legado = await api('/api/bot/webhook', {
     method: 'POST',
