@@ -3615,6 +3615,424 @@ app.post('/api/grupo/prestacoes/:id/reabrir', async (req, res) => {
   res.json({ sucesso: true, prestacao: prestacaoPublica(prestacao), mensagem: 'Prestação reaberta: o ADM da empresa pode corrigir a observação e enviar de novo. O envio anterior fica auditado.' });
 });
 
+// ===== GRUPO: CAMADAS SEGUINTES (projeção, estratégias, análise
+// matinal, compra/venda de marcas, eleição de CEO, permissões) =====
+// Sem migração nova: projeção/estratégias/análise são calculadas dos
+// dados reais na leitura; análise registrada, propostas de marca,
+// eleições e auditoria ficam em JSON em `configuracoes_sistema`
+// (chave grupo_camadas_<grupo_id>, ancorada na empresa dona do grupo —
+// mesmo padrão grade/lotes/garantias; /api/status segue 95/95 e a
+// sql/33 continua reservada para a cobrança). Nada aqui opera dentro
+// das empresas: diretoria lê o consolidado do escopo dela (regional só
+// a região), ADM decide pela própria empresa (opt-in), e nenhum papel
+// ou dono muda automaticamente — eleição apurada e proposta aceita só
+// viram efeito com confirmação registrada de quem tem autoridade.
+// Empresa sem grupo não vê nada disso; a Casa de Assados não muda.
+
+// ----- Armazenamento das camadas (JSON por grupo) -----
+function chaveCamadasGrupo(grupoId) { return 'grupo_camadas_' + Number(grupoId); }
+function lerCamadasGrupo(grupo) {
+  const padrao = { analises: [], propostas_marca: [], eleicoes: [], auditoria: [] };
+  try {
+    const bruto = configSistema(chaveCamadasGrupo(grupo.id), grupo.dono_empresa_id);
+    if (!bruto) return padrao;
+    const v = JSON.parse(bruto);
+    if (!v || typeof v !== 'object') return padrao;
+    return {
+      analises: Array.isArray(v.analises) ? v.analises : [],
+      propostas_marca: Array.isArray(v.propostas_marca) ? v.propostas_marca : [],
+      eleicoes: Array.isArray(v.eleicoes) ? v.eleicoes : [],
+      auditoria: Array.isArray(v.auditoria) ? v.auditoria : []
+    };
+  } catch (e) { return padrao; }
+}
+function salvarCamadasGrupo(grupo, camadas) {
+  // Tetos de sanidade: o JSON não cresce sem limite (análises diárias
+  // e auditoria são as listas que mais crescem).
+  camadas.analises = (camadas.analises || []).slice(-90);
+  camadas.auditoria = (camadas.auditoria || []).slice(-500);
+  salvarConfigSistema(chaveCamadasGrupo(grupo.id), JSON.stringify(camadas), grupo.dono_empresa_id);
+  saveDB(['configuracoes_sistema']);
+}
+function auditarCamadaGrupo(camadas, ator, acao, detalhe) {
+  camadas.auditoria = camadas.auditoria || [];
+  camadas.auditoria.push({ em: agora(), ator: String(ator || ''), acao, detalhe: String(detalhe || '').slice(0, 500) });
+}
+function proximoIdCamada(lista) {
+  return (lista || []).reduce((m, r) => Math.max(m, Number(r && r.id) || 0), 0) + 1;
+}
+function atorDiretoria(diretor) {
+  return diretor.nome + ' (' + (ROTULOS_PAPEL_DIRETORIA[diretor.papel] || diretor.papel) + ')';
+}
+function atorAdmEmpresa(req, empresa) {
+  return (req.usuario.nome || 'ADM') + ' — ADM de ' + nomePublicoEmpresa(empresa.id)
+    + (req.usuario.matricula ? ' (' + req.usuario.matricula + ')' : '');
+}
+
+// ----- 1) Projeção de lucro/prejuízo (estimativa, método aberto) -----
+// Método (documentado também na tela): para cada empresa, olha os
+// últimos 6 meses fechados + mês corrente parcial, mês a mês
+// (resultado = vendas − contas a pagar baixadas, mesmo critério do
+// semáforo). Base = média mensal ponderada (peso maior para os meses
+// recentes: 1,2,3...). Tendência = variação média mês a mês dos
+// últimos meses com dado, limitada a ±15% ao mês. Sazonalidade: só
+// entra se houver o mesmo mês do ano anterior com dado (fator =
+// vendas daquele mês ÷ média mensal de vendas, limitado a 0,7–1,3);
+// sem esse dado, fator 1 e a tela diz que não há sazonalidade.
+// Horizonte: próximos 3 meses. Ajuste de caixa conhecido: contas
+// abertas com vencimento dentro do horizonte entram como linha
+// separada (a receber − a pagar), sem misturar com o resultado
+// projetado. Sem nenhum mês com lançamento = "sem dados
+// suficientes", sem número inventado. É ESTIMATIVA para decisão,
+// não promessa nem contabilidade.
+const PROJECAO_MESES_HISTORICO = 6;
+const PROJECAO_HORIZONTE_MESES = 3;
+function mesRelativoGrupo(baseMes, deslocamento) {
+  const ano = Number(baseMes.slice(0, 4)); const mes = Number(baseMes.slice(5, 7));
+  const d = new Date(Date.UTC(ano, mes - 1 + deslocamento, 1));
+  return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0');
+}
+function rotuloMesGrupo(mes) {
+  const nomes = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+  return nomes[Number(mes.slice(5, 7)) - 1] + '/' + mes.slice(0, 4);
+}
+function resultadoMensalEmpresaGrupo(empresa, mes) {
+  const periodo = periodoDoMesGrupo(mes);
+  if (!periodo) return null;
+  const r = resumoEmpresaGrupo(empresa, periodo, []);
+  return {
+    mes, rotulo: rotuloMesGrupo(mes),
+    vendas: r.vendas_periodo, despesas_pagas: r.despesas_periodo,
+    resultado: r.resultado_periodo,
+    tem_dado: r.vendas_periodo !== 0 || r.despesas_periodo !== 0
+  };
+}
+function projecaoEmpresaGrupo(empresa) {
+  const mesAtual = hoje().slice(0, 7);
+  const historico = [];
+  for (let i = PROJECAO_MESES_HISTORICO; i >= 1; i--) {
+    const linha = resultadoMensalEmpresaGrupo(empresa, mesRelativoGrupo(mesAtual, -i));
+    if (linha) historico.push(linha);
+  }
+  const comDado = historico.filter(h => h.tem_dado);
+  const atual = resultadoMensalEmpresaGrupo(empresa, mesAtual);
+  const base = {
+    empresa_id: Number(empresa.id),
+    nome: nomePublicoEmpresa(empresa.id),
+    regiao: empresa.regiao || null,
+    estimativa: true,
+    horizonte_meses: PROJECAO_HORIZONTE_MESES,
+    historico,
+    mes_corrente_parcial: atual
+  };
+  if (!comDado.length) {
+    return {
+      ...base, disponivel: false,
+      motivo: 'Sem dados suficientes: nenhum lançamento de venda ou despesa paga nos últimos ' + PROJECAO_MESES_HISTORICO + ' meses fechados. A projeção aparece quando houver histórico real.',
+      meses: [], total_projetado: null
+    };
+  }
+  // Média ponderada (mês mais recente pesa mais).
+  let somaPesos = 0; let somaResultado = 0; let somaVendas = 0;
+  comDado.forEach((h, i) => {
+    const peso = i + 1;
+    somaPesos += peso;
+    somaResultado += h.resultado * peso;
+    somaVendas += h.vendas * peso;
+  });
+  const mediaResultado = somaResultado / somaPesos;
+  const mediaVendas = somaVendas / somaPesos;
+  // Tendência: variação média mês a mês (só pares com vendas > 0 no
+  // mês base, para não dividir por zero), limitada a ±15%/mês.
+  const variacoes = [];
+  for (let i = 1; i < comDado.length; i++) {
+    if (comDado[i - 1].vendas > 0) variacoes.push(comDado[i].vendas / comDado[i - 1].vendas - 1);
+  }
+  const tendenciaBruta = variacoes.length
+    ? variacoes.reduce((s, v) => s + v, 0) / variacoes.length : 0;
+  const tendencia = Math.max(-0.15, Math.min(0.15, tendenciaBruta));
+  // Contas abertas com vencimento no horizonte (ajuste de caixa).
+  const empresaId = Number(empresa.id);
+  const fimHorizonte = mesRelativoGrupo(mesAtual, PROJECAO_HORIZONTE_MESES) + '-31';
+  const abertas = daEmpresa(empresaId, DB.contas || []).filter(c =>
+    ['ABERTO', 'ABERTA', 'PENDENTE', 'AGUARDANDO_CAIXA', 'VENCIDO', 'VENCIDA'].includes(String(c.status || '').toUpperCase()));
+  const somaAbertasAte = (tipos, ate) => arred2(abertas
+    .filter(c => tipos.includes(String(c.tipo || '').toUpperCase())
+      && String(c.vencimento || '').slice(0, 10) && String(c.vencimento).slice(0, 10) <= ate)
+    .reduce((s, c) => s + Number(c.valor_aberto ?? c.valor ?? 0), 0));
+  const receberHorizonte = somaAbertasAte(['RECEBER', 'RECEITA', 'CREDITO', 'CRÉDITO'], fimHorizonte);
+  const pagarHorizonte = somaAbertasAte(['PAGAR', 'DESPESA', 'DEBITO', 'DÉBITO'], fimHorizonte);
+  const meses = [];
+  for (let i = 1; i <= PROJECAO_HORIZONTE_MESES; i++) {
+    const mes = mesRelativoGrupo(mesAtual, i);
+    // Sazonalidade só com o mesmo mês do ano anterior lançado.
+    const mesmoMesAnoAnterior = resultadoMensalEmpresaGrupo(empresa, mesRelativoGrupo(mes, -12));
+    let fatorSazonal = 1; let sazonalidadeAplicada = false;
+    if (mesmoMesAnoAnterior && mesmoMesAnoAnterior.tem_dado && mediaVendas > 0) {
+      fatorSazonal = Math.max(0.7, Math.min(1.3, mesmoMesAnoAnterior.vendas / mediaVendas));
+      sazonalidadeAplicada = true;
+    }
+    const resultado = arred2(mediaResultado * Math.pow(1 + tendencia, i) * fatorSazonal);
+    meses.push({
+      mes, rotulo: rotuloMesGrupo(mes), resultado_projetado: resultado,
+      fator_sazonal: arred2(fatorSazonal * 100) / 100,
+      sazonalidade_aplicada: sazonalidadeAplicada
+    });
+  }
+  const totalProjetado = arred2(meses.reduce((s, m) => s + m.resultado_projetado, 0));
+  return {
+    ...base, disponivel: true, motivo: null,
+    meses_com_dado: comDado.length,
+    media_mensal_resultado: arred2(mediaResultado),
+    media_mensal_vendas: arred2(mediaVendas),
+    tendencia_mensal_pct: arred2(tendencia * 100),
+    meses,
+    total_projetado: totalProjetado,
+    caixa_conhecido_horizonte: {
+      receber_aberto_ate_fim_horizonte: receberHorizonte,
+      pagar_aberto_ate_fim_horizonte: pagarHorizonte,
+      saldo: arred2(receberHorizonte - pagarHorizonte)
+    },
+    metodo: 'Média mensal ponderada do resultado (vendas − despesas pagas) dos últimos ' + PROJECAO_MESES_HISTORICO
+      + ' meses fechados com dado, tendência média das vendas limitada a ±15%/mês, sazonalidade só quando há o mesmo mês do ano anterior lançado. Contas abertas vencendo no horizonte entram como ajuste de caixa separado.'
+  };
+}
+function projecaoEscopoGrupo(diretor, grupo) {
+  const empresas = empresasEscopoDiretor(diretor, grupo)
+    .sort((a, b) => String(nomePublicoEmpresa(a.id)).localeCompare(String(nomePublicoEmpresa(b.id)), 'pt-BR'));
+  const projecoes = empresas.map(projecaoEmpresaGrupo);
+  const comProjecao = projecoes.filter(p => p.disponivel);
+  const mesesGrupo = [];
+  for (let i = 0; i < PROJECAO_HORIZONTE_MESES; i++) {
+    const referencia = comProjecao.length ? comProjecao[0].meses[i] : null;
+    mesesGrupo.push({
+      mes: referencia ? referencia.mes : mesRelativoGrupo(hoje().slice(0, 7), i + 1),
+      rotulo: referencia ? referencia.rotulo : rotuloMesGrupo(mesRelativoGrupo(hoje().slice(0, 7), i + 1)),
+      resultado_projetado: arred2(comProjecao.reduce((s, p) => s + p.meses[i].resultado_projetado, 0))
+    });
+  }
+  return {
+    empresas: projecoes,
+    grupo: {
+      disponivel: comProjecao.length > 0,
+      empresas_com_projecao: comProjecao.length,
+      empresas_sem_dados: projecoes.length - comProjecao.length,
+      meses: mesesGrupo,
+      total_projetado: comProjecao.length ? arred2(mesesGrupo.reduce((s, m) => s + m.resultado_projetado, 0)) : null,
+      caixa_conhecido_saldo: arred2(comProjecao.reduce((s, p) => s + p.caixa_conhecido_horizonte.saldo, 0))
+    }
+  };
+}
+
+app.get('/api/grupo/projecao', (req, res) => {
+  const ctx = exigirDiretorGrupo(req, res);
+  if (!ctx) return;
+  if (gruposIndisponiveis(res)) return;
+  const projecao = projecaoEscopoGrupo(ctx.diretor, ctx.grupo);
+  res.json({
+    sucesso: true, estimativa: true,
+    aviso: 'Projeção é estimativa calculada dos lançamentos reais — não é promessa de resultado nem substitui a contabilidade.',
+    escopo: ctx.diretor.papel === 'DIRETOR_REGIONAL'
+      ? { tipo: 'regiao', regiao: ctx.diretor.regiao || null } : { tipo: 'grupo', regiao: null },
+    ...projecao
+  });
+});
+
+// ----- 2) Estratégias para déficit/superávit (regras abertas) -----
+// Biblioteca de regras transparente: cada sugestão carrega o código e
+// o texto da regra que disparou e os números que a acionaram. Sem
+// caixa-preta: a lista inteira vai na resposta e na tela.
+const REGRAS_ESTRATEGIA_GRUPO = [
+  { codigo: 'DEF-01', quando: 'Semáforo em déficit (resultado negativo ou a pagar aberto maior que a receber + vendas)', sugestao: 'Plano de caixa de 30 dias: listar tudo que vence, renegociar prazos com fornecedores e congelar gasto não essencial até o semáforo sair do vermelho.' },
+  { codigo: 'DEF-02', quando: 'Contas a pagar vencidas acima de zero', sugestao: 'Regularizar as contas vencidas primeiro (juros e protesto custam mais que o desconto de antecipar recebíveis) e negociar parcelamento do restante.' },
+  { codigo: 'DEF-03', quando: 'Posição aberta negativa (a pagar aberto maior que a receber aberto)', sugestao: 'Antecipar recebíveis ou alongar o prazo de compra: o buraco é de prazo, não necessariamente de margem — casar vencimento de compra com recebimento.' },
+  { codigo: 'DEF-04', quando: 'Margem do período abaixo de 5% com vendas no período', sugestao: 'Revisar preço e custo dos itens que mais vendem: margem abaixo de 5% não absorve um mês fraco. Conferir custo cadastrado e desconto dado no balcão.' },
+  { codigo: 'DEF-05', quando: 'Projeção de 3 meses negativa', sugestao: 'A tendência aponta prejuízo no trimestre: cortar custo fixo agora e/ou reforçar venda (campanha, loja online) antes que o caixa aperte — rever a projeção no mês que vem.' },
+  { codigo: 'ATE-01', quando: 'Semáforo em atenção', sugestao: 'Acompanhar semanalmente: conferir vencimentos dos próximos 15 dias e a margem das vendas recentes para não escorregar para déficit.' },
+  { codigo: 'SUP-01', quando: 'Semáforo em superávit e posição aberta positiva', sugestao: 'Superávit com caixa folgado: formar reserva de 1 a 3 meses de custo fixo antes de expandir; depois, avaliar reinvestir (estoque, equipamento, nova unidade).' },
+  { codigo: 'SUP-02', quando: 'Superávit com crescimento de vendas acima de 10% contra o período anterior', sugestao: 'Crescimento forte: garantir estoque e equipe para não perder venda, e travar preço de compra dos itens principais enquanto o volume sobe.' },
+  { codigo: 'SUP-03', quando: 'Projeção de 3 meses positiva e maior que a média mensal histórica × 3', sugestao: 'Tendência de alta: planejar o uso do excedente projetado (reserva, quitar dívida cara ou investir) em vez de deixar parado.' },
+  { codigo: 'GOV-01', quando: 'Prestação de contas do mês pendente', sugestao: 'Cobrar o envio da prestação de contas do mês: sem o resumo registrado, a diretoria decide no escuro.' },
+  { codigo: 'GOV-02', quando: 'Empresa sem dados no período (semáforo sem dados)', sugestao: 'Sem lançamentos não há diagnóstico: confirmar se a empresa está operando no ERP e lançar vendas/despesas — ou registrar a pausa.' }
+];
+function estrategiasEmpresaGrupo(resumo, projecao, prestacaoStatus) {
+  const regra = (codigo) => REGRAS_ESTRATEGIA_GRUPO.find(r => r.codigo === codigo);
+  const disparadas = [];
+  const disparar = (codigo, numeros) => {
+    const r = regra(codigo);
+    if (r) disparadas.push({ regra: r.codigo, quando: r.quando, sugestao: r.sugestao, numeros });
+  };
+  if (resumo.saude === 'deficit') disparar('DEF-01', { resultado_periodo: resumo.resultado_periodo, contas_pagar_abertas: resumo.contas_pagar_abertas, contas_receber_abertas: resumo.contas_receber_abertas });
+  if (resumo.contas_pagar_vencidas > 0) disparar('DEF-02', { contas_pagar_vencidas: resumo.contas_pagar_vencidas });
+  if (resumo.posicao_aberta < 0) disparar('DEF-03', { posicao_aberta: resumo.posicao_aberta });
+  if (resumo.vendas_periodo > 0 && resumo.margem_pct !== null && resumo.margem_pct < 5) disparar('DEF-04', { margem_pct: resumo.margem_pct, vendas_periodo: resumo.vendas_periodo });
+  if (projecao && projecao.disponivel && projecao.total_projetado < 0) disparar('DEF-05', { total_projetado_3_meses: projecao.total_projetado });
+  if (resumo.saude === 'atencao') disparar('ATE-01', { saude: resumo.saude_rotulo, margem_pct: resumo.margem_pct });
+  if (resumo.saude === 'superavit' && resumo.posicao_aberta > 0) disparar('SUP-01', { resultado_periodo: resumo.resultado_periodo, posicao_aberta: resumo.posicao_aberta });
+  const crescimento = resumo.valor_marca_detalhe ? resumo.valor_marca_detalhe.crescimento_pct : null;
+  if (resumo.saude === 'superavit' && crescimento !== null && crescimento > 10) disparar('SUP-02', { crescimento_pct: crescimento });
+  if (projecao && projecao.disponivel && projecao.total_projetado > 0
+    && projecao.media_mensal_resultado > 0
+    && projecao.total_projetado > projecao.media_mensal_resultado * PROJECAO_HORIZONTE_MESES) {
+    disparar('SUP-03', { total_projetado_3_meses: projecao.total_projetado, media_mensal_resultado: projecao.media_mensal_resultado });
+  }
+  if (prestacaoStatus === 'PENDENTE') disparar('GOV-01', { prestacao: 'PENDENTE' });
+  if (resumo.saude === 'sem_dados') disparar('GOV-02', { saude: resumo.saude_rotulo });
+  return disparadas;
+}
+function estrategiasEscopoGrupo(diretor, grupo) {
+  const periodo = periodoMesCorrenteGrupo();
+  const mes = hoje().slice(0, 7);
+  const empresas = empresasEscopoDiretor(diretor, grupo)
+    .sort((a, b) => String(nomePublicoEmpresa(a.id)).localeCompare(String(nomePublicoEmpresa(b.id)), 'pt-BR'));
+  return empresas.map(empresa => {
+    const resumo = resumoEmpresaGrupo(empresa, periodo, []);
+    const projecao = projecaoEmpresaGrupo(empresa);
+    const prestacao = GRUPO_SQL28_OK ? prestacaoDaEmpresaPeriodo(empresa.id, mes) : null;
+    const prestacaoStatus = GRUPO_SQL28_OK ? (prestacao ? prestacao.status : 'PENDENTE') : null;
+    return {
+      empresa_id: Number(empresa.id), nome: resumo.nome, regiao: resumo.regiao,
+      saude: resumo.saude, saude_rotulo: resumo.saude_rotulo,
+      resultado_periodo: resumo.resultado_periodo, margem_pct: resumo.margem_pct,
+      contas_pagar_vencidas: resumo.contas_pagar_vencidas,
+      posicao_aberta: resumo.posicao_aberta,
+      projecao_total_3_meses: projecao.disponivel ? projecao.total_projetado : null,
+      prestacao_status: prestacaoStatus,
+      estrategias: estrategiasEmpresaGrupo(resumo, projecao, prestacaoStatus)
+    };
+  });
+}
+
+app.get('/api/grupo/estrategias', async (req, res) => {
+  const ctx = exigirDiretorGrupo(req, res);
+  if (!ctx) return;
+  if (gruposIndisponiveis(res)) return;
+  await garantirTabelasGrupo28();
+  res.json({
+    sucesso: true,
+    aviso: 'Sugestões geradas por regras fixas e abertas (lista abaixo), a partir dos números reais de cada empresa. Não é consultoria automática: a decisão é da diretoria e do ADM de cada empresa.',
+    regras: REGRAS_ESTRATEGIA_GRUPO,
+    escopo: ctx.diretor.papel === 'DIRETOR_REGIONAL'
+      ? { tipo: 'regiao', regiao: ctx.diretor.regiao || null } : { tipo: 'grupo', regiao: null },
+    empresas: estrategiasEscopoGrupo(ctx.diretor, ctx.grupo)
+  });
+});
+
+// ----- 3) Análise matinal do grupo (resumo dos dados, registrado) -----
+// Resumo gerado por regras dos dados reais (sem IA externa): semáforos,
+// vencidos, prestação pendente, variação da marca, projeção e
+// destaques. Gerável sob demanda pela diretoria e registrado com
+// data/autor; o painel mostra a última. Envio agendado NÃO existe:
+// nenhum canal (e-mail/WhatsApp da diretoria) está configurado para a
+// diretoria — quando houver canal, o registro aqui é a fonte.
+function gerarAnaliseMatinalGrupo(diretor, grupo) {
+  const periodo = periodoMesCorrenteGrupo();
+  const mes = hoje().slice(0, 7);
+  const empresas = empresasEscopoDiretor(diretor, grupo);
+  const resumos = empresas.map(e => resumoEmpresaGrupo(e, periodo, []));
+  resumos.forEach(e => { e.valor_marca_historico = historicoValorMarcaEmpresa(e.empresa_id); });
+  const variacao = variacaoValorMarcaEscopo(resumos);
+  const projecao = projecaoEscopoGrupo(diretor, grupo);
+  const estrategias = estrategiasEscopoGrupo(diretor, grupo);
+  const prestacoesPendentes = GRUPO_SQL28_OK
+    ? empresas.filter(e => {
+        const p = prestacaoDaEmpresaPeriodo(e.id, mes);
+        return !p || p.status === 'PENDENTE';
+      }).map(e => nomePublicoEmpresa(e.id))
+    : null;
+  const porSaude = (s) => resumos.filter(e => e.saude === s);
+  const totalVencidas = arred2(resumos.reduce((s, e) => s + e.contas_pagar_vencidas, 0));
+  const totalResultado = arred2(resumos.reduce((s, e) => s + e.resultado_periodo, 0));
+  const totalMarca = arred2(resumos.reduce((s, e) => s + e.valor_marca, 0));
+  const destaques = [];
+  porSaude('deficit').forEach(e => destaques.push('🔴 ' + e.nome + ' em déficit (resultado do mês ' + e.resultado_periodo.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) + ').'));
+  resumos.filter(e => e.contas_pagar_vencidas > 0)
+    .sort((a, b) => b.contas_pagar_vencidas - a.contas_pagar_vencidas)
+    .slice(0, 3)
+    .forEach(e => destaques.push('⚠️ ' + e.nome + ' com ' + e.contas_pagar_vencidas.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) + ' em contas a pagar vencidas.'));
+  if (prestacoesPendentes && prestacoesPendentes.length) {
+    destaques.push('📋 Prestação de contas de ' + mes + ' pendente: ' + prestacoesPendentes.join(', ') + '.');
+  }
+  if (variacao.variacao_pct !== null) {
+    destaques.push((variacao.variacao_pct >= 0 ? '▲' : '▼') + ' Valor das marcas do escopo ' + (variacao.variacao_pct >= 0 ? 'subiu ' : 'caiu ') + Math.abs(variacao.variacao_pct).toLocaleString('pt-BR') + '% desde ' + String(variacao.variacao_desde || '').split('-').reverse().join('/') + '.');
+  }
+  if (projecao.grupo.disponivel) {
+    destaques.push('🔮 Projeção (estimativa) dos próximos 3 meses: ' + projecao.grupo.total_projetado.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) + ' somando ' + projecao.grupo.empresas_com_projecao + ' empresa(s) com histórico.');
+  } else if (resumos.length) {
+    destaques.push('🔮 Sem histórico suficiente para projetar o trimestre — a projeção aparece com lançamentos reais.');
+  }
+  const melhor = resumos.filter(e => e.saude !== 'sem_dados').sort((a, b) => b.resultado_periodo - a.resultado_periodo)[0];
+  if (melhor && melhor.resultado_periodo > 0) {
+    destaques.push('🟢 Melhor resultado do mês até aqui: ' + melhor.nome + ' (' + melhor.resultado_periodo.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) + ').');
+  }
+  if (!destaques.length) destaques.push('Nenhum alerta hoje: sem déficit, sem vencidos e sem pendências no escopo.');
+  const sugestoes = [];
+  estrategias.forEach(e => e.estrategias.slice(0, 2).forEach(s => {
+    sugestoes.push({ empresa: e.nome, regra: s.regra, sugestao: s.sugestao });
+  }));
+  return {
+    data: hoje(),
+    gerada_em: agora(),
+    gerada_por: atorDiretoria(diretor),
+    escopo: diretor.papel === 'DIRETOR_REGIONAL'
+      ? { tipo: 'regiao', regiao: diretor.regiao || null } : { tipo: 'grupo', regiao: null },
+    grupo_nome: grupo.nome,
+    resumo: {
+      empresas: resumos.length,
+      superavit: porSaude('superavit').length,
+      atencao: porSaude('atencao').length,
+      deficit: porSaude('deficit').length,
+      sem_dados: porSaude('sem_dados').length,
+      resultado_mes: totalResultado,
+      contas_pagar_vencidas: totalVencidas,
+      valor_marcas: totalMarca,
+      valor_marcas_variacao_pct: variacao.variacao_pct,
+      prestacoes_pendentes: prestacoesPendentes,
+      projecao_3_meses: projecao.grupo.total_projetado,
+      projecao_disponivel: projecao.grupo.disponivel
+    },
+    destaques,
+    sugestoes: sugestoes.slice(0, 8),
+    metodo: 'Resumo gerado por regras fixas dos lançamentos reais (semáforo, vencidos, prestação, histórico da marca e projeção). Sem IA externa e sem envio agendado: nenhum canal da diretoria está configurado.'
+  };
+}
+
+app.get('/api/grupo/analise-matinal', async (req, res) => {
+  const ctx = exigirDiretorGrupo(req, res);
+  if (!ctx) return;
+  if (gruposIndisponiveis(res)) return;
+  await garantirTabelasGrupo28();
+  const camadas = lerCamadasGrupo(ctx.grupo);
+  // Regional só relê análise do escopo dele (a do grupo todo mostraria
+  // números de outras regiões).
+  const visiveis = camadas.analises.filter(a => ctx.diretor.papel !== 'DIRETOR_REGIONAL'
+    || (a.escopo && a.escopo.tipo === 'regiao' && mesmaRegiao(a.escopo.regiao, ctx.diretor.regiao)));
+  res.json({
+    sucesso: true,
+    ultima: visiveis.length ? visiveis[visiveis.length - 1] : null,
+    historico: visiveis.slice(-14).reverse().map(a => ({
+      data: a.data, gerada_em: a.gerada_em, gerada_por: a.gerada_por, escopo: a.escopo
+    })),
+    envio_agendado: false,
+    aviso_envio: 'Análise gerada sob demanda e registrada aqui. Envio agendado não está ativo: nenhum canal (e-mail/WhatsApp) da diretoria está configurado.'
+  });
+});
+
+app.post('/api/grupo/analise-matinal/gerar', async (req, res) => {
+  const ctx = exigirDiretorGrupo(req, res);
+  if (!ctx) return;
+  if (gruposIndisponiveis(res)) return;
+  await garantirTabelasGrupo28();
+  const analise = gerarAnaliseMatinalGrupo(ctx.diretor, ctx.grupo);
+  const camadas = lerCamadasGrupo(ctx.grupo);
+  camadas.analises.push(analise);
+  auditarCamadaGrupo(camadas, atorDiretoria(ctx.diretor), 'analise_matinal_gerada',
+    'Análise de ' + analise.data + ' (' + (analise.escopo.tipo === 'regiao' ? 'região ' + analise.escopo.regiao : 'grupo todo') + ')');
+  salvarCamadasGrupo(ctx.grupo, camadas);
+  res.status(201).json({ sucesso: true, analise, mensagem: 'Análise matinal gerada dos dados reais e registrada.' });
+});
+
+
 // ===== SEGURANCA / PANICO =====
 // Filial aciona, matriz atende. Filial so ve os alertas da propria unidade.
 function nomeUnidade(id, empresaId) { const u = (empresaId === undefined ? (DB.unidades || []) : daEmpresa(empresaId, DB.unidades || [])).find(x => String(x.id) === String(id)); return u ? u.nome : ''; }
