@@ -977,6 +977,10 @@ async function loadDB() {
     GRUPOS_MIGRACAO_OK = true; SESSOES_GRUPO_OK = true;
     GRUPO_SQL28_OK = process.env.GRUPO_SQL28_DESLIGADO !== '1';
     if (!DB.unidades || !DB.unidades.length) seed();
+    // Modo arquivo: toda tabela conhecida existe como lista (o seed não
+    // criava pedidos_financeiro etc. e a venda era impossível local).
+    // No Supabase, tabela ausente continua ausente (erro honesto).
+    for (const t of TABELAS) if (!Array.isArray(DB[t])) DB[t] = DB[t] || [];
     normalizarControleSistema();
     STATUS_BANCO = { tipo: 'local', conectado: true, tabelas_carregadas: Object.keys(DB).length, total_tabelas: Object.keys(DB).length, tabelas_com_erro: [] };
   }
@@ -2057,10 +2061,20 @@ function unidadeEstoqueEfetiva(req) {
   // Unidade que o usuário logado pode movimentar: matriz/ADM escolhe no
   // corpo da requisição; filial movimenta a própria unidade ou uma das
   // filiais liberadas para ela — qualquer outra volta para a própria.
-  if (podeVerTodasFiliais(req.usuario)) return req.body?.unidade_id ? Number(req.body.unidade_id) : 1;
+  // Sem escolha, o padrão é a unidade do usuário ou a MATRIZ DA EMPRESA
+  // dele — nunca a unidade 1 fixa (defeito: lote de empresa nova nascia
+  // na unidade da Assados). A unidade 1 só é padrão da empresa 1.
+  const empresaId = empresaIdDe(req);
+  const padrao = Number(req.usuario?.unidade_id) || unidadeMatrizEmpresa(empresaId) || (empresaId === EMPRESA_PADRAO ? 1 : null);
+  if (podeVerTodasFiliais(req.usuario)) {
+    const pedido = Number(req.body?.unidade_id);
+    // Só aceita unidade da própria empresa; outra empresa nunca é alvo.
+    if (Number.isFinite(pedido) && pedido > 0 && daEmpresa(empresaId, DB.unidades || []).some(u => Number(u.id) === pedido)) return pedido;
+    return padrao;
+  }
   const pedido = Number(req.body?.unidade_id);
   if (Number.isFinite(pedido) && pedido > 0 && podeOperarUnidade(req.usuario, pedido)) return pedido;
-  return Number(req.usuario?.unidade_id || 1);
+  return padrao;
 }
 function problemaSenha(v) {
   const s = String(v || '');
@@ -4687,34 +4701,172 @@ async function adminPorSenha(req){
   return null;
 }
 
+// ===== BAIXA AUTOMÁTICA NA VENDA — GRADE (vestuário) E LOTES FEFO (farmácia) =====
+// Regras (item 1 do roteiro, 2026-12-12):
+// - Vestuário: produto COM grade só vende com a variação escolhida
+//   (variacao_id ou tamanho+cor no item); sem variação, recusa clara.
+//   A baixa tira da variação E do estoque geral, na mesma quantidade.
+// - Farmácia: produto COM lotes só vende de lote dentro da validade,
+//   na unidade da venda, consumindo FEFO (primeiro que vence). Lote
+//   vencido nunca é vendido; se o saldo válido não cobre, recusa clara
+//   citando o vencido. Produto sem lote cadastrado vende como hoje.
+// - Sem o segmento publicado (ex.: Casa de Assados), nada muda: grade e
+//   lotes nem são consultados.
+// - O item vendido guarda variacao_id/variacao_rotulo e lotes_baixados,
+//   para o estorno/devolução devolver exatamente o que saiu.
+// - Grade/lotes são lidos com a empresa da unidade da venda: variação
+//   ou lote de outra empresa nunca é baixado.
+function rotuloVariacao(v) { return String(v.tamanho || '') + (v.cor ? ' / ' + v.cor : ''); }
+function variacaoDoItem(it, grade) {
+  const id = it.variacao_id ?? it.variacaoId ?? it.grade_id;
+  if (id !== null && id !== undefined && id !== '') return grade.find(v => String(v.id) === String(id)) || null;
+  const tam = String(it.tamanho || '').trim().toLowerCase();
+  const cor = String(it.cor || '').trim().toLowerCase();
+  if (tam) return grade.find(v => String(v.tamanho || '').trim().toLowerCase() === tam && String(v.cor || '').trim().toLowerCase() === cor) || null;
+  return null;
+}
+// Planeja a baixa de grade/lotes sem mexer em nada (validação pura,
+// usada na criação da venda e de novo na autenticação do caixa).
+function planejarBaixaSegmento(itens, unidadeId) {
+  const u = Number(unidadeId || 1);
+  const empresaId = empresaDaUnidade(u);
+  const plano = { ok: true, erros: [], grade: new Map(), lotes: new Map() };
+  const gradeOn = recursoHabilitado('grade', empresaId);
+  const lotesOn = recursoHabilitado('lotes', empresaId);
+  if (!gradeOn && !lotesOn) return plano;
+  const porProduto = new Map();
+  for (const it of (itens || [])) {
+    const n = normItem(it);
+    if (!n.produto_id || n.qty <= 0) continue;
+    if (!porProduto.has(n.produto_id)) porProduto.set(n.produto_id, []);
+    porProduto.get(n.produto_id).push({ it, n });
+  }
+  for (const [produtoId, lista] of porProduto) {
+    const produto = daEmpresa(empresaId, DB.produtos || []).find(p => String(p.id) === String(produtoId));
+    const nome = (produto && produto.nome) || lista[0].n.nome || ('#' + produtoId);
+    const qtdTotal = lista.reduce((s, x) => s + x.n.qty, 0);
+    if (gradeOn) {
+      const grade = lerGrade(produtoId, empresaId);
+      if (grade.length) {
+        const baixas = new Map();
+        const itensPlano = [];
+        for (const { it, n } of lista) {
+          const v = variacaoDoItem(it, grade);
+          if (!v) { plano.erros.push('Escolha a variação (tamanho/cor) do produto ' + nome + ' — ele tem grade e a venda precisa dizer qual variação sai.'); continue; }
+          baixas.set(v.id, (baixas.get(v.id) || 0) + n.qty);
+          itensPlano.push({ it, variacao: v });
+        }
+        for (const [vid, q] of baixas) {
+          const v = grade.find(x => x.id === vid);
+          if (Number(v.estoque || 0) < q) plano.erros.push('Sem estoque na variação ' + rotuloVariacao(v) + ' de ' + nome + ': pede ' + q + ', tem ' + Number(v.estoque || 0) + '.');
+        }
+        plano.grade.set(produtoId, { grade, baixas, itens: itensPlano });
+      }
+    }
+    if (lotesOn) {
+      const todos = lerLotes(produtoId, empresaId);
+      if (todos.length) {
+        const hojeStr = hoje();
+        const daUnidade = todos.filter(l => Number(l.unidade_id) === u);
+        const validos = ordenarLotesFEFO(daUnidade.filter(l => Number(l.quantidade || 0) > 0 && !(l.validade && l.validade < hojeStr)));
+        const dispValido = validos.reduce((s, l) => s + Number(l.quantidade || 0), 0);
+        const vencidoQtd = daUnidade.filter(l => l.validade && l.validade < hojeStr).reduce((s, l) => s + Number(l.quantidade || 0), 0);
+        if (dispValido < qtdTotal) {
+          plano.erros.push('Sem lote válido suficiente de ' + nome + ' nesta unidade: pede ' + qtdTotal + ', tem ' + dispValido + ' em lotes dentro da validade' + (vencidoQtd > 0 ? ' (' + vencidoQtd + ' un. em lote vencido não pode ser vendido)' : '') + '.');
+        } else {
+          const saldo = new Map(validos.map(l => [l.id, Number(l.quantidade || 0)]));
+          const consumo = new Map();
+          const porItem = new Map();
+          for (const { it, n } of lista) {
+            let falta = n.qty;
+            const usados = [];
+            for (const lote of validos) {
+              if (falta <= 0) break;
+              const s = saldo.get(lote.id) || 0;
+              if (s <= 0) continue;
+              const usar = Math.min(s, falta);
+              saldo.set(lote.id, s - usar);
+              falta -= usar;
+              consumo.set(lote.id, (consumo.get(lote.id) || 0) + usar);
+              usados.push({ lote_id: lote.id, numero: lote.numero, validade: lote.validade, quantidade: usar, unidade_id: u });
+            }
+            porItem.set(it, usados);
+          }
+          plano.lotes.set(produtoId, { todos, consumo, porItem });
+        }
+      }
+    }
+  }
+  plano.ok = plano.erros.length === 0;
+  return plano;
+}
+// Aplica o plano já validado: baixa variação/lotes, carimba o item com
+// o que saiu (para o estorno devolver igual) e persiste a config.
+function aplicarBaixaSegmento(plano, unidadeId) {
+  const u = Number(unidadeId || 1);
+  const empresaId = empresaDaUnidade(u);
+  for (const [produtoId, g] of plano.grade) {
+    for (const [vid, q] of g.baixas) {
+      const v = g.grade.find(x => x.id === vid);
+      if (v) v.estoque = Number(v.estoque || 0) - q;
+    }
+    for (const { it, variacao } of g.itens) { it.variacao_id = variacao.id; it.variacao_rotulo = rotuloVariacao(variacao); }
+    salvarJSONConfig(chaveGrade(produtoId), g.grade, empresaId);
+  }
+  for (const [produtoId, l] of plano.lotes) {
+    for (const lote of l.todos) {
+      const q = l.consumo.get(lote.id);
+      if (q && Number(lote.unidade_id) === u) lote.quantidade = Number(lote.quantidade || 0) - q;
+    }
+    for (const [it, usados] of l.porItem) it.lotes_baixados = usados;
+    salvarJSONConfig(chaveLotes(produtoId), l.todos, empresaId);
+  }
+}
+
 // Baixa de estoque de uma lista de itens, SOMENTE na unidade da venda.
 // Regra aprovada em 2026-12-08: a filial só vende o que tem no próprio
 // estoque — nunca cai para a matriz. Não baixa nada se algum item não
-// tiver estoque suficiente na unidade. O estoque usa a coluna qty e
-// registrarMovimento recebe a linha do estoque (não o produto).
+// tiver estoque suficiente na unidade (geral, variação ou lote válido:
+// a validação é toda antes, a baixa é atômica). O estoque usa a
+// coluna qty e registrarMovimento recebe a linha do estoque.
 function baixarEstoqueItens(itens, unidadeId, motivo){
   const u = Number(unidadeId||1);
+  const empresaId = empresaDaUnidade(u);
+  const plano = planejarBaixaSegmento(itens, u);
+  const porProduto = new Map();
+  for (const it of (itens||[])){
+    const n = normItem(it);
+    if (!n.produto_id || n.qty <= 0) continue;
+    const atual = porProduto.get(n.produto_id) || { qty: 0, nome: n.nome || '' };
+    atual.qty += n.qty;
+    if (!atual.nome && n.nome) atual.nome = n.nome;
+    porProduto.set(n.produto_id, atual);
+  }
   const faltas = [];
-  for (const it of (itens||[])){
-    const n = normItem(it);
-    if (!n.produto_id || n.qty <= 0) continue;
-    const est = daEmpresa(empresaDaUnidade(u), DB.estoque || []).find(e => e && String(e.produto_id)===String(n.produto_id) && Number(e.unidade_id)===u);
-    if (!est || (est.qty||0) < n.qty) faltas.push({ produto_id: n.produto_id, nome: n.nome || (daEmpresa(empresaDaUnidade(u), DB.produtos || []).find(p => String(p.id)===String(n.produto_id))||{}).nome || '', pedido: n.qty, disponivel: est ? (est.qty||0) : 0 });
+  for (const [produtoId, agg] of porProduto){
+    const est = daEmpresa(empresaId, DB.estoque || []).find(e => e && String(e.produto_id)===String(produtoId) && Number(e.unidade_id)===u);
+    if (!est || (est.qty||0) < agg.qty) faltas.push({ produto_id: produtoId, nome: agg.nome || (daEmpresa(empresaId, DB.produtos || []).find(p => String(p.id)===String(produtoId))||{}).nome || '', pedido: agg.qty, disponivel: est ? (est.qty||0) : 0 });
   }
-  if (faltas.length) return { ok: false, faltas };
-  for (const it of (itens||[])){
-    const n = normItem(it);
-    if (!n.produto_id || n.qty <= 0) continue;
-    const est = daEmpresa(empresaDaUnidade(u), DB.estoque || []).find(e => e && String(e.produto_id)===String(n.produto_id) && Number(e.unidade_id)===u);
-    if (est){ const antes = Number(est.qty||0); est.qty = Math.max(0, antes - n.qty); registrarMovimento('SAIDA', est, antes - est.qty, motivo||'venda'); }
+  if (faltas.length || !plano.ok) return { ok: false, faltas, erros: plano.erros };
+  for (const [produtoId, agg] of porProduto){
+    const est = daEmpresa(empresaId, DB.estoque || []).find(e => e && String(e.produto_id)===String(produtoId) && Number(e.unidade_id)===u);
+    if (est){ const antes = Number(est.qty||0); est.qty = Math.max(0, antes - agg.qty); registrarMovimento('SAIDA', est, antes - est.qty, motivo||'venda'); }
   }
+  aplicarBaixaSegmento(plano, u);
   return { ok: true };
 }
 // Mensagem de erro da baixa de estoque: cita a unidade e, quando o
 // produto não existe nela, diz que não há estoque nesta unidade.
+// Erros de grade/lote (variação não escolhida, lote vencido etc.)
+// entram na mesma mensagem, em português.
 function erroFaltaEstoque(baixa, unidadeId){
-  const un = nomeUnidade(unidadeId, empresaDaUnidade(unidadeId)) || ('unidade ' + unidadeId);
-  return 'Sem estoque suficiente na ' + un + ': ' + baixa.faltas.map(f => 'produto ' + (f.nome || f.produto_id) + ' (pede ' + f.pedido + ', tem ' + f.disponivel + (f.disponivel === 0 ? ' — sem estoque nesta unidade' : '') + ')').join('; ');
+  const partes = [];
+  if (baixa.faltas && baixa.faltas.length) {
+    const un = nomeUnidade(unidadeId, empresaDaUnidade(unidadeId)) || ('unidade ' + unidadeId);
+    partes.push('Sem estoque suficiente na ' + un + ': ' + baixa.faltas.map(f => 'produto ' + (f.nome || f.produto_id) + ' (pede ' + f.pedido + ', tem ' + f.disponivel + (f.disponivel === 0 ? ' — sem estoque nesta unidade' : '') + ')').join('; '));
+  }
+  if (baixa.erros && baixa.erros.length) partes.push(baixa.erros.join(' '));
+  return partes.join(' ') || 'Sem estoque suficiente para concluir a venda.';
 }
 // Devolução: volta o estoque para a unidade de origem da venda. O
 // fallback para a matriz (unidade 1) fica SÓ aqui e só vale para vendas
@@ -4725,13 +4877,46 @@ function erroFaltaEstoque(baixa, unidadeId){
 // dispara para ela.
 function devolverEstoqueItens(itens, unidadeId, motivo){
   const u = Number(unidadeId||1);
+  const empresaId = empresaDaUnidade(u);
+  // Grade/lotes voltam pelo carimbo do item vendido (variacao_id /
+  // lotes_baixados), mesmo se o segmento tiver mudado depois da venda.
+  // Sem carimbo (venda antiga), volta só o estoque geral, como hoje.
+  const gradesSujas = new Map();
+  const lotesSujos = new Map();
   for (const it of (itens||[])){
     const n = normItem(it);
     if (!n.produto_id || n.qty <= 0) continue;
-    const est = daEmpresa(empresaDaUnidade(u), DB.estoque || []).find(e => e && String(e.produto_id)===String(n.produto_id) && Number(e.unidade_id)===u)
-      || daEmpresa(empresaDaUnidade(u), DB.estoque || []).find(e => e && String(e.produto_id)===String(n.produto_id) && Number(e.unidade_id)===1);
+    const est = daEmpresa(empresaId, DB.estoque || []).find(e => e && String(e.produto_id)===String(n.produto_id) && Number(e.unidade_id)===u)
+      || daEmpresa(empresaId, DB.estoque || []).find(e => e && String(e.produto_id)===String(n.produto_id) && Number(e.unidade_id)===1);
     if (est){ const antes = Number(est.qty||0); est.qty = antes + n.qty; registrarMovimento('ENTRADA', est, n.qty, motivo||'estorno'); }
+    if (it.variacao_id !== null && it.variacao_id !== undefined && it.variacao_id !== '') {
+      if (!gradesSujas.has(n.produto_id)) gradesSujas.set(n.produto_id, lerGrade(n.produto_id, empresaId));
+      const grade = gradesSujas.get(n.produto_id);
+      const v = grade.find(x => String(x.id) === String(it.variacao_id));
+      if (v) v.estoque = Number(v.estoque || 0) + n.qty;
+    }
+    if (Array.isArray(it.lotes_baixados) && it.lotes_baixados.length) {
+      if (!lotesSujos.has(n.produto_id)) lotesSujos.set(n.produto_id, lerLotes(n.produto_id, empresaId));
+      const lotes = lotesSujos.get(n.produto_id);
+      for (const b of it.lotes_baixados) {
+        const qtd = Number(b.quantidade || 0);
+        if (!(qtd > 0)) continue;
+        const unidadeLote = Number(b.unidade_id || u);
+        let lote = lotes.find(l => String(l.id) === String(b.lote_id) && Number(l.unidade_id) === unidadeLote && String(l.numero || '') === String(b.numero || ''));
+        if (!lote) {
+          // Lote excluído depois da venda: recria com número/validade
+          // originais para a devolução não sumir (id novo se o antigo
+          // já tiver sido reusado por outro lote).
+          const idLivre = !lotes.some(l => String(l.id) === String(b.lote_id));
+          lote = { id: idLivre ? b.lote_id : (lotes.reduce((m, l) => Math.max(m, Number(l.id) || 0), 0) + 1), numero: b.numero || '', validade: b.validade || null, quantidade: 0, unidade_id: unidadeLote, criado_em: agora(), criado_por: 'estorno' };
+          lotes.push(lote);
+        }
+        lote.quantidade = Number(lote.quantidade || 0) + qtd;
+      }
+    }
   }
+  for (const [produtoId, grade] of gradesSujas) salvarJSONConfig(chaveGrade(produtoId), grade, empresaId);
+  for (const [produtoId, lotes] of lotesSujos) salvarJSONConfig(chaveLotes(produtoId), lotes, empresaId);
 }
 
 // Regra de comprovante: todo pagamento precisa de nota fiscal,
@@ -5175,6 +5360,10 @@ app.post('/api/venda/criar', verificarEstado, (req, res) => {
   }
   const caixa = caixaAbertoDaUnidade(unidadeId);
   if (!caixa) return res.status(409).json({ sucesso: false, erro: 'Nenhum caixa aberto na unidade — abra o caixa antes de fechar a venda.' });
+  // Grade/lotes validados já na criação (recusa clara antes de o pedido
+  // nascer); a baixa de verdade, atômica, é na autenticação do caixa.
+  const planoSegmento = planejarBaixaSegmento(itens, unidadeId);
+  if (!planoSegmento.ok) return res.status(400).json({ sucesso: false, erro: planoSegmento.erros.join(' ') });
   const r = criarPedidoFinanceiro({ tipo: 'VENDA', origem: comanda_id ? 'comanda' : 'balcao', unidade_id: unidadeId, cliente_nome: cliente_nome || 'Balcão', itens, total, forma_pagamento: forma_pagamento || 'DINHEIRO', comanda_id: comanda_id || null, caixa_id: caixa.id, criado_por: req.usuario && req.usuario.id, criado_por_nome: req.usuario && (req.usuario.nome || req.usuario.matricula) });
   if (!r.ok) return res.status(400).json({ sucesso: false, erro: r.erro });
   // A comanda passa a carregar os itens e o total da venda do PDV — antes
@@ -5341,6 +5530,26 @@ function sincronizarEstoqueLote(produto, unidadeId, delta) {
   est.qty = Math.max(0, Number(est.qty || 0) + Number(delta));
   est.ultimo_ajuste = agora();
 }
+// Estoque geral coerente com a grade: a soma das linhas de estoque do
+// produto (todas as unidades da empresa) acompanha o total da grade.
+// A linha da unidade de quem salvou absorve a diferença; linhas de
+// outras unidades não são tocadas. Sem isso, produto com grade nascia
+// com estoque geral 0 e a venda era recusada por falta de estoque.
+function sincronizarEstoqueGrade(produto, unidadeId, totalGrade) {
+  const empresaId = empresaIdDe(produto);
+  DB.estoque = DB.estoque || [];
+  const linhas = daEmpresa(empresaId, DB.estoque || []).filter(e => String(e.produto_id) === String(produto.id));
+  const outras = linhas.filter(e => Number(e.unidade_id) !== Number(unidadeId)).reduce((s, e) => s + Number(e.qty || 0), 0);
+  const alvo = Math.max(0, Number(totalGrade || 0) - outras);
+  let est = linhas.find(e => Number(e.unidade_id) === Number(unidadeId));
+  if (!est) {
+    if (alvo <= 0) return;
+    est = { id: nextId('estoque'), produto_id: produto.id, produto_nome: produto.nome, sku: produto.sku, qty: 0, valor_unitario: produto.custo || 0, unidade_id: Number(unidadeId), lote: '', data_validade: null };
+    DB.estoque.push(carimbarEmpresa(produto, est));
+  }
+  est.qty = alvo;
+  est.ultimo_ajuste = agora();
+}
 function chaveGrade(produtoId) { return 'grade_produto_' + produtoId; }
 function chaveLotes(produtoId) { return 'lotes_produto_' + produtoId; }
 function lerGrade(produtoId, empresaId) {
@@ -5373,13 +5582,17 @@ app.post('/api/produtos/:id/grade', (req, res) => {
   if (!exigirRecurso('grade', res, req)) return;
   const produto = daEmpresa(req, DB.produtos || []).find(p => String(p.id) === String(req.params.id));
   if (!produto) return res.status(404).json({ sucesso: false, erro: 'Produto não encontrado.' });
-  if (!podeOperarUnidade(req.usuario, produto.unidade_id || 1)) return res.status(403).json({ sucesso: false, erro: 'Produto de outra unidade.' });
+  if (!podeOperarUnidade(req.usuario, produto.unidade_id || unidadeMatrizEmpresa(empresaIdDe(req)) || 1)) return res.status(403).json({ sucesso: false, erro: 'Produto de outra unidade.' });
   const entrada = (req.body && Array.isArray(req.body.grade)) ? req.body.grade : null;
   if (!entrada) return res.status(400).json({ sucesso: false, erro: 'Envie a grade (lista de variações).' });
   if (entrada.length > 100) return res.status(400).json({ sucesso: false, erro: 'A grade aceita no máximo 100 variações.' });
+  // Id da variação é preservado (mesmo tamanho+cor) para venda antiga
+  // estornada devolver na variação certa mesmo após editar a grade.
+  const gradeAnterior = lerGrade(produto.id, empresaIdDe(req));
+  const idAnterior = new Map(gradeAnterior.map(v => [(String(v.tamanho || '') + '|' + String(v.cor || '')).toLowerCase(), v.id]));
   const vistas = new Set();
   const grade = [];
-  let proximoId = 1;
+  let proximoId = gradeAnterior.reduce((m, v) => Math.max(m, Number(v.id) || 0), 0) + 1;
   for (const v of entrada) {
     const tamanho = String((v && v.tamanho) || '').trim().slice(0, 20);
     const cor = String((v && v.cor) || '').trim().slice(0, 30);
@@ -5391,16 +5604,19 @@ app.post('/api/produtos/:id/grade', (req, res) => {
     if (!Number.isFinite(estoque) || estoque < 0) return res.status(400).json({ sucesso: false, erro: 'Estoque inválido na variação ' + tamanho + (cor ? ' / ' + cor : '') + '.' });
     const preco = (v.preco_venda === undefined || v.preco_venda === null || v.preco_venda === '') ? null : Number(v.preco_venda);
     if (preco !== null && (!Number.isFinite(preco) || preco < 0)) return res.status(400).json({ sucesso: false, erro: 'Preço inválido na variação ' + tamanho + (cor ? ' / ' + cor : '') + '.' });
-    grade.push({ id: proximoId++, tamanho, cor, estoque, preco_venda: preco });
+    grade.push({ id: idAnterior.has(chave) ? idAnterior.get(chave) : proximoId++, tamanho, cor, estoque, preco_venda: preco });
   }
   salvarJSONConfig(chaveGrade(produto.id), grade, empresaIdDe(req));
-  res.json({ sucesso: true, grade, total_estoque: grade.reduce((s, v) => s + Number(v.estoque || 0), 0) });
+  const totalGrade = grade.reduce((s, v) => s + Number(v.estoque || 0), 0);
+  sincronizarEstoqueGrade(produto, unidadeEstoqueEfetiva(req), totalGrade);
+  saveDB();
+  res.json({ sucesso: true, grade, total_estoque: totalGrade });
 });
 app.post('/api/produtos/:id/grade/ajuste', (req, res) => {
   if (!exigirRecurso('grade', res, req)) return;
   const produto = daEmpresa(req, DB.produtos || []).find(p => String(p.id) === String(req.params.id));
   if (!produto) return res.status(404).json({ sucesso: false, erro: 'Produto não encontrado.' });
-  if (!podeOperarUnidade(req.usuario, produto.unidade_id || 1)) return res.status(403).json({ sucesso: false, erro: 'Produto de outra unidade.' });
+  if (!podeOperarUnidade(req.usuario, produto.unidade_id || unidadeMatrizEmpresa(empresaIdDe(req)) || 1)) return res.status(403).json({ sucesso: false, erro: 'Produto de outra unidade.' });
   const grade = lerGrade(produto.id, empresaIdDe(req));
   const variacao = grade.find(v => String(v.id) === String(req.body && req.body.variacao_id));
   if (!variacao) return res.status(404).json({ sucesso: false, erro: 'Variação não encontrada.' });
@@ -5409,7 +5625,10 @@ app.post('/api/produtos/:id/grade/ajuste', (req, res) => {
   if (Number(variacao.estoque || 0) + delta < 0) return res.status(400).json({ sucesso: false, erro: 'Ajuste maior que o estoque da variação.' });
   variacao.estoque = Number(variacao.estoque || 0) + delta;
   salvarJSONConfig(chaveGrade(produto.id), grade, empresaIdDe(req));
-  res.json({ sucesso: true, variacao, total_estoque: grade.reduce((s, v) => s + Number(v.estoque || 0), 0) });
+  const totalGrade = grade.reduce((s, v) => s + Number(v.estoque || 0), 0);
+  sincronizarEstoqueGrade(produto, unidadeEstoqueEfetiva(req), totalGrade);
+  saveDB();
+  res.json({ sucesso: true, variacao, total_estoque: totalGrade });
 });
 
 // --- Lotes e validade (farmácia) ---
@@ -7498,7 +7717,7 @@ function faturarPedidoSite(pedido, caixa, meio, responsavel){
   const total = Number(pedido.total || 0);
   if (!(total > 0)) return { sucesso: false, erro: 'O pedido está sem valor — não é possível confirmar o pagamento.' };
   DB.vendas = DB.vendas || [];
-  const venda = { id: nextId('vendas'), unidade_id: unidadeId, data: agora(), cliente_id: pedido.cliente_id, cliente_nome: pedido.cliente_nome, forma_pagamento: pedido.forma_pagamento || 'A_COMBINAR', origem: 'site', total, itens: (pedido.itens || []).map(i => ({ product_id: i.produto_id, nome: i.nome, qty: i.quantidade, preco: i.preco_unitario, total: i.total })), status: 'CONCLUIDA', operador_matricula: responsavel || 'SITE', pedido_site_id: pedido.id, tipo_entrega: pedido.tipo_entrega, origem_pedido: pedido.origem || 'site' };
+  const venda = { id: nextId('vendas'), unidade_id: unidadeId, data: agora(), cliente_id: pedido.cliente_id, cliente_nome: pedido.cliente_nome, forma_pagamento: pedido.forma_pagamento || 'A_COMBINAR', origem: 'site', total, itens: (pedido.itens || []).map(i => ({ product_id: i.produto_id, nome: i.nome, qty: i.quantidade, preco: i.preco_unitario, total: i.total, variacao_id: i.variacao_id, variacao_rotulo: i.variacao_rotulo, lotes_baixados: i.lotes_baixados })), status: 'CONCLUIDA', operador_matricula: responsavel || 'SITE', pedido_site_id: pedido.id, tipo_entrega: pedido.tipo_entrega, origem_pedido: pedido.origem || 'site' };
   // O dinheiro da venda do site passa pelo caixa como qualquer venda:
   // só dinheiro soma no saldo do caixa; Pix/cartão/transferência vai
   // para a conta bancária (aparece no movimento, sem somar no caixa).
@@ -8439,6 +8658,22 @@ app.post('/api/devolucoes/registrar', (req, res) => {
     const vi = (venda.itens || []).find(x => String(x.product_id || x.produto_id) === String(i.produto_id));
     const preco = vi ? Number(vi.preco || (Number(vi.total||0) / Math.max(1, Number(vi.qty||vi.quantidade||1)))) : 0;
     valor = arred2(valor + preco * Number(i.qty_devolvido||0));
+    // A devolução volta para a variação/lotes de onde saiu: o item da
+    // devolução herda o carimbo do item vendido (lotes recortados na
+    // quantidade devolvida, do lote que vence antes para o último).
+    // qty espelha qty_devolvido para a devolução de estoque enxergar a
+    // quantidade (antes só qty_devolvido vinha e nada voltava).
+    if (i.qty === undefined && i.quantidade === undefined) i.qty = Number(i.qty_devolvido || 0);
+    if (vi && vi.variacao_id !== undefined && i.variacao_id === undefined) { i.variacao_id = vi.variacao_id; i.variacao_rotulo = vi.variacao_rotulo; }
+    if (vi && Array.isArray(vi.lotes_baixados) && !Array.isArray(i.lotes_baixados)) {
+      let falta = Number(i.qty_devolvido || i.qty || 0);
+      i.lotes_baixados = [];
+      for (const b of vi.lotes_baixados) {
+        if (falta <= 0) break;
+        const usar = Math.min(Number(b.quantidade || 0), falta);
+        if (usar > 0) { i.lotes_baixados.push({ ...b, quantidade: usar }); falta -= usar; }
+      }
+    }
   });
   const dev = { ...req.body, protocolo, id: nextId('devolucoes'), valor, status: 'AGUARDANDO_CAIXA', criado_em: agora() };
   DB.devolucoes.push(carimbarEmpresa(req, dev));

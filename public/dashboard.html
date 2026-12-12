@@ -2955,6 +2955,7 @@ async function renderCaixa(){
           </div>
           <div class="form-group"><label>Forma Pagamento</label><select id="vPagto">${formasPagamento.map(forma=>`<option value="${forma}" ${forma===configPdv.forma_padrao?'selected':''}>${rotulosPagamento[forma]}</option>`).join('')}</select></div>
           <div class="form-group"><label>Produto</label><select id="vProduto"></select></div>
+          <div class="form-group" id="vVariacaoBox" style="display:none"><label>Variação (tamanho/cor) *</label><select id="vVariacao"></select></div>
           <div class="form-group"><label>Quantidade</label><input id="vQty" type="number" value="1" min="0.1" step="0.1"></div>
           <div class="form-group"><label>Valor Unitário</label><input id="vPreco" type="number" step="0.01"></div>
           <div class="form-group"><label>Peso (kg) — balança</label><input id="vPeso" type="number" step="0.001" placeholder="0.000" ${configPdv.habilitar_balanca?'':'disabled'}></div>
@@ -3010,7 +3011,8 @@ async function renderCaixa(){
     const o = document.createElement('option'); o.value=JSON.stringify({id:p.id,nome:p.nome,preco:p.preco_venda,sku:p.sku,preco_kg:p.preco_por_kg});
     o.textContent = p.nome+' - R$ '+parseFloat(p.preco_venda).toFixed(2); sel.appendChild(o);
   });
-  if(sel) sel.onchange = ()=>{ try{document.getElementById('vPreco').value=JSON.parse(sel.value).preco}catch(e){} };
+  if(sel) sel.onchange = ()=>{ try{document.getElementById('vPreco').value=JSON.parse(sel.value).preco}catch(e){} carregarVariacoesVenda(); };
+  carregarVariacoesVenda();
   const movs = await apiGET('/api/caixa/movimentos');
   const um = document.getElementById('ultimosMov');
   if(um && movs.movimentos) um.innerHTML = (movs.movimentos.slice(0,10)).map(m=>
@@ -3020,6 +3022,30 @@ async function renderCaixa(){
   carregarComandasCaixa();
 }
 let itensVendaTemp = [];
+/* Vestuário: produto com grade exige escolher a variação no PDV — a
+   baixa sai da variação escolhida (o servidor recusa sem ela). Sem
+   grade ou fora do segmento, o seletor nem aparece. */
+async function carregarVariacoesVenda(){
+  const box = document.getElementById('vVariacaoBox');
+  const selVar = document.getElementById('vVariacao');
+  const sel = document.getElementById('vProduto');
+  if(!box || !selVar || !sel) return;
+  box.style.display = 'none';
+  selVar.innerHTML = '';
+  window._gradeVenda = null;
+  if(empresaSegmento !== 'vestuario' || !sel.value) return;
+  let p; try{ p = JSON.parse(sel.value); }catch(e){ return; }
+  const r = await apiGET('/api/produtos/' + p.id + '/grade');
+  const grade = (r && r.grade) || [];
+  if(!grade.length) return;
+  window._gradeVenda = { produto_id: p.id, grade };
+  selVar.innerHTML = '<option value="">Escolha a variação...</option>' + grade.map(v=>`<option value="${v.id}">${escaparHtmlIntegracao(v.tamanho)}${v.cor?' / '+escaparHtmlIntegracao(v.cor):''} — ${Number(v.estoque||0)} un.${v.preco_venda!==null&&v.preco_venda!==undefined?' · '+fmt(v.preco_venda):''}</option>`).join('');
+  box.style.display = '';
+  selVar.onchange = ()=>{
+    const v = grade.find(x=>String(x.id)===String(selVar.value));
+    if(v && v.preco_venda!==null && v.preco_venda!==undefined) document.getElementById('vPreco').value = v.preco_venda;
+  };
+}
 function adicionarItemVenda(){
   const sel = document.getElementById('vProduto');
   if(!sel.value){ toast('Selecione um produto','error'); return; }
@@ -3027,17 +3053,26 @@ function adicionarItemVenda(){
   const qty = parseFloat(document.getElementById('vQty').value)||1;
   const preco = parseFloat(document.getElementById('vPreco').value)||0;
   const peso = parseFloat(document.getElementById('vPeso').value)||0;
+  let variacao = null;
+  if(window._gradeVenda && String(window._gradeVenda.produto_id) === String(p.id)){
+    const selVar = document.getElementById('vVariacao');
+    variacao = window._gradeVenda.grade.find(v=>String(v.id)===String(selVar && selVar.value)) || null;
+    if(!variacao){ toast('Escolha a variação (tamanho/cor) de ' + p.nome + ' — produto com grade precisa da variação para baixar o estoque certo.','error'); return; }
+    if(Number(variacao.estoque||0) < qty){ toast('Sem estoque na variação ' + variacao.tamanho + (variacao.cor?' / '+variacao.cor:'') + ' de ' + p.nome + ': tem ' + Number(variacao.estoque||0) + ' un.','error'); return; }
+  }
   let total, descQtd;
   if(peso > 0 && p.preco_kg){ total = peso * p.preco_kg; descQtd = peso+'kg'; }
   else { total = qty * preco; descQtd = qty; }
-  itensVendaTemp.push({product_id:p.id,produto_nome:p.nome,sku:p.sku,qty:peso||qty,unit_price:peso?p.preco_kg:preco,total,peso});
+  const item = {product_id:p.id,produto_nome:p.nome,sku:p.sku,qty:peso||qty,unit_price:peso?p.preco_kg:preco,total,peso};
+  if(variacao){ item.variacao_id = variacao.id; item.variacao_rotulo = variacao.tamanho + (variacao.cor?' / '+variacao.cor:''); }
+  itensVendaTemp.push(item);
   document.getElementById('vPeso').value='';
   atualizarItensVenda();
 }
 function atualizarItensVenda(){
   const tb = document.getElementById('itensVenda');
   if(!itensVendaTemp.length){ tb.innerHTML='<tr><td colspan="4" style="text-align:center;color:var(--muted)">Nenhum item</td></tr>'; }
-  else { tb.innerHTML = itensVendaTemp.map((i,idx)=>`<tr><td>${i.produto_nome}</td><td>${i.qty}${i.peso?'kg':''}</td><td>${fmt(i.unit_price)}</td><td>${fmt(i.total)} <button class="btn btn-sm btn-danger" onclick="removerItem(${idx})" style="margin-left:8px">X</button></td></tr>`).join(''); }
+  else { tb.innerHTML = itensVendaTemp.map((i,idx)=>`<tr><td>${escaparHtmlIntegracao(i.produto_nome)}${i.variacao_rotulo?' <span class="badge info">'+escaparHtmlIntegracao(i.variacao_rotulo)+'</span>':''}</td><td>${i.qty}${i.peso?'kg':''}</td><td>${fmt(i.unit_price)}</td><td>${fmt(i.total)} <button class="btn btn-sm btn-danger" onclick="removerItem(${idx})" style="margin-left:8px">X</button></td></tr>`).join(''); }
   const tot = itensVendaTemp.reduce((s,i)=>s+i.total,0);
   document.getElementById('totalVenda').textContent = fmt(tot);
 }
@@ -3879,7 +3914,7 @@ function desenharGradeProduto(box){
   const g = window._gradeEdicao || [];
   box.innerHTML = `<div class="card" style="margin:0">
     <div class="card-title"><i data-lucide="shirt"></i> Grade de tamanhos e cores</div>
-    <p class="card-sub" style="margin:8px 0">Variações do produto com estoque próprio. Sem grade, o produto funciona como hoje. Estoque total da grade: <b>${totalGrade(g)} un.</b></p>
+    <p class="card-sub" style="margin:8px 0">Variações do produto com estoque próprio. Na venda, o PDV pede a variação e baixa dela (e do estoque geral, que acompanha o total da grade). Sem grade, o produto funciona como hoje. Estoque total da grade: <b>${totalGrade(g)} un.</b></p>
     ${g.length ? `<table class="data-table"><thead><tr><th>Tamanho</th><th>Cor</th><th>Estoque</th><th>Preço (opcional)</th><th></th></tr></thead><tbody>
       ${g.map((v,i)=>`<tr><td>${escaparHtmlIntegracao(v.tamanho)}</td><td>${escaparHtmlIntegracao(v.cor||'-')}</td>
       <td><input type="number" min="0" step="1" value="${Number(v.estoque||0)}" style="max-width:90px" onchange="window._gradeEdicao[${i}].estoque=Number(this.value||0);document.getElementById('gradeTotal').textContent=totalGrade(window._gradeEdicao)+' un.'"></td>
@@ -3928,7 +3963,7 @@ async function carregarLotesProduto(produtoId, box){
   };
   box.innerHTML = `<div class="card" style="margin:0">
     <div class="card-title"><i data-lucide="package"></i> Lotes e validade</div>
-    <p class="card-sub" style="margin:8px 0">Cada lote tem número, validade e quantidade. A baixa usa FEFO (sai primeiro o lote que vence antes). Total em lotes: <b>${r.total||0} un.</b>${r.vencidos?` · <b style="color:var(--danger)">${r.vencidos} vencido(s)</b>`:''}${r.vencendo_30d?` · <b style="color:var(--warn)">${r.vencendo_30d} vencendo em 30 dias</b>`:''}</p>
+    <p class="card-sub" style="margin:8px 0">Cada lote tem número, validade e quantidade. A venda baixa automaticamente em FEFO (sai primeiro o lote que vence antes; lote vencido nunca é vendido). Total em lotes: <b>${r.total||0} un.</b>${r.vencidos?` · <b style="color:var(--danger)">${r.vencidos} vencido(s)</b>`:''}${r.vencendo_30d?` · <b style="color:var(--warn)">${r.vencendo_30d} vencendo em 30 dias</b>`:''}</p>
     ${lotes.length ? `<table class="data-table"><thead><tr><th>Lote</th><th>Validade</th><th>Qtd</th><th>Unidade</th><th>Status</th><th></th></tr></thead><tbody>
       ${lotes.map(l=>`<tr><td>${escaparHtmlIntegracao(l.numero)}</td><td>${l.validade?new Date(l.validade+'T00:00:00Z').toLocaleDateString('pt-BR'):'-'}</td><td>${l.quantidade}</td><td>${escaparHtmlIntegracao(l.unidade_nome||('Unidade '+l.unidade_id))}</td><td>${badge(l)}</td>
       <td><button class="btn btn-sm btn-danger" onclick="excluirLoteProduto(${l.id})"><i data-lucide="trash-2"></i></button></td></tr>`).join('')}
