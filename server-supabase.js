@@ -177,10 +177,59 @@ app.use((req, res, next) => {
 // "Consultar pedido"). A cópia velha public/Site.html foi excluída
 // (2026-12-09): ela sombreava o arquivo novo e deixava o site no ar
 // desatualizado mesmo com o código novo no GitHub/Render.
-app.get(['/site.html', '/Site.html'], (req, res) => {
+// Título da vitrine já vem certo do servidor: o HTML estático nasce
+// "Loja | Assados Nobre" e o JS só troca depois de buscar a config — na
+// loja de outra empresa a aba/prévia de link mostrava a Assados. Aqui o
+// <title> (e og:title/descrição) são injetados com o nomeLoja da empresa
+// dona da loja, o mesmo valor que o JS aplica depois (lerConfigSite).
+function escaparHtmlTitulo(valor) {
+  return String(valor == null ? '' : valor)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+let cacheSiteHtml = { mtimeMs: 0, html: '' };
+function servirLoja(req, res, empresaId) {
   const p1 = path.join(__dirname, 'site.html');
-  if (fs.existsSync(p1)) return res.sendFile(p1);
-  return res.status(404).send('site.html não encontrado');
+  if (!fs.existsSync(p1)) return res.status(404).send('site.html não encontrado');
+  try {
+    const stat = fs.statSync(p1);
+    if (cacheSiteHtml.mtimeMs !== stat.mtimeMs) {
+      cacheSiteHtml = { mtimeMs: stat.mtimeMs, html: fs.readFileSync(p1, 'utf8') };
+    }
+    let nomeLoja = '';
+    let descricao = '';
+    try {
+      const config = lerConfigSite(empresaId);
+      nomeLoja = String(config.nomeLoja || '').trim();
+      descricao = String(config.descricao || '').trim();
+    } catch (e) { /* banco ainda carregando: cai no nome público abaixo */ }
+    if (!nomeLoja) {
+      try { nomeLoja = nomePublicoEmpresa(empresaId); } catch (e) { nomeLoja = ''; }
+    }
+    if (!nomeLoja) nomeLoja = Number(empresaId) === 1 ? 'Assados Nobre' : 'Loja ' + empresaId;
+    const titulo = escaparHtmlTitulo('Loja | ' + nomeLoja);
+    const metaDescricao = escaparHtmlTitulo(descricao || ('Faça seu pedido online na ' + nomeLoja + '.'));
+    const metas = '<meta name="description" content="' + metaDescricao + '">'
+      + '<meta property="og:title" content="' + titulo + '">'
+      + '<meta property="og:description" content="' + metaDescricao + '">'
+      + '<meta property="og:type" content="website">';
+    let html = cacheSiteHtml.html.replace(/<title>[\s\S]*?<\/title>/i, '<title>' + titulo + '</title>' + metas);
+    if (html === cacheSiteHtml.html) html = cacheSiteHtml.html.replace(/<\/head>/i, '<title>' + titulo + '</title>' + metas + '</head>');
+    return res.type('html').send(html);
+  } catch (e) {
+    return res.sendFile(p1);
+  }
+}
+app.get(['/site.html', '/Site.html'], (req, res) => {
+  // /site.html?loja=<slug-ou-id> é a vitrine daquela empresa (o JS já
+  // lia o parâmetro); sem parâmetro, é a Assados, título idêntico.
+  const bruto = req.query && req.query.loja;
+  if (bruto !== undefined && String(bruto).trim() !== '') {
+    const empresaId = resolverEmpresaLoja(bruto);
+    if (!empresaId) return res.status(404).type('text/plain; charset=utf-8').send('Loja não encontrada.');
+    return servirLoja(req, res, empresaId);
+  }
+  return servirLoja(req, res, 1);
 });
 
 // Apenas a pasta public/ é estática (index desativado: o portão de login manda).
@@ -202,19 +251,18 @@ app.get('/login.html', (req, res) => {
 // o painel continua em /dashboard.html e pede autenticação.
 app.get('/', (req, res) => res.redirect('/erp.html'));
 app.get('/dashboard', (req, res) => res.redirect('/dashboard.html'));
-app.get('/site', (req, res) => res.redirect('/site.html'));
+app.get('/site', (req, res) => servirLoja(req, res, 1));
 app.get('/painel', (req, res) => res.redirect('/dashboard.html'));
-app.get('/loja', (req, res) => res.redirect('/site.html'));
+app.get('/loja', (req, res) => servirLoja(req, res, 1));
 // Loja própria de cada empresa: /loja/<nome>-<id> (o id no fim garante
 // unicidade sem migração; /loja/<id> também resolve). O caminho é
 // preservado para o site.html saber de qual loja buscar os dados.
 app.get(['/loja/:loja', '/site/:loja'], (req, res) => {
-  if (!resolverEmpresaLoja(req.params.loja)) {
+  const empresaId = resolverEmpresaLoja(req.params.loja);
+  if (!empresaId) {
     return res.status(404).type('text/plain; charset=utf-8').send('Loja não encontrada.');
   }
-  const p1 = path.join(__dirname, 'site.html');
-  if (fs.existsSync(p1)) return res.sendFile(p1);
-  return res.status(404).send('site.html não encontrado');
+  return servirLoja(req, res, empresaId);
 });
 app.get('/erp', (req, res) => res.redirect('/erp.html'));
 //app.use('/api/gestao/edras-contabilidade', createEdrasContabilidadeRouter({supabase, authenticate, authorize}));
