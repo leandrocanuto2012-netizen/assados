@@ -4,6 +4,12 @@
 
 **Site no ar:** https://assados.onrender.com — acesso interno em `/login.html`, com matrícula e senha. O Render publica automaticamente a cada push na branch `main`.
 
+## Grupo LcAdvisory
+
+Este ERP é o **LcA-ERP**, produto original da **LcAdvisory** — sistema multinegócio (várias empresas no mesmo sistema, cada uma isolada, com 30 dias grátis pelo cadastro público em `/criar-conta.html`).
+
+Conheça também o **[EDRAS 360°](https://sistemaedras.onrender.com/site)**, a plataforma de consultoria empresarial da LcAdvisory: diagnóstico 360°, defesa e avaliação de crédito, sucessão patrimonial e planejamento fiscal. ERP e EDRAS 360° são produtos irmãos do Grupo LcAdvisory e se complementam — o ERP cuida da operação do dia a dia; o EDRAS 360°, da visão estratégica e do crédito da empresa.
+
 > **Importante para compradores:** o painel contém módulos em diferentes estágios de implementação. Algumas telas e integrações podem ser demonstrativas ou depender de configuração e desenvolvimento adicional. Confira a seção [Escopo e integrações](#escopo-e-integrações) antes de contratar ou colocar o sistema em produção.
 
 ## Recursos do sistema
