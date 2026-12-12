@@ -6944,9 +6944,33 @@ async function renderIfood(){
       <div class="form-actions"><button class="btn btn-primary" onclick="salvarIfood()"><i data-lucide="save"></i> Salvar e Conectar</button>
       <button class="btn btn-secondary" onclick="toast('Pedidos do iFood sincronizados!','info')"><i data-lucide="refresh-cw"></i> Sincronizar Pedidos</button></div>
     </div>
+    <div class="card" style="margin-top:16px">
+      <div class="card-title"><i data-lucide="bike"></i> Uber Eats / Uber Direct — campos prontos</div>
+      <p class="card-sub" style="margin:8px 0 14px">Cadastro para a integração futura: deixe as credenciais da conta de parceiro salvas; a ligação dos pedidos é um passo posterior.</p>
+      <div class="form-grid">
+        <div class="form-group"><label>Uber Client ID</label><input id="ubClientId" placeholder="Client ID do Uber for Business/Developer"></div>
+        <div class="form-group"><label>Uber Client Secret</label><input id="ubSecret" type="password" placeholder="Client Secret (fica guardado, não aparece de volta)"></div>
+        <div class="form-group"><label>Loja (Store ID)</label><input id="ubStore" placeholder="ID da loja no Uber Eats"></div>
+        <div class="form-group"><label>Webhook URL</label><input id="ubWebhook" placeholder="URL que o Uber chama nos eventos"></div>
+        <div class="form-group"><label>Status</label><select id="ubAtivo"><option value="0">Desconectado</option><option value="1">Ativo</option></select></div>
+      </div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <div class="card-title"><i data-lucide="bike"></i> 99Food / 99 Entrega — campos prontos</div>
+      <p class="card-sub" style="margin:8px 0 14px">Cadastro para a integração futura: deixe as credenciais da conta de parceiro salvas; a ligação dos pedidos é um passo posterior.</p>
+      <div class="form-grid">
+        <div class="form-group"><label>99 App ID</label><input id="nnAppId" placeholder="App ID do parceiro 99"></div>
+        <div class="form-group"><label>99 App Secret</label><input id="nnSecret" type="password" placeholder="App Secret (fica guardado, não aparece de volta)"></div>
+        <div class="form-group"><label>Loja (ID na 99)</label><input id="nnLoja" placeholder="ID da loja na 99Food"></div>
+        <div class="form-group"><label>Webhook URL</label><input id="nnWebhook" placeholder="URL que a 99 chama nos eventos"></div>
+        <div class="form-group"><label>Status</label><select id="nnAtivo"><option value="0">Desconectado</option><option value="1">Ativo</option></select></div>
+      </div>
+      <div class="form-actions"><button class="btn btn-primary" onclick="salvarDelivery()"><i data-lucide="save"></i> Salvar Uber e 99</button></div>
+    </div>
     <div class="card" style="margin-top:16px"><div class="card-title"><i data-lucide="history"></i> Últimos Pedidos iFood</div>
       <div id="ifPedidos" style="margin-top:14px"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div></div>`;
   lucide.createIcons();
+  carregarDelivery();
   const r = await apiGET('/api/ifood/status');
   document.getElementById('ifStatus').innerHTML = r.conectado?'<span class="badge ok">CONECTADO</span>':'<span class="badge warn">DESCONECTADO</span>';
   document.getElementById('ifHoje').textContent = r.pedidos_hoje || 0;
@@ -6958,6 +6982,26 @@ async function renderIfood(){
     {chave:'data',titulo:'Data',render:d=>new Date(d.data).toLocaleString('pt-BR')}
   ]);
   lucide.createIcons();
+}
+async function carregarDelivery(){
+  try{
+    const r = await apiGET('/api/integracoes/delivery');
+    const cfg = (r && r.config) || {};
+    const set = (id,v)=>{ const el=document.getElementById(id); if(el && v!==undefined && v!==null) el.value=v; };
+    const ub = cfg.uber || {}, nn = cfg.noventa_nove || {};
+    set('ubClientId', ub.client_id); set('ubStore', ub.store_id); set('ubWebhook', ub.webhook_url); set('ubAtivo', ub.ativo?'1':'0');
+    if(ub.client_secret_preenchido) document.getElementById('ubSecret').placeholder = '•••••••• (já guardado — preencha só para trocar)';
+    set('nnAppId', nn.app_id); set('nnLoja', nn.loja_id); set('nnWebhook', nn.webhook_url); set('nnAtivo', nn.ativo?'1':'0');
+    if(nn.app_secret_preenchido) document.getElementById('nnSecret').placeholder = '•••••••• (já guardado — preencha só para trocar)';
+  }catch(e){}
+}
+async function salvarDelivery(){
+  const v = id => document.getElementById(id).value;
+  const r = await apiPOST('/api/integracoes/delivery', {...userPayload(),
+    uber:{client_id:v('ubClientId'), client_secret:v('ubSecret'), store_id:v('ubStore'), webhook_url:v('ubWebhook'), ativo:v('ubAtivo')==='1'},
+    noventa_nove:{app_id:v('nnAppId'), app_secret:v('nnSecret'), loja_id:v('nnLoja'), webhook_url:v('nnWebhook'), ativo:v('nnAtivo')==='1'}});
+  if(r.sucesso) toast('Campos do Uber e da 99 salvos no servidor.');
+  else toast(r.erro||'Erro','error');
 }
 async function salvarIfood(){
   const r = await apiPOST('/api/ifood/configurar', {...userPayload(),

@@ -5361,6 +5361,51 @@ app.post('/api/ifood/configurar', (req, res) => {
   res.json({ sucesso: true });
 });
 
+// ===== INTEGRAÇÕES DELIVERY: UBER / 99 (só campos prontos) =====
+// Decisão do dono (2026-12-12): deixar os campos de configuração
+// prontos, sem integração real ainda. Guardado em
+// configuracoes_sistema (chave 'integracoes_delivery', por empresa),
+// zero tabela nova. Segredos nunca voltam na leitura: só se estão
+// preenchidos. Quando a integração for ligada, as credenciais já
+// estarão cadastradas aqui.
+const DELIVERY_CAMPOS = {
+  uber: ['client_id', 'client_secret', 'store_id', 'webhook_url', 'ativo'],
+  noventa_nove: ['app_id', 'app_secret', 'loja_id', 'webhook_url', 'ativo']
+};
+function deliveryConfig(empresaId) {
+  try { return JSON.parse(configSistema('integracoes_delivery', empresaId) || '{}') || {}; } catch (e) { return {}; }
+}
+app.get('/api/integracoes/delivery', (req, res) => {
+  const cfg = deliveryConfig(empresaIdDe(req));
+  const seguro = {};
+  for (const [prov, campos] of Object.entries(DELIVERY_CAMPOS)) {
+    seguro[prov] = {};
+    for (const campo of campos) {
+      if (campo === 'client_secret' || campo === 'app_secret') seguro[prov][campo + '_preenchido'] = !!(cfg[prov] && cfg[prov][campo]);
+      else seguro[prov][campo] = (cfg[prov] && cfg[prov][campo]) || (campo === 'ativo' ? false : '');
+    }
+  }
+  res.json({ config: seguro });
+});
+app.post('/api/integracoes/delivery', (req, res) => {
+  const empresaId = empresaIdDe(req);
+  const atual = deliveryConfig(empresaId);
+  const novo = { ...atual };
+  for (const [prov, campos] of Object.entries(DELIVERY_CAMPOS)) {
+    const entrada = (req.body && req.body[prov]) || {};
+    novo[prov] = { ...(atual[prov] || {}) };
+    for (const campo of campos) {
+      if (campo === 'ativo') { if (entrada.ativo !== undefined) novo[prov].ativo = !!entrada.ativo; }
+      else if (campo === 'client_secret' || campo === 'app_secret') { if (entrada[campo]) novo[prov][campo] = String(entrada[campo]).slice(0, 300); }
+      else if (entrada[campo] !== undefined) novo[prov][campo] = String(entrada[campo] || '').slice(0, 300);
+    }
+    novo[prov].configurado_em = agora();
+  }
+  salvarConfigSistema('integracoes_delivery', JSON.stringify(novo), empresaId);
+  saveDB();
+  res.json({ sucesso: true });
+});
+
 // ===== STATUS DAS LOJAS (para dashboard) =====
 app.get('/api/lojas/status', (req, res) => {
   const lojas = daEmpresa(req, DB.unidades || []).map(u => ({
