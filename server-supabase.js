@@ -63,6 +63,42 @@ app.use(cors({
   credentials: true
 }));
 app.use(bodyParser.json({ limit: '15mb' }));
+
+// ===== ANTI-XSS ARMAZENADO (2026-12-12) =====
+// Diagnóstico reproduziu nome de produto/cliente com <script>/<img onerror>
+// gravado cru e renderizado via innerHTML. Aqui as tags HTML são removidas
+// de todo texto que entra pela API (produtos, clientes, fornecedores e
+// demais cadastros), preservando acentos, aspas e &. Campos de segredo e
+// de imagem/arquivo (data URI) não são tocados. A segunda camada é o
+// sanitizador de innerHTML no front (dashboard/loja), que neutraliza
+// registros antigos já gravados com script.
+const CAMPOS_SEM_SANITIZAR = /senha|password|foto|logo|imagem|avatar|assinatura|base64|data_uri|qr_code|token|segredo|access_key|api_key/i;
+function removerTagsHtml(texto) {
+  return String(texto)
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<\/?[a-zA-Z][^>]*>/g, '')
+    .replace(/<\/[a-zA-Z]*>?/g, '');
+}
+function sanitizarTextosDoCorpo(valor, chave, profundidade) {
+  if (profundidade > 8 || valor === null || valor === undefined) return valor;
+  if (typeof valor === 'string') {
+    if (chave && CAMPOS_SEM_SANITIZAR.test(chave)) return valor;
+    if (/^\s*data:/i.test(valor)) return valor;
+    return removerTagsHtml(valor);
+  }
+  if (Array.isArray(valor)) return valor.map(item => sanitizarTextosDoCorpo(item, chave, profundidade + 1));
+  if (typeof valor === 'object') {
+    for (const k of Object.keys(valor)) valor[k] = sanitizarTextosDoCorpo(valor[k], k, profundidade + 1);
+    return valor;
+  }
+  return valor;
+}
+app.use((req, res, next) => {
+  if (['POST', 'PUT', 'PATCH'].includes(req.method) && req.path.startsWith('/api/') && req.body && typeof req.body === 'object') {
+    sanitizarTextosDoCorpo(req.body, '', 0);
+  }
+  next();
+});
 // ===== SESSÕES (token aleatório, com expiração e revogação) =====
 // O token NUNCA é derivado do id do funcionário: é aleatório (32 bytes) e só
 // vale enquanto a sessão existir no servidor. Logout revoga de verdade.
@@ -4643,6 +4679,11 @@ app.post('/api/caixa/abrir', verificarEstado, (req, res) => {
     cx = { id: nextId('caixas'), nome: 'Caixa Unidade ' + unidadeId, status: 'fechado', saldo_inicial: 0, saldo_atual: 0, unidade_id: unidadeId, ativo: true };
     DB.caixas.push(carimbarEmpresa(req, cx));
   }
+  // Reabrir caixa já aberto zerava o saldo sem movimento (diagnóstico
+  // 2026-12-12): clique duplo/duas telas faziam o dinheiro sumir.
+  if (cx.status === 'aberto') {
+    return res.status(409).json({ sucesso: false, erro: 'O caixa desta unidade já está aberto. O saldo atual foi preservado — feche o caixa antes de abrir de novo.', caixa_id: cx.id, unidade_id: unidadeId, saldo_atual: arred2(Number(cx.saldo_atual || 0)) });
+  }
   cx.status = 'aberto'; cx.saldo_inicial = req.body.fundo_inicial || 0; cx.saldo_atual = req.body.fundo_inicial || 0;
   cx.aberta_por = (req.usuario && req.usuario.id) || req.body.funcionario_id || 1; cx.aberta_em = agora();
   DB.log_caixa.push(carimbarEmpresa(req, { id: nextId('log_caixa'), unidade_id: unidadeId, caixa_id: cx.id, evento: 'ABERTURA_CAIXA', matricula: (req.usuario && req.usuario.matricula) || req.body.matricula || '-', created_at: agora() }));
@@ -4662,6 +4703,10 @@ app.post('/api/caixa/fechar', verificarEstado, (req, res) => {
   if (!cx) return res.status(404).json({ sucesso: false, erro: 'Nenhum caixa encontrado para a unidade informada.' });
   if (!podeOperarUnidade(req.usuario, cx.unidade_id)) {
     return res.status(403).json({ sucesso: false, erro: 'Você só pode fechar o caixa da sua unidade.' });
+  }
+  // Fechar de novo gerava um segundo fechamento/movimento (2026-12-12).
+  if (cx.status !== 'aberto') {
+    return res.status(409).json({ sucesso: false, erro: 'O caixa desta unidade já está fechado. Nenhum novo fechamento foi registrado.', caixa_id: cx.id, unidade_id: cx.unidade_id });
   }
   cx.status = 'fechado'; cx.fechada_por = (req.usuario && req.usuario.id) || req.body.funcionario_id || 1; cx.fechada_em = agora();
   DB.log_caixa.push(carimbarEmpresa(req, { id: nextId('log_caixa'), unidade_id: cx.unidade_id, caixa_id: cx.id, evento: 'FECHAMENTO_CAIXA', matricula: req.body.matricula || '-', created_at: agora() }));
@@ -5804,7 +5849,7 @@ app.post('/api/tesouraria/abrir', (req, res) => {
   if (!podeOperarUnidade(req.usuario, unidadeId)) {
     return res.status(403).json({ sucesso: false, erro: 'Você só pode abrir a tesouraria da sua unidade.' });
   }
-  if (daEmpresa(req, DB.tesouraria || []).some(t => t.data === hoje() && t.status === 'aberta' && Number(t.unidade_id || 1) === unidadeId)) return res.json({ erro: 'Tesouraria já aberta hoje' });
+  if (daEmpresa(req, DB.tesouraria || []).some(t => t.data === hoje() && t.status === 'aberta' && Number(t.unidade_id || 1) === unidadeId)) return res.status(409).json({ sucesso: false, erro: 'Tesouraria já aberta hoje nesta unidade. O saldo atual foi preservado.' });
   DB.tesouraria.push(carimbarEmpresa(req, { id: nextId('tesouraria'), data: hoje(), status: 'aberta', saldo_inicial: 0, saldo_atual: 0, aberta_por: (req.usuario && req.usuario.id) || req.body.funcionario_id || 1, aberta_em: agora(), unidade_id: unidadeId }));
   saveDB();
   res.json({ sucesso: true });
@@ -5812,8 +5857,12 @@ app.post('/api/tesouraria/abrir', (req, res) => {
 app.post('/api/tesouraria/fechar', (req, res) => {
   const caixasAbertos = daEmpresa(req, DB.caixas || []).filter(c => c.status === 'aberto');
   if (caixasAbertos.length) return res.json({ erro: 'Existem ' + caixasAbertos.length + ' caixa(s) aberto(s). Feche todos primeiro.' });
-  const tes = daEmpresa(req, DB.tesouraria || []).find(t => t.data === hoje());
+  // Prefere a tesouraria aberta de hoje (pode ter sido reaberta após um
+  // fechamento); só recusa quando a de hoje existe e já está fechada.
+  const tesHoje = daEmpresa(req, DB.tesouraria || []).filter(t => t.data === hoje());
+  const tes = tesHoje.find(t => t.status === 'aberta') || tesHoje[0];
   if (!tes) return res.json({ erro: 'Nenhuma tesouraria aberta hoje.' });
+  if (tes.status !== 'aberta') return res.status(409).json({ sucesso: false, erro: 'A tesouraria de hoje já está fechada. Nenhum novo fechamento foi registrado.' });
   if (!DB.relatorios_diarios) return res.status(500).json({ sucesso: false, erro: 'Tabela relatorios_diarios não encontrada no Supabase — rode a migração sql/13-servidor-tabelas.sql.' });
   // Relatório diário: totais de entradas/saídas por origem e tipo,
   // saldo inicial/final e a lista de movimentos com data, número,

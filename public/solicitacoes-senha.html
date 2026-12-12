@@ -21,7 +21,70 @@ a.voltar{display:block;text-align:center;margin-top:16px;font-size:13px;color:#6
 .card{border:1px solid #e5e0d4;border-radius:14px;padding:14px;margin-top:12px;background:#faf9f5}
 .card b{color:#202b3c;font-size:14px}
 .card small{display:block;color:#697586;font-size:12px;margin-top:4px}
-</style><style>.box{max-width:640px}</style></head><body>
+</style><style>.box{max-width:640px}</style><script>
+/* Anti-XSS armazenado (2026-12-12): toda atribuição de innerHTML passa por
+   aqui. Elementos executáveis (script, iframe, object...) e handlers de
+   evento fora da lista que o próprio sistema usa (onclick, onchange...)
+   são removidos, assim um nome de produto/cliente gravado com script
+   renderiza inerte como texto. Os templates do sistema continuam iguais. */
+(function(){
+  if (window.__guardaXssLcA) return; window.__guardaXssLcA = true;
+  var PERIGOSOS = {SCRIPT:1,IFRAME:1,OBJECT:1,EMBED:1,APPLET:1,BASE:1,META:1,LINK:1,TITLE:1,FRAME:1,FRAMESET:1,XMP:1,NOEMBED:1,NOFRAMES:1,PLAINTEXT:1,FOREIGNOBJECT:1,ANIMATE:1,ANIMATETRANSFORM:1,ANIMATEMOTION:1,SET:1,HANDLER:1};
+  var HANDLERS_DO_SISTEMA = {onclick:1,onchange:1,oninput:1,onkeydown:1,onkeypress:1,onsubmit:1};
+  function urlPerigosa(v){
+    var limpo = String(v||'').replace(/[\u0000-\u0020]+/g,'').toLowerCase();
+    return limpo.indexOf('javascript:')===0 || limpo.indexOf('vbscript:')===0 || limpo.indexOf('data:text/html')===0;
+  }
+  function limpar(raiz){
+    var elementos = raiz.querySelectorAll('*');
+    for (var i = elementos.length - 1; i >= 0; i--){
+      var el = elementos[i];
+      var tag = (el.tagName || '').toUpperCase();
+      if (PERIGOSOS[tag]){ el.remove(); continue; }
+      var attrs = el.attributes;
+      for (var j = attrs.length - 1; j >= 0; j--){
+        var nome = attrs[j].name.toLowerCase();
+        var valor = attrs[j].value;
+        if (nome.indexOf('on') === 0){
+          var fallbackImagem = nome === 'onerror' && /^this\.parentNode\.innerHTML='[^']*'$/.test(valor);
+          if (!HANDLERS_DO_SISTEMA[nome] && !fallbackImagem) el.removeAttribute(attrs[j].name);
+        } else if ((nome === 'href' || nome === 'src' || nome === 'action' || nome === 'formaction' || nome === 'xlink:href' || nome === 'poster') && urlPerigosa(valor)){
+          el.removeAttribute(attrs[j].name);
+        } else if (nome === 'srcdoc'){
+          el.removeAttribute(attrs[j].name);
+        }
+      }
+    }
+  }
+  var proto = Element.prototype;
+  var desc = Object.getOwnPropertyDescriptor(proto, 'innerHTML');
+  if (!desc || !desc.set || !desc.get) return;
+  function sanitizar(html){
+    var tpl = document.createElement('template');
+    desc.set.call(tpl, html == null ? '' : String(html));
+    limpar(tpl.content);
+    return desc.get.call(tpl);
+  }
+  Object.defineProperty(proto, 'innerHTML', {
+    configurable: true, enumerable: desc.enumerable,
+    get: desc.get,
+    set: function(html){ desc.set.call(this, sanitizar(html)); }
+  });
+  var descOuter = Object.getOwnPropertyDescriptor(proto, 'outerHTML');
+  if (descOuter && descOuter.set){
+    Object.defineProperty(proto, 'outerHTML', {
+      configurable: true, enumerable: descOuter.enumerable,
+      get: descOuter.get,
+      set: function(html){ descOuter.set.call(this, sanitizar(html)); }
+    });
+  }
+  var inserirOriginal = proto.insertAdjacentHTML;
+  proto.insertAdjacentHTML = function(posicao, html){
+    return inserirOriginal.call(this, posicao, sanitizar(html));
+  };
+})();
+</script>
+</head><body>
 <div class="box">
   <h1>Solicitacoes de senha</h1>
   <p class="sub">Somente o administrador ve e atende. O desbloqueio volta a senha para 123 e o funcionario troca no primeiro acesso. Filial ve so os pedidos da propria unidade.</p>
