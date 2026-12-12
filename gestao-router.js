@@ -23,6 +23,22 @@ module.exports = function createGestaoRouter({ supabase, authenticate, authorize
   };
   const scoped = (query, req) => query.eq('unidade_id', unitId(req)).eq('empresa_id', empresaId(req));
   const validUnit = req => Number.isSafeInteger(unitId(req)) && unitId(req) > 0;
+  // Documentos: escopo por empresa + unidade. JANELA PRÉ-MIGRAÇÃO: se a
+  // coluna empresa_id ainda não existe em gestao_documentos (sql/23 não
+  // rodada), repete a consulta só por unidade — comportamento de antes,
+  // sem quebrar a empresa 1 — e avisa no log.
+  const erroSemColunaEmpresa = error => {
+    const msg = String((error && error.message) || error || '');
+    return /empresa_id/.test(msg) && /(column|schema cache|PGRST204|42703)/i.test(msg);
+  };
+  const comEmpresaDoc = async (fabrica) => {
+    let resultado = await fabrica(true);
+    if (resultado && resultado.error && erroSemColunaEmpresa(resultado.error)) {
+      console.warn('[multinegócio] gestao_documentos sem coluna empresa_id — rode sql/23-multinegocio-chaves.sql no Supabase. Consultando só por unidade nesta janela.');
+      resultado = await fabrica(false);
+    }
+    return resultado;
+  };
 
   router.get('/dashboard/meu-painel', can('dashboard_usuario'), async(req,res)=>{
     if(!validUnit(req)) return fail(res,'Usuário sem filial válida.',403);
@@ -246,26 +262,28 @@ module.exports = function createGestaoRouter({ supabase, authenticate, authorize
   router.get('/documentos', can('documentos'), async (req, res) => {
     if (!validUnit(req)) return fail(res, 'Filial inválida.', 403);
 
-    let q = supabase.from('gestao_documentos')
-      .select('id,unidade_id,entidade_tipo,funcionario_id,categoria,titulo,nome_arquivo,mime_type,tamanho_bytes,data_emissao,data_validade,status,observacoes,criado_por,criado_em')
-      .order('criado_em', { ascending: false })
-      .limit(300);
+    const montar = (comEmpresa) => {
+      let q = supabase.from('gestao_documentos')
+        .select('id,unidade_id,entidade_tipo,funcionario_id,categoria,titulo,nome_arquivo,mime_type,tamanho_bytes,data_emissao,data_validade,status,observacoes,criado_por,criado_em')
+        .order('criado_em', { ascending: false })
+        .limit(300);
+      if (comEmpresa) q = q.eq('empresa_id', empresaId(req));
+      if (req.user.pode_ver_todas_filiais === true &&
+          req.query.unidade_id) {
+        q = q.eq('unidade_id', Number(req.query.unidade_id));
+      } else {
+        q = q.eq('unidade_id', unitId(req));
+      }
+      if (req.query.entidade_tipo) {
+        q = q.eq('entidade_tipo', req.query.entidade_tipo);
+      }
+      if (req.query.funcionario_id) {
+        q = q.eq('funcionario_id', String(req.query.funcionario_id));
+      }
+      return q;
+    };
 
-    if (req.user.pode_ver_todas_filiais === true &&
-        req.query.unidade_id) {
-      q = q.eq('unidade_id', Number(req.query.unidade_id));
-    } else {
-      q = q.eq('unidade_id', unitId(req));
-    }
-
-    if (req.query.entidade_tipo) {
-      q = q.eq('entidade_tipo', req.query.entidade_tipo);
-    }
-    if (req.query.funcionario_id) {
-      q = q.eq('funcionario_id', String(req.query.funcionario_id));
-    }
-
-    const { data, error } = await q;
+    const { data, error } = await comEmpresaDoc(montar);
     if (error) return fail(res, 'Falha ao consultar documentos.', 500);
 
     res.json({ sucesso: true, itens: data || [] });
@@ -316,7 +334,7 @@ module.exports = function createGestaoRouter({ supabase, authenticate, authorize
       .slice(0, 100);
 
     const storagePath =
-      `${unitId(req)}/${crypto.randomUUID()}-${nomeSeguro}.${extensoes[b.mime_type]}`;
+      `${empresaId(req)}/${unitId(req)}/${crypto.randomUUID()}-${nomeSeguro}.${extensoes[b.mime_type]}`;
 
     const { error: uploadError } = await supabase.storage
       .from(BUCKET_DOCUMENTOS)
@@ -330,6 +348,7 @@ module.exports = function createGestaoRouter({ supabase, authenticate, authorize
     }
 
     const registro = {
+      empresa_id: empresaId(req),
       unidade_id: unitId(req),
       entidade_tipo: b.entidade_tipo,
       funcionario_id: b.entidade_tipo === 'funcionario'
@@ -349,11 +368,14 @@ module.exports = function createGestaoRouter({ supabase, authenticate, authorize
       criado_por: userId(req)
     };
 
-    const { data, error } = await supabase
-      .from('gestao_documentos')
-      .insert(registro)
-      .select('id,unidade_id,entidade_tipo,funcionario_id,categoria,titulo,nome_arquivo,mime_type,tamanho_bytes,data_emissao,data_validade,status,criado_em')
-      .single();
+    const { data, error } = await comEmpresaDoc((comEmpresa) => {
+      const linha = comEmpresa ? registro : (() => { const { empresa_id, ...resto } = registro; return resto; })();
+      return supabase
+        .from('gestao_documentos')
+        .insert(linha)
+        .select('id,unidade_id,entidade_tipo,funcionario_id,categoria,titulo,nome_arquivo,mime_type,tamanho_bytes,data_emissao,data_validade,status,criado_em')
+        .single();
+    });
 
     if (error) {
       await supabase.storage.from(BUCKET_DOCUMENTOS).remove([storagePath]);
@@ -367,12 +389,15 @@ module.exports = function createGestaoRouter({ supabase, authenticate, authorize
   router.get('/documentos/:id/abrir', can('documentos'), async (req, res) => {
     if (!validUnit(req)) return fail(res, 'Filial inválida.', 403);
 
-    const { data: doc, error } = await supabase
-      .from('gestao_documentos')
-      .select('id,storage_path,nome_arquivo')
-      .eq('id', req.params.id)
-      .eq('unidade_id', unitId(req))
-      .maybeSingle();
+    const { data: doc, error } = await comEmpresaDoc((comEmpresa) => {
+      let q = supabase
+        .from('gestao_documentos')
+        .select('id,storage_path,nome_arquivo')
+        .eq('id', req.params.id)
+        .eq('unidade_id', unitId(req));
+      if (comEmpresa) q = q.eq('empresa_id', empresaId(req));
+      return q.maybeSingle();
+    });
 
     if (error || !doc) {
       return fail(res, 'Documento não encontrado nesta filial.', 404);
@@ -397,12 +422,15 @@ module.exports = function createGestaoRouter({ supabase, authenticate, authorize
   router.delete('/documentos/:id', can('documentos', 'excluir'), async (req, res) => {
     if (!validUnit(req)) return fail(res, 'Filial inválida.', 403);
 
-    const { data: doc, error } = await supabase
-      .from('gestao_documentos')
-      .select('id,storage_path')
-      .eq('id', req.params.id)
-      .eq('unidade_id', unitId(req))
-      .maybeSingle();
+    const { data: doc, error } = await comEmpresaDoc((comEmpresa) => {
+      let q = supabase
+        .from('gestao_documentos')
+        .select('id,storage_path')
+        .eq('id', req.params.id)
+        .eq('unidade_id', unitId(req));
+      if (comEmpresa) q = q.eq('empresa_id', empresaId(req));
+      return q.maybeSingle();
+    });
 
     if (error || !doc) {
       return fail(res, 'Documento não encontrado nesta filial.', 404);
@@ -416,11 +444,15 @@ module.exports = function createGestaoRouter({ supabase, authenticate, authorize
       return fail(res, 'Não foi possível remover o arquivo.', 500);
     }
 
-    const { error: deleteError } = await supabase
-      .from('gestao_documentos')
-      .delete()
-      .eq('id', doc.id)
-      .eq('unidade_id', unitId(req));
+    const { error: deleteError } = await comEmpresaDoc((comEmpresa) => {
+      let q = supabase
+        .from('gestao_documentos')
+        .delete()
+        .eq('id', doc.id)
+        .eq('unidade_id', unitId(req));
+      if (comEmpresa) q = q.eq('empresa_id', empresaId(req));
+      return q;
+    });
 
     if (deleteError) {
       return fail(res, 'Arquivo removido, mas falhou a exclusão do cadastro.', 500);

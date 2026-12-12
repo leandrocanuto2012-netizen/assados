@@ -559,7 +559,8 @@ function middlewareApi({ obterUsuario, obterDB, agora }) {
 
     // Filtro de resposta (rede de segurança para rotas de leitura não ajustadas).
     // Por empresa vale para todo autenticado; por unidade, como antes.
-    // controle_sistema continua singleton nesta fase (multinegócio fase 2).
+    // controle_sistema é por empresa (uma linha por empresa_id); a rota de
+    // estado já devolve só a linha da empresa da sessão.
     const filtrarUnidade = !todas && unidadeId && SEGMENTOS_COM_ESCOPO.has(segmentoDaRota(caminho));
     if (String(req.method).toUpperCase() === 'GET' && !escopoProprio && segmentoDaRota(caminho) !== 'controle-sistema') {
       const jsonOriginal = res.json.bind(res);
