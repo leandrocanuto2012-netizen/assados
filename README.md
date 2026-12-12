@@ -138,6 +138,9 @@ Configure as variáveis no ambiente de execução, como o Render, ou em um arqui
 | `BACKUP_STORAGE_PERSISTENT` | Declara que o destino está em armazenamento persistente |
 | `BACKUP_INTERVAL_HOURS` | Intervalo entre backups automáticos |
 | `BACKUP_RETENTION` | Quantidade de backups mantidos |
+| `ASSINATURA_MODO` | Bloqueio por assinatura: `aviso` (padrão, nada bloqueia), `suave` (recusa escrita nova) ou `total` (usuário comum 402, ADM restrito para pagar/exportar) |
+| `ASSINATURA_PIX_CHAVE`, `ASSINATURA_PIX_NOME`, `ASSINATURA_PIX_INSTRUCOES` | Chave Pix manual da plataforma mostrada na tela Assinatura |
+| `PLATAFORMA_ADMIN_MATRICULAS` | Matrículas (separadas por vírgula) com acesso à tela Empresas e Assinaturas; `ADMIN_EMAIL` também libera |
 
 Use tokens aleatórios, fortes e diferentes para `ADMIN_RECOVERY_TOKEN` e `BACKUP_ADMIN_TOKEN`. Não coloque chaves, senhas ou tokens no código do navegador, no Git ou em documentação pública.
 
@@ -170,6 +173,9 @@ As migrações ficam na pasta `sql/`, numeradas. Aplique-as no SQL Editor do pro
 23. [sql/28-valor-marca-historico.sql](sql/28-valor-marca-historico.sql) — histórico do valor da marca e prestação de contas do grupo.
 24. [sql/29-sku-unico-empresa.sql](sql/29-sku-unico-empresa.sql) — SKU único por empresa.
 25. [sql/30-configuracoes-id-config.sql](sql/30-configuracoes-id-config.sql) — sequence/default do `id_config` de `configuracoes_sistema` (o código já funciona antes dela).
+26. [sql/31-fila-persistencia-uuid-fidelidade.sql](sql/31-fila-persistencia-uuid-fidelidade.sql) — fila de persistência e fidelidade por UUID.
+27. [sql/32-colunas-venda-estoque.sql](sql/32-colunas-venda-estoque.sql) — colunas extras de venda/estoque (opcional; o código já funciona antes dela).
+28. [sql/33-assinatura.sql](sql/33-assinatura.sql) — cobrança recorrente: colunas `empresas.assinatura_*` e tabela `pagamentos_assinatura` (o código já funciona antes dela, via `configuracoes_sistema`).
 
 ### Persistência confirmada e instância única
 
@@ -216,7 +222,11 @@ Cada push na `main` publica uma nova versão no Render. O modo com JSON local é
 
 ## Cobrança e trial
 
-O cadastro público concede **trial de 30 dias**. A cobrança recorrente está desenhada, mas **ainda não está ligada**: preço mensal por empresa a definir (nenhum valor é prometido neste README), bloqueio ao vencer o trial com sessão restrita do administrador para pagar, e a empresa 1 (Casa de Assados) sempre isenta. Enquanto a cobrança não é ligada, o trial não bloqueia o acesso.
+O cadastro público concede **trial de 30 dias** (sem cartão), ligado ao estado da assinatura. Planos por empresa, decididos em 2026-12-12: **Essencial R$ 79,90/mês** (empresa única, módulos essenciais e loja online) e **Completo R$ 149,90/mês** (filiais, segmentos avançados — vestuário/farmácia/eletrônicos/autopeças — e grupo de empresas/diretoria). Limites são suaves e só recusam criação nova fora do plano, com mensagem clara; empresa sem plano definido não perde nada.
+
+Pagamento **via Pix manual**: a tela Assinatura (ADM da empresa) mostra valor e chave da plataforma (`ASSINATURA_PIX_*`), a empresa registra o comprovante e a plataforma confirma na tela Empresas e Assinaturas (allowlist `PLATAFORMA_ADMIN_MATRICULAS` e/ou `ADMIN_EMAIL`), estendendo o vencimento por um mês com auditoria. Carência de 7 dias após o vencimento.
+
+O bloqueio é por ambiente e **começa desligado**: `ASSINATURA_MODO=aviso` (padrão — só banner/tela, ninguém bloqueado), `suave` (empresa bloqueada lê, mas escrita nova recebe 402) ou `total` (usuário comum recebe 402 e o ADM entra em sessão restrita para pagar/exportar). A empresa 1 (Casa de Assados) é **sempre isenta**, em qualquer modo. Detalhes, como ligar cada modo e limites honestos: [docs/COBRANCA_ASSINATURA.md](docs/COBRANCA_ASSINATURA.md).
 
 ## Estrutura do repositório
 
@@ -238,7 +248,6 @@ O cadastro público concede **trial de 30 dias**. A cobrança recorrente está d
 
 Os itens abaixo estão em construção ou planejamento e **não devem ser tratados como funcionalidades prontas**:
 
-- Cobrança recorrente das empresas da plataforma (desenho pronto, preço a definir).
 - Ponte autorizada entre o LcA-ERP e o EDRAS 360°, para diagnóstico e relatórios com consentimento de cada empresa.
 - Camadas seguintes dos grupos de empresas: projeção de lucro/prejuízo, estratégias para déficit/superávit, análise matinal assistida por IA, compra/venda de marcas e eleição para CEO.
 
