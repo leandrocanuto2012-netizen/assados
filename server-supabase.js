@@ -8502,65 +8502,41 @@ app.get('/api/pdv/usuario/consultas', (req, res) => {
 // Desativada de propósito; não reativar sem escopo por empresa da sessão.
 app.get('/api/funcionarios/completo', (req, res) => res.status(410).json({ sucesso: false, erro: 'Rota desativada. Use GET /api/funcionarios.' }));
 
-// Editar funcionário
-app.put('/api/funcionarios/:id', async (req, res) => {
-  try {
-    const { id } = req.params;
-    // Senha inicial curta é recusada (mesma regra do POST /salvar).
-    if (req.body && typeof req.body.senha === 'string' && req.body.senha.length > 0 && req.body.senha.length < 8) {
-      return res.status(400).json({ sucesso: false, erro: 'A senha inicial precisa ter no mínimo 8 caracteres.' });
-    }
-    // Mesmo tratamento do POST /salvar (sanitizarFuncionario, v13): só colunas
-    // de public.funcionarios entram, senha nova vira senha_hash e a senha em
-    // texto puro nunca chega ao banco.
-    const dados = sanitizarFuncionario(req.body);
-    // Promover alguém a administrador exige sessão de administrador.
-    if (payloadDefineAdmin(dados) && !ehAdminTotal(req.usuario)) {
-      return res.status(403).json({ sucesso: false, erro: 'Somente um administrador pode criar ou alterar funcionário administrador.' });
-    }
-    const editado_por = (req.usuario && (req.usuario.matricula || req.usuario.id)) || req.headers['matricula'] || 'sistema';
+// Editar funcionário: rota antiga sem nenhum chamador (o painel edita via
+// POST /api/funcionarios/salvar, já escopado por empresa). Atualizava direto
+// no Supabase por id, SEM filtro de empresa — admin/gerente de uma empresa
+// alterava funcionário de outra (inclusive a senha) chutando o id.
+// Desativada de propósito; não reativar sem escopo por empresa da sessão.
+app.put('/api/funcionarios/:id', (req, res) => res.status(410).json({ sucesso: false, erro: 'Rota desativada. Use POST /api/funcionarios/salvar.' }));
 
-    const { data, error } = await supabase
-      .from('funcionarios')
-      .update({
-        ...dados,
-        permissao_alterada_por: editado_por,
-        permissao_alterada_em: new Date()
-      })
-      .eq('id', id)
-      .select();
-
-    if (error) throw error;
-    res.json({ sucesso: true, dados: data[0] });
-  } catch (erro) {
-    res.status(400).json({ sucesso: false, erro: erro.message });
+// Dados sensíveis (nível 5 e 6): a autoridade vem da SESSÃO (nível do
+// funcionário logado), nunca de cabeçalho enviado pelo cliente — o antigo
+// 'nivel-permissao' era forjável por qualquer um. O painel (botão Sigilo,
+// nível >= 5) ainda pede a senha de um administrador da própria empresa,
+// conferida aqui; o alvo é buscado só dentro da empresa da sessão, então
+// funcionário de outra empresa responde como inexistente.
+app.get('/api/funcionarios/:id/sensiveis', (req, res) => {
+  const nivel = Number((req.usuario && req.usuario.nivel_permissao) || 0);
+  if (!ehAdminTotal(req.usuario) && nivel < 5) {
+    return res.status(403).json({ sucesso: false, erro: 'Acesso restrito a Gerente e Administrador' });
   }
-});
-
-// Dados sensíveis (apenas nível 5 e 6)
-app.get('/api/funcionarios/:id/sensiveis', async (req, res) => {
-  try {
-    const { id } = req.params;
-    const usuarioNivel = parseInt(req.headers['nivel-permissao'] || 0);
-    
-    if (usuarioNivel < 5) {
-      return res.status(403).json({ 
-        sucesso: false, 
-        erro: 'Acesso restrito a Gerente e Administrador' 
-      });
-    }
-
-    const { data, error } = await supabase
-      .from('funcionarios')
-      .select('dados_sensiveis')
-      .eq('id', id)
-      .single();
-
-    if (error) throw error;
-    res.json({ sucesso: true, dados: data.dados_sensiveis });
-  } catch (erro) {
-    res.status(400).json({ sucesso: false, erro: erro.message });
-  }
+  const alvo = daEmpresa(req, DB.funcionarios || []).find(f => String(f.id) === String(req.params.id));
+  if (!alvo) return res.status(404).json({ sucesso: false, erro: 'Funcionário não encontrado.' });
+  const senhaAdm = senhaAdministradorDe(req);
+  const adm = senhaAdm && daEmpresa(req, DB.funcionarios || []).find(f =>
+    verificarSenha(f.senha_hash, senhaAdm) &&
+    (['admin', 'adm', 'administrador', 'administrador geral'].includes(String(f.role || '').toLowerCase()) || Number(f.nivel_permissao || 0) >= 6));
+  if (!adm) return res.status(403).json({ sucesso: false, erro: 'Senha do administrador inválida.' });
+  const funcionario = {
+    id: alvo.id, nome: alvo.nome || null, matricula: alvo.matricula || null,
+    cpf: alvo.cpf || null, data_nascimento: alvo.data_nascimento || null,
+    telefone: alvo.telefone || null, email: alvo.email || null,
+    endereco: alvo.endereco || null, banco: alvo.banco || null,
+    agencia: alvo.agencia || null, conta: alvo.conta || null,
+    pix: alvo.pix || null, contato_emergencia: alvo.contato_emergencia || null,
+    pis: alvo.pis || null, titulo: alvo.titulo || null, dep: alvo.dep ?? null
+  };
+  res.json({ sucesso: true, funcionario, dados: funcionario });
 });
 
 // Endpoint antigo era público; desabilitado para impedir tomada de conta.

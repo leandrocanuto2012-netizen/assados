@@ -367,7 +367,10 @@ function moduloDaRota(metodo, caminho) {
     return mapa[partes[1]] || 'ponto';
   }
   if (seg === 'funcionarios') {
-    if (partes[1] === 'sensiveis') return 'admin';
+    // /funcionarios/:id/sensiveis fica no módulo 'funcionarios' de propósito:
+    // gerente (nível 5) acessa com a senha do administrador, e o handler
+    // impõe nível 5/6 da sessão + senha de admin da própria empresa.
+    // (Antes lia partes[1], que é o id — a regra 'admin' nunca valia.)
     return 'funcionarios';
   }
   if (seg === 'checklists' || seg === 'checklist') {
