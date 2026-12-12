@@ -837,6 +837,22 @@ function controleSistemaDe(req) {
 }
 let backupTimer = null;
 
+// Carga paginada: o PostgREST corta select sem range em 1000 linhas.
+// Tabela com mais de 1000 registros carregava truncada — registro de
+// hoje fora da memória (tesouraria duplicava contra o unique do banco)
+// e nextId podendo colidir com id não carregado. Página até esgotar.
+async function lerTabelaInteira(tabela) {
+  const linhas = [];
+  const PAGINA = 1000;
+  for (let inicio = 0; ; inicio += PAGINA) {
+    const { data, error } = await supabase.from(tabela).select('*').range(inicio, inicio + PAGINA - 1);
+    if (error) return { data: null, error };
+    linhas.push(...(data || []));
+    if (!data || data.length < PAGINA) break;
+  }
+  return { data: linhas, error: null };
+}
+
 async function loadDB() {
   if (USAR_SUPABASE) {
     console.log('🔌 Conectando ao Supabase:', SUPABASE_URL);
@@ -844,7 +860,7 @@ async function loadDB() {
     DB = {};
     for (const tabela of TABELAS) {
       try {
-        const { data, error } = await supabase.from(tabela).select('*');
+        const { data, error } = await lerTabelaInteira(tabela);
         if (!error) DB[tabela] = data || [];
         else { DB[tabela] = []; falhas.push(tabela); console.error(`Erro ao ler tabela ${tabela}:`, error.message); }
       } catch(e) { DB[tabela] = []; falhas.push(tabela); console.error(`Erro ao ler tabela ${tabela}:`, e.message); }
@@ -1094,12 +1110,12 @@ async function criarBackup() {
     if (USAR_SUPABASE) {
       const colecoes = {};
       for (const tabela of TABELAS) {
-        const { data, error } = await supabase.from(tabela).select('*');
+        const { data, error } = await lerTabelaInteira(tabela);
         if (error) throw new Error(`Falha lendo ${tabela}: ${error.message}`);
         colecoes[tabela] = data || [];
       }
       for (const tabela of ['login_security', 'support_tickets']) {
-        const { data, error } = await supabase.from(tabela).select('*');
+        const { data, error } = await lerTabelaInteira(tabela);
         if (error) throw new Error(`Falha lendo ${tabela}: ${error.message}. Execute a migração de segurança antes de habilitar backups.`);
         colecoes[tabela] = data || [];
       }
@@ -1111,7 +1127,7 @@ async function criarBackup() {
           ? ['grupos', 'grupo_diretores', 'grupo_valor_marca_historico', 'grupo_prestacoes']
           : ['grupos', 'grupo_diretores'];
         for (const tabela of tabelasGrupo) {
-          const { data, error: erroGrupo } = await supabase.from(tabela).select('*');
+          const { data, error: erroGrupo } = await lerTabelaInteira(tabela);
           if (erroGrupo) throw new Error(`Falha lendo ${tabela}: ${erroGrupo.message}`);
           colecoes[tabela] = data || [];
         }
