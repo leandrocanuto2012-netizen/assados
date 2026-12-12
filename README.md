@@ -46,11 +46,11 @@ Estado honesto de cada segmento (verificação ao vivo em 2026-12-12):
 
 - **Restaurante — o mais completo:** comandas por mesa, pedidos do site, ficha técnica e produção. Lacunas são refinamento (taxa de serviço, tela de cozinha em tempo real).
 - **Açougue — funciona com lacunas:** preço por kg e peso manual no PDV. Falta validade dos cortes e rendimento/desossa.
-- **Farmácia — funciona com lacunas:** lote, validade, baixa FEFO e alerta de vencimento funcionam; a venda no PDV ainda não baixa o lote automaticamente.
-- **Vestuário — funciona com lacunas:** grade de tamanhos/cores funciona; a venda ainda não baixa a variação escolhida.
+- **Farmácia — funciona com lacunas:** lote, validade, alerta de vencimento e baixa FEFO automática na venda (pula lote vencido; estorno devolve aos lotes).
+- **Vestuário — funciona com lacunas:** grade de tamanhos/cores com baixa automática da variação escolhida no PDV (estorno devolve).
 - **Mercado/mercearia — funciona com lacunas:** PDV e categorias de gôndola; validade de perecível ainda não liberada para o segmento.
 - **Eletrônicos:** garantia por venda, número de série e prazo configurável.
-- **Autopeças — não pronto:** ainda sem campo de aplicação veicular (veículo/modelo/ano) e sem garantia liberada para o segmento; hoje é comércio genérico com categorias de autopeças.
+- **Autopeças — pronto para venda:** aplicação veicular por peça (montadora, modelo, ano inicial/final e motor), código do fabricante e códigos alternativos/equivalentes, busca de balcão por código/aplicação/nome/SKU na tela de Produtos e no PDV, garantia por venda com série/lote e prazo de 1 a 60 meses (mesmo módulo de eletrônicos) e OS de mecânica com veículo, placa e cliente. Limites: aplicação é cadastro manual (sem catálogo de montadoras importado) e a garantia é registrada após a venda, na tela de Vendas.
 
 ## Grupos de empresas e diretoria
 
@@ -232,7 +232,7 @@ O cadastro público concede **trial de 30 dias**. A cobrança recorrente está d
 
 - **Instância única:** rode um único processo do servidor (ver “Persistência confirmada e instância única”). Duas instâncias ao mesmo tempo podem sobrescrever dado novo uma da outra até o redesenho transacional completo.
 - **WhatsApp em instância única:** o atendimento/bot de WhatsApp atende hoje a empresa 1; WhatsApp próprio por empresa é passo futuro.
-- Baixa automática de grade (vestuário) e de lote FEFO (farmácia) na venda ainda não ligadas; autopeças não está pronto para venda (ver Segmentos).
+- Catálogo de aplicação veicular de autopeças é manual (sem importação de catálogo de montadoras); a garantia da peça é registrada após a venda, não automaticamente no PDV.
 
 ## Roteiro
 

@@ -5413,6 +5413,15 @@ app.get('/api/produtos', (req, res) => {
   if (!req.usuario || req.loja_empresa_id) return res.json({ produtos: daEmpresa(req, DB.produtos || []).filter(p => p.status === 'ATIVO' && p.categoria !== 'Insumos' && !ehProdutoTeste(p)).map(produtoPublico) });
   const incluirArquivados = String(req.query.incluir_arquivados || '') === '1';
   const listaProdutos = daEmpresa(req, DB.produtos || []).filter(p => incluirArquivados || (String(p.status || '').toUpperCase() !== 'ARQUIVADO' && !p.arquivado));
+  // Autopeças: a listagem já traz aplicação/códigos (só neste segmento;
+  // nos outros a resposta é exatamente a de hoje).
+  if (recursoHabilitado('autopecas', empresaIdDe(req))) {
+    const comAplicacao = listaProdutos.map(p => {
+      const aplicacao = lerAplicacao(p.id, empresaIdDe(req));
+      return { ...p, autopecas: aplicacao, resumo_aplicacao: resumoAplicacao(aplicacao) };
+    });
+    return res.json({ produtos: comVersaoRegistro(req, 'produtos', comAplicacao) });
+  }
   res.json({ produtos: comVersaoRegistro(req, 'produtos', listaProdutos) });
 });
 app.post('/api/produtos/salvar', (req, res) => {
@@ -5472,9 +5481,9 @@ app.post('/api/produtos/salvar', (req, res) => {
   res.json({ sucesso: true, id: novo.id, versao_registro: 1 });
 });
 
-// ===== MÓDULOS ESSENCIAIS POR SEGMENTO (grade / lotes / garantia) =====
+// ===== MÓDULOS ESSENCIAIS POR SEGMENTO (grade / lotes / garantia / autopeças) =====
 // Armazenamento: JSON em `configuracoes_sistema` (chaves abaixo) — zero
-// migração, nenhuma tabela nova, /api/status continua 94/94. O dado só
+// migração, nenhuma tabela nova, /api/status continua 95/95. O dado só
 // vale para o segmento correspondente; sem o segmento publicado, os
 // endpoints recusam (400) e o front nem mostra as telas. Outros segmentos
 // não mudam: sem grade/lote/garantia, o produto e a venda funcionam como
@@ -5494,13 +5503,16 @@ function salvarJSONConfig(chave, valor, empresaId) {
   saveDB();
 }
 function segmentoEmpresa(empresaId) { return String(configSistema('empresa_segmento', empresaId) || '').trim(); }
-// Recurso -> segmento que o habilita. Decisão mínima: grade só no
-// vestuário, lotes só na farmácia, garantia só em eletrônicos.
-const SEGMENTO_DO_RECURSO = { grade: 'vestuario', lotes: 'farmacia', garantia: 'eletronicos' };
-function recursoHabilitado(recurso, empresaId) { return segmentoEmpresa(empresaId) === SEGMENTO_DO_RECURSO[recurso]; }
+// Recurso -> segmentos que o habilitam. Grade só no vestuário, lotes só
+// na farmácia, aplicação veicular só em autopeças e garantia em
+// eletrônicos E autopeças (peça vendida com série/lote e prazo — nos
+// demais segmentos o módulo continua recusando, sem afrouxar).
+const SEGMENTOS_DO_RECURSO = { grade: ['vestuario'], lotes: ['farmacia'], garantia: ['eletronicos', 'autopecas'], autopecas: ['autopecas'] };
+function recursoHabilitado(recurso, empresaId) { return (SEGMENTOS_DO_RECURSO[recurso] || []).includes(segmentoEmpresa(empresaId)); }
 function exigirRecurso(recurso, res, req) {
   if (recursoHabilitado(recurso, req ? empresaIdDe(req) : undefined)) return true;
-  res.status(400).json({ sucesso: false, erro: 'Este recurso só vale para o segmento ' + (SEGMENTOS_EMPRESA[SEGMENTO_DO_RECURSO[recurso]] || SEGMENTO_DO_RECURSO[recurso]) + '. Publique o segmento em Configurações > Segmento.' });
+  const nomes = (SEGMENTOS_DO_RECURSO[recurso] || []).map(x => SEGMENTOS_EMPRESA[x] || x).join(' ou ');
+  res.status(400).json({ sucesso: false, erro: 'Este recurso só vale para o segmento ' + nomes + '. Publique o segmento em Configurações > Segmento.' });
   return false;
 }
 function dataISOValida(s) {
@@ -5753,7 +5765,198 @@ app.get('/api/farmacia/alertas-lotes', (req, res) => {
   res.json({ sucesso: true, dias, vencidos, vencendo });
 });
 
-// --- Garantia (eletrônicos) ---
+// --- Autopeças: aplicação veicular + códigos + busca ---
+// Mesmo armazenamento JSON em configuracoes_sistema (chave por produto,
+// como grade/lotes): zero migração e o dado persiste desde o deploy.
+// Estrutura: { fabricante, codigo_fabricante, codigos_alternativos: [],
+// aplicacoes: [{ montadora, modelo, ano_inicio, ano_fim, motor }] }.
+function chaveAutopecas(produtoId) { return 'autopecas_produto_' + produtoId; }
+function aplicacaoVazia() { return { fabricante: '', codigo_fabricante: '', codigos_alternativos: [], aplicacoes: [] }; }
+function lerAplicacao(produtoId, empresaId) {
+  const a = lerJSONConfig(chaveAutopecas(produtoId), null, empresaId);
+  if (!a || typeof a !== 'object' || Array.isArray(a)) return aplicacaoVazia();
+  return {
+    fabricante: String(a.fabricante || ''),
+    codigo_fabricante: String(a.codigo_fabricante || ''),
+    codigos_alternativos: Array.isArray(a.codigos_alternativos) ? a.codigos_alternativos.map(x => String(x)) : [],
+    aplicacoes: Array.isArray(a.aplicacoes) ? a.aplicacoes : []
+  };
+}
+function normalizarBuscaAutopecas(v) {
+  return String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+}
+function normalizarCodigoAutopecas(v) { return normalizarBuscaAutopecas(v).replace(/[^a-z0-9]/g, ''); }
+function resumoAplicacao(a) {
+  const partes = (a.aplicacoes || []).map(x => {
+    const anos = (x.ano_inicio || x.ano_fim) ? ' ' + (x.ano_inicio || '...') + '-' + (x.ano_fim || '...') : '';
+    return [x.montadora, x.modelo].filter(Boolean).join(' ') + anos + (x.motor ? ' ' + x.motor : '');
+  }).filter(Boolean);
+  return partes.join('; ');
+}
+function estoqueProdutoVisivel(req, produto) {
+  const visiveis = unidadesVisiveisDoUsuario(req.usuario);
+  return daEmpresa(req, DB.estoque || [])
+    .filter(e => (String(e.produto_id) === String(produto.id)
+      // Linha antiga só com SKU (entrada WMS): conta para a peça do SKU.
+      || (!e.produto_id && produto.sku && String(e.sku || '').trim().toUpperCase() === String(produto.sku).trim().toUpperCase()))
+      && (visiveis === null || visiveis.includes(Number(e.unidade_id))))
+    .reduce((soma, e) => soma + Number(e.qty || 0), 0);
+}
+app.get('/api/produtos/:id/aplicacao', (req, res) => {
+  if (!exigirRecurso('autopecas', res, req)) return;
+  const produto = daEmpresa(req, DB.produtos || []).find(p => String(p.id) === String(req.params.id));
+  if (!produto) return res.status(404).json({ sucesso: false, erro: 'Produto não encontrado.' });
+  const aplicacao = lerAplicacao(produto.id, empresaIdDe(req));
+  res.json({ sucesso: true, produto_id: produto.id, aplicacao, resumo: resumoAplicacao(aplicacao) });
+});
+app.post('/api/produtos/:id/aplicacao', (req, res) => {
+  if (!exigirRecurso('autopecas', res, req)) return;
+  const produto = daEmpresa(req, DB.produtos || []).find(p => String(p.id) === String(req.params.id));
+  if (!produto) return res.status(404).json({ sucesso: false, erro: 'Produto não encontrado.' });
+  if (!podeOperarUnidade(req.usuario, produto.unidade_id || unidadeMatrizEmpresa(empresaIdDe(req)) || 1)) return res.status(403).json({ sucesso: false, erro: 'Produto de outra unidade.' });
+  const b = req.body || {};
+  const texto = (v, max) => String(v === undefined || v === null ? '' : v).trim().slice(0, max);
+  if (b.fabricante !== undefined && typeof b.fabricante !== 'string') return res.status(400).json({ sucesso: false, erro: 'Fabricante inválido.' });
+  if (b.codigo_fabricante !== undefined && typeof b.codigo_fabricante !== 'string') return res.status(400).json({ sucesso: false, erro: 'Código do fabricante inválido.' });
+  const fabricante = texto(b.fabricante, 60);
+  const codigoFabricante = texto(b.codigo_fabricante, 60);
+  if (String(b.fabricante || '').trim().length > 60) return res.status(400).json({ sucesso: false, erro: 'Fabricante muito longo — no máximo 60 caracteres.' });
+  if (String(b.codigo_fabricante || '').trim().length > 60) return res.status(400).json({ sucesso: false, erro: 'Código do fabricante muito longo — no máximo 60 caracteres.' });
+  // Códigos alternativos/equivalentes: lista ou texto separado por vírgula/;.
+  let alternativosBrutos = b.codigos_alternativos;
+  if (typeof alternativosBrutos === 'string') alternativosBrutos = alternativosBrutos.split(/[,;\n]/);
+  if (alternativosBrutos === undefined || alternativosBrutos === null) alternativosBrutos = [];
+  if (!Array.isArray(alternativosBrutos)) return res.status(400).json({ sucesso: false, erro: 'Códigos alternativos inválidos — envie uma lista.' });
+  if (alternativosBrutos.length > 20) return res.status(400).json({ sucesso: false, erro: 'No máximo 20 códigos alternativos por peça.' });
+  const vistosAlt = new Set();
+  const codigosAlternativos = [];
+  for (const bruto of alternativosBrutos) {
+    if (typeof bruto !== 'string' && typeof bruto !== 'number') return res.status(400).json({ sucesso: false, erro: 'Código alternativo inválido.' });
+    const codigo = texto(bruto, 60);
+    if (!codigo) continue;
+    if (String(bruto).trim().length > 60) return res.status(400).json({ sucesso: false, erro: 'Código alternativo muito longo — no máximo 60 caracteres.' });
+    const chave = normalizarCodigoAutopecas(codigo);
+    if (vistosAlt.has(chave)) continue;
+    vistosAlt.add(chave);
+    codigosAlternativos.push(codigo);
+  }
+  // Aplicações: cada linha é um veículo compatível.
+  const aplicacoesBrutas = (b.aplicacoes === undefined || b.aplicacoes === null) ? [] : b.aplicacoes;
+  if (!Array.isArray(aplicacoesBrutas)) return res.status(400).json({ sucesso: false, erro: 'Aplicações inválidas — envie uma lista.' });
+  if (aplicacoesBrutas.length > 30) return res.status(400).json({ sucesso: false, erro: 'No máximo 30 aplicações por peça.' });
+  const anoMaximo = new Date().getFullYear() + 2;
+  const aplicacoes = [];
+  const vistosAplicacao = new Set();
+  for (const item of aplicacoesBrutas) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return res.status(400).json({ sucesso: false, erro: 'Aplicação inválida.' });
+    const montadora = texto(item.montadora, 40);
+    const modelo = texto(item.modelo, 60);
+    const motor = texto(item.motor, 40);
+    if (!modelo) return res.status(400).json({ sucesso: false, erro: 'Toda aplicação precisa do modelo do veículo (ex.: Gol, Onix, Hilux).' });
+    const ano = (v, rotulo) => {
+      if (v === undefined || v === null || v === '') return null;
+      const n = Number(v);
+      if (!Number.isInteger(n) || n < 1950 || n > anoMaximo) throw new Error(rotulo + ' inválido — informe um ano entre 1950 e ' + anoMaximo + '.');
+      return n;
+    };
+    let anoInicio = null, anoFim = null;
+    try { anoInicio = ano(item.ano_inicio, 'Ano inicial'); anoFim = ano(item.ano_fim, 'Ano final'); }
+    catch (e) { return res.status(400).json({ sucesso: false, erro: e.message }); }
+    if (anoInicio !== null && anoFim !== null && anoFim < anoInicio) return res.status(400).json({ sucesso: false, erro: 'Ano final menor que o ano inicial na aplicação ' + modelo + '.' });
+    const chave = [montadora, modelo, anoInicio, anoFim, motor].join('|').toLowerCase();
+    if (vistosAplicacao.has(chave)) return res.status(400).json({ sucesso: false, erro: 'Aplicação duplicada: ' + modelo + '.' });
+    vistosAplicacao.add(chave);
+    aplicacoes.push({ montadora, modelo, ano_inicio: anoInicio, ano_fim: anoFim, motor });
+  }
+  // Código do fabricante único por fabricante na empresa (como o SKU):
+  // evita cadastrar a mesma peça duas vezes com o mesmo código.
+  if (codigoFabricante) {
+    const chaveCodigo = normalizarBuscaAutopecas(fabricante) + '|' + normalizarCodigoAutopecas(codigoFabricante);
+    for (const outro of daEmpresa(req, DB.produtos || [])) {
+      if (String(outro.id) === String(produto.id)) continue;
+      if (['ARQUIVADO', 'INATIVO'].includes(String(outro.status || '').toUpperCase())) continue;
+      const outra = lerAplicacao(outro.id, empresaIdDe(req));
+      if (outra.codigo_fabricante && (normalizarBuscaAutopecas(outra.fabricante) + '|' + normalizarCodigoAutopecas(outra.codigo_fabricante)) === chaveCodigo) {
+        return res.status(409).json({ sucesso: false, erro: 'Já existe uma peça com o código do fabricante "' + codigoFabricante + '"' + (fabricante ? ' (' + fabricante + ')' : '') + ': ' + (outro.nome || 'sem nome') + '. Edite a peça existente ou confira o código.' });
+      }
+    }
+  }
+  const aplicacao = { fabricante, codigo_fabricante: codigoFabricante, codigos_alternativos: codigosAlternativos, aplicacoes };
+  salvarJSONConfig(chaveAutopecas(produto.id), aplicacao, empresaIdDe(req));
+  res.json({ sucesso: true, produto_id: produto.id, aplicacao, resumo: resumoAplicacao(aplicacao) });
+});
+// Busca de balcão: texto livre (nome, SKU, código do fabricante,
+// alternativo, montadora/modelo/motor, ano) e/ou filtros de aplicação.
+// Tudo escopado na empresa da sessão; código casa sem pontuação/caixa.
+app.get('/api/autopecas/busca', (req, res) => {
+  if (!exigirRecurso('autopecas', res, req)) return;
+  const q = normalizarBuscaAutopecas(req.query.q);
+  const qCodigo = normalizarCodigoAutopecas(req.query.q);
+  const filtroMontadora = normalizarBuscaAutopecas(req.query.montadora);
+  const filtroModelo = normalizarBuscaAutopecas(req.query.modelo);
+  const filtroMotor = normalizarBuscaAutopecas(req.query.motor);
+  let filtroAno = null;
+  if (req.query.ano !== undefined && String(req.query.ano).trim() !== '') {
+    filtroAno = Number(req.query.ano);
+    if (!Number.isInteger(filtroAno) || filtroAno < 1950 || filtroAno > new Date().getFullYear() + 2) {
+      return res.status(400).json({ sucesso: false, erro: 'Ano inválido — informe um ano com 4 dígitos (ex.: 2018).' });
+    }
+  }
+  const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+  const resultados = [];
+  for (const produto of daEmpresa(req, DB.produtos || [])) {
+    if (['ARQUIVADO', 'INATIVO'].includes(String(produto.status || '').toUpperCase()) || produto.arquivado) continue;
+    const aplicacao = lerAplicacao(produto.id, empresaIdDe(req));
+    const aplicacoes = aplicacao.aplicacoes || [];
+    const casaAplicacao = (fn) => aplicacoes.some(fn);
+    if (filtroMontadora && !casaAplicacao(a => normalizarBuscaAutopecas(a.montadora).includes(filtroMontadora))) continue;
+    if (filtroModelo && !casaAplicacao(a => normalizarBuscaAutopecas(a.modelo).includes(filtroModelo))) continue;
+    if (filtroMotor && !casaAplicacao(a => normalizarBuscaAutopecas(a.motor).includes(filtroMotor))) continue;
+    if (filtroAno !== null && !casaAplicacao(a =>
+      (a.ano_inicio === null || a.ano_inicio === undefined || filtroAno >= Number(a.ano_inicio)) &&
+      (a.ano_fim === null || a.ano_fim === undefined || filtroAno <= Number(a.ano_fim)) &&
+      (a.ano_inicio !== null && a.ano_inicio !== undefined || a.ano_fim !== null && a.ano_fim !== undefined))) continue;
+    let pontos = 0;
+    if (tokens.length) {
+      const codigos = [produto.sku, aplicacao.codigo_fabricante, ...(aplicacao.codigos_alternativos || [])].filter(Boolean);
+      const textoBuscavel = normalizarBuscaAutopecas([
+        produto.nome, produto.sku, produto.categoria, aplicacao.fabricante,
+        aplicacao.codigo_fabricante, ...(aplicacao.codigos_alternativos || []),
+        ...aplicacoes.map(a => [a.montadora, a.modelo, a.motor].filter(Boolean).join(' '))
+      ].join(' '));
+      const codigosNorm = codigos.map(normalizarCodigoAutopecas);
+      let casaTudo = true;
+      for (const token of tokens) {
+        const tokenCodigo = normalizarCodigoAutopecas(token);
+        const anoToken = /^\d{4}$/.test(token) ? Number(token) : null;
+        const casaAno = anoToken !== null && casaAplicacao(a =>
+          (a.ano_inicio === null || a.ano_inicio === undefined || anoToken >= Number(a.ano_inicio)) &&
+          (a.ano_fim === null || a.ano_fim === undefined || anoToken <= Number(a.ano_fim)) &&
+          (a.ano_inicio !== null && a.ano_inicio !== undefined || a.ano_fim !== null && a.ano_fim !== undefined));
+        if (textoBuscavel.includes(token) || (tokenCodigo && codigosNorm.some(c => c.includes(tokenCodigo))) || casaAno) {
+          if (tokenCodigo && codigosNorm.some(c => c === tokenCodigo)) pontos += 10;
+          else if (tokenCodigo && codigosNorm.some(c => c.startsWith(tokenCodigo))) pontos += 5;
+          else pontos += 1;
+        } else { casaTudo = false; break; }
+      }
+      if (!casaTudo) continue;
+      if (qCodigo && codigosNorm.some(c => c === qCodigo)) pontos += 20;
+    }
+    resultados.push({
+      id: produto.id, nome: produto.nome, sku: produto.sku || '', categoria: produto.categoria || '',
+      preco_venda: Number(produto.preco_venda || 0), custo: Number(produto.custo || 0),
+      status: produto.status || 'ATIVO', estoque: estoqueProdutoVisivel(req, produto),
+      fabricante: aplicacao.fabricante, codigo_fabricante: aplicacao.codigo_fabricante,
+      codigos_alternativos: aplicacao.codigos_alternativos, aplicacoes,
+      resumo_aplicacao: resumoAplicacao(aplicacao), _pontos: pontos
+    });
+  }
+  resultados.sort((a, b) => (b._pontos - a._pontos) || String(a.nome || '').localeCompare(String(b.nome || '')));
+  const limite = Math.max(1, Math.min(100, Number(req.query.limite) || 50));
+  res.json({ sucesso: true, total: resultados.length, produtos: resultados.slice(0, limite).map(({ _pontos, ...resto }) => resto) });
+});
+
+// --- Garantia (eletrônicos e autopeças) ---
 app.post('/api/garantias', (req, res) => {
   if (!exigirRecurso('garantia', res, req)) return;
   const b = req.body || {};
@@ -5764,7 +5967,7 @@ app.post('/api/garantias', (req, res) => {
   const produto = daEmpresa(req, DB.produtos || []).find(p => String(p.id) === String(b.produto_id));
   if (!produto) return res.status(404).json({ sucesso: false, erro: 'Produto não encontrado.' });
   const itens = Array.isArray(venda.itens) ? venda.itens : [];
-  if (!itens.some(it => String(it.produto_id) === String(produto.id))) return res.status(400).json({ sucesso: false, erro: 'Este produto não está nos itens da venda #' + venda.id + '.' });
+  if (!itens.some(it => String(it.produto_id ?? it.produtoId ?? it.product_id ?? it.id) === String(produto.id))) return res.status(400).json({ sucesso: false, erro: 'Este produto não está nos itens da venda #' + venda.id + '.' });
   const serial = String(b.serial || '').trim().slice(0, 60);
   if (!serial) return res.status(400).json({ sucesso: false, erro: 'Informe o número de série do produto.' });
   const meses = Number(b.meses);

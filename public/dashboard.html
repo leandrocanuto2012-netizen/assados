@@ -2954,6 +2954,9 @@ async function renderCaixa(){
             <input id="vCliente" placeholder="Balcão" style="display:none;margin-top:6px">
           </div>
           <div class="form-group"><label>Forma Pagamento</label><select id="vPagto">${formasPagamento.map(forma=>`<option value="${forma}" ${forma===configPdv.forma_padrao?'selected':''}>${rotulosPagamento[forma]}</option>`).join('')}</select></div>
+          ${empresaSegmento==='autopecas'?`<div class="form-group" style="grid-column:1/-1"><label>Buscar peça (código, equivalente, modelo/ano/motor)</label>
+            <input id="vBuscaPeca" placeholder="Ex.: OC90, filtro Gol 2018 1.0..." oninput="buscarPecasPdvDebounce()" onkeydown="if(event.key==='Enter'){event.preventDefault();buscarPecasPdv();}">
+            <div id="vBuscaPecaResultados" style="margin-top:6px;display:grid;gap:6px"></div></div>`:''}
           <div class="form-group"><label>Produto</label><select id="vProduto"></select></div>
           <div class="form-group" id="vVariacaoBox" style="display:none"><label>Variação (tamanho/cor) *</label><select id="vVariacao"></select></div>
           <div class="form-group"><label>Quantidade</label><input id="vQty" type="number" value="1" min="0.1" step="0.1"></div>
@@ -3009,7 +3012,8 @@ async function renderCaixa(){
   const sel = document.getElementById('vProduto');
   if(sel && prods.produtos) prods.produtos.forEach(p=>{
     const o = document.createElement('option'); o.value=JSON.stringify({id:p.id,nome:p.nome,preco:p.preco_venda,sku:p.sku,preco_kg:p.preco_por_kg});
-    o.textContent = p.nome+' - R$ '+parseFloat(p.preco_venda).toFixed(2); sel.appendChild(o);
+    const extra = (empresaSegmento==='autopecas' && p.resumo_aplicacao) ? ' · ' + p.resumo_aplicacao : ((empresaSegmento==='autopecas' && p.autopecas && p.autopecas.codigo_fabricante) ? ' · ' + p.autopecas.codigo_fabricante : '');
+    o.textContent = p.nome+extra+' - R$ '+parseFloat(p.preco_venda||0).toFixed(2); sel.appendChild(o);
   });
   if(sel) sel.onchange = ()=>{ try{document.getElementById('vPreco').value=JSON.parse(sel.value).preco}catch(e){} carregarVariacoesVenda(); };
   carregarVariacoesVenda();
@@ -3045,6 +3049,37 @@ async function carregarVariacoesVenda(){
     const v = grade.find(x=>String(x.id)===String(selVar.value));
     if(v && v.preco_venda!==null && v.preco_venda!==undefined) document.getElementById('vPreco').value = v.preco_venda;
   };
+}
+let _buscaPecaPdvTimer = null;
+function buscarPecasPdvDebounce(){
+  clearTimeout(_buscaPecaPdvTimer);
+  _buscaPecaPdvTimer = setTimeout(buscarPecasPdv, 300);
+}
+async function buscarPecasPdv(){
+  const campo = document.getElementById('vBuscaPeca');
+  const box = document.getElementById('vBuscaPecaResultados');
+  if(!campo || !box) return;
+  const q = String(campo.value||'').trim();
+  if(q.length < 2){ box.innerHTML=''; return; }
+  const r = await apiGET('/api/autopecas/busca?limite=12&q=' + encodeURIComponent(q));
+  if(r.erro){ box.innerHTML = `<span style="font-size:13px;color:var(--danger)">${escaparHtmlIntegracao(r.erro)}</span>`; return; }
+  const lista = r.produtos || [];
+  if(!lista.length){ box.innerHTML = '<span style="font-size:13px;color:var(--muted)">Nenhuma peça encontrada para essa busca.</span>'; return; }
+  window._buscaPecaPdvLista = lista;
+  box.innerHTML = lista.map((p,i)=>`<button type="button" class="btn btn-sm btn-secondary" style="justify-content:flex-start;text-align:left" onclick="selecionarPecaPdv(${i})">
+    <b>${escaparHtmlIntegracao(p.nome)}</b> · ${fmt(p.preco_venda)} · estoque ${Number(p.estoque||0)} un.${p.resumo_aplicacao?' · '+escaparHtmlIntegracao(p.resumo_aplicacao):''}${p.codigo_fabricante?' · cód. '+escaparHtmlIntegracao(p.codigo_fabricante):''}</button>`).join('');
+}
+function selecionarPecaPdv(indice){
+  const p = (window._buscaPecaPdvLista||[])[indice];
+  const sel = document.getElementById('vProduto');
+  if(!p || !sel) return;
+  const valor = JSON.stringify({id:p.id,nome:p.nome,preco:p.preco_venda,sku:p.sku,preco_kg:null});
+  let achou = false;
+  for(const o of sel.options){ try{ if(String(JSON.parse(o.value).id)===String(p.id)){ sel.value=o.value; achou=true; break; } }catch(e){} }
+  if(!achou){ const o=document.createElement('option'); o.value=valor; o.textContent=p.nome+' - R$ '+parseFloat(p.preco_venda||0).toFixed(2); sel.appendChild(o); sel.value=valor; }
+  document.getElementById('vPreco').value = p.preco_venda;
+  const box = document.getElementById('vBuscaPecaResultados'); if(box) box.innerHTML='';
+  toast('Peça selecionada: ' + p.nome + (p.resumo_aplicacao ? ' (' + p.resumo_aplicacao + ')' : ''));
 }
 function adicionarItemVenda(){
   const sel = document.getElementById('vProduto');
@@ -3315,13 +3350,27 @@ async function registrarMovimento(){
 // ===== PRODUTOS =====
 async function renderProdutos(){
   const c = document.getElementById('content');
-  c.innerHTML = `<h1 class="page-title">Produtos</h1><p class="page-sub">Pães, bolos, frangos assados, salgados e bebidas — produção própria.</p>
+  const ehAutopecas = empresaSegmento === 'autopecas';
+  c.innerHTML = `<h1 class="page-title">Produtos</h1><p class="page-sub">${ehAutopecas?'Peças com aplicação veicular, código do fabricante e equivalentes — busque como no balcão.':'Pães, bolos, frangos assados, salgados e bebidas — produção própria.'}</p>
     <div class="tabs">
       <div class="tab active" onclick="tabProdutos('prod',this)">Produtos</div>
       <div class="tab" onclick="tabProdutos('producao',this)">Produção / Insumos</div>
     </div>
     <div id="abaProdutos">
       <div class="card"><button class="btn btn-primary" onclick="modalProduto()"><i data-lucide="plus"></i> Novo Produto</button></div>
+      ${ehAutopecas?`<div class="card" id="buscaAutopecasCard">
+        <div class="card-title"><i data-lucide="search"></i> Buscar peça</div>
+        <p class="card-sub" style="margin:8px 0">Por código do fabricante, código equivalente, nome/SKU ou aplicação (modelo, ano, motor). Ex.: "Gol 2018 1.0" ou o código da peça antiga.</p>
+        <div class="form-grid">
+          <div class="form-group" style="grid-column:span 2"><label>Buscar</label><input id="buscaPecaQ" placeholder="Ex.: filtro oleo Gol 2018, OC90, SKU..." onkeydown="if(event.key==='Enter')buscarPecasProdutos()"></div>
+          <div class="form-group"><label>Modelo</label><input id="buscaPecaModelo" placeholder="Ex.: Onix"></div>
+          <div class="form-group"><label>Ano</label><input id="buscaPecaAno" type="number" min="1950" step="1" placeholder="Ex.: 2019"></div>
+          <div class="form-group"><label>Motor</label><input id="buscaPecaMotor" placeholder="Ex.: 1.4"></div>
+        </div>
+        <div class="form-actions"><button class="btn btn-primary btn-sm" onclick="buscarPecasProdutos()"><i data-lucide="search"></i> Buscar</button>
+        <button class="btn btn-secondary btn-sm" onclick="limparBuscaPecasProdutos()">Limpar</button></div>
+        <div id="buscaPecaInfo" style="font-size:13px;color:var(--muted);margin-top:8px"></div>
+      </div>`:''}
       <div class="card" id="produtosTable"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>
     </div>
     <div id="abaProducao" class="hidden"></div>`;
@@ -3332,16 +3381,29 @@ async function renderProdutos(){
   let _aprov = {};
   try { const ap = await apiGET('/api/produtos/aprovacoes'); (ap.aprovacoes||[]).forEach(a=>{ _aprov[String(a.produto_id)] = a; }); } catch(e) {}
   window._aprovacoesMapa = _aprov;
+  desenharTabelaProdutos(window._produtosLista);
+}
+function desenharTabelaProdutos(lista){
+  const alvo = document.getElementById('produtosTable'); if(!alvo) return;
   const _u = currentUser||{};
   const _souAdminUnidade = ['admin','adm','administrador'].includes(String(_u.role||'').toLowerCase()) || Number(_u.nivel_permissao||0)>=6;
-  document.getElementById('produtosTable').innerHTML = tabelaSimples(window._produtosLista, [
+  const ehAutopecas = empresaSegmento === 'autopecas';
+  alvo.innerHTML = tabelaSimples(lista, [
     {chave:'imagem',titulo:'Foto',render:d=>d.imagem?`<img src="${d.imagem}" alt="" style="width:44px;height:44px;object-fit:cover;border-radius:8px;border:1px solid var(--border)">`:'<span style="font-size:20px">🍖</span>'},
     {chave:'sku',titulo:'SKU'}, {chave:'nome',titulo:'Nome'},
     {chave:'categoria',titulo:'Categoria',render:d=>`<span class="badge cyan">${d.categoria||'-'}</span>`},
-    {chave:'sabor',titulo:'Sabor'},
+    ...(ehAutopecas?[
+      {chave:'aplicacao',titulo:'Aplicação',render:d=>{ const r=rotuloAplicacaoProduto(d); return r.resumo?escaparHtmlIntegracao(r.resumo):'<span style="color:var(--muted)">sem aplicação</span>'; }},
+      {chave:'codigos',titulo:'Cód. fabricante / equivalentes',render:d=>{ const r=rotuloAplicacaoProduto(d); return (r.fabricante?escaparHtmlIntegracao(r.fabricante)+' · ':'')+(r.codigos?escaparHtmlIntegracao(r.codigos):'<span style="color:var(--muted)">-</span>'); }},
+      {chave:'estoque_busca',titulo:'Estoque',render:d=>(d.estoque===undefined||d.estoque===null)?'-':Number(d.estoque||0)+' un.'}
+    ]:[
+      {chave:'sabor',titulo:'Sabor'}
+    ]),
     {chave:'preco_venda',titulo:'Preço',render:d=>fmt(d.preco_venda)},
-    {chave:'preco_por_kg',titulo:'Preço/kg',render:d=>d.preco_por_kg?fmt(d.preco_por_kg):'-'},
-    {chave:'producao_propria',titulo:'Produção',render:d=>d.producao_propria?'<span class="badge ok">Própria</span>':'<span class="badge info">Terceiro</span>'},
+    ...(ehAutopecas?[]:[
+      {chave:'preco_por_kg',titulo:'Preço/kg',render:d=>d.preco_por_kg?fmt(d.preco_por_kg):'-'},
+      {chave:'producao_propria',titulo:'Produção',render:d=>d.producao_propria?'<span class="badge ok">Própria</span>':'<span class="badge info">Terceiro</span>'}
+    ]),
     {chave:'aprovacao',titulo:'Aprovação da unidade',render:d=>{
       const a=(window._aprovacoesMapa||{})[String(d.id)];
       const st=a?a.status:'PENDENTE';
@@ -3353,6 +3415,32 @@ async function renderProdutos(){
     {chave:'status',titulo:'Status',render:d=>`<span class="badge ${d.status==='ATIVO'?'ok':'danger'}">${d.status||'-'}</span>`}
   ], d=>botoesCadastro('produtos',d.id,`<button class="btn btn-sm btn-secondary" title="Editar" onclick="modalProduto(${JSON.stringify(d).replace(/"/g,'&quot;')})"><i data-lucide="pencil"></i></button>`));
   lucide.createIcons();
+}
+async function buscarPecasProdutos(){
+  const params = new URLSearchParams();
+  const q = String(document.getElementById('buscaPecaQ').value||'').trim();
+  const modelo = String(document.getElementById('buscaPecaModelo').value||'').trim();
+  const ano = String(document.getElementById('buscaPecaAno').value||'').trim();
+  const motor = String(document.getElementById('buscaPecaMotor').value||'').trim();
+  if(q) params.set('q', q);
+  if(modelo) params.set('modelo', modelo);
+  if(ano) params.set('ano', ano);
+  if(motor) params.set('motor', motor);
+  const info = document.getElementById('buscaPecaInfo');
+  if(info) info.textContent = 'Buscando...';
+  const r = await apiGET('/api/autopecas/busca?' + params.toString());
+  if(r.erro){ if(info) info.innerHTML = `<span style="color:var(--danger)">${escaparHtmlIntegracao(r.erro)}</span>`; return; }
+  // Mescla com o cadastro completo (editar continua com todos os campos).
+  const porId = {};
+  (window._produtosLista||[]).forEach(p=>{ porId[String(p.id)] = p; });
+  const lista = (r.produtos||[]).map(p=>({ ...(porId[String(p.id)]||{}), ...p, autopecas:{ fabricante:p.fabricante, codigo_fabricante:p.codigo_fabricante, codigos_alternativos:p.codigos_alternativos, aplicacoes:p.aplicacoes } }));
+  if(info) info.textContent = lista.length ? (r.total + ' peça(s) encontrada(s).') : 'Nenhuma peça encontrada — confira o código ou a aplicação.';
+  desenharTabelaProdutos(lista);
+}
+function limparBuscaPecasProdutos(){
+  ['buscaPecaQ','buscaPecaModelo','buscaPecaAno','buscaPecaMotor'].forEach(id=>{ const el=document.getElementById(id); if(el) el.value=''; });
+  const info = document.getElementById('buscaPecaInfo'); if(info) info.textContent='';
+  desenharTabelaProdutos(window._produtosLista||[]);
 }
 function tabProdutos(aba, el){
   document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
@@ -3894,11 +3982,12 @@ async function carregarModuloProduto(produtoId){
   if(!box) return;
   box.innerHTML = '';
   if(!produtoId){
-    if(['vestuario','farmacia'].includes(empresaSegmento)) box.innerHTML = `<p style="font-size:13px;color:var(--muted)">Salve o produto primeiro para cadastrar ${empresaSegmento==='vestuario'?'a grade de tamanhos e cores':'os lotes e validades'}.</p>`;
+    if(['vestuario','farmacia','autopecas'].includes(empresaSegmento)) box.innerHTML = `<p style="font-size:13px;color:var(--muted)">Salve o produto primeiro para cadastrar ${empresaSegmento==='vestuario'?'a grade de tamanhos e cores':empresaSegmento==='farmacia'?'os lotes e validades':'a aplicação veicular e os códigos da peça'}.</p>`;
     return;
   }
   if(empresaSegmento === 'vestuario') return carregarGradeProduto(produtoId, box);
   if(empresaSegmento === 'farmacia') return carregarLotesProduto(produtoId, box);
+  if(empresaSegmento === 'autopecas') return carregarAplicacaoProduto(produtoId, box);
   if(empresaSegmento === 'eletronicos') box.innerHTML = `<p style="font-size:13px;color:var(--muted)">A garantia deste produto é registrada na venda (tela Vendas → botão Garantia), com número de série e prazo em meses.</p>`;
 }
 function totalGrade(grade){ return (grade||[]).reduce((s,v)=>s+Number(v.estoque||0),0); }
@@ -3998,6 +4087,74 @@ async function excluirLoteProduto(loteId){
   const j = await apiDELETE('/api/produtos/' + window._lotesProdutoId + '/lotes/' + loteId);
   if(j && j.sucesso){ toast('Lote excluído.'); carregarLotesProduto(window._lotesProdutoId, document.getElementById('pModuloSegmento')); }
   else toast((j && j.erro) || 'Não foi possível excluir o lote.', 'error');
+}
+/* Autopeças: aplicação veicular + código do fabricante + equivalentes.
+   Só aparece no segmento autopeças; a garantia da peça é registrada na
+   venda (tela Vendas → botão Garantia), igual aos eletrônicos. */
+async function carregarAplicacaoProduto(produtoId, box){
+  box.innerHTML = '<p style="font-size:13px;color:var(--muted)">Carregando aplicação veicular...</p>';
+  const r = await apiGET('/api/produtos/' + produtoId + '/aplicacao');
+  if(r.erro){ box.innerHTML = `<p style="font-size:13px;color:var(--danger)">${escaparHtmlIntegracao(r.erro)}</p>`; return; }
+  const a = r.aplicacao || {};
+  window._aplicacaoProdutoId = produtoId;
+  window._aplicacoesEdicao = (a.aplicacoes || []).map(x=>({montadora:x.montadora||'', modelo:x.modelo||'', ano_inicio:(x.ano_inicio===null||x.ano_inicio===undefined)?'':x.ano_inicio, ano_fim:(x.ano_fim===null||x.ano_fim===undefined)?'':x.ano_fim, motor:x.motor||''}));
+  box.innerHTML = `<div class="card" style="margin:0">
+    <div class="card-title"><i data-lucide="car"></i> Aplicação veicular e códigos</div>
+    <p class="card-sub" style="margin:8px 0">Em quais veículos a peça serve e pelos códigos que o balcão procura. A busca de Produtos e do PDV encontra por código do fabricante, código equivalente, modelo, ano e motor. A garantia da peça é registrada na venda (Vendas → Garantia), com série e prazo em meses.</p>
+    <div class="form-grid">
+      <div class="form-group"><label>Fabricante da peça</label><input id="apFabricante" placeholder="Ex.: Bosch, NGK, Cofap" value="${escaparHtmlIntegracao(a.fabricante||'')}"></div>
+      <div class="form-group"><label>Código do fabricante</label><input id="apCodigoFabricante" placeholder="Ex.: F000TE1450" value="${escaparHtmlIntegracao(a.codigo_fabricante||'')}"></div>
+      <div class="form-group" style="grid-column:1/-1"><label>Códigos alternativos / equivalentes (separados por vírgula)</label><input id="apCodigosAlt" placeholder="Ex.: 933... , OC90, W712/52" value="${escaparHtmlIntegracao((a.codigos_alternativos||[]).join(', '))}"></div>
+    </div>
+    <div id="apLista" style="margin-top:10px"></div>
+    <div class="form-grid" style="margin-top:10px">
+      <div class="form-group"><label>Montadora</label><input id="apMontadora" placeholder="Ex.: Volkswagen"></div>
+      <div class="form-group"><label>Modelo *</label><input id="apModelo" placeholder="Ex.: Gol"></div>
+      <div class="form-group"><label>Ano inicial</label><input id="apAnoInicio" type="number" min="1950" step="1" placeholder="Ex.: 2016"></div>
+      <div class="form-group"><label>Ano final</label><input id="apAnoFim" type="number" min="1950" step="1" placeholder="Ex.: 2022"></div>
+      <div class="form-group"><label>Motor</label><input id="apMotor" placeholder="Ex.: 1.0 MPI"></div>
+    </div>
+    <div class="form-actions"><button class="btn btn-secondary btn-sm" onclick="adicionarAplicacaoProduto()"><i data-lucide="plus"></i> Adicionar aplicação</button>
+    <button class="btn btn-primary btn-sm" onclick="salvarAplicacaoProduto()"><i data-lucide="save"></i> Salvar aplicação e códigos</button></div>
+  </div>`;
+  desenharAplicacoesProduto();
+  lucide.createIcons();
+}
+function desenharAplicacoesProduto(){
+  const box = document.getElementById('apLista'); if(!box) return;
+  const lista = window._aplicacoesEdicao || [];
+  box.innerHTML = lista.length
+    ? `<table class="data-table"><thead><tr><th>Montadora</th><th>Modelo</th><th>Anos</th><th>Motor</th><th></th></tr></thead><tbody>`
+      + lista.map((x,i)=>`<tr><td>${escaparHtmlIntegracao(x.montadora||'-')}</td><td>${escaparHtmlIntegracao(x.modelo)}</td><td>${x.ano_inicio||'...'}–${x.ano_fim||'...'}</td><td>${escaparHtmlIntegracao(x.motor||'-')}</td><td><button class="btn btn-sm btn-danger" onclick="window._aplicacoesEdicao.splice(${i},1);desenharAplicacoesProduto()"><i data-lucide="trash-2"></i></button></td></tr>`).join('')
+      + `</tbody></table>`
+    : '<p style="font-size:13px;color:var(--muted)">Nenhuma aplicação ainda — adicione os veículos em que a peça serve.</p>';
+  lucide.createIcons();
+}
+function adicionarAplicacaoProduto(){
+  const modelo = String(document.getElementById('apModelo').value||'').trim();
+  if(!modelo){ toast('Informe o modelo do veículo (ex.: Gol, Onix, Hilux).','error'); return; }
+  const anoInicio = document.getElementById('apAnoInicio').value;
+  const anoFim = document.getElementById('apAnoFim').value;
+  if(anoInicio && anoFim && Number(anoFim) < Number(anoInicio)){ toast('Ano final menor que o ano inicial.','error'); return; }
+  window._aplicacoesEdicao = window._aplicacoesEdicao || [];
+  window._aplicacoesEdicao.push({montadora:String(document.getElementById('apMontadora').value||'').trim(), modelo, ano_inicio:anoInicio===''?'':Number(anoInicio), ano_fim:anoFim===''?'':Number(anoFim), motor:String(document.getElementById('apMotor').value||'').trim()});
+  ['apMontadora','apModelo','apAnoInicio','apAnoFim','apMotor'].forEach(id=>{ document.getElementById(id).value=''; });
+  desenharAplicacoesProduto();
+}
+async function salvarAplicacaoProduto(){
+  const r = await apiPOST('/api/produtos/' + window._aplicacaoProdutoId + '/aplicacao', {
+    fabricante: document.getElementById('apFabricante').value,
+    codigo_fabricante: document.getElementById('apCodigoFabricante').value,
+    codigos_alternativos: document.getElementById('apCodigosAlt').value,
+    aplicacoes: window._aplicacoesEdicao || []
+  });
+  if(r && r.sucesso){ toast('Aplicação salva!' + (r.resumo ? ' ' + r.resumo : '')); carregarAplicacaoProduto(window._aplicacaoProdutoId, document.getElementById('pModuloSegmento')); }
+  else toast((r && r.erro) || 'Não foi possível salvar a aplicação.', 'error');
+}
+function rotuloAplicacaoProduto(d){
+  const a = d.autopecas || {};
+  const codigos = [a.codigo_fabricante, ...(a.codigos_alternativos||[])].filter(Boolean);
+  return { resumo: d.resumo_aplicacao || '', codigos: codigos.join(' · '), fabricante: a.fabricante || '' };
 }
 // ===== CLIENTES + FIDELIDADE =====
 async function renderClientes(){
@@ -4594,15 +4751,18 @@ async function criarOSdaFicha(fichaId){
 // ===== ORDENS DE SERVICO =====
 async function renderOrdensServico(){
   const c = document.getElementById('content');
-  c.innerHTML = `<h1 class="page-title">Ordens de Serviço</h1><p class="page-sub">Delegação de produção por funcionário — admin controla.</p>
+  c.innerHTML = `<h1 class="page-title">Ordens de Serviço</h1><p class="page-sub">${empresaSegmento==='autopecas'?'Serviços de mecânica por veículo e cliente — delegue, acompanhe e conclua.':'Delegação de produção por funcionário — admin controla.'}</p>
     <div class="card"><button class="btn btn-primary" onclick="modalOS()"><i data-lucide="plus"></i> Nova OS</button></div>
     <div class="card" id="osTable"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
   lucide.createIcons();
   const r = await apiGET('/api/ordens-servico');
+  const ehAutopecasOS = empresaSegmento === 'autopecas';
   document.getElementById('osTable').innerHTML = tabelaSimples(r.ordens, [
     {chave:'codigo',titulo:'Código',render:d=>`<span class="badge cyan">${d.codigo||'—'}</span>`},
     {chave:'tipo',titulo:'Tipo',render:d=>`<span class="badge info">${d.tipo||'—'}</span>`},
-    {chave:'ficha_nome',titulo:'Produto/Sabor'}, {chave:'quantidade',titulo:'Qtd'},
+    ...(ehAutopecasOS?[{chave:'veiculo',titulo:'Veículo / Cliente',render:d=>{ const pe=d.pedido_especial||{}; const partes=[pe.veiculo,pe.placa,pe.cliente].filter(Boolean); return partes.length?escaparHtmlIntegracao(partes.join(' · ')):'-'; }}]
+      :[{chave:'ficha_nome',titulo:'Produto/Sabor'}]),
+    {chave:'quantidade',titulo:'Qtd'},
     {chave:'responsavel_nome',titulo:'Delegado',render:d=>d.responsavel_nome||'<span class="badge warn">Não delegado</span>'},
     {chave:'status',titulo:'Status',render:d=>`<span class="badge ${d.status==='concluida'?'ok':d.status==='em_andamento'?'info':'warn'}">${d.status||'pendente'}</span>`},
     {chave:'tempo_gasto_real_min',titulo:'Tempo Real',render:d=>d.tempo_gasto_real_min?d.tempo_gasto_real_min+'min':'-'}
@@ -4621,17 +4781,29 @@ async function modalOS(){
   document.getElementById('modalContainer').innerHTML = `<div class="modal-overlay" onclick="if(event.target===this)this.remove()">
     <div class="modal"><h3><i data-lucide="clipboard-check"></i> Nova Ordem de Serviço</h3>
       <div class="form-grid">
-        <div class="form-group"><label>Tipo</label><select id="osTipo"><option>producao</option><option>especial</option><option>embalagem</option><option>entrega</option></select></div>
+        <div class="form-group"><label>Tipo</label><select id="osTipo">${empresaSegmento==='autopecas'?'<option>mecanica</option><option>revisao</option><option>troca-de-peca</option><option>diagnostico</option>':'<option>producao</option><option>especial</option><option>embalagem</option><option>entrega</option>'}</select></div>
         <div class="form-group"><label>Quantidade</label><input id="osQtd" type="number" value="1"></div>
-        <div class="form-group" style="grid-column:1/-1"><label>Produto / Sabor (ficha técnica)</label><select id="osFicha"><option value="">— Sem ficha (só tipo e quantidade) —</option>${fichas.map(f=>`<option value="${f.id}">${f.nome_sabor||f.nome||('Ficha '+f.id)}</option>`).join('')}</select></div>
-        <div class="form-group" style="grid-column:1/-1"><label>Pedido Especial (sabores/dicas do cliente)</label><textarea id="osEspecial" rows="2"></textarea></div>
+        ${empresaSegmento==='autopecas'?`
+        <div class="form-group"><label>Veículo (modelo/ano/motor)</label><input id="osVeiculo" placeholder="Ex.: Gol 2018 1.0"></div>
+        <div class="form-group"><label>Placa</label><input id="osPlaca" placeholder="Ex.: ABC1D23"></div>
+        <div class="form-group"><label>Cliente</label><input id="osCliente" placeholder="Nome do cliente"></div>
+        <div class="form-group" style="grid-column:1/-1"><label>Serviço / peça (o que será feito)</label><textarea id="osEspecial" rows="2" placeholder="Ex.: trocar amortecedor dianteiro, conferir garantia da peça..."></textarea></div>`
+        :`<div class="form-group" style="grid-column:1/-1"><label>Produto / Sabor (ficha técnica)</label><select id="osFicha"><option value="">— Sem ficha (só tipo e quantidade) —</option>${fichas.map(f=>`<option value="${f.id}">${f.nome_sabor||f.nome||('Ficha '+f.id)}</option>`).join('')}</select></div>
+        <div class="form-group" style="grid-column:1/-1"><label>Pedido Especial (sabores/dicas do cliente)</label><textarea id="osEspecial" rows="2"></textarea></div>`}
       </div>
       <div class="form-actions"><button class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Cancelar</button>
       <button class="btn btn-primary" onclick="salvarOS()"><i data-lucide="save"></i> Criar OS</button></div></div></div>`;
   lucide.createIcons();
 }
 async function salvarOS(){
-  const r = await apiPOST('/api/ordens-servico/criar', {...userPayload(), tipo:document.getElementById('osTipo').value, quantidade:document.getElementById('osQtd').value, ficha_tecnica_id:document.getElementById('osFicha').value||null, pedido_especial:{observacao:document.getElementById('osEspecial').value}});
+  const fichaEl = document.getElementById('osFicha');
+  const pedidoEspecial = {observacao:document.getElementById('osEspecial').value};
+  if(empresaSegmento==='autopecas'){
+    pedidoEspecial.veiculo = document.getElementById('osVeiculo').value.trim();
+    pedidoEspecial.placa = document.getElementById('osPlaca').value.trim().toUpperCase();
+    pedidoEspecial.cliente = document.getElementById('osCliente').value.trim();
+  }
+  const r = await apiPOST('/api/ordens-servico/criar', {...userPayload(), tipo:document.getElementById('osTipo').value, quantidade:document.getElementById('osQtd').value, ficha_tecnica_id:fichaEl?fichaEl.value||null:null, pedido_especial:pedidoEspecial});
   if(r.sucesso){ toast('OS '+r.codigo+' criada!'); fecharModalSeguro(); renderOrdensServico(); }
   else toast(r.erro||'Erro','error');
 }
@@ -4643,10 +4815,10 @@ async function renderVendas(){
   const c = document.getElementById('content');
   c.innerHTML = `<h1 class="page-title">Vendas</h1><p class="page-sub">Histórico de vendas.</p>
     <div class="card"><button class="btn btn-secondary" onclick="imprimirRelatorioVendas()"><i data-lucide="printer"></i> Imprimir relatório de vendas</button></div>
-    ${empresaSegmento === 'eletronicos' ? `<div class="card" id="garantiaConsultaCard">
+    ${['eletronicos','autopecas'].includes(empresaSegmento) ? `<div class="card" id="garantiaConsultaCard">
       <div class="card-title"><i data-lucide="shield-check"></i> Consultar garantia</div>
       <p class="card-sub" style="margin:8px 0">Busque pelo número de série, pelo nº da venda ou pelo produto.</p>
-      <div class="form-grid"><div class="form-group"><label>Buscar</label><input id="garantiaBusca" placeholder="Ex.: SN12345, venda 12 ou TV 55&quot;"></div></div>
+      <div class="form-grid"><div class="form-group"><label>Buscar</label><input id="garantiaBusca" placeholder="${empresaSegmento==='autopecas'?'Ex.: série da peça, venda 12 ou amortecedor':'Ex.: SN12345, venda 12 ou TV 55&quot;'}"></div></div>
       <div class="form-actions"><button class="btn btn-primary btn-sm" onclick="consultarGarantia()"><i data-lucide="search"></i> Consultar</button></div>
       <div id="garantiaResultados" style="margin-top:10px"></div>
     </div>` : ''}
@@ -4660,10 +4832,10 @@ async function renderVendas(){
     {chave:'origem',titulo:'Origem',render:d=>`<span class="badge ${d.origem==='ifood'?'warn':'cyan'}">${d.origem||'loja'}</span>`},
     {chave:'total',titulo:'Total',render:d=>fmt(d.total)},
     {chave:'status',titulo:'Status',render:d=>`<span class="badge ${d.status==='ESTORNADA'?'danger':'ok'}">${d.status||'-'}</span>`}
-  ], d=>`<button class="btn btn-sm btn-secondary" onclick="imprimirCupom(${d.id})">Cupom</button> `+(empresaSegmento==='eletronicos'&&d.status!=='ESTORNADA'?`<button class="btn btn-sm btn-secondary" onclick="modalGarantiaVenda(${d.id})">Garantia</button> `:'')+(d.status==='ESTORNADA'?'':`<button class="btn btn-sm btn-danger" onclick="estornarVenda(${d.id})">Estornar</button>`));
+  ], d=>`<button class="btn btn-sm btn-secondary" onclick="imprimirCupom(${d.id})">Cupom</button> `+(['eletronicos','autopecas'].includes(empresaSegmento)&&d.status!=='ESTORNADA'?`<button class="btn btn-sm btn-secondary" onclick="modalGarantiaVenda(${d.id})">Garantia</button> `:'')+(d.status==='ESTORNADA'?'':`<button class="btn btn-sm btn-danger" onclick="estornarVenda(${d.id})">Estornar</button>`));
   lucide.createIcons();
 }
-// ===== GARANTIA (só eletrônicos) =====
+// ===== GARANTIA (eletrônicos e autopeças) =====
 function modalGarantiaVenda(vendaId){
   const venda = (window._vendasLista||[]).find(v=>Number(v.id)===Number(vendaId));
   if(!venda){ toast('Venda não encontrada.','error'); return; }
@@ -4672,8 +4844,8 @@ function modalGarantiaVenda(vendaId){
     <p style="font-size:13px;color:var(--muted)">${escaparHtmlIntegracao(venda.cliente_nome||venda.cliente||'Balcão')} · ${new Date(venda.data).toLocaleString('pt-BR')} · <b>${fmt(venda.total)}</b></p>
     <div id="garantiaVendaLista" style="margin-top:10px"><p style="font-size:13px;color:var(--muted)">Carregando garantias desta venda...</p></div>
     ${itens.length ? `<div class="form-grid" style="margin-top:12px">
-      <div class="form-group"><label>Produto da venda *</label><select id="garProduto">${itens.map(it=>`<option value="${it.produto_id}">${escaparHtmlIntegracao(it.nome||it.produto_nome||('Produto '+it.produto_id))} (x${it.qty||it.quantidade||1})</option>`).join('')}</select></div>
-      <div class="form-group"><label>Nº de série *</label><input id="garSerial" placeholder="Ex.: SN12345"></div>
+      <div class="form-group"><label>Produto da venda *</label><select id="garProduto">${itens.map(it=>`<option value="${it.produto_id ?? it.produtoId ?? it.product_id ?? it.id}">${escaparHtmlIntegracao(it.nome||it.produto_nome||('Produto '+it.produto_id))} (x${it.qty||it.quantidade||1})</option>`).join('')}</select></div>
+      <div class="form-group"><label>Nº de série / lote da peça *</label><input id="garSerial" placeholder="${empresaSegmento==='autopecas'?'Ex.: série ou lote gravado na peça':'Ex.: SN12345'}"></div>
       <div class="form-group"><label>Prazo (meses) *</label><input id="garMeses" type="number" min="1" max="60" step="1" value="12"></div>
     </div>
     <div class="form-actions"><button class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Fechar</button>
