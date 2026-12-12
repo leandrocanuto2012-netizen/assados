@@ -2011,7 +2011,7 @@ function showView(view){
   'folha_pagamento': renderFolhaPagamento, 'treinamentos_viagens': renderTreinamentosViagens, 'crm_leads': renderCrmLeads, 'suporte_tecnico': renderSuporteTecnico, 'lgpd_aceite': renderLgpdAceite, seguranca: renderSeguranca, transporte: renderTransporte, 'bot-celular': renderBotCelular, 'site-eventos': renderSiteEventos, 'auditoria-exclusoes': renderAuditoriaExclusoes
   };
   if(perfil&&view==='dashboard') renderDashboardPerfil();
-  else if(renderers[view]) renderers[view]();
+  else if(renderers[view]){ const _html=renderers[view](); if(typeof _html==='string' && _html.trim()) document.getElementById('content').innerHTML=_html; }
   /* v12: tela sem render próprio nunca abre o dashboard do ADM para quem
      não é ADM — volta ao painel do usuário; só o ADM cai no ERP. */
   else if(perfil){ toast('Esta tela não tem uma visualização própria.'); renderDashboardPerfil(); }
@@ -2439,13 +2439,10 @@ async function excluirPostIt(id){
   toast('Anotação removida.');await atualizarPostIts();
 }
 function atualizarDadosComparativo() {
-  alert('🔄 Dados atualizados com sucesso!');
   navegar('dashboard_comparativo');
 }
 function proporAporte(de, para, valor) {
-  if (confirm(`Registrar transferência de R$ ${valor.toFixed(2).replace('.', ',')}?`)) {
-    alert('✅ Proposta registrada!');
-  }
+  toast('Transferência entre unidades ainda não é registrada por aqui — nada foi lançado. Use Tesouraria/Remessas.','info');
 }
 // ==========================================
 // 📈 DASHBOARD COMPARATIVO DE UNIDADES
@@ -3296,7 +3293,7 @@ async function renderProdutos(){
   lucide.createIcons();
   const r = await apiGET('/api/produtos');
   const _listaProd = (r.produtos && r.produtos.length) ? r.produtos : ((usarBancoLocalNasListas() && window.__assadosLocal && window.__assadosLocal.listarProdutosLocal) ? window.__assadosLocal.listarProdutosLocal() : []);
-  window._produtosLista = _listaProd.filter(p=>p.status!=='INATIVO' && !p.arquivado);
+  window._produtosLista = _listaProd.filter(p=>p.status!=='INATIVO' && String(p.status||'').toUpperCase()!=='ARQUIVADO' && !p.arquivado);
   let _aprov = {};
   try { const ap = await apiGET('/api/produtos/aprovacoes'); (ap.aprovacoes||[]).forEach(a=>{ _aprov[String(a.produto_id)] = a; }); } catch(e) {}
   window._aprovacoesMapa = _aprov;
@@ -4037,179 +4034,19 @@ async function ajustarFidelidade(id){
 // ==========================================
 // 📈 DASHBOARD COMPARATIVO DE UNIDADES
 // ==========================================
-function renderDashboardComparativo() {
-  const unidades = [
-    { nome: 'Matriz Centro', faturamento: 128400, lucro: 34200, tesouraria: 18500, metas: 92, pedidos: 1840, status: 'Saudável' },
-    { nome: 'Filial Norte', faturamento: 96400, lucro: 21800, tesouraria: 9200, metas: 78, pedidos: 1320, status: 'Atenção' },
-    { nome: 'Filial Sul', faturamento: 74500, lucro: 15600, tesouraria: 6400, metas: 66, pedidos: 980, status: 'Atenção' },
-    { nome: 'Filial Leste', faturamento: 53200, lucro: 9800, tesouraria: 4100, metas: 54, pedidos: 760, status: 'Crítico' }
-  ];
-  const totalFaturamento = unidades.reduce((s, u) => s + u.faturamento, 0);
-  const totalLucro = unidades.reduce((s, u) => s + u.lucro, 0);
-  const totalTesouraria = unidades.reduce((s, u) => s + u.tesouraria, 0);
-  const totalPedidos = unidades.reduce((s, u) => s + u.pedidos, 0);
-  const statusClass = (status) => {
-    if (status === 'Saudável') return 'ok';
-    if (status === 'Atenção') return 'warn';
-    return 'danger';
-  };
-  const fmt = (v) =>
-    new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v);
-  const porMeta = (meta) => {
-    if (meta >= 90) return 'ok';
-    if (meta >= 70) return 'warn';
-    return 'danger';
-  };
-  const rows = unidades
-    .slice()
-    .sort((a, b) => b.faturamento - a.faturamento)
-    .map((u, i) => `
-      <tr>
-        <td>${i + 1}</td>
-        <td><strong>${u.nome}</strong></td>
-        <td>${fmt(u.faturamento)}</td>
-        <td>${fmt(u.lucro)}</td>
-        <td>${fmt(u.tesouraria)}</td>
-        <td>${u.pedidos}</td>
-        <td><span class="badge ${porMeta(u.metas)}">${u.metas}% da meta</span></td>
-        <td><span class="badge ${statusClass(u.status)}">${u.status}</span></td>
-        <td>
-          <button class="btn btn-sm btn-primary" onclick="navegar('tesouraria_unidade'); return false;">Abrir</button>
-        </td>
-      </tr>
-    `).join('');
-  const cards = `
-    <div class="kpi-grid">
-      <div class="kpi-card">
-        <div class="kpi-icon" style="background:#dbeafe;color:#1d4ed8">📈</div>
-        <div>
-          <div class="kpi-label">Faturamento Total</div>
-          <div class="kpi-value">${fmt(totalFaturamento)}</div>
-          <div class="kpi-sub">Soma de todas as unidades</div>
-        </div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-icon" style="background:#dcfce7;color:#15803d">💰</div>
-        <div>
-          <div class="kpi-label">Lucro Total</div>
-          <div class="kpi-value">${fmt(totalLucro)}</div>
-          <div class="kpi-sub">Resultado consolidado</div>
-        </div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-icon" style="background:#fef3c7;color:#b45309">🏦</div>
-        <div>
-          <div class="kpi-label">Tesouraria Total</div>
-          <div class="kpi-value">${fmt(totalTesouraria)}</div>
-          <div class="kpi-sub">Caixa disponível nas unidades</div>
-        </div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-icon" style="background:#fee2e2;color:#dc2626">🧾</div>
-        <div>
-          <div class="kpi-label">Pedidos Totais</div>
-          <div class="kpi-value">${totalPedidos}</div>
-          <div class="kpi-sub">Volume consolidado</div>
-        </div>
-      </div>
-    </div>
-  `;
-  const ranking = unidades
-    .slice()
-    .sort((a, b) => b.faturamento - a.faturamento)
-    .map((u, i) => `
-      <div class="alert-item ${i === 0 ? 'atencao' : 'alerta'}">
-        <div style="font-size:20px;font-weight:800;width:32px;text-align:center">${i + 1}</div>
-        <div style="flex:1">
-          <div style="font-weight:700">${u.nome}</div>
-          <div style="font-size:12px;color:#64748b">
-            Faturamento: ${fmt(u.faturamento)} · Lucro: ${fmt(u.lucro)} · Meta: ${u.metas}%
-          </div>
-        </div>
-        <div>
-          <button class="btn btn-sm btn-secondary" onclick="proporAporte('${u.nome}', 'Consolidado', ${u.tesouraria}); return false;">
-            Propor aporte
-          </button>
-        </div>
-      </div>
-    `).join('');
-  setTimeout(() => {
-    const el = document.getElementById('grafico-comparativo');
-    if (el) {
-      const chart = echarts.init(el);
-      chart.setOption({
-        tooltip: { trigger: 'axis' },
-        legend: { data: ['Faturamento', 'Lucro', 'Tesouraria'] },
-        grid: { left: '3%', right: '4%', bottom: '3%', containLabel: true },
-        xAxis: {
-          type: 'category',
-          data: unidades.map(u => u.nome)
-        },
-        yAxis: { type: 'value' },
-        series: [
-          { name: 'Faturamento', type: 'bar', data: unidades.map(u => u.faturamento), itemStyle: { color: '#0891b2' } },
-          { name: 'Lucro', type: 'bar', data: unidades.map(u => u.lucro), itemStyle: { color: '#16a34a' } },
-          { name: 'Tesouraria', type: 'bar', data: unidades.map(u => u.tesouraria), itemStyle: { color: '#d4a72c' } }
-        ]
-      });
-    }
-  }, 50);
-  return `
-    <div class="page-title">Dashboard Comparativo de Unidades</div>
-    <div class="page-sub">Acompanhe faturamento, lucro, tesouraria, pedidos e metas de cada unidade</div>
-    ${cards}
-    <div class="grid-2">
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <div class="card-title">Gráfico Comparativo</div>
-            <div class="card-sub">Faturamento, lucro e tesouraria por unidade</div>
-          </div>
-        </div>
-        <div id="grafico-comparativo" class="chart-container"></div>
-      </div>
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <div class="card-title">Ranking das Unidades</div>
-            <div class="card-sub">Ordenado por faturamento</div>
-          </div>
-        </div>
-        <div style="display:flex;flex-direction:column;gap:10px">
-          ${ranking}
-        </div>
-      </div>
-    </div>
-    <div class="card">
-      <div class="card-header">
-        <div>
-          <div class="card-title">Comparativo Detalhado</div>
-          <div class="card-sub">Visão completa das unidades</div>
-        </div>
-        <button class="btn btn-primary" onclick="atualizarDadosComparativo()">Atualizar dados</button>
-      </div>
-      <div style="overflow-x:auto">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>#</th>
-              <th>Unidade</th>
-              <th>Faturamento</th>
-              <th>Lucro</th>
-              <th>Tesouraria</th>
-              <th>Pedidos</th>
-              <th>Meta</th>
-              <th>Status</th>
-              <th>Ação</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${rows}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  `;
+async function renderDashboardComparativo() {
+  const c = document.getElementById('content');
+  c.innerHTML = `<h1 class="page-title">Comparativo de Unidades</h1><p class="page-sub">Vendas registradas no servidor, por unidade.</p><div class="card" id="compBox"><p class="muted">Carregando...</p></div>`;
+  const [ru, rv] = await Promise.all([apiGET('/api/unidades'), apiGET('/api/vendas')]);
+  const box = document.getElementById('compBox'); if (!box) return;
+  if (ru.erro || rv.erro) { box.innerHTML = '<p style="color:var(--danger)">' + escaparHtmlIntegracao(ru.erro || rv.erro) + '</p>'; return; }
+  const unidades = ru.unidades || ru.dados || [];
+  const vendas = rv.vendas || [];
+  const fmt = v => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v || 0);
+  const porUnidade = {};
+  vendas.forEach(v => { const k = String(v.unidade_id || 'sem-unidade'); porUnidade[k] = porUnidade[k] || { total: 0, qtd: 0 }; porUnidade[k].total += Number(v.total || 0); porUnidade[k].qtd += 1; });
+  const linhas = unidades.map(u => { const d = porUnidade[String(u.id)] || { total: 0, qtd: 0 }; return { nome: u.nome || ('Unidade ' + u.id), total: d.total, qtd: d.qtd }; }).sort((a,b) => b.total - a.total);
+  box.innerHTML = linhas.length ? '<table style="width:100%;border-collapse:collapse;font-size:14px"><thead><tr style="text-align:left;color:var(--muted)"><th style="padding:8px">Unidade</th><th style="padding:8px">Vendas (últimas 100)</th><th style="padding:8px">Quantidade</th></tr></thead><tbody>' + linhas.map(l => '<tr style="border-top:1px solid var(--border)"><td style="padding:8px"><b>' + escaparHtmlIntegracao(l.nome) + '</b></td><td style="padding:8px">' + fmt(l.total) + '</td><td style="padding:8px">' + l.qtd + '</td></tr>').join('') + '</tbody></table>' : '<p class="muted">Nenhuma unidade cadastrada.</p>';
 }
 function renderTesourariaUnidade() {
   return `
@@ -8775,71 +8612,15 @@ async function carregarTabelaFuncionariosCompleto(podeDadosSensiveis){
 // 💰 FOLHA DE PAGAMENTO
 // ==========================================
 function renderFolhaPagamento() {
-  return `
-  <div class="space-y-6">
-    <div class="flex justify-between items-center">
-      <div>
-        <h2 class="text-2xl font-bold text-slate-800">💰 Folha de Pagamento</h2>
-        <p class="text-slate-500">Gerar, conferir e comparar folhas</p>
-      </div>
-      <div class="flex gap-2">
-        <button onclick="modalGerarFolha()" class="bg-green-600 text-white px-4 py-2 rounded-lg">+ Gerar Folha</button>
-        <button onclick="navegar('descontos_parceiros')" class="bg-slate-600 text-white px-4 py-2 rounded-lg">Parceiros/Descontos</button>
-      </div>
-    </div>
-    <div class="grid grid-cols-3 gap-4">
-      <div class="bg-white rounded-xl p-5 border">
-        <h4 class="text-slate-500 text-sm">Competência</h4>
-        <p class="text-xl font-bold">Out/2026</p>
-      </div>
-      <div class="bg-white rounded-xl p-5 border">
-        <h4 class="text-slate-500 text-sm">Total Proventos</h4>
-        <p class="text-xl font-bold text-green-600">R$ 28.450,00</p>
-      </div>
-      <div class="bg-white rounded-xl p-5 border">
-        <h4 class="text-slate-500 text-sm">Líquido a Pagar</h4>
-        <p class="text-xl font-bold text-blue-600">R$ 21.320,50</p>
-      </div>
-    </div>
-    <div class="bg-white rounded-2xl p-6 border">
-      <h3 class="font-bold text-lg mb-4">Resumo da Folha</h3>
-      <div class="grid grid-cols-2 gap-6">
-        <div>
-          <h4 class="font-semibold text-green-700 mb-3">📈 Proventos</h4>
-          <div class="space-y-2 text-sm">
-            <div class="flex justify-between"><span>Salário Base</span><span>R$ 18.500,00</span></div>
-            <div class="flex justify-between"><span>Horas Extras</span><span>R$ 2.100,00</span></div>
-            <div class="flex justify-between"><span>Adicional Noturno</span><span>R$ 850,00</span></div>
-            <div class="flex justify-between font-bold border-t pt-2">Total<span>R$ 28.450,00</span></div>
-          </div>
-        </div>
-        <div>
-          <h4 class="font-semibold text-red-700 mb-3">📉 Descontos</h4>
-          <div class="space-y-2 text-sm">
-            <div class="flex justify-between"><span>INSS</span><span>R$ 2.276,00</span></div>
-            <div class="flex justify-between"><span>IRRF</span><span>R$ 985,50</span></div>
-            <div class="flex justify-between"><span>FGTS</span><span>R$ 2.276,00</span></div>
-            <div class="flex justify-between"><span>VR / VA</span><span>R$ 1.120,00</span></div>
-            <div class="flex justify-between"><span>Combustível</span><span>R$ 472,00</span></div>
-            <div class="flex justify-between font-bold border-t pt-2">Total<span>R$ 7.129,50</span></div>
-          </div>
-        </div>
-      </div>
-    </div>
-    <div class="flex gap-3">
-      <button onclick="conferirFolha()" class="bg-blue-600 text-white px-4 py-2 rounded-lg">✓ Conferir Folha</button>
-      <button onclick="modalCompararFolha()" class="bg-purple-600 text-white px-4 py-2 rounded-lg">📊 Comparar c/ Mês Anterior</button>
-      <button onclick="exportarFolha()" class="bg-slate-600 text-white px-4 py-2 rounded-lg">📄 Exportar</button>
-    </div>
-  </div>
-  `;
+  return `<h1 class="page-title">Folha de Pagamento</h1>
+  <p class="page-sub">A folha oficial é calculada a partir do cadastro de funcionários e do ponto, no servidor.</p>
+  <div class="card"><p style="font-size:14px;line-height:1.6">Esta tela antiga mostrava valores de exemplo e foi desativada para não confundir com a folha real.</p>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+    <button class="btn btn-primary" onclick="showView('holerites')">Holerites (servidor)</button>
+    <button class="btn btn-secondary" onclick="showView('rh-folha')">RH — Folha (neste aparelho)</button>
+    <button class="btn btn-secondary" onclick="showView('funcionarios')">Funcionários</button>
+  </div></div>`;
 }
-// ==========================================
-// 📞 CRM / LEADS
-// ==========================================
-/* CRM de atividades (item 6): dados reais do servidor — o vendedor vê
-   e cadastra as PRÓPRIAS atividades; gerente/ADM veem todas. Cada
-   atividade tem evolução de etapa e linha do tempo de eventos. */
 async function renderCrmLeads() {
   const c = document.getElementById('content');
   c.innerHTML = `<h1 class="page-title">CRM — Atividades do vendedor</h1><p class="page-sub">Atividades que evoluem, cada uma com a sua linha do tempo. O vendedor vê e cadastra as próprias; gerente e ADM veem todas.</p>
@@ -8924,214 +8705,32 @@ async function adicionarEventoAtividade(id){
 // 📚 TREINAMENTOS & VIAGENS
 // ==========================================
 function renderTreinamentosViagens() {
-  return `
-  <div class="space-y-6">
-    <div class="flex justify-between items-center">
-      <div>
-        <h2 class="text-2xl font-bold text-slate-800">📚 Treinamentos, Cursos & Viagens</h2>
-        <p class="text-slate-500">Capacitação e viagens a serviço</p>
-      </div>
-      <div class="flex gap-2">
-        <button onclick="modalNovoTreinamento()" class="bg-blue-600 text-white px-4 py-2 rounded-lg">+ Novo Treinamento</button>
-        <button onclick="modalNovaViagem()" class="bg-green-600 text-white px-4 py-2 rounded-lg">+ Nova Viagem</button>
-      </div>
-    </div>
-    <div class="grid grid-cols-2 gap-6">
-      <div class="bg-white rounded-2xl p-6 border">
-        <h3 class="font-bold text-lg mb-4">📖 Treinamentos</h3>
-        <div class="space-y-3">
-          <div class="p-3 border rounded-lg">
-            <div class="flex justify-between items-center mb-1">
-              <span class="font-medium">Boas Práticas de Fabricação — ANVISA</span>
-              <span class="px-2 py-0.5 bg-green-100 text-green-700 rounded-full text-xs">Concluído</span>
-            </div>
-            <p class="text-sm text-slate-500">Carga horária: 8h | 12 participantes</p>
-            <p class="text-sm text-slate-400">Concluído em: 15/10/2026</p>
-          </div>
-          <div class="p-3 border rounded-lg">
-            <div class="flex justify-between items-center mb-1">
-              <span class="font-medium">Atendimento e Vendas</span>
-              <span class="px-2 py-0.5 bg-blue-100 text-blue-700 rounded-full text-xs">Em Andamento</span>
-            </div>
-            <p class="text-sm text-slate-500">Carga horária: 12h | 8 participantes</p>
-            <p class="text-sm text-slate-400">Próxima aula: 25/10/2026</p>
-          </div>
-        </div>
-      </div>
-      <div class="bg-white rounded-2xl p-6 border">
-        <h3 class="font-bold text-lg mb-4">✈️ Viagens a Serviço</h3>
-        <div class="space-y-3">
-          <div class="p-3 border rounded-lg">
-            <div class="flex justify-between items-center mb-1">
-              <span class="font-medium">Visita Técnica — Fornecedor de Insumos</span>
-              <span class="px-2 py-0.5 bg-slate-100 text-slate-700 rounded-full text-xs">Concluída</span>
-            </div>
-            <p class="text-sm text-slate-500">Destino: São Paulo/SP | 18/09 → 20/09</p>
-            <p class="text-sm text-green-600">Relatório entregue ✅</p>
-          </div>
-          <div class="p-3 border rounded-lg">
-            <div class="flex justify-between items-center mb-1">
-              <span class="font-medium">Feira de Alimentação — Curitiba</span>
-              <span class="px-2 py-0.5 bg-amber-100 text-amber-700 rounded-full text-xs">Agendada</span>
-            </div>
-            <p class="text-sm text-slate-500">Destino: Expo Barigui | 05/11 → 07/11</p>
-            <p class="text-sm text-slate-400">Participantes: 3 colaboradores</p>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-  `;
+  setTimeout(async () => {
+    const box = document.getElementById('viagensBox'); if (!box) return;
+    const r = await apiGET('/api/viagens');
+    if (r.erro) { box.innerHTML = '<p style="color:var(--danger)">' + escaparHtmlIntegracao(r.erro) + '</p>'; return; }
+    const lista = r.dados || [];
+    box.innerHTML = lista.length ? lista.map(v => '<div style="padding:8px 0;border-bottom:1px solid var(--border);font-size:14px"><b>' + escaparHtmlIntegracao(v.destino || v.titulo || 'Viagem') + '</b> ' + escaparHtmlIntegracao(v.funcionarios && v.funcionarios.nome ? '— ' + v.funcionarios.nome : '') + '<br><span style="color:var(--muted)">' + escaparHtmlIntegracao(String(v.data_saida || '').slice(0,10)) + (v.data_retorno ? ' → ' + escaparHtmlIntegracao(String(v.data_retorno).slice(0,10)) : '') + '</span></div>').join('') : '<p class="muted">Nenhuma viagem registrada.</p>';
+  }, 0);
+  return `<h1 class="page-title">Treinamentos & Viagens</h1>
+  <p class="page-sub">Cursos ficam na tela de Cursos; abaixo, as viagens registradas no servidor.</p>
+  <div class="card"><button class="btn btn-primary" onclick="showView('cursos')">Abrir Cursos</button></div>
+  <div class="card" style="margin-top:12px"><div class="card-title">Viagens a serviço (servidor)</div><div id="viagensBox"><p class="muted">Carregando...</p></div></div>`;
 }
-// ==========================================
-// 🔧 SUPORTE TÉCNICO
-// ==========================================
 function renderSuporteTecnico() {
-  return `
-  <div class="space-y-6">
-    <div class="flex justify-between items-center">
-      <div>
-        <h2 class="text-2xl font-bold text-slate-800">🔧 Suporte Técnico</h2>
-        <p class="text-slate-500">Chamados por área de atendimento</p>
-      </div>
-      <button onclick="modalAbrirChamadoSuporte()" class="bg-red-600 text-white px-4 py-2 rounded-lg">+ Abrir Chamado</button>
-    </div>
-    <div class="grid grid-cols-6 gap-3 text-center">
-      <div class="bg-white rounded-xl p-3 border">
-        <p class="text-lg font-bold">2</p>
-        <p class="text-xs text-slate-500">Equip. Alugado</p>
-      </div>
-      <div class="bg-white rounded-xl p-3 border">
-        <p class="text-lg font-bold">1</p>
-        <p class="text-xs text-slate-500">Sup. Lógico</p>
-      </div>
-      <div class="bg-white rounded-xl p-3 border">
-        <p class="text-lg font-bold">0</p>
-        <p class="text-xs text-slate-500">Rede</p>
-      </div>
-      <div class="bg-white rounded-xl p-3 border">
-        <p class="text-lg font-bold">1</p>
-        <p class="text-xs text-slate-500">Site</p>
-      </div>
-      <div class="bg-white rounded-xl p-3 border">
-        <p class="text-lg font-bold">3</p>
-        <p class="text-xs text-slate-500">Caixa/POS</p>
-      </div>
-      <div class="bg-white rounded-xl p-3 border">
-        <p class="text-lg font-bold">1</p>
-        <p class="text-xs text-slate-500">TI</p>
-      </div>
-    </div>
-    <div class="bg-white rounded-2xl p-6 border">
-      <h3 class="font-bold text-lg mb-4">Últimos Chamados</h3>
-      <div class="space-y-3">
-        <div class="p-3 border-l-4 border-red-500 bg-red-50 rounded-r-lg">
-          <div class="flex justify-between items-start">
-            <div>
-              <p class="font-medium">[CAIXA-042] Impressora não imprime cupom</p>
-              <p class="text-sm text-slate-500">Aberto por: Maria (Caixa) — 23/10 14:05</p>
-            </div>
-            <span class="px-2 py-1 bg-red-100 text-red-700 rounded-full text-xs font-bold">Urgente</span>
-          </div>
-        </div>
-        <div class="p-3 border-l-4 border-amber-500 bg-amber-50 rounded-r-lg">
-          <div class="flex justify-between items-start">
-            <div>
-              <p class="font-medium">[SITE-018] Página de pedidos lenta</p>
-              <p class="text-sm text-slate-500">Aberto por: Leandro — 22/10 09:12</p>
-            </div>
-            <span class="px-2 py-1 bg-amber-100 text-amber-700 rounded-full text-xs">Em Análise</span>
-          </div>
-        </div>
-        <div class="p-3 border-l-4 border-green-500 bg-green-50 rounded-r-lg">
-          <div class="flex justify-between items-start">
-            <div>
-              <p class="font-medium">[FROTA-007] Freezer móvel manutenção</p>
-              <p class="text-sm text-slate-500">Resolvido — trocado compressor</p>
-            </div>
-            <span class="px-2 py-1 bg-green-100 text-green-700 rounded-full text-xs font-bold">✅ Resolvido</span>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-  `;
+  return `<h1 class="page-title">Suporte Técnico</h1>
+  <p class="page-sub">Os chamados reais ficam na tela de Chamados, ligados ao servidor.</p>
+  <div class="card"><button class="btn btn-primary" onclick="showView('chamados')">Abrir Chamados</button></div>`;
 }
-// ==========================================
-// 📜 LGPD / ACEITE
-// ==========================================
 function renderLgpdAceite() {
-  return `
-  <div class="space-y-6">
-    <div class="flex justify-between items-center">
-      <div>
-        <h2 class="text-2xl font-bold text-slate-800">📜 LGPD — Termo de Aceite</h2>
-        <p class="text-slate-500">Controle de consentimento — renovação a cada 6 meses</p>
-      </div>
-    </div>
-    <div class="grid grid-cols-3 gap-4">
-      <div class="bg-green-50 rounded-xl p-5 border border-green-200">
-        <p class="text-2xl font-bold text-green-700">42</p>
-        <p class="text-sm text-green-600">Aceites Válidos</p>
-      </div>
-      <div class="bg-amber-50 rounded-xl p-5 border border-amber-200">
-        <p class="text-2xl font-bold text-amber-700">3</p>
-        <p class="text-sm text-amber-600">Vencem em 15 dias</p>
-      </div>
-      <div class="bg-red-50 rounded-xl p-5 border border-red-200">
-        <p class="text-2xl font-bold text-red-700">1</p>
-        <p class="text-sm text-red-600">Vencido — Bloqueado</p>
-      </div>
-    </div>
-    <div class="bg-white rounded-2xl p-6 border">
-      <h3 class="font-bold text-lg mb-4">Status de Aceite — Funcionários</h3>
-      <div class="overflow-x-auto">
-        <table class="w-full text-sm">
-          <thead>
-            <tr class="bg-slate-50">
-              <th class="text-left p-3">Nome</th>
-              <th class="text-left p-3">Último Aceite</th>
-              <th class="text-left p-3">Vencimento</th>
-              <th class="text-center p-3">Status</th>
-              <th class="text-center p-3">Ação</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td class="p-3 font-medium">Administrador Geral</td>
-              <td class="p-3">23/04/2026</td>
-              <td class="p-3">23/10/2026</td>
-              <td class="p-3 text-center"><span class="px-2 py-1 bg-amber-100 text-amber-700 rounded-full text-xs">Vence em 0 dias</span></td>
-              <td class="p-3 text-center"><button onclick="reenviarTermoLgpd(1)" class="bg-amber-500 text-white px-2 py-1 rounded text-xs">Reenviar SMS</button></td>
-            </tr>
-            <tr>
-              <td class="p-3 font-medium">Maria Silva</td>
-              <td class="p-3 text-green-600">10/09/2026</td>
-              <td class="p-3 text-green-600">10/03/2027</td>
-              <td class="p-3 text-center"><span class="px-2 py-1 bg-green-100 text-green-700 rounded-full text-xs">✅ Válido</span></td>
-              <td class="p-3 text-center text-slate-400">—</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </div>
-    <div class="bg-blue-50 border border-blue-200 rounded-xl p-4">
-      <h4 class="font-bold text-blue-800 mb-2">ℹ️ Como funciona</h4>
-      <ul class="text-sm text-blue-700 space-y-1">
-        <li>• O termo é enviado por <strong>SMS</strong> → cliente responde "ACEITO"</li>
-        <li>• Válido por <strong>6 meses</strong> contados da data de aceite</li>
-        <li>• Ao vencer, o sistema <strong>bloqueia</strong> cadastro até reaceitar</li>
-        <li>• Ao trocar senha, o sistema exige reconfirmação do termo</li>
-        <li>• Histórico completo de todos os aceites disponível para consulta</li>
-      </ul>
-    </div>
-  </div>
-  `;
+  return `<h1 class="page-title">LGPD — Termo de Aceite</h1>
+  <p class="page-sub">Controle de consentimento dos usuários do sistema.</p>
+  <div class="card"><p style="font-size:14px;line-height:1.6">O aceite do termo é registrado no cadastro e na troca de senha de cada usuário. Não há envio de SMS nesta tela — a versão antiga mostrava contagens de exemplo e foi desativada.</p>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+    <button class="btn btn-primary" onclick="showView('funcionarios')">Funcionários</button>
+    <button class="btn btn-secondary" onclick="showView('auditoria-exclusoes')">Auditoria</button>
+  </div></div>`;
 }
-  // ==========================================
-// 🛒 DASHBOARD + PDV — CASA DE ASSADOS
-// ==========================================
-let pedidoItensDemo = [];
 function renderDashboardPDVDemo() {
   return `
   <div class="space-y-6">
@@ -9400,16 +8999,16 @@ async function modalDadosSensiveis(id){
     <div class="form-actions"><button class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Fechar</button></div></div></div>`;
   lucide.createIcons();
 }
-function modalGerarFolha() { alert('Gerar folha de pagamento'); }
-function conferirFolha() { alert('Folha conferida ✅'); }
-function modalCompararFolha() { alert('Comparativo entre competências'); }
-function exportarFolha() { alert('Exportando...'); }
+function modalGerarFolha() { toast('A folha oficial é gerada em Holerites, a partir do ponto e do cadastro.','info'); showView('holerites'); }
+function conferirFolha() { toast('Confira a folha em Holerites — esta ação antiga não conferia nada.','info'); showView('holerites'); }
+function modalCompararFolha() { toast('Comparativo de competências ainda não existe no servidor.','info'); }
+function exportarFolha() { toast('Exportação da folha ainda não existe — nada foi exportado.','info'); }
 function encaminharPara(vendedorId) { toast('Use as atividades do CRM para acompanhar o vendedor.','info'); }
 function iniciarAtendimento(leadId) { showView('crm_leads'); }
-function modalNovoTreinamento() { alert('Novo treinamento'); }
-function modalNovaViagem() { alert('Nova viagem'); }
-function modalAbrirChamadoSuporte() { alert('Abrir chamado de suporte'); }
-function reenviarTermoLgpd(id) { alert(`Termo reenviado por SMS para o usuário ${id}`); }
+function modalNovoTreinamento() { showView('cursos'); }
+function modalNovaViagem() { toast('Cadastro de viagem ainda não tem tela — nada foi registrado.','info'); }
+function modalAbrirChamadoSuporte() { showView('chamados'); }
+function reenviarTermoLgpd(id) { toast('Não há envio de SMS configurado — nenhum termo foi reenviado.','info'); }
 
 // ===== Funcoes exclusivas do GitHub (sessao, almoxarifado, cursos, endomarketing, editor de site) =====
 function usuarioParaPersistir(usuario){
