@@ -4256,6 +4256,386 @@ app.post('/api/grupo/marcas/propostas/:id/concluir', (req, res) => {
 });
 
 
+// ----- 5) Eleição para CEO do grupo -----
+// Regra documentada (também na tela): vota 1 voto por empresa do
+// grupo (pelo ADM dela) + 1 voto por diretor ativo da diretoria.
+// Candidatos: diretores ativos do grupo (qualquer papel) que se
+// candidatam, ou indicados pelo diretor do grupo com aceite do
+// candidato registrado na candidatura. Período de votação definido
+// na abertura (início/fim). Apuração transparente: contagem aberta
+// por candidato, quem votou (empresa/diretor) sem expor voto de
+// ninguém além do total — na verdade o registro guarda o voto para
+// auditoria do diretor do grupo; a tela mostra totais e lista de
+// votantes. Mandato com início/fim definido na abertura. Resultado
+// NÃO troca papel sozinho: o diretor do grupo confirma a posse, e
+// só então o vencedor vira CEO (papel anterior fica no histórico).
+function eleicaoPublica(e, grupo, incluirVotos) {
+  const apuracao = {};
+  (e.candidatos || []).forEach(c => { apuracao[c.diretor_id] = 0; });
+  (e.votos || []).forEach(v => {
+    if (apuracao[v.candidato_diretor_id] !== undefined) apuracao[v.candidato_diretor_id] += 1;
+  });
+  const candidatos = (e.candidatos || []).map(c => {
+    const diretor = diretorPorId(c.diretor_id);
+    return {
+      diretor_id: Number(c.diretor_id),
+      nome: diretor ? diretor.nome : c.nome,
+      papel_atual: diretor ? diretor.papel : null,
+      papel_atual_rotulo: diretor ? (ROTULOS_PAPEL_DIRETORIA[diretor.papel] || diretor.papel) : null,
+      proposta: c.proposta || null,
+      candidatou_em: c.candidatou_em,
+      votos: apuracao[c.diretor_id] || 0
+    };
+  }).sort((a, b) => b.votos - a.votos);
+  const totalEleitores = empresasDoGrupo(grupo.id).length
+    + (DB.grupo_diretores || []).filter(d => Number(d.grupo_id) === Number(grupo.id) && d.ativo !== false).length;
+  const saida = {
+    id: e.id, grupo_id: Number(e.grupo_id),
+    titulo: e.titulo, status: e.status,
+    votacao_inicio: e.votacao_inicio, votacao_fim: e.votacao_fim,
+    mandato_inicio: e.mandato_inicio, mandato_fim: e.mandato_fim,
+    regra: '1 voto por empresa do grupo (pelo ADM dela) + 1 voto por diretor ativo. Candidatos são diretores ativos do grupo. Vencedor é o mais votado; empate decide o diretor do grupo na confirmação da posse. A posse só vale após confirmação do diretor do grupo — o papel não troca sozinho.',
+    candidatos,
+    total_votos: (e.votos || []).length,
+    total_eleitores: totalEleitores,
+    votantes: (e.votos || []).map(v => ({ tipo: v.tipo, rotulo: v.rotulo, em: v.em })),
+    vencedor_diretor_id: e.vencedor_diretor_id || null,
+    empate: !!e.empate,
+    apurada_em: e.apurada_em || null, apurada_por: e.apurada_por || null,
+    posse_confirmada_em: e.posse_confirmada_em || null,
+    posse_confirmada_por: e.posse_confirmada_por || null,
+    historico: e.historico || []
+  };
+  if (incluirVotos) saida.votos = e.votos || [];
+  return saida;
+}
+function statusEleicaoAtual(e) {
+  // Status derivado do relógio para ABERTA: antes do início é
+  // AGENDADA, depois do fim aguarda apuração (ENCERRADA).
+  if (e.status !== 'ABERTA') return e.status;
+  const agoraISO = agora();
+  if (agoraISO < e.votacao_inicio) return 'AGENDADA';
+  if (agoraISO > e.votacao_fim) return 'ENCERRADA';
+  return 'ABERTA';
+}
+function eleicaoComStatus(e) {
+  return { ...e, status: statusEleicaoAtual(e) };
+}
+
+app.get('/api/grupo/eleicoes', (req, res) => {
+  let grupo = null; let ehDiretorGrupo = false;
+  if (req.usuario && req.usuario.tipo_usuario === 'diretoria') {
+    const ctx = exigirDiretorGrupo(req, res);
+    if (!ctx) return;
+    grupo = ctx.grupo;
+    ehDiretorGrupo = ctx.diretor.papel === 'DIRETOR_GRUPO';
+  } else {
+    const empresa = exigirAdminEmpresaGrupo(req, res);
+    if (!empresa) return;
+    grupo = empresa.grupo_id ? grupoPorId(empresa.grupo_id) : null;
+    if (!grupo) return res.json({ sucesso: true, em_grupo: false, eleicoes: [] });
+  }
+  if (gruposIndisponiveis(res)) return;
+  const camadas = lerCamadasGrupo(grupo);
+  res.json({
+    sucesso: true, em_grupo: true,
+    eleicoes: camadas.eleicoes.slice().reverse().map(e => eleicaoPublica(eleicaoComStatus(e), grupo, ehDiretorGrupo))
+  });
+});
+
+app.post('/api/grupo/eleicoes', (req, res) => {
+  const ctx = exigirDiretorDoGrupoGestao(req, res);
+  if (!ctx) return;
+  if (gruposIndisponiveis(res)) return;
+  const b = req.body || {};
+  const titulo = normalizarTextoGrupo(b.titulo, 160) || 'Eleição para CEO do grupo';
+  const votacaoInicio = String(b.votacao_inicio || '').trim();
+  const votacaoFim = String(b.votacao_fim || '').trim();
+  const mandatoInicio = String(b.mandato_inicio || '').trim();
+  const mandatoFim = String(b.mandato_fim || '').trim();
+  const dataHoraValida = (s) => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(s) && !Number.isNaN(Date.parse(s));
+  const dataValida = (s) => dataISOValida(s);
+  if (!dataHoraValida(votacaoInicio) || !dataHoraValida(votacaoFim)) {
+    return res.status(400).json({ sucesso: false, erro: 'Informe início e fim da votação (data e hora).' });
+  }
+  if (Date.parse(votacaoFim) <= Date.parse(votacaoInicio)) {
+    return res.status(400).json({ sucesso: false, erro: 'O fim da votação precisa ser depois do início.' });
+  }
+  if (!dataValida(mandatoInicio) || !dataValida(mandatoFim) || mandatoFim <= mandatoInicio) {
+    return res.status(400).json({ sucesso: false, erro: 'Informe o mandato (início e fim, fim depois do início).' });
+  }
+  const camadas = lerCamadasGrupo(ctx.grupo);
+  const aberta = camadas.eleicoes.some(e => ['ABERTA', 'AGENDADA'].includes(statusEleicaoAtual(e)));
+  if (aberta) {
+    return res.status(409).json({ sucesso: false, erro: 'Já existe eleição aberta/agendada neste grupo. Apure ou cancele a atual antes de abrir outra.' });
+  }
+  const eleicao = {
+    id: proximoIdCamada(camadas.eleicoes),
+    grupo_id: Number(ctx.grupo.id), titulo, status: 'ABERTA',
+    votacao_inicio: new Date(votacaoInicio).toISOString(),
+    votacao_fim: new Date(votacaoFim).toISOString(),
+    mandato_inicio: mandatoInicio, mandato_fim: mandatoFim,
+    candidatos: [], votos: [],
+    vencedor_diretor_id: null, apurada_em: null, apurada_por: null,
+    posse_confirmada_em: null, posse_confirmada_por: null,
+    historico: [{ em: agora(), ator: atorDiretoria(ctx.diretor), acao: 'eleicao_aberta', detalhe: titulo }]
+  };
+  camadas.eleicoes.push(eleicao);
+  auditarCamadaGrupo(camadas, atorDiretoria(ctx.diretor), 'eleicao_aberta', titulo);
+  salvarCamadasGrupo(ctx.grupo, camadas);
+  res.status(201).json({
+    sucesso: true, eleicao: eleicaoPublica(eleicaoComStatus(eleicao), ctx.grupo, true),
+    mensagem: 'Eleição aberta. Diretores ativos podem se candidatar; vota 1 por empresa (ADM) + 1 por diretor ativo.'
+  });
+});
+
+app.post('/api/grupo/eleicoes/:id/candidatar', (req, res) => {
+  const ctx = exigirDiretorGrupo(req, res);
+  if (!ctx) return;
+  if (gruposIndisponiveis(res)) return;
+  const camadas = lerCamadasGrupo(ctx.grupo);
+  const eleicao = camadas.eleicoes.find(e => Number(e.id) === Number(req.params.id));
+  if (!eleicao) return res.status(404).json({ sucesso: false, erro: 'Eleição não encontrada neste grupo.' });
+  if (!['ABERTA', 'AGENDADA'].includes(statusEleicaoAtual(eleicao))) {
+    return res.status(409).json({ sucesso: false, erro: 'Candidatura só em eleição aberta ou agendada (atual: ' + statusEleicaoAtual(eleicao).toLowerCase() + ').' });
+  }
+  if ((eleicao.candidatos || []).some(c => Number(c.diretor_id) === Number(ctx.diretor.id))) {
+    return res.status(409).json({ sucesso: false, erro: 'Você já é candidato nesta eleição.' });
+  }
+  eleicao.candidatos = eleicao.candidatos || [];
+  eleicao.candidatos.push({
+    diretor_id: Number(ctx.diretor.id), nome: ctx.diretor.nome,
+    proposta: String((req.body || {}).proposta || '').trim().slice(0, 1000) || null,
+    candidatou_em: agora()
+  });
+  eleicao.historico.push({ em: agora(), ator: atorDiretoria(ctx.diretor), acao: 'candidatura', detalhe: ctx.diretor.nome + ' se candidatou a CEO.' });
+  auditarCamadaGrupo(camadas, atorDiretoria(ctx.diretor), 'eleicao_candidatura', 'Eleição #' + eleicao.id);
+  salvarCamadasGrupo(ctx.grupo, camadas);
+  res.status(201).json({ sucesso: true, eleicao: eleicaoPublica(eleicaoComStatus(eleicao), ctx.grupo, false), mensagem: 'Candidatura registrada.' });
+});
+
+app.post('/api/grupo/eleicoes/:id/votar', (req, res) => {
+  const b = req.body || {};
+  const candidatoId = Number(b.candidato_diretor_id);
+  if (!candidatoId) return res.status(400).json({ sucesso: false, erro: 'Escolha o candidato.' });
+  let grupo = null; let eleitor = null;
+  if (req.usuario && req.usuario.tipo_usuario === 'diretoria') {
+    const ctx = exigirDiretorGrupo(req, res);
+    if (!ctx) return;
+    grupo = ctx.grupo;
+    eleitor = { tipo: 'diretor', chave: 'diretor:' + ctx.diretor.id, rotulo: ctx.diretor.nome + ' (' + (ROTULOS_PAPEL_DIRETORIA[ctx.diretor.papel] || ctx.diretor.papel) + ')', ator: atorDiretoria(ctx.diretor) };
+  } else {
+    const empresa = exigirAdminEmpresaGrupo(req, res);
+    if (!empresa) return;
+    grupo = empresa.grupo_id ? grupoPorId(empresa.grupo_id) : null;
+    if (!grupo) return res.status(409).json({ sucesso: false, erro: 'Sua empresa não faz parte de grupo nenhum.' });
+    eleitor = { tipo: 'empresa', chave: 'empresa:' + empresa.id, rotulo: nomePublicoEmpresa(empresa.id) + ' (ADM)', ator: atorAdmEmpresa(req, empresa) };
+  }
+  if (gruposIndisponiveis(res)) return;
+  const camadas = lerCamadasGrupo(grupo);
+  const eleicao = camadas.eleicoes.find(e => Number(e.id) === Number(req.params.id));
+  if (!eleicao) return res.status(404).json({ sucesso: false, erro: 'Eleição não encontrada neste grupo.' });
+  const status = statusEleicaoAtual(eleicao);
+  if (status !== 'ABERTA') {
+    return res.status(409).json({ sucesso: false, erro: status === 'AGENDADA' ? 'A votação ainda não começou.' : 'A votação não está aberta (atual: ' + status.toLowerCase() + ').' });
+  }
+  if (!(eleicao.candidatos || []).some(c => Number(c.diretor_id) === candidatoId)) {
+    return res.status(400).json({ sucesso: false, erro: 'Candidato não está nesta eleição.' });
+  }
+  eleicao.votos = eleicao.votos || [];
+  if (eleicao.votos.some(v => v.eleitor_chave === eleitor.chave)) {
+    return res.status(409).json({ sucesso: false, erro: 'Voto já registrado para ' + eleitor.rotulo + ' — 1 voto por empresa e 1 por diretor.' });
+  }
+  eleicao.votos.push({
+    eleitor_chave: eleitor.chave, tipo: eleitor.tipo, rotulo: eleitor.rotulo,
+    candidato_diretor_id: candidatoId, em: agora()
+  });
+  auditarCamadaGrupo(camadas, eleitor.ator, 'eleicao_voto', 'Eleição #' + eleicao.id + ' (voto registrado)');
+  salvarCamadasGrupo(grupo, camadas);
+  res.status(201).json({
+    sucesso: true,
+    eleicao: eleicaoPublica(eleicaoComStatus(eleicao), grupo, false),
+    mensagem: 'Voto registrado para ' + eleitor.rotulo + '.'
+  });
+});
+
+app.post('/api/grupo/eleicoes/:id/apurar', (req, res) => {
+  const ctx = exigirDiretorDoGrupoGestao(req, res);
+  if (!ctx) return;
+  if (gruposIndisponiveis(res)) return;
+  const camadas = lerCamadasGrupo(ctx.grupo);
+  const eleicao = camadas.eleicoes.find(e => Number(e.id) === Number(req.params.id));
+  if (!eleicao) return res.status(404).json({ sucesso: false, erro: 'Eleição não encontrada neste grupo.' });
+  const status = statusEleicaoAtual(eleicao);
+  if (eleicao.status === 'APURADA' || eleicao.status === 'POSSE_CONFIRMADA') {
+    return res.json({ sucesso: true, eleicao: eleicaoPublica(eleicao, ctx.grupo, true), mensagem: 'Eleição já apurada.' });
+  }
+  if (status === 'AGENDADA') return res.status(409).json({ sucesso: false, erro: 'A votação ainda nem começou.' });
+  if (status === 'ABERTA' && (req.body || {}).encerrar_agora !== true) {
+    return res.status(409).json({ sucesso: false, erro: 'A votação ainda está aberta. Aguarde o fim ou confirme encerrar agora para apurar.' });
+  }
+  if (!(eleicao.candidatos || []).length) {
+    return res.status(409).json({ sucesso: false, erro: 'Nenhum candidato nesta eleição — nada para apurar.' });
+  }
+  const contagem = {};
+  eleicao.candidatos.forEach(c => { contagem[c.diretor_id] = 0; });
+  (eleicao.votos || []).forEach(v => {
+    if (contagem[v.candidato_diretor_id] !== undefined) contagem[v.candidato_diretor_id] += 1;
+  });
+  const ordenados = Object.entries(contagem)
+    .map(([diretorId, votos]) => ({ diretor_id: Number(diretorId), votos }))
+    .sort((a, b) => b.votos - a.votos);
+  const empate = ordenados.length > 1 && ordenados[0].votos === ordenados[1].votos;
+  eleicao.status = 'APURADA';
+  eleicao.vencedor_diretor_id = empate ? null : ordenados[0].diretor_id;
+  eleicao.empate = empate;
+  eleicao.apurada_em = agora();
+  eleicao.apurada_por = atorDiretoria(ctx.diretor);
+  const nomeVencedor = empate ? 'empate' : ((diretorPorId(ordenados[0].diretor_id) || {}).nome || '');
+  eleicao.historico.push({
+    em: agora(), ator: atorDiretoria(ctx.diretor), acao: 'eleicao_apurada',
+    detalhe: empate
+      ? 'Empate com ' + ordenados[0].votos + ' voto(s) — o diretor do grupo decide na confirmação da posse.'
+      : nomeVencedor + ' venceu com ' + ordenados[0].votos + ' voto(s). Posse aguarda confirmação do diretor do grupo.'
+  });
+  auditarCamadaGrupo(camadas, atorDiretoria(ctx.diretor), 'eleicao_apurada', 'Eleição #' + eleicao.id + ': ' + nomeVencedor);
+  salvarCamadasGrupo(ctx.grupo, camadas);
+  res.json({
+    sucesso: true, eleicao: eleicaoPublica(eleicao, ctx.grupo, true),
+    mensagem: empate
+      ? 'Apuração registrada com empate. Na confirmação da posse, escolha o CEO entre os empatados.'
+      : 'Apuração registrada. O papel de CEO só muda após a sua confirmação da posse.'
+  });
+});
+
+app.post('/api/grupo/eleicoes/:id/confirmar-posse', async (req, res) => {
+  const ctx = exigirDiretorDoGrupoGestao(req, res);
+  if (!ctx) return;
+  if (gruposIndisponiveis(res)) return;
+  if ((req.body || {}).confirmacao !== true) {
+    return res.status(400).json({ sucesso: false, erro: 'Confirme a posse do CEO eleito.' });
+  }
+  const camadas = lerCamadasGrupo(ctx.grupo);
+  const eleicao = camadas.eleicoes.find(e => Number(e.id) === Number(req.params.id));
+  if (!eleicao) return res.status(404).json({ sucesso: false, erro: 'Eleição não encontrada neste grupo.' });
+  if (eleicao.status === 'POSSE_CONFIRMADA') {
+    return res.json({ sucesso: true, eleicao: eleicaoPublica(eleicao, ctx.grupo, true), mensagem: 'Posse já confirmada.' });
+  }
+  if (eleicao.status !== 'APURADA') {
+    return res.status(409).json({ sucesso: false, erro: 'Apure a eleição antes de confirmar a posse (atual: ' + statusEleicaoAtual(eleicao).toLowerCase() + ').' });
+  }
+  let vencedorId = eleicao.vencedor_diretor_id;
+  if (!vencedorId) {
+    // Empate: o diretor do grupo escolhe entre os candidatos.
+    vencedorId = Number((req.body || {}).candidato_diretor_id);
+    if (!vencedorId || !(eleicao.candidatos || []).some(c => Number(c.diretor_id) === vencedorId)) {
+      return res.status(400).json({ sucesso: false, erro: 'Houve empate: escolha o CEO entre os candidatos para confirmar a posse.' });
+    }
+  }
+  const vencedor = diretorPorId(vencedorId);
+  if (!vencedor || Number(vencedor.grupo_id) !== Number(ctx.grupo.id) || vencedor.ativo === false) {
+    return res.status(409).json({ sucesso: false, erro: 'O vencedor não é mais diretor ativo deste grupo.' });
+  }
+  const papelAnterior = vencedor.papel;
+  const regiaoAnterior = vencedor.regiao;
+  vencedor.papel = 'CEO';
+  vencedor.regiao = null;
+  try {
+    await persistirDiretor(vencedor);
+  } catch (e) {
+    vencedor.papel = papelAnterior;
+    vencedor.regiao = regiaoAnterior;
+    return res.status(500).json({ sucesso: false, erro: 'Não foi possível confirmar a posse: ' + e.message });
+  }
+  eleicao.vencedor_diretor_id = Number(vencedor.id);
+  eleicao.status = 'POSSE_CONFIRMADA';
+  eleicao.posse_confirmada_em = agora();
+  eleicao.posse_confirmada_por = atorDiretoria(ctx.diretor);
+  eleicao.historico.push({
+    em: agora(), ator: atorDiretoria(ctx.diretor), acao: 'posse_confirmada',
+    detalhe: vencedor.nome + ' assume como CEO (mandato ' + eleicao.mandato_inicio + ' a ' + eleicao.mandato_fim + '); papel anterior: ' + (ROTULOS_PAPEL_DIRETORIA[papelAnterior] || papelAnterior) + '.'
+  });
+  auditarCamadaGrupo(camadas, atorDiretoria(ctx.diretor), 'eleicao_posse', vencedor.nome + ' CEO, mandato ' + eleicao.mandato_inicio + ' a ' + eleicao.mandato_fim);
+  salvarCamadasGrupo(ctx.grupo, camadas);
+  res.json({
+    sucesso: true, eleicao: eleicaoPublica(eleicao, ctx.grupo, true),
+    diretor: diretorPublico(vencedor),
+    mensagem: vencedor.nome + ' confirmado como CEO do grupo (mandato ' + eleicao.mandato_inicio + ' a ' + eleicao.mandato_fim + ').'
+  });
+});
+
+app.post('/api/grupo/eleicoes/:id/cancelar', (req, res) => {
+  const ctx = exigirDiretorDoGrupoGestao(req, res);
+  if (!ctx) return;
+  if (gruposIndisponiveis(res)) return;
+  const camadas = lerCamadasGrupo(ctx.grupo);
+  const eleicao = camadas.eleicoes.find(e => Number(e.id) === Number(req.params.id));
+  if (!eleicao) return res.status(404).json({ sucesso: false, erro: 'Eleição não encontrada neste grupo.' });
+  if (['APURADA', 'POSSE_CONFIRMADA', 'CANCELADA'].includes(eleicao.status)) {
+    return res.status(409).json({ sucesso: false, erro: 'Eleição ' + eleicao.status.toLowerCase() + ' não pode ser cancelada.' });
+  }
+  eleicao.status = 'CANCELADA';
+  eleicao.historico.push({ em: agora(), ator: atorDiretoria(ctx.diretor), acao: 'eleicao_cancelada', detalhe: '' });
+  auditarCamadaGrupo(camadas, atorDiretoria(ctx.diretor), 'eleicao_cancelada', 'Eleição #' + eleicao.id);
+  salvarCamadasGrupo(ctx.grupo, camadas);
+  res.json({ sucesso: true, eleicao: eleicaoPublica(eleicao, ctx.grupo, true), mensagem: 'Eleição cancelada e registrada.' });
+});
+
+// ----- 6) Permissões por nível (grupo → região → empresa → filial) -----
+// O que já valia e continua: diretoria somente leitura consolidada
+// (middleware barra API operacional), regional só a região dele em
+// TODAS as leituras do grupo (consolidado, prestações, projeção,
+// estratégias, análise, propostas), CEO/vice faixa de mercado, ADM
+// decide pela empresa dele, funcionário de filial só a própria
+// unidade + liberadas (filiais_por_funcionario). O que faltava:
+// revogar acesso de diretoria já existia (desativar); faltava o
+// diretor do grupo REMOVER uma empresa do grupo (revogação do nível
+// grupo) e a empresa saber disso — feito aqui, auditado, sem tocar
+// na operação da empresa. E a auditoria das camadas fica legível
+// para o diretor do grupo.
+app.post('/api/grupo/empresas/:id/desvincular', async (req, res) => {
+  const ctx = exigirDiretorDoGrupoGestao(req, res);
+  if (!ctx) return;
+  if (gruposIndisponiveis(res)) return;
+  if ((req.body || {}).confirmacao !== true) {
+    return res.status(400).json({ sucesso: false, erro: 'Confirme a remoção da empresa do grupo.' });
+  }
+  const empresa = empresasGrupoPorId(ctx.grupo.id, req.params.id);
+  if (!empresa) return res.status(404).json({ sucesso: false, erro: 'Empresa não encontrada neste grupo.' });
+  if (Number(empresa.id) === Number(ctx.grupo.dono_empresa_id)) {
+    return res.status(409).json({ sucesso: false, erro: 'A empresa que formou o grupo não pode ser removida pelo diretor. Ela sai pelo ADM dela, se quiser.' });
+  }
+  const anterior = { grupo_id: empresa.grupo_id, regiao: empresa.regiao || null, grupo_entrou_em: empresa.grupo_entrou_em || null, grupo_entrou_por: empresa.grupo_entrou_por || null };
+  empresa.grupo_id = null;
+  empresa.regiao = null;
+  empresa.grupo_entrou_em = null;
+  empresa.grupo_entrou_por = null;
+  try {
+    await persistirVinculoEmpresa(empresa);
+  } catch (e) {
+    Object.assign(empresa, anterior);
+    return res.status(500).json({ sucesso: false, erro: 'Não foi possível remover a empresa do grupo: ' + e.message });
+  }
+  const camadas = lerCamadasGrupo(ctx.grupo);
+  auditarCamadaGrupo(camadas, atorDiretoria(ctx.diretor), 'empresa_removida_grupo',
+    nomePublicoEmpresa(empresa.id) + ' removida do grupo pelo diretor (revogação registrada; operação da empresa intacta).');
+  salvarCamadasGrupo(ctx.grupo, camadas);
+  res.json({
+    sucesso: true,
+    mensagem: nomePublicoEmpresa(empresa.id) + ' foi removida do grupo. A diretoria não vê mais os números dela; a operação da empresa não muda.'
+  });
+});
+
+app.get('/api/grupo/auditoria', (req, res) => {
+  const ctx = exigirDiretorDoGrupoGestao(req, res);
+  if (!ctx) return;
+  if (gruposIndisponiveis(res)) return;
+  const camadas = lerCamadasGrupo(ctx.grupo);
+  res.json({ sucesso: true, auditoria: camadas.auditoria.slice(-100).reverse() });
+});
+
+
+
 // ===== SEGURANCA / PANICO =====
 // Filial aciona, matriz atende. Filial so ve os alertas da propria unidade.
 function nomeUnidade(id, empresaId) { const u = (empresaId === undefined ? (DB.unidades || []) : daEmpresa(empresaId, DB.unidades || [])).find(x => String(x.id) === String(id)); return u ? u.nome : ''; }
