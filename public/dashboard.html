@@ -1503,6 +1503,13 @@ async function carregarIdentidadeEmpresa(){
 }
 let currentUser = null;
 let currentSessionToken = null;
+/* Multinegócio: com sessão ativa e servidor ligado, o servidor é a única
+   fonte — lista vazia dele é tela vazia, nunca dado demo/local de outra
+   empresa. O banco local (sementes/cache) só aparece no modo local
+   explícito (conexão com o servidor desligada) ou sem sessão. */
+function usarBancoLocalNasListas(){
+  return !conexaoServidorLigada() || !(currentSessionToken || currentUser || (function(){ try{ return localStorage.getItem('erp_token'); }catch(e){ return null; } })());
+}
 let currentView = 'dashboard';
 let estadoSistema = { matriz_aberta: false, status_geral: 'fechada', permite_pdv_emergencial: true };
 function getLogoSelecionada(){ return localStorage.getItem('assados_logo_selecionada') || 'nobre_premium_moderno.png'; }
@@ -3170,7 +3177,7 @@ async function renderProdutos(){
     <div id="abaProducao" class="hidden"></div>`;
   lucide.createIcons();
   const r = await apiGET('/api/produtos');
-  const _listaProd = (r.produtos && r.produtos.length) ? r.produtos : ((window.__assadosLocal && window.__assadosLocal.listarProdutosLocal) ? window.__assadosLocal.listarProdutosLocal() : []);
+  const _listaProd = (r.produtos && r.produtos.length) ? r.produtos : ((usarBancoLocalNasListas() && window.__assadosLocal && window.__assadosLocal.listarProdutosLocal) ? window.__assadosLocal.listarProdutosLocal() : []);
   window._produtosLista = _listaProd.filter(p=>p.status!=='INATIVO' && !p.arquivado);
   let _aprov = {};
   try { const ap = await apiGET('/api/produtos/aprovacoes'); (ap.aprovacoes||[]).forEach(a=>{ _aprov[String(a.produto_id)] = a; }); } catch(e) {}
@@ -3850,7 +3857,7 @@ async function renderClientes(){
     <div class="card" id="cliTable"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
   lucide.createIcons();
   const r = await apiGET('/api/clientes');
-  const listaCli = (r.clientes && r.clientes.length) ? r.clientes : ((window.__assadosLocal && window.__assadosLocal.listarClientesLocal) ? window.__assadosLocal.listarClientesLocal() : []);
+  const listaCli = (r.clientes && r.clientes.length) ? r.clientes : ((usarBancoLocalNasListas() && window.__assadosLocal && window.__assadosLocal.listarClientesLocal) ? window.__assadosLocal.listarClientesLocal() : []);
   document.getElementById('cliTable').innerHTML = tabelaSimples(listaCli, [
     {chave:'nome',titulo:'Nome'}, {chave:'cpf_cnpj',titulo:'CPF/CNPJ'},
     {chave:'telefone',titulo:'Telefone'}, {chave:'email',titulo:'Email'},
@@ -4107,7 +4114,7 @@ async function renderFornecedores(){
     <div class="card" id="fornTable"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
   lucide.createIcons();
   const r = await apiGET('/api/fornecedores');
-  const listaFor = (r.fornecedores && r.fornecedores.length) ? r.fornecedores : ((window.__assadosLocal && window.__assadosLocal.listarFornecedoresLocal) ? window.__assadosLocal.listarFornecedoresLocal() : []);
+  const listaFor = (r.fornecedores && r.fornecedores.length) ? r.fornecedores : ((usarBancoLocalNasListas() && window.__assadosLocal && window.__assadosLocal.listarFornecedoresLocal) ? window.__assadosLocal.listarFornecedoresLocal() : []);
   document.getElementById('fornTable').innerHTML = tabelaSimples(listaFor, [
     {chave:'nome',titulo:'Nome'}, {chave:'cnpj',titulo:'CNPJ'},
     {chave:'categoria',titulo:'Categoria',render:d=>`<span class="badge info">${d.categoria_fornecimento||'-'}</span>`},
@@ -4157,7 +4164,7 @@ async function renderFuncionarios(){
     <div class="card" id="funcTable"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
   lucide.createIcons();
   const r = await apiGET('/api/funcionarios');
-  let listaFunc = (r.funcionarios && r.funcionarios.length) ? r.funcionarios : ((window.__assadosLocal && window.__assadosLocal.listarFuncionariosLocal) ? window.__assadosLocal.listarFuncionariosLocal() : []);
+  let listaFunc = (r.funcionarios && r.funcionarios.length) ? r.funcionarios : ((usarBancoLocalNasListas() && window.__assadosLocal && window.__assadosLocal.listarFuncionariosLocal) ? window.__assadosLocal.listarFuncionariosLocal() : []);
   /* v11: o servidor só insere (nunca edita) — a lista dele pode trazer o mesmo
      CPF duas vezes; mantém só o registro mais recente por CPF. */
   const _vistos = {}; const _dedup = [];
@@ -7025,7 +7032,7 @@ async function renderPermissoes(){
        (operador, telas limitadas); o administrador ou o gerente sobe o
        nível aqui mesmo, com a senha do administrador. */
     try{
-      const locais = window.__assadosLocal && window.__assadosLocal.listarUsuariosLocal ? window.__assadosLocal.listarUsuariosLocal() : [];
+      const locais = (usarBancoLocalNasListas() && window.__assadosLocal && window.__assadosLocal.listarUsuariosLocal) ? window.__assadosLocal.listarUsuariosLocal() : [];
       const elPerm = document.getElementById('permissoesLista');
       if(elPerm && locais.length){
         elPerm.innerHTML += `<div class="card" style="margin-top:16px"><div class="card-title"><i data-lucide="users"></i> Perfis de acesso criados neste arquivo (banco local)</div>
@@ -10011,15 +10018,30 @@ function renderAll(){ renderCaixa(); renderProdutos(); renderCart(); renderEdras
    sem gravar em lugar nenhum. A partir da v7 o banco local é persistido
    em localStorage a cada renderAll() e restaurado no boot. */
 var DB_LOCAL_KEY = "assados_local_db_v7";
+/* Multinegócio: o banco local é escopado por empresa+matrícula da sessão —
+   trocar de usuário/empresa no mesmo navegador nunca reaproveita o cache
+   da outra empresa. Sem sessão (uso local do arquivo), vale a chave antiga. */
+function chaveBancoLocal(){
+  try{
+    var u = JSON.parse(localStorage.getItem('erp_user') || 'null');
+    var tok = localStorage.getItem('erp_token');
+    if(u && u.matricula && tok){
+      var emp = Number(u.empresa_id || 1) || 1;
+      return DB_LOCAL_KEY + '_e' + emp + '_' + String(u.matricula).replace(/[^A-Za-z0-9_-]/g, '_');
+    }
+  }catch(e){}
+  return DB_LOCAL_KEY;
+}
+function temSessaoLocal(){ return chaveBancoLocal() !== DB_LOCAL_KEY; }
 function persistirLocal(){
   try{
     var snap = {versao:7, salvoEm:new Date().toISOString(), seq:seq, state:Object.assign({}, state, {cart:[]})};
-    localStorage.setItem(DB_LOCAL_KEY, JSON.stringify(snap));
+    localStorage.setItem(chaveBancoLocal(), JSON.stringify(snap));
   }catch(e){}
 }
 function carregarLocal(){
   try{
-    var raw = localStorage.getItem(DB_LOCAL_KEY); if(!raw) return false;
+    var raw = localStorage.getItem(chaveBancoLocal()); if(!raw) return false;
     var d = JSON.parse(raw); if(!d || !d.state) return false;
     var maxId = function(arr){ return (arr||[]).reduce(function(m,x){ return Math.max(m, x.id||0); },0); };
     Object.keys(d.state).forEach(function(k){ if(k==='cart') return; if(d.state[k]!==undefined) state[k]=d.state[k]; });
@@ -10563,6 +10585,18 @@ $("folhaFaltas").addEventListener("change", function(){ var f=funcAtual(); if(f)
 $("folhaExtras").addEventListener("change", function(){ var f=funcAtual(); if(f) f.extras=+$("folhaExtras").value||0; });
 fillContaSelects();
 if(state.modo){ var selEd0 = document.querySelector('input[name="edModo"][value="'+state.modo+'"]'); if(selEd0) selEd0.checked = true; }
+/* Multinegócio: com sessão ativa, as sementes de demonstração do state
+   (produtos, clientes, fornecedores, funcionários Maria/José, comanda,
+   nota, banco, matriz de metas, veículo, jurídico) nunca aparecem — só
+   entra o cache escopado do próprio usuário/empresa, se existir.
+   Sem sessão (uso local do arquivo), o comportamento é o de antes. */
+if(temSessaoLocal()){
+  state.produtos = []; state.clientes = []; state.fornecedores = [];
+  state.funcionarios = []; state.comandas = []; state.notas = [];
+  state.bancos = []; state.matriz = []; state.metas = [];
+  state.veiculos = []; state.juridico = []; state.presenca = [];
+  state.config = { nome:"", end:"", tel:"", horario:"", desc:"" };
+}
 carregarLocal();
 renderAll();
 previewFolha();
@@ -11134,8 +11168,12 @@ function renderAuditoriaLocal(){
 }
 /* ============ v6: Meeting — reuniões, chat e mensagens diretas ============ */
 function usuariosSistema(){
-  var lista = [{nome:'Leandro (uso local)', matricula:'local', cargo:'Administrador', setor:'Gestão'}];
-  state.funcionarios.forEach(function(f){ lista.push({nome:f.nome, matricula:String(f.id), cargo:f.cargo||'Funcionário', setor:(/cozinh|churrasc/i.test(f.cargo||'')?'Produção':(/caixa|venda/i.test(f.cargo||'')?'Vendas':'Geral'))}); });
+  var u = usuarioLocal();
+  var lista = u.local ? [{nome:'Leandro (uso local)', matricula:'local', cargo:'Administrador', setor:'Gestão'}] : [];
+  state.funcionarios.forEach(function(f){ lista.push({nome:f.nome, matricula:String(f.matricula||f.id), cargo:f.cargo||'Funcionário', setor:(/cozinh|churrasc/i.test(f.cargo||'')?'Produção':(/caixa|venda/i.test(f.cargo||'')?'Vendas':'Geral'))}); });
+  if(!u.local && !lista.some(function(x){ return x.matricula===String(u.matricula||''); })){
+    lista.push({nome:u.nome, matricula:String(u.matricula||''), cargo:u.role||'Funcionário', setor:'Geral'});
+  }
   return lista;
 }
 function setorDe(nome){
@@ -11161,8 +11199,10 @@ function dataBRDe(iso){ try{ var d=new Date(iso); return isNaN(d)?String(iso||''
    novo, tudo é marcado como visto sem apitar (senão apitaria o
    histórico inteiro). */
 var DM_VISTO_KEY = 'assados_dm_visto_v1';
-function lerDmVistos(){ try{ return JSON.parse(localStorage.getItem(DM_VISTO_KEY)||'{}')||{}; }catch(e){ return {}; } }
-function salvarDmVistos(v){ try{ localStorage.setItem(DM_VISTO_KEY, JSON.stringify(v)); }catch(e){} }
+/* Multinegócio: marcador de DM lida escopado igual ao banco local. */
+function chaveDmVisto(){ return DM_VISTO_KEY + chaveBancoLocal().slice(DB_LOCAL_KEY.length); }
+function lerDmVistos(){ try{ return JSON.parse(localStorage.getItem(chaveDmVisto())||'{}')||{}; }catch(e){ return {}; } }
+function salvarDmVistos(v){ try{ localStorage.setItem(chaveDmVisto(), JSON.stringify(v)); }catch(e){} }
 function marcarDmLida(chave){
   var v = lerDmVistos(); var max = Number(v[chave]||0);
   (state.dms[chave]||[]).forEach(function(x){ max = Math.max(max, Number(x.id)||0); });
@@ -11334,8 +11374,9 @@ function registrarPresencaAtual(){
   p.ultimoSinal = agora.toISOString();
   if(!p.entrada) p.entrada = agora.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
   state.funcionarios.forEach(function(f){
-    if(!state.presenca.find(function(x){ return x.matricula===String(f.id); })){
-      state.presenca.push({usuario:f.nome, matricula:String(f.id), cargo:f.cargo||'Funcionário', online:false, tela:'—', entrada:'', ultimoSinal:''});
+    var mat = String(f.matricula || f.id);
+    if(!state.presenca.find(function(x){ return x.matricula===mat; })){
+      state.presenca.push({usuario:f.nome, matricula:mat, cargo:f.cargo||'Funcionário', online:false, tela:'—', entrada:'', ultimoSinal:''});
     }
   });
   return p;
@@ -11523,11 +11564,29 @@ async function sincronizarPresencaServidor(){
     await apiPOST('/api/presenca', {usuario:u.nome, matricula:u.matricula, tela:(typeof window!=='undefined' && window.currentView)||'dashboard'});
     var j = await apiGET('/api/presenca');
     if(!j || !Array.isArray(j.usuarios)) return;
+    /* Multinegócio: a base da lista são os funcionários REAIS da empresa
+       (servidor, já filtrado por empresa) — ninguém de outra empresa e
+       nenhum nome demo. Sem permissão para listar funcionários, mantém
+       a lista atual (cache escopado do próprio usuário). */
+    try{
+      var rf = await apiGET('/api/funcionarios');
+      if(rf && Array.isArray(rf.funcionarios)){
+        var anteriores = {};
+        state.presenca.forEach(function(p){ anteriores[String(p.matricula||p.usuario)] = p; });
+        state.presenca = rf.funcionarios.filter(function(f){ return String(f.status||'ATIVO').toUpperCase() !== 'INATIVO'; }).map(function(f){
+          var mat = String(f.matricula || f.id);
+          var ant = anteriores[mat] || {};
+          return {usuario:f.nome, matricula:mat, cargo:f.cargo||'Funcionário', online:false, tela:ant.tela||'—', entrada:ant.entrada||'', ultimoSinal:ant.ultimoSinal||''};
+        });
+        registrarPresencaAtual();
+      }
+    }catch(e){}
     var onlineMat = {};
     j.usuarios.forEach(function(su){
       onlineMat[String(su.matricula||su.usuario)] = true;
       var p = state.presenca.find(function(x){ return x.matricula===String(su.matricula||su.usuario); });
-      if(p){ p.online = !!su.online; p.tela = su.tela||p.tela; p.entrada = su.entrada||p.entrada; p.ultimoSinal = new Date().toISOString(); }
+      if(!p){ p = {usuario:su.usuario||su.matricula, matricula:String(su.matricula||su.usuario), cargo:su.cargo||'Funcionário', online:false, tela:'—', entrada:'', ultimoSinal:''}; state.presenca.push(p); }
+      p.online = !!su.online; p.tela = su.tela||p.tela; p.entrada = su.entrada||p.entrada; p.ultimoSinal = new Date().toISOString();
     });
     /* Quem não está na lista de online do servidor está offline — antes
        o sinal ficava preso em "online" para sempre. O usuário continua
@@ -11545,7 +11604,7 @@ function inicializarMeetingEDock(){
      servidor, para não aparecer uma reunião falsa para todo mundo. */
   try{
     carregarMeetingServidor().then(function(ok){
-      if(!ok && !state.meetings.length){
+      if(!ok && !state.meetings.length && !temSessaoLocal()){
         var amanha = new Date(Date.now()+86400000);
         var iso = amanha.getFullYear()+'-'+String(amanha.getMonth()+1).padStart(2,'0')+'-'+String(amanha.getDate()).padStart(2,'0');
         state.meetings.push({id:++seq.meet, titulo:'Alinhamento semanal da equipe', data:iso, hora:'09:00', duracao:60, participantes:['Maria Souza','José Almeida'], sala:'Sala de reunião / link: meet', pauta:'Metas da semana, estoque e escala.', lembrete:'30 min antes', criador:'Leandro (uso local)', status:'agendada'});
