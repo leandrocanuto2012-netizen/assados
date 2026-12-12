@@ -1555,17 +1555,29 @@ app.post('/api/senha/trocar', async (req, res) => {
 });
 
 // Publico: o funcionario que bloqueou a senha abre a solicitacao para o administrador.
+// Multinegócio: a rota é pública (sem sessão), então a empresa NÃO pode vir
+// de daEmpresa(req) — sem sessão ela cai na empresa 1 e o funcionário de
+// outra empresa nunca era encontrado (o pedido sumia com resposta genérica).
+// A empresa é a do funcionário dono da matrícula. Se a mesma matrícula
+// existir em mais de uma empresa (a sql/23 permite), o código da empresa
+// informado no pedido desambigua; sem ele, nada é criado (resposta continua
+// genérica, sem revelar em quais empresas a matrícula existe).
 app.post('/api/senha/solicitar', async (req, res) => {
   const matricula = String(req.body?.matricula || '').trim();
   const motivo = String(req.body?.motivo || '').slice(0, 300);
+  const empresaInformada = Number(req.body?.empresa_id || 0) || null;
   if (!matricula) return res.status(400).json({ sucesso: false, erro: 'Informe a matricula.' });
   const resposta = { sucesso: true, mensagem: 'Solicitacao registrada. O administrador vai redefinir sua senha.' };
-  const f = daEmpresa(req, DB.funcionarios || []).find(x => String(x.matricula) === matricula);
+  const candidatos = (DB.funcionarios || []).filter(x => String(x.matricula || '').trim() === matricula);
+  const f = empresaInformada
+    ? candidatos.find(x => empresaIdDe(x) === empresaInformada)
+    : (candidatos.length === 1 ? candidatos[0] : null);
   if (f) {
+    const empresaId = empresaIdDe(f);
     DB.solicitacoes_senha = DB.solicitacoes_senha || [];
-    const aberta = daEmpresa(req, DB.solicitacoes_senha || []).find(s => String(s.matricula) === matricula && s.status === 'PENDENTE');
+    const aberta = daEmpresa(empresaId, DB.solicitacoes_senha || []).find(s => String(s.matricula) === matricula && s.status === 'PENDENTE');
     if (!aberta) {
-      const registro = { funcionario_id: f.id, matricula, nome: f.nome || '', unidade_id: f.unidade_id || null, motivo, status: 'PENDENTE', criado_em: agora() };
+      const registro = { funcionario_id: f.id, matricula, nome: f.nome || '', unidade_id: f.unidade_id || null, empresa_id: empresaId, motivo, status: 'PENDENTE', criado_em: agora() };
       if (USAR_SUPABASE) {
         try {
           const { data, error } = await supabase.from('solicitacoes_senha').insert(registro).select();
@@ -1573,7 +1585,7 @@ app.post('/api/senha/solicitar', async (req, res) => {
           registro.id = data && data[0] ? data[0].id : nextId('solicitacoes_senha');
         } catch (e) { console.error('Falha ao gravar solicitacao:', e.message); registro.id = nextId('solicitacoes_senha'); }
       } else { registro.id = nextId('solicitacoes_senha'); }
-      DB.solicitacoes_senha.push(carimbarEmpresa(EMPRESA_PADRAO, registro)); // multinegócio: loja/bot por empresa é fase posterior
+      DB.solicitacoes_senha.push(carimbarEmpresa(empresaId, registro));
       if (!USAR_SUPABASE) saveDB();
     }
   }
@@ -2642,7 +2654,7 @@ async function autenticarCaixa(req){
   if (!matricula || !senha) return null;
   const f = daEmpresa(req, DB.funcionarios || []).find(x => x && String(x.matricula||'').trim().toUpperCase() === matricula.toUpperCase() && (x.status||'ativo').toLowerCase() !== 'inativo');
   if (!f || !f.senha_hash) return null;
-  if (!(await verificarSenha(String(senha), String(f.senha_hash)))) return null;
+  if (!(await verificarSenha(String(f.senha_hash), String(senha)))) return null;
   const role = String(f.role||'').toLowerCase();
   if (!['caixa','operador','vendedor','admin','adm','administrador'].includes(role) && Number(f.nivel_permissao||0) < 3) return null;
   return f;
@@ -2655,7 +2667,7 @@ async function adminPorSenha(req){
     if (!f || !f.senha_hash) continue;
     const role = String(f.role||'').toLowerCase();
     const ehAdm = ['admin','adm','administrador'].includes(role) || Number(f.nivel_permissao||0) >= 6;
-    if (ehAdm && (f.status||'ativo').toLowerCase() !== 'inativo' && (await verificarSenha(String(senha), String(f.senha_hash)))) return f;
+    if (ehAdm && (f.status||'ativo').toLowerCase() !== 'inativo' && (await verificarSenha(String(f.senha_hash), String(senha)))) return f;
   }
   return null;
 }

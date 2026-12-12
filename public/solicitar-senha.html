@@ -27,6 +27,8 @@ a.voltar{display:block;text-align:center;margin-top:16px;font-size:13px;color:#6
   <p class="sub">Sua senha so e reinicializada por solicitacao ao administrador. Envie o pedido abaixo e aguarde a liberacao.</p>
   <label>Matricula</label>
   <input id="mat" placeholder="Sua matricula" autocomplete="username">
+  <label>Codigo da empresa (opcional)</label>
+  <input id="empresa" placeholder="So se o administrador tiver informado" inputmode="numeric">
   <label>O que aconteceu (opcional)</label>
   <textarea id="motivo" placeholder="Ex: bloqueei a senha apos varias tentativas"></textarea>
   <button id="btn" onclick="enviar()">Enviar solicitacao ao administrador</button>
@@ -37,10 +39,10 @@ a.voltar{display:block;text-align:center;margin-top:16px;font-size:13px;color:#6
 function el(id){return document.getElementById(id);}
 function aviso(t,c){var m=el('msg');m.textContent=t;m.className=c||'';}
 function enviar(){
-  var mat=el('mat').value.trim(), motivo=el('motivo').value.trim(), btn=el('btn');
+  var mat=el('mat').value.trim(), motivo=el('motivo').value.trim(), empresa=el('empresa').value.trim(), btn=el('btn');
   if(!mat){aviso('Informe sua matricula.','erro');return;}
   btn.disabled=true;btn.textContent='Enviando...';aviso('','');
-  fetch('/api/senha/solicitar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({matricula:mat,motivo:motivo})})
+  fetch('/api/senha/solicitar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({matricula:mat,motivo:motivo,empresa_id:empresa?Number(empresa):undefined})})
   .then(function(r){return r.json().then(function(j){return {ok:r.ok,j:j};});})
   .then(function(x){
     if(!x.ok||!x.j.sucesso){throw new Error(x.j.erro||'Nao foi possivel enviar.');}
