@@ -8864,6 +8864,7 @@ app.get('/api/descontos-parceiros', async (req, res) => {
     const { data, error } = await supabase
       .from('descontos_parceiros')
       .select('*, funcionarios(nome, matricula)')
+      .eq('empresa_id', empresaIdDe(req))
       .eq('ativo', true);
     
     if (error) throw error;
@@ -8935,6 +8936,19 @@ app.post('/api/leads/:id/contato', async (req, res) => {
     const { id } = req.params;
     const { funcionario_id, tipo, resultado, gerou_fruto, anotacoes, duracao_segundos } = req.body;
 
+    // Isolamento: o contato só é gravado se o lead for da empresa da
+    // sessão. Lead de outra empresa responde 404 (não vaza existência)
+    // e nada é gravado — antes o contato nascia carimbado com a empresa
+    // de quem chamou, apontando para lead alheio.
+    const { data: lead, error: erroLead } = await supabase
+      .from('leads')
+      .select('id')
+      .eq('id', id)
+      .eq('empresa_id', empresaIdDe(req))
+      .maybeSingle();
+    if (erroLead) throw erroLead;
+    if (!lead) return res.status(404).json({ sucesso: false, erro: 'Lead não encontrado.' });
+
     const { error } = await supabase
       .from('leads_contatos')
       .insert({
@@ -8965,16 +8979,19 @@ app.put('/api/leads/:id/redistribuir', async (req, res) => {
     const { id } = req.params;
     const { novo_vendedor_id } = req.body;
 
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('leads')
       .update({
         vendedor_id: novo_vendedor_id,
         status: 'redistribuido'
       })
       .eq('id', id)
-      .eq('empresa_id', empresaIdDe(req));
+      .eq('empresa_id', empresaIdDe(req))
+      .select('id');
 
     if (error) throw error;
+    // Lead de outra empresa (ou inexistente): nada foi alterado.
+    if (!data || !data.length) return res.status(404).json({ sucesso: false, erro: 'Lead não encontrado.' });
     res.json({ sucesso: true, mensagem: 'Redistribuído com sucesso' });
   } catch (erro) {
     res.status(400).json({ sucesso: false, erro: erro.message });
@@ -9103,6 +9120,20 @@ app.post('/api/viagens', async (req, res) => {
 // 🔧 SUPORTE TÉCNICO
 // ==========================================
 
+// Isolamento: chamado de suporte é da empresa da sessão. A tabela
+// suporte_chamados ficou fora da sql/22 e não tinha empresa_id — a
+// sql/27 adiciona a coluna. Na janela deploy -> migração, estas rotas
+// respondem 503 pedindo a sql/27 em vez de listar/fechar chamado de
+// outra empresa sem filtro (e ligam sozinhas depois da migração, sem
+// restart). As chamadas de suporte remoto do painel são outra rota
+// (/api/suporte/chamadas, já escopada) e não mudam.
+const ERRO_SUPORTE_MIGRACAO = 'Chamados de suporte ainda não ativados neste servidor: rode a migração sql/27-suporte-empresa.sql no Supabase.';
+function suporteSemMigracao(res, erro) {
+  if (!erroSemColunaEmpresa(erro)) return false;
+  res.status(503).json({ sucesso: false, erro: ERRO_SUPORTE_MIGRACAO });
+  return true;
+}
+
 app.get('/api/suporte', async (req, res) => {
   try {
     const { data, error } = await supabase
@@ -9112,10 +9143,12 @@ app.get('/api/suporte', async (req, res) => {
         solicitante: solicitante_id (nome),
         responsavel: responsavel_id (nome)
       `)
+      .eq('empresa_id', empresaIdDe(req))
       .order('created_at', { ascending: false });
     if (error) throw error;
     res.json({ sucesso: true, dados: data });
   } catch (erro) {
+    if (suporteSemMigracao(res, erro)) return;
     res.status(400).json({ sucesso: false, erro: erro.message });
   }
 });
@@ -9125,11 +9158,12 @@ app.post('/api/suporte', async (req, res) => {
     const protocolo = `SUP-${Date.now().toString().slice(-8)}`;
     const { data, error } = await supabase
       .from('suporte_chamados')
-      .insert({ ...corpoSemChaves(req.body), protocolo })
+      .insert({ ...corpoSemChaves(req.body), protocolo, empresa_id: empresaIdDe(req) })
       .select();
     if (error) throw error;
     res.json({ sucesso: true, dados: data[0] });
   } catch (erro) {
+    if (suporteSemMigracao(res, erro)) return;
     res.status(400).json({ sucesso: false, erro: erro.message });
   }
 });
@@ -9147,11 +9181,16 @@ app.put('/api/suporte/:id/fechar', async (req, res) => {
         data_resolucao: new Date()
       })
       .eq('id', id)
+      .eq('empresa_id', empresaIdDe(req))
       .select();
 
     if (error) throw error;
+    // Chamado de outra empresa (ou inexistente): nada foi alterado e a
+    // existência não vaza.
+    if (!data || !data.length) return res.status(404).json({ sucesso: false, erro: 'Chamado não encontrado.' });
     res.json({ sucesso: true, dados: data[0] });
   } catch (erro) {
+    if (suporteSemMigracao(res, erro)) return;
     res.status(400).json({ sucesso: false, erro: erro.message });
   }
 });
