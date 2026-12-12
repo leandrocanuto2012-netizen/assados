@@ -1890,12 +1890,12 @@ function showView(view){
     'pdv-emergencial': renderPdvEmergencial, produtos: renderProdutos, clientes: renderClientes,
     fornecedores: renderFornecedores, funcionarios: renderFuncionarios, cargos: renderCargos, patrimonio: renderPatrimonio, unidades: renderUnidades, permissoes: renderPermissoes,
     imoveis: renderImoveis, 'fichas-tecnicas': renderFichasTecnicas, 'ordens-servico': renderOrdensServico,
-    producao: renderProducao, vendas: renderVendas, comandas: renderComandas, pedidos: renderPedidosEncomendas, 'comandas-mesas': renderComandasMesas, 'producao-controle': renderProducaoControle, pdv: renderCaixa, notas: renderNotasEmissao, 'clientes-crm': renderClientesCrm,
+    producao: renderProducao, vendas: renderVendas, comandas: renderComandas,
     'pedidos-site': renderPedidosSite, atendimento: renderAtendimento, 'site-stats': renderSiteStats, 'site-clientes': renderSiteClientes, 'site-pedidos': renderSitePedidos, eventos: renderEventos, estoque: renderEstoque, 'estoque-wms': renderEstoque, compras: renderCompras, devolucoes: renderDevolucoes, 'fluxo-caixa': renderFluxoCaixa, conciliacao: renderConciliacao, auditoria: renderAuditoria,
-    movimentos: renderMovimentos, remessas: renderRemessas, contas: renderContas, financeiro: renderFinanceiroFornecedores,
-    tesouraria: renderTesouraria, 'tesouraria-bancos': renderTesourariaBancos, 'caixas-adm': renderCaixasAdm, 'configuracoes': renderConfiguracoes, 'acesso-remoto': renderAcessoRemoto, 'notas-fiscais': renderNotasFiscais, autorizacoes: renderAutorizacoes,
+    movimentos: renderMovimentos, remessas: renderRemessas, contas: renderContas,
+    tesouraria: renderTesouraria, 'caixas-adm': renderCaixasAdm, 'configuracoes': renderConfiguracoes, 'acesso-remoto': renderAcessoRemoto, 'notas-fiscais': renderNotasFiscais, autorizacoes: renderAutorizacoes,
     ponto: renderPonto, ferias: renderFerias, holerites: renderHolerites, rescisao: renderRescisao,
-    'documentos-rh': renderDocumentosRH, logistica: renderLogistica, frota: renderFrotaVeiculos, checklists: renderChecklists, chamados: renderChamados, 'protocolo-entregas': renderProtocoloEntregas,
+    'documentos-rh': renderDocumentosRH, logistica: renderLogistica, checklists: renderChecklists, chamados: renderChamados, 'protocolo-entregas': renderProtocoloEntregas,
     'bot-config': renderBotConfig, gerente: renderGerente, 'ia-vendas': renderIAVendas,
     crm: renderCRM, boletos: renderBoletos, ifood: renderIfood, integracoes: renderIntegracoes, metas: renderMetas, 'meta-ia': renderMetaIA,'funcionarios_completo': renderFuncionariosCompleto,
   'folha_pagamento': renderFolhaPagamento, 'treinamentos_viagens': renderTreinamentosViagens, 'crm_leads': renderCrmLeads, 'suporte_tecnico': renderSuporteTecnico, 'lgpd_aceite': renderLgpdAceite, seguranca: renderSeguranca, transporte: renderTransporte, 'bot-celular': renderBotCelular, 'site-eventos': renderSiteEventos, 'auditoria-exclusoes': renderAuditoriaExclusoes
@@ -3069,7 +3069,7 @@ async function solicitarPagamentoFornecedor(origem){
   toast(r.mensagem || 'Solicitação enviada.');
   fecharModalSeguro();
   if(typeof carregarPedidosCaixa === 'function') carregarPedidosCaixa();
-  if(window.currentView === 'financeiro') renderFinanceiroFornecedores(); else if(typeof renderContas === 'function' && window.currentView === 'contas') renderContas();
+  if(typeof renderContas === 'function' && window.currentView === 'contas') renderContas();
 }
 async function finalizarVenda(){
   if(!itensVendaTemp.length){ toast('Adicione itens à venda','error'); return; }
@@ -3913,7 +3913,7 @@ async function modalFidelidade(id, nome){
 }
 async function ajustarFidelidade(id){
   const r = await apiPOST('/api/fidelidade/ajustar', {...userPayload(), cliente_id:id, pontos:document.getElementById('fidPontos').value, motivo:document.getElementById('fidMotivo').value});
-  if(r.sucesso){ toast('Fidelidade atualizada!'); fecharModalSeguro(); if(window.currentView==='clientes-crm') renderClientesCrm(); else renderClientes(); }
+  if(r.sucesso){ toast('Fidelidade atualizada!'); fecharModalSeguro(); renderClientes(); }
   else toast(r.erro||'Erro','error');
 }
 // ==========================================
@@ -4782,7 +4782,7 @@ function modalLinhaTempoPedidoSite(id){
 }
 async function encaminharPedidoSitePdv(id){
   const r = await apiPOST('/api/site/pedido/encaminhar-pdv', {...userPayload(), pedido_id:id});
-  if(r.sucesso){ toast(r.mensagem||'Encaminhado ao PDV!'); if(window._telaPedidoSite==='pedidos') renderPedidosEncomendas(); else renderPedidosSite(); } else toast(r.erro||'Erro','error');
+  if(r.sucesso){ toast(r.mensagem||'Encaminhado ao PDV!'); renderPedidosSite(); } else toast(r.erro||'Erro','error');
 }
 /* PDV confirma o pagamento do pedido do site quando recebe o comprovante
    de entrega: informa como o cliente pagou e autentica com a senha do caixa. */
@@ -4805,7 +4805,7 @@ async function confirmarPagamentoSite(id){
   const senha = document.getElementById('pgSiteSenha').value || '';
   if(!matricula || !senha){ toast('Informe a matrícula e a senha do caixa.','error'); return; }
   const r = await apiPOST('/api/site/pedido/confirmar-pagamento', {...userPayload(), pedido_id:id, forma_pagamento:meio, matricula, senha});
-  if(r.sucesso){ toast(r.mensagem||'Pagamento confirmado!'); document.getElementById('modalContainer').innerHTML=''; if(window._telaPedidoSite==='caixa') renderCaixa(); else if(window._telaPedidoSite==='pedidos') renderPedidosEncomendas(); else renderPedidosSite(); }
+  if(r.sucesso){ toast(r.mensagem||'Pagamento confirmado!'); document.getElementById('modalContainer').innerHTML=''; if(window._telaPedidoSite==='caixa') renderCaixa(); else renderPedidosSite(); }
   else toast(r.erro||'Erro','error');
 }
 /* Comprovante de entrega/retirada do pedido do site: enviado pelo sistema
@@ -4828,7 +4828,7 @@ async function confirmarEntregueSite(id){
   const ref = (document.getElementById('entSiteRefInput').value||'').trim();
   if(tipo==='fisico' && !ref){ toast('Informe a referência do comprovante físico.','error'); return; }
   const r = await apiPOST('/api/site/pedido/entrega/entregue', {...userPayload(), pedido_id:id, comprovante_tipo:tipo, comprovante_ref:ref});
-  if(r.sucesso){ toast(r.mensagem||'Registrado!'); document.getElementById('modalContainer').innerHTML=''; if(window._telaPedidoSite==='caixa') renderCaixa(); else if(window._telaPedidoSite==='logistica') renderLogistica(); else if(window._telaPedidoSite==='pedidos') renderPedidosEncomendas(); else renderPedidosSite(); }
+  if(r.sucesso){ toast(r.mensagem||'Registrado!'); document.getElementById('modalContainer').innerHTML=''; if(window._telaPedidoSite==='caixa') renderCaixa(); else if(window._telaPedidoSite==='logistica') renderLogistica(); else renderPedidosSite(); }
   else toast(r.erro||'Erro','error');
 }
 async function renderPedidosSite(){
@@ -4858,609 +4858,7 @@ async function renderPedidosSite(){
   lucide.createIcons();
 }
 async function mudarStatusPedido(id, status){ const r = await apiPOST('/api/site/pedido/status', {...userPayload(), pedido_id:id, status}); if(r.sucesso) toast('Atualizado!'); else toast(r.erro||'Erro','error'); }
-async function emitirNFpedido(id){ const r = await apiPOST('/api/nf/emitir', {...userPayload(), pedido_id:id}); if(r.sucesso){ toast(r.mensagem || ('NF '+r.numero+' gerada.')); if(window._telaPedidoSite==='pedidos') renderPedidosEncomendas(); else renderPedidosSite(); } else toast(r.erro||'Erro','error'); }
-// ===== MENUS QUE NAO ABRIAM (2026-12-11): pedidos, comandas-mesas,
-// producao-controle, notas e clientes-crm ganham tela propria reaproveitando
-// os endpoints existentes; 'pdv' aponta para a tela Caixa/PDV (renderCaixa),
-// que ja e o PDV de balcao — sem duplicar tela. Mudanca so aditiva. =====
-function blocoVazioMenu(icone, titulo, texto){
-  return `<div class="empty-state"><i data-lucide="${icone}"></i><p><b>${titulo}</b><br><span style="color:var(--muted)">${texto}</span></p></div>`;
-}
-function blocoErroMenu(erro){
-  return `<div class="empty-state"><i data-lucide="alert-triangle"></i><p><b>Não foi possível carregar.</b><br><span style="color:var(--muted)">${escaparHtmlIntegracao(erro || 'Erro inesperado.')}</span></p></div>`;
-}
-function kpiMenu(icone, cor, rotulo, valor){
-  return `<div class="kpi-card"><div class="kpi-icon" style="background:${cor}22"><i data-lucide="${icone}" style="color:${cor}"></i></div><div><div class="kpi-label">${rotulo}</div><div class="kpi-value" style="font-size:20px">${valor}</div></div></div>`;
-}
-
-// ----- Pedidos & Encomendas: encomendas do site (tipo/data de encomenda),
-// com as mesmas acoes da tela Pedidos / iFood. -----
-async function renderPedidosEncomendas(){
-  const c = document.getElementById('content');
-  c.innerHTML = `<h1 class="page-title">Pedidos & Encomendas</h1><p class="page-sub">Encomendas com data marcada — acompanhe, encaminhe ao PDV e confirme o pagamento.</p>
-    <div class="card" style="display:flex;gap:8px;flex-wrap:wrap">
-      <button class="btn btn-secondary" onclick="showView('pedidos-site')"><i data-lucide="globe"></i> Todos os pedidos online</button>
-      <button class="btn btn-secondary" onclick="renderPedidosEncomendas()"><i data-lucide="refresh-cw"></i> Atualizar</button></div>
-    <div id="encResumo"></div>
-    <div class="card" id="encTable"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
-  lucide.createIcons();
-  window._telaPedidoSite = 'pedidos';
-  const r = await apiGET('/api/site/pedido/lista');
-  const box = document.getElementById('encTable'); if(!box) return;
-  if(r.erro){ box.innerHTML = blocoErroMenu(r.erro); lucide.createIcons(); return; }
-  const todos = r.pedidos || [];
-  window._pedidosSiteLista = todos;
-  const lista = todos.filter(p=>String(p.tipo_entrega||'')==='encomenda' || p.data_encomenda)
-    .sort((a,b)=>String(a.data_encomenda||'9999').localeCompare(String(b.data_encomenda||'9999')));
-  const abertas = lista.filter(p=>!['CONCLUIDO','CANCELADO'].includes(String(p.status||'')));
-  const hojeISO = new Date().toISOString().slice(0,10);
-  const paraHoje = abertas.filter(p=>String(p.data_encomenda||'').slice(0,10)===hojeISO);
-  const atrasadas = abertas.filter(p=>p.data_encomenda && String(p.data_encomenda).slice(0,10)<hojeISO);
-  document.getElementById('encResumo').innerHTML = `<div class="kpi-grid">
-    ${kpiMenu('shopping-cart','#2563eb','Encomendas em aberto',abertas.length)}
-    ${kpiMenu('calendar-clock','#d97706','Para hoje',paraHoje.length)}
-    ${kpiMenu('alert-triangle','#dc2626','Atrasadas',atrasadas.length)}
-    ${kpiMenu('dollar-sign','#15803d','Valor em aberto',fmt(abertas.reduce((s,p)=>s+Number(p.total||0),0)))}
-  </div>`;
-  if(!lista.length){
-    box.innerHTML = blocoVazioMenu('shopping-cart','Nenhuma encomenda ainda','Quando um cliente fizer um pedido de encomenda pelo site, ele aparece aqui com a data marcada. Os demais pedidos online ficam em Pedidos / iFood.');
-    lucide.createIcons(); return;
-  }
-  box.innerHTML = tabelaSimples(lista, [
-    {chave:'numero',titulo:'Nº pedido',render:d=>`<b>${escaparHtmlIntegracao(d.numero||d.codigo||('#'+d.id))}</b>`},
-    {chave:'cliente_nome',titulo:'Cliente',render:d=>escaparHtmlIntegracao(d.cliente_nome||'-')},
-    {chave:'data_encomenda',titulo:'Data da encomenda',render:d=>d.data_encomenda?escaparHtmlIntegracao(String(d.data_encomenda).slice(0,10).split('-').reverse().join('/')):'-'},
-    {chave:'tipo_entrega',titulo:'Tipo',render:d=>ROTULO_TIPO_ENTREGA_SITE[d.tipo_entrega]||escaparHtmlIntegracao(d.tipo_entrega||'-')},
-    {chave:'total',titulo:'Total',render:d=>fmt(d.total)},
-    {chave:'nf_emitida',titulo:'NF',render:d=>d.nf_emitida?'<span class="badge ok">Emitida</span>':'<span class="badge warn">Pendente</span>'},
-    {chave:'status',titulo:'Status',render:d=>`<span class="badge ${d.status==='CONCLUIDO'?'ok':d.status==='CANCELADO'?'danger':'warn'}">${rotuloStatusPedidoSiteFront(d.status)}</span>`}
-  ], d=>{
-    const acoes = [`<button class="btn btn-sm btn-secondary" onclick="modalLinhaTempoPedidoSite(${d.id})">Ver</button>`];
-    if(d.status==='SOLICITADO') acoes.push(`<button class="btn btn-sm btn-primary" onclick="encaminharPedidoSitePdv(${d.id})">Encaminhar ao PDV</button>`);
-    if(d.status==='ENTREGUE' || d.status==='RETIRADO') acoes.push(`<button class="btn btn-sm btn-primary" onclick="modalConfirmarPagamentoSite(${d.id})">Confirmar pagamento</button>`);
-    if(!d.nf_emitida) acoes.push(`<button class="btn btn-sm btn-primary" onclick="emitirNFpedido(${d.id})"><i data-lucide="file-signature"></i> NF</button>`);
-    return acoes.join(' ');
-  });
-  lucide.createIcons();
-}
-
-// ----- Comandas — Mesas: comandas abertas agrupadas por mesa. -----
-async function renderComandasMesas(){
-  const c = document.getElementById('content');
-  c.innerHTML = `<h1 class="page-title">Comandas — Mesas</h1><p class="page-sub">Mesas ocupadas agora, com o total de cada comanda aberta.</p>
-    <div class="card"><div class="card-title"><i data-lucide="plus"></i> Abrir comanda de mesa</div>
-      <div class="form-grid" style="margin-top:12px">
-        <div class="form-group"><label>Mesa *</label><input id="mesaNumero" placeholder="Ex.: 5"></div>
-        <div class="form-group"><label>Cliente (opcional)</label><input id="mesaCliente" placeholder="Nome do cliente"></div>
-      </div>
-      <div class="form-actions"><button class="btn btn-primary" onclick="criarComandaMesa()"><i data-lucide="plus"></i> Abrir comanda</button>
-      <button class="btn btn-secondary" onclick="showView('comandas')"><i data-lucide="clipboard-list"></i> Todas as comandas</button></div></div>
-    <div id="mesasResumo"></div>
-    <div id="mesasGrid"><div class="card"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div></div>`;
-  lucide.createIcons();
-  const r = await apiGET('/api/comandas');
-  const grid = document.getElementById('mesasGrid'); if(!grid) return;
-  if(r.erro){ grid.innerHTML = `<div class="card">${blocoErroMenu(r.erro)}</div>`; lucide.createIcons(); return; }
-  const comandas = r.comandas || [];
-  const abertas = comandas.filter(x=>String(x.status||'')==='ABERTA');
-  const porMesa = {};
-  abertas.forEach(x=>{ const m = String(x.mesa||'').trim() || 'Sem mesa'; (porMesa[m] = porMesa[m] || []).push(x); });
-  const mesas = Object.keys(porMesa).sort((a,b)=>a.localeCompare(b,'pt-BR',{numeric:true}));
-  document.getElementById('mesasResumo').innerHTML = `<div class="kpi-grid">
-    ${kpiMenu('layout-grid','#2563eb','Mesas ocupadas',mesas.filter(m=>m!=='Sem mesa').length)}
-    ${kpiMenu('clipboard-list','#d97706','Comandas abertas',abertas.length)}
-    ${kpiMenu('dollar-sign','#15803d','Total em aberto',fmt(abertas.reduce((s,x)=>s+Number(x.total||0),0)))}
-  </div>`;
-  if(!abertas.length){
-    grid.innerHTML = `<div class="card">${blocoVazioMenu('clipboard-list','Nenhuma mesa ocupada','Abra uma comanda de mesa no formulário acima. Ela aparece aqui até ser enviada ao PDV e fechada no caixa.')}</div>`;
-    lucide.createIcons(); return;
-  }
-  grid.innerHTML = `<div class="grid-2">${mesas.map(m=>{
-    const listaMesa = porMesa[m];
-    const totalMesa = listaMesa.reduce((s,x)=>s+Number(x.total||0),0);
-    return `<div class="card"><div class="card-title"><i data-lucide="layout-grid"></i> ${m==='Sem mesa'?'Sem mesa':('Mesa '+escaparHtmlIntegracao(m))} <span class="badge warn" style="margin-left:auto">${fmt(totalMesa)}</span></div>
-      ${listaMesa.map(x=>`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid var(--border)">
-        <div style="flex:1;min-width:140px"><b>${escaparHtmlIntegracao(x.numero||('#'+x.id))}</b> <span class="badge ${x.tipo==='grupo'?'warn':'info'}">${escaparHtmlIntegracao(x.tipo||'individual')}</span><br>
-        <span style="font-size:12px;color:var(--muted)">${escaparHtmlIntegracao(x.cliente_nome||'Sem nome')}${x.entrada_at?(' · desde '+dataHoraBRDe(x.entrada_at)):''}</span></div>
-        <b>${fmt(x.total)}</b>
-        <button class="btn btn-sm btn-secondary" onclick="imprimirQR(${x.id})"><i data-lucide="printer"></i> QR</button>
-        <button class="btn btn-sm btn-primary" onclick="enviarComandaParaPdv(${x.id})"><i data-lucide="send"></i> Enviar ao PDV</button>
-        <button class="btn btn-sm btn-danger" onclick="cancelarComandaMesa(${x.id})"><i data-lucide="x"></i> Cancelar</button>
-      </div>`).join('')}
-    </div>`;
-  }).join('')}</div>`;
-  lucide.createIcons();
-}
-async function criarComandaMesa(){
-  const mesa = document.getElementById('mesaNumero').value.trim();
-  if(!mesa){ toast('Informe o número da mesa.','error'); return; }
-  const r = await apiPOST('/api/comandas/criar', {...userPayload(), cliente_nome:document.getElementById('mesaCliente').value.trim(), tipo:'grupo', mesa});
-  if(r.sucesso){ toast('Comanda '+r.numero+' aberta na mesa '+mesa+'.'); renderComandasMesas(); }
-  else toast(r.erro||'Erro ao abrir a comanda','error');
-}
-async function cancelarComandaMesa(id){
-  if(!confirm('Cancelar esta comanda? Ela sai das mesas ocupadas.')) return;
-  const r = await apiPOST('/api/comandas/cancelar', {...userPayload(), comanda_id:id});
-  if(r.sucesso){ toast('Comanda cancelada.'); renderComandasMesas(); }
-  else toast(r.erro||'Erro ao cancelar','error');
-}
-
-// ----- Produção — Controle: ordens de produção (filial pede, matriz produz). -----
-async function renderProducaoControle(){
-  const c = document.getElementById('content');
-  c.innerHTML = `<h1 class="page-title">Produção — Controle</h1><p class="page-sub">Ordens de produção: a filial pede, a matriz produz e o produto entra no estoque.</p>
-    <div class="card" style="display:flex;gap:8px;flex-wrap:wrap">
-      <button class="btn btn-secondary" onclick="showView('producao')"><i data-lucide="calculator"></i> Receitas e insumos</button>
-      <button class="btn btn-secondary" onclick="showView('transporte')"><i data-lucide="truck"></i> Transporte</button>
-      <button class="btn btn-secondary" onclick="renderProducaoControle()"><i data-lucide="refresh-cw"></i> Atualizar</button></div>
-    <div id="pcResumo"></div>
-    <div class="card"><div class="card-title"><i data-lucide="plus"></i> Nova ordem de produção</div><div id="pcForm" style="margin-top:12px"><p class="muted">Carregando produtos...</p></div></div>
-    <div class="card" id="pcTable"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
-  lucide.createIcons();
-  const [r, rp] = await Promise.all([apiGET('/api/producao/ordens'), apiGET('/api/produtos')]);
-  const box = document.getElementById('pcTable'); if(!box) return;
-  const produtos = ((rp && rp.produtos) || []).filter(p=>p.status!=='INATIVO');
-  const form = document.getElementById('pcForm');
-  if(form){
-    form.innerHTML = produtos.length ? `<div class="form-grid">
-        <div class="form-group"><label>Produto a produzir</label><select id="pcProduto">${produtos.map(p=>`<option value="${p.id}">${escaparHtmlIntegracao(p.nome)}</option>`).join('')}</select></div>
-        <div class="form-group"><label>Quantidade</label><input id="pcQtd" type="number" step="1" min="1" value="1"></div>
-      </div>
-      <div class="form-actions"><button class="btn btn-primary" onclick="criarOrdemProducaoControle()"><i data-lucide="cooking-pot"></i> Pedir produção</button></div>`
-      : '<p class="muted">Cadastre um produto antes de pedir produção.</p>';
-  }
-  if(r.erro){ box.innerHTML = blocoErroMenu(r.erro); lucide.createIcons(); return; }
-  const ordens = r.ordens || [];
-  const pendentes = ordens.filter(o=>String(o.status||'')!=='CONCLUIDA');
-  const concluidas = ordens.filter(o=>String(o.status||'')==='CONCLUIDA');
-  document.getElementById('pcResumo').innerHTML = `<div class="kpi-grid">
-    ${kpiMenu('chef-hat','#d97706','Ordens pendentes',pendentes.length)}
-    ${kpiMenu('package','#2563eb','Itens a produzir',pendentes.reduce((s,o)=>s+Number(o.quantidade||0),0))}
-    ${kpiMenu('check-circle','#15803d','Ordens concluídas',concluidas.length)}
-  </div>`;
-  if(!ordens.length){
-    box.innerHTML = blocoVazioMenu('chef-hat','Nenhuma ordem de produção ainda','Peça a primeira produção no formulário acima. A matriz conclui a ordem e o produto entra no estoque dela.');
-    lucide.createIcons(); return;
-  }
-  box.innerHTML = tabelaSimples(ordens, [
-    {chave:'criado_em',titulo:'Quando',render:d=>dataHoraBRDe(d.criado_em)||'-'},
-    {chave:'produto_nome',titulo:'Produto',render:d=>`<b>${escaparHtmlIntegracao(d.produto_nome||'')}</b>${d.sku?('<br><small style="color:var(--muted)">'+escaparHtmlIntegracao(d.sku)+'</small>'):''}`},
-    {chave:'quantidade',titulo:'Qtd',render:d=>Number(d.quantidade||0)},
-    {chave:'solicitante_nome',titulo:'Solicitante',render:d=>escaparHtmlIntegracao(d.solicitante_nome||'Matriz')},
-    {chave:'status',titulo:'Status',render:d=>`<span class="badge ${d.status==='CONCLUIDA'?'ok':'info'}">${d.status==='CONCLUIDA'?'Produzida':'Pendente'}</span>`}
-  ], d=>(d.status!=='CONCLUIDA' && r.matriz)?`<button class="btn btn-sm btn-primary" onclick="concluirProducaoControle(${d.id})"><i data-lucide="check"></i> Concluir produção</button>`:'');
-  lucide.createIcons();
-}
-async function criarOrdemProducaoControle(){
-  const r = await apiPOST('/api/producao/ordens', {produto_id:document.getElementById('pcProduto').value, quantidade:document.getElementById('pcQtd').value});
-  if(r && r.sucesso){ toast('Pedido de produção enviado à matriz.'); renderProducaoControle(); }
-  else toast((r&&r.erro)||'Não foi possível pedir a produção','error');
-}
-async function concluirProducaoControle(id){
-  if(!confirm('Concluir a produção? O produto entra no estoque da matriz.')) return;
-  const r = await apiPOST('/api/producao/ordens/'+id+'/concluir', {});
-  if(r && r.sucesso){ toast('Produção concluída. Estoque da matriz atualizado.'); renderProducaoControle(); }
-  else toast((r&&r.erro)||'Não foi possível concluir','error');
-}
-
-// ----- Notas Fiscais — Emissão: gerar NF de pedido e emitir as pendentes.
-// A lista completa e as integrações fiscais ficam em Notas Fiscais. -----
-async function renderNotasEmissao(){
-  const c = document.getElementById('content');
-  c.innerHTML = `<h1 class="page-title">Notas Fiscais — Emissão</h1><p class="page-sub">Gere a NF dos pedidos e emita as notas pendentes. Sem certificado A1 e homologação na SEFAZ, a nota fica gerada com XML, aguardando transmissão.</p>
-    <div class="card" style="display:flex;gap:8px;flex-wrap:wrap">
-      <button class="btn btn-secondary" onclick="showView('notas-fiscais')"><i data-lucide="file-signature"></i> Todas as notas e integrações</button>
-      <button class="btn btn-secondary" onclick="renderNotasEmissao()"><i data-lucide="refresh-cw"></i> Atualizar</button></div>
-    <div id="neResumo"></div>
-    <div class="card"><div class="card-title"><i data-lucide="plus"></i> Gerar NF de um pedido</div><div id="neForm" style="margin-top:12px"><p class="muted">Carregando pedidos...</p></div></div>
-    <div class="card" id="neTable"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
-  lucide.createIcons();
-  const [r, rp] = await Promise.all([apiGET('/api/nf/lista'), apiGET('/api/site/pedido/lista')]);
-  const box = document.getElementById('neTable'); if(!box) return;
-  const pedidosSemNf = ((rp && rp.pedidos) || []).filter(p=>!p.nf_emitida && String(p.status||'')!=='CANCELADO');
-  const form = document.getElementById('neForm');
-  if(form){
-    form.innerHTML = pedidosSemNf.length ? `<div class="form-grid">
-        <div class="form-group" style="grid-column:1/-1"><label>Pedido sem NF</label><select id="nePedido">${pedidosSemNf.map(p=>`<option value="${p.id}">${escaparHtmlIntegracao(p.numero||p.codigo||('#'+p.id))} — ${escaparHtmlIntegracao(p.cliente_nome||'Cliente')} — ${fmt(p.total)}</option>`).join('')}</select></div>
-      </div>
-      <div class="form-actions"><button class="btn btn-primary" onclick="gerarNFdePedidoEmissao()"><i data-lucide="file-signature"></i> Gerar NF</button></div>`
-      : '<p class="muted">Nenhum pedido aguardando NF. Quando um pedido do site ficar sem nota, ele aparece aqui.</p>';
-  }
-  if(r.erro){ box.innerHTML = blocoErroMenu(r.erro); lucide.createIcons(); return; }
-  const notas = r.notas || [];
-  const pendentes = notas.filter(n=>!['autorizada','cancelada'].includes(String(n.status||'')));
-  document.getElementById('neResumo').innerHTML = `<div class="kpi-grid">
-    ${kpiMenu('file-signature','#2563eb','Notas geradas',notas.length)}
-    ${kpiMenu('clock','#d97706','Aguardando emissão/transmissão',pendentes.length)}
-    ${kpiMenu('shopping-cart','#7c3aed','Pedidos sem NF',pedidosSemNf.length)}
-    ${kpiMenu('dollar-sign','#15803d','Valor das pendentes',fmt(pendentes.reduce((s,n)=>s+Number(n.valor_bruto||0),0)))}
-  </div>`;
-  if(!notas.length){
-    box.innerHTML = blocoVazioMenu('file-signature','Nenhuma nota gerada ainda','Gere a primeira NF de um pedido no formulário acima, ou pelo botão NF na tela de pedidos.');
-    lucide.createIcons(); return;
-  }
-  box.innerHTML = `<div class="card-title">Notas pendentes de emissão</div>` + (pendentes.length ? tabelaSimples(pendentes, [
-    {chave:'numero',titulo:'Número',render:d=>escaparHtmlIntegracao(d.numero||'-')},
-    {chave:'razao_social_destinatario',titulo:'Destinatário',render:d=>escaparHtmlIntegracao(d.razao_social_destinatario||'-')},
-    {chave:'valor_bruto',titulo:'Valor',render:d=>fmt(d.valor_bruto)},
-    {chave:'status',titulo:'Status',render:d=>`<span class="badge warn">${escaparHtmlIntegracao(d.status||'-')}</span>`},
-    {chave:'mensagem_transmissao',titulo:'Transmissão',render:d=>{ const m = String(d.mensagem_transmissao || ''); return `<span style="font-size:12px" title="${escaparHtmlIntegracao(m)}">${escaparHtmlIntegracao(m.length > 80 ? m.slice(0, 80) + '…' : (m || '-'))}</span>`; }}
-  ], d=>`<button class="btn btn-sm btn-primary" onclick="emitirNFEmissao(${d.id})"><i data-lucide="file-signature"></i> Emitir</button> <button class="btn btn-sm btn-secondary" onclick="danfeNF(${d.id})"><i data-lucide="printer"></i> DANFE</button> <button class="btn btn-sm btn-secondary" onclick="xmlNF(${d.id})"><i data-lucide="file-code"></i> XML</button>`)
-    : blocoVazioMenu('check-circle','Nenhuma nota pendente','Todas as notas geradas já foram emitidas ou canceladas. A lista completa fica em Notas Fiscais.'));
-  lucide.createIcons();
-}
-async function gerarNFdePedidoEmissao(){
-  const sel = document.getElementById('nePedido'); if(!sel || !sel.value) return;
-  const r = await apiPOST('/api/nf/emitir', {...userPayload(), pedido_id:Number(sel.value)});
-  if(r.sucesso){ toast(r.mensagem || ('NF '+r.numero+' gerada.')); renderNotasEmissao(); }
-  else toast(r.erro||'Erro ao gerar a NF','error');
-}
-async function emitirNFEmissao(id){
-  const r = await apiPOST('/api/nf/emitir', {...userPayload(), nf_id:id});
-  if(r.sucesso){ toast(r.mensagem || ('NF '+r.numero+' gerada.')); renderNotasEmissao(); }
-  else toast(r.erro||'Erro ao emitir','error');
-}
-
-// ----- Clientes — CRM: clientes com fidelidade + contatos do CRM juntos. -----
-async function renderClientesCrm(){
-  const c = document.getElementById('content');
-  c.innerHTML = `<h1 class="page-title">Clientes — CRM</h1><p class="page-sub">Quem mais compra, quem está devendo um contato e o próximo passo de cada cliente.</p>
-    <div class="card" style="display:flex;gap:8px;flex-wrap:wrap">
-      <button class="btn btn-primary" onclick="modalContatoCRM()"><i data-lucide="plus"></i> Novo contato</button>
-      <button class="btn btn-secondary" onclick="showView('clientes')"><i data-lucide="users"></i> Cadastro e fidelidade</button>
-      <button class="btn btn-secondary" onclick="showView('crm')"><i data-lucide="phone-call"></i> CRM / Contatos</button></div>
-    <div id="ccResumo"></div>
-    <div class="card"><div class="form-group"><label>Buscar cliente</label><input id="ccBusca" placeholder="Nome, telefone ou e-mail" oninput="filtrarClientesCrm()"></div></div>
-    <div class="card" id="ccTable"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
-  lucide.createIcons();
-  const [rc, rk] = await Promise.all([apiGET('/api/clientes'), apiGET('/api/crm/contatos')]);
-  const box = document.getElementById('ccTable'); if(!box) return;
-  if(rc.erro){ box.innerHTML = blocoErroMenu(rc.erro); lucide.createIcons(); return; }
-  const clientes = (rc.clientes || []).slice().sort((a,b)=>Number(b.valor_total_gasto||0)-Number(a.valor_total_gasto||0));
-  const contatos = (rk && rk.contatos) || [];
-  const hojeISO = new Date().toISOString().slice(0,10);
-  const pendentes = contatos.filter(x=>['pendente','em_andamento'].includes(String(x.status||'')));
-  const vencidos = pendentes.filter(x=>x.proximo_contato && String(x.proximo_contato).slice(0,10)<hojeISO);
-  document.getElementById('ccResumo').innerHTML = `<div class="kpi-grid">
-    ${kpiMenu('users','#2563eb','Clientes',clientes.length)}
-    ${kpiMenu('star','#d97706','Clientes VIP',clientes.filter(x=>Number(x.valor_total_gasto||0)>500).length)}
-    ${kpiMenu('phone-call','#7c3aed','Contatos em aberto',pendentes.length)}
-    ${kpiMenu('alert-triangle','#dc2626','Retornos vencidos',vencidos.length)}
-  </div>`;
-  window._clientesCrmLista = clientes.map(cli=>{
-    const doCliente = contatos.filter(x=>String(x.cliente_nome||'').trim().toLowerCase()===String(cli.nome||'').trim().toLowerCase());
-    const ultimo = doCliente[0] || null;
-    const proximo = doCliente.filter(x=>x.proximo_contato && ['pendente','em_andamento'].includes(String(x.status||'')))
-      .sort((a,b)=>String(a.proximo_contato).localeCompare(String(b.proximo_contato)))[0] || null;
-    return {...cli, _ultimoContato: ultimo, _proximoContato: proximo};
-  });
-  desenharClientesCrm(window._clientesCrmLista);
-}
-function desenharClientesCrm(lista){
-  const box = document.getElementById('ccTable'); if(!box) return;
-  if(!lista.length){
-    box.innerHTML = blocoVazioMenu('users','Nenhum cliente ainda','Cadastre o primeiro cliente em Cadastro e fidelidade. Ele aparece aqui com pontos, total gasto e o histórico de contatos.');
-    lucide.createIcons(); return;
-  }
-  box.innerHTML = tabelaSimples(lista, [
-    {chave:'nome',titulo:'Cliente',render:d=>`<b>${escaparHtmlIntegracao(d.nome||'-')}</b>${Number(d.valor_total_gasto||0)>500?' <span class="badge warn">VIP</span>':''}`},
-    {chave:'telefone',titulo:'Telefone',render:d=>escaparHtmlIntegracao(d.telefone||'-')},
-    {chave:'email',titulo:'E-mail',render:d=>escaparHtmlIntegracao(d.email||'-')},
-    {chave:'pontos_disponiveis',titulo:'Pontos',render:d=>`<span class="badge cyan">${Number(d.pontos_disponiveis||0)} pts</span>`},
-    {chave:'valor_total_gasto',titulo:'Total gasto',render:d=>fmt(d.valor_total_gasto)},
-    {chave:'_ultimoContato',titulo:'Último contato',render:d=>d._ultimoContato?`${escaparHtmlIntegracao(d._ultimoContato.tipo||'contato')} · ${escaparHtmlIntegracao(d._ultimoContato.assunto||'')}<br><small style="color:var(--muted)">${dataHoraBRDe(d._ultimoContato.data)}</small>`:'<span style="color:var(--muted)">Nenhum</span>'},
-    {chave:'_proximoContato',titulo:'Próximo contato',render:d=>d._proximoContato?escaparHtmlIntegracao(String(d._proximoContato.proximo_contato).slice(0,10).split('-').reverse().join('/')):'-'}
-  ], d=>`<button class="btn btn-sm btn-secondary" onclick="modalContatoCRMCliente('${escaparHtmlIntegracao(String(d.nome||'').replace(/'/g,"\\'"))}')"><i data-lucide="phone-call"></i> Contato</button> <button class="btn btn-sm btn-secondary" onclick="modalFidelidade(${d.id},'${escaparHtmlIntegracao(String(d.nome||'').replace(/'/g,"\\'"))}')"><i data-lucide="star"></i> Fidelidade</button>`);
-  lucide.createIcons();
-}
-function filtrarClientesCrm(){
-  const termo = String(document.getElementById('ccBusca')?.value||'').trim().toLowerCase();
-  const lista = (window._clientesCrmLista||[]).filter(cli=>!termo || [cli.nome,cli.telefone,cli.email].some(v=>String(v||'').toLowerCase().includes(termo)));
-  desenharClientesCrm(lista);
-}
-function modalContatoCRMCliente(nome){
-  modalContatoCRM();
-  const campo = document.getElementById('crmCliente');
-  if(campo) campo.value = nome || '';
-}
-// ----- Financeiro & Fornecedores: visão gerencial das contas, das
-// solicitações ao caixa e dos fornecedores. A operação detalhada continua
-// em Contas a Pagar/Receber e no cadastro de Fornecedores. -----
-async function renderFinanceiroFornecedores(){
-  const c = document.getElementById('content');
-  c.innerHTML = `<h1 class="page-title">Financeiro & Fornecedores</h1><p class="page-sub">O que vence, o que está aguardando o caixa e quem são os fornecedores da empresa.</p>
-    <div class="card" style="display:flex;gap:8px;flex-wrap:wrap">
-      <button class="btn btn-primary" onclick="modalConta()"><i data-lucide="plus"></i> Nova conta</button>
-      <button class="btn btn-secondary" onclick="modalPagarFornecedor('financeiro')"><i data-lucide="truck"></i> Pagar fornecedor</button>
-      <button class="btn btn-secondary" onclick="showView('contas')"><i data-lucide="file-text"></i> Contas detalhadas</button>
-      <button class="btn btn-secondary" onclick="showView('fornecedores')"><i data-lucide="truck"></i> Fornecedores</button>
-      <button class="btn btn-secondary" onclick="showView('fluxo-caixa')"><i data-lucide="trending-up"></i> Fluxo futuro</button>
-      <button class="btn btn-secondary" onclick="renderFinanceiroFornecedores()"><i data-lucide="refresh-cw"></i> Atualizar</button></div>
-    <div id="ffResumo"></div>
-    <div class="card"><div class="form-grid">
-      <div class="form-group" style="grid-column:span 2"><label>Buscar conta ou fornecedor</label><input id="ffBusca" placeholder="Descrição, pessoa, categoria ou fornecedor" oninput="filtrarFinanceiroFornecedores()"></div>
-      <div class="form-group"><label>Tipo</label><select id="ffTipo" onchange="filtrarFinanceiroFornecedores()"><option value="">Pagar e receber</option><option value="PAGAR">A pagar</option><option value="RECEBER">A receber</option></select></div>
-      <div class="form-group"><label>Situação</label><select id="ffSituacao" onchange="filtrarFinanceiroFornecedores()"><option value="abertas">Em aberto</option><option value="vencidas">Vencidas</option><option value="todas">Todas</option></select></div>
-    </div></div>
-    <div class="card" id="ffContas"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando contas...</p></div></div>
-    <div class="grid-2">
-      <div class="card" id="ffPedidos"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando solicitações...</p></div></div>
-      <div class="card" id="ffFornecedores"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando fornecedores...</p></div></div>
-    </div>`;
-  lucide.createIcons();
-  const [rc, rf, rp] = await Promise.all([apiGET('/api/contas'), apiGET('/api/fornecedores'), apiGET('/api/pedidos-financeiro')]);
-  const box = document.getElementById('ffContas'); if(!box) return;
-  if(rc.erro){ box.innerHTML = blocoErroMenu(rc.erro); lucide.createIcons(); return; }
-  const contas = (rc.contas || []).slice().sort((a,b)=>String(a.vencimento||'9999-12-31').localeCompare(String(b.vencimento||'9999-12-31')));
-  const fornecedores = rf.fornecedores || [];
-  const pedidos = (rp.pedidos || []).filter(p=>['AGUARDANDO_CAIXA','AGUARDANDO_FINANCEIRO','LIBERADO'].includes(String(p.status||'')));
-  const abertas = contas.filter(x=>!['PAGO','RECEBIDO','CANCELADO'].includes(String(x.status||'').toUpperCase()));
-  const hojeISO = new Date().toISOString().slice(0,10);
-  const vencidas = abertas.filter(x=>x.vencimento && String(x.vencimento).slice(0,10)<hojeISO);
-  const pagar = abertas.filter(x=>String(x.tipo||'').toUpperCase()!=='RECEBER');
-  const receber = abertas.filter(x=>String(x.tipo||'').toUpperCase()==='RECEBER');
-  document.getElementById('ffResumo').innerHTML = `<div class="kpi-grid">
-    ${kpiMenu('arrow-up-right','#dc2626','A pagar em aberto',fmt(pagar.reduce((s,x)=>s+Number(x.valor||0),0)))}
-    ${kpiMenu('arrow-down-left','#15803d','A receber em aberto',fmt(receber.reduce((s,x)=>s+Number(x.valor||0),0)))}
-    ${kpiMenu('alert-triangle','#d97706','Contas vencidas',vencidas.length)}
-    ${kpiMenu('send','#7c3aed','Aguardando caixa/financeiro',pedidos.length)}
-    ${kpiMenu('truck','#2563eb','Fornecedores',fornecedores.length)}
-  </div>`;
-  window._financeiroContas = contas;
-  desenharFinanceiroContas(contas);
-  const pedidosBox = document.getElementById('ffPedidos');
-  if(rp.erro) pedidosBox.innerHTML = `<div class="card-title"><i data-lucide="send"></i> Solicitações ao caixa</div>` + blocoErroMenu(rp.erro);
-  else if(!pedidos.length) pedidosBox.innerHTML = `<div class="card-title"><i data-lucide="send"></i> Solicitações ao caixa</div>` + blocoVazioMenu('check-circle','Nada aguardando','Pagamentos de fornecedor e baixas enviadas ao caixa aparecem aqui até a autenticação.');
-  else pedidosBox.innerHTML = `<div class="card-title"><i data-lucide="send"></i> Solicitações ao caixa</div>` + tabelaSimples(pedidos.slice(0,12), [
-    {chave:'codigo',titulo:'Código',render:d=>`<b>${escaparHtmlIntegracao(d.codigo||('#'+d.id))}</b>`},
-    {chave:'fornecedor_nome',titulo:'Favorecido',render:d=>escaparHtmlIntegracao(d.fornecedor_nome||d.cliente_nome||'-')},
-    {chave:'total',titulo:'Valor',render:d=>fmt(d.total)},
-    {chave:'status',titulo:'Status',render:d=>`<span class="badge warn">${escaparHtmlIntegracao(String(d.status||'-').replaceAll('_',' '))}</span>`}
-  ]);
-  const fornBox = document.getElementById('ffFornecedores');
-  if(rf.erro) fornBox.innerHTML = `<div class="card-title"><i data-lucide="truck"></i> Fornecedores</div>` + blocoErroMenu(rf.erro);
-  else if(!fornecedores.length) fornBox.innerHTML = `<div class="card-title"><i data-lucide="truck"></i> Fornecedores</div>` + blocoVazioMenu('truck','Nenhum fornecedor ainda','Cadastre o primeiro fornecedor para pagar pelo fluxo do Financeiro, com os dados bancários puxados do cadastro.');
-  else fornBox.innerHTML = `<div class="card-title"><i data-lucide="truck"></i> Fornecedores</div>` + tabelaSimples(fornecedores.slice(0,12), [
-    {chave:'nome',titulo:'Nome',render:d=>`<b>${escaparHtmlIntegracao(d.nome||'-')}</b>`},
-    {chave:'categoria_fornecimento',titulo:'Categoria',render:d=>escaparHtmlIntegracao(d.categoria_fornecimento||d.categoria||'-')},
-    {chave:'telefone',titulo:'Telefone',render:d=>escaparHtmlIntegracao(d.telefone||'-')},
-    {chave:'chave_pix',titulo:'Pix',render:d=>d.chave_pix?'<span class="badge ok">Cadastrado</span>':'<span class="badge warn">Sem Pix</span>'}
-  ], ()=>`<button class="btn btn-sm btn-secondary" onclick="showView('fornecedores')">Abrir cadastro</button>`);
-  lucide.createIcons();
-}
-function desenharFinanceiroContas(lista){
-  const box = document.getElementById('ffContas'); if(!box) return;
-  const hojeISO = new Date().toISOString().slice(0,10);
-  if(!lista.length){
-    box.innerHTML = `<div class="card-title"><i data-lucide="wallet"></i> Contas</div>` + blocoVazioMenu('wallet','Nenhuma conta neste filtro','Lance uma conta a pagar ou receber. Ela aparece aqui ordenada pelo vencimento, com as vencidas em destaque.');
-    lucide.createIcons(); return;
-  }
-  box.innerHTML = `<div class="card-title"><i data-lucide="wallet"></i> Contas por vencimento</div>` + tabelaSimples(lista.slice(0,50), [
-    {chave:'tipo',titulo:'Tipo',render:d=>`<span class="badge ${String(d.tipo||'').toUpperCase()==='RECEBER'?'ok':'danger'}">${escaparHtmlIntegracao(String(d.tipo||'-').toUpperCase())}</span>`},
-    {chave:'descricao',titulo:'Descrição',render:d=>`<b>${escaparHtmlIntegracao(d.descricao||'-')}</b>${d.categoria?('<br><small style="color:var(--muted)">'+escaparHtmlIntegracao(d.categoria)+'</small>'):''}`},
-    {chave:'pessoa',titulo:'Pessoa/Empresa',render:d=>escaparHtmlIntegracao(d.pessoa||d.fornecedor_nome||d.cliente_nome||'-')},
-    {chave:'valor',titulo:'Valor',render:d=>fmt(d.valor)},
-    {chave:'vencimento',titulo:'Vencimento',render:d=>d.vencimento?escaparHtmlIntegracao(String(d.vencimento).slice(0,10).split('-').reverse().join('/')):'-'},
-    {chave:'status',titulo:'Status',render:d=>{
-      const vencida = !['PAGO','RECEBIDO','CANCELADO'].includes(String(d.status||'').toUpperCase()) && d.vencimento && String(d.vencimento).slice(0,10)<hojeISO;
-      return `<span class="badge ${['PAGO','RECEBIDO'].includes(String(d.status||'').toUpperCase())?'ok':vencida?'danger':'warn'}">${vencida?'VENCIDA':escaparHtmlIntegracao(d.status||'-')}</span>`;
-    }}
-  ], d=>String(d.status||'').toUpperCase()==='ABERTO'
-    ? `<button class="btn btn-sm btn-primary" onclick="pagarConta(${d.id})"><i data-lucide="check"></i> Pagar/Receber</button>`
-    : (String(d.status||'').toUpperCase()==='AGUARDANDO_CAIXA' && d.pedido_id
-      ? `<button class="btn btn-sm btn-primary" onclick="autenticarPedidoCaixa(${d.pedido_id},'Autenticar baixa no caixa','Conta #${d.id} — ${fmt(d.valor)}').then(r=>{if(r)renderFinanceiroFornecedores();})"><i data-lucide="lock"></i> Autenticar no caixa</button>` : ''));
-  lucide.createIcons();
-}
-function filtrarFinanceiroFornecedores(){
-  const termo = String(document.getElementById('ffBusca')?.value||'').trim().toLowerCase();
-  const tipo = document.getElementById('ffTipo')?.value || '';
-  const situacao = document.getElementById('ffSituacao')?.value || 'abertas';
-  const hojeISO = new Date().toISOString().slice(0,10);
-  const lista = (window._financeiroContas||[]).filter(x=>{
-    const aberta = !['PAGO','RECEBIDO','CANCELADO'].includes(String(x.status||'').toUpperCase());
-    if(situacao==='abertas' && !aberta) return false;
-    if(situacao==='vencidas' && !(aberta && x.vencimento && String(x.vencimento).slice(0,10)<hojeISO)) return false;
-    if(tipo && String(x.tipo||'').toUpperCase()!==tipo) return false;
-    return !termo || [x.descricao,x.pessoa,x.fornecedor_nome,x.cliente_nome,x.categoria,x.status].some(v=>String(v||'').toLowerCase().includes(termo));
-  });
-  desenharFinanceiroContas(lista);
-}
-
-// ----- Tesouraria — Bancos: posição da tesouraria, extrato importado e
-// boletos. Abrir/fechar a tesouraria continua na tela Tesouraria; importar
-// extrato, na Conciliação Bancária. -----
-async function renderTesourariaBancos(){
-  const c = document.getElementById('content');
-  c.innerHTML = `<h1 class="page-title">Tesouraria — Bancos</h1><p class="page-sub">Saldo da tesouraria, lançamentos do extrato e boletos em aberto.</p>
-    <div class="card" style="display:flex;gap:8px;flex-wrap:wrap">
-      <button class="btn btn-secondary" onclick="showView('tesouraria')"><i data-lucide="safe"></i> Tesouraria do dia</button>
-      <button class="btn btn-secondary" onclick="showView('conciliacao')"><i data-lucide="landmark"></i> Conciliação / importar extrato</button>
-      <button class="btn btn-secondary" onclick="showView('boletos')"><i data-lucide="barcode"></i> Boletos / Bancos</button>
-      <button class="btn btn-secondary" onclick="renderTesourariaBancos()"><i data-lucide="refresh-cw"></i> Atualizar</button></div>
-    <div id="tbResumo"></div>
-    <div class="card"><div class="form-group"><label>Buscar no extrato</label><input id="tbBusca" placeholder="Descrição ou referência" oninput="filtrarTesourariaBancos()"></div></div>
-    <div class="card" id="tbExtrato"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando extrato...</p></div></div>
-    <div class="grid-2">
-      <div class="card" id="tbBoletos"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando boletos...</p></div></div>
-      <div class="card" id="tbMovimentos"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando movimentos...</p></div></div>
-    </div>`;
-  lucide.createIcons();
-  const [rt, re, rb] = await Promise.all([apiGET('/api/tesouraria/status'), apiGET('/api/banco/extrato/lista'), apiGET('/api/boletos/lista')]);
-  const box = document.getElementById('tbExtrato'); if(!box) return;
-  const extrato = re.extrato || [];
-  const boletos = rb.boletos || [];
-  const pendentesConciliacao = extrato.filter(x=>!x.conciliado);
-  const entradas = extrato.filter(x=>Number(x.valor||0)>0).reduce((s,x)=>s+Number(x.valor||0),0);
-  const saidas = extrato.filter(x=>Number(x.valor||0)<0).reduce((s,x)=>s+Math.abs(Number(x.valor||0)),0);
-  document.getElementById('tbResumo').innerHTML = `<div class="kpi-grid">
-    ${kpiMenu('safe',rt.tesouraria_aberta?'#15803d':'#dc2626','Tesouraria',rt.tesouraria_aberta?'ABERTA':'FECHADA')}
-    ${kpiMenu('dollar-sign','#2563eb','Saldo da tesouraria',fmt(rt.saldo_atual||0))}
-    ${kpiMenu('arrow-down-left','#15803d','Entradas no extrato',fmt(entradas))}
-    ${kpiMenu('arrow-up-right','#dc2626','Saídas no extrato',fmt(saidas))}
-    ${kpiMenu('landmark','#d97706','A conciliar',pendentesConciliacao.length)}
-    ${kpiMenu('barcode','#7c3aed','Boletos pendentes/vencidos',(rb.pendentes||0)+(rb.vencidos||0))}
-  </div>`;
-  window._tesourariaBancosExtrato = extrato;
-  if(re.erro){ box.innerHTML = `<div class="card-title"><i data-lucide="landmark"></i> Extrato bancário</div>` + blocoErroMenu(re.erro); }
-  else desenharTesourariaBancos(extrato);
-  const bolBox = document.getElementById('tbBoletos');
-  const boletosAbertos = boletos.filter(b=>String(b.status||'').toLowerCase()!=='pago');
-  if(rb.erro) bolBox.innerHTML = `<div class="card-title"><i data-lucide="barcode"></i> Boletos em aberto</div>` + blocoErroMenu(rb.erro);
-  else if(!boletosAbertos.length) bolBox.innerHTML = `<div class="card-title"><i data-lucide="barcode"></i> Boletos em aberto</div>` + blocoVazioMenu('barcode','Nenhum boleto em aberto','Boletos gerados e ainda não pagos aparecem aqui, com vencimento e valor.');
-  else bolBox.innerHTML = `<div class="card-title"><i data-lucide="barcode"></i> Boletos em aberto</div>` + tabelaSimples(boletosAbertos.slice(0,12), [
-    {chave:'numero',titulo:'Número',render:d=>`<b>${escaparHtmlIntegracao(d.numero||('#'+d.id))}</b>`},
-    {chave:'cliente_nome',titulo:'Cliente',render:d=>escaparHtmlIntegracao(d.cliente_nome||d.fornecedor_nome||'-')},
-    {chave:'valor',titulo:'Valor',render:d=>fmt(d.valor)},
-    {chave:'vencimento',titulo:'Vencimento',render:d=>d.vencimento?escaparHtmlIntegracao(String(d.vencimento).slice(0,10).split('-').reverse().join('/')):'-'},
-    {chave:'status',titulo:'Status',render:d=>`<span class="badge warn">${escaparHtmlIntegracao(d.status||'-')}</span>`}
-  ], d=>`<button class="btn btn-sm btn-secondary" onclick="imprimirBoleto(${d.id})"><i data-lucide="printer"></i> 2ª via</button>`);
-  const movBox = document.getElementById('tbMovimentos');
-  const movimentos = rt.movimentos || [];
-  if(rt.erro) movBox.innerHTML = `<div class="card-title"><i data-lucide="cash-register"></i> Últimos movimentos dos caixas</div>` + blocoErroMenu(rt.erro);
-  else if(!movimentos.length) movBox.innerHTML = `<div class="card-title"><i data-lucide="cash-register"></i> Últimos movimentos dos caixas</div>` + blocoVazioMenu('cash-register','Nenhum movimento ainda','Vendas, pagamentos e recebimentos dos caixas aparecem aqui para conferir com o banco.');
-  else movBox.innerHTML = `<div class="card-title"><i data-lucide="cash-register"></i> Últimos movimentos dos caixas</div>` + tabelaSimples(movimentos.slice(0,12), [
-    {chave:'tipo',titulo:'Tipo',render:d=>`<span class="badge ${['ENTRADA','VENDA','SUPRIMENTO'].includes(String(d.tipo||''))?'ok':'danger'}">${escaparHtmlIntegracao(d.tipo||'-')}</span>`},
-    {chave:'descricao',titulo:'Descrição',render:d=>escaparHtmlIntegracao(d.descricao||'-')},
-    {chave:'valor',titulo:'Valor',render:d=>fmt(d.valor)},
-    {chave:'created_at',titulo:'Quando',render:d=>dataHoraBRDe(d.created_at)||'-'}
-  ]);
-  lucide.createIcons();
-}
-function desenharTesourariaBancos(lista){
-  const box = document.getElementById('tbExtrato'); if(!box) return;
-  if(!lista.length){
-    box.innerHTML = `<div class="card-title"><i data-lucide="landmark"></i> Extrato bancário</div>` + blocoVazioMenu('landmark','Nenhum lançamento do extrato','Importe o extrato CSV/OFX na Conciliação Bancária. Os lançamentos aparecem aqui para conferir e conciliar.');
-    lucide.createIcons(); return;
-  }
-  box.innerHTML = `<div class="card-title"><i data-lucide="landmark"></i> Extrato bancário</div>` + tabelaSimples(lista.slice(0,50), [
-    {chave:'data',titulo:'Data',render:d=>d.data?escaparHtmlIntegracao(String(d.data).slice(0,10).split('-').reverse().join('/')):'-'},
-    {chave:'descricao',titulo:'Descrição',render:d=>`<b>${escaparHtmlIntegracao(d.descricao||'-')}</b>${d.referencia?('<br><small style="color:var(--muted)">Ref.: '+escaparHtmlIntegracao(d.referencia)+'</small>'):''}`},
-    {chave:'valor',titulo:'Valor',render:d=>`<span style="color:${Number(d.valor||0)>=0?'#15803d':'#dc2626'};font-weight:700">${fmt(d.valor)}</span>`},
-    {chave:'conciliado',titulo:'Conciliação',render:d=>d.conciliado?'<span class="badge ok">Conciliado</span>':'<span class="badge warn">Pendente</span>'}
-  ], d=>d.conciliado?'':`<button class="btn btn-sm btn-primary" onclick="conciliarExtratoBanco('${String(d.id).replace(/[^a-zA-Z0-9_-]/g,'')}')"><i data-lucide="check"></i> Conciliar</button>`);
-  lucide.createIcons();
-}
-function filtrarTesourariaBancos(){
-  const termo = String(document.getElementById('tbBusca')?.value||'').trim().toLowerCase();
-  const lista = (window._tesourariaBancosExtrato||[]).filter(x=>!termo || [x.descricao,x.referencia,x.data].some(v=>String(v||'').toLowerCase().includes(termo)));
-  desenharTesourariaBancos(lista);
-}
-
-// ----- Frota — Veículos: veículos/entregadores, entregas em andamento e
-// manutenções. A operação completa das entregas continua em Logística. -----
-async function renderFrotaVeiculos(){
-  const c = document.getElementById('content');
-  c.innerHTML = `<h1 class="page-title">Frota — Veículos</h1><p class="page-sub">Veículos e entregadores, quem está em rota e o histórico de manutenção.</p>
-    <div class="card" style="display:flex;gap:8px;flex-wrap:wrap">
-      <button class="btn btn-primary" onclick="modalFrota()"><i data-lucide="plus"></i> Cadastrar entregador/veículo</button>
-      <button class="btn btn-secondary" onclick="showView('logistica')"><i data-lucide="route"></i> Entregas / Logística</button>
-      <button class="btn btn-secondary" onclick="showView('transporte')"><i data-lucide="truck"></i> Transporte</button>
-      <button class="btn btn-secondary" onclick="renderFrotaVeiculos()"><i data-lucide="refresh-cw"></i> Atualizar</button></div>
-    <div id="fvResumo"></div>
-    <div class="card"><div class="form-group"><label>Buscar veículo ou entregador</label><input id="fvBusca" placeholder="Nome, modelo ou placa" oninput="filtrarFrotaVeiculos()"></div></div>
-    <div class="card" id="fvVeiculos"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando frota...</p></div></div>
-    <div class="grid-2">
-      <div class="card" id="fvEntregas"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando entregas...</p></div></div>
-      <div class="card"><div class="card-title"><i data-lucide="wrench"></i> Registrar manutenção</div><div id="fvManutencaoForm" style="margin-top:12px"><p class="muted">Carregando veículos...</p></div></div>
-    </div>
-    <div class="card" id="fvManutencoes"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando manutenções...</p></div></div>`;
-  lucide.createIcons();
-  const [rf, rl, rm] = await Promise.all([apiGET('/api/frota'), apiGET('/api/logistica/movimentos'), apiGET('/api/frota/manutencoes')]);
-  const box = document.getElementById('fvVeiculos'); if(!box) return;
-  if(rf.erro){ box.innerHTML = blocoErroMenu(rf.erro); lucide.createIcons(); return; }
-  const frota = rf.frota || [];
-  const entregas = (rl.movimentos || []).filter(x=>!['CONCLUIDO','CANCELADO'].includes(String(x.status||'')));
-  const manutencoes = rm.manutencoes || [];
-  const disponiveis = frota.filter(x=>String(x.status||'disponivel')==='disponivel');
-  const emRota = frota.filter(x=>String(x.status||'')==='em_rota');
-  const custoManutencao = manutencoes.reduce((s,x)=>s+Number(x.custo||x.valor||0),0);
-  document.getElementById('fvResumo').innerHTML = `<div class="kpi-grid">
-    ${kpiMenu('truck','#2563eb','Veículos/entregadores',frota.length)}
-    ${kpiMenu('check-circle','#15803d','Disponíveis',disponiveis.length)}
-    ${kpiMenu('route','#d97706','Em rota',emRota.length)}
-    ${kpiMenu('package','#7c3aed','Entregas em andamento',entregas.length)}
-    ${kpiMenu('wrench','#dc2626','Custo de manutenção',fmt(custoManutencao))}
-  </div>`;
-  window._frotaVeiculosLista = frota;
-  desenharFrotaVeiculos(frota);
-  const form = document.getElementById('fvManutencaoForm');
-  if(form){
-    form.innerHTML = frota.length ? `<div class="form-grid">
-        <div class="form-group" style="grid-column:1/-1"><label>Veículo</label><select id="fvManVeiculo">${frota.map(x=>`<option value="${x.id}">${escaparHtmlIntegracao(x.veiculo_modelo||x.modelo||'Veículo')} — ${escaparHtmlIntegracao(x.veiculo_placa||x.placa||'sem placa')}${x.entregador_nome?(' · '+escaparHtmlIntegracao(x.entregador_nome)):''}</option>`).join('')}</select></div>
-        <div class="form-group"><label>Serviço *</label><input id="fvManServico" placeholder="Ex.: troca de óleo, pneu, revisão"></div>
-        <div class="form-group"><label>Data</label><input id="fvManData" type="date" value="${new Date().toISOString().slice(0,10)}"></div>
-        <div class="form-group"><label>Custo (R$)</label><input id="fvManCusto" type="number" step="0.01" min="0" value="0"></div>
-        <div class="form-group"><label>Quilometragem</label><input id="fvManKm" type="number" step="1" min="0" placeholder="Ex.: 45200"></div>
-        <div class="form-group"><label>Status</label><select id="fvManStatus"><option value="concluida">Concluída</option><option value="agendada">Agendada</option><option value="em_andamento">Em andamento</option></select></div>
-        <div class="form-group"><label>Próxima manutenção</label><input id="fvManProxima" type="date"></div>
-      </div>
-      <div class="form-actions"><button class="btn btn-primary" onclick="registrarManutencaoFrota()"><i data-lucide="wrench"></i> Registrar</button></div>`
-      : '<p class="muted">Cadastre um entregador/veículo antes de registrar manutenção.</p>';
-  }
-  const entBox = document.getElementById('fvEntregas');
-  if(rl.erro) entBox.innerHTML = `<div class="card-title"><i data-lucide="route"></i> Entregas em andamento</div>` + blocoErroMenu(rl.erro);
-  else if(!entregas.length) entBox.innerHTML = `<div class="card-title"><i data-lucide="route"></i> Entregas em andamento</div>` + blocoVazioMenu('route','Nenhuma entrega em andamento','Entregas criadas em Logística aparecem aqui enquanto estiverem aguardando despacho ou em trânsito.');
-  else entBox.innerHTML = `<div class="card-title"><i data-lucide="route"></i> Entregas em andamento</div>` + tabelaSimples(entregas.slice(0,12), [
-    {chave:'produto_nome',titulo:'Pedido/Produto',render:d=>`<b>${escaparHtmlIntegracao(d.produto_nome||'-')}</b>`},
-    {chave:'destino',titulo:'Destino',render:d=>escaparHtmlIntegracao(d.destino||'-')},
-    {chave:'motorista',titulo:'Entregador',render:d=>escaparHtmlIntegracao(d.motorista||'A definir')},
-    {chave:'placa',titulo:'Placa',render:d=>escaparHtmlIntegracao(d.placa||'-')},
-    {chave:'status',titulo:'Status',render:d=>`<span class="badge warn">${escaparHtmlIntegracao(String(d.status||'-').replaceAll('_',' '))}</span>`}
-  ], ()=>`<button class="btn btn-sm btn-secondary" onclick="showView('logistica')">Operar entrega</button>`);
-  const manBox = document.getElementById('fvManutencoes');
-  if(rm.erro) manBox.innerHTML = `<div class="card-title"><i data-lucide="wrench"></i> Manutenções</div>` + blocoErroMenu(rm.erro);
-  else if(!manutencoes.length) manBox.innerHTML = `<div class="card-title"><i data-lucide="wrench"></i> Manutenções</div>` + blocoVazioMenu('wrench','Nenhuma manutenção registrada','Registre trocas, revisões e reparos no formulário acima para acompanhar custo e próxima manutenção de cada veículo.');
-  else manBox.innerHTML = `<div class="card-title"><i data-lucide="wrench"></i> Manutenções</div>` + tabelaSimples(manutencoes, [
-    {chave:'data',titulo:'Data',render:d=>d.data?escaparHtmlIntegracao(String(d.data).slice(0,10).split('-').reverse().join('/')):(dataHoraBRDe(d.criado_em)||'-')},
-    {chave:'veiculo',titulo:'Veículo',render:d=>`<b>${escaparHtmlIntegracao(d.veiculo_modelo||d.modelo||d.veiculo||'-')}</b>${(d.veiculo_placa||d.placa)?('<br><small style="color:var(--muted)">'+escaparHtmlIntegracao(d.veiculo_placa||d.placa)+'</small>'):''}`},
-    {chave:'servico',titulo:'Serviço',render:d=>escaparHtmlIntegracao(d.servico||d.descricao||d.tipo||'-')},
-    {chave:'quilometragem',titulo:'Km',render:d=>d.quilometragem?Number(d.quilometragem).toLocaleString('pt-BR'):'-'},
-    {chave:'custo',titulo:'Custo',render:d=>fmt(d.custo||d.valor||0)},
-    {chave:'proxima_manutencao',titulo:'Próxima',render:d=>d.proxima_manutencao?escaparHtmlIntegracao(String(d.proxima_manutencao).slice(0,10).split('-').reverse().join('/')):'-'},
-    {chave:'status',titulo:'Status',render:d=>`<span class="badge ${String(d.status||'')==='concluida'?'ok':'warn'}">${escaparHtmlIntegracao(String(d.status||'-').replaceAll('_',' '))}</span>`}
-  ]);
-  lucide.createIcons();
-}
-function desenharFrotaVeiculos(lista){
-  const box = document.getElementById('fvVeiculos'); if(!box) return;
-  if(!lista.length){
-    box.innerHTML = `<div class="card-title"><i data-lucide="truck"></i> Veículos e entregadores</div>` + blocoVazioMenu('truck','Nenhum veículo ainda','Cadastre o primeiro entregador/veículo. Ele fica disponível para atribuir entregas em Logística.');
-    lucide.createIcons(); return;
-  }
-  box.innerHTML = `<div class="card-title"><i data-lucide="truck"></i> Veículos e entregadores</div>` + tabelaSimples(lista, [
-    {chave:'entregador_nome',titulo:'Entregador',render:d=>`<b>${escaparHtmlIntegracao(d.entregador_nome||('Funcionário '+(d.entregador_id||'-')))}</b>`},
-    {chave:'veiculo_modelo',titulo:'Veículo',render:d=>escaparHtmlIntegracao(d.veiculo_modelo||d.modelo||'-')},
-    {chave:'veiculo_placa',titulo:'Placa',render:d=>`<span class="badge info">${escaparHtmlIntegracao(d.veiculo_placa||d.placa||'-')}</span>`},
-    {chave:'capacidade_kg',titulo:'Capacidade',render:d=>d.capacidade_kg?(Number(d.capacidade_kg).toLocaleString('pt-BR')+' kg'):'-'},
-    {chave:'status',titulo:'Status',render:d=>`<span class="badge ${String(d.status||'disponivel')==='disponivel'?'ok':String(d.status||'')==='em_rota'?'warn':'danger'}">${escaparHtmlIntegracao(String(d.status||'disponivel').replaceAll('_',' '))}</span>`}
-  ], ()=>`<button class="btn btn-sm btn-secondary" onclick="showView('logistica')"><i data-lucide="route"></i> Entregas</button>`);
-  lucide.createIcons();
-}
-function filtrarFrotaVeiculos(){
-  const termo = String(document.getElementById('fvBusca')?.value||'').trim().toLowerCase();
-  const lista = (window._frotaVeiculosLista||[]).filter(x=>!termo || [x.entregador_nome,x.veiculo_modelo,x.modelo,x.veiculo_placa,x.placa,x.status].some(v=>String(v||'').toLowerCase().includes(termo)));
-  desenharFrotaVeiculos(lista);
-}
-async function registrarManutencaoFrota(){
-  const sel = document.getElementById('fvManVeiculo');
-  const servico = document.getElementById('fvManServico')?.value.trim();
-  if(!sel || !sel.value){ toast('Cadastre um veículo primeiro.','error'); return; }
-  if(!servico){ toast('Informe o serviço de manutenção.','error'); return; }
-  const veiculo = (window._frotaVeiculosLista||[]).find(x=>String(x.id)===String(sel.value)) || {};
-  const r = await apiPOST('/api/frota/manutencao/registrar', {...userPayload(),
-    frota_id:Number(sel.value),
-    veiculo_modelo:veiculo.veiculo_modelo||veiculo.modelo||'',
-    veiculo_placa:veiculo.veiculo_placa||veiculo.placa||'',
-    servico,
-    data:document.getElementById('fvManData')?.value || '',
-    custo:Number(document.getElementById('fvManCusto')?.value||0),
-    quilometragem:Number(document.getElementById('fvManKm')?.value||0) || null,
-    status:document.getElementById('fvManStatus')?.value || 'concluida',
-    proxima_manutencao:document.getElementById('fvManProxima')?.value || ''});
-  if(r.sucesso){ toast('Manutenção registrada!'); renderFrotaVeiculos(); }
-  else toast(r.erro||'Erro ao registrar a manutenção','error');
-}
-
+async function emitirNFpedido(id){ const r = await apiPOST('/api/nf/emitir', {...userPayload(), pedido_id:id}); if(r.sucesso){ toast(r.mensagem || ('NF '+r.numero+' gerada.')); renderPedidosSite(); } else toast(r.erro||'Erro','error'); }
 // ===== EVENTOS =====
 async function renderEventos(){
   const c = document.getElementById('content');
@@ -6093,7 +5491,7 @@ function modalConta(){
 }
 async function salvarConta(){
   const r = await apiPOST('/api/contabilidade/conta/criar', {...userPayload(), tipo:document.getElementById('ctTipo').value, descricao:document.getElementById('ctDesc').value, pessoa:document.getElementById('ctPessoa').value, valor:document.getElementById('ctValor').value, vencimento:document.getElementById('ctVenc').value, categoria:document.getElementById('ctCat').value});
-  if(r.sucesso){ toast('Conta criada!'); fecharModalSeguro(); if(window.currentView==='financeiro') renderFinanceiroFornecedores(); else renderContas(); } else toast(r.erro||'Erro','error');
+  if(r.sucesso){ toast('Conta criada!'); fecharModalSeguro(); renderContas(); } else toast(r.erro||'Erro','error');
 }
 async function pagarConta(id){
   // Pré-lançamento: a conta vai para um caixa aberto escolhido; o
@@ -6133,7 +5531,7 @@ async function confirmarPagarConta(id){
   fecharModalSeguro();
   toast('Pré-lançamento '+r.codigo+' enviado ao caixa — aguardando autenticação.');
   const auth = await autenticarPedidoCaixa(r.pedido_id, 'Autenticar baixa no caixa', 'Pré-lançamento '+r.codigo+'. O caixa confere o dinheiro/lançamento e dá OK.');
-  if(window.currentView==='financeiro') renderFinanceiroFornecedores(); else renderContas();
+  renderContas();
 }
 // ===== TESOURARIA =====
 async function renderTesouraria(){
@@ -6621,7 +6019,7 @@ function modalFrota(){
       <button class="btn btn-primary" onclick="salvarFrota()"><i data-lucide="save"></i> Salvar</button></div></div></div>`;
   lucide.createIcons();
 }
-async function salvarFrota(){ const r = await apiPOST('/api/frota/salvar', {...userPayload(), entregador_id:document.getElementById('frEnt').value, veiculo_placa:document.getElementById('frPlaca').value, veiculo_modelo:document.getElementById('frModelo').value, capacidade_kg:document.getElementById('frCap').value}); if(r.sucesso){ toast('Frota cadastrada!'); fecharModalSeguro(); if(window.currentView==='frota') renderFrotaVeiculos(); else renderLogistica(); } else toast(r.erro||'Erro','error'); }
+async function salvarFrota(){ const r = await apiPOST('/api/frota/salvar', {...userPayload(), entregador_id:document.getElementById('frEnt').value, veiculo_placa:document.getElementById('frPlaca').value, veiculo_modelo:document.getElementById('frModelo').value, capacidade_kg:document.getElementById('frCap').value}); if(r.sucesso){ toast('Frota cadastrada!'); fecharModalSeguro(); renderLogistica(); } else toast(r.erro||'Erro','error'); }
 // ===== CHECKLISTS =====
 function executarChecklist(tipo, nome){
   window.open('/api/checklists/executar/'+tipo, '_blank');
@@ -6860,7 +6258,7 @@ async function salvarContatoCRM(){
     cliente_nome:document.getElementById('crmCliente').value, tipo:document.getElementById('crmTipo').value,
     assunto:document.getElementById('crmAssunto').value, proximo_contato:document.getElementById('crmProx').value,
     status:document.getElementById('crmStatus').value});
-  if(r.sucesso){ toast('Contato registrado!'); fecharModalSeguro(); if(window.currentView==='clientes-crm') renderClientesCrm(); else renderCRM(); }
+  if(r.sucesso){ toast('Contato registrado!'); fecharModalSeguro(); renderCRM(); }
   else toast(r.erro||'Erro','error');
 }
 async function finalizarContatoCRM(id){ const r = await apiPOST('/api/crm/contato/finalizar', {...userPayload(), contato_id:id}); if(r.sucesso){ toast('Contato finalizado!'); renderCRM(); } }
@@ -7944,7 +7342,7 @@ async function conciliarExtratoBanco(id){
   if(!confirm('Marcar este lançamento como conciliado?'))return;
   const r=await apiPOST('/api/banco/conciliar',{...userPayload(),linha_id:id});
   if(!r.sucesso){toast(r.erro||'Não foi possível conciliar.','error');return;}
-  toast(r.mensagem||'Lançamento conciliado.','success');if(window.currentView==='tesouraria-bancos')await renderTesourariaBancos();else await atualizarListaConciliacao();
+  toast(r.mensagem||'Lançamento conciliado.','success');await atualizarListaConciliacao();
 }
 async function atualizarListaConciliacao(){
   const box=document.getElementById('concLista');if(!box)return;
@@ -11968,6 +11366,9 @@ function atualizarMeetingLeve(){
 /* ---- Presença + dock flutuante ("meetingzinho") ---- */
 function registrarPresencaAtual(){
   var u = usuarioLocal();
+  /* Multinegócio: com sessão, some a presença "Leandro (uso local)"
+     registrada antes de o usuário da sessão carregar. */
+  if(!u.local) state.presenca = state.presenca.filter(function(x){ return x.matricula!=='local'; });
   var agora = new Date();
   var p = state.presenca.find(function(x){ return x.matricula===(u.matricula||u.nome); });
   if(!p){ p = {usuario:u.nome, matricula:u.matricula||u.nome, cargo:u.role||'usuário', online:true, tela:'dashboard', entrada:agora.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}), ultimoSinal:agora.toISOString()}; state.presenca.push(p); }
