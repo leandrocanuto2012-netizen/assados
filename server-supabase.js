@@ -1056,7 +1056,7 @@ app.post('/api/cadastro-empresa', async (req, res) => {
         DB.unidades = DB.unidades.filter(u => u.id !== unidade.id);
         DB.cargos = DB.cargos.filter(c => c.empresa_id !== empresa.id);
         DB.funcionarios = DB.funcionarios.filter(f => f.id !== adm.id);
-        return res.status(500).json({ sucesso: false, erro: 'Não foi possível gravar a conta no banco de dados. Tente novamente em alguns minutos.' });
+        return res.status(500).json({ sucesso: false, erro: `Não foi possível gravar a conta no banco de dados (${tabela}: ${error.message}). Tente novamente em alguns minutos.` });
       }
     }
   }
