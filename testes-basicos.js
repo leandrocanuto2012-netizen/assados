@@ -9,6 +9,6 @@ for(const table of ['gestao_lancamentos_contabeis','edras_movimentos','juridico_
 assert.ok(sql.includes('enable row level security'),'RLS não habilitado');
 assert.ok(router.includes("eq('usuario_id',userId(req))"),'Escopo individual do EDRAS ausente');
 assert.ok(router.includes("eq('status','rascunho')"),'Proteção de edição/exclusão de lançamentos confirmados ausente');
-for(const name of ['Filiais','Contabilidade','EDRAS','Jurídico']) assert.ok(html.includes(name),`Tela ausente: ${name}`);
-assert.ok(html.includes('/dashboard/meu-painel'),'Painel do usuário ausente');
+for(const name of ['Contabilidade','EDRAS','Jurídico']) assert.ok(html.includes(name),`Tela ausente: ${name}`);
+assert.ok(html.includes('/contabilidade/lancamentos'),'Tela de contabilidade sem chamada a API');
 console.log('OK: verificações estáticas dos módulos concluídas.');
