@@ -1,8 +1,16 @@
-# Assados Nobre ERP
+# LcA-ERP
 
-**Gestão integrada para operações de alimentação**, com painel web e backend em Node.js. O projeto reúne recursos para vendas, caixa, estoque, produção, financeiro, unidades, RH, atendimento e acompanhamento operacional.
+**Plataforma multinegócios de gestão para comércio, com ou sem filiais.** Produto da **LcAdvisory**, o LcA-ERP funciona como um “condomínio de ERPs”: várias empresas usam a mesma plataforma e o mesmo banco, mas cada uma enxerga somente os próprios dados, usuários, unidades e loja.
 
-**Site no ar:** https://assados.onrender.com — acesso interno em `/login.html`, com matrícula e senha. O Render publica automaticamente a cada push na branch `main`.
+A **Casa de Assados** é a empresa cliente original e o cliente-exemplo da plataforma (empresa 1). Ela não é o nome do produto.
+
+**Produção:** https://assados.onrender.com
+
+- `/` e `/erp` — site público do LcA-ERP
+- `/loja` — loja online da Casa de Assados
+- `/loja/<nome>-<id>` — loja online de cada empresa cadastrada
+- `/login.html` — acesso ao ERP e à diretoria de grupo, com matrícula e senha
+- `/criar-conta.html` — cadastro público de nova empresa, com trial de 30 dias
 
 ## Grupo LcAdvisory
 
@@ -12,33 +20,75 @@ Conheça também o **[EDRAS 360°](https://sistemaedras.onrender.com/site)**, a 
 
 > **Importante para compradores:** o painel contém módulos em diferentes estágios de implementação. Algumas telas e integrações podem ser demonstrativas ou depender de configuração e desenvolvimento adicional. Confira a seção [Escopo e integrações](#escopo-e-integrações) antes de contratar ou colocar o sistema em produção.
 
+## Como a plataforma se organiza
+
+### Empresas, matriz e filiais
+
+- Cadastro público cria a empresa, a matriz, os cargos padrão e o usuário administrador, com trial de 30 dias.
+- Cada empresa tem usuários, produtos, clientes, funcionários, unidades, configurações e loja próprios.
+- O isolamento é feito no servidor por `empresa_id`; configurações e controles sensíveis usam chaves compostas por empresa.
+- Matriz e administrador total podem ver todas as filiais e o consolidado da própria empresa.
+- Funcionário de filial vê somente a própria unidade, salvo liberação expressa de outras filiais pelo administrador.
+- Permissões podem ser ajustadas por perfil e por funcionário.
+
+### Loja online por empresa
+
+- A Casa de Assados permanece em `/loja`.
+- Cada nova empresa recebe uma loja em `/loja/<nome>-<id>`.
+- Catálogo, pedidos, consulta de pedido, clientes/fidelidade, avaliações e identidade pública são separados por empresa.
+- O título e as informações de compartilhamento da vitrine já nascem com o nome da empresa dona da loja.
+
+### Segmentos
+
+O administrador pode escolher e publicar o segmento da empresa, a logo e as categorias-base. Entre os módulos essenciais por segmento estão:
+
+- **Vestuário:** grade de tamanhos e variações.
+- **Farmácia:** lote, validade, baixa FEFO e alerta de vencimento.
+- **Eletrônicos:** garantia por venda, número de série e prazo configurável.
+
+Sem segmento publicado, o comportamento atual da empresa é preservado.
+
+## Grupos de empresas e diretoria
+
+Empresas podem formar um grupo econômico sem perder o isolamento operacional:
+
+- O administrador de uma empresa cria o grupo e recebe um código de convite.
+- Outra empresa só entra quando o administrador dela informa o código e confirma expressamente a entrada. O opt-in fica registrado.
+- A empresa pode sair do grupo; ao sair, a diretoria perde imediatamente a visão sobre ela.
+- Cada empresa pode ter uma região dentro do grupo.
+- A diretoria tem login próprio, na mesma tela de acesso, com os papéis de **diretor do grupo**, **diretor regional**, **CEO**, **vice-presidente**, **CFO** e **conselheiro**.
+- Diretor regional enxerga somente as empresas da própria região. CEO, vice-presidente, CFO, conselheiro e diretor do grupo enxergam o consolidado do grupo.
+- A visão da diretoria é **somente leitura**: ela não opera dentro das empresas nem grava dados operacionais.
+- O consolidado mostra empresas, regiões, unidades, funcionários, vendas do período, contas abertas, produtos, clientes, comparativo entre empresas e subtotais por região.
+- A faixa de mercado do painel — dólar, PTAX, Ibovespa e maiores altas e quedas — é visível somente para **CEO e vice-presidente**.
+
 ## Recursos do sistema
 
-O painel apresenta áreas para:
+- **Operação e vendas:** dashboard, caixa/PDV, comandas por mesa, pedidos/encomendas, eventos e vendas.
+- **Produtos e produção:** catálogo, estoque total e por unidade, insumos, receitas, fichas técnicas, controle de produção e ordens.
+- **Financeiro:** contas a pagar e receber, tesouraria e bancos, fluxo de caixa, remessas, relatórios e baixa autenticada pelo caixa.
+- **Pessoas e unidades:** funcionários, cargos e salários, permissões, ponto eletrônico, férias, documentos de RH e folha de pagamento com INSS, IRRF e FGTS.
+- **Relacionamento:** clientes, fidelidade, CRM, chamados e checklists.
+- **Comunicação interna:** meeting com reuniões, mensagens, recados para usuários offline e presença.
+- **Administração:** matriz/filiais, auditoria, segurança de acesso, suporte e backups.
+- **Recuperação de senha:** solicitação pública por empresa, aprovação pelo administrador da própria empresa, senha temporária de uso único e troca obrigatória no acesso seguinte.
 
-- **Operação e vendas:** dashboard, caixa/PDV, comandas (7 mesas), pedidos, eventos e vendas
-- **Produtos e produção:** catálogo, estoque (total e por unidade), insumos, receitas, fichas técnicas e ordens de serviço
-- **Gestão financeira:** tesouraria, contas, fluxo de caixa, remessas e relatórios — todo valor passa pelo caixa; o fechamento do caixa credita a tesouraria e o fechamento da tesouraria gera o relatório diário e a posição contábil
-- **Pessoas e unidades:** funcionários, cargos e salários, permissões por perfil (com checkboxes), ponto, férias e documentos de RH
-- **Folha de pagamento (RH):** emitir e configurar a folha, com INSS e IRRF progressivos, FGTS como custo da empresa, descontos, horas extras e faltas
-- **Relacionamento e suporte:** clientes, fidelidade, CRM com atividades e timeline por vendedor, chamados e checklists
-- **Administração:** controle de matriz/filiais, auditoria, segurança de acesso, acesso remoto (AnyDesk, por chamada de suporte) e backups
+A disponibilidade de cada módulo depende das migrações aplicadas no Supabase e do estágio de implementação da funcionalidade.
 
-A disponibilidade operacional de cada módulo depende das migrações do Supabase aplicadas e do estágio de implementação da respectiva funcionalidade.
+## Instalação limpa
+
+Além do cadastro público na plataforma, existe um caminho de implantação de uma cópia vazia para um cliente novo, com estrutura, matriz e administrador inicial — sem produtos, clientes ou senhas de demonstração. O processo tem trava para não rodar sobre a base da Casa de Assados.
+
+- Guia: [docs/INSTALACAO_LIMPA.md](docs/INSTALACAO_LIMPA.md)
+- Script: [scripts/instalacao-limpa.js](scripts/instalacao-limpa.js)
 
 ## Tecnologias
 
 - Node.js 18 ou superior
 - Express
 - HTML, CSS e JavaScript
-- Supabase como banco de dados (obrigatório para uso em produção; os dados ficam no servidor, não no navegador)
-- Arquivo JSON local apenas como alternativa para desenvolvimento
-
-## Requisitos
-
-- Node.js 18+
-- npm
-- Projeto Supabase configurado
+- Supabase como banco de dados em produção
+- Arquivo JSON local apenas como alternativa para desenvolvimento e avaliação
 
 ## Executar localmente
 
@@ -49,63 +99,66 @@ npm install
 npm start
 ```
 
-O servidor usa a porta definida em `PORT`; se não estiver definida, inicia na porta `10000`. Abra `http://localhost:10000/` ou `http://localhost:10000/dashboard.html`.
+O servidor usa a porta definida em `PORT`; se ela não estiver definida, inicia na porta `10000`.
 
-Para modo local, sem Supabase, o backend usa `data.json`. A aplicação cria dados de demonstração quando não há dados locais. Esse modo é só para desenvolvimento e avaliação.
-
-### Credenciais de demonstração
-
-O código inclui usuários e senhas iniciais de demonstração para desenvolvimento. **Não publique nem use essas credenciais em produção.** Troque a senha do ADM em Configurações e defina senhas individuais e fortes antes de disponibilizar o sistema.
+O modo sem Supabase usa armazenamento local e pode criar dados de demonstração. Ele serve apenas para desenvolvimento e avaliação. **Não use credenciais de demonstração em produção**; defina senhas individuais e fortes para cada usuário.
 
 ## Configuração do ambiente
 
-Configure as variáveis no ambiente de execução, como Render, ou em um arquivo `.env` local que não seja versionado.
+Configure as variáveis no ambiente de execução, como o Render, ou em um arquivo `.env` local que não seja versionado.
 
-Variáveis principais:
+| Variável | Finalidade |
+| --- | --- |
+| `SUPABASE_URL` | URL do projeto Supabase |
+| `SUPABASE_KEY` | Chave privada usada pelo backend; nunca exponha no navegador |
+| `ADMIN_EMAIL` | Endereço para notificações administrativas |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | Configuração do envio de e-mail |
+| `ADMIN_RECOVERY_TOKEN` | Token para operação administrativa de redefinição de senha |
+| `BACKUP_ADMIN_TOKEN` | Token para consultar ou solicitar backups |
+| `BACKUP_ENABLED` | Ativa backups automáticos quando definido como `true` |
+| `BACKUP_DIR` | Diretório de armazenamento dos backups |
+| `BACKUP_STORAGE_PERSISTENT` | Declara que o destino está em armazenamento persistente |
+| `BACKUP_INTERVAL_HOURS` | Intervalo entre backups automáticos |
+| `BACKUP_RETENTION` | Quantidade de backups mantidos |
 
-| Variável                                           | Finalidade                                                   |
-| -------------------------------------------------- | ------------------------------------------------------------ |
-| `SUPABASE_URL`                                     | URL do projeto Supabase                                      |
-| `SUPABASE_KEY`                                     | Chave privada usada pelo backend; nunca exponha no navegador |
-| `ADMIN_EMAIL`                                      | Endereço para receber notificações administrativas           |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | Configuração do envio de e-mail                              |
-| `ADMIN_RECOVERY_TOKEN`                             | Token para operação administrativa de redefinição de senha   |
-| `BACKUP_ADMIN_TOKEN`                               | Token para consultar ou solicitar backups                    |
-| `BACKUP_ENABLED`                                   | Ativa backups automáticos quando definido como `true`        |
-| `BACKUP_DIR`                                       | Diretório de armazenamento dos backups                       |
-| `BACKUP_STORAGE_PERSISTENT`                        | Declara que o destino está em armazenamento persistente      |
-| `BACKUP_INTERVAL_HOURS`                            | Intervalo entre backups automáticos                          |
-| `BACKUP_RETENTION`                                 | Quantidade de backups mantidos                               |
+Use tokens aleatórios, fortes e diferentes para `ADMIN_RECOVERY_TOKEN` e `BACKUP_ADMIN_TOKEN`. Não coloque chaves, senhas ou tokens no código do navegador, no Git ou em documentação pública.
 
-Use tokens aleatórios fortes e diferentes para `ADMIN_RECOVERY_TOKEN` e `BACKUP_ADMIN_TOKEN`. Não coloque chaves, senhas ou tokens no código do navegador, no Git ou em documentação pública.
+## Supabase e migrações
 
-## Supabase
+As migrações ficam na pasta `sql/`, numeradas. Aplique-as no SQL Editor do projeto Supabase correto, em ordem numérica e conforme o ambiente. Migrações de dados de teste devem ficar restritas a ambientes de teste.
 
-Para conectar o backend ao Supabase, configure `SUPABASE_URL` e `SUPABASE_KEY` no ambiente do servidor. Aplique as migrações no projeto Supabase, **nesta ordem**:
+1. [sql/01-estrutura-completa.sql](sql/01-estrutura-completa.sql) — estrutura completa inicial do ERP. Executar primeiro em uma base nova.
+2. [sql/02-cargos.sql](sql/02-cargos.sql) — cargos e salários.
+3. [sql/02-seguranca-backups.sql](sql/02-seguranca-backups.sql) — segurança, backups, loja online, CRM, folha, suporte e LGPD.
+4. [sql/03-modulos-gestao.sql](sql/03-modulos-gestao.sql) — contabilidade, EDRAS, jurídico e auditoria.
+5. [sql/04-seed-dados-teste.sql](sql/04-seed-dados-teste.sql) — dados fictícios, somente para teste.
+6. [sql/06-atendimento-whatsapp.sql](sql/06-atendimento-whatsapp.sql) — atendimento e histórico de WhatsApp.
+7. [sql/11-colunas-funcionarios.sql](sql/11-colunas-funcionarios.sql) — colunas complementares de funcionários.
+8. [sql/12-campos-funcionario.sql](sql/12-campos-funcionario.sql) — campos cadastrais e benefícios do funcionário.
+9. [sql/13-servidor-tabelas.sql](sql/13-servidor-tabelas.sql) — tabelas usadas pelo servidor, sessões e configurações.
+10. [sql/14-chamadas-suporte.sql](sql/14-chamadas-suporte.sql) — chamadas de suporte remoto.
+11. [sql/15-folha-pagamento.sql](sql/15-folha-pagamento.sql) — folha de pagamento e configuração.
+12. [sql/16-telas.sql](sql/16-telas.sql) — chamados, protocolos e colunas das telas.
+13. [sql/17-pedido-site.sql](sql/17-pedido-site.sql) — pedidos da loja e consulta pelo cliente.
+14. [sql/18-novos-itens.sql](sql/18-novos-itens.sql) — remessas, auditoria, e-Social e campos de nota fiscal.
+15. [sql/19-dados-teste-cargos.sql](sql/19-dados-teste-cargos.sql) — dados de teste de cargos, somente para teste.
+16. [sql/20-painel-usuario-atalhos.sql](sql/20-painel-usuario-atalhos.sql) — atalhos escolhidos pelo usuário no painel.
+17. [sql/21-meeting-ponto.sql](sql/21-meeting-ponto.sql) — meeting, presença, mensagens e ponto.
+18. [sql/22-multinegocio-fundacao.sql](sql/22-multinegocio-fundacao.sql) — fundação multinegócios e isolamento por empresa.
+19. [sql/23-multinegocio-chaves.sql](sql/23-multinegocio-chaves.sql) — chaves compostas por empresa.
+20. [sql/25-grupos.sql](sql/25-grupos.sql) — grupos de empresas, regiões e diretoria.
+21. [sql/26-vice-presidente.sql](sql/26-vice-presidente.sql) — papel de vice-presidente na diretoria.
 
-1. [sql/01-estrutura-completa.sql](sql/01-estrutura-completa.sql) — esquema completo do ERP (cadastros, caixa/PDV, produção, financeiro, RH, bot, metas, módulos do painel). Executar **primeiro**.
-2. [sql/02-cargos.sql](sql/02-cargos.sql) — tabela de cargos e salários.
-3. [sql/02-seguranca-backups.sql](sql/02-seguranca-backups.sql) — segurança e backups (`login_security`, `support_tickets`) e estruturas da loja online (`site_clientes`, `site_pedidos`, `site_acessos`), CRM de leads, folha de pagamento, viagens, suporte técnico e LGPD, incluindo a função `clientes_por_data` usada pelas estatísticas do site.
-4. [sql/03-modulos-gestao.sql](sql/03-modulos-gestao.sql) — módulos de gestão: Contabilidade, EDRAS, Jurídico e auditoria (`gestao_lancamentos_contabeis`, `edras_movimentos`, `juridico_processos`, `juridico_prazos`, `juridico_documentos`, `gestao_auditoria`).
-5. [sql/04-seed-dados-teste.sql](sql/04-seed-dados-teste.sql) — dados fictícios de teste (unidades, funcionários, produtos e clientes de exemplo — só para ambiente de teste).
-6. [sql/06-atendimento-whatsapp.sql](sql/06-atendimento-whatsapp.sql) — atendimento WhatsApp: conversas, mensagens, registros e histórico (`bot_instancias`, `atendimento_conversas`, `atendimento_mensagens`, `atendimento_registros`, `atendimento_historico`).
-7. [sql/11-colunas-funcionarios.sql](sql/11-colunas-funcionarios.sql) — colunas que faltavam em `funcionarios`.
-8. [sql/12-campos-funcionario.sql](sql/12-campos-funcionario.sql) — campos do cadastro de funcionário (PIS, título, dependentes, VT, VA, saúde, banco).
-9. [sql/13-servidor-tabelas.sql](sql/13-servidor-tabelas.sql) — tabelas do servidor (CRM, devoluções, extrato, lançamentos contábeis, relatórios diários, pedidos do financeiro, sessões, configurações).
-10. [sql/14-chamadas-suporte.sql](sql/14-chamadas-suporte.sql) — chamadas de suporte remoto (AnyDesk).
-11. [sql/15-folha-pagamento.sql](sql/15-folha-pagamento.sql) — folha de pagamento e sua configuração.
-12. [sql/16-telas.sql](sql/16-telas.sql) — chamados e protocolos de entrega e as colunas das telas corrigidas.
-13. [sql/17-pedido-site.sql](sql/17-pedido-site.sql) — pedido do site com NR e consulta pelo cliente (`site_pedidos`, `pedidos_financeiro`, `vendas`).
-14. [sql/18-novos-itens.sql](sql/18-novos-itens.sql) — remessa para filial, auditoria de exclusões, eventos do e-Social e campos da NF (`remessas`, `auditoria_exclusoes`, `esocial_eventos`, `notas_fiscais`).
-15. [sql/20-painel-usuario-atalhos.sql](sql/20-painel-usuario-atalhos.sql) — atalhos escolhidos pelo usuário no próprio painel ("Montar meu painel") — coluna `atalhos_visiveis` em `usuario_painel_prefs`.
-
-As migrações são idempotentes (podem ser executadas mais de uma vez). Os arquivos no repositório já são as versões corrigidas, com SQL simples (sem bloco `DO ... FOREACH`). Revise e aplique no projeto Supabase correto antes de ativar os recursos relacionados; faça primeiro a validação em um ambiente de teste.
+Depois de aplicar a `sql/25-grupos.sql` em um serviço que já estava rodando, reinicie o serviço para o servidor reconhecer as tabelas de grupo. Valide migrações primeiro em ambiente de teste e confirme que está no projeto Supabase correto antes de executar qualquer arquivo.
 
 ## Segurança e recuperação de acesso
 
-O backend implementa funcionalidades de proteção de login e recuperação administrativa, incluindo limite de tentativas, bloqueio temporário, registro de chamados de suporte e armazenamento de senha com `scrypt`. O fluxo de notificação por e-mail depende da configuração SMTP.
-
-O reset administrativo usa `ADMIN_RECOVERY_TOKEN`. As rotas administrativas de backup usam `BACKUP_ADMIN_TOKEN`. Esses tokens devem ser enviados somente pelo servidor ou por ferramenta administrativa segura — nunca pelo HTML público.
+- Senhas são armazenadas com hash `scrypt`.
+- O login tem limite de tentativas e bloqueio temporário.
+- A recuperação de senha é separada por empresa: o pedido só aparece para o administrador da empresa do funcionário.
+- A senha temporária é de uso único e exige troca no acesso seguinte.
+- A diretoria de grupo tem sessão própria e acesso somente leitura ao consolidado; APIs operacionais das empresas são bloqueadas para ela.
+- Tokens administrativos devem ser usados somente pelo servidor ou por ferramenta administrativa segura, nunca pelo HTML público.
 
 > Antes de uma implantação comercial, faça uma revisão de segurança completa, incluindo autenticação e autorização de todas as rotas, gestão de sessão, permissões, proteção de dados pessoais e adequação à LGPD. A existência de recursos de segurança no código não substitui auditoria ou configuração segura.
 
@@ -118,20 +171,28 @@ Rotas administrativas disponíveis:
 - `GET /api/admin/backups` — consultar o estado e a lista de backups
 - `POST /api/admin/backups/criar` — solicitar um backup manual
 
-As duas rotas exigem o cabeçalho `x-backup-admin-token`. A retenção automática remove arquivos antigos conforme `BACKUP_RETENTION`. Teste periodicamente a restauração em ambiente separado; criar backups não garante, por si só, que a restauração funcionará.
+As duas rotas exigem o cabeçalho `x-backup-admin-token`. Teste periodicamente a restauração em ambiente separado; criar backups não garante, por si só, que a restauração funcionará.
 
 ## Deploy
 
-O projeto roda em um serviço Node.js no Render:
+O projeto roda como serviço Node.js no Render:
 
-1. O código está no repositório `leandrocanuto2012-netizen/assados`, branch `main`.
-2. O serviço web Node.js usa o comando de início `npm start`.
+1. O código fica no repositório `leandrocanuto2012-netizen/assados`, branch `main`.
+2. O serviço web usa o comando de início `npm start`.
 3. Configure as variáveis de ambiente no painel do Render.
-4. Configure o Supabase e aplique as migrações na ordem da seção [Supabase](#supabase).
+4. Configure o Supabase e aplique as migrações necessárias.
 5. Se habilitar backups locais, configure armazenamento persistente.
-6. Valide login, permissões, operações críticas, e-mail e restauração de backup em ambiente de teste.
+6. Valide login, permissões, isolamento entre empresas, operações críticas, e-mail e restauração de backup em ambiente de teste.
 
-Cada push na `main` publica uma nova versão no Render. O sistema também pode iniciar sem Supabase, usando armazenamento JSON local. Esse modo é destinado a desenvolvimento e avaliação, não substitui uma estratégia de banco de dados e alta disponibilidade para produção.
+Cada push na `main` publica uma nova versão no Render. O modo com JSON local é apenas para desenvolvimento e avaliação, não uma estratégia de produção.
+
+## Roteiro
+
+Os itens abaixo estão em construção ou planejamento e **não devem ser tratados como funcionalidades prontas**:
+
+- Cobrança recorrente das empresas da plataforma.
+- Ponte autorizada entre o LcA-ERP e o EDRAS 360°, para diagnóstico e relatórios com consentimento de cada empresa.
+- Camadas seguintes dos grupos de empresas, incluindo prestação de contas, valor da marca, projeções e análise matinal assistida por IA.
 
 ## Escopo e integrações
 
