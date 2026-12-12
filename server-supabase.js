@@ -217,7 +217,7 @@ app.use(permissoes.middlewareApi({
 
 // ===== STORE - Supabase (se configurado) ou arquivo local =====
 let DB = {};
-const TABELAS = ['unidades','funcionarios','produtos','clientes','fidelidade','fornecedores','caixas','tesouraria','vendas','comandas','contas','notas_fiscais','autorizacoes','ponto','ferias','holerites','documentos_rh','remessas','patrimonio','imoveis','eventos','fichas_tecnicas','ordens_servico','estoque','mov_estoque','pdv_emergencial','log_bloqueio','log_caixa','mov_caixa','logistica','frota','checklists_exec','site_clientes','site_pedidos','site_acessos','bot_config','bot_regras','ia_pedidos','receitas','acertos','abonos','transferencias','bot_log','login_security','support_tickets','backup_settings','backup_runs','almoxarifado','endomarketing','treinamentos','avaliacoes_treinamento','agenda','post_its','integracoes_personalizadas','perfis_permissao','atendimento_conversas','atendimento_mensagens','atendimento_registros','atendimento_historico','bot_instancias','solicitacoes_senha','alertas_seguranca','produto_aprovacoes','ordens_transporte','ordens_producao','site_eventos','avaliacoes_produto','cte_emissoes','cargos','crm_contatos','devolucoes','bank_statement','gestao_lancamentos_contabeis','boletos','crm_atividades','crm_atividade_eventos','relatorios_diarios','pedidos_financeiro','banco_api_config','usuario_painel_prefs','sessoes','configuracoes_sistema','chamadas_suporte','folha_config','folha_pagamento','chamados','protocolos_entrega','auditoria_exclusoes','esocial_eventos','meetings','meeting_mensagens','meeting_dms','meeting_presenca'];
+const TABELAS = ['empresas','unidades','funcionarios','produtos','clientes','fidelidade','fornecedores','caixas','tesouraria','vendas','comandas','contas','notas_fiscais','autorizacoes','ponto','ferias','holerites','documentos_rh','remessas','patrimonio','imoveis','eventos','fichas_tecnicas','ordens_servico','estoque','mov_estoque','pdv_emergencial','log_bloqueio','log_caixa','mov_caixa','logistica','frota','checklists_exec','site_clientes','site_pedidos','site_acessos','bot_config','bot_regras','ia_pedidos','receitas','acertos','abonos','transferencias','bot_log','login_security','support_tickets','backup_settings','backup_runs','almoxarifado','endomarketing','treinamentos','avaliacoes_treinamento','agenda','post_its','integracoes_personalizadas','perfis_permissao','atendimento_conversas','atendimento_mensagens','atendimento_registros','atendimento_historico','bot_instancias','solicitacoes_senha','alertas_seguranca','produto_aprovacoes','ordens_transporte','ordens_producao','site_eventos','avaliacoes_produto','cte_emissoes','cargos','crm_contatos','devolucoes','bank_statement','gestao_lancamentos_contabeis','boletos','crm_atividades','crm_atividade_eventos','relatorios_diarios','pedidos_financeiro','banco_api_config','usuario_painel_prefs','sessoes','configuracoes_sistema','chamadas_suporte','folha_config','folha_pagamento','chamados','protocolos_entrega','auditoria_exclusoes','esocial_eventos','meetings','meeting_mensagens','meeting_dms','meeting_presenca'];
 let STATUS_BANCO = { tipo: USAR_SUPABASE ? 'supabase' : 'local', conectado: !USAR_SUPABASE, tabelas_com_erro: [] };
 
 // ===== MULTINEGÓCIO — isolamento por empresa (fase 1) =====
@@ -801,6 +801,140 @@ app.post('/api/login', (req, res) => {
   void loginSeguro(req, res);
 });
 
+// ===== CADASTRO PÚBLICO DE NOVA EMPRESA (multinegócio fase 2) =====
+// Página pública criar-conta.html -> POST /api/cadastro-empresa (rota
+// pública em permissoes.js). Cria, numa tacada: a empresa (plano 'trial',
+// trial_ate = hoje + 30 dias), a unidade matriz dela, os 8 cargos padrão
+// e o funcionário ADM (senha só como hash scrypt). Tudo entra no DB em
+// memória e o saveDB persiste por upsert — o login já funciona sem restart.
+// Decisões desta fase:
+// - Matrícula do ADM NÃO pode existir em nenhuma outra empresa: o
+//   login_security ainda é chaveado só por matrícula (bloqueio de
+//   tentativas seria compartilhado entre empresas). A chave composta
+//   (empresa_id + matrícula) é a sql/23 futura; até lá, recusar é o seguro.
+// - IDs via nextId() (max(id)+1 em memória), padrão do servidor — a
+//   coluna unidades.id não é auto-gerada no banco vivo.
+// - Anti-abuso mínimo: no máximo 5 cadastros por IP por hora (memória).
+// - NÃO grava config 'empresa_matriz' da nova empresa: o upsert de
+//   configuracoes_sistema usa onConflict 'chave' (única global), então
+//   uma segunda linha com a mesma chave sobrescreveria a da Assados no
+//   banco. Isso só entra depois da sql/23 (unique chave+empresa_id).
+const CARGOS_PADRAO_EMPRESA = [
+  { nome: 'Administrador', salario_base: 6000, role: 'admin', nivel_permissao: 6 },
+  { nome: 'Gerente', salario_base: 4500, role: 'gerente', nivel_permissao: 5 },
+  { nome: 'Financeiro', salario_base: 3500, role: 'financeiro', nivel_permissao: 4 },
+  { nome: 'RH', salario_base: 3500, role: 'rh', nivel_permissao: 4 },
+  { nome: 'Atendente', salario_base: 1800, role: 'atendente', nivel_permissao: 3 },
+  { nome: 'Caixa', salario_base: 2000, role: 'caixa', nivel_permissao: 3 },
+  { nome: 'Vendedor', salario_base: 2000, role: 'vendedor', nivel_permissao: 3 },
+  { nome: 'Produtor', salario_base: 2200, role: 'producao', nivel_permissao: 2 }
+];
+const cadastrosEmpresaPorIp = new Map();
+function cadastroEmpresaPermitido(req) {
+  const ip = String(req.ip || (req.headers && req.headers['x-forwarded-for']) || 'sem-ip').split(',')[0].trim();
+  const agoraMs = Date.now();
+  const recentes = (cadastrosEmpresaPorIp.get(ip) || []).filter(t => agoraMs - t < 3600000);
+  if (recentes.length >= 5) { cadastrosEmpresaPorIp.set(ip, recentes); return false; }
+  recentes.push(agoraMs);
+  cadastrosEmpresaPorIp.set(ip, recentes);
+  return true;
+}
+app.post('/api/cadastro-empresa', (req, res) => {
+  const b = req.body || {};
+  const nomeEmpresa = String(b.nome_empresa || '').trim().slice(0, 200);
+  const nomeAdm = String(b.nome_adm || '').trim().slice(0, 200);
+  const email = String(b.email || '').trim().slice(0, 120);
+  const matricula = String(b.matricula || '').trim();
+  const senha = typeof b.senha === 'string' ? b.senha : '';
+  const cnpj = String(b.cnpj || '').replace(/\D/g, '');
+  if (!cadastroEmpresaPermitido(req)) {
+    return res.status(429).json({ sucesso: false, erro: 'Muitos cadastros a partir deste endereço. Aguarde uma hora e tente novamente.' });
+  }
+  if (nomeEmpresa.length < 2) return res.status(400).json({ sucesso: false, erro: 'Informe o nome da empresa.' });
+  if (nomeAdm.length < 2) return res.status(400).json({ sucesso: false, erro: 'Informe o nome do responsável (administrador).' });
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ sucesso: false, erro: 'Informe um e-mail válido.' });
+  if (!/^[A-Za-z0-9._-]{3,30}$/.test(matricula)) return res.status(400).json({ sucesso: false, erro: 'A matrícula do administrador precisa ter de 3 a 30 caracteres (letras, números, ponto, hífen ou sublinhado).' });
+  if (senha.length < 8) return res.status(400).json({ sucesso: false, erro: 'A senha precisa ter no mínimo 8 caracteres.' });
+  if (cnpj && cnpj.length !== 14) return res.status(400).json({ sucesso: false, erro: 'CNPJ inválido — precisa ter 14 dígitos ou ficar em branco.' });
+  DB.empresas = DB.empresas || [];
+  DB.unidades = DB.unidades || [];
+  DB.cargos = DB.cargos || [];
+  DB.funcionarios = DB.funcionarios || [];
+  // Matrícula única entre TODAS as empresas nesta fase (ver comentário acima).
+  const matriculaEmUso = DB.funcionarios.some(f => String((f && f.matricula) || '').trim().toLowerCase() === matricula.toLowerCase());
+  if (matriculaEmUso) {
+    return res.status(409).json({ sucesso: false, erro: 'Esta matrícula já está em uso. Escolha outra matrícula para o administrador.' });
+  }
+  if (cnpj && DB.empresas.some(e => String((e && e.cnpj) || '').replace(/\D/g, '') === cnpj)) {
+    return res.status(409).json({ sucesso: false, erro: 'Já existe uma empresa cadastrada com este CNPJ.' });
+  }
+  const trial = new Date(hoje() + 'T12:00:00Z');
+  trial.setUTCDate(trial.getUTCDate() + 30);
+  const trialAte = trial.toISOString().slice(0, 10);
+  const empresa = {
+    id: Math.max(2, nextId('empresas')),
+    nome: nomeEmpresa,
+    razao_social: nomeEmpresa,
+    cnpj: cnpj || null,
+    segmento: null,
+    plano: 'trial',
+    trial_ate: trialAte,
+    status: 'ativa',
+    criado_em: agora()
+  };
+  DB.empresas.push(empresa);
+  const unidade = {
+    id: nextId('unidades'),
+    nome: 'Matriz',
+    tipo: 'matriz',
+    e_matriz: true,
+    empresa_id: empresa.id,
+    criado_em: agora()
+  };
+  DB.unidades.push(unidade);
+  for (const padrao of CARGOS_PADRAO_EMPRESA) {
+    DB.cargos.push({
+      id: nextId('cargos'),
+      nome: padrao.nome,
+      salario_base: padrao.salario_base,
+      role: padrao.role,
+      nivel_permissao: padrao.nivel_permissao,
+      descricao: '',
+      ativo: true,
+      empresa_id: empresa.id,
+      criado_em: agora(),
+      atualizado_em: agora()
+    });
+  }
+  const adm = {
+    id: nextId('funcionarios'),
+    matricula,
+    nome: nomeAdm,
+    cargo: 'Administrador',
+    unidade_id: unidade.id,
+    unidade_tipo: 'matriz',
+    role: 'admin',
+    nivel_permissao: 6,
+    salario_base: 6000,
+    jornada_diaria: 8,
+    email,
+    senha_hash: hashSenha(senha),
+    deve_trocar_senha: false,
+    status: 'ATIVO',
+    data_admissao: hoje(),
+    empresa_id: empresa.id
+  };
+  DB.funcionarios.push(adm);
+  saveDB();
+  console.log('[CADASTRO-EMPRESA] Nova empresa', empresa.id, nomeEmpresa, 'ADM', matricula, 'trial até', trialAte);
+  return res.status(201).json({
+    sucesso: true,
+    empresa: { id: empresa.id, nome: empresa.nome, plano: empresa.plano, trial_ate: empresa.trial_ate },
+    matricula: adm.matricula,
+    mensagem: 'Conta criada! Você tem 30 dias grátis. Entre com a matrícula e a senha que você cadastrou.'
+  });
+});
+
 // Validação real da senha de confirmação (o front chamava este endpoint,
 // que não existia — toda confirmação passava sem validar e o erro só
 // aparecia depois, na gravação). Usado por confirmarComSenha().
@@ -937,13 +1071,31 @@ async function loginSeguro(req, res) {
   const token = await criarSessao(f, req);
   const seguro = req.secure || String(req.get('x-forwarded-proto') || '').toLowerCase() === 'https';
   res.cookie('assados_session', token, { httpOnly: true, sameSite: 'lax', secure: seguro, path: '/', maxAge: SESSAO_TTL_MS });
+  // Multinegócio fase 2: informa plano/trial da empresa do funcionário.
+  // NÃO bloqueia login por trial vencido nesta fase (bloqueio suave e
+  // limites de plano são a fase de planos/cobrança).
+  const empresaDoFuncionario = (DB.empresas || []).find(e => Number(e && e.id) === empresaIdDe(f)) || null;
+  let diasRestantesTrial = null;
+  if (empresaDoFuncionario && empresaDoFuncionario.trial_ate) {
+    const fim = new Date(String(empresaDoFuncionario.trial_ate).slice(0, 10) + 'T12:00:00Z');
+    const hojeData = new Date(hoje() + 'T12:00:00Z');
+    if (!Number.isNaN(fim.getTime())) diasRestantesTrial = Math.round((fim - hojeData) / 86400000);
+  }
   res.json({
     sucesso: true,
     token,
     expira_em: new Date(Date.now() + SESSAO_TTL_MS).toISOString(),
     usuario,
     deve_trocar_senha: !!f.deve_trocar_senha,
-    unidade: daEmpresa(f, daEmpresa(req, DB.unidades || [])).find(u => u.id === f.unidade_id)
+    unidade: daEmpresa(f, daEmpresa(req, DB.unidades || [])).find(u => u.id === f.unidade_id),
+    empresa: empresaDoFuncionario ? {
+      id: empresaDoFuncionario.id,
+      nome: empresaDoFuncionario.nome || '',
+      plano: empresaDoFuncionario.plano || '',
+      status: empresaDoFuncionario.status || '',
+      trial_ate: empresaDoFuncionario.trial_ate || null,
+      dias_restantes_trial: diasRestantesTrial
+    } : null
   });
 }
 
@@ -3126,7 +3278,7 @@ app.post('/api/cargos', (req, res) => {
   if (req.body && req.body.id !== null && req.body.id !== undefined && req.body.id !== '') {
     cargo = daEmpresa(req, DB.cargos || []).find(c => c.id == req.body.id);
     if (!cargo) return res.json({ sucesso: false, erro: 'Cargo não encontrado.' });
-    if (DB.cargos.some(c => c.id != cargo.id && String(c.nome || '').toLowerCase() === dados.nome.toLowerCase())) {
+    if (DB.cargos.some(c => pertenceEmpresa(req, c) && c.id != cargo.id && String(c.nome || '').toLowerCase() === dados.nome.toLowerCase())) {
       return res.json({ sucesso: false, erro: 'Já existe um cargo com esse nome.' });
     }
     const nomeAntigo = cargo.nome;
@@ -3136,7 +3288,7 @@ app.post('/api/cargos', (req, res) => {
       daEmpresa(req, DB.funcionarios || []).forEach(f => { if (String(f.cargo || '').trim().toLowerCase() === String(nomeAntigo).trim().toLowerCase()) f.cargo = dados.nome; });
     }
   } else {
-    if (DB.cargos.some(c => String(c.nome || '').toLowerCase() === dados.nome.toLowerCase())) {
+    if (DB.cargos.some(c => pertenceEmpresa(req, c) && String(c.nome || '').toLowerCase() === dados.nome.toLowerCase())) {
       return res.json({ sucesso: false, erro: 'Já existe um cargo com esse nome.' });
     }
     cargo = { id: nextId('cargos'), ...dados, criado_em: agora(), atualizado_em: agora() };
@@ -3151,7 +3303,7 @@ app.put('/api/cargos/:id', (req, res) => {
   DB.cargos = DB.cargos || [];
   const cargo = daEmpresa(req, DB.cargos || []).find(c => c.id == req.params.id);
   if (!cargo) return res.json({ sucesso: false, erro: 'Cargo não encontrado.' });
-  if (DB.cargos.some(c => c.id != cargo.id && String(c.nome || '').toLowerCase() === dados.nome.toLowerCase())) {
+  if (DB.cargos.some(c => pertenceEmpresa(req, c) && c.id != cargo.id && String(c.nome || '').toLowerCase() === dados.nome.toLowerCase())) {
     return res.json({ sucesso: false, erro: 'Já existe um cargo com esse nome.' });
   }
   const nomeAntigo = cargo.nome;
