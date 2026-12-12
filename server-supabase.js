@@ -390,6 +390,8 @@ app.use((req, res, next) => {
   if (!String(req.path || '').startsWith('/api/')) return next();
   if (ROTAS_SEM_ESPERA_PERSISTENCIA.some(re => re.test(req.path))) return next();
   const geracaoInicio = geracaoPersistencia();
+  const falhasAnteriores = new Set((persistencia && persistencia.estado().ultima_falha && persistencia.estado().tentativas_seguidas > 0)
+    ? persistencia.estado().ultima_falha.falhas.map(f => f.tabela) : []);
   const jsonOriginal = res.json.bind(res);
   let respondeu = false;
   res.json = (corpo) => {
@@ -401,6 +403,14 @@ app.use((req, res, next) => {
     aguardarPersistencia(geracaoPersistencia()).then((resultado) => {
       respondeu = true;
       if (resultado.ok) return jsonOriginal(corpo);
+      // Tabela já quebrada ANTES desta escrita (ex.: constraint violada
+      // por dado antigo) não pode travar o ERP inteiro: esta escrita
+      // gravou nas tabelas dela; a falha antiga segue visível no log e
+      // em /api/status, com a fila retentando.
+      if (resultado.falhas.length && resultado.falhas.every(f => falhasAnteriores.has(f.tabela))) {
+        console.error('[persistência] escrita de', metodo, req.path, 'confirmada; falha anterior continua pendente em:', [...falhasAnteriores].join(', '));
+        return jsonOriginal(corpo);
+      }
       console.error('[persistência] escrita de', metodo, req.path, 'NÃO confirmada no banco:', JSON.stringify(resultado.falhas));
       res.status(503);
       return jsonOriginal({
@@ -6268,8 +6278,18 @@ app.post('/api/tesouraria/abrir', (req, res) => {
   if (!podeOperarUnidade(req.usuario, unidadeId)) {
     return res.status(403).json({ sucesso: false, erro: 'Você só pode abrir a tesouraria da sua unidade.' });
   }
-  if (daEmpresa(req, DB.tesouraria || []).some(t => t.data === hoje() && t.status === 'aberta' && Number(t.unidade_id || 1) === unidadeId)) return res.status(409).json({ sucesso: false, erro: 'Tesouraria já aberta hoje nesta unidade. O saldo atual foi preservado.' });
-  DB.tesouraria.push(carimbarEmpresa(req, { id: nextId('tesouraria'), data: hoje(), status: 'aberta', saldo_inicial: 0, saldo_atual: 0, aberta_por: (req.usuario && req.usuario.id) || req.body.funcionario_id || 1, aberta_em: agora(), unidade_id: unidadeId }));
+  const tesHojeUnidade = daEmpresa(req, DB.tesouraria || []).find(t => t.data === hoje() && Number(t.unidade_id || 1) === unidadeId);
+  if (tesHojeUnidade && tesHojeUnidade.status === 'aberta') return res.status(409).json({ sucesso: false, erro: 'Tesouraria já aberta hoje nesta unidade. O saldo atual foi preservado.' });
+  if (tesHojeUnidade) {
+    // Reabertura no mesmo dia: reaproveita a linha do dia (o banco tem
+    // unique unidade+data; linha nova violava a constraint e a gravação
+    // falhava — antes em silêncio, agora visível). Saldo preservado.
+    tesHojeUnidade.status = 'aberta';
+    tesHojeUnidade.aberta_por = (req.usuario && req.usuario.id) || req.body.funcionario_id || 1;
+    tesHojeUnidade.aberta_em = agora();
+  } else {
+    DB.tesouraria.push(carimbarEmpresa(req, { id: nextId('tesouraria'), data: hoje(), status: 'aberta', saldo_inicial: 0, saldo_atual: 0, aberta_por: (req.usuario && req.usuario.id) || req.body.funcionario_id || 1, aberta_em: agora(), unidade_id: unidadeId }));
+  }
   saveDB();
   res.json({ sucesso: true });
 });
@@ -6305,7 +6325,9 @@ app.post('/api/tesouraria/fechar', (req, res) => {
     posicao_contabil: posicao,
     criado_em: agora()
   };
-  DB.relatorios_diarios.push(carimbarEmpresa(req, relatorio));
+  const relatorioHoje = daEmpresa(req, DB.relatorios_diarios || []).find(r => r && Number(r.unidade_id || 1) === unidadeId && String(r.data || '') === dataStr);
+  if (relatorioHoje) Object.assign(relatorioHoje, relatorio, { id: relatorioHoje.id });
+  else DB.relatorios_diarios.push(carimbarEmpresa(req, relatorio));
   // Marca os movimentos do dia como conciliados e a tesouraria como fechada.
   for (const m of movsDia) m.conciliado = true;
   tes.status = 'fechada'; tes.fechada_por = req.body.funcionario_id || 1; tes.fechada_em = agora();

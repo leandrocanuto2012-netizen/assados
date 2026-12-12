@@ -69,3 +69,38 @@ exception
     raise notice 'sql/30 ignorada (verifique manualmente): %', sqlerrm;
 end
 $q$;
+
+-- ============================================================
+-- Índices únicos globais -> por empresa (multinegócio): com a
+-- persistência confirmada, violação de unique não passa mais em
+-- silêncio — vira erro visível e a fila retenta. bot_config,
+-- cargos e perfis_permissao tinham unique só pelo nome: a
+-- segunda empresa criando "fiscal_config"/cargo homônimo batia
+-- na constraint. Troca para unique por empresa (tolerante: se
+-- houver duplicado, mantém o índice antigo e avisa).
+-- ============================================================
+do $q$
+begin
+  begin
+    drop index if exists public.ux_bot_config_nome;
+    create unique index if not exists ux_bot_config_nome_empresa
+      on public.bot_config (nome, empresa_id);
+  exception when others then
+    raise notice 'ux_bot_config_nome_empresa ignorado: %', sqlerrm;
+  end;
+  begin
+    drop index if exists public.ux_cargos_nome;
+    create unique index if not exists ux_cargos_nome_empresa
+      on public.cargos (empresa_id, lower(nome));
+  exception when others then
+    raise notice 'ux_cargos_nome_empresa ignorado: %', sqlerrm;
+  end;
+  begin
+    drop index if exists public.ux_perfis_permissao_nome;
+    create unique index if not exists ux_perfis_permissao_nome_empresa
+      on public.perfis_permissao (empresa_id, lower(nome));
+  exception when others then
+    raise notice 'ux_perfis_permissao_nome_empresa ignorado: %', sqlerrm;
+  end;
+end
+$q$;
