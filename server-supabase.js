@@ -8495,24 +8495,12 @@ app.get('/api/pdv/usuario/consultas', (req, res) => {
 // 👤 FUNCIONÁRIOS COMPLETOS
 // ==========================================
 
-// Listar todos os funcionários com dados completos
-app.get('/api/funcionarios/completo', async (req, res) => {
-  try {
-    const { data, error } = await supabase
-      .from('funcionarios')
-      .select(`
-        id, nome, usuario, email, matricula, cargo,
-        nivel_permissao, ativo, status, foto_url,
-        unidade_tipo, data_admissao, telefone
-      `)
-      .order('nome');
-
-    if (error) throw error;
-    res.json({ sucesso: true, dados: data });
-  } catch (erro) {
-    res.status(400).json({ sucesso: false, erro: erro.message });
-  }
-});
+// Rota antiga sem nenhum chamador (a tela de Cadastro Completo usa
+// GET /api/funcionarios, já escopado por empresa). Consultava o Supabase
+// direto com colunas inexistentes (usuario/ativo/foto_url) e SEM filtro
+// de empresa — corrigir só a coluna vazaria funcionário de outra empresa.
+// Desativada de propósito; não reativar sem escopo por empresa da sessão.
+app.get('/api/funcionarios/completo', (req, res) => res.status(410).json({ sucesso: false, erro: 'Rota desativada. Use GET /api/funcionarios.' }));
 
 // Editar funcionário
 app.put('/api/funcionarios/:id', async (req, res) => {
