@@ -420,7 +420,204 @@ function pertenceEmpresa(req, registro) {
 }
 // Corpo de edição sem as chaves de identidade: o cliente não troca o id nem
 // a empresa de um registro existente mandando id/empresa_id no corpo.
-function corpoSemChaves(body) { const { id, empresa_id, ...resto } = body || {}; return resto; }
+// Também saem os metadados de validação/idempotência/versão e segredos:
+// eles nunca viram coluna do registro (o upsert da tabela inteira falharia
+// com coluna inexistente).
+function corpoSemChaves(body) {
+  const { id, empresa_id, chave_idempotencia, _idem, versao_registro, _versao, senha_usuario, senha_confirmacao, __qrValidado, ...resto } = body || {};
+  return resto;
+}
+
+// ===== VALIDAÇÃO + IDEMPOTÊNCIA + VERSÃO (2026-12-12) =====
+// Diagnóstico profundo reproduziu cadastros aceitos sem validação (produto
+// vazio, preço negativo/texto, nome de ~200 mil caracteres, conta com
+// vencimento 45/13/2026, comanda na mesa 99999/-3, meta/salário negativos,
+// data de admissão inválida virando hoje em silêncio, atualização de ID
+// inexistente retornando sucesso) e duplicação por repetição/concorrência
+// (mesmo SKU 3x, 5 comandas abertas na mesma mesa, retry duplicando,
+// edição simultânea perdendo uma alteração em silêncio).
+// Regras: validar só a escrita nova (leitura de dado antigo nunca quebra);
+// erro 400 em português nomeando o campo; criação aceita chave de
+// idempotência (header Idempotency-Key ou campo chave_idempotencia) e a
+// repetição devolve o registro já criado; edição com versao_registro
+// velha = 409 em vez de perda silenciosa. Chaves e versões ficam em
+// configuracoes_sistema (JSON por empresa, padrão grade/lotes) — zero
+// migração e nenhuma coluna nova nas tabelas de cadastro.
+const TEXTO_CURTO_MAX = 200;
+const TEXTO_LONGO_MAX = 2000;
+function responderErro(res, status, mensagem, extra) {
+  return res.status(status).json({ sucesso: false, erro: mensagem, ...(extra || {}) });
+}
+// Número aceito: number finito ou texto brasileiro ("12,50", "1.234,56",
+// "12.50", "1500"). Texto não numérico/objeto/booleano = inválido.
+// Retorna { presente, valor } ou { erro }.
+function numeroFlexivel(v) {
+  if (v === null || v === undefined || (typeof v === 'string' && v.trim() === '')) return { presente: false, valor: null };
+  if (typeof v === 'number') return Number.isFinite(v) ? { presente: true, valor: v } : { erro: true };
+  if (typeof v !== 'string') return { erro: true };
+  let s = v.trim().replace(/^R\$\s*/i, '');
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  else if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
+  if (!/^-?\d+(\.\d+)?$/.test(s)) return { erro: true };
+  const n = Number(s);
+  return Number.isFinite(n) ? { presente: true, valor: n } : { erro: true };
+}
+// Valida/normaliza um campo numérico em `dados`. Retorna mensagem de erro
+// ou null. opcoes: { obrigatorio, min, maiorQue, max, inteiro }
+function validarNumero(dados, campo, rotulo, opcoes) {
+  const o = opcoes || {};
+  const r = numeroFlexivel(dados[campo]);
+  if (r.erro) return rotulo + ' inválido — informe um número válido (ex.: 12,50).';
+  if (!r.presente) return o.obrigatorio ? rotulo + ' é obrigatório — informe o valor.' : null;
+  if (o.inteiro && !Number.isInteger(r.valor)) return rotulo + ' inválido — informe um número inteiro.';
+  if (o.maiorQue !== undefined && !(r.valor > o.maiorQue)) return rotulo + ' precisa ser maior que ' + o.maiorQue + '.';
+  if (o.min !== undefined && r.valor < o.min) return rotulo + ' não pode ser negativo.';
+  if (o.max !== undefined && r.valor > o.max) return rotulo + ' acima do limite permitido (' + o.max + ').';
+  dados[campo] = r.valor;
+  return null;
+}
+// Valida/normaliza um campo de texto em `dados` (trim + limite).
+function validarTexto(dados, campo, rotulo, opcoes) {
+  const o = opcoes || {};
+  const max = o.max || TEXTO_CURTO_MAX;
+  const v = dados[campo];
+  if (v === null || v === undefined || (typeof v === 'string' && v.trim() === '')) {
+    if (o.obrigatorio) return rotulo + ' é obrigatório — preencha o campo.';
+    if (typeof v === 'string') dados[campo] = '';
+    return null;
+  }
+  if (typeof v !== 'string') return rotulo + ' inválido — informe um texto.';
+  if (v.trim().length > max) return rotulo + ' muito longo — máximo de ' + max + ' caracteres.';
+  dados[campo] = v.trim();
+  return null;
+}
+// Teto genérico: nenhum texto do cadastro passa de TEXTO_LONGO_MAX, exceto
+// imagem/arquivo/segredo (data URI continua valendo).
+function validarTextosGenericos(dados) {
+  for (const campo of Object.keys(dados || {})) {
+    const v = dados[campo];
+    if (typeof v !== 'string') continue;
+    if (CAMPOS_SEM_SANITIZAR.test(campo) || /^\s*data:/i.test(v)) continue;
+    if (v.length > TEXTO_LONGO_MAX) return 'Campo "' + campo + '" muito longo — máximo de ' + TEXTO_LONGO_MAX + ' caracteres.';
+  }
+  return null;
+}
+// Data ISO (AAAA-MM-DD) ou brasileira (DD/MM/AAAA) -> ISO. Inválida = erro,
+// nunca conversão silenciosa. Ausente = null sem erro (salvo obrigatório).
+function validarData(dados, campo, rotulo, opcoes) {
+  const o = opcoes || {};
+  const v = dados[campo];
+  if (v === null || v === undefined || (typeof v === 'string' && v.trim() === '')) {
+    return o.obrigatorio ? rotulo + ' é obrigatória — informe a data.' : null;
+  }
+  if (typeof v !== 'string') return rotulo + ' inválida — informe uma data válida.';
+  let iso = v.trim();
+  const br = iso.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (br) iso = br[3] + '-' + br[2] + '-' + br[1];
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return rotulo + ' inválida — use uma data válida (ex.: 31/12/2026).';
+  const d = new Date(iso + 'T00:00:00Z');
+  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== iso) return rotulo + ' inválida — essa data não existe no calendário.';
+  dados[campo] = iso;
+  return null;
+}
+function emailFormatoValido(v) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(v || '').trim());
+}
+function validarEmail(dados, campo, rotulo) {
+  const v = dados[campo];
+  if (v === null || v === undefined || (typeof v === 'string' && v.trim() === '')) return null;
+  if (typeof v !== 'string' || !emailFormatoValido(v)) return (rotulo || 'E-mail') + ' inválido — confira o endereço informado.';
+  dados[campo] = v.trim();
+  return null;
+}
+function digitosDe(v) { return String(v || '').replace(/\D/g, ''); }
+function cpfDigitosValido(d) {
+  if (!/^\d{11}$/.test(d) || /^(\d)\1{10}$/.test(d)) return false;
+  for (const pos of [9, 10]) {
+    let soma = 0;
+    for (let i = 0; i < pos; i++) soma += Number(d[i]) * (pos + 1 - i);
+    if ((soma * 10) % 11 % 10 !== Number(d[pos])) return false;
+  }
+  return true;
+}
+function cnpjDigitosValido(d) {
+  if (!/^\d{14}$/.test(d) || /^(\d)\1{13}$/.test(d)) return false;
+  for (const pos of [12, 13]) {
+    let soma = 0, peso = pos - 7;
+    for (let i = 0; i < pos; i++) { soma += Number(d[i]) * peso; peso = peso === 2 ? 9 : peso - 1; }
+    if ((soma % 11 < 2 ? 0 : 11 - (soma % 11)) !== Number(d[pos])) return false;
+  }
+  return true;
+}
+// CPF/CNPJ quando preenchido: formato + dígito verificador.
+function validarDocumento(dados, campo, rotulo, tipo) {
+  const v = dados[campo];
+  if (v === null || v === undefined || (typeof v === 'string' && v.trim() === '')) return null;
+  if (typeof v !== 'string' && typeof v !== 'number') return rotulo + ' inválido — confira o número informado.';
+  const d = digitosDe(v);
+  const ok = tipo === 'cnpj' ? cnpjDigitosValido(d)
+    : tipo === 'cpf' ? cpfDigitosValido(d)
+    : (cpfDigitosValido(d) || cnpjDigitosValido(d));
+  if (!ok) return rotulo + ' inválido — confira o número informado.';
+  return null;
+}
+// --- Idempotência de criação (chave do cliente, por empresa e rota) ---
+function chaveIdempotenciaDe(req) {
+  const bruta = (req.headers && req.headers['idempotency-key']) || (req.body && (req.body.chave_idempotencia || req.body._idem)) || '';
+  const chave = String(bruta).trim().slice(0, 200);
+  return chave || null;
+}
+function idempotenciaBuscar(req, escopo) {
+  const chave = chaveIdempotenciaDe(req);
+  if (!chave) return null;
+  const mapa = lerJSONConfig('idempotencia_criacoes', {}, empresaIdDe(req));
+  const reg = mapa && typeof mapa === 'object' ? mapa[escopo + '|' + chave] : null;
+  return reg && reg.id !== undefined ? reg : null;
+}
+function idempotenciaRegistrar(req, escopo, colecao, id) {
+  const chave = chaveIdempotenciaDe(req);
+  if (!chave) return;
+  const empresaId = empresaIdDe(req);
+  let mapa = lerJSONConfig('idempotencia_criacoes', {}, empresaId);
+  if (!mapa || typeof mapa !== 'object' || Array.isArray(mapa)) mapa = {};
+  mapa[escopo + '|' + chave] = { colecao, id, em: agora() };
+  // Poda: no máximo 500 chaves por empresa, fora as com mais de 7 dias.
+  const limite = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  const entradas = Object.entries(mapa)
+    .filter(([, r]) => !r || !r.em || Date.parse(r.em) >= limite)
+    .sort((a, b) => String((a[1] || {}).em || '').localeCompare(String((b[1] || {}).em || '')));
+  mapa = Object.fromEntries(entradas.slice(-500));
+  salvarJSONConfig('idempotencia_criacoes', mapa, empresaId);
+}
+// --- Versão de registro (edição simultânea não perde em silêncio) ---
+function versaoAtualRegistro(req, colecao, id) {
+  const mapa = lerJSONConfig('versoes_registros', {}, empresaIdDe(req));
+  const n = mapa && typeof mapa === 'object' ? Number(mapa[colecao + ':' + id]) : NaN;
+  return Number.isFinite(n) && n > 0 ? n : 1;
+}
+function avancarVersaoRegistro(req, colecao, id) {
+  const empresaId = empresaIdDe(req);
+  let mapa = lerJSONConfig('versoes_registros', {}, empresaId);
+  if (!mapa || typeof mapa !== 'object' || Array.isArray(mapa)) mapa = {};
+  const chave = colecao + ':' + id;
+  mapa[chave] = (Number(mapa[chave]) > 0 ? Number(mapa[chave]) : 1) + 1;
+  salvarJSONConfig('versoes_registros', mapa, empresaId);
+  return mapa[chave];
+}
+// Se o cliente mandou versao_registro e ela não é a atual, alguém salvou
+// antes: 409 claro em vez de sobrescrever. Sem versão no corpo (telas
+// antigas), o comportamento é o de hoje.
+function conferirVersaoRegistro(req, res, colecao, registro) {
+  const enviada = req.body && (req.body.versao_registro !== undefined ? req.body.versao_registro : req.body._versao);
+  if (enviada === undefined || enviada === null || enviada === '') return true;
+  const atual = versaoAtualRegistro(req, colecao, registro.id);
+  if (Number(enviada) === atual) return true;
+  responderErro(res, 409, 'Este cadastro foi alterado por outra pessoa ou tela enquanto você editava. Recarregue a lista e confira antes de salvar de novo.', { versao_registro: atual });
+  return false;
+}
+function comVersaoRegistro(req, colecao, lista) {
+  return (lista || []).map(r => (r && typeof r === 'object') ? { ...r, versao_registro: versaoAtualRegistro(req, colecao, r.id) } : r);
+}
 // Empresa dona de uma unidade (para helpers que só recebem unidade_id).
 function empresaDaUnidade(unidadeId) {
   const un = (DB.unidades || []).find(u => Number(u.id) === Number(unidadeId));
@@ -4808,18 +5005,62 @@ app.get('/api/produtos', (req, res) => {
   // Com ?loja= é sempre vitrine pública, mesmo logado no painel de outra
   // empresa — nunca expõe custo/fornecedor da loja visitada.
   if (!req.usuario || req.loja_empresa_id) return res.json({ produtos: daEmpresa(req, DB.produtos || []).filter(p => p.status === 'ATIVO' && p.categoria !== 'Insumos' && !ehProdutoTeste(p)).map(produtoPublico) });
-  res.json({ produtos: daEmpresa(req, DB.produtos || []) });
+  res.json({ produtos: comVersaoRegistro(req, 'produtos', daEmpresa(req, DB.produtos || [])) });
 });
 app.post('/api/produtos/salvar', (req, res) => {
-  const { id } = req.body;
-  if (id) {
-    const p = daEmpresa(req, DB.produtos || []).find(x => x.id == id);
-    if (p) Object.assign(p, corpoSemChaves(req.body));
-  } else {
-    DB.produtos.push(carimbarEmpresa(req, { ...req.body, id: nextId('produtos'), status: 'ATIVO' }));
+  const dados = corpoSemChaves(req.body);
+  const erro = validarTextosGenericos(dados)
+    || validarTexto(dados, 'nome', 'Nome do produto', { obrigatorio: true })
+    || validarTexto(dados, 'sku', 'SKU', { max: 60 })
+    || validarTexto(dados, 'categoria', 'Categoria', { max: 80 })
+    || validarTexto(dados, 'sabor', 'Sabor', { max: 80 })
+    || validarNumero(dados, 'preco_venda', 'Preço de venda', { min: 0 })
+    || validarNumero(dados, 'preco_por_kg', 'Preço por kg', { min: 0 })
+    || validarNumero(dados, 'custo', 'Custo', { min: 0 })
+    || validarNumero(dados, 'estoque_minimo', 'Estoque mínimo', { min: 0 })
+    || validarNumero(dados, 'estoque', 'Estoque', { min: 0 })
+    || validarNumero(dados, 'qtd', 'Quantidade em estoque', { min: 0 })
+    || validarNumero(dados, 'quantidade', 'Quantidade', { min: 0 });
+  if (erro) return responderErro(res, 400, erro);
+  if (!((Number(dados.preco_venda) > 0) || (Number(dados.preco_por_kg) > 0) || (Number(dados.custo) > 0))) {
+    return responderErro(res, 400, 'Informe o preço do produto (preço de venda, preço por kg ou custo maior que zero).');
   }
+  const idInformado = (req.body && req.body.id !== null && req.body.id !== undefined && req.body.id !== '') ? req.body.id : null;
+  const existente = idInformado !== null
+    ? daEmpresa(req, DB.produtos || []).find(x => String(x.id) === String(idInformado))
+    : null;
+  if (idInformado !== null && !existente) return responderErro(res, 404, 'Produto não encontrado — recarregue a lista e tente de novo.');
+  // Retry da mesma submissão devolve o produto já criado (antes do
+  // cheque de SKU, senão a repetição esbarraria no próprio registro).
+  if (idInformado === null) {
+    const repetidoAntes = idempotenciaBuscar(req, 'produtos');
+    if (repetidoAntes) {
+      const jaCriado = daEmpresa(req, DB.produtos || []).find(x => String(x.id) === String(repetidoAntes.id));
+      if (jaCriado) return res.json({ sucesso: true, id: jaCriado.id, versao_registro: versaoAtualRegistro(req, 'produtos', jaCriado.id), repetido: true });
+    }
+  }
+  // SKU único por empresa de verdade: sem unidade_id não fura a regra
+  // (antes NULL não colidia no índice do banco e o mesmo SKU duplicava).
+  const skuNorm = String(dados.sku || '').trim().toUpperCase();
+  if (skuNorm) {
+    const dup = daEmpresa(req, DB.produtos || []).find(x =>
+      String(x.sku || '').trim().toUpperCase() === skuNorm
+      && String(x.id) !== String(idInformado)
+      && !['ARQUIVADO', 'INATIVO'].includes(String(x.status || '').toUpperCase()));
+    if (dup) return responderErro(res, 409, 'Já existe um produto com o SKU "' + dados.sku + '" (' + (dup.nome || 'sem nome') + '). Use outro SKU ou edite o produto existente.');
+  }
+  if (existente) {
+    if (!conferirVersaoRegistro(req, res, 'produtos', existente)) return;
+    Object.assign(existente, dados);
+    const versao = avancarVersaoRegistro(req, 'produtos', existente.id);
+    saveDB();
+    return res.json({ sucesso: true, id: existente.id, versao_registro: versao });
+  }
+  const novo = carimbarEmpresa(req, { ...dados, id: nextId('produtos'), status: dados.status || 'ATIVO' });
+  DB.produtos.push(novo);
+  idempotenciaRegistrar(req, 'produtos', 'produtos', novo.id);
   saveDB();
-  res.json({ sucesso: true });
+  res.json({ sucesso: true, id: novo.id, versao_registro: 1 });
 });
 
 // ===== MÓDULOS ESSENCIAIS POR SEGMENTO (grade / lotes / garantia) =====
@@ -5185,13 +5426,38 @@ app.post('/api/producao/confirmar', (req, res) => {
 });
 
 // ===== CLIENTES + FIDELIDADE =====
-app.get('/api/clientes', (req, res) => res.json({ clientes: daEmpresa(req, DB.clientes || []).map(c => ({ ...c, pontos_disponiveis: (daEmpresa(req, DB.fidelidade || []).find(f => f.cliente_id === c.id) || {}).pontos_disponiveis || 0, valor_total_gasto: (daEmpresa(req, DB.fidelidade || []).find(f => f.cliente_id === c.id) || {}).valor_total_gasto || 0 })) }));
+app.get('/api/clientes', (req, res) => res.json({ clientes: comVersaoRegistro(req, 'clientes', daEmpresa(req, DB.clientes || [])).map(c => ({ ...c, pontos_disponiveis: (daEmpresa(req, DB.fidelidade || []).find(f => f.cliente_id === c.id) || {}).pontos_disponiveis || 0, valor_total_gasto: (daEmpresa(req, DB.fidelidade || []).find(f => f.cliente_id === c.id) || {}).valor_total_gasto || 0 })) }));
 app.post('/api/clientes/salvar', (req, res) => {
-  const c = { ...req.body, id: nextId('clientes'), ativo: true, data_cadastro: hoje() };
-  DB.clientes.push(carimbarEmpresa(req, c));
+  const dados = corpoSemChaves(req.body);
+  const erro = validarTextosGenericos(dados)
+    || validarTexto(dados, 'nome', 'Nome do cliente', { obrigatorio: true })
+    || validarEmail(dados, 'email')
+    || validarDocumento(dados, 'cpf_cnpj', 'CPF/CNPJ do cliente')
+    || validarDocumento(dados, 'cpf', 'CPF do cliente', 'cpf')
+    || validarDocumento(dados, 'cnpj', 'CNPJ do cliente', 'cnpj')
+    || validarNumero(dados, 'limite_credito', 'Limite de crédito', { min: 0 });
+  if (erro) return responderErro(res, 400, erro);
+  const idInformado = (req.body && req.body.id !== null && req.body.id !== undefined && req.body.id !== '') ? req.body.id : null;
+  if (idInformado !== null) {
+    const existente = daEmpresa(req, DB.clientes || []).find(x => String(x.id) === String(idInformado));
+    if (!existente) return responderErro(res, 404, 'Cliente não encontrado — recarregue a lista e tente de novo.');
+    if (!conferirVersaoRegistro(req, res, 'clientes', existente)) return;
+    Object.assign(existente, dados);
+    const versao = avancarVersaoRegistro(req, 'clientes', existente.id);
+    saveDB();
+    return res.json({ sucesso: true, id: existente.id, versao_registro: versao });
+  }
+  const repetido = idempotenciaBuscar(req, 'clientes');
+  if (repetido) {
+    const jaCriado = daEmpresa(req, DB.clientes || []).find(x => String(x.id) === String(repetido.id));
+    if (jaCriado) return res.json({ sucesso: true, id: jaCriado.id, versao_registro: versaoAtualRegistro(req, 'clientes', jaCriado.id), repetido: true });
+  }
+  const c = carimbarEmpresa(req, { ...dados, id: nextId('clientes'), ativo: true, data_cadastro: hoje() });
+  DB.clientes.push(c);
   DB.fidelidade.push(carimbarEmpresa(req, { id: nextId('fidelidade'), cliente_id: c.id, pontos_total: 0, pontos_disponiveis: 0, pontos_resgatados: 0, valor_total_gasto: 0, atualizado_em: agora() }));
+  idempotenciaRegistrar(req, 'clientes', 'clientes', c.id);
   saveDB();
-  res.json({ sucesso: true });
+  res.json({ sucesso: true, id: c.id, versao_registro: 1 });
 });
 app.get('/api/fidelidade/:id', (req, res) => {
   const fid = daEmpresa(req, DB.fidelidade || []).find(f => f.cliente_id == req.params.id);
@@ -5205,8 +5471,36 @@ app.post('/api/fidelidade/ajustar', (req, res) => {
 });
 
 // ===== FORNECEDORES =====
-app.get('/api/fornecedores', (req, res) => res.json({ fornecedores: daEmpresa(req, DB.fornecedores || []) }));
-app.post('/api/fornecedores/salvar', (req, res) => { DB.fornecedores.push(carimbarEmpresa(req, { ...req.body, id: nextId('fornecedores'), status: 'ATIVO' })); saveDB(); res.json({ sucesso: true }); });
+app.get('/api/fornecedores', (req, res) => res.json({ fornecedores: comVersaoRegistro(req, 'fornecedores', daEmpresa(req, DB.fornecedores || [])) }));
+app.post('/api/fornecedores/salvar', (req, res) => {
+  const dados = corpoSemChaves(req.body);
+  const erro = validarTextosGenericos(dados)
+    || validarTexto(dados, 'nome', 'Nome do fornecedor', { obrigatorio: true })
+    || validarEmail(dados, 'email')
+    || validarDocumento(dados, 'cnpj', 'CNPJ do fornecedor', 'cnpj')
+    || validarDocumento(dados, 'cpf_cnpj', 'CPF/CNPJ do fornecedor');
+  if (erro) return responderErro(res, 400, erro);
+  const idInformado = (req.body && req.body.id !== null && req.body.id !== undefined && req.body.id !== '') ? req.body.id : null;
+  if (idInformado !== null) {
+    const existente = daEmpresa(req, DB.fornecedores || []).find(x => String(x.id) === String(idInformado));
+    if (!existente) return responderErro(res, 404, 'Fornecedor não encontrado — recarregue a lista e tente de novo.');
+    if (!conferirVersaoRegistro(req, res, 'fornecedores', existente)) return;
+    Object.assign(existente, dados);
+    const versao = avancarVersaoRegistro(req, 'fornecedores', existente.id);
+    saveDB();
+    return res.json({ sucesso: true, id: existente.id, versao_registro: versao });
+  }
+  const repetido = idempotenciaBuscar(req, 'fornecedores');
+  if (repetido) {
+    const jaCriado = daEmpresa(req, DB.fornecedores || []).find(x => String(x.id) === String(repetido.id));
+    if (jaCriado) return res.json({ sucesso: true, id: jaCriado.id, versao_registro: versaoAtualRegistro(req, 'fornecedores', jaCriado.id), repetido: true });
+  }
+  const novo = carimbarEmpresa(req, { ...dados, id: nextId('fornecedores'), status: dados.status || 'ATIVO' });
+  DB.fornecedores.push(novo);
+  idempotenciaRegistrar(req, 'fornecedores', 'fornecedores', novo.id);
+  saveDB();
+  res.json({ sucesso: true, id: novo.id, versao_registro: 1 });
+});
 
 // ===== FUNCIONÁRIOS =====
 // v13: só colunas que existem em public.funcionarios entram no registro.
@@ -5262,6 +5556,21 @@ app.post('/api/funcionarios/salvar', (req, res) => {
   // senha inicial em senha_hash (antes a senha ia em texto puro e o login,
   // que só verifica senha_hash, recusava sempre).
   const campos = sanitizarFuncionario(req.body);
+  // Validação (2026-12-12): salário negativo, data de admissão inválida
+  // (antes virava hoje em silêncio) e e-mail malformado são recusados
+  // com mensagem clara; nome é obrigatório na criação.
+  const idParaValidar = (req.body && req.body.id !== null && req.body.id !== undefined && req.body.id !== '') ? req.body.id : null;
+  const erroFunc = validarTextosGenericos(campos)
+    || validarTexto(campos, 'nome', 'Nome do funcionário', { obrigatorio: idParaValidar === null })
+    || validarEmail(campos, 'email')
+    || validarData(campos, 'data_admissao', 'Data de admissão')
+    || validarNumero(campos, 'salario_base', 'Salário', { min: 0 })
+    || validarNumero(campos, 'jornada_diaria', 'Jornada diária', { maiorQue: 0, max: 24 });
+  if (erroFunc) return responderErro(res, 400, erroFunc);
+  if (req.body && req.body.salario !== undefined && req.body.salario !== null && req.body.salario !== '') {
+    const sal = numeroFlexivel(req.body.salario);
+    if (sal.erro || sal.valor < 0) return responderErro(res, 400, 'Salário inválido — informe um valor maior ou igual a zero.');
+  }
   // v11: quando o id é informado e o registro existe, ATUALIZA no lugar em vez
   // de inserir outro (antes toda edição criava um duplicado no servidor).
   const idInformado = (req.body && req.body.id !== null && req.body.id !== undefined && req.body.id !== '') ? req.body.id : null;
@@ -5273,19 +5582,26 @@ app.post('/api/funcionarios/salvar', (req, res) => {
   if (matDup) return res.status(400).json({ sucesso: false, erro: 'Matrícula já cadastrada para ' + (matDup.nome || '') + '.' });
   if (idInformado !== null) {
     const ex = daEmpresa(req, DB.funcionarios || []).find(f => f.id == idInformado);
-    if (ex) {
-      Object.assign(ex, campos);
-      // Remove restos de texto puro de registros criados antes da v13, para
-      // o upsert não voltar a falhar e o GET não expor a senha.
-      delete ex.senha; delete ex.senha_usuario; delete ex.__qrValidado; delete ex.foto_cracha; delete ex.salario;
-      saveDB();
-      return res.json({ sucesso: true, id: ex.id });
-    }
+    if (!ex) return responderErro(res, 404, 'Funcionário não encontrado — recarregue a lista e tente de novo.');
+    if (!conferirVersaoRegistro(req, res, 'funcionarios', ex)) return;
+    Object.assign(ex, campos);
+    // Remove restos de texto puro de registros criados antes da v13, para
+    // o upsert não voltar a falhar e o GET não expor a senha.
+    delete ex.senha; delete ex.senha_usuario; delete ex.__qrValidado; delete ex.foto_cracha; delete ex.salario;
+    const versaoFunc = avancarVersaoRegistro(req, 'funcionarios', ex.id);
+    saveDB();
+    return res.json({ sucesso: true, id: ex.id, versao_registro: versaoFunc });
   }
-  const novo = { id: nextId('funcionarios'), ...campos, status: 'ATIVO', data_admissao: hoje() };
+  const repetidoFunc = idempotenciaBuscar(req, 'funcionarios');
+  if (repetidoFunc) {
+    const jaCriado = daEmpresa(req, DB.funcionarios || []).find(f => String(f.id) === String(repetidoFunc.id));
+    if (jaCriado) return res.json({ sucesso: true, id: jaCriado.id, versao_registro: versaoAtualRegistro(req, 'funcionarios', jaCriado.id), repetido: true });
+  }
+  const novo = { id: nextId('funcionarios'), ...campos, status: 'ATIVO', data_admissao: campos.data_admissao || hoje() };
   DB.funcionarios.push(carimbarEmpresa(req, novo));
+  idempotenciaRegistrar(req, 'funcionarios', 'funcionarios', novo.id);
   saveDB();
-  res.json({ sucesso: true, id: novo.id });
+  res.json({ sucesso: true, id: novo.id, versao_registro: 1 });
 });
 
 // v11: excluir funcionário de verdade (antes só existia arquivar).
@@ -5501,10 +5817,52 @@ function totalComandaServidor(c) { const t = Number(c && c.total || 0); if (t > 
 app.get('/api/comandas', (req, res) => res.json({ comandas: daEmpresa(req, DB.comandas || []).map(c => ({ ...c, total: totalComandaServidor(c) })) }));
 app.get('/api/comandas/abertas', (req, res) => res.json({ comandas: daEmpresa(req, DB.comandas || []).filter(c => c.status === 'ABERTA').map(c => ({ ...c, total: totalComandaServidor(c) })) }));
 app.post('/api/comandas/criar', (req, res) => {
-  const numero = 'CMD-' + String(daEmpresa(req, DB.comandas || []).length + 1).padStart(4, '0');
-  DB.comandas.push(carimbarEmpresa(req, { ...req.body, numero, id: nextId('comandas'), status: 'ABERTA', total: 0, entrada_at: agora() }));
+  const dados = corpoSemChaves(req.body);
+  const erro = validarTextosGenericos(dados)
+    || validarTexto(dados, 'cliente_nome', 'Nome do cliente')
+    || validarTexto(dados, 'garcom', 'Garçom')
+    || validarTexto(dados, 'obs', 'Observação', { max: 500 });
+  if (erro) return responderErro(res, 400, erro);
+  // Mesa é identificação livre ("Mesa 7", "Balcão 2", "Varanda"), mas
+  // número absurdo/negativo não entra (diagnóstico: 99999 e -3 aceitos).
+  let mesaNorm = '';
+  if (dados.mesa !== null && dados.mesa !== undefined && String(dados.mesa).trim() !== '') {
+    if (typeof dados.mesa !== 'string' && typeof dados.mesa !== 'number') return responderErro(res, 400, 'Mesa inválida — informe a mesa (ex.: Mesa 7).');
+    const mesaTexto = String(dados.mesa).trim();
+    if (mesaTexto.length > 60) return responderErro(res, 400, 'Mesa inválida — identificação muito longa (máximo de 60 caracteres).');
+    const numeroMesa = mesaTexto.match(/-?\d+/);
+    if (numeroMesa && (Number(numeroMesa[0]) < 1 || Number(numeroMesa[0]) > 999)) {
+      return responderErro(res, 400, 'Mesa inválida — o número da mesa precisa estar entre 1 e 999.');
+    }
+    dados.mesa = mesaTexto;
+    mesaNorm = mesaTexto.toLowerCase().replace(/\s+/g, ' ');
+  }
+  const repetido = idempotenciaBuscar(req, 'comandas');
+  if (repetido) {
+    const jaCriada = daEmpresa(req, DB.comandas || []).find(c => String(c.id) === String(repetido.id));
+    if (jaCriada) return res.json({ sucesso: true, id: jaCriada.id, numero: jaCriada.numero, repetido: true });
+  }
+  // Uma comanda ABERTA por mesa: a segunda abertura (clique duplo, duas
+  // telas, concorrência) recebe 409 com a comanda existente, em vez de
+  // abrir outra. Escolha documentada: recusar, não devolver a existente
+  // como sucesso, para o operador perceber que a mesa já está ocupada.
+  if (mesaNorm) {
+    const aberta = daEmpresa(req, DB.comandas || []).find(c =>
+      c.status === 'ABERTA'
+      && String(c.mesa || '').trim().toLowerCase().replace(/\s+/g, ' ') === mesaNorm
+      && String(c.unidade_id || '') === String(dados.unidade_id || ''));
+    if (aberta) return responderErro(res, 409, 'A mesa ' + dados.mesa + ' já tem a comanda ' + (aberta.numero || aberta.id) + ' aberta. Use a comanda existente ou feche/cancele antes de abrir outra.', { comanda_id: aberta.id, numero: aberta.numero });
+  }
+  const maiorNumero = daEmpresa(req, DB.comandas || []).reduce((m, c) => {
+    const n = Number(String(c.numero || '').replace(/\D/g, ''));
+    return Number.isFinite(n) ? Math.max(m, n) : m;
+  }, 0);
+  const numero = 'CMD-' + String(maiorNumero + 1).padStart(4, '0');
+  const nova = carimbarEmpresa(req, { ...dados, numero, id: nextId('comandas'), status: 'ABERTA', total: 0, entrada_at: agora() });
+  DB.comandas.push(nova);
+  idempotenciaRegistrar(req, 'comandas', 'comandas', nova.id);
   saveDB();
-  res.json({ sucesso: true, numero });
+  res.json({ sucesso: true, id: nova.id, numero });
 });
 app.post('/api/comandas/cancelar', (req, res) => {
   const c = daEmpresa(req, DB.comandas || []).find(x => x && String(x.id) === String(req.body.comanda_id));
@@ -5799,8 +6157,32 @@ app.post('/api/remessas/receber', (req, res) => {
 });
 
 // ===== CONTAS =====
-app.get('/api/contas', (req, res) => res.json({ contas: daEmpresa(req, DB.contas || []) }));
-app.post('/api/contabilidade/conta/criar', (req, res) => { DB.contas.push(carimbarEmpresa(req, { ...req.body, id: nextId('contas'), status: 'ABERTO' })); saveDB(); res.json({ sucesso: true }); });
+app.get('/api/contas', (req, res) => res.json({ contas: comVersaoRegistro(req, 'contas', daEmpresa(req, DB.contas || [])) }));
+app.post('/api/contabilidade/conta/criar', (req, res) => {
+  const dados = corpoSemChaves(req.body);
+  const tipoNorm = String(dados.tipo || '').trim().toUpperCase();
+  if (!['PAGAR', 'RECEBER'].includes(tipoNorm)) {
+    return responderErro(res, 400, 'Tipo da conta inválido — informe PAGAR (a pagar) ou RECEBER (a receber).');
+  }
+  dados.tipo = tipoNorm;
+  const erro = validarTextosGenericos(dados)
+    || validarTexto(dados, 'descricao', 'Descrição da conta', { obrigatorio: true })
+    || validarTexto(dados, 'pessoa', 'Pessoa/fornecedor da conta')
+    || validarTexto(dados, 'categoria', 'Categoria', { max: 80 })
+    || validarNumero(dados, 'valor', 'Valor da conta', { obrigatorio: true, maiorQue: 0 })
+    || validarData(dados, 'vencimento', 'Vencimento da conta');
+  if (erro) return responderErro(res, 400, erro);
+  const repetido = idempotenciaBuscar(req, 'contas');
+  if (repetido) {
+    const jaCriada = daEmpresa(req, DB.contas || []).find(c => String(c.id) === String(repetido.id));
+    if (jaCriada) return res.json({ sucesso: true, id: jaCriada.id, versao_registro: versaoAtualRegistro(req, 'contas', jaCriada.id), repetido: true });
+  }
+  const nova = carimbarEmpresa(req, { ...dados, id: nextId('contas'), status: 'ABERTO' });
+  DB.contas.push(nova);
+  idempotenciaRegistrar(req, 'contas', 'contas', nova.id);
+  saveDB();
+  res.json({ sucesso: true, id: nova.id, versao_registro: 1 });
+});
 app.post('/api/contabilidade/conta/pagar', (req, res) => {
   // Pré-lançamento: a conta não baixa direto — vira um pedido para o
   // caixa escolhido (AGUARDANDO_CAIXA). O caixa recebe o boleto e
@@ -7282,15 +7664,37 @@ app.get('/api/metas/lista', (req, res) => {
 });
 app.post('/api/metas/salvar', (req, res) => {
   DB.metas = DB.metas || [];
-  const { id } = req.body;
-  if (id) {
-    const m = daEmpresa(req, DB.metas || []).find(x => x.id == id);
-    if (m) Object.assign(m, corpoSemChaves(req.body));
-  } else {
-    DB.metas.push(carimbarEmpresa(req, { ...req.body, id: nextId('metas'), mes: req.body.mes || hoje().slice(0,7), criado_em: agora() }));
+  const dados = corpoSemChaves(req.body);
+  const erro = validarTextosGenericos(dados)
+    || validarTexto(dados, 'descricao', 'Descrição da meta', { obrigatorio: true })
+    || validarTexto(dados, 'tipo', 'Tipo da meta', { max: 80 })
+    || validarNumero(dados, 'valor_meta', 'Valor da meta', { obrigatorio: true, maiorQue: 0 });
+  if (erro) return responderErro(res, 400, erro);
+  if (dados.mes !== null && dados.mes !== undefined && String(dados.mes).trim() !== '') {
+    const mes = String(dados.mes).trim();
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mes)) return responderErro(res, 400, 'Mês da meta inválido — informe um mês válido (ex.: 2026-12).');
+    dados.mes = mes;
   }
+  const idInformado = (req.body && req.body.id !== null && req.body.id !== undefined && req.body.id !== '') ? req.body.id : null;
+  if (idInformado !== null) {
+    const existente = daEmpresa(req, DB.metas || []).find(x => String(x.id) === String(idInformado));
+    if (!existente) return responderErro(res, 404, 'Meta não encontrada — recarregue a lista e tente de novo.');
+    if (!conferirVersaoRegistro(req, res, 'metas', existente)) return;
+    Object.assign(existente, dados);
+    const versao = avancarVersaoRegistro(req, 'metas', existente.id);
+    saveDB();
+    return res.json({ sucesso: true, id: existente.id, versao_registro: versao });
+  }
+  const repetido = idempotenciaBuscar(req, 'metas');
+  if (repetido) {
+    const jaCriada = daEmpresa(req, DB.metas || []).find(x => String(x.id) === String(repetido.id));
+    if (jaCriada) return res.json({ sucesso: true, id: jaCriada.id, versao_registro: versaoAtualRegistro(req, 'metas', jaCriada.id), repetido: true });
+  }
+  const nova = carimbarEmpresa(req, { ...dados, id: nextId('metas'), mes: dados.mes || hoje().slice(0, 7), criado_em: agora() });
+  DB.metas.push(nova);
+  idempotenciaRegistrar(req, 'metas', 'metas', nova.id);
   saveDB();
-  res.json({ sucesso: true });
+  res.json({ sucesso: true, id: nova.id, versao_registro: 1 });
 });
 app.post('/api/metas/excluir', (req, res) => {
   DB.metas = (DB.metas || []).filter(m => m.id != req.body.id || !pertenceEmpresa(req, m));

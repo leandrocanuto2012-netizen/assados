@@ -1635,6 +1635,30 @@ async function apiExcluir(url, corpo){
   }
   return apiPOST(url, dados);
 }
+/* Idempotência de criação (2026-12-12): cada submissão de cadastro ganha
+   uma chave; clique duplo/retry com o mesmo conteúdo reutiliza a chave e
+   o servidor devolve o registro já criado em vez de duplicar. A chave só
+   é esquecida depois do sucesso — cadastrar outro igual em seguida é uma
+   submissão nova, com chave nova. */
+var _chavesIdempotencia = {};
+var _ROTAS_CRIACAO_IDEMPOTENTE = ['/api/produtos/salvar','/api/clientes/salvar','/api/fornecedores/salvar','/api/funcionarios/salvar','/api/contabilidade/conta/criar','/api/comandas/criar','/api/metas/salvar'];
+function _assinaturaSubmissao(path, data){
+  var copia = Object.assign({}, data || {});
+  delete copia.senha_usuario; delete copia.senha_confirmacao; delete copia.senha_adm; delete copia.senha_operador; delete copia.__qrValidado; delete copia.senha;
+  return path + '|' + JSON.stringify(copia);
+}
+function _chaveIdempotenciaPara(path, data){
+  if(_ROTAS_CRIACAO_IDEMPOTENTE.indexOf(path) < 0) return null;
+  if(data && data.id) return null; /* edição não é criação */
+  var sig = _assinaturaSubmissao(path, data);
+  if(!_chavesIdempotencia[sig]){
+    _chavesIdempotencia[sig] = 'web-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+  }
+  return { sig: sig, chave: _chavesIdempotencia[sig] };
+}
+function _concluirIdempotencia(info, sucesso){
+  if(info && sucesso) delete _chavesIdempotencia[info.sig];
+}
 async function apiPOST(path, data){
   if(!conexaoServidorLigada()) return {sucesso:true, modoLocal:true};
   try{
@@ -1655,6 +1679,7 @@ async function apiPOST(path, data){
     // Segredos vão em cabeçalhos separados; nunca entram no JSON dos registros.
     delete payload.senha_usuario; delete payload.senha_confirmacao; delete payload.senha_adm; delete payload.senha_operador; delete payload.usuario; delete payload.__qrValidado;
     const headers={'Content-Type':'application/json'};if(currentSessionToken)headers.Authorization='Bearer '+currentSessionToken;
+    const _idem=_chaveIdempotenciaPara(path,payload); if(_idem)headers['Idempotency-Key']=_idem.chave;
     if(senhaConfirmacao)headers['X-Confirm-Password']=String(senhaConfirmacao);
     if(senhaAdmin)headers['X-Admin-Confirm-Password']=String(senhaAdmin);
     if(senhaOperador)headers['X-Operator-Confirm-Password']=String(senhaOperador);
@@ -1668,6 +1693,7 @@ async function apiPOST(path, data){
     const result=await response.json().catch(()=>({}));
     if(!response.ok)return{...result,erro:result.erro||`Falha ao salvar (HTTP ${response.status}).`};
     if(!result||typeof result!=='object'||Object.keys(result).length===0)return{erro:'O servidor retornou uma resposta vazia ou inválida.'};
+    _concluirIdempotencia(_idem,true);
     return result;
   }catch(error){
     const _m=String((error && error.message) || error || '');
@@ -11609,7 +11635,7 @@ function gravarCadastroLocal(colecao, dados, opts){
       var nc = {nome:dados.nome||'', doc:dados.doc||'', tel:dados.tel||'', email:dados.email||'', aniv:dados.aniv||'', obs:dados.obs||'', fat:!!dados.fat, limite:+dados.limite||0};
       var cliRec = null;
       if(exc){ Object.assign(exc, nc); cliRec = exc; } else { cliRec = Object.assign({id:++seq.cli}, nc); state.clientes.push(cliRec); }
-      if(srvLigado()){ try{ apiPOST('/api/clientes/salvar', {id:cliRec.id, nome:nc.nome, cpf_cnpj:nc.doc, telefone:nc.tel, email:nc.email, endereco:dados.end||'', faturado:nc.fat, limite_credito:nc.limite, senha_usuario:senhaSrv, __qrValidado:qrValidado}).then(function(r){ if(r && (r.offline || /offline/i.test(String(r.erro||'')))) toast('Servidor fora do ar — salvo no banco local.'); }).catch(function(){ toast('Servidor fora do ar — salvo no banco local.'); }); }catch(e){} }
+      if(srvLigado()){ try{ apiPOST('/api/clientes/salvar', {id:cliRec._srvId||null, nome:nc.nome, cpf_cnpj:nc.doc, telefone:nc.tel, email:nc.email, endereco:dados.end||'', faturado:nc.fat, limite_credito:nc.limite, senha_usuario:senhaSrv, __qrValidado:qrValidado}).then(function(r){ if(r && r.id){ cliRec._srvId=r.id; try{ persistirLocal(); }catch(e){} } if(r && r.erro){ if(r.offline || /offline/i.test(String(r.erro||''))) toast('Servidor fora do ar — salvo no banco local.'); else toast('Servidor recusou a gravação: '+r.erro); } }).catch(function(){ toast('Servidor fora do ar — salvo no banco local.'); }); }catch(e){} }
       renderAll(); return true;
     }
     if(colecao==='fornecedores'){
@@ -11620,7 +11646,7 @@ function gravarCadastroLocal(colecao, dados, opts){
       var nfo = {nome:dados.nome||'', cnpj:dados.cnpj||'', tel:dados.tel||'', email:dados.email||'', cat:dados.cat||'', prazo:+dados.prazo||0, end:dados.end||'', banco:dados.banco||'', agencia:dados.agencia||'', conta:dados.conta||'', chave_pix:dados.chave_pix||'', tipo_chave_pix:dados.tipo_chave_pix||''};
       var foRec = null;
       if(exfo){ Object.assign(exfo, nfo); foRec = exfo; } else { foRec = Object.assign({id:++seq.forn}, nfo); state.fornecedores.push(foRec); }
-      if(srvLigado()){ try{ apiPOST('/api/fornecedores/salvar', {id:foRec.id, nome:nfo.nome, cnpj:nfo.cnpj, telefone:nfo.tel, email:nfo.email, categoria_fornecimento:nfo.cat, endereco:nfo.end, banco:nfo.banco, agencia:nfo.agencia, conta:nfo.conta, chave_pix:nfo.chave_pix, tipo_chave_pix:nfo.tipo_chave_pix, senha_usuario:senhaSrv, __qrValidado:qrValidado}).then(function(r){ if(r && (r.offline || /offline/i.test(String(r.erro||'')))) toast('Servidor fora do ar — salvo no banco local.'); }).catch(function(){ toast('Servidor fora do ar — salvo no banco local.'); }); }catch(e){} }
+      if(srvLigado()){ try{ apiPOST('/api/fornecedores/salvar', {id:foRec._srvId||null, nome:nfo.nome, cnpj:nfo.cnpj, telefone:nfo.tel, email:nfo.email, categoria_fornecimento:nfo.cat, endereco:nfo.end, banco:nfo.banco, agencia:nfo.agencia, conta:nfo.conta, chave_pix:nfo.chave_pix, tipo_chave_pix:nfo.tipo_chave_pix, senha_usuario:senhaSrv, __qrValidado:qrValidado}).then(function(r){ if(r && r.id){ foRec._srvId=r.id; try{ persistirLocal(); }catch(e){} } if(r && r.erro){ if(r.offline || /offline/i.test(String(r.erro||''))) toast('Servidor fora do ar — salvo no banco local.'); else toast('Servidor recusou a gravação: '+r.erro); } }).catch(function(){ toast('Servidor fora do ar — salvo no banco local.'); }); }catch(e){} }
       renderAll(); return true;
     }
     if(colecao==='produtos'){
@@ -11632,7 +11658,7 @@ function gravarCadastroLocal(colecao, dados, opts){
       var np = {nome:dados.nome||'', cat:dados.cat||'', un:dados.un||'un', custo:+dados.custo||0, preco:+dados.preco||0, end:dados.end||'', sku:dados.sku||'', sabor:dados.sabor||'', precoKg:+dados.precoKg||0, prodProp:!!dados.prodProp, imagem:dados.imagem||''};
       var prRec = null;
       if(exp){ Object.assign(exp, np); prRec = exp; } else { prRec = Object.assign({id:++seq.prod, qtd:+dados.qtd||0, min:+dados.min||0}, np); state.produtos.push(prRec); }
-      if(srvLigado()){ try{ apiPOST('/api/produtos/salvar', {id:prRec.id, nome:np.nome, sku:np.sku, categoria:np.cat, sabor:np.sabor, preco_venda:np.preco, preco_por_kg:np.precoKg, custo:np.custo, estoque_minimo:+dados.min||0, producao_propria:np.prodProp, imagem:np.imagem, senha_usuario:senhaSrv, __qrValidado:qrValidado}).then(function(r){ if(r && (r.offline || /offline/i.test(String(r.erro||'')))) toast('Servidor fora do ar — salvo no banco local.'); }).catch(function(){ toast('Servidor fora do ar — salvo no banco local.'); }); }catch(e){} }
+      if(srvLigado()){ try{ apiPOST('/api/produtos/salvar', {id:prRec._srvId||null, nome:np.nome, sku:np.sku, categoria:np.cat, sabor:np.sabor, preco_venda:np.preco, preco_por_kg:np.precoKg, custo:np.custo, estoque_minimo:+dados.min||0, producao_propria:np.prodProp, imagem:np.imagem, senha_usuario:senhaSrv, __qrValidado:qrValidado}).then(function(r){ if(r && r.id){ prRec._srvId=r.id; try{ persistirLocal(); }catch(e){} } if(r && r.erro){ if(r.offline || /offline/i.test(String(r.erro||''))) toast('Servidor fora do ar — salvo no banco local.'); else toast('Servidor recusou a gravação: '+r.erro); } }).catch(function(){ toast('Servidor fora do ar — salvo no banco local.'); }); }catch(e){} }
       renderAll(); return true;
     }
     return false;
@@ -11694,9 +11720,11 @@ async function apiPOST(path, data){
     var _body = Object.assign({}, data||{});
     var _senhaConf = _body.senha_usuario || _body.senha_confirmacao || '';
     delete _body.senha_usuario; delete _body.senha_confirmacao; delete _body.senha_adm; delete _body.senha_operador; delete _body.__qrValidado;
+    var _idem = _chaveIdempotenciaPara(path, _body); if(_idem) headers["Idempotency-Key"] = _idem.chave;
     if(_senhaConf) headers["X-Confirm-Password"] = String(_senhaConf);
     var response = await fetch(srvUrl() + path, {method: "POST", headers: headers, body: JSON.stringify(_body)});
     var res = await response.json().catch(function(){ return {}; });
+    if(response.ok) _concluirIdempotencia(_idem, true);
     return response.ok ? res : Object.assign({}, res, {erro: res.erro || ("Falha ao enviar (HTTP " + response.status + ").")});
   }catch(error){ return {erro: "Servidor offline ou resposta inválida: " + error.message, offline:true}; }
 }
