@@ -2004,19 +2004,127 @@ function periodoConsolidado(req) {
   if (inicio > fim) return null;
   return { inicio, fim };
 }
-function resumoEmpresaGrupo(empresa, periodo) {
+// ===== PAINEL DO GRUPO: FOTO DE CADA EMPRESA =====
+// Saúde financeira (semáforo) e valor da marca calculados dos dados
+// reais da empresa, com critério simples e transparente:
+// - resultado_periodo = vendas do período − contas a pagar baixadas
+//   no período (regime de caixa simples, pelos registros do ERP).
+// - posicao_aberta = contas a receber abertas − contas a pagar abertas.
+// - Semáforo: "sem_dados" (nada lançado) · "deficit" (resultado
+//   negativo, ou a pagar aberto maior que a receber aberto + vendas
+//   do período) · "atencao" (posição aberta negativa, conta a pagar
+//   vencida, ou margem do período abaixo de 5%) · "superavit" (o
+//   resto: resultado positivo, posição aberta não negativa e nenhuma
+//   conta a pagar vencida).
+// - Valor da marca (ESTIMATIVA interna de referência, não é avaliação
+//   formal): max(0, (0,4 × faturamento anualizado + 2,5 × resultado
+//   anualizado positivo) × fator de saúde × fator de crescimento
+//   + posição aberta). Anualização: valor do período × 365/dias do
+//   período. Fator de saúde: superávit 1,1 · atenção 1,0 · déficit
+//   0,7 · sem dados 0. Fator de crescimento: 1 + variação das vendas
+//   contra o período anterior de mesmo tamanho, limitada a ±20%
+//   (sem período anterior comparável, 1). Sem histórico gravado: o
+//   valor é calculado na leitura; guardar a série para ver a marca
+//   subindo/caindo pede tabela própria numa próxima rodada.
+const FATOR_SAUDE_MARCA = { superavit: 1.1, atencao: 1.0, deficit: 0.7, sem_dados: 0 };
+function diasDoPeriodoGrupo(periodo) {
+  const ini = new Date(periodo.inicio + 'T12:00:00Z');
+  const fim = new Date(periodo.fim + 'T12:00:00Z');
+  const dias = Math.round((fim - ini) / 86400000) + 1;
+  return dias > 0 ? dias : 1;
+}
+function periodoAnteriorGrupo(periodo) {
+  const dias = diasDoPeriodoGrupo(periodo);
+  const fim = new Date(periodo.inicio + 'T12:00:00Z');
+  fim.setUTCDate(fim.getUTCDate() - 1);
+  const ini = new Date(fim.getTime());
+  ini.setUTCDate(ini.getUTCDate() - (dias - 1));
+  const fmt = (d) => d.toISOString().slice(0, 10);
+  return { inicio: fmt(ini), fim: fmt(fim) };
+}
+// Presença online (mesma janela de 120s do meeting): funcionário casa
+// por matrícula dentro da empresa dele; diretoria, por matrícula única
+// na plataforma (presença gravada na empresa dona do grupo).
+function presencasOnlineGrupo() {
+  const limite = Date.now() - 120000;
+  return (DB.meeting_presenca || []).filter(r => new Date(r.ultimo_sinal || 0).getTime() >= limite);
+}
+function funcionariosOnlineEmpresaGrupo(empresaId, presencas) {
+  const matriculas = new Set(daEmpresa(empresaId, DB.funcionarios || [])
+    .filter(f => f.ativo !== false && String(f.status || '').toUpperCase() !== 'INATIVO')
+    .map(f => String(f.matricula || '').trim().toUpperCase()).filter(Boolean));
+  return presencas.filter(r => Number(r.empresa_id || EMPRESA_PADRAO) === Number(empresaId)
+    && matriculas.has(String(r.matricula || '').trim().toUpperCase())).length;
+}
+function diretoriaOnlineGrupo(grupoId, presencas) {
+  return (DB.grupo_diretores || [])
+    .filter(d => Number(d.grupo_id) === Number(grupoId) && d.ativo !== false)
+    .filter(d => presencas.some(r => String(r.matricula || '').trim().toUpperCase() === String(d.matricula || '').trim().toUpperCase()))
+    .map(d => ({
+      nome: d.nome || '', papel: d.papel,
+      papel_rotulo: ROTULOS_PAPEL_DIRETORIA[d.papel] || d.papel,
+      regiao: d.regiao || null
+    }));
+}
+function resumoEmpresaGrupo(empresa, periodo, presencas) {
   const empresaId = Number(empresa.id);
-  const vendas = daEmpresa(empresaId, DB.vendas || []).filter(v => {
+  const vendaValida = (v) => {
     const status = String(v.status || '').toUpperCase();
-    if (status.includes('CANCEL') || status.includes('ESTORN')) return false;
+    return !status.includes('CANCEL') && !status.includes('ESTORN');
+  };
+  const totalVendas = (per) => arred2(daEmpresa(empresaId, DB.vendas || [])
+    .filter(v => {
+      if (!vendaValida(v)) return false;
+      const dia = dataSP(v.data || v.criado_em || v.created_at);
+      return dia >= per.inicio && dia <= per.fim;
+    })
+    .reduce((s, v) => s + Number(v.total ?? v.valor_total ?? v.valor ?? 0), 0));
+  const vendas = daEmpresa(empresaId, DB.vendas || []).filter(v => {
+    if (!vendaValida(v)) return false;
     const dia = dataSP(v.data || v.criado_em || v.created_at);
     return dia >= periodo.inicio && dia <= periodo.fim;
   });
-  const contasAbertas = daEmpresa(empresaId, DB.contas || []).filter(c =>
+  const vendasPeriodo = arred2(vendas.reduce((s, v) => s + Number(v.total ?? v.valor_total ?? v.valor ?? 0), 0));
+  const vendasPeriodoAnterior = totalVendas(periodoAnteriorGrupo(periodo));
+  const contasEmpresa = daEmpresa(empresaId, DB.contas || []);
+  const contasAbertas = contasEmpresa.filter(c =>
     ['ABERTO', 'ABERTA', 'PENDENTE', 'AGUARDANDO_CAIXA', 'VENCIDO', 'VENCIDA'].includes(String(c.status || '').toUpperCase()));
   const somaContas = (tipos) => arred2(contasAbertas
     .filter(c => tipos.includes(String(c.tipo || '').toUpperCase()))
     .reduce((s, c) => s + Number(c.valor_aberto ?? c.valor ?? 0), 0));
+  const receberAbertas = somaContas(['RECEBER', 'RECEITA', 'CREDITO', 'CRÉDITO']);
+  const pagarAbertas = somaContas(['PAGAR', 'DESPESA', 'DEBITO', 'DÉBITO']);
+  // Despesas do período: contas a pagar baixadas com data de pagamento
+  // dentro do período (sem data de pagamento, vale o vencimento).
+  const despesasPeriodo = arred2(contasEmpresa.filter(c => {
+    if (!['PAGAR', 'DESPESA', 'DEBITO', 'DÉBITO'].includes(String(c.tipo || '').toUpperCase())) return false;
+    if (!['PAGO', 'BAIXADO', 'BAIXADA', 'QUITADO', 'QUITADA'].includes(String(c.status || '').toUpperCase())) return false;
+    const dia = dataSP(c.data_pagamento || c.pago_em || c.vencimento);
+    return dia >= periodo.inicio && dia <= periodo.fim;
+  }).reduce((s, c) => s + Number(c.valor_pago ?? c.valor ?? 0), 0));
+  const resultadoPeriodo = arred2(vendasPeriodo - despesasPeriodo);
+  const posicaoAberta = arred2(receberAbertas - pagarAbertas);
+  const pagarVencidas = arred2(contasAbertas.filter(c =>
+    ['PAGAR', 'DESPESA', 'DEBITO', 'DÉBITO'].includes(String(c.tipo || '').toUpperCase())
+    && String(c.vencimento || '').slice(0, 10) && String(c.vencimento).slice(0, 10) < hoje())
+    .reduce((s, c) => s + Number(c.valor_aberto ?? c.valor ?? 0), 0));
+  const margemPct = vendasPeriodo > 0 ? arred2(resultadoPeriodo / vendasPeriodo * 100) : null;
+  let saude;
+  if (vendasPeriodo === 0 && despesasPeriodo === 0 && receberAbertas === 0 && pagarAbertas === 0) saude = 'sem_dados';
+  else if (resultadoPeriodo < 0 || pagarAbertas > receberAbertas + vendasPeriodo) saude = 'deficit';
+  else if (posicaoAberta < 0 || pagarVencidas > 0 || (margemPct !== null && margemPct < 5)) saude = 'atencao';
+  else saude = 'superavit';
+  const diasPeriodo = diasDoPeriodoGrupo(periodo);
+  const faturamentoAnualizado = arred2(vendasPeriodo * 365 / diasPeriodo);
+  const resultadoAnualizado = arred2(resultadoPeriodo * 365 / diasPeriodo);
+  const crescimentoPct = vendasPeriodoAnterior > 0
+    ? arred2((vendasPeriodo / vendasPeriodoAnterior - 1) * 100) : null;
+  const fatorCrescimento = crescimentoPct === null ? 1
+    : arred2(1 + Math.max(-0.2, Math.min(0.2, crescimentoPct / 100)));
+  const fatorSaude = FATOR_SAUDE_MARCA[saude];
+  const valorMarca = saude === 'sem_dados' ? 0 : Math.max(0, arred2(
+    (0.4 * faturamentoAnualizado + 2.5 * Math.max(0, resultadoAnualizado))
+    * fatorSaude * fatorCrescimento + posicaoAberta));
   let diasTrial = null;
   if (empresa.trial_ate) {
     const fim = new Date(String(empresa.trial_ate).slice(0, 10) + 'T12:00:00Z');
@@ -2036,10 +2144,32 @@ function resumoEmpresaGrupo(empresa, periodo) {
     funcionarios: daEmpresa(empresaId, DB.funcionarios || []).filter(f => f.ativo !== false && String(f.status || '').toUpperCase() !== 'INATIVO').length,
     produtos: daEmpresa(empresaId, DB.produtos || []).filter(p => !p.arquivado && !['INATIVO', 'ARQUIVADO'].includes(String(p.status || '').toUpperCase())).length,
     clientes: daEmpresa(empresaId, DB.clientes || []).filter(c => c.ativo !== false && String(c.status || '').toUpperCase() !== 'INATIVO').length,
-    vendas_periodo: arred2(vendas.reduce((s, v) => s + Number(v.total ?? v.valor_total ?? v.valor ?? 0), 0)),
+    vendas_periodo: vendasPeriodo,
     qtd_vendas_periodo: vendas.length,
-    contas_receber_abertas: somaContas(['RECEBER', 'RECEITA', 'CREDITO', 'CRÉDITO']),
-    contas_pagar_abertas: somaContas(['PAGAR', 'DESPESA', 'DEBITO', 'DÉBITO'])
+    contas_receber_abertas: receberAbertas,
+    contas_pagar_abertas: pagarAbertas,
+    // Foto da empresa: saúde financeira, valor da marca e online.
+    despesas_periodo: despesasPeriodo,
+    resultado_periodo: resultadoPeriodo,
+    margem_pct: margemPct,
+    posicao_aberta: posicaoAberta,
+    contas_pagar_vencidas: pagarVencidas,
+    saude,
+    saude_rotulo: { superavit: 'Superávit', atencao: 'Atenção', deficit: 'Déficit', sem_dados: 'Sem dados' }[saude],
+    valor_marca: valorMarca,
+    valor_marca_detalhe: {
+      estimativa: true,
+      base: '0,4 × faturamento anualizado + 2,5 × resultado anualizado positivo, × fator de saúde × fator de crescimento, + posição aberta (a receber − a pagar)',
+      dias_periodo: diasPeriodo,
+      faturamento_anualizado: faturamentoAnualizado,
+      resultado_anualizado: resultadoAnualizado,
+      vendas_periodo_anterior: vendasPeriodoAnterior,
+      crescimento_pct: crescimentoPct,
+      fator_saude: fatorSaude,
+      fator_crescimento: fatorCrescimento,
+      posicao_aberta: posicaoAberta
+    },
+    online_agora: funcionariosOnlineEmpresaGrupo(empresaId, presencas || [])
   };
 }
 function consolidadoGrupo(diretor, grupo, periodo) {
@@ -2047,19 +2177,22 @@ function consolidadoGrupo(diretor, grupo, periodo) {
   if (diretor.papel === 'DIRETOR_REGIONAL') {
     empresas = empresas.filter(e => mesmaRegiao(e.regiao, diretor.regiao));
   }
-  const resumos = empresas.map(e => resumoEmpresaGrupo(e, periodo))
+  const presencas = presencasOnlineGrupo();
+  const resumos = empresas.map(e => resumoEmpresaGrupo(e, periodo, presencas))
     .sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+  const diretoriaOnline = diretoriaOnlineGrupo(grupo.id, presencas);
   const totalVendas = arred2(resumos.reduce((s, e) => s + e.vendas_periodo, 0));
   resumos.forEach(e => { e.participacao_vendas_pct = totalVendas > 0 ? arred2(e.vendas_periodo / totalVendas * 100) : 0; });
   const somar = (campo) => arred2(resumos.reduce((s, e) => s + Number(e[campo] || 0), 0));
   const porRegiao = {};
   for (const e of resumos) {
     const regiao = e.regiao || 'Sem região';
-    porRegiao[regiao] = porRegiao[regiao] || { regiao, empresas: 0, vendas_periodo: 0, contas_receber_abertas: 0, contas_pagar_abertas: 0 };
+    porRegiao[regiao] = porRegiao[regiao] || { regiao, empresas: 0, vendas_periodo: 0, contas_receber_abertas: 0, contas_pagar_abertas: 0, valor_marca: 0 };
     porRegiao[regiao].empresas += 1;
     porRegiao[regiao].vendas_periodo = arred2(porRegiao[regiao].vendas_periodo + e.vendas_periodo);
     porRegiao[regiao].contas_receber_abertas = arred2(porRegiao[regiao].contas_receber_abertas + e.contas_receber_abertas);
     porRegiao[regiao].contas_pagar_abertas = arred2(porRegiao[regiao].contas_pagar_abertas + e.contas_pagar_abertas);
+    porRegiao[regiao].valor_marca = arred2(porRegiao[regiao].valor_marca + e.valor_marca);
   }
   return {
     sucesso: true,
@@ -2078,7 +2211,25 @@ function consolidadoGrupo(diretor, grupo, periodo) {
       vendas_periodo: totalVendas,
       qtd_vendas_periodo: somar('qtd_vendas_periodo'),
       contas_receber_abertas: somar('contas_receber_abertas'),
-      contas_pagar_abertas: somar('contas_pagar_abertas')
+      contas_pagar_abertas: somar('contas_pagar_abertas'),
+      despesas_periodo: somar('despesas_periodo'),
+      resultado_periodo: somar('resultado_periodo'),
+      posicao_aberta: somar('posicao_aberta'),
+      valor_marca: somar('valor_marca'),
+      empresas_superavit: resumos.filter(e => e.saude === 'superavit').length,
+      empresas_atencao: resumos.filter(e => e.saude === 'atencao').length,
+      empresas_deficit: resumos.filter(e => e.saude === 'deficit').length,
+      empresas_sem_dados: resumos.filter(e => e.saude === 'sem_dados').length
+    },
+    // Status online do grupo no escopo de quem pede: diretoria online
+    // (toda ela, como no meeting) + empresas do escopo com gente
+    // operando agora. Regional não vê empresa de outra região aqui.
+    online_grupo: {
+      diretoria: diretoriaOnline,
+      diretoria_online: diretoriaOnline.length,
+      empresas_operando: resumos.filter(e => e.online_agora > 0).length,
+      funcionarios_online: somar('online_agora'),
+      pessoas_online: diretoriaOnline.length + somar('online_agora')
     },
     empresas: resumos,
     comparativo: resumos.slice().sort((a, b) => b.vendas_periodo - a.vendas_periodo),

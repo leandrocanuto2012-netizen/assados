@@ -5854,7 +5854,48 @@ async function renderGrupoDiretoria(c, periodo){
         <div style="height:6px;background:#e5e7eb;border-radius:99px;margin-top:5px;min-width:90px"><div style="height:6px;border-radius:99px;background:var(--accent);width:${Math.max(0,Math.min(100,Number(e.participacao_vendas_pct||0)))}%"></div></div></td>
       <td>${fmt(e.contas_receber_abertas||0)}</td><td>${fmt(e.contas_pagar_abertas||0)}</td>
     </tr>`).join('');
-  const linhasRegioes = (r.por_regiao || []).map(x => `<tr><td>${escaparHtmlIntegracao(x.regiao)}</td><td>${x.empresas}</td><td>${fmt(x.vendas_periodo)}</td><td>${fmt(x.contas_receber_abertas)}</td><td>${fmt(x.contas_pagar_abertas)}</td></tr>`).join('');
+  const linhasRegioes = (r.por_regiao || []).map(x => `<tr><td>${escaparHtmlIntegracao(x.regiao)}</td><td>${x.empresas}</td><td>${fmt(x.vendas_periodo)}</td><td>${fmt(x.contas_receber_abertas)}</td><td>${fmt(x.contas_pagar_abertas)}</td><td>${fmt(x.valor_marca||0)}</td></tr>`).join('');
+  /* Foto de cada empresa: cartão com status, online agora, saúde
+     financeira (semáforo) e valor da marca estimado dos dados reais.
+     Critério e fórmula vêm do servidor (valor_marca_detalhe). */
+  const seloSaude = (e) => {
+    const mapa = { superavit:['ok','🟢 Superávit'], atencao:['warn','🟡 Atenção'], deficit:['danger','🔴 Déficit'], sem_dados:['info','⚪ Sem dados'] };
+    const s = mapa[e.saude] || mapa.sem_dados;
+    return `<span class="badge ${s[0]}">${s[1]}</span>`;
+  };
+  const corSaude = (e) => ({ superavit:'#15803d', atencao:'#d97706', deficit:'#b91c1c', sem_dados:'#9ca3af' }[e.saude] || '#9ca3af');
+  const fotoEmpresa = (e) => {
+    const d = e.valor_marca_detalhe || {};
+    const trial = e.dias_restantes_trial !== null && e.dias_restantes_trial !== undefined
+      ? (e.dias_restantes_trial >= 0 ? 'trial: ' + e.dias_restantes_trial + ' dia(s) restantes' : 'trial vencido há ' + Math.abs(e.dias_restantes_trial) + ' dia(s)') : '';
+    return `<div class="card" style="margin:0;border-top:4px solid ${corSaude(e)}">
+      <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap">
+        <div><b style="font-size:16px">${escaparHtmlIntegracao(e.nome||'')}</b><br>
+        <small style="color:var(--muted)">${escaparHtmlIntegracao(e.regiao||'Sem região')} · ${escaparHtmlIntegracao(e.plano||'')} · ${escaparHtmlIntegracao(e.status||'')}${trial ? ' · ' + trial : ''}</small></div>
+        ${seloSaude(e)}
+      </div>
+      <p style="margin:10px 0 0;font-size:13px">${e.online_agora > 0
+        ? '<span style="color:#15803d;font-weight:700">● online agora</span> · ' + e.online_agora + ' pessoa(s) operando'
+        : '<span style="color:var(--muted)">○ ninguém online agora</span>'}
+        · ${e.unidades||0} unidade(s) · ${e.funcionarios||0} funcionário(s)</p>
+      <div class="kpi-grid" style="margin:12px 0 0">
+        <div class="kpi-card"><div><div class="kpi-label">Valor da marca (estimativa)</div><div class="kpi-value">${fmt(e.valor_marca||0)}</div><div class="kpi-sub">${Number(e.participacao_vendas_pct||0).toLocaleString('pt-BR')}% das vendas do escopo</div></div></div>
+        <div class="kpi-card"><div><div class="kpi-label">Resultado no período</div><div class="kpi-value" style="color:${(e.resultado_periodo||0) < 0 ? '#b91c1c' : '#15803d'}">${fmt(e.resultado_periodo||0)}</div><div class="kpi-sub">vendas ${fmt(e.vendas_periodo||0)} − despesas pagas ${fmt(e.despesas_periodo||0)}${e.margem_pct !== null && e.margem_pct !== undefined ? ' · margem ' + Number(e.margem_pct).toLocaleString('pt-BR') + '%' : ''}</div></div></div>
+      </div>
+      <p style="font-size:13px;margin:10px 0 0">A receber <b>${fmt(e.contas_receber_abertas||0)}</b> · A pagar <b>${fmt(e.contas_pagar_abertas||0)}</b>${e.contas_pagar_vencidas > 0 ? ' · <span style="color:#b91c1c;font-weight:700">vencidas ' + fmt(e.contas_pagar_vencidas) + '</span>' : ''} · Posição aberta <b>${fmt(e.posicao_aberta||0)}</b></p>
+      <details style="margin-top:10px"><summary style="cursor:pointer;font-size:13px;color:var(--muted)">Como o valor da marca foi estimado</summary>
+        <p style="font-size:12px;color:var(--muted);margin:8px 0 0">${escaparHtmlIntegracao(d.base||'')}<br>
+        Faturamento anualizado ${fmt(d.faturamento_anualizado||0)} · resultado anualizado ${fmt(d.resultado_anualizado||0)} · crescimento ${d.crescimento_pct === null || d.crescimento_pct === undefined ? 'sem base anterior' : Number(d.crescimento_pct).toLocaleString('pt-BR') + '%'} · fator de saúde ${d.fator_saude ?? '—'} · fator de crescimento ${d.fator_crescimento ?? '—'}<br>
+        Estimativa interna de referência, calculada dos lançamentos do ERP — não é avaliação formal da empresa.</p></details>
+    </div>`;
+  };
+  const fotosEmpresas = (r.comparativo || []).map(fotoEmpresa).join('');
+  const og = r.online_grupo || {};
+  const faixaOnline = `<div style="border:1px solid var(--border);border-radius:12px;padding:12px 16px;margin:12px 0;background:var(--surface,#fff)">
+      <b>${og.pessoas_online > 0 ? '<span style="color:#15803d">●</span>' : '<span style="color:var(--muted)">○</span>'} Grupo online agora:</b>
+      ${og.pessoas_online||0} pessoa(s) · ${og.empresas_operando||0} empresa(s) operando · ${og.funcionarios_online||0} funcionário(s) · ${og.diretoria_online||0} da diretoria
+      ${(og.diretoria||[]).length ? '<br><small style="color:var(--muted)">Diretoria online: ' + og.diretoria.map(x => escaparHtmlIntegracao(x.nome) + ' (' + escaparHtmlIntegracao(x.papel_rotulo||x.papel||'') + ')').join(' · ') + '</small>' : ''}
+    </div>`;
   const opcoesPapel = (atual) => PAPEIS_DIRETORIA_FRONT.map(p => `<option value="${p[0]}" ${p[0]===atual?'selected':''}>${p[1]}</option>`).join('');
   const linhasDiretores = (r.diretores || []).map(d => `<tr>
       <td><b>${escaparHtmlIntegracao(d.nome||'')}</b><br><small style="color:var(--muted)">${escaparHtmlIntegracao(d.matricula||'')}${d.deve_trocar_senha ? ' · troca de senha pendente' : ''}</small></td>
@@ -5873,21 +5914,27 @@ async function renderGrupoDiretoria(c, periodo){
       <div class="form-group"><label>até</label><input id="grpPeriodoFim" type="date" value="${escaparHtmlIntegracao(r.periodo?.fim||fim)}"></div>
       <button class="btn btn-secondary" onclick="recarregarConsolidadoGrupo()"><i data-lucide="refresh-cw"></i> Atualizar período</button>
     </div>
+    ${faixaOnline}
     <div class="kpi-grid">
       ${kpi('Empresas', t.empresas||0, (t.unidades||0) + ' unidade(s) · ' + (t.funcionarios||0) + ' funcionário(s)')}
+      ${kpi('Valor das marcas do grupo', fmt(t.valor_marca||0), 'estimativa interna · 🟢 ' + (t.empresas_superavit||0) + ' · 🟡 ' + (t.empresas_atencao||0) + ' · 🔴 ' + (t.empresas_deficit||0) + (t.empresas_sem_dados ? ' · ⚪ ' + t.empresas_sem_dados : ''))}
       ${kpi('Vendas no período', fmt(t.vendas_periodo||0), (t.qtd_vendas_periodo||0) + ' venda(s)')}
+      ${kpi('Resultado no período', fmt(t.resultado_periodo||0), 'despesas pagas ' + fmt(t.despesas_periodo||0))}
       ${kpi('A receber em aberto', fmt(t.contas_receber_abertas||0), '')}
-      ${kpi('A pagar em aberto', fmt(t.contas_pagar_abertas||0), '')}
+      ${kpi('A pagar em aberto', fmt(t.contas_pagar_abertas||0), 'posição aberta ' + fmt(t.posicao_aberta||0))}
       ${kpi('Produtos / clientes', (t.produtos||0) + ' / ' + (t.clientes||0), 'catálogo e base somados')}
     </div>
-    <div class="card-title" style="font-size:15px;margin-top:8px"><i data-lucide="bar-chart-3"></i> Comparativo entre empresas</div>
+    <div class="card-title" style="font-size:15px;margin-top:8px"><i data-lucide="camera"></i> Foto das empresas</div>
+    <p class="card-sub" style="margin:6px 0 10px">Como cada empresa está agora: online, saúde financeira e valor da marca estimado dos lançamentos reais. Semáforo: 🔴 déficit (resultado negativo ou a pagar aberto maior que a receber + vendas) · 🟡 atenção (posição aberta negativa, conta vencida ou margem abaixo de 5%) · 🟢 superávit.</p>
+    <div class="grid-2">${fotosEmpresas || '<p class="card-sub">Nenhuma empresa neste escopo. ' + (r.escopo?.tipo === 'regiao' ? 'Confira se as empresas estão com a região definida igual à sua.' : 'Convide empresas pelo código do grupo.') + '</p>'}</div>
+    <div class="card-title" style="font-size:15px;margin-top:18px"><i data-lucide="bar-chart-3"></i> Comparativo entre empresas</div>
     <div class="tablewrap" style="overflow-x:auto;margin-top:10px"><table class="data-table"><thead><tr><th>Empresa</th><th>Região</th><th>Unidades</th><th>Funcionários</th><th>Produtos</th><th>Clientes</th><th>Vendas no período</th><th>A receber</th><th>A pagar</th></tr></thead>
       <tbody>${linhasEmpresas || '<tr><td colspan="9">Nenhuma empresa neste escopo. ' + (r.escopo?.tipo === 'regiao' ? 'Confira se as empresas estão com a região definida igual à sua.' : 'Convide empresas pelo código do grupo.') + '</td></tr>'}</tbody></table></div>
     <div class="grid-2" style="margin-top:16px">
       <div>
         <div class="card-title" style="font-size:15px"><i data-lucide="map"></i> Por região</div>
-        <div class="tablewrap" style="overflow-x:auto;margin-top:10px"><table class="data-table"><thead><tr><th>Região</th><th>Empresas</th><th>Vendas</th><th>A receber</th><th>A pagar</th></tr></thead>
-        <tbody>${linhasRegioes || '<tr><td colspan="5">Sem empresas neste escopo.</td></tr>'}</tbody></table></div>
+        <div class="tablewrap" style="overflow-x:auto;margin-top:10px"><table class="data-table"><thead><tr><th>Região</th><th>Empresas</th><th>Vendas</th><th>A receber</th><th>A pagar</th><th>Valor das marcas</th></tr></thead>
+        <tbody>${linhasRegioes || '<tr><td colspan="6">Sem empresas neste escopo.</td></tr>'}</tbody></table></div>
       </div>
       <div>
         <div class="card-title" style="font-size:15px"><i data-lucide="users"></i> Diretoria</div>
