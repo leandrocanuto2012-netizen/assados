@@ -26,6 +26,7 @@ const { promisify } = require('util');
 const gzipAsync = promisify(zlib.gzip);
 const { createClient } = require('@supabase/supabase-js');
 const atendimento = require('./atendimento');
+const { criarPersistencia } = require('./persistencia');
 //const { createEdrasContabilidadeRouter } = require(`/edras-contabilidade-router`);
 let nodemailer, XLSX, docx;
 try { nodemailer = require('nodemailer'); } catch(e) { console.log('nodemailer não instalado - email desativado'); }
@@ -363,6 +364,60 @@ app.use(permissoes.middlewareApi({
   obterDB: () => DB,
   agora
 }));
+
+// ===== ESCRITA SÓ RESPONDE SUCESSO DEPOIS DE PERSISTIDA (2026-12-12) =====
+// Diagnóstico profundo item 2(a): a rota respondia sucesso e a gravação
+// acontecia depois (ou nunca, se a fila desistisse/restart). Este
+// middleware segura a resposta de sucesso das rotas de escrita até o
+// motor de persistência confirmar no Supabase (ou no arquivo local); se
+// a gravação falhar, responde 503 claro — o dado continua em memória e a
+// fila retenta sozinha, e repetir a criação com a mesma chave de
+// idempotência não duplica. Cobre cadastros, caixa/tesouraria, contas,
+// comandas, configurações e demais escritas /api de uma vez, sem tocar
+// em cada handler. Ficam FORA da espera (assíncrono, como hoje, porque
+// são sessão/analytics/tempo-real e a falha não pode travar o fluxo):
+// login/logout, presença, acesso/evento do site, webhook/chat do bot e
+// criação de backup. A gravação dessas continua na fila com retry.
+const ROTAS_SEM_ESPERA_PERSISTENCIA = [
+  /^\/api\/login$/, /^\/api\/logout$/, /^\/api\/presenca$/,
+  /^\/api\/site\/(acesso|evento)$/,
+  /^\/api\/bot\/(webhook|chat|responder)$/,
+  /^\/api\/backup\/criar$/
+];
+app.use((req, res, next) => {
+  const metodo = String(req.method || '').toUpperCase();
+  if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(metodo)) return next();
+  if (!String(req.path || '').startsWith('/api/')) return next();
+  if (ROTAS_SEM_ESPERA_PERSISTENCIA.some(re => re.test(req.path))) return next();
+  const geracaoInicio = geracaoPersistencia();
+  const jsonOriginal = res.json.bind(res);
+  let respondeu = false;
+  res.json = (corpo) => {
+    if (respondeu) return res;
+    const status = res.statusCode || 200;
+    const ehSucesso = status < 400 && !(corpo && typeof corpo === 'object' && (corpo.sucesso === false || (corpo.erro && corpo.sucesso !== true)));
+    const escreveu = USAR_SUPABASE ? geracaoPersistencia() > geracaoInicio : true;
+    if (!ehSucesso || !escreveu) { respondeu = true; return jsonOriginal(corpo); }
+    aguardarPersistencia(geracaoPersistencia()).then((resultado) => {
+      respondeu = true;
+      if (resultado.ok) return jsonOriginal(corpo);
+      console.error('[persistência] escrita de', metodo, req.path, 'NÃO confirmada no banco:', JSON.stringify(resultado.falhas));
+      res.status(503);
+      return jsonOriginal({
+        sucesso: false,
+        persistencia_pendente: true,
+        erro: 'Não foi possível confirmar a gravação no banco agora. O sistema continua tentando salvar automaticamente; aguarde alguns segundos e confira a lista antes de cadastrar de novo (repetir com a mesma chave de idempotência não duplica).'
+      });
+    }).catch((e) => {
+      respondeu = true;
+      console.error('[persistência] erro aguardando confirmação de', metodo, req.path, ':', e && e.message);
+      res.status(503);
+      return jsonOriginal({ sucesso: false, persistencia_pendente: true, erro: 'Não foi possível confirmar a gravação no banco agora. Confira a lista antes de repetir.' });
+    });
+    return res;
+  };
+  return next();
+});
 
 // ===== STORE - Supabase (se configurado) ou arquivo local =====
 let DB = {};
@@ -850,103 +905,66 @@ async function loadDB() {
   }
 }
 
-let salvando = false;
-// ===== SAVE com fila por tabela =====
-// Antes: se uma gravacao estivesse em andamento, a nova era DESCARTADA (perda de dados).
-// Agora: marca as tabelas sujas e reprocessa; so desiste quando todas falham.
-const tabelasSujas = new Set();
-
-function saveDB() {
-  if (!USAR_SUPABASE) { fs.writeFileSync(DATA_FILE, JSON.stringify(DB, null, 2)); return; }
-  TABELAS.forEach(t => tabelasSujas.add(t));
-  processarFilaSave();
+// ===== PERSISTÊNCIA CONFIRMADA (persistencia.js, 2026-12-12) =====
+// Antes: saveDB marcava TODAS as tabelas e a fila fazia upsert da tabela
+// inteira em segundo plano, desistindo após 3 tentativas — a rota já
+// tinha respondido sucesso, restart nessa janela perdia a escrita e
+// exclusão (só remover do array) ressuscitava após restart.
+// Agora: o motor compara a memória com a foto confirmada no Supabase,
+// sobe só os registros alterados, apaga de verdade os excluídos, retenta
+// com backoff sem desistir em silêncio e permite à rota AGUARDAR a
+// confirmação (middleware de escrita confirmada) — sucesso só depois de persistido.
+// LIMITE: instância única (ver persistencia.js, item e).
+let falhaArquivoLocal = null;
+let timerRetryLocal = null;
+function salvarArquivoLocal() {
+  try {
+    fs.writeFileSync(DATA_FILE, JSON.stringify(DB, null, 2));
+    if (falhaArquivoLocal) console.log('[persistência] arquivo local gravado após falha anterior.');
+    falhaArquivoLocal = null;
+    return true;
+  } catch (e) {
+    falhaArquivoLocal = e.message;
+    console.error('[persistência] FALHA ao gravar o arquivo local:', e.message, '— retentando em segundo plano; nada foi dado como salvo.');
+    if (!timerRetryLocal) {
+      timerRetryLocal = setTimeout(() => { timerRetryLocal = null; salvarArquivoLocal(); }, 5000);
+      if (timerRetryLocal.unref) timerRetryLocal.unref();
+    }
+    return false;
+  }
+}
+function saveDB(tabelas) {
+  if (!USAR_SUPABASE) { salvarArquivoLocal(); return 0; }
+  return persistencia.marcarSujo(tabelas);
+}
+async function aguardarPersistencia(geracaoAlvo) {
+  if (!USAR_SUPABASE) {
+    return falhaArquivoLocal
+      ? { ok: false, falhas: [{ tabela: 'arquivo_local', erro: falhaArquivoLocal }] }
+      : { ok: true, falhas: [] };
+  }
+  return persistencia.aguardarConfirmacao(geracaoAlvo, 10000);
+}
+function geracaoPersistencia() {
+  return USAR_SUPABASE ? persistencia.geracaoAtual() : 0;
 }
 
 // Chave de conflito do upsert por tabela: quase todas usam id; as tabelas
 // chave/valor e por matrícula usam a chave COMPOSTA com empresa_id
 // (sql/23-multinegocio-chaves.sql troca a PK simples pela composta).
-// JANELA PRÉ-MIGRAÇÃO: o deploy do código chega antes de o usuário rodar a
-// sql/23 no Supabase. Sem a constraint composta, o upsert composto é
-// recusado pelo Postgres (42P10) — upsertComFallback cai para a chave
-// legada (comportamento de antes, sem quebrar a gravação da empresa 1) e
-// registra o aviso no log. Depois da sql/23, vale a composta.
+// JANELA PRÉ-MIGRAÇÃO: sem a constraint composta, o upsert composto é
+// recusado pelo Postgres (42P10) — o motor cai para a chave legada
+// (comportamento de antes) e registra o aviso no log.
 const CHAVE_CONFLITO = { login_security: 'matricula,empresa_id', usuario_painel_prefs: 'matricula,empresa_id', sessoes: 'token', configuracoes_sistema: 'chave,empresa_id', meeting_presenca: 'matricula,empresa_id' };
 const CHAVE_CONFLITO_LEGADO = { login_security: 'matricula', usuario_painel_prefs: 'matricula', configuracoes_sistema: 'chave', meeting_presenca: 'matricula' };
-function erroSemChaveComposta(error) {
-  const msg = String((error && error.message) || error || '');
-  return (error && error.code === '42P10') || /no unique or exclusion constraint|ON CONFLICT specification/i.test(msg);
-}
-function erroSemColunaEmpresa(error) {
-  const msg = String((error && error.message) || error || '');
-  return /empresa_id/.test(msg) && /(column|schema cache|PGRST204|42703)/i.test(msg);
-}
-// Remove duplicidades da chave de conflito dentro do lote (o Postgres
-// recusa upsert com a mesma chave duas vezes na mesma instrução). Na chave
-// legada (janela pré-sql/23) a linha da empresa 1 tem prioridade, para a
-// gravação da Assados nunca ser derrubada pela linha de outra empresa.
-function dedupePorChave(dados, conflito, preferirEmpresaPadrao) {
-  if (!Array.isArray(dados) || !conflito || conflito === 'id') return dados;
-  const chaves = conflito.split(',').map(s => s.trim()).filter(Boolean);
-  const mapa = new Map();
-  for (const r of dados) {
-    if (!r || typeof r !== 'object') continue;
-    const k = chaves.map(c => String(r[c] ?? '')).join('|');
-    const atual = mapa.get(k);
-    if (!atual) mapa.set(k, r);
-    else if (preferirEmpresaPadrao) {
-      if (Number(atual.empresa_id || EMPRESA_PADRAO) !== EMPRESA_PADRAO && Number(r.empresa_id || EMPRESA_PADRAO) === EMPRESA_PADRAO) mapa.set(k, r);
-    } else mapa.set(k, r);
-  }
-  return [...mapa.values()];
-}
-async function upsertComFallback(tabela, dados, conflito, conflitoLegado) {
-  let payload = dedupePorChave(dados, conflito, false);
-  let { error } = await supabase.from(tabela).upsert(payload, { onConflict: conflito });
-  if (error && conflitoLegado && conflitoLegado !== conflito && erroSemChaveComposta(error)) {
-    console.warn(`[multinegócio] ${tabela}: constraint composta (${conflito}) ainda não existe — rode sql/23-multinegocio-chaves.sql no Supabase. Gravando com a chave legada (${conflitoLegado}) nesta janela.`);
-    payload = dedupePorChave(dados, conflitoLegado, true);
-    ({ error } = await supabase.from(tabela).upsert(payload, { onConflict: conflitoLegado }));
-  }
-  if (error && erroSemColunaEmpresa(error)) {
-    console.warn(`[multinegócio] ${tabela}: coluna empresa_id ausente — rode sql/23-multinegocio-chaves.sql no Supabase. Gravando sem empresa_id nesta janela.`);
-    const lista = Array.isArray(payload) ? payload : [payload];
-    const semEmpresa = lista.map(r => { const c = { ...r }; delete c.empresa_id; return c; });
-    const conf = (conflitoLegado || conflito || 'id').split(',').map(s => s.trim()).filter(c => c && c !== 'empresa_id').join(',') || 'id';
-    const lote = dedupePorChave(semEmpresa, conf, true);
-    ({ error } = await supabase.from(tabela).upsert(Array.isArray(dados) ? lote : lote[0], { onConflict: conf }));
-  }
-  return { error };
-}
-// Gravação direta (aguardada) de uma configuração chave/valor da empresa.
-async function upsertConfigSistema(chave, valor, empresaId) {
-  return upsertComFallback('configuracoes_sistema',
-    { chave, valor, empresa_id: empresaIdDe(empresaId), atualizado_em: agora() },
-    CHAVE_CONFLITO.configuracoes_sistema, CHAVE_CONFLITO_LEGADO.configuracoes_sistema);
-}
-// v14: normaliza funcionarios antes do upsert. O log do Render (2026-12-07)
-// mostrou "null value in column deve_trocar_senha violates not-null constraint":
-// algum registro em memória chegava com deve_trocar_senha null e, como o upsert
-// manda a tabela inteira, 1 nulo derrubava a gravação de todos. O default só
-// vale quando a coluna é omitida; null explícito é rejeitado.
-// v15 (2026-12-07 23:30): o mesmo erro voltou com "dependentes" (12x no log,
-// 23:11-23:13). A lista completa de colunas NOT NULL de public.funcionarios,
-// conferida no information_schema, tem só 6 colunas e TODAS têm default:
-// id (sequence), deve_trocar_senha (false), dependentes (0), plano_saude (0),
-// vale_transporte (0), salario (0). Por isso o conserto aqui é completo: todo
-// null nessas colunas é omitido (o default aplica no insert; no update o valor
-// antigo é mantido) e deve_trocar_senha vira booleano. Não há outra coluna
-// NOT NULL para aparecer depois — acabou o "caça uma por uma".
+
+// v14/v15: normaliza funcionarios antes do upsert (colunas NOT NULL com
+// default: null explícito viola a constraint e derruba o lote inteiro).
 function normalizarFuncionariosParaUpsert(linhas) {
   return linhas.map(r => {
     if (!r || typeof r !== 'object') return r;
     const c = { ...r };
     c.deve_trocar_senha = !!c.deve_trocar_senha;
-    // No upsert em lote do PostgREST, a união das chaves vale para todas
-    // as linhas: chave ausente/null numa linha nova (ex.: ADM criado no
-    // cadastro público) vira NULL explícito e viola o NOT NULL, derrubando
-    // a gravação de TODOS os funcionários. Preenche o default da coluna.
-    // Linhas vindas do banco sempre trazem esses campos, então nada real
-    // é sobrescrito.
     if (c.salario == null) c.salario = 0;
     if (c.dependentes == null) c.dependentes = 0;
     if (c.plano_saude == null) c.plano_saude = 0;
@@ -954,59 +972,78 @@ function normalizarFuncionariosParaUpsert(linhas) {
     return c;
   });
 }
+// Normalizações por tabela aplicadas ao payload (1:1 com a memória).
+function prepararLinhasPersistencia(tabela, linhas) {
+  let dados = linhas;
+  if (tabela === 'funcionarios') dados = normalizarFuncionariosParaUpsert(dados);
+  // Janela pré-sql/25: sem as colunas de grupo, o upsert de empresas com
+  // grupo_id/regiao derrubaria a gravação de TODAS as empresas.
+  if (tabela === 'empresas' && !GRUPOS_MIGRACAO_OK) dados = dados.map(r => { const c = { ...r }; delete c.grupo_id; delete c.regiao; delete c.grupo_entrou_em; delete c.grupo_entrou_por; return c; });
+  if (tabela === 'sessoes' && !SESSOES_GRUPO_OK) dados = dados.map(r => { const c = { ...r }; delete c.tipo_sessao; delete c.grupo_id; delete c.diretor_id; delete c.papel_grupo; delete c.regiao_grupo; return c; });
+  // meeting_posicao é NOT NULL no banco vivo: null derruba o upsert.
+  if (tabela === 'usuario_painel_prefs') dados = dados.map(r => (r && r.meeting_posicao == null) ? { ...r, meeting_posicao: {} } : r);
+  // Ponto do PDV: funcionario_matricula/funcionario_nome só existem na
+  // tabela depois de sql/21; em memória continuam (o front usa).
+  if (tabela === 'ponto') dados = dados.map(r => { const c = { ...r }; delete c.funcionario_matricula; delete c.funcionario_nome; return c; });
+  return dados;
+}
+const persistencia = USAR_SUPABASE ? criarPersistencia({
+  supabase,
+  tabelas: [...TABELAS, 'controle_sistema'],
+  chaveConflito: CHAVE_CONFLITO,
+  chaveLegado: CHAVE_CONFLITO_LEGADO,
+  obterLinhas: (tabela) => tabela === 'controle_sistema' ? normalizarControleSistema() : (DB[tabela] || []),
+  prepararLinhas: prepararLinhasPersistencia,
+  tabelasBloqueadas: () => new Set(STATUS_BANCO.tabelas_com_erro || []),
+  permitirExclusaoEmMassa: process.env.PERSISTENCIA_PERMITIR_EXCLUSAO_EM_MASSA === '1',
+  empresaPadrao: EMPRESA_PADRAO
+}) : null;
+function upsertComFallback(tabela, dados, conflito, conflitoLegado) {
+  return persistencia.upsertComFallback(tabela, dados, conflito, conflitoLegado);
+}
+// Gravação direta (aguardada) de uma configuração chave/valor da empresa.
+// Sem id_config no payload: a coluna é NOT NULL com default de sequence
+// no banco vivo — omitir deixa o default gerar; mandar null derruba.
+async function upsertConfigSistema(chave, valor, empresaId) {
+  return upsertComFallback('configuracoes_sistema',
+    { chave, valor, empresa_id: empresaIdDe(empresaId), atualizado_em: agora() },
+    CHAVE_CONFLITO.configuracoes_sistema, CHAVE_CONFLITO_LEGADO.configuracoes_sistema);
+}
 
-async function processarFilaSave() {
-  if (salvando) return;
-  salvando = true;
+// ===== INSTÂNCIA ÚNICA (limite restante, item e) =====
+// O estado de trabalho é a memória deste processo: duas instâncias ao
+// mesmo tempo podem sobrescrever dado novo uma da outra nos registros
+// que tocarem. Até o redesenho completo (escrita transacional direto no
+// banco), o Render deve rodar UMA instância. Este heartbeat em
+// configuracoes_sistema (chave instancia_servidor, empresa 1) avisa alto
+// no log se outra instância estiver viva — não bloqueia nada.
+const INSTANCIA_ID = require('crypto').randomUUID();
+let outraInstanciaDetectada = null;
+function iniciarHeartbeatInstancia() {
+  if (!USAR_SUPABASE) return;
   try {
-    // v14: limite de tentativas. Antes, se 1 tabela falhasse sempre, a fila
-    // entrava em loop infinito (o break só acontecia se TODAS as tabelas do
-    // lote falhassem, e o lote inclui tabelas vazias que nunca falham): o erro
-    // se repetia sem parar e salvando ficava true, descartando os saves
-    // seguintes. Agora desiste após 3 tentativas; o próximo saveDB() marca
-    // tudo sujo de novo e tenta outra vez.
-    let tentativas = 0;
-    while (tabelasSujas.size > 0 && tentativas < 3) {
-      tentativas++;
-      const lote = [...tabelasSujas];
-      tabelasSujas.clear();
-      const falhas = [];
-      for (const tabela of lote) {
-        let dados = DB[tabela] || [];
-        if (!dados.length) continue;
-        if (tabela === 'funcionarios') dados = normalizarFuncionariosParaUpsert(dados);
-        // Janela pré-sql/25: sem as colunas de grupo, o upsert de empresas
-        // com grupo_id/regiao derrubaria a gravação de TODAS as empresas.
-        // Remove só os campos novos; o resto grava como hoje.
-        if (tabela === 'empresas' && !GRUPOS_MIGRACAO_OK) dados = dados.map(r => { const c = { ...r }; delete c.grupo_id; delete c.regiao; delete c.grupo_entrou_em; delete c.grupo_entrou_por; return c; });
-        if (tabela === 'sessoes' && !SESSOES_GRUPO_OK) dados = dados.map(r => { const c = { ...r }; delete c.tipo_sessao; delete c.grupo_id; delete c.diretor_id; delete c.papel_grupo; delete c.regiao_grupo; return c; });
-        // meeting_posicao é NOT NULL no banco vivo: null derruba o upsert
-        // da tabela inteira (log Render 11/12/2026). Normaliza para {}.
-        if (tabela === 'usuario_painel_prefs') dados = dados.map(r => (r && r.meeting_posicao == null) ? { ...r, meeting_posicao: {} } : r);
-        // Ponto do PDV: funcionario_matricula/funcionario_nome só existem
-        // na tabela depois de rodar sql/21-meeting-ponto.sql. Até lá, o
-        // upsert com essas colunas falharia e NENHUM ponto persistiria.
-        // Em memória elas continuam (o front usa a matrícula); no
-        // Supabase grava só as colunas que já existem — funcionario_id
-        // é a chave que o RH e o GET do PDV usam para casar o registro.
-        if (tabela === 'ponto') dados = dados.map(r => { const c = { ...r }; delete c.funcionario_matricula; delete c.funcionario_nome; return c; });
-        const { error } = await upsertComFallback(tabela, dados, CHAVE_CONFLITO[tabela] || 'id', CHAVE_CONFLITO_LEGADO[tabela]);
-        if (error) { console.error(`Erro ao salvar ${tabela}:`, error.message); falhas.push(tabela); }
-      }
-      if (DB.controle_sistema) {
-        const { error } = await upsertComFallback('controle_sistema', normalizarControleSistema(), 'id', null);
-        if (error) console.error('Erro ao salvar controle_sistema:', error.message);
-      }
-      if (!falhas.length) break;
-      if (tentativas >= 3) {
-        console.error('Desistindo de salvar após 3 tentativas; tabelas travadas (tentadas de novo no próximo save):', falhas.join(', '));
-        break;
-      }
-      falhas.forEach(t => tabelasSujas.add(t));
+    const anterior = JSON.parse(configSistema('instancia_servidor', EMPRESA_PADRAO) || 'null');
+    if (anterior && anterior.id && anterior.id !== INSTANCIA_ID
+        && Date.now() - Date.parse(anterior.em || 0) < 90000) {
+      outraInstanciaDetectada = anterior.id;
+      console.error('[persistência] ATENÇÃO: outra instância do servidor parece viva (heartbeat de ' + anterior.em + '). O LcA-ERP deve rodar em INSTÂNCIA ÚNICA — duas instâncias podem sobrescrever dados uma da outra. Verifique o Render (réplicas/deploy sobreposto).');
     }
-  } finally {
-    salvando = false;
-  }
+  } catch (e) { /* heartbeat ilegível não trava o boot */ }
+  const bater = () => {
+    try {
+      const atual = JSON.parse(configSistema('instancia_servidor', EMPRESA_PADRAO) || 'null');
+      if (atual && atual.id && atual.id !== INSTANCIA_ID && Date.now() - Date.parse(atual.em || 0) < 90000
+          && outraInstanciaDetectada !== atual.id) {
+        outraInstanciaDetectada = atual.id;
+        console.error('[persistência] ATENÇÃO: outra instância do servidor detectada pelo heartbeat. Instância única é obrigatória até o redesenho da persistência.');
+      }
+    } catch (e) { /* idem */ }
+    salvarConfigSistema('instancia_servidor', JSON.stringify({ id: INSTANCIA_ID, em: new Date().toISOString() }), EMPRESA_PADRAO);
+    saveDB(['configuracoes_sistema']);
+  };
+  bater();
+  const timer = setInterval(bater, 60000);
+  if (timer.unref) timer.unref();
 }
 
 // ===== ATENDIMENTO WHATSAPP -> ERP (somente registro; nenhum envio) =====
@@ -1435,7 +1472,7 @@ app.get('/api/auditoria/exclusoes', (req, res) => {
 });
 
 app.get('/api/status', (req, res) => {
-  res.json({ ok:true, banco: STATUS_BANCO, total_funcionarios: daEmpresa(req, DB.funcionarios || []).length, usando_supabase: USAR_SUPABASE, hora: new Date().toISOString() });
+  res.json({ ok:true, banco: STATUS_BANCO, persistencia: persistencia ? persistencia.estado() : { tipo: 'arquivo_local', falha: falhaArquivoLocal }, total_funcionarios: daEmpresa(req, DB.funcionarios || []).length, usando_supabase: USAR_SUPABASE, hora: new Date().toISOString() });
 });
 
 app.post('/api/login', (req, res) => {
@@ -9495,6 +9532,10 @@ app.get('/api/pdv/usuario/consultas', (req, res) => {
 // ===== STARTUP (carrega Supabase antes de subir) =====
 (async () => {
   await loadDB();
+  // Foto do que o Supabase confirmou: base do diff por registro e da
+  // detecção de exclusões (persistencia.js).
+  if (persistencia) persistencia.registrarFotoInicial();
+  iniciarHeartbeatInstancia();
   // Sessões persistidas (F5): depois de um restart do Render, as
   // sessões ainda válidas voltam do Supabase para a memória — o F5
   // não desloga enquanto a sessão for válida (8h padrão).

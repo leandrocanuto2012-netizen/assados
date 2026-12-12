@@ -148,6 +148,16 @@ As migrações ficam na pasta `sql/`, numeradas. Aplique-as no SQL Editor do pro
 19. [sql/23-multinegocio-chaves.sql](sql/23-multinegocio-chaves.sql) — chaves compostas por empresa.
 20. [sql/25-grupos.sql](sql/25-grupos.sql) — grupos de empresas, regiões e diretoria.
 21. [sql/26-vice-presidente.sql](sql/26-vice-presidente.sql) — papel de vice-presidente na diretoria.
+22. [sql/27-suporte-empresa.sql](sql/27-suporte-empresa.sql) — suporte e descontos de parceiros por empresa.
+23. [sql/28-valor-marca-historico.sql](sql/28-valor-marca-historico.sql) — histórico do valor da marca e prestação de contas do grupo.
+24. [sql/29-sku-unico-empresa.sql](sql/29-sku-unico-empresa.sql) — SKU único por empresa.
+25. [sql/30-configuracoes-id-config.sql](sql/30-configuracoes-id-config.sql) — sequence/default do `id_config` de `configuracoes_sistema` (o código já funciona antes dela).
+
+### Persistência confirmada e instância única
+
+Desde 2026-12-12 a escrita só responde sucesso depois de confirmada no Supabase (ou erro 503 claro, com retry seguro pela chave de idempotência): o motor em `persistencia.js` grava só os registros alterados, apaga de verdade os excluídos e retenta com backoff sem desistir em silêncio. Ficam assíncronos, com a mesma fila de retry: login/logout, presença, acesso/evento do site, webhook/chat do bot e criação de backup.
+
+**Limite restante: rode UMA instância do servidor.** O estado de trabalho continua sendo a memória de um processo; duas instâncias ao mesmo tempo podem sobrescrever dado novo uma da outra nos registros que tocarem, até o redesenho completo (escrita transacional direto no banco). O servidor registra heartbeat em `configuracoes_sistema` e avisa no log se detectar outra instância viva. O estado da fila aparece em `GET /api/status` (campo `persistencia`).
 
 Depois de aplicar a `sql/25-grupos.sql` em um serviço que já estava rodando, reinicie o serviço para o servidor reconhecer as tabelas de grupo. Valide migrações primeiro em ambiente de teste e confirme que está no projeto Supabase correto antes de executar qualquer arquivo.
 
