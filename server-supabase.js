@@ -27,7 +27,6 @@ const gzipAsync = promisify(zlib.gzip);
 const { createClient } = require('@supabase/supabase-js');
 const atendimento = require('./atendimento');
 const { criarPersistencia } = require('./persistencia');
-//const { createEdrasContabilidadeRouter } = require(`/edras-contabilidade-router`);
 let nodemailer, XLSX, docx;
 try { nodemailer = require('nodemailer'); } catch(e) { console.log('nodemailer não instalado - email desativado'); }
 try { XLSX = require('xlsx'); } catch(e) { console.log('xlsx não instalado - Excel desativado'); }
@@ -349,7 +348,6 @@ app.get(['/loja/:loja', '/site/:loja'], (req, res) => {
   return servirLoja(req, res, empresaId);
 });
 app.get('/erp', (req, res) => res.redirect('/erp.html'));
-//app.use('/api/gestao/edras-contabilidade', createEdrasContabilidadeRouter({supabase, authenticate, authorize}));
 
 // ===== AUTENTICAÇÃO DAS APIs =====
 // Toda rota /api exige sessão válida, exceto a lista pública de permissoes.js

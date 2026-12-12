@@ -1,15 +1,8 @@
-
-/*
- * ASSADOS NOBRE ERP
- * Compatibilidade do antigo servidor de login.
- *
- * O servidor oficial e a autenticação estão em
- * server-supabase.js.
- *
- * Este arquivo não cria servidor independente,
- * não mantém senha fixa e não duplica rotas.
- */
-
-module.exports = function loginLegacyDisabled() {
-  return null;
-};
+'use strict';
+/* CÓDIGO MORTO NEUTRALIZADO (limpeza 2026-12-12).
+   Este arquivo nunca foi montado/importado pelo servidor
+   (server-supabase.js não o referencia; busca em todo o repo: zero uso).
+   O conteúdo antigo foi removido para não confundir manutenção nem
+   sugerir rota ativa. Exclusão definitiva do arquivo: manual, no GitHub
+   (o snapshot-push não exclui arquivos). Histórico no Git. */
+module.exports = {};
