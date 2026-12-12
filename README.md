@@ -175,7 +175,7 @@ As migrações ficam na pasta `sql/`, numeradas. Aplique-as no SQL Editor do pro
 
 Desde 2026-12-12 a escrita só responde sucesso depois de confirmada no Supabase (ou erro 503 claro, com retry seguro pela chave de idempotência): o motor em `persistencia.js` grava só os registros alterados, apaga de verdade os excluídos e retenta com backoff sem desistir em silêncio. Ficam assíncronos, com a mesma fila de retry: login/logout, presença, acesso/evento do site, webhook/chat do bot e criação de backup.
 
-**Limite restante: rode UMA instância do servidor.** O estado de trabalho continua sendo a memória de um processo; duas instâncias ao mesmo tempo podem sobrescrever dado novo uma da outra nos registros que tocarem, até o redesenho completo (escrita transacional direto no banco). O servidor registra heartbeat em `configuracoes_sistema` e avisa no log se detectar outra instância viva. O estado da fila aparece em `GET /api/status` (campo `persistencia`).
+**Limite restante: rode UMA instância do servidor.** O estado de trabalho continua sendo a memória de um processo até o redesenho transacional completo. Desde 2026-12-12 as tabelas críticas (caixa, tesouraria, contas, estoque, vendas, comandas, empresas, unidades, produtos, clientes, fornecedores, funcionários e configurações — incluindo grade/lotes, configurações por empresa e camadas do grupo) têm trava contra foto velha: antes de gravar, a fila relê o registro no banco e faz merge em 3 vias; campo alterado pelos dois lados não é sobrescrito — a escrita responde 503 claro e a tela adota a versão atual. Edição simultânea na API responde 409 por `versao_registro` (cadastros, caixa, tesouraria, conta, estoque, configurações) e diretor/prestação do grupo usam CAS por `atualizado_em`. O heartbeat relê o banco a cada 60s: deploy sobreposto só avisa no log; segunda instância por 3+ minutos é confirmada em `GET /api/status` (campos `instancia` e `persistencia.conflitos_foto_velha`) e, com `INSTANCIA_UNICA_ESTRITA=1`, recusa escritas com 503. Detalhes, limites e o desenho/esforço do redesenho completo: [docs/INSTANCIA_UNICA_E_CONFLITOS.md](docs/INSTANCIA_UNICA_E_CONFLITOS.md).
 
 Depois de aplicar a `sql/25-grupos.sql` em um serviço que já estava rodando, reinicie o serviço para o servidor reconhecer as tabelas de grupo. Valide migrações primeiro em ambiente de teste e confirme que está no projeto Supabase correto antes de executar qualquer arquivo.
 
@@ -230,7 +230,7 @@ O cadastro público concede **trial de 30 dias**. A cobrança recorrente está d
 
 ## Limites conhecidos
 
-- **Instância única:** rode um único processo do servidor (ver “Persistência confirmada e instância única”). Duas instâncias ao mesmo tempo podem sobrescrever dado novo uma da outra até o redesenho transacional completo.
+- **Instância única:** rode um único processo do servidor (ver “Persistência confirmada e instância única” e [docs/INSTANCIA_UNICA_E_CONFLITOS.md](docs/INSTANCIA_UNICA_E_CONFLITOS.md)). A trava contra foto velha impede a perda silenciosa nos registros críticos, mas multi-instância de verdade exige o redesenho transacional (leitura por demanda + transações no banco).
 - **WhatsApp em instância única:** o atendimento/bot de WhatsApp atende hoje a empresa 1; WhatsApp próprio por empresa é passo futuro.
 - Catálogo de aplicação veicular de autopeças é manual (sem importação de catálogo de montadoras); a garantia da peça é registrada após a venda, não automaticamente no PDV.
 
