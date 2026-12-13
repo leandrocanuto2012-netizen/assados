@@ -309,6 +309,7 @@ assados/ (LcA-ERP)
 ├── server-login.js           # entrada do servidor de login
 ├── site.html                 # loja online (vitrine por empresa)
 ├── visitas.js                # contador privado de visitas às páginas públicas (sem IP/cookie)
+├── admin-geral.js            # Administrador Geral da plataforma: metadados das empresas + saúde (sem dado interno)
 ├── testes-basicos.js         # checagens básicas rápidas
 ├── package.json              # dependências e scripts Node
 ├── README.md                 # este documento

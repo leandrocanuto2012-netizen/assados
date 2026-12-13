@@ -37,6 +37,7 @@ const conectorIa = require('./conector-ia');
 const doisFatores = require('./dois-fatores');
 const pwaIcones = require('./pwa-icons');
 const visitas = require('./visitas');
+const adminGeral = require('./admin-geral');
 let nodemailer, XLSX, docx;
 try { nodemailer = require('nodemailer'); } catch(e) { console.log('nodemailer não instalado - email desativado'); }
 try { XLSX = require('xlsx'); } catch(e) { console.log('xlsx não instalado - Excel desativado'); }
@@ -278,7 +279,7 @@ app.use((req, res, next) => {
 // ===== ARQUIVOS PÚBLICOS (lista fechada) =====
 // Nada da raiz do projeto é servido como estático: data.json, server-supabase.js,
 // package.json, .git, *.sql e afins ficam inacessíveis por HTTP.
-const ARQUIVO_SENSIVEL = /^\/(?:data\.json|server-supabase\.js|server_antes_seguranca\.js|gestao-router(?:\.original)?\.js|atendimento\.js|permissoes\.js|assinatura\.js|persistencia\.js|dois-fatores\.js|conector-ia\.js|notificacoes\.js|recrutamento\.js|avaliacao-pessoas\.js|avaliacao-lideranca\.js|ponte-edras\.js|visitas\.js|package(?:-lock)?\.json|node_modules(?:\/|$)|backups?(?:\/|$)|\.git(?:\/|$)|\.env[^/]*|\.gitignore|[^/]*\.sql|[^/]*\.log|[^/]*\.md|testes?(?:\/|$)|[^/]*\.test\.js)$/i;
+const ARQUIVO_SENSIVEL = /^\/(?:data\.json|server-supabase\.js|server_antes_seguranca\.js|gestao-router(?:\.original)?\.js|atendimento\.js|permissoes\.js|assinatura\.js|persistencia\.js|dois-fatores\.js|conector-ia\.js|notificacoes\.js|recrutamento\.js|avaliacao-pessoas\.js|avaliacao-lideranca\.js|ponte-edras\.js|visitas\.js|admin-geral\.js|package(?:-lock)?\.json|node_modules(?:\/|$)|backups?(?:\/|$)|\.git(?:\/|$)|\.env[^/]*|\.gitignore|[^/]*\.sql|[^/]*\.log|[^/]*\.md|testes?(?:\/|$)|[^/]*\.test\.js)$/i;
 app.use((req, res, next) => {
   if (ARQUIVO_SENSIVEL.test(req.path)) return res.status(404).type('text/plain').send('Não encontrado.');
   return next();
@@ -2254,10 +2255,16 @@ app.post('/api/assinatura/pagamento-pix', async (req, res) => {
 // plataforma (allowlist PLATAFORMA_ADMIN_MATRICULAS/ADMIN_EMAIL) ou o
 // ADM total da empresa 1 (dona da plataforma — é quem opera o LcA-ERP).
 // ADM de outra empresa NÃO vê o tráfego das páginas dos outros.
-function podeVerVisitas(usuario) {
+// É o mesmo mecanismo da área Administrador Geral (abaixo): quem opera
+// a plataforma é a allowlist ou o ADM total da empresa 1; diretoria de
+// grupo nunca, ADM de empresa comum nunca.
+function ehAdminGeral(usuario) {
   if (!usuario || usuario.tipo_usuario === 'diretoria' || usuario.tipo_sessao === 'diretoria') return false;
   if (ehPlataformaAdmin(usuario)) return true;
   return ehAdminTotal(usuario) && empresaIdDe(usuario) === EMPRESA_PADRAO;
+}
+function podeVerVisitas(usuario) {
+  return ehAdminGeral(usuario);
 }
 app.get('/api/plataforma/visitas', (req, res) => {
   if (!podeVerVisitas(req.usuario)) {
@@ -2272,6 +2279,91 @@ app.get('/api/plataforma/visitas', (req, res) => {
 app.get('/api/plataforma/visitas/resumo-publico', (req, res) => {
   const resumo = visitas.resumir(lerEstadoVisitas(), new Date());
   return res.json({ sucesso: true, visitas_hoje: resumo.hoje });
+});
+
+// ===== PLATAFORMA — ADMINISTRADOR GERAL =====
+// Área de quem opera a plataforma (allowlist PLATAFORMA_ADMIN_
+// MATRICULAS/ADMIN_EMAIL ou ADM total da empresa 1 — ehAdminGeral, o
+// mesmo mecanismo do card de visitas). Lista TODAS as empresas com
+// SOMENTE metadados de plataforma: nome, código, plano/assinatura,
+// trial/vencimento, contagens de usuários e unidades/filiais, link da
+// loja, última atividade registrada em sessão (sem sessão registrada
+// = null, a tela mostra "sem registro" — nada inventado) e estado da
+// ponte EDRAS (autorizada/revogada/nunca + quem/quando registrados).
+// Junto vão as visitas públicas agregadas (visitas.js) e a saúde do
+// sistema (banco, tabelas, fila de persistência). NÃO sai dado
+// interno de empresa alguma (vendas, clientes, financeiro,
+// funcionários identificados) — só contagens, datas e estados
+// (admin-geral.js). Sem login o middleware responde 401; usuário
+// comum, ADM de empresa comum e diretoria recebem 403 aqui.
+app.get('/api/plataforma/admin-geral', async (req, res) => {
+  if (!ehAdminGeral(req.usuario)) {
+    return res.status(403).json({ sucesso: false, erro: 'Administrador Geral: somente o administrador da plataforma (LcAdvisory) ou o ADM da empresa 1 acessa.' });
+  }
+  await garantirAssinaturaSql33();
+  const lista = [...(DB.empresas || [])];
+  if (!lista.some(e => Number(e.id) === EMPRESA_PADRAO)) lista.unshift(empresaAssinaturaDe(EMPRESA_PADRAO));
+  const empresas = lista
+    .sort((x, y) => Number(x.id) - Number(y.id))
+    .map(empresa => {
+      const resumo = resumoAssinatura(empresa, req.usuario);
+      return {
+        empresa_id: Number(empresa.id),
+        codigo: Number(empresa.id),
+        nome: nomePublicoEmpresa(empresa.id),
+        nome_cadastro: empresa.nome || empresa.razao_social || null,
+        status_empresa: empresa.status || null,
+        criado_em: empresa.criado_em || null,
+        segmento: resumo.uso ? resumo.uso.segmento : null,
+        grupo: resumo.uso ? resumo.uso.grupo : false,
+        assinatura: {
+          situacao: resumo.situacao,
+          situacao_rotulo: resumo.situacao_rotulo,
+          plano: resumo.plano,
+          plano_rotulo: resumo.plano_rotulo,
+          preco_formatado: resumo.preco_formatado,
+          trial_ate: resumo.trial_ate,
+          vencimento: resumo.vencimento,
+          dias_restantes: resumo.dias_restantes,
+          dias_vencida: resumo.dias_vencida,
+          isenta: resumo.isenta,
+          mensagem: resumo.mensagem
+        },
+        usuarios: adminGeral.contarUsuarios(DB.funcionarios || [], empresa.id, EMPRESA_PADRAO),
+        unidades: adminGeral.contarUnidades(DB.unidades || [], empresa.id, EMPRESA_PADRAO),
+        loja_url: caminhoLojaEmpresa(empresa.id),
+        ultima_atividade_em: adminGeral.ultimaAtividadeEmpresa(DB.sessoes || [], empresa.id, EMPRESA_PADRAO),
+        ponte_edras: adminGeral.estadoPonteEdras(lerEstadoPonteEdras(empresa.id))
+      };
+    });
+  const totais = {
+    empresas: empresas.length,
+    usuarios_ativos: empresas.reduce((s, e) => s + e.usuarios.ativos, 0),
+    unidades: empresas.reduce((s, e) => s + e.unidades.total, 0),
+    filiais: empresas.reduce((s, e) => s + e.unidades.filiais, 0),
+    ponte_autorizadas: empresas.filter(e => e.ponte_edras.situacao === 'autorizada').length,
+    ponte_revogadas: empresas.filter(e => e.ponte_edras.situacao === 'revogada').length,
+    ponte_nunca: empresas.filter(e => e.ponte_edras.situacao === 'nunca').length
+  };
+  return res.json({
+    sucesso: true,
+    gerado_em: agora(),
+    totais,
+    empresas,
+    visitas: visitas.resumir(lerEstadoVisitas(), new Date()),
+    saude: adminGeral.resumoSaude({
+      banco: STATUS_BANCO,
+      persistenciaEstado: persistencia ? persistencia.estado() : null,
+      usandoSupabase: USAR_SUPABASE,
+      falhaArquivoLocal,
+      instancia: estadoInstancia(),
+      assinaturaModo: ASSINATURA_MODO,
+      sql33Ok: ASSINATURA_SQL33_OK,
+      pixConfigurada: !!ASSINATURA_PIX.chave,
+      ponteConfigurada: !!String(process.env.PONTE_EDRAS_SECRET || '').trim(),
+      agora: agora()
+    })
+  });
 });
 
 // ===== PLATAFORMA — EMPRESAS E ASSINATURAS (só LcAdvisory) =====
@@ -4234,7 +4326,10 @@ function funcionarioDoDesafioDoisFatores(desafio) {
 // Fim do login do funcionário (sessão + resposta), compartilhado entre
 // o login sem 2FA e a conclusão da 2ª etapa.
 async function concluirLoginFuncionario(req, res, f, extraDoisFatores) {
-  const { senha_hash, ...usuario } = f;
+  const { senha_hash, ...usuarioBase } = f;
+  // plataforma_admin/admin_geral dentro do usuário: o menu do painel
+  // decide por eles já no login, sem esperar o F5 (/api/session).
+  const usuario = { ...usuarioBase, plataforma_admin: ehPlataformaAdmin(f), admin_geral: ehAdminGeral(f) };
   // Token aleatório com expiração registrada no servidor (revogável no logout).
   const token = await criarSessao(f, req);
   const seguro = req.secure || String(req.get('x-forwarded-proto') || '').toLowerCase() === 'https';
@@ -4270,6 +4365,7 @@ async function concluirLoginFuncionario(req, res, f, extraDoisFatores) {
     // pagar e o usuário comum recebe 402 nas APIs).
     assinatura: resumoAssinatura(empresaDoFuncionario || empresaAssinaturaDe(empresaIdDe(f)), f),
     plataforma_admin: ehPlataformaAdmin(f),
+    admin_geral: ehAdminGeral(f),
     dois_fatores: { ...statusDoisFatoresDe(f), ...(extraDoisFatores || {}) }
   });
 }
@@ -16586,7 +16682,7 @@ app.get('/api/session', (req, res) => {
     ? null : empresaAssinaturaDe(empresaIdDe(u));
   res.json({
     sucesso: true,
-    usuario: { ...u, filiais_visiveis: unidadesVisiveisDoUsuario(u), plataforma_admin: ehPlataformaAdmin(u) },
+    usuario: { ...u, filiais_visiveis: unidadesVisiveisDoUsuario(u), plataforma_admin: ehPlataformaAdmin(u), admin_geral: ehAdminGeral(u) },
     assinatura: empresaSessao ? resumoAssinatura(empresaSessao, u) : null,
     // Verificação em 2 etapas: o painel usa para conduzir quem está
     // sob exigência vencida à tela de ativação e avisar quem está no prazo.

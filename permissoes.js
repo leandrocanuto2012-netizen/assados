@@ -23,7 +23,7 @@ const MODULOS_COMUNS = ['dashboard', 'agenda', 'post-its', 'calculadora', 'ponto
 // modulosDoUsuario() e espelhado no front (MODULOS_SO_ADM em dashboard.html).
 // 'seguranca' (Segurança/Pânico) fica fora de propósito: a política permite
 // que qualquer funcionário autenticado acione o alerta da filial.
-const MODULOS_SO_ADM = ['gerente', 'controle-matriz', 'matriz', 'gestao-sap', 'gestao-juridico', 'gestao-edras', 'planejamento', 'folha_pagamento', 'bot-config', 'bot-celular', 'ia-vendas', 'meta-ia', 'site-stats', 'site-eventos', 'site-clientes', 'site-pedidos', 'auditoria', 'auditoria-exclusoes', 'suporte_tecnico', 'backup', 'admin', 'descontos-parceiros', 'caixas-adm', 'configuracoes', 'acesso-remoto', 'permissoes', 'assinatura', 'plataforma-empresas', 'conector-ia', 'notificacoes'];
+const MODULOS_SO_ADM = ['gerente', 'controle-matriz', 'matriz', 'gestao-sap', 'gestao-juridico', 'gestao-edras', 'planejamento', 'folha_pagamento', 'bot-config', 'bot-celular', 'ia-vendas', 'meta-ia', 'site-stats', 'site-eventos', 'site-clientes', 'site-pedidos', 'auditoria', 'auditoria-exclusoes', 'suporte_tecnico', 'backup', 'admin', 'descontos-parceiros', 'caixas-adm', 'configuracoes', 'acesso-remoto', 'permissoes', 'assinatura', 'plataforma-empresas', 'admin-geral', 'conector-ia', 'notificacoes'];
 
 // Perfis padrão (mesma matriz usada em public/dashboard.html).
 // Caixa: SOMENTE Ponto e PDV. Atendente: PDV + consultar/cadastrar cliente
@@ -370,7 +370,10 @@ const POLITICA = {
   'presenca': { ler: null, escrever: null },
   // Cobrança (item 6): o handler decide — resumo para qualquer logado,
   // tela Assinatura só do ADM da empresa, plataforma só da allowlist
-  // do ambiente (PLATAFORMA_ADMIN_MATRICULAS/ADMIN_EMAIL).
+  // do ambiente (PLATAFORMA_ADMIN_MATRICULAS/ADMIN_EMAIL) e
+  // Administrador Geral (admin-geral) só da allowlist ou do ADM total
+  // da empresa 1 — o handler de /api/plataforma/admin-geral barra o
+  // resto com 403 (sem login, 401 aqui no middleware).
   'assinatura': { ler: null, escrever: null },
   'plataforma': { ler: null, escrever: null },
   // Ponte EDRAS: o handler decide — autorização só do ADM da empresa

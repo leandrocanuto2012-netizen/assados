@@ -702,6 +702,7 @@
     ['Painel', 'Dashboard', 'Panel'],
     ['Assinatura', 'Subscription', 'Suscripción'],
     ['Empresas e Assinaturas', 'Companies and Subscriptions', 'Empresas y Suscripciones'],
+    ['Administrador Geral', 'General Administrator', 'Administrador General'],
     ['Caixa do dia', 'Cash register of the day', 'Caja del día'],
     ['Caixa fechado. Abra com o fundo de troco para começar a vender.',
      'Register closed. Open it with the change fund to start selling.',

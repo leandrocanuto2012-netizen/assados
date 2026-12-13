@@ -718,6 +718,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
         <div class="menu-item" data-view="termometro-lideranca" onclick="showView('termometro-lideranca')"><i data-lucide="thermometer"></i> Termômetro de Liderança</div>
         <div class="menu-item" data-view="minha-avaliacao" onclick="showView('minha-avaliacao')"><i data-lucide="star"></i> Minha Avaliação</div>
         <div class="menu-item hidden" data-view="plataforma-empresas" data-plataforma="1" onclick="showView('plataforma-empresas')"><i data-lucide="building"></i> Empresas e Assinaturas</div>
+        <div class="menu-item hidden" data-view="admin-geral" data-admin-geral="1" onclick="showView('admin-geral')"><i data-lucide="shield-check"></i> Administrador Geral</div>
         <div class="menu-item" data-view="metas" onclick="showView('metas')"><i data-lucide="target"></i> Metas / Objetivos</div>
         <div class="menu-item" data-view="controle-matriz" onclick="showView('controle-matriz')"><i data-lucide="key-round"></i> Controle Matriz</div>
         <div class="menu-item" data-view="matriz" onclick="showView('matriz')"><i data-lucide="key-round"></i> Controle Matriz — Indicadores (neste aparelho)</div>
@@ -1992,6 +1993,8 @@ function toggleSidebar(forceOpen){
 function showView(view){
   /* Plataforma (Empresas e Assinaturas): só allowlist do servidor. */
   if(view==='plataforma-empresas' && !(currentUser && currentUser.plataforma_admin)){ toast('Área da plataforma: somente o administrador da plataforma acessa.'); view='dashboard'; }
+  /* Administrador Geral: só allowlist da plataforma ou ADM da empresa 1 (servidor decide; aqui só não abre a tela). */
+  if(view==='admin-geral' && !(currentUser && currentUser.admin_geral)){ toast('Administrador Geral: somente o administrador da plataforma ou o ADM da empresa 1 acessa.'); view='dashboard'; }
   /* Verificação em 2 etapas: sob exigência vencida do ADM e sem ativar,
      a sessão fica restrita à tela de ativação (o servidor barra as APIs). */
   if(window._doisFatoresPendente && view!=='dois-fatores') view='dois-fatores';
@@ -2039,7 +2042,7 @@ function showView(view){
     tesouraria: renderTesouraria, 'tesouraria-bancos': renderTesourariaBancos, 'caixas-adm': renderCaixasAdm, 'configuracoes': renderConfiguracoes, 'acesso-remoto': renderAcessoRemoto, 'notas-fiscais': renderNotasFiscais, autorizacoes: renderAutorizacoes,
     ponto: renderPonto, ferias: renderFerias, holerites: renderHolerites, rescisao: renderRescisao,
     'documentos-rh': renderDocumentosRH, logistica: renderLogistica, frota: renderFrotaVeiculos, checklists: renderChecklists, chamados: renderChamados, 'protocolo-entregas': renderProtocoloEntregas,
-    'grupo-empresas': renderGrupoEmpresas, 'assinatura': renderAssinatura, 'notificacoes': renderNotificacoes, 'dois-fatores': renderDoisFatores, 'conector-ia': renderConectorIA, 'recrutamento': renderRecrutamento, 'avaliacao-pessoas': renderAvaliacaoPessoas, 'avaliacao-lideranca': renderAvaliacaoLideranca, 'termometro-lideranca': renderTermometroLideranca, 'minha-avaliacao': renderMinhaAvaliacao, 'plataforma-empresas': renderPlataformaEmpresas,
+    'grupo-empresas': renderGrupoEmpresas, 'assinatura': renderAssinatura, 'notificacoes': renderNotificacoes, 'dois-fatores': renderDoisFatores, 'conector-ia': renderConectorIA, 'recrutamento': renderRecrutamento, 'avaliacao-pessoas': renderAvaliacaoPessoas, 'avaliacao-lideranca': renderAvaliacaoLideranca, 'termometro-lideranca': renderTermometroLideranca, 'minha-avaliacao': renderMinhaAvaliacao, 'plataforma-empresas': renderPlataformaEmpresas, 'admin-geral': renderAdminGeral,
     'bot-config': renderBotConfig, gerente: renderGerente, 'ia-vendas': renderIAVendas,
     crm: renderCRM, boletos: renderBoletos, ifood: renderIfood, integracoes: renderIntegracoes, metas: renderMetas, 'meta-ia': renderMetaIA,'funcionarios_completo': renderFuncionariosCompleto,
   'folha_pagamento': renderFolhaPagamento, 'treinamentos_viagens': renderTreinamentosViagens, 'crm_leads': renderCrmLeads, 'suporte_tecnico': renderSuporteTecnico, 'lgpd_aceite': renderLgpdAceite, seguranca: renderSeguranca, transporte: renderTransporte, 'bot-celular': renderBotCelular, 'site-eventos': renderSiteEventos, 'auditoria-exclusoes': renderAuditoriaExclusoes
@@ -2059,7 +2062,7 @@ function navegar(view){ showView(view); }
 /* v12: espelho de MODULOS_SO_ADM (permissoes.js) — módulos só do ADM.
    Quem não é administrador total nunca os recebe, nem por perfil
    personalizado nem pela matriz do papel/nível. */
-const MODULOS_SO_ADM_FRONT=['gerente','controle-matriz','matriz','gestao-sap','gestao-juridico','gestao-edras','planejamento','folha_pagamento','bot-config','bot-celular','ia-vendas','meta-ia','site-stats','site-eventos','site-clientes','site-pedidos','auditoria','auditoria-exclusoes','suporte_tecnico','backup','admin','descontos-parceiros','caixas-adm','configuracoes','acesso-remoto','permissoes','assinatura','plataforma-empresas','conector-ia','notificacoes','recrutamento','avaliacao-pessoas','avaliacao-lideranca'];
+const MODULOS_SO_ADM_FRONT=['gerente','controle-matriz','matriz','gestao-sap','gestao-juridico','gestao-edras','planejamento','folha_pagamento','bot-config','bot-celular','ia-vendas','meta-ia','site-stats','site-eventos','site-clientes','site-pedidos','auditoria','auditoria-exclusoes','suporte_tecnico','backup','admin','descontos-parceiros','caixas-adm','configuracoes','acesso-remoto','permissoes','assinatura','plataforma-empresas','admin-geral','conector-ia','notificacoes','recrutamento','avaliacao-pessoas','avaliacao-lideranca'];
 function perfilPersonalizadoDoUsuario(){
   if(!currentUser) return null; /* v6: sem sessão (uso local do arquivo) não há restrição — o dono usa tudo */
   const role=String(currentUser?.role||'').trim(),r=role.toLowerCase();
@@ -2113,7 +2116,7 @@ function aplicarMenuPerfil(){
   }
   const r=String(currentUser?.role||'').toLowerCase().trim();
   const isAdmin=['admin','adm','administrador','administrador geral'].includes(r)||(currentUser?.nivel_permissao||0)>=6;
-  if(isAdmin||!currentUser){document.querySelectorAll('.menu-item,.menu-group').forEach(e=>e.classList.remove('hidden'));aplicarFiltroSegmentoMenu();return;} /* v6: sem sessão mostra o menu inteiro */
+  if(isAdmin||!currentUser){document.querySelectorAll('.menu-item,.menu-group').forEach(e=>e.classList.remove('hidden'));aplicarFiltroSegmentoMenu();try{atualizarMenuPlataformaAssinatura();}catch(e){}return;} /* v6: sem sessão mostra o menu inteiro; plataforma/admin-geral seguem só para quem o servidor liberou */
   const perfil=perfilPersonalizadoDoUsuario();
   document.querySelectorAll('.menu-item').forEach(item=>item.classList.toggle('hidden',Boolean(perfil&&!perfil.modulos.includes(item.dataset.view))));
   document.querySelectorAll('.menu-group').forEach(group=>group.classList.toggle('hidden',Boolean(perfil&&!group.querySelector('.menu-item:not(.hidden)'))));
@@ -2125,6 +2128,7 @@ function aplicarMenuPerfil(){
   try{ if(window.__assadosLocal && window.__assadosLocal.aplicarRestricoesVisuais) window.__assadosLocal.aplicarRestricoesVisuais(); }catch(e){}
   try{ verificarAcessoConectorIA(); }catch(e){}
   try{ verificarAcessoRecrutamento(); }catch(e){}
+  try{ atualizarMenuPlataformaAssinatura(); }catch(e){}
 }
 /* v12: painel do usuário comum — só os atalhos das telas permitidas para
    ele (o dashboard do ADM nunca aparece aqui), com atalhos arrastáveis
@@ -5890,6 +5894,11 @@ function atualizarMenuPlataformaAssinatura(){
   document.querySelectorAll('[data-plataforma]').forEach(function(el){
     el.classList.toggle('hidden', !(currentUser && currentUser.plataforma_admin));
   });
+  /* Administrador Geral: allowlist da plataforma ou ADM total da
+     empresa 1 (admin_geral vem do servidor no login/sessão). */
+  document.querySelectorAll('[data-admin-geral]').forEach(function(el){
+    el.classList.toggle('hidden', !(currentUser && currentUser.admin_geral));
+  });
 }
 async function carregarBannerAssinatura(){
   const box = document.getElementById('bannerAssinatura');
@@ -7632,6 +7641,100 @@ async function isencaoPlataforma(empresaId, isenta){
   const r = await apiPOST('/api/plataforma/empresas/' + empresaId + '/isencao', { isenta: isenta, motivo: motivo });
   if(r.sucesso){ toast(r.mensagem || 'Isenção atualizada.'); renderPlataformaEmpresas(); }
   else toast(r.erro || 'Não foi possível atualizar a isenção.', 'error');
+}
+/* ===== ADMINISTRADOR GERAL (plataforma) =====
+   Só metadados de plataforma de todas as empresas + visitas públicas
+   agregadas + saúde do sistema. Quem pode ver é o servidor
+   (allowlist da plataforma ou ADM total da empresa 1); sem liberação
+   o menu nem aparece e a API responde 403. Nenhum dado interno de
+   empresa (vendas, clientes, financeiro) entra nesta tela. */
+function dataHoraBRDash(iso){ return iso ? new Date(iso).toLocaleString('pt-BR') : 'sem registro'; }
+async function renderAdminGeral(){
+  const c = document.getElementById('content');
+  c.innerHTML = '<h1 class="page-title">Administrador Geral</h1><p class="page-sub">Plataforma LcA-ERP: todas as empresas cadastradas (só metadados — plano, usuários, unidades, loja, última atividade e ponte EDRAS), visitas às páginas públicas e saúde do sistema. Dados internos de cada empresa não aparecem aqui.</p>'
+    + '<div id="adminGeralBox"><div class="card"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div></div>';
+  lucide.createIcons();
+  const r = await apiGET('/api/plataforma/admin-geral');
+  const box = document.getElementById('adminGeralBox');
+  if(!box) return;
+  if(r.erro || !r.sucesso){
+    box.innerHTML = '<div class="card"><p style="color:var(--danger)">' + escaparHtmlIntegracao(r.erro || 'Não foi possível carregar o Administrador Geral.') + '</p></div>';
+    return;
+  }
+  const t = r.totais || {};
+  const kpi = function(rotulo, valor){
+    return '<div class="kpi-card"><div><div class="kpi-label">' + rotulo + '</div><div class="kpi-value">' + Number(valor||0) + '</div></div></div>';
+  };
+  const linhas = (r.empresas||[]).map(function(e){
+    const a = e.assinatura || {};
+    const ponte = e.ponte_edras || {};
+    const quem = ponte.autorizado_por ? (ponte.autorizado_por.nome || ponte.autorizado_por.matricula || '') : '';
+    const mudanca = ponte.ultima_mudanca
+      ? ponte.ultima_mudanca.acao + ' em ' + dataHoraBRDash(ponte.ultima_mudanca.em)
+        + (ponte.ultima_mudanca.por ? ' por ' + escaparHtmlIntegracao(ponte.ultima_mudanca.por.nome || ponte.ultima_mudanca.por.matricula || '') : '')
+      : '';
+    const ponteTexto = escaparHtmlIntegracao(ponte.situacao_rotulo || ponte.situacao || '—')
+      + (ponte.situacao==='autorizada'
+        ? ' · desde ' + dataHoraBRDash(ponte.autorizado_em) + (quem ? ' · por ' + escaparHtmlIntegracao(quem) : '')
+        : (mudanca ? ' · ' + mudanca : ''));
+    return '<tr>'
+      + '<td><b>#' + e.codigo + ' ' + escaparHtmlIntegracao(e.nome||'') + '</b>'
+      + (e.status_empresa ? '<br><span class="card-sub">' + escaparHtmlIntegracao(e.status_empresa) + '</span>' : '')
+      + (e.segmento ? '<br><span class="card-sub">segmento: ' + escaparHtmlIntegracao(e.segmento) + '</span>' : '')
+      + '</td>'
+      + '<td>' + escaparHtmlIntegracao(a.plano_rotulo || 'não escolhido')
+      + (a.preco_formatado ? '<br><span class="card-sub">' + escaparHtmlIntegracao(a.preco_formatado) + '/mês</span>' : '')
+      + '<br>' + escaparHtmlIntegracao(a.situacao_rotulo || a.situacao || '—')
+      + '<br><span class="card-sub">trial até ' + dataBRDash(a.trial_ate) + ' · vencimento ' + dataBRDash(a.vencimento) + '</span></td>'
+      + '<td style="text-align:right"><b>' + Number(e.usuarios ? e.usuarios.ativos : 0) + '</b>'
+      + '<br><span class="card-sub">' + Number(e.usuarios ? e.usuarios.total : 0) + ' cadastrados</span></td>'
+      + '<td style="text-align:right"><b>' + Number(e.unidades ? e.unidades.total : 0) + '</b>'
+      + '<br><span class="card-sub">' + Number(e.unidades ? e.unidades.filiais : 0) + ' filial(is)</span></td>'
+      + '<td><a href="' + escaparHtmlIntegracao(e.loja_url||'#') + '" target="_blank" rel="noopener">' + escaparHtmlIntegracao(e.loja_url||'') + '</a></td>'
+      + '<td>' + (e.ultima_atividade_em ? escaparHtmlIntegracao(dataHoraBRDash(e.ultima_atividade_em)) : 'sem registro') + '</td>'
+      + '<td>' + ponteTexto + '</td>'
+      + '</tr>';
+  }).join('');
+  const v = r.visitas || {};
+  const s = r.saude || {};
+  const banco = s.banco || {};
+  const fila = s.fila_persistencia || {};
+  const falha = fila.ultima_falha
+    ? ' · última falha: ' + (fila.ultima_falha.falhas||[]).map(function(f){ return escaparHtmlIntegracao(f.tabela) + ' (' + escaparHtmlIntegracao(f.erro) + ')'; }).join('; ')
+    : '';
+  box.innerHTML =
+    '<div class="kpi-grid">'
+    + kpi('Empresas', t.empresas) + kpi('Usuários ativos', t.usuarios_ativos)
+    + kpi('Unidades', t.unidades) + kpi('Filiais', t.filiais)
+    + kpi('Ponte EDRAS autorizada', t.ponte_autorizadas)
+    + kpi('Visitas hoje', v.hoje)
+    + '</div>'
+    + '<div class="card" style="margin-top:14px"><div class="card-title"><i data-lucide="building-2"></i> Empresas cadastradas</div>'
+    + ((r.empresas||[]).length
+      ? '<div style="overflow-x:auto"><table class="data-table"><thead><tr><th>Empresa</th><th>Plano / assinatura</th><th style="text-align:right">Usuários</th><th style="text-align:right">Unidades</th><th>Loja</th><th>Última atividade</th><th>Ponte EDRAS 360°</th></tr></thead><tbody>' + linhas + '</tbody></table></div>'
+        + '<p class="card-sub" style="margin-top:10px">Última atividade = sessão de login mais recente ainda registrada no servidor; sem sessão registrada aparece “sem registro”. Ponte: autorizada/revogada/nunca, com quem e quando do registro da empresa.</p>'
+      : '<p class="page-sub">Nenhuma empresa cadastrada.</p>')
+    + '</div>'
+    + '<div class="grid-2" style="margin-top:14px">'
+    + '<div class="card"><div class="card-title"><i data-lucide="eye"></i> Visitas às páginas públicas</div>'
+    + '<p style="margin:8px 0">Hoje: <b>' + Number(v.hoje||0) + '</b> · 7 dias: <b>' + Number(v.ultimos_7_dias||0) + '</b> · 30 dias: <b>' + Number(v.ultimos_30_dias||0) + '</b></p>'
+    + '<p class="card-sub">Contagem privada agregada (página, origem e dispositivo) — sem IP, sem cookie e sem identificar quem visitou. Detalhe em Loja Online → Acessos &amp; Clientes.</p></div>'
+    + '<div class="card"><div class="card-title"><i data-lucide="activity"></i> Saúde do sistema</div>'
+    + '<p style="margin:8px 0">Banco: <b>' + (banco.conectado ? 'conectado' : 'NÃO conectado') + '</b> (' + escaparHtmlIntegracao(banco.tipo||'') + ')'
+    + ' · Tabelas: <b>' + (banco.tabelas_carregadas===null||banco.tabelas_carregadas===undefined ? '—' : banco.tabelas_carregadas) + '/' + (banco.total_tabelas===null||banco.total_tabelas===undefined ? '—' : banco.total_tabelas) + '</b>'
+    + ((banco.tabelas_com_erro||[]).length ? ' · com erro: <b>' + escaparHtmlIntegracao(banco.tabelas_com_erro.join(', ')) + '</b>' : ' · sem tabela com erro')
+    + '</p><p style="margin:8px 0">Fila de persistência: <b>' + Number(fila.total_pendentes||0) + ' pendente(s)</b>'
+    + (fila.ultimo_sucesso_em ? ' · último sucesso ' + escaparHtmlIntegracao(dataHoraBRDash(fila.ultimo_sucesso_em)) : '')
+    + falha + '</p>'
+    + '<p class="card-sub">Cobrança: modo ' + escaparHtmlIntegracao((s.assinatura||{}).modo||'—')
+    + ' · sql/33 ' + ((s.assinatura||{}).sql33_ok ? 'aplicada' : 'pendente')
+    + ' · Pix da plataforma ' + ((s.assinatura||{}).pix_configurada ? 'configurada' : 'não configurada')
+    + ' · Ponte EDRAS ' + (s.ponte_edras_configurada ? 'configurada' : 'não configurada')
+    + ((s.instancia && s.instancia.outra_instancia) ? ' · <b>outra instância detectada</b>' : '')
+    + '</p></div>'
+    + '</div>'
+    + '<p class="card-sub" style="margin-top:10px">Gerado em ' + escaparHtmlIntegracao(dataHoraBRDash(r.gerado_em)) + '.</p>';
+  lucide.createIcons();
 }
 async function renderGrupoEmpresas(){
   const c = document.getElementById('content');
@@ -11327,6 +11430,7 @@ function usuarioParaPersistir(usuario){
     filiais_visiveis: usuario.filiais_visiveis ?? null,
     empresa_id: usuario.empresa_id ?? null,
     plataforma_admin: !!usuario.plataforma_admin,
+    admin_geral: !!usuario.admin_geral,
     tipo_usuario: usuario.tipo_usuario || null,
     grupo_id: usuario.grupo_id ?? null,
     grupo_nome: usuario.grupo_nome || '',
