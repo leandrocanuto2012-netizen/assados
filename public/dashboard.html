@@ -1693,15 +1693,12 @@ function temDadosUtilizaveis(payload){
 }
 // Exclusao sempre pede a senha de quem exclui e, opcionalmente, quem autoriza.
 async function apiExcluir(url, corpo){
-  const senha = prompt('Confirme com a SUA senha para excluir:');
-  if(!senha) return { sucesso:false, erro:'Exclusão cancelada.' };
-  const dados = Object.assign({}, corpo||{}, { senha:String(senha).trim() });
-  const autorizador = prompt('Matrícula de quem AUTORIZA (deixe em branco se for você mesmo):');
-  if(autorizador && String(autorizador).trim()){
-    const senhaAut = prompt('Senha de quem autoriza:');
-    if(!senhaAut) return { sucesso:false, erro:'Exclusão cancelada.' };
-    dados.autorizador_matricula = String(autorizador).trim();
-    dados.autorizador_senha = String(senhaAut).trim();
+  const dadosExcl = await pedirDadosExclusaoCrud();
+  if(!dadosExcl || !dadosExcl.senha) return { sucesso:false, erro:'Exclusão cancelada.' };
+  const dados = Object.assign({}, corpo||{}, { senha:String(dadosExcl.senha).trim(), senha_usuario:String(dadosExcl.senha).trim() });
+  if(dadosExcl.autorizador_matricula){
+    dados.autorizador_matricula = dadosExcl.autorizador_matricula;
+    dados.autorizador_senha = String(dadosExcl.autorizador_senha).trim();
   }
   return apiPOST(url, dados);
 }
@@ -1883,6 +1880,41 @@ function pedirSenhaConfirmacaoCrud(mensagem){
     overlay.querySelector('#senhaConfirmacaoCrud').focus();
   });
 }
+
+/* Confirmação em modal da própria página (2026-12-13): confirm()/prompt()
+   nativos são suprimidos em webview e automação — retornavam false/null
+   sem mostrar nada, e Excluir/Arquivar pareciam mortos; no cadastro novo,
+   o "não" silencioso rebaixava o funcionário para sem-acesso. */
+function confirmarAcaoCrud(mensagem, textoOk, textoCancelar){
+  return new Promise(resolve=>{
+    const root=document.getElementById('confirmPasswordContainer')||document.body;
+    const overlay=document.createElement('div');
+    overlay.className='modal-overlay';overlay.style.zIndex='350';
+    overlay.innerHTML=`<div class="modal" style="max-width:440px"><h3><i data-lucide="circle-help"></i> Confirmar</h3><p class="card-sub" style="margin-bottom:14px;white-space:pre-line">${escaparHtmlIntegracao(mensagem)}</p><div class="form-actions"><button class="btn btn-secondary" type="button" data-cancelar>${escaparHtmlIntegracao(textoCancelar||'Cancelar')}</button><button class="btn btn-primary" type="button" data-ok>${escaparHtmlIntegracao(textoOk||'Confirmar')}</button></div></div>`;
+    const concluir=valor=>{overlay.remove();resolve(valor);};
+    overlay.onclick=event=>{if(event.target===overlay)concluir(false);};
+    overlay.querySelector('[data-cancelar]').onclick=()=>concluir(false);
+    overlay.querySelector('[data-ok]').onclick=()=>concluir(true);
+    root.replaceChildren(overlay);lucide.createIcons();
+    overlay.querySelector('[data-ok]').focus();
+  });
+}
+window.confirmarAcaoCrud = confirmarAcaoCrud;
+function pedirDadosExclusaoCrud(){
+  return new Promise(resolve=>{
+    const root=document.getElementById('confirmPasswordContainer')||document.body;
+    const overlay=document.createElement('div');
+    overlay.className='modal-overlay';overlay.style.zIndex='350';
+    overlay.innerHTML=`<form class="modal" style="max-width:420px" autocomplete="off"><h3><i data-lucide="shield-check"></i> Confirmar exclusão</h3><div class="form-group"><label>Sua senha *</label><input id="exclSenha" type="password" autocomplete="current-password" required></div><div class="form-group"><label>Matrícula de quem autoriza (deixe em branco se for você mesmo)</label><input id="exclAutMat" autocomplete="off"></div><div class="form-group"><label>Senha de quem autoriza</label><input id="exclAutSenha" type="password" autocomplete="off"></div><div class="form-actions"><button class="btn btn-secondary" type="button" data-cancelar>Cancelar</button><button class="btn btn-danger" type="submit"><i data-lucide="trash-2"></i> Excluir</button></div></form>`;
+    const concluir=valor=>{overlay.remove();resolve(valor);};
+    overlay.onclick=event=>{if(event.target===overlay)concluir(null);};
+    const form=overlay.querySelector('form');
+    form.onsubmit=event=>{event.preventDefault();const senha=overlay.querySelector('#exclSenha').value;const mat=overlay.querySelector('#exclAutMat').value.trim();const autSenha=overlay.querySelector('#exclAutSenha').value;if(mat&&!autSenha){toast('Informe a senha de quem autoriza.','error');return;}concluir({senha:senha,autorizador_matricula:mat,autorizador_senha:autSenha});};
+    form.querySelector('[data-cancelar]').onclick=()=>concluir(null);
+    root.replaceChildren(overlay);instalarOlhosDeSenha(overlay);lucide.createIcons();
+    overlay.querySelector('#exclSenha').focus();
+  });
+}
 function fmt(v){ return 'R$ ' + (parseFloat(v||0)).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}); }
 function userPayload(){ return {matricula:currentUser?.matricula||'',funcionario_id:currentUser?.id||null,usuario:{matricula:currentUser?.matricula||''}}; }
 function isPdvUser(user=currentUser){return ['operador','caixa','vendedor','atendente'].includes(String(user?.role||'').toLowerCase());}
@@ -1895,11 +1927,11 @@ function preencherFormulario(valores){
   Object.entries(valores).forEach(([id,valor])=>{ const campo=document.getElementById(id); if(campo) campo.value=valor??''; });
 }
 function botoesCadastro(colecao,id,botaoEditar){
-  return `${botaoEditar}<button class="btn btn-sm btn-danger" title="Arquivar cadastro" onclick="arquivarCadastro('${colecao}',${id})"><i data-lucide="archive"></i></button>`;
+  return `${botaoEditar}<button class="btn btn-sm btn-danger" title="Arquivar cadastro" onclick="arquivarCadastro('${colecao}','${id}')"><i data-lucide="archive"></i></button>`;
 }
 async function arquivarCadastro(colecao,id){
   const nomes={produtos:'produto',clientes:'cliente',fornecedores:'fornecedor',funcionarios:'funcionário',patrimonio:'bem patrimonial',imoveis:'imóvel',fichas_tecnicas:'ficha técnica',eventos:'evento'};
-  if(!confirm(`Arquivar este ${nomes[colecao]||'cadastro'}? Ele deixará de aparecer nas listas, mas será mantido no histórico.`)) return;
+  if(!(await confirmarAcaoCrud(`Arquivar este ${nomes[colecao]||'cadastro'}? Ele deixará de aparecer nas listas, mas será mantido no histórico.`,'Arquivar'))) return;
   /* Sem confirmação do servidor nada é arquivado — nem "no banco local"
      fingindo sucesso na tela oficial (2026-12-12). */
   const r=await apiPOST('/api/registros/arquivar',{colecao,id});
@@ -4371,7 +4403,7 @@ async function renderFuncionarios(){
     {chave:'role',titulo:'Perfil',render:d=>`<span class="badge ${d.role==='admin'?'warn':'info'}">${d.role||'-'}</span>`},
     {chave:'salario',titulo:'Salário',render:d=>fmt(d.salario)},
     {chave:'status',titulo:'Status',render:d=>`<span class="badge ${d.status==='ATIVO'?'ok':'danger'}">${d.status||'-'}</span>`}
-  ], d=>botoesCadastro('funcionarios',d.id,`<button class="btn btn-sm btn-secondary" title="Editar" onclick="modalFuncionario(${JSON.stringify(d).replace(/"/g,'&quot;')})"><i data-lucide="pencil"></i></button>`+` <button class="btn btn-sm btn-danger" title="Excluir funcionário" onclick="excluirFuncionario(${d.id})"><i data-lucide="trash-2"></i></button>`));
+  ], d=>botoesCadastro('funcionarios',d.id,`<button class="btn btn-sm btn-secondary" title="Editar" onclick="modalFuncionario(${JSON.stringify(d).replace(/"/g,'&quot;')})"><i data-lucide="pencil"></i></button>`+` <button class="btn btn-sm btn-danger" title="Excluir funcionário" onclick="excluirFuncionario('${d.id}')"><i data-lucide="trash-2"></i></button>`));
   lucide.createIcons();
 }
 async function modalFuncionario(funcionario={}){
@@ -4453,8 +4485,7 @@ async function salvarFuncionario(id){
   else if(dadosFunc.senha && String(dadosFunc.senha).length<8){ toast('A senha inicial precisa ter no mínimo 8 caracteres.','error'); return; }
   /* v7: funcionário novo — pergunta se cria também o perfil de acesso (perfil 2). */
   if(!dadosFunc.id){
-    let criarPerfil = true;
-    try{ criarPerfil = (typeof confirm==='function') ? confirm('Deseja cadastrar '+dadosFunc.nome+' também como perfil de acesso ao sistema (perfil 2)?\n\nSerá criado um login vinculado ao funcionário com a permissão de MENOR nível — Nível 1 (operador): só as telas dele, sem acesso a Contabilidade SAP, Jurídico, EDRAS, Folha, Planejamento, auditoria, exclusões, estornos ou lançamentos financeiros. O administrador ou o gerente pode subir o nível depois, no editor de Permissões.\n\nOK = criar o perfil de acesso · Cancelar = cadastrar só o funcionário, sem acesso ao sistema.') : true; }catch(e){ criarPerfil = true; }
+    let criarPerfil = await confirmarAcaoCrud('Cadastrar '+dadosFunc.nome+' também como perfil de acesso ao sistema, com o perfil escolhido no formulário ('+(dadosFunc.role||'operador')+', Nível '+(dadosFunc.nivel_permissao||1)+')?\n\nSe escolher "Só o funcionário", ele nasce sem acesso ao sistema (sem-acesso) e o perfil pode ser criado depois, editando o cadastro.','Criar perfil de acesso','Só o funcionário');
     if(!criarPerfil){ dadosFunc.role='sem-acesso'; dadosFunc.nivel_permissao=0; dadosFunc.senha=''; dadosFunc._semPerfil=true; }
     dadosFunc._perfilPerguntado = true;
     dadosFunc._criarPerfil = criarPerfil;
@@ -4479,7 +4510,7 @@ async function excluirFuncionario(id){
     const dash = window._funcionariosDashboard || [];
     const alvo = dash.find(function(f){ return f.id==id || (f._srvId && f._srvId==id); }) || null;
     const nomeAlvo = (alvo && alvo.nome) || ('ID '+id);
-    if(!confirm('Excluir o funcionário '+nomeAlvo+'? Esta ação remove o cadastro (e o perfil de acesso vinculado) e não pode ser desfeita.')) return;
+    if(!(await confirmarAcaoCrud('Excluir o funcionário '+nomeAlvo+'? Esta ação remove o cadastro (e o perfil de acesso vinculado) e não pode ser desfeita.','Excluir'))) return;
     // Exclui no SERVIDOR com senha de confirmação (apiExcluir) e fica
     // registrado na tela Exclusões. Antes apagava só no navegador e o
     // registro voltava no F5.
@@ -4548,7 +4579,7 @@ async function salvarCargo(id){
 async function excluirCargo(id){
   const cargo=(window._cargos||[]).find(c=>c.id==id);
   const nome=cargo?cargo.nome:('ID '+id);
-  if(!confirm('Excluir o cargo "'+nome+'"? Esta ação não pode ser desfeita.')) return;
+  if(!(await confirmarAcaoCrud('Excluir o cargo "'+nome+'"? Esta ação não pode ser desfeita.','Excluir'))) return;
   const r=await apiExcluir('/api/cargos/excluir',{...userPayload(), id});
   if(r.sucesso){ toast('Cargo excluído.'); renderCargos(); } else toast(r.erro||'Não foi possível excluir o cargo.','error');
 }
@@ -13538,9 +13569,16 @@ function alterarNivelUsuarioLocal(id, novoNivel){
 function perguntarPerfilAcesso(f){
   if(!f) return;
   if((state.usuarios||[]).some(function(u){ return u.funcionarioId===f.id; })) return;
-  var ok = false;
-  try{ ok = (typeof confirm==='function') ? confirm('Deseja cadastrar '+f.nome+' também como perfil de acesso ao sistema (perfil 2)?\n\nSerá criado um login vinculado ao funcionário com a permissão de MENOR nível — Nível 1 (operador): só as telas dele (PDV-usuário, ponto, consultas e participar do Meeting), sem acesso a Contabilidade SAP, Jurídico, EDRAS, Folha, Planejamento, auditoria, exclusões, estornos ou lançamentos financeiros.\n\nO administrador ou o gerente pode subir o nível depois, no editor de Permissões, conforme o cargo.\n\nOK = criar o perfil de acesso · Cancelar = cadastrar só o funcionário.') : false; }catch(e){ ok=false; }
-  if(ok){ var _u = criarPerfilAcesso(f); renderAll(); toast('Perfil de acesso criado para '+f.nome+' — login '+(_u?_u.login:'')+', Nível 1 (operador, telas limitadas). O administrador ou o gerente pode subir o nível no editor de Permissões.'); }
+  var concluirPerfil = function(ok){
+    if(ok){ var _u = criarPerfilAcesso(f); renderAll(); toast('Perfil de acesso criado para '+f.nome+' — login '+(_u?_u.login:'')+'. O administrador ou o gerente pode ajustar o nível no editor de Permissões.'); }
+  };
+  if(typeof window!=='undefined' && window.confirmarAcaoCrud){
+    window.confirmarAcaoCrud('Cadastrar '+f.nome+' também como perfil de acesso ao sistema?\n\nSe escolher "Só o funcionário", ele fica sem acesso e o perfil pode ser criado depois, editando o cadastro.','Criar perfil de acesso','Só o funcionário').then(concluirPerfil);
+  } else {
+    var ok = false;
+    try{ ok = (typeof confirm==='function') ? confirm('Deseja cadastrar '+f.nome+' também como perfil de acesso ao sistema?') : false; }catch(e){ ok=false; }
+    concluirPerfil(ok);
+  }
 }
 
 /* ============ v7: espelho local dos cadastros do dashboard ============ */
@@ -13693,6 +13731,11 @@ function gravarCadastroLocal(colecao, dados, opts){
       try{
         var r = await apiPOST('/api/funcionarios/salvar', {id:ex._srvId||null, matricula:dados.matricula||('LOCAL-'+ex.id), nome:ex.nome, cpf:ex.cpf, cargo:ex.cargo, salario:ex.salario, unidade_id:ex.unidade_id||1, role:ex.role||'operador', nivel_permissao:ex.nivel||1, jornada_diaria:ex.jornada_diaria||8, senha:dados.senha||'', pis:ex.pis||'', titulo:ex.titulo||'', data_admissao:ex.adm||null, dep:ex.dep||0, vt:ex.vt||0, va:ex.va||0, saude:ex.saude||0, banco:ex.banco||'', foto_cracha:ex.foto||'', senha_usuario:senhaSrv, __qrValidado:qrValidado});
         if(r && r.id){ ex._srvId = r.id; try{ persistirLocal(); }catch(e){} }
+        if(r && r.persistencia_pendente){
+          toast('Funcionário gravado — a confirmação no banco está pendente e o sistema continua tentando. Confira a lista antes de cadastrar de novo.');
+          if(!dados.id){ if(dados._criarPerfil) criarPerfilAcesso(ex); else if(!dados._perfilPerguntado) perguntarPerfilAcesso(ex); }
+          return true;
+        }
         if(!r || r.erro || !r.sucesso){
           desfazerEspelho('funcionarios', ex, _antesFunc);
           toast('Não salvou no servidor: '+((r && r.erro) || 'resposta inválida do servidor.')+' Verifique a conexão e tente de novo — o formulário continua aberto.');
@@ -13719,6 +13762,7 @@ function gravarCadastroLocal(colecao, dados, opts){
       try{
         var rCli = await apiPOST('/api/clientes/salvar', {id:cliRec._srvId||null, nome:nc.nome, cpf_cnpj:nc.doc, telefone:nc.tel, email:nc.email, endereco:dados.end||'', faturado:nc.fat, limite_credito:nc.limite, senha_usuario:senhaSrv, __qrValidado:qrValidado});
         if(rCli && rCli.id){ cliRec._srvId=rCli.id; try{ persistirLocal(); }catch(e){} }
+        if(rCli && rCli.persistencia_pendente){ toast('Cliente gravado — a confirmação no banco está pendente e o sistema continua tentando. Confira a lista antes de cadastrar de novo.'); renderAll(); return true; }
         if(!rCli || rCli.erro || !rCli.sucesso){ desfazerEspelho('clientes', cliRec, _antesCli); toast('Não salvou no servidor: '+((rCli && rCli.erro) || 'resposta inválida do servidor.')+' Verifique a conexão e tente de novo — o formulário continua aberto.'); return false; }
       }catch(e){ desfazerEspelho('clientes', cliRec, _antesCli); toast('Não salvou — sem conexão com o servidor. Verifique a internet e tente de novo; o formulário continua aberto.'); return false; }
       renderAll(); return true;
@@ -13735,6 +13779,7 @@ function gravarCadastroLocal(colecao, dados, opts){
       try{
         var rFo = await apiPOST('/api/fornecedores/salvar', {id:foRec._srvId||null, nome:nfo.nome, cnpj:nfo.cnpj, telefone:nfo.tel, email:nfo.email, categoria_fornecimento:nfo.cat, endereco:nfo.end, banco:nfo.banco, agencia:nfo.agencia, conta:nfo.conta, chave_pix:nfo.chave_pix, tipo_chave_pix:nfo.tipo_chave_pix, senha_usuario:senhaSrv, __qrValidado:qrValidado});
         if(rFo && rFo.id){ foRec._srvId=rFo.id; try{ persistirLocal(); }catch(e){} }
+        if(rFo && rFo.persistencia_pendente){ toast('Fornecedor gravado — a confirmação no banco está pendente e o sistema continua tentando. Confira a lista antes de cadastrar de novo.'); renderAll(); return true; }
         if(!rFo || rFo.erro || !rFo.sucesso){ desfazerEspelho('fornecedores', foRec, _antesFo); toast('Não salvou no servidor: '+((rFo && rFo.erro) || 'resposta inválida do servidor.')+' Verifique a conexão e tente de novo — o formulário continua aberto.'); return false; }
       }catch(e){ desfazerEspelho('fornecedores', foRec, _antesFo); toast('Não salvou — sem conexão com o servidor. Verifique a internet e tente de novo; o formulário continua aberto.'); return false; }
       renderAll(); return true;
@@ -13752,6 +13797,7 @@ function gravarCadastroLocal(colecao, dados, opts){
       try{
         var rPr = await apiPOST('/api/produtos/salvar', {id:prRec._srvId||null, nome:np.nome, sku:np.sku, categoria:np.cat, sabor:np.sabor, preco_venda:np.preco, preco_por_kg:np.precoKg, custo:np.custo, estoque_minimo:+dados.min||0, producao_propria:np.prodProp, imagem:np.imagem, senha_usuario:senhaSrv, __qrValidado:qrValidado});
         if(rPr && rPr.id){ prRec._srvId=rPr.id; try{ persistirLocal(); }catch(e){} }
+        if(rPr && rPr.persistencia_pendente){ toast('Produto gravado — a confirmação no banco está pendente e o sistema continua tentando. Confira a lista antes de cadastrar de novo.'); renderAll(); return true; }
         if(!rPr || rPr.erro || !rPr.sucesso){ desfazerEspelho('produtos', prRec, _antesPr); toast('Não salvou no servidor: '+((rPr && rPr.erro) || 'resposta inválida do servidor.')+' Verifique a conexão e tente de novo — o formulário continua aberto.'); return false; }
       }catch(e){ desfazerEspelho('produtos', prRec, _antesPr); toast('Não salvou — sem conexão com o servidor. Verifique a internet e tente de novo; o formulário continua aberto.'); return false; }
       renderAll(); return true;

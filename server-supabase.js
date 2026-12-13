@@ -624,16 +624,16 @@ app.use((req, res, next) => {
       }
       console.error('[persistência] escrita de', metodo, req.path, 'NÃO confirmada no banco:', JSON.stringify(resultado.falhas));
       res.status(503);
-      return jsonOriginal({
+      return jsonOriginal(Object.assign({}, (corpo && typeof corpo === 'object') ? corpo : {}, {
         sucesso: false,
         persistencia_pendente: true,
         erro: 'Não foi possível confirmar a gravação no banco agora. O sistema continua tentando salvar automaticamente; aguarde alguns segundos e confira a lista antes de cadastrar de novo (repetir com a mesma chave de idempotência não duplica).'
-      });
+      }));
     }).catch((e) => {
       respondeu = true;
       console.error('[persistência] erro aguardando confirmação de', metodo, req.path, ':', e && e.message);
       res.status(503);
-      return jsonOriginal({ sucesso: false, persistencia_pendente: true, erro: 'Não foi possível confirmar a gravação no banco agora. Confira a lista antes de repetir.' });
+      return jsonOriginal(Object.assign({}, (corpo && typeof corpo === 'object') ? corpo : {}, { sucesso: false, persistencia_pendente: true, erro: 'Não foi possível confirmar a gravação no banco agora. Confira a lista antes de repetir.' }));
     });
     return res;
   };
