@@ -83,9 +83,9 @@ test('limite de chaves ativas e estado corrompido tolerado', () => {
     estado = r.estado;
   }
   assert.ok(conector.criarChave(estado, { nome: 'extra', escopos: ['vendas'], por: POR, em: EM }).erro);
-  assert.deepEqual(conector.normalizarEstado('lixo'), { chaves: [], auditoria: [] });
+  assert.deepEqual(conector.normalizarEstado('lixo'), { chaves: [], auditoria: [], liberacoes: [] });
   assert.deepEqual(conector.normalizarEstado({ chaves: [{ id: 'x' }], auditoria: [{ em: EM, resultado: 'hack' }] }),
-    { chaves: [], auditoria: [] });
+    { chaves: [], auditoria: [], liberacoes: [] });
 });
 
 test('fatias por escopo não vazam o resto; detalhes agregados', () => {
@@ -121,4 +121,49 @@ test('openapi descreve endpoints e segurança sem dados', () => {
   assert.equal(api.openapi, '3.0.3');
   for (const e of conector.ENDPOINTS) assert.ok(api.paths[e.caminho], e.caminho);
   assert.equal(api.components.securitySchemes.ApiKeyAuth.name, 'X-Api-Key');
+});
+
+test('liberação de funcionário: teto, alterar e revogar corta chaves vinculadas', () => {
+  const func = { id: 42, matricula: 'F-42', nome: 'Funcionário Teste' };
+  let r = conector.liberarFuncionario(null, {
+    funcionario: func,
+    permissoes: { pode_gerar: true, pode_usar: true, pode_revogar: true },
+    escopos: ['vendas'], por: POR, em: EM
+  });
+  assert.equal(r.nova, true);
+  assert.equal(conector.liberacaoDe(r.estado, 42).pode_revogar_todos, false);
+  assert.ok(conector.escoposDentroDoTeto(['vendas'], r.liberacao.escopos));
+  assert.ok(!conector.escoposDentroDoTeto(['contas'], r.liberacao.escopos), 'acima do teto');
+
+  // Chave gerada pelo funcionário (dono = ele) e chave do ADM sem dono.
+  const dele = conector.criarChave(r.estado, {
+    nome: 'Do funcionário', escopos: ['vendas'],
+    por: { id: '42', matricula: 'F-42', nome: 'Funcionário Teste' },
+    dono: { id: '42', matricula: 'F-42', nome: 'Funcionário Teste' }, em: EM
+  });
+  const doAdm = conector.criarChave(dele.estado, { nome: 'Do ADM', escopos: ['contas'], por: POR, em: EM });
+  let estado = doAdm.estado;
+  assert.equal(conector.chavePublica(dele.registro).dono.matricula, 'F-42');
+
+  // Alterar liberação mantém liberado_em e audita.
+  r = conector.liberarFuncionario(estado, {
+    funcionario: func, permissoes: { pode_usar: true }, escopos: ['vendas', 'estoque'], por: POR, em: EM
+  });
+  assert.equal(r.nova, false);
+  assert.equal(r.liberacao.pode_gerar, false);
+  estado = r.estado;
+
+  // Revogar o funcionário: some a liberação e a chave dele cai; a do ADM fica.
+  const rev = conector.revogarFuncionario(estado, { funcionarioId: 42, por: POR, em: EM });
+  assert.equal(rev.existe, true);
+  assert.equal(rev.revogadas, 1);
+  assert.equal(conector.liberacaoDe(rev.estado, 42), null);
+  assert.ok(rev.estado.chaves.find(c => c.id === dele.registro.id).revogada_em);
+  assert.equal(rev.estado.chaves.find(c => c.id === doAdm.registro.id).revogada_em, null);
+  assert.equal(conector.revogarFuncionario(rev.estado, { funcionarioId: 42, por: POR, em: EM }).existe, false);
+  const resultados = rev.estado.auditoria.map(x => x.resultado);
+  for (const esperado of ['liberou_funcionario', 'alterou_liberacao', 'revogou_funcionario']) {
+    assert.ok(resultados.includes(esperado), esperado);
+  }
+  assert.ok(rev.estado.auditoria.filter(x => x.alvo).every(x => x.alvo.matricula === 'F-42'));
 });

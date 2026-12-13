@@ -2571,7 +2571,8 @@ app.get('/api/ponte-edras/diagnostico', async (req, res) => {
 });
 
 // ===== CONECTOR PARA IAs E FERRAMENTAS (chaves por empresa) =====
-// O ADM de cada empresa cria conectores nomeados com chave própria e
+// O ADM de cada empresa (e funcionário liberado por ele, dentro do
+// teto dele) cria conectores nomeados com chave própria e
 // escopos somente leitura (resumo_financeiro, vendas, estoque,
 // contas) para ferramentas de IA/relatórios consumirem agregados da
 // PRÓPRIA empresa. A chave em texto puro aparece uma vez na criação;
@@ -2613,7 +2614,12 @@ async function gravarEstadoConectorIa(empresaId, estado) {
     throw e;
   }
   salvarConfigSistema('conector_ia_estado', valor, empresaId);
-  saveDB(['configuracoes_sistema']);
+  // Com Supabase o upsert direto acima já confirmou a gravação:
+  // mandar a mesma linha para a fila do saveDB gerava conflito de
+  // "alterado por outra instância" e a criação respondia 503 com a
+  // chave já ativa (provado ao vivo em 2026-12-13). No modo arquivo
+  // local, o saveDB é quem grava.
+  if (!USAR_SUPABASE) saveDB(['configuracoes_sistema']);
 }
 // Fila de mutações por empresa: fn recebe o estado fresco e devolve
 // { estado, ...resultado } (estado null = nada a gravar).
@@ -2630,13 +2636,21 @@ function mutarEstadoConectorIa(empresaId, fn) {
   filasConectorIa.set(id, execucao.catch(() => {}));
   return execucao;
 }
-function exigirAdmConectorIa(req, res) {
+// Acesso à gestão do conector: ADM da empresa tem acesso total;
+// funcionário só com liberação do ADM (gerar/usar/revogar/revogar-
+// todos + teto de escopos), conferida no servidor a CADA chamada —
+// revogar a liberação corta na hora, sessão aberta inclusive.
+// Funcionário sem liberação recebe 403 claro e não vê tela nem dado.
+function atorConectorIa(req) {
+  return {
+    id: req.usuario && req.usuario.id !== undefined ? String(req.usuario.id) : null,
+    matricula: (req.usuario && req.usuario.matricula) || null,
+    nome: (req.usuario && req.usuario.nome) || null
+  };
+}
+function acessoConectorIa(req, res) {
   if (req.usuario && (req.usuario.tipo_usuario === 'diretoria' || req.usuario.tipo_sessao === 'diretoria')) {
-    res.status(403).json({ sucesso: false, erro: 'A diretoria do grupo não gerencia conectores; quem cria e revoga é o ADM de cada empresa.' });
-    return null;
-  }
-  if (!ehAdminTotal(req.usuario)) {
-    res.status(403).json({ sucesso: false, erro: 'Somente o administrador da empresa cria, lista e revoga conectores de IA.' });
+    res.status(403).json({ sucesso: false, erro: 'A diretoria do grupo não gerencia conectores; quem gerencia é o ADM de cada empresa (e funcionário liberado por ele).' });
     return null;
   }
   const empresa = empresaAssinaturaDe(empresaIdDe(req));
@@ -2644,15 +2658,47 @@ function exigirAdmConectorIa(req, res) {
     res.status(404).json({ sucesso: false, erro: 'Empresa da sessão não encontrada.' });
     return null;
   }
-  return empresa;
+  const ehAdm = ehAdminTotal(req.usuario);
+  const liberacao = ehAdm ? null
+    : conectorIa.liberacaoDe(lerEstadoConectorIa(empresa.id), req.usuario && req.usuario.id);
+  if (!ehAdm && !liberacao) {
+    res.status(403).json({ sucesso: false, sem_liberacao_conector: true, erro: 'Você não tem liberação para o Conector IA. Peça ao administrador da empresa para liberar seu acesso em Integrações / Conector IA.' });
+    return null;
+  }
+  return { empresa, ehAdm, liberacao, ator: atorConectorIa(req) };
 }
-function resumoConectorIa(empresa) {
+function exigirAdmConectorIa(req, res) {
+  const acesso = acessoConectorIa(req, res);
+  if (!acesso) return null;
+  if (!acesso.ehAdm) {
+    res.status(403).json({ sucesso: false, erro: 'Somente o administrador da empresa libera ou revoga o acesso de funcionários ao Conector IA.' });
+    return null;
+  }
+  return acesso;
+}
+function funcionariosConectorIa(empresa) {
+  return daEmpresa(empresa.id, DB.funcionarios || [])
+    .filter(f => f && String(f.status || '').toUpperCase() !== 'INATIVO')
+    .slice(0, 500)
+    .map(f => ({
+      id: String(f.id),
+      matricula: f.matricula || null,
+      nome: f.nome || null,
+      cargo: f.cargo || f.role || null,
+      eh_adm: ehAdminTotal(f)
+    }));
+}
+function chaveDoFuncionario(registro, funcionarioId) {
+  const id = String(funcionarioId ?? '');
+  return !!registro && ((registro.dono && registro.dono.id === id)
+    || (registro.criada_por && registro.criada_por.id === id));
+}
+function resumoConectorIa(acesso) {
+  const { empresa, ehAdm, liberacao, ator } = acesso;
   const estado = lerEstadoConectorIa(empresa.id);
-  return {
+  const base = {
     empresa_id: Number(empresa.id),
-    chaves: estado.chaves.map(conectorIa.chavePublica).reverse(),
-    auditoria: [...estado.auditoria].reverse(),
-    escopos_disponiveis: conectorIa.ESCOPOS,
+    acesso: { eh_adm: ehAdm, liberacao: liberacao || null },
     endpoints: conectorIa.ENDPOINTS,
     limite_chaves_ativas: conectorIa.CHAVES_ATIVAS_MAX,
     // Webhooks ainda não existem: o desenho seguro (URL do ADM +
@@ -2660,30 +2706,183 @@ function resumoConectorIa(empresa) {
     // próxima etapa — nada aqui finge estar pronto.
     webhooks: { disponivel: false, nota: 'Webhooks (ex.: assinatura vencendo) são a próxima etapa do conector; o desenho está em docs/CONECTOR_IA.md.' }
   };
+  if (ehAdm) {
+    return {
+      ...base,
+      chaves: estado.chaves.map(conectorIa.chavePublica).reverse(),
+      auditoria: [...estado.auditoria].reverse(),
+      escopos_disponiveis: conectorIa.ESCOPOS,
+      liberacoes: estado.liberacoes,
+      funcionarios: funcionariosConectorIa(empresa)
+    };
+  }
+  // Funcionário liberado vê só os conectores vinculados a ele e a
+  // auditoria deles/das ações dele; escopos oferecidos = teto dele.
+  const minhas = estado.chaves.filter(c => chaveDoFuncionario(c, ator.id));
+  const meusIds = new Set(minhas.map(c => c.id));
+  return {
+    ...base,
+    chaves: minhas.map(conectorIa.chavePublica).reverse(),
+    auditoria: estado.auditoria
+      .filter(a => (a.chave_id && meusIds.has(a.chave_id))
+        || (a.por && a.por.id === ator.id)
+        || (a.alvo && a.alvo.id === ator.id))
+      .reverse(),
+    escopos_disponiveis: conectorIa.ESCOPOS.filter(e => liberacao.escopos.includes(e.id)),
+    liberacoes: [],
+    funcionarios: []
+  };
 }
 
+// Menu/tela: qualquer logado pergunta se tem acesso (ADM ou
+// liberado). Sem liberação, o menu nem aparece; a regra de verdade
+// continua sendo a checagem em cada rota de gestão.
+app.get('/api/conector-ia/acesso', (req, res) => {
+  if (req.usuario && (req.usuario.tipo_usuario === 'diretoria' || req.usuario.tipo_sessao === 'diretoria')) {
+    return res.json({ sucesso: true, acesso: false, eh_adm: false, liberacao: null });
+  }
+  const empresa = empresaAssinaturaDe(empresaIdDe(req));
+  if (!empresa) return res.json({ sucesso: true, acesso: false, eh_adm: false, liberacao: null });
+  const ehAdm = ehAdminTotal(req.usuario);
+  const liberacao = ehAdm ? null
+    : conectorIa.liberacaoDe(lerEstadoConectorIa(empresa.id), req.usuario && req.usuario.id);
+  res.json({ sucesso: true, acesso: ehAdm || !!liberacao, eh_adm: ehAdm, liberacao: liberacao || null });
+});
+
 // Tela Integrações / Conector IA: lista conectores (nome, escopos,
-// criado em, último uso, estado) + auditoria. Nunca devolve hash.
+// criado em, último uso, estado, dono) + auditoria, no alcance de
+// quem chama. Nunca devolve hash.
 app.get('/api/conector-ia', (req, res) => {
-  const empresa = exigirAdmConectorIa(req, res);
-  if (!empresa) return;
-  res.json({ sucesso: true, conector: resumoConectorIa(empresa) });
+  const acesso = acessoConectorIa(req, res);
+  if (!acesso) return;
+  res.json({ sucesso: true, conector: resumoConectorIa(acesso) });
+});
+
+// Liberar/alterar funcionário (só ADM): o que ele pode fazer e o
+// teto de escopos. Funcionário precisa existir na empresa e não ser
+// ADM (ADM já tem acesso total, liberação seria redundante).
+app.post('/api/conector-ia/liberacoes', async (req, res) => {
+  const acesso = exigirAdmConectorIa(req, res);
+  if (!acesso) return;
+  const corpo = req.body || {};
+  const funcionarioId = corpo.funcionario_id !== undefined && corpo.funcionario_id !== null
+    ? String(corpo.funcionario_id) : '';
+  const funcionario = daEmpresa(acesso.empresa.id, DB.funcionarios || [])
+    .find(f => f && String(f.id) === funcionarioId);
+  if (!funcionario || String(funcionario.status || '').toUpperCase() === 'INATIVO') {
+    return res.status(404).json({ sucesso: false, erro: 'Funcionário não encontrado nesta empresa.' });
+  }
+  if (ehAdminTotal(funcionario)) {
+    return res.status(400).json({ sucesso: false, erro: 'Este funcionário já é administrador e tem acesso total ao conector; não precisa de liberação.' });
+  }
+  const permissoes = {
+    pode_gerar: corpo.pode_gerar === true,
+    pode_usar: corpo.pode_usar === true,
+    pode_revogar: corpo.pode_revogar === true,
+    pode_revogar_todos: corpo.pode_revogar_todos === true
+  };
+  if (!permissoes.pode_gerar && !permissoes.pode_usar && !permissoes.pode_revogar && !permissoes.pode_revogar_todos) {
+    return res.status(400).json({ sucesso: false, erro: 'Marque pelo menos uma permissão (gerar, usar/ler, revogar ou revogar todos) — ou revogue a liberação do funcionário.' });
+  }
+  const escoposValidos = conectorIa.validarEscopos(corpo.escopos || [],
+    { permitirVazio: !permissoes.pode_gerar && !permissoes.pode_usar });
+  if (escoposValidos.erro) {
+    return res.status(400).json({ sucesso: false, erro: 'Teto de escopos: ' + escoposValidos.erro });
+  }
+  let resultado;
+  try {
+    resultado = await mutarEstadoConectorIa(acesso.empresa.id, (estado) =>
+      conectorIa.liberarFuncionario(estado, {
+        funcionario: { id: funcionario.id, matricula: funcionario.matricula, nome: funcionario.nome },
+        permissoes, escopos: escoposValidos.escopos, por: acesso.ator, em: agora()
+      }));
+  } catch (e) {
+    return res.status(500).json({ sucesso: false, erro: 'Não foi possível gravar a liberação: ' + e.message });
+  }
+  res.json({
+    sucesso: true,
+    mensagem: (resultado.nova ? 'Acesso liberado para ' : 'Liberação atualizada para ')
+      + (funcionario.nome || funcionario.matricula) + ': '
+      + [permissoes.pode_gerar && 'gerar chaves', permissoes.pode_usar && 'usar/ler',
+        permissoes.pode_revogar && 'revogar as dele', permissoes.pode_revogar_todos && 'revogar todos']
+        .filter(Boolean).join(', ')
+      + (escoposValidos.escopos.length ? '; teto de escopos: ' + escoposValidos.escopos.join(', ') : '')
+      + '. Vale na hora, sem precisar relogar.',
+    liberacao: resultado.liberacao,
+    conector: resumoConectorIa(acesso)
+  });
+});
+
+// Revogar a liberação do funcionário (só ADM): corta o acesso dele
+// na hora E revoga as chaves vinculadas a ele (regra mais segura).
+app.post('/api/conector-ia/liberacoes/:funcionarioId/revogar', async (req, res) => {
+  const acesso = exigirAdmConectorIa(req, res);
+  if (!acesso) return;
+  let resultado;
+  try {
+    resultado = await mutarEstadoConectorIa(acesso.empresa.id, (estado) => {
+      const r = conectorIa.revogarFuncionario(estado, {
+        funcionarioId: req.params.funcionarioId, por: acesso.ator, em: agora()
+      });
+      return r.existe ? r : { ...r, estado: null };
+    });
+  } catch (e) {
+    return res.status(500).json({ sucesso: false, erro: 'Não foi possível revogar a liberação: ' + e.message });
+  }
+  if (!resultado.existe) {
+    return res.status(404).json({ sucesso: false, erro: 'Este funcionário não tem liberação ativa no conector.' });
+  }
+  const nome = (resultado.liberacao && (resultado.liberacao.nome || resultado.liberacao.matricula)) || 'funcionário';
+  res.json({
+    sucesso: true,
+    chaves_revogadas: resultado.revogadas,
+    mensagem: 'Acesso de ' + nome + ' ao Conector IA revogado na hora'
+      + (resultado.revogadas
+        ? ' e ' + resultado.revogadas + ' chave(s) vinculada(s) a ele revogada(s) (401 imediato).'
+        : '. Nenhuma chave vinculada a ele estava ativa.'),
+    conector: resumoConectorIa(acesso)
+  });
 });
 
 // Criar conector nomeado: a chave em texto puro vai SÓ nesta
 // resposta (mostrada uma vez); depois só o prefixo identifica.
+// ADM cria para a empresa ou vinculado a funcionário liberado
+// (dono, dentro do teto dele); funcionário liberado só com
+// pode_gerar e escopos dentro do próprio teto, dono = ele mesmo.
 app.post('/api/conector-ia/chaves', async (req, res) => {
-  const empresa = exigirAdmConectorIa(req, res);
-  if (!empresa) return;
+  const acesso = acessoConectorIa(req, res);
+  if (!acesso) return;
   const nomeValido = conectorIa.validarNome((req.body || {}).nome);
   if (nomeValido.erro) return res.status(400).json({ sucesso: false, erro: nomeValido.erro });
   const escoposValidos = conectorIa.validarEscopos((req.body || {}).escopos);
   if (escoposValidos.erro) return res.status(400).json({ sucesso: false, erro: escoposValidos.erro });
-  const por = { matricula: req.usuario.matricula || null, nome: req.usuario.nome || null };
+  let dono = null;
+  if (!acesso.ehAdm) {
+    if (!acesso.liberacao.pode_gerar) {
+      return res.status(403).json({ sucesso: false, erro: 'Sua liberação no Conector IA não permite gerar chaves. Peça ao administrador da empresa para incluir essa permissão.' });
+    }
+    if (!conectorIa.escoposDentroDoTeto(escoposValidos.escopos, acesso.liberacao.escopos)) {
+      return res.status(403).json({ sucesso: false, erro: 'Escopo acima do seu teto no Conector IA (' + (acesso.liberacao.escopos.join(', ') || 'nenhum') + '). Peça ao administrador da empresa para ampliar seu teto.' });
+    }
+    dono = acesso.ator;
+  } else if ((req.body || {}).dono_funcionario_id) {
+    const donoId = String((req.body || {}).dono_funcionario_id);
+    const liberacaoDono = conectorIa.liberacaoDe(lerEstadoConectorIa(acesso.empresa.id), donoId);
+    if (!liberacaoDono) {
+      return res.status(400).json({ sucesso: false, erro: 'Este funcionário não tem liberação no conector. Libere o acesso dele antes de criar uma chave vinculada a ele.' });
+    }
+    if (!conectorIa.escoposDentroDoTeto(escoposValidos.escopos, liberacaoDono.escopos)) {
+      return res.status(400).json({ sucesso: false, erro: 'Escopo acima do teto deste funcionário (' + (liberacaoDono.escopos.join(', ') || 'nenhum') + '). Amplie o teto dele ou reduza os escopos da chave.' });
+    }
+    dono = { id: liberacaoDono.funcionario_id, matricula: liberacaoDono.matricula, nome: liberacaoDono.nome };
+  }
   let resultado;
   try {
-    resultado = await mutarEstadoConectorIa(empresa.id, (estado) =>
-      conectorIa.criarChave(estado, { nome: nomeValido.nome, escopos: escoposValidos.escopos, por, em: agora() }));
+    resultado = await mutarEstadoConectorIa(acesso.empresa.id, (estado) =>
+      conectorIa.criarChave(estado, {
+        nome: nomeValido.nome, escopos: escoposValidos.escopos,
+        por: acesso.ator, em: agora(), dono
+      }));
   } catch (e) {
     return res.status(500).json({ sucesso: false, erro: 'Não foi possível gravar o conector: ' + e.message });
   }
@@ -2693,19 +2892,22 @@ app.post('/api/conector-ia/chaves', async (req, res) => {
     mensagem: 'Conector "' + nomeValido.nome + '" criado. Copie a chave agora: ela é mostrada uma única vez e não fica guardada no sistema. Você pode revogar este conector a qualquer momento, com efeito imediato.',
     chave: resultado.chaveTexto,
     registro: conectorIa.chavePublica(resultado.registro),
-    conector: resumoConectorIa(empresa)
+    conector: resumoConectorIa(acesso)
   });
 });
 
-// Revogar TODOS os conectores ativos da empresa de uma vez.
+// Revogar TODOS os conectores ativos da empresa de uma vez: ADM ou
+// funcionário com a permissão explícita de revogar todos.
 app.post('/api/conector-ia/chaves/revogar-todas', async (req, res) => {
-  const empresa = exigirAdmConectorIa(req, res);
-  if (!empresa) return;
-  const por = { matricula: req.usuario.matricula || null, nome: req.usuario.nome || null };
+  const acesso = acessoConectorIa(req, res);
+  if (!acesso) return;
+  if (!acesso.ehAdm && !acesso.liberacao.pode_revogar_todos) {
+    return res.status(403).json({ sucesso: false, erro: 'Sua liberação no Conector IA não permite revogar todos os conectores. Peça ao administrador da empresa.' });
+  }
   let resultado;
   try {
-    resultado = await mutarEstadoConectorIa(empresa.id, (estado) => {
-      const r = conectorIa.revogarTodas(estado, { por, em: agora() });
+    resultado = await mutarEstadoConectorIa(acesso.empresa.id, (estado) => {
+      const r = conectorIa.revogarTodas(estado, { por: acesso.ator, em: agora() });
       return r.revogadas ? r : { ...r, estado: null };
     });
   } catch (e) {
@@ -2717,20 +2919,28 @@ app.post('/api/conector-ia/chaves/revogar-todas', async (req, res) => {
     mensagem: resultado.revogadas
       ? resultado.revogadas + ' conector(es) revogado(s). Nenhuma chave anterior funciona a partir de agora (401 imediato).'
       : 'Não havia conector ativo para revogar.',
-    conector: resumoConectorIa(empresa)
+    conector: resumoConectorIa(acesso)
   });
 });
 
-// Revogar UM conector (o nome/estado dele continua na lista e na
-// auditoria; a chave para de funcionar na hora).
+// Revogar UM conector: ADM revoga qualquer um; funcionário com
+// pode_revogar_todos também; com pode_revogar, só os vinculados a
+// ele. O nome/estado continua na lista e na auditoria.
 app.post('/api/conector-ia/chaves/:id/revogar', async (req, res) => {
-  const empresa = exigirAdmConectorIa(req, res);
-  if (!empresa) return;
-  const por = { matricula: req.usuario.matricula || null, nome: req.usuario.nome || null };
+  const acesso = acessoConectorIa(req, res);
+  if (!acesso) return;
+  if (!acesso.ehAdm && !acesso.liberacao.pode_revogar && !acesso.liberacao.pode_revogar_todos) {
+    return res.status(403).json({ sucesso: false, erro: 'Sua liberação no Conector IA não permite revogar conectores. Peça ao administrador da empresa.' });
+  }
   let resultado;
   try {
-    resultado = await mutarEstadoConectorIa(empresa.id, (estado) => {
-      const r = conectorIa.revogarChave(estado, { id: req.params.id, por, em: agora() });
+    resultado = await mutarEstadoConectorIa(acesso.empresa.id, (estado) => {
+      const registro = estado.chaves.find(c => c.id === String(req.params.id || ''));
+      if (registro && !acesso.ehAdm && !acesso.liberacao.pode_revogar_todos
+        && !chaveDoFuncionario(registro, acesso.ator.id)) {
+        return { estado: null, existe: true, mudou: false, semPermissao: true, registro };
+      }
+      const r = conectorIa.revogarChave(estado, { id: req.params.id, por: acesso.ator, em: agora() });
       return r.mudou ? r : { ...r, estado: null };
     });
   } catch (e) {
@@ -2739,6 +2949,9 @@ app.post('/api/conector-ia/chaves/:id/revogar', async (req, res) => {
   if (!resultado.existe) {
     return res.status(404).json({ sucesso: false, erro: 'Conector não encontrado nesta empresa.' });
   }
+  if (resultado.semPermissao) {
+    return res.status(403).json({ sucesso: false, erro: 'Você só pode revogar conectores vinculados a você. Para revogar este, peça ao administrador da empresa.' });
+  }
   res.json({
     sucesso: true,
     ja_revogada: !resultado.mudou,
@@ -2746,7 +2959,7 @@ app.post('/api/conector-ia/chaves/:id/revogar', async (req, res) => {
       ? 'Conector "' + resultado.registro.nome + '" revogado. A chave dele não funciona mais (401 imediato); os outros conectores seguem como estavam.'
       : 'O conector "' + resultado.registro.nome + '" já estava revogado.',
     registro: conectorIa.chavePublica(resultado.registro),
-    conector: resumoConectorIa(empresa)
+    conector: resumoConectorIa(acesso)
   });
 });
 
@@ -6982,23 +7195,6 @@ app.post('/api/pdv-emergencial/sincronizar', (req, res) => {
 
 // ===== UNIDADES =====
 app.get('/api/unidades', (req, res) => res.json({ unidades: daEmpresa(req, DB.unidades || []) }));
-
-// Unidades que o funcionário logado pode ver (operação por voz: buscar
-// filial e destinatários de comunicado). Mesma regra do estoque —
-// matriz/admin total vê todas as da empresa; filial vê a própria + as
-// liberadas em `filiais_por_funcionario`. Só campos de consulta: nada de
-// CNPJ/telefone/responsável nesta rota.
-app.get('/api/unidades/visiveis', (req, res) => {
-  if (!req.usuario) return res.status(401).json({ sucesso: false, erro: 'Sessão necessária.' });
-  const visiveis = unidadesVisiveisDoUsuario(req.usuario);
-  const lista = daEmpresa(req, DB.unidades || [])
-    .filter(u => visiveis === null || visiveis.includes(Number(u.id)))
-    .map(u => ({
-      id: u.id, nome: u.nome || ('Unidade ' + u.id), tipo: u.tipo || 'filial',
-      cidade: u.cidade || '', ativo: u.ativo !== false
-    }));
-  res.json({ sucesso: true, unidades: lista, ve_todas: visiveis === null });
-});
 
 // ===== FINANCEIRO / CAIXA / TESOURARIA / CONTABILIDADE =====
 // Regras aprovadas em 2026-12-08: toda movimentação financeira passa
@@ -14121,79 +14317,6 @@ app.post('/api/endomarketing', (req, res) => {
   DB.endomarketing = DB.endomarketing || [];
   const comunicado = { id: nextId('endomarketing'), titulo, tipo, mensagem, publico: textoSite(b.publico, 80) || 'todos', data_evento: textoSite(b.data_evento, 20), curso_id: Number(b.curso_id) || null, status: 'PUBLICADO', criado_por: admin.nome, criado_em: agora() };
   DB.endomarketing.push(carimbarEmpresa(req, comunicado)); saveDB(); res.json({ sucesso: true, comunicado });
-});
-
-// ===== COMUNICADO ÀS FILIAIS (voz/painel, 2026-12-13) =====
-// Fluxo seguro: a tela mostra a prévia (título, texto e destinatários) e
-// só envia com confirmação explícita (`confirmado: true`) — sem isso,
-// nada é gravado. Destinatários são validados aqui contra as filiais que
-// o remetente pode ver (matriz/admin total: todas as da empresa; filial:
-// a própria + liberadas). Fica registrado quem enviou, quando e para
-// quem. Entrega pelo canal existente: aviso no painel da filial (aqui e
-// na tela Endomarketing). E-mail/celular NÃO é enviado por esta rota —
-// só quando a frente de notificações estiver publicada e ativada pelo
-// destinatário; até lá a resposta diz isso com todas as letras.
-app.post('/api/comunicados-filiais/enviar', (req, res) => {
-  const usuario = req.usuario;
-  if (!usuario) return res.status(401).json({ sucesso: false, erro: 'Sessão necessária para enviar comunicado.' });
-  const b = req.body || {};
-  if (b.confirmado !== true) {
-    return res.status(400).json({ sucesso: false, erro: 'Comunicado não enviado: confira a prévia e confirme explicitamente na tela antes de enviar.' });
-  }
-  const titulo = textoSite(b.titulo, 120);
-  const mensagem = textoSite(b.mensagem, 1500);
-  if (!titulo || !mensagem) return res.status(400).json({ sucesso: false, erro: 'Preencha título e texto do comunicado.' });
-  const visiveis = unidadesVisiveisDoUsuario(usuario);
-  const unidadesEmpresa = daEmpresa(req, DB.unidades || []);
-  const podeVer = (u) => visiveis === null || visiveis.includes(Number(u.id));
-  let destinatarios;
-  if (Array.isArray(b.unidade_ids) && b.unidade_ids.length) {
-    const ids = [...new Set(b.unidade_ids.map(n => Number(n)).filter(n => Number.isFinite(n) && n > 0))];
-    destinatarios = ids.map(id => unidadesEmpresa.find(u => Number(u.id) === id));
-    if (destinatarios.some(u => !u || !podeVer(u))) {
-      return res.status(403).json({ sucesso: false, erro: 'Comunicado não enviado: há filial destinatária que você não pode ver.' });
-    }
-  } else {
-    destinatarios = unidadesEmpresa.filter(u => podeVer(u) && String(u.tipo || '').toLowerCase() !== 'matriz');
-    if (!destinatarios.length) destinatarios = unidadesEmpresa.filter(podeVer);
-  }
-  if (!destinatarios.length) {
-    return res.status(400).json({ sucesso: false, erro: 'Comunicado não enviado: nenhuma filial destinatária entre as que você pode ver.' });
-  }
-  DB.endomarketing = DB.endomarketing || [];
-  const comunicado = {
-    id: nextId('endomarketing'), titulo, tipo: 'comunicado_filial', mensagem,
-    publico: destinatarios.map(u => u.nome || ('Unidade ' + u.id)).join('; ').slice(0, 500),
-    data_evento: '', curso_id: null, status: 'PUBLICADO',
-    destinatarios: destinatarios.map(u => ({ unidade_id: Number(u.id), nome: u.nome || ('Unidade ' + u.id), cidade: u.cidade || '' })),
-    enviado_por: { id: usuario.id || null, nome: usuario.nome || '', matricula: usuario.matricula || '', unidade_id: usuario.unidade_id || null },
-    criado_por: usuario.nome || '', criado_em: agora(),
-    origem: b.origem === 'voz' ? 'voz' : 'painel', canal: 'painel',
-    auditoria: { acao: 'comunicado_filiais_enviado', em: agora(), por: usuario.nome || '', matricula: usuario.matricula || '', para_unidades: destinatarios.map(u => Number(u.id)) }
-  };
-  DB.endomarketing.push(carimbarEmpresa(req, comunicado));
-  saveDB();
-  res.json({
-    sucesso: true, comunicado,
-    entrega: { canal: 'painel', notificacao_externa: 'nao_enviada', motivo: 'E-mail/celular só com a frente de notificações publicada e ativada pelo destinatário; por enquanto o aviso fica no painel da filial.' }
-  });
-});
-
-// Caixa de entrada do painel: comunicados destinados à unidade do
-// funcionário (matriz/admin total e o remetente veem também os enviados).
-app.get('/api/comunicados-filiais', (req, res) => {
-  const usuario = req.usuario;
-  if (!usuario) return res.status(401).json({ sucesso: false, erro: 'Sessão necessária.' });
-  const veTodas = podeVerTodasFiliais(usuario);
-  const minhaUnidade = Number(usuario.unidade_id);
-  const lista = daEmpresa(req, DB.endomarketing || [])
-    .filter(c => c.tipo === 'comunicado_filial')
-    .filter(c => veTodas
-      || (c.enviado_por && String(c.enviado_por.id) === String(usuario.id))
-      || (Array.isArray(c.destinatarios) && c.destinatarios.some(d => Number(d.unidade_id) === minhaUnidade)))
-    .slice().sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)))
-    .slice(0, 50);
-  res.json({ sucesso: true, comunicados: lista });
 });
 
 app.get('/api/viagens', async (req, res) => {

@@ -22,7 +22,13 @@
  * empresa — sobrevive a restart sem migração), limite de uso e das
  * rotas:
  *
- *   GET  /api/conector-ia                      (ADM: lista + auditoria)
+ *   GET  /api/conector-ia                      (ADM ou funcionário
+ *        liberado: lista + auditoria no alcance de cada um)
+ *   GET  /api/conector-ia/acesso               (logado: tem acesso?)
+ *   POST /api/conector-ia/liberacoes           (ADM: libera/altera
+ *        funcionário — gerar/usar/revogar/revogar-todos + teto)
+ *   POST /api/conector-ia/liberacoes/:id/revogar (ADM: corta o
+ *        funcionário na hora E revoga as chaves vinculadas a ele)
  *   POST /api/conector-ia/chaves               (ADM: cria, mostra 1 vez)
  *   POST /api/conector-ia/chaves/:id/revogar   (ADM: revoga uma)
  *   POST /api/conector-ia/chaves/revogar-todas (ADM: revoga todas)
@@ -89,14 +95,21 @@ function analisarChave(recebida) {
 
 function normalizarPor(por) {
   if (!por || typeof por !== 'object') return null;
+  const id = por.id !== undefined && por.id !== null && por.id !== '' ? String(por.id) : null;
   const matricula = por.matricula ? String(por.matricula) : null;
   const nome = por.nome ? String(por.nome) : null;
-  if (!matricula && !nome) return null;
-  return { matricula, nome };
+  if (!id && !matricula && !nome) return null;
+  return { id, matricula, nome };
+}
+// Dono/vínculo da chave com um funcionário (quem pode usar e cuja
+// revogação de acesso revoga a chave). Chave do ADM sem dono = null.
+function normalizarDono(dono) {
+  const d = normalizarPor(dono);
+  return d && d.id ? d : null;
 }
 
-function validarEscopos(bruto) {
-  if (!Array.isArray(bruto) || !bruto.length) {
+function validarEscopos(bruto, { permitirVazio = false } = {}) {
+  if (!Array.isArray(bruto) || (!bruto.length && !permitirVazio)) {
     return { erro: 'Escolha pelo menos um escopo de leitura para o conector.' };
   }
   const escopos = [];
@@ -116,11 +129,19 @@ function validarNome(bruto) {
 }
 
 function estadoPadrao() {
-  return { chaves: [], auditoria: [] };
+  return { chaves: [], auditoria: [], liberacoes: [] };
+}
+
+// Teto de escopos do funcionário: tudo que ele concede/usa precisa
+// estar dentro do teto que o ADM liberou para ele.
+function escoposDentroDoTeto(escopos, teto) {
+  const limite = new Set(Array.isArray(teto) ? teto : []);
+  return (Array.isArray(escopos) ? escopos : []).every(e => limite.has(e));
 }
 
 const RESULTADOS_AUDITORIA = ['ok', 'negado_escopo', 'negado_revogada', 'negado_limite',
-  'criou_chave', 'revogou_chave', 'revogou_todas'];
+  'criou_chave', 'revogou_chave', 'revogou_todas',
+  'liberou_funcionario', 'alterou_liberacao', 'revogou_funcionario'];
 
 function normalizarEstado(bruto) {
   const estado = estadoPadrao();
@@ -137,6 +158,7 @@ function normalizarEstado(bruto) {
         escopos: (Array.isArray(c.escopos) ? c.escopos : []).filter(e => ESCOPOS_IDS.includes(e)),
         criada_em: c.criada_em ? String(c.criada_em) : null,
         criada_por: normalizarPor(c.criada_por),
+        dono: normalizarDono(c.dono),
         revogada_em: c.revogada_em ? String(c.revogada_em) : null,
         revogada_por: c.revogada_em ? normalizarPor(c.revogada_por) : null,
         ultimo_uso_em: c.ultimo_uso_em ? String(c.ultimo_uso_em) : null
@@ -154,11 +176,41 @@ function normalizarEstado(bruto) {
         chave_nome: a.chave_nome ? String(a.chave_nome).slice(0, NOME_MAX) : null,
         endpoint: a.endpoint ? String(a.endpoint) : null,
         escopo: a.escopo && ESCOPOS_IDS.includes(a.escopo) ? a.escopo : null,
-        por: normalizarPor(a.por)
+        por: normalizarPor(a.por),
+        alvo: normalizarPor(a.alvo)
       }))
       .slice(-AUDITORIA_MAX);
   }
+  if (Array.isArray(bruto.liberacoes)) {
+    const vistos = new Set();
+    estado.liberacoes = bruto.liberacoes
+      .filter(l => l && l.funcionario_id !== undefined && l.funcionario_id !== null && l.funcionario_id !== '')
+      .map(l => ({
+        funcionario_id: String(l.funcionario_id),
+        matricula: l.matricula ? String(l.matricula) : null,
+        nome: l.nome ? String(l.nome) : null,
+        pode_gerar: l.pode_gerar === true,
+        pode_usar: l.pode_usar === true,
+        pode_revogar: l.pode_revogar === true,
+        pode_revogar_todos: l.pode_revogar_todos === true,
+        escopos: (Array.isArray(l.escopos) ? l.escopos : []).filter(e => ESCOPOS_IDS.includes(e)),
+        liberado_em: l.liberado_em ? String(l.liberado_em) : null,
+        liberado_por: normalizarPor(l.liberado_por),
+        atualizado_em: l.atualizado_em ? String(l.atualizado_em) : null,
+        atualizado_por: normalizarPor(l.atualizado_por)
+      }))
+      .filter(l => {
+        if (vistos.has(l.funcionario_id)) return false;
+        vistos.add(l.funcionario_id);
+        return l.pode_gerar || l.pode_usar || l.pode_revogar || l.pode_revogar_todos;
+      });
+  }
   return estado;
+}
+
+function liberacaoDe(estado, funcionarioId) {
+  const e = normalizarEstado(estado);
+  return e.liberacoes.find(l => l.funcionario_id === String(funcionarioId ?? '')) || null;
 }
 
 // Registro público da chave (o que a tela e as respostas mostram):
@@ -171,6 +223,7 @@ function chavePublica(c) {
     escopos: [...c.escopos],
     criada_em: c.criada_em,
     criada_por: c.criada_por,
+    dono: c.dono || null,
     revogada: !!c.revogada_em,
     revogada_em: c.revogada_em,
     revogada_por: c.revogada_por,
@@ -187,14 +240,15 @@ function registrarAuditoria(estado, entrada) {
     chave_nome: entrada.chave_nome || null,
     endpoint: entrada.endpoint || null,
     escopo: entrada.escopo || null,
-    por: normalizarPor(entrada.por)
+    por: normalizarPor(entrada.por),
+    alvo: normalizarPor(entrada.alvo)
   }].slice(-AUDITORIA_MAX);
   return estado;
 }
 
 // Cria a chave: devolve o estado novo, o registro guardado (só hash)
 // e a chave em texto puro — esta última existe só nesta resposta.
-function criarChave(estadoAtual, { nome, escopos, por, em }) {
+function criarChave(estadoAtual, { nome, escopos, por, em, dono }) {
   const estado = normalizarEstado(estadoAtual);
   const ativas = estado.chaves.filter(c => !c.revogada_em);
   if (ativas.length >= CHAVES_ATIVAS_MAX) {
@@ -211,6 +265,7 @@ function criarChave(estadoAtual, { nome, escopos, por, em }) {
     escopos: [...escopos],
     criada_em: String(em),
     criada_por: normalizarPor(por),
+    dono: normalizarDono(dono),
     revogada_em: null,
     revogada_por: null,
     ultimo_uso_em: null
@@ -258,6 +313,77 @@ function revogarTodas(estadoAtual, { por, em }) {
     });
   }
   return { estado, revogadas: ativas.length };
+}
+
+// Libera (ou altera) o acesso de um funcionário ao conector: o que
+// ele pode fazer (gerar chaves, usar/ler, revogar as dele, revogar
+// todas) e o TETO de escopos que ele pode conceder/usar. O ADM
+// mantém acesso total sempre; funcionário sem liberação não acessa
+// tela nem rotas de gestão (checagem no servidor a cada chamada).
+function liberarFuncionario(estadoAtual, { funcionario, permissoes, escopos, por, em }) {
+  const estado = normalizarEstado(estadoAtual);
+  const id = String(funcionario.id);
+  const existente = estado.liberacoes.find(l => l.funcionario_id === id) || null;
+  const liberacao = {
+    funcionario_id: id,
+    matricula: funcionario.matricula ? String(funcionario.matricula) : null,
+    nome: funcionario.nome ? String(funcionario.nome) : null,
+    pode_gerar: permissoes.pode_gerar === true,
+    pode_usar: permissoes.pode_usar === true,
+    pode_revogar: permissoes.pode_revogar === true,
+    pode_revogar_todos: permissoes.pode_revogar_todos === true,
+    escopos: [...escopos],
+    liberado_em: existente ? existente.liberado_em : String(em),
+    liberado_por: existente ? existente.liberado_por : normalizarPor(por),
+    atualizado_em: String(em),
+    atualizado_por: normalizarPor(por)
+  };
+  estado.liberacoes = existente
+    ? estado.liberacoes.map(l => (l.funcionario_id === id ? liberacao : l))
+    : [...estado.liberacoes, liberacao];
+  registrarAuditoria(estado, {
+    em, tipo: 'gestao',
+    resultado: existente ? 'alterou_liberacao' : 'liberou_funcionario',
+    chave_id: null, chave_nome: liberacao.nome, por,
+    alvo: { id, matricula: liberacao.matricula, nome: liberacao.nome }
+  });
+  return { estado, liberacao, nova: !existente };
+}
+
+// Revoga a liberação do funcionário: corta o acesso dele na hora
+// (sessão aberta inclusive — a checagem é por chamada) E revoga
+// todas as chaves vinculadas a ele (dono ou criador). É a regra mais
+// segura: chave que o funcionário gerou/conhece não sobrevive à
+// saída dele; o ADM cria outra se a ferramenta continuar.
+function revogarFuncionario(estadoAtual, { funcionarioId, por, em }) {
+  const estado = normalizarEstado(estadoAtual);
+  const id = String(funcionarioId ?? '');
+  const liberacao = estado.liberacoes.find(l => l.funcionario_id === id) || null;
+  const vinculadas = estado.chaves.filter(c => !c.revogada_em
+    && ((c.dono && c.dono.id === id) || (c.criada_por && c.criada_por.id === id)));
+  if (!liberacao && !vinculadas.length) return { estado, existe: false, revogadas: 0 };
+  estado.liberacoes = estado.liberacoes.filter(l => l.funcionario_id !== id);
+  for (const registro of vinculadas) {
+    registro.revogada_em = String(em);
+    registro.revogada_por = normalizarPor(por);
+    registrarAuditoria(estado, {
+      em, tipo: 'gestao', resultado: 'revogou_chave',
+      chave_id: registro.id, chave_nome: registro.nome, por,
+      alvo: liberacao
+        ? { id, matricula: liberacao.matricula, nome: liberacao.nome }
+        : (vinculadas[0].dono || vinculadas[0].criada_por)
+    });
+  }
+  registrarAuditoria(estado, {
+    em, tipo: 'gestao', resultado: 'revogou_funcionario',
+    chave_id: null,
+    chave_nome: liberacao ? liberacao.nome : null,
+    por,
+    alvo: liberacao
+      ? { id, matricula: liberacao.matricula, nome: liberacao.nome }
+      : { id, matricula: null, nome: null }
+  });
+  return { estado, existe: true, revogadas: vinculadas.length, liberacao };
 }
 
 // Uso da chave (sucesso ou negado) na auditoria + último uso.
@@ -416,6 +542,10 @@ module.exports = {
   criarChave,
   revogarChave,
   revogarTodas,
+  liberacaoDe,
+  liberarFuncionario,
+  revogarFuncionario,
+  escoposDentroDoTeto,
   registrarUso,
   fatiarDiagnostico,
   detalheEstoque,

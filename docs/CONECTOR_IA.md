@@ -28,6 +28,42 @@ LcA-ERP, com chave própria criada pelo ADM da empresa.
 Limites: até 10 conectores ativos por empresa; 120 chamadas por
 minuto por chave (`429` acima disso).
 
+## Acesso de funcionários (liberação pelo ADM)
+
+O ADM mantém **acesso total**. Além dele, o ADM pode liberar
+funcionários um a um, na seção **Acesso de funcionários ao
+conector** da mesma tela, escolhendo:
+
+- **Pode gerar chaves** — cria conectores vinculados a ele, só com
+  escopos dentro do teto.
+- **Pode usar/ler** — acessa a tela, vê os conectores vinculados a
+  ele e a auditoria deles.
+- **Pode revogar** — revoga os conectores vinculados a ele.
+- **Pode revogar TODOS** — revoga qualquer conector da empresa,
+  inclusive o botão Revogar TODOS (permissão separada e explícita).
+- **Teto de escopos** — o máximo que ele pode conceder/usar
+  (ex.: só `vendas`). Pedir escopo acima do teto recebe `403`.
+
+Regras:
+
+- Funcionário **sem liberação** não vê o menu, não abre a tela e
+  recebe `403` claro em todas as rotas de gestão. A checagem é no
+  servidor, **a cada chamada**: liberar/alterar/revogar vale na
+  hora, mesmo com a sessão do funcionário já aberta.
+- Funcionário liberado vê **só os conectores vinculados a ele**
+  (dono ou criador) e a auditoria deles — nunca os do ADM nem os de
+  colegas. O ADM também pode criar uma chave já vinculada a um
+  funcionário liberado (dentro do teto dele).
+- **Revogar a liberação do funcionário revoga junto todas as
+  chaves vinculadas a ele** (efeito imediato, `401`). É a regra mais
+  segura: chave que o funcionário gerou ou conhecia não sobrevive à
+  saída dele. Se a ferramenta continuar, o ADM cria um conector
+  novo. Chaves do ADM e de outros funcionários não são afetadas.
+- Tudo auditado na tela: liberar, alterar, revogar funcionário,
+  gerar/usar/revogar chave — com quem fez, quando e sobre quem.
+- Empresa sem liberação nenhuma (inclusive a Casa de Assados) se
+  comporta exatamente como antes: só o ADM acessa.
+
 ## Escopos (somente leitura, agregados)
 
 | Escopo | Endpoint | O que sai |
@@ -64,13 +100,16 @@ Contrato machine-readable: `GET /api/conector/v1/openapi.json`
 
 | Rota | O que faz |
 |---|---|
-| `GET /api/conector-ia` | Lista conectores (sem hash), auditoria, escopos e endpoints. |
-| `POST /api/conector-ia/chaves` `{ nome, escopos: [...] }` | Cria; devolve a chave **só nesta resposta** (`201`). |
-| `POST /api/conector-ia/chaves/:id/revogar` | Revoga um conector (idempotente). |
-| `POST /api/conector-ia/chaves/revogar-todas` | Revoga todos os ativos de uma vez. |
+| `GET /api/conector-ia/acesso` | Qualquer logado: `{ acesso, eh_adm, liberacao }` (menu/tela). |
+| `GET /api/conector-ia` | Lista conectores (sem hash), auditoria, escopos e endpoints — ADM vê tudo; funcionário liberado, só os dele. Sem liberação: `403`. |
+| `POST /api/conector-ia/liberacoes` `{ funcionario_id, pode_gerar, pode_usar, pode_revogar, pode_revogar_todos, escopos: [...] }` | Só ADM: libera/altera funcionário e o teto dele. |
+| `POST /api/conector-ia/liberacoes/:funcionarioId/revogar` | Só ADM: corta o funcionário na hora e revoga as chaves vinculadas a ele. |
+| `POST /api/conector-ia/chaves` `{ nome, escopos: [...], dono_funcionario_id? }` | Cria; devolve a chave **só nesta resposta** (`201`). Funcionário: só com `pode_gerar` e dentro do teto. |
+| `POST /api/conector-ia/chaves/:id/revogar` | Revoga um conector (idempotente). Funcionário: só os dele, salvo `pode_revogar_todos`. |
+| `POST /api/conector-ia/chaves/revogar-todas` | Revoga todos os ativos de uma vez (ADM ou `pode_revogar_todos`). |
 
-A empresa é sempre a da sessão do ADM — ADM de uma empresa não cria
-nem revoga conector de outra. Funcionário comum e diretoria de grupo
+A empresa é sempre a da sessão — ninguém cria nem revoga conector
+de outra empresa. Funcionário sem liberação e diretoria de grupo
 recebem `403`. Revogar continua possível mesmo com a assinatura
 bloqueada (sessão restrita): cortar acesso externo nunca espera o
 pagamento.

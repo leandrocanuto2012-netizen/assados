@@ -212,11 +212,61 @@ test('conector IA: criar 2, escopos, isolamento, revogar uma, revogar todos, aud
   // lista/auditoria sobrevivem.
   const c3 = await api('/api/conector-ia/chaves', { method: 'POST', token: a.token, body: { nome: 'Pós-restart', escopos: ['vendas'] } });
   assert.equal(c3.status, 201);
+
+  // ===== Acesso por funcionário liberado pelo ADM =====
+  // Sem liberação: acesso=false e gestão 403 (já conferido acima).
+  r = await api('/api/conector-ia/acesso', { token: comum.token });
+  assert.deepEqual({ acesso: r.json.acesso, eh_adm: r.json.eh_adm }, { acesso: false, eh_adm: false });
+  r = await api('/api/conector-ia', { token: a.token });
+  const funcComum = r.json.conector.funcionarios.find(f => f.matricula === 'TST-CON-COMUM-A');
+  assert.ok(funcComum && !funcComum.eh_adm, 'funcionário listado para o ADM liberar');
+  // Funcionário não libera a si mesmo; ADM libera com teto vendas.
+  assert.equal((await api('/api/conector-ia/liberacoes', {
+    method: 'POST', token: comum.token,
+    body: { funcionario_id: funcComum.id, pode_gerar: true, escopos: ['contas'] }
+  })).status, 403, 'funcionário não se libera');
+  r = await api('/api/conector-ia/liberacoes', {
+    method: 'POST', token: a.token,
+    body: { funcionario_id: funcComum.id, pode_gerar: true, pode_usar: true, pode_revogar: true, escopos: ['vendas'] }
+  });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(r.json.liberacao.pode_revogar_todos, false);
+  // Liberado: acesso=true, lista só o dele (vazia), gera dentro do
+  // teto, escopo acima do teto = 403, lê com a chave dele.
+  r = await api('/api/conector-ia/acesso', { token: comum.token });
+  assert.equal(r.json.acesso, true);
+  r = await api('/api/conector-ia', { token: comum.token });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.conector.chaves.length, 0, 'não vê conectores do ADM');
+  assert.deepEqual(r.json.conector.escopos_disponiveis.map(e => e.id), ['vendas'], 'escopos = teto');
+  const cFunc = await api('/api/conector-ia/chaves', { method: 'POST', token: comum.token, body: { nome: 'IA do funcionário', escopos: ['vendas'] } });
+  assert.equal(cFunc.status, 201, JSON.stringify(cFunc.json));
+  assert.equal(cFunc.json.registro.dono.matricula, 'TST-CON-COMUM-A', 'chave vinculada ao funcionário');
+  assert.equal((await api('/api/conector-ia/chaves', { method: 'POST', token: comum.token, body: { nome: 'Acima do teto', escopos: ['contas'] } })).status, 403, 'acima do teto negado');
+  assert.equal((await api('/api/conector/v1/vendas', { chave: cFunc.json.chave })).status, 200, 'lê dentro do teto');
+  assert.equal((await api('/api/conector/v1/contas', { chave: cFunc.json.chave })).status, 403);
+  // Não revoga conector do ADM nem revoga todos sem a permissão.
+  assert.equal((await api(`/api/conector-ia/chaves/${c3.json.registro.id}/revogar`, { method: 'POST', token: comum.token, body: {} })).status, 403, 'não revoga do ADM');
+  assert.equal((await api('/api/conector-ia/chaves/revogar-todas', { method: 'POST', token: comum.token, body: {} })).status, 403, 'sem pode_revogar_todos');
+  // ADM revoga a liberação: corta na hora (mesma sessão) e a chave
+  // do funcionário cai; a do ADM segue.
+  r = await api(`/api/conector-ia/liberacoes/${funcComum.id}/revogar`, { method: 'POST', token: a.token, body: {} });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(r.json.chaves_revogadas, 1);
+  assert.equal((await api('/api/conector-ia', { token: comum.token })).status, 403, 'cortado na hora, sessão aberta');
+  assert.equal((await api('/api/conector/v1/vendas', { chave: cFunc.json.chave })).status, 401, 'chave do funcionário revogada junto');
+  assert.equal((await api('/api/conector/v1/vendas', { chave: c3.json.chave })).status, 200, 'chave do ADM segue');
+  r = await api('/api/conector-ia', { token: a.token });
+  const resultadosFunc = r.json.conector.auditoria.map(x => x.resultado);
+  assert.ok(resultadosFunc.includes('liberou_funcionario') && resultadosFunc.includes('revogou_funcionario'),
+    'auditoria de liberação/revogação do funcionário');
   await parar();
   await subir();
   assert.equal((await api('/api/conector/v1/vendas', { chave: c3.json.chave })).status, 200, 'chave sobrevive a restart');
   const sessaoA = await login('TST-CON-ADM-A');
   r = await api('/api/conector-ia', { token: sessaoA.token });
-  assert.equal(r.json.conector.chaves.length, 3);
+  assert.equal(r.json.conector.chaves.length, 4);
   assert.ok(r.json.conector.auditoria.length >= auditoria.length);
+  const comumDepois = await login('TST-CON-COMUM-A');
+  assert.equal((await api('/api/conector-ia', { token: comumDepois.token })).status, 403, 'revogação do funcionário sobrevive a restart');
 });
