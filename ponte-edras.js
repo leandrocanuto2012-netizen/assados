@@ -17,6 +17,10 @@
  *
  *   GET  /api/ponte-edras/autorizacao   (ADM da empresa)
  *   POST /api/ponte-edras/autorizacao   (ADM: { autorizar: true|false })
+ *   GET  /api/ponte-edras/ecossistema   (qualquer usuário logado da
+ *        empresa: estado do selo LcA ECO AI / LcA ERP, só booleanos)
+ *   GET  /api/ponte-edras/estado?empresa_id=<id>
+ *        header X-Ponte-Secret: só { autorizado: true|false }
  *   GET  /api/ponte-edras/diagnostico?empresa_id=<id>
  *        header X-Ponte-Secret = env PONTE_EDRAS_SECRET
  *        sem env -> 503 · segredo errado/ausente -> 401
@@ -95,6 +99,26 @@ function aplicarAutorizacao(estadoAtual, { autorizar, por, em }) {
   estado.historico = [...estado.historico, { acao: alvo ? 'autorizou' : 'revogou', em: String(em), por: ator }]
     .slice(-HISTORICO_MAX);
   return { estado, mudou: true };
+}
+
+// Indicador de ecossistema (selo do painel): verde "LcA ECO AI" só
+// quando a empresa autorizou a ponte, a assinatura dela não está
+// vencida/bloqueada (estados reais de assinatura.js) E a ponte está
+// configurada no servidor (PONTE_EDRAS_SECRET presente — sem ele o
+// EDRAS recebe 503 e não lê nada, então verde seria falso). Revogar,
+// vencer, bloquear ou desconfigurar volta para o vermelho "LcA ERP"
+// — o nome do sistema em que o cliente está. Trial/ativa/isenta/sem
+// plano não desligam o selo por si sós: quem liga é o opt-in. É
+// indicador visual; a regra de leitura do diagnóstico continua
+// sendo só o opt-in (+ segredo, conferido na rota).
+function estadoEcossistema({ autorizado, situacaoAssinatura, ponteConfigurada } = {}) {
+  const optIn = autorizado === true;
+  const situacao = String(situacaoAssinatura || '');
+  if (!optIn) return { ligado: false, autorizado: false, motivo: 'sem_autorizacao' };
+  if (situacao === 'bloqueada') return { ligado: false, autorizado: true, motivo: 'assinatura_bloqueada' };
+  if (situacao === 'vencida') return { ligado: false, autorizado: true, motivo: 'assinatura_vencida' };
+  if (ponteConfigurada === false) return { ligado: false, autorizado: true, motivo: 'ponte_nao_configurada' };
+  return { ligado: true, autorizado: true, motivo: 'autorizado' };
 }
 
 function registrarLeitura(estadoAtual, { em, resultado }) {
@@ -257,6 +281,7 @@ module.exports = {
   estadoPadrao,
   normalizarEstado,
   aplicarAutorizacao,
+  estadoEcossistema,
   registrarLeitura,
   montarDiagnostico,
   somarDiasISO

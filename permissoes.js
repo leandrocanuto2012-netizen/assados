@@ -215,7 +215,10 @@ const ROTAS_PUBLICAS = [
   // Ponte EDRAS 360°: leitura servidor-a-servidor autenticada pelo
   // segredo compartilhado (X-Ponte-Secret) + opt-in da empresa, tudo
   // conferido no handler — sem segredo/opt-in, 401/403 e nada sai.
-  { metodo: 'GET', re: /^\/api\/ponte-edras\/diagnostico$/ }
+  // /estado é o booleano mínimo do opt-in (selo do ecossistema no
+  // EDRAS), com o mesmo segredo conferido no handler.
+  { metodo: 'GET', re: /^\/api\/ponte-edras\/diagnostico$/ },
+  { metodo: 'GET', re: /^\/api\/ponte-edras\/estado$/ }
 ];
 
 function rotaPublica(metodo, caminho) {
@@ -328,7 +331,8 @@ const POLITICA = {
   'assinatura': { ler: null, escrever: null },
   'plataforma': { ler: null, escrever: null },
   // Ponte EDRAS: o handler decide — autorização só do ADM da empresa
-  // (sessão); a leitura do diagnóstico é rota pública com segredo.
+  // (sessão), selo do ecossistema para qualquer logado da empresa;
+  // diagnóstico/estado são rotas públicas com segredo.
   'ponte-edras': { ler: null, escrever: null }
 };
 

@@ -45,6 +45,41 @@ test('opt-in: autorizar/revogar registra quem/quando; repetir não duplica', () 
   assert.equal(ponte.normalizarEstado({ autorizado: 'sim' }).autorizado, false);
 });
 
+test('ecossistema: verde só com opt-in e assinatura não vencida/bloqueada', () => {
+  // Sem opt-in: vermelho LcA ERP, qualquer que seja a assinatura.
+  for (const situacaoAssinatura of ['isenta', 'trial', 'ativa', 'sem_plano', 'vencida', 'bloqueada', null, undefined]) {
+    assert.deepEqual(
+      ponte.estadoEcossistema({ autorizado: false, situacaoAssinatura }),
+      { ligado: false, autorizado: false, motivo: 'sem_autorizacao' },
+      String(situacaoAssinatura));
+  }
+  // Autorizado + assinatura em dia (ou isenta/trial/sem plano): verde.
+  for (const situacaoAssinatura of ['isenta', 'trial', 'ativa', 'sem_plano', null, undefined, '']) {
+    assert.deepEqual(
+      ponte.estadoEcossistema({ autorizado: true, situacaoAssinatura }),
+      { ligado: true, autorizado: true, motivo: 'autorizado' },
+      String(situacaoAssinatura));
+  }
+  // Autorizado mas vencida/bloqueada: vermelho, motivo da assinatura.
+  assert.deepEqual(
+    ponte.estadoEcossistema({ autorizado: true, situacaoAssinatura: 'vencida' }),
+    { ligado: false, autorizado: true, motivo: 'assinatura_vencida' });
+  assert.deepEqual(
+    ponte.estadoEcossistema({ autorizado: true, situacaoAssinatura: 'bloqueada' }),
+    { ligado: false, autorizado: true, motivo: 'assinatura_bloqueada' });
+  // Autorizado mas ponte sem segredo no servidor: vermelho (o EDRAS
+  // receberia 503 — verde seria falso). Configurada: verde.
+  assert.deepEqual(
+    ponte.estadoEcossistema({ autorizado: true, situacaoAssinatura: 'trial', ponteConfigurada: false }),
+    { ligado: false, autorizado: true, motivo: 'ponte_nao_configurada' });
+  assert.deepEqual(
+    ponte.estadoEcossistema({ autorizado: true, situacaoAssinatura: 'trial', ponteConfigurada: true }),
+    { ligado: true, autorizado: true, motivo: 'autorizado' });
+  // Entrada vazia/estranha nunca liga.
+  assert.equal(ponte.estadoEcossistema().ligado, false);
+  assert.equal(ponte.estadoEcossistema({ autorizado: 'sim' }).ligado, false);
+});
+
 test('diagnóstico: fixture com números conferidos à mão', () => {
   // hoje = 2026-12-12; janela 90d = 2026-09-14..2026-12-12.
   const d = ponte.montarDiagnostico({

@@ -110,6 +110,16 @@ test('ponte EDRAS: 503 sem segredo, 401/403/200 com segredo, revogar e isolament
   let r = await api(`/api/ponte-edras/diagnostico?empresa_id=${a.empresaId}`, { segredo: 'qualquer' });
   assert.equal(r.status, 503);
   assert.equal(r.json.erro, 'Ponte EDRAS não configurada');
+  // Estado mínimo (selo do EDRAS) sem segredo no servidor: 503 também.
+  r = await api(`/api/ponte-edras/estado?empresa_id=${a.empresaId}`, { segredo: 'qualquer' });
+  assert.equal(r.status, 503);
+  // Selo do painel sem opt-in: vermelho (ligado=false).
+  r = await api('/api/ponte-edras/ecossistema', { token: a.token });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.deepEqual(
+    { mostrar: r.json.ecossistema.mostrar, ligado: r.json.ecossistema.ligado, autorizado: r.json.ecossistema.autorizado, motivo: r.json.ecossistema.motivo },
+    { mostrar: true, ligado: false, autorizado: false, motivo: 'sem_autorizacao' });
+  assert.equal((await api('/api/ponte-edras/ecossistema')).status, 401, 'selo sem sessão');
 
   r = await api('/api/ponte-edras/autorizacao', { token: a.token });
   assert.equal(r.status, 200);
@@ -133,10 +143,29 @@ test('ponte EDRAS: 503 sem segredo, 401/403/200 com segredo, revogar e isolament
   const comum = await login('TST-PONTE-COMUM-A');
   assert.equal((await api('/api/ponte-edras/autorizacao', { token: comum.token })).status, 403);
   assert.equal((await api('/api/ponte-edras/autorizacao', { method: 'POST', token: comum.token, body: { autorizar: true } })).status, 403);
+  // Mas o selo do ecossistema o comum lê (só booleanos, sem histórico).
+  r = await api('/api/ponte-edras/ecossistema', { token: comum.token });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(r.json.ecossistema.ligado, false);
+  assert.ok(!('historico' in r.json.ecossistema) && !('autorizado_por' in r.json.ecossistema));
   // Sem sessão também não.
   assert.equal((await api('/api/ponte-edras/autorizacao')).status, 401);
   // Corpo inválido do ADM = 400 claro.
   assert.equal((await api('/api/ponte-edras/autorizacao', { method: 'POST', token: a.token, body: { autorizar: 'sim' } })).status, 400);
+
+  // Erro de comunicação nunca vira verde falso: B autoriza SEM
+  // segredo no servidor -> selo continua vermelho
+  // (ponte_nao_configurada) e o estado responde 503. O histórico
+  // registra autorizou/revogou mesmo assim.
+  r = await api('/api/ponte-edras/autorizacao', { method: 'POST', token: b.token, body: { autorizar: true } });
+  assert.equal(r.json.autorizacao.autorizado, true);
+  r = await api('/api/ponte-edras/ecossistema', { token: b.token });
+  assert.deepEqual(
+    { ligado: r.json.ecossistema.ligado, autorizado: r.json.ecossistema.autorizado, motivo: r.json.ecossistema.motivo, ponte: r.json.ecossistema.ponte_configurada },
+    { ligado: false, autorizado: true, motivo: 'ponte_nao_configurada', ponte: false });
+  assert.equal((await api(`/api/ponte-edras/estado?empresa_id=${b.empresaId}`, { segredo: 'qualquer' })).status, 503);
+  r = await api('/api/ponte-edras/autorizacao', { method: 'POST', token: b.token, body: { autorizar: false } });
+  assert.deepEqual(r.json.autorizacao.historico.map(h => h.acao), ['revogou', 'autorizou'], 'histórico gravado (mais recente primeiro)');
 
   await parar();
 
@@ -160,6 +189,18 @@ test('ponte EDRAS: 503 sem segredo, 401/403/200 com segredo, revogar e isolament
   r = await api('/api/ponte-edras/diagnostico?empresa_id=999999', { segredo: SEGREDO });
   assert.equal(r.status, 403);
 
+  // Estado mínimo com segredo: 401 sem/errado (não confirma
+  // existência), 400 sem empresa_id, e só o booleano na resposta.
+  assert.equal((await api(`/api/ponte-edras/estado?empresa_id=${a.empresaId}`)).status, 401, 'estado sem header');
+  assert.equal((await api(`/api/ponte-edras/estado?empresa_id=${a.empresaId}`, { segredo: 'errado' })).status, 401, 'estado segredo errado');
+  assert.equal((await api('/api/ponte-edras/estado', { segredo: SEGREDO })).status, 400, 'estado sem empresa_id');
+  assert.equal((await api('/api/ponte-edras/estado?empresa_id=2.0', { segredo: SEGREDO })).status, 400, 'estado empresa_id não estrito');
+  r = await api(`/api/ponte-edras/estado?empresa_id=${a.empresaId}`, { segredo: SEGREDO });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.json, { autorizado: false }, 'sem opt-in: só o booleano');
+  r = await api('/api/ponte-edras/estado?empresa_id=999999', { segredo: SEGREDO });
+  assert.deepEqual(r.json, { autorizado: false }, 'inexistente: mesmo false, não confirma existência');
+
   // ADM de A autoriza (empresa vem da sessão; corpo com empresa_id de
   // B é ignorado — B continua sem opt-in).
   r = await api('/api/ponte-edras/autorizacao', {
@@ -174,6 +215,28 @@ test('ponte EDRAS: 503 sem segredo, 401/403/200 com segredo, revogar e isolament
 
   r = await api(`/api/ponte-edras/diagnostico?empresa_id=${b.empresaId}`, { segredo: SEGREDO });
   assert.equal(r.status, 403, 'B não foi autorizada pelo ADM de A');
+
+  // Autorizado + segredo configurado: estado true e selo VERDE para
+  // ADM e funcionário comum de A; B continua vermelho.
+  r = await api(`/api/ponte-edras/estado?empresa_id=${a.empresaId}`, { segredo: SEGREDO });
+  assert.deepEqual(r.json, { autorizado: true });
+  r = await api('/api/ponte-edras/ecossistema', { token: a.token });
+  assert.deepEqual(
+    { ligado: r.json.ecossistema.ligado, motivo: r.json.ecossistema.motivo, ponte: r.json.ecossistema.ponte_configurada },
+    { ligado: true, motivo: 'autorizado', ponte: true }, 'selo verde de A');
+  const comum2 = await login('TST-PONTE-COMUM-A');
+  r = await api('/api/ponte-edras/ecossistema', { token: comum2.token });
+  assert.equal(r.json.ecossistema.ligado, true, 'selo verde também para o comum');
+  r = await api('/api/ponte-edras/ecossistema', { token: b.token });
+  assert.equal(r.json.ecossistema.ligado, false, 'B segue vermelho');
+  // Leitura de estado NÃO grava auditoria (desenho: só o diagnóstico,
+  // que entrega dado, entra em leituras) nem mexe no histórico.
+  const leiturasAntes = (await api('/api/ponte-edras/autorizacao', { token: a.token })).json.autorizacao.leituras.length;
+  await api(`/api/ponte-edras/estado?empresa_id=${a.empresaId}`, { segredo: SEGREDO });
+  await api(`/api/ponte-edras/estado?empresa_id=${a.empresaId}`, { segredo: 'errado' });
+  const depois = (await api('/api/ponte-edras/autorizacao', { token: a.token })).json.autorizacao;
+  assert.equal(depois.leituras.length, leiturasAntes, 'estado não grava leitura');
+  assert.equal(depois.historico.length, 1, 'estado não mexe no histórico');
 
   r = await api(`/api/ponte-edras/diagnostico?empresa_id=${a.empresaId}`, { segredo: SEGREDO });
   assert.equal(r.status, 200, JSON.stringify(r.json));
@@ -214,8 +277,68 @@ test('ponte EDRAS: 503 sem segredo, 401/403/200 com segredo, revogar e isolament
   assert.equal(r.json.autorizacao.historico.length, 2);
   r = await api(`/api/ponte-edras/diagnostico?empresa_id=${a.empresaId}`, { segredo: SEGREDO });
   assert.equal(r.status, 403, 'revogado recusa na hora');
+  // Revogado: estado false e selo volta ao vermelho na hora.
+  r = await api(`/api/ponte-edras/estado?empresa_id=${a.empresaId}`, { segredo: SEGREDO });
+  assert.deepEqual(r.json, { autorizado: false });
+  r = await api('/api/ponte-edras/ecossistema', { token: a.token });
+  assert.deepEqual(
+    { ligado: r.json.ecossistema.ligado, motivo: r.json.ecossistema.motivo },
+    { ligado: false, motivo: 'sem_autorizacao' }, 'selo vermelho após revogar');
 
   // Empresa 1 sem opt-in: recusada como qualquer outra (nada muda p/ Assados).
   r = await api('/api/ponte-edras/diagnostico?empresa_id=1', { segredo: SEGREDO });
   assert.equal(r.status, 403);
+  r = await api('/api/ponte-edras/estado?empresa_id=1', { segredo: SEGREDO });
+  assert.deepEqual(r.json, { autorizado: false }, 'Assados sem opt-in: estado false (selo vermelho)');
+
+  // ===== Assinatura bloqueada (modo total): selo vermelho mesmo
+  // autorizado, rota do selo liberada na sessão restrita, Assados
+  // (empresa 1, isenta, sem opt-in) vermelha como sempre =====
+  await parar();
+  await subir({
+    PONTE_EDRAS_SECRET: SEGREDO,
+    ASSINATURA_MODO: 'total',
+    PLATAFORMA_ADMIN_MATRICULAS: 'TST-PONTE-ADM-B'
+  });
+  a.token = (await login('TST-PONTE-ADM-A')).token;
+  b.token = (await login('TST-PONTE-ADM-B')).token;
+  const comum3 = await login('TST-PONTE-COMUM-A');
+  // Assados local (seed adm): isenta, sem opt-in -> vermelho LcA ERP.
+  const adm1 = await api('/api/login', { method: 'POST', body: { matricula: 'adm', senha: '123' } });
+  assert.equal(adm1.status, 200, 'login empresa 1 local');
+  r = await api('/api/ponte-edras/ecossistema', { token: adm1.json.token });
+  assert.deepEqual(
+    { ligado: r.json.ecossistema.ligado, motivo: r.json.ecossistema.motivo, situacao: r.json.ecossistema.assinatura_situacao },
+    { ligado: false, motivo: 'sem_autorizacao', situacao: 'isenta' }, 'Assados vermelha, resto igual');
+  // A autoriza (verde) e a plataforma vence a assinatura dela.
+  r = await api('/api/ponte-edras/autorizacao', { method: 'POST', token: a.token, body: { autorizar: true } });
+  assert.equal(r.json.autorizacao.autorizado, true);
+  r = await api('/api/ponte-edras/ecossistema', { token: a.token });
+  assert.equal(r.json.ecossistema.ligado, true, 'verde antes de vencer');
+  const diaRelativo = (dias) => new Date(Date.now() + dias * 86400000).toISOString().slice(0, 10);
+  r = await api(`/api/plataforma/empresas/${a.empresaId}/vencimento`, {
+    method: 'POST', token: b.token, body: { vencimento: diaRelativo(-30), motivo: 'teste selo bloqueada' }
+  });
+  assert.equal(r.json.assinatura.situacao, 'bloqueada', JSON.stringify(r.json));
+  // Bloqueio real no modo total (comum 402), mas o selo responde 200
+  // vermelho para ADM restrito e comum — nunca verde falso.
+  assert.equal((await api('/api/produtos', { token: comum3.token })).status, 402, 'bloqueio total vigente');
+  for (const [quem, token] of [['ADM restrito', a.token], ['comum', comum3.token]]) {
+    r = await api('/api/ponte-edras/ecossistema', { token });
+    assert.equal(r.status, 200, 'selo liberado no bloqueio: ' + quem);
+    assert.deepEqual(
+      { ligado: r.json.ecossistema.ligado, autorizado: r.json.ecossistema.autorizado, motivo: r.json.ecossistema.motivo },
+      { ligado: false, autorizado: true, motivo: 'assinatura_bloqueada' }, 'vermelho por assinatura: ' + quem);
+  }
+  // O opt-in em si não muda com a assinatura: estado segue true
+  // (quem combina com a assinatura é o selo de cada lado).
+  r = await api(`/api/ponte-edras/estado?empresa_id=${a.empresaId}`, { segredo: SEGREDO });
+  assert.deepEqual(r.json, { autorizado: true });
+  // Regularizou o vencimento: verde de volta, sem reautorizar.
+  r = await api(`/api/plataforma/empresas/${a.empresaId}/vencimento`, {
+    method: 'POST', token: b.token, body: { vencimento: diaRelativo(30), motivo: 'teste selo regularizada' }
+  });
+  assert.equal(r.json.assinatura.situacao, 'ativa');
+  r = await api('/api/ponte-edras/ecossistema', { token: a.token });
+  assert.equal(r.json.ecossistema.ligado, true, 'verde de volta após regularizar');
 });

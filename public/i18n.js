@@ -47,6 +47,12 @@
     ['Não foi possível alterar a permissão.', 'Could not change the permission.', 'No se pudo cambiar el permiso.'],
     ['Fechamento não confirmado', 'Closing not confirmed', 'Cierre no confirmado'],
 
+    /* ===== selo do ecossistema (topo do painel) ===== */
+    ['— ecossistema ligado', '— ecosystem connected', '— ecosistema conectado'],
+    ['— ecossistema desligado', '— ecosystem disconnected', '— ecosistema desconectado'],
+    ['LcA ECO AI — ecossistema ligado', 'LcA ECO AI — ecosystem connected', 'LcA ECO AI — ecosistema conectado'],
+    ['LcA ERP — ecossistema desligado', 'LcA ERP — ecosystem disconnected', 'LcA ERP — ecosistema desconectado'],
+
     /* ===== ações comuns ===== */
     ['Salvar', 'Save', 'Guardar'],
     ['Cancelar', 'Cancel', 'Cancelar'],

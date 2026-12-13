@@ -445,7 +445,7 @@ app.use((req, res, next) => {
   // ERP). Ficam livres login/status/identidade e a vitrine com ?loja=.
   if (permissoes.rotaPublica(req.method, caminho)
     && (req.loja_empresa_id
-      || ['/api/login', '/api/logout', '/api/status', '/api/health', '/api/empresa-publica', '/api/ponte-edras/diagnostico'].includes(caminho))) {
+      || ['/api/login', '/api/logout', '/api/status', '/api/health', '/api/empresa-publica', '/api/ponte-edras/diagnostico', '/api/ponte-edras/estado'].includes(caminho))) {
     return next();
   }
   if (usuario.tipo_usuario === 'diretoria' || usuario.tipo_sessao === 'diretoria') return next();
@@ -2435,6 +2435,64 @@ app.post('/api/ponte-edras/autorizacao', async (req, res) => {
       : 'Autorização revogada. O EDRAS 360° não lê mais nada desta empresa a partir de agora.',
     autorizacao: resumoAutorizacaoPonteEdras(empresa)
   });
+});
+
+// Selo do ecossistema no topo do painel (LcA ECO AI verde / LcA ERP
+// vermelho): qualquer usuário logado da empresa lê só o estado —
+// booleanos e motivo, sem histórico, sem quem autorizou (isso é do
+// cartão do ADM). Verde só com opt-in ativo, assinatura não
+// vencida/bloqueada e ponte configurada (estadoEcossistema). Diretoria de
+// grupo não tem empresa própria: mostrar=false e o painel esconde.
+app.get('/api/ponte-edras/ecossistema', (req, res) => {
+  if (req.usuario && (req.usuario.tipo_usuario === 'diretoria' || req.usuario.tipo_sessao === 'diretoria')) {
+    return res.json({ sucesso: true, ecossistema: { mostrar: false, ligado: false, autorizado: false, motivo: 'sem_empresa', assinatura_situacao: null } });
+  }
+  const empresa = empresaAssinaturaDe(empresaIdDe(req));
+  if (!empresa) {
+    return res.status(404).json({ sucesso: false, erro: 'Empresa da sessão não encontrada.' });
+  }
+  const estado = lerEstadoPonteEdras(empresa.id);
+  const { estado: estadoAssinatura } = assinaturaDaEmpresa(empresa);
+  const ponteConfigurada = !!String(process.env.PONTE_EDRAS_SECRET || '').trim();
+  const eco = ponteEdras.estadoEcossistema({
+    autorizado: estado.autorizado,
+    situacaoAssinatura: estadoAssinatura.situacao,
+    ponteConfigurada
+  });
+  res.json({
+    sucesso: true,
+    ecossistema: {
+      mostrar: true, ...eco,
+      assinatura_situacao: estadoAssinatura.situacao,
+      ponte_configurada: ponteConfigurada
+    }
+  });
+});
+
+// Estado mínimo para o selo do lado EDRAS (rota pública no
+// permissoes.js, autenticada pelo segredo — nunca por sessão):
+// responde SÓ { autorizado: true|false }. Sem env -> 503; segredo
+// errado/ausente -> 401 (antes de olhar a empresa: não confirma
+// existência para quem não tem o segredo); empresa inexistente ou
+// sem opt-in -> { autorizado: false }. Sem auditoria de leitura:
+// não sai dado nenhum, só o booleano do opt-in.
+app.get('/api/ponte-edras/estado', (req, res) => {
+  const segredoServidor = String(process.env.PONTE_EDRAS_SECRET || '');
+  if (!segredoServidor.trim()) {
+    return res.status(503).json({ erro: 'Ponte EDRAS não configurada' });
+  }
+  if (!ponteEdras.segredoConfere(req.get('X-Ponte-Secret'), segredoServidor)) {
+    return res.status(401).json({ erro: 'Segredo da ponte inválido ou ausente' });
+  }
+  const empresaIdBruto = (req.query || {}).empresa_id;
+  const empresaId = typeof empresaIdBruto === 'string' && /^[0-9]+$/.test(empresaIdBruto)
+    ? Number(empresaIdBruto) : NaN;
+  if (!Number.isSafeInteger(empresaId) || empresaId <= 0) {
+    return res.status(400).json({ erro: 'Informe empresa_id válido.' });
+  }
+  const empresa = empresaAssinaturaDe(empresaId);
+  const autorizado = empresa ? lerEstadoPonteEdras(empresa.id).autorizado === true : false;
+  res.json({ autorizado });
 });
 
 // Leitura do EDRAS (rota pública no permissoes.js, autenticada pelo

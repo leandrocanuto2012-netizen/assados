@@ -258,9 +258,12 @@ function mensagemSituacao(estado, modo) {
 
 // Rotas que continuam abertas mesmo com a empresa bloqueada: pagar,
 // ver a própria situação, sair, trocar a própria senha e exportar.
+// O estado do selo do ecossistema (só leitura, booleanos) também fica
+// aberto: é ele que mostra o vermelho "LcA ERP" na sessão restrita.
 const ROTAS_LIBERADAS_BLOQUEIO = [
   /^\/api\/assinatura(\/|$)/,
   /^\/api\/plataforma(\/|$)/,
+  /^\/api\/ponte-edras\/ecossistema$/,
   /^\/api\/logout$/,
   /^\/api\/session$/,
   /^\/api\/senha\/trocar$/,

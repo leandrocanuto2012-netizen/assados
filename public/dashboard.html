@@ -222,6 +222,20 @@ body:not(.menu-filtrado) [data-so-adm]{visibility:hidden !important;}
 main.content{margin-left:248px;margin-top:56px;padding:28px;flex:1;min-width:0}
 .srv-pill{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;border:1px solid #bbf7d0;background:#dcfce7;color:#15803d;font-weight:700;font-size:12px;cursor:pointer;white-space:nowrap;font-family:inherit}
 .srv-pill.off{background:#fee2e2;border-color:#fecaca;color:#b91c1c}
+/* Selo do ecossistema (topo, todas as telas): verde "LcA ECO AI" com
+   a ponte EDRAS autorizada; vermelho "LcA ERP" sem opt-in/revogado
+   ou com assinatura vencida/bloqueada. Estado vem do servidor
+   (GET /api/ponte-edras/ecossistema); nasce oculto até a 1ª resposta
+   para nunca mostrar cor errada. */
+.eco-pill{display:inline-flex;align-items:center;gap:7px;padding:5px 12px;border-radius:999px;font-weight:800;font-size:12px;letter-spacing:.02em;white-space:nowrap;border:1.5px solid}
+.eco-pill[hidden]{display:none}
+.eco-pill.ligado{background:#dcfce7;border-color:#22c55e;color:#14532d}
+.eco-pill.desligado{background:#fee2e2;border-color:#ef4444;color:#7f1d1d}
+.eco-pill .eco-dot{width:9px;height:9px;border-radius:50%;flex-shrink:0}
+.eco-pill.ligado .eco-dot{background:#16a34a;box-shadow:0 0 0 3px rgba(34,197,94,.25)}
+.eco-pill.desligado .eco-dot{background:#dc2626;box-shadow:0 0 0 3px rgba(239,68,68,.22)}
+.eco-pill .eco-sufixo{font-weight:600;opacity:.85}
+@media(max-width:900px){.eco-pill .eco-sufixo{display:none}}
 .page-title{font-size:22px;font-weight:700;line-height:1.25;letter-spacing:-.01em;margin-bottom:4px}
 .page-sub{color:var(--muted);font-size:14px;margin-bottom:20px}
 .kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-bottom:20px}
@@ -504,6 +518,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
   <header class="topbar">
     <div class="top-icon" onclick="toggleSidebar()"><i data-lucide="menu"></i></div>
     <div class="logo"><img class="brand-logo" src="/icons/nobre_premium_moderno.png" alt="" aria-hidden="true"><span>ERP</span></div>
+    <span id="seloEcossistema" class="eco-pill desligado" role="status" hidden><span class="eco-dot" aria-hidden="true"></span><span id="seloEcossistemaNome">LcA ERP</span><span class="eco-sufixo" id="seloEcossistemaSufixo">— ecossistema desligado</span></span>
     <div class="spacer"></div>
     <!-- v12 (2026-12-10): botão "Painel" — volta ao painel inicial do
          usuário (atalhos dele; para o ADM, o dashboard do ERP). Fica no
@@ -5885,6 +5900,60 @@ function mostrarBannerAssinatura(a){
       : '<span style="font-size:13px">Fale com o administrador da empresa.</span>')
     + '</div>';
 }
+/* ===== SELO DO ECOSSISTEMA (LcA ECO AI / LcA ERP) =====
+   Verde "LcA ECO AI — ecossistema ligado" quando a empresa logada
+   autorizou a ponte com o EDRAS 360°, a assinatura não está
+   vencida/bloqueada e a ponte está configurada no servidor;
+   vermelho "LcA ERP — ecossistema desligado" sem opt-in, revogado,
+   vencido/bloqueado ou sem segredo da ponte. O estado vem do
+   servidor (GET /api/ponte-edras/ecossistema, qualquer logado da
+   empresa) — o selo nasce oculto e só aparece com a 1ª resposta,
+   para nunca exibir a cor errada. Atualiza ao autorizar/revogar,
+   ao voltar para a aba e a cada 60s (ex.: revogação em outro
+   aparelho ou vencimento da assinatura). */
+function aplicarSeloEcossistema(eco){
+  const selo = document.getElementById('seloEcossistema');
+  if(!selo || !eco) return;
+  if(eco.mostrar === false){ selo.hidden = true; return; }
+  const ligado = eco.ligado === true;
+  selo.classList.toggle('ligado', ligado);
+  selo.classList.toggle('desligado', !ligado);
+  const nome = document.getElementById('seloEcossistemaNome');
+  const sufixo = document.getElementById('seloEcossistemaSufixo');
+  if(nome) nome.textContent = ligado ? 'LcA ECO AI' : 'LcA ERP';
+  if(sufixo) sufixo.textContent = ligado ? '— ecossistema ligado' : '— ecossistema desligado';
+  const frase = ligado ? 'LcA ECO AI — ecossistema ligado' : 'LcA ERP — ecossistema desligado';
+  /* i18n guarda o texto PT original de title/aria-label na 1ª
+     tradução; apagar o cache faz ele reler a frase nova. */
+  delete selo.__lcaPt_title; delete selo['__lcaPt_aria-label'];
+  selo.title = frase;
+  selo.setAttribute('aria-label', frase);
+  selo.hidden = false;
+}
+async function carregarSeloEcossistema(){
+  if(!currentUser || (typeof ehDiretoriaGrupoFront==='function' && ehDiretoriaGrupoFront())) return;
+  const r = await apiGET('/api/ponte-edras/ecossistema');
+  if(!r || r.erro || !r.sucesso || !r.ecossistema){
+    /* Erro de comunicação: estado desconhecido não é verde nem
+       vermelho — esconde o selo até a próxima resposta do servidor
+       (nunca segurar um verde velho sem confirmação). */
+    const selo = document.getElementById('seloEcossistema');
+    if(selo) selo.hidden = true;
+    return;
+  }
+  aplicarSeloEcossistema(r.ecossistema);
+}
+var _seloEcossistemaTimer = null;
+function iniciarSeloEcossistema(){
+  carregarSeloEcossistema();
+  if(_seloEcossistemaTimer) return;
+  _seloEcossistemaTimer = setInterval(function(){
+    if(document.visibilityState === 'visible') carregarSeloEcossistema();
+  }, 60000);
+  document.addEventListener('visibilitychange', function(){
+    if(document.visibilityState === 'visible') carregarSeloEcossistema();
+  });
+}
 async function renderAssinatura(){
   const c = document.getElementById('content');
   c.innerHTML = '<h1 class="page-title">Assinatura</h1><p class="page-sub">Plano, vencimento e pagamento via Pix da sua empresa no LcA-ERP.</p>'
@@ -5972,6 +6041,7 @@ async function carregarPonteEdras(){
     return;
   }
   const a = r.autorizacao;
+  carregarSeloEcossistema(); /* selo do topo acompanha o cartão */
   const quem = a.autorizado_por ? ((a.autorizado_por.nome || '') + (a.autorizado_por.matricula ? ' (' + a.autorizado_por.matricula + ')' : '')) : '';
   const historicoHtml = (a.historico||[]).length
     ? '<ul style="margin:8px 0 0 18px;font-size:13px;line-height:1.7">' + a.historico.slice(0,10).map(function(h){
@@ -6006,7 +6076,7 @@ async function alterarPonteEdras(autorizar){
     : 'Revogar a autorização do EDRAS 360°?\n\nA partir da revogação, o EDRAS não lê mais nada desta empresa (efeito imediato). Fica registrado quem revogou e quando.';
   if(!confirm(texto)) return;
   const r = await apiPOST('/api/ponte-edras/autorizacao', { autorizar: autorizar });
-  if(r.sucesso){ toast(r.mensagem || 'Autorização atualizada.'); carregarPonteEdras(); }
+  if(r.sucesso){ toast(r.mensagem || 'Autorização atualizada.'); carregarPonteEdras(); carregarSeloEcossistema(); }
   else toast(r.erro || 'Não foi possível atualizar a autorização.', 'error');
 }
 async function trocarPlanoAssinatura(plano){
@@ -9866,7 +9936,7 @@ async function iniciarSessao(){
   /* Identidade da empresa no servidor (segmento + logo publicada): vale
      para todos os usuários. Carrega antes de abrir a tela inicial. */
   try { await carregarIdentidadeEmpresa(); } catch(e){}
-  try { atualizarMenuPlataformaAssinatura(); carregarBannerAssinatura(); } catch(e){}
+  try { atualizarMenuPlataformaAssinatura(); carregarBannerAssinatura(); iniciarSeloEcossistema(); } catch(e){}
   try { carregarEstadoSistema(); } catch(e){ console.log('carregarEstadoSistema falhou mas vou continuar', e); }
   try {
     /* F5: volta para a tela onde o usuário estava (salva no servidor).
