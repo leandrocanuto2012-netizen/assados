@@ -29,6 +29,7 @@ const atendimento = require('./atendimento');
 const { criarPersistencia } = require('./persistencia');
 const assinatura = require('./assinatura');
 const ponteEdras = require('./ponte-edras');
+const conectorIa = require('./conector-ia');
 const pwaIcones = require('./pwa-icons');
 let nodemailer, XLSX, docx;
 try { nodemailer = require('nodemailer'); } catch(e) { console.log('nodemailer não instalado - email desativado'); }
@@ -445,7 +446,7 @@ app.use((req, res, next) => {
   // ERP). Ficam livres login/status/identidade e a vitrine com ?loja=.
   if (permissoes.rotaPublica(req.method, caminho)
     && (req.loja_empresa_id
-      || ['/api/login', '/api/logout', '/api/status', '/api/health', '/api/empresa-publica', '/api/ponte-edras/diagnostico', '/api/ponte-edras/estado'].includes(caminho))) {
+      || ['/api/login', '/api/logout', '/api/status', '/api/health', '/api/empresa-publica', '/api/ponte-edras/diagnostico', '/api/ponte-edras/estado'].includes(caminho) || caminho.startsWith('/api/conector/v1/'))) {
     return next();
   }
   if (usuario.tipo_usuario === 'diretoria' || usuario.tipo_sessao === 'diretoria') return next();
@@ -2566,6 +2567,348 @@ app.get('/api/ponte-edras/diagnostico', async (req, res) => {
     dataSP
   });
   res.json(diagnostico);
+});
+
+// ===== CONECTOR PARA IAs E FERRAMENTAS (chaves por empresa) =====
+// O ADM de cada empresa cria conectores nomeados com chave própria e
+// escopos somente leitura (resumo_financeiro, vendas, estoque,
+// contas) para ferramentas de IA/relatórios consumirem agregados da
+// PRÓPRIA empresa. A chave em texto puro aparece uma vez na criação;
+// no banco fica só o hash SHA-256. Revogar uma ou todas vale na hora
+// (próxima chamada = 401). Sem chave criada, nada muda para a
+// empresa (Casa de Assados inclusive). Regras puras em
+// conector-ia.js; contrato em docs/CONECTOR_IA.md e
+// GET /api/conector/v1/openapi.json.
+//
+// Armazenamento: configuracoes_sistema, chave `conector_ia_estado`
+// (JSON por empresa: chaves com hash + auditoria) — persiste hoje,
+// sobrevive a restart, sem migração. Toda mutação passa por uma fila
+// por empresa e relê o estado fresco dentro dela: uma auditoria de
+// uso nunca ressuscita chave revogada nem perde uma criação.
+// Gravação com upsert aguardado e rollback da memória em falha (sem
+// sucesso falso), padrão da ponte EDRAS/assinatura.
+function lerEstadoConectorIa(empresaId) {
+  try {
+    const bruto = configSistema('conector_ia_estado', empresaId);
+    return conectorIa.normalizarEstado(bruto ? JSON.parse(bruto) : null);
+  } catch (e) { return conectorIa.estadoPadrao(); }
+}
+async function gravarEstadoConectorIa(empresaId, estado) {
+  const anterior = configSistema('conector_ia_estado', empresaId);
+  const valor = JSON.stringify(estado);
+  try {
+    if (USAR_SUPABASE) {
+      const { error } = await upsertConfigSistema('conector_ia_estado', valor, empresaId);
+      if (error) throw error;
+    }
+  } catch (e) {
+    if (anterior === null || anterior === undefined) {
+      DB.configuracoes_sistema = (DB.configuracoes_sistema || [])
+        .filter(r => !(String(r.chave || '') === 'conector_ia_estado'
+          && Number(r.empresa_id || EMPRESA_PADRAO) === Number(empresaId)));
+    } else {
+      salvarConfigSistema('conector_ia_estado', anterior, empresaId);
+    }
+    throw e;
+  }
+  salvarConfigSistema('conector_ia_estado', valor, empresaId);
+  saveDB(['configuracoes_sistema']);
+}
+// Fila de mutações por empresa: fn recebe o estado fresco e devolve
+// { estado, ...resultado } (estado null = nada a gravar).
+const filasConectorIa = new Map();
+function mutarEstadoConectorIa(empresaId, fn) {
+  const id = Number(empresaId);
+  const anterior = filasConectorIa.get(id) || Promise.resolve();
+  const execucao = anterior.then(async () => {
+    const resultado = fn(lerEstadoConectorIa(id));
+    if (resultado && resultado.estado) await gravarEstadoConectorIa(id, resultado.estado);
+    return resultado;
+  });
+  // A fila nunca trava por erro de uma mutação.
+  filasConectorIa.set(id, execucao.catch(() => {}));
+  return execucao;
+}
+function exigirAdmConectorIa(req, res) {
+  if (req.usuario && (req.usuario.tipo_usuario === 'diretoria' || req.usuario.tipo_sessao === 'diretoria')) {
+    res.status(403).json({ sucesso: false, erro: 'A diretoria do grupo não gerencia conectores; quem cria e revoga é o ADM de cada empresa.' });
+    return null;
+  }
+  if (!ehAdminTotal(req.usuario)) {
+    res.status(403).json({ sucesso: false, erro: 'Somente o administrador da empresa cria, lista e revoga conectores de IA.' });
+    return null;
+  }
+  const empresa = empresaAssinaturaDe(empresaIdDe(req));
+  if (!empresa) {
+    res.status(404).json({ sucesso: false, erro: 'Empresa da sessão não encontrada.' });
+    return null;
+  }
+  return empresa;
+}
+function resumoConectorIa(empresa) {
+  const estado = lerEstadoConectorIa(empresa.id);
+  return {
+    empresa_id: Number(empresa.id),
+    chaves: estado.chaves.map(conectorIa.chavePublica).reverse(),
+    auditoria: [...estado.auditoria].reverse(),
+    escopos_disponiveis: conectorIa.ESCOPOS,
+    endpoints: conectorIa.ENDPOINTS,
+    limite_chaves_ativas: conectorIa.CHAVES_ATIVAS_MAX,
+    // Webhooks ainda não existem: o desenho seguro (URL do ADM +
+    // HMAC + proteção SSRF) está em docs/CONECTOR_IA.md como
+    // próxima etapa — nada aqui finge estar pronto.
+    webhooks: { disponivel: false, nota: 'Webhooks (ex.: assinatura vencendo) são a próxima etapa do conector; o desenho está em docs/CONECTOR_IA.md.' }
+  };
+}
+
+// Tela Integrações / Conector IA: lista conectores (nome, escopos,
+// criado em, último uso, estado) + auditoria. Nunca devolve hash.
+app.get('/api/conector-ia', (req, res) => {
+  const empresa = exigirAdmConectorIa(req, res);
+  if (!empresa) return;
+  res.json({ sucesso: true, conector: resumoConectorIa(empresa) });
+});
+
+// Criar conector nomeado: a chave em texto puro vai SÓ nesta
+// resposta (mostrada uma vez); depois só o prefixo identifica.
+app.post('/api/conector-ia/chaves', async (req, res) => {
+  const empresa = exigirAdmConectorIa(req, res);
+  if (!empresa) return;
+  const nomeValido = conectorIa.validarNome((req.body || {}).nome);
+  if (nomeValido.erro) return res.status(400).json({ sucesso: false, erro: nomeValido.erro });
+  const escoposValidos = conectorIa.validarEscopos((req.body || {}).escopos);
+  if (escoposValidos.erro) return res.status(400).json({ sucesso: false, erro: escoposValidos.erro });
+  const por = { matricula: req.usuario.matricula || null, nome: req.usuario.nome || null };
+  let resultado;
+  try {
+    resultado = await mutarEstadoConectorIa(empresa.id, (estado) =>
+      conectorIa.criarChave(estado, { nome: nomeValido.nome, escopos: escoposValidos.escopos, por, em: agora() }));
+  } catch (e) {
+    return res.status(500).json({ sucesso: false, erro: 'Não foi possível gravar o conector: ' + e.message });
+  }
+  if (resultado.erro) return res.status(400).json({ sucesso: false, erro: resultado.erro });
+  res.status(201).json({
+    sucesso: true,
+    mensagem: 'Conector "' + nomeValido.nome + '" criado. Copie a chave agora: ela é mostrada uma única vez e não fica guardada no sistema. Você pode revogar este conector a qualquer momento, com efeito imediato.',
+    chave: resultado.chaveTexto,
+    registro: conectorIa.chavePublica(resultado.registro),
+    conector: resumoConectorIa(empresa)
+  });
+});
+
+// Revogar TODOS os conectores ativos da empresa de uma vez.
+app.post('/api/conector-ia/chaves/revogar-todas', async (req, res) => {
+  const empresa = exigirAdmConectorIa(req, res);
+  if (!empresa) return;
+  const por = { matricula: req.usuario.matricula || null, nome: req.usuario.nome || null };
+  let resultado;
+  try {
+    resultado = await mutarEstadoConectorIa(empresa.id, (estado) => {
+      const r = conectorIa.revogarTodas(estado, { por, em: agora() });
+      return r.revogadas ? r : { ...r, estado: null };
+    });
+  } catch (e) {
+    return res.status(500).json({ sucesso: false, erro: 'Não foi possível revogar os conectores: ' + e.message });
+  }
+  res.json({
+    sucesso: true,
+    revogadas: resultado.revogadas,
+    mensagem: resultado.revogadas
+      ? resultado.revogadas + ' conector(es) revogado(s). Nenhuma chave anterior funciona a partir de agora (401 imediato).'
+      : 'Não havia conector ativo para revogar.',
+    conector: resumoConectorIa(empresa)
+  });
+});
+
+// Revogar UM conector (o nome/estado dele continua na lista e na
+// auditoria; a chave para de funcionar na hora).
+app.post('/api/conector-ia/chaves/:id/revogar', async (req, res) => {
+  const empresa = exigirAdmConectorIa(req, res);
+  if (!empresa) return;
+  const por = { matricula: req.usuario.matricula || null, nome: req.usuario.nome || null };
+  let resultado;
+  try {
+    resultado = await mutarEstadoConectorIa(empresa.id, (estado) => {
+      const r = conectorIa.revogarChave(estado, { id: req.params.id, por, em: agora() });
+      return r.mudou ? r : { ...r, estado: null };
+    });
+  } catch (e) {
+    return res.status(500).json({ sucesso: false, erro: 'Não foi possível revogar o conector: ' + e.message });
+  }
+  if (!resultado.existe) {
+    return res.status(404).json({ sucesso: false, erro: 'Conector não encontrado nesta empresa.' });
+  }
+  res.json({
+    sucesso: true,
+    ja_revogada: !resultado.mudou,
+    mensagem: resultado.mudou
+      ? 'Conector "' + resultado.registro.nome + '" revogado. A chave dele não funciona mais (401 imediato); os outros conectores seguem como estavam.'
+      : 'O conector "' + resultado.registro.nome + '" já estava revogado.',
+    registro: conectorIa.chavePublica(resultado.registro),
+    conector: resumoConectorIa(empresa)
+  });
+});
+
+// --- API pública do conector (rotas públicas no permissoes.js,
+// autenticadas pela chave da empresa — nunca por sessão) ---
+// Limite de uso por chave: 120 chamadas/minuto (memória; reinicia
+// com o processo, o que só afrouxa a janela, nunca aperta).
+const usoConectorIa = new Map();
+function dentroDoLimiteConectorIa(chaveId) {
+  const agoraMs = Date.now();
+  const janela = (usoConectorIa.get(chaveId) || []).filter(t => agoraMs - t < 60000);
+  if (janela.length >= 120) { usoConectorIa.set(chaveId, janela); return false; }
+  janela.push(agoraMs);
+  usoConectorIa.set(chaveId, janela);
+  return true;
+}
+// Localiza a empresa dona da chave pelo id público embutido nela,
+// varrendo os estados guardados (poucas empresas; sem tabela nova).
+function localizarChaveConectorIa(chaveId) {
+  for (const row of DB.configuracoes_sistema || []) {
+    if (!row || String(row.chave || '') !== 'conector_ia_estado') continue;
+    let estado;
+    try { estado = conectorIa.normalizarEstado(row.valor ? JSON.parse(row.valor) : null); }
+    catch (e) { continue; }
+    const registro = estado.chaves.find(c => c.id === chaveId);
+    if (registro) return { empresaId: Number(row.empresa_id || EMPRESA_PADRAO), registro };
+  }
+  return null;
+}
+// Recusa repetida com a mesma chave (revogada/sem escopo/limite) é
+// auditada no máximo 1x por minuto: a resposta continua 401/403/429,
+// mas ninguém transforma uma chave revogada em amplificação de
+// escrita no banco. Leitura com sucesso audita sempre.
+const ultimaRecusaAuditadaConectorIa = new Map();
+async function auditarUsoConectorIa(empresaId, entrada) {
+  if (entrada.resultado !== 'ok') {
+    const chaveMapa = entrada.chaveId + '|' + entrada.resultado + '|' + entrada.endpoint;
+    const agoraMs = Date.now();
+    if (agoraMs - (ultimaRecusaAuditadaConectorIa.get(chaveMapa) || 0) < 60000) return;
+    ultimaRecusaAuditadaConectorIa.set(chaveMapa, agoraMs);
+  }
+  try {
+    await mutarEstadoConectorIa(empresaId, (estado) =>
+      ({ estado: conectorIa.registrarUso(estado, entrada) }));
+  } catch (e) {
+    // Falha ao auditar não entrega nem nega o dado (padrão da ponte):
+    // registra no log do servidor — sem a chave, nunca.
+    console.error('[conector-ia] falha ao auditar uso da empresa ' + empresaId + ':', e.message);
+  }
+}
+// Autentica a chave e o escopo do endpoint. Responde o erro e
+// devolve null quando recusa; quando aceita, devolve
+// { empresa, registro } e já auditou o sucesso.
+async function autenticarConectorIa(req, res, escopoExigido) {
+  const endpoint = String(req.path || '');
+  const cabecalho = String(req.get('X-Api-Key') || '').trim()
+    || String(req.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
+  const analisada = conectorIa.analisarChave(cabecalho);
+  const localizada = analisada ? localizarChaveConectorIa(analisada.id) : null;
+  if (!localizada || !conectorIa.hashConfere(cabecalho, localizada.registro.hash)) {
+    // Chave desconhecida/errada: 401 sem gravar auditoria (não há
+    // empresa a quem atribuir; evita amplificação de escrita).
+    res.status(401).json({ sucesso: false, erro: 'Chave de API ausente, inválida ou revogada.' });
+    return null;
+  }
+  const { empresaId, registro } = localizada;
+  const empresa = empresaAssinaturaDe(empresaId);
+  if (!empresa) {
+    res.status(401).json({ sucesso: false, erro: 'Chave de API ausente, inválida ou revogada.' });
+    return null;
+  }
+  if (registro.revogada_em) {
+    await auditarUsoConectorIa(empresaId, {
+      em: agora(), chaveId: registro.id, endpoint, escopo: escopoExigido, resultado: 'negado_revogada'
+    });
+    res.status(401).json({ sucesso: false, erro: 'Chave de API ausente, inválida ou revogada.' });
+    return null;
+  }
+  if (!dentroDoLimiteConectorIa(registro.id)) {
+    await auditarUsoConectorIa(empresaId, {
+      em: agora(), chaveId: registro.id, endpoint, escopo: escopoExigido, resultado: 'negado_limite'
+    });
+    res.status(429).json({ sucesso: false, erro: 'Limite de uso desta chave atingido (120 chamadas por minuto). Tente em instantes.' });
+    return null;
+  }
+  if (escopoExigido && !registro.escopos.includes(escopoExigido)) {
+    await auditarUsoConectorIa(empresaId, {
+      em: agora(), chaveId: registro.id, endpoint, escopo: escopoExigido, resultado: 'negado_escopo'
+    });
+    res.status(403).json({ sucesso: false, erro: 'Esta chave não tem o escopo "' + escopoExigido + '". O ADM da empresa pode criar um conector com esse escopo em Integrações / Conector IA.' });
+    return null;
+  }
+  await auditarUsoConectorIa(empresaId, {
+    em: agora(), chaveId: registro.id, endpoint, escopo: escopoExigido, resultado: 'ok'
+  });
+  return { empresa, registro };
+}
+function diagnosticoConectorIa(empresa) {
+  return ponteEdras.montarDiagnostico({
+    empresa: { id: empresa.id, nome: nomePublicoEmpresa(empresa.id) },
+    estado: { autorizado: true, autorizado_em: null },
+    dados: {
+      vendas: daEmpresa(empresa.id, DB.vendas || []),
+      contas: daEmpresa(empresa.id, DB.contas || []),
+      estoque: daEmpresa(empresa.id, DB.estoque || []),
+      produtos: daEmpresa(empresa.id, DB.produtos || []),
+      clientes: daEmpresa(empresa.id, DB.clientes || [])
+    },
+    hojeISO: hoje(),
+    agoraISO: agora(),
+    dataSP
+  });
+}
+
+app.get('/api/conector/v1/openapi.json', (req, res) => {
+  res.json(conectorIa.openApi());
+});
+app.get('/api/conector/v1/quem-sou', async (req, res) => {
+  const auth = await autenticarConectorIa(req, res, null);
+  if (!auth) return;
+  res.json({
+    sucesso: true,
+    empresa: { id: Number(auth.empresa.id), nome: nomePublicoEmpresa(auth.empresa.id) },
+    conector: { nome: auth.registro.nome, prefixo: auth.registro.prefixo, escopos: auth.registro.escopos },
+    endpoints: conectorIa.ENDPOINTS
+  });
+});
+app.get('/api/conector/v1/resumo', async (req, res) => {
+  const auth = await autenticarConectorIa(req, res, 'resumo_financeiro');
+  if (!auth) return;
+  res.json({ sucesso: true, ...conectorIa.fatiarDiagnostico(diagnosticoConectorIa(auth.empresa), 'resumo_financeiro') });
+});
+app.get('/api/conector/v1/vendas', async (req, res) => {
+  const auth = await autenticarConectorIa(req, res, 'vendas');
+  if (!auth) return;
+  res.json({ sucesso: true, ...conectorIa.fatiarDiagnostico(diagnosticoConectorIa(auth.empresa), 'vendas') });
+});
+app.get('/api/conector/v1/estoque', async (req, res) => {
+  const auth = await autenticarConectorIa(req, res, 'estoque');
+  if (!auth) return;
+  const fatia = conectorIa.fatiarDiagnostico(diagnosticoConectorIa(auth.empresa), 'estoque');
+  fatia.estoque = {
+    ...fatia.estoque,
+    ...conectorIa.detalheEstoque({
+      estoque: daEmpresa(auth.empresa.id, DB.estoque || []),
+      produtos: daEmpresa(auth.empresa.id, DB.produtos || [])
+    })
+  };
+  res.json({ sucesso: true, ...fatia });
+});
+app.get('/api/conector/v1/contas', async (req, res) => {
+  const auth = await autenticarConectorIa(req, res, 'contas');
+  if (!auth) return;
+  const fatia = conectorIa.fatiarDiagnostico(diagnosticoConectorIa(auth.empresa), 'contas');
+  fatia.contas = {
+    ...fatia.contas,
+    ...conectorIa.detalheContas({
+      contas: daEmpresa(auth.empresa.id, DB.contas || []),
+      hojeISO: hoje(),
+      dataSP
+    })
+  };
+  res.json({ sucesso: true, ...fatia });
 });
 
 app.post('/api/login', (req, res) => {

@@ -244,6 +244,16 @@ Como funciona:
 - **Ativação:** gere um segredo forte, configure `PONTE_EDRAS_SECRET` com o mesmo valor no serviço do LcA-ERP e no do EDRAS 360° (nunca no Git nem no navegador) e reinicie/republique. O estado da autorização vive em `configuracoes_sistema` (chave `ponte_edras_estado`, JSON por empresa) e sobrevive a restart sem migração SQL.
 - **Estado em produção (2026-12-13):** ponte provada ponta a ponta com empresa fictícia — opt-in registrado, diagnóstico gerado no EDRAS com os dados reais do ERP, revogação cortando a leitura na hora (403). Teste integrado dos dois sistemas: 60/60 (feliz, vazio, erros e conferência de mesa).
 
+## Conector para IAs e ferramentas
+
+Na tela **Gestão → Integrações / Conector IA** (só o ADM da empresa), o ADM cria **conectores nomeados** com **chave de API própria da empresa** e **escopos somente leitura** para IAs, planilhas, BI e relatórios externos lerem dados **agregados** da própria empresa: `resumo_financeiro` (faturamento, resultado/margem, clientes ativos em quantidade), `vendas` (quantidade, ticket médio, faturamento por período), `estoque` (itens, valor, produtos abaixo do mínimo) e `contas` (abertas, vencidas e a vencer, agregados sem nomes). **Sem senhas, sem dados pessoais, nunca outra empresa** (a empresa vem da chave) e sem nenhuma escrita.
+
+- **Chave mostrada uma vez:** formato `lca_<id>_<segredo>`, exibida só na criação; no banco fica apenas o **hash SHA-256** (comparação em tempo constante), nunca a chave em texto puro nem em log/auditoria. Sem chave global da plataforma e sem variável de ambiente nova: o estado vive em `configuracoes_sistema` (chave `conector_ia_estado`, JSON por empresa), sem migração SQL e sobrevivendo a restart. Empresa sem conector (inclusive a Casa de Assados) não compartilha nada.
+- **Lista e revogação:** a tela lista cada conector (nome dado pelo ADM, escopos, criado em/por, último uso, estado) com **Revogar** individual e **Revogar TODOS** — efeito **imediato** (a próxima chamada recebe `401`), inclusive com a assinatura bloqueada. Até 10 conectores ativos por empresa.
+- **API:** `GET /api/conector/v1/quem-sou` (qualquer chave válida), `/resumo`, `/vendas`, `/estoque` e `/contas`, com header `X-Api-Key: SUA_CHAVE` ou `Authorization: Bearer SUA_CHAVE`. Sem chave/inválida/revogada → `401`; chave válida sem o escopo do endpoint → `403`; limite de 120 chamadas/minuto por chave → `429`. Contrato OpenAPI público (sem dados) em `GET /api/conector/v1/openapi.json`; guia completo em [docs/CONECTOR_IA.md](docs/CONECTOR_IA.md).
+- **Auditoria visível ao ADM:** criação, revogação (uma/todas, quem e quando) e cada uso da chave (quando, endpoint, escopo, sucesso/recusa) ficam registrados na tela — sem registrar a chave. Chave desconhecida recebe `401` sem gravar (não há empresa a quem atribuir).
+- **Webhooks ainda não existem:** eventos como assinatura vencendo são a próxima etapa, com o desenho seguro (URL do ADM, HMAC, proteção SSRF) documentado em [docs/CONECTOR_IA.md](docs/CONECTOR_IA.md) — nada é tratado como pronto antes de implementar e provar.
+
 ## Aplicativo instalável no celular (PWA)
 
 O LcA-ERP é um aplicativo instalável (PWA), sem loja de aplicativos:
@@ -269,6 +279,7 @@ carimbo. O app abre direto no login, com a sessão existente.
 - `server-supabase.js` — servidor principal (Express + Supabase; modo arquivo local para desenvolvimento).
 - `permissoes.js` — autenticação, sessões e permissões por empresa/unidade/grupo.
 - `persistencia.js` — escrita confirmada no banco, fila com retry e exclusão real.
+- `conector-ia.js` — conector para IAs/ferramentas: chaves por empresa (só hash), escopos de leitura, revogação e auditoria; `ponte-edras.js` — ponte autorizada de diagnóstico com o EDRAS 360°.
 - `public/` — painel (`dashboard.html`), login, cadastro, site do ERP e páginas públicas; `public/i18n.js` é o dicionário de idiomas.
 - `site.html` — loja online (vitrine por empresa).
 - `sql/` — migrações numeradas do Supabase.
@@ -289,6 +300,7 @@ Próximos passos, **não tratados como prontos**:
 
 - Redesenho transacional para multi-instância de verdade (leitura por demanda + transações no banco).
 - Cobrança automática por provedor de pagamento (hoje Pix manual com confirmação auditada).
+- Webhooks do conector de IAs (eventos com HMAC e proteção SSRF; desenho em [docs/CONECTOR_IA.md](docs/CONECTOR_IA.md)).
 
 ## Escopo e integrações
 

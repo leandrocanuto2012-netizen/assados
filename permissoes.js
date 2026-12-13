@@ -23,7 +23,7 @@ const MODULOS_COMUNS = ['dashboard', 'agenda', 'post-its', 'calculadora', 'ponto
 // modulosDoUsuario() e espelhado no front (MODULOS_SO_ADM em dashboard.html).
 // 'seguranca' (Segurança/Pânico) fica fora de propósito: a política permite
 // que qualquer funcionário autenticado acione o alerta da filial.
-const MODULOS_SO_ADM = ['gerente', 'controle-matriz', 'matriz', 'gestao-sap', 'gestao-juridico', 'gestao-edras', 'planejamento', 'folha_pagamento', 'bot-config', 'bot-celular', 'ia-vendas', 'meta-ia', 'site-stats', 'site-eventos', 'site-clientes', 'site-pedidos', 'auditoria', 'auditoria-exclusoes', 'suporte_tecnico', 'backup', 'admin', 'descontos-parceiros', 'caixas-adm', 'configuracoes', 'acesso-remoto', 'permissoes', 'assinatura', 'plataforma-empresas'];
+const MODULOS_SO_ADM = ['gerente', 'controle-matriz', 'matriz', 'gestao-sap', 'gestao-juridico', 'gestao-edras', 'planejamento', 'folha_pagamento', 'bot-config', 'bot-celular', 'ia-vendas', 'meta-ia', 'site-stats', 'site-eventos', 'site-clientes', 'site-pedidos', 'auditoria', 'auditoria-exclusoes', 'suporte_tecnico', 'backup', 'admin', 'descontos-parceiros', 'caixas-adm', 'configuracoes', 'acesso-remoto', 'permissoes', 'assinatura', 'plataforma-empresas', 'conector-ia'];
 
 // Perfis padrão (mesma matriz usada em public/dashboard.html).
 // Caixa: SOMENTE Ponto e PDV. Atendente: PDV + consultar/cadastrar cliente
@@ -218,7 +218,12 @@ const ROTAS_PUBLICAS = [
   // /estado é o booleano mínimo do opt-in (selo do ecossistema no
   // EDRAS), com o mesmo segredo conferido no handler.
   { metodo: 'GET', re: /^\/api\/ponte-edras\/diagnostico$/ },
-  { metodo: 'GET', re: /^\/api\/ponte-edras\/estado$/ }
+  { metodo: 'GET', re: /^\/api\/ponte-edras\/estado$/ },
+  // Conector IA: leitura agregada autenticada pela chave da empresa
+  // (X-Api-Key/Bearer lca_...), escopo por endpoint, tudo conferido
+  // no handler — sem chave válida 401, sem escopo 403, revogada 401.
+  // openapi.json é só o contrato público, sem dados.
+  { metodo: 'GET', re: /^\/api\/conector\/v1\/(quem-sou|resumo|vendas|estoque|contas|openapi\.json)$/ }
 ];
 
 function rotaPublica(metodo, caminho) {
@@ -333,7 +338,10 @@ const POLITICA = {
   // Ponte EDRAS: o handler decide — autorização só do ADM da empresa
   // (sessão), selo do ecossistema para qualquer logado da empresa;
   // diagnóstico/estado são rotas públicas com segredo.
-  'ponte-edras': { ler: null, escrever: null }
+  'ponte-edras': { ler: null, escrever: null },
+  // Conector IA (gestão): o handler decide — só o ADM da empresa
+  // cria/lista/revoga conectores da própria empresa.
+  'conector-ia': { ler: null, escrever: null }
 };
 
 // Exceções explícitas (subcaminho completo) que exigem administrador total.
@@ -529,7 +537,7 @@ function filtrarPorEscopo(payload, unidadeIds, profundidade = 0) {
 }
 
 // Rotas que já aplicam o próprio escopo e não devem ser filtradas de novo.
-const ROTAS_ESCOPO_PROPRIO = [/^\/api\/atendimento/, /^\/api\/gestao/, /^\/api\/site\//, /^\/api\/bot\//, /^\/api\/grupo\//, /^\/api\/meetings(\/|$)/, /^\/api\/meeting\//, /^\/api\/presenca$/, /^\/api\/assinatura(\/|$)/, /^\/api\/plataforma(\/|$)/, /^\/api\/ponte-edras(\/|$)/];
+const ROTAS_ESCOPO_PROPRIO = [/^\/api\/atendimento/, /^\/api\/gestao/, /^\/api\/site\//, /^\/api\/bot\//, /^\/api\/grupo\//, /^\/api\/meetings(\/|$)/, /^\/api\/meeting\//, /^\/api\/presenca$/, /^\/api\/assinatura(\/|$)/, /^\/api\/plataforma(\/|$)/, /^\/api\/ponte-edras(\/|$)/, /^\/api\/conector-ia(\/|$)/, /^\/api\/conector\//];
 
 // Somente segmentos transacionais são filtrados por unidade. Catálogos
 // compartilhados (produtos, clientes, fornecedores, unidades) continuam

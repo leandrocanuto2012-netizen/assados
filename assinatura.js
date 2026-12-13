@@ -310,6 +310,9 @@ const ROTAS_LIBERADAS_BLOQUEIO = [
   /^\/api\/assinatura(\/|$)/,
   /^\/api\/plataforma(\/|$)/,
   /^\/api\/ponte-edras\/ecossistema$/,
+  // Revogar conector de IA continua possível na sessão restrita:
+  // cortar acesso de ferramenta externa nunca pode esperar o Pix.
+  /^\/api\/conector-ia(\/|$)/,
   /^\/api\/logout$/,
   /^\/api\/session$/,
   /^\/api\/senha\/trocar$/,

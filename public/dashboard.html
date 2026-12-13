@@ -708,6 +708,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
         <div class="menu-item" data-view="configuracoes" onclick="showView('configuracoes')"><i data-lucide="settings"></i> Configurações</div>
         <div class="menu-item" data-view="grupo-empresas" onclick="showView('grupo-empresas')"><i data-lucide="landmark"></i> Grupo de empresas</div>
         <div class="menu-item" data-view="assinatura" onclick="showView('assinatura')"><i data-lucide="receipt-text"></i> Assinatura</div>
+        <div class="menu-item" data-view="conector-ia" onclick="showView('conector-ia')"><i data-lucide="key-round"></i> Integrações / Conector IA</div>
         <div class="menu-item hidden" data-view="plataforma-empresas" data-plataforma="1" onclick="showView('plataforma-empresas')"><i data-lucide="building"></i> Empresas e Assinaturas</div>
         <div class="menu-item" data-view="metas" onclick="showView('metas')"><i data-lucide="target"></i> Metas / Objetivos</div>
         <div class="menu-item" data-view="controle-matriz" onclick="showView('controle-matriz')"><i data-lucide="key-round"></i> Controle Matriz</div>
@@ -1655,7 +1656,7 @@ function requerConfirmacaoDeSenha(path){
   const rota=String(path).split('?')[0];
   if(['/api/site/cliente/cadastro','/api/site/cliente/login','/api/site/pedido','/api/site/acesso'].includes(rota))return false;
   if(rota.startsWith('/api/grupo/'))return false; /* grupo/diretoria: a sessao ja autoriza; senha_diretoria e campo proprio */
-  if(rota.startsWith('/api/assinatura/')||rota.startsWith('/api/plataforma/')||rota.startsWith('/api/ponte-edras/'))return false; /* cobranca/ponte: ADM da empresa / allowlist da plataforma autorizam */
+  if(rota.startsWith('/api/assinatura/')||rota.startsWith('/api/plataforma/')||rota.startsWith('/api/ponte-edras/')||rota.startsWith('/api/conector-ia/'))return false; /* cobranca/ponte: ADM da empresa / allowlist da plataforma autorizam */
   return /\/(salvar|criar|editar|excluir|arquivar|registrar|configurar|config)$/.test(rota)||['/api/agenda','/api/post-its','/api/pdv/usuario/ponto','/api/perfis-permissao','/api/integracoes/personalizadas','/api/funcionarios/permissao','/api/caixa/movimento','/api/controle-sistema/mensagem','/api/backup/configuracoes','/api/bot/config','/api/bot/regras','/api/fidelidade/ajustar'].includes(rota);
 }
 function temDadosUtilizaveis(payload){
@@ -2027,7 +2028,7 @@ function showView(view){
     tesouraria: renderTesouraria, 'tesouraria-bancos': renderTesourariaBancos, 'caixas-adm': renderCaixasAdm, 'configuracoes': renderConfiguracoes, 'acesso-remoto': renderAcessoRemoto, 'notas-fiscais': renderNotasFiscais, autorizacoes: renderAutorizacoes,
     ponto: renderPonto, ferias: renderFerias, holerites: renderHolerites, rescisao: renderRescisao,
     'documentos-rh': renderDocumentosRH, logistica: renderLogistica, frota: renderFrotaVeiculos, checklists: renderChecklists, chamados: renderChamados, 'protocolo-entregas': renderProtocoloEntregas,
-    'grupo-empresas': renderGrupoEmpresas, 'assinatura': renderAssinatura, 'plataforma-empresas': renderPlataformaEmpresas,
+    'grupo-empresas': renderGrupoEmpresas, 'assinatura': renderAssinatura, 'conector-ia': renderConectorIA, 'plataforma-empresas': renderPlataformaEmpresas,
     'bot-config': renderBotConfig, gerente: renderGerente, 'ia-vendas': renderIAVendas,
     crm: renderCRM, boletos: renderBoletos, ifood: renderIfood, integracoes: renderIntegracoes, metas: renderMetas, 'meta-ia': renderMetaIA,'funcionarios_completo': renderFuncionariosCompleto,
   'folha_pagamento': renderFolhaPagamento, 'treinamentos_viagens': renderTreinamentosViagens, 'crm_leads': renderCrmLeads, 'suporte_tecnico': renderSuporteTecnico, 'lgpd_aceite': renderLgpdAceite, seguranca: renderSeguranca, transporte: renderTransporte, 'bot-celular': renderBotCelular, 'site-eventos': renderSiteEventos, 'auditoria-exclusoes': renderAuditoriaExclusoes
@@ -2047,7 +2048,7 @@ function navegar(view){ showView(view); }
 /* v12: espelho de MODULOS_SO_ADM (permissoes.js) — módulos só do ADM.
    Quem não é administrador total nunca os recebe, nem por perfil
    personalizado nem pela matriz do papel/nível. */
-const MODULOS_SO_ADM_FRONT=['gerente','controle-matriz','matriz','gestao-sap','gestao-juridico','gestao-edras','planejamento','folha_pagamento','bot-config','bot-celular','ia-vendas','meta-ia','site-stats','site-eventos','site-clientes','site-pedidos','auditoria','auditoria-exclusoes','suporte_tecnico','backup','admin','descontos-parceiros','caixas-adm','configuracoes','acesso-remoto','permissoes','assinatura','plataforma-empresas'];
+const MODULOS_SO_ADM_FRONT=['gerente','controle-matriz','matriz','gestao-sap','gestao-juridico','gestao-edras','planejamento','folha_pagamento','bot-config','bot-celular','ia-vendas','meta-ia','site-stats','site-eventos','site-clientes','site-pedidos','auditoria','auditoria-exclusoes','suporte_tecnico','backup','admin','descontos-parceiros','caixas-adm','configuracoes','acesso-remoto','permissoes','assinatura','plataforma-empresas','conector-ia'];
 function perfilPersonalizadoDoUsuario(){
   if(!currentUser) return null; /* v6: sem sessão (uso local do arquivo) não há restrição — o dono usa tudo */
   const role=String(currentUser?.role||'').trim(),r=role.toLowerCase();
@@ -6167,6 +6168,129 @@ async function alterarPonteEdras(autorizar){
   const r = await apiPOST('/api/ponte-edras/autorizacao', { autorizar: autorizar });
   if(r.sucesso){ toast(r.mensagem || 'Autorização atualizada.'); carregarPonteEdras(); carregarSeloEcossistema(); }
   else toast(r.erro || 'Não foi possível atualizar a autorização.', 'error');
+}
+/* ===== INTEGRAÇÕES / CONECTOR IA (chaves por empresa) =====
+   O ADM cria conectores nomeados com escopos somente leitura para
+   IAs/ferramentas lerem agregados da própria empresa. A chave é
+   mostrada uma vez; revogar um ou todos vale na hora (401). Lista,
+   último uso e auditoria vêm do servidor — hash nunca sai de lá. */
+var _chaveConectorNova = null; /* só em memória, até sair da tela */
+async function renderConectorIA(){
+  const c = document.getElementById('content');
+  c.innerHTML = '<h1 class="page-title">Integrações / Conector IA</h1><p class="page-sub">Conecte IAs e ferramentas externas aos dados agregados da sua empresa, com chave própria, escopos de leitura e revogação imediata.</p>'
+    + '<div class="card" id="conectorIaBox"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>';
+  lucide.createIcons();
+  const r = await apiGET('/api/conector-ia');
+  const box = document.getElementById('conectorIaBox');
+  if(!box) return;
+  if(r.erro || !r.sucesso || !r.conector){
+    box.innerHTML = '<p style="color:var(--danger)">' + escaparHtmlIntegracao(r.erro || 'Não foi possível carregar os conectores.') + '</p>';
+    return;
+  }
+  const con = r.conector;
+  const rotuloEscopo = {};
+  (con.escopos_disponiveis||[]).forEach(function(e){ rotuloEscopo[e.id] = e.rotulo; });
+  const ativas = (con.chaves||[]).filter(function(k){ return !k.revogada; });
+  const chaveNovaHtml = _chaveConectorNova
+    ? '<div style="background:#ecfdf5;border:1px solid #6ee7b7;border-radius:10px;padding:12px;margin:12px 0">'
+      + '<b>Chave do conector "' + escaparHtmlIntegracao(_chaveConectorNova.nome) + '" — copie agora, ela é mostrada uma única vez:</b>'
+      + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px">'
+      + '<input id="chaveConectorNova" readonly value="' + escaparHtmlIntegracao(_chaveConectorNova.chave) + '" style="flex:1;min-width:260px;padding:10px;border:1px solid var(--border);border-radius:10px;font-weight:700;font-family:monospace">'
+      + '<button class="btn btn-secondary" onclick="copiarChaveConectorIA()">Copiar chave</button></div>'
+      + '<p class="card-sub" style="margin-top:6px">Guarde num cofre de senhas da ferramenta. O sistema guarda só o hash — se perder, revogue e crie outro conector.</p></div>'
+    : '';
+  const escoposHtml = (con.escopos_disponiveis||[]).map(function(e){
+    return '<label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;line-height:1.5">'
+      + '<input type="checkbox" class="escopoConectorIa" value="' + escaparHtmlIntegracao(e.id) + '" style="margin-top:3px">'
+      + '<span><b>' + escaparHtmlIntegracao(e.rotulo) + '</b> (<code>' + escaparHtmlIntegracao(e.id) + '</code>) — ' + escaparHtmlIntegracao(e.descricao) + '</span></label>';
+  }).join('');
+  const chavesHtml = (con.chaves||[]).length
+    ? '<div class="tablewrap"><table class="data-table"><thead><tr><th>Conector</th><th>Escopos</th><th>Criado em</th><th>Último uso</th><th>Estado</th><th></th></tr></thead><tbody>'
+      + con.chaves.map(function(k){
+          const estado = k.revogada
+            ? '<span class="badge">revogado</span><br><span class="card-sub">' + escaparHtmlIntegracao(dataHoraBRDe(k.revogada_em)) + (k.revogada_por && k.revogada_por.nome ? ' por ' + escaparHtmlIntegracao(k.revogada_por.nome) : '') + '</span>'
+            : '<span class="badge ok">ativo</span>';
+          return '<tr><td><b>' + escaparHtmlIntegracao(k.nome) + '</b><br><code style="font-size:12px">' + escaparHtmlIntegracao(k.prefixo) + '_…</code></td>'
+            + '<td>' + (k.escopos||[]).map(function(e){ return escaparHtmlIntegracao(rotuloEscopo[e] || e); }).join(', ') + '</td>'
+            + '<td>' + escaparHtmlIntegracao(dataHoraBRDe(k.criada_em)) + (k.criada_por && k.criada_por.nome ? '<br><span class="card-sub">' + escaparHtmlIntegracao(k.criada_por.nome) + '</span>' : '') + '</td>'
+            + '<td>' + (k.ultimo_uso_em ? escaparHtmlIntegracao(dataHoraBRDe(k.ultimo_uso_em)) : 'nunca usado') + '</td>'
+            + '<td>' + estado + '</td>'
+            + '<td>' + (k.revogada ? '' : '<button class="btn btn-danger btn-sm" onclick="revogarConectorIA(\'' + escaparHtmlIntegracao(k.id) + '\',\'' + escaparHtmlIntegracao(k.nome).replace(/\\/g, '\\\\').replace(/'/g, "\\'") + '\')">Revogar</button>') + '</td></tr>';
+        }).join('')
+      + '</tbody></table></div>'
+    : '<p class="card-sub">Nenhum conector criado ainda. Sem conector, nenhuma ferramenta externa lê dados desta empresa.</p>';
+  const rotuloResultado = { ok:'leitura OK', negado_escopo:'recusado (sem escopo)', negado_revogada:'recusado (chave revogada)', negado_limite:'recusado (limite de uso)', criou_chave:'conector criado', revogou_chave:'conector revogado', revogou_todas:'TODOS os conectores revogados' };
+  const auditoriaHtml = (con.auditoria||[]).length
+    ? '<ul style="margin:8px 0 0 18px;font-size:13px;line-height:1.7">' + con.auditoria.slice(0,30).map(function(a){
+        const quem = a.por ? ((a.por.nome || '') + (a.por.matricula ? ' (' + a.por.matricula + ')' : '')) : '';
+        return '<li>' + escaparHtmlIntegracao(dataHoraBRDe(a.em)) + ' — <b>' + escaparHtmlIntegracao(rotuloResultado[a.resultado] || a.resultado) + '</b>'
+          + (a.chave_nome ? ' · ' + escaparHtmlIntegracao(a.chave_nome) : '')
+          + (a.endpoint ? ' · <code>' + escaparHtmlIntegracao(a.endpoint) + '</code>' : '')
+          + (a.escopo ? ' · escopo ' + escaparHtmlIntegracao(a.escopo) : '')
+          + (quem ? ' · por ' + escaparHtmlIntegracao(quem) : '') + '</li>';
+      }).join('') + '</ul>'
+    : '<p class="card-sub" style="margin-top:8px">Nenhum uso registrado ainda.</p>';
+  const endpointsHtml = '<ul style="margin:8px 0 0 18px;font-size:13px;line-height:1.7">'
+    + (con.endpoints||[]).map(function(e){
+        return '<li><code>GET ' + escaparHtmlIntegracao(e.caminho) + '</code>' + (e.escopo ? ' — escopo <code>' + escaparHtmlIntegracao(e.escopo) + '</code>' : ' — qualquer chave válida') + ' · ' + escaparHtmlIntegracao(e.descricao) + '</li>';
+      }).join('')
+    + '<li><code>GET /api/conector/v1/openapi.json</code> — contrato OpenAPI (público, sem dados).</li></ul>'
+    + '<p class="card-sub" style="margin-top:8px">Autenticação: header <code>X-Api-Key: SUA_CHAVE</code> (ou <code>Authorization: Bearer SUA_CHAVE</code>). Sem chave/inválida/revogada = 401; sem o escopo = 403; limite de 120 chamadas/minuto por chave.</p>'
+    + '<pre style="background:var(--surface-2,#f3f4f6);border:1px solid var(--border);border-radius:10px;padding:12px;overflow:auto;font-size:12px">curl -H "X-Api-Key: SUA_CHAVE" ' + escaparHtmlIntegracao(location.origin) + '/api/conector/v1/resumo</pre>';
+  box.innerHTML =
+    '<div class="card-title"><i data-lucide="key-round"></i> Conectores desta empresa (' + ativas.length + ' ativo(s) de ' + escaparHtmlIntegracao(con.limite_chaves_ativas) + ')</div>'
+    + '<p class="card-sub" style="margin:8px 0">Cada conector tem <b>nome</b>, <b>chave própria</b> e <b>escopos somente leitura</b> de dados <b>agregados</b> (sem senhas, sem dados pessoais, nunca outra empresa). A chave aparece <b>uma vez</b> na criação — no sistema fica só o hash. Revogar um ou todos vale <b>na hora</b>.</p>'
+    + chaveNovaHtml
+    + '<div style="border-top:1px solid var(--border);margin-top:14px;padding-top:14px">'
+    + '<div class="card-title" style="font-size:15px"><i data-lucide="plus-circle"></i> Novo conector</div>'
+    + '<div class="form-grid" style="margin-top:10px"><div class="form-group"><label>Nome do conector *</label><input id="nomeConectorIa" maxlength="80" placeholder="Ex.: Assistente de relatórios, Planilha do contador"></div></div>'
+    + '<div style="display:grid;gap:8px;margin-top:10px">' + escoposHtml + '</div>'
+    + '<div class="form-actions"><button class="btn btn-primary" onclick="criarConectorIA()">Criar conector e gerar chave</button></div></div>'
+    + '<div style="border-top:1px solid var(--border);margin-top:18px;padding-top:16px">'
+    + '<div class="card-title" style="font-size:15px"><i data-lucide="list"></i> Conectores criados</div>'
+    + '<div style="margin-top:10px">' + chavesHtml + '</div>'
+    + (ativas.length ? '<div class="form-actions"><button class="btn btn-danger" onclick="revogarTodosConectoresIA()">Revogar TODOS os conectores (' + ativas.length + ')</button></div>' : '')
+    + '</div>'
+    + '<div style="border-top:1px solid var(--border);margin-top:18px;padding-top:16px">'
+    + '<div class="card-title" style="font-size:15px"><i data-lucide="scroll-text"></i> Auditoria de uso e gestão</div>'
+    + auditoriaHtml + '</div>'
+    + '<div style="border-top:1px solid var(--border);margin-top:18px;padding-top:16px">'
+    + '<div class="card-title" style="font-size:15px"><i data-lucide="code-2"></i> Endpoints para a ferramenta/IA</div>'
+    + endpointsHtml
+    + '<p class="card-sub" style="margin-top:8px">' + escaparHtmlIntegracao((con.webhooks && con.webhooks.nota) || '') + '</p></div>';
+  lucide.createIcons();
+}
+async function criarConectorIA(){
+  const nome = (document.getElementById('nomeConectorIa')?.value || '').trim();
+  const escopos = Array.from(document.querySelectorAll('.escopoConectorIa:checked')).map(function(el){ return el.value; });
+  if(!nome){ toast('Dê um nome ao conector para reconhecer e revogar depois.', 'error'); return; }
+  if(!escopos.length){ toast('Escolha pelo menos um escopo de leitura.', 'error'); return; }
+  if(!confirm('Criar o conector "' + nome + '" com leitura de: ' + escopos.join(', ') + '?\n\nA chave será mostrada UMA vez. Quem tiver a chave lê esses agregados desta empresa até você revogar (efeito imediato).')) return;
+  const r = await apiPOST('/api/conector-ia/chaves', { nome: nome, escopos: escopos });
+  if(r.sucesso && r.chave){
+    _chaveConectorNova = { nome: nome, chave: r.chave };
+    toast(r.mensagem || 'Conector criado.');
+    renderConectorIA();
+  } else toast(r.erro || 'Não foi possível criar o conector.', 'error');
+}
+function copiarChaveConectorIA(){
+  const campo = document.getElementById('chaveConectorNova');
+  if(!campo) return;
+  campo.select();
+  if(navigator.clipboard) navigator.clipboard.writeText(campo.value).then(function(){ toast('Chave copiada. Guarde num cofre de senhas.'); });
+  else { document.execCommand('copy'); toast('Chave copiada. Guarde num cofre de senhas.'); }
+}
+async function revogarConectorIA(id, nome){
+  if(!confirm('Revogar o conector "' + nome + '"?\n\nA chave dele para de funcionar NA HORA (401). Os outros conectores seguem como estavam. Fica registrado na auditoria quem revogou e quando.')) return;
+  const r = await apiPOST('/api/conector-ia/chaves/' + encodeURIComponent(id) + '/revogar', {});
+  if(r.sucesso){ toast(r.mensagem || 'Conector revogado.'); if(_chaveConectorNova) _chaveConectorNova = null; renderConectorIA(); }
+  else toast(r.erro || 'Não foi possível revogar o conector.', 'error');
+}
+async function revogarTodosConectoresIA(){
+  if(!confirm('Revogar TODOS os conectores ativos desta empresa?\n\nNenhuma chave anterior funciona a partir de agora (401 imediato). Para voltar a integrar, crie conectores novos. Fica registrado na auditoria quem revogou e quando.')) return;
+  const r = await apiPOST('/api/conector-ia/chaves/revogar-todas', {});
+  if(r.sucesso){ toast(r.mensagem || 'Conectores revogados.'); _chaveConectorNova = null; renderConectorIA(); }
+  else toast(r.erro || 'Não foi possível revogar os conectores.', 'error');
 }
 async function trocarPlanoAssinatura(plano){
   if(!confirm('Trocar para o plano ' + plano + '? O valor novo vale do próximo pagamento (sem cobrança proporcional). Filial/grupo/segmento que já existe não é apagado.')) return;
