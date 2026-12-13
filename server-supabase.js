@@ -6983,6 +6983,23 @@ app.post('/api/pdv-emergencial/sincronizar', (req, res) => {
 // ===== UNIDADES =====
 app.get('/api/unidades', (req, res) => res.json({ unidades: daEmpresa(req, DB.unidades || []) }));
 
+// Unidades que o funcionário logado pode ver (operação por voz: buscar
+// filial e destinatários de comunicado). Mesma regra do estoque —
+// matriz/admin total vê todas as da empresa; filial vê a própria + as
+// liberadas em `filiais_por_funcionario`. Só campos de consulta: nada de
+// CNPJ/telefone/responsável nesta rota.
+app.get('/api/unidades/visiveis', (req, res) => {
+  if (!req.usuario) return res.status(401).json({ sucesso: false, erro: 'Sessão necessária.' });
+  const visiveis = unidadesVisiveisDoUsuario(req.usuario);
+  const lista = daEmpresa(req, DB.unidades || [])
+    .filter(u => visiveis === null || visiveis.includes(Number(u.id)))
+    .map(u => ({
+      id: u.id, nome: u.nome || ('Unidade ' + u.id), tipo: u.tipo || 'filial',
+      cidade: u.cidade || '', ativo: u.ativo !== false
+    }));
+  res.json({ sucesso: true, unidades: lista, ve_todas: visiveis === null });
+});
+
 // ===== FINANCEIRO / CAIXA / TESOURARIA / CONTABILIDADE =====
 // Regras aprovadas em 2026-12-08: toda movimentação financeira passa
 // pelo caixa (PDV) e pela tesouraria; a venda só nasce depois da
@@ -14104,6 +14121,79 @@ app.post('/api/endomarketing', (req, res) => {
   DB.endomarketing = DB.endomarketing || [];
   const comunicado = { id: nextId('endomarketing'), titulo, tipo, mensagem, publico: textoSite(b.publico, 80) || 'todos', data_evento: textoSite(b.data_evento, 20), curso_id: Number(b.curso_id) || null, status: 'PUBLICADO', criado_por: admin.nome, criado_em: agora() };
   DB.endomarketing.push(carimbarEmpresa(req, comunicado)); saveDB(); res.json({ sucesso: true, comunicado });
+});
+
+// ===== COMUNICADO ÀS FILIAIS (voz/painel, 2026-12-13) =====
+// Fluxo seguro: a tela mostra a prévia (título, texto e destinatários) e
+// só envia com confirmação explícita (`confirmado: true`) — sem isso,
+// nada é gravado. Destinatários são validados aqui contra as filiais que
+// o remetente pode ver (matriz/admin total: todas as da empresa; filial:
+// a própria + liberadas). Fica registrado quem enviou, quando e para
+// quem. Entrega pelo canal existente: aviso no painel da filial (aqui e
+// na tela Endomarketing). E-mail/celular NÃO é enviado por esta rota —
+// só quando a frente de notificações estiver publicada e ativada pelo
+// destinatário; até lá a resposta diz isso com todas as letras.
+app.post('/api/comunicados-filiais/enviar', (req, res) => {
+  const usuario = req.usuario;
+  if (!usuario) return res.status(401).json({ sucesso: false, erro: 'Sessão necessária para enviar comunicado.' });
+  const b = req.body || {};
+  if (b.confirmado !== true) {
+    return res.status(400).json({ sucesso: false, erro: 'Comunicado não enviado: confira a prévia e confirme explicitamente na tela antes de enviar.' });
+  }
+  const titulo = textoSite(b.titulo, 120);
+  const mensagem = textoSite(b.mensagem, 1500);
+  if (!titulo || !mensagem) return res.status(400).json({ sucesso: false, erro: 'Preencha título e texto do comunicado.' });
+  const visiveis = unidadesVisiveisDoUsuario(usuario);
+  const unidadesEmpresa = daEmpresa(req, DB.unidades || []);
+  const podeVer = (u) => visiveis === null || visiveis.includes(Number(u.id));
+  let destinatarios;
+  if (Array.isArray(b.unidade_ids) && b.unidade_ids.length) {
+    const ids = [...new Set(b.unidade_ids.map(n => Number(n)).filter(n => Number.isFinite(n) && n > 0))];
+    destinatarios = ids.map(id => unidadesEmpresa.find(u => Number(u.id) === id));
+    if (destinatarios.some(u => !u || !podeVer(u))) {
+      return res.status(403).json({ sucesso: false, erro: 'Comunicado não enviado: há filial destinatária que você não pode ver.' });
+    }
+  } else {
+    destinatarios = unidadesEmpresa.filter(u => podeVer(u) && String(u.tipo || '').toLowerCase() !== 'matriz');
+    if (!destinatarios.length) destinatarios = unidadesEmpresa.filter(podeVer);
+  }
+  if (!destinatarios.length) {
+    return res.status(400).json({ sucesso: false, erro: 'Comunicado não enviado: nenhuma filial destinatária entre as que você pode ver.' });
+  }
+  DB.endomarketing = DB.endomarketing || [];
+  const comunicado = {
+    id: nextId('endomarketing'), titulo, tipo: 'comunicado_filial', mensagem,
+    publico: destinatarios.map(u => u.nome || ('Unidade ' + u.id)).join('; ').slice(0, 500),
+    data_evento: '', curso_id: null, status: 'PUBLICADO',
+    destinatarios: destinatarios.map(u => ({ unidade_id: Number(u.id), nome: u.nome || ('Unidade ' + u.id), cidade: u.cidade || '' })),
+    enviado_por: { id: usuario.id || null, nome: usuario.nome || '', matricula: usuario.matricula || '', unidade_id: usuario.unidade_id || null },
+    criado_por: usuario.nome || '', criado_em: agora(),
+    origem: b.origem === 'voz' ? 'voz' : 'painel', canal: 'painel',
+    auditoria: { acao: 'comunicado_filiais_enviado', em: agora(), por: usuario.nome || '', matricula: usuario.matricula || '', para_unidades: destinatarios.map(u => Number(u.id)) }
+  };
+  DB.endomarketing.push(carimbarEmpresa(req, comunicado));
+  saveDB();
+  res.json({
+    sucesso: true, comunicado,
+    entrega: { canal: 'painel', notificacao_externa: 'nao_enviada', motivo: 'E-mail/celular só com a frente de notificações publicada e ativada pelo destinatário; por enquanto o aviso fica no painel da filial.' }
+  });
+});
+
+// Caixa de entrada do painel: comunicados destinados à unidade do
+// funcionário (matriz/admin total e o remetente veem também os enviados).
+app.get('/api/comunicados-filiais', (req, res) => {
+  const usuario = req.usuario;
+  if (!usuario) return res.status(401).json({ sucesso: false, erro: 'Sessão necessária.' });
+  const veTodas = podeVerTodasFiliais(usuario);
+  const minhaUnidade = Number(usuario.unidade_id);
+  const lista = daEmpresa(req, DB.endomarketing || [])
+    .filter(c => c.tipo === 'comunicado_filial')
+    .filter(c => veTodas
+      || (c.enviado_por && String(c.enviado_por.id) === String(usuario.id))
+      || (Array.isArray(c.destinatarios) && c.destinatarios.some(d => Number(d.unidade_id) === minhaUnidade)))
+    .slice().sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)))
+    .slice(0, 50);
+  res.json({ sucesso: true, comunicados: lista });
 });
 
 app.get('/api/viagens', async (req, res) => {

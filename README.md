@@ -93,6 +93,22 @@ A disponibilidade de cada módulo depende das migrações aplicadas no Supabase 
 
 Português é o padrão e permanece idêntico. Inglês e espanhol estão em implantação (fase 1 publicada): seletor de idioma nas páginas públicas, loja, login e menu do painel, com preferência salva. Telas internas profundas ainda podem cair para português nesta fase.
 
+### Operação por voz
+
+Botão de microfone grande no painel (`public/voz.js`, Web Speech API do navegador, pt-BR por padrão e seguindo o idioma escolhido). Toque, fale e o sistema responde na tela e em voz alta; sem suporte ou sem permissão de microfone, o mesmo painel aceita o comando digitado — o uso sem voz nunca trava. A permissão de microfone só é pedida ao tocar no botão, e o áudio **não é gravado nem enviado ao nosso servidor**: o reconhecimento é do navegador (no Chrome, o áudio vai ao serviço de voz do próprio navegador) e só o texto do comando chega ao painel.
+
+Comandos seguros (navegação e consulta — a voz não grava nem altera dados):
+
+- `abrir estoque` (ou só o nome da tela/módulo do menu que o usuário pode ver);
+- `achar filial Curitiba` — busca por nome, cidade ou código só entre as filiais que o funcionário pode ver, abre a tela de unidades destacando a filial e responde nome, cidade e situação; várias correspondências são listadas para escolher (toque ou “a primeira”); nenhuma, diz claro que não achou;
+- `buscar produto frango`, `buscar cliente Maria` — consulta e lista resultados;
+- `ler resumo` — lê título e indicadores da tela atual; `voltar`, `parar`, `ajuda`;
+- comando que grava (excluir, salvar, fechar caixa…) exige confirmação explícita na tela e, mesmo confirmado, a voz não executa: abre a tela certa para a pessoa concluir. Comando não entendido, silêncio, ruído, rede fora e microfone negado têm resposta clara em português, sem executar ação errada.
+
+Única escrita por voz: `fazer comunicado às filiais` (ou `comunicado para a filial Curitiba`). A pessoa dita/digita título e texto, escolhe todas as filiais que pode ver ou uma específica, vê a **prévia com os destinatários** e só envia com confirmação explícita na tela — sem confirmar, nada é enviado. O servidor valida os destinatários contra a permissão de filiais do remetente (matriz/admin total pode todas), registra quem enviou, quando e para quem, e entrega como aviso no painel da filial (também aparece em Endomarketing). E-mail/celular só quando a frente de notificações estiver publicada e ativada pelo destinatário — sem isso, nada é enviado para fora e a resposta diz isso.
+
+Limites por navegador/celular: reconhecimento de voz funciona no Chrome/Edge (Android e computador) e exige internet e HTTPS; no iPhone/Safari e no Firefox o suporte é ausente ou parcial — nesses casos o painel mostra o aviso e o comando digitado funciona igual. No aplicativo instalado (PWA) vale o suporte do navegador do aparelho. Testes: `node --test testes/voz-unit.test.js testes/voz-api.test.js`.
+
 ## Instalação limpa
 
 Além do cadastro público na plataforma, existe um caminho de implantação de uma cópia vazia para um cliente novo, com estrutura, matriz e administrador inicial — sem produtos, clientes ou senhas de demonstração. O processo tem trava para não rodar sobre a base da Casa de Assados.
