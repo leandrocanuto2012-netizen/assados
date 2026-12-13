@@ -146,7 +146,8 @@ test('conector IA: criar 2, escopos, isolamento, revogar uma, revogar todos, aud
   assert.ok(r.json.conector.chaves.every(k => k.nome && k.escopos.length && k.criada_em && k.revogada === false && !('hash' in k)));
   assert.ok(!JSON.stringify(r.json).includes(c1.json.chave) && !JSON.stringify(r.json).includes(c2.json.chave),
     'chave em texto puro não volta na lista');
-  assert.equal(r.json.conector.webhooks.disponivel, false);
+  assert.equal(r.json.conector.webhooks_disponivel, true);
+  assert.ok(r.json.conector.eventos_webhook.some(e => e.id === 'venda_realizada'));
 
   // Isolamento: B não vê os conectores de A e não revoga o de A.
   r = await api('/api/conector-ia', { token: b.token });

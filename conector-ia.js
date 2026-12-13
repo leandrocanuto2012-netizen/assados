@@ -32,6 +32,10 @@
  *   POST /api/conector-ia/chaves               (ADM: cria, mostra 1 vez)
  *   POST /api/conector-ia/chaves/:id/revogar   (ADM: revoga uma)
  *   POST /api/conector-ia/chaves/revogar-todas (ADM: revoga todas)
+ *   POST /api/conector-ia/webhooks             (ADM ou funcionário
+ *        com pode_webhooks: cadastra, segredo mostrado uma vez)
+ *   POST /api/conector-ia/webhooks/:id/revogar | /revogar-todos
+ *   POST /api/conector-ia/webhooks/:id/teste   (enfileira 'teste')
  *   GET  /api/conector/v1/quem-sou             (chave: empresa+escopos)
  *   GET  /api/conector/v1/resumo               (escopo resumo_financeiro)
  *   GET  /api/conector/v1/vendas               (escopo vendas)
@@ -50,7 +54,7 @@ const crypto = require('node:crypto');
 
 const CHAVES_ATIVAS_MAX = 10;
 const CHAVES_GUARDADAS_MAX = 50;
-const AUDITORIA_MAX = 200;
+const AUDITORIA_MAX = 400;
 const NOME_MAX = 80;
 
 const ESCOPOS = [
@@ -129,7 +133,7 @@ function validarNome(bruto) {
 }
 
 function estadoPadrao() {
-  return { chaves: [], auditoria: [], liberacoes: [] };
+  return { chaves: [], auditoria: [], liberacoes: [], webhooks: [], entregas: [] };
 }
 
 // Teto de escopos do funcionário: tudo que ele concede/usa precisa
@@ -141,7 +145,9 @@ function escoposDentroDoTeto(escopos, teto) {
 
 const RESULTADOS_AUDITORIA = ['ok', 'negado_escopo', 'negado_revogada', 'negado_limite',
   'criou_chave', 'revogou_chave', 'revogou_todas',
-  'liberou_funcionario', 'alterou_liberacao', 'revogou_funcionario'];
+  'liberou_funcionario', 'alterou_liberacao', 'revogou_funcionario',
+  'criou_webhook', 'revogou_webhook', 'revogou_todos_webhooks',
+  'webhook_entregue', 'webhook_falhou'];
 
 function normalizarEstado(bruto) {
   const estado = estadoPadrao();
@@ -193,6 +199,7 @@ function normalizarEstado(bruto) {
         pode_usar: l.pode_usar === true,
         pode_revogar: l.pode_revogar === true,
         pode_revogar_todos: l.pode_revogar_todos === true,
+        pode_webhooks: l.pode_webhooks === true,
         escopos: (Array.isArray(l.escopos) ? l.escopos : []).filter(e => ESCOPOS_IDS.includes(e)),
         liberado_em: l.liberado_em ? String(l.liberado_em) : null,
         liberado_por: normalizarPor(l.liberado_por),
@@ -202,9 +209,11 @@ function normalizarEstado(bruto) {
       .filter(l => {
         if (vistos.has(l.funcionario_id)) return false;
         vistos.add(l.funcionario_id);
-        return l.pode_gerar || l.pode_usar || l.pode_revogar || l.pode_revogar_todos;
+        return l.pode_gerar || l.pode_usar || l.pode_revogar || l.pode_revogar_todos || l.pode_webhooks;
       });
   }
+  estado.webhooks = normalizarWebhooks(bruto.webhooks);
+  estado.entregas = normalizarEntregas(bruto.entregas);
   return estado;
 }
 
@@ -332,6 +341,7 @@ function liberarFuncionario(estadoAtual, { funcionario, permissoes, escopos, por
     pode_usar: permissoes.pode_usar === true,
     pode_revogar: permissoes.pode_revogar === true,
     pode_revogar_todos: permissoes.pode_revogar_todos === true,
+    pode_webhooks: permissoes.pode_webhooks === true,
     escopos: [...escopos],
     liberado_em: existente ? existente.liberado_em : String(em),
     liberado_por: existente ? existente.liberado_por : normalizarPor(por),
@@ -361,7 +371,9 @@ function revogarFuncionario(estadoAtual, { funcionarioId, por, em }) {
   const liberacao = estado.liberacoes.find(l => l.funcionario_id === id) || null;
   const vinculadas = estado.chaves.filter(c => !c.revogada_em
     && ((c.dono && c.dono.id === id) || (c.criada_por && c.criada_por.id === id)));
-  if (!liberacao && !vinculadas.length) return { estado, existe: false, revogadas: 0 };
+  const webhooksVinculados = estado.webhooks.filter(w => !w.revogada_em
+    && ((w.dono && w.dono.id === id) || (w.criada_por && w.criada_por.id === id)));
+  if (!liberacao && !vinculadas.length && !webhooksVinculados.length) return { estado, existe: false, revogadas: 0, webhooksRevogados: 0 };
   estado.liberacoes = estado.liberacoes.filter(l => l.funcionario_id !== id);
   for (const registro of vinculadas) {
     registro.revogada_em = String(em);
@@ -374,6 +386,18 @@ function revogarFuncionario(estadoAtual, { funcionarioId, por, em }) {
         : (vinculadas[0].dono || vinculadas[0].criada_por)
     });
   }
+  for (const webhook of webhooksVinculados) {
+    webhook.revogada_em = String(em);
+    webhook.revogada_por = normalizarPor(por);
+    cancelarEntregasDoWebhook(estado, webhook.id);
+    registrarAuditoria(estado, {
+      em, tipo: 'gestao', resultado: 'revogou_webhook',
+      chave_id: webhook.id, chave_nome: webhook.nome, por,
+      alvo: liberacao
+        ? { id, matricula: liberacao.matricula, nome: liberacao.nome }
+        : { id, matricula: null, nome: null }
+    });
+  }
   registrarAuditoria(estado, {
     em, tipo: 'gestao', resultado: 'revogou_funcionario',
     chave_id: null,
@@ -383,7 +407,7 @@ function revogarFuncionario(estadoAtual, { funcionarioId, por, em }) {
       ? { id, matricula: liberacao.matricula, nome: liberacao.nome }
       : { id, matricula: null, nome: null }
   });
-  return { estado, existe: true, revogadas: vinculadas.length, liberacao };
+  return { estado, existe: true, revogadas: vinculadas.length, webhooksRevogados: webhooksVinculados.length, liberacao };
 }
 
 // Uso da chave (sucesso ou negado) na auditoria + último uso.
@@ -489,6 +513,380 @@ function detalheContas({ contas, hojeISO, dataSP }) {
   return { a_vencer_7d: janela(7), a_vencer_30d: janela(30) };
 }
 
+
+// ---------------------------------------------------------------------------
+// Webhooks do conector: eventos reais do ERP entregues por HTTPS com
+// assinatura HMAC-SHA256, fila persistida com retry/backoff e
+// revogação imediata. O segredo é mostrado uma vez e guardado só
+// CIFRADO (AES-256-GCM com chave mestra do ambiente do servidor —
+// nunca texto puro no banco/log/auditoria). A entrega em si (DNS,
+// SSRF, TLS pinado no IP validado, timeout) é do servidor.
+// ---------------------------------------------------------------------------
+const WEBHOOKS_ATIVOS_MAX = 10;
+const ENTREGAS_MAX = 200;
+const TENTATIVAS_MAX = 5;
+// Backoff entre tentativas (a última falha vira 'falhou').
+const BACKOFF_MS = [60000, 300000, 1800000, 7200000, 21600000];
+
+const EVENTOS_WEBHOOK = [
+  { id: 'venda_realizada', rotulo: 'Venda realizada', descricao: 'Caixa autenticou e concluiu uma venda (id, código, total, forma de pagamento, itens — sem nome do cliente).' },
+  { id: 'novo_pedido_loja', rotulo: 'Novo pedido da loja', descricao: 'Pedido novo na loja online da empresa (número, total, tipo de entrega — sem nome/telefone).' },
+  { id: 'assinatura_vencendo', rotulo: 'Assinatura vencendo', descricao: 'Assinatura/trial a 7, 3 ou 1 dia(s) do vencimento (verificação periódica de 6 em 6 horas).' },
+  { id: 'assinatura_vencida', rotulo: 'Assinatura vencida', descricao: 'Assinatura vencida/bloqueada (verificação periódica, no máximo 1 aviso por semana de atraso).' },
+  { id: 'conta_vencida', rotulo: 'Contas vencidas', descricao: 'Resumo diário de contas vencidas em aberto (quantidade e total, sem nomes).' },
+  { id: 'estoque_minimo', rotulo: 'Estoque abaixo do mínimo', descricao: 'Resumo diário de produtos abaixo do estoque mínimo (nome do catálogo, saldo e mínimo).' },
+  { id: 'ponte_edras_autorizada', rotulo: 'Diagnóstico EDRAS autorizado', descricao: 'ADM autorizou a ponte de diagnóstico do EDRAS 360°.' },
+  { id: 'ponte_edras_revogada', rotulo: 'Diagnóstico EDRAS revogado', descricao: 'ADM revogou a ponte de diagnóstico do EDRAS 360°.' },
+  { id: 'teste', rotulo: 'Teste', descricao: 'Evento de teste enviado pelo botão "Enviar teste" da tela.' }
+];
+const EVENTOS_WEBHOOK_IDS = EVENTOS_WEBHOOK.map(e => e.id);
+
+function validarEventosWebhook(bruto) {
+  if (!Array.isArray(bruto) || !bruto.length) {
+    return { erro: 'Escolha pelo menos um evento para o webhook.' };
+  }
+  const eventos = [];
+  for (const item of bruto) {
+    const id = String(item || '').trim();
+    if (!EVENTOS_WEBHOOK_IDS.includes(id)) return { erro: 'Evento desconhecido: ' + id + '. Eventos válidos: ' + EVENTOS_WEBHOOK_IDS.join(', ') + '.' };
+    if (!eventos.includes(id)) eventos.push(id);
+  }
+  return { eventos };
+}
+
+// IP privado/reservado/link-local/metadata/loopback/multicast —
+// qualquer um destes no destino (literal ou resolvido via DNS)
+// recusa a entrega. Cobre IPv4 e IPv6 (incl. ::ffff: mapeado).
+function ipBloqueado(ipBruto) {
+  let ip = String(ipBruto || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (ip.startsWith('::ffff:')) ip = ip.slice(7);
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    if ([a, b, Number(v4[3]), Number(v4[4])].some(n => n > 255)) return true;
+    if (a === 0 || a === 10 || a === 127) return true; // "esta rede", privado, loopback
+    if (a === 169 && b === 254) return true; // link-local + metadata 169.254.169.254
+    if (a === 172 && b >= 16 && b <= 31) return true; // privado
+    if (a === 192 && b === 168) return true; // privado
+    if (a === 192 && b === 0) return true; // 192.0.0/24 + 192.0.2/24 TEST-NET-1
+    if (a === 198 && (b === 18 || b === 19)) return true; // benchmarking
+    if (a === 198 && b === 51) return true; // TEST-NET-2
+    if (a === 203 && b === 0) return true; // TEST-NET-3
+    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT compartilhado
+    if (a >= 224) return true; // multicast + reservado + broadcast
+    return false;
+  }
+  if (ip.includes(':')) {
+    if (ip === '::' || ip === '::1') return true; // não especificado, loopback
+    const primeiro = ip.split(':')[0];
+    const hexteto = parseInt(primeiro || '0', 16);
+    if ((hexteto & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
+    if ((hexteto & 0xfe00) === 0xfc00) return true; // fc00::/7 unique-local
+    if ((hexteto & 0xff00) === 0xff00) return true; // multicast
+    if (ip.startsWith('2001:db8:') || ip === '2001:db8::') return true; // documentação
+    if (ip.startsWith('64:ff9b:')) return true; // NAT64 (pode embutir IPv4 interno)
+    return false;
+  }
+  return true; // não é IP reconhecível: bloqueia por segurança
+}
+
+// Validação sintática da URL do webhook (o DNS é validado na
+// entrega, a cada tentativa). Só HTTPS na porta 443, sem credencial
+// embutida, sem localhost/domínio interno, sem IP bloqueado literal.
+function validarUrlWebhook(bruto, { permitirLocal = false } = {}) {
+  const texto = String(bruto || '').trim();
+  let url;
+  try { url = new URL(texto); } catch (e) { return { erro: 'URL do webhook inválida.' }; }
+  if (permitirLocal && url.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(url.hostname)) {
+    return { url: url.toString() }; // só em teste local controlado (env)
+  }
+  if (url.protocol !== 'https:') return { erro: 'A URL do webhook precisa ser HTTPS (http é recusado).' };
+  if (url.username || url.password) return { erro: 'A URL do webhook não pode conter usuário/senha embutidos.' };
+  if (url.port && url.port !== '443') return { erro: 'A URL do webhook precisa usar a porta 443 (padrão HTTPS).' };
+  const host = url.hostname.toLowerCase();
+  if (!host || host === 'localhost' || host.endsWith('.localhost')
+    || host.endsWith('.local') || host.endsWith('.internal') || host.endsWith('.intranet')
+    || !host.includes('.')) {
+    return { erro: 'A URL do webhook precisa apontar para um domínio público (localhost e domínios internos são recusados).' };
+  }
+  const ehIp = /^[\d.]+$/.test(host) || host.includes(':');
+  if (ehIp && ipBloqueado(host)) {
+    return { erro: 'A URL do webhook aponta para IP privado/reservado (recusado por segurança).' };
+  }
+  return { url: url.toString() };
+}
+
+// URL para exibição: origem + caminho mascarado (query pode conter
+// token do receptor — nunca mostrar inteira na lista/auditoria).
+function mascararUrlWebhook(urlTexto) {
+  try {
+    const url = new URL(String(urlTexto || ''));
+    const caminho = url.pathname && url.pathname !== '/' ? '/…' : '';
+    return url.protocol + '//' + url.host + caminho;
+  } catch (e) { return '(url inválida)'; }
+}
+
+// Segredo do webhook cifrado em repouso: AES-256-GCM com chave
+// derivada do material do ambiente (CONECTOR_WEBHOOK_CHAVE dedicada
+// ou, na falta, a chave do Supabase que já é segredo do servidor).
+// Sem material, o cadastro é recusado — nunca guarda texto puro.
+function chaveMestraWebhook(material) {
+  const texto = String(material || '');
+  if (texto.length < 16) return null;
+  return crypto.createHash('sha256').update('lca-webhook-v1:' + texto, 'utf8').digest();
+}
+function cifrarSegredoWebhook(segredoTexto, material) {
+  const chave = chaveMestraWebhook(material);
+  if (!chave) return null;
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', chave, iv);
+  const ct = Buffer.concat([cipher.update(String(segredoTexto), 'utf8'), cipher.final()]);
+  return 'v1.' + iv.toString('base64url') + '.' + cipher.getAuthTag().toString('base64url')
+    + '.' + ct.toString('base64url');
+}
+function decifrarSegredoWebhook(cifrado, material) {
+  const chave = chaveMestraWebhook(material);
+  const partes = String(cifrado || '').split('.');
+  if (!chave || partes.length !== 4 || partes[0] !== 'v1') return null;
+  try {
+    const decipher = crypto.createDecipheriv('aes-256-gcm', chave, Buffer.from(partes[1], 'base64url'));
+    decipher.setAuthTag(Buffer.from(partes[2], 'base64url'));
+    return Buffer.concat([decipher.update(Buffer.from(partes[3], 'base64url')), decipher.final()]).toString('utf8');
+  } catch (e) { return null; }
+}
+
+// Assinatura do corpo: HMAC-SHA256(segredo, "<timestamp>.<corpo>").
+// Header: X-LcA-Signature: t=<unix>,v1=<hex>. O receptor confere a
+// assinatura e rejeita timestamp fora da tolerância (ex.: 5 min).
+function assinarPayloadWebhook(segredo, timestampSegundos, corpoTexto) {
+  const v1 = crypto.createHmac('sha256', String(segredo))
+    .update(String(timestampSegundos) + '.' + String(corpoTexto), 'utf8').digest('hex');
+  return 't=' + timestampSegundos + ',v1=' + v1;
+}
+function verificarAssinaturaWebhook(segredo, header, corpoTexto, agoraSegundos, toleranciaSegundos = 300) {
+  const m = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(String(header || '').trim());
+  if (!m) return false;
+  const t = Number(m[1]);
+  if (!Number.isFinite(t) || Math.abs(Number(agoraSegundos) - t) > toleranciaSegundos) return false;
+  const esperado = crypto.createHmac('sha256', String(segredo))
+    .update(t + '.' + String(corpoTexto), 'utf8').digest('hex');
+  return crypto.timingSafeEqual(Buffer.from(esperado, 'hex'), Buffer.from(m[2], 'hex'));
+}
+
+function normalizarWebhooks(bruto) {
+  if (!Array.isArray(bruto)) return [];
+  return bruto
+    .filter(w => w && /^[0-9a-f]{12}$/.test(String(w.id || '')) && w.url)
+    .map(w => ({
+      id: String(w.id),
+      nome: String(w.nome || 'Webhook').slice(0, NOME_MAX),
+      url: String(w.url),
+      eventos: (Array.isArray(w.eventos) ? w.eventos : []).filter(e => EVENTOS_WEBHOOK_IDS.includes(e)),
+      segredo_cifrado: w.segredo_cifrado ? String(w.segredo_cifrado) : null,
+      criada_em: w.criada_em ? String(w.criada_em) : null,
+      criada_por: normalizarPor(w.criada_por),
+      dono: normalizarDono(w.dono),
+      revogada_em: w.revogada_em ? String(w.revogada_em) : null,
+      revogada_por: w.revogada_em ? normalizarPor(w.revogada_por) : null,
+      ultimo_envio_em: w.ultimo_envio_em ? String(w.ultimo_envio_em) : null,
+      ultimo_resultado: w.ultimo_resultado ? String(w.ultimo_resultado) : null
+    }))
+    .slice(-50);
+}
+function normalizarEntregas(bruto) {
+  if (!Array.isArray(bruto)) return [];
+  return bruto
+    .filter(e => e && e.id && e.webhook_id && EVENTOS_WEBHOOK_IDS.includes(e.evento))
+    .map(e => ({
+      id: String(e.id),
+      webhook_id: String(e.webhook_id),
+      evento: e.evento,
+      dedupe: e.dedupe ? String(e.dedupe) : null,
+      dados: (e.dados && typeof e.dados === 'object' && !Array.isArray(e.dados)) ? e.dados : {},
+      status: ['pendente', 'entregue', 'falhou', 'cancelada'].includes(e.status) ? e.status : 'pendente',
+      tentativas: Number(e.tentativas) || 0,
+      criada_em: e.criada_em ? String(e.criada_em) : null,
+      proxima_tentativa_em: e.proxima_tentativa_em ? String(e.proxima_tentativa_em) : null,
+      entregue_em: e.entregue_em ? String(e.entregue_em) : null,
+      ultimo_status_http: Number(e.ultimo_status_http) || null,
+      ultimo_erro: e.ultimo_erro ? String(e.ultimo_erro).slice(0, 300) : null
+    }))
+    .slice(-ENTREGAS_MAX);
+}
+
+function webhookPublico(w) {
+  return {
+    id: w.id,
+    nome: w.nome,
+    url_mascarada: mascararUrlWebhook(w.url),
+    eventos: [...w.eventos],
+    criada_em: w.criada_em,
+    criada_por: w.criada_por,
+    dono: w.dono || null,
+    revogada: !!w.revogada_em,
+    revogada_em: w.revogada_em,
+    revogada_por: w.revogada_por,
+    ultimo_envio_em: w.ultimo_envio_em,
+    ultimo_resultado: w.ultimo_resultado
+  };
+}
+function entregaPublica(e) {
+  return {
+    id: e.id, webhook_id: e.webhook_id, evento: e.evento, status: e.status,
+    tentativas: e.tentativas, criada_em: e.criada_em,
+    proxima_tentativa_em: e.proxima_tentativa_em, entregue_em: e.entregue_em,
+    ultimo_status_http: e.ultimo_status_http, ultimo_erro: e.ultimo_erro
+  };
+}
+
+// Cria o webhook: devolve o registro (segredo ainda em claro SÓ no
+// retorno — o servidor cifra antes de gravar) e o segredo mostrado
+// uma vez ao ADM/funcionário liberado.
+function criarWebhook(estadoAtual, { nome, url, eventos, por, em, dono }) {
+  const estado = normalizarEstado(estadoAtual);
+  const ativos = estado.webhooks.filter(w => !w.revogada_em);
+  if (ativos.length >= WEBHOOKS_ATIVOS_MAX) {
+    return { erro: 'Limite de ' + WEBHOOKS_ATIVOS_MAX + ' webhooks ativos por empresa. Revogue um que não usa mais.' };
+  }
+  let id = crypto.randomBytes(6).toString('hex');
+  while (estado.webhooks.some(w => w.id === id)) id = crypto.randomBytes(6).toString('hex');
+  const segredoTexto = 'whsec_' + crypto.randomBytes(32).toString('base64url');
+  const registro = {
+    id, nome, url, eventos: [...eventos], segredo_cifrado: null,
+    criada_em: String(em), criada_por: normalizarPor(por), dono: normalizarDono(dono),
+    revogada_em: null, revogada_por: null, ultimo_envio_em: null, ultimo_resultado: null
+  };
+  estado.webhooks = [...estado.webhooks, registro].slice(-50);
+  registrarAuditoria(estado, {
+    em, tipo: 'gestao', resultado: 'criou_webhook',
+    chave_id: id, chave_nome: nome, por
+  });
+  return { estado, registro, segredoTexto };
+}
+
+function cancelarEntregasDoWebhook(estado, webhookId) {
+  let canceladas = 0;
+  for (const entrega of estado.entregas) {
+    if (entrega.webhook_id === webhookId && entrega.status === 'pendente') {
+      entrega.status = 'cancelada';
+      entrega.proxima_tentativa_em = null;
+      canceladas += 1;
+    }
+  }
+  return canceladas;
+}
+
+// Revoga UM webhook: fila pendente dele é cancelada e não entrega.
+function revogarWebhook(estadoAtual, { id, por, em }) {
+  const estado = normalizarEstado(estadoAtual);
+  const registro = estado.webhooks.find(w => w.id === String(id || ''));
+  if (!registro) return { estado, existe: false, mudou: false, canceladas: 0 };
+  if (registro.revogada_em) return { estado, existe: true, mudou: false, registro, canceladas: 0 };
+  registro.revogada_em = String(em);
+  registro.revogada_por = normalizarPor(por);
+  const canceladas = cancelarEntregasDoWebhook(estado, registro.id);
+  registrarAuditoria(estado, {
+    em, tipo: 'gestao', resultado: 'revogou_webhook',
+    chave_id: registro.id, chave_nome: registro.nome, por
+  });
+  return { estado, existe: true, mudou: true, registro, canceladas };
+}
+
+function revogarTodosWebhooks(estadoAtual, { por, em }) {
+  const estado = normalizarEstado(estadoAtual);
+  const ativos = estado.webhooks.filter(w => !w.revogada_em);
+  let canceladas = 0;
+  for (const registro of ativos) {
+    registro.revogada_em = String(em);
+    registro.revogada_por = normalizarPor(por);
+    canceladas += cancelarEntregasDoWebhook(estado, registro.id);
+    registrarAuditoria(estado, {
+      em, tipo: 'gestao', resultado: 'revogou_webhook',
+      chave_id: registro.id, chave_nome: registro.nome, por
+    });
+  }
+  if (ativos.length) {
+    registrarAuditoria(estado, {
+      em, tipo: 'gestao', resultado: 'revogou_todos_webhooks',
+      chave_id: null, chave_nome: ativos.length + ' webhook(s)', por
+    });
+  }
+  return { estado, revogados: ativos.length, canceladas };
+}
+
+// Enfileira um evento para cada webhook ativo assinante. Com
+// `dedupe`, o mesmo evento não entra duas vezes para o mesmo
+// webhook (eventos de estado avaliados periodicamente).
+function enfileirarEventoWebhook(estadoAtual, { evento, dados, em, dedupe }) {
+  const estado = normalizarEstado(estadoAtual);
+  const criadas = [];
+  for (const webhook of estado.webhooks) {
+    if (webhook.revogada_em || !webhook.eventos.includes(evento)) continue;
+    if (dedupe && estado.entregas.some(e => e.webhook_id === webhook.id
+      && e.evento === evento && e.dedupe === dedupe && e.status !== 'cancelada')) continue;
+    const entrega = {
+      id: 'whd_' + crypto.randomBytes(8).toString('hex'),
+      webhook_id: webhook.id,
+      evento,
+      dedupe: dedupe || null,
+      dados: dados || {},
+      status: 'pendente',
+      tentativas: 0,
+      criada_em: String(em),
+      proxima_tentativa_em: String(em),
+      entregue_em: null,
+      ultimo_status_http: null,
+      ultimo_erro: null
+    };
+    estado.entregas.push(entrega);
+    criadas.push(entrega);
+  }
+  estado.entregas = estado.entregas.slice(-ENTREGAS_MAX);
+  return { estado, criadas };
+}
+
+// Registra o resultado de uma tentativa: entregue (2xx), retry com
+// backoff (falha transitória) ou falhou (teto de tentativas).
+// `backoffBaseMs` permite acelerar em teste; produção usa BACKOFF_MS.
+function registrarTentativaWebhook(estadoAtual, { entregaId, em, sucesso, statusHttp, erro, backoffBaseMs }) {
+  const estado = normalizarEstado(estadoAtual);
+  const entrega = estado.entregas.find(e => e.id === String(entregaId || ''));
+  if (!entrega || entrega.status !== 'pendente') return { estado, entrega: entrega || null, mudou: false };
+  const webhook = estado.webhooks.find(w => w.id === entrega.webhook_id);
+  entrega.tentativas += 1;
+  entrega.ultimo_status_http = Number(statusHttp) || null;
+  if (sucesso) {
+    entrega.status = 'entregue';
+    entrega.entregue_em = String(em);
+    entrega.proxima_tentativa_em = null;
+    entrega.ultimo_erro = null;
+    if (webhook) { webhook.ultimo_envio_em = String(em); webhook.ultimo_resultado = 'entregue'; }
+    registrarAuditoria(estado, {
+      em, tipo: 'uso', resultado: 'webhook_entregue',
+      chave_id: entrega.webhook_id, chave_nome: webhook ? webhook.nome : null,
+      endpoint: entrega.evento, escopo: null
+    });
+  } else {
+    entrega.ultimo_erro = String(erro || 'falha na entrega').slice(0, 300);
+    if (webhook) { webhook.ultimo_envio_em = String(em); webhook.ultimo_resultado = 'falha'; }
+    if (entrega.tentativas >= TENTATIVAS_MAX) {
+      entrega.status = 'falhou';
+      entrega.proxima_tentativa_em = null;
+      registrarAuditoria(estado, {
+        em, tipo: 'uso', resultado: 'webhook_falhou',
+        chave_id: entrega.webhook_id, chave_nome: webhook ? webhook.nome : null,
+        endpoint: entrega.evento, escopo: null
+      });
+    } else {
+      const espera = backoffBaseMs
+        ? backoffBaseMs * Math.pow(2, entrega.tentativas - 1)
+        : BACKOFF_MS[Math.min(entrega.tentativas - 1, BACKOFF_MS.length - 1)];
+      entrega.proxima_tentativa_em = new Date(new Date(em).getTime() + espera).toISOString();
+    }
+  }
+  return { estado, entrega, mudou: true };
+}
+
 // OpenAPI 3 simples (público: descreve o contrato, sem nenhum dado).
 function openApi() {
   const caminhos = {};
@@ -550,5 +948,23 @@ module.exports = {
   fatiarDiagnostico,
   detalheEstoque,
   detalheContas,
+  EVENTOS_WEBHOOK,
+  EVENTOS_WEBHOOK_IDS,
+  WEBHOOKS_ATIVOS_MAX,
+  validarEventosWebhook,
+  validarUrlWebhook,
+  ipBloqueado,
+  mascararUrlWebhook,
+  cifrarSegredoWebhook,
+  decifrarSegredoWebhook,
+  assinarPayloadWebhook,
+  verificarAssinaturaWebhook,
+  webhookPublico,
+  entregaPublica,
+  criarWebhook,
+  revogarWebhook,
+  revogarTodosWebhooks,
+  enfileirarEventoWebhook,
+  registrarTentativaWebhook,
   openApi
 };

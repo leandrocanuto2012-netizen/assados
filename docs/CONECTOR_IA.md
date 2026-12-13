@@ -102,11 +102,15 @@ Contrato machine-readable: `GET /api/conector/v1/openapi.json`
 |---|---|
 | `GET /api/conector-ia/acesso` | Qualquer logado: `{ acesso, eh_adm, liberacao }` (menu/tela). |
 | `GET /api/conector-ia` | Lista conectores (sem hash), auditoria, escopos e endpoints — ADM vê tudo; funcionário liberado, só os dele. Sem liberação: `403`. |
-| `POST /api/conector-ia/liberacoes` `{ funcionario_id, pode_gerar, pode_usar, pode_revogar, pode_revogar_todos, escopos: [...] }` | Só ADM: libera/altera funcionário e o teto dele. |
+| `POST /api/conector-ia/liberacoes` `{ funcionario_id, pode_gerar, pode_usar, pode_revogar, pode_revogar_todos, pode_webhooks, escopos: [...] }` | Só ADM: libera/altera funcionário e o teto dele. |
 | `POST /api/conector-ia/liberacoes/:funcionarioId/revogar` | Só ADM: corta o funcionário na hora e revoga as chaves vinculadas a ele. |
 | `POST /api/conector-ia/chaves` `{ nome, escopos: [...], dono_funcionario_id? }` | Cria; devolve a chave **só nesta resposta** (`201`). Funcionário: só com `pode_gerar` e dentro do teto. |
 | `POST /api/conector-ia/chaves/:id/revogar` | Revoga um conector (idempotente). Funcionário: só os dele, salvo `pode_revogar_todos`. |
 | `POST /api/conector-ia/chaves/revogar-todas` | Revoga todos os ativos de uma vez (ADM ou `pode_revogar_todos`). |
+| `POST /api/conector-ia/webhooks` `{ nome, url, eventos: [...], dono_funcionario_id? }` | Cadastra webhook; devolve o segredo **só nesta resposta** (`201`). ADM ou funcionário com `pode_webhooks`. |
+| `POST /api/conector-ia/webhooks/:id/revogar` / `revogar-todos` | Revoga e cancela a fila pendente. |
+| `POST /api/conector-ia/webhooks/:id/teste` | Enfileira o evento `teste` para aquele webhook. |
+| `POST /api/conector-ia/webhooks/verificar` | Avalia agora os eventos de estado e enfileira os presentes. |
 
 A empresa é sempre a da sessão — ninguém cria nem revoga conector
 de outra empresa. Funcionário sem liberação e diretoria de grupo
@@ -130,20 +134,83 @@ pagamento.
   o acesso; os dados expostos são agregados operacionais da própria
   empresa, sem dados pessoais.
 
-## Webhooks — próxima etapa (ainda NÃO disponível)
+## Webhooks (eventos do ERP para a sua ferramenta/IA)
 
-Webhooks de eventos (ex.: `assinatura.vencendo`,
-`estoque.abaixo_minimo`) **não estão implementados** — a tela avisa
-isso. Desenho previsto para quando entrar, sem afrouxar o acima:
+Na seção **Webhooks** da tela, o ADM (ou funcionário com a
+permissão **gerenciar webhooks**) cadastra nome, **URL HTTPS
+pública** e os **eventos assinados**. O **segredo** (`whsec_...`) é
+gerado e mostrado **uma vez**; no banco ele fica só **cifrado**
+(AES-256-GCM com chave do ambiente do servidor —
+`CONECTOR_WEBHOOK_CHAVE` dedicada, ou a `SUPABASE_KEY` que já é
+segredo do servidor; sem material no ambiente o cadastro é
+recusado com `503`, nunca guarda texto puro). Trocar a chave do
+ambiente invalida os segredos antigos: recadastre os webhooks.
 
-- URL cadastrada pelo ADM (só `https`), com proteção SSRF (bloquear
-  IPs privados/reservados e redirects para eles, timeout curto,
-  resposta ignorada além do status).
-- Assinatura HMAC-SHA256 do corpo com segredo próprio do webhook,
-  mostrado uma vez e guardado de forma que o servidor consiga
-  assinar sem expor o segredo em tela/log (exige cofre/criptografia
-  com chave de ambiente — por isso ficou para a próxima etapa, em
-  vez de guardar segredo em texto puro no banco).
-- Corpo mínimo: tipo do evento, empresa, quando e agregados — sem
-  dado pessoal desnecessário. Entrega com retry limitado e
-  auditoria visível ao ADM, no mesmo padrão do conector.
+### Eventos (só os que disparam de verdade)
+
+| Evento | Quando dispara | Dados (mínimos, sem dado pessoal) |
+|---|---|---|
+| `venda_realizada` | Caixa autentica e conclui uma venda | `venda_id`, `codigo`, `total`, `forma_pagamento`, `itens_qtd`, `unidade_id` |
+| `novo_pedido_loja` | Pedido novo na loja online | `pedido_id`, `numero`, `total`, `tipo_entrega` |
+| `assinatura_vencendo` | Trial/assinatura a 7, 3 ou 1 dia(s) do vencimento | `situacao`, `vencimento`, `dias_restantes` |
+| `assinatura_vencida` | Assinatura vencida/bloqueada | `situacao`, `vencimento`, `dias_restantes` |
+| `conta_vencida` | Contas vencidas em aberto (resumo diário) | `referencia` |
+| `estoque_minimo` | Produtos abaixo do mínimo (resumo diário) | `referencia` |
+| `ponte_edras_autorizada` / `ponte_edras_revogada` | ADM autoriza/revoga o diagnóstico EDRAS | `autorizado` |
+| `teste` | Botão **Enviar teste** na tela | `mensagem` |
+
+Eventos de estado (assinatura/contas/estoque) são avaliados de 6
+em 6 horas e no botão **Verificar eventos agora**, com dedupe (o
+mesmo aviso não repete). Corpo da entrega:
+
+```json
+{
+  "id": "whd_...",
+  "evento": "venda_realizada",
+  "empresa_id": 2,
+  "ocorrido_em": "2026-12-13T15:00:00.000Z",
+  "dados": { "venda_id": 123, "total": 150.0 }
+}
+```
+
+### Assinatura HMAC (conferir no receptor)
+
+Headers: `X-LcA-Event`, `X-LcA-Delivery` (id da entrega) e
+`X-LcA-Signature: t=<unix>,v1=<hex>`, onde
+`v1 = HMAC-SHA256(segredo, t + "." + corpo_bruto)`. Confira a
+assinatura com comparação em tempo constante e rejeite `t` fora de
+uma tolerância curta (ex.: 5 minutos) contra replay. Responda
+`2xx` para confirmar; qualquer outro status (inclusive redirect,
+que **não é seguido**) entra na fila de retry.
+
+### Fila, retry e revogação
+
+- Entrega **assíncrona e persistida**: o evento entra na fila e a
+  operação do ERP não espera o receptor. Estado de cada entrega
+  (pendente/entregue/falhou/cancelada, tentativas, último HTTP/erro)
+  aparece em **Entregas recentes**.
+- **Retry com backoff**: 1m, 5m, 30m, 2h, 6h — teto de 5
+  tentativas, depois `falhou`. Timeout de 5s por tentativa.
+- **Revogar** um webhook ou **todos**: efeito imediato, a fila
+  pendente dele é **cancelada** e nada mais é entregue. A lista
+  mostra nome, URL mascarada (caminho/query ocultos), eventos,
+  criado em, último envio/resultado e estado.
+- Funcionário só gerencia webhook com a permissão **gerenciar
+  webhooks** na liberação dele, e só os vinculados a ele (revogar
+  todos exige também `pode_revogar_todos`). **Revogar a liberação
+  do funcionário revoga os webhooks dele** e cancela a fila.
+- Auditoria completa na tela: cadastrar, revogar, entregar e
+  falhar (quem/quando) — sem segredo e sem URL completa.
+
+### Proteção SSRF
+
+Só **HTTPS na porta 443**, sem usuário/senha embutidos na URL.
+Localhost, domínios internos (`.local`, `.internal` etc.) e IP
+literal privado/reservado/link-local/metadata (ex.:
+`169.254.169.254`) são recusados no cadastro. Em **cada entrega** o
+DNS é resolvido e **todos** os IPs são validados como públicos; a
+conexão é feita no **IP validado** com TLS/SNI e certificado do
+hostname (anti DNS-rebinding), **redirect não é seguido**,
+timeout de 5s e resposta limitada a 64KB e descartada. A variável
+`CONECTOR_WEBHOOK_PERMITIR_LOCAL=1` libera `http://127.0.0.1` só
+para teste local controlado — **nunca** definir em produção.

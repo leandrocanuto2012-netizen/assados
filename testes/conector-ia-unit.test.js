@@ -83,9 +83,9 @@ test('limite de chaves ativas e estado corrompido tolerado', () => {
     estado = r.estado;
   }
   assert.ok(conector.criarChave(estado, { nome: 'extra', escopos: ['vendas'], por: POR, em: EM }).erro);
-  assert.deepEqual(conector.normalizarEstado('lixo'), { chaves: [], auditoria: [], liberacoes: [] });
+  assert.deepEqual(conector.normalizarEstado('lixo'), { chaves: [], auditoria: [], liberacoes: [], webhooks: [], entregas: [] });
   assert.deepEqual(conector.normalizarEstado({ chaves: [{ id: 'x' }], auditoria: [{ em: EM, resultado: 'hack' }] }),
-    { chaves: [], auditoria: [], liberacoes: [] });
+    { chaves: [], auditoria: [], liberacoes: [], webhooks: [], entregas: [] });
 });
 
 test('fatias por escopo não vazam o resto; detalhes agregados', () => {

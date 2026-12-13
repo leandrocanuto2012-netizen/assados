@@ -2430,6 +2430,9 @@ app.post('/api/ponte-edras/autorizacao', async (req, res) => {
   } catch (e) {
     return res.status(500).json({ sucesso: false, erro: 'Não foi possível gravar a autorização: ' + e.message });
   }
+  emitirEventoWebhookConector(empresa.id,
+    autorizar ? 'ponte_edras_autorizada' : 'ponte_edras_revogada',
+    { autorizado: autorizar });
   res.json({
     sucesso: true,
     mensagem: autorizar
@@ -2688,6 +2691,11 @@ function funcionariosConectorIa(empresa) {
       eh_adm: ehAdminTotal(f)
     }));
 }
+function webhookDoFuncionario(registro, funcionarioId) {
+  const id = String(funcionarioId ?? '');
+  return !!registro && ((registro.dono && registro.dono.id === id)
+    || (registro.criada_por && registro.criada_por.id === id));
+}
 function chaveDoFuncionario(registro, funcionarioId) {
   const id = String(funcionarioId ?? '');
   return !!registro && ((registro.dono && registro.dono.id === id)
@@ -2704,7 +2712,8 @@ function resumoConectorIa(acesso) {
     // Webhooks ainda não existem: o desenho seguro (URL do ADM +
     // HMAC + proteção SSRF) está em docs/CONECTOR_IA.md como
     // próxima etapa — nada aqui finge estar pronto.
-    webhooks: { disponivel: false, nota: 'Webhooks (ex.: assinatura vencendo) são a próxima etapa do conector; o desenho está em docs/CONECTOR_IA.md.' }
+    eventos_webhook: conectorIa.EVENTOS_WEBHOOK,
+    webhooks_disponivel: true
   };
   if (ehAdm) {
     return {
@@ -2713,7 +2722,9 @@ function resumoConectorIa(acesso) {
       auditoria: [...estado.auditoria].reverse(),
       escopos_disponiveis: conectorIa.ESCOPOS,
       liberacoes: estado.liberacoes,
-      funcionarios: funcionariosConectorIa(empresa)
+      funcionarios: funcionariosConectorIa(empresa),
+      webhooks: estado.webhooks.map(conectorIa.webhookPublico).reverse(),
+      entregas: estado.entregas.slice(-50).map(conectorIa.entregaPublica).reverse()
     };
   }
   // Funcionário liberado vê só os conectores vinculados a ele e a
@@ -2730,7 +2741,13 @@ function resumoConectorIa(acesso) {
       .reverse(),
     escopos_disponiveis: conectorIa.ESCOPOS.filter(e => liberacao.escopos.includes(e.id)),
     liberacoes: [],
-    funcionarios: []
+    funcionarios: [],
+    webhooks: estado.webhooks
+      .filter(w => webhookDoFuncionario(w, ator.id))
+      .map(conectorIa.webhookPublico).reverse(),
+    entregas: estado.entregas
+      .filter(e => estado.webhooks.some(w => w.id === e.webhook_id && webhookDoFuncionario(w, ator.id)))
+      .slice(-50).map(conectorIa.entregaPublica).reverse()
   };
 }
 
@@ -2779,10 +2796,11 @@ app.post('/api/conector-ia/liberacoes', async (req, res) => {
     pode_gerar: corpo.pode_gerar === true,
     pode_usar: corpo.pode_usar === true,
     pode_revogar: corpo.pode_revogar === true,
-    pode_revogar_todos: corpo.pode_revogar_todos === true
+    pode_revogar_todos: corpo.pode_revogar_todos === true,
+    pode_webhooks: corpo.pode_webhooks === true
   };
-  if (!permissoes.pode_gerar && !permissoes.pode_usar && !permissoes.pode_revogar && !permissoes.pode_revogar_todos) {
-    return res.status(400).json({ sucesso: false, erro: 'Marque pelo menos uma permissão (gerar, usar/ler, revogar ou revogar todos) — ou revogue a liberação do funcionário.' });
+  if (!permissoes.pode_gerar && !permissoes.pode_usar && !permissoes.pode_revogar && !permissoes.pode_revogar_todos && !permissoes.pode_webhooks) {
+    return res.status(400).json({ sucesso: false, erro: 'Marque pelo menos uma permissão (gerar, usar/ler, revogar, revogar todos ou gerenciar webhooks) — ou revogue a liberação do funcionário.' });
   }
   const escoposValidos = conectorIa.validarEscopos(corpo.escopos || [],
     { permitirVazio: !permissoes.pode_gerar && !permissoes.pode_usar });
@@ -2804,7 +2822,8 @@ app.post('/api/conector-ia/liberacoes', async (req, res) => {
     mensagem: (resultado.nova ? 'Acesso liberado para ' : 'Liberação atualizada para ')
       + (funcionario.nome || funcionario.matricula) + ': '
       + [permissoes.pode_gerar && 'gerar chaves', permissoes.pode_usar && 'usar/ler',
-        permissoes.pode_revogar && 'revogar as dele', permissoes.pode_revogar_todos && 'revogar todos']
+        permissoes.pode_revogar && 'revogar as dele', permissoes.pode_revogar_todos && 'revogar todos',
+        permissoes.pode_webhooks && 'gerenciar webhooks dele']
         .filter(Boolean).join(', ')
       + (escoposValidos.escopos.length ? '; teto de escopos: ' + escoposValidos.escopos.join(', ') : '')
       + '. Vale na hora, sem precisar relogar.',
@@ -2836,10 +2855,14 @@ app.post('/api/conector-ia/liberacoes/:funcionarioId/revogar', async (req, res) 
   res.json({
     sucesso: true,
     chaves_revogadas: resultado.revogadas,
+    webhooks_revogados: resultado.webhooksRevogados || 0,
     mensagem: 'Acesso de ' + nome + ' ao Conector IA revogado na hora'
       + (resultado.revogadas
-        ? ' e ' + resultado.revogadas + ' chave(s) vinculada(s) a ele revogada(s) (401 imediato).'
-        : '. Nenhuma chave vinculada a ele estava ativa.'),
+        ? ' e ' + resultado.revogadas + ' chave(s) vinculada(s) a ele revogada(s) (401 imediato)'
+        : '. Nenhuma chave vinculada a ele estava ativa')
+      + (resultado.webhooksRevogados
+        ? '; ' + resultado.webhooksRevogados + ' webhook(s) dele revogado(s) com fila cancelada.'
+        : '.'),
     conector: resumoConectorIa(acesso)
   });
 });
@@ -3124,6 +3147,442 @@ app.get('/api/conector/v1/contas', async (req, res) => {
   };
   res.json({ sucesso: true, ...fatia });
 });
+
+
+// --- Webhooks do conector (eventos reais, HMAC, fila com retry) ---
+// Cadastro pelo ADM (ou funcionário com pode_webhooks, só os dele):
+// nome, URL HTTPS pública, eventos assinados; segredo gerado e
+// mostrado uma vez, guardado só cifrado (AES-256-GCM, chave do
+// ambiente: CONECTOR_WEBHOOK_CHAVE dedicada ou a SUPABASE_KEY que já
+// é segredo do servidor; sem material, cadastro recusado — nunca
+// texto puro). Entrega assíncrona persistida na fila do estado do
+// conector, retry com backoff (1m/5m/30m/2h/6h, teto de 5
+// tentativas), sem travar a operação que gerou o evento. Revogar
+// (um/todos) cancela a fila pendente dele na hora.
+// SSRF: só HTTPS:443, sem credencial embutida, DNS resolvido e TODOS
+// os IPs validados como públicos antes de conectar, conexão pinada
+// no IP validado (TLS com SNI/certificado do hostname — anti
+// DNS-rebinding), redirect NÃO é seguido (3xx = falha registrada),
+// timeout de 5s e resposta limitada a 64KB (descartada).
+// CONECTOR_WEBHOOK_PERMITIR_LOCAL=1 libera http://127.0.0.1 só para
+// teste local controlado — nunca definir em produção.
+const dnsConector = require('node:dns').promises;
+const httpsConector = require('node:https');
+const httpConector = require('node:http');
+function materialCifraWebhook() {
+  return process.env.CONECTOR_WEBHOOK_CHAVE || process.env.SUPABASE_KEY || '';
+}
+function permitirLocalWebhook() {
+  return process.env.CONECTOR_WEBHOOK_PERMITIR_LOCAL === '1'
+    && process.env.NODE_ENV !== 'production';
+}
+function exigirGestaoWebhooks(req, res) {
+  const acesso = acessoConectorIa(req, res);
+  if (!acesso) return null;
+  if (!acesso.ehAdm && !acesso.liberacao.pode_webhooks) {
+    res.status(403).json({ sucesso: false, erro: 'Sua liberação no Conector IA não permite gerenciar webhooks. Peça ao administrador da empresa para incluir essa permissão.' });
+    return null;
+  }
+  return acesso;
+}
+
+app.post('/api/conector-ia/webhooks', async (req, res) => {
+  const acesso = exigirGestaoWebhooks(req, res);
+  if (!acesso) return;
+  const nomeValido = conectorIa.validarNome((req.body || {}).nome);
+  if (nomeValido.erro) return res.status(400).json({ sucesso: false, erro: nomeValido.erro });
+  const urlValida = conectorIa.validarUrlWebhook((req.body || {}).url,
+    { permitirLocal: permitirLocalWebhook() });
+  if (urlValida.erro) return res.status(400).json({ sucesso: false, erro: urlValida.erro });
+  const eventosValidos = conectorIa.validarEventosWebhook((req.body || {}).eventos);
+  if (eventosValidos.erro) return res.status(400).json({ sucesso: false, erro: eventosValidos.erro });
+  if (!conectorIa.cifrarSegredoWebhook('teste', materialCifraWebhook())) {
+    return res.status(503).json({ sucesso: false, erro: 'Webhooks não configurados no servidor: defina CONECTOR_WEBHOOK_CHAVE (segredo forte) no ambiente para guardar o segredo do webhook cifrado. Nada foi cadastrado.' });
+  }
+  let dono = acesso.ehAdm ? null : acesso.ator;
+  if (acesso.ehAdm && (req.body || {}).dono_funcionario_id) {
+    const liberacaoDono = conectorIa.liberacaoDe(
+      lerEstadoConectorIa(acesso.empresa.id), String((req.body || {}).dono_funcionario_id));
+    if (!liberacaoDono || !liberacaoDono.pode_webhooks) {
+      return res.status(400).json({ sucesso: false, erro: 'Este funcionário não tem liberação de webhooks. Libere o acesso dele (com "pode gerenciar webhooks") antes de vincular.' });
+    }
+    dono = { id: liberacaoDono.funcionario_id, matricula: liberacaoDono.matricula, nome: liberacaoDono.nome };
+  }
+  let resultado;
+  try {
+    resultado = await mutarEstadoConectorIa(acesso.empresa.id, (estado) => {
+      const r = conectorIa.criarWebhook(estado, {
+        nome: nomeValido.nome, url: urlValida.url, eventos: eventosValidos.eventos,
+        por: acesso.ator, em: agora(), dono
+      });
+      if (r.erro) return r;
+      // Cifra ANTES de gravar: o estado persistido nunca tem o segredo.
+      r.registro.segredo_cifrado = conectorIa.cifrarSegredoWebhook(r.segredoTexto, materialCifraWebhook());
+      return r;
+    });
+  } catch (e) {
+    return res.status(500).json({ sucesso: false, erro: 'Não foi possível gravar o webhook: ' + e.message });
+  }
+  if (resultado.erro) return res.status(400).json({ sucesso: false, erro: resultado.erro });
+  res.status(201).json({
+    sucesso: true,
+    mensagem: 'Webhook "' + nomeValido.nome + '" cadastrado. Copie o segredo agora: ele é mostrado uma única vez (no sistema fica só cifrado) e serve para conferir a assinatura HMAC de cada entrega.',
+    segredo: resultado.segredoTexto,
+    registro: conectorIa.webhookPublico(resultado.registro),
+    conector: resumoConectorIa(acesso)
+  });
+});
+
+app.post('/api/conector-ia/webhooks/revogar-todos', async (req, res) => {
+  const acesso = exigirGestaoWebhooks(req, res);
+  if (!acesso) return;
+  if (!acesso.ehAdm && !acesso.liberacao.pode_revogar_todos) {
+    return res.status(403).json({ sucesso: false, erro: 'Sua liberação não permite revogar todos os webhooks. Peça ao administrador da empresa.' });
+  }
+  let resultado;
+  try {
+    resultado = await mutarEstadoConectorIa(acesso.empresa.id, (estado) => {
+      const r = conectorIa.revogarTodosWebhooks(estado, { por: acesso.ator, em: agora() });
+      return r.revogados ? r : { ...r, estado: null };
+    });
+  } catch (e) {
+    return res.status(500).json({ sucesso: false, erro: 'Não foi possível revogar os webhooks: ' + e.message });
+  }
+  res.json({
+    sucesso: true,
+    revogados: resultado.revogados,
+    entregas_canceladas: resultado.canceladas,
+    mensagem: resultado.revogados
+      ? resultado.revogados + ' webhook(s) revogado(s); fila pendente cancelada, nada mais será entregue a eles.'
+      : 'Não havia webhook ativo para revogar.',
+    conector: resumoConectorIa(acesso)
+  });
+});
+
+app.post('/api/conector-ia/webhooks/:id/revogar', async (req, res) => {
+  const acesso = exigirGestaoWebhooks(req, res);
+  if (!acesso) return;
+  let resultado;
+  try {
+    resultado = await mutarEstadoConectorIa(acesso.empresa.id, (estado) => {
+      const registro = estado.webhooks.find(w => w.id === String(req.params.id || ''));
+      if (registro && !acesso.ehAdm && !acesso.liberacao.pode_revogar_todos
+        && !webhookDoFuncionario(registro, acesso.ator.id)) {
+        return { estado: null, existe: true, mudou: false, semPermissao: true, registro, canceladas: 0 };
+      }
+      const r = conectorIa.revogarWebhook(estado, { id: req.params.id, por: acesso.ator, em: agora() });
+      return r.mudou ? r : { ...r, estado: null };
+    });
+  } catch (e) {
+    return res.status(500).json({ sucesso: false, erro: 'Não foi possível revogar o webhook: ' + e.message });
+  }
+  if (!resultado.existe) {
+    return res.status(404).json({ sucesso: false, erro: 'Webhook não encontrado nesta empresa.' });
+  }
+  if (resultado.semPermissao) {
+    return res.status(403).json({ sucesso: false, erro: 'Você só pode revogar webhooks vinculados a você. Para revogar este, peça ao administrador da empresa.' });
+  }
+  res.json({
+    sucesso: true,
+    ja_revogado: !resultado.mudou,
+    entregas_canceladas: resultado.canceladas || 0,
+    mensagem: resultado.mudou
+      ? 'Webhook "' + resultado.registro.nome + '" revogado; fila pendente dele cancelada, nada mais será entregue.'
+      : 'O webhook "' + resultado.registro.nome + '" já estava revogado.',
+    registro: conectorIa.webhookPublico(resultado.registro),
+    conector: resumoConectorIa(acesso)
+  });
+});
+
+// Enviar evento de teste para um webhook (enfileira; entrega pela
+// fila, com a mesma assinatura/SSRF de qualquer evento).
+app.post('/api/conector-ia/webhooks/:id/teste', async (req, res) => {
+  const acesso = exigirGestaoWebhooks(req, res);
+  if (!acesso) return;
+  const estado = lerEstadoConectorIa(acesso.empresa.id);
+  const webhook = estado.webhooks.find(w => w.id === String(req.params.id || ''));
+  if (!webhook) return res.status(404).json({ sucesso: false, erro: 'Webhook não encontrado nesta empresa.' });
+  if (!acesso.ehAdm && !acesso.liberacao.pode_revogar_todos
+    && !webhookDoFuncionario(webhook, acesso.ator.id)) {
+    return res.status(403).json({ sucesso: false, erro: 'Você só pode testar webhooks vinculados a você.' });
+  }
+  if (webhook.revogada_em) {
+    return res.status(400).json({ sucesso: false, erro: 'Webhook revogado não recebe teste. Cadastre um novo.' });
+  }
+  try {
+    await mutarEstadoConectorIa(acesso.empresa.id, (estadoAtual) => {
+      // Enfileira só para este webhook, mesmo sem assinar 'teste'.
+      const alvo = estadoAtual.webhooks.find(w => w.id === webhook.id);
+      if (!alvo || alvo.revogada_em) return { estado: null, criadas: [] };
+      const jaAssina = alvo.eventos.includes('teste');
+      if (!jaAssina) alvo.eventos = [...alvo.eventos, 'teste'];
+      const r = conectorIa.enfileirarEventoWebhook(estadoAtual, {
+        evento: 'teste',
+        dados: { mensagem: 'Evento de teste do Conector IA do LcA-ERP.' },
+        em: agora()
+      });
+      if (!jaAssina) alvo.eventos = alvo.eventos.filter(e => e !== 'teste');
+      // Só a entrega deste webhook fica (outros assinantes de teste não).
+      const minhas = r.criadas.filter(e => e.webhook_id === webhook.id);
+      r.estado.entregas = r.estado.entregas.filter(e => minhas.includes(e) || !r.criadas.includes(e));
+      return { estado: r.estado, criadas: minhas };
+    });
+  } catch (e) {
+    return res.status(500).json({ sucesso: false, erro: 'Não foi possível enfileirar o teste: ' + e.message });
+  }
+  processarFilaWebhooksConector();
+  res.json({
+    sucesso: true,
+    mensagem: 'Evento de teste enfileirado para "' + webhook.nome + '". O resultado aparece em Entregas recentes e na auditoria.',
+    conector: resumoConectorIa(acesso)
+  });
+});
+
+// Avalia agora os eventos de estado (assinatura/contas/estoque) e
+// enfileira os presentes (com dedupe) — a varredura periódica faz o
+// mesmo de 6 em 6 horas para empresas com webhook ativo.
+app.post('/api/conector-ia/webhooks/verificar', async (req, res) => {
+  const acesso = exigirGestaoWebhooks(req, res);
+  if (!acesso) return;
+  const enfileiradas = await verificarEventosEstadoWebhook(acesso.empresa.id);
+  processarFilaWebhooksConector();
+  res.json({
+    sucesso: true,
+    enfileiradas,
+    mensagem: enfileiradas
+      ? enfileiradas + ' entrega(s) enfileirada(s) a partir dos eventos presentes agora.'
+      : 'Nenhum evento de estado presente agora (ou já avisado — dedupe).',
+    conector: resumoConectorIa(acesso)
+  });
+});
+
+// Enfileira um evento real para os webhooks assinantes da empresa.
+// Nunca lança para quem gerou o evento: falha aqui vira log.
+function emitirEventoWebhookConector(empresaId, evento, dados, dedupe) {
+  const id = Number(empresaId) || EMPRESA_PADRAO;
+  mutarEstadoConectorIa(id, (estado) => {
+    const r = conectorIa.enfileirarEventoWebhook(estado, {
+      evento, dados: dados || {}, em: agora(), dedupe: dedupe || null
+    });
+    return r.criadas.length ? r : { ...r, estado: null };
+  }).then((r) => {
+    if (r && r.criadas && r.criadas.length) processarFilaWebhooksConector();
+  }).catch(e => console.error('[conector-ia] enfileirar webhook ' + evento + ' empresa ' + id + ':', e.message));
+}
+
+// Eventos de estado reaproveitam a coleta real das notificações
+// (assinatura vencendo/vencida, conta vencida, estoque mínimo),
+// com payload mínimo próprio (sem mensagem com nome de cliente).
+async function verificarEventosEstadoWebhook(empresaId) {
+  const id = Number(empresaId) || EMPRESA_PADRAO;
+  const estado = lerEstadoConectorIa(id);
+  const assinantes = estado.webhooks.filter(w => !w.revogada_em);
+  if (!assinantes.length) return 0;
+  let total = 0;
+  for (const ev of coletarEventosNotificacao(id)) {
+    const dados = { referencia: ev.referencia || null };
+    if (ev.evento.startsWith('assinatura_')) {
+      const empresa = empresaAssinaturaDe(id);
+      const { estado: est } = assinaturaDaEmpresa(empresa);
+      dados.situacao = est.situacao;
+      dados.vencimento = est.referencia || null;
+      dados.dias_restantes = est.dias_restantes;
+    }
+    const r = await mutarEstadoConectorIa(id, (estadoAtual) => {
+      const enq = conectorIa.enfileirarEventoWebhook(estadoAtual, {
+        evento: ev.evento, dados, em: agora(), dedupe: ev.dedupe || null
+      });
+      return enq.criadas.length ? enq : { ...enq, estado: null };
+    });
+    total += (r.criadas || []).length;
+  }
+  return total;
+}
+
+// --- Entrega com proteção SSRF ---
+async function resolverDestinoWebhook(urlTexto) {
+  const url = new URL(urlTexto);
+  if (permitirLocalWebhook() && url.protocol === 'http:'
+    && ['127.0.0.1', 'localhost'].includes(url.hostname)) {
+    return { url, ip: '127.0.0.1', familia: 4, local: true };
+  }
+  const valida = conectorIa.validarUrlWebhook(urlTexto);
+  if (valida.erro) throw new Error(valida.erro);
+  const host = url.hostname.toLowerCase();
+  const ehIp = /^[\d.]+$/.test(host) || host.includes(':');
+  let enderecos;
+  if (ehIp) {
+    enderecos = [{ address: host.replace(/^\[|\]$/g, ''), family: host.includes(':') ? 6 : 4 }];
+  } else {
+    enderecos = await dnsConector.lookup(host, { all: true, verbatim: true });
+  }
+  if (!enderecos.length) throw new Error('DNS do webhook não resolveu nenhum endereço.');
+  for (const endereco of enderecos) {
+    if (conectorIa.ipBloqueado(endereco.address)) {
+      throw new Error('DNS do webhook resolve para IP privado/reservado — entrega recusada por segurança.');
+    }
+  }
+  return { url, ip: enderecos[0].address, familia: enderecos[0].family, local: false };
+}
+
+function entregarWebhookHttp({ destino, corpo, cabecalhos }) {
+  return new Promise((resolve) => {
+    const { url, ip, familia, local } = destino;
+    const transporte = local ? httpConector : httpsConector;
+    const opcoes = {
+      host: ip,
+      family: familia,
+      port: local ? (Number(url.port) || 80) : 443,
+      path: url.pathname + url.search,
+      method: 'POST',
+      headers: {
+        ...cabecalhos,
+        Host: url.host,
+        'Content-Type': 'application/json',
+        'Content-Length': Buffer.byteLength(corpo)
+      },
+      timeout: 5000
+    };
+    if (!local) {
+      // TLS valida o certificado do hostname, mas conecta no IP já
+      // validado (anti DNS-rebinding entre validar e conectar).
+      opcoes.servername = url.hostname;
+      opcoes.rejectUnauthorized = true;
+    }
+    const reqHttp = transporte.request(opcoes, (resHttp) => {
+      let lidos = 0;
+      resHttp.on('data', (trecho) => {
+        lidos += trecho.length;
+        if (lidos > 65536) reqHttp.destroy(new Error('resposta do webhook maior que 64KB'));
+      });
+      resHttp.on('end', () => resolve({ statusHttp: resHttp.statusCode }));
+      resHttp.on('error', (e) => resolve({ erro: e.message }));
+    });
+    reqHttp.on('timeout', () => reqHttp.destroy(new Error('timeout de 5s na entrega do webhook')));
+    reqHttp.on('error', (e) => resolve({ erro: e.message }));
+    reqHttp.end(corpo);
+  });
+}
+
+const entregasWebhookEmCurso = new Set();
+let processandoFilaWebhooks = false;
+let timerFilaWebhooks = null;
+function agendarFilaWebhooks(ms) {
+  if (timerFilaWebhooks) return;
+  timerFilaWebhooks = setTimeout(() => {
+    timerFilaWebhooks = null;
+    processarFilaWebhooksConector().catch(e => console.error('[conector-ia] fila webhooks:', e.message));
+  }, Math.max(50, Math.min(ms, 30000)));
+  if (timerFilaWebhooks.unref) timerFilaWebhooks.unref();
+}
+async function processarFilaWebhooksConector() {
+  if (processandoFilaWebhooks) return;
+  processandoFilaWebhooks = true;
+  try {
+    const agoraMs = Date.now();
+    const empresaIds = new Set();
+    (DB.configuracoes_sistema || []).forEach(r => {
+      if (r && r.chave === 'conector_ia_estado') empresaIds.add(Number(r.empresa_id) || EMPRESA_PADRAO);
+    });
+    for (const empresaId of empresaIds) {
+      const estado = lerEstadoConectorIa(empresaId);
+      // Retry futuro acorda a fila na hora certa (sem esperar o
+      // varredor de 30s): agenda para a próxima tentativa mais perto.
+      estado.entregas
+        .filter(e => e.status === 'pendente' && e.proxima_tentativa_em)
+        .forEach(e => {
+          const falta = new Date(e.proxima_tentativa_em).getTime() - agoraMs;
+          if (falta > 0) agendarFilaWebhooks(falta);
+        });
+      const pendentes = estado.entregas.filter(e => e.status === 'pendente'
+        && (!e.proxima_tentativa_em || new Date(e.proxima_tentativa_em).getTime() <= agoraMs)
+        && !entregasWebhookEmCurso.has(e.id));
+      for (const entrega of pendentes) {
+        const webhook = estado.webhooks.find(w => w.id === entrega.webhook_id);
+        if (!webhook || webhook.revogada_em) continue; // revogado: fila já cancelada
+        entregasWebhookEmCurso.add(entrega.id);
+        try {
+          const segredo = conectorIa.decifrarSegredoWebhook(webhook.segredo_cifrado, materialCifraWebhook());
+          let resultado;
+          if (!segredo) {
+            resultado = { erro: 'segredo do webhook não decifra (chave do servidor mudou?) — recadastre o webhook' };
+          } else {
+            const corpo = JSON.stringify({
+              id: entrega.id,
+              evento: entrega.evento,
+              empresa_id: empresaId,
+              ocorrido_em: entrega.criada_em,
+              dados: entrega.dados || {}
+            });
+            const timestamp = Math.floor(Date.now() / 1000);
+            try {
+              const destino = await resolverDestinoWebhook(webhook.url);
+              resultado = await entregarWebhookHttp({
+                destino, corpo,
+                cabecalhos: {
+                  'User-Agent': 'LcA-ERP-Conector-IA/1.0',
+                  'X-LcA-Event': entrega.evento,
+                  'X-LcA-Delivery': entrega.id,
+                  'X-LcA-Signature': conectorIa.assinarPayloadWebhook(segredo, timestamp, corpo)
+                }
+              });
+            } catch (e) {
+              resultado = { erro: e.message };
+            }
+          }
+          const sucesso = resultado.statusHttp >= 200 && resultado.statusHttp < 300;
+          const erro = sucesso ? null
+            : (resultado.erro
+              || ('receptor respondeu HTTP ' + resultado.statusHttp
+                + (resultado.statusHttp >= 300 && resultado.statusHttp < 400
+                  ? ' (redirect não é seguido por segurança)' : '')));
+          const registrado = await mutarEstadoConectorIa(empresaId, (estadoAtual) => {
+            const atual = estadoAtual.entregas.find(e => e.id === entrega.id);
+            if (!atual || atual.status !== 'pendente') return { estado: null }; // revogado no meio
+            return conectorIa.registrarTentativaWebhook(estadoAtual, {
+              entregaId: entrega.id, em: agora(), sucesso,
+              statusHttp: resultado.statusHttp || null, erro,
+              backoffBaseMs: Number(process.env.CONECTOR_WEBHOOK_RETRY_MS) || null
+            });
+          });
+          if (registrado && registrado.entrega && registrado.entrega.status === 'pendente'
+            && registrado.entrega.proxima_tentativa_em) {
+            agendarFilaWebhooks(new Date(registrado.entrega.proxima_tentativa_em).getTime() - Date.now());
+          }
+        } catch (e) {
+          console.error('[conector-ia] entrega webhook empresa ' + empresaId + ':', e.message);
+        } finally {
+          entregasWebhookEmCurso.delete(entrega.id);
+        }
+      }
+    }
+  } finally {
+    processandoFilaWebhooks = false;
+  }
+}
+const timerWebhooksConector = setInterval(() => {
+  processarFilaWebhooksConector().catch(e => console.error('[conector-ia] fila webhooks:', e.message));
+}, 30000);
+if (timerWebhooksConector.unref) timerWebhooksConector.unref();
+// Varredura dos eventos de estado (6 em 6 horas, primeira em 5 min),
+// só para empresas com webhook ativo assinando esses eventos.
+function varrerEventosEstadoWebhook() {
+  try {
+    const ids = new Set();
+    (DB.configuracoes_sistema || []).forEach(r => {
+      if (r && r.chave === 'conector_ia_estado') ids.add(Number(r.empresa_id) || EMPRESA_PADRAO);
+    });
+    ids.forEach(id => {
+      verificarEventosEstadoWebhook(id)
+        .then(n => { if (n) processarFilaWebhooksConector(); })
+        .catch(e => console.error('[conector-ia] varredura webhooks empresa', id, e.message));
+    });
+  } catch (e) { console.error('[conector-ia] varredura webhooks:', e.message); }
+}
+const timerVarreduraWebhooks = setInterval(varrerEventosEstadoWebhook, 6 * 3600000);
+if (timerVarreduraWebhooks.unref) timerVarreduraWebhooks.unref();
+const timerVarreduraWebhooksInicial = setTimeout(varrerEventosEstadoWebhook, 5 * 60000);
+if (timerVarreduraWebhooksInicial.unref) timerVarreduraWebhooksInicial.unref();
 
 app.post('/api/login', (req, res) => {
   void loginSeguro(req, res);
@@ -11519,6 +11978,10 @@ async function pedidoSiteHandler(req, res) {
   saveDB();
   // Aviso ao ADM (opt-in): novo pedido da loja, sem atrasar a resposta.
   try { notificarNovoPedidoLoja(pedido); } catch (e) { console.error('[notificacoes] novo pedido:', e && e.message); }
+  emitirEventoWebhookConector(empresaId, 'novo_pedido_loja', {
+    pedido_id: pedido.id, numero: pedido.numero, total: pedido.total,
+    tipo_entrega: pedido.tipo_entrega || null
+  });
   res.json({ sucesso: true, pedido_id: pedido.id, numero: pedido.numero, total: pedido.total, cupom_aplicado: cupomValido, empresa_id: empresaId, loja_url: caminhoLojaEmpresa(empresaId) });
 }
 
@@ -12432,6 +12895,14 @@ app.post('/api/caixa/autenticar-pedido', verificarEstado, async (req, res) => {
   pedido.status = 'CONCLUIDO';
   pedido.autenticado_por = caixa.id; pedido.autenticado_por_nome = caixa.nome || caixa.matricula; pedido.autenticado_em = agora(); pedido.finalizado_em = agora();
   saveDB();
+  if (pedido.tipo === 'VENDA' && r.venda) {
+    emitirEventoWebhookConector(empresaIdDe(req), 'venda_realizada', {
+      venda_id: r.venda.id, codigo: pedido.codigo, total: pedido.total,
+      forma_pagamento: pedido.forma_pagamento || null,
+      itens_qtd: Array.isArray(pedido.itens) ? pedido.itens.length : null,
+      unidade_id: pedido.unidade_id || null
+    });
+  }
   res.json({ sucesso: true, pedido_id: pedido.id, codigo: pedido.codigo, tipo: pedido.tipo, total: pedido.total, venda_id: r.venda ? r.venda.id : null, confirmacao: conf.modo, mensagem: 'Pedido ' + pedido.codigo + ' autenticado e concluído pelo caixa.' });
 });
 

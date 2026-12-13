@@ -6177,6 +6177,7 @@ async function alterarPonteEdras(autorizar){
    mostrada uma vez; revogar um ou todos vale na hora (401). Lista,
    último uso e auditoria vêm do servidor — hash nunca sai de lá. */
 var _chaveConectorNova = null; /* só em memória, até sair da tela */
+var _segredoWebhookNovo = null; /* idem, segredo do webhook */
 /* Funcionário liberado pelo ADM enxerga o menu do conector; sem
    liberação, nem menu. É só exibição: o servidor confere a
    liberação a cada chamada e revogar corta na hora. */
@@ -6241,7 +6242,7 @@ async function renderConectorIA(){
         }).join('')
       + '</tbody></table></div>'
     : '<p class="card-sub">Nenhum conector criado ainda. Sem conector, nenhuma ferramenta externa lê dados desta empresa.</p>';
-  const rotuloResultado = { ok:'leitura OK', negado_escopo:'recusado (sem escopo)', negado_revogada:'recusado (chave revogada)', negado_limite:'recusado (limite de uso)', criou_chave:'conector criado', revogou_chave:'conector revogado', revogou_todas:'TODOS os conectores revogados', liberou_funcionario:'funcionário liberado', alterou_liberacao:'liberação alterada', revogou_funcionario:'acesso do funcionário revogado' };
+  const rotuloResultado = { ok:'leitura OK', negado_escopo:'recusado (sem escopo)', negado_revogada:'recusado (chave revogada)', negado_limite:'recusado (limite de uso)', criou_chave:'conector criado', revogou_chave:'conector revogado', revogou_todas:'TODOS os conectores revogados', liberou_funcionario:'funcionário liberado', alterou_liberacao:'liberação alterada', revogou_funcionario:'acesso do funcionário revogado', criou_webhook:'webhook cadastrado', revogou_webhook:'webhook revogado', revogou_todos_webhooks:'TODOS os webhooks revogados', webhook_entregue:'webhook entregue', webhook_falhou:'webhook falhou (teto de tentativas)' };
   const auditoriaHtml = (con.auditoria||[]).length
     ? '<ul style="margin:8px 0 0 18px;font-size:13px;line-height:1.7">' + con.auditoria.slice(0,30).map(function(a){
         const quem = a.por ? ((a.por.nome || '') + (a.por.matricula ? ' (' + a.por.matricula + ')' : '')) : '';
@@ -6259,7 +6260,7 @@ async function renderConectorIA(){
     + '<li><code>GET /api/conector/v1/openapi.json</code> — contrato OpenAPI (público, sem dados).</li></ul>'
     + '<p class="card-sub" style="margin-top:8px">Autenticação: header <code>X-Api-Key: SUA_CHAVE</code> (ou <code>Authorization: Bearer SUA_CHAVE</code>). Sem chave/inválida/revogada = 401; sem o escopo = 403; limite de 120 chamadas/minuto por chave.</p>'
     + '<pre style="background:var(--surface-2,#f3f4f6);border:1px solid var(--border);border-radius:10px;padding:12px;overflow:auto;font-size:12px">curl -H "X-Api-Key: SUA_CHAVE" ' + escaparHtmlIntegracao(location.origin) + '/api/conector/v1/resumo</pre>';
-  const rotuloPermCon = function(l){ return [l.pode_gerar && 'gerar chaves', l.pode_usar && 'usar/ler', l.pode_revogar && 'revogar as dele', l.pode_revogar_todos && 'revogar todos'].filter(Boolean).join(', '); };
+  const rotuloPermCon = function(l){ return [l.pode_gerar && 'gerar chaves', l.pode_usar && 'usar/ler', l.pode_revogar && 'revogar as dele', l.pode_revogar_todos && 'revogar todos', l.pode_webhooks && 'gerenciar webhooks dele'].filter(Boolean).join(', '); };
   const liberacoesHtml = ehAdmCon
     ? '<div style="border-top:1px solid var(--border);margin-top:18px;padding-top:16px">'
       + '<div class="card-title" style="font-size:15px"><i data-lucide="user-check"></i> Acesso de funcionários ao conector</div>'
@@ -6285,6 +6286,7 @@ async function renderConectorIA(){
       + '<label style="display:flex;gap:8px;font-size:13px"><input type="checkbox" id="libPodeUsarConectorIa"> Pode <b>usar/ler</b> (tela, conectores dele e auditoria dele)</label>'
       + '<label style="display:flex;gap:8px;font-size:13px"><input type="checkbox" id="libPodeRevogarConectorIa"> Pode <b>revogar</b> os conectores dele</label>'
       + '<label style="display:flex;gap:8px;font-size:13px"><input type="checkbox" id="libPodeRevogarTodosConectorIa"> Pode <b>revogar TODOS</b> os conectores da empresa</label>'
+      + '<label style="display:flex;gap:8px;font-size:13px"><input type="checkbox" id="libPodeWebhooksConectorIa"> Pode <b>gerenciar webhooks</b> dele (cadastrar/testar/revogar)</label>'
       + '</div>'
       + '<p class="card-sub" style="margin-top:10px"><b>Teto de escopos</b> (o máximo que ele pode conceder/usar):</p>'
       + '<div style="display:grid;gap:8px;margin-top:6px">' + (con.escopos_disponiveis||[]).map(function(e){
@@ -6294,6 +6296,70 @@ async function renderConectorIA(){
     : (libCon
       ? '<p style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:12px;margin:12px 0">Seu acesso ao conector: <b>' + escaparHtmlIntegracao(rotuloPermCon(libCon)) + '</b>; teto de escopos: <b>' + escaparHtmlIntegracao((libCon.escopos||[]).join(', ') || 'nenhum') + '</b>. Você vê só os conectores vinculados a você.</p>'
       : '');
+  const podeWebhooksCon = ehAdmCon || !!(libCon && libCon.pode_webhooks);
+  const segredoWebhookHtml = _segredoWebhookNovo
+    ? '<div style="background:#ecfdf5;border:1px solid #6ee7b7;border-radius:10px;padding:12px;margin:12px 0">'
+      + '<b>Segredo do webhook "' + escaparHtmlIntegracao(_segredoWebhookNovo.nome) + '" — copie agora, mostrado uma única vez:</b>'
+      + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px">'
+      + '<input id="segredoWebhookNovo" readonly value="' + escaparHtmlIntegracao(_segredoWebhookNovo.segredo) + '" style="flex:1;min-width:260px;padding:10px;border:1px solid var(--border);border-radius:10px;font-weight:700;font-family:monospace">'
+      + '<button class="btn btn-secondary" onclick="copiarSegredoWebhook()">Copiar segredo</button></div>'
+      + '<p class="card-sub" style="margin-top:6px">Use para conferir o header <code>X-LcA-Signature: t=&lt;unix&gt;,v1=&lt;hmac&gt;</code> (HMAC-SHA256 do segredo sobre <code>t + "." + corpo</code>).</p></div>'
+    : '';
+  const rotuloEventoWh = {};
+  (con.eventos_webhook||[]).forEach(function(e){ rotuloEventoWh[e.id] = e.rotulo; });
+  const webhooksAtivos = (con.webhooks||[]).filter(function(w){ return !w.revogada; });
+  const webhooksListaHtml = (con.webhooks||[]).length
+    ? '<div class="tablewrap"><table class="data-table"><thead><tr><th>Webhook</th><th>URL</th><th>Eventos</th><th>Criado em</th><th>Último envio</th><th>Estado</th><th></th></tr></thead><tbody>'
+      + con.webhooks.map(function(w){
+          const estadoWh = w.revogada
+            ? '<span class="badge">revogado</span><br><span class="card-sub">' + escaparHtmlIntegracao(dataHoraBRDe(w.revogada_em)) + '</span>'
+            : '<span class="badge ok">ativo</span>';
+          return '<tr><td><b>' + escaparHtmlIntegracao(w.nome) + '</b>' + (w.dono ? '<br><span class="card-sub">' + escaparHtmlIntegracao(w.dono.nome || w.dono.matricula || '') + '</span>' : '') + '</td>'
+            + '<td><code style="font-size:12px">' + escaparHtmlIntegracao(w.url_mascarada) + '</code></td>'
+            + '<td>' + (w.eventos||[]).map(function(e){ return escaparHtmlIntegracao(rotuloEventoWh[e] || e); }).join(', ') + '</td>'
+            + '<td>' + escaparHtmlIntegracao(dataHoraBRDe(w.criada_em)) + '</td>'
+            + '<td>' + (w.ultimo_envio_em ? escaparHtmlIntegracao(dataHoraBRDe(w.ultimo_envio_em)) + '<br><span class="card-sub">' + escaparHtmlIntegracao(w.ultimo_resultado || '') + '</span>' : 'nunca enviado') + '</td>'
+            + '<td>' + estadoWh + '</td>'
+            + '<td>' + (w.revogada || !podeWebhooksCon ? '' : '<button class="btn btn-secondary btn-sm" onclick="testarWebhookConectorIA(\'' + escaparHtmlIntegracao(w.id) + '\')">Enviar teste</button> <button class="btn btn-danger btn-sm" onclick="revogarWebhookConectorIA(\'' + escaparHtmlIntegracao(w.id) + '\',\'' + escaparHtmlIntegracao(w.nome).replace(/\\/g, '\\\\').replace(/'/g, "\\'") + '\')">Revogar</button>') + '</td></tr>';
+        }).join('')
+      + '</tbody></table></div>'
+    : '<p class="card-sub">Nenhum webhook cadastrado ainda.</p>';
+  const entregasHtml = (con.entregas||[]).length
+    ? '<ul style="margin:8px 0 0 18px;font-size:13px;line-height:1.7">' + con.entregas.slice(0,20).map(function(e){
+        const rotulo = { pendente:'pendente', entregue:'entregue', falhou:'falhou', cancelada:'cancelada' }[e.status] || e.status;
+        return '<li>' + escaparHtmlIntegracao(dataHoraBRDe(e.criada_em)) + ' — <code>' + escaparHtmlIntegracao(e.evento) + '</code> · <b>' + escaparHtmlIntegracao(rotulo) + '</b>'
+          + ' · tentativas ' + escaparHtmlIntegracao(e.tentativas)
+          + (e.ultimo_status_http ? ' · HTTP ' + escaparHtmlIntegracao(e.ultimo_status_http) : '')
+          + (e.ultimo_erro ? ' · ' + escaparHtmlIntegracao(e.ultimo_erro) : '')
+          + (e.status === 'pendente' && e.proxima_tentativa_em ? ' · próxima ' + escaparHtmlIntegracao(dataHoraBRDe(e.proxima_tentativa_em)) : '')
+          + '</li>';
+      }).join('') + '</ul>'
+    : '<p class="card-sub" style="margin-top:8px">Nenhuma entrega registrada ainda.</p>';
+  const webhooksHtml = podeWebhooksCon
+    ? '<div style="border-top:1px solid var(--border);margin-top:18px;padding-top:16px">'
+      + '<div class="card-title" style="font-size:15px"><i data-lucide="webhook"></i> Webhooks (eventos do ERP)</div>'
+      + '<p class="card-sub" style="margin:8px 0">O ERP avisa sua ferramenta/IA quando algo acontece, por <b>HTTPS</b> com assinatura <b>HMAC-SHA256</b> (header <code>X-LcA-Signature</code>), payload mínimo sem dado pessoal, fila com retry e revogação imediata (fila pendente cancelada). URL precisa ser pública HTTPS: localhost/IP privado são recusados.</p>'
+      + segredoWebhookHtml
+      + '<div class="form-grid" style="margin-top:10px">'
+      + '<div class="form-group"><label>Nome do webhook *</label><input id="nomeWebhookIa" maxlength="80" placeholder="Ex.: Automação de relatórios"></div>'
+      + '<div class="form-group"><label>URL HTTPS *</label><input id="urlWebhookIa" placeholder="https://sua-ferramenta.exemplo.com/webhook"></div>'
+      + (ehAdmCon && (con.liberacoes||[]).filter(function(l){ return l.pode_webhooks; }).length
+        ? '<div class="form-group"><label>Vincular a funcionário (opcional)</label><select id="donoWebhookIa"><option value="">Sem vínculo (empresa)</option>'
+          + con.liberacoes.filter(function(l){ return l.pode_webhooks; }).map(function(l){ return '<option value="' + escaparHtmlIntegracao(l.funcionario_id) + '">' + escaparHtmlIntegracao((l.nome || '') + (l.matricula ? ' (' + l.matricula + ')' : '')) + '</option>'; }).join('')
+          + '</select></div>'
+        : '')
+      + '</div>'
+      + '<div style="display:grid;gap:8px;margin-top:10px">' + (con.eventos_webhook||[]).map(function(e){
+          return '<label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;line-height:1.5"><input type="checkbox" class="eventoWebhookIa" value="' + escaparHtmlIntegracao(e.id) + '" style="margin-top:3px"><span><b>' + escaparHtmlIntegracao(e.rotulo) + '</b> (<code>' + escaparHtmlIntegracao(e.id) + '</code>) — ' + escaparHtmlIntegracao(e.descricao) + '</span></label>';
+        }).join('') + '</div>'
+      + '<div class="form-actions"><button class="btn btn-primary" onclick="criarWebhookConectorIA()">Cadastrar webhook e gerar segredo</button>'
+      + '<button class="btn btn-secondary" onclick="verificarWebhooksConectorIA()">Verificar eventos agora</button></div>'
+      + '<div style="margin-top:14px"><b style="font-size:13px">Webhooks cadastrados</b><div style="margin-top:8px">' + webhooksListaHtml + '</div>'
+      + (webhooksAtivos.length && podeRevogarTodosCon ? '<div class="form-actions"><button class="btn btn-danger" onclick="revogarTodosWebhooksConectorIA()">Revogar TODOS os webhooks (' + webhooksAtivos.length + ')</button></div>' : '')
+      + '</div>'
+      + '<div style="margin-top:14px"><b style="font-size:13px">Entregas recentes</b>' + entregasHtml + '</div>'
+      + '</div>'
+    : '';
   const donoHtml = ehAdmCon && (con.liberacoes||[]).length
     ? '<div class="form-group"><label>Vincular a funcionário liberado (opcional)</label><select id="donoConectorIa"><option value="">Sem vínculo (empresa)</option>'
       + con.liberacoes.map(function(l){ return '<option value="' + escaparHtmlIntegracao(l.funcionario_id) + '">' + escaparHtmlIntegracao((l.nome || '') + (l.matricula ? ' (' + l.matricula + ')' : '')) + '</option>'; }).join('')
@@ -6321,8 +6387,8 @@ async function renderConectorIA(){
     + auditoriaHtml + '</div>'
     + '<div style="border-top:1px solid var(--border);margin-top:18px;padding-top:16px">'
     + '<div class="card-title" style="font-size:15px"><i data-lucide="code-2"></i> Endpoints para a ferramenta/IA</div>'
-    + endpointsHtml
-    + '<p class="card-sub" style="margin-top:8px">' + escaparHtmlIntegracao((con.webhooks && con.webhooks.nota) || '') + '</p></div>';
+    + endpointsHtml + '</div>'
+    + webhooksHtml;
   lucide.createIcons();
 }
 async function criarConectorIA(){
@@ -6361,9 +6427,10 @@ async function liberarFuncionarioConectorIA(){
     pode_usar: !!document.getElementById('libPodeUsarConectorIa')?.checked,
     pode_revogar: !!document.getElementById('libPodeRevogarConectorIa')?.checked,
     pode_revogar_todos: !!document.getElementById('libPodeRevogarTodosConectorIa')?.checked,
+    pode_webhooks: !!document.getElementById('libPodeWebhooksConectorIa')?.checked,
     escopos: Array.from(document.querySelectorAll('.tetoConectorIa:checked')).map(function(el){ return el.value; })
   };
-  if(!corpo.pode_gerar && !corpo.pode_usar && !corpo.pode_revogar && !corpo.pode_revogar_todos){ toast('Marque pelo menos uma permissão.', 'error'); return; }
+  if(!corpo.pode_gerar && !corpo.pode_usar && !corpo.pode_revogar && !corpo.pode_revogar_todos && !corpo.pode_webhooks){ toast('Marque pelo menos uma permissão.', 'error'); return; }
   if((corpo.pode_gerar || corpo.pode_usar) && !corpo.escopos.length){ toast('Escolha o teto de escopos do funcionário.', 'error'); return; }
   const r = await apiPOST('/api/conector-ia/liberacoes', corpo);
   if(r.sucesso){ toast(r.mensagem || 'Acesso liberado.'); renderConectorIA(); }
@@ -6374,6 +6441,52 @@ async function revogarLiberacaoConectorIA(funcionarioId, nome){
   const r = await apiPOST('/api/conector-ia/liberacoes/' + encodeURIComponent(funcionarioId) + '/revogar', {});
   if(r.sucesso){ toast(r.mensagem || 'Acesso revogado.'); renderConectorIA(); }
   else toast(r.erro || 'Não foi possível revogar o acesso.', 'error');
+}
+async function criarWebhookConectorIA(){
+  const nome = (document.getElementById('nomeWebhookIa')?.value || '').trim();
+  const url = (document.getElementById('urlWebhookIa')?.value || '').trim();
+  const eventos = Array.from(document.querySelectorAll('.eventoWebhookIa:checked')).map(function(el){ return el.value; });
+  if(!nome){ toast('Dê um nome ao webhook.', 'error'); return; }
+  if(!url){ toast('Informe a URL HTTPS do webhook.', 'error'); return; }
+  if(!eventos.length){ toast('Escolha pelo menos um evento.', 'error'); return; }
+  const donoId = document.getElementById('donoWebhookIa')?.value || '';
+  const corpo = { nome: nome, url: url, eventos: eventos };
+  if(donoId) corpo.dono_funcionario_id = donoId;
+  const r = await apiPOST('/api/conector-ia/webhooks', corpo);
+  if(r.sucesso && r.segredo){
+    _segredoWebhookNovo = { nome: nome, segredo: r.segredo };
+    toast(r.mensagem || 'Webhook cadastrado.');
+    renderConectorIA();
+  } else toast(r.erro || 'Não foi possível cadastrar o webhook.', 'error');
+}
+function copiarSegredoWebhook(){
+  const campo = document.getElementById('segredoWebhookNovo');
+  if(!campo) return;
+  campo.select();
+  if(navigator.clipboard) navigator.clipboard.writeText(campo.value).then(function(){ toast('Segredo copiado. Guarde num cofre de senhas.'); });
+  else { document.execCommand('copy'); toast('Segredo copiado. Guarde num cofre de senhas.'); }
+}
+async function testarWebhookConectorIA(id){
+  const r = await apiPOST('/api/conector-ia/webhooks/' + encodeURIComponent(id) + '/teste', {});
+  if(r.sucesso){ toast(r.mensagem || 'Teste enfileirado.'); setTimeout(renderConectorIA, 1500); }
+  else toast(r.erro || 'Não foi possível enviar o teste.', 'error');
+}
+async function verificarWebhooksConectorIA(){
+  const r = await apiPOST('/api/conector-ia/webhooks/verificar', {});
+  if(r.sucesso){ toast(r.mensagem || 'Verificação feita.'); setTimeout(renderConectorIA, 1500); }
+  else toast(r.erro || 'Não foi possível verificar os eventos.', 'error');
+}
+async function revogarWebhookConectorIA(id, nome){
+  if(!confirm('Revogar o webhook "' + nome + '"?\n\nA fila pendente dele é cancelada e nada mais será entregue. Fica registrado na auditoria.')) return;
+  const r = await apiPOST('/api/conector-ia/webhooks/' + encodeURIComponent(id) + '/revogar', {});
+  if(r.sucesso){ toast(r.mensagem || 'Webhook revogado.'); _segredoWebhookNovo = null; renderConectorIA(); }
+  else toast(r.erro || 'Não foi possível revogar o webhook.', 'error');
+}
+async function revogarTodosWebhooksConectorIA(){
+  if(!confirm('Revogar TODOS os webhooks ativos desta empresa?\n\nAs filas pendentes são canceladas e nada mais será entregue. Fica registrado na auditoria.')) return;
+  const r = await apiPOST('/api/conector-ia/webhooks/revogar-todos', {});
+  if(r.sucesso){ toast(r.mensagem || 'Webhooks revogados.'); _segredoWebhookNovo = null; renderConectorIA(); }
+  else toast(r.erro || 'Não foi possível revogar os webhooks.', 'error');
 }
 async function revogarTodosConectoresIA(){
   if(!confirm('Revogar TODOS os conectores ativos desta empresa?\n\nNenhuma chave anterior funciona a partir de agora (401 imediato). Para voltar a integrar, crie conectores novos. Fica registrado na auditoria quem revogou e quando.')) return;
