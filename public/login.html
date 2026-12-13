@@ -47,6 +47,10 @@ input:focus{border-color:#d4a72c}
     <input id="sen" type="password" placeholder="Sua senha" autocomplete="current-password">
     <button id="btnOlho" type="button" onclick="document.getElementById('sen').type=document.getElementById('sen').type==='password'?'text':'password'">👁️</button>
   </div>
+  <div id="wrapCodigoLiberacao" style="display:none">
+    <label>Código de liberação (fora de horário)</label>
+    <input id="codLiberacao" placeholder="Código de 6 dígitos do ADM/subgerente" autocomplete="one-time-code" inputmode="numeric" maxlength="6">
+  </div>
   <button class="btn-entrar" id="btnEntrar" onclick="fazerLogin()">Entrar</button>
   <div id="passo2" style="display:none">
     <p class="sub" id="passo2Texto">Senha conferida. Informe o código de verificação em 2 etapas para entrar.</p>
@@ -103,7 +107,7 @@ function concluirLogin(j){
 }
 function mostrarPasso2(j){
   desafio2FA=j.desafio;
-  ['lblMat','mat','lblSen','wrapSen','btnEntrar'].forEach(function(id){
+  ['lblMat','mat','lblSen','wrapSen','wrapCodigoLiberacao','btnEntrar'].forEach(function(id){
     var el=document.getElementById(id); if(el) el.style.display='none';
   });
   document.getElementById('passo2').style.display='block';
@@ -124,7 +128,7 @@ function mostrarPasso2(j){
 function cancelar2FA(){
   desafio2FA=null;
   document.getElementById('passo2').style.display='none';
-  ['lblMat','mat','lblSen','wrapSen','btnEntrar'].forEach(function(id){
+  ['lblMat','mat','lblSen','wrapSen','wrapCodigoLiberacao','btnEntrar'].forEach(function(id){
     var el=document.getElementById(id); if(el) el.style.display='';
   });
   var btn=document.getElementById('btnEntrar'); btn.disabled=false; btn.textContent='Entrar';
@@ -182,18 +186,31 @@ async function fazerLogin(){
   btn.disabled=true; btn.textContent='Entrando...';
   err.textContent='';
   try{
-    const r=await fetch('/api/login?_cb='+Date.now(),{method:'POST',credentials:'include',headers:{'Content-Type':'application/json','Cache-Control':'no-cache'},body:JSON.stringify({matricula:mat,senha:sen}),cache:'no-store'});
+    const codLib=document.getElementById('codLiberacao').value.trim();
+    const corpoLogin={matricula:mat,senha:sen};
+    if(codLib) corpoLogin.codigo_liberacao=codLib;
+    const r=await fetch('/api/login?_cb='+Date.now(),{method:'POST',credentials:'include',headers:{'Content-Type':'application/json','Cache-Control':'no-cache'},body:JSON.stringify(corpoLogin),cache:'no-store'});
     const text=await r.text();
     let j;
     try{ j=JSON.parse(text); }catch(e){ throw new Error('Resposta não é JSON: '+text.slice(0,200)); }
     console.log('login resposta', j);
+    if(j.requer_codigo_liberacao){
+      // Fora do horário comercial: mostra o campo do código que o
+      // ADM/subgerente disparou e deixa tentar de novo com ele.
+      document.getElementById('wrapCodigoLiberacao').style.display='block';
+      err.textContent=j.erro||'Fora do horário comercial: informe o código de liberação do ADM ou do subgerente.';
+      ok.textContent='';
+      btn.disabled=false; btn.textContent='Entrar';
+      document.getElementById('codLiberacao').focus();
+      return;
+    }
     if(!r.ok){ throw new Error(j.erro||'Não foi possível entrar agora.'); }
     if(!j.sucesso){ throw new Error(j.erro||'Falha no login'); }
     if(j.requer_dois_fatores && j.desafio){ mostrarPasso2(j); return; }
     concluirLogin(j);
   }catch(e){
     console.error('erro login', e);
-    err.textContent='Não foi possível entrar. Confira seus dados e tente novamente.';
+    err.textContent=(e&&e.message&&e.message!=='Falha no login')?e.message:'Não foi possível entrar. Confira seus dados e tente novamente.';
     ok.textContent='';
     btn.disabled=false; btn.textContent='Entrar';
   }
@@ -201,6 +218,9 @@ async function fazerLogin(){
 
 document.getElementById('cod2fa').addEventListener('keydown',function(e){
   if(e.key==='Enter') confirmarCodigo2FA();
+});
+document.getElementById('codLiberacao').addEventListener('keydown',function(e){
+  if(e.key==='Enter') fazerLogin();
 });
 
 // Só redireciona se já estiver logado E o usuário clicar, não automático agressivo

@@ -220,6 +220,58 @@ function montarPessoas(recrutamento, hojeISO, dia, agp, lideranca) {
   };
 }
 
+// Bloco `acessos` (espelho fora do posto/horário): contagens dos
+// últimos 30 dias + últimos 10 eventos, a partir do estado de
+// horário de acesso da empresa (dados.acessos). Nome/matrícula do
+// funcionário entram porque o relatório é do ADM/consultor da
+// própria empresa; IP nunca sai daqui. Sem registro nenhum =
+// sem_dados true e contagens null — número nunca inventado.
+// Não mexe em score nem em nível de confiança (isso é do EDRAS).
+function montarAcessos(estadoHorario, hojeISO, dia) {
+  const lista = (estadoHorario && typeof estadoHorario === 'object'
+    && Array.isArray(estadoHorario.acessos))
+    ? estadoHorario.acessos.filter(a => a && typeof a === 'object' && a.em)
+    : null;
+  if (!lista || lista.length === 0) {
+    return {
+      sem_dados: true,
+      total_30d: null,
+      fora_horario_30d: null,
+      liberados_por_codigo_30d: null,
+      liberados_por_excecao_30d: null,
+      recusados_30d: null,
+      ultimos: []
+    };
+  }
+  const fim = String(hojeISO).slice(0, 10);
+  const inicio = somarDiasISO(fim, -29); // 30 dias, hoje incluso
+  const noPeriodo = lista.filter(a => {
+    const d = dia(a.em);
+    return d && d >= inicio && d <= fim;
+  });
+  const ultimos = [...lista]
+    .sort((a, b) => String(b.em).localeCompare(String(a.em)))
+    .slice(0, 10)
+    .map(a => ({
+      nome: a.nome || null,
+      matricula: a.matricula || null,
+      em: a.em,
+      fora_horario: a.fora_horario === true,
+      liberado_por_codigo: a.liberado_por_codigo === true,
+      liberado_por_excecao: a.liberado_por_excecao === true,
+      resultado: a.resultado === 'recusado' ? 'recusado' : 'entrou'
+    }));
+  return {
+    sem_dados: false,
+    total_30d: noPeriodo.length,
+    fora_horario_30d: noPeriodo.filter(a => a.fora_horario === true).length,
+    liberados_por_codigo_30d: noPeriodo.filter(a => a.liberado_por_codigo === true).length,
+    liberados_por_excecao_30d: noPeriodo.filter(a => a.liberado_por_excecao === true).length,
+    recusados_30d: noPeriodo.filter(a => a.resultado === 'recusado').length,
+    ultimos
+  };
+}
+
 function montarDiagnostico({ empresa, estado, dados, hojeISO, agoraISO, dataSP }) {
   // Data pura (AAAA-MM-DD, ex.: vencimento da conta) já é o dia de
   // parede: passar pelo dataSP a deslocaria para o dia anterior
@@ -346,7 +398,8 @@ function montarDiagnostico({ empresa, estado, dados, hojeISO, agoraISO, dataSP }
       ticket_medio: vendas90.length ? arred2(total90 / vendas90.length) : null
     },
     clientes: { ativos_qtd: clientesAtivos },
-    pessoas: montarPessoas(dados && dados.recrutamento, fim, dia, dados && dados.agp, dados && dados.lideranca)
+    pessoas: montarPessoas(dados && dados.recrutamento, fim, dia, dados && dados.agp, dados && dados.lideranca),
+    acessos: montarAcessos(dados && dados.acessos, fim, dia)
   };
 }
 
@@ -358,5 +411,6 @@ module.exports = {
   estadoEcossistema,
   registrarLeitura,
   montarDiagnostico,
+  montarAcessos,
   somarDiasISO
 };

@@ -7728,6 +7728,45 @@ async function renderTiSuporte(){
     + '<button class="btn btn-secondary" onclick="showView(\'permissoes\')">Permissões de Acesso</button>'
     + '<button class="btn btn-secondary" onclick="showView(\'auditoria\')">Log de auditoria</button>'
     + '</div></div>'
+    + '<div class="card" style="margin-top:14px"><div class="card-title"><i data-lucide="clock"></i> Horário de acesso</div>'
+    + '<p class="page-sub" style="margin-top:0">Fora do horário comercial (<b>07:00–19:00</b> por padrão), funcionário e subgerente <b>não entram</b> — só ADM da matriz, ADM de grupo e o master. Fora de horário, o acesso só libera com a <b>matriz aberta</b> e o <b>código de liberação</b> que o ADM ou o subgerente disparar para o funcionário (6 dígitos, vale 30 minutos, uso único). É para ninguém acessar o sistema de casa, fora de horário e sem ir trabalhar. Cada entrada e cada recusa ficam registradas aqui para o ADM e no relatório do EDRAS.</p>'
+    + '<div id="tiHorarioBox"><p class="page-sub">Carregando horário de acesso…</p></div>'
+    + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-top:12px">'
+    + '<label style="display:flex;gap:6px;align-items:center;font-size:14px"><input type="checkbox" id="tiHorarioAtivo" checked> Regra ligada</label>'
+    + '<label style="font-size:14px">Início<br><input type="time" id="tiHorarioInicio" value="07:00"></label>'
+    + '<label style="font-size:14px">Fim<br><input type="time" id="tiHorarioFim" value="19:00"></label>'
+    + '<span style="display:flex;gap:6px;flex-wrap:wrap;font-size:14px">'
+    + ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'].map(function(d,i){ return '<label style="display:flex;gap:4px;align-items:center"><input type="checkbox" class="tiHorarioDia" value="'+i+'" checked> '+d+'</label>'; }).join('')
+    + '</span>'
+    + '<button class="btn btn-primary" onclick="tiSalvarHorarioAcesso()">Salvar horário</button>'
+    + '</div><div id="tiHorarioMsg" style="margin-top:8px;font-size:14px"></div>'
+    + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-top:16px">'
+    + '<label style="font-size:14px">Disparar código de liberação — matrícula do funcionário<br><input type="text" id="tiCodigoMatricula" placeholder="Ex.: TST-GER-M" autocomplete="off"></label>'
+    + '<button class="btn btn-secondary" onclick="tiGerarCodigoLiberacao()">Gerar código</button>'
+    + '</div><div id="tiCodigoMsg" style="margin-top:8px;font-size:14px"></div>'
+    + '<div style="margin-top:16px"><b>Exceções ao horário (só ADM)</b>'
+    + '<p class="page-sub" style="margin:4px 0 8px">Exceção individual ou em massa: quem está coberto entra fora do horário padrão sem código — mas a matriz ainda precisa estar aberta. Única = uma data; recorrente = dias da semana; sempre = permanente até remover.</p>'
+    + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">'
+    + '<label style="font-size:14px">Escopo<br><select id="tiExcecaoEscopo">'
+    + '<option value="matricula">Matrícula(s)</option><option value="cargo">Cargo</option>'
+    + '<option value="unidade">Unidade</option><option value="todos">Todos</option></select></label>'
+    + '<label style="font-size:14px">Alvo (matrículas separadas por vírgula, cargo ou código da unidade)<br>'
+    + '<input type="text" id="tiExcecaoAlvo" placeholder="Ex.: TST-GER-M, TST-GER-F" autocomplete="off" style="min-width:260px"></label>'
+    + '<label style="font-size:14px">Tipo<br><select id="tiExcecaoTipo">'
+    + '<option value="unica">Única vez (data)</option><option value="recorrente">Recorrente (dias)</option>'
+    + '<option value="sempre">Sempre</option></select></label>'
+    + '<label style="font-size:14px">Data (única)<br><input type="date" id="tiExcecaoData"></label>'
+    + '<span style="display:flex;gap:6px;flex-wrap:wrap;font-size:14px">'
+    + ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'].map(function(d,i){ return '<label style="display:flex;gap:4px;align-items:center"><input type="checkbox" class="tiExcecaoDia" value="'+i+'"> '+d+'</label>'; }).join('')
+    + '</span>'
+    + '<label style="font-size:14px">Janela início<br><input type="time" id="tiExcecaoInicio"></label>'
+    + '<label style="font-size:14px">Janela fim<br><input type="time" id="tiExcecaoFim"></label>'
+    + '<button class="btn btn-secondary" onclick="tiCriarExcecaoHorario()">Criar exceção</button>'
+    + '</div><div id="tiExcecaoMsg" style="margin-top:8px;font-size:14px"></div>'
+    + '<div id="tiExcecoesBox" style="margin-top:8px"><p class="page-sub">Carregando exceções…</p></div></div>'
+    + '<div style="margin-top:16px"><b>Acessos recentes (espelho do ADM)</b>'
+    + '<div id="tiAcessosBox" style="margin-top:8px"><p class="page-sub">Carregando acessos…</p></div></div>'
+    + '</div>'
     + '<div class="card" style="margin-top:14px"><div class="card-title"><i data-lucide="database"></i> Dados da empresa</div>'
     + '<ul style="margin:0;padding-left:18px;line-height:1.7;font-size:14px">'
     + '<li>Os dados ficam no servidor/banco do ERP; "salvo" de verdade é o que continua lá depois de recarregar a página (F5 mantém tela e sessão).</li>'
@@ -7781,6 +7820,173 @@ async function renderTiSuporte(){
       + linha('Gravações pendentes', pendentes === null ? '—' : pendentes);
   }catch(e){
     if(box) box.innerHTML = '<p style="color:var(--danger)">Não consegui falar com o servidor agora. Confere a internet e testa de novo.</p>';
+  }
+  tiCarregarHorarioAcesso();
+}
+
+async function tiCarregarHorarioAcesso(){
+  const box = document.getElementById('tiHorarioBox');
+  const acessosBox = document.getElementById('tiAcessosBox');
+  if(!box || !acessosBox) return;
+  try{
+    const r = await apiGET('/api/ti/acessos');
+    if(!r || r.erro || !r.sucesso){
+      box.innerHTML = '<p style="color:var(--danger)">Não consegui carregar o horário de acesso agora' + (r && r.erro ? ': ' + escaparHtmlIntegracao(r.erro) : '.') + '</p>';
+      acessosBox.innerHTML = '<p class="page-sub">Espelho de acessos indisponível agora.</p>';
+      return;
+    }
+    const cfg = r.horario_acesso || {};
+    box.innerHTML = '<p class="page-sub" style="margin:0">Regra <b>' + (cfg.ativo ? 'ligada' : 'desligada') + '</b> · horário comercial <b>'
+      + escaparHtmlIntegracao(cfg.inicio || '07:00') + '–' + escaparHtmlIntegracao(cfg.fim || '19:00') + '</b> (America/Sao_Paulo) · matriz <b>'
+      + (r.matriz_aberta ? 'aberta' : 'fechada') + '</b>.</p>';
+    const ativoEl = document.getElementById('tiHorarioAtivo');
+    const inicioEl = document.getElementById('tiHorarioInicio');
+    const fimEl = document.getElementById('tiHorarioFim');
+    if(ativoEl) ativoEl.checked = cfg.ativo !== false;
+    if(inicioEl && cfg.inicio) inicioEl.value = cfg.inicio;
+    if(fimEl && cfg.fim) fimEl.value = cfg.fim;
+    const dias = Array.isArray(cfg.dias) ? cfg.dias.map(Number) : [0,1,2,3,4,5,6];
+    document.querySelectorAll('.tiHorarioDia').forEach(function(el){ el.checked = dias.includes(Number(el.value)); });
+    tiRenderExcecoesHorario(Array.isArray(r.excecoes) ? r.excecoes : []);
+    const acessos = Array.isArray(r.acessos) ? r.acessos : [];
+    if(!acessos.length){
+      acessosBox.innerHTML = '<p class="page-sub">Nenhum acesso registrado ainda.</p>';
+      return;
+    }
+    acessosBox.innerHTML = acessos.map(function(a){
+      const quando = a.em ? new Date(a.em).toLocaleString('pt-BR') : '—';
+      const marcas = [];
+      if(a.fora_horario) marcas.push('fora de horário');
+      if(a.liberado_por_codigo) marcas.push('liberado por código');
+      if(a.liberado_por_excecao) marcas.push('liberado por exceção');
+      if(a.matriz_aberta === false) marcas.push('matriz fechada');
+      return '<div style="display:flex;justify-content:space-between;gap:16px;padding:6px 0;border-bottom:1px solid var(--border,#e5e0d4);font-size:14px">'
+        + '<span><b>' + escaparHtmlIntegracao(a.nome || a.matricula || '—') + '</b> (' + escaparHtmlIntegracao(a.matricula || '—') + ')'
+        + (marcas.length ? ' · ' + escaparHtmlIntegracao(marcas.join(' · ')) : '')
+        + (a.ip ? ' · IP ' + escaparHtmlIntegracao(a.ip) : '') + '</span>'
+        + '<span style="white-space:nowrap">' + escaparHtmlIntegracao(quando) + ' · <b>' + (a.resultado === 'recusado' ? 'recusado' : 'entrou') + '</b></span></div>';
+    }).join('');
+  }catch(e){
+    box.innerHTML = '<p style="color:var(--danger)">Não consegui carregar o horário de acesso agora.</p>';
+    acessosBox.innerHTML = '<p class="page-sub">Espelho de acessos indisponível agora.</p>';
+  }
+}
+
+async function tiSalvarHorarioAcesso(){
+  const msg = document.getElementById('tiHorarioMsg');
+  const ativo = !!(document.getElementById('tiHorarioAtivo') || {}).checked;
+  const inicio = (document.getElementById('tiHorarioInicio') || {}).value || '';
+  const fim = (document.getElementById('tiHorarioFim') || {}).value || '';
+  const dias = [...document.querySelectorAll('.tiHorarioDia')].filter(function(el){ return el.checked; }).map(function(el){ return Number(el.value); });
+  if(msg) msg.textContent = 'Salvando…';
+  try{
+    const r = await apiPOST('/api/ti/horario-acesso', { ativo: ativo, inicio: inicio, fim: fim, dias: dias });
+    if(!r || r.erro || !r.sucesso){
+      if(msg) msg.innerHTML = '<span style="color:var(--danger)">' + escaparHtmlIntegracao((r && r.erro) || 'Não foi possível salvar o horário de acesso.') + '</span>';
+      return;
+    }
+    if(msg) msg.textContent = r.mensagem || 'Horário de acesso salvo.';
+    tiCarregarHorarioAcesso();
+  }catch(e){
+    if(msg) msg.innerHTML = '<span style="color:var(--danger)">Não foi possível salvar o horário de acesso agora.</span>';
+  }
+}
+
+async function tiGerarCodigoLiberacao(){
+  const msg = document.getElementById('tiCodigoMsg');
+  const matricula = ((document.getElementById('tiCodigoMatricula') || {}).value || '').trim();
+  if(!matricula){
+    if(msg) msg.innerHTML = '<span style="color:var(--danger)">Informe a matrícula do funcionário.</span>';
+    return;
+  }
+  if(msg) msg.textContent = 'Gerando código…';
+  try{
+    const r = await apiPOST('/api/ti/codigo-liberacao', { matricula: matricula });
+    if(!r || r.erro || !r.sucesso){
+      if(msg) msg.innerHTML = '<span style="color:var(--danger)">' + escaparHtmlIntegracao((r && r.erro) || 'Não foi possível gerar o código.') + '</span>';
+      return;
+    }
+    const validade = r.expira_em ? new Date(r.expira_em).toLocaleString('pt-BR') : '';
+    if(msg) msg.innerHTML = 'Código para <b>' + escaparHtmlIntegracao(r.nome || r.matricula) + '</b> (' + escaparHtmlIntegracao(r.matricula) + '): '
+      + '<b style="font-size:20px;letter-spacing:2px">' + escaparHtmlIntegracao(r.codigo) + '</b>'
+      + (validade ? ' · válido até ' + escaparHtmlIntegracao(validade) : '')
+      + ' · uso único, só libera com a matriz aberta. Passe o código para o funcionário agora — ele não aparece de novo.';
+  }catch(e){
+    if(msg) msg.innerHTML = '<span style="color:var(--danger)">Não foi possível gerar o código agora.</span>';
+  }
+}
+
+
+function tiRenderExcecoesHorario(excecoes){
+  const box = document.getElementById('tiExcecoesBox');
+  if(!box) return;
+  const ativas = (excecoes || []).filter(function(e){ return e && e.ativo !== false; });
+  if(!ativas.length){
+    box.innerHTML = '<p class="page-sub">Nenhuma exceção ativa.</p>';
+    return;
+  }
+  const nomesDias = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
+  box.innerHTML = ativas.map(function(e){
+    let alvo = 'todos';
+    if(e.escopo === 'matricula') alvo = 'matrícula ' + (e.alvo || '—');
+    else if(e.escopo === 'cargo') alvo = 'cargo ' + (e.alvo || '—');
+    else if(e.escopo === 'unidade') alvo = 'unidade ' + (e.alvo ?? '—');
+    let quando = 'sempre';
+    if(e.tipo === 'unica') quando = 'única vez em ' + (e.data || '—');
+    else if(e.tipo === 'recorrente') quando = 'recorrente: ' + (Array.isArray(e.dias) ? e.dias.map(function(d){ return nomesDias[Number(d)] || d; }).join(', ') : '—');
+    const janela = (e.inicio && e.fim) ? (' · ' + e.inicio + '–' + e.fim) : ' · dia inteiro';
+    return '<div style="display:flex;justify-content:space-between;gap:16px;align-items:center;padding:6px 0;border-bottom:1px solid var(--border,#e5e0d4);font-size:14px">'
+      + '<span><b>' + escaparHtmlIntegracao(alvo) + '</b> · ' + escaparHtmlIntegracao(quando + janela)
+      + (e.criado_por ? ' · criada por ' + escaparHtmlIntegracao(e.criado_por) : '') + '</span>'
+      + '<button class="btn btn-sm btn-secondary" onclick="tiRemoverExcecaoHorario(\'' + escaparHtmlIntegracao(e.id) + '\')">Remover</button></div>';
+  }).join('');
+}
+
+async function tiCriarExcecaoHorario(){
+  const msg = document.getElementById('tiExcecaoMsg');
+  const escopo = (document.getElementById('tiExcecaoEscopo') || {}).value || 'matricula';
+  const alvoBruto = ((document.getElementById('tiExcecaoAlvo') || {}).value || '').trim();
+  const tipo = (document.getElementById('tiExcecaoTipo') || {}).value || 'unica';
+  const corpo = { escopo: escopo, tipo: tipo };
+  if(escopo === 'matricula'){
+    corpo.matriculas = alvoBruto.split(',').map(function(m){ return m.trim(); }).filter(Boolean);
+  } else if(escopo === 'unidade'){
+    corpo.alvo = Number(alvoBruto);
+  } else if(escopo === 'cargo'){
+    corpo.alvo = alvoBruto;
+  }
+  if(tipo === 'unica') corpo.data = (document.getElementById('tiExcecaoData') || {}).value || '';
+  if(tipo === 'recorrente') corpo.dias = [...document.querySelectorAll('.tiExcecaoDia')].filter(function(el){ return el.checked; }).map(function(el){ return Number(el.value); });
+  const inicio = (document.getElementById('tiExcecaoInicio') || {}).value || '';
+  const fim = (document.getElementById('tiExcecaoFim') || {}).value || '';
+  if(inicio) corpo.inicio = inicio;
+  if(fim) corpo.fim = fim;
+  if(msg) msg.textContent = 'Criando exceção…';
+  try{
+    const r = await apiPOST('/api/ti/horario-acesso/excecao', corpo);
+    if(!r || r.erro || !r.sucesso){
+      if(msg) msg.innerHTML = '<span style="color:var(--danger)">' + escaparHtmlIntegracao((r && r.erro) || 'Não foi possível criar a exceção.') + '</span>';
+      return;
+    }
+    if(msg) msg.textContent = r.mensagem || 'Exceção criada.';
+    tiCarregarHorarioAcesso();
+  }catch(e){
+    if(msg) msg.innerHTML = '<span style="color:var(--danger)">Não foi possível criar a exceção agora.</span>';
+  }
+}
+
+async function tiRemoverExcecaoHorario(id){
+  const msg = document.getElementById('tiExcecaoMsg');
+  try{
+    const r = await apiPOST('/api/ti/horario-acesso/excecao/remover', { id: id });
+    if(!r || r.erro || !r.sucesso){
+      if(msg) msg.innerHTML = '<span style="color:var(--danger)">' + escaparHtmlIntegracao((r && r.erro) || 'Não foi possível remover a exceção.') + '</span>';
+      return;
+    }
+    if(msg) msg.textContent = r.mensagem || 'Exceção removida.';
+    tiCarregarHorarioAcesso();
+  }catch(e){
+    if(msg) msg.innerHTML = '<span style="color:var(--danger)">Não foi possível remover a exceção agora.</span>';
   }
 }
 

@@ -2606,6 +2606,442 @@ async function gravarEstadoPonteEdras(empresaId, estado) {
   salvarConfigSistema('ponte_edras_estado', valor, empresaId);
   saveDB(['configuracoes_sistema']);
 }
+// ===== HORÁRIO DE ACESSO (regra do Leandro, 2026-12-13) =====
+// Fora do horário comercial, funcionário e subgerente NÃO entram —
+// só ADM da matriz, ADM de grupo (diretoria, ramo próprio do login)
+// e o master. Fora de horário, o acesso só libera se a matriz
+// estiver aberta E o usuário digitar o código de liberação que o
+// ADM ou o subgerente disparou para ele (6 dígitos, 30 min, uso
+// único, guardado só como hash). Motivo: evitar usuário acessar o
+// sistema de casa, fora de horário e sem ir trabalhar. Cada login
+// (entrou/recusado) fica registrado em acessos[] para o ADM ver na
+// aba TI e para o espelho no relatório do EDRAS (sem IP no EDRAS).
+// Estado em configuracoes_sistema, chave horario_acesso_estado
+// (JSON por empresa, mesmo padrão da ponte/conector — sem migração).
+// Padrão 07:00–19:00 todos os dias (horário comercial definido
+// pelo Leandro em 2026-12-13); o ADM muda na aba TI.
+// HORARIO_ACESSO_PURO_INICIO
+function estadoHorarioAcessoPadrao() {
+  return { ativo: true, inicio: '07:00', fim: '19:00', dias: [0, 1, 2, 3, 4, 5, 6], codigos: [], acessos: [], excecoes: [] };
+}
+function horaValidaHorarioAcesso(v) {
+  return typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+}
+function normalizarEstadoHorarioAcesso(bruto) {
+  const padrao = estadoHorarioAcessoPadrao();
+  if (!bruto || typeof bruto !== 'object' || Array.isArray(bruto)) return padrao;
+  const dias = Array.isArray(bruto.dias)
+    ? [...new Set(bruto.dias.map(Number).filter(d => Number.isInteger(d) && d >= 0 && d <= 6))]
+    : padrao.dias;
+  return {
+    ativo: bruto.ativo !== false,
+    inicio: horaValidaHorarioAcesso(bruto.inicio) ? bruto.inicio : padrao.inicio,
+    fim: horaValidaHorarioAcesso(bruto.fim) ? bruto.fim : padrao.fim,
+    dias,
+    codigos: Array.isArray(bruto.codigos) ? bruto.codigos.filter(c => c && typeof c === 'object') : [],
+    acessos: Array.isArray(bruto.acessos) ? bruto.acessos.filter(a => a && typeof a === 'object') : [],
+    excecoes: Array.isArray(bruto.excecoes) ? bruto.excecoes.filter(e => e && typeof e === 'object') : []
+  };
+}
+// Dia da semana (0=domingo) e minutos do dia em America/Sao_Paulo.
+function relogioSPHorarioAcesso(data) {
+  const d = data ? new Date(data) : new Date();
+  const alvo = Number.isNaN(d.getTime()) ? new Date() : d;
+  const partes = {};
+  for (const x of new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo', weekday: 'short',
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+  }).formatToParts(alvo)) if (x.type !== 'literal') partes[x.type] = x.value;
+  const diasSemana = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+  return {
+    dia: diasSemana[partes.weekday] ?? 0,
+    minutos: (Number(partes.hour) % 24) * 60 + Number(partes.minute),
+    data: partes.year + '-' + partes.month + '-' + partes.day
+  };
+}
+function minutosDeHoraHorarioAcesso(hhmm) {
+  const [h, m] = String(hhmm).split(':').map(Number);
+  return h * 60 + m;
+}
+// Janela [inicio, fim) nos dias marcados. Janela que cruza a
+// meia-noite (ex.: 22:00–06:00): a parte da madrugada pertence ao
+// dia anterior marcado.
+function dentroHorarioComercial(estado, data) {
+  const e = normalizarEstadoHorarioAcesso(estado);
+  const { dia, minutos } = relogioSPHorarioAcesso(data);
+  const inicio = minutosDeHoraHorarioAcesso(e.inicio);
+  const fim = minutosDeHoraHorarioAcesso(e.fim);
+  if (inicio === fim) return e.dias.includes(dia); // 24h nos dias marcados
+  if (inicio < fim) return e.dias.includes(dia) && minutos >= inicio && minutos < fim;
+  if (minutos >= inicio) return e.dias.includes(dia);
+  if (minutos < fim) return e.dias.includes((dia + 6) % 7);
+  return false;
+}
+function hashCodigoLiberacao(codigo, matricula, empresaId) {
+  return crypto.createHash('sha256')
+    .update(String(empresaId) + '|' + String(matricula) + '|' + String(codigo))
+    .digest('hex');
+}
+// ADM da matriz/master entra sempre; diretoria nem passa por aqui.
+function ehLivreHorarioAcesso(usuario) {
+  if (!usuario) return false;
+  const papel = String(usuario.role || '').toLowerCase();
+  return Number(usuario.nivel_permissao || 0) >= 6
+    || papel === 'admin' || papel === 'adm' || papel === 'administrador'
+    || usuario.plataforma_admin === true || usuario.admin_geral === true;
+}
+// Exceção do ADM (individual ou em massa): escopo matricula/cargo/
+// unidade/todos; tipo unica (data específica), recorrente (dias da
+// semana) ou sempre (permanente até o ADM remover). Janela
+// inicio/fim opcional — sem janela, vale o dia inteiro do tipo.
+// Exceção NÃO abre matriz fechada: só dispensa o código.
+function excecaoCobreUsuarioHorarioAcesso(excecao, usuario, relogio) {
+  if (!excecao || excecao.ativo === false || !usuario) return false;
+  const escopo = String(excecao.escopo || '');
+  if (escopo === 'matricula') {
+    if (String(excecao.alvo) !== String(usuario.matricula)) return false;
+  } else if (escopo === 'cargo') {
+    if (String(excecao.alvo || '') !== String(usuario.cargo || '')) return false;
+  } else if (escopo === 'unidade') {
+    if (String(excecao.alvo) !== String(usuario.unidade_id)) return false;
+  } else if (escopo !== 'todos') {
+    return false;
+  }
+  const tipo = String(excecao.tipo || '');
+  if (tipo === 'unica') {
+    if (String(excecao.data || '') !== relogio.data) return false;
+  } else if (tipo === 'recorrente') {
+    const dias = Array.isArray(excecao.dias) ? excecao.dias.map(Number) : [];
+    if (!dias.includes(relogio.dia)) return false;
+  } else if (tipo !== 'sempre') {
+    return false;
+  }
+  if (horaValidaHorarioAcesso(excecao.inicio) && horaValidaHorarioAcesso(excecao.fim)) {
+    const inicio = minutosDeHoraHorarioAcesso(excecao.inicio);
+    const fim = minutosDeHoraHorarioAcesso(excecao.fim);
+    if (inicio === fim) return true;
+    if (inicio < fim) return relogio.minutos >= inicio && relogio.minutos < fim;
+    return relogio.minutos >= inicio || relogio.minutos < fim;
+  }
+  return true;
+}
+function excecaoAtivaHorarioAcesso(estado, usuario, data) {
+  const e = normalizarEstadoHorarioAcesso(estado);
+  const relogio = relogioSPHorarioAcesso(data);
+  return (e.excecoes || []).find(exc =>
+    excecaoCobreUsuarioHorarioAcesso(exc, usuario, relogio)) || null;
+}
+// Decisão pura do login. Não consome o código: devolve o índice do
+// código válido para o chamador marcar usado na gravação.
+function decisaoAcessoHorario({ usuario, estado, matrizAberta, codigo, empresaId, agoraMs }) {
+  const e = normalizarEstadoHorarioAcesso(estado);
+  const agora = Number.isFinite(agoraMs) ? agoraMs : Date.now();
+  const foraHorario = !dentroHorarioComercial(e, new Date(agora));
+  const base = { fora_horario: foraHorario, matriz_aberta: matrizAberta === true, liberado_por_codigo: false, liberado_por_excecao: false, codigo_indice: -1 };
+  if (ehLivreHorarioAcesso(usuario)) return { ...base, permitido: true, motivo: 'adm' };
+  if (!e.ativo) return { ...base, permitido: true, motivo: 'regra_desligada' };
+  if (!foraHorario && matrizAberta === true) return { ...base, permitido: true, motivo: 'horario_comercial' };
+  if (matrizAberta !== true) return { ...base, permitido: false, motivo: 'matriz_fechada' };
+  if (excecaoAtivaHorarioAcesso(e, usuario, new Date(agora))) {
+    return { ...base, permitido: true, motivo: 'excecao', liberado_por_excecao: true };
+  }
+  const codigoLimpo = String(codigo || '').trim();
+  if (!/^\d{6}$/.test(codigoLimpo)) return { ...base, permitido: false, motivo: 'sem_codigo' };
+  const hash = hashCodigoLiberacao(codigoLimpo, usuario && usuario.matricula, empresaId);
+  const indice = e.codigos.findIndex(c => c
+    && String(c.matricula) === String(usuario && usuario.matricula)
+    && c.hash === hash
+    && !c.usado_em
+    && Number(c.expira_em_ms) > agora);
+  if (indice < 0) return { ...base, permitido: false, motivo: 'codigo_invalido' };
+  return { ...base, permitido: true, motivo: 'codigo_liberacao', liberado_por_codigo: true, codigo_indice: indice };
+}
+// HORARIO_ACESSO_PURO_FIM
+function lerEstadoHorarioAcesso(empresaId) {
+  try {
+    const bruto = configSistema('horario_acesso_estado', empresaId);
+    return normalizarEstadoHorarioAcesso(bruto ? JSON.parse(bruto) : null);
+  } catch (e) { return estadoHorarioAcessoPadrao(); }
+}
+async function gravarEstadoHorarioAcesso(empresaId, estado) {
+  const anterior = configSistema('horario_acesso_estado', empresaId);
+  const valor = JSON.stringify(normalizarEstadoHorarioAcesso(estado));
+  try {
+    if (USAR_SUPABASE) {
+      const { error } = await upsertConfigSistema('horario_acesso_estado', valor, empresaId);
+      if (error) throw error;
+    }
+  } catch (e) {
+    if (anterior === null || anterior === undefined) {
+      DB.configuracoes_sistema = (DB.configuracoes_sistema || [])
+        .filter(r => !(String(r.chave || '') === 'horario_acesso_estado'
+          && Number(r.empresa_id || EMPRESA_PADRAO) === Number(empresaId)));
+    } else {
+      salvarConfigSistema('horario_acesso_estado', anterior, empresaId);
+    }
+    throw e;
+  }
+  salvarConfigSistema('horario_acesso_estado', valor, empresaId);
+  if (!USAR_SUPABASE) saveDB(['configuracoes_sistema']);
+}
+// Fila de mutações por empresa (mesmo padrão do conector): código
+// usado e registro de acesso nunca ressuscitam estado velho.
+const filasHorarioAcesso = new Map();
+function mutarEstadoHorarioAcesso(empresaId, fn) {
+  const id = Number(empresaId);
+  const anterior = filasHorarioAcesso.get(id) || Promise.resolve();
+  const execucao = anterior.then(async () => {
+    const resultado = fn(lerEstadoHorarioAcesso(id));
+    if (resultado && resultado.estado) await gravarEstadoHorarioAcesso(id, resultado.estado);
+    return resultado;
+  });
+  filasHorarioAcesso.set(id, execucao.catch(() => {}));
+  return execucao;
+}
+function ipDoPedidoHorarioAcesso(req) {
+  const bruto = String((req && req.headers && req.headers['x-forwarded-for']) || (req && req.ip) || '').split(',')[0].trim();
+  return bruto || null;
+}
+function registrarAcessoHorario(empresaId, registro) {
+  // Best-effort: falha ao registrar nunca derruba o login.
+  return mutarEstadoHorarioAcesso(empresaId, (estado) => {
+    estado.acessos = [...(estado.acessos || []), registro].slice(-200);
+    // Poda códigos vencidos/usados antigos para o estado não crescer.
+    const limite = Date.now() - 24 * 3600000;
+    estado.codigos = (estado.codigos || []).filter(c =>
+      Number(c.expira_em_ms) > Date.now() || (c.usado_em && new Date(c.usado_em).getTime() > limite));
+    return { estado };
+  }).catch(e => console.error('[horario-acesso] falha ao registrar acesso:', e.message));
+}
+function nivelUsuarioHorarioAcesso(req) {
+  const u = (req && req.usuario) || {};
+  if (ehLivreHorarioAcesso(u) || ehAdminTotal(u)) return 6;
+  const f = daEmpresa(req, DB.funcionarios || [])
+    .find(x => String(x.matricula) === String(u.matricula));
+  const nivel = Number((f && f.nivel_permissao) ?? u.nivel_permissao ?? 0);
+  return Number.isFinite(nivel) ? nivel : 0;
+}
+function exigirSessaoHorarioAcesso(req, res) {
+  if (!req.usuario || req.usuario.tipo_usuario === 'diretoria' || req.usuario.tipo_sessao === 'diretoria') {
+    res.status(403).json({ sucesso: false, erro: 'Horário de acesso é da empresa: entre com um usuário do ERP.' });
+    return false;
+  }
+  return true;
+}
+// ADM/subgerente dispara o código para o funcionário entrar fora
+// de horário (matriz aberta). O código aparece uma única vez.
+app.post('/api/ti/codigo-liberacao', async (req, res) => {
+  if (!exigirSessaoHorarioAcesso(req, res)) return;
+  if (nivelUsuarioHorarioAcesso(req) < 4) {
+    return res.status(403).json({ sucesso: false, erro: 'Só supervisor, subgerente, gerente ou ADM dispara código de liberação.' });
+  }
+  const matricula = String((req.body || {}).matricula || '').trim();
+  if (!matricula) return res.status(400).json({ sucesso: false, erro: 'Informe a matrícula do funcionário.' });
+  const alvo = daEmpresa(req, DB.funcionarios || [])
+    .find(f => String(f.matricula) === matricula && f.status !== 'INATIVO');
+  if (!alvo) return res.status(404).json({ sucesso: false, erro: 'Funcionário não encontrado nesta empresa com essa matrícula.' });
+  const empresaId = empresaIdDe(req);
+  const codigo = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+  const expiraEmMs = Date.now() + 30 * 60000;
+  try {
+    await mutarEstadoHorarioAcesso(empresaId, (estado) => {
+      estado.codigos = [...(estado.codigos || []), {
+        matricula: alvo.matricula,
+        hash: hashCodigoLiberacao(codigo, alvo.matricula, empresaId),
+        criado_em: agora(),
+        criado_por: req.usuario.matricula || null,
+        expira_em_ms: expiraEmMs,
+        usado_em: null
+      }].slice(-100);
+      return { estado };
+    });
+  } catch (e) {
+    return res.status(500).json({ sucesso: false, erro: 'Não foi possível gerar o código: ' + e.message });
+  }
+  return res.json({
+    sucesso: true, codigo, matricula: alvo.matricula, nome: alvo.nome || null,
+    expira_em: new Date(expiraEmMs).toISOString(),
+    mensagem: 'Código válido por 30 minutos, uso único, e só libera com a matriz aberta.'
+  });
+});
+// Espelho para o ADM do ERP (aba TI): config + últimos acessos.
+app.get('/api/ti/acessos', (req, res) => {
+  if (!exigirSessaoHorarioAcesso(req, res)) return;
+  if (nivelUsuarioHorarioAcesso(req) < 6) {
+    return res.status(403).json({ sucesso: false, erro: 'Somente o ADM vê o espelho de acessos.' });
+  }
+  const estado = lerEstadoHorarioAcesso(empresaIdDe(req));
+  return res.json({
+    sucesso: true,
+    horario_acesso: { ativo: estado.ativo, inicio: estado.inicio, fim: estado.fim, dias: estado.dias },
+    matriz_aberta: controleSistemaDe(req).matriz_aberta === true,
+    excecoes: estado.excecoes || [],
+    acessos: [...(estado.acessos || [])].reverse().slice(0, 50)
+  });
+});
+// ADM ajusta o horário comercial da regra.
+app.post('/api/ti/horario-acesso', async (req, res) => {
+  if (!exigirSessaoHorarioAcesso(req, res)) return;
+  if (nivelUsuarioHorarioAcesso(req) < 6) {
+    return res.status(403).json({ sucesso: false, erro: 'Somente o ADM altera o horário de acesso.' });
+  }
+  const b = req.body || {};
+  if (typeof b.ativo !== 'boolean') return res.status(400).json({ sucesso: false, erro: 'Informe ativo como true ou false.' });
+  if (!horaValidaHorarioAcesso(b.inicio) || !horaValidaHorarioAcesso(b.fim)) {
+    return res.status(400).json({ sucesso: false, erro: 'Informe início e fim no formato HH:MM (ex.: 07:00 e 19:00).' });
+  }
+  const dias = Array.isArray(b.dias)
+    ? [...new Set(b.dias.map(Number).filter(d => Number.isInteger(d) && d >= 0 && d <= 6))]
+    : null;
+  if (!dias || (b.ativo && dias.length === 0)) {
+    return res.status(400).json({ sucesso: false, erro: 'Marque pelo menos um dia da semana (0=domingo a 6=sábado).' });
+  }
+  try {
+    const resultado = await mutarEstadoHorarioAcesso(empresaIdDe(req), (estado) => {
+      estado.ativo = b.ativo;
+      estado.inicio = b.inicio;
+      estado.fim = b.fim;
+      estado.dias = dias;
+      return { estado };
+    });
+    const estado = resultado.estado;
+    return res.json({
+      sucesso: true,
+      horario_acesso: { ativo: estado.ativo, inicio: estado.inicio, fim: estado.fim, dias: estado.dias },
+      mensagem: estado.ativo
+        ? 'Horário de acesso salvo: fora dele, só ADM/master ou código de liberação com a matriz aberta.'
+        : 'Regra de horário de acesso desligada.'
+    });
+  } catch (e) {
+    return res.status(500).json({ sucesso: false, erro: 'Não foi possível salvar o horário de acesso: ' + e.message });
+  }
+});
+
+// Exceções ao horário de acesso (só ADM nível 6): individual por
+// matrícula, em massa por lista de matrículas, ou por cargo/
+// unidade/todos; única (data), recorrente (dias) ou sempre.
+app.post('/api/ti/horario-acesso/excecao', async (req, res) => {
+  if (!exigirSessaoHorarioAcesso(req, res)) return;
+  if (nivelUsuarioHorarioAcesso(req) < 6) {
+    return res.status(403).json({ sucesso: false, erro: 'Somente o ADM ajusta exceções ao horário de acesso.' });
+  }
+  const b = req.body || {};
+  const escopo = String(b.escopo || '').trim().toLowerCase();
+  const tipo = String(b.tipo || '').trim().toLowerCase();
+  if (!['matricula', 'cargo', 'unidade', 'todos'].includes(escopo)) {
+    return res.status(400).json({ sucesso: false, erro: 'Informe o escopo da exceção: matricula, cargo, unidade ou todos.' });
+  }
+  if (!['unica', 'recorrente', 'sempre'].includes(tipo)) {
+    return res.status(400).json({ sucesso: false, erro: 'Informe o tipo da exceção: unica, recorrente ou sempre.' });
+  }
+  let data = null;
+  if (tipo === 'unica') {
+    data = String(b.data || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(data) || Number.isNaN(new Date(data + 'T12:00:00Z').getTime())) {
+      return res.status(400).json({ sucesso: false, erro: 'Exceção única precisa da data no formato AAAA-MM-DD.' });
+    }
+  }
+  let dias = null;
+  if (tipo === 'recorrente') {
+    dias = Array.isArray(b.dias)
+      ? [...new Set(b.dias.map(Number).filter(d => Number.isInteger(d) && d >= 0 && d <= 6))]
+      : [];
+    if (!dias.length) {
+      return res.status(400).json({ sucesso: false, erro: 'Exceção recorrente precisa de pelo menos um dia da semana (0=domingo a 6=sábado).' });
+    }
+  }
+  const inicio = b.inicio ? String(b.inicio).trim() : null;
+  const fim = b.fim ? String(b.fim).trim() : null;
+  if ((inicio && !horaValidaHorarioAcesso(inicio)) || (fim && !horaValidaHorarioAcesso(fim)) || (!!inicio !== !!fim)) {
+    return res.status(400).json({ sucesso: false, erro: 'Janela da exceção: informe início e fim juntos, no formato HH:MM, ou deixe os dois vazios para o dia inteiro.' });
+  }
+  // Alvos: matrícula aceita lista (em massa) ou alvo único.
+  let alvos = [];
+  if (escopo === 'matricula') {
+    const lista = Array.isArray(b.matriculas) && b.matriculas.length
+      ? b.matriculas
+      : (b.alvo ? [b.alvo] : []);
+    alvos = [...new Set(lista.map(m => String(m || '').trim()).filter(Boolean))];
+    if (!alvos.length) {
+      return res.status(400).json({ sucesso: false, erro: 'Informe a matrícula (ou a lista de matrículas) da exceção.' });
+    }
+    const funcionarios = daEmpresa(req, DB.funcionarios || []);
+    const faltando = alvos.filter(m => !funcionarios.some(f => String(f.matricula) === m && f.status !== 'INATIVO'));
+    if (faltando.length) {
+      return res.status(404).json({ sucesso: false, erro: 'Matrícula(s) não encontrada(s) nesta empresa: ' + faltando.join(', ') + '.' });
+    }
+  } else if (escopo === 'cargo') {
+    const cargo = String(b.alvo || '').trim();
+    if (!cargo) return res.status(400).json({ sucesso: false, erro: 'Informe o cargo da exceção.' });
+    const existe = daEmpresa(req, DB.cargos || []).some(c => String(c.nome || '') === cargo)
+      || daEmpresa(req, DB.funcionarios || []).some(f => String(f.cargo || '') === cargo);
+    if (!existe) return res.status(404).json({ sucesso: false, erro: 'Cargo não encontrado nesta empresa: ' + cargo + '.' });
+    alvos = [cargo];
+  } else if (escopo === 'unidade') {
+    const unidadeId = Number(b.alvo);
+    if (!Number.isFinite(unidadeId) || unidadeId <= 0) {
+      return res.status(400).json({ sucesso: false, erro: 'Informe o código (número) da unidade da exceção.' });
+    }
+    if (!daEmpresa(req, DB.unidades || []).some(u => Number(u.id) === unidadeId)) {
+      return res.status(404).json({ sucesso: false, erro: 'Unidade não encontrada nesta empresa: ' + unidadeId + '.' });
+    }
+    alvos = [unidadeId];
+  } else {
+    alvos = [null];
+  }
+  const novas = alvos.map(alvo => ({
+    id: crypto.randomUUID(),
+    escopo,
+    alvo,
+    tipo,
+    data,
+    dias,
+    inicio,
+    fim,
+    criado_por: req.usuario.matricula || null,
+    criado_em: agora(),
+    ativo: true
+  }));
+  try {
+    await mutarEstadoHorarioAcesso(empresaIdDe(req), (estado) => {
+      estado.excecoes = [...(estado.excecoes || []), ...novas].slice(-200);
+      return { estado };
+    });
+  } catch (e) {
+    return res.status(500).json({ sucesso: false, erro: 'Não foi possível salvar a exceção: ' + e.message });
+  }
+  return res.json({
+    sucesso: true,
+    excecoes: novas,
+    mensagem: novas.length > 1
+      ? novas.length + ' exceções criadas (em massa). Fora do horário padrão, quem está coberto entra sem código, com a matriz aberta.'
+      : 'Exceção criada. Fora do horário padrão, quem está coberto entra sem código, com a matriz aberta.'
+  });
+});
+app.post('/api/ti/horario-acesso/excecao/remover', async (req, res) => {
+  if (!exigirSessaoHorarioAcesso(req, res)) return;
+  if (nivelUsuarioHorarioAcesso(req) < 6) {
+    return res.status(403).json({ sucesso: false, erro: 'Somente o ADM remove exceções ao horário de acesso.' });
+  }
+  const id = String((req.body || {}).id || '').trim();
+  if (!id) return res.status(400).json({ sucesso: false, erro: 'Informe o id da exceção.' });
+  try {
+    const resultado = await mutarEstadoHorarioAcesso(empresaIdDe(req), (estado) => {
+      const antes = (estado.excecoes || []).length;
+      estado.excecoes = (estado.excecoes || []).filter(e => String(e.id) !== id);
+      if (estado.excecoes.length === antes) return { estado: null, removidas: 0 };
+      return { estado, removidas: antes - estado.excecoes.length };
+    });
+    if (!resultado || !resultado.removidas) {
+      return res.status(404).json({ sucesso: false, erro: 'Exceção não encontrada.' });
+    }
+    return res.json({ sucesso: true, mensagem: 'Exceção removida. A regra padrão volta a valer para quem estava coberto.' });
+  } catch (e) {
+    return res.status(500).json({ sucesso: false, erro: 'Não foi possível remover a exceção: ' + e.message });
+  }
+});
+
 function exigirAdmPonteEdras(req, res) {
   if (req.usuario && (req.usuario.tipo_usuario === 'diretoria' || req.usuario.tipo_sessao === 'diretoria')) {
     res.status(403).json({ sucesso: false, erro: 'A diretoria do grupo não autoriza a ponte; quem autoriza é o ADM de cada empresa.' });
@@ -2812,7 +3248,10 @@ app.get('/api/ponte-edras/diagnostico', async (req, res) => {
       agp: lerEstadoAvaliacaoPessoas(empresa.id),
       // Agregados da avaliação sigilosa de supervisores
       // (pessoas.lideranca): só média/contagens/período, sem autor.
-      lideranca: lerEstadoAvaliacaoLideranca(empresa.id)
+      lideranca: lerEstadoAvaliacaoLideranca(empresa.id),
+      // Espelho de acessos fora do posto/horário (bloco acessos do
+      // diagnóstico; ponte-edras.js não expõe IP).
+      acessos: lerEstadoHorarioAcesso(empresa.id)
     },
     hojeISO: hoje(),
     agoraISO: agora(),
@@ -3346,7 +3785,10 @@ function diagnosticoConectorIa(empresa) {
       agp: lerEstadoAvaliacaoPessoas(empresa.id),
       // Agregados da avaliação sigilosa de supervisores
       // (pessoas.lideranca): só média/contagens/período, sem autor.
-      lideranca: lerEstadoAvaliacaoLideranca(empresa.id)
+      lideranca: lerEstadoAvaliacaoLideranca(empresa.id),
+      // Espelho de acessos fora do posto/horário (bloco acessos do
+      // diagnóstico; ponte-edras.js não expõe IP).
+      acessos: lerEstadoHorarioAcesso(empresa.id)
     },
     hojeISO: hoje(),
     agoraISO: agora(),
@@ -4326,6 +4768,32 @@ function funcionarioDoDesafioDoisFatores(desafio) {
 // Fim do login do funcionário (sessão + resposta), compartilhado entre
 // o login sem 2FA e a conclusão da 2ª etapa.
 async function concluirLoginFuncionario(req, res, f, extraDoisFatores) {
+  // Espelho de acessos (aba TI do ADM + relatório EDRAS): registra a
+  // entrada com fora_horario/liberado_por_codigo do portão de
+  // horário. Sem contexto (fluxo antigo), recalcula na hora.
+  try {
+    const empresaAcessoId = empresaIdDe(f);
+    const contextoAcesso = req._horarioAcesso || (() => {
+      const estadoAcesso = lerEstadoHorarioAcesso(empresaAcessoId);
+      return {
+        fora_horario: !dentroHorarioComercial(estadoAcesso, new Date()),
+        matriz_aberta: controleSistemaDe(f).matriz_aberta === true,
+        liberado_por_codigo: false,
+        liberado_por_excecao: false
+      };
+    })();
+    void registrarAcessoHorario(empresaAcessoId, {
+      em: agora(), nome: f.nome || null, matricula: f.matricula,
+      unidade_id: f.unidade_id ?? null,
+      nivel: Number(f.nivel_permissao || 0) || null,
+      ip: ipDoPedidoHorarioAcesso(req),
+      fora_horario: contextoAcesso.fora_horario === true,
+      matriz_aberta: contextoAcesso.matriz_aberta === true,
+      liberado_por_codigo: contextoAcesso.liberado_por_codigo === true,
+      liberado_por_excecao: contextoAcesso.liberado_por_excecao === true,
+      resultado: 'entrou'
+    });
+  } catch (e) { console.error('[horario-acesso] falha ao registrar entrada:', e.message); }
   const { senha_hash, ...usuarioBase } = f;
   // plataforma_admin/admin_geral dentro do usuário: o menu do painel
   // decide por eles já no login, sem esperar o F5 (/api/session).
@@ -4418,6 +4886,7 @@ app.post('/api/login/dois-fatores', async (req, res) => {
     return res.status(401).json({ sucesso: false, desafio_expirado: true, erro: 'A verificação expirou ou já foi concluída. Entre de novo com matrícula e senha.' });
   }
   if (!codigo) return res.status(400).json({ sucesso: false, erro: 'Informe o código de verificação.' });
+  req._horarioAcesso = desafio.horario_acesso || null;
   const f = funcionarioDoDesafioDoisFatores(desafio);
   const estado = lerEstadoDoisFatores(desafio.empresa_id);
   const registro = f ? doisFatores.registroDe(estado, f.id) : null;
@@ -5047,6 +5516,84 @@ async function loginSeguro(req, res) {
   else {
     try { await supabase.from('funcionarios').update({ senha_hash: f.senha_hash }).eq('id', f.id); } catch {}
   }
+  // Horário de acesso (regra do Leandro): fora do horário comercial
+  // (padrão 07:00–19:00, America/Sao_Paulo) funcionário e subgerente
+  // não entram — só ADM da matriz/master (diretoria de grupo tem ramo
+  // próprio acima e nunca é barrada). Fora de horário, só libera com
+  // a matriz aberta E o código de liberação disparado pelo ADM ou
+  // subgerente. A recusa e a entrada ficam registradas para o ADM
+  // (aba TI) e para o espelho do EDRAS.
+  {
+    const empresaAcessoId = empresaIdDe(f);
+    const estadoAcesso = lerEstadoHorarioAcesso(empresaAcessoId);
+    const matrizAbertaAcesso = controleSistemaDe(f).matriz_aberta === true;
+    const decisaoAcesso = decisaoAcessoHorario({
+      usuario: { ...f, plataforma_admin: ehPlataformaAdmin(f), admin_geral: ehAdminGeral(f) },
+      estado: estadoAcesso,
+      matrizAberta: matrizAbertaAcesso,
+      codigo: body.codigo_liberacao,
+      empresaId: empresaAcessoId,
+      agoraMs: Date.now()
+    });
+    req._horarioAcesso = {
+      fora_horario: decisaoAcesso.fora_horario,
+      matriz_aberta: decisaoAcesso.matriz_aberta,
+      liberado_por_codigo: decisaoAcesso.liberado_por_codigo,
+      liberado_por_excecao: decisaoAcesso.liberado_por_excecao === true
+    };
+    if (!decisaoAcesso.permitido) {
+      void registrarAcessoHorario(empresaAcessoId, {
+        em: agora(), nome: f.nome || null, matricula: f.matricula,
+        unidade_id: f.unidade_id ?? null,
+        nivel: Number(f.nivel_permissao || 0) || null,
+        ip: ipDoPedidoHorarioAcesso(req),
+        fora_horario: decisaoAcesso.fora_horario,
+        matriz_aberta: decisaoAcesso.matriz_aberta,
+        liberado_por_codigo: false,
+        liberado_por_excecao: false,
+        resultado: 'recusado'
+      });
+      const erroAcesso = decisaoAcesso.motivo === 'matriz_fechada'
+        ? 'A matriz está fechada: fora do horário comercial, só o ADM da matriz, o ADM de grupo e o master entram. Aguarde a abertura da matriz.'
+        : 'Fora do horário comercial (' + estadoAcesso.inicio + '–' + estadoAcesso.fim + '), o acesso só libera com o código de liberação que o ADM ou o subgerente disparar para você, com a matriz aberta.';
+      return res.status(403).json({
+        sucesso: false,
+        requer_codigo_liberacao: decisaoAcesso.motivo !== 'matriz_fechada',
+        fora_horario: decisaoAcesso.fora_horario,
+        matriz_aberta: decisaoAcesso.matriz_aberta,
+        erro: erroAcesso
+      });
+    }
+    if (decisaoAcesso.liberado_por_codigo) {
+      // Uso único: marca usado dentro da fila, reconferindo — dois
+      // logins simultâneos com o mesmo código, só o primeiro entra.
+      let consumiu = false;
+      try {
+        const resultadoConsumo = await mutarEstadoHorarioAcesso(empresaAcessoId, (estadoAtual) => {
+          const hash = hashCodigoLiberacao(String(body.codigo_liberacao || '').trim(), f.matricula, empresaAcessoId);
+          const registroCodigo = (estadoAtual.codigos || []).find(c => c
+            && String(c.matricula) === String(f.matricula)
+            && c.hash === hash && !c.usado_em
+            && Number(c.expira_em_ms) > Date.now());
+          if (!registroCodigo) return { estado: null, consumiu: false };
+          registroCodigo.usado_em = agora();
+          return { estado: estadoAtual, consumiu: true };
+        });
+        consumiu = !!(resultadoConsumo && resultadoConsumo.consumiu);
+      } catch (e) {
+        console.error('[horario-acesso] falha ao consumir código:', e.message);
+      }
+      if (!consumiu) {
+        return res.status(403).json({
+          sucesso: false,
+          requer_codigo_liberacao: true,
+          fora_horario: decisaoAcesso.fora_horario,
+          matriz_aberta: decisaoAcesso.matriz_aberta,
+          erro: 'Código de liberação inválido, expirado ou já usado. Peça um novo código ao ADM ou ao subgerente.'
+        });
+      }
+    }
+  }
   // Verificação em 2 etapas ativa nesta conta: a senha correta NÃO
   // cria sessão. Nasce um desafio pendente (5 min) e a sessão só
   // existe depois do código certo em POST /api/login/dois-fatores.
@@ -5059,6 +5606,7 @@ async function loginSeguro(req, res) {
       return res.status(423).json({ sucesso: false, bloqueado: true, erro: `Verificação em 2 etapas temporariamente bloqueada após tentativas inválidas. Tente novamente em aproximadamente ${minutos} minuto(s) ou contate o administrador.` });
     }
     const { token: tokenDesafio, desafio } = criarDesafioDoisFatores(f);
+    desafio.horario_acesso = req._horarioAcesso || null;
     return res.json({
       sucesso: true,
       requer_dois_fatores: true,
