@@ -62,3 +62,15 @@ test('estado padrao: etapas ate contratado, sem dados', () => {
   assert.ok(e.etapas.some(x => x.id === 'contratado'));
   assert.equal(r.normalizarEstado(null).etapas.length, e.etapas.length);
 });
+test('perfilContratacao: cargo conhecido ganha role/nivel, nunca admin', () => {
+  assert.deepEqual(r.perfilContratacao('Atendente'), { role: 'atendente', nivel_permissao: 3 });
+  assert.deepEqual(r.perfilContratacao('Atendente de Loja'), { role: 'atendente', nivel_permissao: 3 });
+  assert.deepEqual(r.perfilContratacao('Vendedor Teste'), { role: 'vendedor', nivel_permissao: 3 });
+  assert.deepEqual(r.perfilContratacao('Supervisor de Caixa'), { role: 'supervisor', nivel_permissao: 4 });
+  assert.deepEqual(r.perfilContratacao('Gerente de Filial'), { role: 'gerente', nivel_permissao: 5 });
+  assert.deepEqual(r.perfilContratacao('Administrador'), { role: 'funcionario', nivel_permissao: 1 });
+  assert.deepEqual(r.perfilContratacao('Cargo Livre Qualquer'), { role: 'funcionario', nivel_permissao: 1 });
+  // Cargo cadastrado na empresa manda; cadastrado admin nao entra.
+  assert.deepEqual(r.perfilContratacao('Atendente', { role: 'caixa', nivel_permissao: 3 }), { role: 'caixa', nivel_permissao: 3 });
+  assert.deepEqual(r.perfilContratacao('Atendente', { role: 'admin', nivel_permissao: 6 }), { role: 'atendente', nivel_permissao: 3 });
+});

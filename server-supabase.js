@@ -12622,10 +12622,20 @@ app.post('/api/recrutamento/candidatos/:id', async (req, res) => {
         let matricula = 'RH-' + String(Date.now()).slice(-6);
         while (daEmpresa(acesso.empresa.id, DB.funcionarios || []).some(f => String(f.matricula || '') === matricula)) matricula = 'RH-' + Math.floor(100000 + Math.random() * 900000);
         const senhaTemporaria = crypto.randomBytes(6).toString('hex') + 'A1';
+        // Perfil pelo cargo da vaga (cargo cadastrado manda): sem isto
+        // o Atendente contratado nascia nivel 1 e não autenticava o
+        // caixa. Nunca administrador pelo recrutamento.
+        const cargoCadastrado = daEmpresa(acesso.empresa.id, DB.cargos || [])
+          .find(c => recrutamento.chaveTexto(c.nome) === recrutamento.chaveTexto(vaga.cargo));
+        const perfil = recrutamento.perfilContratacao(vaga.cargo, cargoCadastrado);
+        const unidadeVaga = daEmpresa(acesso.empresa.id, DB.unidades || [])
+          .find(u => Number(u.id) === Number(vaga.unidade_id));
         const novoFunc = {
           id: nextId('funcionarios'), matricula, nome: cand.nome, cargo: vaga.cargo || '',
-          unidade_id: vaga.unidade_id || null, role: 'funcionario', status: 'ATIVO',
-          nivel_permissao: 1, salario_base: vaga.salario || 0, data_admissao: hoje(),
+          unidade_id: vaga.unidade_id || null,
+          unidade_tipo: unidadeVaga ? (unidadeVaga.tipo || '') : '',
+          role: perfil.role, status: 'ATIVO',
+          nivel_permissao: perfil.nivel_permissao, salario_base: vaga.salario || 0, data_admissao: hoje(),
           email: cand.email, telefone: cand.telefone || '', senha_hash: hashSenha(senhaTemporaria),
           deve_trocar_senha: true, ultimo_aceite_lgpd: cand.consentimento_em || agora()
         };

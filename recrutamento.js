@@ -300,4 +300,39 @@ function liberacaoRhDe(estado, funcionarioId) {
   const id = String(funcionarioId ?? '');
   return (estado.liberacoes_rh || []).find(l => String(l.funcionario_id) === id) || null;
 }
-module.exports = { ETAPAS_PADRAO, TIPOS_VAGA, LIMITES, estadoPadrao, normalizarEstado, novoId, texto, emailValido, telefoneValido, digitosTelefone, chaveTexto, validarVaga, vagaAberta, vagaPublica, vagaDuplicada, testeDuplicado, validarCandidatura, validarTeste, perguntasParaCandidato, corrigir, tokenHash, novoToken, auditar, liberacaoRhDe };
+// Perfil (role/nivel) do funcionário criado na contratação, a partir do
+// cargo da vaga. Sem isto todo contratado nascia role 'funcionario'
+// nivel 1: um Atendente contratado não autenticava o caixa (exige
+// nivel >= 3) nem tinha os módulos do cargo. Cargo cadastrado na
+// empresa (com role/nivel próprios) manda; senão vale o mapa de cargos
+// conhecidos (mesmos niveis de permissoes.js/dashboard). Recrutamento
+// NUNCA cria administrador: cargo administrativo cai no padrão e o ADM
+// promove depois, se for o caso.
+const PERFIS_CARGO = [
+  [/gerente/, 'gerente', 5],
+  [/supervisor|coordenador|encarregado|chefe de/, 'supervisor', 4],
+  [/financeiro|tesouraria|contabil/, 'financeiro', 4],
+  [/\brh\b|recursos humanos/, 'rh', 4],
+  [/atendente|atendimento/, 'atendente', 3],
+  [/caixa/, 'caixa', 3],
+  [/vendedor|vendas/, 'vendedor', 3],
+  [/producao|produção/, 'producao', 2],
+  [/operador/, 'operador', 1]
+];
+const ROLES_CONTRATACAO = new Set(['operador', 'producao', 'produção', 'caixa', 'vendedor', 'atendente', 'supervisor', 'financeiro', 'rh', 'gerente']);
+function perfilContratacao(cargoVaga, cargoCadastrado) {
+  const cadastrado = (cargoCadastrado && typeof cargoCadastrado === 'object') ? cargoCadastrado : null;
+  if (cadastrado) {
+    const role = chaveTexto(cadastrado.role);
+    const nivel = Number(cadastrado.nivel_permissao);
+    if (ROLES_CONTRATACAO.has(role) && Number.isFinite(nivel) && nivel >= 1 && nivel <= 5) {
+      return { role, nivel_permissao: Math.round(nivel) };
+    }
+  }
+  const cargo = chaveTexto(cargoVaga);
+  for (const [re, role, nivel] of PERFIS_CARGO) {
+    if (re.test(cargo)) return { role, nivel_permissao: nivel };
+  }
+  return { role: 'funcionario', nivel_permissao: 1 };
+}
+module.exports = { ETAPAS_PADRAO, TIPOS_VAGA, LIMITES, estadoPadrao, normalizarEstado, novoId, texto, emailValido, telefoneValido, digitosTelefone, chaveTexto, validarVaga, vagaAberta, vagaPublica, vagaDuplicada, testeDuplicado, validarCandidatura, validarTeste, perguntasParaCandidato, corrigir, tokenHash, novoToken, auditar, liberacaoRhDe, perfilContratacao };

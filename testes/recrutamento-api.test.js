@@ -186,6 +186,9 @@ test('recrutamento: vaga publica, 2 etapas honesto, teste, etapas, contratar ger
   assert.ok(novoFunc, 'funcionario criado');
   assert.equal(novoFunc.nome, 'Ana Candidata');
   assert.equal(novoFunc.cargo, 'Vendedor Teste');
+  // Perfil pelo cargo: vendedor nivel 3 (autentica caixa), nao nivel 1.
+  assert.equal(novoFunc.role, 'vendedor');
+  assert.equal(novoFunc.nivel_permissao, 3);
   assert.equal(novoFunc.email, 'ana@exemplo.com');
   // Login do novo funcionario com senha temporaria funciona.
   const loginNovo = await api('/api/login', { method: 'POST', body: { matricula: contratar.json.contratacao.matricula, senha: contratar.json.contratacao.senha_temporaria } });
