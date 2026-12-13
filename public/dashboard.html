@@ -714,6 +714,8 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
         <div class="menu-item" data-view="conector-ia" onclick="showView('conector-ia')"><i data-lucide="key-round"></i> Integrações / Conector IA</div>
         <div class="menu-item hidden" data-view="recrutamento" onclick="showView('recrutamento')"><i data-lucide="briefcase"></i> Recrutamento e Seleção</div>
         <div class="menu-item hidden" data-view="avaliacao-pessoas" onclick="showView('avaliacao-pessoas')"><i data-lucide="clipboard-list"></i> Avaliação de Pessoas (AGP)</div>
+        <div class="menu-item hidden" data-view="avaliacao-lideranca" onclick="showView('avaliacao-lideranca')"><i data-lucide="shield-check"></i> Avaliação de Supervisores (sigilosa)</div>
+        <div class="menu-item" data-view="termometro-lideranca" onclick="showView('termometro-lideranca')"><i data-lucide="thermometer"></i> Termômetro de Liderança</div>
         <div class="menu-item" data-view="minha-avaliacao" onclick="showView('minha-avaliacao')"><i data-lucide="star"></i> Minha Avaliação</div>
         <div class="menu-item hidden" data-view="plataforma-empresas" data-plataforma="1" onclick="showView('plataforma-empresas')"><i data-lucide="building"></i> Empresas e Assinaturas</div>
         <div class="menu-item" data-view="metas" onclick="showView('metas')"><i data-lucide="target"></i> Metas / Objetivos</div>
@@ -2004,7 +2006,7 @@ function showView(view){
      (operador/caixa/vendedor/atendente). Antes o item aparecia no menu
      (o perfil inclui os comuns), mas o clique caía aqui e voltava para
      'pdv-usuario', então o usuário nunca abria a tela. */
-  if(isPdvUser()){ const _pdv=['pdv-usuario','caixa','ponto-usuario','consultas-usuario','dashboard','agenda','post-its','calculadora','meeting','dois-fatores','minha-avaliacao']; if(String(currentUser?.role||'').toLowerCase()==='atendente') _pdv.push('clientes'); if(!_pdv.includes(view)) view='pdv-usuario'; }
+  if(isPdvUser()){ const _pdv=['pdv-usuario','caixa','ponto-usuario','consultas-usuario','dashboard','agenda','post-its','calculadora','meeting','dois-fatores','minha-avaliacao','termometro-lideranca']; if(String(currentUser?.role||'').toLowerCase()==='atendente') _pdv.push('clientes'); if(!_pdv.includes(view)) view='pdv-usuario'; }
   /* Segmento: módulos fora do mapa do segmento publicado não abrem
      (também somem do menu em aplicarFiltroSegmentoMenu). Sem segmento
      publicado, ou com o segmento padrão (açougue/mercearia), tudo abre
@@ -2017,7 +2019,7 @@ function showView(view){
      não abre: mostra a mesma mensagem do Configurações e volta ao painel
      do usuário. Antes a verificação só cobria perfil.modulos e era
      contornada pela promoção a admin da matriz. */
-  if(!_isAdmin && perfil && view!=='dois-fatores' && !(view==='conector-ia' && window._conectorIaLiberado) && !(view==='recrutamento' && window._recrutamentoLiberado) && !(view==='avaliacao-pessoas' && window._recrutamentoLiberado) && view!=='minha-avaliacao' && (MODULOS_SO_ADM_FRONT.includes(String(view)) || !perfil.modulos.includes(view))){ toast(MODULOS_SO_ADM_FRONT.includes(String(view)) ? 'Ação exclusiva do administrador/master. Contate a matriz.' : 'Você não tem permissão para acessar esta tela.'); view=isPdvUser() ? 'pdv-usuario' : 'dashboard'; }
+  if(!_isAdmin && perfil && view!=='dois-fatores' && !(view==='conector-ia' && window._conectorIaLiberado) && !(view==='recrutamento' && window._recrutamentoLiberado) && !(view==='avaliacao-pessoas' && window._recrutamentoLiberado) && !(view==='avaliacao-lideranca' && window._recrutamentoLiberado) && view!=='minha-avaliacao' && view!=='termometro-lideranca' && (MODULOS_SO_ADM_FRONT.includes(String(view)) || !perfil.modulos.includes(view))){ toast(MODULOS_SO_ADM_FRONT.includes(String(view)) ? 'Ação exclusiva do administrador/master. Contate a matriz.' : 'Você não tem permissão para acessar esta tela.'); view=isPdvUser() ? 'pdv-usuario' : 'dashboard'; }
   currentView = view;
   /* F5: a tela atual fica salva no servidor (prefs do painel) para o
      recarregamento abrir na mesma tela. */
@@ -2037,7 +2039,7 @@ function showView(view){
     tesouraria: renderTesouraria, 'tesouraria-bancos': renderTesourariaBancos, 'caixas-adm': renderCaixasAdm, 'configuracoes': renderConfiguracoes, 'acesso-remoto': renderAcessoRemoto, 'notas-fiscais': renderNotasFiscais, autorizacoes: renderAutorizacoes,
     ponto: renderPonto, ferias: renderFerias, holerites: renderHolerites, rescisao: renderRescisao,
     'documentos-rh': renderDocumentosRH, logistica: renderLogistica, frota: renderFrotaVeiculos, checklists: renderChecklists, chamados: renderChamados, 'protocolo-entregas': renderProtocoloEntregas,
-    'grupo-empresas': renderGrupoEmpresas, 'assinatura': renderAssinatura, 'notificacoes': renderNotificacoes, 'dois-fatores': renderDoisFatores, 'conector-ia': renderConectorIA, 'recrutamento': renderRecrutamento, 'avaliacao-pessoas': renderAvaliacaoPessoas, 'minha-avaliacao': renderMinhaAvaliacao, 'plataforma-empresas': renderPlataformaEmpresas,
+    'grupo-empresas': renderGrupoEmpresas, 'assinatura': renderAssinatura, 'notificacoes': renderNotificacoes, 'dois-fatores': renderDoisFatores, 'conector-ia': renderConectorIA, 'recrutamento': renderRecrutamento, 'avaliacao-pessoas': renderAvaliacaoPessoas, 'avaliacao-lideranca': renderAvaliacaoLideranca, 'termometro-lideranca': renderTermometroLideranca, 'minha-avaliacao': renderMinhaAvaliacao, 'plataforma-empresas': renderPlataformaEmpresas,
     'bot-config': renderBotConfig, gerente: renderGerente, 'ia-vendas': renderIAVendas,
     crm: renderCRM, boletos: renderBoletos, ifood: renderIfood, integracoes: renderIntegracoes, metas: renderMetas, 'meta-ia': renderMetaIA,'funcionarios_completo': renderFuncionariosCompleto,
   'folha_pagamento': renderFolhaPagamento, 'treinamentos_viagens': renderTreinamentosViagens, 'crm_leads': renderCrmLeads, 'suporte_tecnico': renderSuporteTecnico, 'lgpd_aceite': renderLgpdAceite, seguranca: renderSeguranca, transporte: renderTransporte, 'bot-celular': renderBotCelular, 'site-eventos': renderSiteEventos, 'auditoria-exclusoes': renderAuditoriaExclusoes
@@ -2057,7 +2059,7 @@ function navegar(view){ showView(view); }
 /* v12: espelho de MODULOS_SO_ADM (permissoes.js) — módulos só do ADM.
    Quem não é administrador total nunca os recebe, nem por perfil
    personalizado nem pela matriz do papel/nível. */
-const MODULOS_SO_ADM_FRONT=['gerente','controle-matriz','matriz','gestao-sap','gestao-juridico','gestao-edras','planejamento','folha_pagamento','bot-config','bot-celular','ia-vendas','meta-ia','site-stats','site-eventos','site-clientes','site-pedidos','auditoria','auditoria-exclusoes','suporte_tecnico','backup','admin','descontos-parceiros','caixas-adm','configuracoes','acesso-remoto','permissoes','assinatura','plataforma-empresas','conector-ia','notificacoes','recrutamento','avaliacao-pessoas'];
+const MODULOS_SO_ADM_FRONT=['gerente','controle-matriz','matriz','gestao-sap','gestao-juridico','gestao-edras','planejamento','folha_pagamento','bot-config','bot-celular','ia-vendas','meta-ia','site-stats','site-eventos','site-clientes','site-pedidos','auditoria','auditoria-exclusoes','suporte_tecnico','backup','admin','descontos-parceiros','caixas-adm','configuracoes','acesso-remoto','permissoes','assinatura','plataforma-empresas','conector-ia','notificacoes','recrutamento','avaliacao-pessoas','avaliacao-lideranca'];
 function perfilPersonalizadoDoUsuario(){
   if(!currentUser) return null; /* v6: sem sessão (uso local do arquivo) não há restrição — o dono usa tudo */
   const role=String(currentUser?.role||'').trim(),r=role.toLowerCase();
@@ -2067,7 +2069,7 @@ function perfilPersonalizadoDoUsuario(){
   // (id numérico x nome), que nunca casava e fazia o perfil ser ignorado.
   // Registros antigos que tiveram o id numérico gravado como `role` precisam
   // ser regravados uma vez no cadastro do funcionário, escolhendo o perfil.
-  const comuns=['dashboard','agenda','post-its','calculadora','meeting','ponto-usuario','minha-avaliacao'];
+  const comuns=['dashboard','agenda','post-its','calculadora','meeting','ponto-usuario','minha-avaliacao','termometro-lideranca'];
   const personalizado=(window._perfisPermissao||[]).find(p=>String(p.nome||'').trim().toLowerCase()===r && p.ativo!==false);
   /* v12: o perfil personalizado recebe os módulos comuns (dashboard, agenda,
      post-its, calculadora, meeting) junto com os marcados — antes os comuns
@@ -6789,7 +6791,7 @@ async function verificarAcessoRecrutamento(){
   if(!currentSessionToken || !currentUser) return;
   const r = await apiGET('/api/recrutamento/acesso');
   window._recrutamentoLiberado = !!(r && r.sucesso && r.acesso);
-  document.querySelectorAll('.menu-item[data-view="recrutamento"], .menu-item[data-view="avaliacao-pessoas"]').forEach(function(item){
+  document.querySelectorAll('.menu-item[data-view="recrutamento"], .menu-item[data-view="avaliacao-pessoas"], .menu-item[data-view="avaliacao-lideranca"]').forEach(function(item){
     item.classList.toggle('hidden', !window._recrutamentoLiberado);
     const grupo = item.closest('.menu-group');
     if(grupo && window._recrutamentoLiberado) grupo.classList.remove('hidden');
@@ -7180,26 +7182,241 @@ async function renderMinhaAvaliacao(){
     + '<div class="card" id="minhaAvaliacaoBox"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>';
   lucide.createIcons();
   var r = await apiGET('/api/avaliacao-pessoas/minhas');
+  var rl = await apiGET('/api/avaliacao-lideranca/minha');
   var box = document.getElementById('minhaAvaliacaoBox');
   if(!box) return;
-  if(r.erro || !r.sucesso){
+  if((r.erro || !r.sucesso) && !(rl && rl.sucesso)){
     box.innerHTML = '<p style="color:var(--danger)">' + escA(r.erro || 'Não foi possível carregar suas avaliações.') + '</p>';
     return;
   }
-  box.innerHTML = r.avaliacoes.length ? r.avaliacoes.map(function(a){
+  if(!r.avaliacoes) r.avaliacoes = [];
+  var consolidadosLideranca = (rl && rl.sucesso && rl.consolidados) ? rl.consolidados : [];
+  var htmlLideranca = consolidadosLideranca.length
+    ? '<h3 style="margin-top:18px">Avaliação da equipe sobre sua liderança (sigilosa)</h3>'
+      + '<p class="card-sub">Consolidado enviado pelo RH, sem autores: você não sabe quem avaliou.</p>'
+      + consolidadosLideranca.map(function(cl){
+          return '<div class="card" style="margin:8px 0"><strong>' + escA(cl.titulo) + '</strong> · período ' + dataBrA(cl.periodo_inicio) + ' a ' + dataBrA(cl.periodo_fim)
+            + (!cl.visto_em ? ' · <strong>novo</strong>' : '')
+            + consolidadoLiderancaHtmlL(cl)
+            + (!cl.visto_em ? '<div class="form-actions"><button class="btn btn-secondary" onclick="marcarVistoConsolidadoLideranca(\'' + escA(cl.solicitacao_id) + '\')">Marcar como visto</button></div>' : '')
+            + '</div>';
+        }).join('')
+    : '';
+  box.innerHTML = (r.avaliacoes.length ? r.avaliacoes.map(function(a){
     return '<div class="card" style="margin:8px 0"><strong>Nota geral ' + escA(a.nota_geral) + '</strong> · período ' + dataBrA(a.periodo_inicio) + ' a ' + dataBrA(a.periodo_fim)
       + (a.envio && !a.envio.visto_em ? ' · <strong>nova</strong>' : '')
       + '<br><span class="card-sub">Gerada em ' + escA(String(a.gerado_em || '').replace('T', ' ').slice(0, 16)) + (a.gerado_por && a.gerado_por.nome ? ' por ' + escA(a.gerado_por.nome) : '') + '</span>'
       + detalheAvaliacaoHtmlA(a)
       + (a.envio && !a.envio.visto_em ? '<div class="form-actions"><button class="btn btn-secondary" onclick="marcarVistaMinhaAvaliacao(\'' + escA(a.id) + '\')">Marcar como vista</button></div>' : '')
       + '</div>';
-  }).join('') : '<p class="card-sub">Nenhuma avaliação para você ainda. Quando o RH gerar, ela aparece aqui.</p>';
+  }).join('') : '<p class="card-sub">Nenhuma avaliação de desempenho (AGP) para você ainda. Quando o RH gerar, ela aparece aqui.</p>') + htmlLideranca;
   lucide.createIcons();
+}
+async function marcarVistoConsolidadoLideranca(id){
+  var r = await apiPOST('/api/avaliacao-lideranca/minha/' + encodeURIComponent(id) + '/visto', {});
+  toast(r.sucesso ? 'Consolidado marcado como visto.' : (r.erro || 'Não foi possível marcar.'), r.sucesso ? 'success' : 'error');
+  if(r.sucesso) renderMinhaAvaliacao();
 }
 async function marcarVistaMinhaAvaliacao(id){
   var r = await apiPOST('/api/avaliacao-pessoas/minhas/' + encodeURIComponent(id) + '/visto', {});
   toast(r.sucesso ? 'Avaliação marcada como vista.' : (r.erro || 'Não foi possível marcar.'), r.sucesso ? 'success' : 'error');
   if(r.sucesso) renderMinhaAvaliacao();
+}
+
+/* ===== AVALIAÇÃO SIGILOSA DE SUPERVISORES/LÍDERES =====
+   ADM/RH liberado solicita (supervisores indicados, período,
+   questionário padrão configurável); a equipe responde no
+   Termômetro de Liderança em sigilo — o avaliado não sabe quem
+   avaliou nem quem mais foi indicado, respostas individuais com
+   autor só o ADM vê, e o consolidado só chega ao avaliado (Minha
+   Avaliação, sem autores) após confirmação explícita do ADM/RH. */
+var _lideranca = null;
+var _termometro = null;
+function consolidadoLiderancaHtmlL(c){
+  if(!c) return '';
+  var h = '<p class="card-sub"><strong>Nota final: ' + (c.nota_final == null ? 'sem respostas ainda' : escA(c.nota_final)) + '</strong>'
+    + ' · ' + escA(c.respostas_qtd) + ' resposta(s) da equipe</p>';
+  h += (c.por_pergunta || []).map(function(p){
+    return '<p class="card-sub">' + escA(p.texto) + ' — média ' + (p.media == null ? '—' : escA(p.media)) + '</p>';
+  }).join('');
+  if(c.ressalvas && c.ressalvas.length){
+    h += '<p class="card-sub"><strong>Ressalvas da equipe (sem autor):</strong></p>'
+      + c.ressalvas.map(function(r){ return '<p class="card-sub">“' + escA(r) + '”</p>'; }).join('');
+  }
+  return h;
+}
+async function renderAvaliacaoLideranca(){
+  var c = document.getElementById('content');
+  c.innerHTML = '<h1 class="page-title">Avaliação de Supervisores (sigilosa)</h1><p class="page-sub">Solicite a avaliação dos supervisores/líderes pela equipe: a equipe responde no Termômetro de Liderança em sigilo, uma resposta por funcionário, supervisor e período. O avaliado não sabe quem avaliou nem quem mais foi indicado; respostas individuais com autor só o administrador vê.</p>'
+    + '<div class="card" id="liderancaBox"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>';
+  lucide.createIcons();
+  var r = await apiGET('/api/avaliacao-lideranca');
+  var box = document.getElementById('liderancaBox');
+  if(!box) return;
+  if(r.erro || !r.sucesso || !r.avaliacao_lideranca){
+    box.innerHTML = '<p style="color:var(--danger)">' + escA(r.erro || 'Não foi possível carregar a Avaliação de Supervisores.') + '</p>';
+    return;
+  }
+  _lideranca = r.avaliacao_lideranca;
+  desenharAvaliacaoLideranca();
+}
+function desenharAvaliacaoLideranca(){
+  var box = document.getElementById('liderancaBox');
+  if(!box || !_lideranca) return;
+  var L = _lideranca;
+  var hoje = new Date();
+  var inicioMes = hoje.getFullYear() + '-' + String(hoje.getMonth() + 1).padStart(2, '0') + '-01';
+  var hojeIso = hoje.getFullYear() + '-' + String(hoje.getMonth() + 1).padStart(2, '0') + '-' + String(hoje.getDate()).padStart(2, '0');
+  var h = '<div class="card-title">Questionário padrão (nota de 1 a 5 + ressalva livre)</div>'
+    + '<p class="card-sub">Uma pergunta por linha. A equipe dá nota de 1 a 5 em cada pergunta e pode deixar uma ressalva/comentário livre, que chega ao avaliado sem autor.</p>'
+    + '<div class="form-group"><label>Perguntas</label><textarea id="lidPerguntas" rows="6">'
+    + escA(L.perguntas.map(function(p){ return p.texto; }).join('\n')) + '</textarea></div>'
+    + '<div class="form-actions"><button class="btn btn-secondary" onclick="salvarPerguntasLideranca()">Salvar questionário padrão</button></div>'
+    + '<h3 style="margin-top:22px">Solicitar avaliação</h3>'
+    + '<div class="form-grid"><div class="form-group"><label>Título</label><input id="lidTitulo" maxlength="160" placeholder="Avaliação de supervisores/líderes"></div>'
+    + '<div class="form-group"><label>Início do período</label><input id="lidInicio" type="date" value="' + inicioMes + '"></div>'
+    + '<div class="form-group"><label>Fim do período</label><input id="lidFim" type="date" value="' + hojeIso + '"></div>'
+    + '<div class="form-group"><label><input type="checkbox" id="lidTodosSupervisores" style="width:auto"> Todos os supervisores/líderes (cargo de liderança)</label></div></div>'
+    + '<p class="card-sub">Ou marque um ou vários supervisores/líderes indicados:</p><div class="form-grid">'
+    + (L.funcionarios.length ? L.funcionarios.map(function(f){
+        return '<div class="form-group"><label><input type="checkbox" class="lidFuncionario" value="' + escA(f.id) + '" style="width:auto"> ' + escA(f.nome || f.matricula || f.id) + (f.cargo ? ' — ' + escA(f.cargo) : '') + (f.unidade_nome ? ' (' + escA(f.unidade_nome) + ')' : '') + '</label></div>';
+      }).join('') : '<p class="card-sub">Nenhum funcionário ativo nesta empresa.</p>')
+    + '</div><div class="form-actions"><button class="btn btn-primary" onclick="solicitarLideranca()">Solicitar avaliação (abrir termômetro)</button></div>'
+    + '<h3 style="margin-top:22px">Solicitações e consolidados (histórico por período)</h3>'
+    + (L.solicitacoes.length ? L.solicitacoes.map(function(s){
+        var bloco = '<div class="card" style="margin:8px 0"><strong>' + escA(s.titulo) + '</strong> · ' + dataBrA(s.periodo_inicio) + ' a ' + dataBrA(s.periodo_fim)
+          + ' · ' + (s.status === 'aberta' ? 'termômetro aberto' : 'encerrada') + ' · ' + escA(s.respostas_qtd) + ' resposta(s)'
+          + '<br><span class="card-sub">Solicitada em ' + escA(String(s.criada_em || '').replace('T', ' ').slice(0, 16))
+          + (s.criada_por && s.criada_por.nome ? ' por ' + escA(s.criada_por.nome) : '') + '</span>';
+        bloco += s.avaliados.map(function(a){
+          var envioTxt = a.envio
+            ? 'consolidado enviado em ' + escA(String(a.envio.enviado_em || '').replace('T', ' ').slice(0, 16))
+              + (a.envio.visto_em ? ', visto em ' + escA(String(a.envio.visto_em).replace('T', ' ').slice(0, 16)) : ', ainda não visto')
+            : 'consolidado ainda não enviado ao avaliado';
+          return '<div class="card" style="margin:8px 0"><strong>' + escA(a.nome || a.matricula || a.id) + '</strong>'
+            + (a.cargo ? ' — ' + escA(a.cargo) : '') + '<br><span class="card-sub">' + envioTxt + '</span>'
+            + consolidadoLiderancaHtmlL(a.consolidado)
+            + '<div class="form-actions"><button class="btn btn-primary" onclick="enviarConsolidadoLideranca(\'' + escA(s.id) + '\',\'' + escA(a.id) + '\')">'
+            + (a.envio ? 'Reenviar consolidado atualizado' : 'Enviar consolidado ao avaliado') + '</button></div></div>';
+        }).join('');
+        if(L.acesso.eh_adm && s.respostas_individuais && s.respostas_individuais.length){
+          bloco += '<details><summary>Respostas individuais com autor (só o administrador vê)</summary>'
+            + s.respostas_individuais.map(function(r){
+                return '<p class="card-sub"><strong>' + escA(r.autor && r.autor.nome || '') + '</strong>'
+                  + (r.autor && r.autor.matricula ? ' (' + escA(r.autor.matricula) + ')' : '')
+                  + ' sobre ' + escA(r.avaliado_nome || '') + ' — média ' + escA(r.media)
+                  + ' · ' + escA(String(r.respondido_em || '').replace('T', ' ').slice(0, 16))
+                  + (r.ressalva ? '<br>Ressalva: “' + escA(r.ressalva) + '”' : '') + '</p>';
+              }).join('') + '</details>';
+        }
+        bloco += '<div class="form-actions">'
+          + (s.status === 'aberta'
+            ? '<button class="btn btn-secondary" onclick="encerrarLideranca(\'' + escA(s.id) + '\',false)">Encerrar termômetro</button>'
+            : '<button class="btn btn-secondary" onclick="encerrarLideranca(\'' + escA(s.id) + '\',true)">Reabrir termômetro</button>')
+          + (L.acesso.eh_adm ? '<button class="btn btn-secondary" onclick="excluirLideranca(\'' + escA(s.id) + '\')">Excluir solicitação</button>' : '')
+          + '</div></div>';
+        return bloco;
+      }).join('') : '<p class="card-sub">Nenhuma solicitação ainda. Solicite acima para abrir o termômetro para a equipe.</p>')
+    + '<h3 style="margin-top:22px">Auditoria</h3>'
+    + (L.auditoria.length ? L.auditoria.slice(0, 30).map(function(a){ return '<p class="card-sub">' + escA(String(a.em || '').replace('T', ' ').slice(0, 16)) + ' · ' + escA(a.acao) + ' · ' + escA(a.detalhe) + (a.ator && a.ator.nome ? ' · por ' + escA(a.ator.nome) : '') + '</p>'; }).join('') : '<p class="card-sub">Sem registros ainda.</p>');
+  box.innerHTML = h;
+  lucide.createIcons();
+}
+async function salvarPerguntasLideranca(){
+  var perguntas = document.getElementById('lidPerguntas').value.split('\n').map(function(t){ return t.trim(); }).filter(Boolean);
+  var r = await apiPOST('/api/avaliacao-lideranca/perguntas', { perguntas: perguntas });
+  toast(r.mensagem || r.erro || 'Questionário salvo.', r.sucesso ? 'success' : 'error');
+  if(r.sucesso) renderAvaliacaoLideranca();
+}
+async function solicitarLideranca(){
+  var payload = {
+    titulo: document.getElementById('lidTitulo').value,
+    periodo_inicio: document.getElementById('lidInicio').value,
+    periodo_fim: document.getElementById('lidFim').value
+  };
+  if(document.getElementById('lidTodosSupervisores').checked) payload.todos_supervisores = true;
+  else payload.funcionario_ids = Array.prototype.map.call(document.querySelectorAll('.lidFuncionario:checked'), function(el){ return el.value; });
+  var r = await apiPOST('/api/avaliacao-lideranca/solicitacoes', payload);
+  toast(r.mensagem || r.erro || 'Avaliação solicitada.', r.sucesso ? 'success' : 'error');
+  if(r.sucesso) renderAvaliacaoLideranca();
+}
+async function enviarConsolidadoLideranca(solicitacaoId, avaliadoId){
+  if(!confirm('Enviar o consolidado (nota final, médias por pergunta e ressalvas sem autor) para a área deste avaliado (Minha Avaliação)? Antes desta confirmação, nada chega ao avaliado.')) return;
+  var r = await apiPOST('/api/avaliacao-lideranca/solicitacoes/' + encodeURIComponent(solicitacaoId) + '/enviar',
+    { avaliado_id: avaliadoId, confirmado: true });
+  toast(r.mensagem || r.erro || 'Consolidado enviado.', r.sucesso ? 'success' : 'error');
+  if(r.sucesso) renderAvaliacaoLideranca();
+}
+async function encerrarLideranca(id, reabrir){
+  var r = await apiPOST('/api/avaliacao-lideranca/solicitacoes/' + encodeURIComponent(id) + '/encerrar', { reabrir: !!reabrir });
+  toast(r.mensagem || r.erro || 'Pronto.', r.sucesso ? 'success' : 'error');
+  if(r.sucesso) renderAvaliacaoLideranca();
+}
+async function excluirLideranca(id){
+  if(!confirm('Excluir esta solicitação e as respostas dela? O registro da exclusão fica na auditoria.')) return;
+  var senha = prompt('Confirme com a sua senha para excluir:');
+  if(!senha) return;
+  var r = await apiPOST('/api/avaliacao-lideranca/solicitacoes/' + encodeURIComponent(id) + '/excluir', { senha: senha });
+  toast(r.mensagem || r.erro || 'Excluída.', r.sucesso ? 'success' : 'error');
+  if(r.sucesso) renderAvaliacaoLideranca();
+}
+async function renderTermometroLideranca(){
+  var c = document.getElementById('content');
+  c.innerHTML = '<h1 class="page-title">Termômetro de Liderança</h1><p class="page-sub">Avalie os supervisores/líderes indicados pelo RH, em sigilo: o supervisor não sabe quem avaliou. Vale uma resposta por supervisor e período.</p>'
+    + '<div class="card" id="termometroBox"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>';
+  lucide.createIcons();
+  var r = await apiGET('/api/avaliacao-lideranca/termometro');
+  var box = document.getElementById('termometroBox');
+  if(!box) return;
+  if(r.erro || !r.sucesso){
+    box.innerHTML = '<p style="color:var(--danger)">' + escA(r.erro || 'Não foi possível carregar o termômetro.') + '</p>';
+    return;
+  }
+  _termometro = r.termometro || [];
+  if(!_termometro.length){
+    box.innerHTML = '<p class="card-sub">Nenhuma avaliação de supervisores aberta para você responder agora. Quando o RH solicitar, ela aparece aqui.</p>';
+    return;
+  }
+  box.innerHTML = _termometro.map(function(s){
+    return '<div class="card" style="margin:8px 0"><strong>' + escA(s.titulo) + '</strong> · período ' + dataBrA(s.periodo_inicio) + ' a ' + dataBrA(s.periodo_fim)
+      + s.avaliados.map(function(a){
+          if(a.ja_respondi){
+            return '<p class="card-sub"><strong>' + escA(a.nome || a.matricula || a.id) + '</strong>'
+              + (a.cargo ? ' — ' + escA(a.cargo) : '') + ' · você já respondeu neste período. Obrigado!</p>';
+          }
+          var chave = s.id + '_' + a.id;
+          return '<div class="card" style="margin:8px 0"><strong>' + escA(a.nome || a.matricula || a.id) + '</strong>'
+            + (a.cargo ? ' — ' + escA(a.cargo) : '')
+            + s.perguntas.map(function(p){
+                return '<div class="form-group"><label>' + escA(p.texto) + '</label>'
+                  + '<select class="lidNota" data-chave="' + escA(chave) + '" data-pergunta="' + escA(p.id) + '">'
+                  + '<option value="">Nota de 1 a 5</option>'
+                  + [1,2,3,4,5].map(function(n){ return '<option value="' + n + '">' + n + '</option>'; }).join('')
+                  + '</select></div>';
+              }).join('')
+            + '<div class="form-group"><label>Ressalva/comentário livre (opcional, vai sem seu nome)</label>'
+            + '<textarea id="lidRessalva_' + escA(chave) + '" rows="2" maxlength="2000"></textarea></div>'
+            + '<div class="form-actions"><button class="btn btn-primary" onclick="responderTermometroLideranca(\'' + escA(s.id) + '\',\'' + escA(a.id) + '\')">Enviar resposta em sigilo</button></div></div>';
+        }).join('') + '</div>';
+  }).join('');
+  lucide.createIcons();
+}
+async function responderTermometroLideranca(solicitacaoId, avaliadoId){
+  var chave = solicitacaoId + '_' + avaliadoId;
+  var notas = {};
+  var faltando = false;
+  document.querySelectorAll('.lidNota[data-chave="' + chave + '"]').forEach(function(sel){
+    if(!sel.value) faltando = true;
+    else notas[sel.dataset.pergunta] = Number(sel.value);
+  });
+  if(faltando){ toast('Dê nota de 1 a 5 em todas as perguntas.', 'error'); return; }
+  var ressalvaEl = document.getElementById('lidRessalva_' + chave);
+  var r = await apiPOST('/api/avaliacao-lideranca/responder', {
+    solicitacao_id: solicitacaoId, avaliado_id: avaliadoId,
+    notas: notas, ressalva: ressalvaEl ? ressalvaEl.value : ''
+  });
+  toast(r.mensagem || r.erro || 'Resposta registrada.', r.sucesso ? 'success' : 'error');
+  if(r.sucesso) renderTermometroLideranca();
 }
 
 async function renderNotificacoes(){

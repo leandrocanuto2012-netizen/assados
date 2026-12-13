@@ -276,6 +276,10 @@ const POLITICA = {
   // Avaliação de Pessoas (AGP): handler exige ADM ou RH liberado;
   // /minhas é só a própria avaliação do funcionário logado.
   'avaliacao-pessoas': { ler: null, escrever: null },
+  // Avaliação sigilosa de supervisores: handler exige ADM/RH liberado
+  // na gestão (autores só ADM); termômetro/minha são do próprio
+  // funcionário logado, conferidos no handler.
+  'avaliacao-lideranca': { ler: null, escrever: null },
   'agenda': { ler: 'agenda', escrever: 'agenda' },
   'post-its': { ler: 'post-its', escrever: 'post-its' },
   'dashboard': { ler: 'admin' },

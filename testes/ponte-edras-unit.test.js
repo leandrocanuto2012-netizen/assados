@@ -220,7 +220,8 @@ test('pessoas: vagas abertas/não preenchidas, por etapa, banco e contratações
     banco_talentos_qtd: 1,
     contratacoes_qtd: 1,
     melhor_empresa_para_trabalhar: { enps: null, respostas_qtd: 0, fonte: null, sem_dados: true },
-    agp: { sem_dados: true, media_geral: null, distribuicao: { '1': 0, '2': 0, '3': 0, '4': 0, '5': 0 }, avaliados: 0, periodo_inicio: null, periodo_fim: null }
+    agp: { sem_dados: true, media_geral: null, distribuicao: { '1': 0, '2': 0, '3': 0, '4': 0, '5': 0 }, avaliados: 0, periodo_inicio: null, periodo_fim: null },
+    lideranca: { media: null, avaliados: 0, respostas: 0, periodo: null }
   });
   // Nenhum dado pessoal de candidato vaza no resumo inteiro.
   const texto = JSON.stringify(d);
@@ -246,7 +247,8 @@ test('pessoas: estado vazio real = zeros reais e eNPS sem dados; sem recrutament
     banco_talentos_qtd: 0,
     contratacoes_qtd: 0,
     melhor_empresa_para_trabalhar: { enps: null, respostas_qtd: 0, fonte: null, sem_dados: true },
-    agp: { sem_dados: true, media_geral: null, distribuicao: { '1': 0, '2': 0, '3': 0, '4': 0, '5': 0 }, avaliados: 0, periodo_inicio: null, periodo_fim: null }
+    agp: { sem_dados: true, media_geral: null, distribuicao: { '1': 0, '2': 0, '3': 0, '4': 0, '5': 0 }, avaliados: 0, periodo_inicio: null, periodo_fim: null },
+    lideranca: { media: null, avaliados: 0, respostas: 0, periodo: null }
   });
   // Sem fonte: null (não inventa zero) — ausente, null ou lixo.
   assert.equal(ponte.montarDiagnostico({ ...base, dados: {} }).pessoas, null);

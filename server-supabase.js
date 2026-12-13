@@ -32,6 +32,7 @@ const ponteEdras = require('./ponte-edras');
 const notificacoes = require('./notificacoes');
 const recrutamento = require('./recrutamento');
 const avaliacaoPessoas = require('./avaliacao-pessoas');
+const avaliacaoLideranca = require('./avaliacao-lideranca');
 const conectorIa = require('./conector-ia');
 const doisFatores = require('./dois-fatores');
 const pwaIcones = require('./pwa-icons');
@@ -276,7 +277,7 @@ app.use((req, res, next) => {
 // ===== ARQUIVOS PÚBLICOS (lista fechada) =====
 // Nada da raiz do projeto é servido como estático: data.json, server-supabase.js,
 // package.json, .git, *.sql e afins ficam inacessíveis por HTTP.
-const ARQUIVO_SENSIVEL = /^\/(?:data\.json|server-supabase\.js|server_antes_seguranca\.js|gestao-router(?:\.original)?\.js|atendimento\.js|permissoes\.js|assinatura\.js|persistencia\.js|dois-fatores\.js|conector-ia\.js|notificacoes\.js|recrutamento\.js|avaliacao-pessoas\.js|ponte-edras\.js|package(?:-lock)?\.json|node_modules(?:\/|$)|backups?(?:\/|$)|\.git(?:\/|$)|\.env[^/]*|\.gitignore|[^/]*\.sql|[^/]*\.log|[^/]*\.md|testes?(?:\/|$)|[^/]*\.test\.js)$/i;
+const ARQUIVO_SENSIVEL = /^\/(?:data\.json|server-supabase\.js|server_antes_seguranca\.js|gestao-router(?:\.original)?\.js|atendimento\.js|permissoes\.js|assinatura\.js|persistencia\.js|dois-fatores\.js|conector-ia\.js|notificacoes\.js|recrutamento\.js|avaliacao-pessoas\.js|avaliacao-lideranca\.js|ponte-edras\.js|package(?:-lock)?\.json|node_modules(?:\/|$)|backups?(?:\/|$)|\.git(?:\/|$)|\.env[^/]*|\.gitignore|[^/]*\.sql|[^/]*\.log|[^/]*\.md|testes?(?:\/|$)|[^/]*\.test\.js)$/i;
 app.use((req, res, next) => {
   if (ARQUIVO_SENSIVEL.test(req.path)) return res.status(404).type('text/plain').send('Não encontrado.');
   return next();
@@ -2630,7 +2631,10 @@ app.get('/api/ponte-edras/diagnostico', async (req, res) => {
       recrutamento: lerEstadoRecrutamento(empresa.id),
       // Agregados AGP (pessoas.agp): estado da avaliação da própria
       // empresa; ponte-edras.js só devolve média/distribuição.
-      agp: lerEstadoAvaliacaoPessoas(empresa.id)
+      agp: lerEstadoAvaliacaoPessoas(empresa.id),
+      // Agregados da avaliação sigilosa de supervisores
+      // (pessoas.lideranca): só média/contagens/período, sem autor.
+      lideranca: lerEstadoAvaliacaoLideranca(empresa.id)
     },
     hojeISO: hoje(),
     agoraISO: agora(),
@@ -3161,7 +3165,10 @@ function diagnosticoConectorIa(empresa) {
       recrutamento: lerEstadoRecrutamento(empresa.id),
       // Agregados AGP (pessoas.agp): estado da avaliação da própria
       // empresa; ponte-edras.js só devolve média/distribuição.
-      agp: lerEstadoAvaliacaoPessoas(empresa.id)
+      agp: lerEstadoAvaliacaoPessoas(empresa.id),
+      // Agregados da avaliação sigilosa de supervisores
+      // (pessoas.lideranca): só média/contagens/período, sem autor.
+      lideranca: lerEstadoAvaliacaoLideranca(empresa.id)
     },
     hojeISO: hoje(),
     agoraISO: agora(),
@@ -13091,6 +13098,487 @@ app.post('/api/avaliacao-pessoas/:id/excluir', async (req, res) => {
     console.error('[avaliacao-pessoas] falha ao excluir empresa ' + acesso.empresa.id + ':', e && e.message);
     return res.status(503).json({ sucesso: false, erro: 'Não foi possível confirmar a gravação agora. Tente de novo em alguns segundos.' });
   }
+});
+// ===== AVALIAÇÃO SIGILOSA DE SUPERVISORES/LÍDERES =====
+// ADM e funcionário liberado como RH (mesma liberação do
+// recrutamento; revogar lá corta aqui na hora) solicitam a avaliação:
+// escolhem os supervisores/líderes indicados (um, vários ou todos com
+// cargo de liderança), o período e o questionário padrão configurável
+// (perguntas nota 1–5 + ressalva/comentário livre). Todos os
+// funcionários respondem no Termômetro de Liderança, uma resposta por
+// funcionário/supervisor/período — duplicidade recusada com 409,
+// inclusive em outra solicitação do mesmo período. SIGILO: o avaliado
+// não sabe quem avaliou nem quem mais foi indicado (a solicitação em
+// que ele é avaliado nem aparece no termômetro dele); respostas
+// individuais com autor só o ADM vê — RH liberado vê só o consolidado
+// e nem isso das solicitações em que ele próprio é avaliado.
+// Ressalvas chegam ao avaliado sem autor. O consolidado próprio
+// (nota final + resumo sem autores) só vai para a área do avaliado
+// (Minha Avaliação) após confirmação explícita do ADM/RH, conferida
+// no servidor (confirmado: true); antes disso nada é enviado e o
+// envio fica registrado, sem fingir e-mail/WhatsApp externo.
+// Estado em configuracoes_sistema chave 'avaliacao_lideranca' (JSON
+// por empresa, sem migração). Sem solicitar, empresa idêntica.
+// Isolamento por empresa; diretoria do grupo não gerencia nem responde.
+function lerEstadoAvaliacaoLideranca(empresaId) {
+  try { return avaliacaoLideranca.normalizarEstado(JSON.parse(configSistema('avaliacao_lideranca', empresaId) || 'null')); }
+  catch (e) { return avaliacaoLideranca.estadoPadrao(); }
+}
+async function gravarEstadoAvaliacaoLideranca(empresaId, estado) {
+  const anterior = configSistema('avaliacao_lideranca', empresaId);
+  const valor = JSON.stringify(estado);
+  try {
+    if (USAR_SUPABASE) {
+      const { error } = await upsertConfigSistema('avaliacao_lideranca', valor, empresaId);
+      if (error) throw error;
+    }
+  } catch (e) {
+    if (anterior === null || anterior === undefined) {
+      DB.configuracoes_sistema = (DB.configuracoes_sistema || [])
+        .filter(r => !(String(r.chave || '') === 'avaliacao_lideranca' && Number(r.empresa_id || EMPRESA_PADRAO) === Number(empresaId)));
+    } else salvarConfigSistema('avaliacao_lideranca', anterior, empresaId);
+    throw e;
+  }
+  salvarConfigSistema('avaliacao_lideranca', valor, empresaId);
+  if (!USAR_SUPABASE) saveDB(['configuracoes_sistema']);
+}
+const filasAvaliacaoLideranca = new Map();
+function mutarEstadoAvaliacaoLideranca(empresaId, fn) {
+  const id = Number(empresaId);
+  const anterior = filasAvaliacaoLideranca.get(id) || Promise.resolve();
+  const execucao = anterior.then(async () => {
+    const resultado = fn(lerEstadoAvaliacaoLideranca(id));
+    if (resultado && resultado.estado) await gravarEstadoAvaliacaoLideranca(id, resultado.estado);
+    return resultado;
+  });
+  filasAvaliacaoLideranca.set(id, execucao.catch(() => {}));
+  return execucao;
+}
+function acessoAvaliacaoLideranca(req, res) {
+  if (req.usuario && (req.usuario.tipo_usuario === 'diretoria' || req.usuario.tipo_sessao === 'diretoria')) {
+    res.status(403).json({ sucesso: false, erro: 'A diretoria do grupo não gerencia a avaliação de supervisores; quem gerencia é o ADM/RH de cada empresa.' });
+    return null;
+  }
+  const empresa = empresaAssinaturaDe(empresaIdDe(req));
+  if (!empresa) { res.status(404).json({ sucesso: false, erro: 'Empresa da sessão não encontrada.' }); return null; }
+  const ehAdm = ehAdminTotal(req.usuario);
+  const liberacao = ehAdm ? null : recrutamento.liberacaoRhDe(lerEstadoRecrutamento(empresa.id), req.usuario && req.usuario.id);
+  if (!ehAdm && !liberacao) {
+    res.status(403).json({ sucesso: false, sem_liberacao_rh: true, erro: 'Você não tem liberação de RH para a Avaliação de Supervisores. Peça ao administrador da empresa para liberar seu acesso em Recrutamento e Seleção.' });
+    return null;
+  }
+  return { empresa, ehAdm, liberacao, ator: atorRecrutamento(req) };
+}
+function selecionarSupervisores(empresaId, corpo) {
+  const todos = funcionariosAvaliacaoPessoas(empresaId);
+  const c = (corpo && typeof corpo === 'object' && !Array.isArray(corpo)) ? corpo : {};
+  if (c.todos_supervisores === true) {
+    const selecionados = todos.filter(f => avaliacaoLideranca.ehCargoLideranca(f.cargo));
+    if (!selecionados.length) {
+      return { erro: 'Nenhum funcionário com cargo de supervisor/líder/gerente/coordenador nesta empresa. Selecione os supervisores indicados manualmente na lista.' };
+    }
+    return { selecionados, selecao: 'todos_supervisores' };
+  }
+  if (!Array.isArray(c.funcionario_ids) || !c.funcionario_ids.length) {
+    return { erro: 'Selecione pelo menos um supervisor/líder indicado (ou todos os supervisores) para avaliar.' };
+  }
+  const ids = [...new Set(c.funcionario_ids.map(v => String(v ?? '').trim()).filter(Boolean))];
+  if (!ids.length) return { erro: 'Selecione pelo menos um supervisor/líder indicado para avaliar.' };
+  const selecionados = [];
+  for (const id of ids) {
+    const f = todos.find(x => x.id === id);
+    if (!f) return { erro: 'Funcionário não encontrado nesta empresa (id ' + id + ') — recarregue a lista e selecione de novo.' };
+    selecionados.push(f);
+  }
+  return { selecionados, selecao: selecionados.length === 1 ? 'individual' : 'varios' };
+}
+// Resumo de uma solicitação para a gestão: consolidado por avaliado
+// (ressalvas sem autor) e, SOMENTE para o ADM, as respostas
+// individuais com autor. RH liberado nunca recebe autor.
+function resumoSolicitacaoLideranca(estado, solicitacao, ehAdm) {
+  const respostas = estado.respostas.filter(r => String(r.solicitacao_id) === String(solicitacao.id));
+  const avaliados = (solicitacao.avaliados || []).map(a => {
+    const envio = solicitacao.envios && solicitacao.envios[String(a.id)];
+    return {
+      ...a,
+      consolidado: avaliacaoLideranca.consolidar(solicitacao, respostas.filter(r => String(r.avaliado_id) === String(a.id))),
+      envio: envio ? {
+        enviado_em: envio.enviado_em, visto_em: envio.visto_em || null,
+        notificacao_interna: envio.notificacao_interna,
+        notificacao_externa: envio.notificacao_externa
+      } : null
+    };
+  });
+  const resumo = {
+    id: solicitacao.id,
+    titulo: solicitacao.titulo,
+    periodo_inicio: solicitacao.periodo_inicio,
+    periodo_fim: solicitacao.periodo_fim,
+    perguntas: solicitacao.perguntas,
+    status: solicitacao.status,
+    selecao: solicitacao.selecao,
+    criada_em: solicitacao.criada_em,
+    criada_por: solicitacao.criada_por,
+    encerrada_em: solicitacao.encerrada_em || null,
+    avaliados,
+    respostas_qtd: respostas.length
+  };
+  if (ehAdm) {
+    resumo.respostas_individuais = respostas.map(r => {
+      const avaliado = (solicitacao.avaliados || []).find(a => String(a.id) === String(r.avaliado_id));
+      return {
+        id: r.id,
+        avaliado_id: r.avaliado_id,
+        avaliado_nome: avaliado ? avaliado.nome : null,
+        autor: r.autor,
+        notas: r.notas,
+        media: avaliacaoLideranca.mediaNotas(r.notas),
+        ressalva: r.ressalva || '',
+        respondido_em: r.respondido_em
+      };
+    });
+  }
+  return resumo;
+}
+async function responderMutacaoLideranca(res, empresaId, fn, rotulo) {
+  try {
+    const r = await mutarEstadoAvaliacaoLideranca(empresaId, fn);
+    if (r && r.erro) return res.status(r.status || 400).json({ sucesso: false, erro: r.erro, ...(r.extra || {}) });
+    return res.json({ sucesso: true, mensagem: (r && r.mensagem) || rotulo, ...(r && r.extra ? r.extra : {}) });
+  } catch (e) {
+    console.error('[avaliacao-lideranca] falha ao gravar empresa ' + empresaId + ':', e && e.message);
+    return res.status(503).json({ sucesso: false, erro: 'Não foi possível confirmar a gravação agora. Tente de novo em alguns segundos.' });
+  }
+}
+app.get('/api/avaliacao-lideranca/acesso', (req, res) => {
+  if (req.usuario && (req.usuario.tipo_usuario === 'diretoria' || req.usuario.tipo_sessao === 'diretoria')) return res.json({ sucesso: true, acesso: false, eh_adm: false });
+  const empresa = empresaAssinaturaDe(empresaIdDe(req));
+  if (!empresa) return res.json({ sucesso: true, acesso: false, eh_adm: false });
+  const ehAdm = ehAdminTotal(req.usuario);
+  const liberacao = ehAdm ? null : recrutamento.liberacaoRhDe(lerEstadoRecrutamento(empresa.id), req.usuario && req.usuario.id);
+  res.json({ sucesso: true, acesso: ehAdm || !!liberacao, eh_adm: ehAdm, liberacao: liberacao || null });
+});
+app.get('/api/avaliacao-lideranca', (req, res) => {
+  const acesso = acessoAvaliacaoLideranca(req, res);
+  if (!acesso) return;
+  const estado = lerEstadoAvaliacaoLideranca(acesso.empresa.id);
+  let solicitacoes = [...estado.solicitacoes].reverse();
+  // Sigilo: RH liberado que é avaliado numa solicitação não a vê na
+  // gestão (não sabe quem mais foi indicado nem o consolidado dos
+  // outros); ele recebe só o próprio consolidado após o envio.
+  if (!acesso.ehAdm) {
+    solicitacoes = solicitacoes.filter(s => !(s.avaliados || []).some(a => String(a.id) === String(req.usuario.id)));
+  }
+  if (req.query.periodo_inicio) solicitacoes = solicitacoes.filter(s => String(s.periodo_inicio) >= String(req.query.periodo_inicio));
+  if (req.query.periodo_fim) solicitacoes = solicitacoes.filter(s => String(s.periodo_fim) <= String(req.query.periodo_fim));
+  res.json({
+    sucesso: true,
+    avaliacao_lideranca: {
+      empresa_id: Number(acesso.empresa.id),
+      acesso: { eh_adm: acesso.ehAdm, liberacao: acesso.liberacao || null },
+      perguntas: estado.perguntas,
+      funcionarios: funcionariosAvaliacaoPessoas(acesso.empresa.id),
+      solicitacoes: solicitacoes.slice(0, 100).map(s => resumoSolicitacaoLideranca(estado, s, acesso.ehAdm)),
+      auditoria: [...estado.auditoria].reverse().slice(0, 100)
+    }
+  });
+});
+app.post('/api/avaliacao-lideranca/perguntas', async (req, res) => {
+  const acesso = acessoAvaliacaoLideranca(req, res);
+  if (!acesso) return;
+  const validacao = avaliacaoLideranca.validarPerguntas(req.body && req.body.perguntas);
+  if (validacao.erro) return res.status(400).json({ sucesso: false, erro: validacao.erro });
+  await responderMutacaoLideranca(res, acesso.empresa.id, (estado) => {
+    estado.perguntas = validacao.perguntas;
+    avaliacaoLideranca.auditar(estado, acesso.ator, 'questionario_configurado',
+      validacao.perguntas.length + ' pergunta(s) no questionário padrão', agora());
+    return { estado, mensagem: 'Questionário padrão salvo. Vale para as próximas solicitações.', extra: { perguntas: validacao.perguntas } };
+  });
+});
+app.post('/api/avaliacao-lideranca/solicitacoes', async (req, res) => {
+  const acesso = acessoAvaliacaoLideranca(req, res);
+  if (!acesso) return;
+  const corpo = (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) ? req.body : {};
+  const periodo = avaliacaoLideranca.validarPeriodo(corpo.periodo_inicio, corpo.periodo_fim);
+  if (periodo.erro) return res.status(400).json({ sucesso: false, erro: periodo.erro });
+  const selecao = selecionarSupervisores(acesso.empresa.id, corpo);
+  if (selecao.erro) return res.status(400).json({ sucesso: false, erro: selecao.erro });
+  let perguntas = null;
+  if (corpo.perguntas !== undefined) {
+    const validacao = avaliacaoLideranca.validarPerguntas(corpo.perguntas);
+    if (validacao.erro) return res.status(400).json({ sucesso: false, erro: validacao.erro });
+    perguntas = validacao.perguntas;
+  }
+  const titulo = typeof corpo.titulo === 'string' && corpo.titulo.trim()
+    ? corpo.titulo.trim().slice(0, 160) : 'Avaliação de supervisores/líderes';
+  await responderMutacaoLideranca(res, acesso.empresa.id, (estado) => {
+    if (estado.solicitacoes.length >= avaliacaoLideranca.LIMITES.solicitacoes) {
+      return { erro: 'Limite de solicitações atingido nesta empresa.', status: 429 };
+    }
+    const idsNovos = selecao.selecionados.map(f => f.id).sort().join(',');
+    const duplicada = estado.solicitacoes.find(s => s.status === 'aberta'
+      && s.periodo_inicio === periodo.periodo_inicio && s.periodo_fim === periodo.periodo_fim
+      && (s.avaliados || []).map(a => String(a.id)).sort().join(',') === idsNovos);
+    if (duplicada) {
+      return { erro: 'Já existe uma solicitação aberta idêntica neste período para os mesmos supervisores. Use a solicitação existente em vez de criar outra igual.', status: 409 };
+    }
+    const solicitacao = {
+      id: avaliacaoLideranca.novoId('lid'),
+      titulo,
+      periodo_inicio: periodo.periodo_inicio,
+      periodo_fim: periodo.periodo_fim,
+      perguntas: perguntas || estado.perguntas,
+      avaliados: selecao.selecionados.map(f => ({
+        id: f.id, nome: f.nome, matricula: f.matricula, cargo: f.cargo, unidade_id: f.unidade_id
+      })),
+      selecao: selecao.selecao,
+      status: 'aberta',
+      criada_em: agora(),
+      criada_por: acesso.ator,
+      encerrada_em: null,
+      envios: {}
+    };
+    estado.solicitacoes.push(solicitacao);
+    // Auditoria sem nomes de avaliados: quem lê a auditoria (RH) não
+    // descobre por ela quem foi indicado.
+    avaliacaoLideranca.auditar(estado, acesso.ator, 'solicitacao_criada',
+      solicitacao.avaliados.length + ' supervisor(es) indicado(s), período '
+      + periodo.periodo_inicio + ' a ' + periodo.periodo_fim, agora());
+    return {
+      estado,
+      mensagem: 'Avaliação solicitada: o termômetro está aberto para a equipe responder sobre '
+        + solicitacao.avaliados.length + ' supervisor(es)/líder(es), em sigilo.',
+      extra: { solicitacao: resumoSolicitacaoLideranca(estado, solicitacao, acesso.ehAdm) }
+    };
+  });
+});
+app.post('/api/avaliacao-lideranca/solicitacoes/:id/encerrar', async (req, res) => {
+  const acesso = acessoAvaliacaoLideranca(req, res);
+  if (!acesso) return;
+  const reabrir = !!(req.body && req.body.reabrir === true);
+  await responderMutacaoLideranca(res, acesso.empresa.id, (estado) => {
+    const solicitacao = estado.solicitacoes.find(s => s.id === req.params.id);
+    if (!solicitacao) return { erro: 'Solicitação não encontrada nesta empresa.', status: 404 };
+    if (!acesso.ehAdm && (solicitacao.avaliados || []).some(a => String(a.id) === String(req.usuario.id))) {
+      return { erro: 'Você é avaliado nesta solicitação e não gerencia o andamento dela (sigilo).', status: 403 };
+    }
+    solicitacao.status = reabrir ? 'aberta' : 'encerrada';
+    solicitacao.encerrada_em = reabrir ? null : agora();
+    avaliacaoLideranca.auditar(estado, acesso.ator, reabrir ? 'solicitacao_reaberta' : 'solicitacao_encerrada',
+      'Período ' + solicitacao.periodo_inicio + ' a ' + solicitacao.periodo_fim, agora());
+    return {
+      estado,
+      mensagem: reabrir ? 'Solicitação reaberta: o termômetro voltou a aceitar respostas.'
+        : 'Solicitação encerrada: o termômetro não aceita mais respostas dela.',
+      extra: { solicitacao: resumoSolicitacaoLideranca(estado, solicitacao, acesso.ehAdm) }
+    };
+  });
+});
+app.post('/api/avaliacao-lideranca/solicitacoes/:id/enviar', async (req, res) => {
+  const acesso = acessoAvaliacaoLideranca(req, res);
+  if (!acesso) return;
+  const avaliadoId = String((req.body && req.body.avaliado_id) ?? '').trim();
+  if (!avaliadoId) return res.status(400).json({ sucesso: false, erro: 'Informe o supervisor avaliado que vai receber o consolidado.' });
+  const estadoAtual = lerEstadoAvaliacaoLideranca(acesso.empresa.id);
+  const solicitacaoAtual = estadoAtual.solicitacoes.find(s => s.id === req.params.id);
+  if (!solicitacaoAtual) return res.status(404).json({ sucesso: false, erro: 'Solicitação não encontrada nesta empresa.' });
+  const avaliadoAtual = (solicitacaoAtual.avaliados || []).find(a => String(a.id) === avaliadoId);
+  if (!avaliadoAtual) return res.status(404).json({ sucesso: false, erro: 'Supervisor não indicado nesta solicitação.' });
+  if (!acesso.ehAdm && String(req.usuario.id) === avaliadoId) {
+    return res.status(403).json({ sucesso: false, erro: 'Você não confirma o envio do seu próprio consolidado (sigilo). Peça ao ADM ou a outro RH liberado.' });
+  }
+  if (!req.body || req.body.confirmado !== true) {
+    return res.status(400).json({
+      sucesso: false, requer_confirmacao: true,
+      erro: 'Consolidado não enviado: confira o destinatário (' + (avaliadoAtual.nome || avaliadoAtual.matricula || avaliadoId)
+        + ') e confirme explicitamente o envio. Antes da confirmação, nada chega ao avaliado.',
+      destinatario: { id: avaliadoAtual.id, nome: avaliadoAtual.nome, matricula: avaliadoAtual.matricula }
+    });
+  }
+  await responderMutacaoLideranca(res, acesso.empresa.id, (estado) => {
+    const solicitacao = estado.solicitacoes.find(s => s.id === req.params.id);
+    if (!solicitacao) return { erro: 'Solicitação não encontrada nesta empresa.', status: 404 };
+    const avaliado = (solicitacao.avaliados || []).find(a => String(a.id) === avaliadoId);
+    if (!avaliado) return { erro: 'Supervisor não indicado nesta solicitação.', status: 404 };
+    const respostas = estado.respostas.filter(r => String(r.solicitacao_id) === String(solicitacao.id)
+      && String(r.avaliado_id) === avaliadoId);
+    const consolidado = avaliacaoLideranca.consolidar(solicitacao, respostas);
+    if (!consolidado.respostas_qtd) {
+      return { erro: 'Ainda não há respostas da equipe sobre este supervisor neste período — nada para enviar (nota não é inventada).' };
+    }
+    solicitacao.envios = solicitacao.envios || {};
+    solicitacao.envios[avaliadoId] = {
+      nota_final: consolidado.nota_final,
+      por_pergunta: consolidado.por_pergunta,
+      ressalvas: consolidado.ressalvas,
+      respostas_qtd: consolidado.respostas_qtd,
+      canal: 'area_funcionario',
+      notificacao_interna: 'registrada',
+      notificacao_externa: 'nao_enviada',
+      motivo_externa: 'E-mail/WhatsApp externo só com transporte configurado; o consolidado fica na área do avaliado (Minha Avaliação) com aviso interno registrado.',
+      enviado_em: agora(),
+      enviado_por: acesso.ator,
+      visto_em: null
+    };
+    avaliacaoLideranca.auditar(estado, acesso.ator, 'consolidado_enviado',
+      'Consolidado enviado a 1 avaliado, período ' + solicitacao.periodo_inicio + ' a ' + solicitacao.periodo_fim
+      + ' (' + consolidado.respostas_qtd + ' resposta(s), nota final ' + consolidado.nota_final + ')', agora());
+    return {
+      estado,
+      mensagem: 'Consolidado enviado para a área de ' + (avaliado.nome || 'avaliado')
+        + ' (Minha Avaliação), sem autores, com aviso interno registrado.',
+      extra: { solicitacao: resumoSolicitacaoLideranca(estado, solicitacao, acesso.ehAdm) }
+    };
+  });
+});
+app.post('/api/avaliacao-lideranca/solicitacoes/:id/excluir', async (req, res) => {
+  const acesso = acessoAvaliacaoLideranca(req, res);
+  if (!acesso) return;
+  if (!acesso.ehAdm) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador da empresa exclui uma solicitação de avaliação de supervisores.' });
+  await responderMutacaoLideranca(res, acesso.empresa.id, (estado) => {
+    const indice = estado.solicitacoes.findIndex(s => s.id === req.params.id);
+    if (indice < 0) return { erro: 'Solicitação não encontrada nesta empresa.', status: 404 };
+    const [removida] = estado.solicitacoes.splice(indice, 1);
+    const antes = estado.respostas.length;
+    estado.respostas = estado.respostas.filter(r => String(r.solicitacao_id) !== String(removida.id));
+    avaliacaoLideranca.auditar(estado, acesso.ator, 'solicitacao_excluida',
+      'Período ' + removida.periodo_inicio + ' a ' + removida.periodo_fim
+      + ', ' + (antes - estado.respostas.length) + ' resposta(s) removida(s)', agora());
+    return { estado, mensagem: 'Solicitação excluída com as respostas dela (registro mantido na auditoria).' };
+  });
+});
+// Termômetro: todo funcionário logado da empresa responde sobre os
+// supervisores indicados. Sigilo: solicitação em que o próprio
+// funcionário é avaliado não aparece para ele (não sabe quem mais foi
+// indicado), e nenhuma contagem/autor é mostrada.
+app.get('/api/avaliacao-lideranca/termometro', (req, res) => {
+  if (!req.usuario) return res.status(401).json({ sucesso: false, erro: 'Sessão necessária.' });
+  if (req.usuario.tipo_usuario === 'diretoria' || req.usuario.tipo_sessao === 'diretoria') {
+    return res.status(403).json({ sucesso: false, erro: 'A diretoria do grupo não responde ao termômetro das empresas.' });
+  }
+  const empresa = empresaAssinaturaDe(empresaIdDe(req));
+  if (!empresa) return res.status(404).json({ sucesso: false, erro: 'Empresa da sessão não encontrada.' });
+  const estado = lerEstadoAvaliacaoLideranca(empresa.id);
+  const meuId = String(req.usuario.id);
+  const termometro = estado.solicitacoes
+    .filter(s => s.status === 'aberta')
+    .filter(s => !(s.avaliados || []).some(a => String(a.id) === meuId))
+    .slice().reverse()
+    .map(s => ({
+      id: s.id,
+      titulo: s.titulo,
+      periodo_inicio: s.periodo_inicio,
+      periodo_fim: s.periodo_fim,
+      perguntas: s.perguntas,
+      avaliados: (s.avaliados || []).map(a => ({
+        id: a.id, nome: a.nome, matricula: a.matricula, cargo: a.cargo,
+        ja_respondi: estado.respostas.some(r => String(r.autor && r.autor.id) === meuId
+          && String(r.avaliado_id) === String(a.id)
+          && r.periodo_inicio === s.periodo_inicio && r.periodo_fim === s.periodo_fim)
+      }))
+    }));
+  res.json({ sucesso: true, termometro });
+});
+app.post('/api/avaliacao-lideranca/responder', async (req, res) => {
+  if (!req.usuario) return res.status(401).json({ sucesso: false, erro: 'Sessão necessária.' });
+  if (req.usuario.tipo_usuario === 'diretoria' || req.usuario.tipo_sessao === 'diretoria') {
+    return res.status(403).json({ sucesso: false, erro: 'A diretoria do grupo não responde ao termômetro das empresas.' });
+  }
+  const empresa = empresaAssinaturaDe(empresaIdDe(req));
+  if (!empresa) return res.status(404).json({ sucesso: false, erro: 'Empresa da sessão não encontrada.' });
+  const corpo = (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) ? req.body : {};
+  const solicitacaoId = String(corpo.solicitacao_id ?? '').trim();
+  const avaliadoId = String(corpo.avaliado_id ?? '').trim();
+  if (!solicitacaoId || !avaliadoId) {
+    return res.status(400).json({ sucesso: false, erro: 'Escolha o supervisor indicado que você vai avaliar.' });
+  }
+  if (avaliadoId === String(req.usuario.id)) {
+    return res.status(400).json({ sucesso: false, erro: 'Você não avalia a si mesmo no termômetro de liderança.' });
+  }
+  const autor = atorRecrutamento(req);
+  await responderMutacaoLideranca(res, empresa.id, (estado) => {
+    const solicitacao = estado.solicitacoes.find(s => s.id === solicitacaoId);
+    if (!solicitacao) return { erro: 'Solicitação não encontrada nesta empresa.', status: 404 };
+    if (solicitacao.status !== 'aberta') {
+      return { erro: 'Esta avaliação já foi encerrada pelo RH e não aceita mais respostas.', status: 409 };
+    }
+    const avaliado = (solicitacao.avaliados || []).find(a => String(a.id) === avaliadoId);
+    if (!avaliado) return { erro: 'Supervisor não indicado nesta solicitação.', status: 404 };
+    const validacao = avaliacaoLideranca.validarResposta(solicitacao.perguntas, corpo.notas, corpo.ressalva);
+    if (validacao.erro) return { erro: validacao.erro };
+    // Uma resposta por funcionário/supervisor/período — vale também
+    // para outra solicitação do mesmo período.
+    const duplicada = estado.respostas.some(r => String(r.autor && r.autor.id) === String(req.usuario.id)
+      && String(r.avaliado_id) === avaliadoId
+      && r.periodo_inicio === solicitacao.periodo_inicio && r.periodo_fim === solicitacao.periodo_fim);
+    if (duplicada) {
+      return { erro: 'Você já respondeu sobre este supervisor neste período. Vale uma resposta por funcionário, supervisor e período — a anterior foi mantida.', status: 409 };
+    }
+    if (estado.respostas.length >= avaliacaoLideranca.LIMITES.respostas) {
+      return { erro: 'Limite de respostas atingido nesta empresa.', status: 429 };
+    }
+    estado.respostas.push({
+      id: avaliacaoLideranca.novoId('resp'),
+      solicitacao_id: solicitacao.id,
+      avaliado_id: avaliadoId,
+      periodo_inicio: solicitacao.periodo_inicio,
+      periodo_fim: solicitacao.periodo_fim,
+      autor,
+      notas: validacao.notas,
+      ressalva: validacao.ressalva,
+      respondido_em: agora()
+    });
+    // Auditoria sem autor e sem avaliado: o sigilo vale também aqui.
+    avaliacaoLideranca.auditar(estado, null, 'resposta_registrada',
+      'Resposta registrada no termômetro, período ' + solicitacao.periodo_inicio + ' a ' + solicitacao.periodo_fim, agora());
+    return {
+      estado,
+      mensagem: 'Resposta registrada em sigilo. O supervisor não sabe quem avaliou; só o administrador do RH vê as respostas individuais.'
+    };
+  });
+});
+// Área do avaliado: só o consolidado próprio já enviado pelo ADM/RH,
+// sem autores. Antes do envio confirmado, nada aparece aqui.
+app.get('/api/avaliacao-lideranca/minha', (req, res) => {
+  if (!req.usuario) return res.status(401).json({ sucesso: false, erro: 'Sessão necessária.' });
+  const empresa = empresaAssinaturaDe(empresaIdDe(req));
+  if (!empresa) return res.status(404).json({ sucesso: false, erro: 'Empresa da sessão não encontrada.' });
+  const estado = lerEstadoAvaliacaoLideranca(empresa.id);
+  const meuId = String(req.usuario.id);
+  const consolidados = estado.solicitacoes
+    .filter(s => s.envios && s.envios[meuId])
+    .slice().reverse()
+    .map(s => {
+      const envio = s.envios[meuId];
+      return {
+        solicitacao_id: s.id,
+        titulo: s.titulo,
+        periodo_inicio: s.periodo_inicio,
+        periodo_fim: s.periodo_fim,
+        nota_final: envio.nota_final,
+        por_pergunta: envio.por_pergunta,
+        ressalvas: envio.ressalvas,
+        respostas_qtd: envio.respostas_qtd,
+        enviado_em: envio.enviado_em,
+        visto_em: envio.visto_em || null
+      };
+    });
+  res.json({ sucesso: true, consolidados, nao_vistos: consolidados.filter(c => !c.visto_em).length });
+});
+app.post('/api/avaliacao-lideranca/minha/:id/visto', async (req, res) => {
+  if (!req.usuario) return res.status(401).json({ sucesso: false, erro: 'Sessão necessária.' });
+  const empresa = empresaAssinaturaDe(empresaIdDe(req));
+  if (!empresa) return res.status(404).json({ sucesso: false, erro: 'Empresa da sessão não encontrada.' });
+  const meuId = String(req.usuario.id);
+  await responderMutacaoLideranca(res, empresa.id, (estado) => {
+    const solicitacao = estado.solicitacoes.find(s => s.id === req.params.id && s.envios && s.envios[meuId]);
+    if (!solicitacao) return { erro: 'Consolidado não encontrado.', status: 404 };
+    if (!solicitacao.envios[meuId].visto_em) {
+      solicitacao.envios[meuId].visto_em = agora();
+      return { estado, mensagem: 'Consolidado marcado como visto.' };
+    }
+    return { mensagem: 'Consolidado já estava marcado como visto.' };
+  });
 });
 // --- Público: vagas da empresa e candidatura (sem login) ---
 app.get('/vagas/:empresa', (req, res) => {

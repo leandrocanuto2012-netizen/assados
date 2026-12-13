@@ -18,8 +18,12 @@
  * — índice nunca inventado; e `pessoas.agp`, agregados da Avaliação
  * de Pessoas vindos de `dados.agp`: média/distribuição/contagem do
  * período mais recente, sem nenhum dado pessoal — sem avaliação,
- * sem_dados true e média null). Sem `dados.recrutamento` e sem
- * `dados.agp`, `pessoas` é null (sem fonte, não zero inventado).
+ * sem_dados true e média null; e `pessoas.lideranca`, agregados da
+ * avaliação sigilosa de supervisores vindos de `dados.lideranca`:
+ * { media, avaliados, respostas, periodo } do período mais recente,
+ * sem autor nem ressalva — sem solicitação, media null e periodo
+ * null). Sem `dados.recrutamento`, sem `dados.agp` e sem
+ * `dados.lideranca`, `pessoas` é null (sem fonte, não zero inventado).
  * O servidor
  * (server-supabase.js) cuida de sessão, persistência
  * (configuracoes_sistema, chave `ponte_edras_estado`, JSON por
@@ -40,6 +44,7 @@
  */
 const crypto = require('node:crypto');
 const avaliacaoPessoas = require('./avaliacao-pessoas');
+const avaliacaoLideranca = require('./avaliacao-lideranca');
 
 const HISTORICO_MAX = 100;
 const LEITURAS_MAX = 100;
@@ -168,10 +173,11 @@ function somarDiasISO(iso, dias) {
 // (null/ausente) devolve null — sem fonte não é zero. Estado vazio
 // real devolve zeros reais. eNPS: não existe pesquisa de clima no
 // ERP hoje, então vai sempre sem dados (nunca índice inventado).
-function montarPessoas(recrutamento, hojeISO, dia, agp) {
+function montarPessoas(recrutamento, hojeISO, dia, agp, lideranca) {
   const temRecrutamento = recrutamento && typeof recrutamento === 'object' && !Array.isArray(recrutamento);
   const temAgp = agp && typeof agp === 'object' && !Array.isArray(agp);
-  if (!temRecrutamento && !temAgp) return null;
+  const temLideranca = lideranca && typeof lideranca === 'object' && !Array.isArray(lideranca);
+  if (!temRecrutamento && !temAgp && !temLideranca) return null;
   if (!temRecrutamento) recrutamento = {};
   const vagas = (Array.isArray(recrutamento.vagas) ? recrutamento.vagas : []).filter(v => v && typeof v === 'object');
   const candidatos = (Array.isArray(recrutamento.candidatos) ? recrutamento.candidatos : []).filter(c => c && typeof c === 'object');
@@ -209,7 +215,8 @@ function montarPessoas(recrutamento, hojeISO, dia, agp) {
     banco_talentos_qtd: candidatos.filter(c => situacao(c) === 'banco_talentos').length,
     contratacoes_qtd: candidatos.filter(c => situacao(c) === 'contratado').length,
     melhor_empresa_para_trabalhar: { enps: null, respostas_qtd: 0, fonte: null, sem_dados: true },
-    agp: avaliacaoPessoas.agregadoAgp(temAgp ? agp : null)
+    agp: avaliacaoPessoas.agregadoAgp(temAgp ? agp : null),
+    lideranca: avaliacaoLideranca.agregadoLideranca(temLideranca ? lideranca : null)
   };
 }
 
@@ -339,7 +346,7 @@ function montarDiagnostico({ empresa, estado, dados, hojeISO, agoraISO, dataSP }
       ticket_medio: vendas90.length ? arred2(total90 / vendas90.length) : null
     },
     clientes: { ativos_qtd: clientesAtivos },
-    pessoas: montarPessoas(dados && dados.recrutamento, fim, dia, dados && dados.agp)
+    pessoas: montarPessoas(dados && dados.recrutamento, fim, dia, dados && dados.agp, dados && dados.lideranca)
   };
 }
 
