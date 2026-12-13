@@ -676,7 +676,44 @@
     ['Seu nome', 'Your name', 'Su nombre'],
     ['Conte como foi: gostou, não gostou, o que pode melhorar...',
      'Tell us how it was: liked it, did not, what could improve...',
-     'Cuente cómo fue: le gustó, no le gustó, qué puede mejorar...']
+     'Cuente cómo fue: le gustó, no le gustó, qué puede mejorar...'],
+    /* ===== lacunas telas principais (2026-12-13) ===== */
+    ['Notas fiscais', 'Invoices', 'Facturas'],
+    ['Autopeças e mecânica', 'Auto parts and repair shop', 'Autopartes y mecánica'],
+    ['Aplicação veicular por peça, busca por código do fabricante ou equivalente, garantia registrada na venda e ordem de serviço por veículo.',
+     'Vehicle fitment per part, search by manufacturer or equivalent code, warranty registered on the sale and service order per vehicle.',
+     'Aplicación vehicular por pieza, búsqueda por código del fabricante o equivalente, garantía registrada en la venta y orden de servicio por vehículo.'],
+    ['Falar no WhatsApp', 'Chat on WhatsApp', 'Hablar por WhatsApp'],
+    ['Código do app, do e-mail ou de recuperação', 'Code from the app, email or recovery', 'Código de la app, del correo o de recuperación'],
+    ['Plano depois dos 30 dias grátis (pode trocar depois)', 'Plan after the 30 free days (you can change later)', 'Plan después de los 30 días gratis (puede cambiar después)'],
+    ['Decidir depois — testar tudo no período grátis', 'Decide later — try everything during the free period', 'Decidir después — probar todo en el período gratis'],
+    ['Essencial — R$ 79,90/mês (empresa única, loja online)', 'Essential — R$ 79.90/month (single company, online store)', 'Esencial — R$ 79,90/mes (empresa única, tienda en línea)'],
+    ['Completo — R$ 149,90/mês (filiais, segmentos avançados, grupo)', 'Complete — R$ 149.90/month (branches, advanced segments, group)', 'Completo — R$ 149,90/mes (sucursales, segmentos avanzados, grupo)'],
+    ['Sua empresa nasce com unidade matriz, cargos padrão e você como administrador. Depois do período grátis, o plano escolhido (Essencial R$ 79,90/mês ou Completo R$ 149,90/mês) é pago via Pix na tela Assinatura — sem cartão para testar.',
+     'Your company starts with a head-office unit, default roles and you as administrator. After the free period, the chosen plan (Essential R$ 79.90/month or Complete R$ 149.90/month) is paid via Pix on the Subscription screen — no card needed to try.',
+     'Su empresa nace con unidad matriz, cargos estándar y usted como administrador. Después del período gratis, el plan elegido (Esencial R$ 79,90/mes o Completo R$ 149,90/mes) se paga vía Pix en la pantalla Suscripción — sin tarjeta para probar.'],
+    ['LcA-ERP — sem conexão', 'LcA-ERP — offline', 'LcA-ERP — sin conexión'],
+    ['Você está sem conexão', 'You are offline', 'Usted está sin conexión'],
+    ['O LcA-ERP precisa de internet para mostrar os dados atuais da sua empresa. Nada aqui é dado antigo fingindo ser atual.',
+     'LcA-ERP needs internet to show your company\'s current data. Nothing here is old data pretending to be current.',
+     'LcA-ERP necesita internet para mostrar los datos actuales de su empresa. Nada aquí es dato antiguo fingiendo ser actual.'],
+    ['Confira sua conexão e tente de novo.', 'Check your connection and try again.', 'Revise su conexión e inténtelo de nuevo.'],
+    ['Tentar novamente', 'Try again', 'Intentar de nuevo'],
+    ['Painel', 'Dashboard', 'Panel'],
+    ['Assinatura', 'Subscription', 'Suscripción'],
+    ['Empresas e Assinaturas', 'Companies and Subscriptions', 'Empresas y Suscripciones'],
+    ['Caixa do dia', 'Cash register of the day', 'Caja del día'],
+    ['Caixa fechado. Abra com o fundo de troco para começar a vender.',
+     'Register closed. Open it with the change fund to start selling.',
+     'Caja cerrada. Ábrala con el fondo de cambio para empezar a vender.'],
+    ['Registrar sangria', 'Register cash withdrawal', 'Registrar retiro de caja'],
+    ['Vendas do dia', 'Sales of the day', 'Ventas del día'],
+    ['Novo pedido / encomenda', 'New order', 'Nuevo pedido / encargo'],
+    ['Comandas abertas', 'Open tabs', 'Comandas abiertas'],
+    ['Ticket médio comanda', 'Average tab ticket', 'Ticket promedio por comanda'],
+    ['Histórico de comandas', 'Tab history', 'Historial de comandas'],
+    ['Cadastrar cliente — CRM', 'Register customer — CRM', 'Registrar cliente — CRM'],
+    ['Termo de adesão', 'Terms of adhesion', 'Término de adhesión'],
   ];
 
   var MAPAS = { en: {}, es: {} };
@@ -794,6 +831,8 @@
     if (!document.body || document.getElementById('lca-idioma-seletor')) return;
     var caixa = document.createElement('div');
     caixa.id = 'lca-idioma-seletor';
+    caixa.className = 'notranslate';
+    caixa.setAttribute('translate', 'no');
     caixa.setAttribute('role', 'group');
     caixa.setAttribute('aria-label', 'Idioma / Language / Idioma');
     caixa.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:9999;display:flex;gap:2px;' +
@@ -843,7 +882,18 @@
     aplicar: aplicar
   };
 
-  function iniciar() { criarSeletor(); aplicar(); }
+  function protegerContraRetraducao() {
+    /* O tradutor automatico do Chrome retraduzia a pagina ja traduzida e
+       misturava/corrompia os idiomas; quem manda e o seletor PT/EN/ES. */
+    document.documentElement.setAttribute('translate', 'no');
+    document.documentElement.classList.add('notranslate');
+    if (document.head && !document.querySelector('meta[name="google"][content="notranslate"]')) {
+      var m = document.createElement('meta');
+      m.name = 'google'; m.content = 'notranslate';
+      document.head.appendChild(m);
+    }
+  }
+  function iniciar() { protegerContraRetraducao(); criarSeletor(); aplicar(); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar);
   else iniciar();
 })();

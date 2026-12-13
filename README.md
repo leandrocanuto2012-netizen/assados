@@ -96,7 +96,7 @@ Botão de microfone no painel (Web Speech do navegador, com comando digitado com
 
 ### Idiomas
 
-Português é o padrão e permanece idêntico. Inglês e espanhol estão em implantação (fase 1 publicada): seletor de idioma nas páginas públicas, loja, login e menu do painel, com preferência salva. Telas internas profundas ainda podem cair para português nesta fase.
+Português é o padrão e permanece idêntico. Inglês e espanhol estão em implantação (fase 1 publicada): seletor de idioma nas páginas públicas, loja, login e menu do painel, com preferência salva. Telas internas profundas ainda podem cair para português nesta fase. Todas as telas e o seletor PT/EN/ES levam `notranslate`: o tradutor automático do Chrome não retraduz a página por cima do idioma escolhido (era isso que misturava e corrompia os textos); quem manda é o seletor.
 
 ## Instalação limpa
 
