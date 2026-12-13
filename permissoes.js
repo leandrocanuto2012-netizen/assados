@@ -23,7 +23,7 @@ const MODULOS_COMUNS = ['dashboard', 'agenda', 'post-its', 'calculadora', 'ponto
 // modulosDoUsuario() e espelhado no front (MODULOS_SO_ADM em dashboard.html).
 // 'seguranca' (Segurança/Pânico) fica fora de propósito: a política permite
 // que qualquer funcionário autenticado acione o alerta da filial.
-const MODULOS_SO_ADM = ['gerente', 'controle-matriz', 'matriz', 'gestao-sap', 'gestao-juridico', 'gestao-edras', 'planejamento', 'folha_pagamento', 'bot-config', 'bot-celular', 'ia-vendas', 'meta-ia', 'site-stats', 'site-eventos', 'site-clientes', 'site-pedidos', 'auditoria', 'auditoria-exclusoes', 'suporte_tecnico', 'backup', 'admin', 'descontos-parceiros', 'caixas-adm', 'configuracoes', 'acesso-remoto', 'permissoes', 'assinatura', 'plataforma-empresas', 'conector-ia'];
+const MODULOS_SO_ADM = ['gerente', 'controle-matriz', 'matriz', 'gestao-sap', 'gestao-juridico', 'gestao-edras', 'planejamento', 'folha_pagamento', 'bot-config', 'bot-celular', 'ia-vendas', 'meta-ia', 'site-stats', 'site-eventos', 'site-clientes', 'site-pedidos', 'auditoria', 'auditoria-exclusoes', 'suporte_tecnico', 'backup', 'admin', 'descontos-parceiros', 'caixas-adm', 'configuracoes', 'acesso-remoto', 'permissoes', 'assinatura', 'plataforma-empresas', 'conector-ia', 'notificacoes'];
 
 // Perfis padrão (mesma matriz usada em public/dashboard.html).
 // Caixa: SOMENTE Ponto e PDV. Atendente: PDV + consultar/cadastrar cliente
@@ -205,6 +205,10 @@ const ROTAS_PUBLICAS = [
   // Servico do bot: responde sem sessao (texto de atendimento) e envia o QR autenticado por token.
   { metodo: 'POST', re: /^\/api\/bot\/responder$/ },
   { metodo: 'POST', re: /^\/api\/bot\/instancia\/qr$/ },
+  // Fila de notificações do serviço do bot: sem sessão, autenticada pelo
+  // token do serviço da empresa no handler (empresa dona do token).
+  { metodo: 'GET', re: /^\/api\/bot\/notificacoes\/fila$/ },
+  { metodo: 'POST', re: /^\/api\/bot\/notificacoes\/confirmar$/ },
   // Avaliacoes de produto no site (leitura publica e envio sem login).
   { metodo: 'GET', re: /^\/api\/site\/produto\/[^/]+\/avaliacoes$/ },
   { metodo: 'POST', re: /^\/api\/site\/produto\/[^/]+\/avaliacao$/ },
@@ -339,6 +343,9 @@ const POLITICA = {
   // (sessão), selo do ecossistema para qualquer logado da empresa;
   // diagnóstico/estado são rotas públicas com segredo.
   'ponte-edras': { ler: null, escrever: null },
+  // Notificações ao ADM: o handler decide — só o ADM da empresa lê,
+  // configura, testa e verifica (opt-in e destinos são dele).
+  'notificacoes': { ler: null, escrever: null },
   // Conector IA (gestão): o handler decide — só o ADM da empresa
   // cria/lista/revoga conectores da própria empresa.
   'conector-ia': { ler: null, escrever: null }
@@ -537,7 +544,7 @@ function filtrarPorEscopo(payload, unidadeIds, profundidade = 0) {
 }
 
 // Rotas que já aplicam o próprio escopo e não devem ser filtradas de novo.
-const ROTAS_ESCOPO_PROPRIO = [/^\/api\/atendimento/, /^\/api\/gestao/, /^\/api\/site\//, /^\/api\/bot\//, /^\/api\/grupo\//, /^\/api\/meetings(\/|$)/, /^\/api\/meeting\//, /^\/api\/presenca$/, /^\/api\/assinatura(\/|$)/, /^\/api\/plataforma(\/|$)/, /^\/api\/ponte-edras(\/|$)/, /^\/api\/conector-ia(\/|$)/, /^\/api\/conector\//];
+const ROTAS_ESCOPO_PROPRIO = [/^\/api\/atendimento/, /^\/api\/gestao/, /^\/api\/site\//, /^\/api\/bot\//, /^\/api\/grupo\//, /^\/api\/meetings(\/|$)/, /^\/api\/meeting\//, /^\/api\/presenca$/, /^\/api\/assinatura(\/|$)/, /^\/api\/plataforma(\/|$)/, /^\/api\/ponte-edras(\/|$)/, /^\/api\/notificacoes(\/|$)/, /^\/api\/conector-ia(\/|$)/, /^\/api\/conector\//];
 
 // Somente segmentos transacionais são filtrados por unidade. Catálogos
 // compartilhados (produtos, clientes, fornecedores, unidades) continuam

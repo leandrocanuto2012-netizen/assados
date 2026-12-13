@@ -311,6 +311,11 @@
     ['Planejamento & Consultoria', 'Planning & Consulting', 'Planificación y consultoría'],
     ['Permissões de Acesso', 'Access Permissions', 'Permisos de acceso'],
     ['Configurações', 'Settings', 'Configuración'],
+    ['Notificações', 'Notifications', 'Notificaciones'],
+    ['Enviar teste', 'Send test', 'Enviar prueba'],
+    ['Salvar notificações', 'Save notifications', 'Guardar notificaciones'],
+    ['Verificar eventos agora', 'Check events now', 'Verificar eventos ahora'],
+    ['Últimas tentativas', 'Latest attempts', 'Últimos intentos'],
     ['Grupo de empresas', 'Company Group', 'Grupo de empresas'],
     /* ===== integrações / conector IA ===== */
     ['Integrações / Conector IA', 'Integrations / AI Connector', 'Integraciones / Conector IA'],

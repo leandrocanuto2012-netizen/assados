@@ -310,6 +310,9 @@ const ROTAS_LIBERADAS_BLOQUEIO = [
   /^\/api\/assinatura(\/|$)/,
   /^\/api\/plataforma(\/|$)/,
   /^\/api\/ponte-edras\/ecossistema$/,
+  // Configurar os avisos de vencimento continua aberto na sessão
+  // restrita: é justamente quem está vencido que precisa do aviso.
+  /^\/api\/notificacoes(\/|$)/,
   // Revogar conector de IA continua possível na sessão restrita:
   // cortar acesso de ferramenta externa nunca pode esperar o Pix.
   /^\/api\/conector-ia(\/|$)/,

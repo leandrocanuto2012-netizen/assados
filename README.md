@@ -277,6 +277,7 @@ carimbo. O app abre direto no login, com a sessão existente.
 ## Estrutura do repositório
 
 - `server-supabase.js` — servidor principal (Express + Supabase; modo arquivo local para desenvolvimento).
+- `notificacoes.js` — núcleo das notificações ao ADM (validação de destino, opt-in, decisão de disparo e dedupe anti-spam).
 - `permissoes.js` — autenticação, sessões e permissões por empresa/unidade/grupo.
 - `persistencia.js` — escrita confirmada no banco, fila com retry e exclusão real.
 - `conector-ia.js` — conector para IAs/ferramentas: chaves por empresa (só hash), escopos de leitura, revogação e auditoria; `ponte-edras.js` — ponte autorizada de diagnóstico com o EDRAS 360°.
@@ -289,6 +290,7 @@ carimbo. O app abre direto no login, com a sessão existente.
 
 - **Instância única:** rode um único processo do servidor (ver “Persistência confirmada e instância única” e [docs/INSTANCIA_UNICA_E_CONFLITOS.md](docs/INSTANCIA_UNICA_E_CONFLITOS.md)). A trava contra foto velha impede a perda silenciosa nos registros críticos, mas multi-instância de verdade exige o redesenho transacional (leitura por demanda + transações no banco).
 - **WhatsApp por empresa:** a configuração é por empresa e o webhook roteia pelo destino (número/instância desconhecido é recusado, nunca cai na empresa 1); o envio direto depende de cada empresa ter credencial própria no provedor. Sem `WHATSAPP_WEBHOOK_TOKEN` no ambiente, o webhook aceita chamadas sem autenticação (só registra aviso no log) — defina o token no servidor e no provedor para aceitar apenas chamadas autenticadas.
+- **Notificações ao ADM (e-mail e celular/WhatsApp):** tela **Notificações** (só ADM da empresa) com opt-in registrado (quem/quando), canais ligáveis separadamente, destino validado (e-mail e celular brasileiro com DDD) e eventos escolhíveis: assinatura vencendo (faixas de 7/3/1 dias), assinatura vencida, conta vencida em aberto e estoque abaixo do mínimo (resumo único por dia, anti-spam) e novo pedido da loja (na hora). Desligar vale imediatamente, inclusive suprimindo o que estava pendente. O registro de cada tentativa é honesto: e-mail só sai com `SMTP_HOST`/`SMTP_USER`/`SMTP_PASS` no ambiente; WhatsApp usa o número da própria empresa (Bot no celular) por uma fila que o serviço do bot (`bot-whatsapp.js`) busca e confirma — só vira "enviado" com a confirmação. Sem canal/transporte, fica "não enviado" com o motivo, nunca fingido. O botão **Enviar teste** usa destino fictício interno e só gera o registro. Configuração, registros e auditoria ficam por empresa em `configuracoes_sistema` (chave `notificacoes`), sem migração; empresa que não ativar fica idêntica.
 - **Cobrança aguardando configuração:** planos e telas estão no ar em modo aviso; para a tela Assinatura mostrar a chave Pix e a área da plataforma abrir, defina `ASSINATURA_PIX_CHAVE`/`ASSINATURA_PIX_NOME` e `PLATAFORMA_ADMIN_MATRICULAS` e/ou `ADMIN_EMAIL` no ambiente do servidor. Backups automáticos só rodam com `BACKUP_ENABLED=true`.
 - Catálogo de aplicação veicular de autopeças é manual (sem importação de catálogo de montadoras); a garantia da peça é registrada após a venda, não automaticamente no PDV.
 

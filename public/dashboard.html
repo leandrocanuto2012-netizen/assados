@@ -708,6 +708,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
         <div class="menu-item" data-view="configuracoes" onclick="showView('configuracoes')"><i data-lucide="settings"></i> Configurações</div>
         <div class="menu-item" data-view="grupo-empresas" onclick="showView('grupo-empresas')"><i data-lucide="landmark"></i> Grupo de empresas</div>
         <div class="menu-item" data-view="assinatura" onclick="showView('assinatura')"><i data-lucide="receipt-text"></i> Assinatura</div>
+        <div class="menu-item" data-view="notificacoes" onclick="showView('notificacoes')"><i data-lucide="bell-ring"></i> Notificações</div>
         <div class="menu-item" data-view="conector-ia" onclick="showView('conector-ia')"><i data-lucide="key-round"></i> Integrações / Conector IA</div>
         <div class="menu-item hidden" data-view="plataforma-empresas" data-plataforma="1" onclick="showView('plataforma-empresas')"><i data-lucide="building"></i> Empresas e Assinaturas</div>
         <div class="menu-item" data-view="metas" onclick="showView('metas')"><i data-lucide="target"></i> Metas / Objetivos</div>
@@ -2028,7 +2029,7 @@ function showView(view){
     tesouraria: renderTesouraria, 'tesouraria-bancos': renderTesourariaBancos, 'caixas-adm': renderCaixasAdm, 'configuracoes': renderConfiguracoes, 'acesso-remoto': renderAcessoRemoto, 'notas-fiscais': renderNotasFiscais, autorizacoes: renderAutorizacoes,
     ponto: renderPonto, ferias: renderFerias, holerites: renderHolerites, rescisao: renderRescisao,
     'documentos-rh': renderDocumentosRH, logistica: renderLogistica, frota: renderFrotaVeiculos, checklists: renderChecklists, chamados: renderChamados, 'protocolo-entregas': renderProtocoloEntregas,
-    'grupo-empresas': renderGrupoEmpresas, 'assinatura': renderAssinatura, 'conector-ia': renderConectorIA, 'plataforma-empresas': renderPlataformaEmpresas,
+    'grupo-empresas': renderGrupoEmpresas, 'assinatura': renderAssinatura, 'notificacoes': renderNotificacoes, 'conector-ia': renderConectorIA, 'plataforma-empresas': renderPlataformaEmpresas,
     'bot-config': renderBotConfig, gerente: renderGerente, 'ia-vendas': renderIAVendas,
     crm: renderCRM, boletos: renderBoletos, ifood: renderIfood, integracoes: renderIntegracoes, metas: renderMetas, 'meta-ia': renderMetaIA,'funcionarios_completo': renderFuncionariosCompleto,
   'folha_pagamento': renderFolhaPagamento, 'treinamentos_viagens': renderTreinamentosViagens, 'crm_leads': renderCrmLeads, 'suporte_tecnico': renderSuporteTecnico, 'lgpd_aceite': renderLgpdAceite, seguranca: renderSeguranca, transporte: renderTransporte, 'bot-celular': renderBotCelular, 'site-eventos': renderSiteEventos, 'auditoria-exclusoes': renderAuditoriaExclusoes
@@ -2048,7 +2049,7 @@ function navegar(view){ showView(view); }
 /* v12: espelho de MODULOS_SO_ADM (permissoes.js) — módulos só do ADM.
    Quem não é administrador total nunca os recebe, nem por perfil
    personalizado nem pela matriz do papel/nível. */
-const MODULOS_SO_ADM_FRONT=['gerente','controle-matriz','matriz','gestao-sap','gestao-juridico','gestao-edras','planejamento','folha_pagamento','bot-config','bot-celular','ia-vendas','meta-ia','site-stats','site-eventos','site-clientes','site-pedidos','auditoria','auditoria-exclusoes','suporte_tecnico','backup','admin','descontos-parceiros','caixas-adm','configuracoes','acesso-remoto','permissoes','assinatura','plataforma-empresas','conector-ia'];
+const MODULOS_SO_ADM_FRONT=['gerente','controle-matriz','matriz','gestao-sap','gestao-juridico','gestao-edras','planejamento','folha_pagamento','bot-config','bot-celular','ia-vendas','meta-ia','site-stats','site-eventos','site-clientes','site-pedidos','auditoria','auditoria-exclusoes','suporte_tecnico','backup','admin','descontos-parceiros','caixas-adm','configuracoes','acesso-remoto','permissoes','assinatura','plataforma-empresas','conector-ia','notificacoes'];
 function perfilPersonalizadoDoUsuario(){
   if(!currentUser) return null; /* v6: sem sessão (uso local do arquivo) não há restrição — o dono usa tudo */
   const role=String(currentUser?.role||'').trim(),r=role.toLowerCase();
@@ -6317,6 +6318,122 @@ async function registrarPixAssinatura(){
   const r = await apiPOST('/api/assinatura/pagamento-pix', { valor: valor, data_pagamento: data, referencia: referencia });
   if(r.sucesso){ toast(r.mensagem || 'Comprovante registrado.'); carregarBannerAssinatura(); renderAssinatura(); }
   else toast(r.erro || 'Não foi possível registrar o comprovante.', 'error');
+}
+/* ===== NOTIFICAÇÕES AO ADM (e-mail e celular/WhatsApp) =====
+   Opt-in do ADM da empresa: canais, destinos e eventos escolhidos.
+   O registro de cada tentativa é honesto (enviado só com confirmação
+   do transporte; sem canal configurado, não-enviado com o motivo). */
+async function renderNotificacoes(){
+  const c = document.getElementById('content');
+  c.innerHTML = '<h1 class="page-title">Notificações</h1><p class="page-sub">Avisos por e-mail e celular/WhatsApp para a administração da sua empresa. Nada é enviado sem você ligar aqui — e desligar vale na hora.</p>'
+    + '<div class="card" id="notificacoesBox"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>';
+  lucide.createIcons();
+  const r = await apiGET('/api/notificacoes');
+  const box = document.getElementById('notificacoesBox');
+  if(!box) return;
+  if(r.erro || !r.sucesso){
+    box.innerHTML = '<p style="color:var(--danger)">' + escaparHtmlIntegracao(r.erro || 'Não foi possível carregar as notificações.') + '</p>';
+    return;
+  }
+  desenharNotificacoes(r);
+}
+function desenharNotificacoes(r){
+  const box = document.getElementById('notificacoesBox');
+  if(!box) return;
+  const cfg = r.config || {};
+  const canais = cfg.canais || {};
+  const email = canais.email || {};
+  const whats = canais.whatsapp || {};
+  const estado = r.canais_estado || {};
+  const opt = cfg.opt_in || {};
+  const quemOpt = opt.por ? ((opt.por.nome || '') + (opt.por.matricula ? ' (' + opt.por.matricula + ')' : '')) : '';
+  const faltaEmail = ((estado.email || {}).falta || []).join('; ');
+  const faltaWhats = ((estado.whatsapp || {}).falta || []).join('; ');
+  const eventosHtml = (r.eventos_disponiveis || []).map(function(ev){
+    const ligado = cfg.eventos && cfg.eventos[ev.id] === true;
+    return '<label style="display:flex;gap:8px;align-items:center;padding:6px 0;font-size:14px">'
+      + '<input type="checkbox" id="notifEvento_' + ev.id + '"' + (ligado ? ' checked' : '') + '> '
+      + escaparHtmlIntegracao(ev.rotulo) + '</label>';
+  }).join('');
+  const rotuloStatus = { enviado:'enviado', pendente:'pendente na fila', nao_enviado:'não enviado', falha:'falha', suprimido:'suprimido' };
+  const registrosHtml = (r.registros || []).length
+    ? '<div class="tablewrap"><table class="data-table"><thead><tr><th>Quando</th><th>Evento</th><th>Canal</th><th>Destino</th><th>Status</th><th>Motivo</th></tr></thead><tbody>'
+      + r.registros.map(function(x){
+          return '<tr><td>' + escaparHtmlIntegracao(dataHoraBRDe(x.criado_em)) + '</td>'
+            + '<td>' + escaparHtmlIntegracao(x.titulo || x.evento) + (x.teste ? ' (teste)' : '') + '</td>'
+            + '<td>' + escaparHtmlIntegracao(x.canal === 'whatsapp' ? 'WhatsApp' : 'E-mail') + '</td>'
+            + '<td>' + escaparHtmlIntegracao(x.destino || '') + '</td>'
+            + '<td>' + escaparHtmlIntegracao(rotuloStatus[x.status] || x.status) + '</td>'
+            + '<td>' + escaparHtmlIntegracao(x.motivo || '') + '</td></tr>';
+        }).join('')
+      + '</tbody></table></div>'
+    : '<p class="card-sub">Nenhuma tentativa registrada ainda.</p>';
+  const auditoriaHtml = (r.auditoria || []).length
+    ? '<ul style="margin:8px 0 0 18px;font-size:13px;line-height:1.7">' + r.auditoria.slice(0, 10).map(function(a){
+        const por = a.ator ? ((a.ator.nome || '') + (a.ator.matricula ? ' (' + a.ator.matricula + ')' : '')) : 'sistema';
+        return '<li>' + escaparHtmlIntegracao(dataHoraBRDe(a.em)) + ' — ' + escaparHtmlIntegracao(a.acao) + ': '
+          + escaparHtmlIntegracao(a.detalhe || '') + ' (' + escaparHtmlIntegracao(por) + ')</li>';
+      }).join('') + '</ul>'
+    : '<p class="card-sub" style="margin-top:8px">Nenhuma mudança registrada ainda.</p>';
+  box.innerHTML =
+    '<div class="card-title"><i data-lucide="bell-ring"></i> Avisos da sua empresa '
+    + (opt.ativo ? '<span class="badge ok">opt-in ativo</span>' : '<span class="badge">desligado</span>') + '</div>'
+    + (opt.ativo
+      ? '<p class="card-sub" style="margin:8px 0">Ligado por <b>' + escaparHtmlIntegracao(quemOpt || '—') + '</b> em <b>' + escaparHtmlIntegracao(dataHoraBRDe(opt.em)) + '</b> (' + escaparHtmlIntegracao((opt.canais || []).join(' + ')) + '). Desligar os dois canais cancela até o que está pendente na fila.</p>'
+      : '<p class="card-sub" style="margin:8px 0">Nenhum aviso sai enquanto os canais estiverem desligados. Ao ligar, fica registrado quem ligou e quando (opt-in).</p>')
+    + '<div class="grid-2" style="margin-top:14px">'
+    + '<div class="card" style="margin:0"><div class="card-title" style="font-size:15px"><i data-lucide="mail"></i> E-mail</div>'
+    + '<label style="display:flex;gap:8px;align-items:center;padding:8px 0;font-size:14px"><input type="checkbox" id="notifEmailAtivo"' + (email.ativo ? ' checked' : '') + '> Receber avisos por e-mail</label>'
+    + '<div class="form-group"><label>E-mail que recebe</label><input id="notifEmailDestino" type="email" placeholder="nome@empresa.com.br" value="' + escaparHtmlIntegracao(email.destino || '') + '"></div>'
+    + (faltaEmail ? '<p style="color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:10px;margin-top:8px;font-size:13px">Envio real depende de: ' + escaparHtmlIntegracao(faltaEmail) + '. Sem isso, a tentativa fica registrada como não enviada.</p>' : '<p class="card-sub" style="margin-top:8px">Servidor de e-mail configurado.</p>')
+    + '</div>'
+    + '<div class="card" style="margin:0"><div class="card-title" style="font-size:15px"><i data-lucide="message-circle"></i> Celular / WhatsApp</div>'
+    + '<label style="display:flex;gap:8px;align-items:center;padding:8px 0;font-size:14px"><input type="checkbox" id="notifWhatsAtivo"' + (whats.ativo ? ' checked' : '') + '> Receber avisos no WhatsApp</label>'
+    + '<div class="form-group"><label>Celular que recebe (com DDD)</label><input id="notifWhatsDestino" placeholder="(41) 99999-8888" value="' + escaparHtmlIntegracao(whats.destino || '') + '"></div>'
+    + (faltaWhats ? '<p style="color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:10px;margin-top:8px;font-size:13px">Envio real depende de: ' + escaparHtmlIntegracao(faltaWhats) + '. Sem isso, a tentativa fica registrada como não enviada ou pendente na fila.</p>' : '<p class="card-sub" style="margin-top:8px">WhatsApp da empresa conectado; o aviso sai pelo número do bot.</p>')
+    + '</div></div>'
+    + '<div style="border-top:1px solid var(--border);margin-top:18px;padding-top:16px">'
+    + '<div class="card-title" style="font-size:15px"><i data-lucide="list-checks"></i> Eventos que avisam</div>'
+    + '<p class="card-sub" style="margin:6px 0">Só o que estiver marcado aqui dispara. Conta vencida e estoque abaixo do mínimo vão em resumo único por dia, sem spam.</p>'
+    + eventosHtml + '</div>'
+    + '<div class="form-actions" style="margin-top:16px;flex-wrap:wrap">'
+    + '<button class="btn btn-primary" onclick="salvarNotificacoes()">Salvar notificações</button>'
+    + '<button class="btn btn-secondary" onclick="testarNotificacoes()">Enviar teste</button>'
+    + '<button class="btn btn-secondary" onclick="verificarNotificacoes()">Verificar eventos agora</button>'
+    + '</div>'
+    + '<p class="card-sub" style="margin-top:8px">O teste usa destino fictício interno e só gera o registro da tentativa — nada é enviado para o seu e-mail/celular nem para terceiro.</p>'
+    + '<div style="border-top:1px solid var(--border);margin-top:18px;padding-top:16px">'
+    + '<div class="card-title" style="font-size:15px"><i data-lucide="history"></i> Últimas tentativas</div>'
+    + '<div style="margin-top:10px">' + registrosHtml + '</div></div>'
+    + '<div style="border-top:1px solid var(--border);margin-top:18px;padding-top:16px">'
+    + '<div class="card-title" style="font-size:15px"><i data-lucide="scroll-text"></i> Auditoria</div>'
+    + auditoriaHtml + '</div>';
+  lucide.createIcons();
+}
+async function salvarNotificacoes(){
+  const eventos = {};
+  document.querySelectorAll('[id^="notifEvento_"]').forEach(function(el){
+    eventos[el.id.replace('notifEvento_', '')] = el.checked;
+  });
+  const r = await apiPOST('/api/notificacoes', {
+    canais: {
+      email: { ativo: document.getElementById('notifEmailAtivo').checked, destino: document.getElementById('notifEmailDestino').value.trim() },
+      whatsapp: { ativo: document.getElementById('notifWhatsAtivo').checked, destino: document.getElementById('notifWhatsDestino').value.trim() }
+    },
+    eventos: eventos
+  });
+  if(r.sucesso){ toast(r.mensagem || 'Notificações salvas.'); desenharNotificacoes(r); }
+  else toast(r.erro || 'Não foi possível salvar as notificações.', 'error');
+}
+async function testarNotificacoes(){
+  const r = await apiPOST('/api/notificacoes/teste', {});
+  if(r.sucesso){ toast(r.mensagem || 'Teste registrado.'); desenharNotificacoes(r); }
+  else toast(r.erro || 'Não foi possível registrar o teste.', 'error');
+}
+async function verificarNotificacoes(){
+  const r = await apiPOST('/api/notificacoes/verificar', {});
+  if(r.sucesso){ toast(r.mensagem || 'Verificação feita.'); desenharNotificacoes(r); }
+  else toast(r.erro || 'Não foi possível verificar os eventos.', 'error');
 }
 async function renderPlataformaEmpresas(){
   const c = document.getElementById('content');

@@ -29,6 +29,7 @@ const atendimento = require('./atendimento');
 const { criarPersistencia } = require('./persistencia');
 const assinatura = require('./assinatura');
 const ponteEdras = require('./ponte-edras');
+const notificacoes = require('./notificacoes');
 const conectorIa = require('./conector-ia');
 const pwaIcones = require('./pwa-icons');
 let nodemailer, XLSX, docx;
@@ -10334,6 +10335,453 @@ app.get('/api/bot/status', (req, res) => {
     }
   });
 });
+// ===== NOTIFICAÇÕES AO ADM (e-mail e celular/WhatsApp) =====
+// Opt-in por empresa, guardado em configuracoes_sistema (chave
+// 'notificacoes', JSON: config + registros + auditoria — mesmo padrão
+// do WhatsApp/segmento, sem migração). Sem ativar, nada muda para a
+// empresa. Envio honesto: e-mail só sai com SMTP configurado no
+// ambiente; WhatsApp entra na fila do serviço do bot da própria
+// empresa (token do serviço) e só vira 'enviado' com a confirmação
+// dele. Sem canal/transporte, a tentativa fica 'nao_enviado' com o
+// motivo — nunca finge enviado. Desligar vale na hora, inclusive
+// cancelando o que estava pendente na fila.
+function lerEstadoNotificacoes(empresaId) {
+  let bruto = null;
+  try { bruto = JSON.parse(configSistema('notificacoes', empresaId) || 'null'); } catch (e) { bruto = null; }
+  const b = (bruto && typeof bruto === 'object' && !Array.isArray(bruto)) ? bruto : {};
+  return {
+    config: notificacoes.normalizarConfig(b.config),
+    registros: Array.isArray(b.registros) ? b.registros.filter(r => r && typeof r === 'object') : [],
+    auditoria: Array.isArray(b.auditoria) ? b.auditoria.filter(r => r && typeof r === 'object') : []
+  };
+}
+function gravarEstadoNotificacoes(empresaId, estado) {
+  estado.registros = (estado.registros || []).slice(-300);
+  estado.auditoria = (estado.auditoria || []).slice(-200);
+  salvarConfigSistema('notificacoes', JSON.stringify(estado), empresaId);
+  saveDB(['configuracoes_sistema']);
+}
+function auditarNotificacao(estado, ator, acao, detalhe) {
+  estado.auditoria = estado.auditoria || [];
+  estado.auditoria.push({
+    em: agora(),
+    ator: ator ? { nome: String(ator.nome || '').slice(0, 120), matricula: String(ator.matricula || '').slice(0, 60) } : null,
+    acao,
+    detalhe: String(detalhe || '').slice(0, 500)
+  });
+}
+function novoIdNotificacao() {
+  return 'ntf-' + Date.now().toString(36) + '-' + crypto.randomBytes(4).toString('hex');
+}
+function estadoCanaisNotificacao(empresaId) {
+  const whats = whatsappDaEmpresa(empresaId);
+  return {
+    email: {
+      // Só o fato de estar configurado; host/usuário do SMTP não saem aqui.
+      transporte_configurado: !!transporter,
+      falta: transporter ? [] : ['configurar SMTP_HOST, SMTP_USER e SMTP_PASS no servidor']
+    },
+    whatsapp: {
+      configurado: whats.configurado,
+      ativo: whats.ativo,
+      estado: estadoWhatsapp(whats),
+      numero: whats.numero || null,
+      falta: !whats.configurado
+        ? ['configurar o WhatsApp da empresa em Bot no celular']
+        : (!whats.ativo ? ['ativar o WhatsApp da empresa em Bot no celular']
+          : (whats.status === 'CONECTADO' ? [] : ['conectar o serviço do bot (ler o QR em Bot no celular)']))
+    }
+  };
+}
+function visaoNotificacoes(empresaId) {
+  const estado = lerEstadoNotificacoes(empresaId);
+  return {
+    config: estado.config,
+    eventos_disponiveis: notificacoes.EVENTOS,
+    canais_estado: estadoCanaisNotificacao(empresaId),
+    registros: estado.registros.slice(-50).reverse(),
+    auditoria: estado.auditoria.slice(-50).reverse()
+  };
+}
+// Dispara um evento pelos canais ligados e escolhidos. Devolve os
+// registros criados (um por canal tentado) e o motivo de supressão
+// quando nada tentou (evento desligado / nenhum canal ligado).
+async function dispararNotificacao(empresaId, evento, dados) {
+  const id = empresaIdDe(empresaId);
+  const d = dados || {};
+  const estado = lerEstadoNotificacoes(id);
+  const config = estado.config;
+  const teste = d.teste === true;
+  let canais;
+  if (teste) {
+    canais = (Array.isArray(d.canais) && d.canais.length ? d.canais : notificacoes.CANAIS)
+      .filter(c => notificacoes.CANAIS.includes(c));
+  } else {
+    const decisao = notificacoes.decisaoDisparo(config, evento);
+    if (!decisao.tentar.length) return { registros: [], suprimido: decisao.motivo, dedupe: 0 };
+    canais = decisao.tentar;
+  }
+  const criados = [];
+  let dedupe = 0;
+  for (const canal of canais) {
+    if (!teste && notificacoes.dedupeBloqueia(estado.registros, evento, canal, d.dedupe, Date.now())) {
+      dedupe += 1;
+      continue;
+    }
+    const canalCfg = config.canais[canal];
+    const registro = {
+      id: novoIdNotificacao(),
+      evento,
+      canal,
+      destino: teste ? notificacoes.DESTINO_TESTE[canal] : canalCfg.destino,
+      titulo: String(d.titulo || '').slice(0, 160),
+      mensagem: String(d.mensagem || '').slice(0, 1000),
+      status: 'nao_enviado',
+      motivo: null,
+      dedupe: d.dedupe || null,
+      referencia: d.referencia || null,
+      teste,
+      criado_em: agora(),
+      atualizado_em: agora(),
+      enviado_em: null,
+      expira_em: null
+    };
+    if (teste) {
+      // Teste passa pela decisão real, mas o destino é fictício interno:
+      // nada sai para terceiro, e o registro diz exatamente por quê.
+      if (!canalCfg.ativo) {
+        registro.status = 'suprimido';
+        registro.motivo = 'Canal desligado — teste suprimido, nada foi enviado.';
+      } else if (canal === 'email' && !transporter) {
+        registro.motivo = 'E-mail não configurado no servidor (SMTP_HOST/SMTP_USER/SMTP_PASS) — teste registrado, nada saiu.';
+      } else if (canal === 'whatsapp' && !whatsappDaEmpresa(id).configurado) {
+        registro.motivo = 'WhatsApp da empresa não configurado (Bot no celular) — teste registrado, nada saiu.';
+      } else if (canal === 'whatsapp' && !whatsappDaEmpresa(id).ativo) {
+        registro.motivo = 'WhatsApp da empresa inativo (Bot no celular) — teste registrado, nada saiu.';
+      } else {
+        registro.motivo = 'Teste com destino fictício interno (' + registro.destino + ') — canal configurado, mas nada foi enviado para terceiro.';
+      }
+    } else if (canal === 'email') {
+      if (!transporter) {
+        registro.motivo = 'E-mail não configurado no servidor (SMTP_HOST/SMTP_USER/SMTP_PASS). Nada foi enviado.';
+      } else {
+        try {
+          await transporter.sendMail({
+            from: SMTP_USER,
+            to: registro.destino,
+            subject: '[LcA-ERP] ' + registro.titulo,
+            text: registro.mensagem
+          });
+          registro.status = 'enviado';
+          registro.enviado_em = agora();
+          registro.motivo = null;
+        } catch (e) {
+          registro.status = 'falha';
+          registro.motivo = 'Falha no envio por e-mail: ' + String(e && e.message || 'erro desconhecido').slice(0, 200);
+        }
+      }
+    } else if (canal === 'whatsapp') {
+      const whats = whatsappDaEmpresa(id);
+      if (!whats.configurado) {
+        registro.motivo = 'WhatsApp da empresa não configurado (Bot no celular). Nada foi enviado.';
+      } else if (!whats.ativo) {
+        registro.motivo = 'WhatsApp da empresa inativo (Bot no celular). Nada foi enviado.';
+      } else {
+        // Fila do serviço do bot da própria empresa: ele busca, envia
+        // pelo número conectado e confirma; só aí vira 'enviado'.
+        registro.status = 'pendente';
+        registro.expira_em = new Date(Date.now() + 7 * 86400000).toISOString();
+        registro.motivo = whats.status === 'CONECTADO'
+          ? 'Na fila do serviço do bot da empresa, aguardando envio e confirmação.'
+          : 'Na fila: aguardando o WhatsApp da empresa conectar (estado atual: ' + estadoWhatsapp(whats) + ').';
+      }
+    }
+    registro.atualizado_em = agora();
+    estado.registros.push(registro);
+    criados.push(registro);
+    auditarNotificacao(estado, d.ator || null, teste ? 'teste' : 'tentativa',
+      evento + ' via ' + canal + ' → ' + registro.status + (registro.motivo ? ' (' + registro.motivo + ')' : ''));
+  }
+  if (criados.length) gravarEstadoNotificacoes(id, estado);
+  return { registros: criados, suprimido: null, dedupe };
+}
+// Eventos de estado (assinatura, contas, estoque) avaliados sob demanda
+// (botão verificar) e pela varredura periódica. Conta/estoque vão em
+// resumo único por dia — anti-spam; assinatura avisa nas faixas 7/3/1
+// dias e, vencida, uma vez por semana de atraso.
+function coletarEventosNotificacao(empresaId) {
+  const id = empresaIdDe(empresaId);
+  const eventos = [];
+  const hojeISO = hoje();
+  const empresa = empresaAssinaturaDe(id);
+  if (empresa) {
+    const { estado } = assinaturaDaEmpresa(empresa);
+    const referencia = estado.referencia || null;
+    const dataBR = referencia ? referencia.split('-').reverse().join('/') : '';
+    if ((estado.situacao === 'trial' || estado.situacao === 'ativa')) {
+      const faixa = notificacoes.faixaVencimento(estado.dias_restantes);
+      if (faixa !== null) {
+        eventos.push({
+          evento: 'assinatura_vencendo',
+          titulo: 'Assinatura vencendo',
+          mensagem: 'A assinatura do LcA-ERP da sua empresa vence em ' + dataBR
+            + ' (' + estado.dias_restantes + ' dia(s)). Renove na tela Assinatura do painel para não interromper o uso.',
+          dedupe: 'assinatura_vencendo:' + referencia + ':' + faixa,
+          referencia: 'assinatura:' + referencia
+        });
+      }
+    } else if (estado.situacao === 'vencida' || estado.situacao === 'bloqueada') {
+      const atraso = Math.abs(Number(estado.dias_restantes) || 0);
+      eventos.push({
+        evento: 'assinatura_vencida',
+        titulo: 'Assinatura vencida',
+        mensagem: 'A assinatura do LcA-ERP da sua empresa venceu em ' + dataBR
+          + ' (' + atraso + ' dia(s) de atraso). Regularize na tela Assinatura do painel.',
+        dedupe: 'assinatura_vencida:' + referencia + ':' + Math.floor(atraso / 7),
+        referencia: 'assinatura:' + referencia
+      });
+    }
+  }
+  const contasVencidas = daEmpresa(id, DB.contas || [])
+    .filter(c => String(c.status || '').toUpperCase() === 'ABERTO' && c.vencimento && String(c.vencimento).slice(0, 10) < hojeISO);
+  if (contasVencidas.length) {
+    const total = contasVencidas.reduce((s, c) => s + Math.abs(Number(c.valor) || 0), 0);
+    const maisAntiga = contasVencidas.map(c => String(c.vencimento).slice(0, 10)).sort()[0];
+    eventos.push({
+      evento: 'conta_vencida',
+      titulo: 'Contas vencidas em aberto',
+      mensagem: 'Sua empresa tem ' + contasVencidas.length + ' conta(s) vencida(s) em aberto, somando '
+        + precoBR(total) + '. A mais antiga venceu em ' + maisAntiga.split('-').reverse().join('/')
+        + '. Veja em Contas no painel do LcA-ERP.',
+      dedupe: 'conta_vencida:' + hojeISO,
+      referencia: 'contas:' + contasVencidas.length
+    });
+  }
+  const produtos = daEmpresa(id, DB.produtos || []).filter(p => String(p.status || 'ATIVO').toUpperCase() === 'ATIVO');
+  const minimoPorProduto = new Map();
+  produtos.forEach(p => {
+    const minimo = Number(p.estoque_minimo);
+    if (Number.isFinite(minimo) && minimo > 0) minimoPorProduto.set(String(p.id), { nome: p.nome || ('Produto ' + p.id), minimo, qty: 0, temLinha: false });
+  });
+  daEmpresa(id, DB.estoque || []).forEach(e => {
+    const item = minimoPorProduto.get(String(e.produto_id));
+    if (item) { item.qty += Number(e.qty) || 0; item.temLinha = true; }
+  });
+  const abaixo = [...minimoPorProduto.values()].filter(i => i.temLinha && i.qty < i.minimo);
+  if (abaixo.length) {
+    const lista = abaixo.slice(0, 5).map(i => i.nome + ' (' + i.qty + ' de ' + i.minimo + ')').join('; ');
+    eventos.push({
+      evento: 'estoque_minimo',
+      titulo: 'Estoque abaixo do mínimo',
+      mensagem: abaixo.length + ' produto(s) abaixo do estoque mínimo: ' + lista
+        + (abaixo.length > 5 ? ' e outros.' : '.') + ' Veja em Estoque no painel do LcA-ERP.',
+      dedupe: 'estoque_minimo:' + hojeISO,
+      referencia: 'estoque:' + abaixo.length
+    });
+  }
+  return eventos;
+}
+async function verificarNotificacoesEmpresa(empresaId, ator) {
+  const id = empresaIdDe(empresaId);
+  const estado = lerEstadoNotificacoes(id);
+  // Pendente vencido (bot nunca buscou em 7 dias) vira não-enviado claro.
+  let mudou = false;
+  estado.registros.forEach(r => {
+    if (r.status === 'pendente' && r.expira_em && r.expira_em < agora()) {
+      r.status = 'nao_enviado';
+      r.motivo = 'Expirou na fila: o serviço do bot da empresa não confirmou o envio em 7 dias.';
+      r.atualizado_em = agora();
+      mudou = true;
+    }
+  });
+  if (mudou) gravarEstadoNotificacoes(id, estado);
+  const resultado = { avaliados: 0, registros: [], suprimidos: [], dedupe: 0 };
+  for (const ev of coletarEventosNotificacao(id)) {
+    resultado.avaliados += 1;
+    const r = await dispararNotificacao(id, ev.evento, { ...ev, ator: ator || null });
+    resultado.registros.push(...r.registros);
+    resultado.dedupe += r.dedupe || 0;
+    if (r.suprimido) resultado.suprimidos.push({ evento: ev.evento, motivo: r.suprimido });
+  }
+  return resultado;
+}
+function exigirAdminNotificacoes(req, res) {
+  if (!ehAdminERP(req.usuario || {})) {
+    res.status(403).json({ sucesso: false, erro: 'Somente a administração da empresa configura as notificações.' });
+    return false;
+  }
+  return true;
+}
+app.get('/api/notificacoes', (req, res) => {
+  if (!exigirAdminNotificacoes(req, res)) return;
+  res.json({ sucesso: true, ...visaoNotificacoes(empresaIdDe(req)) });
+});
+app.post('/api/notificacoes', (req, res) => {
+  if (!exigirAdminNotificacoes(req, res)) return;
+  const empresaId = empresaIdDe(req);
+  const estado = lerEstadoNotificacoes(empresaId);
+  const validacao = notificacoes.validarSalvar(req.body || {}, estado.config);
+  if (validacao.erro) return res.status(400).json({ sucesso: false, erro: validacao.erro });
+  const ator = { nome: (req.usuario && req.usuario.nome) || '', matricula: (req.usuario && req.usuario.matricula) || '' };
+  const antes = notificacoes.canaisAtivos(estado.config);
+  estado.config = notificacoes.aplicarOptIn(validacao.config, ator, agora());
+  const depois = notificacoes.canaisAtivos(estado.config);
+  // Desligar vale na hora: pendente de canal desligado é suprimido já.
+  let cancelados = 0;
+  estado.registros.forEach(r => {
+    if (r.status === 'pendente' && !estado.config.canais[r.canal].ativo) {
+      r.status = 'suprimido';
+      r.motivo = 'Canal desligado pelo ADM antes do envio — suprimido.';
+      r.atualizado_em = agora();
+      cancelados += 1;
+    }
+  });
+  const eventosLigados = notificacoes.EVENTO_IDS.filter(e => estado.config.eventos[e]);
+  auditarNotificacao(estado, ator, 'configuracao',
+    'Canais ativos: ' + (depois.join(', ') || 'nenhum') + ' (antes: ' + (antes.join(', ') || 'nenhum') + ')'
+    + '; eventos: ' + (eventosLigados.join(', ') || 'nenhum')
+    + '; opt-in: ' + (estado.config.opt_in.ativo ? 'ativo' : 'inativo')
+    + (cancelados ? '; pendentes suprimidos: ' + cancelados : ''));
+  gravarEstadoNotificacoes(empresaId, estado);
+  res.json({
+    sucesso: true,
+    mensagem: depois.length
+      ? 'Notificações ligadas (' + depois.join(' + ') + '). Opt-in registrado.'
+      : 'Notificações desligadas. Nada será enviado.',
+    pendentes_suprimidos: cancelados,
+    ...visaoNotificacoes(empresaId)
+  });
+});
+app.post('/api/notificacoes/teste', async (req, res) => {
+  if (!exigirAdminNotificacoes(req, res)) return;
+  const empresaId = empresaIdDe(req);
+  const canal = req.body && req.body.canal ? String(req.body.canal) : null;
+  if (canal && !notificacoes.CANAIS.includes(canal)) {
+    return res.status(400).json({ sucesso: false, erro: 'Canal inválido. Use email ou whatsapp.' });
+  }
+  const ator = { nome: (req.usuario && req.usuario.nome) || '', matricula: (req.usuario && req.usuario.matricula) || '' };
+  const r = await dispararNotificacao(empresaId, 'teste', {
+    teste: true,
+    canais: canal ? [canal] : notificacoes.CANAIS,
+    titulo: 'Teste de notificação',
+    mensagem: 'Teste de notificação do LcA-ERP (destino fictício interno).',
+    ator
+  });
+  res.json({
+    sucesso: true,
+    mensagem: 'Teste registrado com destino fictício interno — nada foi enviado para terceiro. Veja o motivo em cada registro.',
+    ...visaoNotificacoes(empresaId),
+    tentativas: r.registros
+  });
+});
+app.post('/api/notificacoes/verificar', async (req, res) => {
+  if (!exigirAdminNotificacoes(req, res)) return;
+  const empresaId = empresaIdDe(req);
+  const ator = { nome: (req.usuario && req.usuario.nome) || '', matricula: (req.usuario && req.usuario.matricula) || '' };
+  const resultado = await verificarNotificacoesEmpresa(empresaId, ator);
+  res.json({
+    sucesso: true,
+    mensagem: resultado.avaliados
+      ? 'Verificação feita: ' + resultado.avaliados + ' evento(s) presente(s), '
+        + resultado.registros.length + ' tentativa(s) registrada(s)'
+        + (resultado.dedupe ? ', ' + resultado.dedupe + ' já avisado(s) (anti-spam)' : '') + '.'
+      : 'Verificação feita: nenhum evento presente agora (assinatura, contas vencidas e estoque mínimo em dia).',
+    ...visaoNotificacoes(empresaId),
+    avaliados: resultado.avaliados,
+    tentativas: resultado.registros,
+    suprimidos: resultado.suprimidos,
+    dedupe: resultado.dedupe
+  });
+});
+// Fila do serviço do bot: só a empresa dona do token do serviço busca e
+// confirma os pendentes dela; token de outra empresa não vê nada aqui.
+function empresaDaFilaNotificacoes(req, res) {
+  const token = req.get('x-bot-token') || (req.body && req.body.token) || req.query.token || '';
+  let cfg = empresaPorTokenServico(token);
+  if (!cfg && token && process.env.BOT_TOKEN && segredoValido(token, process.env.BOT_TOKEN)) {
+    cfg = whatsappDaEmpresa(EMPRESA_PADRAO);
+  }
+  if (!cfg) {
+    res.status(401).json({ sucesso: false, erro: 'Token do bot inválido.' });
+    return null;
+  }
+  return cfg;
+}
+app.get('/api/bot/notificacoes/fila', (req, res) => {
+  const cfg = empresaDaFilaNotificacoes(req, res);
+  if (!cfg) return;
+  const estado = lerEstadoNotificacoes(cfg.empresa_id);
+  const pendentes = estado.config.canais.whatsapp.ativo
+    ? estado.registros.filter(r => r.canal === 'whatsapp' && r.status === 'pendente' && !r.teste
+      && (!r.expira_em || r.expira_em >= agora()))
+    : [];
+  res.json({
+    sucesso: true,
+    empresa_id: cfg.empresa_id,
+    notificacoes: pendentes.slice(0, 20).map(r => ({
+      id: r.id, evento: r.evento, destino: r.destino, titulo: r.titulo, mensagem: r.mensagem, criado_em: r.criado_em
+    }))
+  });
+});
+app.post('/api/bot/notificacoes/confirmar', (req, res) => {
+  const cfg = empresaDaFilaNotificacoes(req, res);
+  if (!cfg) return;
+  const idRegistro = String((req.body && req.body.id) || '');
+  const estado = lerEstadoNotificacoes(cfg.empresa_id);
+  const registro = estado.registros.find(r => r.id === idRegistro && r.canal === 'whatsapp');
+  if (!registro) return res.status(404).json({ sucesso: false, erro: 'Notificação não encontrada nesta empresa.' });
+  if (registro.status !== 'pendente') {
+    return res.json({ sucesso: true, ja_resolvido: true, status: registro.status });
+  }
+  if (req.body && req.body.enviado === true) {
+    registro.status = 'enviado';
+    registro.enviado_em = agora();
+    registro.motivo = null;
+  } else {
+    registro.status = 'falha';
+    registro.motivo = 'O serviço do bot não conseguiu enviar: '
+      + String((req.body && req.body.erro) || 'erro não informado').slice(0, 200);
+  }
+  registro.atualizado_em = agora();
+  auditarNotificacao(estado, null, 'confirmacao_bot', registro.evento + ' via whatsapp → ' + registro.status);
+  gravarEstadoNotificacoes(cfg.empresa_id, estado);
+  res.json({ sucesso: true, status: registro.status });
+});
+// Novo pedido da loja avisa na hora (se o ADM ligou o evento e um canal).
+function notificarNovoPedidoLoja(pedido) {
+  const empresaId = empresaIdDe(pedido);
+  const estado = lerEstadoNotificacoes(empresaId);
+  if (!estado.config.eventos.novo_pedido_loja || !notificacoes.canaisAtivos(estado.config).length) return;
+  dispararNotificacao(empresaId, 'novo_pedido_loja', {
+    titulo: 'Novo pedido da loja',
+    mensagem: 'Novo pedido ' + (pedido.numero || pedido.id) + ' na loja da sua empresa: '
+      + (pedido.cliente_nome || 'cliente') + ', total ' + precoBR(pedido.total)
+      + ' (' + (pedido.tipo_entrega || 'entrega') + '). Veja em Pedidos da loja no painel do LcA-ERP.',
+    dedupe: 'novo_pedido_loja:' + pedido.id,
+    referencia: 'pedido:' + pedido.id
+  }).catch(e => console.error('[notificacoes] novo pedido:', e && e.message));
+}
+// Varredura periódica dos eventos de estado, só para empresas com
+// opt-in ativo. 6 em 6 horas; a primeira 5 min após subir.
+function varrerNotificacoes() {
+  try {
+    const ids = new Set();
+    (DB.configuracoes_sistema || []).forEach(r => {
+      if (r && r.chave === 'notificacoes') ids.add(Number(r.empresa_id) || EMPRESA_PADRAO);
+    });
+    ids.forEach(id => {
+      const estado = lerEstadoNotificacoes(id);
+      if (!estado.config.opt_in.ativo) return;
+      verificarNotificacoesEmpresa(id, null)
+        .catch(e => console.error('[notificacoes] varredura empresa', id, e && e.message));
+    });
+  } catch (e) { console.error('[notificacoes] varredura:', e && e.message); }
+}
+const timerNotificacoes = setInterval(varrerNotificacoes, 6 * 3600000);
+if (timerNotificacoes.unref) timerNotificacoes.unref();
+const timerNotificacoesInicial = setTimeout(varrerNotificacoes, 5 * 60000);
+if (timerNotificacoesInicial.unref) timerNotificacoesInicial.unref();
+
 // Chat do painel: registra o atendimento no ERP e NUNCA envia pelo WhatsApp.
 const botVendas = require('./bot-vendas');
 app.post('/api/bot/chat', async (req, res, next) => {
@@ -10856,6 +11304,8 @@ async function pedidoSiteHandler(req, res) {
     }
   } catch (e) { console.error('Erro na integração contábil do pedido site:', e.message); }
   saveDB();
+  // Aviso ao ADM (opt-in): novo pedido da loja, sem atrasar a resposta.
+  try { notificarNovoPedidoLoja(pedido); } catch (e) { console.error('[notificacoes] novo pedido:', e && e.message); }
   res.json({ sucesso: true, pedido_id: pedido.id, numero: pedido.numero, total: pedido.total, cupom_aplicado: cupomValido, empresa_id: empresaId, loja_url: caminhoLojaEmpresa(empresaId) });
 }
 
@@ -11017,7 +11467,7 @@ const SMTP_USER = process.env.SMTP_USER;
 const SMTP_PASS = process.env.SMTP_PASS;
 let transporter = null;
 if (nodemailer && SMTP_HOST && SMTP_USER && SMTP_PASS) {
-  transporter = nodemailer.createTransport({ host: SMTP_HOST, port: SMTP_PORT, secure: false, auth: { user: SMTP_USER, pass: SMTP_PASS } });
+  transporter = nodemailer.createTransport({ host: SMTP_HOST, port: SMTP_PORT, secure: false, auth: { user: SMTP_USER, pass: SMTP_PASS }, connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 20000 });
   console.log('📧 Email configurado:', SMTP_USER);
 }
 app.get('/api/email/status', (req, res) => res.json({ configurado: !!transporter, host: SMTP_HOST || 'não configurado', usuario: SMTP_USER || '' }));

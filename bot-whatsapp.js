@@ -43,11 +43,47 @@ client.on('authenticated', () => console.log('WhatsApp autenticado.'));
 client.on('ready', async () => {
   console.log('Bot pronto para responder.');
   await avisar('', 'CONECTADO');
+  enviarNotificacoesPendentes();
+  setInterval(enviarNotificacoesPendentes, 30000);
 });
 client.on('disconnected', async (motivo) => {
   console.log('Desconectado:', motivo);
   await avisar('', 'DESCONECTADO');
 });
+
+// Notificações ao ADM: busca a fila da empresa dona do BOT_TOKEN,
+// envia pelo número conectado e confirma no ERP (só aí vira 'enviado'
+// no painel). Sem opt-in/canal ligado, a fila vem vazia.
+let buscandoFila = false;
+async function enviarNotificacoesPendentes() {
+  if (buscandoFila || !TOKEN) return;
+  buscandoFila = true;
+  try {
+    const r = await fetch(ERP + '/api/bot/notificacoes/fila', {
+      headers: { 'x-bot-token': TOKEN }
+    }).then((x) => x.json()).catch(() => null);
+    const lista = (r && r.notificacoes) || [];
+    for (const n of lista) {
+      let enviado = false;
+      let erro = '';
+      try {
+        const destino = String(n.destino || '').replace(/\D/g, '') + '@c.us';
+        await client.sendMessage(destino, (n.titulo ? '*' + n.titulo + '*\n' : '') + (n.mensagem || ''));
+        enviado = true;
+      } catch (e) { erro = e.message || 'falha ao enviar'; }
+      await fetch(ERP + '/api/bot/notificacoes/confirmar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-bot-token': TOKEN },
+        body: JSON.stringify({ id: n.id, enviado, erro })
+      }).catch(() => {});
+      console.log('[notificacao]', n.id, enviado ? 'enviada' : 'falhou: ' + erro);
+    }
+  } catch (e) {
+    console.error('[notificacao] fila:', e.message);
+  } finally {
+    buscandoFila = false;
+  }
+}
 
 client.on('message', async (msg) => {
   try {
