@@ -89,6 +89,10 @@ A disponibilidade de cada módulo depende das migrações aplicadas no Supabase 
 - Nenhuma tela mostra sucesso sem confirmação do servidor. Painéis que guardam dado só no navegador são rotulados **“(neste aparelho)”** e não se confundem com o registro oficial.
 - Nenhuma página exibe número fictício como se fosse real; recurso que ainda não existe avisa em vez de fingir sucesso.
 
+### Operação por voz
+
+Botão de microfone no painel (Web Speech do navegador, com comando digitado como alternativa): abrir telas, achar filial por nome/cidade/código, buscar produto/cliente, ler resumo, ver pontuação e fazer comunicado às filiais com prévia e confirmação. A voz confirma o comando antes de executar (“Confirmado, vou verificar a pontuação”), fala pausadamente e sempre diz de que é e qual é o valor (“o score é 100 de 100”, “289 reais e 90 centavos”), nunca número solto. Áudio não é gravado nem enviado ao nosso servidor.
+
 ### Idiomas
 
 Português é o padrão e permanece idêntico. Inglês e espanhol estão em implantação (fase 1 publicada): seletor de idioma nas páginas públicas, loja, login e menu do painel, com preferência salva. Telas internas profundas ainda podem cair para português nesta fase.

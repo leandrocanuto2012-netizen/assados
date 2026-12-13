@@ -203,3 +203,40 @@ test('matriz de erros: mensagens claras em português (tela e voz)', () => {
   assert.ok(voz.EXEMPLOS.includes('achar filial Curitiba'));
   assert.ok(voz.EXEMPLOS.includes('fazer comunicado às filiais'));
 });
+
+test('textoParaFala: diz de que é e qual é, nunca número solto', () => {
+  assert.equal(voz.textoParaFala('Score: 100'), 'O score é 100 de 100.');
+  assert.equal(voz.textoParaFala('Score da ponte: 100.0'),
+    'A pontuação é do score da ponte. O score é 100 de 100.');
+  assert.equal(voz.textoParaFala('Faturamento do mês atual: R$ 289,90'),
+    'Faturamento do mês atual é 289 reais e 90 centavos');
+  assert.equal(voz.textoParaFala('R$ 79,90/mês'), '79 reais e 90 centavos por mês');
+  assert.equal(voz.textoParaFala('R$ 1.234,56'), '1234 reais e 56 centavos');
+  assert.equal(voz.textoParaFala('Margem: 100%'), 'Margem é 100 por cento');
+  assert.equal(voz.textoParaFala('Margem pct: 12,5'), 'Margem por cento é 12 vírgula 5');
+  assert.equal(voz.textoParaFala('Vence em 18/12/2026'), 'Vence em 18 de dezembro de 2026');
+  assert.equal(voz.textoParaFala('Achei 1 resultado(s):'), 'Achei 1 resultado é');
+  assert.equal(voz.textoParaFala('Achei 3 resultado(s)'), 'Achei 3 resultados');
+  assert.equal(voz.textoParaFala('Comunicado enviado para 2 filial(is).'),
+    'Comunicado enviado para 2 filiais.');
+  assert.equal(voz.textoParaFala('Frango — R$ 49,90 — estoque 3'),
+    'Frango. 49 reais e 90 centavos. estoque de 3 unidades');
+  assert.equal(voz.textoParaFala('estoque 1'), 'estoque de 1 unidade');
+  assert.ok(!/\(s\)|R\$|%/.test(voz.textoParaFala('Score: 87 · R$ 10,00 · 50% · 2 item(ns)'.replace('(ns)', '(s)'))));
+});
+
+test('confirmação de comando e fala pausada', () => {
+  assert.equal(voz.VELOCIDADE_FALA, 0.85);
+  assert.equal(voz.analisarComando('ver pontuação', TELAS).tipo, 'pontuacao');
+  assert.equal(voz.analisarComando('qual é a pontuação', TELAS).tipo, 'pontuacao');
+  assert.equal(voz.confirmarComando({ tipo: 'pontuacao' }, 'pt'),
+    'Confirmado, vou verificar a pontuação.');
+  assert.equal(voz.confirmarComando({ tipo: 'resumo' }, 'pt'),
+    'Confirmado, vou ler o resumo.');
+  assert.equal(voz.confirmarComando({ tipo: 'buscar-filial' }, 'pt'),
+    'Confirmado, vou procurar a filial.');
+  assert.equal(voz.confirmarComando({ tipo: 'abrir', rotulo: 'Estoque' }, 'pt'),
+    'Confirmado, vou abrir Estoque.');
+  assert.equal(voz.confirmarComando({ tipo: 'desconhecido' }, 'pt'), '');
+  assert.equal(voz.confirmarComando({ tipo: 'parar' }, 'pt'), '');
+});

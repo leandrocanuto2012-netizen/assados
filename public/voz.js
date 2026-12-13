@@ -193,6 +193,9 @@
     if (/^(cancelar|cancela|nao|desistir|cancel|no)$/.test(t)) return { tipo: 'cancelar' };
     if (/^(ler resumo|resumo|resumo da tela|ler a tela|leia o resumo|summary|resumen)$/.test(t) ||
         /^(ler|leia|fala|fale)\s+(o\s+)?resumo/.test(t)) return { tipo: 'resumo' };
+    if (/^(ver|mostrar|ler|leia|fala|fale|qual e|qual|check|show|read)?\s*(a\s+|o\s+)?(pontuacao|score|nota)( da empresa| do diagnostico)?$/.test(t)) {
+      return { tipo: 'pontuacao' };
+    }
 
     var mOrdinal = t.match(/^(a\s+|o\s+)?(primeira|primeiro|segunda|segundo|terceira|terceiro|quarta|quarto|quinta|quinto|first|second|third|primera|primero)$/) ||
       t.match(/^(numero|opcao|item)\s+(\d+)$/);
@@ -304,6 +307,131 @@
     };
   }
 
+  /* Velocidade da fala: pausada, para acompanhar sem esforço. */
+  var VELOCIDADE_FALA = 0.85;
+
+  var MESES_FALA = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho',
+    'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+
+  /* Converte o texto da tela em texto para FALAR: sempre diz de que é e
+   * qual é o valor, nunca número solto. "Score: 100" vira "O score é 100
+   * de 100."; "R$ 289,90" vira "289 reais e 90 centavos"; "100%" vira
+   * "100 por cento"; "18/12/2026" vira "18 de dezembro de 2026";
+   * "2 resultado(s)" vira "2 resultados"; separadores viram pausa. */
+  function textoParaFala(texto) {
+    var s = String(texto == null ? '' : texto).replace(/\s+/g, ' ').trim();
+    if (!s) return s;
+    /* Score/pontuação com contexto: de que é + qual é. */
+    s = s.replace(/\bscore\b([^:.\n]{0,40}?):\s*(\d+(?:[.,]\d+)?)(?:\s*\/\s*100)?/gi,
+      function (m, contexto, valor) {
+        var v = String(valor).replace(/[.,]0$/, '');
+        var ctx = String(contexto || '').trim();
+        return (ctx ? 'A pontuação é do score ' + ctx + '. ' : '') +
+          'O score é ' + v + ' de 100.';
+      });
+    s = s.replace(/\bpontua[çc][ãa]o\b([^:.\n]{0,40}?):\s*(\d+(?:[.,]\d+)?)(?:\s*\/\s*100)?/gi,
+      function (m, contexto, valor) {
+        var v = String(valor).replace(/[.,]0$/, '');
+        var ctx = String(contexto || '').trim();
+        return (ctx ? 'A pontuação é ' + ctx + '. ' : '') +
+          'A pontuação é ' + v + ' de 100.';
+      });
+    /* Dinheiro por extenso compreensível. */
+    s = s.replace(/R\$\s*([\d.]+)(?:,(\d{1,2}))?\s*(\/m[êe]s)?/g,
+      function (m, reais, centavos, porMes) {
+        var r = Number(String(reais).replace(/\./g, ''));
+        var c = centavos ? Number(String(centavos).padEnd(2, '0')) : 0;
+        var partes = [];
+        if (r > 0 || c === 0) partes.push(r + (r === 1 ? ' real' : ' reais'));
+        if (c > 0) partes.push(c + (c === 1 ? ' centavo' : ' centavos'));
+        return partes.join(' e ') + (porMes ? ' por mês' : '');
+      });
+    /* Data e hora faladas. */
+    s = s.replace(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g, function (m, d, mes, ano) {
+      var nome = MESES_FALA[Number(mes) - 1];
+      return nome ? Number(d) + ' de ' + nome + ' de ' + ano : m;
+    });
+    s = s.replace(/\b([01]?\d|2[0-3]):([0-5]\d)\b/g, function (m, h, min) {
+      return Number(h) + (Number(h) === 1 ? ' hora' : ' horas') +
+        (Number(min) > 0 ? ' e ' + Number(min) + (Number(min) === 1 ? ' minuto' : ' minutos') : '');
+    });
+    /* Porcentagem e decimais. */
+    s = s.replace(/(\d+(?:[.,]\d+)?)\s*%/g, '$1 por cento');
+    s = s.replace(/\bpct\b/gi, 'por cento');
+    s = s.replace(/\bqtd\b\.?/gi, 'quantidade');
+    /* Plural entre parênteses, conforme a quantidade. */
+    s = s.replace(/(\d+)\s+([A-Za-zÀ-ÿ]+)\((is|es|s)\)/g, function (m, n, palavra, sufixo) {
+      if (Number(n) === 1) return n + ' ' + palavra;
+      if (palavra.toLowerCase() === 'filial') return n + ' filiais';
+      return n + ' ' + palavra + (sufixo === 's' ? 's' : sufixo);
+    });
+    s = s.replace(/\((?:is|es|s)\)/g, '');
+    /* Estoque com unidade, nunca número solto. */
+    s = s.replace(/\bestoque\s+(\d+(?:[.,]\d+)?)\b/gi, function (m, n) {
+      return 'estoque de ' + n + (Number(String(n).replace(',', '.')) === 1 ? ' unidade' : ' unidades');
+    });
+    /* Opções numeradas e rótulo: valor ("Faturamento: X" -> "é X"). */
+    s = s.replace(/(^|\.\s+)(\d+):\s*/g, '$1Opção $2. ');
+    s = s.replace(/([A-Za-zÀ-ÿ][^:.\n]{0,60}?):\s*/g, '$1 é ');
+    /* Separadores viram pausa; decimal solto vira "vírgula". */
+    s = s.replace(/\s*[—–·;|]\s*/g, '. ');
+    s = s.replace(/(\d+)[.,](\d+)\b/g, function (m, a, b) {
+      return Number(b) === 0 ? a : a + ' vírgula ' + b;
+    });
+    s = s.replace(/\s+/g, ' ').replace(/\.\s*\./g, '.').replace(/\s+([.,])/g, '$1').trim();
+    return s;
+  }
+
+  /* Confirmação falada do comando, antes de executar: a pessoa ouve que
+   * o sistema entendeu, ele executa e depois retorna o resultado. */
+  function confirmarComando(cmd, codigo) {
+    if (!cmd) return '';
+    var pt = {
+      'pontuacao': 'Confirmado, vou verificar a pontuação.',
+      'resumo': 'Confirmado, vou ler o resumo.',
+      'buscar-filial': 'Confirmado, vou procurar a filial.',
+      'buscar-produto': 'Confirmado, vou procurar o produto.',
+      'buscar-cliente': 'Confirmado, vou procurar o cliente.',
+      'buscar-geral': 'Confirmado, vou procurar.',
+      'comunicado': 'Confirmado, vou preparar o comunicado às filiais.',
+      'voltar': 'Confirmado, vou voltar.',
+      'ajuda': 'Confirmado, vou dizer os comandos.',
+      'escolha': 'Confirmado, vou abrir a opção escolhida.'
+    };
+    var en = {
+      'pontuacao': 'Confirmed, I will check the score.',
+      'resumo': 'Confirmed, I will read the summary.',
+      'buscar-filial': 'Confirmed, I will look for the branch.',
+      'buscar-produto': 'Confirmed, I will look for the product.',
+      'buscar-cliente': 'Confirmed, I will look for the customer.',
+      'buscar-geral': 'Confirmed, I will search.',
+      'comunicado': 'Confirmed, I will prepare the announcement.',
+      'voltar': 'Confirmed, going back.',
+      'ajuda': 'Confirmed, I will list the commands.',
+      'escolha': 'Confirmed, opening your choice.'
+    };
+    var es = {
+      'pontuacao': 'Confirmado, voy a verificar la puntuación.',
+      'resumo': 'Confirmado, voy a leer el resumen.',
+      'buscar-filial': 'Confirmado, voy a buscar la sucursal.',
+      'buscar-produto': 'Confirmado, voy a buscar el producto.',
+      'buscar-cliente': 'Confirmado, voy a buscar el cliente.',
+      'buscar-geral': 'Confirmado, voy a buscar.',
+      'comunicado': 'Confirmado, voy a preparar el comunicado.',
+      'voltar': 'Confirmado, voy a volver.',
+      'ajuda': 'Confirmado, voy a decir los comandos.',
+      'escolha': 'Confirmado, voy a abrir la opción elegida.'
+    };
+    var mapa = codigo === 'en' ? en : (codigo === 'es' ? es : pt);
+    if (cmd.tipo === 'abrir') {
+      var rotulo = cmd.rotulo || cmd.view || '';
+      if (codigo === 'en') return 'Confirmed, opening ' + rotulo + '.';
+      if (codigo === 'es') return 'Confirmado, voy a abrir ' + rotulo + '.';
+      return 'Confirmado, vou abrir ' + rotulo + '.';
+    }
+    return mapa[cmd.tipo] || '';
+  }
+
   function suporteVoz(janela) {
     var w = janela || {};
     return {
@@ -330,7 +458,7 @@
       lerRespostas: 'Ler respostas em voz alta', parar: 'Parar', fechar: 'Fechar',
       exemplos: 'Exemplos', naoEntendi: 'Não entendi. Tente um destes exemplos:',
       abrindo: 'Abrindo ', voltei: 'Voltei para ', semVolta: 'Não há tela anterior para voltar.',
-      parei: 'Parei de falar.', ajuda: 'Você pode dizer: abrir estoque, buscar produto, achar filial, ler resumo, fazer comunicado às filiais, voltar ou parar.',
+      parei: 'Parei de falar.', ajuda: 'Você pode dizer: abrir estoque, buscar produto, achar filial, ler resumo, ver pontuação, fazer comunicado às filiais, voltar ou parar.',
       confirmacaoTitulo: 'Confirmar antes de continuar',
       escritaAviso: 'Por segurança, a voz não grava nem altera dados. Confirmando, eu abro a tela certa para você concluir com as próprias mãos. Nada foi alterado.',
       confirmar: 'Confirmar', cancelar: 'Cancelar', cancelado: 'Cancelado. Nada foi feito.',
@@ -415,7 +543,7 @@
     }
   };
   var EXEMPLOS = ['abrir estoque', 'achar filial Curitiba', 'buscar produto frango',
-    'buscar cliente Maria', 'ler resumo', 'fazer comunicado às filiais', 'voltar', 'parar'];
+    'buscar cliente Maria', 'ler resumo', 'ver pontuação', 'fazer comunicado às filiais', 'voltar', 'parar'];
 
   var api = {
     normalizar: normalizar, analisarComando: analisarComando,
@@ -425,6 +553,8 @@
     montarPreviaComunicado: montarPreviaComunicado,
     criarFluxoComunicado: criarFluxoComunicado,
     suporteVoz: suporteVoz, idiomaVoz: idiomaVoz, SINONIMOS_TELA: SINONIMOS_TELA,
+    textoParaFala: textoParaFala, confirmarComando: confirmarComando,
+    VELOCIDADE_FALA: VELOCIDADE_FALA,
     TEXTOS: TEXTOS, EXEMPLOS: EXEMPLOS
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
@@ -460,16 +590,25 @@
   }
   function el(id) { return document.getElementById(id); }
 
+  /* Fala pausada (rate 0,85), frases curtas em fila: a confirmação do
+   * comando ("Confirmado, vou verificar…") não é cortada pelo resultado
+   * que vem depois. Quem cancela a fila é comando novo ou "parar". */
   function falar(texto) {
     var caixa = el('lcaVozResposta');
     if (caixa) caixa.textContent = texto;
     var ler = el('lcaVozLer');
     if (!suporte.sintese || (ler && !ler.checked)) return;
     try {
-      window.speechSynthesis.cancel();
-      var fala = new SpeechSynthesisUtterance(String(texto).slice(0, 700));
-      fala.lang = idioma.locale;
-      window.speechSynthesis.speak(fala);
+      var paraFala = textoParaFala(String(texto).slice(0, 900));
+      var frases = paraFala.match(/[^.!?]+[.!?]+|\S[^.!?]*$/g) || [paraFala];
+      frases.forEach(function (frase) {
+        var limpa = frase.trim();
+        if (!limpa) return;
+        var fala = new SpeechSynthesisUtterance(limpa);
+        fala.lang = idioma.locale;
+        fala.rate = VELOCIDADE_FALA;
+        window.speechSynthesis.speak(fala);
+      });
     } catch (e) {}
   }
   function pararFala() { try { if (suporte.sintese) window.speechSynthesis.cancel(); } catch (e) {} }
@@ -656,6 +795,21 @@
     falar(partes.length ? partes.join('. ') : T.resumoVazio);
   }
 
+  /* "Ver pontuação": diz de que é e qual é, sempre os dois juntos. */
+  function lerPontuacao() {
+    var caixa = el('edScoreBox');
+    var texto = caixa ? caixa.textContent.replace(/\s+/g, ' ').trim() : '';
+    var m = texto.match(/(\d+(?:[.,]\d+)?)/);
+    if (!m) {
+      falar('A pontuação ainda não foi calculada nesta tela. Abra a análise EDRAS Ambiente para calcular o score da empresa.');
+      return;
+    }
+    var valor = String(m[1]).replace(/[.,]0$/, '');
+    var analise = texto.match(/[ÚU]ltima an[áa]lise:?\s*(.+)$/i);
+    falar('A pontuação é do score EDRAS Ambiente da empresa. O score é ' + valor + ' de 100.' +
+      (analise ? ' Última análise: ' + analise[1].trim() + '.' : ''));
+  }
+
   /* ---- comunicado às filiais ---- */
   var fluxoComunicado = criarFluxoComunicado(function (previa) {
     return enviarJson('/api/comunicados-filiais/enviar', {
@@ -755,6 +909,11 @@
     var cmd = analisarComando(texto, telasVisiveis());
     var transcrito = el('lcaVozTranscrito');
     if (transcrito) transcrito.textContent = '“' + String(texto || '').trim() + '”';
+    /* Comando novo cancela a fala anterior; confirma antes de executar
+     * e o resultado entra na fila depois da confirmação. */
+    pararFala();
+    var confirmacao = confirmarComando(cmd, idioma.codigo);
+    if (confirmacao) falar(confirmacao);
     switch (cmd.tipo) {
       case 'parar': pararFala(); falar(T.parei); break;
       case 'voltar': {
@@ -766,6 +925,7 @@
       }
       case 'ajuda': falar(T.ajuda); mostrarExemplos(); break;
       case 'resumo': lerResumo(); break;
+      case 'pontuacao': lerPontuacao(); break;
       case 'abrir': limparOpcoes(); abrirTela(cmd.view, cmd.rotulo); break;
       case 'ambiguo':
         falar(T.qualDelas);
