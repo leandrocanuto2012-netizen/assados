@@ -2589,7 +2589,12 @@ app.post('/api/plataforma/empresas/:id/excluir', async (req, res) => {
   // Cascata: todas as tabelas conhecidas com empresa_id + controle
   // do sistema. auditoria_exclusoes fica (é o registro da exclusão,
   // carimbado na empresa da sessão pelo middleware).
-  const tabelas = [...TABELAS.filter(t => t !== 'empresas' && t !== 'auditoria_exclusoes'), 'controle_sistema'];
+  // Tabelas globais sem coluna empresa_id (backup da plataforma):
+  // não têm dado de empresa nenhuma — pular, nunca falhar a cascata.
+  // Teste ao vivo 2026-12-13: backup_settings/backup_runs derrubaram
+  // a exclusão com "column empresa_id does not exist" no meio.
+  const TABELAS_SEM_EMPRESA_ID = new Set(['backup_settings', 'backup_runs']);
+  const tabelas = [...TABELAS.filter(t => t !== 'empresas' && t !== 'auditoria_exclusoes' && !TABELAS_SEM_EMPRESA_ID.has(t)), 'controle_sistema'];
   const removidos = {};
   const falhas = [];
   for (const tabela of tabelas) {
@@ -2598,7 +2603,13 @@ app.post('/api/plataforma/empresas/:id/excluir', async (req, res) => {
     if (USAR_SUPABASE) {
       try {
         const { error } = await supabase.from(tabela).delete().eq('empresa_id', empresaId);
-        if (error) { falhas.push({ tabela, erro: error.message }); continue; }
+        if (error) {
+          // Coluna empresa_id inexistente = tabela global sem dado da
+          // empresa: pular (não é falha). Qualquer outro erro continua
+          // falha real, sem sucesso falso.
+          if (/empresa_id.*does not exist|column .*empresa_id/i.test(error.message || '')) continue;
+          falhas.push({ tabela, erro: error.message }); continue;
+        }
       } catch (e) { falhas.push({ tabela, erro: e.message }); continue; }
     }
     // Memória só muda no que o banco confirmou (sem sucesso falso):
@@ -2632,6 +2643,129 @@ app.post('/api/plataforma/empresas/:id/excluir', async (req, res) => {
     mensagem: 'Empresa "' + nomeEmpresa + '" excluída com todas as verificações.',
     empresa_excluida: { id: empresaId, nome: nomeEmpresa },
     removidos
+  });
+});
+// ===== EXCLUSÃO DE GRUPO (Admin Geral) — TRÊS verificações =====
+// Pedido do Leandro (2026-12-13): "excluir uma empresa e um grupo".
+// Mesmas três verificações da exclusão de empresa, TODAS no servidor:
+//   1. QUEM É: sessão de ADM da plataforma/Admin Geral;
+//   2. SENHA: senha do ADM conferida contra o funcionário da sessão;
+//   3. DIGITAÇÃO: nome exato do grupo + texto 'EXCLUIR'.
+// Excluir grupo NÃO exclui as empresas membros: elas saem do grupo
+// (vínculo limpo e persistido), os diretores são removidos com as
+// sessões de diretoria revogadas e a linha do grupo é apagada.
+// EXCLUIR_GRUPO_PURO_INICIO
+function validarExclusaoGrupo({ ehAdminGeralOk, senhaOk, grupo, confirmacaoNome, confirmacaoTexto }) {
+  if (!ehAdminGeralOk) return { status: 403, erro: 'Somente o administrador geral/plataforma pode excluir grupo.' };
+  if (!grupo) return { status: 404, erro: 'Grupo não encontrado.' };
+  if (!senhaOk) return { status: 403, erro: 'Senha do ADM incorreta. Nada foi excluído.' };
+  const nomeDigitado = String(confirmacaoNome || '').trim().toLowerCase();
+  const nomeGrupo = String(grupo.nome || '').trim().toLowerCase();
+  if (!nomeDigitado || nomeDigitado !== nomeGrupo) return { status: 400, erro: 'Digite o nome exato do grupo para confirmar a exclusão.' };
+  if (String(confirmacaoTexto || '').trim() !== 'EXCLUIR') return { status: 400, erro: 'Digite EXCLUIR para confirmar a exclusão.' };
+  return null;
+}
+// Efeito em memória (puro, testável): desvincula empresas, remove
+// diretores e o grupo. Empresas membros ficam intactas.
+function aplicarExclusaoGrupoMemoria(DBref, grupoId) {
+  const empresasDesvinculadas = [];
+  for (const e of (DBref.empresas || [])) {
+    if (Number(e.grupo_id) === Number(grupoId)) {
+      e.grupo_id = null; e.regiao = null; e.grupo_entrou_em = null; e.grupo_entrou_por = null;
+      empresasDesvinculadas.push(Number(e.id));
+    }
+  }
+  const diretoresRemovidos = (DBref.grupo_diretores || [])
+    .filter(d => Number(d.grupo_id) === Number(grupoId)).map(d => d.id);
+  DBref.grupo_diretores = (DBref.grupo_diretores || []).filter(d => Number(d.grupo_id) !== Number(grupoId));
+  DBref.grupos = (DBref.grupos || []).filter(g => Number(g.id) !== Number(grupoId));
+  return { empresasDesvinculadas, diretoresRemovidos };
+}
+// EXCLUIR_GRUPO_PURO_FIM
+app.get('/api/plataforma/grupos', (req, res) => {
+  if (!ehAdminGeral(req.usuario)) {
+    return res.status(403).json({ sucesso: false, erro: 'Somente o administrador geral/plataforma acessa a lista de grupos.' });
+  }
+  if (gruposIndisponiveis(res)) return;
+  const grupos = (DB.grupos || []).map(g => ({
+    id: g.id,
+    nome: g.nome || '',
+    codigo: g.codigo || null,
+    ativo: g.ativo !== false,
+    empresas: empresasDoGrupo(g.id).map(e => ({ empresa_id: Number(e.id), nome: e.nome || e.razao_social || ('#' + e.id) })),
+    diretores: (DB.grupo_diretores || []).filter(d => Number(d.grupo_id) === Number(g.id)).length
+  }));
+  res.json({ sucesso: true, grupos });
+});
+app.post('/api/plataforma/grupos/:id/excluir', async (req, res) => {
+  if (gruposIndisponiveis(res)) return;
+  const grupo = grupoPorId(Number(req.params.id));
+  const b = req.body || {};
+  const eu = (DB.funcionarios || []).find(f => String(f.id) === String(req.usuario && req.usuario.id))
+    || (DB.funcionarios || []).find(f => String(f.matricula) === String(req.usuario && req.usuario.matricula)
+      && Number(f.empresa_id || EMPRESA_PADRAO) === empresaIdDe(req));
+  const recusa = validarExclusaoGrupo({
+    ehAdminGeralOk: ehAdminGeral(req.usuario),
+    senhaOk: !!(eu && senhaConfere(eu, String(b.senha_usuario || b.senha || ''))),
+    grupo,
+    confirmacaoNome: b.confirmacao_nome,
+    confirmacaoTexto: b.confirmacao_texto
+  });
+  if (recusa) return res.status(recusa.status).json({ sucesso: false, erro: recusa.erro });
+  const grupoId = Number(grupo.id);
+  const nomeGrupo = grupo.nome || ('#' + grupoId);
+  const membros = empresasDoGrupo(grupoId);
+  const diretores = (DB.grupo_diretores || []).filter(d => Number(d.grupo_id) === grupoId);
+  const falhas = [];
+  // 1. Empresas saem do grupo (persistido uma a uma; falha volta o
+  // vínculo na memória daquela empresa e é reportada).
+  const desvinculadas = [];
+  for (const empresa of membros) {
+    const anterior = { grupo_id: empresa.grupo_id, regiao: empresa.regiao || null, grupo_entrou_em: empresa.grupo_entrou_em || null, grupo_entrou_por: empresa.grupo_entrou_por || null };
+    empresa.grupo_id = null; empresa.regiao = null; empresa.grupo_entrou_em = null; empresa.grupo_entrou_por = null;
+    try {
+      await persistirVinculoEmpresa(empresa);
+      desvinculadas.push(Number(empresa.id));
+    } catch (e) {
+      Object.assign(empresa, anterior);
+      falhas.push({ etapa: 'desvincular_empresa_' + empresa.id, erro: e.message });
+    }
+  }
+  if (falhas.length) {
+    return res.status(500).json({
+      sucesso: false,
+      erro: 'Não foi possível desvincular todas as empresas (' + falhas.map(f => f.etapa).join(', ') + '). O grupo NÃO foi excluído; tente de novo.',
+      falhas, empresas_desvinculadas: desvinculadas
+    });
+  }
+  // 2. Diretores removidos no banco (sessões revogadas depois).
+  if (USAR_SUPABASE) {
+    const { error } = await supabase.from('grupo_diretores').delete().eq('grupo_id', grupoId);
+    if (error) {
+      return res.status(500).json({ sucesso: false, erro: 'Empresas desvinculadas, mas os diretores não saíram do banco: ' + error.message + '. O grupo NÃO foi excluído; tente de novo.', empresas_desvinculadas: desvinculadas });
+    }
+    // Camadas do grupo (sql/28) se existirem: limpa sem travar se a
+    // tabela não existir nesta instalação.
+    for (const tabela of ['grupo_valor_marca_historico', 'grupo_prestacoes']) {
+      try { await supabase.from(tabela).delete().eq('grupo_id', grupoId); } catch (e) { /* tabela opcional */ }
+    }
+    const { error: erroGrupo } = await supabase.from('grupos').delete().eq('id', grupoId);
+    if (erroGrupo) {
+      return res.status(500).json({ sucesso: false, erro: 'Empresas desvinculadas e diretores removidos, mas o grupo não saiu do banco: ' + erroGrupo.message + '. Tente de novo.', empresas_desvinculadas: desvinculadas });
+    }
+  }
+  // 3. Memória + sessões de diretoria revogadas.
+  for (const d of diretores) revogarSessoesDiretor(d.id);
+  const efeito = aplicarExclusaoGrupoMemoria(DB, grupoId);
+  if (!USAR_SUPABASE) saveDB();
+  console.log('[EXCLUIR-GRUPO] Grupo', grupoId, nomeGrupo, 'excluído por', (req.usuario && req.usuario.matricula) || '?',
+    'empresas desvinculadas', efeito.empresasDesvinculadas, 'diretores removidos', efeito.diretoresRemovidos.length);
+  return res.json({
+    sucesso: true,
+    mensagem: 'Grupo "' + nomeGrupo + '" excluído. As empresas membros continuam existindo, só saíram do grupo.',
+    grupo_excluido: { id: grupoId, nome: nomeGrupo },
+    empresas_desvinculadas: efeito.empresasDesvinculadas,
+    diretores_removidos: efeito.diretoresRemovidos.length
   });
 });
 // Limite suave de plano para criação nova (filial/grupo/segmento):

@@ -7535,6 +7535,7 @@ function desenharNotificacoes(r){
     + (opt.ativo
       ? '<p class="card-sub" style="margin:8px 0">Ligado por <b>' + escaparHtmlIntegracao(quemOpt || '—') + '</b> em <b>' + escaparHtmlIntegracao(dataHoraBRDe(opt.em)) + '</b> (' + escaparHtmlIntegracao((opt.canais || []).join(' + ')) + '). Desligar os dois canais cancela até o que está pendente na fila.</p>'
       : '<p class="card-sub" style="margin:8px 0">Nenhum aviso sai enquanto os canais estiverem desligados. Ao ligar, fica registrado quem ligou e quando (opt-in).</p>')
+    + '<div class="card" style="margin-top:14px"><div class="card-title"><i data-lucide="landmark"></i> Grupos de empresas</div><div id="adminGeralGrupos"><p class="page-sub">Carregando grupos…</p></div></div>'
     + '<div class="grid-2" style="margin-top:14px">'
     + '<div class="card" style="margin:0"><div class="card-title" style="font-size:15px"><i data-lucide="mail"></i> E-mail</div>'
     + '<label style="display:flex;gap:8px;align-items:center;padding:8px 0;font-size:14px"><input type="checkbox" id="notifEmailAtivo"' + (email.ativo ? ' checked' : '') + '> Receber avisos por e-mail</label>'
@@ -8039,6 +8040,78 @@ function excluirEmpresaAdminGeral(id, nome){
   };
   senhaEl.focus();
 }
+// Exclusão de grupo (Admin Geral) com as mesmas três verificações:
+// senha do ADM, nome exato do grupo e digitar EXCLUIR. As empresas
+// membros NÃO são apagadas — só saem do grupo.
+function excluirGrupoAdminGeral(id, nome){
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-overlay'; overlay.style.zIndex = '360';
+  overlay.innerHTML = '<div class="modal" style="max-width:480px;width:100%">'
+    + '<h2 style="margin-top:0;color:var(--danger)">Excluir grupo</h2>'
+    + '<p>Você está prestes a excluir o grupo <b>' + escaparHtmlIntegracao(nome) + '</b>. As empresas membros <b>não</b> são apagadas — elas só saem do grupo. Os diretores do grupo são removidos. Isso <b>não tem volta</b>.</p>'
+    + '<p class="card-sub">Três verificações de segurança:</p>'
+    + '<div class="form-group"><label>1. Sua senha de ADM</label><input type="password" id="excGrupoSenha" autocomplete="current-password"></div>'
+    + '<div class="form-group"><label>2. Digite o nome exato do grupo</label><input type="text" id="excGrupoNome" placeholder="' + escaparHtmlIntegracao(nome) + '"></div>'
+    + '<div class="form-group"><label>3. Digite EXCLUIR</label><input type="text" id="excGrupoTexto" placeholder="EXCLUIR"></div>'
+    + '<p id="excGrupoErro" style="color:var(--danger);display:none"></p>'
+    + '<div class="form-actions"><button class="btn btn-secondary" id="excGrupoCancelar">Cancelar</button>'
+    + '<button class="btn btn-danger" id="excGrupoConfirmar" disabled>Excluir grupo</button></div></div>';
+  document.body.appendChild(overlay);
+  const senhaEl = overlay.querySelector('#excGrupoSenha');
+  const nomeEl = overlay.querySelector('#excGrupoNome');
+  const textoEl = overlay.querySelector('#excGrupoTexto');
+  const erroEl = overlay.querySelector('#excGrupoErro');
+  const btn = overlay.querySelector('#excGrupoConfirmar');
+  const conferir = function(){
+    btn.disabled = !(senhaEl.value && nomeEl.value.trim().toLowerCase() === String(nome).trim().toLowerCase() && textoEl.value.trim() === 'EXCLUIR');
+  };
+  [senhaEl, nomeEl, textoEl].forEach(function(el){ el.addEventListener('input', conferir); });
+  overlay.querySelector('#excGrupoCancelar').onclick = function(){ overlay.remove(); };
+  btn.onclick = async function(){
+    btn.disabled = true; erroEl.style.display = 'none';
+    const r = await apiPOST('/api/plataforma/grupos/' + id + '/excluir', {
+      senha_usuario: senhaEl.value, confirmacao_nome: nomeEl.value, confirmacao_texto: textoEl.value
+    });
+    if(r && r.sucesso){
+      overlay.remove();
+      toast(r.mensagem || 'Grupo excluído.');
+      renderAdminGeral();
+    } else {
+      erroEl.textContent = (r && r.erro) || 'Não foi possível excluir o grupo.';
+      erroEl.style.display = 'block';
+      conferir();
+    }
+  };
+  senhaEl.focus();
+}
+async function carregarGruposAdminGeral(){
+  const box = document.getElementById('adminGeralGrupos');
+  if(!box) return;
+  const r = await apiGET('/api/plataforma/grupos');
+  if(!box.isConnected) return;
+  if(r.erro || !r.sucesso){
+    box.innerHTML = '<p class="page-sub">' + escaparHtmlIntegracao(r.erro || 'Grupos indisponíveis.') + '</p>';
+    return;
+  }
+  const grupos = r.grupos || [];
+  if(!grupos.length){
+    box.innerHTML = '<p class="page-sub">Nenhum grupo de empresas cadastrado.</p>';
+    return;
+  }
+  box.innerHTML = '<div style="overflow-x:auto"><table class="data-table"><thead><tr><th>Grupo</th><th>Empresas membros</th><th style="text-align:right">Diretores</th><th>Ações</th></tr></thead><tbody>'
+    + grupos.map(function(g){
+        return '<tr><td><b>#' + Number(g.id) + ' ' + escaparHtmlIntegracao(g.nome||'') + '</b>'
+          + (g.codigo ? '<br><span class="card-sub">código ' + escaparHtmlIntegracao(g.codigo) + '</span>' : '')
+          + (g.ativo === false ? '<br><span class="card-sub">inativo</span>' : '') + '</td>'
+          + '<td>' + ((g.empresas||[]).length
+              ? (g.empresas||[]).map(function(e){ return escaparHtmlIntegracao(e.nome||('#'+e.empresa_id)); }).join(', ')
+              : '<span class="card-sub">nenhuma empresa</span>') + '</td>'
+          + '<td style="text-align:right"><b>' + Number(g.diretores||0) + '</b></td>'
+          + '<td><button class="btn btn-sm btn-danger" onclick="excluirGrupoAdminGeral(' + Number(g.id) + ',' + JSON.stringify(String(g.nome||'')).replace(/"/g,'&quot;') + ')">Excluir</button></td></tr>';
+      }).join('')
+    + '</tbody></table></div>'
+    + '<p class="card-sub" style="margin-top:10px">Excluir grupo não apaga as empresas membros: elas saem do grupo e os diretores são removidos, com as três verificações de segurança.</p>';
+}
 async function renderAdminGeral(){
   const c = document.getElementById('content');
   c.innerHTML = '<h1 class="page-title">Administrador Geral</h1><p class="page-sub">Plataforma LcA-ERP: todas as empresas cadastradas (só metadados — plano, usuários, unidades, loja, última atividade e ponte EDRAS), visitas às páginas públicas e saúde do sistema. Dados internos de cada empresa não aparecem aqui.</p>'
@@ -8128,6 +8201,7 @@ async function renderAdminGeral(){
     + '</div>'
     + '<p class="card-sub" style="margin-top:10px">Gerado em ' + escaparHtmlIntegracao(dataHoraBRDash(r.gerado_em)) + '.</p>';
   lucide.createIcons();
+  carregarGruposAdminGeral();
 }
 async function renderGrupoEmpresas(){
   const c = document.getElementById('content');
