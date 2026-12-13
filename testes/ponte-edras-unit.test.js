@@ -112,3 +112,39 @@ test('diagnóstico sem dados: zeros honestos e razões null', () => {
   assert.deepEqual(d.estoque, { itens: 0, valor_estoque: 0, abaixo_minimo_qtd: 0 });
   assert.deepEqual(d.clientes, { ativos_qtd: 0 });
 });
+
+test('diagnóstico: data pura não desloca de dia; tipo/status com espaços; conta sem tipo não classifica', () => {
+  // dataSP simulado igual ao do servidor: instante UTC vira dia SP
+  // (data pura '2026-12-01' viraria 2026-11-30 se passasse por ele).
+  const dataSP = (v) => new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).format(new Date(v));
+  const d = ponte.montarDiagnostico({
+    empresa: { id: 2, nome: 'Mesa' },
+    estado: { autorizado: true, autorizado_em: '2026-12-01T09:00:00.000Z' },
+    hojeISO: '2026-12-13',
+    agoraISO: '2026-12-13T15:00:00.000Z',
+    dataSP,
+    dados: {
+      vendas: [
+        { data: '2026-12-01', total: 70, status: 'CONCLUIDA' }, // dia 1º: mês atual, não anterior
+        { data: '2026-12-13T15:00:00.000Z', total: 30, status: 'CONCLUIDA' }
+      ],
+      contas: [
+        // Despesa pelo fallback do vencimento (data pura na borda da janela).
+        { tipo: 'PAGAR', status: 'BAIXADA', valor: 300, vencimento: '2026-09-15' },
+        // Fallback com vencimento amanhã: fora da janela (não vira "hoje").
+        { tipo: 'PAGAR', status: 'PAGO', valor: 111, vencimento: '2026-12-14' },
+        { tipo: ' receber ', status: ' aberto ', valor: 60, vencimento: '2026-12-11' }, // vencida
+        { tipo: null, status: 'ABERTO', valor: 90, vencimento: '2026-12-12' } // sem tipo: fora das vencidas
+      ],
+      produtos: [{ id: 1, custo: 10, estoque_minimo: 0 }],
+      estoque: [{ produto_id: 1, qty: 1, valor_unitario: 10, estoque_minimo: 2 }], // mínimo da linha vale
+      clientes: []
+    }
+  });
+  assert.deepEqual(d.faturamento, { mes_atual: 100, mes_anterior: 0, total_90d: 100 });
+  assert.equal(d.resultado.despesas_90d, 300);
+  assert.deepEqual(d.contas, { a_receber_aberto: 60, a_pagar_aberto: 0, vencidas_qtd: 1, vencidas_valor: 60 });
+  assert.equal(d.estoque.abaixo_minimo_qtd, 1);
+});

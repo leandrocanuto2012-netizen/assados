@@ -2407,8 +2407,12 @@ app.get('/api/ponte-edras/diagnostico', async (req, res) => {
   if (!ponteEdras.segredoConfere(req.get('X-Ponte-Secret'), segredoServidor)) {
     return res.status(401).json({ erro: 'Segredo da ponte inválido ou ausente' });
   }
-  const empresaId = Number((req.query || {}).empresa_id);
-  if (!Number.isInteger(empresaId) || empresaId <= 0) {
+  // empresa_id estrito: só dígitos (Number() aceitaria '2.0', '0x2',
+  // '2e0' e array de query duplicada — tipo errado é 400, não leitura).
+  const empresaIdBruto = (req.query || {}).empresa_id;
+  const empresaId = typeof empresaIdBruto === 'string' && /^[0-9]+$/.test(empresaIdBruto)
+    ? Number(empresaIdBruto) : NaN;
+  if (!Number.isSafeInteger(empresaId) || empresaId <= 0) {
     return res.status(400).json({ erro: 'Informe empresa_id válido.' });
   }
   const empresa = empresaAssinaturaDe(empresaId);

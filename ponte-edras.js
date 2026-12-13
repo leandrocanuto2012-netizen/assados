@@ -124,9 +124,17 @@ function somarDiasISO(iso, dias) {
 }
 
 function montarDiagnostico({ empresa, estado, dados, hojeISO, agoraISO, dataSP }) {
-  const dia = typeof dataSP === 'function'
-    ? dataSP
-    : (v) => (v ? String(v).slice(0, 10) : '');
+  // Data pura (AAAA-MM-DD, ex.: vencimento da conta) já é o dia de
+  // parede: passar pelo dataSP a deslocaria para o dia anterior
+  // (meia-noite UTC = noite anterior em SP). Só instante com hora
+  // converte para o calendário de São Paulo.
+  const dia = (v) => {
+    if (!v) return '';
+    const s = String(v);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+    return typeof dataSP === 'function' ? dataSP(v) : s.slice(0, 10);
+  };
+  const norm = (v) => String(v || '').trim().toUpperCase();
   const vendas = (dados && dados.vendas) || [];
   const contas = (dados && dados.contas) || [];
   const estoque = (dados && dados.estoque) || [];
@@ -140,7 +148,7 @@ function montarDiagnostico({ empresa, estado, dados, hojeISO, agoraISO, dataSP }
   const inicioMesAnterior = fimMesAnterior.slice(0, 8) + '01';
 
   const vendaValida = (v) => {
-    const status = String((v && v.status) || '').toUpperCase();
+    const status = norm(v && v.status);
     return !!v && !status.includes('CANCEL') && !status.includes('ESTORN');
   };
   const valorVenda = (v) => Number(v.total ?? v.valor_total ?? v.valor ?? 0) || 0;
@@ -154,22 +162,24 @@ function montarDiagnostico({ empresa, estado, dados, hojeISO, agoraISO, dataSP }
   const total90 = arred2(vendas90.reduce((s, v) => s + v.valor, 0));
 
   const despesas90 = arred2(contas.filter(c => {
-    if (!c || !TIPOS_PAGAR.includes(String(c.tipo || '').toUpperCase())) return false;
-    if (!STATUS_CONTA_BAIXADA.includes(String(c.status || '').toUpperCase())) return false;
+    if (!c || !TIPOS_PAGAR.includes(norm(c.tipo))) return false;
+    if (!STATUS_CONTA_BAIXADA.includes(norm(c.status))) return false;
     const d = dia(c.data_pagamento || c.pago_em || c.vencimento);
     return d >= inicio && d <= fim;
   }).reduce((s, c) => s + (Number(c.valor_pago ?? c.valor ?? 0) || 0), 0));
   const resultado90 = arred2(total90 - despesas90);
 
   const contasAbertas = contas.filter(c => c
-    && STATUS_CONTA_ABERTA.includes(String(c.status || '').toUpperCase()));
+    && STATUS_CONTA_ABERTA.includes(norm(c.status)));
   const valorAberto = (c) => Number(c.valor_aberto ?? c.valor ?? 0) || 0;
   const somaAbertas = (tipos) => arred2(contasAbertas
-    .filter(c => tipos.includes(String(c.tipo || '').toUpperCase()))
+    .filter(c => tipos.includes(norm(c.tipo)))
     .reduce((s, c) => s + valorAberto(c), 0));
   // Vencidas: abertas (receber + pagar) com vencimento antes de hoje.
+  // Conta sem tipo conhecido não é classificada (não inventa lado).
   const vencidas = contasAbertas.filter(c => {
-    const v = String(c.vencimento || '').slice(0, 10);
+    if (!TIPOS_RECEBER.includes(norm(c.tipo)) && !TIPOS_PAGAR.includes(norm(c.tipo))) return false;
+    const v = dia(c.vencimento);
     return v && v < fim;
   });
 
@@ -199,12 +209,13 @@ function montarDiagnostico({ empresa, estado, dados, hojeISO, agoraISO, dataSP }
     if (agg.qty > 0) itensEstoque += 1;
     valorEstoque += agg.valor;
     const produto = produtoPorId.get(chave);
-    const minimo = Number((produto && produto.estoque_minimo) ?? agg.minimo ?? 0) || 0;
+    const minimoProduto = Number(produto && produto.estoque_minimo) || 0;
+    const minimo = minimoProduto > 0 ? minimoProduto : agg.minimo;
     if (minimo > 0 && agg.qty < minimo) abaixoMinimo += 1;
   }
 
   const clientesAtivos = clientes.filter(c => c && c.ativo !== false
-    && String(c.status || '').toUpperCase() !== 'INATIVO').length;
+    && norm(c.status) !== 'INATIVO').length;
 
   return {
     empresa: { id: Number(empresa.id), nome: empresa.nome || ('Empresa ' + empresa.id) },
