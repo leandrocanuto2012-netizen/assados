@@ -7995,6 +7995,50 @@ async function tiRemoverExcecaoHorario(id){
   }
 }
 
+// Exclusão de empresa (Admin Geral) com três verificações: senha do
+// ADM, nome exato da empresa e digitar EXCLUIR. O servidor confere
+// as três de novo — aqui só habilita o botão com tudo preenchido.
+function excluirEmpresaAdminGeral(id, nome){
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-overlay'; overlay.style.zIndex = '360';
+  overlay.innerHTML = '<div class="modal" style="max-width:480px;width:100%">'
+    + '<h2 style="margin-top:0;color:var(--danger)">Excluir empresa</h2>'
+    + '<p>Você está prestes a excluir <b>' + escaparHtmlIntegracao(nome) + '</b> com unidades, usuários e todos os dados dela. Isso <b>não tem volta</b>.</p>'
+    + '<p class="card-sub">Três verificações de segurança:</p>'
+    + '<div class="form-group"><label>1. Sua senha de ADM</label><input type="password" id="excEmpresaSenha" autocomplete="current-password"></div>'
+    + '<div class="form-group"><label>2. Digite o nome exato da empresa</label><input type="text" id="excEmpresaNome" placeholder="' + escaparHtmlIntegracao(nome) + '"></div>'
+    + '<div class="form-group"><label>3. Digite EXCLUIR</label><input type="text" id="excEmpresaTexto" placeholder="EXCLUIR"></div>'
+    + '<p id="excEmpresaErro" style="color:var(--danger);display:none"></p>'
+    + '<div class="form-actions"><button class="btn btn-secondary" id="excEmpresaCancelar">Cancelar</button>'
+    + '<button class="btn btn-danger" id="excEmpresaConfirmar" disabled>Excluir empresa</button></div></div>';
+  document.body.appendChild(overlay);
+  const senhaEl = overlay.querySelector('#excEmpresaSenha');
+  const nomeEl = overlay.querySelector('#excEmpresaNome');
+  const textoEl = overlay.querySelector('#excEmpresaTexto');
+  const erroEl = overlay.querySelector('#excEmpresaErro');
+  const btn = overlay.querySelector('#excEmpresaConfirmar');
+  const conferir = function(){
+    btn.disabled = !(senhaEl.value && nomeEl.value.trim().toLowerCase() === String(nome).trim().toLowerCase() && textoEl.value.trim() === 'EXCLUIR');
+  };
+  [senhaEl, nomeEl, textoEl].forEach(function(el){ el.addEventListener('input', conferir); });
+  overlay.querySelector('#excEmpresaCancelar').onclick = function(){ overlay.remove(); };
+  btn.onclick = async function(){
+    btn.disabled = true; erroEl.style.display = 'none';
+    const r = await apiPOST('/api/plataforma/empresas/' + id + '/excluir', {
+      senha_usuario: senhaEl.value, confirmacao_nome: nomeEl.value, confirmacao_texto: textoEl.value
+    });
+    if(r && r.sucesso){
+      overlay.remove();
+      toast(r.mensagem || 'Empresa excluída.');
+      renderAdminGeral();
+    } else {
+      erroEl.textContent = (r && r.erro) || 'Não foi possível excluir a empresa.';
+      erroEl.style.display = 'block';
+      conferir();
+    }
+  };
+  senhaEl.focus();
+}
 async function renderAdminGeral(){
   const c = document.getElementById('content');
   c.innerHTML = '<h1 class="page-title">Administrador Geral</h1><p class="page-sub">Plataforma LcA-ERP: todas as empresas cadastradas (só metadados — plano, usuários, unidades, loja, última atividade e ponte EDRAS), visitas às páginas públicas e saúde do sistema. Dados internos de cada empresa não aparecem aqui.</p>'
@@ -8039,6 +8083,9 @@ async function renderAdminGeral(){
       + '<td><a href="' + escaparHtmlIntegracao(e.loja_url||'#') + '" target="_blank" rel="noopener">' + escaparHtmlIntegracao(e.loja_url||'') + '</a></td>'
       + '<td>' + (e.ultima_atividade_em ? escaparHtmlIntegracao(dataHoraBRDash(e.ultima_atividade_em)) : 'sem registro') + '</td>'
       + '<td>' + ponteTexto + '</td>'
+      + '<td>' + (Number(e.empresa_id) !== 1
+          ? '<button class="btn btn-sm btn-danger" onclick="excluirEmpresaAdminGeral(' + Number(e.empresa_id) + ',' + JSON.stringify(String(e.nome||'')).replace(/"/g,'&quot;') + ')">Excluir</button>'
+          : '<span class="card-sub">protegida</span>') + '</td>'
       + '</tr>';
   }).join('');
   const v = r.visitas || {};
@@ -8057,7 +8104,7 @@ async function renderAdminGeral(){
     + '</div>'
     + '<div class="card" style="margin-top:14px"><div class="card-title"><i data-lucide="building-2"></i> Empresas cadastradas</div>'
     + ((r.empresas||[]).length
-      ? '<div style="overflow-x:auto"><table class="data-table"><thead><tr><th>Empresa</th><th>Plano / assinatura</th><th style="text-align:right">Usuários</th><th style="text-align:right">Unidades</th><th>Loja</th><th>Última atividade</th><th>Ponte EDRAS 360°</th></tr></thead><tbody>' + linhas + '</tbody></table></div>'
+      ? '<div style="overflow-x:auto"><table class="data-table"><thead><tr><th>Empresa</th><th>Plano / assinatura</th><th style="text-align:right">Usuários</th><th style="text-align:right">Unidades</th><th>Loja</th><th>Última atividade</th><th>Ponte EDRAS 360°</th><th>Ações</th></tr></thead><tbody>' + linhas + '</tbody></table></div>'
         + '<p class="card-sub" style="margin-top:10px">Última atividade = sessão de login mais recente ainda registrada no servidor; sem sessão registrada aparece “sem registro”. Ponte: autorizada/revogada/nunca, com quem e quando do registro da empresa.</p>'
       : '<p class="page-sub">Nenhuma empresa cadastrada.</p>')
     + '</div>'

@@ -2544,6 +2544,96 @@ app.post('/api/plataforma/empresas/:id/vencimento', async (req, res) => {
     res.status(500).json({ sucesso: false, erro: 'Não foi possível ajustar o vencimento: ' + e.message });
   }
 });
+// ===== EXCLUSÃO DE EMPRESA (Admin Geral) — TRÊS verificações =====
+// Pedido do Leandro (2026-12-13): excluir empresa só com três
+// verificações de segurança independentes, TODAS no servidor:
+//   1. QUEM É: sessão de ADM da plataforma/Admin Geral
+//      (ehAdminGeral: plataforma ou ADM total da empresa 1);
+//   2. SENHA: senha do ADM confirmada no corpo e conferida contra
+//      o funcionário da sessão (o middleware de exclusão já exige
+//      e audita; aqui conferimos de novo, sem depender dele);
+//   3. DIGITAÇÃO: nome exato da empresa + texto 'EXCLUIR'.
+// Travas: nunca a empresa 1, nunca a empresa da própria sessão,
+// nunca com ponte EDRAS autorizada ativa (revogar antes).
+function validarExclusaoEmpresa({ ehAdminGeralOk, senhaOk, empresa, empresaSessaoId, confirmacaoNome, confirmacaoTexto, ponteAutorizada }) {
+  if (!ehAdminGeralOk) return { status: 403, erro: 'Somente o administrador geral/plataforma pode excluir empresa.' };
+  if (!empresa) return { status: 404, erro: 'Empresa não encontrada.' };
+  if (Number(empresa.id) === 1) return { status: 403, erro: 'A empresa 1 (Assados Nobre) nunca pode ser excluída.' };
+  if (Number(empresa.id) === Number(empresaSessaoId)) return { status: 403, erro: 'Você não pode excluir a empresa da sua própria sessão.' };
+  if (!senhaOk) return { status: 403, erro: 'Senha do ADM incorreta. Nada foi excluído.' };
+  const nomeDigitado = String(confirmacaoNome || '').trim().toLowerCase();
+  const nomeEmpresa = String(empresa.nome || empresa.razao_social || '').trim().toLowerCase();
+  if (!nomeDigitado || nomeDigitado !== nomeEmpresa) return { status: 400, erro: 'Digite o nome exato da empresa para confirmar a exclusão.' };
+  if (String(confirmacaoTexto || '').trim() !== 'EXCLUIR') return { status: 400, erro: 'Digite EXCLUIR para confirmar a exclusão.' };
+  if (ponteAutorizada) return { status: 409, erro: 'Empresa com ponte EDRAS autorizada ativa: revogue a ponte antes de excluir.' };
+  return null;
+}
+app.post('/api/plataforma/empresas/:id/excluir', async (req, res) => {
+  const empresa = empresaAssinaturaDe(Number(req.params.id));
+  const b = req.body || {};
+  const eu = (DB.funcionarios || []).find(f => String(f.id) === String(req.usuario && req.usuario.id))
+    || (DB.funcionarios || []).find(f => String(f.matricula) === String(req.usuario && req.usuario.matricula)
+      && Number(f.empresa_id || EMPRESA_PADRAO) === empresaIdDe(req));
+  const recusa = validarExclusaoEmpresa({
+    ehAdminGeralOk: ehAdminGeral(req.usuario),
+    senhaOk: !!(eu && senhaConfere(eu, String(b.senha_usuario || b.senha || ''))),
+    empresa,
+    empresaSessaoId: empresaIdDe(req),
+    confirmacaoNome: b.confirmacao_nome,
+    confirmacaoTexto: b.confirmacao_texto,
+    ponteAutorizada: !!(empresa && lerEstadoPonteEdras(empresa.id).autorizado)
+  });
+  if (recusa) return res.status(recusa.status).json({ sucesso: false, erro: recusa.erro });
+  const empresaId = Number(empresa.id);
+  const nomeEmpresa = empresa.nome || empresa.razao_social || ('#' + empresaId);
+  // Cascata: todas as tabelas conhecidas com empresa_id + controle
+  // do sistema. auditoria_exclusoes fica (é o registro da exclusão,
+  // carimbado na empresa da sessão pelo middleware).
+  const tabelas = [...TABELAS.filter(t => t !== 'empresas' && t !== 'auditoria_exclusoes'), 'controle_sistema'];
+  const removidos = {};
+  const falhas = [];
+  for (const tabela of tabelas) {
+    const linhas = Array.isArray(DB[tabela]) ? DB[tabela] : [];
+    const qtd = linhas.filter(r => r && Number(r.empresa_id) === empresaId).length;
+    if (USAR_SUPABASE) {
+      try {
+        const { error } = await supabase.from(tabela).delete().eq('empresa_id', empresaId);
+        if (error) { falhas.push({ tabela, erro: error.message }); continue; }
+      } catch (e) { falhas.push({ tabela, erro: e.message }); continue; }
+    }
+    // Memória só muda no que o banco confirmou (sem sucesso falso):
+    // tabela que falhou continua em memória e é reportada.
+    if (Array.isArray(DB[tabela])) DB[tabela] = DB[tabela].filter(r => !(r && Number(r.empresa_id) === empresaId));
+    if (qtd) removidos[tabela] = qtd;
+  }
+  if (falhas.length) {
+    console.error('[EXCLUIR-EMPRESA] Falhas parciais empresa', empresaId, falhas);
+    return res.status(500).json({
+      sucesso: false,
+      erro: 'Exclusão parcial: ' + falhas.length + ' tabela(s) falharam (' + falhas.map(f => f.tabela).join(', ') + '). A empresa NÃO foi removida; tente de novo.',
+      falhas, removidos
+    });
+  }
+  // Sessões da empresa caem junto (memória + tabela sessoes já foi).
+  try {
+    for (const [token, sessao] of SESSOES) {
+      if (sessao && Number(sessao.empresa_id) === empresaId) SESSOES.delete(token);
+    }
+  } catch (e) { console.error('[EXCLUIR-EMPRESA] sessões:', e.message); }
+  if (USAR_SUPABASE) {
+    const { error } = await supabase.from('empresas').delete().eq('id', empresaId);
+    if (error) return res.status(500).json({ sucesso: false, erro: 'Dados removidos, mas a empresa não saiu do banco: ' + error.message, removidos });
+  }
+  DB.empresas = (DB.empresas || []).filter(e => Number(e.id) !== empresaId);
+  if (!USAR_SUPABASE) saveDB();
+  console.log('[EXCLUIR-EMPRESA] Empresa', empresaId, nomeEmpresa, 'excluída por', (req.usuario && req.usuario.matricula) || '?', removidos);
+  return res.json({
+    sucesso: true,
+    mensagem: 'Empresa "' + nomeEmpresa + '" excluída com todas as verificações.',
+    empresa_excluida: { id: empresaId, nome: nomeEmpresa },
+    removidos
+  });
+});
 // Limite suave de plano para criação nova (filial/grupo/segmento):
 // devolve a mensagem de recusa ou null. Nunca apaga o que já existe.
 function recusaLimitePlano(req, recurso, contexto) {
