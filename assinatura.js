@@ -258,7 +258,7 @@ function mensagemSituacao(estado, modo) {
 
 /**
  * Bloco `plano` do selo do ecossistema (topo do painel): resume o
- * estado para exibição junto ao selo LcA ECO AI / LcA ERP.
+ * estado para exibição junto ao selo LcA Dash AI / LcA ERP.
  * - nome: plano escolhido (Essencial/Completo); sem escolha no trial
  *   (ou trial vencido/bloqueado) é 'Trial'; isenta é 'Isenta' e sem
  *   plano nem trial é 'Sem plano'.

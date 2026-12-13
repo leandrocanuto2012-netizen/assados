@@ -18,7 +18,7 @@
  *   GET  /api/ponte-edras/autorizacao   (ADM da empresa)
  *   POST /api/ponte-edras/autorizacao   (ADM: { autorizar: true|false })
  *   GET  /api/ponte-edras/ecossistema   (qualquer usuário logado da
- *        empresa: estado do selo LcA ECO AI / LcA ERP, só booleanos)
+ *        empresa: estado do selo LcA Dash AI / LcA ERP, só booleanos)
  *   GET  /api/ponte-edras/estado?empresa_id=<id>
  *        header X-Ponte-Secret: só { autorizado, autorizado_em }
  *        sem env -> 503 · segredo errado/ausente -> 401
@@ -105,7 +105,7 @@ function aplicarAutorizacao(estadoAtual, { autorizar, por, em }) {
   return { estado, mudou: true };
 }
 
-// Indicador de ecossistema (selo do painel): verde "LcA ECO AI" só
+// Indicador de ecossistema (selo do painel): verde "LcA Dash AI" só
 // quando a empresa autorizou a ponte, a assinatura dela não está
 // vencida/bloqueada (estados reais de assinatura.js) E a ponte está
 // configurada no servidor (PONTE_EDRAS_SECRET presente — sem ele o

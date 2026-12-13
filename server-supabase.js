@@ -2437,7 +2437,7 @@ app.post('/api/ponte-edras/autorizacao', async (req, res) => {
   });
 });
 
-// Selo do ecossistema no topo do painel (LcA ECO AI verde / LcA ERP
+// Selo do ecossistema no topo do painel (LcA Dash AI verde / LcA ERP
 // vermelho): qualquer usuário logado da empresa lê só o estado —
 // booleanos e motivo, sem histórico, sem quem autorizou (isso é do
 // cartão do ADM). Verde só com opt-in ativo, assinatura não

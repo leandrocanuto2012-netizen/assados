@@ -222,7 +222,7 @@ body:not(.menu-filtrado) [data-so-adm]{visibility:hidden !important;}
 main.content{margin-left:248px;margin-top:56px;padding:28px;flex:1;min-width:0}
 .srv-pill{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;border:1px solid #bbf7d0;background:#dcfce7;color:#15803d;font-weight:700;font-size:12px;cursor:pointer;white-space:nowrap;font-family:inherit}
 .srv-pill.off{background:#fee2e2;border-color:#fecaca;color:#b91c1c}
-/* Selo do ecossistema (topo, todas as telas): verde "LcA ECO AI" com
+/* Selo do ecossistema (topo, todas as telas): verde "LcA Dash AI" com
    a ponte EDRAS autorizada; vermelho "LcA ERP" sem opt-in/revogado
    ou com assinatura vencida/bloqueada. Estado vem do servidor
    (GET /api/ponte-edras/ecossistema); nasce oculto até a 1ª resposta
@@ -5902,8 +5902,8 @@ function mostrarBannerAssinatura(a){
       : '<span style="font-size:13px">Fale com o administrador da empresa.</span>')
     + '</div>';
 }
-/* ===== SELO DO ECOSSISTEMA (LcA ECO AI / LcA ERP) =====
-   Verde "LcA ECO AI — ecossistema ligado" quando a empresa logada
+/* ===== SELO DO ECOSSISTEMA (LcA Dash AI / LcA ERP) =====
+   Verde "LcA Dash AI — ecossistema ligado" quando a empresa logada
    autorizou a ponte com o EDRAS 360°, a assinatura não está
    vencida/bloqueada e a ponte está configurada no servidor;
    vermelho "LcA ERP — ecossistema desligado" sem opt-in, revogado,
@@ -5982,7 +5982,7 @@ function aplicarSeloEcossistema(eco){
   selo.classList.toggle('desligado', !ligado);
   const nome = document.getElementById('seloEcossistemaNome');
   const sufixo = document.getElementById('seloEcossistemaSufixo');
-  if(nome) nome.textContent = ligado ? 'LcA ECO AI' : 'LcA ERP';
+  if(nome) nome.textContent = ligado ? 'LcA Dash AI' : 'LcA ERP';
   if(sufixo) sufixo.textContent = ligado ? '— ecossistema ligado' : '— ecossistema desligado';
   const caixaPlano = document.getElementById('seloEcossistemaPlano');
   const partes = partesPlanoSelo(eco.plano);
@@ -6008,7 +6008,7 @@ function aplicarSeloEcossistema(eco){
       caixaPlano.hidden = true;
     }
   }
-  const fraseEco = ligado ? 'LcA ECO AI — ecossistema ligado' : 'LcA ERP — ecossistema desligado';
+  const fraseEco = ligado ? 'LcA Dash AI — ecossistema ligado' : 'LcA ERP — ecossistema desligado';
   const frasePlano = frasePlanoSelo(eco.plano);
   const frase = frasePlano ? fraseEco + '. ' + frasePlano : fraseEco;
   /* i18n guarda o texto PT original de title/aria-label na 1ª

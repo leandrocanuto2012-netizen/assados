@@ -50,7 +50,7 @@
     /* ===== selo do ecossistema (topo do painel) ===== */
     ['— ecossistema ligado', '— ecosystem connected', '— ecosistema conectado'],
     ['— ecossistema desligado', '— ecosystem disconnected', '— ecosistema desconectado'],
-    ['LcA ECO AI — ecossistema ligado', 'LcA ECO AI — ecosystem connected', 'LcA ECO AI — ecosistema conectado'],
+    ['LcA Dash AI — ecossistema ligado', 'LcA Dash AI — ecosystem connected', 'LcA Dash AI — ecosistema conectado'],
     ['LcA ERP — ecossistema desligado', 'LcA ERP — ecosystem disconnected', 'LcA ERP — ecosistema desconectado'],
     /* plano junto ao selo: fragmentos (nome · situação · verbo data) */
     ['Essencial', 'Essential', 'Esencial'],
