@@ -286,15 +286,70 @@ carimbo. O app abre direto no login, com a sessão existente.
 
 ## Estrutura do repositório
 
-- `server-supabase.js` — servidor principal (Express + Supabase; modo arquivo local para desenvolvimento).
-- `notificacoes.js` — núcleo das notificações ao ADM (validação de destino, opt-in, decisão de disparo e dedupe anti-spam).
-- `permissoes.js` — autenticação, sessões e permissões por empresa/unidade/grupo.
-- `persistencia.js` — escrita confirmada no banco, fila com retry e exclusão real.
-- `conector-ia.js` — conector para IAs/ferramentas: chaves por empresa (só hash), escopos de leitura, revogação e auditoria; `ponte-edras.js` — ponte autorizada de diagnóstico com o EDRAS 360°.
-- `public/` — painel (`dashboard.html`), login, cadastro, site do ERP e páginas públicas; `public/i18n.js` é o dicionário de idiomas.
-- `site.html` — loja online (vitrine por empresa).
-- `sql/` — migrações numeradas do Supabase.
-- `docs/` — guias, como a instalação limpa. `scripts/` — utilitários de implantação. `testes/` — testes automatizados.
+```text
+assados/ (LcA-ERP)
+├── server-supabase.js        # servidor principal: Express + Supabase, rotas da API e páginas
+├── assinatura.js             # cobrança/trial, planos, bloqueio e liberação Pix auditada
+├── atendimento.js            # atendimento e bot de WhatsApp por empresa
+├── avaliacao-lideranca.js    # avaliação sigilosa de supervisores/líderes pela equipe
+├── avaliacao-pessoas.js      # avaliação de pessoas (AGP) do RH, nota 1–5 por critério
+├── bot-vendas.js             # bot de vendas da loja
+├── bot-whatsapp.js           # serviço do bot WhatsApp (fila e confirmação de envio)
+├── conector-ia.js            # conector para IAs/ferramentas: chaves, escopos, webhooks, auditoria
+├── dois-fatores.js           # verificação em 2 etapas no login (TOTP e recuperação)
+├── edras-contabilidade-router.js  # rotas de contabilidade ligadas ao EDRAS
+├── gestao-router.js          # rotas de gestão (módulos administrativos)
+├── impostos-estimador.js     # estimativa de impostos
+├── notificacoes.js           # notificações ao ADM: opt-in, canais, eventos e anti-spam
+├── permissoes.js             # autenticação, sessões e permissões empresa/unidade/grupo
+├── persistencia.js           # escrita confirmada no banco, fila com retry e exclusão real
+├── ponte-edras.js            # ponte autorizada de diagnóstico com o EDRAS 360° (opt-in/LGPD)
+├── pwa-icons.js              # ícones do aplicativo instalável (PWA)
+├── recrutamento.js           # vagas, candidatos, testes, banco de talentos e contratação
+├── server-login.js           # entrada do servidor de login
+├── site.html                 # loja online (vitrine por empresa)
+├── testes-basicos.js         # checagens básicas rápidas
+├── package.json              # dependências e scripts Node
+├── README.md                 # este documento
+├── SECURITY.md               # política de segurança
+├── AGENTS.md                 # notas internas do repositório
+├── .gitignore                # arquivos fora do versionamento
+├── docs/                     # guias: cobrança, conector IA, 2 etapas, instalação limpa,
+│                             #   instância única/conflitos e WhatsApp por empresa
+├── middleware/
+│   └── auth.js               # middleware de autenticação
+├── public/                   # telas servidas ao navegador
+│   ├── dashboard.html        # painel principal do ERP
+│   ├── erp.html              # página comercial do LcA-ERP
+│   ├── login.html            # tela de login
+│   ├── criar-conta.html      # cadastro público de empresa (trial)
+│   ├── vagas.html            # página pública de vagas da empresa
+│   ├── candidato.html        # área do candidato
+│   ├── teste-candidato.html  # teste/avaliação do candidato por link
+│   ├── termo-adesao.html     # termo de adesão do aplicativo
+│   ├── offline.html          # tela sem conexão do PWA
+│   ├── i18n.js               # dicionário de idiomas PT/EN/ES
+│   ├── voz.js                # operação por voz
+│   ├── pwa.js / sw.js        # instalação do app e service worker (sem cache de dados)
+│   ├── manifest.webmanifest  # manifesto do aplicativo instalável
+│   ├── icons/                # ícones e logos usados nas telas
+│   └── *.html                # telas contábeis/EDRAS, senhas e módulos de gestão
+├── routes/                   # rotas separadas do servidor
+│   ├── auditoria.js          # auditoria
+│   ├── contabil.js           # contabilidade
+│   ├── edras.js              # integração EDRAS
+│   └── unidades.js           # matriz/filiais
+├── scripts/
+│   └── instalacao-limpa.js   # utilitário de instalação limpa para cliente novo
+├── sql/                      # migrações numeradas do Supabase (01 a 33, rodar em ordem)
+└── testes/                   # testes automatizados unitários e de API por módulo
+    └── *.test.js             # assinatura, atendimento, avaliações, conector, 2 etapas,
+                              #   duplicidade/vazios, grupo, i18n, notificações,
+                              #   persistência, ponte, recrutamento, voz, WhatsApp etc.
+```
+
+Segredos e credenciais não ficam no repositório: vivem só nas variáveis de
+ambiente do servidor (Render) e no cofre seguro.
 
 - **Recrutamento e Seleção (vagas das empresas):** tela **Gestão → Recrutamento e Seleção** (ADM da empresa e funcionário liberado como RH pelo ADM; revogar corta na hora). O RH cria/edita/publica/despublica vagas (cargo, área, unidade/filial, tipo, salário opcional mostrar/ocultar, descrição, requisitos e prazo) na página pública da empresa `/vagas/<nome>-<id>`, ligada como **Trabalhe conosco** na loja/site da empresa — candidato vê e se candidata sem conta, com consentimento LGPD registrado, currículo em texto/arquivo e documentos (certificados; até 5 de ~500 KB, PDF/TXT/DOC/DOCX/JPG/PNG, acesso só do RH da empresa). A inscrição conclui com **validação em 2 etapas** (código de 6 dígitos ao contato; sem canal configurado — SMTP — nada é fingido: fica aguardando e o RH valida manualmente no painel). O candidato acompanha status e testes na **área do candidato** (link próprio), anexa documentos e configura notificações opt-in de novas vagas e mudança de status (desligar vale na hora; envio real só com transporte configurado, registro honesto). Processo com **etapas configuráveis** (triagem → teste → entrevista → proposta → contratado/reprovado), busca/filtro, notas do RH e histórico auditado; **testes/avaliações configuráveis** (múltipla escolha com gabarito e dissertativa, tempo, embaralhar) aplicados por **link único com prazo**, correção automática da múltipla escolha e respostas visíveis ao RH (anti-cola básico, sem promessa de infalível). **Contratado deixa de ser candidato e vira funcionário** (sai da lista de candidatos); não contratado promissor só vai ao **banco de talentos** da empresa se ele escolher (opt-in na inscrição/área do candidato, revogável por ele — revogar libera), e só fica vinculado/travado na empresa se entrar no banco ou for contratado; sem opt-in, reprovado volta ao início **liberado** para se inscrever em outras vagas. Mover para **Contratado** gera o cadastro do funcionário na mesma empresa reaproveitando os dados autorizados (matrícula `RH-…`, cargo/unidade/salário da vaga, senha temporária mostrada uma vez com troca obrigatória), com auditoria. Nova candidatura avisa o ADM pelo evento **Nova candidatura** das Notificações, quando ligado. Anti-duplicidade e cadastro vazio (2026-12-13): vaga/teste idênticos na mesma empresa são recusados com orientação (mesmo cargo com descrição/turno diferente continua permitido), candidatura repetida na mesma vaga por e-mail ou telefone não duplica, teste já aplicado e aguardando não gera segundo link, responder vazio não consome o link, documento vazio/grande/tipo proibido ou disfarçado (conteúdo conferido, não só a extensão) é recusado, código errado/expirado/reusado explica o que fazer, e ação desconhecida/edição vazia não fingem sucesso; cliente/fornecedor também conferem telefone válido e único por empresa. Estado por empresa em `configuracoes_sistema` (chave `recrutamento`), sem migração; empresa sem publicar vaga fica idêntica, e candidato pode ser excluído a pedido (LGPD).
 - **Avaliação de Pessoas (AGP) para RH:** tela **Gestão → Avaliação de Pessoas (AGP)** (ADM da empresa e funcionário liberado como RH — mesma liberação do Recrutamento, revogar corta na hora). O RH configura **critérios com pesos** (padrão: produtividade, qualidade, pontualidade, trabalho em equipe e iniciativa), escolhe **período** e **funcionários** (um, vários, todos de uma unidade ou todos da empresa) e dá **nota de 1 a 5 por critério**; a **nota geral é a média ponderada pelos pesos**, com detalhe por critério. Cada critério pode ter fonte de **dado automático do período** (vendas por operador, ordens de produção concluídas, ponto/presença, tarefas concluídas — checklists/OS/CRM) calculado dos dados reais da empresa e mostrado como evidência ao lado da nota; sem registro no período ou fonte manual, o critério fica só com a nota do avaliador — o sistema nunca inventa dado nem nota. Geração **individual ou em massa**: antes de emitir, a **prévia mostra quem recebe** (nome e nota de cada um) e o **servidor recusa emissão sem confirmação explícita**; após confirmar, o relatório vai para a **área do funcionário** (tela **Minha Avaliação**, onde cada um só vê as próprias e marca como vista) com **notificação interna registrada a cada geração** — e-mail/WhatsApp externo não é fingido sem transporte configurado (registro honesto de não-enviado). **Histórico** por funcionário/período com filtro, **auditoria** de critérios/emissões/exclusões (excluir avaliação emitida por engano é só do ADM, com registro) e **isolamento por empresa**. Estado por empresa em `configuracoes_sistema` (chave `avaliacao_pessoas`), sem migração; empresa sem gerar avaliação fica idêntica. Os agregados alimentam o bloco `pessoas.agp` da ponte EDRAS (ver acima), só com opt-in.
