@@ -5317,7 +5317,26 @@ function empresasDoGrupo(grupoId) {
   return (DB.empresas || []).filter(e => Number(e.grupo_id) === Number(grupoId));
 }
 function normalizarTextoGrupo(valor, max) {
-  return String(valor == null ? '' : valor).trim().replace(/\s+/g, ' ').slice(0, max || 120);
+  // Tipo errado não vira texto em silêncio ("[object Object]"): só
+  // string entra; número/booleano/objeto/array viram vazio e a rota
+  // recusa no campo obrigatório (ou usa o padrão no opcional).
+  if (typeof valor !== 'string') return '';
+  return valor.trim().replace(/\s+/g, ' ').slice(0, max || 120);
+}
+function campoTextoGrupoInvalido(b, campos) {
+  for (const campo of campos) {
+    if (b && b[campo] !== undefined && b[campo] !== null && typeof b[campo] !== 'string') return campo;
+  }
+  return null;
+}
+function recusarTipoTextoGrupo(res, b, campos) {
+  const campo = campoTextoGrupoInvalido(b, campos);
+  if (!campo) return false;
+  res.status(400).json({ sucesso: false, erro: 'Campo ' + campo + ' inválido — informe um texto.' });
+  return true;
+}
+function idInteiroGrupo(valor) {
+  return (typeof valor === 'number' && Number.isInteger(valor) && valor > 0) ? valor : null;
 }
 function chaveRegiao(regiao) {
   return String(regiao || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
@@ -5497,10 +5516,14 @@ function periodoConsolidado(req) {
   const fimPadrao = hoje();
   const inicioPadrao = fimPadrao.slice(0, 8) + '01';
   // dataISOValida e booleana: valida e usa a string, nunca o retorno.
-  const inicioBruto = String((req.query && req.query.inicio) || '').trim();
-  const fimBruto = String((req.query && req.query.fim) || '').trim();
-  const inicio = dataISOValida(inicioBruto) ? inicioBruto : inicioPadrao;
-  const fim = dataISOValida(fimBruto) ? fimBruto : fimPadrao;
+  const inicioQ = req.query && req.query.inicio;
+  const fimQ = req.query && req.query.fim;
+  if ((inicioQ !== undefined && typeof inicioQ !== 'string') || (fimQ !== undefined && typeof fimQ !== 'string')) return null;
+  const inicioBruto = String(inicioQ || '').trim();
+  const fimBruto = String(fimQ || '').trim();
+  if ((inicioBruto && !dataISOValida(inicioBruto)) || (fimBruto && !dataISOValida(fimBruto))) return null;
+  const inicio = inicioBruto || inicioPadrao;
+  const fim = fimBruto || fimPadrao;
   if (inicio > fim) return null;
   return { inicio, fim };
 }
@@ -5921,9 +5944,13 @@ function prestacaoPublica(p) {
     envios: Number(p.envios || 0)
   };
 }
-function prestacaoDaEmpresaPeriodo(empresaId, periodo) {
+function prestacaoDaEmpresaPeriodo(empresaId, periodo, grupoId) {
+  // A prestação pertence ao grupo em que foi enviada: empresa que sai
+  // e entra em outro grupo não carrega a prestação do grupo anterior
+  // (nem bloqueia o envio no novo, nem vaza resumo/observação).
   return (DB.grupo_prestacoes || []).find(p =>
-    Number(p.empresa_id) === Number(empresaId) && String(p.periodo) === String(periodo)) || null;
+    Number(p.empresa_id) === Number(empresaId) && String(p.periodo) === String(periodo)
+    && (grupoId === undefined || grupoId === null || Number(p.grupo_id) === Number(grupoId))) || null;
 }
 async function persistirPrestacao(prestacao) {
   const atualizadoAnterior = prestacao.atualizado_em || null;
@@ -6193,9 +6220,10 @@ app.post('/api/grupo/criar', async (req, res) => {
   const recusaGrupo = recusaLimitePlano(req, 'grupo', {});
   if (recusaGrupo) return res.status(403).json({ sucesso: false, plano_limite: true, erro: recusaGrupo });
   const b = req.body || {};
+  if (recusarTipoTextoGrupo(res, b, ['nome', 'matricula_diretoria', 'nome_diretor', 'regiao', 'senha_diretoria'])) return;
   const nome = normalizarTextoGrupo(b.nome, 120);
   const matricula = String(b.matricula_diretoria || '').trim();
-  const nomeDiretor = normalizarTextoGrupo(b.nome_diretor || req.usuario.nome || '', 120);
+  const nomeDiretor = normalizarTextoGrupo(b.nome_diretor !== undefined && b.nome_diretor !== null ? b.nome_diretor : (req.usuario.nome || ''), 120);
   const regiao = normalizarTextoGrupo(b.regiao, 80) || null;
   const senhaDefinida = String(b.senha_diretoria || '').trim();
   if (empresa.grupo_id) return res.status(409).json({ sucesso: false, erro: 'Sua empresa já faz parte de um grupo. Saia do grupo atual antes de formar outro.' });
@@ -6286,6 +6314,7 @@ app.post('/api/grupo/entrar', async (req, res) => {
   const recusaGrupo = recusaLimitePlano(req, 'grupo', {});
   if (recusaGrupo) return res.status(403).json({ sucesso: false, plano_limite: true, erro: recusaGrupo });
   const b = req.body || {};
+  if (recusarTipoTextoGrupo(res, b, ['codigo', 'regiao'])) return;
   const codigo = String(b.codigo || '').trim().toUpperCase();
   const regiao = normalizarTextoGrupo(b.regiao, 80) || null;
   if (b.confirmacao !== true) return res.status(400).json({ sucesso: false, erro: 'Confirme a entrada da sua empresa no grupo (opt-in do administrador).' });
@@ -6325,6 +6354,7 @@ app.post('/api/grupo/sair', async (req, res) => {
     Object.assign(empresa, anterior);
     return res.status(500).json({ sucesso: false, erro: 'Não foi possível sair do grupo: ' + e.message });
   }
+  encerrarCamadasEmpresaSaiuGrupo(grupo, empresa, atorAdmEmpresa(req, empresa));
   res.json({ sucesso: true, mensagem: 'Sua empresa saiu do grupo' + (grupo ? ' ' + grupo.nome : '') + '. A diretoria não vê mais os dados dela.' });
 });
 
@@ -6334,6 +6364,7 @@ app.post('/api/grupo/minha-empresa/regiao', async (req, res) => {
   if (gruposIndisponiveis(res)) return;
   if (!empresa.grupo_id) return res.status(409).json({ sucesso: false, erro: 'Sua empresa não faz parte de grupo nenhum.' });
   const anterior = empresa.regiao || null;
+  if (recusarTipoTextoGrupo(res, req.body || {}, ['regiao'])) return;
   empresa.regiao = normalizarTextoGrupo((req.body || {}).regiao, 80) || null;
   try {
     await persistirVinculoEmpresa(empresa);
@@ -6402,6 +6433,7 @@ app.post('/api/grupo/diretores', async (req, res) => {
   if (!ctx) return;
   if (gruposIndisponiveis(res)) return;
   const b = req.body || {};
+  if (recusarTipoTextoGrupo(res, b, ['nome', 'matricula', 'papel', 'regiao', 'senha_temporaria'])) return;
   const nome = normalizarTextoGrupo(b.nome, 120);
   const matricula = String(b.matricula || '').trim();
   const papel = String(b.papel || '').trim().toUpperCase();
@@ -6458,13 +6490,15 @@ app.post('/api/grupo/diretores/:id/editar', async (req, res) => {
     return res.status(404).json({ sucesso: false, erro: 'Diretor não encontrado neste grupo.' });
   }
   const b = req.body || {};
+  if (recusarTipoTextoGrupo(res, b, ['nome', 'papel', 'regiao'])) return;
+  if (b.ativo !== undefined && typeof b.ativo !== 'boolean') return res.status(400).json({ sucesso: false, erro: 'Campo ativo inválido — informe true ou false.' });
   const anterior = { ...diretor };
   if (b.nome !== undefined) diretor.nome = normalizarTextoGrupo(b.nome, 120) || diretor.nome;
   if (b.papel !== undefined) diretor.papel = String(b.papel || '').trim().toUpperCase();
   diretor.regiao = diretor.papel === 'DIRETOR_REGIONAL'
     ? (normalizarTextoGrupo(b.regiao !== undefined ? b.regiao : diretor.regiao, 80) || null)
     : null;
-  if (b.ativo !== undefined) diretor.ativo = b.ativo !== false;
+  if (b.ativo !== undefined) diretor.ativo = b.ativo;
   const problemaPapel = validarPapelRegiaoDiretor(diretor.papel, diretor.regiao);
   if (problemaPapel) { Object.assign(diretor, anterior); return res.status(400).json({ sucesso: false, erro: problemaPapel }); }
   const souEu = String(diretor.id) === String(ctx.diretor.id);
@@ -6526,6 +6560,7 @@ app.post('/api/grupo/diretores/:id/redefinir-senha', async (req, res) => {
   if (!diretor || Number(diretor.grupo_id) !== Number(ctx.grupo.id)) {
     return res.status(404).json({ sucesso: false, erro: 'Diretor não encontrado neste grupo.' });
   }
+  if (recusarTipoTextoGrupo(res, req.body || {}, ['senha_temporaria'])) return;
   const senhaDefinida = String((req.body || {}).senha_temporaria || '').trim();
   if (senhaDefinida) {
     const problema = problemaSenha(senhaDefinida);
@@ -6555,6 +6590,7 @@ app.post('/api/grupo/empresas/:id/regiao', async (req, res) => {
   if (!empresa || Number(empresa.grupo_id) !== Number(ctx.grupo.id)) {
     return res.status(404).json({ sucesso: false, erro: 'Empresa não encontrada neste grupo.' });
   }
+  if (recusarTipoTextoGrupo(res, req.body || {}, ['regiao'])) return;
   const anterior = empresa.regiao || null;
   empresa.regiao = normalizarTextoGrupo((req.body || {}).regiao, 80) || null;
   try {
@@ -6575,7 +6611,9 @@ app.post('/api/grupo/empresas/:id/regiao', async (req, res) => {
 // conselheiro só leem. Quem não enviou aparece como PENDENTE.
 const PAPEIS_VISTA_PRESTACAO = ['DIRETOR_GRUPO', 'CEO', 'VICE_PRESIDENTE', 'DIRETOR_REGIONAL'];
 function periodoPrestacaoPedido(req) {
-  const bruto = String((req.query && req.query.periodo) || (req.body && req.body.periodo) || '').trim();
+  const brutoQ = (req.query && req.query.periodo) !== undefined ? req.query.periodo : (req.body && req.body.periodo);
+  if (brutoQ !== undefined && brutoQ !== null && typeof brutoQ !== 'string') return null;
+  const bruto = String(brutoQ || '').trim();
   const periodo = bruto || hoje().slice(0, 7);
   return periodoDoMesGrupo(periodo) ? periodo : null;
 }
@@ -6591,9 +6629,9 @@ app.get('/api/grupo/minha-empresa/prestacao', async (req, res) => {
   if (!(await garantirTabelasGrupo28())) {
     return res.json({ sucesso: true, disponivel: false, em_grupo: true, periodo, grupo: grupoPublico(grupo, false), erro: ERRO_GRUPO_SQL28 });
   }
-  const prestacao = prestacaoDaEmpresaPeriodo(empresa.id, periodo);
+  const prestacao = prestacaoDaEmpresaPeriodo(empresa.id, periodo, grupo.id);
   const historico = (DB.grupo_prestacoes || [])
-    .filter(p => Number(p.empresa_id) === Number(empresa.id) && String(p.periodo) !== periodo)
+    .filter(p => Number(p.empresa_id) === Number(empresa.id) && Number(p.grupo_id) === Number(grupo.id) && String(p.periodo) !== periodo)
     .sort((a, b) => String(b.periodo).localeCompare(String(a.periodo)))
     .slice(0, 12).map(prestacaoPublica);
   res.json({
@@ -6619,11 +6657,12 @@ app.post('/api/grupo/minha-empresa/prestacao/enviar', async (req, res) => {
   if (!(await garantirTabelasGrupo28())) {
     return res.status(503).json({ sucesso: false, disponivel: false, erro: ERRO_GRUPO_SQL28 });
   }
-  let prestacao = prestacaoDaEmpresaPeriodo(empresa.id, periodo);
+  let prestacao = prestacaoDaEmpresaPeriodo(empresa.id, periodo, grupo.id);
   if (prestacao && prestacao.status !== 'PENDENTE') {
     return res.status(409).json({ sucesso: false, erro: 'A prestação de ' + periodo + ' já foi enviada e não se edita. Para corrigir, peça a reabertura ao diretor do grupo.' });
   }
-  const observacao = String((req.body || {}).observacao || '').trim().slice(0, 2000) || null;
+  if (recusarTipoTextoGrupo(res, req.body || {}, ['observacao'])) return;
+  const observacao = normalizarTextoGrupo((req.body || {}).observacao, 2000) || null;
   const anterior = prestacao ? { ...prestacao } : null;
   if (!prestacao) {
     prestacao = {
@@ -6668,7 +6707,7 @@ app.get('/api/grupo/prestacoes', async (req, res) => {
   const empresas = empresasEscopoDiretor(ctx.diretor, ctx.grupo)
     .sort((a, b) => String(nomePublicoEmpresa(a.id)).localeCompare(String(nomePublicoEmpresa(b.id)), 'pt-BR'));
   const prestacoes = empresas.map(empresa => {
-    const p = prestacaoDaEmpresaPeriodo(empresa.id, periodo);
+    const p = prestacaoDaEmpresaPeriodo(empresa.id, periodo, ctx.grupo.id);
     return {
       empresa_id: Number(empresa.id),
       nome: nomePublicoEmpresa(empresa.id),
@@ -6798,6 +6837,26 @@ function salvarCamadasGrupo(grupo, camadas) {
   camadas.auditoria = (camadas.auditoria || []).slice(-500);
   salvarConfigSistema(chaveCamadasGrupo(grupo.id), JSON.stringify(camadas), grupo.dono_empresa_id);
   saveDB(['configuracoes_sistema']);
+}
+function encerrarCamadasEmpresaSaiuGrupo(grupo, empresa, ator) {
+  if (!grupo || !empresa) return;
+  try {
+    const camadas = lerCamadasGrupo(grupo);
+    let mudou = false;
+    (camadas.propostas_marca || []).forEach(prop => {
+      if (['PROPOSTA', 'ACEITA'].includes(prop.status)
+        && (Number(prop.empresa_marca_id) === Number(empresa.id) || Number(prop.empresa_compradora_id) === Number(empresa.id))) {
+        prop.status = 'CANCELADA';
+        prop.historico = prop.historico || [];
+        prop.historico.push({ em: agora(), ator, acao: 'proposta_cancelada_saida_grupo', detalhe: 'Empresa saiu/foi removida do grupo; proposta aberta encerrada.' });
+        mudou = true;
+      }
+    });
+    if (mudou) {
+      auditarCamadaGrupo(camadas, ator, 'propostas_canceladas_saida_grupo', nomePublicoEmpresa(empresa.id));
+      salvarCamadasGrupo(grupo, camadas);
+    }
+  } catch (e) { /* acessório: saída já persistida não desfaz */ }
 }
 function auditarCamadaGrupo(camadas, ator, acao, detalhe) {
   camadas.auditoria = camadas.auditoria || [];
@@ -7033,7 +7092,7 @@ function estrategiasEscopoGrupo(diretor, grupo) {
   return empresas.map(empresa => {
     const resumo = resumoEmpresaGrupo(empresa, periodo, []);
     const projecao = projecaoEmpresaGrupo(empresa);
-    const prestacao = GRUPO_SQL28_OK ? prestacaoDaEmpresaPeriodo(empresa.id, mes) : null;
+    const prestacao = GRUPO_SQL28_OK ? prestacaoDaEmpresaPeriodo(empresa.id, mes, empresa.grupo_id) : null;
     const prestacaoStatus = GRUPO_SQL28_OK ? (prestacao ? prestacao.status : 'PENDENTE') : null;
     return {
       empresa_id: Number(empresa.id), nome: resumo.nome, regiao: resumo.regiao,
@@ -7081,7 +7140,7 @@ function gerarAnaliseMatinalGrupo(diretor, grupo) {
   const estrategias = estrategiasEscopoGrupo(diretor, grupo);
   const prestacoesPendentes = GRUPO_SQL28_OK
     ? empresas.filter(e => {
-        const p = prestacaoDaEmpresaPeriodo(e.id, mes);
+        const p = prestacaoDaEmpresaPeriodo(e.id, mes, e.grupo_id);
         return !p || p.status === 'PENDENTE';
       }).map(e => nomePublicoEmpresa(e.id))
     : null;
@@ -7122,6 +7181,7 @@ function gerarAnaliseMatinalGrupo(diretor, grupo) {
     escopo: diretor.papel === 'DIRETOR_REGIONAL'
       ? { tipo: 'regiao', regiao: diretor.regiao || null } : { tipo: 'grupo', regiao: null },
     grupo_nome: grupo.nome,
+    empresas_ids: empresas.map(e => Number(e.id)),
     resumo: {
       empresas: resumos.length,
       superavit: porSaude('superavit').length,
@@ -7150,11 +7210,20 @@ app.get('/api/grupo/analise-matinal', async (req, res) => {
   const camadas = lerCamadasGrupo(ctx.grupo);
   // Regional só relê análise do escopo dele (a do grupo todo mostraria
   // números de outras regiões).
-  const visiveis = camadas.analises.filter(a => ctx.diretor.papel !== 'DIRETOR_REGIONAL'
-    || (a.escopo && a.escopo.tipo === 'regiao' && mesmaRegiao(a.escopo.regiao, ctx.diretor.regiao)));
+  const visiveis = camadas.analises.filter(a => ctx.diretor.papel === 'DIRETOR_REGIONAL'
+    ? (a.escopo && a.escopo.tipo === 'regiao' && mesmaRegiao(a.escopo.regiao, ctx.diretor.regiao))
+    : !(a.escopo && a.escopo.tipo === 'regiao'));
+  const idsEscopoAtual = new Set(empresasEscopoDiretor(ctx.diretor, ctx.grupo).map(e => Number(e.id)));
+  const ultimaBruta = visiveis.length ? visiveis[visiveis.length - 1] : null;
+  const ultimaEhAtual = !!ultimaBruta && (Array.isArray(ultimaBruta.empresas_ids)
+    ? ultimaBruta.empresas_ids.every(id => idsEscopoAtual.has(Number(id))) && ultimaBruta.empresas_ids.length === idsEscopoAtual.size
+    : !ultimaBruta.resumo || Number(ultimaBruta.resumo.empresas) === idsEscopoAtual.size);
+  const ultimaAtual = ultimaBruta
+    ? { ...ultimaBruta, historica: !ultimaEhAtual, aviso_historica: ultimaEhAtual ? null : 'Análise registrada antes de mudança na composição do grupo — registro histórico, não é a foto atual. Gere uma nova análise para o escopo de hoje.' }
+    : null;
   res.json({
     sucesso: true,
-    ultima: visiveis.length ? visiveis[visiveis.length - 1] : null,
+    ultima: ultimaAtual,
     historico: visiveis.slice(-14).reverse().map(a => ({
       data: a.data, gerada_em: a.gerada_em, gerada_por: a.gerada_por, escopo: a.escopo
     })),
@@ -7255,18 +7324,20 @@ app.post('/api/grupo/marcas/propostas', (req, res) => {
   const grupo = empresa.grupo_id ? grupoPorId(empresa.grupo_id) : null;
   if (!grupo) return res.status(409).json({ sucesso: false, erro: 'Sua empresa não faz parte de grupo nenhum — compra/venda de marca é entre empresas do grupo.' });
   const b = req.body || {};
+  if (recusarTipoTextoGrupo(res, b, ['papel', 'observacao'])) return;
   if (b.confirmacao !== true) return res.status(400).json({ sucesso: false, erro: 'Confirme a proposta (opt-in do administrador da sua empresa).' });
   const papel = String(b.papel || '').trim().toLowerCase();
   if (!['compradora', 'vendedora'].includes(papel)) {
     return res.status(400).json({ sucesso: false, erro: 'Informe o seu papel na proposta: compradora (quer comprar a marca da outra) ou vendedora (quer vender a sua marca).' });
   }
-  const outra = empresasGrupoPorId(grupo.id, b.empresa_contraparte_id);
+  const outra = idInteiroGrupo(b.empresa_contraparte_id) ? empresasGrupoPorId(grupo.id, b.empresa_contraparte_id) : null;
   if (!outra || Number(outra.id) === Number(empresa.id)) {
     return res.status(400).json({ sucesso: false, erro: 'Escolha a outra empresa do grupo (contraparte) — ela precisa fazer parte do mesmo grupo.' });
   }
   const dados = { valor_acordado: b.valor_acordado };
   const problemaValor = validarNumero(dados, 'valor_acordado', 'Valor acordado', { obrigatorio: true, maiorQue: 0, max: VALOR_MAX * 100 });
   if (problemaValor) return res.status(400).json({ sucesso: false, erro: problemaValor });
+  if (!(arred2(dados.valor_acordado) > 0)) return res.status(400).json({ sucesso: false, erro: 'Valor acordado precisa ser de pelo menos R$ 0,01.' });
   const empresaMarca = papel === 'vendedora' ? empresa : outra;
   const empresaCompradora = papel === 'vendedora' ? outra : empresa;
   const camadas = lerCamadasGrupo(grupo);
@@ -7285,7 +7356,7 @@ app.post('/api/grupo/marcas/propostas', (req, res) => {
     empresa_compradora_id: Number(empresaCompradora.id),
     valor_referencia: referencia,
     valor_acordado: arred2(dados.valor_acordado),
-    observacao: String(b.observacao || '').trim().slice(0, 1000) || null,
+    observacao: normalizarTextoGrupo(b.observacao, 1000) || null,
     status: 'PROPOSTA',
     proposta_por: atorAdmEmpresa(req, empresa),
     proposta_por_empresa_id: Number(empresa.id),
@@ -7312,6 +7383,7 @@ app.post('/api/grupo/marcas/propostas/:id/responder', (req, res) => {
   const grupo = empresa.grupo_id ? grupoPorId(empresa.grupo_id) : null;
   if (!grupo) return res.status(409).json({ sucesso: false, erro: 'Sua empresa não faz parte de grupo nenhum.' });
   const b = req.body || {};
+  if (recusarTipoTextoGrupo(res, b, ['decisao'])) return;
   const decisao = String(b.decisao || '').trim().toLowerCase();
   if (!['aceitar', 'recusar', 'cancelar'].includes(decisao)) {
     return res.status(400).json({ sucesso: false, erro: 'Informe a decisão: aceitar, recusar ou cancelar.' });
@@ -7493,15 +7565,25 @@ app.post('/api/grupo/eleicoes', (req, res) => {
   if (!ctx) return;
   if (gruposIndisponiveis(res)) return;
   const b = req.body || {};
+  if (recusarTipoTextoGrupo(res, b, ['titulo', 'votacao_inicio', 'votacao_fim', 'mandato_inicio', 'mandato_fim'])) return;
   const titulo = normalizarTextoGrupo(b.titulo, 160) || 'Eleição para CEO do grupo';
   const votacaoInicio = String(b.votacao_inicio || '').trim();
   const votacaoFim = String(b.votacao_fim || '').trim();
   const mandatoInicio = String(b.mandato_inicio || '').trim();
   const mandatoFim = String(b.mandato_fim || '').trim();
-  const dataHoraValida = (s) => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(s) && !Number.isNaN(Date.parse(s));
+  const dataHoraValida = (s) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?/.exec(s);
+    if (!m || Number.isNaN(Date.parse(s))) return false;
+    const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0)));
+    return d.getUTCFullYear() === +m[1] && d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3]
+      && d.getUTCHours() === +m[4] && d.getUTCMinutes() === +m[5];
+  };
   const dataValida = (s) => dataISOValida(s);
   if (!dataHoraValida(votacaoInicio) || !dataHoraValida(votacaoFim)) {
     return res.status(400).json({ sucesso: false, erro: 'Informe início e fim da votação (data e hora).' });
+  }
+  if (Date.parse(votacaoFim) <= Date.now()) {
+    return res.status(400).json({ sucesso: false, erro: 'A votação já terminaria no passado. Informe um fim de votação futuro.' });
   }
   if (Date.parse(votacaoFim) <= Date.parse(votacaoInicio)) {
     return res.status(400).json({ sucesso: false, erro: 'O fim da votação precisa ser depois do início.' });
@@ -7510,9 +7592,9 @@ app.post('/api/grupo/eleicoes', (req, res) => {
     return res.status(400).json({ sucesso: false, erro: 'Informe o mandato (início e fim, fim depois do início).' });
   }
   const camadas = lerCamadasGrupo(ctx.grupo);
-  const aberta = camadas.eleicoes.some(e => ['ABERTA', 'AGENDADA'].includes(statusEleicaoAtual(e)));
+  const aberta = camadas.eleicoes.some(e => ['ABERTA', 'AGENDADA', 'ENCERRADA'].includes(statusEleicaoAtual(e)) || e.status === 'APURADA');
   if (aberta) {
-    return res.status(409).json({ sucesso: false, erro: 'Já existe eleição aberta/agendada neste grupo. Apure ou cancele a atual antes de abrir outra.' });
+    return res.status(409).json({ sucesso: false, erro: 'Já existe eleição aberta/agendada ou pendente de apuração/posse neste grupo. Conclua ou cancele a atual antes de abrir outra.' });
   }
   const eleicao = {
     id: proximoIdCamada(camadas.eleicoes),
@@ -7544,13 +7626,14 @@ app.post('/api/grupo/eleicoes/:id/candidatar', (req, res) => {
   if (!['ABERTA', 'AGENDADA'].includes(statusEleicaoAtual(eleicao))) {
     return res.status(409).json({ sucesso: false, erro: 'Candidatura só em eleição aberta ou agendada (atual: ' + statusEleicaoAtual(eleicao).toLowerCase() + ').' });
   }
+  if (recusarTipoTextoGrupo(res, req.body || {}, ['proposta'])) return;
   if ((eleicao.candidatos || []).some(c => Number(c.diretor_id) === Number(ctx.diretor.id))) {
     return res.status(409).json({ sucesso: false, erro: 'Você já é candidato nesta eleição.' });
   }
   eleicao.candidatos = eleicao.candidatos || [];
   eleicao.candidatos.push({
     diretor_id: Number(ctx.diretor.id), nome: ctx.diretor.nome,
-    proposta: String((req.body || {}).proposta || '').trim().slice(0, 1000) || null,
+    proposta: normalizarTextoGrupo((req.body || {}).proposta, 1000) || null,
     candidatou_em: agora()
   });
   eleicao.historico.push({ em: agora(), ator: atorDiretoria(ctx.diretor), acao: 'candidatura', detalhe: ctx.diretor.nome + ' se candidatou a CEO.' });
@@ -7561,8 +7644,6 @@ app.post('/api/grupo/eleicoes/:id/candidatar', (req, res) => {
 
 app.post('/api/grupo/eleicoes/:id/votar', (req, res) => {
   const b = req.body || {};
-  const candidatoId = Number(b.candidato_diretor_id);
-  if (!candidatoId) return res.status(400).json({ sucesso: false, erro: 'Escolha o candidato.' });
   let grupo = null; let eleitor = null;
   if (req.usuario && req.usuario.tipo_usuario === 'diretoria') {
     const ctx = exigirDiretorGrupo(req, res);
@@ -7577,6 +7658,8 @@ app.post('/api/grupo/eleicoes/:id/votar', (req, res) => {
     eleitor = { tipo: 'empresa', chave: 'empresa:' + empresa.id, rotulo: nomePublicoEmpresa(empresa.id) + ' (ADM)', ator: atorAdmEmpresa(req, empresa) };
   }
   if (gruposIndisponiveis(res)) return;
+  const candidatoId = idInteiroGrupo(b.candidato_diretor_id);
+  if (!candidatoId) return res.status(400).json({ sucesso: false, erro: 'Escolha o candidato.' });
   const camadas = lerCamadasGrupo(grupo);
   const eleicao = camadas.eleicoes.find(e => Number(e.id) === Number(req.params.id));
   if (!eleicao) return res.status(404).json({ sucesso: false, erro: 'Eleição não encontrada neste grupo.' });
@@ -7615,6 +7698,7 @@ app.post('/api/grupo/eleicoes/:id/apurar', (req, res) => {
   if (eleicao.status === 'APURADA' || eleicao.status === 'POSSE_CONFIRMADA') {
     return res.json({ sucesso: true, eleicao: eleicaoPublica(eleicao, ctx.grupo, true), mensagem: 'Eleição já apurada.' });
   }
+  if (eleicao.status === 'CANCELADA') return res.status(409).json({ sucesso: false, erro: 'Eleição cancelada não pode ser apurada.' });
   if (status === 'AGENDADA') return res.status(409).json({ sucesso: false, erro: 'A votação ainda nem começou.' });
   if (status === 'ABERTA' && (req.body || {}).encerrar_agora !== true) {
     return res.status(409).json({ sucesso: false, erro: 'A votação ainda está aberta. Aguarde o fim ou confirme encerrar agora para apurar.' });
@@ -7671,15 +7755,25 @@ app.post('/api/grupo/eleicoes/:id/confirmar-posse', async (req, res) => {
   }
   let vencedorId = eleicao.vencedor_diretor_id;
   if (!vencedorId) {
-    // Empate: o diretor do grupo escolhe entre os candidatos.
-    vencedorId = Number((req.body || {}).candidato_diretor_id);
-    if (!vencedorId || !(eleicao.candidatos || []).some(c => Number(c.diretor_id) === vencedorId)) {
-      return res.status(400).json({ sucesso: false, erro: 'Houve empate: escolha o CEO entre os candidatos para confirmar a posse.' });
+    vencedorId = idInteiroGrupo((req.body || {}).candidato_diretor_id);
+    const contagemPosse = {};
+    (eleicao.candidatos || []).forEach(c => { contagemPosse[c.diretor_id] = 0; });
+    (eleicao.votos || []).forEach(v => { if (contagemPosse[v.candidato_diretor_id] !== undefined) contagemPosse[v.candidato_diretor_id] += 1; });
+    const topo = Math.max(0, ...Object.values(contagemPosse));
+    if (!vencedorId || contagemPosse[vencedorId] !== topo) {
+      return res.status(400).json({ sucesso: false, erro: 'Houve empate: escolha o CEO entre os candidatos empatados com mais votos.' });
     }
   }
   const vencedor = diretorPorId(vencedorId);
   if (!vencedor || Number(vencedor.grupo_id) !== Number(ctx.grupo.id) || vencedor.ativo === false) {
     return res.status(409).json({ sucesso: false, erro: 'O vencedor não é mais diretor ativo deste grupo.' });
+  }
+  if (vencedor.papel === 'DIRETOR_GRUPO') {
+    const outrosDiretores = (DB.grupo_diretores || []).filter(d => Number(d.grupo_id) === Number(ctx.grupo.id)
+      && d.papel === 'DIRETOR_GRUPO' && d.ativo !== false && String(d.id) !== String(vencedor.id));
+    if (!outrosDiretores.length) {
+      return res.status(409).json({ sucesso: false, erro: 'O vencedor é o único diretor do grupo ativo: cadastre outro diretor do grupo antes da posse, senão o grupo fica sem gestão.' });
+    }
   }
   const papelAnterior = vencedor.papel;
   const regiaoAnterior = vencedor.regiao;
@@ -7761,6 +7855,7 @@ app.post('/api/grupo/empresas/:id/desvincular', async (req, res) => {
     Object.assign(empresa, anterior);
     return res.status(500).json({ sucesso: false, erro: 'Não foi possível remover a empresa do grupo: ' + e.message });
   }
+  encerrarCamadasEmpresaSaiuGrupo(ctx.grupo, empresa, atorDiretoria(ctx.diretor));
   const camadas = lerCamadasGrupo(ctx.grupo);
   auditarCamadaGrupo(camadas, atorDiretoria(ctx.diretor), 'empresa_removida_grupo',
     nomePublicoEmpresa(empresa.id) + ' removida do grupo pelo diretor (revogação registrada; operação da empresa intacta).');
