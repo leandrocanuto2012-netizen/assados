@@ -7168,7 +7168,9 @@ async function gerarAgp(){
 }
 async function excluirAvaliacaoAgp(id){
   if(!confirm('Excluir esta avaliação emitida? O registro da exclusão fica na auditoria.')) return;
-  var r = await apiPOST('/api/avaliacao-pessoas/' + encodeURIComponent(id) + '/excluir', {});
+  var senha = prompt('Confirme com a sua senha para excluir:');
+  if(!senha) return;
+  var r = await apiPOST('/api/avaliacao-pessoas/' + encodeURIComponent(id) + '/excluir', { senha: senha });
   toast(r.mensagem || r.erro || 'Excluída.', r.sucesso ? 'success' : 'error');
   if(r.sucesso) renderAvaliacaoPessoas();
 }

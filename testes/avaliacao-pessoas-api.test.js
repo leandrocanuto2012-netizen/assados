@@ -275,4 +275,13 @@ test('AGP: critérios, prévia, confirmação obrigatória, individual/massa, pr
   const filtrado = await api('/api/avaliacao-pessoas?funcionario_id=' + f1.id, { token: tokenA });
   assert.equal(filtrado.json.avaliacao_pessoas.historico.length, 2);
   assert.ok(filtrado.json.avaliacao_pessoas.auditoria.some(a => a.acao === 'avaliacao_gerada'));
+
+  // Excluir (só ADM, com senha — trava global de exclusão) e auditoria.
+  const alvoExcluir = filtrado.json.avaliacao_pessoas.historico[0];
+  assert.equal((await api('/api/avaliacao-pessoas/' + alvoExcluir.id + '/excluir', { method: 'POST', token: tokenA, body: {} })).status, 400);
+  const excluida = await api('/api/avaliacao-pessoas/' + alvoExcluir.id + '/excluir', { method: 'POST', token: tokenA, body: { senha: SENHA } });
+  assert.equal(excluida.json.sucesso, true, JSON.stringify(excluida.json));
+  const depoisExcluir = await api('/api/avaliacao-pessoas?funcionario_id=' + f1.id, { token: tokenA });
+  assert.equal(depoisExcluir.json.avaliacao_pessoas.historico.length, 1);
+  assert.ok(depoisExcluir.json.avaliacao_pessoas.auditoria.some(a => a.acao === 'avaliacao_excluida'));
 });
