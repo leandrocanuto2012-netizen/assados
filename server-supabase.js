@@ -11506,7 +11506,42 @@ app.post('/api/site/pedido/confirmar-pagamento', verificarEstado, async (req, re
 
 // ===== EVENTOS =====
 app.get('/api/eventos', (req, res) => res.json({ eventos: daEmpresa(req, DB.eventos || []) }));
-app.post('/api/eventos/salvar', (req, res) => { DB.eventos.push(carimbarEmpresa(req, { ...req.body, id: nextId('eventos'), status: 'orcamento', created_at: agora() })); saveDB(); res.json({ sucesso: true }); });
+app.post('/api/eventos/salvar', (req, res) => {
+  // Teste de mesa 2026-12-13: salvar evento vazio criava registro sem
+  // nome. Cliente é obrigatório; data/números inválidos são recusados
+  // com mensagem clara; id existente edita em vez de duplicar.
+  const b = (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) ? req.body : {};
+  const nomeCliente = String(b.nome_cliente || b.nome || '').trim();
+  if (nomeCliente.length < 2) return responderErro(res, 400, 'Informe o nome do cliente do evento.');
+  if (b.data_evento && !dataISOValida(String(b.data_evento).slice(0, 10))) return responderErro(res, 400, 'Data do evento inválida — use o formato AAAA-MM-DD.');
+  for (const [campo, rotulo] of [['qtd_pessoas', 'Quantidade de pessoas'], ['valor_contrato', 'Valor do contrato']]) {
+    if (b[campo] !== undefined && b[campo] !== null && b[campo] !== '') {
+      const n = numeroFlexivel(b[campo]);
+      if (n.erro || n.valor < 0) return responderErro(res, 400, rotulo + ' inválido — informe um número maior ou igual a zero.');
+    }
+  }
+  DB.eventos = DB.eventos || [];
+  const dados = { ...b, nome_cliente: nomeCliente };
+  delete dados.senha; delete dados.senha_usuario; delete dados.usuario;
+  const existente = b.id ? daEmpresa(req, DB.eventos).find(e => String(e.id) === String(b.id)) : null;
+  if (existente) {
+    Object.assign(existente, dados, { id: existente.id, updated_at: agora() });
+    saveDB();
+    return res.json({ sucesso: true, id: existente.id, evento: existente });
+  }
+  const evento = carimbarEmpresa(req, { ...dados, id: nextId('eventos'), status: b.status || 'orcamento', created_at: agora() });
+  DB.eventos.push(evento);
+  saveDB();
+  return res.json({ sucesso: true, id: evento.id, evento });
+});
+app.post('/api/eventos/excluir', (req, res) => {
+  DB.eventos = DB.eventos || [];
+  const antes = DB.eventos.length;
+  DB.eventos = DB.eventos.filter(e => String(e.id) !== String(req.body.id) || !pertenceEmpresa(req, e));
+  if (DB.eventos.length === antes) return res.json({ sucesso: false, erro: 'Evento não encontrado.' });
+  saveDB();
+  res.json({ sucesso: true });
+});
 
 // ===== ESTOQUE / WMS =====
 app.get('/api/wms/estoque', (req, res) => {
