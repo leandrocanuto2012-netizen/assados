@@ -241,6 +241,26 @@ Como funciona:
 - **Ativação:** gere um segredo forte, configure `PONTE_EDRAS_SECRET` com o mesmo valor no serviço do LcA-ERP e no do EDRAS 360° (nunca no Git nem no navegador) e reinicie/republique. O estado da autorização vive em `configuracoes_sistema` (chave `ponte_edras_estado`, JSON por empresa) e sobrevive a restart sem migração SQL.
 - **Estado em produção (2026-12-13):** ponte provada ponta a ponta com empresa fictícia — opt-in registrado, diagnóstico gerado no EDRAS com os dados reais do ERP, revogação cortando a leitura na hora (403). Teste integrado dos dois sistemas: 60/60 (feliz, vazio, erros e conferência de mesa).
 
+## Aplicativo instalável no celular (PWA)
+
+O LcA-ERP é um aplicativo instalável (PWA), sem loja de aplicativos:
+abra https://assados.onrender.com no celular e toque em **Instalar
+aplicativo** (Android/Chrome) ou em Compartilhar → Adicionar à Tela de
+Início (iPhone). O ícone é o **escudo LC dourado**; o selo de
+autenticidade EDRAS 360° fica no site, no diagnóstico e no termo como
+carimbo. O app abre direto no login, com a sessão existente.
+
+- Manifesto em `/manifest.webmanifest`, service worker em `/sw.js` com
+  cache só de app shell/estáticos — **API e dados de empresa nunca são
+  cacheados**; sem conexão, tela offline clara em português.
+- **Termo de adesão na instalação**: na primeira abertura do app
+  instalado aparece o termo (versão 1.0) com caixa **"Li e concordo"**
+  obrigatória; sem aceite não entra no app. O aceite é registrado
+  (quem/quando/versão) quando o usuário está logado, via
+  `POST /api/termo-adesao/aceite`; mudança de versão pede novo aceite.
+  No navegador comum nada muda para o cliente atual. Termo acessível em
+  `/termo-adesao.html`.
+
 ## Estrutura do repositório
 
 - `server-supabase.js` — servidor principal (Express + Supabase; modo arquivo local para desenvolvimento).
