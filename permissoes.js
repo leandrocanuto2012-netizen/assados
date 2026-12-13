@@ -211,7 +211,11 @@ const ROTAS_PUBLICAS = [
   { metodo: 'POST', re: /^\/api\/site\/cliente$/ },
   // Mínimo que a loja pública (site.html) consome além de /api/site/*.
   { metodo: 'GET', re: /^\/api\/produtos$/ },
-  { metodo: 'POST', re: /^\/api\/bot\/chat$/ }
+  { metodo: 'POST', re: /^\/api\/bot\/chat$/ },
+  // Ponte EDRAS 360°: leitura servidor-a-servidor autenticada pelo
+  // segredo compartilhado (X-Ponte-Secret) + opt-in da empresa, tudo
+  // conferido no handler — sem segredo/opt-in, 401/403 e nada sai.
+  { metodo: 'GET', re: /^\/api\/ponte-edras\/diagnostico$/ }
 ];
 
 function rotaPublica(metodo, caminho) {
@@ -322,7 +326,10 @@ const POLITICA = {
   // tela Assinatura só do ADM da empresa, plataforma só da allowlist
   // do ambiente (PLATAFORMA_ADMIN_MATRICULAS/ADMIN_EMAIL).
   'assinatura': { ler: null, escrever: null },
-  'plataforma': { ler: null, escrever: null }
+  'plataforma': { ler: null, escrever: null },
+  // Ponte EDRAS: o handler decide — autorização só do ADM da empresa
+  // (sessão); a leitura do diagnóstico é rota pública com segredo.
+  'ponte-edras': { ler: null, escrever: null }
 };
 
 // Exceções explícitas (subcaminho completo) que exigem administrador total.
@@ -518,7 +525,7 @@ function filtrarPorEscopo(payload, unidadeIds, profundidade = 0) {
 }
 
 // Rotas que já aplicam o próprio escopo e não devem ser filtradas de novo.
-const ROTAS_ESCOPO_PROPRIO = [/^\/api\/atendimento/, /^\/api\/gestao/, /^\/api\/site\//, /^\/api\/bot\//, /^\/api\/grupo\//, /^\/api\/meetings(\/|$)/, /^\/api\/meeting\//, /^\/api\/presenca$/, /^\/api\/assinatura(\/|$)/, /^\/api\/plataforma(\/|$)/];
+const ROTAS_ESCOPO_PROPRIO = [/^\/api\/atendimento/, /^\/api\/gestao/, /^\/api\/site\//, /^\/api\/bot\//, /^\/api\/grupo\//, /^\/api\/meetings(\/|$)/, /^\/api\/meeting\//, /^\/api\/presenca$/, /^\/api\/assinatura(\/|$)/, /^\/api\/plataforma(\/|$)/, /^\/api\/ponte-edras(\/|$)/];
 
 // Somente segmentos transacionais são filtrados por unidade. Catálogos
 // compartilhados (produtos, clientes, fornecedores, unidades) continuam

@@ -141,6 +141,7 @@ Configure as variáveis no ambiente de execução, como o Render, ou em um arqui
 | `ASSINATURA_MODO` | Bloqueio por assinatura: `aviso` (padrão, nada bloqueia), `suave` (recusa escrita nova) ou `total` (usuário comum 402, ADM restrito para pagar/exportar) |
 | `ASSINATURA_PIX_CHAVE`, `ASSINATURA_PIX_NOME`, `ASSINATURA_PIX_INSTRUCOES` | Chave Pix manual da plataforma mostrada na tela Assinatura |
 | `PLATAFORMA_ADMIN_MATRICULAS` | Matrículas (separadas por vírgula) com acesso à tela Empresas e Assinaturas; `ADMIN_EMAIL` também libera |
+| `PONTE_EDRAS_SECRET` | Segredo compartilhado da ponte com o EDRAS 360° (o mesmo valor nos dois servidores); sem ele, a ponte responde 503 e nada é lido |
 
 Use tokens aleatórios, fortes e diferentes para `ADMIN_RECOVERY_TOKEN` e `BACKUP_ADMIN_TOKEN`. Não coloque chaves, senhas ou tokens no código do navegador, no Git ou em documentação pública.
 
@@ -227,6 +228,17 @@ O cadastro público concede **trial de 30 dias** (sem cartão), ligado ao estado
 Pagamento **via Pix manual**: a tela Assinatura (ADM da empresa) mostra valor e chave da plataforma (`ASSINATURA_PIX_*`), a empresa registra o comprovante e a plataforma confirma na tela Empresas e Assinaturas (allowlist `PLATAFORMA_ADMIN_MATRICULAS` e/ou `ADMIN_EMAIL`), estendendo o vencimento por um mês com auditoria. Carência de 7 dias após o vencimento.
 
 O bloqueio é por ambiente e **começa desligado**: `ASSINATURA_MODO=aviso` (padrão — só banner/tela, ninguém bloqueado), `suave` (empresa bloqueada lê, mas escrita nova recebe 402) ou `total` (usuário comum recebe 402 e o ADM entra em sessão restrita para pagar/exportar). A empresa 1 (Casa de Assados) é **sempre isenta**, em qualquer modo. Detalhes, como ligar cada modo e limites honestos: [docs/COBRANCA_ASSINATURA.md](docs/COBRANCA_ASSINATURA.md).
+
+## Ponte autorizada com o EDRAS 360°
+
+Com autorização explícita do ADM de cada empresa, o EDRAS 360° lê um **resumo agregado** dela para diagnóstico: faturamento (mês atual, mês anterior e 90 dias), resultado/margem de 90 dias (vendas − contas a pagar baixadas), contas a receber/pagar abertas e vencidas (receber + pagar), estoque (itens com saldo, valor a custo e abaixo do mínimo), vendas/ticket médio de 90 dias e quantidade de clientes ativos. **Sem senhas e sem dados pessoais** de clientes ou funcionários; campo sem dado é `0` (soma/contagem) ou `null` (margem/ticket sem denominador), nunca inventado.
+
+Como funciona:
+
+- **Opt-in por empresa:** na tela **Assinatura** do painel, cartão “EDRAS 360° — diagnóstico autorizado”, o ADM autoriza/revoga com confirmação do que é compartilhado. Fica registrado quem (matrícula/nome) e quando, com histórico de mudanças; **revogar vale na hora**. Empresa sem opt-in (inclusive a Casa de Assados) não compartilha nada.
+- **Leitura do EDRAS:** `GET /api/ponte-edras/diagnostico?empresa_id=<id>` com header `X-Ponte-Secret` igual à variável `PONTE_EDRAS_SECRET` (mesmo valor configurado nos dois servidores; comparação em tempo constante). Sem a variável → `503 Ponte EDRAS não configurada`; segredo errado/ausente → `401`; empresa sem opt-in ou revogado → `403 Empresa não autorizou o EDRAS 360°`; autorizado → `200` com o resumo escopado só naquela empresa.
+- **Auditoria:** cada leitura com segredo válido (lida ou recusada por falta de opt-in) fica registrada (quando + resultado) e visível ao ADM no cartão.
+- **Ativação:** gere um segredo forte, configure `PONTE_EDRAS_SECRET` com o mesmo valor no serviço do LcA-ERP e no do EDRAS 360° (nunca no Git nem no navegador) e reinicie/republique. O estado da autorização vive em `configuracoes_sistema` (chave `ponte_edras_estado`, JSON por empresa) e sobrevive a restart sem migração SQL.
 
 ## Estrutura do repositório
 

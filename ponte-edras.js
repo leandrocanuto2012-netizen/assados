@@ -1,0 +1,252 @@
+'use strict';
+/**
+ * Ponte autorizada LcA-ERP -> EDRAS 360° (diagnóstico).
+ *
+ * Regra de ouro: o EDRAS só lê o resumo de uma empresa se o ADM dela
+ * autorizou explicitamente (opt-in registrado, revogável a qualquer
+ * momento, revogação imediata). Sem opt-in, nada sai. O resumo é só
+ * agregado financeiro/estoque — nunca senhas, nunca dados pessoais de
+ * clientes ou funcionários.
+ *
+ * Este módulo é puro (sem banco, sem rede): comparação do segredo
+ * compartilhado, estado da autorização e o cálculo do diagnóstico a
+ * partir das coleções já escopadas na empresa. O servidor
+ * (server-supabase.js) cuida de sessão, persistência
+ * (configuracoes_sistema, chave `ponte_edras_estado`, JSON por
+ * empresa — sobrevive a restart sem migração) e das rotas:
+ *
+ *   GET  /api/ponte-edras/autorizacao   (ADM da empresa)
+ *   POST /api/ponte-edras/autorizacao   (ADM: { autorizar: true|false })
+ *   GET  /api/ponte-edras/diagnostico?empresa_id=<id>
+ *        header X-Ponte-Secret = env PONTE_EDRAS_SECRET
+ *        sem env -> 503 · segredo errado/ausente -> 401
+ *        sem opt-in (ou revogado) -> 403 · autorizado -> 200 resumo
+ */
+const crypto = require('node:crypto');
+
+const HISTORICO_MAX = 100;
+const LEITURAS_MAX = 100;
+
+function arred2(v) { return Math.round((Number(v) || 0) * 100) / 100; }
+
+// Comparação em tempo constante: os dois lados viram hash SHA-256 de
+// tamanho fixo antes do timingSafeEqual, então nem o tamanho do
+// segredo vaza pelo tempo de resposta.
+function segredoConfere(recebido, esperado) {
+  const esp = String(esperado || '');
+  if (!esp.trim()) return false;
+  const rec = String(recebido || '');
+  if (!rec) return false;
+  const a = crypto.createHash('sha256').update(rec, 'utf8').digest();
+  const b = crypto.createHash('sha256').update(esp, 'utf8').digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+function estadoPadrao() {
+  return {
+    autorizado: false,
+    autorizado_em: null,
+    autorizado_por: null, // { matricula, nome }
+    historico: [], // [{ acao: 'autorizou'|'revogou', em, por: {matricula, nome} }]
+    leituras: [] // [{ em, resultado: 'ok'|'sem_autorizacao' }]
+  };
+}
+
+function normalizarPor(por) {
+  if (!por || typeof por !== 'object') return null;
+  const matricula = por.matricula ? String(por.matricula) : null;
+  const nome = por.nome ? String(por.nome) : null;
+  if (!matricula && !nome) return null;
+  return { matricula, nome };
+}
+
+function normalizarEstado(bruto) {
+  const estado = estadoPadrao();
+  if (!bruto || typeof bruto !== 'object' || Array.isArray(bruto)) return estado;
+  estado.autorizado = bruto.autorizado === true;
+  estado.autorizado_em = estado.autorizado && bruto.autorizado_em ? String(bruto.autorizado_em) : null;
+  estado.autorizado_por = estado.autorizado ? normalizarPor(bruto.autorizado_por) : null;
+  if (Array.isArray(bruto.historico)) {
+    estado.historico = bruto.historico
+      .filter(h => h && (h.acao === 'autorizou' || h.acao === 'revogou') && h.em)
+      .map(h => ({ acao: h.acao, em: String(h.em), por: normalizarPor(h.por) }))
+      .slice(-HISTORICO_MAX);
+  }
+  if (Array.isArray(bruto.leituras)) {
+    estado.leituras = bruto.leituras
+      .filter(l => l && l.em && (l.resultado === 'ok' || l.resultado === 'sem_autorizacao'))
+      .map(l => ({ em: String(l.em), resultado: l.resultado }))
+      .slice(-LEITURAS_MAX);
+  }
+  return estado;
+}
+
+// Autorizar/revogar. Idempotente: repetir o estado atual não mexe em
+// autorizado_em nem duplica histórico (mudou=false). Revogar limpa
+// autorizado_em/por do estado atual — quem/quando fica no histórico.
+function aplicarAutorizacao(estadoAtual, { autorizar, por, em }) {
+  const estado = normalizarEstado(estadoAtual);
+  const alvo = autorizar === true;
+  if (estado.autorizado === alvo) return { estado, mudou: false };
+  const ator = normalizarPor(por);
+  estado.autorizado = alvo;
+  estado.autorizado_em = alvo ? String(em) : null;
+  estado.autorizado_por = alvo ? ator : null;
+  estado.historico = [...estado.historico, { acao: alvo ? 'autorizou' : 'revogou', em: String(em), por: ator }]
+    .slice(-HISTORICO_MAX);
+  return { estado, mudou: true };
+}
+
+function registrarLeitura(estadoAtual, { em, resultado }) {
+  const estado = normalizarEstado(estadoAtual);
+  estado.leituras = [...estado.leituras, { em: String(em), resultado }]
+    .slice(-LEITURAS_MAX);
+  return estado;
+}
+
+// ---------------------------------------------------------------------------
+// Diagnóstico (resumo agregado, só da empresa pedida)
+// Convenções iguais às do painel do grupo (resumoEmpresaGrupo):
+// venda cancelada/estornada não conta; conta aberta = ABERTO/PENDENTE/
+// VENCIDO etc.; despesa do período = conta a pagar baixada com data de
+// pagamento no período (sem ela, vale o vencimento). Campo sem dado é
+// 0 (contagem/soma) ou null (razão sem denominador) — nunca inventado.
+// ---------------------------------------------------------------------------
+const STATUS_CONTA_ABERTA = ['ABERTO', 'ABERTA', 'PENDENTE', 'AGUARDANDO_CAIXA', 'VENCIDO', 'VENCIDA'];
+const STATUS_CONTA_BAIXADA = ['PAGO', 'BAIXADO', 'BAIXADA', 'QUITADO', 'QUITADA'];
+const TIPOS_RECEBER = ['RECEBER', 'RECEITA', 'CREDITO', 'CRÉDITO'];
+const TIPOS_PAGAR = ['PAGAR', 'DESPESA', 'DEBITO', 'DÉBITO'];
+
+function somarDiasISO(iso, dias) {
+  const d = new Date(String(iso).slice(0, 10) + 'T12:00:00Z');
+  d.setUTCDate(d.getUTCDate() + dias);
+  return d.toISOString().slice(0, 10);
+}
+
+function montarDiagnostico({ empresa, estado, dados, hojeISO, agoraISO, dataSP }) {
+  const dia = typeof dataSP === 'function'
+    ? dataSP
+    : (v) => (v ? String(v).slice(0, 10) : '');
+  const vendas = (dados && dados.vendas) || [];
+  const contas = (dados && dados.contas) || [];
+  const estoque = (dados && dados.estoque) || [];
+  const produtos = (dados && dados.produtos) || [];
+  const clientes = (dados && dados.clientes) || [];
+
+  const fim = String(hojeISO).slice(0, 10);
+  const inicio = somarDiasISO(fim, -89); // janela de 90 dias, hoje incluso
+  const inicioMesAtual = fim.slice(0, 8) + '01';
+  const fimMesAnterior = somarDiasISO(inicioMesAtual, -1);
+  const inicioMesAnterior = fimMesAnterior.slice(0, 8) + '01';
+
+  const vendaValida = (v) => {
+    const status = String((v && v.status) || '').toUpperCase();
+    return !!v && !status.includes('CANCEL') && !status.includes('ESTORN');
+  };
+  const valorVenda = (v) => Number(v.total ?? v.valor_total ?? v.valor ?? 0) || 0;
+  const vendasValidas = vendas.filter(vendaValida)
+    .map(v => ({ dia: dia(v.data || v.criado_em || v.created_at), valor: valorVenda(v) }))
+    .filter(v => v.dia);
+  const somaVendas = (de, ate) => arred2(vendasValidas
+    .filter(v => v.dia >= de && v.dia <= ate)
+    .reduce((s, v) => s + v.valor, 0));
+  const vendas90 = vendasValidas.filter(v => v.dia >= inicio && v.dia <= fim);
+  const total90 = arred2(vendas90.reduce((s, v) => s + v.valor, 0));
+
+  const despesas90 = arred2(contas.filter(c => {
+    if (!c || !TIPOS_PAGAR.includes(String(c.tipo || '').toUpperCase())) return false;
+    if (!STATUS_CONTA_BAIXADA.includes(String(c.status || '').toUpperCase())) return false;
+    const d = dia(c.data_pagamento || c.pago_em || c.vencimento);
+    return d >= inicio && d <= fim;
+  }).reduce((s, c) => s + (Number(c.valor_pago ?? c.valor ?? 0) || 0), 0));
+  const resultado90 = arred2(total90 - despesas90);
+
+  const contasAbertas = contas.filter(c => c
+    && STATUS_CONTA_ABERTA.includes(String(c.status || '').toUpperCase()));
+  const valorAberto = (c) => Number(c.valor_aberto ?? c.valor ?? 0) || 0;
+  const somaAbertas = (tipos) => arred2(contasAbertas
+    .filter(c => tipos.includes(String(c.tipo || '').toUpperCase()))
+    .reduce((s, c) => s + valorAberto(c), 0));
+  // Vencidas: abertas (receber + pagar) com vencimento antes de hoje.
+  const vencidas = contasAbertas.filter(c => {
+    const v = String(c.vencimento || '').slice(0, 10);
+    return v && v < fim;
+  });
+
+  // Estoque consolidado por produto (todas as unidades da empresa):
+  // itens = produtos com saldo positivo; valor = saldo × custo
+  // (valor_unitario da linha, senão custo do produto, senão 0);
+  // abaixo do mínimo = saldo total menor que o estoque_minimo (>0).
+  const produtoPorId = new Map(produtos.filter(p => p).map(p => [String(p.id), p]));
+  const porProduto = new Map();
+  for (const linha of estoque) {
+    if (!linha || linha.produto_id === undefined || linha.produto_id === null) continue;
+    const chave = String(linha.produto_id);
+    const qty = Number(linha.qty ?? linha.quantidade ?? 0) || 0;
+    const produto = produtoPorId.get(chave);
+    const unitario = Number(linha.valor_unitario ?? (produto && (produto.custo ?? produto.preco_custo)) ?? 0) || 0;
+    const minimoLinha = Number(linha.estoque_minimo ?? 0) || 0;
+    const atual = porProduto.get(chave) || { qty: 0, valor: 0, minimo: 0 };
+    atual.qty += qty;
+    atual.valor += qty * unitario;
+    if (minimoLinha > atual.minimo) atual.minimo = minimoLinha;
+    porProduto.set(chave, atual);
+  }
+  let itensEstoque = 0;
+  let valorEstoque = 0;
+  let abaixoMinimo = 0;
+  for (const [chave, agg] of porProduto) {
+    if (agg.qty > 0) itensEstoque += 1;
+    valorEstoque += agg.valor;
+    const produto = produtoPorId.get(chave);
+    const minimo = Number((produto && produto.estoque_minimo) ?? agg.minimo ?? 0) || 0;
+    if (minimo > 0 && agg.qty < minimo) abaixoMinimo += 1;
+  }
+
+  const clientesAtivos = clientes.filter(c => c && c.ativo !== false
+    && String(c.status || '').toUpperCase() !== 'INATIVO').length;
+
+  return {
+    empresa: { id: Number(empresa.id), nome: empresa.nome || ('Empresa ' + empresa.id) },
+    autorizado_em: estado && estado.autorizado ? estado.autorizado_em : null,
+    gerado_em: agoraISO,
+    periodo: { inicio, fim },
+    faturamento: {
+      mes_atual: somaVendas(inicioMesAtual, fim),
+      mes_anterior: somaVendas(inicioMesAnterior, fimMesAnterior),
+      total_90d: total90
+    },
+    resultado: {
+      receitas_90d: total90,
+      despesas_90d: despesas90,
+      resultado_90d: resultado90,
+      margem_pct: total90 > 0 ? arred2(resultado90 / total90 * 100) : null
+    },
+    contas: {
+      a_receber_aberto: somaAbertas(TIPOS_RECEBER),
+      a_pagar_aberto: somaAbertas(TIPOS_PAGAR),
+      vencidas_qtd: vencidas.length,
+      vencidas_valor: arred2(vencidas.reduce((s, c) => s + valorAberto(c), 0))
+    },
+    estoque: {
+      itens: itensEstoque,
+      valor_estoque: arred2(valorEstoque),
+      abaixo_minimo_qtd: abaixoMinimo
+    },
+    vendas: {
+      qtd_90d: vendas90.length,
+      ticket_medio: vendas90.length ? arred2(total90 / vendas90.length) : null
+    },
+    clientes: { ativos_qtd: clientesAtivos }
+  };
+}
+
+module.exports = {
+  segredoConfere,
+  estadoPadrao,
+  normalizarEstado,
+  aplicarAutorizacao,
+  registrarLeitura,
+  montarDiagnostico,
+  somarDiasISO
+};

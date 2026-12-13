@@ -1,0 +1,114 @@
+'use strict';
+/**
+ * Ponte EDRAS 360° — regras puras (ponte-edras.js): segredo em tempo
+ * constante, opt-in idempotente com histórico, auditoria limitada e
+ * diagnóstico calculado de fixture com números conferidos à mão.
+ * Executar: node --test testes/ponte-edras-unit.test.js
+ */
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const ponte = require('../ponte-edras');
+
+test('segredo: confere só o valor exato; vazio nunca confere', () => {
+  assert.equal(ponte.segredoConfere('abc-123', 'abc-123'), true);
+  assert.equal(ponte.segredoConfere('abc-124', 'abc-123'), false);
+  assert.equal(ponte.segredoConfere('abc-1234', 'abc-123'), false);
+  assert.equal(ponte.segredoConfere('', 'abc-123'), false);
+  assert.equal(ponte.segredoConfere(null, 'abc-123'), false);
+  assert.equal(ponte.segredoConfere('abc-123', ''), false);
+  assert.equal(ponte.segredoConfere('abc-123', '   '), false);
+});
+
+test('opt-in: autorizar/revogar registra quem/quando; repetir não duplica', () => {
+  const por = { matricula: 'ADM-1', nome: 'Adm Um' };
+  let r = ponte.aplicarAutorizacao(null, { autorizar: true, por, em: '2026-12-12T10:00:00.000Z' });
+  assert.equal(r.mudou, true);
+  assert.equal(r.estado.autorizado, true);
+  assert.equal(r.estado.autorizado_em, '2026-12-12T10:00:00.000Z');
+  assert.deepEqual(r.estado.autorizado_por, por);
+  assert.equal(r.estado.historico.length, 1);
+
+  r = ponte.aplicarAutorizacao(r.estado, { autorizar: true, por, em: '2026-12-12T11:00:00.000Z' });
+  assert.equal(r.mudou, false);
+  assert.equal(r.estado.autorizado_em, '2026-12-12T10:00:00.000Z');
+  assert.equal(r.estado.historico.length, 1);
+
+  r = ponte.aplicarAutorizacao(r.estado, { autorizar: false, por, em: '2026-12-12T12:00:00.000Z' });
+  assert.equal(r.mudou, true);
+  assert.equal(r.estado.autorizado, false);
+  assert.equal(r.estado.autorizado_em, null);
+  assert.equal(r.estado.historico.length, 2);
+  assert.equal(r.estado.historico[1].acao, 'revogou');
+
+  // Estado lixo/ausente normaliza para não autorizado (nada vaza).
+  assert.equal(ponte.normalizarEstado('x').autorizado, false);
+  assert.equal(ponte.normalizarEstado({ autorizado: 'sim' }).autorizado, false);
+});
+
+test('diagnóstico: fixture com números conferidos à mão', () => {
+  // hoje = 2026-12-12; janela 90d = 2026-09-14..2026-12-12.
+  const d = ponte.montarDiagnostico({
+    empresa: { id: 2, nome: 'Empresa Fictícia' },
+    estado: { autorizado: true, autorizado_em: '2026-12-01T09:00:00.000Z' },
+    hojeISO: '2026-12-12',
+    agoraISO: '2026-12-12T15:00:00.000Z',
+    dados: {
+      vendas: [
+        { data: '2026-12-10', total: 1000, status: 'CONCLUIDA' }, // mês atual + 90d
+        { data: '2026-12-01', total: 500, status: 'CONCLUIDA' }, // mês atual + 90d
+        { data: '2026-11-20', total: 300, status: 'CONCLUIDA' }, // mês anterior + 90d
+        { data: '2026-09-14', total: 200, status: 'CONCLUIDA' }, // borda da janela 90d
+        { data: '2026-09-13', total: 999, status: 'CONCLUIDA' }, // fora da janela
+        { data: '2026-12-11', total: 777, status: 'CANCELADA' } // cancelada não conta
+      ],
+      contas: [
+        { tipo: 'RECEBER', status: 'ABERTO', valor: 400, vencimento: '2026-12-20' },
+        { tipo: 'RECEBER', status: 'ABERTO', valor_aberto: 150, valor: 200, vencimento: '2026-12-01' }, // vencida
+        { tipo: 'PAGAR', status: 'PENDENTE', valor: 600, vencimento: '2026-12-05' }, // vencida
+        { tipo: 'PAGAR', status: 'ABERTO', valor: 250, vencimento: '2027-01-10' },
+        { tipo: 'PAGAR', status: 'PAGO', valor: 800, valor_pago: 800, data_pagamento: '2026-11-15', vencimento: '2026-11-15' }, // despesa 90d
+        { tipo: 'PAGAR', status: 'PAGO', valor: 5000, data_pagamento: '2026-08-01', vencimento: '2026-08-01' }, // fora da janela
+        { tipo: 'RECEBER', status: 'PAGO', valor: 123, data_pagamento: '2026-12-02', vencimento: '2026-12-02' }
+      ],
+      produtos: [
+        { id: 10, custo: 2, estoque_minimo: 5 },
+        { id: 11, custo: 10, estoque_minimo: 3 },
+        { id: 12, custo: 1, estoque_minimo: 0 }
+      ],
+      estoque: [
+        { produto_id: 10, unidade_id: 1, qty: 4, valor_unitario: 2 },
+        { produto_id: 10, unidade_id: 2, qty: 4, valor_unitario: 2 }, // total 8 >= mínimo 5
+        { produto_id: 11, unidade_id: 1, qty: 2, valor_unitario: 10 }, // 2 < mínimo 3
+        { produto_id: 12, unidade_id: 1, qty: 0, valor_unitario: 1 } // sem saldo, sem mínimo
+      ],
+      clientes: [
+        { id: 1, ativo: true }, { id: 2 }, { id: 3, ativo: false }, { id: 4, status: 'INATIVO' }
+      ]
+    }
+  });
+  assert.deepEqual(d.empresa, { id: 2, nome: 'Empresa Fictícia' });
+  assert.equal(d.autorizado_em, '2026-12-01T09:00:00.000Z');
+  assert.deepEqual(d.periodo, { inicio: '2026-09-14', fim: '2026-12-12' });
+  assert.deepEqual(d.faturamento, { mes_atual: 1500, mes_anterior: 300, total_90d: 2000 });
+  assert.deepEqual(d.resultado, { receitas_90d: 2000, despesas_90d: 800, resultado_90d: 1200, margem_pct: 60 });
+  assert.deepEqual(d.contas, { a_receber_aberto: 550, a_pagar_aberto: 850, vencidas_qtd: 2, vencidas_valor: 750 });
+  assert.deepEqual(d.estoque, { itens: 2, valor_estoque: 36, abaixo_minimo_qtd: 1 });
+  assert.deepEqual(d.vendas, { qtd_90d: 4, ticket_medio: 500 });
+  assert.deepEqual(d.clientes, { ativos_qtd: 2 });
+});
+
+test('diagnóstico sem dados: zeros honestos e razões null', () => {
+  const d = ponte.montarDiagnostico({
+    empresa: { id: 9, nome: 'Vazia' },
+    estado: { autorizado: true, autorizado_em: '2026-12-12T00:00:00.000Z' },
+    hojeISO: '2026-12-12',
+    agoraISO: '2026-12-12T15:00:00.000Z',
+    dados: {}
+  });
+  assert.deepEqual(d.faturamento, { mes_atual: 0, mes_anterior: 0, total_90d: 0 });
+  assert.equal(d.resultado.margem_pct, null);
+  assert.equal(d.vendas.ticket_medio, null);
+  assert.deepEqual(d.contas, { a_receber_aberto: 0, a_pagar_aberto: 0, vencidas_qtd: 0, vencidas_valor: 0 });
+  assert.deepEqual(d.estoque, { itens: 0, valor_estoque: 0, abaixo_minimo_qtd: 0 });
+  assert.deepEqual(d.clientes, { ativos_qtd: 0 });
+});

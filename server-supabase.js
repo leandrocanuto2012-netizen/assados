@@ -28,6 +28,7 @@ const { createClient } = require('@supabase/supabase-js');
 const atendimento = require('./atendimento');
 const { criarPersistencia } = require('./persistencia');
 const assinatura = require('./assinatura');
+const ponteEdras = require('./ponte-edras');
 let nodemailer, XLSX, docx;
 try { nodemailer = require('nodemailer'); } catch(e) { console.log('nodemailer não instalado - email desativado'); }
 try { XLSX = require('xlsx'); } catch(e) { console.log('xlsx não instalado - Excel desativado'); }
@@ -404,7 +405,7 @@ app.use((req, res, next) => {
   // ERP). Ficam livres login/status/identidade e a vitrine com ?loja=.
   if (permissoes.rotaPublica(req.method, caminho)
     && (req.loja_empresa_id
-      || ['/api/login', '/api/logout', '/api/status', '/api/health', '/api/empresa-publica'].includes(caminho))) {
+      || ['/api/login', '/api/logout', '/api/status', '/api/health', '/api/empresa-publica', '/api/ponte-edras/diagnostico'].includes(caminho))) {
     return next();
   }
   if (usuario.tipo_usuario === 'diretoria' || usuario.tipo_sessao === 'diretoria') return next();
@@ -2272,6 +2273,177 @@ function recusaLimitePlano(req, recurso, contexto) {
   const limite = assinatura.limitePlano(plano, recurso, contexto || {});
   return limite.permitido ? null : limite.mensagem;
 }
+
+// ===== PONTE AUTORIZADA LcA-ERP -> EDRAS 360° (diagnóstico) =====
+// O EDRAS só lê o resumo agregado de uma empresa se o ADM dela
+// autorizou explicitamente (opt-in registrado com quem/quando,
+// histórico de mudanças, revogação imediata). Sem opt-in, nada sai —
+// empresa 1 sem autorizar se comporta exatamente como hoje. O resumo
+// é só financeiro/estoque agregado: nunca senhas nem dados pessoais
+// de clientes/funcionários. Cálculo e regras puras em ponte-edras.js.
+//
+// Armazenamento: configuracoes_sistema, chave `ponte_edras_estado`
+// (JSON por empresa: autorizado, autorizado_em/por, histórico e
+// auditoria das leituras) — persiste hoje, sobrevive a restart, sem
+// migração. Gravação com upsert aguardado e rollback da memória em
+// falha (sem sucesso falso), padrão da assinatura.
+//
+// Contrato da leitura (EDRAS chama servidor-a-servidor):
+//   GET /api/ponte-edras/diagnostico?empresa_id=<id>
+//   header X-Ponte-Secret igual à env PONTE_EDRAS_SECRET (o mesmo
+//   valor nos dois servidores; comparação em tempo constante).
+//   Sem env configurada -> 503; segredo errado/ausente -> 401;
+//   empresa sem opt-in ou revogado (ou inexistente) -> 403;
+//   autorizado -> 200 com o resumo. Cada leitura com segredo válido
+//   (ok ou recusada por falta de opt-in) entra na auditoria visível
+//   ao ADM; 401/503 não gravam (sem amplificação de escrita por
+//   tentativa sem segredo).
+function lerEstadoPonteEdras(empresaId) {
+  try {
+    const bruto = configSistema('ponte_edras_estado', empresaId);
+    return ponteEdras.normalizarEstado(bruto ? JSON.parse(bruto) : null);
+  } catch (e) { return ponteEdras.estadoPadrao(); }
+}
+async function gravarEstadoPonteEdras(empresaId, estado) {
+  const anterior = configSistema('ponte_edras_estado', empresaId);
+  const valor = JSON.stringify(estado);
+  try {
+    if (USAR_SUPABASE) {
+      const { error } = await upsertConfigSistema('ponte_edras_estado', valor, empresaId);
+      if (error) throw error;
+    }
+  } catch (e) {
+    if (anterior === null || anterior === undefined) {
+      DB.configuracoes_sistema = (DB.configuracoes_sistema || [])
+        .filter(r => !(String(r.chave || '') === 'ponte_edras_estado'
+          && Number(r.empresa_id || EMPRESA_PADRAO) === Number(empresaId)));
+    } else {
+      salvarConfigSistema('ponte_edras_estado', anterior, empresaId);
+    }
+    throw e;
+  }
+  salvarConfigSistema('ponte_edras_estado', valor, empresaId);
+  saveDB(['configuracoes_sistema']);
+}
+function exigirAdmPonteEdras(req, res) {
+  if (req.usuario && (req.usuario.tipo_usuario === 'diretoria' || req.usuario.tipo_sessao === 'diretoria')) {
+    res.status(403).json({ sucesso: false, erro: 'A diretoria do grupo não autoriza a ponte; quem autoriza é o ADM de cada empresa.' });
+    return null;
+  }
+  if (!ehAdminTotal(req.usuario)) {
+    res.status(403).json({ sucesso: false, erro: 'Somente o administrador da empresa autoriza ou revoga o diagnóstico do EDRAS 360°.' });
+    return null;
+  }
+  const empresa = empresaAssinaturaDe(empresaIdDe(req));
+  if (!empresa) {
+    res.status(404).json({ sucesso: false, erro: 'Empresa da sessão não encontrada.' });
+    return null;
+  }
+  return empresa;
+}
+function resumoAutorizacaoPonteEdras(empresa) {
+  const estado = lerEstadoPonteEdras(empresa.id);
+  return {
+    empresa_id: Number(empresa.id),
+    autorizado: estado.autorizado,
+    autorizado_em: estado.autorizado_em,
+    autorizado_por: estado.autorizado_por,
+    historico: [...estado.historico].reverse(),
+    leituras: [...estado.leituras].reverse(),
+    ponte_configurada: !!String(process.env.PONTE_EDRAS_SECRET || '').trim()
+  };
+}
+
+// Cartão do ADM (tela Assinatura): estado, quem autorizou e quando,
+// histórico de mudanças e auditoria das leituras do EDRAS.
+app.get('/api/ponte-edras/autorizacao', (req, res) => {
+  const empresa = exigirAdmPonteEdras(req, res);
+  if (!empresa) return;
+  res.json({ sucesso: true, autorizacao: resumoAutorizacaoPonteEdras(empresa) });
+});
+
+// Autorizar/revogar (ADM da própria empresa; a empresa vem da sessão,
+// nunca do corpo — ADM de uma empresa não mexe na autorização de outra).
+app.post('/api/ponte-edras/autorizacao', async (req, res) => {
+  const empresa = exigirAdmPonteEdras(req, res);
+  if (!empresa) return;
+  const autorizar = (req.body || {}).autorizar;
+  if (typeof autorizar !== 'boolean') {
+    return res.status(400).json({ sucesso: false, erro: 'Informe autorizar como true (autorizar) ou false (revogar).' });
+  }
+  const por = { matricula: req.usuario.matricula || null, nome: req.usuario.nome || null };
+  const { estado, mudou } = ponteEdras.aplicarAutorizacao(
+    lerEstadoPonteEdras(empresa.id), { autorizar, por, em: agora() });
+  if (!mudou) {
+    return res.json({
+      sucesso: true, ja_estava: true,
+      mensagem: autorizar
+        ? 'O diagnóstico do EDRAS 360° já estava autorizado para esta empresa.'
+        : 'O diagnóstico do EDRAS 360° já estava revogado para esta empresa.',
+      autorizacao: resumoAutorizacaoPonteEdras(empresa)
+    });
+  }
+  try {
+    await gravarEstadoPonteEdras(empresa.id, estado);
+  } catch (e) {
+    return res.status(500).json({ sucesso: false, erro: 'Não foi possível gravar a autorização: ' + e.message });
+  }
+  res.json({
+    sucesso: true,
+    mensagem: autorizar
+      ? 'Diagnóstico do EDRAS 360° autorizado. O EDRAS passa a ler só o resumo financeiro/estoque desta empresa; você pode revogar a qualquer momento e a revogação vale na hora.'
+      : 'Autorização revogada. O EDRAS 360° não lê mais nada desta empresa a partir de agora.',
+    autorizacao: resumoAutorizacaoPonteEdras(empresa)
+  });
+});
+
+// Leitura do EDRAS (rota pública no permissoes.js, autenticada pelo
+// segredo compartilhado — nunca por sessão de usuário).
+app.get('/api/ponte-edras/diagnostico', async (req, res) => {
+  const segredoServidor = String(process.env.PONTE_EDRAS_SECRET || '');
+  if (!segredoServidor.trim()) {
+    return res.status(503).json({ erro: 'Ponte EDRAS não configurada' });
+  }
+  if (!ponteEdras.segredoConfere(req.get('X-Ponte-Secret'), segredoServidor)) {
+    return res.status(401).json({ erro: 'Segredo da ponte inválido ou ausente' });
+  }
+  const empresaId = Number((req.query || {}).empresa_id);
+  if (!Number.isInteger(empresaId) || empresaId <= 0) {
+    return res.status(400).json({ erro: 'Informe empresa_id válido.' });
+  }
+  const empresa = empresaAssinaturaDe(empresaId);
+  const estado = empresa ? lerEstadoPonteEdras(empresa.id) : ponteEdras.estadoPadrao();
+  const resultado = empresa && estado.autorizado ? 'ok' : 'sem_autorizacao';
+  if (empresa) {
+    // Auditoria da leitura (empresa, quando, resultado), visível ao
+    // ADM no cartão. Falha ao auditar não entrega nem nega o resumo:
+    // registra no log do servidor e a resposta segue o contrato.
+    try {
+      await gravarEstadoPonteEdras(empresa.id,
+        ponteEdras.registrarLeitura(estado, { em: agora(), resultado }));
+    } catch (e) {
+      console.error('[ponte-edras] falha ao auditar leitura da empresa ' + empresa.id + ':', e.message);
+    }
+  }
+  if (resultado !== 'ok') {
+    return res.status(403).json({ erro: 'Empresa não autorizou o EDRAS 360°' });
+  }
+  const diagnostico = ponteEdras.montarDiagnostico({
+    empresa: { id: empresa.id, nome: nomePublicoEmpresa(empresa.id) },
+    estado,
+    dados: {
+      vendas: daEmpresa(empresa.id, DB.vendas || []),
+      contas: daEmpresa(empresa.id, DB.contas || []),
+      estoque: daEmpresa(empresa.id, DB.estoque || []),
+      produtos: daEmpresa(empresa.id, DB.produtos || []),
+      clientes: daEmpresa(empresa.id, DB.clientes || [])
+    },
+    hojeISO: hoje(),
+    agoraISO: agora(),
+    dataSP
+  });
+  res.json(diagnostico);
+});
 
 app.post('/api/login', (req, res) => {
   void loginSeguro(req, res);

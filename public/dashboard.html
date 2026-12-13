@@ -1631,7 +1631,7 @@ function requerConfirmacaoDeSenha(path){
   const rota=String(path).split('?')[0];
   if(['/api/site/cliente/cadastro','/api/site/cliente/login','/api/site/pedido','/api/site/acesso'].includes(rota))return false;
   if(rota.startsWith('/api/grupo/'))return false; /* grupo/diretoria: a sessao ja autoriza; senha_diretoria e campo proprio */
-  if(rota.startsWith('/api/assinatura/')||rota.startsWith('/api/plataforma/'))return false; /* cobranca: ADM da empresa / allowlist da plataforma autorizam */
+  if(rota.startsWith('/api/assinatura/')||rota.startsWith('/api/plataforma/')||rota.startsWith('/api/ponte-edras/'))return false; /* cobranca/ponte: ADM da empresa / allowlist da plataforma autorizam */
   return /\/(salvar|criar|editar|excluir|arquivar|registrar|configurar|config)$/.test(rota)||['/api/agenda','/api/post-its','/api/pdv/usuario/ponto','/api/perfis-permissao','/api/integracoes/personalizadas','/api/funcionarios/permissao','/api/caixa/movimento','/api/controle-sistema/mensagem','/api/backup/configuracoes','/api/bot/config','/api/bot/regras','/api/fidelidade/ajustar'].includes(rota);
 }
 function temDadosUtilizaveis(payload){
@@ -5943,7 +5943,64 @@ async function renderAssinatura(){
     + '<div style="margin-top:10px">' + pagamentosHtml + '</div></div>';
   const campoData = document.getElementById('pixDataAssinatura');
   if(campoData) campoData.value = new Date().toISOString().slice(0,10);
+  box.innerHTML += '<div style="border-top:1px solid var(--border);margin-top:18px;padding-top:16px" id="ponteEdrasBox">'
+    + '<div class="card-title" style="font-size:15px"><i data-lucide="radar"></i> EDRAS 360° — diagnóstico autorizado</div>'
+    + '<p class="card-sub" style="margin-top:8px">Carregando autorização...</p></div>';
   lucide.createIcons();
+  carregarPonteEdras();
+}
+/* ===== PONTE EDRAS 360° (opt-in do ADM) =====
+   Só com autorização explícita o EDRAS lê o resumo financeiro/
+   estoque agregado desta empresa (sem senhas, sem dados pessoais).
+   Revogar vale na hora; histórico e leituras ficam visíveis aqui. */
+async function carregarPonteEdras(){
+  const box = document.getElementById('ponteEdrasBox');
+  if(!box) return;
+  const r = await apiGET('/api/ponte-edras/autorizacao');
+  if(!document.getElementById('ponteEdrasBox')) return;
+  if(r.erro || !r.sucesso || !r.autorizacao){
+    box.innerHTML = '<div class="card-title" style="font-size:15px"><i data-lucide="radar"></i> EDRAS 360° — diagnóstico autorizado</div>'
+      + '<p style="color:var(--danger);margin-top:8px">' + escaparHtmlIntegracao(r.erro || 'Não foi possível carregar a autorização do EDRAS.') + '</p>';
+    lucide.createIcons();
+    return;
+  }
+  const a = r.autorizacao;
+  const quem = a.autorizado_por ? ((a.autorizado_por.nome || '') + (a.autorizado_por.matricula ? ' (' + a.autorizado_por.matricula + ')' : '')) : '';
+  const historicoHtml = (a.historico||[]).length
+    ? '<ul style="margin:8px 0 0 18px;font-size:13px;line-height:1.7">' + a.historico.slice(0,10).map(function(h){
+        const por = h.por ? ((h.por.nome || '') + (h.por.matricula ? ' (' + h.por.matricula + ')' : '')) : '—';
+        return '<li>' + (h.acao==='autorizou' ? 'Autorizou' : 'Revogou') + ' em ' + escaparHtmlIntegracao(dataHoraBRDe(h.em)) + ' — ' + escaparHtmlIntegracao(por) + '</li>';
+      }).join('') + '</ul>'
+    : '<p class="card-sub" style="margin-top:8px">Nenhuma autorização registrada ainda.</p>';
+  const leiturasHtml = (a.leituras||[]).length
+    ? '<ul style="margin:8px 0 0 18px;font-size:13px;line-height:1.7">' + a.leituras.slice(0,10).map(function(l){
+        return '<li>' + escaparHtmlIntegracao(dataHoraBRDe(l.em)) + ' — ' + (l.resultado==='ok' ? 'diagnóstico lido pelo EDRAS' : 'leitura recusada (sem autorização)') + '</li>';
+      }).join('') + '</ul>'
+    : '<p class="card-sub" style="margin-top:8px">Nenhuma leitura do EDRAS registrada ainda.</p>';
+  box.innerHTML = '<div class="card-title" style="font-size:15px"><i data-lucide="radar"></i> EDRAS 360° — diagnóstico autorizado '
+    + (a.autorizado ? '<span class="badge ok">autorizado</span>' : '<span class="badge">não autorizado</span>') + '</div>'
+    + '<p class="card-sub" style="margin:8px 0">Com a sua autorização, o EDRAS 360° lê somente um <b>resumo agregado</b> desta empresa: faturamento (mês atual, mês anterior e 90 dias), resultado e margem de 90 dias, contas a receber/pagar abertas e vencidas, estoque (itens, valor e abaixo do mínimo), vendas/ticket médio e quantidade de clientes ativos. <b>Sem senhas e sem dados pessoais</b> de clientes ou funcionários. Sem autorização, o EDRAS não lê nada — e revogar vale na hora.</p>'
+    + (a.autorizado
+      ? '<p style="margin:8px 0">Autorizado por <b>' + escaparHtmlIntegracao(quem || '—') + '</b> em <b>' + escaparHtmlIntegracao(dataHoraBRDe(a.autorizado_em)) + '</b>.</p>'
+      : '<p style="margin:8px 0">Esta empresa <b>não autorizou</b> o diagnóstico do EDRAS 360°.</p>')
+    + (a.ponte_configurada ? '' : '<p style="color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:12px;margin:8px 0">A ponte ainda não foi configurada no servidor (variável PONTE_EDRAS_SECRET). Você já pode autorizar: a leitura do EDRAS só começa quando a LcAdvisory configurar o segredo nos dois sistemas.</p>')
+    + '<div class="form-actions">'
+    + (a.autorizado
+      ? '<button class="btn btn-danger" onclick="alterarPonteEdras(false)">Revogar autorização</button>'
+      : '<button class="btn btn-primary" onclick="alterarPonteEdras(true)">Autorizar diagnóstico do EDRAS 360°</button>')
+    + '</div>'
+    + '<div style="margin-top:14px"><b style="font-size:13px">Histórico de autorização</b>' + historicoHtml + '</div>'
+    + '<div style="margin-top:14px"><b style="font-size:13px">Leituras do EDRAS (auditoria)</b>' + leiturasHtml + '</div>';
+  lucide.createIcons();
+}
+async function alterarPonteEdras(autorizar){
+  const texto = autorizar
+    ? 'Autorizar o EDRAS 360° a ler o resumo financeiro/estoque agregado desta empresa?\n\nCompartilhado: faturamento, resultado/margem, contas abertas/vencidas, estoque, vendas/ticket médio e quantidade de clientes ativos.\nNÃO compartilhado: senhas e dados pessoais de clientes/funcionários.\n\nVocê pode revogar a qualquer momento, com efeito imediato. Fica registrado quem autorizou e quando.'
+    : 'Revogar a autorização do EDRAS 360°?\n\nA partir da revogação, o EDRAS não lê mais nada desta empresa (efeito imediato). Fica registrado quem revogou e quando.';
+  if(!confirm(texto)) return;
+  const r = await apiPOST('/api/ponte-edras/autorizacao', { autorizar: autorizar });
+  if(r.sucesso){ toast(r.mensagem || 'Autorização atualizada.'); carregarPonteEdras(); }
+  else toast(r.erro || 'Não foi possível atualizar a autorização.', 'error');
 }
 async function trocarPlanoAssinatura(plano){
   if(!confirm('Trocar para o plano ' + plano + '? O valor novo vale do próximo pagamento (sem cobrança proporcional). Filial/grupo/segmento que já existe não é apagado.')) return;
