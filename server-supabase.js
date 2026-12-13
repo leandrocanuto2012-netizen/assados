@@ -36,6 +36,7 @@ const avaliacaoLideranca = require('./avaliacao-lideranca');
 const conectorIa = require('./conector-ia');
 const doisFatores = require('./dois-fatores');
 const pwaIcones = require('./pwa-icons');
+const visitas = require('./visitas');
 let nodemailer, XLSX, docx;
 try { nodemailer = require('nodemailer'); } catch(e) { console.log('nodemailer não instalado - email desativado'); }
 try { XLSX = require('xlsx'); } catch(e) { console.log('xlsx não instalado - Excel desativado'); }
@@ -277,9 +278,69 @@ app.use((req, res, next) => {
 // ===== ARQUIVOS PÚBLICOS (lista fechada) =====
 // Nada da raiz do projeto é servido como estático: data.json, server-supabase.js,
 // package.json, .git, *.sql e afins ficam inacessíveis por HTTP.
-const ARQUIVO_SENSIVEL = /^\/(?:data\.json|server-supabase\.js|server_antes_seguranca\.js|gestao-router(?:\.original)?\.js|atendimento\.js|permissoes\.js|assinatura\.js|persistencia\.js|dois-fatores\.js|conector-ia\.js|notificacoes\.js|recrutamento\.js|avaliacao-pessoas\.js|avaliacao-lideranca\.js|ponte-edras\.js|package(?:-lock)?\.json|node_modules(?:\/|$)|backups?(?:\/|$)|\.git(?:\/|$)|\.env[^/]*|\.gitignore|[^/]*\.sql|[^/]*\.log|[^/]*\.md|testes?(?:\/|$)|[^/]*\.test\.js)$/i;
+const ARQUIVO_SENSIVEL = /^\/(?:data\.json|server-supabase\.js|server_antes_seguranca\.js|gestao-router(?:\.original)?\.js|atendimento\.js|permissoes\.js|assinatura\.js|persistencia\.js|dois-fatores\.js|conector-ia\.js|notificacoes\.js|recrutamento\.js|avaliacao-pessoas\.js|avaliacao-lideranca\.js|ponte-edras\.js|visitas\.js|package(?:-lock)?\.json|node_modules(?:\/|$)|backups?(?:\/|$)|\.git(?:\/|$)|\.env[^/]*|\.gitignore|[^/]*\.sql|[^/]*\.log|[^/]*\.md|testes?(?:\/|$)|[^/]*\.test\.js)$/i;
 app.use((req, res, next) => {
   if (ARQUIVO_SENSIVEL.test(req.path)) return res.status(404).type('text/plain').send('Não encontrado.');
+  return next();
+});
+
+// ===== CONTADOR DE VISITAS PÚBLICAS (simples e privado) =====
+// Conta GET das páginas públicas (/, /erp, loja, login, criar-conta,
+// vagas...) gravando SÓ data/hora, página normalizada, origem resumida
+// (domínio do referer) e dispositivo resumido — sem IP, sem UA completo,
+// sem cookie e sem ligar a usuário logado (visitas.js). Bots óbvios,
+// health/uptime, API e assets ficam fora. Estado JSON limitado (últimos
+// ~5000) em configuracoes_sistema, chave visitas_publicas da empresa 1
+// (plataforma) — sem SQL novo. A gravação no banco é agrupada (debounce)
+// para não escrever a linha inteira a cada visita; a memória responde na
+// hora no painel. O salto de redirect (/ -> /erp.html) não conta duas
+// vezes: hash efêmero em memória (salt do processo + dia), por 15s,
+// nunca persistido.
+const VISITAS_CHAVE = 'visitas_publicas';
+const VISITAS_PERSISTIR_MS = Math.max(0, Math.min(120000, Number(process.env.VISITAS_PERSISTIR_MS ?? 15000) || 0));
+const VISITAS_SALT = crypto.randomBytes(16).toString('hex');
+const visitasDedupe = new Map(); // hash -> expira_em (só memória)
+let visitasTimerPersistir = null;
+function lerEstadoVisitas() {
+  try { return visitas.normalizarEstado(configSistema(VISITAS_CHAVE, EMPRESA_PADRAO)); }
+  catch (e) { return visitas.estadoVazio(); }
+}
+function agendarPersistenciaVisitas() {
+  if (VISITAS_PERSISTIR_MS === 0) { try { saveDB(['configuracoes_sistema']); } catch (e) { /* fila retenta */ } return; }
+  if (visitasTimerPersistir) return;
+  visitasTimerPersistir = setTimeout(() => {
+    visitasTimerPersistir = null;
+    try { saveDB(['configuracoes_sistema']); } catch (e) { console.error('[visitas] falha ao agendar gravação:', e.message); }
+  }, VISITAS_PERSISTIR_MS);
+  if (visitasTimerPersistir.unref) visitasTimerPersistir.unref();
+}
+app.use((req, res, next) => {
+  try {
+    const visita = visitas.classificar({
+      metodo: req.method,
+      caminho: req.path,
+      queryLoja: req.query && req.query.loja,
+      userAgent: req.headers && req.headers['user-agent'],
+      referer: req.headers && (req.headers.referer || req.headers.referrer),
+      host: req.headers && req.headers.host
+    });
+    if (visita) {
+      const agoraMs = Date.now();
+      const ipBruto = String(req.ip || (req.headers && req.headers['x-forwarded-for']) || '').split(',')[0].trim();
+      const chaveDedupe = crypto.createHash('sha256')
+        .update(VISITAS_SALT + '|' + visitas.diaSP(new Date(agoraMs)) + '|' + ipBruto + '|' + String(req.headers['user-agent'] || '') + '|' + visita.grupo)
+        .digest('hex');
+      if ((visitasDedupe.get(chaveDedupe) || 0) <= agoraMs) {
+        visitasDedupe.set(chaveDedupe, agoraMs + 15000);
+        if (visitasDedupe.size > 5000) {
+          for (const [k, expira] of visitasDedupe) if (expira <= agoraMs) visitasDedupe.delete(k);
+        }
+        const estado = visitas.registrar(lerEstadoVisitas(), visita, new Date(agoraMs).toISOString());
+        salvarConfigSistema(VISITAS_CHAVE, JSON.stringify(estado), EMPRESA_PADRAO);
+        agendarPersistenciaVisitas();
+      }
+    }
+  } catch (e) { /* contador nunca quebra a página */ }
   return next();
 });
 
@@ -1296,7 +1357,7 @@ const persistencia = USAR_SUPABASE ? criarPersistencia({
     'configuracoes_sistema'],
   // O heartbeat da instância é escrito pelas duas instâncias de
   // propósito durante o deploy sobreposto: fora da trava.
-  registroForaDaTrava: (tabela, row) => tabela === 'configuracoes_sistema' && String((row && row.chave) || '') === 'instancia_servidor',
+  registroForaDaTrava: (tabela, row) => tabela === 'configuracoes_sistema' && ['instancia_servidor', 'visitas_publicas'].includes(String((row && row.chave) || '')),
   chavesMesclaJSON: ['versoes_registros', 'idempotencia_criacoes']
 }) : null;
 function upsertComFallback(tabela, dados, conflito, conflitoLegado) {
@@ -2186,6 +2247,31 @@ app.post('/api/assinatura/pagamento-pix', async (req, res) => {
   } catch (e) {
     res.status(500).json({ sucesso: false, erro: 'Não foi possível registrar o comprovante: ' + e.message });
   }
+});
+
+// ===== PLATAFORMA — VISITAS ÀS PÁGINAS PÚBLICAS =====
+// Painel do contador privado (visitas.js): só o administrador da
+// plataforma (allowlist PLATAFORMA_ADMIN_MATRICULAS/ADMIN_EMAIL) ou o
+// ADM total da empresa 1 (dona da plataforma — é quem opera o LcA-ERP).
+// ADM de outra empresa NÃO vê o tráfego das páginas dos outros.
+function podeVerVisitas(usuario) {
+  if (!usuario || usuario.tipo_usuario === 'diretoria' || usuario.tipo_sessao === 'diretoria') return false;
+  if (ehPlataformaAdmin(usuario)) return true;
+  return ehAdminTotal(usuario) && empresaIdDe(usuario) === EMPRESA_PADRAO;
+}
+app.get('/api/plataforma/visitas', (req, res) => {
+  if (!podeVerVisitas(req.usuario)) {
+    return res.status(403).json({ sucesso: false, erro: 'Visitas das páginas públicas: somente o administrador da plataforma (ou o ADM da empresa 1) acessa.' });
+  }
+  const resumo = visitas.resumir(lerEstadoVisitas(), new Date());
+  return res.json({ sucesso: true, visitas: resumo });
+});
+// Verificação pública mínima: SÓ o total agregado de hoje (nenhuma
+// página/origem/dispositivo/horário sai daqui). Serve para confirmar
+// que o contador está registrando sem expor o painel.
+app.get('/api/plataforma/visitas/resumo-publico', (req, res) => {
+  const resumo = visitas.resumir(lerEstadoVisitas(), new Date());
+  return res.json({ sucesso: true, visitas_hoje: resumo.hoje });
 });
 
 // ===== PLATAFORMA — EMPRESAS E ASSINATURAS (só LcAdvisory) =====

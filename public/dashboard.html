@@ -11450,9 +11450,51 @@ async function renderEndomarketing(){
 async function publicarEndomarketing(){const titulo=document.getElementById('endoTitulo').value.trim();const mensagem=document.getElementById('endoMensagem').value.trim();if(!titulo||!mensagem){toast('Preencha título e mensagem.','error');return}const senha=await confirmarComSenha('Publicar comunicado','A publicação ficará disponível para a equipe.');if(!senha)return;const r=await apiPOST('/api/endomarketing',{...userPayload(),senha_usuario:senha,titulo,mensagem,tipo:document.getElementById('endoTipo').value,publico:document.getElementById('endoPublico').value,data_evento:document.getElementById('endoData').value});if(r.sucesso){toast('Comunicado publicado.');renderEndomarketing()}else toast(r.erro||'Falha ao publicar.','error')}
 function carregarImagemSite(e,key){const file=e.target.files?.[0];if(!file)return;if(file.size>4*1024*1024){toast('Cada imagem deve ter até 4 MB.','error');e.target.value='';return}const reader=new FileReader();reader.onload=()=>{siteConfigDraft[key]=reader.result;toast('Imagem pronta para salvar.')};reader.onerror=()=>toast('Não foi possível ler a imagem.','error');reader.readAsDataURL(file)}
 
+/* Contador de visitas às páginas públicas (/, /erp, loja, login,
+   criar-conta, vagas): só plataforma ou ADM da empresa 1 — o servidor
+   barra o resto (403) e aqui o card nem é buscado para os demais.
+   Sem IP, sem cookie, sem usuário: página + origem (domínio) +
+   dispositivo, agregados. */
+function podeVerVisitasFront(){
+  if(!currentUser) return false;
+  if(currentUser.plataforma_admin) return true;
+  const role=String(currentUser.role||'').toLowerCase().trim();
+  const ehAdm=['admin','adm','administrador','administrador geral'].includes(role)||Number(currentUser.nivel_permissao||0)>=6;
+  return ehAdm && Number(currentUser.empresa_id||1)===1;
+}
+async function carregarVisitasPublicas(){
+  const box=document.getElementById('visitasPublicasBox');
+  if(!box || !podeVerVisitasFront()) return;
+  const r=await apiGET('/api/plataforma/visitas').catch(()=>null);
+  if(!document.getElementById('visitasPublicasBox')) return;
+  if(!r || !r.sucesso || !r.visitas){
+    box.innerHTML='<div class="card"><div class="card-title"><i data-lucide="eye"></i> Visitas às páginas públicas</div><p class="page-sub" style="color:var(--danger)">'+escaparHtmlIntegracao((r&&r.erro)||'Não foi possível carregar as visitas.')+'</p></div>';
+    lucide.createIcons(); return;
+  }
+  const v=r.visitas;
+  const lista=function(titulo,itens){
+    const linhas=(itens||[]).slice(0,10).map(function(i){ return '<tr><td>'+escaparHtmlIntegracao(i.valor)+'</td><td style="text-align:right"><b>'+Number(i.total||0)+'</b></td></tr>'; }).join('');
+    return '<div class="card"><div class="card-title">'+titulo+' (30 dias)</div>'+(linhas?'<table class="data-table"><tbody>'+linhas+'</tbody></table>':'<p class="page-sub">Sem visitas no período.</p>')+'</div>';
+  };
+  const ultimos=(v.ultimos_acessos||[]).slice(0,15).map(function(a){
+    return '<tr><td>'+escaparHtmlIntegracao(new Date(a.em).toLocaleString('pt-BR'))+'</td><td>'+escaparHtmlIntegracao(a.pagina)+'</td><td>'+escaparHtmlIntegracao(a.origem)+'</td><td>'+escaparHtmlIntegracao(a.dispositivo)+'</td></tr>';
+  }).join('');
+  box.innerHTML='<div class="card"><div class="card-title"><i data-lucide="eye"></i> Visitas às páginas públicas</div>'
+    +'<p class="page-sub">Site (/ e /erp), loja, login, criar-conta e vagas. Contagem privada: sem IP, sem cookie e sem identificar quem visitou — só página, origem (domínio) e dispositivo. Bots e pings de uptime não contam.</p>'
+    +'<div class="kpi-grid" style="margin-top:10px">'
+    +'<div class="kpi-card"><div><div class="kpi-label">Hoje</div><div class="kpi-value">'+Number(v.hoje||0)+'</div></div></div>'
+    +'<div class="kpi-card"><div><div class="kpi-label">Últimos 7 dias</div><div class="kpi-value">'+Number(v.ultimos_7_dias||0)+'</div></div></div>'
+    +'<div class="kpi-card"><div><div class="kpi-label">Últimos 30 dias</div><div class="kpi-value">'+Number(v.ultimos_30_dias||0)+'</div></div></div>'
+    +'</div></div>'
+    +'<div class="grid-2" style="margin-top:14px">'+lista('Por página',v.por_pagina_30d)+lista('Por origem',v.por_origem_30d)+'</div>'
+    +'<div class="grid-2" style="margin-top:14px">'+lista('Por dispositivo',v.por_dispositivo_30d)
+    +'<div class="card"><div class="card-title">Últimos acessos</div>'+(ultimos?'<table class="data-table"><thead><tr><th>Quando</th><th>Página</th><th>Origem</th><th>Dispositivo</th></tr></thead><tbody>'+ultimos+'</tbody></table>':'<p class="page-sub">Nenhum acesso registrado ainda.</p>')+'</div></div>';
+  lucide.createIcons();
+}
 async function renderSiteStats(){
   const c=document.getElementById('content');
   c.innerHTML=`<h1 class="page-title">Loja Online - Dashboard</h1><p class="page-sub">Acessos e cadastros de clientes do site</p>
+  <div id="visitasPublicasBox" style="margin-bottom:14px"></div>
   <div class="kpi-grid">
     <div class="kpi-card"><div class="kpi-icon" style="background:#fef3c7"><i data-lucide="eye"></i></div><div><div class="kpi-label">Acessos Hoje</div><div class="kpi-value" id="kpiAcessoHoje">-</div><div class="kpi-sub">Visitas no site</div></div></div>
     <div class="kpi-card"><div class="kpi-icon" style="background:#dcfce7"><i data-lucide="users"></i></div><div><div class="kpi-label">Clientes Cadastrados Hoje</div><div class="kpi-value" id="kpiClientesHoje">-</div><div class="kpi-sub">Novos cadastros</div></div></div>
@@ -11464,6 +11506,7 @@ async function renderSiteStats(){
     <div class="card"><div class="card-header"><div class="card-title">Últimos Clientes Cadastrados</div><button class="btn btn-secondary btn-sm" onclick="renderSiteClientes()">Ver todos</button></div><div id="listaUltimosClientes"></div></div>
   </div>`;
   lucide.createIcons();
+  carregarVisitasPublicas();
   try{
     const [stats, clientes] = await Promise.all([
       apiGET('/api/site/stats').catch(()=>({acessos_hoje:0, clientes_hoje:0, pedidos_hoje:0, total_clientes:0, por_data:[]})),

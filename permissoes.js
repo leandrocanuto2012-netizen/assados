@@ -178,6 +178,10 @@ function podeAcessarModulo(usuario, modulo, perfis) {
 const ROTAS_PUBLICAS = [
   { metodo: 'GET', re: /^\/api\/status$/ },
   { metodo: 'GET', re: /^\/api\/health$/ },
+  // Contador de visitas: verificação pública só com o total agregado de
+  // hoje (sem página/origem/dispositivo). O painel completo é
+  // /api/plataforma/visitas, autenticado e restrito no handler.
+  { metodo: 'GET', re: /^\/api\/plataforma\/visitas\/resumo-publico$/ },
   // Identidade pública da empresa (nome fantasia, segmento e logo) — usada
   // pela tela de login e pelo dashboard antes/depois do login. Só devolve
   // dados de exibição, nada secreto.

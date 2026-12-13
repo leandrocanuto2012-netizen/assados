@@ -308,6 +308,7 @@ assados/ (LcA-ERP)
 ├── recrutamento.js           # vagas, candidatos, testes, banco de talentos e contratação
 ├── server-login.js           # entrada do servidor de login
 ├── site.html                 # loja online (vitrine por empresa)
+├── visitas.js                # contador privado de visitas às páginas públicas (sem IP/cookie)
 ├── testes-basicos.js         # checagens básicas rápidas
 ├── package.json              # dependências e scripts Node
 ├── README.md                 # este documento
