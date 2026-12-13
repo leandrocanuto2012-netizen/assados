@@ -106,7 +106,7 @@ function validarCandidatura(corpo) {
       documentos.push({ id: novoId('doc'), tipo: texto(d.tipo, 60) || 'documento', nome: nomeDoc, dados_base64: dados.replace(/\s/g, ''), tamanho: Math.floor(dados.length * 3 / 4) });
     }
   }
-  return { candidato: { nome, email, telefone, curriculo_texto: texto(c.curriculo_texto, 20000), curriculo_arquivo: arquivo, documentos, consentimento_lgpd: true } };
+  return { candidato: { nome, email, telefone, banco_talentos_opt_in: c.banco_talentos_opt_in === true, curriculo_texto: texto(c.curriculo_texto, 20000), curriculo_arquivo: arquivo, documentos, consentimento_lgpd: true } };
 }
 function validarTeste(corpo, atual) {
   const c = (corpo && typeof corpo === 'object' && !Array.isArray(corpo)) ? corpo : null;

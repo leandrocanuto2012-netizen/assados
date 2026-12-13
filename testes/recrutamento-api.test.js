@@ -195,8 +195,35 @@ test('recrutamento: vaga publica, 2 etapas honesto, teste, etapas, contratar ger
   const leitura = await api('/api/recrutamento', { token: tokenA });
   assert.equal(leitura.json.recrutamento.aplicacoes[0].nota, 100);
   assert.ok(leitura.json.recrutamento.auditoria.some(a => a.acao === 'candidato_contratado'));
-  assert.equal(leitura.json.recrutamento.candidatos[0].documentos.length, 1);
+  assert.equal(leitura.json.recrutamento.contratados.length, 1);
   assert.ok(!JSON.stringify(leitura.json).includes('dados_base64'), 'documento nao vaza na lista');
+
+  // Banco de talentos: promissor com opt-in fica vinculado; sem opt-in
+  // fica liberado; revogar libera; contratado saiu da lista de candidatos.
+  assert.equal(leitura.json.recrutamento.candidatos.length, 0, 'contratado nao e mais candidato');
+  assert.equal(leitura.json.recrutamento.contratados.length, 1);
+  const cand2 = await api('/api/publico/vagas/' + empresaA + '/' + vagaId + '/candidatar',
+    { method: 'POST', body: { nome: 'Beto Promissor', email: 'beto@exemplo.com', consentimento_lgpd: true, banco_talentos_opt_in: true } });
+  assert.equal(cand2.json.sucesso, true, JSON.stringify(cand2.json));
+  const banco = await api('/api/recrutamento/candidatos/' + cand2.json.candidato_id, { method: 'POST', token: tokenA, body: { acao: 'banco_talentos' } });
+  assert.equal(banco.json.sucesso, true, JSON.stringify(banco.json));
+  const travado = await api('/api/publico/vagas/' + empresaA + '/' + vagaId + '/candidatar',
+    { method: 'POST', body: { nome: 'Beto Promissor', email: 'beto@exemplo.com', consentimento_lgpd: true } });
+  assert.equal(travado.status, 409, 'vinculado ao banco nao se inscreve de novo na empresa');
+  const leitura2 = await api('/api/recrutamento', { token: tokenA });
+  const beto = leitura2.json.recrutamento.candidatos.find(c => c.id === cand2.json.candidato_id);
+  assert.equal(beto.situacao, 'banco_talentos');
+  await api('/api/recrutamento/candidatos/' + cand2.json.candidato_id, { method: 'POST', token: tokenA, body: { acao: 'validar_manual' } });
+  const areaBeto = await api('/api/recrutamento', { token: tokenA });
+  assert.ok(areaBeto.json.recrutamento.auditoria.some(a => a.acao === 'candidato_banco_talentos'));
+  // Sem opt-in: RH nao consegue mandar ao banco; reprovado = liberado.
+  const cand3 = await api('/api/publico/vagas/' + empresaA + '/' + vagaId + '/candidatar',
+    { method: 'POST', body: { nome: 'Caio Livre', email: 'caio@exemplo.com', consentimento_lgpd: true } });
+  const bancoSemOptIn = await api('/api/recrutamento/candidatos/' + cand3.json.candidato_id, { method: 'POST', token: tokenA, body: { acao: 'banco_talentos' } });
+  assert.equal(bancoSemOptIn.status, 400);
+  await api('/api/recrutamento/candidatos/' + cand3.json.candidato_id, { method: 'POST', token: tokenA, body: { etapa: 'reprovado' } });
+  const leitura3 = await api('/api/recrutamento', { token: tokenA });
+  assert.equal(leitura3.json.recrutamento.candidatos.find(c => c.id === cand3.json.candidato_id).situacao, 'liberado');
 
   // Despublicar tira do publico na hora.
   await api('/api/recrutamento/vagas/' + vagaId, { method: 'POST', token: tokenA, body: { acao: 'despublicar' } });

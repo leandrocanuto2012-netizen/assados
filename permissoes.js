@@ -243,7 +243,8 @@ const ROTAS_PUBLICAS = [
   { metodo: 'POST', re: /^\/api\/publico\/vagas\/[^/]+\/candidato\/confirmar$/ },
   { metodo: 'GET', re: /^\/api\/publico\/candidato\/[^/]+$/ },
   { metodo: 'POST', re: /^\/api\/publico\/candidato\/[^/]+\/notificacoes$/ },
-  { metodo: 'POST', re: /^\/api\/publico\/candidato\/[^/]+\/documentos$/ }
+  { metodo: 'POST', re: /^\/api\/publico\/candidato\/[^/]+\/documentos$/ },
+  { metodo: 'POST', re: /^\/api\/publico\/candidato\/[^/]+\/banco-talentos$/ }
 ];
 
 function rotaPublica(metodo, caminho) {

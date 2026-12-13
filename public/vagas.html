@@ -39,6 +39,7 @@ async function carregar(){
       <label>Currículo (texto)</label><textarea name="curriculo_texto" rows="5" placeholder="Resumo da sua experiência"></textarea>
       <label>Ou arquivo do currículo (PDF/TXT/DOC/DOCX, até ~500 KB)</label><input name="arquivo" type="file" accept=".pdf,.txt,.doc,.docx">
       <label>Documentos (certificados etc., até 5 arquivos de ~500 KB)</label><input name="documentos" type="file" multiple accept=".pdf,.txt,.doc,.docx,.jpg,.jpeg,.png">
+      <label style="font-weight:400"><input type="checkbox" name="banco" style="width:auto"> Se eu não for contratado nesta vaga, quero ficar no <strong>banco de talentos</strong> desta empresa (posso revogar quando quiser na área do candidato). Sem marcar, fico liberado para outras vagas.</label>
       <label style="font-weight:400"><input type="checkbox" name="lgpd" style="width:auto"> Autorizo o uso dos meus dados para este processo seletivo (LGPD). Posso pedir a exclusão a qualquer momento. *</label>
       <button type="submit">Candidatar-me</button>
       <div class="msg" id="msg-${v.id}"></div>
@@ -54,7 +55,7 @@ let emailPendente = {};
 async function candidatar(ev, vagaId){
   ev.preventDefault();
   const f = ev.target, msg = document.getElementById('msg-' + vagaId);
-  const corpo = { nome: f.nome.value, email: f.email.value, telefone: f.telefone.value, curriculo_texto: f.curriculo_texto.value, consentimento_lgpd: f.lgpd.checked };
+  const corpo = { nome: f.nome.value, email: f.email.value, telefone: f.telefone.value, curriculo_texto: f.curriculo_texto.value, consentimento_lgpd: f.lgpd.checked, banco_talentos_opt_in: f.banco.checked };
   const lerArquivo = async (file) => { const buf = await file.arrayBuffer(); let bin=''; const bytes=new Uint8Array(buf); for(let i=0;i<bytes.length;i+=8192) bin += String.fromCharCode.apply(null, bytes.subarray(i,i+8192)); return btoa(bin); };
   if(f.documentos.files.length){
     if(f.documentos.files.length > 5){ msg.textContent = 'Máximo de 5 documentos.'; return false; }

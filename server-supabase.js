@@ -12382,12 +12382,13 @@ function resumoRecrutamento(acesso) {
     etapas: estado.etapas,
     tipos_vaga: recrutamento.TIPOS_VAGA,
     vagas: estado.vagas.map(v => ({ ...v, aberta: recrutamento.vagaAberta(v, hojeISO), candidatos: estado.candidatos.filter(c => c.vaga_id === v.id).length })).reverse(),
-    candidatos: estado.candidatos.map(c => { const { area_token, ...semToken } = c; return { ...semToken, documentos: (c.documentos || []).map(d => ({ id: d.id, tipo: d.tipo, nome: d.nome, tamanho: d.tamanho })), validacao: c.validacao ? { status: c.validacao.status, em: c.validacao.em || null, canal: c.validacao.canal_envio || c.validacao.canal || null, motivo: c.validacao.motivo || null } : null, curriculo_arquivo: c.curriculo_arquivo ? { nome: c.curriculo_arquivo.nome, tamanho: c.curriculo_arquivo.tamanho } : null }; }).reverse(),
+    candidatos: estado.candidatos.filter(c => c.situacao !== 'contratado').map(c => { const { area_token, ...semToken } = c; return { ...semToken, documentos: (c.documentos || []).map(d => ({ id: d.id, tipo: d.tipo, nome: d.nome, tamanho: d.tamanho })), validacao: c.validacao ? { status: c.validacao.status, em: c.validacao.em || null, canal: c.validacao.canal_envio || c.validacao.canal || null, motivo: c.validacao.motivo || null } : null, curriculo_arquivo: c.curriculo_arquivo ? { nome: c.curriculo_arquivo.nome, tamanho: c.curriculo_arquivo.tamanho } : null }; }).reverse(),
     testes: estado.testes.map(t => ({ ...t })).reverse(),
     aplicacoes: estado.aplicacoes.map(a => { const { token_hash, token_candidato, ...resto } = a; return resto; }).reverse(),
     liberacoes_rh: acesso.ehAdm ? estado.liberacoes_rh : [],
     funcionarios: acesso.ehAdm ? funcionariosConectorIa(acesso.empresa) : [],
     unidades: daEmpresa(acesso.empresa.id, DB.unidades || []).filter(u => u.ativo !== false).map(u => ({ id: u.id, nome: u.nome || ('Unidade ' + u.id) })),
+    contratados: estado.candidatos.filter(c => c.situacao === 'contratado').map(c => ({ nome: c.nome, funcionario_matricula: c.funcionario_matricula || null, vaga_id: c.vaga_id })),
     auditoria: [...estado.auditoria].reverse().slice(0, 100)
   };
 }
@@ -12483,6 +12484,16 @@ app.post('/api/recrutamento/candidatos/:id', async (req, res) => {
     const cand = estado.candidatos.find(c => c.id === req.params.id);
     if (!cand) return { erro: 'Candidato não encontrado nesta empresa.', status: 404 };
     const corpo = req.body || {};
+    if (corpo.acao === 'banco_talentos') {
+      if (!cand.banco_talentos || cand.banco_talentos.opt_in !== true) {
+        return { erro: 'Este candidato não escolheu ficar no banco de talentos (opt-in dele). Sem a escolha dele, ele fica liberado para outras vagas.' };
+      }
+      cand.situacao = 'banco_talentos';
+      cand.historico = cand.historico || [];
+      cand.historico.push({ em: agora(), ator: acesso.ator, acao: 'banco_talentos', detalhe: 'Promissor: guardado no banco de talentos da empresa por escolha do candidato (revogável por ele).' });
+      recrutamento.auditar(estado, acesso.ator, 'candidato_banco_talentos', cand.nome, agora());
+      return { estado, mensagem: 'Candidato guardado no banco de talentos (opt-in dele, revogável).' };
+    }
     if (corpo.acao === 'validar_manual') {
       cand.validacao = { status: 'confirmado', em: agora(), canal: 'manual_rh' };
       cand.historico = cand.historico || [];
@@ -12505,6 +12516,12 @@ app.post('/api/recrutamento/candidatos/:id', async (req, res) => {
       cand.historico.push({ em: agora(), ator: acesso.ator, acao: 'etapa', detalhe: anterior + ' → ' + etapa.id });
       recrutamento.auditar(estado, acesso.ator, 'candidato_etapa', cand.nome + ': ' + anterior + ' → ' + etapa.rotulo, agora());
       avisoStatus = { cand: { id: cand.id, email: cand.email, notificacoes: cand.notificacoes }, etapa: etapa.rotulo };
+      if (etapa.id === 'reprovado' && cand.situacao !== 'banco_talentos') {
+        cand.situacao = 'liberado';
+        cand.historico.push({ em: agora(), ator: acesso.ator, acao: 'liberado', detalhe: 'Não contratado e sem opt-in no banco de talentos: liberado para se inscrever em outras vagas.' });
+      }
+      if (etapa.id !== 'reprovado' && etapa.id !== 'contratado' && cand.situacao === 'banco_talentos') cand.situacao = 'em_processo';
+      if (etapa.id !== 'reprovado' && etapa.id !== 'contratado' && cand.situacao === 'liberado') cand.situacao = 'em_processo';
       if (etapa.id === 'contratado' && !cand.funcionario_id) {
         const vaga = estado.vagas.find(v => v.id === cand.vaga_id) || {};
         let matricula = 'RH-' + String(Date.now()).slice(-6);
@@ -12519,7 +12536,7 @@ app.post('/api/recrutamento/candidatos/:id', async (req, res) => {
         };
         DB.funcionarios.push(carimbarEmpresa(acesso.empresa.id, novoFunc));
         saveDB(['funcionarios']);
-        cand.funcionario_id = novoFunc.id; cand.funcionario_matricula = matricula;
+        cand.funcionario_id = novoFunc.id; cand.funcionario_matricula = matricula; cand.situacao = 'contratado';
         cand.historico.push({ em: agora(), ator: acesso.ator, acao: 'contratado', detalhe: 'Funcionário criado sem redigitar: matrícula ' + matricula + ', cargo ' + (vaga.cargo || '') + '.' });
         recrutamento.auditar(estado, acesso.ator, 'candidato_contratado', cand.nome + ' → funcionário ' + matricula, agora());
         contratacaoNova = { funcionario_id: novoFunc.id, matricula, senha_temporaria: senhaTemporaria };
@@ -12665,7 +12682,11 @@ app.post('/api/publico/vagas/:empresa/:vagaId/candidatar', async (req, res) => {
       const vaga = estado.vagas.find(v => v.id === req.params.vagaId);
       if (!vaga || !recrutamento.vagaAberta(vaga, hoje())) return { erro: 'Esta vaga não está aberta para candidaturas.', status: 404 };
       if (estado.candidatos.length >= recrutamento.LIMITES.candidatos) return { erro: 'Limite de candidaturas atingido. Fale com a empresa.', status: 429 };
-      const repetido = estado.candidatos.find(c => c.vaga_id === vaga.id && c.email === validacao.candidato.email);
+      const vinculado = estado.candidatos.find(c => c.email === validacao.candidato.email && (c.situacao === 'banco_talentos' || c.situacao === 'contratado'));
+      if (vinculado) return { erro: vinculado.situacao === 'contratado'
+        ? 'Você já foi contratado por esta empresa — não é mais candidato aqui.'
+        : 'Você está no banco de talentos desta empresa (vinculado por sua escolha). Para se inscrever em outra vaga, revogue o banco de talentos na sua área do candidato.', status: 409 };
+      const repetido = estado.candidatos.find(c => c.vaga_id === vaga.id && c.email === validacao.candidato.email && (!c.situacao || c.situacao === 'em_processo'));
       if (repetido) return { estado: null, mensagem: 'Você já se candidatou a esta vaga com este e-mail. Sua candidatura já está com o RH.', extra: { ja_candidatado: true } };
       vagaCargo = vaga.cargo;
       const codigo = String(Math.floor(100000 + Math.random() * 900000)); codigoConfirmacao = codigo;
@@ -12674,6 +12695,8 @@ app.post('/api/publico/vagas/:empresa/:vagaId/candidatar', async (req, res) => {
         consentimento_em: agora(), area_token: recrutamento.novoToken(),
         validacao: { status: 'pendente', codigo_hash: recrutamento.tokenHash(codigo), tentativas: 0, expira_em: new Date(Date.now() + 30 * 60000).toISOString(), canal_envio: null, motivo: null },
         notificacoes: { ativo: false, novas_vagas: false, status_candidatura: false, canal: 'email' }, avisos: [],
+        situacao: 'em_processo',
+        banco_talentos: { opt_in: validacao.candidato.banco_talentos_opt_in === true, em: validacao.candidato.banco_talentos_opt_in === true ? agora() : null, revogado_em: null },
         etapa: (estado.etapas[0] && estado.etapas[0].id) || 'triagem',
         notas: [], historico: [{ em: agora(), ator: null, acao: 'candidatura', detalhe: 'Candidatura recebida pela página pública (consentimento LGPD registrado).' }],
         criado_em: agora(), atualizado_em: agora()
@@ -12850,7 +12873,7 @@ app.get('/api/publico/candidato/:token', (req, res) => {
   const etapa = estado.etapas.find(e => e.id === cand.etapa);
   res.json({
     sucesso: true, empresa_nome: nomePublicoEmpresa(achado.empresaId),
-    candidato: { nome: cand.nome, email: cand.email, etapa: cand.etapa, etapa_rotulo: etapa ? etapa.rotulo : cand.etapa, validacao: cand.validacao ? cand.validacao.status : 'confirmado', criado_em: cand.criado_em },
+    candidato: { nome: cand.nome, email: cand.email, situacao: cand.situacao || 'em_processo', banco_talentos: cand.banco_talentos || { opt_in: false }, etapa: cand.etapa, etapa_rotulo: etapa ? etapa.rotulo : cand.etapa, validacao: cand.validacao ? cand.validacao.status : 'confirmado', criado_em: cand.criado_em },
     vaga: vaga ? recrutamento.vagaPublica(vaga) : null,
     etapas: estado.etapas,
     testes: estado.aplicacoes.filter(a => a.candidato_id === cand.id).map(a => {
@@ -12884,6 +12907,30 @@ app.post('/api/publico/candidato/:token/notificacoes', async (req, res) => {
   } catch (e) { return res.status(503).json({ sucesso: false, erro: 'Não foi possível salvar agora.' }); }
 });
 
+app.post('/api/publico/candidato/:token/banco-talentos', async (req, res) => {
+  const achado = localizarCandidatoPorToken(req.params.token);
+  if (!achado) return res.status(404).json({ sucesso: false, erro: 'Área do candidato não encontrada.' });
+  const optIn = req.body && req.body.opt_in === true;
+  try {
+    const r = await mutarEstadoRecrutamento(achado.empresaId, (estado) => {
+      const cand = estado.candidatos.find(c => c.id === achado.cand.id);
+      if (!cand) return { erro: 'Candidato não encontrado.', status: 404 };
+      if (cand.situacao === 'contratado') return { erro: 'Você já é funcionário desta empresa.', status: 409 };
+      cand.banco_talentos = { opt_in: optIn, em: optIn ? agora() : (cand.banco_talentos && cand.banco_talentos.em) || null, revogado_em: optIn ? null : agora() };
+      if (!optIn && cand.situacao === 'banco_talentos') {
+        cand.situacao = 'liberado';
+        cand.historico = cand.historico || [];
+        cand.historico.push({ em: agora(), ator: null, acao: 'banco_revogado', detalhe: 'Candidato revogou o banco de talentos: liberado para outras vagas.' });
+      }
+      recrutamento.auditar(estado, null, optIn ? 'banco_talentos_opt_in' : 'banco_talentos_revogado', cand.vaga_id, agora());
+      return { estado, mensagem: optIn
+        ? 'Você escolheu ficar no banco de talentos desta empresa se não for contratado nesta vaga. Pode revogar aqui quando quiser.'
+        : 'Banco de talentos revogado. Você está liberado para se inscrever em outras vagas.', extra: { banco_talentos: cand.banco_talentos, situacao: cand.situacao } };
+    });
+    if (r && r.erro) return res.status(r.status || 400).json({ sucesso: false, erro: r.erro });
+    return res.json({ sucesso: true, mensagem: r.mensagem, ...(r.extra || {}) });
+  } catch (e) { return res.status(503).json({ sucesso: false, erro: 'Não foi possível salvar agora.' }); }
+});
 app.post('/api/publico/candidato/:token/documentos', async (req, res) => {
   const achado = localizarCandidatoPorToken(req.params.token);
   if (!achado) return res.status(404).json({ sucesso: false, erro: 'Área do candidato não encontrada.' });

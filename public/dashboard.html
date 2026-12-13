@@ -6837,8 +6837,9 @@ function desenharRecrutamento(){
     + '<textarea id="recEtapas" rows="6" style="width:100%">' + escR(R.etapas.map(e => e.rotulo).join('\n')) + '</textarea>'
     + '<div class="form-actions"><button class="btn btn-secondary" onclick="salvarEtapasRecrutamento()">Salvar etapas</button></div>'
     + '<h3 style="margin-top:22px">Candidatos</h3>'
+    + '<p class="card-sub">Contratado deixa de ser candidato e vira funcionário. Não contratado promissor só vai ao <strong>banco de talentos</strong> se ele escolheu (opt-in revogável); sem escolha, fica liberado para outras vagas.</p>'
     + '<div class="form-grid"><div class="form-group"><label>Buscar</label><input id="recBusca" placeholder="nome, e-mail, cargo" oninput="desenharCandidatosRecrutamento()"></div>'
-    + '<div class="form-group"><label>Etapa</label><select id="recFiltroEtapa" onchange="desenharCandidatosRecrutamento()"><option value="">Todas</option>' + R.etapas.map(e => '<option value="' + escR(e.id) + '">' + escR(e.rotulo) + '</option>').join('') + '</select></div></div>'
+    + '<div class="form-group"><label>Etapa</label><select id="recFiltroEtapa" onchange="desenharCandidatosRecrutamento()"><option value="">Todas</option>' + R.etapas.map(e => '<option value="' + escR(e.id) + '">' + escR(e.rotulo) + '</option>').join('') + '<option value="banco_talentos">Banco de talentos</option></select></div></div>'
     + '<div id="recCandidatos"></div>'
     + '<h3 style="margin-top:22px">Testes e avaliações</h3>'
     + '<p class="card-sub">Uma pergunta por linha. Múltipla escolha: <code>M|Enunciado|alternativa 1;alternativa 2;*correta</code> (asterisco na correta). Dissertativa: <code>D|Enunciado</code>. Correção automática da múltipla escolha; dissertativa você lê.</p>'
@@ -6876,13 +6877,13 @@ function desenharCandidatosRecrutamento(){
   const lista = R.candidatos.filter(c => {
     const vaga = R.vagas.find(v => v.id === c.vaga_id) || {};
     const texto = (c.nome + ' ' + c.email + ' ' + (vaga.cargo || '')).toLowerCase();
-    return (!busca || texto.includes(busca.toLowerCase())) && (!filtro || c.etapa === filtro);
+    return (!busca || texto.includes(busca.toLowerCase())) && (!filtro || (filtro === 'banco_talentos' ? c.situacao === 'banco_talentos' : c.etapa === filtro));
   });
   alvo.innerHTML = lista.length ? lista.map(c => {
     const vaga = R.vagas.find(v => v.id === c.vaga_id) || {};
     return '<div class="card" style="margin:8px 0"><strong>' + escR(c.nome) + '</strong> — ' + escR(vaga.cargo || 'vaga')
       + '<br><span class="card-sub">' + escR(c.email) + (c.telefone ? ' · ' + escR(c.telefone) : '')
-      + ' · contato ' + (c.validacao && c.validacao.status === 'pendente' ? 'aguardando confirmação (2 etapas)' : 'confirmado')
+      + ' · ' + escR({em_processo:'em processo', banco_talentos:'BANCO DE TALENTOS', liberado:'liberado p/ outras vagas'}[c.situacao] || 'em processo') + (c.banco_talentos && c.banco_talentos.opt_in ? ' (opt-in banco)' : '') + ' · contato ' + (c.validacao && c.validacao.status === 'pendente' ? 'aguardando confirmação (2 etapas)' : 'confirmado')
       + (c.funcionario_matricula ? ' · funcionário matrícula ' + escR(c.funcionario_matricula) : '') + '</span>'
       + (c.curriculo_texto ? '<details><summary>Currículo (texto)</summary><p class="card-sub">' + escR(c.curriculo_texto).replace(/\n/g,'<br>') + '</p></details>' : '')
       + (c.curriculo_arquivo ? '<p><a href="/api/recrutamento/candidatos/' + c.id + '/curriculo" target="_blank" rel="noopener">Baixar currículo: ' + escR(c.curriculo_arquivo.nome) + '</a></p>' : '')
@@ -6893,6 +6894,7 @@ function desenharCandidatosRecrutamento(){
       + '<button class="btn btn-primary" onclick="moverCandidatoRecrutamento(\'' + c.id + '\')">Mover etapa</button>'
       + '<button class="btn btn-secondary" onclick="aplicarTesteRecrutamento(\'' + c.id + '\')">Aplicar teste (gerar link)</button>'
       + (c.validacao && c.validacao.status === 'pendente' ? '<button class="btn btn-secondary" onclick="validarManualRecrutamento(\'' + c.id + '\')">Validar contato manualmente</button>' : '')
+      + ((c.banco_talentos && c.banco_talentos.opt_in && c.situacao !== 'banco_talentos') ? '<button class="btn btn-secondary" onclick="bancoTalentosRecrutamento(\'' + c.id + '\')">Enviar ao banco de talentos</button>' : '')
       + '<button class="btn btn-secondary" onclick="notaCandidatoRecrutamento(\'' + c.id + '\')">Adicionar nota</button>'
       + '<button class="btn btn-secondary" onclick="excluirCandidatoRecrutamento(\'' + c.id + '\')">Excluir (LGPD)</button></div>'
       + ((c.notas || []).length ? '<details><summary>Notas do RH (' + c.notas.length + ')</summary>' + c.notas.map(n => '<p class="card-sub">' + escR(String(n.em || '').slice(0,10)) + ' · ' + escR(n.ator && n.ator.nome || '') + ': ' + escR(n.texto) + '</p>').join('') + '</details>' : '')
@@ -6935,6 +6937,12 @@ async function moverCandidatoRecrutamento(id){
   const r = await apiPOST('/api/recrutamento/candidatos/' + encodeURIComponent(id), { etapa });
   if(r.sucesso && r.contratacao) alert(r.mensagem + '\n\nMatrícula: ' + r.contratacao.matricula + '\nSenha temporária (mostrada uma vez): ' + r.contratacao.senha_temporaria + '\nO funcionário troca a senha no primeiro acesso.');
   else toast(r.mensagem || r.erro || 'Feito.', r.sucesso ? 'success' : 'error');
+  if(r.sucesso) renderRecrutamento();
+}
+async function bancoTalentosRecrutamento(id){
+  if(!confirm('Guardar este candidato promissor no banco de talentos? Ele escolheu ficar (opt-in) e pode revogar quando quiser.')) return;
+  const r = await apiPOST('/api/recrutamento/candidatos/' + encodeURIComponent(id), { acao: 'banco_talentos' });
+  toast(r.mensagem || r.erro || 'Guardado.', r.sucesso ? 'success' : 'error');
   if(r.sucesso) renderRecrutamento();
 }
 async function notaCandidatoRecrutamento(id){

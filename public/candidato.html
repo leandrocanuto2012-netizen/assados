@@ -47,6 +47,12 @@ async function salvarNotif(){
       body: JSON.stringify({ ativo: novas || status, novas_vagas: novas, status_candidatura: status, canal: document.getElementById('nCanal').value }) }).then(x => x.json()).catch(() => null);
   document.getElementById('msg').textContent = (r && (r.mensagem || r.erro)) || 'Não foi possível salvar.';
 }
+async function salvarBanco(){
+  const r = await fetch('/api/publico/candidato/' + encodeURIComponent(token) + '/banco-talentos',
+    { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ opt_in: document.getElementById('bancoOptIn').checked }) }).then(x => x.json()).catch(() => null);
+  document.getElementById('msgBanco').textContent = (r && (r.mensagem || r.erro)) || 'Não foi possível salvar.';
+  if(r && r.sucesso) setTimeout(carregar, 800);
+}
 async function enviarDocs(){
   const arquivos = document.getElementById('docs').files;
   const msg = document.getElementById('msgDocs');
