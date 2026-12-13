@@ -29,6 +29,7 @@ const atendimento = require('./atendimento');
 const { criarPersistencia } = require('./persistencia');
 const assinatura = require('./assinatura');
 const ponteEdras = require('./ponte-edras');
+const pwaIcones = require('./pwa-icons');
 let nodemailer, XLSX, docx;
 try { nodemailer = require('nodemailer'); } catch(e) { console.log('nodemailer não instalado - email desativado'); }
 try { XLSX = require('xlsx'); } catch(e) { console.log('xlsx não instalado - Excel desativado'); }
@@ -338,6 +339,45 @@ app.get(['/site.html', '/Site.html'], (req, res) => {
 
 // Apenas a pasta public/ é estática (index desativado: o portão de login manda).
 app.use(express.static(path.join(__dirname, 'public'), { dotfiles: 'ignore', index: false }));
+
+// ===== APLICATIVO INSTALÁVEL (PWA) + TERMO DE ADESÃO =====
+// Ícones gerados da logo LC (base64 em texto; snapshot não envia binário).
+app.get('/pwa/icon-:tamanho.png', (req, res) => {
+  const b64 = pwaIcones[String(req.params.tamanho || '')];
+  if (!b64) return res.status(404).send('Ícone não encontrado.');
+  res.set('Content-Type', 'image/png');
+  res.set('Cache-Control', 'public, max-age=604800');
+  return res.send(Buffer.from(b64, 'base64'));
+});
+// Aceite do termo de adesão do aplicativo: registrado por usuário logado
+// (quem/quando/versão) em configuracoes_sistema da empresa da sessão.
+// Sem login, 401 — o aceite local do aparelho sincroniza após o login.
+app.post('/api/termo-adesao/aceite', async (req, res) => {
+  const sessao = usuarioPorToken(req);
+  if (!sessao) return res.status(401).json({ sucesso: false, erro: 'Sessão inválida ou expirada. Faça login novamente.' });
+  const versao = String((req.body || {}).versao || '').trim();
+  if (!versao || versao.length > 20) return res.status(400).json({ sucesso: false, erro: 'Informe a versão do termo aceita.' });
+  const empresaId = empresaIdDe(sessao.empresa_id || req);
+  const chave = 'termo_adesao_aceites';
+  let lista = [];
+  try { lista = JSON.parse(configSistema(chave, empresaId) || '[]'); } catch (e) { lista = []; }
+  if (!Array.isArray(lista)) lista = [];
+  const registro = {
+    matricula: sessao.matricula || null,
+    nome: sessao.nome || null,
+    versao,
+    aceite_em: String((req.body || {}).aceite_em || '').slice(0, 40) || agora(),
+    registrado_em: agora()
+  };
+  const jaTem = lista.some(r => r && r.matricula === registro.matricula && r.versao === versao);
+  if (!jaTem) {
+    lista.push(registro);
+    if (lista.length > 500) lista = lista.slice(-500);
+    salvarConfigSistema(chave, JSON.stringify(lista), empresaId);
+    saveDB(['configuracoes_sistema']);
+  }
+  return res.json({ sucesso: true, ja_registrado: jaTem, versao });
+});
 // Rota explícita para garantir dashboard.html
 app.get('/login.html', (req, res) => {
   const p1 = path.join(__dirname, 'public', '/login.html');
