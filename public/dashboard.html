@@ -709,6 +709,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
         <div class="menu-item" data-view="grupo-empresas" onclick="showView('grupo-empresas')"><i data-lucide="landmark"></i> Grupo de empresas</div>
         <div class="menu-item" data-view="assinatura" onclick="showView('assinatura')"><i data-lucide="receipt-text"></i> Assinatura</div>
         <div class="menu-item" data-view="notificacoes" onclick="showView('notificacoes')"><i data-lucide="bell-ring"></i> Notificações</div>
+        <div class="menu-item" data-view="dois-fatores" onclick="showView('dois-fatores')"><i data-lucide="smartphone"></i> Verificação em 2 etapas</div>
         <div class="menu-item" data-view="conector-ia" onclick="showView('conector-ia')"><i data-lucide="key-round"></i> Integrações / Conector IA</div>
         <div class="menu-item hidden" data-view="plataforma-empresas" data-plataforma="1" onclick="showView('plataforma-empresas')"><i data-lucide="building"></i> Empresas e Assinaturas</div>
         <div class="menu-item" data-view="metas" onclick="showView('metas')"><i data-lucide="target"></i> Metas / Objetivos</div>
@@ -1657,7 +1658,7 @@ function requerConfirmacaoDeSenha(path){
   const rota=String(path).split('?')[0];
   if(['/api/site/cliente/cadastro','/api/site/cliente/login','/api/site/pedido','/api/site/acesso'].includes(rota))return false;
   if(rota.startsWith('/api/grupo/'))return false; /* grupo/diretoria: a sessao ja autoriza; senha_diretoria e campo proprio */
-  if(rota.startsWith('/api/assinatura/')||rota.startsWith('/api/plataforma/')||rota.startsWith('/api/ponte-edras/')||rota.startsWith('/api/conector-ia/'))return false; /* cobranca/ponte: ADM da empresa / allowlist da plataforma autorizam */
+  if(rota.startsWith('/api/assinatura/')||rota.startsWith('/api/plataforma/')||rota.startsWith('/api/ponte-edras/')||rota.startsWith('/api/conector-ia/')||rota.startsWith('/api/dois-fatores/'))return false; /* cobranca/ponte: ADM da empresa / allowlist da plataforma autorizam */
   return /\/(salvar|criar|editar|excluir|arquivar|registrar|configurar|config)$/.test(rota)||['/api/agenda','/api/post-its','/api/pdv/usuario/ponto','/api/perfis-permissao','/api/integracoes/personalizadas','/api/funcionarios/permissao','/api/caixa/movimento','/api/controle-sistema/mensagem','/api/backup/configuracoes','/api/bot/config','/api/bot/regras','/api/fidelidade/ajustar'].includes(rota);
 }
 function temDadosUtilizaveis(payload){
@@ -1985,6 +1986,9 @@ function toggleSidebar(forceOpen){
 function showView(view){
   /* Plataforma (Empresas e Assinaturas): só allowlist do servidor. */
   if(view==='plataforma-empresas' && !(currentUser && currentUser.plataforma_admin)){ toast('Área da plataforma: somente o administrador da plataforma acessa.'); view='dashboard'; }
+  /* Verificação em 2 etapas: sob exigência vencida do ADM e sem ativar,
+     a sessão fica restrita à tela de ativação (o servidor barra as APIs). */
+  if(window._doisFatoresPendente && view!=='dois-fatores') view='dois-fatores';
   /* Diretoria de grupo: visão consolidada + meeting do grupo. */
   if(typeof ehDiretoriaGrupoFront==='function' && ehDiretoriaGrupoFront() && view!=='meeting') view='grupo-empresas';
   /* v12: usuário PDV (operador/caixa/vendedor/atendente) só abre as telas
@@ -1996,7 +2000,7 @@ function showView(view){
      (operador/caixa/vendedor/atendente). Antes o item aparecia no menu
      (o perfil inclui os comuns), mas o clique caía aqui e voltava para
      'pdv-usuario', então o usuário nunca abria a tela. */
-  if(isPdvUser()){ const _pdv=['pdv-usuario','caixa','ponto-usuario','consultas-usuario','dashboard','agenda','post-its','calculadora','meeting']; if(String(currentUser?.role||'').toLowerCase()==='atendente') _pdv.push('clientes'); if(!_pdv.includes(view)) view='pdv-usuario'; }
+  if(isPdvUser()){ const _pdv=['pdv-usuario','caixa','ponto-usuario','consultas-usuario','dashboard','agenda','post-its','calculadora','meeting','dois-fatores']; if(String(currentUser?.role||'').toLowerCase()==='atendente') _pdv.push('clientes'); if(!_pdv.includes(view)) view='pdv-usuario'; }
   /* Segmento: módulos fora do mapa do segmento publicado não abrem
      (também somem do menu em aplicarFiltroSegmentoMenu). Sem segmento
      publicado, ou com o segmento padrão (açougue/mercearia), tudo abre
@@ -2009,7 +2013,7 @@ function showView(view){
      não abre: mostra a mesma mensagem do Configurações e volta ao painel
      do usuário. Antes a verificação só cobria perfil.modulos e era
      contornada pela promoção a admin da matriz. */
-  if(!_isAdmin && perfil && !(view==='conector-ia' && window._conectorIaLiberado) && (MODULOS_SO_ADM_FRONT.includes(String(view)) || !perfil.modulos.includes(view))){ toast(MODULOS_SO_ADM_FRONT.includes(String(view)) ? 'Ação exclusiva do administrador/master. Contate a matriz.' : 'Você não tem permissão para acessar esta tela.'); view=isPdvUser() ? 'pdv-usuario' : 'dashboard'; }
+  if(!_isAdmin && perfil && view!=='dois-fatores' && !(view==='conector-ia' && window._conectorIaLiberado) && (MODULOS_SO_ADM_FRONT.includes(String(view)) || !perfil.modulos.includes(view))){ toast(MODULOS_SO_ADM_FRONT.includes(String(view)) ? 'Ação exclusiva do administrador/master. Contate a matriz.' : 'Você não tem permissão para acessar esta tela.'); view=isPdvUser() ? 'pdv-usuario' : 'dashboard'; }
   currentView = view;
   /* F5: a tela atual fica salva no servidor (prefs do painel) para o
      recarregamento abrir na mesma tela. */
@@ -2029,7 +2033,7 @@ function showView(view){
     tesouraria: renderTesouraria, 'tesouraria-bancos': renderTesourariaBancos, 'caixas-adm': renderCaixasAdm, 'configuracoes': renderConfiguracoes, 'acesso-remoto': renderAcessoRemoto, 'notas-fiscais': renderNotasFiscais, autorizacoes: renderAutorizacoes,
     ponto: renderPonto, ferias: renderFerias, holerites: renderHolerites, rescisao: renderRescisao,
     'documentos-rh': renderDocumentosRH, logistica: renderLogistica, frota: renderFrotaVeiculos, checklists: renderChecklists, chamados: renderChamados, 'protocolo-entregas': renderProtocoloEntregas,
-    'grupo-empresas': renderGrupoEmpresas, 'assinatura': renderAssinatura, 'notificacoes': renderNotificacoes, 'conector-ia': renderConectorIA, 'plataforma-empresas': renderPlataformaEmpresas,
+    'grupo-empresas': renderGrupoEmpresas, 'assinatura': renderAssinatura, 'notificacoes': renderNotificacoes, 'dois-fatores': renderDoisFatores, 'conector-ia': renderConectorIA, 'plataforma-empresas': renderPlataformaEmpresas,
     'bot-config': renderBotConfig, gerente: renderGerente, 'ia-vendas': renderIAVendas,
     crm: renderCRM, boletos: renderBoletos, ifood: renderIfood, integracoes: renderIntegracoes, metas: renderMetas, 'meta-ia': renderMetaIA,'funcionarios_completo': renderFuncionariosCompleto,
   'folha_pagamento': renderFolhaPagamento, 'treinamentos_viagens': renderTreinamentosViagens, 'crm_leads': renderCrmLeads, 'suporte_tecnico': renderSuporteTecnico, 'lgpd_aceite': renderLgpdAceite, seguranca: renderSeguranca, transporte: renderTransporte, 'bot-celular': renderBotCelular, 'site-eventos': renderSiteEventos, 'auditoria-exclusoes': renderAuditoriaExclusoes
@@ -6520,6 +6524,252 @@ async function registrarPixAssinatura(){
   if(r.sucesso){ toast(r.mensagem || 'Comprovante registrado.'); carregarBannerAssinatura(); renderAssinatura(); }
   else toast(r.erro || 'Não foi possível registrar o comprovante.', 'error');
 }
+/* ===== VERIFICAÇÃO EM 2 ETAPAS (2FA) =====
+   Cada usuário ativa na própria conta: app autenticador (QR/chave
+   manual) como principal, código por e-mail só com SMTP no servidor
+   (sem SMTP a tela mostra indisponível com o motivo) e códigos de
+   recuperação de uso único mostrados uma vez. O ADM pode exigir dos
+   funcionários com prazo; vencido o prazo, quem não ativou fica
+   restrito a esta tela até ativar (o servidor barra as APIs). */
+async function verificarDoisFatoresBoot(){
+  try{
+    if(localStorage.getItem('erp_2fa_pendente')==='1') window._doisFatoresPendente=true;
+  }catch(e){}
+  const r = await apiGET('/api/dois-fatores');
+  if(!r || r.erro || !r.sucesso) return;
+  window._doisFatoresPendente = !!r.pendente_ativacao;
+  try{
+    if(window._doisFatoresPendente) localStorage.setItem('erp_2fa_pendente','1');
+    else localStorage.removeItem('erp_2fa_pendente');
+  }catch(e){}
+  if(r.aviso_ativacao && !r.pendente_ativacao && r.exigencia && r.exigencia.prazo_ate){
+    toast('O administrador exige a verificação em 2 etapas. Ative até '
+      + new Date(r.exigencia.prazo_ate).toLocaleDateString('pt-BR')
+      + ' em Gestão > Verificação em 2 etapas.');
+  }
+}
+async function renderDoisFatores(){
+  const c = document.getElementById('content');
+  c.innerHTML = '<h1 class="page-title">Verificação em 2 etapas</h1>'
+    + '<p class="page-sub">Além da senha, o login pede um código do app autenticador (ou do e-mail, quando disponível, ou um código de recuperação). Quem não ativou entra como sempre, salvo exigência do administrador.</p>'
+    + '<div id="doisFatoresBox"><div class="card"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div></div>';
+  lucide.createIcons();
+  const r = await apiGET('/api/dois-fatores');
+  const box = document.getElementById('doisFatoresBox');
+  if(!box) return;
+  if(r.erro || !r.sucesso){
+    box.innerHTML = '<div class="card"><p style="color:var(--danger)">'
+      + escaparHtmlIntegracao(r.erro || 'Não foi possível carregar a verificação em 2 etapas.') + '</p></div>';
+    return;
+  }
+  desenharDoisFatores(r);
+}
+function desenharDoisFatores(r, extra){
+  const box = document.getElementById('doisFatoresBox');
+  if(!box) return;
+  extra = extra || {};
+  window._doisFatoresPendente = !!r.pendente_ativacao;
+  try{
+    if(window._doisFatoresPendente) localStorage.setItem('erp_2fa_pendente','1');
+    else localStorage.removeItem('erp_2fa_pendente');
+  }catch(e){}
+  const exigencia = r.exigencia || {};
+  const email = r.email || {};
+  const fmtData = function(iso){ return iso ? new Date(iso).toLocaleString('pt-BR') : ''; };
+  let html = '';
+  if(r.pendente_ativacao){
+    html += '<div class="card" style="border-color:var(--danger)"><div class="card-title">Ativação obrigatória</div>'
+      + '<p class="card-sub">O administrador da empresa exige a verificação em 2 etapas e o prazo venceu. Ative agora para voltar a usar o sistema — sua sessão está restrita a esta tela até ativar.</p></div>';
+  } else if(r.aviso_ativacao && exigencia.prazo_ate){
+    html += '<div class="card"><div class="card-title">Ativação exigida pelo administrador</div>'
+      + '<p class="card-sub">Ative a verificação em 2 etapas até ' + escaparHtmlIntegracao(new Date(exigencia.prazo_ate).toLocaleDateString('pt-BR'))
+      + '. Depois do prazo, o acesso fica restrito a esta tela até ativar.</p></div>';
+  }
+  if(extra.codigos && extra.codigos.length){
+    html += '<div class="card" style="border-color:var(--success,#16a34a)"><div class="card-title">Códigos de recuperação — guarde agora</div>'
+      + '<p class="card-sub">Estes códigos aparecem só agora. Cada um vale uma vez, para entrar se você perder o celular. Guarde em lugar seguro (não compartilhe).</p>'
+      + '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-top:10px">'
+      + extra.codigos.map(function(codigo){
+          return '<code style="background:var(--surface-muted,#f1f5f9);padding:10px;border-radius:8px;text-align:center;font-size:15px">'
+            + escaparHtmlIntegracao(codigo) + '</code>';
+        }).join('')
+      + '</div><div class="form-actions"><button class="btn btn-secondary" onclick="copiarCodigosRecuperacao()">Copiar códigos</button></div></div>';
+    window._codigosRecuperacaoDoisFatores = extra.codigos.slice();
+  }
+  html += '<div class="card"><div class="card-title"><i data-lucide="smartphone"></i> Minha conta</div>';
+  if(r.ativo){
+    html += '<p class="card-sub">Verificação em 2 etapas <strong>ativa</strong>'
+      + (r.ativado_em ? ' desde ' + escaparHtmlIntegracao(fmtData(r.ativado_em)) : '')
+      + '. No login, depois da senha, informe o código do app autenticador'
+      + (email.disponivel ? ', o código enviado para ' + escaparHtmlIntegracao(email.email_mascarado || 'seu e-mail') : '')
+      + ' ou um código de recuperação (' + Number(r.recuperacao_restantes || 0) + ' restante(s)).</p>';
+    if(!email.disponivel && email.motivo){
+      html += '<p class="card-sub">' + escaparHtmlIntegracao(email.motivo) + '</p>';
+    }
+    html += '<div class="form-grid" style="margin-top:10px">'
+      + '<div class="form-group"><label>Sua senha</label><input id="doisFatoresSenha" type="password" autocomplete="current-password"></div>'
+      + '<div class="form-group"><label>Código atual (app ou recuperação)</label><input id="doisFatoresCodigo" autocomplete="one-time-code" placeholder="6 dígitos ou código de recuperação"></div>'
+      + '</div><div class="form-actions">'
+      + '<button class="btn btn-secondary" onclick="regenerarRecuperacaoDoisFatores()">Gerar novos códigos de recuperação</button>'
+      + '<button class="btn btn-danger" onclick="desativarDoisFatores()">Desativar verificação em 2 etapas</button>'
+      + '</div>';
+  } else {
+    html += '<p class="card-sub">Verificação em 2 etapas <strong>desativada</strong> nesta conta. '
+      + 'Para ativar: informe sua senha, escaneie o QR com um app autenticador (Google Authenticator, Microsoft Authenticator, Authy...) '
+      + 'e confirme com o código de 6 dígitos gerado.</p>';
+    if(!email.disponivel && email.motivo){
+      html += '<p class="card-sub">' + escaparHtmlIntegracao(email.motivo) + '</p>';
+    }
+    html += '<div class="form-grid" style="margin-top:10px">'
+      + '<div class="form-group"><label>Sua senha</label><input id="doisFatoresSenha" type="password" autocomplete="current-password"></div>'
+      + '</div><div class="form-actions">'
+      + '<button class="btn btn-primary" onclick="iniciarDoisFatores()">Ativar com app autenticador</button>'
+      + '</div><div id="doisFatoresAtivacao"></div>';
+  }
+  html += '</div>';
+  if(r.eh_adm){
+    const funcionariosHtml = (r.funcionarios || []).map(function(f){
+      return '<tr><td>' + escaparHtmlIntegracao(f.nome || '') + '<br><small>'
+        + escaparHtmlIntegracao(f.matricula || '') + (f.eh_adm ? ' · ADM' : '') + '</small></td>'
+        + '<td>' + (f.dois_fatores_ativo
+            ? 'Ativa' + (f.ativado_em ? '<br><small>desde ' + escaparHtmlIntegracao(fmtData(f.ativado_em)) + '</small>' : '')
+              + '<br><small>' + Number(f.recuperacao_restantes || 0) + ' código(s) de recuperação</small>'
+            : 'Não ativada')
+        + (f.bloqueado ? '<br><small>bloqueio temporário ativo</small>' : '') + '</td>'
+        + '<td>' + (f.dois_fatores_ativo
+            ? '<button class="btn btn-secondary btn-sm" onclick="resetarDoisFatoresFuncionario(\''
+              + escaparHtmlIntegracao(f.id) + '\',\'' + escaparHtmlIntegracao(String(f.nome || f.matricula || '').replace(/\\/g,'\\\\').replace(/'/g,"\\'")) + '\')">Resetar</button>'
+            : '') + '</td></tr>';
+    }).join('');
+    html += '<div class="card"><div class="card-title"><i data-lucide="shield-check"></i> Exigência para a empresa (administrador)</div>'
+      + '<p class="card-sub">Exigir que todos os funcionários ativem a verificação em 2 etapas. Dentro do prazo é só aviso; depois, quem não ativou fica restrito à tela de ativação até ativar. Desligar vale na hora.</p>'
+      + '<div class="form-grid" style="margin-top:10px">'
+      + '<div class="form-group"><label><input type="checkbox" id="doisFatoresExigir"' + (exigencia.exigido ? ' checked' : '') + '> Exigir verificação em 2 etapas</label></div>'
+      + '<div class="form-group"><label>Prazo para ativar (dias)</label><input id="doisFatoresPrazo" type="number" min="0" max="90" value="'
+      + Number(exigencia.exigido ? exigencia.prazo_dias : 7) + '"></div>'
+      + '<div class="form-group"><label>Sua senha (ADM)</label><input id="doisFatoresSenhaAdm" type="password" autocomplete="current-password"></div>'
+      + '</div>'
+      + (exigencia.exigido
+          ? '<p class="card-sub">Exigência ligada: prazo até ' + escaparHtmlIntegracao(fmtData(exigencia.prazo_ate))
+            + (exigencia.prazo_vencido ? ' (vencido)' : '') + '.</p>'
+          : '')
+      + '<div class="form-actions"><button class="btn btn-primary" onclick="salvarExigenciaDoisFatores()">Salvar exigência</button></div>'
+      + '<div style="margin-top:14px"><div class="card-title" style="font-size:15px">Funcionários da empresa</div>'
+      + '<p class="card-sub">Resetar serve para quem perdeu o celular e os códigos: a 2ª etapa dele é removida, as sessões dele caem e ele ativa de novo no próximo login. Para a sua própria conta, desative com senha + código atual.</p>'
+      + '<div class="tablewrap"><table class="data-table"><thead><tr><th>Funcionário</th><th>Verificação em 2 etapas</th><th></th></tr></thead><tbody>'
+      + funcionariosHtml + '</tbody></table></div></div></div>';
+  }
+  const rotuloAcao = {
+    iniciou_ativacao: 'iniciou a ativação', ativou: 'ativou', desativou: 'desativou',
+    falha_codigo: 'código recusado', bloqueio_temporario: 'bloqueio temporário',
+    recuperacao_usada: 'usou código de recuperação', recuperacao_regenerada: 'gerou novos códigos de recuperação',
+    codigo_email_enviado: 'código enviado por e-mail', codigo_email_usado: 'entrou com código de e-mail',
+    exigencia_ligada: 'ligou a exigência', exigencia_desligada: 'desligou a exigência',
+    resetou: 'resetou a 2ª etapa'
+  };
+  if((r.auditoria || []).length){
+    html += '<div class="card"><div class="card-title"><i data-lucide="scroll-text"></i> Auditoria</div>'
+      + '<div class="tablewrap"><table class="data-table"><thead><tr><th>Quando</th><th>Ação</th><th>Quem</th><th>Detalhe</th></tr></thead><tbody>'
+      + r.auditoria.slice(0, 50).map(function(a){
+          const quem = a.por ? ((a.por.nome || '') + (a.por.matricula ? ' (' + a.por.matricula + ')' : '')) : '';
+          const alvo = a.alvo ? (' → ' + (a.alvo.nome || a.alvo.matricula || '')) : '';
+          return '<tr><td>' + escaparHtmlIntegracao(fmtData(a.em)) + '</td><td>'
+            + escaparHtmlIntegracao(rotuloAcao[a.acao] || a.acao) + '</td><td>'
+            + escaparHtmlIntegracao(quem + alvo) + '</td><td>'
+            + escaparHtmlIntegracao(a.detalhe || '') + '</td></tr>';
+        }).join('')
+      + '</tbody></table></div></div>';
+  }
+  box.innerHTML = html;
+  lucide.createIcons();
+}
+function copiarCodigosRecuperacao(){
+  const codigos = window._codigosRecuperacaoDoisFatores || [];
+  if(!codigos.length) return;
+  const texto = codigos.join('\n');
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(texto).then(function(){ toast('Códigos de recuperação copiados.'); });
+  } else {
+    toast('Copie os códigos exibidos na tela e guarde em lugar seguro.');
+  }
+}
+async function iniciarDoisFatores(){
+  const senha = (document.getElementById('doisFatoresSenha') || {}).value || '';
+  if(!senha){ toast('Informe sua senha para iniciar a ativação.', 'error'); return; }
+  const r = await apiPOST('/api/dois-fatores/iniciar', { senha: senha });
+  if(!r.sucesso){ toast(r.erro || 'Não foi possível iniciar a ativação.', 'error'); return; }
+  const alvo = document.getElementById('doisFatoresAtivacao');
+  if(!alvo) return;
+  alvo.innerHTML = '<div style="margin-top:14px;border-top:1px solid var(--border);padding-top:14px">'
+    + '<p class="card-sub">' + escaparHtmlIntegracao(r.mensagem || '') + '</p>'
+    + '<div id="doisFatoresQr" style="margin:12px 0"></div>'
+    + '<p class="card-sub">Chave manual (se não puder escanear): <code style="font-size:15px">'
+    + escaparHtmlIntegracao(r.segredo_manual || '') + '</code></p>'
+    + '<div class="form-grid" style="margin-top:10px">'
+    + '<div class="form-group"><label>Código de 6 dígitos do app</label><input id="doisFatoresCodigoConfirmar" autocomplete="one-time-code" inputmode="numeric" placeholder="000000"></div>'
+    + '</div><div class="form-actions">'
+    + '<button class="btn btn-primary" onclick="confirmarDoisFatores()">Confirmar e ativar</button>'
+    + '</div></div>';
+  const qr = document.getElementById('doisFatoresQr');
+  if(qr && window.QRCode && r.otpauth_uri){
+    try{ qr.innerHTML = ''; new QRCode(qr, { text: r.otpauth_uri, width: 220, height: 220 }); }catch(e){}
+  }
+  const campo = document.getElementById('doisFatoresCodigoConfirmar');
+  if(campo) campo.focus();
+}
+async function confirmarDoisFatores(){
+  const codigo = ((document.getElementById('doisFatoresCodigoConfirmar') || {}).value || '').trim();
+  if(!codigo){ toast('Informe o código de 6 dígitos do app.', 'error'); return; }
+  const r = await apiPOST('/api/dois-fatores/confirmar', { codigo: codigo });
+  if(!r.sucesso){ toast(r.erro || 'Código inválido.', 'error'); return; }
+  toast(r.mensagem || 'Verificação em 2 etapas ativada.');
+  const estado = await apiGET('/api/dois-fatores');
+  if(estado.sucesso) desenharDoisFatores(estado, { codigos: r.codigos_recuperacao || [] });
+  else renderDoisFatores();
+}
+async function desativarDoisFatores(){
+  const senha = (document.getElementById('doisFatoresSenha') || {}).value || '';
+  const codigo = ((document.getElementById('doisFatoresCodigo') || {}).value || '').trim();
+  if(!senha || !codigo){ toast('Desativar exige sua senha e o código atual.', 'error'); return; }
+  if(!confirm('Desativar a verificação em 2 etapas desta conta? O login volta a pedir só a senha.')) return;
+  const r = await apiPOST('/api/dois-fatores/desativar', { senha: senha, codigo: codigo });
+  if(!r.sucesso){ toast(r.erro || 'Não foi possível desativar.', 'error'); return; }
+  toast(r.mensagem || 'Verificação em 2 etapas desativada.');
+  renderDoisFatores();
+}
+async function regenerarRecuperacaoDoisFatores(){
+  const senha = (document.getElementById('doisFatoresSenha') || {}).value || '';
+  const codigo = ((document.getElementById('doisFatoresCodigo') || {}).value || '').trim();
+  if(!senha || !codigo){ toast('Informe sua senha e o código atual do app.', 'error'); return; }
+  if(!confirm('Gerar novos códigos de recuperação? Os códigos antigos param de valer.')) return;
+  const r = await apiPOST('/api/dois-fatores/recuperacao/regenerar', { senha: senha, codigo: codigo });
+  if(!r.sucesso){ toast(r.erro || 'Não foi possível gerar novos códigos.', 'error'); return; }
+  toast(r.mensagem || 'Novos códigos de recuperação gerados.');
+  const estado = await apiGET('/api/dois-fatores');
+  if(estado.sucesso) desenharDoisFatores(estado, { codigos: r.codigos_recuperacao || [] });
+  else renderDoisFatores();
+}
+async function salvarExigenciaDoisFatores(){
+  const exigir = !!(document.getElementById('doisFatoresExigir') || {}).checked;
+  const prazo = Number((document.getElementById('doisFatoresPrazo') || {}).value);
+  const senha = (document.getElementById('doisFatoresSenhaAdm') || {}).value || '';
+  if(!senha){ toast('Informe sua senha de administrador.', 'error'); return; }
+  const r = await apiPOST('/api/dois-fatores/exigencia', {
+    exigir: exigir, prazo_dias: Number.isFinite(prazo) ? prazo : 7, senha: senha
+  });
+  if(!r.sucesso){ toast(r.erro || 'Não foi possível salvar a exigência.', 'error'); return; }
+  toast(r.mensagem || 'Exigência salva.');
+  renderDoisFatores();
+}
+async function resetarDoisFatoresFuncionario(id, nome){
+  const senha = (document.getElementById('doisFatoresSenhaAdm') || {}).value || '';
+  if(!senha){ toast('Informe sua senha de administrador no campo acima para resetar.', 'error'); return; }
+  if(!confirm('Resetar a verificação em 2 etapas de ' + nome + '? As sessões dele serão encerradas e ele poderá ativar de novo.')) return;
+  const r = await apiPOST('/api/dois-fatores/funcionarios/' + encodeURIComponent(id) + '/resetar', { senha: senha });
+  if(!r.sucesso){ toast(r.erro || 'Não foi possível resetar.', 'error'); return; }
+  toast(r.mensagem || 'Verificação em 2 etapas resetada.');
+  renderDoisFatores();
+}
 /* ===== NOTIFICAÇÕES AO ADM (e-mail e celular/WhatsApp) =====
    Opt-in do ADM da empresa: canais, destinos e eventos escolhidos.
    O registro de cada tentativa é honesto (enviado só com confirmação
@@ -10468,6 +10718,7 @@ async function iniciarSessao(){
      para todos os usuários. Carrega antes de abrir a tela inicial. */
   try { await carregarIdentidadeEmpresa(); } catch(e){}
   try { atualizarMenuPlataformaAssinatura(); carregarBannerAssinatura(); iniciarSeloEcossistema(); } catch(e){}
+  try { await verificarDoisFatoresBoot(); } catch(e){}
   try { carregarEstadoSistema(); } catch(e){ console.log('carregarEstadoSistema falhou mas vou continuar', e); }
   try {
     /* F5: volta para a tela onde o usuário estava (salva no servidor).

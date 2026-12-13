@@ -183,6 +183,11 @@ const ROTAS_PUBLICAS = [
   // dados de exibição, nada secreto.
   { metodo: 'GET', re: /^\/api\/empresa-publica$/ },
   { metodo: 'POST', re: /^\/api\/login$/ },
+  // 2ª etapa do login: sem sessão (a sessão só nasce depois do código
+  // certo); o desafio pendente de 5 min é conferido no handler e não
+  // abre nenhuma outra rota.
+  { metodo: 'POST', re: /^\/api\/login\/dois-fatores$/ },
+  { metodo: 'POST', re: /^\/api\/login\/dois-fatores\/email$/ },
   // Cadastro público de nova empresa (multinegócio fase 2): cria a empresa,
   // a unidade matriz, os cargos padrão e o ADM, com trial de 30 dias.
   // A rota valida tudo e tem limite anti-abuso por IP no servidor.
@@ -250,6 +255,10 @@ const POLITICA = {
   // devolvia 403 para todo não-ADM e o salvamento falhava em silêncio
   // (o front dizia "Painel salvo." e a escolha voltava na hora).
   'usuario': { ler: null, escrever: null },
+  // Verificação em 2 etapas: qualquer logado gerencia A PRÓPRIA conta
+  // (ativar/desativar exige senha + código no handler); exigência da
+  // empresa e reset de funcionário são só do ADM, conferidos no handler.
+  'dois-fatores': { ler: null, escrever: null },
   'agenda': { ler: 'agenda', escrever: 'agenda' },
   'post-its': { ler: 'post-its', escrever: 'post-its' },
   'dashboard': { ler: 'admin' },

@@ -79,6 +79,7 @@ Empresas podem formar um grupo econômico sem perder o isolamento operacional:
 - **Comunicação interna:** meeting com reuniões, mensagens, recados para usuários offline e presença.
 - **Administração:** matriz/filiais, auditoria, segurança de acesso, suporte e backups.
 - **Recuperação de senha:** solicitação pública por empresa, aprovação pelo administrador da própria empresa, senha temporária de uso único e troca obrigatória no acesso seguinte.
+- **Verificação em 2 etapas (2FA):** cada usuário/ADM ativa na própria conta (Gestão → Verificação em 2 etapas) com app autenticador (QR/chave manual), código por e-mail quando há SMTP no servidor (sem SMTP, indisponível com motivo — nunca finge envio) e códigos de recuperação de uso único mostrados uma vez. Com 2FA ativa, a senha correta não cria sessão: a sessão só nasce depois do código certo (5 tentativas, bloqueio temporário de 15 min). O ADM pode exigir dos funcionários com prazo; vencido o prazo, quem não ativou fica restrito à tela de ativação até ativar. Quem não ativou e não está sob exigência entra como sempre. Guia: [docs/DOIS_FATORES.md](docs/DOIS_FATORES.md).
 
 A disponibilidade de cada módulo depende das migrações aplicadas no Supabase e do estágio de implementação da funcionalidade.
 
@@ -146,6 +147,7 @@ Configure as variáveis no ambiente de execução, como o Render, ou em um arqui
 | `ASSINATURA_PIX_CHAVE`, `ASSINATURA_PIX_NOME`, `ASSINATURA_PIX_INSTRUCOES` | Chave Pix manual da plataforma mostrada na tela Assinatura |
 | `PLATAFORMA_ADMIN_MATRICULAS` | Matrículas (separadas por vírgula) com acesso à tela Empresas e Assinaturas; `ADMIN_EMAIL` também libera |
 | `PONTE_EDRAS_SECRET` | Segredo compartilhado da ponte com o EDRAS 360° (o mesmo valor nos dois servidores); sem ele, a ponte responde 503 e nada é lido |
+| `DOIS_FATORES_CHAVE` | Opcional: chave dedicada para cifrar os segredos TOTP da verificação em 2 etapas (AES-256-GCM). Sem ela, usa a `SUPABASE_KEY` do servidor. Não troque depois que usuários ativarem |
 
 Use tokens aleatórios, fortes e diferentes para `ADMIN_RECOVERY_TOKEN` e `BACKUP_ADMIN_TOKEN`. Não coloque chaves, senhas ou tokens no código do navegador, no Git ou em documentação pública.
 
@@ -194,6 +196,7 @@ Depois de aplicar a `sql/25-grupos.sql` em um serviço que já estava rodando, r
 
 - Senhas são armazenadas com hash `scrypt`.
 - O login tem limite de tentativas e bloqueio temporário.
+- Verificação em 2 etapas opcional por usuário (TOTP/e-mail/recuperação), com exigência do ADM por empresa e prazo; segredo TOTP cifrado, códigos de recuperação só como hash, auditoria de ativação/falhas/recuperação/exigência. Detalhes e limites: [docs/DOIS_FATORES.md](docs/DOIS_FATORES.md).
 - A recuperação de senha é separada por empresa: o pedido só aparece para o administrador da empresa do funcionário.
 - A senha temporária é de uso único e exige troca no acesso seguinte.
 - A diretoria de grupo tem sessão própria e acesso somente leitura ao consolidado; APIs operacionais das empresas são bloqueadas para ela.

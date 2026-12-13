@@ -31,6 +31,7 @@ const assinatura = require('./assinatura');
 const ponteEdras = require('./ponte-edras');
 const notificacoes = require('./notificacoes');
 const conectorIa = require('./conector-ia');
+const doisFatores = require('./dois-fatores');
 const pwaIcones = require('./pwa-icons');
 let nodemailer, XLSX, docx;
 try { nodemailer = require('nodemailer'); } catch(e) { console.log('nodemailer não instalado - email desativado'); }
@@ -273,7 +274,7 @@ app.use((req, res, next) => {
 // ===== ARQUIVOS PÚBLICOS (lista fechada) =====
 // Nada da raiz do projeto é servido como estático: data.json, server-supabase.js,
 // package.json, .git, *.sql e afins ficam inacessíveis por HTTP.
-const ARQUIVO_SENSIVEL = /^\/(?:data\.json|server-supabase\.js|server_antes_seguranca\.js|gestao-router(?:\.original)?\.js|atendimento\.js|permissoes\.js|assinatura\.js|persistencia\.js|package(?:-lock)?\.json|node_modules(?:\/|$)|backups?(?:\/|$)|\.git(?:\/|$)|\.env[^/]*|\.gitignore|[^/]*\.sql|[^/]*\.log|[^/]*\.md|testes?(?:\/|$)|[^/]*\.test\.js)$/i;
+const ARQUIVO_SENSIVEL = /^\/(?:data\.json|server-supabase\.js|server_antes_seguranca\.js|gestao-router(?:\.original)?\.js|atendimento\.js|permissoes\.js|assinatura\.js|persistencia\.js|dois-fatores\.js|conector-ia\.js|notificacoes\.js|ponte-edras\.js|package(?:-lock)?\.json|node_modules(?:\/|$)|backups?(?:\/|$)|\.git(?:\/|$)|\.env[^/]*|\.gitignore|[^/]*\.sql|[^/]*\.log|[^/]*\.md|testes?(?:\/|$)|[^/]*\.test\.js)$/i;
 app.use((req, res, next) => {
   if (ARQUIVO_SENSIVEL.test(req.path)) return res.status(404).type('text/plain').send('Não encontrado.');
   return next();
@@ -473,6 +474,36 @@ app.use((req, res, next) => {
   });
 });
 
+// ===== VERIFICAÇÃO EM 2 ETAPAS: PORTÃO DA EXIGÊNCIA DO ADM =====
+// Só age quando o ADM da empresa ligou a exigência E o prazo venceu E
+// o usuário ainda não ativou: a sessão dele fica restrita à tela de
+// ativação (/api/dois-fatores), sessão/logout e troca de senha — ele é
+// conduzido a ativar, nunca fica sem caminho (o ADM também pode
+// desligar a exigência na hora, e o estado é relido a cada chamada).
+// Quem ativou, quem está dentro do prazo e empresa sem exigência:
+// nada muda. Diretoria de grupo e rotas públicas não passam aqui.
+app.use((req, res, next) => {
+  const caminho = String(req.path || '');
+  if (!caminho.startsWith('/api/')) return next();
+  const usuario = req.usuario;
+  if (!usuario) return next();
+  if (usuario.tipo_usuario === 'diretoria' || usuario.tipo_sessao === 'diretoria') return next();
+  if (caminho.startsWith('/api/dois-fatores')
+    || ['/api/session', '/api/logout', '/api/login', '/api/senha/trocar', '/api/status', '/api/health'].includes(caminho)) {
+    return next();
+  }
+  if (permissoes.rotaPublica(req.method, caminho)) return next();
+  let pendencia = null;
+  try { pendencia = pendenciaAtivacaoDoisFatores(usuario); } catch (e) { pendencia = null; }
+  if (!pendencia) return next();
+  return res.status(403).json({
+    sucesso: false,
+    dois_fatores_pendente: true,
+    prazo_ate: pendencia.prazo_ate,
+    erro: 'O administrador da empresa exige a verificação em 2 etapas e o prazo venceu. Ative em Verificação em 2 etapas para continuar usando o sistema.'
+  });
+});
+
 // ===== ESCRITA SÓ RESPONDE SUCESSO DEPOIS DE PERSISTIDA (2026-12-12) =====
 // Diagnóstico profundo item 2(a): a rota respondia sucesso e a gravação
 // acontecia depois (ou nunca, se a fila desistisse/restart). Este
@@ -487,7 +518,7 @@ app.use((req, res, next) => {
 // login/logout, presença, acesso/evento do site, webhook/chat do bot e
 // criação de backup. A gravação dessas continua na fila com retry.
 const ROTAS_SEM_ESPERA_PERSISTENCIA = [
-  /^\/api\/login$/, /^\/api\/logout$/, /^\/api\/presenca$/,
+  /^\/api\/login$/, /^\/api\/login\/dois-fatores(\/email)?$/, /^\/api\/logout$/, /^\/api\/presenca$/,
   /^\/api\/site\/(acesso|evento)$/,
   /^\/api\/bot\/(webhook|chat|responder)$/,
   /^\/api\/backup\/criar$/
@@ -3837,6 +3868,819 @@ async function guardarSegurancaLogin(estado) {
 
 
 
+// ===== VERIFICAÇÃO EM 2 ETAPAS (2FA) =====
+// Cada usuário/ADM ativa na própria conta (tela Verificação em 2
+// etapas): app autenticador (TOTP) como principal, código por e-mail
+// só quando há SMTP configurado no servidor (sem SMTP a opção aparece
+// indisponível com o motivo — nunca finge envio) e códigos de
+// recuperação de uso único mostrados uma vez e guardados só como hash.
+// Com 2FA ativa, a senha correta NÃO cria sessão: nasce um desafio
+// pendente (5 min, 5 tentativas, bloqueio temporário de 15 min ao
+// estourar) e a sessão só existe depois do código certo. O desafio
+// não é sessão e não abre nenhuma rota autenticada.
+// O ADM pode exigir 2FA dos funcionários da empresa com prazo: antes
+// do prazo é aviso na tela; depois, quem não ativou fica restrito à
+// tela de ativação (portão acima) até ativar — sempre com caminho.
+// Sem exigência e sem ativação, o login é exatamente o de antes
+// (Casa de Assados inclusive). Regras puras em dois-fatores.js.
+//
+// Armazenamento: configuracoes_sistema, chave `dois_fatores_estado`
+// (JSON por empresa) — persiste, sobrevive a restart, sem migração.
+// O segredo TOTP fica cifrado (AES-256-GCM; material do ambiente:
+// DOIS_FATORES_CHAVE dedicada ou, na falta, a chave do Supabase que já
+// é segredo do servidor). Mutações passam por fila por empresa com
+// upsert aguardado e rollback, padrão conector/ponte/assinatura.
+function materialCifraDoisFatores() {
+  return process.env.DOIS_FATORES_CHAVE || process.env.SUPABASE_KEY || '';
+}
+const cacheEstadoDoisFatores = new Map(); // empresaId -> { bruto, estado } (só leitura)
+function lerEstadoDoisFatores(empresaId) {
+  const id = Number(empresaId) || EMPRESA_PADRAO;
+  const bruto = configSistema('dois_fatores_estado', id);
+  const cache = cacheEstadoDoisFatores.get(id);
+  if (cache && cache.bruto === bruto) return cache.estado;
+  let estado;
+  try { estado = doisFatores.normalizarEstado(bruto ? JSON.parse(bruto) : null); }
+  catch (e) { estado = doisFatores.estadoPadrao(); }
+  cacheEstadoDoisFatores.set(id, { bruto, estado });
+  return estado;
+}
+async function gravarEstadoDoisFatores(empresaId, estado) {
+  const id = Number(empresaId) || EMPRESA_PADRAO;
+  const anterior = configSistema('dois_fatores_estado', id);
+  const valor = JSON.stringify(estado);
+  try {
+    if (USAR_SUPABASE) {
+      const { error } = await upsertConfigSistema('dois_fatores_estado', valor, id);
+      if (error) throw error;
+    }
+  } catch (e) {
+    if (anterior === null || anterior === undefined) {
+      DB.configuracoes_sistema = (DB.configuracoes_sistema || [])
+        .filter(r => !(String(r.chave || '') === 'dois_fatores_estado'
+          && Number(r.empresa_id || EMPRESA_PADRAO) === id));
+    } else {
+      salvarConfigSistema('dois_fatores_estado', anterior, id);
+    }
+    cacheEstadoDoisFatores.delete(id);
+    throw e;
+  }
+  salvarConfigSistema('dois_fatores_estado', valor, id);
+  cacheEstadoDoisFatores.delete(id);
+  if (!USAR_SUPABASE) saveDB(['configuracoes_sistema']);
+}
+const filasDoisFatores = new Map();
+function mutarEstadoDoisFatores(empresaId, fn) {
+  const id = Number(empresaId) || EMPRESA_PADRAO;
+  const anterior = filasDoisFatores.get(id) || Promise.resolve();
+  const execucao = anterior.then(async () => {
+    // Estado fresco fora do cache: a mutação nunca mexe no objeto que
+    // o portão/status estão lendo.
+    let fresco;
+    try {
+      const bruto = configSistema('dois_fatores_estado', id);
+      fresco = doisFatores.normalizarEstado(bruto ? JSON.parse(bruto) : null);
+    } catch (e) { fresco = doisFatores.estadoPadrao(); }
+    const resultado = fn(fresco);
+    if (resultado && resultado.estado) await gravarEstadoDoisFatores(id, resultado.estado);
+    return resultado;
+  });
+  filasDoisFatores.set(id, execucao.catch(() => {}));
+  return execucao;
+}
+function atorDoisFatores(f) {
+  return {
+    id: f && f.id !== undefined ? String(f.id) : null,
+    matricula: (f && f.matricula) || null,
+    nome: (f && f.nome) || null
+  };
+}
+// E-mail como segundo fator só existe com SMTP de verdade no servidor
+// e e-mail cadastrado do funcionário. Sem isso: indisponível + motivo.
+function emailDoisFatoresDe(f) {
+  const email = String((f && f.email) || '').trim();
+  if (!transporter) {
+    return {
+      disponivel: false,
+      email_mascarado: email ? doisFatores.mascararEmail(email) : null,
+      motivo: 'Código por e-mail indisponível: o servidor não tem SMTP configurado (SMTP_HOST, SMTP_USER e SMTP_PASS). Use o app autenticador ou um código de recuperação.'
+    };
+  }
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+    return {
+      disponivel: false,
+      email_mascarado: null,
+      motivo: 'Código por e-mail indisponível: seu cadastro não tem e-mail válido. Peça ao administrador para cadastrar seu e-mail, ou use o app autenticador/código de recuperação.'
+    };
+  }
+  return { disponivel: true, email_mascarado: doisFatores.mascararEmail(email), motivo: null };
+}
+function statusDoisFatoresDe(f) {
+  const empresaId = empresaIdDe(f);
+  const estado = lerEstadoDoisFatores(empresaId);
+  const registro = doisFatores.registroDe(estado, f && f.id);
+  const exigencia = doisFatores.situacaoExigencia(estado);
+  const ativo = !!(registro && registro.ativo);
+  return {
+    ativo,
+    ativado_em: ativo ? registro.ativado_em : null,
+    recuperacao_restantes: ativo ? registro.recuperacao_hashes.length : 0,
+    email: emailDoisFatoresDe(f),
+    exigencia,
+    pendente_ativacao: exigencia.exigido && exigencia.prazo_vencido && !ativo,
+    aviso_ativacao: exigencia.exigido && !ativo
+  };
+}
+// Portão da exigência (middleware acima): devolve a situação quando o
+// usuário está sob exigência vencida e ainda não ativou.
+function pendenciaAtivacaoDoisFatores(usuario) {
+  if (!usuario || usuario.id === undefined) return null;
+  const estado = lerEstadoDoisFatores(empresaIdDe(usuario));
+  const registro = doisFatores.registroDe(estado, usuario.id);
+  if (registro && registro.ativo) return null;
+  const exigencia = doisFatores.situacaoExigencia(estado);
+  return (exigencia.exigido && exigencia.prazo_vencido) ? exigencia : null;
+}
+function funcionarioDaSessaoDoisFatores(req, res) {
+  if (req.usuario && (req.usuario.tipo_usuario === 'diretoria' || req.usuario.tipo_sessao === 'diretoria')) {
+    res.status(403).json({ sucesso: false, erro: 'A verificação em 2 etapas é da conta de funcionário/ADM da empresa; a diretoria de grupo não usa esta tela.' });
+    return null;
+  }
+  const empresaId = empresaIdDe(req);
+  const f = (DB.funcionarios || []).find(x => String(x.id) === String(req.usuario && req.usuario.id)
+    && Number(x.empresa_id || EMPRESA_PADRAO) === empresaId
+    && String(x.status || '').toUpperCase() !== 'INATIVO');
+  if (!f) {
+    res.status(401).json({ sucesso: false, erro: 'Sessão inválida ou expirada. Faça login novamente.' });
+    return null;
+  }
+  return f;
+}
+function senhaConfereDoisFatores(req, f, res) {
+  const senha = String((req.body || {}).senha || '');
+  if (!senha || !verificarSenha(f.senha_hash, senha)) {
+    res.status(401).json({ sucesso: false, erro: 'Senha incorreta — nada foi alterado.' });
+    return false;
+  }
+  return true;
+}
+// Revoga as sessões de um funcionário (reset pelo ADM): quem estava
+// dentro com a conta resetada precisa entrar de novo, já sem 2FA.
+function revogarSessoesFuncionario(f) {
+  const empresaId = empresaIdDe(f);
+  for (const [token, sessao] of SESSOES) {
+    if (sessao && String(sessao.funcionario_id) === String(f.id)
+      && Number(sessao.empresa_id || EMPRESA_PADRAO) === empresaId) SESSOES.delete(token);
+  }
+  try {
+    if (Array.isArray(DB.sessoes)) {
+      DB.sessoes = DB.sessoes.filter(s => !(String(s.funcionario_id) === String(f.id)
+        && Number(s.empresa_id || EMPRESA_PADRAO) === empresaId));
+    }
+    if (USAR_SUPABASE) {
+      supabase.from('sessoes').delete().eq('funcionario_id', f.id).eq('empresa_id', empresaId)
+        .then(({ error }) => { if (error) console.error('Não foi possível revogar sessões do funcionário:', error.message); })
+        .catch(e => console.error('Não foi possível revogar sessões do funcionário:', e.message));
+    } else saveDB();
+  } catch (e) { console.error('Não foi possível revogar sessões do funcionário:', e.message); }
+}
+
+// Desafio pendente de login (memória, 5 min): NÃO é sessão, não abre
+// rota autenticada nenhuma e expira sozinho. Restart apaga os desafios
+// (a pessoa só digita matrícula e senha de novo).
+const DESAFIOS_DOIS_FATORES = new Map();
+const limpezaDesafiosDoisFatores = setInterval(() => {
+  const agoraMs = Date.now();
+  for (const [token, desafio] of DESAFIOS_DOIS_FATORES) {
+    if (!desafio || desafio.expira_em <= agoraMs) DESAFIOS_DOIS_FATORES.delete(token);
+  }
+}, 60 * 1000);
+if (typeof limpezaDesafiosDoisFatores.unref === 'function') limpezaDesafiosDoisFatores.unref();
+function criarDesafioDoisFatores(f) {
+  const token = '2fa-' + crypto.randomBytes(32).toString('hex');
+  const desafio = {
+    funcionario_id: f.id,
+    empresa_id: empresaIdDe(f),
+    matricula: f.matricula || null,
+    expira_em: Date.now() + doisFatores.DESAFIO_TTL_MS,
+    tentativas: 0,
+    email: null, // { hash, expira_em }
+    email_envios: 0,
+    email_ultimo_envio: 0
+  };
+  DESAFIOS_DOIS_FATORES.set(token, desafio);
+  return { token, desafio };
+}
+function desafioValidoDoisFatores(token) {
+  const desafio = DESAFIOS_DOIS_FATORES.get(String(token || ''));
+  if (!desafio) return null;
+  if (desafio.expira_em <= Date.now()) {
+    DESAFIOS_DOIS_FATORES.delete(String(token));
+    return null;
+  }
+  return desafio;
+}
+function funcionarioDoDesafioDoisFatores(desafio) {
+  return (DB.funcionarios || []).find(x => String(x.id) === String(desafio.funcionario_id)
+    && Number(x.empresa_id || EMPRESA_PADRAO) === Number(desafio.empresa_id)
+    && String(x.status || '').toUpperCase() !== 'INATIVO') || null;
+}
+
+// Fim do login do funcionário (sessão + resposta), compartilhado entre
+// o login sem 2FA e a conclusão da 2ª etapa.
+async function concluirLoginFuncionario(req, res, f, extraDoisFatores) {
+  const { senha_hash, ...usuario } = f;
+  // Token aleatório com expiração registrada no servidor (revogável no logout).
+  const token = await criarSessao(f, req);
+  const seguro = req.secure || String(req.get('x-forwarded-proto') || '').toLowerCase() === 'https';
+  res.cookie('assados_session', token, { httpOnly: true, sameSite: 'lax', secure: seguro, path: '/', maxAge: SESSAO_TTL_MS });
+  // Multinegócio fase 2: informa plano/trial da empresa do funcionário.
+  // NÃO bloqueia login por trial vencido nesta fase (bloqueio suave e
+  // limites de plano são a fase de planos/cobrança).
+  const empresaDoFuncionario = (DB.empresas || []).find(e => Number(e && e.id) === empresaIdDe(f)) || null;
+  let diasRestantesTrial = null;
+  if (empresaDoFuncionario && empresaDoFuncionario.trial_ate) {
+    const fim = new Date(String(empresaDoFuncionario.trial_ate).slice(0, 10) + 'T12:00:00Z');
+    const hojeData = new Date(hoje() + 'T12:00:00Z');
+    if (!Number.isNaN(fim.getTime())) diasRestantesTrial = Math.round((fim - hojeData) / 86400000);
+  }
+  return res.json({
+    sucesso: true,
+    token,
+    expira_em: new Date(Date.now() + SESSAO_TTL_MS).toISOString(),
+    usuario,
+    deve_trocar_senha: !!f.deve_trocar_senha,
+    unidade: daEmpresa(f, DB.unidades || []).find(u => u.id === f.unidade_id),
+    empresa: empresaDoFuncionario ? {
+      id: empresaDoFuncionario.id,
+      nome: empresaDoFuncionario.nome || '',
+      plano: empresaDoFuncionario.plano || '',
+      status: empresaDoFuncionario.status || '',
+      trial_ate: empresaDoFuncionario.trial_ate || null,
+      dias_restantes_trial: diasRestantesTrial
+    } : null,
+    // Cobrança (item 6): situação da assinatura já no login. O login
+    // em si nunca é barrado por assinatura — quem decide é o portão
+    // por modo (aviso não bloqueia; total deixa o ADM restrito para
+    // pagar e o usuário comum recebe 402 nas APIs).
+    assinatura: resumoAssinatura(empresaDoFuncionario || empresaAssinaturaDe(empresaIdDe(f)), f),
+    plataforma_admin: ehPlataformaAdmin(f),
+    dois_fatores: { ...statusDoisFatoresDe(f), ...(extraDoisFatores || {}) }
+  });
+}
+
+// Código errado/expirado/reusado: conta tentativa, audita e, ao
+// estourar o limite, destrói o desafio e bloqueia a 2ª etapa por
+// 15 minutos (a senha sozinha continua não abrindo sessão nenhuma).
+async function falhaDesafioDoisFatores(res, tokenDesafio, desafio, f, detalhe, mensagem) {
+  desafio.tentativas += 1;
+  const estourou = desafio.tentativas >= doisFatores.TENTATIVAS_MAX;
+  const bloqueadoAte = new Date(Date.now() + doisFatores.BLOQUEIO_MS).toISOString();
+  try {
+    await mutarEstadoDoisFatores(desafio.empresa_id, (estado) => {
+      const registro = doisFatores.registroDe(estado, f.id);
+      if (registro && estourou) registro.bloqueado_ate = bloqueadoAte;
+      doisFatores.registrarAuditoria(estado, {
+        em: agora(), acao: 'falha_codigo', por: atorDoisFatores(f), detalhe
+      });
+      if (estourou) {
+        doisFatores.registrarAuditoria(estado, {
+          em: agora(), acao: 'bloqueio_temporario', por: atorDoisFatores(f),
+          detalhe: 'limite de tentativas da 2ª etapa'
+        });
+      }
+      return { estado };
+    });
+  } catch (e) { console.error('[dois-fatores] falha ao auditar código errado:', e.message); }
+  if (estourou) {
+    DESAFIOS_DOIS_FATORES.delete(String(tokenDesafio));
+    return res.status(423).json({
+      sucesso: false, bloqueado: true,
+      erro: 'Muitas tentativas de código. A verificação em 2 etapas ficou bloqueada por 15 minutos; depois entre de novo com matrícula e senha.'
+    });
+  }
+  const restantes = doisFatores.TENTATIVAS_MAX - desafio.tentativas;
+  return res.status(401).json({
+    sucesso: false, tentativas_restantes: restantes,
+    erro: (mensagem || 'Código inválido.') + ' Restam ' + restantes + ' tentativa(s).'
+  });
+}
+
+// 2ª etapa do login: confere TOTP, código de e-mail ou código de
+// recuperação do desafio pendente. Só aqui a sessão nasce.
+app.post('/api/login/dois-fatores', async (req, res) => {
+  const tokenDesafio = String((req.body || {}).desafio || '');
+  const codigo = String((req.body || {}).codigo || '').trim();
+  const metodo = String((req.body || {}).metodo || '').trim().toLowerCase();
+  const desafio = desafioValidoDoisFatores(tokenDesafio);
+  if (!desafio) {
+    return res.status(401).json({ sucesso: false, desafio_expirado: true, erro: 'A verificação expirou ou já foi concluída. Entre de novo com matrícula e senha.' });
+  }
+  if (!codigo) return res.status(400).json({ sucesso: false, erro: 'Informe o código de verificação.' });
+  const f = funcionarioDoDesafioDoisFatores(desafio);
+  const estado = lerEstadoDoisFatores(desafio.empresa_id);
+  const registro = f ? doisFatores.registroDe(estado, f.id) : null;
+  if (!f || !registro || !registro.ativo) {
+    DESAFIOS_DOIS_FATORES.delete(tokenDesafio);
+    return res.status(401).json({ sucesso: false, desafio_expirado: true, erro: 'A verificação não vale mais. Entre de novo com matrícula e senha.' });
+  }
+  if (doisFatores.bloqueadoAteMs(registro) > Date.now()) {
+    DESAFIOS_DOIS_FATORES.delete(tokenDesafio);
+    const minutos = Math.ceil((doisFatores.bloqueadoAteMs(registro) - Date.now()) / 60000);
+    return res.status(423).json({ sucesso: false, bloqueado: true, erro: 'Verificação em 2 etapas temporariamente bloqueada após tentativas inválidas. Tente novamente em aproximadamente ' + minutos + ' minuto(s).' });
+  }
+  const segredo = doisFatores.decifrarSegredo(registro.segredo_cifrado, materialCifraDoisFatores());
+  if (!segredo) {
+    // Chave de cifra trocada/ausente: não tranca em silêncio nem abre
+    // sem código — erro claro para o ADM reconfigurar/resetar.
+    return res.status(503).json({ sucesso: false, erro: 'Não foi possível validar o código agora (configuração de segurança do servidor). Contate o administrador da empresa.' });
+  }
+  const querRecuperacao = metodo === 'recuperacao' || doisFatores.pareceCodigoRecuperacao(codigo);
+  const querEmail = metodo === 'email';
+  if (querEmail && !desafio.email) {
+    return res.status(400).json({ sucesso: false, erro: 'Peça primeiro o código por e-mail no botão da tela de login.' });
+  }
+  // TOTP (principal): janela ±1, reuso do mesmo código recusado.
+  if (!querRecuperacao && !querEmail) {
+    const confere = doisFatores.verificarTotp(segredo, codigo);
+    if (confere.ok && confere.contador > registro.ultimo_contador) {
+      DESAFIOS_DOIS_FATORES.delete(tokenDesafio);
+      try {
+        await mutarEstadoDoisFatores(desafio.empresa_id, (estadoAtual) => {
+          const reg = doisFatores.registroDe(estadoAtual, f.id);
+          if (reg) { reg.ultimo_contador = confere.contador; reg.bloqueado_ate = null; }
+          return { estado: estadoAtual };
+        });
+      } catch (e) { console.error('[dois-fatores] falha ao registrar contador TOTP:', e.message); }
+      return concluirLoginFuncionario(req, res, f);
+    }
+    if (confere.ok) {
+      return falhaDesafioDoisFatores(res, tokenDesafio, desafio, f, 'codigo_totp_reusado',
+        'Este código já foi usado. Aguarde o próximo código do aplicativo.');
+    }
+    // 6 dígitos também pode ser o código de e-mail já enviado.
+    if (desafio.email && desafio.email.expira_em > Date.now()
+      && doisFatores.conferirCodigoEmail(desafio.email.hash, codigo)) {
+      DESAFIOS_DOIS_FATORES.delete(tokenDesafio);
+      try {
+        await mutarEstadoDoisFatores(desafio.empresa_id, (estadoAtual) => {
+          const reg = doisFatores.registroDe(estadoAtual, f.id);
+          if (reg) reg.bloqueado_ate = null;
+          doisFatores.registrarAuditoria(estadoAtual, {
+            em: agora(), acao: 'codigo_email_usado', por: atorDoisFatores(f)
+          });
+          return { estado: estadoAtual };
+        });
+      } catch (e) { console.error('[dois-fatores] falha ao auditar código de e-mail:', e.message); }
+      return concluirLoginFuncionario(req, res, f);
+    }
+    return falhaDesafioDoisFatores(res, tokenDesafio, desafio, f, 'codigo_invalido', 'Código inválido ou expirado.');
+  }
+  if (querEmail) {
+    if (desafio.email.expira_em <= Date.now()) {
+      desafio.email = null;
+      return falhaDesafioDoisFatores(res, tokenDesafio, desafio, f, 'codigo_email_expirado',
+        'O código de e-mail expirou. Peça um novo.');
+    }
+    if (!doisFatores.conferirCodigoEmail(desafio.email.hash, codigo)) {
+      return falhaDesafioDoisFatores(res, tokenDesafio, desafio, f, 'codigo_email_invalido',
+        'Código de e-mail inválido.');
+    }
+    DESAFIOS_DOIS_FATORES.delete(tokenDesafio);
+    try {
+      await mutarEstadoDoisFatores(desafio.empresa_id, (estadoAtual) => {
+        const reg = doisFatores.registroDe(estadoAtual, f.id);
+        if (reg) reg.bloqueado_ate = null;
+        doisFatores.registrarAuditoria(estadoAtual, {
+          em: agora(), acao: 'codigo_email_usado', por: atorDoisFatores(f)
+        });
+        return { estado: estadoAtual };
+      });
+    } catch (e) { console.error('[dois-fatores] falha ao auditar código de e-mail:', e.message); }
+    return concluirLoginFuncionario(req, res, f);
+  }
+  // Código de recuperação: uso único (sai da lista ao ser usado).
+  const indice = doisFatores.conferirRecuperacao(registro.recuperacao_hashes, codigo);
+  if (indice < 0) {
+    return falhaDesafioDoisFatores(res, tokenDesafio, desafio, f, 'recuperacao_invalida',
+      'Código de recuperação inválido ou já usado.');
+  }
+  let restantes = 0;
+  try {
+    const resultado = await mutarEstadoDoisFatores(desafio.empresa_id, (estadoAtual) => {
+      const reg = doisFatores.registroDe(estadoAtual, f.id);
+      const idx = reg ? doisFatores.conferirRecuperacao(reg.recuperacao_hashes, codigo) : -1;
+      if (!reg || idx < 0) return { estado: null, usado: false };
+      reg.recuperacao_hashes.splice(idx, 1);
+      reg.bloqueado_ate = null;
+      doisFatores.registrarAuditoria(estadoAtual, {
+        em: agora(), acao: 'recuperacao_usada', por: atorDoisFatores(f),
+        detalhe: 'restam ' + reg.recuperacao_hashes.length + ' código(s) de recuperação'
+      });
+      return { estado: estadoAtual, usado: true, restantes: reg.recuperacao_hashes.length };
+    });
+    if (!resultado.usado) {
+      return falhaDesafioDoisFatores(res, tokenDesafio, desafio, f, 'recuperacao_invalida',
+        'Código de recuperação inválido ou já usado.');
+    }
+    restantes = resultado.restantes;
+  } catch (e) {
+    console.error('[dois-fatores] falha ao consumir código de recuperação:', e.message);
+    return res.status(503).json({ sucesso: false, erro: 'Não foi possível confirmar o código agora. Tente novamente em alguns segundos.' });
+  }
+  DESAFIOS_DOIS_FATORES.delete(tokenDesafio);
+  return concluirLoginFuncionario(req, res, f, { recuperacao_restantes: restantes, usou_recuperacao: true });
+});
+
+// Pedir código por e-mail dentro do desafio. Sem SMTP (ou sem e-mail
+// cadastrado) responde indisponível com o motivo — nada é "enviado".
+app.post('/api/login/dois-fatores/email', async (req, res) => {
+  const tokenDesafio = String((req.body || {}).desafio || '');
+  const desafio = desafioValidoDoisFatores(tokenDesafio);
+  if (!desafio) {
+    return res.status(401).json({ sucesso: false, desafio_expirado: true, erro: 'A verificação expirou ou já foi concluída. Entre de novo com matrícula e senha.' });
+  }
+  const f = funcionarioDoDesafioDoisFatores(desafio);
+  if (!f) {
+    DESAFIOS_DOIS_FATORES.delete(tokenDesafio);
+    return res.status(401).json({ sucesso: false, desafio_expirado: true, erro: 'A verificação não vale mais. Entre de novo com matrícula e senha.' });
+  }
+  const emailInfo = emailDoisFatoresDe(f);
+  if (!emailInfo.disponivel) {
+    return res.status(400).json({ sucesso: false, email_disponivel: false, erro: emailInfo.motivo });
+  }
+  if (desafio.email_envios >= 3) {
+    return res.status(429).json({ sucesso: false, erro: 'Limite de envios do código por e-mail nesta verificação. Use o app autenticador ou um código de recuperação.' });
+  }
+  if (Date.now() - desafio.email_ultimo_envio < 60000) {
+    return res.status(429).json({ sucesso: false, erro: 'Aguarde um minuto para pedir outro código por e-mail.' });
+  }
+  const codigo = doisFatores.gerarCodigoEmail();
+  desafio.email = {
+    hash: doisFatores.hashCodigoEmail(codigo),
+    expira_em: Date.now() + doisFatores.EMAIL_CODIGO_TTL_MS
+  };
+  desafio.email_envios += 1;
+  desafio.email_ultimo_envio = Date.now();
+  try {
+    await transporter.sendMail({
+      from: SMTP_USER,
+      to: String(f.email).trim(),
+      subject: 'Seu código de verificação do LcA-ERP',
+      text: 'Seu código de verificação em 2 etapas do LcA-ERP é: ' + codigo
+        + '\nEle vale por 10 minutos e só pode ser usado uma vez.'
+        + '\nSe você não tentou entrar agora, ignore este e-mail e avise o administrador da empresa.'
+    });
+  } catch (e) {
+    desafio.email = null;
+    console.error('[dois-fatores] falha ao enviar código por e-mail:', e.message);
+    return res.status(502).json({ sucesso: false, erro: 'Não foi possível enviar o código por e-mail agora. Use o app autenticador ou um código de recuperação.' });
+  }
+  try {
+    await mutarEstadoDoisFatores(desafio.empresa_id, (estado) => {
+      doisFatores.registrarAuditoria(estado, {
+        em: agora(), acao: 'codigo_email_enviado', por: atorDoisFatores(f)
+      });
+      return { estado };
+    });
+  } catch (e) { console.error('[dois-fatores] falha ao auditar envio de e-mail:', e.message); }
+  return res.json({
+    sucesso: true,
+    email_disponivel: true,
+    email_mascarado: emailInfo.email_mascarado,
+    mensagem: 'Código enviado para ' + emailInfo.email_mascarado + '. Ele vale por 10 minutos.'
+  });
+});
+
+// Tela Verificação em 2 etapas: estado da própria conta; ADM vê
+// também a lista da empresa, a exigência e a auditoria completa.
+app.get('/api/dois-fatores', (req, res) => {
+  const f = funcionarioDaSessaoDoisFatores(req, res);
+  if (!f) return;
+  const empresaId = empresaIdDe(f);
+  const estado = lerEstadoDoisFatores(empresaId);
+  const ehAdm = ehAdminTotal(f);
+  const resposta = {
+    sucesso: true,
+    eh_adm: ehAdm,
+    ...statusDoisFatoresDe(f),
+    auditoria: [...estado.auditoria]
+      .filter(a => ehAdm || (a.por && a.por.id === String(f.id)) || (a.alvo && a.alvo.id === String(f.id)))
+      .reverse()
+      .slice(0, 100)
+  };
+  if (ehAdm) {
+    resposta.funcionarios = daEmpresa(empresaId, DB.funcionarios || [])
+      .filter(x => x && String(x.status || '').toUpperCase() !== 'INATIVO')
+      .slice(0, 500)
+      .map(x => {
+        const reg = doisFatores.registroDe(estado, x.id);
+        return {
+          id: String(x.id),
+          matricula: x.matricula || null,
+          nome: x.nome || null,
+          cargo: x.cargo || x.role || null,
+          eh_adm: ehAdminTotal(x),
+          dois_fatores_ativo: !!(reg && reg.ativo),
+          ativado_em: reg && reg.ativo ? reg.ativado_em : null,
+          recuperacao_restantes: reg && reg.ativo ? reg.recuperacao_hashes.length : 0,
+          bloqueado: !!(reg && doisFatores.bloqueadoAteMs(reg) > Date.now())
+        };
+      });
+  }
+  return res.json(resposta);
+});
+
+// Iniciar ativação: exige a senha, gera o segredo (guardado cifrado
+// como pendente por 15 min) e devolve QR (URI otpauth) + chave manual
+// uma única vez. Só ativa depois de confirmar um código do app.
+app.post('/api/dois-fatores/iniciar', async (req, res) => {
+  const f = funcionarioDaSessaoDoisFatores(req, res);
+  if (!f) return;
+  if (!senhaConfereDoisFatores(req, f, res)) return;
+  const empresaId = empresaIdDe(f);
+  const atual = doisFatores.registroDe(lerEstadoDoisFatores(empresaId), f.id);
+  if (atual && atual.ativo) {
+    return res.status(409).json({ sucesso: false, erro: 'A verificação em 2 etapas já está ativa nesta conta. Para trocar de aparelho, desative (senha + código atual) e ative de novo.' });
+  }
+  const material = materialCifraDoisFatores();
+  if (!doisFatores.chaveMestra(material)) {
+    return res.status(503).json({ sucesso: false, erro: 'Ativação indisponível: o servidor não tem chave de cifra configurada (defina DOIS_FATORES_CHAVE no ambiente). Nada foi ativado.' });
+  }
+  const segredo = doisFatores.gerarSegredoTotp();
+  const cifrado = doisFatores.cifrarSegredo(segredo.base32, material);
+  const expiraEm = new Date(Date.now() + doisFatores.PENDENTE_TTL_MS).toISOString();
+  try {
+    await mutarEstadoDoisFatores(empresaId, (estado) => {
+      const reg = doisFatores.registroDe(estado, f.id) || {};
+      reg.ativo = false;
+      reg.pendente = { segredo_cifrado: cifrado, criado_em: agora(), expira_em: expiraEm };
+      reg.matricula = f.matricula || null;
+      reg.nome = f.nome || null;
+      estado.usuarios[String(f.id)] = reg;
+      doisFatores.registrarAuditoria(estado, {
+        em: agora(), acao: 'iniciou_ativacao', por: atorDoisFatores(f)
+      });
+      return { estado };
+    });
+  } catch (e) {
+    console.error('[dois-fatores] falha ao gravar ativação pendente:', e.message);
+    return res.status(503).json({ sucesso: false, erro: 'Não foi possível iniciar a ativação agora. Tente novamente em alguns segundos.' });
+  }
+  const conta = String(f.matricula || 'usuario') + ' (' + nomePublicoEmpresa(empresaId) + ')';
+  return res.json({
+    sucesso: true,
+    segredo_manual: doisFatores.segredoManualFormatado(segredo.base32),
+    otpauth_uri: doisFatores.uriOtpauth({ emissor: 'LcA-ERP', conta, segredoBase32: segredo.base32 }),
+    expira_em: expiraEm,
+    mensagem: 'Escaneie o QR com o app autenticador (ou digite a chave manual) e confirme com o código de 6 dígitos gerado.'
+  });
+});
+
+// Confirmar ativação com o primeiro código do app: ativa de verdade e
+// mostra os códigos de recuperação uma única vez (só o hash fica).
+app.post('/api/dois-fatores/confirmar', async (req, res) => {
+  const f = funcionarioDaSessaoDoisFatores(req, res);
+  if (!f) return;
+  const codigo = String((req.body || {}).codigo || '').trim();
+  const empresaId = empresaIdDe(f);
+  const registro = doisFatores.registroDe(lerEstadoDoisFatores(empresaId), f.id);
+  if (!registro || !registro.pendente) {
+    return res.status(400).json({ sucesso: false, erro: 'Nenhuma ativação em andamento. Comece de novo informando sua senha.' });
+  }
+  if (registro.pendente.expira_em && new Date(registro.pendente.expira_em).getTime() <= Date.now()) {
+    return res.status(400).json({ sucesso: false, erro: 'A ativação em andamento expirou. Comece de novo informando sua senha.' });
+  }
+  const segredo = doisFatores.decifrarSegredo(registro.pendente.segredo_cifrado, materialCifraDoisFatores());
+  const confere = segredo ? doisFatores.verificarTotp(segredo, codigo) : { ok: false };
+  if (!confere.ok) {
+    try {
+      await mutarEstadoDoisFatores(empresaId, (estado) => {
+        doisFatores.registrarAuditoria(estado, {
+          em: agora(), acao: 'falha_codigo', por: atorDoisFatores(f), detalhe: 'confirmacao_ativacao'
+        });
+        return { estado };
+      });
+    } catch (e) { /* auditoria não mascara o erro principal */ }
+    return res.status(401).json({ sucesso: false, erro: 'Código inválido. Confira o código atual do app autenticador e tente de novo.' });
+  }
+  const codigosRecuperacao = doisFatores.gerarCodigosRecuperacao();
+  try {
+    await mutarEstadoDoisFatores(empresaId, (estado) => {
+      const reg = doisFatores.registroDe(estado, f.id);
+      if (!reg || !reg.pendente) return { estado: null, ativou: false };
+      reg.ativo = true;
+      reg.segredo_cifrado = reg.pendente.segredo_cifrado;
+      reg.pendente = null;
+      reg.ativado_em = agora();
+      reg.desativado_em = null;
+      reg.recuperacao_hashes = codigosRecuperacao.map(c => doisFatores.hashCodigoRecuperacao(c));
+      // O código da confirmação não pode ser reusado no próximo login.
+      reg.ultimo_contador = confere.contador;
+      reg.bloqueado_ate = null;
+      reg.matricula = f.matricula || null;
+      reg.nome = f.nome || null;
+      doisFatores.registrarAuditoria(estado, {
+        em: agora(), acao: 'ativou', por: atorDoisFatores(f)
+      });
+      return { estado, ativou: true };
+    }).then((resultado) => {
+      if (!resultado.ativou) throw new Error('ativacao_sumiu');
+    });
+  } catch (e) {
+    console.error('[dois-fatores] falha ao ativar:', e.message);
+    return res.status(503).json({ sucesso: false, erro: 'Não foi possível confirmar a ativação agora. Tente novamente em alguns segundos.' });
+  }
+  return res.json({
+    sucesso: true,
+    ...statusDoisFatoresDe(f),
+    codigos_recuperacao: codigosRecuperacao,
+    mensagem: 'Verificação em 2 etapas ativada. Guarde os códigos de recuperação em lugar seguro: eles aparecem só agora e cada um vale uma vez.'
+  });
+});
+
+// Desativar exige senha + código atual (app ou recuperação).
+app.post('/api/dois-fatores/desativar', async (req, res) => {
+  const f = funcionarioDaSessaoDoisFatores(req, res);
+  if (!f) return;
+  if (!senhaConfereDoisFatores(req, f, res)) return;
+  const codigo = String((req.body || {}).codigo || '').trim();
+  const empresaId = empresaIdDe(f);
+  const registro = doisFatores.registroDe(lerEstadoDoisFatores(empresaId), f.id);
+  if (!registro || !registro.ativo) {
+    return res.status(400).json({ sucesso: false, erro: 'A verificação em 2 etapas não está ativa nesta conta.' });
+  }
+  const segredo = doisFatores.decifrarSegredo(registro.segredo_cifrado, materialCifraDoisFatores());
+  const confereTotp = segredo ? doisFatores.verificarTotp(segredo, codigo) : { ok: false };
+  const confereRecuperacao = doisFatores.conferirRecuperacao(registro.recuperacao_hashes, codigo) >= 0;
+  if (!confereTotp.ok && !confereRecuperacao) {
+    try {
+      await mutarEstadoDoisFatores(empresaId, (estado) => {
+        doisFatores.registrarAuditoria(estado, {
+          em: agora(), acao: 'falha_codigo', por: atorDoisFatores(f), detalhe: 'desativacao'
+        });
+        return { estado };
+      });
+    } catch (e) { /* auditoria não mascara o erro principal */ }
+    return res.status(401).json({ sucesso: false, erro: 'Código atual inválido — nada foi desativado. Informe o código do app autenticador ou um código de recuperação.' });
+  }
+  try {
+    await mutarEstadoDoisFatores(empresaId, (estado) => {
+      const reg = doisFatores.registroDe(estado, f.id);
+      if (reg) {
+        reg.ativo = false;
+        reg.segredo_cifrado = null;
+        reg.pendente = null;
+        reg.recuperacao_hashes = [];
+        reg.ultimo_contador = -1;
+        reg.bloqueado_ate = null;
+        reg.desativado_em = agora();
+      }
+      doisFatores.registrarAuditoria(estado, {
+        em: agora(), acao: 'desativou', por: atorDoisFatores(f),
+        detalhe: confereRecuperacao ? 'com código de recuperação' : null
+      });
+      return { estado };
+    });
+  } catch (e) {
+    console.error('[dois-fatores] falha ao desativar:', e.message);
+    return res.status(503).json({ sucesso: false, erro: 'Não foi possível desativar agora. Tente novamente em alguns segundos.' });
+  }
+  return res.json({
+    sucesso: true,
+    ...statusDoisFatoresDe(f),
+    mensagem: 'Verificação em 2 etapas desativada nesta conta.'
+  });
+});
+
+// Gerar códigos de recuperação novos (os antigos param de valer):
+// exige senha + código atual do app.
+app.post('/api/dois-fatores/recuperacao/regenerar', async (req, res) => {
+  const f = funcionarioDaSessaoDoisFatores(req, res);
+  if (!f) return;
+  if (!senhaConfereDoisFatores(req, f, res)) return;
+  const codigo = String((req.body || {}).codigo || '').trim();
+  const empresaId = empresaIdDe(f);
+  const registro = doisFatores.registroDe(lerEstadoDoisFatores(empresaId), f.id);
+  if (!registro || !registro.ativo) {
+    return res.status(400).json({ sucesso: false, erro: 'A verificação em 2 etapas não está ativa nesta conta.' });
+  }
+  const segredo = doisFatores.decifrarSegredo(registro.segredo_cifrado, materialCifraDoisFatores());
+  const confere = segredo ? doisFatores.verificarTotp(segredo, codigo) : { ok: false };
+  if (!confere.ok) {
+    return res.status(401).json({ sucesso: false, erro: 'Código atual do app inválido — os códigos de recuperação continuam os mesmos.' });
+  }
+  const codigosRecuperacao = doisFatores.gerarCodigosRecuperacao();
+  try {
+    await mutarEstadoDoisFatores(empresaId, (estado) => {
+      const reg = doisFatores.registroDe(estado, f.id);
+      if (reg) reg.recuperacao_hashes = codigosRecuperacao.map(c => doisFatores.hashCodigoRecuperacao(c));
+      doisFatores.registrarAuditoria(estado, {
+        em: agora(), acao: 'recuperacao_regenerada', por: atorDoisFatores(f)
+      });
+      return { estado };
+    });
+  } catch (e) {
+    console.error('[dois-fatores] falha ao regenerar recuperação:', e.message);
+    return res.status(503).json({ sucesso: false, erro: 'Não foi possível gerar novos códigos agora. Tente novamente em alguns segundos.' });
+  }
+  return res.json({
+    sucesso: true,
+    ...statusDoisFatoresDe(f),
+    codigos_recuperacao: codigosRecuperacao,
+    mensagem: 'Novos códigos de recuperação gerados (os antigos não valem mais). Guarde-os em lugar seguro: eles aparecem só agora.'
+  });
+});
+
+// ADM exige (ou deixa de exigir) 2FA dos funcionários da empresa,
+// com prazo em dias para ativar. Exige a senha do ADM e audita.
+app.post('/api/dois-fatores/exigencia', async (req, res) => {
+  const f = funcionarioDaSessaoDoisFatores(req, res);
+  if (!f) return;
+  if (!ehAdminTotal(f)) {
+    return res.status(403).json({ sucesso: false, erro: 'Somente o administrador da empresa define a exigência de verificação em 2 etapas.' });
+  }
+  if (!senhaConfereDoisFatores(req, f, res)) return;
+  const exigir = (req.body || {}).exigir === true;
+  const prazoBruto = Number((req.body || {}).prazo_dias);
+  const prazoDias = Number.isFinite(prazoBruto)
+    ? Math.min(doisFatores.PRAZO_EXIGENCIA_MAX_DIAS, Math.max(0, Math.floor(prazoBruto)))
+    : 7;
+  const empresaId = empresaIdDe(f);
+  try {
+    await mutarEstadoDoisFatores(empresaId, (estado) => {
+      estado.exigencia = exigir
+        ? { exigir: true, prazo_dias: prazoDias, definido_em: agora(), definido_por: atorDoisFatores(f) }
+        : null;
+      doisFatores.registrarAuditoria(estado, {
+        em: agora(),
+        acao: exigir ? 'exigencia_ligada' : 'exigencia_desligada',
+        por: atorDoisFatores(f),
+        detalhe: exigir ? ('prazo de ' + prazoDias + ' dia(s) para ativar') : null
+      });
+      return { estado };
+    });
+  } catch (e) {
+    console.error('[dois-fatores] falha ao gravar exigência:', e.message);
+    return res.status(503).json({ sucesso: false, erro: 'Não foi possível gravar a exigência agora. Tente novamente em alguns segundos.' });
+  }
+  const situacao = doisFatores.situacaoExigencia(lerEstadoDoisFatores(empresaId));
+  return res.json({
+    sucesso: true,
+    ...statusDoisFatoresDe(f),
+    mensagem: exigir
+      ? 'Exigência ligada: os funcionários têm ' + prazoDias + ' dia(s) para ativar a verificação em 2 etapas. Depois do prazo, quem não ativou fica restrito à tela de ativação até ativar.'
+      : 'Exigência desligada: ninguém é obrigado a ativar; quem já ativou continua com a 2ª etapa no login.'
+  });
+});
+
+// ADM reseta a 2FA de um funcionário que perdeu o aparelho/códigos
+// (senha do ADM + auditoria + sessões do funcionário revogadas).
+// Resetar a si mesmo não vale: o próprio ADM desativa com senha +
+// código atual, ou outro ADM reseta.
+app.post('/api/dois-fatores/funcionarios/:id/resetar', async (req, res) => {
+  const f = funcionarioDaSessaoDoisFatores(req, res);
+  if (!f) return;
+  if (!ehAdminTotal(f)) {
+    return res.status(403).json({ sucesso: false, erro: 'Somente o administrador da empresa reseta a verificação em 2 etapas de um funcionário.' });
+  }
+  if (!senhaConfereDoisFatores(req, f, res)) return;
+  const empresaId = empresaIdDe(f);
+  const alvo = daEmpresa(empresaId, DB.funcionarios || [])
+    .find(x => String(x.id) === String(req.params.id));
+  if (!alvo) return res.status(404).json({ sucesso: false, erro: 'Funcionário não encontrado nesta empresa.' });
+  if (String(alvo.id) === String(f.id)) {
+    return res.status(400).json({ sucesso: false, erro: 'Para a sua própria conta, desative com senha + código atual (ou peça a outro administrador para resetar).' });
+  }
+  try {
+    await mutarEstadoDoisFatores(empresaId, (estado) => {
+      const reg = doisFatores.registroDe(estado, alvo.id);
+      if (reg) {
+        reg.ativo = false;
+        reg.segredo_cifrado = null;
+        reg.pendente = null;
+        reg.recuperacao_hashes = [];
+        reg.ultimo_contador = -1;
+        reg.bloqueado_ate = null;
+        reg.desativado_em = agora();
+      }
+      doisFatores.registrarAuditoria(estado, {
+        em: agora(), acao: 'resetou', por: atorDoisFatores(f), alvo: atorDoisFatores(alvo)
+      });
+      return { estado };
+    });
+  } catch (e) {
+    console.error('[dois-fatores] falha ao resetar funcionário:', e.message);
+    return res.status(503).json({ sucesso: false, erro: 'Não foi possível resetar agora. Tente novamente em alguns segundos.' });
+  }
+  revogarSessoesFuncionario(alvo);
+  return res.json({
+    sucesso: true,
+    mensagem: 'Verificação em 2 etapas de ' + (alvo.nome || alvo.matricula || 'funcionário')
+      + ' resetada. As sessões dele foram encerradas; no próximo login ele entra só com a senha e pode ativar de novo.'
+  });
+});
+
 async function loginSeguro(req, res) {
   // Aceita tanto {matricula, senha} quanto {usuario:{matricula}, senha_usuario}
   const body = req.body || {};
@@ -3962,43 +4806,32 @@ async function loginSeguro(req, res) {
   else {
     try { await supabase.from('funcionarios').update({ senha_hash: f.senha_hash }).eq('id', f.id); } catch {}
   }
-  const { senha_hash, ...usuario } = f;
-  // Token aleatório com expiração registrada no servidor (revogável no logout).
-  const token = await criarSessao(f, req);
-  const seguro = req.secure || String(req.get('x-forwarded-proto') || '').toLowerCase() === 'https';
-  res.cookie('assados_session', token, { httpOnly: true, sameSite: 'lax', secure: seguro, path: '/', maxAge: SESSAO_TTL_MS });
-  // Multinegócio fase 2: informa plano/trial da empresa do funcionário.
-  // NÃO bloqueia login por trial vencido nesta fase (bloqueio suave e
-  // limites de plano são a fase de planos/cobrança).
-  const empresaDoFuncionario = (DB.empresas || []).find(e => Number(e && e.id) === empresaIdDe(f)) || null;
-  let diasRestantesTrial = null;
-  if (empresaDoFuncionario && empresaDoFuncionario.trial_ate) {
-    const fim = new Date(String(empresaDoFuncionario.trial_ate).slice(0, 10) + 'T12:00:00Z');
-    const hojeData = new Date(hoje() + 'T12:00:00Z');
-    if (!Number.isNaN(fim.getTime())) diasRestantesTrial = Math.round((fim - hojeData) / 86400000);
+  // Verificação em 2 etapas ativa nesta conta: a senha correta NÃO
+  // cria sessão. Nasce um desafio pendente (5 min) e a sessão só
+  // existe depois do código certo em POST /api/login/dois-fatores.
+  const registroDoisFatores = doisFatores.registroDe(
+    lerEstadoDoisFatores(empresaIdDe(f)), f.id);
+  if (registroDoisFatores && registroDoisFatores.ativo) {
+    if (doisFatores.bloqueadoAteMs(registroDoisFatores) > Date.now()) {
+      const minutos = Math.ceil(
+        (doisFatores.bloqueadoAteMs(registroDoisFatores) - Date.now()) / 60000);
+      return res.status(423).json({ sucesso: false, bloqueado: true, erro: `Verificação em 2 etapas temporariamente bloqueada após tentativas inválidas. Tente novamente em aproximadamente ${minutos} minuto(s) ou contate o administrador.` });
+    }
+    const { token: tokenDesafio, desafio } = criarDesafioDoisFatores(f);
+    return res.json({
+      sucesso: true,
+      requer_dois_fatores: true,
+      desafio: tokenDesafio,
+      expira_em: new Date(desafio.expira_em).toISOString(),
+      metodos: {
+        totp: true,
+        email: emailDoisFatoresDe(f),
+        recuperacao: registroDoisFatores.recuperacao_hashes.length > 0
+      },
+      mensagem: 'Senha conferida. Informe o código de verificação em 2 etapas para entrar.'
+    });
   }
-  res.json({
-    sucesso: true,
-    token,
-    expira_em: new Date(Date.now() + SESSAO_TTL_MS).toISOString(),
-    usuario,
-    deve_trocar_senha: !!f.deve_trocar_senha,
-    unidade: daEmpresa(f, DB.unidades || []).find(u => u.id === f.unidade_id),
-    empresa: empresaDoFuncionario ? {
-      id: empresaDoFuncionario.id,
-      nome: empresaDoFuncionario.nome || '',
-      plano: empresaDoFuncionario.plano || '',
-      status: empresaDoFuncionario.status || '',
-      trial_ate: empresaDoFuncionario.trial_ate || null,
-      dias_restantes_trial: diasRestantesTrial
-    } : null,
-    // Cobrança (item 6): situação da assinatura já no login. O login
-    // em si nunca é barrado por assinatura — quem decide é o portão
-    // por modo (aviso não bloqueia; total deixa o ADM restrito para
-    // pagar e o usuário comum recebe 402 nas APIs).
-    assinatura: resumoAssinatura(empresaDoFuncionario || empresaAssinaturaDe(empresaIdDe(f)), f),
-    plataforma_admin: ehPlataformaAdmin(f)
-  });
+  return concluirLoginFuncionario(req, res, f);
 }
 
 
@@ -13986,7 +14819,10 @@ app.get('/api/session', (req, res) => {
   res.json({
     sucesso: true,
     usuario: { ...u, filiais_visiveis: unidadesVisiveisDoUsuario(u), plataforma_admin: ehPlataformaAdmin(u) },
-    assinatura: empresaSessao ? resumoAssinatura(empresaSessao, u) : null
+    assinatura: empresaSessao ? resumoAssinatura(empresaSessao, u) : null,
+    // Verificação em 2 etapas: o painel usa para conduzir quem está
+    // sob exigência vencida à tela de ativação e avisar quem está no prazo.
+    dois_fatores: empresaSessao ? statusDoisFatoresDe(u) : null
   });
 });
 

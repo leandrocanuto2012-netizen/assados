@@ -39,14 +39,23 @@ input:focus{border-color:#d4a72c}
 <div class="login-box">
   <h1>LcA-ERP</h1>
   <p class="sub">Acesso da equipe</p>
-  <label>Matrícula</label>
+  <label id="lblMat">Matrícula</label>
   <input id="mat" placeholder="Informe sua matrícula" autocomplete="username">
-  <label>Senha</label>
-  <div class="senha-wrap">
+  <label id="lblSen">Senha</label>
+  <div class="senha-wrap" id="wrapSen">
     <input id="sen" type="password" placeholder="Sua senha" autocomplete="current-password">
     <button id="btnOlho" type="button" onclick="document.getElementById('sen').type=document.getElementById('sen').type==='password'?'text':'password'">👁️</button>
   </div>
   <button class="btn-entrar" id="btnEntrar" onclick="fazerLogin()">Entrar</button>
+  <div id="passo2" style="display:none">
+    <p class="sub" id="passo2Texto">Senha conferida. Informe o código de verificação em 2 etapas para entrar.</p>
+    <label>Código de verificação</label>
+    <input id="cod2fa" placeholder="Código do app, do e-mail ou de recuperação" autocomplete="one-time-code" inputmode="text">
+    <button class="btn-entrar" id="btnConfirmar2fa" onclick="confirmarCodigo2FA()">Confirmar código</button>
+    <button id="btnEmail2fa" onclick="enviarEmail2FA()" style="width:100%;height:44px;background:#fff;color:#202b3c;border:1.5px solid #e5e0d4;border-radius:12px;font-size:14px;font-weight:700;margin-top:10px;cursor:pointer">Enviar código por e-mail</button>
+    <div id="email2faMotivo" style="margin-top:8px;font-size:12px;color:#697586;text-align:center"></div>
+    <button onclick="cancelar2FA()" style="margin-top:10px;background:none;border:none;color:#999;font-size:12px;cursor:pointer;width:100%">Cancelar e voltar</button>
+  </div>
   <div id="error"></div>
   <div id="ok"></div>
   <div class="hint">Use as credenciais fornecidas pela administração. A diretoria de grupo de empresas entra aqui também, com o login próprio dela.</div>
@@ -67,6 +76,100 @@ function sair(){
   document.getElementById('ok').textContent='';
 }
 
+var desafio2FA=null;
+function concluirLogin(j){
+  const err=document.getElementById('error');
+  const ok=document.getElementById('ok');
+  const user=j.usuario||j.funcionario||j.user;
+  if(!user) throw new Error('Login ok mas sem usuário no retorno');
+  if(!j.token) throw new Error('Login ok mas sem token');
+  localStorage.setItem('erp_user', JSON.stringify(user));
+  localStorage.setItem('erp_token', j.token);
+  localStorage.setItem('token', j.token);
+  try{
+    if(j.dois_fatores && j.dois_fatores.pendente_ativacao) localStorage.setItem('erp_2fa_pendente','1');
+    else localStorage.removeItem('erp_2fa_pendente');
+  }catch(e){}
+  if(j.deve_trocar_senha){
+    ok.textContent='Primeiro acesso: defina sua senha para continuar...';
+    err.textContent='';
+    setTimeout(()=>{ location.href='/trocar-senha.html'; }, 700);
+    return;
+  }
+  ok.textContent='Login OK! Indo para dashboard...';
+  err.textContent='';
+  setTimeout(()=>{ location.href='/dashboard.html'; }, 600);
+}
+function mostrarPasso2(j){
+  desafio2FA=j.desafio;
+  ['lblMat','mat','lblSen','wrapSen','btnEntrar'].forEach(function(id){
+    var el=document.getElementById(id); if(el) el.style.display='none';
+  });
+  document.getElementById('passo2').style.display='block';
+  var email=(j.metodos&&j.metodos.email)||{};
+  var btnEmail=document.getElementById('btnEmail2fa');
+  var motivo=document.getElementById('email2faMotivo');
+  if(email.disponivel){
+    btnEmail.disabled=false; btnEmail.style.opacity='1';
+    motivo.textContent='Ou receba o código em '+(email.email_mascarado||'seu e-mail')+'.';
+  }else{
+    btnEmail.disabled=true; btnEmail.style.opacity='.55'; btnEmail.style.cursor='not-allowed';
+    motivo.textContent=email.motivo||'Código por e-mail indisponível.';
+  }
+  document.getElementById('ok').textContent=j.mensagem||'';
+  document.getElementById('error').textContent='';
+  var cod=document.getElementById('cod2fa'); cod.value=''; cod.focus();
+}
+function cancelar2FA(){
+  desafio2FA=null;
+  document.getElementById('passo2').style.display='none';
+  ['lblMat','mat','lblSen','wrapSen','btnEntrar'].forEach(function(id){
+    var el=document.getElementById(id); if(el) el.style.display='';
+  });
+  var btn=document.getElementById('btnEntrar'); btn.disabled=false; btn.textContent='Entrar';
+  document.getElementById('ok').textContent='';
+  document.getElementById('error').textContent='';
+}
+async function confirmarCodigo2FA(){
+  const err=document.getElementById('error');
+  const ok=document.getElementById('ok');
+  const btn=document.getElementById('btnConfirmar2fa');
+  const codigo=document.getElementById('cod2fa').value.trim();
+  if(!desafio2FA){ cancelar2FA(); return; }
+  if(!codigo){ err.textContent='Informe o código de verificação.'; return; }
+  btn.disabled=true; btn.textContent='Confirmando...';
+  err.textContent='';
+  try{
+    const r=await fetch('/api/login/dois-fatores',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({desafio:desafio2FA,codigo:codigo}),cache:'no-store'});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok||!j.sucesso) throw new Error(j.erro||'Código inválido ou expirado.');
+    desafio2FA=null;
+    concluirLogin(j);
+  }catch(e){
+    err.textContent=e.message||'Código inválido ou expirado.';
+    ok.textContent='';
+    btn.disabled=false; btn.textContent='Confirmar código';
+  }
+}
+async function enviarEmail2FA(){
+  const err=document.getElementById('error');
+  const ok=document.getElementById('ok');
+  const btn=document.getElementById('btnEmail2fa');
+  if(!desafio2FA){ cancelar2FA(); return; }
+  btn.disabled=true;
+  err.textContent='';
+  try{
+    const r=await fetch('/api/login/dois-fatores/email',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({desafio:desafio2FA}),cache:'no-store'});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok||!j.sucesso) throw new Error(j.erro||'Não foi possível enviar o código por e-mail.');
+    ok.textContent=j.mensagem||'Código enviado por e-mail.';
+    document.getElementById('cod2fa').focus();
+  }catch(e){
+    err.textContent=e.message||'Não foi possível enviar o código por e-mail.';
+  }finally{
+    setTimeout(()=>{ btn.disabled=false; }, 60000);
+  }
+}
 async function fazerLogin(){
   const mat=document.getElementById('mat').value.trim();
   const sen=document.getElementById('sen').value.trim();
@@ -85,21 +188,8 @@ async function fazerLogin(){
     console.log('login resposta', j);
     if(!r.ok){ throw new Error(j.erro||'Não foi possível entrar agora.'); }
     if(!j.sucesso){ throw new Error(j.erro||'Falha no login'); }
-    const user=j.usuario||j.funcionario||j.user;
-    if(!user) throw new Error('Login ok mas sem usuário no retorno');
-    if(!j.token) throw new Error('Login ok mas sem token');
-    localStorage.setItem('erp_user', JSON.stringify(user));
-    localStorage.setItem('erp_token', j.token);
-    localStorage.setItem('token', j.token);
-    if(j.deve_trocar_senha){
-      ok.textContent='Primeiro acesso: defina sua senha para continuar...';
-      err.textContent='';
-      setTimeout(()=>{ location.href='/trocar-senha.html'; }, 700);
-      return;
-    }
-    ok.textContent='Login OK! Indo para dashboard...';
-    err.textContent='';
-    setTimeout(()=>{ location.href='/dashboard.html'; }, 600);
+    if(j.requer_dois_fatores && j.desafio){ mostrarPasso2(j); return; }
+    concluirLogin(j);
   }catch(e){
     console.error('erro login', e);
     err.textContent='Não foi possível entrar. Confira seus dados e tente novamente.';
@@ -107,6 +197,10 @@ async function fazerLogin(){
     btn.disabled=false; btn.textContent='Entrar';
   }
 }
+
+document.getElementById('cod2fa').addEventListener('keydown',function(e){
+  if(e.key==='Enter') confirmarCodigo2FA();
+});
 
 // Só redireciona se já estiver logado E o usuário clicar, não automático agressivo
 // Se já tiver token, mostra mensagem mas não força
