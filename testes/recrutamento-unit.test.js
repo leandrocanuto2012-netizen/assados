@@ -16,7 +16,7 @@ test('candidatura: LGPD obrigatorio, contato validado, documentos limitados', ()
   assert.ok(r.validarCandidatura({ nome: 'Ana Teste', email: 'ana@exemplo.com' }).erro);
   assert.ok(r.validarCandidatura({ nome: 'Ana Teste', email: 'ruim', consentimento_lgpd: true }).erro);
   const ok = r.validarCandidatura({ nome: 'Ana Teste', email: 'ana@exemplo.com', telefone: '(41) 99999-8888', consentimento_lgpd: true,
-    documentos: [{ nome: 'certificado.pdf', dados_base64: Buffer.from('pdf').toString('base64') }] });
+    documentos: [{ nome: 'certificado.pdf', dados_base64: Buffer.from('%PDF-1.4 certificado').toString('base64') }] });
   assert.equal(ok.candidato.documentos.length, 1);
   assert.ok(r.validarCandidatura({ nome: 'Ana Teste', email: 'ana@exemplo.com', consentimento_lgpd: true,
     documentos: [{ nome: 'virus.exe', dados_base64: 'AAAA' }] }).erro);
@@ -37,6 +37,24 @@ test('teste: gabarito obrigatorio, candidato nao ve gabarito, correcao por texto
   assert.equal(correcao.acertos, 1);
   respostas[teste.perguntas[0].id] = '3';
   assert.equal(r.corrigir(teste, respostas).nota, 0);
+});
+test('duplicidade/vazios/tipos: objeto nao vira texto, documento disfarcado recusa, vaga/teste identicos detectados', () => {
+  assert.ok(r.validarVaga({ cargo: { x: 1 } }).erro);
+  assert.ok(r.validarVaga({ cargo: '   ' }).erro);
+  assert.ok(r.validarVaga({ cargo: 'Vendedor', salario: true }).erro);
+  assert.ok(r.validarVaga({ cargo: 'Vendedor', prazo: '2027-02-31' }).erro);
+  assert.ok(r.validarCandidatura({ nome: ['Ana'], email: 'ana@exemplo.com', consentimento_lgpd: true }).erro);
+  assert.ok(r.validarCandidatura({ nome: 'Ana Teste', email: 'ana@exemplo.com', telefone: '11111111111', consentimento_lgpd: true }).erro);
+  assert.ok(r.validarCandidatura({ nome: 'Ana Teste', email: 'ana@exemplo.com', consentimento_lgpd: true,
+    documentos: [{ nome: 'cert.pdf', dados_base64: Buffer.from('MZ executavel').toString('base64') }] }).erro);
+  assert.ok(r.validarCandidatura({ nome: 'Ana Teste', email: 'ana@exemplo.com', consentimento_lgpd: true,
+    documentos: [{ nome: 'cert.pdf', dados_base64: '' }] }).erro);
+  const vaga = r.validarVaga({ cargo: 'Vendedor', area: 'Comercial', descricao: 'Vender.' }).vaga;
+  assert.ok(r.vagaDuplicada([{ id: 'v1', ...vaga }], { ...vaga, cargo: ' vendedor ' }, null));
+  assert.equal(r.vagaDuplicada([{ id: 'v1', ...vaga }], { ...vaga, descricao: 'Outro turno.' }, null), null);
+  const teste = r.validarTeste({ titulo: 'Logica', perguntas: [{ enunciado: '2+2?', alternativas: ['3', '4'], gabarito: 1 }] }).teste;
+  assert.ok(r.testeDuplicado([{ id: 't1', ...teste }], teste, null));
+  assert.ok(r.validarTeste({ titulo: 'T', perguntas: [{ enunciado: 'Q?', alternativas: ['a', 'a'], gabarito: 0 }] }).erro);
 });
 test('estado padrao: etapas ate contratado, sem dados', () => {
   const e = r.estadoPadrao();

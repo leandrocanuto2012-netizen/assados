@@ -756,9 +756,14 @@ function conferirUnicidadeCadastro(req, colecao, dados, idInformado, existente, 
   const emailNovo = String(dados.email || '').trim().toLowerCase();
   const docsAntigos = existente ? ['cpf_cnpj', 'cpf', 'cnpj'].map(c => digitosDe(existente[c])).filter(d => d.length >= 11) : [];
   const emailAntigo = existente ? String(existente.email || '').trim().toLowerCase() : '';
+  // Telefone também é chave de contato (loja/WhatsApp/consulta): mesmo
+  // telefone em outro cadastro da empresa duplicava o cliente.
+  const telNovo = digitosTelefoneCadastro(dados.telefone || dados.whatsapp || dados.celular);
+  const telAntigo = existente ? digitosTelefoneCadastro(existente.telefone || existente.whatsapp || existente.celular) : '';
   const conferirDoc = docsNovos.some(d => !docsAntigos.includes(d));
   const conferirEmail = !!emailNovo && emailNovo !== emailAntigo;
-  if (!conferirDoc && !conferirEmail) return null;
+  const conferirTel = telNovo.length >= 10 && telNovo !== telAntigo;
+  if (!conferirDoc && !conferirEmail && !conferirTel) return null;
   const outros = daEmpresa(req, DB[colecao] || []).filter(x =>
     String(x.id) !== String(idInformado)
     && x.ativo !== false
@@ -770,6 +775,10 @@ function conferirUnicidadeCadastro(req, colecao, dados, idInformado, existente, 
   if (conferirEmail) {
     const dup = outros.find(x => String(x.email || '').trim().toLowerCase() === emailNovo);
     if (dup) return 'Já existe ' + rotulo + ' com este e-mail (' + (dup.nome || 'sem nome') + '). Edite o cadastro existente em vez de criar outro.';
+  }
+  if (conferirTel) {
+    const dup = outros.find(x => digitosTelefoneCadastro(x.telefone || x.whatsapp || x.celular) === telNovo);
+    if (dup) return 'Já existe ' + rotulo + ' com este telefone (' + (dup.nome || 'sem nome') + '). Edite o cadastro existente em vez de criar outro.';
   }
   return null;
 }
@@ -802,6 +811,24 @@ function validarEmail(dados, campo, rotulo) {
   return null;
 }
 function digitosDe(v) { return String(v || '').replace(/\D/g, ''); }
+// Telefone brasileiro quando preenchido: DDD + 8/9 dígitos (com ou sem
+// 55). Texto solto ("abc", "123") entrava no cadastro e quebrava
+// contato/WhatsApp/consulta de pedido depois (2026-12-13).
+function digitosTelefoneCadastro(v) {
+  let d = digitosDe(v);
+  if ((d.length === 12 || d.length === 13) && d.startsWith('55')) d = d.slice(2);
+  return d;
+}
+function validarTelefone(dados, campo, rotulo) {
+  const v = dados[campo];
+  if (v === null || v === undefined || (typeof v === 'string' && v.trim() === '')) return null;
+  const d = typeof v === 'string' ? digitosTelefoneCadastro(v) : '';
+  if ((d.length !== 10 && d.length !== 11) || d.startsWith('0') || /^(\d)\1+$/.test(d)) {
+    return (rotulo || 'Telefone') + ' inválido — informe DDD + número (ex.: (41) 99999-9999) ou deixe em branco.';
+  }
+  dados[campo] = v.trim();
+  return null;
+}
 function cpfDigitosValido(d) {
   if (!/^\d{11}$/.test(d) || /^(\d)\1{10}$/.test(d)) return false;
   for (const pos of [9, 10]) {
@@ -3665,22 +3692,33 @@ function cadastroEmpresaPermitido(req) {
   return true;
 }
 app.post('/api/cadastro-empresa', async (req, res) => {
-  const b = req.body || {};
+  const b = (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) ? req.body : {};
+  // Tipos errados não viram "[object Object]" nem texto em silêncio.
+  for (const [campo, rotulo] of [['nome_empresa', 'Nome da empresa'], ['nome_adm', 'Nome do responsável (administrador)'], ['email', 'E-mail'], ['matricula', 'Matrícula do administrador']]) {
+    if (b[campo] !== undefined && b[campo] !== null && typeof b[campo] !== 'string') {
+      return res.status(400).json({ sucesso: false, erro: rotulo + ' inválido — informe um texto.' });
+    }
+  }
+  if (b.cnpj !== undefined && b.cnpj !== null && typeof b.cnpj !== 'string' && typeof b.cnpj !== 'number') {
+    return res.status(400).json({ sucesso: false, erro: 'CNPJ inválido — informe os 14 dígitos ou deixe em branco.' });
+  }
   const nomeEmpresa = String(b.nome_empresa || '').trim().slice(0, 200);
   const nomeAdm = String(b.nome_adm || '').trim().slice(0, 200);
   const email = String(b.email || '').trim().slice(0, 120);
   const matricula = String(b.matricula || '').trim();
   const senha = typeof b.senha === 'string' ? b.senha : '';
   const cnpj = String(b.cnpj || '').replace(/\D/g, '');
+  if (nomeEmpresa.length < 2) return res.status(400).json({ sucesso: false, erro: 'Informe o nome da empresa (pelo menos 2 letras).' });
+  if (nomeAdm.length < 2) return res.status(400).json({ sucesso: false, erro: 'Informe o nome do responsável (administrador).' });
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return res.status(400).json({ sucesso: false, erro: 'Informe um e-mail válido (ex.: nome@empresa.com).' });
+  if (!/^[A-Za-z0-9._-]{3,30}$/.test(matricula)) return res.status(400).json({ sucesso: false, erro: 'A matrícula do administrador precisa ter de 3 a 30 caracteres (letras, números, ponto, hífen ou sublinhado).' });
+  if (senha.length < 8 || !senha.trim()) return res.status(400).json({ sucesso: false, erro: 'A senha precisa ter no mínimo 8 caracteres e não pode ser só espaços.' });
+  if (cnpj && cnpj.length !== 14) return res.status(400).json({ sucesso: false, erro: 'CNPJ inválido — precisa ter 14 dígitos ou ficar em branco.' });
+  // Limite por IP só depois de validar os campos: corrigir formulário
+  // inválido não queima a cota nem trava o cadastro legítimo por 1h.
   if (!cadastroEmpresaPermitido(req)) {
     return res.status(429).json({ sucesso: false, erro: 'Muitos cadastros a partir deste endereço. Aguarde uma hora e tente novamente.' });
   }
-  if (nomeEmpresa.length < 2) return res.status(400).json({ sucesso: false, erro: 'Informe o nome da empresa.' });
-  if (nomeAdm.length < 2) return res.status(400).json({ sucesso: false, erro: 'Informe o nome do responsável (administrador).' });
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ sucesso: false, erro: 'Informe um e-mail válido.' });
-  if (!/^[A-Za-z0-9._-]{3,30}$/.test(matricula)) return res.status(400).json({ sucesso: false, erro: 'A matrícula do administrador precisa ter de 3 a 30 caracteres (letras, números, ponto, hífen ou sublinhado).' });
-  if (senha.length < 8) return res.status(400).json({ sucesso: false, erro: 'A senha precisa ter no mínimo 8 caracteres.' });
-  if (cnpj && cnpj.length !== 14) return res.status(400).json({ sucesso: false, erro: 'CNPJ inválido — precisa ter 14 dígitos ou ficar em branco.' });
   DB.empresas = DB.empresas || [];
   DB.unidades = DB.unidades || [];
   DB.cargos = DB.cargos || [];
@@ -9979,6 +10017,9 @@ app.post('/api/clientes/salvar', (req, res) => {
     || validarCamposEscalares(dados)
     || validarTexto(dados, 'nome', 'Nome do cliente', { obrigatorio: true })
     || validarEmail(dados, 'email')
+    || validarTelefone(dados, 'telefone', 'Telefone do cliente')
+    || validarTelefone(dados, 'whatsapp', 'WhatsApp do cliente')
+    || validarTelefone(dados, 'celular', 'Celular do cliente')
     || validarDocumento(dados, 'cpf_cnpj', 'CPF/CNPJ do cliente')
     || validarDocumento(dados, 'cpf', 'CPF do cliente', 'cpf')
     || validarDocumento(dados, 'cnpj', 'CNPJ do cliente', 'cnpj')
@@ -10041,6 +10082,9 @@ app.post('/api/fornecedores/salvar', (req, res) => {
     || validarCamposEscalares(dados)
     || validarTexto(dados, 'nome', 'Nome do fornecedor', { obrigatorio: true })
     || validarEmail(dados, 'email')
+    || validarTelefone(dados, 'telefone', 'Telefone do fornecedor')
+    || validarTelefone(dados, 'whatsapp', 'WhatsApp do fornecedor')
+    || validarTelefone(dados, 'celular', 'Celular do fornecedor')
     || validarDocumento(dados, 'cnpj', 'CNPJ do fornecedor', 'cnpj')
     || validarDocumento(dados, 'cpf_cnpj', 'CPF/CNPJ do fornecedor');
   if (erro) return responderErro(res, 400, erro);
@@ -10133,6 +10177,7 @@ app.post('/api/funcionarios/salvar', (req, res) => {
     || validarTexto(campos, 'matricula', 'Matrícula', { max: 60 })
     || validarTexto(campos, 'nome', 'Nome do funcionário', { obrigatorio: idParaValidar === null })
     || validarEmail(campos, 'email')
+    || validarTelefone(campos, 'telefone', 'Telefone do funcionário')
     || validarData(campos, 'data_admissao', 'Data de admissão')
     || validarNumero(campos, 'salario_base', 'Salário', { min: 0, max: VALOR_MAX })
     || validarNumero(campos, 'jornada_diaria', 'Jornada diária', { maiorQue: 0, max: 24 });
@@ -10148,8 +10193,8 @@ app.post('/api/funcionarios/salvar', (req, res) => {
   // de segurança — a coluna é unique no banco).
   var matReq = String((campos && campos.matricula) || '').trim();
   if (!matReq) return res.status(400).json({ sucesso: false, erro: 'Matrícula é obrigatória — informe a matrícula do funcionário.' });
-  var matDup = daEmpresa(req, DB.funcionarios || []).find(function(f){ return String(f.matricula || '').trim() === matReq && String(f.id) !== String(idInformado); });
-  if (matDup) return res.status(400).json({ sucesso: false, erro: 'Matrícula já cadastrada para ' + (matDup.nome || '') + '.' });
+  var matDup = daEmpresa(req, DB.funcionarios || []).find(function(f){ return String(f.matricula || '').trim().toLowerCase() === matReq.toLowerCase() && String(f.id) !== String(idInformado); });
+  if (matDup) return res.status(409).json({ sucesso: false, erro: 'Matrícula já cadastrada para ' + (matDup.nome || 'outro funcionário') + '. Use outra matrícula ou edite o funcionário existente.' });
   if (idInformado !== null) {
     const ex = daEmpresa(req, DB.funcionarios || []).find(f => f.id == idInformado);
     if (!ex) return responderErro(res, 404, 'Funcionário não encontrado — recarregue a lista e tente de novo.');
@@ -12428,6 +12473,8 @@ app.post('/api/recrutamento/vagas', async (req, res) => {
   if (validacao.erro) return res.status(400).json({ sucesso: false, erro: validacao.erro });
   await responderMutacaoRecrutamento(res, acesso.empresa.id, (estado) => {
     if (estado.vagas.length >= recrutamento.LIMITES.vagas) return { erro: 'Limite de vagas atingido nesta empresa.' };
+    const duplicada = recrutamento.vagaDuplicada(estado.vagas, validacao.vaga, null);
+    if (duplicada) return { erro: 'Já existe uma vaga idêntica nesta empresa ("' + duplicada.cargo + '"' + (duplicada.publicada ? ', já publicada' : ', em rascunho') + '). Edite ou publique a vaga existente em vez de criar outra igual.', status: 409 };
     const vaga = { id: recrutamento.novoId('vaga'), ...validacao.vaga, publicada: false, publicada_em: null, criada_em: agora(), criada_por: acesso.ator, atualizada_em: agora() };
     estado.vagas.push(vaga);
     recrutamento.auditar(estado, acesso.ator, 'vaga_criada', vaga.cargo, agora());
@@ -12441,8 +12488,15 @@ app.post('/api/recrutamento/vagas/:id', async (req, res) => {
   await responderMutacaoRecrutamento(res, acesso.empresa.id, (estado) => {
     const vaga = estado.vagas.find(v => v.id === req.params.id);
     if (!vaga) return { erro: 'Vaga não encontrada nesta empresa.', status: 404 };
-    const corpo = req.body || {};
+    const corpo = (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) ? req.body : {};
+    if (corpo.acao !== undefined && corpo.acao !== 'publicar' && corpo.acao !== 'despublicar') {
+      return { erro: 'Ação inválida para a vaga. Use publicar, despublicar ou envie os campos para editar.' };
+    }
     if (corpo.acao === 'publicar' || corpo.acao === 'despublicar') {
+      if (corpo.acao === 'publicar') {
+        const duplicada = recrutamento.vagaDuplicada(estado.vagas.filter(v => v.publicada), vaga, vaga.id);
+        if (duplicada) return { erro: 'Já existe uma vaga idêntica publicada nesta empresa ("' + duplicada.cargo + '"). Despublique a outra ou diferencie esta vaga antes de publicar.', status: 409 };
+      }
       vaga.publicada = corpo.acao === 'publicar';
       vaga.publicada_em = vaga.publicada ? agora() : vaga.publicada_em;
       vaga.atualizada_em = agora();
@@ -12450,8 +12504,12 @@ app.post('/api/recrutamento/vagas/:id', async (req, res) => {
       if (vaga.publicada) vagaPublicadaAgora = { cargo: vaga.cargo };
       return { estado, mensagem: vaga.publicada ? 'Vaga publicada na página pública.' : 'Vaga despublicada — saiu da página pública na hora.', extra: { vaga } };
     }
+    const camposVaga = ['cargo', 'area', 'unidade', 'unidade_id', 'tipo', 'salario', 'mostrar_salario', 'descricao', 'requisitos', 'prazo'];
+    if (!camposVaga.some(c => corpo[c] !== undefined)) return { erro: 'Nada para atualizar — informe ao menos um campo da vaga (cargo, área, descrição etc.).' };
     const validacao = recrutamento.validarVaga(corpo, vaga);
     if (validacao.erro) return { erro: validacao.erro };
+    const duplicada = recrutamento.vagaDuplicada(estado.vagas, validacao.vaga, vaga.id);
+    if (duplicada) return { erro: 'Esta edição deixaria a vaga idêntica a outra já existente ("' + duplicada.cargo + '"). Diferencie a vaga ou edite a existente.', status: 409 };
     Object.assign(vaga, validacao.vaga, { atualizada_em: agora() });
     recrutamento.auditar(estado, acesso.ator, 'vaga_editada', vaga.cargo, agora());
     return { estado, mensagem: 'Vaga atualizada.', extra: { vaga } };
@@ -12470,10 +12528,13 @@ app.post('/api/recrutamento/etapas', async (req, res) => {
   if (!Array.isArray(lista) || lista.length < 2 || lista.length > 12) return res.status(400).json({ sucesso: false, erro: 'Informe de 2 a 12 etapas do processo.' });
   const etapas = [];
   for (const e of lista) {
-    const rotulo = recrutamento.texto(e && e.rotulo, 60);
-    if (rotulo.length < 2) return res.status(400).json({ sucesso: false, erro: 'Toda etapa precisa de nome.' });
-    const id = recrutamento.texto(e && e.id, 40) || slugBaseLoja(rotulo);
-    if (etapas.some(x => x.id === id)) return res.status(400).json({ sucesso: false, erro: 'Etapas repetidas: ' + rotulo + '.' });
+    if (!e || typeof e !== 'object' || Array.isArray(e) || typeof e.rotulo !== 'string' || (e.id !== undefined && typeof e.id !== 'string')) {
+      return res.status(400).json({ sucesso: false, erro: 'Etapa inválida — informe o nome de cada etapa como texto.' });
+    }
+    const rotulo = e.rotulo.trim().slice(0, 60);
+    if (rotulo.length < 2) return res.status(400).json({ sucesso: false, erro: 'Toda etapa precisa de nome (pelo menos 2 letras).' });
+    const id = recrutamento.texto(e.id, 40) || slugBaseLoja(rotulo);
+    if (etapas.some(x => x.id === id || recrutamento.chaveTexto(x.rotulo) === recrutamento.chaveTexto(rotulo))) return res.status(400).json({ sucesso: false, erro: 'Etapa repetida: "' + rotulo + '". Deixe cada etapa com um nome diferente.' });
     etapas.push({ id, rotulo });
   }
   await responderMutacaoRecrutamento(res, acesso.empresa.id, (estado) => {
@@ -12489,7 +12550,21 @@ app.post('/api/recrutamento/candidatos/:id', async (req, res) => {
   await responderMutacaoRecrutamento(res, acesso.empresa.id, (estado) => {
     const cand = estado.candidatos.find(c => c.id === req.params.id);
     if (!cand) return { erro: 'Candidato não encontrado nesta empresa.', status: 404 };
-    const corpo = req.body || {};
+    const corpo = (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) ? req.body : {};
+    // Validar tudo ANTES de qualquer efeito: contratar + nota vazia não
+    // pode criar funcionário e responder erro (retry duplicaria).
+    if (corpo.acao !== undefined && !['banco_talentos', 'validar_manual', 'excluir_lgpd'].includes(corpo.acao)) {
+      return { erro: 'Ação inválida para o candidato. Use banco de talentos, validar manualmente, excluir (LGPD), mudar a etapa ou escrever uma nota.' };
+    }
+    if (corpo.acao === undefined && corpo.etapa === undefined && corpo.nota === undefined) {
+      return { erro: 'Nada para atualizar — informe a etapa, uma nota do RH ou uma ação para este candidato.' };
+    }
+    if (corpo.etapa !== undefined && (typeof corpo.etapa !== 'string' || !estado.etapas.some(e => e.id === corpo.etapa))) {
+      return { erro: 'Etapa inválida para este processo. Etapas: ' + estado.etapas.map(e => e.rotulo).join(', ') + '.' };
+    }
+    if (corpo.nota !== undefined && (typeof corpo.nota !== 'string' || !corpo.nota.trim())) {
+      return { erro: 'Escreva a nota do RH (texto) ou remova a nota vazia.' };
+    }
     if (corpo.acao === 'banco_talentos') {
       if (!cand.banco_talentos || cand.banco_talentos.opt_in !== true) {
         return { erro: 'Este candidato não escolheu ficar no banco de talentos (opt-in dele). Sem a escolha dele, ele fica liberado para outras vagas.' };
@@ -12549,8 +12624,7 @@ app.post('/api/recrutamento/candidatos/:id', async (req, res) => {
       }
     }
     if (corpo.nota !== undefined) {
-      const nota = recrutamento.texto(corpo.nota, 4000);
-      if (!nota) return { erro: 'Escreva a nota do RH.' };
+      const nota = corpo.nota.trim().slice(0, 4000);
       cand.notas = cand.notas || [];
       cand.notas.push({ em: agora(), ator: acesso.ator, texto: nota });
       cand.historico = cand.historico || [];
@@ -12590,6 +12664,8 @@ app.post('/api/recrutamento/testes', async (req, res) => {
   if (validacao.erro) return res.status(400).json({ sucesso: false, erro: validacao.erro });
   await responderMutacaoRecrutamento(res, acesso.empresa.id, (estado) => {
     if (estado.testes.length >= recrutamento.LIMITES.testes) return { erro: 'Limite de testes atingido nesta empresa.' };
+    const duplicado = recrutamento.testeDuplicado(estado.testes, validacao.teste, null);
+    if (duplicado) return { erro: 'Já existe um teste idêntico nesta empresa ("' + duplicado.titulo + '", mesmas perguntas). Aplique o teste existente ou mude o título/perguntas.', status: 409 };
     const teste = { id: recrutamento.novoId('teste'), ...validacao.teste, criado_em: agora(), criado_por: acesso.ator, atualizado_em: agora() };
     estado.testes.push(teste);
     recrutamento.auditar(estado, acesso.ator, 'teste_criado', teste.titulo + ' (' + teste.perguntas.length + ' perguntas)', agora());
@@ -12602,8 +12678,14 @@ app.post('/api/recrutamento/testes/:id', async (req, res) => {
   await responderMutacaoRecrutamento(res, acesso.empresa.id, (estado) => {
     const teste = estado.testes.find(t => t.id === req.params.id);
     if (!teste) return { erro: 'Teste não encontrado nesta empresa.', status: 404 };
-    const validacao = recrutamento.validarTeste(req.body || {}, teste);
+    const corpo = (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) ? req.body : {};
+    if (!['titulo', 'descricao', 'tempo_minutos', 'embaralhar', 'perguntas'].some(c => corpo[c] !== undefined)) {
+      return { erro: 'Nada para atualizar — informe ao menos um campo do teste (título, perguntas, tempo etc.).' };
+    }
+    const validacao = recrutamento.validarTeste(corpo, teste);
     if (validacao.erro) return { erro: validacao.erro };
+    const duplicado = recrutamento.testeDuplicado(estado.testes, validacao.teste, teste.id);
+    if (duplicado) return { erro: 'Esta edição deixaria o teste idêntico a outro já existente ("' + duplicado.titulo + '"). Diferencie o teste ou edite o existente.', status: 409 };
     Object.assign(teste, validacao.teste, { atualizado_em: agora() });
     recrutamento.auditar(estado, acesso.ator, 'teste_editado', teste.titulo, agora());
     return { estado, mensagem: 'Teste atualizado.', extra: { teste } };
@@ -12612,16 +12694,25 @@ app.post('/api/recrutamento/testes/:id', async (req, res) => {
 app.post('/api/recrutamento/aplicacoes', async (req, res) => {
   const acesso = acessoRecrutamento(req, res);
   if (!acesso) return;
-  const corpo = req.body || {};
-  const dias = Number(corpo.prazo_dias || 7);
-  if (!Number.isFinite(dias) || dias < 1 || dias > 90) return res.status(400).json({ sucesso: false, erro: 'Prazo do link: de 1 a 90 dias.' });
+  const corpo = (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) ? req.body : {};
+  if (typeof corpo.candidato_id !== 'string' || !corpo.candidato_id.trim()) return res.status(400).json({ sucesso: false, erro: 'Informe o candidato que vai receber o teste.' });
+  if (typeof corpo.teste_id !== 'string' || !corpo.teste_id.trim()) return res.status(400).json({ sucesso: false, erro: 'Informe o teste que será aplicado.' });
+  let dias = 7;
+  if (corpo.prazo_dias !== undefined) {
+    if (typeof corpo.prazo_dias === 'number' && Number.isInteger(corpo.prazo_dias)) dias = corpo.prazo_dias;
+    else if (typeof corpo.prazo_dias === 'string' && /^\d+$/.test(corpo.prazo_dias.trim())) dias = Number(corpo.prazo_dias);
+    else return res.status(400).json({ sucesso: false, erro: 'Prazo do link inválido — informe os dias (1 a 90).' });
+  }
+  if (dias < 1 || dias > 90) return res.status(400).json({ sucesso: false, erro: 'Prazo do link: de 1 a 90 dias.' });
   let tokenGerado = null;
   await responderMutacaoRecrutamento(res, acesso.empresa.id, (estado) => {
-    const cand = estado.candidatos.find(c => c.id === String(corpo.candidato_id || ''));
-    const teste = estado.testes.find(t => t.id === String(corpo.teste_id || ''));
+    const cand = estado.candidatos.find(c => c.id === corpo.candidato_id.trim());
+    const teste = estado.testes.find(t => t.id === corpo.teste_id.trim());
     if (!cand) return { erro: 'Candidato não encontrado nesta empresa.', status: 404 };
     if (!teste) return { erro: 'Teste não encontrado nesta empresa.', status: 404 };
     if (estado.aplicacoes.length >= recrutamento.LIMITES.aplicacoes) return { erro: 'Limite de aplicações atingido.' };
+    const pendente = estado.aplicacoes.find(a => a.candidato_id === cand.id && a.teste_id === teste.id && a.status === 'aguardando' && (!a.expira_em || a.expira_em >= agora()));
+    if (pendente) return { erro: 'Este teste já foi aplicado a ' + cand.nome + ' e o link ainda está válido (aguardando resposta). Não gere outro link igual — reenvie o link existente ou aguarde expirar/responder.', status: 409 };
     tokenGerado = recrutamento.novoToken();
     const aplicacao = {
       id: recrutamento.novoId('aplic'), candidato_id: cand.id, teste_id: teste.id, vaga_id: cand.vaga_id,
@@ -12641,7 +12732,11 @@ app.post('/api/recrutamento/aplicacoes', async (req, res) => {
 app.post('/api/recrutamento/liberacoes', async (req, res) => {
   const acesso = acessoRecrutamento(req, res, true);
   if (!acesso) return;
-  const funcionarioId = String((req.body && req.body.funcionario_id) || '');
+  const funcionarioIdBruto = req.body && req.body.funcionario_id;
+  if ((typeof funcionarioIdBruto !== 'string' && typeof funcionarioIdBruto !== 'number') || !String(funcionarioIdBruto).trim()) {
+    return res.status(400).json({ sucesso: false, erro: 'Informe o funcionário que receberá a liberação de RH.' });
+  }
+  const funcionarioId = String(funcionarioIdBruto).trim();
   const funcionario = daEmpresa(acesso.empresa.id, DB.funcionarios || []).find(f => String(f.id) === funcionarioId);
   if (!funcionario) return res.status(404).json({ sucesso: false, erro: 'Funcionário não encontrado nesta empresa.' });
   await responderMutacaoRecrutamento(res, acesso.empresa.id, (estado) => {
@@ -12688,12 +12783,37 @@ app.post('/api/publico/vagas/:empresa/:vagaId/candidatar', async (req, res) => {
       const vaga = estado.vagas.find(v => v.id === req.params.vagaId);
       if (!vaga || !recrutamento.vagaAberta(vaga, hoje())) return { erro: 'Esta vaga não está aberta para candidaturas.', status: 404 };
       if (estado.candidatos.length >= recrutamento.LIMITES.candidatos) return { erro: 'Limite de candidaturas atingido. Fale com a empresa.', status: 429 };
-      const vinculado = estado.candidatos.find(c => c.email === validacao.candidato.email && (c.situacao === 'banco_talentos' || c.situacao === 'contratado'));
+      const telNovo = recrutamento.digitosTelefone(validacao.candidato.telefone);
+      const mesmoContato = (c) => c.email === validacao.candidato.email
+        || (telNovo.length >= 10 && recrutamento.digitosTelefone(c.telefone) === telNovo);
+      const vinculado = estado.candidatos.find(c => mesmoContato(c) && (c.situacao === 'banco_talentos' || c.situacao === 'contratado'));
       if (vinculado) return { erro: vinculado.situacao === 'contratado'
         ? 'Você já foi contratado por esta empresa — não é mais candidato aqui.'
         : 'Você está no banco de talentos desta empresa (vinculado por sua escolha). Para se inscrever em outra vaga, revogue o banco de talentos na sua área do candidato.', status: 409 };
-      const repetido = estado.candidatos.find(c => c.vaga_id === vaga.id && c.email === validacao.candidato.email && (!c.situacao || c.situacao === 'em_processo'));
-      if (repetido) return { estado: null, mensagem: 'Você já se candidatou a esta vaga com este e-mail. Sua candidatura já está com o RH.', extra: { ja_candidatado: true } };
+      const repetido = estado.candidatos.find(c => c.vaga_id === vaga.id && mesmoContato(c) && (!c.situacao || c.situacao === 'em_processo'));
+      if (repetido) return { estado: null, mensagem: 'Você já se candidatou a esta vaga com este e-mail/telefone. Sua candidatura já está com o RH — não precisa enviar de novo.', extra: { ja_candidatado: true } };
+      // Liberado/reprovado (sem opt-in no banco) que se inscreve de novo
+      // na MESMA vaga reativa o registro dele, sem duplicar candidato.
+      const anterior = estado.candidatos.find(c => c.vaga_id === vaga.id && c.email === validacao.candidato.email && c.situacao === 'liberado');
+      if (anterior) {
+        vagaCargo = vaga.cargo;
+        const codigo = String(Math.floor(100000 + Math.random() * 900000)); codigoConfirmacao = codigo;
+        Object.assign(anterior, {
+          nome: validacao.candidato.nome, telefone: validacao.candidato.telefone || anterior.telefone || '',
+          curriculo_texto: validacao.candidato.curriculo_texto || anterior.curriculo_texto || '',
+          curriculo_arquivo: validacao.candidato.curriculo_arquivo || anterior.curriculo_arquivo || null,
+          documentos: [...(anterior.documentos || []), ...(validacao.candidato.documentos || [])].slice(0, 10),
+          consentimento_lgpd: true, consentimento_em: agora(), situacao: 'em_processo',
+          etapa: (estado.etapas[0] && estado.etapas[0].id) || 'triagem',
+          banco_talentos: { opt_in: validacao.candidato.banco_talentos_opt_in === true, em: validacao.candidato.banco_talentos_opt_in === true ? agora() : null, revogado_em: null },
+          validacao: { status: 'pendente', codigo_hash: recrutamento.tokenHash(codigo), tentativas: 0, expira_em: new Date(Date.now() + 30 * 60000).toISOString(), canal_envio: null, motivo: null },
+          atualizado_em: agora()
+        });
+        anterior.historico = anterior.historico || [];
+        anterior.historico.push({ em: agora(), ator: null, acao: 'candidatura', detalhe: 'Nova candidatura na mesma vaga após liberação (registro reaproveitado, sem duplicar).' });
+        recrutamento.auditar(estado, null, 'nova_candidatura', vaga.cargo, agora());
+        return { estado, mensagem: 'Falta confirmar seu contato (validação em 2 etapas).', extra: { candidato_id: anterior.id, aguardando_confirmacao: true, email: anterior.email } };
+      }
       vagaCargo = vaga.cargo;
       const codigo = String(Math.floor(100000 + Math.random() * 900000)); codigoConfirmacao = codigo;
       const cand = {
@@ -12773,8 +12893,19 @@ app.post('/api/publico/teste/:token/responder', async (req, res) => {
       const aplicacao = estado.aplicacoes.find(a => a.id === achado.aplicacao.id);
       const teste = estado.testes.find(t => t.id === aplicacao.teste_id);
       if (!teste) return { erro: 'Teste não encontrado.', status: 404 };
-      if (aplicacao.status === 'respondido') return { erro: 'Este teste já foi respondido.', status: 409 };
+      if (aplicacao.status === 'respondido') return { erro: 'Este teste já foi respondido. O link é de uso único — se precisar refazer, peça um novo link ao RH.', status: 409 };
       if (aplicacao.expira_em && aplicacao.expira_em < agora()) return { erro: 'Este link de teste expirou. Peça um novo link ao RH.', status: 410 };
+      const respostasBrutas = req.body && req.body.respostas;
+      if (!respostasBrutas || typeof respostasBrutas !== 'object' || Array.isArray(respostasBrutas)) {
+        return { erro: 'Envie suas respostas para concluir o teste — nenhuma resposta foi recebida.' };
+      }
+      const faltando = [];
+      (teste.perguntas || []).forEach((p, i) => {
+        const resp = respostasBrutas[p.id];
+        if (typeof resp !== 'string' || !resp.trim()) faltando.push(i + 1);
+        else if (p.tipo !== 'dissertativa' && !(p.alternativas || []).some(a => String(a).trim() === resp.trim())) faltando.push(i + 1);
+      });
+      if (faltando.length) return { erro: 'Responda todas as perguntas antes de enviar — falta responder a(s) pergunta(s) ' + faltando.join(', ') + '. Seu link continua válido.' };
       const inicio = req.body && req.body.iniciado_em ? Date.parse(req.body.iniciado_em) : null;
       const limiteMs = (teste.tempo_minutos + 5) * 60000;
       const estourou = inicio && Number.isFinite(inicio) && (Date.now() - inicio) > limiteMs;
@@ -12840,18 +12971,31 @@ function notificarCandidato(empresaId, cand, tipo, titulo, mensagem) {
 app.post('/api/publico/vagas/:empresa/candidato/confirmar', async (req, res) => {
   const empresaId = resolverEmpresaLoja(req.params.empresa);
   if (!empresaId) return res.status(404).json({ sucesso: false, erro: 'Empresa não encontrada.' });
-  const email = recrutamento.texto(req.body && req.body.email, 254).toLowerCase();
-  const codigo = recrutamento.texto(req.body && req.body.codigo, 10);
+  const emailBruto = req.body && req.body.email;
+  const codigoBruto = req.body && req.body.codigo;
+  if (typeof emailBruto !== 'string' || !recrutamento.emailValido(emailBruto.trim())) {
+    return res.status(400).json({ sucesso: false, erro: 'Informe o e-mail usado na candidatura para confirmar o código.' });
+  }
+  const email = emailBruto.trim().toLowerCase();
+  const codigo = typeof codigoBruto === 'number' ? String(codigoBruto) : (typeof codigoBruto === 'string' ? codigoBruto.trim() : '');
+  if (!/^\d{6}$/.test(codigo)) {
+    return res.status(400).json({ sucesso: false, erro: 'Informe o código de confirmação de 6 dígitos enviado ao seu contato.' });
+  }
   try {
     const r = await mutarEstadoRecrutamento(empresaId, (estado) => {
-      const cand = estado.candidatos.find(c => c.email === email && c.validacao && c.validacao.status === 'pendente');
-      if (!cand) return { erro: 'Nenhuma candidatura aguardando confirmação para este e-mail.', status: 404 };
-      if (cand.validacao.expira_em && cand.validacao.expira_em < agora()) return { erro: 'Código expirado. Candidate-se de novo para receber outro.', status: 410 };
-      if (cand.validacao.tentativas >= 5) return { erro: 'Muitas tentativas. Candidate-se de novo para receber outro código.', status: 429 };
-      cand.validacao.tentativas += 1;
-      if (recrutamento.tokenHash(codigo) !== cand.validacao.codigo_hash) {
-        return { estado, erro: 'Código incorreto. Confira e tente de novo.', status: 400 };
+      const pendentes = estado.candidatos.filter(c => c.email === email && c.validacao && c.validacao.status === 'pendente');
+      if (!pendentes.length) return { erro: 'Nenhuma candidatura aguardando confirmação para este e-mail — o código pode já ter sido usado, expirado ou a candidatura já foi validada. Se ainda não se candidatou, candidate-se de novo para receber outro código.', status: 404 };
+      const hash = recrutamento.tokenHash(codigo);
+      const cand = pendentes.find(c => c.validacao.codigo_hash === hash);
+      if (!cand) {
+        pendentes.forEach(c => { c.validacao.tentativas = (c.validacao.tentativas || 0) + 1; });
+        const bloqueado = pendentes.every(c => c.validacao.tentativas >= 5);
+        return { estado, erro: bloqueado
+          ? 'Código incorreto e limite de tentativas atingido. Candidate-se de novo para receber outro código.'
+          : 'Código incorreto. Confira os 6 dígitos e tente de novo.', status: bloqueado ? 429 : 400 };
       }
+      if (cand.validacao.expira_em && cand.validacao.expira_em < agora()) return { erro: 'Código expirado (validade de 30 minutos). Candidate-se de novo para receber outro código.', status: 410 };
+      if ((cand.validacao.tentativas || 0) >= 5) return { erro: 'Muitas tentativas com código errado. Candidate-se de novo para receber outro código.', status: 429 };
       cand.validacao = { status: 'confirmado', em: agora(), canal: cand.validacao.canal_envio || null };
       cand.historico = cand.historico || [];
       cand.historico.push({ em: agora(), ator: null, acao: 'contato_confirmado', detalhe: 'Validação em 2 etapas concluída pelo candidato.' });
@@ -12893,7 +13037,15 @@ app.get('/api/publico/candidato/:token', (req, res) => {
 app.post('/api/publico/candidato/:token/notificacoes', async (req, res) => {
   const achado = localizarCandidatoPorToken(req.params.token);
   if (!achado) return res.status(404).json({ sucesso: false, erro: 'Área do candidato não encontrada.' });
-  const corpo = req.body || {};
+  const corpo = (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) ? req.body : {};
+  for (const campo of ['ativo', 'novas_vagas', 'status_candidatura']) {
+    if (corpo[campo] !== undefined && typeof corpo[campo] !== 'boolean') {
+      return res.status(400).json({ sucesso: false, erro: 'Notificações inválidas — marque sim ou não em cada aviso.' });
+    }
+  }
+  if (corpo.canal !== undefined && corpo.canal !== 'email' && corpo.canal !== 'whatsapp') {
+    return res.status(400).json({ sucesso: false, erro: 'Canal de notificação inválido. Use e-mail ou WhatsApp.' });
+  }
   const canal = corpo.canal === 'whatsapp' ? 'whatsapp' : 'email';
   try {
     const r = await mutarEstadoRecrutamento(achado.empresaId, (estado) => {
@@ -12916,7 +13068,10 @@ app.post('/api/publico/candidato/:token/notificacoes', async (req, res) => {
 app.post('/api/publico/candidato/:token/banco-talentos', async (req, res) => {
   const achado = localizarCandidatoPorToken(req.params.token);
   if (!achado) return res.status(404).json({ sucesso: false, erro: 'Área do candidato não encontrada.' });
-  const optIn = req.body && req.body.opt_in === true;
+  if (!req.body || typeof req.body.opt_in !== 'boolean') {
+    return res.status(400).json({ sucesso: false, erro: 'Informe se você quer ficar no banco de talentos (sim ou não). Nada foi alterado.' });
+  }
+  const optIn = req.body.opt_in;
   try {
     const r = await mutarEstadoRecrutamento(achado.empresaId, (estado) => {
       const cand = estado.candidatos.find(c => c.id === achado.cand.id);
@@ -12946,11 +13101,16 @@ app.post('/api/publico/candidato/:token/documentos', async (req, res) => {
   try {
     const r = await mutarEstadoRecrutamento(achado.empresaId, (estado) => {
       const cand = estado.candidatos.find(c => c.id === achado.cand.id);
-      cand.documentos = [...(cand.documentos || []), ...validacao.candidato.documentos].slice(0, 10);
+      if (!cand) return { erro: 'Candidato não encontrado.', status: 404 };
+      if ((cand.documentos || []).length + validacao.candidato.documentos.length > 10) {
+        return { erro: 'Limite de 10 documentos por candidato atingido — você já tem ' + (cand.documentos || []).length + '. Envie só os que faltam ou fale com o RH. Nada foi anexado agora.', status: 409 };
+      }
+      cand.documentos = [...(cand.documentos || []), ...validacao.candidato.documentos];
       cand.historico = cand.historico || [];
       cand.historico.push({ em: agora(), ator: null, acao: 'documentos', detalhe: validacao.candidato.documentos.map(d => d.nome).join(', ') });
       return { estado, mensagem: 'Documento(s) anexado(s). Só o RH desta empresa acessa.' };
     });
+    if (r && r.erro) return res.status(r.status || 400).json({ sucesso: false, erro: r.erro });
     return res.json({ sucesso: true, mensagem: r.mensagem });
   } catch (e) { return res.status(503).json({ sucesso: false, erro: 'Não foi possível anexar agora.' }); }
 });

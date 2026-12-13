@@ -130,7 +130,7 @@ test('recrutamento: vaga publica, 2 etapas honesto, teste, etapas, contratar ger
   const candidatura = await api('/api/publico/vagas/' + empresaA + '/' + vagaId + '/candidatar',
     { method: 'POST', body: { nome: 'Ana Candidata', email: 'ana@exemplo.com', telefone: '(41) 99999-8888',
       curriculo_texto: '3 anos de vendas.', consentimento_lgpd: true,
-      documentos: [{ tipo: 'certificado', nome: 'certificado.pdf', dados_base64: Buffer.from('cert').toString('base64') }] } });
+      documentos: [{ tipo: 'certificado', nome: 'certificado.pdf', dados_base64: Buffer.from('%PDF-1.4 certificado').toString('base64') }] } });
   assert.equal(candidatura.json.sucesso, true, JSON.stringify(candidatura.json));
   assert.equal(candidatura.json.aguardando_confirmacao, true);
   assert.equal(candidatura.json.codigo_enviado, false);
