@@ -31,6 +31,7 @@ const assinatura = require('./assinatura');
 const ponteEdras = require('./ponte-edras');
 const notificacoes = require('./notificacoes');
 const recrutamento = require('./recrutamento');
+const avaliacaoPessoas = require('./avaliacao-pessoas');
 const conectorIa = require('./conector-ia');
 const doisFatores = require('./dois-fatores');
 const pwaIcones = require('./pwa-icons');
@@ -275,7 +276,7 @@ app.use((req, res, next) => {
 // ===== ARQUIVOS PÚBLICOS (lista fechada) =====
 // Nada da raiz do projeto é servido como estático: data.json, server-supabase.js,
 // package.json, .git, *.sql e afins ficam inacessíveis por HTTP.
-const ARQUIVO_SENSIVEL = /^\/(?:data\.json|server-supabase\.js|server_antes_seguranca\.js|gestao-router(?:\.original)?\.js|atendimento\.js|permissoes\.js|assinatura\.js|persistencia\.js|dois-fatores\.js|conector-ia\.js|notificacoes\.js|recrutamento\.js|ponte-edras\.js|package(?:-lock)?\.json|node_modules(?:\/|$)|backups?(?:\/|$)|\.git(?:\/|$)|\.env[^/]*|\.gitignore|[^/]*\.sql|[^/]*\.log|[^/]*\.md|testes?(?:\/|$)|[^/]*\.test\.js)$/i;
+const ARQUIVO_SENSIVEL = /^\/(?:data\.json|server-supabase\.js|server_antes_seguranca\.js|gestao-router(?:\.original)?\.js|atendimento\.js|permissoes\.js|assinatura\.js|persistencia\.js|dois-fatores\.js|conector-ia\.js|notificacoes\.js|recrutamento\.js|avaliacao-pessoas\.js|ponte-edras\.js|package(?:-lock)?\.json|node_modules(?:\/|$)|backups?(?:\/|$)|\.git(?:\/|$)|\.env[^/]*|\.gitignore|[^/]*\.sql|[^/]*\.log|[^/]*\.md|testes?(?:\/|$)|[^/]*\.test\.js)$/i;
 app.use((req, res, next) => {
   if (ARQUIVO_SENSIVEL.test(req.path)) return res.status(404).type('text/plain').send('Não encontrado.');
   return next();
@@ -2626,7 +2627,10 @@ app.get('/api/ponte-edras/diagnostico', async (req, res) => {
       clientes: daEmpresa(empresa.id, DB.clientes || []),
       // Agregados de RH (bloco pessoas): estado do recrutamento da
       // própria empresa; ponte-edras.js só devolve contagens.
-      recrutamento: lerEstadoRecrutamento(empresa.id)
+      recrutamento: lerEstadoRecrutamento(empresa.id),
+      // Agregados AGP (pessoas.agp): estado da avaliação da própria
+      // empresa; ponte-edras.js só devolve média/distribuição.
+      agp: lerEstadoAvaliacaoPessoas(empresa.id)
     },
     hojeISO: hoje(),
     agoraISO: agora(),
@@ -3154,7 +3158,10 @@ function diagnosticoConectorIa(empresa) {
       clientes: daEmpresa(empresa.id, DB.clientes || []),
       // Agregados de RH (bloco pessoas): estado do recrutamento da
       // própria empresa; ponte-edras.js só devolve contagens.
-      recrutamento: lerEstadoRecrutamento(empresa.id)
+      recrutamento: lerEstadoRecrutamento(empresa.id),
+      // Agregados AGP (pessoas.agp): estado da avaliação da própria
+      // empresa; ponte-edras.js só devolve média/distribuição.
+      agp: lerEstadoAvaliacaoPessoas(empresa.id)
     },
     hojeISO: hoje(),
     agoraISO: agora(),
@@ -12757,6 +12764,333 @@ app.post('/api/recrutamento/liberacoes/:funcionarioId/revogar', async (req, res)
     recrutamento.auditar(estado, acesso.ator, 'rh_revogado', String(req.params.funcionarioId), agora());
     return { estado, mensagem: 'Acesso de RH revogado — corta na hora.' };
   });
+});
+// ===== AVALIAÇÃO DE PESSOAS (AGP) — RH =====
+// ADM e funcionário liberado como RH (mesma liberação do
+// recrutamento; revogar lá corta aqui na hora) configuram critérios
+// com pesos, escolhem período e funcionários (um, vários, todos da
+// unidade ou da empresa), dão nota 1–5 por critério e geram a
+// avaliação individual ou em massa. Dado automático do período
+// (vendas/produção/ponto/tarefas reais da empresa) vai como
+// evidência ao lado da nota; sem dado, critério fica só com a nota
+// do avaliador — nada é inventado. ANTES de emitir, a prévia mostra
+// quem recebe e o servidor recusa emissão sem confirmação
+// explícita (confirmado: true). Após confirmar, o relatório fica
+// na área do funcionário com notificação interna registrada a cada
+// geração; e-mail/WhatsApp externo não é fingido sem transporte.
+// Estado em configuracoes_sistema chave 'avaliacao_pessoas' (JSON
+// por empresa, sem migração). Sem gerar avaliação, empresa idêntica.
+// Funcionário só vê a própria avaliação; isolamento por empresa.
+function lerEstadoAvaliacaoPessoas(empresaId) {
+  try { return avaliacaoPessoas.normalizarEstado(JSON.parse(configSistema('avaliacao_pessoas', empresaId) || 'null')); }
+  catch (e) { return avaliacaoPessoas.estadoPadrao(); }
+}
+async function gravarEstadoAvaliacaoPessoas(empresaId, estado) {
+  const anterior = configSistema('avaliacao_pessoas', empresaId);
+  const valor = JSON.stringify(estado);
+  try {
+    if (USAR_SUPABASE) {
+      const { error } = await upsertConfigSistema('avaliacao_pessoas', valor, empresaId);
+      if (error) throw error;
+    }
+  } catch (e) {
+    if (anterior === null || anterior === undefined) {
+      DB.configuracoes_sistema = (DB.configuracoes_sistema || [])
+        .filter(r => !(String(r.chave || '') === 'avaliacao_pessoas' && Number(r.empresa_id || EMPRESA_PADRAO) === Number(empresaId)));
+    } else salvarConfigSistema('avaliacao_pessoas', anterior, empresaId);
+    throw e;
+  }
+  salvarConfigSistema('avaliacao_pessoas', valor, empresaId);
+  if (!USAR_SUPABASE) saveDB(['configuracoes_sistema']);
+}
+const filasAvaliacaoPessoas = new Map();
+function mutarEstadoAvaliacaoPessoas(empresaId, fn) {
+  const id = Number(empresaId);
+  const anterior = filasAvaliacaoPessoas.get(id) || Promise.resolve();
+  const execucao = anterior.then(async () => {
+    const resultado = fn(lerEstadoAvaliacaoPessoas(id));
+    if (resultado && resultado.estado) await gravarEstadoAvaliacaoPessoas(id, resultado.estado);
+    return resultado;
+  });
+  filasAvaliacaoPessoas.set(id, execucao.catch(() => {}));
+  return execucao;
+}
+function acessoAvaliacaoPessoas(req, res) {
+  if (req.usuario && (req.usuario.tipo_usuario === 'diretoria' || req.usuario.tipo_sessao === 'diretoria')) {
+    res.status(403).json({ sucesso: false, erro: 'A diretoria do grupo não gerencia avaliação de pessoas; quem gerencia é o ADM/RH de cada empresa.' });
+    return null;
+  }
+  const empresa = empresaAssinaturaDe(empresaIdDe(req));
+  if (!empresa) { res.status(404).json({ sucesso: false, erro: 'Empresa da sessão não encontrada.' }); return null; }
+  const ehAdm = ehAdminTotal(req.usuario);
+  const liberacao = ehAdm ? null : recrutamento.liberacaoRhDe(lerEstadoRecrutamento(empresa.id), req.usuario && req.usuario.id);
+  if (!ehAdm && !liberacao) {
+    res.status(403).json({ sucesso: false, sem_liberacao_rh: true, erro: 'Você não tem liberação de RH para a Avaliação de Pessoas. Peça ao administrador da empresa para liberar seu acesso em Recrutamento e Seleção.' });
+    return null;
+  }
+  return { empresa, ehAdm, liberacao, ator: atorRecrutamento(req) };
+}
+function funcionariosAvaliacaoPessoas(empresaId) {
+  const unidades = daEmpresa(empresaId, DB.unidades || []);
+  return daEmpresa(empresaId, DB.funcionarios || [])
+    .filter(f => f && String(f.status || '').toUpperCase() !== 'INATIVO')
+    .slice(0, 500)
+    .map(f => ({
+      id: String(f.id), matricula: f.matricula || null, nome: f.nome || null,
+      cargo: f.cargo || f.role || null, unidade_id: f.unidade_id ?? null,
+      unidade_nome: (unidades.find(u => String(u.id) === String(f.unidade_id)) || {}).nome || null,
+      eh_adm: ehAdminTotal(f)
+    }));
+}
+function selecionarAvaliados(empresaId, corpo) {
+  const todos = funcionariosAvaliacaoPessoas(empresaId);
+  const c = (corpo && typeof corpo === 'object' && !Array.isArray(corpo)) ? corpo : {};
+  if (c.todos === true) {
+    if (!todos.length) return { erro: 'Nenhum funcionário ativo nesta empresa para avaliar.' };
+    return { selecionados: todos, selecao: 'todos' };
+  }
+  if (c.unidade_id !== undefined && c.unidade_id !== null && c.unidade_id !== '') {
+    const unidadeId = String(c.unidade_id);
+    const unidade = daEmpresa(empresaId, DB.unidades || []).find(u => String(u.id) === unidadeId);
+    if (!unidade) return { erro: 'Unidade não encontrada nesta empresa — escolha uma unidade da lista.' };
+    const selecionados = todos.filter(f => String(f.unidade_id) === unidadeId);
+    if (!selecionados.length) return { erro: 'Nenhum funcionário ativo nesta unidade para avaliar.' };
+    return { selecionados, selecao: 'unidade' };
+  }
+  if (!Array.isArray(c.funcionario_ids) || !c.funcionario_ids.length) {
+    return { erro: 'Selecione pelo menos um funcionário (ou todos da unidade/empresa) para avaliar.' };
+  }
+  const ids = [...new Set(c.funcionario_ids.map(v => String(v ?? '').trim()).filter(Boolean))];
+  if (!ids.length) return { erro: 'Selecione pelo menos um funcionário para avaliar.' };
+  const selecionados = [];
+  for (const id of ids) {
+    const f = todos.find(x => x.id === id);
+    if (!f) return { erro: 'Funcionário não encontrado nesta empresa (id ' + id + ') — recarregue a lista e selecione de novo.' };
+    selecionados.push(f);
+  }
+  return { selecionados, selecao: selecionados.length === 1 ? 'individual' : 'massa' };
+}
+function previaAvaliacaoPessoas(empresaId, corpo) {
+  const c = (corpo && typeof corpo === 'object' && !Array.isArray(corpo)) ? corpo : {};
+  const periodo = avaliacaoPessoas.validarPeriodo(c.periodo_inicio, c.periodo_fim);
+  if (periodo.erro) return periodo;
+  const estado = lerEstadoAvaliacaoPessoas(empresaId);
+  let criterios = estado.criterios;
+  if (c.criterios !== undefined) {
+    const validacao = avaliacaoPessoas.validarCriterios(c.criterios);
+    if (validacao.erro) return validacao;
+    criterios = validacao.criterios;
+  }
+  const selecao = selecionarAvaliados(empresaId, c);
+  if (selecao.erro) return selecao;
+  const notasGerais = (c.notas && typeof c.notas === 'object' && !Array.isArray(c.notas)) ? c.notas : {};
+  const notasPorFuncionario = (c.notas_por_funcionario && typeof c.notas_por_funcionario === 'object' && !Array.isArray(c.notas_por_funcionario)) ? c.notas_por_funcionario : {};
+  const dados = {
+    vendas: daEmpresa(empresaId, DB.vendas || []),
+    producao: daEmpresa(empresaId, DB.ordens_producao || []),
+    ponto: daEmpresa(empresaId, DB.ponto || []),
+    checklists: daEmpresa(empresaId, DB.checklists_exec || []),
+    ordens_servico: daEmpresa(empresaId, DB.ordens_servico || []),
+    crm_atividades: daEmpresa(empresaId, DB.crm_atividades || [])
+  };
+  const dia = (v) => {
+    if (!v) return '';
+    const s = String(v);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+    return dataSP(v);
+  };
+  const destinatarios = [];
+  for (const f of selecao.selecionados) {
+    const notasDele = (notasPorFuncionario[f.id] && typeof notasPorFuncionario[f.id] === 'object') ? notasPorFuncionario[f.id] : {};
+    const notas = {};
+    for (const criterio of criterios) notas[criterio.id] = notasDele[criterio.id] !== undefined ? notasDele[criterio.id] : notasGerais[criterio.id];
+    const calculo = avaliacaoPessoas.calcular(criterios, notas);
+    if (calculo.erro_criterio) {
+      return { erro: 'Informe a nota de 1 a 5 de "' + (f.nome || f.matricula || f.id) + '" no critério "' + calculo.erro_criterio.nome + '".' };
+    }
+    const metricas = avaliacaoPessoas.metricasFuncionario(f, dados, periodo, dia);
+    destinatarios.push({
+      funcionario: f,
+      nota_geral: calculo.nota_geral,
+      detalhe: calculo.detalhe.map(d => ({ ...d, dados_automaticos: avaliacaoPessoas.dadoAutomatico(d, metricas) }))
+    });
+  }
+  return {
+    periodo_inicio: periodo.periodo_inicio, periodo_fim: periodo.periodo_fim,
+    criterios, selecao: selecao.selecao, destinatarios,
+    observacao: typeof c.observacao === 'string' ? c.observacao.trim().slice(0, 2000) : ''
+  };
+}
+app.get('/api/avaliacao-pessoas/acesso', (req, res) => {
+  if (req.usuario && (req.usuario.tipo_usuario === 'diretoria' || req.usuario.tipo_sessao === 'diretoria')) return res.json({ sucesso: true, acesso: false, eh_adm: false });
+  const empresa = empresaAssinaturaDe(empresaIdDe(req));
+  if (!empresa) return res.json({ sucesso: true, acesso: false, eh_adm: false });
+  const ehAdm = ehAdminTotal(req.usuario);
+  const liberacao = ehAdm ? null : recrutamento.liberacaoRhDe(lerEstadoRecrutamento(empresa.id), req.usuario && req.usuario.id);
+  res.json({ sucesso: true, acesso: ehAdm || !!liberacao, eh_adm: ehAdm, liberacao: liberacao || null });
+});
+app.get('/api/avaliacao-pessoas', (req, res) => {
+  const acesso = acessoAvaliacaoPessoas(req, res);
+  if (!acesso) return;
+  const estado = lerEstadoAvaliacaoPessoas(acesso.empresa.id);
+  let historico = [...estado.avaliacoes].reverse();
+  if (req.query.funcionario_id) historico = historico.filter(a => String(a.funcionario_id) === String(req.query.funcionario_id));
+  if (req.query.periodo_inicio) historico = historico.filter(a => String(a.periodo_inicio) >= String(req.query.periodo_inicio));
+  if (req.query.periodo_fim) historico = historico.filter(a => String(a.periodo_fim) <= String(req.query.periodo_fim));
+  res.json({
+    sucesso: true,
+    avaliacao_pessoas: {
+      empresa_id: Number(acesso.empresa.id),
+      acesso: { eh_adm: acesso.ehAdm, liberacao: acesso.liberacao || null },
+      criterios: estado.criterios,
+      fontes: avaliacaoPessoas.FONTES,
+      funcionarios: funcionariosAvaliacaoPessoas(acesso.empresa.id),
+      unidades: daEmpresa(acesso.empresa.id, DB.unidades || []).filter(u => u.ativo !== false).map(u => ({ id: u.id, nome: u.nome || ('Unidade ' + u.id) })),
+      historico: historico.slice(0, 200),
+      auditoria: [...estado.auditoria].reverse().slice(0, 100)
+    }
+  });
+});
+app.post('/api/avaliacao-pessoas/criterios', async (req, res) => {
+  const acesso = acessoAvaliacaoPessoas(req, res);
+  if (!acesso) return;
+  const validacao = avaliacaoPessoas.validarCriterios(req.body && req.body.criterios);
+  if (validacao.erro) return res.status(400).json({ sucesso: false, erro: validacao.erro });
+  try {
+    const r = await mutarEstadoAvaliacaoPessoas(acesso.empresa.id, (estado) => {
+      estado.criterios = validacao.criterios;
+      avaliacaoPessoas.auditar(estado, acesso.ator, 'criterios_configurados', validacao.criterios.map(c => c.nome + ' (peso ' + c.peso + ')').join(', '), agora());
+      return { estado };
+    });
+    if (r && r.erro) return res.status(r.status || 400).json({ sucesso: false, erro: r.erro });
+    return res.json({ sucesso: true, mensagem: 'Critérios da avaliação salvos.', criterios: validacao.criterios });
+  } catch (e) {
+    console.error('[avaliacao-pessoas] falha ao gravar critérios empresa ' + acesso.empresa.id + ':', e && e.message);
+    return res.status(503).json({ sucesso: false, erro: 'Não foi possível confirmar a gravação agora. Tente de novo em alguns segundos.' });
+  }
+});
+app.post('/api/avaliacao-pessoas/previa', (req, res) => {
+  const acesso = acessoAvaliacaoPessoas(req, res);
+  if (!acesso) return;
+  const previa = previaAvaliacaoPessoas(acesso.empresa.id, req.body || {});
+  if (previa.erro) return res.status(400).json({ sucesso: false, erro: previa.erro });
+  res.json({ sucesso: true, previa });
+});
+app.post('/api/avaliacao-pessoas/gerar', async (req, res) => {
+  const acesso = acessoAvaliacaoPessoas(req, res);
+  if (!acesso) return;
+  const previa = previaAvaliacaoPessoas(acesso.empresa.id, req.body || {});
+  if (previa.erro) return res.status(400).json({ sucesso: false, erro: previa.erro });
+  if (!req.body || req.body.confirmado !== true) {
+    return res.status(400).json({
+      sucesso: false, requer_confirmacao: true,
+      erro: 'Avaliação não gerada: confira quem recebe (' + previa.destinatarios.map(d => d.funcionario.nome || d.funcionario.matricula || d.funcionario.id).join(', ') + ') e confirme explicitamente o envio.',
+      destinatarios: previa.destinatarios.map(d => ({ id: d.funcionario.id, nome: d.funcionario.nome, matricula: d.funcionario.matricula, nota_geral: d.nota_geral }))
+    });
+  }
+  try {
+    const geradas = [];
+    const r = await mutarEstadoAvaliacaoPessoas(acesso.empresa.id, (estado) => {
+      if (estado.avaliacoes.length + previa.destinatarios.length > avaliacaoPessoas.LIMITES.avaliacoes) {
+        return { erro: 'Limite de avaliações atingido nesta empresa.', status: 429 };
+      }
+      estado.criterios = previa.criterios;
+      for (const d of previa.destinatarios) {
+        const avaliacao = {
+          id: avaliacaoPessoas.novoId('agp'),
+          funcionario_id: d.funcionario.id,
+          funcionario_nome: d.funcionario.nome,
+          funcionario_matricula: d.funcionario.matricula,
+          unidade_id: d.funcionario.unidade_id,
+          periodo_inicio: previa.periodo_inicio,
+          periodo_fim: previa.periodo_fim,
+          selecao: previa.selecao,
+          criterios: previa.criterios,
+          detalhe: d.detalhe,
+          nota_geral: d.nota_geral,
+          observacao: previa.observacao,
+          gerado_em: agora(),
+          gerado_por: acesso.ator,
+          envio: {
+            canal: 'area_funcionario',
+            notificacao_interna: 'registrada',
+            notificacao_externa: 'nao_enviada',
+            motivo_externa: 'E-mail/WhatsApp externo só com transporte configurado; o relatório fica na área do funcionário (Minha Avaliação) com aviso interno registrado.',
+            enviado_em: agora(),
+            visto_em: null
+          }
+        };
+        estado.avaliacoes.push(avaliacao);
+        geradas.push(avaliacao);
+      }
+      avaliacaoPessoas.auditar(estado, acesso.ator, 'avaliacao_gerada',
+        geradas.length + ' avaliação(ões) ' + previa.periodo_inicio + ' a ' + previa.periodo_fim + ' (' + previa.selecao + '): '
+        + geradas.map(a => (a.funcionario_nome || a.funcionario_id) + ' ' + a.nota_geral).join(', '), agora());
+      return { estado };
+    });
+    if (r && r.erro) return res.status(r.status || 400).json({ sucesso: false, erro: r.erro });
+    return res.json({
+      sucesso: true,
+      mensagem: geradas.length === 1
+        ? 'Avaliação gerada e enviada para a área de ' + (geradas[0].funcionario_nome || 'funcionário') + ' (Minha Avaliação), com aviso interno registrado.'
+        : geradas.length + ' avaliações geradas e enviadas para a área de cada avaliado (Minha Avaliação), com aviso interno registrado.',
+      avaliacoes: geradas
+    });
+  } catch (e) {
+    console.error('[avaliacao-pessoas] falha ao gerar empresa ' + acesso.empresa.id + ':', e && e.message);
+    return res.status(503).json({ sucesso: false, erro: 'Não foi possível confirmar a gravação agora. Tente de novo em alguns segundos.' });
+  }
+});
+app.get('/api/avaliacao-pessoas/minhas', (req, res) => {
+  if (!req.usuario) return res.status(401).json({ sucesso: false, erro: 'Sessão necessária.' });
+  const empresa = empresaAssinaturaDe(empresaIdDe(req));
+  if (!empresa) return res.status(404).json({ sucesso: false, erro: 'Empresa da sessão não encontrada.' });
+  const estado = lerEstadoAvaliacaoPessoas(empresa.id);
+  const minhas = estado.avaliacoes
+    .filter(a => String(a.funcionario_id) === String(req.usuario.id))
+    .slice().reverse();
+  res.json({ sucesso: true, avaliacoes: minhas, nao_vistas: minhas.filter(a => a.envio && !a.envio.visto_em).length });
+});
+app.post('/api/avaliacao-pessoas/minhas/:id/visto', async (req, res) => {
+  if (!req.usuario) return res.status(401).json({ sucesso: false, erro: 'Sessão necessária.' });
+  const empresa = empresaAssinaturaDe(empresaIdDe(req));
+  if (!empresa) return res.status(404).json({ sucesso: false, erro: 'Empresa da sessão não encontrada.' });
+  try {
+    const r = await mutarEstadoAvaliacaoPessoas(empresa.id, (estado) => {
+      const avaliacao = estado.avaliacoes.find(a => a.id === req.params.id && String(a.funcionario_id) === String(req.usuario.id));
+      if (!avaliacao) return { erro: 'Avaliação não encontrada.', status: 404 };
+      if (avaliacao.envio && !avaliacao.envio.visto_em) {
+        avaliacao.envio.visto_em = agora();
+        return { estado, avaliacao };
+      }
+      return { avaliacao };
+    });
+    if (r && r.erro) return res.status(r.status || 400).json({ sucesso: false, erro: r.erro });
+    return res.json({ sucesso: true, avaliacao: r.avaliacao });
+  } catch (e) {
+    console.error('[avaliacao-pessoas] falha ao marcar visto empresa ' + empresa.id + ':', e && e.message);
+    return res.status(503).json({ sucesso: false, erro: 'Não foi possível confirmar a gravação agora. Tente de novo em alguns segundos.' });
+  }
+});
+app.post('/api/avaliacao-pessoas/:id/excluir', async (req, res) => {
+  const acesso = acessoAvaliacaoPessoas(req, res);
+  if (!acesso) return;
+  if (!acesso.ehAdm) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador da empresa exclui uma avaliação emitida.' });
+  try {
+    const r = await mutarEstadoAvaliacaoPessoas(acesso.empresa.id, (estado) => {
+      const indice = estado.avaliacoes.findIndex(a => a.id === req.params.id);
+      if (indice < 0) return { erro: 'Avaliação não encontrada nesta empresa.', status: 404 };
+      const [removida] = estado.avaliacoes.splice(indice, 1);
+      avaliacaoPessoas.auditar(estado, acesso.ator, 'avaliacao_excluida',
+        removida.id + ' ' + removida.periodo_inicio + ' a ' + removida.periodo_fim, agora());
+      return { estado };
+    });
+    if (r && r.erro) return res.status(r.status || 400).json({ sucesso: false, erro: r.erro });
+    return res.json({ sucesso: true, mensagem: 'Avaliação excluída (registro mantido na auditoria).' });
+  } catch (e) {
+    console.error('[avaliacao-pessoas] falha ao excluir empresa ' + acesso.empresa.id + ':', e && e.message);
+    return res.status(503).json({ sucesso: false, erro: 'Não foi possível confirmar a gravação agora. Tente de novo em alguns segundos.' });
+  }
 });
 // --- Público: vagas da empresa e candidatura (sem login) ---
 app.get('/vagas/:empresa', (req, res) => {

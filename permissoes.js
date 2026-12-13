@@ -273,6 +273,9 @@ const POLITICA = {
   'dois-fatores': { ler: null, escrever: null },
   // Recrutamento: handler exige ADM ou RH liberado a cada chamada.
   'recrutamento': { ler: null, escrever: null },
+  // Avaliação de Pessoas (AGP): handler exige ADM ou RH liberado;
+  // /minhas é só a própria avaliação do funcionário logado.
+  'avaliacao-pessoas': { ler: null, escrever: null },
   'agenda': { ler: 'agenda', escrever: 'agenda' },
   'post-its': { ler: 'post-its', escrever: 'post-its' },
   'dashboard': { ler: 'admin' },

@@ -713,6 +713,8 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
         <div class="menu-item" data-view="dois-fatores" onclick="showView('dois-fatores')"><i data-lucide="smartphone"></i> Verificação em 2 etapas</div>
         <div class="menu-item" data-view="conector-ia" onclick="showView('conector-ia')"><i data-lucide="key-round"></i> Integrações / Conector IA</div>
         <div class="menu-item hidden" data-view="recrutamento" onclick="showView('recrutamento')"><i data-lucide="briefcase"></i> Recrutamento e Seleção</div>
+        <div class="menu-item hidden" data-view="avaliacao-pessoas" onclick="showView('avaliacao-pessoas')"><i data-lucide="clipboard-list"></i> Avaliação de Pessoas (AGP)</div>
+        <div class="menu-item" data-view="minha-avaliacao" onclick="showView('minha-avaliacao')"><i data-lucide="star"></i> Minha Avaliação</div>
         <div class="menu-item hidden" data-view="plataforma-empresas" data-plataforma="1" onclick="showView('plataforma-empresas')"><i data-lucide="building"></i> Empresas e Assinaturas</div>
         <div class="menu-item" data-view="metas" onclick="showView('metas')"><i data-lucide="target"></i> Metas / Objetivos</div>
         <div class="menu-item" data-view="controle-matriz" onclick="showView('controle-matriz')"><i data-lucide="key-round"></i> Controle Matriz</div>
@@ -2002,7 +2004,7 @@ function showView(view){
      (operador/caixa/vendedor/atendente). Antes o item aparecia no menu
      (o perfil inclui os comuns), mas o clique caía aqui e voltava para
      'pdv-usuario', então o usuário nunca abria a tela. */
-  if(isPdvUser()){ const _pdv=['pdv-usuario','caixa','ponto-usuario','consultas-usuario','dashboard','agenda','post-its','calculadora','meeting','dois-fatores']; if(String(currentUser?.role||'').toLowerCase()==='atendente') _pdv.push('clientes'); if(!_pdv.includes(view)) view='pdv-usuario'; }
+  if(isPdvUser()){ const _pdv=['pdv-usuario','caixa','ponto-usuario','consultas-usuario','dashboard','agenda','post-its','calculadora','meeting','dois-fatores','minha-avaliacao']; if(String(currentUser?.role||'').toLowerCase()==='atendente') _pdv.push('clientes'); if(!_pdv.includes(view)) view='pdv-usuario'; }
   /* Segmento: módulos fora do mapa do segmento publicado não abrem
      (também somem do menu em aplicarFiltroSegmentoMenu). Sem segmento
      publicado, ou com o segmento padrão (açougue/mercearia), tudo abre
@@ -2015,7 +2017,7 @@ function showView(view){
      não abre: mostra a mesma mensagem do Configurações e volta ao painel
      do usuário. Antes a verificação só cobria perfil.modulos e era
      contornada pela promoção a admin da matriz. */
-  if(!_isAdmin && perfil && view!=='dois-fatores' && !(view==='conector-ia' && window._conectorIaLiberado) && !(view==='recrutamento' && window._recrutamentoLiberado) && (MODULOS_SO_ADM_FRONT.includes(String(view)) || !perfil.modulos.includes(view))){ toast(MODULOS_SO_ADM_FRONT.includes(String(view)) ? 'Ação exclusiva do administrador/master. Contate a matriz.' : 'Você não tem permissão para acessar esta tela.'); view=isPdvUser() ? 'pdv-usuario' : 'dashboard'; }
+  if(!_isAdmin && perfil && view!=='dois-fatores' && !(view==='conector-ia' && window._conectorIaLiberado) && !(view==='recrutamento' && window._recrutamentoLiberado) && !(view==='avaliacao-pessoas' && window._recrutamentoLiberado) && view!=='minha-avaliacao' && (MODULOS_SO_ADM_FRONT.includes(String(view)) || !perfil.modulos.includes(view))){ toast(MODULOS_SO_ADM_FRONT.includes(String(view)) ? 'Ação exclusiva do administrador/master. Contate a matriz.' : 'Você não tem permissão para acessar esta tela.'); view=isPdvUser() ? 'pdv-usuario' : 'dashboard'; }
   currentView = view;
   /* F5: a tela atual fica salva no servidor (prefs do painel) para o
      recarregamento abrir na mesma tela. */
@@ -2035,7 +2037,7 @@ function showView(view){
     tesouraria: renderTesouraria, 'tesouraria-bancos': renderTesourariaBancos, 'caixas-adm': renderCaixasAdm, 'configuracoes': renderConfiguracoes, 'acesso-remoto': renderAcessoRemoto, 'notas-fiscais': renderNotasFiscais, autorizacoes: renderAutorizacoes,
     ponto: renderPonto, ferias: renderFerias, holerites: renderHolerites, rescisao: renderRescisao,
     'documentos-rh': renderDocumentosRH, logistica: renderLogistica, frota: renderFrotaVeiculos, checklists: renderChecklists, chamados: renderChamados, 'protocolo-entregas': renderProtocoloEntregas,
-    'grupo-empresas': renderGrupoEmpresas, 'assinatura': renderAssinatura, 'notificacoes': renderNotificacoes, 'dois-fatores': renderDoisFatores, 'conector-ia': renderConectorIA, 'recrutamento': renderRecrutamento, 'plataforma-empresas': renderPlataformaEmpresas,
+    'grupo-empresas': renderGrupoEmpresas, 'assinatura': renderAssinatura, 'notificacoes': renderNotificacoes, 'dois-fatores': renderDoisFatores, 'conector-ia': renderConectorIA, 'recrutamento': renderRecrutamento, 'avaliacao-pessoas': renderAvaliacaoPessoas, 'minha-avaliacao': renderMinhaAvaliacao, 'plataforma-empresas': renderPlataformaEmpresas,
     'bot-config': renderBotConfig, gerente: renderGerente, 'ia-vendas': renderIAVendas,
     crm: renderCRM, boletos: renderBoletos, ifood: renderIfood, integracoes: renderIntegracoes, metas: renderMetas, 'meta-ia': renderMetaIA,'funcionarios_completo': renderFuncionariosCompleto,
   'folha_pagamento': renderFolhaPagamento, 'treinamentos_viagens': renderTreinamentosViagens, 'crm_leads': renderCrmLeads, 'suporte_tecnico': renderSuporteTecnico, 'lgpd_aceite': renderLgpdAceite, seguranca: renderSeguranca, transporte: renderTransporte, 'bot-celular': renderBotCelular, 'site-eventos': renderSiteEventos, 'auditoria-exclusoes': renderAuditoriaExclusoes
@@ -2055,7 +2057,7 @@ function navegar(view){ showView(view); }
 /* v12: espelho de MODULOS_SO_ADM (permissoes.js) — módulos só do ADM.
    Quem não é administrador total nunca os recebe, nem por perfil
    personalizado nem pela matriz do papel/nível. */
-const MODULOS_SO_ADM_FRONT=['gerente','controle-matriz','matriz','gestao-sap','gestao-juridico','gestao-edras','planejamento','folha_pagamento','bot-config','bot-celular','ia-vendas','meta-ia','site-stats','site-eventos','site-clientes','site-pedidos','auditoria','auditoria-exclusoes','suporte_tecnico','backup','admin','descontos-parceiros','caixas-adm','configuracoes','acesso-remoto','permissoes','assinatura','plataforma-empresas','conector-ia','notificacoes','recrutamento'];
+const MODULOS_SO_ADM_FRONT=['gerente','controle-matriz','matriz','gestao-sap','gestao-juridico','gestao-edras','planejamento','folha_pagamento','bot-config','bot-celular','ia-vendas','meta-ia','site-stats','site-eventos','site-clientes','site-pedidos','auditoria','auditoria-exclusoes','suporte_tecnico','backup','admin','descontos-parceiros','caixas-adm','configuracoes','acesso-remoto','permissoes','assinatura','plataforma-empresas','conector-ia','notificacoes','recrutamento','avaliacao-pessoas'];
 function perfilPersonalizadoDoUsuario(){
   if(!currentUser) return null; /* v6: sem sessão (uso local do arquivo) não há restrição — o dono usa tudo */
   const role=String(currentUser?.role||'').trim(),r=role.toLowerCase();
@@ -2065,7 +2067,7 @@ function perfilPersonalizadoDoUsuario(){
   // (id numérico x nome), que nunca casava e fazia o perfil ser ignorado.
   // Registros antigos que tiveram o id numérico gravado como `role` precisam
   // ser regravados uma vez no cadastro do funcionário, escolhendo o perfil.
-  const comuns=['dashboard','agenda','post-its','calculadora','meeting','ponto-usuario'];
+  const comuns=['dashboard','agenda','post-its','calculadora','meeting','ponto-usuario','minha-avaliacao'];
   const personalizado=(window._perfisPermissao||[]).find(p=>String(p.nome||'').trim().toLowerCase()===r && p.ativo!==false);
   /* v12: o perfil personalizado recebe os módulos comuns (dashboard, agenda,
      post-its, calculadora, meeting) junto com os marcados — antes os comuns
@@ -6787,7 +6789,7 @@ async function verificarAcessoRecrutamento(){
   if(!currentSessionToken || !currentUser) return;
   const r = await apiGET('/api/recrutamento/acesso');
   window._recrutamentoLiberado = !!(r && r.sucesso && r.acesso);
-  document.querySelectorAll('.menu-item[data-view="recrutamento"]').forEach(function(item){
+  document.querySelectorAll('.menu-item[data-view="recrutamento"], .menu-item[data-view="avaliacao-pessoas"]').forEach(function(item){
     item.classList.toggle('hidden', !window._recrutamentoLiberado);
     const grupo = item.closest('.menu-group');
     if(grupo && window._recrutamentoLiberado) grupo.classList.remove('hidden');
@@ -7003,6 +7005,199 @@ async function revogarRhRecrutamento(funcionarioId){
   const r = await apiPOST('/api/recrutamento/liberacoes/' + encodeURIComponent(funcionarioId) + '/revogar', {});
   toast(r.mensagem || r.erro || 'Revogado.', r.sucesso ? 'success' : 'error');
   if(r.sucesso) renderRecrutamento();
+}
+
+/* ===== AVALIAÇÃO DE PESSOAS (AGP) — RH =====
+   ADM/RH liberado configura critérios com pesos, escolhe período e
+   funcionários, dá nota 1–5 por critério e gera individual ou em
+   massa. A prévia mostra quem recebe antes de confirmar; o servidor
+   recusa emissão sem confirmação explícita. O relatório vai para a
+   área do funcionário (Minha Avaliação) com aviso interno
+   registrado — e-mail/WhatsApp externo não é fingido. */
+var _agp = null;
+var _agpPrevia = null;
+var _agpPayload = null;
+function escA(s){ return escaparHtmlIntegracao(s == null ? '' : String(s)); }
+function dataBrA(iso){ return iso ? String(iso).slice(0,10).split('-').reverse().join('/') : ''; }
+function rotuloFonteA(fonte){
+  return { manual: 'só nota do avaliador', vendas: 'vendas do período', producao: 'produção do período', ponto: 'ponto/presença do período', tarefas: 'tarefas concluídas do período' }[fonte] || fonte;
+}
+function textoDadoAutomaticoA(d){
+  if(!d || !d.dados_automaticos) return 'sem dado automático — só nota do avaliador';
+  var a = d.dados_automaticos;
+  if(d.fonte === 'vendas') return a.qtd + ' venda(s), R$ ' + Number(a.total || 0).toFixed(2).replace('.', ',') + ' no período';
+  if(d.fonte === 'producao') return a.ordens_concluidas + ' ordem(ns) concluída(s), quantidade ' + a.quantidade + ' no período';
+  if(d.fonte === 'ponto') return a.dias_registrados + ' dia(s) de ponto (' + a.dias_completos + ' completo(s), ' + a.dias_incompletos + ' incompleto(s)), ' + a.horas_trabalhadas + ' h no período';
+  if(d.fonte === 'tarefas') return a.concluidas + ' tarefa(s) concluída(s) no período';
+  return 'sem dado automático — só nota do avaliador';
+}
+function detalheAvaliacaoHtmlA(avaliacao){
+  return (avaliacao.detalhe || []).map(function(d){
+    return '<p class="card-sub"><strong>' + escA(d.nome) + '</strong> (peso ' + escA(d.peso) + '): nota ' + escA(d.nota) + ' — ' + escA(textoDadoAutomaticoA(d)) + '</p>';
+  }).join('') + (avaliacao.observacao ? '<p class="card-sub">Observação: ' + escA(avaliacao.observacao) + '</p>' : '');
+}
+async function renderAvaliacaoPessoas(){
+  var c = document.getElementById('content');
+  c.innerHTML = '<h1 class="page-title">Avaliação de Pessoas (AGP)</h1><p class="page-sub">Configure critérios e pesos, escolha o período e os funcionários, dê nota de 1 a 5 por critério e gere a avaliação individual ou em massa. Antes de enviar, você confere quem recebe.</p>'
+    + '<div class="card" id="agpBox"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>';
+  lucide.createIcons();
+  var r = await apiGET('/api/avaliacao-pessoas');
+  var box = document.getElementById('agpBox');
+  if(!box) return;
+  if(r.erro || !r.sucesso || !r.avaliacao_pessoas){
+    box.innerHTML = '<p style="color:var(--danger)">' + escA(r.erro || 'Não foi possível carregar a Avaliação de Pessoas.') + '</p>';
+    return;
+  }
+  _agp = r.avaliacao_pessoas;
+  _agpPrevia = null; _agpPayload = null;
+  desenharAvaliacaoPessoas();
+}
+function desenharAvaliacaoPessoas(){
+  var box = document.getElementById('agpBox');
+  if(!box || !_agp) return;
+  var A = _agp;
+  var hoje = new Date();
+  var inicioMes = hoje.getFullYear() + '-' + String(hoje.getMonth() + 1).padStart(2, '0') + '-01';
+  var hojeIso = hoje.getFullYear() + '-' + String(hoje.getMonth() + 1).padStart(2, '0') + '-' + String(hoje.getDate()).padStart(2, '0');
+  var h = '<div class="card-title">Critérios, pesos e notas (1 a 5)</div>'
+    + '<p class="card-sub">A nota de cada critério é sua (avaliador). Quando a fonte é vendas, produção, ponto ou tarefas, o dado real do período aparece na prévia e no relatório como evidência — sem dado no período, fica só a sua nota. A nota geral é a média ponderada pelos pesos.</p>'
+    + '<div id="agpCriterios">' + A.criterios.map(function(cr, i){ return linhaCriterioAgp(cr, i); }).join('') + '</div>'
+    + '<div class="form-actions"><button class="btn btn-secondary" onclick="adicionarCriterioAgp()">Adicionar critério</button>'
+    + '<button class="btn btn-secondary" onclick="salvarCriteriosAgp()">Salvar critérios</button></div>'
+    + '<h3 style="margin-top:22px">Período e funcionários</h3>'
+    + '<div class="form-grid"><div class="form-group"><label>Início do período</label><input id="agpInicio" type="date" value="' + inicioMes + '"></div>'
+    + '<div class="form-group"><label>Fim do período</label><input id="agpFim" type="date" value="' + hojeIso + '"></div>'
+    + '<div class="form-group"><label>Todos de uma unidade</label><select id="agpUnidade"><option value="">— selecionar abaixo —</option>' + A.unidades.map(function(u){ return '<option value="' + escA(u.id) + '">' + escA(u.nome) + '</option>'; }).join('') + '</select></div>'
+    + '<div class="form-group"><label><input type="checkbox" id="agpTodos" style="width:auto"> Todos os funcionários da empresa</label></div></div>'
+    + '<p class="card-sub">Ou marque um ou vários funcionários:</p><div class="form-grid">'
+    + (A.funcionarios.length ? A.funcionarios.map(function(f){
+        return '<div class="form-group"><label><input type="checkbox" class="agpFuncionario" value="' + escA(f.id) + '" style="width:auto"> ' + escA(f.nome || f.matricula || f.id) + (f.cargo ? ' — ' + escA(f.cargo) : '') + (f.unidade_nome ? ' (' + escA(f.unidade_nome) + ')' : '') + '</label></div>';
+      }).join('') : '<p class="card-sub">Nenhum funcionário ativo nesta empresa.</p>')
+    + '</div><div class="form-group"><label>Observação (vai no relatório)</label><textarea id="agpObservacao" rows="2"></textarea></div>'
+    + '<div class="form-actions"><button class="btn btn-primary" onclick="previaAgp()">Conferir quem recebe (prévia)</button></div>'
+    + '<div id="agpPreviaBox"></div>'
+    + '<h3 style="margin-top:22px">Histórico de avaliações</h3>'
+    + (A.historico.length ? A.historico.map(function(a){
+        return '<div class="card" style="margin:8px 0"><strong>' + escA(a.funcionario_nome || a.funcionario_id) + '</strong> — nota geral ' + escA(a.nota_geral) + ' · ' + dataBrA(a.periodo_inicio) + ' a ' + dataBrA(a.periodo_fim)
+          + '<br><span class="card-sub">Gerada em ' + escA(String(a.gerado_em || '').replace('T', ' ').slice(0, 16)) + (a.gerado_por && a.gerado_por.nome ? ' por ' + escA(a.gerado_por.nome) : '')
+          + ' · envio: área do funcionário, aviso interno ' + escA(a.envio && a.envio.notificacao_interna || '') + (a.envio && a.envio.visto_em ? ', visto em ' + escA(String(a.envio.visto_em).replace('T', ' ').slice(0, 16)) : ', ainda não visto') + '</span>'
+          + '<details><summary>Detalhe por critério</summary>' + detalheAvaliacaoHtmlA(a) + '</details>'
+          + (A.acesso.eh_adm ? '<div class="form-actions"><button class="btn btn-secondary" onclick="excluirAvaliacaoAgp(\'' + escA(a.id) + '\')">Excluir avaliação</button></div>' : '')
+          + '</div>';
+      }).join('') : '<p class="card-sub">Nenhuma avaliação gerada ainda.</p>')
+    + '<h3 style="margin-top:22px">Auditoria</h3>'
+    + (A.auditoria.length ? A.auditoria.slice(0, 30).map(function(a){ return '<p class="card-sub">' + escA(String(a.em || '').replace('T', ' ').slice(0, 16)) + ' · ' + escA(a.acao) + ' · ' + escA(a.detalhe) + (a.ator && a.ator.nome ? ' · por ' + escA(a.ator.nome) : '') + '</p>'; }).join('') : '<p class="card-sub">Sem registros ainda.</p>');
+  box.innerHTML = h;
+  lucide.createIcons();
+}
+function linhaCriterioAgp(cr, i){
+  var fontes = ['manual', 'vendas', 'producao', 'ponto', 'tarefas'];
+  return '<div class="form-grid agpCriterio" data-id="' + escA(cr.id || '') + '">'
+    + '<div class="form-group"><label>Critério</label><input class="agpCritNome" maxlength="80" value="' + escA(cr.nome || '') + '"></div>'
+    + '<div class="form-group"><label>Peso</label><input class="agpCritPeso" type="number" min="0.1" step="0.5" value="' + escA(cr.peso || 1) + '"></div>'
+    + '<div class="form-group"><label>Fonte do dado automático</label><select class="agpCritFonte">' + fontes.map(function(f){ return '<option value="' + f + '"' + (f === cr.fonte ? ' selected' : '') + '>' + escA(rotuloFonteA(f)) + '</option>'; }).join('') + '</select></div>'
+    + '<div class="form-group"><label>Nota do avaliador (1 a 5)</label><input class="agpCritNota" type="number" min="1" max="5" step="0.5" placeholder="ex.: 4"></div>'
+    + '<div class="form-group"><button class="btn btn-secondary" onclick="this.closest(\'.agpCriterio\').remove()">Remover</button></div></div>';
+}
+function adicionarCriterioAgp(){
+  var box = document.getElementById('agpCriterios');
+  if(box) box.insertAdjacentHTML('beforeend', linhaCriterioAgp({ nome: '', peso: 1, fonte: 'manual' }, box.children.length));
+}
+function lerCriteriosAgp(comNotas){
+  var criterios = [];
+  var notas = {};
+  document.querySelectorAll('.agpCriterio').forEach(function(linha){
+    var nome = linha.querySelector('.agpCritNome').value.trim();
+    if(!nome) return;
+    var id = linha.dataset.id || nome.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    criterios.push({ id: id, nome: nome, peso: Number(linha.querySelector('.agpCritPeso').value), fonte: linha.querySelector('.agpCritFonte').value });
+    if(comNotas){
+      var nota = linha.querySelector('.agpCritNota').value;
+      if(nota !== '') notas[id] = Number(nota);
+    }
+  });
+  return { criterios: criterios, notas: notas };
+}
+async function salvarCriteriosAgp(){
+  var lido = lerCriteriosAgp(false);
+  var r = await apiPOST('/api/avaliacao-pessoas/criterios', { criterios: lido.criterios });
+  toast(r.mensagem || r.erro || 'Critérios salvos.', r.sucesso ? 'success' : 'error');
+  if(r.sucesso) renderAvaliacaoPessoas();
+}
+function payloadAgp(){
+  var lido = lerCriteriosAgp(true);
+  var payload = {
+    criterios: lido.criterios, notas: lido.notas,
+    periodo_inicio: document.getElementById('agpInicio').value,
+    periodo_fim: document.getElementById('agpFim').value,
+    observacao: document.getElementById('agpObservacao').value
+  };
+  if(document.getElementById('agpTodos').checked) payload.todos = true;
+  else if(document.getElementById('agpUnidade').value) payload.unidade_id = document.getElementById('agpUnidade').value;
+  else payload.funcionario_ids = Array.prototype.map.call(document.querySelectorAll('.agpFuncionario:checked'), function(el){ return el.value; });
+  return payload;
+}
+async function previaAgp(){
+  _agpPayload = payloadAgp();
+  var r = await apiPOST('/api/avaliacao-pessoas/previa', _agpPayload);
+  var box = document.getElementById('agpPreviaBox');
+  if(!r.sucesso || !r.previa){
+    toast(r.erro || 'Não foi possível montar a prévia.', 'error');
+    if(box) box.innerHTML = '<p style="color:var(--danger)">' + escA(r.erro || '') + '</p>';
+    return;
+  }
+  _agpPrevia = r.previa;
+  var P = _agpPrevia;
+  box.innerHTML = '<h3 style="margin-top:18px">Confira antes de enviar</h3>'
+    + '<p class="card-sub">Período ' + dataBrA(P.periodo_inicio) + ' a ' + dataBrA(P.periodo_fim) + ' · ' + P.destinatarios.length + ' destinatário(s). Nada foi gerado ainda — ao confirmar, o relatório vai para a área de cada um (Minha Avaliação) com aviso interno registrado.</p>'
+    + P.destinatarios.map(function(d){
+        return '<div class="card" style="margin:8px 0"><strong>' + escA(d.funcionario.nome || d.funcionario.matricula || d.funcionario.id) + '</strong> — nota geral ' + escA(d.nota_geral)
+          + d.detalhe.map(function(x){ return '<p class="card-sub">' + escA(x.nome) + ' (peso ' + escA(x.peso) + '): nota ' + escA(x.nota) + ' — ' + escA(textoDadoAutomaticoA(x)) + '</p>'; }).join('') + '</div>';
+      }).join('')
+    + '<div class="form-actions"><button class="btn btn-primary" onclick="gerarAgp()">Confirmar e enviar para ' + P.destinatarios.length + ' funcionário(s)</button></div>';
+  lucide.createIcons();
+}
+async function gerarAgp(){
+  if(!_agpPrevia || !_agpPayload){ toast('Faça a prévia primeiro para conferir quem recebe.', 'error'); return; }
+  var nomes = _agpPrevia.destinatarios.map(function(d){ return d.funcionario.nome || d.funcionario.matricula || d.funcionario.id; }).join(', ');
+  if(!confirm('Gerar e enviar a avaliação para: ' + nomes + '? O relatório fica na área de cada avaliado (Minha Avaliação) com aviso interno registrado.')) return;
+  var payload = Object.assign({}, _agpPayload, { confirmado: true });
+  var r = await apiPOST('/api/avaliacao-pessoas/gerar', payload);
+  toast(r.mensagem || r.erro || 'Avaliação gerada.', r.sucesso ? 'success' : 'error');
+  if(r.sucesso) renderAvaliacaoPessoas();
+}
+async function excluirAvaliacaoAgp(id){
+  if(!confirm('Excluir esta avaliação emitida? O registro da exclusão fica na auditoria.')) return;
+  var r = await apiPOST('/api/avaliacao-pessoas/' + encodeURIComponent(id) + '/excluir', {});
+  toast(r.mensagem || r.erro || 'Excluída.', r.sucesso ? 'success' : 'error');
+  if(r.sucesso) renderAvaliacaoPessoas();
+}
+async function renderMinhaAvaliacao(){
+  var c = document.getElementById('content');
+  c.innerHTML = '<h1 class="page-title">Minha Avaliação</h1><p class="page-sub">Suas avaliações de desempenho (AGP) geradas pelo RH da sua empresa. Só você vê as suas.</p>'
+    + '<div class="card" id="minhaAvaliacaoBox"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>';
+  lucide.createIcons();
+  var r = await apiGET('/api/avaliacao-pessoas/minhas');
+  var box = document.getElementById('minhaAvaliacaoBox');
+  if(!box) return;
+  if(r.erro || !r.sucesso){
+    box.innerHTML = '<p style="color:var(--danger)">' + escA(r.erro || 'Não foi possível carregar suas avaliações.') + '</p>';
+    return;
+  }
+  box.innerHTML = r.avaliacoes.length ? r.avaliacoes.map(function(a){
+    return '<div class="card" style="margin:8px 0"><strong>Nota geral ' + escA(a.nota_geral) + '</strong> · período ' + dataBrA(a.periodo_inicio) + ' a ' + dataBrA(a.periodo_fim)
+      + (a.envio && !a.envio.visto_em ? ' · <strong>nova</strong>' : '')
+      + '<br><span class="card-sub">Gerada em ' + escA(String(a.gerado_em || '').replace('T', ' ').slice(0, 16)) + (a.gerado_por && a.gerado_por.nome ? ' por ' + escA(a.gerado_por.nome) : '') + '</span>'
+      + detalheAvaliacaoHtmlA(a)
+      + (a.envio && !a.envio.visto_em ? '<div class="form-actions"><button class="btn btn-secondary" onclick="marcarVistaMinhaAvaliacao(\'' + escA(a.id) + '\')">Marcar como vista</button></div>' : '')
+      + '</div>';
+  }).join('') : '<p class="card-sub">Nenhuma avaliação para você ainda. Quando o RH gerar, ela aparece aqui.</p>';
+  lucide.createIcons();
+}
+async function marcarVistaMinhaAvaliacao(id){
+  var r = await apiPOST('/api/avaliacao-pessoas/minhas/' + encodeURIComponent(id) + '/visto', {});
+  toast(r.sucesso ? 'Avaliação marcada como vista.' : (r.erro || 'Não foi possível marcar.'), r.sucesso ? 'success' : 'error');
+  if(r.sucesso) renderMinhaAvaliacao();
 }
 
 async function renderNotificacoes(){

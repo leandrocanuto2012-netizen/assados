@@ -15,8 +15,12 @@
  * (agregados de RH: vagas/candidatos só em contagens, sem nome,
  * e-mail ou documento de candidato; eNPS "melhor empresa para
  * trabalhar" sem dados enquanto não houver pesquisa de clima no ERP
- * — índice nunca inventado). Sem `dados.recrutamento`, `pessoas` é
- * null (sem fonte, não zero inventado). O servidor
+ * — índice nunca inventado; e `pessoas.agp`, agregados da Avaliação
+ * de Pessoas vindos de `dados.agp`: média/distribuição/contagem do
+ * período mais recente, sem nenhum dado pessoal — sem avaliação,
+ * sem_dados true e média null). Sem `dados.recrutamento` e sem
+ * `dados.agp`, `pessoas` é null (sem fonte, não zero inventado).
+ * O servidor
  * (server-supabase.js) cuida de sessão, persistência
  * (configuracoes_sistema, chave `ponte_edras_estado`, JSON por
  * empresa — sobrevive a restart sem migração) e das rotas:
@@ -35,6 +39,7 @@
  *        sem opt-in (ou revogado) -> 403 · autorizado -> 200 resumo
  */
 const crypto = require('node:crypto');
+const avaliacaoPessoas = require('./avaliacao-pessoas');
 
 const HISTORICO_MAX = 100;
 const LEITURAS_MAX = 100;
@@ -163,8 +168,11 @@ function somarDiasISO(iso, dias) {
 // (null/ausente) devolve null — sem fonte não é zero. Estado vazio
 // real devolve zeros reais. eNPS: não existe pesquisa de clima no
 // ERP hoje, então vai sempre sem dados (nunca índice inventado).
-function montarPessoas(recrutamento, hojeISO, dia) {
-  if (!recrutamento || typeof recrutamento !== 'object' || Array.isArray(recrutamento)) return null;
+function montarPessoas(recrutamento, hojeISO, dia, agp) {
+  const temRecrutamento = recrutamento && typeof recrutamento === 'object' && !Array.isArray(recrutamento);
+  const temAgp = agp && typeof agp === 'object' && !Array.isArray(agp);
+  if (!temRecrutamento && !temAgp) return null;
+  if (!temRecrutamento) recrutamento = {};
   const vagas = (Array.isArray(recrutamento.vagas) ? recrutamento.vagas : []).filter(v => v && typeof v === 'object');
   const candidatos = (Array.isArray(recrutamento.candidatos) ? recrutamento.candidatos : []).filter(c => c && typeof c === 'object');
   const situacao = (c) => String(c.situacao || '').trim().toLowerCase();
@@ -200,7 +208,8 @@ function montarPessoas(recrutamento, hojeISO, dia) {
     candidatos_por_etapa: Object.fromEntries(porEtapa),
     banco_talentos_qtd: candidatos.filter(c => situacao(c) === 'banco_talentos').length,
     contratacoes_qtd: candidatos.filter(c => situacao(c) === 'contratado').length,
-    melhor_empresa_para_trabalhar: { enps: null, respostas_qtd: 0, fonte: null, sem_dados: true }
+    melhor_empresa_para_trabalhar: { enps: null, respostas_qtd: 0, fonte: null, sem_dados: true },
+    agp: avaliacaoPessoas.agregadoAgp(temAgp ? agp : null)
   };
 }
 
@@ -330,7 +339,7 @@ function montarDiagnostico({ empresa, estado, dados, hojeISO, agoraISO, dataSP }
       ticket_medio: vendas90.length ? arred2(total90 / vendas90.length) : null
     },
     clientes: { ativos_qtd: clientesAtivos },
-    pessoas: montarPessoas(dados && dados.recrutamento, fim, dia)
+    pessoas: montarPessoas(dados && dados.recrutamento, fim, dia, dados && dados.agp)
   };
 }
 
