@@ -12890,6 +12890,18 @@ function previaAvaliacaoPessoas(empresaId, corpo) {
   }
   const selecao = selecionarAvaliados(empresaId, c);
   if (selecao.erro) return selecao;
+  // Tipo errado não é ignorado em silêncio: notas/observação fora do
+  // formato recusam com mensagem clara (nada gera pela metade).
+  if (c.notas !== undefined && (!c.notas || typeof c.notas !== 'object' || Array.isArray(c.notas))) {
+    return { erro: 'Informe as notas por critério (nota de 1 a 5 em cada critério).' };
+  }
+  if (c.notas_por_funcionario !== undefined
+    && (!c.notas_por_funcionario || typeof c.notas_por_funcionario !== 'object' || Array.isArray(c.notas_por_funcionario))) {
+    return { erro: 'Notas por funcionário em formato inválido — confira as notas de cada funcionário.' };
+  }
+  if (c.observacao !== undefined && c.observacao !== null && typeof c.observacao !== 'string') {
+    return { erro: 'A observação da avaliação deve ser um texto.' };
+  }
   const notasGerais = (c.notas && typeof c.notas === 'object' && !Array.isArray(c.notas)) ? c.notas : {};
   const notasPorFuncionario = (c.notas_por_funcionario && typeof c.notas_por_funcionario === 'object' && !Array.isArray(c.notas_por_funcionario)) ? c.notas_por_funcionario : {};
   const dados = {
@@ -12908,6 +12920,10 @@ function previaAvaliacaoPessoas(empresaId, corpo) {
   };
   const destinatarios = [];
   for (const f of selecao.selecionados) {
+    if (notasPorFuncionario[f.id] !== undefined
+      && (!notasPorFuncionario[f.id] || typeof notasPorFuncionario[f.id] !== 'object' || Array.isArray(notasPorFuncionario[f.id]))) {
+      return { erro: 'Notas de "' + (f.nome || f.matricula || f.id) + '" em formato inválido — informe a nota de 1 a 5 em cada critério.' };
+    }
     const notasDele = (notasPorFuncionario[f.id] && typeof notasPorFuncionario[f.id] === 'object') ? notasPorFuncionario[f.id] : {};
     const notas = {};
     for (const criterio of criterios) notas[criterio.id] = notasDele[criterio.id] !== undefined ? notasDele[criterio.id] : notasGerais[criterio.id];
@@ -13303,6 +13319,16 @@ app.post('/api/avaliacao-lideranca/solicitacoes', async (req, res) => {
   if (periodo.erro) return res.status(400).json({ sucesso: false, erro: periodo.erro });
   const selecao = selecionarSupervisores(acesso.empresa.id, corpo);
   if (selecao.erro) return res.status(400).json({ sucesso: false, erro: selecao.erro });
+  // Sigilo: RH liberado não solicita avaliação em que ele próprio é
+  // avaliado (a resposta mostraria quem mais foi indicado e ele
+  // controlaria período/questionário da própria avaliação). Quem
+  // solicita nesse caso é o ADM ou outro RH liberado.
+  if (!acesso.ehAdm && selecao.selecionados.some(f => String(f.id) === String(req.usuario.id))) {
+    return res.status(403).json({ sucesso: false, erro: 'Você não solicita a avaliação em que você próprio é avaliado (sigilo). Peça ao ADM ou a outro RH liberado para solicitar.' });
+  }
+  if (corpo.titulo !== undefined && corpo.titulo !== null && typeof corpo.titulo !== 'string') {
+    return res.status(400).json({ sucesso: false, erro: 'O título da solicitação deve ser um texto.' });
+  }
   let perguntas = null;
   if (corpo.perguntas !== undefined) {
     const validacao = avaliacaoLideranca.validarPerguntas(corpo.perguntas);
@@ -13355,6 +13381,9 @@ app.post('/api/avaliacao-lideranca/solicitacoes', async (req, res) => {
 app.post('/api/avaliacao-lideranca/solicitacoes/:id/encerrar', async (req, res) => {
   const acesso = acessoAvaliacaoLideranca(req, res);
   if (!acesso) return;
+  if (req.body && req.body.reabrir !== undefined && typeof req.body.reabrir !== 'boolean') {
+    return res.status(400).json({ sucesso: false, erro: 'Para reabrir a solicitação, confirme com reabrir: true.' });
+  }
   const reabrir = !!(req.body && req.body.reabrir === true);
   await responderMutacaoLideranca(res, acesso.empresa.id, (estado) => {
     const solicitacao = estado.solicitacoes.find(s => s.id === req.params.id);
@@ -13384,8 +13413,12 @@ app.post('/api/avaliacao-lideranca/solicitacoes/:id/enviar', async (req, res) =>
   if (!solicitacaoAtual) return res.status(404).json({ sucesso: false, erro: 'Solicitação não encontrada nesta empresa.' });
   const avaliadoAtual = (solicitacaoAtual.avaliados || []).find(a => String(a.id) === avaliadoId);
   if (!avaliadoAtual) return res.status(404).json({ sucesso: false, erro: 'Supervisor não indicado nesta solicitação.' });
-  if (!acesso.ehAdm && String(req.usuario.id) === avaliadoId) {
-    return res.status(403).json({ sucesso: false, erro: 'Você não confirma o envio do seu próprio consolidado (sigilo). Peça ao ADM ou a outro RH liberado.' });
+  // Sigilo: RH avaliado nesta solicitação não confirma envio de
+  // nenhum consolidado dela — nem o próprio, nem o de outro indicado
+  // (a resposta mostraria quem mais foi indicado e o consolidado
+  // alheio). Quem envia é o ADM ou outro RH liberado.
+  if (!acesso.ehAdm && (solicitacaoAtual.avaliados || []).some(a => String(a.id) === String(req.usuario.id))) {
+    return res.status(403).json({ sucesso: false, erro: 'Você é avaliado nesta solicitação e não confirma o envio de consolidado dela (sigilo). Peça ao ADM ou a outro RH liberado.' });
   }
   if (!req.body || req.body.confirmado !== true) {
     return res.status(400).json({
@@ -13504,6 +13537,12 @@ app.post('/api/avaliacao-lideranca/responder', async (req, res) => {
     }
     const avaliado = (solicitacao.avaliados || []).find(a => String(a.id) === avaliadoId);
     if (!avaliado) return { erro: 'Supervisor não indicado nesta solicitação.', status: 404 };
+    // Sigilo: quem é avaliado nesta solicitação não responde nela —
+    // nem sobre outro indicado (o termômetro nem mostra a solicitação
+    // para ele; responder confirmaria quem mais foi indicado).
+    if ((solicitacao.avaliados || []).some(a => String(a.id) === String(req.usuario.id))) {
+      return { erro: 'Você é avaliado nesta solicitação e não responde nela (sigilo).', status: 403 };
+    }
     const validacao = avaliacaoLideranca.validarResposta(solicitacao.perguntas, corpo.notas, corpo.ressalva);
     if (validacao.erro) return { erro: validacao.erro };
     // Uma resposta por funcionário/supervisor/período — vale também
