@@ -8800,6 +8800,28 @@ app.post('/api/contabilidade/conta/pagar', (req, res) => {
   res.json({ sucesso: true, aguardando_caixa: true, pedido_id: r.pedido.id, codigo: r.pedido.codigo, status: 'AGUARDANDO_CAIXA', versao_registro: versaoConta, confirmacao: conf.modo, mensagem: 'Pré-lançamento ' + r.pedido.codigo + ' enviado ao caixa ' + (caixa.nome || caixa.id) + ' — aguardando autenticação do caixa.' });
 });
 
+app.post('/api/contabilidade/conta/cancelar', (req, res) => {
+  // Cancela conta ainda aberta (lançamento errado/teste): sai dos
+  // abertos/vencidos e do resumo da ponte, sem apagar o registro.
+  // Conta já baixada ou aguardando caixa não cancela por aqui.
+  const c = daEmpresa(req, DB.contas || []).find(x => x.id == req.body.conta_id);
+  if (!c) return res.status(404).json({ sucesso: false, erro: 'Conta não encontrada.' });
+  const statusAtual = String(c.status || '').trim().toUpperCase();
+  if (statusAtual === 'CANCELADO') return res.status(409).json({ sucesso: false, erro: 'Conta já cancelada.' });
+  if (['PAGO', 'RECEBIDO', 'AGUARDANDO_CAIXA'].includes(statusAtual)) {
+    return res.status(409).json({ sucesso: false, erro: 'Conta já baixada ou aguardando caixa não pode ser cancelada.' });
+  }
+  if (!conferirVersaoRegistro(req, res, 'contas', c)) return;
+  if (c.unidade_id && !podeOperarUnidade(req.usuario, c.unidade_id)) return res.status(403).json({ sucesso: false, erro: 'Conta de outra unidade.' });
+  c.status = 'CANCELADO';
+  c.cancelado_em = agora();
+  c.cancelado_por = (req.usuario && (req.usuario.matricula || req.usuario.nome)) || null;
+  c.cancelamento_motivo = String(req.body.motivo || '').slice(0, 200) || null;
+  const versaoConta = avancarVersaoRegistro(req, 'contas', c.id);
+  saveDB();
+  res.json({ sucesso: true, status: 'CANCELADO', versao_registro: versaoConta });
+});
+
 // ===== TESOURARIA =====
 app.get('/api/tesouraria/status', (req, res) => {
   // Só a tesouraria, os caixas e os movimentos das unidades que o usuário

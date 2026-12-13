@@ -239,6 +239,7 @@ Como funciona:
 - **Leitura do EDRAS:** `GET /api/ponte-edras/diagnostico?empresa_id=<id>` com header `X-Ponte-Secret` igual à variável `PONTE_EDRAS_SECRET` (mesmo valor configurado nos dois servidores; comparação em tempo constante). Sem a variável → `503 Ponte EDRAS não configurada`; segredo errado/ausente → `401`; empresa sem opt-in ou revogado → `403 Empresa não autorizou o EDRAS 360°`; autorizado → `200` com o resumo escopado só naquela empresa.
 - **Auditoria:** cada leitura com segredo válido (lida ou recusada por falta de opt-in) fica registrada (quando + resultado) e visível ao ADM no cartão.
 - **Ativação:** gere um segredo forte, configure `PONTE_EDRAS_SECRET` com o mesmo valor no serviço do LcA-ERP e no do EDRAS 360° (nunca no Git nem no navegador) e reinicie/republique. O estado da autorização vive em `configuracoes_sistema` (chave `ponte_edras_estado`, JSON por empresa) e sobrevive a restart sem migração SQL.
+- **Estado em produção (2026-12-13):** ponte provada ponta a ponta com empresa fictícia — opt-in registrado, diagnóstico gerado no EDRAS com os dados reais do ERP, revogação cortando a leitura na hora (403). Teste integrado dos dois sistemas: 60/60 (feliz, vazio, erros e conferência de mesa).
 
 ## Estrutura do repositório
 
@@ -253,15 +254,18 @@ Como funciona:
 ## Limites conhecidos
 
 - **Instância única:** rode um único processo do servidor (ver “Persistência confirmada e instância única” e [docs/INSTANCIA_UNICA_E_CONFLITOS.md](docs/INSTANCIA_UNICA_E_CONFLITOS.md)). A trava contra foto velha impede a perda silenciosa nos registros críticos, mas multi-instância de verdade exige o redesenho transacional (leitura por demanda + transações no banco).
-- **WhatsApp em instância única:** o atendimento/bot de WhatsApp atende hoje a empresa 1; WhatsApp próprio por empresa é passo futuro.
+- **WhatsApp por empresa:** a configuração é por empresa e o webhook roteia pelo destino (número/instância desconhecido é recusado, nunca cai na empresa 1); o envio direto depende de cada empresa ter credencial própria no provedor. Sem `WHATSAPP_WEBHOOK_TOKEN` no ambiente, o webhook aceita chamadas sem autenticação (só registra aviso no log) — defina o token no servidor e no provedor para aceitar apenas chamadas autenticadas.
+- **Cobrança aguardando configuração:** planos e telas estão no ar em modo aviso; para a tela Assinatura mostrar a chave Pix e a área da plataforma abrir, defina `ASSINATURA_PIX_CHAVE`/`ASSINATURA_PIX_NOME` e `PLATAFORMA_ADMIN_MATRICULAS` e/ou `ADMIN_EMAIL` no ambiente do servidor. Backups automáticos só rodam com `BACKUP_ENABLED=true`.
 - Catálogo de aplicação veicular de autopeças é manual (sem importação de catálogo de montadoras); a garantia da peça é registrada após a venda, não automaticamente no PDV.
 
 ## Roteiro
 
-Os itens abaixo estão em construção ou planejamento e **não devem ser tratados como funcionalidades prontas**:
+Entregues e provados ao vivo em 2026-12-12/13: baixa automática na venda (grade de vestuário e lote FEFO de farmácia), autopeças pronto para venda, WhatsApp por empresa, camadas do grupo (projeção, estratégias, análise matinal, compra/venda de marcas e eleição de CEO), cobrança recorrente em modo aviso e a ponte autorizada com o EDRAS 360°.
 
-- Ponte autorizada entre o LcA-ERP e o EDRAS 360°, para diagnóstico e relatórios com consentimento de cada empresa.
-- Camadas seguintes dos grupos de empresas: projeção de lucro/prejuízo, estratégias para déficit/superávit, análise matinal assistida por IA, compra/venda de marcas e eleição para CEO.
+Próximos passos, **não tratados como prontos**:
+
+- Redesenho transacional para multi-instância de verdade (leitura por demanda + transações no banco).
+- Cobrança automática por provedor de pagamento (hoje Pix manual com confirmação auditada).
 
 ## Escopo e integrações
 
