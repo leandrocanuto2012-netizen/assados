@@ -7700,7 +7700,7 @@ function dataHoraBRDash(iso){ return iso ? new Date(iso).toLocaleString('pt-BR')
 async function renderTiSuporte(){
   const c = document.getElementById('content');
   c.innerHTML = '<h1 class="page-title">Tecnologia e Informação (TI)</h1>'
-    + '<p class="page-sub">Suporte do ERP: dados, login, e-mail, acessos e helpdesk físico — ponto, impressora, equipamentos, datashow/evento e servidor externo/VPN. Onde conferir se está tudo no ar, quem pode acessar o quê e o que fazer quando um login trava — sem ficar tentando senha no chute.</p>'
+    + '<p class="page-sub">Suporte do ERP: dados, login, e-mail, acessos e helpdesk físico — ponto, rede, impressora, equipamentos, datashow/evento e servidor externo/VPN. Onde conferir se está tudo no ar, quem pode acessar o quê e o que fazer quando um login trava — sem ficar tentando senha no chute.</p>'
     + '<div class="card"><div class="card-title"><i data-lucide="activity"></i> Conexão e saúde do sistema</div>'
     + '<div id="tiStatusBox"><p class="page-sub">Testando a conexão com o servidor…</p></div>'
     + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">'
@@ -7739,7 +7739,8 @@ async function renderTiSuporte(){
     + '</div></div>'
     + '<div class="card" style="margin-top:14px"><div class="card-title"><i data-lucide="wrench"></i> Helpdesk físico — equipamentos e estrutura</div>'
     + '<ul style="margin:0;padding-left:18px;line-height:1.7;font-size:14px">'
-    + '<li><b>Ponto eletrônico:</b> relógio/tablet do ponto não registra — confere energia, internet do aparelho, data/hora certas e se o funcionário está cadastrado com biometria/cartão; registra a ocorrência em Chamados com unidade e horário.</li>'
+    + '<li><b>Ponto eletrônico:</b> relógio/tablet do ponto não registra — confere energia, internet do aparelho, data/hora certas e se o funcionário está cadastrado com biometria/cartão; registra a ocorrência em Chamados com unidade e horário. Ponto fora da rede guarda as marcações e sincroniza quando a conexão volta — não desliga o aparelho no meio do expediente.</li>'
+    + '<li><b>Rede:</b> internet caiu ou ficou lenta — confere luzes do modem/roteador, cabo e switch antes de reiniciar; reinicia modem, espera 1 min, depois o roteador. Impressora e ponto na rede pedem IP fixo/reservado pra não sumirem depois de queda de energia. Wi-Fi de cliente separado da rede da loja/PDV, sempre.</li>'
     + '<li><b>Configurar impressora:</b> impressora de cupom/cozinha e A4 — liga, confere papel e cabo/rede, imprime página de teste; no PDV, confirma se é a impressora padrão da unidade antes de trocar driver.</li>'
     + '<li><b>Instalar equipamento:</b> computador, leitor de código, balança, gaveta — desembala, liga, conecta na rede da loja, testa com uma venda de teste e só depois libera pro uso; anota patrimônio/etiqueta no chamado.</li>'
     + '<li><b>Datashow e evento:</b> testa antes do evento — cabo HDMI, som, resolução e controle; deixa cabo reserva e notebook com a apresentação já aberta; chega 30 min antes pra montar com calma.</li>'
