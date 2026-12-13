@@ -1441,6 +1441,18 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
 <script>
 
 const API_BASE = window.ASSADOS_API_URL || (window.location.protocol.startsWith('http') && window.location.hostname && window.location.hostname!=='null' ? window.location.origin : 'https://assados.onrender.com');
+/* numeroBR global: converte número em formato brasileiro ("1.500,00")
+   para Number. A cópia dentro da IIFE dos módulos não é visível aqui,
+   e o salvar de funcionário/cargo deste script chamava numeroBR()
+   sem definição global (ReferenceError ao salvar). Mesma regra da IIFE. */
+function numeroBR(v){
+  if(typeof v==='number') return v;
+  var s=String(v==null?'':v).trim();
+  if(!s) return 0;
+  s=s.replace(/\./g,'').replace(',','.');
+  var n=Number(s);
+  return Number.isFinite(n)?n:0;
+}
 /* ===== Conexão com o servidor: LIGAR / DESLIGAR (v4) =====
    Estado salvo em localStorage ('assados_conexao_servidor' = '1'/'0';
    padrão: LIGADA na primeira abertura (v10) — o servidor é a fonte
