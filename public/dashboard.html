@@ -1534,9 +1534,10 @@ const SEGMENTOS_EMPRESA = {
   vestuario: 'Vestuário e Calçados', autopecas: 'Autopeças e Mecânica',
   farmacia: 'Farmácia e Drogaria', papelaria: 'Papelaria e Livraria',
   eletronicos: 'Eletrônicos e Informática', moveis: 'Móveis e Decoração',
+  pizzaria: 'Pizzaria e Delivery', hospital: 'Hospital e Clínica',
   geral: 'Comércio em Geral'
 };
-const SEGMENTOS_ALIMENTACAO = ['acougue', 'mercearia', 'padaria', 'restaurante'];
+const SEGMENTOS_ALIMENTACAO = ['acougue', 'mercearia', 'padaria', 'restaurante', 'pizzaria'];
 /* Módulos de comida: comandas, fichas técnicas (= receitas), ordens de
    produção e produção. */
 const MODULOS_ALIMENTACAO = ['comandas', 'comandas-mesas', 'fichas-tecnicas', 'ordens-servico', 'producao', 'producao-controle'];
@@ -1555,6 +1556,8 @@ const MODULOS_EXTRAS_SEGMENTO = {
   papelaria: [],
   eletronicos: ['ordens-servico', 'estoque-wms'],
   moveis: ['pedidos', 'ordens-servico', 'transporte'],
+  pizzaria: ['comandas', 'comandas-mesas', 'pedidos', 'pedidos-site', 'ifood', 'fichas-tecnicas', 'producao', 'eventos'],
+  hospital: ['estoque-wms', 'ordens-servico'],
   geral: []
 };
 /* Universo curado pelo mapa: só estes módulos podem ser escondidos por
@@ -1595,6 +1598,8 @@ const CATEGORIAS_SEGMENTO = {
   papelaria: ['Papelaria', 'Escritório', 'Escolar', 'Informática', 'Artesanato'],
   eletronicos: ['Celulares', 'Informática', 'Áudio e Vídeo', 'Acessórios', 'Eletrodomésticos'],
   moveis: ['Sala', 'Quarto', 'Cozinha', 'Escritório', 'Decoração'],
+  pizzaria: ['Pizzas Tradicionais', 'Pizzas Especiais', 'Pizzas Doces', 'Esfihas e Calzones', 'Bebidas', 'Combos'],
+  hospital: ['Consultas', 'Exames', 'Procedimentos', 'Internação', 'Medicamentos', 'Materiais'],
   geral: ['Geral']
 };
 /* Ordem da logo: logo enviada (servidor) > logo pronta (navegador) > padrão. */

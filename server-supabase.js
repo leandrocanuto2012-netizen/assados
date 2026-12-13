@@ -16981,6 +16981,8 @@ const SEGMENTOS_EMPRESA = {
   papelaria: 'Papelaria e Livraria',
   eletronicos: 'Eletrônicos e Informática',
   moveis: 'Móveis e Decoração',
+  pizzaria: 'Pizzaria e Delivery',
+  hospital: 'Hospital e Clínica',
   geral: 'Comércio em Geral'
 };
 const SEGMENTOS_ALIMENTACAO = ['acougue', 'mercearia', 'padaria', 'restaurante'];
