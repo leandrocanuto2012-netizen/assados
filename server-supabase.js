@@ -2596,7 +2596,10 @@ app.get('/api/ponte-edras/diagnostico', async (req, res) => {
       contas: daEmpresa(empresa.id, DB.contas || []),
       estoque: daEmpresa(empresa.id, DB.estoque || []),
       produtos: daEmpresa(empresa.id, DB.produtos || []),
-      clientes: daEmpresa(empresa.id, DB.clientes || [])
+      clientes: daEmpresa(empresa.id, DB.clientes || []),
+      // Agregados de RH (bloco pessoas): estado do recrutamento da
+      // própria empresa; ponte-edras.js só devolve contagens.
+      recrutamento: lerEstadoRecrutamento(empresa.id)
     },
     hojeISO: hoje(),
     agoraISO: agora(),
@@ -3121,7 +3124,10 @@ function diagnosticoConectorIa(empresa) {
       contas: daEmpresa(empresa.id, DB.contas || []),
       estoque: daEmpresa(empresa.id, DB.estoque || []),
       produtos: daEmpresa(empresa.id, DB.produtos || []),
-      clientes: daEmpresa(empresa.id, DB.clientes || [])
+      clientes: daEmpresa(empresa.id, DB.clientes || []),
+      // Agregados de RH (bloco pessoas): estado do recrutamento da
+      // própria empresa; ponte-edras.js só devolve contagens.
+      recrutamento: lerEstadoRecrutamento(empresa.id)
     },
     hojeISO: hoje(),
     agoraISO: agora(),

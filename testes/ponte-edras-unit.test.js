@@ -183,3 +183,72 @@ test('diagnóstico: data pura não desloca de dia; tipo/status com espaços; con
   assert.deepEqual(d.contas, { a_receber_aberto: 60, a_pagar_aberto: 0, vencidas_qtd: 1, vencidas_valor: 60 });
   assert.equal(d.estoque.abaixo_minimo_qtd, 1);
 });
+
+test('pessoas: vagas abertas/não preenchidas, por etapa, banco e contratações — só contagens', () => {
+  const d = ponte.montarDiagnostico({
+    empresa: { id: 2, nome: 'Empresa Fictícia' },
+    estado: { autorizado: true, autorizado_em: '2026-12-01T09:00:00.000Z' },
+    hojeISO: '2026-12-13',
+    agoraISO: '2026-12-13T15:00:00.000Z',
+    dados: {
+      recrutamento: {
+        etapas: [{ id: 'triagem', rotulo: 'Triagem' }, { id: 'entrevista', rotulo: 'Entrevista' }],
+        vagas: [
+          { id: 'vaga-1', cargo: 'Atendente', publicada: true, prazo: '2026-12-20' }, // aberta, sem contratado
+          { id: 'vaga-2', cargo: 'Caixa', publicada: true, prazo: null }, // aberta, com contratado
+          { id: 'vaga-3', cargo: 'Entregador', publicada: true, prazo: '2026-12-01' }, // publicada, prazo vencido
+          { id: 'vaga-4', cargo: 'Gerente', publicada: false, prazo: '2027-01-31' }, // rascunho
+          { id: 'vaga-5', cargo: 'Auxiliar', publicada: true, prazo: '2026-12-13' } // vence hoje: aberta
+        ],
+        candidatos: [
+          { id: 'c1', vaga_id: 'vaga-1', etapa: 'triagem', nome: 'Nome Secreto Um', email: 'um@exemplo.com', documento: '111.111.111-11' },
+          { id: 'c2', vaga_id: 'vaga-1', etapa: 'triagem', situacao: 'em_processo', nome: 'Nome Secreto Dois', email: 'dois@exemplo.com' },
+          { id: 'c3', vaga_id: 'vaga-5', etapa: 'entrevista', situacao: 'em_processo', nome: 'Nome Secreto Três', email: 'tres@exemplo.com' },
+          { id: 'c4', vaga_id: 'vaga-2', etapa: 'contratado', situacao: 'contratado', nome: 'Nome Secreto Quatro', email: 'quatro@exemplo.com' },
+          { id: 'c5', vaga_id: 'vaga-3', etapa: 'reprovado', situacao: 'banco_talentos', nome: 'Nome Secreto Cinco', email: 'cinco@exemplo.com' },
+          { id: 'c6', vaga_id: 'vaga-3', etapa: 'reprovado', situacao: 'liberado', nome: 'Nome Secreto Seis', email: 'seis@exemplo.com' }
+        ]
+      }
+    }
+  });
+  assert.deepEqual(d.pessoas, {
+    vagas_publicadas_qtd: 4,
+    vagas_abertas_qtd: 3,
+    vagas_nao_preenchidas_qtd: 2,
+    candidatos_em_processo_qtd: 3,
+    candidatos_por_etapa: { triagem: 2, entrevista: 1 },
+    banco_talentos_qtd: 1,
+    contratacoes_qtd: 1,
+    melhor_empresa_para_trabalhar: { enps: null, respostas_qtd: 0, fonte: null, sem_dados: true }
+  });
+  // Nenhum dado pessoal de candidato vaza no resumo inteiro.
+  const texto = JSON.stringify(d);
+  for (const segredo of ['Nome Secreto', 'exemplo.com', '111.111.111-11', 'Atendente', 'vaga-1']) {
+    assert.equal(texto.includes(segredo), false, segredo);
+  }
+});
+
+test('pessoas: estado vazio real = zeros reais e eNPS sem dados; sem recrutamento = null', () => {
+  const base = {
+    empresa: { id: 9, nome: 'Vazia' },
+    estado: { autorizado: true, autorizado_em: '2026-12-13T00:00:00.000Z' },
+    hojeISO: '2026-12-13',
+    agoraISO: '2026-12-13T15:00:00.000Z'
+  };
+  const vazio = ponte.montarDiagnostico({ ...base, dados: { recrutamento: { vagas: [], candidatos: [], etapas: [] } } });
+  assert.deepEqual(vazio.pessoas, {
+    vagas_publicadas_qtd: 0,
+    vagas_abertas_qtd: 0,
+    vagas_nao_preenchidas_qtd: 0,
+    candidatos_em_processo_qtd: 0,
+    candidatos_por_etapa: {},
+    banco_talentos_qtd: 0,
+    contratacoes_qtd: 0,
+    melhor_empresa_para_trabalhar: { enps: null, respostas_qtd: 0, fonte: null, sem_dados: true }
+  });
+  // Sem fonte: null (não inventa zero) — ausente, null ou lixo.
+  assert.equal(ponte.montarDiagnostico({ ...base, dados: {} }).pessoas, null);
+  assert.equal(ponte.montarDiagnostico({ ...base, dados: { recrutamento: null } }).pessoas, null);
+  assert.equal(ponte.montarDiagnostico({ ...base, dados: { recrutamento: 'x' } }).pessoas, null);
+  assert.equal(ponte.montarDiagnostico({ ...base }).pessoas, null);
+});

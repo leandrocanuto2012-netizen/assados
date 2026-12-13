@@ -10,7 +10,13 @@
  *
  * Este módulo é puro (sem banco, sem rede): comparação do segredo
  * compartilhado, estado da autorização e o cálculo do diagnóstico a
- * partir das coleções já escopadas na empresa. O servidor
+ * partir das coleções já escopadas na empresa — financeiro/estoque e,
+ * quando o servidor passa `dados.recrutamento`, o bloco `pessoas`
+ * (agregados de RH: vagas/candidatos só em contagens, sem nome,
+ * e-mail ou documento de candidato; eNPS "melhor empresa para
+ * trabalhar" sem dados enquanto não houver pesquisa de clima no ERP
+ * — índice nunca inventado). Sem `dados.recrutamento`, `pessoas` é
+ * null (sem fonte, não zero inventado). O servidor
  * (server-supabase.js) cuida de sessão, persistência
  * (configuracoes_sistema, chave `ponte_edras_estado`, JSON por
  * empresa — sobrevive a restart sem migração) e das rotas:
@@ -151,6 +157,53 @@ function somarDiasISO(iso, dias) {
   return d.toISOString().slice(0, 10);
 }
 
+// Bloco `pessoas` (RH) a partir do estado de recrutamento da empresa
+// ({ vagas, candidatos, etapas }, ver recrutamento.js). Só contagens:
+// nenhum nome/e-mail/documento de candidato sai daqui. Sem estado
+// (null/ausente) devolve null — sem fonte não é zero. Estado vazio
+// real devolve zeros reais. eNPS: não existe pesquisa de clima no
+// ERP hoje, então vai sempre sem dados (nunca índice inventado).
+function montarPessoas(recrutamento, hojeISO, dia) {
+  if (!recrutamento || typeof recrutamento !== 'object' || Array.isArray(recrutamento)) return null;
+  const vagas = (Array.isArray(recrutamento.vagas) ? recrutamento.vagas : []).filter(v => v && typeof v === 'object');
+  const candidatos = (Array.isArray(recrutamento.candidatos) ? recrutamento.candidatos : []).filter(c => c && typeof c === 'object');
+  const situacao = (c) => String(c.situacao || '').trim().toLowerCase();
+  const publicadas = vagas.filter(v => v.publicada === true);
+  // Aberta = publicada e prazo não vencido (sem prazo = aberta),
+  // mesma regra de recrutamento.js:vagaAberta.
+  const abertas = publicadas.filter(v => {
+    if (!v.prazo) return true;
+    const prazo = dia(v.prazo);
+    return !!prazo && prazo >= hojeISO;
+  });
+  const vagasComContratado = new Set(candidatos
+    .filter(c => situacao(c) === 'contratado' && c.vaga_id !== undefined && c.vaga_id !== null)
+    .map(c => String(c.vaga_id)));
+  const emProcesso = candidatos.filter(c => {
+    const s = situacao(c);
+    return s === '' || s === 'em_processo';
+  });
+  const porEtapa = new Map();
+  for (const c of emProcesso) {
+    // Só etapa_id em formato de identificador entra como chave —
+    // texto livre nunca vira chave do resumo (não vaza dado pessoal).
+    const etapa = String(c.etapa || '').trim();
+    if (!/^[A-Za-z0-9_-]{1,40}$/.test(etapa)) continue;
+    porEtapa.set(etapa, (porEtapa.get(etapa) || 0) + 1);
+  }
+  return {
+    vagas_publicadas_qtd: publicadas.length,
+    vagas_abertas_qtd: abertas.length,
+    vagas_nao_preenchidas_qtd: abertas
+      .filter(v => v.id === undefined || v.id === null || !vagasComContratado.has(String(v.id))).length,
+    candidatos_em_processo_qtd: emProcesso.length,
+    candidatos_por_etapa: Object.fromEntries(porEtapa),
+    banco_talentos_qtd: candidatos.filter(c => situacao(c) === 'banco_talentos').length,
+    contratacoes_qtd: candidatos.filter(c => situacao(c) === 'contratado').length,
+    melhor_empresa_para_trabalhar: { enps: null, respostas_qtd: 0, fonte: null, sem_dados: true }
+  };
+}
+
 function montarDiagnostico({ empresa, estado, dados, hojeISO, agoraISO, dataSP }) {
   // Data pura (AAAA-MM-DD, ex.: vencimento da conta) já é o dia de
   // parede: passar pelo dataSP a deslocaria para o dia anterior
@@ -276,7 +329,8 @@ function montarDiagnostico({ empresa, estado, dados, hojeISO, agoraISO, dataSP }
       qtd_90d: vendas90.length,
       ticket_medio: vendas90.length ? arred2(total90 / vendas90.length) : null
     },
-    clientes: { ativos_qtd: clientesAtivos }
+    clientes: { ativos_qtd: clientesAtivos },
+    pessoas: montarPessoas(dados && dados.recrutamento, fim, dia)
   };
 }
 
