@@ -719,6 +719,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
         <div class="menu-item" data-view="minha-avaliacao" onclick="showView('minha-avaliacao')"><i data-lucide="star"></i> Minha Avaliação</div>
         <div class="menu-item hidden" data-view="plataforma-empresas" data-plataforma="1" onclick="showView('plataforma-empresas')"><i data-lucide="building"></i> Empresas e Assinaturas</div>
         <div class="menu-item hidden" data-view="admin-geral" data-admin-geral="1" onclick="showView('admin-geral')"><i data-lucide="shield-check"></i> Administrador Geral</div>
+        <div class="menu-item" data-view="ti-suporte" onclick="showView('ti-suporte')"><i data-lucide="monitor-cog"></i> Tecnologia e Informação (TI)</div>
         <div class="menu-item" data-view="metas" onclick="showView('metas')"><i data-lucide="target"></i> Metas / Objetivos</div>
         <div class="menu-item" data-view="controle-matriz" onclick="showView('controle-matriz')"><i data-lucide="key-round"></i> Controle Matriz</div>
         <div class="menu-item" data-view="matriz" onclick="showView('matriz')"><i data-lucide="key-round"></i> Controle Matriz — Indicadores (neste aparelho)</div>
@@ -2086,7 +2087,7 @@ function showView(view){
     tesouraria: renderTesouraria, 'tesouraria-bancos': renderTesourariaBancos, 'caixas-adm': renderCaixasAdm, 'configuracoes': renderConfiguracoes, 'acesso-remoto': renderAcessoRemoto, 'notas-fiscais': renderNotasFiscais, autorizacoes: renderAutorizacoes,
     ponto: renderPonto, ferias: renderFerias, holerites: renderHolerites, rescisao: renderRescisao,
     'documentos-rh': renderDocumentosRH, logistica: renderLogistica, frota: renderFrotaVeiculos, checklists: renderChecklists, chamados: renderChamados, 'protocolo-entregas': renderProtocoloEntregas,
-    'grupo-empresas': renderGrupoEmpresas, 'assinatura': renderAssinatura, 'notificacoes': renderNotificacoes, 'dois-fatores': renderDoisFatores, 'conector-ia': renderConectorIA, 'recrutamento': renderRecrutamento, 'avaliacao-pessoas': renderAvaliacaoPessoas, 'avaliacao-lideranca': renderAvaliacaoLideranca, 'termometro-lideranca': renderTermometroLideranca, 'minha-avaliacao': renderMinhaAvaliacao, 'plataforma-empresas': renderPlataformaEmpresas, 'admin-geral': renderAdminGeral,
+    'grupo-empresas': renderGrupoEmpresas, 'assinatura': renderAssinatura, 'notificacoes': renderNotificacoes, 'dois-fatores': renderDoisFatores, 'conector-ia': renderConectorIA, 'recrutamento': renderRecrutamento, 'avaliacao-pessoas': renderAvaliacaoPessoas, 'avaliacao-lideranca': renderAvaliacaoLideranca, 'termometro-lideranca': renderTermometroLideranca, 'minha-avaliacao': renderMinhaAvaliacao, 'plataforma-empresas': renderPlataformaEmpresas, 'admin-geral': renderAdminGeral, 'ti-suporte': renderTiSuporte,
     'bot-config': renderBotConfig, gerente: renderGerente, 'ia-vendas': renderIAVendas,
     crm: renderCRM, boletos: renderBoletos, ifood: renderIfood, integracoes: renderIntegracoes, metas: renderMetas, 'meta-ia': renderMetaIA,'funcionarios_completo': renderFuncionariosCompleto,
   'folha_pagamento': renderFolhaPagamento, 'treinamentos_viagens': renderTreinamentosViagens, 'crm_leads': renderCrmLeads, 'suporte_tecnico': renderSuporteTecnico, 'lgpd_aceite': renderLgpdAceite, seguranca: renderSeguranca, transporte: renderTransporte, 'bot-celular': renderBotCelular, 'site-eventos': renderSiteEventos, 'auditoria-exclusoes': renderAuditoriaExclusoes
@@ -2106,7 +2107,7 @@ function navegar(view){ showView(view); }
 /* v12: espelho de MODULOS_SO_ADM (permissoes.js) — módulos só do ADM.
    Quem não é administrador total nunca os recebe, nem por perfil
    personalizado nem pela matriz do papel/nível. */
-const MODULOS_SO_ADM_FRONT=['gerente','controle-matriz','matriz','gestao-sap','gestao-juridico','gestao-edras','planejamento','folha_pagamento','bot-config','bot-celular','ia-vendas','meta-ia','site-stats','site-eventos','site-clientes','site-pedidos','auditoria','auditoria-exclusoes','suporte_tecnico','backup','admin','descontos-parceiros','caixas-adm','configuracoes','acesso-remoto','permissoes','assinatura','plataforma-empresas','admin-geral','conector-ia','notificacoes','recrutamento','avaliacao-pessoas','avaliacao-lideranca'];
+const MODULOS_SO_ADM_FRONT=['gerente','controle-matriz','matriz','gestao-sap','gestao-juridico','gestao-edras','planejamento','folha_pagamento','bot-config','bot-celular','ia-vendas','meta-ia','site-stats','site-eventos','site-clientes','site-pedidos','auditoria','auditoria-exclusoes','suporte_tecnico','backup','admin','descontos-parceiros','caixas-adm','configuracoes','acesso-remoto','permissoes','assinatura','plataforma-empresas','admin-geral','ti-suporte','conector-ia','notificacoes','recrutamento','avaliacao-pessoas','avaliacao-lideranca'];
 function perfilPersonalizadoDoUsuario(){
   if(!currentUser) return null; /* v6: sem sessão (uso local do arquivo) não há restrição — o dono usa tudo */
   const role=String(currentUser?.role||'').trim(),r=role.toLowerCase();
@@ -7692,6 +7693,85 @@ async function isencaoPlataforma(empresaId, isenta){
    o menu nem aparece e a API responde 403. Nenhum dado interno de
    empresa (vendas, clientes, financeiro) entra nesta tela. */
 function dataHoraBRDash(iso){ return iso ? new Date(iso).toLocaleString('pt-BR') : 'sem registro'; }
+/* Tecnologia e Informação (TI) — aba de suporte do ERP: dados,
+   login, e-mail e acessos. Só ADM (MODULOS_SO_ADM_FRONT). O teste
+   de conexão lê /api/status (saúde real do servidor/banco) e nada
+   aqui inventa número: campo ausente aparece como "—". */
+async function renderTiSuporte(){
+  const c = document.getElementById('content');
+  c.innerHTML = '<h1 class="page-title">Tecnologia e Informação (TI)</h1>'
+    + '<p class="page-sub">Suporte do ERP: dados, login, e-mail e acessos. Onde conferir se está tudo no ar, quem pode acessar o quê e o que fazer quando um login trava — sem ficar tentando senha no chute.</p>'
+    + '<div class="card"><div class="card-title"><i data-lucide="activity"></i> Conexão e saúde do sistema</div>'
+    + '<div id="tiStatusBox"><p class="page-sub">Testando a conexão com o servidor…</p></div>'
+    + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">'
+    + '<button class="btn btn-primary" onclick="renderTiSuporte()"><i data-lucide="refresh-cw"></i> Testar de novo</button>'
+    + '<button class="btn btn-secondary" onclick="showView(\'chamados\')">Chamados / Help Desk</button>'
+    + '</div></div>'
+    + '<div class="card" style="margin-top:14px"><div class="card-title"><i data-lucide="key-round"></i> Login e e-mail</div>'
+    + '<ul style="margin:0;padding-left:18px;line-height:1.7;font-size:14px">'
+    + '<li>Login é por <b>matrícula + senha</b>. A matrícula só não pode repetir dentro da mesma empresa/grupo; em outra empresa pode ser igual, e a senha é quem separa uma conta da outra — use senha diferente em cada empresa.</li>'
+    + '<li>Recusou 2 vezes? Para e confere matrícula, empresa e senha antes de tentar de novo: tentativa demais bloqueia o acesso por horas.</li>'
+    + '<li>Funcionário novo nasce com o perfil escolhido no cadastro; confira o nível em Funcionários logo depois de salvar.</li>'
+    + '<li>Quem ativou a verificação em 2 etapas confirma o código depois da senha; sem o código, a sessão não nasce.</li>'
+    + '<li>Esqueceu a senha: o gerente/ADM redefine em Funcionários; recuperação pelo WhatsApp depende de aprovação do responsável.</li>'
+    + '</ul><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">'
+    + '<button class="btn btn-secondary" onclick="showView(\'funcionarios\')">Funcionários</button>'
+    + '<button class="btn btn-secondary" onclick="showView(\'dois-fatores\')">Verificação em 2 etapas</button>'
+    + '</div></div>'
+    + '<div class="card" style="margin-top:14px"><div class="card-title"><i data-lucide="shield-check"></i> Acessos — quem pode o quê</div>'
+    + '<ul style="margin:0;padding-left:18px;line-height:1.7;font-size:14px">'
+    + '<li>Níveis: 1 Apenas Ponto · 2 Produção · 3 Vendas · 4 Supervisor · 5 Gerente · 6 Admin Total.</li>'
+    + '<li>Só <b>gerente e ADM</b> editam e excluem; os demais cadastram, arquivam e solicitam edição/exclusão para aprovação.</li>'
+    + '<li>Gerente só tem permissão na <b>própria unidade</b>; nas outras, só o gerente de lá e o ADM.</li>'
+    + '<li>Só o <b>usuário master</b> tem todos os acessos. Achou outro usuário nível 6 sem ser o master/ADM combinado, revisa na hora.</li>'
+    + '</ul><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">'
+    + '<button class="btn btn-secondary" onclick="showView(\'permissoes\')">Permissões de Acesso</button>'
+    + '<button class="btn btn-secondary" onclick="showView(\'auditoria\')">Log de auditoria</button>'
+    + '</div></div>'
+    + '<div class="card" style="margin-top:14px"><div class="card-title"><i data-lucide="database"></i> Dados da empresa</div>'
+    + '<ul style="margin:0;padding-left:18px;line-height:1.7;font-size:14px">'
+    + '<li>Os dados ficam no servidor/banco do ERP; "salvo" de verdade é o que continua lá depois de recarregar a página (F5 mantém tela e sessão).</li>'
+    + '<li>Gravação com confirmação pendente não é erro de perda: o sistema tenta de novo sozinho; confira no status acima se a fila zerou.</li>'
+    + '<li>Segmento, logo e dados públicos da loja ficam em Configurações; ponte EDRAS só compartilha resumo com autorização ativa da empresa.</li>'
+    + '</ul><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">'
+    + '<button class="btn btn-secondary" onclick="showView(\'configuracoes\')">Configurações</button>'
+    + '<button class="btn btn-secondary" onclick="showView(\'grupo-empresas\')">Grupo de empresas</button>'
+    + '</div></div>'
+    + '<div class="card" style="margin-top:14px"><div class="card-title"><i data-lucide="headset"></i> Suporte — travou, e agora?</div>'
+    + '<ul style="margin:0;padding-left:18px;line-height:1.7;font-size:14px">'
+    + '<li>Login recusado: confere matrícula, empresa e senha; não fica tentando até bloquear.</li>'
+    + '<li>Botão que não responde: recarrega a página (F5) — a tela e a sessão se mantêm; se continuar, abre chamado com print.</li>'
+    + '<li>Número estranho na tela: confere se é dado real ou demonstração antes de decidir qualquer coisa.</li>'
+    + '<li>Chamado de suporte de verdade fica em Chamados / Help Desk, ligado ao servidor.</li>'
+    + '</ul></div>';
+  lucide.createIcons();
+  const box = document.getElementById('tiStatusBox');
+  try{
+    const r = await fetch('/api/status');
+    const s = await r.json().catch(() => ({}));
+    if(!box) return;
+    if(!r.ok || !s || s.ok === false){
+      box.innerHTML = '<p style="color:var(--danger)">Servidor respondeu ' + r.status + '. Se persistir, abre chamado com print desta tela.</p>';
+      return;
+    }
+    const banco = s.banco || s.database || {};
+    const fila = s.fila_persistencia || s.persistencia || {};
+    const pendentes = Array.isArray(fila.pendentes) ? fila.pendentes.length
+      : (typeof fila.pendentes === 'number' ? fila.pendentes : null);
+    const linha = function(rotulo, valor){
+      return '<div style="display:flex;justify-content:space-between;gap:16px;padding:6px 0;border-bottom:1px solid var(--border,#e5e0d4)"><span>' + rotulo + '</span><b>' + escaparHtmlIntegracao(valor === null || valor === undefined || valor === '' ? '—' : String(valor)) + '</b></div>';
+    };
+    box.innerHTML =
+      linha('Servidor', 'no ar')
+      + linha('Banco de dados', banco.conectado === true ? 'conectado' : (banco.conectado === false ? 'DESCONECTADO' : (s.banco_conectado === true ? 'conectado' : '—')))
+      + linha('Tabelas carregadas', (banco.tabelas_carregadas !== undefined && banco.total_tabelas !== undefined) ? (banco.tabelas_carregadas + '/' + banco.total_tabelas) : (s.tabelas || '—'))
+      + linha('Funcionários no servidor', s.funcionarios !== undefined ? s.funcionarios : (s.total_funcionarios !== undefined ? s.total_funcionarios : '—'))
+      + linha('Gravações pendentes', pendentes === null ? '—' : pendentes);
+  }catch(e){
+    if(box) box.innerHTML = '<p style="color:var(--danger)">Não consegui falar com o servidor agora. Confere a internet e testa de novo.</p>';
+  }
+}
+
 async function renderAdminGeral(){
   const c = document.getElementById('content');
   c.innerHTML = '<h1 class="page-title">Administrador Geral</h1><p class="page-sub">Plataforma LcA-ERP: todas as empresas cadastradas (só metadados — plano, usuários, unidades, loja, última atividade e ponte EDRAS), visitas às páginas públicas e saúde do sistema. Dados internos de cada empresa não aparecem aqui.</p>'
@@ -10506,7 +10586,7 @@ const MODULOS_PERMISSAO_UI = [
      não podia liberar (nem mostrar o nome de) telas que existem no menu. */
   ['pdv-usuario','PDV do usuário'],['ponto-usuario','Meu ponto'],['seguranca','Segurança / Pânico'],['transporte','Transporte'],['bot-celular','Bot — celular'],['site-eventos','Eventos do site'],['funcionarios_completo','Funcionários (completo)'],['site-config','Config. do site'],
   ['almoxarifado','Almoxarifado'],['endomarketing','Endomarketing'],['cursos','Cursos'],['crm','CRM'],['crm_leads','CRM — leads'],['fluxo-caixa','Fluxo de caixa'],['conciliacao','Conciliação'],['movimentos','Movimentos'],['remessas','Remessas'],['controle-matriz','Controle da matriz'],
-  ['folha_pagamento','Folha de pagamento'],['folha','Folha'],['treinamentos_viagens','Treinamentos e viagens'],['suporte_tecnico','Suporte técnico'],['lgpd_aceite','LGPD — aceite'],['tesouraria_unidade','Tesouraria da unidade'],['meta-ia','Meta IA'],['site-stats','Estatísticas do site'],['site-clientes','Clientes do site'],['site-pedidos','Pedidos do site'],
+  ['folha_pagamento','Folha de pagamento'],['folha','Folha'],['treinamentos_viagens','Treinamentos e viagens'],['suporte_tecnico','Suporte técnico'],['ti-suporte','Tecnologia e Informação (TI)'],['lgpd_aceite','LGPD — aceite'],['tesouraria_unidade','Tesouraria da unidade'],['meta-ia','Meta IA'],['site-stats','Estatísticas do site'],['site-clientes','Clientes do site'],['site-pedidos','Pedidos do site'],
   ['backup','Backup'],['admin','Administração'],['descontos-parceiros','Descontos de parceiros'],['atendimento','Atendimento'],['patrimonio','Patrimônio'],['imoveis','Imóveis'],['caixas-adm','Caixas (ADM)'],['configuracoes','Configurações (ADM)'],['acesso-remoto','Acesso remoto (ADM)']
 ];
 async function renderUnidades(){
