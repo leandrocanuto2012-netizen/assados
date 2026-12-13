@@ -2445,7 +2445,7 @@ app.post('/api/ponte-edras/autorizacao', async (req, res) => {
 // grupo não tem empresa própria: mostrar=false e o painel esconde.
 app.get('/api/ponte-edras/ecossistema', (req, res) => {
   if (req.usuario && (req.usuario.tipo_usuario === 'diretoria' || req.usuario.tipo_sessao === 'diretoria')) {
-    return res.json({ sucesso: true, ecossistema: { mostrar: false, ligado: false, autorizado: false, motivo: 'sem_empresa', assinatura_situacao: null } });
+    return res.json({ sucesso: true, ecossistema: { mostrar: false, ligado: false, autorizado: false, motivo: 'sem_empresa', assinatura_situacao: null, plano: null } });
   }
   const empresa = empresaAssinaturaDe(empresaIdDe(req));
   if (!empresa) {
@@ -2464,7 +2464,11 @@ app.get('/api/ponte-edras/ecossistema', (req, res) => {
     ecossistema: {
       mostrar: true, ...eco,
       assinatura_situacao: estadoAssinatura.situacao,
-      ponte_configurada: ponteConfigurada
+      ponte_configurada: ponteConfigurada,
+      // Plano junto ao selo: nome/preço/situação/expiração reais do
+      // estado da assinatura (assinatura.resumoPlanoSelo) — isenta e
+      // sem plano vêm sem data, nunca com vencimento inventado.
+      plano: assinatura.resumoPlanoSelo(estadoAssinatura)
     }
   });
 });

@@ -227,7 +227,9 @@ main.content{margin-left:248px;margin-top:56px;padding:28px;flex:1;min-width:0}
    ou com assinatura vencida/bloqueada. Estado vem do servidor
    (GET /api/ponte-edras/ecossistema); nasce oculto até a 1ª resposta
    para nunca mostrar cor errada. */
-.eco-pill{display:inline-flex;align-items:center;gap:7px;padding:5px 12px;border-radius:999px;font-weight:800;font-size:12px;letter-spacing:.02em;white-space:nowrap;border:1.5px solid}
+.eco-pill{display:inline-flex;align-items:center;gap:7px;padding:5px 12px;border-radius:999px;font-weight:800;font-size:12px;letter-spacing:.02em;white-space:nowrap;border:1.5px solid;flex-wrap:wrap;row-gap:1px;min-width:0}
+.eco-pill .eco-plano{font-weight:700;opacity:.92;white-space:nowrap;border-left:1.5px solid currentColor;padding-left:8px}
+.eco-pill .eco-plano[hidden]{display:none}
 .eco-pill[hidden]{display:none}
 .eco-pill.ligado{background:#dcfce7;border-color:#22c55e;color:#14532d}
 .eco-pill.desligado{background:#fee2e2;border-color:#ef4444;color:#7f1d1d}
@@ -235,7 +237,7 @@ main.content{margin-left:248px;margin-top:56px;padding:28px;flex:1;min-width:0}
 .eco-pill.ligado .eco-dot{background:#16a34a;box-shadow:0 0 0 3px rgba(34,197,94,.25)}
 .eco-pill.desligado .eco-dot{background:#dc2626;box-shadow:0 0 0 3px rgba(239,68,68,.22)}
 .eco-pill .eco-sufixo{font-weight:600;opacity:.85}
-@media(max-width:900px){.eco-pill .eco-sufixo{display:none}}
+@media(max-width:900px){.eco-pill .eco-sufixo{display:none}.eco-pill{font-size:11px;padding:4px 9px;gap:5px}.eco-pill .eco-plano{padding-left:6px}}
 .page-title{font-size:22px;font-weight:700;line-height:1.25;letter-spacing:-.01em;margin-bottom:4px}
 .page-sub{color:var(--muted);font-size:14px;margin-bottom:20px}
 .kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-bottom:20px}
@@ -518,7 +520,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
   <header class="topbar">
     <div class="top-icon" onclick="toggleSidebar()"><i data-lucide="menu"></i></div>
     <div class="logo"><img class="brand-logo" src="/icons/nobre_premium_moderno.png" alt="" aria-hidden="true"><span>ERP</span></div>
-    <span id="seloEcossistema" class="eco-pill desligado" role="status" hidden><span class="eco-dot" aria-hidden="true"></span><span id="seloEcossistemaNome">LcA ERP</span><span class="eco-sufixo" id="seloEcossistemaSufixo">— ecossistema desligado</span></span>
+    <span id="seloEcossistema" class="eco-pill desligado" role="status" hidden><span class="eco-dot" aria-hidden="true"></span><span id="seloEcossistemaNome">LcA ERP</span><span class="eco-sufixo" id="seloEcossistemaSufixo">— ecossistema desligado</span><span class="eco-plano" id="seloEcossistemaPlano" hidden></span></span>
     <div class="spacer"></div>
     <!-- v12 (2026-12-10): botão "Painel" — volta ao painel inicial do
          usuário (atalhos dele; para o ADM, o dashboard do ERP). Fica no
@@ -5910,7 +5912,67 @@ function mostrarBannerAssinatura(a){
    empresa) — o selo nasce oculto e só aparece com a 1ª resposta,
    para nunca exibir a cor errada. Atualiza ao autorizar/revogar,
    ao voltar para a aba e a cada 60s (ex.: revogação em outro
-   aparelho ou vencimento da assinatura). */
+   aparelho ou vencimento da assinatura). Junto ao selo, na mesma
+   pílula, vai o plano da empresa (eco.plano): nome, situação e
+   vencimento/expiração reais — isenta/sem plano sem data. */
+/* Plano junto ao selo (eco.plano do servidor): partes separadas em
+   spans para o i18n traduzir cada texto exato do dicionário
+   (nome/situação/verbo); a data vai no formato do idioma. Ex.:
+   "Essencial · ativo · vence 12/01/2027", "Trial · expira
+   12/01/2027", "Isenta · sem vencimento", "Sem plano". Sem bloco
+   plano (servidor antigo) o selo fica como antes, sem inventar. */
+function partesPlanoSelo(plano){
+  if(!plano || !plano.nome) return null;
+  const partes = [String(plano.nome)];
+  const sit = String(plano.situacao || '');
+  if(sit === 'ativo' || sit === 'vencido' || sit === 'bloqueado') partes.push(sit);
+  else if(sit === 'trial' && plano.nome !== 'Trial') partes.push('trial');
+  if(plano.expira_em){
+    const verbo = sit === 'trial' ? 'expira'
+      : (sit === 'vencido' || sit === 'bloqueado')
+        ? (plano.nome === 'Trial' ? 'expirou' : 'venceu')
+        : 'vence';
+    partes.push(verbo + ' ' + dataPlanoSelo(plano.expira_em));
+  } else if(sit === 'isenta' || sit === 'ativo'){
+    partes.push('sem vencimento');
+  }
+  return partes;
+}
+function dataPlanoSelo(iso){
+  const s = String(iso || '').slice(0, 10);
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  if(window.LCA_I18N && typeof window.LCA_I18N.data === 'function'){
+    return window.LCA_I18N.data(new Date(s + 'T12:00:00Z'));
+  }
+  return s.split('-').reverse().join('/');
+}
+/* Frase completa do plano para title/aria-label, montada com os
+   fragmentos do dicionário i18n (preço só quando o servidor manda). */
+function frasePlanoSelo(plano){
+  if(!plano || !plano.nome) return '';
+  const t = (window.LCA_I18N && typeof window.LCA_I18N.t === 'function')
+    ? function(x){ return window.LCA_I18N.t(x); } : function(x){ return x; };
+  const sit = String(plano.situacao || '');
+  if(sit === 'isenta') return t('Empresa isenta de cobrança') + ', ' + t('sem vencimento') + '.';
+  if(sit === 'sem_plano') return t('Sem plano definido') + '.';
+  let frase = plano.nome === 'Trial'
+    ? t('Período grátis (trial)')
+    : t('Plano') + ' ' + t(String(plano.nome));
+  if(plano.preco_formatado) frase += ' (' + plano.preco_formatado + t('/mês') + ')';
+  if(sit === 'ativo' || sit === 'vencido' || sit === 'bloqueado' || (sit === 'trial' && plano.nome !== 'Trial')){
+    frase += ', ' + t(sit);
+  }
+  if(plano.expira_em){
+    const verbo = sit === 'trial' ? 'expira em'
+      : (sit === 'vencido' || sit === 'bloqueado')
+        ? (plano.nome === 'Trial' ? 'expirou em' : 'venceu em')
+        : 'vence em';
+    frase += ', ' + t(verbo) + ' ' + dataPlanoSelo(plano.expira_em);
+  } else if(sit === 'isenta' || sit === 'ativo'){
+    frase += ', ' + t('sem vencimento');
+  }
+  return frase + '.';
+}
 function aplicarSeloEcossistema(eco){
   const selo = document.getElementById('seloEcossistema');
   if(!selo || !eco) return;
@@ -5922,7 +5984,33 @@ function aplicarSeloEcossistema(eco){
   const sufixo = document.getElementById('seloEcossistemaSufixo');
   if(nome) nome.textContent = ligado ? 'LcA ECO AI' : 'LcA ERP';
   if(sufixo) sufixo.textContent = ligado ? '— ecossistema ligado' : '— ecossistema desligado';
-  const frase = ligado ? 'LcA ECO AI — ecossistema ligado' : 'LcA ERP — ecossistema desligado';
+  const caixaPlano = document.getElementById('seloEcossistemaPlano');
+  const partes = partesPlanoSelo(eco.plano);
+  if(caixaPlano){
+    caixaPlano.textContent = '';
+    if(partes){
+      partes.forEach(function(parte, i){
+        if(i > 0) caixaPlano.appendChild(document.createTextNode(' · '));
+        /* "vence 12/01/2027": verbo e data em nós separados para o
+           i18n traduzir o verbo sem tocar na data. */
+        const m = parte.match(/^(vence|expira|venceu|expirou) (.+)$/);
+        if(m){
+          const v = document.createElement('span'); v.textContent = m[1];
+          caixaPlano.appendChild(v);
+          caixaPlano.appendChild(document.createTextNode(' ' + m[2]));
+        } else {
+          const s = document.createElement('span'); s.textContent = parte;
+          caixaPlano.appendChild(s);
+        }
+      });
+      caixaPlano.hidden = false;
+    } else {
+      caixaPlano.hidden = true;
+    }
+  }
+  const fraseEco = ligado ? 'LcA ECO AI — ecossistema ligado' : 'LcA ERP — ecossistema desligado';
+  const frasePlano = frasePlanoSelo(eco.plano);
+  const frase = frasePlano ? fraseEco + '. ' + frasePlano : fraseEco;
   /* i18n guarda o texto PT original de title/aria-label na 1ª
      tradução; apagar o cache faz ele reler a frase nova. */
   delete selo.__lcaPt_title; delete selo['__lcaPt_aria-label'];

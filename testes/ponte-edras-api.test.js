@@ -119,6 +119,13 @@ test('ponte EDRAS: 503 sem segredo, 401/403/200 com segredo, revogar e isolament
   assert.deepEqual(
     { mostrar: r.json.ecossistema.mostrar, ligado: r.json.ecossistema.ligado, autorizado: r.json.ecossistema.autorizado, motivo: r.json.ecossistema.motivo },
     { mostrar: true, ligado: false, autorizado: false, motivo: 'sem_autorizacao' });
+  // Plano junto ao selo: empresa nova no trial com plano escolhido.
+  assert.equal(r.json.ecossistema.plano.nome, 'Completo');
+  assert.equal(r.json.ecossistema.plano.situacao, 'trial');
+  assert.equal(r.json.ecossistema.plano.preco_formatado, 'R$ 149,90');
+  assert.match(r.json.ecossistema.plano.expira_em, /^\d{4}-\d{2}-\d{2}$/);
+  assert.ok(r.json.ecossistema.plano.dias_restantes >= 28 && r.json.ecossistema.plano.dias_restantes <= 30,
+    'dias do trial: ' + r.json.ecossistema.plano.dias_restantes);
   assert.equal((await api('/api/ponte-edras/ecossistema')).status, 401, 'selo sem sessão');
 
   r = await api('/api/ponte-edras/autorizacao', { token: a.token });
@@ -316,6 +323,10 @@ test('ponte EDRAS: 503 sem segredo, 401/403/200 com segredo, revogar e isolament
   assert.deepEqual(
     { ligado: r.json.ecossistema.ligado, motivo: r.json.ecossistema.motivo, situacao: r.json.ecossistema.assinatura_situacao },
     { ligado: false, motivo: 'sem_autorizacao', situacao: 'isenta' }, 'Assados vermelha, resto igual');
+  // Plano da isenta: sem preço e sem vencimento inventado.
+  assert.deepEqual(
+    { nome: r.json.ecossistema.plano.nome, situacao: r.json.ecossistema.plano.situacao, preco: r.json.ecossistema.plano.preco_formatado, expira: r.json.ecossistema.plano.expira_em },
+    { nome: 'Isenta', situacao: 'isenta', preco: null, expira: null }, 'plano isenta sem data');
   // A autoriza (verde) e a plataforma vence a assinatura dela.
   r = await api('/api/ponte-edras/autorizacao', { method: 'POST', token: a.token, body: { autorizar: true } });
   assert.equal(r.json.autorizacao.autorizado, true);
@@ -335,6 +346,8 @@ test('ponte EDRAS: 503 sem segredo, 401/403/200 com segredo, revogar e isolament
     assert.deepEqual(
       { ligado: r.json.ecossistema.ligado, autorizado: r.json.ecossistema.autorizado, motivo: r.json.ecossistema.motivo },
       { ligado: false, autorizado: true, motivo: 'assinatura_bloqueada' }, 'vermelho por assinatura: ' + quem);
+    assert.equal(r.json.ecossistema.plano.situacao, 'bloqueado', 'plano bloqueado: ' + quem);
+    assert.equal(r.json.ecossistema.plano.expira_em, diaRelativo(-30), 'data real do vencimento: ' + quem);
   }
   // O opt-in em si não muda com a assinatura: estado segue true
   // (quem combina com a assinatura é o selo de cada lado).
@@ -349,4 +362,7 @@ test('ponte EDRAS: 503 sem segredo, 401/403/200 com segredo, revogar e isolament
   assert.equal(r.json.assinatura.situacao, 'ativa');
   r = await api('/api/ponte-edras/ecossistema', { token: a.token });
   assert.equal(r.json.ecossistema.ligado, true, 'verde de volta após regularizar');
+  assert.equal(r.json.ecossistema.plano.situacao, 'ativo');
+  assert.equal(r.json.ecossistema.plano.nome, 'Completo');
+  assert.equal(r.json.ecossistema.plano.expira_em, diaRelativo(30));
 });

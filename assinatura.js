@@ -256,6 +256,52 @@ function mensagemSituacao(estado, modo) {
   }
 }
 
+/**
+ * Bloco `plano` do selo do ecossistema (topo do painel): resume o
+ * estado para exibição junto ao selo LcA ECO AI / LcA ERP.
+ * - nome: plano escolhido (Essencial/Completo); sem escolha no trial
+ *   (ou trial vencido/bloqueado) é 'Trial'; isenta é 'Isenta' e sem
+ *   plano nem trial é 'Sem plano'.
+ * - situacao: ativo | trial | vencido | bloqueado | isenta |
+ *   sem_plano (ativa→ativo, vencida→vencido, bloqueada→bloqueado;
+ *   não existe estado "cancelado" neste núcleo).
+ * - expira_em: a data real que manda no estado (referencia:
+ *   vencimento pago ou fim do trial); null para isenta, sem plano e
+ *   plano ativo sem vencimento registrado — nunca inventa data.
+ * - preco_formatado: só com plano escolhido e empresa não isenta
+ *   (isenta não paga; mostrar preço dela seria falso).
+ * - dias_restantes: o do estado (negativo = dias de atraso), ou
+ *   null quando não há data de referência.
+ */
+function resumoPlanoSelo(estado) {
+  const e = estado || {};
+  const info = planoInfo(e.plano);
+  const expiraEm = dataValidaISO(e.referencia);
+  const dias = Number.isFinite(e.dias_restantes) ? e.dias_restantes : null;
+  const preco = info ? precoFormatado(info.id) : null;
+  switch (e.situacao) {
+    case 'isenta':
+      return { nome: 'Isenta', plano_id: info ? info.id : null, preco_formatado: null, situacao: 'isenta', expira_em: null, dias_restantes: null };
+    case 'trial':
+      return { nome: info ? info.nome : 'Trial', plano_id: info ? info.id : null, preco_formatado: preco, situacao: 'trial', expira_em: expiraEm, dias_restantes: dias };
+    case 'ativa':
+      return { nome: info ? info.nome : 'Sem plano', plano_id: info ? info.id : null, preco_formatado: preco, situacao: 'ativo', expira_em: expiraEm, dias_restantes: dias };
+    case 'vencida':
+    case 'bloqueada': {
+      // Sem plano escolhido, quem venceu foi o trial (referência sem
+      // vencimento pago); com vencimento e sem plano, é 'Sem plano'.
+      const nome = info ? info.nome : (e.vencimento ? 'Sem plano' : 'Trial');
+      return {
+        nome, plano_id: info ? info.id : null, preco_formatado: preco,
+        situacao: e.situacao === 'bloqueada' ? 'bloqueado' : 'vencido',
+        expira_em: expiraEm, dias_restantes: dias
+      };
+    }
+    default: // sem_plano (e qualquer estado desconhecido: nada inventado)
+      return { nome: 'Sem plano', plano_id: null, preco_formatado: null, situacao: 'sem_plano', expira_em: null, dias_restantes: null };
+  }
+}
+
 // Rotas que continuam abertas mesmo com a empresa bloqueada: pagar,
 // ver a própria situação, sair, trocar a própria senha e exportar.
 // O estado do selo do ecossistema (só leitura, booleanos) também fica
@@ -389,6 +435,7 @@ module.exports = {
   estenderTrialAte,
   estadoAssinatura,
   mensagemSituacao,
+  resumoPlanoSelo,
   rotaLiberadaNoBloqueio,
   decisaoAcesso,
   limitePlano,
