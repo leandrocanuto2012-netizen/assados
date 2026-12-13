@@ -1,0 +1,205 @@
+'use strict';
+/**
+ * Notificações ao ADM (e-mail e celular/WhatsApp): opt-in por empresa,
+ * validação de formato, teste honesto com destino fictício interno,
+ * verificar eventos (conta vencida/estoque), novo pedido da loja,
+ * fila do bot com confirmação, desligar cortando na hora, isolamento
+ * entre empresas e persistência após restart. Sem SMTP e sem WhatsApp
+ * configurado, nada é dado como enviado.
+ * Executar: node --test testes/notificacoes-api.test.js
+ */
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const net = require('node:net');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const RAIZ = path.join(__dirname, '..');
+const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'assados-recrutamento-'));
+const DATA_FILE = path.join(DIR, 'data.json');
+// Credenciais sintéticas locais, não são credenciais reais.
+const SENHA = 'teste-recrutamento-123';
+
+let child = null;
+let base = '';
+let porta = 0;
+let logs = '';
+
+const dormir = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function portaFree() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.on('error', reject);
+    srv.listen(0, '127.0.0.1', () => { const p = srv.address().port; srv.close(() => resolve(p)); });
+  });
+}
+
+async function subir() {
+  logs = '';
+  child = spawn(process.execPath, ['server-supabase.js'], {
+    cwd: RAIZ,
+    env: {
+      ...process.env, PORT: String(porta), DATA_FILE, BACKUP_ENABLED: 'false',
+      SUPABASE_URL: '', SUPABASE_KEY: '', WHATSAPP_WEBHOOK_TOKEN: '',
+      ATENDIMENTO_WEBHOOK_TOKEN: '', BOT_TOKEN: '',
+      SMTP_HOST: '', SMTP_USER: '', SMTP_PASS: ''
+    },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  child.stdout.on('data', (d) => { logs += d.toString(); });
+  child.stderr.on('data', (d) => { logs += d.toString(); });
+  base = `http://127.0.0.1:${porta}`;
+  const limite = Date.now() + 20000;
+  while (Date.now() < limite) {
+    if (child.exitCode !== null) throw new Error('Servidor encerrou ao iniciar:\n' + logs);
+    try { const r = await fetch(base + '/api/status'); if (r.ok) return; } catch { /* subindo */ }
+    await dormir(150);
+  }
+  throw new Error('Servidor não subiu em 20s:\n' + logs);
+}
+
+async function parar() {
+  if (!child) return;
+  const atual = child; child = null;
+  atual.kill('SIGTERM');
+  await new Promise((resolve) => {
+    const timer = setTimeout(() => { try { atual.kill('SIGKILL'); } catch { /* ignore */ } resolve(); }, 4000);
+    atual.once('exit', () => { clearTimeout(timer); resolve(); });
+  });
+}
+
+async function api(caminho, { method = 'GET', body, token, headers = {} } = {}) {
+  const h = { ...headers };
+  if (token) h.Authorization = 'Bearer ' + token;
+  if (body !== undefined) h['Content-Type'] = 'application/json';
+  const resposta = await fetch(base + caminho, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) });
+  let json = null;
+  try { json = await resposta.json(); } catch { /* sem JSON */ }
+  return { status: resposta.status, json };
+}
+
+async function criarEmpresa(nome, matricula) {
+  const cadastro = await api('/api/cadastro-empresa', {
+    method: 'POST',
+    body: { nome_empresa: nome, nome_adm: 'Adm ' + nome, email: matricula.toLowerCase() + '@exemplo.com', matricula, senha: SENHA }
+  });
+  assert.equal(cadastro.json.sucesso, true, 'cadastro ' + nome + ': ' + JSON.stringify(cadastro.json));
+  const login = await api('/api/login', { method: 'POST', body: { matricula, senha: SENHA } });
+  assert.equal(login.status, 200, JSON.stringify(login.json));
+  const token = login.json.token || login.json.sessao_token;
+  assert.ok(token, 'token de ' + nome);
+  return token;
+}
+
+before(async () => { porta = await portaFree(); });
+after(async () => { await parar(); fs.rmSync(DIR, { recursive: true, force: true }); });
+
+
+test('recrutamento: vaga publica, 2 etapas honesto, teste, etapas, contratar gera funcionario, isolamento', async () => {
+  await subir();
+  const tokenA = await criarEmpresa('Empresa Recrut A', 'TST-REC-ADM-A');
+  const tokenB = await criarEmpresa('Empresa Recrut B', 'TST-REC-ADM-B');
+
+  const inicial = await api('/api/recrutamento', { token: tokenA });
+  assert.equal(inicial.json.sucesso, true, JSON.stringify(inicial.json));
+  const empresaA = inicial.json.recrutamento.empresa_id;
+  assert.deepEqual(inicial.json.recrutamento.vagas, []);
+  assert.equal((await api('/api/recrutamento')).status, 401);
+
+  // Vaga rascunho nao aparece no publico; publicada aparece sem salario oculto.
+  const vaga = await api('/api/recrutamento/vagas', { method: 'POST', token: tokenA,
+    body: { cargo: 'Vendedor Teste', area: 'Comercial', tipo: 'CLT', salario: 2500, mostrar_salario: false, descricao: 'Vender.', requisitos: 'Experiencia.' } });
+  assert.equal(vaga.json.sucesso, true, JSON.stringify(vaga.json));
+  const vagaId = vaga.json.vaga.id;
+  let publico = await api('/api/publico/vagas/' + empresaA);
+  assert.deepEqual(publico.json.vagas, []);
+  const publicar = await api('/api/recrutamento/vagas/' + vagaId, { method: 'POST', token: tokenA, body: { acao: 'publicar' } });
+  assert.equal(publicar.json.sucesso, true);
+  publico = await api('/api/publico/vagas/' + empresaA);
+  assert.equal(publico.json.vagas.length, 1);
+  assert.equal(publico.json.vagas[0].salario, null);
+
+  // Sem LGPD recusa; com LGPD fica aguardando confirmacao, codigo nao
+  // fingido (sem SMTP): codigo_enviado=false com motivo.
+  const semLgpd = await api('/api/publico/vagas/' + empresaA + '/' + vagaId + '/candidatar',
+    { method: 'POST', body: { nome: 'Ana Candidata', email: 'ana@exemplo.com' } });
+  assert.equal(semLgpd.status, 400);
+  const candidatura = await api('/api/publico/vagas/' + empresaA + '/' + vagaId + '/candidatar',
+    { method: 'POST', body: { nome: 'Ana Candidata', email: 'ana@exemplo.com', telefone: '(41) 99999-8888',
+      curriculo_texto: '3 anos de vendas.', consentimento_lgpd: true,
+      documentos: [{ tipo: 'certificado', nome: 'certificado.pdf', dados_base64: Buffer.from('cert').toString('base64') }] } });
+  assert.equal(candidatura.json.sucesso, true, JSON.stringify(candidatura.json));
+  assert.equal(candidatura.json.aguardando_confirmacao, true);
+  assert.equal(candidatura.json.codigo_enviado, false);
+  const candidatoId = candidatura.json.candidato_id;
+
+  // Isolamento: empresa B nao ve candidato de A.
+  const leituraB = await api('/api/recrutamento', { token: tokenB });
+  assert.deepEqual(leituraB.json.recrutamento.candidatos, []);
+
+  // RH valida manualmente (sem canal), candidato ganha area.
+  const validar = await api('/api/recrutamento/candidatos/' + candidatoId, { method: 'POST', token: tokenA, body: { acao: 'validar_manual' } });
+  assert.equal(validar.json.sucesso, true, JSON.stringify(validar.json));
+  const areaToken = validar.json.area_candidato.split('/').pop();
+  const area = await api('/api/publico/candidato/' + areaToken);
+  assert.equal(area.json.sucesso, true, JSON.stringify(area.json));
+  assert.equal(area.json.candidato.validacao, 'confirmado');
+  const notif = await api('/api/publico/candidato/' + areaToken + '/notificacoes',
+    { method: 'POST', body: { ativo: true, novas_vagas: true, status_candidatura: true, canal: 'email' } });
+  assert.equal(notif.json.sucesso, true);
+
+  // Teste configurado, aplicado por link unico, sem gabarito no publico.
+  const teste = await api('/api/recrutamento/testes', { method: 'POST', token: tokenA,
+    body: { titulo: 'Logica Teste', tempo_minutos: 20, perguntas: [
+      { tipo: 'multipla', enunciado: '2+2?', alternativas: ['3', '4'], gabarito: 1 },
+      { tipo: 'dissertativa', enunciado: 'Conte sua experiencia' } ] } });
+  assert.equal(teste.json.sucesso, true, JSON.stringify(teste.json));
+  const aplicar = await api('/api/recrutamento/aplicacoes', { method: 'POST', token: tokenA,
+    body: { candidato_id: candidatoId, teste_id: teste.json.teste.id, prazo_dias: 7 } });
+  assert.equal(aplicar.json.sucesso, true, JSON.stringify(aplicar.json));
+  const tokenTeste = aplicar.json.link_teste.split('/').pop();
+  const telaTeste = await api('/api/publico/teste/' + tokenTeste);
+  assert.equal(telaTeste.json.sucesso, true);
+  assert.ok(telaTeste.json.teste.perguntas.every(p => p.gabarito === undefined));
+  const respostas = {};
+  for (const p of telaTeste.json.teste.perguntas) respostas[p.id] = p.tipo === 'dissertativa' ? 'Vendi muito.' : '4';
+  const responder = await api('/api/publico/teste/' + tokenTeste + '/responder',
+    { method: 'POST', body: { respostas, iniciado_em: new Date().toISOString() } });
+  assert.equal(responder.json.sucesso, true, JSON.stringify(responder.json));
+  const responder2 = await api('/api/publico/teste/' + tokenTeste + '/responder', { method: 'POST', body: { respostas } });
+  assert.equal(responder2.status, 409);
+
+  // Nota, etapa e contratacao gerando funcionario sem redigitar.
+  const nota = await api('/api/recrutamento/candidatos/' + candidatoId, { method: 'POST', token: tokenA, body: { nota: 'Boa entrevista.' } });
+  assert.equal(nota.json.sucesso, true);
+  const mover = await api('/api/recrutamento/candidatos/' + candidatoId, { method: 'POST', token: tokenA, body: { etapa: 'entrevista' } });
+  assert.equal(mover.json.sucesso, true);
+  const contratar = await api('/api/recrutamento/candidatos/' + candidatoId, { method: 'POST', token: tokenA, body: { etapa: 'contratado' } });
+  assert.equal(contratar.json.sucesso, true, JSON.stringify(contratar.json));
+  assert.ok(contratar.json.contratacao.matricula.startsWith('RH-'));
+  assert.ok(contratar.json.contratacao.senha_temporaria.length >= 8);
+  const funcionarios = await api('/api/funcionarios', { token: tokenA });
+  const novoFunc = (funcionarios.json.funcionarios || []).find(f => f.matricula === contratar.json.contratacao.matricula);
+  assert.ok(novoFunc, 'funcionario criado');
+  assert.equal(novoFunc.nome, 'Ana Candidata');
+  assert.equal(novoFunc.cargo, 'Vendedor Teste');
+  assert.equal(novoFunc.email, 'ana@exemplo.com');
+  // Login do novo funcionario com senha temporaria funciona.
+  const loginNovo = await api('/api/login', { method: 'POST', body: { matricula: contratar.json.contratacao.matricula, senha: contratar.json.contratacao.senha_temporaria } });
+  assert.equal(loginNovo.status, 200, JSON.stringify(loginNovo.json));
+
+  // Aplicacao corrigida visivel ao RH com nota 100; auditoria completa.
+  const leitura = await api('/api/recrutamento', { token: tokenA });
+  assert.equal(leitura.json.recrutamento.aplicacoes[0].nota, 100);
+  assert.ok(leitura.json.recrutamento.auditoria.some(a => a.acao === 'candidato_contratado'));
+  assert.equal(leitura.json.recrutamento.candidatos[0].documentos.length, 1);
+  assert.ok(!JSON.stringify(leitura.json).includes('dados_base64'), 'documento nao vaza na lista');
+
+  // Despublicar tira do publico na hora.
+  await api('/api/recrutamento/vagas/' + vagaId, { method: 'POST', token: tokenA, body: { acao: 'despublicar' } });
+  publico = await api('/api/publico/vagas/' + empresaA);
+  assert.deepEqual(publico.json.vagas, []);
+});

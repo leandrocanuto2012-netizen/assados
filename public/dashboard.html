@@ -712,6 +712,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
         <div class="menu-item" data-view="notificacoes" onclick="showView('notificacoes')"><i data-lucide="bell-ring"></i> Notificações</div>
         <div class="menu-item" data-view="dois-fatores" onclick="showView('dois-fatores')"><i data-lucide="smartphone"></i> Verificação em 2 etapas</div>
         <div class="menu-item" data-view="conector-ia" onclick="showView('conector-ia')"><i data-lucide="key-round"></i> Integrações / Conector IA</div>
+        <div class="menu-item hidden" data-view="recrutamento" onclick="showView('recrutamento')"><i data-lucide="briefcase"></i> Recrutamento e Seleção</div>
         <div class="menu-item hidden" data-view="plataforma-empresas" data-plataforma="1" onclick="showView('plataforma-empresas')"><i data-lucide="building"></i> Empresas e Assinaturas</div>
         <div class="menu-item" data-view="metas" onclick="showView('metas')"><i data-lucide="target"></i> Metas / Objetivos</div>
         <div class="menu-item" data-view="controle-matriz" onclick="showView('controle-matriz')"><i data-lucide="key-round"></i> Controle Matriz</div>
@@ -2014,7 +2015,7 @@ function showView(view){
      não abre: mostra a mesma mensagem do Configurações e volta ao painel
      do usuário. Antes a verificação só cobria perfil.modulos e era
      contornada pela promoção a admin da matriz. */
-  if(!_isAdmin && perfil && view!=='dois-fatores' && !(view==='conector-ia' && window._conectorIaLiberado) && (MODULOS_SO_ADM_FRONT.includes(String(view)) || !perfil.modulos.includes(view))){ toast(MODULOS_SO_ADM_FRONT.includes(String(view)) ? 'Ação exclusiva do administrador/master. Contate a matriz.' : 'Você não tem permissão para acessar esta tela.'); view=isPdvUser() ? 'pdv-usuario' : 'dashboard'; }
+  if(!_isAdmin && perfil && view!=='dois-fatores' && !(view==='conector-ia' && window._conectorIaLiberado) && !(view==='recrutamento' && window._recrutamentoLiberado) && (MODULOS_SO_ADM_FRONT.includes(String(view)) || !perfil.modulos.includes(view))){ toast(MODULOS_SO_ADM_FRONT.includes(String(view)) ? 'Ação exclusiva do administrador/master. Contate a matriz.' : 'Você não tem permissão para acessar esta tela.'); view=isPdvUser() ? 'pdv-usuario' : 'dashboard'; }
   currentView = view;
   /* F5: a tela atual fica salva no servidor (prefs do painel) para o
      recarregamento abrir na mesma tela. */
@@ -2034,7 +2035,7 @@ function showView(view){
     tesouraria: renderTesouraria, 'tesouraria-bancos': renderTesourariaBancos, 'caixas-adm': renderCaixasAdm, 'configuracoes': renderConfiguracoes, 'acesso-remoto': renderAcessoRemoto, 'notas-fiscais': renderNotasFiscais, autorizacoes: renderAutorizacoes,
     ponto: renderPonto, ferias: renderFerias, holerites: renderHolerites, rescisao: renderRescisao,
     'documentos-rh': renderDocumentosRH, logistica: renderLogistica, frota: renderFrotaVeiculos, checklists: renderChecklists, chamados: renderChamados, 'protocolo-entregas': renderProtocoloEntregas,
-    'grupo-empresas': renderGrupoEmpresas, 'assinatura': renderAssinatura, 'notificacoes': renderNotificacoes, 'dois-fatores': renderDoisFatores, 'conector-ia': renderConectorIA, 'plataforma-empresas': renderPlataformaEmpresas,
+    'grupo-empresas': renderGrupoEmpresas, 'assinatura': renderAssinatura, 'notificacoes': renderNotificacoes, 'dois-fatores': renderDoisFatores, 'conector-ia': renderConectorIA, 'recrutamento': renderRecrutamento, 'plataforma-empresas': renderPlataformaEmpresas,
     'bot-config': renderBotConfig, gerente: renderGerente, 'ia-vendas': renderIAVendas,
     crm: renderCRM, boletos: renderBoletos, ifood: renderIfood, integracoes: renderIntegracoes, metas: renderMetas, 'meta-ia': renderMetaIA,'funcionarios_completo': renderFuncionariosCompleto,
   'folha_pagamento': renderFolhaPagamento, 'treinamentos_viagens': renderTreinamentosViagens, 'crm_leads': renderCrmLeads, 'suporte_tecnico': renderSuporteTecnico, 'lgpd_aceite': renderLgpdAceite, seguranca: renderSeguranca, transporte: renderTransporte, 'bot-celular': renderBotCelular, 'site-eventos': renderSiteEventos, 'auditoria-exclusoes': renderAuditoriaExclusoes
@@ -2054,7 +2055,7 @@ function navegar(view){ showView(view); }
 /* v12: espelho de MODULOS_SO_ADM (permissoes.js) — módulos só do ADM.
    Quem não é administrador total nunca os recebe, nem por perfil
    personalizado nem pela matriz do papel/nível. */
-const MODULOS_SO_ADM_FRONT=['gerente','controle-matriz','matriz','gestao-sap','gestao-juridico','gestao-edras','planejamento','folha_pagamento','bot-config','bot-celular','ia-vendas','meta-ia','site-stats','site-eventos','site-clientes','site-pedidos','auditoria','auditoria-exclusoes','suporte_tecnico','backup','admin','descontos-parceiros','caixas-adm','configuracoes','acesso-remoto','permissoes','assinatura','plataforma-empresas','conector-ia','notificacoes'];
+const MODULOS_SO_ADM_FRONT=['gerente','controle-matriz','matriz','gestao-sap','gestao-juridico','gestao-edras','planejamento','folha_pagamento','bot-config','bot-celular','ia-vendas','meta-ia','site-stats','site-eventos','site-clientes','site-pedidos','auditoria','auditoria-exclusoes','suporte_tecnico','backup','admin','descontos-parceiros','caixas-adm','configuracoes','acesso-remoto','permissoes','assinatura','plataforma-empresas','conector-ia','notificacoes','recrutamento'];
 function perfilPersonalizadoDoUsuario(){
   if(!currentUser) return null; /* v6: sem sessão (uso local do arquivo) não há restrição — o dono usa tudo */
   const role=String(currentUser?.role||'').trim(),r=role.toLowerCase();
@@ -2119,6 +2120,7 @@ function aplicarMenuPerfil(){
   document.querySelectorAll('[data-so-adm]').forEach(e=>e.classList.toggle('hidden',Boolean(perfil)));
   try{ if(window.__assadosLocal && window.__assadosLocal.aplicarRestricoesVisuais) window.__assadosLocal.aplicarRestricoesVisuais(); }catch(e){}
   try{ verificarAcessoConectorIA(); }catch(e){}
+  try{ verificarAcessoRecrutamento(); }catch(e){}
 }
 /* v12: painel do usuário comum — só os atalhos das telas permitidas para
    ele (o dashboard do ADM nunca aparece aqui), com atalhos arrastáveis
@@ -6775,6 +6777,226 @@ async function resetarDoisFatoresFuncionario(id, nome){
    Opt-in do ADM da empresa: canais, destinos e eventos escolhidos.
    O registro de cada tentativa é honesto (enviado só com confirmação
    do transporte; sem canal configurado, não-enviado com o motivo). */
+
+/* ===== RECRUTAMENTO E SELEÇÃO (vagas das empresas) =====
+   RH/ADM publica vagas (página pública da empresa, ligada na loja),
+   enxerga candidatos, move etapas, aplica testes configuráveis e
+   contrata — contratado gera o funcionário sem redigitar. */
+var _recrutamento = null;
+async function verificarAcessoRecrutamento(){
+  if(!currentSessionToken || !currentUser) return;
+  const r = await apiGET('/api/recrutamento/acesso');
+  window._recrutamentoLiberado = !!(r && r.sucesso && r.acesso);
+  document.querySelectorAll('.menu-item[data-view="recrutamento"]').forEach(function(item){
+    item.classList.toggle('hidden', !window._recrutamentoLiberado);
+    const grupo = item.closest('.menu-group');
+    if(grupo && window._recrutamentoLiberado) grupo.classList.remove('hidden');
+  });
+}
+async function renderRecrutamento(){
+  const c = document.getElementById('content');
+  c.innerHTML = '<h1 class="page-title">Recrutamento e Seleção</h1><p class="page-sub">Publique vagas na página da sua empresa (ligada na loja), faça o processo seletivo por aqui, aplique testes e contrate sem redigitar.</p>'
+    + '<div class="card" id="recrutamentoBox"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>';
+  lucide.createIcons();
+  const r = await apiGET('/api/recrutamento');
+  const box = document.getElementById('recrutamentoBox');
+  if(!box) return;
+  if(r.erro || !r.sucesso || !r.recrutamento){
+    box.innerHTML = '<p style="color:var(--danger)">' + escaparHtmlIntegracao(r.erro || 'Não foi possível carregar o recrutamento.') + '</p>';
+    return;
+  }
+  _recrutamento = r.recrutamento;
+  desenharRecrutamento();
+}
+function escR(s){ return escaparHtmlIntegracao(s == null ? '' : String(s)); }
+function desenharRecrutamento(){
+  const box = document.getElementById('recrutamentoBox');
+  if(!box || !_recrutamento) return;
+  const R = _recrutamento;
+  const link = location.origin + R.link_publico;
+  let h = '<div class="card-title">Página pública de vagas da empresa</div>'
+    + '<p class="card-sub">Compartilhe e divulgue: <a href="' + escR(R.link_publico) + '" target="_blank" rel="noopener">' + escR(link) + '</a> — também ligada como "Trabalhe conosco" na loja da empresa. Candidato se inscreve sem conta, autoriza LGPD, confirma o contato (2 etapas) e acompanha pela área dele.</p>'
+    + '<h3 style="margin-top:18px">Nova vaga</h3><div class="form-grid">'
+    + '<div class="form-group"><label>Cargo *</label><input id="recCargo" maxlength="120"></div>'
+    + '<div class="form-group"><label>Área</label><input id="recArea" maxlength="80"></div>'
+    + '<div class="form-group"><label>Unidade/filial</label><select id="recUnidade"><option value="">—</option>' + R.unidades.map(u => '<option value="' + u.id + '">' + escR(u.nome) + '</option>').join('') + '</select></div>'
+    + '<div class="form-group"><label>Tipo</label><select id="recTipo">' + R.tipos_vaga.map(t => '<option>' + escR(t) + '</option>').join('') + '</select></div>'
+    + '<div class="form-group"><label>Salário (R$)</label><input id="recSalario" type="number" min="0" step="0.01"></div>'
+    + '<div class="form-group"><label><input type="checkbox" id="recMostrarSalario" style="width:auto"> Mostrar salário na vaga</label></div>'
+    + '<div class="form-group"><label>Prazo de candidatura</label><input id="recPrazo" type="date"></div>'
+    + '<div class="form-group" style="grid-column:1/-1"><label>Descrição</label><textarea id="recDescricao" rows="3"></textarea></div>'
+    + '<div class="form-group" style="grid-column:1/-1"><label>Requisitos</label><textarea id="recRequisitos" rows="3"></textarea></div></div>'
+    + '<div class="form-actions"><button class="btn btn-primary" onclick="criarVagaRecrutamento()">Criar vaga (rascunho)</button></div>'
+    + '<h3 style="margin-top:22px">Vagas</h3>'
+    + (R.vagas.length ? R.vagas.map(v => '<div class="card" style="margin:8px 0"><strong>' + escR(v.cargo) + '</strong> — ' + (v.publicada ? (v.aberta ? 'publicada' : 'publicada (prazo vencido)') : 'rascunho')
+        + ' · ' + v.candidatos + ' candidato(s)' + (v.prazo ? ' · até ' + escR(v.prazo.split('-').reverse().join('/')) : '')
+        + '<div class="form-actions"><button class="btn btn-secondary" onclick="publicarVagaRecrutamento(\'' + v.id + '\',' + (v.publicada ? 'false' : 'true') + ')">' + (v.publicada ? 'Despublicar' : 'Publicar') + '</button></div></div>').join('')
+      : '<p class="card-sub">Nenhuma vaga ainda.</p>')
+    + '<h3 style="margin-top:22px">Etapas do processo</h3>'
+    + '<p class="card-sub">Uma etapa por linha, na ordem do processo. A etapa "Contratado" gera o cadastro do funcionário.</p>'
+    + '<textarea id="recEtapas" rows="6" style="width:100%">' + escR(R.etapas.map(e => e.rotulo).join('\n')) + '</textarea>'
+    + '<div class="form-actions"><button class="btn btn-secondary" onclick="salvarEtapasRecrutamento()">Salvar etapas</button></div>'
+    + '<h3 style="margin-top:22px">Candidatos</h3>'
+    + '<div class="form-grid"><div class="form-group"><label>Buscar</label><input id="recBusca" placeholder="nome, e-mail, cargo" oninput="desenharCandidatosRecrutamento()"></div>'
+    + '<div class="form-group"><label>Etapa</label><select id="recFiltroEtapa" onchange="desenharCandidatosRecrutamento()"><option value="">Todas</option>' + R.etapas.map(e => '<option value="' + escR(e.id) + '">' + escR(e.rotulo) + '</option>').join('') + '</select></div></div>'
+    + '<div id="recCandidatos"></div>'
+    + '<h3 style="margin-top:22px">Testes e avaliações</h3>'
+    + '<p class="card-sub">Uma pergunta por linha. Múltipla escolha: <code>M|Enunciado|alternativa 1;alternativa 2;*correta</code> (asterisco na correta). Dissertativa: <code>D|Enunciado</code>. Correção automática da múltipla escolha; dissertativa você lê.</p>'
+    + '<div class="form-grid"><div class="form-group"><label>Título do teste *</label><input id="recTesteTitulo" maxlength="160"></div>'
+    + '<div class="form-group"><label>Tempo (minutos)</label><input id="recTesteTempo" type="number" value="30" min="1" max="480"></div></div>'
+    + '<textarea id="recTestePerguntas" rows="6" style="width:100%" placeholder="M|Quanto é 2+2?|3;*4;5&#10;D|Conte sua experiência na área"></textarea>'
+    + '<div class="form-actions"><button class="btn btn-primary" onclick="criarTesteRecrutamento()">Criar teste</button></div>'
+    + (R.testes.length ? R.testes.map(t => '<p><strong>' + escR(t.titulo) + '</strong> — ' + t.perguntas.length + ' pergunta(s), ' + t.tempo_minutos + ' min</p>').join('') : '<p class="card-sub">Nenhum teste ainda.</p>')
+    + '<h3 style="margin-top:22px">Aplicações de teste</h3>'
+    + (R.aplicacoes.length ? R.aplicacoes.map(a => {
+        const cand = R.candidatos.find(c => c.id === a.candidato_id) || {};
+        const teste = R.testes.find(t => t.id === a.teste_id) || {};
+        return '<p>' + escR(cand.nome || 'candidato') + ' · ' + escR(teste.titulo || 'teste') + ' — ' + escR(a.status)
+          + (a.status === 'respondido' ? ' · nota ' + (a.nota === null ? '— (dissertativa)' : a.nota) + ' (' + a.acertos + '/' + a.total_multipla + ')' + (a.tempo_estourado ? ' · tempo estourado' : '') : ' · expira ' + escR(String(a.expira_em || '').slice(0,10).split('-').reverse().join('/')))
+          + '</p>' + (a.detalhe ? '<details><summary>Respostas</summary>' + a.detalhe.map(d => '<p class="card-sub">' + escR(d.enunciado) + '<br>Resposta: ' + escR(d.resposta || '—') + (d.correta === true ? ' ✓' : d.correta === false ? ' ✗ (correta: ' + escR(d.gabarito) + ')' : '') + '</p>').join('') + '</details>' : '');
+      }).join('') : '<p class="card-sub">Nenhuma aplicação ainda. Aplique um teste a um candidato na lista acima.</p>');
+  if(R.acesso.eh_adm){
+    h += '<h3 style="margin-top:22px">RH liberado (só ADM libera)</h3>'
+      + '<div class="form-grid"><div class="form-group"><label>Funcionário</label><select id="recRhFuncionario">' + R.funcionarios.filter(f => !f.eh_adm).map(f => '<option value="' + escR(f.id) + '">' + escR(f.nome || f.matricula || f.id) + '</option>').join('') + '</select></div></div>'
+      + '<div class="form-actions"><button class="btn btn-secondary" onclick="liberarRhRecrutamento()">Liberar acesso de RH</button></div>'
+      + (R.liberacoes_rh.length ? R.liberacoes_rh.map(l => '<p>' + escR(l.nome || l.funcionario_id) + ' <button class="btn btn-secondary" onclick="revogarRhRecrutamento(\'' + escR(l.funcionario_id) + '\')">Revogar</button></p>').join('') : '<p class="card-sub">Nenhum funcionário liberado como RH ainda.</p>');
+  }
+  h += '<h3 style="margin-top:22px">Auditoria</h3>'
+    + (R.auditoria.length ? R.auditoria.slice(0, 30).map(a => '<p class="card-sub">' + escR(String(a.em || '').replace('T',' ').slice(0,16)) + ' · ' + escR(a.acao) + ' · ' + escR(a.detalhe) + (a.ator && a.ator.nome ? ' · por ' + escR(a.ator.nome) : '') + '</p>').join('') : '<p class="card-sub">Sem registros ainda.</p>');
+  box.innerHTML = h;
+  desenharCandidatosRecrutamento();
+  lucide.createIcons();
+}
+function desenharCandidatosRecrutamento(){
+  const alvo = document.getElementById('recCandidatos');
+  if(!alvo || !_recrutamento) return;
+  const R = _recrutamento;
+  const busca = (document.getElementById('recBusca') || {}).value || '';
+  const filtro = (document.getElementById('recFiltroEtapa') || {}).value || '';
+  const lista = R.candidatos.filter(c => {
+    const vaga = R.vagas.find(v => v.id === c.vaga_id) || {};
+    const texto = (c.nome + ' ' + c.email + ' ' + (vaga.cargo || '')).toLowerCase();
+    return (!busca || texto.includes(busca.toLowerCase())) && (!filtro || c.etapa === filtro);
+  });
+  alvo.innerHTML = lista.length ? lista.map(c => {
+    const vaga = R.vagas.find(v => v.id === c.vaga_id) || {};
+    return '<div class="card" style="margin:8px 0"><strong>' + escR(c.nome) + '</strong> — ' + escR(vaga.cargo || 'vaga')
+      + '<br><span class="card-sub">' + escR(c.email) + (c.telefone ? ' · ' + escR(c.telefone) : '')
+      + ' · contato ' + (c.validacao && c.validacao.status === 'pendente' ? 'aguardando confirmação (2 etapas)' : 'confirmado')
+      + (c.funcionario_matricula ? ' · funcionário matrícula ' + escR(c.funcionario_matricula) : '') + '</span>'
+      + (c.curriculo_texto ? '<details><summary>Currículo (texto)</summary><p class="card-sub">' + escR(c.curriculo_texto).replace(/\n/g,'<br>') + '</p></details>' : '')
+      + (c.curriculo_arquivo ? '<p><a href="/api/recrutamento/candidatos/' + c.id + '/curriculo" target="_blank" rel="noopener">Baixar currículo: ' + escR(c.curriculo_arquivo.nome) + '</a></p>' : '')
+      + ((c.documentos || []).length ? '<p>Documentos: ' + c.documentos.map(d => '<a href="/api/recrutamento/candidatos/' + c.id + '/documentos/' + d.id + '" target="_blank" rel="noopener">' + escR(d.nome) + '</a>').join(' · ') + '</p>' : '')
+      + '<div class="form-grid"><div class="form-group"><label>Etapa</label><select id="recEtapa-' + c.id + '">' + R.etapas.map(e => '<option value="' + escR(e.id) + '"' + (e.id === c.etapa ? ' selected' : '') + '>' + escR(e.rotulo) + '</option>').join('') + '</select></div>'
+      + '<div class="form-group"><label>Aplicar teste</label><select id="recTeste-' + c.id + '"><option value="">—</option>' + R.testes.map(t => '<option value="' + t.id + '">' + escR(t.titulo) + '</option>').join('') + '</select></div></div>'
+      + '<div class="form-actions">'
+      + '<button class="btn btn-primary" onclick="moverCandidatoRecrutamento(\'' + c.id + '\')">Mover etapa</button>'
+      + '<button class="btn btn-secondary" onclick="aplicarTesteRecrutamento(\'' + c.id + '\')">Aplicar teste (gerar link)</button>'
+      + (c.validacao && c.validacao.status === 'pendente' ? '<button class="btn btn-secondary" onclick="validarManualRecrutamento(\'' + c.id + '\')">Validar contato manualmente</button>' : '')
+      + '<button class="btn btn-secondary" onclick="notaCandidatoRecrutamento(\'' + c.id + '\')">Adicionar nota</button>'
+      + '<button class="btn btn-secondary" onclick="excluirCandidatoRecrutamento(\'' + c.id + '\')">Excluir (LGPD)</button></div>'
+      + ((c.notas || []).length ? '<details><summary>Notas do RH (' + c.notas.length + ')</summary>' + c.notas.map(n => '<p class="card-sub">' + escR(String(n.em || '').slice(0,10)) + ' · ' + escR(n.ator && n.ator.nome || '') + ': ' + escR(n.texto) + '</p>').join('') + '</details>' : '')
+      + ((c.historico || []).length ? '<details><summary>Histórico</summary>' + c.historico.map(x => '<p class="card-sub">' + escR(String(x.em || '').replace('T',' ').slice(0,16)) + ' · ' + escR(x.detalhe || x.acao) + '</p>').join('') + '</details>' : '')
+      + '</div>';
+  }).join('') : '<p class="card-sub">Nenhum candidato neste filtro.</p>';
+}
+async function criarVagaRecrutamento(){
+  const unidadeSel = document.getElementById('recUnidade');
+  const r = await apiPOST('/api/recrutamento/vagas', {
+    cargo: document.getElementById('recCargo').value, area: document.getElementById('recArea').value,
+    unidade_id: unidadeSel.value ? Number(unidadeSel.value) : null,
+    unidade: unidadeSel.value ? unidadeSel.options[unidadeSel.selectedIndex].text : '',
+    tipo: document.getElementById('recTipo').value,
+    salario: document.getElementById('recSalario').value || null,
+    mostrar_salario: document.getElementById('recMostrarSalario').checked,
+    prazo: document.getElementById('recPrazo').value || null,
+    descricao: document.getElementById('recDescricao').value, requisitos: document.getElementById('recRequisitos').value
+  });
+  toast(r.mensagem || r.erro || 'Vaga criada.', r.sucesso ? 'success' : 'error');
+  if(r.sucesso) renderRecrutamento();
+}
+async function publicarVagaRecrutamento(id, publicar){
+  const r = await apiPOST('/api/recrutamento/vagas/' + encodeURIComponent(id), { acao: publicar ? 'publicar' : 'despublicar' });
+  toast(r.mensagem || r.erro || 'Feito.', r.sucesso ? 'success' : 'error');
+  if(r.sucesso) renderRecrutamento();
+}
+async function salvarEtapasRecrutamento(){
+  const linhas = document.getElementById('recEtapas').value.split('\n').map(s => s.trim()).filter(Boolean);
+  const etapas = linhas.map(rotulo => {
+    const existente = (_recrutamento.etapas || []).find(e => e.rotulo.toLowerCase() === rotulo.toLowerCase());
+    return { id: existente ? existente.id : '', rotulo };
+  });
+  const r = await apiPOST('/api/recrutamento/etapas', { etapas });
+  toast(r.mensagem || r.erro || 'Etapas salvas.', r.sucesso ? 'success' : 'error');
+  if(r.sucesso) renderRecrutamento();
+}
+async function moverCandidatoRecrutamento(id){
+  const etapa = document.getElementById('recEtapa-' + id).value;
+  const r = await apiPOST('/api/recrutamento/candidatos/' + encodeURIComponent(id), { etapa });
+  if(r.sucesso && r.contratacao) alert(r.mensagem + '\n\nMatrícula: ' + r.contratacao.matricula + '\nSenha temporária (mostrada uma vez): ' + r.contratacao.senha_temporaria + '\nO funcionário troca a senha no primeiro acesso.');
+  else toast(r.mensagem || r.erro || 'Feito.', r.sucesso ? 'success' : 'error');
+  if(r.sucesso) renderRecrutamento();
+}
+async function notaCandidatoRecrutamento(id){
+  const nota = prompt('Nota do RH sobre este candidato:');
+  if(!nota) return;
+  const r = await apiPOST('/api/recrutamento/candidatos/' + encodeURIComponent(id), { nota });
+  toast(r.mensagem || r.erro || 'Nota salva.', r.sucesso ? 'success' : 'error');
+  if(r.sucesso) renderRecrutamento();
+}
+async function validarManualRecrutamento(id){
+  if(!confirm('Validar o contato deste candidato manualmente? Use quando o canal de envio do código não estiver configurado.')) return;
+  const r = await apiPOST('/api/recrutamento/candidatos/' + encodeURIComponent(id), { acao: 'validar_manual' });
+  toast(r.mensagem || r.erro || 'Validado.', r.sucesso ? 'success' : 'error');
+  if(r.sucesso) renderRecrutamento();
+}
+async function excluirCandidatoRecrutamento(id){
+  if(!confirm('Excluir este candidato e suas aplicações a pedido (LGPD)? Não dá para desfazer.')) return;
+  const r = await apiPOST('/api/recrutamento/candidatos/' + encodeURIComponent(id), { acao: 'excluir_lgpd' });
+  toast(r.mensagem || r.erro || 'Excluído.', r.sucesso ? 'success' : 'error');
+  if(r.sucesso) renderRecrutamento();
+}
+async function criarTesteRecrutamento(){
+  const linhas = document.getElementById('recTestePerguntas').value.split('\n').map(s => s.trim()).filter(Boolean);
+  const perguntas = [];
+  for(const linha of linhas){
+    if(/^D\|/i.test(linha)){ perguntas.push({ tipo: 'dissertativa', enunciado: linha.slice(2).trim() }); continue; }
+    const partes = linha.replace(/^M\|/i, '').split('|');
+    if(partes.length < 2){ toast('Linha inválida: ' + linha, 'error'); return; }
+    const alternativas = partes[1].split(';').map(s => s.trim()).filter(Boolean);
+    const gabarito = alternativas.findIndex(a => a.startsWith('*'));
+    if(gabarito < 0){ toast('Marque a alternativa correta com * na pergunta: ' + partes[0], 'error'); return; }
+    perguntas.push({ tipo: 'multipla', enunciado: partes[0].trim(), alternativas: alternativas.map(a => a.replace(/^\*/, '')), gabarito });
+  }
+  const r = await apiPOST('/api/recrutamento/testes', {
+    titulo: document.getElementById('recTesteTitulo').value,
+    tempo_minutos: Number(document.getElementById('recTesteTempo').value || 30), perguntas
+  });
+  toast(r.mensagem || r.erro || 'Teste criado.', r.sucesso ? 'success' : 'error');
+  if(r.sucesso) renderRecrutamento();
+}
+async function aplicarTesteRecrutamento(candidatoId){
+  const testeId = document.getElementById('recTeste-' + candidatoId).value;
+  if(!testeId){ toast('Escolha um teste para aplicar.', 'error'); return; }
+  const r = await apiPOST('/api/recrutamento/aplicacoes', { candidato_id: candidatoId, teste_id: testeId, prazo_dias: 7 });
+  if(r.sucesso && r.link_teste) prompt('Link único do teste (envie ao candidato; também aparece na área dele):', location.origin + r.link_teste);
+  else toast(r.mensagem || r.erro || 'Feito.', r.sucesso ? 'success' : 'error');
+  if(r.sucesso) renderRecrutamento();
+}
+async function liberarRhRecrutamento(){
+  const sel = document.getElementById('recRhFuncionario');
+  if(!sel || !sel.value){ toast('Escolha o funcionário.', 'error'); return; }
+  const r = await apiPOST('/api/recrutamento/liberacoes', { funcionario_id: sel.value });
+  toast(r.mensagem || r.erro || 'Liberado.', r.sucesso ? 'success' : 'error');
+  if(r.sucesso) renderRecrutamento();
+}
+async function revogarRhRecrutamento(funcionarioId){
+  if(!confirm('Revogar o acesso de RH deste funcionário? Corta na hora.')) return;
+  const r = await apiPOST('/api/recrutamento/liberacoes/' + encodeURIComponent(funcionarioId) + '/revogar', {});
+  toast(r.mensagem || r.erro || 'Revogado.', r.sucesso ? 'success' : 'error');
+  if(r.sucesso) renderRecrutamento();
+}
+
 async function renderNotificacoes(){
   const c = document.getElementById('content');
   c.innerHTML = '<h1 class="page-title">Notificações</h1><p class="page-sub">Avisos por e-mail e celular/WhatsApp para a administração da sua empresa. Nada é enviado sem você ligar aqui — e desligar vale na hora.</p>'

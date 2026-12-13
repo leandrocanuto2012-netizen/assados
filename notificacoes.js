@@ -21,7 +21,8 @@ const EVENTOS = [
   { id: 'assinatura_vencida', rotulo: 'Assinatura vencida' },
   { id: 'conta_vencida', rotulo: 'Conta vencida em aberto' },
   { id: 'estoque_minimo', rotulo: 'Estoque abaixo do mínimo' },
-  { id: 'novo_pedido_loja', rotulo: 'Novo pedido da loja' }
+  { id: 'novo_pedido_loja', rotulo: 'Novo pedido da loja' },
+  { id: 'nova_candidatura', rotulo: 'Nova candidatura (vagas)' }
 ];
 const EVENTO_IDS = EVENTOS.map(e => e.id);
 // Destinos fictícios internos do botão "enviar teste": a tentativa passa

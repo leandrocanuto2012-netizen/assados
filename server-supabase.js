@@ -30,6 +30,7 @@ const { criarPersistencia } = require('./persistencia');
 const assinatura = require('./assinatura');
 const ponteEdras = require('./ponte-edras');
 const notificacoes = require('./notificacoes');
+const recrutamento = require('./recrutamento');
 const conectorIa = require('./conector-ia');
 const doisFatores = require('./dois-fatores');
 const pwaIcones = require('./pwa-icons');
@@ -274,7 +275,7 @@ app.use((req, res, next) => {
 // ===== ARQUIVOS PÚBLICOS (lista fechada) =====
 // Nada da raiz do projeto é servido como estático: data.json, server-supabase.js,
 // package.json, .git, *.sql e afins ficam inacessíveis por HTTP.
-const ARQUIVO_SENSIVEL = /^\/(?:data\.json|server-supabase\.js|server_antes_seguranca\.js|gestao-router(?:\.original)?\.js|atendimento\.js|permissoes\.js|assinatura\.js|persistencia\.js|dois-fatores\.js|conector-ia\.js|notificacoes\.js|ponte-edras\.js|package(?:-lock)?\.json|node_modules(?:\/|$)|backups?(?:\/|$)|\.git(?:\/|$)|\.env[^/]*|\.gitignore|[^/]*\.sql|[^/]*\.log|[^/]*\.md|testes?(?:\/|$)|[^/]*\.test\.js)$/i;
+const ARQUIVO_SENSIVEL = /^\/(?:data\.json|server-supabase\.js|server_antes_seguranca\.js|gestao-router(?:\.original)?\.js|atendimento\.js|permissoes\.js|assinatura\.js|persistencia\.js|dois-fatores\.js|conector-ia\.js|notificacoes\.js|recrutamento\.js|ponte-edras\.js|package(?:-lock)?\.json|node_modules(?:\/|$)|backups?(?:\/|$)|\.git(?:\/|$)|\.env[^/]*|\.gitignore|[^/]*\.sql|[^/]*\.log|[^/]*\.md|testes?(?:\/|$)|[^/]*\.test\.js)$/i;
 app.use((req, res, next) => {
   if (ARQUIVO_SENSIVEL.test(req.path)) return res.status(404).type('text/plain').send('Não encontrado.');
   return next();
@@ -12303,6 +12304,603 @@ const timerNotificacoes = setInterval(varrerNotificacoes, 6 * 3600000);
 if (timerNotificacoes.unref) timerNotificacoes.unref();
 const timerNotificacoesInicial = setTimeout(varrerNotificacoes, 5 * 60000);
 if (timerNotificacoesInicial.unref) timerNotificacoesInicial.unref();
+
+
+// ===== RECRUTAMENTO E SELEÇÃO (vagas das empresas) =====
+// RH/ADM publica vagas; página pública por empresa (/vagas/<slug-id>)
+// sem login para ver e candidatar (LGPD registrada). Processo seletivo
+// com etapas, notas e histórico; testes configuráveis aplicados por
+// link único com prazo, correção automática da múltipla escolha.
+// Estado em configuracoes_sistema chave 'recrutamento' (JSON por
+// empresa, sem migração). Sem publicar vaga, empresa idêntica.
+// Candidato só é visível para ADM/RH liberado da empresa da vaga.
+function lerEstadoRecrutamento(empresaId) {
+  try { return recrutamento.normalizarEstado(JSON.parse(configSistema('recrutamento', empresaId) || 'null')); }
+  catch (e) { return recrutamento.estadoPadrao(); }
+}
+async function gravarEstadoRecrutamento(empresaId, estado) {
+  const anterior = configSistema('recrutamento', empresaId);
+  const valor = JSON.stringify(estado);
+  try {
+    if (USAR_SUPABASE) {
+      const { error } = await upsertConfigSistema('recrutamento', valor, empresaId);
+      if (error) throw error;
+    }
+  } catch (e) {
+    if (anterior === null || anterior === undefined) {
+      DB.configuracoes_sistema = (DB.configuracoes_sistema || [])
+        .filter(r => !(String(r.chave || '') === 'recrutamento' && Number(r.empresa_id || EMPRESA_PADRAO) === Number(empresaId)));
+    } else salvarConfigSistema('recrutamento', anterior, empresaId);
+    throw e;
+  }
+  salvarConfigSistema('recrutamento', valor, empresaId);
+  if (!USAR_SUPABASE) saveDB(['configuracoes_sistema']);
+}
+const filasRecrutamento = new Map();
+function mutarEstadoRecrutamento(empresaId, fn) {
+  const id = Number(empresaId);
+  const anterior = filasRecrutamento.get(id) || Promise.resolve();
+  const execucao = anterior.then(async () => {
+    const resultado = fn(lerEstadoRecrutamento(id));
+    if (resultado && resultado.estado) await gravarEstadoRecrutamento(id, resultado.estado);
+    return resultado;
+  });
+  filasRecrutamento.set(id, execucao.catch(() => {}));
+  return execucao;
+}
+function atorRecrutamento(req) {
+  return { id: req.usuario && req.usuario.id !== undefined ? String(req.usuario.id) : null, nome: (req.usuario && req.usuario.nome) || '', matricula: (req.usuario && req.usuario.matricula) || '' };
+}
+function acessoRecrutamento(req, res, soAdm) {
+  if (req.usuario && (req.usuario.tipo_usuario === 'diretoria' || req.usuario.tipo_sessao === 'diretoria')) {
+    res.status(403).json({ sucesso: false, erro: 'A diretoria do grupo não gerencia recrutamento; quem gerencia é o ADM/RH de cada empresa.' });
+    return null;
+  }
+  const empresa = empresaAssinaturaDe(empresaIdDe(req));
+  if (!empresa) { res.status(404).json({ sucesso: false, erro: 'Empresa da sessão não encontrada.' }); return null; }
+  const ehAdm = ehAdminTotal(req.usuario);
+  const liberacao = ehAdm ? null : recrutamento.liberacaoRhDe(lerEstadoRecrutamento(empresa.id), req.usuario && req.usuario.id);
+  if (!ehAdm && !liberacao) {
+    res.status(403).json({ sucesso: false, sem_liberacao_rh: true, erro: 'Você não tem liberação de RH para o Recrutamento. Peça ao administrador da empresa para liberar seu acesso em Recrutamento e Seleção.' });
+    return null;
+  }
+  if (soAdm && !ehAdm) {
+    res.status(403).json({ sucesso: false, erro: 'Somente o administrador da empresa libera ou revoga o acesso de RH.' });
+    return null;
+  }
+  return { empresa, ehAdm, liberacao, ator: atorRecrutamento(req) };
+}
+function caminhoVagasEmpresa(empresaId) { return '/vagas/' + slugLojaEmpresa(empresaId); }
+function resumoRecrutamento(acesso) {
+  const estado = lerEstadoRecrutamento(acesso.empresa.id);
+  const hojeISO = hoje();
+  return {
+    empresa_id: Number(acesso.empresa.id),
+    empresa_nome: nomePublicoEmpresa(acesso.empresa.id),
+    link_publico: caminhoVagasEmpresa(acesso.empresa.id),
+    acesso: { eh_adm: acesso.ehAdm, liberacao: acesso.liberacao || null },
+    etapas: estado.etapas,
+    tipos_vaga: recrutamento.TIPOS_VAGA,
+    vagas: estado.vagas.map(v => ({ ...v, aberta: recrutamento.vagaAberta(v, hojeISO), candidatos: estado.candidatos.filter(c => c.vaga_id === v.id).length })).reverse(),
+    candidatos: estado.candidatos.map(c => { const { area_token, ...semToken } = c; return { ...semToken, documentos: (c.documentos || []).map(d => ({ id: d.id, tipo: d.tipo, nome: d.nome, tamanho: d.tamanho })), validacao: c.validacao ? { status: c.validacao.status, em: c.validacao.em || null, canal: c.validacao.canal_envio || c.validacao.canal || null, motivo: c.validacao.motivo || null } : null, curriculo_arquivo: c.curriculo_arquivo ? { nome: c.curriculo_arquivo.nome, tamanho: c.curriculo_arquivo.tamanho } : null }; }).reverse(),
+    testes: estado.testes.map(t => ({ ...t })).reverse(),
+    aplicacoes: estado.aplicacoes.map(a => { const { token_hash, token_candidato, ...resto } = a; return resto; }).reverse(),
+    liberacoes_rh: acesso.ehAdm ? estado.liberacoes_rh : [],
+    funcionarios: acesso.ehAdm ? funcionariosConectorIa(acesso.empresa) : [],
+    unidades: daEmpresa(acesso.empresa.id, DB.unidades || []).filter(u => u.ativo !== false).map(u => ({ id: u.id, nome: u.nome || ('Unidade ' + u.id) })),
+    auditoria: [...estado.auditoria].reverse().slice(0, 100)
+  };
+}
+async function responderMutacaoRecrutamento(res, empresaId, fn, mensagem) {
+  try {
+    const r = await mutarEstadoRecrutamento(empresaId, fn);
+    if (r && r.erro) return res.status(r.status || 400).json({ sucesso: false, erro: r.erro });
+    return res.json({ sucesso: true, mensagem: (r && r.mensagem) || mensagem, ...(r && r.extra ? r.extra : {}) });
+  } catch (e) {
+    console.error('[recrutamento] falha ao gravar empresa ' + empresaId + ':', e && e.message);
+    return res.status(503).json({ sucesso: false, erro: 'Não foi possível confirmar a gravação agora. Tente de novo em alguns segundos.' });
+  }
+}
+app.get('/api/recrutamento/acesso', (req, res) => {
+  if (req.usuario && (req.usuario.tipo_usuario === 'diretoria' || req.usuario.tipo_sessao === 'diretoria')) return res.json({ sucesso: true, acesso: false, eh_adm: false });
+  const empresa = empresaAssinaturaDe(empresaIdDe(req));
+  if (!empresa) return res.json({ sucesso: true, acesso: false, eh_adm: false });
+  const ehAdm = ehAdminTotal(req.usuario);
+  const liberacao = ehAdm ? null : recrutamento.liberacaoRhDe(lerEstadoRecrutamento(empresa.id), req.usuario && req.usuario.id);
+  res.json({ sucesso: true, acesso: ehAdm || !!liberacao, eh_adm: ehAdm, liberacao: liberacao || null });
+});
+app.get('/api/recrutamento', (req, res) => {
+  const acesso = acessoRecrutamento(req, res);
+  if (!acesso) return;
+  res.json({ sucesso: true, recrutamento: resumoRecrutamento(acesso) });
+});
+app.post('/api/recrutamento/vagas', async (req, res) => {
+  const acesso = acessoRecrutamento(req, res);
+  if (!acesso) return;
+  const validacao = recrutamento.validarVaga(req.body || {}, null);
+  if (validacao.erro) return res.status(400).json({ sucesso: false, erro: validacao.erro });
+  await responderMutacaoRecrutamento(res, acesso.empresa.id, (estado) => {
+    if (estado.vagas.length >= recrutamento.LIMITES.vagas) return { erro: 'Limite de vagas atingido nesta empresa.' };
+    const vaga = { id: recrutamento.novoId('vaga'), ...validacao.vaga, publicada: false, publicada_em: null, criada_em: agora(), criada_por: acesso.ator, atualizada_em: agora() };
+    estado.vagas.push(vaga);
+    recrutamento.auditar(estado, acesso.ator, 'vaga_criada', vaga.cargo, agora());
+    return { estado, mensagem: 'Vaga criada como rascunho. Publique para aparecer na página pública.', extra: { vaga } };
+  });
+});
+app.post('/api/recrutamento/vagas/:id', async (req, res) => {
+  const acesso = acessoRecrutamento(req, res);
+  if (!acesso) return;
+  let vagaPublicadaAgora = null;
+  await responderMutacaoRecrutamento(res, acesso.empresa.id, (estado) => {
+    const vaga = estado.vagas.find(v => v.id === req.params.id);
+    if (!vaga) return { erro: 'Vaga não encontrada nesta empresa.', status: 404 };
+    const corpo = req.body || {};
+    if (corpo.acao === 'publicar' || corpo.acao === 'despublicar') {
+      vaga.publicada = corpo.acao === 'publicar';
+      vaga.publicada_em = vaga.publicada ? agora() : vaga.publicada_em;
+      vaga.atualizada_em = agora();
+      recrutamento.auditar(estado, acesso.ator, vaga.publicada ? 'vaga_publicada' : 'vaga_despublicada', vaga.cargo, agora());
+      if (vaga.publicada) vagaPublicadaAgora = { cargo: vaga.cargo };
+      return { estado, mensagem: vaga.publicada ? 'Vaga publicada na página pública.' : 'Vaga despublicada — saiu da página pública na hora.', extra: { vaga } };
+    }
+    const validacao = recrutamento.validarVaga(corpo, vaga);
+    if (validacao.erro) return { erro: validacao.erro };
+    Object.assign(vaga, validacao.vaga, { atualizada_em: agora() });
+    recrutamento.auditar(estado, acesso.ator, 'vaga_editada', vaga.cargo, agora());
+    return { estado, mensagem: 'Vaga atualizada.', extra: { vaga } };
+  });
+  if (vagaPublicadaAgora) {
+    lerEstadoRecrutamento(acesso.empresa.id).candidatos
+      .filter(c => c.notificacoes && c.notificacoes.ativo && c.notificacoes.novas_vagas)
+      .forEach(c => notificarCandidato(acesso.empresa.id, c, 'novas_vagas', 'Nova vaga: ' + vagaPublicadaAgora.cargo,
+        'A empresa publicou uma nova vaga: ' + vagaPublicadaAgora.cargo + '. Veja em ' + caminhoVagasEmpresa(acesso.empresa.id) + ' no site da empresa. Para desligar estes avisos, use sua área do candidato.'));
+  }
+});
+app.post('/api/recrutamento/etapas', async (req, res) => {
+  const acesso = acessoRecrutamento(req, res);
+  if (!acesso) return;
+  const lista = req.body && req.body.etapas;
+  if (!Array.isArray(lista) || lista.length < 2 || lista.length > 12) return res.status(400).json({ sucesso: false, erro: 'Informe de 2 a 12 etapas do processo.' });
+  const etapas = [];
+  for (const e of lista) {
+    const rotulo = recrutamento.texto(e && e.rotulo, 60);
+    if (rotulo.length < 2) return res.status(400).json({ sucesso: false, erro: 'Toda etapa precisa de nome.' });
+    const id = recrutamento.texto(e && e.id, 40) || slugBaseLoja(rotulo);
+    if (etapas.some(x => x.id === id)) return res.status(400).json({ sucesso: false, erro: 'Etapas repetidas: ' + rotulo + '.' });
+    etapas.push({ id, rotulo });
+  }
+  await responderMutacaoRecrutamento(res, acesso.empresa.id, (estado) => {
+    estado.etapas = etapas;
+    recrutamento.auditar(estado, acesso.ator, 'etapas_configuradas', etapas.map(e => e.rotulo).join(' → '), agora());
+    return { estado, mensagem: 'Etapas do processo atualizadas.', extra: { etapas } };
+  });
+});
+app.post('/api/recrutamento/candidatos/:id', async (req, res) => {
+  const acesso = acessoRecrutamento(req, res);
+  if (!acesso) return;
+  let avisoStatus = null; let contratacaoNova = null;
+  await responderMutacaoRecrutamento(res, acesso.empresa.id, (estado) => {
+    const cand = estado.candidatos.find(c => c.id === req.params.id);
+    if (!cand) return { erro: 'Candidato não encontrado nesta empresa.', status: 404 };
+    const corpo = req.body || {};
+    if (corpo.acao === 'validar_manual') {
+      cand.validacao = { status: 'confirmado', em: agora(), canal: 'manual_rh' };
+      cand.historico = cand.historico || [];
+      cand.historico.push({ em: agora(), ator: acesso.ator, acao: 'contato_confirmado', detalhe: 'Validação manual pelo RH (canal de envio não configurado).' });
+      recrutamento.auditar(estado, acesso.ator, 'candidato_validado_manual', cand.nome, agora());
+      return { estado, mensagem: 'Candidatura validada manualmente pelo RH.', extra: { area_candidato: '/candidato/' + cand.area_token } };
+    }
+    if (corpo.acao === 'excluir_lgpd') {
+      estado.candidatos = estado.candidatos.filter(c => c.id !== cand.id);
+      estado.aplicacoes = estado.aplicacoes.filter(a => a.candidato_id !== cand.id);
+      recrutamento.auditar(estado, acesso.ator, 'candidato_excluido_lgpd', 'Candidato excluído a pedido (LGPD), vaga ' + cand.vaga_id, agora());
+      return { estado, mensagem: 'Candidato e suas aplicações excluídos (LGPD).' };
+    }
+    if (corpo.etapa !== undefined) {
+      const etapa = estado.etapas.find(e => e.id === String(corpo.etapa));
+      if (!etapa) return { erro: 'Etapa inválida para este processo.' };
+      const anterior = cand.etapa;
+      cand.etapa = etapa.id;
+      cand.historico = cand.historico || [];
+      cand.historico.push({ em: agora(), ator: acesso.ator, acao: 'etapa', detalhe: anterior + ' → ' + etapa.id });
+      recrutamento.auditar(estado, acesso.ator, 'candidato_etapa', cand.nome + ': ' + anterior + ' → ' + etapa.rotulo, agora());
+      avisoStatus = { cand: { id: cand.id, email: cand.email, notificacoes: cand.notificacoes }, etapa: etapa.rotulo };
+      if (etapa.id === 'contratado' && !cand.funcionario_id) {
+        const vaga = estado.vagas.find(v => v.id === cand.vaga_id) || {};
+        let matricula = 'RH-' + String(Date.now()).slice(-6);
+        while (daEmpresa(acesso.empresa.id, DB.funcionarios || []).some(f => String(f.matricula || '') === matricula)) matricula = 'RH-' + Math.floor(100000 + Math.random() * 900000);
+        const senhaTemporaria = crypto.randomBytes(6).toString('hex') + 'A1';
+        const novoFunc = {
+          id: nextId('funcionarios'), matricula, nome: cand.nome, cargo: vaga.cargo || '',
+          unidade_id: vaga.unidade_id || null, role: 'funcionario', status: 'ATIVO',
+          nivel_permissao: 1, salario_base: vaga.salario || 0, data_admissao: hoje(),
+          email: cand.email, telefone: cand.telefone || '', senha_hash: hashSenha(senhaTemporaria),
+          deve_trocar_senha: true, ultimo_aceite_lgpd: cand.consentimento_em || agora()
+        };
+        DB.funcionarios.push(carimbarEmpresa(acesso.empresa.id, novoFunc));
+        saveDB(['funcionarios']);
+        cand.funcionario_id = novoFunc.id; cand.funcionario_matricula = matricula;
+        cand.historico.push({ em: agora(), ator: acesso.ator, acao: 'contratado', detalhe: 'Funcionário criado sem redigitar: matrícula ' + matricula + ', cargo ' + (vaga.cargo || '') + '.' });
+        recrutamento.auditar(estado, acesso.ator, 'candidato_contratado', cand.nome + ' → funcionário ' + matricula, agora());
+        contratacaoNova = { funcionario_id: novoFunc.id, matricula, senha_temporaria: senhaTemporaria };
+      }
+    }
+    if (corpo.nota !== undefined) {
+      const nota = recrutamento.texto(corpo.nota, 4000);
+      if (!nota) return { erro: 'Escreva a nota do RH.' };
+      cand.notas = cand.notas || [];
+      cand.notas.push({ em: agora(), ator: acesso.ator, texto: nota });
+      cand.historico = cand.historico || [];
+      cand.historico.push({ em: agora(), ator: acesso.ator, acao: 'nota', detalhe: nota.slice(0, 200) });
+      recrutamento.auditar(estado, acesso.ator, 'candidato_nota', cand.nome, agora());
+    }
+    cand.atualizado_em = agora();
+    return { estado, mensagem: contratacaoNova ? 'Candidato contratado! Funcionário criado (matrícula ' + contratacaoNova.matricula + '). Senha temporária mostrada uma vez — entregue ao novo funcionário.' : 'Candidato atualizado.', extra: { contratacao: contratacaoNova, candidato: { ...cand, curriculo_arquivo: cand.curriculo_arquivo ? { nome: cand.curriculo_arquivo.nome, tamanho: cand.curriculo_arquivo.tamanho } : null } } };
+  });
+  if (avisoStatus) notificarCandidato(acesso.empresa.id, avisoStatus.cand, 'status_candidatura', 'Sua candidatura avançou: ' + avisoStatus.etapa,
+    'O status da sua candidatura mudou para "' + avisoStatus.etapa + '". Acompanhe pela sua área do candidato. Para desligar estes avisos, use a área do candidato.');
+});
+app.get('/api/recrutamento/candidatos/:id/curriculo', (req, res) => {
+  const acesso = acessoRecrutamento(req, res);
+  if (!acesso) return;
+  const cand = lerEstadoRecrutamento(acesso.empresa.id).candidatos.find(c => c.id === req.params.id);
+  if (!cand || !cand.curriculo_arquivo) return res.status(404).json({ sucesso: false, erro: 'Currículo em arquivo não encontrado.' });
+  const buf = Buffer.from(cand.curriculo_arquivo.dados_base64, 'base64');
+  res.setHeader('Content-Disposition', 'attachment; filename="' + cand.curriculo_arquivo.nome.replace(/["\\]/g, '') + '"');
+  res.setHeader('Content-Type', 'application/octet-stream');
+  return res.send(buf);
+});
+app.get('/api/recrutamento/candidatos/:id/documentos/:docId', (req, res) => {
+  const acesso = acessoRecrutamento(req, res);
+  if (!acesso) return;
+  const cand = lerEstadoRecrutamento(acesso.empresa.id).candidatos.find(c => c.id === req.params.id);
+  const doc = cand && (cand.documentos || []).find(d => d.id === req.params.docId);
+  if (!doc) return res.status(404).json({ sucesso: false, erro: 'Documento não encontrado.' });
+  res.setHeader('Content-Disposition', 'attachment; filename="' + doc.nome.replace(/["\\]/g, '') + '"');
+  res.setHeader('Content-Type', 'application/octet-stream');
+  return res.send(Buffer.from(doc.dados_base64, 'base64'));
+});
+app.post('/api/recrutamento/testes', async (req, res) => {
+  const acesso = acessoRecrutamento(req, res);
+  if (!acesso) return;
+  const validacao = recrutamento.validarTeste(req.body || {}, null);
+  if (validacao.erro) return res.status(400).json({ sucesso: false, erro: validacao.erro });
+  await responderMutacaoRecrutamento(res, acesso.empresa.id, (estado) => {
+    if (estado.testes.length >= recrutamento.LIMITES.testes) return { erro: 'Limite de testes atingido nesta empresa.' };
+    const teste = { id: recrutamento.novoId('teste'), ...validacao.teste, criado_em: agora(), criado_por: acesso.ator, atualizado_em: agora() };
+    estado.testes.push(teste);
+    recrutamento.auditar(estado, acesso.ator, 'teste_criado', teste.titulo + ' (' + teste.perguntas.length + ' perguntas)', agora());
+    return { estado, mensagem: 'Teste criado. Aplique a um candidato para gerar o link único.', extra: { teste } };
+  });
+});
+app.post('/api/recrutamento/testes/:id', async (req, res) => {
+  const acesso = acessoRecrutamento(req, res);
+  if (!acesso) return;
+  await responderMutacaoRecrutamento(res, acesso.empresa.id, (estado) => {
+    const teste = estado.testes.find(t => t.id === req.params.id);
+    if (!teste) return { erro: 'Teste não encontrado nesta empresa.', status: 404 };
+    const validacao = recrutamento.validarTeste(req.body || {}, teste);
+    if (validacao.erro) return { erro: validacao.erro };
+    Object.assign(teste, validacao.teste, { atualizado_em: agora() });
+    recrutamento.auditar(estado, acesso.ator, 'teste_editado', teste.titulo, agora());
+    return { estado, mensagem: 'Teste atualizado.', extra: { teste } };
+  });
+});
+app.post('/api/recrutamento/aplicacoes', async (req, res) => {
+  const acesso = acessoRecrutamento(req, res);
+  if (!acesso) return;
+  const corpo = req.body || {};
+  const dias = Number(corpo.prazo_dias || 7);
+  if (!Number.isFinite(dias) || dias < 1 || dias > 90) return res.status(400).json({ sucesso: false, erro: 'Prazo do link: de 1 a 90 dias.' });
+  let tokenGerado = null;
+  await responderMutacaoRecrutamento(res, acesso.empresa.id, (estado) => {
+    const cand = estado.candidatos.find(c => c.id === String(corpo.candidato_id || ''));
+    const teste = estado.testes.find(t => t.id === String(corpo.teste_id || ''));
+    if (!cand) return { erro: 'Candidato não encontrado nesta empresa.', status: 404 };
+    if (!teste) return { erro: 'Teste não encontrado nesta empresa.', status: 404 };
+    if (estado.aplicacoes.length >= recrutamento.LIMITES.aplicacoes) return { erro: 'Limite de aplicações atingido.' };
+    tokenGerado = recrutamento.novoToken();
+    const aplicacao = {
+      id: recrutamento.novoId('aplic'), candidato_id: cand.id, teste_id: teste.id, vaga_id: cand.vaga_id,
+      token_hash: recrutamento.tokenHash(tokenGerado), token_candidato: tokenGerado, status: 'aguardando',
+      criada_em: agora(), criada_por: acesso.ator,
+      expira_em: new Date(Date.now() + dias * 86400000).toISOString(),
+      iniciada_em: null, respondida_em: null, nota: null, acertos: null, total_multipla: null, detalhe: null
+    };
+    estado.aplicacoes.push(aplicacao);
+    cand.historico = cand.historico || [];
+    cand.historico.push({ em: agora(), ator: acesso.ator, acao: 'teste_aplicado', detalhe: teste.titulo });
+    recrutamento.auditar(estado, acesso.ator, 'teste_aplicado', teste.titulo + ' → ' + cand.nome, agora());
+    const { token_hash, token_candidato, ...publica } = aplicacao;
+    return { estado, mensagem: 'Teste aplicado. Envie o link único ao candidato (mostrado uma vez).', extra: { aplicacao: publica, link_teste: '/teste/' + tokenGerado } };
+  });
+});
+app.post('/api/recrutamento/liberacoes', async (req, res) => {
+  const acesso = acessoRecrutamento(req, res, true);
+  if (!acesso) return;
+  const funcionarioId = String((req.body && req.body.funcionario_id) || '');
+  const funcionario = daEmpresa(acesso.empresa.id, DB.funcionarios || []).find(f => String(f.id) === funcionarioId);
+  if (!funcionario) return res.status(404).json({ sucesso: false, erro: 'Funcionário não encontrado nesta empresa.' });
+  await responderMutacaoRecrutamento(res, acesso.empresa.id, (estado) => {
+    if (!recrutamento.liberacaoRhDe(estado, funcionarioId)) {
+      estado.liberacoes_rh.push({ funcionario_id: funcionarioId, nome: funcionario.nome || null, matricula: funcionario.matricula || null, liberado_em: agora(), liberado_por: acesso.ator });
+    }
+    recrutamento.auditar(estado, acesso.ator, 'rh_liberado', funcionario.nome || funcionarioId, agora());
+    return { estado, mensagem: 'Acesso de RH liberado para ' + (funcionario.nome || 'funcionário') + '.' };
+  });
+});
+app.post('/api/recrutamento/liberacoes/:funcionarioId/revogar', async (req, res) => {
+  const acesso = acessoRecrutamento(req, res, true);
+  if (!acesso) return;
+  await responderMutacaoRecrutamento(res, acesso.empresa.id, (estado) => {
+    const antes = estado.liberacoes_rh.length;
+    estado.liberacoes_rh = estado.liberacoes_rh.filter(l => String(l.funcionario_id) !== String(req.params.funcionarioId));
+    if (estado.liberacoes_rh.length === antes) return { erro: 'Liberação não encontrada.', status: 404 };
+    recrutamento.auditar(estado, acesso.ator, 'rh_revogado', String(req.params.funcionarioId), agora());
+    return { estado, mensagem: 'Acesso de RH revogado — corta na hora.' };
+  });
+});
+// --- Público: vagas da empresa e candidatura (sem login) ---
+app.get('/vagas/:empresa', (req, res) => {
+  const empresaId = resolverEmpresaLoja(req.params.empresa);
+  if (!empresaId) return res.status(404).type('text/plain; charset=utf-8').send('Empresa não encontrada.');
+  return res.sendFile(path.join(__dirname, 'public', 'vagas.html'));
+});
+app.get('/teste/:token', (req, res) => res.sendFile(path.join(__dirname, 'public', 'teste-candidato.html')));
+app.get('/api/publico/vagas/:empresa', (req, res) => {
+  const empresaId = resolverEmpresaLoja(req.params.empresa);
+  if (!empresaId) return res.status(404).json({ sucesso: false, erro: 'Empresa não encontrada.' });
+  const estado = lerEstadoRecrutamento(empresaId);
+  const vagas = estado.vagas.filter(v => recrutamento.vagaAberta(v, hoje())).map(recrutamento.vagaPublica);
+  res.json({ sucesso: true, empresa_id: empresaId, empresa_nome: nomePublicoEmpresa(empresaId), vagas });
+});
+app.post('/api/publico/vagas/:empresa/:vagaId/candidatar', async (req, res) => {
+  const empresaId = resolverEmpresaLoja(req.params.empresa);
+  if (!empresaId) return res.status(404).json({ sucesso: false, erro: 'Empresa não encontrada.' });
+  const validacao = recrutamento.validarCandidatura(req.body || {});
+  if (validacao.erro) return res.status(400).json({ sucesso: false, erro: validacao.erro });
+  let vagaCargo = ''; let codigoConfirmacao = null;
+  try {
+    const r = await mutarEstadoRecrutamento(empresaId, (estado) => {
+      const vaga = estado.vagas.find(v => v.id === req.params.vagaId);
+      if (!vaga || !recrutamento.vagaAberta(vaga, hoje())) return { erro: 'Esta vaga não está aberta para candidaturas.', status: 404 };
+      if (estado.candidatos.length >= recrutamento.LIMITES.candidatos) return { erro: 'Limite de candidaturas atingido. Fale com a empresa.', status: 429 };
+      const repetido = estado.candidatos.find(c => c.vaga_id === vaga.id && c.email === validacao.candidato.email);
+      if (repetido) return { estado: null, mensagem: 'Você já se candidatou a esta vaga com este e-mail. Sua candidatura já está com o RH.', extra: { ja_candidatado: true } };
+      vagaCargo = vaga.cargo;
+      const codigo = String(Math.floor(100000 + Math.random() * 900000)); codigoConfirmacao = codigo;
+      const cand = {
+        id: recrutamento.novoId('cand'), vaga_id: vaga.id, ...validacao.candidato,
+        consentimento_em: agora(), area_token: recrutamento.novoToken(),
+        validacao: { status: 'pendente', codigo_hash: recrutamento.tokenHash(codigo), tentativas: 0, expira_em: new Date(Date.now() + 30 * 60000).toISOString(), canal_envio: null, motivo: null },
+        notificacoes: { ativo: false, novas_vagas: false, status_candidatura: false, canal: 'email' }, avisos: [],
+        etapa: (estado.etapas[0] && estado.etapas[0].id) || 'triagem',
+        notas: [], historico: [{ em: agora(), ator: null, acao: 'candidatura', detalhe: 'Candidatura recebida pela página pública (consentimento LGPD registrado).' }],
+        criado_em: agora(), atualizado_em: agora()
+      };
+      estado.candidatos.push(cand);
+      recrutamento.auditar(estado, null, 'nova_candidatura', vaga.cargo, agora());
+      return { estado, mensagem: 'Falta confirmar seu contato (validação em 2 etapas).', extra: { candidato_id: cand.id, aguardando_confirmacao: true, email: cand.email } };
+    });
+    if (r && r.erro) return res.status(r.status || 400).json({ sucesso: false, erro: r.erro });
+    if (r.extra && r.extra.aguardando_confirmacao) {
+      const estadoAtual = lerEstadoRecrutamento(empresaId);
+      const candAtual = estadoAtual.candidatos.find(c => c.id === r.extra.candidato_id);
+      const envio = await enviarCodigoCandidato(empresaId, candAtual, codigoConfirmacao);
+      await mutarEstadoRecrutamento(empresaId, (estado) => {
+        const c = estado.candidatos.find(x => x.id === candAtual.id);
+        if (c && c.validacao) { c.validacao.canal_envio = envio.canal; c.validacao.motivo = envio.motivo || null; }
+        return { estado };
+      });
+      return res.json({ sucesso: true, aguardando_confirmacao: true, candidato_id: r.extra.candidato_id, codigo_enviado: envio.enviado, canal: envio.canal,
+        mensagem: envio.enviado ? 'Enviamos um código de 6 dígitos para o seu e-mail. Digite o código para concluir a inscrição.' : 'Sua candidatura foi registrada, mas o canal de envio do código não está configurado nesta empresa — nada foi enviado. O RH pode validar manualmente no painel. (' + envio.motivo + ')' });
+    }
+    if (vagaCargo) {
+      dispararNotificacao(empresaId, 'nova_candidatura', {
+        titulo: 'Nova candidatura: ' + vagaCargo,
+        mensagem: 'Nova candidatura recebida para a vaga "' + vagaCargo + '" na página pública de vagas. Veja em Recrutamento e Seleção no painel do LcA-ERP.',
+        dedupe: 'nova_candidatura:' + (r.extra && r.extra.candidato_id),
+        referencia: 'candidatura:' + (r.extra && r.extra.candidato_id)
+      }).catch(e => console.error('[recrutamento] notificação:', e && e.message));
+    }
+    return res.json({ sucesso: true, mensagem: r.mensagem, ...(r.extra || {}) });
+  } catch (e) {
+    console.error('[recrutamento] candidatura empresa ' + empresaId + ':', e && e.message);
+    return res.status(503).json({ sucesso: false, erro: 'Não foi possível confirmar o envio agora. Tente de novo em alguns segundos.' });
+  }
+});
+// --- Público: responder teste pelo link único ---
+function localizarAplicacaoPorToken(token) {
+  const hash = recrutamento.tokenHash(token);
+  for (const id of idsEmpresasLoja()) {
+    const estado = lerEstadoRecrutamento(id);
+    const aplicacao = estado.aplicacoes.find(a => a.token_hash === hash);
+    if (aplicacao) return { empresaId: id, aplicacao };
+  }
+  return null;
+}
+app.get('/api/publico/teste/:token', (req, res) => {
+  const achado = localizarAplicacaoPorToken(req.params.token);
+  if (!achado) return res.status(404).json({ sucesso: false, erro: 'Link de teste inválido.' });
+  const estado = lerEstadoRecrutamento(achado.empresaId);
+  const teste = estado.testes.find(t => t.id === achado.aplicacao.teste_id);
+  const cand = estado.candidatos.find(c => c.id === achado.aplicacao.candidato_id);
+  if (!teste) return res.status(404).json({ sucesso: false, erro: 'Teste não encontrado.' });
+  if (achado.aplicacao.status === 'respondido') return res.json({ sucesso: true, status: 'respondido', mensagem: 'Este teste já foi respondido. Obrigado!' });
+  if (achado.aplicacao.expira_em && achado.aplicacao.expira_em < agora()) return res.status(410).json({ sucesso: false, erro: 'Este link de teste expirou. Peça um novo link ao RH.' });
+  res.json({
+    sucesso: true, status: achado.aplicacao.status,
+    empresa_nome: nomePublicoEmpresa(achado.empresaId),
+    candidato_nome: cand ? cand.nome : null,
+    teste: { titulo: teste.titulo, descricao: teste.descricao || '', tempo_minutos: teste.tempo_minutos, perguntas: recrutamento.perguntasParaCandidato(teste) },
+    expira_em: achado.aplicacao.expira_em
+  });
+});
+app.post('/api/publico/teste/:token/responder', async (req, res) => {
+  const achado = localizarAplicacaoPorToken(req.params.token);
+  if (!achado) return res.status(404).json({ sucesso: false, erro: 'Link de teste inválido.' });
+  try {
+    const r = await mutarEstadoRecrutamento(achado.empresaId, (estado) => {
+      const aplicacao = estado.aplicacoes.find(a => a.id === achado.aplicacao.id);
+      const teste = estado.testes.find(t => t.id === aplicacao.teste_id);
+      if (!teste) return { erro: 'Teste não encontrado.', status: 404 };
+      if (aplicacao.status === 'respondido') return { erro: 'Este teste já foi respondido.', status: 409 };
+      if (aplicacao.expira_em && aplicacao.expira_em < agora()) return { erro: 'Este link de teste expirou. Peça um novo link ao RH.', status: 410 };
+      const inicio = req.body && req.body.iniciado_em ? Date.parse(req.body.iniciado_em) : null;
+      const limiteMs = (teste.tempo_minutos + 5) * 60000;
+      const estourou = inicio && Number.isFinite(inicio) && (Date.now() - inicio) > limiteMs;
+      const correcao = recrutamento.corrigir(teste, (req.body && req.body.respostas) || {});
+      aplicacao.status = 'respondido';
+      aplicacao.iniciada_em = inicio ? new Date(inicio).toISOString() : null;
+      aplicacao.respondida_em = agora();
+      aplicacao.nota = correcao.nota; aplicacao.acertos = correcao.acertos;
+      aplicacao.total_multipla = correcao.total_multipla; aplicacao.detalhe = correcao.detalhe;
+      aplicacao.tempo_estourado = !!estourou;
+      const cand = estado.candidatos.find(c => c.id === aplicacao.candidato_id);
+      if (cand) {
+        cand.historico = cand.historico || [];
+        cand.historico.push({ em: agora(), ator: null, acao: 'teste_respondido', detalhe: teste.titulo + (correcao.nota !== null ? ' — nota ' + correcao.nota : ' — dissertativa para leitura do RH') + (estourou ? ' (tempo estourado)' : '') });
+      }
+      recrutamento.auditar(estado, null, 'teste_respondido', teste.titulo, agora());
+      return { estado, mensagem: 'Teste enviado! O RH recebeu suas respostas. Obrigado e boa sorte.' };
+    });
+    if (r && r.erro) return res.status(r.status || 400).json({ sucesso: false, erro: r.erro });
+    return res.json({ sucesso: true, mensagem: r.mensagem });
+  } catch (e) {
+    console.error('[recrutamento] responder teste:', e && e.message);
+    return res.status(503).json({ sucesso: false, erro: 'Não foi possível confirmar o envio agora. Tente de novo.' });
+  }
+});
+
+
+// --- Candidato: validação em 2 etapas, área dele e notificações ---
+// Inscrição só conclui após confirmar o código enviado ao contato.
+// Sem canal configurado (SMTP/WhatsApp da empresa), nada é fingido:
+// a candidatura fica "aguardando validação" e o RH valida no painel.
+async function enviarCodigoCandidato(empresaId, cand, codigo) {
+  if (transporter && cand.email) {
+    try {
+      await transporter.sendMail({ from: SMTP_USER, to: cand.email, subject: '[LcA-ERP] Código de confirmação da sua candidatura', text: 'Seu código de confirmação é ' + codigo + ' (válido por 30 minutos). Se não foi você, ignore.' });
+      return { enviado: true, canal: 'email' };
+    } catch (e) { return { enviado: false, canal: 'email', motivo: 'Falha no envio por e-mail: ' + String(e && e.message || '').slice(0, 160) }; }
+  }
+  return { enviado: false, canal: null, motivo: 'Canal de envio não configurado nesta empresa (e-mail SMTP). O RH pode validar sua candidatura manualmente no painel.' };
+}
+function notificarCandidato(empresaId, cand, tipo, titulo, mensagem) {
+  // Opt-in do candidato; registro honesto no estado, envio real só com transporte.
+  const prefs = cand.notificacoes || {};
+  if (!prefs.ativo || !prefs[tipo]) return;
+  mutarEstadoRecrutamento(empresaId, (estado) => {
+    const c = estado.candidatos.find(x => x.id === cand.id);
+    if (!c) return { estado: null };
+    c.avisos = c.avisos || [];
+    const registro = { em: agora(), tipo, titulo, mensagem, canal: prefs.canal || 'email', status: 'nao_enviado', motivo: null };
+    if ((prefs.canal || 'email') === 'email' && transporter) {
+      registro.status = 'pendente_envio';
+      transporter.sendMail({ from: SMTP_USER, to: c.email, subject: '[LcA-ERP] ' + titulo, text: mensagem })
+        .then(() => mutarEstadoRecrutamento(empresaId, (e2) => { const c2 = e2.candidatos.find(x => x.id === cand.id); const r2 = c2 && (c2.avisos || []).find(a => a.em === registro.em && a.tipo === tipo); if (r2) { r2.status = 'enviado'; r2.motivo = null; } return { estado: e2 }; }))
+        .catch(err => mutarEstadoRecrutamento(empresaId, (e2) => { const c2 = e2.candidatos.find(x => x.id === cand.id); const r2 = c2 && (c2.avisos || []).find(a => a.em === registro.em && a.tipo === tipo); if (r2) { r2.status = 'falha'; r2.motivo = String(err && err.message || '').slice(0, 160); } return { estado: e2 }; }));
+    } else {
+      registro.motivo = 'Canal não configurado para envio nesta empresa — aviso registrado, nada foi enviado.';
+    }
+    c.avisos.push(registro);
+    c.avisos = c.avisos.slice(-50);
+    return { estado };
+  }).catch(e => console.error('[recrutamento] aviso candidato:', e && e.message));
+}
+app.post('/api/publico/vagas/:empresa/candidato/confirmar', async (req, res) => {
+  const empresaId = resolverEmpresaLoja(req.params.empresa);
+  if (!empresaId) return res.status(404).json({ sucesso: false, erro: 'Empresa não encontrada.' });
+  const email = recrutamento.texto(req.body && req.body.email, 254).toLowerCase();
+  const codigo = recrutamento.texto(req.body && req.body.codigo, 10);
+  try {
+    const r = await mutarEstadoRecrutamento(empresaId, (estado) => {
+      const cand = estado.candidatos.find(c => c.email === email && c.validacao && c.validacao.status === 'pendente');
+      if (!cand) return { erro: 'Nenhuma candidatura aguardando confirmação para este e-mail.', status: 404 };
+      if (cand.validacao.expira_em && cand.validacao.expira_em < agora()) return { erro: 'Código expirado. Candidate-se de novo para receber outro.', status: 410 };
+      if (cand.validacao.tentativas >= 5) return { erro: 'Muitas tentativas. Candidate-se de novo para receber outro código.', status: 429 };
+      cand.validacao.tentativas += 1;
+      if (recrutamento.tokenHash(codigo) !== cand.validacao.codigo_hash) {
+        return { estado, erro: 'Código incorreto. Confira e tente de novo.', status: 400 };
+      }
+      cand.validacao = { status: 'confirmado', em: agora(), canal: cand.validacao.canal_envio || null };
+      cand.historico = cand.historico || [];
+      cand.historico.push({ em: agora(), ator: null, acao: 'contato_confirmado', detalhe: 'Validação em 2 etapas concluída pelo candidato.' });
+      recrutamento.auditar(estado, null, 'candidato_confirmado', cand.vaga_id, agora());
+      return { estado, mensagem: 'Inscrição confirmada! Acompanhe seu processo pela área do candidato.', extra: { area_candidato: '/candidato/' + cand.area_token } };
+    });
+    if (r && r.erro) return res.status(r.status || 400).json({ sucesso: false, erro: r.erro });
+    return res.json({ sucesso: true, mensagem: r.mensagem, ...(r.extra || {}) });
+  } catch (e) { return res.status(503).json({ sucesso: false, erro: 'Não foi possível confirmar agora. Tente de novo.' }); }
+});
+app.get('/candidato/:token', (req, res) => res.sendFile(path.join(__dirname, 'public', 'candidato.html')));
+function localizarCandidatoPorToken(token) {
+  for (const id of idsEmpresasLoja()) {
+    const estado = lerEstadoRecrutamento(id);
+    const cand = estado.candidatos.find(c => c.area_token && c.area_token === token);
+    if (cand) return { empresaId: id, estado, cand };
+  }
+  return null;
+}
+app.get('/api/publico/candidato/:token', (req, res) => {
+  const achado = localizarCandidatoPorToken(req.params.token);
+  if (!achado) return res.status(404).json({ sucesso: false, erro: 'Área do candidato não encontrada. Confira o link.' });
+  const { estado, cand } = achado;
+  const vaga = estado.vagas.find(v => v.id === cand.vaga_id);
+  const etapa = estado.etapas.find(e => e.id === cand.etapa);
+  res.json({
+    sucesso: true, empresa_nome: nomePublicoEmpresa(achado.empresaId),
+    candidato: { nome: cand.nome, email: cand.email, etapa: cand.etapa, etapa_rotulo: etapa ? etapa.rotulo : cand.etapa, validacao: cand.validacao ? cand.validacao.status : 'confirmado', criado_em: cand.criado_em },
+    vaga: vaga ? recrutamento.vagaPublica(vaga) : null,
+    etapas: estado.etapas,
+    testes: estado.aplicacoes.filter(a => a.candidato_id === cand.id).map(a => {
+      const teste = estado.testes.find(t => t.id === a.teste_id);
+      return { id: a.id, teste_titulo: teste ? teste.titulo : 'Teste', status: a.status, expira_em: a.expira_em, nota: a.status === 'respondido' ? a.nota : null, link: a.status === 'aguardando' && a.token_candidato ? '/teste/' + a.token_candidato : null };
+    }),
+    notificacoes: cand.notificacoes || { ativo: false, novas_vagas: false, status_candidatura: false, canal: 'email' },
+    avisos: (cand.avisos || []).slice(-20).reverse()
+  });
+});
+app.post('/api/publico/candidato/:token/notificacoes', async (req, res) => {
+  const achado = localizarCandidatoPorToken(req.params.token);
+  if (!achado) return res.status(404).json({ sucesso: false, erro: 'Área do candidato não encontrada.' });
+  const corpo = req.body || {};
+  const canal = corpo.canal === 'whatsapp' ? 'whatsapp' : 'email';
+  try {
+    const r = await mutarEstadoRecrutamento(achado.empresaId, (estado) => {
+      const cand = estado.candidatos.find(c => c.id === achado.cand.id);
+      if (!cand) return { erro: 'Candidato não encontrado.', status: 404 };
+      cand.notificacoes = {
+        ativo: corpo.ativo === true,
+        novas_vagas: corpo.novas_vagas === true,
+        status_candidatura: corpo.status_candidatura === true,
+        canal, atualizado_em: agora()
+      };
+      if (!cand.notificacoes.novas_vagas && !cand.notificacoes.status_candidatura) cand.notificacoes.ativo = false;
+      return { estado, mensagem: cand.notificacoes.ativo ? 'Notificações ligadas. Você pode desligar aqui quando quiser.' : 'Notificações desligadas.', extra: { notificacoes: cand.notificacoes } };
+    });
+    if (r && r.erro) return res.status(r.status || 400).json({ sucesso: false, erro: r.erro });
+    return res.json({ sucesso: true, mensagem: r.mensagem, ...(r.extra || {}) });
+  } catch (e) { return res.status(503).json({ sucesso: false, erro: 'Não foi possível salvar agora.' }); }
+});
+
+app.post('/api/publico/candidato/:token/documentos', async (req, res) => {
+  const achado = localizarCandidatoPorToken(req.params.token);
+  if (!achado) return res.status(404).json({ sucesso: false, erro: 'Área do candidato não encontrada.' });
+  const validacao = recrutamento.validarCandidatura({ nome: achado.cand.nome, email: achado.cand.email, consentimento_lgpd: true, documentos: (req.body && req.body.documentos) || [] });
+  if (validacao.erro) return res.status(400).json({ sucesso: false, erro: validacao.erro });
+  if (!validacao.candidato.documentos.length) return res.status(400).json({ sucesso: false, erro: 'Envie pelo menos um documento.' });
+  try {
+    const r = await mutarEstadoRecrutamento(achado.empresaId, (estado) => {
+      const cand = estado.candidatos.find(c => c.id === achado.cand.id);
+      cand.documentos = [...(cand.documentos || []), ...validacao.candidato.documentos].slice(0, 10);
+      cand.historico = cand.historico || [];
+      cand.historico.push({ em: agora(), ator: null, acao: 'documentos', detalhe: validacao.candidato.documentos.map(d => d.nome).join(', ') });
+      return { estado, mensagem: 'Documento(s) anexado(s). Só o RH desta empresa acessa.' };
+    });
+    return res.json({ sucesso: true, mensagem: r.mensagem });
+  } catch (e) { return res.status(503).json({ sucesso: false, erro: 'Não foi possível anexar agora.' }); }
+});
 
 // Chat do painel: registra o atendimento no ERP e NUNCA envia pelo WhatsApp.
 const botVendas = require('./bot-vendas');

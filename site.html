@@ -138,7 +138,7 @@ button{cursor:pointer}
 </script>
 </head>
 <body>
-<header class="top"><div class="wrap"><a class="brand" id="brandLink" href="/loja"><img id="logo" src="/icons/nobre_premium_moderno.png" alt=""><span id="brand">Assados Nobre</span></a><nav class="nav"><a href="#consultar">Consultar pedido</a><button onclick="abrirConta()"><span id="nomeClienteTop">Minha conta</span></button><button class="btn" onclick="abrirCarrinho()">Carrinho <span class="count" id="count">0</span></button></nav></div></header>
+<header class="top"><div class="wrap"><a class="brand" id="brandLink" href="/loja"><img id="logo" src="/icons/nobre_premium_moderno.png" alt=""><span id="brand">Assados Nobre</span></a><nav class="nav"><a id="vagasLink" href="/vagas/1">Trabalhe conosco</a><a href="#consultar">Consultar pedido</a><button onclick="abrirConta()"><span id="nomeClienteTop">Minha conta</span></button><button class="btn" onclick="abrirCarrinho()">Carrinho <span class="count" id="count">0</span></button></nav></div></header>
 <main class="wrap">
 <section class="hero" id="hero"><div class="hero-copy"><span class="eyebrow" id="heroEyebrow" style="color:#fff">Feito com carinho</span><h1 id="title">Seu sabor favorito, no conforto da sua casa</h1><p id="description">Faça seu pedido online e receba com praticidade.</p><button class="btn" onclick="document.getElementById('catalog').scrollIntoView({behavior:'smooth'})">Ver produtos</button></div></section>
 <div id="promotion"></div>
@@ -457,6 +457,7 @@ function aplicarConfig(){
   document.getElementById('footerName').textContent=nomeLoja;
   document.title='Loja | '+nomeLoja;
   document.getElementById('brandLink').href=config.loja_url||(LOJA_PARAM?location.pathname:'/loja');
+  const vl=document.getElementById('vagasLink'); if(vl) vl.href='/vagas/'+encodeURIComponent(LOJA_PARAM||'1');
   document.getElementById('title').textContent=config.titulo||'';
   document.getElementById('description').textContent=config.descricao||'';
   document.getElementById('botName').textContent=nomeLoja||'Assistente';

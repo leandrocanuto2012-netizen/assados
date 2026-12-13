@@ -232,7 +232,18 @@ const ROTAS_PUBLICAS = [
   // (X-Api-Key/Bearer lca_...), escopo por endpoint, tudo conferido
   // no handler — sem chave válida 401, sem escopo 403, revogada 401.
   // openapi.json é só o contrato público, sem dados.
-  { metodo: 'GET', re: /^\/api\/conector\/v1\/(quem-sou|resumo|vendas|estoque|contas|openapi\.json)$/ }
+  { metodo: 'GET', re: /^\/api\/conector\/v1\/(quem-sou|resumo|vendas|estoque|contas|openapi\.json)$/ },
+  // Recrutamento público: vagas publicadas da empresa, candidatura com
+  // consentimento LGPD e teste por link único (token conferido no
+  // handler; gabarito nunca sai). Gestão é autenticada + RH liberado.
+  { metodo: 'GET', re: /^\/api\/publico\/vagas\/[^/]+$/ },
+  { metodo: 'POST', re: /^\/api\/publico\/vagas\/[^/]+\/[^/]+\/candidatar$/ },
+  { metodo: 'GET', re: /^\/api\/publico\/teste\/[^/]+$/ },
+  { metodo: 'POST', re: /^\/api\/publico\/teste\/[^/]+\/responder$/ },
+  { metodo: 'POST', re: /^\/api\/publico\/vagas\/[^/]+\/candidato\/confirmar$/ },
+  { metodo: 'GET', re: /^\/api\/publico\/candidato\/[^/]+$/ },
+  { metodo: 'POST', re: /^\/api\/publico\/candidato\/[^/]+\/notificacoes$/ },
+  { metodo: 'POST', re: /^\/api\/publico\/candidato\/[^/]+\/documentos$/ }
 ];
 
 function rotaPublica(metodo, caminho) {
@@ -259,6 +270,8 @@ const POLITICA = {
   // (ativar/desativar exige senha + código no handler); exigência da
   // empresa e reset de funcionário são só do ADM, conferidos no handler.
   'dois-fatores': { ler: null, escrever: null },
+  // Recrutamento: handler exige ADM ou RH liberado a cada chamada.
+  'recrutamento': { ler: null, escrever: null },
   'agenda': { ler: 'agenda', escrever: 'agenda' },
   'post-its': { ler: 'post-its', escrever: 'post-its' },
   'dashboard': { ler: 'admin' },
