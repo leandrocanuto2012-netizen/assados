@@ -3198,6 +3198,13 @@ app.get('/api/ponte-edras/estado', async (req, res) => {
 
 // Leitura do EDRAS (rota pública no permissoes.js, autenticada pelo
 // segredo compartilhado — nunca por sessão de usuário).
+function resumoSiteEventosEmpresa(empresaId) {
+  try {
+    const limite = new Date(Date.now() - 7 * 86400000).toISOString();
+    const lista = daEmpresa(empresaId, DB.site_eventos || []).filter(e => String(e.criado_em || '') >= limite);
+    return { total_eventos: lista.length, dias: 7 };
+  } catch (e) { return null; }
+}
 app.get('/api/ponte-edras/diagnostico', async (req, res) => {
   const segredoServidor = String(process.env.PONTE_EDRAS_SECRET || '');
   if (!segredoServidor.trim()) {
@@ -3251,7 +3258,8 @@ app.get('/api/ponte-edras/diagnostico', async (req, res) => {
       lideranca: lerEstadoAvaliacaoLideranca(empresa.id),
       // Espelho de acessos fora do posto/horário (bloco acessos do
       // diagnóstico; ponte-edras.js não expõe IP).
-      acessos: lerEstadoHorarioAcesso(empresa.id)
+      acessos: lerEstadoHorarioAcesso(empresa.id),
+      eventos: { eventos: daEmpresa(empresa.id, DB.eventos || []), site: resumoSiteEventosEmpresa(empresa.id) }
     },
     hojeISO: hoje(),
     agoraISO: agora(),
@@ -3788,7 +3796,8 @@ function diagnosticoConectorIa(empresa) {
       lideranca: lerEstadoAvaliacaoLideranca(empresa.id),
       // Espelho de acessos fora do posto/horário (bloco acessos do
       // diagnóstico; ponte-edras.js não expõe IP).
-      acessos: lerEstadoHorarioAcesso(empresa.id)
+      acessos: lerEstadoHorarioAcesso(empresa.id),
+      eventos: { eventos: daEmpresa(empresa.id, DB.eventos || []), site: resumoSiteEventosEmpresa(empresa.id) }
     },
     hojeISO: hoje(),
     agoraISO: agora(),

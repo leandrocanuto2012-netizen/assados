@@ -272,6 +272,57 @@ function montarAcessos(estadoHorario, hojeISO, dia) {
   };
 }
 
+
+// Bloco `eventos` (espelho de eventos da loja): total, próximos 30
+// dias, orçamentos e valor contratado dos próximos, a partir de
+// dados.eventos (lista da empresa) + resumo de site_eventos quando
+// vier. Nome do cliente do evento entra porque o relatório é do
+// ADM/consultor da própria empresa; nenhum outro dado pessoal.
+// Sem evento nenhum = sem_dados true e contagens null.
+// Não mexe em score nem em nível de confiança.
+function montarEventos(dadosEventos, hojeISO, dia) {
+  const lista = (dadosEventos && typeof dadosEventos === 'object'
+    && Array.isArray(dadosEventos.eventos))
+    ? dadosEventos.eventos.filter(e => e && typeof e === 'object')
+    : (Array.isArray(dadosEventos) ? dadosEventos.filter(e => e && typeof e === 'object') : null);
+  const site = (dadosEventos && typeof dadosEventos === 'object'
+    && dadosEventos.site && typeof dadosEventos.site === 'object')
+    ? dadosEventos.site : null;
+  if (!lista || lista.length === 0) {
+    return {
+      sem_dados: true, total: null, proximos_30d: null,
+      orcamentos: null, valor_contratado_30d: null, ultimos: [],
+      site: site ? { total_7d: Number(site.total_eventos) || 0 } : null
+    };
+  }
+  const hoje = String(hojeISO).slice(0, 10);
+  const ate = somarDiasISO(hoje, 30);
+  const dataEvento = (e) => dia(e.data_evento || e.data);
+  const proximos = lista.filter(e => {
+    const d = dataEvento(e);
+    return d && d >= hoje && d <= ate;
+  });
+  const normStatus = (e) => String(e.status || '').trim().toLowerCase();
+  const ultimos = [...lista]
+    .sort((a, b) => String(dataEvento(b) || b.created_at || '').localeCompare(String(dataEvento(a) || a.created_at || '')))
+    .slice(0, 5)
+    .map(e => ({
+      nome_cliente: e.nome_cliente || e.nome || null,
+      tipo: e.tipo || null,
+      data_evento: dataEvento(e) || null,
+      status: e.status || null
+    }));
+  return {
+    sem_dados: false,
+    total: lista.length,
+    proximos_30d: proximos.length,
+    orcamentos: lista.filter(e => normStatus(e) === 'orcamento').length,
+    valor_contratado_30d: arred2(proximos.reduce((s, e) => s + (Number(e.valor_contrato ?? e.valor ?? 0) || 0), 0)),
+    ultimos,
+    site: site ? { total_7d: Number(site.total_eventos) || 0 } : null
+  };
+}
+
 function montarDiagnostico({ empresa, estado, dados, hojeISO, agoraISO, dataSP }) {
   // Data pura (AAAA-MM-DD, ex.: vencimento da conta) já é o dia de
   // parede: passar pelo dataSP a deslocaria para o dia anterior
@@ -399,7 +450,8 @@ function montarDiagnostico({ empresa, estado, dados, hojeISO, agoraISO, dataSP }
     },
     clientes: { ativos_qtd: clientesAtivos },
     pessoas: montarPessoas(dados && dados.recrutamento, fim, dia, dados && dados.agp, dados && dados.lideranca),
-    acessos: montarAcessos(dados && dados.acessos, fim, dia)
+    acessos: montarAcessos(dados && dados.acessos, fim, dia),
+    eventos: montarEventos(dados && dados.eventos, fim, dia)
   };
 }
 
@@ -412,5 +464,6 @@ module.exports = {
   registrarLeitura,
   montarDiagnostico,
   montarAcessos,
+  montarEventos,
   somarDiasISO
 };
