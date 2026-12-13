@@ -189,17 +189,19 @@ test('ponte EDRAS: 503 sem segredo, 401/403/200 com segredo, revogar e isolament
   r = await api('/api/ponte-edras/diagnostico?empresa_id=999999', { segredo: SEGREDO });
   assert.equal(r.status, 403);
 
-  // Estado mínimo com segredo: 401 sem/errado (não confirma
-  // existência), 400 sem empresa_id, e só o booleano na resposta.
+  // Estado mínimo (contrato do EDRAS): 401 sem/errado (não confirma
+  // existência), 400 sem empresa_id, 404 inexistente só com segredo
+  // válido, sucesso só { autorizado, autorizado_em }.
   assert.equal((await api(`/api/ponte-edras/estado?empresa_id=${a.empresaId}`)).status, 401, 'estado sem header');
   assert.equal((await api(`/api/ponte-edras/estado?empresa_id=${a.empresaId}`, { segredo: 'errado' })).status, 401, 'estado segredo errado');
+  assert.equal((await api('/api/ponte-edras/estado?empresa_id=999999', { segredo: 'errado' })).status, 401, 'sem segredo válido nem 404 sai');
   assert.equal((await api('/api/ponte-edras/estado', { segredo: SEGREDO })).status, 400, 'estado sem empresa_id');
   assert.equal((await api('/api/ponte-edras/estado?empresa_id=2.0', { segredo: SEGREDO })).status, 400, 'estado empresa_id não estrito');
   r = await api(`/api/ponte-edras/estado?empresa_id=${a.empresaId}`, { segredo: SEGREDO });
   assert.equal(r.status, 200);
-  assert.deepEqual(r.json, { autorizado: false }, 'sem opt-in: só o booleano');
+  assert.deepEqual(r.json, { autorizado: false, autorizado_em: null }, 'sem opt-in: só autorizado + autorizado_em');
   r = await api('/api/ponte-edras/estado?empresa_id=999999', { segredo: SEGREDO });
-  assert.deepEqual(r.json, { autorizado: false }, 'inexistente: mesmo false, não confirma existência');
+  assert.equal(r.status, 404, 'inexistente com segredo válido: 404');
 
   // ADM de A autoriza (empresa vem da sessão; corpo com empresa_id de
   // B é ignorado — B continua sem opt-in).
@@ -218,8 +220,9 @@ test('ponte EDRAS: 503 sem segredo, 401/403/200 com segredo, revogar e isolament
 
   // Autorizado + segredo configurado: estado true e selo VERDE para
   // ADM e funcionário comum de A; B continua vermelho.
+  const autorizadoEmA = (await api('/api/ponte-edras/autorizacao', { token: a.token })).json.autorizacao.autorizado_em;
   r = await api(`/api/ponte-edras/estado?empresa_id=${a.empresaId}`, { segredo: SEGREDO });
-  assert.deepEqual(r.json, { autorizado: true });
+  assert.deepEqual(r.json, { autorizado: true, autorizado_em: autorizadoEmA }, 'estado autorizado com autorizado_em do opt-in');
   r = await api('/api/ponte-edras/ecossistema', { token: a.token });
   assert.deepEqual(
     { ligado: r.json.ecossistema.ligado, motivo: r.json.ecossistema.motivo, ponte: r.json.ecossistema.ponte_configurada },
@@ -229,13 +232,14 @@ test('ponte EDRAS: 503 sem segredo, 401/403/200 com segredo, revogar e isolament
   assert.equal(r.json.ecossistema.ligado, true, 'selo verde também para o comum');
   r = await api('/api/ponte-edras/ecossistema', { token: b.token });
   assert.equal(r.json.ecossistema.ligado, false, 'B segue vermelho');
-  // Leitura de estado NÃO grava auditoria (desenho: só o diagnóstico,
-  // que entrega dado, entra em leituras) nem mexe no histórico.
+  // Leitura de estado FICA registrada na auditoria (contrato), sem
+  // mexer no histórico; tentativa com segredo errado não grava.
   const leiturasAntes = (await api('/api/ponte-edras/autorizacao', { token: a.token })).json.autorizacao.leituras.length;
   await api(`/api/ponte-edras/estado?empresa_id=${a.empresaId}`, { segredo: SEGREDO });
   await api(`/api/ponte-edras/estado?empresa_id=${a.empresaId}`, { segredo: 'errado' });
   const depois = (await api('/api/ponte-edras/autorizacao', { token: a.token })).json.autorizacao;
-  assert.equal(depois.leituras.length, leiturasAntes, 'estado não grava leitura');
+  assert.equal(depois.leituras.length, leiturasAntes + 1, 'estado grava 1 leitura; segredo errado não grava');
+  assert.equal(depois.leituras[0].resultado, 'estado_autorizado', 'leitura de estado rotulada');
   assert.equal(depois.historico.length, 1, 'estado não mexe no histórico');
 
   r = await api(`/api/ponte-edras/diagnostico?empresa_id=${a.empresaId}`, { segredo: SEGREDO });
@@ -258,10 +262,12 @@ test('ponte EDRAS: 503 sem segredo, 401/403/200 com segredo, revogar e isolament
   assert.equal(r.json.ja_estava, true);
   assert.equal(r.json.autorizacao.historico.length, 1);
 
-  // Auditoria visível ao ADM: recusada (403) + lida (ok), mais recente primeiro.
+  // Auditoria visível ao ADM: diagnóstico recusado (403) + lido (ok)
+  // e leituras de estado (sem/com autorização), mais recente primeiro.
   r = await api('/api/ponte-edras/autorizacao', { token: a.token });
   const resultados = r.json.autorizacao.leituras.map(l => l.resultado);
   assert.ok(resultados.includes('ok') && resultados.includes('sem_autorizacao'), JSON.stringify(resultados));
+  assert.ok(resultados.includes('estado_autorizado') && resultados.includes('estado_sem_autorizacao'), JSON.stringify(resultados));
 
   // ===== Restart: autorização sobrevive =====
   await parar();
@@ -279,7 +285,7 @@ test('ponte EDRAS: 503 sem segredo, 401/403/200 com segredo, revogar e isolament
   assert.equal(r.status, 403, 'revogado recusa na hora');
   // Revogado: estado false e selo volta ao vermelho na hora.
   r = await api(`/api/ponte-edras/estado?empresa_id=${a.empresaId}`, { segredo: SEGREDO });
-  assert.deepEqual(r.json, { autorizado: false });
+  assert.deepEqual(r.json, { autorizado: false, autorizado_em: null });
   r = await api('/api/ponte-edras/ecossistema', { token: a.token });
   assert.deepEqual(
     { ligado: r.json.ecossistema.ligado, motivo: r.json.ecossistema.motivo },
@@ -289,7 +295,7 @@ test('ponte EDRAS: 503 sem segredo, 401/403/200 com segredo, revogar e isolament
   r = await api('/api/ponte-edras/diagnostico?empresa_id=1', { segredo: SEGREDO });
   assert.equal(r.status, 403);
   r = await api('/api/ponte-edras/estado?empresa_id=1', { segredo: SEGREDO });
-  assert.deepEqual(r.json, { autorizado: false }, 'Assados sem opt-in: estado false (selo vermelho)');
+  assert.deepEqual(r.json, { autorizado: false, autorizado_em: null }, 'Assados sem opt-in: estado false (selo vermelho)');
 
   // ===== Assinatura bloqueada (modo total): selo vermelho mesmo
   // autorizado, rota do selo liberada na sessão restrita, Assados
@@ -333,7 +339,9 @@ test('ponte EDRAS: 503 sem segredo, 401/403/200 com segredo, revogar e isolament
   // O opt-in em si não muda com a assinatura: estado segue true
   // (quem combina com a assinatura é o selo de cada lado).
   r = await api(`/api/ponte-edras/estado?empresa_id=${a.empresaId}`, { segredo: SEGREDO });
-  assert.deepEqual(r.json, { autorizado: true });
+  assert.equal(r.json.autorizado, true);
+  assert.ok(r.json.autorizado_em, 'autorizado_em presente mesmo bloqueada');
+  assert.deepEqual(Object.keys(r.json).sort(), ['autorizado', 'autorizado_em'], 'só os dois campos do contrato');
   // Regularizou o vencimento: verde de volta, sem reautorizar.
   r = await api(`/api/plataforma/empresas/${a.empresaId}/vencimento`, {
     method: 'POST', token: b.token, body: { vencimento: diaRelativo(30), motivo: 'teste selo regularizada' }

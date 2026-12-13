@@ -6051,7 +6051,8 @@ async function carregarPonteEdras(){
     : '<p class="card-sub" style="margin-top:8px">Nenhuma autorização registrada ainda.</p>';
   const leiturasHtml = (a.leituras||[]).length
     ? '<ul style="margin:8px 0 0 18px;font-size:13px;line-height:1.7">' + a.leituras.slice(0,10).map(function(l){
-        return '<li>' + escaparHtmlIntegracao(dataHoraBRDe(l.em)) + ' — ' + (l.resultado==='ok' ? 'diagnóstico lido pelo EDRAS' : 'leitura recusada (sem autorização)') + '</li>';
+        const rotulo = { ok:'diagnóstico lido pelo EDRAS', sem_autorizacao:'diagnóstico recusado (sem autorização)', estado_autorizado:'estado do selo lido (autorizado)', estado_sem_autorizacao:'estado do selo lido (sem autorização)' }[l.resultado] || l.resultado;
+        return '<li>' + escaparHtmlIntegracao(dataHoraBRDe(l.em)) + ' — ' + escaparHtmlIntegracao(rotulo) + '</li>';
       }).join('') + '</ul>'
     : '<p class="card-sub" style="margin-top:8px">Nenhuma leitura do EDRAS registrada ainda.</p>';
   box.innerHTML = '<div class="card-title" style="font-size:15px"><i data-lucide="radar"></i> EDRAS 360° — diagnóstico autorizado '

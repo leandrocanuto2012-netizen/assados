@@ -20,7 +20,9 @@
  *   GET  /api/ponte-edras/ecossistema   (qualquer usuário logado da
  *        empresa: estado do selo LcA ECO AI / LcA ERP, só booleanos)
  *   GET  /api/ponte-edras/estado?empresa_id=<id>
- *        header X-Ponte-Secret: só { autorizado: true|false }
+ *        header X-Ponte-Secret: só { autorizado, autorizado_em }
+ *        sem env -> 503 · segredo errado/ausente -> 401
+ *        empresa inexistente -> 404 (só depois do segredo válido)
  *   GET  /api/ponte-edras/diagnostico?empresa_id=<id>
  *        header X-Ponte-Secret = env PONTE_EDRAS_SECRET
  *        sem env -> 503 · segredo errado/ausente -> 401
@@ -52,7 +54,9 @@ function estadoPadrao() {
     autorizado_em: null,
     autorizado_por: null, // { matricula, nome }
     historico: [], // [{ acao: 'autorizou'|'revogou', em, por: {matricula, nome} }]
-    leituras: [] // [{ em, resultado: 'ok'|'sem_autorizacao' }]
+    // [{ em, resultado: 'ok'|'sem_autorizacao' (diagnóstico) |
+    //    'estado_autorizado'|'estado_sem_autorizacao' (selo/estado) }]
+    leituras: []
   };
 }
 
@@ -78,7 +82,7 @@ function normalizarEstado(bruto) {
   }
   if (Array.isArray(bruto.leituras)) {
     estado.leituras = bruto.leituras
-      .filter(l => l && l.em && (l.resultado === 'ok' || l.resultado === 'sem_autorizacao'))
+      .filter(l => l && l.em && ['ok', 'sem_autorizacao', 'estado_autorizado', 'estado_sem_autorizacao'].includes(l.resultado))
       .map(l => ({ em: String(l.em), resultado: l.resultado }))
       .slice(-LEITURAS_MAX);
   }

@@ -2470,13 +2470,16 @@ app.get('/api/ponte-edras/ecossistema', (req, res) => {
 });
 
 // Estado mínimo para o selo do lado EDRAS (rota pública no
-// permissoes.js, autenticada pelo segredo — nunca por sessão):
-// responde SÓ { autorizado: true|false }. Sem env -> 503; segredo
-// errado/ausente -> 401 (antes de olhar a empresa: não confirma
-// existência para quem não tem o segredo); empresa inexistente ou
-// sem opt-in -> { autorizado: false }. Sem auditoria de leitura:
-// não sai dado nenhum, só o booleano do opt-in.
-app.get('/api/ponte-edras/estado', (req, res) => {
+// permissoes.js, autenticada pelo segredo — nunca por sessão).
+// Contrato consumido pelo EDRAS já publicado: sucesso responde SÓ
+// { autorizado: true|false, autorizado_em: <ISO|null> }, conforme
+// o opt-in. Sem env -> 503; segredo errado/ausente -> 401 (antes de
+// olhar a empresa: quem não tem o segredo não confirma existência);
+// empresa inexistente -> 404 (só com segredo válido, servidor a
+// servidor). A leitura de estado fica registrada na auditoria
+// visível ao ADM (resultado estado_autorizado/
+// estado_sem_autorizacao); 401/503/404 não gravam.
+app.get('/api/ponte-edras/estado', async (req, res) => {
   const segredoServidor = String(process.env.PONTE_EDRAS_SECRET || '');
   if (!segredoServidor.trim()) {
     return res.status(503).json({ erro: 'Ponte EDRAS não configurada' });
@@ -2491,8 +2494,22 @@ app.get('/api/ponte-edras/estado', (req, res) => {
     return res.status(400).json({ erro: 'Informe empresa_id válido.' });
   }
   const empresa = empresaAssinaturaDe(empresaId);
-  const autorizado = empresa ? lerEstadoPonteEdras(empresa.id).autorizado === true : false;
-  res.json({ autorizado });
+  if (!empresa) {
+    return res.status(404).json({ erro: 'Empresa não encontrada' });
+  }
+  const estado = lerEstadoPonteEdras(empresa.id);
+  const autorizado = estado.autorizado === true;
+  try {
+    await gravarEstadoPonteEdras(empresa.id, ponteEdras.registrarLeitura(estado, {
+      em: agora(),
+      resultado: autorizado ? 'estado_autorizado' : 'estado_sem_autorizacao'
+    }));
+  } catch (e) {
+    // Falha ao auditar não muda a resposta do contrato (padrão do
+    // diagnóstico): registra no log e o estado segue o opt-in.
+    console.error('[ponte-edras] falha ao auditar leitura de estado da empresa ' + empresa.id + ':', e.message);
+  }
+  res.json({ autorizado, autorizado_em: autorizado ? estado.autorizado_em : null });
 });
 
 // Leitura do EDRAS (rota pública no permissoes.js, autenticada pelo
