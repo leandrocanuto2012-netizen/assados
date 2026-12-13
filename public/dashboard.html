@@ -7700,7 +7700,7 @@ function dataHoraBRDash(iso){ return iso ? new Date(iso).toLocaleString('pt-BR')
 async function renderTiSuporte(){
   const c = document.getElementById('content');
   c.innerHTML = '<h1 class="page-title">Tecnologia e Informação (TI)</h1>'
-    + '<p class="page-sub">Suporte do ERP: dados, login, e-mail, acessos e helpdesk físico — ponto, rede, impressora, equipamentos, datashow/evento e servidor externo/VPN. Onde conferir se está tudo no ar, quem pode acessar o quê e o que fazer quando um login trava — sem ficar tentando senha no chute.</p>'
+    + '<p class="page-sub">Suporte do ERP: dados, login, e-mail, acessos e helpdesk físico — ponto, rede, impressora, equipamentos, datashow/evento e servidor externo. Onde conferir se está tudo no ar, quem pode acessar o quê e o que fazer quando um login trava — sem ficar tentando senha no chute.</p>'
     + '<div class="card"><div class="card-title"><i data-lucide="activity"></i> Conexão e saúde do sistema</div>'
     + '<div id="tiStatusBox"><p class="page-sub">Testando a conexão com o servidor…</p></div>'
     + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">'
@@ -7744,7 +7744,7 @@ async function renderTiSuporte(){
     + '<li><b>Configurar impressora:</b> impressora de cupom/cozinha e A4 — liga, confere papel e cabo/rede, imprime página de teste; no PDV, confirma se é a impressora padrão da unidade antes de trocar driver.</li>'
     + '<li><b>Instalar equipamento:</b> computador, leitor de código, balança, gaveta — desembala, liga, conecta na rede da loja, testa com uma venda de teste e só depois libera pro uso; anota patrimônio/etiqueta no chamado.</li>'
     + '<li><b>Datashow e evento:</b> testa antes do evento — cabo HDMI, som, resolução e controle; deixa cabo reserva e notebook com a apresentação já aberta; chega 30 min antes pra montar com calma.</li>'
-    + '<li><b>Servidor externo e VPN:</b> acesso de fora da loja só por VPN com login próprio de cada pessoa (nunca senha compartilhada); caiu a VPN, confere internet das duas pontas antes de mexer em configuração; quem saiu da empresa tem o acesso cortado no mesmo dia.</li>'
+    + '<li><b>Servidor externo:</b> o ERP fica na nuvem e abre de qualquer lugar pelo endereço HTTPS, com login próprio de cada pessoa (nunca senha compartilhada) e verificação em 2 etapas pra quem ativou; quem saiu da empresa tem o acesso cortado no mesmo dia.</li>'
     + '</ul><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">'
     + '<button class="btn btn-secondary" onclick="showView(\'chamados\')">Abrir chamado físico</button>'
     + '<button class="btn btn-secondary" onclick="showView(\'patrimonio\')">Patrimônio / equipamentos</button>'
