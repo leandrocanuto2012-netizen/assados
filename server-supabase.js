@@ -3852,10 +3852,12 @@ app.post('/api/login', (req, res) => {
 // e o funcionário ADM (senha só como hash scrypt). Tudo entra no DB em
 // memória e o saveDB persiste por upsert — o login já funciona sem restart.
 // Decisões desta fase:
-// - Matrícula do ADM NÃO pode existir em nenhuma outra empresa: o
-//   login_security ainda é chaveado só por matrícula (bloqueio de
-//   tentativas seria compartilhado entre empresas). A chave composta
-//   (empresa_id + matrícula) é a sql/23 futura; até lá, recusar é o seguro.
+// - Matrícula do ADM pode repetir em empresa/grupo diferente: a
+//   unicidade é por empresa (sql/23, UNIQUE(matricula, empresa_id)),
+//   o login desambigua pela senha e o login_security já é chaveado
+//   por (matricula, empresa_id). Regra do Leandro (2026-12-13):
+//   matrícula só não duplica dentro do mesmo grupo/empresa/filial;
+//   barrar globalmente era erro de lógica.
 // - IDs via nextId() (max(id)+1 em memória), padrão do servidor — a
 //   coluna unidades.id não é auto-gerada no banco vivo.
 // - Anti-abuso mínimo: no máximo 5 cadastros por IP por hora (memória).
@@ -3915,11 +3917,9 @@ app.post('/api/cadastro-empresa', async (req, res) => {
   DB.unidades = DB.unidades || [];
   DB.cargos = DB.cargos || [];
   DB.funcionarios = DB.funcionarios || [];
-  // Matrícula única entre TODAS as empresas nesta fase (ver comentário acima).
-  const matriculaEmUso = DB.funcionarios.some(f => String((f && f.matricula) || '').trim().toLowerCase() === matricula.toLowerCase());
-  if (matriculaEmUso) {
-    return res.status(409).json({ sucesso: false, erro: 'Esta matrícula já está em uso. Escolha outra matrícula para o administrador.' });
-  }
+  // Matrícula NÃO é conferida contra outras empresas: empresa nova
+  // nasce sem funcionários, então não há duplicidade dentro dela, e
+  // a mesma matrícula em outro grupo/empresa é permitida (ver acima).
   if (cnpj && DB.empresas.some(e => String((e && e.cnpj) || '').replace(/\D/g, '') === cnpj)) {
     return res.status(409).json({ sucesso: false, erro: 'Já existe uma empresa cadastrada com este CNPJ.' });
   }

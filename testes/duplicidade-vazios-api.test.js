@@ -112,8 +112,14 @@ test('duplicidade/vazios: recrutamento + cadastros principais sem duplicar e sem
   const cadastro = await api('/api/cadastro-empresa', { method: 'POST',
     body: { nome_empresa: 'Empresa Duplicidade', nome_adm: 'Adm Dup', email: 'dup@exemplo.com', matricula: 'TST-DUP-ADM', senha: SENHA } });
   assert.equal(cadastro.json.sucesso, true, JSON.stringify(cadastro.json));
-  recusado(await api('/api/cadastro-empresa', { method: 'POST',
-    body: { nome_empresa: 'Outra Empresa', nome_adm: 'Adm Dois', email: 'dois@exemplo.com', matricula: 'tst-dup-adm', senha: SENHA } }), 409, 'matrícula já está em uso');
+  // Matrícula igual em OUTRA empresa/grupo é permitida (regra do
+  // Leandro, 2026-12-13): unicidade é por empresa, login desambigua
+  // pela senha. Senha diferente aqui para o login cair na empresa certa.
+  const cadastroOutra = await api('/api/cadastro-empresa', { method: 'POST',
+    body: { nome_empresa: 'Outra Empresa', nome_adm: 'Adm Dois', email: 'dois@exemplo.com', matricula: 'tst-dup-adm', senha: SENHA + '-outra' } });
+  assert.equal(cadastroOutra.json.sucesso, true, JSON.stringify(cadastroOutra.json));
+  const loginOutra = await api('/api/login', { method: 'POST', body: { matricula: 'tst-dup-adm', senha: SENHA + '-outra' } });
+  assert.ok(loginOutra.json.token || loginOutra.json.sessao_token, JSON.stringify(loginOutra.json));
   const login = await api('/api/login', { method: 'POST', body: { matricula: 'TST-DUP-ADM', senha: SENHA } });
   const token = login.json.token || login.json.sessao_token;
   assert.ok(token);
