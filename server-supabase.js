@@ -513,7 +513,7 @@ app.use((req, res, next) => {
   // ERP). Ficam livres login/status/identidade e a vitrine com ?loja=.
   if (permissoes.rotaPublica(req.method, caminho)
     && (req.loja_empresa_id
-      || ['/api/login', '/api/logout', '/api/status', '/api/health', '/api/empresa-publica', '/api/ponte-edras/diagnostico', '/api/ponte-edras/estado'].includes(caminho) || caminho.startsWith('/api/conector/v1/'))) {
+      || ['/api/login', '/api/logout', '/api/status', '/api/health', '/api/empresa-publica', '/api/ponte-edras/diagnostico', '/api/ponte-edras/estado', '/api/ponte-edras/grupos'].includes(caminho) || caminho.startsWith('/api/conector/v1/'))) {
     return next();
   }
   if (usuario.tipo_usuario === 'diretoria' || usuario.tipo_sessao === 'diretoria') return next();
@@ -3673,6 +3673,43 @@ function resumoConectorIa(acesso) {
 // Menu/tela: qualquer logado pergunta se tem acesso (ADM ou
 // liberado). Sem liberação, o menu nem aparece; a regra de verdade
 // continua sendo a checagem em cada rota de gestão.
+// Visão de grupos para o Admin Geral do EDRAS (pedido do Leandro
+// 2026-12-13: faltou visão de grupos no painel). Mesmo segredo da
+// ponte; só estrutura (grupo, empresas membros, segmento, quantidade
+// de diretores) — nenhum dado pessoal de diretor sai daqui.
+app.get('/api/ponte-edras/grupos', (req, res) => {
+  const segredoServidor = String(process.env.PONTE_EDRAS_SECRET || '');
+  if (!segredoServidor.trim()) {
+    return res.status(503).json({ erro: 'Ponte EDRAS não configurada' });
+  }
+  if (!ponteEdras.segredoConfere(req.get('X-Ponte-Secret'), segredoServidor)) {
+    return res.status(401).json({ erro: 'Segredo da ponte inválido ou ausente' });
+  }
+  if (!GRUPOS_MIGRACAO_OK) {
+    return res.json({ ok: true, sem_dados: true, gerado_em: agora(), total_grupos: null, total_empresas_em_grupo: null, total_diretores: null, grupos: [] });
+  }
+  const grupos = (DB.grupos || []).map(g => ({
+    id: g.id,
+    nome: g.nome || '',
+    ativo: g.ativo !== false,
+    empresas: empresasDoGrupo(g.id).map(e => ({
+      empresa_id: Number(e.id),
+      nome: e.nome || e.razao_social || ('#' + e.id),
+      segmento: String(configSistema('empresa_segmento', e.id) || '').trim() || null
+    })),
+    diretores: (DB.grupo_diretores || []).filter(d => Number(d.grupo_id) === Number(g.id)).length
+  }));
+  return res.json({
+    ok: true,
+    sem_dados: false,
+    gerado_em: agora(),
+    total_grupos: grupos.length,
+    total_empresas_em_grupo: grupos.reduce((s, g) => s + g.empresas.length, 0),
+    total_diretores: grupos.reduce((s, g) => s + g.diretores, 0),
+    grupos
+  });
+});
+
 app.get('/api/conector-ia/acesso', (req, res) => {
   if (req.usuario && (req.usuario.tipo_usuario === 'diretoria' || req.usuario.tipo_sessao === 'diretoria')) {
     return res.json({ sucesso: true, acesso: false, eh_adm: false, liberacao: null });
