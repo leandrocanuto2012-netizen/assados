@@ -2697,6 +2697,26 @@ app.get('/api/plataforma/grupos', (req, res) => {
   }));
   res.json({ sucesso: true, grupos });
 });
+// Renomear grupo (Admin Geral + senha): corrige nome gravado errado
+// (ex.: "[object Object]" de cadastro antigo) sem apagar o grupo.
+app.post('/api/plataforma/grupos/:id/renomear', async (req, res) => {
+  if (!ehAdminGeral(req.usuario)) return responderErro(res, 403, 'Somente o administrador geral/plataforma pode renomear grupo.');
+  const grupo = grupoPorId(req.params.id);
+  if (!grupo) return responderErro(res, 404, 'Grupo não encontrado.');
+  const nome = String((req.body || {}).nome || '').trim().slice(0, 120);
+  if (nome.length < 2 || nome === '[object Object]') return responderErro(res, 400, 'Informe o novo nome do grupo.');
+  const funcionario = (DB.funcionarios || []).find(f => String(f.id) === String(req.usuario && req.usuario.id))
+    || (DB.funcionarios || []).find(f => String(f.matricula) === String(req.usuario && req.usuario.matricula) && Number(f.empresa_id || EMPRESA_PADRAO) === EMPRESA_PADRAO);
+  if (!senhaConfere(funcionario, String((req.body || {}).senha_usuario || ''))) return responderErro(res, 403, 'Senha do administrador não confere.');
+  const nomeAnterior = grupo.nome;
+  grupo.nome = nome;
+  grupo.atualizado_em = agora();
+  if (USAR_SUPABASE) {
+    const { error } = await supabase.from('grupos').update({ nome, atualizado_em: grupo.atualizado_em }).eq('id', grupo.id);
+    if (error) { grupo.nome = nomeAnterior; return responderErro(res, 500, 'Não foi possível gravar o novo nome: ' + error.message); }
+  } else saveDB();
+  return res.json({ sucesso: true, grupo: { id: grupo.id, nome: grupo.nome }, nome_anterior: nomeAnterior });
+});
 app.post('/api/plataforma/grupos/:id/excluir', async (req, res) => {
   if (gruposIndisponiveis(res)) return;
   const grupo = grupoPorId(Number(req.params.id));
