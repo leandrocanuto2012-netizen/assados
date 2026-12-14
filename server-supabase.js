@@ -583,6 +583,12 @@ app.use((req, res, next) => {
 // login/logout, presença, acesso/evento do site, webhook/chat do bot e
 // criação de backup. A gravação dessas continua na fila com retry.
 const ROTAS_SEM_ESPERA_PERSISTENCIA = [
+  // Cadastro de empresa confirma a persistência DIRETO na rota (upserts
+  // aguardados de empresas/unidades/cargos/funcionarios antes do 201).
+  // Esperar também a fila geral fazia sucesso real virar 503 quando outra
+  // tabela falhava/demorava (2026-12-14: conta criada, tela dizia não
+  // confirmado). A fila continua retentando o restante em segundo plano.
+  /^\/api\/cadastro-empresa(\/confirmar)?$/,
   /^\/api\/login$/, /^\/api\/login\/dois-fatores(\/email)?$/, /^\/api\/logout$/, /^\/api\/presenca$/,
   /^\/api\/site\/(acesso|evento)$/,
   /^\/api\/bot\/(webhook|chat|responder)$/,
@@ -4799,6 +4805,36 @@ app.post('/api/cadastro-empresa', async (req, res) => {
     matricula: adm.matricula,
     mensagem: 'Conta criada! Você tem 30 dias grátis. Entre com a matrícula e a senha que você cadastrou.'
   });
+});
+
+// Confirmação pós-cadastro: o criar-conta consulta aqui quando a resposta
+// do cadastro vier como persistência pendente, antes de mostrar qualquer
+// mensagem de "não confirmado". Só confirma com matrícula + senha que
+// conferem (mesma prova do login), na memória e, se preciso, no banco.
+const confirmacoesCadastroPorIp = new Map();
+app.post('/api/cadastro-empresa/confirmar', async (req, res) => {
+  const ip = String(req.ip || (req.headers && req.headers['x-forwarded-for']) || 'sem-ip').split(',')[0].trim();
+  const agoraMs = Date.now();
+  const recentes = (confirmacoesCadastroPorIp.get(ip) || []).filter(t => agoraMs - t < 3600000);
+  if (recentes.length >= 60) return res.status(429).json({ sucesso: false, confirmado: false, erro: 'Muitas tentativas. Aguarde e tente entrar com a matrícula e a senha cadastradas.' });
+  recentes.push(agoraMs); confirmacoesCadastroPorIp.set(ip, recentes);
+  const matricula = String((req.body && req.body.matricula) || '').trim();
+  const senha = typeof (req.body && req.body.senha) === 'string' ? req.body.senha : '';
+  if (!matricula || !senha) return res.status(400).json({ sucesso: false, confirmado: false, erro: 'Informe a matrícula e a senha cadastradas.' });
+  const confere = (f) => f && String(f.matricula || '').trim().toLowerCase() === matricula.toLowerCase()
+    && f.status !== 'INATIVO' && verificarSenha(f.senha_hash, senha);
+  let func = (DB.funcionarios || []).find(confere);
+  if (!func && USAR_SUPABASE) {
+    try {
+      const { data, error } = await supabase.from('funcionarios').select('matricula,senha_hash,status,empresa_id').eq('matricula', matricula);
+      if (!error) func = (data || []).find(confere);
+    } catch (e) { /* confirmação indisponível: responde não confirmado, sem erro técnico */ }
+  }
+  if (!func) return res.status(404).json({ sucesso: false, confirmado: false, erro: 'Conta ainda não confirmada. Aguarde alguns segundos e tente entrar com a matrícula e a senha cadastradas.' });
+  const empresa = (DB.empresas || []).find(e => Number(e.id) === Number(func.empresa_id));
+  return res.json({ sucesso: true, confirmado: true, matricula: func.matricula,
+    empresa: empresa ? { id: empresa.id, nome: empresa.nome, trial_ate: empresa.trial_ate } : null,
+    mensagem: 'Conta criada! Você tem 30 dias grátis. Entre com a matrícula e a senha que você cadastrou.' });
 });
 
 // Validação real da senha de confirmação (o front chamava este endpoint,

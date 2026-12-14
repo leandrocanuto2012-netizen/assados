@@ -123,12 +123,31 @@ document.getElementById('formCadastro').addEventListener('submit', async functio
       cache: 'no-store'
     });
     var j = await r.json().catch(function () { return {}; });
-    if (!r.ok || !j.sucesso) throw new Error(j.erro || 'Não foi possível criar a conta agora. Tente novamente.');
+    // Persistência pendente não é fracasso: a conta pode já estar criada.
+    // Confirma por alguns segundos (matrícula + senha) antes de mostrar
+    // qualquer mensagem de não confirmado.
+    if ((!r.ok || !j.sucesso) && j.persistencia_pendente) {
+      btn.textContent = (window.LCA_I18N && LCA_I18N.t) ? LCA_I18N.t('Confirmando sua conta...') : 'Confirmando sua conta...';
+      for (var tentativa = 0; tentativa < 15 && (!j || !j.sucesso); tentativa++) {
+        await new Promise(function (resolve) { setTimeout(resolve, 2000); });
+        try {
+          var rc = await fetch('/api/cadastro-empresa/confirmar', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ matricula: dados.matricula, senha: dados.senha }), cache: 'no-store'
+          });
+          var jc = await rc.json().catch(function () { return {}; });
+          if (rc.ok && jc.sucesso && jc.confirmado) j = jc;
+        } catch (e2) { /* segue tentando até o limite */ }
+      }
+      if (!j.sucesso) throw new Error('Não foi possível confirmar o salvamento agora. Aguarde alguns segundos e confira a lista antes de repetir — o sistema continua tentando salvar automaticamente.');
+    }
+    if (!j.sucesso) throw new Error(j.erro || 'Não foi possível criar a conta agora. Tente novamente.');
+    var t = function (texto) { return (window.LCA_I18N && LCA_I18N.t) ? LCA_I18N.t(texto) : texto; };
     document.getElementById('formCadastro').style.display = 'none';
-    ok.textContent = 'Conta criada com sucesso! 🎉\nEmpresa: ' + (j.empresa && j.empresa.nome ? j.empresa.nome : dados.nome_empresa) +
-      '\nMatrícula: ' + j.matricula +
-      '\nPeríodo grátis até: ' + String((j.empresa && j.empresa.trial_ate) || '').split('-').reverse().join('/') +
-      '\n\nAgora entre com a matrícula e a senha que você cadastrou.';
+    ok.textContent = t('Conta criada com sucesso! 🎉') + '\n' + t('Empresa:') + ' ' + (j.empresa && j.empresa.nome ? j.empresa.nome : dados.nome_empresa) +
+      '\n' + t('Matrícula:') + ' ' + (j.matricula || dados.matricula) +
+      ((j.empresa && j.empresa.trial_ate) ? '\n' + t('Período grátis até:') + ' ' + String(j.empresa.trial_ate).split('-').reverse().join('/') : '') +
+      '\n\n' + t('Agora entre com a matrícula e a senha que você cadastrou.');
     var a = document.createElement('a');
     a.href = '/login.html';
     a.className = 'btn-entrar';
@@ -136,7 +155,7 @@ document.getElementById('formCadastro').addEventListener('submit', async functio
     a.style.textAlign = 'center';
     a.style.lineHeight = '52px';
     a.style.textDecoration = 'none';
-    a.textContent = 'Entrar no LcA-ERP';
+    a.textContent = t('Entrar no LcA-ERP');
     ok.parentNode.insertBefore(a, ok.nextSibling);
   } catch (e) {
     err.textContent = (window.LCA_I18N && LCA_I18N.sanitizarErro) ? LCA_I18N.sanitizarErro(e.message) : 'Não foi possível criar a conta agora. Tente novamente.';

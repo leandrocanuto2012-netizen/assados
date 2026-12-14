@@ -201,6 +201,7 @@ const ROTAS_PUBLICAS = [
   // a unidade matriz, os cargos padrão e o ADM, com trial de 30 dias.
   // A rota valida tudo e tem limite anti-abuso por IP no servidor.
   { metodo: 'POST', re: /^\/api\/cadastro-empresa$/ },
+  { metodo: 'POST', re: /^\/api\/cadastro-empresa\/confirmar$/ },
   { metodo: 'POST', re: /^\/api\/senha\/solicitar$/ },
   { metodo: 'POST', re: /^\/api\/logout$/ },
   { metodo: 'POST', re: /^\/api\/bot\/webhook$/ },
