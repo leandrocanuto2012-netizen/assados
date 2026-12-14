@@ -34,12 +34,12 @@ const MODULOS_POR_ROLE = {
   producao: ['fichas-tecnicas', 'ordens-servico', 'producao', 'estoque'],
   'produção': ['fichas-tecnicas', 'ordens-servico', 'producao', 'estoque'],
   caixa: ['pdv-usuario', 'caixa', 'ponto-usuario', 'pedidos-site'],
-  vendedor: ['pdv-usuario', 'caixa', 'vendas', 'comandas', 'clientes', 'pedidos-site', 'atendimento', 'crm_leads'],
+  vendedor: ['pdv-usuario', 'caixa', 'vendas', 'comandas', 'clientes', 'pedidos-site', 'atendimento', 'crm', 'clientes-crm', 'crm_leads'],
   atendente: ['pdv-usuario', 'caixa', 'clientes', 'ponto-usuario'],
   financeiro: ['contas', 'tesouraria', 'fluxo-caixa', 'conciliacao', 'boletos', 'notas-fiscais', 'vendas', 'pedidos-site'],
   rh: ['funcionarios', 'cargos', 'ponto', 'ferias', 'holerites', 'rescisao', 'documentos-rh', 'checklists', 'rh-folha'],
-  supervisor: ['caixa', 'vendas', 'comandas', 'clientes', 'produtos', 'fornecedores', 'compras', 'devolucoes', 'estoque', 'ponto', 'checklists', 'logistica', 'chamados', 'pedidos-site'],
-  gerente: ['caixa', 'pdv-emergencial', 'configuracao-pdv', 'produtos', 'clientes', 'fornecedores', 'funcionarios', 'cargos', 'unidades', 'patrimonio', 'imoveis', 'fichas-tecnicas', 'ordens-servico', 'producao', 'vendas', 'comandas', 'pedidos-site', 'atendimento', 'eventos', 'estoque', 'compras', 'devolucoes', 'contas', 'tesouraria', 'notas-fiscais', 'boletos', 'ifood', 'integracoes', 'metas', 'autorizacoes', 'ponto', 'ferias', 'holerites', 'rescisao', 'documentos-rh', 'logistica', 'checklists', 'chamados', 'protocolo-entregas']
+  supervisor: ['caixa', 'vendas', 'comandas', 'clientes', 'produtos', 'fornecedores', 'compras', 'devolucoes', 'estoque', 'ponto', 'checklists', 'logistica', 'chamados', 'pedidos-site', 'crm', 'clientes-crm', 'crm_leads'],
+  gerente: ['caixa', 'pdv-emergencial', 'configuracao-pdv', 'produtos', 'clientes', 'fornecedores', 'funcionarios', 'cargos', 'unidades', 'patrimonio', 'imoveis', 'fichas-tecnicas', 'ordens-servico', 'producao', 'vendas', 'comandas', 'pedidos-site', 'atendimento', 'eventos', 'estoque', 'compras', 'devolucoes', 'contas', 'tesouraria', 'notas-fiscais', 'boletos', 'ifood', 'integracoes', 'metas', 'autorizacoes', 'ponto', 'ferias', 'holerites', 'rescisao', 'documentos-rh', 'logistica', 'checklists', 'chamados', 'protocolo-entregas', 'crm', 'clientes-crm', 'crm_leads']
 };
 
 const NIVEIS_ROLE = { operador: 1, producao: 2, 'produção': 2, caixa: 3, vendedor: 3, atendente: 3, supervisor: 4, financeiro: 4, rh: 4, gerente: 5 };
@@ -47,8 +47,8 @@ const NIVEIS_ROLE = { operador: 1, producao: 2, 'produção': 2, caixa: 3, vende
 const MODULOS_POR_NIVEL = {
   1: ['pdv-usuario', 'caixa', 'ponto-usuario'],
   2: ['fichas-tecnicas', 'ordens-servico', 'producao', 'estoque'],
-  3: ['caixa', 'vendas', 'comandas', 'clientes', 'pedidos-site', 'atendimento', 'eventos'],
-  4: ['produtos', 'fornecedores', 'compras', 'devolucoes', 'metas', 'ponto', 'checklists', 'logistica', 'chamados', 'protocolo-entregas', 'gerente'],
+  3: ['caixa', 'vendas', 'comandas', 'clientes', 'pedidos-site', 'atendimento', 'eventos', 'crm', 'clientes-crm', 'crm_leads'],
+  4: ['produtos', 'fornecedores', 'compras', 'devolucoes', 'metas', 'ponto', 'checklists', 'logistica', 'chamados', 'protocolo-entregas', 'gerente', 'clientes', 'crm', 'clientes-crm', 'crm_leads'],
   5: MODULOS_POR_ROLE.gerente
 };
 
@@ -323,7 +323,7 @@ const POLITICA = {
   'checklist': { ler: 'checklists', escrever: 'checklists' },
   'bot': { ler: 'bot-config', escrever: 'bot-config' },
   'ia-vendas': { ler: 'ia-vendas', escrever: 'ia-vendas' },
-  'crm': { ler: 'clientes', escrever: 'clientes' },
+  'crm': { ler: ['clientes', 'crm', 'clientes-crm', 'crm_leads'], escrever: ['clientes', 'crm', 'clientes-crm', 'crm_leads'] },
   'boletos': { ler: 'boletos', escrever: 'boletos' },
   'ifood': { ler: 'ifood', escrever: 'ifood' },
   'lojas': { ler: null },
@@ -343,7 +343,7 @@ const POLITICA = {
   'treinamentos': { ler: null, escrever: 'admin' },
   'viagens': { ler: null, escrever: 'admin' },
   'suporte': { ler: null, escrever: null },
-  'leads': { ler: 'crm', escrever: 'crm' },
+  'leads': { ler: ['crm', 'clientes-crm', 'crm_leads'], escrever: ['crm', 'clientes-crm', 'crm_leads'] },
   'lgpd': { ler: null, escrever: null },
   'site': { ler: 'site-pedidos', escrever: 'site-pedidos' },
   'pdv': { ler: null, escrever: null },

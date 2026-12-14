@@ -661,6 +661,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
         <div class="menu-item" data-view="clientes-crm" onclick="showView('clientes-crm')"><i data-lucide="users"></i> Clientes — CRM</div>
         <div class="menu-item" data-view="clientes-crm-local" onclick="showView('clientes-crm-local')"><i data-lucide="users"></i> Clientes — CRM (neste aparelho)</div>
         <div class="menu-item" data-view="crm" onclick="showView('crm')"><i data-lucide="phone-call"></i> CRM / Contatos</div>
+        <div class="menu-item" data-view="crm_leads" onclick="showView('crm_leads')"><i data-lucide="target"></i> CRM — leads</div>
         <div class="menu-item" data-view="fornecedores" onclick="showView('fornecedores')"><i data-lucide="truck"></i> Fornecedores</div>
         <div class="menu-item" data-view="unidades" onclick="showView('unidades')"><i data-lucide="building-2"></i> Unidades (Matriz/Filial)</div>
         <div class="menu-item" data-view="patrimonio" onclick="showView('patrimonio')"><i data-lucide="armchair"></i> Patrimônio</div>
@@ -1544,7 +1545,7 @@ const MODULOS_ALIMENTACAO = ['comandas', 'comandas-mesas', 'fichas-tecnicas', 'o
 /* Mapa de módulos essenciais por segmento (aba Segmento). Base = o que
    todo comércio usa; extras = o essencial de cada segmento. Os módulos
    de alimentação valem para todo segmento de alimentação. */
-const MODULOS_BASE = ['dashboard', 'caixa', 'pdv', 'vendas', 'estoque', 'compras', 'contas', 'financeiro', 'fluxo-caixa', 'notas-fiscais', 'notas', 'boletos', 'clientes', 'crm', 'clientes-crm', 'funcionarios', 'ponto', 'meeting', 'agenda', 'post-its', 'calculadora', 'configuracoes'];
+const MODULOS_BASE = ['dashboard', 'caixa', 'pdv', 'vendas', 'estoque', 'compras', 'contas', 'financeiro', 'fluxo-caixa', 'notas-fiscais', 'notas', 'boletos', 'clientes', 'crm', 'clientes-crm', 'crm_leads', 'funcionarios', 'ponto', 'meeting', 'agenda', 'post-its', 'calculadora', 'configuracoes'];
 const MODULOS_EXTRAS_SEGMENTO = {
   acougue: ['comandas', 'pedidos', 'fichas-tecnicas', 'producao', 'producao-controle', 'eventos'],
   mercearia: ['pedidos', 'pedidos-site'],
@@ -2134,12 +2135,12 @@ function perfilPersonalizadoDoUsuario(){
     producao:['fichas-tecnicas','ordens-servico','producao','estoque'],
     'produção':['fichas-tecnicas','ordens-servico','producao','estoque'],
     caixa:['pdv-usuario','caixa','ponto-usuario','pedidos-site'],
-    vendedor:['pdv-usuario','caixa','vendas','comandas','clientes','pedidos-site','atendimento','crm_leads'],
+    vendedor:['pdv-usuario','caixa','vendas','comandas','clientes','pedidos-site','atendimento','crm','clientes-crm','crm_leads'],
     atendente:['pdv-usuario','caixa','clientes','ponto-usuario'],
     financeiro:['contas','tesouraria','fluxo-caixa','conciliacao','boletos','notas-fiscais','vendas','pedidos-site'],
     rh:['funcionarios','cargos','ponto','ferias','holerites','rescisao','documentos-rh','checklists','rh-folha'],
-    supervisor:['caixa','vendas','comandas','clientes','produtos','fornecedores','compras','devolucoes','estoque','ponto','checklists','logistica','chamados','pedidos-site'],
-    gerente:['caixa','pdv-emergencial','configuracao-pdv','produtos','clientes','fornecedores','funcionarios','cargos','unidades','patrimonio','imoveis','fichas-tecnicas','ordens-servico','producao','vendas','comandas','pedidos-site','eventos','estoque','compras','devolucoes','contas','tesouraria','notas-fiscais','boletos','ifood','integracoes','metas','autorizacoes','ponto','ferias','holerites','rescisao','documentos-rh','logistica','checklists','chamados','protocolo-entregas','pdv','financeiro','tesouraria-bancos','notas','comandas-mesas','pedidos','clientes-crm','estoque-wms','producao-controle','frota','meeting']
+    supervisor:['caixa','vendas','comandas','clientes','produtos','fornecedores','compras','devolucoes','estoque','ponto','checklists','logistica','chamados','pedidos-site','crm','clientes-crm','crm_leads'],
+    gerente:['caixa','pdv-emergencial','configuracao-pdv','produtos','clientes','fornecedores','funcionarios','cargos','unidades','patrimonio','imoveis','fichas-tecnicas','ordens-servico','producao','vendas','comandas','pedidos-site','eventos','estoque','compras','devolucoes','contas','tesouraria','notas-fiscais','boletos','ifood','integracoes','metas','autorizacoes','ponto','ferias','holerites','rescisao','documentos-rh','logistica','checklists','chamados','protocolo-entregas','pdv','financeiro','tesouraria-bancos','notas','comandas-mesas','pedidos','clientes-crm','estoque-wms','producao-controle','frota','meeting','crm','clientes-crm','crm_leads']
   };
   const nivelInformado=Number(currentUser?.nivel_permissao||0);
   const niveis={operador:1,producao:2,'produção':2,caixa:3,vendedor:3,atendente:3,supervisor:4,financeiro:4,rh:4,gerente:5};
@@ -2147,9 +2148,9 @@ function perfilPersonalizadoDoUsuario(){
   const porNivel={
     1:['pdv-usuario','caixa','ponto-usuario'],
     2:['fichas-tecnicas','ordens-servico','producao','estoque'],
-    3:['caixa','vendas','comandas','clientes','pedidos-site','atendimento','eventos','crm_leads'],
-    4:['produtos','fornecedores','compras','devolucoes','metas','ponto','checklists','logistica','chamados','protocolo-entregas','gerente'],
-    5:['caixa','pdv-emergencial','configuracao-pdv','produtos','clientes','fornecedores','funcionarios','cargos','unidades','patrimonio','imoveis','fichas-tecnicas','ordens-servico','producao','vendas','comandas','pedidos-site','eventos','estoque','compras','devolucoes','contas','tesouraria','notas-fiscais','boletos','ifood','integracoes','metas','autorizacoes','ponto','ferias','holerites','rescisao','documentos-rh','logistica','checklists','chamados','protocolo-entregas','pdv','financeiro','tesouraria-bancos','notas','comandas-mesas','pedidos','clientes-crm','estoque-wms','producao-controle','frota','meeting']
+    3:['caixa','vendas','comandas','clientes','pedidos-site','atendimento','eventos','crm','clientes-crm','crm_leads'],
+    4:['produtos','fornecedores','compras','devolucoes','metas','ponto','checklists','logistica','chamados','protocolo-entregas','gerente','clientes','crm','clientes-crm','crm_leads'],
+    5:['caixa','pdv-emergencial','configuracao-pdv','produtos','clientes','fornecedores','funcionarios','cargos','unidades','patrimonio','imoveis','fichas-tecnicas','ordens-servico','producao','vendas','comandas','pedidos-site','eventos','estoque','compras','devolucoes','contas','tesouraria','notas-fiscais','boletos','ifood','integracoes','metas','autorizacoes','ponto','ferias','holerites','rescisao','documentos-rh','logistica','checklists','chamados','protocolo-entregas','pdv','financeiro','tesouraria-bancos','notas','comandas-mesas','pedidos','clientes-crm','estoque-wms','producao-controle','frota','meeting','crm','clientes-crm','crm_leads']
   };
   const modulos=(especiais[r]||porNivel[nivel]||[]).filter(modulo=>!MODULOS_SO_ADM_FRONT.includes(String(modulo)));
   /* Quem pode abrir a tela oficial pode abrir a gêmea "(neste aparelho)". */
