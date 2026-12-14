@@ -29,6 +29,7 @@ const MODULOS_SO_ADM = ['gerente', 'controle-matriz', 'matriz', 'gestao-sap', 'g
 // Caixa: SOMENTE Ponto e PDV. Atendente: PDV + consultar/cadastrar cliente
 // (+ Ponto, para bater o ponto). Gerente: telas operacionais, sem os
 // módulos só-de-ADM acima.
+const MODULOS_SEG_CORPORATIVA = ['seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto'];
 const MODULOS_POR_ROLE = {
   operador: ['pdv-usuario', 'caixa', 'ponto-usuario'],
   producao: ['fichas-tecnicas', 'ordens-servico', 'producao', 'estoque'],
@@ -38,17 +39,21 @@ const MODULOS_POR_ROLE = {
   atendente: ['pdv-usuario', 'caixa', 'clientes', 'ponto-usuario'],
   financeiro: ['contas', 'tesouraria', 'fluxo-caixa', 'conciliacao', 'boletos', 'notas-fiscais', 'vendas', 'pedidos-site'],
   rh: ['funcionarios', 'cargos', 'ponto', 'ferias', 'holerites', 'rescisao', 'documentos-rh', 'checklists', 'rh-folha'],
-  supervisor: ['caixa', 'vendas', 'comandas', 'clientes', 'produtos', 'fornecedores', 'compras', 'devolucoes', 'estoque', 'ponto', 'checklists', 'logistica', 'chamados', 'pedidos-site', 'crm', 'clientes-crm', 'crm_leads'],
-  gerente: ['caixa', 'pdv-emergencial', 'configuracao-pdv', 'produtos', 'clientes', 'fornecedores', 'funcionarios', 'cargos', 'unidades', 'patrimonio', 'imoveis', 'fichas-tecnicas', 'ordens-servico', 'producao', 'vendas', 'comandas', 'pedidos-site', 'atendimento', 'eventos', 'estoque', 'compras', 'devolucoes', 'contas', 'tesouraria', 'notas-fiscais', 'boletos', 'ifood', 'integracoes', 'metas', 'autorizacoes', 'ponto', 'ferias', 'holerites', 'rescisao', 'documentos-rh', 'logistica', 'checklists', 'chamados', 'protocolo-entregas', 'crm', 'clientes-crm', 'crm_leads']
+  supervisor: [...MODULOS_SEG_CORPORATIVA, 'caixa', 'vendas', 'comandas', 'clientes', 'produtos', 'fornecedores', 'compras', 'devolucoes', 'estoque', 'ponto', 'checklists', 'logistica', 'chamados', 'pedidos-site', 'crm', 'clientes-crm', 'crm_leads'],
+  gerente: [...MODULOS_SEG_CORPORATIVA, 'caixa', 'pdv-emergencial', 'configuracao-pdv', 'produtos', 'clientes', 'fornecedores', 'funcionarios', 'cargos', 'unidades', 'patrimonio', 'imoveis', 'fichas-tecnicas', 'ordens-servico', 'producao', 'vendas', 'comandas', 'pedidos-site', 'atendimento', 'eventos', 'estoque', 'compras', 'devolucoes', 'contas', 'tesouraria', 'notas-fiscais', 'boletos', 'ifood', 'integracoes', 'metas', 'autorizacoes', 'ponto', 'ferias', 'holerites', 'rescisao', 'documentos-rh', 'logistica', 'checklists', 'chamados', 'protocolo-entregas', 'crm', 'clientes-crm', 'crm_leads'],
+  vigilante: ['ponto-usuario', 'seg-online', 'seg-panicos', 'seg-ronda-fixa', 'seg-ronda-temporaria', 'seg-ronda-precaucoes'],
+  'lider-posto': [...MODULOS_SEG_CORPORATIVA, 'ponto', 'checklists', 'chamados'],
+  'supervisor-seguranca': [...MODULOS_SEG_CORPORATIVA, 'ponto', 'checklists', 'chamados', 'logistica', 'crm', 'clientes-crm', 'crm_leads'],
+  'coordenador-operacional': [...MODULOS_SEG_CORPORATIVA, 'funcionarios', 'cargos', 'ponto', 'checklists', 'chamados', 'logistica', 'crm', 'clientes-crm', 'crm_leads', 'contas']
 };
 
-const NIVEIS_ROLE = { operador: 1, producao: 2, 'produção': 2, caixa: 3, vendedor: 3, atendente: 3, supervisor: 4, financeiro: 4, rh: 4, gerente: 5 };
+const NIVEIS_ROLE = { operador: 1, producao: 2, 'produção': 2, caixa: 3, vendedor: 3, atendente: 3, supervisor: 4, financeiro: 4, rh: 4, gerente: 5, vigilante: 2, 'lider-posto': 4, 'supervisor-seguranca': 4, 'coordenador-operacional': 5 };
 
 const MODULOS_POR_NIVEL = {
   1: ['pdv-usuario', 'caixa', 'ponto-usuario'],
   2: ['fichas-tecnicas', 'ordens-servico', 'producao', 'estoque'],
   3: ['caixa', 'vendas', 'comandas', 'clientes', 'pedidos-site', 'atendimento', 'eventos', 'crm', 'clientes-crm', 'crm_leads'],
-  4: ['produtos', 'fornecedores', 'compras', 'devolucoes', 'metas', 'ponto', 'checklists', 'logistica', 'chamados', 'protocolo-entregas', 'gerente', 'clientes', 'crm', 'clientes-crm', 'crm_leads'],
+  4: [...MODULOS_SEG_CORPORATIVA, 'produtos', 'fornecedores', 'compras', 'devolucoes', 'metas', 'ponto', 'checklists', 'logistica', 'chamados', 'protocolo-entregas', 'gerente', 'clientes', 'crm', 'clientes-crm', 'crm_leads'],
   5: MODULOS_POR_ROLE.gerente
 };
 
@@ -386,7 +391,8 @@ const POLITICA = {
   'notificacoes': { ler: null, escrever: null },
   // Conector IA (gestão): o handler decide — só o ADM da empresa
   // cria/lista/revoga conectores da própria empresa.
-  'conector-ia': { ler: null, escrever: null }
+  'conector-ia': { ler: null, escrever: null },
+  'seg-corporativa': { ler: MODULOS_SEG_CORPORATIVA, escrever: MODULOS_SEG_CORPORATIVA }
 };
 
 // Exceções explícitas (subcaminho completo) que exigem administrador total.

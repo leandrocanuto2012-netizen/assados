@@ -4607,6 +4607,24 @@ const CARGOS_PADRAO_EMPRESA = [
   { nome: 'Vendedor', salario_base: 2000, role: 'vendedor', nivel_permissao: 3 },
   { nome: 'Produtor', salario_base: 2200, role: 'producao', nivel_permissao: 2 }
 ];
+const CARGOS_SEGURANCA_CORPORATIVA = [
+  { nome: 'Vigilante', salario_base: 2200, role: 'vigilante', nivel_permissao: 2 },
+  { nome: 'Líder de posto', salario_base: 3500, role: 'lider-posto', nivel_permissao: 4 },
+  { nome: 'Supervisor de segurança', salario_base: 3500, role: 'supervisor-seguranca', nivel_permissao: 4 },
+  { nome: 'Coordenador operacional', salario_base: 4500, role: 'coordenador-operacional', nivel_permissao: 5 }
+];
+function garantirCargosSegurancaCorporativa(empresaId) {
+  DB.cargos = DB.cargos || [];
+  const criados = [];
+  for (const padrao of CARGOS_SEGURANCA_CORPORATIVA) {
+    const existe = DB.cargos.some(c => Number(c.empresa_id || EMPRESA_PADRAO) === Number(empresaId) && String(c.nome || '').trim().toLowerCase() === padrao.nome.toLowerCase());
+    if (!existe) {
+      const cargo = { id: nextId('cargos'), nome: padrao.nome, salario_base: padrao.salario_base, role: padrao.role, nivel_permissao: padrao.nivel_permissao, descricao: 'Segmento Segurança Corporativa', ativo: true, empresa_id: Number(empresaId), criado_em: agora(), atualizado_em: agora() };
+      DB.cargos.push(cargo); criados.push(cargo);
+    }
+  }
+  return criados;
+}
 const cadastrosEmpresaPorIp = new Map();
 function cadastroEmpresaPermitido(req) {
   const ip = String(req.ip || (req.headers && req.headers['x-forwarded-for']) || 'sem-ip').split(',')[0].trim();
@@ -4662,12 +4680,14 @@ app.post('/api/cadastro-empresa', async (req, res) => {
   // igual; o plano escolhido passa a valer nos limites e no primeiro
   // pagamento. Sem escolha, plano 'trial' (testa tudo, escolhe depois).
   const planoEscolhido = assinatura.normalizarPlano(b.plano);
+  const segmentoEscolhido = String(b.segmento || '').trim();
+  if (segmentoEscolhido && !SEGMENTOS_EMPRESA[segmentoEscolhido]) return res.status(400).json({ sucesso: false, erro: 'Segmento inválido.' });
   const empresa = {
     id: Math.max(2, nextId('empresas')),
     nome: nomeEmpresa,
     razao_social: nomeEmpresa,
     cnpj: cnpj || null,
-    segmento: null,
+    segmento: segmentoEscolhido || null,
     plano: planoEscolhido || 'trial',
     trial_ate: trialAte,
     status: 'ativa',
@@ -4766,11 +4786,15 @@ app.post('/api/cadastro-empresa', async (req, res) => {
   } catch (e) {
     console.error('[CADASTRO-EMPRESA] estado inicial da assinatura não gravado (conta criada mesmo assim):', e.message);
   }
+  if (segmentoEscolhido) {
+    salvarConfigSistema('empresa_segmento', segmentoEscolhido, empresa.id);
+    if (segmentoEscolhido === 'seguranca_corporativa') garantirCargosSegurancaCorporativa(empresa.id);
+  }
   saveDB();
   console.log('[CADASTRO-EMPRESA] Nova empresa', empresa.id, nomeEmpresa, 'ADM', matricula, 'trial até', trialAte);
   return res.status(201).json({
     sucesso: true,
-    empresa: { id: empresa.id, nome: empresa.nome, plano: empresa.plano, trial_ate: empresa.trial_ate },
+    empresa: { id: empresa.id, nome: empresa.nome, plano: empresa.plano, trial_ate: empresa.trial_ate, segmento: empresa.segmento },
     assinatura: resumoAssinatura(empresa, adm),
     matricula: adm.matricula,
     mensagem: 'Conta criada! Você tem 30 dias grátis. Entre com a matrícula e a senha que você cadastrou.'
@@ -10654,6 +10678,88 @@ function exigirRecurso(recurso, res, req) {
   res.status(400).json({ sucesso: false, erro: 'Este recurso só vale para o segmento ' + nomes + '. Publique o segmento em Configurações > Segmento.' });
   return false;
 }
+
+// ===== SEGMENTO SEGURANÇA CORPORATIVA =====
+// Dados em JSON em configuracoes_sistema (chave 'seguranca_corporativa',
+// por empresa) — zero migração. Só vale com o segmento publicado.
+// Senha de cliente nunca em texto puro: entra como senha_cliente, sai
+// só o hash guardado (nunca devolvido) + flag senha_definida.
+const SEG_CORP_COLECOES = ['unidades', 'bases', 'viaturas', 'integracoes', 'contrassenhas', 'panicos', 'acessos_clientes', 'rondas_fixas', 'rondas_temporarias', 'rondas_precaucoes', 'reclamacoes', 'visitas_tecnicas', 'visitas_comerciais', 'instalacoes', 'trocas_equipamento', 'recolhimentos', 'suportes_remotos'];
+function lerSegCorporativa(empresaId) {
+  const dados = lerJSONConfig('seguranca_corporativa', {}, empresaId);
+  const saida = {};
+  for (const c of SEG_CORP_COLECOES) saida[c] = Array.isArray(dados[c]) ? dados[c] : [];
+  return saida;
+}
+function segCorporativaPublica(dados) {
+  const copia = JSON.parse(JSON.stringify(dados));
+  for (const r of copia.acessos_clientes || []) { r.senha_definida = Boolean(r.senha_hash); delete r.senha_hash; delete r.senha_cliente; }
+  return copia;
+}
+function exigirSegmentoSeguranca(req, res) {
+  if (segmentoEmpresa(empresaIdDe(req)) === 'seguranca_corporativa') return true;
+  res.status(400).json({ sucesso: false, erro: 'Este módulo só vale para o segmento Segurança Corporativa. Publique o segmento em Configurações > Segmento.' });
+  return false;
+}
+app.get('/api/seg-corporativa', (req, res) => {
+  if (!exigirSegmentoSeguranca(req, res)) return;
+  res.json({ sucesso: true, dados: segCorporativaPublica(lerSegCorporativa(empresaIdDe(req))) });
+});
+app.post('/api/seg-corporativa/salvar', (req, res) => {
+  if (!exigirSegmentoSeguranca(req, res)) return;
+  const b = (req.body && typeof req.body === 'object') ? req.body : {};
+  const colecao = String(b.colecao || '');
+  if (!SEG_CORP_COLECOES.includes(colecao)) return res.status(400).json({ sucesso: false, erro: 'Módulo inválido.' });
+  const entrada = (b.registro && typeof b.registro === 'object' && !Array.isArray(b.registro)) ? b.registro : {};
+  const dados = lerSegCorporativa(empresaIdDe(req));
+  const registro = {};
+  for (const [k, v] of Object.entries(entrada)) {
+    if (k === 'senha_hash') continue;
+    if (typeof v === 'string') registro[k] = v.trim().slice(0, 500);
+    else if (typeof v === 'number' || typeof v === 'boolean') registro[k] = v;
+  }
+  if (colecao === 'acessos_clientes') {
+    const senhaNova = typeof entrada.senha_cliente === 'string' ? entrada.senha_cliente : '';
+    delete registro.senha_cliente;
+    const anterior = dados[colecao].find(r => String(r.id) === String(registro.id || ''));
+    registro.senha_hash = senhaNova ? hashSenha(senhaNova) : (anterior ? anterior.senha_hash || null : null);
+  }
+  registro.atualizado_em = agora();
+  registro.atualizado_por = (req.usuario && (req.usuario.nome || req.usuario.matricula)) || '';
+  const idx = registro.id ? dados[colecao].findIndex(r => String(r.id) === String(registro.id)) : -1;
+  if (idx >= 0) dados[colecao][idx] = { ...dados[colecao][idx], ...registro };
+  else { registro.id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8); registro.criado_em = agora(); dados[colecao].push(registro); }
+  salvarJSONConfig('seguranca_corporativa', dados, empresaIdDe(req));
+  res.json({ sucesso: true, dados: segCorporativaPublica(dados) });
+});
+app.post('/api/seg-corporativa/excluir', (req, res) => {
+  if (!exigirSegmentoSeguranca(req, res)) return;
+  const b = (req.body && typeof req.body === 'object') ? req.body : {};
+  const colecao = String(b.colecao || '');
+  if (!SEG_CORP_COLECOES.includes(colecao)) return res.status(400).json({ sucesso: false, erro: 'Módulo inválido.' });
+  const dados = lerSegCorporativa(empresaIdDe(req));
+  dados[colecao] = dados[colecao].filter(r => String(r.id) !== String(b.id || ''));
+  salvarJSONConfig('seguranca_corporativa', dados, empresaIdDe(req));
+  res.json({ sucesso: true, dados: segCorporativaPublica(dados) });
+});
+app.post('/api/seg-corporativa/panico', (req, res) => {
+  if (!exigirSegmentoSeguranca(req, res)) return;
+  const b = (req.body && typeof req.body === 'object') ? req.body : {};
+  const dados = lerSegCorporativa(empresaIdDe(req));
+  const registro = {
+    id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+    unidade: String(b.unidade || '').trim().slice(0, 200),
+    cliente: String(b.cliente || '').trim().slice(0, 200),
+    observacao: String(b.observacao || '').trim().slice(0, 500),
+    status: 'Acionado',
+    acionado_em: agora(),
+    acionado_por: (req.usuario && (req.usuario.nome || req.usuario.matricula)) || ''
+  };
+  dados.panicos.unshift(registro);
+  salvarJSONConfig('seguranca_corporativa', dados, empresaIdDe(req));
+  res.json({ sucesso: true, panico: registro, dados: segCorporativaPublica(dados) });
+});
+
 function dataISOValida(s) {
   if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
   const d = new Date(s + 'T00:00:00Z');
@@ -17376,6 +17482,7 @@ const SEGMENTOS_EMPRESA = {
   moveis: 'Móveis e Decoração',
   pizzaria: 'Pizzaria e Delivery',
   hospital: 'Hospital e Clínica',
+  seguranca_corporativa: 'Segurança Corporativa',
   geral: 'Comércio em Geral'
 };
 const SEGMENTOS_ALIMENTACAO = ['acougue', 'mercearia', 'padaria', 'restaurante'];
@@ -17471,6 +17578,7 @@ app.post('/api/admin/configuracoes', async (req, res) => {
       }
     }
     salvarConfigSistema('empresa_segmento', segmento, empresaIdDe(req));
+    if (segmento === 'seguranca_corporativa') { garantirCargosSegurancaCorporativa(empresaIdDe(req)); saveDB(); }
   }
   // Logo enviada da empresa: data URI de imagem (PNG, JPG, WEBP, GIF ou
   // SVG), no máximo ~700 KB. Vazio limpa a logo enviada (volta a valer a

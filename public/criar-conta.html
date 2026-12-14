@@ -60,6 +60,24 @@ input:focus{border-color:#d4a72c}
       <option value="essencial">Essencial — R$ 79,90/mês (empresa única, loja online)</option>
       <option value="completo">Completo — R$ 149,90/mês (filiais, segmentos avançados, grupo)</option>
     </select>
+    <label for="segmento">Segmento da empresa (pode trocar depois em Configurações)</label>
+    <select id="segmento" style="width:100%;padding:12px;border:1px solid #d8d2c4;border-radius:10px;font-size:15px;background:#fff">
+      <option value="">Escolher depois</option>
+      <option value="acougue">Açougue e Casa de Carnes</option>
+      <option value="mercearia">Mercearia e Mercado</option>
+      <option value="padaria">Padaria e Confeitaria</option>
+      <option value="restaurante">Restaurante e Lanchonete</option>
+      <option value="vestuario">Vestuário e Calçados</option>
+      <option value="autopecas">Autopeças e Mecânica</option>
+      <option value="farmacia">Farmácia e Drogaria</option>
+      <option value="papelaria">Papelaria e Livraria</option>
+      <option value="eletronicos">Eletrônicos e Informática</option>
+      <option value="moveis">Móveis e Decoração</option>
+      <option value="pizzaria">Pizzaria e Delivery</option>
+      <option value="hospital">Hospital e Clínica</option>
+      <option value="seguranca_corporativa">Segurança Corporativa</option>
+      <option value="geral">Comércio em Geral</option>
+    </select>
     <label for="senha2">Confirmar senha</label>
     <input id="senha2" type="password" placeholder="Repita a senha" autocomplete="new-password">
     <button class="btn-entrar" id="btnCriar" type="submit">Criar conta grátis por 30 dias</button>
@@ -85,7 +103,8 @@ document.getElementById('formCadastro').addEventListener('submit', async functio
     email: document.getElementById('email').value.trim(),
     matricula: document.getElementById('matricula').value.trim(),
     senha: document.getElementById('senha').value,
-    plano: document.getElementById('plano').value || undefined
+    plano: document.getElementById('plano').value || undefined,
+    segmento: document.getElementById('segmento').value || undefined
   };
   var senha2 = document.getElementById('senha2').value;
   if (dados.nome_empresa.length < 2) { err.textContent = 'Informe o nome da empresa.'; return; }
