@@ -69,6 +69,13 @@
 
     /* ===== segmento Segurança Corporativa ===== */
     ['Segurança Corporativa', 'Corporate Security', 'Seguridad Corporativa'],
+    ['Segurança Corporativa — tudo em uma aba', 'Corporate Security — everything in one tab', 'Seguridad Corporativa — todo en una pestaña'],
+    ['Tudo em uma aba', 'Everything in one tab', 'Todo en una pestaña'],
+    ['Operação', 'Operations', 'Operación'],
+    ['Segurança e pânico', 'Security and panic', 'Seguridad y pánico'],
+    ['Rondas', 'Patrols', 'Rondas'],
+    ['Atendimento', 'Customer service', 'Atención'],
+    ['Suporte e campo', 'Support and field service', 'Soporte y campo'],
     ['Unidades ativas', 'Active units', 'Unidades activas'],
     ['Bases', 'Bases', 'Bases'],
     ['Viaturas, motos e escolta', 'Vehicles, motorcycles and escort', 'Vehículos, motos y escolta'],
