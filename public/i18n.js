@@ -874,10 +874,30 @@
     catch (e) { return d.toISOString().slice(0, 10); }
   }
 
+
+  /* Erro cru de banco/rede nunca aparece para o usuario: vira frase
+     generica no idioma escolhido; o detalhe tecnico fica so no console. */
+  var ERRO_CRU = /duplicate key|violates|unique constraint|foreign key|relation .* does not exist|column .* does not exist|syntax error|fetch failed|failed to fetch|ECONN|ERR_NETWORK|networkerror|typeerror|referenceerror|supabase|postgres|sqlstate|permission denied for|invalid input syntax|null value in column/i;
+  var ERRO_GENERICO = {
+    pt: 'Não foi possível concluir a operação. Tente novamente.',
+    en: 'The operation could not be completed. Please try again.',
+    es: 'No se pudo completar la operación. Inténtelo de nuevo.'
+  };
+  function sanitizarErro(mensagem) {
+    var m = String(mensagem == null ? '' : mensagem).trim();
+    if (!m) return ERRO_GENERICO[idioma] || ERRO_GENERICO.pt;
+    if (ERRO_CRU.test(m)) {
+      try { console.warn('[i18n] erro tecnico ocultado do usuario:', m); } catch (e) {}
+      return ERRO_GENERICO[idioma] || ERRO_GENERICO.pt;
+    }
+    return traduzirTexto(m, idioma);
+  }
+
   window.LCA_I18N = {
     get idioma() { return idioma; },
     definir: definir,
     t: function (texto) { return traduzirTexto(String(texto).trim(), idioma); },
+    sanitizarErro: sanitizarErro,
     moeda: moeda,
     data: data,
     aplicar: aplicar

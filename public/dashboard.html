@@ -1665,6 +1665,10 @@ function aplicarLogoSelecionada(arquivo = getLogoSelecionada()){
   /* A logo enviada no servidor tem prioridade: sem ela, vale a pronta. */
   aplicarLogo();
 }
+function _sanitizarErroApi(erro){
+  try{ if(window.LCA_I18N&&LCA_I18N.sanitizarErro) return LCA_I18N.sanitizarErro(erro); }catch(e){}
+  return erro;
+}
 async function apiGET(path, options={}){
   if(!conexaoServidorLigada()) return {erro:'Conexão com o servidor desligada — não foi possível consultar. Ligue a conexão no Gerente do Ambiente.', modoLocal:true, offline:true};
   try{
@@ -1677,8 +1681,8 @@ async function apiGET(path, options={}){
     const data=await response.json().catch(()=>({}));
     if(response.status===402&&data&&data.assinatura_bloqueada){ try{ toast(data.erro||'Assinatura bloqueada.','error'); carregarBannerAssinatura(); }catch(e){} }
     if(response.ok&&(!data||Object.keys(data).length===0))return{erro:'O servidor retornou uma consulta vazia.'};
-    return response.ok?data:{...data,erro:data.erro||`Falha na consulta (HTTP ${response.status}).`};
-  }catch(error){return{erro:'Servidor offline ou resposta inválida: '+error.message};}
+    return response.ok?data:{...data,erro:_sanitizarErroApi(data.erro||`Falha na consulta (HTTP ${response.status}).`)};
+  }catch(error){return{erro:_sanitizarErroApi('Servidor offline ou resposta inválida: '+error.message)};}
 }
 function requerConfirmacaoDeSenha(path){
   const rota=String(path).split('?')[0];
@@ -1768,14 +1772,14 @@ async function apiPOST(path, data){
     if(_to) clearTimeout(_to);
     const result=await response.json().catch(()=>({}));
     if(response.status===402&&result&&result.assinatura_bloqueada){ try{ toast(result.erro||'Assinatura bloqueada.','error'); carregarBannerAssinatura(); }catch(e){} }
-    if(!response.ok)return{...result,erro:result.erro||`Falha ao salvar (HTTP ${response.status}).`};
+    if(!response.ok)return{...result,erro:_sanitizarErroApi(result.erro||`Falha ao salvar (HTTP ${response.status}).`)};
     if(!result||typeof result!=='object'||Object.keys(result).length===0)return{erro:'O servidor retornou uma resposta vazia ou inválida.'};
     _concluirIdempotencia(_idem,true);
     return result;
   }catch(error){
     const _m=String((error && error.message) || error || '');
     const _off=(error && (error.name==='TypeError' || error.name==='AbortError')) || /failed to fetch|network|offline|ECONN|ERR_NETWORK|Load failed|abort/i.test(_m);
-    return {erro:(_off ? 'Não salvou — sem conexão com o servidor. Verifique a internet e tente de novo; o que você digitou continua na tela.' : 'Não foi possível concluir a operação: '+(_m || 'falha de rede')), offline:_off};
+    return {erro:(_off ? 'Não salvou — sem conexão com o servidor. Verifique a internet e tente de novo; o que você digitou continua na tela.' : _sanitizarErroApi('Não foi possível concluir a operação: '+(_m || 'falha de rede'))), offline:_off};
   }
 }
 /* v11: DELETE no servidor (exclusão de funcionário) — mesmo padrão do apiPOST. */
@@ -1791,12 +1795,12 @@ async function apiDELETE(path){
     const response=await fetch(url,{method:'DELETE',headers, cache:'no-store', ...(_ctrl?{signal:_ctrl.signal}:{})});
     if(_to) clearTimeout(_to);
     const result=await response.json().catch(()=>({}));
-    if(!response.ok)return{...result,erro:result.erro||`Falha ao excluir (HTTP ${response.status}).`};
+    if(!response.ok)return{...result,erro:_sanitizarErroApi(result.erro||`Falha ao excluir (HTTP ${response.status}).`)};
     return result;
   }catch(error){
     const _m=String((error && error.message) || error || '');
     const _off=(error && (error.name==='TypeError' || error.name==='AbortError')) || /failed to fetch|network|offline|ECONN|ERR_NETWORK|Load failed|abort/i.test(_m);
-    return {erro:(_off ? 'Não salvou — sem conexão com o servidor. Verifique a internet e tente de novo; o que você digitou continua na tela.' : 'Não foi possível concluir a operação: '+(_m || 'falha de rede')), offline:_off};
+    return {erro:(_off ? 'Não salvou — sem conexão com o servidor. Verifique a internet e tente de novo; o que você digitou continua na tela.' : _sanitizarErroApi('Não foi possível concluir a operação: '+(_m || 'falha de rede'))), offline:_off};
   }
 }
 function instalarMascarasDeCampos(root=document){

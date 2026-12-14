@@ -120,7 +120,7 @@ document.getElementById('formCadastro').addEventListener('submit', async functio
     a.textContent = 'Entrar no LcA-ERP';
     ok.parentNode.insertBefore(a, ok.nextSibling);
   } catch (e) {
-    err.textContent = e.message;
+    err.textContent = (window.LCA_I18N && LCA_I18N.sanitizarErro) ? LCA_I18N.sanitizarErro(e.message) : 'Não foi possível criar a conta agora. Tente novamente.';
     btn.disabled = false;
     btn.textContent = 'Criar conta grátis por 30 dias';
   }
