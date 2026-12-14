@@ -10684,7 +10684,7 @@ function exigirRecurso(recurso, res, req) {
 // por empresa) — zero migração. Só vale com o segmento publicado.
 // Senha de cliente nunca em texto puro: entra como senha_cliente, sai
 // só o hash guardado (nunca devolvido) + flag senha_definida.
-const SEG_CORP_COLECOES = ['unidades', 'bases', 'viaturas', 'integracoes', 'contrassenhas', 'panicos', 'acessos_clientes', 'rondas_fixas', 'rondas_temporarias', 'rondas_precaucoes', 'reclamacoes', 'visitas_tecnicas', 'visitas_comerciais', 'instalacoes', 'trocas_equipamento', 'recolhimentos', 'suportes_remotos'];
+const SEG_CORP_COLECOES = ['unidades', 'bases', 'viaturas', 'integracoes', 'equipamentos', 'contrassenhas', 'panicos', 'acessos_clientes', 'rondas_fixas', 'rondas_temporarias', 'rondas_precaucoes', 'reclamacoes', 'visitas_tecnicas', 'visitas_comerciais', 'instalacoes', 'trocas_equipamento', 'recolhimentos', 'suportes_remotos'];
 function lerSegCorporativa(empresaId) {
   const dados = lerJSONConfig('seguranca_corporativa', {}, empresaId);
   const saida = {};
@@ -10694,6 +10694,7 @@ function lerSegCorporativa(empresaId) {
 function segCorporativaPublica(dados) {
   const copia = JSON.parse(JSON.stringify(dados));
   for (const r of copia.acessos_clientes || []) { r.senha_definida = Boolean(r.senha_hash); delete r.senha_hash; delete r.senha_cliente; }
+  for (const r of copia.equipamentos || []) { r.senha_definida = Boolean(r.senha_hash); delete r.senha_hash; delete r.senha_equipamento; }
   return copia;
 }
 function exigirSegmentoSeguranca(req, res) {
@@ -10718,9 +10719,11 @@ app.post('/api/seg-corporativa/salvar', (req, res) => {
     if (typeof v === 'string') registro[k] = v.trim().slice(0, 500);
     else if (typeof v === 'number' || typeof v === 'boolean') registro[k] = v;
   }
-  if (colecao === 'acessos_clientes') {
-    const senhaNova = typeof entrada.senha_cliente === 'string' ? entrada.senha_cliente : '';
+  if (colecao === 'acessos_clientes' || colecao === 'equipamentos') {
+    const campoSenha = colecao === 'equipamentos' ? 'senha_equipamento' : 'senha_cliente';
+    const senhaNova = typeof entrada[campoSenha] === 'string' ? entrada[campoSenha] : '';
     delete registro.senha_cliente;
+    delete registro.senha_equipamento;
     const anterior = dados[colecao].find(r => String(r.id) === String(registro.id || ''));
     registro.senha_hash = senhaNova ? hashSenha(senhaNova) : (anterior ? anterior.senha_hash || null : null);
   }

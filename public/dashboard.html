@@ -10985,7 +10985,7 @@ const SEG_CORP_TELAS = {
   'seg-viaturas': { titulo:'Viaturas, motos e escolta', colecao:'viaturas', campos:[['identificacao','Placa / identificação'],['tipo','Tipo (Viatura/Moto/Escolta)'],['base','Base'],['responsavel','Responsável'],['status','Status']] },
   'seg-online': { titulo:'Estado das unidades online', colecao:'unidades', somenteLeitura:true, campos:[['nome','Unidade'],['cliente','Cliente'],['status','Estado']] },
   'seg-acompanhamento': { titulo:'Acompanhamento online', colecao:'unidades', acompanhamento:true, campos:[['nome','Unidade'],['cliente','Cliente'],['status','Estado']] },
-  'seg-integracao': { titulo:'Integração por unidade', colecao:'integracoes', campos:[['unidade','Unidade'],['sistema','Sistema integrado'],['identificador','Identificador'],['status','Status']] },
+  'seg-integracao': { titulo:'Integração por unidade', colecao:'equipamentos', equipamentos:true, aviso:'Campos de conexão prontos: a ligação de verdade com o equipamento depende de API/acesso do fabricante.', campos:[['unidade','Unidade','unidades'],['tipo','Tipo de equipamento','tipos_equipamento'],['descricao_outro','Descrição (se Outro)'],['nome','Nome do equipamento'],['marca_modelo','Marca/modelo'],['endereco_conexao','Endereço de conexão (IP/host/URL/API)'],['porta','Porta'],['usuario_conexao','Usuário de conexão'],['senha_equipamento','Senha de conexão (só para definir/trocar)'],['status','Status','status_equipamento'],['ultima_comunicacao','Última comunicação'],['observacoes','Observações']] },
   'seg-contrassenha': { titulo:'Contrassenha e palavras de pânico', colecao:'contrassenhas', campos:[['cliente','Cliente'],['unidade','Unidade'],['contrassenha','Contrassenha'],['palavra_panico','Palavra de pânico'],['observacao','Observação']] },
   'seg-panicos': { titulo:'Pânicos acionados', colecao:'panicos', panico:true, campos:[['unidade','Unidade'],['cliente','Cliente'],['status','Status (Acionado/Atendido/Encerrado)'],['observacao','Observação']] },
   'seg-acesso-clientes': { titulo:'E-mail e senhas de clientes', colecao:'acessos_clientes', campos:[['cliente','Cliente'],['unidade','Unidade'],['email','E-mail'],['senha_cliente','Senha do cliente (só para definir/trocar)'],['status','Status']] },
@@ -11000,6 +11000,14 @@ const SEG_CORP_TELAS = {
   'seg-recolhimento': { titulo:'Recolhimento de equipamento', colecao:'recolhimentos', os:true },
   'seg-suporte-remoto': { titulo:'Suporte remoto', colecao:'suportes_remotos', os:true }
 };
+const SEG_CORP_TIPOS_EQUIPAMENTO = [
+  ['Alarme e sensores', ['Central de alarme','Sensor de porta/janela','Sensor de presença','Sensor de quebra de vidro','Sensor de fumaça','Botão de pânico físico','Sirene','Discadora']],
+  ['Imagem', ['Câmera IP','DVR/NVR','Câmera corporal']],
+  ['Acesso', ['Fechadura eletrônica','Leitor biométrico','Leitor de cartão','Portão automático','Catraca','Interfone/vídeo porteiro']],
+  ['Frota e ronda', ['GPS/rastreador de viatura','GPS/rastreador de moto','Bastão de ronda','Rádio comunicador']],
+  ['Infraestrutura', ['Nobreak/UPS','Roteador/modem','Cerca elétrica']],
+  ['Outro', ['Outro']]
+];
 const SEG_CORP_CAMPOS_OS = [['cliente','Cliente'],['unidade','Unidade'],['responsavel','Responsável'],['agendamento','Agendamento'],['equipamento','Equipamento'],['descricao','Descrição'],['status','Status (Agendada/Em andamento/Concluída)'],['conclusao','Conclusão']];
 let _segCorpDados = null;
 let _segCorpEditando = null;
@@ -11024,9 +11032,16 @@ function segCorpDesenhar(view){
   const campos = tela.os ? SEG_CORP_CAMPOS_OS : tela.campos;
   const lista = (_segCorpDados && _segCorpDados[tela.colecao]) || [];
   const editando = _segCorpEditando && _segCorpEditando.view === view ? lista.find(r => String(r.id) === String(_segCorpEditando.id)) : null;
-  const form = tela.somenteLeitura ? '' : `<div class="card" style="margin-bottom:16px"><div class="card-title">${editando ? 'Editar' : 'Novo registro'}</div>
+  const form = tela.somenteLeitura ? '' : `<div class="card" style="margin-bottom:16px"><div class="card-title">${editando ? 'Editar' : 'Novo registro'}</div>${tela.aviso ? `<p style="font-size:13px;color:var(--muted);margin-top:6px">${escaparHtmlIntegracao(tela.aviso)}</p>` : ''}
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:10px">
-    ${campos.map(([campo, rotulo]) => `<div class="form-group"><label>${escaparHtmlIntegracao(rotulo)}</label><input id="segCorp_${campo}" type="${campo==='senha_cliente'?'password':'text'}" value="${campo==='senha_cliente'?'':escaparHtmlIntegracao(editando ? (editando[campo]||'') : '')}"></div>`).join('')}
+    ${campos.map(([campo, rotulo, opcoes]) => {
+      const valorAtual = editando ? (editando[campo]||'') : '';
+      if (opcoes === 'tipos_equipamento') return `<div class="form-group"><label>${escaparHtmlIntegracao(rotulo)}</label><select id="segCorp_${campo}">${SEG_CORP_TIPOS_EQUIPAMENTO.map(([grupo, itens]) => `<optgroup label="${escaparHtmlIntegracao(grupo)}">${itens.map(t => `<option value="${escaparHtmlIntegracao(t)}"${t===valorAtual?' selected':''}>${escaparHtmlIntegracao(t)}</option>`).join('')}</optgroup>`).join('')}</select></div>`;
+      if (opcoes === 'unidades') { const unidades = ((_segCorpDados && _segCorpDados.unidades) || []).map(u => u.nome).filter(Boolean); const lista = valorAtual && !unidades.includes(valorAtual) ? [valorAtual, ...unidades] : unidades; return `<div class="form-group"><label>${escaparHtmlIntegracao(rotulo)}</label><select id="segCorp_${campo}"><option value="">Selecione a unidade</option>${lista.map(u => `<option value="${escaparHtmlIntegracao(u)}"${u===valorAtual?' selected':''}>${escaparHtmlIntegracao(u)}</option>`).join('')}</select></div>`; }
+      if (opcoes === 'status_equipamento') return `<div class="form-group"><label>${escaparHtmlIntegracao(rotulo)}</label><select id="segCorp_${campo}">${['Online','Offline'].map(t => `<option value="${t}"${t===valorAtual?' selected':''}>${t}</option>`).join('')}</select></div>`;
+      const ehSenha = campo==='senha_cliente' || campo==='senha_equipamento';
+      return `<div class="form-group"><label>${escaparHtmlIntegracao(rotulo)}</label><input id="segCorp_${campo}" type="${ehSenha?'password':'text'}" value="${ehSenha?'':escaparHtmlIntegracao(valorAtual)}"></div>`;
+    }).join('')}
     </div>
     <div class="form-actions" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn btn-primary" onclick="segCorpSalvar('${view}')"><i data-lucide="save"></i> Salvar</button>
@@ -11035,7 +11050,7 @@ function segCorpDesenhar(view){
     </div></div>`;
   const linhas = lista.length ? lista.map(r => `<div style="padding:12px;border:1px solid var(--border);border-radius:10px;margin-bottom:10px">
       <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px"><b>${escaparHtmlIntegracao(r.nome || r.cliente || r.unidade || r.identificacao || r.email || 'Registro')}</b><span class="badge">${escaparHtmlIntegracao(r.status || '')}</span></div>
-      <p style="font-size:13px;color:var(--muted);margin:6px 0">${campos.filter(([campo]) => campo !== 'senha_cliente' && r[campo]).map(([campo, rotulo]) => escaparHtmlIntegracao(rotulo.split(' (')[0]) + ': ' + escaparHtmlIntegracao(r[campo])).join(' · ')}${tela.colecao==='acessos_clientes' ? (r.senha_definida ? ' · Senha definida' : ' · Sem senha') : ''}${r.acionado_em ? ' · Acionado em ' + escaparHtmlIntegracao(String(r.acionado_em).slice(0,16).replace('T',' ')) : ''}</p>
+      <p style="font-size:13px;color:var(--muted);margin:6px 0">${campos.filter(([campo]) => campo !== 'senha_cliente' && campo !== 'senha_equipamento' && r[campo]).map(([campo, rotulo]) => escaparHtmlIntegracao(rotulo.split(' (')[0]) + ': ' + escaparHtmlIntegracao(r[campo])).join(' · ')}${(tela.colecao==='acessos_clientes' || tela.colecao==='equipamentos') ? (r.senha_definida ? ' · Senha definida' : ' · Sem senha') : ''}${r.acionado_em ? ' · Acionado em ' + escaparHtmlIntegracao(String(r.acionado_em).slice(0,16).replace('T',' ')) : ''}</p>
       <div style="display:flex;gap:6px;flex-wrap:wrap">
         ${tela.acompanhamento || tela.somenteLeitura ? `<button class="btn btn-sm btn-primary" onclick="segCorpAlternarUnidade('${view}','${r.id}',true)">Acionar unidade</button><button class="btn btn-sm btn-secondary" onclick="segCorpAlternarUnidade('${view}','${r.id}',false)">Desativar unidade</button>` : ''}
         ${tela.somenteLeitura ? '' : `<button class="btn btn-sm btn-secondary" onclick="_segCorpEditando={view:'${view}',id:'${r.id}'};segCorpDesenhar('${view}')"><i data-lucide="edit"></i> Editar</button>
