@@ -1660,7 +1660,8 @@ async function carregarIdentidadeEmpresa(){
   let ctrl = null, timer = null;
   try{
     if (typeof AbortController !== 'undefined'){ ctrl = new AbortController(); timer = setTimeout(()=>{ try{ ctrl.abort(); }catch(e){} }, 8000); }
-    const r = await fetch(apiUrl('/api/empresa-publica') + '?_cb=' + Date.now(), { cache: 'no-store', ...(ctrl ? { signal: ctrl.signal } : {}) });
+    const _tokId = currentSessionToken || (function(){ try{ return localStorage.getItem('erp_token'); }catch(e){ return null; } })();
+    const r = await fetch(apiUrl('/api/empresa-publica') + '?_cb=' + Date.now(), { cache: 'no-store', headers: _tokId ? { Authorization: 'Bearer ' + _tokId } : {}, ...(ctrl ? { signal: ctrl.signal } : {}) });
     if (timer) clearTimeout(timer);
     if (!r.ok) return;
     const d = await r.json().catch(()=>({}));
@@ -1682,7 +1683,8 @@ function usarBancoLocalNasListas(){
 }
 let currentView = 'dashboard';
 let estadoSistema = { matriz_aberta: false, status_geral: 'fechada', permite_pdv_emergencial: true };
-function getLogoSelecionada(){ return localStorage.getItem('assados_logo_selecionada') || 'nobre_premium_moderno.png'; }
+function _chaveLogoEmpresa(){ try{ var u=JSON.parse(localStorage.getItem('erp_user')||'null'); return 'assados_logo_selecionada:'+((u&&u.empresa_id)||'sem-empresa')+':'+((u&&u.matricula)||''); }catch(e){ return 'assados_logo_selecionada:sem-empresa:'; } }
+function getLogoSelecionada(){ try{ return localStorage.getItem(_chaveLogoEmpresa()) || 'nobre_premium_moderno.png'; }catch(e){ return 'nobre_premium_moderno.png'; } }
 function atualizarListaDeLogos(){
   const select = document.getElementById('brandLogoSelect');
   if (!select) return;
@@ -1690,7 +1692,7 @@ function atualizarListaDeLogos(){
   select.value = getLogoSelecionada();
 }
 function aplicarLogoSelecionada(arquivo = getLogoSelecionada()){
-  localStorage.setItem('assados_logo_selecionada', arquivo);
+  try{ localStorage.setItem(_chaveLogoEmpresa(), arquivo); }catch(e){}
   const select = document.getElementById('brandLogoSelect');
   if (select) select.value = arquivo;
   /* A logo enviada no servidor tem prioridade: sem ela, vale a pronta. */
@@ -2029,7 +2031,22 @@ async function fazerLogin(){
     return;
   }
   try{
-    const r = await apiPOST('/api/login', {matricula:mat, senha});
+    let r = await apiPOST('/api/login', {matricula:mat, senha});
+    if(r.requer_escolha_empresa && Array.isArray(r.empresas) && r.empresas.length){
+      const escolha = await new Promise(function(resolve){
+        if(!errEl){ resolve(null); return; }
+        errEl.innerHTML = '';
+        const txt=document.createElement('div'); txt.textContent=r.erro||'Escolha a empresa para entrar.'; errEl.appendChild(txt);
+        r.empresas.forEach(function(emp){
+          const b=document.createElement('button'); b.type='button'; b.className='btn btn-secondary'; b.style.margin='6px 6px 0 0';
+          b.textContent=emp.nome||('Empresa '+emp.empresa_id);
+          b.onclick=function(){ resolve(emp.empresa_id); };
+          errEl.appendChild(b);
+        });
+      });
+      if(!escolha) return;
+      r = await apiPOST('/api/login', {matricula:mat, senha, empresa_id: escolha});
+    }
     if(!r.sucesso){
       if(errEl) errEl.textContent = r.erro || 'Matrícula ou senha inválidos.';
       return;
@@ -2063,7 +2080,7 @@ async function fazerLogin(){
     if(errEl) errEl.textContent = 'Erro ao entrar: ' + (e.message||'tente novamente');
   }
 }
-async function fazerLogout(){ try{if(currentSessionToken) await apiPOST('/api/logout',{});}catch(e){} currentSessionToken=null; currentUser=null; try{localStorage.removeItem('erp_user');localStorage.removeItem('erp_token');}catch(e){} location.reload(); }
+async function fazerLogout(){ try{if(currentSessionToken) await apiPOST('/api/logout',{});}catch(e){} currentSessionToken=null; currentUser=null; empresaSegmento=null; empresaLogoPublicada=null; empresaCategorias=[]; try{localStorage.removeItem('erp_user');localStorage.removeItem('erp_token');localStorage.removeItem('token');}catch(e){} location.reload(); }
 function toggleGroup(el){ el.parentElement.classList.toggle('collapsed'); }
 function toggleSidebar(forceOpen){
   const sidebar = document.getElementById('sidebar');
@@ -2733,7 +2750,7 @@ async function renderDashboardERP(){
       <div class="kpi-card"><div class="kpi-icon" style="background:var(--danger-soft)"><i data-lucide="arrow-up-right" style="color:var(--danger)"></i></div><div><div class="kpi-label">A Pagar Hoje</div><div class="kpi-value" id="kpiPagar">---</div><div class="kpi-sub">Contas vencendo hoje</div></div></div>
       <div class="kpi-card"><div class="kpi-icon" style="background:#fef3c7"><i data-lucide="cooking-pot" style="color:#92400e"></i></div><div><div class="kpi-label">Vendas Hoje</div><div class="kpi-value" id="kpiVendasHoje">---</div><div class="kpi-sub">Total vendido</div></div></div>
       <div class="kpi-card"><div class="kpi-icon" style="background:#f3e8ff"><i data-lucide="calendar" style="color:#7c3aed"></i></div><div><div class="kpi-label">Vendas no Mês</div><div class="kpi-value" id="kpiVendasMes">---</div><div class="kpi-sub">Acumulado do mês</div></div></div>
-      <div class="kpi-card"><div class="kpi-icon" style="background:var(--accent-soft)"><i data-lucide="wheat" style="color:var(--accent-dark)"></i></div><div><div class="kpi-label">Assados Vendidos</div><div class="kpi-value" id="kpiPicoles">---</div><div class="kpi-sub">Unidades hoje</div></div></div>
+      <div class="kpi-card"><div class="kpi-icon" style="background:var(--accent-soft)"><i data-lucide="wheat" style="color:var(--accent-dark)"></i></div><div><div class="kpi-label">Itens Vendidos</div><div class="kpi-value" id="kpiPicoles">---</div><div class="kpi-sub">Unidades hoje</div></div></div>
     </div>
     <div class="grid-2">
       <div class="card"><div class="card-header"><div><div class="card-title"><i data-lucide="trending-up"></i> Fluxo de vendas</div><div class="card-sub">Últimos 7 dias</div></div></div><div class="chart-container" id="chartVendas"></div></div>
@@ -2769,7 +2786,7 @@ async function renderDashboardERP(){
       <div class="app-grid">
         <div class="app-tile" onclick="showView('caixa')"><div class="app-tile-icon" style="background:#0891b2"><i data-lucide="cash-register"></i></div><div><div class="app-tile-name">PDV / Caixa</div><div class="app-tile-desc">Abra o caixa e realize vendas</div></div></div>
         <div class="app-tile" onclick="showView('controle-matriz')"><div class="app-tile-icon" style="background:#dc2626"><i data-lucide="key-round"></i></div><div><div class="app-tile-name">Controle Matriz</div><div class="app-tile-desc">Abrir/fechar sistema</div></div></div>
-        <div class="app-tile" onclick="showView('produtos')"><div class="app-tile-icon" style="background:#2563eb"><i data-lucide="cooking-pot"></i></div><div><div class="app-tile-name">Produtos</div><div class="app-tile-desc">Pães, bolos, assados</div></div></div>
+        <div class="app-tile" onclick="showView('produtos')"><div class="app-tile-icon" style="background:#2563eb"><i data-lucide="cooking-pot"></i></div><div><div class="app-tile-name">Produtos</div><div class="app-tile-desc">Catálogo de produtos</div></div></div>
         <div class="app-tile" onclick="showView('fichas-tecnicas')"><div class="app-tile-icon" style="background:#7c3aed"><i data-lucide="file-recipe"></i></div><div><div class="app-tile-name">Fichas Técnicas</div><div class="app-tile-desc">Receitas e tempos de produção</div></div></div>
         <div class="app-tile" onclick="showView('ordens-servico')"><div class="app-tile-icon" style="background:#059669"><i data-lucide="clipboard-check"></i></div><div><div class="app-tile-name">Ordens de Serviço</div><div class="app-tile-desc">Delegar produção por funcionário</div></div></div>
         <div class="app-tile" onclick="showView('remessas')"><div class="app-tile-icon" style="background:#d97706"><i data-lucide="package-open"></i></div><div><div class="app-tile-name">Remessas p/ Filial</div><div class="app-tile-desc">Envio de produtos e malotes</div></div></div>
@@ -4042,7 +4059,7 @@ function produtoFotoRemover(){
 function preencherCategoriasProduto(categoriaAtual){
   const sel = document.getElementById('pCat');
   if (!sel) return;
-  const lista = (Array.isArray(empresaCategorias) && empresaCategorias.length) ? empresaCategorias : ['Pães','Bolos','Assados','Salgados','Bebidas','Complementos','Insumos'];
+  const lista = (Array.isArray(empresaCategorias) && empresaCategorias.length) ? empresaCategorias : ((empresaSegmento && CATEGORIAS_SEGMENTO[empresaSegmento]) || ['Pães','Bolos','Assados','Salgados','Bebidas','Complementos','Insumos']);
   const atual = String(categoriaAtual || '');
   const opcoes = [...lista];
   if (atual && !opcoes.includes(atual)) opcoes.unshift(atual);
@@ -10531,7 +10548,7 @@ async function renderMetas(){
   c.innerHTML = `<h1 class="page-title">Metas / Objetivos do Mês</h1><p class="page-sub">Defina metas de vendas, produtos assados, ticket médio e novos clientes. Acompanhe o progresso em tempo real.</p>
     <div class="kpi-grid">
       <div class="kpi-card"><div class="kpi-icon" style="background:#dbeafe"><i data-lucide="dollar-sign" style="color:#2563eb"></i></div><div><div class="kpi-label">Vendas do Mês</div><div class="kpi-value" id="metaVendasMes">---</div></div></div>
-      <div class="kpi-card"><div class="kpi-icon" style="background:#dcfce7"><i data-lucide="cooking-pot" style="color:#15803d"></i></div><div><div class="kpi-label">Assados Vendidos</div><div class="kpi-value" id="metaPicolesMes">---</div></div></div>
+      <div class="kpi-card"><div class="kpi-icon" style="background:#dcfce7"><i data-lucide="cooking-pot" style="color:#15803d"></i></div><div><div class="kpi-label">Itens Vendidos</div><div class="kpi-value" id="metaPicolesMes">---</div></div></div>
       <div class="kpi-card"><div class="kpi-icon" style="background:#fef3c7"><i data-lucide="target" style="color:#92400e"></i></div><div><div class="kpi-label">Metas Ativas</div><div class="kpi-value" id="metaAtivas">---</div></div></div>
       <div class="kpi-card"><div class="kpi-icon" style="background:#f3e8ff"><i data-lucide="trophy" style="color:#7c3aed"></i></div><div><div class="kpi-label">Metas Atingidas</div><div class="kpi-value" id="metaAtingidas">---</div></div></div>
     </div>
@@ -13661,9 +13678,9 @@ document.querySelectorAll("[data-xls]").forEach(function(b){ b.addEventListener(
   toast("Planilha exportada em CSV — abre direto no Excel.");
 });});
 $("btnWord").addEventListener("click", function(){
-  var titulo = $("docTitulo").value.trim()||"Documento — Assados Nobre";
+  var titulo = $("docTitulo").value.trim()||("Documento — "+(state.config.nome||"LcA-ERP"));
   var corpo = $("docTexto").value.split("\n").map(function(l){ return "<p>"+esc(l)+"</p>"; }).join("");
-  var html = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word'><head><meta charset='utf-8'><title>"+esc(titulo)+"</title></head><body><h1>"+esc(titulo)+"</h1>"+corpo+"<p><em>"+esc(state.config.nome||"Assados Nobre")+" · "+todayISO()+"</em></p></body></html>";
+  var html = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word'><head><meta charset='utf-8'><title>"+esc(titulo)+"</title></head><body><h1>"+esc(titulo)+"</h1>"+corpo+"<p><em>"+esc(state.config.nome||"LcA-ERP")+" · "+todayISO()+"</em></p></body></html>";
   dl("documento-assados-nobre.doc", html, "application/msword;charset=utf-8");
   toast("Documento gerado para o Word.");
 });
@@ -13671,7 +13688,7 @@ $("btnPpt").addEventListener("click", function(){
   var d = dreCalc();
   var slide = function(t, b){ return "<section style='min-height:88vh;display:flex;flex-direction:column;justify-content:center;padding:6vh 8vw;border-bottom:4px solid #d4a72c;font-family:'Quicksand',sans-serif'><h1 style='font-size:2.4rem;color:#a8790b'>"+t+"</h1><div style='font-size:1.3rem'>"+b+"</div></section>"; };
   var html = "<!doctype html><html lang='pt-BR'><head><meta charset='utf-8'><title>Apresentação — Assados Nobre</title></head><body style='margin:0'>"
-    + slide(esc(state.config.nome||"Assados Nobre")+" — Resultados", "Apresentação gerada em "+todayISO()+" a partir dos dados reais do ERP.")
+    + slide(esc(state.config.nome||"LcA-ERP")+" — Resultados", "Apresentação gerada em "+todayISO()+" a partir dos dados reais do ERP.")
     + slide("DRE do período", "Receitas: "+fmt(d.rec)+"<br>CMV: "+fmt(d.cmv)+"<br>Despesas: "+fmt(d.desp)+"<br><strong>Resultado: "+fmt(d.lucro)+"</strong>")
     + slide("Operação", "Vendas no PDV: "+state.vendas.filter(function(v){return !v.estornada;}).length+"<br>Clientes no CRM: "+state.clientes.length+"<br>Funcionários: "+state.funcionarios.length+"<br>Itens em estoque: "+state.produtos.reduce(function(s,p){return s+p.qtd;},0))
     + "</body></html>";
@@ -13715,7 +13732,7 @@ $("formEvento").addEventListener("submit", function(e){
 /* ============ Sistema: site, bots, EDRAS/SIE ============ */
 function renderSistema(){
   $("cfgNome").value = state.config.nome||""; $("cfgEnd").value = state.config.end||""; $("cfgTel").value = state.config.tel||""; $("cfgHorario").value = state.config.horario||""; $("cfgDesc").value = state.config.desc||"";
-  $("sitePreview").innerHTML = '<div class="notice" style="margin:0"><strong>'+esc(state.config.nome||"Assados Nobre")+"</strong>"+(state.config.desc?" — "+esc(state.config.desc):"")+"<br>"+esc(state.config.end||"Endereço não informado")+" · "+esc(state.config.horario||"Horário não informado")+(state.config.tel?" · "+esc(state.config.tel):"")+"</div>";
+  $("sitePreview").innerHTML = '<div class="notice" style="margin:0"><strong>'+esc(state.config.nome||"LcA-ERP")+"</strong>"+(state.config.desc?" — "+esc(state.config.desc):"")+"<br>"+esc(state.config.end||"Endereço não informado")+" · "+esc(state.config.horario||"Horário não informado")+(state.config.tel?" · "+esc(state.config.tel):"")+"</div>";
   $("botsLista").innerHTML = state.bots.map(function(b, i){
     return '<div class="toggle-row"><span><strong>'+esc(b.nome)+'</strong><br><span class="muted">'+esc(b.desc)+'</span></span><button type="button" class="btn '+(b.on?"btn-accent":"btn-line")+' btn-sm" data-bot="'+i+'">'+(b.on?"Ligado":"Desligado")+"</button></div>";
   }).join("");

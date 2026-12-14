@@ -491,6 +491,23 @@ app.use(permissoes.middlewareApi({
   obterDB: () => DB,
   agora
 }));
+// Isolamento (2026-12-14): sessão autenticada sem empresa válida NÃO
+// cai nos dados da empresa 1 — responde 401 para entrar de novo.
+// Diretoria de grupo (sem empresa própria) e rotas públicas seguem.
+app.use((req, res, next) => {
+  const caminho = String(req.path || '');
+  if (!caminho.startsWith('/api/')) return next();
+  const usuario = req.usuario;
+  if (!usuario) return next();
+  if (usuario.tipo_usuario === 'diretoria' || usuario.tipo_sessao === 'diretoria') return next();
+  if (['/api/login', '/api/logout', '/api/session', '/api/status', '/api/health', '/api/empresa-publica'].includes(caminho)) return next();
+  if (permissoes.rotaPublica(req.method, caminho) && req.loja_empresa_id) return next();
+  const emp = Number(usuario.empresa_id);
+  if (!Number.isFinite(emp) || emp <= 0) {
+    return res.status(401).json({ sucesso: false, erro: 'Sessão sem empresa válida. Saia e entre novamente.' });
+  }
+  return next();
+});
 
 // ===== COBRANÇA: PORTÃO DE BLOQUEIO POR ASSINATURA (item 6) =====
 // Roda depois da autenticação (req.usuario pronto) e antes de qualquer
@@ -604,7 +621,7 @@ app.use((req, res, next) => {
   // vez de gerar conflito. Desligado por padrão: deploy sobreposto
   // normal nunca trava a produção (ver heartbeat de instância).
   if (typeof segundaInstanciaConfirmada === 'function' && INSTANCIA_ESTRITA && segundaInstanciaConfirmada()) {
-    return res.status(503).json({ sucesso: false, segunda_instancia: true, erro: 'Há duas instâncias do servidor rodando ao mesmo tempo e o modo estrito está ligado: escrita recusada para não gerar conflito. Reduza o Render para uma instância e tente de novo.' });
+    return res.status(503).json({ sucesso: false, segunda_instancia: true, erro: 'Não foi possível salvar agora. Aguarde alguns segundos e tente de novo.' });
   }
   const geracaoInicio = geracaoPersistencia();
   const falhasAnteriores = new Set((persistencia && persistencia.estado().ultima_falha && persistencia.estado().tentativas_seguidas > 0)
@@ -699,14 +716,21 @@ function empresaIdDe(req) {
 }
 function daEmpresa(req, lista) {
   const empresaId = empresaIdDe(req);
-  return (lista || []).filter(r => Number((r && r.empresa_id) || EMPRESA_PADRAO) === empresaId);
+  // Registro legado sem empresa_id só pertence à empresa 1 — nunca
+  // aparece no ERP de outra empresa (isolamento 2026-12-14).
+  return (lista || []).filter(r => {
+    const emp = Number(r && r.empresa_id);
+    return Number.isFinite(emp) && emp > 0 ? emp === empresaId : empresaId === EMPRESA_PADRAO;
+  });
 }
 function carimbarEmpresa(req, registro) {
   if (registro && typeof registro === 'object') registro.empresa_id = empresaIdDe(req);
   return registro;
 }
 function pertenceEmpresa(req, registro) {
-  return !!registro && Number(registro.empresa_id || EMPRESA_PADRAO) === empresaIdDe(req);
+  if (!registro) return false;
+  const emp = Number(registro.empresa_id);
+  return Number.isFinite(emp) && emp > 0 ? emp === empresaIdDe(req) : empresaIdDe(req) === EMPRESA_PADRAO;
 }
 // Corpo de edição sem as chaves de identidade: o cliente não troca o id nem
 // a empresa de um registro existente mandando id/empresa_id no corpo.
@@ -5760,7 +5784,26 @@ async function loginSeguro(req, res) {
   // Multinegócio: a mesma matrícula pode existir em empresas diferentes;
   // entra o funcionário cuja senha confere (sem enfraquecer a verificação).
   const candidatos = (DB.funcionarios || []).filter(x => x.matricula === matricula && x.status !== 'INATIVO'); // login busca em todas as empresas: a empresa vem do funcionário cuja senha confere
-  const f = candidatos.find(x => verificarSenha(x.senha_hash, senha)) || null;
+  // Isolamento (2026-12-14): mesma matrícula E mesma senha em 2+ empresas
+  // não entra em silêncio na primeira — pede a escolha da empresa.
+  const conferem = candidatos.filter(x => verificarSenha(x.senha_hash, senha));
+  const empresasConferem = [...new Set(conferem.map(x => empresaIdDe(x)))];
+  const empresaEscolhida = Number(body.empresa_id);
+  let f = null;
+  if (empresasConferem.length > 1) {
+    if (Number.isFinite(empresaEscolhida) && empresasConferem.includes(empresaEscolhida)) {
+      f = conferem.find(x => empresaIdDe(x) === empresaEscolhida) || null;
+    } else {
+      return res.status(409).json({
+        sucesso: false,
+        requer_escolha_empresa: true,
+        empresas: empresasConferem.map(id => ({ empresa_id: id, nome: nomePublicoEmpresa(id) })),
+        erro: 'Esta matrícula existe em mais de uma empresa. Escolha a empresa para entrar.'
+      });
+    }
+  } else {
+    f = conferem[0] || null;
+  }
   console.log('[LOGIN] Funcionario encontrado?', !!f, f ? f.matricula : 'nenhum');
   // Diretoria de grupo (sql/25): mesma tela de login, login próprio fora
   // das empresas. A matrícula da diretoria nunca coincide com a de um
@@ -9693,7 +9736,12 @@ app.get('/api/dashboard/resumo', (req, res) => {
     const ds = deslocarDataSP(hoje(), -i);
     vendas7d.push({ dia: ds, valor: daEmpresa(req, DB.vendas || []).filter(v => dataSP(v.data) === ds).reduce((s, v) => s + Number(v.total || 0), 0) });
   }
-  res.json({ saldo_bancos: 5000, receber_hoje: receber, pagar_hoje: pagar, vendas_hoje: totalHoje, vendas_mes: totalMes, picoles_hoje: picoles, vendas_7d: vendas7d });
+  // Saldo em bancos real da empresa: movimentações que não são dinheiro
+  // (Pix/cartão/transferência) do mov_caixa da própria empresa.
+  const saldoBancos = daEmpresa(req, DB.mov_caixa || [])
+    .filter(m => !/dinheiro|esp[eé]cie/i.test(String(m.meio_pagamento || '')))
+    .reduce((s, m) => s + (m.natureza === 'CREDITO' ? Number(m.valor || 0) : -Number(m.valor || 0)), 0);
+  res.json({ saldo_bancos: Math.round(saldoBancos * 100) / 100, receber_hoje: receber, pagar_hoje: pagar, vendas_hoje: totalHoje, vendas_mes: totalMes, picoles_hoje: picoles, vendas_7d: vendas7d });
 });
 
 app.get('/api/gerente/alertas', (req, res) => {
@@ -17687,11 +17735,15 @@ app.post('/api/admin/configuracoes', async (req, res) => {
 // tela de login e para o dashboard aplicarem antes/depois do login.
 // Nada secreto aqui.
 app.get('/api/empresa-publica', (req, res) => {
-  const identidade = identidadePublicaEmpresa(req);
-  // Sem ?loja=, a resposta continua a da Assados como hoje (nome fantasia
-  // só quando publicado); com ?loja=, é a identidade daquela empresa.
-  if (!req.loja_empresa_id) identidade.nome_fantasia = empresaMatriz(EMPRESA_PADRAO).nome_fantasia || '';
-  res.json(identidade);
+  // Isolamento (2026-12-14): com sessão, a identidade é a da empresa da
+  // sessão (Bearer tem prioridade sobre cookie antigo de outra conta);
+  // com ?loja=, a da loja visitada; só SEM sessão e sem loja cai na
+  // empresa 1 (branding da tela de login/loja principal).
+  const sessao = usuarioPorToken(req);
+  if (sessao && Number(sessao.empresa_id) > 0 && !req.loja_empresa_id) {
+    return res.json(identidadePublicaEmpresa(Number(sessao.empresa_id)));
+  }
+  return res.json(identidadePublicaEmpresa(req));
 });
 app.post('/api/admin/alterar-senha', async (req, res) => {
   if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador altera a senha do ADM.' });

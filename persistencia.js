@@ -204,14 +204,48 @@ function criarPersistencia(opcoes) {
       resultado = await executar(Array.isArray(dados) ? payload : payload[0], conflito);
     }
     if (resultado.error && conflitoLegado && conflitoLegado !== conflito && erroSemChaveComposta(resultado.error)) {
-      log.warn(`[persistência] ${tabela}: constraint composta (${conflito}) ainda não existe — rode sql/23-multinegocio-chaves.sql no Supabase. Gravando com a chave legada (${conflitoLegado}) nesta janela.`);
-      payload = dedupePorChave(dados, conflitoLegado, true);
+      // Isolamento (2026-12-14): sem a constraint composta (sql/23), a
+      // chave legada global sobrescreveria a linha de OUTRA empresa.
+      // Só a empresa padrão grava na chave legada; linha de outra
+      // empresa NÃO é enviada — vira falha visível (503 limpo para
+      // quem escreveu) até a sql/23 rodar. Nunca sobrescreve vizinho.
+      const listaLegado = Array.isArray(dados) ? dados : [dados];
+      const soPadrao = listaLegado.filter(r => {
+        const emp = Number(r && r.empresa_id);
+        return !Number.isFinite(emp) || emp <= 0 || emp === empresaPadrao;
+      });
+      const outras = listaLegado.length - soPadrao.length;
+      if (outras > 0) {
+        log.error(`[persistência] ${tabela}: constraint composta (${conflito}) ausente e ${outras} linha(s) de outra empresa NÃO foram gravadas na chave legada global para não sobrescrever outra empresa — rode sql/23-multinegocio-chaves.sql no Supabase do ERP.`);
+      }
+      if (!soPadrao.length) {
+        return { data: null, enviados: [], legado: false,
+          error: { code: 'SQL23_PENDENTE', message: 'chave composta ausente: rode sql/23-multinegocio-chaves.sql' } };
+      }
+      log.warn(`[persistência] ${tabela}: constraint composta (${conflito}) ainda não existe — rode sql/23-multinegocio-chaves.sql no Supabase. Gravando só linhas da empresa padrão com a chave legada (${conflitoLegado}) nesta janela.`);
+      payload = dedupePorChave(soPadrao, conflitoLegado, true);
       resultado = await executar(payload, conflitoLegado);
       resultado.legado = true;
+      if (outras > 0 && !resultado.error) {
+        resultado = { data: resultado.data, enviados: resultado.enviados, legado: true,
+          error: { code: 'SQL23_PENDENTE', message: 'linhas de outra empresa aguardando sql/23-multinegocio-chaves.sql' } };
+      }
     }
     if (resultado.error && erroSemColunaEmpresa(resultado.error)) {
+      // Sem coluna empresa_id, gravar linha de outra empresa misturaria
+      // os dados: só a empresa padrão segue; o resto falha visível.
+      const listaBruta = Array.isArray(payload) ? payload : [payload];
+      const soPadrao2 = listaBruta.filter(r => {
+        const emp = Number(r && r.empresa_id);
+        return !Number.isFinite(emp) || emp <= 0 || emp === empresaPadrao;
+      });
+      if (!soPadrao2.length) {
+        log.error(`[persistência] ${tabela}: coluna empresa_id ausente e nenhuma linha da empresa padrão — nada gravado para não misturar empresas. Rode sql/23-multinegocio-chaves.sql.`);
+        return { data: null, enviados: [], legado: false,
+          error: { code: 'SQL23_PENDENTE', message: 'coluna empresa_id ausente: rode sql/23-multinegocio-chaves.sql' } };
+      }
       log.warn(`[persistência] ${tabela}: coluna empresa_id ausente — rode sql/23-multinegocio-chaves.sql no Supabase. Gravando sem empresa_id nesta janela.`);
-      const lista = Array.isArray(payload) ? payload : [payload];
+      const lista = soPadrao2;
       const semEmpresa = lista.map(r => { const c = { ...r }; delete c.empresa_id; return c; });
       const conf = (conflitoLegado || conflito || 'id').split(',').map(s => s.trim()).filter(c => c && c !== 'empresa_id').join(',') || 'id';
       const lote = dedupePorChave(semEmpresa, conf, true);
