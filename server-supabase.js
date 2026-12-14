@@ -9165,6 +9165,54 @@ app.get('/api/transporte/ordens/:id/xml', (req, res) => {
   res.send(corpo);
 });
 
+
+// ===== CONTADOR DE VISITAS (páginas públicas, sem dado pessoal) =====
+// Só página, domínio de origem, sessão anônima e data. Sem IP gravado.
+const visitasRecentes = new Map(); // sessao|pagina -> timestamp (anti-spam)
+function dominioOrigem(valor) {
+  const bruto = String(valor || '').trim().slice(0, 300);
+  if (!bruto) return 'direto';
+  try {
+    const host = new URL(bruto.includes('://') ? bruto : 'https://' + bruto).hostname.toLowerCase();
+    return /^[a-z0-9.-]+$/.test(host) ? host.replace(/^www\./, '') : 'direto';
+  } catch (e) { return 'direto'; }
+}
+function paginaSegura(valor) {
+  const bruto = String(valor || '/').trim().slice(0, 120);
+  const caminho = bruto.split('?')[0].split('#')[0];
+  return /^\/[A-Za-z0-9/_.-]*$/.test(caminho) ? caminho : '/';
+}
+function diaSaoPaulo(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return null;
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(d);
+}
+function agregarVisitas(lista, diasResumo) {
+  const visitas = (lista || []).filter(e => e && (e.tipo === 'VISITA' || e.tipo === 'VISITA_PAGINA'));
+  const porPagina = {}, porOrigem = {}, porDiaMapa = {};
+  visitas.forEach(e => {
+    const pagina = paginaSegura(e.pagina || '/loja');
+    porPagina[pagina] = (porPagina[pagina] || 0) + 1;
+    let origem = 'direto';
+    try { origem = dominioOrigem(JSON.parse(e.dados_json || '{}').origem); } catch (err) { origem = 'direto'; }
+    porOrigem[origem] = (porOrigem[origem] || 0) + 1;
+    const dia = diaSaoPaulo(e.criado_em);
+    if (dia) porDiaMapa[dia] = (porDiaMapa[dia] || 0) + 1;
+  });
+  const porDia = [];
+  const hoje = diaSaoPaulo(new Date().toISOString());
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(hoje + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - i);
+    const chave = d.toISOString().slice(0, 10);
+    porDia.push({ dia: chave, visitas: porDiaMapa[chave] || 0 });
+  }
+  return {
+    total: visitas.length,
+    sessoes: new Set(visitas.map(e => e.sessao).filter(Boolean)).size,
+    por_dia: porDia, por_pagina: porPagina, por_origem: porOrigem
+  };
+}
+
 // ===== ACESSOS DO SITE (visitas, cadastros, carrinho) =====
 app.post('/api/site/evento', async (req, res) => {
   const tipo = String(req.body?.tipo || '').toUpperCase().slice(0, 40);
@@ -9173,9 +9221,23 @@ app.post('/api/site/evento', async (req, res) => {
   const unidadeEvento = daEmpresa(req, DB.unidades || []).some(u => Number(u.id) === unidadeInformada)
     ? unidadeInformada
     : unidadeMatrizEmpresa(req);
+  const ehVisita = tipo === 'VISITA' || tipo === 'VISITA_PAGINA';
+  const sessaoEvento = String(req.body?.sessao || '').slice(0, 60);
+  const paginaEvento = ehVisita ? paginaSegura(req.body?.pagina || '/') : String(req.body?.pagina || '').slice(0, 120);
+  if (ehVisita && sessaoEvento) {
+    // Anti-spam: mesma sessão+página no máximo 1 visita por minuto.
+    const chave = sessaoEvento + '|' + paginaEvento;
+    const agoraMs = Date.now();
+    if (agoraMs - (visitasRecentes.get(chave) || 0) < 60000) return res.json({ sucesso: true, ignorado: 'anti-spam' });
+    visitasRecentes.set(chave, agoraMs);
+    if (visitasRecentes.size > 5000) visitasRecentes.clear();
+  }
+  const dadosEvento = ehVisita
+    ? { origem: dominioOrigem(req.body?.origem || req.body?.dados?.origem || req.headers.referer || '') }
+    : (req.body?.dados || {});
   const registro = {
-    tipo, sessao: String(req.body?.sessao || '').slice(0, 60), pagina: String(req.body?.pagina || '').slice(0, 120),
-    dados_json: JSON.stringify(req.body?.dados || {}).slice(0, 1000), unidade_id: unidadeEvento, criado_em: agora(), empresa_id: empresaIdDe(req)
+    tipo, sessao: sessaoEvento, pagina: paginaEvento,
+    dados_json: JSON.stringify(dadosEvento).slice(0, 1000), unidade_id: unidadeEvento, criado_em: agora(), empresa_id: empresaIdDe(req)
   };
   DB.site_eventos = DB.site_eventos || [];
   if (USAR_SUPABASE) { try { await supabase.from('site_eventos').insert(registro); } catch (e) { console.error('Falha ao gravar evento:', e.message); } }
@@ -9199,7 +9261,8 @@ app.get('/api/site/eventos/resumo', (req, res) => {
     sessoes: sessoes.size, sessoes_com_carrinho: comCarrinho.size, sessoes_com_pedido: comPedido.size,
     carrinhos_abandonados: abandonados,
     taxa_abandono: comCarrinho.size ? Number(((abandonados / comCarrinho.size) * 100).toFixed(1)) : 0,
-    conversao: sessoes.size ? Number(((comPedido.size / sessoes.size) * 100).toFixed(1)) : 0
+    conversao: sessoes.size ? Number(((comPedido.size / sessoes.size) * 100).toFixed(1)) : 0,
+    visitas: agregarVisitas(daEmpresa(req, DB.site_eventos || []).filter(e => String(e.criado_em || '') >= new Date(Date.now() - Math.max(dias, 7) * 86400000).toISOString()), dias)
   });
 });
 
@@ -18998,4 +19061,4 @@ app.post('/api/site/cliente', async (req,res)=>{
 
 // Multinegócio (fase 1): acessor mínimo para middleware/auth.js conferir a
 // unidade do header contra a empresa da sessão (o servidor não exportava nada).
-module.exports = { usuarioPorToken, obterDB: () => DB, EMPRESA_PADRAO, empresaIdDe, daEmpresa, pertenceEmpresa };
+module.exports = { usuarioPorToken, obterDB: () => DB, EMPRESA_PADRAO, empresaIdDe, daEmpresa, pertenceEmpresa, agregarVisitas, dominioOrigem, paginaSegura };

@@ -372,5 +372,15 @@ document.getElementById('ano').textContent = new Date().getFullYear();
 </script>
 <script src="/i18n.js" defer></script>
 <script src="/pwa.js" defer></script>
+<script>
+// Contador de visitas LcA-ERP: só página, domínio de origem e sessão
+// anônima. Sem dado pessoal, sem IP. Falha em silêncio.
+(function(){try{
+  var s=sessionStorage.getItem('lca_sessao_visita');
+  if(!s){s='v'+Math.random().toString(36).slice(2)+Date.now().toString(36);sessionStorage.setItem('lca_sessao_visita',s);}
+  fetch('/api/site/evento',{method:'POST',headers:{'Content-Type':'application/json'},keepalive:true,
+    body:JSON.stringify({tipo:'VISITA_PAGINA',sessao:s,pagina:location.pathname,origem:document.referrer||''})}).catch(function(){});
+}catch(e){}})();
+</script>
 </body>
 </html>
