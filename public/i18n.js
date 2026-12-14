@@ -99,6 +99,7 @@
     ['Escolher depois', 'Choose later', 'Elegir después'],
     ['Novo registro', 'New record', 'Nuevo registro'],
     ['Nenhum registro ainda.', 'No records yet.', 'Ningún registro todavía.'],
+    ['Não foi possível carregar. Confira o segmento em Configurações.', 'Could not load. Check the segment in Settings.', 'No se pudo cargar. Revisa el segmento en Configuración.'],
     ['Acionar pânico', 'Trigger panic alert', 'Activar pánico'],
     ['Pânico acionado!', 'Panic alert triggered!', '¡Pánico activado!'],
     ['Acionar unidade', 'Activate unit', 'Activar unidad'],
