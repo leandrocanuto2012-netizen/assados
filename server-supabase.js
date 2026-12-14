@@ -627,13 +627,13 @@ app.use((req, res, next) => {
       return jsonOriginal(Object.assign({}, (corpo && typeof corpo === 'object') ? corpo : {}, {
         sucesso: false,
         persistencia_pendente: true,
-        erro: 'Não foi possível confirmar a gravação no banco agora. O sistema continua tentando salvar automaticamente; aguarde alguns segundos e confira a lista antes de cadastrar de novo (repetir com a mesma chave de idempotência não duplica).'
+        erro: 'Não foi possível confirmar o salvamento agora. Aguarde alguns segundos e confira a lista antes de repetir — o sistema continua tentando salvar automaticamente.'
       }));
     }).catch((e) => {
       respondeu = true;
       console.error('[persistência] erro aguardando confirmação de', metodo, req.path, ':', e && e.message);
       res.status(503);
-      return jsonOriginal(Object.assign({}, (corpo && typeof corpo === 'object') ? corpo : {}, { sucesso: false, persistencia_pendente: true, erro: 'Não foi possível confirmar a gravação no banco agora. Confira a lista antes de repetir.' }));
+      return jsonOriginal(Object.assign({}, (corpo && typeof corpo === 'object') ? corpo : {}, { sucesso: false, persistencia_pendente: true, erro: 'Não foi possível confirmar o salvamento agora. Aguarde alguns segundos e confira a lista antes de repetir — o sistema continua tentando salvar automaticamente.' }));
     });
     return res;
   };
@@ -4746,7 +4746,12 @@ app.post('/api/cadastro-empresa', async (req, res) => {
         DB.unidades = DB.unidades.filter(u => u.id !== unidade.id);
         DB.cargos = DB.cargos.filter(c => c.empresa_id !== empresa.id);
         DB.funcionarios = DB.funcionarios.filter(f => f.id !== adm.id);
-        return res.status(500).json({ sucesso: false, erro: `Não foi possível gravar a conta no banco de dados (${tabela}: ${error.message}). Tente novamente em alguns minutos.` });
+        // Mensagem limpa para o usuario (detalhe tecnico fica no log acima);
+        // se o banco recusou por matricula duplicada, diz isso claramente.
+        const matriculaDuplicada = tabela === 'funcionarios' && /duplicate key|unique/i.test(String(error.message || ''));
+        return res.status(500).json({ sucesso: false, erro: matriculaDuplicada
+          ? 'Essa matrícula já está em uso. Escolha outra matrícula para continuar.'
+          : 'Não foi possível criar a conta agora. Tente novamente em alguns minutos.' });
       }
     }
   }
@@ -13677,7 +13682,7 @@ async function responderMutacaoRecrutamento(res, empresaId, fn, mensagem) {
     return res.json({ sucesso: true, mensagem: (r && r.mensagem) || mensagem, ...(r && r.extra ? r.extra : {}) });
   } catch (e) {
     console.error('[recrutamento] falha ao gravar empresa ' + empresaId + ':', e && e.message);
-    return res.status(503).json({ sucesso: false, erro: 'Não foi possível confirmar a gravação agora. Tente de novo em alguns segundos.' });
+    return res.status(503).json({ sucesso: false, erro: 'Não foi possível confirmar o salvamento agora. Tente de novo em alguns segundos.' });
   }
 }
 app.get('/api/recrutamento/acesso', (req, res) => {
@@ -14212,7 +14217,7 @@ app.post('/api/avaliacao-pessoas/criterios', async (req, res) => {
     return res.json({ sucesso: true, mensagem: 'Critérios da avaliação salvos.', criterios: validacao.criterios });
   } catch (e) {
     console.error('[avaliacao-pessoas] falha ao gravar critérios empresa ' + acesso.empresa.id + ':', e && e.message);
-    return res.status(503).json({ sucesso: false, erro: 'Não foi possível confirmar a gravação agora. Tente de novo em alguns segundos.' });
+    return res.status(503).json({ sucesso: false, erro: 'Não foi possível confirmar o salvamento agora. Tente de novo em alguns segundos.' });
   }
 });
 app.post('/api/avaliacao-pessoas/previa', (req, res) => {
@@ -14284,7 +14289,7 @@ app.post('/api/avaliacao-pessoas/gerar', async (req, res) => {
     });
   } catch (e) {
     console.error('[avaliacao-pessoas] falha ao gerar empresa ' + acesso.empresa.id + ':', e && e.message);
-    return res.status(503).json({ sucesso: false, erro: 'Não foi possível confirmar a gravação agora. Tente de novo em alguns segundos.' });
+    return res.status(503).json({ sucesso: false, erro: 'Não foi possível confirmar o salvamento agora. Tente de novo em alguns segundos.' });
   }
 });
 app.get('/api/avaliacao-pessoas/minhas', (req, res) => {
@@ -14315,7 +14320,7 @@ app.post('/api/avaliacao-pessoas/minhas/:id/visto', async (req, res) => {
     return res.json({ sucesso: true, avaliacao: r.avaliacao });
   } catch (e) {
     console.error('[avaliacao-pessoas] falha ao marcar visto empresa ' + empresa.id + ':', e && e.message);
-    return res.status(503).json({ sucesso: false, erro: 'Não foi possível confirmar a gravação agora. Tente de novo em alguns segundos.' });
+    return res.status(503).json({ sucesso: false, erro: 'Não foi possível confirmar o salvamento agora. Tente de novo em alguns segundos.' });
   }
 });
 app.post('/api/avaliacao-pessoas/:id/excluir', async (req, res) => {
@@ -14335,7 +14340,7 @@ app.post('/api/avaliacao-pessoas/:id/excluir', async (req, res) => {
     return res.json({ sucesso: true, mensagem: 'Avaliação excluída (registro mantido na auditoria).' });
   } catch (e) {
     console.error('[avaliacao-pessoas] falha ao excluir empresa ' + acesso.empresa.id + ':', e && e.message);
-    return res.status(503).json({ sucesso: false, erro: 'Não foi possível confirmar a gravação agora. Tente de novo em alguns segundos.' });
+    return res.status(503).json({ sucesso: false, erro: 'Não foi possível confirmar o salvamento agora. Tente de novo em alguns segundos.' });
   }
 });
 // ===== AVALIAÇÃO SIGILOSA DE SUPERVISORES/LÍDERES =====
@@ -14486,7 +14491,7 @@ async function responderMutacaoLideranca(res, empresaId, fn, rotulo) {
     return res.json({ sucesso: true, mensagem: (r && r.mensagem) || rotulo, ...(r && r.extra ? r.extra : {}) });
   } catch (e) {
     console.error('[avaliacao-lideranca] falha ao gravar empresa ' + empresaId + ':', e && e.message);
-    return res.status(503).json({ sucesso: false, erro: 'Não foi possível confirmar a gravação agora. Tente de novo em alguns segundos.' });
+    return res.status(503).json({ sucesso: false, erro: 'Não foi possível confirmar o salvamento agora. Tente de novo em alguns segundos.' });
   }
 }
 app.get('/api/avaliacao-lideranca/acesso', (req, res) => {

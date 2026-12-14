@@ -95,7 +95,7 @@ document.getElementById('formCadastro').addEventListener('submit', async functio
   if (!/^[A-Za-z0-9._-]{3,30}$/.test(dados.matricula)) { err.textContent = 'A matrícula precisa ter de 3 a 30 caracteres (letras, números, ponto, hífen ou sublinhado).'; return; }
   if (dados.senha.length < 8) { err.textContent = 'A senha precisa ter no mínimo 8 caracteres.'; return; }
   if (dados.senha !== senha2) { err.textContent = 'A confirmação não confere com a senha.'; return; }
-  btn.disabled = true; btn.textContent = 'Criando sua conta...';
+  btn.disabled = true; btn.textContent = (window.LCA_I18N && LCA_I18N.t) ? LCA_I18N.t('Criando sua conta...') : 'Criando sua conta...';
   try {
     var r = await fetch('/api/cadastro-empresa', {
       method: 'POST',
