@@ -41,6 +41,7 @@
     ['Senha incorreta — nada foi gravado.', 'Incorrect password — nothing was saved.', 'Contraseña incorrecta — no se guardó nada.'],
     ['Excluir este registro?', 'Delete this record?', '¿Eliminar este registro?'],
     ['Excluído.', 'Deleted.', 'Eliminado.'],
+    ['Digite sua senha para confirmar a exclusão.', 'Enter your password to confirm the deletion.', 'Escribe tu contraseña para confirmar la eliminación.'],
     ['Não foi possível excluir.', 'Could not delete.', 'No se pudo eliminar.'],
     ['Excluir esta OS?', 'Delete this work order?', '¿Eliminar esta orden de servicio?'],
     ['Excluir esta entrega?', 'Delete this delivery?', '¿Eliminar esta entrega?'],

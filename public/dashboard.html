@@ -1910,6 +1910,12 @@ async function _apiPOSTExecutar(path, data){
     if(confirmar&&!payload.__qrValidado&&(!senhaConfirmacao||!String(senhaConfirmacao).trim()))return{erro:'Operação cancelada: senha não informada.'};
     // Segredos vão em cabeçalhos separados; nunca entram no JSON dos registros.
     delete payload.senha_usuario; delete payload.senha_confirmacao; delete payload.senha_adm; delete payload.senha_operador; delete payload.usuario; delete payload.__qrValidado;
+    /* Exclusão: senha também no corpo (senha_usuario/senha), além do
+       cabeçalho X-Confirm-Password — ao vivo o cabeçalho não chegou à
+       rota /excluir e o servidor respondeu pedindo a senha de novo com
+       a senha certa já digitada (2026-12-14). Rota de exclusão não
+       espalha o corpo em registro, então não grava segredo. */
+    if(confirmar&&senhaConfirmacao&&/\/excluir$/.test(String(path).split('?')[0])){ payload.senha_usuario=String(senhaConfirmacao); if(!payload.senha) payload.senha=String(senhaConfirmacao); }
     const headers={'Content-Type':'application/json'};if(currentSessionToken)headers.Authorization='Bearer '+currentSessionToken;
     const _idem=_chaveIdempotenciaPara(path,payload); if(_idem)headers['Idempotency-Key']=_idem.chave;
     if(senhaConfirmacao)headers['X-Confirm-Password']=String(senhaConfirmacao);
@@ -7406,9 +7412,9 @@ async function gerarAgp(){
 }
 async function excluirAvaliacaoAgp(id){
   if(!(await confirmarAcaoCrud('Excluir esta avaliação emitida? O registro da exclusão fica na auditoria.'))) return;
-  var senha = prompt('Confirme com a sua senha para excluir:');
+  var senha = await pedirSenhaConfirmacaoCrud('Digite sua senha para confirmar a exclusão.');
   if(!senha) return;
-  var r = await apiPOST('/api/avaliacao-pessoas/' + encodeURIComponent(id) + '/excluir', { senha: senha });
+  var r = await apiPOST('/api/avaliacao-pessoas/' + encodeURIComponent(id) + '/excluir', { senha: senha, senha_usuario: senha });
   toast(r.mensagem || r.erro || 'Excluída.', r.sucesso ? 'success' : 'error');
   if(r.sucesso) renderAvaliacaoPessoas();
 }
@@ -7590,9 +7596,9 @@ async function encerrarLideranca(id, reabrir){
 }
 async function excluirLideranca(id){
   if(!(await confirmarAcaoCrud('Excluir esta solicitação e as respostas dela? O registro da exclusão fica na auditoria.'))) return;
-  var senha = prompt('Confirme com a sua senha para excluir:');
+  var senha = await pedirSenhaConfirmacaoCrud('Digite sua senha para confirmar a exclusão.');
   if(!senha) return;
-  var r = await apiPOST('/api/avaliacao-lideranca/solicitacoes/' + encodeURIComponent(id) + '/excluir', { senha: senha });
+  var r = await apiPOST('/api/avaliacao-lideranca/solicitacoes/' + encodeURIComponent(id) + '/excluir', { senha: senha, senha_usuario: senha });
   toast(r.mensagem || r.erro || 'Excluída.', r.sucesso ? 'success' : 'error');
   if(r.sucesso) renderAvaliacaoLideranca();
 }
@@ -11302,8 +11308,10 @@ async function segCorpExcluir(view, id){
   const registro = (((_segCorpDados || {})[tela.colecao]) || []).find(r => String(r.id) === String(id));
   const nomeItem = registro && (registro.nome || registro.cliente || registro.titulo) ? ' "' + (registro.nome || registro.cliente || registro.titulo) + '"' : '';
   if (!(await confirmarAcaoCrud('Excluir este registro?' + nomeItem, 'Excluir'))) return;
+  const senhaExcl = await pedirSenhaConfirmacaoCrud('Digite sua senha para confirmar a exclusão.');
+  if (!senhaExcl || !String(senhaExcl).trim()) return;
   try {
-    const r = await apiPOST('/api/seg-corporativa/excluir', { colecao: tela.colecao, id });
+    const r = await apiPOST('/api/seg-corporativa/excluir', { colecao: tela.colecao, id, senha_usuario: String(senhaExcl), senha: String(senhaExcl) });
     if (r && r.sucesso) { _segCorpDados = r.dados; segCorpDesenhar(view); toast('Excluído.'); }
     else toast((r && r.erro) || 'Não foi possível excluir.', 'error');
   } catch(e){ toast('Não foi possível excluir.', 'error'); }
