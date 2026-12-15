@@ -2661,7 +2661,7 @@ async function salvarCompromissoAgenda(){
   document.getElementById('agendaTitulo').value='';document.getElementById('agendaDescricao').value='';toast('Compromisso adicionado.');await atualizarAgenda();
 }
 async function excluirCompromissoAgenda(id){
-  if(!confirm('Remover este compromisso?'))return;
+  if(!(await confirmarAcaoCrud('Remover este compromisso?')))return;
   const r=await apiExcluir('/api/agenda/excluir',{...userPayload(),id});
   if(!r.sucesso){toast(r.erro||'Não foi possível remover.','error');return;}
   toast('Compromisso removido.');await atualizarAgenda();
@@ -2690,7 +2690,7 @@ async function salvarPostIt(){
   document.getElementById('postitTitulo').value='';document.getElementById('postitTexto').value='';toast('Anotação salva.');await atualizarPostIts();
 }
 async function excluirPostIt(id){
-  if(!confirm('Remover esta anotação?'))return;
+  if(!(await confirmarAcaoCrud('Remover esta anotação?')))return;
   const r=await apiExcluir('/api/post-its/excluir',{...userPayload(),id});
   if(!r.sucesso){toast(r.erro||'Não foi possível remover.','error');return;}
   toast('Anotação removida.');await atualizarPostIts();
@@ -4345,7 +4345,7 @@ async function baixarLoteProduto(){
   else toast((r && r.erro) || 'Não foi possível baixar.', 'error');
 }
 async function excluirLoteProduto(loteId){
-  if(!confirm('Excluir este lote? A quantidade dele sai do estoque.')) return;
+  if(!(await confirmarAcaoCrud('Excluir este lote? A quantidade dele sai do estoque.'))) return;
   const j = await apiDELETE('/api/produtos/' + window._lotesProdutoId + '/lotes/' + loteId);
   if(j && j.sucesso){ toast('Lote excluído.'); carregarLotesProduto(window._lotesProdutoId, document.getElementById('pModuloSegmento')); }
   else toast((j && j.erro) || 'Não foi possível excluir o lote.', 'error');
@@ -5068,7 +5068,7 @@ async function salvarOS(){
   if(r.sucesso){ toast('OS '+r.codigo+' criada!'); fecharModalSeguro(); renderOrdensServico(); }
   else toast(r.erro||'Erro','error');
 }
-async function excluirOS(id){ if(!confirm('Excluir esta OS?')) return; const r = await apiExcluir('/api/ordens-servico/excluir', {...userPayload(), os_id:id}); if(r.sucesso){ toast('OS excluída.'); renderOrdensServico(); } else toast(r.erro||'Erro','error'); }
+async function excluirOS(id){ if(!(await confirmarAcaoCrud('Excluir esta OS?'))) return; const r = await apiExcluir('/api/ordens-servico/excluir', {...userPayload(), os_id:id}); if(r.sucesso){ toast('OS excluída.'); renderOrdensServico(); } else toast(r.erro||'Erro','error'); }
 async function delegarOS(id){ const f = prompt('ID do funcionário:', '1'); if(!f) return; const r = await apiPOST('/api/ordens-servico/delegar', {...userPayload(), os_id:id, responsavel_id:f}); if(r.sucesso){ toast('Delegada!'); renderOrdensServico(); } else toast(r.erro||'Erro','error'); }
 async function concluirOS(id){ const t = prompt('Tempo real gasto (min):', '60'); const r = await apiPOST('/api/ordens-servico/concluir', {...userPayload(), os_id:id, tempo_gasto_real_min:t}); if(r.sucesso){ toast('Concluída!'); renderOrdensServico(); } else toast(r.erro||'Erro','error'); }
 // ===== VENDAS =====
@@ -7199,7 +7199,7 @@ async function validarManualRecrutamento(id){
   if(r.sucesso) renderRecrutamento();
 }
 async function excluirCandidatoRecrutamento(id){
-  if(!confirm('Excluir este candidato e suas aplicações a pedido (LGPD)? Não dá para desfazer.')) return;
+  if(!(await confirmarAcaoCrud('Excluir este candidato e suas aplicações a pedido (LGPD)? Não dá para desfazer.'))) return;
   const r = await apiPOST('/api/recrutamento/candidatos/' + encodeURIComponent(id), { acao: 'excluir_lgpd' });
   toast(r.mensagem || r.erro || 'Excluído.', r.sucesso ? 'success' : 'error');
   if(r.sucesso) renderRecrutamento();
@@ -7405,7 +7405,7 @@ async function gerarAgp(){
   if(r.sucesso) renderAvaliacaoPessoas();
 }
 async function excluirAvaliacaoAgp(id){
-  if(!confirm('Excluir esta avaliação emitida? O registro da exclusão fica na auditoria.')) return;
+  if(!(await confirmarAcaoCrud('Excluir esta avaliação emitida? O registro da exclusão fica na auditoria.'))) return;
   var senha = prompt('Confirme com a sua senha para excluir:');
   if(!senha) return;
   var r = await apiPOST('/api/avaliacao-pessoas/' + encodeURIComponent(id) + '/excluir', { senha: senha });
@@ -7589,7 +7589,7 @@ async function encerrarLideranca(id, reabrir){
   if(r.sucesso) renderAvaliacaoLideranca();
 }
 async function excluirLideranca(id){
-  if(!confirm('Excluir esta solicitação e as respostas dela? O registro da exclusão fica na auditoria.')) return;
+  if(!(await confirmarAcaoCrud('Excluir esta solicitação e as respostas dela? O registro da exclusão fica na auditoria.'))) return;
   var senha = prompt('Confirme com a sua senha para excluir:');
   if(!senha) return;
   var r = await apiPOST('/api/avaliacao-lideranca/solicitacoes/' + encodeURIComponent(id) + '/excluir', { senha: senha });
@@ -9194,7 +9194,7 @@ async function cancelarEleicaoGrupo(id){
   else toast((r && r.erro) || 'Não foi possível cancelar.', 'error');
 }
 async function desvincularEmpresaGrupo(empresaId){
-  if(!confirm('Remover esta empresa do grupo? A diretoria deixa de ver os números dela na hora. A operação da empresa não muda e o ADM dela pode entrar de novo pelo código.')) return;
+  if(!(await confirmarAcaoCrud('Remover esta empresa do grupo? A diretoria deixa de ver os números dela na hora. A operação da empresa não muda e o ADM dela pode entrar de novo pelo código.'))) return;
   const r = await apiPOST('/api/grupo/empresas/' + empresaId + '/desvincular', { confirmacao: true });
   if(r && r.sucesso){ toast(r.mensagem || 'Empresa removida do grupo.'); recarregarConsolidadoGrupo(); }
   else toast((r && r.erro) || 'Não foi possível remover a empresa do grupo.', 'error');
@@ -9420,7 +9420,7 @@ async function publicarSegmentoLogo(){
   } else toast((r && r.erro) || 'Não foi possível publicar.', 'error');
 }
 async function removerLogoPublicada(){
-  if (!confirm('Remover a logo enviada? Volta a valer a logo pronta selecionada.')) return;
+  if (!(await confirmarAcaoCrud('Remover a logo enviada? Volta a valer a logo pronta selecionada.'))) return;
   const r = await apiPOST('/api/admin/configuracoes', { empresa_logo: '' });
   if (r && r.modoLocal){ toast('Servidor offline — a remoção não foi salva no servidor.','error'); return; }
   if (r && r.sucesso){ empresaLogoPublicada = null; aplicarLogo(); toast('Logo enviada removida.'); renderConfiguracoes(); }
@@ -10151,7 +10151,7 @@ async function concluirLog(id){
   if(linha && String(linha.tipo||'')==='ENTREGA_SITE' && linha.pedido_site_id){ window._telaPedidoSite='logistica'; modalEntregueSite(linha.pedido_site_id); return; }
   const r = await apiPOST('/api/logistica/concluir', {...userPayload(), logistica_id:id}); if(r.sucesso){ toast('Concluída!'); renderLogistica(); } else toast(r.erro||'Erro','error');
 }
-async function excluirLog(id){ if(!confirm('Excluir esta entrega?')) return; const r = await apiExcluir('/api/logistica/excluir', {...userPayload(), logistica_id:id}); if(r.sucesso){ toast('Entrega excluída.'); renderLogistica(); } else toast(r.erro||'Erro','error'); }
+async function excluirLog(id){ if(!(await confirmarAcaoCrud('Excluir esta entrega?'))) return; const r = await apiExcluir('/api/logistica/excluir', {...userPayload(), logistica_id:id}); if(r.sucesso){ toast('Entrega excluída.'); renderLogistica(); } else toast(r.erro||'Erro','error'); }
 async function modalAtribuirLog(id){
   const f = await apiGET('/api/frota');
   const lista = (f && f.frota) || [];
@@ -10227,7 +10227,7 @@ function renderBotRegras(){
   lucide.createIcons();
 }
 async function addBotRegra(){ const kw = prompt('Palavras-chave (|):'); if(!kw) return; const resp = prompt('Resposta:'); if(!resp) return; const r = await apiPOST('/api/bot/regras', {...userPayload(), palavras_chave:kw, resposta:resp}); if(!r.sucesso){ toast(r.erro||'Não foi possível salvar a regra.','error'); return; } window._botRegras.push({id:r.regra_id,nome:kw,valor:resp}); renderBotRegras(); toast('Regra salva!'); }
-async function delBotRegra(i){ const regra = window._botRegras[i]; if(!regra || !confirm('Excluir esta regra?')) return; if(!regra.id){ toast('Regra sem identificador. Atualize a tela e tente novamente.','error'); return; } const r = await apiPOST('/api/bot/regras/excluir', {...userPayload(), id:regra.id}); if(!r.sucesso){ toast(r.erro||'Não foi possível excluir a regra.','error'); return; } window._botRegras.splice(i,1); renderBotRegras(); toast('Regra excluída.'); }
+async function delBotRegra(i){ const regra = window._botRegras[i]; if(!regra || !(await confirmarAcaoCrud('Excluir esta regra?'))) return; if(!regra.id){ toast('Regra sem identificador. Atualize a tela e tente novamente.','error'); return; } const r = await apiPOST('/api/bot/regras/excluir', {...userPayload(), id:regra.id}); if(!r.sucesso){ toast(r.erro||'Não foi possível excluir a regra.','error'); return; } window._botRegras.splice(i,1); renderBotRegras(); toast('Regra excluída.'); }
 async function salvarBotConfig(){ const dados = {...userPayload()}; ['nome_bot','saudacao','horario_atendimento','endereco'].forEach(k=>{ const el = document.getElementById('bot_'+k); if(el) dados[k]=el.value; }); const r = await apiPOST('/api/bot/config', dados); if(r.sucesso) toast('Salvo!'); else toast(r.erro||'Erro','error'); }
 async function carregarStatusWhatsApp(){
   const el=document.getElementById('botStatusEnvio'); if(!el) return;
@@ -10647,7 +10647,7 @@ async function salvarIntegracaoPersonalizada(){
   await atualizarIntegracoesPersonalizadas();
 }
 async function excluirIntegracaoPersonalizada(id){
-  if(!confirm('Remover esta integração personalizada?'))return;
+  if(!(await confirmarAcaoCrud('Remover esta integração personalizada?')))return;
   const r=await apiPOST('/api/integracoes/personalizadas/excluir',{id});
   if(!r.sucesso){toast(r.erro||'Não foi possível remover.','error');return;}
   toast('Integração removida.');
@@ -10731,7 +10731,7 @@ async function salvarMeta(){
   if(r.sucesso){ toast('Meta criada com sucesso!'); fecharModalSeguro(); renderMetas(); }
   else toast(r.erro||'Erro','error');
 }
-async function excluirMeta(id){ if(!confirm('Excluir esta meta?')) return; const r = await apiExcluir('/api/metas/excluir', {...userPayload(), id}); if(r.sucesso){ toast('Meta excluída'); renderMetas(); } }
+async function excluirMeta(id){ if(!(await confirmarAcaoCrud('Excluir esta meta?'))) return; const r = await apiExcluir('/api/metas/excluir', {...userPayload(), id}); if(r.sucesso){ toast('Meta excluída'); renderMetas(); } }
 // ===== METAS SUGERIDAS PELA IA =====
 let _metasIASugeridas = [];
 async function sugerirMetasIA(){
@@ -11295,8 +11295,13 @@ async function segCorpSalvar(view){
   finally { _segCorpSalvando = false; }
 }
 async function segCorpExcluir(view, id){
-  if (!confirm('Excluir este registro?')) return;
+  /* Modal da própria página: confirm() nativo é suprimido na webview e
+     retornava false sem mostrar nada — Excluir parecia morto (2026-12-14).
+     Depois vem a confirmação por senha do apiPOST (rota /excluir). */
   const tela = SEG_CORP_TELAS[view];
+  const registro = (((_segCorpDados || {})[tela.colecao]) || []).find(r => String(r.id) === String(id));
+  const nomeItem = registro && (registro.nome || registro.cliente || registro.titulo) ? ' "' + (registro.nome || registro.cliente || registro.titulo) + '"' : '';
+  if (!(await confirmarAcaoCrud('Excluir este registro?' + nomeItem, 'Excluir'))) return;
   try {
     const r = await apiPOST('/api/seg-corporativa/excluir', { colecao: tela.colecao, id });
     if (r && r.sucesso) { _segCorpDados = r.dados; segCorpDesenhar(view); toast('Excluído.'); }
@@ -11443,7 +11448,7 @@ async function aumentarNivelUnidade(id, nivelAtual, nome){
   if(r.sucesso){ toast('Nível aumentado para '+proximo+'!'); renderUnidades(); } else toast(r.erro||'Erro','error');
 }
 async function excluirUnidade(id, nome){
-  if(!confirm('Excluir a unidade "'+nome+'"? Esta ação não pode ser desfeita.')) return;
+  if(!(await confirmarAcaoCrud('Excluir a unidade "'+nome+'"? Esta ação não pode ser desfeita.'))) return;
   const r = await apiExcluir('/api/unidades/excluir', {...userPayload(), id});
   if(r.sucesso){ toast('Unidade excluída.'); renderUnidades(); } else toast(r.erro||'Erro','error');
 }
@@ -11569,7 +11574,7 @@ async function salvarPerfilPermissao(){
   cancelarEdicaoPerfilPermissao();toast(eraEdicao?'Perfil atualizado.':'Perfil salvo.');await atualizarListaPerfisPermissao();
 }
 async function excluirPerfilPermissao(id){
-  if(!confirm('Excluir este perfil de acesso?'))return;
+  if(!(await confirmarAcaoCrud('Excluir este perfil de acesso?')))return;
   const r=await apiExcluir('/api/perfis-permissao/excluir',{id});
   if(!r.sucesso){toast(r.erro||'Não foi possível excluir o perfil.','error');return;}
   toast('Perfil excluído.');await atualizarListaPerfisPermissao();
