@@ -30,6 +30,9 @@ Conheça também o **[EDRAS 360°](https://sistemaedras.onrender.com/site)**, a 
 - Matriz e administrador total podem ver todas as filiais e o consolidado da própria empresa.
 - Funcionário de filial vê somente a própria unidade, salvo liberação expressa de outras filiais pelo administrador.
 - Permissões podem ser ajustadas por perfil e por funcionário.
+- **CRM para a equipe de vendas:** vendedor, supervisor e gerente enxergam **Clientes — CRM**, **CRM / Contatos** e **CRM — leads** em todos os segmentos (o ADM de cada empresa pode ligar/desligar pelos perfis de permissão); caixa/atendente não veem CRM.
+- **Isolamento e identidade:** a identidade exibida (nome, logo, segmento, categorias) é a da empresa da sessão — empresa sem logo própria mostra a marca neutra **LcA-ERP** no topo, login e aba do navegador; o logo de uma empresa nunca aparece em outra. Sessão sem empresa válida não cai nos dados de outra empresa. Se a mesma matrícula e a mesma senha existirem em duas empresas, o login **pede a escolha da empresa** em vez de entrar na primeira encontrada (matrícula repetida em empresas diferentes continua permitida).
+- **Cadastro de empresa com confirmação:** ao criar conta, a tela mostra “Conta criada com sucesso!” com empresa, matrícula e período grátis; se a confirmação demorar, ela verifica automaticamente por até 30 segundos antes de qualquer aviso de não confirmado — sucesso real não é reportado como falha.
 
 ### Loja online por empresa
 
@@ -51,6 +54,11 @@ Estado honesto de cada segmento (verificação ao vivo em 2026-12-12):
 - **Mercado/mercearia — funciona com lacunas:** PDV e categorias de gôndola; validade de perecível ainda não liberada para o segmento.
 - **Eletrônicos:** garantia por venda, número de série e prazo configurável.
 - **Autopeças — pronto para venda:** aplicação veicular por peça (montadora, modelo, ano inicial/final e motor), código do fabricante e códigos alternativos/equivalentes, busca de balcão por código/aplicação/nome/SKU na tela de Produtos e no PDV, garantia por venda com série/lote e prazo de 1 a 60 meses (mesmo módulo de eletrônicos) e OS de mecânica com veículo, placa e cliente. Limites: aplicação é cadastro manual (sem catálogo de montadoras importado) e a garantia é registrada após a venda, na tela de Vendas.
+
+- **Segurança Corporativa — segmento avançado (plano Completo):** selecionável já no cadastro público (`/criar-conta.html`, campo “Segmento da empresa”) e em Configurações → Segmento. Grupo próprio no menu com 19 módulos — unidades ativas, bases, viaturas/motos/escolta, estado das unidades online, acompanhamento online (acionar/desativar unidade), integração por unidade (equipamentos), contrassenha e palavras de pânico, pânicos acionados, e-mail e senhas de clientes (senha só como hash, nunca exibida), itinerários de ronda fixa/temporário/de precauções, reclamações e ordens de serviço de suporte/campo (visita técnica, visita comercial, instalação, troca e recolhimento de equipamento, suporte remoto) — e a aba única **“Segurança Corporativa — tudo em uma aba”**, com os mesmos módulos em 5 seções (Operação; Segurança e pânico; Rondas; Atendimento; Suporte e campo), sem duplicar dados. Cargos do segmento: Vigilante, Líder de posto, Supervisor de segurança e Coordenador operacional. Os dados do segmento ficam gravados no banco (Supabase), isolados por empresa — recarregar ou trocar de aparelho mantém tudo.
+  - **Equipamentos por unidade:** cadastro por tipo (central de alarme e sensores, câmera IP/DVR/NVR/câmera corporal, fechadura/biometria/cartão/portão/catraca/interfone, GPS de viatura/moto, bastão de ronda, rádio, nobreak, roteador, cerca elétrica e “Outro”), com unidade vinculada, marca/modelo, endereço de conexão, porta, usuário, status online/offline e última comunicação. São **campos de conexão prontos**: a comunicação de verdade com cada equipamento depende de API/acesso do fabricante.
+  - **Ver câmera:** em Câmera IP/DVR, o botão exibe imagem de verdade quando há **URL de visualização** snapshot JPEG (atualiza a cada 2 segundos) ou HLS `.m3u8` (quando o navegador suporta), com exemplos de ajuda Intelbras/Dahua e Hikvision e orientação de usuário somente-leitura, sem senha na URL. Imagem que carrega marca o equipamento online e atualiza a última comunicação; falha mostra erro limpo no idioma escolhido. **Limites honestos:** navegador não toca **RTSP** direto (a tela explica e indica snapshot HTTP ou gateway HLS) e câmeras/centrais de nuvem fechada do fabricante (ex.: Realme/Realme Link, Verisure) não entregam imagem fora do aplicativo — ficam como cadastro/controle, sem fingir conexão.
+  - **Tela viva:** as telas do segmento buscam os dados do banco a cada 8 segundos e redesenham quando algo muda — status, última comunicação, pânico e acionamento feitos em outro aparelho aparecem sem F5, sem apagar formulário em digitação. Sem conexão, a tela avisa que os dados podem estar desatualizados, sem afirmar “online” sem confirmação. Status de equipamento sem imagem continua sendo o cadastrado/acionado até existir integração/heartbeat real do fabricante.
 
 ## Grupos de empresas e diretoria
 
@@ -96,7 +104,7 @@ Botão de microfone no painel (Web Speech do navegador, com comando digitado com
 
 ### Idiomas
 
-Português é o padrão e permanece idêntico. Inglês e espanhol estão em implantação (fase 1 publicada): seletor de idioma nas páginas públicas, loja, login e menu do painel, com preferência salva. Telas internas profundas ainda podem cair para português nesta fase. Todas as telas e o seletor PT/EN/ES levam `notranslate`: o tradutor automático do Chrome não retraduz a página por cima do idioma escolhido (era isso que misturava e corrompia os textos); quem manda é o seletor.
+Português é o padrão e permanece idêntico. Inglês e espanhol têm seletor PT/EN/ES nas páginas públicas, loja, login, criar-conta e painel, com preferência salva e datas/moeda acompanhando o idioma; o dicionário cobre menu, telas principais e mensagens, e textos internos ainda sem tradução aparecem em português, sem misturar inglês técnico. Erro cru de banco/rede não vaza para a tela: vira mensagem genérica no idioma escolhido (detalhe só no log do servidor), e as mensagens de armazenamento distinguem “Salvo!”, “Confirmando o salvamento...” e “Não foi possível salvar agora...” nos três idiomas, sem afirmar sucesso quando não persistiu. Todas as telas e o seletor PT/EN/ES levam `notranslate`: o tradutor automático do Chrome não retraduz a página por cima do idioma escolhido (era isso que misturava e corrompia os textos); quem manda é o seletor.
 
 ## Instalação limpa
 
@@ -173,7 +181,7 @@ As migrações ficam na pasta `sql/`, numeradas. Aplique-as no SQL Editor do pro
 16. [sql/20-painel-usuario-atalhos.sql](sql/20-painel-usuario-atalhos.sql) — atalhos escolhidos pelo usuário no painel.
 17. [sql/21-meeting-ponto.sql](sql/21-meeting-ponto.sql) — meeting, presença, mensagens e ponto.
 18. [sql/22-multinegocio-fundacao.sql](sql/22-multinegocio-fundacao.sql) — fundação multinegócios e isolamento por empresa.
-19. [sql/23-multinegocio-chaves.sql](sql/23-multinegocio-chaves.sql) — chaves compostas por empresa.
+19. [sql/23-multinegocio-chaves.sql](sql/23-multinegocio-chaves.sql) — chaves compostas por empresa. **Pendência de produção:** rode este arquivo no SQL Editor do Supabase **do ERP** (idempotente); até rodar, gravação de configuração de empresa diferente da empresa 1 pode responder erro limpo (503) em vez de sobrescrever outra empresa — comportamento seguro intencional.
 20. [sql/25-grupos.sql](sql/25-grupos.sql) — grupos de empresas, regiões e diretoria.
 21. [sql/26-vice-presidente.sql](sql/26-vice-presidente.sql) — papel de vice-presidente na diretoria.
 22. [sql/27-suporte-empresa.sql](sql/27-suporte-empresa.sql) — suporte e descontos de parceiros por empresa.
@@ -378,7 +386,7 @@ Próximos passos, **não tratados como prontos**:
 
 - Os envios de e-mail exigem configuração SMTP válida.
 - O envio de SMS não está integrado por padrão; requer contratação e configuração de provedor compatível.
-- Integrações externas, como iFood, serviços fiscais, bancos, WhatsApp ou provedores de IA, podem exigir credenciais, homologação, contrato e implementação adicional. A integração com a API Pix do banco é um passo futuro: hoje a confirmação de Pix, cartão e transferência é visual, e já existem campos para cadastrar as credenciais da API quando ela chegar.
+- **Integrações com campos prontos (ainda sem comunicação real):** iFood, Uber Eats/Direct, 99Food/Entrega, banco/API Pix e SEFAZ/certificado A1 têm campos de cadastro prontos no painel para a empresa preencher as credenciais do parceiro; isso **não** significa integração ativa. Ordem de ativação prevista: **iFood → Uber/99 → bancos/Pix → SEFAZ**, conforme credenciais/homologação de cada parceiro. Integrações externas, como iFood, serviços fiscais, bancos, WhatsApp ou provedores de IA, podem exigir credenciais, homologação, contrato e implementação adicional. A integração com a API Pix do banco é um passo futuro: hoje a confirmação de Pix, cartão e transferência é visual, e já existem campos para cadastrar as credenciais da API quando ela chegar.
 - Painéis rotulados “(neste aparelho)” guardam dado somente naquele navegador e não são o registro oficial da empresa; as telas oficiais são as ligadas ao servidor.
 - O sistema não substitui validação contábil, fiscal, trabalhista ou jurídica. Confirme cálculos e obrigações legais com profissionais responsáveis antes do uso.
 
