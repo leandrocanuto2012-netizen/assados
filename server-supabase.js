@@ -2437,6 +2437,30 @@ app.post('/api/master/trocar-empresa', async (req, res) => {
     empresas
   });
 });
+// Destravar contador de tentativas (só master): zera tentativas/bloqueio
+// de uma matrícula numa empresa, sem tocar na senha de ninguém.
+app.post('/api/master/desbloquear-login', async (req, res) => {
+  if (!req.usuario || req.usuario.master !== true) {
+    return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master destrava tentativas de login.' });
+  }
+  const matricula = String((req.body || {}).matricula || '').trim();
+  const empresaId = Number((req.body || {}).empresa_id) || EMPRESA_PADRAO;
+  if (!matricula) return res.status(400).json({ sucesso: false, erro: 'Informe a matrícula.' });
+  try {
+    const estados = await obterSegurancasLogin(matricula, [empresaId]);
+    const estado = estados.get(empresaId);
+    estado.tentativas = 0;
+    estado.bloqueado_ate = null;
+    estado.empresa_id = empresaId;
+    await guardarSegurancaLogin(estado);
+    registrarAuditoriaMaster('desbloquear_login', req.usuario, empresaId, req);
+    console.log('[MASTER] tentativas destravadas:', matricula, 'empresa', empresaId);
+    return res.json({ sucesso: true, matricula, empresa_id: empresaId, mensagem: 'Tentativas destravadas.' });
+  } catch (e) {
+    console.error('[MASTER] falha ao destravar login:', e.message);
+    return res.status(500).json({ sucesso: false, erro: 'Não foi possível destravar agora.' });
+  }
+});
 app.get('/api/plataforma/visitas', (req, res) => {
   if (!podeVerVisitas(req.usuario)) {
     return res.status(403).json({ sucesso: false, erro: 'Visitas das páginas públicas: somente o administrador da plataforma (ou o ADM da empresa 1) acessa.' });
@@ -4943,6 +4967,7 @@ app.post('/api/cadastro-empresa', async (req, res) => {
     ];
     for (const [tabela, linhas] of gravacoes) {
       const { error } = await supabase.from(tabela).upsert(linhas, { onConflict: 'id' });
+      if (!error && persistencia) persistencia.registrarConfirmados(tabela, linhas);
       if (error) {
         console.error(`[CADASTRO-EMPRESA] Falha ao gravar ${tabela}:`, error.message);
         DB.empresas = DB.empresas.filter(e => e.id !== empresa.id);
@@ -4973,7 +4998,33 @@ app.post('/api/cadastro-empresa', async (req, res) => {
     salvarConfigSistema('empresa_segmento', segmentoEscolhido, empresa.id);
     if (segmentoEscolhido === 'seguranca_corporativa') garantirCargosSegurancaCorporativa(empresa.id);
   }
-  saveDB();
+  // Só confirma após reler funcionário+empresa do banco e conferir a
+  // senha cadastrada (prova idêntica à do login): cadastro que não
+  // persiste NÃO vira sucesso — era o ADM novo que "não existia" no
+  // login (2026-12-14, ADM-TESTE-COMP1).
+  if (USAR_SUPABASE) {
+    let confirmado = false;
+    try {
+      const rf = await supabase.from('funcionarios').select('id,matricula,empresa_id,status,senha_hash').eq('matricula', matricula);
+      const re = await supabase.from('empresas').select('id,nome').eq('id', empresa.id).maybeSingle();
+      const linha = (rf.data || []).find(x => Number(x.empresa_id) === Number(empresa.id));
+      confirmado = !rf.error && !re.error && !!re.data && !!linha
+        && linha.status !== 'INATIVO' && verificarSenha(linha.senha_hash, senha);
+      console.log('[CADASTRO-EMPRESA] releitura pos-gravacao:', JSON.stringify({
+        empresa: empresa.id, funcionario_no_banco: !!linha,
+        empresa_no_banco: !!re.data, senha_confere: confirmado
+      }));
+    } catch (e) {
+      console.error('[CADASTRO-EMPRESA] releitura pos-gravacao falhou:', e.message);
+    }
+    if (!confirmado) {
+      return res.status(500).json({ sucesso: false, erro: 'Não foi possível confirmar a criação da conta agora. Tente novamente em alguns minutos.' });
+    }
+  }
+  // Nada de saveDB() de todas as tabelas aqui: as 4 gravações já foram
+  // diretas e confirmadas; marcar tudo sujo em deploy sobreposto era
+  // caminho para outra instância desfazer o cadastro.
+  saveDB(['configuracoes_sistema', 'cargos']);
   console.log('[CADASTRO-EMPRESA] Nova empresa', empresa.id, nomeEmpresa, 'ADM', matricula, 'trial até', trialAte);
   return res.status(201).json({
     sucesso: true,
@@ -5987,6 +6038,13 @@ async function loginSeguro(req, res) {
         if (!alt.error) data = alt.data;
       }
       const linhas = (data || []).filter(x => String(x.matricula || '').trim().toLowerCase() === matricula.toLowerCase());
+      console.log('[LOGIN] diagnostico releitura:', JSON.stringify({
+        matricula, erro: error ? String(error.message || error) : null,
+        linhas_banco: (data || []).length, linhas_matricula: linhas.length,
+        status: linhas.map(x => x.status || null),
+        empresas: linhas.map(x => x.empresa_id ?? null),
+        senha_confere: linhas.map(x => senhaConfereLogin(x.senha_hash))
+      }));
       if (linhas.length) {
         DB.funcionarios = DB.funcionarios || [];
         for (const linha of linhas) {

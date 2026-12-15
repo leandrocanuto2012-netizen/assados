@@ -297,6 +297,21 @@ function criarPersistencia(opcoes) {
     geracaoConfirmada = geracao;
   }
 
+  // Linhas gravadas por fora da fila (upsert direto aguardado, ex.:
+  // cadastro público de empresa) entram na foto confirmada: sem isso o
+  // próximo flush tratava o registro recém-gravado como "novo que já
+  // existe no banco" (conflito/adocao) e o saveDB de todas as tabelas
+  // podia desfazer o cadastro em deploy sobreposto.
+  function registrarConfirmados(tabela, linhas) {
+    const fotoTabela = foto.get(tabela) || new Map();
+    foto.set(tabela, fotoTabela);
+    const payload = prepararLinhas(tabela, (linhas || []).slice());
+    for (const row of payload) {
+      const k = chaveDe(tabela, row);
+      if (k) fotoTabela.set(k.texto, { json: JSON.stringify(row), valores: k.valores });
+    }
+  }
+
   function marcarSujo(lista) {
     const alvo = Array.isArray(lista) && lista.length ? lista : tabelas;
     alvo.forEach(t => sujas.add(t));
@@ -790,7 +805,7 @@ function criarPersistencia(opcoes) {
     };
   }
 
-  return { registrarFotoInicial, marcarSujo, flush, aguardarConfirmacao, estado, upsertComFallback, geracaoAtual: () => geracao };
+  return { registrarFotoInicial, registrarConfirmados, marcarSujo, flush, aguardarConfirmacao, estado, upsertComFallback, geracaoAtual: () => geracao };
 }
 
 module.exports = { criarPersistencia };
