@@ -632,6 +632,10 @@ const ROTAS_SEM_ESPERA_PERSISTENCIA = [
   // tabela falhava/demorava (2026-12-14: conta criada, tela dizia não
   // confirmado). A fila continua retentando o restante em segundo plano.
   /^\/api\/cadastro-empresa(\/confirmar)?$/,
+  // Editar Site confirma DIRETO na rota (upsert + releitura de
+  // bot_config); esperar a fila geral fazia falha de outra tabela
+  // virar 'nao foi possivel confirmar' mesmo com a loja salva.
+  /^\/api\/site\/config$/,
   /^\/api\/login$/, /^\/api\/login\/dois-fatores(\/email)?$/, /^\/api\/logout$/, /^\/api\/presenca$/,
   /^\/api\/site\/(acesso|evento)$/,
   /^\/api\/bot\/(webhook|chat|responder)$/,
@@ -9794,8 +9798,8 @@ app.get('/api/produtos/aprovacoes', (req, res) => {
         unidade_id: un.id, unidade_nome: un.nome,
         status: a ? a.status : 'PENDENTE', matricula: a ? a.matricula : null,
         decidido_em: a ? a.decidido_em : null, observacao: a ? a.observacao : '',
-        estoque_matriz: Number((linhaEstoque(p.id, 1) || {}).qty || 0),
-        estoque_filial: Number((linhaEstoque(p.id, un.id) || {}).qty || 0)
+        estoque_matriz: saldoEstoqueProduto(empresaIdDe(p), p.id, 1),
+        estoque_filial: saldoEstoqueProduto(empresaIdDe(p), p.id, un.id)
       });
     });
   });
@@ -10370,6 +10374,43 @@ function aplicarBaixaSegmento(plano, unidadeId) {
   }
 }
 
+
+// Saldo do produto na unidade = SOMA de todas as linhas de estoque
+// (lotes) dele naquela unidade. Antes a baixa lia so a primeira linha
+// (find): produto com linha sem lote qty 0 + linha LOTE qty 10 era
+// recusado 'tem 0' com saldo 10 na tela (teste COMP2, PF-000024).
+function linhasEstoqueProduto(empresaId, produtoId, unidadeId){
+  return daEmpresa(empresaId, DB.estoque || []).filter(e => e && String(e.produto_id)===String(produtoId) && Number(e.unidade_id)===Number(unidadeId));
+}
+function saldoEstoqueProduto(empresaId, produtoId, unidadeId){
+  return linhasEstoqueProduto(empresaId, produtoId, unidadeId).reduce((s,e)=>s+Number(e.qty||0),0);
+}
+// Ordem de baixa entre linhas: validade mais perto primeiro (FEFO),
+// linha com lote antes da sem lote, maior saldo antes.
+function ordenarLinhasBaixa(linhas){
+  return linhas.slice().sort((a,b)=>{
+    const va = a.data_validade ? String(a.data_validade).slice(0,10) : '9999-12-31';
+    const vb = b.data_validade ? String(b.data_validade).slice(0,10) : '9999-12-31';
+    if (va!==vb) return va<vb?-1:1;
+    const la = String(a.lote||'').trim()?0:1, lb = String(b.lote||'').trim()?0:1;
+    if (la!==lb) return la-lb;
+    return Number(b.qty||0)-Number(a.qty||0);
+  });
+}
+// Baixa qty distribuindo entre as linhas/lotes; devolve o total baixado.
+function baixarSaldoLinhas(empresaId, produtoId, unidadeId, qty, motivo){
+  let falta = Number(qty||0), baixado = 0;
+  for (const est of ordenarLinhasBaixa(linhasEstoqueProduto(empresaId, produtoId, unidadeId))){
+    if (falta<=0) break;
+    const disp = Number(est.qty||0);
+    if (disp<=0) continue;
+    const usar = Math.min(disp, falta);
+    est.qty = disp - usar;
+    registrarMovimento('SAIDA', est, usar, motivo||'venda');
+    falta -= usar; baixado += usar;
+  }
+  return baixado;
+}
 // Baixa de estoque de uma lista de itens, SOMENTE na unidade da venda.
 // Regra aprovada em 2026-12-08: a filial só vende o que tem no próprio
 // estoque — nunca cai para a matriz. Não baixa nada se algum item não
@@ -10396,25 +10437,24 @@ function baixarEstoqueItens(itens, unidadeId, motivo){
     const produto = daEmpresa(empresaId, DB.produtos || []).find(p => String(p.id)===String(produtoId));
     if (!produto) continue;
     const linhas = daEmpresa(empresaId, DB.estoque || []).filter(e => e && Number(e.unidade_id)===u);
-    const orfa = linhas.find(e => String(e.produto_id)!==String(produtoId)
+    const orfas = linhas.filter(e => String(e.produto_id)!==String(produtoId)
       && !daEmpresa(empresaId, DB.produtos || []).some(p => String(p.id)===String(e.produto_id))
       && ((produto.sku && String(e.sku||'').trim()===String(produto.sku).trim())
         || String(e.produto_nome||'').trim().toLowerCase()===String(produto.nome||'').trim().toLowerCase()));
-    if (orfa && Number(orfa.qty||0) > 0){
-      const est = linhas.find(e => String(e.produto_id)===String(produtoId));
-      if (est){ est.qty = Number(est.qty||0) + Number(orfa.qty||0); orfa.qty = 0; }
+    for (const orfa of orfas){
+      // Adota mantendo a linha/lote dela: o saldo passa a somar no
+      // produto sem apagar o lote nem zerar linha nenhuma.
       orfa.produto_id = produto.id; orfa.produto_nome = produto.nome; if (produto.sku) orfa.sku = produto.sku;
     }
   }
   const faltas = [];
   for (const [produtoId, agg] of porProduto){
-    const est = daEmpresa(empresaId, DB.estoque || []).find(e => e && String(e.produto_id)===String(produtoId) && Number(e.unidade_id)===u);
-    if (!est || (est.qty||0) < agg.qty) faltas.push({ produto_id: produtoId, nome: agg.nome || (daEmpresa(empresaId, DB.produtos || []).find(p => String(p.id)===String(produtoId))||{}).nome || '', pedido: agg.qty, disponivel: est ? (est.qty||0) : 0 });
+    const disponivel = saldoEstoqueProduto(empresaId, produtoId, u);
+    if (disponivel < agg.qty) faltas.push({ produto_id: produtoId, nome: agg.nome || (daEmpresa(empresaId, DB.produtos || []).find(p => String(p.id)===String(produtoId))||{}).nome || '', pedido: agg.qty, disponivel });
   }
   if (faltas.length || !plano.ok) return { ok: false, faltas, erros: plano.erros };
   for (const [produtoId, agg] of porProduto){
-    const est = daEmpresa(empresaId, DB.estoque || []).find(e => e && String(e.produto_id)===String(produtoId) && Number(e.unidade_id)===u);
-    if (est){ const antes = Number(est.qty||0); est.qty = Math.max(0, antes - agg.qty); registrarMovimento('SAIDA', est, antes - est.qty, motivo||'venda'); }
+    baixarSaldoLinhas(empresaId, produtoId, u, agg.qty, motivo||'venda');
   }
   aplicarBaixaSegmento(plano, u);
   return { ok: true };
@@ -12450,7 +12490,23 @@ app.post('/api/eventos/excluir', (req, res) => {
 // ===== ESTOQUE / WMS =====
 app.get('/api/wms/estoque', (req, res) => {
   // Visão total + por unidade, já filtrada: a filial só recebe a própria unidade.
-  const linhas = filtrarEstoquePorUsuario(daEmpresa(req, DB.estoque || []), req.usuario).map(e => ({ ...e, unidade_nome: (daEmpresa(req, DB.unidades || []).find(u => u.id === e.unidade_id) || {}).nome, valor_total: Number(e.qty || 0) * Number(e.valor_unitario || 0) }));
+  const brutas = filtrarEstoquePorUsuario(daEmpresa(req, DB.estoque || []), req.usuario);
+  // Exibicao unificada: uma linha por produto+unidade somando os
+  // lotes (antes o mesmo produto aparecia 2x: sem lote 0 e LOTE 10).
+  const grupos = new Map();
+  for (const e of brutas){
+    const k = String(e.produto_id) + '|' + Number(e.unidade_id);
+    if (!grupos.has(k)) grupos.set(k, { ...e, qty: 0, valor_total: 0, _lotes: [], _validade: null });
+    const g = grupos.get(k);
+    g.qty += Number(e.qty || 0);
+    g.valor_total += Number(e.qty || 0) * Number(e.valor_unitario || 0);
+    if (String(e.lote || '').trim()) g._lotes.push(String(e.lote).trim() + ' (' + Number(e.qty || 0) + ')');
+    if (e.data_validade && (!g._validade || String(e.data_validade) < String(g._validade))) g._validade = e.data_validade;
+    if (!(Number(g.valor_unitario) > 0) && Number(e.valor_unitario) > 0) g.valor_unitario = e.valor_unitario;
+    if (!g.produto_nome && e.produto_nome) g.produto_nome = e.produto_nome;
+    if (!g.sku && e.sku) g.sku = e.sku;
+  }
+  const linhas = [...grupos.values()].map(g => { const { _lotes, _validade, ...resto } = g; return { ...resto, lote: _lotes.join(', '), data_validade: _validade, unidade_nome: (daEmpresa(req, DB.unidades || []).find(u => u.id === g.unidade_id) || {}).nome }; });
   const resumo = resumoEstoque(linhas);
   res.json({ estoque: linhas, total: resumo.total, por_unidade: resumo.por_unidade, unidades: unidadesVisiveisEstoque(req.usuario).map(u => ({ id: u.id, nome: u.nome, tipo: u.tipo })) });
 });
@@ -12473,17 +12529,18 @@ function produtoDaMovimentacao(req) {
 }
 function linhaEstoqueMovimentacao(req, unidadeId, produto) {
   const linhas = daEmpresa(req, DB.estoque || []).filter(e => Number(e.unidade_id) === Number(unidadeId));
-  let est = linhas.find(e => String(e.produto_id) === String(produto.id));
-  // Adota linha órfã antiga do mesmo produto (nome/SKU iguais, id que
-  // não é de produto nenhum): o saldo já lançado passa a valer.
-  const orfa = linhas.find(e => e !== est
+  // Adota linhas órfãs antigas do mesmo produto (nome/SKU iguais, id
+  // que não é de produto nenhum) mantendo lote/saldo de cada uma.
+  for (const orfa of linhas.filter(e => String(e.produto_id) !== String(produto.id)
     && !daEmpresa(req, DB.produtos || []).some(p => String(p.id) === String(e.produto_id))
     && ((produto.sku && String(e.sku || '').trim() === String(produto.sku).trim())
-      || String(e.produto_nome || '').trim().toLowerCase() === String(produto.nome || '').trim().toLowerCase()));
-  if (orfa) {
-    if (est) { est.qty = Number(est.qty || 0) + Number(orfa.qty || 0); orfa.qty = 0; orfa.produto_id = produto.id; }
-    else { orfa.produto_id = produto.id; est = orfa; }
+      || String(e.produto_nome || '').trim().toLowerCase() === String(produto.nome || '').trim().toLowerCase()))) {
+    orfa.produto_id = produto.id; orfa.produto_nome = produto.nome; if (produto.sku) orfa.sku = produto.sku;
   }
+  const doProduto = linhas.filter(e => String(e.produto_id) === String(produto.id));
+  const lotePedido = String(req.body?.lote || '').trim();
+  let est = (lotePedido && doProduto.find(e => String(e.lote || '').trim() === lotePedido))
+    || ordenarLinhasBaixa(doProduto)[0] || null;
   if (!est) {
     est = { id: nextId('estoque'), produto_id: produto.id, produto_nome: produto.nome, sku: produto.sku || '', qty: 0, valor_unitario: produto.custo || 0, unidade_id: Number(unidadeId), lote: req.body?.lote || ('LOTE-' + hoje()), data_validade: req.body?.data_validade || null };
     DB.estoque = DB.estoque || [];
@@ -12516,12 +12573,13 @@ app.post('/api/wms/saida', (req, res) => {
   const qtd = Number(req.body?.qty ?? req.body?.quantidade);
   if (!(qtd > 0)) return res.status(400).json({ sucesso: false, erro: 'Informe uma quantidade maior que zero.' });
   const est = linhaEstoqueMovimentacao(req, unidadeId, produto);
-  if (Number(est.qty || 0) < qtd) return res.status(409).json({ sucesso: false, erro: 'Sem estoque suficiente nesta unidade: tem ' + Number(est.qty || 0) + ', saída de ' + qtd + '.' });
-  est.qty = Number(est.qty || 0) - qtd;
+  const saldoTotal = saldoEstoqueProduto(empresaIdDe(req), produto.id, unidadeId);
+  if (saldoTotal < qtd) return res.status(409).json({ sucesso: false, erro: 'Sem estoque suficiente nesta unidade: tem ' + saldoTotal + ', saída de ' + qtd + '.' });
+  baixarSaldoLinhas(empresaIdDe(req), produto.id, unidadeId, qtd, 'SAIDA manual');
   DB.mov_estoque = DB.mov_estoque || [];
   DB.mov_estoque.push(carimbarEmpresa(req, { produto_id: produto.id, produto_nome: produto.nome, sku: produto.sku || '', qty: qtd, valor_unitario: est.valor_unitario, lote: est.lote, documento: req.body.documento || null, tipo: 'SAIDA', id: nextId('mov_estoque'), unidade_id: unidadeId, created_at: agora() }));
   saveDB();
-  res.json({ sucesso: true, produto_id: produto.id, unidade_id: unidadeId, qty: est.qty });
+  res.json({ sucesso: true, produto_id: produto.id, unidade_id: unidadeId, qty: saldoEstoqueProduto(empresaIdDe(req), produto.id, unidadeId) });
 });
 app.get('/api/wms/movimentos', (req, res) => res.json({ movimentos: filtrarEstoquePorUsuario(DB.mov_estoque || [], req.usuario).map(m => ({ ...m, unidade_nome: (daEmpresa(req, DB.unidades || []).find(u => u.id === m.unidade_id) || {}).nome })).slice(-100).reverse() }));
 
@@ -16217,7 +16275,7 @@ function liberarPedidoSiteParaEntrega(pedidoFin){
   return { sucesso: true };
 }
 app.get('/api/site/config', (req, res) => res.json({ config: lerConfigSite(req), empresa: identidadePublicaEmpresa(req) }));
-app.post('/api/site/config', (req, res) => {
+app.post('/api/site/config', async (req, res) => {
   // A senha de confirmação chega no cabeçalho X-Confirm-Password: o apiPOST
   // do painel nunca envia segredos no JSON (apaga senha_usuario e usuario
   // do corpo). Ler só de req.body devolvia 401 sempre, com qualquer senha
@@ -16231,11 +16289,41 @@ app.post('/api/site/config', (req, res) => {
   if (String(recebido.logo || '').length > 6 * 1024 * 1024 || String(recebido.imagemDestaque || '').length > 6 * 1024 * 1024) return res.status(413).json({ sucesso: false, erro: 'Cada imagem deve ter no máximo 4 MB.' });
   const config = normalizarConfigSite(recebido, req);
   DB.bot_config = DB.bot_config || [];
-  const nomeRegistro = nomeConfigSite(empresaIdDe(req));
+  const empresaId = empresaIdDe(req);
+  const nomeRegistro = nomeConfigSite(empresaId);
   let registro = daEmpresa(req, DB.bot_config || []).find(x => x.nome === nomeRegistro);
   if (!registro) { registro = { id: nextId('bot_config'), nome: nomeRegistro, valor: '' }; DB.bot_config.push(carimbarEmpresa(req, registro)); }
+  registro.empresa_id = empresaId;
   registro.valor = JSON.stringify(config);
-  saveDB();
+  // Confirmacao DIRETA (padrao cadastro-empresa): grava so este
+  // registro, registra na foto da persistencia e RELE do banco.
+  // Antes era saveDB() geral + espera da fila inteira: falha de
+  // qualquer outra tabela virava 'nao foi possivel confirmar' mesmo
+  // com a loja salva e publica funcionando (teste COMP2).
+  if (USAR_SUPABASE) {
+    try {
+      const { data: existente } = await supabase.from('bot_config').select('id,nome,empresa_id').eq('id', registro.id).maybeSingle();
+      if (existente && (String(existente.nome || '') !== nomeRegistro || Number(existente.empresa_id || empresaId) !== Number(empresaId))) {
+        const { data: topo } = await supabase.from('bot_config').select('id').order('id', { ascending: false }).limit(1);
+        const maior = topo && topo[0] ? Number(topo[0].id) : registro.id;
+        if (Number.isFinite(maior) && maior >= registro.id) registro.id = maior + 1;
+      }
+      const { error } = await supabase.from('bot_config').upsert([registro], { onConflict: 'id' });
+      if (error) throw error;
+      if (persistencia) persistencia.registrarConfirmados('bot_config', [registro]);
+      const { data: relido, error: erroLeitura } = await supabase.from('bot_config').select('id,nome,empresa_id,valor').eq('nome', nomeRegistro).eq('empresa_id', empresaId).maybeSingle();
+      if (erroLeitura) throw erroLeitura;
+      if (!relido || String(relido.valor || '') !== registro.valor) {
+        console.error('[SITE-CONFIG] releitura nao confirmou', nomeRegistro, 'empresa', empresaId);
+        return res.status(500).json({ sucesso: false, erro: 'A loja não confirmou a gravação no banco. Tente salvar de novo em alguns segundos.' });
+      }
+    } catch (e) {
+      console.error('[SITE-CONFIG] falha ao gravar', nomeRegistro, 'empresa', empresaId, ':', e && e.message);
+      return res.status(500).json({ sucesso: false, erro: 'Não foi possível salvar a loja agora (' + String((e && e.message) || 'erro do banco').slice(0, 120) + '). Tente de novo em alguns segundos.' });
+    }
+  } else {
+    saveDB(['bot_config']);
+  }
   res.json({ sucesso: true, config: lerConfigSite(req), empresa: identidadePublicaEmpresa(req) });
 });
 // Handler unico do pedido do site: o carrinho e o bot de vendas gravam pelo mesmo caminho.
