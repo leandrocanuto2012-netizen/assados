@@ -16301,25 +16301,76 @@ app.post('/api/site/config', async (req, res) => {
   // qualquer outra tabela virava 'nao foi possivel confirmar' mesmo
   // com a loja salva e publica funcionando (teste COMP2).
   if (USAR_SUPABASE) {
-    try {
-      const { data: existente } = await supabase.from('bot_config').select('id,nome,empresa_id').eq('id', registro.id).maybeSingle();
-      if (existente && (String(existente.nome || '') !== nomeRegistro || Number(existente.empresa_id || empresaId) !== Number(empresaId))) {
+    // Diagnóstico 2026-12-14 (COMP2): a linha site_config_<empresa> já
+    // podia existir no banco com OUTRO id (tentativa anterior/outra
+    // instância) e o upsert por id novo colidia no índice único por
+    // nome (ux_bot_config_nome) — duplicate key cru, que o front
+    // sanitizava para a frase genérica. Agora: adota a linha existente
+    // pelo nome, grava só colunas conhecidas, relê tolerando duplicata
+    // antiga e devolve erro específico (causa real só no log).
+    const semColunaEmpresa = e => !!e && (e.code === '42703' || e.code === 'PGRST204' || /empresa_id/.test(String(e.message || '')));
+    let comEmpresa = true;
+    const buscarPorNome = async () => {
+      let q = supabase.from('bot_config').select(comEmpresa ? 'id,nome,empresa_id,valor' : 'id,nome,valor').eq('nome', nomeRegistro);
+      if (comEmpresa) q = q.eq('empresa_id', empresaId);
+      const r = await q.order('id', { ascending: false }).limit(1);
+      if (r.error && comEmpresa && semColunaEmpresa(r.error)) { comEmpresa = false; return buscarPorNome(); }
+      if (r.error) throw r.error;
+      return (r.data && r.data[0]) || null;
+    };
+    const gravar = async () => {
+      const linha = { id: registro.id, nome: nomeRegistro, valor: registro.valor };
+      if (comEmpresa) linha.empresa_id = empresaId;
+      let r = await supabase.from('bot_config').upsert([linha], { onConflict: 'id' });
+      if (r.error && comEmpresa && semColunaEmpresa(r.error)) { comEmpresa = false; return gravar(); }
+      if (r.error && (r.error.code === '23505' || /duplicate key|unique/i.test(String(r.error.message || '')))) {
+        const dono = await buscarPorNome();
+        if (dono) {
+          // Atualiza a linha dona direto (valor), sem trocar id/nome:
+          // resolve tanto id divergente quanto duplicata antiga do
+          // mesmo nome, sem loop de colisão.
+          registro.id = dono.id;
+          const campos = { valor: registro.valor };
+          if (comEmpresa) campos.empresa_id = empresaId;
+          const upd = await supabase.from('bot_config').update(campos).eq('id', dono.id);
+          if (!upd.error) return;
+          if (comEmpresa && semColunaEmpresa(upd.error)) { comEmpresa = false; return gravar(); }
+          throw upd.error;
+        }
         const { data: topo } = await supabase.from('bot_config').select('id').order('id', { ascending: false }).limit(1);
         const maior = topo && topo[0] ? Number(topo[0].id) : registro.id;
-        if (Number.isFinite(maior) && maior >= registro.id) registro.id = maior + 1;
+        if (Number.isFinite(maior) && maior >= registro.id) { registro.id = maior + 1; return gravar(); }
       }
-      const { error } = await supabase.from('bot_config').upsert([registro], { onConflict: 'id' });
-      if (error) throw error;
+      if (r.error) throw r.error;
+    };
+    try {
+      const dono = await buscarPorNome();
+      if (dono) registro.id = dono.id;
+      else {
+        const { data: existente } = await supabase.from('bot_config').select('id,nome').eq('id', registro.id).maybeSingle();
+        if (existente && String(existente.nome || '') !== nomeRegistro) {
+          const { data: topo } = await supabase.from('bot_config').select('id').order('id', { ascending: false }).limit(1);
+          const maior = topo && topo[0] ? Number(topo[0].id) : registro.id;
+          if (Number.isFinite(maior) && maior >= registro.id) registro.id = maior + 1;
+        }
+      }
+      await gravar();
       if (persistencia) persistencia.registrarConfirmados('bot_config', [registro]);
-      const { data: relido, error: erroLeitura } = await supabase.from('bot_config').select('id,nome,empresa_id,valor').eq('nome', nomeRegistro).eq('empresa_id', empresaId).maybeSingle();
-      if (erroLeitura) throw erroLeitura;
+      const relido = await buscarPorNome();
       if (!relido || String(relido.valor || '') !== registro.valor) {
-        console.error('[SITE-CONFIG] releitura nao confirmou', nomeRegistro, 'empresa', empresaId);
-        return res.status(500).json({ sucesso: false, erro: 'A loja não confirmou a gravação no banco. Tente salvar de novo em alguns segundos.' });
+        console.error('[SITE-CONFIG] releitura nao confirmou', nomeRegistro, 'empresa', empresaId, 'id', registro.id, 'relido', relido && relido.id);
+        return res.status(500).json({ sucesso: false, erro: 'A loja gravou, mas a releitura não confirmou. Salve de novo em alguns segundos; se repetir, avise o suporte.' });
       }
+      console.log('[SITE-CONFIG] salvo', nomeRegistro, 'empresa', empresaId, 'id', registro.id);
     } catch (e) {
-      console.error('[SITE-CONFIG] falha ao gravar', nomeRegistro, 'empresa', empresaId, ':', e && e.message);
-      return res.status(500).json({ sucesso: false, erro: 'Não foi possível salvar a loja agora (' + String((e && e.message) || 'erro do banco').slice(0, 120) + '). Tente de novo em alguns segundos.' });
+      console.error('[SITE-CONFIG] falha ao gravar', nomeRegistro, 'empresa', empresaId, 'codigo', e && e.code, ':', e && e.message, e && e.details || '');
+      const codigo = String((e && e.code) || '');
+      const erro = codigo === '42501' || /permission denied|row-level security/i.test(String((e && e.message) || ''))
+        ? 'O banco recusou salvar a loja por permissão. Avise o suporte para liberar a gravação da loja.'
+        : (codigo === '42P01' || /does not exist/i.test(String((e && e.message) || '')))
+          ? 'A tabela da loja ainda não existe no banco. Avise o suporte para rodar a sql/31 e salve de novo.'
+          : 'Não foi possível salvar a loja agora. Tente de novo em alguns segundos; se repetir, avise o suporte.';
+      return res.status(500).json({ sucesso: false, erro });
     }
   } else {
     saveDB(['bot_config']);
