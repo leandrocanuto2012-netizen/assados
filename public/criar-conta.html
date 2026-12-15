@@ -56,7 +56,7 @@ input:focus{border-color:#d4a72c}
     </div>
     <label for="plano">Plano depois dos 30 dias grátis (pode trocar depois)</label>
     <select id="plano" style="width:100%;padding:12px;border:1px solid #d8d2c4;border-radius:10px;font-size:15px;background:#fff">
-      <option value="">Decidir depois — testar tudo no período grátis</option>
+      <option value="" selected>Decidir depois — testar tudo no período grátis</option>
       <option value="essencial">Essencial — R$ 79,90/mês (empresa única, loja online)</option>
       <option value="completo">Completo — R$ 149,90/mês (filiais, segmentos avançados, grupo)</option>
     </select>
@@ -90,6 +90,8 @@ input:focus{border-color:#d4a72c}
   <a class="link-voltar" href="https://sistemaedras.onrender.com/site" target="_blank" rel="noopener">Conheça também o <strong>EDRAS 360°</strong> — Grupo LcAdvisory</a>
 </div>
 <script>
+// Nenhum plano pré-marcado: a escolha é do cliente (neutro = decidir depois).
+document.getElementById('plano').value = '';
 document.getElementById('formCadastro').addEventListener('submit', async function (ev) {
   ev.preventDefault();
   var err = document.getElementById('error');

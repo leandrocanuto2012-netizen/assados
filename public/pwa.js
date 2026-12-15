@@ -63,14 +63,24 @@
     });
   }
 
+  function paginaPublica() {
+    var p = location.pathname;
+    return p === '/' || p === '/erp' || p === '/erp.html' || p === '/criar-conta' || p === '/criar-conta.html' ||
+      p === '/login' || p === '/login.html' || p.indexOf('/loja') === 0 || p === '/termo-adesao' || p === '/termo-adesao.html';
+  }
   function verificarTermo() {
+    // O termo nunca abre sozinho antes do site ser visto: nas páginas
+    // públicas (site, criar conta, login, loja) ele só aparece quando o
+    // cliente clica para criar conta/aceitar (window.abrirTermoAdesao) ou
+    // já dentro do sistema instalado e logado.
+    if (paginaPublica()) { registrarAceiteServidor(); return; }
     var aceite = aceiteLocal();
     if (instalado() && (!aceite || aceite.versao !== TERMO_VERSAO)) mostrarTermo();
     else registrarAceiteServidor();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', verificarTermo);
   else verificarTermo();
-  window.addEventListener('appinstalled', verificarTermo);
+  // appinstalled não abre o termo sozinho; ele aparece no fluxo certo (verificarTermo).
   // Acessível depois: window.abrirTermoAdesao()
   window.abrirTermoAdesao = mostrarTermo;
 
