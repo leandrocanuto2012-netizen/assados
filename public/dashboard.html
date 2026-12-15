@@ -11011,7 +11011,7 @@ const SEG_CORP_TELAS = {
   'seg-viaturas': { titulo:'Viaturas, motos e escolta', colecao:'viaturas', campos:[['identificacao','Placa / identificação'],['tipo','Tipo (Viatura/Moto/Escolta)'],['base','Base'],['responsavel','Responsável'],['status','Status']] },
   'seg-online': { titulo:'Estado das unidades online', colecao:'unidades', somenteLeitura:true, campos:[['nome','Unidade'],['cliente','Cliente'],['status','Estado']] },
   'seg-acompanhamento': { titulo:'Acompanhamento online', colecao:'unidades', acompanhamento:true, campos:[['nome','Unidade'],['cliente','Cliente'],['status','Estado']] },
-  'seg-integracao': { titulo:'Integração por unidade', colecao:'equipamentos', equipamentos:true, aviso:'Campos de conexão prontos: a ligação de verdade com o equipamento depende de API/acesso do fabricante.', campos:[['unidade','Unidade','unidades'],['tipo','Tipo de equipamento','tipos_equipamento'],['descricao_outro','Descrição (se Outro)'],['nome','Nome do equipamento'],['marca_modelo','Marca/modelo'],['endereco_conexao','Endereço de conexão (IP/host/URL/API)'],['porta','Porta'],['usuario_conexao','Usuário de conexão'],['senha_equipamento','Senha de conexão (só para definir/trocar)'],['status','Status','status_equipamento'],['ultima_comunicacao','Última comunicação'],['observacoes','Observações']] },
+  'seg-integracao': { titulo:'Integração por unidade', colecao:'equipamentos', equipamentos:true, aviso:'Campos de conexão prontos: a ligação de verdade com o equipamento depende de API/acesso do fabricante. Para ver a imagem aqui, informe a URL de visualização (snapshot JPEG ou HLS .m3u8) sem senha na URL — use usuário somente-leitura da câmera/DVR. Exemplos: Intelbras/Dahua http://host:porta/cgi-bin/snapshot.cgi?channel=1 · Hikvision http://host:porta/ISAPI/Streaming/channels/101/picture', campos:[['unidade','Unidade','unidades'],['tipo','Tipo de equipamento','tipos_equipamento'],['descricao_outro','Descrição (se Outro)'],['nome','Nome do equipamento'],['marca_modelo','Marca/modelo'],['endereco_conexao','Endereço de conexão (IP/host/URL/API)'],['porta','Porta'],['url_visualizacao','URL de visualização (snapshot/HLS)'],['usuario_conexao','Usuário de conexão'],['senha_equipamento','Senha de conexão (só para definir/trocar)'],['status','Status','status_equipamento'],['ultima_comunicacao','Última comunicação'],['observacoes','Observações']] },
   'seg-contrassenha': { titulo:'Contrassenha e palavras de pânico', colecao:'contrassenhas', campos:[['cliente','Cliente'],['unidade','Unidade'],['contrassenha','Contrassenha'],['palavra_panico','Palavra de pânico'],['observacao','Observação']] },
   'seg-panicos': { titulo:'Pânicos acionados', colecao:'panicos', panico:true, campos:[['unidade','Unidade'],['cliente','Cliente'],['status','Status (Acionado/Atendido/Encerrado)'],['observacao','Observação']] },
   'seg-acesso-clientes': { titulo:'E-mail e senhas de clientes', colecao:'acessos_clientes', campos:[['cliente','Cliente'],['unidade','Unidade'],['email','E-mail'],['senha_cliente','Senha do cliente (só para definir/trocar)'],['status','Status']] },
@@ -11101,9 +11101,10 @@ function segCorpDesenhar(view){
     </div></div>`;
   const linhas = lista.length ? lista.map(r => `<div style="padding:12px;border:1px solid var(--border);border-radius:10px;margin-bottom:10px">
       <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px"><b>${escaparHtmlIntegracao(r.nome || r.cliente || r.unidade || r.identificacao || r.email || 'Registro')}</b><span class="badge">${escaparHtmlIntegracao(r.status || '')}</span></div>
-      <p style="font-size:13px;color:var(--muted);margin:6px 0">${campos.filter(([campo]) => campo !== 'senha_cliente' && campo !== 'senha_equipamento' && r[campo]).map(([campo, rotulo]) => escaparHtmlIntegracao(rotulo.split(' (')[0]) + ': ' + escaparHtmlIntegracao(r[campo])).join(' · ')}${(tela.colecao==='acessos_clientes' || tela.colecao==='equipamentos') ? (r.senha_definida ? ' · Senha definida' : ' · Sem senha') : ''}${r.acionado_em ? ' · Acionado em ' + escaparHtmlIntegracao(String(r.acionado_em).slice(0,16).replace('T',' ')) : ''}</p>
+      <p style="font-size:13px;color:var(--muted);margin:6px 0">${campos.filter(([campo]) => campo !== 'senha_cliente' && campo !== 'senha_equipamento' && r[campo]).map(([campo, rotulo]) => escaparHtmlIntegracao(rotulo.split(' (')[0]) + ': ' + escaparHtmlIntegracao(campo==='url_visualizacao' ? String(r[campo]).replace(/\/\/[^/@]*@/,'//') : r[campo])).join(' · ')}${(tela.colecao==='acessos_clientes' || tela.colecao==='equipamentos') ? (r.senha_definida ? ' · Senha definida' : ' · Sem senha') : ''}${r.acionado_em ? ' · Acionado em ' + escaparHtmlIntegracao(String(r.acionado_em).slice(0,16).replace('T',' ')) : ''}</p>
       <div style="display:flex;gap:6px;flex-wrap:wrap">
         ${tela.acompanhamento || tela.somenteLeitura ? `<button class="btn btn-sm btn-primary" onclick="segCorpAlternarUnidade('${view}','${r.id}',true)">Acionar unidade</button><button class="btn btn-sm btn-secondary" onclick="segCorpAlternarUnidade('${view}','${r.id}',false)">Desativar unidade</button>` : ''}
+        ${tela.equipamentos && ['Câmera IP','DVR/NVR','Câmera corporal'].includes(r.tipo) ? `<button class="btn btn-sm btn-primary" onclick="segCorpVerCamera('${view}','${r.id}')"><i data-lucide="video"></i> Ver câmera</button>` : ''}
         ${tela.somenteLeitura ? '' : `<button class="btn btn-sm btn-secondary" onclick="_segCorpEditando={view:'${view}',id:'${r.id}'};segCorpDesenhar('${view}')"><i data-lucide="edit"></i> Editar</button>
         <button class="btn btn-sm btn-danger" onclick="segCorpExcluir('${view}','${r.id}')"><i data-lucide="trash-2"></i> Excluir</button>`}
       </div></div>`).join('')
@@ -11148,6 +11149,70 @@ async function segCorpAcionarPanico(view){
     const r = await apiPOST('/api/seg-corporativa/panico', { unidade, cliente, observacao });
     if (r && r.sucesso) { _segCorpDados = r.dados; toast('Pânico acionado!'); segCorpDesenhar(view); }
   } catch(e){ toast('Não foi possível acionar o pânico.', 'error'); }
+}
+/* Visualização de câmera: HLS (.m3u8) e snapshot JPEG tocam no
+   navegador; RTSP não toca direto (precisa snapshot HTTP ou gateway
+   HLS); Realme/Verisure são nuvem fechada e não entregam imagem.
+   A senha guardada é só hash — nunca entra em URL nem na tela. */
+let _segCorpCameraTimer = null;
+function segCorpFecharCamera(){
+  if (_segCorpCameraTimer) { clearInterval(_segCorpCameraTimer); _segCorpCameraTimer = null; }
+  const m = document.getElementById('segCorpCameraModal'); if (m) m.remove();
+}
+async function segCorpCameraComunicou(view, equip){
+  try {
+    const agoraTxt = new Date().toLocaleString('pt-BR');
+    const r = await apiPOST('/api/seg-corporativa/salvar', { colecao:'equipamentos', registro:{ ...equip, status:'Online', ultima_comunicacao: agoraTxt } });
+    if (r && r.sucesso) _segCorpDados = r.dados;
+  } catch(e){}
+}
+function segCorpVerCamera(view, id){
+  const equip = ((_segCorpDados && _segCorpDados.equipamentos) || []).find(r => String(r.id) === String(id));
+  if (!equip) return;
+  segCorpFecharCamera();
+  const marca = String(equip.marca_modelo || '').toLowerCase();
+  const url = String(equip.url_visualizacao || '').trim();
+  const endereco = String(equip.endereco_conexao || '').trim();
+  let corpo = '';
+  if (/realme|verisure/.test(marca) && !url) {
+    corpo = '<p style="font-size:14px">Esta câmera é de nuvem fechada do fabricante (Realme Link / My Verisure) e não entrega imagem para fora do aplicativo dela. Aqui ela fica como cadastro e controle. Para imagem dentro do ERP, use câmera/DVR com snapshot HTTP ou HLS e informe a URL de visualização.</p>';
+  } else if (!url && /^rtsp:/i.test(endereco)) {
+    corpo = '<p style="font-size:14px">O endereço cadastrado é RTSP, e o navegador não toca RTSP direto. Informe a URL de visualização: snapshot HTTP da câmera/DVR (Intelbras/Dahua: /cgi-bin/snapshot.cgi?channel=1 · Hikvision: /ISAPI/Streaming/channels/101/picture) ou um endereço HLS (.m3u8) de gateway. Sem senha na URL — use usuário somente-leitura.</p>';
+  } else if (!url) {
+    corpo = '<p style="font-size:14px">Informe a URL de visualização deste equipamento (snapshot JPEG ou HLS .m3u8) em Editar para ver a imagem aqui. Exemplos: Intelbras/Dahua http://host:porta/cgi-bin/snapshot.cgi?channel=1 · Hikvision http://host:porta/ISAPI/Streaming/channels/101/picture. Sem senha na URL — use usuário somente-leitura.</p>';
+  } else if (/\.m3u8(\?|$)/i.test(url)) {
+    corpo = `<video id="segCorpCameraVideo" controls autoplay muted playsinline style="width:100%;max-height:60vh;background:#000;border-radius:10px"></video><p id="segCorpCameraErro" style="font-size:13px;color:var(--muted);margin-top:8px">Carregando imagem da câmera...</p>`;
+  } else if (/^https?:\/\//i.test(url)) {
+    corpo = `<img id="segCorpCameraImg" alt="Imagem da câmera" style="width:100%;max-height:60vh;object-fit:contain;background:#000;border-radius:10px"><p id="segCorpCameraErro" style="font-size:13px;color:var(--muted);margin-top:8px">Carregando imagem da câmera...</p>`;
+  } else {
+    corpo = '<p style="font-size:14px">A URL de visualização precisa começar com http:// ou https:// (snapshot JPEG ou HLS .m3u8). RTSP não toca direto no navegador.</p>';
+  }
+  document.getElementById('modalContainer').innerHTML = `<div class="modal-overlay" id="segCorpCameraModal" onclick="if(event.target===this)segCorpFecharCamera()"><div class="modal" style="max-width:760px"><h3><i data-lucide="video"></i> ${escaparHtmlIntegracao(equip.nome || 'Câmera')}</h3>
+    <p style="font-size:13px;color:var(--muted);margin:6px 0">${escaparHtmlIntegracao([equip.unidade, equip.tipo, equip.marca_modelo].filter(Boolean).join(' · '))}</p>
+    ${corpo}
+    <div class="form-actions" style="margin-top:12px"><button class="btn btn-secondary" onclick="segCorpFecharCamera()">Fechar</button></div></div></div>`;
+  if (window.lucide) lucide.createIcons();
+  const erroEl = () => document.getElementById('segCorpCameraErro');
+  const falhou = () => { const e = erroEl(); if (e) e.textContent = 'Não foi possível carregar a imagem da câmera. Confira se ela está online, se o endereço/DDNS e a porta estão liberados e se a URL de visualização está correta.'; };
+  const img = document.getElementById('segCorpCameraImg');
+  if (img) {
+    let comunicou = false;
+    const atualizar = () => { img.src = url + (url.includes('?') ? '&' : '?') + '_t=' + Date.now(); };
+    img.onload = () => { const e = erroEl(); if (e) e.textContent = 'Imagem ao vivo (atualiza a cada 2 segundos).'; if (!comunicou) { comunicou = true; segCorpCameraComunicou(view, equip); } };
+    img.onerror = falhou;
+    atualizar();
+    _segCorpCameraTimer = setInterval(atualizar, 2000);
+  }
+  const video = document.getElementById('segCorpCameraVideo');
+  if (video) {
+    if (video.canPlayType('application/vnd.apple.mpegurl')) {
+      video.src = url;
+      video.oncanplay = () => { const e = erroEl(); if (e) e.textContent = 'Imagem ao vivo.'; segCorpCameraComunicou(view, equip); };
+      video.onerror = falhou;
+    } else {
+      const e = erroEl(); if (e) e.textContent = 'Este navegador não toca HLS direto. Use a URL de snapshot JPEG da câmera/DVR ou abra num navegador com suporte a HLS.';
+    }
+  }
 }
 
 async function renderUnidades(){
