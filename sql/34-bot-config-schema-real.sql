@@ -25,19 +25,22 @@ alter table public.bot_config alter column criado_em set default now();
 update public.bot_config set criado_em = now() where criado_em is null;
 update public.bot_config set empresa_id = 1 where empresa_id is null;
 
--- valor como text: se o banco vivo criou jsonb, converte sem perder
--- o conteúdo (o código também tolera jsonb, mas text é o schema).
+-- valor como text (LIMPEZA OPCIONAL — o código NÃO depende disto:
+-- a config da loja agora grava em configuracoes_sistema, porque no
+-- banco real bot_config.valor é NUMERIC e recusava o JSON da loja
+-- com 22P02). Se o banco vivo criou valor jsonb ou numeric, converte
+-- para text preservando os valores existentes como texto.
 do $$
 begin
   if exists (
     select 1 from information_schema.columns
     where table_schema = 'public' and table_name = 'bot_config'
-      and column_name = 'valor' and data_type = 'jsonb'
+      and column_name = 'valor' and data_type in ('jsonb', 'numeric')
   ) then
     alter table public.bot_config alter column valor type text using valor::text;
   end if;
 exception when others then
-  raise notice 'valor jsonb->text ignorado: %', sqlerrm;
+  raise notice 'valor ->text ignorado: %', sqlerrm;
 end $$;
 
 -- Sequência do id acima do maior id real (insert sem id não colide).
