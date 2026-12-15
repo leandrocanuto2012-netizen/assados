@@ -94,6 +94,9 @@
      'No se guardó — sin conexión con el servidor. Revisa internet e inténtalo de nuevo; lo que escribiste sigue en pantalla.'],
     ['Itens Vendidos', 'Items Sold', 'Artículos vendidos'],
     ['Catálogo de produtos', 'Product catalog', 'Catálogo de productos'],
+    ['Catálogo de produtos e serviços da sua empresa.', 'Catalog of your company products and services.', 'Catálogo de productos y servicios de tu empresa.'],
+    ['Ex.: descreva o pedido', 'E.g.: describe the order', 'Ej.: describe el pedido'],
+    ['Ex: descreva os itens da entrega', 'E.g.: describe the delivery items', 'Ej.: describe los artículos de la entrega'],
 
     /* ===== segmento Segurança Corporativa ===== */
     ['Segurança Corporativa', 'Corporate Security', 'Seguridad Corporativa'],

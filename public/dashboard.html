@@ -145,7 +145,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="LcA-ERP">
 <link rel="apple-touch-icon" href="/pwa/icon-192.png">
-<link rel="icon" type="image/png" href="/icons/nobre_premium_moderno.png">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2712%27 fill=%27%23092d73%27/%3E%3Ctext x=%2732%27 y=%2740%27 font-size=%2720%27 font-weight=%27bold%27 fill=%27%23f3cf69%27 text-anchor=%27middle%27%3ELcA%3C/text%3E%3C/svg%3E">
 <link href="https://fonts.googleapis.com/css2?family=Quicksand:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/lucide@1/dist/umd/lucide.min.js"></script>
@@ -520,7 +520,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
 <div id="app">
   <header class="topbar">
     <div class="top-icon" onclick="toggleSidebar()"><i data-lucide="menu"></i></div>
-    <div class="logo"><img class="brand-logo" src="/icons/nobre_premium_moderno.png" alt="" aria-hidden="true"><span>ERP</span></div>
+    <div class="logo"><img class="brand-logo" alt="" aria-hidden="true" style="display:none"><span class="brand-nome">LcA-ERP</span></div>
     <span id="seloEcossistema" class="eco-pill desligado" role="status" hidden><span class="eco-dot" aria-hidden="true"></span><span id="seloEcossistemaNome">LcA ERP</span><span class="eco-sufixo" id="seloEcossistemaSufixo">— ecossistema desligado</span><span class="eco-plano" id="seloEcossistemaPlano" hidden></span></span>
     <div class="spacer"></div>
     <!-- v12 (2026-12-10): botão "Painel" — volta ao painel inicial do
@@ -846,7 +846,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
     <form class="form" id="formPedido">
       <div><label for="pdCliente">Cliente</label><select id="pdCliente"></select></div>
       <div><label for="pdTipo">Tipo</label><select id="pdTipo"><option>Mesa</option><option>Balcão</option><option>Encomenda</option><option>Delivery</option></select></div>
-      <div><label for="pdDesc">Descrição do pedido</label><input id="pdDesc" required data-sem-mascara placeholder="Ex.: 2 frangos assados + 1 costela 1kg" /></div>
+      <div><label for="pdDesc">Descrição do pedido</label><input id="pdDesc" required data-sem-mascara placeholder="Ex.: descreva o pedido" /></div>
       <div><label for="pdValor">Valor (R$)</label><input id="pdValor" type="number" min="0" step="0.01" required /></div>
       <div><label for="pdEntrega">Entrega / retirada</label><input id="pdEntrega" type="datetime-local" /></div>
       <div class="full actions"><button class="btn btn-accent" type="submit">Registrar pedido</button></div>
@@ -1615,6 +1615,7 @@ function moduloPermitidoPeloSegmento(view){
 }
 let empresaSegmento = null; // null = sem segmento salvo no servidor
 let empresaLogoPublicada = null; // data URI da logo enviada (servidor)
+let empresaIdentidadeId = null; let empresaIdentidadeNome = '';
 let empresaCategorias = []; // categorias de produtos (servidor)
 /* Categorias-base de cada segmento (botão "Aplicar modelos do segmento").
    Só entram as que ainda não existem — nunca duplica. */
@@ -1635,15 +1636,22 @@ const CATEGORIAS_SEGMENTO = {
   geral: ['Geral']
 };
 /* Ordem da logo: logo enviada (servidor) > logo pronta (navegador) > padrão. */
+const LOGO_NEUTRA_LCA = 'data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2712%27 fill=%27%23092d73%27/%3E%3Ctext x=%2732%27 y=%2740%27 font-size=%2720%27 font-weight=%27bold%27 fill=%27%23f3cf69%27 text-anchor=%27middle%27%3ELcA%3C/text%3E%3C/svg%3E';
+function empresaIdSessaoLogo(){ if (empresaIdentidadeId) return Number(empresaIdentidadeId); try{ var u=currentUser||JSON.parse(localStorage.getItem('erp_user')||'null'); return Number(u&&u.empresa_id)||null; }catch(e){ return null; } }
 function resolverLogoSrc(){
   if (empresaLogoPublicada) return empresaLogoPublicada;
-  return '/icons/' + getLogoSelecionada();
+  var sel = null; try{ sel = localStorage.getItem(_chaveLogoEmpresa()); }catch(e){}
+  if (sel) return '/icons/' + sel; // logo pronta escolhida por esta empresa
+  if (empresaIdSessaoLogo() === 1) return '/icons/nobre_premium_moderno.png'; // Assados só na empresa 1
+  return null; // sem logo própria: marca neutra LcA-ERP
 }
 function aplicarLogo(){
   const src = resolverLogoSrc();
-  document.querySelectorAll('.brand-logo').forEach(img => { if (img) img.src = src; });
+  document.querySelectorAll('.brand-logo').forEach(img => { if (!img) return; if (src){ img.src = src; img.style.display=''; } else { img.removeAttribute('src'); img.style.display='none'; } });
+  document.querySelectorAll('.brand-nome').forEach(el => { el.textContent = src ? 'ERP' : 'LcA-ERP'; });
   const favicon = document.querySelector('link[rel="icon"]');
-  if (favicon) favicon.href = src;
+  if (favicon) favicon.href = src || LOGO_NEUTRA_LCA;
+  if (empresaIdentidadeNome && empresaIdSessaoLogo() !== 1) document.title = empresaIdentidadeNome + ' · LcA-ERP';
 }
 function aplicarFiltroSegmentoMenu(){
   document.querySelectorAll('.menu-item').forEach(item => {
@@ -1666,7 +1674,7 @@ async function carregarIdentidadeEmpresa(){
     if (!r.ok) return;
     const d = await r.json().catch(()=>({}));
     empresaSegmento = (d.segmento || '').trim() || null;
-    empresaLogoPublicada = (d.logo || '').trim() || null;
+    empresaLogoPublicada = (d.logo || '').trim() || null; empresaIdentidadeId = Number(d.empresa_id)||null; empresaIdentidadeNome = (d.nome_fantasia||'').trim();
     empresaCategorias = Array.isArray(d.categorias) ? d.categorias.filter(c => typeof c === 'string' && c.trim()) : [];
     aplicarLogo();
     aplicarFiltroSegmentoMenu();
@@ -1684,7 +1692,7 @@ function usarBancoLocalNasListas(){
 let currentView = 'dashboard';
 let estadoSistema = { matriz_aberta: false, status_geral: 'fechada', permite_pdv_emergencial: true };
 function _chaveLogoEmpresa(){ try{ var u=JSON.parse(localStorage.getItem('erp_user')||'null'); return 'assados_logo_selecionada:'+((u&&u.empresa_id)||'sem-empresa')+':'+((u&&u.matricula)||''); }catch(e){ return 'assados_logo_selecionada:sem-empresa:'; } }
-function getLogoSelecionada(){ try{ return localStorage.getItem(_chaveLogoEmpresa()) || 'nobre_premium_moderno.png'; }catch(e){ return 'nobre_premium_moderno.png'; } }
+function getLogoSelecionada(){ try{ return localStorage.getItem(_chaveLogoEmpresa()) || (empresaIdSessaoLogo()===1 ? 'nobre_premium_moderno.png' : ''); }catch(e){ return ''; } }
 function atualizarListaDeLogos(){
   const select = document.getElementById('brandLogoSelect');
   if (!select) return;
@@ -2721,7 +2729,7 @@ function abrirJanelaImpressao(titulo, corpoHtml, largura, formato='termico'){
   const estilos=relatorio
     ? '@page{size:A4;margin:14mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;font-size:11px;color:#1f2937;margin:0}.relatorio{max-width:182mm;margin:0 auto}.relatorio-cabecalho{border-bottom:3px solid #0b315d;padding-bottom:12px;margin-bottom:18px}.relatorio-marca{font-size:12px;font-weight:700;letter-spacing:1px;color:#a8790b}.relatorio-cabecalho h1{font-size:22px;margin:8px 0 4px;color:#0b315d}.relatorio-meta{color:#64748b;font-size:10px;margin:0}.relatorio-footer{border-top:1px solid #d5dbe3;margin-top:18px;padding-top:8px;text-align:center;color:#64748b;font-size:9px}h2{font-size:15px;margin:12px 0 8px}table{width:100%;border-collapse:collapse;margin:10px 0;font-size:10px}thead{display:table-header-group}th{background:#edf2f7;color:#23364d;text-align:left;font-weight:700}td,th{padding:7px 8px;border-bottom:1px solid #dce2e9}tbody tr:nth-child(even){background:#f8fafc}tr{break-inside:avoid}td.r,th.r{text-align:right}.c{text-align:center}.l{border-top:1px solid #d5dbe3;margin:10px 0}.resumo-relatorio{display:flex;gap:18px;flex-wrap:wrap;margin:12px 0}.resumo-relatorio b{color:#0b315d}.no-print{margin:18px 0;text-align:center}@media print{.no-print{display:none!important}.relatorio{max-width:none}}'
     : '@page{size:80mm auto;margin:3mm}body{font-family:"Courier New",monospace;font-size:12px;width:74mm;margin:0 auto;color:#000}h2{text-align:center;margin:4px 0}.c{text-align:center}.l{border-top:1px dashed #000;margin:6px 0}table{width:100%;border-collapse:collapse}td,th{padding:2px 0;text-align:left}td.r,th.r{text-align:right}.no-print{text-align:center;margin-top:12px}@media print{.no-print{display:none!important}}';
-  const cabecalho=relatorio?`<header class="relatorio-cabecalho"><div class="relatorio-marca">ASSADOS NOBRE · ERP</div><h1>${escaparHtmlIntegracao(titulo)}</h1><p class="relatorio-meta">Emitido em ${new Date().toLocaleString('pt-BR')}</p></header>`:'';
+  const cabecalho=relatorio?`<header class="relatorio-cabecalho"><div class="relatorio-marca">${escaparHtmlIntegracao(empresaIdentidadeNome||'LcA-ERP')} · ERP</div><h1>${escaparHtmlIntegracao(titulo)}</h1><p class="relatorio-meta">Emitido em ${new Date().toLocaleString('pt-BR')}</p></header>`:'';
   const rodape=relatorio?'<footer class="relatorio-footer">Documento gerado pelo LcA-ERP</footer>':'';
   w.document.write('<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+escaparHtmlIntegracao(titulo)+'</title><style>'+estilos+'</style></head><body class="'+(relatorio?'relatorio':'termico')+'">'+(relatorio?'<div class="relatorio">':'')+cabecalho+corpoHtml+rodape+(relatorio?'</div>':'')+
     '<p class="no-print"><button onclick="window.print()">Imprimir</button></p></body></html>');
@@ -3467,7 +3475,7 @@ async function registrarMovimento(){
 async function renderProdutos(){
   const c = document.getElementById('content');
   const ehAutopecas = empresaSegmento === 'autopecas';
-  c.innerHTML = `<h1 class="page-title">Produtos</h1><p class="page-sub">${ehAutopecas?'Peças com aplicação veicular, código do fabricante e equivalentes — busque como no balcão.':'Pães, bolos, frangos assados, salgados e bebidas — produção própria.'}</p>
+  c.innerHTML = `<h1 class="page-title">Produtos</h1><p class="page-sub">${ehAutopecas?'Peças com aplicação veicular, código do fabricante e equivalentes — busque como no balcão.':(SEGMENTOS_ALIMENTACAO.includes(empresaSegmento)?'Pães, bolos, frangos assados, salgados e bebidas — produção própria.':'Catálogo de produtos e serviços da sua empresa.')}</p>
     <div class="tabs">
       <div class="tab active" onclick="tabProdutos('prod',this)">Produtos</div>
       <div class="tab" onclick="tabProdutos('producao',this)">Produção / Insumos</div>
@@ -10868,7 +10876,7 @@ function modalProtocolo(){
     <div class="form-grid">
       <div class="form-group"><label>Destinatário</label><input id="ptDest" placeholder="Nome do cliente/filial"></div>
       <div class="form-group"><label>Entregador</label><input id="ptEntreg" placeholder="Nome do entregador"></div>
-      <div class="form-group" style="grid-column:1/-1"><label>Itens da entrega</label><textarea id="ptItens" rows="2" placeholder="Ex: 50 pães + 10 frangos assados"></textarea></div>
+      <div class="form-group" style="grid-column:1/-1"><label>Itens da entrega</label><textarea id="ptItens" rows="2" placeholder="Ex: descreva os itens da entrega"></textarea></div>
       <div class="form-group"><label>Valor (R$)</label><input id="ptValor" type="number" step="0.01" placeholder="0.00"></div>
     </div>
     <div class="form-actions"><button class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Cancelar</button>
@@ -12557,7 +12565,7 @@ var state = {
     {id:6, area:"Tesouraria", indicador:"Saldo em bancos", meta:10000, real:0, un:"R$", resp:"Maria Souza", auto:"tesouraria"}
   ],
   eventos: [], metas: [ {id:1, nome:"Faturamento do mês", alvo:30000, atual:0} ],
-  config: { nome:"Assados Nobre", end:"", tel:"", horario:"", desc:"" },
+  config: { nome:"LcA-ERP", end:"", tel:"", horario:"", desc:"" },
   bots: [ {nome:"Automação contábil SAP", desc:"Lança PDV, pedidos e contas em partidas dobradas ao marcar o modo de gestão.", on:true},
           {nome:"Recálculo de pontos do CRM", desc:"Atualiza pontos e totais dos clientes a partir das vendas reais.", on:true},
           {nome:"Apuração fiscal do período", desc:"Estima impostos por regime sobre a receita lançada.", on:true},
@@ -13168,7 +13176,7 @@ function renderFolhaServidorTabela(){
   tb.querySelectorAll("[data-holeritesrv]").forEach(function(b){ b.addEventListener("click", function(){
     var fl = window._folhasServidor.find(function(x){ return String(x.id)===String(b.dataset.holeritesrv); }); if(!fl) return;
     var f = state.funcionarios.find(function(x){ return String(x.id)===String(fl.funcionario_id); });
-    var txt = "HOLERITE — ASSADOS NOBRE\nCompetência: "+fl.competencia+"\nFuncionário: "+(fl.nome||'')+(fl.cargo?" · "+fl.cargo:"")+"\n------------------------------\nSalário-base: "+fmt(fl.salario_base)+"\nFaltas ("+(fl.faltas_dias||0)+" dia(s)): − "+fmt(fl.falta_desc)+"\nHoras extras ("+(fl.horas_extras_qtd||0)+" h): + "+fmt(fl.extra_valor||fl.horas_extras)+"\nAdicional noturno: + "+fmt(fl.adicional_noturno)+"\nProventos: "+fmt(fl.total_proventos)+"\nINSS: − "+fmt(fl.inss)+"\nIRRF: − "+fmt(fl.irrf)+"\nVT: − "+fmt(fl.vt_desconto)+"\nVale-alimentação: − "+fmt(fl.va)+"\nPlano de saúde: − "+fmt(fl.saude)+(f&&f.pis?"\nPIS: "+f.pis:"")+(f&&f.titulo?"\nTítulo de eleitor: "+f.titulo:"")+"\nFGTS (empresa): "+fmt(fl.fgts)+"\nLÍQUIDO A RECEBER: "+fmt(fl.liquido_receber)+"\nStatus: "+(fl.status||'gerada')+"\n";
+    var txt = "HOLERITE — "+(empresaIdentidadeNome||"LcA-ERP")+"\nCompetência: "+fl.competencia+"\nFuncionário: "+(fl.nome||'')+(fl.cargo?" · "+fl.cargo:"")+"\n------------------------------\nSalário-base: "+fmt(fl.salario_base)+"\nFaltas ("+(fl.faltas_dias||0)+" dia(s)): − "+fmt(fl.falta_desc)+"\nHoras extras ("+(fl.horas_extras_qtd||0)+" h): + "+fmt(fl.extra_valor||fl.horas_extras)+"\nAdicional noturno: + "+fmt(fl.adicional_noturno)+"\nProventos: "+fmt(fl.total_proventos)+"\nINSS: − "+fmt(fl.inss)+"\nIRRF: − "+fmt(fl.irrf)+"\nVT: − "+fmt(fl.vt_desconto)+"\nVale-alimentação: − "+fmt(fl.va)+"\nPlano de saúde: − "+fmt(fl.saude)+(f&&f.pis?"\nPIS: "+f.pis:"")+(f&&f.titulo?"\nTítulo de eleitor: "+f.titulo:"")+"\nFGTS (empresa): "+fmt(fl.fgts)+"\nLÍQUIDO A RECEBER: "+fmt(fl.liquido_receber)+"\nStatus: "+(fl.status||'gerada')+"\n";
     dl("holerite-"+(fl.nome||'funcionario').replace(/\s+/g,"-").toLowerCase()+"-"+fl.competencia+".txt", txt);
     toast("Holerite de "+(fl.nome||'')+" baixado.");
   });});
@@ -13687,7 +13695,7 @@ $("btnWord").addEventListener("click", function(){
 $("btnPpt").addEventListener("click", function(){
   var d = dreCalc();
   var slide = function(t, b){ return "<section style='min-height:88vh;display:flex;flex-direction:column;justify-content:center;padding:6vh 8vw;border-bottom:4px solid #d4a72c;font-family:'Quicksand',sans-serif'><h1 style='font-size:2.4rem;color:#a8790b'>"+t+"</h1><div style='font-size:1.3rem'>"+b+"</div></section>"; };
-  var html = "<!doctype html><html lang='pt-BR'><head><meta charset='utf-8'><title>Apresentação — Assados Nobre</title></head><body style='margin:0'>"
+  var html = "<!doctype html><html lang='pt-BR'><head><meta charset='utf-8'><title>Apresentação — LcA-ERP</title></head><body style='margin:0'>"
     + slide(esc(state.config.nome||"LcA-ERP")+" — Resultados", "Apresentação gerada em "+todayISO()+" a partir dos dados reais do ERP.")
     + slide("DRE do período", "Receitas: "+fmt(d.rec)+"<br>CMV: "+fmt(d.cmv)+"<br>Despesas: "+fmt(d.desp)+"<br><strong>Resultado: "+fmt(d.lucro)+"</strong>")
     + slide("Operação", "Vendas no PDV: "+state.vendas.filter(function(v){return !v.estornada;}).length+"<br>Clientes no CRM: "+state.clientes.length+"<br>Funcionários: "+state.funcionarios.length+"<br>Itens em estoque: "+state.produtos.reduce(function(s,p){return s+p.qtd;},0))
@@ -14813,7 +14821,7 @@ function imprimirCrachaPorDados(d, qrBox){
   if(!qrImg) qrImg = '<div style="font-size:11px;word-break:break-all;border:1px dashed #999;padding:8px">'+esc(payload)+'</div>';
   var w = window.open('', '_blank', 'width=420,height=640');
   if(!w){ toast('O navegador bloqueou a janela de impressão do crachá.'); return false; }
-  w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Crachá — '+esc(d.nome)+'</title><style>body{font-family:Quicksand,Arial,sans-serif;background:#f7f5ef;color:#202b3c;margin:0;padding:24px}.card{border:2px solid #092d73;border-radius:16px;padding:20px;max-width:340px;margin:0 auto;background:#fff;text-align:center}h1{color:#092d73;font-size:18px;margin:0 0 4px}.sub{color:#d4a72c;font-weight:700;font-size:12px;letter-spacing:2px}.foto{width:110px;height:110px;object-fit:cover;border-radius:12px;border:2px solid #d4a72c;margin:12px auto}.nome{font-size:20px;font-weight:800;color:#092d73}.cargo{font-size:14px}.mat{font-size:13px;color:#5b6472;margin:6px 0 12px}.qr{margin:8px auto}.cod{font-size:10px;word-break:break-all;color:#5b6472;margin-top:8px}</style></head><body><div class="card"><div class="sub">ASSADOS NOBRE</div><h1>Crachá do funcionário</h1>'
+  w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Crachá — '+esc(d.nome)+'</title><style>body{font-family:Quicksand,Arial,sans-serif;background:#f7f5ef;color:#202b3c;margin:0;padding:24px}.card{border:2px solid #092d73;border-radius:16px;padding:20px;max-width:340px;margin:0 auto;background:#fff;text-align:center}h1{color:#092d73;font-size:18px;margin:0 0 4px}.sub{color:#d4a72c;font-weight:700;font-size:12px;letter-spacing:2px}.foto{width:110px;height:110px;object-fit:cover;border-radius:12px;border:2px solid #d4a72c;margin:12px auto}.nome{font-size:20px;font-weight:800;color:#092d73}.cargo{font-size:14px}.mat{font-size:13px;color:#5b6472;margin:6px 0 12px}.qr{margin:8px auto}.cod{font-size:10px;word-break:break-all;color:#5b6472;margin-top:8px}</style></head><body><div class="card"><div class="sub">LcA-ERP</div><h1>Crachá do funcionário</h1>'
     + (d.foto?'<img class="foto" src="'+esc(d.foto)+'">':'<div class="foto" style="display:flex;align-items:center;justify-content:center">Sem foto</div>')
     + '<div class="nome">'+esc(d.nome)+'</div><div class="cargo">'+esc(d.cargo||'')+'</div><div class="mat">Matrícula: <b>'+esc(d.matricula||'')+'</b><br>CPF: '+esc(d.cpf||'')+'</div><div class="qr">'+qrImg+'</div><div class="cod">'+esc(payload)+'</div><p style="font-size:11px;color:#5b6472">Crachá eletrônico e físico — o QR serve para bater o ponto e validar operações.</p></div><script>window.onload=function(){window.print();}</'+'script></body></html>');
   w.document.close();
@@ -15956,7 +15964,7 @@ window.gerarEventosEsocial = gerarEventosEsocial; window.carregarEventosEsocial 
   };
 })();
 </script>
-<script src="/i18n.js" defer></script>
+<script src="/i18n.js?v=20261214-logo" defer></script>
 <script src="/pwa.js" defer></script>
 <script src="/voz.js" defer></script>
 </body>

@@ -406,7 +406,7 @@ app.get(['/site.html', '/Site.html'], (req, res) => {
 });
 
 // Apenas a pasta public/ é estática (index desativado: o portão de login manda).
-app.use(express.static(path.join(__dirname, 'public'), { dotfiles: 'ignore', index: false }));
+app.use(express.static(path.join(__dirname, 'public'), { dotfiles: 'ignore', index: false, setHeaders: (res, caminho) => { if (/\.(html|js|css|webmanifest)$/i.test(caminho)) res.setHeader('Cache-Control', 'no-cache'); } }));
 
 // ===== APLICATIVO INSTALÁVEL (PWA) + TERMO DE ADESÃO =====
 // Ícones gerados da logo LC (base64 em texto; snapshot não envia binário).
