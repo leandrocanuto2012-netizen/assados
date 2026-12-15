@@ -3258,6 +3258,9 @@ async function renderCaixa(){
     o.textContent = p.nome+extra+' - R$ '+parseFloat(p.preco_venda||0).toFixed(2); sel.appendChild(o);
   });
   if(sel) sel.onchange = ()=>{ try{document.getElementById('vPreco').value=JSON.parse(sel.value).preco}catch(e){} carregarVariacoesVenda(); };
+  /* Produto já selecionado ao abrir: preço vem preenchido, sem depender
+     de trocar a seleção (item entrava R$ 0,00). */
+  if(sel && sel.value){ try{ document.getElementById('vPreco').value=JSON.parse(sel.value).preco; }catch(e){} }
   carregarVariacoesVenda();
   const movs = await apiGET('/api/caixa/movimentos');
   const um = document.getElementById('ultimosMov');
@@ -3328,7 +3331,9 @@ function adicionarItemVenda(){
   if(!sel.value){ toast('Selecione um produto','error'); return; }
   const p = JSON.parse(sel.value);
   const qty = parseFloat(document.getElementById('vQty').value)||1;
-  const preco = parseFloat(document.getElementById('vPreco').value)||0;
+  /* Sem valor digitado, vale o preço cadastrado do produto. */
+  const preco = parseFloat(document.getElementById('vPreco').value)||parseFloat(p.preco)||0;
+  if(preco>0) document.getElementById('vPreco').value = preco;
   const peso = parseFloat(document.getElementById('vPeso').value)||0;
   let variacao = null;
   if(window._gradeVenda && String(window._gradeVenda.produto_id) === String(p.id)){
@@ -3621,7 +3626,7 @@ async function renderProdutos(){
   const _listaProd = (r.produtos && r.produtos.length) ? r.produtos : ((usarBancoLocalNasListas() && window.__assadosLocal && window.__assadosLocal.listarProdutosLocal) ? window.__assadosLocal.listarProdutosLocal() : []);
   window._produtosLista = _listaProd.filter(p=>p.status!=='INATIVO' && String(p.status||'').toUpperCase()!=='ARQUIVADO' && !p.arquivado);
   let _aprov = {};
-  try { const ap = await apiGET('/api/produtos/aprovacoes'); (ap.aprovacoes||[]).forEach(a=>{ _aprov[String(a.produto_id)] = a; }); } catch(e) {}
+  try { const ap = await apiGET('/api/produtos/aprovacoes'); (ap.aprovacoes||[]).forEach(a=>{ (_aprov[String(a.produto_id)] = _aprov[String(a.produto_id)] || []).push(a); }); } catch(e) {}
   window._aprovacoesMapa = _aprov;
   desenharTabelaProdutos(window._produtosLista);
 }
@@ -3647,11 +3652,17 @@ function desenharTabelaProdutos(lista){
       {chave:'producao_propria',titulo:'Produção',render:d=>d.producao_propria?'<span class="badge ok">Própria</span>':'<span class="badge info">Terceiro</span>'}
     ]),
     {chave:'aprovacao',titulo:'Aprovação da unidade',render:d=>{
-      const a=(window._aprovacoesMapa||{})[String(d.id)];
+      /* Uma linha por unidade: mostra a da unidade do usuário (antes a
+         última unidade da lista sobrescrevia as outras no mapa e o
+         produto parecia Pendente para sempre). */
+      const linhas=(window._aprovacoesMapa||{})[String(d.id)]||[];
+      const minha=Number((currentUser||{}).unidade_id);
+      const a=linhas.find(x=>Number(x.unidade_id)===minha)||linhas[0]||null;
       const st=a?a.status:'PENDENTE';
       const cor=st==='APROVADO'?'ok':(st==='RECUSADO'?'danger':'info');
       const rotulo=st==='APROVADO'?'Aprovado':(st==='RECUSADO'?'Recusado':'Pendente');
-      const btn=(_souAdminUnidade && st!=='APROVADO')?` <button class="btn btn-sm btn-primary" onclick="aprovarProduto(${d.id})">Aprovar</button>`:'';
+      const unidadeBtn=a?a.unidade_id:(minha||'');
+      const btn=(_souAdminUnidade && st!=='APROVADO')?` <button class="btn btn-sm btn-primary" onclick="aprovarProduto(${d.id},${Number(unidadeBtn)||0})">Aprovar</button>`:'';
       return `<span class="badge ${cor}">${rotulo}</span>${btn}`;
     }},
     {chave:'status',titulo:'Status',render:d=>`<span class="badge ${d.status==='ATIVO'?'ok':'danger'}">${d.status||'-'}</span>`}
@@ -4027,12 +4038,21 @@ async function renderSiteEventos(){
 }
 
 // ===== APROVACAO PELA FILIAL + TRANSPORTE =====
-async function aprovarProduto(id){
-  const mat = prompt('Confirme sua matrícula para aprovar este produto na sua unidade:');
-  if(!mat) return;
-  const r = await apiPOST('/api/produtos/'+id+'/aprovar', {decisao:'APROVAR', matricula:String(mat).trim()});
-  if(r && r.sucesso){ toast('Produto aprovado para a sua unidade.'); renderProdutos(); }
-  else toast((r&&r.erro)||'Não foi possível aprovar','error');
+async function aprovarProduto(id, unidadeId){
+  /* Modal da própria página: prompt() nativo é suprimido em webview e
+     automação — o botão parecia morto, sem mensagem nenhuma. */
+  const produto=(window._produtosLista||[]).find(p=>String(p.id)===String(id));
+  const nome=produto?produto.nome:('produto '+id);
+  if(!(await confirmarAcaoCrud('Aprovar '+nome+' para a sua unidade? Ele passa a poder ser estocado e vendido nela.','Aprovar'))) return;
+  const r = await apiPOST('/api/produtos/'+id+'/aprovar', {decisao:'APROVAR', matricula:String((currentUser||{}).matricula||''), unidade_id:unidadeId||undefined});
+  if(r && r.sucesso){
+    const linhas=(window._aprovacoesMapa||{})[String(id)]||[];
+    const linha=linhas.find(x=>Number(x.unidade_id)===Number(r.aprovacao&&r.aprovacao.unidade_id));
+    if(linha) linha.status='APROVADO';
+    desenharTabelaProdutos(window._produtosLista||[]);
+    toast('Produto aprovado para a sua unidade.');
+  }
+  else toast((r&&r.erro)||'Não foi possível aprovar o produto. Tente de novo.','error');
 }
 function ehMatrizPainel(){
   const u=currentUser||{};
@@ -5997,12 +6017,16 @@ async function carregarAlertasLotes(){
     + (vencendo.length ? `<p style="color:var(--warn);font-weight:600;margin:10px 0 6px">${vencendo.length} lote(s) vencendo em 30 dias:</p><table class="data-table"><thead><tr><th>Produto</th><th>Lote</th><th>Qtd</th><th>Validade</th><th>Unidade</th><th>Status</th></tr></thead><tbody>${vencendo.map(a=>linha(a,'var(--warn)')).join('')}</tbody></table>` : '');
   lucide.createIcons();
 }
-function modalMovEstoque(tipo){
+async function modalMovEstoque(tipo){
+  /* Produto escolhido do cadastro: antes era texto livre e o envio
+     mandava product_id inventado — o saldo nascia órfão, aparecia no
+     Estoque mas a venda não enxergava (sem estoque na autenticação). */
+  let opcoes='<option value="">Carregando produtos...</option>';
   document.getElementById('modalContainer').innerHTML = `<div class="modal-overlay" onclick="if(event.target===this)this.remove()">
     <div class="modal"><h3><i data-lucide="${tipo==='ENTRADA'?'arrow-down-to-line':'arrow-up-from-line'}"></i> ${tipo} de Estoque</h3>
       <div class="form-grid">
-        <div class="form-group"><label>Produto</label><input id="mProd"></div>
-        <div class="form-group"><label>SKU</label><input id="mSku"></div>
+        <div class="form-group"><label>Produto</label><select id="mProdSel">${opcoes}</select></div>
+        <div class="form-group"><label>SKU</label><input id="mSku" readonly></div>
         <div class="form-group"><label>Quantidade</label><input id="mQty" type="number" step="0.1" value="1"></div>
         <div class="form-group"><label>Vlr. Unitário</label><input id="mVu" type="number" step="0.01" value="0"></div>
         <div class="form-group"><label>Lote</label><input id="mLote"></div>
@@ -6013,9 +6037,22 @@ function modalMovEstoque(tipo){
       <div class="form-actions"><button class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Cancelar</button>
       <button class="btn btn-primary" onclick="salvarMovEstoque('${tipo}')"><i data-lucide="save"></i> Registrar</button></div></div></div>`;
   lucide.createIcons();
+  const rp = await apiGET('/api/produtos');
+  const sel = document.getElementById('mProdSel');
+  if(!sel) return;
+  const lista = (rp.produtos||[]).filter(p=>p.status!=='INATIVO' && !p.arquivado);
+  window._movEstoqueProdutos = lista;
+  sel.innerHTML = lista.length
+    ? lista.map(p=>`<option value="${p.id}">${escaparHtmlIntegracao(p.nome)}${p.sku?' · '+escaparHtmlIntegracao(p.sku):''}</option>`).join('')
+    : '<option value="">Nenhum produto cadastrado — cadastre o produto antes</option>';
+  const sincronizar = ()=>{ const p=lista.find(x=>String(x.id)===String(sel.value)); const sku=document.getElementById('mSku'); if(sku) sku.value=p?(p.sku||''):''; const vu=document.getElementById('mVu'); if(vu && p && !(parseFloat(vu.value)>0)) vu.value=p.custo||p.preco_venda||0; };
+  sel.onchange = sincronizar; sincronizar();
 }
 async function salvarMovEstoque(tipo){
-  const r = await apiPOST('/api/wms/'+tipo.toLowerCase(), {...userPayload(), produto_nome:document.getElementById('mProd').value, sku:document.getElementById('mSku').value, qty:document.getElementById('mQty').value, valor_unitario:document.getElementById('mVu').value, lote:document.getElementById('mLote').value, data_validade:document.getElementById('mVal').value, unidade_id:document.getElementById('mUnid').value, documento:document.getElementById('mDoc').value, product_id:Date.now()});
+  const sel = document.getElementById('mProdSel');
+  const p = (window._movEstoqueProdutos||[]).find(x=>String(x.id)===String(sel&&sel.value));
+  if(!p){ toast('Escolha um produto cadastrado para movimentar o estoque.','error'); return; }
+  const r = await apiPOST('/api/wms/'+tipo.toLowerCase(), {...userPayload(), produto_id:p.id, produto_nome:p.nome, sku:p.sku||'', qty:document.getElementById('mQty').value, valor_unitario:document.getElementById('mVu').value, lote:document.getElementById('mLote').value, data_validade:document.getElementById('mVal').value, unidade_id:document.getElementById('mUnid').value, documento:document.getElementById('mDoc').value});
   if(r.sucesso){ toast('Registrado!'); fecharModalSeguro(); renderEstoque(); } else toast(r.erro||'Erro','error');
 }
 // ===== MOVIMENTACOES =====
@@ -12711,7 +12748,7 @@ async function salvarEditorSite(){
   console.log('Salvando no banco /api/site/config', siteConfigDraft);
   const r=await apiPOST('/api/site/config',{...userPayload(),senha_usuario:senha,config:siteConfigDraft});
   console.log('Resposta save', r);
-  if(!r.sucesso){ document.getElementById('siteSaveMsg').textContent=(r.erro||'Falha ao salvar.')+' — confira a senha de login do ADM e tente novamente.'; return; }
+  if(!r.sucesso){ document.getElementById('siteSaveMsg').textContent=(r.erro||'Falha ao salvar.')+(/senha/i.test(r.erro||'')?' — confira a senha de login do ADM e tente novamente.':''); return; }
   // Confirma que o servidor persistiu: lê a configuração de volta.
   const conf=await apiGET('/api/site/config');
   siteConfigDraft=(conf&&conf.config)||r.config;

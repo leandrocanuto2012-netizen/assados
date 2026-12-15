@@ -9808,7 +9808,9 @@ app.post('/api/produtos/:id/aprovar', async (req, res) => {
   if (!['APROVAR', 'RECUSAR'].includes(decisao)) return res.status(400).json({ sucesso: false, erro: 'Informe APROVAR ou RECUSAR.' });
   const visiveisAprov = unidadesVisiveisSemAdmin(u);
   const unidadePedida = Number(req.body?.unidade_id);
-  const unidadeId = matriz ? (req.body?.unidade_id || u.unidade_id) : (Number.isFinite(unidadePedida) && visiveisAprov.includes(unidadePedida) ? unidadePedida : u.unidade_id);
+  const unidadeId = matriz
+    ? (Number.isFinite(unidadePedida) && daEmpresa(req, DB.unidades || []).some(x => Number(x.id) === unidadePedida) ? unidadePedida : (u.unidade_id || unidadeMatrizEmpresa(empresaIdDe(req))))
+    : (Number.isFinite(unidadePedida) && visiveisAprov.includes(unidadePedida) ? unidadePedida : u.unidade_id);
   if (!ehAdminERP(u)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador da unidade aprova.' });
   const confirmacao = String(req.body?.matricula || '').trim();
   if (confirmacao !== String(u.matricula || '')) return res.status(400).json({ sucesso: false, erro: 'Confirme com a sua matricula para aprovar.' });
@@ -10386,6 +10388,23 @@ function baixarEstoqueItens(itens, unidadeId, motivo){
     atual.qty += n.qty;
     if (!atual.nome && n.nome) atual.nome = n.nome;
     porProduto.set(n.produto_id, atual);
+  }
+  // Saldo órfão antigo (entrada com product_id inventado, mesmo nome/
+  // SKU na unidade) é adotado pelo produto antes de declarar falta —
+  // o saldo que a tela de Estoque mostra tem que valer na venda.
+  for (const [produtoId] of porProduto){
+    const produto = daEmpresa(empresaId, DB.produtos || []).find(p => String(p.id)===String(produtoId));
+    if (!produto) continue;
+    const linhas = daEmpresa(empresaId, DB.estoque || []).filter(e => e && Number(e.unidade_id)===u);
+    const orfa = linhas.find(e => String(e.produto_id)!==String(produtoId)
+      && !daEmpresa(empresaId, DB.produtos || []).some(p => String(p.id)===String(e.produto_id))
+      && ((produto.sku && String(e.sku||'').trim()===String(produto.sku).trim())
+        || String(e.produto_nome||'').trim().toLowerCase()===String(produto.nome||'').trim().toLowerCase()));
+    if (orfa && Number(orfa.qty||0) > 0){
+      const est = linhas.find(e => String(e.produto_id)===String(produtoId));
+      if (est){ est.qty = Number(est.qty||0) + Number(orfa.qty||0); orfa.qty = 0; }
+      orfa.produto_id = produto.id; orfa.produto_nome = produto.nome; if (produto.sku) orfa.sku = produto.sku;
+    }
   }
   const faltas = [];
   for (const [produtoId, agg] of porProduto){
@@ -12435,23 +12454,74 @@ app.get('/api/wms/estoque', (req, res) => {
   const resumo = resumoEstoque(linhas);
   res.json({ estoque: linhas, total: resumo.total, por_unidade: resumo.por_unidade, unidades: unidadesVisiveisEstoque(req.usuario).map(u => ({ id: u.id, nome: u.nome, tipo: u.tipo })) });
 });
+// Resolve o produto da movimentação pelo id, SKU ou nome exato da
+// empresa. Antes a entrada aceitava product_id inventado (Date.now()
+// do painel) e o saldo nascia órfão: aparecia no Estoque, mas a baixa
+// da venda (por produto_id) não enxergava — "sem estoque" com saldo.
+function produtoDaMovimentacao(req) {
+  const produtos = daEmpresa(req, DB.produtos || []);
+  const idPedido = req.body?.produto_id ?? req.body?.product_id;
+  if (idPedido !== null && idPedido !== undefined && idPedido !== '') {
+    const porId = produtos.find(p => String(p.id) === String(idPedido));
+    if (porId) return porId;
+  }
+  const sku = String(req.body?.sku || '').trim();
+  if (sku) { const porSku = produtos.find(p => String(p.sku || '').trim() === sku); if (porSku) return porSku; }
+  const nome = String(req.body?.produto_nome || req.body?.nome || '').trim().toLowerCase();
+  if (nome) { const porNome = produtos.find(p => String(p.nome || '').trim().toLowerCase() === nome); if (porNome) return porNome; }
+  return null;
+}
+function linhaEstoqueMovimentacao(req, unidadeId, produto) {
+  const linhas = daEmpresa(req, DB.estoque || []).filter(e => Number(e.unidade_id) === Number(unidadeId));
+  let est = linhas.find(e => String(e.produto_id) === String(produto.id));
+  // Adota linha órfã antiga do mesmo produto (nome/SKU iguais, id que
+  // não é de produto nenhum): o saldo já lançado passa a valer.
+  const orfa = linhas.find(e => e !== est
+    && !daEmpresa(req, DB.produtos || []).some(p => String(p.id) === String(e.produto_id))
+    && ((produto.sku && String(e.sku || '').trim() === String(produto.sku).trim())
+      || String(e.produto_nome || '').trim().toLowerCase() === String(produto.nome || '').trim().toLowerCase()));
+  if (orfa) {
+    if (est) { est.qty = Number(est.qty || 0) + Number(orfa.qty || 0); orfa.qty = 0; orfa.produto_id = produto.id; }
+    else { orfa.produto_id = produto.id; est = orfa; }
+  }
+  if (!est) {
+    est = { id: nextId('estoque'), produto_id: produto.id, produto_nome: produto.nome, sku: produto.sku || '', qty: 0, valor_unitario: produto.custo || 0, unidade_id: Number(unidadeId), lote: req.body?.lote || ('LOTE-' + hoje()), data_validade: req.body?.data_validade || null };
+    DB.estoque = DB.estoque || [];
+    DB.estoque.push(carimbarEmpresa(req, est));
+  }
+  est.produto_nome = produto.nome;
+  if (produto.sku) est.sku = produto.sku;
+  return est;
+}
 app.post('/api/wms/entrada', (req, res) => {
   const unidadeId = unidadeEstoqueEfetiva(req);
-  let est = daEmpresa(req, DB.estoque || []).find(e => e.sku === req.body.sku && e.unidade_id == unidadeId);
-  if (!est) { est = { ...req.body, id: nextId('estoque'), unidade_id: unidadeId, qty: 0 }; DB.estoque.push(carimbarEmpresa(req, est)); }
-  est.qty = Number(est.qty) + Number(req.body.qty);
+  const produto = produtoDaMovimentacao(req);
+  if (!produto) return res.status(400).json({ sucesso: false, erro: 'Produto não encontrado nesta empresa — escolha um produto cadastrado para dar entrada no estoque.' });
+  const qtd = Number(req.body?.qty ?? req.body?.quantidade);
+  if (!(qtd > 0)) return res.status(400).json({ sucesso: false, erro: 'Informe uma quantidade maior que zero.' });
+  const est = linhaEstoqueMovimentacao(req, unidadeId, produto);
+  est.qty = Number(est.qty || 0) + qtd;
   est.valor_unitario = req.body.valor_unitario || est.valor_unitario;
-  DB.mov_estoque.push(carimbarEmpresa(req, { ...req.body, tipo: 'ENTRADA', id: nextId('mov_estoque'), unidade_id: unidadeId, created_at: agora() }));
+  if (req.body.lote) est.lote = req.body.lote;
+  if (req.body.data_validade) est.data_validade = req.body.data_validade;
+  DB.mov_estoque = DB.mov_estoque || [];
+  DB.mov_estoque.push(carimbarEmpresa(req, { produto_id: produto.id, produto_nome: produto.nome, sku: produto.sku || '', qty: qtd, valor_unitario: est.valor_unitario, lote: est.lote, documento: req.body.documento || null, tipo: 'ENTRADA', id: nextId('mov_estoque'), unidade_id: unidadeId, created_at: agora() }));
   saveDB();
-  res.json({ sucesso: true });
+  res.json({ sucesso: true, produto_id: produto.id, unidade_id: unidadeId, qty: est.qty });
 });
 app.post('/api/wms/saida', (req, res) => {
   const unidadeId = unidadeEstoqueEfetiva(req);
-  const est = daEmpresa(req, DB.estoque || []).find(e => e.sku === req.body.sku && e.unidade_id == unidadeId);
-  if (est) est.qty = Math.max(0, Number(est.qty) - Number(req.body.qty));
-  DB.mov_estoque.push(carimbarEmpresa(req, { ...req.body, tipo: 'SAIDA', id: nextId('mov_estoque'), unidade_id: unidadeId, created_at: agora() }));
+  const produto = produtoDaMovimentacao(req);
+  if (!produto) return res.status(400).json({ sucesso: false, erro: 'Produto não encontrado nesta empresa — escolha um produto cadastrado para dar saída no estoque.' });
+  const qtd = Number(req.body?.qty ?? req.body?.quantidade);
+  if (!(qtd > 0)) return res.status(400).json({ sucesso: false, erro: 'Informe uma quantidade maior que zero.' });
+  const est = linhaEstoqueMovimentacao(req, unidadeId, produto);
+  if (Number(est.qty || 0) < qtd) return res.status(409).json({ sucesso: false, erro: 'Sem estoque suficiente nesta unidade: tem ' + Number(est.qty || 0) + ', saída de ' + qtd + '.' });
+  est.qty = Number(est.qty || 0) - qtd;
+  DB.mov_estoque = DB.mov_estoque || [];
+  DB.mov_estoque.push(carimbarEmpresa(req, { produto_id: produto.id, produto_nome: produto.nome, sku: produto.sku || '', qty: qtd, valor_unitario: est.valor_unitario, lote: est.lote, documento: req.body.documento || null, tipo: 'SAIDA', id: nextId('mov_estoque'), unidade_id: unidadeId, created_at: agora() }));
   saveDB();
-  res.json({ sucesso: true });
+  res.json({ sucesso: true, produto_id: produto.id, unidade_id: unidadeId, qty: est.qty });
 });
 app.get('/api/wms/movimentos', (req, res) => res.json({ movimentos: filtrarEstoquePorUsuario(DB.mov_estoque || [], req.usuario).map(m => ({ ...m, unidade_nome: (daEmpresa(req, DB.unidades || []).find(u => u.id === m.unidade_id) || {}).nome })).slice(-100).reverse() }));
 
@@ -15897,9 +15967,18 @@ function configSitePadrao(empresaId){
     instagram: '', facebook: '', whatsapp: ''
   };
 }
+function nomeConfigSite(empresaId){
+  // Nome por empresa: o índice único antigo de bot_config era só por
+  // nome (sql/30 corrige para nome+empresa, mas nem todo banco rodou) —
+  // a segunda empresa colidia com a primeira ao salvar a loja e o
+  // salvamento nunca confirmava. Empresa 1 mantém o nome histórico.
+  const id = empresaIdDe(empresaId);
+  return id === EMPRESA_PADRAO ? 'site_config' : 'site_config_' + id;
+}
 function lerConfigSite(empresaId){
   const id = empresaIdDe(empresaId);
-  const registro = daEmpresa(id, DB.bot_config || []).find(x => x.nome === 'site_config');
+  const registro = daEmpresa(id, DB.bot_config || []).find(x => x.nome === nomeConfigSite(id))
+    || daEmpresa(id, DB.bot_config || []).find(x => x.nome === 'site_config');
   let salvo = {};
   try { salvo = registro ? (JSON.parse(registro.valor || '{}') || {}) : {}; } catch { salvo = {}; }
   const config = { ...configSitePadrao(id), ...salvo };
@@ -16152,8 +16231,9 @@ app.post('/api/site/config', (req, res) => {
   if (String(recebido.logo || '').length > 6 * 1024 * 1024 || String(recebido.imagemDestaque || '').length > 6 * 1024 * 1024) return res.status(413).json({ sucesso: false, erro: 'Cada imagem deve ter no máximo 4 MB.' });
   const config = normalizarConfigSite(recebido, req);
   DB.bot_config = DB.bot_config || [];
-  let registro = daEmpresa(req, DB.bot_config || []).find(x => x.nome === 'site_config');
-  if (!registro) { registro = { id: nextId('bot_config'), nome: 'site_config', valor: '' }; DB.bot_config.push(carimbarEmpresa(req, registro)); }
+  const nomeRegistro = nomeConfigSite(empresaIdDe(req));
+  let registro = daEmpresa(req, DB.bot_config || []).find(x => x.nome === nomeRegistro);
+  if (!registro) { registro = { id: nextId('bot_config'), nome: nomeRegistro, valor: '' }; DB.bot_config.push(carimbarEmpresa(req, registro)); }
   registro.valor = JSON.stringify(config);
   saveDB();
   res.json({ sucesso: true, config: lerConfigSite(req), empresa: identidadePublicaEmpresa(req) });
