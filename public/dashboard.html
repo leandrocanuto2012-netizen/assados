@@ -1877,7 +1877,19 @@ function _chaveIdempotenciaPara(path, data){
 function _concluirIdempotencia(info, sucesso){
   if(info && sucesso) delete _chavesIdempotencia[info.sig];
 }
+var _apiPostEmVoo = {};
 async function apiPOST(path, data){
+  /* Envio duplicado simultâneo (clique duplo, Enter+clique, autofill +
+     confirmação manual) reutiliza a MESMA promessa: uma só gravação e
+     uma só mensagem — antes duas respostas competiam e a tela podia
+     mostrar o erro da tentativa velha com o item já gravado. */
+  const _sigVoo = _assinaturaSubmissao(path, data);
+  if(_apiPostEmVoo[_sigVoo]) return _apiPostEmVoo[_sigVoo];
+  const _promessa = _apiPOSTExecutar(path, data);
+  _apiPostEmVoo[_sigVoo] = _promessa;
+  try { return await _promessa; } finally { delete _apiPostEmVoo[_sigVoo]; }
+}
+async function _apiPOSTExecutar(path, data){
   /* Sem servidor NÃO há sucesso: quem chama mostra o erro e mantém o
      formulário aberto com o que foi digitado (2026-12-12). */
   if(!conexaoServidorLigada()) return {sucesso:false, modoLocal:true, offline:true, erro:'Não salvou — a conexão com o servidor está desligada. Ligue a conexão no Gerente do Ambiente e tente de novo; o que você digitou continua na tela.'};
@@ -2012,7 +2024,7 @@ function instalarOlhosDeSenha(root=document){
 
 instalarOlhosDeSenha();
 new MutationObserver(()=>{instalarOlhosDeSenha();instalarMascarasDeCampos();instalarMascarasDecimais();}).observe(document.body,{childList:true,subtree:true});
-function toast(msg, tipo='success'){ const t = document.createElement('div'); t.className = 'toast '+tipo; t.textContent = msg; document.getElementById('toastContainer').appendChild(t); setTimeout(()=>t.remove(), 3000); }
+function toast(msg, tipo='success'){ const c=document.getElementById('toastContainer'); if(!c) return; c.innerHTML=''; const t = document.createElement('div'); t.className = 'toast '+tipo; t.textContent = msg; c.appendChild(t); setTimeout(()=>{ if(t.parentNode===c) t.remove(); }, 4500); }
 /* v8: fechar o modal sem quebrar quando ele já não existe (era
    fecharModalSeguro() direto — TypeError). */
 function fecharModalSeguro(){ try{ var _m=document.querySelector('.modal-overlay'); if(_m) _m.remove(); }catch(e){} }
@@ -2022,10 +2034,10 @@ function pedirSenhaConfirmacaoCrud(mensagem){
     const overlay=document.createElement('div');
     overlay.className='modal-overlay';overlay.style.zIndex='350';
     overlay.innerHTML=`<form class="modal" style="max-width:400px" autocomplete="off"><h3><i data-lucide="shield-check"></i> Confirmar alteração</h3><p class="card-sub" style="margin-bottom:14px">${escaparHtmlIntegracao(mensagem)}</p><div class="form-group"><label>Senha do usuário</label><input id="senhaConfirmacaoCrud" type="password" autocomplete="current-password" required></div><div class="form-actions"><button class="btn btn-secondary" type="button" data-cancelar>Cancelar</button><button class="btn btn-primary" type="submit"><i data-lucide="check"></i> Confirmar</button></div></form>`;
-    const concluir=valor=>{overlay.remove();resolve(valor);};
+    let _concluiu=false; const concluir=valor=>{ if(_concluiu) return; _concluiu=true; overlay.remove(); resolve(valor); };
     overlay.onclick=event=>{if(event.target===overlay)concluir(null);};
     const form=overlay.querySelector('form');
-    form.onsubmit=event=>{event.preventDefault();concluir(overlay.querySelector('#senhaConfirmacaoCrud').value);};
+    form.onsubmit=event=>{event.preventDefault(); const b=form.querySelector('[type=submit]'); if(b) b.disabled=true; concluir(overlay.querySelector('#senhaConfirmacaoCrud').value);};
     form.querySelector('[data-cancelar]').onclick=()=>concluir(null);
     root.replaceChildren(overlay);instalarOlhosDeSenha(overlay);lucide.createIcons();
     overlay.querySelector('#senhaConfirmacaoCrud').focus();
@@ -11166,7 +11178,10 @@ function segCorpIniciarPolling(view){
 }
 async function segCorpCarregar(){
   const r = await apiGET('/api/seg-corporativa');
-  _segCorpDados = (r && r.dados) || {};
+  /* Resposta de erro não esvazia a lista: mantém o último dado bom
+     (o polling não pode fazer item gravado sumir e voltar). */
+  if (r && r.dados) _segCorpDados = r.dados;
+  else if (!_segCorpDados) _segCorpDados = {};
   return _segCorpDados;
 }
 async function renderSegCorporativa(view, dentroDaAba){
@@ -11241,24 +11256,51 @@ function segCorpDesenhar(view){
   if (el) el.outerHTML = `<div id="segCorpLista">${form}<div class="card">${linhas}</div></div>`;
   if (window.lucide) lucide.createIcons();
 }
+let _segCorpSalvando = false;
+let _segCorpIdPendente = null;
 async function segCorpSalvar(view){
+  if (_segCorpSalvando) return;
   const tela = SEG_CORP_TELAS[view];
   const campos = tela.os ? SEG_CORP_CAMPOS_OS : tela.campos;
   const registro = {};
   if (_segCorpEditando && _segCorpEditando.view === view) registro.id = _segCorpEditando.id;
   for (const [campo] of campos) { const el = document.getElementById('segCorp_' + campo); if (el) registro[campo] = el.value.trim(); }
+  /* Registro novo ganha id no cliente e mantém o MESMO id nas tentativas:
+     se uma tentativa gravar e a resposta se perder, repetir atualiza o
+     mesmo item em vez de duplicar — e a lista mostra o estado real. */
+  if (!registro.id) {
+    const assinatura = view + '|' + JSON.stringify(registro);
+    if (!_segCorpIdPendente || _segCorpIdPendente.assinatura !== assinatura) {
+      _segCorpIdPendente = { assinatura, id: 'web-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10) };
+    }
+    registro.id = _segCorpIdPendente.id;
+  }
+  _segCorpSalvando = true;
   try {
     const r = await apiPOST('/api/seg-corporativa/salvar', { colecao: tela.colecao, registro });
-    if (r && r.sucesso) { _segCorpDados = r.dados; _segCorpEditando = null; toast('Salvo!'); segCorpDesenhar(view); }
-    else toast((r && r.erro) || 'Não foi possível salvar.', 'error');
+    if (r && r.sucesso) {
+      _segCorpDados = r.dados; _segCorpEditando = null; _segCorpIdPendente = null;
+      segCorpDesenhar(view); toast('Salvo!');
+    } else {
+      /* Erro (ex.: senha incorreta): nada gravou nesta tentativa. Busca o
+         estado real do servidor e redesenha preservando o digitado, para
+         a lista nunca divergir do banco. */
+      const digitado = { ...registro };
+      try { await segCorpCarregar(); } catch(e){}
+      segCorpDesenhar(view);
+      for (const [campo] of campos) { const el = document.getElementById('segCorp_' + campo); if (el && digitado[campo] != null && campo !== 'senha_cliente' && campo !== 'senha_equipamento') el.value = digitado[campo]; }
+      toast((r && r.erro) || 'Não foi possível salvar.', 'error');
+    }
   } catch(e){ toast('Não foi possível salvar.', 'error'); }
+  finally { _segCorpSalvando = false; }
 }
 async function segCorpExcluir(view, id){
   if (!confirm('Excluir este registro?')) return;
   const tela = SEG_CORP_TELAS[view];
   try {
     const r = await apiPOST('/api/seg-corporativa/excluir', { colecao: tela.colecao, id });
-    if (r && r.sucesso) { _segCorpDados = r.dados; toast('Excluído.'); segCorpDesenhar(view); }
+    if (r && r.sucesso) { _segCorpDados = r.dados; segCorpDesenhar(view); toast('Excluído.'); }
+    else toast((r && r.erro) || 'Não foi possível excluir.', 'error');
   } catch(e){ toast('Não foi possível excluir.', 'error'); }
 }
 async function segCorpAlternarUnidade(view, id, acionar){
@@ -11266,7 +11308,8 @@ async function segCorpAlternarUnidade(view, id, acionar){
   if (!unidade) return;
   try {
     const r = await apiPOST('/api/seg-corporativa/salvar', { colecao: 'unidades', registro: { ...unidade, status: acionar ? 'Online' : 'Inativa' } });
-    if (r && r.sucesso) { _segCorpDados = r.dados; toast(acionar ? 'Unidade acionada.' : 'Unidade desativada.'); segCorpDesenhar(view); }
+    if (r && r.sucesso) { _segCorpDados = r.dados; segCorpDesenhar(view); toast(acionar ? 'Unidade acionada.' : 'Unidade desativada.'); }
+    else toast((r && r.erro) || 'Não foi possível alterar a unidade.', 'error');
   } catch(e){ toast('Não foi possível alterar a unidade.', 'error'); }
 }
 async function segCorpAcionarPanico(view){
@@ -11275,7 +11318,8 @@ async function segCorpAcionarPanico(view){
   const observacao = (document.getElementById('segCorp_observacao') || {}).value || '';
   try {
     const r = await apiPOST('/api/seg-corporativa/panico', { unidade, cliente, observacao });
-    if (r && r.sucesso) { _segCorpDados = r.dados; toast('Pânico acionado!'); segCorpDesenhar(view); }
+    if (r && r.sucesso) { _segCorpDados = r.dados; segCorpDesenhar(view); toast('Pânico acionado!'); }
+    else toast((r && r.erro) || 'Não foi possível acionar o pânico.', 'error');
   } catch(e){ toast('Não foi possível acionar o pânico.', 'error'); }
 }
 /* Visualização de câmera: HLS (.m3u8) e snapshot JPEG tocam no
