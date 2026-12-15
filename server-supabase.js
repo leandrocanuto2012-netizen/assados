@@ -236,7 +236,31 @@ function revogarSessao(token) {
 function sessaoValida(token) {
   if (!token) return null;
   const chave = String(token);
-  const sessao = SESSOES.get(chave);
+  let sessao = SESSOES.get(chave);
+  if (!sessao) {
+    // Deploy sobreposto do Render: a sessão nasceu na instância antiga e
+    // esta instância subiu antes de ela ser gravada/recarregada. A linha
+    // persistida em DB.sessoes vale — sem isto, confirmar a senha num
+    // salvar respondia "Sessão inválida ou expirada" com login válido.
+    const linha = (DB.sessoes || []).find(s => s && String(s.token) === chave);
+    if (linha) {
+      const expira = new Date(linha.expira_em || 0).getTime();
+      if (Number.isFinite(expira) && expira > Date.now()) {
+        sessao = {
+          funcionario_id: linha.funcionario_id ?? null,
+          empresa_id: linha.tipo_sessao === 'diretoria' ? null : (Number(linha.empresa_id) || EMPRESA_PADRAO),
+          matricula: linha.matricula || null,
+          tipo_sessao: linha.tipo_sessao || null,
+          grupo_id: linha.grupo_id ? Number(linha.grupo_id) : null,
+          diretor_id: linha.diretor_id ?? null,
+          papel_grupo: linha.papel_grupo || null,
+          regiao_grupo: linha.regiao_grupo || null,
+          criada_em: linha.criada_em || new Date().toISOString(), expira_em: expira, ip: linha.ip || null
+        };
+        SESSOES.set(chave, sessao);
+      }
+    }
+  }
   if (!sessao) return null;
   if (!Number.isFinite(sessao.expira_em) || sessao.expira_em <= Date.now()) {
     SESSOES.delete(chave);
@@ -487,7 +511,7 @@ const { ehAdminTotal, podeVerTodasFiliais, lerMapaFiliais, unidadesVisiveis } = 
 // públicos da vitrine — fora deles a empresa continua vindo da sessão.
 app.use(contextoLojaPublica);
 app.use(permissoes.middlewareApi({
-  obterUsuario: (req) => usuarioPorToken(req),
+  obterUsuario: (req) => usuarioPorTokenAsync(req),
   obterDB: () => DB,
   agora
 }));
@@ -10790,8 +10814,24 @@ app.get('/api/seg-corporativa', (req, res) => {
   if (!exigirSegmentoSeguranca(req, res)) return;
   res.json({ sucesso: true, dados: segCorporativaPublica(lerSegCorporativa(empresaIdDe(req))) });
 });
+// Confirmação por senha do salvar/excluir: confere contra o funcionário
+// da SESSÃO (não busca por matrícula em outras empresas). Senha errada
+// responde 403 limpo e NÃO derruba a sessão nem conta como tentativa de
+// login; senha certa segue o salvamento.
+function confirmarSenhaDaSessao(req, res) {
+  const senha = cabecalhoConfirmacao(req, ['x-confirm-password']) || String((req.body || {}).senha_usuario || '');
+  const funcionario = (DB.funcionarios || []).find(f => req.usuario && String(f.id) === String(req.usuario.id)
+    && Number(f.empresa_id || EMPRESA_PADRAO) === empresaIdDe(req) && f.status !== 'INATIVO');
+  if (!senha) { res.status(403).json({ sucesso: false, erro: 'Confirme sua senha para salvar as alterações.' }); return false; }
+  if (!funcionario || !verificarSenha(funcionario.senha_hash, senha)) {
+    res.status(403).json({ sucesso: false, erro: 'Senha incorreta — nada foi gravado.' });
+    return false;
+  }
+  return true;
+}
 app.post('/api/seg-corporativa/salvar', (req, res) => {
   if (!exigirSegmentoSeguranca(req, res)) return;
+  if (!confirmarSenhaDaSessao(req, res)) return;
   const b = (req.body && typeof req.body === 'object') ? req.body : {};
   const colecao = String(b.colecao || '');
   if (!SEG_CORP_COLECOES.includes(colecao)) return res.status(400).json({ sucesso: false, erro: 'Módulo inválido.' });
@@ -10821,11 +10861,27 @@ app.post('/api/seg-corporativa/salvar', (req, res) => {
 });
 app.post('/api/seg-corporativa/excluir', (req, res) => {
   if (!exigirSegmentoSeguranca(req, res)) return;
+  if (!confirmarSenhaDaSessao(req, res)) return;
   const b = (req.body && typeof req.body === 'object') ? req.body : {};
   const colecao = String(b.colecao || '');
   if (!SEG_CORP_COLECOES.includes(colecao)) return res.status(400).json({ sucesso: false, erro: 'Módulo inválido.' });
   const dados = lerSegCorporativa(empresaIdDe(req));
   dados[colecao] = dados[colecao].filter(r => String(r.id) !== String(b.id || ''));
+  salvarJSONConfig('seguranca_corporativa', dados, empresaIdDe(req));
+  res.json({ sucesso: true, dados: segCorporativaPublica(dados) });
+});
+// Atualização automática de status/última comunicação da câmera: a
+// sessão autenticada + permissão do módulo autorizam; não pede senha de
+// confirmação (não é cadastro manual) e só mexe nesses dois campos.
+app.post('/api/seg-corporativa/status-equipamento', (req, res) => {
+  if (!exigirSegmentoSeguranca(req, res)) return;
+  const b = (req.body && typeof req.body === 'object') ? req.body : {};
+  const dados = lerSegCorporativa(empresaIdDe(req));
+  const equip = (dados.equipamentos || []).find(r => String(r.id) === String(b.id || ''));
+  if (!equip) return res.status(404).json({ sucesso: false, erro: 'Equipamento não encontrado.' });
+  if (b.status) equip.status = String(b.status).slice(0, 50);
+  if (b.ultima_comunicacao) equip.ultima_comunicacao = String(b.ultima_comunicacao).slice(0, 50);
+  equip.atualizado_em = agora();
   salvarJSONConfig('seguranca_corporativa', dados, empresaIdDe(req));
   res.json({ sucesso: true, dados: segCorporativaPublica(dados) });
 });
@@ -17907,6 +17963,25 @@ function usuarioPorToken(req) {
       sessao: { criada_em: sessao.criada_em, expira_em: new Date(sessao.expira_em).toISOString() }
     };
   } catch { return null; }
+}
+
+// Sessão criada em outra instância (deploy sobreposto) pode não estar
+// nem no Map nem no DB.sessoes carregado no boot: busca a linha direto
+// no Supabase pelo token antes de declarar a sessão inválida.
+async function usuarioPorTokenAsync(req) {
+  const u = usuarioPorToken(req);
+  if (u) return u;
+  const token = tokenDaRequisicao(req);
+  if (!token || !USAR_SUPABASE || !supabase) return null;
+  try {
+    const { data, error } = await supabase.from('sessoes').select('*').eq('token', String(token)).maybeSingle();
+    if (error || !data) return null;
+    const expira = new Date(data.expira_em || 0).getTime();
+    if (!Number.isFinite(expira) || expira <= Date.now()) return null;
+    DB.sessoes = DB.sessoes || [];
+    if (!DB.sessoes.some(s => s && String(s.token) === String(token))) DB.sessoes.push(data);
+    return usuarioPorToken(req);
+  } catch (e) { return null; }
 }
 
 app.get('/api/session', (req, res) => {

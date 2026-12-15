@@ -11290,7 +11290,7 @@ function segCorpFecharCamera(){
 async function segCorpCameraComunicou(view, equip){
   try {
     const agoraTxt = new Date().toLocaleString('pt-BR');
-    const r = await apiPOST('/api/seg-corporativa/salvar', { colecao:'equipamentos', registro:{ ...equip, status:'Online', ultima_comunicacao: agoraTxt } });
+    const r = await apiPOST('/api/seg-corporativa/status-equipamento', { id: equip.id, status:'Online', ultima_comunicacao: agoraTxt });
     if (r && r.sucesso) _segCorpDados = r.dados;
   } catch(e){}
 }

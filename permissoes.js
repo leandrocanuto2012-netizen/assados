@@ -609,7 +609,7 @@ function segmentoDaRota(caminho) {
 
 function middlewareApi({ obterUsuario, obterDB, agora }) {
   if (typeof obterUsuario !== 'function') throw new Error('middlewareApi exige obterUsuario.');
-  return function (req, res, next) {
+  return async function (req, res, next) {
     const caminho = String(req.originalUrl || req.url || '').split('?')[0];
     if (!caminho.startsWith('/api/')) return next();
     // Rota pública não exige sessão, mas se houver sessão válida ela é
@@ -617,7 +617,7 @@ function middlewareApi({ obterUsuario, obterDB, agora }) {
     // (empresa padrão) e vazava o catálogo da empresa 1 para as outras
     // (teste de vazamento multinegócio, 11/12/2026).
     if (rotaPublica(req.method, caminho)) {
-      req.usuario = obterUsuario(req) || null;
+      req.usuario = (await obterUsuario(req)) || null;
       // Token da diretoria não abre nem rota pública operacional (ex.:
       // catálogo da loja): a visão dela é só o consolidado do grupo.
       if (ehDiretoriaGrupo(req.usuario) && !rotaPermitidaDiretoria(caminho) && caminho !== '/api/login') {
@@ -626,7 +626,7 @@ function middlewareApi({ obterUsuario, obterDB, agora }) {
       return next();
     }
 
-    const usuario = obterUsuario(req);
+    const usuario = await obterUsuario(req);
     req.usuario = usuario || null;
     const db = typeof obterDB === 'function' ? obterDB() : null;
     const perfis = daEmpresaDoUsuario(usuario, (db && db.perfis_permissao) || []);

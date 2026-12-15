@@ -39,6 +39,7 @@
      'No se guardó — sin conexión con el servidor. Verifique internet e inténtelo de nuevo; el formulario sigue abierto.'],
     ['Banco local indisponível — não foi gravado.', 'Local database unavailable — nothing was saved.', 'Base local no disponible — no se guardó nada.'],
     ['Senha incorreta — nada foi gravado.', 'Incorrect password — nothing was saved.', 'Contraseña incorrecta — no se guardó nada.'],
+    ['Confirme sua senha para salvar as alterações.', 'Confirm your password to save the changes.', 'Confirma tu contraseña para guardar los cambios.'],
     ['Tesouraria fechada! Abra a tesouraria primeiro.', 'Treasury closed! Open the treasury first.', '¡Tesorería cerrada! Abra la tesorería primero.'],
     ['Produção concluída. Estoque da matriz atualizado.', 'Production completed. Head office stock updated.', 'Producción completada. Stock de la matriz actualizado.'],
     ['Pedido de produção enviado à matriz.', 'Production order sent to head office.', 'Pedido de producción enviado a la matriz.'],
