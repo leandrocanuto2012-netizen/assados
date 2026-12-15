@@ -626,6 +626,7 @@ table.data-table{font-size:13px}
          usuário (atalhos dele; para o ADM, o dashboard do ERP). Fica no
          topo para todo mundo, não só no menu. -->
     <button class="btn btn-secondary btn-sm" onclick="showView('dashboard')" title="Meu painel inicial" style="white-space:nowrap"><i data-lucide="layout-grid"></i> Painel</button>
+    <button id="btnMasterTrocarEmpresa" class="btn btn-secondary btn-sm hidden" onclick="abrirTrocaEmpresaMaster()" title="Master — trocar de empresa" style="white-space:nowrap"><i data-lucide="crown"></i> <span>Master</span> · <span>Trocar de empresa</span></button>
     <nav id="pdvUserNav" aria-label="Navegação do PDV">
       <button class="btn btn-secondary btn-sm" onclick="showView('pdv-usuario')"><i data-lucide="layout-dashboard"></i> Início</button>
       <button class="btn btn-secondary btn-sm" onclick="showView('caixa')"><i data-lucide="cash-register"></i> PDV</button>
@@ -6132,6 +6133,48 @@ function atualizarMenuPlataformaAssinatura(){
   document.querySelectorAll('[data-admin-geral]').forEach(function(el){
     el.classList.toggle('hidden', !(currentUser && currentUser.admin_geral));
   });
+  /* ADM master: selo + troca de empresa só para a sessão master. */
+  var btnMaster = document.getElementById('btnMasterTrocarEmpresa');
+  if(btnMaster) btnMaster.classList.toggle('hidden', !(currentUser && currentUser.master));
+}
+async function abrirTrocaEmpresaMaster(){
+  if(!(currentUser && currentUser.master)) return;
+  const r = await apiGET('/api/master/empresas');
+  if(!r || r.erro || !Array.isArray(r.empresas)){ toast((r && r.erro) || 'Não foi possível listar as empresas.','error'); return; }
+  const root=document.getElementById('confirmPasswordContainer')||document.body;
+  const overlay=document.createElement('div');
+  overlay.className='modal-overlay'; overlay.style.zIndex='350';
+  const atual = Number(r.empresa_atual_id || currentUser.empresa_id);
+  overlay.innerHTML = '<div class="modal" style="max-width:480px"><h3><i data-lucide="crown"></i> Master — Trocar de empresa</h3>'
+    + '<p class="card-sub" style="margin-bottom:14px">Você continua logado como Master. Os dados exibidos passam a ser só os da empresa escolhida.</p>'
+    + '<div data-lista-empresas></div>'
+    + '<div class="form-actions"><button class="btn btn-secondary" type="button" data-cancelar>Cancelar</button></div></div>';
+  const lista = overlay.querySelector('[data-lista-empresas]');
+  r.empresas.forEach(function(emp){
+    const b=document.createElement('button'); b.type='button';
+    b.className='btn '+(Number(emp.empresa_id)===atual?'btn-primary':'btn-secondary');
+    b.style.cssText='display:block;width:100%;text-align:left;margin:8px 0 0;padding:12px 14px';
+    const detalhe=[emp.segmento_rotulo, emp.plano?('Plano '+emp.plano):'', emp.trial_ate?('Grátis até '+dataBRDash(emp.trial_ate)):'', Number(emp.empresa_id)===atual?'empresa atual':''].filter(Boolean).join(' · ');
+    b.textContent=(emp.nome||('Empresa '+emp.empresa_id))+(detalhe?' — '+detalhe:'');
+    b.onclick=async function(){
+      if(Number(emp.empresa_id)===atual){ overlay.remove(); return; }
+      b.disabled=true;
+      const resp = await apiPOST('/api/master/trocar-empresa', { empresa_id: emp.empresa_id });
+      if(!resp || resp.erro || !resp.sucesso){ toast((resp && resp.erro) || 'Não foi possível trocar de empresa.','error'); b.disabled=false; return; }
+      try{
+        currentUser = usuarioParaPersistir(resp.usuario);
+        localStorage.setItem('erp_user', JSON.stringify(currentUser));
+      }catch(e){}
+      overlay.remove();
+      toast('Master: você entrou em '+(emp.nome||('Empresa '+emp.empresa_id))+'.');
+      setTimeout(function(){ location.reload(); }, 500);
+    };
+    lista.appendChild(b);
+  });
+  overlay.onclick=function(event){ if(event.target===overlay) overlay.remove(); };
+  overlay.querySelector('[data-cancelar]').onclick=function(){ overlay.remove(); };
+  root.replaceChildren(overlay);
+  if(window.lucide) lucide.createIcons();
 }
 async function carregarBannerAssinatura(){
   const box = document.getElementById('bannerAssinatura');
@@ -12365,6 +12408,8 @@ function usuarioParaPersistir(usuario){
     empresa_id: usuario.empresa_id ?? null,
     plataforma_admin: !!usuario.plataforma_admin,
     admin_geral: !!usuario.admin_geral,
+    master: !!usuario.master,
+    empresa_origem_id: usuario.empresa_origem_id ?? null,
     tipo_usuario: usuario.tipo_usuario || null,
     grupo_id: usuario.grupo_id ?? null,
     grupo_nome: usuario.grupo_nome || '',

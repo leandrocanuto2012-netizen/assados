@@ -382,6 +382,9 @@ const POLITICA = {
   // da empresa 1 — o handler de /api/plataforma/admin-geral barra o
   // resto com 403 (sem login, 401 aqui no middleware).
   'assinatura': { ler: null, escrever: null },
+  // ADM master: o handler decide — só a sessão master (ADM da empresa 1)
+  // lista/troca de empresa; qualquer outro usuário recebe 403 no handler.
+  'master': { ler: null, escrever: null },
   'plataforma': { ler: null, escrever: null },
   // Ponte EDRAS: o handler decide — autorização só do ADM da empresa
   // (sessão), selo do ecossistema para qualquer logado da empresa;

@@ -150,6 +150,34 @@ async function confirmarCodigo2FA(){
     const j=await r.json().catch(()=>({}));
     if(!r.ok||!j.sucesso) throw new Error(j.erro||'Código inválido ou expirado.');
     desafio2FA=null;
+    if(j.requer_escolha_empresa && Array.isArray(j.empresas) && j.empresas.length){
+      document.getElementById('passo2').style.display='none';
+      ['lblMat','mat','lblSen','wrapSen','btnEntrar'].forEach(function(id){
+        var el=document.getElementById(id); if(el) el.style.display='';
+      });
+      var mat=document.getElementById('mat').value.trim();
+      var sen=document.getElementById('sen').value.trim();
+      err.innerHTML='';
+      var txt=document.createElement('div'); txt.textContent=j.erro||'Master: escolha a empresa para entrar.'; err.appendChild(txt);
+      j.empresas.forEach(function(emp){
+        var b=document.createElement('button'); b.type='button';
+        b.style.cssText='display:block;width:100%;text-align:left;margin:8px 0 0;padding:12px 14px;border-radius:12px;border:1.5px solid #e5e0d4;background:#fff;font-weight:700;cursor:pointer;color:#202b3c';
+        var detalhe=[emp.segmento_rotulo, emp.plano?('Plano '+emp.plano):'', emp.trial_ate?('Grátis até '+String(emp.trial_ate).slice(0,10).split('-').reverse().join('/')):''].filter(Boolean).join(' · ');
+        b.textContent=(emp.nome||('Empresa '+emp.empresa_id))+(detalhe?' — '+detalhe:'');
+        b.onclick=async function(){
+          try{
+            var r2=await fetch('/api/login?_cb='+Date.now(),{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({matricula:mat,senha:sen,empresa_id:emp.empresa_id}),cache:'no-store'});
+            var j2=await r2.json().catch(function(){return{};});
+            if(!r2.ok||!j2.sucesso) throw new Error(j2.erro||'Não foi possível entrar agora.');
+            if(j2.requer_dois_fatores && j2.desafio){ mostrarPasso2(j2); return; }
+            concluirLogin(j2);
+          }catch(e2){ err.textContent=e2.message||'Não foi possível entrar agora.'; }
+        };
+        err.appendChild(b);
+      });
+      btn.disabled=false; btn.textContent='Confirmar código';
+      return;
+    }
     concluirLogin(j);
   }catch(e){
     err.textContent=e.message||'Código inválido ou expirado.';
@@ -211,8 +239,9 @@ async function fazerLogin(){
       var txt=document.createElement('div'); txt.textContent=j.erro||'Escolha a empresa para entrar.'; err.appendChild(txt);
       j.empresas.forEach(function(emp){
         var b=document.createElement('button'); b.type='button';
-        b.style.cssText='margin:8px 8px 0 0;padding:10px 14px;border-radius:10px;border:1.5px solid #e5e0d4;background:#fff;font-weight:700;cursor:pointer';
-        b.textContent=emp.nome||('Empresa '+emp.empresa_id);
+        b.style.cssText='display:block;width:100%;text-align:left;margin:8px 0 0;padding:12px 14px;border-radius:12px;border:1.5px solid #e5e0d4;background:#fff;font-weight:700;cursor:pointer;color:#202b3c';
+        var detalhe=[emp.segmento_rotulo, emp.plano?('Plano '+emp.plano):'', emp.trial_ate?('Grátis até '+String(emp.trial_ate).slice(0,10).split('-').reverse().join('/')):''].filter(Boolean).join(' · ');
+        b.textContent=(emp.nome||('Empresa '+emp.empresa_id))+(detalhe?' — '+detalhe:'');
         b.onclick=async function(){
           btn.disabled=true; btn.textContent='Entrando...';
           try{

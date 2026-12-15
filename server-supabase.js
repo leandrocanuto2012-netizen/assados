@@ -188,10 +188,12 @@ async function registrarSessao(sessao, req) {
   } catch (e) { console.error('Não foi possível persistir a sessão:', e.message); }
   return token;
 }
-async function criarSessao(funcionario, req) {
+async function criarSessao(funcionario, req, empresaDestinoId) {
   return registrarSessao({
     funcionario_id: funcionario.id,
-    empresa_id: empresaIdDe(funcionario),
+    // ADM master: a sessão nasce isolada na empresa escolhida; a
+    // identidade continua sendo o funcionário ADM da empresa 1.
+    empresa_id: Number(empresaDestinoId) > 0 ? Number(empresaDestinoId) : empresaIdDe(funcionario),
     matricula: funcionario.matricula || null
   }, req);
 }
@@ -1715,7 +1717,8 @@ function funcionarioERP(entrada){
   const { matricula, senha } = dadosConfirmacao(entrada);
   if (!matricula || !senha) return null;
   const candidatos = (DB.funcionarios || []).filter(x => String(x.matricula) === matricula && x.status !== 'INATIVO');
-  const funcionario = candidatos.find(x => verificarSenha(x.senha_hash, senha) && (!(entrada && entrada.usuario) || pertenceEmpresa(entrada, x))) || null;
+  const funcionario = candidatos.find(x => verificarSenha(x.senha_hash, senha) && (!(entrada && entrada.usuario) || pertenceEmpresa(entrada, x)
+    || (entrada.usuario.master === true && ehMasterFuncionario(x)))) || null;
   return funcionario;
 }
 function adminERP(entrada){
@@ -1930,6 +1933,12 @@ app.use((req, res, next) => {
   const senhaLogado = corpo.senha || corpo.senha_usuario || corpo.confirmar_senha;
   if (!senhaLogado) return res.status(400).json({ sucesso: false, erro: 'Confirme com a sua senha para excluir.' });
   const candidatos = daEmpresa(req, DB.funcionarios || []).filter(f => String(f.matricula) === String(u.matricula) || String(f.id) === String(u.id));
+  // ADM master operando em outra empresa confirma com a senha dele
+  // (funcionário ADM da empresa 1), nunca com a do ADM local.
+  if (u.master === true) {
+    const masterFunc = (DB.funcionarios || []).find(f => ehMasterFuncionario(f) && String(f.id) === String(u.id));
+    if (masterFunc && !candidatos.includes(masterFunc)) candidatos.unshift(masterFunc);
+  }
   const eu = candidatos.find(f => senhaConfere(f, senhaLogado)) || candidatos[0] || {};
   if (!senhaConfere(eu, senhaLogado)) return res.status(403).json({ sucesso: false, erro: 'Senha incorreta. Nada foi excluido.' });
   const matAut = corpo.autorizador_matricula || corpo.matricula_autorizador;
@@ -2320,6 +2329,114 @@ function ehAdminGeral(usuario) {
 function podeVerVisitas(usuario) {
   return ehAdminGeral(usuario);
 }
+
+// ===== ADM MASTER DE TODOS OS ERPS (decisão do Leandro, 2026-12-14) =====
+// Somente o funcionário de matrícula ADM da empresa 1 (Assados) é
+// master: após autenticar com a senha atual dele, escolhe em qual
+// empresa entrar e pode trocar de empresa sem novo login. A sessão
+// continua isolada na empresa escolhida (empresa_id da sessão manda
+// em todas as rotas); nenhum outro usuário ganha acesso cruzado —
+// ADM de outra empresa continua só na própria empresa.
+function ehMasterFuncionario(f) {
+  return !!f && String(f.matricula || '').trim().toLowerCase() === 'adm'
+    && empresaIdDe(f) === EMPRESA_PADRAO
+    && String(f.status || '').toUpperCase() !== 'INATIVO';
+}
+function listaEmpresasMaster() {
+  const ids = new Set([EMPRESA_PADRAO]);
+  (DB.empresas || []).forEach(e => { const id = Number(e && e.id); if (Number.isFinite(id) && id > 0) ids.add(id); });
+  return [...ids].sort((a, b) => a - b).map(id => {
+    const empresa = empresaAssinaturaDe(id) || { id };
+    const { estado } = assinaturaDaEmpresa(empresa);
+    const segmento = String(configSistema('empresa_segmento', id) || empresa.segmento || '').trim();
+    return {
+      empresa_id: id,
+      nome: nomePublicoEmpresa(id),
+      segmento: segmento || null,
+      segmento_rotulo: SEGMENTOS_EMPRESA[segmento] || segmento || null,
+      plano: estado.plano || empresa.plano || null,
+      situacao: estado.situacao || null,
+      trial_ate: estado.trial_ate || empresa.trial_ate || null,
+      status: empresa.status || null
+    };
+  });
+}
+function registrarAuditoriaMaster(acao, ator, empresaDestinoId, req) {
+  try {
+    let lista = [];
+    try { lista = JSON.parse(configSistema('master_auditoria', EMPRESA_PADRAO) || '[]'); } catch (e) { lista = []; }
+    if (!Array.isArray(lista)) lista = [];
+    lista.push({
+      em: agora(), acao,
+      matricula: (ator && ator.matricula) || null,
+      nome: (ator && ator.nome) || null,
+      empresa_origem_id: EMPRESA_PADRAO,
+      empresa_destino_id: Number(empresaDestinoId) || null,
+      empresa_destino_nome: Number(empresaDestinoId) > 0 ? nomePublicoEmpresa(Number(empresaDestinoId)) : null,
+      ip: (req && req.ip) ? String(req.ip) : null
+    });
+    salvarConfigSistema('master_auditoria', JSON.stringify(lista.slice(-500)), EMPRESA_PADRAO);
+    saveDB(['configuracoes_sistema']);
+  } catch (e) { console.error('[master] falha ao auditar:', e.message); }
+}
+function usuarioMasterParaEmpresa(f, empresaDestinoId) {
+  const { senha_hash, ...base } = f;
+  const destino = Number(empresaDestinoId) || EMPRESA_PADRAO;
+  const unidades = daEmpresa(destino, DB.unidades || []);
+  const matriz = unidades.find(u => u.e_matriz || String(u.tipo || '').toLowerCase() === 'matriz') || unidades[0] || null;
+  return {
+    ...base,
+    empresa_id: destino,
+    empresa_origem_id: EMPRESA_PADRAO,
+    master: true,
+    role: 'admin',
+    nivel_permissao: 6,
+    unidade_id: matriz ? matriz.id : base.unidade_id,
+    unidade_tipo: 'matriz',
+    unidade_nome: matriz ? (matriz.nome || '') : '',
+    plataforma_admin: ehPlataformaAdmin(f),
+    admin_geral: true
+  };
+}
+app.get('/api/master/empresas', (req, res) => {
+  if (!req.usuario || req.usuario.master !== true) {
+    return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master acessa a lista de empresas.' });
+  }
+  return res.json({ sucesso: true, master: true, empresa_atual_id: empresaIdDe(req), empresas: listaEmpresasMaster() });
+});
+app.post('/api/master/trocar-empresa', async (req, res) => {
+  if (!req.usuario || req.usuario.master !== true) {
+    return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master pode trocar de empresa.' });
+  }
+  const destino = Number((req.body || {}).empresa_id);
+  const empresas = listaEmpresasMaster();
+  if (!Number.isFinite(destino) || !empresas.some(e => e.empresa_id === destino)) {
+    return res.status(400).json({ sucesso: false, erro: 'Empresa inválida — escolha uma empresa da lista.' });
+  }
+  const token = tokenDaRequisicao(req);
+  const sessao = sessaoValida(token);
+  if (!sessao) return res.status(401).json({ sucesso: false, erro: 'Sessão inválida ou expirada. Faça login novamente.' });
+  const origem = Number(sessao.empresa_id) || EMPRESA_PADRAO;
+  sessao.empresa_id = destino;
+  SESSOES.set(String(token), sessao);
+  const linha = (DB.sessoes || []).find(x => x && String(x.token) === String(token));
+  if (linha) linha.empresa_id = destino;
+  if (USAR_SUPABASE) {
+    try {
+      const { error } = await supabase.from('sessoes').update({ empresa_id: destino }).eq('token', String(token));
+      if (error) console.error('[master] sessão trocada em memória; persistência da troca falhou:', error.message);
+    } catch (e) { console.error('[master] sessão trocada em memória; persistência da troca falhou:', e.message); }
+  } else saveDB(['sessoes']);
+  const f = (DB.funcionarios || []).find(x => ehMasterFuncionario(x) && String(x.id) === String(req.usuario.id));
+  registrarAuditoriaMaster('troca_empresa', req.usuario, destino, req);
+  console.log('[MASTER] ADM trocou da empresa', origem, 'para', destino);
+  return res.json({
+    sucesso: true, master: true, empresa_origem_id: origem,
+    usuario: f ? usuarioMasterParaEmpresa(f, destino) : { ...req.usuario, empresa_id: destino },
+    empresa: empresas.find(e => e.empresa_id === destino) || null,
+    empresas
+  });
+});
 app.get('/api/plataforma/visitas', (req, res) => {
   if (!podeVerVisitas(req.usuario)) {
     return res.status(403).json({ sucesso: false, erro: 'Visitas das páginas públicas: somente o administrador da plataforma (ou o ADM da empresa 1) acessa.' });
@@ -4893,7 +5010,10 @@ app.post('/api/validar-senha', (req, res) => {
   const sessao = usuarioPorToken(req);
   const matricula = String(req.body.matricula || (sessao && (sessao.matricula || '')) || '').trim();
   if (!senha || !matricula) return res.json({ sucesso: false, erro: 'Informe a matrícula e a senha.' });
-  const func = daEmpresa(req, DB.funcionarios || []).find(f => f && String(f.matricula || '').trim().toLowerCase() === matricula.toLowerCase() && f.status !== 'INATIVO');
+  let func = daEmpresa(req, DB.funcionarios || []).find(f => f && String(f.matricula || '').trim().toLowerCase() === matricula.toLowerCase() && f.status !== 'INATIVO');
+  if (sessao && sessao.master === true) {
+    func = (DB.funcionarios || []).find(f => ehMasterFuncionario(f) && String(f.id) === String(sessao.id)) || func;
+  }
   if (!func) return res.json({ sucesso: false, erro: 'Funcionário não encontrado.' });
   if (!verificarSenha(func.senha_hash, senha)) return res.json({ sucesso: false, erro: 'Senha incorreta.' });
   res.json({ sucesso: true });
@@ -5058,7 +5178,7 @@ function emailDoisFatoresDe(f) {
   return { disponivel: true, email_mascarado: doisFatores.mascararEmail(email), motivo: null };
 }
 function statusDoisFatoresDe(f) {
-  const empresaId = empresaIdDe(f);
+  const empresaId = (f && f.master === true) ? EMPRESA_PADRAO : empresaIdDe(f);
   const estado = lerEstadoDoisFatores(empresaId);
   const registro = doisFatores.registroDe(estado, f && f.id);
   const exigencia = doisFatores.situacaoExigencia(estado);
@@ -5077,7 +5197,7 @@ function statusDoisFatoresDe(f) {
 // usuário está sob exigência vencida e ainda não ativou.
 function pendenciaAtivacaoDoisFatores(usuario) {
   if (!usuario || usuario.id === undefined) return null;
-  const estado = lerEstadoDoisFatores(empresaIdDe(usuario));
+  const estado = lerEstadoDoisFatores(usuario.master === true ? EMPRESA_PADRAO : empresaIdDe(usuario));
   const registro = doisFatores.registroDe(estado, usuario.id);
   if (registro && registro.ativo) return null;
   const exigencia = doisFatores.situacaoExigencia(estado);
@@ -5090,7 +5210,8 @@ function funcionarioDaSessaoDoisFatores(req, res) {
   }
   const empresaId = empresaIdDe(req);
   const f = (DB.funcionarios || []).find(x => String(x.id) === String(req.usuario && req.usuario.id)
-    && Number(x.empresa_id || EMPRESA_PADRAO) === empresaId
+    && (Number(x.empresa_id || EMPRESA_PADRAO) === empresaId
+      || (req.usuario.master === true && ehMasterFuncionario(x)))
     && String(x.status || '').toUpperCase() !== 'INATIVO');
   if (!f) {
     res.status(401).json({ sucesso: false, erro: 'Sessão inválida ou expirada. Faça login novamente.' });
@@ -5197,18 +5318,41 @@ async function concluirLoginFuncionario(req, res, f, extraDoisFatores) {
       resultado: 'entrou'
     });
   } catch (e) { console.error('[horario-acesso] falha ao registrar entrada:', e.message); }
+  // ADM master (matrícula ADM da empresa 1): autenticado, escolhe a
+  // empresa antes de abrir o painel. Sem escolha válida, nenhuma
+  // sessão nasce — devolve a lista para a tela de login mostrar.
+  const ehMaster = ehMasterFuncionario(f);
+  let empresaDestinoId = empresaIdDe(f);
+  if (ehMaster) {
+    const escolhida = Number((req.body || {}).empresa_id) || Number(req._masterEmpresaDestino) || 0;
+    const empresas = listaEmpresasMaster();
+    if (!escolhida || !empresas.some(e => e.empresa_id === escolhida)) {
+      return res.json({
+        sucesso: true,
+        master: true,
+        requer_escolha_empresa: true,
+        requer_escolha_empresa_master: true,
+        empresas,
+        erro: 'Master: escolha a empresa para entrar.'
+      });
+    }
+    empresaDestinoId = escolhida;
+  }
   const { senha_hash, ...usuarioBase } = f;
   // plataforma_admin/admin_geral dentro do usuário: o menu do painel
   // decide por eles já no login, sem esperar o F5 (/api/session).
-  const usuario = { ...usuarioBase, plataforma_admin: ehPlataformaAdmin(f), admin_geral: ehAdminGeral(f) };
+  const usuario = ehMaster
+    ? usuarioMasterParaEmpresa(f, empresaDestinoId)
+    : { ...usuarioBase, plataforma_admin: ehPlataformaAdmin(f), admin_geral: ehAdminGeral(f) };
   // Token aleatório com expiração registrada no servidor (revogável no logout).
-  const token = await criarSessao(f, req);
+  const token = await criarSessao(f, req, empresaDestinoId);
+  if (ehMaster) registrarAuditoriaMaster('entrada_master', f, empresaDestinoId, req);
   const seguro = req.secure || String(req.get('x-forwarded-proto') || '').toLowerCase() === 'https';
   res.cookie('assados_session', token, { httpOnly: true, sameSite: 'lax', secure: seguro, path: '/', maxAge: SESSAO_TTL_MS });
   // Multinegócio fase 2: informa plano/trial da empresa do funcionário.
   // NÃO bloqueia login por trial vencido nesta fase (bloqueio suave e
   // limites de plano são a fase de planos/cobrança).
-  const empresaDoFuncionario = (DB.empresas || []).find(e => Number(e && e.id) === empresaIdDe(f)) || null;
+  const empresaDoFuncionario = (DB.empresas || []).find(e => Number(e && e.id) === empresaDestinoId) || null;
   let diasRestantesTrial = null;
   if (empresaDoFuncionario && empresaDoFuncionario.trial_ate) {
     const fim = new Date(String(empresaDoFuncionario.trial_ate).slice(0, 10) + 'T12:00:00Z');
@@ -5221,7 +5365,7 @@ async function concluirLoginFuncionario(req, res, f, extraDoisFatores) {
     expira_em: new Date(Date.now() + SESSAO_TTL_MS).toISOString(),
     usuario,
     deve_trocar_senha: !!f.deve_trocar_senha,
-    unidade: daEmpresa(f, DB.unidades || []).find(u => u.id === f.unidade_id),
+    unidade: daEmpresa(empresaDestinoId, DB.unidades || []).find(u => u.id === usuario.unidade_id) || null,
     empresa: empresaDoFuncionario ? {
       id: empresaDoFuncionario.id,
       nome: empresaDoFuncionario.nome || '',
@@ -5234,9 +5378,11 @@ async function concluirLoginFuncionario(req, res, f, extraDoisFatores) {
     // em si nunca é barrado por assinatura — quem decide é o portão
     // por modo (aviso não bloqueia; total deixa o ADM restrito para
     // pagar e o usuário comum recebe 402 nas APIs).
-    assinatura: resumoAssinatura(empresaDoFuncionario || empresaAssinaturaDe(empresaIdDe(f)), f),
+    assinatura: resumoAssinatura(empresaDoFuncionario || empresaAssinaturaDe(empresaDestinoId), usuario),
     plataforma_admin: ehPlataformaAdmin(f),
-    admin_geral: ehAdminGeral(f),
+    admin_geral: ehMaster ? true : ehAdminGeral(f),
+    master: ehMaster,
+    empresas_master: ehMaster ? listaEmpresasMaster() : undefined,
     dois_fatores: { ...statusDoisFatoresDe(f), ...(extraDoisFatores || {}) }
   });
 }
@@ -5290,6 +5436,7 @@ app.post('/api/login/dois-fatores', async (req, res) => {
   }
   if (!codigo) return res.status(400).json({ sucesso: false, erro: 'Informe o código de verificação.' });
   req._horarioAcesso = desafio.horario_acesso || null;
+  req._masterEmpresaDestino = desafio.empresa_destino_id || null;
   const f = funcionarioDoDesafioDoisFatores(desafio);
   const estado = lerEstadoDoisFatores(desafio.empresa_id);
   const registro = f ? doisFatores.registroDe(estado, f.id) : null;
@@ -5814,7 +5961,13 @@ async function loginSeguro(req, res) {
   const empresasConferem = [...new Set(conferem.map(x => empresaIdDe(x)))];
   const empresaEscolhida = Number(body.empresa_id);
   let f = null;
-  if (empresasConferem.length > 1) {
+  // ADM master: se a senha conferiu com o ADM da empresa 1, ele é o
+  // master — a escolha de empresa é a lista completa (concluirLogin),
+  // mesmo que exista ADM com a mesma senha em outra empresa.
+  const masterConfere = conferem.find(x => ehMasterFuncionario(x)) || null;
+  if (masterConfere) {
+    f = masterConfere;
+  } else if (empresasConferem.length > 1) {
     if (Number.isFinite(empresaEscolhida) && empresasConferem.includes(empresaEscolhida)) {
       f = conferem.find(x => empresaIdDe(x) === empresaEscolhida) || null;
     } else {
@@ -6029,6 +6182,7 @@ async function loginSeguro(req, res) {
     }
     const { token: tokenDesafio, desafio } = criarDesafioDoisFatores(f);
     desafio.horario_acesso = req._horarioAcesso || null;
+    desafio.empresa_destino_id = Number(body.empresa_id) || null;
     return res.json({
       sucesso: true,
       requer_dois_fatores: true,
@@ -6057,6 +6211,9 @@ const SENHA_PADRAO = '123'; // padrao da rede: o desbloqueio volta a senha para 
 function funcionarioDaSessao(req) {
   const u = req.usuario || null;
   if (!u) return null;
+  if (u.master === true) {
+    return (DB.funcionarios || []).find(f => ehMasterFuncionario(f) && String(f.id) === String(u.id)) || u;
+  }
   return daEmpresa(req, DB.funcionarios || []).find(f => String(f.matricula) === String(u.matricula)) || u;
 }
 function ehAdminERP(usuario) {
@@ -10821,7 +10978,8 @@ app.get('/api/seg-corporativa', (req, res) => {
 function confirmarSenhaDaSessao(req, res) {
   const senha = cabecalhoConfirmacao(req, ['x-confirm-password']) || String((req.body || {}).senha_usuario || '');
   const funcionario = (DB.funcionarios || []).find(f => req.usuario && String(f.id) === String(req.usuario.id)
-    && Number(f.empresa_id || EMPRESA_PADRAO) === empresaIdDe(req) && f.status !== 'INATIVO');
+    && (Number(f.empresa_id || EMPRESA_PADRAO) === empresaIdDe(req)
+      || (req.usuario.master === true && ehMasterFuncionario(f))) && f.status !== 'INATIVO');
   if (!senha) { res.status(403).json({ sucesso: false, erro: 'Confirme sua senha para salvar as alterações.' }); return false; }
   if (!funcionario || !verificarSenha(funcionario.senha_hash, senha)) {
     res.status(403).json({ sucesso: false, erro: 'Senha incorreta — nada foi gravado.' });
@@ -17949,10 +18107,20 @@ function usuarioPorToken(req) {
     }
     // Autenticação: a empresa vem do funcionário da sessão (req.usuario
     // ainda não existe aqui), por isso a busca é em todas as empresas.
+    const empresaSessaoId = Number(sessao.empresa_id) || EMPRESA_PADRAO;
     const f = (DB.funcionarios || []).find(x => String(x.id) === String(sessao.funcionario_id)
-      && Number(x.empresa_id || EMPRESA_PADRAO) === (Number(sessao.empresa_id) || Number(x.empresa_id) || EMPRESA_PADRAO));
+      && (Number(x.empresa_id || EMPRESA_PADRAO) === empresaSessaoId || ehMasterFuncionario(x)));
     if (!f) { revogarSessao(token); return null; }
     if (String(f.status || '').toUpperCase() === 'INATIVO') { revogarSessao(token); return null; }
+    // ADM master: identidade da empresa 1, operação isolada na empresa
+    // da sessão. Empresa da sessão inexistente revoga (sem fallback).
+    if (ehMasterFuncionario(f)) {
+      if (!listaEmpresasMaster().some(e => e.empresa_id === empresaSessaoId)) { revogarSessao(token); return null; }
+      return {
+        ...usuarioMasterParaEmpresa(f, empresaSessaoId),
+        sessao: { criada_em: sessao.criada_em, expira_em: new Date(sessao.expira_em).toISOString() }
+      };
+    }
     const un = daEmpresa(f, DB.unidades || []).find(u => u.id === f.unidade_id) || {};
     const { senha_hash, ...usuario } = f;
     return {
@@ -17994,7 +18162,8 @@ app.get('/api/session', (req, res) => {
     ? null : empresaAssinaturaDe(empresaIdDe(u));
   res.json({
     sucesso: true,
-    usuario: { ...u, filiais_visiveis: unidadesVisiveisDoUsuario(u), plataforma_admin: ehPlataformaAdmin(u), admin_geral: ehAdminGeral(u) },
+    usuario: { ...u, filiais_visiveis: unidadesVisiveisDoUsuario(u), plataforma_admin: ehPlataformaAdmin(u), admin_geral: u.master === true ? true : ehAdminGeral(u), master: u.master === true },
+    empresas_master: u.master === true ? listaEmpresasMaster() : undefined,
     assinatura: empresaSessao ? resumoAssinatura(empresaSessao, u) : null,
     // Verificação em 2 etapas: o painel usa para conduzir quem está
     // sob exigência vencida à tela de ativação e avisar quem está no prazo.
