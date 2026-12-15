@@ -640,7 +640,7 @@ table.data-table{font-size:13px}
     <div class="top-icon" data-so-adm onclick="showView('gerente')" title="Alertas"><i data-lucide="bell"></i></div>
     <div class="user-avatar" onclick="fazerLogout()" title="Sair">AD</div>
   </header>
-  <div id="avisoSemServidor" role="alert">⚠ Conexão com o servidor DESLIGADA — nada é salvo no servidor. As telas oficiais não gravam; só as telas “(neste aparelho)” guardam dados, e só neste navegador. Ligue a conexão no Gerente do Ambiente para voltar ao normal.</div>
+  <div id="avisoSemServidor" role="alert">⚠ Conexão com o servidor DESLIGADA — nada é salvo no servidor e as telas oficiais não gravam. Ligue a conexão no Gerente do Ambiente para voltar ao normal.</div>
   <aside class="sidebar" id="sidebar">
     
     <div class="menu-group" data-group="dash">
@@ -663,7 +663,6 @@ table.data-table{font-size:13px}
       <div class="menu-items">
         <div class="menu-item" data-view="caixa" onclick="showView('caixa')"><i data-lucide="cash-register"></i> Caixa / PDV</div>
         <div class="menu-item" data-view="pdv" onclick="showView('pdv')"><i data-lucide="cash-register"></i> PDV — Balcão</div>
-        <div class="menu-item" data-view="pdv-local" onclick="showView('pdv-local')"><i data-lucide="cash-register"></i> PDV — Balcão (neste aparelho)</div>
         <div class="menu-item" data-view="caixas-adm" onclick="showView('caixas-adm')"><i data-lucide="cash-register"></i> Caixas (ADM)</div>
         <div class="menu-item" data-view="configuracao-pdv" onclick="showView('configuracao-pdv')"><i data-lucide="settings-2"></i> Configuração do PDV</div>
         <div class="menu-item" data-view="pdv-emergencial" onclick="showView('pdv-emergencial')"><i data-lucide="alert-triangle"></i> PDV Emergencial</div>
@@ -676,10 +675,8 @@ table.data-table{font-size:13px}
         <div class="menu-item" data-view="vendas" onclick="showView('vendas')"><i data-lucide="receipt"></i> Vendas</div>
         <div class="menu-item" data-view="comandas" onclick="showView('comandas')"><i data-lucide="clipboard-list"></i> Comandas</div>
         <div class="menu-item" data-view="comandas-mesas" onclick="showView('comandas-mesas')"><i data-lucide="clipboard-list"></i> Comandas — Mesas</div>
-        <div class="menu-item" data-view="comandas-mesas-local" onclick="showView('comandas-mesas-local')"><i data-lucide="clipboard-list"></i> Comandas — Mesas (neste aparelho)</div>
         <div class="menu-item" data-view="pedidos-site" onclick="showView('pedidos-site')"><i data-lucide="globe"></i> Pedidos / iFood</div>
         <div class="menu-item" data-view="pedidos" onclick="showView('pedidos')"><i data-lucide="shopping-cart"></i> Pedidos & Encomendas</div>
-        <div class="menu-item" data-view="pedidos-local" onclick="showView('pedidos-local')"><i data-lucide="shopping-cart"></i> Pedidos & Encomendas (neste aparelho)</div>
         <div class="menu-item" data-view="atendimento" onclick="showView('atendimento')"><i data-lucide="messages-square"></i> Atendimento WhatsApp</div>
         <div class="menu-item" data-view="eventos" onclick="showView('eventos')"><i data-lucide="party-popper"></i> Eventos / Festas</div>
       </div>
@@ -702,7 +699,6 @@ table.data-table{font-size:13px}
         <div class="menu-item" data-view="ordens-servico" onclick="showView('ordens-servico')"><i data-lucide="clipboard-check"></i> Ordens de Serviço</div>
         <div class="menu-item" data-view="producao" onclick="showView('producao')"><i data-lucide="calculator"></i> Produção / Insumos</div>
         <div class="menu-item" data-view="producao-controle" onclick="showView('producao-controle')"><i data-lucide="chef-hat"></i> Produção — Controle</div>
-        <div class="menu-item" data-view="producao-controle-local" onclick="showView('producao-controle-local')"><i data-lucide="chef-hat"></i> Produção — Controle (neste aparelho)</div>
       </div>
     </div>
 
@@ -711,7 +707,6 @@ table.data-table{font-size:13px}
       <div class="menu-items">
         <div class="menu-item" data-view="estoque" onclick="showView('estoque')"><i data-lucide="boxes"></i> Estoque</div>
         <div class="menu-item" data-view="estoque-wms" onclick="showView('estoque-wms')"><i data-lucide="boxes"></i> Estoque — WMS</div>
-        <div class="menu-item" data-view="estoque-wms-local" onclick="showView('estoque-wms-local')"><i data-lucide="boxes"></i> Estoque — WMS (neste aparelho)</div>
         <div class="menu-item" data-view="compras" onclick="showView('compras')"><i data-lucide="shopping-cart"></i> Compras (Fornecedores)</div>
         <div class="menu-item" data-view="devolucoes" onclick="showView('devolucoes')"><i data-lucide="undo-2"></i> Devoluções</div>
         <div class="menu-item" data-view="conciliacao" onclick="showView('conciliacao')"><i data-lucide="landmark"></i> Conciliação Bancária</div>
@@ -725,13 +720,10 @@ table.data-table{font-size:13px}
       <div class="menu-items">
         <div class="menu-item" data-view="contas" onclick="showView('contas')"><i data-lucide="file-text"></i> Contas a Pagar/Receber</div>
         <div class="menu-item" data-view="financeiro" onclick="showView('financeiro')"><i data-lucide="wallet"></i> Financeiro & Fornecedores</div>
-        <div class="menu-item" data-view="financeiro-local" onclick="showView('financeiro-local')"><i data-lucide="wallet"></i> Financeiro & Fornecedores (neste aparelho)</div>
         <div class="menu-item" data-view="tesouraria" onclick="showView('tesouraria')"><i data-lucide="safe"></i> Tesouraria</div>
         <div class="menu-item" data-view="tesouraria-bancos" onclick="showView('tesouraria-bancos')"><i data-lucide="safe"></i> Tesouraria — Bancos</div>
-        <div class="menu-item" data-view="tesouraria-bancos-local" onclick="showView('tesouraria-bancos-local')"><i data-lucide="safe"></i> Tesouraria — Bancos (neste aparelho)</div>
         <div class="menu-item" data-view="notas-fiscais" onclick="showView('notas-fiscais')"><i data-lucide="file-signature"></i> Notas Fiscais</div>
         <div class="menu-item" data-view="notas" onclick="showView('notas')"><i data-lucide="file-signature"></i> Notas Fiscais — Emissão</div>
-        <div class="menu-item" data-view="notas-local" onclick="showView('notas-local')"><i data-lucide="file-signature"></i> Notas Fiscais — Emissão (neste aparelho)</div>
         <div class="menu-item" data-view="boletos" onclick="showView('boletos')"><i data-lucide="barcode"></i> Boletos / Bancos</div>
         <div class="menu-item" data-view="ifood" onclick="showView('ifood')"><i data-lucide="utensils"></i> Integração iFood</div>
         <div class="menu-item" data-view="autorizacoes" onclick="showView('autorizacoes')"><i data-lucide="shield-check"></i> Autorizações</div>
@@ -749,7 +741,7 @@ table.data-table{font-size:13px}
         <div class="menu-item" data-view="rescisao" onclick="showView('rescisao')"><i data-lucide="scale"></i> Rescisão Simulada</div>
         <div class="menu-item" data-view="documentos-rh" onclick="showView('documentos-rh')"><i data-lucide="folder-archive"></i> Documentos RH</div>
         <div class="menu-item" data-view="cargos" onclick="showView('cargos')"><i data-lucide="briefcase"></i> Cargos e Salários</div>
-        <div class="menu-item" data-view="rh-folha" onclick="showView('rh-folha')"><i data-lucide="file-badge"></i> RH — Folha de Pagamento (neste aparelho)</div>
+        <div class="menu-item" data-view="rh-folha" onclick="showView('rh-folha')"><i data-lucide="file-badge"></i> RH — Folha de Pagamento</div>
       </div>
     </div>
 
@@ -759,7 +751,6 @@ table.data-table{font-size:13px}
         <div class="menu-item" data-view="produtos" onclick="showView('produtos')"><i data-lucide="cooking-pot"></i> Produtos</div>
         <div class="menu-item" data-view="clientes" onclick="showView('clientes')"><i data-lucide="users"></i> Clientes + Fidelidade</div>
         <div class="menu-item" data-view="clientes-crm" onclick="showView('clientes-crm')"><i data-lucide="users"></i> Clientes — CRM</div>
-        <div class="menu-item" data-view="clientes-crm-local" onclick="showView('clientes-crm-local')"><i data-lucide="users"></i> Clientes — CRM (neste aparelho)</div>
         <div class="menu-item" data-view="crm" onclick="showView('crm')"><i data-lucide="phone-call"></i> CRM / Contatos</div>
         <div class="menu-item" data-view="crm_leads" onclick="showView('crm_leads')"><i data-lucide="target"></i> CRM — leads</div>
         <div class="menu-item" data-view="fornecedores" onclick="showView('fornecedores')"><i data-lucide="truck"></i> Fornecedores</div>
@@ -785,7 +776,6 @@ table.data-table{font-size:13px}
       <div class="menu-items">
         <div class="menu-item" data-view="logistica" onclick="showView('logistica')"><i data-lucide="route"></i> Entregas / Frota</div>
         <div class="menu-item" data-view="frota" onclick="showView('frota')"><i data-lucide="truck"></i> Frota — Veículos</div>
-        <div class="menu-item" data-view="frota-local" onclick="showView('frota-local')"><i data-lucide="truck"></i> Frota — Veículos (neste aparelho)</div>
         <div class="menu-item" data-view="transporte" onclick="showView('transporte')"><i data-lucide="truck"></i> Transporte</div>
       </div>
     </div>
@@ -802,10 +792,6 @@ table.data-table{font-size:13px}
     <div class="menu-group" data-group="gestao">
       <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="landmark"></i> Gestão <i data-lucide="chevron-down" class="chev"></i></div>
       <div class="menu-items">
-        <div class="menu-item" data-view="gestao-sap" onclick="showView('gestao-sap')"><i data-lucide="calculator"></i> Contabilidade SAP (neste aparelho)</div>
-        <div class="menu-item" data-view="gestao-juridico" onclick="showView('gestao-juridico')"><i data-lucide="scale"></i> Jurídico (neste aparelho)</div>
-        <div class="menu-item" data-view="gestao-edras" onclick="showView('gestao-edras')"><i data-lucide="layers"></i> EDRAS (neste aparelho)</div>
-        <div class="menu-item" data-view="planejamento" onclick="showView('planejamento')"><i data-lucide="target"></i> Planejamento & Consultoria (neste aparelho)</div>
         <div class="menu-item" data-view="permissoes" onclick="showView('permissoes')"><i data-lucide="shield-check"></i> Permissões de Acesso</div>
         <div class="menu-item" data-view="configuracoes" onclick="showView('configuracoes')"><i data-lucide="settings"></i> Configurações</div>
         <div class="menu-item" data-view="grupo-empresas" onclick="showView('grupo-empresas')"><i data-lucide="landmark"></i> Grupo de empresas</div>
@@ -823,9 +809,8 @@ table.data-table{font-size:13px}
         <div class="menu-item" data-view="ti-suporte" onclick="showView('ti-suporte')"><i data-lucide="monitor-cog"></i> Tecnologia e Informação (TI)</div>
         <div class="menu-item" data-view="metas" onclick="showView('metas')"><i data-lucide="target"></i> Metas / Objetivos</div>
         <div class="menu-item" data-view="controle-matriz" onclick="showView('controle-matriz')"><i data-lucide="key-round"></i> Controle Matriz</div>
-        <div class="menu-item" data-view="matriz" onclick="showView('matriz')"><i data-lucide="key-round"></i> Controle Matriz — Indicadores (neste aparelho)</div>
         <div class="menu-item" data-view="seguranca" onclick="showView('seguranca')"><i data-lucide="shield-alert"></i> Segurança / Pânico</div>
-        <div class="menu-item" data-view="auditoria" onclick="showView('auditoria')"><i data-lucide="scroll-text"></i> Log de auditoria (neste aparelho)</div>
+        <div class="menu-item" data-view="auditoria" onclick="showView('auditoria')"><i data-lucide="scroll-text"></i> Log de auditoria</div>
       </div>
     </div>
 
@@ -1703,8 +1688,6 @@ function mapaModulosSegmento(seg){
   return new Set([...MODULOS_BASE, ...(MODULOS_EXTRAS_SEGMENTO[seg] || []), ...(SEGMENTOS_ALIMENTACAO.includes(seg) ? MODULOS_ALIMENTACAO : [])]);
 }
 function moduloPermitidoPeloSegmento(view){
-  /* Telas "(neste aparelho)" seguem o segmento da tela oficial gêmea. */
-  if (typeof view === 'string' && view.endsWith('-local')) view = view.slice(0, -6);
   /* Segurança Corporativa: módulos só existem neste segmento. */
   if (typeof view === 'string' && view.startsWith('seg-')) return empresaSegmento === 'seguranca_corporativa';
   if (!empresaSegmento) return true; // nada publicado: tudo como hoje
@@ -2293,7 +2276,7 @@ function navegar(view){ showView(view); }
    Quem não é administrador total nunca os recebe, nem por perfil
    personalizado nem pela matriz do papel/nível. */
 const MODULOS_SEG_CORP_FRONT=['seg-corporativa','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto'];
-const MODULOS_SO_ADM_FRONT=['gerente','controle-matriz','matriz','gestao-sap','gestao-juridico','gestao-edras','planejamento','folha_pagamento','bot-config','bot-celular','ia-vendas','meta-ia','site-stats','site-eventos','site-clientes','site-pedidos','auditoria','auditoria-exclusoes','suporte_tecnico','backup','admin','descontos-parceiros','caixas-adm','configuracoes','acesso-remoto','permissoes','assinatura','plataforma-empresas','admin-geral','ti-suporte','conector-ia','notificacoes','recrutamento','avaliacao-pessoas','avaliacao-lideranca'];
+const MODULOS_SO_ADM_FRONT=['gerente','controle-matriz','folha_pagamento','bot-config','bot-celular','ia-vendas','meta-ia','site-stats','site-eventos','site-clientes','site-pedidos','auditoria','auditoria-exclusoes','suporte_tecnico','backup','admin','descontos-parceiros','caixas-adm','configuracoes','acesso-remoto','permissoes','assinatura','plataforma-empresas','admin-geral','ti-suporte','conector-ia','notificacoes','recrutamento','avaliacao-pessoas','avaliacao-lideranca'];
 function perfilPersonalizadoDoUsuario(){
   if(!currentUser) return null; /* v6: sem sessão (uso local do arquivo) não há restrição — o dono usa tudo */
   const role=String(currentUser?.role||'').trim(),r=role.toLowerCase();
@@ -2309,7 +2292,6 @@ function perfilPersonalizadoDoUsuario(){
      post-its, calculadora, meeting) junto com os marcados — antes os comuns
      ficavam de fora e o usuário perdia até a agenda; e módulos só-de-ADM
      nunca entram, mesmo que estejam gravados no perfil. */
-  if(personalizado){ const _mods=[...new Set([...comuns,...(personalizado.modulos||[]).filter(modulo=>modulo!=='permissoes' && modulo!=='consultas-usuario' && !MODULOS_SO_ADM_FRONT.includes(String(modulo)))])]; ['pdv','comandas-mesas','pedidos','producao-controle','estoque-wms','financeiro','tesouraria-bancos','notas','clientes-crm','frota'].forEach(function(v){ if(_mods.includes(v) && !_mods.includes(v+'-local')) _mods.push(v+'-local'); }); return {...personalizado, modulos:_mods}; }
   const especiais={
     operador:['pdv-usuario','caixa','ponto-usuario'],
     producao:['fichas-tecnicas','ordens-servico','producao','estoque'],
@@ -2337,8 +2319,6 @@ function perfilPersonalizadoDoUsuario(){
     5:[...MODULOS_SEG_CORP_FRONT,'caixa','pdv-emergencial','configuracao-pdv','produtos','clientes','fornecedores','funcionarios','cargos','unidades','patrimonio','imoveis','fichas-tecnicas','ordens-servico','producao','vendas','comandas','pedidos-site','eventos','estoque','compras','devolucoes','contas','tesouraria','notas-fiscais','boletos','ifood','integracoes','metas','autorizacoes','ponto','ferias','holerites','rescisao','documentos-rh','logistica','checklists','chamados','protocolo-entregas','pdv','financeiro','tesouraria-bancos','notas','comandas-mesas','pedidos','clientes-crm','estoque-wms','producao-controle','frota','meeting','crm','clientes-crm','crm_leads']
   };
   const modulos=(especiais[r]||porNivel[nivel]||[]).filter(modulo=>!MODULOS_SO_ADM_FRONT.includes(String(modulo)));
-  /* Quem pode abrir a tela oficial pode abrir a gêmea "(neste aparelho)". */
-  ['pdv','comandas-mesas','pedidos','producao-controle','estoque-wms','financeiro','tesouraria-bancos','notas','clientes-crm','frota'].forEach(function(v){ if(modulos.includes(v)) modulos.push(v+'-local'); });
   return {id:'nivel-'+nivel,nome:r?r.charAt(0).toUpperCase()+r.slice(1):['','Apenas Ponto','Produção','Vendas','Supervisor','Gerente'][nivel],modulos:[...new Set([...comuns,...modulos])],padrao:true};
 }
 
@@ -11189,7 +11169,7 @@ const MODULOS_PERMISSAO_UI = [
   ['eventos','Eventos'],['estoque','Estoque'],['compras','Compras'],['devolucoes','Devoluções'],['contas','Contas'],['tesouraria','Tesouraria'],['notas-fiscais','Notas fiscais'],
   ['boletos','Boletos'],['ifood','iFood'],['integracoes','Integrações'],['metas','Metas'],['autorizacoes','Autorizações'],['ponto','Ponto'],['ferias','Férias'],
   ['holerites','Holerites'],['rescisao','Rescisão'],['documentos-rh','Documentos RH'],['rh','RH'],['logistica','Logística'],['checklists','Checklists'],['chamados','Chamados'],
-  ['protocolo-entregas','Protocolo de entregas'],['bot-config','Configuração do bot'],['gerente','Gerência'],['ia-vendas','IA de vendas'],['agenda','Agenda'],['post-its','Post-it eletrônico'],['calculadora','Calculadora'],['gestao-sap','Contabilidade SAP (neste aparelho)'],['gestao-juridico','Jurídico (neste aparelho)'],['gestao-edras','EDRAS (neste aparelho)'],['meeting','Meeting'],['auditoria','Log de auditoria (neste aparelho)'],['rh-folha','Folha de Pagamento (neste aparelho)'],['planejamento','Planejamento & Consultoria (neste aparelho)'],['pdv','PDV & Caixa'],['financeiro','Financeiro'],['tesouraria-bancos','Tesouraria'],['notas','Notas Fiscais'],['comandas-mesas','Comandas'],['matriz','Controle Matriz — Indicadores (neste aparelho)'],['pedidos','Pedidos'],['clientes-crm','Clientes — CRM'],['estoque-wms','Estoque — WMS'],['producao-controle','Produção'],['frota','Frota'],
+  ['protocolo-entregas','Protocolo de entregas'],['bot-config','Configuração do bot'],['gerente','Gerência'],['ia-vendas','IA de vendas'],['agenda','Agenda'],['post-its','Post-it eletrônico'],['calculadora','Calculadora'],['meeting','Meeting'],['auditoria','Log de auditoria'],['rh-folha','Folha de Pagamento'],['pdv','PDV & Caixa'],['financeiro','Financeiro'],['tesouraria-bancos','Tesouraria'],['notas','Notas Fiscais'],['comandas-mesas','Comandas'],['pedidos','Pedidos'],['clientes-crm','Clientes — CRM'],['estoque-wms','Estoque — WMS'],['producao-controle','Produção'],['frota','Frota'],
   /* v12: módulos que faltavam na lista de checkboxes — sem eles o perfil
      não podia liberar (nem mostrar o nome de) telas que existem no menu. */
   ['pdv-usuario','PDV do usuário'],['ponto-usuario','Meu ponto'],['seguranca','Segurança / Pânico'],['transporte','Transporte'],['bot-celular','Bot — celular'],['site-eventos','Eventos do site'],['funcionarios_completo','Funcionários (completo)'],['site-config','Config. do site'],
@@ -12031,7 +12011,7 @@ function renderFolhaPagamento() {
   <div class="card"><p style="font-size:14px;line-height:1.6">Esta tela antiga mostrava valores de exemplo e foi desativada para não confundir com a folha real.</p>
   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
     <button class="btn btn-primary" onclick="showView('holerites')">Holerites (servidor)</button>
-    <button class="btn btn-secondary" onclick="showView('rh-folha')">RH — Folha (neste aparelho)</button>
+    <button class="btn btn-secondary" onclick="showView('rh-folha')">RH — Folha de Pagamento</button>
     <button class="btn btn-secondary" onclick="showView('funcionarios')">Funcionários</button>
   </div></div>`;
 }
@@ -14560,7 +14540,7 @@ function perguntarPerfilAcesso(f){
    do servidor. Sem conexão, ou com erro/recusa do servidor, nada é
    dado como salvo, o espelho local é desfeito e o formulário continua
    aberto com o que foi digitado. O espelho local continua existindo
-   para as telas "(neste aparelho)" e para casar edições (_srvId). */
+   para casar edições (_srvId). */
 function listarFuncionariosLocal(){
   return state.funcionarios.map(function(f){
     return {id:f.id, matricula:f.matricula||('LOCAL-'+f.id), nome:f.nome, foto:f.foto||'', cpf:f.cpf||'', pis:f.pis||'', titulo:f.titulo||'', cargo:f.cargo||'', unidade_id:(+f.unidade_id||1), unidade_nome:((+f.unidade_id||1)===2?'Filial':'Matriz'), role:f.role||'operador', nivel_permissao:f.nivel||1, salario:f.salario||0, status:'ATIVO', jornada_diaria:f.jornada_diaria||8};
@@ -16221,23 +16201,16 @@ window.gerarEventosEsocial = gerarEventosEsocial; window.carregarEventosEsocial 
    (escondido) antes de o renderer do servidor escrever em #content.
    Não há mais contêiner separado nem barra de módulos. */
 (function(){
-  /* 2026-12-12 (sucesso falso / telas gêmeas): as views oficiais
-     (pdv, pedidos, comandas-mesas, clientes-crm, estoque-wms,
-     producao-controle, financeiro, tesouraria-bancos, notas, frota)
-     NÃO estão mais aqui — caem nos renderizadores do servidor que já
-     existiam em showView (renderCaixa, renderPedidosEncomendas etc.).
-     Os painéis locais continuam acessíveis, rotulados, pelas views
-     "<view>-local" ("(neste aparelho)" no menu); nenhum dado local é
-     apagado. Os demais painéis deste mapa são locais por natureza e
-     também ganharam o rótulo no menu. Meeting fica fora do rótulo:
-     com o servidor ligado ele usa o servidor. */
-  var MODULOS = {"gestao-sap": ["gestao-sap", null], "gestao-juridico": ["gestao-juridico", null], "gestao-edras": ["gestao-edras", null], "meeting": ["meeting", null], "auditoria": ["auditoria", null], "rh-folha": ["rh", "folha"], "planejamento": ["planejamento", null], "matriz": ["matriz", null], "pdv-local": ["pdv", null], "financeiro-local": ["financeiro", null], "tesouraria-bancos-local": ["tesouraria", null], "notas-local": ["notas", null], "comandas-mesas-local": ["comandas", null], "pedidos-local": ["pedidos", null], "clientes-crm-local": ["clientes", null], "estoque-wms-local": ["estoque", null], "producao-controle-local": ["producao", null], "frota-local": ["frota", null]};
-  var VIEWS_LOCAIS = {"gestao-sap":1, "gestao-juridico":1, "gestao-edras":1, "auditoria":1, "rh-folha":1, "planejamento":1, "matriz":1, "pdv-local":1, "financeiro-local":1, "tesouraria-bancos-local":1, "notas-local":1, "comandas-mesas-local":1, "pedidos-local":1, "clientes-crm-local":1, "estoque-wms-local":1, "producao-controle-local":1, "frota-local":1};
+  /* 2026-12-14 (pedido do Leandro): itens locais retirados do menu —
+     gêmeas locais das telas oficiais e painéis só-locais saíram; folha
+     e auditoria (servidor) ficam. Nenhum dado local é apagado. */
+  var MODULOS = {"meeting": ["meeting", null], "rh-folha": ["rh", "folha"]};
+  var VIEWS_LOCAIS = {};
   function rotularPainelLocal(painel){
     if(!painel || painel.querySelector('.aviso-tela-local')) return;
     var aviso = document.createElement('div');
     aviso.className = 'aviso-tela-local';
-    aviso.textContent = 'Tela local (neste aparelho): o que você gravar aqui fica só neste navegador e NÃO vai para o servidor — outras pessoas e outros aparelhos não veem. Para o registro oficial da empresa, use a tela de mesmo nome sem “(neste aparelho)” no menu.';
+    aviso.textContent = 'Tela local: o que você gravar aqui fica só neste navegador e NÃO vai para o servidor.';
     painel.insertBefore(aviso, painel.firstChild);
   }
   var _showViewB = window.showView;

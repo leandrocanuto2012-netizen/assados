@@ -121,7 +121,7 @@ A disponibilidade de cada módulo depende das migrações aplicadas no Supabase 
 
 - Validação no servidor nos cadastros principais: campo vazio, valor negativo ou absurdo, data impossível, documento inválido e duplicados são recusados com mensagem em português nomeando o campo — nada grava em recusa.
 - Idempotência nas criações: clique duplo ou repetição após queda de conexão devolve o registro já criado, sem duplicar. SKU é único por empresa e só existe uma comanda aberta por mesa.
-- Nenhuma tela mostra sucesso sem confirmação do servidor. Painéis que guardam dado só no navegador são rotulados **“(neste aparelho)”** e não se confundem com o registro oficial.
+- Nenhuma tela mostra sucesso sem confirmação do servidor. Os itens locais foram retirados do menu em 2026-12-14: só ficam as telas oficiais ligadas ao servidor (folha e auditoria inclusive).
 - Nenhuma página exibe número fictício como se fosse real; recurso que ainda não existe avisa em vez de fingir sucesso.
 
 ### Operação por voz
@@ -414,7 +414,7 @@ Próximos passos, **não tratados como prontos**:
 - Os envios de e-mail exigem configuração SMTP válida.
 - O envio de SMS não está integrado por padrão; requer contratação e configuração de provedor compatível.
 - **Integrações com campos prontos (ainda sem comunicação real):** iFood, Uber Eats/Direct, 99Food/Entrega, banco/API Pix e SEFAZ/certificado A1 têm campos de cadastro prontos no painel para a empresa preencher as credenciais do parceiro; isso **não** significa integração ativa. Ordem de ativação prevista: **iFood → Uber/99 → bancos/Pix → SEFAZ**, conforme credenciais/homologação de cada parceiro. Integrações externas, como iFood, serviços fiscais, bancos, WhatsApp ou provedores de IA, podem exigir credenciais, homologação, contrato e implementação adicional. A integração com a API Pix do banco é um passo futuro: hoje a confirmação de Pix, cartão e transferência é visual, e já existem campos para cadastrar as credenciais da API quando ela chegar.
-- Painéis rotulados “(neste aparelho)” guardam dado somente naquele navegador e não são o registro oficial da empresa; as telas oficiais são as ligadas ao servidor.
+- Não há mais painéis locais no menu (retirados em 2026-12-14); o registro oficial da empresa é o das telas ligadas ao servidor.
 - O sistema não substitui validação contábil, fiscal, trabalhista ou jurídica. Confirme cálculos e obrigações legais com profissionais responsáveis antes do uso.
 
 ## Licenciamento comercial

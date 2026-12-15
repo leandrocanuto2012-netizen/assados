@@ -9,7 +9,7 @@
  *
  * Para ampliar a cobertura: acrescente linhas [português, inglês, espanhol]
  * em DICIONARIO. A chave é o texto exato em português (sem espaços nas
- * pontas). O sufixo "(neste aparelho)" é tratado automaticamente.
+ * pontas).
  */
 (function () {
   'use strict';
@@ -22,8 +22,6 @@
     ['Português', 'Portuguese', 'Portugués'],
     ['Inglês', 'English', 'Inglés'],
     ['Espanhol', 'Spanish', 'Español'],
-    ['(neste aparelho)', '(on this device)', '(en este dispositivo)'],
-    ['neste aparelho', 'on this device', 'en este dispositivo'],
     ['Carregando...', 'Loading...', 'Cargando...'],
     ['Carregando…', 'Loading…', 'Cargando…'],
     ['Verificando...', 'Checking...', 'Verificando...'],
@@ -940,13 +938,6 @@
     var mapa = MAPAS[lang];
     if (!mapa) return texto;
     if (Object.prototype.hasOwnProperty.call(mapa, texto)) return mapa[texto];
-    var sufixo = ' (neste aparelho)';
-    if (texto.length > sufixo.length && texto.slice(-sufixo.length) === sufixo) {
-      var base = texto.slice(0, -sufixo.length);
-      if (Object.prototype.hasOwnProperty.call(mapa, base)) {
-        return mapa[base] + ' ' + mapa['(neste aparelho)'];
-      }
-    }
     return texto;
   }
 
