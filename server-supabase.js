@@ -16318,26 +16318,47 @@ const ERROS_SITE_CONFIG = {
   'coluna-ausente': { pt: 'Falta uma coluna da loja no banco. Avise o suporte para rodar a sql/31 e salve de novo.', en: 'A store column is missing in the database. Ask support to run sql/31 and save again.', es: 'Falta una columna de la tienda en la base de datos. Avise a soporte para ejecutar sql/31 y guarde de nuevo.' },
   'releitura-nao-confirmou': { pt: 'A loja gravou, mas a releitura não confirmou. Salve de novo em alguns segundos; se repetir, avise o suporte.', en: 'The store saved, but the read-back did not confirm. Save again in a few seconds; if it repeats, contact support.', es: 'La tienda se guardó, pero la relectura no confirmó. Guarde de nuevo en unos segundos; si se repite, avise a soporte.' },
   'banco-indisponivel': { pt: 'O banco não respondeu ao salvar a loja. Tente de novo em alguns segundos; se repetir, avise o suporte.', en: 'The database did not respond while saving the store. Try again in a few seconds; if it repeats, contact support.', es: 'La base de datos no respondió al guardar la tienda. Inténtelo de nuevo en unos segundos; si se repite, avise a soporte.' },
+  'empresa-sem-registro': { pt: 'A empresa da sessão não está registrada no banco. Avise o suporte para rodar a sql/34 e salve de novo.', en: 'The session company is not registered in the database. Ask support to run sql/34 and save again.', es: 'La empresa de la sesión no está registrada en la base de datos. Avise a soporte para ejecutar sql/34 y guarde de nuevo.' },
+  'schema-incompativel': { pt: 'A estrutura da tabela da loja está diferente do esperado. Avise o suporte para rodar a sql/34 e salve de novo.', en: 'The store table structure differs from what is expected. Ask support to run sql/34 and save again.', es: 'La estructura de la tabla de la tienda es diferente de lo esperado. Avise a soporte para ejecutar sql/34 y guarde de nuevo.' },
+  'payload-grande': { pt: 'Os dados da loja ficaram grandes demais para salvar. Reduza as imagens e salve de novo.', en: 'The store data became too large to save. Reduce the images and save again.', es: 'Los datos de la tienda son demasiado grandes para guardar. Reduzca las imágenes y guarde de nuevo.' },
+  'valor-invalido': { pt: 'Algum dado da loja foi recusado pelo banco como inválido. Revise os campos e salve de novo; se repetir, avise o suporte.', en: 'Some store data was refused by the database as invalid. Review the fields and save again; if it repeats, contact support.', es: 'Algún dato de la tienda fue rechazado por la base de datos como inválido. Revise los campos y guarde de nuevo; si se repite, avise a soporte.' },
   'falha-interna': { pt: 'Falha interna ao salvar a loja nesta etapa. Tente de novo; se repetir, avise o suporte informando o código.', en: 'Internal failure while saving the store at this step. Try again; if it repeats, contact support with the code.', es: 'Fallo interno al guardar la tienda en esta etapa. Inténtelo de nuevo; si se repite, avise a soporte informando el código.' }
 };
 function idiomaReqSite(req){ const h=String((req.headers&&req.headers['accept-language'])||'').toLowerCase(); return h.startsWith('en')?'en':h.startsWith('es')?'es':'pt'; }
-function registrarSiteConfig(codigo, etapa, empresaId, ok){
-  ULTIMO_SITE_CONFIG = { codigo, etapa, empresa_id: empresaId == null ? null : empresaId, ok: !!ok, horario: agora(), versao: process.env.RENDER_GIT_COMMIT || process.env.GIT_COMMIT || 'desconhecida' };
+// Motivo real do banco para o diagnóstico (code/message/details/hint),
+// sanitizado e truncado: sem segredo, sem URL com chave, sem imagem
+// embutida. É o que faltava quando o diagnóstico dizia só
+// 'falha-interna/gravacao' e a causa morria no log do Render.
+function motivoDbSite(e){
+  if (!e) return null;
+  const limpa = v => String(v == null ? '' : v)
+    .replace(/data:image\/[^\s"']+/gi, '[imagem]')
+    .replace(/(apikey|authorization|bearer|service_role|secret|token)[^\s"',}]*/gi, '$1=[oculto]')
+    .slice(0, 400);
+  return { code: limpa(e.code || e.status || ''), message: limpa(e.message || e), details: limpa(e.details), hint: limpa(e.hint) };
+}
+function registrarSiteConfig(codigo, etapa, empresaId, ok, motivoDb){
+  ULTIMO_SITE_CONFIG = { codigo, etapa, empresa_id: empresaId == null ? null : empresaId, ok: !!ok, horario: agora(), versao: process.env.RENDER_GIT_COMMIT || process.env.GIT_COMMIT || 'desconhecida', motivo_db: motivoDb || null };
   return ULTIMO_SITE_CONFIG;
 }
-function responderErroSite(req, res, status, codigo, etapa, empresaId){
-  registrarSiteConfig(codigo, etapa, empresaId, false);
+function responderErroSite(req, res, status, codigo, etapa, empresaId, motivoDb){
+  registrarSiteConfig(codigo, etapa, empresaId, false, motivoDb);
   const textos = ERROS_SITE_CONFIG[codigo] || ERROS_SITE_CONFIG['falha-interna'];
   return res.status(status).json({ sucesso: false, erro: textos[idiomaReqSite(req)] || textos.pt, erro_codigo: codigo, erro_etapa: etapa });
 }
 function codigoErroBancoSite(e){
   const codigo = String((e && e.code) || '');
-  const msg = String((e && e.message) || '');
-  if (codigo === '23505') return 'duplicado';
-  if (codigo === '42501' || /permission denied|row-level security/i.test(msg)) return 'permissao-banco';
-  if (codigo === '42P01' || /relation .* does not exist/i.test(msg)) return 'tabela-ausente';
-  if (codigo === '42703' || codigo === 'PGRST204' || /column .* does not exist/i.test(msg)) return 'coluna-ausente';
-  if (/fetch failed|network|timeout|ECONN|socket/i.test(msg)) return 'banco-indisponivel';
+  const status = Number((e && e.status) || 0);
+  const msg = String((e && e.message) || '') + ' ' + String((e && e.details) || '');
+  if (codigo === '23505' || /duplicate key|already exists/i.test(msg)) return 'duplicado';
+  if (codigo === '23503' || /foreign key/i.test(msg)) return 'empresa-sem-registro';
+  if (codigo === '42501' || codigo === '42P17' || /permission denied|row-level security|insufficient_privilege/i.test(msg)) return 'permissao-banco';
+  if (codigo === '42P01' || codigo === 'PGRST205' || /relation .* does not exist|table .* not found|could not find the table/i.test(msg)) return 'tabela-ausente';
+  if (codigo === '42703' || codigo === 'PGRST204' || /column .* does not exist|could not find the .* column/i.test(msg)) return 'coluna-ausente';
+  if (['23502','23514','42P10','42804','42704','42P18','0A000'].includes(codigo) || /null value in column|violates check constraint|no unique or exclusion constraint|datatype mismatch/i.test(msg)) return 'schema-incompativel';
+  if (['22P02','22001','22003','22007','22008','22P03'].includes(codigo) || /invalid input syntax|value too long|out of range/i.test(msg)) return 'valor-invalido';
+  if (status === 413 || /payload too large|request entity too large|body too large/i.test(msg)) return 'payload-grande';
+  if (['57014','53300','57P03','08006','08001','08004','PGRST000','PGRST001','PGRST002','PGRST003'].includes(codigo) || status >= 502 || /fetch failed|network|timeout|ECONN|socket|connection.*(closed|reset|refused)/i.test(msg)) return 'banco-indisponivel';
   return 'falha-interna';
 }
 app.get('/api/site/config', (req, res) => res.json({ config: lerConfigSite(req), empresa: identidadePublicaEmpresa(req) }));
@@ -16400,33 +16421,114 @@ app.post('/api/site/config', async (req, res) => {
     // direto; sem dona, tenta insert sem id (o banco gera) e adota o
     // id real. Antes, erro fora do duplicate key derrubava a resposta
     // com a frase genérica mesmo com a alteração já na memória/pública.
+    // Gravação adaptativa ao schema REAL de bot_config (sql/01:
+    // id bigint identity, nome text not null, valor text, criado_em
+    // timestamptz not null default now(); sql/22/31: empresa_id bigint
+    // com FK para empresas). Bancos vivos divergem: id uuid legado,
+    // criado_em sem default, coluna extra NOT NULL, valor jsonb,
+    // empresa sem linha em empresas (FK), índice único antigo. Em vez
+    // de um upsert fixo que lança exceção não mapeada, cada erro do
+    // banco ajusta a próxima tentativa: sem id (o banco gera, evita
+    // colisão de sequência e uuid), sem coluna ausente, com default
+    // para coluna NOT NULL, valor objeto se for jsonb, linha da
+    // empresa recriada se a FK recusar. Sucesso continua exigindo a
+    // releitura confirmada abaixo.
     const gravar = async () => {
-      const linha = { id: registro.id, nome: nomeRegistro, valor: registro.valor };
-      if (comEmpresa) linha.empresa_id = empresaId;
-      let r = await supabase.from('bot_config').upsert([linha], { onConflict: 'id' });
-      if (!r.error) return;
-      if (comEmpresa && semColunaEmpresa(r.error)) { comEmpresa = false; return gravar(); }
-      console.error('[SITE-CONFIG] upsert recusado', nomeRegistro, 'empresa', empresaId, 'codigo', r.error.code, ':', r.error.message, '- tentando fallback');
-      const dono = await buscarPorNome().catch(() => null);
-      if (dono) {
-        registro.id = dono.id;
-        const campos = { valor: registro.valor };
-        if (comEmpresa) campos.empresa_id = empresaId;
-        const upd = await supabase.from('bot_config').update(campos).eq('id', dono.id);
-        if (!upd.error) return;
-        if (comEmpresa && semColunaEmpresa(upd.error)) { comEmpresa = false; return gravar(); }
-        throw upd.error;
+      const extras = {};           // defaults aprendidos p/ colunas NOT NULL
+      const remover = new Set();   // colunas que o banco disse não ter
+      let valorObjeto = false;     // valor jsonb no banco vivo
+      let semEmpresa = !comEmpresa;
+      let empresaRecriada = false;
+      let ultimoErro = null;
+      const montar = (comNome) => {
+        const linha = {};
+        if (comNome) linha.nome = nomeRegistro;
+        linha.valor = valorObjeto ? config : registro.valor;
+        if (!semEmpresa) linha.empresa_id = empresaId;
+        if (!remover.has('criado_em')) linha.criado_em = agora();
+        for (const [k, v] of Object.entries(extras)) if (!remover.has(k)) linha[k] = v;
+        for (const k of remover) delete linha[k];
+        return linha;
+      };
+      const colunaDoErro = (e) => {
+        const m = String((e && e.message) || '') + ' ' + String((e && e.details) || '');
+        const padroes = [/'([a-z_][a-z0-9_]*)' column/i, /column "([a-z_][a-z0-9_]*)"/i, /column ([a-z_][a-z0-9_]*) of relation/i, /null value in column "([a-z_][a-z0-9_]*)"/i];
+        for (const re of padroes) { const hit = m.match(re); if (hit) return hit[1]; }
+        return null;
+      };
+      const defaultPara = (coluna) => {
+        if (/(_em$|_at$|data|criado|atualizado)/.test(coluna)) return agora();
+        if (coluna === 'tipo' || coluna === 'categoria') return 'site';
+        if (coluna === 'chave' || coluna === 'nome') return nomeRegistro;
+        if (coluna === 'empresa_id') return empresaId;
+        if (coluna === 'ativo') return true;
+        return '';
+      };
+      for (let tentativa = 1; tentativa <= 10; tentativa++) {
+        const dono = await buscarPorNome().catch(e => { ultimoErro = e; return null; });
+        let r;
+        if (dono) {
+          registro.id = dono.id;
+          const campos = montar(false);
+          delete campos.criado_em;
+          r = await supabase.from('bot_config').update(campos).eq('id', dono.id).select('id').limit(1);
+          if (!r.error && (!r.data || !r.data.length)) {
+            // Update sem linha afetada (RLS/id divergente): tenta insert.
+            r = await supabase.from('bot_config').insert([montar(true)]).select('id').limit(1);
+          }
+        } else {
+          r = await supabase.from('bot_config').insert([montar(true)]).select('id').limit(1);
+        }
+        if (!r.error) {
+          if (r.data && r.data[0] && r.data[0].id != null) registro.id = r.data[0].id;
+          comEmpresa = !semEmpresa;
+          return;
+        }
+        ultimoErro = r.error;
+        const e = r.error;
+        const codigo = String(e.code || '');
+        const msg = String(e.message || '') + ' ' + String(e.details || '');
+        console.error('[SITE-CONFIG] gravacao tentativa', tentativa, nomeRegistro, 'empresa', empresaId, 'codigo', codigo, ':', e.message, e.details || '');
+        // Coluna ausente no schema cache: tira a coluna e repete.
+        if (codigo === 'PGRST204' || codigo === '42703') {
+          const coluna = colunaDoErro(e);
+          if (coluna && coluna !== 'nome' && coluna !== 'valor' && !remover.has(coluna)) {
+            remover.add(coluna);
+            if (coluna === 'empresa_id') semEmpresa = true;
+            continue;
+          }
+          throw e;
+        }
+        // NOT NULL sem default: manda o default conhecido da coluna.
+        if (codigo === '23502') {
+          const coluna = colunaDoErro(e);
+          if (coluna && !(coluna in extras) && coluna !== 'id') { extras[coluna] = defaultPara(coluna); continue; }
+          throw e;
+        }
+        // FK de empresa_id: a empresa da sessão não tem linha em
+        // empresas. Recria a linha mínima a partir da memória (a
+        // empresa existe e está logada) e repete; se nem isso der,
+        // grava sem empresa_id — o nome site_config_<id> já isola.
+        if (codigo === '23503') {
+          if (!empresaRecriada) {
+            empresaRecriada = true;
+            const empMemoria = (DB.empresas || []).find(x => Number(x.id) === Number(empresaId));
+            const linhaEmpresa = { id: empresaId, nome: (empMemoria && empMemoria.nome) || nomePublicoEmpresa(empresaId) || ('Empresa ' + empresaId), plano: (empMemoria && empMemoria.plano) || 'trial', status: (empMemoria && empMemoria.status) || 'ativa' };
+            const insEmp = await supabase.from('empresas').insert([linhaEmpresa]).select('id').limit(1);
+            console.error('[SITE-CONFIG] FK empresa: recriar linha em empresas', empresaId, insEmp.error ? ('falhou codigo ' + insEmp.error.code + ': ' + insEmp.error.message) : 'ok');
+            if (!insEmp.error) continue;
+          }
+          if (!semEmpresa) { semEmpresa = true; continue; }
+          throw e;
+        }
+        // Valor recusado: pode ser jsonb no banco vivo — manda objeto.
+        if ((codigo === '22P02' || codigo === '42804') && /valor|json/i.test(msg) && !valorObjeto) { valorObjeto = true; continue; }
+        // Duplicado: outra instância gravou entre a busca e o insert;
+        // o próximo giro adota a linha dona e atualiza.
+        if (codigo === '23505') continue;
+        throw e;
       }
-      const semId = { nome: nomeRegistro, valor: registro.valor };
-      if (comEmpresa) semId.empresa_id = empresaId;
-      const ins = await supabase.from('bot_config').insert([semId]).select('id').limit(1);
-      if (!ins.error) { if (ins.data && ins.data[0]) registro.id = ins.data[0].id; return; }
-      if (comEmpresa && semColunaEmpresa(ins.error)) { comEmpresa = false; return gravar(); }
-      // Último recurso: id acima do maior real e upsert de novo.
-      const { data: topo } = await supabase.from('bot_config').select('id').order('id', { ascending: false }).limit(1);
-      const maior = topo && topo[0] ? Number(topo[0].id) : NaN;
-      if (Number.isFinite(maior) && maior >= registro.id) { registro.id = maior + 1; return gravar(); }
-      throw ins.error;
+      throw ultimoErro || new Error('gravacao nao confirmou apos tentativas');
     };
     // Confirmação semântica com tentativas: relê por nome+empresa e,
     // se não achar, pelo id gravado; compara o conteúdo essencial
@@ -16479,12 +16581,12 @@ app.post('/api/site/config', async (req, res) => {
       if (!confirmacao.ok) {
         console.error('[SITE-CONFIG] releitura nao confirmou', nomeRegistro, 'empresa', empresaId, 'id', registro.id, '-', confirmacao.motivo);
         console.error('[SITE-CONFIG] POST /api/site/config status 500 motivo releitura-nao-confirmou', nomeRegistro, 'empresa', empresaId, '-', confirmacao.motivo);
-        return responderErroSite(req, res, 500, 'releitura-nao-confirmou', etapaSite, empresaId);
+        return responderErroSite(req, res, 500, 'releitura-nao-confirmou', etapaSite, empresaId, { code: 'RELEITURA', message: String(confirmacao.motivo || '').slice(0, 400), details: '', hint: '' });
       }
       console.log('[SITE-CONFIG] POST /api/site/config status 200 salvo', nomeRegistro, 'empresa', empresaId, 'id', registro.id);
     } catch (e) {
       console.error('[SITE-CONFIG] falha ao gravar', nomeRegistro, 'empresa', empresaId, 'codigo', e && e.code, ':', e && e.message, e && e.details || '');
-      return responderErroSite(req, res, 500, codigoErroBancoSite(e), etapaSite, empresaId);
+      return responderErroSite(req, res, 500, codigoErroBancoSite(e), etapaSite, empresaId, motivoDbSite(e));
     }
   } else {
     etapaSite = 'gravacao-local';
@@ -16500,7 +16602,7 @@ app.post('/api/site/config', async (req, res) => {
   } catch (e) {
     console.error('[SITE-CONFIG] excecao na etapa', etapaSite, 'codigo', e && e.code, ':', e && e.message);
     if (res.headersSent) return;
-    return responderErroSite(req, res, 500, codigoErroBancoSite(e), etapaSite, null);
+    return responderErroSite(req, res, 500, codigoErroBancoSite(e), etapaSite, null, motivoDbSite(e));
   }
 });
 // Handler unico do pedido do site: o carrinho e o bot de vendas gravam pelo mesmo caminho.
