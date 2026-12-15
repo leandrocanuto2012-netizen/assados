@@ -560,7 +560,9 @@ app.use((req, res, next) => {
     return next();
   }
   if (usuario.tipo_usuario === 'diretoria' || usuario.tipo_sessao === 'diretoria') return next();
+  etapaSite = 'empresa';
   const empresaId = empresaIdDe(req);
+  if (!Number.isFinite(Number(empresaId)) || Number(empresaId) <= 0) return responderErroSite(req, res, 400, 'empresa-invalida', etapaSite, null);
   if (empresaId === EMPRESA_PADRAO) return next(); // Assados isenta sempre
   const empresa = empresaAssinaturaDe(empresaId);
   if (!empresa) return next();
@@ -2407,6 +2409,10 @@ app.get('/api/master/empresas', (req, res) => {
     return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master acessa a lista de empresas.' });
   }
   return res.json({ sucesso: true, master: true, empresa_atual_id: empresaIdDe(req), empresas: listaEmpresasMaster() });
+});
+app.get('/api/master/diagnostico-loja', (req, res) => {
+  if (!req.usuario || req.usuario.master !== true) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master acessa o diagnóstico da loja.' });
+  return res.json({ sucesso: true, ultimo_site_config: ULTIMO_SITE_CONFIG });
 });
 app.post('/api/master/trocar-empresa', async (req, res) => {
   if (!req.usuario || req.usuario.master !== true) {
@@ -16296,6 +16302,44 @@ function liberarPedidoSiteParaEntrega(pedidoFin){
   if (entrega && String(entrega.status || '') === 'AGUARDANDO_LIBERACAO') entrega.status = 'AGUARDANDO_DESPACHO';
   return { sucesso: true };
 }
+// Diagnóstico do salvar-loja sem depender do log do Render: guarda o
+// último resultado (código/etapa/horário, sem segredo nem texto cru de
+// banco) para leitura em /api/health e /api/master/diagnostico-loja.
+let ULTIMO_SITE_CONFIG = null;
+const ERROS_SITE_CONFIG = {
+  'senha-invalida': { pt: 'Confirme sua senha para salvar as alterações.', en: 'Confirm your password to save the changes.', es: 'Confirme su contraseña para guardar los cambios.' },
+  'sem-permissao': { pt: 'Somente a administração da matriz pode editar o site.', en: 'Only the head-office administration can edit the store site.', es: 'Solo la administración de la matriz puede editar el sitio.' },
+  'imagem-grande': { pt: 'Cada imagem deve ter no máximo 4 MB.', en: 'Each image must be at most 4 MB.', es: 'Cada imagen debe tener como máximo 4 MB.' },
+  'payload-invalido': { pt: 'Os dados da loja chegaram incompletos. Recarregue a tela e salve de novo.', en: 'The store data arrived incomplete. Reload the screen and save again.', es: 'Los datos de la tienda llegaron incompletos. Recargue la pantalla y guarde de nuevo.' },
+  'empresa-invalida': { pt: 'Não foi possível identificar a empresa da sessão. Faça login de novo e salve.', en: 'Could not identify the session company. Sign in again and save.', es: 'No se pudo identificar la empresa de la sesión. Inicie sesión de nuevo y guarde.' },
+  'duplicado': { pt: 'Já existe uma configuração desta loja e ela não pôde ser atualizada agora. Salve de novo em alguns segundos; se repetir, avise o suporte.', en: 'A configuration for this store already exists and could not be updated now. Save again in a few seconds; if it repeats, contact support.', es: 'Ya existe una configuración de esta tienda y no pudo actualizarse ahora. Guarde de nuevo en unos segundos; si se repite, avise a soporte.' },
+  'permissao-banco': { pt: 'O banco recusou salvar a loja por permissão. Avise o suporte para liberar a gravação da loja.', en: 'The database refused to save the store due to permission. Ask support to allow store saving.', es: 'La base de datos rechazó guardar la tienda por permiso. Avise a soporte para liberar el guardado.' },
+  'tabela-ausente': { pt: 'A tabela da loja ainda não existe no banco. Avise o suporte para rodar a sql/31 e salve de novo.', en: 'The store table does not exist in the database yet. Ask support to run sql/31 and save again.', es: 'La tabla de la tienda aún no existe en la base de datos. Avise a soporte para ejecutar sql/31 y guarde de nuevo.' },
+  'coluna-ausente': { pt: 'Falta uma coluna da loja no banco. Avise o suporte para rodar a sql/31 e salve de novo.', en: 'A store column is missing in the database. Ask support to run sql/31 and save again.', es: 'Falta una columna de la tienda en la base de datos. Avise a soporte para ejecutar sql/31 y guarde de nuevo.' },
+  'releitura-nao-confirmou': { pt: 'A loja gravou, mas a releitura não confirmou. Salve de novo em alguns segundos; se repetir, avise o suporte.', en: 'The store saved, but the read-back did not confirm. Save again in a few seconds; if it repeats, contact support.', es: 'La tienda se guardó, pero la relectura no confirmó. Guarde de nuevo en unos segundos; si se repite, avise a soporte.' },
+  'banco-indisponivel': { pt: 'O banco não respondeu ao salvar a loja. Tente de novo em alguns segundos; se repetir, avise o suporte.', en: 'The database did not respond while saving the store. Try again in a few seconds; if it repeats, contact support.', es: 'La base de datos no respondió al guardar la tienda. Inténtelo de nuevo en unos segundos; si se repite, avise a soporte.' },
+  'falha-interna': { pt: 'Falha interna ao salvar a loja nesta etapa. Tente de novo; se repetir, avise o suporte informando o código.', en: 'Internal failure while saving the store at this step. Try again; if it repeats, contact support with the code.', es: 'Fallo interno al guardar la tienda en esta etapa. Inténtelo de nuevo; si se repite, avise a soporte informando el código.' }
+};
+function idiomaReqSite(req){ const h=String((req.headers&&req.headers['accept-language'])||'').toLowerCase(); return h.startsWith('en')?'en':h.startsWith('es')?'es':'pt'; }
+function registrarSiteConfig(codigo, etapa, empresaId, ok){
+  ULTIMO_SITE_CONFIG = { codigo, etapa, empresa_id: empresaId == null ? null : empresaId, ok: !!ok, horario: agora(), versao: process.env.RENDER_GIT_COMMIT || process.env.GIT_COMMIT || 'desconhecida' };
+  return ULTIMO_SITE_CONFIG;
+}
+function responderErroSite(req, res, status, codigo, etapa, empresaId){
+  registrarSiteConfig(codigo, etapa, empresaId, false);
+  const textos = ERROS_SITE_CONFIG[codigo] || ERROS_SITE_CONFIG['falha-interna'];
+  return res.status(status).json({ sucesso: false, erro: textos[idiomaReqSite(req)] || textos.pt, erro_codigo: codigo, erro_etapa: etapa });
+}
+function codigoErroBancoSite(e){
+  const codigo = String((e && e.code) || '');
+  const msg = String((e && e.message) || '');
+  if (codigo === '23505') return 'duplicado';
+  if (codigo === '42501' || /permission denied|row-level security/i.test(msg)) return 'permissao-banco';
+  if (codigo === '42P01' || /relation .* does not exist/i.test(msg)) return 'tabela-ausente';
+  if (codigo === '42703' || codigo === 'PGRST204' || /column .* does not exist/i.test(msg)) return 'coluna-ausente';
+  if (/fetch failed|network|timeout|ECONN|socket/i.test(msg)) return 'banco-indisponivel';
+  return 'falha-interna';
+}
 app.get('/api/site/config', (req, res) => res.json({ config: lerConfigSite(req), empresa: identidadePublicaEmpresa(req) }));
 app.post('/api/site/config', async (req, res) => {
   // A senha de confirmação chega no cabeçalho X-Confirm-Password: o apiPOST
@@ -16303,12 +16347,18 @@ app.post('/api/site/config', async (req, res) => {
   // do corpo). Ler só de req.body devolvia 401 sempre, com qualquer senha
   // — era o "Editar Site não salva". dadosConfirmacao aceita corpo,
   // cabeçalho e sessão, como os demais handlers de confirmação.
+  let etapaSite = 'senha';
+  try {
   const { matricula, senha } = dadosConfirmacao(req);
   const funcionario = daEmpresa(req, DB.funcionarios || []).find(f => f.matricula === matricula && f.status !== 'INATIVO');
-  if (!funcionario || !verificarSenha(funcionario.senha_hash, senha)) return res.status(401).json({ sucesso: false, erro: 'Confirme sua senha para salvar as alterações.' });
-  if (funcionario.role !== 'admin' && funcionario.unidade_tipo !== 'matriz') return res.status(403).json({ sucesso: false, erro: 'Somente a administração da matriz pode editar o site.' });
-  const recebido = req.body?.config || {};
-  if (String(recebido.logo || '').length > 6 * 1024 * 1024 || String(recebido.imagemDestaque || '').length > 6 * 1024 * 1024) return res.status(413).json({ sucesso: false, erro: 'Cada imagem deve ter no máximo 4 MB.' });
+  if (!funcionario || !verificarSenha(funcionario.senha_hash, senha)) return responderErroSite(req, res, 401, 'senha-invalida', etapaSite, empresaIdDe(req));
+  etapaSite = 'permissao';
+  if (funcionario.role !== 'admin' && funcionario.unidade_tipo !== 'matriz') return responderErroSite(req, res, 403, 'sem-permissao', etapaSite, empresaIdDe(req));
+  etapaSite = 'payload';
+  const recebido = req.body?.config;
+  if (!recebido || typeof recebido !== 'object' || Array.isArray(recebido)) return responderErroSite(req, res, 400, 'payload-invalido', etapaSite, empresaIdDe(req));
+  if (String(recebido.logo || '').length > 6 * 1024 * 1024 || String(recebido.imagemDestaque || '').length > 6 * 1024 * 1024) return responderErroSite(req, res, 413, 'imagem-grande', 'foto', empresaIdDe(req));
+  etapaSite = 'normalizar';
   const config = normalizarConfigSite(recebido, req);
   DB.bot_config = DB.bot_config || [];
   const empresaId = empresaIdDe(req);
@@ -16406,6 +16456,7 @@ app.post('/api/site/config', async (req, res) => {
       }
       return { ok: false, motivo: ultimoMotivo };
     };
+    etapaSite = 'busca-inicial';
     try {
       const dono = await buscarPorNome().catch(e => { console.error('[SITE-CONFIG] busca inicial falhou', nomeRegistro, 'empresa', empresaId, 'codigo', e && e.code, ':', e && e.message); return null; });
       if (dono) registro.id = dono.id;
@@ -16417,35 +16468,40 @@ app.post('/api/site/config', async (req, res) => {
           if (Number.isFinite(maior) && maior >= registro.id) registro.id = maior + 1;
         }
       }
+      etapaSite = 'gravacao';
       await gravar();
       // Foto da persistência é pós-gravação: falha aqui não pode
       // transformar salvamento bom em erro na tela.
       try { if (persistencia) persistencia.registrarConfirmados('bot_config', [registro]); }
       catch (e) { console.error('[SITE-CONFIG] registrarConfirmados falhou apos gravar', nomeRegistro, 'empresa', empresaId, ':', e && e.message); }
+      etapaSite = 'releitura';
       const confirmacao = await confirmarGravacao();
       if (!confirmacao.ok) {
         console.error('[SITE-CONFIG] releitura nao confirmou', nomeRegistro, 'empresa', empresaId, 'id', registro.id, '-', confirmacao.motivo);
         console.error('[SITE-CONFIG] POST /api/site/config status 500 motivo releitura-nao-confirmou', nomeRegistro, 'empresa', empresaId, '-', confirmacao.motivo);
-        return res.status(500).json({ sucesso: false, erro: 'A loja gravou, mas a releitura não confirmou. Salve de novo em alguns segundos; se repetir, avise o suporte.' });
+        return responderErroSite(req, res, 500, 'releitura-nao-confirmou', etapaSite, empresaId);
       }
       console.log('[SITE-CONFIG] POST /api/site/config status 200 salvo', nomeRegistro, 'empresa', empresaId, 'id', registro.id);
     } catch (e) {
       console.error('[SITE-CONFIG] falha ao gravar', nomeRegistro, 'empresa', empresaId, 'codigo', e && e.code, ':', e && e.message, e && e.details || '');
-      const codigo = String((e && e.code) || '');
-      console.error('[SITE-CONFIG] POST /api/site/config status 500 motivo', codigo || 'sem-codigo', '-', e && e.message);
-      const erro = codigo === '23505'
-        ? 'Já existe uma configuração desta loja no banco e ela não pôde ser atualizada agora. Salve de novo em alguns segundos; se repetir, avise o suporte.'
-        : codigo === '42501' || /permission denied|row-level security/i.test(String((e && e.message) || ''))
-        ? 'O banco recusou salvar a loja por permissão. Avise o suporte para liberar a gravação da loja.'
-        : (codigo === '42P01' || /does not exist/i.test(String((e && e.message) || '')))
-          ? 'A tabela da loja ainda não existe no banco. Avise o suporte para rodar a sql/31 e salve de novo.'
-          : 'Não foi possível salvar a loja agora. Tente de novo em alguns segundos; se repetir, avise o suporte.';
-      return res.status(500).json({ sucesso: false, erro });
+      return responderErroSite(req, res, 500, codigoErroBancoSite(e), etapaSite, empresaId);
     }
   } else {
+    etapaSite = 'gravacao-local';
     saveDB(['bot_config']);
   }
-  res.json({ sucesso: true, config: lerConfigSite(req), empresa: identidadePublicaEmpresa(req) });
+  // Gravação+releitura confirmadas = sucesso, mesmo se a etapa
+  // acessória de montar a resposta falhar.
+  registrarSiteConfig('salvo', etapaSite, empresaId, true);
+  let configResposta = config, empresaResposta = null;
+  try { configResposta = lerConfigSite(req); empresaResposta = identidadePublicaEmpresa(req); }
+  catch (e) { console.error('[SITE-CONFIG] resposta acessoria falhou apos salvar', nomeRegistro, ':', e && e.message); }
+  return res.json({ sucesso: true, config: configResposta, empresa: empresaResposta, erro_codigo: null });
+  } catch (e) {
+    console.error('[SITE-CONFIG] excecao na etapa', etapaSite, 'codigo', e && e.code, ':', e && e.message);
+    if (res.headersSent) return;
+    return responderErroSite(req, res, 500, codigoErroBancoSite(e), etapaSite, null);
+  }
 });
 // Handler unico do pedido do site: o carrinho e o bot de vendas gravam pelo mesmo caminho.
 async function criarPedidoSite(body, empresaId) {
@@ -18453,7 +18509,7 @@ app.post('/api/suporte/chamadas/:id/encerrar', (req, res) => {
 });
 
 // ===== HEALTH CHECK =====
-app.get('/api/health', (req, res) => res.status(STATUS_BANCO.conectado ? 200 : 503).json({ status: STATUS_BANCO.conectado ? 'ok' : 'degradado', sistema: controleSistemaDe(EMPRESA_PADRAO).status_geral, versao: process.env.RENDER_GIT_COMMIT || process.env.GIT_COMMIT || 'desconhecida', instancia: INSTANCIA_ID, ...STATUS_BANCO, hora: agora() }));
+app.get('/api/health', (req, res) => res.status(STATUS_BANCO.conectado ? 200 : 503).json({ status: STATUS_BANCO.conectado ? 'ok' : 'degradado', sistema: controleSistemaDe(EMPRESA_PADRAO).status_geral, versao: process.env.RENDER_GIT_COMMIT || process.env.GIT_COMMIT || 'desconhecida', instancia: INSTANCIA_ID, ...STATUS_BANCO, ultimo_site_config: ULTIMO_SITE_CONFIG, hora: agora() }));
 
 // Operações administrativas não usam dados de navegador nem ficam públicas.
 // O backup cobre a plataforma inteira (todas as empresas): só o admin da

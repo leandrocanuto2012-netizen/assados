@@ -12728,7 +12728,7 @@ async function salvarEditorSite(){
   console.log('Salvando no banco /api/site/config', siteConfigDraft);
   const r=await apiPOST('/api/site/config',{...userPayload(),senha_usuario:senha,config:siteConfigDraft});
   console.log('Resposta save', r);
-  if(!r.sucesso){ document.getElementById('siteSaveMsg').textContent=(r.erro||'Falha ao salvar.')+(/senha/i.test(r.erro||'')?' — confira a senha de login do ADM e tente novamente.':''); return; }
+  if(!r.sucesso){ document.getElementById('siteSaveMsg').textContent=(r.erro||'Falha ao salvar.')+(r.erro_codigo?' (código: '+r.erro_codigo+(r.erro_etapa?' · etapa: '+r.erro_etapa:'')+')':'')+(/senha/i.test(r.erro||'')?' — confira a senha de login do ADM e tente novamente.':''); return; }
   // Confirma que o servidor persistiu: lê a configuração de volta.
   const conf=await apiGET('/api/site/config');
   siteConfigDraft=(conf&&conf.config)||r.config;
