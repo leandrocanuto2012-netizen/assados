@@ -2,7 +2,21 @@
 
 **Plataforma multinegócios de gestão para comércio, com ou sem filiais.** Produto da **LcAdvisory**, o LcA-ERP funciona como um “condomínio de ERPs”: várias empresas usam a mesma plataforma e o mesmo banco, mas cada uma enxerga somente os próprios dados, usuários, unidades e loja.
 
-A **Casa de Assados** é a empresa cliente original e o cliente-exemplo da plataforma (empresa 1). Ela não é o nome do produto.
+A **Casa de Assados / Assados Nobre** é a empresa **piloto** da plataforma (empresa 1). Ela não é o nome do produto.
+
+## Projeto piloto — e a razão dele
+
+O LcA-ERP nasceu dentro de uma operação real: o **Assados Nobre** é o projeto piloto do sistema. A razão do piloto é validar o produto no dia a dia de um comércio de verdade — caixa/PDV, estoque, pedidos da loja, equipe/ponto e financeiro — antes de vender para outras empresas. Em vez de desenhar o sistema no papel, cada regra foi provada (e corrigida) na operação do piloto.
+
+Foi dessa operação que nasceram as regras centrais do LcA-ERP, por exemplo:
+
+- o **caixa sempre recebe** toda transação — o Financeiro emite e o Caixa autentica;
+- **estoque por unidade**, sem cair para a matriz quando falta saldo na filial;
+- **permissões por cargo/perfil**, para cada função ver só o que precisa.
+
+Com o piloto rodando, o sistema evoluiu para **multinegócio SaaS**: isolamento entre empresas no mesmo banco, cadastro público com **trial de 30 dias** e **segmentos** diferentes (alimentação, mercado, vestuário, farmácia, Segurança Corporativa, entre outros), cada um com seus módulos.
+
+Importante, para não confundir: o piloto **não é cliente pagante nem caso de sucesso comercial** — é o **laboratório real do produto**. As empresas de teste criadas na plataforma servem para validar cadastro, login e isolamento sem tocar na operação do piloto.
 
 **Produção:** https://assados.onrender.com
 
