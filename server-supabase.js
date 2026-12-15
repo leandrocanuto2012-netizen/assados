@@ -5945,7 +5945,10 @@ async function loginSeguro(req, res) {
   // Aceita tanto {matricula, senha} quanto {usuario:{matricula}, senha_usuario}
   const body = req.body || {};
   const matricula = String(body.matricula || body.usuario?.matricula || '').trim();
-  const senha = String(body.senha || body.senha_usuario || '').trim();
+  const senhaBruta = String(body.senha || body.senha_usuario || '');
+  const senha = senhaBruta.trim();
+  const senhaConfereLogin = (hash) => verificarSenha(hash, senha)
+    || (senhaBruta !== senha && verificarSenha(hash, senhaBruta));
   
   if (!matricula || !senha || matricula.length > 100 || senha.length > 200) {
     return res.status(400).json({ sucesso: false, erro: 'Informe matrícula e senha.' });
@@ -5954,10 +5957,52 @@ async function loginSeguro(req, res) {
   console.log('[LOGIN] Tentativa matricula:', matricula, 'senha recebida:', senha ? '***' : 'vazia');
   // Multinegócio: a mesma matrícula pode existir em empresas diferentes;
   // entra o funcionário cuja senha confere (sem enfraquecer a verificação).
-  const candidatos = (DB.funcionarios || []).filter(x => x.matricula === matricula && x.status !== 'INATIVO'); // login busca em todas as empresas: a empresa vem do funcionário cuja senha confere
+  let candidatos = (DB.funcionarios || []).filter(x => String(x.matricula || '').trim().toLowerCase() === matricula.toLowerCase() && x.status !== 'INATIVO'); // login busca em todas as empresas: a empresa vem do funcionário cuja senha confere
   // Isolamento (2026-12-14): mesma matrícula E mesma senha em 2+ empresas
   // não entra em silêncio na primeira — pede a escolha da empresa.
-  const conferem = candidatos.filter(x => verificarSenha(x.senha_hash, senha));
+  let conferem = candidatos.filter(x => senhaConfereLogin(x.senha_hash));
+  // Conta recém-criada (2026-12-14): o cadastro grava direto no banco,
+  // mas o login só olhava a memória DESTA instância — em deploy
+  // sobreposto/outra instância o ADM novo "não existia" e a senha certa
+  // voltava como inválida. Sem conferência na memória, relê a matrícula
+  // no banco (funcionário + empresa/unidades/cargos dela), mescla na
+  // memória e confere de novo. Mesma prova de senha; nada é resetado.
+  if (!conferem.length && USAR_SUPABASE) {
+    try {
+      let { data, error } = await supabase.from('funcionarios').select('*').eq('matricula', matricula);
+      if (!error && !(data || []).length) {
+        const alt = await supabase.from('funcionarios').select('*').ilike('matricula', matricula.replace(/[%_\\]/g, ''));
+        if (!alt.error) data = alt.data;
+      }
+      const linhas = (data || []).filter(x => String(x.matricula || '').trim().toLowerCase() === matricula.toLowerCase());
+      if (linhas.length) {
+        DB.funcionarios = DB.funcionarios || [];
+        for (const linha of linhas) {
+          const idx = DB.funcionarios.findIndex(x => String(x.id) === String(linha.id));
+          if (idx >= 0) DB.funcionarios[idx] = { ...DB.funcionarios[idx], ...linha };
+          else DB.funcionarios.push(linha);
+        }
+        const empresaIds = [...new Set(linhas.map(x => Number(x.empresa_id)).filter(Number.isFinite))];
+        for (const [tabela, coluna] of [['empresas', 'id'], ['unidades', 'empresa_id'], ['cargos', 'empresa_id']]) {
+          try {
+            const r = await supabase.from(tabela).select('*').in(coluna, empresaIds);
+            if (!r.error) {
+              DB[tabela] = DB[tabela] || [];
+              for (const linha of (r.data || [])) {
+                const idx = DB[tabela].findIndex(x => String(x.id) === String(linha.id));
+                if (idx >= 0) DB[tabela][idx] = { ...DB[tabela][idx], ...linha };
+                else DB[tabela].push(linha);
+              }
+            }
+          } catch (e) { /* login segue com o funcionário relido */ }
+        }
+        candidatos = (DB.funcionarios || []).filter(x => String(x.matricula || '').trim().toLowerCase() === matricula.toLowerCase() && x.status !== 'INATIVO');
+        conferem = candidatos.filter(x => senhaConfereLogin(x.senha_hash));
+      }
+    } catch (e) {
+      console.error('[LOGIN] falha ao reler funcionário no banco:', e.message);
+    }
+  }
   const empresasConferem = [...new Set(conferem.map(x => empresaIdDe(x)))];
   const empresaEscolhida = Number(body.empresa_id);
   let f = null;
