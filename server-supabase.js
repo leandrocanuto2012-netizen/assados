@@ -16089,6 +16089,28 @@ function normalizarConfigSite(input = {}, empresaId){
     whatsapp: textoSite(input.whatsapp, 30).replace(/[^0-9+]/g, '')
   };
 }
+// Comparação SEMÂNTICA da confirmação da loja: a releitura do banco
+// pode voltar com as chaves do JSON em outra ordem, como objeto (coluna
+// jsonb) em vez de string, ou com campos extras/defaults — comparar a
+// string crua reprovava salvamento bom e a tela dizia "não salvou" com
+// a loja já pública (COMP2). Confirma pelo conteúdo essencial: cada
+// campo da config normalizada precisa estar igual no relido (número e
+// booleano toleram a coerção do banco); campo extra no relido não
+// reprova. Devolve a lista de campos divergentes (vazia = confirmado)
+// para o log [SITE-CONFIG] dizer o motivo exato.
+function divergenciasConfigSite(config, valorRelido){
+  let relido = valorRelido;
+  if (typeof relido === 'string') { try { relido = JSON.parse(relido || '{}'); } catch { return ['valor_nao_e_json']; } }
+  if (!relido || typeof relido !== 'object' || Array.isArray(relido)) return ['valor_ausente'];
+  const divergentes = [];
+  for (const [campo, esperado] of Object.entries(config || {})) {
+    const obtido = relido[campo];
+    if (typeof esperado === 'number') { if (Number(obtido) !== esperado) divergentes.push(campo); }
+    else if (typeof esperado === 'boolean') { if (!(obtido === esperado || obtido === String(esperado))) divergentes.push(campo); }
+    else if (String(obtido == null ? '' : obtido) !== String(esperado == null ? '' : esperado)) divergentes.push(campo);
+  }
+  return divergentes;
+}
 function cadastrarClienteDoPedido(pedido){
   DB.clientes = DB.clientes || [];
   DB.fidelidade = DB.fidelidade || [];
@@ -16318,33 +16340,69 @@ app.post('/api/site/config', async (req, res) => {
       if (r.error) throw r.error;
       return (r.data && r.data[0]) || null;
     };
+    // Grava com fallbacks: upsert por id; se o banco recusar por
+    // qualquer motivo e já existir a linha dona do nome, atualiza ela
+    // direto; sem dona, tenta insert sem id (o banco gera) e adota o
+    // id real. Antes, erro fora do duplicate key derrubava a resposta
+    // com a frase genérica mesmo com a alteração já na memória/pública.
     const gravar = async () => {
       const linha = { id: registro.id, nome: nomeRegistro, valor: registro.valor };
       if (comEmpresa) linha.empresa_id = empresaId;
       let r = await supabase.from('bot_config').upsert([linha], { onConflict: 'id' });
-      if (r.error && comEmpresa && semColunaEmpresa(r.error)) { comEmpresa = false; return gravar(); }
-      if (r.error && (r.error.code === '23505' || /duplicate key|unique/i.test(String(r.error.message || '')))) {
-        const dono = await buscarPorNome();
-        if (dono) {
-          // Atualiza a linha dona direto (valor), sem trocar id/nome:
-          // resolve tanto id divergente quanto duplicata antiga do
-          // mesmo nome, sem loop de colisão.
-          registro.id = dono.id;
-          const campos = { valor: registro.valor };
-          if (comEmpresa) campos.empresa_id = empresaId;
-          const upd = await supabase.from('bot_config').update(campos).eq('id', dono.id);
-          if (!upd.error) return;
-          if (comEmpresa && semColunaEmpresa(upd.error)) { comEmpresa = false; return gravar(); }
-          throw upd.error;
-        }
-        const { data: topo } = await supabase.from('bot_config').select('id').order('id', { ascending: false }).limit(1);
-        const maior = topo && topo[0] ? Number(topo[0].id) : registro.id;
-        if (Number.isFinite(maior) && maior >= registro.id) { registro.id = maior + 1; return gravar(); }
+      if (!r.error) return;
+      if (comEmpresa && semColunaEmpresa(r.error)) { comEmpresa = false; return gravar(); }
+      console.error('[SITE-CONFIG] upsert recusado', nomeRegistro, 'empresa', empresaId, 'codigo', r.error.code, ':', r.error.message, '- tentando fallback');
+      const dono = await buscarPorNome().catch(() => null);
+      if (dono) {
+        registro.id = dono.id;
+        const campos = { valor: registro.valor };
+        if (comEmpresa) campos.empresa_id = empresaId;
+        const upd = await supabase.from('bot_config').update(campos).eq('id', dono.id);
+        if (!upd.error) return;
+        if (comEmpresa && semColunaEmpresa(upd.error)) { comEmpresa = false; return gravar(); }
+        throw upd.error;
       }
-      if (r.error) throw r.error;
+      const semId = { nome: nomeRegistro, valor: registro.valor };
+      if (comEmpresa) semId.empresa_id = empresaId;
+      const ins = await supabase.from('bot_config').insert([semId]).select('id').limit(1);
+      if (!ins.error) { if (ins.data && ins.data[0]) registro.id = ins.data[0].id; return; }
+      if (comEmpresa && semColunaEmpresa(ins.error)) { comEmpresa = false; return gravar(); }
+      // Último recurso: id acima do maior real e upsert de novo.
+      const { data: topo } = await supabase.from('bot_config').select('id').order('id', { ascending: false }).limit(1);
+      const maior = topo && topo[0] ? Number(topo[0].id) : NaN;
+      if (Number.isFinite(maior) && maior >= registro.id) { registro.id = maior + 1; return gravar(); }
+      throw ins.error;
+    };
+    // Confirmação semântica com tentativas: relê por nome+empresa e,
+    // se não achar, pelo id gravado; compara o conteúdo essencial
+    // (divergenciasConfigSite), não a string crua. Erro de releitura
+    // após gravar NÃO vira "não salvou" genérico: tenta de novo e, se
+    // persistir, loga o motivo exato e devolve o erro de releitura.
+    const confirmarGravacao = async () => {
+      let ultimoMotivo = 'sem releitura';
+      for (let tentativa = 1; tentativa <= 3; tentativa++) {
+        try {
+          let relido = await buscarPorNome();
+          if (!relido && registro.id != null) {
+            const porId = await supabase.from('bot_config').select(comEmpresa ? 'id,nome,empresa_id,valor' : 'id,nome,valor').eq('id', registro.id).limit(1);
+            if (!porId.error && porId.data && porId.data[0]) relido = porId.data[0];
+          }
+          if (!relido) ultimoMotivo = 'linha nao encontrada na releitura (nome ' + nomeRegistro + ', id ' + registro.id + ')';
+          else {
+            const divergentes = divergenciasConfigSite(config, relido.valor);
+            if (!divergentes.length) return { ok: true, relido };
+            ultimoMotivo = 'campos divergentes: ' + divergentes.join(',') + ' (relido id ' + relido.id + ', tipo valor ' + typeof relido.valor + ', tamanho ' + String(relido.valor == null ? '' : (typeof relido.valor === 'string' ? relido.valor : JSON.stringify(relido.valor))).length + ' vs gravado ' + registro.valor.length + ')';
+          }
+        } catch (e) {
+          ultimoMotivo = 'erro na releitura codigo ' + (e && e.code) + ': ' + (e && e.message);
+        }
+        console.error('[SITE-CONFIG] releitura tentativa', tentativa, 'nao confirmou', nomeRegistro, 'empresa', empresaId, '-', ultimoMotivo);
+        if (tentativa < 3) await new Promise(resolve => setTimeout(resolve, 400 * tentativa));
+      }
+      return { ok: false, motivo: ultimoMotivo };
     };
     try {
-      const dono = await buscarPorNome();
+      const dono = await buscarPorNome().catch(e => { console.error('[SITE-CONFIG] busca inicial falhou', nomeRegistro, 'empresa', empresaId, 'codigo', e && e.code, ':', e && e.message); return null; });
       if (dono) registro.id = dono.id;
       else {
         const { data: existente } = await supabase.from('bot_config').select('id,nome').eq('id', registro.id).maybeSingle();
@@ -16355,10 +16413,13 @@ app.post('/api/site/config', async (req, res) => {
         }
       }
       await gravar();
-      if (persistencia) persistencia.registrarConfirmados('bot_config', [registro]);
-      const relido = await buscarPorNome();
-      if (!relido || String(relido.valor || '') !== registro.valor) {
-        console.error('[SITE-CONFIG] releitura nao confirmou', nomeRegistro, 'empresa', empresaId, 'id', registro.id, 'relido', relido && relido.id);
+      // Foto da persistência é pós-gravação: falha aqui não pode
+      // transformar salvamento bom em erro na tela.
+      try { if (persistencia) persistencia.registrarConfirmados('bot_config', [registro]); }
+      catch (e) { console.error('[SITE-CONFIG] registrarConfirmados falhou apos gravar', nomeRegistro, 'empresa', empresaId, ':', e && e.message); }
+      const confirmacao = await confirmarGravacao();
+      if (!confirmacao.ok) {
+        console.error('[SITE-CONFIG] releitura nao confirmou', nomeRegistro, 'empresa', empresaId, 'id', registro.id, '-', confirmacao.motivo);
         return res.status(500).json({ sucesso: false, erro: 'A loja gravou, mas a releitura não confirmou. Salve de novo em alguns segundos; se repetir, avise o suporte.' });
       }
       console.log('[SITE-CONFIG] salvo', nomeRegistro, 'empresa', empresaId, 'id', registro.id);
