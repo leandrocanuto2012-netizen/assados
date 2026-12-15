@@ -16333,9 +16333,14 @@ app.post('/api/site/config', async (req, res) => {
     const semColunaEmpresa = e => !!e && (e.code === '42703' || e.code === 'PGRST204' || /empresa_id/.test(String(e.message || '')));
     let comEmpresa = true;
     const buscarPorNome = async () => {
-      let q = supabase.from('bot_config').select(comEmpresa ? 'id,nome,empresa_id,valor' : 'id,nome,valor').eq('nome', nomeRegistro);
-      if (comEmpresa) q = q.eq('empresa_id', empresaId);
-      const r = await q.order('id', { ascending: false }).limit(1);
+      // O nome ja e por empresa (site_config_<id>): buscar SO por nome.
+      // Filtrar tambem empresa_id escondia a linha antiga gravada com
+      // empresa_id nulo/diferente (antes da sql/31): ela nao era adotada,
+      // o upsert com id novo colidia no indice unico por nome e a tela
+      // dizia "nao foi possivel salvar" com a loja ja publica da memoria
+      // (COMP2, 3 salvamentos). Adotando pelo nome, o update corrige o
+      // empresa_id da linha dona.
+      const r = await supabase.from('bot_config').select(comEmpresa ? 'id,nome,empresa_id,valor' : 'id,nome,valor').eq('nome', nomeRegistro).order('id', { ascending: false }).limit(1);
       if (r.error && comEmpresa && semColunaEmpresa(r.error)) { comEmpresa = false; return buscarPorNome(); }
       if (r.error) throw r.error;
       return (r.data && r.data[0]) || null;
@@ -16420,13 +16425,17 @@ app.post('/api/site/config', async (req, res) => {
       const confirmacao = await confirmarGravacao();
       if (!confirmacao.ok) {
         console.error('[SITE-CONFIG] releitura nao confirmou', nomeRegistro, 'empresa', empresaId, 'id', registro.id, '-', confirmacao.motivo);
+        console.error('[SITE-CONFIG] POST /api/site/config status 500 motivo releitura-nao-confirmou', nomeRegistro, 'empresa', empresaId, '-', confirmacao.motivo);
         return res.status(500).json({ sucesso: false, erro: 'A loja gravou, mas a releitura não confirmou. Salve de novo em alguns segundos; se repetir, avise o suporte.' });
       }
-      console.log('[SITE-CONFIG] salvo', nomeRegistro, 'empresa', empresaId, 'id', registro.id);
+      console.log('[SITE-CONFIG] POST /api/site/config status 200 salvo', nomeRegistro, 'empresa', empresaId, 'id', registro.id);
     } catch (e) {
       console.error('[SITE-CONFIG] falha ao gravar', nomeRegistro, 'empresa', empresaId, 'codigo', e && e.code, ':', e && e.message, e && e.details || '');
       const codigo = String((e && e.code) || '');
-      const erro = codigo === '42501' || /permission denied|row-level security/i.test(String((e && e.message) || ''))
+      console.error('[SITE-CONFIG] POST /api/site/config status 500 motivo', codigo || 'sem-codigo', '-', e && e.message);
+      const erro = codigo === '23505'
+        ? 'Já existe uma configuração desta loja no banco e ela não pôde ser atualizada agora. Salve de novo em alguns segundos; se repetir, avise o suporte.'
+        : codigo === '42501' || /permission denied|row-level security/i.test(String((e && e.message) || ''))
         ? 'O banco recusou salvar a loja por permissão. Avise o suporte para liberar a gravação da loja.'
         : (codigo === '42P01' || /does not exist/i.test(String((e && e.message) || '')))
           ? 'A tabela da loja ainda não existe no banco. Avise o suporte para rodar a sql/31 e salve de novo.'
