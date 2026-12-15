@@ -4923,6 +4923,18 @@ app.post('/api/cadastro-empresa', async (req, res) => {
   // confirmadas no banco antes do 201; se alguma falhar, desfaz a
   // memória e devolve erro, em vez de fingir sucesso.
   if (USAR_SUPABASE) {
+    // nextId usa a memória desta instância: em deploy sobreposto o id
+    // novo pode colidir com funcionário já gravado por outra instância
+    // e o upsert por id sobrescreveria/seria revertido. Se o id já
+    // existe no banco com outra matrícula, aloca acima do maior id real.
+    try {
+      const { data: existente } = await supabase.from('funcionarios').select('id,matricula').eq('id', adm.id).maybeSingle();
+      if (existente && String(existente.matricula || '').trim().toLowerCase() !== matricula.toLowerCase()) {
+        const { data: topo } = await supabase.from('funcionarios').select('id').order('id', { ascending: false }).limit(1);
+        const maior = topo && topo[0] ? Number(topo[0].id) : adm.id;
+        if (Number.isFinite(maior) && maior >= adm.id) adm.id = maior + 1;
+      }
+    } catch (e) { console.error('[CADASTRO-EMPRESA] checagem de colisao de id falhou:', e.message); }
     const gravacoes = [
       ['empresas', [empresa]],
       ['unidades', [unidade]],
@@ -5978,10 +5990,15 @@ async function loginSeguro(req, res) {
       if (linhas.length) {
         DB.funcionarios = DB.funcionarios || [];
         for (const linha of linhas) {
-          const idx = DB.funcionarios.findIndex(x => String(x.id) === String(linha.id));
+          // Colisão de id entre instâncias (nextId em memória velha):
+          // mesmo id com matrícula diferente NÃO sobrescreve — a linha
+          // do banco entra como registro próprio para a senha conferir.
+          const idx = DB.funcionarios.findIndex(x => String(x.id) === String(linha.id)
+            && String(x.matricula || '').trim().toLowerCase() === String(linha.matricula || '').trim().toLowerCase());
           if (idx >= 0) DB.funcionarios[idx] = { ...DB.funcionarios[idx], ...linha };
           else DB.funcionarios.push(linha);
         }
+        console.log('[LOGIN] relidos do banco:', linhas.length, 'funcionario(s) para a matricula', matricula);
         const empresaIds = [...new Set(linhas.map(x => Number(x.empresa_id)).filter(Number.isFinite))];
         for (const [tabela, coluna] of [['empresas', 'id'], ['unidades', 'empresa_id'], ['cargos', 'empresa_id']]) {
           try {
@@ -18089,7 +18106,7 @@ app.post('/api/suporte/chamadas/:id/encerrar', (req, res) => {
 });
 
 // ===== HEALTH CHECK =====
-app.get('/api/health', (req, res) => res.status(STATUS_BANCO.conectado ? 200 : 503).json({ status: STATUS_BANCO.conectado ? 'ok' : 'degradado', sistema: controleSistemaDe(EMPRESA_PADRAO).status_geral, ...STATUS_BANCO, hora: agora() }));
+app.get('/api/health', (req, res) => res.status(STATUS_BANCO.conectado ? 200 : 503).json({ status: STATUS_BANCO.conectado ? 'ok' : 'degradado', sistema: controleSistemaDe(EMPRESA_PADRAO).status_geral, versao: process.env.RENDER_GIT_COMMIT || process.env.GIT_COMMIT || 'desconhecida', instancia: INSTANCIA_ID, ...STATUS_BANCO, hora: agora() }));
 
 // Operações administrativas não usam dados de navegador nem ficam públicas.
 // O backup cobre a plataforma inteira (todas as empresas): só o admin da
