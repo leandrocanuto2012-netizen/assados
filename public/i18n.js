@@ -156,6 +156,7 @@
     ['Última comunicação', 'Last communication', 'Última comunicación'],
     ['URL de visualização (snapshot/HLS)', 'Viewing URL (snapshot/HLS)', 'URL de visualización (snapshot/HLS)'],
     ['Ver câmera', 'View camera', 'Ver cámara'],
+    ['Sem conexão com o servidor agora. Os dados exibidos podem estar desatualizados.', 'No connection to the server right now. The data shown may be outdated.', 'Sin conexión con el servidor ahora. Los datos mostrados pueden estar desactualizados.'],
     ['Imagem da câmera', 'Camera image', 'Imagen de la cámara'],
     ['Carregando imagem da câmera...', 'Loading camera image...', 'Cargando imagen de la cámara...'],
     ['Imagem ao vivo (atualiza a cada 2 segundos).', 'Live image (refreshes every 2 seconds).', 'Imagen en vivo (se actualiza cada 2 segundos).'],

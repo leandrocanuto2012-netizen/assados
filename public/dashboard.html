@@ -11037,6 +11037,34 @@ const SEG_CORP_TIPOS_EQUIPAMENTO = [
 const SEG_CORP_CAMPOS_OS = [['cliente','Cliente'],['unidade','Unidade'],['responsavel','Responsável'],['agendamento','Agendamento'],['equipamento','Equipamento'],['descricao','Descrição'],['status','Status (Agendada/Em andamento/Concluída)'],['conclusao','Conclusão']];
 let _segCorpDados = null;
 let _segCorpEditando = null;
+let _segCorpPollTimer = null;
+let _segCorpViewAtual = null;
+let _segCorpErroAvisado = false;
+/* Tela viva: busca os dados do banco a cada 8s e redesenha sem F5
+   (status, última comunicação, pânico/acionamento de outro aparelho).
+   Não redesenha com formulário preenchido/editando nem câmera aberta,
+   para não apagar o que a pessoa está digitando. */
+function segCorpIniciarPolling(view){
+  _segCorpViewAtual = view;
+  if (_segCorpPollTimer) clearInterval(_segCorpPollTimer);
+  _segCorpPollTimer = setInterval(async () => {
+    if (!document.getElementById('segCorpLista') || document.getElementById('segCorpCameraModal')) return;
+    const tela = SEG_CORP_TELAS[_segCorpViewAtual];
+    if (!tela) return;
+    if (_segCorpEditando) return;
+    const campos = tela.os ? SEG_CORP_CAMPOS_OS : tela.campos;
+    const digitando = campos.some(([campo]) => { const el = document.getElementById('segCorp_' + campo); return el && el.value && el.value.trim() && el.tagName !== 'SELECT'; });
+    if (digitando) return;
+    try {
+      const antes = JSON.stringify(_segCorpDados || {});
+      await segCorpCarregar();
+      _segCorpErroAvisado = false;
+      if (JSON.stringify(_segCorpDados || {}) !== antes) segCorpDesenhar(_segCorpViewAtual);
+    } catch(e){
+      if (!_segCorpErroAvisado) { _segCorpErroAvisado = true; toast('Sem conexão com o servidor agora. Os dados exibidos podem estar desatualizados.', 'error'); }
+    }
+  }, 8000);
+}
 async function segCorpCarregar(){
   const r = await apiGET('/api/seg-corporativa');
   _segCorpDados = (r && r.dados) || {};
@@ -11051,6 +11079,7 @@ async function renderSegCorporativa(view, dentroDaAba){
   try { await segCorpCarregar(); }
   catch(e){ const el=document.getElementById('segCorpLista'); if(el) el.innerHTML='<div class="empty-state"><p>Não foi possível carregar. Confira o segmento em Configurações.</p></div>'; return; }
   segCorpDesenhar(view);
+  segCorpIniciarPolling(view);
 }
 /* Aba única Segurança Corporativa: o módulo inteiro numa tela só,
    em seções/subabas que reaproveitam as telas e CRUDs existentes. */
