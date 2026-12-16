@@ -20294,6 +20294,9 @@ app.get('/api/pai/meu-acesso', (req,res) => {
               previdencia_seguro_atual:c.previdencia_atual||c.seguro_vida_atual||c.seguro_atual||'',
               saldo_investimento:(c.saldo_investimento ?? c.saldo_investido ?? c.saldo ?? null),
               conta:c.conta_investimento||c.conta||'',
+              disponibilidade:c.disponibilidade_investimento||c.disponibilidade||c.liquidez||'',
+              perfil_risco_retorno:c.perfil_risco_retorno||c.perfil_investidor||c.risco_retorno||'',
+              saude_empresa:(()=>{ const contas=daEmpresa(emp.empresa_id, DB.contas||[]); const venc=contas.filter(x=>String(x.status||'').toLowerCase().includes('vencid')).length; return c.saude_empresa||(contas.length?(venc===0?'Saudável':venc<=2?'Atenção':'Crítica'):'Sem indicador'); })(),
               interesse:c.interesse_investimento||c.interesse||'',
               contato:c.telefone||c.email||'',
               responsavel:c.responsavel||c.contato_responsavel||'' }))

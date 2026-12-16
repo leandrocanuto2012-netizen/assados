@@ -7065,7 +7065,7 @@ async function renderEmpresaPai(){
       html+='<p class="card-sub">Nenhum cliente com consentimento LGPD de ofertas nesta carteira.</p>';
     } else {
       html+='<div style="overflow-x:auto"><table class="table"><thead><tr>'+(ehInv
-        ? '<th>Cliente</th><th>Investimento atual</th><th>Previdência/seguro atual</th><th>Saldo</th><th>Conta</th><th>Interesse</th><th>Contato</th><th>Responsável</th><th>Indicação</th>'
+        ? '<th>Cliente</th><th>Investimento atual</th><th>Previdência/seguro atual</th><th>Saldo</th><th>Conta</th><th>Disponibilidade</th><th>Risco/retorno</th><th>Saúde da empresa</th><th>Interesse</th><th>Contato</th><th>Responsável</th><th>Indicação</th>'
         : '<th>Cliente</th><th>Maquininha atual</th><th>Ofertas que já tem</th><th>Interesse</th><th>Contato</th><th>Responsável</th><th>Oferta</th>')
         +'</tr></thead><tbody>'
         +emp.clientes.map(function(cli){
