@@ -75,14 +75,3 @@ todos os funcionários da empresa, com **prazo em dias** para ativar
   (vale na hora).
 - A exigência vale para a empresa do ADM que ligou, inclusive para o
   próprio ADM. Empresa sem exigência ligada: nada muda.
-
-## Limites honestos
-
-- Código por e-mail depende de SMTP configurado no servidor; sem
-  isso, só app autenticador e códigos de recuperação.
-- A diretoria de grupo (login próprio fora das empresas) ainda não
-  tem 2FA — a verificação é da conta de funcionário/ADM da empresa.
-- O desafio pendente vive na memória do servidor (5 min): um restart
-  no meio da verificação só exige digitar matrícula e senha de novo.
-- Estado guardado em `configuracoes_sistema` (chave
-  `dois_fatores_estado`, JSON por empresa) — sem migração SQL.
