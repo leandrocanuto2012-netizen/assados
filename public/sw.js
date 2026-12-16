@@ -1,6 +1,6 @@
 // Service worker — LcA-ERP
 // Cache seguro: só app shell/estáticos. API e dados de empresa NUNCA são cacheados.
-var CACHE = 'lca-erp-v2';
+var CACHE = 'lca-erp-v3';
 var SHELL = ['/offline.html', '/manifest.webmanifest', '/pwa/icon-192.png', '/pwa/icon-512.png'];
 
 self.addEventListener('install', function (event) {

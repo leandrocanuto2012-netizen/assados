@@ -6645,7 +6645,7 @@ function frasePlanoSelo(plano){
   let frase = plano.nome === 'Trial'
     ? t('Período grátis (trial)')
     : t('Plano') + ' ' + t(String(plano.nome));
-  if(plano.preco_formatado) frase += ' (' + plano.preco_formatado + t('/mês') + ')';
+  /* Sem preços no momento (2026-12-15): selo não mostra valor. */
   if(sit === 'ativo' || sit === 'vencido' || sit === 'bloqueado' || (sit === 'trial' && plano.nome !== 'Trial')){
     frase += ', ' + t(sit);
   }
@@ -6747,7 +6747,7 @@ async function renderAssinatura(){
     const atual = a.plano === p.id;
     return '<div class="card" style="margin:0;' + (atual ? 'border:2px solid var(--accent,#2563eb)' : '') + '">'
       + '<div class="card-title">' + escaparHtmlIntegracao(p.nome) + (atual ? ' <span class="badge ok">plano atual</span>' : '') + '</div>'
-      + '<p style="font-size:26px;font-weight:800;margin:8px 0 2px">' + escaparHtmlIntegracao(p.preco_formatado) + '<span style="font-size:13px;font-weight:600;color:var(--muted)">/mês por empresa</span></p>'
+      + '<p style="font-size:18px;font-weight:800;margin:8px 0 2px">Plano a definir com a equipe</p>'
       + '<p class="card-sub">' + escaparHtmlIntegracao(p.resumo) + '</p>'
       + '<ul style="margin:10px 0 0 18px;font-size:13px;line-height:1.7">' + (p.inclui||[]).map(function(i){ return '<li>' + escaparHtmlIntegracao(i) + '</li>'; }).join('') + '</ul>'
       + (atual || a.situacao==='isenta' ? '' : '<div class="form-actions"><button class="btn btn-primary" onclick="trocarPlanoAssinatura(\'' + p.id + '\')">Trocar para o ' + escaparHtmlIntegracao(p.nome) + '</button></div>')
@@ -6763,12 +6763,12 @@ async function renderAssinatura(){
         }).join('')
       + '</tbody></table></div>'
     : '<p class="card-sub">Nenhum pagamento registrado ainda.</p>';
-  const valorSugerido = a.preco ? String(a.preco).replace('.', ',') : '';
+  const valorSugerido = ''; /* sem preços no momento: nada sugerido */
   box.innerHTML =
     '<div class="card-title"><i data-lucide="receipt-text"></i> ' + escaparHtmlIntegracao(a.empresa_nome||'Sua empresa') + ' — ' + escaparHtmlIntegracao(a.situacao_rotulo||'') + '</div>'
     + '<p style="margin:10px 0">' + escaparHtmlIntegracao(a.mensagem||'') + '</p>'
     + '<p class="card-sub">Plano atual: <b>' + escaparHtmlIntegracao(a.plano_rotulo || 'não escolhido') + '</b>'
-    + (a.preco_formatado ? ' (' + escaparHtmlIntegracao(a.preco_formatado) + '/mês)' : '')
+    + ' (Plano a definir com a equipe)'
     + ' · Trial até: <b>' + dataBRDash(a.trial_ate) + '</b> · Vencimento: <b>' + dataBRDash(a.vencimento) + '</b>'
     + ' · Modo de cobrança do servidor: <b>' + escaparHtmlIntegracao(a.modo||'aviso') + '</b>'
     + (a.modo==='aviso' ? ' (nada bloqueia neste modo)' : '') + '</p>'
@@ -6779,14 +6779,14 @@ async function renderAssinatura(){
       : '<div style="border-top:1px solid var(--border);margin-top:18px;padding-top:16px">'
         + '<div class="card-title" style="font-size:15px"><i data-lucide="qr-code"></i> Pagar via Pix (manual)</div>'
         + (pix.configurada
-          ? '<p class="card-sub" style="margin:8px 0">Pague <b>' + escaparHtmlIntegracao(a.preco_formatado || 'o valor do plano') + '</b> na chave Pix da plataforma e registre o comprovante abaixo. A confirmação é manual e estende o vencimento por um mês.</p>'
+          ? '<p class="card-sub" style="margin:8px 0">Pague <b>o valor combinado com a equipe</b> na chave Pix da plataforma e registre o comprovante abaixo. A confirmação é manual e estende o vencimento por um mês.</p>'
             + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input id="pixChaveAssinatura" readonly value="' + escaparHtmlIntegracao(pix.chave||'') + '" style="flex:1;min-width:220px;padding:10px;border:1px solid var(--border);border-radius:10px;font-weight:700">'
             + '<button class="btn btn-secondary" onclick="copiarChavePixAssinatura()">Copiar chave</button></div>'
             + (pix.nome ? '<p class="card-sub" style="margin-top:6px">Recebedor: ' + escaparHtmlIntegracao(pix.nome) + '</p>' : '')
             + '<p class="card-sub" style="margin-top:6px">' + escaparHtmlIntegracao(pix.instrucoes||'') + '</p>'
           : '<p style="color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:12px;margin:8px 0">A chave Pix da plataforma ainda não foi configurada no servidor (ASSINATURA_PIX_CHAVE). Fale com a LcAdvisory para pagar; o registro do comprovante abaixo continua disponível.</p>')
         + '<div class="form-grid" style="margin-top:12px">'
-        + '<div class="form-group"><label>Valor pago (R$) *</label><input id="pixValorAssinatura" value="' + escaparHtmlIntegracao(valorSugerido) + '" placeholder="Ex.: 79,90"></div>'
+        + '<div class="form-group"><label>Valor pago (R$) *</label><input id="pixValorAssinatura" value="' + escaparHtmlIntegracao(valorSugerido) + '" placeholder="Valor combinado"></div>'
         + '<div class="form-group"><label>Data do pagamento *</label><input id="pixDataAssinatura" type="date"></div>'
         + '<div class="form-group" style="grid-column:1/-1"><label>Referência do comprovante *</label><input id="pixReferenciaAssinatura" placeholder="Código da transação Pix ou identificador do comprovante" maxlength="160"></div>'
         + '</div><div class="form-actions"><button class="btn btn-primary" onclick="registrarPixAssinatura()">Registrar comprovante Pix</button></div></div>')
@@ -8245,7 +8245,7 @@ async function renderPlataformaEmpresas(){
       + '<p class="card-sub">' + rotuloCadastroEmpresaHtml(e.criado_em) + '</p>'
       + pendentesHtml
       + '<div class="form-grid" style="margin-top:12px">'
-      + '<div class="form-group"><label>Trocar plano</label><select id="platPlano' + e.empresa_id + '"><option value="essencial"' + (e.plano==='essencial'?' selected':'') + '>Essencial — R$ 79,90/mês</option><option value="completo"' + (e.plano==='completo'?' selected':'') + '>Completo — R$ 149,90/mês</option></select></div>'
+      + '<div class="form-group"><label>Trocar plano</label><select id="platPlano' + e.empresa_id + '"><option value="essencial"' + (e.plano==='essencial'?' selected':'') + '>Essencial</option><option value="completo"' + (e.plano==='completo'?' selected':'') + '>Completo</option></select></div>'
       + '<div class="form-group"><label>Estender trial (dias)</label><input id="platTrialDias' + e.empresa_id + '" type="number" min="1" max="90" value="15"></div>'
       + '<div class="form-group"><label>Ajustar vencimento</label><input id="platVencimento' + e.empresa_id + '" type="date" value="' + escaparHtmlIntegracao(e.vencimento||'') + '"></div>'
       + '<div class="form-group" style="grid-column:1/-1"><label>Motivo (trial / isenção / vencimento — fica registrado)</label><input id="platMotivo' + e.empresa_id + '" placeholder="Ex.: implantação assistida"></div>'
@@ -8763,7 +8763,7 @@ async function renderAdminGeral(){
       + (e.segmento ? '<br><span class="card-sub">segmento: ' + escaparHtmlIntegracao(e.segmento) + '</span>' : '')
       + '</td>'
       + '<td>' + escaparHtmlIntegracao(a.plano_rotulo || 'não escolhido')
-      + (a.preco_formatado ? '<br><span class="card-sub">' + escaparHtmlIntegracao(a.preco_formatado) + '/mês</span>' : '')
+
       + '<br>' + escaparHtmlIntegracao(a.situacao_rotulo || a.situacao || '—')
       + '<br><span class="card-sub">trial até ' + dataBRDash(a.trial_ate) + ' · vencimento ' + dataBRDash(a.vencimento) + '</span></td>'
       + '<td style="text-align:right"><b>' + Number(e.usuarios ? e.usuarios.ativos : 0) + '</b>'
