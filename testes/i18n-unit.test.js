@@ -2,7 +2,7 @@
 /**
  * Idiomas PT/EN/ES — proteção contra retradução do Chrome (notranslate)
  * em todas as telas e no seletor, lacunas das telas principais no
- * dicionário e preços intactos.
+ * dicionário e superfícies públicas sem preços de plano.
  * Executar: node --test testes/i18n-unit.test.js
  */
 const { test } = require('node:test');
@@ -46,11 +46,17 @@ test('lacunas das telas principais estão no dicionário', () => {
   }
 });
 
-test('preços intactos no /erp e no dicionário', () => {
+test('sem preços de plano nas superfícies públicas nem no dicionário', () => {
+  for (const tela of ['public/erp.html', 'public/criar-conta.html',
+    'public/termo-adesao.html', 'public/pwa.js', 'public/i18n.js', 'README.md']) {
+    const conteudo = ler(tela);
+    assert.ok(!conteudo.includes('79,90'), tela + ' ainda exibe preço de plano');
+    assert.ok(!conteudo.includes('149,90'), tela + ' ainda exibe preço de plano');
+    assert.ok(!conteudo.includes('79.90'), tela + ' ainda exibe preço de plano');
+    assert.ok(!conteudo.includes('149.90'), tela + ' ainda exibe preço de plano');
+  }
   const erp = ler('public/erp.html');
-  assert.ok(erp.includes('R$ 79,90'));
-  assert.ok(erp.includes('R$ 149,90'));
-  const js = ler('public/i18n.js');
-  assert.ok(js.includes('R$ 79,90'));
-  assert.ok(js.includes('R$ 149,90'));
+  assert.ok(erp.includes('Plano a definir com a equipe'));
+  assert.ok(erp.includes('Projeto piloto: Assados Nobre'));
+  assert.ok(erp.includes('Ecossistema LcAdvisory'));
 });
