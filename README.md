@@ -54,7 +54,7 @@ Importante, para não confundir: o piloto **não é cliente pagante nem caso de 
 
 ## Grupo LcAdvisory
 
-Este ERP é o **LcA-ERP**, produto original da **LcAdvisory** — sistema multinegócio (várias empresas no mesmo sistema, cada uma isolada, com 30 dias grátis pelo cadastro público em `/criar-conta.html`).
+Este ERP é o **LcA-ERP**, produto original da **LcAdvisory** — sistema multinegócio (várias empresas no mesmo sistema, cada uma isolada, com participação no piloto grátis pelo cadastro público em `/criar-conta.html`).
 
 Conheça também o **[EDRAS 360°](https://sistemaedras.onrender.com/site)**, a plataforma de consultoria empresarial da LcAdvisory: diagnóstico 360°, defesa e avaliação de crédito, sucessão patrimonial e planejamento fiscal. ERP e EDRAS 360° são produtos irmãos do Grupo LcAdvisory e se complementam — o ERP cuida da operação do dia a dia; o EDRAS 360°, da visão estratégica e do crédito da empresa.
 
