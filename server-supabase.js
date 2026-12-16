@@ -1149,8 +1149,16 @@ function unidadeMatrizEmpresa(empresaId) {
   const matriz = unidades.find(u => u.e_matriz || String(u.tipo || '').toLowerCase() === 'matriz') || unidades[0];
   return matriz ? Number(matriz.id) || null : null;
 }
-function identidadePublicaEmpresa(empresaId) {
+function identidadePublicaEmpresa(empresaId, incluirModulos) {
   const id = empresaIdDe(empresaId);
+  // Módulos ativos do primeiro acesso (2026-12-16): só com sessão, para
+  // o menu/dashboard filtrarem para todo usuário da empresa (não só o
+  // ADM). Piloto (empresa 1) e empresa sem seleção concluída: null =
+  // tudo como está. A escolha salva em primeiro_acesso_estado manda.
+  let modulosAtivos = null;
+  if (incluirModulos && id !== EMPRESA_PADRAO) {
+    try { const est = estadoPrimeiroAcesso(id); if (est && est.concluido === true && Array.isArray(est.modulos) && est.modulos.length) modulosAtivos = est.modulos; } catch (e) {}
+  }
   const segmento = String(configSistema('empresa_segmento', id) || '').trim();
   return {
     empresa_id: id,
@@ -1160,7 +1168,8 @@ function identidadePublicaEmpresa(empresaId) {
     logo: configSistema('empresa_logo', id) || '',
     categorias: lerCategoriasEmpresa(id),
     loja_slug: slugLojaEmpresa(id),
-    loja_url: caminhoLojaEmpresa(id)
+    loja_url: caminhoLojaEmpresa(id),
+    modulos_ativos: modulosAtivos
   };
 }
 // Endpoints públicos da vitrine que aceitam ?loja=. Qualquer outra rota
@@ -18343,7 +18352,7 @@ const MODULOS_EXTRAS_PRIMEIRO_ACESSO = {
   moveis: ['pedidos', 'ordens-servico', 'transporte'],
   pizzaria: ['comandas', 'comandas-mesas', 'pedidos', 'pedidos-site', 'ifood', 'fichas-tecnicas', 'producao', 'eventos'],
   hospital: ['estoque-wms', 'ordens-servico'],
-  seguranca_corporativa: ['seg-corporativa','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto'],
+  seguranca_corporativa: ['seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto'],
   geral: []
 };
 const FAIXAS_FUNCIONARIOS_PRIMEIRO_ACESSO = ['1-2', '3-5', '6-500', 'mais-500'];
@@ -18526,6 +18535,34 @@ app.post('/api/primeiro-acesso/concluir', async (req, res) => {
     return res.status(500).json({ sucesso: false, erro_codigo: 'falha-gravacao', erro: 'Não foi possível salvar o primeiro acesso agora. Tente novamente; se repetir, avise o suporte.' });
   }
 });
+// ADM ajusta/reativa módulos depois do primeiro acesso (Configurações):
+// mesma gravação direta + releitura; preserva segmento/faixa salvos.
+app.post('/api/primeiro-acesso/modulos', async (req, res) => {
+  if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador ajusta os módulos da empresa.' });
+  const empresaId = empresaIdDe(req);
+  if (empresaId === EMPRESA_PADRAO) return res.status(400).json({ sucesso: false, erro: 'A empresa piloto usa todos os módulos.' });
+  const b = req.body || {};
+  const anterior = estadoPrimeiroAcesso(empresaId) || {};
+  const segmento = String(b.segmento || anterior.segmento || configSistema('empresa_segmento', empresaId) || '').trim();
+  if (!SEGMENTOS_EMPRESA[segmento]) return res.status(400).json({ sucesso: false, erro: 'Escolha o segmento da empresa.' });
+  const permitidos = modulosDoSegmentoPrimeiroAcesso(segmento);
+  const modulos = fecharDependenciasPrimeiroAcesso([...new Set((Array.isArray(b.modulos) ? b.modulos : []).map(m => String(m || '').trim()).filter(m => permitidos.includes(m)))], permitidos);
+  if (!modulos.length) return res.status(400).json({ sucesso: false, erro: 'Escolha pelo menos um módulo para utilizar.' });
+  for (const essencial of ['dashboard', 'configuracoes']) if (!modulos.includes(essencial)) modulos.push(essencial);
+  const estado = { ...anterior, concluido: true, segmento, modulos, faixa_funcionarios: anterior.faixa_funcionarios || '1-2', atualizado_em: agora(), por_matricula: (req.usuario && req.usuario.matricula) || null };
+  try {
+    if (USAR_SUPABASE) { const { error } = await upsertConfigSistema('primeiro_acesso_estado', JSON.stringify(estado), empresaId); if (error) throw error; }
+    salvarConfigSistema('primeiro_acesso_estado', JSON.stringify(estado), empresaId);
+    if (USAR_SUPABASE) {
+      const linha = (DB.configuracoes_sistema || []).find(r => String(r.chave || '') === 'primeiro_acesso_estado' && Number(r.empresa_id || EMPRESA_PADRAO) === empresaId);
+      if (persistencia && linha) persistencia.registrarConfirmados('configuracoes_sistema', [linha]);
+    } else saveDB(['configuracoes_sistema']);
+    return res.json({ sucesso: true, segmento, modulos, erro_codigo: null });
+  } catch (e) {
+    console.error('[primeiro-acesso] falha ao ajustar modulos empresa', empresaId, ':', e && e.message);
+    return res.status(500).json({ sucesso: false, erro_codigo: 'falha-gravacao', erro: 'Não foi possível salvar os módulos agora. Tente novamente.' });
+  }
+});
 const EMPRESA_LOGO_MAX_BYTES = 700 * 1024; // data URI da logo enviada (coluna valor é text)
 app.get('/api/admin/configuracoes', (req, res) => {
   if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador acessa as Configurações.' });
@@ -18694,7 +18731,7 @@ app.get('/api/empresa-publica', (req, res) => {
   // empresa 1 (branding da tela de login/loja principal).
   const sessao = usuarioPorToken(req);
   if (sessao && Number(sessao.empresa_id) > 0 && !req.loja_empresa_id) {
-    return res.json(identidadePublicaEmpresa(Number(sessao.empresa_id)));
+    return res.json(identidadePublicaEmpresa(Number(sessao.empresa_id), true));
   }
   return res.json(identidadePublicaEmpresa(req));
 });

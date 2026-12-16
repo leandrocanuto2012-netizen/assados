@@ -160,7 +160,7 @@
 *{margin:0;padding:0;box-sizing:border-box;font-family:'Quicksand','Segoe UI',system-ui,-apple-system,Roboto,'Helvetica Neue',Arial,sans-serif}
 body{background:var(--bg);color:var(--text);font-size:14px;line-height:1.5}
 .hidden{display:none!important}
-.menu-item.hidden-segmento,.menu-group.hidden-segmento{display:none!important}
+.menu-item.hidden-segmento,.menu-group.hidden-segmento,[data-modulo].hidden-segmento{display:none!important}
 .login-box{background:#fff;padding:40px;border-radius:16px;box-shadow:0 20px 60px rgba(0,0,0,.3);width:380px;max-width:90vw}
 .login-brand{display:block;width:220px;height:176px;object-fit:contain;background:#0645ad;border-radius:14px;margin:0 auto 20px}
 .login-box h1{font-size:28px;font-weight:700;color:var(--accent-dark);margin-bottom:4px}
@@ -1754,17 +1754,50 @@ function fecharDependenciasModulos(selecionados, universo){
   }
   return [...resultado];
 }
-let modulosEscolhidosPrimeiroAcesso = null; // null = ainda não escolheu
+let modulosEscolhidosPrimeiroAcesso = null; // null = sem seleção (tudo como está)
+/* Telas que são parte de um módulo escolhido (2026-12-16): sem este mapa
+   o filtro só escondia os módulos "curados" e o menu continuava cheio
+   (Produtos, Fornecedores, RH, site etc. nunca sumiam). */
+const MODULO_DONO_DA_TELA = {
+  'produtos': 'estoque', 'almoxarifado': 'estoque', 'remessas': 'estoque', 'devolucoes': 'estoque',
+  'fornecedores': 'compras',
+  'caixas-adm': 'caixa', 'pdv-usuario': 'pdv', 'configuracao-pdv': 'pdv', 'pdv-emergencial': 'pdv',
+  'ponto-usuario': 'ponto',
+  'tesouraria': 'contas', 'autorizacoes': 'contas',
+  'tesouraria-bancos': 'financeiro', 'conciliacao': 'financeiro', 'movimentos': 'financeiro',
+  'site-config': 'pedidos-site', 'site-stats': 'pedidos-site', 'site-clientes': 'pedidos-site',
+  'site-pedidos': 'pedidos-site', 'site-eventos': 'pedidos-site', 'atendimento': 'pedidos-site',
+  'cargos': 'funcionarios', 'funcionarios_completo': 'funcionarios', 'ferias': 'funcionarios',
+  'holerites': 'funcionarios', 'rescisao': 'funcionarios', 'documentos-rh': 'funcionarios',
+  'rh-folha': 'funcionarios', 'checklists': 'funcionarios', 'chamados': 'funcionarios',
+  'cursos': 'funcionarios', 'endomarketing': 'funcionarios',
+  'logistica': 'transporte', 'frota': 'transporte', 'protocolo-entregas': 'transporte',
+  'metas': 'vendas', 'integracoes': 'ifood', 'patrimonio': 'configuracoes',
+  'imoveis': 'configuracoes', 'unidades': 'configuracoes', 'seguranca': 'configuracoes'
+};
+/* Infra/administração: sempre ficam (ADM precisa reativar módulos,
+   permissões, assinatura e segurança da conta). */
+const TELAS_SEMPRE_VISIVEIS = ['dashboard', 'configuracoes', 'permissoes', 'assinatura',
+  'dois-fatores', 'notificacoes', 'grupo-empresas', 'plataforma-empresas', 'admin-geral',
+  'acesso-remoto', 'ti-suporte', 'conector-ia', 'bot-config', 'bot-celular', 'gerente',
+  'controle-matriz', 'auditoria', 'auditoria-exclusoes', 'recrutamento', 'avaliacao-pessoas',
+  'avaliacao-lideranca', 'minha-avaliacao', 'termometro-lideranca', 'consultas-usuario'];
 function moduloPermitidoPeloSegmento(view){
   /* Segurança Corporativa: módulos só existem neste segmento. */
-  if (typeof view === 'string' && view.startsWith('seg-')) return empresaSegmento === 'seguranca_corporativa';
+  if (typeof view === 'string' && view.startsWith('seg-') && empresaSegmento !== 'seguranca_corporativa') return false;
   /* Módulos escolhidos no primeiro acesso: fora da escolha, some do
-     menu (dashboard e configurações sempre ficam). ADM ajusta depois
-     em Configurações/permissões. */
-  if (Array.isArray(modulosEscolhidosPrimeiroAcesso) && modulosEscolhidosPrimeiroAcesso.length
-      && MODULOS_MAPA_UNIVERSO.has(view)
-      && !['dashboard', 'configuracoes'].includes(view)
-      && !modulosEscolhidosPrimeiroAcesso.includes(view)) return false;
+     menu, dos cards e não abre. Quem marcou todos continua completo;
+     sem seleção (piloto/empresa antiga) nada muda. ADM reativa em
+     Configurações > Segmento e módulos. */
+  if (Array.isArray(modulosEscolhidosPrimeiroAcesso) && modulosEscolhidosPrimeiroAcesso.length) {
+    if (TELAS_SEMPRE_VISIVEIS.includes(view)) return true;
+    const dono = MODULO_DONO_DA_TELA[view] || view;
+    if (MODULOS_MAPA_UNIVERSO.has(dono) || MODULO_DONO_DA_TELA[view]) {
+      return modulosEscolhidosPrimeiroAcesso.includes(dono) || modulosEscolhidosPrimeiroAcesso.includes(view);
+    }
+    return true; // tela fora do mapa: não some
+  }
+  if (typeof view === 'string' && view.startsWith('seg-')) return empresaSegmento === 'seguranca_corporativa';
   if (!empresaSegmento) return true; // nada publicado: tudo como hoje
   if (SEGMENTOS_PADRAO.includes(empresaSegmento)) return true; // padrão: nada some
   if (!MODULOS_MAPA_UNIVERSO.has(view)) return true; // fora da curadoria: não some
@@ -1818,6 +1851,9 @@ function aplicarFiltroSegmentoMenu(){
   document.querySelectorAll('.menu-group').forEach(group => {
     group.classList.toggle('hidden-segmento', Boolean(!group.querySelector('.menu-item:not(.hidden):not(.hidden-segmento)')));
   });
+  document.querySelectorAll('[data-modulo]').forEach(el => {
+    el.classList.toggle('hidden-segmento', !moduloPermitidoPeloSegmento(el.dataset.modulo));
+  });
 }
 /* ===== PRIMEIRO ACESSO (2026-12-15): segmento -> módulos -> faixa =====
    Só no primeiro acesso do ADM da empresa (estado no servidor, em
@@ -1830,15 +1866,15 @@ function rotuloModuloPrimeiroAcesso(view){
   return texto || view.replace(/[-_]/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
 }
 async function verificarPrimeiroAcesso(){
-  if (!currentUser || currentUser.tipo_usuario === 'diretoria' || currentUser.master) return;
+  if (!currentUser) return;
   let estado = null;
   try { estado = await apiGET('/api/primeiro-acesso'); } catch(e) { return; }
   if (!estado || estado.erro) return;
-  if (Array.isArray(estado.modulos) && estado.modulos.length) {
+  if (Array.isArray(estado.modulos) && estado.modulos.length && estado.concluido) {
     modulosEscolhidosPrimeiroAcesso = estado.modulos;
     aplicarFiltroSegmentoMenu();
   }
-  if (!estado.pendente) return;
+  if (!estado.pendente || currentUser.tipo_usuario === 'diretoria' || currentUser.master) return;
   await mostrarAssistentePrimeiroAcesso(estado);
 }
 function mostrarAssistentePrimeiroAcesso(estado){
@@ -2012,6 +2048,7 @@ async function carregarIdentidadeEmpresa(){
     empresaSegmento = (d.segmento || '').trim() || null;
     empresaLogoPublicada = (d.logo || '').trim() || null; empresaIdentidadeId = Number(d.empresa_id)||null; empresaIdentidadeNome = (d.nome_fantasia||'').trim();
     empresaCategorias = Array.isArray(d.categorias) ? d.categorias.filter(c => typeof c === 'string' && c.trim()) : [];
+    modulosEscolhidosPrimeiroAcesso = (Array.isArray(d.modulos_ativos) && d.modulos_ativos.length) ? d.modulos_ativos : null;
     aplicarLogo();
     aplicarFiltroSegmentoMenu();
   }catch(e){ if (timer) clearTimeout(timer); }
@@ -2497,7 +2534,7 @@ function showView(view){
      (também somem do menu em aplicarFiltroSegmentoMenu). Sem segmento
      publicado, ou com o segmento padrão (açougue/mercearia), tudo abre
      como hoje. */
-  if (!moduloPermitidoPeloSegmento(view)){ toast('Este módulo não faz parte do segmento atual da empresa.'); view = isPdvUser() ? 'pdv-usuario' : 'dashboard'; }
+  if (!moduloPermitidoPeloSegmento(view)){ toast(Array.isArray(modulosEscolhidosPrimeiroAcesso) && modulosEscolhidosPrimeiroAcesso.length ? 'Este módulo não está ativo na sua empresa. O administrador pode reativar em Configurações.' : 'Este módulo não faz parte do segmento atual da empresa.'); view = isPdvUser() ? 'pdv-usuario' : 'dashboard'; }
   const perfil=perfilPersonalizadoDoUsuario();
   const _role=String(currentUser?.role||'').toLowerCase().trim(); const _isAdmin=['admin','adm','administrador','administrador geral'].includes(_role)||(currentUser?.nivel_permissao||0)>=6;
   /* Correção 09/12/2026 — bloqueio de tela: módulo só-de-ADM (ex.:
@@ -2625,7 +2662,7 @@ async function renderDashboardPerfil(){
   const perfil=perfilPersonalizadoDoUsuario();
   const icones={caixa:'cash-register',ponto:'clock',vendas:'receipt',estoque:'boxes',clientes:'users',produtos:'ice-cream-cone',comandas:'clipboard-list',agenda:'calendar-days','post-its':'sticky-note',calculadora:'calculator',meeting:'video'};
   /* o Meeting aparece como atalho extra (abaixo), não como tile de módulo */
-  const modulos=(perfil?.modulos||[]).filter(modulo=>modulo!=='dashboard'&&modulo!=='meeting');
+  const modulos=(perfil?.modulos||[]).filter(modulo=>modulo!=='dashboard'&&modulo!=='meeting'&&moduloPermitidoPeloSegmento(modulo));
   /* atalhos extras — o Meeting só aparece para quem tem o módulo 'meeting';
      Excel, Word e Outlook são links externos do Microsoft 365 (abrem em
      nova aba) e não têm módulo no ERP para travar por perfil. */
@@ -3137,12 +3174,12 @@ async function renderDashboardERP(){
     <p class="page-sub">Resumo do seu negócio hoje.</p>
     ${statusBanner}
     <div class="kpi-grid" id="kpiGrid">
-      <div class="kpi-card"><div class="kpi-icon" style="background:#dbeafe"><i data-lucide="wallet" style="color:#2563eb"></i></div><div><div class="kpi-label">Saldo em Bancos</div><div class="kpi-value" id="kpiBancos">---</div><div class="kpi-sub">Total disponível</div></div></div>
-      <div class="kpi-card"><div class="kpi-icon" style="background:#dcfce7"><i data-lucide="arrow-down-left" style="color:#15803d"></i></div><div><div class="kpi-label">A Receber Hoje</div><div class="kpi-value" id="kpiReceber">---</div><div class="kpi-sub">Títulos vencendo hoje</div></div></div>
-      <div class="kpi-card"><div class="kpi-icon" style="background:var(--danger-soft)"><i data-lucide="arrow-up-right" style="color:var(--danger)"></i></div><div><div class="kpi-label">A Pagar Hoje</div><div class="kpi-value" id="kpiPagar">---</div><div class="kpi-sub">Contas vencendo hoje</div></div></div>
-      <div class="kpi-card"><div class="kpi-icon" style="background:#fef3c7"><i data-lucide="cooking-pot" style="color:#92400e"></i></div><div><div class="kpi-label">Vendas Hoje</div><div class="kpi-value" id="kpiVendasHoje">---</div><div class="kpi-sub">Total vendido</div></div></div>
-      <div class="kpi-card"><div class="kpi-icon" style="background:#f3e8ff"><i data-lucide="calendar" style="color:#7c3aed"></i></div><div><div class="kpi-label">Vendas no Mês</div><div class="kpi-value" id="kpiVendasMes">---</div><div class="kpi-sub">Acumulado do mês</div></div></div>
-      <div class="kpi-card"><div class="kpi-icon" style="background:var(--accent-soft)"><i data-lucide="wheat" style="color:var(--accent-dark)"></i></div><div><div class="kpi-label">Itens Vendidos</div><div class="kpi-value" id="kpiPicoles">---</div><div class="kpi-sub">Unidades hoje</div></div></div>
+      <div class="kpi-card" data-modulo="financeiro"><div class="kpi-icon" style="background:#dbeafe"><i data-lucide="wallet" style="color:#2563eb"></i></div><div><div class="kpi-label">Saldo em Bancos</div><div class="kpi-value" id="kpiBancos">---</div><div class="kpi-sub">Total disponível</div></div></div>
+      <div class="kpi-card" data-modulo="contas"><div class="kpi-icon" style="background:#dcfce7"><i data-lucide="arrow-down-left" style="color:#15803d"></i></div><div><div class="kpi-label">A Receber Hoje</div><div class="kpi-value" id="kpiReceber">---</div><div class="kpi-sub">Títulos vencendo hoje</div></div></div>
+      <div class="kpi-card" data-modulo="contas"><div class="kpi-icon" style="background:var(--danger-soft)"><i data-lucide="arrow-up-right" style="color:var(--danger)"></i></div><div><div class="kpi-label">A Pagar Hoje</div><div class="kpi-value" id="kpiPagar">---</div><div class="kpi-sub">Contas vencendo hoje</div></div></div>
+      <div class="kpi-card" data-modulo="vendas"><div class="kpi-icon" style="background:#fef3c7"><i data-lucide="cooking-pot" style="color:#92400e"></i></div><div><div class="kpi-label">Vendas Hoje</div><div class="kpi-value" id="kpiVendasHoje">---</div><div class="kpi-sub">Total vendido</div></div></div>
+      <div class="kpi-card" data-modulo="vendas"><div class="kpi-icon" style="background:#f3e8ff"><i data-lucide="calendar" style="color:#7c3aed"></i></div><div><div class="kpi-label">Vendas no Mês</div><div class="kpi-value" id="kpiVendasMes">---</div><div class="kpi-sub">Acumulado do mês</div></div></div>
+      <div class="kpi-card" data-modulo="estoque"><div class="kpi-icon" style="background:var(--accent-soft)"><i data-lucide="wheat" style="color:var(--accent-dark)"></i></div><div><div class="kpi-label">Itens Vendidos</div><div class="kpi-value" id="kpiPicoles">---</div><div class="kpi-sub">Unidades hoje</div></div></div>
     </div>
     <div class="grid-2">
       <div class="card"><div class="card-header"><div><div class="card-title"><i data-lucide="trending-up"></i> Fluxo de vendas</div><div class="card-sub">Últimos 7 dias</div></div></div><div class="chart-container" id="chartVendas"></div></div>
@@ -3176,19 +3213,20 @@ async function renderDashboardERP(){
     </div>
     <div class="card"><div class="card-header"><div><div class="card-title"><i data-lucide="grid-2x2"></i> Módulos e Aplicativos</div><div class="card-sub">Acesse rapidamente as áreas</div></div></div>
       <div class="app-grid">
-        <div class="app-tile" onclick="showView('caixa')"><div class="app-tile-icon" style="background:#0891b2"><i data-lucide="cash-register"></i></div><div><div class="app-tile-name">PDV / Caixa</div><div class="app-tile-desc">Abra o caixa e realize vendas</div></div></div>
-        <div class="app-tile" onclick="showView('controle-matriz')"><div class="app-tile-icon" style="background:#dc2626"><i data-lucide="key-round"></i></div><div><div class="app-tile-name">Controle Matriz</div><div class="app-tile-desc">Abrir/fechar sistema</div></div></div>
-        <div class="app-tile" onclick="showView('produtos')"><div class="app-tile-icon" style="background:#2563eb"><i data-lucide="cooking-pot"></i></div><div><div class="app-tile-name">Produtos</div><div class="app-tile-desc">Catálogo de produtos</div></div></div>
-        <div class="app-tile" onclick="showView('fichas-tecnicas')"><div class="app-tile-icon" style="background:#7c3aed"><i data-lucide="file-recipe"></i></div><div><div class="app-tile-name">Fichas Técnicas</div><div class="app-tile-desc">Receitas e tempos de produção</div></div></div>
-        <div class="app-tile" onclick="showView('ordens-servico')"><div class="app-tile-icon" style="background:#059669"><i data-lucide="clipboard-check"></i></div><div><div class="app-tile-name">Ordens de Serviço</div><div class="app-tile-desc">Delegar produção por funcionário</div></div></div>
-        <div class="app-tile" onclick="showView('remessas')"><div class="app-tile-icon" style="background:#d97706"><i data-lucide="package-open"></i></div><div><div class="app-tile-name">Remessas p/ Filial</div><div class="app-tile-desc">Envio de produtos e malotes</div></div></div>
-        <div class="app-tile" onclick="showView('patrimonio')"><div class="app-tile-icon" style="background:#4f46e5"><i data-lucide="armchair"></i></div><div><div class="app-tile-name">Patrimônio</div><div class="app-tile-desc">Bens e checklist de mudança</div></div></div>
-        <div class="app-tile" onclick="showView('checklists')"><div class="app-tile-icon" style="background:#db2777"><i data-lucide="list-checks"></i></div><div><div class="app-tile-name">Checklists</div><div class="app-tile-desc">Envio, recebimento, eventos</div></div></div>
-        <div class="app-tile" onclick="showView('ponto')"><div class="app-tile-icon" style="background:#0d9488"><i data-lucide="clock"></i></div><div><div class="app-tile-name">Ponto RH</div><div class="app-tile-desc">Registre ponto dos funcionários</div></div></div>
-        <div class="app-tile" onclick="showView('eventos')"><div class="app-tile-icon" style="background:#d4a72c"><i data-lucide="party-popper"></i></div><div><div class="app-tile-name">Eventos / Festas</div><div class="app-tile-desc">Agendamento e contratos</div></div></div>
+        <div class="app-tile" data-modulo="caixa" onclick="showView(\'caixa\')"><div class="app-tile-icon" style="background:#0891b2"><i data-lucide="cash-register"></i></div><div><div class="app-tile-name">PDV / Caixa</div><div class="app-tile-desc">Abra o caixa e realize vendas</div></div></div>
+        <div class="app-tile" data-modulo="controle-matriz" onclick="showView(\'controle-matriz\')"><div class="app-tile-icon" style="background:#dc2626"><i data-lucide="key-round"></i></div><div><div class="app-tile-name">Controle Matriz</div><div class="app-tile-desc">Abrir/fechar sistema</div></div></div>
+        <div class="app-tile" data-modulo="produtos" onclick="showView(\'produtos\')"><div class="app-tile-icon" style="background:#2563eb"><i data-lucide="cooking-pot"></i></div><div><div class="app-tile-name">Produtos</div><div class="app-tile-desc">Catálogo de produtos</div></div></div>
+        <div class="app-tile" data-modulo="fichas-tecnicas" onclick="showView(\'fichas-tecnicas\')"><div class="app-tile-icon" style="background:#7c3aed"><i data-lucide="file-recipe"></i></div><div><div class="app-tile-name">Fichas Técnicas</div><div class="app-tile-desc">Receitas e tempos de produção</div></div></div>
+        <div class="app-tile" data-modulo="ordens-servico" onclick="showView(\'ordens-servico\')"><div class="app-tile-icon" style="background:#059669"><i data-lucide="clipboard-check"></i></div><div><div class="app-tile-name">Ordens de Serviço</div><div class="app-tile-desc">Delegar produção por funcionário</div></div></div>
+        <div class="app-tile" data-modulo="remessas" onclick="showView(\'remessas\')"><div class="app-tile-icon" style="background:#d97706"><i data-lucide="package-open"></i></div><div><div class="app-tile-name">Remessas p/ Filial</div><div class="app-tile-desc">Envio de produtos e malotes</div></div></div>
+        <div class="app-tile" data-modulo="patrimonio" onclick="showView(\'patrimonio\')"><div class="app-tile-icon" style="background:#4f46e5"><i data-lucide="armchair"></i></div><div><div class="app-tile-name">Patrimônio</div><div class="app-tile-desc">Bens e checklist de mudança</div></div></div>
+        <div class="app-tile" data-modulo="checklists" onclick="showView(\'checklists\')"><div class="app-tile-icon" style="background:#db2777"><i data-lucide="list-checks"></i></div><div><div class="app-tile-name">Checklists</div><div class="app-tile-desc">Envio, recebimento, eventos</div></div></div>
+        <div class="app-tile" data-modulo="ponto" onclick="showView(\'ponto\')"><div class="app-tile-icon" style="background:#0d9488"><i data-lucide="clock"></i></div><div><div class="app-tile-name">Ponto RH</div><div class="app-tile-desc">Registre ponto dos funcionários</div></div></div>
+        <div class="app-tile" data-modulo="eventos" onclick="showView(\'eventos\')"><div class="app-tile-icon" style="background:#d4a72c"><i data-lucide="party-popper"></i></div><div><div class="app-tile-name">Eventos / Festas</div><div class="app-tile-desc">Agendamento e contratos</div></div></div>
       </div>
     </div>`;
   lucide.createIcons();
+  aplicarFiltroSegmentoMenu();
   await carregarConfiguracaoBackup();
   const r = await apiGET('/api/dashboard/resumo');
   if(!r.erro){
@@ -9770,11 +9808,46 @@ function atualizarMapaSegmento(){
   const seg = document.getElementById('cfgSegmento')?.value || '';
   const el = document.getElementById('cfgMapaSegmento');
   if (!el) return;
-  if (!seg){ el.textContent = 'Escolha o segmento para ver os módulos essenciais.'; return; }
-  if (SEGMENTOS_PADRAO.includes(seg)){ el.innerHTML = '<b>Segmento padrão:</b> todos os módulos atuais continuam visíveis — nada some.'; return; }
-  const mapa = mapaModulosSegmento(seg);
-  const nomes = [...mapa].map(id => (MODULOS_PERMISSAO_UI.find(m => m[0] === id) || [id, id])[1]);
-  el.innerHTML = '<b>Módulos essenciais deste segmento:</b> ' + nomes.map(escaparHtmlIntegracao).join(' · ');
+  if (!seg){ el.textContent = 'Escolha o segmento para ver os módulos.'; return; }
+  /* Módulos ativos da empresa (2026-12-16): a escolha do primeiro
+     acesso filtra menu/cards/telas; aqui o ADM reativa ou desativa.
+     Sem seleção salva, todos vêm marcados (nada some). */
+  const mapa = [...mapaModulosSegmento(seg)];
+  const ativos = Array.isArray(modulosEscolhidosPrimeiroAcesso) && modulosEscolhidosPrimeiroAcesso.length
+    ? modulosEscolhidosPrimeiroAcesso : mapa;
+  el.innerHTML = '<b>Módulos ativos da empresa</b> — desmarcado some do menu e não abre. '
+    + 'Dependências são marcadas automaticamente ao salvar.'
+    + '<div style="display:flex;gap:8px;margin:8px 0">'
+    + '<button class="btn btn-secondary btn-sm" type="button" onclick="marcarTodosModulosCfg(true)">Marcar todos</button>'
+    + '<button class="btn btn-secondary btn-sm" type="button" onclick="marcarTodosModulosCfg(false)">Desmarcar todos</button>'
+    + '<button class="btn btn-primary btn-sm" type="button" onclick="salvarModulosEmpresa()">Salvar módulos</button></div>'
+    + '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:2px 14px">'
+    + mapa.map(id => {
+        const fixo = ['dashboard', 'configuracoes'].includes(id);
+        const nome = (MODULOS_PERMISSAO_UI.find(m => m[0] === id) || [id, rotuloModuloPrimeiroAcesso(id)])[1];
+        const deps = dependenciasDoModulo(id, mapa);
+        const aviso = deps.length ? ' <span style="color:var(--muted,#64748b);font-size:11px">(depende de ' + deps.map(d => escaparHtmlIntegracao(rotuloModuloPrimeiroAcesso(d))).join(', ') + ')</span>' : '';
+        return '<label style="display:flex;gap:8px;align-items:center;padding:4px 0;font-weight:400">'
+          + '<input type="checkbox" data-cfg-modulo="' + id + '"' + (fixo || ativos.includes(id) ? ' checked' : '') + (fixo ? ' disabled' : '') + '> '
+          + '<span>' + escaparHtmlIntegracao(nome) + aviso + '</span></label>';
+      }).join('')
+    + '</div>';
+}
+function marcarTodosModulosCfg(marcar){
+  document.querySelectorAll('[data-cfg-modulo]').forEach(c => { if (!c.disabled) c.checked = marcar; });
+}
+async function salvarModulosEmpresa(){
+  const seg = document.getElementById('cfgSegmento')?.value || empresaSegmento || '';
+  const modulos = [...document.querySelectorAll('[data-cfg-modulo]:checked')].map(c => c.getAttribute('data-cfg-modulo'));
+  if (!modulos.length){ toast('Escolha pelo menos um módulo para utilizar.', 'error'); return; }
+  const r = await apiPOST('/api/primeiro-acesso/modulos', { segmento: seg, modulos: modulos });
+  if (r && r.sucesso){
+    modulosEscolhidosPrimeiroAcesso = r.modulos || modulos;
+    empresaSegmento = r.segmento || seg;
+    aplicarFiltroSegmentoMenu();
+    toast('Módulos salvos. O menu já mostra só os ativos.');
+    atualizarMapaSegmento();
+  } else toast((r && r.erro) || 'Não foi possível salvar os módulos.', 'error');
 }
 async function publicarSegmentoLogo(){
   const segmento = document.getElementById('cfgSegmento')?.value || '';
