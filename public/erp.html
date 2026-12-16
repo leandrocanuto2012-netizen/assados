@@ -171,7 +171,7 @@ footer .links{margin:14px 0;display:flex;flex-wrap:wrap;gap:8px 22px;justify-con
       <div class="modulo">
         <div class="icone"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg></div>
         <h3>Comandas e mesas</h3>
-        <p>Comandas por mesa com QR, total por mesa e envio direto para o caixa na hora de fechar.</p>
+        <p>Comandas por mesa com QR e item lançado direto na comanda — produto, quantidade e valor. Enviar ao PDV carrega os itens; fechar baixa o estoque e lança no caixa.</p>
       </div>
       <div class="modulo">
         <div class="icone"><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3z"/><path d="M9 8h6M9 12h6"/></svg></div>
@@ -217,6 +217,16 @@ footer .links{margin:14px 0;display:flex;flex-wrap:wrap;gap:8px 22px;justify-con
         <div class="icone"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/><path d="M9.5 12l2 2 3.5-4"/></svg></div>
         <h3>Segurança Corporativa</h3>
         <p>Unidades e bases, viaturas e escolta, pânico e contrassenha, rondas, equipamentos e câmeras e suporte em campo — tudo em uma aba.</p>
+      </div>
+      <div class="modulo">
+        <div class="icone"><svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></div>
+        <h3>Contabilidade</h3>
+        <p>DRE, plano de contas, balancete e balanço patrimonial no menu Gestão, para quem tem permissão — ADM, gerente e financeiro.</p>
+      </div>
+      <div class="modulo">
+        <div class="icone"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></div>
+        <h3>Painel padrão e permissões</h3>
+        <p>Um painel padrão para todas as telas e permissões por grupo — vendas, estoque, financeiro, RH, segurança e gestão. Cada cargo vê só o que precisa.</p>
       </div>
     </div>
   </div>
@@ -291,6 +301,10 @@ footer .links{margin:14px 0;display:flex;flex-wrap:wrap;gap:8px 22px;justify-con
         <h3>Resposta com fonte</h3>
         <p>Quando responde usando a base, o bot cita a fonte — o título do conhecimento que ele usou. E quando ainda não tem aquele conhecimento, ele admite e oferece incluir, em vez de inventar resposta.</p>
       </div>
+      <div class="destaque">
+        <h3>Conceito não é pagamento</h3>
+        <p>O bot separa a intenção: “aceitam cartão de débito?” é pergunta de pagamento e ele responde como pagamento; já uma pergunta de conceito, como débito e crédito na contabilidade, ele responde pelo conceito, consultando a base e citando a fonte. Foi assim na regra de teste AZUL-42: a regra registrada virou comportamento, com a fonte citada na resposta.</p>
+      </div>
     </div>
   </div>
 </section>
@@ -305,12 +319,33 @@ footer .links{margin:14px 0;display:flex;flex-wrap:wrap;gap:8px 22px;justify-con
         <p>Quem se cadastra pela loja da empresa entra como lead na carteira, com origem registrada. Nada de interessado esquecido em conversa solta: a lista mostra quem chegou e quem ainda não foi trabalhado.</p>
       </div>
       <div class="destaque">
-        <h3>Conversão com um clique</h3>
-        <p>Lead bom vira cadastro de cliente direto da carteira, reaproveitando os dados que ele já informou e sem duplicar quem já é cliente. A conversão fica registrada e o cliente entra com fidelidade ativa.</p>
+        <h3>Conversão com senha, sem duplicar</h3>
+        <p>Lead bom vira cadastro de cliente direto da carteira, com confirmação de senha, reaproveitando os dados que ele já informou e sem duplicar quem já é cliente. A conversão fica registrada e o cliente entra com fidelidade ativa.</p>
       </div>
       <div class="destaque">
         <h3>Acompanhamento e retorno</h3>
         <p>Histórico de compras, pontos de fidelidade, contatos e retornos programados por cliente, com busca rápida por nome, telefone ou documento — inclusive de quem já foi convertido.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="parceiros-pay-investimentos">
+  <div class="wrap">
+    <h2>Parceiros Pay e Investimentos, com LGPD e sigilo</h2>
+    <p class="sub-secao">A sua empresa pode receber oferta de maquininha e de investimento sem abrir a operação inteira: parceiro só enxerga o mínimo, e só de cliente que autorizou.</p>
+    <div class="destaques">
+      <div class="destaque">
+        <h3>Parceiro Pay (maquininha)</h3>
+        <p>Quem vende maquininha vê só o faturamento da empresa liberada e, do cliente da carteira, a maquininha atual, as ofertas que ele já tem, o interesse, o contato e o responsável. Nenhum outro dado sai do servidor.</p>
+      </div>
+      <div class="destaque">
+        <h3>Parceiro Investimentos</h3>
+        <p>Investimentos, previdência e seguro de vida: o parceiro vê só dados de investimento — disponibilidade, saldo e conta, perfil de risco e retorno, saúde da empresa como indicador e sucessão patrimonial. Sem funcionário, sem contabilidade, sem nada além.</p>
+      </div>
+      <div class="destaque">
+        <h3>LGPD e sigilo de verdade</h3>
+        <p>Carteira só com consentimento do cliente para ofertas, aberta mediante liberação e com registro de cada oferta e acesso. Revogou o consentimento, o acesso do parceiro corta na hora — sigilo não é promessa, é regra do servidor.</p>
       </div>
     </div>
   </div>
@@ -332,6 +367,27 @@ footer .links{margin:14px 0;display:flex;flex-wrap:wrap;gap:8px 22px;justify-con
       <div class="destaque">
         <h3>Auditoria de tudo que importa</h3>
         <p>Exclusões, autorizações, acessos negados e movimentações sensíveis ficam registrados com quem fez, o que fez e quando. Segredos e chaves vivem só no servidor, a conexão é criptografada e o termo de uso é versionado, no padrão da LGPD.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="clara" id="painel-permissoes">
+  <div class="wrap">
+    <h2>Painel padrão, permissão certa para cada cargo</h2>
+    <p class="sub-secao">Todas as telas no mesmo padrão e cada função enxergando só o que precisa — inclusive a contabilidade completa e a Segurança Corporativa.</p>
+    <div class="destaques">
+      <div class="destaque">
+        <h3>Permissões por grupo</h3>
+        <p>Vendas/PDV, cadastros, estoque, financeiro, RH, Segurança Corporativa, site/bot e gestão: o administrador libera por grupo e por cargo, e tela acima da permissão só abre com autorização dele na hora.</p>
+      </div>
+      <div class="destaque">
+        <h3>Contabilidade completa</h3>
+        <p>No menu Gestão: DRE, plano de contas, balancete e balanço patrimonial, para ADM, gerente e financeiro — o resultado da empresa sem sair do sistema.</p>
+      </div>
+      <div class="destaque">
+        <h3>Login direto, sem desvio</h3>
+        <p>Quem já tem conta entra direto na própria empresa, com matrícula e senha — sem lista das outras empresas e sem link de voltar para loja de ninguém.</p>
       </div>
     </div>
   </div>

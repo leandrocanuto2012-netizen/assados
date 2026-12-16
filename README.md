@@ -14,7 +14,7 @@ Foi dessa operação que nasceram as regras centrais do LcA-ERP, por exemplo:
 - **estoque por unidade**, sem cair para a matriz quando falta saldo na filial;
 - **permissões por cargo/perfil**, para cada função ver só o que precisa.
 
-Com o piloto rodando, o sistema evoluiu para **multinegócio SaaS**: isolamento entre empresas no mesmo banco, cadastro público com **trial de 30 dias** e **segmentos** diferentes (alimentação, mercado, vestuário, farmácia, Segurança Corporativa, entre outros), cada um com seus módulos.
+Com o piloto rodando, o sistema evoluiu para **multinegócio SaaS**: isolamento entre empresas no mesmo banco, cadastro público para **participar do piloto grátis** e **segmentos** diferentes (alimentação, mercado, vestuário, farmácia, Segurança Corporativa, entre outros), cada um com seus módulos.
 
 Importante, para não confundir: o piloto **não é cliente pagante nem caso de sucesso comercial** — é o **laboratório real do produto**. As empresas de teste criadas na plataforma servem para validar cadastro, login e isolamento sem tocar na operação do piloto.
 
@@ -24,9 +24,18 @@ Importante, para não confundir: o piloto **não é cliente pagante nem caso de 
 - `/loja` — loja online da Casa de Assados
 - `/loja/<nome>-<id>` — loja online de cada empresa cadastrada
 - `/login.html` — acesso ao ERP e à diretoria de grupo, com matrícula e senha
-- `/criar-conta.html` — cadastro público de nova empresa, com trial de 30 dias
+- `/criar-conta.html` — **Participe do piloto grátis**: cadastro público de nova empresa, sem cartão
 
 ## Estado em 2026-12-16
+
+- **Participe do piloto grátis (superfícies públicas):** site, login e criar-conta (PT/EN/ES) chamam **“Participe do piloto grátis”** — sem anúncio de prazo e **sem preços** nas superfícies. A regra interna do período de teste/assinatura não muda; o plano continua definido com a equipe, nenhum pré-marcado. Ver “Piloto grátis e planos”.
+- **Bot certo — conceito não é pagamento, regra vira comportamento com fonte:** pergunta **conceitual/contábil** (ex.: o que é débito/crédito na contabilidade) consulta primeiro a **base de conhecimento do segmento/empresa** e responde citando a **fonte**; sem item na base, responde o conceito geral correto, sem inventar. Pergunta de **pagamento** (ex.: “aceitam cartão de débito?”) é respondida como pagamento — a regra da base não vence a intenção de pagamento, e a intenção de pagamento não apaga o conceito. Conhecimento que casa forte com a pergunta **vence as respostas prontas**: o bot segue a regra da empresa citando a fonte (conferido com regra de teste **AZUL-42**). A base só é incluída/editada/excluída no console geral/master, com senha, por segmento ou empresa específica — ADM de empresa não inclui nem lista conhecimento.
+- **Comandas com item:** adicionar/remover **item direto na comanda** (produto, quantidade e valor) no cartão, na lista e nas mesas; **Enviar ao PDV** carrega os itens da comanda e fechar com itens baixa o estoque e lança no caixa.
+- **Permissões, painel padrão e Contabilidade de volta:** painel padronizado com **Permissões organizadas por grupo** (Vendas/PDV, Cadastros, Estoque, Financeiro, RH, Segurança Corporativa, Site/bot e Gestão) em grade alinhada e grade única de formulários. **Contabilidade** restaurada no menu Gestão — **DRE, Plano de contas, Balancete e Balanço Patrimonial** — para ADM/gerente/financeiro e perfil personalizado, e a aba **Segurança Corporativa** de volta ao painel padronizado, sem apagar nada dele.
+- **Login sem “voltar para a loja”:** o link **“Voltar para o site/loja”** foi removido do login (ele direcionava para o site dos ERPs cadastrados). Ficam criar conta, esqueci a senha, “Conheça LcA-ERP/EDRAS” e limpar sessão; usuário comum entra direto na própria empresa, sem lista das outras.
+- **Carteira de clientes:** leads da loja com origem registrada, conversão em cadastro com confirmação de senha (sem duplicar quem já é cliente), busca por nome/telefone/documento e acompanhamento de retorno — a carteira que a equipe de vendas trabalha no CRM (ver também “Leads da loja viram cadastro com senha”, abaixo).
+- **Segurança — 40 mecanismos:** o site apresenta os **protocolos de segurança (40 mecanismos)** em alto nível — senha com hash, verificação em duas etapas, isolamento entre empresas, autorização do administrador na hora, auditoria e LGPD — sem expor vulnerabilidade. Endurecimento do dia: cartão/QR do ADM não autoriza só com a matrícula (QR novo com segredo por crachá guardado em hash, gerar/rotacionar pelo ADM com senha; cartão físico/QR antigo exige senha) e `SECURITY.md` real com reporte responsável privado.
+- **Parceiros Pay e Investimentos, com LGPD e sigilo:** tipo de parceiro **Pay** (adquirente/maquininha) ou **Investimentos** (investimentos/previdência/seguro de vida/corretor), usuário criado pelo master e carteira **só de clientes com consentimento LGPD** para ofertas, aberta mediante compra/liberação. **Minimização por tipo, no servidor:** Pay vê só faturamento da empresa liberada e, do cliente da carteira, maquininha atual, ofertas que já tem, interesse, contato e responsável; Investimentos vê só dados de investimento — disponibilidade, saldo/conta, previdência/seguro, perfil de risco/retorno (suitability conservador/moderado/arrojado), saúde da empresa como indicador e planejamento de sucessão patrimonial — **sem funcionário, sem contabilidade e nenhum dado além**. Registro de oferta/indicação e monitoramento pelo master (acessos, último acesso, ofertas/indicações, carteira aberta/fechada); ativar/desativar e carteira pedem senha do master, com auditoria e sessão isolada. **Sigilo:** revogação/trava LGPD **corta o acesso do parceiro na hora**. Sem preços nas superfícies.
 
 - **Primeiro acesso guiado (empresa nova):** no primeiro login, o ADM passa uma única vez por **segmento → módulos → faixa de funcionários** (1–2, 3–5, 6–500 ou mais de 500). Os módulos mostram **“(depende de X)”** quando precisam de outro módulo e marcam a dependência sozinhos, com **Marcar/Desmarcar todos**; a escolha fica gravada no servidor e **filtra de verdade** menu, cartões/KPIs, atalhos e telas do painel (telas-filhas seguem o módulo pai — Produtos segue Estoque, Fornecedores segue Compras, RH segue Funcionários, loja segue Pedidos do Site). Em **Configurações**, o ADM reativa/desativa módulos depois, com as dependências fechadas no servidor. Empresa piloto ou sem seleção não muda nada: continua completa.
 - **Login sem lista de empresas:** usuário comum entra direto na própria empresa — o login **nunca lista as outras empresas** da plataforma. Se a mesma matrícula existir em mais de uma empresa, o login pede o **nome da própria empresa** (sem mostrar as demais) e entra só nela. Só o ADM master da empresa 1 escolhe empresa, depois de autenticar (ver abaixo).
@@ -35,7 +44,7 @@ Importante, para não confundir: o piloto **não é cliente pagante nem caso de 
 - **Ponto: administrador não bate ponto + ciclo de 1 hora:** administrador (cargo de confiança) não registra ponto — só de gerente para baixo, com bloqueio no servidor e mensagem na tela. Entre marcações (entrada → intervalo → retorno → saída) vale um **ciclo mínimo de 1 hora**: tentativa antes da hora não grava e a tela diz a partir de que horário pode registrar (horário de São Paulo). Sem completar o ciclo, o ponto fica **em aberto/pendente de acerto** para o dia seguinte, com selo e motivo na tela.
 - **Leads da loja viram cadastro com senha:** cadastro na loja pública gera lead da empresa da loja (sem duplicar por telefone/e-mail); em **CRM — leads**, o ADM converte em cadastro de cliente com **confirmação de senha** (senha errada não converte nem derruba a sessão), reaproveitando cliente existente da mesma empresa sem duplicar. O cliente convertido aparece na busca de Clientes/CRM por nome (sem acento), telefone ou documento.
 - **Monitoria de unidades (Segurança Corporativa):** ligar/desligar unidade na monitoria com confirmação de senha, estado gravado no banco por empresa — unidade desligada não aparece como online.
-- **Assinatura sem preços no momento:** cartões de plano, plano atual, Pix e selo do ecossistema **sem valores** nas superfícies (plano a definir com a equipe; nenhum plano pré-marcado). A regra de cobrança interna não muda. Ver “Cobrança e trial”.
+- **Assinatura sem preços no momento:** cartões de plano, plano atual, Pix e selo do ecossistema **sem valores** nas superfícies (plano a definir com a equipe; nenhum plano pré-marcado). A regra de cobrança interna não muda. Ver “Piloto grátis e planos”.
 - **Corretores/Terceiros PJ (todos os segmentos):** o ADM cadastra corretor/terceiro PJ (nome, documento, contato, contrato/vigência, unidades vinculadas e login próprio com senha guardada só como hash, nunca exibida) e habilita por corretor a consulta **somente leitura** de clientes e/ou unidades (servidor e menu). Excluir/desativar pede senha do ADM e revoga as sessões. O corretor entra pelo login normal com sessão própria restrita — qualquer outra API é barrada no servidor —, vê só o que foi liberado e registra **frequência uma vez por dia/unidade** com data/horário de America/Sao_Paulo.
 - **Ponte EDRAS com movimentações do dia:** além do diagnóstico agregado, o EDRAS lê a **linha do tempo real do dia** da empresa autorizada (`GET /api/ponte-edras/movimentacoes`), com o mesmo opt-in e segredo. Ver “Ponte autorizada com o EDRAS 360°”.
 
@@ -66,7 +75,7 @@ Conheça também o **[EDRAS 360°](https://sistemaedras.onrender.com/site)**, a 
 
 ### Empresas, matriz e filiais
 
-- Cadastro público cria a empresa, a matriz, os cargos padrão e o usuário administrador, com trial de 30 dias.
+- Cadastro público cria a empresa, a matriz, os cargos padrão e o usuário administrador, participando do **piloto grátis** (sem cartão).
 - Cada empresa tem usuários, produtos, clientes, funcionários, unidades, configurações e loja próprios.
 - O isolamento é feito no servidor por `empresa_id`; configurações e controles sensíveis usam chaves compostas por empresa.
 - Matriz e administrador total podem ver todas as filiais e o consolidado da própria empresa.
@@ -89,7 +98,7 @@ O administrador pode escolher e publicar o segmento da empresa, a logo e as cate
 
 Estado honesto de cada segmento (verificação ao vivo em 2026-12-12):
 
-- **Restaurante — o mais completo:** comandas por mesa, pedidos do site, ficha técnica e produção. Lacunas são refinamento (taxa de serviço, tela de cozinha em tempo real).
+- **Restaurante — o mais completo:** comandas por mesa **com itens lançados direto na comanda** (produto, quantidade e valor), pedidos do site, ficha técnica e produção. Lacunas são refinamento (taxa de serviço, tela de cozinha em tempo real).
 - **Açougue — funciona com lacunas:** preço por kg e peso manual no PDV. Falta validade dos cortes e rendimento/desossa.
 - **Farmácia — funciona com lacunas:** lote, validade, alerta de vencimento e baixa FEFO automática na venda (pula lote vencido; estorno devolve aos lotes).
 - **Vestuário — funciona com lacunas:** grade de tamanhos/cores com baixa automática da variação escolhida no PDV (estorno devolve).
@@ -278,13 +287,13 @@ O projeto roda como serviço Node.js no Render:
 
 Cada push na `main` publica uma nova versão no Render. O modo com JSON local é apenas para desenvolvimento e avaliação, não uma estratégia de produção.
 
-## Cobrança e trial
+## Piloto grátis e planos
 
-O cadastro público concede **trial de 30 dias** (sem cartão), ligado ao estado da assinatura. Planos por empresa: **Essencial** (empresa única, módulos essenciais e loja online) e **Completo** (filiais, segmentos avançados — vestuário/farmácia/eletrônicos/autopeças — e grupo de empresas/diretoria). **Sem preços nas superfícies públicas no momento** (decisão de 2026-12-15): site, criar-conta, termo e este README não exibem valores de plano/mensalidade — o plano é **definido com a equipe**, nenhum vem pré-marcado e o trial de 30 dias continua sem cartão. A regra de cobrança interna e os planos cadastrados não mudam com isso. Limites são suaves e só recusam criação nova fora do plano, com mensagem clara; empresa sem plano definido não perde nada.
+O cadastro público é a participação no **piloto grátis** (sem cartão), ligada ao estado da assinatura — nas superfícies públicas a chamada é **“Participe do piloto grátis”**, sem promessa de prazo no anúncio. Planos por empresa: **Essencial** (empresa única, módulos essenciais e loja online) e **Completo** (filiais, segmentos avançados — vestuário/farmácia/eletrônicos/autopeças — e grupo de empresas/diretoria). **Sem preços nas superfícies públicas no momento** (decisão de 2026-12-15): site, criar-conta, termo e este README não exibem valores de plano/mensalidade — o plano é **definido com a equipe**, nenhum vem pré-marcado e o piloto grátis continua sem cartão. A regra de cobrança interna e os planos cadastrados não mudam com isso. Limites são suaves e só recusam criação nova fora do plano, com mensagem clara; empresa sem plano definido não perde nada.
 
 Pagamento **via Pix manual**: a tela Assinatura (ADM da empresa) mostra valor e chave da plataforma (`ASSINATURA_PIX_*`), a empresa registra o comprovante e a plataforma confirma na tela Empresas e Assinaturas (allowlist `PLATAFORMA_ADMIN_MATRICULAS` e/ou `ADMIN_EMAIL`), estendendo o vencimento por um mês com auditoria. Carência de 7 dias após o vencimento.
 
-O bloqueio é por ambiente e **começa desligado**: `ASSINATURA_MODO=aviso` (padrão — só banner/tela, ninguém bloqueado), `suave` (empresa bloqueada lê, mas escrita nova recebe 402) ou `total` (usuário comum recebe 402 e o ADM entra em sessão restrita para pagar/exportar). A empresa 1 (Casa de Assados) é **sempre isenta**, em qualquer modo. Detalhes, como ligar cada modo e limites honestos: [docs/COBRANCA_ASSINATURA.md](docs/COBRANCA_ASSINATURA.md).
+O bloqueio é por ambiente e **começa desligado**: `ASSINATURA_MODO=aviso` (padrão — só banner/tela, ninguém bloqueado), `suave` (empresa bloqueada lê, mas escrita nova recebe 402) ou `total` (usuário comum recebe 402 e o ADM entra em sessão restrita para pagar/exportar). A empresa 1 (Casa de Assados) é **sempre isenta**, em qualquer modo.
 
 ## Ponte autorizada com o EDRAS 360°
 
