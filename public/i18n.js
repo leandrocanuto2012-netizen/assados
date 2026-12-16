@@ -1277,7 +1277,7 @@
     caixa.setAttribute('translate', 'no');
     caixa.setAttribute('role', 'group');
     caixa.setAttribute('aria-label', 'Idioma / Language / Idioma');
-    caixa.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:9999;display:flex;gap:2px;' +
+    caixa.style.cssText = 'position:fixed;left:12px;bottom:64px;z-index:9999;display:flex;gap:2px;' +
       'background:rgba(255,255,255,.95);border:1px solid #d8d2c2;border-radius:999px;padding:3px;' +
       'box-shadow:0 2px 10px rgba(0,0,0,.18);font:600 12px system-ui,sans-serif';
     [['pt', 'PT'], ['en', 'EN'], ['es', 'ES']].forEach(function (par) {

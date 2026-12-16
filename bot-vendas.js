@@ -223,7 +223,7 @@ async function conversar({ sessaoId, mensagem, ctx }) {
   if (/\b(entrega|entregam|frete|taxa|delivery)\b/.test(t)) {
     return { resposta: 'Fazemos entrega' + (taxa ? ' com taxa de ' + brl(taxa) : '') + ' e também retirada na loja. Quer fazer um pedido?' };
   }
-  if (/\b(contabilidade|contabil)\b/.test(t) || (/\bdebito\b/.test(t) && /\bcredito\b/.test(t) && /\b(o que|significa|conceito)\b/.test(t))) {
+  if (!/\b(aceita|aceitam|cartao|pagar|pagamento|pix)\b/.test(t) && (/\b(contabilidade|contabil)\b/.test(t) || (/\bdebito\b/.test(t) && /\bcredito\b/.test(t) && /\b(o que|significa|conceito)\b/.test(t)))) {
     return { resposta: 'Na contabilidade, débito e crédito são os dois lados de cada lançamento: débito aumenta ativo e despesas e diminui passivo e patrimônio; crédito faz o contrário. Não é a mesma coisa que cartão de débito ou crédito. 📒' };
   }
   if (/\b(pagamento|pagar|pago|aceita|aceitam|pix|cartao|dinheiro)\b/.test(t)) {

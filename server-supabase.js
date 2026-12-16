@@ -14143,7 +14143,9 @@ function responderBot(mensagem, empresaId) {
   // Pergunta conceitual/contábil consulta PRIMEIRO a base de conhecimento
   // do segmento/empresa; sem item na base, responde o conceito geral
   // correto (ou admite que ainda não tem) — nunca desvia para pagamento.
-  const conceitual = /\b(o que e|o que sao|significa|conceito|contabilidade|contabil|debito|credito|ativo|passivo|balanco patrimonial|dre|margem|markup|juros|diferenca entre|explique|explica|regra|codigo|conferencia|procedimento|como devo|o que fazer|qual e o)\b/.test(msg)
+  const intencaoPagamento = /\b(aceita|aceitam|aceito|cartao|pagar|pagamento|pix|dinheiro|maquininha|forma de pagamento)\b/.test(msg)
+    && !/\b(contabilidade|contabil|conceito|significa)\b/.test(msg);
+  const conceitual = !intencaoPagamento && /\b(o que e|o que sao|significa|conceito|contabilidade|contabil|debito|credito|ativo|passivo|balanco patrimonial|dre|margem|markup|juros|diferenca entre|explique|explica|regra|codigo|conferencia|procedimento|como devo|o que fazer|qual e o)\b/.test(msg)
     && !/\b(entrega|horario|cardapio|catalogo|pedido|encomenda)\b/.test(msg);
   if (conceitual) {
     const conhecimento = buscarBotConhecimento(mensagem, id);
@@ -14173,7 +14175,7 @@ function responderBot(mensagem, empresaId) {
   // Regra incluída na base vira comportamento: se a pergunta casa forte
   // com conhecimento do segmento/empresa, o bot segue a regra e cita a
   // fonte, antes das respostas prontas de catálogo/entrega/horário.
-  if (!/\b(preco|quanto custa|cardapio|catalogo|entrega|horario|pagamento|pagar|pago)\b/.test(msg)) {
+  if (!intencaoPagamento && !/\b(preco|quanto custa|cardapio|catalogo|entrega|horario|pagamento|pagar|pago)\b/.test(msg)) {
     const conhecimentoRegra = buscarBotConhecimento(mensagem, id);
     if (conhecimentoRegra) {
       return humanizar(conhecimentoRegra.trecho, { pergunta: 'Fonte: ' + conhecimentoRegra.titulo + '. Posso te ajudar em mais alguma coisa? 😊' });

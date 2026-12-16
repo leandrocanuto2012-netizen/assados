@@ -304,7 +304,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
 .toast.success{background:#15803d}
 .toast.error{background:var(--danger)}
 @keyframes slideIn{from{transform:translateX(100%);opacity:0}to{transform:translateX(0);opacity:1}}
-.app-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
+.app-grid{grid-template-columns:repeat(auto-fit,minmax(240px,1fr))!important;display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
 .app-tile{display:flex;gap:12px;padding:14px;border:1px solid var(--border);border-radius:10px;cursor:pointer;transition:all .15s;align-items:flex-start}
 .app-tile:hover{border-color:var(--accent);box-shadow:0 2px 8px rgba(8,145,178,.15);transform:translateY(-2px)}
 .app-tile-icon{width:36px;height:36px;border-radius:8px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
@@ -355,6 +355,7 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
 
 
 
+#content{padding-bottom:120px}.chat-messages{padding-bottom:16px}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
 <style id="modulos-css">
@@ -868,15 +869,15 @@ table.data-table{font-size:13px}
         <div class="menu-item" data-view="gerente" onclick="showView('gerente')"><i data-lucide="monitor-smartphone"></i> Gerente Ambiente</div>
         <div class="menu-item" data-view="ia-vendas" onclick="showView('ia-vendas')"><span class="muse-mark" style="font-size:15px">&#10022; &infin;</span> IA de Vendas</div>
         <div class="menu-item" data-view="bot-celular" onclick="showView('bot-celular')"><i data-lucide="smartphone"></i> Bot no celular</div>
-        <div class="menu-item" data-view="meta-ia" onclick="showView('meta-ia')" style="background:linear-gradient(135deg,#7c3aed22,#4f46e522);border-left:3px solid #7c3aed;position:relative">
+        <div class="menu-item" data-view="meta-ia" onclick="showView('meta-ia')">
           <span style="display:inline-flex;align-items:center;gap:6px">
             <span style="position:relative;display:inline-flex">
-              <i data-lucide="brain-circuit" style="color:#7c3aed"></i>
+              <i data-lucide="brain-circuit" style="color:#0b3b8f"></i>
               <span style="position:absolute;top:-4px;right:-6px;width:12px;height:12px;background:#1d9bf0;border-radius:50%;display:flex;align-items:center;justify-content:center;border:1.5px solid #fff">
                 <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="4"><polyline points="20 6 9 17 4 12"/></svg>
               </span>
             </span>
-            <b style="background:linear-gradient(135deg,#7c3aed,#4f46e5);-webkit-background-clip:text;-webkit-text-fill-color:transparent">Meta IA</b>
+            <b style="background:linear-gradient(135deg,#0b3b8f,#092d73);-webkit-background-clip:text;-webkit-text-fill-color:transparent">Meta IA</b>
             <span title="Verificado" style="display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;background:#1d9bf0;border-radius:50%;flex-shrink:0">
               <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="4"><polyline points="20 6 9 17 4 12"/></svg>
             </span>
@@ -2687,7 +2688,7 @@ function showView(view){
     'pdv-emergencial': renderPdvEmergencial, produtos: renderProdutos, clientes: renderClientes,
     fornecedores: renderFornecedores, funcionarios: renderFuncionarios, cargos: renderCargos, patrimonio: renderPatrimonio, unidades: renderUnidades, corretores: renderCorretores, permissoes: renderPermissoes,
     imoveis: renderImoveis, 'fichas-tecnicas': renderFichasTecnicas, 'ordens-servico': renderOrdensServico,
-    producao: renderProducao, vendas: renderVendas, comandas: renderComandas, pedidos: renderPedidosEncomendas, 'comandas-mesas': renderComandasMesas, 'producao-controle': renderProducaoControle, pdv: renderCaixa, notas: renderNotasEmissao, 'clientes-crm': renderClientesCrm,
+    producao: renderProducao, vendas: renderVendas, comandas: renderComandas, pedidos: renderPedidosEncomendas, 'comandas-mesas': renderComandasMesas, 'producao-controle': renderProducaoControle, pdv: ()=>{ renderCaixa(); const _c=document.getElementById('content'); if(_c && !_c.querySelector('.aviso-pdv-balcao')) _c.insertAdjacentHTML('afterbegin','<div class="aviso-pdv-balcao" style="background:#e8eefc;border:1px solid #b9c8ee;color:#092d73;border-radius:10px;padding:10px 14px;margin-bottom:12px;font-weight:600">PDV — Balcão: venda rápida no balcão, com autenticação no caixa.</div>'); }, notas: renderNotasEmissao, 'clientes-crm': renderClientesCrm,
     'pedidos-site': renderPedidosSite, atendimento: renderAtendimento, 'site-stats': renderSiteStats, 'site-clientes': renderSiteClientes, 'site-pedidos': renderSitePedidos, eventos: renderEventos, estoque: renderEstoque, 'estoque-wms': renderEstoque, compras: renderCompras, devolucoes: renderDevolucoes, 'fluxo-caixa': renderFluxoCaixa, conciliacao: renderConciliacao, auditoria: renderAuditoria,
     movimentos: renderMovimentos, remessas: renderRemessas, contas: renderContas, financeiro: renderFinanceiroFornecedores,
     tesouraria: renderTesouraria, 'tesouraria-bancos': renderTesourariaBancos, 'caixas-adm': renderCaixasAdm, 'configuracoes': renderConfiguracoes, 'acesso-remoto': renderAcessoRemoto, 'notas-fiscais': renderNotasFiscais, autorizacoes: renderAutorizacoes,
@@ -2812,7 +2813,7 @@ async function renderDashboardPerfil(){
      Excel, Word e Outlook são links externos do Microsoft 365 (abrem em
      nova aba) e não têm módulo no ERP para travar por perfil. */
   const extras=[];
-  if((perfil?.modulos||[]).includes('meeting')) extras.push({id:'meeting',nome:'Meeting',icone:'video',cor:'#7c3aed',interno:true});
+  if((perfil?.modulos||[]).includes('meeting')) extras.push({id:'meeting',nome:'Meeting',icone:'video',cor:'#0b3b8f',interno:true});
   extras.push({id:'excel',nome:'Excel',icone:'table',cor:'#217346',url:'https://www.office.com/launch/excel'});
   extras.push({id:'word',nome:'Word',icone:'file-text',cor:'#2b579a',url:'https://www.office.com/launch/word'});
   extras.push({id:'outlook',nome:'Outlook',icone:'mail',cor:'#0078d4',url:'https://outlook.office.com/mail/'});
@@ -2900,7 +2901,7 @@ function renderPdvUsuario(){
     <div class="app-grid">
       <button class="app-tile" type="button" onclick="showView('caixa')"><span class="app-tile-icon" style="background:#0d9488"><i data-lucide="cash-register"></i></span><span><span class="app-tile-name">Abrir PDV</span><span class="app-tile-desc">Iniciar uma venda ou operar o caixa</span></span></button>
       <button class="app-tile" type="button" onclick="showView('ponto-usuario')"><span class="app-tile-icon" style="background:#2563eb"><i data-lucide="clock"></i></span><span><span class="app-tile-name">Meu ponto</span><span class="app-tile-desc">Registrar jornada e consultar marcações</span></span></button>
-      <button class="app-tile" type="button" onclick="showView('dashboard')"><span class="app-tile-icon" style="background:#7c3aed"><i data-lucide="layout-grid"></i></span><span><span class="app-tile-name">Meus atalhos</span><span class="app-tile-desc">Seus atalhos, Excel, Word, Outlook e Meeting</span></span></button>
+      <button class="app-tile" type="button" onclick="showView('dashboard')"><span class="app-tile-icon" style="background:#0b3b8f"><i data-lucide="layout-grid"></i></span><span><span class="app-tile-name">Meus atalhos</span><span class="app-tile-desc">Seus atalhos, Excel, Word, Outlook e Meeting</span></span></button>
     </div>
     <div class="grid-2" style="margin-top:16px"><div class="card"><div class="card-title"><i data-lucide="user-round"></i> Meu acesso</div><p style="margin-top:10px"><b>${escaparHtmlIntegracao(currentUser?.nome)}</b></p><p class="card-sub">Matrícula ${escaparHtmlIntegracao(currentUser?.matricula)} · Perfil ${escaparHtmlIntegracao(currentUser?.role)}</p></div><div class="card"><div class="card-title"><i data-lucide="circle-help"></i> Acesso ao caixa</div><p class="card-sub" style="margin-top:10px">Se a tesouraria ou o caixa estiver fechado, solicite a liberação ao gerente ou administrador.</p></div></div>`;
   lucide.createIcons();
@@ -3324,7 +3325,7 @@ async function renderDashboardERP(){
       <div class="kpi-card" data-modulo="contas"><div class="kpi-icon" style="background:#dcfce7"><i data-lucide="arrow-down-left" style="color:#15803d"></i></div><div><div class="kpi-label">A Receber Hoje</div><div class="kpi-value" id="kpiReceber">---</div><div class="kpi-sub">Títulos vencendo hoje</div></div></div>
       <div class="kpi-card" data-modulo="contas"><div class="kpi-icon" style="background:var(--danger-soft)"><i data-lucide="arrow-up-right" style="color:var(--danger)"></i></div><div><div class="kpi-label">A Pagar Hoje</div><div class="kpi-value" id="kpiPagar">---</div><div class="kpi-sub">Contas vencendo hoje</div></div></div>
       <div class="kpi-card" data-modulo="vendas"><div class="kpi-icon" style="background:#fef3c7"><i data-lucide="cooking-pot" style="color:#92400e"></i></div><div><div class="kpi-label">Vendas Hoje</div><div class="kpi-value" id="kpiVendasHoje">---</div><div class="kpi-sub">Total vendido</div></div></div>
-      <div class="kpi-card" data-modulo="vendas"><div class="kpi-icon" style="background:#f3e8ff"><i data-lucide="calendar" style="color:#7c3aed"></i></div><div><div class="kpi-label">Vendas no Mês</div><div class="kpi-value" id="kpiVendasMes">---</div><div class="kpi-sub">Acumulado do mês</div></div></div>
+      <div class="kpi-card" data-modulo="vendas"><div class="kpi-icon" style="background:#e8eefc"><i data-lucide="calendar" style="color:#0b3b8f"></i></div><div><div class="kpi-label">Vendas no Mês</div><div class="kpi-value" id="kpiVendasMes">---</div><div class="kpi-sub">Acumulado do mês</div></div></div>
       <div class="kpi-card" data-modulo="estoque"><div class="kpi-icon" style="background:var(--accent-soft)"><i data-lucide="wheat" style="color:var(--accent-dark)"></i></div><div><div class="kpi-label">Itens Vendidos</div><div class="kpi-value" id="kpiPicoles">---</div><div class="kpi-sub">Unidades hoje</div></div></div>
     </div>
     <div class="grid-2">
@@ -3362,10 +3363,10 @@ async function renderDashboardERP(){
         <div class="app-tile" data-modulo="caixa" onclick="showView(\'caixa\')"><div class="app-tile-icon" style="background:#0891b2"><i data-lucide="cash-register"></i></div><div><div class="app-tile-name">PDV / Caixa</div><div class="app-tile-desc">Abra o caixa e realize vendas</div></div></div>
         <div class="app-tile" data-modulo="controle-matriz" onclick="showView(\'controle-matriz\')"><div class="app-tile-icon" style="background:#dc2626"><i data-lucide="key-round"></i></div><div><div class="app-tile-name">Controle Matriz</div><div class="app-tile-desc">Abrir/fechar sistema</div></div></div>
         <div class="app-tile" data-modulo="produtos" onclick="showView(\'produtos\')"><div class="app-tile-icon" style="background:#2563eb"><i data-lucide="cooking-pot"></i></div><div><div class="app-tile-name">Produtos</div><div class="app-tile-desc">Catálogo de produtos</div></div></div>
-        <div class="app-tile" data-modulo="fichas-tecnicas" onclick="showView(\'fichas-tecnicas\')"><div class="app-tile-icon" style="background:#7c3aed"><i data-lucide="file-recipe"></i></div><div><div class="app-tile-name">Fichas Técnicas</div><div class="app-tile-desc">Receitas e tempos de produção</div></div></div>
+        <div class="app-tile" data-modulo="fichas-tecnicas" onclick="showView(\'fichas-tecnicas\')"><div class="app-tile-icon" style="background:#0b3b8f"><i data-lucide="file-recipe"></i></div><div><div class="app-tile-name">Fichas Técnicas</div><div class="app-tile-desc">Receitas e tempos de produção</div></div></div>
         <div class="app-tile" data-modulo="ordens-servico" onclick="showView(\'ordens-servico\')"><div class="app-tile-icon" style="background:#059669"><i data-lucide="clipboard-check"></i></div><div><div class="app-tile-name">Ordens de Serviço</div><div class="app-tile-desc">Delegar produção por funcionário</div></div></div>
         <div class="app-tile" data-modulo="remessas" onclick="showView(\'remessas\')"><div class="app-tile-icon" style="background:#d97706"><i data-lucide="package-open"></i></div><div><div class="app-tile-name">Remessas p/ Filial</div><div class="app-tile-desc">Envio de produtos e malotes</div></div></div>
-        <div class="app-tile" data-modulo="patrimonio" onclick="showView(\'patrimonio\')"><div class="app-tile-icon" style="background:#4f46e5"><i data-lucide="armchair"></i></div><div><div class="app-tile-name">Patrimônio</div><div class="app-tile-desc">Bens e checklist de mudança</div></div></div>
+        <div class="app-tile" data-modulo="patrimonio" onclick="showView(\'patrimonio\')"><div class="app-tile-icon" style="background:#092d73"><i data-lucide="armchair"></i></div><div><div class="app-tile-name">Patrimônio</div><div class="app-tile-desc">Bens e checklist de mudança</div></div></div>
         <div class="app-tile" data-modulo="checklists" onclick="showView(\'checklists\')"><div class="app-tile-icon" style="background:#db2777"><i data-lucide="list-checks"></i></div><div><div class="app-tile-name">Checklists</div><div class="app-tile-desc">Envio, recebimento, eventos</div></div></div>
         <div class="app-tile" data-modulo="ponto" onclick="showView(\'ponto\')"><div class="app-tile-icon" style="background:#0d9488"><i data-lucide="clock"></i></div><div><div class="app-tile-name">Ponto RH</div><div class="app-tile-desc">Registre ponto dos funcionários</div></div></div>
         <div class="app-tile" data-modulo="eventos" onclick="showView(\'eventos\')"><div class="app-tile-icon" style="background:#d4a72c"><i data-lucide="party-popper"></i></div><div><div class="app-tile-name">Eventos / Festas</div><div class="app-tile-desc">Agendamento e contratos</div></div></div>
@@ -6026,7 +6027,7 @@ async function renderNotasEmissao(){
   document.getElementById('neResumo').innerHTML = `<div class="kpi-grid">
     ${kpiMenu('file-signature','#2563eb','Notas geradas',notas.length)}
     ${kpiMenu('clock','#d97706','Aguardando emissão/transmissão',pendentes.length)}
-    ${kpiMenu('shopping-cart','#7c3aed','Pedidos sem NF',pedidosSemNf.length)}
+    ${kpiMenu('shopping-cart','#0b3b8f','Pedidos sem NF',pedidosSemNf.length)}
     ${kpiMenu('dollar-sign','#15803d','Valor das pendentes',fmt(pendentes.reduce((s,n)=>s+Number(n.valor_bruto||0),0)))}
   </div>`;
   if(!notas.length){
@@ -6078,7 +6079,7 @@ async function renderClientesCrm(){
   document.getElementById('ccResumo').innerHTML = `<div class="kpi-grid">
     ${kpiMenu('users','#2563eb','Clientes',clientes.length)}
     ${kpiMenu('star','#d97706','Clientes VIP',clientes.filter(x=>Number(x.valor_total_gasto||0)>500).length)}
-    ${kpiMenu('phone-call','#7c3aed','Contatos em aberto',pendentes.length)}
+    ${kpiMenu('phone-call','#0b3b8f','Contatos em aberto',pendentes.length)}
     ${kpiMenu('alert-triangle','#dc2626','Retornos vencidos',vencidos.length)}
   </div>`;
   window._clientesCrmLista = clientes.map(cli=>{
@@ -6163,7 +6164,7 @@ async function renderFinanceiroFornecedores(){
     ${kpiMenu('arrow-up-right','#dc2626','A pagar em aberto',fmt(pagar.reduce((s,x)=>s+Number(x.valor||0),0)))}
     ${kpiMenu('arrow-down-left','#15803d','A receber em aberto',fmt(receber.reduce((s,x)=>s+Number(x.valor||0),0)))}
     ${kpiMenu('alert-triangle','#d97706','Contas vencidas',vencidas.length)}
-    ${kpiMenu('send','#7c3aed','Aguardando caixa/financeiro',pedidos.length)}
+    ${kpiMenu('send','#0b3b8f','Aguardando caixa/financeiro',pedidos.length)}
     ${kpiMenu('truck','#2563eb','Fornecedores',fornecedores.length)}
   </div>`;
   window._financeiroContas = contas;
@@ -6258,7 +6259,7 @@ async function renderTesourariaBancos(){
     ${kpiMenu('arrow-down-left','#15803d','Entradas no extrato',fmt(entradas))}
     ${kpiMenu('arrow-up-right','#dc2626','Saídas no extrato',fmt(saidas))}
     ${kpiMenu('landmark','#d97706','A conciliar',pendentesConciliacao.length)}
-    ${kpiMenu('barcode','#7c3aed','Boletos pendentes/vencidos',(rb.pendentes||0)+(rb.vencidos||0))}
+    ${kpiMenu('barcode','#0b3b8f','Boletos pendentes/vencidos',(rb.pendentes||0)+(rb.vencidos||0))}
   </div>`;
   window._tesourariaBancosExtrato = extrato;
   if(re.erro){ box.innerHTML = `<div class="card-title"><i data-lucide="landmark"></i> Extrato bancário</div>` + blocoErroMenu(re.erro); }
@@ -6338,7 +6339,7 @@ async function renderFrotaVeiculos(){
     ${kpiMenu('truck','#2563eb','Veículos/entregadores',frota.length)}
     ${kpiMenu('check-circle','#15803d','Disponíveis',disponiveis.length)}
     ${kpiMenu('route','#d97706','Em rota',emRota.length)}
-    ${kpiMenu('package','#7c3aed','Entregas em andamento',entregas.length)}
+    ${kpiMenu('package','#0b3b8f','Entregas em andamento',entregas.length)}
     ${kpiMenu('wrench','#dc2626','Custo de manutenção',fmt(custoManutencao))}
   </div>`;
   window._frotaVeiculosLista = frota;
@@ -11058,9 +11059,9 @@ async function renderGerente(){
 // ===== IA VENDAS =====
 async function renderIAVendas(){
   const c = document.getElementById('content');
-  c.innerHTML = `<h1 class="page-title">IA de Vendas <span title="Meta IA Verificada" style="display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;background:#1d9bf0;border-radius:50%;vertical-align:middle;margin-left:4px"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="4"><polyline points="20 6 9 17 4 12"/></svg></span></h1><p class="page-sub">Powered by <b style="background:linear-gradient(135deg,#7c3aed,#4f46e5);-webkit-background-clip:text;-webkit-text-fill-color:transparent">Meta IA</b> — recomenda sabores, monta combos e finaliza pedidos.</p>
+  c.innerHTML = `<h1 class="page-title">IA de Vendas <span title="Meta IA Verificada" style="display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;background:#1d9bf0;border-radius:50%;vertical-align:middle;margin-left:4px"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="4"><polyline points="20 6 9 17 4 12"/></svg></span></h1><p class="page-sub">Powered by <b style="background:linear-gradient(135deg,#0b3b8f,#092d73);-webkit-background-clip:text;-webkit-text-fill-color:transparent">Meta IA</b> — recomenda produtos, monta combos e finaliza pedidos.</p>
     <div class="kpi-grid">
-      <div class="kpi-card"><div class="kpi-icon" style="background:#f3e8ff"><i data-lucide="shopping-cart" style="color:#7c3aed"></i></div><div><div class="kpi-label">Pedidos via IA</div><div class="kpi-value" id="iaPedidos">---</div></div></div>
+      <div class="kpi-card"><div class="kpi-icon" style="background:#e8eefc"><i data-lucide="shopping-cart" style="color:#0b3b8f"></i></div><div><div class="kpi-label">Pedidos via IA</div><div class="kpi-value" id="iaPedidos">---</div></div></div>
       <div class="kpi-card"><div class="kpi-icon" style="background:#dcfce7"><i data-lucide="dollar-sign" style="color:#15803d"></i></div><div><div class="kpi-label">Receita IA</div><div class="kpi-value" id="iaReceita">---</div></div></div>
       <div class="kpi-card"><div class="kpi-icon" style="background:#dbeafe"><i data-lucide="users" style="color:#2563eb"></i></div><div><div class="kpi-label">Clientes</div><div class="kpi-value" id="iaClientes">---</div></div></div>
     </div>
@@ -11069,13 +11070,13 @@ async function renderIAVendas(){
       <button class="btn btn-sm btn-secondary" onclick="perguntarIAVendas('Quais sabores você recomenda?')">🍦 Sabores</button>
       <button class="btn btn-sm btn-secondary" onclick="perguntarIAVendas('Monte um combo de salgados e bolo para festa')">🎉 Combo Festa</button>
       <button class="btn btn-sm btn-secondary" onclick="perguntarIAVendas('Qual o assado mais vendido?')">🍗 Assados</button>
-      <button class="btn btn-sm btn-secondary" onclick="showView('meta-ia')" style="background:linear-gradient(135deg,#7c3aed,#4f46e5);color:#fff;border:none">🤖 Abrir Meta IA Completa</button>
+      <button class="btn btn-sm btn-secondary" onclick="showView('meta-ia')" style="background:linear-gradient(135deg,#0b3b8f,#092d73);color:#fff;border:none">🤖 Abrir Meta IA Completa</button>
     </div>
     <div class="grid-2">
       <div class="card" style="padding:0;overflow:hidden">
-        <div style="background:linear-gradient(135deg,#7c3aed,#4f46e5);padding:12px 16px;display:flex;align-items:center;gap:10px">
+        <div style="background:linear-gradient(135deg,#0b3b8f,#092d73);padding:12px 16px;display:flex;align-items:center;gap:10px">
           <div style="position:relative;width:32px;height:32px;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center;flex-shrink:0">
-            <span class="muse-mark" style="color:#7c3aed;font-size:16px">&#10022; &infin;</span>
+            <span class="muse-mark" style="color:#0b3b8f;font-size:16px">&#10022; &infin;</span>
             <span style="position:absolute;bottom:-2px;right:-2px;width:13px;height:13px;background:#1d9bf0;border-radius:50%;display:flex;align-items:center;justify-content:center;border:1.5px solid #fff">
               <svg width="7" height="7" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="4"><polyline points="20 6 9 17 4 12"/></svg>
             </span>
@@ -11083,7 +11084,7 @@ async function renderIAVendas(){
           <div style="color:#fff;font-size:13px"><b>Meta IA — Vendas</b> <span style="opacity:.8">• verificada</span></div>
         </div>
         <div class="chat-box" style="margin-top:0;border:none;border-radius:0">
-          <div class="chat-messages" id="iaVendasMsgs"><div class="chat-msg bot">Olá! Sou a <b>Meta IA</b> especialista em vendas <span style="display:inline-flex;align-items:center;justify-content:center;width:12px;height:12px;background:#1d9bf0;border-radius:50%;vertical-align:middle"><svg width="7" height="7" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="4"><polyline points="20 6 9 17 4 12"/></svg></span>. Recomendo produtos, monto combos de pães e assados e finalizo seu pedido! O que deseja?</div></div>
+          <div class="chat-messages" id="iaVendasMsgs"><div class="chat-msg bot">Olá! Sou a <b>Meta IA</b> especialista em vendas <span style="display:inline-flex;align-items:center;justify-content:center;width:12px;height:12px;background:#1d9bf0;border-radius:50%;vertical-align:middle"><svg width="7" height="7" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="4"><polyline points="20 6 9 17 4 12"/></svg></span>. Recomendo produtos, monto combos de produtos e finalizo seu pedido! O que deseja?</div></div>
           <div class="chat-input"><input id="iaVendasInput" placeholder="Pergunte sobre sabores, combos..." onkeypress="if(event.key==='Enter')enviarIAVendas()">
           <button onclick="enviarIAVendas()"><i data-lucide="send" style="width:16px;height:16px"></i></button></div></div>
         <div id="iaProdutosBox" style="padding:14px"></div></div>
@@ -11131,7 +11132,7 @@ async function renderCRM(){
       <div class="kpi-card"><div class="kpi-icon" style="background:#dbeafe"><i data-lucide="users" style="color:#2563eb"></i></div><div><div class="kpi-label">Total Clientes</div><div class="kpi-value" id="crmTotal">---</div></div></div>
       <div class="kpi-card"><div class="kpi-icon" style="background:#dcfce7"><i data-lucide="phone-call" style="color:#15803d"></i></div><div><div class="kpi-label">Contatos Hoje</div><div class="kpi-value" id="crmHoje">---</div></div></div>
       <div class="kpi-card"><div class="kpi-icon" style="background:#fef3c7"><i data-lucide="target" style="color:#92400e"></i></div><div><div class="kpi-label">Oportunidades</div><div class="kpi-value" id="crmOport">---</div></div></div>
-      <div class="kpi-card"><div class="kpi-icon" style="background:#f3e8ff"><i data-lucide="star" style="color:#7c3aed"></i></div><div><div class="kpi-label">Clientes VIP</div><div class="kpi-value" id="crmVip">---</div></div></div>
+      <div class="kpi-card"><div class="kpi-icon" style="background:#e8eefc"><i data-lucide="star" style="color:#0b3b8f"></i></div><div><div class="kpi-label">Clientes VIP</div><div class="kpi-value" id="crmVip">---</div></div></div>
     </div>
     <div class="card" style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn btn-primary" onclick="modalContatoCRM()"><i data-lucide="plus"></i> Novo Contato/Atendimento</button>
@@ -11221,7 +11222,7 @@ async function renderIfood(){
       <div class="kpi-card"><div class="kpi-icon" style="background:#dcfce7"><i data-lucide="link" style="color:#15803d"></i></div><div><div class="kpi-label">Status Conexão</div><div class="kpi-value" style="font-size:18px" id="ifStatus">---</div></div></div>
       <div class="kpi-card"><div class="kpi-icon" style="background:#fef3c7"><i data-lucide="shopping-bag" style="color:#92400e"></i></div><div><div class="kpi-label">Pedidos Hoje</div><div class="kpi-value" id="ifHoje">---</div></div></div>
       <div class="kpi-card"><div class="kpi-icon" style="background:#dbeafe"><i data-lucide="dollar-sign" style="color:#2563eb"></i></div><div><div class="kpi-label">Vendas iFood Hoje</div><div class="kpi-value" id="ifValor">---</div></div></div>
-      <div class="kpi-card"><div class="kpi-icon" style="background:#f3e8ff"><i data-lucide="bike" style="color:#7c3aed"></i></div><div><div class="kpi-label">Taxa Média</div><div class="kpi-value" id="ifTaxa">---</div></div></div>
+      <div class="kpi-card"><div class="kpi-icon" style="background:#e8eefc"><i data-lucide="bike" style="color:#0b3b8f"></i></div><div><div class="kpi-label">Taxa Média</div><div class="kpi-value" id="ifTaxa">---</div></div></div>
     </div>
     <div class="card">
       <div class="card-title"><i data-lucide="settings-2"></i> Configuração da Integração</div>
@@ -11418,11 +11419,11 @@ async function renderMetas(){
       <div class="kpi-card"><div class="kpi-icon" style="background:#dbeafe"><i data-lucide="dollar-sign" style="color:#2563eb"></i></div><div><div class="kpi-label">Vendas do Mês</div><div class="kpi-value" id="metaVendasMes">---</div></div></div>
       <div class="kpi-card"><div class="kpi-icon" style="background:#dcfce7"><i data-lucide="cooking-pot" style="color:#15803d"></i></div><div><div class="kpi-label">Itens Vendidos</div><div class="kpi-value" id="metaPicolesMes">---</div></div></div>
       <div class="kpi-card"><div class="kpi-icon" style="background:#fef3c7"><i data-lucide="target" style="color:#92400e"></i></div><div><div class="kpi-label">Metas Ativas</div><div class="kpi-value" id="metaAtivas">---</div></div></div>
-      <div class="kpi-card"><div class="kpi-icon" style="background:#f3e8ff"><i data-lucide="trophy" style="color:#7c3aed"></i></div><div><div class="kpi-label">Metas Atingidas</div><div class="kpi-value" id="metaAtingidas">---</div></div></div>
+      <div class="kpi-card"><div class="kpi-icon" style="background:#e8eefc"><i data-lucide="trophy" style="color:#0b3b8f"></i></div><div><div class="kpi-label">Metas Atingidas</div><div class="kpi-value" id="metaAtingidas">---</div></div></div>
     </div>
     <div class="card" style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn btn-primary" onclick="modalMeta()"><i data-lucide="plus"></i> Nova Meta</button>
-      <button class="btn btn-secondary" style="background:linear-gradient(135deg,#7c3aed,#4f46e5);color:#fff;border:none" onclick="sugerirMetasIA()"><span class="muse-mark">&#10022; &infin;</span> Sugerir Metas com IA</button>
+      <button class="btn btn-secondary" style="background:linear-gradient(135deg,#0b3b8f,#092d73);color:#fff;border:none" onclick="sugerirMetasIA()"><span class="muse-mark">&#10022; &infin;</span> Sugerir Metas com IA</button>
       <button class="btn btn-secondary" onclick="toast('Cópia de metas do mês anterior ainda não existe — nenhuma meta foi copiada.','info')"><i data-lucide="copy"></i> Copiar do Mês Anterior</button>
     </div>
     <div class="card" id="metasProgresso" style="margin-top:16px"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando metas...</p></div></div>`;
@@ -11526,17 +11527,17 @@ function renderMetaIA(){
       <button class="btn btn-sm btn-secondary" onclick="perguntarIA('Como estão as metas?')">🎯 Metas</button>
       <button class="btn btn-sm btn-secondary" onclick="perguntarIA('Dicas para aumentar vendas')">💡 Dicas</button>
       <button class="btn btn-sm btn-secondary" onclick="perguntarIA('Resumo geral')">📋 Resumo</button>
-      <button class="btn btn-sm btn-secondary" style="background:#f3e8ff;border-color:#7c3aed;color:#7c3aed" onclick="perguntarIA('Como abrir o caixa?')">❓ Ajuda: Caixa</button>
-      <button class="btn btn-sm btn-secondary" style="background:#f3e8ff;border-color:#7c3aed;color:#7c3aed" onclick="perguntarIA('Como fazer uma venda?')">❓ Ajuda: Venda</button>
-      <button class="btn btn-sm btn-secondary" style="background:#f3e8ff;border-color:#7c3aed;color:#7c3aed" onclick="perguntarIA('Como cadastrar produto?')">❓ Ajuda: Produto</button>
-      <button class="btn btn-sm btn-secondary" style="background:#f3e8ff;border-color:#7c3aed;color:#7c3aed" onclick="perguntarIA('Primeiro acesso, por onde começo?')">❓ Primeiros Passos</button>
+      <button class="btn btn-sm btn-secondary" style="background:#e8eefc;border-color:#0b3b8f;color:#0b3b8f" onclick="perguntarIA('Como abrir o caixa?')">❓ Ajuda: Caixa</button>
+      <button class="btn btn-sm btn-secondary" style="background:#e8eefc;border-color:#0b3b8f;color:#0b3b8f" onclick="perguntarIA('Como fazer uma venda?')">❓ Ajuda: Venda</button>
+      <button class="btn btn-sm btn-secondary" style="background:#e8eefc;border-color:#0b3b8f;color:#0b3b8f" onclick="perguntarIA('Como cadastrar produto?')">❓ Ajuda: Produto</button>
+      <button class="btn btn-sm btn-secondary" style="background:#e8eefc;border-color:#0b3b8f;color:#0b3b8f" onclick="perguntarIA('Primeiro acesso, por onde começo?')">❓ Primeiros Passos</button>
       <button class="btn btn-sm btn-secondary" style="background:#ecfdf5;border-color:#059669;color:#059669" onclick="perguntarIA('corrigir: ')">📝 Corretor</button>
       <button class="btn btn-sm btn-secondary" style="background:#fffbeb;border-color:#d97706;color:#d97706" onclick="perguntarIA('Quais as leis sanitárias para padaria e assados?')">⚖️ Legislação</button>
     </div>
     <div class="card" style="padding:0;overflow:hidden">
-      <div style="background:linear-gradient(135deg,#7c3aed,#4f46e5);padding:14px 20px;display:flex;align-items:center;gap:12px">
+      <div style="background:linear-gradient(135deg,#0b3b8f,#092d73);padding:14px 20px;display:flex;align-items:center;gap:12px">
         <div style="position:relative;width:42px;height:42px;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center;flex-shrink:0">
-          <i data-lucide="brain-circuit" style="color:#7c3aed;width:22px;height:22px"></i>
+          <i data-lucide="brain-circuit" style="color:#0b3b8f;width:22px;height:22px"></i>
           <span style="position:absolute;bottom:-2px;right:-2px;width:16px;height:16px;background:#1d9bf0;border-radius:50%;display:flex;align-items:center;justify-content:center;border:2px solid #fff">
             <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="4"><polyline points="20 6 9 17 4 12"/></svg>
           </span>
@@ -11556,7 +11557,7 @@ function renderMetaIA(){
       </div>
       <div id="iaChat" style="height:420px;overflow-y:auto;padding:20px;background:#f8fafc">
         <div style="display:flex;gap:10px;margin-bottom:14px">
-          <div style="position:relative;width:36px;height:36px;border-radius:50%;background:linear-gradient(135deg,#7c3aed,#4f46e5);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:bold;flex-shrink:0">
+          <div style="position:relative;width:36px;height:36px;border-radius:50%;background:linear-gradient(135deg,#0b3b8f,#092d73);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:bold;flex-shrink:0">
             <span class="muse-mark" style="font-size:16px">&#10022; &infin;</span>
             <span style="position:absolute;bottom:-2px;right:-2px;width:12px;height:12px;background:#1d9bf0;border-radius:50%;display:flex;align-items:center;justify-content:center;border:1.5px solid #fff">
               <svg width="7" height="7" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="4"><polyline points="20 6 9 17 4 12"/></svg>
@@ -11580,18 +11581,18 @@ async function enviarIA(){
   const msg = input.value; if(!msg) return;
   const chat = document.getElementById('iaChat');
   chat.innerHTML += `<div style="display:flex;gap:10px;margin-bottom:14px;justify-content:flex-end">
-    <div style="background:linear-gradient(135deg,#7c3aed,#4f46e5);color:#fff;border-radius:12px 12px 4px 12px;padding:12px 16px;max-width:80%;font-size:14px;line-height:1.6">${msg}</div>
+    <div style="background:linear-gradient(135deg,#0b3b8f,#092d73);color:#fff;border-radius:12px 12px 4px 12px;padding:12px 16px;max-width:80%;font-size:14px;line-height:1.6">${msg}</div>
     <div style="width:36px;height:36px;border-radius:50%;background:#e2e8f0;color:#475569;display:flex;align-items:center;justify-content:center;font-weight:bold;flex-shrink:0">EU</div>
   </div>`;
   input.value = ''; chat.scrollTop = chat.scrollHeight;
   // Typing indicator
-  chat.innerHTML += `<div id="iaTyping" style="display:flex;gap:10px;margin-bottom:14px"><div style="position:relative;width:36px;height:36px;border-radius:50%;background:linear-gradient(135deg,#7c3aed,#4f46e5);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:bold;flex-shrink:0"><span class="muse-mark" style="font-size:16px">&#10022; &infin;</span><span style="position:absolute;bottom:-2px;right:-2px;width:12px;height:12px;background:#1d9bf0;border-radius:50%;display:flex;align-items:center;justify-content:center;border:1.5px solid #fff"><svg width="7" height="7" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="4"><polyline points="20 6 9 17 4 12"/></svg></span></div><div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:12px 16px;font-size:14px;color:#94a3b8">Analisando dados...</div></div>`;
+  chat.innerHTML += `<div id="iaTyping" style="display:flex;gap:10px;margin-bottom:14px"><div style="position:relative;width:36px;height:36px;border-radius:50%;background:linear-gradient(135deg,#0b3b8f,#092d73);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:bold;flex-shrink:0"><span class="muse-mark" style="font-size:16px">&#10022; &infin;</span><span style="position:absolute;bottom:-2px;right:-2px;width:12px;height:12px;background:#1d9bf0;border-radius:50%;display:flex;align-items:center;justify-content:center;border:1.5px solid #fff"><svg width="7" height="7" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="4"><polyline points="20 6 9 17 4 12"/></svg></span></div><div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:12px 16px;font-size:14px;color:#94a3b8">Analisando dados...</div></div>`;
   chat.scrollTop = chat.scrollHeight;
   try {
     const r = await apiPOST('/api/meta-ia/chat', {...userPayload(), mensagem: msg});
     document.getElementById('iaTyping').remove();
     chat.innerHTML += `<div style="display:flex;gap:10px;margin-bottom:14px">
-      <div style="position:relative;width:36px;height:36px;border-radius:50%;background:linear-gradient(135deg,#7c3aed,#4f46e5);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:bold;flex-shrink:0"><span class="muse-mark" style="font-size:16px">&#10022; &infin;</span><span style="position:absolute;bottom:-2px;right:-2px;width:12px;height:12px;background:#1d9bf0;border-radius:50%;display:flex;align-items:center;justify-content:center;border:1.5px solid #fff"><svg width="7" height="7" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="4"><polyline points="20 6 9 17 4 12"/></svg></span></div>
+      <div style="position:relative;width:36px;height:36px;border-radius:50%;background:linear-gradient(135deg,#0b3b8f,#092d73);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:bold;flex-shrink:0"><span class="muse-mark" style="font-size:16px">&#10022; &infin;</span><span style="position:absolute;bottom:-2px;right:-2px;width:12px;height:12px;background:#1d9bf0;border-radius:50%;display:flex;align-items:center;justify-content:center;border:1.5px solid #fff"><svg width="7" height="7" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="4"><polyline points="20 6 9 17 4 12"/></svg></span></div>
       <div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px 12px 12px 4px;padding:12px 16px;max-width:85%;font-size:14px;line-height:1.7;white-space:pre-wrap">${r.resposta || 'Desculpe, não entendi. Tente perguntar sobre vendas, estoque ou metas.'}</div>
     </div>`;
   } catch(e) {
@@ -13517,9 +13518,14 @@ async function restaurarSessao(){
 async function enviarAvaliacao(id,total){const respostas=Array.from({length:total},(_,i)=>document.getElementById(`curso-${id}-resp-${i}`).value);if(respostas.some(x=>!x.trim())){toast('Responda todas as perguntas.','error');return}const senha=await confirmarComSenha('Enviar avaliação','A nota será registrada no seu cadastro.');if(!senha)return;const r=await apiPOST('/api/treinamentos/avaliar',{...userPayload(),senha_usuario:senha,treinamento_id:id,respostas});if(r.sucesso)toast(`Nota: ${r.nota}% · ${r.aprovado?'Aprovado':'Não atingiu 70%'}`);else toast(r.erro||'Não foi possível registrar.','error')}
 async function carregarAlmoxarifado(){const senha=await confirmarComSenha('Consultar almoxarifado','Apenas a administração da matriz pode acessar.');if(!senha)return;const r=await apiPOST('/api/almoxarifado/listar',{...userPayload(),senha_usuario:senha});const a=document.getElementById('almoxAlert');if(!a)return;if(r.erro){a.textContent=r.erro;return}a.innerHTML=`<div class="alert-item ${r.alertas?.length?'alerta':'sucesso'}"><i data-lucide="${r.alertas?.length?'triangle-alert':'circle-check'}"></i><span><b>Assistente de estoque:</b> ${r.mensagem_ia||'Estoque atualizado.'}</span></div>`;document.getElementById('almoxTable').innerHTML=tabelaSimples(r.itens||[],[{chave:'nome',titulo:'Material'},{chave:'codigo',titulo:'Código'},{chave:'categoria',titulo:'Categoria'},{chave:'quantidade',titulo:'Saldo'},{chave:'quantidade_minima',titulo:'Mínimo'},{chave:'unidade',titulo:'Unidade'},{chave:'quantidade',titulo:'Alerta',render:d=>Number(d.quantidade)<=Number(d.quantidade_minima)?'<span class="badge danger">REPOR</span>':'<span class="badge ok">OK</span>'}],d=>`<button class="btn btn-sm btn-secondary" onclick="movimentarMaterial(${d.id},'entrada')">Entrada</button> <button class="btn btn-sm btn-secondary" onclick="movimentarMaterial(${d.id},'saida')">Saída</button>`);lucide.createIcons()}
 async function renderAlmoxarifado(){
-  const c=document.getElementById('content');c.innerHTML=`<h1 class="page-title">Almoxarifado</h1><p class="page-sub">Materiais, quantidades e alertas inteligentes de reposição.</p><div id="almoxAlert"></div>
-  <div class="card"><h3>Cadastrar material</h3><div class="form-grid"><div class="form-group"><label>Nome do material</label><input id="almNome"></div><div class="form-group"><label>Código (opcional)</label><input id="almCodigo"></div><div class="form-group"><label>Categoria</label><input id="almCategoria"></div><div class="form-group"><label>Unidade (un, cx, kg...)</label><input id="almUnidade" value="un"></div><div class="form-group"><label>Quantidade atual</label><input id="almQuantidade" type="number" min="0" step="0.01"></div><div class="form-group"><label>Estoque mínimo para alerta</label><input id="almMinimo" type="number" min="0" step="0.01"></div></div><button class="btn btn-primary" style="margin-top:12px" onclick="salvarMaterialAlmox()">Salvar material</button></div>
-  <div class="card"><h3>Estoque de materiais</h3><div id="almoxTable"></div></div>`;await carregarAlmoxarifado();lucide.createIcons();
+  const c=document.getElementById('content');c.innerHTML=`<h1 class="page-title">Almoxarifado</h1><p class="page-sub">Confirme a senha para consultar o almoxarifado.</p>`;
+  const senha=await confirmarComSenha('Consultar almoxarifado','Apenas a administração da matriz pode acessar.');
+  if(!senha){ toast('Consulta ao almoxarifado cancelada.'); showView('dashboard'); return; }
+  c.innerHTML=`<h1 class="page-title">Almoxarifado</h1><p class="page-sub">Materiais, quantidades e alertas inteligentes de reposição.</p><div id="almoxAlert"></div>
+  <div class="card"><h3>Novo material</h3><div class="form-row"><div class="form-group"><label>Nome</label><input id="almNome"></div><div class="form-group"><label>Código</label><input id="almCodigo"></div><div class="form-group"><label>Categoria</label><input id="almCategoria"></div></div><div class="form-row"><div class="form-group"><label>Quantidade</label><input id="almQuantidade" type="number" step="any"></div><div class="form-group"><label>Mínimo</label><input id="almMinimo" type="number" step="any"></div><div class="form-group"><label>Unidade</label><input id="almUnidade" value="un"></div></div><button class="btn btn-primary" onclick="salvarMaterialAlmox()">Salvar material</button></div>
+  <div class="card"><h3>Estoque de materiais</h3><div id="almoxTable"></div></div>`;
+  const r=await apiPOST('/api/almoxarifado/listar',{...userPayload(),senha_usuario:senha});const a=document.getElementById('almoxAlert');if(!a)return;if(r.erro){a.textContent=r.erro;return}a.innerHTML=`<div class="alert-item ${r.alertas?.length?'alerta':'sucesso'}"><span><b>Assistente de estoque:</b> ${r.mensagem_ia||'Estoque atualizado.'}</span></div>`;document.getElementById('almoxTable').innerHTML=tabelaSimples(r.itens||[],[{chave:'nome',titulo:'Material'},{chave:'codigo',titulo:'Código'},{chave:'categoria',titulo:'Categoria'},{chave:'quantidade',titulo:'Saldo'},{chave:'quantidade_minima',titulo:'Mínimo'},{chave:'unidade',titulo:'Unidade'},{chave:'quantidade',titulo:'Alerta',render:d=>Number(d.quantidade)<=Number(d.quantidade_minima)?'<span class="badge danger">REPOR</span>':'<span class="badge ok">OK</span>'}],d=>`<button class="btn btn-sm btn-secondary" onclick="movimentarMaterial(${d.id},'entrada')">Entrada</button> <button class="btn btn-sm btn-secondary" onclick="movimentarMaterial(${d.id},'saida')">Saída</button>`);
+  lucide.createIcons();
 }
 async function salvarMaterialAlmox(){const nome=document.getElementById('almNome').value.trim();const quantidade=Number(document.getElementById('almQuantidade').value);const quantidade_minima=Number(document.getElementById('almMinimo').value);if(!nome||!Number.isFinite(quantidade)||!Number.isFinite(quantidade_minima)){toast('Preencha nome, quantidade e mínimo.','error');return}const senha=await confirmarComSenha('Cadastrar material no almoxarifado','Confirme sua senha.');if(!senha)return;const r=await apiPOST('/api/almoxarifado/salvar',{...userPayload(),senha_usuario:senha,nome,codigo:document.getElementById('almCodigo').value,categoria:document.getElementById('almCategoria').value,unidade:document.getElementById('almUnidade').value,quantidade,quantidade_minima});if(r.sucesso){toast('Material salvo.');renderAlmoxarifado()}else toast(r.erro||'Erro ao salvar.','error')}
 async function movimentarMaterial(id,tipo){const quantidade=Number(prompt(`Quantidade para ${tipo==='entrada'?'entrada':'saída'}:`));if(!Number.isFinite(quantidade)||quantidade<=0)return;const senha=await confirmarComSenha('Registrar '+tipo+' de material','Quantidade: '+quantidade);if(!senha)return;const r=await apiPOST('/api/almoxarifado/movimentar',{...userPayload(),senha_usuario:senha,item_id:id,tipo,quantidade});if(r.sucesso){toast('Estoque atualizado.');carregarAlmoxarifado()}else toast(r.erro||'Erro ao movimentar.','error')}
@@ -13587,7 +13593,7 @@ async function renderSiteStats(){
     <div class="kpi-card"><div class="kpi-icon" style="background:#fef3c7"><i data-lucide="eye"></i></div><div><div class="kpi-label">Acessos Hoje</div><div class="kpi-value" id="kpiAcessoHoje">-</div><div class="kpi-sub">Visitas no site</div></div></div>
     <div class="kpi-card"><div class="kpi-icon" style="background:#dcfce7"><i data-lucide="users"></i></div><div><div class="kpi-label">Clientes Cadastrados Hoje</div><div class="kpi-value" id="kpiClientesHoje">-</div><div class="kpi-sub">Novos cadastros</div></div></div>
     <div class="kpi-card"><div class="kpi-icon" style="background:#dbeafe"><i data-lucide="shopping-cart"></i></div><div><div class="kpi-label">Pedidos Hoje</div><div class="kpi-value" id="kpiPedidosHoje">-</div><div class="kpi-sub">Pedidos do site</div></div></div>
-    <div class="kpi-card"><div class="kpi-icon" style="background:#f3e8ff"><i data-lucide="user-plus"></i></div><div><div class="kpi-label">Total Clientes Site</div><div class="kpi-value" id="kpiTotalClientes">-</div><div class="kpi-sub">Base completa</div></div></div>
+    <div class="kpi-card"><div class="kpi-icon" style="background:#e8eefc"><i data-lucide="user-plus"></i></div><div><div class="kpi-label">Total Clientes Site</div><div class="kpi-value" id="kpiTotalClientes">-</div><div class="kpi-sub">Base completa</div></div></div>
   </div>
   <div class="grid-2">
     <div class="card"><div class="card-header"><div class="card-title">Cadastros por Data</div></div><div id="chartClientesData" style="height:260px"></div></div>
@@ -16926,7 +16932,7 @@ function injetarCSSMeeting(){
   if(document.getElementById('cssMeetingV6')) return;
   var st = document.createElement('style');
   st.id = 'cssMeetingV6';
-  st.textContent = '#meetingDock{position:fixed;right:16px;bottom:16px;width:302px;max-width:calc(100vw - 32px);z-index:1200;background:#fff;border:1px solid #e5e0d4;border-radius:12px;box-shadow:0 8px 30px rgba(9,45,115,.20);font-family:Quicksand,sans-serif;overflow:hidden}'
+  st.textContent = '#meetingDock{position:fixed;right:16px;bottom:88px;width:302px;max-width:calc(100vw - 32px);z-index:1200;background:#fff;border:1px solid #e5e0d4;border-radius:12px;box-shadow:0 8px 30px rgba(9,45,115,.20);font-family:Quicksand,sans-serif;overflow:hidden}'
     + '#meetingDock.arrastando{box-shadow:0 14px 40px rgba(9,45,115,.30)}'
     + '#meetingDock.arrastando .dock-head{cursor:grabbing}'
     + '#meetingDock .dock-head{background:#092d73;color:#fff;padding:10px 12px;display:flex;align-items:center;gap:8px;cursor:grab;touch-action:none;user-select:none;font-size:13px}'
