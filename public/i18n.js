@@ -792,6 +792,7 @@
     ['Jurídico', 'Legal', 'Legal'],
     ['Planejamento & Consultoria', 'Planning & Consulting', 'Planificación y consultoría'],
     ['Permissões de Acesso', 'Access Permissions', 'Permisos de acceso'],
+    ['Contabilidade — DRE, Plano de contas, Balancete e Balanço', 'Accounting — Income Statement, Chart of Accounts, Trial Balance and Balance Sheet', 'Contabilidad — Estado de resultados, Plan de cuentas, Balance de comprobación y Balance general'],
     ['Configurações', 'Settings', 'Configuración'],
     ['Notificações', 'Notifications', 'Notificaciones'],
     ['Enviar teste', 'Send test', 'Enviar prueba'],
