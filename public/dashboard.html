@@ -2100,11 +2100,97 @@ function _sanitizarErroApi(erro){
   try{ if(window.LCA_I18N&&LCA_I18N.sanitizarErro) return LCA_I18N.sanitizarErro(erro); }catch(e){}
   return erro;
 }
+/* ===== Autorização do administrador na hora (2026-12-16) =====
+   Usuário sem permissão clica na tela/ação: o pedido vai ao
+   administrador e ele autoriza passando o cartão (leitor digita o
+   código), lendo o QR do crachá ou digitando matrícula + senha dele.
+   A concessão vale só para aquela tela (5 min) ou ação (uso único),
+   sem elevar o perfil; o servidor confere e registra em auditoria. */
+var _concessoesAdm = {}; /* chave tela/ação -> {token, expira} */
+function _tokenConcessaoAdm(chave){
+  var c = _concessoesAdm[chave] || _concessoesAdm[currentView];
+  if(!c){ for(var k in _concessoesAdm){ if(_concessoesAdm[k] && Date.now() < _concessoesAdm[k].expira){ c = _concessoesAdm[k]; break; } } }
+  return (c && Date.now() < c.expira) ? c.token : '';
+}
+function _viewAutorizadaAdm(view){
+  var c = _concessoesAdm[view];
+  return !!(c && Date.now() < c.expira);
+}
+async function pedirAutorizacaoAdm(alvo){
+  /* alvo: {modulo, acao, descricao} — devolve true se autorizado. */
+  if(!currentUser || !currentSessionToken) return false;
+  var chave = alvo.acao || alvo.modulo || '';
+  if(_tokenConcessaoAdm(chave)) return true;
+  var pedido = await _apiPOSTExecutar('/api/autorizacoes/solicitar', {modulo: alvo.modulo||'', acao: alvo.acao||'', descricao: alvo.descricao||''});
+  if(!pedido || !pedido.sucesso){ toast((pedido && pedido.erro) || 'Não foi possível pedir autorização ao administrador.', 'error'); return false; }
+  var autorizacaoId = pedido.autorizacao_id;
+  return new Promise(resolve=>{
+    var root = document.getElementById('confirmPasswordContainer') || document.body;
+    var overlay = document.createElement('div');
+    overlay.className = 'modal-overlay'; overlay.style.zIndex = '360';
+    overlay.innerHTML = `<div class="modal" style="max-width:460px">
+      <h3><i data-lucide="shield-check"></i> Autorização do administrador</h3>
+      <p class="card-sub" style="margin:8px 0">Você não tem permissão para <b>${escaparHtmlIntegracao(alvo.descricao || alvo.modulo || alvo.acao || 'esta ação')}</b>. O pedido foi enviado ao administrador. Para autorizar agora: <b>passe o cartão</b>, <b>leia o QR do crachá</b> ou <b>digite a senha do administrador</b>. Vale só para esta ${alvo.acao ? 'ação' : 'tela'}, sem mudar o seu perfil.</p>
+      <div class="form-group"><label>Cartão do administrador (passe no leitor)</label><input id="autCartao" data-sem-mascara autocomplete="off" placeholder="Passe o cartão aqui"></div>
+      <div class="form-group"><label>QR do crachá do administrador</label><input id="autQr" data-sem-mascara autocomplete="off" placeholder="Leia o QR ou cole o conteúdo"></div>
+      <div class="form-group"><label>Matrícula do administrador</label><input id="autMatricula" autocomplete="off" placeholder="Matrícula do ADM"></div>
+      <div class="form-group"><label>Senha do administrador</label><input id="autSenha" type="password" autocomplete="off" placeholder="Senha do ADM"></div>
+      <p id="autErro" style="color:#dc2626;font-size:13px;margin:6px 0;display:none"></p>
+      <div class="form-actions">
+        <button class="btn btn-secondary" type="button" data-cancelar>Cancelar</button>
+        <button class="btn btn-primary" type="button" data-autorizar><i data-lucide="check"></i> Autorizar</button>
+      </div></div>`;
+    root.appendChild(overlay);
+    try{ instalarOlhosDeSenha(overlay); }catch(e){}
+    lucide.createIcons();
+    var concluido = false;
+    var fechar = v=>{ if(concluido) return; concluido = true; overlay.remove(); resolve(v); };
+    overlay.querySelector('[data-cancelar]').onclick = ()=>fechar(false);
+    overlay.onclick = e=>{ if(e.target === overlay) fechar(false); };
+    var enviar = async meio=>{
+      var erroEl = overlay.querySelector('#autErro');
+      var corpo = {autorizacao_id: autorizacaoId, meio: meio};
+      var headersExtra = {};
+      if(meio === 'cartao') corpo.codigo = overlay.querySelector('#autCartao').value.trim();
+      if(meio === 'qr') corpo.codigo = overlay.querySelector('#autQr').value.trim();
+      if(meio === 'senha'){ corpo.matricula_adm = overlay.querySelector('#autMatricula').value.trim(); headersExtra['X-Admin-Confirm-Password'] = overlay.querySelector('#autSenha').value; }
+      var btn = overlay.querySelector('[data-autorizar]'); btn.disabled = true;
+      try{
+        var resp = await fetch(apiUrl('/api/autorizacoes/autorizar-adm'), {method:'POST', headers:{'Content-Type':'application/json', Authorization:'Bearer '+currentSessionToken, ...headersExtra}, body: JSON.stringify(corpo), cache:'no-store'});
+        var r = await resp.json().catch(()=>({}));
+        if(resp.ok && r.sucesso && r.token){
+          _concessoesAdm[chave] = {token: r.token, expira: Date.parse(r.expira_em) || (Date.now()+5*60*1000)};
+          toast(r.mensagem || 'Autorizado pelo administrador.');
+          fechar(true);
+          return;
+        }
+        erroEl.textContent = _sanitizarErroApi(r.erro || 'Não foi possível autorizar. Confira e tente de novo.');
+        erroEl.style.display = 'block';
+      }catch(e){
+        erroEl.textContent = 'Sem conexão com o servidor — nada foi autorizado.';
+        erroEl.style.display = 'block';
+      }
+      btn.disabled = false;
+    };
+    overlay.querySelector('[data-autorizar]').onclick = ()=>{
+      if(overlay.querySelector('#autCartao').value.trim()) return enviar('cartao');
+      if(overlay.querySelector('#autQr').value.trim()) return enviar('qr');
+      return enviar('senha');
+    };
+    /* Leitor de cartão/QR digita o código e manda Enter: autoriza na hora. */
+    overlay.querySelector('#autCartao').addEventListener('keydown', e=>{ if(e.key === 'Enter'){ e.preventDefault(); enviar('cartao'); } });
+    overlay.querySelector('#autQr').addEventListener('keydown', e=>{ if(e.key === 'Enter'){ e.preventDefault(); enviar('qr'); } });
+    overlay.querySelector('#autSenha').addEventListener('keydown', e=>{ if(e.key === 'Enter'){ e.preventDefault(); enviar('senha'); } });
+    setTimeout(()=>{ try{ overlay.querySelector('#autCartao').focus(); }catch(e){} }, 50);
+  });
+}
+window.pedirAutorizacaoAdm = pedirAutorizacaoAdm;
 async function apiGET(path, options={}){
   if(!conexaoServidorLigada()) return {erro:'Conexão com o servidor desligada — não foi possível consultar. Ligue a conexão no Gerente do Ambiente.', modoLocal:true, offline:true};
   try{
     const headers={};if(currentSessionToken)headers.Authorization='Bearer '+currentSessionToken;
     if(options?.adminPassword)headers['X-Admin-Confirm-Password']=String(options.adminPassword);
+    const _tokAut=_tokenConcessaoAdm(currentView); if(_tokAut)headers['X-Autorizacao-Adm']=_tokAut;
     // Cache-buster para nunca pegar dado antigo do início do login
     const sep = path.includes('?') ? '&' : '?';
     const url = apiUrl(path)+sep+'_cb='+Date.now();
@@ -2112,6 +2198,10 @@ async function apiGET(path, options={}){
     const data=await response.json().catch(()=>({}));
     if(response.status===402&&data&&data.assinatura_bloqueada){ try{ toast(data.erro||'Assinatura bloqueada.','error'); carregarBannerAssinatura(); }catch(e){} }
     if(response.ok&&(!data||Object.keys(data).length===0))return{erro:'O servidor retornou uma consulta vazia.'};
+    if(response.status===403 && !options?.semAutorizacaoAdm && currentUser && /permiss|administrador\/master/i.test(String(data.erro||''))){
+      const okAut = await pedirAutorizacaoAdm({modulo: currentView, descricao: 'consultar ' + String(path).split('?')[0]});
+      if(okAut) return apiGET(path, {...options, semAutorizacaoAdm:true});
+    }
     return response.ok?data:{...data,erro:_sanitizarErroApi(data.erro||`Falha na consulta (HTTP ${response.status}).`)};
   }catch(error){return{erro:_sanitizarErroApi('Servidor offline ou resposta inválida: '+error.message)};}
 }
@@ -2120,7 +2210,7 @@ function requerConfirmacaoDeSenha(path){
   if(['/api/site/cliente/cadastro','/api/site/cliente/login','/api/site/pedido','/api/site/acesso'].includes(rota))return false;
   if(rota.startsWith('/api/grupo/'))return false; /* grupo/diretoria: a sessao ja autoriza; senha_diretoria e campo proprio */
   if(rota.startsWith('/api/assinatura/')||rota.startsWith('/api/plataforma/')||rota.startsWith('/api/ponte-edras/')||rota.startsWith('/api/conector-ia/')||rota.startsWith('/api/dois-fatores/'))return false; /* cobranca/ponte: ADM da empresa / allowlist da plataforma autorizam */
-  return /\/(salvar|criar|editar|excluir|arquivar|registrar|configurar|config|converter)$/.test(rota)||['/api/agenda','/api/post-its','/api/pdv/usuario/ponto','/api/perfis-permissao','/api/integracoes/personalizadas','/api/funcionarios/permissao','/api/caixa/movimento','/api/controle-sistema/mensagem','/api/backup/configuracoes','/api/bot/config','/api/bot/regras','/api/fidelidade/ajustar'].includes(rota);
+  return /\/(salvar|criar|editar|excluir|arquivar|registrar|configurar|config|converter|decidir|estornar|cancelar|pagar|aprovar|transferir)$/.test(rota)||['/api/caixa/fechar','/api/tesouraria/fechar'].includes(rota)||['/api/agenda','/api/post-its','/api/pdv/usuario/ponto','/api/perfis-permissao','/api/integracoes/personalizadas','/api/funcionarios/permissao','/api/caixa/movimento','/api/controle-sistema/mensagem','/api/backup/configuracoes','/api/bot/config','/api/bot/regras','/api/fidelidade/ajustar'].includes(rota);
 }
 function temDadosUtilizaveis(payload){
   const ignorar=new Set(['matricula','funcionario_id','usuario','senha','senha_adm','senha_usuario','senha_confirmacao','__qrValidado']);
@@ -2210,6 +2300,7 @@ async function _apiPOSTExecutar(path, data){
     const headers={'Content-Type':'application/json'};if(currentSessionToken)headers.Authorization='Bearer '+currentSessionToken;
     const _idem=_chaveIdempotenciaPara(path,payload); if(_idem)headers['Idempotency-Key']=_idem.chave;
     if(senhaConfirmacao)headers['X-Confirm-Password']=String(senhaConfirmacao);
+    const _tokAutPost=_tokenConcessaoAdm(String(path).split('?')[0]); if(_tokAutPost)headers['X-Autorizacao-Adm']=_tokAutPost;
     if(senhaAdmin)headers['X-Admin-Confirm-Password']=String(senhaAdmin);
     if(senhaOperador)headers['X-Operator-Confirm-Password']=String(senhaOperador);
     const sep = path.includes('?') ? '&' : '?';
@@ -2221,6 +2312,16 @@ async function _apiPOSTExecutar(path, data){
     if(_to) clearTimeout(_to);
     const result=await response.json().catch(()=>({}));
     if(response.status===402&&result&&result.assinatura_bloqueada){ try{ toast(result.erro||'Assinatura bloqueada.','error'); carregarBannerAssinatura(); }catch(e){} }
+    if(response.status===403 && currentUser && !String(path).startsWith('/api/autorizacoes/') && /permiss|administrador\/master/i.test(String(result.erro||''))){
+      const okAut = await pedirAutorizacaoAdm({modulo: currentView, acao: String(path).split('?')[0], descricao: 'executar ' + String(path).split('?')[0]});
+      if(okAut){
+        headers['X-Autorizacao-Adm'] = _tokenConcessaoAdm(String(path).split('?')[0]);
+        const resp2 = await fetch(url,{method:'POST',headers,body:JSON.stringify(payload), cache:'no-store'});
+        const result2 = await resp2.json().catch(()=>({}));
+        if(resp2.ok && result2 && typeof result2==='object' && Object.keys(result2).length){ _concluirIdempotencia(_idem,true); return result2; }
+        return {...result2,erro:_sanitizarErroApi(result2.erro||`Falha ao salvar (HTTP ${resp2.status}).`)};
+      }
+    }
     if(!response.ok)return{...result,erro:_sanitizarErroApi(result.erro||`Falha ao salvar (HTTP ${response.status}).`)};
     if(!result||typeof result!=='object'||Object.keys(result).length===0)return{erro:'O servidor retornou uma resposta vazia ou inválida.'};
     _concluirIdempotencia(_idem,true);
@@ -2547,7 +2648,7 @@ function showView(view){
      (operador/caixa/vendedor/atendente). Antes o item aparecia no menu
      (o perfil inclui os comuns), mas o clique caía aqui e voltava para
      'pdv-usuario', então o usuário nunca abria a tela. */
-  if(isPdvUser()){ const _pdv=['pdv-usuario','caixa','ponto-usuario','consultas-usuario','dashboard','agenda','post-its','calculadora','meeting','dois-fatores','minha-avaliacao','termometro-lideranca']; if(String(currentUser?.role||'').toLowerCase()==='atendente') _pdv.push('clientes'); if(!_pdv.includes(view)) view='pdv-usuario'; }
+  if(isPdvUser() && !_viewAutorizadaAdm(view)){ const _pdv=['pdv-usuario','caixa','ponto-usuario','consultas-usuario','dashboard','agenda','post-its','calculadora','meeting','dois-fatores','minha-avaliacao','termometro-lideranca']; if(String(currentUser?.role||'').toLowerCase()==='atendente') _pdv.push('clientes'); if(!_pdv.includes(view)){ pedirAutorizacaoAdm({modulo:view, descricao:'abrir a tela ' + view}).then(ok=>{ if(ok) showView(view); }); view='pdv-usuario'; } }
   /* Segmento: módulos fora do mapa do segmento publicado não abrem
      (também somem do menu em aplicarFiltroSegmentoMenu). Sem segmento
      publicado, ou com o segmento padrão (açougue/mercearia), tudo abre
@@ -2560,7 +2661,7 @@ function showView(view){
      não abre: mostra a mesma mensagem do Configurações e volta ao painel
      do usuário. Antes a verificação só cobria perfil.modulos e era
      contornada pela promoção a admin da matriz. */
-  if(!_isAdmin && perfil && view!=='dois-fatores' && !(view==='conector-ia' && window._conectorIaLiberado) && !(view==='recrutamento' && window._recrutamentoLiberado) && !(view==='avaliacao-pessoas' && window._recrutamentoLiberado) && !(view==='avaliacao-lideranca' && window._recrutamentoLiberado) && view!=='minha-avaliacao' && view!=='termometro-lideranca' && (MODULOS_SO_ADM_FRONT.includes(String(view)) || !perfil.modulos.includes(view))){ toast(MODULOS_SO_ADM_FRONT.includes(String(view)) ? 'Ação exclusiva do administrador/master. Contate a matriz.' : 'Você não tem permissão para acessar esta tela.'); view=isPdvUser() ? 'pdv-usuario' : 'dashboard'; }
+  if(!_isAdmin && perfil && !_viewAutorizadaAdm(view) && view!=='dois-fatores' && !(view==='conector-ia' && window._conectorIaLiberado) && !(view==='recrutamento' && window._recrutamentoLiberado) && !(view==='avaliacao-pessoas' && window._recrutamentoLiberado) && !(view==='avaliacao-lideranca' && window._recrutamentoLiberado) && view!=='minha-avaliacao' && view!=='termometro-lideranca' && (MODULOS_SO_ADM_FRONT.includes(String(view)) || !perfil.modulos.includes(view))){ pedirAutorizacaoAdm({modulo:view, descricao:'abrir a tela ' + view}).then(ok=>{ if(ok) showView(view); }); view=isPdvUser() ? 'pdv-usuario' : 'dashboard'; }
   if(!_voltandoTela && currentView && currentView !== view && currentView !== 'admin-geral'){
     historicoTelas.push(currentView);
     if(historicoTelas.length > 50) historicoTelas = historicoTelas.slice(-50);
@@ -10303,13 +10404,15 @@ function xmlNF(id){ window.open('/api/nf/'+id+'/xml', '_blank'); }
 // ===== AUTORIZACOES =====
 async function renderAutorizacoes(){
   const c = document.getElementById('content');
-  c.innerHTML = `<h1 class="page-title">Autorizações</h1><p class="page-sub">Aprove ou rejeite: venda sem comanda, remessa, recolhimento, estorno.</p>
+  c.innerHTML = `<h1 class="page-title">Autorizações</h1><p class="page-sub">Aprove ou rejeite: venda sem comanda, remessa, recolhimento, estorno e pedidos de permissão ao administrador (cartão, QR ou senha).</p>
     <div class="card" id="autTable"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
   lucide.createIcons();
   const r = await apiGET('/api/autorizacoes');
   document.getElementById('autTable').innerHTML = tabelaSimples(r.autorizacoes, [
     {chave:'tipo_acao',titulo:'Tipo'}, {chave:'dados_acao',titulo:'Valor',render:d=>fmt(d.dados_acao?.valor||0)},
-    {chave:'solicitante_nome',titulo:'Solicitado por'}, {chave:'meio_autorizacao',titulo:'Meio'},
+    {chave:'solicitante_nome',titulo:'Solicitado por'},
+    {chave:'dados_acao',titulo:'Tela/Ação',render:d=>escaparHtmlIntegracao((d.dados_acao&&(d.dados_acao.descricao||d.dados_acao.modulo||d.dados_acao.acao))||d.motivo||'-')},
+    {chave:'autorizador_nome',titulo:'Autorizado por'}, {chave:'meio_autorizacao',titulo:'Meio'},
     {chave:'status',titulo:'Status',render:d=>`<span class="badge ${d.status==='aprovada'?'ok':d.status==='negada'?'danger':'warn'}">${d.status||'-'}</span>`},
     {chave:'data_solicitacao',titulo:'Data',render:d=>new Date(d.data_solicitacao).toLocaleString('pt-BR')}
   ], d=>d.status==='pendente'?`<button class="btn btn-sm btn-primary" onclick="decidirAut(${d.id},'aprovada')"><i data-lucide="check"></i> Aprovar</button>
