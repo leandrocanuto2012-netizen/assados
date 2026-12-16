@@ -966,7 +966,7 @@ table.data-table{font-size:13px}
       <div><label for="cmCliente">Cliente (CRM)</label><select id="cmCliente"><option value="">Consumidor final</option></select></div>
       <div><label for="cmGarcom">Garçom / atendente</label><select id="cmGarcom"></select></div>
       <div><label for="cmObs">Observação</label><input id="cmObs" placeholder="Ex.: sem cebola, ponto da carne" /></div>
-      <div class="full actions"><button class="btn btn-accent" type="submit">Abrir comanda</button><span class="muted">A comanda nasce aberta — envie ao PDV para adicionar os itens; ao fechar, baixa o estoque e lança no caixa.</span></div>
+      <div class="full actions"><button class="btn btn-accent" type="submit">Abrir comanda</button><span class="muted">A comanda nasce aberta — adicione os itens no cartão da comanda ou envie ao PDV; ao fechar, baixa o estoque e lança no caixa.</span></div>
     </form>
   </div>
   <div id="comandasGrid" class="grid cards2" style="margin-top:14px"></div>
@@ -3825,6 +3825,12 @@ async function carregarComandasAbertas(){
     ? '<option value="">Selecione o nº da comanda</option>' + lista.map(c=>`<option value="${c.id}">${c.numero} - ${c.cliente_nome||'sem nome'} (${fmt(c.total)})</option>`).join('')
     : '<option value="">Nenhuma comanda aberta</option>';
   if(lista.some(c=>String(c.id)===String(selecionada))) sel.value=String(selecionada);
+  const cmdSel=lista.find(c=>String(c.id)===String(sel.value));
+  if(cmdSel && window._comandaItensCarregadosId!==String(cmdSel.id) && (cmdSel.itens||[]).length){
+    itensVendaTemp=(cmdSel.itens||[]).map(i=>({product_id:i.produto_id||i.product_id,produto_nome:i.nome||i.produto_nome||'Item',sku:i.sku||'',qty:Number(i.qtd||i.quantidade||i.qty||1),unit_price:Number(i.preco||i.preco_unitario||i.unit_price||0),total:Number(i.total||0)||Number(i.preco||i.preco_unitario||i.unit_price||0)*Number(i.qtd||i.quantidade||i.qty||1)}));
+    window._comandaItensCarregadosId=String(cmdSel.id);
+    try{ atualizarItensVenda(); }catch(e){}
+  }
   window._comandaPendentePdv=null;
 }
 /* Pedidos do Financeiro na tela do caixa (item 11): o caixa vê os
@@ -3873,7 +3879,7 @@ async function carregarComandasCaixa(){
   const r = await apiGET('/api/comandas/abertas');
   const lista = r.comandas||[];
   if(!lista.length){ box.innerHTML = '<p class="muted">Nenhuma comanda aberta.</p>'; return; }
-  box.innerHTML = lista.slice(0,10).map(c=>`<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--border)"><span><b>${escaparHtmlIntegracao(c.numero||'')}</b> · ${escaparHtmlIntegracao(c.cliente_nome||'sem nome')} · ${fmt(c.total)}</span><span style="display:flex;gap:6px"><button class="btn btn-sm btn-secondary" onclick="enviarComandaParaPdv(${c.id})">Enviar ao PDV</button><button class="btn btn-sm btn-primary" onclick="fecharComanda(${c.id})">Fechar e enviar ao caixa</button></span></div>`).join('');
+  box.innerHTML = lista.slice(0,10).map(c=>`<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--border)"><span><b>${escaparHtmlIntegracao(c.numero||'')}</b> · ${escaparHtmlIntegracao(c.cliente_nome||'sem nome')} · ${fmt(c.total)}</span><span style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-sm btn-secondary" onclick="abrirAdicionarItemComanda(${c.id},'${c.numero||''}')">Adicionar item</button><button class="btn btn-sm btn-secondary" onclick="enviarComandaParaPdv(${c.id})">Enviar ao PDV</button><button class="btn btn-sm btn-primary" onclick="fecharComanda(${c.id},'${c.numero||''}')">Fechar e enviar ao caixa</button></span></div>`).join('');
 }
 async function autenticarPedidoDaLista(id){
   const p = (window._pedidosCaixa||[]).find(x=>Number(x.id)===Number(id));
@@ -5645,6 +5651,50 @@ async function imprimirRelatorioVendas(){
   abrirJanelaImpressao('Relatório de vendas',corpo,900,'relatorio');
 }
 // ===== COMANDAS =====
+
+function rotuloTipoComanda(c){ if(c && (c.mesa || c.tipo==='mesa')) return 'mesa'; return (c && c.tipo) || 'individual'; }
+async function abrirAdicionarItemComanda(id, numero){
+  const r = await apiGET('/api/produtos');
+  const produtos = (r && r.produtos) || [];
+  if(!produtos.length){ toast('Nenhum produto cadastrado — cadastre um produto antes de adicionar item à comanda.','error'); return; }
+  document.getElementById('modalContainer').innerHTML = `<div class="modal-overlay"><div class="modal"><h3><i data-lucide="plus"></i> Adicionar item — comanda ${escaparHtmlIntegracao(numero||'')}</h3>
+    <div class="form-grid">
+      <div class="form-group" style="grid-column:1/-1"><label>Produto</label><select id="cmdItemProduto">${produtos.map(pr=>`<option value="${pr.id}" data-preco="${Number(pr.preco_venda||pr.preco||0)}">${escaparHtmlIntegracao(pr.nome||'Produto')} — ${fmt(pr.preco_venda||pr.preco||0)}</option>`).join('')}</select></div>
+      <div class="form-group"><label>Quantidade</label><input id="cmdItemQtd" type="number" min="1" max="999" step="1" value="1"></div>
+      <div class="form-group"><label>Valor unitário (R$)</label><input id="cmdItemValor" type="number" min="0" step="0.01"></div>
+    </div>
+    <div class="form-actions"><button class="btn btn-secondary" type="button" onclick="document.getElementById('modalContainer').innerHTML=''">Cancelar</button>
+    <button class="btn btn-primary" type="button" onclick="confirmarAdicionarItemComanda(${id})">Adicionar item</button></div></div></div>`;
+  lucide.createIcons();
+  const sel=document.getElementById('cmdItemProduto'), val=document.getElementById('cmdItemValor');
+  const preencher=()=>{ const o=sel.options[sel.selectedIndex]; if(o) val.value=Number(o.dataset.preco||0).toFixed(2); };
+  sel.onchange=preencher; preencher();
+}
+async function confirmarAdicionarItemComanda(id){
+  const produto_id=Number(document.getElementById('cmdItemProduto').value);
+  const qtd=Number(document.getElementById('cmdItemQtd').value||0);
+  const preco_unitario=Number(document.getElementById('cmdItemValor').value||0);
+  if(!produto_id || !(qtd>0)){ toast('Escolha o produto e a quantidade.','error'); return; }
+  const r=await apiPOST('/api/comandas/item',{...userPayload(),comanda_id:id,produto_id,qtd,preco_unitario});
+  if(!r.sucesso){ toast(r.erro||'Não foi possível adicionar o item.','error'); return; }
+  document.getElementById('modalContainer').innerHTML='';
+  toast(r.mensagem||'Item adicionado à comanda.');
+  if(window.currentView==='comandas-mesas') renderComandasMesas(); else renderComandas();
+}
+async function removerItemComanda(id, indice){
+  const r=await apiPOST('/api/comandas/item/remover',{...userPayload(),comanda_id:id,indice});
+  if(!r.sucesso){ toast(r.erro||'Não foi possível remover o item.','error'); return; }
+  toast('Item removido da comanda.');
+  if(window.currentView==='comandas-mesas') renderComandasMesas(); else renderComandas();
+}
+async function cancelarComanda(id, numero){
+  if(!(await confirmarAcaoCrud('Cancelar a comanda '+(numero||'')+'? Ela sai das comandas abertas.','Cancelar comanda'))) return;
+  const senha=await confirmarComSenha('Cancelar comanda '+(numero||''),'Confirme sua senha para cancelar.');
+  if(!senha){ toast('Cancelamento não confirmado — sessão mantida.','warn'); return; }
+  const r=await apiPOST('/api/comandas/cancelar',{...userPayload(),comanda_id:id,senha_usuario:senha});
+  if(r.sucesso){ toast('Comanda cancelada.'); if(window.currentView==='comandas-mesas') renderComandasMesas(); else renderComandas(); }
+  else toast(r.erro||'Erro ao cancelar','error');
+}
 async function renderComandas(){
   const c = document.getElementById('content');
   c.innerHTML = `<h1 class="page-title">Comandas</h1><p class="page-sub">Crie a comanda, imprima o QR e envie-a ao PDV para concluir a venda.</p>
@@ -5655,15 +5705,15 @@ async function renderComandas(){
   lucide.createIcons();
   const r = await apiGET('/api/comandas');
   document.getElementById('cmdTable').innerHTML = tabelaSimples(r.comandas, [
-    {chave:'numero',titulo:'Número/QR'}, {chave:'tipo',titulo:'Tipo',render:d=>`<span class="badge ${d.tipo==='grupo'?'warn':'info'}">${d.tipo||'individual'}</span>`},
+    {chave:'numero',titulo:'Número/QR'}, {chave:'tipo',titulo:'Tipo',render:d=>`<span class="badge ${rotuloTipoComanda(d)==='mesa'?'warn':'info'}">${rotuloTipoComanda(d)}</span>`},
     {chave:'cliente_nome',titulo:'Cliente'}, {chave:'mesa',titulo:'Mesa'}, {chave:'total',titulo:'Total',render:d=>fmt(d.total)},
     {chave:'status',titulo:'Status',render:d=>`<span class="badge ${d.status==='ABERTA'?'warn':'ok'}">${d.status||'-'}</span>`}
-  ], d=>d.status==='ABERTA'?`<button class="btn btn-sm btn-secondary" onclick="imprimirQR(${d.id})"><i data-lucide="printer"></i> Imprimir</button> <button class="btn btn-sm btn-primary" onclick="enviarComandaParaPdv(${d.id})"><i data-lucide="send"></i> Enviar ao PDV</button>`:'');
+  ], d=>d.status==='ABERTA'?`<button class="btn btn-sm btn-secondary" onclick="abrirAdicionarItemComanda(${d.id},'${d.numero||''}')"><i data-lucide="plus"></i> Adicionar item</button> <button class="btn btn-sm btn-secondary" onclick="imprimirQR(${d.id})"><i data-lucide="printer"></i> Imprimir</button> <button class="btn btn-sm btn-primary" onclick="enviarComandaParaPdv(${d.id})"><i data-lucide="send"></i> Enviar ao PDV</button> <button class="btn btn-sm btn-danger" onclick="cancelarComanda(${d.id},'${d.numero||''}')">Cancelar</button>`:'');
   lucide.createIcons();
 }
 async function criarComanda(tipo){ const n = prompt('Nome do cliente (opcional):')||''; const r = await apiPOST('/api/comandas/criar', {...userPayload(), cliente_nome:n, tipo}); if(r.sucesso){ toast('Comanda '+r.numero+' criada. Imprima e envie ao PDV.'); renderComandas(); } else toast(r.erro||'Erro','error'); }
-async function fecharComanda(id){ const s = await confirmarComSenha('Fechar comanda #'+id, 'Baixar estoque e lançar no caixa'); if(!s){ toast('Cancelado','error'); return; } const r = await apiPOST('/api/comandas/fechar', {...userPayload(), comanda_id:id, senha_usuario:s}); if(!r.sucesso){ toast(r.erro||'Erro','error'); return; } const auth = await autenticarPedidoCaixa(r.pedido_id, 'Autenticar comanda no caixa', 'Comanda '+r.codigo+' — aguardando autenticação do caixa.'); if(!auth){ toast('Comanda '+r.codigo+' ficou aguardando autenticação do caixa.','warn'); renderComandas(); return; } toast('Comanda fechada! Estoque baixado e lançado no caixa.'); renderComandas(); }
-function enviarComandaParaPdv(id){ window._comandaPendentePdv=id; showView('caixa'); }
+async function fecharComanda(id, numero){ const s = await confirmarComSenha('Fechar comanda '+(numero||''), 'Baixar estoque e lançar no caixa'); if(!s){ toast('Fechamento cancelado — sessão mantida.','warn'); return; } const r = await apiPOST('/api/comandas/fechar', {...userPayload(), comanda_id:id, senha_usuario:s}); if(!r.sucesso){ toast(r.erro||'Erro','error'); return; } const auth = await autenticarPedidoCaixa(r.pedido_id, 'Autenticar comanda no caixa', 'Comanda '+r.codigo+' — aguardando autenticação do caixa.'); if(!auth){ toast('Comanda '+r.codigo+' ficou aguardando autenticação do caixa.','warn'); renderComandas(); return; } toast('Comanda fechada! Estoque baixado e lançado no caixa.'); renderComandas(); }
+async function enviarComandaParaPdv(id){ window._comandaPendentePdv=id; try{ const r=await apiGET('/api/comandas/abertas'); const cmd=((r&&r.comandas)||[]).find(c=>String(c.id)===String(id)); if(cmd){ itensVendaTemp=(cmd.itens||[]).map(i=>({product_id:i.produto_id||i.product_id,produto_nome:i.nome||i.produto_nome||'Item',sku:i.sku||'',qty:Number(i.qtd||i.quantidade||i.qty||1),unit_price:Number(i.preco||i.preco_unitario||i.unit_price||0),total:Number(i.total||0)||Number(i.preco||i.preco_unitario||i.unit_price||0)*Number(i.qtd||i.quantidade||i.qty||1)})); window._comandaItensCarregadosId=String(id); } }catch(e){} showView('caixa'); setTimeout(()=>{ try{ atualizarItensVenda(); }catch(e){} },300); }
 function imprimirQR(id){ window.open('/api/comandas/qr/'+id, '_blank','width=440,height=620'); }
 // ===== PEDIDOS / IFOOD =====
 /* Pedido do site: rótulos em português e linha do tempo (mesma ordem do servidor). */
@@ -5868,12 +5918,13 @@ async function renderComandasMesas(){
     const totalMesa = listaMesa.reduce((s,x)=>s+Number(x.total||0),0);
     return `<div class="card"><div class="card-title"><i data-lucide="layout-grid"></i> ${m==='Sem mesa'?'Sem mesa':('Mesa '+escaparHtmlIntegracao(m))} <span class="badge warn" style="margin-left:auto">${fmt(totalMesa)}</span></div>
       ${listaMesa.map(x=>`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid var(--border)">
-        <div style="flex:1;min-width:140px"><b>${escaparHtmlIntegracao(x.numero||('#'+x.id))}</b> <span class="badge ${x.tipo==='grupo'?'warn':'info'}">${escaparHtmlIntegracao(x.tipo||'individual')}</span><br>
+        <div style="flex:1;min-width:140px"><b>${escaparHtmlIntegracao(x.numero||('#'+x.id))}</b> <span class="badge ${rotuloTipoComanda(x)==='mesa'?'warn':'info'}">${escaparHtmlIntegracao(rotuloTipoComanda(x))}</span><br>
         <span style="font-size:12px;color:var(--muted)">${escaparHtmlIntegracao(x.cliente_nome||'Sem nome')}${x.entrada_at?(' · desde '+dataHoraBRDe(x.entrada_at)):''}</span></div>
         <b>${fmt(x.total)}</b>
+        <button class="btn btn-sm btn-secondary" onclick="abrirAdicionarItemComanda(${x.id},'${x.numero||''}')"><i data-lucide="plus"></i> Adicionar item</button>
         <button class="btn btn-sm btn-secondary" onclick="imprimirQR(${x.id})"><i data-lucide="printer"></i> QR</button>
         <button class="btn btn-sm btn-primary" onclick="enviarComandaParaPdv(${x.id})"><i data-lucide="send"></i> Enviar ao PDV</button>
-        <button class="btn btn-sm btn-danger" onclick="cancelarComandaMesa(${x.id})"><i data-lucide="x"></i> Cancelar</button>
+        <button class="btn btn-sm btn-danger" onclick="cancelarComanda(${x.id},'${x.numero||''}')"><i data-lucide="x"></i> Cancelar</button>
       </div>`).join('')}
     </div>`;
   }).join('')}</div>`;
@@ -5882,16 +5933,11 @@ async function renderComandasMesas(){
 async function criarComandaMesa(){
   const mesa = document.getElementById('mesaNumero').value.trim();
   if(!mesa){ toast('Informe o número da mesa.','error'); return; }
-  const r = await apiPOST('/api/comandas/criar', {...userPayload(), cliente_nome:document.getElementById('mesaCliente').value.trim(), tipo:'grupo', mesa});
+  const r = await apiPOST('/api/comandas/criar', {...userPayload(), cliente_nome:document.getElementById('mesaCliente').value.trim(), tipo:'mesa', mesa});
   if(r.sucesso){ toast('Comanda '+r.numero+' aberta na mesa '+mesa+'.'); renderComandasMesas(); }
   else toast(r.erro||'Erro ao abrir a comanda','error');
 }
-async function cancelarComandaMesa(id){
-  if(!confirm('Cancelar esta comanda? Ela sai das mesas ocupadas.')) return;
-  const r = await apiPOST('/api/comandas/cancelar', {...userPayload(), comanda_id:id});
-  if(r.sucesso){ toast('Comanda cancelada.'); renderComandasMesas(); }
-  else toast(r.erro||'Erro ao cancelar','error');
-}
+async function cancelarComandaMesa(id, numero){ return cancelarComanda(id, numero); }
 
 // ----- Produção — Controle: ordens de produção (filial pede, matriz produz). -----
 async function renderProducaoControle(){
@@ -15061,6 +15107,7 @@ async function renderComandas(){
   try{
     if(servidorLigado()){
       const r = await apiGET('/api/comandas');
+      if(r && r.erro) throw new Error(r.erro);
       _comandasServidor = (r && r.comandas) || [];
       ok = true;
       if(!_clientesSrv){ try{ const rc = await apiGET('/api/clientes'); _clientesSrv = (rc && rc.clientes) || []; }catch(e){ _clientesSrv = []; } }
@@ -15079,10 +15126,10 @@ async function renderComandas(){
     <div class="card" id="cmdTable"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
     lucide.createIcons();
     document.getElementById('cmdTable').innerHTML = tabelaSimples(lista, [
-      {chave:'numero',titulo:'Número/QR'}, {chave:'tipo',titulo:'Tipo',render:d=>`<span class="badge ${d.tipo==='grupo'?'warn':'info'}">${d.tipo||'individual'}</span>`},
+      {chave:'numero',titulo:'Número/QR'}, {chave:'tipo',titulo:'Tipo',render:d=>`<span class="badge ${rotuloTipoComanda(d)==='mesa'?'warn':'info'}">${rotuloTipoComanda(d)}</span>`},
       {chave:'cliente_nome',titulo:'Cliente'}, {chave:'mesa',titulo:'Mesa'}, {chave:'total',titulo:'Total',render:d=>fmt(totalComandaSrv(d))},
       {chave:'status',titulo:'Status',render:d=>`<span class="badge ${d.status==='ABERTA'?'warn':'ok'}">${d.status||'-'}</span>`}
-    ], d=>d.status==='ABERTA'?`<button class="btn btn-sm btn-secondary" onclick="imprimirQR(${d.id})"><i data-lucide="printer"></i> Imprimir</button> <button class="btn btn-sm btn-primary" onclick="enviarComandaParaPdv(${d.id})"><i data-lucide="send"></i> Enviar ao PDV</button>`:'');
+    ], d=>d.status==='ABERTA'?`<button class="btn btn-sm btn-secondary" onclick="abrirAdicionarItemComanda(${d.id},'${d.numero||''}')"><i data-lucide="plus"></i> Adicionar item</button> <button class="btn btn-sm btn-secondary" onclick="imprimirQR(${d.id})"><i data-lucide="printer"></i> Imprimir</button> <button class="btn btn-sm btn-primary" onclick="enviarComandaParaPdv(${d.id})"><i data-lucide="send"></i> Enviar ao PDV</button> <button class="btn btn-sm btn-danger" onclick="cancelarComanda(${d.id},'${d.numero||''}')">Cancelar</button>`:'');
     lucide.createIcons();
     return;
   }
@@ -15106,14 +15153,16 @@ async function renderComandas(){
   document.querySelectorAll("[data-mesa-ver]").forEach(function(b){ b.addEventListener("click", function(){ const el = document.getElementById('cmd-card-'+b.dataset.mesaVer); if(el) el.scrollIntoView({behavior:'smooth', block:'center'}); }); });
   // Cartões das comandas abertas
   $("comandasGrid").innerHTML = abertas.map(function(c){
-    var linhas = (c.itens||[]).map(function(it){ return '<div class="cartline"><span>'+esc(it.nome||it.produto_nome||'Item')+' × '+(it.qtd||it.quantidade||1)+'</span><span>'+fmt(Number(it.total||0) || Number(it.preco||it.preco_unitario||0)*Number(it.qtd||it.quantidade||0))+'</span></div>'; }).join('') || '<p class="muted">Sem itens ainda — envie ao PDV para adicionar.</p>';
+    var linhas = (c.itens||[]).map(function(it,idx){ return '<div class="cartline"><span>'+esc(it.nome||it.produto_nome||'Item')+' × '+(it.qtd||it.quantidade||1)+'</span><span>'+fmt(Number(it.total||0) || Number(it.preco||it.preco_unitario||0)*Number(it.qtd||it.quantidade||0))+' <button type="button" class="btn btn-line btn-sm" data-cmdrmitem="'+c.id+':'+idx+'" title="Remover item">×</button></span></div>'; }).join('') || '<p class="muted">Sem itens ainda — use Adicionar item.</p>';
     return '<div class="card" id="cmd-card-'+c.id+'"><h2>'+esc(c.mesa||c.numero)+' <span class="pill a">Aberta</span></h2><p class="muted">Comanda '+esc(c.numero)+' · aberta em '+esc(dataHoraBRDe(c.entrada_at||c.criado_em))+' · '+esc(c.garcom||'')+' · '+esc(c.cliente_nome||'Consumidor final')+(c.obs?'<br>'+esc(c.obs):'')+'</p>'+linhas
       +'<p style="margin:.7rem 0 .2rem">Total<br><span class="total">'+fmt(totalComandaSrv(c))+'</span></p>'
-      +'<div class="actions"><button type="button" class="btn btn-accent" data-cmdpdv="'+c.id+'">Enviar ao PDV</button><button type="button" class="btn btn-line" data-cmdfat="'+c.id+'">Fechar e enviar ao caixa</button><button type="button" class="btn btn-line" data-cmdcancel="'+c.id+'">Cancelar</button></div></div>';
+      +'<div class="actions"><button type="button" class="btn btn-accent" data-cmdadditem="'+c.id+'" data-cmdnumero="'+esc(c.numero||'')+'">Adicionar item</button><button type="button" class="btn btn-accent" data-cmdpdv="'+c.id+'">Enviar ao PDV</button><button type="button" class="btn btn-line" data-cmdfat="'+c.id+'" data-cmdnumero="'+esc(c.numero||'')+'">Fechar e enviar ao caixa</button><button type="button" class="btn btn-line" data-cmdcancel="'+c.id+'" data-cmdnumero="'+esc(c.numero||'')+'">Cancelar</button></div></div>';
   }).join('') || '<div class="card"><h2>Nenhuma comanda aberta</h2><p class="muted">Abra uma comanda no formulário acima para atender uma mesa.</p></div>';
+  document.querySelectorAll("[data-cmdadditem]").forEach(function(b){ b.addEventListener("click", function(){ abrirAdicionarItemComanda(+b.dataset.cmdadditem, b.dataset.cmdnumero); }); });
+  document.querySelectorAll("[data-cmdrmitem]").forEach(function(b){ b.addEventListener("click", function(){ const pp=b.dataset.cmdrmitem.split(':'); removerItemComanda(+pp[0], +pp[1]); }); });
   document.querySelectorAll("[data-cmdpdv]").forEach(function(b){ b.addEventListener("click", function(){ enviarComandaParaPdv(+b.dataset.cmdpdv); }); });
-  document.querySelectorAll("[data-cmdfat]").forEach(function(b){ b.addEventListener("click", function(){ fecharComanda(+b.dataset.cmdfat); }); });
-  document.querySelectorAll("[data-cmdcancel]").forEach(function(b){ b.addEventListener("click", async function(){ if(!confirm('Cancelar esta comanda?')) return; const r = await apiPOST('/api/comandas/cancelar', {...userPayload(), comanda_id:+b.dataset.cmdcancel}); if(r.sucesso){ toast('Comanda cancelada.'); renderComandas(); } else toast(r.erro||'Erro','error'); }); });
+  document.querySelectorAll("[data-cmdfat]").forEach(function(b){ b.addEventListener("click", function(){ fecharComanda(+b.dataset.cmdfat, b.dataset.cmdnumero); }); });
+  document.querySelectorAll("[data-cmdcancel]").forEach(function(b){ b.addEventListener("click", function(){ cancelarComanda(+b.dataset.cmdcancel, b.dataset.cmdnumero); }); });
   // Histórico (servidor)
   $("cmdHistBody").innerHTML = lista.slice().reverse().map(function(c){
     var cls=c.status==="FECHADA"?"g":(c.status==="CANCELADA"?"r":"a");

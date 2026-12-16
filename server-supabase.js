@@ -12737,11 +12737,64 @@ app.post('/api/comandas/criar', (req, res) => {
     return Number.isFinite(n) ? Math.max(m, n) : m;
   }, 0);
   const numero = 'CMD-' + String(maiorNumero + 1).padStart(4, '0');
-  const nova = carimbarEmpresa(req, { ...dados, numero, id: nextId('comandas'), status: 'ABERTA', total: 0, entrada_at: agora() });
+  if (temMesa && (!dados.tipo || dados.tipo === 'grupo')) dados.tipo = 'mesa';
+  const nova = carimbarEmpresa(req, { ...dados, numero, id: nextId('comandas'), status: 'ABERTA', itens: Array.isArray(dados.itens) ? dados.itens : [], total: 0, entrada_at: agora() });
   DB.comandas.push(nova);
   idempotenciaRegistrar(req, 'comandas', 'comandas', nova.id);
   saveDB();
   res.json({ sucesso: true, id: nova.id, numero });
+});
+
+// Adicionar/remover item direto na comanda (mesa/individual/grupo):
+// antes não havia caminho — a comanda nascia sem itens e fechar
+// barrava "Comanda sem itens" sem a tela oferecer onde incluir.
+function recalcularTotalComanda(cmd) {
+  cmd.itens = Array.isArray(cmd.itens) ? cmd.itens : [];
+  cmd.total = arred2(cmd.itens.reduce((soma, i) => soma + (Number(i.total || 0) || Number(i.preco || i.preco_unitario || i.unit_price || 0) * Number(i.qtd || i.quantidade || i.qty || 0)), 0));
+  return cmd.total;
+}
+app.post('/api/comandas/item', (req, res) => {
+  const cmd = daEmpresa(req, DB.comandas || []).find(x => x && String(x.id) === String(req.body.comanda_id));
+  if (!cmd) return res.status(404).json({ sucesso: false, erro: 'Comanda não encontrada nesta empresa.' });
+  if (cmd.status !== 'ABERTA') return res.status(400).json({ sucesso: false, erro: 'Comanda não está aberta — não dá para adicionar item.' });
+  if (cmd.unidade_id && !podeOperarUnidade(req.usuario, cmd.unidade_id)) return res.status(403).json({ sucesso: false, erro: 'Comanda de outra unidade.' });
+  const produtoId = Number(req.body.produto_id || req.body.product_id || 0);
+  const qtd = Number(req.body.qtd || req.body.quantidade || req.body.qty || 0);
+  if (!produtoId) return res.status(400).json({ sucesso: false, erro: 'Escolha o produto para adicionar à comanda.' });
+  if (!(qtd > 0) || qtd > 999) return res.status(400).json({ sucesso: false, erro: 'Quantidade inválida — informe entre 1 e 999.' });
+  const produto = daEmpresa(req, DB.produtos || []).find(x => x && String(x.id) === String(produtoId));
+  if (!produto) return res.status(404).json({ sucesso: false, erro: 'Produto não encontrado nesta empresa.' });
+  const precoInformado = Number(req.body.preco_unitario ?? req.body.preco ?? req.body.unit_price);
+  const preco = arred2(Number.isFinite(precoInformado) && precoInformado > 0 ? precoInformado : Number(produto.preco_venda || produto.preco || produto.valor || 0));
+  if (!(preco > 0)) return res.status(400).json({ sucesso: false, erro: 'Produto sem preço de venda — informe o valor do item.' });
+  cmd.itens = Array.isArray(cmd.itens) ? cmd.itens : [];
+  const existente = cmd.itens.find(i => String(i.produto_id || i.product_id || '') === String(produtoId) && arred2(Number(i.preco || i.preco_unitario || i.unit_price || 0)) === preco);
+  if (existente) {
+    existente.qtd = Number(existente.qtd || existente.quantidade || existente.qty || 0) + qtd;
+    existente.quantidade = existente.qtd; existente.qty = existente.qtd;
+    existente.preco = preco; existente.preco_unitario = preco; existente.unit_price = preco;
+    existente.total = arred2(existente.qtd * preco);
+  } else {
+    cmd.itens.push({ produto_id: produto.id, product_id: produto.id, nome: produto.nome || 'Produto', produto_nome: produto.nome || 'Produto', sku: produto.sku || '', qtd, quantidade: qtd, qty: qtd, preco, preco_unitario: preco, unit_price: preco, total: arred2(qtd * preco) });
+  }
+  recalcularTotalComanda(cmd);
+  saveDB();
+  res.json({ sucesso: true, comanda: { ...cmd, total: totalComandaServidor(cmd) }, total: cmd.total, mensagem: 'Item adicionado à comanda ' + (cmd.numero || cmd.id) + '.' });
+});
+app.post('/api/comandas/item/remover', (req, res) => {
+  const cmd = daEmpresa(req, DB.comandas || []).find(x => x && String(x.id) === String(req.body.comanda_id));
+  if (!cmd) return res.status(404).json({ sucesso: false, erro: 'Comanda não encontrada nesta empresa.' });
+  if (cmd.status !== 'ABERTA') return res.status(400).json({ sucesso: false, erro: 'Comanda não está aberta — não dá para remover item.' });
+  cmd.itens = Array.isArray(cmd.itens) ? cmd.itens : [];
+  let indice = Number(req.body.indice);
+  if (!Number.isInteger(indice) || indice < 0 || indice >= cmd.itens.length) {
+    indice = cmd.itens.findIndex(i => String(i.produto_id || i.product_id || '') === String(req.body.produto_id || req.body.product_id || ''));
+  }
+  if (indice < 0) return res.status(404).json({ sucesso: false, erro: 'Item não encontrado na comanda.' });
+  cmd.itens.splice(indice, 1);
+  recalcularTotalComanda(cmd);
+  saveDB();
+  res.json({ sucesso: true, comanda: { ...cmd, total: totalComandaServidor(cmd) }, total: cmd.total });
 });
 app.post('/api/comandas/cancelar', (req, res) => {
   const c = daEmpresa(req, DB.comandas || []).find(x => x && String(x.id) === String(req.body.comanda_id));
@@ -12762,7 +12815,7 @@ app.post('/api/comandas/fechar', (req, res) => {
   if (cmd.unidade_id && !podeOperarUnidade(req.usuario, cmd.unidade_id)) return res.status(403).json({ sucesso: false, erro: 'Comanda de outra unidade.' });
   const itens = (req.body.itens && req.body.itens.length ? req.body.itens : (cmd.itens || []));
   const total = Number(req.body.total || cmd.total || (itens || []).reduce((s, i) => s + Number(i.total || 0), 0));
-  if (!itens.length || !(total > 0)) return res.status(400).json({ sucesso: false, erro: 'Comanda sem itens — envie ao PDV para incluir os itens antes de fechar.' });
+  if (!itens.length || !(total > 0)) return res.status(400).json({ sucesso: false, erro: 'Comanda sem itens — adicione um item na comanda (botão Adicionar item) antes de fechar.' });
   const unidadeId = Number(req.body.unidade_id || cmd.unidade_id || (req.usuario && req.usuario.unidade_id) || 1);
   const caixa = caixaAbertoDaUnidade(unidadeId);
   if (!caixa) return res.status(409).json({ sucesso: false, erro: 'Nenhum caixa aberto na unidade — abra o caixa antes de fechar a comanda.' });
