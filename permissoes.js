@@ -514,11 +514,24 @@ function rotaPermitidaCorretor(caminho) {
     || caminho === '/api/login';
 }
 
+function ehEmpresaPai(usuario) {
+  return !!usuario && (usuario.tipo_usuario === 'pai' || usuario.tipo_sessao === 'pai');
+}
+function rotaPermitidaPai(caminho) {
+  return /^\/api\/pai(\/|$)/.test(caminho)
+    || caminho === '/api/session' || caminho === '/api/logout'
+    || caminho === '/api/status' || caminho === '/api/health' || caminho === '/api/login';
+}
 function autorizar(usuario, metodo, caminho, perfis) {
   if (!usuario) return { ok: false, status: 401, erro: 'Sessão inválida ou expirada. Faça login novamente.' };
   // Corretor/terceiro PJ: somente leitura do que o ADM liberou (clientes
   // e/ou unidades, conferido no handler) + registrar a frequência.
   // Qualquer outra API responde 403 — ele não opera dentro da empresa.
+  if (ehEmpresaPai(usuario)) {
+    return rotaPermitidaPai(caminho)
+      ? { ok: true }
+      : { ok: false, status: 403, erro: 'Empresa pai/franqueadora só vê as empresas e a carteira liberadas pelo administrador.' };
+  }
   if (ehCorretorTerceiro(usuario)) {
     return rotaPermitidaCorretor(caminho)
       ? { ok: true }

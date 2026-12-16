@@ -293,6 +293,24 @@ async function criarSessaoCorretor(corretor, empresaId, req) {
     corretor_login: String(corretor.login || '')
   }, req);
 }
+async function criarSessaoPai(pai, req) {
+  return registrarSessao({
+    funcionario_id: null, empresa_id: null,
+    matricula: 'pai:' + String(pai.login || ''),
+    tipo_sessao: 'pai', pai_id: pai.id, pai_login: String(pai.login || '')
+  }, req);
+}
+function revogarSessoesPai(login) {
+  const alvo = 'pai:' + String(login || '');
+  for (const [token, sessao] of SESSOES) {
+    if (sessao && sessao.tipo_sessao === 'pai' && String(sessao.matricula || '') === alvo) SESSOES.delete(token);
+  }
+  try {
+    if (Array.isArray(DB.sessoes)) DB.sessoes = DB.sessoes.filter(x => !(x && String(x.matricula || '') === alvo));
+    if (USAR_SUPABASE) supabase.from('sessoes').delete().eq('matricula', alvo).then(({error})=>{ if(error) console.error('revogar pai:',error.message); }).catch(()=>{});
+    else saveDB();
+  } catch(e) {}
+}
 function revogarSessoesCorretor(empresaId, login) {
   const alvo = 'corretor:' + String(login || '');
   for (const [token, sessao] of SESSOES) {
@@ -349,11 +367,13 @@ function sessaoValida(token) {
       if (Number.isFinite(expira) && expira > Date.now()) {
         const matriculaLinha = String(linha.matricula || '');
         const ehCorretorLinha = matriculaLinha.startsWith('corretor:');
+        const ehPaiLinha = matriculaLinha.startsWith('pai:');
         sessao = {
           funcionario_id: linha.funcionario_id ?? null,
-          empresa_id: linha.tipo_sessao === 'diretoria' ? null : (Number(linha.empresa_id) || EMPRESA_PADRAO),
+          empresa_id: (linha.tipo_sessao === 'diretoria' || ehPaiLinha) ? null : (Number(linha.empresa_id) || EMPRESA_PADRAO),
           matricula: linha.matricula || null,
-          tipo_sessao: ehCorretorLinha ? 'corretor' : (linha.tipo_sessao || null),
+          tipo_sessao: ehPaiLinha ? 'pai' : (ehCorretorLinha ? 'corretor' : (linha.tipo_sessao || null)),
+          pai_login: ehPaiLinha ? matriculaLinha.slice('pai:'.length) : null,
           corretor_login: ehCorretorLinha ? matriculaLinha.slice('corretor:'.length) : null,
           grupo_id: linha.grupo_id ? Number(linha.grupo_id) : null,
           diretor_id: linha.diretor_id ?? null,
@@ -701,6 +721,7 @@ app.use((req, res, next) => {
   if (!usuario) return next();
   if (usuario.tipo_usuario === 'diretoria' || usuario.tipo_sessao === 'diretoria') return next();
   if (usuario.tipo_usuario === 'corretor' || usuario.tipo_sessao === 'corretor') return next();
+  if (usuario.tipo_usuario === 'pai' || usuario.tipo_sessao === 'pai') return next();
   if (caminho.startsWith('/api/dois-fatores')
     || ['/api/session', '/api/logout', '/api/login', '/api/senha/trocar', '/api/status', '/api/health'].includes(caminho)) {
     return next();
@@ -6562,6 +6583,36 @@ async function loginSeguro(req, res) {
       for (const empId of empresasTocadas) salvarCorretores(empId, estadoCorretoresDe(empId));
       if (bloqueou) return res.status(423).json({ sucesso: false, bloqueado: true, erro: `Acesso bloqueado por 24 horas após ${LOGIN_MAX_ATTEMPTS} tentativas.` });
       return res.status(401).json({ sucesso: false, tentativas_restantes: restantes, erro: `Matrícula ou senha inválidos. Restam ${restantes} tentativa(s).` });
+    }
+  }
+
+  // Empresa pai/franqueadora: login próprio liberado pelo master, fora
+  // das empresas; só entra se nenhum funcionário/corretor conferiu.
+  if (!f) {
+    const paisCandidatos = lerEmpresasPai().pais.filter(x => String(x.login||'').trim().toLowerCase() === matricula.toLowerCase() && x.ativo !== false);
+    const pai = paisCandidatos.find(x => senhaConfereLogin(x.senha_hash)) || null;
+    if (pai) {
+      if (pai.bloqueado_ate && new Date(pai.bloqueado_ate).getTime() > Date.now()) {
+        const minutos = Math.ceil((new Date(pai.bloqueado_ate).getTime() - Date.now()) / 60000);
+        return res.status(423).json({ sucesso:false, bloqueado:true, erro:'Acesso temporariamente bloqueado. Tente novamente em aproximadamente '+minutos+' minuto(s).' });
+      }
+      pai.tentativas_login = 0; pai.bloqueado_ate = null; pai.ultimo_login_em = agora();
+      salvarEmpresasPai(estadoEmpresasPaiCache());
+      const token = await criarSessaoPai(pai, req);
+      const seguro = req.secure || String(req.get('x-forwarded-proto')||'').toLowerCase() === 'https';
+      res.cookie('assados_session', token, { httpOnly:true, sameSite:'lax', secure:seguro, path:'/', maxAge:SESSAO_TTL_MS });
+      return res.json({ sucesso:true, token, expira_em:new Date(Date.now()+SESSAO_TTL_MS).toISOString(), usuario:usuarioPai(pai), unidade:null, empresa:null });
+    }
+    if (paisCandidatos.length && !candidatos.length) {
+      let bloqueou=false, restantes=LOGIN_MAX_ATTEMPTS;
+      for (const x of paisCandidatos) {
+        x.tentativas_login = Number(x.tentativas_login||0)+1;
+        if (x.tentativas_login >= LOGIN_MAX_ATTEMPTS) { x.bloqueado_ate = new Date(Date.now()+LOGIN_LOCK_HOURS*3600000).toISOString(); bloqueou=true; }
+        restantes = Math.min(restantes, LOGIN_MAX_ATTEMPTS - x.tentativas_login);
+      }
+      salvarEmpresasPai(estadoEmpresasPaiCache());
+      if (bloqueou) return res.status(423).json({ sucesso:false, bloqueado:true, erro:'Acesso bloqueado por 24 horas após '+LOGIN_MAX_ATTEMPTS+' tentativas.' });
+      return res.status(401).json({ sucesso:false, tentativas_restantes:restantes, erro:'Matrícula ou senha inválidos. Restam '+restantes+' tentativa(s).' });
     }
   }
 
@@ -20007,6 +20058,222 @@ app.post('/api/corretores/frequencia', (req, res) => {
   res.json({ sucesso: true, frequencia, mensagem: 'Frequência registrada: ' + data.split('-').reverse().join('/') + ' às ' + frequencia.hora + ' — ' + unidade.nome + '.' });
 });
 
+
+// ===== EMPRESA PAI / FRANQUEADORA =====
+// Acesso criado SOMENTE pelo ADM master: ele libera o usuário (login
+// próprio) e a carteira — empresas franqueadas e clientes escolhidos.
+// O pai só enxerga o que foi liberado (somente leitura), nunca o resto
+// da plataforma nem empresas/clientes fora da carteira. Estado JSON em
+// configuracoes_sistema da empresa 1 (chave empresas_pai_franqueadoras),
+// senha só hash scrypt, ativar/desativar com senha do master, auditoria.
+let _estadoPaiCache = null;
+function lerEmpresasPai() {
+  const dados = lerJSONConfig('empresas_pai_franqueadoras', {}, EMPRESA_PADRAO);
+  _estadoPaiCache = {
+    pais: Array.isArray(dados.pais) ? dados.pais : [],
+    ofertas: Array.isArray(dados.ofertas) ? dados.ofertas : [],
+    auditoria: Array.isArray(dados.auditoria) ? dados.auditoria : []
+  };
+  return _estadoPaiCache;
+}
+function estadoEmpresasPaiCache() { return _estadoPaiCache || lerEmpresasPai(); }
+function salvarEmpresasPai(estado) {
+  _estadoPaiCache = estado;
+  salvarJSONConfig('empresas_pai_franqueadoras', estado, EMPRESA_PADRAO);
+}
+function auditarPai(estado, acao, pai, req) {
+  estado.auditoria.push({ em: agora(), acao, pai_id: pai ? pai.id : null, pai_nome: pai ? (pai.nome||null) : null,
+    ator: (req && req.usuario && req.usuario.matricula) || null, ip: (req && req.ip) ? String(req.ip) : null });
+  estado.auditoria = estado.auditoria.slice(-500);
+}
+function clientePermiteOfertas(c) {
+  return !!c && (c.aceita_ofertas_lgpd === true || c.consentimento_ofertas === true || c.lgpd_ofertas === true || c.permite_ofertas === true);
+}
+function paiPublico(p) {
+  const empresas = listaEmpresasMaster();
+  const ids = (Array.isArray(p.empresas_ids)?p.empresas_ids:[]).map(Number);
+  return { id:p.id, nome:p.nome||'', documento:p.documento||'', email:p.email||'', telefone:p.telefone||'',
+    login:p.login||'', senha_definida:Boolean(p.senha_hash), ativo:p.ativo!==false,
+    empresas_ids:ids, empresas_nomes:empresas.filter(e=>ids.includes(e.empresa_id)).map(e=>e.nome),
+    carteira_clientes:Array.isArray(p.carteira_clientes)?p.carteira_clientes:[],
+    adquirente:p.adquirente||'', maquininha:p.maquininha||{},
+    carteira_comprada:p.carteira_comprada===true, carteira_comprada_em:p.carteira_comprada_em||null,
+    ultimo_login_em:p.ultimo_login_em||null, criado_em:p.criado_em||null, atualizado_em:p.atualizado_em||null };
+}
+function usuarioPai(p) {
+  return { id:'pai-'+String(p.id), pai_id:p.id, matricula:p.login||'', nome:p.nome||'',
+    cargo:'Adquirente Pay / Empresa pai', role:'pai', nivel_permissao:0, tipo_usuario:'pai',
+    tipo_sessao:'pai', empresa_id:null, unidade_id:null, unidade_tipo:'' };
+}
+function paiDaSessao(req) {
+  const u = req.usuario || {};
+  if (u.tipo_usuario !== 'pai') return null;
+  const estado = lerEmpresasPai();
+  const p = estado.pais.find(x => String(x.id)===String(u.pai_id) || String(x.login||'').toLowerCase()===String(u.matricula||'').toLowerCase());
+  if (!p || p.ativo===false) return null;
+  return { pai:p, estado };
+}
+function exigirMasterPai(req,res) {
+  if (!req.usuario || req.usuario.master !== true) { res.status(403).json({ sucesso:false, erro:'Somente o ADM master cadastra adquirente Pay/empresa pai.' }); return false; }
+  return true;
+}
+function clientesCatalogoPai() {
+  const lista = [];
+  for (const emp of listaEmpresasMaster()) {
+    for (const c of daEmpresa(emp.empresa_id, DB.clientes||[])) {
+      if (c.ativo===false || String(c.status||'').toUpperCase()==='INATIVO') continue;
+      if (!clientePermiteOfertas(c)) continue; // LGPD: só quem permitiu ofertas
+      lista.push({ empresa_id:emp.empresa_id, empresa_nome:emp.nome, cliente_id:c.id, nome:c.nome||'Cliente' });
+      if (lista.length>=2000) return lista;
+    }
+  }
+  return lista;
+}
+app.get('/api/master/empresas-pai', (req,res) => {
+  if (!exigirMasterPai(req,res)) return;
+  const estado = lerEmpresasPai();
+  res.json({ sucesso:true, pais:estado.pais.map(paiPublico), empresas:listaEmpresasMaster(),
+    clientes:clientesCatalogoPai(), auditoria:[...estado.auditoria].slice(-100).reverse() });
+});
+app.post('/api/master/empresas-pai/salvar', (req,res) => {
+  if (!exigirMasterPai(req,res)) return;
+  if (!confirmarSenhaDaSessao(req,res)) return;
+  const b = (req.body && typeof req.body==='object') ? req.body : {};
+  const nome = String(b.nome||'').trim().slice(0,200);
+  const login = String(b.login||'').trim().slice(0,60);
+  if (!nome) return res.status(400).json({ sucesso:false, erro:'Informe o nome da empresa pai/franqueadora.' });
+  if (!/^[A-Za-z0-9._-]{3,60}$/.test(login)) return res.status(400).json({ sucesso:false, erro:'Login inválido — 3 a 60 caracteres (letras, números, ponto, hífen ou sublinhado).' });
+  const estado = lerEmpresasPai();
+  const existente = b.id ? estado.pais.find(x=>String(x.id)===String(b.id)) : null;
+  if (b.id && !existente) return res.status(404).json({ sucesso:false, erro:'Empresa pai não encontrada.' });
+  if (estado.pais.some(x=>String(x.login||'').toLowerCase()===login.toLowerCase() && (!existente||String(x.id)!==String(existente.id))))
+    return res.status(409).json({ sucesso:false, erro:'Este login já está em uso por outra empresa pai.' });
+  if ((DB.funcionarios||[]).some(f=>String(f.matricula||'').trim().toLowerCase()===login.toLowerCase() && f.status!=='INATIVO'))
+    return res.status(409).json({ sucesso:false, erro:'Este login já é matrícula de funcionário. Escolha outro.' });
+  const senhaNova = typeof b.senha==='string' ? b.senha : '';
+  if (!existente && senhaNova.length<6) return res.status(400).json({ sucesso:false, erro:'Defina a senha do usuário pai (mínimo de 6 caracteres).' });
+  if (senhaNova && senhaNova.length<6) return res.status(400).json({ sucesso:false, erro:'A nova senha precisa ter pelo menos 6 caracteres.' });
+  const empresasValidas = new Set(listaEmpresasMaster().map(e=>e.empresa_id));
+  const empresasIds = [...new Set((Array.isArray(b.empresas_ids)?b.empresas_ids:[]).map(Number).filter(n=>empresasValidas.has(n)))];
+  const catalogo = new Map(clientesCatalogoPai().map(c=>[c.empresa_id+':'+c.cliente_id,c]));
+  const carteira = [];
+  for (const item of (Array.isArray(b.carteira_clientes)?b.carteira_clientes:[])) {
+    const chave = Number(item && item.empresa_id)+':'+String(item && item.cliente_id);
+    const achado = catalogo.get(chave);
+    if (achado && empresasIds.includes(achado.empresa_id) && !carteira.some(x=>x.empresa_id===achado.empresa_id && String(x.cliente_id)===String(achado.cliente_id)))
+      carteira.push({ empresa_id:achado.empresa_id, cliente_id:achado.cliente_id });
+  }
+  const registro = existente || { id:Date.now().toString(36)+Math.random().toString(36).slice(2,8), criado_em:agora(), tentativas_login:0, bloqueado_ate:null, ultimo_login_em:null };
+  const loginAnterior = registro.login;
+  registro.nome=nome; registro.documento=String(b.documento||'').trim().slice(0,30);
+  registro.email=String(b.email||'').trim().slice(0,200); registro.telefone=String(b.telefone||'').trim().slice(0,30);
+  registro.login=login; registro.empresas_ids=empresasIds; registro.carteira_clientes=carteira;
+  registro.ativo = b.ativo!==false; registro.atualizado_em=agora();
+  registro.adquirente = String(b.adquirente||'').trim().slice(0,80);
+  const mq = (b.maquininha && typeof b.maquininha==='object') ? b.maquininha : {};
+  registro.maquininha = {
+    modelo:String(mq.modelo||'').trim().slice(0,80), conexao:String(mq.conexao||'').trim().slice(0,40),
+    prazo_recebimento:String(mq.prazo_recebimento||'').trim().slice(0,60),
+    link_parceria:String(mq.link_parceria||'').trim().slice(0,300),
+    contato_comercial:String(mq.contato_comercial||'').trim().slice(0,120),
+    integracao_ambiente:String(mq.integracao_ambiente||'').trim().slice(0,40),
+    integracao_api_url:String(mq.integracao_api_url||'').trim().slice(0,300),
+    integracao_webhook_url:String(mq.integracao_webhook_url||'').trim().slice(0,300),
+    observacoes:String(mq.observacoes||'').trim().slice(0,500)
+  };
+  if (b.carteira_comprada !== undefined) {
+    registro.carteira_comprada = b.carteira_comprada===true;
+    registro.carteira_comprada_em = registro.carteira_comprada ? (registro.carteira_comprada_em || agora()) : null;
+  }
+  if (senhaNova) registro.senha_hash=hashSenha(senhaNova);
+  if (!existente) estado.pais.push(registro);
+  auditarPai(estado, existente?'empresa_pai_editar':'empresa_pai_criar', registro, req);
+  salvarEmpresasPai(estado);
+  registrarAuditoriaMaster(existente?'empresa_pai_editar':'empresa_pai_criar', req.usuario, EMPRESA_PADRAO, req);
+  if (loginAnterior && loginAnterior!==login) revogarSessoesPai(loginAnterior);
+  if (senhaNova || registro.ativo===false) revogarSessoesPai(login);
+  res.json({ sucesso:true, pai:paiPublico(registro) });
+});
+app.post('/api/master/empresas-pai/ativar', (req,res) => {
+  if (!exigirMasterPai(req,res)) return;
+  if (!confirmarSenhaDaSessao(req,res)) return;
+  const estado = lerEmpresasPai();
+  const p = estado.pais.find(x=>String(x.id)===String((req.body||{}).id||''));
+  if (!p) return res.status(404).json({ sucesso:false, erro:'Empresa pai não encontrada.' });
+  p.ativo = (req.body||{}).ativo===true; p.atualizado_em=agora();
+  if (p.ativo) { p.tentativas_login=0; p.bloqueado_ate=null; }
+  auditarPai(estado, p.ativo?'empresa_pai_ativar':'empresa_pai_desativar', p, req);
+  salvarEmpresasPai(estado);
+  registrarAuditoriaMaster(p.ativo?'empresa_pai_ativar':'empresa_pai_desativar', req.usuario, EMPRESA_PADRAO, req);
+  if (!p.ativo) revogarSessoesPai(p.login);
+  res.json({ sucesso:true, pai:paiPublico(p) });
+});
+app.post('/api/master/empresas-pai/carteira', (req,res) => {
+  if (!exigirMasterPai(req,res)) return;
+  if (!confirmarSenhaDaSessao(req,res)) return;
+  const estado = lerEmpresasPai();
+  const p = estado.pais.find(x=>String(x.id)===String((req.body||{}).id||''));
+  if (!p) return res.status(404).json({ sucesso:false, erro:'Adquirente Pay não encontrado.' });
+  p.carteira_comprada = (req.body||{}).comprada===true;
+  p.carteira_comprada_em = p.carteira_comprada ? agora() : null;
+  p.atualizado_em = agora();
+  auditarPai(estado, p.carteira_comprada?'carteira_comprada_liberada':'carteira_fechada', p, req);
+  salvarEmpresasPai(estado);
+  registrarAuditoriaMaster(p.carteira_comprada?'carteira_pay_liberada':'carteira_pay_fechada', req.usuario, EMPRESA_PADRAO, req);
+  res.json({ sucesso:true, pai:paiPublico(p) });
+});
+app.post('/api/pai/oferta', (req,res) => {
+  const achado = paiDaSessao(req);
+  if (!achado) return res.status(403).json({ sucesso:false, erro:'Acesso Pay não liberado ou desativado.' });
+  const p = achado.pai;
+  if (p.carteira_comprada!==true) return res.status(403).json({ sucesso:false, erro:'Carteira ainda não comprada/liberada.' });
+  const b = req.body||{};
+  const empresaId = Number(b.empresa_id), clienteId = String(b.cliente_id||'');
+  const naCarteira = (Array.isArray(p.carteira_clientes)?p.carteira_clientes:[])
+    .some(x=>Number(x.empresa_id)===empresaId && String(x.cliente_id)===clienteId);
+  if (!naCarteira) return res.status(403).json({ sucesso:false, erro:'Cliente fora da carteira liberada.' });
+  const cliente = daEmpresa(empresaId, DB.clientes||[]).find(c=>String(c.id)===clienteId);
+  if (!cliente || !clientePermiteOfertas(cliente)) return res.status(403).json({ sucesso:false, erro:'Cliente sem consentimento LGPD para ofertas.' });
+  const oferta = { id:Date.now().toString(36)+Math.random().toString(36).slice(2,8), pai_id:p.id,
+    empresa_id:empresaId, cliente_id:cliente.id, cliente_nome:cliente.nome||'',
+    canal:String(b.canal||'').trim().slice(0,60), resultado:String(b.resultado||'').trim().slice(0,80),
+    observacao:String(b.observacao||'').trim().slice(0,500), registrado_em:agora() };
+  achado.estado.ofertas.push(oferta);
+  auditarPai(achado.estado, 'oferta_pay_registrada', p, req);
+  salvarEmpresasPai(achado.estado);
+  res.json({ sucesso:true, oferta });
+});
+app.get('/api/pai/meu-acesso', (req,res) => {
+  const achado = paiDaSessao(req);
+  if (!achado) return res.status(403).json({ sucesso:false, erro:'Acesso de empresa pai não liberado ou desativado.' });
+  const p = achado.pai;
+  const ids = [...new Set((Array.isArray(p.empresas_ids)?p.empresas_ids:[]).map(Number))];
+  const carteiraSet = new Set((Array.isArray(p.carteira_clientes)?p.carteira_clientes:[]).map(x=>Number(x.empresa_id)+':'+String(x.cliente_id)));
+  const empresas = listaEmpresasMaster().filter(e=>ids.includes(e.empresa_id)).map(emp=>{
+    const vendas = daEmpresa(emp.empresa_id, DB.vendas||[]);
+    const clientes = daEmpresa(emp.empresa_id, DB.clientes||[])
+      .filter(c=>carteiraSet.has(emp.empresa_id+':'+String(c.id)) && clientePermiteOfertas(c));
+    return { ...emp,
+      unidades: daEmpresa(emp.empresa_id, DB.unidades||[]).length,
+      funcionarios: daEmpresa(emp.empresa_id, DB.funcionarios||[]).filter(f=>f.status!=='INATIVO').length,
+      clientes_carteira: clientes.length,
+      vendas_qtd: vendas.length,
+      vendas_total: Math.round(vendas.reduce((s,v)=>s+Number(v.total ?? v.valor_total ?? v.valor ?? 0),0)*100)/100,
+      clientes: p.carteira_comprada===true
+        ? clientes.map(c=>({ cliente_id:c.id, nome:c.nome||'Cliente', telefone:c.telefone||'', email:c.email||'', cidade:c.cidade||'' }))
+        : []
+    };
+  });
+  res.json({ sucesso:true, pai:{ nome:p.nome||'', login:p.login||'', adquirente:p.adquirente||'',
+      maquininha:p.maquininha||{}, carteira_comprada:p.carteira_comprada===true,
+      carteira_comprada_em:p.carteira_comprada_em||null },
+    ofertas: achado.estado.ofertas.filter(o=>String(o.pai_id)===String(p.id)).slice(-200).reverse(), empresas,
+    resumo:{ empresas:empresas.length,
+      clientes_carteira:empresas.reduce((s,e)=>s+e.clientes_carteira,0),
+      vendas_qtd:empresas.reduce((s,e)=>s+e.vendas_qtd,0),
+      vendas_total:Math.round(empresas.reduce((s,e)=>s+e.vendas_total,0)*100)/100 } });
+});
+
 // ===== SESSÃO / TOKEN / PDV =====
 function usuarioPorToken(req) {
   try {
@@ -20024,6 +20291,12 @@ function usuarioPorToken(req) {
         ...usuarioDiretoria(diretor, grupo),
         sessao: { criada_em: sessao.criada_em, expira_em: new Date(sessao.expira_em).toISOString() }
       };
+    }
+    if (sessao.tipo_sessao === 'pai') {
+      const loginPai = String(sessao.pai_login || String(sessao.matricula || '').replace(/^pai:/, ''));
+      const p = lerEmpresasPai().pais.find(x => String(x.login||'').toLowerCase() === loginPai.toLowerCase());
+      if (!p || p.ativo === false) { revogarSessao(token); return null; }
+      return { ...usuarioPai(p), sessao:{ criada_em:sessao.criada_em, expira_em:new Date(sessao.expira_em).toISOString() } };
     }
     if (sessao.tipo_sessao === 'corretor') {
       const empresaCorretorId = Number(sessao.empresa_id) || EMPRESA_PADRAO;
@@ -20095,7 +20368,7 @@ app.get('/api/session', (req, res) => {
   // filiais_visiveis: null = todas (matriz/admin); senão, a lista de ids
   // que o usuário pode ver e operar (a própria unidade sempre incluída).
   // assinatura/plataforma_admin alimentam o banner e o menu da plataforma.
-  const empresaSessao = (u.tipo_usuario === 'diretoria' || u.tipo_sessao === 'diretoria' || u.tipo_usuario === 'corretor')
+  const empresaSessao = (u.tipo_usuario === 'diretoria' || u.tipo_sessao === 'diretoria' || u.tipo_usuario === 'corretor' || u.tipo_usuario === 'pai')
     ? null : empresaAssinaturaDe(empresaIdDe(u));
   res.json({
     sucesso: true,
@@ -20306,11 +20579,13 @@ app.get('/api/pdv/usuario/consultas', (req, res) => {
       const chaveBoot = String(s.token).startsWith('sha256$') ? String(s.token) : migrarTokenSessaoLegado(s, s.token);
       const matriculaBoot = String(s.matricula || '');
       const ehCorretorBoot = matriculaBoot.startsWith('corretor:');
+      const ehPaiBoot = matriculaBoot.startsWith('pai:');
       SESSOES.set(chaveBoot, {
         funcionario_id: s.funcionario_id ?? null,
-        empresa_id: s.tipo_sessao === 'diretoria' ? null : (Number(s.empresa_id) || EMPRESA_PADRAO),
+        empresa_id: (s.tipo_sessao === 'diretoria' || ehPaiBoot) ? null : (Number(s.empresa_id) || EMPRESA_PADRAO),
         matricula: s.matricula || null,
-        tipo_sessao: ehCorretorBoot ? 'corretor' : (s.tipo_sessao || null),
+        tipo_sessao: ehPaiBoot ? 'pai' : (ehCorretorBoot ? 'corretor' : (s.tipo_sessao || null)),
+        pai_login: ehPaiBoot ? matriculaBoot.slice('pai:'.length) : null,
         corretor_login: ehCorretorBoot ? matriculaBoot.slice('corretor:'.length) : null,
         grupo_id: s.grupo_id ? Number(s.grupo_id) : null,
         diretor_id: s.diretor_id ?? null,
