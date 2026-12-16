@@ -18349,6 +18349,47 @@ function modulosDoSegmentoPrimeiroAcesso(segmento) {
     ? MODULOS_ALIMENTACAO_PRIMEIRO_ACESSO : [];
   return [...new Set([...MODULOS_BASE_PRIMEIRO_ACESSO, ...(MODULOS_EXTRAS_PRIMEIRO_ACESSO[seg] || []), ...alimentacao])];
 }
+// Dependências entre módulos (2026-12-15): espelha DEPENDENCIAS_MODULOS
+// do dashboard. Ao concluir o primeiro acesso, o servidor fecha as
+// dependências mesmo se a tela mandar módulo sem a dependência dele.
+const DEPENDENCIAS_MODULOS_PRIMEIRO_ACESSO = {
+  'pdv': ['caixa', 'estoque'], 'vendas': ['clientes', 'estoque'],
+  'caixa': ['contas'], 'fluxo-caixa': ['financeiro', 'contas'],
+  'boletos': ['contas', 'clientes'], 'notas-fiscais': ['vendas', 'clientes'],
+  'notas': ['clientes'], 'crm': ['clientes'], 'clientes-crm': ['clientes'],
+  'crm_leads': ['clientes-crm', 'clientes'], 'ponto': ['funcionarios'],
+  'compras': ['estoque', 'contas'], 'estoque-wms': ['estoque'],
+  'pedidos': ['clientes', 'estoque'], 'pedidos-site': ['clientes', 'estoque'],
+  'ifood': ['pedidos-site', 'estoque'], 'comandas': ['pdv', 'estoque'],
+  'comandas-mesas': ['comandas'], 'fichas-tecnicas': ['estoque'],
+  'producao': ['fichas-tecnicas', 'estoque'], 'producao-controle': ['producao'],
+  'ordens-servico': ['clientes', 'estoque'], 'eventos': ['clientes'],
+  'transporte': ['clientes'],
+  'seg-corporativa': ['seg-unidades', 'seg-monitoria'],
+  'seg-monitoria': ['seg-unidades'], 'seg-bases': ['seg-unidades'],
+  'seg-viaturas': ['seg-unidades'], 'seg-online': ['seg-unidades'],
+  'seg-acompanhamento': ['seg-unidades', 'seg-online'],
+  'seg-integracao': ['seg-unidades'], 'seg-contrassenha': ['seg-unidades'],
+  'seg-panicos': ['seg-contrassenha', 'seg-unidades'],
+  'seg-acesso-clientes': ['clientes', 'seg-unidades'],
+  'seg-ronda-fixa': ['seg-unidades'], 'seg-ronda-temporaria': ['seg-unidades'],
+  'seg-ronda-precaucoes': ['seg-unidades'],
+  'seg-reclamacoes': ['clientes', 'seg-unidades'],
+  'seg-visita-tecnica': ['seg-unidades'], 'seg-visita-comercial': ['seg-unidades'],
+  'seg-instalacao': ['seg-unidades'], 'seg-troca-equipamento': ['seg-unidades'],
+  'seg-recolhimento': ['seg-unidades'], 'seg-suporte-remoto': ['seg-unidades']
+};
+function fecharDependenciasPrimeiroAcesso(modulos, permitidos) {
+  const resultado = new Set(modulos);
+  let mudou = true;
+  while (mudou) {
+    mudou = false;
+    [...resultado].forEach(view => (DEPENDENCIAS_MODULOS_PRIMEIRO_ACESSO[view] || []).forEach(dep => {
+      if (permitidos.includes(dep) && !resultado.has(dep)) { resultado.add(dep); mudou = true; }
+    }));
+  }
+  return [...resultado];
+}
 function estadoPrimeiroAcesso(empresaId) {
   try {
     const v = JSON.parse(configSistema('primeiro_acesso_estado', empresaId) || 'null');
@@ -18390,8 +18431,8 @@ app.post('/api/primeiro-acesso/concluir', async (req, res) => {
     return res.status(400).json({ sucesso: false, erro: 'Escolha o segmento da empresa.' });
   }
   const permitidos = modulosDoSegmentoPrimeiroAcesso(segmento);
-  const modulos = [...new Set((Array.isArray(b.modulos) ? b.modulos : [])
-    .map(m => String(m || '').trim()).filter(m => permitidos.includes(m)))];
+  const modulos = fecharDependenciasPrimeiroAcesso([...new Set((Array.isArray(b.modulos) ? b.modulos : [])
+    .map(m => String(m || '').trim()).filter(m => permitidos.includes(m)))], permitidos);
   if (!modulos.length) {
     return res.status(400).json({ sucesso: false, erro: 'Escolha pelo menos um módulo para utilizar.' });
   }

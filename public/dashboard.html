@@ -1690,6 +1690,70 @@ function mapaModulosSegmento(seg){
   if (!seg) return null;
   return new Set([...MODULOS_BASE, ...(MODULOS_EXTRAS_SEGMENTO[seg] || []), ...(SEGMENTOS_ALIMENTACAO.includes(seg) ? MODULOS_ALIMENTACAO : [])]);
 }
+/* Dependências entre módulos (2026-12-15): alguns módulos só funcionam
+   com outros — o aviso aparece junto na escolha do primeiro acesso,
+   selecionar marca as dependências e desmarcar avisa/desmarca quem
+   depende dele. Só valem dependências dentro dos módulos do segmento. */
+const DEPENDENCIAS_MODULOS = {
+  'pdv': ['caixa', 'estoque'],
+  'vendas': ['clientes', 'estoque'],
+  'caixa': ['contas'],
+  'fluxo-caixa': ['financeiro', 'contas'],
+  'boletos': ['contas', 'clientes'],
+  'notas-fiscais': ['vendas', 'clientes'],
+  'notas': ['clientes'],
+  'crm': ['clientes'],
+  'clientes-crm': ['clientes'],
+  'crm_leads': ['clientes-crm', 'clientes'],
+  'ponto': ['funcionarios'],
+  'compras': ['estoque', 'contas'],
+  'estoque-wms': ['estoque'],
+  'pedidos': ['clientes', 'estoque'],
+  'pedidos-site': ['clientes', 'estoque'],
+  'ifood': ['pedidos-site', 'estoque'],
+  'comandas': ['pdv', 'estoque'],
+  'comandas-mesas': ['comandas'],
+  'fichas-tecnicas': ['estoque'],
+  'producao': ['fichas-tecnicas', 'estoque'],
+  'producao-controle': ['producao'],
+  'ordens-servico': ['clientes', 'estoque'],
+  'eventos': ['clientes'],
+  'transporte': ['clientes'],
+  'seg-corporativa': ['seg-unidades', 'seg-monitoria'],
+  'seg-monitoria': ['seg-unidades'],
+  'seg-bases': ['seg-unidades'],
+  'seg-viaturas': ['seg-unidades'],
+  'seg-online': ['seg-unidades'],
+  'seg-acompanhamento': ['seg-unidades', 'seg-online'],
+  'seg-integracao': ['seg-unidades'],
+  'seg-contrassenha': ['seg-unidades'],
+  'seg-panicos': ['seg-contrassenha', 'seg-unidades'],
+  'seg-acesso-clientes': ['clientes', 'seg-unidades'],
+  'seg-ronda-fixa': ['seg-unidades'],
+  'seg-ronda-temporaria': ['seg-unidades'],
+  'seg-ronda-precaucoes': ['seg-unidades'],
+  'seg-reclamacoes': ['clientes', 'seg-unidades'],
+  'seg-visita-tecnica': ['seg-unidades'],
+  'seg-visita-comercial': ['seg-unidades'],
+  'seg-instalacao': ['seg-unidades'],
+  'seg-troca-equipamento': ['seg-unidades'],
+  'seg-recolhimento': ['seg-unidades'],
+  'seg-suporte-remoto': ['seg-unidades']
+};
+function dependenciasDoModulo(view, universo){
+  return (DEPENDENCIAS_MODULOS[view] || []).filter(d => !universo || universo.includes(d));
+}
+function fecharDependenciasModulos(selecionados, universo){
+  const resultado = new Set(selecionados);
+  let mudou = true;
+  while (mudou) {
+    mudou = false;
+    [...resultado].forEach(view => dependenciasDoModulo(view, universo).forEach(dep => {
+      if (!resultado.has(dep)) { resultado.add(dep); mudou = true; }
+    }));
+  }
+  return [...resultado];
+}
 let modulosEscolhidosPrimeiroAcesso = null; // null = ainda não escolheu
 function moduloPermitidoPeloSegmento(view){
   /* Segurança Corporativa: módulos só existem neste segmento. */
@@ -1821,16 +1885,74 @@ function mostrarAssistentePrimeiroAcesso(estado){
       } else if (passo === 2) {
         const doSegmento = [...(mapaModulosSegmento(segmento) || [])];
         if (!modulos) modulos = doSegmento.slice();
+        modulos = fecharDependenciasModulos(modulos, doSegmento);
         passoEl.innerHTML = '<div class="form-group"><label>Quais módulos você vai utilizar?</label>'
           + '<p class="page-sub">Desmarque o que não for usar. Dá para ajustar depois em Configurações e permissões.</p>'
+          + '<p class="page-sub">Alguns módulos dependem de outros: o aviso aparece junto e as dependências são marcadas automaticamente.</p>'
+          + '<div style="display:flex;gap:8px;margin:8px 0">'
+          + '<button class="btn btn-secondary btn-sm" type="button" id="paMarcarTodos">Marcar todos</button>'
+          + '<button class="btn btn-secondary btn-sm" type="button" id="paDesmarcarTodos">Desmarcar todos</button>'
+          + '</div>'
+          + '<div id="paAvisoDependencia" style="color:var(--warning,#b45309);font-size:13px;min-height:18px"></div>'
           + doSegmento.map(function(view){
               const fixo = ['dashboard', 'configuracoes'].includes(view);
+              const deps = dependenciasDoModulo(view, doSegmento);
+              const aviso = deps.length
+                ? ' <span style="color:var(--muted,#64748b);font-size:12px">(depende de '
+                  + deps.map(d => escaparHtmlIntegracao(rotuloModuloPrimeiroAcesso(d))).join(', ') + ')</span>'
+                : '';
               return '<label style="display:flex;gap:8px;align-items:center;padding:6px 0;font-weight:400">'
                 + '<input type="checkbox" data-pa-modulo="' + view + '"'
                 + (fixo || modulos.includes(view) ? ' checked' : '') + (fixo ? ' disabled' : '') + '> '
-                + escaparHtmlIntegracao(rotuloModuloPrimeiroAcesso(view)) + '</label>';
+                + '<span>' + escaparHtmlIntegracao(rotuloModuloPrimeiroAcesso(view)) + aviso + '</span></label>';
             }).join('')
           + '</div>';
+        (function ligarDependenciasPrimeiroAcesso(){
+          const avisoEl = overlay.querySelector('#paAvisoDependencia');
+          const caixas = () => [...overlay.querySelectorAll('[data-pa-modulo]')];
+          const caixaDe = view => overlay.querySelector('[data-pa-modulo="' + view + '"]');
+          const nomes = views => views.map(v => rotuloModuloPrimeiroAcesso(v)).join(', ');
+          function marcarComDependencias(view, marcadas){
+            dependenciasDoModulo(view, doSegmento).forEach(dep => {
+              const caixa = caixaDe(dep);
+              if (caixa && !caixa.checked) { caixa.checked = true; marcadas.push(dep); marcarComDependencias(dep, marcadas); }
+            });
+          }
+          function desmarcarDependentes(view, desmarcadas){
+            caixas().forEach(caixa => {
+              const outro = caixa.getAttribute('data-pa-modulo');
+              if (caixa.checked && !caixa.disabled && dependenciasDoModulo(outro, doSegmento).includes(view)) {
+                caixa.checked = false; desmarcadas.push(outro); desmarcarDependentes(outro, desmarcadas);
+              }
+            });
+          }
+          caixas().forEach(caixa => {
+            caixa.addEventListener('change', function(){
+              const view = caixa.getAttribute('data-pa-modulo');
+              if (caixa.checked) {
+                const marcadas = []; marcarComDependencias(view, marcadas);
+                avisoEl.textContent = marcadas.length
+                  ? rotuloModuloPrimeiroAcesso(view) + ' depende de ' + nomes(marcadas) + ' — marcado automaticamente.'
+                  : '';
+              } else {
+                const desmarcadas = []; desmarcarDependentes(view, desmarcadas);
+                avisoEl.textContent = desmarcadas.length
+                  ? 'Atenção: ' + nomes(desmarcadas) + ' depende de ' + rotuloModuloPrimeiroAcesso(view) + ' — desmarcado junto.'
+                  : '';
+              }
+            });
+          });
+          const btnTodos = overlay.querySelector('#paMarcarTodos');
+          const btnNenhum = overlay.querySelector('#paDesmarcarTodos');
+          if (btnTodos) btnTodos.onclick = function(){
+            caixas().forEach(caixa => { caixa.checked = true; });
+            avisoEl.textContent = 'Todos os módulos marcados, com as dependências.';
+          };
+          if (btnNenhum) btnNenhum.onclick = function(){
+            caixas().forEach(caixa => { if (!caixa.disabled) caixa.checked = false; });
+            avisoEl.textContent = 'Módulos desmarcados. Dashboard e Configurações sempre ficam.';
+          };
+        })();
       } else {
         passoEl.innerHTML = '<div class="form-group"><label>Quantos funcionários a empresa tem, mais ou menos?</label>'
           + FAIXAS.map(function(par){
