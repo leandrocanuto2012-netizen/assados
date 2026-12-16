@@ -20087,6 +20087,7 @@ function auditarPai(estado, acao, pai, req) {
   estado.auditoria = estado.auditoria.slice(-500);
 }
 function clientePermiteOfertas(c) {
+  if (c && (c.consentimento_ofertas_revogado_em || c.lgpd_revogado_em || c.ofertas_bloqueadas===true)) return false; // sigilo: revogou/travou, parceiro perde na hora
   return !!c && (c.aceita_ofertas_lgpd === true || c.consentimento_ofertas === true || c.lgpd_ofertas === true || c.permite_ofertas === true);
 }
 function tipoParceiro(p) { return (p && p.tipo_parceiro==='investimentos') ? 'investimentos' : 'pay'; }
@@ -20295,8 +20296,9 @@ app.get('/api/pai/meu-acesso', (req,res) => {
               saldo_investimento:(c.saldo_investimento ?? c.saldo_investido ?? c.saldo ?? null),
               conta:c.conta_investimento||c.conta||'',
               disponibilidade:c.disponibilidade_investimento||c.disponibilidade||c.liquidez||'',
-              perfil_risco_retorno:c.perfil_risco_retorno||c.perfil_investidor||c.risco_retorno||'',
-              saude_empresa:(()=>{ const contas=daEmpresa(emp.empresa_id, DB.contas||[]); const venc=contas.filter(x=>String(x.status||'').toLowerCase().includes('vencid')).length; return c.saude_empresa||(contas.length?(venc===0?'Saudável':venc<=2?'Atenção':'Crítica'):'Sem indicador'); })(),
+              perfil_risco_retorno:(()=>{ const v=String(c.perfil_risco_retorno||c.perfil_investidor||c.risco_retorno||'').toLowerCase(); return v.includes('conserv')?'Conservador':v.includes('moder')?'Moderado':(v.includes('arroj')||v.includes('agress'))?'Arrojado':(c.perfil_risco_retorno||c.perfil_investidor||''); })(), // suitability ANBIMA/CVM 30: conservador/moderado/arrojado
+              saude_empresa:(()=>{ if(c.saude_empresa) return c.saude_empresa; const contas=daEmpresa(emp.empresa_id, DB.contas||[]); const venc=contas.filter(x=>String(x.status||'').toLowerCase().includes('vencid')).length; const vendas30=daEmpresa(emp.empresa_id, DB.vendas||[]).filter(v=>Date.now()-new Date(v.criado_em||v.data||0).getTime()<30*864e5).length; return vendas30>0&&venc===0?'Funcionando — saudável':vendas30>0?'Funcionando com atenção':'Capenga — sem movimento recente'; })(),
+              planejamento_sucessao:c.planejamento_sucessao||c.sucessao_patrimonial||c.interesse_sucessao||'',
               interesse:c.interesse_investimento||c.interesse||'',
               contato:c.telefone||c.email||'',
               responsavel:c.responsavel||c.contato_responsavel||'' }))
