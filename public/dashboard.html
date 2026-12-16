@@ -2066,7 +2066,7 @@ function requerConfirmacaoDeSenha(path){
   if(['/api/site/cliente/cadastro','/api/site/cliente/login','/api/site/pedido','/api/site/acesso'].includes(rota))return false;
   if(rota.startsWith('/api/grupo/'))return false; /* grupo/diretoria: a sessao ja autoriza; senha_diretoria e campo proprio */
   if(rota.startsWith('/api/assinatura/')||rota.startsWith('/api/plataforma/')||rota.startsWith('/api/ponte-edras/')||rota.startsWith('/api/conector-ia/')||rota.startsWith('/api/dois-fatores/'))return false; /* cobranca/ponte: ADM da empresa / allowlist da plataforma autorizam */
-  return /\/(salvar|criar|editar|excluir|arquivar|registrar|configurar|config)$/.test(rota)||['/api/agenda','/api/post-its','/api/pdv/usuario/ponto','/api/perfis-permissao','/api/integracoes/personalizadas','/api/funcionarios/permissao','/api/caixa/movimento','/api/controle-sistema/mensagem','/api/backup/configuracoes','/api/bot/config','/api/bot/regras','/api/fidelidade/ajustar'].includes(rota);
+  return /\/(salvar|criar|editar|excluir|arquivar|registrar|configurar|config|converter)$/.test(rota)||['/api/agenda','/api/post-its','/api/pdv/usuario/ponto','/api/perfis-permissao','/api/integracoes/personalizadas','/api/funcionarios/permissao','/api/caixa/movimento','/api/controle-sistema/mensagem','/api/backup/configuracoes','/api/bot/config','/api/bot/regras','/api/fidelidade/ajustar'].includes(rota);
 }
 function temDadosUtilizaveis(payload){
   const ignorar=new Set(['matricula','funcionario_id','usuario','senha','senha_adm','senha_usuario','senha_confirmacao','__qrValidado']);
@@ -4715,12 +4715,21 @@ function rotuloAplicacaoProduto(d){
 async function renderClientes(){
   const c = document.getElementById('content');
   c.innerHTML = `<h1 class="page-title">Clientes + Fidelidade</h1><p class="page-sub">Cadastro de clientes e programa de pontos.</p>
-    <div class="card"><button class="btn btn-primary" onclick="modalCliente()"><i data-lucide="plus"></i> Novo Cliente</button></div>
+    <div class="card" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end"><button class="btn btn-primary" onclick="modalCliente()"><i data-lucide="plus"></i> Novo Cliente</button><div class="form-group" style="flex:1;min-width:200px"><label>Buscar cliente</label><input id="cliBusca" placeholder="Nome, telefone ou e-mail" oninput="filtrarClientes()"></div></div>
     <div class="card" id="cliTable"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
   lucide.createIcons();
   const r = await apiGET('/api/clientes');
   const listaCli = (r.clientes && r.clientes.length) ? r.clientes : ((usarBancoLocalNasListas() && window.__assadosLocal && window.__assadosLocal.listarClientesLocal) ? window.__assadosLocal.listarClientesLocal() : []);
-  document.getElementById('cliTable').innerHTML = tabelaSimples(listaCli, [
+  window._clientesLista = listaCli;
+  desenharClientes(listaCli);
+}
+function filtrarClientes(){
+  desenharClientes((window._clientesLista||[]).filter(cli=>_clienteCasaBusca(cli, document.getElementById('cliBusca')?.value||'')));
+}
+function desenharClientes(listaCli){
+  const box = document.getElementById('cliTable'); if(!box) return;
+  if(!listaCli.length){ box.innerHTML = '<div class="empty-state"><p>Nenhum cliente encontrado nesta busca.</p></div>'; return; }
+  box.innerHTML = tabelaSimples(listaCli, [
     {chave:'nome',titulo:'Nome'}, {chave:'cpf_cnpj',titulo:'CPF/CNPJ'},
     {chave:'telefone',titulo:'Telefone'}, {chave:'email',titulo:'Email'},
     {chave:'fidelidade',titulo:'Pontos',render:d=>`<span class="badge cyan">${d.pontos_disponiveis||0} pts</span>`},
@@ -5868,10 +5877,16 @@ function desenharClientesCrm(lista){
   ], d=>`<button class="btn btn-sm btn-secondary" onclick="modalContatoCRMCliente('${escaparHtmlIntegracao(String(d.nome||'').replace(/'/g,"\\'"))}')"><i data-lucide="phone-call"></i> Contato</button> <button class="btn btn-sm btn-secondary" onclick="modalFidelidade(${d.id},'${escaparHtmlIntegracao(String(d.nome||'').replace(/'/g,"\\'"))}')"><i data-lucide="star"></i> Fidelidade</button>`);
   lucide.createIcons();
 }
+function _normBuscaCliente(v){ return String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim(); }
+function _clienteCasaBusca(cli, termoBruto){
+  const termo = _normBuscaCliente(termoBruto); if(!termo) return true;
+  const digitos = termo.replace(/\D/g,'');
+  if([cli.nome,cli.telefone,cli.whatsapp,cli.celular,cli.email,cli.cpf_cnpj,cli.cpf,cli.cnpj,cli.endereco].some(v=>_normBuscaCliente(v).includes(termo))) return true;
+  return digitos.length>=3 && [cli.telefone,cli.whatsapp,cli.celular,cli.cpf_cnpj,cli.cpf,cli.cnpj].some(v=>String(v||'').replace(/\D/g,'').includes(digitos));
+}
 function filtrarClientesCrm(){
-  const termo = String(document.getElementById('ccBusca')?.value||'').trim().toLowerCase();
-  const lista = (window._clientesCrmLista||[]).filter(cli=>!termo || [cli.nome,cli.telefone,cli.email].some(v=>String(v||'').toLowerCase().includes(termo)));
-  desenharClientesCrm(lista);
+  const termo = document.getElementById('ccBusca')?.value||'';
+  desenharClientesCrm((window._clientesCrmLista||[]).filter(cli=>_clienteCasaBusca(cli, termo)));
 }
 function modalContatoCRMCliente(nome){
   modalContatoCRM();

@@ -65,6 +65,7 @@
     ['Excluir esta regra?', 'Delete this rule?', '¿Eliminar esta regla?'],
     ['Remover este compromisso?', 'Remove this appointment?', '¿Quitar este compromiso?'],
     ['Remover esta anotação?', 'Remove this note?', '¿Quitar esta nota?'],
+    ['Nenhum cliente encontrado nesta busca.', 'No client found in this search.', 'Ningún cliente encontrado en esta búsqueda.'],
     ['Confirme sua senha para salvar as alterações.', 'Confirm your password to save the changes.', 'Confirma tu contraseña para guardar los cambios.'],
     ['Tesouraria fechada! Abra a tesouraria primeiro.', 'Treasury closed! Open the treasury first.', '¡Tesorería cerrada! Abra la tesorería primero.'],
     ['Produção concluída. Estoque da matriz atualizado.', 'Production completed. Head office stock updated.', 'Producción completada. Stock de la matriz actualizado.'],

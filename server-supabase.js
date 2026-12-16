@@ -19699,6 +19699,10 @@ app.put('/api/leads/:id/redistribuir', async (req, res) => {
 // preenche só o que falta e marca o lead como convertido. Repetir a
 // conversão devolve o mesmo cliente.
 app.post('/api/leads/:id/converter', async (req, res) => {
+  // Conversão pede senha de confirmação, igual às exclusões (decisão
+  // LEANDRO1 2026-12-15): confere contra a sessão (master contra o
+  // ADM da empresa 1); senha errada não converte nem derruba a sessão.
+  if (!confirmarSenhaDaSessao(req, res)) return;
   try {
     const empresaId = empresaIdDe(req);
     const idBruto = String(req.params.id || '');
