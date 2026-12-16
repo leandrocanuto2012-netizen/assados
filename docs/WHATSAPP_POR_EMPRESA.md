@@ -5,7 +5,7 @@ tokens e mensagens do bot são dela, e conversa de uma empresa nunca aparece
 nem responde em outra. A Casa de Assados (empresa 1) continua com a instância
 atual, sem precisar reconfigurar nada.
 
-## Como funciona (desenho)
+## Como funciona 
 
 - A configuração de cada empresa fica em `configuracoes_sistema`
   (chave `whatsapp_config`, um JSON por `empresa_id`) — sem migração nova.
@@ -73,7 +73,7 @@ atual, sem precisar reconfigurar nada.
 3. **Token do webhook** (recomendado): gerar na tela e configurar no
    provedor, para só ele conseguir entregar mensagens.
 
-## Limites honestos (hoje)
+## Limitações por licenciamento de terceiros 
 
 - O ERP **registra** a conversa/atendimento e **devolve a resposta** no
   retorno do webhook (ou para o serviço do bot entregar). O **envio direto**
