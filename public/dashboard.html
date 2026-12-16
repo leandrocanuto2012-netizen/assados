@@ -818,6 +818,7 @@ table.data-table{font-size:13px}
       <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="shield-check"></i> Segurança Corporativa <i data-lucide="chevron-down" class="chev"></i></div>
       <div class="menu-items">
         <div class="menu-item" data-view="seg-corporativa" onclick="showView('seg-corporativa')"><i data-lucide="layout-grid"></i> Segurança Corporativa — tudo em uma aba</div>
+        <div class="menu-item" data-view="seg-monitoria" onclick="showView('seg-monitoria')"><i data-lucide="monitor-dot"></i> Monitoria de unidades</div>
         <div class="menu-item" data-view="seg-unidades" onclick="showView('seg-unidades')"><i data-lucide="building-2"></i> Unidades ativas</div>
         <div class="menu-item" data-view="seg-bases" onclick="showView('seg-bases')"><i data-lucide="home"></i> Bases</div>
         <div class="menu-item" data-view="seg-viaturas" onclick="showView('seg-viaturas')"><i data-lucide="car"></i> Viaturas, motos e escolta</div>
@@ -1671,7 +1672,7 @@ const MODULOS_EXTRAS_SEGMENTO = {
   moveis: ['pedidos', 'ordens-servico', 'transporte'],
   pizzaria: ['comandas', 'comandas-mesas', 'pedidos', 'pedidos-site', 'ifood', 'fichas-tecnicas', 'producao', 'eventos'],
   hospital: ['estoque-wms', 'ordens-servico'],
-  seguranca_corporativa: ['seg-corporativa','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto'],
+  seguranca_corporativa: ['seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto'],
   geral: []
 };
 /* Universo curado pelo mapa: só estes módulos podem ser escondidos por
@@ -2258,7 +2259,7 @@ function showView(view){
     'bot-config': renderBotConfig, gerente: renderGerente, 'ia-vendas': renderIAVendas,
     crm: renderCRM, boletos: renderBoletos, ifood: renderIfood, integracoes: renderIntegracoes, metas: renderMetas, 'meta-ia': renderMetaIA,'funcionarios_completo': renderFuncionariosCompleto,
   'folha_pagamento': renderFolhaPagamento, 'treinamentos_viagens': renderTreinamentosViagens, 'crm_leads': renderCrmLeads, 'suporte_tecnico': renderSuporteTecnico, 'lgpd_aceite': renderLgpdAceite, seguranca: renderSeguranca, transporte: renderTransporte, 'bot-celular': renderBotCelular, 'site-eventos': renderSiteEventos, 'auditoria-exclusoes': renderAuditoriaExclusoes,
-    'seg-corporativa':()=>renderSegCorporativaAba(),'seg-unidades':()=>renderSegCorporativa('seg-unidades'),'seg-bases':()=>renderSegCorporativa('seg-bases'),'seg-viaturas':()=>renderSegCorporativa('seg-viaturas'),'seg-online':()=>renderSegCorporativa('seg-online'),'seg-acompanhamento':()=>renderSegCorporativa('seg-acompanhamento'),'seg-integracao':()=>renderSegCorporativa('seg-integracao'),'seg-contrassenha':()=>renderSegCorporativa('seg-contrassenha'),'seg-panicos':()=>renderSegCorporativa('seg-panicos'),'seg-acesso-clientes':()=>renderSegCorporativa('seg-acesso-clientes'),'seg-ronda-fixa':()=>renderSegCorporativa('seg-ronda-fixa'),'seg-ronda-temporaria':()=>renderSegCorporativa('seg-ronda-temporaria'),'seg-ronda-precaucoes':()=>renderSegCorporativa('seg-ronda-precaucoes'),'seg-reclamacoes':()=>renderSegCorporativa('seg-reclamacoes'),'seg-visita-tecnica':()=>renderSegCorporativa('seg-visita-tecnica'),'seg-visita-comercial':()=>renderSegCorporativa('seg-visita-comercial'),'seg-instalacao':()=>renderSegCorporativa('seg-instalacao'),'seg-troca-equipamento':()=>renderSegCorporativa('seg-troca-equipamento'),'seg-recolhimento':()=>renderSegCorporativa('seg-recolhimento'),'seg-suporte-remoto':()=>renderSegCorporativa('seg-suporte-remoto')
+    'seg-corporativa':()=>renderSegCorporativaAba(),'seg-monitoria':()=>renderSegCorporativa('seg-monitoria'),'seg-unidades':()=>renderSegCorporativa('seg-unidades'),'seg-bases':()=>renderSegCorporativa('seg-bases'),'seg-viaturas':()=>renderSegCorporativa('seg-viaturas'),'seg-online':()=>renderSegCorporativa('seg-online'),'seg-acompanhamento':()=>renderSegCorporativa('seg-acompanhamento'),'seg-integracao':()=>renderSegCorporativa('seg-integracao'),'seg-contrassenha':()=>renderSegCorporativa('seg-contrassenha'),'seg-panicos':()=>renderSegCorporativa('seg-panicos'),'seg-acesso-clientes':()=>renderSegCorporativa('seg-acesso-clientes'),'seg-ronda-fixa':()=>renderSegCorporativa('seg-ronda-fixa'),'seg-ronda-temporaria':()=>renderSegCorporativa('seg-ronda-temporaria'),'seg-ronda-precaucoes':()=>renderSegCorporativa('seg-ronda-precaucoes'),'seg-reclamacoes':()=>renderSegCorporativa('seg-reclamacoes'),'seg-visita-tecnica':()=>renderSegCorporativa('seg-visita-tecnica'),'seg-visita-comercial':()=>renderSegCorporativa('seg-visita-comercial'),'seg-instalacao':()=>renderSegCorporativa('seg-instalacao'),'seg-troca-equipamento':()=>renderSegCorporativa('seg-troca-equipamento'),'seg-recolhimento':()=>renderSegCorporativa('seg-recolhimento'),'seg-suporte-remoto':()=>renderSegCorporativa('seg-suporte-remoto')
   };
   if(perfil&&view==='dashboard') renderDashboardPerfil();
   else if(renderers[view]){ const _html=renderers[view](); if(typeof _html==='string' && _html.trim()) document.getElementById('content').innerHTML=_html; }
@@ -2275,7 +2276,7 @@ function navegar(view){ showView(view); }
 /* v12: espelho de MODULOS_SO_ADM (permissoes.js) — módulos só do ADM.
    Quem não é administrador total nunca os recebe, nem por perfil
    personalizado nem pela matriz do papel/nível. */
-const MODULOS_SEG_CORP_FRONT=['seg-corporativa','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto'];
+const MODULOS_SEG_CORP_FRONT=['seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto'];
 const MODULOS_SO_ADM_FRONT=['gerente','controle-matriz','folha_pagamento','bot-config','bot-celular','ia-vendas','meta-ia','site-stats','site-eventos','site-clientes','site-pedidos','auditoria','auditoria-exclusoes','suporte_tecnico','backup','admin','descontos-parceiros','caixas-adm','configuracoes','acesso-remoto','permissoes','assinatura','plataforma-empresas','admin-geral','ti-suporte','conector-ia','notificacoes','recrutamento','avaliacao-pessoas','avaliacao-lideranca'];
 function perfilPersonalizadoDoUsuario(){
   if(!currentUser) return null; /* v6: sem sessão (uso local do arquivo) não há restrição — o dono usa tudo */
@@ -2302,7 +2303,7 @@ function perfilPersonalizadoDoUsuario(){
     financeiro:['contas','tesouraria','fluxo-caixa','conciliacao','boletos','notas-fiscais','vendas','pedidos-site'],
     rh:['funcionarios','cargos','ponto','ferias','holerites','rescisao','documentos-rh','checklists','rh-folha'],
     supervisor:[...MODULOS_SEG_CORP_FRONT,'caixa','vendas','comandas','clientes','produtos','fornecedores','compras','devolucoes','estoque','ponto','checklists','logistica','chamados','pedidos-site','crm','clientes-crm','crm_leads'],
-    vigilante:['ponto-usuario','seg-online','seg-panicos','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes'],
+    vigilante:['ponto-usuario','seg-monitoria','seg-online','seg-panicos','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes'],
     'lider-posto':[...MODULOS_SEG_CORP_FRONT,'ponto','checklists','chamados'],
     'supervisor-seguranca':[...MODULOS_SEG_CORP_FRONT,'ponto','checklists','chamados','logistica','crm','clientes-crm','crm_leads'],
     'coordenador-operacional':[...MODULOS_SEG_CORP_FRONT,'funcionarios','cargos','ponto','checklists','chamados','logistica','crm','clientes-crm','crm_leads','contas'],
@@ -11175,7 +11176,7 @@ const MODULOS_PERMISSAO_UI = [
   ['pdv-usuario','PDV do usuário'],['ponto-usuario','Meu ponto'],['seguranca','Segurança / Pânico'],['transporte','Transporte'],['bot-celular','Bot — celular'],['site-eventos','Eventos do site'],['funcionarios_completo','Funcionários (completo)'],['site-config','Config. do site'],
   ['almoxarifado','Almoxarifado'],['endomarketing','Endomarketing'],['cursos','Cursos'],['crm','CRM'],['crm_leads','CRM — leads'],['fluxo-caixa','Fluxo de caixa'],['conciliacao','Conciliação'],['movimentos','Movimentos'],['remessas','Remessas'],['controle-matriz','Controle da matriz'],
   ['folha_pagamento','Folha de pagamento'],['folha','Folha'],['treinamentos_viagens','Treinamentos e viagens'],['suporte_tecnico','Suporte técnico'],['ti-suporte','Tecnologia e Informação (TI)'],['lgpd_aceite','LGPD — aceite'],['tesouraria_unidade','Tesouraria da unidade'],['meta-ia','Meta IA'],['site-stats','Estatísticas do site'],['site-clientes','Clientes do site'],['site-pedidos','Pedidos do site'],
-  ['seg-corporativa','Segurança Corporativa — tudo em uma aba'],['seg-unidades','Unidades ativas'],['seg-bases','Bases'],['seg-viaturas','Viaturas, motos e escolta'],['seg-online','Estado das unidades online'],['seg-acompanhamento','Acompanhamento online'],['seg-integracao','Integração por unidade'],['seg-contrassenha','Contrassenha e palavras de pânico'],['seg-panicos','Pânicos acionados'],['seg-acesso-clientes','E-mail e senhas de clientes'],['seg-ronda-fixa','Itinerário de ronda fixa'],['seg-ronda-temporaria','Itinerário temporário'],['seg-ronda-precaucoes','Itinerário de precauções'],['seg-reclamacoes','Reclamações'],['seg-visita-tecnica','Visita técnica'],['seg-visita-comercial','Visita comercial'],['seg-instalacao','Instalação de equipamento'],['seg-troca-equipamento','Troca de equipamento'],['seg-recolhimento','Recolhimento de equipamento'],['seg-suporte-remoto','Suporte remoto'],
+  ['seg-corporativa','Segurança Corporativa — tudo em uma aba'],['seg-monitoria','Monitoria de unidades'],['seg-unidades','Unidades ativas'],['seg-bases','Bases'],['seg-viaturas','Viaturas, motos e escolta'],['seg-online','Estado das unidades online'],['seg-acompanhamento','Acompanhamento online'],['seg-integracao','Integração por unidade'],['seg-contrassenha','Contrassenha e palavras de pânico'],['seg-panicos','Pânicos acionados'],['seg-acesso-clientes','E-mail e senhas de clientes'],['seg-ronda-fixa','Itinerário de ronda fixa'],['seg-ronda-temporaria','Itinerário temporário'],['seg-ronda-precaucoes','Itinerário de precauções'],['seg-reclamacoes','Reclamações'],['seg-visita-tecnica','Visita técnica'],['seg-visita-comercial','Visita comercial'],['seg-instalacao','Instalação de equipamento'],['seg-troca-equipamento','Troca de equipamento'],['seg-recolhimento','Recolhimento de equipamento'],['seg-suporte-remoto','Suporte remoto'],
   ['backup','Backup'],['admin','Administração'],['descontos-parceiros','Descontos de parceiros'],['atendimento','Atendimento'],['patrimonio','Patrimônio'],['imoveis','Imóveis'],['caixas-adm','Caixas (ADM)'],['configuracoes','Configurações (ADM)'],['acesso-remoto','Acesso remoto (ADM)']
 ];
 /* ===== SEGMENTO SEGURANÇA CORPORATIVA =====
@@ -11183,6 +11184,7 @@ const MODULOS_PERMISSAO_UI = [
    (JSON por empresa no servidor). Senha de cliente nunca aparece: o
    servidor guarda só o hash e devolve senha_definida. */
 const SEG_CORP_TELAS = {
+  'seg-monitoria': { titulo:'Monitoria de unidades', colecao:'monitoria_unidades', monitoria:true, campos:[['nome','Unidade'],['cliente','Cliente'],['status','Estado'],['online','Conexão']] },
   'seg-unidades': { titulo:'Unidades ativas', colecao:'unidades', campos:[['nome','Nome da unidade'],['cliente','Cliente'],['endereco','Endereço'],['responsavel','Responsável'],['telefone','Telefone'],['status','Status (Ativa/Inativa/Online/Offline)']] },
   'seg-bases': { titulo:'Bases', colecao:'bases', campos:[['nome','Nome da base'],['endereco','Endereço'],['responsavel','Responsável'],['telefone','Telefone'],['status','Status']] },
   'seg-viaturas': { titulo:'Viaturas, motos e escolta', colecao:'viaturas', campos:[['identificacao','Placa / identificação'],['tipo','Tipo (Viatura/Moto/Escolta)'],['base','Base'],['responsavel','Responsável'],['status','Status']] },
@@ -11264,13 +11266,13 @@ async function renderSegCorporativa(view, dentroDaAba){
 /* Aba única Segurança Corporativa: o módulo inteiro numa tela só,
    em seções/subabas que reaproveitam as telas e CRUDs existentes. */
 const SEG_CORP_SECOES = [
-  ['Operação', ['seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao']],
+  ['Operação', ['seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao']],
   ['Segurança e pânico', ['seg-contrassenha','seg-panicos','seg-acesso-clientes']],
   ['Rondas', ['seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes']],
   ['Atendimento', ['seg-reclamacoes']],
   ['Suporte e campo', ['seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto']]
 ];
-let _segCorpAbaAtual = 'seg-unidades';
+let _segCorpAbaAtual = 'seg-monitoria';
 function renderSegCorporativaAba(){
   const c = document.getElementById('content');
   if (!c) return;
@@ -11292,7 +11294,7 @@ function segCorpDesenhar(view){
   const campos = tela.os ? SEG_CORP_CAMPOS_OS : tela.campos;
   const lista = (_segCorpDados && _segCorpDados[tela.colecao]) || [];
   const editando = _segCorpEditando && _segCorpEditando.view === view ? lista.find(r => String(r.id) === String(_segCorpEditando.id)) : null;
-  const form = tela.somenteLeitura ? '' : `<div class="card" style="margin-bottom:16px"><div class="card-title">${editando ? 'Editar' : 'Novo registro'}</div>${tela.aviso ? `<p style="font-size:13px;color:var(--muted);margin-top:6px">${escaparHtmlIntegracao(tela.aviso)}</p>` : ''}
+  const form = (tela.somenteLeitura || tela.monitoria) ? '' : `<div class="card" style="margin-bottom:16px"><div class="card-title">${editando ? 'Editar' : 'Novo registro'}</div>${tela.aviso ? `<p style="font-size:13px;color:var(--muted);margin-top:6px">${escaparHtmlIntegracao(tela.aviso)}</p>` : ''}
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:10px">
     ${campos.map(([campo, rotulo, opcoes]) => {
       const valorAtual = editando ? (editando[campo]||'') : '';
@@ -11308,16 +11310,23 @@ function segCorpDesenhar(view){
       ${editando ? `<button class="btn btn-secondary" onclick="_segCorpEditando=null;segCorpDesenhar('${view}')">Cancelar</button>` : ''}
       ${tela.panico ? `<button class="btn btn-danger" onclick="segCorpAcionarPanico('${view}')"><i data-lucide="siren"></i> Acionar pânico</button>` : ''}
     </div></div>`;
-  const linhas = lista.length ? lista.map(r => `<div style="padding:12px;border:1px solid var(--border);border-radius:10px;margin-bottom:10px">
-      <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px"><b>${escaparHtmlIntegracao(r.nome || r.cliente || r.unidade || r.identificacao || r.email || 'Registro')}</b><span class="badge">${escaparHtmlIntegracao(r.status || '')}</span></div>
+  const desligadaSeg = (r) => tela.colecao === 'unidades' && ((_segCorpDados.monitoria_estado || {})['seg-' + String(r.id)] || {}).ativa === false;
+  const resumoMonitoria = tela.monitoria ? `<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+      <span class="badge" style="background:#dcfce7;color:#166534">Unidades ligadas: ${lista.filter(r => r.ativa).length}</span>
+      <span class="badge" style="background:#fee2e2;color:#991b1b">Unidades desligadas: ${lista.filter(r => !r.ativa).length}</span></div>` : '';
+  const linhas = lista.length ? resumoMonitoria + lista.map(r => `<div style="padding:12px;border:1px solid var(--border);border-radius:10px;margin-bottom:10px${(tela.monitoria && !r.ativa) || desligadaSeg(r) ? ';opacity:.75;background:#fef2f2' : ''}">
+      <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px"><b>${escaparHtmlIntegracao(r.nome || r.cliente || r.unidade || r.identificacao || r.email || 'Registro')}</b><span class="badge" ${(tela.monitoria && !r.ativa) || desligadaSeg(r) ? 'style="background:#fee2e2;color:#991b1b"' : ''}>${escaparHtmlIntegracao((tela.monitoria || desligadaSeg(r)) ? (r.ativa === false || desligadaSeg(r) ? 'Desligada' : 'Ativa') : (r.status || ''))}${tela.monitoria && r.online ? ' · ' + escaparHtmlIntegracao(r.online) : ''}</span></div>
       <p style="font-size:13px;color:var(--muted);margin:6px 0">${campos.filter(([campo]) => campo !== 'senha_cliente' && campo !== 'senha_equipamento' && r[campo]).map(([campo, rotulo]) => escaparHtmlIntegracao(rotulo.split(' (')[0]) + ': ' + escaparHtmlIntegracao(campo==='url_visualizacao' ? String(r[campo]).replace(/\/\/[^/@]*@/,'//') : r[campo])).join(' · ')}${(tela.colecao==='acessos_clientes' || tela.colecao==='equipamentos') ? (r.senha_definida ? ' · Senha definida' : ' · Sem senha') : ''}${r.acionado_em ? ' · Acionado em ' + escaparHtmlIntegracao(String(r.acionado_em).slice(0,16).replace('T',' ')) : ''}</p>
       <div style="display:flex;gap:6px;flex-wrap:wrap">
+        ${tela.monitoria ? (r.ativa
+          ? `<button class="btn btn-sm btn-danger" onclick="segMonitoriaAlternar('${view}','${r.id}',false)">Desligar unidade</button>`
+          : `<button class="btn btn-sm btn-primary" onclick="segMonitoriaAlternar('${view}','${r.id}',true)">Ligar unidade</button>`) : ''}
         ${tela.acompanhamento || tela.somenteLeitura ? `<button class="btn btn-sm btn-primary" onclick="segCorpAlternarUnidade('${view}','${r.id}',true)">Acionar unidade</button><button class="btn btn-sm btn-secondary" onclick="segCorpAlternarUnidade('${view}','${r.id}',false)">Desativar unidade</button>` : ''}
         ${tela.equipamentos && ['Câmera IP','DVR/NVR','Câmera corporal'].includes(r.tipo) ? `<button class="btn btn-sm btn-primary" onclick="segCorpVerCamera('${view}','${r.id}')"><i data-lucide="video"></i> Ver câmera</button>` : ''}
-        ${tela.somenteLeitura ? '' : `<button class="btn btn-sm btn-secondary" onclick="_segCorpEditando={view:'${view}',id:'${r.id}'};segCorpDesenhar('${view}')"><i data-lucide="edit"></i> Editar</button>
+        ${(tela.somenteLeitura || tela.monitoria) ? '' : `<button class="btn btn-sm btn-secondary" onclick="_segCorpEditando={view:'${view}',id:'${r.id}'};segCorpDesenhar('${view}')"><i data-lucide="edit"></i> Editar</button>
         <button class="btn btn-sm btn-danger" onclick="segCorpExcluir('${view}','${r.id}')"><i data-lucide="trash-2"></i> Excluir</button>`}
       </div></div>`).join('')
-    : '<div class="empty-state"><p>Nenhum registro ainda.</p></div>';
+    : `<div class="empty-state"><p>${tela.monitoria ? 'Nenhuma unidade cadastrada ainda. Cadastre em Unidades ativas ou nas unidades da empresa.' : 'Nenhum registro ainda.'}</p></div>`;
   const el = document.getElementById('segCorpLista');
   if (el) el.outerHTML = `<div id="segCorpLista">${form}<div class="card">${linhas}</div></div>`;
   if (window.lucide) lucide.createIcons();
@@ -11382,6 +11391,13 @@ async function segCorpAlternarUnidade(view, id, acionar){
   try {
     const r = await apiPOST('/api/seg-corporativa/salvar', { colecao: 'unidades', registro: { ...unidade, status: acionar ? 'Online' : 'Inativa' } });
     if (r && r.sucesso) { _segCorpDados = r.dados; segCorpDesenhar(view); toast(acionar ? 'Unidade acionada.' : 'Unidade desativada.'); }
+    else toast((r && r.erro) || 'Não foi possível alterar a unidade.', 'error');
+  } catch(e){ toast('Não foi possível alterar a unidade.', 'error'); }
+}
+async function segMonitoriaAlternar(view, id, ligar){
+  try {
+    const r = await apiPOST('/api/seg-corporativa/monitoria/salvar', { id, ativa: ligar });
+    if (r && r.sucesso) { _segCorpDados = r.dados; segCorpDesenhar(view); toast(ligar ? 'Unidade ligada.' : 'Unidade desligada.'); }
     else toast((r && r.erro) || 'Não foi possível alterar a unidade.', 'error');
   } catch(e){ toast('Não foi possível alterar a unidade.', 'error'); }
 }

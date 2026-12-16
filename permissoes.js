@@ -29,7 +29,7 @@ const MODULOS_SO_ADM = ['gerente', 'controle-matriz', 'folha_pagamento', 'bot-co
 // Caixa: SOMENTE Ponto e PDV. Atendente: PDV + consultar/cadastrar cliente
 // (+ Ponto, para bater o ponto). Gerente: telas operacionais, sem os
 // módulos só-de-ADM acima.
-const MODULOS_SEG_CORPORATIVA = ['seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto'];
+const MODULOS_SEG_CORPORATIVA = ['seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto'];
 const MODULOS_POR_ROLE = {
   operador: ['pdv-usuario', 'caixa', 'ponto-usuario'],
   producao: ['fichas-tecnicas', 'ordens-servico', 'producao', 'estoque'],
@@ -41,7 +41,7 @@ const MODULOS_POR_ROLE = {
   rh: ['funcionarios', 'cargos', 'ponto', 'ferias', 'holerites', 'rescisao', 'documentos-rh', 'checklists', 'rh-folha'],
   supervisor: [...MODULOS_SEG_CORPORATIVA, 'caixa', 'vendas', 'comandas', 'clientes', 'produtos', 'fornecedores', 'compras', 'devolucoes', 'estoque', 'ponto', 'checklists', 'logistica', 'chamados', 'pedidos-site', 'crm', 'clientes-crm', 'crm_leads'],
   gerente: [...MODULOS_SEG_CORPORATIVA, 'caixa', 'pdv-emergencial', 'configuracao-pdv', 'produtos', 'clientes', 'fornecedores', 'funcionarios', 'cargos', 'unidades', 'patrimonio', 'imoveis', 'fichas-tecnicas', 'ordens-servico', 'producao', 'vendas', 'comandas', 'pedidos-site', 'atendimento', 'eventos', 'estoque', 'compras', 'devolucoes', 'contas', 'tesouraria', 'notas-fiscais', 'boletos', 'ifood', 'integracoes', 'metas', 'autorizacoes', 'ponto', 'ferias', 'holerites', 'rescisao', 'documentos-rh', 'logistica', 'checklists', 'chamados', 'protocolo-entregas', 'crm', 'clientes-crm', 'crm_leads'],
-  vigilante: ['ponto-usuario', 'seg-online', 'seg-panicos', 'seg-ronda-fixa', 'seg-ronda-temporaria', 'seg-ronda-precaucoes'],
+  vigilante: ['ponto-usuario', 'seg-monitoria', 'seg-online', 'seg-panicos', 'seg-ronda-fixa', 'seg-ronda-temporaria', 'seg-ronda-precaucoes'],
   'lider-posto': [...MODULOS_SEG_CORPORATIVA, 'ponto', 'checklists', 'chamados'],
   'supervisor-seguranca': [...MODULOS_SEG_CORPORATIVA, 'ponto', 'checklists', 'chamados', 'logistica', 'crm', 'clientes-crm', 'crm_leads'],
   'coordenador-operacional': [...MODULOS_SEG_CORPORATIVA, 'funcionarios', 'cargos', 'ponto', 'checklists', 'chamados', 'logistica', 'crm', 'clientes-crm', 'crm_leads', 'contas']

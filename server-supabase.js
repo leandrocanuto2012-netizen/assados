@@ -11139,10 +11139,50 @@ function lerSegCorporativa(empresaId) {
   const dados = lerJSONConfig('seguranca_corporativa', {}, empresaId);
   const saida = {};
   for (const c of SEG_CORP_COLECOES) saida[c] = Array.isArray(dados[c]) ? dados[c] : [];
+  /* Monitoria: estado ligado/desligado por unidade (mapa id -> registro),
+     guardado no mesmo JSON por empresa em configuracoes_sistema. */
+  saida.monitoria_estado = (dados.monitoria_estado && typeof dados.monitoria_estado === 'object' && !Array.isArray(dados.monitoria_estado)) ? dados.monitoria_estado : {};
   return saida;
 }
-function segCorporativaPublica(dados) {
+/* Monitoria de unidades: junta as unidades do ERP (tabela unidades da
+   empresa) com as unidades cadastradas na Segurança Corporativa, para a
+   tela mostrar TODAS — ativas e desligadas — com botão ligar/desligar.
+   O estado da monitoria vive em monitoria_estado (banco, por empresa);
+   unidade desligada continua existindo, só aparece desligada. */
+function segMonitoriaUnidades(empresaId, dados) {
+  const estado = dados.monitoria_estado || {};
+  const equipamentos = dados.equipamentos || [];
+  const onlineDe = (nome) => {
+    const eqs = equipamentos.filter(e => String(e.unidade || '') === String(nome || ''));
+    if (!eqs.length) return null;
+    return eqs.some(e => String(e.status || '').toLowerCase() === 'online');
+  };
+  const montar = (id, nome, cliente, statusBruto, origem) => {
+    const salvo = estado[id] || {};
+    const desligadaPorStatus = /desligad|inativ|offline/i.test(String(statusBruto || '')) && !/online/i.test(String(statusBruto || ''));
+    const ativa = typeof salvo.ativa === 'boolean' ? salvo.ativa : !desligadaPorStatus;
+    const online = ativa ? (onlineDe(nome) !== null ? onlineDe(nome) : (/online/i.test(String(statusBruto || '')) ? true : null)) : false;
+    return { id, nome: nome || 'Unidade', cliente: cliente || '', origem, ativa,
+      status: ativa ? 'Ativa' : 'Desligada',
+      online: online === null ? '' : (online ? 'Online' : 'Offline'),
+      alterado_em: salvo.alterado_em || '', alterado_por: salvo.alterado_por || '' };
+  };
+  const lista = [];
+  const nomesSeg = new Set();
+  for (const u of dados.unidades || []) {
+    const id = 'seg-' + String(u.id);
+    nomesSeg.add(String(u.nome || '').trim().toLowerCase());
+    lista.push(montar(id, u.nome, u.cliente, u.status, 'seguranca'));
+  }
+  for (const u of daEmpresa(empresaId, DB.unidades || [])) {
+    if (nomesSeg.has(String(u.nome || '').trim().toLowerCase())) continue;
+    lista.push(montar('erp-' + String(u.id), u.nome, u.cliente || '', u.ativo === false ? 'Inativa' : 'Ativa', 'erp'));
+  }
+  return lista.sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+}
+function segCorporativaPublica(dados, empresaId) {
   const copia = JSON.parse(JSON.stringify(dados));
+  if (empresaId !== undefined) copia.monitoria_unidades = segMonitoriaUnidades(empresaId, dados);
   for (const r of copia.acessos_clientes || []) { r.senha_definida = Boolean(r.senha_hash); delete r.senha_hash; delete r.senha_cliente; }
   for (const r of copia.equipamentos || []) { r.senha_definida = Boolean(r.senha_hash); delete r.senha_hash; delete r.senha_equipamento; }
   return copia;
@@ -11154,7 +11194,7 @@ function exigirSegmentoSeguranca(req, res) {
 }
 app.get('/api/seg-corporativa', (req, res) => {
   if (!exigirSegmentoSeguranca(req, res)) return;
-  res.json({ sucesso: true, dados: segCorporativaPublica(lerSegCorporativa(empresaIdDe(req))) });
+  res.json({ sucesso: true, dados: segCorporativaPublica(lerSegCorporativa(empresaIdDe(req)), empresaIdDe(req)) });
 });
 // Confirmação por senha do salvar/excluir: confere contra o funcionário
 // da SESSÃO (não busca por matrícula em outras empresas). Senha errada
@@ -11200,7 +11240,7 @@ app.post('/api/seg-corporativa/salvar', (req, res) => {
   if (idx >= 0) dados[colecao][idx] = { ...dados[colecao][idx], ...registro };
   else { registro.id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8); registro.criado_em = agora(); dados[colecao].push(registro); }
   salvarJSONConfig('seguranca_corporativa', dados, empresaIdDe(req));
-  res.json({ sucesso: true, dados: segCorporativaPublica(dados) });
+  res.json({ sucesso: true, dados: segCorporativaPublica(dados, empresaIdDe(req)) });
 });
 app.post('/api/seg-corporativa/excluir', (req, res) => {
   if (!exigirSegmentoSeguranca(req, res)) return;
@@ -11211,7 +11251,7 @@ app.post('/api/seg-corporativa/excluir', (req, res) => {
   const dados = lerSegCorporativa(empresaIdDe(req));
   dados[colecao] = dados[colecao].filter(r => String(r.id) !== String(b.id || ''));
   salvarJSONConfig('seguranca_corporativa', dados, empresaIdDe(req));
-  res.json({ sucesso: true, dados: segCorporativaPublica(dados) });
+  res.json({ sucesso: true, dados: segCorporativaPublica(dados, empresaIdDe(req)) });
 });
 // Atualização automática de status/última comunicação da câmera: a
 // sessão autenticada + permissão do módulo autorizam; não pede senha de
@@ -11226,7 +11266,30 @@ app.post('/api/seg-corporativa/status-equipamento', (req, res) => {
   if (b.ultima_comunicacao) equip.ultima_comunicacao = String(b.ultima_comunicacao).slice(0, 50);
   equip.atualizado_em = agora();
   salvarJSONConfig('seguranca_corporativa', dados, empresaIdDe(req));
-  res.json({ sucesso: true, dados: segCorporativaPublica(dados) });
+  res.json({ sucesso: true, dados: segCorporativaPublica(dados, empresaIdDe(req)) });
+});
+/* Ligar/desligar unidade na monitoria: confirmação de senha da sessão,
+   estado salvo no banco por empresa (monitoria_estado no JSON da
+   Segurança Corporativa em configuracoes_sistema). Não apaga nada:
+   unidade desligada só muda o estado exibido. */
+app.post('/api/seg-corporativa/monitoria/salvar', (req, res) => {
+  if (!exigirSegmentoSeguranca(req, res)) return;
+  if (!confirmarSenhaDaSessao(req, res)) return;
+  const b = (req.body && typeof req.body === 'object') ? req.body : {};
+  const id = String(b.id || '').slice(0, 120);
+  if (!id || typeof b.ativa !== 'boolean') return res.status(400).json({ sucesso: false, erro: 'Informe a unidade e se ela fica ligada ou desligada.' });
+  const dados = lerSegCorporativa(empresaIdDe(req));
+  const existe = segMonitoriaUnidades(empresaIdDe(req), dados).some(u => u.id === id);
+  if (!existe) return res.status(404).json({ sucesso: false, erro: 'Unidade não encontrada nesta empresa.' });
+  dados.monitoria_estado[id] = { ativa: b.ativa, alterado_em: agora(), alterado_por: (req.usuario && (req.usuario.nome || req.usuario.matricula)) || '' };
+  /* Unidade da Segurança: o status dela acompanha a monitoria, para as
+     outras listas do segmento mostrarem desligada também. */
+  if (id.startsWith('seg-')) {
+    const unidade = (dados.unidades || []).find(u => 'seg-' + String(u.id) === id);
+    if (unidade) { unidade.status = b.ativa ? 'Ativa' : 'Desligada'; unidade.atualizado_em = agora(); }
+  }
+  salvarJSONConfig('seguranca_corporativa', dados, empresaIdDe(req));
+  res.json({ sucesso: true, dados: segCorporativaPublica(dados, empresaIdDe(req)) });
 });
 app.post('/api/seg-corporativa/panico', (req, res) => {
   if (!exigirSegmentoSeguranca(req, res)) return;
@@ -11243,7 +11306,7 @@ app.post('/api/seg-corporativa/panico', (req, res) => {
   };
   dados.panicos.unshift(registro);
   salvarJSONConfig('seguranca_corporativa', dados, empresaIdDe(req));
-  res.json({ sucesso: true, panico: registro, dados: segCorporativaPublica(dados) });
+  res.json({ sucesso: true, panico: registro, dados: segCorporativaPublica(dados, empresaIdDe(req)) });
 });
 
 function dataISOValida(s) {
