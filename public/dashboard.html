@@ -12327,8 +12327,10 @@ async function renderCrmLeads() {
   const c = document.getElementById('content');
   c.innerHTML = `<h1 class="page-title">CRM — Atividades do vendedor</h1><p class="page-sub">Atividades que evoluem, cada uma com a sua linha do tempo. O vendedor vê e cadastra as próprias; gerente e ADM veem todas.</p>
     <div class="card" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-primary" onclick="modalNovaAtividadeCrm()"><i data-lucide="plus"></i> Nova atividade</button><button class="btn btn-secondary" onclick="showView('crm')"><i data-lucide="phone-call"></i> Contatos CRM</button></div>
+    <div class="card" id="crmLeadsBox"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando leads...</p></div></div>
     <div class="card" id="crmAtividadesBox"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
   lucide.createIcons();
+  carregarLeadsCrm();
   const r = await apiGET('/api/crm/atividades');
   const box = document.getElementById('crmAtividadesBox');
   if(!box) return;
@@ -12359,6 +12361,57 @@ async function renderCrmLeads() {
       </div>
     </div>`).join('') : '<p class="muted" style="margin-top:12px">Nenhuma atividade ainda — crie a primeira.</p>'}`;
   lucide.createIcons();
+}
+
+async function carregarLeadsCrm(){
+  const box = document.getElementById('crmLeadsBox'); if(!box) return;
+  const r = await apiGET('/api/leads');
+  if(!document.getElementById('crmLeadsBox')) return;
+  if(r.erro){ box.innerHTML = `<h3>Leads</h3><p style="color:var(--danger)">${escaparHtmlIntegracao(r.erro)}</p>`; return; }
+  const lista = r.dados || [];
+  window._leadsCrm = lista;
+  const rotuloOrigem = o => o === 'loja_publica' || o === 'site' ? 'Loja pública' : (o || 'Manual');
+  const rotuloStatus = st => ({novo:'Novo', em_atendimento:'Em atendimento', redistribuido:'Redistribuído', convertido:'Convertido'}[String(st||'')] || st || 'Novo');
+  box.innerHTML = `<h3>Leads</h3><p class="muted" style="font-size:13px">Leads da loja pública e manuais desta empresa. Converta para virar cadastro de cliente, sem duplicar.</p>` +
+    (lista.length ? lista.map((l,i)=>`
+    <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;padding:10px 0;border-top:1px solid var(--border)">
+      <div><b>${escaparHtmlIntegracao(l.nome||'Lead')}</b> <span class="badge cyan">${escaparHtmlIntegracao(rotuloOrigem(l.origem))}</span> <span class="badge">${escaparHtmlIntegracao(rotuloStatus(l.status))}</span>
+      <div style="font-size:12px;color:var(--muted)">${escaparHtmlIntegracao(l.telefone||'—')} · ${escaparHtmlIntegracao(l.email||'—')} · ${l.created_at?new Date(l.created_at).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}):'—'}</div></div>
+      ${String(l.status||'')==='convertido'
+        ? `<button class="btn btn-sm btn-secondary" disabled>Convertido</button>`
+        : `<button class="btn btn-sm btn-primary" onclick="modalConverterLead(${i})"><i data-lucide="user-plus"></i> Converter em cadastro</button>`}
+    </div>`).join('') : '<p class="muted">Nenhum lead ainda — cadastros da loja pública aparecem aqui.</p>');
+  lucide.createIcons();
+}
+function modalConverterLead(indice){
+  const l = (window._leadsCrm||[])[indice]; if(!l) return;
+  document.getElementById('modalContainer').innerHTML = `<div class="modal-overlay" onclick="if(event.target===this)this.remove()">
+    <div class="modal"><h3><i data-lucide="user-plus"></i> Converter lead em cadastro</h3>
+      <p class="muted" style="font-size:13px">Confira os dados do lead. Se já existir cliente com o mesmo telefone, e-mail ou CPF/CNPJ nesta empresa, ele é reaproveitado — sem duplicar.</p>
+      <div class="form-grid">
+        <div class="form-group"><label>Nome *</label><input id="leadConvNome"></div>
+        <div class="form-group"><label>CPF/CNPJ</label><input id="leadConvDoc"></div>
+        <div class="form-group"><label>Telefone</label><input id="leadConvTel"></div>
+        <div class="form-group"><label>E-mail</label><input id="leadConvEmail"></div>
+        <div class="form-group" style="grid-column:1/-1"><label>Endereço</label><input id="leadConvEnd"></div>
+      </div>
+      <div class="form-actions"><button class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Cancelar</button>
+      <button class="btn btn-primary" id="leadConvBtn" onclick="converterLead(${indice})"><i data-lucide="check"></i> Converter</button></div></div></div>`;
+  preencherFormulario({leadConvNome:l.nome, leadConvDoc:l.cpf_cnpj, leadConvTel:l.telefone, leadConvEmail:l.email, leadConvEnd:l.endereco});
+  lucide.createIcons();
+}
+async function converterLead(indice){
+  const l = (window._leadsCrm||[])[indice]; if(!l) return;
+  const nome = document.getElementById('leadConvNome')?.value.trim() || '';
+  if(!nome){ toast('Informe o nome para converter o lead em cadastro.','error'); return; }
+  const btn = document.getElementById('leadConvBtn'); if(btn) btn.disabled = true;
+  const r = await apiPOST('/api/leads/'+encodeURIComponent(l.id)+'/converter', {...userPayload(),
+    nome, cpf_cnpj: document.getElementById('leadConvDoc')?.value.trim() || '',
+    telefone: document.getElementById('leadConvTel')?.value.trim() || '',
+    email: document.getElementById('leadConvEmail')?.value.trim() || '',
+    endereco: document.getElementById('leadConvEnd')?.value.trim() || ''});
+  if(r.sucesso){ toast(r.mensagem || 'Lead convertido em cadastro de cliente.'); fecharModalSeguro(); carregarLeadsCrm(); }
+  else { if(btn) btn.disabled = false; toast(r.erro || 'Não foi possível converter o lead agora. Confira os dados e tente novamente.','error'); }
 }
 async function modalNovaAtividadeCrm(){
   const cli = await apiGET('/api/clientes');

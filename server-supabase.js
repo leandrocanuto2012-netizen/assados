@@ -19515,18 +19515,79 @@ app.get('/api/descontos-parceiros', async (req, res) => {
 // 📞 CRM / LEADS
 // ==========================================
 
+// Lead público (loja/site): cadastro público vira lead da empresa da
+// loja, sem duplicar por telefone/e-mail. Nunca quebra o cadastro
+// público se a tabela de leads falhar — a listagem do ADM também
+// converte site_clientes antigos que ainda não têm lead.
+function chaveContatoLead(v, email) {
+  const t = String(v || '').trim().toLowerCase();
+  return email ? t : t.replace(/\D/g, '');
+}
+function mesmoContatoLead(a, b) {
+  const telA = chaveContatoLead(a && a.telefone), telB = chaveContatoLead(b && b.telefone);
+  const emA = chaveContatoLead(a && a.email, true), emB = chaveContatoLead(b && b.email, true);
+  return !!((telA && telA === telB) || (emA && emA === emB));
+}
+async function registrarLeadPublico(empresaId, dados) {
+  try {
+    const nome = String((dados && dados.nome) || '').trim();
+    if (!nome) return null;
+    const lead = { nome, telefone: dados.telefone || null, email: dados.email ? String(dados.email).toLowerCase() : null, origem: dados.origem || 'loja_publica', empresa_id: empresaId, status: 'novo', expira_em: null };
+    if (!USAR_SUPABASE) {
+      DB.leads = DB.leads || [];
+      const existeLocal = DB.leads.find(l => Number(l.empresa_id) === Number(empresaId) && mesmoContatoLead(l, lead));
+      if (existeLocal) return existeLocal;
+      const novoLocal = { ...lead, id: Date.now(), created_at: new Date().toISOString() };
+      DB.leads.push(novoLocal); saveDB(); return novoLocal;
+    }
+    const { data: existentes } = await supabase.from('leads').select('id,nome,telefone,email,status').eq('empresa_id', empresaId).limit(1000);
+    const existe = (existentes || []).find(l => mesmoContatoLead(l, lead));
+    if (existe) return existe;
+    const { data, error } = await supabase.from('leads').insert(lead).select().single();
+    if (error) throw error;
+    return data;
+  } catch (e) { console.error('Lead público não registrado:', e && e.message); return null; }
+}
+async function leadsPublicosSemConversao(empresaId, leadsExistentes) {
+  // Cadastros antigos da loja pública (site_clientes) que ainda não
+  // viraram lead aparecem para o ADM e são convertidos em lead.
+  try {
+    let clientesSite = [];
+    if (!USAR_SUPABASE) clientesSite = (DB.site_clientes || []).filter(c => Number(c.empresa_id || EMPRESA_PADRAO) === Number(empresaId));
+    else {
+      const { data } = await supabase.from('site_clientes').select('id,nome,telefone,email,created_at').eq('empresa_id', empresaId).order('created_at', { ascending: false }).limit(500);
+      clientesSite = data || [];
+    }
+    const faltantes = clientesSite.filter(c => c && c.nome && !(leadsExistentes || []).some(l => mesmoContatoLead(l, c)));
+    const convertidos = [];
+    for (const c of faltantes) {
+      const lead = await registrarLeadPublico(empresaId, { nome: c.nome, telefone: c.telefone, email: c.email, origem: 'loja_publica' });
+      convertidos.push(lead && lead.id ? { ...lead, created_at: lead.created_at || c.created_at } : { id: 'site-' + c.id, nome: c.nome, telefone: c.telefone, email: c.email, origem: 'loja_publica', status: 'novo', empresa_id: empresaId, created_at: c.created_at, publico_sem_conversao: true });
+    }
+    return convertidos;
+  } catch (e) { console.error('Conversão de leads públicos antigos falhou:', e && e.message); return []; }
+}
+
 // Listar leads com status
 app.get('/api/leads', async (req, res) => {
   try {
+    if (!USAR_SUPABASE) {
+      const locais = (DB.leads || []).filter(l => Number(l.empresa_id || EMPRESA_PADRAO) === empresaIdDe(req));
+      const publicos = await leadsPublicosSemConversao(empresaIdDe(req), locais);
+      const todosLocal = [...publicos, ...locais].sort((a,b) => String(b.created_at||'').localeCompare(String(a.created_at||'')));
+      return res.json({ sucesso: true, dados: todosLocal });
+    }
     const { data, error } = await supabase
       .from('leads')
       .select('*')
       .eq('empresa_id', empresaIdDe(req))
       .order('created_at', { ascending: false });
     if (error) throw error;
+    const publicos = await leadsPublicosSemConversao(empresaIdDe(req), data || []);
+    const todos = [...publicos, ...(data || [])].sort((a,b) => String(b.created_at||'').localeCompare(String(a.created_at||'')));
     // Marca expirados e resolve o vendedor em memória (sem join)
     const agora = new Date();
-    const comStatus = (data || []).map(lead => ({
+    const comStatus = todos.map(lead => ({
       ...lead,
       funcionarios: funcionarioResumo(req, lead.vendedor_id),
       esta_expirado: lead.expira_em ? new Date(lead.expira_em) < agora : false
@@ -19630,6 +19691,79 @@ app.put('/api/leads/:id/redistribuir', async (req, res) => {
     res.json({ sucesso: true, mensagem: 'Redistribuído com sucesso' });
   } catch (erro) {
     res.status(400).json({ sucesso: false, erro: erro.message });
+  }
+});
+
+// Converter lead em cadastro de cliente (sem duplicar): reaproveita
+// cliente existente da mesma empresa por telefone/e-mail/CPF-CNPJ,
+// preenche só o que falta e marca o lead como convertido. Repetir a
+// conversão devolve o mesmo cliente.
+app.post('/api/leads/:id/converter', async (req, res) => {
+  try {
+    const empresaId = empresaIdDe(req);
+    const idBruto = String(req.params.id || '');
+    let lead = null;
+    if (idBruto.startsWith('site-')) {
+      const siteId = idBruto.slice(5);
+      if (!USAR_SUPABASE) lead = (DB.site_clientes || []).find(c => String(c.id) === siteId && Number(c.empresa_id || EMPRESA_PADRAO) === empresaId) || null;
+      else {
+        const { data } = await supabase.from('site_clientes').select('id,nome,telefone,email,created_at').eq('id', siteId).eq('empresa_id', empresaId).maybeSingle();
+        lead = data || null;
+      }
+      if (lead) lead = { ...lead, origem: 'loja_publica', status: 'novo' };
+    } else if (!USAR_SUPABASE) {
+      lead = (DB.leads || []).find(l => String(l.id) === idBruto && Number(l.empresa_id || EMPRESA_PADRAO) === empresaId) || null;
+    } else {
+      const { data, error } = await supabase.from('leads').select('*').eq('id', idBruto).eq('empresa_id', empresaId).maybeSingle();
+      if (error) throw error;
+      lead = data || null;
+    }
+    if (!lead) return res.status(404).json({ sucesso: false, erro: 'Lead não encontrado nesta empresa. Recarregue a lista e tente de novo.', erro_codigo: 'lead-nao-encontrado' });
+    const b = req.body || {};
+    const dados = {
+      nome: String(b.nome || lead.nome || '').trim(),
+      telefone: String(b.telefone || lead.telefone || '').trim(),
+      email: String(b.email || lead.email || '').trim().toLowerCase(),
+      cpf_cnpj: String(b.cpf_cnpj || lead.cpf_cnpj || '').trim(),
+      endereco: String(b.endereco || lead.endereco || '').trim()
+    };
+    if (!dados.nome) return res.status(400).json({ sucesso: false, erro: 'Informe o nome para converter o lead em cadastro.', erro_codigo: 'nome-obrigatorio' });
+    if (dados.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(dados.email)) return res.status(400).json({ sucesso: false, erro: 'E-mail inválido — confira o e-mail do cadastro.', erro_codigo: 'email-invalido' });
+    const digitos = v => String(v || '').replace(/\D/g, '');
+    let cliente = daEmpresa(req, DB.clientes || []).find(c =>
+      (digitos(dados.telefone) && digitos(c.telefone || c.whatsapp || c.celular) === digitos(dados.telefone)) ||
+      (dados.email && String(c.email || '').trim().toLowerCase() === dados.email) ||
+      (digitos(dados.cpf_cnpj) && digitos(c.cpf_cnpj || c.cpf || c.cnpj) === digitos(dados.cpf_cnpj)));
+    const jaExistia = !!cliente;
+    if (cliente) {
+      for (const campo of ['nome','telefone','email','cpf_cnpj','endereco']) if (!String(cliente[campo] || '').trim() && dados[campo]) cliente[campo] = dados[campo];
+      if (!cliente.origem) cliente.origem = 'lead_publico';
+    } else {
+      cliente = carimbarEmpresa(req, { ...dados, id: nextId('clientes'), ativo: true, data_cadastro: hoje(), origem: lead.origem === 'loja_publica' || lead.origem === 'site' ? 'lead_publico' : 'lead', lead_id: lead.id });
+      DB.clientes = DB.clientes || []; DB.clientes.push(cliente);
+      DB.fidelidade = DB.fidelidade || [];
+      const fidOrfa = DB.fidelidade.find(f => String(f.cliente_id) === String(cliente.id));
+      if (fidOrfa) { Object.assign(fidOrfa, { pontos_total: 0, pontos_disponiveis: 0, pontos_resgatados: 0, valor_total_gasto: 0, atualizado_em: agora() }); carimbarEmpresa(req, fidOrfa); }
+      else DB.fidelidade.push(carimbarEmpresa(req, { id: nextId('fidelidade'), cliente_id: cliente.id, pontos_total: 0, pontos_disponiveis: 0, pontos_resgatados: 0, valor_total_gasto: 0, atualizado_em: agora() }));
+    }
+    saveDB();
+    // Status do lead: convertido (cria o lead se veio direto do site).
+    let leadId = lead.id;
+    if (idBruto.startsWith('site-')) {
+      const criado = await registrarLeadPublico(empresaId, { nome: dados.nome, telefone: dados.telefone, email: dados.email, origem: 'loja_publica' });
+      if (criado && criado.id) leadId = criado.id;
+    }
+    if (!USAR_SUPABASE) {
+      const local = (DB.leads || []).find(l => String(l.id) === String(leadId));
+      if (local) { local.status = 'convertido'; local.atualizado_em = new Date().toISOString(); saveDB(); }
+    } else if (!String(leadId).startsWith('site-')) {
+      const { error: erroStatus } = await supabase.from('leads').update({ status: 'convertido', atualizado_em: new Date().toISOString() }).eq('id', leadId).eq('empresa_id', empresaId);
+      if (erroStatus) console.error('Lead convertido mas status não atualizado:', erroStatus.message);
+    }
+    res.json({ sucesso: true, cliente_id: cliente.id, cliente: { id: cliente.id, nome: cliente.nome, telefone: cliente.telefone, email: cliente.email }, lead_id: leadId, status: 'convertido', ja_existia: jaExistia, mensagem: jaExistia ? 'Lead convertido: cliente já existia e foi reaproveitado, sem duplicar.' : 'Lead convertido em cadastro de cliente.' });
+  } catch (erro) {
+    console.error('Erro ao converter lead:', erro && erro.message);
+    res.status(400).json({ sucesso: false, erro: 'Não foi possível converter o lead agora. Confira os dados e tente novamente.', erro_codigo: 'falha-conversao' });
   }
 });
 
@@ -20026,6 +20160,7 @@ app.post('/api/site/cliente/cadastro', async (req,res)=>{
       if(existe) return res.json({sucesso:false, ja_existe:true, erro:'Já existe cadastro com este telefone ou e-mail. Faça login.'});
       const novo = {id:Date.now(), nome, telefone, email:emailNorm, senha, origem:'site', created_at:new Date().toISOString()};
       DB.site_clientes.push(carimbarEmpresa(req, novo)); saveDB();
+      await registrarLeadPublico(empresaId, { nome, telefone, email: emailNorm, origem: 'loja_publica' });
       return res.json({sucesso:true, cliente:novo});
     }
     // Verifica se já existe por telefone ou email
@@ -20041,7 +20176,7 @@ app.post('/api/site/cliente/cadastro', async (req,res)=>{
 
     const {data, error} = await supabase.from('site_clientes').insert({nome, telefone, email: email.toLowerCase(), senha, origem:'site', empresa_id: empresaId}).select().single();
     if(error) throw error;
-    
+    await registrarLeadPublico(empresaId, { nome, telefone, email: emailNorm, origem: 'loja_publica' });
     res.json({sucesso:true, cliente:data});
   }catch(e){
     console.error('cadastro cliente', e);
@@ -20213,6 +20348,7 @@ app.post('/api/site/cliente', async (req,res)=>{
       if(existeLocal) return res.json({sucesso:true, ja_existe:true});
       const novoLocal = {id:Date.now(), nome, telefone, email: email?.toLowerCase(), senha:req.body.senha, origem:'site', created_at:new Date().toISOString()};
       DB.site_clientes.push(carimbarEmpresa(req, novoLocal)); saveDB();
+      await registrarLeadPublico(empresaId, { nome, telefone, email: novoLocal.email, origem: 'loja_publica' });
       return res.json({sucesso:true, cliente:novoLocal});
     }
     const {data:existe} = await supabase.from('site_clientes').select('id').eq('empresa_id', empresaId).eq('telefone', telefone).limit(1);
@@ -20222,6 +20358,7 @@ app.post('/api/site/cliente', async (req,res)=>{
 
     const {data, error} = await supabase.from('site_clientes').insert({nome, telefone, email: email?.toLowerCase(), origem:'site', empresa_id: empresaId}).select().single();
     if(error) throw error;
+    await registrarLeadPublico(empresaId, { nome, telefone, email: email?.toLowerCase(), origem: 'loja_publica' });
     res.json({sucesso:true, cliente:data});
   }catch(e){
     res.json({sucesso:true}); // não quebra o site mesmo se falhar
