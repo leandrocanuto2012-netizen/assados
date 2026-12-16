@@ -305,7 +305,7 @@ const POLITICA = {
   'caixa': { ler: ['caixa', 'pdv-usuario'], escrever: ['caixa', 'pdv-usuario'] },
   'log-caixa': { ler: ['caixa', 'pdv-usuario'] },
   'venda': { ler: ['vendas', 'caixa', 'pdv-usuario'], escrever: ['caixa', 'pdv-usuario'] },
-  'vendas': { ler: ['vendas', 'caixa', 'pdv-usuario'] },
+  'vendas': { ler: ['vendas', 'caixa', 'pdv-usuario'], escrever: ['caixa', 'pdv-usuario', 'vendas'] },
   'produtos': { ler: null, escrever: 'produtos' },
   'producao': { ler: 'producao', escrever: 'producao' },
   'clientes': { ler: null, escrever: ['clientes', 'caixa', 'vendas', 'pdv-usuario'] },
@@ -404,7 +404,45 @@ const POLITICA = {
 ,
   // Corretores/terceiros PJ: o handler decide — ADM cadastra/exclui com
   // senha, corretor só consulta o liberado e registra a frequência.
-  'corretores': { ler: null, escrever: null }
+  'corretores': { ler: null, escrever: null },
+  // --- Segmentos que faltavam na POLITICA (varredura 2026-12-16, G3):
+  // sem regra, a escrita caía p/ só-admin (barrando o fluxo legítimo) e a
+  // leitura ficava aberta a qualquer logado (inclusive fiscal/config).
+  // Cada regra usa módulos já existentes nas matrizes de perfil; nenhum
+  // perfil ganha módulo novo e leitura sensível não é mais "qualquer logado".
+  // Pedidos ao financeiro: caixa aceita/autentica, financeiro solicita/cria.
+  'pedidos-financeiro': { ler: ['caixa', 'pdv-usuario', 'contas', 'tesouraria', 'financeiro'], escrever: ['caixa', 'pdv-usuario', 'contas', 'tesouraria', 'financeiro'] },
+  // TI: espelho de acessos é só do ADM (handler exige nível 6); disparar
+  // código de liberação é de supervisor p/ cima (handler exige nível >= 4,
+  // perfis com ponto/checklists) e horário/exceções seguem só-ADM no handler.
+  'ti': { ler: 'admin', escrever: ['ponto', 'checklists'] },
+  // Garantias: registradas/acionadas no fluxo de venda (vendedor, caixa, supervisor).
+  'garantias': { ler: ['vendas', 'caixa', 'pdv-usuario'], escrever: ['vendas', 'caixa', 'pdv-usuario'] },
+  // CT-e: logística/fiscal; emissão continua só da matriz no handler.
+  'cte': { ler: ['logistica', 'notas-fiscais'], escrever: ['logistica', 'notas-fiscais'] },
+  // eSocial: dado de funcionário/folha — só RH (e gerente, que tem os módulos).
+  'esocial': { ler: ['funcionarios', 'rh-folha', 'holerites', 'ferias'], escrever: ['funcionarios', 'rh-folha', 'holerites', 'ferias'] },
+  // Validar a PRÓPRIA senha: qualquer sessão, mas o middleware amarra a
+  // matrícula à da sessão (ignora a do corpo) e limita tentativas — ninguém
+  // valida/testa a senha de outro funcionário por esta rota.
+  'validar-senha': { ler: null, escrever: null },
+  // Integrações (delivery/personalizadas): configuração sensível, módulo próprio.
+  'integracoes': { ler: 'integracoes', escrever: 'integracoes' },
+  // Fiscal: config/integrações expõem usuário e-CAC e estado de certificado —
+  // só financeiro/gerente (notas-fiscais/financeiro); gravar/testar continua
+  // só da matriz no handler.
+  'fiscal': { ler: ['notas-fiscais', 'financeiro'], escrever: ['notas-fiscais', 'financeiro'] },
+  // Comunicados às filiais: funcionário lê os da própria filial (handler
+  // escopa por unidade/remetente); enviar é de supervisor/RH/gerente p/ cima.
+  'comunicados-filiais': { ler: null, escrever: ['ponto', 'checklists'] },
+  // Avaliações do site: moderação só da administração (handler também exige).
+  'avaliacoes': { ler: 'admin', escrever: 'admin' },
+  // Farmácia: só leitura de alertas de lotes (estoque); sem rota de escrita.
+  'farmacia': { ler: ['estoque', 'produtos'], escrever: 'admin' },
+  // Autopeças: só busca p/ venda/estoque; sem rota de escrita neste segmento.
+  'autopecas': { ler: ['produtos', 'vendas', 'caixa', 'pdv-usuario', 'estoque'], escrever: 'admin' },
+  // Caixas (ADM): movimentação de todos os caixas, só administrador.
+  'caixas': { ler: 'admin', escrever: 'admin' }
 };
 
 // Exceções explícitas (subcaminho completo) que exigem administrador total.
@@ -427,6 +465,9 @@ const ROTAS_ADMIN = [
 function exigirAdmin(metodo, caminho) {
   // Trocar a propria senha nao e acao de administrador: qualquer sessao pode.
   if (/^\/api\/senha\/trocar$/.test(caminho)) return false;
+  // Registrar auditoria da propria sessao: qualquer logado (handler usa a
+  // identidade da sessao); ler auditoria continua so admin.
+  if (String(metodo).toUpperCase() === 'POST' && caminho === '/api/auditoria/registrar') return false;
   if (String(metodo).toUpperCase() === 'GET') {
     return /^\/api\/(auditoria|admin|descontos-parceiros|backup)/.test(caminho) ||
       /^\/api\/bot\/(config|regras)/.test(caminho) ||
@@ -466,6 +507,7 @@ function moduloDaRota(metodo, caminho) {
     // autoriza é conferido no handler (senha/QR/cartão de administrador).
     return null;
   }
+  if (seg === 'auditoria' && partes[1] === 'registrar' && escrita) return null;
   if (seg === 'checklists' || seg === 'checklist') {
     // Execução de checklist pelo próprio funcionário é liberada pelo perfil.
     return 'checklists';
@@ -651,8 +693,25 @@ const SEGMENTOS_COM_ESCOPO = new Set([
   'patrimonio', 'imoveis', 'logistica', 'frota', 'metas', 'compras', 'devolucoes',
   'chamados', 'eventos', 'ordens-servico', 'checklists', 'checklist', 'pdv-emergencial',
   'movimentos', 'auditoria', 'banco', 'financeiro', 'contabilidade', 'protocolo-entregas',
-  'treinamentos', 'endomarketing', 'almoxarifado', 'suporte', 'leads', 'viagens'
+  'treinamentos', 'endomarketing', 'almoxarifado', 'suporte', 'leads', 'viagens',
+  'pedidos-financeiro', 'garantias', 'cte', 'esocial', 'comunicados-filiais',
+  'farmacia', 'avaliacoes', 'caixas'
 ]);
+
+// Tentativas de /api/validar-senha por sessão (janela de 1 min): confirmar
+// a própria senha é 1 chamada por ação; acima disso é teste de senha.
+const TENTATIVAS_VALIDAR_SENHA = new Map();
+function validarSenhaDentroDoLimite(usuario) {
+  const chave = empresaIdDoUsuario(usuario) + ':' + String(usuario.id || usuario.matricula || '');
+  const agoraMs = Date.now();
+  const recentes = (TENTATIVAS_VALIDAR_SENHA.get(chave) || []).filter(t => agoraMs - t < 60000);
+  recentes.push(agoraMs);
+  TENTATIVAS_VALIDAR_SENHA.set(chave, recentes);
+  if (TENTATIVAS_VALIDAR_SENHA.size > 1000) {
+    for (const [k, v] of TENTATIVAS_VALIDAR_SENHA) if (!v.length || agoraMs - v[v.length - 1] >= 60000) TENTATIVAS_VALIDAR_SENHA.delete(k);
+  }
+  return recentes.length <= 10;
+}
 
 function segmentoDaRota(caminho) {
   return String(caminho || '').replace(/^\/api\//, '').split('/')[0];
@@ -688,6 +747,17 @@ function middlewareApi({ obterUsuario, obterDB, agora }) {
     if (!usuario) {
       registrarNegacao(db, { tipo: 'sem_sessao', metodo: req.method, rota: caminho, ip: req.ip, quando: agora ? agora() : new Date().toISOString() });
       return res.status(401).json({ sucesso: false, erro: 'Sessão inválida ou expirada. Faça login novamente.' });
+    }
+
+    // /api/validar-senha é só da própria sessão: a matrícula do corpo é
+    // substituída pela da sessão (o chamador legítimo já manda a própria),
+    // então a rota não serve p/ testar a senha de outro funcionário.
+    if (caminho === '/api/validar-senha') {
+      if (!validarSenhaDentroDoLimite(usuario)) {
+        return res.status(429).json({ sucesso: false, erro: 'Muitas tentativas de validação de senha. Aguarde um minuto e tente de novo.' });
+      }
+      if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) req.body = {};
+      req.body.matricula = usuario.matricula || '';
     }
 
     const decisao = autorizar(usuario, req.method, caminho, perfis);
