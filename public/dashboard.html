@@ -1813,8 +1813,12 @@ const TELAS_SEMPRE_VISIVEIS = ['dashboard', 'configuracoes', 'permissoes', 'assi
 function moduloPermitidoPeloSegmento(view){
   /* Segurança Corporativa: aba do segmento (2026-12-16) — aparece para
      empresa do segmento ou que escolheu módulos seg-* no primeiro
-     acesso; a aba única acompanha qualquer módulo seg-* escolhido. */
+     acesso; a aba única acompanha qualquer módulo seg-* escolhido.
+     Sessão MASTER (ADM da empresa 1 visitando qualquer empresa) sempre
+     vê e abre a aba, em qualquer segmento — pedido do dono 2026-12-16.
+     Empresa comum e demais perfis: sem mudança. */
   if (typeof view === 'string' && view.startsWith('seg-')) {
+    if (currentUser && currentUser.master) return true;
     const escolhidos = Array.isArray(modulosEscolhidosPrimeiroAcesso) ? modulosEscolhidosPrimeiroAcesso : [];
     if (empresaSegmento !== 'seguranca_corporativa' && !escolhidos.some(m => String(m).startsWith('seg-'))) return false;
     if (view === 'seg-corporativa') return true;
