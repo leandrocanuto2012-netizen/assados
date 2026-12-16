@@ -7026,8 +7026,8 @@ async function renderEmpresaPai(){
   const pai=r.pai||{}, resumo=r.resumo||{}, mq=pai.maquininha||{};
   let html='<div class="card"><h3>'+_paiEsc(pai.nome||'Adquirente Pay')+(pai.adquirente?' — '+_paiEsc(pai.adquirente):'')+'</h3>'
     +'<p class="card-sub">Carteira '+(pai.carteira_comprada?'comprada e aberta':'fechada — os dados dos clientes abrem após a compra liberada')+' · '
-    +_paiEsc(resumo.empresas||0)+' empresa(s) · '+_paiEsc(resumo.clientes_carteira||0)+' cliente(s) na carteira · '
-    +_paiEsc(resumo.vendas_qtd||0)+' venda(s) nas empresas liberadas</p>';
+    +_paiEsc(resumo.empresas||0)+' empresa(s) · '+_paiEsc(resumo.clientes_carteira||0)+' cliente(s) na carteira · faturamento '
+    +_paiEsc(moedaDash(resumo.faturamento||0))+'</p>';
   const mqLinhas=[['Maquininha',mq.modelo],['Conexão',mq.conexao],['Prazo de recebimento',mq.prazo_recebimento],
     ['Contato comercial',mq.contato_comercial],['Ambiente',mq.integracao_ambiente],['Observações',mq.observacoes]]
     .filter(function(x){return x[1];});
@@ -7036,16 +7036,16 @@ async function renderEmpresaPai(){
   html+='</div>';
   (r.empresas||[]).forEach(function(emp){
     html+='<div class="card"><h3>'+_paiEsc(emp.nome||('Empresa '+emp.empresa_id))+'</h3>'
-      +'<p class="card-sub">'+_paiEsc(emp.segmento_rotulo||emp.segmento||'')+' · '+_paiEsc(emp.unidades||0)+' unidade(s) · '
-      +_paiEsc(emp.clientes_carteira||0)+' cliente(s) na carteira · '+_paiEsc(emp.vendas_qtd||0)+' venda(s)</p>';
+      +'<p class="card-sub">Faturamento '+_paiEsc(moedaDash(emp.faturamento||0))+' · '
+      +_paiEsc(emp.clientes_carteira||0)+' cliente(s) na carteira</p>';
     if(!pai.carteira_comprada){
       html+='<p class="card-sub">Carteira fechada: compre a carteira para abrir os clientes e ofertar a maquininha.</p>';
     } else if(!(emp.clientes||[]).length){
       html+='<p class="card-sub">Nenhum cliente com consentimento LGPD de ofertas nesta carteira.</p>';
     } else {
-      html+='<div style="overflow-x:auto"><table class="table"><thead><tr><th>Cliente</th><th>Telefone</th><th>E-mail</th><th>Cidade</th><th>Oferta</th></tr></thead><tbody>'
+      html+='<div style="overflow-x:auto"><table class="table"><thead><tr><th>Cliente</th><th>Maquininha atual</th><th>Ofertas que já tem</th><th>Interesse</th><th>Contato</th><th>Responsável</th><th>Oferta</th></tr></thead><tbody>'
         +emp.clientes.map(function(cli){
-          return '<tr><td>'+_paiEsc(cli.nome)+'</td><td>'+_paiEsc(cli.telefone||'—')+'</td><td>'+_paiEsc(cli.email||'—')+'</td><td>'+_paiEsc(cli.cidade||'—')+'</td>'
+          return '<tr><td>'+_paiEsc(cli.nome)+'</td><td>'+_paiEsc(cli.maquininha_atual||'—')+'</td><td>'+_paiEsc(cli.ofertas_atuais||'—')+'</td><td>'+_paiEsc(cli.interesse||'—')+'</td><td>'+_paiEsc(cli.contato||'—')+'</td><td>'+_paiEsc(cli.responsavel||'—')+'</td>'
             +'<td><button class="btn btn-primary btn-sm" type="button" onclick="registrarOfertaPay('+Number(emp.empresa_id)+',\''+_paiEsc(cli.cliente_id)+'\')">Registrar oferta</button></td></tr>';
         }).join('')+'</tbody></table></div>';
     }

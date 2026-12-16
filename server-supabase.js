@@ -20249,20 +20249,24 @@ app.get('/api/pai/meu-acesso', (req,res) => {
   const p = achado.pai;
   const ids = [...new Set((Array.isArray(p.empresas_ids)?p.empresas_ids:[]).map(Number))];
   const carteiraSet = new Set((Array.isArray(p.carteira_clientes)?p.carteira_clientes:[]).map(x=>Number(x.empresa_id)+':'+String(x.cliente_id)));
+  // Minimização (LEANDRO1): a Pay só vê faturamento da empresa liberada
+  // e, do cliente da carteira comprada, maquininha que já usa, ofertas
+  // que já tem, interesse, contato e responsável. Nenhum outro dado.
   const empresas = listaEmpresasMaster().filter(e=>ids.includes(e.empresa_id)).map(emp=>{
     const vendas = daEmpresa(emp.empresa_id, DB.vendas||[]);
     const clientes = daEmpresa(emp.empresa_id, DB.clientes||[])
       .filter(c=>carteiraSet.has(emp.empresa_id+':'+String(c.id)) && clientePermiteOfertas(c));
-    return { ...emp,
-      unidades: daEmpresa(emp.empresa_id, DB.unidades||[]).length,
-      funcionarios: daEmpresa(emp.empresa_id, DB.funcionarios||[]).filter(f=>f.status!=='INATIVO').length,
+    return { empresa_id:emp.empresa_id, nome:emp.nome,
+      faturamento: Math.round(vendas.reduce((soma,v)=>soma+Number(v.total ?? v.valor_total ?? v.valor ?? 0),0)*100)/100,
       clientes_carteira: clientes.length,
-      vendas_qtd: vendas.length,
-      vendas_total: Math.round(vendas.reduce((s,v)=>s+Number(v.total ?? v.valor_total ?? v.valor ?? 0),0)*100)/100,
       clientes: p.carteira_comprada===true
-        ? clientes.map(c=>({ cliente_id:c.id, nome:c.nome||'Cliente', telefone:c.telefone||'', email:c.email||'', cidade:c.cidade||'' }))
-        : []
-    };
+        ? clientes.map(c=>({ cliente_id:c.id, nome:c.nome||'Cliente',
+            maquininha_atual:c.maquininha_atual||c.maquininha||'',
+            ofertas_atuais:c.ofertas_atuais||c.oferta_atual||'',
+            interesse:c.interesse_maquininha||c.interesse||'',
+            contato:c.telefone||c.email||'',
+            responsavel:c.responsavel||c.contato_responsavel||'' }))
+        : [] };
   });
   res.json({ sucesso:true, pai:{ nome:p.nome||'', login:p.login||'', adquirente:p.adquirente||'',
       maquininha:p.maquininha||{}, carteira_comprada:p.carteira_comprada===true,
@@ -20270,8 +20274,7 @@ app.get('/api/pai/meu-acesso', (req,res) => {
     ofertas: achado.estado.ofertas.filter(o=>String(o.pai_id)===String(p.id)).slice(-200).reverse(), empresas,
     resumo:{ empresas:empresas.length,
       clientes_carteira:empresas.reduce((s,e)=>s+e.clientes_carteira,0),
-      vendas_qtd:empresas.reduce((s,e)=>s+e.vendas_qtd,0),
-      vendas_total:Math.round(empresas.reduce((s,e)=>s+e.vendas_total,0)*100)/100 } });
+      faturamento:Math.round(empresas.reduce((s,e)=>s+e.faturamento,0)*100)/100 } });
 });
 
 // ===== SESSÃO / TOKEN / PDV =====
