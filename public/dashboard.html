@@ -886,6 +886,44 @@ body:has(.modal-overlay) #meetingDock,body:has(.modal-overlay) [id*="idioma" i],
         <div class="menu-item" data-view="seg-suporte-remoto" onclick="showView('seg-suporte-remoto')"><i data-lucide="monitor-smartphone"></i> Suporte remoto</div>
       </div>
     </div>
+    <div class="menu-group" data-group="igrejas">
+      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="church"></i> Igrejas <i data-lucide="chevron-down" class="chev"></i></div>
+      <div class="menu-items">
+        <div class="menu-item" data-view="igrejas" onclick="showView('igrejas')"><i data-lucide="layout-grid"></i> Igrejas — tudo em uma aba</div>
+        <div class="menu-item" data-view="ig-membros" onclick="showView('ig-membros')"><i data-lucide="users"></i> Membros</div>
+        <div class="menu-item" data-view="ig-dizimos" onclick="showView('ig-dizimos')"><i data-lucide="hand-heart"></i> Dízimos e ofertas</div>
+        <div class="menu-item" data-view="ig-celulas" onclick="showView('ig-celulas')"><i data-lucide="users-round"></i> Células e grupos</div>
+        <div class="menu-item" data-view="ig-agenda" onclick="showView('ig-agenda')"><i data-lucide="calendar-days"></i> Agenda de cultos e eventos</div>
+        <div class="menu-item" data-view="ig-escalas" onclick="showView('ig-escalas')"><i data-lucide="clipboard-list"></i> Escalas de voluntários</div>
+        <div class="menu-item" data-view="ig-patrimonio" onclick="showView('ig-patrimonio')"><i data-lucide="guitar"></i> Patrimônio e instrumentos</div>
+      </div>
+    </div>
+    <div class="menu-group" data-group="condominios">
+      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="building"></i> Condomínios <i data-lucide="chevron-down" class="chev"></i></div>
+      <div class="menu-items">
+        <div class="menu-item" data-view="condominios" onclick="showView('condominios')"><i data-lucide="layout-grid"></i> Condomínios — tudo em uma aba</div>
+        <div class="menu-item" data-view="cond-unidades" onclick="showView('cond-unidades')"><i data-lucide="door-open"></i> Unidades e moradores</div>
+        <div class="menu-item" data-view="cond-taxas" onclick="showView('cond-taxas')"><i data-lucide="receipt"></i> Taxa condominial</div>
+        <div class="menu-item" data-view="cond-portaria" onclick="showView('cond-portaria')"><i data-lucide="shield"></i> Portaria</div>
+        <div class="menu-item" data-view="cond-areas" onclick="showView('cond-areas')"><i data-lucide="calendar-check"></i> Áreas comuns</div>
+        <div class="menu-item" data-view="cond-assembleias" onclick="showView('cond-assembleias')"><i data-lucide="gavel"></i> Assembleias e atas</div>
+        <div class="menu-item" data-view="cond-manutencao" onclick="showView('cond-manutencao')"><i data-lucide="wrench"></i> Manutenção e chamados</div>
+        <div class="menu-item" data-view="cond-contratos" onclick="showView('cond-contratos')"><i data-lucide="file-signature"></i> Fornecedores e contratos</div>
+      </div>
+    </div>
+    <div class="menu-group" data-group="imobiliaria">
+      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="building-2"></i> Imobiliária <i data-lucide="chevron-down" class="chev"></i></div>
+      <div class="menu-items">
+        <div class="menu-item" data-view="imobiliaria" onclick="showView('imobiliaria')"><i data-lucide="layout-grid"></i> Imobiliária — tudo em uma aba</div>
+        <div class="menu-item" data-view="imob-imoveis" onclick="showView('imob-imoveis')"><i data-lucide="home"></i> Imóveis</div>
+        <div class="menu-item" data-view="imob-pessoas" onclick="showView('imob-pessoas')"><i data-lucide="users"></i> Proprietários e inquilinos</div>
+        <div class="menu-item" data-view="imob-contratos" onclick="showView('imob-contratos')"><i data-lucide="file-signature"></i> Contratos de locação</div>
+        <div class="menu-item" data-view="imob-alugueis" onclick="showView('imob-alugueis')"><i data-lucide="wallet"></i> Aluguéis e repasses</div>
+        <div class="menu-item" data-view="imob-visitas" onclick="showView('imob-visitas')"><i data-lucide="calendar-days"></i> Visitas e agenda</div>
+        <div class="menu-item" data-view="imob-comissoes" onclick="showView('imob-comissoes')"><i data-lucide="percent"></i> Comissões</div>
+      </div>
+    </div>
+
 
     <div class="menu-group" data-group="ferramentas">
       <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="wrench"></i> Ferramentas <i data-lucide="chevron-down" class="chev"></i></div>
@@ -1695,6 +1733,8 @@ const SEGMENTOS_EMPRESA = {
   eletronicos: 'Eletrônicos e Informática', moveis: 'Móveis e Decoração',
   pizzaria: 'Pizzaria e Delivery', hospital: 'Hospital e Clínica',
   seguranca_corporativa: 'Segurança Corporativa',
+  igrejas: 'Igrejas e Ministérios', condominios: 'Condomínios',
+  imobiliaria: 'Imobiliária',
   geral: 'Comércio em Geral'
 };
 const SEGMENTOS_ALIMENTACAO = ['acougue', 'mercearia', 'padaria', 'restaurante', 'pizzaria'];
@@ -1719,6 +1759,9 @@ const MODULOS_EXTRAS_SEGMENTO = {
   pizzaria: ['comandas', 'comandas-mesas', 'pedidos', 'pedidos-site', 'ifood', 'fichas-tecnicas', 'producao', 'eventos'],
   hospital: ['estoque-wms', 'ordens-servico'],
   seguranca_corporativa: ['seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto'],
+  igrejas: ['ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio'],
+  condominios: ['cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos'],
+  imobiliaria: ['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes'],
   geral: []
 };
 /* Universo curado pelo mapa: só estes módulos podem ser escondidos por
@@ -1782,7 +1825,15 @@ const DEPENDENCIAS_MODULOS = {
   'seg-instalacao': ['seg-unidades'],
   'seg-troca-equipamento': ['seg-unidades'],
   'seg-recolhimento': ['seg-unidades'],
-  'seg-suporte-remoto': ['seg-unidades']
+  'seg-suporte-remoto': ['seg-unidades'],
+  'ig-dizimos': ['ig-membros', 'contas'], 'ig-celulas': ['ig-membros'],
+  'ig-agenda': ['agenda'], 'ig-escalas': ['ig-membros', 'ig-agenda'],
+  'cond-taxas': ['cond-unidades', 'contas'], 'cond-portaria': ['cond-unidades'],
+  'cond-areas': ['cond-unidades'], 'cond-assembleias': ['cond-unidades'],
+  'cond-manutencao': ['cond-unidades', 'checklists'], 'cond-contratos': ['fornecedores', 'contas'],
+  'imob-contratos': ['imob-imoveis', 'imob-pessoas'],
+  'imob-alugueis': ['imob-contratos', 'contas'], 'imob-visitas': ['imob-imoveis', 'agenda'],
+  'imob-comissoes': ['imob-contratos', 'contas', 'corretores']
 };
 function dependenciasDoModulo(view, universo){
   return (DEPENDENCIAS_MODULOS[view] || []).filter(d => !universo || universo.includes(d));
@@ -1850,6 +1901,19 @@ function moduloPermitidoPeloSegmento(view){
      Sessão MASTER (ADM da empresa 1 visitando qualquer empresa) sempre
      vê e abre a aba, em qualquer segmento — pedido do dono 2026-12-16.
      Empresa comum e demais perfis: sem mudança. */
+  /* Segmentos novos (Igrejas/Condomínios/Imobiliária): mesma regra da
+     Segurança Corporativa — aba do segmento ou de quem escolheu os
+     módulos; master sempre vê; empresa comum de outro segmento não. */
+  const _segNovo = (typeof view === 'string') ? ({ igrejas:'igrejas', condominios:'condominios', imobiliaria:'imobiliaria' }[view] || (view.startsWith('ig-') ? 'igrejas' : view.startsWith('cond-') ? 'condominios' : view.startsWith('imob-') ? 'imobiliaria' : null)) : null;
+  if (_segNovo) {
+    if (currentUser && currentUser.master) return true;
+    const escolhidosN = Array.isArray(modulosEscolhidosPrimeiroAcesso) ? modulosEscolhidosPrimeiroAcesso : [];
+    const prefixoN = _segNovo === 'igrejas' ? 'ig-' : _segNovo === 'condominios' ? 'cond-' : 'imob-';
+    if (empresaSegmento !== _segNovo && !escolhidosN.some(m => String(m).startsWith(prefixoN))) return false;
+    if (view === _segNovo) return true;
+    if (escolhidosN.length && !escolhidosN.includes(view)) return false;
+    return true;
+  }
   if (typeof view === 'string' && view.startsWith('seg-')) {
     if (currentUser && currentUser.master) return true;
     const escolhidos = Array.isArray(modulosEscolhidosPrimeiroAcesso) ? modulosEscolhidosPrimeiroAcesso : [];
@@ -1897,6 +1961,9 @@ const CATEGORIAS_SEGMENTO = {
   pizzaria: ['Pizzas Tradicionais', 'Pizzas Especiais', 'Pizzas Doces', 'Esfihas e Calzones', 'Bebidas', 'Combos'],
   hospital: ['Consultas', 'Exames', 'Procedimentos', 'Internação', 'Medicamentos', 'Materiais'],
   seguranca_corporativa: ['Monitoramento', 'Vigilância patrimonial', 'Escolta', 'Portaria', 'Alarmes e câmeras'],
+  igrejas: ['Ministérios', 'Células', 'Eventos', 'Missões', 'Ação social'],
+  condominios: ['Moradia', 'Áreas comuns', 'Manutenção', 'Portaria', 'Assembleias'],
+  imobiliaria: ['Locação', 'Venda', 'Administração', 'Avaliação', 'Captação'],
   geral: ['Geral']
 };
 /* Ordem da logo: logo enviada (servidor) > logo pronta (navegador) > padrão. */
@@ -2788,7 +2855,10 @@ function showView(view){
     'bot-config': renderBotConfig, gerente: renderGerente, 'ia-vendas': renderIAVendas,
     crm: renderCRM, boletos: renderBoletos, ifood: renderIfood, integracoes: renderIntegracoes, metas: renderMetas, 'meta-ia': renderMetaIA,'funcionarios_completo': renderFuncionariosCompleto,
   'folha_pagamento': renderFolhaPagamento, 'treinamentos_viagens': renderTreinamentosViagens, 'crm_leads': renderCrmLeads, 'suporte_tecnico': renderSuporteTecnico, 'lgpd_aceite': renderLgpdAceite, seguranca: renderSeguranca, transporte: renderTransporte, 'bot-celular': renderBotCelular, 'site-eventos': renderSiteEventos, 'auditoria-exclusoes': renderAuditoriaExclusoes,
-    'seg-corporativa':()=>renderSegCorporativaAba(),'seg-monitoria':()=>renderSegCorporativa('seg-monitoria'),'seg-unidades':()=>renderSegCorporativa('seg-unidades'),'seg-bases':()=>renderSegCorporativa('seg-bases'),'seg-viaturas':()=>renderSegCorporativa('seg-viaturas'),'seg-online':()=>renderSegCorporativa('seg-online'),'seg-acompanhamento':()=>renderSegCorporativa('seg-acompanhamento'),'seg-integracao':()=>renderSegCorporativa('seg-integracao'),'seg-contrassenha':()=>renderSegCorporativa('seg-contrassenha'),'seg-panicos':()=>renderSegCorporativa('seg-panicos'),'seg-acesso-clientes':()=>renderSegCorporativa('seg-acesso-clientes'),'seg-ronda-fixa':()=>renderSegCorporativa('seg-ronda-fixa'),'seg-ronda-temporaria':()=>renderSegCorporativa('seg-ronda-temporaria'),'seg-ronda-precaucoes':()=>renderSegCorporativa('seg-ronda-precaucoes'),'seg-reclamacoes':()=>renderSegCorporativa('seg-reclamacoes'),'seg-visita-tecnica':()=>renderSegCorporativa('seg-visita-tecnica'),'seg-visita-comercial':()=>renderSegCorporativa('seg-visita-comercial'),'seg-instalacao':()=>renderSegCorporativa('seg-instalacao'),'seg-troca-equipamento':()=>renderSegCorporativa('seg-troca-equipamento'),'seg-recolhimento':()=>renderSegCorporativa('seg-recolhimento'),'seg-suporte-remoto':()=>renderSegCorporativa('seg-suporte-remoto')
+    'seg-corporativa':()=>renderSegCorporativaAba(),'seg-monitoria':()=>renderSegCorporativa('seg-monitoria'),'seg-unidades':()=>renderSegCorporativa('seg-unidades'),'seg-bases':()=>renderSegCorporativa('seg-bases'),'seg-viaturas':()=>renderSegCorporativa('seg-viaturas'),'seg-online':()=>renderSegCorporativa('seg-online'),'seg-acompanhamento':()=>renderSegCorporativa('seg-acompanhamento'),'seg-integracao':()=>renderSegCorporativa('seg-integracao'),'seg-contrassenha':()=>renderSegCorporativa('seg-contrassenha'),'seg-panicos':()=>renderSegCorporativa('seg-panicos'),'seg-acesso-clientes':()=>renderSegCorporativa('seg-acesso-clientes'),'seg-ronda-fixa':()=>renderSegCorporativa('seg-ronda-fixa'),'seg-ronda-temporaria':()=>renderSegCorporativa('seg-ronda-temporaria'),'seg-ronda-precaucoes':()=>renderSegCorporativa('seg-ronda-precaucoes'),'seg-reclamacoes':()=>renderSegCorporativa('seg-reclamacoes'),'seg-visita-tecnica':()=>renderSegCorporativa('seg-visita-tecnica'),'seg-visita-comercial':()=>renderSegCorporativa('seg-visita-comercial'),'seg-instalacao':()=>renderSegCorporativa('seg-instalacao'),'seg-troca-equipamento':()=>renderSegCorporativa('seg-troca-equipamento'),'seg-recolhimento':()=>renderSegCorporativa('seg-recolhimento'),'seg-suporte-remoto':()=>renderSegCorporativa('seg-suporte-remoto'),
+    'igrejas':()=>renderSegmentoNovoAba('igrejas'),'ig-membros':()=>renderSegmentoNovo('ig-membros'),'ig-dizimos':()=>renderSegmentoNovo('ig-dizimos'),'ig-celulas':()=>renderSegmentoNovo('ig-celulas'),'ig-agenda':()=>renderSegmentoNovo('ig-agenda'),'ig-escalas':()=>renderSegmentoNovo('ig-escalas'),'ig-patrimonio':()=>renderSegmentoNovo('ig-patrimonio'),
+    'condominios':()=>renderSegmentoNovoAba('condominios'),'cond-unidades':()=>renderSegmentoNovo('cond-unidades'),'cond-taxas':()=>renderSegmentoNovo('cond-taxas'),'cond-portaria':()=>renderSegmentoNovo('cond-portaria'),'cond-areas':()=>renderSegmentoNovo('cond-areas'),'cond-assembleias':()=>renderSegmentoNovo('cond-assembleias'),'cond-manutencao':()=>renderSegmentoNovo('cond-manutencao'),'cond-contratos':()=>renderSegmentoNovo('cond-contratos'),
+    'imobiliaria':()=>renderSegmentoNovoAba('imobiliaria'),'imob-imoveis':()=>renderSegmentoNovo('imob-imoveis'),'imob-pessoas':()=>renderSegmentoNovo('imob-pessoas'),'imob-contratos':()=>renderSegmentoNovo('imob-contratos'),'imob-alugueis':()=>renderSegmentoNovo('imob-alugueis'),'imob-visitas':()=>renderSegmentoNovo('imob-visitas'),'imob-comissoes':()=>renderSegmentoNovo('imob-comissoes')
   };
   if(perfil&&view==='dashboard') renderDashboardPerfil();
   else if(renderers[view]){ const _html=renderers[view](); if(typeof _html==='string' && _html.trim()) document.getElementById('content').innerHTML=_html; }
@@ -2838,17 +2908,28 @@ function perfilPersonalizadoDoUsuario(){
     caixa:['pdv-usuario','caixa','ponto-usuario','pedidos-site'],
     vendedor:['pdv-usuario','caixa','vendas','comandas','clientes','pedidos-site','atendimento','crm','clientes-crm','crm_leads'],
     atendente:['pdv-usuario','caixa','clientes','ponto-usuario'],
-    financeiro:['contas','tesouraria','fluxo-caixa','conciliacao','boletos','notas-fiscais','vendas','pedidos-site','gestao-sap','financeiro'],
+    financeiro:[...[...['ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio'],...['cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos'],...['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes']],'contas','tesouraria','fluxo-caixa','conciliacao','boletos','notas-fiscais','vendas','pedidos-site','gestao-sap','financeiro'],
     rh:['funcionarios','cargos','ponto','ferias','holerites','rescisao','documentos-rh','checklists','rh-folha'],
     supervisor:[...MODULOS_SEG_CORP_FRONT,'caixa','vendas','comandas','clientes','produtos','fornecedores','compras','devolucoes','estoque','ponto','checklists','logistica','chamados','pedidos-site','crm','clientes-crm','crm_leads'],
     vigilante:['ponto-usuario','seg-monitoria','seg-online','seg-panicos','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes'],
     'lider-posto':[...MODULOS_SEG_CORP_FRONT,'ponto','checklists','chamados'],
     'supervisor-seguranca':[...MODULOS_SEG_CORP_FRONT,'ponto','checklists','chamados','logistica','crm','clientes-crm','crm_leads'],
     'coordenador-operacional':[...MODULOS_SEG_CORP_FRONT,'funcionarios','cargos','ponto','checklists','chamados','logistica','crm','clientes-crm','crm_leads','contas'],
-    gerente:[...MODULOS_SEG_CORP_FRONT,'caixa','pdv-emergencial','configuracao-pdv','produtos','clientes','fornecedores','funcionarios','cargos','unidades','patrimonio','imoveis','fichas-tecnicas','ordens-servico','producao','vendas','comandas','pedidos-site','eventos','estoque','compras','devolucoes','contas','tesouraria','notas-fiscais','boletos','ifood','integracoes','metas','autorizacoes','ponto','ferias','holerites','rescisao','documentos-rh','logistica','checklists','chamados','protocolo-entregas','pdv','financeiro','gestao-sap','tesouraria-bancos','notas','comandas-mesas','pedidos','clientes-crm','estoque-wms','producao-controle','frota','meeting','crm','clientes-crm','crm_leads']
+    pastor:[...['ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio'],'clientes','crm','clientes-crm','agenda','eventos','ponto','checklists'],
+    'secretaria-igreja':['ig-membros','ig-celulas','ig-agenda','ig-escalas','clientes','agenda','ponto-usuario'],
+    'tesoureiro-igreja':['ig-dizimos','ig-membros','contas','financeiro','fluxo-caixa','boletos','ponto-usuario'],
+    'lider-ministerio':['ig-membros','ig-celulas','ig-agenda','ig-escalas','agenda','ponto-usuario'],
+    sindico:[...['cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos'],'clientes','contas','financeiro','fornecedores','agenda','checklists','chamados','ponto'],
+    'administrador-condominio':[...['cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos'],'clientes','contas','boletos','fornecedores','agenda','ponto-usuario'],
+    porteiro:['cond-portaria','cond-unidades','cond-areas','ponto-usuario'],
+    zelador:['cond-manutencao','cond-areas','cond-unidades','checklists','chamados','ponto-usuario'],
+    'gerente-locacao':[...['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes'],'corretores','clientes','crm','clientes-crm','crm_leads','contas','financeiro','agenda','ponto'],
+    'corretor-imobiliario':['imob-imoveis','imob-pessoas','imob-visitas','clientes','crm','clientes-crm','agenda','ponto-usuario'],
+    'assistente-locacao':['imob-imoveis','imob-pessoas','imob-contratos','imob-visitas','clientes','agenda','ponto-usuario'],
+    gerente:[...MODULOS_SEG_CORP_FRONT,...[...['ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio'],...['cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos'],...['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes']],'caixa','pdv-emergencial','configuracao-pdv','produtos','clientes','fornecedores','funcionarios','cargos','unidades','patrimonio','imoveis','fichas-tecnicas','ordens-servico','producao','vendas','comandas','pedidos-site','eventos','estoque','compras','devolucoes','contas','tesouraria','notas-fiscais','boletos','ifood','integracoes','metas','autorizacoes','ponto','ferias','holerites','rescisao','documentos-rh','logistica','checklists','chamados','protocolo-entregas','pdv','financeiro','gestao-sap','tesouraria-bancos','notas','comandas-mesas','pedidos','clientes-crm','estoque-wms','producao-controle','frota','meeting','crm','clientes-crm','crm_leads']
   };
   const nivelInformado=Number(currentUser?.nivel_permissao||0);
-  const niveis={operador:1,producao:2,'produção':2,caixa:3,vendedor:3,atendente:3,supervisor:4,financeiro:4,rh:4,gerente:5,vigilante:2,'lider-posto':4,'supervisor-seguranca':4,'coordenador-operacional':5};
+  const niveis={operador:1,producao:2,'produção':2,caixa:3,vendedor:3,atendente:3,supervisor:4,financeiro:4,rh:4,gerente:5,vigilante:2,'lider-posto':4,'supervisor-seguranca':4,'coordenador-operacional':5,pastor:5,'secretaria-igreja':3,'tesoureiro-igreja':4,'lider-ministerio':3,sindico:5,'administrador-condominio':4,porteiro:2,zelador:2,'gerente-locacao':5,'corretor-imobiliario':3,'assistente-locacao':3};
   const nivel=Math.min(5,Math.max(1,nivelInformado||niveis[r]||1));
   const porNivel={
     1:['pdv-usuario','caixa','ponto-usuario'],
@@ -12258,6 +12339,9 @@ const MODULOS_PERMISSAO_UI = [
   ['almoxarifado','Almoxarifado'],['endomarketing','Endomarketing'],['cursos','Cursos'],['crm','CRM'],['crm_leads','CRM — leads'],['fluxo-caixa','Fluxo de caixa'],['conciliacao','Conciliação'],['movimentos','Movimentos'],['remessas','Remessas'],['controle-matriz','Controle da matriz'],
   ['folha_pagamento','Folha de Pagamento — Contabilidade'],['folha','Folha — Painel local'],['treinamentos_viagens','Treinamentos e viagens'],['suporte_tecnico','Suporte técnico'],['ti-suporte','Tecnologia e Informação (TI)'],['lgpd_aceite','LGPD — aceite'],['tesouraria_unidade','Tesouraria da unidade'],['meta-ia','Meta IA'],['corretores','Corretores / Terceiros PJ'],['site-stats','Estatísticas do site'],['site-clientes','Clientes do site'],['site-pedidos','Pedidos do site'],
   ['seg-corporativa','Segurança Corporativa — tudo em uma aba'],['seg-monitoria','Monitoria de unidades'],['seg-unidades','Unidades ativas'],['seg-bases','Bases'],['seg-viaturas','Viaturas, motos e escolta'],['seg-online','Estado das unidades online'],['seg-acompanhamento','Acompanhamento online'],['seg-integracao','Integração por unidade'],['seg-contrassenha','Contrassenha e palavras de pânico'],['seg-panicos','Pânicos acionados'],['seg-acesso-clientes','E-mail e senhas de clientes'],['seg-ronda-fixa','Itinerário de ronda fixa'],['seg-ronda-temporaria','Itinerário temporário'],['seg-ronda-precaucoes','Itinerário de precauções'],['seg-reclamacoes','Reclamações'],['seg-visita-tecnica','Visita técnica'],['seg-visita-comercial','Visita comercial'],['seg-instalacao','Instalação de equipamento'],['seg-troca-equipamento','Troca de equipamento'],['seg-recolhimento','Recolhimento de equipamento'],['seg-suporte-remoto','Suporte remoto'],
+  ['igrejas','Igrejas — tudo em uma aba'],['ig-membros','Igrejas — Membros'],['ig-dizimos','Igrejas — Dízimos e ofertas'],['ig-celulas','Igrejas — Células e grupos'],['ig-agenda','Igrejas — Agenda de cultos e eventos'],['ig-escalas','Igrejas — Escalas de voluntários'],['ig-patrimonio','Igrejas — Patrimônio e instrumentos'],
+  ['condominios','Condomínios — tudo em uma aba'],['cond-unidades','Condomínios — Unidades e moradores'],['cond-taxas','Condomínios — Taxa condominial'],['cond-portaria','Condomínios — Portaria'],['cond-areas','Condomínios — Áreas comuns'],['cond-assembleias','Condomínios — Assembleias e atas'],['cond-manutencao','Condomínios — Manutenção e chamados'],['cond-contratos','Condomínios — Fornecedores e contratos'],
+  ['imobiliaria','Imobiliária — tudo em uma aba'],['imob-imoveis','Imobiliária — Imóveis'],['imob-pessoas','Imobiliária — Proprietários e inquilinos'],['imob-contratos','Imobiliária — Contratos de locação'],['imob-alugueis','Imobiliária — Aluguéis e repasses'],['imob-visitas','Imobiliária — Visitas e agenda'],['imob-comissoes','Imobiliária — Comissões'],
   ['gestao-sap','Contabilidade — DRE, Plano de contas, Balancete e Balanço'],['backup','Backup'],['admin','Administração'],['descontos-parceiros','Descontos de parceiros'],['atendimento','Atendimento'],['patrimonio','Patrimônio'],['imoveis','Imóveis'],['caixas-adm','Caixas (ADM)'],['configuracoes','Configurações (ADM)'],['acesso-remoto','Acesso remoto (ADM)']
 ];
 /* ===== SEGMENTO SEGURANÇA CORPORATIVA =====
@@ -12851,6 +12935,168 @@ async function excluirUnidade(id, nome){
 
 /* Permissões organizadas por grupo: mesma lista de módulos, só a
    apresentação muda — nenhuma regra de permissão é alterada aqui. */
+/* ===== SEGMENTOS NOVOS: Igrejas, Condomínios e Imobiliária =====
+   Mesmo padrão da Segurança Corporativa e mesma regra de segurança:
+   dados no servidor por empresa (/api/segmentos-novos), salvar/excluir
+   com senha da sessão, exclusão confirmada, isolamento entre empresas,
+   permissões por perfil e consentimento LGPD como campo do cadastro.
+   Sem preços. Financeiro reaproveita Contas/Financeiro do ERP; aqui
+   ficam o lançamento do segmento, a baixa e o resumo/inadimplência. */
+const SEG_NOVOS = {
+  igrejas: { titulo:'Igrejas e Ministérios', telas:{
+    'ig-membros': { titulo:'Membros', colecao:'membros', campos:[['nome','Nome do membro'],['telefone','Telefone / WhatsApp'],['email','E-mail'],['nascimento','Nascimento (AAAA-MM-DD)'],['batismo','Batismo (data / local)'],['ministerio','Ministério / departamento'],['celula','Célula / grupo'],['consentimento_lgpd','Consentimento LGPD (Sim/Não)'],['aceita_ofertas_lgpd','Aceita ofertas parceiras LGPD (Sim/Não)'],['status','Status (Ativo/Visitante/Inativo)'],['observacoes','Observações']] },
+    'ig-dizimos': { titulo:'Dízimos e ofertas', colecao:'dizimos_ofertas', financeiro:true, campos:[['membro','Membro (ou anônimo)'],['tipo','Tipo (Dízimo/Oferta/Campanha/Missões)'],['valor','Valor (R$)'],['data','Data (AAAA-MM-DD)'],['forma','Forma (Pix/Dinheiro/Cartão/Transferência)'],['status','Status (Recebido/Pendente)'],['observacoes','Observações']] },
+    'ig-celulas': { titulo:'Células e grupos', colecao:'celulas', campos:[['nome','Nome da célula / grupo'],['lider','Líder'],['anfitriao','Anfitrião'],['endereco','Endereço'],['dia_horario','Dia e horário'],['membros','Quantidade de membros'],['status','Status (Ativa/Pausada)']] },
+    'ig-agenda': { titulo:'Agenda de cultos e eventos', colecao:'agenda_cultos', campos:[['nome','Culto / evento'],['data','Data (AAAA-MM-DD)'],['horario','Horário'],['local','Local'],['responsavel','Responsável'],['status','Status (Agendado/Realizado/Cancelado)'],['observacoes','Observações']] },
+    'ig-escalas': { titulo:'Escalas de voluntários', colecao:'escalas', campos:[['voluntario','Voluntário'],['ministerio','Ministério / função'],['data','Data (AAAA-MM-DD)'],['horario','Horário'],['culto_evento','Culto / evento'],['status','Status (Escalado/Confirmado/Faltou)']] },
+    'ig-patrimonio': { titulo:'Patrimônio e instrumentos', colecao:'patrimonio', campos:[['nome','Item / instrumento'],['categoria','Categoria'],['responsavel','Responsável'],['local','Local'],['estado','Estado de conservação'],['valor_estimado','Valor estimado (R$)'],['status','Status (Em uso/Emprestado/Manutenção)']] }
+  }},
+  condominios: { titulo:'Condomínios', telas:{
+    'cond-unidades': { titulo:'Unidades e moradores', colecao:'unidades_moradores', campos:[['unidade','Unidade (bloco/apto/casa)'],['morador','Morador responsável'],['tipo','Tipo (Proprietário/Inquilino)'],['telefone','Telefone / WhatsApp'],['email','E-mail'],['veiculo','Veículo / placa'],['consentimento_lgpd','Consentimento LGPD (Sim/Não)'],['aceita_ofertas_lgpd','Aceita ofertas parceiras LGPD (Sim/Não)'],['status','Status (Ocupada/Vaga)']] },
+    'cond-taxas': { titulo:'Taxa condominial', colecao:'taxas', financeiro:true, baixar:'Pago', campos:[['unidade','Unidade'],['morador','Morador'],['competencia','Competência (AAAA-MM)'],['valor','Valor (R$)'],['vencimento','Vencimento (AAAA-MM-DD)'],['status','Status (Aberto/Pago/Vencido)'],['observacoes','Observações']] },
+    'cond-portaria': { titulo:'Portaria — visitantes, encomendas e ocorrências', colecao:'portaria', campos:[['tipo','Tipo (Visitante/Encomenda/Ocorrência)'],['nome','Nome / descrição'],['unidade','Unidade destino'],['data_hora','Data e hora'],['responsavel','Porteiro responsável'],['status','Status (Registrado/Entregue/Resolvido)'],['observacoes','Observações']] },
+    'cond-areas': { titulo:'Áreas comuns — reservas', colecao:'areas_comuns', campos:[['area','Área comum'],['unidade','Unidade que reservou'],['morador','Morador'],['data','Data (AAAA-MM-DD)'],['horario','Horário'],['status','Status (Reservado/Utilizado/Cancelado)']] },
+    'cond-assembleias': { titulo:'Assembleias e atas', colecao:'assembleias', campos:[['titulo','Assembleia'],['data','Data (AAAA-MM-DD)'],['horario','Horário'],['local','Local'],['pauta','Pauta'],['ata','Ata / decisões'],['status','Status (Convocada/Realizada)']] },
+    'cond-manutencao': { titulo:'Manutenção e chamados', colecao:'manutencao', campos:[['titulo','Chamado'],['local','Local / unidade'],['descricao','Descrição'],['responsavel','Responsável'],['prioridade','Prioridade (Baixa/Média/Alta/Urgente)'],['status','Status (Aberto/Em andamento/Concluído)']] },
+    'cond-contratos': { titulo:'Fornecedores e contratos', colecao:'contratos_fornecedores', campos:[['fornecedor','Fornecedor'],['servico','Serviço'],['valor_mensal','Valor mensal (R$)'],['inicio','Início (AAAA-MM-DD)'],['vencimento','Vencimento (AAAA-MM-DD)'],['status','Status (Ativo/Encerrado)'],['observacoes','Observações']] }
+  }},
+  imobiliaria: { titulo:'Imobiliária', telas:{
+    'imob-imoveis': { titulo:'Imóveis', colecao:'imoveis', campos:[['titulo','Título do imóvel'],['tipo','Tipo (Casa/Apto/Comercial/Terreno)'],['endereco','Endereço'],['proprietario','Proprietário'],['valor','Valor locação/venda (R$)'],['descricao','Descrição'],['fotos','Fotos (links, separados por vírgula)'],['status','Status (Captação/Disponível/Reservado/Alugado/Vendido)']] },
+    'imob-pessoas': { titulo:'Proprietários e inquilinos', colecao:'pessoas', campos:[['nome','Nome'],['tipo','Tipo (Proprietário/Inquilino/Fiador)'],['telefone','Telefone / WhatsApp'],['email','E-mail'],['documento','Documento'],['consentimento_lgpd','Consentimento LGPD (Sim/Não)'],['aceita_ofertas_lgpd','Aceita ofertas parceiras LGPD (Sim/Não)'],['status','Status (Ativo/Inativo)']] },
+    'imob-contratos': { titulo:'Contratos de locação', colecao:'contratos_locacao', campos:[['imovel','Imóvel'],['inquilino','Inquilino'],['proprietario','Proprietário'],['valor_aluguel','Valor do aluguel (R$)'],['inicio','Início (AAAA-MM-DD)'],['vencimento','Vencimento (AAAA-MM-DD)'],['reajuste','Reajuste (índice / mês)'],['status','Status (Ativo/Renovado/Encerrado/Inadimplente)']] },
+    'imob-alugueis': { titulo:'Aluguéis e repasses', colecao:'alugueis', financeiro:true, baixar:'Recebido', campos:[['imovel','Imóvel'],['inquilino','Inquilino'],['competencia','Competência (AAAA-MM)'],['valor','Valor (R$)'],['vencimento','Vencimento (AAAA-MM-DD)'],['status','Status (Aberto/Recebido/Vencido)'],['repasse_proprietario','Repasse ao proprietário (R$ / data / status)'],['observacoes','Observações']] },
+    'imob-visitas': { titulo:'Visitas e agenda', colecao:'visitas', campos:[['imovel','Imóvel'],['interessado','Interessado'],['telefone','Telefone'],['data','Data (AAAA-MM-DD)'],['horario','Horário'],['corretor','Corretor responsável'],['status','Status (Agendada/Realizada/Cancelada)'],['observacoes','Observações']] },
+    'imob-comissoes': { titulo:'Comissões', colecao:'comissoes', financeiro:true, baixar:'Pago', campos:[['corretor','Corretor'],['imovel_contrato','Imóvel / contrato'],['valor','Valor da comissão (R$)'],['vencimento','Vencimento (AAAA-MM-DD)'],['status','Status (Aberto/Pago)'],['observacoes','Observações']] }
+  }}
+};
+function segNovoDoView(view){
+  if (SEG_NOVOS[view]) return view;
+  for (const seg of Object.keys(SEG_NOVOS)) if (SEG_NOVOS[seg].telas[view]) return seg;
+  return null;
+}
+let _segNovoDados = {};
+let _segNovoEditando = null;
+async function segNovoCarregar(seg){
+  const r = await apiGET('/api/segmentos-novos/' + seg);
+  if (r && r.dados) _segNovoDados[seg] = r.dados;
+  else if (!_segNovoDados[seg]) _segNovoDados[seg] = {};
+  return _segNovoDados[seg];
+}
+function renderSegmentoNovoAba(seg){
+  const c = document.getElementById('content');
+  if (!c || !SEG_NOVOS[seg]) return;
+  const views = Object.keys(SEG_NOVOS[seg].telas);
+  c.innerHTML = `<h1 class="page-title">${escaparHtmlIntegracao(SEG_NOVOS[seg].titulo)}</h1><p class="page-sub">Tudo em uma aba</p>
+    <div class="card" style="margin-bottom:12px"><div style="display:flex;gap:8px;flex-wrap:wrap">${views.map(v => `<button class="btn btn-secondary" data-seg-novo-aba="${v}" onclick="segNovoAbrirSubaba('${v}')">${escaparHtmlIntegracao(SEG_NOVOS[seg].telas[v].titulo)}</button>`).join('')}</div></div>
+    <div id="segNovoAbaConteudo"></div>`;
+  segNovoAbrirSubaba(views[0]);
+}
+function segNovoAbrirSubaba(view){
+  _segNovoEditando = null;
+  document.querySelectorAll('[data-seg-novo-aba]').forEach(b => { b.className = 'btn ' + (b.getAttribute('data-seg-novo-aba') === view ? 'btn-primary' : 'btn-secondary'); });
+  renderSegmentoNovo(view, true);
+}
+async function renderSegmentoNovo(view, dentroDaAba){
+  const seg = segNovoDoView(view);
+  const tela = seg && SEG_NOVOS[seg].telas[view];
+  const c = dentroDaAba ? document.getElementById('segNovoAbaConteudo') : document.getElementById('content');
+  if (!tela || !c) return;
+  c.innerHTML = `${dentroDaAba ? `<h2 class="page-title" style="font-size:20px">${escaparHtmlIntegracao(tela.titulo)}</h2>` : `<h1 class="page-title">${escaparHtmlIntegracao(tela.titulo)}</h1><p class="page-sub">${escaparHtmlIntegracao(SEG_NOVOS[seg].titulo)}</p>`}
+    <div class="card" id="segNovoLista"><div class="empty-state"><p>Carregando...</p></div></div>`;
+  try { await segNovoCarregar(seg); }
+  catch(e){ const el=document.getElementById('segNovoLista'); if(el) el.innerHTML='<div class="empty-state"><p>Não foi possível carregar. Confira o segmento em Configurações.</p></div>'; return; }
+  segNovoDesenhar(view);
+}
+function segNovoValor(v){ const n = Number(String(v == null ? '' : v).replace(/[^\d,.-]/g,'').replace(/\.(?=\d{3})/g,'').replace(',','.')); return isNaN(n) ? 0 : n; }
+function segNovoResumo(tela, lista){
+  if (!tela.financeiro) return '';
+  const hoje = new Date().toISOString().slice(0,10);
+  const mes = hoje.slice(0,7);
+  const total = lista.reduce((s,r) => s + segNovoValor(r.valor), 0);
+  const recebido = lista.filter(r => /recebido|pago/i.test(String(r.status||''))).reduce((s,r) => s + segNovoValor(r.valor), 0);
+  const doMes = lista.filter(r => String(r.data || r.competencia || '').startsWith(mes)).reduce((s,r) => s + segNovoValor(r.valor), 0);
+  const inad = lista.filter(r => !/recebido|pago|cancelado/i.test(String(r.status||'')) && ((r.vencimento && String(r.vencimento) < hoje) || /vencido|inadimplente/i.test(String(r.status||''))));
+  const fmtR = v => v.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+  return `<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+    <span class="badge">Total lançado: ${fmtR(total)}</span>
+    <span class="badge" style="background:#dcfce7;color:#166534">Recebido/pago: ${fmtR(recebido)}</span>
+    <span class="badge">No mês: ${fmtR(doMes)}</span>
+    ${inad.length ? `<span class="badge" style="background:#fee2e2;color:#991b1b">Inadimplência: ${inad.length} título(s) · ${fmtR(inad.reduce((s,r)=>s+segNovoValor(r.valor),0))}</span>` : '<span class="badge" style="background:#dcfce7;color:#166534">Sem inadimplência</span>'}
+  </div>`;
+}
+function segNovoDesenhar(view){
+  const seg = segNovoDoView(view);
+  const tela = SEG_NOVOS[seg].telas[view];
+  const lista = ((_segNovoDados[seg] || {})[tela.colecao]) || [];
+  const editando = _segNovoEditando && _segNovoEditando.view === view ? lista.find(r => String(r.id) === String(_segNovoEditando.id)) : null;
+  const form = `<div class="card" style="margin-bottom:16px"><div class="card-title">${editando ? 'Editar' : 'Novo registro'}</div>
+    <div class="seg-corp-form-grid">
+    ${tela.campos.map(([campo, rotulo]) => `<div class="form-group"><label>${escaparHtmlIntegracao(rotulo)}</label><input id="segNovo_${campo}" type="text" value="${escaparHtmlIntegracao(editando ? (editando[campo]||'') : '')}"></div>`).join('')}
+    </div>
+    <div class="form-actions" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn btn-primary" onclick="segNovoSalvar('${view}')"><i data-lucide="save"></i> Salvar</button>
+      ${editando ? `<button class="btn btn-secondary" onclick="_segNovoEditando=null;segNovoDesenhar('${view}')">Cancelar</button>` : ''}
+    </div></div>`;
+  const linhas = lista.length ? segNovoResumo(tela, lista) + lista.map(r => `<div style="padding:12px;border:1px solid var(--border);border-radius:10px;margin-bottom:10px">
+      <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px"><b>${escaparHtmlIntegracao(r.nome || r.titulo || r.membro || r.unidade || r.imovel || r.voluntario || r.fornecedor || r.corretor || r.area || 'Registro')}</b><span class="badge">${escaparHtmlIntegracao(r.status || '')}</span></div>
+      <p style="font-size:13px;color:var(--muted);margin:6px 0">${tela.campos.filter(([campo]) => r[campo]).map(([campo, rotulo]) => escaparHtmlIntegracao(rotulo.split(' (')[0]) + ': ' + escaparHtmlIntegracao(r[campo])).join(' · ')}</p>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        ${tela.baixar && !/recebido|pago/i.test(String(r.status||'')) ? `<button class="btn btn-sm btn-primary" onclick="segNovoBaixar('${view}','${r.id}')"><i data-lucide="check"></i> Baixar (${escaparHtmlIntegracao(tela.baixar)})</button>` : ''}
+        <button class="btn btn-sm btn-secondary" onclick="_segNovoEditando={view:'${view}',id:'${r.id}'};segNovoDesenhar('${view}')"><i data-lucide="edit"></i> Editar</button>
+        <button class="btn btn-sm btn-danger" onclick="segNovoExcluir('${view}','${r.id}')"><i data-lucide="trash-2"></i> Excluir</button>
+      </div></div>`).join('')
+    : '<div class="empty-state"><p>Nenhum registro ainda.</p></div>';
+  const el = document.getElementById('segNovoLista');
+  if (el) el.outerHTML = `<div id="segNovoLista">${form}<div class="card">${linhas}</div></div>`;
+  if (window.lucide) lucide.createIcons();
+}
+let _segNovoSalvando = false;
+async function segNovoSalvar(view, registroPronto){
+  if (_segNovoSalvando) return;
+  const seg = segNovoDoView(view);
+  const tela = SEG_NOVOS[seg].telas[view];
+  let registro = registroPronto;
+  if (!registro) {
+    registro = {};
+    if (_segNovoEditando && _segNovoEditando.view === view) registro.id = _segNovoEditando.id;
+    for (const [campo] of tela.campos) { const el = document.getElementById('segNovo_' + campo); if (el) registro[campo] = el.value.trim(); }
+    if (!registro.id) registro.id = 'web-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+  }
+  _segNovoSalvando = true;
+  try {
+    const r = await apiPOST('/api/segmentos-novos/' + seg + '/salvar', { colecao: tela.colecao, registro });
+    if (r && r.sucesso) { _segNovoDados[seg] = r.dados; _segNovoEditando = null; segNovoDesenhar(view); toast('Salvo!'); }
+    else {
+      const digitado = { ...registro };
+      try { await segNovoCarregar(seg); } catch(e){}
+      segNovoDesenhar(view);
+      for (const [campo] of tela.campos) { const el = document.getElementById('segNovo_' + campo); if (el && digitado[campo] != null) el.value = digitado[campo]; }
+      toast((r && r.erro) || 'Não foi possível salvar.', 'error');
+    }
+  } catch(e){ toast('Não foi possível salvar.', 'error'); }
+  finally { _segNovoSalvando = false; }
+}
+async function segNovoBaixar(view, id){
+  const seg = segNovoDoView(view);
+  const tela = SEG_NOVOS[seg].telas[view];
+  const registro = (((_segNovoDados[seg] || {})[tela.colecao]) || []).find(r => String(r.id) === String(id));
+  if (!registro) return;
+  await segNovoSalvar(view, { ...registro, status: tela.baixar });
+}
+async function segNovoExcluir(view, id){
+  const seg = segNovoDoView(view);
+  const tela = SEG_NOVOS[seg].telas[view];
+  const registro = (((_segNovoDados[seg] || {})[tela.colecao]) || []).find(r => String(r.id) === String(id));
+  const nomeItem = registro && (registro.nome || registro.titulo || registro.membro || registro.unidade || registro.imovel) ? ' "' + (registro.nome || registro.titulo || registro.membro || registro.unidade || registro.imovel) + '"' : '';
+  if (!(await confirmarAcaoCrud('Excluir este registro?' + nomeItem, 'Excluir'))) return;
+  const senhaExcl = await pedirSenhaConfirmacaoCrud('Digite sua senha para confirmar a exclusão.');
+  if (!senhaExcl || !String(senhaExcl).trim()) return;
+  try {
+    const r = await apiPOST('/api/segmentos-novos/' + seg + '/excluir', { colecao: tela.colecao, id, senha_usuario: String(senhaExcl), senha: String(senhaExcl) });
+    if (r && r.sucesso) { _segNovoDados[seg] = r.dados; segNovoDesenhar(view); toast('Excluído.'); }
+    else toast((r && r.erro) || 'Não foi possível excluir.', 'error');
+  } catch(e){ toast('Não foi possível excluir.', 'error'); }
+}
 const GRUPOS_PERMISSAO_UI=[
  ['Vendas e PDV',['dashboard','caixa','pdv','pdv-usuario','pdv-emergencial','configuracao-pdv','vendas','comandas','comandas-mesas','pedidos','pedidos-site','eventos','clientes','clientes-crm','crm','crm_leads','atendimento','descontos-parceiros']],
  ['Cadastros',['produtos','fornecedores','funcionarios','funcionarios_completo','cargos','unidades','patrimonio','imoveis','frota','transporte','logistica']],
@@ -12859,6 +13105,9 @@ const GRUPOS_PERMISSAO_UI=[
  ['RH e pessoas',['rh','ponto','ponto-usuario','ferias','holerites','rescisao','documentos-rh','rh-folha','folha_pagamento','folha','treinamentos_viagens','cursos','endomarketing']],
  ['Segurança Corporativa',['seguranca','seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto']],
  ['Site, bot e integrações',['site-config','site-eventos','site-stats','site-clientes','site-pedidos','bot-config','bot-celular','ia-vendas','meta-ia','ifood','integracoes','meeting','agenda','post-its','calculadora']],
+ ['Igrejas',['igrejas','ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio']],
+ ['Condomínios',['condominios','cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos']],
+ ['Imobiliária',['imobiliaria','imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes']],
  ['Gestão e sistema',['gerente','controle-matriz','autorizacoes','auditoria','backup','admin','configuracoes','acesso-remoto','suporte_tecnico','ti-suporte','lgpd_aceite']]
 ];
 function htmlModulosPermissaoAgrupados(){

@@ -5186,6 +5186,39 @@ const CARGOS_SEGURANCA_CORPORATIVA = [
   { nome: 'Supervisor de segurança', salario_base: 3500, role: 'supervisor-seguranca', nivel_permissao: 4 },
   { nome: 'Coordenador operacional', salario_base: 4500, role: 'coordenador-operacional', nivel_permissao: 5 }
 ];
+const CARGOS_SEGMENTOS_NOVOS = {
+  igrejas: [
+    { nome: 'Pastor(a)', salario_base: 4500, role: 'pastor', nivel_permissao: 5 },
+    { nome: 'Secretaria da igreja', salario_base: 2200, role: 'secretaria-igreja', nivel_permissao: 3 },
+    { nome: 'Tesoureiro(a) da igreja', salario_base: 3500, role: 'tesoureiro-igreja', nivel_permissao: 4 },
+    { nome: 'Líder de ministério', salario_base: 2200, role: 'lider-ministerio', nivel_permissao: 3 }
+  ],
+  condominios: [
+    { nome: 'Síndico(a)', salario_base: 4500, role: 'sindico', nivel_permissao: 5 },
+    { nome: 'Administrador(a) de condomínio', salario_base: 3500, role: 'administrador-condominio', nivel_permissao: 4 },
+    { nome: 'Porteiro(a)', salario_base: 2000, role: 'porteiro', nivel_permissao: 2 },
+    { nome: 'Zelador(a)', salario_base: 2200, role: 'zelador', nivel_permissao: 2 }
+  ],
+  imobiliaria: [
+    { nome: 'Gerente de locação', salario_base: 4500, role: 'gerente-locacao', nivel_permissao: 5 },
+    { nome: 'Corretor(a) de imóveis', salario_base: 2500, role: 'corretor-imobiliario', nivel_permissao: 3 },
+    { nome: 'Assistente de locação', salario_base: 2200, role: 'assistente-locacao', nivel_permissao: 3 }
+  ]
+};
+function garantirCargosSegmentoNovo(empresaId, segmento) {
+  const padroes = CARGOS_SEGMENTOS_NOVOS[segmento];
+  if (!padroes) return [];
+  DB.cargos = DB.cargos || [];
+  const criados = [];
+  for (const padrao of padroes) {
+    const existe = DB.cargos.some(c => Number(c.empresa_id || EMPRESA_PADRAO) === Number(empresaId) && String(c.nome || '').trim().toLowerCase() === padrao.nome.toLowerCase());
+    if (!existe) {
+      const cargo = { id: nextId('cargos'), nome: padrao.nome, salario_base: padrao.salario_base, role: padrao.role, nivel_permissao: padrao.nivel_permissao, descricao: 'Segmento ' + (SEGMENTOS_EMPRESA[segmento] || segmento), ativo: true, empresa_id: Number(empresaId), criado_em: agora(), atualizado_em: agora() };
+      DB.cargos.push(cargo); criados.push(cargo);
+    }
+  }
+  return criados;
+}
 function garantirCargosSegurancaCorporativa(empresaId) {
   DB.cargos = DB.cargos || [];
   const criados = [];
@@ -5375,6 +5408,7 @@ app.post('/api/cadastro-empresa', async (req, res) => {
   if (segmentoEscolhido) {
     salvarConfigSistema('empresa_segmento', segmentoEscolhido, empresa.id);
     if (segmentoEscolhido === 'seguranca_corporativa') garantirCargosSegurancaCorporativa(empresa.id);
+    garantirCargosSegmentoNovo(empresa.id, segmentoEscolhido);
   }
   // Só confirma após reler funcionário+empresa do banco e conferir a
   // senha cadastrada (prova idêntica à do login): cadastro que não
@@ -11871,6 +11905,85 @@ app.post('/api/seg-corporativa/panico', (req, res) => {
   dados.panicos.unshift(registro);
   salvarJSONConfig('seguranca_corporativa', dados, empresaIdDe(req));
   res.json({ sucesso: true, panico: registro, dados: segCorporativaPublica(dados, empresaIdDe(req)) });
+});
+
+
+// ===== SEGMENTOS NOVOS: Igrejas, Condomínios e Imobiliária (2026-12-16) =====
+// Mesma regra de segurança de tudo que já existe, sem atalho: sessão +
+// POLITICA fechada (permissoes.js, recurso 'segmentos-novos'), isolamento
+// por empresa (JSON em configuracoes_sistema por empresa), segmento da
+// empresa conferido no servidor (master visitando também acessa), salvar
+// e excluir com senha da sessão, exclusão auditada, erro sanitizado.
+// LGPD: campo de consentimento é dado do cadastro; parceiro Pay/
+// Investimentos continua só com consentimento de ofertas, como nos
+// demais segmentos. Sem preços em nenhuma superfície.
+const SEGMENTOS_NOVOS_COLECOES = {
+  igrejas: ['membros', 'dizimos_ofertas', 'celulas', 'agenda_cultos', 'escalas', 'patrimonio'],
+  condominios: ['unidades_moradores', 'taxas', 'portaria', 'areas_comuns', 'assembleias', 'manutencao', 'contratos_fornecedores'],
+  imobiliaria: ['imoveis', 'pessoas', 'contratos_locacao', 'alugueis', 'visitas', 'comissoes']
+};
+function lerSegmentoNovo(segmento, empresaId) {
+  const dados = lerJSONConfig('segmento_' + segmento, {}, empresaId);
+  const saida = {};
+  for (const c of SEGMENTOS_NOVOS_COLECOES[segmento]) saida[c] = Array.isArray(dados[c]) ? dados[c] : [];
+  return saida;
+}
+function exigirSegmentoNovo(req, res, segmento) {
+  if (!SEGMENTOS_NOVOS_COLECOES[segmento]) {
+    res.status(400).json({ sucesso: false, erro: 'Segmento inválido.' });
+    return false;
+  }
+  if (req.usuario && req.usuario.master === true) return true;
+  if (segmentoEmpresa(empresaIdDe(req)) === segmento) return true;
+  res.status(400).json({ sucesso: false, erro: 'Este módulo só vale para o segmento ' + SEGMENTOS_EMPRESA[segmento] + '. Publique o segmento em Configurações > Segmento.' });
+  return false;
+}
+app.get('/api/segmentos-novos/:segmento', (req, res) => {
+  const segmento = String(req.params.segmento || '');
+  if (!exigirSegmentoNovo(req, res, segmento)) return;
+  res.json({ sucesso: true, segmento, dados: lerSegmentoNovo(segmento, empresaIdDe(req)) });
+});
+app.post('/api/segmentos-novos/:segmento/salvar', (req, res) => {
+  const segmento = String(req.params.segmento || '');
+  if (!exigirSegmentoNovo(req, res, segmento)) return;
+  if (!confirmarSenhaDaSessao(req, res)) return;
+  const b = (req.body && typeof req.body === 'object') ? req.body : {};
+  const colecao = String(b.colecao || '');
+  if (!SEGMENTOS_NOVOS_COLECOES[segmento].includes(colecao)) return res.status(400).json({ sucesso: false, erro: 'Módulo inválido.' });
+  const entrada = (b.registro && typeof b.registro === 'object' && !Array.isArray(b.registro)) ? b.registro : {};
+  const dados = lerSegmentoNovo(segmento, empresaIdDe(req));
+  const registro = {};
+  for (const [k, v] of Object.entries(entrada)) {
+    if (k === 'senha_hash' || k === 'senha') continue; // senha nunca em cadastro de segmento
+    if (typeof v === 'string') registro[k] = v.trim().slice(0, 1000);
+    else if (typeof v === 'number' || typeof v === 'boolean') registro[k] = v;
+  }
+  if (!Object.keys(registro).some(k => k !== 'id' && registro[k] !== '' && registro[k] != null)) {
+    return res.status(400).json({ sucesso: false, erro: 'Preencha pelo menos um campo do registro.' });
+  }
+  registro.atualizado_em = agora();
+  registro.atualizado_por = (req.usuario && (req.usuario.nome || req.usuario.matricula)) || '';
+  const idx = registro.id ? dados[colecao].findIndex(r => String(r.id) === String(registro.id)) : -1;
+  if (idx >= 0) dados[colecao][idx] = { ...dados[colecao][idx], ...registro };
+  else { registro.id = registro.id || (Date.now().toString(36) + Math.random().toString(36).slice(2, 8)); registro.criado_em = agora(); dados[colecao].push(registro); }
+  salvarJSONConfig('segmento_' + segmento, dados, empresaIdDe(req));
+  registrarAuditoria('segmento_' + segmento + '_salvar', colecao + ' ' + registro.id, req.usuario && req.usuario.id, empresaIdDe(req));
+  res.json({ sucesso: true, segmento, dados });
+});
+app.post('/api/segmentos-novos/:segmento/excluir', (req, res) => {
+  const segmento = String(req.params.segmento || '');
+  if (!exigirSegmentoNovo(req, res, segmento)) return;
+  if (!confirmarSenhaDaSessao(req, res)) return;
+  const b = (req.body && typeof req.body === 'object') ? req.body : {};
+  const colecao = String(b.colecao || '');
+  if (!SEGMENTOS_NOVOS_COLECOES[segmento].includes(colecao)) return res.status(400).json({ sucesso: false, erro: 'Módulo inválido.' });
+  const dados = lerSegmentoNovo(segmento, empresaIdDe(req));
+  const antes = dados[colecao].length;
+  dados[colecao] = dados[colecao].filter(r => String(r.id) !== String(b.id || ''));
+  if (dados[colecao].length === antes) return res.status(404).json({ sucesso: false, erro: 'Registro não encontrado nesta empresa.' });
+  salvarJSONConfig('segmento_' + segmento, dados, empresaIdDe(req));
+  registrarAuditoria('segmento_' + segmento + '_excluir', colecao + ' ' + String(b.id || ''), req.usuario && req.usuario.id, empresaIdDe(req));
+  res.json({ sucesso: true, segmento, dados });
 });
 
 function dataISOValida(s) {
@@ -19262,6 +19375,9 @@ const SEGMENTOS_EMPRESA = {
   pizzaria: 'Pizzaria e Delivery',
   hospital: 'Hospital e Clínica',
   seguranca_corporativa: 'Segurança Corporativa',
+  igrejas: 'Igrejas e Ministérios',
+  condominios: 'Condomínios',
+  imobiliaria: 'Imobiliária',
   geral: 'Comércio em Geral'
 };
 const SEGMENTOS_ALIMENTACAO = ['acougue', 'mercearia', 'padaria', 'restaurante'];
@@ -19289,6 +19405,9 @@ const MODULOS_EXTRAS_PRIMEIRO_ACESSO = {
   pizzaria: ['comandas', 'comandas-mesas', 'pedidos', 'pedidos-site', 'ifood', 'fichas-tecnicas', 'producao', 'eventos'],
   hospital: ['estoque-wms', 'ordens-servico'],
   seguranca_corporativa: ['seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto'],
+  igrejas: ['ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio'],
+  condominios: ['cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos'],
+  imobiliaria: ['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes'],
   geral: []
 };
 const FAIXAS_FUNCIONARIOS_PRIMEIRO_ACESSO = ['1-2', '3-5', '6-500', 'mais-500'];
@@ -19337,7 +19456,15 @@ const DEPENDENCIAS_MODULOS_PRIMEIRO_ACESSO = {
   'seg-reclamacoes': ['clientes', 'seg-unidades'],
   'seg-visita-tecnica': ['seg-unidades'], 'seg-visita-comercial': ['seg-unidades'],
   'seg-instalacao': ['seg-unidades'], 'seg-troca-equipamento': ['seg-unidades'],
-  'seg-recolhimento': ['seg-unidades'], 'seg-suporte-remoto': ['seg-unidades']
+  'seg-recolhimento': ['seg-unidades'], 'seg-suporte-remoto': ['seg-unidades'],
+  'ig-dizimos': ['ig-membros', 'contas'], 'ig-celulas': ['ig-membros'],
+  'ig-agenda': ['agenda'], 'ig-escalas': ['ig-membros', 'ig-agenda'],
+  'cond-taxas': ['cond-unidades', 'contas'], 'cond-portaria': ['cond-unidades'],
+  'cond-areas': ['cond-unidades'], 'cond-assembleias': ['cond-unidades'],
+  'cond-manutencao': ['cond-unidades', 'checklists'], 'cond-contratos': ['fornecedores', 'contas'],
+  'imob-contratos': ['imob-imoveis', 'imob-pessoas'],
+  'imob-alugueis': ['imob-contratos', 'contas'], 'imob-visitas': ['imob-imoveis', 'agenda'],
+  'imob-comissoes': ['imob-contratos', 'contas', 'corretores']
 };
 function fecharDependenciasPrimeiroAcesso(modulos, permitidos) {
   const resultado = new Set(modulos);
@@ -19419,6 +19546,7 @@ app.post('/api/primeiro-acesso/concluir', async (req, res) => {
     }
     salvarConfigSistema('empresa_segmento', segmento, empresaId);
     if (segmento === 'seguranca_corporativa') garantirCargosSegurancaCorporativa(empresaId);
+    garantirCargosSegmentoNovo(empresaId, segmento);
     const estado = {
       concluido: true,
       segmento,
@@ -19601,7 +19729,8 @@ app.post('/api/admin/configuracoes', async (req, res) => {
       }
     }
     salvarConfigSistema('empresa_segmento', segmento, empresaIdDe(req));
-    if (segmento === 'seguranca_corporativa') { garantirCargosSegurancaCorporativa(empresaIdDe(req)); saveDB(); }
+    if (segmento === 'seguranca_corporativa') { garantirCargosSegurancaCorporativa(empresaIdDe(req)); }
+    if (garantirCargosSegmentoNovo(empresaIdDe(req), segmento).length || segmento === 'seguranca_corporativa') saveDB();
   }
   // Logo enviada da empresa: data URI de imagem (PNG, JPG, WEBP, GIF ou
   // SVG), no máximo ~700 KB. Vazio limpa a logo enviada (volta a valer a

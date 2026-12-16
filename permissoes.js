@@ -29,6 +29,10 @@ const MODULOS_SO_ADM = ['gerente', 'controle-matriz', 'folha_pagamento', 'bot-co
 // Caixa: SOMENTE Ponto e PDV. Atendente: PDV + consultar/cadastrar cliente
 // (+ Ponto, para bater o ponto). Gerente: telas operacionais, sem os
 // módulos só-de-ADM acima.
+const MODULOS_IGREJAS = ['ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio'];
+const MODULOS_CONDOMINIOS = ['cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos'];
+const MODULOS_IMOBILIARIA = ['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes'];
+const MODULOS_SEGMENTOS_NOVOS = [...MODULOS_IGREJAS, ...MODULOS_CONDOMINIOS, ...MODULOS_IMOBILIARIA];
 const MODULOS_SEG_CORPORATIVA = ['seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto'];
 const MODULOS_POR_ROLE = {
   operador: ['pdv-usuario', 'caixa', 'ponto-usuario'],
@@ -37,17 +41,31 @@ const MODULOS_POR_ROLE = {
   caixa: ['pdv-usuario', 'caixa', 'ponto-usuario', 'pedidos-site'],
   vendedor: ['pdv-usuario', 'caixa', 'vendas', 'comandas', 'clientes', 'pedidos-site', 'atendimento', 'crm', 'clientes-crm', 'crm_leads'],
   atendente: ['pdv-usuario', 'caixa', 'clientes', 'ponto-usuario'],
-  financeiro: ['contas', 'tesouraria', 'fluxo-caixa', 'conciliacao', 'boletos', 'notas-fiscais', 'vendas', 'pedidos-site', 'gestao-sap', 'financeiro'],
+  financeiro: [...MODULOS_SEGMENTOS_NOVOS, 'contas', 'tesouraria', 'fluxo-caixa', 'conciliacao', 'boletos', 'notas-fiscais', 'vendas', 'pedidos-site', 'gestao-sap', 'financeiro'],
   rh: ['funcionarios', 'cargos', 'ponto', 'ferias', 'holerites', 'rescisao', 'documentos-rh', 'checklists', 'rh-folha'],
   supervisor: [...MODULOS_SEG_CORPORATIVA, 'caixa', 'vendas', 'comandas', 'clientes', 'produtos', 'fornecedores', 'compras', 'devolucoes', 'estoque', 'ponto', 'checklists', 'logistica', 'chamados', 'pedidos-site', 'crm', 'clientes-crm', 'crm_leads'],
-  gerente: [...MODULOS_SEG_CORPORATIVA, 'caixa', 'pdv-emergencial', 'configuracao-pdv', 'produtos', 'clientes', 'fornecedores', 'funcionarios', 'cargos', 'unidades', 'patrimonio', 'imoveis', 'fichas-tecnicas', 'ordens-servico', 'producao', 'vendas', 'comandas', 'pedidos-site', 'atendimento', 'eventos', 'estoque', 'compras', 'devolucoes', 'contas', 'tesouraria', 'notas-fiscais', 'boletos', 'ifood', 'integracoes', 'metas', 'autorizacoes', 'ponto', 'ferias', 'holerites', 'rescisao', 'documentos-rh', 'logistica', 'checklists', 'chamados', 'protocolo-entregas', 'crm', 'clientes-crm', 'crm_leads', 'gestao-sap', 'financeiro'],
+  gerente: [...MODULOS_SEG_CORPORATIVA, ...MODULOS_SEGMENTOS_NOVOS, 'caixa', 'pdv-emergencial', 'configuracao-pdv', 'produtos', 'clientes', 'fornecedores', 'funcionarios', 'cargos', 'unidades', 'patrimonio', 'imoveis', 'fichas-tecnicas', 'ordens-servico', 'producao', 'vendas', 'comandas', 'pedidos-site', 'atendimento', 'eventos', 'estoque', 'compras', 'devolucoes', 'contas', 'tesouraria', 'notas-fiscais', 'boletos', 'ifood', 'integracoes', 'metas', 'autorizacoes', 'ponto', 'ferias', 'holerites', 'rescisao', 'documentos-rh', 'logistica', 'checklists', 'chamados', 'protocolo-entregas', 'crm', 'clientes-crm', 'crm_leads', 'gestao-sap', 'financeiro'],
   vigilante: ['ponto-usuario', 'seg-monitoria', 'seg-online', 'seg-panicos', 'seg-ronda-fixa', 'seg-ronda-temporaria', 'seg-ronda-precaucoes'],
   'lider-posto': [...MODULOS_SEG_CORPORATIVA, 'ponto', 'checklists', 'chamados'],
   'supervisor-seguranca': [...MODULOS_SEG_CORPORATIVA, 'ponto', 'checklists', 'chamados', 'logistica', 'crm', 'clientes-crm', 'crm_leads'],
-  'coordenador-operacional': [...MODULOS_SEG_CORPORATIVA, 'funcionarios', 'cargos', 'ponto', 'checklists', 'chamados', 'logistica', 'crm', 'clientes-crm', 'crm_leads', 'contas']
+  'coordenador-operacional': [...MODULOS_SEG_CORPORATIVA, 'funcionarios', 'cargos', 'ponto', 'checklists', 'chamados', 'logistica', 'crm', 'clientes-crm', 'crm_leads', 'contas'],
+  // Segmentos novos (2026-12-16): mesmo padrão fechado — cada cargo só
+  // enxerga os módulos do seu segmento/fluxo; financeiro/gerente/ADM
+  // acompanham como nos demais segmentos.
+  pastor: [...MODULOS_IGREJAS, 'clientes', 'crm', 'clientes-crm', 'agenda', 'eventos', 'ponto', 'checklists'],
+  'secretaria-igreja': ['ig-membros', 'ig-celulas', 'ig-agenda', 'ig-escalas', 'clientes', 'agenda', 'ponto-usuario'],
+  'tesoureiro-igreja': ['ig-dizimos', 'ig-membros', 'contas', 'financeiro', 'fluxo-caixa', 'boletos', 'ponto-usuario'],
+  'lider-ministerio': ['ig-membros', 'ig-celulas', 'ig-agenda', 'ig-escalas', 'agenda', 'ponto-usuario'],
+  sindico: [...MODULOS_CONDOMINIOS, 'clientes', 'contas', 'financeiro', 'fornecedores', 'agenda', 'checklists', 'chamados', 'ponto'],
+  'administrador-condominio': [...MODULOS_CONDOMINIOS, 'clientes', 'contas', 'boletos', 'fornecedores', 'agenda', 'ponto-usuario'],
+  porteiro: ['cond-portaria', 'cond-unidades', 'cond-areas', 'ponto-usuario'],
+  zelador: ['cond-manutencao', 'cond-areas', 'cond-unidades', 'checklists', 'chamados', 'ponto-usuario'],
+  'gerente-locacao': [...MODULOS_IMOBILIARIA, 'corretores', 'clientes', 'crm', 'clientes-crm', 'crm_leads', 'contas', 'financeiro', 'agenda', 'ponto'],
+  'corretor-imobiliario': ['imob-imoveis', 'imob-pessoas', 'imob-visitas', 'clientes', 'crm', 'clientes-crm', 'agenda', 'ponto-usuario'],
+  'assistente-locacao': ['imob-imoveis', 'imob-pessoas', 'imob-contratos', 'imob-visitas', 'clientes', 'agenda', 'ponto-usuario']
 };
 
-const NIVEIS_ROLE = { operador: 1, producao: 2, 'produção': 2, caixa: 3, vendedor: 3, atendente: 3, supervisor: 4, financeiro: 4, rh: 4, gerente: 5, vigilante: 2, 'lider-posto': 4, 'supervisor-seguranca': 4, 'coordenador-operacional': 5 };
+const NIVEIS_ROLE = { operador: 1, producao: 2, 'produção': 2, caixa: 3, vendedor: 3, atendente: 3, supervisor: 4, financeiro: 4, rh: 4, gerente: 5, vigilante: 2, 'lider-posto': 4, 'supervisor-seguranca': 4, 'coordenador-operacional': 5, pastor: 5, 'secretaria-igreja': 3, 'tesoureiro-igreja': 4, 'lider-ministerio': 3, sindico: 5, 'administrador-condominio': 4, porteiro: 2, zelador: 2, 'gerente-locacao': 5, 'corretor-imobiliario': 3, 'assistente-locacao': 3 };
 
 const MODULOS_POR_NIVEL = {
   1: ['pdv-usuario', 'caixa', 'ponto-usuario'],
@@ -400,7 +418,11 @@ const POLITICA = {
   // Conector IA (gestão): o handler decide — só o ADM da empresa
   // cria/lista/revoga conectores da própria empresa.
   'conector-ia': { ler: null, escrever: null },
-  'seg-corporativa': { ler: MODULOS_SEG_CORPORATIVA, escrever: MODULOS_SEG_CORPORATIVA }
+  'seg-corporativa': { ler: MODULOS_SEG_CORPORATIVA, escrever: MODULOS_SEG_CORPORATIVA },
+  // Segmentos novos: leitura sensível (membro/dízimo, morador/taxa,
+  // inquilino/aluguel) só perfil do segmento/financeiro/gerente/ADM;
+  // escrita só fluxo legítimo desses perfis. Fechado por padrão.
+  'segmentos-novos': { ler: MODULOS_SEGMENTOS_NOVOS, escrever: MODULOS_SEGMENTOS_NOVOS }
 ,
   // Corretores/terceiros PJ: o handler decide — ADM cadastra/exclui com
   // senha, corretor só consulta o liberado e registra a frequência.
