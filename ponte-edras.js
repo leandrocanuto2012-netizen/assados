@@ -37,6 +37,9 @@
  *        header X-Ponte-Secret: só { autorizado, autorizado_em }
  *        sem env -> 503 · segredo errado/ausente -> 401
  *        empresa inexistente -> 404 (só depois do segredo válido)
+ *   GET  /api/ponte-edras/movimentacoes?empresa_id=<id>&data=AAAA-MM-DD
+ *        mesmo segredo/opt-in do diagnóstico; linha do tempo real
+ *        do dia (America/Sao_Paulo), sem senhas/documentos
  *   GET  /api/ponte-edras/diagnostico?empresa_id=<id>
  *        header X-Ponte-Secret = env PONTE_EDRAS_SECRET
  *        sem env -> 503 · segredo errado/ausente -> 401
@@ -455,6 +458,218 @@ function montarDiagnostico({ empresa, estado, dados, hojeISO, agoraISO, dataSP }
   };
 }
 
+// ---------------------------------------------------------------------------
+// Movimentações do dia (espelho operacional autorizado para o EDRAS)
+// Monta a linha do tempo REAL de um dia (fuso America/Sao_Paulo) a
+// partir das coleções já escopadas na empresa pelo servidor. Só entra
+// registro que existe, com a hora real dele; nada é inventado e
+// registro sem hora válida fica fora. Sem senhas e sem documento/
+// contato de cliente: a descrição é operacional (código, tipo,
+// produto, mesa) e a pessoa é o funcionário responsável quando o
+// registro o traz (nome resolvido pelo servidor em `nomes`, mapa
+// matrícula/id -> nome), senão "—".
+const FONTES_MOVIMENTACOES = [
+  'vendas', 'mov_caixa', 'log_caixa', 'mov_estoque', 'contas', 'ponto',
+  'comandas', 'ordens_servico', 'pedidos_site', 'crm_atividades',
+  'auditoria_exclusoes', 'checklists_exec', 'devolucoes', 'remessas'
+];
+const MOVIMENTACOES_MAX = 1000;
+
+function textoMov(v, max) {
+  const s = String(v === null || v === undefined ? '' : v).replace(/\s+/g, ' ').trim();
+  return s.length > (max || 160) ? s.slice(0, (max || 160) - 1) + '…' : s;
+}
+function numeroMov(v) {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? arred2(n) : null;
+}
+// Pessoa do registro: campos de nome primeiro; matrícula/id resolvidos
+// no mapa de funcionários da empresa; sem nada, "—".
+function pessoaMov(r, nomes, campos) {
+  const lista = campos || [
+    'usuario_nome', 'criado_por_nome', 'vendedor_nome', 'operador_nome',
+    'responsavel_nome', 'funcionario_nome', 'nome_excluiu',
+    'responsavel_envio_nome', 'responsavel_recebimento_nome',
+    'autenticado_por_nome', 'responsavel', 'usuario',
+    'criado_por', 'vendedor', 'operador_matricula', 'matricula',
+    'quem_excluiu', 'iniciado_por', 'finalizado_por', 'solicitante_id', 'responsavel_id',
+    'funcionario_id', 'vendedor_id'
+  ];
+  for (const campo of lista) {
+    const v = r ? r[campo] : null;
+    if (v === null || v === undefined || String(v).trim() === '' || String(v).trim() === '-') continue;
+    const chave = String(v).trim();
+    if (nomes && nomes[chave]) return textoMov(nomes[chave], 80);
+    // Valor que parece nome (tem letra e não é código curto) vai como
+    // está; matrícula/id sem nome resolvido aparece como veio.
+    return textoMov(chave, 80);
+  }
+  return '—';
+}
+
+function montarMovimentacoes({ empresa, data, dados, nomes, dataSP, horaSP }) {
+  const d = dados || {};
+  const dia = String(data || '');
+  const itens = [];
+  const empurrar = (quando, pessoa, modulo, acao, descricao, valor) => {
+    if (!quando) return;
+    const instante = new Date(quando);
+    if (Number.isNaN(instante.getTime())) return;
+    if (dataSP(instante.toISOString()) !== dia) return;
+    itens.push({
+      quando: instante.toISOString(),
+      hora: horaSP(instante.toISOString()),
+      pessoa: pessoa || '—',
+      modulo,
+      acao: textoMov(acao, 80),
+      descricao: textoMov(descricao, 200),
+      valor: numeroMov(valor)
+    });
+  };
+  const lista = chave => (Array.isArray(d[chave]) ? d[chave] : []);
+
+  for (const v of lista('vendas')) {
+    const status = String(v.status || '').toUpperCase();
+    const acao = status.includes('CANCEL') ? 'Venda cancelada'
+      : status.includes('ESTORN') ? 'Venda estornada' : 'Venda registrada';
+    const qtdItens = Array.isArray(v.itens) ? v.itens.length : 0;
+    empurrar(v.data || v.created_at || v.criado_em, pessoaMov(v, nomes), 'Vendas / PDV', acao,
+      'Venda #' + (v.id ?? '—') + (v.forma_pagamento ? ' · ' + v.forma_pagamento : '')
+      + (v.origem ? ' · origem ' + v.origem : '') + (qtdItens ? ' · ' + qtdItens + ' item(ns)' : ''),
+      v.total);
+  }
+  for (const m of lista('mov_caixa')) {
+    empurrar(m.created_at || m.criado_em || m.data, pessoaMov(m, nomes), 'Caixa',
+      'Movimento de caixa (' + String(m.tipo || m.natureza || 'movimento').toLowerCase() + ')',
+      m.descricao || m.tipo || 'Movimento de caixa', m.valor);
+  }
+  for (const l of lista('log_caixa')) {
+    const evento = String(l.evento || '').toUpperCase();
+    empurrar(l.created_at || l.criado_em, pessoaMov(l, nomes), 'Caixa',
+      evento.includes('ABERTURA') ? 'Abertura de caixa'
+        : evento.includes('FECHAMENTO') ? 'Fechamento de caixa' : 'Evento de caixa',
+      (l.evento || 'Evento') + (l.caixa_id ? ' · caixa #' + l.caixa_id : ''), null);
+  }
+  for (const m of lista('mov_estoque')) {
+    const qtd = Number(m.qty ?? m.quantidade);
+    const unitario = numeroMov(m.valor_unitario);
+    empurrar(m.created_at || m.criado_em || m.data, pessoaMov(m, nomes), 'Estoque',
+      'Movimento de estoque (' + String(m.tipo || 'movimento').toLowerCase() + ')',
+      (m.produto_nome || 'Produto') + (Number.isFinite(qtd) ? ' · qtd ' + qtd : '')
+      + (m.motivo ? ' · ' + m.motivo : ''),
+      unitario !== null && Number.isFinite(qtd) ? unitario * qtd : null);
+  }
+  for (const c of lista('contas')) {
+    const tipo = String(c.tipo || '').toUpperCase() === 'RECEBER' ? 'receber' : 'pagar';
+    const baixa = c.data_pagamento || c.pago_em || c.baixado_em;
+    const descricao = (c.descricao || 'Conta') + (c.categoria ? ' · ' + c.categoria : '');
+    if (baixa && dataSP(baixa) === dia) {
+      empurrar(baixa, pessoaMov(c, nomes), 'Financeiro',
+        tipo === 'receber' ? 'Conta recebida' : 'Conta paga', descricao, c.valor);
+    } else if (c.criado_em || c.created_at) {
+      empurrar(c.criado_em || c.created_at, pessoaMov(c, nomes), 'Financeiro',
+        'Conta a ' + tipo + ' lançada', descricao, c.valor);
+    }
+  }
+  const marcacoes = [
+    ['entrada', 'Entrada'], ['saida_almoco', 'Saída para intervalo'],
+    ['retorno_almoco', 'Retorno do intervalo'], ['saida', 'Saída']
+  ];
+  for (const p of lista('ponto')) {
+    if (String(p.data_registro || '').slice(0, 10) !== dia) continue;
+    for (const [campo, rotulo] of marcacoes) {
+      const hora = String(p[campo] || '').trim();
+      const m = hora.match(/^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?/);
+      if (!m) continue;
+      // Hora de parede de São Paulo do próprio registro (sem DST no
+      // Brasil desde 2019: -03:00 o ano todo).
+      empurrar(dia + 'T' + m[1] + ':' + m[2] + ':' + (m[3] || '00') + '-03:00',
+        pessoaMov(p, nomes), 'Ponto / RH', 'Registro de ponto — ' + rotulo.toLowerCase(),
+        rotulo + ' de ' + pessoaMov(p, nomes), null);
+    }
+  }
+  for (const c of lista('comandas')) {
+    empurrar(c.entrada_at || c.criado_em || c.created_at, pessoaMov(c, nomes), 'Comandas',
+      'Comanda aberta',
+      'Comanda ' + (c.numero || ('#' + (c.id ?? '—'))) + (c.mesa ? ' · mesa ' + c.mesa : '')
+      + (c.status ? ' · ' + String(c.status).toLowerCase() : ''),
+      Number(c.total) > 0 ? c.total : null);
+  }
+  for (const o of lista('ordens_servico')) {
+    empurrar(o.created_at || o.criado_em, pessoaMov(o, nomes), 'Ordens de serviço',
+      'Ordem de serviço criada',
+      (o.codigo || ('OS #' + (o.id ?? '—'))) + (o.tipo ? ' · ' + o.tipo : '')
+      + (o.quantidade ? ' · qtd ' + o.quantidade : '')
+      + (o.status ? ' · ' + String(o.status).toLowerCase() : ''),
+      o.valor);
+  }
+  for (const p of lista('pedidos_site')) {
+    empurrar(p.data || p.criado_em || p.created_at, '—', 'Loja do site',
+      'Pedido da loja registrado',
+      'Pedido ' + (p.numero || p.codigo || ('#' + (p.id ?? '—')))
+      + (p.tipo_entrega ? ' · ' + p.tipo_entrega : '')
+      + (p.status ? ' · ' + String(p.status).toLowerCase() : ''),
+      p.total);
+  }
+  for (const a of lista('crm_atividades')) {
+    empurrar(a.criado_em || a.created_at, pessoaMov(a, nomes), 'CRM',
+      'Atividade de CRM registrada',
+      (a.tipo ? String(a.tipo) + ' · ' : '') + (a.assunto || a.descricao || 'Atividade')
+      + (a.status ? ' · ' + String(a.status).toLowerCase() : ''), null);
+  }
+  for (const e of lista('auditoria_exclusoes')) {
+    // Só rota + alvo: o `detalhe` guarda o corpo da requisição e não
+    // sai pela ponte.
+    empurrar(e.criado_em || e.created_at, pessoaMov(e, nomes), 'Auditoria',
+      'Exclusão registrada',
+      (e.rota || 'Exclusão') + (e.alvo ? ' · alvo ' + e.alvo : '')
+      + (e.nome_autorizou ? ' · autorizado por ' + e.nome_autorizou : ''), null);
+  }
+  for (const c of lista('checklists_exec')) {
+    const nome = c.nome || 'Checklist';
+    empurrar(c.iniciado_em || c.data_execucao || c.criado_em || c.created_at,
+      pessoaMov(c, nomes), 'Checklists', 'Checklist iniciado',
+      nome + (c.protocolo ? ' · ' + c.protocolo : ''), null);
+    if (c.finalizado_em) {
+      empurrar(c.finalizado_em, pessoaMov(c, nomes, ['finalizado_por']),
+        'Checklists', 'Checklist finalizado',
+        nome + (c.protocolo ? ' · ' + c.protocolo : '')
+        + (c.status ? ' · ' + String(c.status).toLowerCase() : ''), null);
+    }
+  }
+  for (const dv of lista('devolucoes')) {
+    empurrar(dv.criado_em || dv.created_at, pessoaMov(dv, nomes), 'Devoluções',
+      'Devolução registrada',
+      'Devolução ' + (dv.protocolo || ('#' + (dv.id ?? '—')))
+      + (dv.status ? ' · ' + String(dv.status).toLowerCase() : ''), dv.valor);
+  }
+  for (const r of lista('remessas')) {
+    const valor = Number(r.valor_malote ?? r.valor) > 0 ? (r.valor_malote ?? r.valor) : null;
+    empurrar(r.data_envio || r.criado_em || r.created_at, pessoaMov(r, nomes), 'Remessas',
+      'Remessa enviada',
+      'Remessa ' + (r.codigo || ('#' + (r.id ?? '—'))) + (r.tipo ? ' · ' + r.tipo : ''), valor);
+    if (r.data_recebimento) {
+      empurrar(r.data_recebimento,
+        pessoaMov(r, nomes, ['responsavel_recebimento_nome', 'responsavel_recebimento_id']),
+        'Remessas', 'Remessa recebida',
+        'Remessa ' + (r.codigo || ('#' + (r.id ?? '—'))) + (r.tipo ? ' · ' + r.tipo : ''), valor);
+    }
+  }
+
+  itens.sort((a, b) => a.quando.localeCompare(b.quando));
+  const movimentacoes = itens.slice(0, MOVIMENTACOES_MAX);
+  return {
+    sucesso: true,
+    empresa: { id: empresa && empresa.id, nome: empresa && empresa.nome },
+    data: dia,
+    fuso: 'America/Sao_Paulo',
+    total: movimentacoes.length,
+    movimentacoes,
+    fontes: FONTES_MOVIMENTACOES.slice()
+  };
+}
+
 module.exports = {
   segredoConfere,
   estadoPadrao,
@@ -463,6 +678,7 @@ module.exports = {
   estadoEcossistema,
   registrarLeitura,
   montarDiagnostico,
+  montarMovimentacoes,
   montarAcessos,
   montarEventos,
   somarDiasISO
