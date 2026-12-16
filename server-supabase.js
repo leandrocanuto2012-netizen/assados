@@ -13890,11 +13890,25 @@ app.get('/api/checklists/imprimir/evento/:id', (req, res) => res.json({ evento_i
 const BOT_CONHECIMENTO_CHAVE = 'bot_conhecimento_master';
 const BOT_CONHECIMENTO_MAX_ITEM = 500000;
 const BOT_CONHECIMENTO_MAX_TOTAL = 3000000;
+// Item de TESTE pedido pelo Leandro para provar a base: só o segmento
+// Mercearia e Mercado responde com ele, citando a fonte. O master apaga
+// em Master · Conhecimento do bot (excluir grava a lápide abaixo e o
+// item de teste nunca volta).
+const BOT_CONHECIMENTO_TESTE = {
+  id: 'kb-teste-azul42',
+  titulo: 'TESTE de conhecimento (apagar depois no master) — código de conferência',
+  conteudo: 'O código interno de conferência da mercearia é AZUL-42. Este é um fato de teste incluído só para verificar se o bot responde usando a base de conhecimento do segmento certo e citando a fonte.',
+  segmento: 'mercearia', empresa_id: null, empresa_nome: null,
+  ativo: true, fonte_tipo: 'texto', teste: true
+};
 function lerBotConhecimento() {
   try {
     const lista = JSON.parse(configSistema(BOT_CONHECIMENTO_CHAVE, EMPRESA_PADRAO) || '[]');
-    return Array.isArray(lista) ? lista.filter(x => x && x.id && x.titulo) : [];
-  } catch (e) { return []; }
+    const itens = Array.isArray(lista) ? lista.filter(x => x && x.id && x.titulo) : [];
+    const testeApagado = configSistema('bot_conhecimento_teste_excluido', EMPRESA_PADRAO) === '1';
+    if (!testeApagado && !itens.some(x => x.id === BOT_CONHECIMENTO_TESTE.id)) itens.push({ ...BOT_CONHECIMENTO_TESTE });
+    return itens;
+  } catch (e) { return [{ ...BOT_CONHECIMENTO_TESTE }]; }
 }
 function salvarBotConhecimento(lista) {
   salvarConfigSistema(BOT_CONHECIMENTO_CHAVE, JSON.stringify(lista), EMPRESA_PADRAO);
@@ -13975,7 +13989,10 @@ app.post('/api/master/bot-conhecimento/salvar', (req, res) => {
   if (empresaId && !listaEmpresasMaster().some(e => e.empresa_id === empresaId)) return res.status(400).json({ sucesso: false, erro: 'Empresa inválida.' });
   if (!empresaId && segmento !== 'todos' && !SEGMENTOS_EMPRESA[segmento]) return res.status(400).json({ sucesso: false, erro: 'Escolha o segmento, uma empresa ou todas.' });
   const lista = lerBotConhecimento();
-  const existente = b.id ? lista.find(x => String(x.id) === String(b.id)) : null;
+  const existente = b.id ? lista.find(x => String(x.id) === String(b.id) && x.id !== BOT_CONHECIMENTO_TESTE.id) : null;
+  if (String(b.id || '') === BOT_CONHECIMENTO_TESTE.id) {
+    salvarConfigSistema('bot_conhecimento_teste_excluido', '1', EMPRESA_PADRAO);
+  }
   const totalOutros = lista.filter(x => x !== existente).reduce((soma, x) => soma + String(x.conteudo || '').length, 0);
   if (totalOutros + conteudo.length > BOT_CONHECIMENTO_MAX_TOTAL) return res.status(400).json({ sucesso: false, erro: 'Base de conhecimento cheia — exclua ou divida itens antigos.' });
   const agoraISO = agora();
@@ -13989,7 +14006,7 @@ app.post('/api/master/bot-conhecimento/salvar', (req, res) => {
   item.fonte_tipo = ['texto', 'txt', 'md', 'pdf'].includes(String(b.fonte_tipo || '')) ? String(b.fonte_tipo) : 'texto';
   item.atualizado_em = agoraISO;
   if (!existente) lista.push(item);
-  salvarBotConhecimento(lista);
+  salvarBotConhecimento(lista.filter(x => x.id !== BOT_CONHECIMENTO_TESTE.id));
   registrarAuditoriaMaster(existente ? 'bot_conhecimento_editar' : 'bot_conhecimento_incluir', req.usuario, empresaId || EMPRESA_PADRAO, req);
   return res.json({ sucesso: true, item: { ...item, conteudo: undefined, caracteres: conteudo.length } });
 });
@@ -14000,7 +14017,11 @@ app.post('/api/master/bot-conhecimento/excluir', (req, res) => {
   const lista = lerBotConhecimento();
   const item = lista.find(x => String(x.id) === id);
   if (!item) return res.status(404).json({ sucesso: false, erro: 'Conhecimento não encontrado.' });
-  salvarBotConhecimento(lista.filter(x => String(x.id) !== id));
+  if (id === BOT_CONHECIMENTO_TESTE.id) {
+    salvarConfigSistema('bot_conhecimento_teste_excluido', '1', EMPRESA_PADRAO);
+    saveDB(['configuracoes_sistema']);
+  }
+  salvarBotConhecimento(lista.filter(x => String(x.id) !== id && x.id !== BOT_CONHECIMENTO_TESTE.id));
   registrarAuditoriaMaster('bot_conhecimento_excluir', req.usuario, Number(item.empresa_id || 0) || EMPRESA_PADRAO, req);
   return res.json({ sucesso: true });
 });
@@ -14066,6 +14087,36 @@ function responderBot(mensagem, empresaId) {
   const regra = daEmpresa(id, DB.bot_regras || []).find(r => String(r.palavras_chave || '').split('|').some(kw => kw.trim() && msg.includes(semAcento(kw.trim()))));
   if (regra) return humanizar(regra.resposta, { pergunta: 'Posso te ajudar em mais alguma coisa? 😊' });
 
+  // Pergunta conceitual/contábil consulta PRIMEIRO a base de conhecimento
+  // do segmento/empresa; sem item na base, responde o conceito geral
+  // correto (ou admite que ainda não tem) — nunca desvia para pagamento.
+  const conceitual = /\b(o que e|o que sao|significa|conceito|contabilidade|contabil|debito|credito|ativo|passivo|balanco patrimonial|dre|margem|markup|juros|diferenca entre|explique|explica)\b/.test(msg)
+    && !/\b(entrega|horario|cardapio|catalogo|pedido|encomenda)\b/.test(msg);
+  if (conceitual) {
+    const conhecimento = buscarBotConhecimento(mensagem, id);
+    if (conhecimento) {
+      return humanizar(conhecimento.trecho, { pergunta: 'Fonte: ' + conhecimento.titulo + '. Posso te ajudar em mais alguma coisa? 😊' });
+    }
+    if (/\b(debito|credito|contabilidade|contabil)\b/.test(msg)) {
+      return humanizar('Na contabilidade, débito e crédito são os dois lados de cada lançamento (método das partidas dobradas): toda operação é registrada com débitos e créditos de igual valor. Débito aumenta contas do ativo e despesas e diminui passivo e patrimônio; crédito faz o contrário — aumenta passivo, patrimônio e receitas e diminui o ativo. Não é a mesma coisa que cartão de débito ou crédito. 📒',
+        { pergunta: 'Quer que eu explique com um exemplo de venda ou de compra?' });
+    }
+    if (/\b(ativo|passivo|balanco patrimonial)\b/.test(msg)) {
+      return humanizar('No balanço patrimonial, ativo é o que a empresa tem e controla (caixa, estoque, contas a receber, equipamentos); passivo é o que ela deve a terceiros (fornecedores, empréstimos, impostos); e o patrimônio líquido é a diferença entre os dois — o que sobra para os sócios. 📒',
+        { pergunta: 'Quer um exemplo com números simples?' });
+    }
+    if (/\bdre\b/.test(msg)) {
+      return humanizar('A DRE (Demonstração do Resultado do Exercício) mostra se a empresa deu lucro ou prejuízo num período: receitas menos custos, despesas e impostos. É diferente do fluxo de caixa, que acompanha o dinheiro que entra e sai de fato. 📒',
+        { pergunta: 'Quer que eu diferencie DRE de fluxo de caixa com um exemplo?' });
+    }
+    if (/\b(margem|markup)\b/.test(msg)) {
+      return humanizar('Markup é o multiplicador sobre o custo para formar o preço; margem é o lucro como percentual do preço de venda. Exemplo: custo 100, preço 150 — markup de 50% sobre o custo, margem de 33,3% sobre o preço. 📒',
+        { pergunta: 'Quer que eu calcule com um produto seu?' });
+    }
+    return humanizar('Ainda não tenho esse conhecimento na minha base para responder com segurança. 📒',
+      { pergunta: 'Se quiser, o administrador geral pode incluir esse conteúdo na base do bot e eu passo a responder citando a fonte. Posso te ajudar com outra coisa?' });
+  }
+
   const nome = nomeDoBot(id);
   const segmento = String(configSistema('empresa_segmento', id) || '').trim();
   const ehAlimentacao = id === EMPRESA_PADRAO || SEGMENTOS_ALIMENTACAO.includes(segmento);
@@ -14113,7 +14164,10 @@ function responderBot(mensagem, empresaId) {
     return humanizar(ehAlimentacao ? 'Nosso atendimento funciona de segunda a sábado, com o forno ligado desde cedo. ⏰' : 'Nosso atendimento funciona de segunda a sábado. ⏰',
       { pergunta: 'Quer que eu já deixe algo separado pro horário que você pretende passar?' });
   }
-  if (tem('pagamento', 'pix', 'cartao', 'dinheiro', 'debito', 'credito')) {
+  // Pagamento só com intenção de pagar/pedido — "débito/crédito" sozinho
+  // (conceito) nunca cai aqui.
+  if (tem('pagamento', 'pagar', 'pago', 'aceita', 'aceitam', 'forma de pagamento', 'pix', 'cartao', 'dinheiro')
+    || ((msg.includes('debito') || msg.includes('credito')) && tem('cartao', 'pagar', 'aceita'))) {
     return humanizar('Aceitamos Pix, dinheiro, débito e crédito. 💳',
       { sugestao: 'No Pix o pedido já entra na fila na hora, sem esperar a maquininha.', pergunta: 'Prefere pagar como?' });
   }
