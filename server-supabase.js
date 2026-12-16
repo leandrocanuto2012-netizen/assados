@@ -638,6 +638,11 @@ const ROTAS_SEM_ESPERA_PERSISTENCIA = [
   // bot_config); esperar a fila geral fazia falha de outra tabela
   // virar 'nao foi possivel confirmar' mesmo com a loja salva.
   /^\/api\/site\/config$/,
+  // Primeiro acesso confirma DIRETO na rota (upserts aguardados +
+  // releitura de configuracoes_sistema); esperar a fila geral fazia
+  // sucesso real virar 'nao foi possivel confirmar o salvamento'
+  // mesmo gravado (teste ao vivo 2026-12-15 23:03).
+  /^\/api\/primeiro-acesso\/concluir$/,
   /^\/api\/login$/, /^\/api\/login\/dois-fatores(\/email)?$/, /^\/api\/logout$/, /^\/api\/presenca$/,
   /^\/api\/site\/(acesso|evento)$/,
   /^\/api\/bot\/(webhook|chat|responder)$/,
@@ -18426,11 +18431,53 @@ app.post('/api/primeiro-acesso/concluir', async (req, res) => {
       if (erroEstado) throw erroEstado;
     }
     salvarConfigSistema('primeiro_acesso_estado', JSON.stringify(estado), empresaId);
-    saveDB(['configuracoes_sistema', 'cargos']);
-    return res.json({ sucesso: true, pendente: false, concluido: true, segmento, modulos, faixa_funcionarios: faixa });
+    if (USAR_SUPABASE) {
+      // Confirmacao direta com releitura do banco (padrao cadastro-
+      // empresa/site da loja), fora da fila geral: sucesso so quando
+      // o estado relido confere; erro especifico, sem falso alarme.
+      try {
+        for (const chave of ['empresa_segmento', 'primeiro_acesso_estado']) {
+          const linha = (DB.configuracoes_sistema || []).find(r => String(r.chave || '') === chave && Number(r.empresa_id || EMPRESA_PADRAO) === empresaId);
+          if (persistencia && linha) persistencia.registrarConfirmados('configuracoes_sistema', [linha]);
+        }
+      } catch (e) { console.error('[primeiro-acesso] registrarConfirmados falhou apos gravar empresa', empresaId, ':', e && e.message); }
+      let confirmou = false, ultimoMotivo = 'sem releitura';
+      for (let tentativa = 1; tentativa <= 3 && !confirmou; tentativa++) {
+        try {
+          let r = await supabase.from('configuracoes_sistema').select('chave,empresa_id,valor')
+            .in('chave', ['empresa_segmento', 'primeiro_acesso_estado']).eq('empresa_id', empresaId);
+          if (r.error && /empresa_id/.test(String(r.error.message || ''))) {
+            r = await supabase.from('configuracoes_sistema').select('chave,valor')
+              .in('chave', ['empresa_segmento', 'primeiro_acesso_estado']);
+          }
+          if (r.error) throw r.error;
+          const linhas = r.data || [];
+          const segRelido = String(((linhas.find(l => l.chave === 'empresa_segmento') || {}).valor) || '');
+          let estadoRelido = null;
+          try { estadoRelido = JSON.parse(String(((linhas.find(l => l.chave === 'primeiro_acesso_estado') || {}).valor) || 'null')); } catch (e) { estadoRelido = null; }
+          if (segRelido !== segmento) ultimoMotivo = 'segmento relido diverge';
+          else if (!estadoRelido || estadoRelido.concluido !== true) ultimoMotivo = 'estado nao concluido na releitura';
+          else if (estadoRelido.segmento !== segmento || estadoRelido.faixa_funcionarios !== faixa) ultimoMotivo = 'segmento/faixa divergentes na releitura';
+          else if (!Array.isArray(estadoRelido.modulos) || modulos.some(m => !estadoRelido.modulos.includes(m))) ultimoMotivo = 'modulos divergentes na releitura';
+          else confirmou = true;
+        } catch (e) { ultimoMotivo = 'erro na releitura codigo ' + (e && e.code) + ': ' + (e && e.message); }
+        if (!confirmou) {
+          console.error('[primeiro-acesso] releitura tentativa', tentativa, 'nao confirmou empresa', empresaId, '-', ultimoMotivo);
+          if (tentativa < 3) await new Promise(resolve => setTimeout(resolve, 400 * tentativa));
+        }
+      }
+      if (!confirmou) {
+        return res.status(500).json({ sucesso: false, erro_codigo: 'releitura-nao-confirmou', erro: 'O primeiro acesso gravou, mas a releitura não confirmou. Conclua de novo em alguns segundos; se repetir, avise o suporte.' });
+      }
+      console.log('[primeiro-acesso] POST /api/primeiro-acesso/concluir status 200 salvo e relido empresa', empresaId);
+    } else {
+      saveDB(['configuracoes_sistema']);
+    }
+    saveDB(['cargos']);
+    return res.json({ sucesso: true, pendente: false, concluido: true, segmento, modulos, faixa_funcionarios: faixa, erro_codigo: null });
   } catch (e) {
-    console.error('[primeiro-acesso] falha ao salvar:', e && e.message);
-    return res.status(500).json({ sucesso: false, erro: 'Não foi possível salvar o primeiro acesso agora. Tente novamente.' });
+    console.error('[primeiro-acesso] falha ao salvar empresa', empresaId, 'codigo', e && e.code, ':', e && e.message);
+    return res.status(500).json({ sucesso: false, erro_codigo: 'falha-gravacao', erro: 'Não foi possível salvar o primeiro acesso agora. Tente novamente; se repetir, avise o suporte.' });
   }
 });
 const EMPRESA_LOGO_MAX_BYTES = 700 * 1024; // data URI da logo enviada (coluna valor é text)
