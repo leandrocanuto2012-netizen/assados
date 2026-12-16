@@ -2370,12 +2370,17 @@ app.post('/api/assinatura/pagamento-pix', async (req, res) => {
 // a plataforma é a allowlist ou o ADM total da empresa 1; diretoria de
 // grupo nunca, ADM de empresa comum nunca.
 function ehAdminGeral(usuario) {
-  if (!usuario || usuario.tipo_usuario === 'diretoria' || usuario.tipo_sessao === 'diretoria') return false;
-  if (ehPlataformaAdmin(usuario)) return true;
-  return ehAdminTotal(usuario) && empresaIdDe(usuario) === EMPRESA_PADRAO;
+  // 2026-12-16 (decisão do Leandro): Administrador Geral NÃO abre no
+  // painel da empresa — nem Assados (empresa 1), nem master visitando.
+  // Essa visão de todas as empresas é do console da plataforma/EDRAS,
+  // fora do painel da empresa logada. Nenhuma sessão do painel recebe
+  // admin_geral; o master mantém só a escolha/troca de empresa.
+  return false;
 }
 function podeVerVisitas(usuario) {
-  return ehAdminGeral(usuario);
+  // Visitas das páginas públicas: só allowlist da plataforma, nunca o
+  // ADM da empresa 1 pela sessão da empresa (isolamento).
+  return ehPlataformaAdmin(usuario);
 }
 
 // ===== ADM MASTER DE TODOS OS ERPS (decisão do Leandro, 2026-12-14) =====
@@ -2447,7 +2452,7 @@ function usuarioMasterParaEmpresa(f, empresaDestinoId) {
     unidade_tipo: 'matriz',
     unidade_nome: matriz ? (matriz.nome || '') : '',
     plataforma_admin: ehPlataformaAdmin(f),
-    admin_geral: true
+    admin_geral: false
   };
 }
 app.get('/api/master/empresas', (req, res) => {
@@ -2519,7 +2524,7 @@ app.post('/api/master/desbloquear-login', async (req, res) => {
 });
 app.get('/api/plataforma/visitas', (req, res) => {
   if (!podeVerVisitas(req.usuario)) {
-    return res.status(403).json({ sucesso: false, erro: 'Visitas das páginas públicas: somente o administrador da plataforma (ou o ADM da empresa 1) acessa.' });
+    return res.status(403).json({ sucesso: false, erro: 'Visitas das páginas públicas: somente o administrador da plataforma acessa.' });
   }
   const resumo = visitas.resumir(lerEstadoVisitas(), new Date());
   return res.json({ sucesso: true, visitas: resumo });
@@ -2548,6 +2553,9 @@ app.get('/api/plataforma/visitas/resumo-publico', (req, res) => {
 // (admin-geral.js). Sem login o middleware responde 401; usuário
 // comum, ADM de empresa comum e diretoria recebem 403 aqui.
 app.get('/api/plataforma/admin-geral', async (req, res) => {
+  // Fora do painel da empresa (2026-12-16): nenhuma sessão de empresa
+  // — comum, ADM da empresa 1 ou master — lista todas as empresas aqui.
+  return res.status(403).json({ sucesso: false, erro: 'Administrador Geral não abre no painel da empresa. Cada empresa vê só os próprios dados.' });
   if (!ehAdminGeral(req.usuario)) {
     return res.status(403).json({ sucesso: false, erro: 'Administrador Geral: somente o administrador da plataforma (LcAdvisory) ou o ADM da empresa 1 acessa.' });
   }
@@ -5499,7 +5507,7 @@ async function concluirLoginFuncionario(req, res, f, extraDoisFatores) {
     // pagar e o usuário comum recebe 402 nas APIs).
     assinatura: resumoAssinatura(empresaDoFuncionario || empresaAssinaturaDe(empresaDestinoId), usuario),
     plataforma_admin: ehPlataformaAdmin(f),
-    admin_geral: ehMaster ? true : ehAdminGeral(f),
+    admin_geral: false,
     master: ehMaster,
     empresas_master: ehMaster ? listaEmpresasMaster() : undefined,
     dois_fatores: { ...statusDoisFatoresDe(f), ...(extraDoisFatores || {}) }
@@ -18938,7 +18946,7 @@ app.get('/api/session', (req, res) => {
     ? null : empresaAssinaturaDe(empresaIdDe(u));
   res.json({
     sucesso: true,
-    usuario: { ...u, filiais_visiveis: unidadesVisiveisDoUsuario(u), plataforma_admin: ehPlataformaAdmin(u), admin_geral: u.master === true ? true : ehAdminGeral(u), master: u.master === true },
+    usuario: { ...u, filiais_visiveis: unidadesVisiveisDoUsuario(u), plataforma_admin: ehPlataformaAdmin(u), admin_geral: false, master: u.master === true },
     empresas_master: u.master === true ? listaEmpresasMaster() : undefined,
     assinatura: empresaSessao ? resumoAssinatura(empresaSessao, u) : null,
     // Verificação em 2 etapas: o painel usa para conduzir quem está

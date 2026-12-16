@@ -1058,6 +1058,7 @@
     ['Assinatura', 'Subscription', 'Suscripción'],
     ['Empresas e Assinaturas', 'Companies and Subscriptions', 'Empresas y Suscripciones'],
     ['Administrador Geral', 'General Administrator', 'Administrador General'],
+    ['Administrador Geral não abre no painel da empresa.', 'General Administrator does not open in the company panel.', 'El Administrador General no se abre en el panel de la empresa.'],
     ['Caixa do dia', 'Cash register of the day', 'Caja del día'],
     ['Caixa fechado. Abra com o fundo de troco para começar a vender.',
      'Register closed. Open it with the change fund to start selling.',

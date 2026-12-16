@@ -807,7 +807,6 @@ table.data-table{font-size:13px}
         <div class="menu-item" data-view="termometro-lideranca" onclick="showView('termometro-lideranca')"><i data-lucide="thermometer"></i> Termômetro de Liderança</div>
         <div class="menu-item" data-view="minha-avaliacao" onclick="showView('minha-avaliacao')"><i data-lucide="star"></i> Minha Avaliação</div>
         <div class="menu-item hidden" data-view="plataforma-empresas" data-plataforma="1" onclick="showView('plataforma-empresas')"><i data-lucide="building"></i> Empresas e Assinaturas</div>
-        <div class="menu-item hidden" data-view="admin-geral" data-admin-geral="1" onclick="showView('admin-geral')"><i data-lucide="shield-check"></i> Administrador Geral</div>
         <div class="menu-item" data-view="ti-suporte" onclick="showView('ti-suporte')"><i data-lucide="monitor-cog"></i> Tecnologia e Informação (TI)</div>
         <div class="menu-item" data-view="metas" onclick="showView('metas')"><i data-lucide="target"></i> Metas / Objetivos</div>
         <div class="menu-item" data-view="controle-matriz" onclick="showView('controle-matriz')"><i data-lucide="key-round"></i> Controle Matriz</div>
@@ -2063,6 +2062,24 @@ function usarBancoLocalNasListas(){
   return !conexaoServidorLigada() || !(currentSessionToken || currentUser || (function(){ try{ return localStorage.getItem('erp_token'); }catch(e){ return null; } })());
 }
 let currentView = 'dashboard';
+/* Histórico interno de telas (2026-12-16): botão Voltar em todas as
+   telas do dashboard, sem depender do menu e sem quebrar o F5
+   (tela_atual continua salva como antes). */
+let historicoTelas = [];
+let _voltandoTela = false;
+function voltarTelaAnterior(){
+  const anterior = historicoTelas.pop();
+  _voltandoTela = true;
+  showView(anterior && anterior !== currentView ? anterior : 'dashboard');
+  _voltandoTela = false;
+}
+function barraVoltarHtml(view){
+  if(view === 'dashboard' || view === 'pdv-usuario') return '';
+  return '<div class="barra-voltar" style="display:flex;gap:8px;align-items:center;margin:0 0 12px 0;flex-wrap:wrap">'
+    + '<button type="button" class="btn btn-secondary" onclick="voltarTelaAnterior()">&larr; Voltar</button>'
+    + '<button type="button" class="btn btn-secondary" onclick="showView(\'dashboard\')">Dashboard</button>'
+    + '</div>';
+}
 let estadoSistema = { matriz_aberta: false, status_geral: 'fechada', permite_pdv_emergencial: true };
 function _chaveLogoEmpresa(){ try{ var u=JSON.parse(localStorage.getItem('erp_user')||'null'); return 'assados_logo_selecionada:'+((u&&u.empresa_id)||'sem-empresa')+':'+((u&&u.matricula)||''); }catch(e){ return 'assados_logo_selecionada:sem-empresa:'; } }
 function getLogoSelecionada(){ try{ return localStorage.getItem(_chaveLogoEmpresa()) || (empresaIdSessaoLogo()===1 ? 'nobre_premium_moderno.png' : ''); }catch(e){ return ''; } }
@@ -2513,8 +2530,9 @@ function toggleSidebar(forceOpen){
 function showView(view){
   /* Plataforma (Empresas e Assinaturas): só allowlist do servidor. */
   if(view==='plataforma-empresas' && !(currentUser && currentUser.plataforma_admin)){ toast('Área da plataforma: somente o administrador da plataforma acessa.'); view='dashboard'; }
-  /* Administrador Geral: só allowlist da plataforma ou ADM da empresa 1 (servidor decide; aqui só não abre a tela). */
-  if(view==='admin-geral' && !(currentUser && currentUser.admin_geral)){ toast('Administrador Geral: somente o administrador da plataforma ou o ADM da empresa 1 acessa.'); view='dashboard'; }
+  /* Administrador Geral fora do painel da empresa (2026-12-16): nunca
+     abre aqui — cada empresa vê só os próprios dados. */
+  if(view==='admin-geral'){ toast('Administrador Geral não abre no painel da empresa.'); view='dashboard'; }
   /* Verificação em 2 etapas: sob exigência vencida do ADM e sem ativar,
      a sessão fica restrita à tela de ativação (o servidor barra as APIs). */
   if(window._doisFatoresPendente && view!=='dois-fatores') view='dois-fatores';
@@ -2543,6 +2561,10 @@ function showView(view){
      do usuário. Antes a verificação só cobria perfil.modulos e era
      contornada pela promoção a admin da matriz. */
   if(!_isAdmin && perfil && view!=='dois-fatores' && !(view==='conector-ia' && window._conectorIaLiberado) && !(view==='recrutamento' && window._recrutamentoLiberado) && !(view==='avaliacao-pessoas' && window._recrutamentoLiberado) && !(view==='avaliacao-lideranca' && window._recrutamentoLiberado) && view!=='minha-avaliacao' && view!=='termometro-lideranca' && (MODULOS_SO_ADM_FRONT.includes(String(view)) || !perfil.modulos.includes(view))){ toast(MODULOS_SO_ADM_FRONT.includes(String(view)) ? 'Ação exclusiva do administrador/master. Contate a matriz.' : 'Você não tem permissão para acessar esta tela.'); view=isPdvUser() ? 'pdv-usuario' : 'dashboard'; }
+  if(!_voltandoTela && currentView && currentView !== view && currentView !== 'admin-geral'){
+    historicoTelas.push(currentView);
+    if(historicoTelas.length > 50) historicoTelas = historicoTelas.slice(-50);
+  }
   currentView = view;
   /* F5: a tela atual fica salva no servidor (prefs do painel) para o
      recarregamento abrir na mesma tela. */
@@ -2574,6 +2596,13 @@ function showView(view){
      não é ADM — volta ao painel do usuário; só o ADM cai no ERP. */
   else if(perfil){ toast('Esta tela não tem uma visualização própria.'); renderDashboardPerfil(); }
   else renderDashboardERP();
+  try{
+    var _c = document.getElementById('content');
+    if(_c && !_c.querySelector('.barra-voltar')){
+      var _barra = barraVoltarHtml(view);
+      if(_barra) _c.insertAdjacentHTML('afterbegin', _barra);
+    }
+  }catch(e){}
   lucide.createIcons();
 }
 
@@ -6487,7 +6516,7 @@ function atualizarMenuPlataformaAssinatura(){
   /* Administrador Geral: allowlist da plataforma ou ADM total da
      empresa 1 (admin_geral vem do servidor no login/sessão). */
   document.querySelectorAll('[data-admin-geral]').forEach(function(el){
-    el.classList.toggle('hidden', !(currentUser && currentUser.admin_geral));
+    el.classList.add('hidden');
   });
   /* ADM master: selo + troca de empresa só para a sessão master. */
   var btnMaster = document.getElementById('btnMasterTrocarEmpresa');
