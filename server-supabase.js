@@ -3054,7 +3054,7 @@ app.post('/api/plataforma/empresas/:id/excluir', async (req, res) => {
           // empresa: pular (não é falha). Qualquer outro erro continua
           // falha real, sem sucesso falso.
           if (/empresa_id.*does not exist|column .*empresa_id/i.test(error.message || '')) continue;
-          falhas.push({ tabela, erro: error.message }); continue;
+          falhas.push({ tabela, erro: erroCliente(error, 'Não foi possível concluir a operação. Tente novamente.') }); continue;
         }
       } catch (e) { falhas.push({ tabela, erro: erroCliente(e, 'Não foi possível concluir a operação. Tente novamente.') }); continue; }
     }
@@ -3217,7 +3217,7 @@ app.post('/api/plataforma/grupos/:id/excluir', async (req, res) => {
     }
     const { error: erroGrupo } = await supabase.from('grupos').delete().eq('id', grupoId);
     if (erroGrupo) {
-      return res.status(500).json({ sucesso: false, erro: 'Empresas desvinculadas e diretores removidos, mas o grupo não saiu do banco: ' + erroGrupo.message + '. Tente de novo.', empresas_desvinculadas: desvinculadas });
+      return res.status(500).json({ sucesso: false, erro: 'Empresas desvinculadas e diretores removidos, mas o grupo não saiu do banco. Tente de novo.', empresas_desvinculadas: desvinculadas });
     }
   }
   // 3. Memória + sessões de diretoria revogadas.
