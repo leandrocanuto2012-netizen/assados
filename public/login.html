@@ -61,6 +61,10 @@ input:focus{border-color:#d4a72c;box-shadow:0 0 0 3px rgba(212,167,44,.18)}
     <input id="sen" type="password" placeholder="Sua senha" autocomplete="current-password">
     <button id="btnOlho" type="button" onclick="document.getElementById('sen').type=document.getElementById('sen').type==='password'?'text':'password'">👁️</button>
   </div>
+  <div id="wrapNomeEmpresa" style="display:none">
+    <label>Nome da sua empresa</label>
+    <input id="nomeEmpresaLogin" placeholder="Digite o nome da sua empresa" autocomplete="organization" maxlength="200">
+  </div>
   <div id="wrapCodigoLiberacao" style="display:none">
     <label>Código de liberação (fora de horário)</label>
     <input id="codLiberacao" placeholder="Código de 6 dígitos do ADM/subgerente" autocomplete="one-time-code" inputmode="numeric" maxlength="6">
@@ -165,7 +169,7 @@ async function confirmarCodigo2FA(){
     const j=await r.json().catch(()=>({}));
     if(!r.ok||!j.sucesso) throw new Error(j.erro||'Código inválido ou expirado.');
     desafio2FA=null;
-    if(j.requer_escolha_empresa && Array.isArray(j.empresas) && j.empresas.length){
+    if(j.requer_escolha_empresa_master && Array.isArray(j.empresas) && j.empresas.length){
       document.getElementById('passo2').style.display='none';
       ['lblMat','mat','lblSen','wrapSen','btnEntrar'].forEach(function(id){
         var el=document.getElementById(id); if(el) el.style.display='';
@@ -231,7 +235,9 @@ async function fazerLogin(){
   err.textContent='';
   try{
     const codLib=document.getElementById('codLiberacao').value.trim();
+    const nomeEmpresa=document.getElementById('nomeEmpresaLogin').value.trim();
     const corpoLogin={matricula:mat,senha:sen};
+    if(nomeEmpresa) corpoLogin.nome_empresa=nomeEmpresa;
     if(codLib) corpoLogin.codigo_liberacao=codLib;
     const r=await fetch('/api/login?_cb='+Date.now(),{method:'POST',credentials:'include',headers:{'Content-Type':'application/json','Cache-Control':'no-cache'},body:JSON.stringify(corpoLogin),cache:'no-store'});
     const text=await r.text();
@@ -248,7 +254,17 @@ async function fazerLogin(){
       document.getElementById('codLiberacao').focus();
       return;
     }
-    if(j.requer_escolha_empresa && Array.isArray(j.empresas) && j.empresas.length){
+    if(j.requer_nome_empresa){
+      // Matrícula repetida: nunca listar empresas — só o campo para
+      // digitar o nome da própria empresa e tentar de novo.
+      document.getElementById('wrapNomeEmpresa').style.display='block';
+      err.textContent=j.erro||'Digite o nome da sua empresa para entrar.';
+      ok.textContent='';
+      btn.disabled=false; btn.textContent='Entrar';
+      document.getElementById('nomeEmpresaLogin').focus();
+      return;
+    }
+    if(j.requer_escolha_empresa_master && Array.isArray(j.empresas) && j.empresas.length){
       btn.disabled=false; btn.textContent='Entrar';
       err.innerHTML='';
       var txt=document.createElement('div'); txt.textContent=j.erro||'Escolha a empresa para entrar.'; err.appendChild(txt);
@@ -290,6 +306,9 @@ document.getElementById('cod2fa').addEventListener('keydown',function(e){
   if(e.key==='Enter') confirmarCodigo2FA();
 });
 document.getElementById('codLiberacao').addEventListener('keydown',function(e){
+  if(e.key==='Enter') fazerLogin();
+});
+document.getElementById('nomeEmpresaLogin').addEventListener('keydown',function(e){
   if(e.key==='Enter') fazerLogin();
 });
 

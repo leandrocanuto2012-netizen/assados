@@ -266,10 +266,12 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
 .badge.danger{background:var(--danger-soft);color:var(--danger)}
 .badge.info{background:#dbeafe;color:#1e40af}
 .badge.cyan{background:var(--accent-soft);color:var(--accent-dark)}
-.form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
-.form-group{display:flex;flex-direction:column;gap:4px}
+.form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:12px}
+.form-group{display:flex;flex-direction:column;gap:4px;min-width:0;max-width:100%}
+.seg-corp-form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:10px;margin-top:10px;min-width:0;max-width:100%}
+.seg-corp-form-grid>*{min-width:0;max-width:100%}
 .form-group label{font-size:13px;font-weight:700;color:var(--text)}
-.form-group input,.form-group select,.form-group textarea{padding:9px 12px;border:1px solid var(--border);border-radius:7px;font-size:13px;outline:none;font-family:inherit}
+.form-group input,.form-group select,.form-group textarea{width:100%;max-width:100%;min-width:0;box-sizing:border-box;padding:9px 12px;border:1px solid var(--border);border-radius:7px;font-size:13px;outline:none;font-family:inherit}
 .form-group input:focus,.form-group select:focus{border-color:var(--accent)}
 .btn{padding:9px 18px;border-radius:7px;font-size:13px;font-weight:700;cursor:pointer;border:none;display:inline-flex;align-items:center;gap:6px;transition:all .15s}
 .btn svg{width:15px;height:15px}
@@ -1688,9 +1690,17 @@ function mapaModulosSegmento(seg){
   if (!seg) return null;
   return new Set([...MODULOS_BASE, ...(MODULOS_EXTRAS_SEGMENTO[seg] || []), ...(SEGMENTOS_ALIMENTACAO.includes(seg) ? MODULOS_ALIMENTACAO : [])]);
 }
+let modulosEscolhidosPrimeiroAcesso = null; // null = ainda não escolheu
 function moduloPermitidoPeloSegmento(view){
   /* Segurança Corporativa: módulos só existem neste segmento. */
   if (typeof view === 'string' && view.startsWith('seg-')) return empresaSegmento === 'seguranca_corporativa';
+  /* Módulos escolhidos no primeiro acesso: fora da escolha, some do
+     menu (dashboard e configurações sempre ficam). ADM ajusta depois
+     em Configurações/permissões. */
+  if (Array.isArray(modulosEscolhidosPrimeiroAcesso) && modulosEscolhidosPrimeiroAcesso.length
+      && MODULOS_MAPA_UNIVERSO.has(view)
+      && !['dashboard', 'configuracoes'].includes(view)
+      && !modulosEscolhidosPrimeiroAcesso.includes(view)) return false;
   if (!empresaSegmento) return true; // nada publicado: tudo como hoje
   if (SEGMENTOS_PADRAO.includes(empresaSegmento)) return true; // padrão: nada some
   if (!MODULOS_MAPA_UNIVERSO.has(view)) return true; // fora da curadoria: não some
@@ -1743,6 +1753,126 @@ function aplicarFiltroSegmentoMenu(){
   });
   document.querySelectorAll('.menu-group').forEach(group => {
     group.classList.toggle('hidden-segmento', Boolean(!group.querySelector('.menu-item:not(.hidden):not(.hidden-segmento)')));
+  });
+}
+/* ===== PRIMEIRO ACESSO (2026-12-15): segmento -> módulos -> faixa =====
+   Só no primeiro acesso do ADM da empresa (estado no servidor, em
+   configuracoes_sistema — nunca no aparelho). Se o segmento não foi
+   escolhido no criar-conta, escolhe aqui antes de usar o sistema;
+   depois os módulos que vai utilizar e a faixa de funcionários. */
+function rotuloModuloPrimeiroAcesso(view){
+  const item = document.querySelector('.menu-item[data-view="' + view + '"]');
+  const texto = item ? item.textContent.replace(/\s+/g, ' ').trim() : '';
+  return texto || view.replace(/[-_]/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+}
+async function verificarPrimeiroAcesso(){
+  if (!currentUser || currentUser.tipo_usuario === 'diretoria' || currentUser.master) return;
+  let estado = null;
+  try { estado = await apiGET('/api/primeiro-acesso'); } catch(e) { return; }
+  if (!estado || estado.erro) return;
+  if (Array.isArray(estado.modulos) && estado.modulos.length) {
+    modulosEscolhidosPrimeiroAcesso = estado.modulos;
+    aplicarFiltroSegmentoMenu();
+  }
+  if (!estado.pendente) return;
+  await mostrarAssistentePrimeiroAcesso(estado);
+}
+function mostrarAssistentePrimeiroAcesso(estado){
+  return new Promise(function(resolve){
+    const overlay = document.createElement('div');
+    overlay.className = 'modal-overlay';
+    overlay.style.zIndex = '400';
+    overlay.innerHTML = '<div class="modal" style="max-width:560px;max-height:92vh;overflow:auto">'
+      + '<h3>Primeiro acesso</h3>'
+      + '<p class="page-sub">Configure a sua empresa para começar. Isso aparece só no primeiro acesso.</p>'
+      + '<div id="paPasso"></div>'
+      + '<div id="paErro" style="color:var(--danger);font-size:13px;min-height:18px;margin-top:8px"></div>'
+      + '<div class="form-actions" style="margin-top:12px">'
+      + '<button class="btn btn-secondary" type="button" id="paVoltar" style="display:none">Voltar</button>'
+      + '<button class="btn btn-primary" type="button" id="paContinuar">Continuar</button>'
+      + '</div></div>';
+    document.body.appendChild(overlay);
+    const passoEl = overlay.querySelector('#paPasso');
+    const erroEl = overlay.querySelector('#paErro');
+    const btnVoltar = overlay.querySelector('#paVoltar');
+    const btnContinuar = overlay.querySelector('#paContinuar');
+    let passo = 1;
+    let segmento = estado.segmento || empresaSegmento || '';
+    let modulos = Array.isArray(estado.modulos) ? estado.modulos.slice() : null;
+    let faixa = estado.faixa_funcionarios || '';
+    const FAIXAS = [
+      ['1-2', '1 a 2 funcionários'],
+      ['3-5', '3 a 5 funcionários'],
+      ['6-500', '6 a 500 funcionários'],
+      ['mais-500', 'Mais de 500 funcionários']
+    ];
+    function desenhar(){
+      erroEl.textContent = '';
+      btnVoltar.style.display = passo > 1 ? '' : 'none';
+      btnContinuar.textContent = passo < 3 ? 'Continuar' : 'Concluir e entrar';
+      if (passo === 1) {
+        passoEl.innerHTML = '<div class="form-group"><label>Qual é o segmento da sua empresa?</label>'
+          + '<select id="paSegmento" style="width:100%;padding:12px;border:1px solid var(--border);border-radius:10px">'
+          + '<option value="">Escolha o segmento</option>'
+          + Object.entries(SEGMENTOS_EMPRESA).map(function(par){
+              return '<option value="' + par[0] + '"' + (par[0] === segmento ? ' selected' : '') + '>' + escaparHtmlIntegracao(par[1]) + '</option>';
+            }).join('')
+          + '</select></div>';
+      } else if (passo === 2) {
+        const doSegmento = [...(mapaModulosSegmento(segmento) || [])];
+        if (!modulos) modulos = doSegmento.slice();
+        passoEl.innerHTML = '<div class="form-group"><label>Quais módulos você vai utilizar?</label>'
+          + '<p class="page-sub">Desmarque o que não for usar. Dá para ajustar depois em Configurações e permissões.</p>'
+          + doSegmento.map(function(view){
+              const fixo = ['dashboard', 'configuracoes'].includes(view);
+              return '<label style="display:flex;gap:8px;align-items:center;padding:6px 0;font-weight:400">'
+                + '<input type="checkbox" data-pa-modulo="' + view + '"'
+                + (fixo || modulos.includes(view) ? ' checked' : '') + (fixo ? ' disabled' : '') + '> '
+                + escaparHtmlIntegracao(rotuloModuloPrimeiroAcesso(view)) + '</label>';
+            }).join('')
+          + '</div>';
+      } else {
+        passoEl.innerHTML = '<div class="form-group"><label>Quantos funcionários a empresa tem, mais ou menos?</label>'
+          + FAIXAS.map(function(par){
+              return '<label style="display:flex;gap:8px;align-items:center;padding:6px 0;font-weight:400">'
+                + '<input type="radio" name="paFaixa" value="' + par[0] + '"' + (par[0] === faixa ? ' checked' : '') + '> '
+                + par[1] + '</label>';
+            }).join('')
+          + '</div>';
+      }
+      try { if (window.lucide) lucide.createIcons(); } catch(e) {}
+    }
+    btnVoltar.onclick = function(){ if (passo > 1) { passo--; desenhar(); } };
+    btnContinuar.onclick = async function(){
+      if (passo === 1) {
+        segmento = overlay.querySelector('#paSegmento').value || '';
+        if (!segmento) { erroEl.textContent = 'Escolha o segmento da empresa.'; return; }
+        modulos = null; // recalcula pelos módulos do segmento escolhido
+        passo = 2; desenhar(); return;
+      }
+      if (passo === 2) {
+        modulos = [...overlay.querySelectorAll('[data-pa-modulo]:checked')].map(el => el.getAttribute('data-pa-modulo'));
+        if (!modulos.length) { erroEl.textContent = 'Escolha pelo menos um módulo para utilizar.'; return; }
+        passo = 3; desenhar(); return;
+      }
+      const marcada = overlay.querySelector('input[name="paFaixa"]:checked');
+      faixa = marcada ? marcada.value : '';
+      if (!faixa) { erroEl.textContent = 'Escolha a quantidade aproximada de funcionários.'; return; }
+      btnContinuar.disabled = true; btnContinuar.textContent = 'Salvando...';
+      const r = await apiPOST('/api/primeiro-acesso/concluir', { segmento: segmento, modulos: modulos, faixa_funcionarios: faixa });
+      if (!r || !r.sucesso) {
+        erroEl.textContent = (r && r.erro) || 'Não foi possível salvar o primeiro acesso agora. Tente novamente.';
+        btnContinuar.disabled = false; btnContinuar.textContent = 'Concluir e entrar';
+        return;
+      }
+      empresaSegmento = r.segmento || segmento;
+      modulosEscolhidosPrimeiroAcesso = r.modulos || modulos;
+      aplicarFiltroSegmentoMenu();
+      overlay.remove();
+      toast('Primeiro acesso concluído. Bom trabalho!');
+      resolve();
+    };
+    desenhar();
   });
 }
 /* Identidade da empresa no servidor (/api/empresa-publica, sem login):
@@ -2000,10 +2130,10 @@ function instalarOlhosDeSenha(root=document){
   campos.forEach(input=>{
     input.dataset.olhoSenha='true';
     const w=document.createElement('span');
-    w.style.cssText='display:block;position:relative;width:100%';
+    w.style.cssText='display:block;position:relative;width:100%;max-width:100%;min-width:0;box-sizing:border-box';
     input.parentNode.insertBefore(w,input);
     w.appendChild(input);
-    input.style.paddingRight='42px';
+    input.style.width='100%';input.style.maxWidth='100%';input.style.minWidth='0';input.style.boxSizing='border-box';input.style.paddingRight='42px';
     const btn=document.createElement('button');
     btn.type='button';
     btn.textContent='👁️';
@@ -2142,7 +2272,25 @@ async function fazerLogin(){
   }
   try{
     let r = await apiPOST('/api/login', {matricula:mat, senha});
-    if(r.requer_escolha_empresa && Array.isArray(r.empresas) && r.empresas.length){
+    if(r.requer_nome_empresa){
+      // Matrícula repetida: nunca listar empresas — campo para digitar
+      // o nome da própria empresa e tentar de novo.
+      const nomeEmpresa = await new Promise(function(resolve){
+        if(!errEl){ resolve(null); return; }
+        errEl.innerHTML = '';
+        const txt=document.createElement('div'); txt.textContent=r.erro||'Digite o nome da sua empresa para entrar.'; errEl.appendChild(txt);
+        const campo=document.createElement('input'); campo.placeholder='Digite o nome da sua empresa'; campo.maxLength=200;
+        campo.style.cssText='display:block;width:100%;margin:8px 0;padding:10px;border-radius:10px';
+        const b=document.createElement('button'); b.type='button'; b.className='btn btn-primary'; b.textContent='Entrar';
+        b.onclick=function(){ resolve(campo.value.trim()||null); };
+        campo.addEventListener('keydown',function(e){ if(e.key==='Enter') b.onclick(); });
+        errEl.appendChild(campo); errEl.appendChild(b); campo.focus();
+      });
+      if(!nomeEmpresa) return;
+      r = await apiPOST('/api/login', {matricula:mat, senha, nome_empresa: nomeEmpresa});
+      if(r.requer_nome_empresa){ if(errEl) errEl.textContent=r.erro||'Nome da empresa não confere. Digite o nome da sua empresa para entrar.'; return; }
+    }
+    if(r.requer_escolha_empresa_master && Array.isArray(r.empresas) && r.empresas.length){
       const escolha = await new Promise(function(resolve){
         if(!errEl){ resolve(null); return; }
         errEl.innerHTML = '';
@@ -11295,7 +11443,7 @@ function segCorpDesenhar(view){
   const lista = (_segCorpDados && _segCorpDados[tela.colecao]) || [];
   const editando = _segCorpEditando && _segCorpEditando.view === view ? lista.find(r => String(r.id) === String(_segCorpEditando.id)) : null;
   const form = (tela.somenteLeitura || tela.monitoria) ? '' : `<div class="card" style="margin-bottom:16px"><div class="card-title">${editando ? 'Editar' : 'Novo registro'}</div>${tela.aviso ? `<p style="font-size:13px;color:var(--muted);margin-top:6px">${escaparHtmlIntegracao(tela.aviso)}</p>` : ''}
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:10px">
+    <div class="seg-corp-form-grid">
     ${campos.map(([campo, rotulo, opcoes]) => {
       const valorAtual = editando ? (editando[campo]||'') : '';
       if (opcoes === 'tipos_equipamento') return `<div class="form-group"><label>${escaparHtmlIntegracao(rotulo)}</label><select id="segCorp_${campo}">${SEG_CORP_TIPOS_EQUIPAMENTO.map(([grupo, itens]) => `<optgroup label="${escaparHtmlIntegracao(grupo)}">${itens.map(t => `<option value="${escaparHtmlIntegracao(t)}"${t===valorAtual?' selected':''}>${escaparHtmlIntegracao(t)}</option>`).join('')}</optgroup>`).join('')}</select></div>`;
@@ -12478,6 +12626,7 @@ async function iniciarSessao(){
   /* Identidade da empresa no servidor (segmento + logo publicada): vale
      para todos os usuários. Carrega antes de abrir a tela inicial. */
   try { await carregarIdentidadeEmpresa(); } catch(e){}
+  try { await verificarPrimeiroAcesso(); } catch(e){}
   try { atualizarMenuPlataformaAssinatura(); carregarBannerAssinatura(); iniciarSeloEcossistema(); } catch(e){}
   try { await verificarDoisFatoresBoot(); } catch(e){}
   try { carregarEstadoSistema(); } catch(e){ console.log('carregarEstadoSistema falhou mas vou continuar', e); }

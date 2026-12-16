@@ -1080,6 +1080,33 @@ function nomePublicoEmpresa(empresaId) {
   }
   return id === EMPRESA_PADRAO ? 'Assados Nobre' : 'Loja ' + id;
 }
+// Nome da empresa digitado no login (matrícula repetida, 2026-12-15):
+// comparação tolerante a maiúsculas, acentos, pontuação e espaços, e
+// sem exigir sufixo societário (Ltda/ME/EPP/EIRELI/S.A.). Nunca lista
+// empresas existentes: o usuário digita o nome da empresa dele.
+function normalizarNomeEmpresaLogin(valor) {
+  return String(valor || '')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/[^a-z0-9]+/g, ' ')
+    .replace(/\b(ltda|me|epp|eireli|sa|s a)\b/g, ' ')
+    .replace(/\s+/g, ' ').trim();
+}
+function nomesEmpresaParaLogin(empresaId) {
+  const id = empresaIdDe(empresaId);
+  const empresa = registroEmpresaLoja(id) || {};
+  const matriz = empresaMatriz(id) || {};
+  const unidades = daEmpresa(id, DB.unidades || []);
+  const unidadeMatriz = unidades.find(u => u.e_matriz || String(u.tipo || '').toLowerCase() === 'matriz') || unidades[0] || {};
+  return [nomePublicoEmpresa(id), empresa.nome, empresa.nome_fantasia, empresa.razao_social,
+    matriz.nome_fantasia, matriz.razao_social, matriz.nome,
+    /^matriz$/i.test(String(unidadeMatriz.nome || '').trim()) ? '' : unidadeMatriz.nome]
+    .map(normalizarNomeEmpresaLogin).filter(Boolean);
+}
+function empresaConfereNomeLogin(empresaId, nomeDigitado) {
+  const alvo = normalizarNomeEmpresaLogin(nomeDigitado);
+  if (!alvo) return false;
+  return nomesEmpresaParaLogin(empresaId).includes(alvo);
+}
 function slugLojaEmpresa(empresaId) {
   const id = empresaIdDe(empresaId);
   const base = slugBaseLoja(nomePublicoEmpresa(id));
@@ -6089,7 +6116,6 @@ async function loginSeguro(req, res) {
     }
   }
   const empresasConferem = [...new Set(conferem.map(x => empresaIdDe(x)))];
-  const empresaEscolhida = Number(body.empresa_id);
   let f = null;
   // ADM master: se a senha conferiu com o ADM da empresa 1, ele é o
   // master — a escolha de empresa é a lista completa (concluirLogin),
@@ -6098,8 +6124,22 @@ async function loginSeguro(req, res) {
   if (masterConfere) {
     f = masterConfere;
   } else if (empresasConferem.length > 1) {
-    if (Number.isFinite(empresaEscolhida) && empresasConferem.includes(empresaEscolhida)) {
-      f = conferem.find(x => empresaIdDe(x) === empresaEscolhida) || null;
+    // Matrícula repetida (2026-12-15): NUNCA listar as empresas. O
+    // usuário digita o nome da empresa dele e o sistema confere
+    // matrícula + senha + nome, sem revelar quais empresas existem.
+    // empresa_id vindo do navegador é ignorado para funcionário comum
+    // (só o master escolhe empresa, pelo fluxo dele).
+    const nomeEmpresaDigitado = String(body.nome_empresa || body.empresa_nome || '').trim();
+    if (!nomeEmpresaDigitado) {
+      return res.status(409).json({
+        sucesso: false,
+        requer_nome_empresa: true,
+        erro: 'Digite o nome da sua empresa para entrar.'
+      });
+    }
+    const empresasDoNome = empresasConferem.filter(id => empresaConfereNomeLogin(id, nomeEmpresaDigitado));
+    if (empresasDoNome.length === 1) {
+      f = conferem.find(x => empresaIdDe(x) === empresasDoNome[0]) || null;
     } else {
       return res.status(409).json({
         sucesso: false,
@@ -18270,6 +18310,129 @@ const SEGMENTOS_EMPRESA = {
   geral: 'Comércio em Geral'
 };
 const SEGMENTOS_ALIMENTACAO = ['acougue', 'mercearia', 'padaria', 'restaurante'];
+// ===== PRIMEIRO ACESSO (2026-12-15): segmento -> módulos -> faixa =====
+// Se o segmento não foi escolhido no criar-conta, o ADM escolhe ao
+// entrar; depois escolhe os módulos que vai utilizar (do mapa do
+// segmento) e a faixa aproximada de funcionários. Só no primeiro
+// acesso: o estado fica em configuracoes_sistema (chave
+// primeiro_acesso_estado, JSON por empresa) — nunca no aparelho.
+// Empresa 1 (piloto, já em operação) e sessão master não passam pelo
+// assistente; funcionário comum também não (quem configura é o ADM).
+const MODULOS_BASE_PRIMEIRO_ACESSO = ['dashboard', 'caixa', 'pdv', 'vendas', 'estoque', 'compras', 'contas', 'financeiro', 'fluxo-caixa', 'notas-fiscais', 'notas', 'boletos', 'clientes', 'crm', 'clientes-crm', 'crm_leads', 'funcionarios', 'ponto', 'meeting', 'agenda', 'post-its', 'calculadora', 'configuracoes'];
+const MODULOS_ALIMENTACAO_PRIMEIRO_ACESSO = ['comandas', 'comandas-mesas', 'fichas-tecnicas', 'ordens-servico', 'producao', 'producao-controle'];
+const MODULOS_EXTRAS_PRIMEIRO_ACESSO = {
+  acougue: ['comandas', 'pedidos', 'fichas-tecnicas', 'producao', 'producao-controle', 'eventos'],
+  mercearia: ['pedidos', 'pedidos-site'],
+  padaria: ['comandas', 'fichas-tecnicas', 'producao', 'producao-controle', 'pedidos', 'eventos'],
+  restaurante: ['comandas', 'comandas-mesas', 'pedidos-site', 'ifood', 'fichas-tecnicas', 'producao', 'eventos'],
+  vestuario: ['pedidos', 'pedidos-site'],
+  autopecas: ['ordens-servico', 'estoque-wms', 'transporte'],
+  farmacia: ['estoque-wms'],
+  papelaria: [],
+  eletronicos: ['ordens-servico', 'estoque-wms'],
+  moveis: ['pedidos', 'ordens-servico', 'transporte'],
+  pizzaria: ['comandas', 'comandas-mesas', 'pedidos', 'pedidos-site', 'ifood', 'fichas-tecnicas', 'producao', 'eventos'],
+  hospital: ['estoque-wms', 'ordens-servico'],
+  seguranca_corporativa: ['seg-corporativa','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto'],
+  geral: []
+};
+const FAIXAS_FUNCIONARIOS_PRIMEIRO_ACESSO = ['1-2', '3-5', '6-500', 'mais-500'];
+function modulosDoSegmentoPrimeiroAcesso(segmento) {
+  const seg = String(segmento || '').trim();
+  if (!SEGMENTOS_EMPRESA[seg]) return [];
+  const alimentacao = ['acougue', 'mercearia', 'padaria', 'restaurante', 'pizzaria'].includes(seg)
+    ? MODULOS_ALIMENTACAO_PRIMEIRO_ACESSO : [];
+  return [...new Set([...MODULOS_BASE_PRIMEIRO_ACESSO, ...(MODULOS_EXTRAS_PRIMEIRO_ACESSO[seg] || []), ...alimentacao])];
+}
+function estadoPrimeiroAcesso(empresaId) {
+  try {
+    const v = JSON.parse(configSistema('primeiro_acesso_estado', empresaId) || 'null');
+    return (v && typeof v === 'object') ? v : null;
+  } catch (e) { return null; }
+}
+function primeiroAcessoPendente(req) {
+  const empresaId = empresaIdDe(req);
+  if (empresaId === EMPRESA_PADRAO) return false;
+  if (!req.usuario || req.usuario.master === true) return false;
+  if (!ehAdminTotal(req.usuario)) return false;
+  const estado = estadoPrimeiroAcesso(empresaId);
+  return !(estado && estado.concluido === true);
+}
+app.get('/api/primeiro-acesso', (req, res) => {
+  const empresaId = empresaIdDe(req);
+  const estado = estadoPrimeiroAcesso(empresaId) || {};
+  const segmento = String(configSistema('empresa_segmento', empresaId) || estado.segmento || '').trim();
+  return res.json({
+    sucesso: true,
+    pendente: primeiroAcessoPendente(req),
+    concluido: estado.concluido === true,
+    segmento: segmento || null,
+    segmentos: SEGMENTOS_EMPRESA,
+    modulos: Array.isArray(estado.modulos) ? estado.modulos : [],
+    modulos_do_segmento: segmento ? modulosDoSegmentoPrimeiroAcesso(segmento) : [],
+    faixa_funcionarios: estado.faixa_funcionarios || null,
+    faixas_funcionarios: FAIXAS_FUNCIONARIOS_PRIMEIRO_ACESSO
+  });
+});
+app.post('/api/primeiro-acesso/concluir', async (req, res) => {
+  if (!ehAdminTotal(req.usuario) || (req.usuario && req.usuario.master === true)) {
+    return res.status(403).json({ sucesso: false, erro: 'Somente o administrador da empresa conclui o primeiro acesso.' });
+  }
+  const empresaId = empresaIdDe(req);
+  const b = req.body || {};
+  const segmento = String(b.segmento || '').trim();
+  if (!SEGMENTOS_EMPRESA[segmento]) {
+    return res.status(400).json({ sucesso: false, erro: 'Escolha o segmento da empresa.' });
+  }
+  const permitidos = modulosDoSegmentoPrimeiroAcesso(segmento);
+  const modulos = [...new Set((Array.isArray(b.modulos) ? b.modulos : [])
+    .map(m => String(m || '').trim()).filter(m => permitidos.includes(m)))];
+  if (!modulos.length) {
+    return res.status(400).json({ sucesso: false, erro: 'Escolha pelo menos um módulo para utilizar.' });
+  }
+  // Dashboard e Configurações sempre ficam: sem eles o ADM não volta
+  // para ajustar módulos/permissões depois.
+  for (const essencial of ['dashboard', 'configuracoes']) {
+    if (!modulos.includes(essencial)) modulos.push(essencial);
+  }
+  const faixa = String(b.faixa_funcionarios || '').trim();
+  if (!FAIXAS_FUNCIONARIOS_PRIMEIRO_ACESSO.includes(faixa)) {
+    return res.status(400).json({ sucesso: false, erro: 'Escolha a quantidade aproximada de funcionários.' });
+  }
+  // Limite suave de plano: segmento avançado novo é do Completo (mesma
+  // regra das Configurações); o segmento já publicado continua valendo.
+  const segmentoAtual = String(configSistema('empresa_segmento', empresaId) || '').trim();
+  if (segmento !== segmentoAtual) {
+    const recusa = recusaLimitePlano(req, 'segmento_avancado', { segmento });
+    if (recusa) return res.status(recusa.status || 402).json({ sucesso: false, erro: recusa.mensagem || recusa.erro || 'Segmento avançado é do plano Completo.' });
+  }
+  try {
+    if (USAR_SUPABASE) {
+      const { error: erroSeg } = await upsertConfigSistema('empresa_segmento', segmento, empresaId);
+      if (erroSeg) throw erroSeg;
+    }
+    salvarConfigSistema('empresa_segmento', segmento, empresaId);
+    if (segmento === 'seguranca_corporativa') garantirCargosSegurancaCorporativa(empresaId);
+    const estado = {
+      concluido: true,
+      segmento,
+      modulos,
+      faixa_funcionarios: faixa,
+      concluido_em: agora(),
+      por_matricula: (req.usuario && req.usuario.matricula) || null
+    };
+    if (USAR_SUPABASE) {
+      const { error: erroEstado } = await upsertConfigSistema('primeiro_acesso_estado', JSON.stringify(estado), empresaId);
+      if (erroEstado) throw erroEstado;
+    }
+    salvarConfigSistema('primeiro_acesso_estado', JSON.stringify(estado), empresaId);
+    saveDB(['configuracoes_sistema', 'cargos']);
+    return res.json({ sucesso: true, pendente: false, concluido: true, segmento, modulos, faixa_funcionarios: faixa });
+  } catch (e) {
+    console.error('[primeiro-acesso] falha ao salvar:', e && e.message);
+    return res.status(500).json({ sucesso: false, erro: 'Não foi possível salvar o primeiro acesso agora. Tente novamente.' });
+  }
+});
 const EMPRESA_LOGO_MAX_BYTES = 700 * 1024; // data URI da logo enviada (coluna valor é text)
 app.get('/api/admin/configuracoes', (req, res) => {
   if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador acessa as Configurações.' });
