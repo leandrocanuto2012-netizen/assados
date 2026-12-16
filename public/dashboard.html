@@ -2812,12 +2812,13 @@ function rotuloCadastroEmpresaHtml(iso){
 function dataLocalDe(iso){ var d=new Date(iso); if(isNaN(d)) return ''; return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10); }
 async function renderPontoUsuario(){
   const c=document.getElementById('content');
-  c.innerHTML=`<h1 class="page-title">Meu ponto</h1><p class="page-sub">Marque entrada, intervalo e saída. Os horários são registrados pelo servidor.</p><div id="pontoPdvConteudo"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando marcações...</p></div></div>`;
+  c.innerHTML=`<h1 class="page-title">Meu ponto</h1><p class="page-sub">Marque entrada, intervalo e saída. Os horários são registrados pelo servidor (São Paulo). Entre uma marcação e a próxima precisa completar o ciclo de 1 hora; sem ciclo para sair, o ponto fica em aberto para acerto no dia seguinte.</p><div id="pontoPdvConteudo"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando marcações...</p></div></div>`;
   lucide.createIcons();
   const r=await apiGET('/api/pdv/usuario/ponto?matricula='+encodeURIComponent(currentUser?.matricula||''));
   const box=document.getElementById('pontoPdvConteudo');if(!box)return;
   if(r.erro){box.innerHTML=`<div class="alert-item critico"><i data-lucide="circle-alert"></i><span>${escaparHtmlIntegracao(r.erro)}</span></div>`;lucide.createIcons();return;}
   const hoje=dataHojeLocal(),reg=(r.registros||[]).find(item=>item.data_registro===hoje);
+  if(ehAdminAtual()){ box.innerHTML=`<div class="card"><div class="card-title"><i data-lucide="shield-check"></i> Administrador não bate ponto</div><p class="card-sub">Cargo de confiança: o registro de ponto é só para gerente para baixo. Acompanhe e acerte os pontos da equipe na tela Ponto Eletrônico.</p></div>`; lucide.createIcons(); return; }
   const acoes=[];
   if(!reg?.entrada) acoes.push(['entrada','Registrar entrada']);
   else if(!reg.saida){
@@ -2828,7 +2829,7 @@ async function renderPontoUsuario(){
     }
   }
   const campos=[['entrada','Entrada'],['saida_almoco','Saída para intervalo'],['retorno_almoco','Retorno do intervalo'],['saida','Saída']];
-  box.innerHTML=`<div class="card"><div class="card-header"><div><div class="card-title"><i data-lucide="calendar-check"></i> Jornada de hoje</div><div class="card-sub">${new Date(hoje+'T12:00:00').toLocaleDateString('pt-BR')}</div></div><span class="badge ${reg?.saida?'ok':reg?.entrada?'warn':'info'}">${reg?.saida?'Concluída':reg?.entrada?'Em andamento':'Não iniciada'}</span></div>
+  box.innerHTML=`<div class="card"><div class="card-header"><div><div class="card-title"><i data-lucide="calendar-check"></i> Jornada de hoje</div><div class="card-sub">${new Date(hoje+'T12:00:00').toLocaleDateString('pt-BR')}</div></div><span class="badge ${reg?.saida?'ok':reg?.entrada?'warn':'info'}">${reg?.saida?'Concluída':reg?.entrada?'Em aberto — pendente de acerto':'Não iniciada'}</span></div>
       <div class="kpi-grid">${campos.map(([key,label])=>`<div class="kpi-card"><div><div class="kpi-label">${label}</div><div class="kpi-value">${reg?.[key]||'--:--'}</div></div></div>`).join('')}</div>
       <div class="form-actions" style="justify-content:flex-start">${acoes.map(([acao,label])=>`<button class="btn btn-primary" onclick="registrarPontoPdv('${acao}')"><i data-lucide="clock-3"></i> ${label}</button>`).join('')||'<span class="badge ok">Todas as marcações de hoje foram concluídas</span>'}</div>
     </div><div class="card"><div class="card-title"><i data-lucide="history"></i> Histórico recente</div><div style="overflow-x:auto;margin-top:12px">${tabelaSimples(r.registros||[],[{chave:'data_registro',titulo:'Data',render:d=>new Date(d.data_registro+'T12:00:00').toLocaleDateString('pt-BR')},{chave:'entrada',titulo:'Entrada'},{chave:'saida_almoco',titulo:'Intervalo'},{chave:'retorno_almoco',titulo:'Retorno'},{chave:'saida',titulo:'Saída'},{chave:'horas_trabalhadas',titulo:'Horas'}])}</div></div>`;
@@ -10341,7 +10342,7 @@ async function renderPonto(){
     {chave:'entrada',titulo:'Entrada'}, {chave:'saida_almoco',titulo:'Intervalo'}, {chave:'retorno_almoco',titulo:'Retorno'}, {chave:'saida',titulo:'Saída'},
     {chave:'horas_trabalhadas',titulo:'Horas'}, {chave:'horas_extras',titulo:'Extras'},
     {chave:'saldo_horas',titulo:'Saldo',render:d=>`<span class="badge ${d.saldo_horas>=0?'ok':'danger'}">${d.saldo_horas||0}h</span>`},
-    {chave:'situacao',titulo:'Situação',render:d=>`<span class="badge ${d.situacao==='completo'?'ok':'warn'}">${d.situacao||'-'}</span>`},
+    {chave:'situacao',titulo:'Situação',render:d=>`<span class="badge ${d.situacao==='completo'?'ok':'warn'}">${d.situacao==='completo'?'completo':d.situacao?'em aberto — pendente de acerto':'-'}</span>`},
     {chave:'bloqueado',titulo:'Bloqueado',render:d=>d.bloqueado?'<span class="badge info">Sim</span>':'<span class="badge ok">Não</span>'}
   ], d=>!d.bloqueado?`<button class="btn btn-sm btn-secondary" onclick="acertarPonto(${d.id})"><i data-lucide="pencil"></i> Acertar (ADM)</button>`:'');
   lucide.createIcons();

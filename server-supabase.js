@@ -13138,12 +13138,58 @@ app.post('/api/autorizacoes/decidir', (req, res) => {
 });
 
 // ===== RH: PONTO =====
+
+// ===== PONTO: administrador não bate ponto + ciclo de 1 hora =====
+// Regra do LEANDRO1 (16/12/2026): administrador é cargo de confiança e
+// NÃO registra ponto (ponto é de gerente para baixo). Entre uma marcação
+// e a próxima (entrada -> intervalo -> retorno -> saída) precisa
+// completar o ciclo de 1 hora: tentativa antes disso é erro claro com o
+// horário a partir do qual pode registrar, sem gravar nada. Sem ciclo
+// para sair, o ponto fica em aberto (incompleto/pendente de acerto)
+// para acerto no dia seguinte — nunca fechamento forçado.
+const PONTO_CAMPOS = ['entrada', 'saida_almoco', 'retorno_almoco', 'saida'];
+const PONTO_ROTULOS = { entrada: 'entrada', saida_almoco: 'saída para o intervalo', retorno_almoco: 'retorno do intervalo', saida: 'saída' };
+function minutosDoHorarioPonto(v) { const m = String(v || '').match(/^(\d{1,2}):(\d{2})/); return m ? Number(m[1]) * 60 + Number(m[2]) : null; }
+function horarioDeMinutosPonto(min) { const m = ((min % 1440) + 1440) % 1440; return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); }
+function idiomaPonto(req) { const h = String((req.headers && req.headers['accept-language']) || '').toLowerCase(); return h.startsWith('en') ? 'en' : h.startsWith('es') ? 'es' : 'pt'; }
+function erroPonto(req, res, status, codigo, textos, extra) {
+  return res.status(status).json({ sucesso: false, erro: textos[idiomaPonto(req)] || textos.pt, erro_codigo: codigo, ...(extra || {}) });
+}
+// Devolve true se pode gravar; se não, já respondeu o erro (nada gravado).
+function validarRegistroPonto(req, res, func, regAtual, novos) {
+  const perfil = String(func.role || func.perfil || '').trim().toLowerCase();
+  if (ehAdminTotal(func) || ['admin', 'adm', 'administrador', 'administrador geral'].includes(perfil)) {
+    erroPonto(req, res, 403, 'ponto-administrador', {
+      pt: 'Administrador não bate ponto (cargo de confiança). O registro de ponto é só para gerente para baixo.',
+      en: 'Administrators do not clock in (position of trust). Time clock is for managers and below only.',
+      es: 'El administrador no marca punto (cargo de confianza). El registro de punto es solo para gerente hacia abajo.'
+    });
+    return false;
+  }
+  const junto = { ...(regAtual || {}), ...(novos || {}) };
+  let anterior = null;
+  for (const campo of PONTO_CAMPOS) {
+    const min = minutosDoHorarioPonto(junto[campo]);
+    if (min === null) continue;
+    if (anterior && min - anterior.min < 60) {
+      const aPartir = horarioDeMinutosPonto(anterior.min + 60);
+      erroPonto(req, res, 422, 'ponto-ciclo-1h', {
+        pt: 'Ainda não completou o ciclo de 1 hora desde a ' + PONTO_ROTULOS[anterior.campo] + ' (' + horarioDeMinutosPonto(anterior.min) + '). A ' + PONTO_ROTULOS[campo] + ' só pode ser registrada a partir das ' + aPartir + ' (horário de São Paulo). Nada foi gravado; se não completar o ciclo para sair, o ponto fica em aberto para acerto no dia seguinte.',
+        en: 'The 1-hour cycle since ' + anterior.campo + ' (' + horarioDeMinutosPonto(anterior.min) + ') is not complete yet. This punch can only be recorded from ' + aPartir + ' (São Paulo time). Nothing was saved; if the cycle to clock out is not completed, the record stays open for next-day adjustment.',
+        es: 'Aún no completó el ciclo de 1 hora desde ' + anterior.campo + ' (' + horarioDeMinutosPonto(anterior.min) + '). Este registro solo puede hacerse a partir de las ' + aPartir + ' (hora de São Paulo). No se grabó nada; si no completa el ciclo para salir, el punto queda abierto para ajuste al día siguiente.'
+      }, { campo, pode_registrar_a_partir: aPartir, ultimo_registro: horarioDeMinutosPonto(anterior.min) });
+      return false;
+    }
+    anterior = { campo, min };
+  }
+  return true;
+}
 // Nome do funcionário pelo id (comparação numérica: o id pode vir como
 // texto do Supabase) com fallback para o nome gravado no registro.
 function nomeFuncionarioPorId(id, fallback) { const f = daEmpresa(req, DB.funcionarios || []).find(x => x && Number(x.id) === Number(id)); return (f && f.nome) || fallback || undefined; }
 app.get('/api/rh/ponto', (req, res) => res.json({ ponto: daEmpresa(req, DB.ponto || []).slice(-100).reverse().map(p => ({ ...p, funcionario_nome: nomeFuncionarioPorId(p.funcionario_id, p.funcionario_nome) })) }));
 app.get('/api/rh/ponto/incompletos', (req, res) => {
-  const incompletos = daEmpresa(req, DB.ponto || []).filter(p => p.situacao === 'incompleto').map(p => ({ ...p, funcionario_nome: nomeFuncionarioPorId(p.funcionario_id, p.funcionario_nome), motivo: !p.entrada ? 'Sem entrada' : !p.saida ? 'Sem saída' : 'Dados parciais' }));
+  const incompletos = daEmpresa(req, DB.ponto || []).filter(p => p.situacao === 'incompleto').map(p => ({ ...p, funcionario_nome: nomeFuncionarioPorId(p.funcionario_id, p.funcionario_nome), motivo: !p.entrada ? 'Sem entrada' : !p.saida ? 'Em aberto — pendente de acerto (sem saída)' : 'Dados parciais' }));
   res.json({ incompletos });
 });
 app.post('/api/rh/ponto/registrar', (req, res) => {
@@ -13154,6 +13200,11 @@ app.post('/api/rh/ponto/registrar', (req, res) => {
   if (!func) return res.json({ erro: 'Funcionário não encontrado' });
   const data = req.body.data || hoje();
   let reg = daEmpresa(req, DB.ponto || []).find(p => Number(p.funcionario_id) === Number(func.id) && p.data_registro === data);
+  // Administrador não bate ponto + ciclo de 1 hora entre marcações:
+  // valida ANTES de criar/gravar qualquer coisa.
+  const novosPonto = {};
+  for (const c of PONTO_CAMPOS) if (req.body[c] !== undefined && String(req.body[c]).trim() !== '') novosPonto[c] = req.body[c];
+  if (!validarRegistroPonto(req, res, func, reg, novosPonto)) return;
   if (!reg) { reg = { id: nextId('ponto'), funcionario_id: func.id, data_registro: data, created_at: agora() }; DB.ponto.push(carimbarEmpresa(req, reg)); }
   // Só sobrescreve os campos enviados com valor: o QR manda só a entrada
   // (1ª leitura) ou só a saída (2ª leitura) e não pode apagar a outra; o
@@ -13173,7 +13224,7 @@ app.post('/api/rh/ponto/registrar', (req, res) => {
     extras = Math.max(0, horas - (func.jornada_diaria || 8));
     saldo = horas - (func.jornada_diaria || 8);
   } else situacao = 'incompleto';
-  Object.assign(reg, { funcionario_nome: func.nome, entrada, saida, saida_almoco, retorno_almoco, horas_trabalhadas: Number(horas.toFixed(2)), horas_extras: Number(extras.toFixed(2)), saldo_horas: Number(saldo.toFixed(2)), situacao });
+  Object.assign(reg, { funcionario_nome: func.nome, entrada, saida, saida_almoco, retorno_almoco, pendente_acerto: situacao !== 'completo', horas_trabalhadas: Number(horas.toFixed(2)), horas_extras: Number(extras.toFixed(2)), saldo_horas: Number(saldo.toFixed(2)), situacao });
   saveDB();
   res.json({ sucesso: true, registro: reg });
 });
@@ -19031,6 +19082,14 @@ app.post('/api/pdv/usuario/ponto', (req, res) => {
   const f = daEmpresa(req, DB.funcionarios || []).find(x => String(x.matricula) === String(matricula || ''));
   if (!f) return res.status(404).json({ erro: 'Funcionário não encontrado.' });
   if (!['entrada','saida_almoco','retorno_almoco','saida'].includes(acao)) return res.status(400).json({ erro: 'Ação inválida.' });
+  // Administrador não bate ponto (cargo de confiança) — nem pelo Meu Ponto.
+  if (ehAdminTotal(f) || ['admin','adm','administrador','administrador geral'].includes(String(f.role || f.perfil || '').trim().toLowerCase())) {
+    return erroPonto(req, res, 403, 'ponto-administrador', {
+      pt: 'Administrador não bate ponto (cargo de confiança). O registro de ponto é só para gerente para baixo.',
+      en: 'Administrators do not clock in (position of trust). Time clock is for managers and below only.',
+      es: 'El administrador no marca punto (cargo de confianza). El registro de punto es solo para gerente hacia abajo.'
+    });
+  }
   const dataHoje = hoje();
   const hora = horaSP();
   if (!DB.ponto) DB.ponto = [];
@@ -19046,6 +19105,15 @@ app.post('/api/pdv/usuario/ponto', (req, res) => {
   // Registros duplicados do dia (um por marcação, criados pelo bug) são
   // fundidos no primeiro: nenhuma marcação antiga se perde.
   const doDia = daEmpresa(req, DB.ponto || []).filter(p => (String(p.funcionario_matricula) === String(f.matricula) || Number(p.funcionario_id) === Number(f.id)) && String(p.data_registro) === dataHoje);
+  // Ciclo de 1 hora desde a última marcação (horário de São Paulo):
+  // tentativa antes da hora não grava e diz a partir de quando pode.
+  const regHoje = doDia.reduce((acc, p) => { for (const c of PONTO_CAMPOS) if (!acc[c] && p[c]) acc[c] = p[c]; return acc; }, {});
+  if (regHoje[acao]) return erroPonto(req, res, 422, 'ponto-ja-registrado', {
+    pt: 'A ' + PONTO_ROTULOS[acao] + ' de hoje já foi registrada às ' + regHoje[acao] + '.',
+    en: 'Today\'s ' + acao + ' was already recorded at ' + regHoje[acao] + '.',
+    es: 'El registro de ' + acao + ' de hoy ya fue hecho a las ' + regHoje[acao] + '.'
+  }, { campo: acao });
+  if (!validarRegistroPonto(req, res, f, regHoje, { [acao]: hora })) return;
   let reg = doDia[0];
   if (!reg) { reg = { id: nextId('ponto'), funcionario_id: f.id, funcionario_matricula: f.matricula, funcionario_nome: f.nome, data_registro: dataHoje, entrada: null, saida_almoco: null, retorno_almoco: null, saida: null, horas_trabalhadas: 0, horas_extras: 0, saldo_horas: 0, situacao: 'incompleto', created_at: agora() }; DB.ponto.push(carimbarEmpresa(req, reg)); }
   for (const dup of doDia.slice(1)) {
@@ -19061,6 +19129,7 @@ app.post('/api/pdv/usuario/ponto', (req, res) => {
     const horas = ((s - e) / 3600000) - intervalo;
     reg.horas_trabalhadas = Number(horas.toFixed(2)); reg.horas_extras = Number(Math.max(0, horas - (f.jornada_diaria || 8)).toFixed(2)); reg.saldo_horas = Number((horas - (f.jornada_diaria || 8)).toFixed(2)); reg.situacao = 'completo';
   } else reg.situacao = 'incompleto';
+  reg.pendente_acerto = reg.situacao !== 'completo';
   saveDB();
   res.json({ sucesso: true, registro: reg });
 });
