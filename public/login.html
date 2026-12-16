@@ -84,7 +84,7 @@ input:focus{border-color:#d4a72c;box-shadow:0 0 0 3px rgba(212,167,44,.18)}
   <div class="hint">Use as credenciais fornecidas pela administração. A diretoria de grupo de empresas entra aqui também, com o login próprio dela.</div>
   <a class="link-voltar" href="/criar-conta.html"><strong>Criar conta grátis por 30 dias</strong></a>
   <a class="link-voltar" href="/solicitar-senha.html">Bloqueei minha senha / esqueci a senha</a>
-  <a class="link-voltar" href="/site.html">← Voltar para a loja</a>
+  <a class="link-voltar" id="linkVoltarSite" href="/erp.html">← Voltar para o site</a>
   <a class="link-voltar" href="/erp.html">Conheça o <strong>LcA-ERP</strong> — sistema de gestão para comércio</a>
   <a class="link-voltar" href="https://sistemaedras.onrender.com/site" target="_blank" rel="noopener">Conheça também o <strong>EDRAS 360°</strong> — Grupo LcAdvisory</a>
   <button class="btn-limpar" onclick="sair()">Limpar sessão e tentar novamente</button>
@@ -97,10 +97,49 @@ function sair(){
   localStorage.removeItem('erp_token');
   localStorage.removeItem('token');
   try{ Object.keys(localStorage).filter(function(k){return k.indexOf('assados_logo_selecionada')===0;}).forEach(function(k){localStorage.removeItem(k);}); }catch(e){}
+  ajustarLinkVoltarSite();
   document.getElementById('error').textContent='Sessão limpa. Tente logar.';
   document.getElementById('ok').textContent='';
 }
 
+// "Voltar para o site": sem empresa conhecida neste aparelho, volta
+// para o site comercial do LcA-ERP (/erp.html) — nunca para a loja
+// do Assados. Com sessão conhecida, volta para a loja da PRÓPRIA
+// empresa (empresa 1/piloto mantém a dela, /site.html).
+function ajustarLinkVoltarSite(){
+  var link=document.getElementById('linkVoltarSite');
+  if(!link) return;
+  link.href='/erp.html';
+  link.textContent='← Voltar para o site';
+  try{
+    var u=JSON.parse(localStorage.getItem('erp_user')||'null');
+    var empresaId=Number(u&&u.empresa_id);
+    if(empresaId===1){ link.href='/site.html'; link.textContent='← Voltar para a loja'; }
+    else if(empresaId>1){
+      var loja=(u&&typeof u.loja_url==='string'&&u.loja_url.indexOf('/loja/')===0)?u.loja_url:('/loja/'+empresaId);
+      link.href=loja; link.textContent='← Voltar para a loja';
+    }
+  }catch(e){}
+}
+ajustarLinkVoltarSite();
+// Horário do cadastro da empresa (criado_em real do banco), sempre
+// em America/Sao_Paulo; sem criado_em válido mostra "—".
+function dataHoraCadastroEmpresa(iso){
+  if(!iso) return '—';
+  var d=new Date(iso);
+  if(isNaN(d)) return '—';
+  try{
+    return new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).format(d);
+  }catch(e){ return '—'; }
+}
+// Botão da escolha de empresa do master: nome + detalhe + cadastro,
+// com o rótulo em nó próprio para o i18n traduzir (pt/en/es).
+function preencherBotaoEmpresaMaster(b, emp, detalhe){
+  b.textContent='';
+  b.appendChild(document.createTextNode((emp.nome||('Empresa '+emp.empresa_id))+(detalhe?' — '+detalhe+' · ': ' — ')));
+  var rotulo=document.createElement('span'); rotulo.textContent='Cadastrada em'; b.appendChild(rotulo);
+  b.appendChild(document.createTextNode(' '+dataHoraCadastroEmpresa(emp.criado_em)));
+}
 var desafio2FA=null;
 function concluirLogin(j){
   const err=document.getElementById('error');
@@ -182,7 +221,7 @@ async function confirmarCodigo2FA(){
         var b=document.createElement('button'); b.type='button';
         b.style.cssText='display:block;width:100%;text-align:left;margin:8px 0 0;padding:12px 14px;border-radius:12px;border:1.5px solid rgba(212,167,44,.45);background:rgba(212,167,44,.08);font-weight:700;cursor:pointer;color:#f5e9c8';
         var detalhe=[emp.segmento_rotulo, emp.plano?('Plano '+emp.plano):'', emp.trial_ate?('Grátis até '+String(emp.trial_ate).slice(0,10).split('-').reverse().join('/')):''].filter(Boolean).join(' · ');
-        b.textContent=(emp.nome||('Empresa '+emp.empresa_id))+(detalhe?' — '+detalhe:'');
+        preencherBotaoEmpresaMaster(b, emp, detalhe);
         b.onclick=async function(){
           try{
             var r2=await fetch('/api/login?_cb='+Date.now(),{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({matricula:mat,senha:sen,empresa_id:emp.empresa_id}),cache:'no-store'});
@@ -272,7 +311,7 @@ async function fazerLogin(){
         var b=document.createElement('button'); b.type='button';
         b.style.cssText='display:block;width:100%;text-align:left;margin:8px 0 0;padding:12px 14px;border-radius:12px;border:1.5px solid rgba(212,167,44,.45);background:rgba(212,167,44,.08);font-weight:700;cursor:pointer;color:#f5e9c8';
         var detalhe=[emp.segmento_rotulo, emp.plano?('Plano '+emp.plano):'', emp.trial_ate?('Grátis até '+String(emp.trial_ate).slice(0,10).split('-').reverse().join('/')):''].filter(Boolean).join(' · ');
-        b.textContent=(emp.nome||('Empresa '+emp.empresa_id))+(detalhe?' — '+detalhe:'');
+        preencherBotaoEmpresaMaster(b, emp, detalhe);
         b.onclick=async function(){
           btn.disabled=true; btn.textContent='Entrando...';
           try{

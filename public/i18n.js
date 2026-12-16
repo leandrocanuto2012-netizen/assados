@@ -56,6 +56,8 @@
     ['Somente o ADM master pode trocar de empresa.', 'Only the master ADM can switch companies.', 'Solo el ADM master puede cambiar de empresa.'],
     ['Empresa inválida — escolha uma empresa da lista.', 'Invalid company — choose a company from the list.', 'Empresa inválida — elige una empresa de la lista.'],
     ['empresa atual', 'current company', 'empresa actual'],
+    ['Cadastrada em', 'Registered on', 'Registrada el'],
+    ['← Voltar para o site', '← Back to the site', '← Volver al sitio'],
 
     ['Excluir esta OS?', 'Delete this work order?', '¿Eliminar esta orden de servicio?'],
     ['Excluir esta entrega?', 'Delete this delivery?', '¿Eliminar esta entrega?'],

@@ -2089,6 +2089,7 @@ function resumoAssinatura(empresa, usuario) {
   return {
     empresa_id: Number(empresa.id),
     empresa_nome: empresa.nome || empresa.razao_social || ('Empresa ' + empresa.id),
+    criado_em: empresa.criado_em || null,
     situacao: estado.situacao,
     situacao_rotulo: assinatura.ROTULOS_SITUACAO[estado.situacao] || estado.situacao,
     plano: estado.plano,
@@ -2395,7 +2396,11 @@ function listaEmpresasMaster() {
       plano: estado.plano || empresa.plano || null,
       situacao: estado.situacao || null,
       trial_ate: estado.trial_ate || empresa.trial_ate || null,
-      status: empresa.status || null
+      status: empresa.status || null,
+      // Horário do cadastro: o criado_em real da linha da empresa no
+      // banco; empresa antiga sem o campo vai null (tela mostra "—",
+      // nunca uma data inventada).
+      criado_em: empresa.criado_em || null
     };
   });
 }
@@ -18530,7 +18535,7 @@ app.get('/api/admin/configuracoes', (req, res) => {
   const avisoConfig = (STATUS_BANCO.tabelas_com_erro || []).includes('configuracoes_sistema')
     ? 'A tabela configuracoes_sistema não foi encontrada no Supabase — rode a migração sql/15-folha-pagamento.sql (ela também cria essa tabela). Sem ela, o acesso remoto configurado não fica salvo após reiniciar.'
     : null;
-  res.json({ sucesso: true, admin: adminSemSenha(admin), acesso_remoto_url: configSistema('acesso_remoto_url', empresaIdDe(req)), empresa_matriz: empresaMatriz(empresaIdDe(req)), empresa_segmento: configSistema('empresa_segmento', empresaIdDe(req)) || '', empresa_logo: configSistema('empresa_logo', empresaIdDe(req)) || '', empresa_categorias: lerCategoriasEmpresa(empresaIdDe(req)), loja_slug: slugLojaEmpresa(empresaIdDe(req)), loja_url: caminhoLojaEmpresa(empresaIdDe(req)), versao_registro: versaoAtualRegistro(req, 'configuracoes_empresa', empresaIdDe(req)), aviso_config: avisoConfig });
+  res.json({ sucesso: true, admin: adminSemSenha(admin), acesso_remoto_url: configSistema('acesso_remoto_url', empresaIdDe(req)), empresa_matriz: empresaMatriz(empresaIdDe(req)), empresa_segmento: configSistema('empresa_segmento', empresaIdDe(req)) || '', empresa_logo: configSistema('empresa_logo', empresaIdDe(req)) || '', empresa_categorias: lerCategoriasEmpresa(empresaIdDe(req)), loja_slug: slugLojaEmpresa(empresaIdDe(req)), loja_url: caminhoLojaEmpresa(empresaIdDe(req)), empresa_criado_em: (empresaAssinaturaDe(empresaIdDe(req)) || {}).criado_em || null, versao_registro: versaoAtualRegistro(req, 'configuracoes_empresa', empresaIdDe(req)), aviso_config: avisoConfig });
 });
 app.post('/api/admin/configuracoes', async (req, res) => {
   if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador altera as Configurações.' });
@@ -18676,7 +18681,7 @@ app.post('/api/admin/configuracoes', async (req, res) => {
     salvarConfigSistema('empresa_matriz', JSON.stringify(empresa), empresaIdDe(req));
   }
   saveDB();
-  res.json({ sucesso: true, admin: adminSemSenha(admin), acesso_remoto_url: configSistema('acesso_remoto_url', empresaIdDe(req)), empresa_matriz: empresaMatriz(empresaIdDe(req)), empresa_segmento: configSistema('empresa_segmento', empresaIdDe(req)) || '', empresa_logo: configSistema('empresa_logo', empresaIdDe(req)) || '', empresa_categorias: lerCategoriasEmpresa(empresaIdDe(req)), loja_slug: slugLojaEmpresa(empresaIdDe(req)), loja_url: caminhoLojaEmpresa(empresaIdDe(req)), versao_registro: avancarVersaoRegistro(req, 'configuracoes_empresa', empresaIdDe(req)) });
+  res.json({ sucesso: true, admin: adminSemSenha(admin), acesso_remoto_url: configSistema('acesso_remoto_url', empresaIdDe(req)), empresa_matriz: empresaMatriz(empresaIdDe(req)), empresa_segmento: configSistema('empresa_segmento', empresaIdDe(req)) || '', empresa_logo: configSistema('empresa_logo', empresaIdDe(req)) || '', empresa_categorias: lerCategoriasEmpresa(empresaIdDe(req)), loja_slug: slugLojaEmpresa(empresaIdDe(req)), loja_url: caminhoLojaEmpresa(empresaIdDe(req)), empresa_criado_em: (empresaAssinaturaDe(empresaIdDe(req)) || {}).criado_em || null, versao_registro: avancarVersaoRegistro(req, 'configuracoes_empresa', empresaIdDe(req)) });
 });
 // Identidade pública da empresa — SEM autenticação (rota pública em
 // permissoes.js): só nome fantasia, segmento, logo e categorias, para a

@@ -40,7 +40,8 @@ test('lacunas das telas principais estão no dicionário', () => {
     'Notas fiscais', 'Autopeças e mecânica', 'Falar no WhatsApp',
     'Código do app, do e-mail ou de recuperação',
     'Plano depois dos 30 dias grátis (pode trocar depois)',
-    'Você está sem conexão', 'Tentar novamente', 'Painel', 'Assinatura'
+    'Você está sem conexão', 'Tentar novamente', 'Painel', 'Assinatura',
+    'Cadastrada em', '← Voltar para o site'
   ]) {
     assert.ok(js.includes("['" + chave + "'"), 'falta no dicionário: ' + chave);
   }
@@ -59,4 +60,22 @@ test('sem preços de plano nas superfícies públicas nem no dicionário', () =>
   assert.ok(erp.includes('Plano a definir com a equipe'));
   assert.ok(erp.includes('Projeto piloto: Assados Nobre'));
   assert.ok(erp.includes('Ecossistema LcAdvisory'));
+});
+
+test('voltar do login vai para o site comercial, nunca para a loja do Assados', () => {
+  const login = ler('public/login.html');
+  assert.ok(login.includes('id="linkVoltarSite" href="/erp.html"'));
+  assert.ok(!login.includes('<a class="link-voltar" href="/site.html">'));
+  assert.match(login, /empresaId===1/);
+  assert.match(login, /'\/loja\/'\+empresaId/);
+});
+
+test('horário do cadastro usa o criado_em real em America/Sao_Paulo', () => {
+  for (const tela of ['public/login.html', 'public/dashboard.html']) {
+    const html = ler(tela);
+    assert.ok(html.includes("timeZone:'America/Sao_Paulo'"), tela);
+    assert.ok(html.includes('dataHoraCadastroEmpresa'), tela);
+  }
+  const servidor = ler('server-supabase.js');
+  assert.match(servidor, /criado_em: empresa\.criado_em \|\| null/);
 });

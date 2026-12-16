@@ -2727,6 +2727,21 @@ function dataHojeLocal(){return new Date(Date.now()-new Date().getTimezoneOffset
 // Exibe um instante ISO (UTC, vindo do servidor) no fuso do navegador (São Paulo).
 // As telas de log fatiavam a string ISO direto (.slice(0,16)), mostrando a hora UTC.
 function dataHoraBRDe(iso){ var d=new Date(iso); return isNaN(d)?'':d.toLocaleString('pt-BR'); }
+/* Horário do cadastro da empresa: criado_em real do banco, sempre em
+   America/Sao_Paulo (independente do fuso do aparelho); empresa antiga
+   sem criado_em válido mostra "—", nunca data inventada. O rótulo vai
+   em <span> próprio para o i18n traduzir (pt/en/es). */
+function dataHoraCadastroEmpresa(iso){
+  if(!iso) return '—';
+  var d=new Date(iso);
+  if(isNaN(d)) return '—';
+  try{
+    return new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).format(d);
+  }catch(e){ return '—'; }
+}
+function rotuloCadastroEmpresaHtml(iso){
+  return '<span>Cadastrada em</span> ' + escaparHtmlIntegracao(dataHoraCadastroEmpresa(iso));
+}
 // Data local (AAAA-MM-DD) de um instante ISO — para comparar com <input type="date">.
 function dataLocalDe(iso){ var d=new Date(iso); if(isNaN(d)) return ''; return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10); }
 async function renderPontoUsuario(){
@@ -6443,7 +6458,10 @@ async function abrirTrocaEmpresaMaster(){
     b.className='btn '+(Number(emp.empresa_id)===atual?'btn-primary':'btn-secondary');
     b.style.cssText='display:block;width:100%;text-align:left;margin:8px 0 0;padding:12px 14px';
     const detalhe=[emp.segmento_rotulo, emp.plano?('Plano '+emp.plano):'', emp.trial_ate?('Grátis até '+dataBRDash(emp.trial_ate)):'', Number(emp.empresa_id)===atual?'empresa atual':''].filter(Boolean).join(' · ');
-    b.textContent=(emp.nome||('Empresa '+emp.empresa_id))+(detalhe?' — '+detalhe:'');
+    b.textContent='';
+    b.appendChild(document.createTextNode((emp.nome||('Empresa '+emp.empresa_id))+(detalhe?' — '+detalhe+' · ':' — ')));
+    const rotuloCadastro=document.createElement('span'); rotuloCadastro.textContent='Cadastrada em'; b.appendChild(rotuloCadastro);
+    b.appendChild(document.createTextNode(' '+dataHoraCadastroEmpresa(emp.criado_em)));
     b.onclick=async function(){
       if(Number(emp.empresa_id)===atual){ overlay.remove(); return; }
       b.disabled=true;
@@ -6672,6 +6690,7 @@ async function renderAssinatura(){
     + ' · Trial até: <b>' + dataBRDash(a.trial_ate) + '</b> · Vencimento: <b>' + dataBRDash(a.vencimento) + '</b>'
     + ' · Modo de cobrança do servidor: <b>' + escaparHtmlIntegracao(a.modo||'aviso') + '</b>'
     + (a.modo==='aviso' ? ' (nada bloqueia neste modo)' : '') + '</p>'
+    + '<p class="card-sub">' + rotuloCadastroEmpresaHtml(a.criado_em) + '</p>'
     + '<div class="grid-2" style="margin-top:16px">' + planosHtml + '</div>'
     + (a.situacao==='isenta'
       ? '<p style="margin-top:16px">Empresa isenta de cobrança da plataforma — nenhum pagamento é necessário.</p>'
@@ -8141,6 +8160,7 @@ async function renderPlataformaEmpresas(){
       + '<p style="margin:8px 0">' + escaparHtmlIntegracao(e.mensagem||'') + '</p>'
       + '<p class="card-sub">Plano: <b>' + escaparHtmlIntegracao(e.plano_rotulo||'não escolhido') + '</b> · Trial até ' + dataBRDash(e.trial_ate)
       + ' · Vencimento ' + dataBRDash(e.vencimento) + ' · Unidades: ' + (e.uso ? e.uso.unidades : '—') + ' · Grupo: ' + (e.uso && e.uso.grupo ? 'sim' : 'não') + '</p>'
+      + '<p class="card-sub">' + rotuloCadastroEmpresaHtml(e.criado_em) + '</p>'
       + pendentesHtml
       + '<div class="form-grid" style="margin-top:12px">'
       + '<div class="form-group"><label>Trocar plano</label><select id="platPlano' + e.empresa_id + '"><option value="essencial"' + (e.plano==='essencial'?' selected':'') + '>Essencial — R$ 79,90/mês</option><option value="completo"' + (e.plano==='completo'?' selected':'') + '>Completo — R$ 149,90/mês</option></select></div>'
@@ -8669,6 +8689,7 @@ async function renderAdminGeral(){
       + '<td style="text-align:right"><b>' + Number(e.unidades ? e.unidades.total : 0) + '</b>'
       + '<br><span class="card-sub">' + Number(e.unidades ? e.unidades.filiais : 0) + ' filial(is)</span></td>'
       + '<td><a href="' + escaparHtmlIntegracao(e.loja_url||'#') + '" target="_blank" rel="noopener">' + escaparHtmlIntegracao(e.loja_url||'') + '</a></td>'
+      + '<td>' + escaparHtmlIntegracao(dataHoraCadastroEmpresa(e.criado_em)) + '</td>'
       + '<td>' + (e.ultima_atividade_em ? escaparHtmlIntegracao(dataHoraBRDash(e.ultima_atividade_em)) : 'sem registro') + '</td>'
       + '<td>' + ponteTexto + '</td>'
       + '<td>' + (Number(e.empresa_id) !== 1
@@ -8692,7 +8713,7 @@ async function renderAdminGeral(){
     + '</div>'
     + '<div class="card" style="margin-top:14px"><div class="card-title"><i data-lucide="building-2"></i> Empresas cadastradas</div>'
     + ((r.empresas||[]).length
-      ? '<div style="overflow-x:auto"><table class="data-table"><thead><tr><th>Empresa</th><th>Plano / assinatura</th><th style="text-align:right">Usuários</th><th style="text-align:right">Unidades</th><th>Loja</th><th>Última atividade</th><th>Ponte EDRAS 360°</th><th>Ações</th></tr></thead><tbody>' + linhas + '</tbody></table></div>'
+      ? '<div style="overflow-x:auto"><table class="data-table"><thead><tr><th>Empresa</th><th>Plano / assinatura</th><th style="text-align:right">Usuários</th><th style="text-align:right">Unidades</th><th>Loja</th><th>Cadastrada em</th><th>Última atividade</th><th>Ponte EDRAS 360°</th><th>Ações</th></tr></thead><tbody>' + linhas + '</tbody></table></div>'
         + '<p class="card-sub" style="margin-top:10px">Última atividade = sessão de login mais recente ainda registrada no servidor; sem sessão registrada aparece “sem registro”. Ponte: autorizada/revogada/nunca, com quem e quando do registro da empresa.</p>'
       : '<p class="page-sub">Nenhuma empresa cadastrada.</p>')
     + '</div>'
@@ -9571,7 +9592,7 @@ async function renderConfiguracoes(){
   const segmentoSalvo = cfg.empresa_segmento || 'acougue';
   const logoSalva = cfg.empresa_logo || '';
   const catsAplicadas = Array.isArray(cfg.empresa_categorias) ? cfg.empresa_categorias : [];
-  const lojaUrl = cfg.loja_url || '/loja';
+  const lojaUrl = cfg.loja_url || (Number(currentUser && currentUser.empresa_id) > 1 ? '/loja/' + Number(currentUser.empresa_id) : (Number(currentUser && currentUser.empresa_id) === 1 ? '/loja' : '/erp.html'));
   const lojaUrlAbsoluta = location.origin + lojaUrl;
   const opcoesSegmento = Object.entries(SEGMENTOS_EMPRESA).map(([v, rotulo]) => `<option value="${v}" ${v === segmentoSalvo ? 'selected' : ''}>${escaparHtmlIntegracao(rotulo)}</option>`).join('');
   const opcoesLogoPronta = LOGOS_DISPONIVEIS.map(l => `<option value="${l.valor}">${escaparHtmlIntegracao(l.nome)}</option>`).join('');
@@ -9604,6 +9625,7 @@ async function renderConfiguracoes(){
     <div class="grid-2" style="margin-top:16px">
       <div class="card"><div class="card-title"><i data-lucide="building-2"></i> Dados da matriz / empresa</div>
         <p class="card-sub" style="margin:8px 0">Os dados da empresa são usados como emitente nas notas fiscais (NF-e/CT-e) e onde o sistema mostrar a empresa. Começam vazios — preencha e salve.</p>
+        <p class="card-sub" style="margin:8px 0">${rotuloCadastroEmpresaHtml(cfg.empresa_criado_em)}</p>
         <div class="form-grid">
           <div class="form-group" style="grid-column:1/-1"><label>Razão social</label><input id="cfgEmpRazao" value="${escaparHtmlIntegracao(emp.razao_social||'')}"></div>
           <div class="form-group"><label>Nome fantasia</label><input id="cfgEmpFantasia" value="${escaparHtmlIntegracao(emp.nome_fantasia||'')}"></div>
@@ -12969,7 +12991,13 @@ async function renderSitePedidos(){
   }
 }
 
-let siteLojaUrl='/loja';
+let siteLojaUrl='/erp.html';
+function lojaUrlPropriaEmpresa(url){
+  const empresaId = Number(currentUser && currentUser.empresa_id);
+  if(url && url !== '/loja') return url;
+  if(empresaId > 1) return '/loja/' + empresaId;
+  return empresaId === 1 ? '/loja' : '/erp.html';
+}
 async function copiarLinkEditorSite(){
   const status=document.getElementById('siteLojaStatus');
   const url=location.origin+siteLojaUrl;
@@ -12982,7 +13010,7 @@ async function copiarLinkEditorSite(){
 }
 async function renderEditorSite(){
   const c=document.getElementById('content');
-  c.innerHTML=`<h1 class="page-title">Editar Site da Loja</h1><p class="page-sub">Personalize a loja online sem alterar código. Pedidos do site aparecem em Vendas → Pedidos / iFood.<br>Endereço da sua loja: <a id="siteLojaLink" href="/loja" target="_blank" rel="noopener">carregando…</a> <button class="btn btn-sm btn-secondary" onclick="copiarLinkEditorSite()">Copiar link</button> <span id="siteLojaStatus"></span></p>
+  c.innerHTML=`<h1 class="page-title">Editar Site da Loja</h1><p class="page-sub">Personalize a loja online sem alterar código. Pedidos do site aparecem em Vendas → Pedidos / iFood.<br>Endereço da sua loja: <a id="siteLojaLink" href="${lojaUrlPropriaEmpresa()}" target="_blank" rel="noopener">carregando…</a> <button class="btn btn-sm btn-secondary" onclick="copiarLinkEditorSite()">Copiar link</button> <span id="siteLojaStatus"></span></p>
   <div class="card"><div class="form-grid">
     <div class="form-group"><label>Nome da loja</label><input id="siteNome"></div><div class="form-group"><label>Título da página</label><input id="siteTitulo"></div>
     <div class="form-group" style="grid-column:1/-1"><label>Descrição da vitrine</label><textarea id="siteDescricao" rows="2"></textarea></div>
@@ -12997,9 +13025,9 @@ async function renderEditorSite(){
     <div class="form-group"><label>Taxa de entrega (R$)</label><input id="siteTaxaEntrega" type="number" min="0" step="0.01"></div>
     <div class="form-group"><label>Instagram (URL)</label><input id="siteInstagram" placeholder="https://instagram.com/..."></div><div class="form-group"><label>Facebook (URL)</label><input id="siteFacebook" placeholder="https://facebook.com/..."></div>
     <div class="form-group"><label>WhatsApp (código do país + número)</label><input id="siteWhatsapp" placeholder="5541999999999"></div>
-  </div><div style="display:flex;gap:10px;align-items:center;margin-top:18px;flex-wrap:wrap"><button class="btn btn-primary" onclick="salvarEditorSite()"><i data-lucide="save"></i> Salvar alterações</button><a class="btn btn-secondary" id="siteAbrirLoja" href="/loja" target="_blank" rel="noopener">Abrir loja</a><span id="siteSaveMsg" class="page-sub"></span></div></div>`;
+  </div><div style="display:flex;gap:10px;align-items:center;margin-top:18px;flex-wrap:wrap"><button class="btn btn-primary" onclick="salvarEditorSite()"><i data-lucide="save"></i> Salvar alterações</button><a class="btn btn-secondary" id="siteAbrirLoja" href="${lojaUrlPropriaEmpresa()}" target="_blank" rel="noopener">Abrir loja</a><span id="siteSaveMsg" class="page-sub"></span></div></div>`;
   const r=await apiGET('/api/site/config');siteConfigDraft=r.config||{};
-  siteLojaUrl=(r.empresa&&r.empresa.loja_url)||siteConfigDraft.loja_url||'/loja';
+  siteLojaUrl=lojaUrlPropriaEmpresa((r.empresa&&r.empresa.loja_url)||siteConfigDraft.loja_url);
   const linkLoja=document.getElementById('siteLojaLink');
   if(linkLoja){ linkLoja.href=siteLojaUrl; linkLoja.textContent=location.origin+siteLojaUrl; }
   const abrirLoja=document.getElementById('siteAbrirLoja');
@@ -13019,13 +13047,13 @@ async function salvarEditorSite(){
   // Confirma que o servidor persistiu: lê a configuração de volta.
   const conf=await apiGET('/api/site/config');
   siteConfigDraft=(conf&&conf.config)||r.config;
-  siteLojaUrl=(conf&&conf.empresa&&conf.empresa.loja_url)||(siteConfigDraft&&siteConfigDraft.loja_url)||(r.empresa&&r.empresa.loja_url)||siteLojaUrl||'/loja';
+  siteLojaUrl=lojaUrlPropriaEmpresa((conf&&conf.empresa&&conf.empresa.loja_url)||(siteConfigDraft&&siteConfigDraft.loja_url)||(r.empresa&&r.empresa.loja_url)||siteLojaUrl);
   const linkLoja=document.getElementById('siteLojaLink');
   if(linkLoja){ linkLoja.href=siteLojaUrl; linkLoja.textContent=location.origin+siteLojaUrl; }
   const abrirLoja=document.getElementById('siteAbrirLoja');
   if(abrirLoja) abrirLoja.href=siteLojaUrl;
   document.getElementById('siteSaveMsg').textContent='Site salvo no servidor ✓';
-  setTimeout(()=>{ window.open((siteLojaUrl==='/loja'?'/site.html':siteLojaUrl)+'?_='+Date.now(), '_blank'); }, 800);
+  setTimeout(()=>{ const destinoLoja=lojaUrlPropriaEmpresa(siteLojaUrl); window.open((destinoLoja==='/loja'?'/site.html':destinoLoja)+'?_='+Date.now(), '_blank'); }, 800);
 }
 
 // ===== Atendimento WhatsApp =====
