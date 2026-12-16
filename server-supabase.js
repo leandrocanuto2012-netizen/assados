@@ -19476,7 +19476,7 @@ const SEGMENTOS_ALIMENTACAO = ['acougue', 'mercearia', 'padaria', 'restaurante']
 // primeiro_acesso_estado, JSON por empresa) — nunca no aparelho.
 // Empresa 1 (piloto, já em operação) e sessão master não passam pelo
 // assistente; funcionário comum também não (quem configura é o ADM).
-const MODULOS_BASE_PRIMEIRO_ACESSO = ['dashboard', 'caixa', 'pdv', 'vendas', 'estoque', 'compras', 'contas', 'financeiro', 'fluxo-caixa', 'notas-fiscais', 'notas', 'boletos', 'clientes', 'crm', 'clientes-crm', 'crm_leads', 'funcionarios', 'ponto', 'meeting', 'agenda', 'post-its', 'calculadora', 'configuracoes'];
+const MODULOS_BASE_PRIMEIRO_ACESSO = ['dashboard', 'caixa', 'pdv', 'vendas', 'estoque', 'compras', 'contas', 'financeiro', 'fluxo-caixa', 'notas-fiscais', 'notas', 'boletos', 'clientes', 'crm', 'clientes-crm', 'crm_leads', 'funcionarios', 'ponto', 'meeting', 'agenda', 'post-its', 'calculadora', 'configuracoes', 'integracoes', 'transporte', 'patrimonio', 'imoveis', 'unidades', 'seguranca', 'corretores', 'ia-vendas', 'meta-ia'];
 const MODULOS_ALIMENTACAO_PRIMEIRO_ACESSO = ['comandas', 'comandas-mesas', 'fichas-tecnicas', 'ordens-servico', 'producao', 'producao-controle'];
 const MODULOS_EXTRAS_PRIMEIRO_ACESSO = {
   acougue: ['comandas', 'pedidos', 'fichas-tecnicas', 'producao', 'producao-controle', 'eventos'],
@@ -19501,6 +19501,16 @@ function modulosDoSegmentoPrimeiroAcesso(segmento) {
   const alimentacao = ['acougue', 'mercearia', 'padaria', 'restaurante', 'pizzaria'].includes(seg)
     ? MODULOS_ALIMENTACAO_PRIMEIRO_ACESSO : [];
   return [...new Set([...MODULOS_BASE_PRIMEIRO_ACESSO, ...(MODULOS_EXTRAS_PRIMEIRO_ACESSO[seg] || []), ...alimentacao])];
+}
+// Catálogo geral (2026-12-16): empresa pode ativar qualquer módulo em
+// qualquer segmento (Corretores, IA, Meta IA, Segurança etc.). O mapa
+// do segmento é só a sugestão do primeiro acesso; a validação do que
+// foi marcado usa o catálogo inteiro, senão o servidor descartava em
+// silêncio módulo fora do segmento e ele revertia desmarcado.
+function catalogoGeralModulos() {
+  return [...new Set([...MODULOS_BASE_PRIMEIRO_ACESSO,
+    ...Object.values(MODULOS_EXTRAS_PRIMEIRO_ACESSO).flat(),
+    ...MODULOS_ALIMENTACAO_PRIMEIRO_ACESSO])];
 }
 // Dependências entre módulos (2026-12-15): espelha DEPENDENCIAS_MODULOS
 // do dashboard. Ao concluir o primeiro acesso, o servidor fecha as
@@ -19583,7 +19593,7 @@ app.post('/api/primeiro-acesso/concluir', async (req, res) => {
   if (!SEGMENTOS_EMPRESA[segmento]) {
     return res.status(400).json({ sucesso: false, erro: 'Escolha o segmento da empresa.' });
   }
-  const permitidos = modulosDoSegmentoPrimeiroAcesso(segmento);
+  const permitidos = catalogoGeralModulos(); // qualquer modulo, qualquer segmento
   const modulos = fecharDependenciasPrimeiroAcesso([...new Set((Array.isArray(b.modulos) ? b.modulos : [])
     .map(m => String(m || '').trim()).filter(m => permitidos.includes(m)))], permitidos);
   if (!modulos.length) {
@@ -19684,7 +19694,7 @@ app.post('/api/primeiro-acesso/modulos', async (req, res) => {
   const anterior = estadoPrimeiroAcesso(empresaId) || {};
   const segmento = String(b.segmento || anterior.segmento || configSistema('empresa_segmento', empresaId) || '').trim();
   if (!SEGMENTOS_EMPRESA[segmento]) return res.status(400).json({ sucesso: false, erro: 'Escolha o segmento da empresa.' });
-  const permitidos = modulosDoSegmentoPrimeiroAcesso(segmento);
+  const permitidos = catalogoGeralModulos(); // qualquer modulo, qualquer segmento
   const modulos = fecharDependenciasPrimeiroAcesso([...new Set((Array.isArray(b.modulos) ? b.modulos : []).map(m => String(m || '').trim()).filter(m => permitidos.includes(m)))], permitidos);
   if (!modulos.length) return res.status(400).json({ sucesso: false, erro: 'Escolha pelo menos um módulo para utilizar.' });
   for (const essencial of ['dashboard', 'configuracoes']) if (!modulos.includes(essencial)) modulos.push(essencial);

@@ -10506,9 +10506,12 @@ function atualizarMapaSegmento(){
   /* Módulos ativos da empresa (2026-12-16): a escolha do primeiro
      acesso filtra menu/cards/telas; aqui o ADM reativa ou desativa.
      Sem seleção salva, todos vêm marcados (nada some). */
-  const mapa = [...mapaModulosSegmento(seg)];
+  /* Catálogo geral (2026-12-16): a empresa pode ativar qualquer
+     módulo em qualquer segmento; os do segmento vêm primeiro. */
+  const doSegmento = [...mapaModulosSegmento(seg)];
+  const mapa = [...doSegmento, ...[...MODULOS_MAPA_UNIVERSO].filter(id => !doSegmento.includes(id))];
   const ativos = Array.isArray(modulosEscolhidosPrimeiroAcesso) && modulosEscolhidosPrimeiroAcesso.length
-    ? modulosEscolhidosPrimeiroAcesso : mapa;
+    ? modulosEscolhidosPrimeiroAcesso : doSegmento;
   el.innerHTML = '<b>Módulos ativos da empresa</b> — desmarcado some do menu e não abre. '
     + 'Dependências são marcadas automaticamente ao salvar.'
     + '<div style="display:flex;gap:8px;margin:8px 0">'
