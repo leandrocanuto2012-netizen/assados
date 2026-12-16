@@ -13897,7 +13897,7 @@ const BOT_CONHECIMENTO_MAX_TOTAL = 3000000;
 const BOT_CONHECIMENTO_TESTE = {
   id: 'kb-teste-azul42',
   titulo: 'TESTE de conhecimento (apagar depois no master) — código de conferência',
-  conteudo: 'O código interno de conferência da mercearia é AZUL-42. Este é um fato de teste incluído só para verificar se o bot responde usando a base de conhecimento do segmento certo e citando a fonte.',
+  conteudo: 'Regra do negócio (teste): o código interno de conferência da mercearia é AZUL-42 e toda conferência de mercadoria deve começar pedindo esse código ao conferente. Este é um fato/regra de teste incluído só para verificar se o bot segue a regra da base de conhecimento do segmento certo e cita a fonte.',
   segmento: 'mercearia', empresa_id: null, empresa_nome: null,
   ativo: true, fonte_tipo: 'texto', teste: true
 };
@@ -14090,7 +14090,7 @@ function responderBot(mensagem, empresaId) {
   // Pergunta conceitual/contábil consulta PRIMEIRO a base de conhecimento
   // do segmento/empresa; sem item na base, responde o conceito geral
   // correto (ou admite que ainda não tem) — nunca desvia para pagamento.
-  const conceitual = /\b(o que e|o que sao|significa|conceito|contabilidade|contabil|debito|credito|ativo|passivo|balanco patrimonial|dre|margem|markup|juros|diferenca entre|explique|explica)\b/.test(msg)
+  const conceitual = /\b(o que e|o que sao|significa|conceito|contabilidade|contabil|debito|credito|ativo|passivo|balanco patrimonial|dre|margem|markup|juros|diferenca entre|explique|explica|regra|codigo|conferencia|procedimento|como devo|o que fazer|qual e o)\b/.test(msg)
     && !/\b(entrega|horario|cardapio|catalogo|pedido|encomenda)\b/.test(msg);
   if (conceitual) {
     const conhecimento = buscarBotConhecimento(mensagem, id);
@@ -14115,6 +14115,16 @@ function responderBot(mensagem, empresaId) {
     }
     return humanizar('Ainda não tenho esse conhecimento na minha base para responder com segurança. 📒',
       { pergunta: 'Se quiser, o administrador geral pode incluir esse conteúdo na base do bot e eu passo a responder citando a fonte. Posso te ajudar com outra coisa?' });
+  }
+
+  // Regra incluída na base vira comportamento: se a pergunta casa forte
+  // com conhecimento do segmento/empresa, o bot segue a regra e cita a
+  // fonte, antes das respostas prontas de catálogo/entrega/horário.
+  if (!/\b(preco|quanto custa|cardapio|catalogo|entrega|horario|pagamento|pagar|pago)\b/.test(msg)) {
+    const conhecimentoRegra = buscarBotConhecimento(mensagem, id);
+    if (conhecimentoRegra) {
+      return humanizar(conhecimentoRegra.trecho, { pergunta: 'Fonte: ' + conhecimentoRegra.titulo + '. Posso te ajudar em mais alguma coisa? 😊' });
+    }
   }
 
   const nome = nomeDoBot(id);
