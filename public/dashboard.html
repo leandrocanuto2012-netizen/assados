@@ -616,6 +616,26 @@ table.data-table{font-size:13px}
   .card{padding:16px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* Padrão do painel: grade única, campos alinhados na mesma linha,
+   largura padrão, nada perdido no espaço nem vazando. */
+#content .card{margin-bottom:16px}
+#content .form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;align-items:end}
+#content .form-group{min-width:0;margin:0}
+#content .form-group>label{display:block;margin-bottom:6px;font-size:13px;font-weight:600}
+#content .form-group input,#content .form-group select,#content .form-group textarea{width:100%;max-width:100%;box-sizing:border-box}
+#content input,#content select,#content textarea{max-width:100%;box-sizing:border-box}
+#content table{width:100%;border-collapse:collapse}
+#content .table-wrap,#content .tabela-wrap{overflow-x:auto}
+#content .form-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:16px}
+.perm-grupo{border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin-top:12px}
+.perm-grupo-titulo{font-size:13px;font-weight:700;letter-spacing:.02em;margin-bottom:10px}
+.perm-grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px 16px}
+.perm-item{display:flex;align-items:center;gap:8px;font-size:13px;line-height:1.35;min-height:28px;padding:4px 8px;border-radius:8px;background:rgba(15,23,42,.03)}
+.perm-item input{flex:0 0 auto;width:16px;height:16px;margin:0}
+.perm-item.so-adm{opacity:.55}
+.perm-linha{display:grid;grid-template-columns:1fr auto;gap:8px 14px;align-items:center;padding:14px;border:1px solid var(--border);border-radius:12px;margin-bottom:10px}
+@media(max-width:760px){.perm-grade{grid-template-columns:1fr}.perm-linha{grid-template-columns:1fr}#content .form-grid{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -798,7 +818,6 @@ table.data-table{font-size:13px}
       <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="landmark"></i> Gestão <i data-lucide="chevron-down" class="chev"></i></div>
       <div class="menu-items">
         <div class="menu-item" data-view="permissoes" onclick="showView('permissoes')"><i data-lucide="shield-check"></i> Permissões de Acesso</div>
-        <div class="menu-item" data-view="gestao-sap" onclick="showView('gestao-sap')"><i data-lucide="calculator"></i> Contabilidade — DRE, Plano de contas, Balancete e Balanço</div>
         <div class="menu-item" data-view="configuracoes" onclick="showView('configuracoes')"><i data-lucide="settings"></i> Configurações</div>
         <div class="menu-item" data-view="grupo-empresas" onclick="showView('grupo-empresas')"><i data-lucide="landmark"></i> Grupo de empresas</div>
         <div class="menu-item" data-view="assinatura" onclick="showView('assinatura')"><i data-lucide="receipt-text"></i> Assinatura</div>
@@ -1617,7 +1636,7 @@ function salvarEnderecoServidor(){
   var url = inp ? inp.value.trim() : '';
   try{ if(url) localStorage.setItem('assados_api_url', url); else localStorage.removeItem('assados_api_url'); }catch(e){}
   try{ if(window.__assadosLocal) window.__assadosLocal.state.servidor.url = url; }catch(e){}
-  toast('Endereço do servidor salvo neste aparelho: ' + (url || API_BASE));
+  toast('Endereço do servidor salvo: ' + (url || API_BASE));
   atualizarIndicadorConexao();
 }
 function atualizarIndicadorConexao(){
@@ -1766,7 +1785,7 @@ const MODULO_DONO_DA_TELA = {
   'fornecedores': 'compras',
   'caixas-adm': 'caixa', 'pdv-usuario': 'pdv', 'configuracao-pdv': 'pdv', 'pdv-emergencial': 'pdv',
   'ponto-usuario': 'ponto',
-  'tesouraria': 'contas', 'autorizacoes': 'contas', 'gestao-sap': 'financeiro',
+  'tesouraria': 'contas', 'autorizacoes': 'contas',
   'tesouraria-bancos': 'financeiro', 'conciliacao': 'financeiro', 'movimentos': 'financeiro',
   'site-config': 'pedidos-site', 'site-stats': 'pedidos-site', 'site-clientes': 'pedidos-site',
   'site-pedidos': 'pedidos-site', 'site-eventos': 'pedidos-site', 'atendimento': 'pedidos-site',
@@ -1786,16 +1805,8 @@ const TELAS_SEMPRE_VISIVEIS = ['dashboard', 'configuracoes', 'permissoes', 'assi
   'controle-matriz', 'auditoria', 'auditoria-exclusoes', 'recrutamento', 'avaliacao-pessoas',
   'avaliacao-lideranca', 'minha-avaliacao', 'termometro-lideranca', 'consultas-usuario'];
 function moduloPermitidoPeloSegmento(view){
-  /* Segurança Corporativa: aba do segmento (2026-12-16) — aparece para
-     empresa do segmento ou que escolheu módulos seg-* no primeiro
-     acesso; a aba única acompanha qualquer módulo seg-* escolhido. */
-  if (typeof view === 'string' && view.startsWith('seg-')) {
-    const escolhidos = Array.isArray(modulosEscolhidosPrimeiroAcesso) ? modulosEscolhidosPrimeiroAcesso : [];
-    if (empresaSegmento !== 'seguranca_corporativa' && !escolhidos.some(m => String(m).startsWith('seg-'))) return false;
-    if (view === 'seg-corporativa') return true;
-    if (escolhidos.length && !escolhidos.includes(view)) return false;
-    return true;
-  }
+  /* Segurança Corporativa: módulos só existem neste segmento. */
+  if (typeof view === 'string' && view.startsWith('seg-') && empresaSegmento !== 'seguranca_corporativa') return false;
   /* Módulos escolhidos no primeiro acesso: fora da escolha, some do
      menu, dos cards e não abre. Quem marcou todos continua completo;
      sem seleção (piloto/empresa antiga) nada muda. ADM reativa em
@@ -2756,14 +2767,14 @@ function perfilPersonalizadoDoUsuario(){
     caixa:['pdv-usuario','caixa','ponto-usuario','pedidos-site'],
     vendedor:['pdv-usuario','caixa','vendas','comandas','clientes','pedidos-site','atendimento','crm','clientes-crm','crm_leads'],
     atendente:['pdv-usuario','caixa','clientes','ponto-usuario'],
-    financeiro:['contas','tesouraria','fluxo-caixa','conciliacao','boletos','notas-fiscais','vendas','pedidos-site','gestao-sap','financeiro'],
+    financeiro:['contas','tesouraria','fluxo-caixa','conciliacao','boletos','notas-fiscais','vendas','pedidos-site'],
     rh:['funcionarios','cargos','ponto','ferias','holerites','rescisao','documentos-rh','checklists','rh-folha'],
     supervisor:[...MODULOS_SEG_CORP_FRONT,'caixa','vendas','comandas','clientes','produtos','fornecedores','compras','devolucoes','estoque','ponto','checklists','logistica','chamados','pedidos-site','crm','clientes-crm','crm_leads'],
     vigilante:['ponto-usuario','seg-monitoria','seg-online','seg-panicos','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes'],
     'lider-posto':[...MODULOS_SEG_CORP_FRONT,'ponto','checklists','chamados'],
     'supervisor-seguranca':[...MODULOS_SEG_CORP_FRONT,'ponto','checklists','chamados','logistica','crm','clientes-crm','crm_leads'],
     'coordenador-operacional':[...MODULOS_SEG_CORP_FRONT,'funcionarios','cargos','ponto','checklists','chamados','logistica','crm','clientes-crm','crm_leads','contas'],
-    gerente:[...MODULOS_SEG_CORP_FRONT,'caixa','pdv-emergencial','configuracao-pdv','produtos','clientes','fornecedores','funcionarios','cargos','unidades','patrimonio','imoveis','fichas-tecnicas','ordens-servico','producao','vendas','comandas','pedidos-site','eventos','estoque','compras','devolucoes','contas','tesouraria','notas-fiscais','boletos','ifood','integracoes','metas','autorizacoes','ponto','ferias','holerites','rescisao','documentos-rh','logistica','checklists','chamados','protocolo-entregas','pdv','financeiro','gestao-sap','tesouraria-bancos','notas','comandas-mesas','pedidos','clientes-crm','estoque-wms','producao-controle','frota','meeting','crm','clientes-crm','crm_leads']
+    gerente:[...MODULOS_SEG_CORP_FRONT,'caixa','pdv-emergencial','configuracao-pdv','produtos','clientes','fornecedores','funcionarios','cargos','unidades','patrimonio','imoveis','fichas-tecnicas','ordens-servico','producao','vendas','comandas','pedidos-site','eventos','estoque','compras','devolucoes','contas','tesouraria','notas-fiscais','boletos','ifood','integracoes','metas','autorizacoes','ponto','ferias','holerites','rescisao','documentos-rh','logistica','checklists','chamados','protocolo-entregas','pdv','financeiro','tesouraria-bancos','notas','comandas-mesas','pedidos','clientes-crm','estoque-wms','producao-controle','frota','meeting','crm','clientes-crm','crm_leads']
   };
   const nivelInformado=Number(currentUser?.nivel_permissao||0);
   const niveis={operador:1,producao:2,'produção':2,caixa:3,vendedor:3,atendente:3,supervisor:4,financeiro:4,rh:4,gerente:5,vigilante:2,'lider-posto':4,'supervisor-seguranca':4,'coordenador-operacional':5};
@@ -2773,7 +2784,7 @@ function perfilPersonalizadoDoUsuario(){
     2:['fichas-tecnicas','ordens-servico','producao','estoque'],
     3:['caixa','vendas','comandas','clientes','pedidos-site','atendimento','eventos','crm','clientes-crm','crm_leads'],
     4:[...MODULOS_SEG_CORP_FRONT,'produtos','fornecedores','compras','devolucoes','metas','ponto','checklists','logistica','chamados','protocolo-entregas','gerente','clientes','crm','clientes-crm','crm_leads'],
-    5:[...MODULOS_SEG_CORP_FRONT,'caixa','pdv-emergencial','configuracao-pdv','produtos','clientes','fornecedores','funcionarios','cargos','unidades','patrimonio','imoveis','fichas-tecnicas','ordens-servico','producao','vendas','comandas','pedidos-site','eventos','estoque','compras','devolucoes','contas','tesouraria','notas-fiscais','boletos','ifood','integracoes','metas','autorizacoes','ponto','ferias','holerites','rescisao','documentos-rh','logistica','checklists','chamados','protocolo-entregas','pdv','financeiro','gestao-sap','tesouraria-bancos','notas','comandas-mesas','pedidos','clientes-crm','estoque-wms','producao-controle','frota','meeting','crm','clientes-crm','crm_leads']
+    5:[...MODULOS_SEG_CORP_FRONT,'caixa','pdv-emergencial','configuracao-pdv','produtos','clientes','fornecedores','funcionarios','cargos','unidades','patrimonio','imoveis','fichas-tecnicas','ordens-servico','producao','vendas','comandas','pedidos-site','eventos','estoque','compras','devolucoes','contas','tesouraria','notas-fiscais','boletos','ifood','integracoes','metas','autorizacoes','ponto','ferias','holerites','rescisao','documentos-rh','logistica','checklists','chamados','protocolo-entregas','pdv','financeiro','tesouraria-bancos','notas','comandas-mesas','pedidos','clientes-crm','estoque-wms','producao-controle','frota','meeting','crm','clientes-crm','crm_leads']
   };
   const modulos=(especiais[r]||porNivel[nivel]||[]).filter(modulo=>!MODULOS_SO_ADM_FRONT.includes(String(modulo)));
   return {id:'nivel-'+nivel,nome:r?r.charAt(0).toUpperCase()+r.slice(1):['','Apenas Ponto','Produção','Vendas','Supervisor','Gerente'][nivel],modulos:[...new Set([...comuns,...modulos])],padrao:true};
@@ -3603,7 +3614,7 @@ async function salvarBancoApiConfig(){
 }
 function htmlSecaoBancoApiPix(){
   return `<div class="card"><div class="card-title"><i data-lucide="landmark"></i> Banco / API Pix</div>
-    <p class="card-sub" style="margin:8px 0 14px">Cadastro para a integração futura com a API do banco (Pix direto no caixa, com recebimento e pagamento automáticos). Hoje a confirmação de Pix/transferência/cartão é visual; a integração em si ainda não existe — aqui ficam só os dados para cadastrar quando ela chegar, sem precisar codar. Valores guardados no servidor; só o ADM vê/edita; segredos aparecem mascarados.</p>
+    <p class="card-sub" style="margin:8px 0 14px">Cadastro para a integração futura com a API do banco (Pix direto no caixa, com recebimento e pagamento automáticos). Hoje a confirmação de Pix/transferência/cartão é visual; a integração em si ainda não existe — aqui ficam só os dados para cadastrar quando ela chegar. Valores guardados no servidor; só o ADM vê/edita; segredos aparecem mascarados.</p>
     <div id="bancoApiStatus" style="margin-bottom:10px"><span class="muted">Carregando...</span></div>
     <div class="form-grid">
       <div class="form-group"><label>Banco / provedor</label><input id="bancoApiBanco" placeholder="Ex.: Banco do Brasil, Itaú, Mercado Pago..."></div>
@@ -3625,7 +3636,7 @@ async function inicializarSecaoBancoApiPix(){
   preencherBancoApiConfig(r.config);
   const st = r.status||{};
   box.innerHTML = st.configurada
-    ? `<span class="badge ok">API configurada — ${escaparHtmlIntegracao(st.banco||'')} (${escaparHtmlIntegracao(st.ambiente||'')})${st.tem_chave_pix?' · chave Pix cadastrada':''}${st.tem_webhook?' · webhook cadastrado':''}</span> <span class="muted" style="font-size:12px">A integração (chamar a API) ainda é um passo futuro.</span>`
+    ? `<span class="badge ok">Dados do banco cadastrados — ${escaparHtmlIntegracao(st.banco||'')} (${escaparHtmlIntegracao(st.ambiente||'')})${st.tem_chave_pix?' · chave Pix cadastrada':''}${st.tem_webhook?' · webhook cadastrado':''}</span> <span class="muted" style="font-size:12px">A ligação com o banco ainda é um passo futuro.</span>`
     : `<span class="badge warn">API não configurada</span> <span class="muted" style="font-size:12px">Preencha os campos para cadastrar quando a API chegar.</span>`;
 }
 // ===== CAIXA / PDV =====
@@ -5470,8 +5481,8 @@ function modalFichaTecnica(ficha={}){
         <div class="form-group"><label>Min. Produzir</label><input id="ftProd" type="number" value="45"></div>
         <div class="form-group"><label>Min. Embalar</label><input id="ftEmb" type="number" value="20"></div>
         <div class="form-group"><label>Min. Caixas/Envio</label><input id="ftAcond" type="number" value="15"></div>
-        <div class="form-group" style="grid-column:1/-1"><label>Insumos (JSON)</label><textarea id="ftInsumos" rows="2">[]</textarea></div>
-        <div class="form-group" style="grid-column:1/-1"><label>Passos (JSON: [{"ordem":1,"descricao":"...","duracao_min":10}])</label><textarea id="ftPassos" rows="3">[]</textarea></div>
+        <div class="form-group" style="grid-column:1/-1"><label>Insumos</label><textarea id="ftInsumos" rows="2">[]</textarea></div>
+        <div class="form-group" style="grid-column:1/-1"><label>Passos da produção</label><textarea id="ftPassos" rows="3">[]</textarea></div>
         <div class="form-group" style="grid-column:1/-1"><label>Dicas</label><textarea id="ftDicas" rows="2"></textarea></div>
       </div>
       <div class="form-actions"><button class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Cancelar</button>
@@ -6619,7 +6630,7 @@ async function modalRemessa(){
         <div class="form-group"><label>Tipo</label><select id="rmTipo"><option>produtos</option><option>malote</option><option>valores</option><option>misto</option></select></div>
         <div class="form-group"><label>Destino</label><select id="rmDest">${filiais.map(u=>`<option value="${u.id}">${u.nome || ('Filial ' + u.id)}</option>`).join('')}</select></div>
         <div class="form-group"><label>Valor Malote (R$)</label><input id="rmMalote" type="number" step="0.01" value="0"></div>
-        <div class="form-group" style="grid-column:1/-1"><label>Itens (JSON: [{"produto_id":1,"quantidade":50}])</label><textarea id="rmItens" rows="2">[]</textarea></div>
+        <div class="form-group" style="grid-column:1/-1"><label>Itens</label><textarea id="rmItens" rows="2">[]</textarea></div>
         <div class="form-group" style="grid-column:1/-1"><label>Observação</label><input id="rmObs"></div>
       </div>
       <div class="form-actions"><button class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Cancelar</button>
@@ -7065,7 +7076,7 @@ async function renderAssinatura(){
             + '<button class="btn btn-secondary" onclick="copiarChavePixAssinatura()">Copiar chave</button></div>'
             + (pix.nome ? '<p class="card-sub" style="margin-top:6px">Recebedor: ' + escaparHtmlIntegracao(pix.nome) + '</p>' : '')
             + '<p class="card-sub" style="margin-top:6px">' + escaparHtmlIntegracao(pix.instrucoes||'') + '</p>'
-          : '<p style="color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:12px;margin:8px 0">A chave Pix da plataforma ainda não foi configurada no servidor (ASSINATURA_PIX_CHAVE). Fale com a LcAdvisory para pagar; o registro do comprovante abaixo continua disponível.</p>')
+          : '<p style="color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:12px;margin:8px 0">A chave Pix da plataforma ainda não foi configurada no servidor . Fale com a LcAdvisory para pagar; o registro do comprovante abaixo continua disponível.</p>')
         + '<div class="form-grid" style="margin-top:12px">'
         + '<div class="form-group"><label>Valor pago (R$) *</label><input id="pixValorAssinatura" value="' + escaparHtmlIntegracao(valorSugerido) + '" placeholder="Valor combinado"></div>'
         + '<div class="form-group"><label>Data do pagamento *</label><input id="pixDataAssinatura" type="date"></div>'
@@ -7118,7 +7129,7 @@ async function carregarPonteEdras(){
     + (a.autorizado
       ? '<p style="margin:8px 0">Autorizado por <b>' + escaparHtmlIntegracao(quem || '—') + '</b> em <b>' + escaparHtmlIntegracao(dataHoraBRDe(a.autorizado_em)) + '</b>.</p>'
       : '<p style="margin:8px 0">Esta empresa <b>não autorizou</b> o diagnóstico do EDRAS 360°.</p>')
-    + (a.ponte_configurada ? '' : '<p style="color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:12px;margin:8px 0">A ponte ainda não foi configurada no servidor (variável PONTE_EDRAS_SECRET). Você já pode autorizar: a leitura do EDRAS só começa quando a LcAdvisory configurar o segredo nos dois sistemas.</p>')
+    + (a.ponte_configurada ? '' : '<p style="color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:12px;margin:8px 0">A ponte ainda não foi configurada no servidor . Você já pode autorizar: a leitura do EDRAS só começa quando a LcAdvisory concluir a configuração nos dois sistemas.</p>')
     + '<div class="form-actions">'
     + (a.autorizado
       ? '<button class="btn btn-danger" onclick="alterarPonteEdras(false)">Revogar autorização</button>'
@@ -10960,7 +10971,7 @@ async function renderBotConfig(){
         <div id="botRegras" style="margin-top:14px"></div>
         <button class="btn btn-primary btn-sm" style="margin-top:10px" onclick="addBotRegra()"><i data-lucide="plus"></i> Nova Regra</button></div>
     </div>
-    <div class="card"><div class="card-title"><i data-lucide="message-circle"></i> Conversa com o Bot (sem webhook)</div>
+    <div class="card"><div class="card-title"><i data-lucide="message-circle"></i> Conversa com o Bot</div>
       <div id="botStatusEnvio" style="margin-top:10px"><span class="card-sub">Verificando conexão com o WhatsApp...</span></div>
       <div class="form-group" style="margin-top:12px"><label>Enviar a resposta também para um número do WhatsApp (opcional)</label><input id="botTelefone" placeholder="Ex.: 5541999999999"></div>
       <div class="chat-box" style="margin-top:14px;height:300px">
@@ -11245,7 +11256,7 @@ async function renderIfood(){
       <button class="btn btn-secondary" onclick="renderIfood()"><i data-lucide="refresh-cw"></i> Sincronizar Pedidos</button></div>
     </div>
     <div class="card" style="margin-top:16px">
-      <div class="card-title"><i data-lucide="bike"></i> Uber Eats / Uber Direct — campos prontos</div>
+      <div class="card-title"><i data-lucide="bike"></i> Uber Eats / Uber Direct</div>
       <p class="card-sub" style="margin:8px 0 14px">Cadastro para a integração futura: deixe as credenciais da conta de parceiro salvas; a ligação dos pedidos é um passo posterior.</p>
       <div class="form-grid">
         <div class="form-group"><label>Uber Client ID</label><input id="ubClientId" placeholder="Client ID do Uber for Business/Developer"></div>
@@ -11256,7 +11267,7 @@ async function renderIfood(){
       </div>
     </div>
     <div class="card" style="margin-top:16px">
-      <div class="card-title"><i data-lucide="bike"></i> 99Food / 99 Entrega — campos prontos</div>
+      <div class="card-title"><i data-lucide="bike"></i> 99Food / 99 Entrega</div>
       <p class="card-sub" style="margin:8px 0 14px">Cadastro para a integração futura: deixe as credenciais da conta de parceiro salvas; a ligação dos pedidos é um passo posterior.</p>
       <div class="form-grid">
         <div class="form-group"><label>99 App ID</label><input id="nnAppId" placeholder="App ID do parceiro 99"></div>
@@ -11869,7 +11880,7 @@ const MODULOS_PERMISSAO_UI = [
   ['almoxarifado','Almoxarifado'],['endomarketing','Endomarketing'],['cursos','Cursos'],['crm','CRM'],['crm_leads','CRM — leads'],['fluxo-caixa','Fluxo de caixa'],['conciliacao','Conciliação'],['movimentos','Movimentos'],['remessas','Remessas'],['controle-matriz','Controle da matriz'],
   ['folha_pagamento','Folha de pagamento'],['folha','Folha'],['treinamentos_viagens','Treinamentos e viagens'],['suporte_tecnico','Suporte técnico'],['ti-suporte','Tecnologia e Informação (TI)'],['lgpd_aceite','LGPD — aceite'],['tesouraria_unidade','Tesouraria da unidade'],['meta-ia','Meta IA'],['site-stats','Estatísticas do site'],['site-clientes','Clientes do site'],['site-pedidos','Pedidos do site'],
   ['seg-corporativa','Segurança Corporativa — tudo em uma aba'],['seg-monitoria','Monitoria de unidades'],['seg-unidades','Unidades ativas'],['seg-bases','Bases'],['seg-viaturas','Viaturas, motos e escolta'],['seg-online','Estado das unidades online'],['seg-acompanhamento','Acompanhamento online'],['seg-integracao','Integração por unidade'],['seg-contrassenha','Contrassenha e palavras de pânico'],['seg-panicos','Pânicos acionados'],['seg-acesso-clientes','E-mail e senhas de clientes'],['seg-ronda-fixa','Itinerário de ronda fixa'],['seg-ronda-temporaria','Itinerário temporário'],['seg-ronda-precaucoes','Itinerário de precauções'],['seg-reclamacoes','Reclamações'],['seg-visita-tecnica','Visita técnica'],['seg-visita-comercial','Visita comercial'],['seg-instalacao','Instalação de equipamento'],['seg-troca-equipamento','Troca de equipamento'],['seg-recolhimento','Recolhimento de equipamento'],['seg-suporte-remoto','Suporte remoto'],
-  ['gestao-sap','Contabilidade — DRE, Plano de contas, Balancete e Balanço'],['backup','Backup'],['admin','Administração'],['descontos-parceiros','Descontos de parceiros'],['atendimento','Atendimento'],['patrimonio','Patrimônio'],['imoveis','Imóveis'],['caixas-adm','Caixas (ADM)'],['configuracoes','Configurações (ADM)'],['acesso-remoto','Acesso remoto (ADM)']
+  ['backup','Backup'],['admin','Administração'],['descontos-parceiros','Descontos de parceiros'],['atendimento','Atendimento'],['patrimonio','Patrimônio'],['imoveis','Imóveis'],['caixas-adm','Caixas (ADM)'],['configuracoes','Configurações (ADM)'],['acesso-remoto','Acesso remoto (ADM)']
 ];
 /* ===== SEGMENTO SEGURANÇA CORPORATIVA =====
    Telas genéricas de cadastro por módulo; dados em /api/seg-corporativa
@@ -12409,8 +12420,8 @@ async function renderUnidades(){
     const u = r.unidades || [];
     document.getElementById('unidadesLista').innerHTML = u.map(x=>{
       const nv = NIVEIS_PERMISSAO.find(n=>n.id===(x.nivel_permissao||1)) || NIVEIS_PERMISSAO[0];
-      return `<div style="padding:14px;border:1px solid var(--border);border-radius:10px;margin-bottom:10px">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+      return `<div class="perm-linha">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;grid-column:1/-1">
           <div><b>${x.nome}</b> <span class="badge" style="background:${x.tipo==='matriz'?'#dc262622':'#0891b222'};color:${x.tipo==='matriz'?'#dc2626':'#0891b2'}">${x.tipo==='matriz'?'MATRIZ':'FILIAL'}</span></div>
           <span class="badge" style="background:${nv.cor}22;color:${nv.cor}">Nível ${nv.id} — ${nv.nome}</span>
         </div>
@@ -12459,12 +12470,38 @@ async function excluirUnidade(id, nome){
   if(r.sucesso){ toast('Unidade excluída.'); renderUnidades(); } else toast(r.erro||'Erro','error');
 }
 // ===== PERMISSÕES DE ACESSO — aumentar nível de cada funcionário =====
+
+/* Permissões organizadas por grupo: mesma lista de módulos, só a
+   apresentação muda — nenhuma regra de permissão é alterada aqui. */
+const GRUPOS_PERMISSAO_UI=[
+ ['Vendas e PDV',['dashboard','caixa','pdv','pdv-usuario','pdv-emergencial','configuracao-pdv','vendas','comandas','comandas-mesas','pedidos','pedidos-site','eventos','clientes','clientes-crm','crm','crm_leads','atendimento','descontos-parceiros']],
+ ['Cadastros',['produtos','fornecedores','funcionarios','funcionarios_completo','cargos','unidades','patrimonio','imoveis','frota','transporte','logistica']],
+ ['Estoque e operação',['estoque','estoque-wms','almoxarifado','compras','devolucoes','remessas','fichas-tecnicas','producao','producao-controle','ordens-servico','checklists','chamados','protocolo-entregas','movimentos']],
+ ['Financeiro e contabilidade',['contas','financeiro','tesouraria','tesouraria-bancos','tesouraria_unidade','caixas-adm','fluxo-caixa','conciliacao','boletos','notas-fiscais','notas','metas']],
+ ['RH e pessoas',['rh','ponto','ponto-usuario','ferias','holerites','rescisao','documentos-rh','rh-folha','folha_pagamento','folha','treinamentos_viagens','cursos','endomarketing']],
+ ['Segurança Corporativa',['seguranca','seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto']],
+ ['Site, bot e integrações',['site-config','site-eventos','site-stats','site-clientes','site-pedidos','bot-config','bot-celular','ia-vendas','meta-ia','ifood','integracoes','meeting','agenda','post-its','calculadora']],
+ ['Gestão e sistema',['gerente','controle-matriz','autorizacoes','auditoria','backup','admin','configuracoes','acesso-remoto','suporte_tecnico','ti-suporte','lgpd_aceite']]
+];
+function htmlModulosPermissaoAgrupados(){
+  const porId=new Map(MODULOS_PERMISSAO_UI.filter(([id])=>id!=='permissoes'));
+  const usados=new Set();
+  const item=([id,nome])=>{const soAdm=MODULOS_SO_ADM_FRONT.includes(id);return `<label class="perm-item${soAdm?' so-adm':''}"><input type="checkbox" name="moduloPerfilPermissao" value="${id}"${soAdm?' disabled':''}><span>${nome}${soAdm?' (só ADM)':''}</span></label>`;};
+  let html=GRUPOS_PERMISSAO_UI.map(([grupo,ids])=>{
+    const itens=ids.filter(id=>porId.has(id)).map(id=>{usados.add(id);return item([id,porId.get(id)]);}).join('');
+    return itens?`<div class="perm-grupo"><div class="perm-grupo-titulo">${grupo}</div><div class="perm-grade">${itens}</div></div>`:'';
+  }).join('');
+  const resto=[...porId.entries()].filter(([id])=>!usados.has(id));
+  if(resto.length) html+=`<div class="perm-grupo"><div class="perm-grupo-titulo">Outros</div><div class="perm-grade">${resto.map(item).join('')}</div></div>`;
+  return html;
+}
+
 async function renderPermissoes(){
   const c = document.getElementById('content');
   c.innerHTML = `<h1 class="page-title">Permissões de Acesso</h1><p class="page-sub">Aumente ou altere o nível de permissão de cada funcionário. Exige senha do administrador.</p>
     <div class="card"><div class="card-title"><i data-lucide="shield-plus"></i> Criar perfil de acesso</div>
       <div class="form-grid" style="margin-top:14px"><div class="form-group"><label>Nome do perfil *</label><input id="perfilPermissaoNome" maxlength="60" placeholder="Ex.: Estoquista"></div><div class="form-group"><label>Descrição</label><input id="perfilPermissaoDescricao" maxlength="180" placeholder="Responsabilidades deste perfil"></div></div>
-      <div class="form-group" style="margin-top:14px"><label>Módulos liberados</label><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin-top:8px">${MODULOS_PERMISSAO_UI.filter(([id])=>id!=='permissoes').map(([id,nome])=>{const soAdm=MODULOS_SO_ADM_FRONT.includes(id);return `<label style="display:flex;align-items:center;gap:7px;font-size:12px;${soAdm?'opacity:.55':''}"><input type="checkbox" name="moduloPerfilPermissao" value="${id}"${soAdm?' disabled':''}>${nome}${soAdm?' (só ADM)':''}</label>`;}).join('')}</div><p class="card-sub" style="margin-top:8px">Módulos marcados "(só ADM)" só o administrador vê — não podem ser liberados por perfil.</p></div>
+      <div class="form-group" style="margin-top:14px"><label>Módulos liberados</label>${htmlModulosPermissaoAgrupados()}<p class="card-sub" style="margin-top:10px">Módulos marcados "(só ADM)" só o administrador vê — não podem ser liberados por perfil.</p></div>
       <div class="form-actions"><button id="btnSalvarPerfilPermissao" class="btn btn-primary" onclick="salvarPerfilPermissao()"><i data-lucide="save"></i> Criar perfil</button><button id="btnCancelarEdicaoPerfil" class="btn btn-secondary" style="display:none" onclick="cancelarEdicaoPerfilPermissao()">Cancelar edição</button></div>
       <div id="perfisPermissaoLista" style="margin-top:16px"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando perfis...</p></div></div>
     </div>
@@ -12495,8 +12532,8 @@ async function renderPermissoes(){
             const marcada = propria || liberadas.includes(Number(u.id));
             return `<label style="display:flex;align-items:center;gap:5px;font-size:13px"><input type="checkbox" name="filialFunc${x.id}" value="${u.id}"${marcada ? ' checked' : ''}${propria ? ' disabled' : ''}>${escaparHtmlIntegracao(u.nome || ('Unidade ' + u.id))}${propria ? ' (própria)' : ''}</label>`;
           }).join('')}</div><button class="btn btn-sm btn-secondary" style="margin-top:8px" onclick="salvarFiliaisFunc('${x.id}')"><i data-lucide="save"></i> Salvar filiais</button></div>`;
-      return `<div style="padding:14px;border:1px solid var(--border);border-radius:10px;margin-bottom:10px">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+      return `<div class="perm-linha">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;grid-column:1/-1">
           <div><b>${x.nome}</b> <span style="font-size:12px;color:var(--muted)">${x.matricula||''} — ${x.cargo||''}</span></div>
           <span class="badge" style="background:${nv.cor}22;color:${nv.cor}">Nível ${nv.id} — ${nv.nome}</span>
         </div>
@@ -12519,7 +12556,7 @@ async function renderPermissoes(){
       const locais = (usarBancoLocalNasListas() && window.__assadosLocal && window.__assadosLocal.listarUsuariosLocal) ? window.__assadosLocal.listarUsuariosLocal() : [];
       const elPerm = document.getElementById('permissoesLista');
       if(elPerm && locais.length){
-        elPerm.innerHTML += `<div class="card" style="margin-top:16px"><div class="card-title"><i data-lucide="users"></i> Perfis de acesso criados neste arquivo (banco local)</div>
+        elPerm.innerHTML += `<div class="card" style="margin-top:16px"><div class="card-title"><i data-lucide="users"></i> Perfis de acesso locais</div>
         <p style="font-size:13px;color:var(--muted);margin:6px 0">Estes perfis nascem no Nível 1 (operador): só as telas deles (PDV-usuário, ponto, consultas e participar do Meeting). O administrador ou o gerente pode subir o nível aqui mesmo.</p>` +
         locais.map(u=>{
           const nv = NIVEIS_PERMISSAO.find(n=>n.id===(u.nivel||1)) || NIVEIS_PERMISSAO[0];
@@ -17242,7 +17279,7 @@ window.gerarEventosEsocial = gerarEventosEsocial; window.carregarEventosEsocial 
   /* 2026-12-14 (pedido do Leandro): itens locais retirados do menu —
      gêmeas locais das telas oficiais e painéis só-locais saíram; folha
      e auditoria (servidor) ficam. Nenhum dado local é apagado. */
-  var MODULOS = {"meeting": ["meeting", null], "rh-folha": ["rh", "folha"], "gestao-sap": ["gestao-sap", null]};
+  var MODULOS = {"meeting": ["meeting", null], "rh-folha": ["rh", "folha"]};
   var VIEWS_LOCAIS = {};
   function rotularPainelLocal(painel){
     if(!painel || painel.querySelector('.aviso-tela-local')) return;
