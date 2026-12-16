@@ -757,6 +757,7 @@ table.data-table{font-size:13px}
         <div class="menu-item" data-view="crm_leads" onclick="showView('crm_leads')"><i data-lucide="target"></i> CRM — leads</div>
         <div class="menu-item" data-view="fornecedores" onclick="showView('fornecedores')"><i data-lucide="truck"></i> Fornecedores</div>
         <div class="menu-item" data-view="unidades" onclick="showView('unidades')"><i data-lucide="building-2"></i> Unidades (Matriz/Filial)</div>
+        <div class="menu-item" data-view="corretores" onclick="showView('corretores')"><i data-lucide="handshake"></i> Corretores / Terceiros PJ</div>
         <div class="menu-item" data-view="patrimonio" onclick="showView('patrimonio')"><i data-lucide="armchair"></i> Patrimônio</div>
         <div class="menu-item" data-view="imoveis" onclick="showView('imoveis')"><i data-lucide="building-2"></i> Imóveis / Aluguel</div>
       </div>
@@ -2100,97 +2101,11 @@ function _sanitizarErroApi(erro){
   try{ if(window.LCA_I18N&&LCA_I18N.sanitizarErro) return LCA_I18N.sanitizarErro(erro); }catch(e){}
   return erro;
 }
-/* ===== Autorização do administrador na hora (2026-12-16) =====
-   Usuário sem permissão clica na tela/ação: o pedido vai ao
-   administrador e ele autoriza passando o cartão (leitor digita o
-   código), lendo o QR do crachá ou digitando matrícula + senha dele.
-   A concessão vale só para aquela tela (5 min) ou ação (uso único),
-   sem elevar o perfil; o servidor confere e registra em auditoria. */
-var _concessoesAdm = {}; /* chave tela/ação -> {token, expira} */
-function _tokenConcessaoAdm(chave){
-  var c = _concessoesAdm[chave] || _concessoesAdm[currentView];
-  if(!c){ for(var k in _concessoesAdm){ if(_concessoesAdm[k] && Date.now() < _concessoesAdm[k].expira){ c = _concessoesAdm[k]; break; } } }
-  return (c && Date.now() < c.expira) ? c.token : '';
-}
-function _viewAutorizadaAdm(view){
-  var c = _concessoesAdm[view];
-  return !!(c && Date.now() < c.expira);
-}
-async function pedirAutorizacaoAdm(alvo){
-  /* alvo: {modulo, acao, descricao} — devolve true se autorizado. */
-  if(!currentUser || !currentSessionToken) return false;
-  var chave = alvo.acao || alvo.modulo || '';
-  if(_tokenConcessaoAdm(chave)) return true;
-  var pedido = await _apiPOSTExecutar('/api/autorizacoes/solicitar', {modulo: alvo.modulo||'', acao: alvo.acao||'', descricao: alvo.descricao||''});
-  if(!pedido || !pedido.sucesso){ toast((pedido && pedido.erro) || 'Não foi possível pedir autorização ao administrador.', 'error'); return false; }
-  var autorizacaoId = pedido.autorizacao_id;
-  return new Promise(resolve=>{
-    var root = document.getElementById('confirmPasswordContainer') || document.body;
-    var overlay = document.createElement('div');
-    overlay.className = 'modal-overlay'; overlay.style.zIndex = '360';
-    overlay.innerHTML = `<div class="modal" style="max-width:460px">
-      <h3><i data-lucide="shield-check"></i> Autorização do administrador</h3>
-      <p class="card-sub" style="margin:8px 0">Você não tem permissão para <b>${escaparHtmlIntegracao(alvo.descricao || alvo.modulo || alvo.acao || 'esta ação')}</b>. O pedido foi enviado ao administrador. Para autorizar agora: <b>passe o cartão</b>, <b>leia o QR do crachá</b> ou <b>digite a senha do administrador</b>. Vale só para esta ${alvo.acao ? 'ação' : 'tela'}, sem mudar o seu perfil.</p>
-      <div class="form-group"><label>Cartão do administrador (passe no leitor)</label><input id="autCartao" data-sem-mascara autocomplete="off" placeholder="Passe o cartão aqui"></div>
-      <div class="form-group"><label>QR do crachá do administrador</label><input id="autQr" data-sem-mascara autocomplete="off" placeholder="Leia o QR ou cole o conteúdo"></div>
-      <div class="form-group"><label>Matrícula do administrador</label><input id="autMatricula" autocomplete="off" placeholder="Matrícula do ADM"></div>
-      <div class="form-group"><label>Senha do administrador</label><input id="autSenha" type="password" autocomplete="off" placeholder="Senha do ADM"></div>
-      <p id="autErro" style="color:#dc2626;font-size:13px;margin:6px 0;display:none"></p>
-      <div class="form-actions">
-        <button class="btn btn-secondary" type="button" data-cancelar>Cancelar</button>
-        <button class="btn btn-primary" type="button" data-autorizar><i data-lucide="check"></i> Autorizar</button>
-      </div></div>`;
-    root.appendChild(overlay);
-    try{ instalarOlhosDeSenha(overlay); }catch(e){}
-    lucide.createIcons();
-    var concluido = false;
-    var fechar = v=>{ if(concluido) return; concluido = true; overlay.remove(); resolve(v); };
-    overlay.querySelector('[data-cancelar]').onclick = ()=>fechar(false);
-    overlay.onclick = e=>{ if(e.target === overlay) fechar(false); };
-    var enviar = async meio=>{
-      var erroEl = overlay.querySelector('#autErro');
-      var corpo = {autorizacao_id: autorizacaoId, meio: meio};
-      var headersExtra = {};
-      if(meio === 'cartao') corpo.codigo = overlay.querySelector('#autCartao').value.trim();
-      if(meio === 'qr') corpo.codigo = overlay.querySelector('#autQr').value.trim();
-      if(meio === 'senha'){ corpo.matricula_adm = overlay.querySelector('#autMatricula').value.trim(); headersExtra['X-Admin-Confirm-Password'] = overlay.querySelector('#autSenha').value; }
-      var btn = overlay.querySelector('[data-autorizar]'); btn.disabled = true;
-      try{
-        var resp = await fetch(apiUrl('/api/autorizacoes/autorizar-adm'), {method:'POST', headers:{'Content-Type':'application/json', Authorization:'Bearer '+currentSessionToken, ...headersExtra}, body: JSON.stringify(corpo), cache:'no-store'});
-        var r = await resp.json().catch(()=>({}));
-        if(resp.ok && r.sucesso && r.token){
-          _concessoesAdm[chave] = {token: r.token, expira: Date.parse(r.expira_em) || (Date.now()+5*60*1000)};
-          toast(r.mensagem || 'Autorizado pelo administrador.');
-          fechar(true);
-          return;
-        }
-        erroEl.textContent = _sanitizarErroApi(r.erro || 'Não foi possível autorizar. Confira e tente de novo.');
-        erroEl.style.display = 'block';
-      }catch(e){
-        erroEl.textContent = 'Sem conexão com o servidor — nada foi autorizado.';
-        erroEl.style.display = 'block';
-      }
-      btn.disabled = false;
-    };
-    overlay.querySelector('[data-autorizar]').onclick = ()=>{
-      if(overlay.querySelector('#autCartao').value.trim()) return enviar('cartao');
-      if(overlay.querySelector('#autQr').value.trim()) return enviar('qr');
-      return enviar('senha');
-    };
-    /* Leitor de cartão/QR digita o código e manda Enter: autoriza na hora. */
-    overlay.querySelector('#autCartao').addEventListener('keydown', e=>{ if(e.key === 'Enter'){ e.preventDefault(); enviar('cartao'); } });
-    overlay.querySelector('#autQr').addEventListener('keydown', e=>{ if(e.key === 'Enter'){ e.preventDefault(); enviar('qr'); } });
-    overlay.querySelector('#autSenha').addEventListener('keydown', e=>{ if(e.key === 'Enter'){ e.preventDefault(); enviar('senha'); } });
-    setTimeout(()=>{ try{ overlay.querySelector('#autCartao').focus(); }catch(e){} }, 50);
-  });
-}
-window.pedirAutorizacaoAdm = pedirAutorizacaoAdm;
 async function apiGET(path, options={}){
   if(!conexaoServidorLigada()) return {erro:'Conexão com o servidor desligada — não foi possível consultar. Ligue a conexão no Gerente do Ambiente.', modoLocal:true, offline:true};
   try{
     const headers={};if(currentSessionToken)headers.Authorization='Bearer '+currentSessionToken;
     if(options?.adminPassword)headers['X-Admin-Confirm-Password']=String(options.adminPassword);
-    const _tokAut=_tokenConcessaoAdm(currentView); if(_tokAut)headers['X-Autorizacao-Adm']=_tokAut;
     // Cache-buster para nunca pegar dado antigo do início do login
     const sep = path.includes('?') ? '&' : '?';
     const url = apiUrl(path)+sep+'_cb='+Date.now();
@@ -2198,10 +2113,6 @@ async function apiGET(path, options={}){
     const data=await response.json().catch(()=>({}));
     if(response.status===402&&data&&data.assinatura_bloqueada){ try{ toast(data.erro||'Assinatura bloqueada.','error'); carregarBannerAssinatura(); }catch(e){} }
     if(response.ok&&(!data||Object.keys(data).length===0))return{erro:'O servidor retornou uma consulta vazia.'};
-    if(response.status===403 && !options?.semAutorizacaoAdm && currentUser && /permiss|administrador\/master/i.test(String(data.erro||''))){
-      const okAut = await pedirAutorizacaoAdm({modulo: currentView, descricao: 'consultar ' + String(path).split('?')[0]});
-      if(okAut) return apiGET(path, {...options, semAutorizacaoAdm:true});
-    }
     return response.ok?data:{...data,erro:_sanitizarErroApi(data.erro||`Falha na consulta (HTTP ${response.status}).`)};
   }catch(error){return{erro:_sanitizarErroApi('Servidor offline ou resposta inválida: '+error.message)};}
 }
@@ -2210,7 +2121,7 @@ function requerConfirmacaoDeSenha(path){
   if(['/api/site/cliente/cadastro','/api/site/cliente/login','/api/site/pedido','/api/site/acesso'].includes(rota))return false;
   if(rota.startsWith('/api/grupo/'))return false; /* grupo/diretoria: a sessao ja autoriza; senha_diretoria e campo proprio */
   if(rota.startsWith('/api/assinatura/')||rota.startsWith('/api/plataforma/')||rota.startsWith('/api/ponte-edras/')||rota.startsWith('/api/conector-ia/')||rota.startsWith('/api/dois-fatores/'))return false; /* cobranca/ponte: ADM da empresa / allowlist da plataforma autorizam */
-  return /\/(salvar|criar|editar|excluir|arquivar|registrar|configurar|config|converter|decidir|estornar|cancelar|pagar|aprovar|transferir)$/.test(rota)||['/api/caixa/fechar','/api/tesouraria/fechar'].includes(rota)||['/api/agenda','/api/post-its','/api/pdv/usuario/ponto','/api/perfis-permissao','/api/integracoes/personalizadas','/api/funcionarios/permissao','/api/caixa/movimento','/api/controle-sistema/mensagem','/api/backup/configuracoes','/api/bot/config','/api/bot/regras','/api/fidelidade/ajustar'].includes(rota);
+  return /\/(salvar|criar|editar|excluir|arquivar|registrar|configurar|config|converter)$/.test(rota)||['/api/agenda','/api/post-its','/api/pdv/usuario/ponto','/api/perfis-permissao','/api/integracoes/personalizadas','/api/funcionarios/permissao','/api/caixa/movimento','/api/controle-sistema/mensagem','/api/backup/configuracoes','/api/bot/config','/api/bot/regras','/api/fidelidade/ajustar'].includes(rota);
 }
 function temDadosUtilizaveis(payload){
   const ignorar=new Set(['matricula','funcionario_id','usuario','senha','senha_adm','senha_usuario','senha_confirmacao','__qrValidado']);
@@ -2300,7 +2211,6 @@ async function _apiPOSTExecutar(path, data){
     const headers={'Content-Type':'application/json'};if(currentSessionToken)headers.Authorization='Bearer '+currentSessionToken;
     const _idem=_chaveIdempotenciaPara(path,payload); if(_idem)headers['Idempotency-Key']=_idem.chave;
     if(senhaConfirmacao)headers['X-Confirm-Password']=String(senhaConfirmacao);
-    const _tokAutPost=_tokenConcessaoAdm(String(path).split('?')[0]); if(_tokAutPost)headers['X-Autorizacao-Adm']=_tokAutPost;
     if(senhaAdmin)headers['X-Admin-Confirm-Password']=String(senhaAdmin);
     if(senhaOperador)headers['X-Operator-Confirm-Password']=String(senhaOperador);
     const sep = path.includes('?') ? '&' : '?';
@@ -2312,16 +2222,6 @@ async function _apiPOSTExecutar(path, data){
     if(_to) clearTimeout(_to);
     const result=await response.json().catch(()=>({}));
     if(response.status===402&&result&&result.assinatura_bloqueada){ try{ toast(result.erro||'Assinatura bloqueada.','error'); carregarBannerAssinatura(); }catch(e){} }
-    if(response.status===403 && currentUser && !String(path).startsWith('/api/autorizacoes/') && /permiss|administrador\/master/i.test(String(result.erro||''))){
-      const okAut = await pedirAutorizacaoAdm({modulo: currentView, acao: String(path).split('?')[0], descricao: 'executar ' + String(path).split('?')[0]});
-      if(okAut){
-        headers['X-Autorizacao-Adm'] = _tokenConcessaoAdm(String(path).split('?')[0]);
-        const resp2 = await fetch(url,{method:'POST',headers,body:JSON.stringify(payload), cache:'no-store'});
-        const result2 = await resp2.json().catch(()=>({}));
-        if(resp2.ok && result2 && typeof result2==='object' && Object.keys(result2).length){ _concluirIdempotencia(_idem,true); return result2; }
-        return {...result2,erro:_sanitizarErroApi(result2.erro||`Falha ao salvar (HTTP ${resp2.status}).`)};
-      }
-    }
     if(!response.ok)return{...result,erro:_sanitizarErroApi(result.erro||`Falha ao salvar (HTTP ${response.status}).`)};
     if(!result||typeof result!=='object'||Object.keys(result).length===0)return{erro:'O servidor retornou uma resposta vazia ou inválida.'};
     _concluirIdempotencia(_idem,true);
@@ -2591,7 +2491,7 @@ async function fazerLogin(){
     try{localStorage.setItem('erp_user',JSON.stringify(currentUser));localStorage.setItem('erp_token',currentSessionToken);}catch(e){}
     // Busca perfis mas não trava o login se falhar - fix do bug que deixava na tela de login
     // Diretoria de grupo não tem perfil de funcionário: pula a busca.
-    if(currentUser?.tipo_usuario !== 'diretoria'){
+    if(currentUser?.tipo_usuario !== 'diretoria' && currentUser?.tipo_usuario !== 'corretor'){
       try{
         const perfisResposta=await apiGET('/api/perfis-permissao');
         window._perfisPermissao=perfisResposta.perfis||[];
@@ -2639,6 +2539,8 @@ function showView(view){
   if(window._doisFatoresPendente && view!=='dois-fatores') view='dois-fatores';
   /* Diretoria de grupo: visão consolidada + meeting do grupo. */
   if(typeof ehDiretoriaGrupoFront==='function' && ehDiretoriaGrupoFront() && view!=='meeting') view='grupo-empresas';
+  /* Corretor/terceiro PJ: só a tela dele (consulta liberada + frequência). */
+  if(typeof ehCorretorFront==='function' && ehCorretorFront()) view='corretores';
   /* v12: usuário PDV (operador/caixa/vendedor/atendente) só abre as telas
      do PDV + o próprio painel de atalhos ('dashboard' → painel do perfil)
      + 'clientes' para o atendente (consultar/cadastrar cliente). O resto
@@ -2648,7 +2550,7 @@ function showView(view){
      (operador/caixa/vendedor/atendente). Antes o item aparecia no menu
      (o perfil inclui os comuns), mas o clique caía aqui e voltava para
      'pdv-usuario', então o usuário nunca abria a tela. */
-  if(isPdvUser() && !_viewAutorizadaAdm(view)){ const _pdv=['pdv-usuario','caixa','ponto-usuario','consultas-usuario','dashboard','agenda','post-its','calculadora','meeting','dois-fatores','minha-avaliacao','termometro-lideranca']; if(String(currentUser?.role||'').toLowerCase()==='atendente') _pdv.push('clientes'); if(!_pdv.includes(view)){ pedirAutorizacaoAdm({modulo:view, descricao:'abrir a tela ' + view}).then(ok=>{ if(ok) showView(view); }); view='pdv-usuario'; } }
+  if(isPdvUser()){ const _pdv=['pdv-usuario','caixa','ponto-usuario','consultas-usuario','dashboard','agenda','post-its','calculadora','meeting','dois-fatores','minha-avaliacao','termometro-lideranca']; if(String(currentUser?.role||'').toLowerCase()==='atendente') _pdv.push('clientes'); if(!_pdv.includes(view)) view='pdv-usuario'; }
   /* Segmento: módulos fora do mapa do segmento publicado não abrem
      (também somem do menu em aplicarFiltroSegmentoMenu). Sem segmento
      publicado, ou com o segmento padrão (açougue/mercearia), tudo abre
@@ -2661,7 +2563,7 @@ function showView(view){
      não abre: mostra a mesma mensagem do Configurações e volta ao painel
      do usuário. Antes a verificação só cobria perfil.modulos e era
      contornada pela promoção a admin da matriz. */
-  if(!_isAdmin && perfil && !_viewAutorizadaAdm(view) && view!=='dois-fatores' && !(view==='conector-ia' && window._conectorIaLiberado) && !(view==='recrutamento' && window._recrutamentoLiberado) && !(view==='avaliacao-pessoas' && window._recrutamentoLiberado) && !(view==='avaliacao-lideranca' && window._recrutamentoLiberado) && view!=='minha-avaliacao' && view!=='termometro-lideranca' && (MODULOS_SO_ADM_FRONT.includes(String(view)) || !perfil.modulos.includes(view))){ pedirAutorizacaoAdm({modulo:view, descricao:'abrir a tela ' + view}).then(ok=>{ if(ok) showView(view); }); view=isPdvUser() ? 'pdv-usuario' : 'dashboard'; }
+  if(!_isAdmin && perfil && view!=='dois-fatores' && !(view==='conector-ia' && window._conectorIaLiberado) && !(view==='recrutamento' && window._recrutamentoLiberado) && !(view==='avaliacao-pessoas' && window._recrutamentoLiberado) && !(view==='avaliacao-lideranca' && window._recrutamentoLiberado) && view!=='minha-avaliacao' && view!=='termometro-lideranca' && (MODULOS_SO_ADM_FRONT.includes(String(view)) || !perfil.modulos.includes(view))){ toast(MODULOS_SO_ADM_FRONT.includes(String(view)) ? 'Ação exclusiva do administrador/master. Contate a matriz.' : 'Você não tem permissão para acessar esta tela.'); view=isPdvUser() ? 'pdv-usuario' : 'dashboard'; }
   if(!_voltandoTela && currentView && currentView !== view && currentView !== 'admin-geral'){
     historicoTelas.push(currentView);
     if(historicoTelas.length > 50) historicoTelas = historicoTelas.slice(-50);
@@ -2677,7 +2579,7 @@ function showView(view){
     calculadora: renderCalculadora, agenda: renderAgenda, 'post-its': renderPostIts,
     'pdv-usuario': renderPdvUsuario, 'ponto-usuario': renderPontoUsuario, 'consultas-usuario': renderConsultasUsuario,
     'pdv-emergencial': renderPdvEmergencial, produtos: renderProdutos, clientes: renderClientes,
-    fornecedores: renderFornecedores, funcionarios: renderFuncionarios, cargos: renderCargos, patrimonio: renderPatrimonio, unidades: renderUnidades, permissoes: renderPermissoes,
+    fornecedores: renderFornecedores, funcionarios: renderFuncionarios, cargos: renderCargos, patrimonio: renderPatrimonio, unidades: renderUnidades, corretores: renderCorretores, permissoes: renderPermissoes,
     imoveis: renderImoveis, 'fichas-tecnicas': renderFichasTecnicas, 'ordens-servico': renderOrdensServico,
     producao: renderProducao, vendas: renderVendas, comandas: renderComandas, pedidos: renderPedidosEncomendas, 'comandas-mesas': renderComandasMesas, 'producao-controle': renderProducaoControle, pdv: renderCaixa, notas: renderNotasEmissao, 'clientes-crm': renderClientesCrm,
     'pedidos-site': renderPedidosSite, atendimento: renderAtendimento, 'site-stats': renderSiteStats, 'site-clientes': renderSiteClientes, 'site-pedidos': renderSitePedidos, eventos: renderEventos, estoque: renderEstoque, 'estoque-wms': renderEstoque, compras: renderCompras, devolucoes: renderDevolucoes, 'fluxo-caixa': renderFluxoCaixa, conciliacao: renderConciliacao, auditoria: renderAuditoria,
@@ -2716,7 +2618,8 @@ function navegar(view){ showView(view); }
 const MODULOS_SEG_CORP_FRONT=['seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto'];
 const MODULOS_SO_ADM_FRONT=['gerente','controle-matriz','folha_pagamento','bot-config','bot-celular','ia-vendas','meta-ia','site-stats','site-eventos','site-clientes','site-pedidos','auditoria','auditoria-exclusoes','suporte_tecnico','backup','admin','descontos-parceiros','caixas-adm','configuracoes','acesso-remoto','permissoes','assinatura','plataforma-empresas','admin-geral','ti-suporte','conector-ia','notificacoes','recrutamento','avaliacao-pessoas','avaliacao-lideranca'];
 function perfilPersonalizadoDoUsuario(){
-  if(!currentUser) return null; /* v6: sem sessão (uso local do arquivo) não há restrição — o dono usa tudo */
+  if(!currentUser) return null;
+  if(typeof ehCorretorFront==='function' && ehCorretorFront()) return {id:'corretor',nome:'Corretor / Terceiro PJ',modulos:['corretores'],padrao:true}; /* v6: sem sessão (uso local do arquivo) não há restrição — o dono usa tudo */
   const role=String(currentUser?.role||'').trim(),r=role.toLowerCase();
   if(['admin','adm','administrador','administrador geral'].includes(r)||Number(currentUser?.nivel_permissao||0)>=6) return null;
   // Perfil personalizado é identificado pelo NOME (o campo `role` do funcionário
@@ -2761,6 +2664,12 @@ function perfilPersonalizadoDoUsuario(){
 }
 
 function aplicarMenuPerfil(){
+  if(typeof ehCorretorFront==='function' && ehCorretorFront()){
+    document.querySelectorAll('.menu-item').forEach(item=>item.classList.toggle('hidden', item.dataset.view!=='corretores'));
+    document.querySelectorAll('.menu-group').forEach(group=>group.classList.toggle('hidden', !group.querySelector('.menu-item[data-view="corretores"]')));
+    document.querySelectorAll('[data-so-adm]').forEach(e=>e.classList.add('hidden'));
+    return;
+  }
   if(typeof ehDiretoriaGrupoFront==='function' && ehDiretoriaGrupoFront()){
     document.querySelectorAll('.menu-item').forEach(item=>item.classList.toggle('hidden', !['grupo-empresas','meeting'].includes(item.dataset.view)));
     document.querySelectorAll('.menu-group').forEach(group=>group.classList.toggle('hidden', !group.querySelector('.menu-item[data-view="grupo-empresas"], .menu-item[data-view="meeting"]')));
@@ -10404,15 +10313,13 @@ function xmlNF(id){ window.open('/api/nf/'+id+'/xml', '_blank'); }
 // ===== AUTORIZACOES =====
 async function renderAutorizacoes(){
   const c = document.getElementById('content');
-  c.innerHTML = `<h1 class="page-title">Autorizações</h1><p class="page-sub">Aprove ou rejeite: venda sem comanda, remessa, recolhimento, estorno e pedidos de permissão ao administrador (cartão, QR ou senha).</p>
+  c.innerHTML = `<h1 class="page-title">Autorizações</h1><p class="page-sub">Aprove ou rejeite: venda sem comanda, remessa, recolhimento, estorno.</p>
     <div class="card" id="autTable"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
   lucide.createIcons();
   const r = await apiGET('/api/autorizacoes');
   document.getElementById('autTable').innerHTML = tabelaSimples(r.autorizacoes, [
     {chave:'tipo_acao',titulo:'Tipo'}, {chave:'dados_acao',titulo:'Valor',render:d=>fmt(d.dados_acao?.valor||0)},
-    {chave:'solicitante_nome',titulo:'Solicitado por'},
-    {chave:'dados_acao',titulo:'Tela/Ação',render:d=>escaparHtmlIntegracao((d.dados_acao&&(d.dados_acao.descricao||d.dados_acao.modulo||d.dados_acao.acao))||d.motivo||'-')},
-    {chave:'autorizador_nome',titulo:'Autorizado por'}, {chave:'meio_autorizacao',titulo:'Meio'},
+    {chave:'solicitante_nome',titulo:'Solicitado por'}, {chave:'meio_autorizacao',titulo:'Meio'},
     {chave:'status',titulo:'Status',render:d=>`<span class="badge ${d.status==='aprovada'?'ok':d.status==='negada'?'danger':'warn'}">${d.status||'-'}</span>`},
     {chave:'data_solicitacao',titulo:'Data',render:d=>new Date(d.data_solicitacao).toLocaleString('pt-BR')}
   ], d=>d.status==='pendente'?`<button class="btn btn-sm btn-primary" onclick="decidirAut(${d.id},'aprovada')"><i data-lucide="check"></i> Aprovar</button>
@@ -11989,6 +11896,236 @@ function segCorpVerCamera(view, id){
   }
 }
 
+/* ===== CORRETORES / TERCEIROS PJ =====
+   Aba geral (todas as empresas/segmentos): o ADM cadastra corretores e
+   terceiros PJ (contrato PJ, não são funcionários registrados), habilita
+   a consulta de clientes e/ou unidades de cada um e vê a frequência
+   registrada. O corretor, com login próprio, só vê o que foi liberado
+   (somente leitura) e registra a frequência uma vez por dia/unidade. */
+function ehCorretorFront(user){
+  const u = user || currentUser;
+  return !!u && u.tipo_usuario === 'corretor';
+}
+let _corretoresCache = { corretores: [], frequencias: [], unidades: [] };
+let _corretorEditandoId = null;
+function _corrEsc(v){ return escaparHtmlIntegracao(v === null || v === undefined ? '' : String(v)); }
+function _corrDataHora(iso){
+  if(!iso) return '—';
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+}
+async function renderCorretores(){
+  if(ehCorretorFront()) return renderCorretorMeuAcesso();
+  const c = document.getElementById('content');
+  c.innerHTML = `<h1 class="page-title">Corretores / Terceiros PJ</h1>
+  <p class="page-sub">Cadastro de corretores e terceiros com contrato PJ — não são funcionários registrados, não batem ponto e não entram na folha. Cada um entra com login próprio e só consulta o que você liberar (clientes e/ou unidades, somente leitura), além de registrar a frequência na agência/unidade.</p>
+  <div class="card"><h3 id="corrFormTitulo">Novo corretor / terceiro PJ</h3>
+    <div class="form-grid">
+      <div class="form-group"><label>Nome *</label><input id="corrNome" maxlength="200"></div>
+      <div class="form-group"><label>Documento (CPF/CNPJ)</label><input id="corrDocumento" maxlength="30"></div>
+      <div class="form-group"><label>E-mail</label><input id="corrEmail" type="email" maxlength="200"></div>
+      <div class="form-group"><label>Telefone / WhatsApp</label><input id="corrTelefone" maxlength="30"></div>
+      <div class="form-group"><label>Nº do contrato PJ</label><input id="corrContratoNumero" maxlength="60"></div>
+      <div class="form-group"><label>Início do contrato</label><input id="corrContratoInicio" type="date"></div>
+      <div class="form-group"><label>Fim do contrato (vigência)</label><input id="corrContratoFim" type="date"></div>
+      <div class="form-group"><label>Login de acesso *</label><input id="corrLogin" maxlength="60" autocomplete="off" placeholder="Ex.: corretor.joao"></div>
+      <div class="form-group"><label>Senha de acesso <span id="corrSenhaDica">(mínimo de 6 caracteres)</span></label><input id="corrSenha" type="password" autocomplete="new-password"></div>
+      <div class="form-group"><label>Acesso ativo</label><select id="corrAtivo"><option value="1">Ativo</option><option value="0">Desativado</option></select></div>
+    </div>
+    <div class="form-group" style="margin-top:10px"><label>O que ele pode consultar (somente leitura)</label>
+      <label style="display:block;font-weight:400"><input type="checkbox" id="corrPermClientes"> Consulta de clientes</label>
+      <label style="display:block;font-weight:400"><input type="checkbox" id="corrPermUnidades"> Consulta de unidades</label>
+    </div>
+    <div class="form-group" style="margin-top:10px"><label>Unidades vinculadas (nenhuma marcada = todas as unidades)</label>
+      <div id="corrUnidadesBox"><p class="page-sub">Carregando unidades...</p></div>
+    </div>
+    <div class="actions" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn btn-primary" type="button" onclick="salvarCorretor()">Salvar corretor / terceiro</button>
+      <button class="btn btn-secondary" type="button" onclick="limparFormularioCorretor()">Novo cadastro</button>
+    </div>
+  </div>
+  <div class="card" style="margin-top:14px"><h3>Corretores / terceiros cadastrados</h3><div id="corrLista"><p class="page-sub">Carregando...</p></div></div>
+  <div class="card" style="margin-top:14px"><h3>Frequência registrada</h3>
+    <p class="page-sub">Um registro por dia em cada unidade, com data e horário (America/Sao_Paulo) em que o corretor esteve na agência/unidade.</p>
+    <div id="corrFrequencias"><p class="page-sub">Carregando...</p></div></div>`;
+  lucide.createIcons();
+  await carregarCorretoresAdm();
+}
+async function carregarCorretoresAdm(){
+  const r = await apiGET('/api/corretores');
+  const lista = document.getElementById('corrLista');
+  if(!lista) return;
+  if(r.erro){ lista.innerHTML = `<p class="page-sub">${_corrEsc(r.erro)}</p>`; return; }
+  _corretoresCache = { corretores: r.corretores || [], frequencias: r.frequencias || [], unidades: r.unidades || [] };
+  const box = document.getElementById('corrUnidadesBox');
+  if(box){
+    const marcadas = new Set([...document.querySelectorAll('.corr-unidade-check:checked')].map(el => Number(el.value)));
+    box.innerHTML = _corretoresCache.unidades.length
+      ? _corretoresCache.unidades.map(u => `<label style="display:block;font-weight:400"><input type="checkbox" class="corr-unidade-check" value="${_corrEsc(u.id)}" ${marcadas.has(Number(u.id)) ? 'checked' : ''}> ${_corrEsc(u.nome)}${u.cidade ? ' — ' + _corrEsc(u.cidade) : ''}</label>`).join('')
+      : '<p class="page-sub">Nenhuma unidade cadastrada nesta empresa.</p>';
+  }
+  lista.innerHTML = _corretoresCache.corretores.length
+    ? `<table class="data-table"><thead><tr><th>Nome</th><th>Login</th><th>Contrato PJ</th><th>Consulta liberada</th><th>Unidades</th><th>Situação</th><th>Ações</th></tr></thead><tbody>${
+      _corretoresCache.corretores.map(c => `<tr>
+        <td><b>${_corrEsc(c.nome)}</b>${c.documento ? '<br><span class="page-sub">' + _corrEsc(c.documento) + '</span>' : ''}${c.email ? '<br><span class="page-sub">' + _corrEsc(c.email) + '</span>' : ''}</td>
+        <td>${_corrEsc(c.login)}</td>
+        <td>${_corrEsc(c.contrato_numero || '—')}<br><span class="page-sub">${c.contrato_inicio ? dataBRDash(c.contrato_inicio) : '—'} até ${c.contrato_fim ? dataBRDash(c.contrato_fim) : 'sem fim'}</span></td>
+        <td>${[c.permissoes && c.permissoes.clientes ? 'Clientes' : '', c.permissoes && c.permissoes.unidades ? 'Unidades' : ''].filter(Boolean).join(' + ') || 'Nenhuma'}</td>
+        <td>${_corrEsc((c.unidades_nomes || []).join(', '))}</td>
+        <td>${c.ativo ? (c.contrato_vencido ? '<span class="badge danger">Contrato vencido</span>' : '<span class="badge ok">Ativo</span>') : '<span class="badge danger">Desativado</span>'}</td>
+        <td><button class="btn btn-sm btn-secondary" type="button" onclick="editarCorretor('${_corrEsc(c.id)}')">Editar</button>
+            <button class="btn btn-sm btn-secondary" type="button" onclick="alternarAtivoCorretor('${_corrEsc(c.id)}')">${c.ativo ? 'Desativar' : 'Ativar'}</button>
+            <button class="btn btn-sm btn-danger" type="button" onclick="excluirCorretor('${_corrEsc(c.id)}')">Excluir</button></td>
+      </tr>`).join('')}</tbody></table>`
+    : '<div class="empty-state"><p>Nenhum corretor/terceiro cadastrado ainda.</p></div>';
+  const freq = document.getElementById('corrFrequencias');
+  if(freq){
+    freq.innerHTML = _corretoresCache.frequencias.length
+      ? `<table class="data-table"><thead><tr><th>Data</th><th>Horário</th><th>Corretor / terceiro</th><th>Unidade</th></tr></thead><tbody>${
+        _corretoresCache.frequencias.map(f => `<tr><td>${dataBRDash(f.data)}</td><td>${_corrEsc(f.hora)}</td><td>${_corrEsc(f.corretor_nome)}</td><td>${_corrEsc(f.unidade_nome)}</td></tr>`).join('')}</tbody></table>`
+      : '<div class="empty-state"><p>Nenhuma frequência registrada ainda.</p></div>';
+  }
+  lucide.createIcons();
+}
+function limparFormularioCorretor(){
+  _corretorEditandoId = null;
+  ['corrNome','corrDocumento','corrEmail','corrTelefone','corrContratoNumero','corrContratoInicio','corrContratoFim','corrLogin','corrSenha'].forEach(id => { const el = document.getElementById(id); if(el) el.value = ''; });
+  const ativo = document.getElementById('corrAtivo'); if(ativo) ativo.value = '1';
+  const pc = document.getElementById('corrPermClientes'); if(pc) pc.checked = false;
+  const pu = document.getElementById('corrPermUnidades'); if(pu) pu.checked = false;
+  document.querySelectorAll('.corr-unidade-check').forEach(el => { el.checked = false; });
+  const titulo = document.getElementById('corrFormTitulo'); if(titulo) titulo.textContent = 'Novo corretor / terceiro PJ';
+  const dica = document.getElementById('corrSenhaDica'); if(dica) dica.textContent = '(mínimo de 6 caracteres)';
+}
+function editarCorretor(id){
+  const c = _corretoresCache.corretores.find(x => String(x.id) === String(id));
+  if(!c) return;
+  _corretorEditandoId = c.id;
+  const set = (elId, v) => { const el = document.getElementById(elId); if(el) el.value = v || ''; };
+  set('corrNome', c.nome); set('corrDocumento', c.documento); set('corrEmail', c.email);
+  set('corrTelefone', c.telefone); set('corrContratoNumero', c.contrato_numero);
+  set('corrContratoInicio', c.contrato_inicio); set('corrContratoFim', c.contrato_fim);
+  set('corrLogin', c.login); set('corrSenha', '');
+  const ativo = document.getElementById('corrAtivo'); if(ativo) ativo.value = c.ativo ? '1' : '0';
+  const pc = document.getElementById('corrPermClientes'); if(pc) pc.checked = !!(c.permissoes && c.permissoes.clientes);
+  const pu = document.getElementById('corrPermUnidades'); if(pu) pu.checked = !!(c.permissoes && c.permissoes.unidades);
+  const ids = new Set((c.unidades_ids || []).map(Number));
+  document.querySelectorAll('.corr-unidade-check').forEach(el => { el.checked = ids.has(Number(el.value)); });
+  const titulo = document.getElementById('corrFormTitulo'); if(titulo) titulo.textContent = 'Editar corretor / terceiro PJ';
+  const dica = document.getElementById('corrSenhaDica'); if(dica) dica.textContent = '(deixe em branco para manter a atual)';
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+async function salvarCorretor(){
+  const val = id => (document.getElementById(id)?.value || '').trim();
+  const payload = {
+    id: _corretorEditandoId || undefined,
+    nome: val('corrNome'), documento: val('corrDocumento'), email: val('corrEmail'),
+    telefone: val('corrTelefone'), contrato_numero: val('corrContratoNumero'),
+    contrato_inicio: val('corrContratoInicio'), contrato_fim: val('corrContratoFim'),
+    login: val('corrLogin'), senha: document.getElementById('corrSenha')?.value || '',
+    ativo: document.getElementById('corrAtivo')?.value !== '0',
+    permissoes: {
+      clientes: !!document.getElementById('corrPermClientes')?.checked,
+      unidades: !!document.getElementById('corrPermUnidades')?.checked
+    },
+    unidades_ids: [...document.querySelectorAll('.corr-unidade-check:checked')].map(el => Number(el.value))
+  };
+  if(!payload.nome){ toast('Informe o nome do corretor/terceiro.', 'error'); return; }
+  if(!payload.login){ toast('Informe o login de acesso.', 'error'); return; }
+  if(!_corretorEditandoId && payload.senha.length < 6){ toast('Defina a senha de acesso (mínimo de 6 caracteres).', 'error'); return; }
+  const r = await apiPOST('/api/corretores/salvar', payload);
+  if(r.erro || !r.sucesso){ toast(r.erro || 'Não foi possível salvar o corretor/terceiro.', 'error'); return; }
+  toast('Corretor / terceiro PJ salvo.');
+  limparFormularioCorretor();
+  await carregarCorretoresAdm();
+}
+async function alternarAtivoCorretor(id){
+  const c = _corretoresCache.corretores.find(x => String(x.id) === String(id));
+  if(!c) return;
+  const r = await apiPOST('/api/corretores/salvar', {
+    id: c.id, nome: c.nome, documento: c.documento, email: c.email, telefone: c.telefone,
+    contrato_numero: c.contrato_numero, contrato_inicio: c.contrato_inicio, contrato_fim: c.contrato_fim,
+    login: c.login, senha: '', ativo: !c.ativo,
+    permissoes: c.permissoes || {}, unidades_ids: c.unidades_ids || []
+  });
+  if(r.erro || !r.sucesso){ toast(r.erro || 'Não foi possível alterar a situação.', 'error'); return; }
+  toast(c.ativo ? 'Acesso desativado.' : 'Acesso ativado.');
+  await carregarCorretoresAdm();
+}
+async function excluirCorretor(id){
+  const c = _corretoresCache.corretores.find(x => String(x.id) === String(id));
+  if(!(await confirmarAcaoCrud('Excluir o cadastro de ' + (c ? c.nome : 'corretor/terceiro') + '? O acesso dele é encerrado. A frequência já registrada continua no histórico.', 'Excluir'))) return;
+  const r = await apiPOST('/api/corretores/excluir', { id });
+  if(r.erro || !r.sucesso){ toast(r.erro || 'Não foi possível excluir.', 'error'); return; }
+  toast('Corretor / terceiro excluído.');
+  if(String(_corretorEditandoId) === String(id)) limparFormularioCorretor();
+  await carregarCorretoresAdm();
+}
+async function renderCorretorMeuAcesso(){
+  const c = document.getElementById('content');
+  c.innerHTML = `<h1 class="page-title">Corretores / Terceiros PJ</h1><p class="page-sub">Carregando seu acesso...</p>`;
+  const r = await apiGET('/api/corretores/meu-acesso');
+  if(r.erro || !r.sucesso){ c.innerHTML = `<h1 class="page-title">Corretores / Terceiros PJ</h1><div class="card"><p class="page-sub">${_corrEsc(r.erro || 'Não foi possível carregar seu acesso.')}</p></div>`; return; }
+  const corr = r.corretor || {};
+  const perms = corr.permissoes || {};
+  const unidades = r.unidades || [];
+  const hojeFreq = r.frequencias_hoje || [];
+  c.innerHTML = `<h1 class="page-title">Olá, ${_corrEsc((corr.nome || '').split(' ')[0])}!</h1>
+  <p class="page-sub">${_corrEsc(r.empresa_nome || '')} · Corretor / Terceiro PJ · Consulta liberada: ${[perms.clientes ? 'Clientes' : '', perms.unidades ? 'Unidades' : ''].filter(Boolean).join(' + ') || 'Nenhuma'} (somente leitura)</p>
+  <div class="card"><h3>Registrar frequência</h3>
+    <p class="page-sub">Um registro por dia em cada unidade, com a data e o horário em que você esteve na agência/unidade.</p>
+    <div class="form-grid">
+      <div class="form-group"><label>Unidade</label><select id="corrFreqUnidade">${unidades.map(u => `<option value="${_corrEsc(u.id)}">${_corrEsc(u.nome)}${u.cidade ? ' — ' + _corrEsc(u.cidade) : ''}</option>`).join('')}</select></div>
+    </div>
+    <div class="actions" style="margin-top:12px"><button class="btn btn-primary" type="button" onclick="registrarFrequenciaCorretor()">Registrar frequência agora</button></div>
+    <div id="corrFreqHoje" style="margin-top:10px">${hojeFreq.length
+      ? hojeFreq.map(f => `<p class="page-sub">Hoje: <b>${_corrEsc(f.unidade_nome)}</b> às <b>${_corrEsc(f.hora)}</b> (${dataBRDash(f.data)}).</p>`).join('')
+      : '<p class="page-sub">Nenhuma frequência registrada hoje.</p>'}</div>
+  </div>
+  ${perms.clientes ? `<div class="card" style="margin-top:14px"><h3>Consulta de clientes</h3>
+    <div class="form-grid"><div class="form-group"><label>Buscar por nome, documento, telefone ou e-mail</label><input id="corrBuscaCliente" data-sem-mascara placeholder="Digite para buscar"></div></div>
+    <div class="actions" style="margin-top:12px"><button class="btn btn-primary" type="button" onclick="consultarClientesCorretor()">Buscar clientes</button></div>
+    <div id="corrClientesResultado" style="margin-top:10px"><p class="page-sub">Somente leitura — nenhum dado pode ser alterado aqui.</p></div></div>` : ''}
+  ${perms.unidades ? `<div class="card" style="margin-top:14px"><h3>Consulta de unidades</h3><div id="corrUnidadesResultado"><p class="page-sub">Carregando...</p></div></div>` : ''}
+  <div class="card" style="margin-top:14px"><h3>Minhas frequências</h3>
+    ${(r.frequencias || []).length
+      ? `<table class="data-table"><thead><tr><th>Data</th><th>Horário</th><th>Unidade</th></tr></thead><tbody>${r.frequencias.map(f => `<tr><td>${dataBRDash(f.data)}</td><td>${_corrEsc(f.hora)}</td><td>${_corrEsc(f.unidade_nome)}</td></tr>`).join('')}</tbody></table>`
+      : '<div class="empty-state"><p>Nenhuma frequência registrada ainda.</p></div>'}
+  </div>`;
+  lucide.createIcons();
+  const busca = document.getElementById('corrBuscaCliente');
+  if(busca) busca.addEventListener('keydown', e => { if(e.key === 'Enter') consultarClientesCorretor(); });
+  if(perms.unidades) consultarUnidadesCorretor();
+}
+async function registrarFrequenciaCorretor(){
+  const unidadeId = Number(document.getElementById('corrFreqUnidade')?.value);
+  if(!unidadeId){ toast('Escolha a unidade para registrar a frequência.', 'error'); return; }
+  const r = await apiPOST('/api/corretores/frequencia', { unidade_id: unidadeId });
+  if(r.erro || !r.sucesso){ toast(r.erro || 'Não foi possível registrar a frequência.', 'error'); return; }
+  toast(r.mensagem || 'Frequência registrada.');
+  renderCorretorMeuAcesso();
+}
+async function consultarClientesCorretor(){
+  const q = (document.getElementById('corrBuscaCliente')?.value || '').trim();
+  const box = document.getElementById('corrClientesResultado');
+  if(!box) return;
+  box.innerHTML = '<p class="page-sub">Buscando...</p>';
+  const r = await apiGET('/api/corretores/consulta/clientes?q=' + encodeURIComponent(q));
+  if(r.erro || !r.sucesso){ box.innerHTML = `<p class="page-sub">${_corrEsc(r.erro || 'Não foi possível consultar os clientes.')}</p>`; return; }
+  box.innerHTML = (r.clientes || []).length
+    ? `<table class="data-table"><thead><tr><th>Nome</th><th>Documento</th><th>Telefone</th><th>E-mail</th><th>Cidade</th></tr></thead><tbody>${r.clientes.map(cl => `<tr><td><b>${_corrEsc(cl.nome)}</b></td><td>${_corrEsc(cl.documento || '—')}</td><td>${_corrEsc(cl.telefone || '—')}</td><td>${_corrEsc(cl.email || '—')}</td><td>${_corrEsc(cl.cidade || '—')}</td></tr>`).join('')}</tbody></table>`
+    : '<div class="empty-state"><p>Nenhum cliente encontrado nesta busca.</p></div>';
+}
+async function consultarUnidadesCorretor(){
+  const box = document.getElementById('corrUnidadesResultado');
+  if(!box) return;
+  const r = await apiGET('/api/corretores/consulta/unidades');
+  if(r.erro || !r.sucesso){ box.innerHTML = `<p class="page-sub">${_corrEsc(r.erro || 'Não foi possível consultar as unidades.')}</p>`; return; }
+  box.innerHTML = (r.unidades || []).length
+    ? `<table class="data-table"><thead><tr><th>Unidade</th><th>Tipo</th><th>Cidade</th><th>Endereço</th><th>Telefone</th></tr></thead><tbody>${r.unidades.map(u => `<tr><td><b>${_corrEsc(u.nome)}</b></td><td>${_corrEsc(u.tipo || '—')}</td><td>${_corrEsc(u.cidade || '—')}</td><td>${_corrEsc(u.endereco || '—')}</td><td>${_corrEsc(u.telefone || '—')}</td></tr>`).join('')}</tbody></table>`
+    : '<div class="empty-state"><p>Nenhuma unidade vinculada ao seu acesso.</p></div>';
+}
+
 async function renderUnidades(){
   const c = document.getElementById('content');
   c.innerHTML = `<h1 class="page-title">Unidades (Matriz / Filial)</h1><p class="page-sub">Cadastre, edite e exclua unidades. Cada unidade tem seu nível de permissão.</p>
@@ -13035,6 +13172,12 @@ async function iniciarSessao(){
   } catch(e){}
   try { atualizarListaDeLogos(); } catch(e){}
   try { aplicarLogoSelecionada(); } catch(e){}
+  if(typeof ehCorretorFront==='function' && ehCorretorFront()){
+    try { showView('corretores'); } catch(e){ console.log('showView corretor falhou', e); }
+    try { if(window.lucide) lucide.createIcons(); } catch(e){}
+    console.log('✅ Sessão de corretor/terceiro iniciada para', currentUser?.matricula);
+    return;
+  }
   if(typeof ehDiretoriaGrupoFront==='function' && ehDiretoriaGrupoFront()){
     try { showView('grupo-empresas'); } catch(e){ console.log('showView diretoria falhou', e); }
     try { if(window.lucide) lucide.createIcons(); } catch(e){}
@@ -13097,7 +13240,7 @@ async function restaurarSessao(){
     }
     currentUser=usuarioParaPersistir(validacao.usuario);
     localStorage.setItem('erp_user',JSON.stringify(currentUser));
-    if(currentUser?.tipo_usuario === 'diretoria'){
+    if(currentUser?.tipo_usuario === 'diretoria' || currentUser?.tipo_usuario === 'corretor'){
       window._perfisPermissao=[];
     } else {
       const perfisResposta=await apiGET('/api/perfis-permissao');
@@ -16516,6 +16659,8 @@ function injetarCSSMeeting(){
   document.head.appendChild(st);
 }
 function criarDock(){
+  /* Corretor/terceiro PJ não participa do Meeting da equipe. */
+  try{ if(typeof ehCorretorFront==='function' && ehCorretorFront()){ var _d=document.getElementById('meetingDock'); if(_d) _d.remove(); return; } }catch(e){}
   if(document.getElementById('meetingDock')) return;
   injetarCSSMeeting();
   var d = document.createElement('div');

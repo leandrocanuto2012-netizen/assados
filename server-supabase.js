@@ -164,6 +164,17 @@ async function registrarSessao(sessao, req) {
     const linha = { token, funcionario_id: sessao.funcionario_id ?? null, empresa_id: sessao.empresa_id ?? null, matricula: sessao.matricula || null, criada_em: sessao.criada_em, expira_em: new Date(sessao.expira_em).toISOString(), ip: sessao.ip, ultimo_uso: sessao.criada_em };
     // Escopo da diretoria (sql/25) só entra na linha da sessão dela —
     // a linha do funcionário continua idêntica à de antes da migração.
+    if (sessao.tipo_sessao === 'corretor') {
+      const empresaCorretorId = Number(sessao.empresa_id) || EMPRESA_PADRAO;
+      const loginCorretor = String(sessao.corretor_login || String(sessao.matricula || '').replace(/^corretor:/, ''));
+      const c = lerCorretores(empresaCorretorId).corretores
+        .find(x => String(x.login || '').toLowerCase() === loginCorretor.toLowerCase());
+      if (!c || c.ativo === false || contratoCorretorVencido(c)) { revogarSessao(token); return null; }
+      return {
+        ...usuarioCorretor(c, empresaCorretorId),
+        sessao: { criada_em: sessao.criada_em, expira_em: new Date(sessao.expira_em).toISOString() }
+      };
+    }
     if (sessao.tipo_sessao === 'diretoria') {
       linha.tipo_sessao = 'diretoria';
       linha.grupo_id = sessao.grupo_id;
@@ -212,6 +223,33 @@ async function criarSessaoDiretoria(diretor, req) {
     regiao_grupo: diretor.regiao || null
   }, req);
 }
+// Sessão do corretor/terceiro PJ: login próprio fora do quadro de
+// funcionários (não é CLT, não bate ponto, não entra em folha). A linha
+// persistida guarda a matrícula com prefixo 'corretor:' — sem coluna
+// nova na tabela sessoes — e a reconstrução em sessaoValida reconhece.
+async function criarSessaoCorretor(corretor, empresaId, req) {
+  return registrarSessao({
+    funcionario_id: null,
+    empresa_id: Number(empresaId) || EMPRESA_PADRAO,
+    matricula: 'corretor:' + String(corretor.login || ''),
+    tipo_sessao: 'corretor',
+    corretor_id: corretor.id,
+    corretor_login: String(corretor.login || '')
+  }, req);
+}
+function revogarSessoesCorretor(empresaId, login) {
+  const alvo = 'corretor:' + String(login || '');
+  for (const [token, sessao] of SESSOES) {
+    if (sessao && sessao.tipo_sessao === 'corretor' && Number(sessao.empresa_id) === Number(empresaId)
+      && String(sessao.matricula || '') === alvo) SESSOES.delete(token);
+  }
+  try {
+    if (Array.isArray(DB.sessoes)) DB.sessoes = DB.sessoes.filter(x => !(x && String(x.matricula || '') === alvo && Number(x.empresa_id) === Number(empresaId)));
+    if (USAR_SUPABASE) {
+      supabase.from('sessoes').delete().eq('matricula', alvo).eq('empresa_id', Number(empresaId)).then(({ error }) => { if (error) console.error('Não foi possível revogar sessões do corretor:', error.message); }).catch(e => console.error('Não foi possível revogar sessões do corretor:', e.message));
+    } else saveDB();
+  } catch (e) { console.error('Não foi possível revogar sessões do corretor:', e.message); }
+}
 function revogarSessoesDiretor(diretorId) {
   for (const [token, sessao] of SESSOES) {
     if (sessao && sessao.tipo_sessao === 'diretoria' && String(sessao.diretor_id) === String(diretorId)) SESSOES.delete(token);
@@ -248,11 +286,14 @@ function sessaoValida(token) {
     if (linha) {
       const expira = new Date(linha.expira_em || 0).getTime();
       if (Number.isFinite(expira) && expira > Date.now()) {
+        const matriculaLinha = String(linha.matricula || '');
+        const ehCorretorLinha = matriculaLinha.startsWith('corretor:');
         sessao = {
           funcionario_id: linha.funcionario_id ?? null,
           empresa_id: linha.tipo_sessao === 'diretoria' ? null : (Number(linha.empresa_id) || EMPRESA_PADRAO),
           matricula: linha.matricula || null,
-          tipo_sessao: linha.tipo_sessao || null,
+          tipo_sessao: ehCorretorLinha ? 'corretor' : (linha.tipo_sessao || null),
+          corretor_login: ehCorretorLinha ? matriculaLinha.slice('corretor:'.length) : null,
           grupo_id: linha.grupo_id ? Number(linha.grupo_id) : null,
           diretor_id: linha.diretor_id ?? null,
           papel_grupo: linha.papel_grupo || null,
@@ -598,6 +639,7 @@ app.use((req, res, next) => {
   const usuario = req.usuario;
   if (!usuario) return next();
   if (usuario.tipo_usuario === 'diretoria' || usuario.tipo_sessao === 'diretoria') return next();
+  if (usuario.tipo_usuario === 'corretor' || usuario.tipo_sessao === 'corretor') return next();
   if (caminho.startsWith('/api/dois-fatores')
     || ['/api/session', '/api/logout', '/api/login', '/api/senha/trocar', '/api/status', '/api/health'].includes(caminho)) {
     return next();
@@ -2002,20 +2044,6 @@ app.use((req, res, next) => {
   req._exclusao = { quem: eu.matricula || u.matricula || '', nome: eu.nome || u.nome || '', autorizou: autorizador.matricula || '', nomeAutorizou: autorizador.nome || '' };
   res.on('finish', () => { if (res.statusCode < 400) { try { registrarExclusao(req); } catch (e) { console.error('Falha ao auditar exclusao:', e.message); } } });
   next();
-});
-// ===== AÇÕES IMPORTANTES: senha do próprio usuário (2026-12-16) =====
-// Tratamento para todos os usuários: decidir autorização, estornar,
-// cancelar, fechar caixa/tesouraria, pagar, aprovar e transferir pedem
-// a senha de quem está fazendo, para verificar se ele realmente queria
-// aquela ação (mesmo padrão das exclusões/conversão). NF cancelar já
-// exige senha do administrador no handler; comanda fechar é rotina do
-// PDV e fica fora. Sem senha certa, nada é gravado.
-const RE_ACAO_IMPORTANTE = /^\/api\/(autorizacoes\/decidir|venda\/estornar|comandas\/cancelar|contabilidade\/conta\/(cancelar|pagar)|caixa\/fechar|tesouraria\/fechar|boletos\/pagar|produtos\/[^/]+\/aprovar|patrimonio\/transferir)$/;
-app.use((req, res, next) => {
-  if (req.method !== 'POST' || !RE_ACAO_IMPORTANTE.test(req.path)) return next();
-  if (!req.usuario) return res.status(401).json({ sucesso: false, erro: 'Sessão obrigatória para esta ação.' });
-  if (!confirmarSenhaDaSessao(req, res)) return;
-  return next();
 });
 app.get('/api/auditoria/exclusoes', (req, res) => {
   const u = req.usuario || {};
@@ -6241,6 +6269,77 @@ async function loginSeguro(req, res) {
     }
     if (bloqueou) return res.status(423).json({ sucesso: false, bloqueado: true, erro: `Acesso bloqueado por 24 horas após ${LOGIN_MAX_ATTEMPTS} tentativas.` });
     return res.status(401).json({ sucesso: false, tentativas_restantes: restantes, erro: `Matrícula ou senha inválidos. Restam ${restantes} tentativa(s).` });
+  }
+
+  // Corretores / terceiros PJ: mesma tela de login, login próprio fora
+  // do quadro de funcionários. Só entra se nenhum funcionário conferiu;
+  // login repetido em mais de uma empresa pede o nome da empresa (nunca
+  // lista empresas), igual ao funcionário comum.
+  if (!f) {
+    const corretoresCandidatos = [];
+    for (const empId of idsEmpresasComCorretores()) {
+      for (const c of lerCorretores(empId).corretores) {
+        if (String(c.login || '').trim().toLowerCase() === matricula.toLowerCase() && c.ativo !== false) {
+          corretoresCandidatos.push({ corretor: c, empresaId: empId });
+        }
+      }
+    }
+    const conferemCorretor = corretoresCandidatos.filter(x => senhaConfereLogin(x.corretor.senha_hash));
+    if (conferemCorretor.length) {
+      let escolhido = null;
+      const empresasCorretor = [...new Set(conferemCorretor.map(x => x.empresaId))];
+      if (empresasCorretor.length > 1) {
+        const nomeEmpresaDigitado = String(body.nome_empresa || body.empresa_nome || '').trim();
+        if (!nomeEmpresaDigitado) {
+          return res.status(409).json({ sucesso: false, requer_nome_empresa: true, erro: 'Digite o nome da sua empresa para entrar.' });
+        }
+        const doNome = conferemCorretor.filter(x => empresaConfereNomeLogin(x.empresaId, nomeEmpresaDigitado));
+        if (doNome.length !== 1) {
+          return res.status(409).json({ sucesso: false, requer_nome_empresa: true, erro: 'Nome da empresa não confere. Digite o nome da sua empresa para entrar.' });
+        }
+        escolhido = doNome[0];
+      } else escolhido = conferemCorretor[0];
+      const c = escolhido.corretor;
+      if (c.bloqueado_ate && new Date(c.bloqueado_ate).getTime() > Date.now()) {
+        const minutos = Math.ceil((new Date(c.bloqueado_ate).getTime() - Date.now()) / 60000);
+        return res.status(423).json({ sucesso: false, bloqueado: true, erro: `Acesso temporariamente bloqueado após tentativas inválidas. Tente novamente em aproximadamente ${minutos} minuto(s) ou contate o administrador.` });
+      }
+      if (contratoCorretorVencido(c)) {
+        return res.status(403).json({ sucesso: false, erro: 'Contrato PJ vencido. Contate o administrador para renovar o acesso.' });
+      }
+      c.tentativas_login = 0;
+      c.bloqueado_ate = null;
+      c.ultimo_login_em = agora();
+      salvarCorretores(escolhido.empresaId, estadoCorretoresDe(escolhido.empresaId));
+      const token = await criarSessaoCorretor(c, escolhido.empresaId, req);
+      const seguro = req.secure || String(req.get('x-forwarded-proto') || '').toLowerCase() === 'https';
+      res.cookie('assados_session', token, { httpOnly: true, sameSite: 'lax', secure: seguro, path: '/', maxAge: SESSAO_TTL_MS });
+      return res.json({
+        sucesso: true,
+        token,
+        expira_em: new Date(Date.now() + SESSAO_TTL_MS).toISOString(),
+        usuario: usuarioCorretor(c, escolhido.empresaId),
+        unidade: null,
+        empresa: { empresa_id: escolhido.empresaId, nome: nomePublicoEmpresa(escolhido.empresaId) }
+      });
+    }
+    if (corretoresCandidatos.length && !candidatos.length) {
+      let bloqueou = false;
+      let restantes = LOGIN_MAX_ATTEMPTS;
+      const empresasTocadas = new Set();
+      for (const x of corretoresCandidatos) {
+        x.corretor.tentativas_login = Number(x.corretor.tentativas_login || 0) + 1;
+        if (x.corretor.tentativas_login >= LOGIN_MAX_ATTEMPTS) {
+          x.corretor.bloqueado_ate = new Date(Date.now() + LOGIN_LOCK_HOURS * 3600000).toISOString();
+          bloqueou = true;
+        }
+        restantes = Math.min(restantes, LOGIN_MAX_ATTEMPTS - x.corretor.tentativas_login);
+        empresasTocadas.add(x.empresaId);
+      }
+      for (const empId of empresasTocadas) salvarCorretores(empId, estadoCorretoresDe(empId));
+      if (bloqueou) return res.status(423).json({ sucesso: false, bloqueado: true, erro: `Acesso bloqueado por 24 horas após ${LOGIN_MAX_ATTEMPTS} tentativas.` });
+      return res.status(401).json({ sucesso: false, tentativas_restantes: restantes, erro: `Matrícula ou senha inválidos. Restam ${restantes} tentativa(s).` });
+    }
   }
 
   // Contador de bloqueio por (matrícula, empresa): só as empresas dos
@@ -13117,111 +13216,6 @@ app.post('/api/esocial/eventos/gerar', (req, res) => {
 });
 
 // ===== AUTORIZAÇÕES =====
-// Autorização do administrador na hora (2026-12-16, pedido do LEANDRO1):
-// usuário sem permissão clica, o pedido vai para o administrador e ele
-// autoriza passando o cartão (crachá no leitor, que digita o código),
-// lendo o QR do crachá ou digitando matrícula + senha dele. A concessão
-// vale só para aquela tela (5 min, leitura) ou aquela ação (uso único),
-// sem elevar o perfil, e fica registrada em autorizacoes (auditoria:
-// quem pediu, quem autorizou, o quê, meio e quando — America/Sao_Paulo
-// na exibição; instantes guardados em ISO como o resto do sistema).
-function idiomaAutorizacao(req) { const h = String((req.headers && req.headers['accept-language']) || '').toLowerCase(); return h.startsWith('en') ? 'en' : h.startsWith('es') ? 'es' : 'pt'; }
-function erroAutorizacao(req, res, status, codigo, textos) {
-  return res.status(status).json({ sucesso: false, erro: textos[idiomaAutorizacao(req)] || textos.pt, erro_codigo: codigo });
-}
-// Extrai a matrícula do código do cartão/QR do crachá: JSON do crachá
-// ({tipo:'cracha',matricula:...}, mesmo formato do ponto por QR) ou a
-// matrícula pura que o leitor de cartão digita.
-function matriculaDoCodigoCracha(codigo) {
-  const txt = String(codigo || '').trim();
-  if (!txt) return '';
-  try { const j = JSON.parse(txt); if (j && (j.matricula || j.id)) return String(j.matricula || j.id).trim(); } catch (e) {}
-  const m = txt.match(/matricula["'\s:=]+([A-Za-z0-9._-]+)/i);
-  if (m) return m[1];
-  return txt.split(/[\s;|]/)[0].trim();
-}
-function administradorDaEmpresa(req, matricula) {
-  const alvo = String(matricula || '').trim().toLowerCase();
-  if (!alvo) return null;
-  const achados = (DB.funcionarios || []).filter(f => f && f.status !== 'INATIVO'
-    && String(f.matricula || '').trim().toLowerCase() === alvo
-    && (pertenceEmpresa(req, f) || (req.usuario && req.usuario.master === true && ehMasterFuncionario(f)) || ehMasterFuncionario(f) && empresaIdDe(req) === EMPRESA_PADRAO));
-  return achados.find(f => ehAdministrador(f)) || null;
-}
-app.post('/api/autorizacoes/solicitar', (req, res) => {
-  const u = req.usuario;
-  if (!u) return erroAutorizacao(req, res, 401, 'sem-sessao', { pt: 'Sessão obrigatória para pedir autorização.', en: 'Sign in to request authorization.', es: 'Sesión obligatoria para pedir autorización.' });
-  const modulo = String((req.body || {}).modulo || '').trim().slice(0, 80);
-  const acao = String((req.body || {}).acao || '').trim().slice(0, 200);
-  const descricao = String((req.body || {}).descricao || '').trim().slice(0, 300);
-  if (!modulo && !acao) return erroAutorizacao(req, res, 400, 'sem-alvo', { pt: 'Informe a tela ou a ação que precisa de autorização.', en: 'Tell which screen or action needs authorization.', es: 'Informe la pantalla o la acción que necesita autorización.' });
-  const escopo = acao && acao.startsWith('/api/') ? 'acao' : 'tela';
-  // Tela -> módulos das APIs que ela consome (a concessão de tela libera
-  // a leitura dessas APIs por 5 min; escrita segue com senha/ação).
-  const MODULOS_DA_TELA = { financeiro: ['financeiro','contas','tesouraria','fluxo-caixa','conciliacao','boletos','notas-fiscais'], contas: ['contas','financeiro'], tesouraria: ['tesouraria','contas'], 'fluxo-caixa': ['fluxo-caixa','contas'], funcionarios: ['funcionarios','cargos'], ponto: ['ponto','funcionarios'], vendas: ['vendas','caixa','pdv-usuario'], estoque: ['estoque','produtos'], compras: ['compras','estoque','fornecedores'], clientes: ['clientes'], crm: ['crm','clientes-crm','crm_leads','clientes'], 'clientes-crm': ['clientes-crm','crm','clientes'], crm_leads: ['crm_leads','crm','clientes'], autorizacoes: ['autorizacoes','contas'], configuracoes: ['configuracoes'], permissoes: ['permissoes'], assinatura: ['assinatura'], auditoria: ['auditoria'] };
-  const modulosTela = [...new Set([modulo, ...(MODULOS_DA_TELA[modulo] || [])].filter(Boolean))];
-  // Reaproveita pedido pendente igual do mesmo usuário (clique repetido
-  // não enche a fila do administrador).
-  let aut = daEmpresa(req, DB.autorizacoes || []).find(a => a.status === 'pendente' && a.tipo_acao === 'permissao_adm'
-    && String(a.solicitante_id) === String(u.id)
-    && String((a.dados_acao || {}).modulo || '') === modulo
-    && String((a.dados_acao || {}).acao || '') === acao);
-  if (!aut) {
-    aut = carimbarEmpresa(req, {
-      id: nextId('autorizacoes'), codigo: 'AUT-' + Date.now(), tipo_acao: 'permissao_adm',
-      solicitante_id: u.id, solicitante_matricula: u.matricula || '', solicitante_nome: u.nome || '',
-      dados_acao: { modulo, modulos: modulosTela, acao, descricao, escopo },
-      motivo: descricao || ('Acesso a ' + (modulo || acao)),
-      status: 'pendente', data_solicitacao: agora(), criado_em: agora()
-    });
-    DB.autorizacoes.push(aut);
-    saveDB();
-  }
-  res.json({ sucesso: true, autorizacao_id: aut.id, status: aut.status, mensagem: 'Pedido enviado ao administrador. Passe o cartão, leia o QR do crachá ou digite a senha do administrador para autorizar.' });
-});
-app.post('/api/autorizacoes/autorizar-adm', (req, res) => {
-  const u = req.usuario;
-  if (!u) return erroAutorizacao(req, res, 401, 'sem-sessao', { pt: 'Sessão obrigatória para autorizar.', en: 'Sign in to authorize.', es: 'Sesión obligatoria para autorizar.' });
-  const b = req.body || {};
-  const meio = ['senha', 'qr', 'cartao'].includes(String(b.meio || '').toLowerCase()) ? String(b.meio).toLowerCase() : 'senha';
-  let aut = daEmpresa(req, DB.autorizacoes || []).find(a => String(a.id) === String(b.autorizacao_id || '') && a.tipo_acao === 'permissao_adm');
-  if (!aut) return erroAutorizacao(req, res, 404, 'pedido-nao-encontrado', { pt: 'Pedido de autorização não encontrado. Peça de novo.', en: 'Authorization request not found. Ask again.', es: 'Pedido de autorización no encontrado. Pida de nuevo.' });
-  if (aut.status !== 'pendente') return erroAutorizacao(req, res, 409, 'pedido-ja-decidido', { pt: 'Este pedido já foi decidido. Peça de novo se precisar.', en: 'This request was already decided. Ask again if needed.', es: 'Este pedido ya fue decidido. Pida de nuevo si lo necesita.' });
-  let adm = null;
-  if (meio === 'senha') {
-    const matriculaAdm = String(b.matricula_adm || '').trim();
-    const senhaAdm = cabecalhoConfirmacao(req, ['x-admin-confirm-password', 'x-confirm-password']) || String(b.senha_adm || '');
-    if (!matriculaAdm || !senhaAdm) return erroAutorizacao(req, res, 400, 'senha-adm-faltando', { pt: 'Digite a matrícula e a senha do administrador.', en: 'Enter the administrator ID and password.', es: 'Escriba la matrícula y la contraseña del administrador.' });
-    adm = administradorDaEmpresa(req, matriculaAdm);
-    if (!adm || !senhaConfere(adm, senhaAdm)) return erroAutorizacao(req, res, 403, 'senha-adm-incorreta', { pt: 'Senha do administrador incorreta — nada foi autorizado.', en: 'Incorrect administrator password — nothing was authorized.', es: 'Contraseña del administrador incorrecta — nada fue autorizado.' });
-  } else {
-    const matriculaAdm = matriculaDoCodigoCracha(b.codigo);
-    if (!matriculaAdm) return erroAutorizacao(req, res, 400, 'codigo-faltando', { pt: meio === 'cartao' ? 'Passe o cartão do administrador no leitor.' : 'Leia o QR do crachá do administrador.', en: meio === 'cartao' ? 'Swipe the administrator card on the reader.' : 'Scan the administrator badge QR code.', es: meio === 'cartao' ? 'Pase la tarjeta del administrador por el lector.' : 'Lea el QR de la credencial del administrador.' });
-    adm = administradorDaEmpresa(req, matriculaAdm);
-    if (!adm) return erroAutorizacao(req, res, 403, 'cartao-nao-admin', { pt: 'Este cartão/QR não é de um administrador desta empresa — nada foi autorizado.', en: 'This card/QR is not from an administrator of this company — nothing was authorized.', es: 'Esta tarjeta/QR no es de un administrador de esta empresa — nada fue autorizado.' });
-  }
-  const token = crypto.randomBytes(24).toString('hex');
-  const expira = new Date(Date.now() + 5 * 60 * 1000).toISOString();
-  aut.status = 'aprovada';
-  aut.autorizador_id = adm.id;
-  aut.autorizador_matricula = adm.matricula || '';
-  aut.autorizador_nome = adm.nome || '';
-  aut.meio_autorizacao = meio;
-  aut.data_autorizacao = agora();
-  aut.dados_acao = { ...(aut.dados_acao || {}), token_hash: crypto.createHash('sha256').update(token).digest('hex'), expira_em: expira, autorizado_em: aut.data_autorizacao, meio };
-  saveDB();
-  res.json({
-    sucesso: true,
-    autorizacao_id: aut.id,
-    token: String(aut.id) + '.' + token,
-    expira_em: expira,
-    modulo: (aut.dados_acao || {}).modulo || '',
-    acao: (aut.dados_acao || {}).acao || '',
-    escopo: (aut.dados_acao || {}).escopo || 'tela',
-    autorizado_por: adm.nome || adm.matricula || '',
-    mensagem: 'Autorizado por ' + (adm.nome || adm.matricula) + ' — vale só para esta ' + (((aut.dados_acao || {}).escopo === 'acao') ? 'ação' : 'tela') + ', sem mudar o seu perfil.'
-  });
-});
 app.get('/api/autorizacoes', (req, res) => res.json({ autorizacoes: daEmpresa(req, DB.autorizacoes || []).map(a => ({ ...a, solicitante_nome: (daEmpresa(req, DB.funcionarios || []).find(f => f.id === a.solicitante_id) || {}).nome })) }));
 app.post('/api/autorizacoes/decidir', (req, res) => {
   // Antes só mudava o status — a fila era morta e o dinheiro nunca
@@ -13229,16 +13223,7 @@ app.post('/api/autorizacoes/decidir', (req, res) => {
   const a = daEmpresa(req, DB.autorizacoes || []).find(x => x.id == req.body.autorizacao_id);
   if (!a) return res.status(404).json({ sucesso: false, erro: 'Autorização não encontrada.' });
   const decisao = String(req.body.decisao || '').toLowerCase();
-  // Quem decide é administrador/gerente/financeiro da sessão (a senha do
-  // próprio usuário já foi conferida no middleware de ação importante).
-  const uDec = req.usuario || {};
-  const papelDec = String(uDec.role || '').toLowerCase();
-  if (!ehAdministrador(uDec) && !['gerente', 'financeiro'].includes(papelDec) && Number(uDec.nivel_permissao || 0) < 4) {
-    return res.status(403).json({ sucesso: false, erro: 'Somente administrador, gerente ou financeiro decide autorizações.' });
-  }
-  a.status = decisao; a.autorizador_id = uDec.id || req.body.funcionario_id || 1;
-  a.autorizador_matricula = uDec.matricula || ''; a.autorizador_nome = uDec.nome || '';
-  a.meio_autorizacao = a.meio_autorizacao || 'senha'; a.data_autorizacao = agora();
+  a.status = decisao; a.autorizador_id = req.body.funcionario_id || 1; a.data_autorizacao = agora();
   let executado = false, detalhe = null;
   if (decisao === 'aprovada') {
     const dados = a.dados_acao || {};
@@ -19050,6 +19035,305 @@ app.post('/api/admin/backups/criar', async (req, res) => {
   res.status(resultado.sucesso ? 201 : 503).json(resultado);
 });
 
+
+// ===== CORRETORES / TERCEIROS PJ =====
+// Aba geral (todas as empresas/segmentos): o ADM cadastra corretores e
+// terceiros PJ — não são funcionários registrados/CLT, não batem ponto
+// e não entram em folha. Cada um tem login próprio e só CONSULTA o que
+// o ADM liberar (clientes e/ou unidades, somente leitura), além de
+// registrar a frequência uma vez por dia/unidade (data e horário de
+// São Paulo em que esteve na agência/unidade). Estado JSON por empresa
+// em configuracoes_sistema (chave 'corretores_terceiros') — zero
+// migração. Senha só como hash scrypt, nunca devolvida.
+const _estadoCorretoresCache = new Map();
+function lerCorretores(empresaId) {
+  const emp = empresaIdDe(empresaId);
+  const dados = lerJSONConfig('corretores_terceiros', {}, emp);
+  const estado = {
+    corretores: Array.isArray(dados.corretores) ? dados.corretores : [],
+    frequencias: Array.isArray(dados.frequencias) ? dados.frequencias : []
+  };
+  _estadoCorretoresCache.set(emp, estado);
+  return estado;
+}
+function estadoCorretoresDe(empresaId) {
+  const emp = empresaIdDe(empresaId);
+  return _estadoCorretoresCache.get(emp) || lerCorretores(emp);
+}
+function salvarCorretores(empresaId, estado) {
+  const emp = empresaIdDe(empresaId);
+  _estadoCorretoresCache.set(emp, estado);
+  salvarJSONConfig('corretores_terceiros', estado, emp);
+}
+function idsEmpresasComCorretores() {
+  const ids = new Set([EMPRESA_PADRAO]);
+  (DB.empresas || []).forEach(e => { const id = Number(e && e.id); if (Number.isFinite(id) && id > 0) ids.add(id); });
+  (DB.configuracoes_sistema || []).forEach(r => {
+    if (String((r && r.chave) || '') === 'corretores_terceiros') {
+      const id = Number(r.empresa_id || EMPRESA_PADRAO);
+      if (Number.isFinite(id) && id > 0) ids.add(id);
+    }
+  });
+  return [...ids];
+}
+function contratoCorretorVencido(c) {
+  const fim = String((c && c.contrato_fim) || '').slice(0, 10);
+  return !!fim && /^\d{4}-\d{2}-\d{2}$/.test(fim) && fim < hoje();
+}
+function unidadesPublicasEmpresa(empresaId) {
+  return daEmpresa(empresaId, DB.unidades || []).map(u => ({
+    id: u.id,
+    nome: u.nome || 'Unidade',
+    tipo: u.tipo || '',
+    cidade: u.cidade || '',
+    endereco: u.endereco || '',
+    telefone: u.telefone || '',
+    ativo: u.ativo !== false
+  })).sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+}
+function unidadesDoCorretor(c, empresaId) {
+  const todas = unidadesPublicasEmpresa(empresaId);
+  const ids = Array.isArray(c.unidades_ids) ? c.unidades_ids.map(Number).filter(n => Number.isFinite(n) && n > 0) : [];
+  // Nenhuma unidade marcada = todas as unidades da empresa.
+  if (!ids.length) return todas;
+  return todas.filter(u => ids.includes(Number(u.id)));
+}
+function corretorPublico(c, empresaId) {
+  const unidades = unidadesPublicasEmpresa(empresaId);
+  const ids = Array.isArray(c.unidades_ids) ? c.unidades_ids.map(Number).filter(n => Number.isFinite(n) && n > 0) : [];
+  return {
+    id: c.id,
+    nome: c.nome || '',
+    documento: c.documento || '',
+    email: c.email || '',
+    telefone: c.telefone || '',
+    contrato_numero: c.contrato_numero || '',
+    contrato_inicio: c.contrato_inicio || '',
+    contrato_fim: c.contrato_fim || '',
+    contrato_vencido: contratoCorretorVencido(c),
+    unidades_ids: ids,
+    unidades_nomes: ids.length ? unidades.filter(u => ids.includes(Number(u.id))).map(u => u.nome) : ['Todas as unidades'],
+    login: c.login || '',
+    senha_definida: Boolean(c.senha_hash),
+    permissoes: {
+      clientes: !!(c.permissoes && c.permissoes.clientes),
+      unidades: !!(c.permissoes && c.permissoes.unidades)
+    },
+    ativo: c.ativo !== false,
+    ultimo_login_em: c.ultimo_login_em || null,
+    criado_em: c.criado_em || null,
+    atualizado_em: c.atualizado_em || null
+  };
+}
+function usuarioCorretor(c, empresaId) {
+  const unidades = unidadesDoCorretor(c, empresaId);
+  return {
+    id: 'corretor-' + String(c.id),
+    corretor_id: c.id,
+    matricula: c.login || '',
+    nome: c.nome || '',
+    cargo: 'Corretor / Terceiro PJ',
+    role: 'corretor',
+    nivel_permissao: 0,
+    tipo_usuario: 'corretor',
+    empresa_id: Number(empresaId) || EMPRESA_PADRAO,
+    unidade_id: unidades.length ? unidades[0].id : null,
+    unidade_tipo: '',
+    permissoes: {
+      clientes: !!(c.permissoes && c.permissoes.clientes),
+      unidades: !!(c.permissoes && c.permissoes.unidades)
+    },
+    unidades_ids: Array.isArray(c.unidades_ids) ? c.unidades_ids : []
+  };
+}
+function corretorDaSessao(req) {
+  const u = req.usuario || {};
+  if (u.tipo_usuario !== 'corretor') return null;
+  const empresaId = empresaIdDe(req);
+  const estado = lerCorretores(empresaId);
+  const c = estado.corretores.find(x => String(x.id) === String(u.corretor_id)
+    || String(x.login || '').toLowerCase() === String(u.matricula || '').toLowerCase());
+  if (!c || c.ativo === false || contratoCorretorVencido(c)) return null;
+  return { corretor: c, estado, empresaId };
+}
+function exigirAdminCorretores(req, res) {
+  if (req.usuario && req.usuario.tipo_usuario === 'corretor') {
+    res.status(403).json({ sucesso: false, erro: 'Corretor/terceiro PJ só consulta o que foi liberado e registra a frequência.' });
+    return false;
+  }
+  if (!ehAdminTotal(req.usuario)) {
+    res.status(403).json({ sucesso: false, erro: 'Somente o administrador da empresa cadastra corretores/terceiros PJ.' });
+    return false;
+  }
+  return true;
+}
+app.get('/api/corretores', (req, res) => {
+  if (!exigirAdminCorretores(req, res)) return;
+  const empresaId = empresaIdDe(req);
+  const estado = lerCorretores(empresaId);
+  res.json({
+    sucesso: true,
+    corretores: estado.corretores.map(c => corretorPublico(c, empresaId)),
+    frequencias: [...estado.frequencias].sort((a, b) => String(b.registrado_em || '').localeCompare(String(a.registrado_em || ''))).slice(0, 500),
+    unidades: unidadesPublicasEmpresa(empresaId)
+  });
+});
+app.post('/api/corretores/salvar', (req, res) => {
+  if (!exigirAdminCorretores(req, res)) return;
+  if (!confirmarSenhaDaSessao(req, res)) return;
+  const empresaId = empresaIdDe(req);
+  const b = (req.body && typeof req.body === 'object') ? req.body : {};
+  const nome = String(b.nome || '').trim().slice(0, 200);
+  const login = String(b.login || '').trim().slice(0, 60);
+  if (!nome) return res.status(400).json({ sucesso: false, erro: 'Informe o nome do corretor/terceiro.' });
+  if (!/^[A-Za-z0-9._-]{3,60}$/.test(login)) return res.status(400).json({ sucesso: false, erro: 'Login inválido — use de 3 a 60 caracteres (letras, números, ponto, hífen ou sublinhado).' });
+  const contratoInicio = String(b.contrato_inicio || '').slice(0, 10);
+  const contratoFim = String(b.contrato_fim || '').slice(0, 10);
+  if (contratoInicio && !dataISOValida(contratoInicio)) return res.status(400).json({ sucesso: false, erro: 'Data de início do contrato inválida.' });
+  if (contratoFim && !dataISOValida(contratoFim)) return res.status(400).json({ sucesso: false, erro: 'Data de fim do contrato inválida.' });
+  if (contratoInicio && contratoFim && contratoFim < contratoInicio) return res.status(400).json({ sucesso: false, erro: 'O fim do contrato não pode ser antes do início.' });
+  const estado = lerCorretores(empresaId);
+  const existente = b.id ? estado.corretores.find(c => String(c.id) === String(b.id)) : null;
+  if (b.id && !existente) return res.status(404).json({ sucesso: false, erro: 'Corretor/terceiro não encontrado nesta empresa.' });
+  const loginEmUso = estado.corretores.some(c => String(c.login || '').toLowerCase() === login.toLowerCase() && (!existente || String(c.id) !== String(existente.id)));
+  if (loginEmUso) return res.status(409).json({ sucesso: false, erro: 'Este login já está em uso por outro corretor/terceiro nesta empresa.' });
+  const funcionarioMesmoLogin = daEmpresa(empresaId, DB.funcionarios || [])
+    .some(f => String(f.matricula || '').trim().toLowerCase() === login.toLowerCase() && f.status !== 'INATIVO');
+  if (funcionarioMesmoLogin) return res.status(409).json({ sucesso: false, erro: 'Este login já é a matrícula de um funcionário. Escolha outro login para o corretor/terceiro.' });
+  const senhaNova = typeof b.senha === 'string' ? b.senha : '';
+  if (!existente && senhaNova.length < 6) return res.status(400).json({ sucesso: false, erro: 'Defina a senha de acesso do corretor/terceiro (mínimo de 6 caracteres).' });
+  if (senhaNova && senhaNova.length < 6) return res.status(400).json({ sucesso: false, erro: 'A nova senha precisa ter pelo menos 6 caracteres.' });
+  const unidadesValidas = new Set(unidadesPublicasEmpresa(empresaId).map(u => Number(u.id)));
+  const unidadesIds = (Array.isArray(b.unidades_ids) ? b.unidades_ids : [])
+    .map(Number).filter(n => Number.isFinite(n) && unidadesValidas.has(n));
+  const registro = existente || { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), criado_em: agora(), tentativas_login: 0, bloqueado_ate: null, ultimo_login_em: null };
+  const loginAnterior = registro.login;
+  registro.nome = nome;
+  registro.documento = String(b.documento || '').trim().slice(0, 30);
+  registro.email = String(b.email || '').trim().slice(0, 200);
+  registro.telefone = String(b.telefone || '').trim().slice(0, 30);
+  registro.contrato_numero = String(b.contrato_numero || '').trim().slice(0, 60);
+  registro.contrato_inicio = contratoInicio;
+  registro.contrato_fim = contratoFim;
+  registro.unidades_ids = [...new Set(unidadesIds)];
+  registro.login = login;
+  registro.permissoes = {
+    clientes: !!(b.permissoes && b.permissoes.clientes),
+    unidades: !!(b.permissoes && b.permissoes.unidades)
+  };
+  registro.ativo = b.ativo !== false;
+  if (senhaNova) registro.senha_hash = hashSenha(senhaNova);
+  registro.atualizado_em = agora();
+  registro.atualizado_por = (req.usuario && (req.usuario.nome || req.usuario.matricula)) || '';
+  if (!existente) estado.corretores.push(registro);
+  salvarCorretores(empresaId, estado);
+  // Desativar, trocar login ou trocar senha encerra as sessões abertas.
+  if (registro.ativo === false || (loginAnterior && loginAnterior !== login) || senhaNova) {
+    revogarSessoesCorretor(empresaId, loginAnterior || login);
+    if (loginAnterior && loginAnterior !== login) revogarSessoesCorretor(empresaId, login);
+  }
+  res.json({ sucesso: true, corretor: corretorPublico(registro, empresaId), corretores: estado.corretores.map(c => corretorPublico(c, empresaId)) });
+});
+app.post('/api/corretores/excluir', (req, res) => {
+  if (!exigirAdminCorretores(req, res)) return;
+  if (!confirmarSenhaDaSessao(req, res)) return;
+  const empresaId = empresaIdDe(req);
+  const estado = lerCorretores(empresaId);
+  const alvo = estado.corretores.find(c => String(c.id) === String((req.body || {}).id || ''));
+  if (!alvo) return res.status(404).json({ sucesso: false, erro: 'Corretor/terceiro não encontrado nesta empresa.' });
+  estado.corretores = estado.corretores.filter(c => String(c.id) !== String(alvo.id));
+  salvarCorretores(empresaId, estado);
+  revogarSessoesCorretor(empresaId, alvo.login);
+  res.json({ sucesso: true, corretores: estado.corretores.map(c => corretorPublico(c, empresaId)) });
+});
+app.get('/api/corretores/meu-acesso', (req, res) => {
+  const achado = corretorDaSessao(req);
+  if (!achado) return res.status(403).json({ sucesso: false, erro: 'Acesso de corretor/terceiro inativo ou contrato vencido. Contate o administrador.' });
+  const { corretor: c, estado, empresaId } = achado;
+  const minhas = estado.frequencias.filter(f => String(f.corretor_id) === String(c.id))
+    .sort((a, b) => String(b.registrado_em || '').localeCompare(String(a.registrado_em || '')));
+  res.json({
+    sucesso: true,
+    corretor: corretorPublico(c, empresaId),
+    empresa_nome: nomePublicoEmpresa(empresaId),
+    unidades: unidadesDoCorretor(c, empresaId),
+    frequencias: minhas.slice(0, 200),
+    frequencias_hoje: minhas.filter(f => f.data === hoje()),
+    hoje: hoje()
+  });
+});
+app.get('/api/corretores/consulta/clientes', (req, res) => {
+  const achado = corretorDaSessao(req);
+  const ehAdmin = !achado && ehAdminTotal(req.usuario);
+  if (!achado && !ehAdmin) return res.status(403).json({ sucesso: false, erro: 'Consulta de clientes não liberada para este acesso.' });
+  if (achado && !(achado.corretor.permissoes && achado.corretor.permissoes.clientes)) {
+    return res.status(403).json({ sucesso: false, erro: 'Consulta de clientes não liberada para você. Peça ao administrador para habilitar.' });
+  }
+  const empresaId = empresaIdDe(req);
+  const q = String((req.query && req.query.q) || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const qDigitos = q.replace(/\D/g, '');
+  const clientes = daEmpresa(empresaId, DB.clientes || [])
+    .filter(c => c.ativo !== false)
+    .filter(c => {
+      if (!q) return true;
+      const texto = [c.nome, c.email, c.cidade].map(v => String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')).join(' ');
+      const digitos = [c.cpf_cnpj, c.documento, c.telefone, c.celular, c.whatsapp].map(v => String(v || '').replace(/\D/g, '')).join(' ');
+      return texto.includes(q) || (!!qDigitos && digitos.includes(qDigitos));
+    })
+    .slice(0, 200)
+    .map(c => ({
+      id: c.id,
+      nome: c.nome || '',
+      documento: c.cpf_cnpj || c.documento || '',
+      telefone: c.telefone || c.celular || c.whatsapp || '',
+      email: c.email || '',
+      cidade: c.cidade || ''
+    }));
+  res.json({ sucesso: true, clientes });
+});
+app.get('/api/corretores/consulta/unidades', (req, res) => {
+  const achado = corretorDaSessao(req);
+  const ehAdmin = !achado && ehAdminTotal(req.usuario);
+  if (!achado && !ehAdmin) return res.status(403).json({ sucesso: false, erro: 'Consulta de unidades não liberada para este acesso.' });
+  if (achado && !(achado.corretor.permissoes && achado.corretor.permissoes.unidades)) {
+    return res.status(403).json({ sucesso: false, erro: 'Consulta de unidades não liberada para você. Peça ao administrador para habilitar.' });
+  }
+  const empresaId = empresaIdDe(req);
+  res.json({ sucesso: true, unidades: achado ? unidadesDoCorretor(achado.corretor, empresaId) : unidadesPublicasEmpresa(empresaId) });
+});
+app.post('/api/corretores/frequencia', (req, res) => {
+  const achado = corretorDaSessao(req);
+  if (!achado) return res.status(403).json({ sucesso: false, erro: 'Somente o corretor/terceiro registra a própria frequência.' });
+  const { corretor: c, estado, empresaId } = achado;
+  const unidadeId = Number((req.body || {}).unidade_id);
+  const unidade = unidadesDoCorretor(c, empresaId).find(u => Number(u.id) === unidadeId);
+  if (!unidade) return res.status(400).json({ sucesso: false, erro: 'Escolha uma unidade vinculada ao seu acesso para registrar a frequência.' });
+  const data = hoje();
+  const jaRegistrada = estado.frequencias.find(f => String(f.corretor_id) === String(c.id)
+    && Number(f.unidade_id) === unidadeId && f.data === data);
+  if (jaRegistrada) {
+    return res.status(409).json({
+      sucesso: false,
+      erro: 'Frequência de hoje já registrada nesta unidade às ' + jaRegistrada.hora + ' (' + data.split('-').reverse().join('/') + '). É um registro por dia em cada unidade.',
+      frequencia: jaRegistrada
+    });
+  }
+  const frequencia = {
+    id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+    corretor_id: c.id,
+    corretor_nome: c.nome || '',
+    corretor_login: c.login || '',
+    unidade_id: unidade.id,
+    unidade_nome: unidade.nome,
+    data,
+    hora: horaSP(),
+    registrado_em: agora()
+  };
+  estado.frequencias.push(frequencia);
+  salvarCorretores(empresaId, estado);
+  res.json({ sucesso: true, frequencia, mensagem: 'Frequência registrada: ' + data.split('-').reverse().join('/') + ' às ' + frequencia.hora + ' — ' + unidade.nome + '.' });
+});
+
 // ===== SESSÃO / TOKEN / PDV =====
 function usuarioPorToken(req) {
   try {
@@ -19121,7 +19405,7 @@ app.get('/api/session', (req, res) => {
   // filiais_visiveis: null = todas (matriz/admin); senão, a lista de ids
   // que o usuário pode ver e operar (a própria unidade sempre incluída).
   // assinatura/plataforma_admin alimentam o banner e o menu da plataforma.
-  const empresaSessao = (u.tipo_usuario === 'diretoria' || u.tipo_sessao === 'diretoria')
+  const empresaSessao = (u.tipo_usuario === 'diretoria' || u.tipo_sessao === 'diretoria' || u.tipo_usuario === 'corretor')
     ? null : empresaAssinaturaDe(empresaIdDe(u));
   res.json({
     sucesso: true,
