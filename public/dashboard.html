@@ -1311,7 +1311,7 @@ table.data-table{font-size:13px}
         <div><label for="fSaude">Plano de saúde — parte do funcionário (R$)</label><input id="fSaude" type="text" inputmode="decimal" data-decimal value="0" /></div>
         <div><label for="fBanco">Banco / agência / conta</label><input id="fBanco" placeholder="Ex.: Itaú · ag 1234 · cc 56789-0" /></div>
         <div><label for="fFotoInput">Foto do crachá</label><input id="fFotoInput" type="file" accept="image/*" /><input id="fFoto" type="hidden" /><input id="fIdEditando" type="hidden" /><div style="margin-top:6px"><img id="fFotoPrev" style="width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid var(--line);display:none"></div></div>
-        <div class="full"><label>Crachá — eletrônico e físico</label><div id="crachaLocal"></div><div class="actions" style="margin-top:8px"><button class="btn btn-line btn-sm" id="btnImprimirCrachaLocal" type="button">Imprimir crachá</button> <span class="muted">O QR do crachá serve para bater o ponto e validar operações.</span></div></div>
+        <div class="full"><label>Crachá — eletrônico e físico</label><div id="crachaLocal"></div><div class="actions" style="margin-top:8px"><button class="btn btn-line btn-sm" id="btnImprimirCrachaLocal" type="button">Imprimir crachá</button> <button class="btn btn-line btn-sm" id="btnSegredoCrachaLocal" type="button">Gerar/rotacionar segredo do crachá</button> <span class="muted">O QR novo com segredo autoriza operações do administrador só com a leitura; cartão/QR antigo só com matrícula pede a senha do administrador junto. Gerar de novo invalida o QR anterior.</span></div></div>
         <div class="full actions"><button class="btn btn-accent" type="submit" data-restrito=restrito>Cadastrar funcionário</button></div>
       </form>
     </div>
@@ -2131,7 +2131,7 @@ async function pedirAutorizacaoAdm(alvo){
     overlay.className = 'modal-overlay'; overlay.style.zIndex = '360';
     overlay.innerHTML = `<div class="modal" style="max-width:460px">
       <h3><i data-lucide="shield-check"></i> Autorização do administrador</h3>
-      <p class="card-sub" style="margin:8px 0">Você não tem permissão para <b>${escaparHtmlIntegracao(alvo.descricao || alvo.modulo || alvo.acao || 'esta ação')}</b>. O pedido foi enviado ao administrador. Para autorizar agora: <b>passe o cartão</b>, <b>leia o QR do crachá</b> ou <b>digite a senha do administrador</b>. Vale só para esta ${alvo.acao ? 'ação' : 'tela'}, sem mudar o seu perfil.</p>
+      <p class="card-sub" style="margin:8px 0">Você não tem permissão para <b>${escaparHtmlIntegracao(alvo.descricao || alvo.modulo || alvo.acao || 'esta ação')}</b>. O pedido foi enviado ao administrador. Para autorizar agora: <b>leia o QR novo do crachá com segredo</b>, ou <b>passe o cartão/QR antigo e digite a senha do administrador junto</b> (matrícula sozinha não autoriza mais), ou <b>digite matrícula e senha do administrador</b>. Vale só para esta ${alvo.acao ? 'ação' : 'tela'}, sem mudar o seu perfil.</p>
       <div class="form-group"><label>Cartão do administrador (passe no leitor)</label><input id="autCartao" data-sem-mascara autocomplete="off" placeholder="Passe o cartão aqui"></div>
       <div class="form-group"><label>QR do crachá do administrador</label><input id="autQr" data-sem-mascara autocomplete="off" placeholder="Leia o QR ou cole o conteúdo"></div>
       <div class="form-group"><label>Matrícula do administrador</label><input id="autMatricula" autocomplete="off" placeholder="Matrícula do ADM"></div>
@@ -2154,6 +2154,9 @@ async function pedirAutorizacaoAdm(alvo){
       var headersExtra = {};
       if(meio === 'cartao') corpo.codigo = overlay.querySelector('#autCartao').value.trim();
       if(meio === 'qr') corpo.codigo = overlay.querySelector('#autQr').value.trim();
+      /* Cartão físico/QR antigo só tem a matrícula: a senha do ADM vai
+         junto. QR novo com segredo autoriza só com a leitura. */
+      if(meio !== 'senha' && overlay.querySelector('#autSenha').value) headersExtra['X-Admin-Confirm-Password'] = overlay.querySelector('#autSenha').value;
       if(meio === 'senha'){ corpo.matricula_adm = overlay.querySelector('#autMatricula').value.trim(); headersExtra['X-Admin-Confirm-Password'] = overlay.querySelector('#autSenha').value; }
       var btn = overlay.querySelector('[data-autorizar]'); btn.disabled = true;
       try{
@@ -2167,6 +2170,7 @@ async function pedirAutorizacaoAdm(alvo){
         }
         erroEl.textContent = _sanitizarErroApi(r.erro || 'Não foi possível autorizar. Confira e tente de novo.');
         erroEl.style.display = 'block';
+        if(r.erro_codigo === 'cartao-precisa-senha'){ try{ overlay.querySelector('#autSenha').focus(); }catch(e){} }
       }catch(e){
         erroEl.textContent = 'Sem conexão com o servidor — nada foi autorizado.';
         erroEl.style.display = 'block';
@@ -14206,11 +14210,30 @@ var _btnIrCad = $("btnIrCadastroFunc");
 if(_btnIrCad) _btnIrCad.addEventListener("click", function(){ mostrarSubRh("func"); try{ $("local_fNome").focus(); }catch(e){} });
 var _btnImpCracha = $("btnImprimirCrachaLocal");
 if(_btnImpCracha) _btnImpCracha.addEventListener("click", function(){
-  imprimirCrachaPorDados({id:_editandoFuncId, nome:($("local_fNome")||{}).value||'', cpf:($("fCpf")||{}).value||'', cargo:($("fCargo")||{}).value||'', matricula:_editandoFuncId?matriculaDe(state.funcionarios.find(function(x){ return x.id===_editandoFuncId; })||{id:_editandoFuncId}):'', foto:_fotoCrachaForm||''}, document.querySelector('#crachaLocal .qr-cracha'));
+  var _fImp = _editandoFuncId ? state.funcionarios.find(function(x){ return x.id===_editandoFuncId; }) : null;
+  imprimirCrachaPorDados({id:_editandoFuncId, nome:($("local_fNome")||{}).value||'', cpf:($("fCpf")||{}).value||'', cargo:($("fCargo")||{}).value||'', matricula:_editandoFuncId?matriculaDe(_fImp||{id:_editandoFuncId}):'', foto:_fotoCrachaForm||'', cracha_segredo:(_fImp&&_fImp.cracha_segredo)||''}, document.querySelector('#crachaLocal .qr-cracha'));
+});
+var _btnSegredoCracha = $("btnSegredoCrachaLocal");
+if(_btnSegredoCracha) _btnSegredoCracha.addEventListener("click", async function(){
+  var f = _editandoFuncId ? state.funcionarios.find(function(x){ return x.id===_editandoFuncId; }) : null;
+  if(!f){ toast('Salve o funcionário e abra o cadastro dele para gerar o segredo do crachá.','error'); return; }
+  var senhaAdm = prompt('Senha do administrador para gerar/rotacionar o segredo do crachá de '+(f.nome||'')+':');
+  if(!senhaAdm) return;
+  try{
+    var resp = await fetch(apiUrl('/api/funcionarios/cracha-segredo'), {method:'POST', headers:{'Content-Type':'application/json', Authorization:'Bearer '+currentSessionToken, 'X-Confirm-Password':senhaAdm}, body:JSON.stringify({funcionario_id:f._srvId||f.id, matricula:matriculaDe(f)}), cache:'no-store'});
+    var r = await resp.json().catch(function(){ return {}; });
+    if(!resp.ok || !r.sucesso || !r.segredo){ toast(_sanitizarErroApi(r.erro||'Não foi possível gerar o segredo do crachá.'),'error'); return; }
+    /* Segredo só em memória nesta tela, para imprimir o crachá novo.
+       Não é salvo no aparelho nem mostrado de novo. */
+    f.cracha_segredo = r.segredo;
+    atualizarCrachaLocal();
+    toast(r.mensagem || 'Segredo do crachá gerado. Imprima o crachá novo agora.');
+  }catch(e){ toast('Sem conexão com o servidor — segredo não gerado.','error'); }
 });
 function atualizarCrachaLocal(){
   var box = $("crachaLocal"); if(!box) return;
-  var d = {id:_editandoFuncId, nome:($("local_fNome")||{}).value||'', cpf:($("fCpf")||{}).value||'', cargo:($("fCargo")||{}).value||'', matricula:_editandoFuncId?matriculaDe(state.funcionarios.find(function(x){ return x.id===_editandoFuncId; })||{id:_editandoFuncId}):'', foto:_fotoCrachaForm||''};
+  var _fCracha = _editandoFuncId ? state.funcionarios.find(function(x){ return x.id===_editandoFuncId; }) : null;
+  var d = {id:_editandoFuncId, nome:($("local_fNome")||{}).value||'', cpf:($("fCpf")||{}).value||'', cargo:($("fCargo")||{}).value||'', matricula:_editandoFuncId?matriculaDe(_fCracha||{id:_editandoFuncId}):'', foto:_fotoCrachaForm||'', cracha_segredo:(_fCracha&&_fCracha.cracha_segredo)||''};
   box.innerHTML = htmlCracha(d);
   gerarQRCodeCracha(box.querySelector('.qr-cracha'), d);
 }
@@ -15255,7 +15278,9 @@ function chaveBancoLocal(){
 function temSessaoLocal(){ return chaveBancoLocal() !== DB_LOCAL_KEY; }
 function persistirLocal(){
   try{
-    var snap = {versao:7, salvoEm:new Date().toISOString(), seq:seq, state:Object.assign({}, state, {cart:[]})};
+    /* Segredo do crachá nunca persiste no aparelho: só em memória até imprimir. */
+    var funcionariosSemSegredo = (state.funcionarios||[]).map(function(f){ var c=Object.assign({}, f); delete c.cracha_segredo; return c; });
+    var snap = {versao:7, salvoEm:new Date().toISOString(), seq:seq, state:Object.assign({}, state, {cart:[], funcionarios:funcionariosSemSegredo})};
     localStorage.setItem(chaveBancoLocal(), JSON.stringify(snap));
   }catch(e){}
 }
@@ -15896,7 +15921,9 @@ var _editandoFuncId = null;
 function matriculaDe(f){ return (f && (f.matricula || ('LOCAL-'+f.id))) || ''; }
 function gerarPayloadCracha(f){
   if(!f) return '';
-  return JSON.stringify({tipo:'cracha', id:f.id||null, matricula:matriculaDe(f), nome:f.nome||'', cpf:f.cpf||'', cargo:f.cargo||''});
+  var payload = {tipo:'cracha', id:f.id||null, matricula:matriculaDe(f), nome:f.nome||'', cpf:f.cpf||'', cargo:f.cargo||''};
+  if(f.cracha_segredo) payload.segredo = f.cracha_segredo;
+  return JSON.stringify(payload);
 }
 function resolverCrachaQR(texto){
   if(!texto) return null;
@@ -15920,7 +15947,7 @@ function gerarQRCodeCracha(el, f){
   if(window.QRCode){
     try{ new QRCode(el, {text:payload, width:180, height:180}); return true; }catch(e){}
   }
-  el.innerHTML = '<div style="font-size:11px;word-break:break-all;padding:8px;border:1px dashed var(--line);border-radius:8px">QR indisponível (biblioteca não carregou). Código do crachá:<br><b>'+esc(payload)+'</b></div>';
+  el.innerHTML = '<div style="font-size:11px;word-break:break-all;padding:8px;border:1px dashed var(--line);border-radius:8px">QR indisponível (biblioteca não carregou). Matrícula:<br><b>'+esc(matriculaDe(f))+'</b></div>';
   return false;
 }
 function lerFotoCrachaInput(input, cb){
@@ -15966,12 +15993,12 @@ function imprimirCrachaPorDados(d, qrBox){
     if(img && img.src) qrImg = '<img src="'+img.src+'" style="width:180px;height:180px">';
     else if(cv) qrImg = '<img src="'+cv.toDataURL()+'" style="width:180px;height:180px">';
   }catch(e){}
-  if(!qrImg) qrImg = '<div style="font-size:11px;word-break:break-all;border:1px dashed #999;padding:8px">'+esc(payload)+'</div>';
+  if(!qrImg) qrImg = '<div style="font-size:11px;word-break:break-all;border:1px dashed #999;padding:8px">QR indisponível — gere o crachá de novo.</div>';
   var w = window.open('', '_blank', 'width=420,height=640');
   if(!w){ toast('O navegador bloqueou a janela de impressão do crachá.'); return false; }
   w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Crachá — '+esc(d.nome)+'</title><style>body{font-family:Quicksand,Arial,sans-serif;background:#f7f5ef;color:#202b3c;margin:0;padding:24px}.card{border:2px solid #092d73;border-radius:16px;padding:20px;max-width:340px;margin:0 auto;background:#fff;text-align:center}h1{color:#092d73;font-size:18px;margin:0 0 4px}.sub{color:#d4a72c;font-weight:700;font-size:12px;letter-spacing:2px}.foto{width:110px;height:110px;object-fit:cover;border-radius:12px;border:2px solid #d4a72c;margin:12px auto}.nome{font-size:20px;font-weight:800;color:#092d73}.cargo{font-size:14px}.mat{font-size:13px;color:#5b6472;margin:6px 0 12px}.qr{margin:8px auto}.cod{font-size:10px;word-break:break-all;color:#5b6472;margin-top:8px}</style></head><body><div class="card"><div class="sub">LcA-ERP</div><h1>Crachá do funcionário</h1>'
     + (d.foto?'<img class="foto" src="'+esc(d.foto)+'">':'<div class="foto" style="display:flex;align-items:center;justify-content:center">Sem foto</div>')
-    + '<div class="nome">'+esc(d.nome)+'</div><div class="cargo">'+esc(d.cargo||'')+'</div><div class="mat">Matrícula: <b>'+esc(d.matricula||'')+'</b><br>CPF: '+esc(d.cpf||'')+'</div><div class="qr">'+qrImg+'</div><div class="cod">'+esc(payload)+'</div><p style="font-size:11px;color:#5b6472">Crachá eletrônico e físico — o QR serve para bater o ponto e validar operações.</p></div><script>window.onload=function(){window.print();}</'+'script></body></html>');
+    + '<div class="nome">'+esc(d.nome)+'</div><div class="cargo">'+esc(d.cargo||'')+'</div><div class="mat">Matrícula: <b>'+esc(d.matricula||'')+'</b><br>CPF: '+esc(d.cpf||'')+'</div><div class="qr">'+qrImg+'</div><div class="cod">Matrícula '+esc(d.matricula||'')+'</div><p style="font-size:11px;color:#5b6472">Crachá eletrônico e físico — o QR serve para bater o ponto e validar operações.</p></div><script>window.onload=function(){window.print();}</'+'script></body></html>');
   w.document.close();
   registrarAuditoria('cracha impresso', 'RH — Funcionários', d.nome||'', 'Crachá de '+(d.nome||'')+' ('+(d.matricula||'')+') impresso.');
   return true;

@@ -83,15 +83,59 @@ const supabase = USAR_SUPABASE ? createClient(SUPABASE_URL, SUPABASE_KEY, {
 }) : null;
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data.json');
 
-// CORS restrito: sem Origin (mesmo site) passa; com Origin, so os listados em CORS_ORIGENS.
+// CORS fechado por padrão (2026-12-16): sem CORS_ORIGENS, nenhuma origem
+// externa recebe Access-Control-Allow-Origin — só a mesma origem usa a
+// API (o navegador nem precisa de CORS para isso). Para liberar um site
+// externo específico, liste as origens em CORS_ORIGENS no Render,
+// separadas por vírgula (ex.: https://loja.exemplo.com). Nunca '*':
+// com credentials, curinga é recusado pelo navegador e abriria a API.
 const ORIGENS_PERMITIDAS = (process.env.CORS_ORIGENS || '').split(',').map(o => o.trim()).filter(Boolean);
+app.disable('x-powered-by');
 app.use(cors({
   origin: (origin, cb) => {
-    if (!origin || ORIGENS_PERMITIDAS.length === 0 || ORIGENS_PERMITIDAS.includes(origin)) return cb(null, true);
-    return cb(new Error('Origem nao permitida'));
+    if (!origin || ORIGENS_PERMITIDAS.includes(origin)) return cb(null, true);
+    return cb(null, false);
   },
   credentials: true
 }));
+// Cabeçalhos de segurança em toda resposta (2026-12-16). A CSP é
+// compatível com as telas atuais: scripts/estilos inline do painel e da
+// loja, CDN jsdelivr/tailwind e fontes do Google que as páginas já usam,
+// imagens/mídia https (logo, foto, câmera) e frames https (reunião).
+// O que ela fecha de verdade: objeto/plugin, base-uri, form-action,
+// quem pode embutir o sistema (frame-ancestors 'self') e script de
+// origem qualquer. HSTS só em HTTPS (atrás do proxy do Render) para não
+// travar o uso local em http.
+const CSP_SISTEMA = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdn.tailwindcss.com",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net",
+  "font-src 'self' data: https://fonts.gstatic.com",
+  "img-src 'self' data: blob: https:",
+  "media-src 'self' data: blob: https:",
+  "connect-src 'self' https: wss:",
+  "frame-src 'self' https:",
+  "frame-ancestors 'self'",
+  "worker-src 'self' blob:",
+  "manifest-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'"
+].join('; ');
+app.use((req, res, next) => {
+  res.setHeader('Content-Security-Policy', CSP_SISTEMA);
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(self), fullscreen=(self), payment=(), usb=(), bluetooth=(), serial=(), hid=()');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-site');
+  const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+  if (req.secure || proto === 'https') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+  next();
+});
 app.use(bodyParser.json({ limit: '15mb' }));
 
 // ===== ANTI-XSS ARMAZENADO (2026-12-12) =====
@@ -134,6 +178,29 @@ app.use((req, res, next) => {
 // vale enquanto a sessão existir no servidor. Logout revoga de verdade.
 const SESSAO_TTL_MS = Math.max(15 * 60 * 1000, Math.min(7 * 24 * 60 * 60 * 1000, Number(process.env.SESSION_TTL_MINUTES || 480) * 60000));
 const SESSOES = new Map();
+// Token de sessão guardado em HASH (2026-12-16): o navegador recebe o
+// token cru uma única vez (login); no Map e na tabela `sessoes` só fica
+// o SHA-256 dele. Vazamento do banco/backup não entrega sessão válida.
+// Sessões antigas (token cru gravado antes desta versão) continuam
+// valendo e são migradas para hash no primeiro uso/boot — F5 e login
+// não quebram no deploy.
+function hashTokenSessao(token) {
+  return 'sha256$' + crypto.createHash('sha256').update(String(token || '')).digest('hex');
+}
+function migrarTokenSessaoLegado(linha, tokenCru) {
+  const chave = hashTokenSessao(tokenCru);
+  if (!linha || String(linha.token) === chave) return chave;
+  const antigo = String(linha.token);
+  linha.token = chave;
+  try {
+    if (USAR_SUPABASE && supabase) {
+      supabase.from('sessoes').update({ token: chave }).eq('token', antigo)
+        .then(({ error }) => { if (error) console.error('Não foi possível migrar o token da sessão para hash:', error.message); })
+        .catch(e => console.error('Não foi possível migrar o token da sessão para hash:', e.message));
+    } else saveDB(['sessoes']);
+  } catch (e) { console.error('Não foi possível migrar o token da sessão para hash:', e.message); }
+  return chave;
+}
 
 function cookieSessao(req) {
   const raw = String((req && req.headers && req.headers.cookie) || '');
@@ -158,23 +225,12 @@ async function registrarSessao(sessao, req) {
   sessao.criada_em = new Date(agoraMs).toISOString();
   sessao.expira_em = agoraMs + SESSAO_TTL_MS;
   sessao.ip = (req && req.ip) ? String(req.ip) : null;
-  SESSOES.set(token, sessao);
+  SESSOES.set(hashTokenSessao(token), sessao);
   try {
     DB.sessoes = DB.sessoes || [];
-    const linha = { token, funcionario_id: sessao.funcionario_id ?? null, empresa_id: sessao.empresa_id ?? null, matricula: sessao.matricula || null, criada_em: sessao.criada_em, expira_em: new Date(sessao.expira_em).toISOString(), ip: sessao.ip, ultimo_uso: sessao.criada_em };
+    const linha = { token: hashTokenSessao(token), funcionario_id: sessao.funcionario_id ?? null, empresa_id: sessao.empresa_id ?? null, matricula: sessao.matricula || null, criada_em: sessao.criada_em, expira_em: new Date(sessao.expira_em).toISOString(), ip: sessao.ip, ultimo_uso: sessao.criada_em };
     // Escopo da diretoria (sql/25) só entra na linha da sessão dela —
     // a linha do funcionário continua idêntica à de antes da migração.
-    if (sessao.tipo_sessao === 'corretor') {
-      const empresaCorretorId = Number(sessao.empresa_id) || EMPRESA_PADRAO;
-      const loginCorretor = String(sessao.corretor_login || String(sessao.matricula || '').replace(/^corretor:/, ''));
-      const c = lerCorretores(empresaCorretorId).corretores
-        .find(x => String(x.login || '').toLowerCase() === loginCorretor.toLowerCase());
-      if (!c || c.ativo === false || contratoCorretorVencido(c)) { revogarSessao(token); return null; }
-      return {
-        ...usuarioCorretor(c, empresaCorretorId),
-        sessao: { criada_em: sessao.criada_em, expira_em: new Date(sessao.expira_em).toISOString() }
-      };
-    }
     if (sessao.tipo_sessao === 'diretoria') {
       linha.tipo_sessao = 'diretoria';
       linha.grupo_id = sessao.grupo_id;
@@ -263,26 +319,31 @@ function revogarSessoesDiretor(diretorId) {
 }
 function revogarSessao(token) {
   if (!token) return false;
-  const chave = String(token);
-  const removida = SESSOES.delete(chave);
+  const cru = String(token);
+  const chave = hashTokenSessao(cru);
+  // Apaga pela chave em hash e também por uma eventual linha legada
+  // (token cru de antes desta versão) — revogar é revogar.
+  const removida = SESSOES.delete(chave) || SESSOES.delete(cru);
   try {
-    if (Array.isArray(DB.sessoes)) DB.sessoes = DB.sessoes.filter(s => String(s.token) !== chave);
+    if (Array.isArray(DB.sessoes)) DB.sessoes = DB.sessoes.filter(s => String(s.token) !== chave && String(s.token) !== cru);
     if (USAR_SUPABASE) {
-      supabase.from('sessoes').delete().eq('token', chave).then(({ error }) => { if (error) console.error('Não foi possível revogar a sessão no Supabase:', error.message); }).catch(e => console.error('Não foi possível revogar a sessão no Supabase:', e.message));
+      supabase.from('sessoes').delete().in('token', [chave, cru]).then(({ error }) => { if (error) console.error('Não foi possível revogar a sessão no Supabase:', error.message); }).catch(e => console.error('Não foi possível revogar a sessão no Supabase:', e.message));
     } else saveDB();
   } catch (e) { console.error('Não foi possível revogar a sessão:', e.message); }
   return removida;
 }
 function sessaoValida(token) {
   if (!token) return null;
-  const chave = String(token);
+  const cru = String(token);
+  const chave = hashTokenSessao(cru);
   let sessao = SESSOES.get(chave);
   if (!sessao) {
     // Deploy sobreposto do Render: a sessão nasceu na instância antiga e
     // esta instância subiu antes de ela ser gravada/recarregada. A linha
     // persistida em DB.sessoes vale — sem isto, confirmar a senha num
     // salvar respondia "Sessão inválida ou expirada" com login válido.
-    const linha = (DB.sessoes || []).find(s => s && String(s.token) === chave);
+    const linha = (DB.sessoes || []).find(s => s && (String(s.token) === chave || String(s.token) === cru));
+    if (linha && String(linha.token) === cru) migrarTokenSessaoLegado(linha, cru);
     if (linha) {
       const expira = new Date(linha.expira_em || 0).getTime();
       if (Number.isFinite(expira) && expira > Date.now()) {
@@ -2535,12 +2596,14 @@ app.post('/api/master/trocar-empresa', async (req, res) => {
   if (!sessao) return res.status(401).json({ sucesso: false, erro: 'Sessão inválida ou expirada. Faça login novamente.' });
   const origem = Number(sessao.empresa_id) || EMPRESA_PADRAO;
   sessao.empresa_id = destino;
-  SESSOES.set(String(token), sessao);
-  const linha = (DB.sessoes || []).find(x => x && String(x.token) === String(token));
-  if (linha) linha.empresa_id = destino;
+  const chaveSessao = hashTokenSessao(token);
+  SESSOES.set(chaveSessao, sessao);
+  const linha = (DB.sessoes || []).find(x => x && (String(x.token) === chaveSessao || String(x.token) === String(token)));
+  const tokenGravado = linha ? String(linha.token) : chaveSessao;
+  if (linha) { linha.empresa_id = destino; linha.token = chaveSessao; }
   if (USAR_SUPABASE) {
     try {
-      const { error } = await supabase.from('sessoes').update({ empresa_id: destino }).eq('token', String(token));
+      const { error } = await supabase.from('sessoes').update({ empresa_id: destino, token: chaveSessao }).eq('token', tokenGravado);
       if (error) console.error('[master] sessão trocada em memória; persistência da troca falhou:', error.message);
     } catch (e) { console.error('[master] sessão trocada em memória; persistência da troca falhou:', e.message); }
   } else saveDB(['sessoes']);
@@ -13348,6 +13411,81 @@ function administradorDaEmpresa(req, matricula) {
     && (pertenceEmpresa(req, f) || (req.usuario && req.usuario.master === true && ehMasterFuncionario(f)) || ehMasterFuncionario(f) && empresaIdDe(req) === EMPRESA_PADRAO));
   return achados.find(f => ehAdministrador(f)) || null;
 }
+// ===== Segredo do crachá (2026-12-16) =====
+// Modelo declarado: o QR NOVO do crachá carrega matrícula + segredo
+// aleatório por crachá; no servidor só fica o HASH do segredo
+// (configuracoes_sistema, chave cracha_segredos, por empresa — sem
+// migração). Gerar/rotacionar é do ADM, com a senha dele, e o segredo
+// aparece uma única vez na resposta para imprimir o crachá novo;
+// rotacionar invalida o QR anterior na hora. Cartão físico do leitor e
+// QR antigo só têm a matrícula — esses NÃO autorizam mais sozinhos:
+// exigem a senha do administrador junto (crachá atual não quebra, só
+// passa a pedir a senha; quem gerar o QR novo volta a autorizar só
+// com a leitura).
+function lerSegredosCracha(empresaId) {
+  try {
+    const bruto = JSON.parse(configSistema('cracha_segredos', empresaId) || 'null');
+    if (bruto && typeof bruto === 'object' && !Array.isArray(bruto)) return bruto;
+  } catch (e) {}
+  return {};
+}
+function hashSegredoCracha(segredo) {
+  return 'sha256$' + crypto.createHash('sha256').update(String(segredo || '')).digest('hex');
+}
+function segredoCrachaConfere(empresaId, matricula, segredo) {
+  if (!segredo) return false;
+  const registro = lerSegredosCracha(empresaId)[String(matricula || '').trim().toLowerCase()];
+  if (!registro || !registro.hash) return false;
+  const a = Buffer.from(hashSegredoCracha(segredo));
+  const b = Buffer.from(String(registro.hash));
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+// Extrai matrícula + segredo do código lido (JSON do QR novo, texto
+// "matricula|segredo" ou matrícula pura do cartão físico).
+function dadosDoCodigoCracha(codigo) {
+  const txt = String(codigo || '').trim();
+  if (!txt) return { matricula: '', segredo: '' };
+  try {
+    const j = JSON.parse(txt);
+    if (j && (j.matricula || j.id)) return { matricula: String(j.matricula || j.id).trim(), segredo: String(j.segredo || j.codigo_segredo || '').trim() };
+  } catch (e) {}
+  const partes = txt.split(/[|;]/).map(x => x.trim()).filter(Boolean);
+  if (partes.length >= 2) return { matricula: partes[0], segredo: partes[1] };
+  return { matricula: matriculaDoCodigoCracha(txt), segredo: '' };
+}
+app.post('/api/funcionarios/cracha-segredo', (req, res) => {
+  if (!ehAdminTotal(req.usuario)) {
+    return erroAutorizacao(req, res, 403, 'cracha-so-admin', { pt: 'Somente o administrador gera ou rotaciona o segredo do crachá.', en: 'Only the administrator can generate or rotate the badge secret.', es: 'Solo el administrador genera o rota el secreto de la credencial.' });
+  }
+  if (!confirmarSenhaDaSessao(req, res)) return;
+  const b = req.body || {};
+  const alvo = daEmpresa(req, DB.funcionarios || []).find(f => String(f.id) === String(b.funcionario_id || '')
+    || String(f.matricula || '').trim().toLowerCase() === String(b.matricula || '').trim().toLowerCase());
+  if (!alvo || !alvo.matricula) {
+    return erroAutorizacao(req, res, 404, 'cracha-funcionario-nao-encontrado', { pt: 'Funcionário não encontrado nesta empresa — salve o cadastro antes de gerar o crachá seguro.', en: 'Employee not found in this company — save the record before generating the secure badge.', es: 'Empleado no encontrado en esta empresa — guarde el registro antes de generar la credencial segura.' });
+  }
+  const segredo = crypto.randomBytes(24).toString('base64url');
+  const empresaId = empresaIdDe(req);
+  const mapa = lerSegredosCracha(empresaId);
+  mapa[String(alvo.matricula).trim().toLowerCase()] = {
+    hash: hashSegredoCracha(segredo),
+    funcionario_id: alvo.id,
+    criado_em: agora(),
+    criado_por: (req.usuario && req.usuario.matricula) || ''
+  };
+  salvarConfigSistema('cracha_segredos', JSON.stringify(mapa), empresaId);
+  saveDB(['configuracoes_sistema']);
+  // O segredo sai uma única vez, só nesta resposta, para montar o QR
+  // do crachá novo. Nunca é gravado em texto puro nem devolvido de novo.
+  return res.json({
+    sucesso: true,
+    funcionario_id: alvo.id,
+    matricula: alvo.matricula,
+    segredo,
+    qr_payload: JSON.stringify({ tipo: 'cracha', matricula: alvo.matricula, segredo }),
+    mensagem: 'Segredo do crachá gerado. Imprima o crachá novo agora: o QR antigo deixou de autorizar sozinho e o segredo não será mostrado de novo.'
+  });
+});
 app.post('/api/autorizacoes/solicitar', (req, res) => {
   const u = req.usuario;
   if (!u) return erroAutorizacao(req, res, 401, 'sem-sessao', { pt: 'Sessão obrigatória para pedir autorização.', en: 'Sign in to request authorization.', es: 'Sesión obligatoria para pedir autorización.' });
@@ -13395,10 +13533,20 @@ app.post('/api/autorizacoes/autorizar-adm', (req, res) => {
     adm = administradorDaEmpresa(req, matriculaAdm);
     if (!adm || !senhaConfere(adm, senhaAdm)) return erroAutorizacao(req, res, 403, 'senha-adm-incorreta', { pt: 'Senha do administrador incorreta — nada foi autorizado.', en: 'Incorrect administrator password — nothing was authorized.', es: 'Contraseña del administrador incorrecta — nada fue autorizado.' });
   } else {
-    const matriculaAdm = matriculaDoCodigoCracha(b.codigo);
+    const dadosCracha = dadosDoCodigoCracha(b.codigo);
+    const matriculaAdm = dadosCracha.matricula;
     if (!matriculaAdm) return erroAutorizacao(req, res, 400, 'codigo-faltando', { pt: meio === 'cartao' ? 'Passe o cartão do administrador no leitor.' : 'Leia o QR do crachá do administrador.', en: meio === 'cartao' ? 'Swipe the administrator card on the reader.' : 'Scan the administrator badge QR code.', es: meio === 'cartao' ? 'Pase la tarjeta del administrador por el lector.' : 'Lea el QR de la credencial del administrador.' });
     adm = administradorDaEmpresa(req, matriculaAdm);
     if (!adm) return erroAutorizacao(req, res, 403, 'cartao-nao-admin', { pt: 'Este cartão/QR não é de um administrador desta empresa — nada foi autorizado.', en: 'This card/QR is not from an administrator of this company — nothing was authorized.', es: 'Esta tarjeta/QR no es de un administrador de esta empresa — nada fue autorizado.' });
+    // Matrícula sozinha não autoriza mais: ou o QR carrega o segredo
+    // do crachá (confere com o hash guardado), ou o administrador
+    // digita a senha dele junto do cartão/QR antigo.
+    const segredoOk = segredoCrachaConfere(empresaIdDe(req), adm.matricula, dadosCracha.segredo);
+    if (!segredoOk) {
+      const senhaAdm = cabecalhoConfirmacao(req, ['x-admin-confirm-password', 'x-confirm-password']) || String(b.senha_adm || '');
+      if (!senhaAdm) return erroAutorizacao(req, res, 403, 'cartao-precisa-senha', { pt: 'Este cartão/QR só tem a matrícula e não autoriza sozinho. Digite a senha do administrador junto, ou gere o QR novo do crachá com segredo em Funcionários.', en: 'This card/QR only carries the ID and cannot authorize alone. Enter the administrator password as well, or generate the new badge QR with a secret under Employees.', es: 'Esta tarjeta/QR solo tiene la matrícula y no autoriza sola. Escriba también la contraseña del administrador, o genere el QR nuevo de la credencial con secreto en Empleados.' });
+      if (!senhaConfere(adm, senhaAdm)) return erroAutorizacao(req, res, 403, 'senha-adm-incorreta', { pt: 'Senha do administrador incorreta — nada foi autorizado.', en: 'Incorrect administrator password — nothing was authorized.', es: 'Contraseña del administrador incorrecta — nada fue autorizado.' });
+    }
   }
   const token = crypto.randomBytes(24).toString('hex');
   const expira = new Date(Date.now() + 5 * 60 * 1000).toISOString();
@@ -19567,6 +19715,17 @@ function usuarioPorToken(req) {
         sessao: { criada_em: sessao.criada_em, expira_em: new Date(sessao.expira_em).toISOString() }
       };
     }
+    if (sessao.tipo_sessao === 'corretor') {
+      const empresaCorretorId = Number(sessao.empresa_id) || EMPRESA_PADRAO;
+      const loginCorretor = String(sessao.corretor_login || String(sessao.matricula || '').replace(/^corretor:/, ''));
+      const c = lerCorretores(empresaCorretorId).corretores
+        .find(x => String(x.login || '').toLowerCase() === loginCorretor.toLowerCase());
+      if (!c || c.ativo === false || contratoCorretorVencido(c)) { revogarSessao(token); return null; }
+      return {
+        ...usuarioCorretor(c, empresaCorretorId),
+        sessao: { criada_em: sessao.criada_em, expira_em: new Date(sessao.expira_em).toISOString() }
+      };
+    }
     // Autenticação: a empresa vem do funcionário da sessão (req.usuario
     // ainda não existe aqui), por isso a busca é em todas as empresas.
     const empresaSessaoId = Number(sessao.empresa_id) || EMPRESA_PADRAO;
@@ -19604,12 +19763,18 @@ async function usuarioPorTokenAsync(req) {
   const token = tokenDaRequisicao(req);
   if (!token || !USAR_SUPABASE || !supabase) return null;
   try {
-    const { data, error } = await supabase.from('sessoes').select('*').eq('token', String(token)).maybeSingle();
+    const chave = hashTokenSessao(token);
+    let { data, error } = await supabase.from('sessoes').select('*').eq('token', chave).maybeSingle();
+    if (!error && !data) {
+      // Linha legada (token cru, de antes do hash): aceita uma vez e migra.
+      ({ data, error } = await supabase.from('sessoes').select('*').eq('token', String(token)).maybeSingle());
+      if (!error && data) migrarTokenSessaoLegado(data, token);
+    }
     if (error || !data) return null;
     const expira = new Date(data.expira_em || 0).getTime();
     if (!Number.isFinite(expira) || expira <= Date.now()) return null;
     DB.sessoes = DB.sessoes || [];
-    if (!DB.sessoes.some(s => s && String(s.token) === String(token))) DB.sessoes.push(data);
+    if (!DB.sessoes.some(s => s && String(s.token) === chave)) DB.sessoes.push(data);
     return usuarioPorToken(req);
   } catch (e) { return null; }
 }
@@ -19826,11 +19991,17 @@ app.get('/api/pdv/usuario/consultas', (req, res) => {
       if (!s || !s.token) continue;
       const expira = new Date(s.expira_em || 0).getTime();
       if (!Number.isFinite(expira) || expira <= agoraMs) continue;
-      SESSOES.set(String(s.token), {
+      // Linha legada com token cru migra para hash já no boot; a chave
+      // do Map é sempre o hash (o token cru só existe no navegador).
+      const chaveBoot = String(s.token).startsWith('sha256$') ? String(s.token) : migrarTokenSessaoLegado(s, s.token);
+      const matriculaBoot = String(s.matricula || '');
+      const ehCorretorBoot = matriculaBoot.startsWith('corretor:');
+      SESSOES.set(chaveBoot, {
         funcionario_id: s.funcionario_id ?? null,
         empresa_id: s.tipo_sessao === 'diretoria' ? null : (Number(s.empresa_id) || EMPRESA_PADRAO),
         matricula: s.matricula || null,
-        tipo_sessao: s.tipo_sessao || null,
+        tipo_sessao: ehCorretorBoot ? 'corretor' : (s.tipo_sessao || null),
+        corretor_login: ehCorretorBoot ? matriculaBoot.slice('corretor:'.length) : null,
         grupo_id: s.grupo_id ? Number(s.grupo_id) : null,
         diretor_id: s.diretor_id ?? null,
         papel_grupo: s.papel_grupo || null,
@@ -20890,6 +21061,24 @@ app.get('/api/lgpd/verificar/:tipo/:id', async (req, res) => {
   }
 });
 
+// Senha do cliente da loja (site_clientes) em scrypt (2026-12-16):
+// cadastro novo já grava hash na mesma coluna `senha`; senha antiga em
+// texto puro confere uma vez no login e é regravada em hash na hora
+// (migração transparente, sem reset e sem migração SQL). Nenhuma
+// resposta devolve a coluna senha.
+function clienteSitePublico(cliente) {
+  if (!cliente || typeof cliente !== 'object') return cliente;
+  const { senha, ...resto } = cliente;
+  return resto;
+}
+function senhaSiteConfere(cliente, senha) {
+  if (!cliente || !cliente.senha || !senha) return false;
+  return verificarSenha(String(cliente.senha), String(senha));
+}
+function senhaSiteEhLegada(cliente) {
+  return !!(cliente && cliente.senha && !String(cliente.senha).startsWith('scrypt$'));
+}
+
 // ========== ROTAS PARA LOJA COM LOGIN DE CLIENTE - COLE NO server-supabase.js ==========
 
 // 1. CADASTRO COM VERIFICAÇÃO DE DUPLICIDADE NOME+EMAIL/TELEFONE
@@ -20903,10 +21092,10 @@ app.post('/api/site/cliente/cadastro', async (req,res)=>{
       if(!DB.site_clientes) DB.site_clientes = [];
       const existe = daEmpresa(req, DB.site_clientes || []).find(c => String(c.telefone)===String(telefone) || String(c.email).toLowerCase()===emailNorm);
       if(existe) return res.json({sucesso:false, ja_existe:true, erro:'Já existe cadastro com este telefone ou e-mail. Faça login.'});
-      const novo = {id:Date.now(), nome, telefone, email:emailNorm, senha, origem:'site', created_at:new Date().toISOString()};
+      const novo = {id:Date.now(), nome, telefone, email:emailNorm, senha:hashSenha(senha), origem:'site', created_at:new Date().toISOString()};
       DB.site_clientes.push(carimbarEmpresa(req, novo)); saveDB();
       await registrarLeadPublico(empresaId, { nome, telefone, email: emailNorm, origem: 'loja_publica' });
-      return res.json({sucesso:true, cliente:novo});
+      return res.json({sucesso:true, cliente:clienteSitePublico(novo)});
     }
     // Verifica se já existe por telefone ou email
     const {data:existe} = await supabase.from('site_clientes').select('id, nome, email, telefone').eq('empresa_id', empresaId).or(`telefone.eq.${telefone},email.eq.${email}`).limit(1);
@@ -20919,10 +21108,10 @@ app.post('/api/site/cliente/cadastro', async (req,res)=>{
       return res.json({sucesso:false, ja_existe:true, erro:'Já existe cadastro com mesmo nome e e-mail.'});
     }
 
-    const {data, error} = await supabase.from('site_clientes').insert({nome, telefone, email: email.toLowerCase(), senha, origem:'site', empresa_id: empresaId}).select().single();
+    const {data, error} = await supabase.from('site_clientes').insert({nome, telefone, email: email.toLowerCase(), senha:hashSenha(senha), origem:'site', empresa_id: empresaId}).select().single();
     if(error) throw error;
     await registrarLeadPublico(empresaId, { nome, telefone, email: emailNorm, origem: 'loja_publica' });
-    res.json({sucesso:true, cliente:data});
+    res.json({sucesso:true, cliente:clienteSitePublico(data)});
   }catch(e){
     console.error('cadastro cliente', e);
     res.status(500).json({sucesso:false, erro:e.message});
@@ -20937,15 +21126,20 @@ app.post('/api/site/cliente/login', async (req,res)=>{
     if(!identificador||!senha) return res.status(400).json({sucesso:false, erro:'Informe telefone/e-mail e senha'});
     if(!USAR_SUPABASE){
       const lista = daEmpresa(req, DB.site_clientes || []);
-      const cli = lista.find(c => (String(c.telefone)===String(identificador) || String(c.email).toLowerCase()===String(identificador).toLowerCase()) && String(c.senha)===String(senha));
+      const cli = lista.find(c => (String(c.telefone)===String(identificador) || String(c.email).toLowerCase()===String(identificador).toLowerCase()) && senhaSiteConfere(c, senha));
       if(!cli) return res.status(401).json({sucesso:false, erro:'Telefone/e-mail ou senha incorretos'});
-      return res.json({sucesso:true, cliente:cli});
+      if(senhaSiteEhLegada(cli)){ cli.senha = hashSenha(senha); saveDB(['site_clientes']); }
+      return res.json({sucesso:true, cliente:clienteSitePublico(cli)});
     }
-    const idLower = identificador.toLowerCase();
-    const {data, error} = await supabase.from('site_clientes').select('*').eq('empresa_id', empresaId).or(`telefone.eq.${identificador},email.eq.${idLower}`).eq('senha', senha).limit(1).single();
+    const idLower = String(identificador).toLowerCase();
+    const {data: candidatos, error} = await supabase.from('site_clientes').select('*').eq('empresa_id', empresaId).or(`telefone.eq.${identificador},email.eq.${idLower}`).limit(5);
+    const data = (!error && Array.isArray(candidatos)) ? candidatos.find(c => senhaSiteConfere(c, senha)) : null;
     if(error||!data) return res.status(401).json({sucesso:false, erro:'Telefone/e-mail ou senha incorretos'});
-    
-    res.json({sucesso:true, cliente:data});
+    if(senhaSiteEhLegada(data)){
+      const {error: erroMigracao} = await supabase.from('site_clientes').update({senha:hashSenha(senha)}).eq('id', data.id).eq('empresa_id', empresaId);
+      if(erroMigracao) console.error('Não foi possível migrar a senha do cliente da loja para hash:', erroMigracao.message);
+    }
+    res.json({sucesso:true, cliente:clienteSitePublico(data)});
   }catch(e){
     res.status(500).json({sucesso:false, erro:e.message});
   }
@@ -20967,12 +21161,12 @@ app.post('/api/site/cliente/editar', async (req,res)=>{
     if(nome) update.nome = nome;
     if(telefone) update.telefone = telefone;
     if(email) update.email = email.toLowerCase();
-    if(senha) update.senha = senha;
+    if(senha) update.senha = hashSenha(senha);
     
     const {data, error} = await supabase.from('site_clientes').update(update).eq('id', id).eq('empresa_id', empresaIdDe(req)).select().single();
     if(error) throw error;
-    
-    res.json({sucesso:true, cliente:data});
+
+    res.json({sucesso:true, cliente:clienteSitePublico(data)});
   }catch(e){
     res.status(500).json({sucesso:false, erro:e.message});
   }
@@ -21001,7 +21195,7 @@ app.get('/api/site/clientes', async (req,res)=>{
       const b = req.query.busca;
       if(b) lista = lista.filter(c => [c.nome,c.telefone,c.email].some(v => String(v||'').toLowerCase().includes(String(b).toLowerCase())));
       if(req.query.data) lista = lista.filter(c => dataSP(c.created_at) === String(req.query.data));
-      return res.json({clientes: lista.slice(0, 500)});
+      return res.json({clientes: lista.slice(0, 500).map(clienteSitePublico)});
     }
     let q = supabase.from('site_clientes').select('*').eq('empresa_id', empresaIdDe(req)).order('created_at',{ascending:false}).limit(500);
     if(req.query.busca){
@@ -21013,7 +21207,7 @@ app.get('/api/site/clientes', async (req,res)=>{
     }
     const {data, error} = await q;
     if(error) throw error;
-    res.json({clientes:data||[]});
+    res.json({clientes:(data||[]).map(clienteSitePublico)});
   }catch(e){ 
     res.status(500).json({erro:e.message}); 
   }
@@ -21091,20 +21285,20 @@ app.post('/api/site/cliente', async (req,res)=>{
       if(!DB.site_clientes) DB.site_clientes = [];
       const existeLocal = daEmpresa(req, DB.site_clientes || []).find(c => String(c.telefone)===String(telefone));
       if(existeLocal) return res.json({sucesso:true, ja_existe:true});
-      const novoLocal = {id:Date.now(), nome, telefone, email: email?.toLowerCase(), senha:req.body.senha, origem:'site', created_at:new Date().toISOString()};
+      const novoLocal = {id:Date.now(), nome, telefone, email: email?.toLowerCase(), senha:hashSenha(req.body.senha), origem:'site', created_at:new Date().toISOString()};
       DB.site_clientes.push(carimbarEmpresa(req, novoLocal)); saveDB();
       await registrarLeadPublico(empresaId, { nome, telefone, email: novoLocal.email, origem: 'loja_publica' });
-      return res.json({sucesso:true, cliente:novoLocal});
+      return res.json({sucesso:true, cliente:clienteSitePublico(novoLocal)});
     }
     const {data:existe} = await supabase.from('site_clientes').select('id').eq('empresa_id', empresaId).eq('telefone', telefone).limit(1);
     if(existe && existe.length>0){
       return res.json({sucesso:true, ja_existe:true});
     }
 
-    const {data, error} = await supabase.from('site_clientes').insert({nome, telefone, email: email?.toLowerCase(), origem:'site', empresa_id: empresaId}).select().single();
+    const {data, error} = await supabase.from('site_clientes').insert({nome, telefone, email: email?.toLowerCase(), senha:hashSenha(req.body.senha), origem:'site', empresa_id: empresaId}).select().single();
     if(error) throw error;
     await registrarLeadPublico(empresaId, { nome, telefone, email: email?.toLowerCase(), origem: 'loja_publica' });
-    res.json({sucesso:true, cliente:data});
+    res.json({sucesso:true, cliente:clienteSitePublico(data)});
   }catch(e){
     res.json({sucesso:true}); // não quebra o site mesmo se falhar
   }
