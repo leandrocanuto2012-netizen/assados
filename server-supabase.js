@@ -3145,24 +3145,6 @@ app.get('/api/plataforma/grupos', (req, res) => {
 });
 // Renomear grupo (Admin Geral + senha): corrige nome gravado errado
 // (ex.: "[object Object]" de cadastro antigo) sem apagar o grupo.
-app.post('/api/plataforma/grupos/:id/renomear', async (req, res) => {
-  if (!ehAdminGeral(req.usuario)) return responderErro(res, 403, 'Somente o administrador geral/plataforma pode renomear grupo.');
-  const grupo = grupoPorId(req.params.id);
-  if (!grupo) return responderErro(res, 404, 'Grupo não encontrado.');
-  const nome = String((req.body || {}).nome || '').trim().slice(0, 120);
-  if (nome.length < 2 || nome === '[object Object]') return responderErro(res, 400, 'Informe o novo nome do grupo.');
-  const funcionario = (DB.funcionarios || []).find(f => String(f.id) === String(req.usuario && req.usuario.id))
-    || (DB.funcionarios || []).find(f => String(f.matricula) === String(req.usuario && req.usuario.matricula) && Number(f.empresa_id || EMPRESA_PADRAO) === EMPRESA_PADRAO);
-  if (!senhaConfere(funcionario, String((req.body || {}).senha_usuario || ''))) return responderErro(res, 403, 'Senha do administrador não confere.');
-  const nomeAnterior = grupo.nome;
-  grupo.nome = nome;
-  grupo.atualizado_em = agora();
-  if (USAR_SUPABASE) {
-    const { error } = await supabase.from('grupos').update({ nome, atualizado_em: grupo.atualizado_em }).eq('id', grupo.id);
-    if (error) { grupo.nome = nomeAnterior; return responderErro(res, 500, erroCliente(error, 'Não foi possível gravar o novo nome. Tente novamente.')); }
-  } else saveDB();
-  return res.json({ sucesso: true, grupo: { id: grupo.id, nome: grupo.nome }, nome_anterior: nomeAnterior });
-});
 app.post('/api/plataforma/grupos/:id/excluir', async (req, res) => {
   if (gruposIndisponiveis(res)) return;
   const grupo = grupoPorId(Number(req.params.id));
@@ -10031,18 +10013,6 @@ app.post('/api/site/produto/:id/avaliacao', async (req, res) => {
   if (!USAR_SUPABASE) saveDB();
   res.json({ sucesso: true, avaliacao: registro, mensagem: 'Obrigado pelo seu comentario!' });
 });
-app.get('/api/avaliacoes', (req, res) => {
-  if (!ehAdminERP(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente a administracao ve as avaliacoes.' });
-  res.json({ avaliacoes: daEmpresa(req, DB.avaliacoes_produto || []).slice().sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em))).slice(0, 200) });
-});
-app.post('/api/avaliacoes/:id/status', (req, res) => {
-  if (!ehAdminERP(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente a administracao modera.' });
-  const a = daEmpresa(req, DB.avaliacoes_produto || []).find(x => String(x.id) === String(req.params.id));
-  if (!a) return res.status(404).json({ sucesso: false, erro: 'Avaliacao nao encontrada.' });
-  a.status = String(req.body?.status || 'OCULTO').toUpperCase() === 'PUBLICADO' ? 'PUBLICADO' : 'OCULTO';
-  saveDB();
-  res.json({ sucesso: true, avaliacao: a });
-});
 
 // ===== RELATORIO E XML DE TRANSPORTE =====
 function xmlEscape(v) {
@@ -12018,24 +11988,6 @@ app.post('/api/produtos/:id/grade', (req, res) => {
   saveDB();
   res.json({ sucesso: true, grade, total_estoque: totalGrade });
 });
-app.post('/api/produtos/:id/grade/ajuste', (req, res) => {
-  if (!exigirRecurso('grade', res, req)) return;
-  const produto = daEmpresa(req, DB.produtos || []).find(p => String(p.id) === String(req.params.id));
-  if (!produto) return res.status(404).json({ sucesso: false, erro: 'Produto não encontrado.' });
-  if (!podeOperarUnidade(req.usuario, produto.unidade_id || unidadeMatrizEmpresa(empresaIdDe(req)) || 1)) return res.status(403).json({ sucesso: false, erro: 'Produto de outra unidade.' });
-  const grade = lerGrade(produto.id, empresaIdDe(req));
-  const variacao = grade.find(v => String(v.id) === String(req.body && req.body.variacao_id));
-  if (!variacao) return res.status(404).json({ sucesso: false, erro: 'Variação não encontrada.' });
-  const delta = Number(req.body && req.body.delta);
-  if (!Number.isFinite(delta) || delta === 0 || !Number.isInteger(delta)) return res.status(400).json({ sucesso: false, erro: 'Informe a quantidade a ajustar (número inteiro diferente de zero).' });
-  if (Number(variacao.estoque || 0) + delta < 0) return res.status(400).json({ sucesso: false, erro: 'Ajuste maior que o estoque da variação.' });
-  variacao.estoque = Number(variacao.estoque || 0) + delta;
-  salvarJSONConfig(chaveGrade(produto.id), grade, empresaIdDe(req));
-  const totalGrade = grade.reduce((s, v) => s + Number(v.estoque || 0), 0);
-  sincronizarEstoqueGrade(produto, unidadeEstoqueEfetiva(req), totalGrade);
-  saveDB();
-  res.json({ sucesso: true, variacao, total_estoque: totalGrade });
-});
 
 // --- Lotes e validade (farmácia) ---
 function ordenarLotesFEFO(lotes) {
@@ -12389,14 +12341,6 @@ app.get('/api/garantias', (req, res) => {
     return visiveis === null || visiveis.includes(Number(venda.unidade_id || 1));
   }).slice(0, 100).map(g => ({ ...g, status: statusGarantia(g) }));
   res.json({ sucesso: true, garantias: lista });
-});
-app.get('/api/garantias/:id', (req, res) => {
-  if (!exigirRecurso('garantia', res, req)) return;
-  const g = lerGarantias(empresaIdDe(req)).find(x => String(x.id) === String(req.params.id));
-  if (!g) return res.status(404).json({ sucesso: false, erro: 'Garantia não encontrada.' });
-  const venda = daEmpresa(req, DB.vendas || []).find(v => String(v.id) === String(g.venda_id));
-  if (venda && !podeOperarUnidade(req.usuario, venda.unidade_id || 1)) return res.status(403).json({ sucesso: false, erro: 'Garantia de outra unidade.' });
-  res.json({ sucesso: true, garantia: { ...g, status: statusGarantia(g), venda: venda ? { id: venda.id, data: venda.data, total: venda.total, cliente: venda.cliente || venda.cliente_nome || '' } : null } });
 });
 app.post('/api/garantias/:id/acionar', (req, res) => {
   if (!exigirRecurso('garantia', res, req)) return;
@@ -13205,14 +13149,6 @@ app.post('/api/eventos/salvar', (req, res) => {
   saveDB();
   return res.json({ sucesso: true, id: evento.id, evento });
 });
-app.post('/api/eventos/excluir', (req, res) => {
-  DB.eventos = DB.eventos || [];
-  const antes = DB.eventos.length;
-  DB.eventos = DB.eventos.filter(e => String(e.id) !== String(req.body.id) || !pertenceEmpresa(req, e));
-  if (DB.eventos.length === antes) return res.json({ sucesso: false, erro: 'Evento não encontrado.' });
-  saveDB();
-  res.json({ sucesso: true });
-});
 
 // ===== ESTOQUE / WMS =====
 app.get('/api/wms/estoque', (req, res) => {
@@ -13277,37 +13213,6 @@ function linhaEstoqueMovimentacao(req, unidadeId, produto) {
   if (produto.sku) est.sku = produto.sku;
   return est;
 }
-app.post('/api/wms/entrada', (req, res) => {
-  const unidadeId = unidadeEstoqueEfetiva(req);
-  const produto = produtoDaMovimentacao(req);
-  if (!produto) return res.status(400).json({ sucesso: false, erro: 'Produto não encontrado nesta empresa — escolha um produto cadastrado para dar entrada no estoque.' });
-  const qtd = Number(req.body?.qty ?? req.body?.quantidade);
-  if (!(qtd > 0)) return res.status(400).json({ sucesso: false, erro: 'Informe uma quantidade maior que zero.' });
-  const est = linhaEstoqueMovimentacao(req, unidadeId, produto);
-  est.qty = Number(est.qty || 0) + qtd;
-  est.valor_unitario = req.body.valor_unitario || est.valor_unitario;
-  if (req.body.lote) est.lote = req.body.lote;
-  if (req.body.data_validade) est.data_validade = req.body.data_validade;
-  DB.mov_estoque = DB.mov_estoque || [];
-  DB.mov_estoque.push(carimbarEmpresa(req, { produto_id: produto.id, produto_nome: produto.nome, sku: produto.sku || '', qty: qtd, valor_unitario: est.valor_unitario, lote: est.lote, documento: req.body.documento || null, tipo: 'ENTRADA', id: nextId('mov_estoque'), unidade_id: unidadeId, created_at: agora() }));
-  saveDB();
-  res.json({ sucesso: true, produto_id: produto.id, unidade_id: unidadeId, qty: est.qty });
-});
-app.post('/api/wms/saida', (req, res) => {
-  const unidadeId = unidadeEstoqueEfetiva(req);
-  const produto = produtoDaMovimentacao(req);
-  if (!produto) return res.status(400).json({ sucesso: false, erro: 'Produto não encontrado nesta empresa — escolha um produto cadastrado para dar saída no estoque.' });
-  const qtd = Number(req.body?.qty ?? req.body?.quantidade);
-  if (!(qtd > 0)) return res.status(400).json({ sucesso: false, erro: 'Informe uma quantidade maior que zero.' });
-  const est = linhaEstoqueMovimentacao(req, unidadeId, produto);
-  const saldoTotal = saldoEstoqueProduto(empresaIdDe(req), produto.id, unidadeId);
-  if (saldoTotal < qtd) return res.status(409).json({ sucesso: false, erro: 'Sem estoque suficiente nesta unidade: tem ' + saldoTotal + ', saída de ' + qtd + '.' });
-  baixarSaldoLinhas(empresaIdDe(req), produto.id, unidadeId, qtd, 'SAIDA manual');
-  DB.mov_estoque = DB.mov_estoque || [];
-  DB.mov_estoque.push(carimbarEmpresa(req, { produto_id: produto.id, produto_nome: produto.nome, sku: produto.sku || '', qty: qtd, valor_unitario: est.valor_unitario, lote: est.lote, documento: req.body.documento || null, tipo: 'SAIDA', id: nextId('mov_estoque'), unidade_id: unidadeId, created_at: agora() }));
-  saveDB();
-  res.json({ sucesso: true, produto_id: produto.id, unidade_id: unidadeId, qty: saldoEstoqueProduto(empresaIdDe(req), produto.id, unidadeId) });
-});
 app.get('/api/wms/movimentos', (req, res) => res.json({ movimentos: filtrarEstoquePorUsuario(DB.mov_estoque || [], req.usuario).map(m => ({ ...m, unidade_nome: (daEmpresa(req, DB.unidades || []).find(u => u.id === m.unidade_id) || {}).nome })).slice(-100).reverse() }));
 
 // ===== REMESSAS =====
@@ -13451,27 +13356,6 @@ app.post('/api/contabilidade/conta/pagar', (req, res) => {
   res.json({ sucesso: true, aguardando_caixa: true, pedido_id: r.pedido.id, codigo: r.pedido.codigo, status: 'AGUARDANDO_CAIXA', versao_registro: versaoConta, confirmacao: conf.modo, mensagem: 'Pré-lançamento ' + r.pedido.codigo + ' enviado ao caixa ' + (caixa.nome || caixa.id) + ' — aguardando autenticação do caixa.' });
 });
 
-app.post('/api/contabilidade/conta/cancelar', (req, res) => {
-  // Cancela conta ainda aberta (lançamento errado/teste): sai dos
-  // abertos/vencidos e do resumo da ponte, sem apagar o registro.
-  // Conta já baixada ou aguardando caixa não cancela por aqui.
-  const c = daEmpresa(req, DB.contas || []).find(x => x.id == req.body.conta_id);
-  if (!c) return res.status(404).json({ sucesso: false, erro: 'Conta não encontrada.' });
-  const statusAtual = String(c.status || '').trim().toUpperCase();
-  if (statusAtual === 'CANCELADO') return res.status(409).json({ sucesso: false, erro: 'Conta já cancelada.' });
-  if (['PAGO', 'RECEBIDO', 'AGUARDANDO_CAIXA'].includes(statusAtual)) {
-    return res.status(409).json({ sucesso: false, erro: 'Conta já baixada ou aguardando caixa não pode ser cancelada.' });
-  }
-  if (!conferirVersaoRegistro(req, res, 'contas', c)) return;
-  if (c.unidade_id && !podeOperarUnidade(req.usuario, c.unidade_id)) return res.status(403).json({ sucesso: false, erro: 'Conta de outra unidade.' });
-  c.status = 'CANCELADO';
-  c.cancelado_em = agora();
-  c.cancelado_por = (req.usuario && (req.usuario.matricula || req.usuario.nome)) || null;
-  c.cancelamento_motivo = String(req.body.motivo || '').slice(0, 200) || null;
-  const versaoConta = avancarVersaoRegistro(req, 'contas', c.id);
-  saveDB();
-  res.json({ sucesso: true, status: 'CANCELADO', versao_registro: versaoConta });
-});
 
 // ===== TESOURARIA =====
 app.get('/api/tesouraria/status', (req, res) => {
@@ -14182,8 +14066,6 @@ app.get('/api/frota', (req, res) => res.json({ frota: daEmpresa(req, DB.frota ||
 app.post('/api/frota/salvar', (req, res) => { DB.frota.push(carimbarEmpresa(req, { ...req.body, id: nextId('frota'), status: 'disponivel' })); saveDB(); res.json({ sucesso: true }); });
 
 // ===== CHECKLISTS =====
-app.get('/api/checklists/concluidos', (req, res) => res.json({ checklists: daEmpresa(req, DB.checklists_exec || []).slice(-50).reverse() }));
-app.get('/api/checklists/executar/:tipo', (req, res) => res.json({ tipo: req.params.tipo, mensagem: 'Checklist aberto para execução' }));
 app.get('/api/checklists/imprimir/:id', (req, res) => res.json({ checklist_id: req.params.id, mensagem: 'Impressão gerada' }));
 app.get('/api/checklists/imprimir/evento/:id', (req, res) => res.json({ evento_id: req.params.id, mensagem: 'Checklist do evento gerado' }));
 
@@ -14993,7 +14875,6 @@ app.post('/api/bot/webhook', async (req, res) => {
     return res.status(500).json({ sucesso: false, erro: 'Falha ao registrar o atendimento.' });
   }
 });
-app.get('/api/bot/log', (req, res) => res.json({ log: daEmpresa(req, DB.bot_log || []).slice(-50).reverse() }));
 
 // Status do WhatsApp DA EMPRESA DA SESSÃO (dashboard). Sem sessão, não
 // expõe configuração de empresa nenhuma. O envio direto permanece
@@ -15798,25 +15679,6 @@ app.post('/api/recrutamento/testes', async (req, res) => {
     return { estado, mensagem: 'Teste criado. Aplique a um candidato para gerar o link único.', extra: { teste } };
   });
 });
-app.post('/api/recrutamento/testes/:id', async (req, res) => {
-  const acesso = acessoRecrutamento(req, res);
-  if (!acesso) return;
-  await responderMutacaoRecrutamento(res, acesso.empresa.id, (estado) => {
-    const teste = estado.testes.find(t => t.id === req.params.id);
-    if (!teste) return { erro: 'Teste não encontrado nesta empresa.', status: 404 };
-    const corpo = (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) ? req.body : {};
-    if (!['titulo', 'descricao', 'tempo_minutos', 'embaralhar', 'perguntas'].some(c => corpo[c] !== undefined)) {
-      return { erro: 'Nada para atualizar — informe ao menos um campo do teste (título, perguntas, tempo etc.).' };
-    }
-    const validacao = recrutamento.validarTeste(corpo, teste);
-    if (validacao.erro) return { erro: validacao.erro };
-    const duplicado = recrutamento.testeDuplicado(estado.testes, validacao.teste, teste.id);
-    if (duplicado) return { erro: 'Esta edição deixaria o teste idêntico a outro já existente ("' + duplicado.titulo + '"). Diferencie o teste ou edite o existente.', status: 409 };
-    Object.assign(teste, validacao.teste, { atualizado_em: agora() });
-    recrutamento.auditar(estado, acesso.ator, 'teste_editado', teste.titulo, agora());
-    return { estado, mensagem: 'Teste atualizado.', extra: { teste } };
-  });
-});
 app.post('/api/recrutamento/aplicacoes', async (req, res) => {
   const acesso = acessoRecrutamento(req, res);
   if (!acesso) return;
@@ -16056,14 +15918,6 @@ function previaAvaliacaoPessoas(empresaId, corpo) {
     observacao: typeof c.observacao === 'string' ? c.observacao.trim().slice(0, 2000) : ''
   };
 }
-app.get('/api/avaliacao-pessoas/acesso', (req, res) => {
-  if (req.usuario && (req.usuario.tipo_usuario === 'diretoria' || req.usuario.tipo_sessao === 'diretoria')) return res.json({ sucesso: true, acesso: false, eh_adm: false });
-  const empresa = empresaAssinaturaDe(empresaIdDe(req));
-  if (!empresa) return res.json({ sucesso: true, acesso: false, eh_adm: false });
-  const ehAdm = ehAdminTotal(req.usuario);
-  const liberacao = ehAdm ? null : recrutamento.liberacaoRhDe(lerEstadoRecrutamento(empresa.id), req.usuario && req.usuario.id);
-  res.json({ sucesso: true, acesso: ehAdm || !!liberacao, eh_adm: ehAdm, liberacao: liberacao || null });
-});
 app.get('/api/avaliacao-pessoas', (req, res) => {
   const acesso = acessoAvaliacaoPessoas(req, res);
   if (!acesso) return;
@@ -16378,14 +16232,6 @@ async function responderMutacaoLideranca(res, empresaId, fn, rotulo) {
     return res.status(503).json({ sucesso: false, erro: 'Não foi possível confirmar o salvamento agora. Tente de novo em alguns segundos.' });
   }
 }
-app.get('/api/avaliacao-lideranca/acesso', (req, res) => {
-  if (req.usuario && (req.usuario.tipo_usuario === 'diretoria' || req.usuario.tipo_sessao === 'diretoria')) return res.json({ sucesso: true, acesso: false, eh_adm: false });
-  const empresa = empresaAssinaturaDe(empresaIdDe(req));
-  if (!empresa) return res.json({ sucesso: true, acesso: false, eh_adm: false });
-  const ehAdm = ehAdminTotal(req.usuario);
-  const liberacao = ehAdm ? null : recrutamento.liberacaoRhDe(lerEstadoRecrutamento(empresa.id), req.usuario && req.usuario.id);
-  res.json({ sucesso: true, acesso: ehAdm || !!liberacao, eh_adm: ehAdm, liberacao: liberacao || null });
-});
 app.get('/api/avaliacao-lideranca', (req, res) => {
   const acesso = acessoAvaliacaoLideranca(req, res);
   if (!acesso) return;
@@ -17924,16 +17770,6 @@ app.post('/api/integracoes/delivery', (req, res) => {
 });
 
 // ===== STATUS DAS LOJAS (para dashboard) =====
-app.get('/api/lojas/status', (req, res) => {
-  const lojas = daEmpresa(req, DB.unidades || []).map(u => ({
-    id: u.id, nome: u.nome, tipo: u.tipo, e_matriz: u.e_matriz,
-    online: true,
-    caixa_aberto: daEmpresa(req, DB.caixas || []).some(c => c.unidade_id === u.id && c.status === 'aberto'),
-    vendas_hoje: daEmpresa(req, DB.vendas || []).filter(v => dataSP(v.data) === hoje() && v.unidade_id === u.id).reduce((s,v) => s + Number(v.total || 0), 0),
-    pedidos_pendentes: daEmpresa(req, DB.pedidos_site || []).filter(p => p.unidade_id === u.id && p.status !== 'ENTREGUE' && p.status !== 'CANCELADO').length
-  }));
-  res.json({ lojas, matriz_aberta: controleSistemaDe(req).matriz_aberta || false });
-});
 
 // ===== EMAIL (Outlook / Gmail via SMTP) =====
 // Configurar no Render (env vars):
@@ -18050,11 +17886,6 @@ app.get('/api/export/word/:tipo', (req, res) => {
 });
 
 // ===== METAS / OBJETIVOS =====
-app.get('/api/metas/lista', (req, res) => {
-  const metas = daEmpresa(req, DB.metas || []);
-  const mesAtual = hoje().slice(0, 7);
-  res.json({ metas: metas.filter(m => m.mes === mesAtual || !m.mes), mes: mesAtual });
-});
 app.post('/api/metas/salvar', (req, res) => {
   DB.metas = DB.metas || [];
   const dados = corpoSemChaves(req.body);
@@ -18286,7 +18117,6 @@ app.post('/api/meta-ia/chat', (req, res) => {
   saveDB();
   res.json({ resposta });
 });
-app.get('/api/meta-ia/historico', (req, res) => res.json({ historico: daEmpresa(req, DB.meta_ia_log || []).slice(-20).reverse() }));
 
 // ===== NOTA FISCAL - CANCELAMENTO (integrado com vendas/PDV) =====
 app.post('/api/nf/cancelar', async (req, res) => {
@@ -18623,34 +18453,6 @@ app.get('/api/financeiro/fluxo-futuro', (req, res) => {
 });
 
 // ===== AJUSTE DE ESTOQUE =====
-app.post('/api/estoque/ajuste', (req, res) => {
-  // A filial só ajusta o estoque da própria unidade; matriz/ADM escolhe.
-  // Validação antes de gravar (2026-12-12): o ajuste órfão era gravado
-  // antes de conferir o produto, e quantidade absurda/negativa passava.
-  const unidadeId = unidadeEstoqueEfetiva(req);
-  const tipoAjuste = String((req.body && req.body.tipo) || '').trim().toLowerCase();
-  if (!['entrada', 'saida', 'saída'].includes(tipoAjuste)) {
-    return res.status(400).json({ sucesso: false, erro: 'Tipo de ajuste inválido — informe entrada ou saida.' });
-  }
-  const qtdAjuste = numeroFlexivel(req.body && (req.body.qty ?? req.body.quantidade));
-  if (qtdAjuste.erro || !qtdAjuste.presente || !(qtdAjuste.valor > 0) || qtdAjuste.valor > ESTOQUE_MAX) {
-    return res.status(400).json({ sucesso: false, erro: 'Quantidade do ajuste inválida — informe um valor maior que zero e até ' + ESTOQUE_MAX.toLocaleString('pt-BR') + '.' });
-  }
-  DB.estoque = DB.estoque || [];
-  let e = daEmpresa(req, DB.estoque || []).find(x => x.produto_id == req.body.produto_id && Number(x.unidade_id) === unidadeId);
-  if (!e) return res.status(404).json({ sucesso: false, erro: 'Produto sem estoque nesta unidade.' });
-  if (!conferirVersaoRegistro(req, res, 'estoque', e)) return;
-  const novaQtd = tipoAjuste === 'entrada' ? Number(e.qty || 0) + qtdAjuste.valor : Number(e.qty || 0) - qtdAjuste.valor;
-  if (novaQtd < 0) return res.status(400).json({ sucesso: false, erro: 'Ajuste maior que o estoque atual nesta unidade.' });
-  if (novaQtd > ESTOQUE_MAX) return res.status(400).json({ sucesso: false, erro: 'Estoque acima do limite permitido (' + ESTOQUE_MAX.toLocaleString('pt-BR') + ') — confira a quantidade.' });
-  DB.estoque_ajustes = DB.estoque_ajustes || [];
-  DB.estoque_ajustes.push(carimbarEmpresa(req, { produto_id: e.produto_id, tipo: tipoAjuste, qty: qtdAjuste.valor, id: nextId('ajustes'), unidade_id: unidadeId, criado_em: agora() }));
-  e.qty = novaQtd;
-  e.atualizado_em = agora();
-  const versaoEstoque = avancarVersaoRegistro(req, 'estoque', e.id);
-  saveDB();
-  res.json({ sucesso: true, mensagem: 'Ajuste de estoque realizado!', qty: e.qty, versao_registro: versaoEstoque });
-});
 
 // ===== LOG DE AUDITORIA =====
 app.get('/api/auditoria/lista', (req, res) => res.json({ logs: daEmpresa(req, DB.audit_log || []).slice(-200).reverse() }));
@@ -18798,11 +18600,6 @@ app.post('/api/pedidos-financeiro/criar', verificarEstado, (req, res) => {
 
 // ===== RELATÓRIOS DIÁRIOS DA TESOURARIA =====
 app.get('/api/tesouraria/relatorios', (req, res) => res.json({ relatorios: daEmpresa(req, DB.relatorios_diarios || []).slice().reverse().slice(0, 60) }));
-app.get('/api/tesouraria/relatorio/:data', (req, res) => {
-  const r = daEmpresa(req, DB.relatorios_diarios || []).find(x => String(x.data||'') === String(req.params.data));
-  if (!r) return res.status(404).json({ erro: 'Relatório não encontrado para ' + req.params.data });
-  res.json({ relatorio: r });
-});
 
 // ===== VISÃO DO ADM DOS CAIXAS =====
 app.get('/api/caixas/adm', (req, res) => {
@@ -21307,20 +21104,6 @@ function funcionarioResumo(req, referencia) {
   return f ? { nome: f.nome || null, matricula: f.matricula || null } : null;
 }
 // Descontos de parceiros
-app.get('/api/descontos-parceiros', async (req, res) => {
-  try {
-    const { data, error } = await supabase
-      .from('descontos_parceiros')
-      .select('*')
-      .eq('empresa_id', empresaIdDe(req))
-      .eq('ativo', true);
-    if (error) throw error;
-    res.json({ sucesso: true, dados: (data || []).map(d => ({ ...d, funcionarios: funcionarioResumo(req, d.funcionario_id) })) });
-  } catch (erro) {
-    console.error('Erro ao listar descontos de parceiros:', erro && erro.message);
-    res.status(400).json({ sucesso: false, erro: 'Não foi possível listar os descontos de parceiros.' });
-  }
-});
 
 // ==========================================
 // 📞 CRM / LEADS
@@ -21438,72 +21221,8 @@ app.post('/api/leads', async (req, res) => {
 });
 
 // Registrar contato e controlar tempo
-app.post('/api/leads/:id/contato', async (req, res) => {
-  try {
-    const { id } = req.params;
-    const { funcionario_id, tipo, resultado, gerou_fruto, anotacoes, duracao_segundos } = req.body;
-
-    // Isolamento: o contato só é gravado se o lead for da empresa da
-    // sessão. Lead de outra empresa responde 404 (não vaza existência)
-    // e nada é gravado — antes o contato nascia carimbado com a empresa
-    // de quem chamou, apontando para lead alheio.
-    const { data: lead, error: erroLead } = await supabase
-      .from('leads')
-      .select('id')
-      .eq('id', id)
-      .eq('empresa_id', empresaIdDe(req))
-      .maybeSingle();
-    if (erroLead) throw erroLead;
-    if (!lead) return res.status(404).json({ sucesso: false, erro: 'Lead não encontrado.' });
-
-    const { error } = await supabase
-      .from('leads_contatos')
-      .insert({
-        empresa_id: empresaIdDe(req),
-        lead_id: id,
-        funcionario_id,
-        tipo,
-        resultado,
-        gerou_fruto,
-        anotacoes,
-        duracao_segundos
-      });
-
-    if (error) throw error;
-
-    // Atualiza status do lead
-    await supabase.from('leads').update({ status: 'em_atendimento' }).eq('id', id).eq('empresa_id', empresaIdDe(req));
-
-    res.json({ sucesso: true, mensagem: 'Contato registrado' });
-  } catch (erro) {
-    res.status(400).json({ sucesso: false, erro: erroCliente(erro, 'Não foi possível concluir a operação. Tente novamente.') });
-  }
-});
 
 // Redistribuir lead expirado
-app.put('/api/leads/:id/redistribuir', async (req, res) => {
-  try {
-    const { id } = req.params;
-    const { novo_vendedor_id } = req.body;
-
-    const { data, error } = await supabase
-      .from('leads')
-      .update({
-        vendedor_id: novo_vendedor_id,
-        status: 'redistribuido'
-      })
-      .eq('id', id)
-      .eq('empresa_id', empresaIdDe(req))
-      .select('id');
-
-    if (error) throw error;
-    // Lead de outra empresa (ou inexistente): nada foi alterado.
-    if (!data || !data.length) return res.status(404).json({ sucesso: false, erro: 'Lead não encontrado.' });
-    res.json({ sucesso: true, mensagem: 'Redistribuído com sucesso' });
-  } catch (erro) {
-    res.status(400).json({ sucesso: false, erro: erroCliente(erro, 'Não foi possível concluir a operação. Tente novamente.') });
-  }
-});
 
 // Converter lead em cadastro de cliente (sem duplicar): reaproveita
 // cliente existente da mesma empresa por telefone/e-mail/CPF-CNPJ,
@@ -21634,7 +21353,6 @@ app.post('/api/treinamentos/avaliar', (req, res) => {
   res.json({ sucesso: true, nota, aprovado: nota >= 70, total: questoes.length });
 });
 
-app.get('/api/almoxarifado', (req, res) => res.status(403).json({ erro: 'Acesso restrito ao painel.' }));
 app.post('/api/almoxarifado/listar', (req, res) => {
   if (!adminERP(req)) return res.status(403).json({ erro: 'Confirme sua senha de administrador para consultar o almoxarifado.' });
   const itens = daEmpresa(req, DB.almoxarifado || []);
@@ -21734,20 +21452,6 @@ app.post('/api/comunicados-filiais/enviar', (req, res) => {
 
 // Caixa de entrada do painel: comunicados destinados à unidade do
 // funcionário (matriz/admin total e o remetente veem também os enviados).
-app.get('/api/comunicados-filiais', (req, res) => {
-  const usuario = req.usuario;
-  if (!usuario) return res.status(401).json({ sucesso: false, erro: 'Sessão necessária.' });
-  const veTodas = podeVerTodasFiliais(usuario);
-  const minhaUnidade = Number(usuario.unidade_id);
-  const lista = daEmpresa(req, DB.endomarketing || [])
-    .filter(c => c.tipo === 'comunicado_filial')
-    .filter(c => veTodas
-      || (c.enviado_por && String(c.enviado_por.id) === String(usuario.id))
-      || (Array.isArray(c.destinatarios) && c.destinatarios.some(d => Number(d.unidade_id) === minhaUnidade)))
-    .slice().sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)))
-    .slice(0, 50);
-  res.json({ sucesso: true, comunicados: lista });
-});
 
 app.get('/api/viagens', async (req, res) => {
   try {
@@ -21826,77 +21530,8 @@ function enriquecerChamadoSuporte(req, chamado) {
   };
 }
 
-app.get('/api/suporte', async (req, res) => {
-  try {
-    const { data, error } = await supabase
-      .from('suporte_chamados')
-      .select(COLUNAS_SUPORTE)
-      .eq('empresa_id', empresaIdDe(req))
-      .order('created_at', { ascending: false });
-    if (error) throw error;
-    res.json({ sucesso: true, dados: (data || []).map(c => enriquecerChamadoSuporte(req, c)) });
-  } catch (erro) {
-    if (suporteSemMigracao(res, erro)) return;
-    res.status(400).json({ sucesso: false, erro: erroCliente(erro, 'Não foi possível concluir a operação. Tente novamente.') });
-  }
-});
 
-app.post('/api/suporte', async (req, res) => {
-  try {
-    const corpo = req.body || {};
-    // Só colunas reais entram: campo desconhecido (ex.: titulo sem
-    // mapeamento) derrubaria o insert com erro de schema cache.
-    const registro = { protocolo: `SUP-${Date.now().toString().slice(-8)}`, empresa_id: empresaIdDe(req) };
-    const assunto = corpo.assunto ?? corpo.titulo;
-    if (assunto !== undefined) registro.assunto = assunto;
-    for (const campo of ['descricao', 'categoria', 'prioridade', 'status', 'responsavel_id']) {
-      if (corpo[campo] !== undefined && corpo[campo] !== null && corpo[campo] !== '') registro[campo] = String(corpo[campo]);
-    }
-    if (corpo.unidade_id !== undefined && corpo.unidade_id !== null && corpo.unidade_id !== '') {
-      const unidadeId = Number(corpo.unidade_id);
-      if (Number.isFinite(unidadeId)) registro.unidade_id = unidadeId;
-    }
-    const solicitante = corpo.solicitante_id ?? (req.usuario && (req.usuario.matricula || req.usuario.id));
-    if (solicitante !== undefined && solicitante !== null && solicitante !== '') registro.solicitante_id = String(solicitante);
-    const { data, error } = await supabase
-      .from('suporte_chamados')
-      .insert(registro)
-      .select(COLUNAS_SUPORTE);
-    if (error) throw error;
-    res.json({ sucesso: true, dados: enriquecerChamadoSuporte(req, data[0]) });
-  } catch (erro) {
-    if (suporteSemMigracao(res, erro)) return;
-    res.status(400).json({ sucesso: false, erro: erroCliente(erro, 'Não foi possível concluir a operação. Tente novamente.') });
-  }
-});
 
-app.put('/api/suporte/:id/fechar', async (req, res) => {
-  try {
-    const { id } = req.params;
-    const corpo = req.body || {};
-    const solucao_aplicada = corpo.solucao_aplicada ?? corpo.solucao ?? null;
-
-    const { data, error } = await supabase
-      .from('suporte_chamados')
-      .update({
-        status: 'resolvido',
-        solucao_aplicada,
-        data_resolucao: new Date().toISOString()
-      })
-      .eq('id', id)
-      .eq('empresa_id', empresaIdDe(req))
-      .select(COLUNAS_SUPORTE);
-
-    if (error) throw error;
-    // Chamado de outra empresa (ou inexistente): nada foi alterado e a
-    // existência não vaza.
-    if (!data || !data.length) return res.status(404).json({ sucesso: false, erro: 'Chamado não encontrado.' });
-    res.json({ sucesso: true, dados: enriquecerChamadoSuporte(req, data[0]) });
-  } catch (erro) {
-    if (suporteSemMigracao(res, erro)) return;
-    res.status(400).json({ sucesso: false, erro: erroCliente(erro, 'Não foi possível concluir a operação. Tente novamente.') });
-  }
-});
 
 // ==========================================
 // 📜 LGPD / ACEITE

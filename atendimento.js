@@ -1624,16 +1624,7 @@ function criarRouterAtendimento({ servico, autenticar } = {}) {
   const handle = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
   const usuario = (req) => req.usuario || req.user;
 
-  router.get('/categorias', (req, res) => ok(res, {
-    categorias: CATEGORIAS,
-    status_por_categoria: STATUS_POR_CATEGORIA,
-    status_inicial: STATUS_INICIAL,
-    status_finais: STATUS_FINAIS
-  }));
 
-  router.get('/unidades', handle(async (req, res) => {
-    ok(res, { unidades: servico.listarUnidades({ usuario: usuario(req) }) });
-  }));
 
   router.get('/registros', handle(async (req, res) => {
     ok(res, await servico.listar({ usuario: usuario(req), filtros: req.query }));
@@ -1657,19 +1648,7 @@ function criarRouterAtendimento({ servico, autenticar } = {}) {
     }));
   }));
 
-  router.post('/registros/:id/historico', handle(async (req, res) => {
-    const body = req.body || {};
-    ok(res, await servico.adicionarHistorico({
-      id: req.params.id,
-      observacao: body.observacao,
-      status: body.status,
-      usuario: usuario(req)
-    }), 201);
-  }));
 
-  router.get('/estatisticas', handle(async (req, res) => {
-    ok(res, await servico.estatisticas({ usuario: usuario(req), filtros: req.query }));
-  }));
 
   router.get('/conversas', handle(async (req, res) => {
     ok(res, await servico.listarConversas({ usuario: usuario(req), filtros: req.query }));
