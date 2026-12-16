@@ -818,6 +818,7 @@ table.data-table{font-size:13px}
       <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="landmark"></i> Gestão <i data-lucide="chevron-down" class="chev"></i></div>
       <div class="menu-items">
         <div class="menu-item" data-view="permissoes" onclick="showView('permissoes')"><i data-lucide="shield-check"></i> Permissões de Acesso</div>
+        <div class="menu-item" data-view="gestao-sap" onclick="showView('gestao-sap')"><i data-lucide="calculator"></i> Contabilidade — DRE, Plano de contas, Balancete e Balanço</div>
         <div class="menu-item" data-view="configuracoes" onclick="showView('configuracoes')"><i data-lucide="settings"></i> Configurações</div>
         <div class="menu-item" data-view="grupo-empresas" onclick="showView('grupo-empresas')"><i data-lucide="landmark"></i> Grupo de empresas</div>
         <div class="menu-item" data-view="assinatura" onclick="showView('assinatura')"><i data-lucide="receipt-text"></i> Assinatura</div>
@@ -1785,7 +1786,7 @@ const MODULO_DONO_DA_TELA = {
   'fornecedores': 'compras',
   'caixas-adm': 'caixa', 'pdv-usuario': 'pdv', 'configuracao-pdv': 'pdv', 'pdv-emergencial': 'pdv',
   'ponto-usuario': 'ponto',
-  'tesouraria': 'contas', 'autorizacoes': 'contas',
+  'tesouraria': 'contas', 'autorizacoes': 'contas', 'gestao-sap': 'financeiro',
   'tesouraria-bancos': 'financeiro', 'conciliacao': 'financeiro', 'movimentos': 'financeiro',
   'site-config': 'pedidos-site', 'site-stats': 'pedidos-site', 'site-clientes': 'pedidos-site',
   'site-pedidos': 'pedidos-site', 'site-eventos': 'pedidos-site', 'atendimento': 'pedidos-site',
@@ -1805,8 +1806,16 @@ const TELAS_SEMPRE_VISIVEIS = ['dashboard', 'configuracoes', 'permissoes', 'assi
   'controle-matriz', 'auditoria', 'auditoria-exclusoes', 'recrutamento', 'avaliacao-pessoas',
   'avaliacao-lideranca', 'minha-avaliacao', 'termometro-lideranca', 'consultas-usuario'];
 function moduloPermitidoPeloSegmento(view){
-  /* Segurança Corporativa: módulos só existem neste segmento. */
-  if (typeof view === 'string' && view.startsWith('seg-') && empresaSegmento !== 'seguranca_corporativa') return false;
+  /* Segurança Corporativa: aba do segmento (2026-12-16) — aparece para
+     empresa do segmento ou que escolheu módulos seg-* no primeiro
+     acesso; a aba única acompanha qualquer módulo seg-* escolhido. */
+  if (typeof view === 'string' && view.startsWith('seg-')) {
+    const escolhidos = Array.isArray(modulosEscolhidosPrimeiroAcesso) ? modulosEscolhidosPrimeiroAcesso : [];
+    if (empresaSegmento !== 'seguranca_corporativa' && !escolhidos.some(m => String(m).startsWith('seg-'))) return false;
+    if (view === 'seg-corporativa') return true;
+    if (escolhidos.length && !escolhidos.includes(view)) return false;
+    return true;
+  }
   /* Módulos escolhidos no primeiro acesso: fora da escolha, some do
      menu, dos cards e não abre. Quem marcou todos continua completo;
      sem seleção (piloto/empresa antiga) nada muda. ADM reativa em
@@ -2767,14 +2776,14 @@ function perfilPersonalizadoDoUsuario(){
     caixa:['pdv-usuario','caixa','ponto-usuario','pedidos-site'],
     vendedor:['pdv-usuario','caixa','vendas','comandas','clientes','pedidos-site','atendimento','crm','clientes-crm','crm_leads'],
     atendente:['pdv-usuario','caixa','clientes','ponto-usuario'],
-    financeiro:['contas','tesouraria','fluxo-caixa','conciliacao','boletos','notas-fiscais','vendas','pedidos-site'],
+    financeiro:['contas','tesouraria','fluxo-caixa','conciliacao','boletos','notas-fiscais','vendas','pedidos-site','gestao-sap','financeiro'],
     rh:['funcionarios','cargos','ponto','ferias','holerites','rescisao','documentos-rh','checklists','rh-folha'],
     supervisor:[...MODULOS_SEG_CORP_FRONT,'caixa','vendas','comandas','clientes','produtos','fornecedores','compras','devolucoes','estoque','ponto','checklists','logistica','chamados','pedidos-site','crm','clientes-crm','crm_leads'],
     vigilante:['ponto-usuario','seg-monitoria','seg-online','seg-panicos','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes'],
     'lider-posto':[...MODULOS_SEG_CORP_FRONT,'ponto','checklists','chamados'],
     'supervisor-seguranca':[...MODULOS_SEG_CORP_FRONT,'ponto','checklists','chamados','logistica','crm','clientes-crm','crm_leads'],
     'coordenador-operacional':[...MODULOS_SEG_CORP_FRONT,'funcionarios','cargos','ponto','checklists','chamados','logistica','crm','clientes-crm','crm_leads','contas'],
-    gerente:[...MODULOS_SEG_CORP_FRONT,'caixa','pdv-emergencial','configuracao-pdv','produtos','clientes','fornecedores','funcionarios','cargos','unidades','patrimonio','imoveis','fichas-tecnicas','ordens-servico','producao','vendas','comandas','pedidos-site','eventos','estoque','compras','devolucoes','contas','tesouraria','notas-fiscais','boletos','ifood','integracoes','metas','autorizacoes','ponto','ferias','holerites','rescisao','documentos-rh','logistica','checklists','chamados','protocolo-entregas','pdv','financeiro','tesouraria-bancos','notas','comandas-mesas','pedidos','clientes-crm','estoque-wms','producao-controle','frota','meeting','crm','clientes-crm','crm_leads']
+    gerente:[...MODULOS_SEG_CORP_FRONT,'caixa','pdv-emergencial','configuracao-pdv','produtos','clientes','fornecedores','funcionarios','cargos','unidades','patrimonio','imoveis','fichas-tecnicas','ordens-servico','producao','vendas','comandas','pedidos-site','eventos','estoque','compras','devolucoes','contas','tesouraria','notas-fiscais','boletos','ifood','integracoes','metas','autorizacoes','ponto','ferias','holerites','rescisao','documentos-rh','logistica','checklists','chamados','protocolo-entregas','pdv','financeiro','gestao-sap','tesouraria-bancos','notas','comandas-mesas','pedidos','clientes-crm','estoque-wms','producao-controle','frota','meeting','crm','clientes-crm','crm_leads']
   };
   const nivelInformado=Number(currentUser?.nivel_permissao||0);
   const niveis={operador:1,producao:2,'produção':2,caixa:3,vendedor:3,atendente:3,supervisor:4,financeiro:4,rh:4,gerente:5,vigilante:2,'lider-posto':4,'supervisor-seguranca':4,'coordenador-operacional':5};
@@ -2784,7 +2793,7 @@ function perfilPersonalizadoDoUsuario(){
     2:['fichas-tecnicas','ordens-servico','producao','estoque'],
     3:['caixa','vendas','comandas','clientes','pedidos-site','atendimento','eventos','crm','clientes-crm','crm_leads'],
     4:[...MODULOS_SEG_CORP_FRONT,'produtos','fornecedores','compras','devolucoes','metas','ponto','checklists','logistica','chamados','protocolo-entregas','gerente','clientes','crm','clientes-crm','crm_leads'],
-    5:[...MODULOS_SEG_CORP_FRONT,'caixa','pdv-emergencial','configuracao-pdv','produtos','clientes','fornecedores','funcionarios','cargos','unidades','patrimonio','imoveis','fichas-tecnicas','ordens-servico','producao','vendas','comandas','pedidos-site','eventos','estoque','compras','devolucoes','contas','tesouraria','notas-fiscais','boletos','ifood','integracoes','metas','autorizacoes','ponto','ferias','holerites','rescisao','documentos-rh','logistica','checklists','chamados','protocolo-entregas','pdv','financeiro','tesouraria-bancos','notas','comandas-mesas','pedidos','clientes-crm','estoque-wms','producao-controle','frota','meeting','crm','clientes-crm','crm_leads']
+    5:[...MODULOS_SEG_CORP_FRONT,'caixa','pdv-emergencial','configuracao-pdv','produtos','clientes','fornecedores','funcionarios','cargos','unidades','patrimonio','imoveis','fichas-tecnicas','ordens-servico','producao','vendas','comandas','pedidos-site','eventos','estoque','compras','devolucoes','contas','tesouraria','notas-fiscais','boletos','ifood','integracoes','metas','autorizacoes','ponto','ferias','holerites','rescisao','documentos-rh','logistica','checklists','chamados','protocolo-entregas','pdv','financeiro','gestao-sap','tesouraria-bancos','notas','comandas-mesas','pedidos','clientes-crm','estoque-wms','producao-controle','frota','meeting','crm','clientes-crm','crm_leads']
   };
   const modulos=(especiais[r]||porNivel[nivel]||[]).filter(modulo=>!MODULOS_SO_ADM_FRONT.includes(String(modulo)));
   return {id:'nivel-'+nivel,nome:r?r.charAt(0).toUpperCase()+r.slice(1):['','Apenas Ponto','Produção','Vendas','Supervisor','Gerente'][nivel],modulos:[...new Set([...comuns,...modulos])],padrao:true};
@@ -11880,7 +11889,7 @@ const MODULOS_PERMISSAO_UI = [
   ['almoxarifado','Almoxarifado'],['endomarketing','Endomarketing'],['cursos','Cursos'],['crm','CRM'],['crm_leads','CRM — leads'],['fluxo-caixa','Fluxo de caixa'],['conciliacao','Conciliação'],['movimentos','Movimentos'],['remessas','Remessas'],['controle-matriz','Controle da matriz'],
   ['folha_pagamento','Folha de pagamento'],['folha','Folha'],['treinamentos_viagens','Treinamentos e viagens'],['suporte_tecnico','Suporte técnico'],['ti-suporte','Tecnologia e Informação (TI)'],['lgpd_aceite','LGPD — aceite'],['tesouraria_unidade','Tesouraria da unidade'],['meta-ia','Meta IA'],['site-stats','Estatísticas do site'],['site-clientes','Clientes do site'],['site-pedidos','Pedidos do site'],
   ['seg-corporativa','Segurança Corporativa — tudo em uma aba'],['seg-monitoria','Monitoria de unidades'],['seg-unidades','Unidades ativas'],['seg-bases','Bases'],['seg-viaturas','Viaturas, motos e escolta'],['seg-online','Estado das unidades online'],['seg-acompanhamento','Acompanhamento online'],['seg-integracao','Integração por unidade'],['seg-contrassenha','Contrassenha e palavras de pânico'],['seg-panicos','Pânicos acionados'],['seg-acesso-clientes','E-mail e senhas de clientes'],['seg-ronda-fixa','Itinerário de ronda fixa'],['seg-ronda-temporaria','Itinerário temporário'],['seg-ronda-precaucoes','Itinerário de precauções'],['seg-reclamacoes','Reclamações'],['seg-visita-tecnica','Visita técnica'],['seg-visita-comercial','Visita comercial'],['seg-instalacao','Instalação de equipamento'],['seg-troca-equipamento','Troca de equipamento'],['seg-recolhimento','Recolhimento de equipamento'],['seg-suporte-remoto','Suporte remoto'],
-  ['backup','Backup'],['admin','Administração'],['descontos-parceiros','Descontos de parceiros'],['atendimento','Atendimento'],['patrimonio','Patrimônio'],['imoveis','Imóveis'],['caixas-adm','Caixas (ADM)'],['configuracoes','Configurações (ADM)'],['acesso-remoto','Acesso remoto (ADM)']
+  ['gestao-sap','Contabilidade — DRE, Plano de contas, Balancete e Balanço'],['backup','Backup'],['admin','Administração'],['descontos-parceiros','Descontos de parceiros'],['atendimento','Atendimento'],['patrimonio','Patrimônio'],['imoveis','Imóveis'],['caixas-adm','Caixas (ADM)'],['configuracoes','Configurações (ADM)'],['acesso-remoto','Acesso remoto (ADM)']
 ];
 /* ===== SEGMENTO SEGURANÇA CORPORATIVA =====
    Telas genéricas de cadastro por módulo; dados em /api/seg-corporativa
@@ -17279,7 +17288,7 @@ window.gerarEventosEsocial = gerarEventosEsocial; window.carregarEventosEsocial 
   /* 2026-12-14 (pedido do Leandro): itens locais retirados do menu —
      gêmeas locais das telas oficiais e painéis só-locais saíram; folha
      e auditoria (servidor) ficam. Nenhum dado local é apagado. */
-  var MODULOS = {"meeting": ["meeting", null], "rh-folha": ["rh", "folha"]};
+  var MODULOS = {"meeting": ["meeting", null], "rh-folha": ["rh", "folha"], "gestao-sap": ["gestao-sap", null]};
   var VIEWS_LOCAIS = {};
   function rotularPainelLocal(painel){
     if(!painel || painel.querySelector('.aviso-tela-local')) return;
