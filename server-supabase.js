@@ -20089,20 +20089,25 @@ function auditarPai(estado, acao, pai, req) {
 function clientePermiteOfertas(c) {
   return !!c && (c.aceita_ofertas_lgpd === true || c.consentimento_ofertas === true || c.lgpd_ofertas === true || c.permite_ofertas === true);
 }
-function paiPublico(p) {
+function tipoParceiro(p) { return (p && p.tipo_parceiro==='investimentos') ? 'investimentos' : 'pay'; }
+function paiPublico(p, estado) {
   const empresas = listaEmpresasMaster();
   const ids = (Array.isArray(p.empresas_ids)?p.empresas_ids:[]).map(Number);
   return { id:p.id, nome:p.nome||'', documento:p.documento||'', email:p.email||'', telefone:p.telefone||'',
     login:p.login||'', senha_definida:Boolean(p.senha_hash), ativo:p.ativo!==false,
     empresas_ids:ids, empresas_nomes:empresas.filter(e=>ids.includes(e.empresa_id)).map(e=>e.nome),
     carteira_clientes:Array.isArray(p.carteira_clientes)?p.carteira_clientes:[],
-    adquirente:p.adquirente||'', maquininha:p.maquininha||{},
+    tipo_parceiro:tipoParceiro(p), adquirente:p.adquirente||'', maquininha:p.maquininha||{}, produto:p.produto||{},
+    monitoramento:{ acessos_total:Number(p.acessos_total||0), ultimo_acesso_em:p.ultimo_acesso_em||null,
+      ofertas_total: estado ? estado.ofertas.filter(o=>String(o.pai_id)===String(p.id)).length : null,
+      ultima_oferta_em: estado ? ((estado.ofertas.filter(o=>String(o.pai_id)===String(p.id)).slice(-1)[0]||{}).registrado_em||null) : null,
+      carteira_estado:p.carteira_comprada===true?'comprada/aberta':'fechada' },
     carteira_comprada:p.carteira_comprada===true, carteira_comprada_em:p.carteira_comprada_em||null,
     ultimo_login_em:p.ultimo_login_em||null, criado_em:p.criado_em||null, atualizado_em:p.atualizado_em||null };
 }
 function usuarioPai(p) {
   return { id:'pai-'+String(p.id), pai_id:p.id, matricula:p.login||'', nome:p.nome||'',
-    cargo:'Adquirente Pay / Empresa pai', role:'pai', nivel_permissao:0, tipo_usuario:'pai',
+    cargo:tipoParceiro(p)==='investimentos'?'Parceiro Investimentos/Previdência/Seguro':'Adquirente Pay / Empresa pai', role:'pai', nivel_permissao:0, tipo_usuario:'pai', tipo_parceiro:tipoParceiro(p),
     tipo_sessao:'pai', empresa_id:null, unidade_id:null, unidade_tipo:'' };
 }
 function paiDaSessao(req) {
@@ -20114,7 +20119,7 @@ function paiDaSessao(req) {
   return { pai:p, estado };
 }
 function exigirMasterPai(req,res) {
-  if (!req.usuario || req.usuario.master !== true) { res.status(403).json({ sucesso:false, erro:'Somente o ADM master cadastra adquirente Pay/empresa pai.' }); return false; }
+  if (!req.usuario || req.usuario.master !== true) { res.status(403).json({ sucesso:false, erro:'Somente o ADM master cadastra parceiros Pay/Investimentos.' }); return false; }
   return true;
 }
 function clientesCatalogoPai() {
@@ -20132,8 +20137,13 @@ function clientesCatalogoPai() {
 app.get('/api/master/empresas-pai', (req,res) => {
   if (!exigirMasterPai(req,res)) return;
   const estado = lerEmpresasPai();
-  res.json({ sucesso:true, pais:estado.pais.map(paiPublico), empresas:listaEmpresasMaster(),
-    clientes:clientesCatalogoPai(), auditoria:[...estado.auditoria].slice(-100).reverse() });
+  const empresasMaster = listaEmpresasMaster();
+  res.json({ sucesso:true, pais:estado.pais.map(x=>paiPublico(x,estado)), empresas:empresasMaster,
+    clientes:clientesCatalogoPai(), auditoria:[...estado.auditoria].slice(-100).reverse(),
+    carteiras_resumo:{ empresas_erp:empresasMaster.length,
+      parceiros_pay:estado.pais.filter(x=>tipoParceiro(x)==='pay').length,
+      parceiros_investimentos:estado.pais.filter(x=>tipoParceiro(x)==='investimentos').length,
+      clientes_lgpd:clientesCatalogoPai().length } });
 });
 app.post('/api/master/empresas-pai/salvar', (req,res) => {
   if (!exigirMasterPai(req,res)) return;
@@ -20169,7 +20179,19 @@ app.post('/api/master/empresas-pai/salvar', (req,res) => {
   registro.email=String(b.email||'').trim().slice(0,200); registro.telefone=String(b.telefone||'').trim().slice(0,30);
   registro.login=login; registro.empresas_ids=empresasIds; registro.carteira_clientes=carteira;
   registro.ativo = b.ativo!==false; registro.atualizado_em=agora();
+  registro.tipo_parceiro = b.tipo_parceiro==='investimentos' ? 'investimentos' : 'pay';
   registro.adquirente = String(b.adquirente||'').trim().slice(0,80);
+  const pr = (b.produto && typeof b.produto==='object') ? b.produto : {};
+  registro.produto = {
+    tipo_produto:['investimentos','previdencia','seguro_vida','corretor'].includes(pr.tipo_produto)?pr.tipo_produto:'investimentos',
+    instituicao:String(pr.instituicao||'').trim().slice(0,80),
+    link_parceria:String(pr.link_parceria||'').trim().slice(0,300),
+    contato_comercial:String(pr.contato_comercial||'').trim().slice(0,120),
+    integracao_ambiente:String(pr.integracao_ambiente||'').trim().slice(0,40),
+    integracao_api_url:String(pr.integracao_api_url||'').trim().slice(0,300),
+    integracao_webhook_url:String(pr.integracao_webhook_url||'').trim().slice(0,300),
+    observacoes:String(pr.observacoes||'').trim().slice(0,500)
+  };
   const mq = (b.maquininha && typeof b.maquininha==='object') ? b.maquininha : {};
   registro.maquininha = {
     modelo:String(mq.modelo||'').trim().slice(0,80), conexao:String(mq.conexao||'').trim().slice(0,40),
@@ -20236,26 +20258,48 @@ app.post('/api/pai/oferta', (req,res) => {
   if (!cliente || !clientePermiteOfertas(cliente)) return res.status(403).json({ sucesso:false, erro:'Cliente sem consentimento LGPD para ofertas.' });
   const oferta = { id:Date.now().toString(36)+Math.random().toString(36).slice(2,8), pai_id:p.id,
     empresa_id:empresaId, cliente_id:cliente.id, cliente_nome:cliente.nome||'',
+    tipo_parceiro:tipoParceiro(p),
     canal:String(b.canal||'').trim().slice(0,60), resultado:String(b.resultado||'').trim().slice(0,80),
     observacao:String(b.observacao||'').trim().slice(0,500), registrado_em:agora() };
   achado.estado.ofertas.push(oferta);
-  auditarPai(achado.estado, 'oferta_pay_registrada', p, req);
+  auditarPai(achado.estado, tipoParceiro(p)==='investimentos'?'indicacao_investimento_registrada':'oferta_pay_registrada', p, req);
   salvarEmpresasPai(achado.estado);
   res.json({ sucesso:true, oferta });
 });
 app.get('/api/pai/meu-acesso', (req,res) => {
   const achado = paiDaSessao(req);
-  if (!achado) return res.status(403).json({ sucesso:false, erro:'Acesso de empresa pai não liberado ou desativado.' });
+  if (!achado) return res.status(403).json({ sucesso:false, erro:'Acesso de parceiro não liberado ou desativado.' });
   const p = achado.pai;
+  const tipo = tipoParceiro(p);
+  // Monitoramento do master (igual ao ERP): cada abertura da carteira
+  // conta acesso e carimba o último acesso, sem expor dado novo.
+  p.acessos_total = Number(p.acessos_total||0)+1; p.ultimo_acesso_em = agora();
+  salvarEmpresasPai(achado.estado);
   const ids = [...new Set((Array.isArray(p.empresas_ids)?p.empresas_ids:[]).map(Number))];
   const carteiraSet = new Set((Array.isArray(p.carteira_clientes)?p.carteira_clientes:[]).map(x=>Number(x.empresa_id)+':'+String(x.cliente_id)));
-  // Minimização (LEANDRO1): a Pay só vê faturamento da empresa liberada
-  // e, do cliente da carteira comprada, maquininha que já usa, ofertas
-  // que já tem, interesse, contato e responsável. Nenhum outro dado.
+  // Minimização por tipo (LEANDRO1): Pay só faturamento + maquininha/
+  // ofertas/interesse/contato/responsável. Investimentos/Previdência/
+  // Seguro só investimento, saldo, conta, produto atual, interesse,
+  // contato e responsável. Cliente só com LGPD e carteira comprada.
   const empresas = listaEmpresasMaster().filter(e=>ids.includes(e.empresa_id)).map(emp=>{
-    const vendas = daEmpresa(emp.empresa_id, DB.vendas||[]);
     const clientes = daEmpresa(emp.empresa_id, DB.clientes||[])
       .filter(c=>carteiraSet.has(emp.empresa_id+':'+String(c.id)) && clientePermiteOfertas(c));
+    if (tipo==='investimentos') {
+      const saldo = clientes.reduce((soma,c)=>{ const v=Number(c.saldo_investimento ?? c.saldo_investido ?? c.saldo ?? 0); return soma+(Number.isFinite(v)?v:0); },0);
+      return { empresa_id:emp.empresa_id, nome:emp.nome, clientes_carteira:clientes.length,
+        saldo_investimentos: p.carteira_comprada===true ? Math.round(saldo*100)/100 : null,
+        clientes: p.carteira_comprada===true
+          ? clientes.map(c=>({ cliente_id:c.id, nome:c.nome||'Cliente',
+              investimento_atual:c.investimento_atual||c.produto_investimento||'',
+              previdencia_seguro_atual:c.previdencia_atual||c.seguro_vida_atual||c.seguro_atual||'',
+              saldo_investimento:(c.saldo_investimento ?? c.saldo_investido ?? c.saldo ?? null),
+              conta:c.conta_investimento||c.conta||'',
+              interesse:c.interesse_investimento||c.interesse||'',
+              contato:c.telefone||c.email||'',
+              responsavel:c.responsavel||c.contato_responsavel||'' }))
+          : [] };
+    }
+    const vendas = daEmpresa(emp.empresa_id, DB.vendas||[]);
     return { empresa_id:emp.empresa_id, nome:emp.nome,
       faturamento: Math.round(vendas.reduce((soma,v)=>soma+Number(v.total ?? v.valor_total ?? v.valor ?? 0),0)*100)/100,
       clientes_carteira: clientes.length,
@@ -20268,15 +20312,17 @@ app.get('/api/pai/meu-acesso', (req,res) => {
             responsavel:c.responsavel||c.contato_responsavel||'' }))
         : [] };
   });
-  res.json({ sucesso:true, pai:{ nome:p.nome||'', login:p.login||'', adquirente:p.adquirente||'',
-      maquininha:p.maquininha||{}, carteira_comprada:p.carteira_comprada===true,
+  res.json({ sucesso:true, pai:{ nome:p.nome||'', login:p.login||'', tipo_parceiro:tipo,
+      adquirente:p.adquirente||'', maquininha:p.maquininha||{}, produto:p.produto||{},
+      carteira_comprada:p.carteira_comprada===true,
       carteira_comprada_em:p.carteira_comprada_em||null },
     ofertas: achado.estado.ofertas.filter(o=>String(o.pai_id)===String(p.id)).slice(-200).reverse(), empresas,
     resumo:{ empresas:empresas.length,
       clientes_carteira:empresas.reduce((s,e)=>s+e.clientes_carteira,0),
-      faturamento:Math.round(empresas.reduce((s,e)=>s+e.faturamento,0)*100)/100 } });
+      faturamento: tipo==='pay' ? Math.round(empresas.reduce((s,e)=>s+Number(e.faturamento||0),0)*100)/100 : null,
+      saldo_investimentos: tipo==='investimentos' && p.carteira_comprada===true
+        ? Math.round(empresas.reduce((s,e)=>s+Number(e.saldo_investimentos||0),0)*100)/100 : null } });
 });
-
 // ===== SESSÃO / TOKEN / PDV =====
 function usuarioPorToken(req) {
   try {

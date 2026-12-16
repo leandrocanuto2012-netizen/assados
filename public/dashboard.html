@@ -650,7 +650,7 @@ table.data-table{font-size:13px}
          topo para todo mundo, não só no menu. -->
     <button class="btn btn-secondary btn-sm" onclick="showView('dashboard')" title="Meu painel inicial" style="white-space:nowrap"><i data-lucide="layout-grid"></i> Painel</button>
     <button id="btnMasterBotConhecimento" class="btn btn-secondary btn-sm hidden" onclick="abrirBotConhecimentoMaster()" title="Master — Conhecimento do bot" style="white-space:nowrap"><i data-lucide="book-open"></i> <span>Master</span> · <span>Conhecimento do bot</span></button>
-    <button id="btnMasterEmpresasPai" class="btn btn-secondary btn-sm hidden" onclick="abrirEmpresasPaiMaster()" title="Master — Adquirentes Pay" style="white-space:nowrap"><i data-lucide="credit-card"></i> <span>Master</span> · <span>Adquirentes Pay</span></button>
+    <button id="btnMasterEmpresasPai" class="btn btn-secondary btn-sm hidden" onclick="abrirEmpresasPaiMaster()" title="Master — Parceiros Pay e Investimentos" style="white-space:nowrap"><i data-lucide="credit-card"></i> <span>Master</span> · <span>Parceiros Pay/Investimentos</span></button>
     <button id="btnMasterTrocarEmpresa" class="btn btn-secondary btn-sm hidden" onclick="abrirTrocaEmpresaMaster()" title="Master — trocar de empresa" style="white-space:nowrap"><i data-lucide="crown"></i> <span>Master</span> · <span>Trocar de empresa</span></button>
     <nav id="pdvUserNav" aria-label="Navegação do PDV">
       <button class="btn btn-secondary btn-sm" onclick="showView('pdv-usuario')"><i data-lucide="layout-dashboard"></i> Início</button>
@@ -6886,16 +6886,19 @@ function _paiEsc(v){ return String(v==null?'':v).replace(/[&<>"']/g,function(c){
 async function abrirEmpresasPaiMaster(){
   if(!(currentUser && currentUser.master)) return;
   const r = await apiGET('/api/master/empresas-pai');
-  if(!r || r.erro){ toast((r&&r.erro)||'Não foi possível abrir Adquirentes Pay.','error'); return; }
+  if(!r || r.erro){ toast((r&&r.erro)||'Não foi possível abrir Parceiros.','error'); return; }
   const root=document.getElementById('confirmPasswordContainer')||document.body;
   const overlay=document.createElement('div'); overlay.className='modal-overlay'; overlay.style.zIndex='350';
   const empresas=r.empresas||[], clientes=r.clientes||[], pais=r.pais||[];
-  overlay.innerHTML='<div class="modal" style="max-width:820px;max-height:92vh;overflow:auto"><h3><i data-lucide="credit-card"></i> Master — Adquirentes Pay</h3>'
-   +'<p class="card-sub" style="margin-bottom:12px">Crie o usuário da Pay (Stone, Getnet, Sinqpay etc.), escolha as empresas e a carteira de clientes. Só aparecem clientes que permitiram ofertas (LGPD). Os dados da carteira abrem para a Pay após a compra liberada por você.</p>'
+  overlay.innerHTML='<div class="modal" style="max-width:820px;max-height:92vh;overflow:auto"><h3><i data-lucide="credit-card"></i> Master — Parceiros Pay e Investimentos</h3>'
+   +'<p class="card-sub" style="margin-bottom:12px">Crie parceiro Pay (Stone, Getnet, Sinqpay) ou parceiro Investimentos/Previdência/Seguro (corretor), crie o usuário dele e escolha as empresas e a carteira. Só clientes que permitiram ofertas (LGPD); dados abrem após a compra/liberação. Carteiras: '+(r.carteiras_resumo?(_paiEsc(r.carteiras_resumo.empresas_erp)+' empresa(s) ERP · '+_paiEsc(r.carteiras_resumo.parceiros_pay)+' parceiro(s) Pay · '+_paiEsc(r.carteiras_resumo.parceiros_investimentos)+' parceiro(s) Investimentos · '+_paiEsc(r.carteiras_resumo.clientes_lgpd)+' cliente(s) com LGPD'):'')+'</p>'
    +'<div data-pai-lista style="margin-bottom:14px"></div>'
    +'<div class="form-grid">'
    +'<div class="form-group"><label>Nome da Pay / empresa pai *</label><input data-pai-nome maxlength="200"></div>'
    +'<div class="form-group"><label>Adquirente</label><input data-pai-adquirente maxlength="80" placeholder="Ex.: Stone, Getnet, Sinqpay"></div>'
+   +'<div class="form-group"><label>Tipo de parceiro</label><select data-pai-tipo><option value="pay">Parceiro Pay (adquirente/maquininha)</option><option value="investimentos">Parceiro Investimentos / Previdência / Seguro</option></select></div>'
+   +'<div class="form-group"><label>Produto (investimentos)</label><select data-pr-tipo><option value="investimentos">Investimentos</option><option value="previdencia">Previdência</option><option value="seguro_vida">Seguro de vida</option><option value="corretor">Corretor parceiro</option></select></div>'
+   +'<div class="form-group"><label>Instituição/corretora</label><input data-pr-instituicao maxlength="80"></div>'
    +'<div class="form-group"><label>Login de acesso *</label><input data-pai-login maxlength="60" autocomplete="off" placeholder="Ex.: pay.stone"></div>'
    +'<div class="form-group"><label>Senha de acesso</label><input data-pai-senha type="password" autocomplete="new-password" placeholder="Mínimo 6 (em branco mantém)"></div>'
    +'<div class="form-group"><label>Documento</label><input data-pai-documento maxlength="30"></div>'
@@ -6914,8 +6917,8 @@ async function abrirEmpresasPaiMaster(){
    +'<div class="form-group"><label>Empresas franqueadas liberadas</label><div data-pai-empresas style="max-height:150px;overflow:auto;border:1px solid var(--border);border-radius:8px;padding:8px"></div></div>'
    +'<div class="form-group"><label>Carteira de clientes (só com LGPD de ofertas liberado)</label><div data-pai-clientes style="max-height:180px;overflow:auto;border:1px solid var(--border);border-radius:8px;padding:8px"></div></div>'
    +'<label style="display:flex;gap:8px;align-items:center;margin:8px 0"><input data-pai-ativo type="checkbox" checked> <span>Acesso ativo</span></label>'
-   +'<label style="display:flex;gap:8px;align-items:center;margin:8px 0"><input data-pai-comprada type="checkbox"> <span>Carteira comprada — abrir os dados para a Pay</span></label>'
-   +'<div class="form-actions"><button class="btn btn-secondary" type="button" data-cancelar>Cancelar</button><button class="btn btn-secondary" type="button" data-novo>Novo</button><button class="btn btn-primary" type="button" data-salvar>Salvar Pay</button></div></div>';
+   +'<label style="display:flex;gap:8px;align-items:center;margin:8px 0"><input data-pai-comprada type="checkbox"> <span>Carteira comprada — abrir os dados para o parceiro</span></label>'
+   +'<div class="form-actions"><button class="btn btn-secondary" type="button" data-cancelar>Cancelar</button><button class="btn btn-secondary" type="button" data-novo>Novo</button><button class="btn btn-primary" type="button" data-salvar>Salvar parceiro</button></div></div>';
   let editandoId=null;
   const boxEmp=overlay.querySelector('[data-pai-empresas]'), boxCli=overlay.querySelector('[data-pai-clientes]');
   empresas.forEach(function(e){
@@ -6933,21 +6936,27 @@ async function abrirEmpresasPaiMaster(){
   function limpar(){
     editandoId=null;
     overlay.querySelectorAll('input').forEach(function(i){ if(i.type==='checkbox') i.checked=(i.hasAttribute('data-pai-ativo')); else i.value=''; });
+    overlay.querySelectorAll('select').forEach(function(sel){ sel.selectedIndex=0; });
   }
   function desenhar(){
     const lista=overlay.querySelector('[data-pai-lista]'); lista.innerHTML='';
-    if(!pais.length){ lista.innerHTML='<p class="card-sub">Nenhuma adquirente Pay cadastrada ainda.</p>'; return; }
+    if(!pais.length){ lista.innerHTML='<p class="card-sub">Nenhum parceiro Pay/Investimentos cadastrado ainda.</p>'; return; }
     pais.forEach(function(p){
       const linha=document.createElement('div');
       linha.style.cssText='display:flex;gap:8px;align-items:center;justify-content:space-between;border:1px solid var(--border);border-radius:8px;padding:8px 10px;margin:6px 0;flex-wrap:wrap';
       const t=document.createElement('span');
-      t.textContent=p.nome+(p.adquirente?' ('+p.adquirente+')':'')+' — login '+p.login+' · '+(p.ativo?'Ativo':'Desativado')+' · carteira '+(p.carteira_comprada?'comprada/aberta':'fechada')+' · '+(p.carteira_clientes||[]).length+' cliente(s) · '+((p.empresas_nomes||[]).join(', ')||'sem empresas');
+      const mon=p.monitoramento||{};
+      t.textContent=(p.tipo_parceiro==='investimentos'?'[Investimentos] ':'[Pay] ')+p.nome+(p.adquirente?' ('+p.adquirente+')':'')+' — login '+p.login+' · '+(p.ativo?'Ativo':'Desativado')+' · carteira '+(p.carteira_comprada?'comprada/aberta':'fechada')+' · '+(p.carteira_clientes||[]).length+' cliente(s) · '+((p.empresas_nomes||[]).join(', ')||'sem empresas')+' · monitoramento: '+(mon.acessos_total||0)+' acesso(s), último '+(mon.ultimo_acesso_em?String(mon.ultimo_acesso_em).slice(0,16).replace('T',' '):'—')+', '+(mon.ofertas_total||0)+' oferta(s)/indicação(ões), última '+(mon.ultima_oferta_em?String(mon.ultima_oferta_em).slice(0,16).replace('T',' '):'—');
       const botoes=document.createElement('span'); botoes.style.cssText='display:flex;gap:6px;flex-wrap:wrap';
       const editar=document.createElement('button'); editar.type='button'; editar.className='btn btn-secondary btn-sm'; editar.textContent='Editar';
       editar.onclick=function(){
         limpar(); editandoId=p.id;
         overlay.querySelector('[data-pai-nome]').value=p.nome||'';
         overlay.querySelector('[data-pai-adquirente]').value=p.adquirente||'';
+        overlay.querySelector('[data-pai-tipo]').value=p.tipo_parceiro==='investimentos'?'investimentos':'pay';
+        const pr=p.produto||{};
+        overlay.querySelector('[data-pr-tipo]').value=pr.tipo_produto||'investimentos';
+        overlay.querySelector('[data-pr-instituicao]').value=pr.instituicao||'';
         overlay.querySelector('[data-pai-login]').value=p.login||'';
         overlay.querySelector('[data-pai-documento]').value=p.documento||'';
         overlay.querySelector('[data-pai-email]').value=p.email||'';
@@ -6974,14 +6983,14 @@ async function abrirEmpresasPaiMaster(){
       alternar.onclick=async function(){
         const resp=await apiPOST('/api/master/empresas-pai/ativar',{id:p.id,ativo:!p.ativo});
         if(!resp||resp.erro||!resp.sucesso){ toast((resp&&resp.erro)||'Não foi possível alterar.','error'); return; }
-        toast(p.ativo?'Acesso Pay desativado.':'Acesso Pay ativado.'); overlay.remove(); abrirEmpresasPaiMaster();
+        toast(p.ativo?'Acesso do parceiro desativado.':'Acesso do parceiro ativado.'); overlay.remove(); abrirEmpresasPaiMaster();
       };
       const carteira=document.createElement('button'); carteira.type='button'; carteira.className='btn btn-secondary btn-sm';
       carteira.textContent=p.carteira_comprada?'Fechar carteira':'Liberar compra da carteira';
       carteira.onclick=async function(){
         const resp=await apiPOST('/api/master/empresas-pai/carteira',{id:p.id,comprada:!p.carteira_comprada});
         if(!resp||resp.erro||!resp.sucesso){ toast((resp&&resp.erro)||'Não foi possível alterar a carteira.','error'); return; }
-        toast(p.carteira_comprada?'Carteira fechada.':'Carteira comprada e aberta para a Pay.'); overlay.remove(); abrirEmpresasPaiMaster();
+        toast(p.carteira_comprada?'Carteira fechada.':'Carteira comprada e aberta para o parceiro.'); overlay.remove(); abrirEmpresasPaiMaster();
       };
       botoes.appendChild(editar); botoes.appendChild(alternar); botoes.appendChild(carteira);
       linha.appendChild(t); linha.appendChild(botoes); lista.appendChild(linha);
@@ -6992,7 +7001,16 @@ async function abrirEmpresasPaiMaster(){
   overlay.querySelector('[data-salvar]').onclick=async function(){
     const corpo={ id:editandoId||undefined,
       nome:overlay.querySelector('[data-pai-nome]').value,
+      tipo_parceiro:overlay.querySelector('[data-pai-tipo]').value,
       adquirente:overlay.querySelector('[data-pai-adquirente]').value,
+      produto:{ tipo_produto:overlay.querySelector('[data-pr-tipo]').value,
+        instituicao:overlay.querySelector('[data-pr-instituicao]').value,
+        link_parceria:overlay.querySelector('[data-mq-link]').value,
+        contato_comercial:overlay.querySelector('[data-mq-contato]').value,
+        integracao_ambiente:overlay.querySelector('[data-mq-ambiente]').value,
+        integracao_api_url:overlay.querySelector('[data-mq-api]').value,
+        integracao_webhook_url:overlay.querySelector('[data-mq-webhook]').value,
+        observacoes:overlay.querySelector('[data-mq-obs]').value },
       login:overlay.querySelector('[data-pai-login]').value,
       senha:overlay.querySelector('[data-pai-senha]').value,
       documento:overlay.querySelector('[data-pai-documento]').value,
@@ -7010,7 +7028,7 @@ async function abrirEmpresasPaiMaster(){
     };
     const resp=await apiPOST('/api/master/empresas-pai/salvar',corpo);
     if(!resp||resp.erro||!resp.sucesso){ toast((resp&&resp.erro)||'Não foi possível salvar.','error'); return; }
-    toast('Adquirente Pay salva.'); overlay.remove(); abrirEmpresasPaiMaster();
+    toast('Parceiro salvo.'); overlay.remove(); abrirEmpresasPaiMaster();
   };
   overlay.onclick=function(ev){ if(ev.target===overlay) overlay.remove(); };
   overlay.querySelector('[data-cancelar]').onclick=function(){ overlay.remove(); };
@@ -7019,40 +7037,48 @@ async function abrirEmpresasPaiMaster(){
 }
 async function renderEmpresaPai(){
   const c=document.getElementById('content');
-  c.innerHTML='<h1 class="page-title">Carteira Pay</h1><p class="page-sub">Empresas e clientes liberados para a sua adquirente.</p><div id="paiBox">Carregando...</div>';
+  c.innerHTML='<h1 class="page-title">Carteira do parceiro</h1><p class="page-sub">Empresas e clientes liberados para você.</p><div id="paiBox">Carregando...</div>';
   const r=await apiGET('/api/pai/meu-acesso');
   const box=document.getElementById('paiBox'); if(!box) return;
   if(!r||r.erro||!r.sucesso){ box.innerHTML='<div class="empty-state"><p>'+_paiEsc((r&&r.erro)||'Não foi possível carregar.')+'</p></div>'; return; }
-  const pai=r.pai||{}, resumo=r.resumo||{}, mq=pai.maquininha||{};
-  let html='<div class="card"><h3>'+_paiEsc(pai.nome||'Adquirente Pay')+(pai.adquirente?' — '+_paiEsc(pai.adquirente):'')+'</h3>'
+  const pai=r.pai||{}, resumo=r.resumo||{}, mq=pai.maquininha||{}, pr=pai.produto||{}, ehInv=pai.tipo_parceiro==='investimentos';
+  let html='<div class="card"><h3>'+_paiEsc(pai.nome||(ehInv?'Parceiro Investimentos':'Adquirente Pay'))+(pai.adquirente?' — '+_paiEsc(pai.adquirente):'')+(ehInv&&pr.instituicao?' — '+_paiEsc(pr.instituicao):'')+'</h3>'
     +'<p class="card-sub">Carteira '+(pai.carteira_comprada?'comprada e aberta':'fechada — os dados dos clientes abrem após a compra liberada')+' · '
-    +_paiEsc(resumo.empresas||0)+' empresa(s) · '+_paiEsc(resumo.clientes_carteira||0)+' cliente(s) na carteira · faturamento '
-    +_paiEsc(moedaDash(resumo.faturamento||0))+'</p>';
-  const mqLinhas=[['Maquininha',mq.modelo],['Conexão',mq.conexao],['Prazo de recebimento',mq.prazo_recebimento],
-    ['Contato comercial',mq.contato_comercial],['Ambiente',mq.integracao_ambiente],['Observações',mq.observacoes]]
+    +_paiEsc(resumo.empresas||0)+' empresa(s) · '+_paiEsc(resumo.clientes_carteira||0)+' cliente(s) na carteira'
+    +(ehInv?(resumo.saldo_investimentos!=null?' · saldo de investimentos '+_paiEsc(moedaDash(resumo.saldo_investimentos)):''):' · faturamento '+_paiEsc(moedaDash(resumo.faturamento||0)))+'</p>';
+  const mqLinhas=(ehInv
+    ? [['Produto',pr.tipo_produto],['Instituição',pr.instituicao],['Contato comercial',pr.contato_comercial],['Ambiente',pr.integracao_ambiente],['Observações',pr.observacoes]]
+    : [['Maquininha',mq.modelo],['Conexão',mq.conexao],['Prazo de recebimento',mq.prazo_recebimento],
+    ['Contato comercial',mq.contato_comercial],['Ambiente',mq.integracao_ambiente],['Observações',mq.observacoes]])
     .filter(function(x){return x[1];});
   if(mqLinhas.length) html+='<p class="card-sub">'+mqLinhas.map(function(x){return '<b>'+_paiEsc(x[0])+':</b> '+_paiEsc(x[1]);}).join(' · ')+'</p>';
-  if(mq.link_parceria) html+='<p><a href="'+_paiEsc(mq.link_parceria)+'" target="_blank" rel="noopener">Abrir parceria da maquininha</a></p>';
+  const linkParceria=ehInv?pr.link_parceria:mq.link_parceria;
+  if(linkParceria) html+='<p><a href="'+_paiEsc(linkParceria)+'" target="_blank" rel="noopener">Abrir parceria</a></p>';
   html+='</div>';
   (r.empresas||[]).forEach(function(emp){
     html+='<div class="card"><h3>'+_paiEsc(emp.nome||('Empresa '+emp.empresa_id))+'</h3>'
-      +'<p class="card-sub">Faturamento '+_paiEsc(moedaDash(emp.faturamento||0))+' · '
+      +'<p class="card-sub">'+(ehInv?(emp.saldo_investimentos!=null?'Saldo de investimentos '+_paiEsc(moedaDash(emp.saldo_investimentos))+' · ':''):'Faturamento '+_paiEsc(moedaDash(emp.faturamento||0))+' · ')
       +_paiEsc(emp.clientes_carteira||0)+' cliente(s) na carteira</p>';
     if(!pai.carteira_comprada){
-      html+='<p class="card-sub">Carteira fechada: compre a carteira para abrir os clientes e ofertar a maquininha.</p>';
+      html+='<p class="card-sub">Carteira fechada: compre a carteira para abrir os clientes e '+(ehInv?'fazer a indicação.':'ofertar a maquininha.')+'</p>';
     } else if(!(emp.clientes||[]).length){
       html+='<p class="card-sub">Nenhum cliente com consentimento LGPD de ofertas nesta carteira.</p>';
     } else {
-      html+='<div style="overflow-x:auto"><table class="table"><thead><tr><th>Cliente</th><th>Maquininha atual</th><th>Ofertas que já tem</th><th>Interesse</th><th>Contato</th><th>Responsável</th><th>Oferta</th></tr></thead><tbody>'
+      html+='<div style="overflow-x:auto"><table class="table"><thead><tr>'+(ehInv
+        ? '<th>Cliente</th><th>Investimento atual</th><th>Previdência/seguro atual</th><th>Saldo</th><th>Conta</th><th>Interesse</th><th>Contato</th><th>Responsável</th><th>Indicação</th>'
+        : '<th>Cliente</th><th>Maquininha atual</th><th>Ofertas que já tem</th><th>Interesse</th><th>Contato</th><th>Responsável</th><th>Oferta</th>')
+        +'</tr></thead><tbody>'
         +emp.clientes.map(function(cli){
-          return '<tr><td>'+_paiEsc(cli.nome)+'</td><td>'+_paiEsc(cli.maquininha_atual||'—')+'</td><td>'+_paiEsc(cli.ofertas_atuais||'—')+'</td><td>'+_paiEsc(cli.interesse||'—')+'</td><td>'+_paiEsc(cli.contato||'—')+'</td><td>'+_paiEsc(cli.responsavel||'—')+'</td>'
-            +'<td><button class="btn btn-primary btn-sm" type="button" onclick="registrarOfertaPay('+Number(emp.empresa_id)+',\''+_paiEsc(cli.cliente_id)+'\')">Registrar oferta</button></td></tr>';
+          const btn='<td><button class="btn btn-primary btn-sm" type="button" onclick="registrarOfertaPay('+Number(emp.empresa_id)+',\''+_paiEsc(cli.cliente_id)+'\')">'+(ehInv?'Registrar indicação':'Registrar oferta')+'</button></td>';
+          return ehInv
+            ? '<tr><td>'+_paiEsc(cli.nome)+'</td><td>'+_paiEsc(cli.investimento_atual||'—')+'</td><td>'+_paiEsc(cli.previdencia_seguro_atual||'—')+'</td><td>'+_paiEsc(cli.saldo_investimento!=null?moedaDash(cli.saldo_investimento):'—')+'</td><td>'+_paiEsc(cli.conta||'—')+'</td><td>'+_paiEsc(cli.interesse||'—')+'</td><td>'+_paiEsc(cli.contato||'—')+'</td><td>'+_paiEsc(cli.responsavel||'—')+'</td>'+btn+'</tr>'
+            : '<tr><td>'+_paiEsc(cli.nome)+'</td><td>'+_paiEsc(cli.maquininha_atual||'—')+'</td><td>'+_paiEsc(cli.ofertas_atuais||'—')+'</td><td>'+_paiEsc(cli.interesse||'—')+'</td><td>'+_paiEsc(cli.contato||'—')+'</td><td>'+_paiEsc(cli.responsavel||'—')+'</td>'+btn+'</tr>';
         }).join('')+'</tbody></table></div>';
     }
     html+='</div>';
   });
   if((r.ofertas||[]).length){
-    html+='<div class="card"><h3>Ofertas registradas</h3><div style="overflow-x:auto"><table class="table"><thead><tr><th>Quando</th><th>Cliente</th><th>Canal</th><th>Resultado</th></tr></thead><tbody>'
+    html+='<div class="card"><h3>'+(ehInv?'Indicações registradas':'Ofertas registradas')+'</h3><div style="overflow-x:auto"><table class="table"><thead><tr><th>Quando</th><th>Cliente</th><th>Canal</th><th>Resultado</th></tr></thead><tbody>'
       +r.ofertas.map(function(o){ return '<tr><td>'+_paiEsc(String(o.registrado_em||'').slice(0,16).replace('T',' '))+'</td><td>'+_paiEsc(o.cliente_nome||'')+'</td><td>'+_paiEsc(o.canal||'—')+'</td><td>'+_paiEsc(o.resultado||'—')+'</td></tr>'; }).join('')
       +'</tbody></table></div></div>';
   }
@@ -7060,13 +7086,13 @@ async function renderEmpresaPai(){
   if(window.lucide) lucide.createIcons();
 }
 async function registrarOfertaPay(empresaId, clienteId){
-  const canal=prompt('Canal da oferta (ex.: telefone, WhatsApp, visita):','telefone');
+  const canal=prompt('Canal da oferta/indicação (ex.: telefone, WhatsApp, visita):','telefone');
   if(canal===null) return;
-  const resultado=prompt('Resultado (ex.: interessado, aceitou a maquininha, recusou):','interessado');
+  const resultado=prompt('Resultado (ex.: interessado, aceitou, recusou):','interessado');
   if(resultado===null) return;
   const r=await apiPOST('/api/pai/oferta',{empresa_id:empresaId,cliente_id:clienteId,canal:canal,resultado:resultado});
-  if(!r||r.erro||!r.sucesso){ toast((r&&r.erro)||'Não foi possível registrar a oferta.','error'); return; }
-  toast('Oferta registrada.'); renderEmpresaPai();
+  if(!r||r.erro||!r.sucesso){ toast((r&&r.erro)||'Não foi possível registrar.','error'); return; }
+  toast('Registro feito.'); renderEmpresaPai();
 }
 
 async function carregarBannerAssinatura(){
