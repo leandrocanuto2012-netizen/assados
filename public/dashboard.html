@@ -9592,7 +9592,7 @@ async function renderConfiguracoes(){
   const segmentoSalvo = cfg.empresa_segmento || 'acougue';
   const logoSalva = cfg.empresa_logo || '';
   const catsAplicadas = Array.isArray(cfg.empresa_categorias) ? cfg.empresa_categorias : [];
-  const lojaUrl = cfg.loja_url || (Number(currentUser && currentUser.empresa_id) > 1 ? '/loja/' + Number(currentUser.empresa_id) : (Number(currentUser && currentUser.empresa_id) === 1 ? '/loja' : '/erp.html'));
+  const _empSessaoLoja = Number(empresaIdentidadeId || (currentUser && currentUser.empresa_id)); const lojaUrl = (_empSessaoLoja > 1 && cfg.loja_url && cfg.loja_url !== '/loja') ? cfg.loja_url : (_empSessaoLoja > 1 ? '/loja/' + _empSessaoLoja : (_empSessaoLoja === 1 ? '/loja' : '/erp.html'));
   const lojaUrlAbsoluta = location.origin + lojaUrl;
   const opcoesSegmento = Object.entries(SEGMENTOS_EMPRESA).map(([v, rotulo]) => `<option value="${v}" ${v === segmentoSalvo ? 'selected' : ''}>${escaparHtmlIntegracao(rotulo)}</option>`).join('');
   const opcoesLogoPronta = LOGOS_DISPONIVEIS.map(l => `<option value="${l.valor}">${escaparHtmlIntegracao(l.nome)}</option>`).join('');
@@ -12993,8 +12993,9 @@ async function renderSitePedidos(){
 
 let siteLojaUrl='/erp.html';
 function lojaUrlPropriaEmpresa(url){
-  const empresaId = Number(currentUser && currentUser.empresa_id);
-  if(url && url !== '/loja') return url;
+  const empresaId = Number(empresaIdentidadeId || (currentUser && currentUser.empresa_id));
+  if(url && url !== '/loja' && empresaId !== 1) return url;
+  if(url && empresaId === 1) return '/loja';
   if(empresaId > 1) return '/loja/' + empresaId;
   return empresaId === 1 ? '/loja' : '/erp.html';
 }
@@ -13053,7 +13054,7 @@ async function salvarEditorSite(){
   const abrirLoja=document.getElementById('siteAbrirLoja');
   if(abrirLoja) abrirLoja.href=siteLojaUrl;
   document.getElementById('siteSaveMsg').textContent='Site salvo no servidor ✓';
-  setTimeout(()=>{ const destinoLoja=lojaUrlPropriaEmpresa(siteLojaUrl); window.open((destinoLoja==='/loja'?'/site.html':destinoLoja)+'?_='+Date.now(), '_blank'); }, 800);
+  setTimeout(()=>{ const destinoLoja=lojaUrlPropriaEmpresa(siteLojaUrl); window.open(destinoLoja+'?_='+Date.now(), '_blank'); }, 800);
 }
 
 // ===== Atendimento WhatsApp =====

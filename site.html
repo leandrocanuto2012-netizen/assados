@@ -457,7 +457,7 @@ function aplicarConfig(){
   document.getElementById('footerName').textContent=nomeLoja;
   document.title='Loja | '+nomeLoja;
   document.getElementById('brandLink').href=config.loja_url||(LOJA_PARAM?location.pathname:'/loja');
-  const vl=document.getElementById('vagasLink'); if(vl) vl.href='/vagas/'+encodeURIComponent(LOJA_PARAM||'1');
+  const vl=document.getElementById('vagasLink'); if(vl) vl.href='/vagas/'+encodeURIComponent(LOJA_PARAM||'1'); // sem slug = loja do piloto (empresa 1); com slug = vagas da própria loja
   document.getElementById('title').textContent=config.titulo||'';
   document.getElementById('description').textContent=config.descricao||'';
   document.getElementById('botName').textContent=nomeLoja||'Assistente';
