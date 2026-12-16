@@ -110,9 +110,9 @@ async function conversar({ sessaoId, mensagem, ctx }) {
   const bruto = String(mensagem || '').trim().slice(0, 500);
   const t = semAcento(bruto);
   const s = sessao(sessaoId);
-  const loja = ctx.nomeLoja || 'Assados Nobre';
-  const catalogo = ctx.rotuloCatalogo || 'cardápio';
-  const exemplo = ctx.exemploPedido || '"2 frango assado e 1 bolo"';
+  const loja = ctx.nomeLoja || 'nossa loja';
+  const catalogo = ctx.rotuloCatalogo || 'catálogo';
+  const exemplo = ctx.exemploPedido || '"o nome do produto"';
   const produtos = (ctx.produtos || []).filter(p => Number(p.preco_venda) > 0);
   const taxa = Number(ctx.taxaEntrega || 0);
 
@@ -218,7 +218,7 @@ async function conversar({ sessaoId, mensagem, ctx }) {
     return { resposta: produtos.length ? 'Nosso ' + catalogo + ' hoje:\n\n' + cardapio(produtos, 10) + '\n\nÉ só me dizer o que quer e a quantidade. Exemplo: ' + exemplo + '. 😊' : 'Estamos atualizando o ' + catalogo + ', volte em instantes.' };
   }
   if (/\b(horario|abre|fecha|funciona|aberto)\b/.test(t)) {
-    return { resposta: ctx.horario || 'Atendemos de segunda a sábado das 10h às 22h e domingo das 11h às 20h.' };
+    return { resposta: ctx.horario || 'Consulte nosso horário de atendimento na loja.' };
   }
   if (/\b(entrega|entregam|frete|taxa|delivery)\b/.test(t)) {
     return { resposta: 'Fazemos entrega' + (taxa ? ' com taxa de ' + brl(taxa) : '') + ' e também retirada na loja. Quer fazer um pedido?' };

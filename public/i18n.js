@@ -149,7 +149,6 @@
     ['Empresa inválida — escolha uma empresa da lista.', 'Invalid company — choose a company from the list.', 'Empresa inválida — elige una empresa de la lista.'],
     ['empresa atual', 'current company', 'empresa actual'],
     ['Cadastrada em', 'Registered on', 'Registrada el'],
-    ['← Voltar para o site', '← Back to the site', '← Volver al sitio'],
 
     ['Excluir esta OS?', 'Delete this work order?', '¿Eliminar esta orden de servicio?'],
     ['Excluir esta entrega?', 'Delete this delivery?', '¿Eliminar esta entrega?'],
@@ -338,7 +337,6 @@
     ['Não foi possível salvar agora. Aguarde alguns segundos e tente de novo.',
      'We could not save right now. Wait a few seconds and try again.',
      'No se pudo guardar ahora. Espera unos segundos e inténtalo de nuevo.'],
-    ['Salvo!', 'Saved!', '¡Guardado!'],
     ['Confirmando o salvamento...', 'Confirming the save...', 'Confirmando el guardado...'],
     ['Não salvou — sem conexão com o servidor. Verifique a internet e tente de novo; o que você digitou continua na tela.',
      'Not saved — no connection to the server. Check your internet and try again; what you typed is still on screen.',
@@ -479,7 +477,7 @@
     ['— ecossistema ligado', '— ecosystem connected', '— ecosistema conectado'],
     ['— ecossistema desligado', '— ecosystem disconnected', '— ecosistema desconectado'],
     ['LcA Dash AI — ecossistema ligado', 'LcA Dash AI — ecosystem connected', 'LcA Dash AI — ecosistema conectado'],
-    ['LcA ERP — ecossistema desligado', 'LcA ERP — ecosystem disconnected', 'LcA ERP — ecosistema desconectado'],
+    ['LcA ERP — ecossistema desligado', 'LcA-ERP — ecosystem disconnected', 'LcA-ERP — ecosistema desconectado'],
     /* plano junto ao selo: fragmentos (nome · situação · verbo data) */
     ['Essencial', 'Essential', 'Esencial'],
     ['Completo', 'Complete', 'Completo'],
@@ -553,11 +551,11 @@
      'LcA-ERP nació y fue validado dentro de una operación real: Assados Nobre, la empresa piloto del sistema. Las reglas del producto nacieron en el día a día del piloto (caja, inventario, pedidos de la tienda, equipo y finanzas), antes de abrirse a otras empresas. Esto importa porque cada función fue probada vendiendo de verdad, no en un laboratorio.'],
     ['Ecossistema LcAdvisory', 'LcAdvisory ecosystem', 'Ecosistema LcAdvisory'],
     ['O LcA-ERP faz parte de um ecossistema, não é um sistema isolado. Ligado ao EDRAS 360, o resumo da operação da empresa — financeiro, estoque, vendas e clientes, só com autorização dela — alimenta a avaliação de crédito. Gestão e crédito conversando: a empresa organiza a casa no ERP e ganha força para vender a prazo e negociar com o banco.',
-     'LcA-ERP is part of an ecosystem, not an isolated system. Connected to EDRAS 360, the company operation summary — finance, inventory, sales and customers, only with its authorization — feeds the credit assessment. Management and credit talking: the company gets organized in the ERP and gains strength to sell on credit and negotiate with the bank.',
-     'LcA-ERP forma parte de un ecosistema, no es un sistema aislado. Conectado a EDRAS 360, el resumen de la operación de la empresa —finanzas, inventario, ventas y clientes, solo con su autorización— alimenta la evaluación de crédito. Gestión y crédito conversando: la empresa ordena la casa en el ERP y gana fuerza para vender a plazo y negociar con el banco.'],
+     'LcA-ERP is part of an ecosystem, not an isolated system. Connected to EDRAS 360°, the company operation summary — finance, inventory, sales and customers, only with its authorization — feeds the credit assessment. Management and credit talking: the company gets organized in the ERP and gains strength to sell on credit and negotiate with the bank.',
+     'LcA-ERP forma parte de un ecosistema, no es un sistema aislado. Conectado a EDRAS 360°, el resumen de la operación de la empresa —finanzas, inventario, ventas y clientes, solo con su autorización— alimenta la evaluación de crédito. Gestión y crédito conversando: la empresa ordena la casa en el ERP y gana fuerza para vender a plazo y negociar con el banco.'],
     ['Nascido no projeto piloto Assados Nobre, validado em operação real, e ligado ao EDRAS 360 no ecossistema LcAdvisory: gestão e crédito conversando.',
-     'Born in the Assados Nobre pilot project, validated in a real operation, and connected to EDRAS 360 in the LcAdvisory ecosystem: management and credit talking.',
-     'Nacido en el proyecto piloto Assados Nobre, validado en una operación real, y conectado a EDRAS 360 en el ecosistema LcAdvisory: gestión y crédito conversando.'],
+     'Born in the Assados Nobre pilot project, validated in a real operation, and connected to EDRAS 360° in the LcAdvisory ecosystem: management and credit talking.',
+     'Nacido en el proyecto piloto Assados Nobre, validado en una operación real, y conectado a EDRAS 360° en el ecosistema LcAdvisory: gestión y crédito conversando.'],
 
     /* ===== ações comuns ===== */
     ['Salvar', 'Save', 'Guardar'],
@@ -567,7 +565,6 @@
     ['Buscar', 'Search', 'Buscar'],
     ['Novo', 'New', 'Nuevo'],
     ['Nova', 'New', 'Nueva'],
-    ['Voltar', 'Back', 'Volver'],
     ['Entrar', 'Sign in', 'Ingresar'],
     ['Sair', 'Sign out', 'Salir'],
     ['Fechar', 'Close', 'Cerrar'],
@@ -588,7 +585,6 @@
     ['Todas', 'All', 'Todas'],
     ['Todos', 'All', 'Todos'],
     ['Limpar', 'Clear', 'Limpiar'],
-    ['Continuar', 'Continue', 'Continuar'],
     ['Consultar', 'Look up', 'Consultar'],
     ['Estornar', 'Reverse', 'Revertir'],
     ['Confirmar pagamento', 'Confirm payment', 'Confirmar pago'],
@@ -639,7 +635,6 @@
     ['Telefone / WhatsApp', 'Phone / WhatsApp', 'Teléfono / WhatsApp'],
     ['E-mail', 'Email', 'Correo electrónico'],
     ['Endereço', 'Address', 'Dirección'],
-    ['Responsável', 'Responsible', 'Responsable'],
     ['Observação', 'Note', 'Observación'],
     ['Observações', 'Notes', 'Observaciones'],
     ['Motivo', 'Reason', 'Motivo'],
@@ -728,7 +723,6 @@
     ['Inteligência Artificial', 'Artificial Intelligence', 'Inteligencia artificial'],
 
     /* ===== menu do painel (itens) ===== */
-    ['Início', 'Home', 'Inicio'],
     ['Meu Ponto', 'My Time Clock', 'Mi fichaje'],
     ['PDV — Balcão', 'POS — Counter', 'POS — Mostrador'],
     ['Caixas (ADM)', 'Registers (Admin)', 'Cajas (Admin)'],
@@ -828,7 +822,6 @@
     ['Salvar exigência', 'Save requirement', 'Guardar exigencia'],
     ['Funcionários da empresa', 'Company employees', 'Empleados de la empresa'],
     ['Não ativada', 'Not enabled', 'No activada'],
-    ['Ativa', 'Enabled', 'Activada'],
     ['Resetar', 'Reset', 'Restablecer'],
     ['Auditoria', 'Audit', 'Auditoría'],
     /* ===== integrações / conector IA ===== */
@@ -848,12 +841,9 @@
     ['Acesso de funcionários ao conector', 'Employee access to the connector', 'Acceso de empleados al conector'],
     ['Liberar / atualizar acesso', 'Grant / update access', 'Liberar / actualizar acceso'],
     ['Revogar acesso', 'Revoke access', 'Revocar acceso'],
-    ['Funcionário', 'Employee', 'Empleado'],
     ['Teto de escopos', 'Scope ceiling', 'Techo de alcances'],
     ['Webhooks (eventos do ERP)', 'Webhooks (ERP events)', 'Webhooks (eventos del ERP)'],
     ['Cadastrar webhook e gerar segredo', 'Register webhook and generate secret', 'Registrar webhook y generar secreto'],
-    ['Enviar teste', 'Send test', 'Enviar prueba'],
-    ['Verificar eventos agora', 'Check events now', 'Verificar eventos ahora'],
     ['Entregas recentes', 'Recent deliveries', 'Entregas recientes'],
     ['Copiar segredo', 'Copy secret', 'Copiar secreto'],
     ['Metas / Objetivos', 'Targets / Goals', 'Metas / Objetivos'],
@@ -877,13 +867,10 @@
     ['Acesso da equipe', 'Team access', 'Acceso del equipo'],
     ['Senha', 'Password', 'Contraseña'],
     ['Informe sua matrícula', 'Enter your employee ID', 'Ingrese su legajo'],
-    ['Sua senha', 'Your password', 'Su contraseña'],
     ['Use as credenciais fornecidas pela administração. A diretoria de grupo de empresas entra aqui também, com o login próprio dela.',
      'Use the credentials provided by management. Company group directors also sign in here with their own login.',
      'Use las credenciales entregadas por la administración. La dirección del grupo de empresas también ingresa aquí, con su propio usuario.'],
-    ['Participe do piloto grátis', 'Join the free pilot', 'Participe en el piloto gratis'],
     ['Bloqueei minha senha / esqueci a senha', 'I locked / forgot my password', 'Bloqueé / olvidé mi contraseña'],
-    ['← Voltar para a loja', '← Back to the store', '← Volver a la tienda'],
     ['Conheça o', 'Discover', 'Conozca'],
     ['— sistema de gestão para comércio', '— management system for retail', '— sistema de gestión para comercios'],
     ['Conheça também o', 'Also discover', 'Conozca también'],
@@ -891,7 +878,6 @@
     ['Limpar sessão e tentar novamente', 'Clear session and try again', 'Limpiar sesión e intentarlo de nuevo'],
     ['Criar conta grátis - LcA-ERP', 'Create free account - LcA-ERP', 'Crear cuenta gratis - LcA-ERP'],
     ['Crie a conta da sua empresa —', 'Create your company account —', 'Cree la cuenta de su empresa —'],
-    ['Participe do piloto grátis', 'Join the free pilot', 'Participe en el piloto gratis'],
     [', sem cartão.', ', no card required.', ', sin tarjeta.'],
     ['Nome da empresa', 'Company name', 'Nombre de la empresa'],
     ['CNPJ (opcional)', 'Tax ID (optional)', 'CUIT/RUT (opcional)'],
@@ -1045,11 +1031,9 @@
     ['Sua empresa nasce com unidade matriz, cargos padrão e você como administrador.',
      'Your company starts with a head-office unit, standard roles and you as administrator.',
      'Su empresa nace con unidad matriz, cargos estándar y usted como administrador.'],
-    ['Escolha o segmento', 'Choose the segment', 'Elija el rubro'],
     ['Publique o segmento da empresa e veja só os módulos essenciais para o seu ramo.',
      'Publish the company segment and see only the essential modules for your trade.',
      'Publique el rubro de la empresa y vea solo los módulos esenciales para su actividad.'],
-    ['Participe do piloto grátis', 'Join the free pilot', 'Participe en el piloto gratis'],
     ['Venda, controle o estoque e feche o caixa. Depois do período grátis, você escolhe o plano.',
      'Sell, control stock and close the register. After the free period, you choose a plan.',
      'Venda, controle el stock y cierre la caja. Después del período gratis, elige el plan.'],
@@ -1131,7 +1115,6 @@
 
     /* ===== loja pública ===== */
     ['Consultar pedido', 'Track order', 'Consultar pedido'],
-    ['Minha conta', 'My account', 'Mi cuenta'],
     ['Carrinho', 'Cart', 'Carrito'],
     ['Feito com carinho', 'Made with care', 'Hecho con cariño'],
     ['Seu sabor favorito, no conforto da sua casa', 'Your favorite flavor, in the comfort of your home', 'Su sabor favorito, en la comodidad de su casa'],
@@ -1217,6 +1200,23 @@
     ['Histórico de comandas', 'Tab history', 'Historial de comandas'],
     ['Cadastrar cliente — CRM', 'Register customer — CRM', 'Registrar cliente — CRM'],
     ['Termo de adesão', 'Terms of adhesion', 'Término de adhesión'],
+    /* ===== menu sem chave + topo Master (varredura 2026-12-16) ===== */
+    ['Início PDV', 'POS Home', 'Inicio POS'],
+    ['CRM — leads', 'CRM — leads', 'CRM — leads'],
+    ['Carteira Pay', 'Pay Wallet', 'Cartera Pay'],
+    ['Recrutamento e Seleção', 'Recruitment and Selection', 'Reclutamiento y selección'],
+    ['Avaliação de Pessoas (AGP)', 'People Assessment (AGP)', 'Evaluación de personas (AGP)'],
+    ['Avaliação de Supervisores (sigilosa)', 'Supervisor Assessment (confidential)', 'Evaluación de supervisores (confidencial)'],
+    ['Termômetro de Liderança', 'Leadership Thermometer', 'Termómetro de liderazgo'],
+    ['Minha Avaliação', 'My Assessment', 'Mi evaluación'],
+    ['Tecnologia e Informação (TI)', 'Information Technology (IT)', 'Tecnología e información (TI)'],
+    ['Email / Excel / Word', 'Email / Excel / Word', 'Correo / Excel / Word'],
+    ['Gerente Ambiente', 'Environment Manager', 'Gerente de entorno'],
+    ['Meta IA', 'Meta AI', 'Meta IA'],
+    ['Parceiros Pay/Investimentos', 'Pay/Investments Partners', 'Socios Pay/Inversiones'],
+    ['Master — Parceiros Pay e Investimentos', 'Master — Pay and Investments Partners', 'Master — Socios Pay e Inversiones'],
+    ['LcA-ERP — ecossistema desligado', 'LcA-ERP — ecosystem disconnected', 'LcA-ERP — ecosistema desconectado'],
+    ['Piloto grátis', 'Free pilot', 'Piloto gratis'],
   ];
 
   var MAPAS = { en: {}, es: {} };
@@ -1234,12 +1234,22 @@
     else if (salvo && LOCALES[salvo]) idioma = salvo;
   } catch (e) { /* sem storage: fica PT */ }
 
+  /* Marca consistente no texto de interface, em qualquer idioma:
+     "LcA ERP" -> LcA-ERP, "LC Advisor Advisory" -> LcAdvisory e
+     "EDRAS 360" -> EDRAS 360°. Só exibição; não altera dado gravado. */
+  function normalizarMarca(texto) {
+    return String(texto)
+      .replace(/LC Advisor Advisory/g, 'LcAdvisory')
+      .replace(/\bLcA ERP\b/g, 'LcA-ERP')
+      .replace(/EDRAS 360(?!°)/g, 'EDRAS 360°');
+  }
+
   function traduzirTexto(texto, lang) {
-    if (lang === 'pt') return texto;
+    if (lang === 'pt') return normalizarMarca(texto);
     var mapa = MAPAS[lang];
     if (!mapa) return texto;
-    if (Object.prototype.hasOwnProperty.call(mapa, texto)) return mapa[texto];
-    return texto;
+    if (Object.prototype.hasOwnProperty.call(mapa, texto)) return normalizarMarca(mapa[texto]);
+    return normalizarMarca(texto);
   }
 
   var observador = null;

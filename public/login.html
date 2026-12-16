@@ -96,31 +96,10 @@ function sair(){
   localStorage.removeItem('erp_token');
   localStorage.removeItem('token');
   try{ Object.keys(localStorage).filter(function(k){return k.indexOf('assados_logo_selecionada')===0;}).forEach(function(k){localStorage.removeItem(k);}); }catch(e){}
-  ajustarLinkVoltarSite();
   document.getElementById('error').textContent='Sessão limpa. Tente logar.';
   document.getElementById('ok').textContent='';
 }
 
-// "Voltar para o site": sem empresa conhecida neste aparelho, volta
-// para o site comercial do LcA-ERP (/erp.html) — nunca para a loja
-// do Assados. Com sessão conhecida, volta para a loja da PRÓPRIA
-// empresa (empresa 1/piloto mantém a dela, /loja).
-function ajustarLinkVoltarSite(){
-  var link=document.getElementById('linkVoltarSite');
-  if(!link) return;
-  link.href='/erp.html';
-  link.textContent='← Voltar para o site';
-  try{
-    var u=JSON.parse(localStorage.getItem('erp_user')||'null');
-    var empresaId=Number(u&&u.empresa_id);
-    if(empresaId===1){ link.href='/loja'; link.textContent='← Voltar para a loja'; }
-    else if(empresaId>1){
-      var loja=(u&&typeof u.loja_url==='string'&&u.loja_url.indexOf('/loja/')===0&&u.loja_url.length>6)?u.loja_url:('/loja/'+empresaId);
-      link.href=loja; link.textContent='← Voltar para a loja';
-    }
-  }catch(e){}
-}
-ajustarLinkVoltarSite();
 // Horário do cadastro da empresa (criado_em real do banco), sempre
 // em America/Sao_Paulo; sem criado_em válido mostra "—".
 function dataHoraCadastroEmpresa(iso){
@@ -219,7 +198,7 @@ async function confirmarCodigo2FA(){
       j.empresas.forEach(function(emp){
         var b=document.createElement('button'); b.type='button';
         b.style.cssText='display:block;width:100%;text-align:left;margin:8px 0 0;padding:12px 14px;border-radius:12px;border:1.5px solid rgba(212,167,44,.45);background:rgba(212,167,44,.08);font-weight:700;cursor:pointer;color:#f5e9c8';
-        var detalhe=[emp.segmento_rotulo, emp.plano?('Plano '+emp.plano):'', emp.trial_ate?('Grátis até '+String(emp.trial_ate).slice(0,10).split('-').reverse().join('/')):''].filter(Boolean).join(' · ');
+        var detalhe=[emp.segmento_rotulo, emp.plano?('Plano '+emp.plano):'', emp.trial_ate?'Piloto grátis':''].filter(Boolean).join(' · ');
         preencherBotaoEmpresaMaster(b, emp, detalhe);
         b.onclick=async function(){
           try{
@@ -309,7 +288,7 @@ async function fazerLogin(){
       j.empresas.forEach(function(emp){
         var b=document.createElement('button'); b.type='button';
         b.style.cssText='display:block;width:100%;text-align:left;margin:8px 0 0;padding:12px 14px;border-radius:12px;border:1.5px solid rgba(212,167,44,.45);background:rgba(212,167,44,.08);font-weight:700;cursor:pointer;color:#f5e9c8';
-        var detalhe=[emp.segmento_rotulo, emp.plano?('Plano '+emp.plano):'', emp.trial_ate?('Grátis até '+String(emp.trial_ate).slice(0,10).split('-').reverse().join('/')):''].filter(Boolean).join(' · ');
+        var detalhe=[emp.segmento_rotulo, emp.plano?('Plano '+emp.plano):'', emp.trial_ate?'Piloto grátis':''].filter(Boolean).join(' · ');
         preencherBotaoEmpresaMaster(b, emp, detalhe);
         b.onclick=async function(){
           btn.disabled=true; btn.textContent='Entrando...';
