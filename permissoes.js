@@ -399,7 +399,8 @@ const POLITICA = {
   // Conector IA (gestão): o handler decide — só o ADM da empresa
   // cria/lista/revoga conectores da própria empresa.
   'conector-ia': { ler: null, escrever: null },
-  'seg-corporativa': { ler: MODULOS_SEG_CORPORATIVA, escrever: MODULOS_SEG_CORPORATIVA },
+  'seg-corporativa': { ler: MODULOS_SEG_CORPORATIVA, escrever: MODULOS_SEG_CORPORATIVA }
+,
   // Corretores/terceiros PJ: o handler decide — ADM cadastra/exclui com
   // senha, corretor só consulta o liberado e registra a frequência.
   'corretores': { ler: null, escrever: null }
@@ -457,6 +458,12 @@ function moduloDaRota(metodo, caminho) {
     // impõe nível 5/6 da sessão + senha de admin da própria empresa.
     // (Antes lia partes[1], que é o id — a regra 'admin' nunca valia.)
     return 'funcionarios';
+  }
+  if (seg === 'autorizacoes' && ['solicitar', 'autorizar-adm'].includes(partes[1])) {
+    // Pedir autorização e o ADM autorizar na hora: qualquer usuário
+    // logado (é justamente quem não tem a permissão que pede); quem
+    // autoriza é conferido no handler (senha/QR/cartão de administrador).
+    return null;
   }
   if (seg === 'checklists' || seg === 'checklist') {
     // Execução de checklist pelo próprio funcionário é liberada pelo perfil.
@@ -670,6 +677,14 @@ function middlewareApi({ obterUsuario, obterDB, agora }) {
     }
 
     const decisao = autorizar(usuario, req.method, caminho, perfis);
+    // Autorização pontual do administrador (2026-12-16): usuário sem a
+    // permissão pede, o ADM autoriza na hora (senha/QR/cartão) e nasce
+    // uma concessão curta (token no cabeçalho X-Autorizacao-Adm) só para
+    // aquela tela (5 min, leitura) ou aquela ação (uso único). Não eleva
+    // o perfil de ninguém; o registro fica em DB.autorizacoes (auditoria).
+    if (!decisao.ok && db && concessaoAdmValida(db, usuario, req, caminho)) {
+      return next();
+    }
     if (!decisao.ok) {
       registrarNegacao(db, {
         tipo: 'sem_permissao',
@@ -732,6 +747,43 @@ function middlewareApi({ obterUsuario, obterDB, agora }) {
     }
     return next();
   };
+}
+
+function concessaoAdmValida(db, usuario, req, caminho) {
+  try {
+    const bruto = String((req.headers && (req.headers['x-autorizacao-adm'] || req.headers['X-Autorizacao-Adm'])) || '');
+    const ponto = bruto.indexOf('.');
+    if (ponto <= 0) return false;
+    const id = bruto.slice(0, ponto);
+    const token = bruto.slice(ponto + 1);
+    if (!token) return false;
+    const crypto = require('crypto');
+    const hash = crypto.createHash('sha256').update(token).digest('hex');
+    const aut = (db.autorizacoes || []).find(a => a && String(a.id) === id && a.status === 'aprovada'
+      && Number(a.empresa_id || EMPRESA_PADRAO) === empresaIdDoUsuario(usuario));
+    if (!aut) return false;
+    const dados = aut.dados_acao || {};
+    if (!dados.token_hash || dados.token_hash !== hash) return false;
+    if (String(aut.solicitante_id) !== String(usuario.id) && String(aut.solicitante_matricula || '') !== String(usuario.matricula || '')) return false;
+    if (!dados.expira_em || Date.now() > Date.parse(dados.expira_em)) return false;
+    const metodo = String(req.method || 'GET').toUpperCase();
+    if (dados.escopo === 'acao') {
+      if (dados.usado_em) return false;
+      if (String(dados.acao || '') !== caminho) return false;
+      dados.usado_em = new Date().toISOString();
+      aut.dados_acao = dados;
+      return true;
+    }
+    // Escopo tela: libera a leitura das APIs daquela tela por 5 minutos.
+    // Escrita continua exigindo a senha do próprio usuário / ação pontual.
+    if (metodo !== 'GET') return false;
+    const modulo = moduloDaRota(metodo, caminho);
+    const modulos = [].concat(modulo || []);
+    if (modulos.includes(dados.modulo) || modulos.some(m => (dados.modulos || []).includes(m))) return true;
+    if (modulo === 'admin' && dados.modulo) return true;
+    if (!modulo) return true;
+    return false;
+  } catch { return false; }
 }
 
 function registrarNegacao(db, dados) {

@@ -2045,6 +2045,20 @@ app.use((req, res, next) => {
   res.on('finish', () => { if (res.statusCode < 400) { try { registrarExclusao(req); } catch (e) { console.error('Falha ao auditar exclusao:', e.message); } } });
   next();
 });
+// ===== AÇÕES IMPORTANTES: senha do próprio usuário (2026-12-16) =====
+// Tratamento para todos os usuários: decidir autorização, estornar,
+// cancelar, fechar caixa/tesouraria, pagar, aprovar e transferir pedem
+// a senha de quem está fazendo, para verificar se ele realmente queria
+// aquela ação (mesmo padrão das exclusões/conversão). NF cancelar já
+// exige senha do administrador no handler; comanda fechar é rotina do
+// PDV e fica fora. Sem senha certa, nada é gravado.
+const RE_ACAO_IMPORTANTE = /^\/api\/(autorizacoes\/decidir|venda\/estornar|comandas\/cancelar|contabilidade\/conta\/(cancelar|pagar)|caixa\/fechar|tesouraria\/fechar|boletos\/pagar|produtos\/[^/]+\/aprovar|patrimonio\/transferir)$/;
+app.use((req, res, next) => {
+  if (req.method !== 'POST' || !RE_ACAO_IMPORTANTE.test(req.path)) return next();
+  if (!req.usuario) return res.status(401).json({ sucesso: false, erro: 'Sessão obrigatória para esta ação.' });
+  if (!confirmarSenhaDaSessao(req, res)) return;
+  return next();
+});
 app.get('/api/auditoria/exclusoes', (req, res) => {
   const u = req.usuario || {};
   if (!ehAdminERP(u)) return res.status(403).json({ sucesso: false, erro: 'Somente a administracao ve a auditoria.' });
@@ -13303,6 +13317,111 @@ app.post('/api/esocial/eventos/gerar', (req, res) => {
 });
 
 // ===== AUTORIZAÇÕES =====
+// Autorização do administrador na hora (2026-12-16, pedido do LEANDRO1):
+// usuário sem permissão clica, o pedido vai para o administrador e ele
+// autoriza passando o cartão (crachá no leitor, que digita o código),
+// lendo o QR do crachá ou digitando matrícula + senha dele. A concessão
+// vale só para aquela tela (5 min, leitura) ou aquela ação (uso único),
+// sem elevar o perfil, e fica registrada em autorizacoes (auditoria:
+// quem pediu, quem autorizou, o quê, meio e quando — America/Sao_Paulo
+// na exibição; instantes guardados em ISO como o resto do sistema).
+function idiomaAutorizacao(req) { const h = String((req.headers && req.headers['accept-language']) || '').toLowerCase(); return h.startsWith('en') ? 'en' : h.startsWith('es') ? 'es' : 'pt'; }
+function erroAutorizacao(req, res, status, codigo, textos) {
+  return res.status(status).json({ sucesso: false, erro: textos[idiomaAutorizacao(req)] || textos.pt, erro_codigo: codigo });
+}
+// Extrai a matrícula do código do cartão/QR do crachá: JSON do crachá
+// ({tipo:'cracha',matricula:...}, mesmo formato do ponto por QR) ou a
+// matrícula pura que o leitor de cartão digita.
+function matriculaDoCodigoCracha(codigo) {
+  const txt = String(codigo || '').trim();
+  if (!txt) return '';
+  try { const j = JSON.parse(txt); if (j && (j.matricula || j.id)) return String(j.matricula || j.id).trim(); } catch (e) {}
+  const m = txt.match(/matricula["'\s:=]+([A-Za-z0-9._-]+)/i);
+  if (m) return m[1];
+  return txt.split(/[\s;|]/)[0].trim();
+}
+function administradorDaEmpresa(req, matricula) {
+  const alvo = String(matricula || '').trim().toLowerCase();
+  if (!alvo) return null;
+  const achados = (DB.funcionarios || []).filter(f => f && f.status !== 'INATIVO'
+    && String(f.matricula || '').trim().toLowerCase() === alvo
+    && (pertenceEmpresa(req, f) || (req.usuario && req.usuario.master === true && ehMasterFuncionario(f)) || ehMasterFuncionario(f) && empresaIdDe(req) === EMPRESA_PADRAO));
+  return achados.find(f => ehAdministrador(f)) || null;
+}
+app.post('/api/autorizacoes/solicitar', (req, res) => {
+  const u = req.usuario;
+  if (!u) return erroAutorizacao(req, res, 401, 'sem-sessao', { pt: 'Sessão obrigatória para pedir autorização.', en: 'Sign in to request authorization.', es: 'Sesión obligatoria para pedir autorización.' });
+  const modulo = String((req.body || {}).modulo || '').trim().slice(0, 80);
+  const acao = String((req.body || {}).acao || '').trim().slice(0, 200);
+  const descricao = String((req.body || {}).descricao || '').trim().slice(0, 300);
+  if (!modulo && !acao) return erroAutorizacao(req, res, 400, 'sem-alvo', { pt: 'Informe a tela ou a ação que precisa de autorização.', en: 'Tell which screen or action needs authorization.', es: 'Informe la pantalla o la acción que necesita autorización.' });
+  const escopo = acao && acao.startsWith('/api/') ? 'acao' : 'tela';
+  // Tela -> módulos das APIs que ela consome (a concessão de tela libera
+  // a leitura dessas APIs por 5 min; escrita segue com senha/ação).
+  const MODULOS_DA_TELA = { financeiro: ['financeiro','contas','tesouraria','fluxo-caixa','conciliacao','boletos','notas-fiscais'], contas: ['contas','financeiro'], tesouraria: ['tesouraria','contas'], 'fluxo-caixa': ['fluxo-caixa','contas'], funcionarios: ['funcionarios','cargos'], ponto: ['ponto','funcionarios'], vendas: ['vendas','caixa','pdv-usuario'], estoque: ['estoque','produtos'], compras: ['compras','estoque','fornecedores'], clientes: ['clientes'], crm: ['crm','clientes-crm','crm_leads','clientes'], 'clientes-crm': ['clientes-crm','crm','clientes'], crm_leads: ['crm_leads','crm','clientes'], autorizacoes: ['autorizacoes','contas'], configuracoes: ['configuracoes'], permissoes: ['permissoes'], assinatura: ['assinatura'], auditoria: ['auditoria'] };
+  const modulosTela = [...new Set([modulo, ...(MODULOS_DA_TELA[modulo] || [])].filter(Boolean))];
+  // Reaproveita pedido pendente igual do mesmo usuário (clique repetido
+  // não enche a fila do administrador).
+  let aut = daEmpresa(req, DB.autorizacoes || []).find(a => a.status === 'pendente' && a.tipo_acao === 'permissao_adm'
+    && String(a.solicitante_id) === String(u.id)
+    && String((a.dados_acao || {}).modulo || '') === modulo
+    && String((a.dados_acao || {}).acao || '') === acao);
+  if (!aut) {
+    aut = carimbarEmpresa(req, {
+      id: nextId('autorizacoes'), codigo: 'AUT-' + Date.now(), tipo_acao: 'permissao_adm',
+      solicitante_id: u.id, solicitante_matricula: u.matricula || '', solicitante_nome: u.nome || '',
+      dados_acao: { modulo, modulos: modulosTela, acao, descricao, escopo },
+      motivo: descricao || ('Acesso a ' + (modulo || acao)),
+      status: 'pendente', data_solicitacao: agora(), criado_em: agora()
+    });
+    DB.autorizacoes.push(aut);
+    saveDB();
+  }
+  res.json({ sucesso: true, autorizacao_id: aut.id, status: aut.status, mensagem: 'Pedido enviado ao administrador. Passe o cartão, leia o QR do crachá ou digite a senha do administrador para autorizar.' });
+});
+app.post('/api/autorizacoes/autorizar-adm', (req, res) => {
+  const u = req.usuario;
+  if (!u) return erroAutorizacao(req, res, 401, 'sem-sessao', { pt: 'Sessão obrigatória para autorizar.', en: 'Sign in to authorize.', es: 'Sesión obligatoria para autorizar.' });
+  const b = req.body || {};
+  const meio = ['senha', 'qr', 'cartao'].includes(String(b.meio || '').toLowerCase()) ? String(b.meio).toLowerCase() : 'senha';
+  let aut = daEmpresa(req, DB.autorizacoes || []).find(a => String(a.id) === String(b.autorizacao_id || '') && a.tipo_acao === 'permissao_adm');
+  if (!aut) return erroAutorizacao(req, res, 404, 'pedido-nao-encontrado', { pt: 'Pedido de autorização não encontrado. Peça de novo.', en: 'Authorization request not found. Ask again.', es: 'Pedido de autorización no encontrado. Pida de nuevo.' });
+  if (aut.status !== 'pendente') return erroAutorizacao(req, res, 409, 'pedido-ja-decidido', { pt: 'Este pedido já foi decidido. Peça de novo se precisar.', en: 'This request was already decided. Ask again if needed.', es: 'Este pedido ya fue decidido. Pida de nuevo si lo necesita.' });
+  let adm = null;
+  if (meio === 'senha') {
+    const matriculaAdm = String(b.matricula_adm || '').trim();
+    const senhaAdm = cabecalhoConfirmacao(req, ['x-admin-confirm-password', 'x-confirm-password']) || String(b.senha_adm || '');
+    if (!matriculaAdm || !senhaAdm) return erroAutorizacao(req, res, 400, 'senha-adm-faltando', { pt: 'Digite a matrícula e a senha do administrador.', en: 'Enter the administrator ID and password.', es: 'Escriba la matrícula y la contraseña del administrador.' });
+    adm = administradorDaEmpresa(req, matriculaAdm);
+    if (!adm || !senhaConfere(adm, senhaAdm)) return erroAutorizacao(req, res, 403, 'senha-adm-incorreta', { pt: 'Senha do administrador incorreta — nada foi autorizado.', en: 'Incorrect administrator password — nothing was authorized.', es: 'Contraseña del administrador incorrecta — nada fue autorizado.' });
+  } else {
+    const matriculaAdm = matriculaDoCodigoCracha(b.codigo);
+    if (!matriculaAdm) return erroAutorizacao(req, res, 400, 'codigo-faltando', { pt: meio === 'cartao' ? 'Passe o cartão do administrador no leitor.' : 'Leia o QR do crachá do administrador.', en: meio === 'cartao' ? 'Swipe the administrator card on the reader.' : 'Scan the administrator badge QR code.', es: meio === 'cartao' ? 'Pase la tarjeta del administrador por el lector.' : 'Lea el QR de la credencial del administrador.' });
+    adm = administradorDaEmpresa(req, matriculaAdm);
+    if (!adm) return erroAutorizacao(req, res, 403, 'cartao-nao-admin', { pt: 'Este cartão/QR não é de um administrador desta empresa — nada foi autorizado.', en: 'This card/QR is not from an administrator of this company — nothing was authorized.', es: 'Esta tarjeta/QR no es de un administrador de esta empresa — nada fue autorizado.' });
+  }
+  const token = crypto.randomBytes(24).toString('hex');
+  const expira = new Date(Date.now() + 5 * 60 * 1000).toISOString();
+  aut.status = 'aprovada';
+  aut.autorizador_id = adm.id;
+  aut.autorizador_matricula = adm.matricula || '';
+  aut.autorizador_nome = adm.nome || '';
+  aut.meio_autorizacao = meio;
+  aut.data_autorizacao = agora();
+  aut.dados_acao = { ...(aut.dados_acao || {}), token_hash: crypto.createHash('sha256').update(token).digest('hex'), expira_em: expira, autorizado_em: aut.data_autorizacao, meio };
+  saveDB();
+  res.json({
+    sucesso: true,
+    autorizacao_id: aut.id,
+    token: String(aut.id) + '.' + token,
+    expira_em: expira,
+    modulo: (aut.dados_acao || {}).modulo || '',
+    acao: (aut.dados_acao || {}).acao || '',
+    escopo: (aut.dados_acao || {}).escopo || 'tela',
+    autorizado_por: adm.nome || adm.matricula || '',
+    mensagem: 'Autorizado por ' + (adm.nome || adm.matricula) + ' — vale só para esta ' + (((aut.dados_acao || {}).escopo === 'acao') ? 'ação' : 'tela') + ', sem mudar o seu perfil.'
+  });
+});
 app.get('/api/autorizacoes', (req, res) => res.json({ autorizacoes: daEmpresa(req, DB.autorizacoes || []).map(a => ({ ...a, solicitante_nome: (daEmpresa(req, DB.funcionarios || []).find(f => f.id === a.solicitante_id) || {}).nome })) }));
 app.post('/api/autorizacoes/decidir', (req, res) => {
   // Antes só mudava o status — a fila era morta e o dinheiro nunca
@@ -13310,7 +13429,16 @@ app.post('/api/autorizacoes/decidir', (req, res) => {
   const a = daEmpresa(req, DB.autorizacoes || []).find(x => x.id == req.body.autorizacao_id);
   if (!a) return res.status(404).json({ sucesso: false, erro: 'Autorização não encontrada.' });
   const decisao = String(req.body.decisao || '').toLowerCase();
-  a.status = decisao; a.autorizador_id = req.body.funcionario_id || 1; a.data_autorizacao = agora();
+  // Quem decide é administrador/gerente/financeiro da sessão (a senha do
+  // próprio usuário já foi conferida no middleware de ação importante).
+  const uDec = req.usuario || {};
+  const papelDec = String(uDec.role || '').toLowerCase();
+  if (!ehAdministrador(uDec) && !['gerente', 'financeiro'].includes(papelDec) && Number(uDec.nivel_permissao || 0) < 4) {
+    return res.status(403).json({ sucesso: false, erro: 'Somente administrador, gerente ou financeiro decide autorizações.' });
+  }
+  a.status = decisao; a.autorizador_id = uDec.id || req.body.funcionario_id || 1;
+  a.autorizador_matricula = uDec.matricula || ''; a.autorizador_nome = uDec.nome || '';
+  a.meio_autorizacao = a.meio_autorizacao || 'senha'; a.data_autorizacao = agora();
   let executado = false, detalhe = null;
   if (decisao === 'aprovada') {
     const dados = a.dados_acao || {};
