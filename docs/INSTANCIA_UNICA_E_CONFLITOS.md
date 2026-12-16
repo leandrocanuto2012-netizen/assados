@@ -70,7 +70,7 @@ não ressuscita; retry idempotente; mapa de versões mesclável;
 heartbeat fora da trava) e `testes/versao-criticos-api.test.js` cobre o
 409 de versão em configurações/caixa/conta.
 
-## O que ainda exige instância única (limites honestos)
+## O que ainda exige instância única
 
 - **Não é multi-instância.** Rode UMA instância no Render. A trava
   reduz o estrago a um 503 claro nos registros críticos, mas:
@@ -92,7 +92,7 @@ heartbeat fora da trava) e `testes/versao-criticos-api.test.js` cobre o
   ao tocar o mesmo registro — é o comportamento desejado (claro, sem
   perda), e repetir a operação resolve.
 
-## Redesenho completo restante (multi-instância de verdade)
+## Redesenho completo restante
 
 Desenho alvo, em ordem de dependência:
 
