@@ -628,6 +628,7 @@ table.data-table{font-size:13px}
          usuário (atalhos dele; para o ADM, o dashboard do ERP). Fica no
          topo para todo mundo, não só no menu. -->
     <button class="btn btn-secondary btn-sm" onclick="showView('dashboard')" title="Meu painel inicial" style="white-space:nowrap"><i data-lucide="layout-grid"></i> Painel</button>
+    <button id="btnMasterBotConhecimento" class="btn btn-secondary btn-sm hidden" onclick="abrirBotConhecimentoMaster()" title="Master — Conhecimento do bot" style="white-space:nowrap"><i data-lucide="book-open"></i> <span>Master</span> · <span>Conhecimento do bot</span></button>
     <button id="btnMasterTrocarEmpresa" class="btn btn-secondary btn-sm hidden" onclick="abrirTrocaEmpresaMaster()" title="Master — trocar de empresa" style="white-space:nowrap"><i data-lucide="crown"></i> <span>Master</span> · <span>Trocar de empresa</span></button>
     <nav id="pdvUserNav" aria-label="Navegação do PDV">
       <button class="btn btn-secondary btn-sm" onclick="showView('pdv-usuario')"><i data-lucide="layout-dashboard"></i> Início</button>
@@ -2215,7 +2216,7 @@ function requerConfirmacaoDeSenha(path){
   if(['/api/site/cliente/cadastro','/api/site/cliente/login','/api/site/pedido','/api/site/acesso'].includes(rota))return false;
   if(rota.startsWith('/api/grupo/'))return false; /* grupo/diretoria: a sessao ja autoriza; senha_diretoria e campo proprio */
   if(rota.startsWith('/api/assinatura/')||rota.startsWith('/api/plataforma/')||rota.startsWith('/api/ponte-edras/')||rota.startsWith('/api/conector-ia/')||rota.startsWith('/api/dois-fatores/'))return false; /* cobranca/ponte: ADM da empresa / allowlist da plataforma autorizam */
-  return /\/(salvar|criar|editar|excluir|arquivar|registrar|configurar|config|converter|decidir|estornar|cancelar|pagar|aprovar|transferir)$/.test(rota)||['/api/caixa/fechar','/api/tesouraria/fechar'].includes(rota)||['/api/agenda','/api/post-its','/api/pdv/usuario/ponto','/api/perfis-permissao','/api/integracoes/personalizadas','/api/funcionarios/permissao','/api/caixa/movimento','/api/controle-sistema/mensagem','/api/backup/configuracoes','/api/bot/config','/api/bot/regras','/api/fidelidade/ajustar'].includes(rota);
+  return /\/(salvar|criar|editar|excluir|arquivar|registrar|configurar|config|converter|decidir|estornar|cancelar|pagar|aprovar|transferir)$/.test(rota)||['/api/caixa/fechar','/api/tesouraria/fechar'].includes(rota)||['/api/agenda','/api/post-its','/api/pdv/usuario/ponto','/api/perfis-permissao','/api/integracoes/personalizadas','/api/funcionarios/permissao','/api/caixa/movimento','/api/controle-sistema/mensagem','/api/backup/configuracoes','/api/bot/config','/api/bot/regras','/api/master/bot-conhecimento/salvar','/api/master/bot-conhecimento/excluir','/api/fidelidade/ajustar'].includes(rota);
 }
 function temDadosUtilizaveis(payload){
   const ignorar=new Set(['matricula','funcionario_id','usuario','senha','senha_adm','senha_usuario','senha_confirmacao','__qrValidado']);
@@ -6637,6 +6638,8 @@ function atualizarMenuPlataformaAssinatura(){
   /* ADM master: selo + troca de empresa só para a sessão master. */
   var btnMaster = document.getElementById('btnMasterTrocarEmpresa');
   if(btnMaster) btnMaster.classList.toggle('hidden', !(currentUser && currentUser.master));
+  var btnKb = document.getElementById('btnMasterBotConhecimento');
+  if(btnKb) btnKb.classList.toggle('hidden', !(currentUser && currentUser.master));
 }
 async function abrirTrocaEmpresaMaster(){
   if(!(currentUser && currentUser.master)) return;
@@ -6675,6 +6678,112 @@ async function abrirTrocaEmpresaMaster(){
     };
     lista.appendChild(b);
   });
+  overlay.onclick=function(event){ if(event.target===overlay) overlay.remove(); };
+  overlay.querySelector('[data-cancelar]').onclick=function(){ overlay.remove(); };
+  root.replaceChildren(overlay);
+  if(window.lucide) lucide.createIcons();
+}
+
+/* Base de conhecimento do bot — inclusão SÓ do master/console geral.
+   Conhecimento por segmento, por empresa ou para todas; o bot de
+   cada empresa consulta só o que vale para ela e cita a fonte. */
+async function abrirBotConhecimentoMaster(){
+  if(!(currentUser && currentUser.master)) return;
+  const r = await apiGET('/api/master/bot-conhecimento');
+  if(!r || r.erro){ toast((r && r.erro) || 'Não foi possível abrir a base de conhecimento.','error'); return; }
+  const root=document.getElementById('confirmPasswordContainer')||document.body;
+  const overlay=document.createElement('div');
+  overlay.className='modal-overlay'; overlay.style.zIndex='350';
+  const segmentos=r.segmentos||{}; const empresas=r.empresas||[]; const itens=r.itens||[];
+  overlay.innerHTML = '<div class="modal" style="max-width:760px;max-height:92vh;overflow:auto"><h3><i data-lucide="book-open"></i> Master — Conhecimento do bot</h3>'
+    + '<p class="card-sub" style="margin-bottom:12px">Só você inclui aqui. O bot de cada empresa consulta o conhecimento do segmento dela, o específico dela e o geral — e cita a fonte ao responder.</p>'
+    + '<div data-lista-kb style="margin-bottom:14px"></div>'
+    + '<div class="form-group"><label>Título</label><input data-kb-titulo maxlength="160" placeholder="Ex.: Livro de contabilidade — capítulo 1"></div>'
+    + '<div class="form-group"><label>Vale para</label><select data-kb-escopo></select></div>'
+    + '<div class="form-group"><label>Conteúdo (cole o texto ou envie documento .txt/.md/.pdf)</label><textarea data-kb-conteudo rows="8" style="width:100%"></textarea></div>'
+    + '<div class="form-group"><label>Documento</label><input data-kb-arquivo type="file" accept=".txt,.md,.pdf,text/plain,text/markdown,application/pdf"></div>'
+    + '<label style="display:flex;gap:8px;align-items:center;margin:8px 0"><input data-kb-ativo type="checkbox" checked> <span>Ativo</span></label>'
+    + '<div class="form-actions"><button class="btn btn-secondary" type="button" data-cancelar>Cancelar</button><button class="btn btn-secondary" type="button" data-novo>Novo</button><button class="btn btn-primary" type="button" data-salvar>Salvar conhecimento</button></div></div>';
+  const escopo=overlay.querySelector('[data-kb-escopo]');
+  const optTodos=document.createElement('option'); optTodos.value='seg:todos'; optTodos.textContent='Todas as empresas'; escopo.appendChild(optTodos);
+  Object.keys(segmentos).forEach(function(k){ const o=document.createElement('option'); o.value='seg:'+k; o.textContent='Segmento: '+segmentos[k]; escopo.appendChild(o); });
+  empresas.forEach(function(e){ const o=document.createElement('option'); o.value='emp:'+e.empresa_id; o.textContent='Empresa: '+(e.nome||('Empresa '+e.empresa_id)); escopo.appendChild(o); });
+  let editandoId=null; let fonteTipo='texto';
+  const lista=overlay.querySelector('[data-lista-kb]');
+  function rotuloEscopo(item){
+    if(item.empresa_id) return 'Empresa: '+(item.empresa_nome||item.empresa_id);
+    if(item.segmento==='todos') return 'Todas as empresas';
+    return 'Segmento: '+(segmentos[item.segmento]||item.segmento||'');
+  }
+  function desenharLista(){
+    lista.innerHTML='';
+    if(!itens.length){ lista.innerHTML='<p class="card-sub">Nenhum conhecimento incluído ainda.</p>'; return; }
+    itens.forEach(function(item){
+      const linha=document.createElement('div');
+      linha.style.cssText='display:flex;gap:8px;align-items:center;justify-content:space-between;border:1px solid var(--border);border-radius:8px;padding:8px 10px;margin:6px 0';
+      const texto=document.createElement('span');
+      texto.textContent=item.titulo+' — '+rotuloEscopo(item)+' · '+(item.ativo===false?'Inativo':'Ativo')+' · '+String(item.conteudo||'').length+' caracteres';
+      const editar=document.createElement('button'); editar.type='button'; editar.className='btn btn-secondary btn-sm'; editar.textContent='Editar';
+      editar.onclick=function(){
+        editandoId=item.id; fonteTipo=item.fonte_tipo||'texto';
+        overlay.querySelector('[data-kb-titulo]').value=item.titulo||'';
+        overlay.querySelector('[data-kb-conteudo]').value=item.conteudo||'';
+        overlay.querySelector('[data-kb-ativo]').checked=item.ativo!==false;
+        escopo.value=item.empresa_id?('emp:'+item.empresa_id):('seg:'+(item.segmento||'todos'));
+      };
+      const excluir=document.createElement('button'); excluir.type='button'; excluir.className='btn btn-danger btn-sm'; excluir.textContent='Excluir';
+      excluir.onclick=async function(){
+        const resp=await apiPOST('/api/master/bot-conhecimento/excluir',{id:item.id});
+        if(!resp||resp.erro||!resp.sucesso){ toast((resp&&resp.erro)||'Não foi possível excluir.','error'); return; }
+        toast('Conhecimento excluído.'); overlay.remove(); abrirBotConhecimentoMaster();
+      };
+      const botoes=document.createElement('span'); botoes.style.cssText='display:flex;gap:6px'; botoes.appendChild(editar); botoes.appendChild(excluir);
+      linha.appendChild(texto); linha.appendChild(botoes); lista.appendChild(linha);
+    });
+  }
+  desenharLista();
+  overlay.querySelector('[data-kb-arquivo]').addEventListener('change', async function(ev){
+    const arquivo=ev.target.files&&ev.target.files[0]; if(!arquivo) return;
+    const nome=String(arquivo.name||'').toLowerCase();
+    try{
+      if(nome.endsWith('.pdf')){
+        fonteTipo='pdf';
+        const bruto=await arquivo.text();
+        const partes=[]; const re=/\(([^()\\]{2,})\)\s*Tj/g; let m;
+        while((m=re.exec(bruto))!==null) partes.push(m[1]);
+        const extraido=partes.join(' ').replace(/\\([()\\])/g,'$1').trim();
+        if(extraido.length<20){ toast('Não consegui extrair texto deste PDF — cole o texto no campo Conteúdo.','error'); return; }
+        overlay.querySelector('[data-kb-conteudo]').value=extraido;
+      } else {
+        fonteTipo=nome.endsWith('.md')?'md':'txt';
+        overlay.querySelector('[data-kb-conteudo]').value=await arquivo.text();
+      }
+      if(!overlay.querySelector('[data-kb-titulo]').value) overlay.querySelector('[data-kb-titulo]').value=arquivo.name.replace(/\.[^.]+$/,'');
+      toast('Documento carregado — confira e salve.');
+    }catch(e){ toast('Não foi possível ler o documento.','error'); }
+  });
+  overlay.querySelector('[data-novo]').onclick=function(){
+    editandoId=null; fonteTipo='texto';
+    overlay.querySelector('[data-kb-titulo]').value='';
+    overlay.querySelector('[data-kb-conteudo]').value='';
+    overlay.querySelector('[data-kb-ativo]').checked=true;
+    escopo.value='seg:todos';
+  };
+  overlay.querySelector('[data-salvar]').onclick=async function(){
+    const valor=String(escopo.value||'seg:todos');
+    const corpo={
+      id:editandoId||undefined,
+      titulo:overlay.querySelector('[data-kb-titulo]').value,
+      conteudo:overlay.querySelector('[data-kb-conteudo]').value,
+      ativo:overlay.querySelector('[data-kb-ativo]').checked,
+      fonte_tipo:fonteTipo,
+      segmento:valor.startsWith('seg:')?valor.slice(4):null,
+      empresa_id:valor.startsWith('emp:')?Number(valor.slice(4)):null
+    };
+    const resp=await apiPOST('/api/master/bot-conhecimento/salvar',corpo);
+    if(!resp||resp.erro||!resp.sucesso){ toast((resp&&resp.erro)||'Não foi possível salvar.','error'); return; }
+    toast('Conhecimento salvo.'); overlay.remove(); abrirBotConhecimentoMaster();
+  };
   overlay.onclick=function(event){ if(event.target===overlay) overlay.remove(); };
   overlay.querySelector('[data-cancelar]').onclick=function(){ overlay.remove(); };
   root.replaceChildren(overlay);

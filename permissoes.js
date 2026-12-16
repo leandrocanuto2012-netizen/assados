@@ -240,6 +240,7 @@ const ROTAS_PUBLICAS = [
   // EDRAS), com o mesmo segredo conferido no handler.
   { metodo: 'GET', re: /^\/api\/ponte-edras\/diagnostico$/ },
   { metodo: 'GET', re: /^\/api\/ponte-edras\/movimentacoes$/ },
+  { metodo: 'GET', re: /^\/api\/ponte-edras\/bot-conhecimento$/ },
   { metodo: 'GET', re: /^\/api\/ponte-edras\/estado$/ },
   { metodo: 'GET', re: /^\/api\/ponte-edras\/grupos$/ },
   // Conector IA: leitura agregada autenticada pela chave da empresa

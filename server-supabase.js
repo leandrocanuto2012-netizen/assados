@@ -3890,6 +3890,65 @@ app.get('/api/ponte-edras/diagnostico', async (req, res) => {
   res.json(diagnostico);
 });
 
+
+// Espelho da base de conhecimento do bot para o EDRAS (mesma ponte:
+// segredo + opt-in da empresa). Devolve só metadados e trechos dos
+// itens que valem para aquela empresa (segmento dela + específico
+// dela + geral, ativos) — nunca o conteúdo inteiro, nunca item de
+// outra empresa. Inclusão continua só no console geral do ERP.
+app.get('/api/ponte-edras/bot-conhecimento', async (req, res) => {
+  const segredoServidor = String(process.env.PONTE_EDRAS_SECRET || '');
+  if (!segredoServidor.trim()) return res.status(503).json({ erro: 'Ponte EDRAS não configurada' });
+  if (!ponteEdras.segredoConfere(req.get('X-Ponte-Secret'), segredoServidor)) {
+    return res.status(401).json({ erro: 'Segredo da ponte inválido ou ausente' });
+  }
+  const empresaIdBruto = (req.query || {}).empresa_id;
+  const empresaId = typeof empresaIdBruto === 'string' && /^[0-9]+$/.test(empresaIdBruto)
+    ? Number(empresaIdBruto) : NaN;
+  if (!Number.isSafeInteger(empresaId) || empresaId <= 0) {
+    return res.status(400).json({ erro: 'Informe empresa_id válido.' });
+  }
+  const empresa = empresaAssinaturaDe(empresaId);
+  const estado = empresa ? lerEstadoPonteEdras(empresa.id) : ponteEdras.estadoPadrao();
+  const resultado = empresa && estado.autorizado
+    ? 'bot_conhecimento_ok' : 'bot_conhecimento_sem_autorizacao';
+  if (empresa) {
+    try {
+      await gravarEstadoPonteEdras(empresa.id,
+        ponteEdras.registrarLeitura(estado, { em: agora(), resultado }));
+    } catch (e) {
+      console.error('[ponte-edras] falha ao auditar leitura da base do bot da empresa ' + empresa.id + ':', e.message);
+    }
+  }
+  if (resultado !== 'bot_conhecimento_ok') {
+    return res.status(403).json({ erro: 'Empresa não autorizou o EDRAS 360°' });
+  }
+  const busca = String((req.query || {}).q || '').trim().slice(0, 200);
+  const termos = termosBotConhecimento(busca);
+  const segmento = String(configSistema('empresa_segmento', empresa.id) || '').trim();
+  const itens = botConhecimentoDaEmpresa(empresa.id)
+    .filter(item => !termos.length || termos.some(t => semAcento(item.titulo).includes(t) || semAcento(item.conteudo).includes(t)))
+    .slice(0, 50)
+    .map(item => ({
+      id: item.id,
+      titulo: item.titulo,
+      escopo: Number(item.empresa_id || 0) === empresa.id ? 'empresa' : (item.segmento === 'todos' ? 'geral' : 'segmento'),
+      segmento: item.segmento || null,
+      segmento_rotulo: item.segmento && SEGMENTOS_EMPRESA[item.segmento] ? SEGMENTOS_EMPRESA[item.segmento] : null,
+      ativo: item.ativo !== false,
+      fonte_tipo: item.fonte_tipo || 'texto',
+      caracteres: String(item.conteudo || '').length,
+      trecho: trechoBotConhecimento(item.conteudo, termos),
+      atualizado_em: item.atualizado_em || item.criado_em || null
+    }));
+  return res.json({
+    sucesso: true,
+    empresa: { id: empresa.id, nome: nomePublicoEmpresa(empresa.id), segmento: segmento || null },
+    total: itens.length,
+    itens
+  });
+});
+
 // Movimentações do dia para o EDRAS (rota pública no permissoes.js,
 // mesmo segredo + opt-in do diagnóstico — nunca por sessão). Linha do
 // tempo real do dia pedido (fuso America/Sao_Paulo; sem `data`, hoje
@@ -13819,6 +13878,133 @@ app.get('/api/checklists/executar/:tipo', (req, res) => res.json({ tipo: req.par
 app.get('/api/checklists/imprimir/:id', (req, res) => res.json({ checklist_id: req.params.id, mensagem: 'Impressão gerada' }));
 app.get('/api/checklists/imprimir/evento/:id', (req, res) => res.json({ evento_id: req.params.id, mensagem: 'Checklist do evento gerado' }));
 
+
+// ===== BASE DE CONHECIMENTO DO BOT (só master/console geral) =====
+// Inclusão SOMENTE pelo ADM master (Leandro), nunca ADM de empresa:
+// conhecimento por segmento, por empresa específica ou para todas.
+// Mora em configuracoes_sistema da empresa 1 (chave
+// bot_conhecimento_master, JSON) — o bot de cada empresa consulta só
+// o que vale para ela (segmento dela + específico dela + geral),
+// ativo; empresa nunca lista/edita a base. EDRAS espelha pela ponte
+// autorizada (trechos, sem duplicar o conteúdo inteiro).
+const BOT_CONHECIMENTO_CHAVE = 'bot_conhecimento_master';
+const BOT_CONHECIMENTO_MAX_ITEM = 500000;
+const BOT_CONHECIMENTO_MAX_TOTAL = 3000000;
+function lerBotConhecimento() {
+  try {
+    const lista = JSON.parse(configSistema(BOT_CONHECIMENTO_CHAVE, EMPRESA_PADRAO) || '[]');
+    return Array.isArray(lista) ? lista.filter(x => x && x.id && x.titulo) : [];
+  } catch (e) { return []; }
+}
+function salvarBotConhecimento(lista) {
+  salvarConfigSistema(BOT_CONHECIMENTO_CHAVE, JSON.stringify(lista), EMPRESA_PADRAO);
+  saveDB(['configuracoes_sistema']);
+}
+function botConhecimentoDaEmpresa(empresaId) {
+  const id = empresaIdDe(empresaId);
+  const segmento = String(configSistema('empresa_segmento', id) || '').trim();
+  return lerBotConhecimento().filter(item => item.ativo !== false && (
+    Number(item.empresa_id || 0) === id
+    || (!item.empresa_id && item.segmento === 'todos')
+    || (!item.empresa_id && segmento && item.segmento === segmento)
+  ));
+}
+const BOT_CONHECIMENTO_STOP = new Set(['para','como','qual','quais','quando','onde','quem','isso','esse','essa','este','esta','uma','uns','umas','dos','das','que','com','sem','por','pelo','pela','sobre','entre','mais','muito','pode','posso','quero','saber','fazer','tem','ter','sao','foi','era','seu','sua','meu','minha','voce','voces','aqui','ali','la','ja','nao','sim','e','o','a','de','do','da','em','no','na','ao','os','as','um','se','ou','me','te']);
+function termosBotConhecimento(texto) {
+  return [...new Set(semAcento(texto).split(/[^a-z0-9]+/).filter(t => t.length >= 3 && !BOT_CONHECIMENTO_STOP.has(t)))];
+}
+function trechoBotConhecimento(conteudo, termos) {
+  const texto = String(conteudo || '');
+  const norm = semAcento(texto);
+  let pos = -1;
+  for (const termo of termos) { const i = norm.indexOf(termo); if (i >= 0 && (pos < 0 || i < pos)) pos = i; }
+  if (pos < 0) return texto.slice(0, 700).trim();
+  const inicio = Math.max(0, pos - 220);
+  const fim = Math.min(texto.length, pos + 650);
+  return (inicio > 0 ? '…' : '') + texto.slice(inicio, fim).trim() + (fim < texto.length ? '…' : '');
+}
+function buscarBotConhecimento(mensagem, empresaId) {
+  const termos = termosBotConhecimento(mensagem);
+  if (!termos.length) return null;
+  let melhor = null;
+  for (const item of botConhecimentoDaEmpresa(empresaId)) {
+    const tituloNorm = semAcento(item.titulo);
+    const conteudoNorm = semAcento(item.conteudo);
+    let pontos = 0; let achados = 0;
+    for (const termo of termos) {
+      if (tituloNorm.includes(termo)) { pontos += 5; achados++; }
+      else if (conteudoNorm.includes(termo)) { pontos += 2; achados++; }
+    }
+    if (!achados) continue;
+    // Específico da empresa pesa mais que segmento, que pesa mais que geral.
+    if (Number(item.empresa_id || 0) === empresaIdDe(empresaId)) pontos += 3;
+    else if (item.segmento && item.segmento !== 'todos') pontos += 1;
+    if (!melhor || pontos > melhor.pontos) melhor = { item, pontos, achados };
+  }
+  // Exige relevância real: 2+ termos achados ou termo forte no título.
+  if (!melhor || (melhor.achados < 2 && melhor.pontos < 7)) return null;
+  return { titulo: melhor.item.titulo, trecho: trechoBotConhecimento(melhor.item.conteudo, termos) };
+}
+function exigirMasterBotConhecimento(req, res) {
+  if (!req.usuario || req.usuario.master !== true) {
+    res.status(403).json({ sucesso: false, erro: 'Acesso restrito ao console geral.' });
+    return false;
+  }
+  return true;
+}
+app.get('/api/master/bot-conhecimento', (req, res) => {
+  if (!exigirMasterBotConhecimento(req, res)) return;
+  return res.json({
+    sucesso: true,
+    segmentos: SEGMENTOS_EMPRESA,
+    empresas: listaEmpresasMaster(),
+    itens: lerBotConhecimento().map(item => ({ ...item, conteudo: String(item.conteudo || '') }))
+  });
+});
+app.post('/api/master/bot-conhecimento/salvar', (req, res) => {
+  if (!exigirMasterBotConhecimento(req, res)) return;
+  if (!confirmarSenhaDaSessao(req, res)) return;
+  const b = (req.body && typeof req.body === 'object') ? req.body : {};
+  const titulo = String(b.titulo || '').trim().slice(0, 160);
+  const conteudo = String(b.conteudo || '').trim();
+  const segmento = String(b.segmento || '').trim();
+  const empresaId = Number(b.empresa_id || 0) || null;
+  if (!titulo) return res.status(400).json({ sucesso: false, erro: 'Informe o título do conhecimento.' });
+  if (conteudo.length < 20) return res.status(400).json({ sucesso: false, erro: 'Cole o conteúdo ou envie um documento com texto.' });
+  if (conteudo.length > BOT_CONHECIMENTO_MAX_ITEM) return res.status(400).json({ sucesso: false, erro: 'Conteúdo muito grande — divida em partes menores.' });
+  if (empresaId && !listaEmpresasMaster().some(e => e.empresa_id === empresaId)) return res.status(400).json({ sucesso: false, erro: 'Empresa inválida.' });
+  if (!empresaId && segmento !== 'todos' && !SEGMENTOS_EMPRESA[segmento]) return res.status(400).json({ sucesso: false, erro: 'Escolha o segmento, uma empresa ou todas.' });
+  const lista = lerBotConhecimento();
+  const existente = b.id ? lista.find(x => String(x.id) === String(b.id)) : null;
+  const totalOutros = lista.filter(x => x !== existente).reduce((soma, x) => soma + String(x.conteudo || '').length, 0);
+  if (totalOutros + conteudo.length > BOT_CONHECIMENTO_MAX_TOTAL) return res.status(400).json({ sucesso: false, erro: 'Base de conhecimento cheia — exclua ou divida itens antigos.' });
+  const agoraISO = agora();
+  const item = existente || { id: 'kb-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8), criado_em: agoraISO };
+  item.titulo = titulo;
+  item.conteudo = conteudo;
+  item.segmento = empresaId ? null : segmento;
+  item.empresa_id = empresaId;
+  item.empresa_nome = empresaId ? nomePublicoEmpresa(empresaId) : null;
+  item.ativo = b.ativo !== false;
+  item.fonte_tipo = ['texto', 'txt', 'md', 'pdf'].includes(String(b.fonte_tipo || '')) ? String(b.fonte_tipo) : 'texto';
+  item.atualizado_em = agoraISO;
+  if (!existente) lista.push(item);
+  salvarBotConhecimento(lista);
+  registrarAuditoriaMaster(existente ? 'bot_conhecimento_editar' : 'bot_conhecimento_incluir', req.usuario, empresaId || EMPRESA_PADRAO, req);
+  return res.json({ sucesso: true, item: { ...item, conteudo: undefined, caracteres: conteudo.length } });
+});
+app.post('/api/master/bot-conhecimento/excluir', (req, res) => {
+  if (!exigirMasterBotConhecimento(req, res)) return;
+  if (!confirmarSenhaDaSessao(req, res)) return;
+  const id = String((req.body || {}).id || '');
+  const lista = lerBotConhecimento();
+  const item = lista.find(x => String(x.id) === id);
+  if (!item) return res.status(404).json({ sucesso: false, erro: 'Conhecimento não encontrado.' });
+  salvarBotConhecimento(lista.filter(x => String(x.id) !== id));
+  registrarAuditoriaMaster('bot_conhecimento_excluir', req.usuario, Number(item.empresa_id || 0) || EMPRESA_PADRAO, req);
+  return res.json({ sucesso: true });
+});
+
 // ===== BOT WHATSAPP / CELULAR =====
 app.get('/api/bot/config', (req, res) => res.json({ config_geral: daEmpresa(req, DB.bot_config || []), regras: daEmpresa(req, DB.bot_regras || []) }));
 app.post('/api/bot/config', (req, res) => {
@@ -13939,6 +14125,11 @@ function responderBot(mensagem, empresaId) {
   if (tem('reclama', 'ruim', 'estragado', 'frio', 'errado', 'demorou', 'problema')) {
     return humanizar('Sinto muito por isso, e obrigado por me contar. 🙏 Vou registrar para o gerente olhar com atenção.',
       { pergunta: 'Pode me dizer o que aconteceu e a data da compra? Assim consigo resolver do jeito certo.' });
+  }
+
+  const conhecimento = buscarBotConhecimento(mensagem, id);
+  if (conhecimento) {
+    return humanizar(conhecimento.trecho, { pergunta: 'Fonte: ' + conhecimento.titulo + '. Posso te ajudar em mais alguma coisa? 😊' });
   }
 
   const lista = produtosParaMostrar(4, id).map(linhaProduto).join('\n');
