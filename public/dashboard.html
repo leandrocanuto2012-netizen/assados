@@ -630,10 +630,13 @@ table.data-table{font-size:13px}
 #content .form-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:16px}
 .perm-grupo{border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin-top:12px}
 .perm-grupo-titulo{font-size:13px;font-weight:700;letter-spacing:.02em;margin-bottom:10px}
-.perm-grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px 16px}
-.perm-item{display:flex;align-items:center;gap:8px;font-size:13px;line-height:1.35;min-height:28px;padding:4px 8px;border-radius:8px;background:rgba(15,23,42,.03)}
-.perm-item input{flex:0 0 auto;width:16px;height:16px;margin:0}
-.perm-item.so-adm{opacity:.55}
+.perm-grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr));gap:8px 16px}
+.perm-item{display:flex;align-items:center;gap:8px;font-size:13px;line-height:1.35;min-height:28px;padding:6px 10px;border-radius:8px;background:rgba(15,23,42,.03);min-width:0;box-sizing:border-box;cursor:pointer}
+#content .perm-item input[type="checkbox"]{flex:0 0 16px;width:16px;max-width:16px;height:16px;margin:0}
+.perm-item .perm-nome{flex:1 1 auto;min-width:0;overflow-wrap:break-word}
+.perm-item .perm-selo{flex:0 0 auto;font-size:10.5px;font-weight:700;color:#92400e;background:#fef3c7;border:1px solid #fde68a;border-radius:999px;padding:1px 7px;white-space:nowrap}
+.perm-item.so-adm{color:var(--muted);cursor:not-allowed}
+#content .perm-acoes{position:sticky;bottom:0;z-index:5;background:var(--card,#fff);padding:12px 0 4px;border-top:1px solid var(--border)}
 .perm-linha{display:grid;grid-template-columns:1fr auto;gap:8px 14px;align-items:center;padding:14px;border:1px solid var(--border);border-radius:12px;margin-bottom:10px}
 @media(max-width:760px){.perm-grade{grid-template-columns:1fr}.perm-linha{grid-template-columns:1fr}#content .form-grid{grid-template-columns:1fr}}
 </style>
@@ -12725,7 +12728,7 @@ const GRUPOS_PERMISSAO_UI=[
 function htmlModulosPermissaoAgrupados(){
   const porId=new Map(MODULOS_PERMISSAO_UI.filter(([id])=>id!=='permissoes'));
   const usados=new Set();
-  const item=([id,nome])=>{const soAdm=MODULOS_SO_ADM_FRONT.includes(id);return `<label class="perm-item${soAdm?' so-adm':''}"><input type="checkbox" name="moduloPerfilPermissao" value="${id}"${soAdm?' disabled':''}><span>${nome}${soAdm?' (só ADM)':''}</span></label>`;};
+  const item=([id,nome])=>{const soAdm=MODULOS_SO_ADM_FRONT.includes(id);return `<label class="perm-item${soAdm?' so-adm':''}"><input type="checkbox" name="moduloPerfilPermissao" value="${id}"${soAdm?' disabled':''}><span class="perm-nome">${nome}</span>${soAdm?'<span class="perm-selo">(só ADM)</span>':''}</label>`;};
   let html=GRUPOS_PERMISSAO_UI.map(([grupo,ids])=>{
     const itens=ids.filter(id=>porId.has(id)).map(id=>{usados.add(id);return item([id,porId.get(id)]);}).join('');
     return itens?`<div class="perm-grupo"><div class="perm-grupo-titulo">${grupo}</div><div class="perm-grade">${itens}</div></div>`:'';
@@ -12741,7 +12744,7 @@ async function renderPermissoes(){
     <div class="card"><div class="card-title"><i data-lucide="shield-plus"></i> Criar perfil de acesso</div>
       <div class="form-grid" style="margin-top:14px"><div class="form-group"><label>Nome do perfil *</label><input id="perfilPermissaoNome" maxlength="60" placeholder="Ex.: Estoquista"></div><div class="form-group"><label>Descrição</label><input id="perfilPermissaoDescricao" maxlength="180" placeholder="Responsabilidades deste perfil"></div></div>
       <div class="form-group" style="margin-top:14px"><label>Módulos liberados</label>${htmlModulosPermissaoAgrupados()}<p class="card-sub" style="margin-top:10px">Módulos marcados "(só ADM)" só o administrador vê — não podem ser liberados por perfil.</p></div>
-      <div class="form-actions"><button id="btnSalvarPerfilPermissao" class="btn btn-primary" onclick="salvarPerfilPermissao()"><i data-lucide="save"></i> Criar perfil</button><button id="btnCancelarEdicaoPerfil" class="btn btn-secondary" style="display:none" onclick="cancelarEdicaoPerfilPermissao()">Cancelar edição</button></div>
+      <div class="form-actions perm-acoes"><button id="btnSalvarPerfilPermissao" class="btn btn-primary" onclick="salvarPerfilPermissao()"><i data-lucide="save"></i> Criar perfil</button><button id="btnCancelarEdicaoPerfil" class="btn btn-secondary" style="display:none" onclick="cancelarEdicaoPerfilPermissao()">Cancelar edição</button></div>
       <div id="perfisPermissaoLista" style="margin-top:16px"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando perfis...</p></div></div>
     </div>
     <div class="card" style="margin-bottom:16px"><div class="card-title"><i data-lucide="info"></i> Níveis de Permissão</div>
