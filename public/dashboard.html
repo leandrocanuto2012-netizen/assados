@@ -981,6 +981,86 @@ body:has(.modal-overlay) #meetingDock,body:has(.modal-overlay) [id*="idioma" i],
       </div>
     </div>
 
+    <div class="menu-group" data-group="acougue">
+      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="beef"></i> Açougue e Casa de Carnes <i data-lucide="chevron-down" class="chev"></i></div>
+      <div class="menu-items">
+        <div class="menu-item" data-view="acougue" onclick="showView('acougue')"><i data-lucide="layout-grid"></i> Açougue e Casa de Carnes — tudo em uma aba</div>
+        <div class="menu-item" data-view="aco-cortes" onclick="showView('aco-cortes')"><i data-lucide="layout-grid"></i> Tipos de cortes de carnes</div>
+        <div class="menu-item" data-view="aco-camara-fria" onclick="showView('aco-camara-fria')"><i data-lucide="layout-grid"></i> Câmara fria e validade</div>
+      </div>
+    </div>
+    <div class="menu-group" data-group="mercearia">
+      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="shopping-basket"></i> Mercearia e Mercado <i data-lucide="chevron-down" class="chev"></i></div>
+      <div class="menu-items">
+        <div class="menu-item" data-view="mercearia" onclick="showView('mercearia')"><i data-lucide="layout-grid"></i> Mercearia e Mercado — tudo em uma aba</div>
+        <div class="menu-item" data-view="mer-validade" onclick="showView('mer-validade')"><i data-lucide="layout-grid"></i> Validade e vencimentos</div>
+        <div class="menu-item" data-view="mer-hortifruti" onclick="showView('mer-hortifruti')"><i data-lucide="layout-grid"></i> Hortifruti do dia</div>
+      </div>
+    </div>
+    <div class="menu-group" data-group="padaria">
+      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="croissant"></i> Padaria e Confeitaria <i data-lucide="chevron-down" class="chev"></i></div>
+      <div class="menu-items">
+        <div class="menu-item" data-view="padaria" onclick="showView('padaria')"><i data-lucide="layout-grid"></i> Padaria e Confeitaria — tudo em uma aba</div>
+        <div class="menu-item" data-view="pad-fornadas" onclick="showView('pad-fornadas')"><i data-lucide="layout-grid"></i> Fornadas do dia</div>
+        <div class="menu-item" data-view="pad-encomendas-bolos" onclick="showView('pad-encomendas-bolos')"><i data-lucide="layout-grid"></i> Encomendas de bolos e salgados</div>
+      </div>
+    </div>
+    <div class="menu-group" data-group="restaurante">
+      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="utensils"></i> Restaurante e Lanchonete <i data-lucide="chevron-down" class="chev"></i></div>
+      <div class="menu-items">
+        <div class="menu-item" data-view="restaurante" onclick="showView('restaurante')"><i data-lucide="layout-grid"></i> Restaurante e Lanchonete — tudo em uma aba</div>
+        <div class="menu-item" data-view="res-cardapio" onclick="showView('res-cardapio')"><i data-lucide="layout-grid"></i> Cardápio e pratos do dia</div>
+        <div class="menu-item" data-view="res-reservas" onclick="showView('res-reservas')"><i data-lucide="layout-grid"></i> Reservas de mesas</div>
+      </div>
+    </div>
+    <div class="menu-group" data-group="autopecas">
+      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="car"></i> Autopeças e Mecânica <i data-lucide="chevron-down" class="chev"></i></div>
+      <div class="menu-items">
+        <div class="menu-item" data-view="autopecas" onclick="showView('autopecas')"><i data-lucide="layout-grid"></i> Autopeças e Mecânica — tudo em uma aba</div>
+        <div class="menu-item" data-view="aut-aplicacao" onclick="showView('aut-aplicacao')"><i data-lucide="layout-grid"></i> Aplicação de peças por veículo</div>
+        <div class="menu-item" data-view="aut-orcamentos" onclick="showView('aut-orcamentos')"><i data-lucide="layout-grid"></i> Orçamentos da oficina</div>
+      </div>
+    </div>
+    <div class="menu-group" data-group="papelaria">
+      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="book-open"></i> Papelaria e Livraria <i data-lucide="chevron-down" class="chev"></i></div>
+      <div class="menu-items">
+        <div class="menu-item" data-view="papelaria" onclick="showView('papelaria')"><i data-lucide="layout-grid"></i> Papelaria e Livraria — tudo em uma aba</div>
+        <div class="menu-item" data-view="pap-lista-escolar" onclick="showView('pap-lista-escolar')"><i data-lucide="layout-grid"></i> Listas escolares</div>
+        <div class="menu-item" data-view="pap-copias" onclick="showView('pap-copias')"><i data-lucide="layout-grid"></i> Cópias e impressões</div>
+      </div>
+    </div>
+    <div class="menu-group" data-group="eletronicos">
+      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="cpu"></i> Eletrônicos e Informática <i data-lucide="chevron-down" class="chev"></i></div>
+      <div class="menu-items">
+        <div class="menu-item" data-view="eletronicos" onclick="showView('eletronicos')"><i data-lucide="layout-grid"></i> Eletrônicos e Informática — tudo em uma aba</div>
+        <div class="menu-item" data-view="ele-serie-garantia" onclick="showView('ele-serie-garantia')"><i data-lucide="layout-grid"></i> Número de série e garantia</div>
+        <div class="menu-item" data-view="ele-assistencia" onclick="showView('ele-assistencia')"><i data-lucide="layout-grid"></i> Assistência técnica</div>
+      </div>
+    </div>
+    <div class="menu-group" data-group="moveis">
+      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="sofa"></i> Móveis e Decoração <i data-lucide="chevron-down" class="chev"></i></div>
+      <div class="menu-items">
+        <div class="menu-item" data-view="moveis" onclick="showView('moveis')"><i data-lucide="layout-grid"></i> Móveis e Decoração — tudo em uma aba</div>
+        <div class="menu-item" data-view="mov-entregas-montagem" onclick="showView('mov-entregas-montagem')"><i data-lucide="layout-grid"></i> Entregas e montagem</div>
+        <div class="menu-item" data-view="mov-projetos" onclick="showView('mov-projetos')"><i data-lucide="layout-grid"></i> Projetos de ambientes</div>
+      </div>
+    </div>
+    <div class="menu-group" data-group="pizzaria">
+      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="pizza"></i> Pizzaria e Delivery <i data-lucide="chevron-down" class="chev"></i></div>
+      <div class="menu-items">
+        <div class="menu-item" data-view="pizzaria" onclick="showView('pizzaria')"><i data-lucide="layout-grid"></i> Pizzaria e Delivery — tudo em uma aba</div>
+        <div class="menu-item" data-view="piz-sabores" onclick="showView('piz-sabores')"><i data-lucide="layout-grid"></i> Sabores e tamanhos</div>
+        <div class="menu-item" data-view="piz-entregadores" onclick="showView('piz-entregadores')"><i data-lucide="layout-grid"></i> Entregadores e entregas</div>
+      </div>
+    </div>
+    <div class="menu-group" data-group="geral">
+      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="store"></i> Comércio em Geral <i data-lucide="chevron-down" class="chev"></i></div>
+      <div class="menu-items">
+        <div class="menu-item" data-view="geral" onclick="showView('geral')"><i data-lucide="layout-grid"></i> Comércio em Geral — tudo em uma aba</div>
+        <div class="menu-item" data-view="ger-servicos" onclick="showView('ger-servicos')"><i data-lucide="layout-grid"></i> Serviços prestados</div>
+        <div class="menu-item" data-view="ger-encomendas" onclick="showView('ger-encomendas')"><i data-lucide="layout-grid"></i> Encomendas</div>
+      </div>
+    </div>
     <div class="menu-group" data-group="ferramentas">
       <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="wrench"></i> Ferramentas <i data-lucide="chevron-down" class="chev"></i></div>
       <div class="menu-items">
@@ -1802,23 +1882,23 @@ const MODULOS_ALIMENTACAO = ['comandas', 'comandas-mesas', 'fichas-tecnicas', 'o
    de alimentação valem para todo segmento de alimentação. */
 const MODULOS_BASE = ['dashboard', 'caixa', 'pdv', 'vendas', 'pedidos-site', 'estoque', 'compras', 'contas', 'financeiro', 'fluxo-caixa', 'notas-fiscais', 'notas', 'boletos', 'clientes', 'crm', 'clientes-crm', 'crm_leads', 'funcionarios', 'ponto', 'meeting', 'agenda', 'post-its', 'calculadora', 'configuracoes', 'integracoes', 'transporte', 'patrimonio', 'imoveis', 'unidades', 'seguranca', 'corretores', 'ia-vendas', 'meta-ia', 'bot-config', 'bot-celular'];
 const MODULOS_EXTRAS_SEGMENTO = {
-  acougue: ['comandas', 'pedidos', 'fichas-tecnicas', 'producao', 'producao-controle', 'eventos'],
-  mercearia: ['pedidos', 'pedidos-site'],
-  padaria: ['comandas', 'fichas-tecnicas', 'producao', 'producao-controle', 'pedidos', 'eventos'],
-  restaurante: ['comandas', 'comandas-mesas', 'pedidos-site', 'ifood', 'fichas-tecnicas', 'producao', 'eventos'],
+  acougue: ['comandas', 'pedidos', 'fichas-tecnicas', 'producao', 'producao-controle', 'eventos', 'aco-cortes', 'aco-camara-fria'],
+  mercearia: ['pedidos', 'pedidos-site', 'mer-validade', 'mer-hortifruti'],
+  padaria: ['comandas', 'fichas-tecnicas', 'producao', 'producao-controle', 'pedidos', 'eventos', 'pad-fornadas', 'pad-encomendas-bolos'],
+  restaurante: ['comandas', 'comandas-mesas', 'pedidos-site', 'ifood', 'fichas-tecnicas', 'producao', 'eventos', 'res-cardapio', 'res-reservas'],
   vestuario: ['pedidos', 'pedidos-site', 'ves-grade', 'ves-condicional'],
-  autopecas: ['ordens-servico', 'estoque-wms', 'transporte'],
+  autopecas: ['ordens-servico', 'estoque-wms', 'transporte', 'aut-aplicacao', 'aut-orcamentos'],
   farmacia: ['estoque-wms', 'far-receituario', 'far-validade'],
-  papelaria: [],
-  eletronicos: ['ordens-servico', 'estoque-wms'],
-  moveis: ['pedidos', 'ordens-servico', 'transporte'],
-  pizzaria: ['comandas', 'comandas-mesas', 'pedidos', 'pedidos-site', 'ifood', 'fichas-tecnicas', 'producao', 'eventos'],
+  papelaria: ['pap-lista-escolar', 'pap-copias'],
+  eletronicos: ['ordens-servico', 'estoque-wms', 'ele-serie-garantia', 'ele-assistencia'],
+  moveis: ['pedidos', 'ordens-servico', 'transporte', 'mov-entregas-montagem', 'mov-projetos'],
+  pizzaria: ['comandas', 'comandas-mesas', 'pedidos', 'pedidos-site', 'ifood', 'fichas-tecnicas', 'producao', 'eventos', 'piz-sabores', 'piz-entregadores'],
   hospital: ['estoque-wms', 'ordens-servico', 'hosp-prontuario', 'hosp-leitos', 'hosp-agenda'],
   seguranca_corporativa: ['seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto'],
   igrejas: ['ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio'],
   condominios: ['cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos'],
   imobiliaria: ['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes'],
-  geral: []
+  geral: ['ger-servicos', 'ger-encomendas']
 };
 /* Universo curado pelo mapa: só estes módulos podem ser escondidos por
    segmento. Qualquer outro módulo (RH, logística, admin, infra etc.)
@@ -1836,23 +1916,23 @@ const _GESTAO=['dashboard','configuracoes','clientes','crm','funcionarios','pont
 const _COMERCIO=[..._GESTAO,'caixa','pdv','vendas','estoque','compras','boletos','notas-fiscais','notas','clientes-crm','crm_leads','patrimonio','transporte','ia-vendas','meta-ia'];
 const _SEG=[..._GESTAO,'seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto','transporte','patrimonio','clientes-crm','crm_leads','boletos','notas-fiscais'];
 const MODULOS_PADRAO_SEGMENTO = {
-  acougue:[..._COMERCIO,'comandas','pedidos','fichas-tecnicas','producao','producao-controle','eventos'],
-  mercearia:[..._COMERCIO,'pedidos'],
-  padaria:[..._COMERCIO,'comandas','fichas-tecnicas','producao','producao-controle','pedidos','eventos'],
-  restaurante:[..._COMERCIO,'comandas','comandas-mesas','ifood','fichas-tecnicas','producao','eventos'],
+  acougue:[..._COMERCIO,'comandas','pedidos','fichas-tecnicas','producao','producao-controle','eventos','aco-cortes','aco-camara-fria'],
+  mercearia:[..._COMERCIO,'pedidos','mer-validade','mer-hortifruti'],
+  padaria:[..._COMERCIO,'comandas','fichas-tecnicas','producao','producao-controle','pedidos','eventos','pad-fornadas','pad-encomendas-bolos'],
+  restaurante:[..._COMERCIO,'comandas','comandas-mesas','ifood','fichas-tecnicas','producao','eventos','res-cardapio','res-reservas'],
   vestuario:[..._COMERCIO,'pedidos','ves-grade','ves-condicional'],
-  autopecas:[..._COMERCIO,'ordens-servico','estoque-wms'],
+  autopecas:[..._COMERCIO,'ordens-servico','estoque-wms','aut-aplicacao','aut-orcamentos'],
   farmacia:[..._COMERCIO,'estoque-wms','far-receituario','far-validade'],
-  papelaria:[..._COMERCIO],
-  eletronicos:[..._COMERCIO,'ordens-servico','estoque-wms'],
-  moveis:[..._COMERCIO,'pedidos','ordens-servico'],
-  pizzaria:[..._COMERCIO,'comandas','comandas-mesas','pedidos','ifood','fichas-tecnicas','producao','eventos'],
+  papelaria:[..._COMERCIO,'pap-lista-escolar','pap-copias'],
+  eletronicos:[..._COMERCIO,'ordens-servico','estoque-wms','ele-serie-garantia','ele-assistencia'],
+  moveis:[..._COMERCIO,'pedidos','ordens-servico','mov-entregas-montagem','mov-projetos'],
+  pizzaria:[..._COMERCIO,'comandas','comandas-mesas','pedidos','ifood','fichas-tecnicas','producao','eventos','piz-sabores','piz-entregadores'],
   hospital:[..._GESTAO,'estoque-wms','ordens-servico','patrimonio','compras','estoque','hosp-prontuario','hosp-leitos','hosp-agenda'],
   seguranca_corporativa:_SEG,
   igrejas:[..._GESTAO,'ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio','eventos','patrimonio'],
   condominios:[..._GESTAO,'cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos','patrimonio','boletos','notas-fiscais','compras'],
   imobiliaria:[..._GESTAO,'imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes','corretores','clientes-crm','crm_leads','boletos','patrimonio','imoveis'],
-  geral:[..._COMERCIO]
+  geral:[..._COMERCIO,'ger-servicos','ger-encomendas']
 };
 let modulosLiberadosMaster = [];
 /* Universais (regra do dono 2026-12-17): site/loja, bot e IA todos
@@ -1868,7 +1948,17 @@ function comModulosUniversais(modulos){
 const MODULOS_TIPICOS_SEGMENTO = {
   hospital: ['hosp-prontuario', 'hosp-leitos', 'hosp-agenda'],
   farmacia: ['far-receituario', 'far-validade'],
-  vestuario: ['ves-grade', 'ves-condicional']
+  vestuario: ['ves-grade', 'ves-condicional'],
+  acougue: ['aco-cortes', 'aco-camara-fria'],
+  mercearia: ['mer-validade', 'mer-hortifruti'],
+  padaria: ['pad-fornadas', 'pad-encomendas-bolos'],
+  restaurante: ['res-cardapio', 'res-reservas'],
+  autopecas: ['aut-aplicacao', 'aut-orcamentos'],
+  papelaria: ['pap-lista-escolar', 'pap-copias'],
+  eletronicos: ['ele-serie-garantia', 'ele-assistencia'],
+  moveis: ['mov-entregas-montagem', 'mov-projetos'],
+  pizzaria: ['piz-sabores', 'piz-entregadores'],
+  geral: ['ger-servicos', 'ger-encomendas']
 };
 function comModulosTipicosDoSegmento(modulos, segmento){
   const tipicos = MODULOS_TIPICOS_SEGMENTO[String(segmento || '').trim()] || [];
@@ -1937,7 +2027,8 @@ const DEPENDENCIAS_MODULOS = {
   'imob-alugueis': ['imob-contratos', 'contas'], 'imob-visitas': ['imob-imoveis', 'agenda'],
   'imob-comissoes': ['imob-contratos', 'contas', 'corretores'],
   'hosp-leitos': ['hosp-prontuario'], 'hosp-agenda': ['hosp-prontuario', 'agenda'],
-  'far-validade': ['estoque'], 'ves-condicional': ['clientes', 'estoque']
+  'far-validade': ['estoque'], 'ves-condicional': ['clientes', 'estoque'],
+  'aco-cortes': ['estoque'], 'aco-camara-fria': ['estoque'], 'mer-validade': ['estoque'], 'mer-hortifruti': ['estoque'], 'pad-fornadas': ['producao'], 'pad-encomendas-bolos': ['clientes'], 'res-cardapio': ['fichas-tecnicas'], 'res-reservas': ['clientes', 'agenda'], 'aut-aplicacao': ['estoque'], 'aut-orcamentos': ['clientes', 'estoque'], 'pap-lista-escolar': ['clientes', 'estoque'], 'pap-copias': ['clientes'], 'ele-serie-garantia': ['clientes', 'estoque'], 'ele-assistencia': ['clientes', 'estoque'], 'mov-entregas-montagem': ['clientes', 'transporte'], 'mov-projetos': ['clientes'], 'piz-sabores': ['fichas-tecnicas'], 'piz-entregadores': ['transporte'], 'ger-servicos': ['clientes'], 'ger-encomendas': ['clientes', 'estoque']
 };
 function dependenciasDoModulo(view, universo){
   return (DEPENDENCIAS_MODULOS[view] || []).filter(d => !universo || universo.includes(d));
@@ -2011,11 +2102,11 @@ function moduloPermitidoPeloSegmento(view){
   /* Segmentos novos (Igrejas/Condomínios/Imobiliária): mesma regra da
      Segurança Corporativa — aba do segmento ou de quem escolheu os
      módulos; master sempre vê; empresa comum de outro segmento não. */
-  const _segNovo = (typeof view === 'string') ? ({ igrejas:'igrejas', condominios:'condominios', imobiliaria:'imobiliaria', hospital:'hospital', farmacia:'farmacia', vestuario:'vestuario' }[view] || (view.startsWith('ig-') ? 'igrejas' : view.startsWith('cond-') ? 'condominios' : view.startsWith('imob-') ? 'imobiliaria' : view.startsWith('hosp-') ? 'hospital' : view.startsWith('far-') ? 'farmacia' : view.startsWith('ves-') ? 'vestuario' : null)) : null;
+  const _segNovo = (typeof view === 'string') ? ({ igrejas:'igrejas', condominios:'condominios', imobiliaria:'imobiliaria', hospital:'hospital', farmacia:'farmacia', vestuario:'vestuario', acougue:'acougue', mercearia:'mercearia', padaria:'padaria', restaurante:'restaurante', autopecas:'autopecas', papelaria:'papelaria', eletronicos:'eletronicos', moveis:'moveis', pizzaria:'pizzaria', geral:'geral' }[view] || (view.startsWith('ig-') ? 'igrejas' : view.startsWith('cond-') ? 'condominios' : view.startsWith('imob-') ? 'imobiliaria' : view.startsWith('hosp-') ? 'hospital' : view.startsWith('far-') ? 'farmacia' : view.startsWith('ves-') ? 'vestuario' : view.startsWith('aco-') ? 'acougue' : view.startsWith('mer-') ? 'mercearia' : view.startsWith('pad-') ? 'padaria' : view.startsWith('res-') ? 'restaurante' : view.startsWith('aut-') ? 'autopecas' : view.startsWith('pap-') ? 'papelaria' : view.startsWith('ele-') ? 'eletronicos' : view.startsWith('mov-') ? 'moveis' : view.startsWith('piz-') ? 'pizzaria' : view.startsWith('ger-') ? 'geral' : null)) : null;
   if (_segNovo) {
     if (currentUser && currentUser.master) return true;
     const escolhidosN = Array.isArray(modulosEscolhidosPrimeiroAcesso) ? modulosEscolhidosPrimeiroAcesso : [];
-    const prefixoN = { igrejas:'ig-', condominios:'cond-', imobiliaria:'imob-', hospital:'hosp-', farmacia:'far-', vestuario:'ves-' }[_segNovo];
+    const prefixoN = { igrejas:'ig-', condominios:'cond-', imobiliaria:'imob-', hospital:'hosp-', farmacia:'far-', vestuario:'ves-', acougue:'aco-', mercearia:'mer-', padaria:'pad-', restaurante:'res-', autopecas:'aut-', papelaria:'pap-', eletronicos:'ele-', moveis:'mov-', pizzaria:'piz-', geral:'ger-' }[_segNovo];
     if (empresaSegmento !== _segNovo && !escolhidosN.some(m => String(m).startsWith(prefixoN))) return false;
     if (view === _segNovo) return true;
     if (escolhidosN.length && !escolhidosN.includes(view)) return false;
@@ -2973,7 +3064,17 @@ function showView(view){
     'imobiliaria':()=>renderSegmentoNovoAba('imobiliaria'),'imob-imoveis':()=>renderSegmentoNovo('imob-imoveis'),'imob-pessoas':()=>renderSegmentoNovo('imob-pessoas'),'imob-contratos':()=>renderSegmentoNovo('imob-contratos'),'imob-alugueis':()=>renderSegmentoNovo('imob-alugueis'),'imob-visitas':()=>renderSegmentoNovo('imob-visitas'),'imob-comissoes':()=>renderSegmentoNovo('imob-comissoes'),
     'hospital':()=>renderSegmentoNovoAba('hospital'),'hosp-prontuario':()=>renderSegmentoNovo('hosp-prontuario'),'hosp-leitos':()=>renderSegmentoNovo('hosp-leitos'),'hosp-agenda':()=>renderSegmentoNovo('hosp-agenda'),
     'farmacia':()=>renderSegmentoNovoAba('farmacia'),'far-receituario':()=>renderSegmentoNovo('far-receituario'),'far-validade':()=>renderSegmentoNovo('far-validade'),
-    'vestuario':()=>renderSegmentoNovoAba('vestuario'),'ves-grade':()=>renderSegmentoNovo('ves-grade'),'ves-condicional':()=>renderSegmentoNovo('ves-condicional')
+    'vestuario':()=>renderSegmentoNovoAba('vestuario'),'ves-grade':()=>renderSegmentoNovo('ves-grade'),'ves-condicional':()=>renderSegmentoNovo('ves-condicional'),
+    'acougue':()=>renderSegmentoNovoAba('acougue'),'aco-cortes':()=>renderSegmentoNovo('aco-cortes'),'aco-camara-fria':()=>renderSegmentoNovo('aco-camara-fria'),
+    'mercearia':()=>renderSegmentoNovoAba('mercearia'),'mer-validade':()=>renderSegmentoNovo('mer-validade'),'mer-hortifruti':()=>renderSegmentoNovo('mer-hortifruti'),
+    'padaria':()=>renderSegmentoNovoAba('padaria'),'pad-fornadas':()=>renderSegmentoNovo('pad-fornadas'),'pad-encomendas-bolos':()=>renderSegmentoNovo('pad-encomendas-bolos'),
+    'restaurante':()=>renderSegmentoNovoAba('restaurante'),'res-cardapio':()=>renderSegmentoNovo('res-cardapio'),'res-reservas':()=>renderSegmentoNovo('res-reservas'),
+    'autopecas':()=>renderSegmentoNovoAba('autopecas'),'aut-aplicacao':()=>renderSegmentoNovo('aut-aplicacao'),'aut-orcamentos':()=>renderSegmentoNovo('aut-orcamentos'),
+    'papelaria':()=>renderSegmentoNovoAba('papelaria'),'pap-lista-escolar':()=>renderSegmentoNovo('pap-lista-escolar'),'pap-copias':()=>renderSegmentoNovo('pap-copias'),
+    'eletronicos':()=>renderSegmentoNovoAba('eletronicos'),'ele-serie-garantia':()=>renderSegmentoNovo('ele-serie-garantia'),'ele-assistencia':()=>renderSegmentoNovo('ele-assistencia'),
+    'moveis':()=>renderSegmentoNovoAba('moveis'),'mov-entregas-montagem':()=>renderSegmentoNovo('mov-entregas-montagem'),'mov-projetos':()=>renderSegmentoNovo('mov-projetos'),
+    'pizzaria':()=>renderSegmentoNovoAba('pizzaria'),'piz-sabores':()=>renderSegmentoNovo('piz-sabores'),'piz-entregadores':()=>renderSegmentoNovo('piz-entregadores'),
+    'geral':()=>renderSegmentoNovoAba('geral'),'ger-servicos':()=>renderSegmentoNovo('ger-servicos'),'ger-encomendas':()=>renderSegmentoNovo('ger-encomendas')
   };
   if(perfil&&view==='dashboard') renderDashboardPerfil();
   else if(renderers[view]){ const _html=renderers[view](); if(typeof _html==='string' && _html.trim()) document.getElementById('content').innerHTML=_html; }
@@ -3023,7 +3124,7 @@ function perfilPersonalizadoDoUsuario(){
     caixa:['pdv-usuario','caixa','ponto-usuario','pedidos-site'],
     vendedor:['pdv-usuario','caixa','vendas','comandas','clientes','pedidos-site','atendimento','crm','clientes-crm','crm_leads'],
     atendente:['pdv-usuario','caixa','clientes','ponto-usuario'],
-    financeiro:[...[...['ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio'],...['cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos'],...['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes'],...['hosp-prontuario','hosp-leitos','hosp-agenda','far-receituario','far-validade','ves-grade','ves-condicional']],'contas','tesouraria','fluxo-caixa','conciliacao','boletos','notas-fiscais','vendas','pedidos-site','gestao-sap','financeiro'],
+    financeiro:[...[...['ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio'],...['cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos'],...['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes'],...['hosp-prontuario','hosp-leitos','hosp-agenda','far-receituario','far-validade','ves-grade','ves-condicional','aco-cortes','aco-camara-fria','mer-validade','mer-hortifruti','pad-fornadas','pad-encomendas-bolos','res-cardapio','res-reservas','aut-aplicacao','aut-orcamentos','pap-lista-escolar','pap-copias','ele-serie-garantia','ele-assistencia','mov-entregas-montagem','mov-projetos','piz-sabores','piz-entregadores','ger-servicos','ger-encomendas']],'contas','tesouraria','fluxo-caixa','conciliacao','boletos','notas-fiscais','vendas','pedidos-site','gestao-sap','financeiro'],
     rh:['funcionarios','cargos','ponto','ferias','holerites','rescisao','documentos-rh','checklists','rh-folha'],
     supervisor:[...MODULOS_SEG_CORP_FRONT,'caixa','vendas','comandas','clientes','produtos','fornecedores','compras','devolucoes','estoque','ponto','checklists','logistica','chamados','pedidos-site','crm','clientes-crm','crm_leads'],
     vigilante:['ponto-usuario','seg-monitoria','seg-online','seg-panicos','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes'],
@@ -3041,7 +3142,7 @@ function perfilPersonalizadoDoUsuario(){
     'gerente-locacao':[...['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes'],'corretores','clientes','crm','clientes-crm','crm_leads','contas','financeiro','agenda','ponto'],
     'corretor-imobiliario':['imob-imoveis','imob-pessoas','imob-visitas','clientes','crm','clientes-crm','agenda','ponto-usuario'],
     'assistente-locacao':['imob-imoveis','imob-pessoas','imob-contratos','imob-visitas','clientes','agenda','ponto-usuario'],
-    gerente:[...MODULOS_SEG_CORP_FRONT,...[...['ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio'],...['cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos'],...['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes'],...['hosp-prontuario','hosp-leitos','hosp-agenda','far-receituario','far-validade','ves-grade','ves-condicional']],'caixa','pdv-emergencial','configuracao-pdv','produtos','clientes','fornecedores','funcionarios','cargos','unidades','patrimonio','imoveis','fichas-tecnicas','ordens-servico','producao','vendas','comandas','pedidos-site','eventos','estoque','compras','devolucoes','contas','tesouraria','notas-fiscais','boletos','ifood','integracoes','metas','autorizacoes','ponto','ferias','holerites','rescisao','documentos-rh','logistica','checklists','chamados','protocolo-entregas','pdv','financeiro','gestao-sap','tesouraria-bancos','notas','comandas-mesas','pedidos','clientes-crm','estoque-wms','producao-controle','frota','meeting','crm','clientes-crm','crm_leads']
+    gerente:[...MODULOS_SEG_CORP_FRONT,...[...['ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio'],...['cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos'],...['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes'],...['hosp-prontuario','hosp-leitos','hosp-agenda','far-receituario','far-validade','ves-grade','ves-condicional','aco-cortes','aco-camara-fria','mer-validade','mer-hortifruti','pad-fornadas','pad-encomendas-bolos','res-cardapio','res-reservas','aut-aplicacao','aut-orcamentos','pap-lista-escolar','pap-copias','ele-serie-garantia','ele-assistencia','mov-entregas-montagem','mov-projetos','piz-sabores','piz-entregadores','ger-servicos','ger-encomendas']],'caixa','pdv-emergencial','configuracao-pdv','produtos','clientes','fornecedores','funcionarios','cargos','unidades','patrimonio','imoveis','fichas-tecnicas','ordens-servico','producao','vendas','comandas','pedidos-site','eventos','estoque','compras','devolucoes','contas','tesouraria','notas-fiscais','boletos','ifood','integracoes','metas','autorizacoes','ponto','ferias','holerites','rescisao','documentos-rh','logistica','checklists','chamados','protocolo-entregas','pdv','financeiro','gestao-sap','tesouraria-bancos','notas','comandas-mesas','pedidos','clientes-crm','estoque-wms','producao-controle','frota','meeting','crm','clientes-crm','crm_leads']
   };
   const nivelInformado=Number(currentUser?.nivel_permissao||0);
   const niveis={operador:1,producao:2,'produção':2,caixa:3,vendedor:3,atendente:3,supervisor:4,financeiro:4,rh:4,gerente:5,vigilante:2,'lider-posto':4,'supervisor-seguranca':4,'coordenador-operacional':5,pastor:5,'secretaria-igreja':3,'tesoureiro-igreja':4,'lider-ministerio':3,sindico:5,'administrador-condominio':4,porteiro:2,zelador:2,'gerente-locacao':5,'corretor-imobiliario':3,'assistente-locacao':3};
@@ -5565,7 +5666,6 @@ async function renderFuncionarios(){
   document.getElementById('funcTable').innerHTML = tabelaSimples(listaFunc, [
     {chave:'matricula',titulo:'Matrícula'}, {chave:'nome',titulo:'Nome',render:d=>((d.foto||d.foto_cracha)?`<img src="${d.foto||d.foto_cracha}" style="width:32px;height:32px;object-fit:cover;border-radius:50%;vertical-align:middle;margin-right:6px;border:1px solid var(--border)">`:'')+escaparHtmlIntegracao(d.nome||'')},
     {chave:'cpf',titulo:'CPF'},
-    {chave:'email',titulo:'E-mail (fixo)'},
     {chave:'cargo',titulo:'Cargo'}, {chave:'unidade_nome',titulo:'Unidade'},
     {chave:'role',titulo:'Perfil',render:d=>`<span class="badge ${d.role==='admin'?'warn':'info'}">${d.role||'-'}</span>`},
     {chave:'salario',titulo:'Salário',render:d=>fmt(d.salario)},
@@ -5579,7 +5679,6 @@ async function modalFuncionario(funcionario={}){
       <div class="form-grid">
         <div class="form-group"><label>Matrícula *</label><input id="fuMat" placeholder="SV-2026-0006"></div>
         <div class="form-group"><label>Nome *</label><input id="fuNome"></div>
-        <div class="form-group"><label>E-mail do funcionário (fixo)</label><input id="fuEmail" readonly placeholder="Criado automaticamente ao salvar"><span class="card-sub">Criado no cadastro e não muda nunca.</span></div>
         <div class="form-group"><label>CPF *</label><input id="fuCpf" placeholder="000.000.000-00"></div>
         <div class="form-group"><label>Cargo</label><select id="fuCargo" onchange="aoEscolherCargoFuncionario()"><option value="">— Sem cargo definido —</option></select></div>
         <div class="form-group"><label>Unidade</label><select id="fuUnid"><option value="1">Matriz</option><option value="2">Filial</option></select></div>
@@ -5594,7 +5693,7 @@ async function modalFuncionario(funcionario={}){
       </div>
       <div class="form-actions"><button class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Cancelar</button>
       <button class="btn btn-primary" onclick="salvarFuncionario(${funcionario.id??'null'})"><i data-lucide="save"></i> Salvar</button></div></div></div>`;
-  preencherFormulario({fuMat:funcionario.matricula,fuNome:funcionario.nome,fuEmail:funcionario.email||'',fuCpf:funcionario.cpf,fuPis:funcionario.pis||'',fuTitulo:funcionario.titulo||'',fuCargo:funcionario.cargo,fuUnid:funcionario.unidade_id||1,fuRole:funcionario.role||'operador',fuJornada:funcionario.jornada_diaria||8,fuSal:funcionario.salario||1500,fuSenha:''});
+  preencherFormulario({fuMat:funcionario.matricula,fuNome:funcionario.nome,fuCpf:funcionario.cpf,fuPis:funcionario.pis||'',fuTitulo:funcionario.titulo||'',fuCargo:funcionario.cargo,fuUnid:funcionario.unidade_id||1,fuRole:funcionario.role||'operador',fuJornada:funcionario.jornada_diaria||8,fuSal:funcionario.salario||1500,fuSenha:''});
   /* Cargos cadastrados: o campo Cargo vira lista e herda perfil/nível do cargo. */
   carregarCargosFuncionario(funcionario.cargo);
   /* v11: foto do crachá + prévia do crachá com QR (atualiza ao digitar). */
@@ -13014,6 +13113,16 @@ const MODULOS_PERMISSAO_UI = [
   ['hospital','Hospital e Clínica — tudo em uma aba'],['hosp-prontuario','Hospital — Prontuário'],['hosp-leitos','Hospital — Leitos'],['hosp-agenda','Hospital — Agenda de consultas'],
   ['farmacia','Farmácia e Drogaria — tudo em uma aba'],['far-receituario','Farmácia — Receituário Controlado'],['far-validade','Farmácia — Validade'],
   ['vestuario','Vestuário e Calçados — tudo em uma aba'],['ves-grade','Vestuário — Tamanhos e Cores'],['ves-condicional','Vestuário — Condicional'],
+  ['acougue','Açougue e Casa de Carnes — tudo em uma aba'],['aco-cortes','Açougue — Tipos de cortes de carnes'],['aco-camara-fria','Açougue — Câmara fria e validade'],
+  ['mercearia','Mercearia e Mercado — tudo em uma aba'],['mer-validade','Mercearia — Validade e vencimentos'],['mer-hortifruti','Mercearia — Hortifruti do dia'],
+  ['padaria','Padaria e Confeitaria — tudo em uma aba'],['pad-fornadas','Padaria — Fornadas do dia'],['pad-encomendas-bolos','Padaria — Encomendas de bolos e salgados'],
+  ['restaurante','Restaurante e Lanchonete — tudo em uma aba'],['res-cardapio','Restaurante — Cardápio e pratos do dia'],['res-reservas','Restaurante — Reservas de mesas'],
+  ['autopecas','Autopeças e Mecânica — tudo em uma aba'],['aut-aplicacao','Autopeças — Aplicação de peças por veículo'],['aut-orcamentos','Autopeças — Orçamentos da oficina'],
+  ['papelaria','Papelaria e Livraria — tudo em uma aba'],['pap-lista-escolar','Papelaria — Listas escolares'],['pap-copias','Papelaria — Cópias e impressões'],
+  ['eletronicos','Eletrônicos e Informática — tudo em uma aba'],['ele-serie-garantia','Eletrônicos — Número de série e garantia'],['ele-assistencia','Eletrônicos — Assistência técnica'],
+  ['moveis','Móveis e Decoração — tudo em uma aba'],['mov-entregas-montagem','Móveis — Entregas e montagem'],['mov-projetos','Móveis — Projetos de ambientes'],
+  ['pizzaria','Pizzaria e Delivery — tudo em uma aba'],['piz-sabores','Pizzaria — Sabores e tamanhos'],['piz-entregadores','Pizzaria — Entregadores e entregas'],
+  ['geral','Comércio em Geral — tudo em uma aba'],['ger-servicos','Comércio em Geral — Serviços prestados'],['ger-encomendas','Comércio em Geral — Encomendas'],
   ['gestao-sap','Contabilidade — DRE, Plano de contas, Balancete e Balanço'],['backup','Backup'],['admin','Administração'],['descontos-parceiros','Descontos de parceiros'],['atendimento','Atendimento'],['patrimonio','Patrimônio'],['imoveis','Imóveis'],['caixas-adm','Caixas (ADM)'],['configuracoes','Configurações (ADM)'],['acesso-remoto','Acesso remoto (ADM)']
 ];
 /* ===== SEGMENTO SEGURANÇA CORPORATIVA =====
@@ -13713,6 +13822,46 @@ const SEG_NOVOS = {
   vestuario: { titulo:'Vestuário e Calçados', telas:{
     'ves-grade': { titulo:'Tamanhos e Cores', colecao:'grade_tamanhos_cores', campos:[['nome','Produto'],['tamanho','Tamanho'],['cor','Cor'],['estoque','Estoque da variação'],['preco','Preço da variação (R$)'],['status','Status (Ativa/Inativa)'],['observacoes','Observações']] },
     'ves-condicional': { titulo:'Condicional', colecao:'condicionais', campos:[['nome','Cliente'],['telefone','Telefone / WhatsApp'],['pecas','Peças levadas'],['valor','Valor total (R$)'],['saida','Saída (AAAA-MM-DD)'],['devolucao','Devolução prevista (AAAA-MM-DD)'],['responsavel','Vendedor responsável'],['status','Status (Em condicional/Devolvido/Vendido/Vencido)'],['observacoes','Observações']] }
+  }},
+  acougue: { titulo:'Açougue e Casa de Carnes', telas:{
+    'aco-cortes': { titulo:'Tipos de cortes de carnes', colecao:'cortes_carnes', campos:[['nome','Corte (ex.: Picanha, Alcatra, Costela)'],['tipo','Tipo (Bovina/Suína/Aves/Ovina/Embutidos)'],['peca_origem','Peça de origem (ex.: traseiro, dianteiro)'],['preco_kg','Preço por kg (R$)'],['estoque_kg','Estoque (kg)'],['validade','Validade (AAAA-MM-DD)'],['fornecedor','Fornecedor / frigorífico'],['status','Status (Ativo/Inativo/Esgotado)'],['observacoes','Observações']] },
+    'aco-camara-fria': { titulo:'Câmara fria e validade', colecao:'camara_fria', campos:[['nome','Produto / peça na câmara'],['lote','Lote'],['entrada','Entrada (AAAA-MM-DD)'],['validade','Validade (AAAA-MM-DD)'],['quantidade_kg','Quantidade (kg)'],['temperatura','Temperatura da câmara (°C)'],['responsavel','Responsável pela conferência'],['status','Status (Dentro da validade/Vencendo/Vencido/Retirado)'],['observacoes','Observações']] }
+  }},
+  mercearia: { titulo:'Mercearia e Mercado', telas:{
+    'mer-validade': { titulo:'Validade e vencimentos', colecao:'validades_mercado', campos:[['nome','Produto'],['lote','Lote'],['validade','Validade (AAAA-MM-DD)'],['quantidade','Quantidade'],['fornecedor','Fornecedor'],['responsavel','Responsável pela conferência'],['status','Status (Dentro da validade/Vencendo/Vencido/Retirado)'],['observacoes','Observações']] },
+    'mer-hortifruti': { titulo:'Hortifruti do dia', colecao:'hortifruti', campos:[['nome','Produto hortifruti'],['tipo','Tipo (Frutas/Verduras/Legumes/Temperos)'],['quantidade','Quantidade'],['unidade_medida','Unidade (kg/unidade/maço/caixa)'],['preco','Preço (R$)'],['fornecedor','Fornecedor / feirante'],['data','Data da entrada (AAAA-MM-DD)'],['status','Status (Fresco/Promoção/Retirado)'],['observacoes','Observações']] }
+  }},
+  padaria: { titulo:'Padaria e Confeitaria', telas:{
+    'pad-fornadas': { titulo:'Fornadas do dia', colecao:'fornadas', campos:[['nome','Produto da fornada'],['quantidade','Quantidade'],['horario','Horário que sai do forno'],['responsavel','Padeiro responsável'],['data','Data (AAAA-MM-DD)'],['status','Status (Programada/No forno/Pronta/Esgotada)'],['observacoes','Observações']] },
+    'pad-encomendas-bolos': { titulo:'Encomendas de bolos e salgados', colecao:'encomendas_bolos', campos:[['nome','Cliente'],['telefone','Telefone / WhatsApp'],['produto','Bolo / salgado encomendado'],['valor','Valor (R$)'],['sinal','Sinal recebido (R$)'],['entrega','Entrega (AAAA-MM-DD)'],['horario','Horário da entrega'],['status','Status (Encomendado/Em produção/Pronto/Entregue/Cancelado)'],['observacoes','Observações']] }
+  }},
+  restaurante: { titulo:'Restaurante e Lanchonete', telas:{
+    'res-cardapio': { titulo:'Cardápio e pratos do dia', colecao:'cardapio', campos:[['nome','Prato / item do cardápio'],['tipo','Tipo (Entrada/Principal/Acompanhamento/Bebida/Sobremesa)'],['preco','Preço (R$)'],['data','Data do prato do dia (AAAA-MM-DD)'],['status','Status (Ativo/Pausado/Esgotado)'],['observacoes','Observações']] },
+    'res-reservas': { titulo:'Reservas de mesas', colecao:'reservas_mesas', campos:[['nome','Cliente'],['telefone','Telefone / WhatsApp'],['mesa','Mesa'],['pessoas','Quantidade de pessoas'],['data','Data (AAAA-MM-DD)'],['horario','Horário'],['status','Status (Reservada/Confirmada/Chegou/Cancelada/Faltou)'],['observacoes','Observações']] }
+  }},
+  autopecas: { titulo:'Autopeças e Mecânica', telas:{
+    'aut-aplicacao': { titulo:'Aplicação de peças por veículo', colecao:'aplicacao_pecas', campos:[['nome','Peça'],['codigo','Código / referência'],['veiculo','Veículo (marca/modelo)'],['ano','Ano do veículo'],['motor','Motor / versão'],['estoque','Estoque'],['preco','Preço (R$)'],['status','Status (Ativa/Inativa)'],['observacoes','Observações']] },
+    'aut-orcamentos': { titulo:'Orçamentos da oficina', colecao:'orcamentos_oficina', campos:[['nome','Cliente'],['telefone','Telefone / WhatsApp'],['veiculo','Veículo (marca/modelo/placa)'],['servico','Serviço / peças orçadas'],['valor','Valor do orçamento (R$)'],['data','Data (AAAA-MM-DD)'],['validade','Validade do orçamento (AAAA-MM-DD)'],['status','Status (Orçado/Aprovado/Em execução/Pronto/Recusado)'],['observacoes','Observações']] }
+  }},
+  papelaria: { titulo:'Papelaria e Livraria', telas:{
+    'pap-lista-escolar': { titulo:'Listas escolares', colecao:'listas_escolares', campos:[['nome','Aluno / cliente'],['telefone','Telefone / WhatsApp'],['escola','Escola / série'],['itens','Itens da lista'],['valor','Valor total (R$)'],['entrega','Entrega (AAAA-MM-DD)'],['status','Status (Recebida/Separando/Pronta/Entregue)'],['observacoes','Observações']] },
+    'pap-copias': { titulo:'Cópias e impressões', colecao:'copias_impressoes', campos:[['nome','Cliente'],['telefone','Telefone / WhatsApp'],['tipo','Tipo (Cópia/Impressão/Encadernação/Plastificação)'],['quantidade','Quantidade de páginas/cópias'],['valor','Valor (R$)'],['entrega','Entrega (AAAA-MM-DD)'],['status','Status (Pedido/Em produção/Pronto/Entregue)'],['observacoes','Observações']] }
+  }},
+  eletronicos: { titulo:'Eletrônicos e Informática', telas:{
+    'ele-serie-garantia': { titulo:'Número de série e garantia', colecao:'series_garantias', campos:[['nome','Produto'],['serie','Número de série / IMEI'],['cliente','Cliente'],['telefone','Telefone / WhatsApp'],['data_venda','Data da venda (AAAA-MM-DD)'],['garantia_ate','Garantia até (AAAA-MM-DD)'],['status','Status (Em garantia/Fora da garantia/Acionada)'],['observacoes','Observações']] },
+    'ele-assistencia': { titulo:'Assistência técnica', colecao:'assistencia_tecnica', campos:[['nome','Cliente'],['telefone','Telefone / WhatsApp'],['aparelho','Aparelho / equipamento'],['defeito','Defeito relatado'],['valor','Valor do conserto (R$)'],['entrada','Entrada (AAAA-MM-DD)'],['previsao','Previsão de entrega (AAAA-MM-DD)'],['status','Status (Recebido/Em análise/Orçado/Em conserto/Pronto/Entregue)'],['observacoes','Observações']] }
+  }},
+  moveis: { titulo:'Móveis e Decoração', telas:{
+    'mov-entregas-montagem': { titulo:'Entregas e montagem', colecao:'entregas_montagem', campos:[['nome','Cliente'],['telefone','Telefone / WhatsApp'],['endereco','Endereço de entrega'],['produto','Móvel / pedido'],['data','Data da entrega (AAAA-MM-DD)'],['horario','Horário'],['montador','Montador responsável'],['status','Status (Agendada/Em rota/Entregue/Montado/Reagendar)'],['observacoes','Observações']] },
+    'mov-projetos': { titulo:'Projetos de ambientes', colecao:'projetos_ambientes', campos:[['nome','Cliente'],['telefone','Telefone / WhatsApp'],['ambiente','Ambiente (Cozinha/Quarto/Sala/Escritório)'],['descricao','Descrição do projeto'],['valor','Valor do projeto (R$)'],['prazo','Prazo (AAAA-MM-DD)'],['responsavel','Projetista responsável'],['status','Status (Orçamento/Aprovado/Em produção/Instalado)'],['observacoes','Observações']] }
+  }},
+  pizzaria: { titulo:'Pizzaria e Delivery', telas:{
+    'piz-sabores': { titulo:'Sabores e tamanhos', colecao:'sabores_pizzas', campos:[['nome','Sabor'],['tipo','Tipo (Tradicional/Especial/Doce)'],['ingredientes','Ingredientes'],['preco_p','Preço P (R$)'],['preco_m','Preço M (R$)'],['preco_g','Preço G (R$)'],['status','Status (Ativo/Pausado)'],['observacoes','Observações']] },
+    'piz-entregadores': { titulo:'Entregadores e entregas', colecao:'entregadores', campos:[['nome','Entregador'],['telefone','Telefone / WhatsApp'],['veiculo','Veículo / placa'],['entregas_dia','Entregas do dia'],['taxa_entrega','Taxa por entrega (R$)'],['status','Status (Ativo/Folga/Inativo)'],['observacoes','Observações']] }
+  }},
+  geral: { titulo:'Comércio em Geral', telas:{
+    'ger-servicos': { titulo:'Serviços prestados', colecao:'servicos_geral', campos:[['nome','Cliente'],['telefone','Telefone / WhatsApp'],['servico','Serviço prestado'],['valor','Valor (R$)'],['data','Data (AAAA-MM-DD)'],['responsavel','Responsável'],['status','Status (Agendado/Em execução/Concluído/Cancelado)'],['observacoes','Observações']] },
+    'ger-encomendas': { titulo:'Encomendas', colecao:'encomendas_geral', campos:[['nome','Cliente'],['telefone','Telefone / WhatsApp'],['produto','Produto encomendado'],['valor','Valor (R$)'],['sinal','Sinal recebido (R$)'],['entrega','Entrega (AAAA-MM-DD)'],['status','Status (Encomendado/Separando/Pronto/Entregue/Cancelado)'],['observacoes','Observações']] }
   }}
 };
 function segNovoDoView(view){
@@ -13950,6 +14099,16 @@ const GRUPOS_PERMISSAO_UI=[
  ['Hospital e Clínica',['hospital','hosp-prontuario','hosp-leitos','hosp-agenda']],
  ['Farmácia e Drogaria',['farmacia','far-receituario','far-validade']],
  ['Vestuário e Calçados',['vestuario','ves-grade','ves-condicional']],
+ ['Açougue e Casa de Carnes',['acougue', 'aco-cortes', 'aco-camara-fria']],
+ ['Mercearia e Mercado',['mercearia', 'mer-validade', 'mer-hortifruti']],
+ ['Padaria e Confeitaria',['padaria', 'pad-fornadas', 'pad-encomendas-bolos']],
+ ['Restaurante e Lanchonete',['restaurante', 'res-cardapio', 'res-reservas']],
+ ['Autopeças e Mecânica',['autopecas', 'aut-aplicacao', 'aut-orcamentos']],
+ ['Papelaria e Livraria',['papelaria', 'pap-lista-escolar', 'pap-copias']],
+ ['Eletrônicos e Informática',['eletronicos', 'ele-serie-garantia', 'ele-assistencia']],
+ ['Móveis e Decoração',['moveis', 'mov-entregas-montagem', 'mov-projetos']],
+ ['Pizzaria e Delivery',['pizzaria', 'piz-sabores', 'piz-entregadores']],
+ ['Comércio em Geral',['geral', 'ger-servicos', 'ger-encomendas']],
  ['Gestão e sistema',['gerente','controle-matriz','autorizacoes','auditoria','backup','admin','configuracoes','acesso-remoto','suporte_tecnico','ti-suporte','lgpd_aceite']]
 ];
 function htmlModulosPermissaoAgrupados(){

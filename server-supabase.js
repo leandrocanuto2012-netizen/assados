@@ -42,7 +42,6 @@ const masterIndicadores = require('./master-indicadores');
 const segOperacao = require('./seg-operacao');
 const modulosDependencias = require('./modulos-dependencias');
 const dominioLoja = require('./dominio-loja');
-const funcionarioEmail = require('./funcionario-email');
 const fiscalReforma = require('./fiscal-reforma');
 let nodemailer, XLSX, docx;
 try { nodemailer = require('nodemailer'); } catch(e) { console.log('nodemailer não instalado - email desativado'); }
@@ -12737,10 +12736,22 @@ const SEGMENTOS_NOVOS_COLECOES = {
      aba unica/JSON por empresa das telas de segmento existentes. */
   hospital: ['prontuarios', 'leitos', 'agenda_consultas'],
   farmacia: ['receituario_controlado', 'validades'],
-  vestuario: ['grade_tamanhos_cores', 'condicionais']
+  vestuario: ['grade_tamanhos_cores', 'condicionais'],
+  /* Segmentos no menu do Master (Leandro 17/12): todos os 17 com aba
+     especifica, mesmo padrao JSON por empresa. */
+  acougue: ['cortes_carnes', 'camara_fria'],
+  mercearia: ['validades_mercado', 'hortifruti'],
+  padaria: ['fornadas', 'encomendas_bolos'],
+  restaurante: ['cardapio', 'reservas_mesas'],
+  autopecas: ['aplicacao_pecas', 'orcamentos_oficina'],
+  papelaria: ['listas_escolares', 'copias_impressoes'],
+  eletronicos: ['series_garantias', 'assistencia_tecnica'],
+  moveis: ['entregas_montagem', 'projetos_ambientes'],
+  pizzaria: ['sabores_pizzas', 'entregadores'],
+  geral: ['servicos_geral', 'encomendas_geral']
 };
 /* Prefixo dos modulos tipicos por segmento (liberacao do master vale). */
-const PREFIXO_MODULOS_SEGMENTO = { igrejas: 'ig-', condominios: 'cond-', imobiliaria: 'imob-', hospital: 'hosp-', farmacia: 'far-', vestuario: 'ves-' };
+const PREFIXO_MODULOS_SEGMENTO = { igrejas: 'ig-', condominios: 'cond-', imobiliaria: 'imob-', hospital: 'hosp-', farmacia: 'far-', vestuario: 'ves-', acougue: 'aco-', mercearia: 'mer-', padaria: 'pad-', restaurante: 'res-', autopecas: 'aut-', papelaria: 'pap-', eletronicos: 'ele-', moveis: 'mov-', pizzaria: 'piz-', geral: 'ger-' };
 function lerSegmentoNovo(segmento, empresaId) {
   const dados = lerJSONConfig('segmento_' + segmento, {}, empresaId);
   const saida = {};
@@ -13832,22 +13843,6 @@ function sanitizarFuncionario(body) {
 // GET também remove `senha` (registros antigos em memória ainda podem trazer
 // a senha em texto puro); o mapeamento salario_base -> salario é do remoto.
 app.get('/api/funcionarios', (req, res) => res.json({ funcionarios: daEmpresa(req, DB.funcionarios || []).map(({ senha_hash, ultimas_senhas, senha, ...f }) => ({ ...f, salario: f.salario_base ?? f.salario ?? 0, unidade_nome: (daEmpresa(req, DB.unidades || []).find(u => u.id === f.unidade_id) || {}).nome, filiais_liberadas: (lerMapaFiliaisServidor(req)[String(f.id)] || []) })) }));
-// E-mail fixo do funcionario (Leandro 17/12): criado no cadastro
-// (nome.sobrenome@dominio da empresa; dominio proprio ativo da loja quando
-// existe, senao <slug>.lcadvisory.com.br), unico na empresa e imutavel
-// depois de criado. Funcionario antigo com e-mail mantem o dele; antigo
-// sem e-mail ganha um na primeira edicao e ele fica fixo dai em diante.
-function gerarEmailNovoFuncionario(req, campos) {
-  const empresaId = empresaIdDe(req);
-  let dominioProprio = '';
-  try {
-    const cfg = lerConfigSite(empresaId) || {};
-    if (cfg.dominio_status === 'ativo') dominioProprio = cfg.dominio_proprio || '';
-  } catch (e) { /* sem config: usa o dominio padrao da empresa */ }
-  const dominio = funcionarioEmail.dominioEmailEmpresa(slugBaseLoja(nomePublicoEmpresa(empresaId)), dominioProprio);
-  const existentes = daEmpresa(req, DB.funcionarios || []).map(f => f.email);
-  return funcionarioEmail.gerarEmailFuncionario({ nome: campos.nome, matricula: campos.matricula, dominio, existentes });
-}
 app.post('/api/funcionarios/salvar', (req, res) => {
   // Criar/promover administrador só com sessão de administrador (matriz ou nível 6).
   if (payloadDefineAdmin(req.body) && !ehAdminTotal(req.usuario)) {
@@ -13866,8 +13861,6 @@ app.post('/api/funcionarios/salvar', (req, res) => {
   // (antes virava hoje em silêncio) e e-mail malformado são recusados
   // com mensagem clara; nome é obrigatório na criação.
   const idParaValidar = (req.body && req.body.id !== null && req.body.id !== undefined && req.body.id !== '') ? req.body.id : null;
-  // Na criacao o e-mail e gerado pelo servidor; o do payload nao e validado nem usado.
-  if (idParaValidar === null) delete campos.email;
   const erroFunc = validarTextosGenericos(campos)
     || validarCamposEscalares(campos, ['ultimas_senhas'])
     || validarTexto(campos, 'matricula', 'Matrícula', { max: 60 })
@@ -13895,40 +13888,24 @@ app.post('/api/funcionarios/salvar', (req, res) => {
     const ex = daEmpresa(req, DB.funcionarios || []).find(f => f.id == idInformado);
     if (!ex) return responderErro(res, 404, 'Funcionário não encontrado — recarregue a lista e tente de novo.');
     if (!conferirVersaoRegistro(req, res, 'funcionarios', ex)) return;
-    // E-mail fixo: depois de criado nunca muda (nem apagar, nem trocar).
-    const emailAtual = String(ex.email || '').trim();
-    if (emailAtual) {
-      if (campos.email !== undefined && String(campos.email || '').trim().toLowerCase() !== emailAtual.toLowerCase()) {
-        return res.status(400).json({ sucesso: false, erro_codigo: 'email-funcionario-fixo', erro: 'O e-mail do funcionário é fixo (' + emailAtual + ') e não pode ser alterado.' });
-      }
-      campos.email = emailAtual;
-    } else {
-      // Antigo sem e-mail: cria agora (com o nome/matrícula resultantes) e fixa.
-      campos.email = gerarEmailNovoFuncionario(req, { nome: campos.nome || ex.nome, matricula: campos.matricula || ex.matricula });
-    }
     Object.assign(ex, campos);
     // Remove restos de texto puro de registros criados antes da v13, para
     // o upsert não voltar a falhar e o GET não expor a senha.
     delete ex.senha; delete ex.senha_usuario; delete ex.__qrValidado; delete ex.foto_cracha; delete ex.salario;
     const versaoFunc = avancarVersaoRegistro(req, 'funcionarios', ex.id);
     saveDB();
-    const relido = daEmpresa(req, DB.funcionarios || []).find(f => f.id == ex.id) || ex;
-    return res.json({ sucesso: true, id: ex.id, email: relido.email || '', role: relido.role || '', nivel_permissao: relido.nivel_permissao ?? null, versao_registro: versaoFunc });
+    return res.json({ sucesso: true, id: ex.id, versao_registro: versaoFunc });
   }
   const repetidoFunc = idempotenciaBuscar(req, 'funcionarios');
   if (repetidoFunc) {
     const jaCriado = daEmpresa(req, DB.funcionarios || []).find(f => String(f.id) === String(repetidoFunc.id));
     if (jaCriado) return res.json({ sucesso: true, id: jaCriado.id, versao_registro: versaoAtualRegistro(req, 'funcionarios', jaCriado.id), repetido: true });
   }
-  // E-mail criado na hora do cadastro (o que vier no payload nao manda):
-  // nome.sobrenome@dominio da empresa, unico na empresa, fixo dai em diante.
-  campos.email = gerarEmailNovoFuncionario(req, campos);
   const novo = { id: nextId('funcionarios'), ...campos, status: 'ATIVO', data_admissao: campos.data_admissao || hoje() };
   DB.funcionarios.push(carimbarEmpresa(req, novo));
   idempotenciaRegistrar(req, 'funcionarios', 'funcionarios', novo.id);
   saveDB();
-  const relidoNovo = daEmpresa(req, DB.funcionarios || []).find(f => f.id == novo.id) || novo;
-  res.json({ sucesso: true, id: novo.id, email: relidoNovo.email || '', role: relidoNovo.role || '', nivel_permissao: relidoNovo.nivel_permissao ?? null, versao_registro: 1 });
+  res.json({ sucesso: true, id: novo.id, versao_registro: 1 });
 });
 
 // v11: excluir funcionário de verdade (antes só existia arquivar).
@@ -20682,7 +20659,7 @@ const SEGMENTOS_EMPRESA = {
   imobiliaria: 'Imobiliária',
   geral: 'Comércio em Geral'
 };
-const SEGMENTOS_ALIMENTACAO = ['acougue', 'mercearia', 'padaria', 'restaurante'];
+const SEGMENTOS_ALIMENTACAO = ['acougue', 'mercearia', 'padaria', 'restaurante', 'pizzaria'];
 // ===== PRIMEIRO ACESSO (2026-12-15): segmento -> módulos -> faixa =====
 // Se o segmento não foi escolhido no criar-conta, o ADM escolhe ao
 // entrar; depois escolhe os módulos que vai utilizar (do mapa do
@@ -20694,23 +20671,23 @@ const SEGMENTOS_ALIMENTACAO = ['acougue', 'mercearia', 'padaria', 'restaurante']
 const MODULOS_BASE_PRIMEIRO_ACESSO = ['dashboard', 'caixa', 'pdv', 'vendas', 'pedidos-site', 'estoque', 'compras', 'contas', 'financeiro', 'fluxo-caixa', 'notas-fiscais', 'notas', 'boletos', 'clientes', 'crm', 'clientes-crm', 'crm_leads', 'funcionarios', 'ponto', 'fornecedores', 'checklists', 'meeting', 'agenda', 'post-its', 'calculadora', 'configuracoes', 'integracoes', 'transporte', 'patrimonio', 'imoveis', 'unidades', 'seguranca', 'corretores', 'ia-vendas', 'meta-ia', 'bot-config', 'bot-celular'];
 const MODULOS_ALIMENTACAO_PRIMEIRO_ACESSO = ['comandas', 'comandas-mesas', 'fichas-tecnicas', 'ordens-servico', 'producao', 'producao-controle'];
 const MODULOS_EXTRAS_PRIMEIRO_ACESSO = {
-  acougue: ['comandas', 'pedidos', 'fichas-tecnicas', 'producao', 'producao-controle', 'eventos'],
-  mercearia: ['pedidos', 'pedidos-site'],
-  padaria: ['comandas', 'fichas-tecnicas', 'producao', 'producao-controle', 'pedidos', 'eventos'],
-  restaurante: ['comandas', 'comandas-mesas', 'pedidos-site', 'ifood', 'fichas-tecnicas', 'producao', 'eventos'],
+  acougue: ['comandas', 'pedidos', 'fichas-tecnicas', 'producao', 'producao-controle', 'eventos', 'aco-cortes', 'aco-camara-fria'],
+  mercearia: ['pedidos', 'pedidos-site', 'mer-validade', 'mer-hortifruti'],
+  padaria: ['comandas', 'fichas-tecnicas', 'producao', 'producao-controle', 'pedidos', 'eventos', 'pad-fornadas', 'pad-encomendas-bolos'],
+  restaurante: ['comandas', 'comandas-mesas', 'pedidos-site', 'ifood', 'fichas-tecnicas', 'producao', 'eventos', 'res-cardapio', 'res-reservas'],
   vestuario: ['pedidos', 'pedidos-site', 'ves-grade', 'ves-condicional'],
-  autopecas: ['ordens-servico', 'estoque-wms', 'transporte'],
+  autopecas: ['ordens-servico', 'estoque-wms', 'transporte', 'aut-aplicacao', 'aut-orcamentos'],
   farmacia: ['estoque-wms', 'far-receituario', 'far-validade'],
-  papelaria: [],
-  eletronicos: ['ordens-servico', 'estoque-wms'],
-  moveis: ['pedidos', 'ordens-servico', 'transporte'],
-  pizzaria: ['comandas', 'comandas-mesas', 'pedidos', 'pedidos-site', 'ifood', 'fichas-tecnicas', 'producao', 'eventos'],
+  papelaria: ['pap-lista-escolar', 'pap-copias'],
+  eletronicos: ['ordens-servico', 'estoque-wms', 'ele-serie-garantia', 'ele-assistencia'],
+  moveis: ['pedidos', 'ordens-servico', 'transporte', 'mov-entregas-montagem', 'mov-projetos'],
+  pizzaria: ['comandas', 'comandas-mesas', 'pedidos', 'pedidos-site', 'ifood', 'fichas-tecnicas', 'producao', 'eventos', 'piz-sabores', 'piz-entregadores'],
   hospital: ['estoque-wms', 'ordens-servico', 'hosp-prontuario', 'hosp-leitos', 'hosp-agenda'],
   seguranca_corporativa: ['seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto'],
   igrejas: ['ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio'],
   condominios: ['cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos'],
   imobiliaria: ['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes'],
-  geral: []
+  geral: ['ger-servicos', 'ger-encomendas']
 };
 const FAIXAS_FUNCIONARIOS_PRIMEIRO_ACESSO = ['1-2', '3-5', '6-500', 'mais-500'];
 /* Padrao pertinente por segmento (regra do dono 2026-12-17) — espelha dashboard. */
@@ -20718,23 +20695,23 @@ const _GESTAO_SRV=['dashboard','configuracoes','clientes','crm','funcionarios','
 const _COMERCIO_SRV=[..._GESTAO_SRV,'caixa','pdv','vendas','estoque','compras','boletos','notas-fiscais','notas','clientes-crm','crm_leads','patrimonio','transporte','ia-vendas','meta-ia'];
 const _SEG_SRV=[..._GESTAO_SRV,'seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto','transporte','patrimonio','clientes-crm','crm_leads','boletos','notas-fiscais'];
 const MODULOS_PADRAO_SEGMENTO_SRV = {
-  acougue:[..._COMERCIO_SRV,'comandas','pedidos','fichas-tecnicas','producao','producao-controle','eventos'],
-  mercearia:[..._COMERCIO_SRV,'pedidos'],
-  padaria:[..._COMERCIO_SRV,'comandas','fichas-tecnicas','producao','producao-controle','pedidos','eventos'],
-  restaurante:[..._COMERCIO_SRV,'comandas','comandas-mesas','ifood','fichas-tecnicas','producao','eventos'],
+  acougue:[..._COMERCIO_SRV,'comandas','pedidos','fichas-tecnicas','producao','producao-controle','eventos','aco-cortes','aco-camara-fria'],
+  mercearia:[..._COMERCIO_SRV,'pedidos','mer-validade','mer-hortifruti'],
+  padaria:[..._COMERCIO_SRV,'comandas','fichas-tecnicas','producao','producao-controle','pedidos','eventos','pad-fornadas','pad-encomendas-bolos'],
+  restaurante:[..._COMERCIO_SRV,'comandas','comandas-mesas','ifood','fichas-tecnicas','producao','eventos','res-cardapio','res-reservas'],
   vestuario:[..._COMERCIO_SRV,'pedidos','ves-grade','ves-condicional'],
-  autopecas:[..._COMERCIO_SRV,'ordens-servico','estoque-wms'],
+  autopecas:[..._COMERCIO_SRV,'ordens-servico','estoque-wms','aut-aplicacao','aut-orcamentos'],
   farmacia:[..._COMERCIO_SRV,'estoque-wms','far-receituario','far-validade'],
-  papelaria:[..._COMERCIO_SRV],
-  eletronicos:[..._COMERCIO_SRV,'ordens-servico','estoque-wms'],
-  moveis:[..._COMERCIO_SRV,'pedidos','ordens-servico'],
-  pizzaria:[..._COMERCIO_SRV,'comandas','comandas-mesas','pedidos','ifood','fichas-tecnicas','producao','eventos'],
+  papelaria:[..._COMERCIO_SRV,'pap-lista-escolar','pap-copias'],
+  eletronicos:[..._COMERCIO_SRV,'ordens-servico','estoque-wms','ele-serie-garantia','ele-assistencia'],
+  moveis:[..._COMERCIO_SRV,'pedidos','ordens-servico','mov-entregas-montagem','mov-projetos'],
+  pizzaria:[..._COMERCIO_SRV,'comandas','comandas-mesas','pedidos','ifood','fichas-tecnicas','producao','eventos','piz-sabores','piz-entregadores'],
   hospital:[..._GESTAO_SRV,'estoque-wms','ordens-servico','patrimonio','compras','estoque','hosp-prontuario','hosp-leitos','hosp-agenda'],
   seguranca_corporativa:_SEG_SRV,
   igrejas:[..._GESTAO_SRV,'ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio','eventos','patrimonio'],
   condominios:[..._GESTAO_SRV,'cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos','patrimonio','boletos','notas-fiscais','compras'],
   imobiliaria:[..._GESTAO_SRV,'imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes','corretores','clientes-crm','crm_leads','boletos','patrimonio','imoveis'],
-  geral:[..._COMERCIO_SRV]
+  geral:[..._COMERCIO_SRV,'ger-servicos','ger-encomendas']
 };
 /* Universais (regra do dono 2026-12-17): site/loja, bot e IA TODOS
    devem ter — sempre ativos em qualquer segmento/empresa, inclusive
@@ -20753,7 +20730,17 @@ function comModulosUniversais(modulos){
 const MODULOS_TIPICOS_SEGMENTO_SRV = {
   hospital: ['hosp-prontuario', 'hosp-leitos', 'hosp-agenda'],
   farmacia: ['far-receituario', 'far-validade'],
-  vestuario: ['ves-grade', 'ves-condicional']
+  vestuario: ['ves-grade', 'ves-condicional'],
+  acougue: ['aco-cortes', 'aco-camara-fria'],
+  mercearia: ['mer-validade', 'mer-hortifruti'],
+  padaria: ['pad-fornadas', 'pad-encomendas-bolos'],
+  restaurante: ['res-cardapio', 'res-reservas'],
+  autopecas: ['aut-aplicacao', 'aut-orcamentos'],
+  papelaria: ['pap-lista-escolar', 'pap-copias'],
+  eletronicos: ['ele-serie-garantia', 'ele-assistencia'],
+  moveis: ['mov-entregas-montagem', 'mov-projetos'],
+  pizzaria: ['piz-sabores', 'piz-entregadores'],
+  geral: ['ger-servicos', 'ger-encomendas']
 };
 function comModulosTipicosDoSegmento(modulos, segmento){
   const tipicos = MODULOS_TIPICOS_SEGMENTO_SRV[String(segmento || '').trim()] || [];
@@ -20833,7 +20820,8 @@ const DEPENDENCIAS_MODULOS_PRIMEIRO_ACESSO = {
   'imob-alugueis': ['imob-contratos', 'contas'], 'imob-visitas': ['imob-imoveis', 'agenda'],
   'imob-comissoes': ['imob-contratos', 'contas', 'corretores'],
   'hosp-leitos': ['hosp-prontuario'], 'hosp-agenda': ['hosp-prontuario', 'agenda'],
-  'far-validade': ['estoque'], 'ves-condicional': ['clientes', 'estoque']
+  'far-validade': ['estoque'], 'ves-condicional': ['clientes', 'estoque'],
+  'aco-cortes': ['estoque'], 'aco-camara-fria': ['estoque'], 'mer-validade': ['estoque'], 'mer-hortifruti': ['estoque'], 'pad-fornadas': ['producao'], 'pad-encomendas-bolos': ['clientes'], 'res-cardapio': ['fichas-tecnicas'], 'res-reservas': ['clientes', 'agenda'], 'aut-aplicacao': ['estoque'], 'aut-orcamentos': ['clientes', 'estoque'], 'pap-lista-escolar': ['clientes', 'estoque'], 'pap-copias': ['clientes'], 'ele-serie-garantia': ['clientes', 'estoque'], 'ele-assistencia': ['clientes', 'estoque'], 'mov-entregas-montagem': ['clientes', 'transporte'], 'mov-projetos': ['clientes'], 'piz-sabores': ['fichas-tecnicas'], 'piz-entregadores': ['transporte'], 'ger-servicos': ['clientes'], 'ger-encomendas': ['clientes', 'estoque']
 };
 function fecharDependenciasPrimeiroAcesso(modulos, permitidos) {
   const resultado = new Set(modulos);
