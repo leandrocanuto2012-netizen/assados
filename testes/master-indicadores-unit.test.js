@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { indicadoresMaster } = require('../master-indicadores');
+const { indicadoresMaster, empresasClienteMaster, ehEmpresaPlataformaMaster } = require('../master-indicadores');
 const agora = Date.parse('2026-12-17T18:00:00-03:00');
 const empresas = [
   { empresa_id: 1, nome: 'Assados', segmento: 'acougue', situacao: 'isenta', status: 'ATIVO' },
@@ -35,4 +35,26 @@ test('master soma todos os segmentos, sem vinculo de caixa com Assados', () => {
 test('vazio honesto', () => {
   const r = indicadoresMaster({});
   assert.deepEqual([r.total_empresas, r.empresas_ligadas, r.empresas_online, r.saldo_total_ativas], [0, 0, 0, 0]);
+});
+test('Master nao conta como ERP; Assados cliente continua contada', () => {
+  const plataforma = { empresa_id: 99, nome: 'Master Plataforma', papel: 'plataforma_master', segmento: 'geral', situacao: 'ativa', status: 'ATIVO' };
+  assert.equal(ehEmpresaPlataformaMaster(plataforma), true);
+  assert.deepEqual(empresasClienteMaster([...empresas, plataforma]).map(e => e.empresa_id), [1, 2, 3, 4, 5]);
+  const r = indicadoresMaster({
+    empresas: [...empresas, plataforma],
+    movCaixa: [...mov, { empresa_id: 99, meio_pagamento: 'Pix', natureza: 'CREDITO', valor: 100000 }],
+    sessoes: [
+      // Master na Assados e na plataforma: nao marca nenhuma online.
+      { funcionario_id: 'adm', empresa_id: 1, expira_em: '2026-12-17T23:00:00-03:00', ultimo_uso: '2026-12-17T17:59:00-03:00' },
+      { matricula: 'geral:adm', empresa_id: 99, expira_em: '2026-12-17T23:00:00-03:00', ultimo_uso: '2026-12-17T17:59:00-03:00' },
+      // Usuario comum da padaria marca so a padaria.
+      { funcionario_id: 'pad-1', empresa_id: 2, expira_em: '2026-12-17T23:00:00-03:00', ultimo_uso: '2026-12-17T17:58:00-03:00' }
+    ],
+    agoraMs: agora,
+    masterFuncionarioIds: ['adm']
+  });
+  assert.equal(r.total_empresas, 5);
+  assert.equal(r.empresas_ligadas, 3);
+  assert.equal(r.empresas_online, 1);
+  assert.equal(r.saldo_total_ativas, -1400);
 });

@@ -658,7 +658,7 @@ function filtrarLista(lista, unidadeIds) {
   });
 }
 
-const CHAVES_SEM_FILTRO = new Set(['itens', 'produtos', 'dados_json', 'resumo', 'totais', 'alertas', 'modulos', 'permissoes', 'configuracoes']);
+const CHAVES_SEM_FILTRO = new Set(['itens', 'produtos', 'dados_json', 'resumo', 'totais', 'alertas', 'modulos', 'permissoes', 'configuracoes', 'empresas_master']);
 
 // Multinegócio: mesma rede de segurança, por empresa. Só filtra listas em
 // que os registros têm empresa_id (catálogo/config sem empresa_id passa);
