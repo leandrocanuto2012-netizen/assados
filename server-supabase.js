@@ -11808,8 +11808,18 @@ function segCorporativaPublica(dados, empresaId) {
   return copia;
 }
 function exigirSegmentoSeguranca(req, res) {
+  /* 2026-12-17: menu ja mostrava a aba para master e para empresa que
+     marcou modulos seg-* em Modulos ativos (qualquer segmento), mas o
+     servidor recusava fora do segmento — modulo 'nao aparecia'/nao
+     abria. Agora as tres vias valem igual no servidor, com isolamento
+     por empresa mantido. */
+  if (req.usuario && req.usuario.master === true) return true;
   if (segmentoEmpresa(empresaIdDe(req)) === 'seguranca_corporativa') return true;
-  res.status(400).json({ sucesso: false, erro: 'Este módulo só vale para o segmento Segurança Corporativa. Publique o segmento em Configurações > Segmento.' });
+  try {
+    const est = estadoPrimeiroAcesso(empresaIdDe(req));
+    if (est && Array.isArray(est.modulos) && est.modulos.some(m => String(m).startsWith('seg-'))) return true;
+  } catch (e) {}
+  res.status(400).json({ sucesso: false, erro: 'Segurança Corporativa não está ativa nesta empresa. Ative em Configurações > Segmento e módulos > Módulos ativos (marque Segurança Corporativa) ou publique o segmento Segurança Corporativa.' });
   return false;
 }
 app.get('/api/seg-corporativa', (req, res) => {
