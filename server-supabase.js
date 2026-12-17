@@ -42,6 +42,7 @@ const masterIndicadores = require('./master-indicadores');
 const segOperacao = require('./seg-operacao');
 const modulosDependencias = require('./modulos-dependencias');
 const dominioLoja = require('./dominio-loja');
+const funcionarioEmail = require('./funcionario-email');
 const fiscalReforma = require('./fiscal-reforma');
 let nodemailer, XLSX, docx;
 try { nodemailer = require('nodemailer'); } catch(e) { console.log('nodemailer não instalado - email desativado'); }
@@ -13654,6 +13655,22 @@ function sanitizarFuncionario(body) {
 // GET também remove `senha` (registros antigos em memória ainda podem trazer
 // a senha em texto puro); o mapeamento salario_base -> salario é do remoto.
 app.get('/api/funcionarios', (req, res) => res.json({ funcionarios: daEmpresa(req, DB.funcionarios || []).map(({ senha_hash, ultimas_senhas, senha, ...f }) => ({ ...f, salario: f.salario_base ?? f.salario ?? 0, unidade_nome: (daEmpresa(req, DB.unidades || []).find(u => u.id === f.unidade_id) || {}).nome, filiais_liberadas: (lerMapaFiliaisServidor(req)[String(f.id)] || []) })) }));
+// E-mail fixo do funcionario (Leandro 17/12): criado no cadastro
+// (nome.sobrenome@dominio da empresa; dominio proprio ativo da loja quando
+// existe, senao <slug>.lcadvisory.com.br), unico na empresa e imutavel
+// depois de criado. Funcionario antigo com e-mail mantem o dele; antigo
+// sem e-mail ganha um na primeira edicao e ele fica fixo dai em diante.
+function gerarEmailNovoFuncionario(req, campos) {
+  const empresaId = empresaIdDe(req);
+  let dominioProprio = '';
+  try {
+    const cfg = lerConfigSite(empresaId) || {};
+    if (cfg.dominio_status === 'ativo') dominioProprio = cfg.dominio_proprio || '';
+  } catch (e) { /* sem config: usa o dominio padrao da empresa */ }
+  const dominio = funcionarioEmail.dominioEmailEmpresa(slugBaseLoja(nomePublicoEmpresa(empresaId)), dominioProprio);
+  const existentes = daEmpresa(req, DB.funcionarios || []).map(f => f.email);
+  return funcionarioEmail.gerarEmailFuncionario({ nome: campos.nome, matricula: campos.matricula, dominio, existentes });
+}
 app.post('/api/funcionarios/salvar', (req, res) => {
   // Criar/promover administrador só com sessão de administrador (matriz ou nível 6).
   if (payloadDefineAdmin(req.body) && !ehAdminTotal(req.usuario)) {
@@ -13672,6 +13689,8 @@ app.post('/api/funcionarios/salvar', (req, res) => {
   // (antes virava hoje em silêncio) e e-mail malformado são recusados
   // com mensagem clara; nome é obrigatório na criação.
   const idParaValidar = (req.body && req.body.id !== null && req.body.id !== undefined && req.body.id !== '') ? req.body.id : null;
+  // Na criacao o e-mail e gerado pelo servidor; o do payload nao e validado nem usado.
+  if (idParaValidar === null) delete campos.email;
   const erroFunc = validarTextosGenericos(campos)
     || validarCamposEscalares(campos, ['ultimas_senhas'])
     || validarTexto(campos, 'matricula', 'Matrícula', { max: 60 })
@@ -13699,24 +13718,40 @@ app.post('/api/funcionarios/salvar', (req, res) => {
     const ex = daEmpresa(req, DB.funcionarios || []).find(f => f.id == idInformado);
     if (!ex) return responderErro(res, 404, 'Funcionário não encontrado — recarregue a lista e tente de novo.');
     if (!conferirVersaoRegistro(req, res, 'funcionarios', ex)) return;
+    // E-mail fixo: depois de criado nunca muda (nem apagar, nem trocar).
+    const emailAtual = String(ex.email || '').trim();
+    if (emailAtual) {
+      if (campos.email !== undefined && String(campos.email || '').trim().toLowerCase() !== emailAtual.toLowerCase()) {
+        return res.status(400).json({ sucesso: false, erro_codigo: 'email-funcionario-fixo', erro: 'O e-mail do funcionário é fixo (' + emailAtual + ') e não pode ser alterado.' });
+      }
+      campos.email = emailAtual;
+    } else {
+      // Antigo sem e-mail: cria agora (com o nome/matrícula resultantes) e fixa.
+      campos.email = gerarEmailNovoFuncionario(req, { nome: campos.nome || ex.nome, matricula: campos.matricula || ex.matricula });
+    }
     Object.assign(ex, campos);
     // Remove restos de texto puro de registros criados antes da v13, para
     // o upsert não voltar a falhar e o GET não expor a senha.
     delete ex.senha; delete ex.senha_usuario; delete ex.__qrValidado; delete ex.foto_cracha; delete ex.salario;
     const versaoFunc = avancarVersaoRegistro(req, 'funcionarios', ex.id);
     saveDB();
-    return res.json({ sucesso: true, id: ex.id, versao_registro: versaoFunc });
+    const relido = daEmpresa(req, DB.funcionarios || []).find(f => f.id == ex.id) || ex;
+    return res.json({ sucesso: true, id: ex.id, email: relido.email || '', role: relido.role || '', nivel_permissao: relido.nivel_permissao ?? null, versao_registro: versaoFunc });
   }
   const repetidoFunc = idempotenciaBuscar(req, 'funcionarios');
   if (repetidoFunc) {
     const jaCriado = daEmpresa(req, DB.funcionarios || []).find(f => String(f.id) === String(repetidoFunc.id));
     if (jaCriado) return res.json({ sucesso: true, id: jaCriado.id, versao_registro: versaoAtualRegistro(req, 'funcionarios', jaCriado.id), repetido: true });
   }
+  // E-mail criado na hora do cadastro (o que vier no payload nao manda):
+  // nome.sobrenome@dominio da empresa, unico na empresa, fixo dai em diante.
+  campos.email = gerarEmailNovoFuncionario(req, campos);
   const novo = { id: nextId('funcionarios'), ...campos, status: 'ATIVO', data_admissao: campos.data_admissao || hoje() };
   DB.funcionarios.push(carimbarEmpresa(req, novo));
   idempotenciaRegistrar(req, 'funcionarios', 'funcionarios', novo.id);
   saveDB();
-  res.json({ sucesso: true, id: novo.id, versao_registro: 1 });
+  const relidoNovo = daEmpresa(req, DB.funcionarios || []).find(f => f.id == novo.id) || novo;
+  res.json({ sucesso: true, id: novo.id, email: relidoNovo.email || '', role: relidoNovo.role || '', nivel_permissao: relidoNovo.nivel_permissao ?? null, versao_registro: 1 });
 });
 
 // v11: excluir funcionário de verdade (antes só existia arquivar).
