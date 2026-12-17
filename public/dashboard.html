@@ -5223,7 +5223,12 @@ async function renderClientes(){
     <div class="card" id="cliTable"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
   lucide.createIcons();
   const r = await apiGET('/api/clientes');
-  const listaCli = (r.clientes && r.clientes.length) ? r.clientes : ((usarBancoLocalNasListas() && window.__assadosLocal && window.__assadosLocal.listarClientesLocal) ? window.__assadosLocal.listarClientesLocal() : []);
+  /* Cliente sem conta (crédito, só ADM) nunca mistura nesta tela: o
+     servidor já exclui de /api/clientes; o filtro aqui é defesa extra
+     para lista local/cache antigo. Ele só aparece em Gestão →
+     Clientes sem conta — Crédito. */
+  const listaCli = ((r.clientes && r.clientes.length) ? r.clientes : ((usarBancoLocalNasListas() && window.__assadosLocal && window.__assadosLocal.listarClientesLocal) ? window.__assadosLocal.listarClientesLocal() : []))
+    .filter(cli => String((cli && cli.origem) || '') !== 'sem_conta_credito');
   window._clientesLista = listaCli;
   desenharClientes(listaCli);
 }

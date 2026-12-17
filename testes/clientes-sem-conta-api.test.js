@@ -8,6 +8,11 @@
  * duplicado 409, nível < 6 403, sem sessão 401, outra empresa não
  * enxerga (base isolada na empresa da sessão), edição com senha,
  * persistência após restart e falha de gravação 503 sem sucesso falso.
+ * Correções de 2026-12-17 (varredura campo a campo): sem conta NÃO
+ * vaza para nível < 6 nem para o ADM na rota comum GET /api/clientes
+ * (nem fidelidade/busca de corretores/CRM), filtro cidade/segmento/
+ * origem parcial sem acento/caixa, e 503 faz rollback da memória
+ * (criação some, edição volta; recadastrar não dá 409 falso).
  * Só dados fictícios locais. Executar:
  *   node --test testes/clientes-sem-conta-api.test.js
  */
@@ -174,6 +179,14 @@ test('clientes sem conta: vazio, senha, duplicado, permissão, isolamento e rest
   assert.equal((await api('/api/clientes-sem-conta?cidade=Curitiba', { token: adm })).json.clientes.length, 0);
   assert.equal((await api('/api/clientes-sem-conta?tem_edras=nao&tem_erp=nao', { token: adm })).json.clientes.length, 1);
   assert.equal((await api('/api/clientes-sem-conta?status=convertido', { token: adm })).json.clientes.length, 0);
+  // Filtro parcial sem acento/caixa (tela filtra a cada tecla): trecho
+  // da cidade/segmento/origem já encontra, sem digitar o nome inteiro.
+  for (const q of ['cidade=sao%20jose', 'cidade=PINHAIS', 'cidade=jose%20dos', 'segmento=merc', 'segmento=MERC', 'origem=vis', 'origem=VISIT', 'cidade=sao&segmento=merc&origem=vis']) {
+    assert.equal((await api('/api/clientes-sem-conta?' + q, { token: adm })).json.clientes.length, 1, 'filtro parcial ' + q);
+  }
+  for (const q of ['cidade=curit', 'segmento=padar', 'origem=indic']) {
+    assert.equal((await api('/api/clientes-sem-conta?' + q, { token: adm })).json.clientes.length, 0, 'filtro parcial sem resultado ' + q);
+  }
 
   // Duplicado por documento, e-mail ou telefone: 409, sem gravar outro.
   for (const corpo of [
@@ -223,6 +236,45 @@ test('clientes sem conta: vazio, senha, duplicado, permissão, isolamento e rest
     method: 'POST', token: gerente, body: { nome: 'Do Gerente' }, ...comSenha(SENHA)
   })).status, 403);
 
+  // Vazamento fechado: nível 5 (gerente) e nível 2 (produção) NÃO
+  // enxergam o sem conta na rota comum; o cliente do balcão continua.
+  const criarProducao = await api('/api/funcionarios/salvar', {
+    method: 'POST', token: adm,
+    body: { matricula: 'TST-SEM-CONTA-PROD', nome: 'Producao Sem Conta', cargo: 'Produção', role: 'producao', nivel_permissao: 2, unidade_id: 1, unidade_tipo: 'matriz', senha: SENHA, status: 'ATIVO' }
+  });
+  assert.equal(criarProducao.json.sucesso, true, JSON.stringify(criarProducao.json));
+  assert.equal((await api('/api/ti/horario-acesso/excecao', {
+    method: 'POST', token: adm,
+    body: { escopo: 'matricula', alvo: 'TST-SEM-CONTA-PROD', tipo: 'sempre' }
+  })).json.sucesso, true);
+  const producao = await login('TST-SEM-CONTA-PROD', SENHA);
+  for (const [rotulo, token] of [['gerente nível 5', gerente], ['produção nível 2', producao], ['ADM na rota comum', adm]]) {
+    const comuns = await api('/api/clientes', { token });
+    assert.equal(comuns.status, 200, rotulo + ': ' + JSON.stringify(comuns.json));
+    const texto = JSON.stringify(comuns.json.clientes);
+    assert.ok(!texto.includes('Mercado Fictício Sem Conta'), rotulo + ' vazou nome em /api/clientes');
+    assert.ok(!texto.includes('sem-conta@exemplo.com'), rotulo + ' vazou e-mail em /api/clientes');
+    assert.ok(!texto.includes('99999-0001'), rotulo + ' vazou telefone em /api/clientes');
+    assert.ok(!texto.includes('sem_conta_credito'), rotulo + ' vazou origem em /api/clientes');
+    assert.ok(comuns.json.clientes.some(c => c.nome === 'Cliente Balcão'), rotulo + ' perdeu o cliente do balcão');
+    // Fidelidade do sem conta não existe pela rota comum (404; nível 2
+    // nem tem o módulo e toma 403 de permissão antes — sem vazar nada).
+    const fid = await api('/api/fidelidade/' + id, { token });
+    assert.ok([403, 404].includes(fid.status), rotulo + ' fidelidade: ' + fid.status);
+    assert.ok(!JSON.stringify(fid.json).includes('Sem Conta'), rotulo + ' fidelidade vazou');
+  }
+  // Editar o sem conta pela rota comum: 404 (não revela nem altera).
+  assert.equal((await api('/api/clientes/salvar', {
+    method: 'POST', token: gerente, body: { id, nome: 'Invadido' }
+  })).status, 404);
+  assert.equal((await api('/api/clientes-sem-conta', { token: adm })).json.clientes[0].nome, valido.nome);
+  // Busca de corretores (ADM) e contagem do CRM também não incluem.
+  const buscaCorretor = await api('/api/corretores/consulta/clientes?q=mercado%20ficticio', { token: adm });
+  assert.equal(buscaCorretor.status, 200, JSON.stringify(buscaCorretor.json));
+  assert.ok(!JSON.stringify(buscaCorretor.json).includes('Sem Conta'), 'busca de corretores vazou');
+  const crm = await api('/api/crm/contatos', { token: adm });
+  assert.equal(crm.json.total_clientes, 1, 'CRM conta só o cliente comum (balcão): ' + JSON.stringify(crm.json));
+
   // Outra empresa não enxerga a base da empresa 1 (isolamento).
   const cadastroOutra = await api('/api/cadastro-empresa', {
     method: 'POST',
@@ -248,6 +300,7 @@ test('clientes sem conta: vazio, senha, duplicado, permissão, isolamento e rest
   assert.ok(html.includes('renderClientesSemConta'), 'render da tela');
   assert.ok(html.includes('/api/clientes-sem-conta/salvar'), 'rota de salvar');
   assert.ok(html.includes('continua na tela'), 'erro mantém o formulário');
+  assert.ok(html.includes("!== 'sem_conta_credito'"), 'tela Clientes + Fidelidade filtra sem conta');
 
   // Restart: cadastro e detalhe persistem (clientes + configuracoes).
   await parar();
@@ -259,16 +312,75 @@ test('clientes sem conta: vazio, senha, duplicado, permissão, isolamento e rest
   assert.equal(depoisRestart.json.clientes[0].interesse_credito, 'Capital de giro');
 });
 
-test('clientes sem conta: falha de gravação responde 503 sem sucesso falso', async () => {
+test('clientes sem conta: 503 faz rollback (criação some, edição volta, recadastro sem 409 falso)', async () => {
   await parar();
-  // DATA_FILE em diretório inexistente: a gravação local falha de
-  // verdade e a escrita não pode responder sucesso.
-  await subir(path.join(DIR, 'diretorio-que-nao-existe', 'data.json'));
+  // Servidor com DATA_FILE gravável: cria um registro de verdade.
+  const dirRollback = path.join(DIR, 'rollback');
+  fs.mkdirSync(dirRollback, { recursive: true });
+  await subir(path.join(dirRollback, 'data.json'));
   const adm = await login('adm', SENHA_ADM_SEED);
-  const r = await api('/api/clientes-sem-conta/salvar', {
-    method: 'POST', token: adm, body: { nome: 'Sem Gravação Fictício' }, ...comSenha(SENHA_ADM_SEED)
+  const base = {
+    nome: 'Base Rollback Fictícia', telefone: '(41) 99999-0002',
+    email: 'base-rollback@exemplo.com', cidade: 'Curitiba', segmento: 'Padaria',
+    status_oportunidade: 'novo', origem_oportunidade: 'Indicação'
+  };
+  const criado = await api('/api/clientes-sem-conta/salvar', {
+    method: 'POST', token: adm, body: base, ...comSenha(SENHA_ADM_SEED)
   });
-  assert.equal(r.status, 503, JSON.stringify(r.json));
-  assert.equal(r.json.sucesso, false);
-  assert.equal(r.json.persistencia_pendente, true);
+  assert.equal(criado.status, 201, JSON.stringify(criado.json));
+  const idBase = criado.json.id;
+
+  // Quebra a gravação de verdade: o diretório do DATA_FILE some com o
+  // servidor no ar; toda escrita local passa a falhar.
+  fs.rmSync(dirRollback, { recursive: true, force: true });
+
+  // Criação com falha: 503, NADA de fantasma na lista, e repetir o
+  // mesmo cadastro (mesma chave de idempotência) dá 503 de novo —
+  // nunca 409 de duplicado nem sucesso repetido do fantasma.
+  const novo = {
+    nome: 'Fantasma Rollback Fictício', telefone: '(41) 99999-0003',
+    email: 'fantasma-rollback@exemplo.com', cidade: 'Pinhais', segmento: 'Mercado'
+  };
+  const comChave = { headers: { 'X-Confirm-Password': SENHA_ADM_SEED, 'Idempotency-Key': 'teste-rollback-sem-conta' } };
+  for (let tentativa = 1; tentativa <= 2; tentativa++) {
+    const r = await api('/api/clientes-sem-conta/salvar', {
+      method: 'POST', token: adm, body: novo, ...comChave
+    });
+    assert.equal(r.status, 503, 'tentativa ' + tentativa + ': ' + JSON.stringify(r.json));
+    assert.equal(r.json.sucesso, false);
+    assert.equal(r.json.persistencia_pendente, true);
+    const lista = await api('/api/clientes-sem-conta', { token: adm });
+    assert.equal(lista.json.resumo.total, 1, 'fantasma apareceu na lista');
+    assert.ok(!JSON.stringify(lista.json).includes('Fantasma Rollback'), 'fantasma na lista');
+    const comuns = await api('/api/clientes', { token: adm });
+    assert.ok(!JSON.stringify(comuns.json).includes('Fantasma Rollback'), 'fantasma na rota comum');
+  }
+
+  // Edição com falha: 503 e a lista continua com os valores antigos.
+  const edicao = await api('/api/clientes-sem-conta/salvar', {
+    method: 'POST', token: adm,
+    body: { ...base, id: idBase, nome: 'Nome Que Não Gravou', cidade: 'Colombo', status_oportunidade: 'qualificado' },
+    ...comSenha(SENHA_ADM_SEED)
+  });
+  assert.equal(edicao.status, 503, JSON.stringify(edicao.json));
+  const depoisEdicao = await api('/api/clientes-sem-conta', { token: adm });
+  assert.equal(depoisEdicao.json.clientes[0].nome, base.nome, 'edição fantasma ficou na memória');
+  assert.equal(depoisEdicao.json.clientes[0].cidade, base.cidade);
+  assert.equal(depoisEdicao.json.clientes[0].status_oportunidade, 'novo');
+
+  // Gravação volta: o mesmo cadastro cria de verdade (201, sem 409) e
+  // a edição aplica — prova que o rollback não deixou resíduo.
+  fs.mkdirSync(dirRollback, { recursive: true });
+  const recriado = await api('/api/clientes-sem-conta/salvar', {
+    method: 'POST', token: adm, body: novo, ...comChave
+  });
+  assert.equal(recriado.status, 201, JSON.stringify(recriado.json));
+  const edicaoOk = await api('/api/clientes-sem-conta/salvar', {
+    method: 'POST', token: adm,
+    body: { ...base, id: idBase, status_oportunidade: 'qualificado' },
+    ...comSenha(SENHA_ADM_SEED)
+  });
+  assert.equal(edicaoOk.status, 200, JSON.stringify(edicaoOk.json));
+  assert.equal(edicaoOk.json.cliente.status_oportunidade, 'qualificado');
+  assert.equal((await api('/api/clientes-sem-conta', { token: adm })).json.resumo.total, 2);
 });

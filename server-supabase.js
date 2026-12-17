@@ -818,6 +818,10 @@ const ROTAS_SEM_ESPERA_PERSISTENCIA = [
   // sucesso real virar 'nao foi possivel confirmar o salvamento'
   // mesmo gravado (teste ao vivo 2026-12-15 23:03).
   /^\/api\/primeiro-acesso\/concluir$/,
+  // Cliente sem conta confirma DIRETO na rota e, se a persistência
+  // falhar, desfaz a memória antes do 503 (sem registro fantasma na
+  // lista nem 409 falso ao recadastrar) — ver a rota de salvar.
+  /^\/api\/clientes-sem-conta\/salvar$/,
   /^\/api\/login$/, /^\/api\/login\/dois-fatores(\/email)?$/, /^\/api\/logout$/, /^\/api\/presenca$/,
   /^\/api\/site\/(acesso|evento)$/,
   /^\/api\/bot\/(webhook|chat|responder)$/,
@@ -939,6 +943,19 @@ function carimbarEmpresa(req, registro) {
   if (registro && typeof registro === 'object') registro.empresa_id = empresaIdDe(req);
   return registro;
 }
+// Cliente sem conta (crédito/oportunidades, só ADM): a linha vive em
+// `clientes` com origem='sem_conta_credito', mas NÃO é cliente comum do
+// balcão — nenhuma lista/busca/relatório comum pode mostrá-lo (nem para
+// nível < 6, nem misturado na tela Clientes + Fidelidade do ADM). Só a
+// rota/tela própria do ADM enxerga. Toda leitura comum de clientes passa
+// por clientesComuns(); a constante mora aqui para valer desde o topo.
+const ORIGEM_CLIENTE_SEM_CONTA = 'sem_conta_credito';
+function ehClienteSemConta(c) {
+  return !!c && String(c.origem || '') === ORIGEM_CLIENTE_SEM_CONTA;
+}
+function clientesComuns(lista) {
+  return (lista || []).filter(c => !ehClienteSemConta(c));
+}
 function pertenceEmpresa(req, registro) {
   if (!registro) return false;
   const emp = Number(registro.empresa_id);
@@ -1057,7 +1074,7 @@ function validarCamposEscalares(dados, permitidos) {
 // em memória). Só vale para documento/e-mail preenchidos; sem documento
 // continua permitido. Na edição, campo inalterado não é conferido (dado
 // antigo duplicado da Assados não trava a edição dos outros campos).
-function conferirUnicidadeCadastro(req, colecao, dados, idInformado, existente, rotulo) {
+function conferirUnicidadeCadastro(req, colecao, dados, idInformado, existente, rotulo, opcoes) {
   const docsNovos = ['cpf_cnpj', 'cpf', 'cnpj'].map(c => digitosDe(dados[c])).filter(d => d.length >= 11);
   const emailNovo = String(dados.email || '').trim().toLowerCase();
   const docsAntigos = existente ? ['cpf_cnpj', 'cpf', 'cnpj'].map(c => digitosDe(existente[c])).filter(d => d.length >= 11) : [];
@@ -1071,7 +1088,12 @@ function conferirUnicidadeCadastro(req, colecao, dados, idInformado, existente, 
   const conferirTel = telNovo.length >= 10 && telNovo !== telAntigo;
   if (!conferirDoc && !conferirEmail && !conferirTel) return null;
   const outros = daEmpresa(req, DB[colecao] || []).filter(x =>
-    String(x.id) !== String(idInformado)
+    // Cadastro comum não colide (nem revela o nome) com cliente sem
+    // conta: são bases separadas e o prospect pode virar cliente do
+    // balcão. A rota sem conta pede incluirSemConta e confere contra
+    // todos, para o ADM não duplicar prospect com cliente existente.
+    (colecao !== 'clientes' || (opcoes && opcoes.incluirSemConta) || !ehClienteSemConta(x))
+    && String(x.id) !== String(idInformado)
     && x.ativo !== false
     && !['INATIVO', 'ARQUIVADO'].includes(String(x.status || '').toUpperCase()));
   if (conferirDoc) {
@@ -3918,7 +3940,7 @@ app.get('/api/ponte-edras/diagnostico', async (req, res) => {
       contas: daEmpresa(empresa.id, DB.contas || []),
       estoque: daEmpresa(empresa.id, DB.estoque || []),
       produtos: daEmpresa(empresa.id, DB.produtos || []),
-      clientes: daEmpresa(empresa.id, DB.clientes || []),
+      clientes: clientesComuns(daEmpresa(empresa.id, DB.clientes || [])),
       // Agregados de RH (bloco pessoas): estado do recrutamento da
       // própria empresa; ponte-edras.js só devolve contagens.
       recrutamento: lerEstadoRecrutamento(empresa.id),
@@ -4639,7 +4661,7 @@ function diagnosticoConectorIa(empresa) {
       contas: daEmpresa(empresa.id, DB.contas || []),
       estoque: daEmpresa(empresa.id, DB.estoque || []),
       produtos: daEmpresa(empresa.id, DB.produtos || []),
-      clientes: daEmpresa(empresa.id, DB.clientes || []),
+      clientes: clientesComuns(daEmpresa(empresa.id, DB.clientes || [])),
       // Agregados de RH (bloco pessoas): estado do recrutamento da
       // própria empresa; ponte-edras.js só devolve contagens.
       recrutamento: lerEstadoRecrutamento(empresa.id),
@@ -7452,7 +7474,7 @@ function resumoEmpresaGrupo(empresa, periodo, presencas) {
     unidades: daEmpresa(empresaId, DB.unidades || []).filter(u => u.ativo !== false).length,
     funcionarios: daEmpresa(empresaId, DB.funcionarios || []).filter(f => f.ativo !== false && String(f.status || '').toUpperCase() !== 'INATIVO').length,
     produtos: daEmpresa(empresaId, DB.produtos || []).filter(p => !p.arquivado && !['INATIVO', 'ARQUIVADO'].includes(String(p.status || '').toUpperCase())).length,
-    clientes: daEmpresa(empresaId, DB.clientes || []).filter(c => c.ativo !== false && String(c.status || '').toUpperCase() !== 'INATIVO').length,
+    clientes: clientesComuns(daEmpresa(empresaId, DB.clientes || [])).filter(c => c.ativo !== false && String(c.status || '').toUpperCase() !== 'INATIVO').length,
     vendas_periodo: vendasPeriodo,
     qtd_vendas_periodo: vendas.length,
     contas_receber_abertas: receberAbertas,
@@ -10589,7 +10611,7 @@ app.post('/api/registros/arquivar', (req, res) => {
   const colecao = req.body.colecao, id = req.body.id;
   if (!COLECOES_ARQUIVAVEIS.includes(colecao)) return res.json({ sucesso:false, erro:'Coleção não arquivável.' });
   const registro = daEmpresa(req, DB[colecao] || []).find(r => String(r.id) === String(id));
-  if (!registro) return res.json({ sucesso:false, erro:'Registro não encontrado.' });
+  if (!registro || (colecao === 'clientes' && ehClienteSemConta(registro))) return res.json({ sucesso:false, erro:'Registro não encontrado.' });
   registro.status = 'ARQUIVADO';
   registro.arquivado_em = agora();
   saveDB();
@@ -12520,9 +12542,12 @@ app.post('/api/producao/confirmar', (req, res) => {
 });
 
 // ===== CLIENTES + FIDELIDADE =====
-app.get('/api/clientes', (req, res) => res.json({ clientes: comVersaoRegistro(req, 'clientes', daEmpresa(req, DB.clientes || [])).map(c => ({ ...c, pontos_disponiveis: (daEmpresa(req, DB.fidelidade || []).find(f => f.cliente_id === c.id) || {}).pontos_disponiveis || 0, valor_total_gasto: (daEmpresa(req, DB.fidelidade || []).find(f => f.cliente_id === c.id) || {}).valor_total_gasto || 0 })) }));
+app.get('/api/clientes', (req, res) => res.json({ clientes: comVersaoRegistro(req, 'clientes', clientesComuns(daEmpresa(req, DB.clientes || []))).map(c => ({ ...c, pontos_disponiveis: (daEmpresa(req, DB.fidelidade || []).find(f => f.cliente_id === c.id) || {}).pontos_disponiveis || 0, valor_total_gasto: (daEmpresa(req, DB.fidelidade || []).find(f => f.cliente_id === c.id) || {}).valor_total_gasto || 0 })) }));
 app.post('/api/clientes/salvar', (req, res) => {
   const dados = corpoSemChaves(req.body);
+  // A rota comum nunca cria nem esconde cliente sem conta (base só do
+  // ADM, com senha, na rota própria): a origem reservada é descartada.
+  if (String(dados.origem || '') === ORIGEM_CLIENTE_SEM_CONTA) delete dados.origem;
   const erro = validarTextosGenericos(dados)
     || validarCamposEscalares(dados)
     || validarTexto(dados, 'nome', 'Nome do cliente', { obrigatorio: true })
@@ -12538,7 +12563,7 @@ app.post('/api/clientes/salvar', (req, res) => {
   const idInformado = (req.body && req.body.id !== null && req.body.id !== undefined && req.body.id !== '') ? req.body.id : null;
   if (idInformado !== null) {
     const existente = daEmpresa(req, DB.clientes || []).find(x => String(x.id) === String(idInformado));
-    if (!existente) return responderErro(res, 404, 'Cliente não encontrado — recarregue a lista e tente de novo.');
+    if (!existente || ehClienteSemConta(existente)) return responderErro(res, 404, 'Cliente não encontrado — recarregue a lista e tente de novo.');
     const erroDupCli = conferirUnicidadeCadastro(req, 'clientes', dados, idInformado, existente, 'cliente');
     if (erroDupCli) return responderErro(res, 409, erroDupCli);
     if (!conferirVersaoRegistro(req, res, 'clientes', existente)) return;
@@ -12549,7 +12574,7 @@ app.post('/api/clientes/salvar', (req, res) => {
   }
   const repetido = idempotenciaBuscar(req, 'clientes');
   if (repetido) {
-    const jaCriado = daEmpresa(req, DB.clientes || []).find(x => String(x.id) === String(repetido.id));
+    const jaCriado = clientesComuns(daEmpresa(req, DB.clientes || [])).find(x => String(x.id) === String(repetido.id));
     if (jaCriado) return res.json({ sucesso: true, id: jaCriado.id, versao_registro: versaoAtualRegistro(req, 'clientes', jaCriado.id), repetido: true });
   }
   const erroDupNovoCli = conferirUnicidadeCadastro(req, 'clientes', dados, null, null, 'cliente');
@@ -12592,10 +12617,14 @@ app.post('/api/clientes/salvar', (req, res) => {
 //        (confirmarSenhaDaSessao); cria (201) ou edita (200, com id),
 //        vazio 400, sem/com senha errada 403 sem gravar, duplicado
 //        (documento/e-mail/telefone na empresa) 409. A resposta de
-//        sucesso só sai depois da persistência confirmada (middleware
-//        de escrita: falha vira 503 persistencia_pendente, sem
-//        sucesso falso).
-const ORIGEM_CLIENTE_SEM_CONTA = 'sem_conta_credito';
+//        sucesso só sai depois da persistência confirmada na própria
+//        rota: falha vira 503 persistencia_pendente COM rollback da
+//        memória (sem fantasma na lista nem 409 falso ao recadastrar).
+//        Fora daqui, o cliente sem conta não aparece em nenhuma lista
+//        comum (GET /api/clientes, fidelidade, busca de corretores,
+//        exportação, CRM/metas, diagnóstico, carteira Pay) — só nesta
+//        rota/tela do ADM. Filtros cidade/segmento/origem são busca
+//        parcial sem acento/caixa, como a busca geral.
 const CHAVE_CLIENTES_SEM_CONTA = 'clientes_sem_conta_oportunidades';
 const STATUS_OPORTUNIDADE_SEM_CONTA = ['novo', 'em_contato', 'qualificado', 'proposta', 'convertido', 'perdido'];
 function exigirAdmClientesSemConta(req, res) {
@@ -12686,10 +12715,13 @@ app.get('/api/clientes-sem-conta', (req, res) => {
   const temErp = textoSemAcentoSemConta(q.tem_erp || q.usa_erp || '');
   const clientes = todos.filter(c => {
     if (busca && !textoSemAcentoSemConta([c.nome, c.cpf_cnpj, c.telefone, c.email, c.cidade, c.segmento, c.interesse_credito].join(' ')).includes(busca)) return false;
-    if (cidade && textoSemAcentoSemConta(c.cidade) !== cidade) return false;
-    if (segmento && textoSemAcentoSemConta(c.segmento) !== segmento) return false;
+    // Cidade/segmento/origem: busca parcial sem acento/caixa, igual à
+    // busca geral — a tela filtra a cada tecla e igualdade exata
+    // mostrava "nenhum encontrado" até digitar o nome completo.
+    if (cidade && !textoSemAcentoSemConta(c.cidade).includes(cidade)) return false;
+    if (segmento && !textoSemAcentoSemConta(c.segmento).includes(segmento)) return false;
     if (interesse && !textoSemAcentoSemConta(c.interesse_credito).includes(interesse)) return false;
-    if (origem && textoSemAcentoSemConta(c.origem_oportunidade) !== origem) return false;
+    if (origem && !textoSemAcentoSemConta(c.origem_oportunidade).includes(origem)) return false;
     if (status && textoSemAcentoSemConta(c.status_oportunidade) !== status) return false;
     if (temEdras && c.tem_edras !== temEdras) return false;
     if (temErp && c.tem_erp !== temErp) return false;
@@ -12708,7 +12740,62 @@ function normalizarTemSistemaSemConta(valor, rotulo) {
   if (['nao_sei', 'naosei', 'desconhecido'].includes(v)) return { valor: 'nao_sei' };
   return { erro: rotulo + ' inválido — informe sim, não ou não sei.' };
 }
-app.post('/api/clientes-sem-conta/salvar', (req, res) => {
+// Rollback do salvar sem conta (2026-12-17): antes, a falha de
+// persistência respondia 503 mas o registro ficava "fantasma" em
+// memória — aparecia na lista e recadastrar dava 409 falso. Agora a
+// rota confirma a persistência DIRETO (fora da espera do middleware) e,
+// se clientes/configuracoes_sistema não confirmarem, desfaz a memória
+// (criação some; edição volta ao anterior; detalhe e chave de
+// idempotência voltam à foto de antes) antes de responder 503. O
+// saveDB do desfazer enfileira a reversão no banco caso alguma parte
+// tenha gravado (a fila retenta até o banco igualar a memória).
+function fotoConfigSemConta(empresaId) {
+  return [CHAVE_CLIENTES_SEM_CONTA, 'idempotencia_criacoes'].map(chave => {
+    const row = (DB.configuracoes_sistema || []).find(r =>
+      String(r.chave || '') === chave && Number(r.empresa_id || EMPRESA_PADRAO) === empresaId);
+    return { chave, row: row || null, valor: row ? row.valor : undefined, atualizado_em: row ? row.atualizado_em : undefined };
+  });
+}
+function restaurarConfigSemConta(foto, empresaId) {
+  DB.configuracoes_sistema = DB.configuracoes_sistema || [];
+  for (const item of foto) {
+    if (item.row) {
+      if (!DB.configuracoes_sistema.includes(item.row)) DB.configuracoes_sistema.push(item.row);
+      item.row.valor = item.valor;
+      item.row.atualizado_em = item.atualizado_em;
+    } else {
+      DB.configuracoes_sistema = DB.configuracoes_sistema.filter(r =>
+        !(String(r.chave || '') === item.chave && Number(r.empresa_id || EMPRESA_PADRAO) === empresaId));
+    }
+  }
+}
+async function persistirSemContaOuRollback(desfazer) {
+  const geracao = saveDB(['clientes', 'configuracoes_sistema']);
+  let resultado;
+  try {
+    resultado = await aguardarPersistencia(geracao);
+  } catch (e) {
+    resultado = { ok: false, falhas: [{ tabela: 'clientes', erro: (e && e.message) || String(e) }] };
+  }
+  if (resultado.ok) return true;
+  const falhas = resultado.falhas || [];
+  const nossas = falhas.filter(f => ['clientes', 'configuracoes_sistema', 'arquivo_local'].includes(f.tabela));
+  // Falha só de outra tabela não desfaz este cadastro: clientes e
+  // configuracoes_sistema confirmaram (a outra segue na fila/log).
+  if (falhas.length && !nossas.length) return true;
+  console.error('[clientes-sem-conta] persistência NÃO confirmada, desfazendo a memória:', JSON.stringify(falhas));
+  desfazer();
+  saveDB(['clientes', 'configuracoes_sistema']);
+  return false;
+}
+function responderSemContaNaoGravado(res) {
+  return res.status(503).json({
+    sucesso: false,
+    persistencia_pendente: true,
+    erro: 'Não foi possível confirmar o salvamento agora. Nada ficou cadastrado — tente de novo em alguns segundos.'
+  });
+}
+app.post('/api/clientes-sem-conta/salvar', async (req, res) => {
   if (!exigirAdmClientesSemConta(req, res)) return;
   if (!confirmarSenhaDaSessao(req, res)) return;
   const corpo = (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) ? req.body : {};
@@ -12777,8 +12864,10 @@ app.post('/api/clientes-sem-conta/salvar', (req, res) => {
     const existente = daEmpresa(req, DB.clientes || [])
       .find(x => String(x.id) === String(idInformado) && String(x.origem || '') === ORIGEM_CLIENTE_SEM_CONTA);
     if (!existente) return responderErro(res, 404, 'Cliente sem conta não encontrado — recarregue a lista e tente de novo.');
-    const erroDup = conferirUnicidadeCadastro(req, 'clientes', camposCliente, idInformado, existente, 'cliente');
+    const erroDup = conferirUnicidadeCadastro(req, 'clientes', camposCliente, idInformado, existente, 'cliente', { incluirSemConta: true });
     if (erroDup) return responderErro(res, 409, erroDup);
+    const clienteAnterior = { ...existente };
+    const fotoConfig = fotoConfigSemConta(empresaId);
     Object.assign(existente, camposCliente, { origem: ORIGEM_CLIENTE_SEM_CONTA, atualizado_em: agora() });
     carimbarEmpresa(req, existente);
     const detalheAnterior = detalhes[String(existente.id)] || {};
@@ -12788,7 +12877,12 @@ app.post('/api/clientes-sem-conta/salvar', (req, res) => {
       cadastrado_em: detalheAnterior.cadastrado_em || agora()
     };
     salvarConfigSistema(CHAVE_CLIENTES_SEM_CONTA, JSON.stringify(detalhes), empresaId);
-    saveDB(['clientes', 'configuracoes_sistema']);
+    const gravou = await persistirSemContaOuRollback(() => {
+      for (const chave of Object.keys(existente)) if (!(chave in clienteAnterior)) delete existente[chave];
+      Object.assign(existente, clienteAnterior);
+      restaurarConfigSemConta(fotoConfig, empresaId);
+    });
+    if (!gravou) return responderSemContaNaoGravado(res);
     const relido = listarClientesSemConta(req).find(c => String(c.id) === String(existente.id));
     if (!relido) return responderErro(res, 500, 'Não foi possível confirmar o cadastro agora. Confira a lista antes de repetir.');
     return res.json({ sucesso: true, id: existente.id, cliente: relido });
@@ -12798,8 +12892,9 @@ app.post('/api/clientes-sem-conta/salvar', (req, res) => {
     const jaCriado = listarClientesSemConta(req).find(c => String(c.id) === String(repetido.id));
     if (jaCriado) return res.json({ sucesso: true, id: jaCriado.id, cliente: jaCriado, repetido: true });
   }
-  const erroDupNovo = conferirUnicidadeCadastro(req, 'clientes', camposCliente, null, null, 'cliente');
+  const erroDupNovo = conferirUnicidadeCadastro(req, 'clientes', camposCliente, null, null, 'cliente', { incluirSemConta: true });
   if (erroDupNovo) return responderErro(res, 409, erroDupNovo);
+  const fotoConfigNovo = fotoConfigSemConta(empresaId);
   const cliente = carimbarEmpresa(req, {
     ...camposCliente,
     id: nextId('clientes'),
@@ -12819,7 +12914,11 @@ app.post('/api/clientes-sem-conta/salvar', (req, res) => {
   };
   salvarConfigSistema(CHAVE_CLIENTES_SEM_CONTA, JSON.stringify(detalhes), empresaId);
   idempotenciaRegistrar(req, 'clientes-sem-conta', 'clientes', cliente.id);
-  saveDB(['clientes', 'configuracoes_sistema']);
+  const gravouNovo = await persistirSemContaOuRollback(() => {
+    DB.clientes = (DB.clientes || []).filter(c => c !== cliente);
+    restaurarConfigSemConta(fotoConfigNovo, empresaId);
+  });
+  if (!gravouNovo) return responderSemContaNaoGravado(res);
   // Leitura de volta antes do 201: sucesso só com o registro na base
   // (e nenhum login/funcionário criado — é cliente sem conta).
   const relido = listarClientesSemConta(req).find(c => String(c.id) === String(cliente.id));
@@ -12828,12 +12927,14 @@ app.post('/api/clientes-sem-conta/salvar', (req, res) => {
 });
 
 app.get('/api/fidelidade/:id', (req, res) => {
-  const cliente = daEmpresa(req, DB.clientes || []).find(c => c.id == req.params.id);
+  const cliente = clientesComuns(daEmpresa(req, DB.clientes || [])).find(c => c.id == req.params.id);
   if (!cliente) return res.status(404).json({ sucesso: false, erro: 'Cliente não encontrado.' });
   const fid = daEmpresa(req, DB.fidelidade || []).find(f => f.cliente_id == req.params.id);
   res.json({ fidelidade: fid || { cliente_id: cliente.id, pontos_disponiveis: 0, pontos_total: 0, valor_total_gasto: 0 } });
 });
 app.post('/api/fidelidade/ajustar', (req, res) => {
+  const clienteFid = daEmpresa(req, DB.clientes || []).find(c => c.id == req.body.cliente_id);
+  if (ehClienteSemConta(clienteFid)) return res.status(404).json({ sucesso: false, erro: 'Fidelidade do cliente não encontrada.' });
   const fid = daEmpresa(req, DB.fidelidade || []).find(f => f.cliente_id == req.body.cliente_id);
   if (!fid) return res.status(404).json({ sucesso: false, erro: 'Fidelidade do cliente não encontrada.' });
   fid.pontos_disponiveis = Math.max(0, Number(fid.pontos_disponiveis) + Number(req.body.pontos)); fid.atualizado_em = agora();
@@ -18010,10 +18111,10 @@ app.get('/api/crm/contatos', (req, res) => {
   const contatos = daEmpresa(req, DB.crm_contatos || []).slice(-50).reverse();
   const hojeStr = hoje();
   res.json({
-    total_clientes: daEmpresa(req, DB.clientes || []).length,
+    total_clientes: clientesComuns(daEmpresa(req, DB.clientes || [])).length,
     contatos_hoje: contatos.filter(c => dataSP(c.data) === hojeStr).length,
     oportunidades: contatos.filter(c => c.status === 'pendente' || c.status === 'em_andamento').length,
-    clientes_vip: daEmpresa(req, DB.clientes || []).filter(c => Number(c.valor_total_gasto || 0) > 500).length,
+    clientes_vip: clientesComuns(daEmpresa(req, DB.clientes || [])).filter(c => Number(c.valor_total_gasto || 0) > 500).length,
     contatos
   });
 });
@@ -18187,7 +18288,7 @@ app.get('/api/export/excel/:tipo', (req, res) => {
     dados = daEmpresa(req, DB.contas || []).map(c => ({ Descricao: c.descricao, Tipo: c.tipo, Valor: Number(c.valor||0), Vencimento: c.vencimento, Status: c.status, Categoria: c.categoria }));
     colunas = ['Descricao','Tipo','Valor','Vencimento','Status','Categoria'];
   } else if (tipo === 'clientes') {
-    dados = daEmpresa(req, DB.clientes || []).map(c => ({ Nome: c.nome, CPF_CNPJ: c.cpf_cnpj, Telefone: c.telefone, Email: c.email, Pontos: Number(c.pontos_disponiveis||0), TotalGasto: Number(c.valor_total_gasto||0) }));
+    dados = clientesComuns(daEmpresa(req, DB.clientes || [])).map(c => ({ Nome: c.nome, CPF_CNPJ: c.cpf_cnpj, Telefone: c.telefone, Email: c.email, Pontos: Number(c.pontos_disponiveis||0), TotalGasto: Number(c.valor_total_gasto||0) }));
     colunas = ['Nome','CPF_CNPJ','Telefone','Email','Pontos','TotalGasto'];
   } else if (tipo === 'rh') {
     dados = daEmpresa(req, DB.funcionarios || []).map(f => ({ Matricula: f.matricula, Nome: f.nome, Cargo: f.cargo, Salario: Number(f.salario_base||0), Unidade: f.unidade_id, Status: f.status }));
@@ -18307,7 +18408,7 @@ app.get('/api/metas/progresso', (req, res) => {
     if (m.tipo === 'vendas_total') atual = totalVendas;
     else if (m.tipo === 'picoles_unidades') atual = picoles;
     else if (m.tipo === 'ticket_medio') atual = vendasMes.length ? totalVendas / vendasMes.length : 0;
-    else if (m.tipo === 'clientes_novos') atual = daEmpresa(req, DB.clientes || []).filter(c => mesSP(c.data_cadastro) === mesAtual).length;
+    else if (m.tipo === 'clientes_novos') atual = clientesComuns(daEmpresa(req, DB.clientes || [])).filter(c => mesSP(c.data_cadastro) === mesAtual).length;
     else atual = totalVendas * 0.5;
     return { ...m, atual, percentual: m.valor_meta > 0 ? Math.min(100, (atual / m.valor_meta) * 100) : 0 };
   });
@@ -20437,7 +20538,7 @@ app.get('/api/corretores/consulta/clientes', (req, res) => {
   const empresaId = empresaIdDe(req);
   const q = String((req.query && req.query.q) || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const qDigitos = q.replace(/\D/g, '');
-  const clientes = daEmpresa(empresaId, DB.clientes || [])
+  const clientes = clientesComuns(daEmpresa(empresaId, DB.clientes || []))
     .filter(c => c.ativo !== false)
     .filter(c => {
       if (!q) return true;
@@ -20568,6 +20669,7 @@ function clientesCatalogoPai() {
   const lista = [];
   for (const emp of listaEmpresasMaster()) {
     for (const c of daEmpresa(emp.empresa_id, DB.clientes||[])) {
+      if (ehClienteSemConta(c)) continue; // base de crédito do ADM não entra em carteira Pay/Investimentos
       if (c.ativo===false || String(c.status||'').toUpperCase()==='INATIVO') continue;
       if (!clientePermiteOfertas(c)) continue; // LGPD: só quem permitiu ofertas
       lista.push({ empresa_id:emp.empresa_id, empresa_nome:emp.nome, cliente_id:c.id, nome:c.nome||'Cliente' });
@@ -20697,7 +20799,7 @@ app.post('/api/pai/oferta', (req,res) => {
     .some(x=>Number(x.empresa_id)===empresaId && String(x.cliente_id)===clienteId);
   if (!naCarteira) return res.status(403).json({ sucesso:false, erro:'Cliente fora da carteira liberada.' });
   const cliente = daEmpresa(empresaId, DB.clientes||[]).find(c=>String(c.id)===clienteId);
-  if (!cliente || !clientePermiteOfertas(cliente)) return res.status(403).json({ sucesso:false, erro:'Cliente sem consentimento LGPD para ofertas.' });
+  if (!cliente || ehClienteSemConta(cliente) || !clientePermiteOfertas(cliente)) return res.status(403).json({ sucesso:false, erro:'Cliente sem consentimento LGPD para ofertas.' });
   const oferta = { id:Date.now().toString(36)+Math.random().toString(36).slice(2,8), pai_id:p.id,
     empresa_id:empresaId, cliente_id:cliente.id, cliente_nome:cliente.nome||'',
     tipo_parceiro:tipoParceiro(p),
@@ -20724,7 +20826,7 @@ app.get('/api/pai/meu-acesso', (req,res) => {
   // Seguro só investimento, saldo, conta, produto atual, interesse,
   // contato e responsável. Cliente só com LGPD e carteira comprada.
   const empresas = listaEmpresasMaster().filter(e=>ids.includes(e.empresa_id)).map(emp=>{
-    const clientes = daEmpresa(emp.empresa_id, DB.clientes||[])
+    const clientes = clientesComuns(daEmpresa(emp.empresa_id, DB.clientes||[]))
       .filter(c=>carteiraSet.has(emp.empresa_id+':'+String(c.id)) && clientePermiteOfertas(c));
     if (tipo==='investimentos') {
       const saldo = clientes.reduce((soma,c)=>{ const v=Number(c.saldo_investimento ?? c.saldo_investido ?? c.saldo ?? 0); return soma+(Number.isFinite(v)?v:0); },0);
