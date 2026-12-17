@@ -12,7 +12,10 @@ ok(srv.includes("if (!req.usuario || req.usuario.master === true) return false;"
 // fechar sem selecionar: botao + usar_padrao servidor
 ok(dash.includes('paFecharPadrao')&&dash.includes('usar_padrao: true'),'fechar aplica padrao');
 ok(srv.includes('usarPadrao ? modulosDoSegmentoPrimeiroAcesso(segmento)'),'servidor padrao segmento');
-ok(dash.includes('Escolha o segmento para fechar com o padrão'),'sem segmento aviso claro, nao fecha vazio');
+ok(dash.includes('Menu bloqueado até escolher o segmento'),'sem segmento aviso claro, nao fecha vazio');
+ok(dash.includes('if (primeiroAcessoSemSegmento) return false;'),'sem segmento menu bloqueado, nunca liberado sem filtro');
+ok(dash.includes('btnEscolherSegmento')&&dash.includes('Escolher segmento'),'caminho claro de volta a tela de segmento');
+ok(dash.indexOf("passo = 1; desenhar(); erroEl.textContent = 'Menu bloqueado")>-1,'aviso nao e apagado pelo desenhar');
 // salvar modulos vazio/so fixos -> padrao, universais sempre
 ok(srv.includes('soEssenciais')&&srv.includes('aplicou_padrao'),'modulos vazio padrao servidor');
 ok(dash.includes('Nada selecionado: aplicado o padrão do segmento, com site, bot e IA.'),'cfg vazio padrao front');

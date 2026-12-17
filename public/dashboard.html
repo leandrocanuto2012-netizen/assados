@@ -2088,6 +2088,10 @@ function moduloPermitidoPeloSegmento(view){
   /* ADM master/acesso geral (2026-12-17): menu sempre liberado, nunca
      filtrado pela selecao da empresa visitada nem primeiro acesso. */
   if (currentUser && currentUser.master && view !== 'empresa-pai') return true;
+  /* Sem segmento no primeiro acesso (regra Leandro 17/12): menu fica
+     bloqueado/cinza de proposito, nunca liberado sem filtro; libera
+     ao escolher ou personalizar o segmento no assistente. */
+  if (primeiroAcessoSemSegmento) return false;
   /* Criar/editar o site da loja (2026-12-17): ADM/master sempre ve,
      mesmo em empresa parcial ou segmento sem pedidos-site — era o
      'cade a parte que cria site, sumiu?'. Nao-ADM segue perfil. */
@@ -2144,6 +2148,7 @@ function moduloPermitidoPeloSegmento(view){
   return mapa ? mapa.has(view) : true;
 }
 let empresaSegmento = null; // null = sem segmento salvo no servidor
+let primeiroAcessoSemSegmento = false; // pendente sem segmento: menu bloqueado
 let empresaLogoPublicada = null; // data URI da logo enviada (servidor)
 let empresaIdentidadeId = null; let empresaIdentidadeNome = '';
 let empresaCategorias = []; // categorias de produtos (servidor)
@@ -2219,8 +2224,23 @@ async function verificarPrimeiroAcesso(){
     modulosLiberadosMaster = Array.isArray(estado.modulos_liberados) ? estado.modulos_liberados : [];
     aplicarFiltroSegmentoMenu();
   }
+  primeiroAcessoSemSegmento = Boolean(estado.pendente && !estado.segmento && !empresaSegmento);
+  aplicarFiltroSegmentoMenu();
+  mostrarAvisoSemSegmento();
   if (!estado.pendente || currentUser.tipo_usuario === 'diretoria' || currentUser.master) return;
   await mostrarAssistentePrimeiroAcesso(estado);
+}
+function mostrarAvisoSemSegmento(){
+  const antigo = document.getElementById('avisoSemSegmento');
+  if (!primeiroAcessoSemSegmento) { if (antigo) antigo.remove(); return; }
+  if (antigo) return;
+  const aviso = document.createElement('div');
+  aviso.id = 'avisoSemSegmento';
+  aviso.style.cssText = 'position:fixed;left:16px;right:16px;bottom:16px;z-index:399;background:#334155;color:#fff;padding:14px 16px;border-radius:12px;display:flex;gap:12px;align-items:center;justify-content:space-between;box-shadow:0 8px 30px rgba(0,0,0,.35)';
+  aviso.innerHTML = '<span>Menu bloqueado: escolha o segmento da empresa para liberar.</span>'
+    + '<button class="btn btn-primary" type="button" id="btnEscolherSegmento">Escolher segmento</button>';
+  document.body.appendChild(aviso);
+  aviso.querySelector('#btnEscolherSegmento').onclick = function(){ verificarPrimeiroAcesso(); };
 }
 function mostrarAssistentePrimeiroAcesso(estado){
   return new Promise(function(resolve){
@@ -2258,7 +2278,7 @@ function mostrarAssistentePrimeiroAcesso(estado){
       btnContinuar.textContent = passo < 3 ? 'Continuar' : 'Concluir e entrar';
       if (passo === 1) {
         passoEl.innerHTML = '<div class="form-group"><label>Qual é o segmento da sua empresa?</label>'
-          + '<select id="paSegmento" style="width:100%;padding:12px;border:1px solid var(--border);border-radius:10px">'
+          + '<p class="page-sub">Sem segmento o menu fica bloqueado. Escolha ou personalize para liberar.</p><select id="paSegmento" style="width:100%;padding:12px;border:1px solid var(--border);border-radius:10px">'
           + '<option value="">Escolha o segmento</option>'
           + Object.entries(SEGMENTOS_EMPRESA).map(function(par){
               return '<option value="' + par[0] + '"' + (par[0] === segmento ? ' selected' : '') + '>' + escaparHtmlIntegracao(par[1]) + '</option>';
@@ -2353,12 +2373,12 @@ function mostrarAssistentePrimeiroAcesso(estado){
     overlay.querySelector('#paFecharPadrao').onclick = async function(){
       const sel = overlay.querySelector('#paSegmento');
       const segFechar = (sel && sel.value) || segmento || estado.segmento || empresaSegmento || '';
-      if (!segFechar) { erroEl.textContent = 'Escolha o segmento para fechar com o padrão dele — sem segmento o menu ficaria vazio.'; passo = 1; desenhar(); return; }
+      if (!segFechar) { passo = 1; desenhar(); erroEl.textContent = 'Menu bloqueado até escolher o segmento — escolha ou personalize para liberar.'; const selSeg = overlay.querySelector('#paSegmento'); if (selSeg) selSeg.focus(); return; }
       const r = await apiPOST('/api/primeiro-acesso/concluir', { segmento: segFechar, usar_padrao: true });
       if (!r || !r.sucesso) { erroEl.textContent = (r && r.erro) || 'Não foi possível aplicar o padrão agora.'; return; }
       empresaSegmento = r.segmento || segFechar;
       modulosEscolhidosPrimeiroAcesso = r.modulos || [...mapaModulosSegmento(segFechar)];
-      aplicarFiltroSegmentoMenu(); overlay.remove();
+      primeiroAcessoSemSegmento = false; mostrarAvisoSemSegmento(); aplicarFiltroSegmentoMenu(); overlay.remove();
       toast('Padrão do segmento aplicado. Site, bot e IA liberados.');
       resolve();
     };
@@ -2386,7 +2406,7 @@ function mostrarAssistentePrimeiroAcesso(estado){
       }
       empresaSegmento = r.segmento || segmento;
       modulosEscolhidosPrimeiroAcesso = r.modulos || modulos;
-      aplicarFiltroSegmentoMenu();
+      primeiroAcessoSemSegmento = false; mostrarAvisoSemSegmento(); aplicarFiltroSegmentoMenu();
       overlay.remove();
       toast('Primeiro acesso concluído. Bom trabalho!');
       resolve();
