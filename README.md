@@ -469,3 +469,22 @@ Escopo de implantação, integrações, treinamento, manutenção e suporte deve
 ## Módulos por segmento e liberação do administrador (2026-12-17)
 
 Regra do dono: todas as funcionalidades aparecem no catálogo para selecionar (primeiro acesso e Configurações → Segmento e módulos → Módulos ativos); pré-marcado só o padrão pertinente de cada um dos 17 segmentos (site/loja, bot e IA são padrão universal em todos os 17 segmentos; Segurança Corporativa é padrão do segmento Segurança e aparece no catálogo dos demais). Módulo fora do padrão pode ser inserido, mas quem libera para a empresa é o ADM master (botão **Master · Liberar módulos**, com senha e auditoria); sem liberação ele aparece como "(liberação do administrador)", desabilitado, e não ativa. **Marcar todos** (primeiro acesso e Configurações) marca só módulos habilitados do segmento + universais — nunca os travados; **Desmarcar todos** mantém site/bot/IA; e Concluir/Salvar nunca bloqueia por módulo travado: o servidor descarta o travado da seleção e grava o restante (correção 17/12 do usuário preso no primeiro acesso). O que já estava ativo continua ativo (grandfather). Menu acompanha: liberado/ativo aparece, não liberado não aparece no menu. Site/loja (`pedidos-site`), bot (`bot-config`, `bot-celular`) e IA (`ia-vendas`, `meta-ia`) são universais de verdade: sempre ativos para toda empresa, inclusive empresa existente com seleção salva antiga sem eles — no catálogo vêm marcados como "(padrão universal)" e não desmarcam; salvar módulos não desliga nenhum deles.
+## Fiscal — Reforma Tributária IBS/CBS + normativa antiga (ativo)
+
+Duas frentes ativas ao mesmo tempo, nos 17 segmentos: a **normativa antiga**
+(ICMS/ISS/PIS/COFINS + estimador por regime) continua ativa e selecionável
+para cálculo de período anterior — lançamento/nota antiga mantém os tributos
+da época e nunca recalcula com regra nova. A **normativa nova IBS/CBS**
+resolve por CNAE principal/secundários da empresa + segmento + regime +
+classificação fiscal do produto/serviço (NCM, CFOP, CST/CSOSN, origem,
+categoria fiscal, cClassTrib) + competência, com parâmetros versionados por
+ano (2026 teste CBS 0,9% + IBS 0,1% destacado sem recolhimento; 2027 CBS
+cobrada e PIS/COFINS extintos; Simples NFS-e 01/01/2027 e NF-e/NFC-e
+01/03/2027) e categorias com redução previstas em lei marcadas para
+confirmar com o contador. A chave por empresa (Automática por competência /
+Antiga / Transição / Nova) troca com senha do ADM e auditoria. O XML NF-e/CT-e
+gerado inclui o grupo IBSCBS e os totais IBSCBSTot. **Limite declarado:**
+assinatura A1 e transmissão/homologação SEFAZ são a Fase 1 — até lá o XML
+fica gerado aguardando transmissão, sem fingir autorização. Matriz
+automatizada dos 17 segmentos em `testes/fiscal-reforma-matriz.js`.
+

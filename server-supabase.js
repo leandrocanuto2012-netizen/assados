@@ -38,6 +38,7 @@ const doisFatores = require('./dois-fatores');
 const pwaIcones = require('./pwa-icons');
 const visitas = require('./visitas');
 const adminGeral = require('./admin-geral');
+const fiscalReforma = require('./fiscal-reforma');
 let nodemailer, XLSX, docx;
 try { nodemailer = require('nodemailer'); } catch(e) { console.log('nodemailer não instalado - email desativado'); }
 try { XLSX = require('xlsx'); } catch(e) { console.log('xlsx não instalado - Excel desativado'); }
@@ -9797,7 +9798,7 @@ function configFiscal(empresaId) {
   const registro = daEmpresa(empresaId, DB.bot_config || []).find(x => x.nome === 'fiscal_config');
   let base = {};
   try { base = registro ? JSON.parse(registro.valor || '{}') : {}; } catch (e) { base = {}; }
-  return Object.assign({ uf: '', cuf: '', cnpj: '', ie: '', cidade: '', cMun: '', ambiente: 2, serie: 1, cfop: '5353', certificado: false, certificado_nome: '', certificado_base64: '', certificado_senha: '', url_teste: 'https://brasilapi.com.br/api/feriados/v1/2026', ecac_usuario: '', ecac_senha: '', esocial_ambiente: 2, esocial_mesmo_certificado: true }, base);
+  return Object.assign({ uf: '', cuf: '', cnpj: '', ie: '', cidade: '', cMun: '', ambiente: 2, serie: 1, cfop: '5353', certificado: false, certificado_nome: '', certificado_base64: '', certificado_senha: '', url_teste: 'https://brasilapi.com.br/api/feriados/v1/2026', ecac_usuario: '', ecac_senha: '', esocial_ambiente: 2, esocial_mesmo_certificado: true, cnae_principal: '', cnaes_secundarios: [], normativa_fiscal: 'automatica', categoria_fiscal_padrao: '', parametros_ibscbs: {} }, base);
 }
 // Dados da empresa/matriz (Configurações do ADM, item 4) + config fiscal:
 // o emitente da NF-e e do CT-e. A matriz cadastrada manda; a config
@@ -9876,7 +9877,10 @@ function cteXml(o, cfg, numero, chave, protocolo) {
   L.push('    <vPrest><vTPrest>' + frete.toFixed(2) + '</vTPrest><vRec>' + frete.toFixed(2) + '</vRec>');
   L.push('      <Comp><xNome>FRETE PESO</xNome><vComp>' + frete.toFixed(2) + '</vComp></Comp></vPrest>');
   L.push('    <imp><ICMS><ICMS00><CST>00</CST><vBC>0.00</vBC><pICMS>0.00</pICMS><vICMS>0.00</vICMS></ICMS00></ICMS>');
-  L.push('      <infAdFisco>DOCUMENTO DE TRANSPORTE ENTRE UNIDADES DA MESMA EMPRESA</infAdFisco></imp>');
+  const calcCte = fiscalReforma.calcularFiscal({ valor: frete, empresa: empresaFiscal(empresaIdDe(o)), item: fiscalDoProduto(o.produto_id, empresaIdDe(o)), competencia: String(o.recebido_em || o.criado_em || agora()).slice(0,7) });
+  const grupoCte = calcCte.normativa_efetiva === 'antiga' ? '' : fiscalReforma.grupoIbsCbsXml(calcCte.nova, xmlEscape);
+  if (grupoCte) L.push('      ' + grupoCte);
+  L.push('      <infAdFisco>DOCUMENTO DE TRANSPORTE ENTRE UNIDADES DA MESMA EMPRESA — NORMATIVA ' + calcCte.normativa_efetiva.toUpperCase() + '; AGUARDANDO TRANSMISSAO SEFAZ (FASE 1 A1)</infAdFisco></imp>');
   L.push('    <infCTeNorm><infCarga><vCarga>' + valorCarga.toFixed(2) + '</vCarga><proPred>' + xmlEscape(p.nome || '') + '</proPred>');
   L.push('      <infQ><cUnid>01</cUnid><tpMed>UNIDADE</tpMed><qCarga>' + qtd + '</qCarga></infQ></infCarga>');
   L.push('      <infDoc><infOutros><tpDoc>99</tpDoc><descOutros>ORDEM DE TRANSPORTE INTERNA ' + xmlEscape(o.id) + '</descOutros><nDoc>' + xmlEscape(o.id) + '</nDoc><vDocFisc>' + valorCarga.toFixed(2) + '</vDocFisc></infOutros></infDoc>');
@@ -9886,6 +9890,69 @@ function cteXml(o, cfg, numero, chave, protocolo) {
   L.push('</CTe>');
   return L.join('\n');
 }
+
+// ===== REFORMA TRIBUTARIA IBS/CBS — duas frentes (2026-12-17) =====
+// Antiga preservada (periodo anterior) + nova IBS/CBS por CNAE/segmento/
+// regime/item/competencia. Classificacao fiscal do produto e snapshot de
+// tributos da nota vivem em configuracoes_sistema (JSON por empresa),
+// zero migracao; sql/35 documenta as colunas para quando rodar.
+const CAMPOS_FISCAIS_ITEM = ['ncm','cest','cfop','cst','csosn','origem','categoria_fiscal','cst_ibscbs','cclasstrib','cativsn','codigo_servico','aliquota_icms','aliquota_iss','aliquota_pis','aliquota_cofins','reducao_ibscbs'];
+function lerMapaFiscalProduto(empresaId){ try { return JSON.parse(configSistema('produto_fiscal', empresaId) || '{}') || {}; } catch(e){ return {}; } }
+function fiscalDoProduto(produtoId, empresaId){ return lerMapaFiscalProduto(empresaId)[String(produtoId)] || {}; }
+function salvarFiscalProduto(produtoId, fiscal, empresaId){
+  const mapa = lerMapaFiscalProduto(empresaId);
+  mapa[String(produtoId)] = { ...(mapa[String(produtoId)] || {}), ...fiscal, atualizado_em: agora() };
+  salvarConfigSistema('produto_fiscal', JSON.stringify(mapa), empresaId);
+  return mapa[String(produtoId)];
+}
+function extrairFiscalItem(corpo){
+  const fiscal = {};
+  for (const k of CAMPOS_FISCAIS_ITEM) if (corpo && corpo[k] !== undefined && corpo[k] !== '') fiscal[k] = corpo[k];
+  if (fiscal.ncm) fiscal.ncm = String(fiscal.ncm).replace(/\D/g,'').slice(0,8);
+  if (fiscal.cfop) fiscal.cfop = String(fiscal.cfop).replace(/\D/g,'').slice(0,4);
+  if (fiscal.cest) fiscal.cest = String(fiscal.cest).replace(/\D/g,'').slice(0,7);
+  return fiscal;
+}
+function empresaFiscal(empresaId, overrides){
+  const cfg = configFiscal(empresaId);
+  const regime = (daEmpresa(empresaId, DB.unidades || [])[0] || {}).regime_tributario || 'simples_nacional';
+  return {
+    segmento: segmentoEmpresa(empresaId), regime,
+    cnae_principal: cfg.cnae_principal || '', cnaes_secundarios: cfg.cnaes_secundarios || [],
+    normativa_fiscal: cfg.normativa_fiscal || 'automatica',
+    categoria_fiscal_padrao: cfg.categoria_fiscal_padrao || '',
+    parametros_ibscbs: cfg.parametros_ibscbs || {},
+    ...(overrides || {})
+  };
+}
+app.get('/api/fiscal/reforma', (req, res) => {
+  const empresaId = empresaIdDe(req);
+  const emp = empresaFiscal(empresaId);
+  const produto = req.query.produto_id ? daEmpresa(req, DB.produtos || []).find(x => String(x.id) === String(req.query.produto_id)) : null;
+  const item = produto ? { ...fiscalDoProduto(produto.id, empresaId) } : {};
+  const valor = Number(req.query.valor || 1000);
+  const competencia = String(req.query.competencia || new Date().toISOString().slice(0,7));
+  res.json({ sucesso: true, empresa: emp, segmento_rotulo: SEGMENTOS_EMPRESA[emp.segmento] || emp.segmento,
+    sugestao_segmento: fiscalReforma.SEGMENTO_FISCAL[emp.segmento] || null,
+    categorias: fiscalReforma.CATEGORIAS_FISCAIS, parametros_versao: fiscalReforma.VERSAO_PARAMETROS,
+    calculo: fiscalReforma.calcularFiscal({ valor, empresa: emp, item, competencia }),
+    pendencias_classificacao: fiscalReforma.pendenciasClassificacao(item),
+    transmissao: 'XML gerado aguardando transmissão — assinatura A1/homologação SEFAZ é a Fase 1.' });
+});
+app.post('/api/fiscal/reforma/simular', (req, res) => {
+  const b = req.body || {};
+  const emp = empresaFiscal(empresaIdDe(req), {
+    ...(b.segmento ? { segmento: String(b.segmento) } : {}),
+    ...(b.cnae_principal ? { cnae_principal: fiscalReforma.mascaraCnae(b.cnae_principal) } : {}),
+    ...(b.regime ? { regime: String(b.regime) } : {}),
+    ...(b.normativa_fiscal ? { normativa_fiscal: String(b.normativa_fiscal) } : {})
+  });
+  const item = extrairFiscalItem(b.item || b);
+  const calculo = fiscalReforma.calcularFiscal({ valor: Number(b.valor || 1000), empresa: emp, item, competencia: String(b.competencia || new Date().toISOString().slice(0,7)) });
+  res.json({ sucesso: true, empresa: emp, calculo, xml_ibscbs: fiscalReforma.grupoIbsCbsXml(calculo.nova, xmlEscape),
+    pendencias_classificacao: fiscalReforma.pendenciasClassificacao(item) });
+});
+
 // Config fiscal que sai pela API: nunca certificado/senhas em claro
 // (so se estao preenchidos) e ecac_usuario so para administrador.
 function configFiscalPublica(cfg, req) {
@@ -9962,6 +10029,13 @@ app.post('/api/fiscal/testar-comunicacao', async (req, res) => {
 app.post('/api/fiscal/config', (req, res) => {
   if (!ehMatrizERP(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente a matriz configura o fiscal.' });
   const atual = configFiscal(empresaIdDe(req));
+  // Troca de normativa (antiga/nova/transicao/automatica) exige senha do
+  // ADM da sessao e entra em auditoria — a antiga nunca e apagada.
+  const normativaNova = req.body?.normativa_fiscal !== undefined ? String(req.body.normativa_fiscal || 'automatica').toLowerCase() : null;
+  if (normativaNova !== null && !['automatica','antiga','nova','transicao'].includes(normativaNova)) return res.status(400).json({ sucesso: false, erro: 'Normativa fiscal inválida.' });
+  if (normativaNova !== null && normativaNova !== String(atual.normativa_fiscal || 'automatica')) {
+    if (!confirmarSenhaDaSessao(req, res)) return;
+  }
   const novo = Object.assign(atual, {
     uf: String(req.body?.uf || atual.uf || '').toUpperCase().slice(0, 2),
     cuf: String(req.body?.cuf || atual.cuf || '').slice(0, 2),
@@ -9975,8 +10049,19 @@ app.post('/api/fiscal/config', (req, res) => {
     ecac_usuario: String(req.body?.ecac_usuario || atual.ecac_usuario || '').trim().slice(0, 120),
     esocial_ambiente: Number(req.body?.esocial_ambiente || atual.esocial_ambiente || 2) === 1 ? 1 : 2,
     esocial_mesmo_certificado: req.body?.esocial_mesmo_certificado !== undefined ? !!req.body.esocial_mesmo_certificado : (atual.esocial_mesmo_certificado !== false),
-    url_teste: String(req.body?.url_teste || atual.url_teste || '').slice(0, 300)
+    url_teste: String(req.body?.url_teste || atual.url_teste || '').slice(0, 300),
+    cnae_principal: fiscalReforma.mascaraCnae(req.body?.cnae_principal !== undefined ? req.body.cnae_principal : (atual.cnae_principal || '')),
+    cnaes_secundarios: (Array.isArray(req.body?.cnaes_secundarios) ? req.body.cnaes_secundarios : String(req.body?.cnaes_secundarios || (atual.cnaes_secundarios || []).join(',')).split(',')).map(x => fiscalReforma.mascaraCnae(x)).filter(x => fiscalReforma.cnaeValido(x)).slice(0, 20),
+    normativa_fiscal: normativaNova !== null ? normativaNova : (atual.normativa_fiscal || 'automatica'),
+    categoria_fiscal_padrao: String(req.body?.categoria_fiscal_padrao !== undefined ? req.body.categoria_fiscal_padrao : (atual.categoria_fiscal_padrao || '')).slice(0, 40),
+    parametros_ibscbs: (req.body?.parametros_ibscbs && typeof req.body.parametros_ibscbs === 'object') ? req.body.parametros_ibscbs : (atual.parametros_ibscbs || {})
   });
+  if (novo.cnae_principal && !fiscalReforma.cnaeValido(novo.cnae_principal)) return res.status(400).json({ sucesso: false, erro: 'CNAE principal inválido (7 dígitos, ex.: 4712-1/00).' });
+  if (normativaNova !== null && normativaNova !== String(atual.normativa_fiscal || 'automatica')) {
+    let aud = []; try { aud = JSON.parse(configSistema('fiscal_normativa_auditoria', empresaIdDe(req)) || '[]'); } catch(e) {}
+    aud.push({ de: atual.normativa_fiscal || 'automatica', para: normativaNova, quem: (req.usuario && (req.usuario.matricula || req.usuario.nome)) || '', quando: agora() });
+    salvarConfigSistema('fiscal_normativa_auditoria', JSON.stringify(aud.slice(-200)), empresaIdDe(req));
+  }
   // Campos do certificado so mudam quando vem conteudo novo; em branco preserva o que ja existe.
   if (req.body?.certificado_nome !== undefined) novo.certificado_nome = String(req.body.certificado_nome || '').slice(0, 120);
   if (req.body?.certificado_base64) novo.certificado_base64 = String(req.body.certificado_base64).slice(0, 20000);
@@ -11704,10 +11789,14 @@ app.get('/api/produtos', (req, res) => {
     });
     return res.json({ produtos: comVersaoRegistro(req, 'produtos', comAplicacao) });
   }
-  res.json({ produtos: comVersaoRegistro(req, 'produtos', listaProdutos) });
+  const mapaFiscal = lerMapaFiscalProduto(empresaIdDe(req));
+  res.json({ produtos: comVersaoRegistro(req, 'produtos', listaProdutos.map(p => ({ ...p, ...(mapaFiscal[String(p.id)] || {}) }))) });
 });
 app.post('/api/produtos/salvar', (req, res) => {
   const dados = corpoSemChaves(req.body);
+  const fiscalItem = extrairFiscalItem(dados);
+  for (const k of CAMPOS_FISCAIS_ITEM) delete dados[k];
+  if (fiscalItem.categoria_fiscal && !fiscalReforma.CATEGORIAS_FISCAIS[fiscalItem.categoria_fiscal]) return responderErro(res, 400, 'Categoria fiscal inválida.');
   const erro = validarTextosGenericos(dados)
     || validarCamposEscalares(dados)
     || validarTexto(dados, 'nome', 'Nome do produto', { obrigatorio: true })
@@ -11752,15 +11841,17 @@ app.post('/api/produtos/salvar', (req, res) => {
   if (existente) {
     if (!conferirVersaoRegistro(req, res, 'produtos', existente)) return;
     Object.assign(existente, dados);
+    if (Object.keys(fiscalItem).length) salvarFiscalProduto(existente.id, fiscalItem, empresaIdDe(req));
     const versao = avancarVersaoRegistro(req, 'produtos', existente.id);
     saveDB();
-    return res.json({ sucesso: true, id: existente.id, versao_registro: versao });
+    return res.json({ sucesso: true, id: existente.id, versao_registro: versao, fiscal: fiscalDoProduto(existente.id, empresaIdDe(req)), pendencias_classificacao: fiscalReforma.pendenciasClassificacao({ ...fiscalDoProduto(existente.id, empresaIdDe(req)) }) });
   }
   const novo = carimbarEmpresa(req, { ...dados, id: nextId('produtos'), status: dados.status || 'ATIVO' });
   DB.produtos.push(novo);
+  if (Object.keys(fiscalItem).length) salvarFiscalProduto(novo.id, fiscalItem, empresaIdDe(req));
   idempotenciaRegistrar(req, 'produtos', 'produtos', novo.id);
   saveDB();
-  res.json({ sucesso: true, id: novo.id, versao_registro: 1 });
+  res.json({ sucesso: true, id: novo.id, versao_registro: 1, fiscal: fiscalDoProduto(novo.id, empresaIdDe(req)), pendencias_classificacao: fiscalReforma.pendenciasClassificacao({ ...fiscalDoProduto(novo.id, empresaIdDe(req)) }) });
 });
 
 // ===== MÓDULOS ESSENCIAIS POR SEGMENTO (grade / lotes / garantia / autopeças) =====
@@ -13997,7 +14088,10 @@ app.post('/api/tesouraria/fechar', (req, res) => {
 });
 
 // ===== NOTAS FISCAIS =====
-app.get('/api/nf/lista', (req, res) => res.json({ notas: daEmpresa(req, DB.notas_fiscais || []) }));
+app.get('/api/nf/lista', (req, res) => {
+  let snaps = {}; try { snaps = JSON.parse(configSistema('nota_fiscal_tributos', empresaIdDe(req)) || '{}') || {}; } catch(e) {}
+  res.json({ notas: daEmpresa(req, DB.notas_fiscais || []).map(n => ({ ...n, tributos: snaps[String(n.id)] || snaps[String(n.numero)] || null })) });
+});
 function calcularImposto(valorBruto, regime) {
   const aliquotas = { simples_nacional: 6, lucro_presumido: 12, lucro_real: 15 };
   const aliq = aliquotas[regime] || 6;
@@ -14011,7 +14105,7 @@ function montarChaveNfe(cfg, numero, serie, cNF){
   const base = cuf + aamm + cnpj + '55' + String(serie).padStart(3, '0') + String(numero).padStart(9, '0') + '1' + String(cNF).padStart(8, '0');
   return base + dvMod11(base);
 }
-function montarXmlNfe(nf, emit, dest, itens){
+function montarXmlNfe(nf, emit, dest, itens, contextoFiscal){
   const num = Number(String(nf.numero || '').replace(/\D/g, '')) || 0;
   const cNF = String(nf.chave_acesso || '').slice(35, 43) || '00000000';
   const lista = Array.isArray(itens) && itens.length ? itens : [{ nome: 'VENDA', quantidade: 1, preco_unitario: Number(nf.valor_bruto || 0) }];
@@ -14024,18 +14118,28 @@ function montarXmlNfe(nf, emit, dest, itens){
   L.push('      <cDV>' + String(nf.chave_acesso || '').slice(-1) + '</cDV><tpAmb>2</tpAmb><finNFe>1</finNFe><indFinal>1</indFinal><indPres>1</indPres><procEmi>0</procEmi><verProc>Assados 1.0</verProc></ide>');
   L.push('    <emit><CNPJ>' + xmlEscape((emit.cnpj || '').replace(/\D/g, '')) + '</CNPJ><xNome>' + xmlEscape(emit.razao_social || '') + '</xNome><xFant>' + xmlEscape(emit.nome_fantasia || '') + '</xFant>');
   L.push('      <enderEmit><xLgr>' + xmlEscape(emit.endereco || 'NAO INFORMADO') + '</xLgr><nro>S/N</nro><xBairro>CENTRO</xBairro><cMun>' + xmlEscape(emit.cMun || '') + '</cMun><xMun>' + xmlEscape(emit.cidade || '') + '</xMun><UF>' + xmlEscape(emit.uf || '') + '</UF><CEP>00000000</CEP></enderEmit>');
-  L.push('      <IE>' + xmlEscape(emit.ie || '') + '</IE><CRT>1</CRT></emit>');
+  L.push('      <IE>' + xmlEscape(emit.ie || '') + '</IE><CRT>' + ((contextoFiscal && contextoFiscal.crt) || (nf.regime_tributario === 'simples_nacional' ? 1 : 3)) + '</CRT></emit>');
   L.push('    <dest><xNome>' + xmlEscape(dest.nome || 'CONSUMIDOR FINAL') + '</xNome>');
   L.push('      <enderDest><xLgr>' + xmlEscape(dest.endereco || 'NAO INFORMADO') + '</xLgr><nro>S/N</nro><xBairro>CENTRO</xBairro><cMun>' + xmlEscape(emit.cMun || '') + '</cMun><xMun>' + xmlEscape(emit.cidade || '') + '</xMun><UF>' + xmlEscape(emit.uf || '') + '</UF><CEP>00000000</CEP></enderDest>');
   L.push('      <indIEDest>9</indIEDest></dest>');
+  const calculosItens = [];
   lista.forEach((it, i) => {
     const qtd = Number(it.quantidade || it.qty || 1);
     const unit = Number(it.preco_unitario || it.preco || it.total || 0);
     const tot = Number(it.total || (qtd * unit));
-    L.push('    <det nItem="' + (i + 1) + '"><prod><cProd>' + xmlEscape(String(it.produto_id || it.id || (i + 1))) + '</cProd><cEAN>SEM GTIN</cEAN><xProd>' + xmlEscape(it.nome || it.produto_nome || 'ITEM') + '</xProd><NCM>00000000</NCM><CFOP>5102</CFOP><uCom>UN</uCom><qCom>' + qtd + '</qCom><vUnCom>' + unit.toFixed(2) + '</vUnCom><vProd>' + tot.toFixed(2) + '</vProd><cEANTrib>SEM GTIN</cEANTrib><uTrib>UN</uTrib><qTrib>' + qtd + '</qTrib><vUnTrib>' + unit.toFixed(2) + '</vUnTrib><indTot>1</indTot></prod>');
-    L.push('      <imposto><ICMS><ICMSSN102><orig>0</orig><CSOSN>102</CSOSN></ICMSSN102></ICMS><PIS><PISNT><CST>04</CST></PISNT></PIS><COFINS><COFINSNT><CST>04</CST></COFINSNT></COFINS></imposto></det>');
+    const fisc = { ...((contextoFiscal && contextoFiscal.fiscalPorProduto && it.produto_id) ? (contextoFiscal.fiscalPorProduto[String(it.produto_id)] || {}) : {}), ...extrairFiscalItem(it) };
+    const calc = contextoFiscal ? fiscalReforma.calcularFiscal({ valor: tot, empresa: contextoFiscal.empresa, item: fisc, competencia: contextoFiscal.competencia }) : null;
+    if (calc) calculosItens.push(calc);
+    const ncm = /^\d{8}$/.test(String(fisc.ncm || '')) ? fisc.ncm : '00000000';
+    const cfop = /^\d{4}$/.test(String(fisc.cfop || '')) ? fisc.cfop : '5102';
+    const origem = (fisc.origem === undefined || fisc.origem === null || fisc.origem === '') ? 0 : Number(fisc.origem);
+    L.push('    <det nItem="' + (i + 1) + '"><prod><cProd>' + xmlEscape(String(it.produto_id || it.id || (i + 1))) + '</cProd><cEAN>SEM GTIN</cEAN><xProd>' + xmlEscape(it.nome || it.produto_nome || 'ITEM') + '</xProd><NCM>' + ncm + '</NCM>' + (fisc.cest ? '<CEST>' + xmlEscape(fisc.cest) + '</CEST>' : '') + '<CFOP>' + cfop + '</CFOP><uCom>UN</uCom><qCom>' + qtd + '</qCom><vUnCom>' + unit.toFixed(2) + '</vUnCom><vProd>' + tot.toFixed(2) + '</vProd><cEANTrib>SEM GTIN</cEANTrib><uTrib>UN</uTrib><qTrib>' + qtd + '</qTrib><vUnTrib>' + unit.toFixed(2) + '</vUnTrib><indTot>1</indTot></prod>');
+    const icmsXml = fisc.csosn ? '<ICMS><ICMSSN102><orig>' + origem + '</orig><CSOSN>' + xmlEscape(fisc.csosn) + '</CSOSN></ICMSSN102></ICMS>'
+      : '<ICMS><ICMS00><orig>' + origem + '</orig><CST>' + xmlEscape(fisc.cst || '00') + '</CST><modBC>3</modBC><vBC>' + tot.toFixed(2) + '</vBC><pICMS>' + Number(fisc.aliquota_icms || 0).toFixed(2) + '</pICMS><vICMS>' + (calc ? Number(calc.antiga.breakdown.icms || 0).toFixed(2) : '0.00') + '</vICMS></ICMS00></ICMS>';
+    const grupoNovo = (calc && calc.normativa_efetiva !== 'antiga') ? fiscalReforma.grupoIbsCbsXml(calc.nova, xmlEscape) : '';
+    L.push('      <imposto>' + icmsXml + '<PIS><PISNT><CST>04</CST></PISNT></PIS><COFINS><COFINSNT><CST>04</CST></COFINSNT></COFINS>' + grupoNovo + '</imposto></det>');
   });
-  L.push('    <total><ICMSTot><vBC>0.00</vBC><vICMS>0.00</vICMS><vICMSDeson>0.00</vICMSDeson><vFCP>0.00</vFCP><vBCST>0.00</vBCST><vST>0.00</vST><vFCPST>0.00</vFCPST><vFCPSTRet>0.00</vFCPSTRet><vProd>' + Number(nf.valor_bruto || 0).toFixed(2) + '</vProd><vFrete>0.00</vFrete><vSeg>0.00</vSeg><vDesc>0.00</vDesc><vII>0.00</vII><vIPI>0.00</vIPI><vIPIDevol>0.00</vIPIDevol><vPIS>0.00</vPIS><vCOFINS>0.00</vCOFINS><vOutro>0.00</vOutro><vNF>' + Number(nf.valor_bruto || 0).toFixed(2) + '</vNF></ICMSTot></total>');
+  L.push('    <total>' + ((calculosItens.length && calculosItens[0].normativa_efetiva !== 'antiga') ? fiscalReforma.totaisIbsCbsXml(calculosItens.map(c => c.nova)) : '') + '<ICMSTot><vBC>0.00</vBC><vICMS>0.00</vICMS><vICMSDeson>0.00</vICMSDeson><vFCP>0.00</vFCP><vBCST>0.00</vBCST><vST>0.00</vST><vFCPST>0.00</vFCPST><vFCPSTRet>0.00</vFCPSTRet><vProd>' + Number(nf.valor_bruto || 0).toFixed(2) + '</vProd><vFrete>0.00</vFrete><vSeg>0.00</vSeg><vDesc>0.00</vDesc><vII>0.00</vII><vIPI>0.00</vIPI><vIPIDevol>0.00</vIPIDevol><vPIS>0.00</vPIS><vCOFINS>0.00</vCOFINS><vOutro>0.00</vOutro><vNF>' + Number(nf.valor_bruto || 0).toFixed(2) + '</vNF></ICMSTot></total>');
   L.push('    <transp><modFrete>9</modFrete></transp>');
   L.push('    <pag><detPag><indPag>0</indPag><tPag>01</tPag><vPag>' + Number(nf.valor_bruto || 0).toFixed(2) + '</vPag></detPag></pag>');
   L.push('    <infAdic><infCpl>NF GERADA PELO ERP ASSADOS — AGUARDANDO TRANSMISSAO A SEFAZ. ' + xmlEscape(nf.mensagem_transmissao || '') + '</infCpl></infAdic>');
@@ -14045,11 +14149,13 @@ function montarXmlNfe(nf, emit, dest, itens){
 }
 app.post('/api/nf/emitir', (req, res) => {
   const { pedido_id, nf_id } = req.body || {};
+  const itensManuais = Array.isArray(req.body?.itens) && req.body.itens.length ? req.body.itens : null;
+  const competencia = String(req.body?.competencia || new Date().toISOString().slice(0,7));
   const pedido = daEmpresa(req, DB.pedidos_site || []).find(p => p.id == pedido_id) || null;
   const regime = daEmpresa(req, DB.unidades || [])[0]?.regime_tributario || 'simples_nacional';
   const emit = dadosEmitente(empresaIdDe(req));
   const fiscal = configFiscal(empresaIdDe(req));
-  const valorBruto = Number((pedido && pedido.total) || 100);
+  const valorBruto = Number((pedido && pedido.total) || req.body?.valor_bruto || (itensManuais ? itensManuais.reduce((s2, it) => s2 + Number(it.total || (Number(it.quantidade || 1) * Number(it.preco_unitario || it.preco || 0))), 0) : 0) || 100);
   const imp = calcularImposto(valorBruto, regime);
   // Número sequencial a partir do MAIOR já usado (não do tamanho da lista).
   const numeroSeq = daEmpresa(req, DB.notas_fiscais || []).reduce((m, n) => { const d = Number(String(n.numero || '').replace(/\D/g, '')); return Number.isFinite(d) && d > m ? d : m; }, 0) + 1;
@@ -14071,12 +14177,23 @@ app.post('/api/nf/emitir', (req, res) => {
     ? ('Falta configurar: ' + faltando.join(', ') + '. A nota foi gerada com o XML, mas não pode ser transmitida.')
     : 'Nota gerada com XML e pronta para transmitir. A transmissão real à SEFAZ depende do certificado A1 e da homologação.';
   const dados = { numero, serie: String(fiscal.serie || 1), origem_tipo: pedido_id ? 'site' : 'venda', origem_id: pedido_id || nf_id || null, razao_social_destinatario: (pedido && pedido.cliente_nome) || 'Cliente', valor_bruto: valorBruto, regime_tributario: regime, ...imp, status, chave_acesso: chave, data_emissao: agora(), razao_social_emitente: emit.razao_social, cnpj_emitente: emit.cnpj, ie_emitente: emit.ie, endereco_emitente: emit.endereco, telefone_emitente: emit.telefone, email_emitente: emit.email, mensagem_transmissao: mensagem };
-  dados.xml_nfe = montarXmlNfe(dados, emit, { nome: dados.razao_social_destinatario, endereco: (pedido && pedido.endereco) || '' }, (pedido && pedido.itens) || null);
+  const itensNf = (pedido && pedido.itens) || itensManuais || null;
+  const empFisc = empresaFiscal(empresaIdDe(req), { regime });
+  const contextoFiscal = { empresa: empFisc, competencia, fiscalPorProduto: lerMapaFiscalProduto(empresaIdDe(req)) };
+  const calculoNota = fiscalReforma.calcularFiscal({ valor: valorBruto, empresa: empFisc, item: itensNf && itensNf[0] ? { ...fiscalDoProduto(itensNf[0].produto_id, empresaIdDe(req)), ...extrairFiscalItem(itensNf[0]) } : {}, competencia });
+  dados.xml_nfe = montarXmlNfe(dados, emit, { nome: dados.razao_social_destinatario, endereco: (pedido && pedido.endereco) || '' }, itensNf, contextoFiscal);
   if (nf) Object.assign(nf, dados);
   else { nf = { id: nextId('notas_fiscais'), ...dados }; DB.notas_fiscais.push(carimbarEmpresa(req, nf)); }
+  // Snapshot imutavel dos tributos da epoca: nota antiga nunca recalcula
+  // com regra nova (frente antiga = ativo auditavel).
+  let snaps = {}; try { snaps = JSON.parse(configSistema('nota_fiscal_tributos', empresaIdDe(req)) || '{}') || {}; } catch(e) {}
+  if (!snaps[String(nf.id)]) {
+    snaps[String(nf.id)] = { competencia, normativa_efetiva: calculoNota.normativa_efetiva, antiga: calculoNota.antiga, nova: calculoNota.nova, gravado_em: agora() };
+    salvarConfigSistema('nota_fiscal_tributos', JSON.stringify(snaps), empresaIdDe(req));
+  }
   if (pedido_id && pedido) pedido.nf_emitida = true;
   saveDB();
-  res.json({ sucesso: true, numero, mensagem, ...nf });
+  res.json({ sucesso: true, numero, mensagem, tributos: snaps[String(nf.id)], ...nf });
 });
 app.get('/api/nf/danfe/:id', (req, res) => { const nf = daEmpresa(req, DB.notas_fiscais || []).find(n => n.id == req.params.id); if (!nf) return res.status(404).json({ sucesso: false, erro: 'Nota fiscal não encontrada.' }); res.json({ danfe: nf }); });
 app.get('/api/nf/:id/xml', (req, res) => {

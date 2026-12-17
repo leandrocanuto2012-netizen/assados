@@ -4951,6 +4951,16 @@ function modalProduto(p){
         <div class="form-group"><label>Custo</label><input id="pCusto" type="number" step="0.01"></div>
         <div class="form-group"><label>Estoque Mínimo</label><input id="pMin" type="number" step="0.1"></div>
         <div class="form-group"><label>Produção Própria?</label><select id="pProdProp"><option value="true">Sim</option><option value="false">Não</option></select></div>
+        <div class="form-group" style="grid-column:1/-1"><label>Classificação fiscal — Reforma Tributária IBS/CBS + normativa antiga</label></div>
+        <div class="form-group"><label>NCM (8 dígitos)</label><input id="pNcm" inputmode="numeric" maxlength="8" placeholder="Ex.: 22021000"></div>
+        <div class="form-group"><label>CFOP</label><input id="pCfop" inputmode="numeric" maxlength="4" placeholder="Ex.: 5102"></div>
+        <div class="form-group"><label>CST / CSOSN</label><input id="pCst" maxlength="4" placeholder="Ex.: 102"></div>
+        <div class="form-group"><label>Origem</label><select id="pOrigem"><option value="">—</option><option value="0">0 Nacional</option><option value="1">1 Importação direta</option><option value="2">2 Estrangeira mercado interno</option></select></div>
+        <div class="form-group"><label>Categoria fiscal IBS/CBS</label><select id="pCategoriaFiscal"><option value="">Padrão do segmento/CNAE</option><option value="padrao">Padrão integral</option><option value="cesta_basica">Cesta básica (zero)</option><option value="saude">Saúde (-60%)</option><option value="medicamentos">Medicamentos (-60%)</option><option value="educacao">Educação (-60%)</option><option value="transporte_coletivo">Transporte coletivo (-60%)</option><option value="agro">Agro/insumos (-60%)</option><option value="alimentos">Alimentos (-60%)</option><option value="profissional_liberal">Profissional liberal (-30%)</option><option value="imoveis">Imóveis/locação</option><option value="financeiro">Financeiro</option></select></div>
+        <div class="form-group"><label>cClassTrib</label><input id="pCclassTrib" maxlength="6" placeholder="Ex.: 000001"></div>
+        <div class="form-group"><label>Código do serviço</label><input id="pCodigoServico" placeholder="Serviço (NFS-e)"></div>
+        <div class="form-group"><label>ICMS % (antiga)</label><input id="pAliqIcms" type="number" step="0.01" min="0"></div>
+        <div class="form-group"><label>ISS % (antiga)</label><input id="pAliqIss" type="number" step="0.01" min="0"></div>
         <div class="form-group" style="grid-column:1/-1"><label>Foto do produto</label>
           <div style="display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap">
             <img id="pFotoPreview" alt="Foto do produto" style="width:104px;height:104px;object-fit:cover;border-radius:12px;border:1px solid var(--border);display:none">
@@ -4965,7 +4975,7 @@ function modalProduto(p){
       <div id="pModuloSegmento" style="margin-top:14px"></div>
       <div class="form-actions"><button class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Cancelar</button>
       <button class="btn btn-primary" onclick="salvarProduto(${p.id??'null'})"><i data-lucide="save"></i> Salvar</button></div></div></div>`;
-  preencherFormulario({pNome:p.nome,pSku:p.sku,pCat:p.categoria||'',pSabor:p.sabor,pPreco:p.preco_venda||0,pPrecoKg:p.preco_por_kg||0,pCusto:p.custo||0,pMin:p.estoque_minimo??20,pProdProp:String(p.producao_propria!==false)});
+  preencherFormulario({pNome:p.nome,pSku:p.sku,pCat:p.categoria||'',pSabor:p.sabor,pPreco:p.preco_venda||0,pPrecoKg:p.preco_por_kg||0,pCusto:p.custo||0,pMin:p.estoque_minimo??20,pProdProp:String(p.producao_propria!==false),pNcm:p.ncm||'',pCfop:p.cfop||'',pCst:p.csosn||p.cst||'',pOrigem:(p.origem===undefined||p.origem===null?'':String(p.origem)),pCategoriaFiscal:p.categoria_fiscal||'',pCclassTrib:p.cclasstrib||'',pCodigoServico:p.codigo_servico||'',pAliqIcms:p.aliquota_icms||'',pAliqIss:p.aliquota_iss||''});
   preencherCategoriasProduto(p.categoria);
   carregarModuloProduto(p.id);
   window._produtoImagem = p.imagem || '';
@@ -4984,7 +4994,7 @@ async function salvarProduto(id){
      e no servidor quando ligado. */
   const espelhoProd = window.__assadosLocal && window.__assadosLocal.gravarCadastroLocal;
   if(!espelhoProd){ toast('Banco local indisponível — não foi gravado.','error'); return; }
-  const okProd = await espelhoProd('produtos', {id:id, nome:document.getElementById('pNome').value, cat:document.getElementById('pCat').value, un:'un', custo:document.getElementById('pCusto').value, preco:document.getElementById('pPreco').value, qtd:0, min:document.getElementById('pMin').value, end:'', sku:document.getElementById('pSku').value, sabor:document.getElementById('pSabor').value, precoKg:document.getElementById('pPrecoKg').value, prodProp:document.getElementById('pProdProp').value==='true', imagem:window._produtoImagem||''});
+  const okProd = await espelhoProd('produtos', {fiscal:{ncm:document.getElementById('pNcm').value,cfop:document.getElementById('pCfop').value,csosn:document.getElementById('pCst').value,origem:document.getElementById('pOrigem').value,categoria_fiscal:document.getElementById('pCategoriaFiscal').value,cclasstrib:document.getElementById('pCclassTrib').value,codigo_servico:document.getElementById('pCodigoServico').value,aliquota_icms:document.getElementById('pAliqIcms').value,aliquota_iss:document.getElementById('pAliqIss').value}, id:id, nome:document.getElementById('pNome').value, cat:document.getElementById('pCat').value, un:'un', custo:document.getElementById('pCusto').value, preco:document.getElementById('pPreco').value, qtd:0, min:document.getElementById('pMin').value, end:'', sku:document.getElementById('pSku').value, sabor:document.getElementById('pSabor').value, precoKg:document.getElementById('pPrecoKg').value, prodProp:document.getElementById('pProdProp').value==='true', imagem:window._produtoImagem||''});
   if(okProd){ toast('Produto salvo!'); fecharModalSeguro(); renderProdutos(); }
 }
 /* ===== MÓDULOS ESSENCIAIS POR SEGMENTO (grade / lotes / garantia) =====
@@ -11282,9 +11292,11 @@ async function fecharTesouraria(){ const s = await confirmarComSenha('Fechar Tes
 async function renderNotasFiscais(){
   const c = document.getElementById('content');
   c.innerHTML = `<h1 class="page-title">Notas Fiscais</h1><p class="page-sub">NF-e com cálculo de imposto nos 3 regimes: Simples, Presumido, Real.</p>
+    <div class="card" id="nfReforma"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando Reforma Tributária IBS/CBS...</p></div></div>
     <div class="card" id="nfFiscal"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando integrações fiscais...</p></div></div>
     <div class="card" id="nfTable"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
   lucide.createIcons();
+  carregarReformaFiscal();
   try{
     const fi = await apiGET('/api/fiscal/integracoes');
     const el = document.getElementById('nfFiscal');
@@ -11317,6 +11329,63 @@ async function renderNotasFiscais(){
 async function emitirNF(id){ const r = await apiPOST('/api/nf/emitir', {...userPayload(), nf_id:id}); if(r.sucesso){ toast(r.mensagem || ('NF '+r.numero+' gerada.')); renderNotasFiscais(); } else toast(r.erro||'Erro','error'); }
 function danfeNF(id){ window.open('/api/nf/danfe/'+id, '_blank'); }
 function xmlNF(id){ window.open('/api/nf/'+id+'/xml', '_blank'); }
+
+// ===== REFORMA TRIBUTARIA IBS/CBS — duas frentes lado a lado =====
+async function carregarReformaFiscal(){
+  const el = document.getElementById('nfReforma'); if(!el) return;
+  try{
+    const r = await apiGET('/api/fiscal/reforma?valor=1000');
+    if(!r || !r.sucesso){ el.innerHTML = '<p>Reforma Tributária indisponível.</p>'; return; }
+    const e = r.empresa || {}, c = r.calculo || {};
+    window._reformaFiscal = r;
+    el.innerHTML = `<div class="card-title">Reforma Tributária — IBS/CBS + normativa antiga ativa</div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0">Segmento: <b>${r.segmento_rotulo||'-'}</b> · Regime: <b>${e.regime||'-'}</b> · Normativa vigente na competência: <b>${c.normativa_efetiva||'-'}</b>. A antiga (ICMS/ISS/PIS/COFINS) continua ativa para período anterior; nota antiga nunca recalcula com regra nova. ${r.transmissao||''}</p>
+    <div class="form-grid">
+      <div class="form-group"><label>CNAE principal</label><input id="rfCnae" placeholder="Ex.: 4712-1/00" value="${e.cnae_principal||''}"></div>
+      <div class="form-group"><label>CNAEs secundários (separados por vírgula)</label><input id="rfCnaesSec" value="${(e.cnaes_secundarios||[]).join(', ')}"></div>
+      <div class="form-group"><label>Normativa fiscal</label><select id="rfNormativa">
+        <option value="automatica" ${e.normativa_fiscal==='automatica'?'selected':''}>Automática por competência</option>
+        <option value="antiga" ${e.normativa_fiscal==='antiga'?'selected':''}>Antiga (ICMS/ISS/PIS/COFINS)</option>
+        <option value="transicao" ${e.normativa_fiscal==='transicao'?'selected':''}>Transição (ambas)</option>
+        <option value="nova" ${e.normativa_fiscal==='nova'?'selected':''}>Nova IBS/CBS</option></select></div>
+      <div class="form-group"><label>Competência (simulação)</label><input id="rfCompetencia" type="month" value="${c.competencia||''}"></div>
+      <div class="form-group"><label>Valor (simulação)</label><input id="rfValor" type="number" step="0.01" value="1000"></div>
+    </div>
+    <div class="form-actions"><button class="btn btn-secondary" onclick="simularReformaFiscal()">Simular lado a lado</button>
+    <button class="btn btn-primary" onclick="salvarReformaFiscal()">Salvar CNAE / normativa (senha ADM)</button></div>
+    <div id="rfResultado" style="margin-top:12px">${htmlCalculoReforma(c)}</div>`;
+    lucide.createIcons();
+  }catch(err){ el.innerHTML = '<p>Reforma Tributária indisponível.</p>'; }
+}
+function htmlCalculoReforma(c){
+  if(!c) return '';
+  const a=c.antiga||{}, n=c.nova||{}, v=n.valores||{}, al=n.aliquotas||{};
+  const linha=(t,val)=>`<tr><td style="padding:6px">${t}</td><td style="padding:6px;text-align:right"><b>${val}</b></td></tr>`;
+  return `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px">
+    <div class="card" style="margin:0"><div class="card-title">Normativa antiga (ativo)</div><table style="width:100%;font-size:13px">
+      ${linha('Regime', a.regime||'-')}${linha('Alíquota estimada', (a.aliquota_estimada??'-')+'%')}${linha('Imposto estimado', fmt(a.valor_imposto||0))}${linha('PIS/COFINS vigente', a.pis_cofins_vigente?'sim':'não (extintos)')}</table></div>
+    <div class="card" style="margin:0"><div class="card-title">Nova IBS/CBS ${n.teste?'(teste, sem recolhimento)':''}</div><table style="width:100%;font-size:13px">
+      ${linha('Categoria', (n.categoria_rotulo||'-')+' · via '+(n.categoria_origem||'-'))}
+      ${linha('CBS', (al.cbs??'confirmar')+'% = '+fmt(v.cbs||0))}
+      ${linha('IBS UF+Mun', (al.ibs_uf??'-')+'% + '+(al.ibs_mun??'-')+'% = '+fmt(v.ibs||0))}
+      ${linha('Destaque total', fmt(v.destaque_total||0))}${linha('A recolher', fmt(n.valor_recolher||0))}</table>
+      ${(n.avisos||[]).map(x=>`<p style="font-size:12px;color:var(--warn,#a60);margin:4px 0">${x}</p>`).join('')}</div>
+  </div><p style="font-size:12px;color:var(--muted);margin-top:8px">Competência ${c.competencia||''} · normativa efetiva: <b>${c.normativa_efetiva||''}</b> · parâmetros ${n.parametros_versao||''}. Estimativa gerencial — confirmar enquadramento com o contador.</p>`;
+}
+async function simularReformaFiscal(){
+  const r = await apiPOST('/api/fiscal/reforma/simular', {valor:Number(document.getElementById('rfValor').value||1000), competencia:document.getElementById('rfCompetencia').value, cnae_principal:document.getElementById('rfCnae').value, normativa_fiscal:document.getElementById('rfNormativa').value});
+  const el=document.getElementById('rfResultado');
+  if(el && r && r.sucesso) el.innerHTML = htmlCalculoReforma(r.calculo);
+  else toast((r&&r.erro)||'Não foi possível simular','error');
+}
+async function salvarReformaFiscal(){
+  const senha = await confirmarComSenha('Salvar normativa fiscal', 'CNAE e normativa da empresa (troca entra em auditoria)');
+  if(!senha){ toast('Cancelado','error'); return; }
+  const r = await apiPOST('/api/fiscal/config', {cnae_principal:document.getElementById('rfCnae').value, cnaes_secundarios:document.getElementById('rfCnaesSec').value, normativa_fiscal:document.getElementById('rfNormativa').value, senha_usuario:senha});
+  if(r && r.sucesso){ toast('CNAE/normativa salvos.'); carregarReformaFiscal(); }
+  else toast((r&&r.erro)||'Não foi possível salvar','error');
+}
+
 // ===== AUTORIZACOES =====
 async function renderAutorizacoes(){
   const c = document.getElementById('content');
@@ -16649,12 +16718,12 @@ function gravarCadastroLocal(colecao, dados, opts){
       var exp = null;
       if(dados.id) exp = state.produtos.find(function(x){ return x.id===dados.id || (x._srvId && x._srvId===dados.id); });
       if(!exp) exp = state.produtos.find(function(x){ return String(x.nome||'').toLowerCase()===(String(dados.nome||'').toLowerCase()); });
-      var np = {nome:dados.nome||'', cat:dados.cat||'', un:dados.un||'un', custo:+dados.custo||0, preco:+dados.preco||0, end:dados.end||'', sku:dados.sku||'', sabor:dados.sabor||'', precoKg:+dados.precoKg||0, prodProp:!!dados.prodProp, imagem:dados.imagem||''};
+      var np = {nome:dados.nome||'', cat:dados.cat||'', un:dados.un||'un', custo:+dados.custo||0, preco:+dados.preco||0, end:dados.end||'', sku:dados.sku||'', sabor:dados.sabor||'', precoKg:+dados.precoKg||0, prodProp:!!dados.prodProp, imagem:dados.imagem||'', fiscal:dados.fiscal||{}};
       var prRec = null;
       var _antesPr = exp ? Object.assign({}, exp) : null;
       if(exp){ Object.assign(exp, np); prRec = exp; } else { prRec = Object.assign({id:++seq.prod, qtd:+dados.qtd||0, min:+dados.min||0}, np); state.produtos.push(prRec); }
       try{
-        var rPr = await apiPOST('/api/produtos/salvar', {id:prRec._srvId||null, nome:np.nome, sku:np.sku, categoria:np.cat, sabor:np.sabor, preco_venda:np.preco, preco_por_kg:np.precoKg, custo:np.custo, estoque_minimo:+dados.min||0, producao_propria:np.prodProp, imagem:np.imagem, senha_usuario:senhaSrv, __qrValidado:qrValidado});
+        var rPr = await apiPOST('/api/produtos/salvar', {id:prRec._srvId||null, nome:np.nome, sku:np.sku, categoria:np.cat, sabor:np.sabor, preco_venda:np.preco, preco_por_kg:np.precoKg, custo:np.custo, estoque_minimo:+dados.min||0, producao_propria:np.prodProp, imagem:np.imagem, ...(np.fiscal||{}), senha_usuario:senhaSrv, __qrValidado:qrValidado});
         if(rPr && rPr.id){ prRec._srvId=rPr.id; try{ persistirLocal(); }catch(e){} }
         if(rPr && rPr.persistencia_pendente){ toastLocal('Produto gravado — a confirmação no banco está pendente e o sistema continua tentando. Confira a lista antes de cadastrar de novo.'); renderAll(); return true; }
         if(!rPr || rPr.erro || !rPr.sucesso){ desfazerEspelho('produtos', prRec, _antesPr); toastLocal('Não salvou no servidor: '+((rPr && rPr.erro) || 'resposta inválida do servidor.')+' Verifique a conexão e tente de novo — o formulário continua aberto.'); return false; }
