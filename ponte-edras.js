@@ -44,10 +44,21 @@
  *        header X-Ponte-Secret = env PONTE_EDRAS_SECRET
  *        sem env -> 503 · segredo errado/ausente -> 401
  *        sem opt-in (ou revogado) -> 403 · autorizado -> 200 resumo
+ *
+ * O resumo inclui o bloco `tributos` plano (antiga x nova IBS/CBS,
+ * destaque separado de recolher, aninhado preservado) para TODOS os
+ * 17 segmentos e também sem segmento publicado (fallback padrão +
+ * aviso_contador) — contrato em docs/ESPELHO_TRIBUTOS_EDRAS.md.
  */
 const crypto = require('node:crypto');
 const avaliacaoPessoas = require('./avaliacao-pessoas');
 const avaliacaoLideranca = require('./avaliacao-lideranca');
+// Fiação real do fiscal na ponte (2026-12-17): o servidor já importa
+// esta ponte para a rota do diagnóstico, então o bloco `tributos`
+// abaixo usa o mesmo calcularFiscal da Reforma Tributária em
+// produção — não é código só de teste. Contrato em
+// docs/ESPELHO_TRIBUTOS_EDRAS.md.
+const fiscalReforma = require('./fiscal-reforma');
 
 const HISTORICO_MAX = 100;
 const LEITURAS_MAX = 100;
@@ -326,6 +337,138 @@ function montarEventos(dadosEventos, hojeISO, dia) {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Bloco `tributos` (espelho ERP -> EDRAS, todos os segmentos)
+// Adaptador PLANO sobre o calcularFiscal aninhado (antiga/nova), que
+// segue preservado dentro de tributos.antiga / tributos.nova.
+// Destaque != recolher, nomes separados de propósito:
+//   total_nova_destaque  = IBS+CBS destacados (nova.valores.destaque_total)
+//   total_nova_recolher  = o que o cálculo existente trata como devido
+//                          na normativa nova (nova.valor_recolher; em ano
+//                          de teste 2025/2026 é 0, destaque sem recolher)
+//   total_antiga_recolher = estimativa gerencial da normativa antiga
+//                          (antiga.valor_imposto, por regime)
+//   total_antiga/total_nova = aliases legados dos *_recolher (EDRAS atual)
+// Componentes icms/iss/pis/cofins só vêm quando a alíquota antiga está
+// cadastrada no item (antiga.breakdown); sem cadastro vão null —
+// número nunca inventado, e a soma dos componentes não é o total
+// antiga (que é estimador por regime). icms_residual/iss_residual:
+// ICMS/ISS que segue na transição (competência 2027+, fator do
+// breakdown antigo), fora do total_nova_recolher (que é IBS/CBS).
+// Sem segmento publicado espelha igual: categoria padrao/geral do
+// calcularFiscal + aviso_contador. Slug legado `mercado` = mercearia.
+// Base: faturamento do mês atual do diagnóstico (competência do mês),
+// salvo dados.base_tributos válido passado pelo servidor.
+// ---------------------------------------------------------------------------
+const SEGMENTO_LEGADO = { mercado: 'mercearia' };
+
+function normalizarSlugSegmento(v) {
+  const s = String(v === null || v === undefined ? '' : v)
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .trim().toLowerCase().replace(/[\s-]+/g, '_');
+  return s || null;
+}
+
+function montarTributos({ empresa, dados, competencia, base, baseFonte }) {
+  const emp = empresa || {};
+  const d = dados || {};
+  // Fonte fiscal: dados.fiscal/dados.empresa_fiscal (servidor, quando
+  // passar empresaFiscal) tem precedência sobre campos soltos da
+  // empresa. Hoje a rota passa só { id, nome }: cai no fallback
+  // honesto (segmento null, padrao + aviso) sem travar o espelho.
+  const fonte = (d.fiscal && typeof d.fiscal === 'object' && !Array.isArray(d.fiscal)) ? d.fiscal
+    : (d.empresa_fiscal && typeof d.empresa_fiscal === 'object' && !Array.isArray(d.empresa_fiscal)) ? d.empresa_fiscal
+    : {};
+  const pegar = (...chaves) => {
+    for (const c of chaves) {
+      if (fonte[c] !== undefined && fonte[c] !== null && fonte[c] !== '') return fonte[c];
+      if (emp[c] !== undefined && emp[c] !== null && emp[c] !== '') return emp[c];
+    }
+    return null;
+  };
+  const slugInformado = normalizarSlugSegmento(pegar('segmento'));
+  const segmentoLegado = slugInformado && SEGMENTO_LEGADO[slugInformado] ? slugInformado : null;
+  const segmento = segmentoLegado ? SEGMENTO_LEGADO[slugInformado] : slugInformado;
+  const segmentoPublicado = !!(segmento && fiscalReforma.SEGMENTO_FISCAL[segmento]);
+  const regime = String(pegar('regime', 'regime_tributario') || 'simples_nacional').trim().toLowerCase();
+  const cnaeBruto = pegar('cnae_principal', 'cnae');
+  const cnae = cnaeBruto && fiscalReforma.cnaeValido(cnaeBruto)
+    ? fiscalReforma.mascaraCnae(cnaeBruto) : (cnaeBruto ? String(cnaeBruto) : null);
+  const comp = /^\d{4}-\d{2}$/.test(String(competencia || ''))
+    ? String(competencia) : new Date().toISOString().slice(0, 7);
+  const baseNumero = Number(base);
+  const baseValida = Number.isFinite(baseNumero) && baseNumero > 0 ? arred2(baseNumero) : 0;
+  const item = (d.item_fiscal && typeof d.item_fiscal === 'object' && !Array.isArray(d.item_fiscal))
+    ? d.item_fiscal : undefined;
+  const calc = fiscalReforma.calcularFiscal({
+    valor: baseValida,
+    empresa: {
+      segmento: segmentoPublicado ? segmento : undefined,
+      regime,
+      cnae_principal: cnae || '',
+      cnaes_secundarios: pegar('cnaes_secundarios') || [],
+      normativa_fiscal: pegar('normativa_fiscal') || 'automatica',
+      categoria_fiscal_padrao: pegar('categoria_fiscal_padrao') || '',
+      parametros_ibscbs: pegar('parametros_ibscbs') || {}
+    },
+    item,
+    competencia: comp
+  });
+  const antiga = calc.antiga || {};
+  const nova = calc.nova || {};
+  const breakdown = antiga.breakdown || {};
+  const valoresNova = nova.valores || {};
+  const ano = Number(comp.slice(0, 4));
+  const componente = (v) => (v === undefined || v === null ? null : arred2(v));
+  const icmsResidual = ano >= 2027 ? componente(breakdown.icms) : null;
+  const issResidual = ano >= 2027 ? componente(breakdown.iss) : null;
+  const avisos = [];
+  if (!segmento) avisos.push('confirmar com contador: empresa sem segmento publicado — categoria padrão (geral) aplicada no espelho de tributos');
+  else if (!segmentoPublicado) avisos.push('confirmar com contador: segmento "' + segmento + '" não publicado — categoria padrão (geral) aplicada no espelho de tributos');
+  if (segmentoLegado) avisos.push('segmento legado "' + segmentoLegado + '" espelhado como "' + segmento + '"');
+  if (regime === 'mei') avisos.push('confirmar com contador: MEI — destaque IBS/CBS não é o recolhimento (DAS-MEI não modelado no cálculo); total_nova_recolher segue o cálculo existente');
+  if (ano >= 2027 && icmsResidual === null && issResidual === null) {
+    avisos.push('confirmar com contador: ICMS/ISS residual da transição sem alíquota cadastrada no item — fora do total_nova_recolher (IBS/CBS)');
+  }
+  for (const a of (nova.avisos || [])) if (!avisos.includes(a)) avisos.push(a);
+  const totalAntigaRecolher = componente(antiga.valor_imposto);
+  const totalNovaRecolher = componente(nova.valor_recolher);
+  const totalNovaDestaque = componente(valoresNova.destaque_total);
+  return {
+    normativa: calc.normativa_efetiva,
+    normativa_modo: calc.normativa_modo,
+    competencia: comp,
+    regime,
+    segmento: segmento || null,
+    segmento_publicado: segmentoPublicado,
+    ...(segmentoLegado ? { segmento_legado: segmentoLegado } : {}),
+    cnae,
+    categoria_fiscal: nova.categoria_fiscal || null,
+    categoria_origem: nova.categoria_origem || null,
+    base_calculo: baseValida,
+    base_fonte: baseFonte || 'faturamento_mes_atual',
+    sem_dados: baseValida <= 0,
+    total_antiga_recolher: totalAntigaRecolher,
+    total_nova_recolher: totalNovaRecolher,
+    total_nova_destaque: totalNovaDestaque,
+    total_antiga: totalAntigaRecolher,
+    total_nova: totalNovaRecolher,
+    icms: componente(breakdown.icms),
+    iss: componente(breakdown.iss),
+    pis: componente(breakdown.pis),
+    cofins: componente(breakdown.cofins),
+    ibs: componente(valoresNova.ibs),
+    cbs: componente(valoresNova.cbs),
+    icms_residual: icmsResidual,
+    iss_residual: issResidual,
+    teste: nova.teste === true,
+    recolhe: nova.recolhe === true,
+    aviso_contador: avisos.length ? avisos.join('; ') : null,
+    antiga,
+    nova
+  };
+}
+
 function montarDiagnostico({ empresa, estado, dados, hojeISO, agoraISO, dataSP }) {
   // Data pura (AAAA-MM-DD, ex.: vencimento da conta) já é o dia de
   // parede: passar pelo dataSP a deslocaria para o dia anterior
@@ -420,13 +563,25 @@ function montarDiagnostico({ empresa, estado, dados, hojeISO, agoraISO, dataSP }
   const clientesAtivos = clientes.filter(c => c && c.ativo !== false
     && norm(c.status) !== 'INATIVO').length;
 
+  const faturamentoMesAtual = somaVendas(inicioMesAtual, fim);
+  const baseTributosInformada = dados && Number(dados.base_tributos);
+  const tributos = montarTributos({
+    empresa,
+    dados,
+    competencia: (dados && dados.competencia_fiscal) || fim.slice(0, 7),
+    base: Number.isFinite(baseTributosInformada) && baseTributosInformada > 0
+      ? baseTributosInformada : faturamentoMesAtual,
+    baseFonte: Number.isFinite(baseTributosInformada) && baseTributosInformada > 0
+      ? 'informada_pelo_servidor' : 'faturamento_mes_atual'
+  });
+
   return {
     empresa: { id: Number(empresa.id), nome: empresa.nome || ('Empresa ' + empresa.id) },
     autorizado_em: estado && estado.autorizado ? estado.autorizado_em : null,
     gerado_em: agoraISO,
     periodo: { inicio, fim },
     faturamento: {
-      mes_atual: somaVendas(inicioMesAtual, fim),
+      mes_atual: faturamentoMesAtual,
       mes_anterior: somaVendas(inicioMesAnterior, fimMesAnterior),
       total_90d: total90
     },
@@ -452,6 +607,7 @@ function montarDiagnostico({ empresa, estado, dados, hojeISO, agoraISO, dataSP }
       ticket_medio: vendas90.length ? arred2(total90 / vendas90.length) : null
     },
     clientes: { ativos_qtd: clientesAtivos },
+    tributos,
     pessoas: montarPessoas(dados && dados.recrutamento, fim, dia, dados && dados.agp, dados && dados.lideranca),
     acessos: montarAcessos(dados && dados.acessos, fim, dia),
     eventos: montarEventos(dados && dados.eventos, fim, dia)
@@ -678,6 +834,7 @@ module.exports = {
   estadoEcossistema,
   registrarLeitura,
   montarDiagnostico,
+  montarTributos,
   montarMovimentacoes,
   montarAcessos,
   montarEventos,
