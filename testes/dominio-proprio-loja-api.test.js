@@ -1,7 +1,8 @@
 'use strict';
 /* Dominio proprio da loja: invalido 400, duplicado entre empresas 409,
    vazio = sem dominio, salvar normaliza e rele com status honesto
-   aguardando_apontamento, raiz pelo host do cliente serve a loja da
+   pendente_autorizacao com alerta p/ Master, Master autoriza e vira ativo,
+   empresa comum nao se auto-autoriza, raiz pelo host so espelha apos ativo,
    empresa dona, host desconhecido cai na plataforma, link automatico
    /loja/<id> segue funcionando. */
 const { test, before, after } = require('node:test');
@@ -61,7 +62,8 @@ test('unidade: normalizacao e resolucao por host', () => {
   assert.equal(dominioLoja.normalizarDominioProprio('192.168.0.1').ok, false);
   assert.equal(dominioLoja.resolverEmpresaPorDominio('loja.empresa.com.br:443', [{ empresa_id: 7, dominio: 'loja.empresa.com.br' }]), 7);
   assert.equal(dominioLoja.resolverEmpresaPorDominio('desconhecido.com.br', [{ empresa_id: 7, dominio: 'loja.empresa.com.br' }]), null);
-  assert.equal(dominioLoja.statusDominioProprio('loja.empresa.com.br').dominio_status, 'aguardando_apontamento');
+  assert.equal(dominioLoja.statusDominioProprio('loja.empresa.com.br').dominio_status, 'pendente_autorizacao');
+  assert.equal(dominioLoja.statusDominioProprio('loja.empresa.com.br', { status: 'ativo' }).dominio_status, 'ativo');
 });
 
 test('api: invalido 400, duplicado 409, vazio, salvar e reler, raiz pelo host', async () => {
@@ -75,8 +77,10 @@ test('api: invalido 400, duplicado 409, vazio, salvar e reler, raiz pelo host', 
   r = await salvarSite(a, 'https://Loja.PadariaDominio.com.br/');
   assert.equal(r.status, 200, JSON.stringify(r.json));
   assert.equal(r.json.config.dominio_proprio, 'loja.padariadominio.com.br');
-  assert.equal(r.json.config.dominio_status, 'aguardando_apontamento');
+  assert.equal(r.json.config.dominio_status, 'pendente_autorizacao');
+  assert.match(r.json.config.dominio_status_rotulo, /Pendente de autorização/);
   assert.match(r.json.config.dominio_status_rotulo, /CNAME/);
+  assert.ok(r.json.config.dominio_solicitado_em, 'pedido com data');
 
   // Relendo: persistiu normalizado, link automatico intacto.
   r = await api('/api/site/config', { token: a.token });
@@ -95,6 +99,47 @@ test('api: invalido 400, duplicado 409, vazio, salvar e reler, raiz pelo host', 
   r = await salvarSite(b, '');
   assert.equal(r.status, 200, JSON.stringify(r.json));
   assert.equal(r.json.config.dominio_status, 'sem_dominio');
+
+  // Alerta p/ Master: pedido pendente na lista e nos indicadores.
+  const master = await login('adm', '123', 'GERAL');
+  r = await api('/api/master/pedidos-dominio', { token: master });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(r.json.pendentes, 1);
+  assert.equal(r.json.pedidos[0].empresa_id, a.id);
+  assert.equal(r.json.pedidos[0].dominio, 'loja.padariadominio.com.br');
+  assert.equal(r.json.pedidos[0].status, 'pendente_autorizacao');
+  assert.ok(r.json.pedidos[0].empresa_nome);
+  assert.ok(r.json.pedidos[0].solicitado_em);
+  r = await api('/api/master/indicadores', { token: master });
+  assert.equal(r.json.pedidos_dominio_pendentes, 1);
+  assert.equal(r.json.pedidos_dominio.length, 1);
+
+  // Empresa comum nao ve pedidos nem autoriza o proprio dominio.
+  r = await api('/api/master/pedidos-dominio', { token: a.token });
+  assert.equal(r.status, 403);
+  r = await api('/api/master/pedidos-dominio/autorizar', { method: 'POST', token: a.token, body: { empresa_id: a.id, dominio: 'loja.padariadominio.com.br', senha_usuario: SENHA } });
+  assert.equal(r.status, 403);
+  // Nem forjando status ativo no payload da config.
+  r = await api('/api/site/config', { method: 'POST', token: a.token, body: { matricula: a.matricula, senha_usuario: SENHA, config: { nomeLoja: 'Loja Teste', dominio_proprio: 'loja.padariadominio.com.br', dominio_pedido_status: 'ativo' } } });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(r.json.config.dominio_status, 'pendente_autorizacao');
+
+  // Antes de autorizar, host do cliente NAO espelha a loja.
+  r = await api('/', { headers: { 'x-forwarded-host': 'loja.padariadominio.com.br' } });
+  assert.equal(r.status, 302);
+
+  // Master autoriza (senha errada nao grava; certa vira ativo).
+  r = await api('/api/master/pedidos-dominio/autorizar', { method: 'POST', token: master, body: { empresa_id: a.id, dominio: 'loja.padariadominio.com.br', senha_usuario: 'errada' } });
+  assert.equal(r.status, 403);
+  r = await api('/api/master/pedidos-dominio/autorizar', { method: 'POST', token: master, body: { empresa_id: a.id, dominio: 'loja.padariadominio.com.br', senha_usuario: '123' } });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(r.json.pedido.status, 'ativo');
+  assert.equal(r.json.pendentes, 0);
+  assert.equal(r.json.config.dominio_status, 'ativo');
+  // Cliente ve ativo ao reler; re-salvar mesmo dominio preserva ativo.
+  r = await salvarSite(a, 'loja.padariadominio.com.br');
+  assert.equal(r.json.config.dominio_status, 'ativo');
+  assert.ok(r.json.config.dominio_autorizado_em);
 
   // Raiz pelo host do cliente: loja da empresa dona, com injecao.
   r = await api('/', { headers: { 'x-forwarded-host': 'loja.padariadominio.com.br' } });

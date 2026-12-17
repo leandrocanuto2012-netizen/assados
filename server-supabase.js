@@ -2787,11 +2787,59 @@ app.get('/api/master/indicadores', (req, res) => {
     agoraMs: Date.now(), empresaPadrao: EMPRESA_PADRAO,
     masterFuncionarioIds: idsFuncionariosMaster()
   });
+  const pedidosDominio = pedidosDominioMaster();
   return res.json({
     sucesso: true, master: true, master_papel: 'administrador_plataforma',
     master_conta_como_erp: false, caixa_sem_vinculo: true,
-    gerado_em: agora(), indicadores
+    gerado_em: agora(), indicadores,
+    pedidos_dominio: pedidosDominio,
+    pedidos_dominio_pendentes: pedidosDominio.filter(p => p.status === 'pendente_autorizacao').length
   });
+});
+
+// Pedidos de domínio próprio: cliente cadastra -> alerta pendente aqui;
+// Master cadastra no Render e autoriza -> site espelha pelo domínio.
+app.get('/api/master/pedidos-dominio', (req, res) => {
+  if (!req.usuario || req.usuario.master !== true) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master vê os pedidos de domínio.' });
+  const pedidos = pedidosDominioMaster();
+  return res.json({ sucesso: true, pedidos, pendentes: pedidos.filter(p => p.status === 'pendente_autorizacao').length });
+});
+app.post('/api/master/pedidos-dominio/autorizar', async (req, res) => {
+  if (!req.usuario || req.usuario.master !== true) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master autoriza domínio — a empresa não autoriza o próprio.' });
+  if (!confirmarSenhaDaSessao(req, res)) return;
+  const b = req.body || {};
+  const empresaId = Number(b.empresa_id) || 0;
+  const pedido = pedidosDominioMaster().find(p => p.empresa_id === empresaId
+    && (!b.dominio || String(b.dominio).trim().toLowerCase() === p.dominio));
+  if (!pedido) return res.status(404).json({ sucesso: false, erro: 'Pedido de domínio não encontrado para esta empresa.' });
+  if (pedido.status === 'ativo') {
+    return res.json({ sucesso: true, ja_autorizado: true, pedido, config: lerConfigSite(empresaId) });
+  }
+  try {
+    const bruto = configSiteBruta(empresaId);
+    const config = { ...normalizarConfigSite({ ...lerConfigSite(empresaId), ...bruto, dominio_proprio: pedido.dominio }, empresaId),
+      dominio_proprio: pedido.dominio,
+      dominio_pedido_status: 'ativo',
+      dominio_solicitado_em: pedido.solicitado_em || '',
+      dominio_autorizado_em: agora(),
+      dominio_autorizado_por: (req.usuario && (req.usuario.matricula || req.usuario.nome)) || 'master' };
+    salvarConfigSistema(nomeConfigSite(empresaId), JSON.stringify(config), empresaId);
+    if (USAR_SUPABASE) {
+      const { error } = await upsertConfigSistema(nomeConfigSite(empresaId), JSON.stringify(config), empresaId);
+      if (error) throw error;
+    } else saveDB(['configuracoes_sistema']);
+    const relido = lerConfigSite(empresaId);
+    if (relido.dominio_status !== 'ativo' || relido.dominio_proprio !== pedido.dominio) {
+      return res.status(500).json({ sucesso: false, erro: 'Autorização gravou, mas a releitura não confirmou. Tente de novo.' });
+    }
+    registrarAuditoriaMaster('dominio_autorizado', req.usuario, empresaId, req);
+    const pedidos = pedidosDominioMaster();
+    return res.json({ sucesso: true, pedido: pedidos.find(p => p.empresa_id === empresaId) || null,
+      pendentes: pedidos.filter(p => p.status === 'pendente_autorizacao').length, config: relido });
+  } catch (e) {
+    console.error('[master] autorizar dominio falhou:', e && e.message);
+    return res.status(500).json({ sucesso: false, erro: 'Não foi possível autorizar o domínio agora.' });
+  }
 });
 
 /* Master libera modulos por ERP ou por grupo (decisao do dono
@@ -18164,7 +18212,7 @@ const CONFIG_SITE_PADRAO = {
   descricao: 'Faça seu pedido online e receba com praticidade.', corPrincipal: '#a63b25', corFundo: '#fffaf5',
   logo: '', imagemDestaque: '', animacao: 'suave', promocaoAtiva: false, promocaoTitulo: 'Oferta relâmpago',
   promocaoTexto: '', cupomAtivo: false, cupomCodigo: 'BEMVINDO', cupomDesconto: 10, taxaEntrega: 0,
-  instagram: '', facebook: '', whatsapp: '', dominio_proprio: ''
+  instagram: '', facebook: '', whatsapp: '', dominio_proprio: '', dominio_pedido_status: '', dominio_solicitado_em: '', dominio_autorizado_em: ''
 };
 // Padrão da vitrine por empresa: a Assados mantém exatamente o padrão de
 // hoje; qualquer outra empresa nasce com a própria identidade (nome
@@ -18182,7 +18230,7 @@ function configSitePadrao(empresaId){
     logo: configSistema('empresa_logo', id) || '', imagemDestaque: '', animacao: 'suave',
     promocaoAtiva: false, promocaoTitulo: 'Oferta especial', promocaoTexto: '',
     cupomAtivo: false, cupomCodigo: '', cupomDesconto: 0, taxaEntrega: 0,
-    instagram: '', facebook: '', whatsapp: '', dominio_proprio: ''
+    instagram: '', facebook: '', whatsapp: '', dominio_proprio: '', dominio_pedido_status: '', dominio_solicitado_em: '', dominio_autorizado_em: ''
   };
 }
 function nomeConfigSite(empresaId){
@@ -18194,7 +18242,8 @@ function nomeConfigSite(empresaId){
   return id === EMPRESA_PADRAO ? 'site_config' : 'site_config_' + id;
 }
 function dominiosPropriosCadastrados(){
-  // Varre as configs de loja salvas (site_config / site_config_<id>).
+  // Varre as configs de loja salvas (site_config / site_config_<id>),
+  // com o pedido de domínio de cada empresa (pendente/ativo).
   const lista = [];
   for (const row of DB.configuracoes_sistema || []) {
     const chave = String((row && row.chave) || '');
@@ -18202,12 +18251,37 @@ function dominiosPropriosCadastrados(){
     let salvo = {};
     try { salvo = JSON.parse(row.valor || '{}') || {}; } catch (e) { continue; }
     const dom = dominioLoja.normalizarDominioProprio(salvo && salvo.dominio_proprio);
-    if (dom.ok && dom.dominio) lista.push({ empresa_id: Number(row.empresa_id || EMPRESA_PADRAO), dominio: dom.dominio });
+    if (!dom.ok || !dom.dominio) continue;
+    const daChave = chave === 'site_config' ? EMPRESA_PADRAO : Number(chave.slice('site_config_'.length));
+    lista.push({
+      empresa_id: daChave,
+      dominio: dom.dominio,
+      status: String(salvo.dominio_pedido_status || '') === 'ativo' ? 'ativo' : 'pendente_autorizacao',
+      solicitado_em: salvo.dominio_solicitado_em || null,
+      autorizado_em: salvo.dominio_autorizado_em || null,
+      autorizado_por: salvo.dominio_autorizado_por || null
+    });
   }
   return lista;
 }
 function resolverEmpresaDominioProprio(req){
-  return dominioLoja.resolverEmpresaPorDominio(dominioLoja.hostDaRequisicao(req), dominiosPropriosCadastrados());
+  // Só domínio AUTORIZADO pelo Master espelha a loja pelo host.
+  const ativos = dominiosPropriosCadastrados().filter(d => d.status === 'ativo');
+  return dominioLoja.resolverEmpresaPorDominio(dominioLoja.hostDaRequisicao(req), ativos);
+}
+function pedidosDominioMaster(){
+  // Alerta/lista do Master: pendentes primeiro, com empresa e data.
+  return dominiosPropriosCadastrados()
+    .map(d => ({ ...d, empresa_nome: nomePublicoEmpresa(d.empresa_id) }))
+    .sort((a, b) => (a.status === b.status
+      ? String(a.solicitado_em || '').localeCompare(String(b.solicitado_em || ''))
+      : (a.status === 'pendente_autorizacao' ? -1 : 1)));
+}
+function configSiteBruta(empresaId){
+  const id = empresaIdDe(empresaId);
+  let salvo = {};
+  try { salvo = JSON.parse(configSistema(nomeConfigSite(id), id) || '{}') || {}; } catch (e) { salvo = {}; }
+  return (salvo && typeof salvo === 'object' && !Array.isArray(salvo)) ? salvo : {};
 }
 function lerConfigSite(empresaId){
   const id = empresaIdDe(empresaId);
@@ -18238,7 +18312,7 @@ function lerConfigSite(empresaId){
   config.segmento_rotulo = identidade.segmento_rotulo;
   const dom = dominioLoja.normalizarDominioProprio(config.dominio_proprio);
   config.dominio_proprio = dom.ok ? dom.dominio : '';
-  Object.assign(config, dominioLoja.statusDominioProprio(config.dominio_proprio));
+  Object.assign(config, dominioLoja.statusDominioProprio(config.dominio_proprio, { status: config.dominio_pedido_status }));
   config.dominio_cname_para = dominioLoja.HOST_PLATAFORMA;
   return config;
 }
@@ -18572,6 +18646,24 @@ app.post('/api/site/config', async (req, res) => {
   etapaSite = 'normalizar';
   const config = normalizarConfigSite(recebido, req);
   const empresaId = empresaIdDe(req);
+  // Pedido de domínio (regra do dono): salvar domínio novo/trocado gera
+  // pedido PENDENTE que sobe de alerta para o Master cadastrar no
+  // Render e autorizar; cliente não mexe no servidor e não se
+  // auto-autoriza (campos do pedido são do servidor, nunca do payload).
+  // Mesmo domínio já autorizado/pendente preserva status e datas.
+  const configAnterior = lerConfigSite(empresaId);
+  if (!config.dominio_proprio) {
+    config.dominio_pedido_status = ''; config.dominio_solicitado_em = ''; config.dominio_autorizado_em = ''; config.dominio_autorizado_por = '';
+  } else if (configAnterior.dominio_proprio === config.dominio_proprio && configAnterior.dominio_pedido_status) {
+    config.dominio_pedido_status = configAnterior.dominio_pedido_status;
+    config.dominio_solicitado_em = configAnterior.dominio_solicitado_em || '';
+    config.dominio_autorizado_em = configAnterior.dominio_autorizado_em || '';
+    config.dominio_autorizado_por = configAnterior.dominio_autorizado_por || '';
+  } else {
+    config.dominio_pedido_status = 'pendente_autorizacao';
+    config.dominio_solicitado_em = agora();
+    config.dominio_autorizado_em = ''; config.dominio_autorizado_por = '';
+  }
   const nomeRegistro = nomeConfigSite(empresaId);
   // Gravação em configuracoes_sistema (JSON por empresa, chave por
   // empresa) — NUNCA mais em bot_config.valor: no banco real essa

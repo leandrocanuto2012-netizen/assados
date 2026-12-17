@@ -3679,7 +3679,8 @@ async function renderDashboardERP(){
       card('plug-zap','#16a34a','Empresas Ligadas','kpiMasterLigadas','Ativas, trial ou isentas') +
       card('plug','#dc2626','Descadastradas','kpiMasterDescad','Vencidas, bloqueadas ou inativas') +
       card('radio-tower','#0891b2','Online Agora','kpiMasterOnline','Sessão ativa nos últimos 30 min') +
-      card('wallet','#7c3aed','Saldo Total','kpiMasterSaldo','Somado das empresas ativas');
+      card('wallet','#7c3aed','Saldo Total','kpiMasterSaldo','Somado das empresas ativas') +
+      card('globe','#d97706','Pedidos de Domínio','kpiMasterDominioPendentes','Pendentes de cadastro no Render');
     lucide.createIcons();
     const mi = await apiGET('/api/master/indicadores');
     const ind = (mi && mi.indicadores) || {};
@@ -3689,6 +3690,22 @@ async function renderDashboardERP(){
     set('kpiMasterDescad', ind.empresas_descadastradas);
     set('kpiMasterOnline', ind.empresas_online);
     set('kpiMasterSaldo', ind.saldo_total_ativas===undefined ? null : fmt(ind.saldo_total_ativas));
+    set('kpiMasterDominioPendentes', mi.pedidos_dominio_pendentes);
+    const pedidosDom = Array.isArray(mi.pedidos_dominio) ? mi.pedidos_dominio : [];
+    if(grid && pedidosDom.length){
+      const escDom = v => escaparHtmlIntegracao(v == null ? '' : String(v));
+      const linhasDom = pedidosDom.map(p => {
+        const pendente = p.status === 'pendente_autorizacao';
+        const dataDom = p.solicitado_em ? new Date(p.solicitado_em).toLocaleString('pt-BR') : '—';
+        return `<div class="alert-item ${pendente ? 'alerta' : ''}" style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap">
+          <span style="font-size:13px"><b>${escDom(p.empresa_nome || ('Empresa ' + p.empresa_id))}</b> — ${escDom(p.dominio)}<br>
+          <span class="page-sub">${pendente ? '⏳ Pendente: cadastre o domínio no Render e autorize' : '✅ Ativo/espelhando pelo domínio'} · pedido em ${escDom(dataDom)}</span></span>
+          ${pendente ? `<button class="btn btn-primary btn-sm" onclick="autorizarPedidoDominio(${Number(p.empresa_id)},'${escDom(p.dominio)}')">Cadastrei no Render — Autorizar</button>` : ''}
+        </div>`;
+      }).join('');
+      grid.insertAdjacentHTML('afterend', `<div class="card" id="masterPedidosDominio"><div class="card-header"><div><div class="card-title"><i data-lucide="globe"></i> Pedidos de domínio próprio</div><div class="card-sub">${Number(mi.pedidos_dominio_pendentes || 0)} pendente(s) de cadastro no Render e autorização</div></div></div>${linhasDom}</div>`);
+      lucide.createIcons();
+    }
   }
   await carregarConfiguracaoBackup();
   const r = (currentUser && currentUser.master) ? { erro: 'master-plataforma' } : await apiGET('/api/dashboard/resumo');
@@ -14957,6 +14974,13 @@ async function copiarLinkEditorSite(){
   }
   if(status) status.textContent='Link copiado ✓';
 }
+async function autorizarPedidoDominio(empresaId, dominio){
+  const senha = await confirmarComSenha('Autorizar domínio próprio', dominio + ' — confirme só depois de cadastrar o domínio no Render.');
+  if(!senha){ toast('Autorização cancelada — digite a senha para autorizar.', 'error'); return; }
+  const r = await apiPOST('/api/master/pedidos-dominio/autorizar', { empresa_id: empresaId, dominio: dominio, senha_usuario: senha });
+  if(r && r.sucesso){ toast('Domínio autorizado: a loja já espelha pelo domínio do cliente ✓'); renderDashboard(); }
+  else toast((r && r.erro) || 'Não foi possível autorizar o domínio.', 'error');
+}
 async function renderEditorSite(){
   const c=document.getElementById('content');
   c.innerHTML=`<h1 class="page-title">Editar Site da Loja</h1><p class="page-sub">Personalize a loja online sem alterar código. Pedidos do site aparecem em Vendas → Pedidos / iFood.<br>Endereço da sua loja: <a id="siteLojaLink" href="${lojaUrlPropriaEmpresa()}" target="_blank" rel="noopener">carregando…</a> <button class="btn btn-sm btn-secondary" onclick="copiarLinkEditorSite()">Copiar link</button> <span id="siteLojaStatus"></span></p>
@@ -14976,7 +15000,7 @@ async function renderEditorSite(){
     <div class="form-group"><label>WhatsApp (código do país + número)</label><input id="siteWhatsapp" placeholder="5541999999999"></div>
     <div class="form-group" style="grid-column:1/-1"><label>Domínio próprio da loja (opcional)</label><input id="siteDominioProprio" placeholder="loja.suaempresa.com.br">
     <p class="page-sub" id="siteDominioStatus" style="margin-top:6px"></p>
-    <p class="page-sub">Para usar seu domínio: no provedor onde ele foi registrado, crie um registro <b>CNAME</b> do subdomínio (ex.: <b>loja</b>) apontando para <b>assados.onrender.com</b>. Domínio raiz (sem subdomínio) exige ALIAS/ANAME ou redirecionamento, conforme o provedor. Depois do apontamento, avise o suporte para cadastrar o domínio no servidor e liberar o certificado. Enquanto isso, o link automático da loja continua funcionando normalmente. Deixe vazio para não usar domínio próprio.</p></div>
+    <p class="page-sub">Ao salvar seu domínio, um <b>pedido sobe para o administrador da plataforma</b>, que cadastra no servidor e autoriza — você não precisa mexer no servidor. No provedor onde o domínio foi registrado, crie um registro <b>CNAME</b> do subdomínio (ex.: <b>loja</b>) apontando para <b>assados.onrender.com</b> (domínio raiz exige ALIAS/ANAME ou redirecionamento, conforme o provedor). Depois da autorização, sua loja espelha pelo seu domínio. Enquanto isso, o link automático continua funcionando. Deixe vazio para não usar domínio próprio.</p></div>
   </div><div style="display:flex;gap:10px;align-items:center;margin-top:18px;flex-wrap:wrap"><button class="btn btn-primary" onclick="salvarEditorSite()"><i data-lucide="save"></i> Salvar alterações</button><a class="btn btn-secondary" id="siteAbrirLoja" href="${lojaUrlPropriaEmpresa()}" target="_blank" rel="noopener">Abrir loja</a><span id="siteSaveMsg" class="page-sub"></span></div></div>`;
   const r=await apiGET('/api/site/config');siteConfigDraft=r.config||{};
   siteLojaUrl=lojaUrlPropriaEmpresa((r.empresa&&r.empresa.loja_url)||siteConfigDraft.loja_url);

@@ -5,8 +5,8 @@
    Este módulo é puro: normaliza/valida o domínio, lê o host da
    requisição e resolve qual empresa é dona daquele host. Ativação de
    verdade exige custom domain no Render + apontamento DNS do cliente —
-   aqui o status nunca finge "ativo": sem domínio = sem_dominio; com
-   domínio salvo = aguardando_apontamento. */
+   o status só vira "ativo" depois que o Master cadastra no Render
+   e autoriza o pedido no sistema; antes disso = pendente_autorizacao. */
 const { domainToASCII } = require('node:url');
 
 const HOST_PLATAFORMA = 'assados.onrender.com';
@@ -78,15 +78,26 @@ function resolverEmpresaPorDominio(host, configs) {
   return null;
 }
 
-/* Status honesto para a tela: o sistema não confirma DNS/Render, então
-   nunca diz "ativo". */
-function statusDominioProprio(dominio) {
+/* Status honesto para a tela (fluxo do dono 2026-12-17): cliente
+   cadastra o domínio -> pedido PENDENTE sobe de alerta para o Master,
+   que cadastra no Render e autoriza no sistema (cliente não mexe no
+   servidor) -> só então "ativo" e o site espelha pelo domínio dele.
+   Sem autorização do Master, nunca diz "ativo". */
+function statusDominioProprio(dominio, pedido) {
   const d = String(dominio || '').trim();
   if (!d) return { dominio_proprio: '', dominio_status: 'sem_dominio', dominio_status_rotulo: 'Sem domínio próprio — vale o link automático da loja.' };
+  const st = String((pedido && pedido.status) || '').trim();
+  if (st === 'ativo') {
+    return {
+      dominio_proprio: d,
+      dominio_status: 'ativo',
+      dominio_status_rotulo: 'Domínio ativo: sua loja espelha em https://' + d + ' (autorizado pelo administrador). O link automático continua funcionando.'
+    };
+  }
   return {
     dominio_proprio: d,
-    dominio_status: 'aguardando_apontamento',
-    dominio_status_rotulo: 'Aguardando apontamento: crie o registro CNAME de ' + d + ' para ' + HOST_PLATAFORMA + ' no provedor do seu domínio. O link automático continua funcionando.'
+    dominio_status: 'pendente_autorizacao',
+    dominio_status_rotulo: 'Pendente de autorização: seu pedido de domínio foi enviado ao administrador, que cadastra no servidor e autoriza — você não precisa mexer no servidor. No provedor do seu domínio, crie o registro CNAME de ' + d + ' para ' + HOST_PLATAFORMA + '. Enquanto isso, o link automático continua funcionando.'
   };
 }
 
