@@ -1063,7 +1063,7 @@ body:has(.modal-overlay) #meetingDock,body:has(.modal-overlay) [id*="idioma" i],
   </div>
   <div class="card" style="margin-top:14px">
     <h2>Vendas do dia</h2>
-    <div class="tablewrap"><table><thead><tr><th>#</th><th>Hora</th><th>Itens</th><th>Pagamento</th><th class="num">Total</th><th>Status</th><th></th></tr></thead><tbody id="salesBody"></tbody></table></div>
+    <div class="tablewrap"><table><thead><tr><th>#</th><th>Hora</th><th>Itens</th><th>Pagamento</th><th class="num">Total</th><th>Status (online = sessão nos últimos 30 min)</th><th></th></tr></thead><tbody id="salesBody"></tbody></table></div>
   </div>
 </section>
 <section class="panel painel-modulo" id="painel-pedidos">
@@ -3677,7 +3677,7 @@ async function renderDashboardERP(){
     if(grid) grid.innerHTML =
       card('layout-grid','#2563eb','ERPs Cadastrados','kpiMasterTotal','Empresas clientes; Master não conta') +
       card('plug-zap','#16a34a','Empresas Ligadas','kpiMasterLigadas','Ativas, trial ou isentas') +
-      card('plug','#dc2626','Descadastradas','kpiMasterDescad','Vencidas, bloqueadas ou inativas') +
+      card('plug','#dc2626','Descadastradas','kpiMasterDescad','Vencidas, bloqueadas ou inativas (sem plano conta ligada)') +
       card('radio-tower','#0891b2','Online Agora','kpiMasterOnline','Sessão ativa nos últimos 30 min') +
       card('wallet','#7c3aed','Saldo Total','kpiMasterSaldo','Somado das empresas ativas') +
       card('globe','#d97706','Pedidos de Domínio','kpiMasterDominioPendentes','Pendentes de cadastro no Render');
@@ -5565,7 +5565,6 @@ async function renderFuncionarios(){
   document.getElementById('funcTable').innerHTML = tabelaSimples(listaFunc, [
     {chave:'matricula',titulo:'Matrícula'}, {chave:'nome',titulo:'Nome',render:d=>((d.foto||d.foto_cracha)?`<img src="${d.foto||d.foto_cracha}" style="width:32px;height:32px;object-fit:cover;border-radius:50%;vertical-align:middle;margin-right:6px;border:1px solid var(--border)">`:'')+escaparHtmlIntegracao(d.nome||'')},
     {chave:'cpf',titulo:'CPF'},
-    {chave:'email',titulo:'E-mail (fixo)'},
     {chave:'cargo',titulo:'Cargo'}, {chave:'unidade_nome',titulo:'Unidade'},
     {chave:'role',titulo:'Perfil',render:d=>`<span class="badge ${d.role==='admin'?'warn':'info'}">${d.role||'-'}</span>`},
     {chave:'salario',titulo:'Salário',render:d=>fmt(d.salario)},
@@ -5579,7 +5578,6 @@ async function modalFuncionario(funcionario={}){
       <div class="form-grid">
         <div class="form-group"><label>Matrícula *</label><input id="fuMat" placeholder="SV-2026-0006"></div>
         <div class="form-group"><label>Nome *</label><input id="fuNome"></div>
-        <div class="form-group"><label>E-mail do funcionário (fixo)</label><input id="fuEmail" readonly placeholder="Criado automaticamente ao salvar"><span class="card-sub">Criado no cadastro e não muda nunca.</span></div>
         <div class="form-group"><label>CPF *</label><input id="fuCpf" placeholder="000.000.000-00"></div>
         <div class="form-group"><label>Cargo</label><select id="fuCargo" onchange="aoEscolherCargoFuncionario()"><option value="">— Sem cargo definido —</option></select></div>
         <div class="form-group"><label>Unidade</label><select id="fuUnid"><option value="1">Matriz</option><option value="2">Filial</option></select></div>
@@ -5594,7 +5592,7 @@ async function modalFuncionario(funcionario={}){
       </div>
       <div class="form-actions"><button class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Cancelar</button>
       <button class="btn btn-primary" onclick="salvarFuncionario(${funcionario.id??'null'})"><i data-lucide="save"></i> Salvar</button></div></div></div>`;
-  preencherFormulario({fuMat:funcionario.matricula,fuNome:funcionario.nome,fuEmail:funcionario.email||'',fuCpf:funcionario.cpf,fuPis:funcionario.pis||'',fuTitulo:funcionario.titulo||'',fuCargo:funcionario.cargo,fuUnid:funcionario.unidade_id||1,fuRole:funcionario.role||'operador',fuJornada:funcionario.jornada_diaria||8,fuSal:funcionario.salario||1500,fuSenha:''});
+  preencherFormulario({fuMat:funcionario.matricula,fuNome:funcionario.nome,fuCpf:funcionario.cpf,fuPis:funcionario.pis||'',fuTitulo:funcionario.titulo||'',fuCargo:funcionario.cargo,fuUnid:funcionario.unidade_id||1,fuRole:funcionario.role||'operador',fuJornada:funcionario.jornada_diaria||8,fuSal:funcionario.salario||1500,fuSenha:''});
   /* Cargos cadastrados: o campo Cargo vira lista e herda perfil/nível do cargo. */
   carregarCargosFuncionario(funcionario.cargo);
   /* v11: foto do crachá + prévia do crachá com QR (atualiza ao digitar). */
@@ -7305,11 +7303,12 @@ async function abrirLiberarModulosMaster(){
     +'<div data-lib-lista style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:2px 14px;margin:10px 0"></div>'
     +'<div class="form-actions"><button class="btn btn-secondary" type="button" data-cancelar>Cancelar</button><button class="btn btn-primary" type="button" data-salvar>Salvar liberação</button></div></div>';
   const sel=overlay.querySelector('[data-lib-destino]'); const lista=overlay.querySelector('[data-lib-lista]'); const aviso=overlay.querySelector('[data-lib-aviso]');
+  const oVazia=document.createElement('option'); oVazia.value=''; oVazia.textContent='Selecione o ERP ou grupo…'; sel.appendChild(oVazia);
   const ogErps=document.createElement('optgroup'); ogErps.label='ERPs cadastrados';
   (r.empresas||[]).forEach(function(e){ const o=document.createElement('option'); o.value='empresa:'+e.empresa_id; o.textContent=(e.nome||('Empresa '+e.empresa_id))+' — '+(e.segmento_rotulo||e.segmento||'sem segmento'); ogErps.appendChild(o); });
   sel.appendChild(ogErps);
   const ogGrupos=document.createElement('optgroup'); ogGrupos.label='Grupos formados';
-  (r.grupos||[]).forEach(function(g){ const o=document.createElement('option'); o.value='grupo:'+g.grupo_id; o.textContent=g.nome+' — '+g.total_empresas+' empresa(s)'; ogGrupos.appendChild(o); });
+  (r.grupos||[]).forEach(function(g){ const o=document.createElement('option'); o.value='grupo:'+g.grupo_id; o.textContent=g.nome+' — '+g.total_empresas+' empresa(s)'+(g.total_empresas?'':' (vazio)'); if(!g.total_empresas) o.disabled=true; ogGrupos.appendChild(o); });
   sel.appendChild(ogGrupos);
   function nomeModulo(id){ return (MODULOS_PERMISSAO_UI.find(m=>m[0]===id)||[id,rotuloModuloPrimeiroAcesso(id)])[1]; }
   function fechar(selecionados){ const res=new Set(selecionados); let mudou=true; while(mudou){ mudou=false; [...res].forEach(m=>(deps[m]||[]).forEach(d=>{ if(!res.has(d)){res.add(d);mudou=true;} })); } return res; }
@@ -7323,7 +7322,10 @@ async function abrirLiberarModulosMaster(){
   function desenhar(){
     const dest=destinoAtual();
     const marcados=fechar([...dest.padrao,...dest.liberados]);
-    aviso.textContent = dest.tipo==='grupo' ? 'Grupo: o conjunto vale para todas as empresas do grupo.' : '';
+    const gAtual=dest.tipo==='grupo'?(r.grupos||[]).find(x=>Number(x.grupo_id)===dest.id)||{}:{};
+    aviso.textContent = !dest.id ? 'Selecione um destino para liberar/revogar módulos.'
+      : dest.tipo==='grupo' ? 'Grupo: salvar aplica este conjunto exato a todas as empresas do grupo.'+((gAtual.modulos_divergentes||[]).length?' Atenção: há liberações diferentes entre os membros ('+gAtual.modulos_divergentes.join(', ')+') — salvar iguala todas e revoga o que ficar desmarcado.':'')
+      : 'Liberar ativa o módulo no menu da empresa; revogar desliga. Padrão do segmento não é revogável aqui.';
     lista.innerHTML=(r.catalogo||[]).map(function(id){
       const ehPadrao=dest.padrao.has(id);
       const depTxt=(deps[id]||[]).length ? ' <small style="opacity:.65">(precisa: '+(deps[id]||[]).map(nomeModulo).join(', ')+')</small>' : '';
@@ -7563,7 +7565,7 @@ async function abrirEmpresasPaiMaster(){
     const termo=semAcento(overlay.querySelector('[data-pai-empresas-busca]').value);
     boxEmp.innerHTML='';
     const visiveis=empresas.filter(function(e){
-      const texto=semAcento((e.nome||'')+' '+(e.segmento_rotulo||e.segmento||'')+' '+(e.situacao||'')+' '+(e.lgpd_status||''));
+      const texto=semAcento((e.nome||'')+' '+(e.segmento_rotulo||e.segmento||'')+' '+(e.situacao||'')+' '+(e.lgpd_status||'')+' '+(e.grupo_nome||'sem grupo'));
       return !termo || texto.includes(termo);
     });
     if(!empresas.length) boxEmp.innerHTML='<p class="card-sub">Nenhum ERP/empresa cadastrado ainda.</p>';
@@ -7573,11 +7575,11 @@ async function abrirEmpresasPaiMaster(){
       const l=document.createElement('label');
       l.style.cssText='display:flex;gap:8px;align-items:flex-start;font-weight:400;padding:6px 4px;border-bottom:1px solid var(--border)'+(pode?'':';opacity:.55');
       const c=document.createElement('input'); c.type='checkbox'; c.className='pai-empresa-check'; c.value=e.empresa_id;
-      c.checked=empSelecionadas.has(Number(e.empresa_id)); c.disabled=!pode;
+      c.checked=empSelecionadas.has(Number(e.empresa_id)); c.disabled=!pode && !c.checked; // marcada que perdeu consentimento: da p/ desmarcar
       c.onchange=function(){ if(c.checked) empSelecionadas.add(Number(e.empresa_id)); else empSelecionadas.delete(Number(e.empresa_id)); desenharEmpresas(); };
       const t=document.createElement('span');
       t.textContent=(e.nome||('Empresa '+e.empresa_id))+' — '+(e.segmento_rotulo||e.segmento||'sem segmento')
-        +' · '+(e.ligada?'ligada':'descadastrada/inativa')+(e.online?' · online agora':'')
+        +' · '+(e.ligada?'ligada':'não ligada')+(e.grupo_nome?' · grupo '+e.grupo_nome:' · sem grupo')+(e.online?' · online (≤30 min)':'')
         +(e.situacao?' · '+e.situacao:'')+' · LGPD: '+(e.lgpd_status||'sem consentimento registrado');
       l.appendChild(c); l.appendChild(t); boxEmp.appendChild(l);
     });
@@ -9899,7 +9901,7 @@ function excluirGrupoAdminGeral(id, nome){
       toast(r.mensagem || 'Grupo excluído.');
       renderAdminGeral();
     } else {
-      erroEl.textContent = (r && r.erro) || 'Não foi possível excluir o grupo.';
+      erroEl.textContent = ((r && r.erro) || 'Não foi possível excluir o grupo.') + (r && r.empresas_desvinculadas ? ' Atenção: ' + r.empresas_desvinculadas + ' empresa(s) já saíram do grupo nessa tentativa.' : '');
       erroEl.style.display = 'block';
       conferir();
     }
@@ -9929,7 +9931,7 @@ async function carregarGruposAdminGeral(){
               ? (g.empresas||[]).map(function(e){ return escaparHtmlIntegracao(e.nome||('#'+e.empresa_id)); }).join(', ')
               : '<span class="card-sub">nenhuma empresa</span>') + '</td>'
           + '<td style="text-align:right"><b>' + Number(g.diretores||0) + '</b></td>'
-          + '<td><button class="btn btn-sm btn-danger" onclick="excluirGrupoAdminGeral(' + Number(g.id) + ',' + JSON.stringify(String(g.nome||'')).replace(/"/g,'&quot;') + ')">Excluir</button></td></tr>';
+          + '<td><button class="btn btn-sm btn-secondary" onclick="editarEmpresasGrupoMaster(' + Number(g.id) + ',' + JSON.stringify(String(g.nome||'')).replace(/"/g,'&quot;') + ')">Empresas</button> <button class="btn btn-sm btn-danger" onclick="excluirGrupoAdminGeral(' + Number(g.id) + ',' + JSON.stringify(String(g.nome||'')).replace(/"/g,'&quot;') + ')">Excluir</button></td></tr>';
       }).join('')
     + '</tbody></table></div>'
     + '<p class="card-sub" style="margin-top:10px">Excluir grupo não apaga as empresas membros: elas saem do grupo e os diretores são removidos, com as três verificações de segurança.</p>';
@@ -10030,11 +10032,14 @@ async function renderAdminGeral(){
 /* Tabela de empresas cadastradas p/ formar/editar grupo (so Master):
    checkbox por empresa, filtro, online/ligada e grupo atual. */
 let _empresasCadastradasGrupo = [];
+let _grupoTabelaPronta = false;
+let _grupoRenderToken = 0;
+let _aposSalvarEmpresasGrupo = null;
 function empresasSelecionadasGrupo(){
   return [...document.querySelectorAll('.grp-empresa-check:checked')].map(el => Number(el.value));
 }
 function filtrarEmpresasCadastradasGrupo(){
-  const termo = String(document.getElementById('grpFiltroEmpresas')?.value || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  const termo = String(document.getElementById('grpFiltroEmpresas')?.value || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
   let visiveis = 0;
   document.querySelectorAll('#grpEmpresasBody tr[data-busca]').forEach(tr => {
     const mostra = !termo || tr.dataset.busca.includes(termo);
@@ -10047,15 +10052,27 @@ function filtrarEmpresasCadastradasGrupo(){
 }
 function atualizarContadorEmpresasGrupo(){
   const el = document.getElementById('grpEmpresasContador');
-  if(el) el.textContent = empresasSelecionadasGrupo().length + ' empresa(s) selecionada(s) de ' + _empresasCadastradasGrupo.length + ' cadastrada(s)';
+  if(!el) return;
+  const selecionaveis = document.querySelectorAll('.grp-empresa-check:not([data-outro-grupo])').length;
+  const ocultas = [...document.querySelectorAll('.grp-empresa-check:checked')].filter(c => { const tr = c.closest('tr'); return tr && tr.style.display === 'none'; }).length;
+  el.textContent = empresasSelecionadasGrupo().length + ' empresa(s) selecionada(s) de ' + selecionaveis + ' selecionável(is)'
+    + (ocultas ? ' · ' + ocultas + ' oculta(s) pelo filtro (continuam selecionadas)' : '');
 }
 async function carregarEmpresasCadastradasGrupo(grupoAtualId){
   const box = document.getElementById('grpEmpresasCadastradasBox');
   if(!box) return;
+  const token = ++_grupoRenderToken;
+  _grupoTabelaPronta = false;
   const r = await apiGET('/api/grupo/empresas-cadastradas');
-  if(!document.getElementById('grpEmpresasCadastradasBox')) return;
-  if(r.erro || !r.sucesso){ box.innerHTML = '<p style="color:var(--danger)">' + escaparHtmlIntegracao(r.erro || 'Não foi possível listar as empresas cadastradas.') + '</p>'; return; }
-  _empresasCadastradasGrupo = r.empresas || [];
+  if(token !== _grupoRenderToken || !box.isConnected) return;
+  if(r.erro || !r.sucesso || !Array.isArray(r.empresas)){
+    box.innerHTML = '<p style="color:var(--danger)">' + escaparHtmlIntegracao((r && r.erro) || 'Não foi possível listar as empresas cadastradas.') + ' A seleção não foi carregada — formar/salvar fica bloqueado até recarregar a tela.</p>';
+    return;
+  }
+  _empresasCadastradasGrupo = r.empresas;
+  _grupoTabelaPronta = true;
+  const btnFormar = document.getElementById('grpBtnFormar');
+  if(btnFormar) btnFormar.disabled = false;
   if(!_empresasCadastradasGrupo.length){
     box.innerHTML = '<p class="card-sub">Nenhuma empresa cadastrada ainda. Cadastre um ERP primeiro para poder selecionar.</p>';
     return;
@@ -10063,26 +10080,54 @@ async function carregarEmpresasCadastradasGrupo(grupoAtualId){
   const linhas = _empresasCadastradasGrupo.map(e => {
     const noGrupoAtual = grupoAtualId && Number(e.grupo_id) === Number(grupoAtualId);
     const emOutro = e.grupo_id && !noGrupoAtual;
-    const busca = escaparHtmlIntegracao([e.nome, e.segmento_rotulo, e.segmento, e.situacao, e.grupo_nome].filter(Boolean).join(' ').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''));
+    const ehDona = noGrupoAtual && e.eh_dona_do_grupo;
+    const entraAoFormar = !grupoAtualId && r.sessao_entra_ao_formar && Number(e.empresa_id) === Number(r.sessao_empresa_id);
+    const travada = emOutro || ehDona || entraAoFormar;
+    const marcada = noGrupoAtual || entraAoFormar;
+    const rotuloSituacao = e.status === 'inativo' ? 'descadastrada' : (e.ligada ? 'ligada' : 'cadastrada · não ligada');
+    const busca = escaparHtmlIntegracao([e.nome, e.segmento_rotulo || 'sem segmento', e.segmento, e.situacao, String(e.situacao||'').replace(/_/g,' '), e.grupo_nome || 'sem grupo', e.online ? 'online' : 'offline', rotuloSituacao, ehDona ? 'dona' : ''].filter(Boolean).join(' ').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''));
     return '<tr data-busca="' + busca + '">'
-      + '<td><input class="grp-empresa-check" type="checkbox" value="' + Number(e.empresa_id) + '"' + (noGrupoAtual ? ' checked' : '') + (emOutro ? ' disabled title="Já está em outro grupo"' : '') + ' onchange="atualizarContadorEmpresasGrupo()" style="width:18px;height:18px"></td>'
-      + '<td><b>' + escaparHtmlIntegracao(e.nome||('Empresa '+e.empresa_id)) + '</b><br><small style="color:var(--muted)">#' + Number(e.empresa_id) + ' · ' + escaparHtmlIntegracao(e.segmento_rotulo||'sem segmento') + '</small></td>'
-      + '<td>' + (e.online ? '<span style="color:#15803d;font-weight:700">● online</span>' : '<span style="color:var(--muted)">○ offline</span>') + '<br><small style="color:var(--muted)">' + (e.ligada ? 'ligada' : 'descadastrada/inativa') + (e.situacao ? ' · ' + escaparHtmlIntegracao(e.situacao) : '') + '</small></td>'
-      + '<td>' + (e.grupo_id ? escaparHtmlIntegracao(e.grupo_nome || ('Grupo '+e.grupo_id)) + (emOutro ? '<br><small style="color:var(--muted)">tire do grupo atual p/ selecionar</small>' : '') : '<span style="color:var(--muted)">sem grupo</span>') + '</td></tr>';
+      + '<td><input class="grp-empresa-check" type="checkbox" value="' + Number(e.empresa_id) + '"' + (marcada ? ' checked' : '') + (emOutro ? ' data-outro-grupo="1"' : '') + (travada ? ' disabled title="' + (emOutro ? 'Já está em outro grupo' : (ehDona ? 'Dona do grupo: não sai pelo checkbox' : 'Sua empresa entra como primeira/dona')) + '"' : '') + ' onchange="atualizarContadorEmpresasGrupo()" style="width:18px;height:18px"></td>'
+      + '<td><b>' + escaparHtmlIntegracao(e.nome||('Empresa '+e.empresa_id)) + '</b>' + (ehDona ? ' <span class="badge info">dona do grupo</span>' : '') + (entraAoFormar ? ' <span class="badge info">sua empresa · entra como dona</span>' : '') + '<br><small style="color:var(--muted)">#' + Number(e.empresa_id) + ' · ' + escaparHtmlIntegracao(e.segmento_rotulo||'sem segmento') + '</small></td>'
+      + '<td>' + (e.online ? '<span style="color:#15803d;font-weight:700">● online</span>' : '<span style="color:var(--muted)">○ offline</span>') + '<br><small style="color:var(--muted)">' + rotuloSituacao + (e.situacao ? ' · ' + escaparHtmlIntegracao(String(e.situacao).replace(/_/g,' ')) : '') + '</small></td>'
+      + '<td>' + (e.grupo_id ? escaparHtmlIntegracao(e.grupo_nome || ('Grupo '+e.grupo_id)) + (emOutro ? '<br><small style="color:var(--muted)">tire do grupo atual p/ selecionar</small>' : '') + (ehDona ? '<br><small style="color:var(--muted)">dona não sai pelo checkbox — ela sai em Sair do grupo (a dona passa p/ outra) ou excluindo o grupo</small>' : '') : '<span style="color:var(--muted)">sem grupo</span>') + '</td></tr>';
   }).join('');
   box.innerHTML = '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin:0 0 10px">'
     + '<div class="form-group" style="flex:1;min-width:220px"><label>Filtrar empresas cadastradas</label><input id="grpFiltroEmpresas" placeholder="Nome, segmento, situação ou grupo..." oninput="filtrarEmpresasCadastradasGrupo()"></div>'
     + '<span id="grpEmpresasContador" class="card-sub"></span></div>'
     + '<div class="tablewrap" style="overflow-x:auto;max-height:420px;overflow-y:auto"><table class="data-table"><thead><tr><th></th><th>Empresa / ERP cadastrado</th><th>Status</th><th>Grupo atual</th></tr></thead><tbody id="grpEmpresasBody">' + linhas + '</tbody></table></div>'
     + '<p id="grpEmpresasVazio" class="card-sub" style="display:none;margin-top:10px">Nenhuma empresa encontrada para esse filtro.</p>'
-    + (grupoAtualId ? '<div class="form-actions"><button class="btn btn-primary" onclick="salvarEmpresasGrupo(' + Number(grupoAtualId) + ')"><i data-lucide="save"></i> Salvar empresas do grupo</button></div><p style="font-size:12px;color:var(--muted)">Desmarcar tira a empresa do grupo — ela nunca é apagada.</p>' : '<p style="font-size:12px;color:var(--muted);margin-top:8px">Marque as empresas que vão entrar no grupo ao formar. A sua empresa entra como primeira.</p>');
+    + (grupoAtualId ? '<div class="form-actions"><button class="btn btn-primary" onclick="salvarEmpresasGrupo(' + Number(grupoAtualId) + ', this)"><i data-lucide="save"></i> Salvar empresas do grupo</button></div><p style="font-size:12px;color:var(--muted)">Desmarcar tira a empresa do grupo — ela nunca é apagada. A dona fica travada marcada.</p>' : '<p style="font-size:12px;color:var(--muted);margin-top:8px">Marque as empresas que vão entrar no grupo ao formar. A sua empresa entra como primeira.</p>');
   lucide.createIcons();
   atualizarContadorEmpresasGrupo();
 }
-async function salvarEmpresasGrupo(grupoId){
-  const r = await apiPOST('/api/grupo/' + grupoId + '/empresas', { empresas_ids: empresasSelecionadasGrupo() });
-  if(r && r.sucesso){ toast(r.mensagem || 'Empresas do grupo salvas.'); renderGrupoEmpresas(); }
+async function salvarEmpresasGrupo(grupoId, btn){
+  if(!_grupoTabelaPronta){ toast('A tabela de empresas ainda não carregou. Aguarde e tente de novo.', 'error'); return; }
+  const selecionadas = empresasSelecionadasGrupo();
+  const removidas = _empresasCadastradasGrupo.filter(e => Number(e.grupo_id) === Number(grupoId) && !selecionadas.includes(Number(e.empresa_id)));
+  if(removidas.length && !confirm('Salvar vai tirar ' + removidas.length + ' empresa(s) do grupo:\n\n' + removidas.map(e => '• ' + (e.nome || ('Empresa ' + e.empresa_id))).join('\n') + '\n\nElas não são apagadas, só saem do grupo. Continuar?')) return;
+  if(btn) btn.disabled = true;
+  const r = await apiPOST('/api/grupo/' + grupoId + '/empresas', { empresas_ids: selecionadas });
+  if(btn) btn.disabled = false;
+  if(r && r.sucesso){
+    toast(r.mensagem || 'Empresas do grupo salvas.');
+    if(_aposSalvarEmpresasGrupo){ const cb = _aposSalvarEmpresasGrupo; _aposSalvarEmpresasGrupo = null; cb(); }
+    else renderGrupoEmpresas();
+  }
   else toast((r && r.erro) || 'Não foi possível salvar as empresas do grupo.', 'error');
+}
+function editarEmpresasGrupoMaster(grupoId, nome){
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-overlay'; overlay.style.zIndex = '360';
+  overlay.innerHTML = '<div class="modal" style="max-width:860px;width:100%">'
+    + '<h2 style="margin-top:0">Empresas do grupo ' + escaparHtmlIntegracao(nome||'') + '</h2>'
+    + '<p class="card-sub">Marque/desmarque os ERPs deste grupo. Quem sair não é apagado; a dona fica travada marcada.</p>'
+    + '<div id="grpEmpresasCadastradasBox"><p class="card-sub">Carregando empresas cadastradas...</p></div>'
+    + '<div class="form-actions"><button class="btn btn-secondary" id="grpEditarFechar">Fechar</button></div></div>';
+  document.body.appendChild(overlay);
+  overlay.querySelector('#grpEditarFechar').onclick = function(){ _aposSalvarEmpresasGrupo = null; overlay.remove(); };
+  _aposSalvarEmpresasGrupo = function(){ overlay.remove(); carregarGruposAdminGeral(); };
+  carregarEmpresasCadastradasGrupo(grupoId);
 }
 
 async function renderGrupoEmpresas(){
@@ -10102,6 +10147,13 @@ async function renderGrupoEmpresas(){
   }
   const emp = r.empresa || {};
   const grupo = r.grupo;
+  if(r.grupo_orfao){
+    box.innerHTML = '<div class="card-title"><i data-lucide="alert-triangle"></i> Vínculo de grupo quebrado</div>'
+      + '<p style="margin:10px 0">Sua empresa está vinculada a um grupo que não existe mais (foi excluído). Por isso formar/entrar em outro grupo era recusado. Saia desse vínculo para liberar:</p>'
+      + '<div class="form-actions"><button class="btn btn-danger" onclick="sairGrupoEmpresas()">Sair do vínculo quebrado</button></div>';
+    lucide.createIcons();
+    return;
+  }
   if(!grupo){
     box.innerHTML = `
     <div class="grid-2">
@@ -10115,7 +10167,7 @@ async function renderGrupoEmpresas(){
           <div class="form-group"><label>Senha da diretoria</label><input id="grpSenha" type="password" autocomplete="new-password" placeholder="Mín. 8, letras e números — ou deixe vazio p/ temporária"></div>
         </div>
         <p style="font-size:12px;color:var(--muted);margin-top:8px">A matrícula da diretoria é um login novo, diferente do seu login de ADM. Sem senha definida, o sistema gera uma temporária (troca obrigatória no primeiro acesso).</p>
-        <div class="form-actions"><button class="btn btn-primary" onclick="criarGrupoEmpresas()"><i data-lucide="landmark"></i> Formar grupo</button></div>
+        <div class="form-actions"><button class="btn btn-primary" id="grpBtnFormar" onclick="criarGrupoEmpresas()" ${currentUser && currentUser.master ? 'disabled title="Aguardando a tabela de empresas carregar"' : ''}><i data-lucide="landmark"></i> Formar grupo</button></div>
       </div>
       <div class="card" style="margin:0"><div class="card-title"><i data-lucide="key-round"></i> Entrar num grupo existente</div>
         <p class="card-sub" style="margin:8px 0">Informe o código que o diretor do grupo te passou. Nenhuma empresa entra sem a confirmação do ADM dela — a sua operação, funcionários e dados continuam isolados; a diretoria passa a ver só o consolidado.</p>
@@ -10135,6 +10187,7 @@ async function renderGrupoEmpresas(){
   const empresas = (r.empresas_grupo || []).map(e => `<tr><td>${escaparHtmlIntegracao(e.nome||('Empresa '+e.empresa_id))}</td><td>${escaparHtmlIntegracao(e.regiao||'Sem região')}</td></tr>`).join('');
   box.innerHTML = `
     <div class="card-title"><i data-lucide="landmark"></i> ${escaparHtmlIntegracao(grupo.nome||'Grupo de empresas')}</div>
+    ${grupo.ativo === false ? '<p style="color:var(--danger);font-weight:700;margin:8px 0">Grupo inativo/encerrado — salvar empresas e diretoria ficam bloqueados. Use Sair do grupo ou exclua o grupo na lista de grupos.</p>' : ''}
     <p class="card-sub" style="margin:8px 0">Sua empresa faz parte deste grupo${emp.grupo_entrou_em ? ' desde ' + escaparHtmlIntegracao(String(emp.grupo_entrou_em).slice(0,10).split('-').reverse().join('/')) : ''}. A diretoria vê o consolidado; sua operação continua isolada das outras empresas.</p>
     ${grupo.codigo ? `<div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:12px 14px;margin:12px 0">
       <b>Código do grupo para convidar outras empresas:</b>
@@ -10243,6 +10296,7 @@ async function enviarMinhaPrestacaoGrupo(){
   else toast((r && r.erro) || 'Não foi possível enviar a prestação de contas.', 'error');
 }
 async function criarGrupoEmpresas(){
+  if(currentUser && currentUser.master && !_grupoTabelaPronta){ toast('A tabela de empresas ainda não carregou — formar agora criaria o grupo sem as selecionadas. Aguarde.', 'error'); return; }
   const corpo = {
     nome: document.getElementById('grpNome')?.value || '',
     regiao: document.getElementById('grpRegiao')?.value || '',
@@ -10311,7 +10365,7 @@ async function renderGrupoDiretoria(c, periodo){
   const kpi = (rotulo, valor, sub) => `<div class="kpi-card"><div><div class="kpi-label">${rotulo}</div><div class="kpi-value">${valor}</div>${sub ? `<div class="kpi-sub">${sub}</div>` : ''}</div></div>`;
   const linhasEmpresas = (r.comparativo || []).map(e => `<tr>
       <td><b>${escaparHtmlIntegracao(e.nome||'')}</b><br><small style="color:var(--muted)">${escaparHtmlIntegracao(e.plano||'')} · ${escaparHtmlIntegracao(e.status||'')}${e.dias_restantes_trial !== null && e.dias_restantes_trial !== undefined ? ' · trial: ' + e.dias_restantes_trial + ' dia(s)' : ''}</small></td>
-      <td>${escaparHtmlIntegracao(e.regiao||'Sem região')}${ehDiretorGrupo ? `<div style="display:flex;gap:6px;margin-top:6px"><input id="grpRegiaoEmpresa-${e.empresa_id}" value="${escaparHtmlIntegracao(e.regiao||'')}" placeholder="Região" style="padding:6px 8px;border:1px solid var(--border);border-radius:7px;max-width:150px"><button class="btn btn-sm btn-secondary" onclick="salvarRegiaoEmpresaGrupo(${e.empresa_id})">Salvar</button><button class="btn btn-sm btn-danger" onclick="desvincularEmpresaGrupo(${e.empresa_id})">Remover do grupo</button></div>` : ''}</td>
+      <td>${escaparHtmlIntegracao(e.regiao||'Sem região')}${ehDiretorGrupo ? `<div style="display:flex;gap:6px;margin-top:6px"><input id="grpRegiaoEmpresa-${e.empresa_id}" value="${escaparHtmlIntegracao(e.regiao||'')}" placeholder="Região" style="padding:6px 8px;border:1px solid var(--border);border-radius:7px;max-width:150px"><button class="btn btn-sm btn-secondary" onclick="salvarRegiaoEmpresaGrupo(${e.empresa_id})">Salvar</button>${Number(r.grupo?.dono_empresa_id) === Number(e.empresa_id) ? '<span class="badge info">dona do grupo</span>' : `<button class="btn btn-sm btn-danger" onclick="desvincularEmpresaGrupo(${e.empresa_id})">Remover do grupo</button>`}</div>` : ''}</td>
       <td>${e.unidades||0}</td><td>${e.funcionarios||0}</td><td>${e.produtos||0}</td><td>${e.clientes||0}</td>
       <td><b>${fmt(e.vendas_periodo||0)}</b><br><small style="color:var(--muted)">${e.qtd_vendas_periodo||0} venda(s) · ${Number(e.participacao_vendas_pct||0).toLocaleString('pt-BR')}%</small>
         <div style="height:6px;background:#e5e7eb;border-radius:99px;margin-top:5px;min-width:90px"><div style="height:6px;border-radius:99px;background:var(--accent);width:${Math.max(0,Math.min(100,Number(e.participacao_vendas_pct||0)))}%"></div></div></td>

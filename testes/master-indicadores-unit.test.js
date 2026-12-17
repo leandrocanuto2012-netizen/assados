@@ -58,3 +58,24 @@ test('Master nao conta como ERP; Assados cliente continua contada', () => {
   assert.equal(r.empresas_online, 1);
   assert.equal(r.saldo_total_ativas, -1400);
 });
+
+test('sem_plano conta ligada e online nunca passa de ligadas', () => {
+  const agora = Date.parse('2026-12-17T18:00:00-03:00');
+  const r = indicadoresMaster({
+    empresas: [
+      { empresa_id: 1, segmento: 'acougue', situacao: 'sem_plano', status: 'ativa' },
+      { empresa_id: 2, segmento: 'padaria', situacao: 'vencida', status: 'ativa' }
+    ],
+    movCaixa: [{ empresa_id: 1, meio_pagamento: 'Pix', natureza: 'CREDITO', valor: 500 }],
+    sessoes: [
+      { funcionario_id: 'a', empresa_id: 1, expira_em: '2026-12-17T23:00:00-03:00', ultimo_uso: '2026-12-17T17:59:00-03:00' },
+      { funcionario_id: 'b', empresa_id: 2, expira_em: '2026-12-17T23:00:00-03:00', ultimo_uso: '2026-12-17T17:59:00-03:00' },
+      { funcionario_id: 'c', empresa_id: 1, tipo_sessao: 'corretor', expira_em: '2026-12-17T23:00:00-03:00', ultimo_uso: '2026-12-17T17:59:00-03:00' }
+    ],
+    agoraMs: agora
+  });
+  assert.equal(r.empresas_ligadas, 1);
+  assert.equal(r.empresas_descadastradas, 1);
+  assert.equal(r.empresas_online, 1);
+  assert.equal(r.saldo_total_ativas, 500);
+});

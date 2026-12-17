@@ -76,8 +76,8 @@ async function api(caminho, { method = 'GET', body, token } = {}) {
   return { status: resposta.status, json };
 }
 
-async function login(matricula, senha) {
-  const r = await api('/api/login', { method: 'POST', body: { matricula, senha: senha || SENHA } });
+async function login(matricula, senha, empresa) {
+  const r = await api('/api/login', { method: 'POST', body: { matricula, senha: senha || SENHA, empresa } });
   assert.equal(r.status, 200, 'login ' + matricula + ': ' + JSON.stringify(r.json));
   const token = r.json.token || r.json.sessao_token;
   assert.ok(token, 'token de ' + matricula);
@@ -90,7 +90,7 @@ async function criarEmpresa(nome, matricula) {
     body: { nome_empresa: nome, nome_adm: 'Adm ' + nome, email: matricula.toLowerCase() + '@exemplo.com', matricula, senha: SENHA }
   });
   assert.equal(cadastro.json.sucesso, true, 'cadastro ' + nome + ': ' + JSON.stringify(cadastro.json));
-  return login(matricula);
+  return login(matricula, null, nome);
 }
 
 function mesRelativo(deslocamento, dia) {
@@ -143,11 +143,11 @@ test('grupo camadas: projeção, estratégias, análise, marcas, eleição e per
   db.contas.push({ id: ++seq, empresa_id: idB, tipo: 'RECEBER', status: 'ABERTO', valor: 1000, valor_aberto: 1000, vencimento: diaRelativo(20) });
   fs.writeFileSync(DATA_FILE, JSON.stringify(db, null, 2));
   await subir();
-  tokenA = await login('TST-GC-ADM-A');
-  tokenB = await login('TST-GC-ADM-B');
-  tokenC = await login('TST-GC-ADM-C');
-  tokenD = await login('TST-GC-ADM-D');
-  const tokenDiretor = await login('DIR-TST-GC', SENHA_DIR);
+  tokenA = await login('TST-GC-ADM-A', null, 'Empresa Camadas A');
+  tokenB = await login('TST-GC-ADM-B', null, 'Empresa Camadas B');
+  tokenC = await login('TST-GC-ADM-C', null, 'Empresa Camadas C');
+  tokenD = await login('TST-GC-ADM-D', null, 'Empresa Camadas D');
+  const tokenDiretor = await login('DIR-TST-GC', SENHA_DIR, 'Grupo Camadas Teste');
 
   // Diretores: regional Sul, regional Norte e CFO.
   for (const diretor of [
@@ -158,9 +158,9 @@ test('grupo camadas: projeção, estratégias, análise, marcas, eleição e per
     const r = await api('/api/grupo/diretores', { method: 'POST', token: tokenDiretor, body: diretor });
     assert.equal(r.status, 201, JSON.stringify(r.json));
   }
-  const tokenSul = await login('DIR-TST-SUL', SENHA_DIR);
-  const tokenNorte = await login('DIR-TST-NORTE', SENHA_DIR);
-  const tokenCfo = await login('DIR-TST-CFO', SENHA_DIR);
+  const tokenSul = await login('DIR-TST-SUL', SENHA_DIR, 'Grupo Camadas Teste');
+  const tokenNorte = await login('DIR-TST-NORTE', SENHA_DIR, 'Grupo Camadas Teste');
+  const tokenCfo = await login('DIR-TST-CFO', SENHA_DIR, 'Grupo Camadas Teste');
 
   // ---- 1) Projeção ----
   const projecao = await api('/api/grupo/projecao', { token: tokenDiretor });
@@ -377,7 +377,7 @@ test('grupo camadas: projeção, estratégias, análise, marcas, eleição e per
   // Persistência: reinicia e as camadas continuam lá.
   await parar();
   await subir();
-  const tokenDiretor2 = await login('DIR-TST-GC', SENHA_DIR);
+  const tokenDiretor2 = await login('DIR-TST-GC', SENHA_DIR, 'Grupo Camadas Teste');
   const eleicoes = await api('/api/grupo/eleicoes', { token: tokenDiretor2 });
   assert.equal(eleicoes.json.eleicoes[0].status, 'POSSE_CONFIRMADA');
   const propostas = await api('/api/grupo/marcas/propostas', { token: tokenDiretor2 });

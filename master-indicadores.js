@@ -11,7 +11,7 @@
 // ERPs clientes. A Assados Nobre, quando existe como cliente, continua
 // sendo uma empresa cliente comum: listada, contada e acessivel.
 'use strict';
-const SITUACOES_LIGADAS = new Set(['ativa', 'ativo', 'trial', 'isenta']);
+const SITUACOES_LIGADAS = new Set(['ativa', 'ativo', 'trial', 'isenta', 'sem_plano']); // sem_plano opera e nunca bloqueia: ligada, entra no saldo
 const STATUS_INATIVOS = new Set(['INATIVO', 'INATIVA', 'DESCADASTRADA', 'DESCADASTRADO', 'CANCELADA', 'CANCELADO', 'EXCLUIDA', 'EXCLUIDO', 'ARQUIVADA', 'ARQUIVADO']);
 const PAPEIS_PLATAFORMA_MASTER = new Set([
   'master', 'plataforma', 'plataforma_master', 'master_plataforma',
@@ -62,7 +62,7 @@ function indicadoresMaster({ empresas = [], movCaixa = [], sessoes = [], agoraMs
   for (const s of sessoes || []) {
     // A sessao do Master administrando/visitando nao torna a empresa
     // cliente "online": online e usuario da propria empresa.
-    if (!s || s.tipo_sessao === 'diretoria' || sessaoEhMaster(s, masterFuncionarioIds)) continue;
+    if (!s || s.tipo_sessao === 'diretoria' || s.tipo_sessao === 'corretor' || sessaoEhMaster(s, masterFuncionarioIds)) continue;
     const expira = Date.parse(s.expira_em || '');
     const uso = Date.parse(s.ultimo_uso || s.criada_em || '');
     if (Number.isFinite(expira) && expira > agoraMs && Number.isFinite(uso) && uso >= limiteOnline) {
@@ -75,7 +75,7 @@ function indicadoresMaster({ empresas = [], movCaixa = [], sessoes = [], agoraMs
     total_empresas: lista.length,
     empresas_ligadas: ligadas.length,
     empresas_descadastradas: lista.length - ligadas.length,
-    empresas_online: lista.filter(e => onlineIds.has(Number(e.empresa_id))).length,
+    empresas_online: ligadas.filter(e => onlineIds.has(Number(e.empresa_id))).length, // online nunca passa de ligadas
     online_janela_min: 30,
     saldo_total_ativas: Math.round(saldoTotalAtivas * 100) / 100,
     segmentos: [...new Set(lista.map(e => e.segmento).filter(Boolean))].sort()

@@ -41,15 +41,15 @@ async function api(caminho, { method = 'GET', body, token } = {}) {
   let json = null; try { json = await r.json(); } catch {}
   return { status: r.status, json };
 }
-async function login(matricula) {
-  const r = await api('/api/login', { method: 'POST', body: { matricula, senha: SENHA } });
+async function login(matricula, empresa) {
+  const r = await api('/api/login', { method: 'POST', body: { matricula, senha: SENHA, empresa } });
   assert.equal(r.status, 200, 'login ' + matricula + ': ' + JSON.stringify(r.json));
   return r.json.token || r.json.sessao_token;
 }
 async function empresa(nome, matricula) {
   const r = await api('/api/cadastro-empresa', { method: 'POST', body: { nome_empresa: nome, nome_adm: 'Adm ' + nome, email: matricula.toLowerCase() + '@exemplo.com', matricula, senha: SENHA } });
   assert.equal(r.json.sucesso, true, JSON.stringify(r.json));
-  return { token: await login(matricula), id: r.json.empresa.id };
+  return { token: await login(matricula, nome), id: r.json.empresa.id };
 }
 const dia = n => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
 const iso = h => new Date(Date.now() + h * 3600000).toISOString();
@@ -68,7 +68,7 @@ test('grupo: tipos, eleição cancelada/órfã/empate e prestação entre grupos
   r = await api('/api/grupo/criar', { method: 'POST', token: A.token, body: { nome: 'Grupo Erros', regiao: 'Sul', matricula_diretoria: 'DIR-GE-A', nome_diretor: 'Diretor A', senha_diretoria: SENHA } });
   assert.equal(r.status, 201, JSON.stringify(r.json));
   const codigo = r.json.grupo.codigo;
-  const dir = await login('DIR-GE-A');
+  const dir = await login('DIR-GE-A', 'Grupo Erros');
   r = await api('/api/grupo/entrar', { method: 'POST', token: B.token, body: { codigo: [codigo], regiao: 'Sul', confirmacao: true } });
   assert.equal(r.status, 400, 'codigo array recusado');
   r = await api('/api/grupo/entrar', { method: 'POST', token: B.token, body: { codigo, regiao: 'Sul', confirmacao: true } });
@@ -80,7 +80,7 @@ test('grupo: tipos, eleição cancelada/órfã/empate e prestação entre grupos
   const cfoId = r.json.diretor.id;
   r = await api(`/api/grupo/diretores/${cfoId}/editar`, { method: 'POST', token: dir, body: { ativo: 'false' } });
   assert.equal(r.status, 400, 'ativo texto recusado');
-  const cfo = await login('DIR-GE-CFO');
+  const cfo = await login('DIR-GE-CFO', 'Grupo Erros');
 
   // Eleição cancelada não apura nem dá posse.
   r = await api('/api/grupo/eleicoes', { method: 'POST', token: dir, body: { titulo: 'Cancelada', votacao_inicio: iso(-1), votacao_fim: iso(24), mandato_inicio: dia(7), mandato_fim: dia(372) } });
@@ -115,7 +115,7 @@ test('grupo: tipos, eleição cancelada/órfã/empate e prestação entre grupos
   r = await api(`/api/grupo/eleicoes/${eleOrfa}/confirmar-posse`, { method: 'POST', token: dir, body: { confirmacao: true } });
   assert.equal(r.status, 200, JSON.stringify(r.json));
   assert.equal(r.json.diretor.papel, 'CEO');
-  const dir2 = await login('DIR-GE-A2');
+  const dir2 = await login('DIR-GE-A2', 'Grupo Erros');
 
   // Prestação não cruza grupos: B envia, sai, entra no grupo de C e envia de novo.
   r = await api('/api/grupo/minha-empresa/prestacao/enviar', { method: 'POST', token: B.token, body: { observacao: 'grupo 1' } });
@@ -124,7 +124,7 @@ test('grupo: tipos, eleição cancelada/órfã/empate e prestação entre grupos
   r = await api('/api/grupo/criar', { method: 'POST', token: C.token, body: { nome: 'Grupo Erros 2', regiao: 'Norte', matricula_diretoria: 'DIR-GE-C', nome_diretor: 'Diretor C', senha_diretoria: SENHA } });
   assert.equal(r.status, 201, JSON.stringify(r.json));
   const codigo2 = r.json.grupo.codigo;
-  const dirC = await login('DIR-GE-C');
+  const dirC = await login('DIR-GE-C', 'Grupo Erros 2');
   r = await api('/api/grupo/prestacoes', { token: dirC });
   assert.ok(!JSON.stringify(r.json).includes('grupo 1'), 'prestação do G1 não vaza no G2');
   await api('/api/grupo/entrar', { method: 'POST', token: B.token, body: { codigo: codigo2, regiao: 'Norte', confirmacao: true } });

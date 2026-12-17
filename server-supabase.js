@@ -42,7 +42,6 @@ const masterIndicadores = require('./master-indicadores');
 const segOperacao = require('./seg-operacao');
 const modulosDependencias = require('./modulos-dependencias');
 const dominioLoja = require('./dominio-loja');
-const funcionarioEmail = require('./funcionario-email');
 const fiscalReforma = require('./fiscal-reforma');
 let nodemailer, XLSX, docx;
 try { nodemailer = require('nodemailer'); } catch(e) { console.log('nodemailer não instalado - email desativado'); }
@@ -457,6 +456,9 @@ function sessaoValida(token) {
     SESSOES.delete(chave);
     return null;
   }
+  // Online de verdade: uso recente da sessao, nao so o login. Sem isto
+  // quem trabalha ha 2h aparecia offline e quem fechou a aba, online.
+  if (!sessao.ultimo_uso || Date.now() - sessao.ultimo_uso > 60000) sessao.ultimo_uso = Date.now();
   return sessao;
 }
 const limpezaSessoes = setInterval(() => {
@@ -728,6 +730,7 @@ app.use((req, res, next) => {
   const usuario = req.usuario;
   if (!usuario) return next();
   if (usuario.tipo_usuario === 'diretoria' || usuario.tipo_sessao === 'diretoria') return next();
+  if (usuario.master === true) return next(); // Master administra todas: bloqueio da empresa visitada nao o prende nem barra salvar outra empresa
   if (['/api/login', '/api/logout', '/api/session', '/api/status', '/api/health', '/api/empresa-publica'].includes(caminho)) return next();
   if (permissoes.rotaPublica(req.method, caminho) && req.loja_empresa_id) return next();
   const emp = Number(usuario.empresa_id);
@@ -2704,6 +2707,9 @@ function listaEmpresasMaster() {
       segmento_rotulo: SEGMENTOS_EMPRESA[segmento] || segmento || null,
       plano: estado.plano || empresa.plano || null,
       situacao: estado.situacao || null,
+      trial_ate: estado.trial_ate || empresa.trial_ate || null,
+      grupo_id: empresa.grupo_id ? Number(empresa.grupo_id) : null,
+      grupo_nome: empresa.grupo_id && grupoPorId(empresa.grupo_id) ? grupoPorId(empresa.grupo_id).nome : null,
       status: empresa.status || null,
       // Horário do cadastro: o criado_em real da linha da empresa no
       // banco; empresa antiga sem o campo vai null (tela mostra "—",
@@ -2784,7 +2790,7 @@ app.get('/api/master/empresas', (req, res) => {
 app.get('/api/master/indicadores', (req, res) => {
   if (!req.usuario || req.usuario.master !== true) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master acessa os indicadores da plataforma.' });
   const indicadores = masterIndicadores.indicadoresMaster({
-    empresas: listaEmpresasMaster(), movCaixa: DB.mov_caixa || [], sessoes: DB.sessoes || [],
+    empresas: listaEmpresasMaster(), movCaixa: DB.mov_caixa || [], sessoes: sessoesParaOnline(),
     agoraMs: Date.now(), empresaPadrao: EMPRESA_PADRAO,
     masterFuncionarioIds: idsFuncionariosMaster()
   });
@@ -2854,12 +2860,11 @@ function gruposModulosMaster() {
   return (DB.grupos || []).filter(g => g && g.ativo !== false).map(g => {
     const membros = empresasDoGrupo(g.id).map(e => Number(e.id));
     const liberadosPorMembro = membros.map(id => new Set(modulosLiberadosMaster(id)));
-    const intersecao = membros.length
-      ? [...liberadosPorMembro[0]].filter(m => liberadosPorMembro.every(s2 => s2.has(m)))
-      : [];
+    const uniao = [...new Set(liberadosPorMembro.flatMap(x => [...x]))];
+    const divergentes = uniao.filter(m => !liberadosPorMembro.every(x => x.has(m)));
     return { grupo_id: Number(g.id), nome: g.nome || ('Grupo ' + g.id),
       empresas_ids: membros, total_empresas: membros.length,
-      modulos_liberados: intersecao };
+      modulos_liberados: uniao, modulos_divergentes: divergentes };
   }).sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
 }
 app.get('/api/master/modulos-liberados', (req, res) => {
@@ -2898,17 +2903,49 @@ app.post('/api/master/modulos-liberados', async (req, res) => {
         erro: 'Falta dependência para liberar: ' + faltantes.join(', ') + '. Marque também a(s) dependência(s) — módulo sem dependência dá erro na operação.' });
     }
   }
+  const anterioresModulos = destinos.map(id => ({ id, liberados: modulosLiberadosMaster(id),
+    estado: estadoPrimeiroAcesso(id) ? JSON.parse(JSON.stringify(estadoPrimeiroAcesso(id))) : null }));
   try {
     for (const empresaId of destinos) {
-      if (USAR_SUPABASE) { const { error } = await upsertConfigSistema('modulos_liberados_master', JSON.stringify(modulos), empresaId); if (error) throw error; }
-      salvarConfigSistema('modulos_liberados_master', JSON.stringify(modulos), empresaId);
+      // Padrao do segmento nao vira "liberado": revogar tudo pelo
+      // Master e possivel e o padrao continua valendo pelo segmento.
+      const padrao = new Set([...modulosDoSegmentoPrimeiroAcesso(segmentoDaEmpresa(empresaId)), ...MODULOS_UNIVERSAIS_SRV, 'dashboard', 'configuracoes']);
+      const gravados = modulos.filter(m => !padrao.has(m));
+      const antes = anterioresModulos.find(a => a.id === empresaId).liberados;
+      if (USAR_SUPABASE) { const { error } = await upsertConfigSistema('modulos_liberados_master', JSON.stringify(gravados), empresaId); if (error) throw error; }
+      salvarConfigSistema('modulos_liberados_master', JSON.stringify(gravados), empresaId);
+      // Liberar ativa no menu; revogar desliga (so o que era liberado
+      // e nao e padrao). Empresa sem selecao concluida nao e mexida.
+      const est = estadoPrimeiroAcesso(empresaId);
+      if (est && est.concluido === true && Array.isArray(est.modulos)) {
+        const revogados = antes.filter(m => !gravados.includes(m) && !padrao.has(m));
+        est.modulos = [...new Set([...est.modulos.filter(m => !revogados.includes(m)), ...gravados])];
+        if (USAR_SUPABASE) { const { error } = await upsertConfigSistema('primeiro_acesso_estado', JSON.stringify(est), empresaId); if (error) throw error; }
+        salvarConfigSistema('primeiro_acesso_estado', JSON.stringify(est), empresaId);
+      }
       registrarAuditoriaMaster('modulos_liberados', { id: req.usuario.id, matricula: req.usuario.matricula }, empresaId, req);
+    }
+    if (Number(b.grupo_id) > 0) {
+      const grupo = grupoPorId(b.grupo_id);
+      if (grupo) {
+        if (USAR_SUPABASE) await upsertConfigSistema('modulos_liberados_grupo', JSON.stringify(modulos), Number(grupo.dono_empresa_id));
+        salvarConfigSistema('modulos_liberados_grupo', JSON.stringify(modulos), Number(grupo.dono_empresa_id));
+      }
     }
     // Leitura de volta: sucesso so com o que ficou gravado.
     const gravados = destinos.map(id => ({ empresa_id: id, modulos_liberados: modulosLiberadosMaster(id) }));
     return res.json({ sucesso: true, grupo_id: Number(b.grupo_id) || null, empresas: gravados,
       empresa_id: destinos.length === 1 ? destinos[0] : null, modulos_liberados: modulos });
-  } catch (e) { return res.status(500).json({ sucesso: false, erro: 'Não foi possível salvar a liberação agora.' }); }
+  } catch (e) {
+    for (const a of anterioresModulos) {
+      try {
+        if (USAR_SUPABASE) await upsertConfigSistema('modulos_liberados_master', JSON.stringify(a.liberados), a.id);
+        salvarConfigSistema('modulos_liberados_master', JSON.stringify(a.liberados), a.id);
+        if (a.estado) { if (USAR_SUPABASE) await upsertConfigSistema('primeiro_acesso_estado', JSON.stringify(a.estado), a.id); salvarConfigSistema('primeiro_acesso_estado', JSON.stringify(a.estado), a.id); }
+      } catch {}
+    }
+    return res.status(500).json({ sucesso: false, erro: 'Não foi possível salvar a liberação agora. Nada ficou gravado pela metade.' });
+  }
 });
 app.get('/api/master/diagnostico-loja', (req, res) => {
   if (!req.usuario || req.usuario.master !== true) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master acessa o diagnóstico da loja.' });
@@ -2928,6 +2965,7 @@ app.post('/api/master/trocar-empresa', async (req, res) => {
   if (!sessao) return res.status(401).json({ sucesso: false, erro: 'Sessão inválida ou expirada. Faça login novamente.' });
   const origem = Number(sessao.empresa_id) || EMPRESA_PADRAO;
   sessao.empresa_id = destino;
+  sessao.acesso_geral = false; // escolheu: painel geral nao reabre a cada reload
   const chaveSessao = hashTokenSessao(token);
   SESSOES.set(chaveSessao, sessao);
   const linha = (DB.sessoes || []).find(x => x && (String(x.token) === chaveSessao || String(x.token) === String(token)));
@@ -2935,16 +2973,21 @@ app.post('/api/master/trocar-empresa', async (req, res) => {
   if (linha) { linha.empresa_id = destino; linha.token = chaveSessao; }
   if (USAR_SUPABASE) {
     try {
-      const { error } = await supabase.from('sessoes').update({ empresa_id: destino, token: chaveSessao }).eq('token', tokenGravado);
-      if (error) console.error('[master] sessão trocada em memória; persistência da troca falhou:', error.message);
-    } catch (e) { console.error('[master] sessão trocada em memória; persistência da troca falhou:', e.message); }
+      const { data, error } = await supabase.from('sessoes').update({ empresa_id: destino, token: chaveSessao }).eq('token', tokenGravado).select('token');
+      if (error) throw error;
+      if (!data || !data.length) throw new Error('linha da sessao nao encontrada');
+    } catch (e) {
+      sessao.empresa_id = origem;
+      console.error('[master] troca de empresa nao persistiu:', e.message);
+      return res.status(500).json({ sucesso: false, erro: 'Não foi possível gravar a troca de empresa. Você continua na empresa atual; tente de novo.' });
+    }
   } else saveDB(['sessoes']);
   const f = (DB.funcionarios || []).find(x => ehMasterFuncionario(x) && String(x.id) === String(req.usuario.id));
   registrarAuditoriaMaster('troca_empresa', req.usuario, destino, req);
   console.log('[MASTER] ADM trocou da empresa', origem, 'para', destino);
   return res.json({
     sucesso: true, master: true, empresa_origem_id: origem,
-    usuario: f ? usuarioMasterParaEmpresa(f, destino, req.usuario.acesso_geral === true) : { ...req.usuario, empresa_id: destino },
+    usuario: f ? usuarioMasterParaEmpresa(f, destino, false) : { ...req.usuario, empresa_id: destino, acesso_geral: false },
     empresa: empresas.find(e => e.empresa_id === destino) || null,
     empresas
   });
@@ -3389,7 +3432,7 @@ function aplicarExclusaoGrupoMemoria(DBref, grupoId) {
 }
 // EXCLUIR_GRUPO_PURO_FIM
 app.get('/api/plataforma/grupos', (req, res) => {
-  if (!ehAdminGeral(req.usuario)) {
+  if (!ehAdminGeral(req.usuario) && !(req.usuario && req.usuario.master === true)) {
     return res.status(403).json({ sucesso: false, erro: 'Somente o administrador geral/plataforma acessa a lista de grupos.' });
   }
   if (gruposIndisponiveis(res)) return;
@@ -3398,7 +3441,7 @@ app.get('/api/plataforma/grupos', (req, res) => {
     nome: g.nome || '',
     codigo: g.codigo || null,
     ativo: g.ativo !== false,
-    empresas: empresasDoGrupo(g.id).map(e => ({ empresa_id: Number(e.id), nome: e.nome || e.razao_social || ('#' + e.id) })),
+    empresas: empresasDoGrupo(g.id).map(e => ({ empresa_id: Number(e.id), nome: nomePublicoEmpresa(e.id) })),
     diretores: (DB.grupo_diretores || []).filter(d => Number(d.grupo_id) === Number(g.id)).length
   }));
   res.json({ sucesso: true, grupos });
@@ -3413,7 +3456,7 @@ app.post('/api/plataforma/grupos/:id/excluir', async (req, res) => {
     || (DB.funcionarios || []).find(f => String(f.matricula) === String(req.usuario && req.usuario.matricula)
       && Number(f.empresa_id || EMPRESA_PADRAO) === empresaIdDe(req));
   const recusa = validarExclusaoGrupo({
-    ehAdminGeralOk: ehAdminGeral(req.usuario),
+    ehAdminGeralOk: ehAdminGeral(req.usuario) || !!(req.usuario && req.usuario.master === true),
     senhaOk: !!(eu && senhaConfere(eu, String(b.senha_usuario || b.senha || ''))),
     grupo,
     confirmacaoNome: b.confirmacao_nome,
@@ -7370,8 +7413,61 @@ function grupoPorId(id) {
 function diretorPorId(id) {
   return (DB.grupo_diretores || []).find(d => Number(d.id) === Number(id)) || null;
 }
+// Quem entra num grupo herda os modulos liberados p/ o grupo (conjunto
+// guardado na dona; legado sem conjunto: intersecao dos membros).
+async function aplicarModulosGrupoAoEntrar(grupo, empresaId) {
+  try {
+    let conjunto = [];
+    try { const v = JSON.parse(configSistema('modulos_liberados_grupo', Number(grupo.dono_empresa_id)) || '[]'); if (Array.isArray(v)) conjunto = v.map(String); } catch {}
+    if (!conjunto.length) {
+      const membros = empresasDoGrupo(grupo.id).map(e => Number(e.id)).filter(id => id !== Number(empresaId));
+      if (membros.length) {
+        const sets = membros.map(id => new Set(modulosLiberadosMaster(id)));
+        conjunto = [...sets[0]].filter(m => sets.every(x => x.has(m)));
+      }
+    }
+    if (!conjunto.length) return;
+    const padrao = new Set([...modulosDoSegmentoPrimeiroAcesso(segmentoDaEmpresa(empresaId)), ...MODULOS_UNIVERSAIS_SRV, 'dashboard', 'configuracoes']);
+    const gravados = [...new Set([...modulosLiberadosMaster(empresaId), ...conjunto.filter(m => !padrao.has(m))])];
+    if (USAR_SUPABASE) { const { error } = await upsertConfigSistema('modulos_liberados_master', JSON.stringify(gravados), empresaId); if (error) throw error; }
+    salvarConfigSistema('modulos_liberados_master', JSON.stringify(gravados), empresaId);
+    const est = estadoPrimeiroAcesso(empresaId);
+    if (est && est.concluido === true && Array.isArray(est.modulos)) {
+      est.modulos = [...new Set([...est.modulos, ...gravados])];
+      if (USAR_SUPABASE) await upsertConfigSistema('primeiro_acesso_estado', JSON.stringify(est), empresaId);
+      salvarConfigSistema('primeiro_acesso_estado', JSON.stringify(est), empresaId);
+    }
+  } catch (e) { console.error('[grupo] heranca de modulos falhou:', e && e.message); }
+}
 function empresasDoGrupo(grupoId) {
-  return (DB.empresas || []).filter(e => Number(e.grupo_id) === Number(grupoId));
+  // Master nao e um ERP: registro empresa-plataforma nunca conta como
+  // membro (nem no total, nem no consolidado), mesmo com vinculo legado.
+  return (DB.empresas || []).filter(e => Number(e.grupo_id) === Number(grupoId)
+    && !masterIndicadores.ehEmpresaPlataformaMaster(e));
+}
+// Transfere a dona do grupo (dona saiu / dona orfa legada) migrando as
+// camadas (eleicao/propostas/auditoria moram na config da dona) e
+// persistindo a linha do grupo. Sem nova dona, o grupo encerra.
+async function transferirDonaGrupo(grupo, novaDonaId) {
+  const camadas = lerCamadasGrupo(grupo);
+  const anterior = { dono_empresa_id: grupo.dono_empresa_id, ativo: grupo.ativo };
+  grupo.dono_empresa_id = novaDonaId ? Number(novaDonaId) : grupo.dono_empresa_id;
+  if (!novaDonaId) grupo.ativo = false;
+  grupo.atualizado_em = agora();
+  try {
+    if (USAR_SUPABASE) {
+      const { error } = await supabase.from('grupos').update({
+        dono_empresa_id: grupo.dono_empresa_id, ativo: grupo.ativo !== false,
+        atualizado_em: grupo.atualizado_em
+      }).eq('id', grupo.id);
+      if (error) throw error;
+    }
+  } catch (e) {
+    grupo.dono_empresa_id = anterior.dono_empresa_id; grupo.ativo = anterior.ativo;
+    throw e;
+  }
+  if (novaDonaId) salvarCamadasGrupo(grupo, camadas);
+  if (!USAR_SUPABASE) saveDB();
 }
 function normalizarTextoGrupo(valor, max) {
   // Tipo errado não vira texto em silêncio ("[object Object]"): só
@@ -8245,10 +8341,20 @@ function erroCadastroVice(e, papel) {
    so o Master ve a tabela de todos os ERPs e seleciona quais entram.
    ADM de empresa comum nao lista empresas alheias; o fluxo dele
    (formar com a propria / entrar pelo codigo) nao muda. */
+function sessoesParaOnline() {
+  const memoria = [...SESSOES.values()].map(x => ({
+    empresa_id: x.empresa_id, tipo_sessao: x.tipo_sessao || null,
+    funcionario_id: x.funcionario_id, matricula: x.matricula,
+    expira_em: new Date(x.expira_em).toISOString(),
+    ultimo_uso: x.ultimo_uso ? new Date(x.ultimo_uso).toISOString() : x.criada_em,
+    criada_em: x.criada_em
+  }));
+  return [...(DB.sessoes || []), ...memoria];
+}
 function empresasCadastradasGrupoMaster() {
   const limiteOnline = Date.now() - 30 * 60 * 1000;
   const onlineIds = new Set();
-  for (const sessao of DB.sessoes || []) {
+  for (const sessao of sessoesParaOnline()) {
     if (!sessao || sessao.tipo_sessao === 'diretoria' || sessaoEhMasterServidor(sessao)) continue;
     const expira = Date.parse(sessao.expira_em || '');
     const uso = Date.parse(sessao.ultimo_uso || sessao.criada_em || '');
@@ -8261,14 +8367,20 @@ function empresasCadastradasGrupoMaster() {
     const registro = (DB.empresas || []).find(x => Number(x.id) === Number(e.empresa_id)) || {};
     const grupoAtual = registro.grupo_id ? grupoPorId(registro.grupo_id) : null;
     return { ...e, grupo_id: registro.grupo_id ? Number(registro.grupo_id) : null,
-      grupo_nome: grupoAtual ? grupoAtual.nome : null, regiao: registro.regiao || null,
+      grupo_nome: grupoAtual ? grupoAtual.nome : null,
+      grupo_dono_empresa_id: grupoAtual ? Number(grupoAtual.dono_empresa_id) : null,
+      eh_dona_do_grupo: !!grupoAtual && Number(grupoAtual.dono_empresa_id) === Number(e.empresa_id),
+      regiao: registro.regiao || null,
       online: onlineIds.has(Number(e.empresa_id)), online_janela_min: 30,
       ligada: masterIndicadores.empresaLigada(e) };
   }).sort((a,b)=>String(a.nome).localeCompare(String(b.nome),'pt-BR'));
 }
 function validarSelecaoEmpresasGrupo(ids, grupoAtualId) {
   if (!Array.isArray(ids)) return { erro: 'Selecione as empresas na tabela (lista inválida).' };
-  const unicos = [...new Set(ids.map(Number))];
+  // Tipo errado nao vira empresa em silencio: true nao e a empresa 1,
+  // null/objeto/array nao sao id. Numero inteiro ou texto numerico.
+  const brutos = ids.map(v => (typeof v === 'number' || (typeof v === 'string' && /^\d+$/.test(v.trim()))) ? Number(v) : NaN);
+  const unicos = [...new Set(brutos)];
   if (unicos.some(id => !Number.isInteger(id) || id <= 0)) return { erro: 'Empresa selecionada inválida.' };
   const cadastradas = new Map(empresasCadastradasGrupoMaster().map(e => [Number(e.empresa_id), e]));
   const inexistentes = unicos.filter(id => !cadastradas.has(id));
@@ -8281,7 +8393,10 @@ app.get('/api/grupo/empresas-cadastradas', (req, res) => {
   if (!req.usuario || req.usuario.master !== true) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master lista as empresas cadastradas para formar grupo.' });
   if (gruposIndisponiveis(res)) return;
   const empresas = empresasCadastradasGrupoMaster();
-  return res.json({ sucesso: true, total: empresas.length, empresas });
+  const sessaoId = Number(req.usuario.empresa_id) || null;
+  const registroSessao = (DB.empresas || []).find(e => Number(e.id) === sessaoId);
+  const sessaoEntra = !!registroSessao && !registroSessao.grupo_id && !masterIndicadores.ehEmpresaPlataformaMaster(registroSessao);
+  return res.json({ sucesso: true, total: empresas.length, empresas, sessao_empresa_id: sessaoId, sessao_entra_ao_formar: sessaoEntra });
 });
 app.post('/api/grupo/:id/empresas', async (req, res) => {
   if (!req.usuario || req.usuario.master !== true) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master seleciona as empresas do grupo.' });
@@ -8291,8 +8406,18 @@ app.post('/api/grupo/:id/empresas', async (req, res) => {
   const validacao = validarSelecaoEmpresasGrupo((req.body || {}).empresas_ids, grupo.id);
   if (validacao.erro) return res.status(validacao.status || 400).json({ sucesso: false, erro: validacao.erro });
   const selecionadas = new Set(validacao.ids);
-  if (grupo.dono_empresa_id) selecionadas.add(Number(grupo.dono_empresa_id));
+  const donaRegistro = (DB.empresas || []).find(e => Number(e.id) === Number(grupo.dono_empresa_id));
+  const donaEhMembro = !!donaRegistro && Number(donaRegistro.grupo_id || 0) === Number(grupo.id)
+    && !masterIndicadores.ehEmpresaPlataformaMaster(donaRegistro);
+  // Dona que ja saiu nao volta sozinha neste salvar; dona ainda membro
+  // nao sai por desmarque (a tela trava o checkbox dela com aviso).
+  if (donaEhMembro) selecionadas.add(Number(grupo.dono_empresa_id));
+  if (selecionadas.has(EMPRESA_PADRAO) && !(DB.empresas || []).some(e => Number(e.id) === EMPRESA_PADRAO)) {
+    DB.empresas = DB.empresas || [];
+    DB.empresas.push({ id: EMPRESA_PADRAO, nome: nomePublicoEmpresa(EMPRESA_PADRAO) });
+  }
   const alteradas = [];
+  const removidas = [];
   try {
     for (const registro of DB.empresas || []) {
       const id = Number(registro.id);
@@ -8302,17 +8427,35 @@ app.post('/api/grupo/:id/empresas', async (req, res) => {
       alteradas.push({ registro, anterior: { grupo_id: registro.grupo_id || null, regiao: registro.regiao || null, grupo_entrou_em: registro.grupo_entrou_em || null, grupo_entrou_por: registro.grupo_entrou_por || null } });
       registro.grupo_id = deveSer ? Number(grupo.id) : null;
       if (deveSer) { registro.grupo_entrou_em = agora(); registro.grupo_entrou_por = req.usuario.matricula || 'master'; }
-      else { registro.grupo_entrou_em = null; registro.grupo_entrou_por = null; }
+      else {
+        // Quem sai nao carrega regiao do grupo antigo p/ o proximo.
+        registro.grupo_entrou_em = null; registro.grupo_entrou_por = null; registro.regiao = null;
+        removidas.push(registro);
+      }
       await persistirVinculoEmpresa(registro);
+    }
+    // Dona orfa (saiu antes / legado): a primeira selecionada vira a
+    // dona; selecao vazia sem dona membro encerra o grupo vazio.
+    if (!donaEhMembro) {
+      const novaDona = validacao.ids.find(id => selecionadas.has(id)) || null;
+      await transferirDonaGrupo(grupo, novaDona);
     }
     if (!USAR_SUPABASE) saveDB();
   } catch (e) {
     for (const a of alteradas.reverse()) { Object.assign(a.registro, a.anterior); try { await persistirVinculoEmpresa(a.registro); } catch {} }
     return res.status(500).json({ sucesso: false, erro: erroCliente(e, 'Não foi possível salvar as empresas do grupo.') });
   }
+  for (const removida of removidas) {
+    encerrarCamadasEmpresaSaiuGrupo(grupo, removida, (req.usuario.nome || 'Master') + ' — ADM master');
+  }
+  for (const a of alteradas) {
+    if (Number(a.registro.grupo_id || 0) === Number(grupo.id)) await aplicarModulosGrupoAoEntrar(grupo, Number(a.registro.id));
+  }
   const membros = empresasDoGrupo(grupo.id).map(e => ({ empresa_id: Number(e.id), nome: nomePublicoEmpresa(e.id) }));
   return res.json({ sucesso: true, grupo: grupoPublico(grupo, true), empresas_grupo: membros, total_empresas: membros.length,
-    mensagem: 'Empresas do grupo salvas: ' + membros.length + ' vinculada(s). Quem saiu do grupo não foi apagado.' });
+    mensagem: membros.length
+      ? 'Empresas do grupo salvas: ' + membros.length + ' vinculada(s). Quem saiu do grupo não foi apagado.'
+      : 'Grupo sem empresas: ele foi encerrado. Nenhuma empresa foi apagada.' });
 });
 
 app.get('/api/grupo/minha-empresa', (req, res) => {
@@ -8330,6 +8473,7 @@ app.get('/api/grupo/minha-empresa', (req, res) => {
       grupo_entrou_por: empresa.grupo_entrou_por || null
     },
     grupo: grupoPublico(grupo, !!grupo && Number(grupo.dono_empresa_id) === Number(empresa.id)),
+    grupo_orfao: !!empresa.grupo_id && !grupo,
     empresas_grupo: grupo ? empresasDoGrupo(grupo.id).map(e => ({
       empresa_id: Number(e.id), nome: nomePublicoEmpresa(e.id), regiao: e.regiao || null
     })).sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR')) : []
@@ -8350,13 +8494,24 @@ app.post('/api/grupo/criar', async (req, res) => {
   const nomeDiretor = normalizarTextoGrupo(b.nome_diretor !== undefined && b.nome_diretor !== null ? b.nome_diretor : (req.usuario.nome || ''), 120);
   const regiao = normalizarTextoGrupo(b.regiao, 80) || null;
   const senhaDefinida = String(b.senha_diretoria || '').trim();
-  if (empresa.grupo_id) return res.status(409).json({ sucesso: false, erro: 'Sua empresa já faz parte de um grupo. Saia do grupo atual antes de formar outro.' });
+  const ehMaster = !!(req.usuario && req.usuario.master === true);
+  // Master administra todos os ERPs: se a empresa da sessao ja esta num
+  // grupo (ou e o registro-plataforma, que nao e ERP), ele forma o
+  // grupo p/ as selecionadas sem arrastar a empresa da sessao junto —
+  // a primeira selecionada vira a dona. Empresa comum segue a regra
+  // de sempre: ja esta num grupo, nao forma outro.
+  const sessaoNaoEntra = ehMaster && b.empresas_ids !== undefined
+    && (!!empresa.grupo_id || masterIndicadores.ehEmpresaPlataformaMaster(empresa));
+  if (empresa.grupo_id && !sessaoNaoEntra) return res.status(409).json({ sucesso: false, erro: 'Sua empresa já faz parte de um grupo. Saia do grupo atual antes de formar outro.' });
   let empresasSelecionadas = [];
   if (b.empresas_ids !== undefined) {
-    if (!req.usuario || req.usuario.master !== true) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master seleciona empresas cadastradas para o grupo.' });
+    if (!ehMaster) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master seleciona empresas cadastradas para o grupo.' });
     const validacao = validarSelecaoEmpresasGrupo(b.empresas_ids, null);
     if (validacao.erro) return res.status(validacao.status || 400).json({ sucesso: false, erro: validacao.erro });
     empresasSelecionadas = validacao.ids.filter(id => id !== Number(empresa.id));
+    if (sessaoNaoEntra && !empresasSelecionadas.length) {
+      return res.status(400).json({ sucesso: false, erro: 'Selecione ao menos uma empresa cadastrada para formar o grupo.' });
+    }
   }
   if (nome.length < 2) return res.status(400).json({ sucesso: false, erro: 'Informe o nome do grupo de empresas.' });
   if (!nomeDiretor) return res.status(400).json({ sucesso: false, erro: 'Informe o nome do diretor do grupo.' });
@@ -8368,7 +8523,8 @@ app.post('/api/grupo/criar', async (req, res) => {
   }
   const senhaTemporaria = senhaDefinida ? null : gerarSenhaTemporariaDiretoria();
   const grupo = {
-    nome, codigo: gerarCodigoGrupo(), dono_empresa_id: Number(empresa.id),
+    nome, codigo: gerarCodigoGrupo(),
+    dono_empresa_id: sessaoNaoEntra ? Number(empresasSelecionadas[0]) : Number(empresa.id),
     ativo: true, criado_em: agora(), atualizado_em: agora()
   };
   const diretor = {
@@ -8408,15 +8564,18 @@ app.post('/api/grupo/criar', async (req, res) => {
     }
     DB.grupo_diretores = DB.grupo_diretores || [];
     DB.grupo_diretores.push(diretor);
-    empresa.grupo_id = Number(grupo.id);
-    empresa.regiao = regiao;
-    empresa.grupo_entrou_em = agora();
-    empresa.grupo_entrou_por = req.usuario.matricula || String(req.usuario.id || '');
-    await persistirVinculoEmpresa(empresa);
+    if (!sessaoNaoEntra) {
+      empresa.grupo_id = Number(grupo.id);
+      empresa.regiao = regiao;
+      empresa.grupo_entrou_em = agora();
+      empresa.grupo_entrou_por = req.usuario.matricula || String(req.usuario.id || '');
+      await persistirVinculoEmpresa(empresa);
+    }
     for (const idSelecionada of empresasSelecionadas) {
       const registro = registroEmpresaGrupo(idSelecionada);
       vinculosSelecionadas.push({ registro, anterior: { grupo_id: registro.grupo_id || null, regiao: registro.regiao || null, grupo_entrou_em: registro.grupo_entrou_em || null, grupo_entrou_por: registro.grupo_entrou_por || null } });
       registro.grupo_id = Number(grupo.id);
+      if (Number(idSelecionada) === Number(grupo.dono_empresa_id) && sessaoNaoEntra) registro.regiao = regiao;
       registro.grupo_entrou_em = agora();
       registro.grupo_entrou_por = req.usuario.matricula || 'master';
       await persistirVinculoEmpresa(registro);
@@ -8443,8 +8602,8 @@ app.post('/api/grupo/criar', async (req, res) => {
     diretor: diretorPublico(diretor),
     senha_temporaria: senhaTemporaria,
     mensagem: senhaTemporaria
-      ? 'Grupo formado. Guarde o código do grupo e a senha temporária da diretoria — ela só aparece agora e será trocada no primeiro acesso.'
-      : 'Grupo formado. Guarde o código do grupo para convidar as outras empresas; o login de diretoria já vale na tela de login.'
+      ? 'Grupo formado. Guarde o código do grupo e a senha temporária da diretoria — ela só aparece agora e será trocada no primeiro acesso. No login da diretoria, digite o nome do grupo no campo Empresa.'
+      : 'Grupo formado. Guarde o código do grupo para convidar as outras empresas; no login da diretoria, digite o nome do grupo no campo Empresa.'
   });
 });
 
@@ -8497,7 +8656,24 @@ app.post('/api/grupo/sair', async (req, res) => {
     return res.status(500).json({ sucesso: false, erro: erroCliente(e, 'Não foi possível sair do grupo. Tente novamente.') });
   }
   encerrarCamadasEmpresaSaiuGrupo(grupo, empresa, atorAdmEmpresa(req, empresa));
-  res.json({ sucesso: true, mensagem: 'Sua empresa saiu do grupo' + (grupo ? ' ' + grupo.nome : '') + '. A diretoria não vê mais os dados dela.' });
+  let avisoDona = '';
+  if (grupo && Number(grupo.dono_empresa_id) === Number(empresa.id)) {
+    // Dona saindo nao deixa o grupo orfao (codigo some, salvar do
+    // Master trazia a dona de volta): transfere p/ membro restante
+    // mais antigo; sem membro, o grupo encerra.
+    const restantes = empresasDoGrupo(grupo.id)
+      .sort((a, b) => String(a.grupo_entrou_em || '').localeCompare(String(b.grupo_entrou_em || '')) || Number(a.id) - Number(b.id));
+    try {
+      await transferirDonaGrupo(grupo, restantes.length ? restantes[0].id : null);
+      avisoDona = restantes.length
+        ? ' A empresa dona do grupo passou a ser ' + nomePublicoEmpresa(restantes[0].id) + '.'
+        : ' Sem empresas restantes, o grupo foi encerrado.';
+    } catch (e) {
+      console.error('Falha ao transferir dona do grupo:', e.message);
+      avisoDona = ' A transferencia da empresa dona falhou; o Master pode corrigir salvando as empresas do grupo.';
+    }
+  }
+  res.json({ sucesso: true, mensagem: 'Sua empresa saiu do grupo' + (grupo ? ' ' + grupo.nome : '') + '. A diretoria não vê mais os dados dela.' + avisoDona });
 });
 
 app.post('/api/grupo/minha-empresa/regiao', async (req, res) => {
@@ -13655,22 +13831,6 @@ function sanitizarFuncionario(body) {
 // GET também remove `senha` (registros antigos em memória ainda podem trazer
 // a senha em texto puro); o mapeamento salario_base -> salario é do remoto.
 app.get('/api/funcionarios', (req, res) => res.json({ funcionarios: daEmpresa(req, DB.funcionarios || []).map(({ senha_hash, ultimas_senhas, senha, ...f }) => ({ ...f, salario: f.salario_base ?? f.salario ?? 0, unidade_nome: (daEmpresa(req, DB.unidades || []).find(u => u.id === f.unidade_id) || {}).nome, filiais_liberadas: (lerMapaFiliaisServidor(req)[String(f.id)] || []) })) }));
-// E-mail fixo do funcionario (Leandro 17/12): criado no cadastro
-// (nome.sobrenome@dominio da empresa; dominio proprio ativo da loja quando
-// existe, senao <slug>.lcadvisory.com.br), unico na empresa e imutavel
-// depois de criado. Funcionario antigo com e-mail mantem o dele; antigo
-// sem e-mail ganha um na primeira edicao e ele fica fixo dai em diante.
-function gerarEmailNovoFuncionario(req, campos) {
-  const empresaId = empresaIdDe(req);
-  let dominioProprio = '';
-  try {
-    const cfg = lerConfigSite(empresaId) || {};
-    if (cfg.dominio_status === 'ativo') dominioProprio = cfg.dominio_proprio || '';
-  } catch (e) { /* sem config: usa o dominio padrao da empresa */ }
-  const dominio = funcionarioEmail.dominioEmailEmpresa(slugBaseLoja(nomePublicoEmpresa(empresaId)), dominioProprio);
-  const existentes = daEmpresa(req, DB.funcionarios || []).map(f => f.email);
-  return funcionarioEmail.gerarEmailFuncionario({ nome: campos.nome, matricula: campos.matricula, dominio, existentes });
-}
 app.post('/api/funcionarios/salvar', (req, res) => {
   // Criar/promover administrador só com sessão de administrador (matriz ou nível 6).
   if (payloadDefineAdmin(req.body) && !ehAdminTotal(req.usuario)) {
@@ -13689,8 +13849,6 @@ app.post('/api/funcionarios/salvar', (req, res) => {
   // (antes virava hoje em silêncio) e e-mail malformado são recusados
   // com mensagem clara; nome é obrigatório na criação.
   const idParaValidar = (req.body && req.body.id !== null && req.body.id !== undefined && req.body.id !== '') ? req.body.id : null;
-  // Na criacao o e-mail e gerado pelo servidor; o do payload nao e validado nem usado.
-  if (idParaValidar === null) delete campos.email;
   const erroFunc = validarTextosGenericos(campos)
     || validarCamposEscalares(campos, ['ultimas_senhas'])
     || validarTexto(campos, 'matricula', 'Matrícula', { max: 60 })
@@ -13718,40 +13876,24 @@ app.post('/api/funcionarios/salvar', (req, res) => {
     const ex = daEmpresa(req, DB.funcionarios || []).find(f => f.id == idInformado);
     if (!ex) return responderErro(res, 404, 'Funcionário não encontrado — recarregue a lista e tente de novo.');
     if (!conferirVersaoRegistro(req, res, 'funcionarios', ex)) return;
-    // E-mail fixo: depois de criado nunca muda (nem apagar, nem trocar).
-    const emailAtual = String(ex.email || '').trim();
-    if (emailAtual) {
-      if (campos.email !== undefined && String(campos.email || '').trim().toLowerCase() !== emailAtual.toLowerCase()) {
-        return res.status(400).json({ sucesso: false, erro_codigo: 'email-funcionario-fixo', erro: 'O e-mail do funcionário é fixo (' + emailAtual + ') e não pode ser alterado.' });
-      }
-      campos.email = emailAtual;
-    } else {
-      // Antigo sem e-mail: cria agora (com o nome/matrícula resultantes) e fixa.
-      campos.email = gerarEmailNovoFuncionario(req, { nome: campos.nome || ex.nome, matricula: campos.matricula || ex.matricula });
-    }
     Object.assign(ex, campos);
     // Remove restos de texto puro de registros criados antes da v13, para
     // o upsert não voltar a falhar e o GET não expor a senha.
     delete ex.senha; delete ex.senha_usuario; delete ex.__qrValidado; delete ex.foto_cracha; delete ex.salario;
     const versaoFunc = avancarVersaoRegistro(req, 'funcionarios', ex.id);
     saveDB();
-    const relido = daEmpresa(req, DB.funcionarios || []).find(f => f.id == ex.id) || ex;
-    return res.json({ sucesso: true, id: ex.id, email: relido.email || '', role: relido.role || '', nivel_permissao: relido.nivel_permissao ?? null, versao_registro: versaoFunc });
+    return res.json({ sucesso: true, id: ex.id, versao_registro: versaoFunc });
   }
   const repetidoFunc = idempotenciaBuscar(req, 'funcionarios');
   if (repetidoFunc) {
     const jaCriado = daEmpresa(req, DB.funcionarios || []).find(f => String(f.id) === String(repetidoFunc.id));
     if (jaCriado) return res.json({ sucesso: true, id: jaCriado.id, versao_registro: versaoAtualRegistro(req, 'funcionarios', jaCriado.id), repetido: true });
   }
-  // E-mail criado na hora do cadastro (o que vier no payload nao manda):
-  // nome.sobrenome@dominio da empresa, unico na empresa, fixo dai em diante.
-  campos.email = gerarEmailNovoFuncionario(req, campos);
   const novo = { id: nextId('funcionarios'), ...campos, status: 'ATIVO', data_admissao: campos.data_admissao || hoje() };
   DB.funcionarios.push(carimbarEmpresa(req, novo));
   idempotenciaRegistrar(req, 'funcionarios', 'funcionarios', novo.id);
   saveDB();
-  const relidoNovo = daEmpresa(req, DB.funcionarios || []).find(f => f.id == novo.id) || novo;
-  res.json({ sucesso: true, id: novo.id, email: relidoNovo.email || '', role: relidoNovo.role || '', nivel_permissao: relidoNovo.nivel_permissao ?? null, versao_registro: 1 });
+  res.json({ sucesso: true, id: novo.id, versao_registro: 1 });
 });
 
 // v11: excluir funcionário de verdade (antes só existia arquivar).
@@ -21482,8 +21624,10 @@ function tipoParceiro(p) { return (p && p.tipo_parceiro==='investimentos') ? 'in
 // status visível na tela, checkbox travado e servidor recusa (400).
 function empresaConsentiuOfertas(empresaId) {
   const registro = (DB.empresas || []).find(x => Number(x.id) === Number(empresaId)) || {};
-  if (registro.aceita_ofertas_lgpd === true || registro.consentimento_ofertas === true || registro.permite_ofertas === true) return true;
+  // Revogacao vence flag antiga de aceite (mesma regra do cliente).
   if (registro.consentimento_ofertas_revogado_em || registro.ofertas_bloqueadas === true) return false;
+  if (configSistema('consentimento_ofertas_revogado_em', empresaId)) return false;
+  if (registro.aceita_ofertas_lgpd === true || registro.consentimento_ofertas === true || registro.permite_ofertas === true) return true;
   for (const chave of ['aceita_ofertas_lgpd','consentimento_ofertas','permite_ofertas']) {
     const v = configSistema(chave, empresaId);
     if (v === true || String(v).toLowerCase() === 'true') return true;
@@ -21725,9 +21869,11 @@ app.get('/api/pai/meu-acesso', (req,res) => {
               responsavel:c.responsavel||c.contato_responsavel||'' }))
           : [] };
     }
-    const vendas = daEmpresa(emp.empresa_id, DB.vendas||[]);
+    const vendas = daEmpresa(emp.empresa_id, DB.vendas||[])
+      .filter(v=>!/estornad|cancelad/i.test(String(v.status||'')));
     return { empresa_id:emp.empresa_id, nome:emp.nome,
-      faturamento: Math.round(vendas.reduce((soma,v)=>soma+Number(v.total ?? v.valor_total ?? v.valor ?? 0),0)*100)/100,
+      faturamento: empresaConsentiuOfertas(emp.empresa_id)
+        ? Math.round(vendas.reduce((soma,v)=>soma+Number(v.total ?? v.valor_total ?? v.valor ?? 0),0)*100)/100 : null,
       clientes_carteira: clientes.length,
       clientes: p.carteira_comprada===true
         ? clientes.map(c=>({ cliente_id:c.id, nome:c.nome||'Cliente',
