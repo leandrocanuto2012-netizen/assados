@@ -10,7 +10,7 @@
      de transicao e marca "confirmar com contador" — aliquota nao se inventa.
    Transmissao SEFAZ/A1 continua Fase 1: XML gerado aguarda transmissao. */
 
-const VERSAO_PARAMETROS = '2026-12-17.1';
+const VERSAO_PARAMETROS = '2026-12-17.2';
 
 // Parametros por ano (LC 214/2025 + NT 2025.002-RTC). cbs_referencia e
 // parametro auditavel: 2027 = referencia 10,5% - 0,1 p.p. = 10,4%
@@ -30,20 +30,25 @@ const PARAMETROS_ANO = {
 // Categorias com tratamento diferenciado previsto na LC 214/2025.
 // reducao = % de reducao da aliquota IBS/CBS. Toda categoria especifica
 // exige confirmacao do contador (enquadramento e por item/CNAE, nao chute).
+const FONTE_LC214 = 'https://planalto.gov.br/ccivil_03/leis/lcp/lcp214compilado.htm';
 const CATEGORIAS_FISCAIS = {
-  padrao:          { rotulo: 'Padrão (tributação integral)', reducao: 0, cst_ibscbs: '000', cclasstrib: '000001', confirmar_contador: false },
-  cesta_basica:    { rotulo: 'Cesta básica nacional (alíquota zero)', reducao: 100, confirmar_contador: true },
-  saude:           { rotulo: 'Saúde (redução 60%)', reducao: 60, confirmar_contador: true },
-  medicamentos:    { rotulo: 'Medicamentos (redução 60%/lista zero)', reducao: 60, confirmar_contador: true },
-  educacao:        { rotulo: 'Educação (redução 60%)', reducao: 60, confirmar_contador: true },
-  transporte_coletivo: { rotulo: 'Transporte público coletivo (redução 60%)', reducao: 60, confirmar_contador: true },
-  agro:            { rotulo: 'Agropecuário/insumos (redução 60%)', reducao: 60, confirmar_contador: true },
-  alimentos:       { rotulo: 'Alimentos consumo humano (redução 60%)', reducao: 60, confirmar_contador: true },
-  profissional_liberal: { rotulo: 'Profissional liberal regulamentado (redução 30%)', reducao: 30, confirmar_contador: true },
-  imoveis:         { rotulo: 'Imóveis/locação (regime específico)', reducao: null, confirmar_contador: true },
-  financeiro:      { rotulo: 'Serviços financeiros (regime específico)', reducao: null, confirmar_contador: true },
-  religioso_sem_fins: { rotulo: 'Entidade sem fins lucrativos/religiosa', reducao: null, confirmar_contador: true },
-  simples:         { rotulo: 'Simples Nacional (gTribSN)', reducao: null, confirmar_contador: true }
+  padrao:          { rotulo: 'Padrão (tributação integral)', reducao: 0, cst_ibscbs: '000', cclasstrib: '000001', confirmar_contador: false, base_legal: 'LC 214/2025 regra geral', fonte: FONTE_LC214 },
+  cesta_basica:    { rotulo: 'Cesta básica nacional (alíquota zero)', reducao: 100, confirmar_contador: true, base_legal: 'LC 214/2025 art. 125 e Anexo I (item listado)', fonte: FONTE_LC214 },
+  saude:           { rotulo: 'Saúde (redução 60%)', reducao: 60, confirmar_contador: true, base_legal: 'LC 214/2025 art. 130 e Anexo III', fonte: FONTE_LC214 },
+  medicamentos:    { rotulo: 'Medicamentos (redução 60%)', reducao: 60, confirmar_contador: true, base_legal: 'LC 214/2025 art. 133 (lista); zero só na categoria medicamentos_zero', fonte: FONTE_LC214 },
+  medicamentos_zero:{ rotulo: 'Medicamentos/dispositivos lista zero (alíquota zero)', reducao: 100, confirmar_contador: true, base_legal: 'LC 214/2025 arts. 144/146 e anexos (item listado)', fonte: FONTE_LC214 },
+  educacao:        { rotulo: 'Educação (redução 60%)', reducao: 60, confirmar_contador: true, base_legal: 'LC 214/2025 art. 129 e Anexo II', fonte: FONTE_LC214 },
+  transporte_coletivo: { rotulo: 'Transporte público coletivo (isento)', reducao: 100, isento: true, confirmar_contador: true, base_legal: 'LC 214/2025 art. 157 (urbano/semiurbano/metropolitano, concessão/permissão)', fonte: FONTE_LC214 },
+  agro:            { rotulo: 'Agropecuário in natura/insumos (redução 60%)', reducao: 60, confirmar_contador: true, base_legal: 'LC 214/2025 regimes diferenciados (produtos agropecuários in natura e insumos listados)', fonte: FONTE_LC214 },
+  alimentos:       { rotulo: 'Alimentos consumo humano Anexo VII (redução 60%)', reducao: 60, confirmar_contador: true, base_legal: 'LC 214/2025 art. 135 e Anexo VII (item listado; refeição/restaurante não entra)', fonte: FONTE_LC214 },
+  higiene_baixa_renda:{ rotulo: 'Higiene/limpeza baixa renda (redução 60%)', reducao: 60, confirmar_contador: true, base_legal: 'LC 214/2025 regimes diferenciados (item listado)', fonte: FONTE_LC214 },
+  profissional_liberal: { rotulo: 'Profissional liberal regulamentado (redução 30%)', reducao: 30, confirmar_contador: true, base_legal: 'LC 214/2025 art. 127 (profissão fiscalizada por conselho, condições da sociedade)', fonte: FONTE_LC214 },
+  imoveis:         { rotulo: 'Imóveis (regime específico — escolher operação/locação)', reducao: null, confirmar_contador: true, base_legal: 'LC 214/2025 arts. 251-270; sem tipo de operação usa padrão de transição', fonte: FONTE_LC214 },
+  imoveis_operacao:{ rotulo: 'Operação com imóvel (redução 50%)', reducao: 50, confirmar_contador: true, base_legal: 'LC 214/2025 art. 261 (operações com bens imóveis em geral)', fonte: FONTE_LC214 },
+  imoveis_locacao: { rotulo: 'Locação/cessão/arrendamento imóvel (redução 70%)', reducao: 70, confirmar_contador: true, base_legal: 'LC 214/2025 art. 261; redutor social locação residencial art. 260 confirmar', fonte: FONTE_LC214 },
+  financeiro:      { rotulo: 'Serviços financeiros (regime específico)', reducao: null, confirmar_contador: true, base_legal: 'LC 214/2025 regime específico financeiro; sem parâmetro comprovado usa padrão de transição', fonte: FONTE_LC214 },
+  religioso_sem_fins: { rotulo: 'Entidade sem fins lucrativos/religiosa', reducao: null, confirmar_contador: true, base_legal: 'Imunidade/enquadramento próprio — confirmar com contador; padrão de transição', fonte: FONTE_LC214 },
+  simples:         { rotulo: 'Simples Nacional (gTribSN)', reducao: null, confirmar_contador: true, base_legal: 'LC 214/2025 + NT Simples; recolhimento pelo DAS salvo opção regime regular', fonte: FONTE_LC214 }
 };
 
 // Segmento -> categoria fiscal sugerida + CNAEs tipicos (sugestao editavel,
@@ -171,7 +176,7 @@ function calcularNova(valor, empresa, item, competencia) {
   const destaque = (vCbs === null || vIbs === null) ? null : r2(vCbs + vIbs);
   return {
     normativa: 'nova', ano, categoria_fiscal: categoria, categoria_rotulo: cat.rotulo,
-    categoria_origem: origem, reducao_percentual: reducao === undefined ? null : reducao,
+    categoria_origem: origem, base_legal: cat.base_legal || null, fonte: cat.fonte || null, isento: !!cat.isento, reducao_percentual: reducao === undefined ? null : reducao,
     cst_ibscbs: it.cst_ibscbs || cat.cst_ibscbs || null,
     cclasstrib: it.cclasstrib || cat.cclasstrib || null,
     base_calculo: r2(valor),
