@@ -7156,6 +7156,12 @@ function atualizarMenuPlataformaAssinatura(){
   if(btnPai) btnPai.classList.toggle('hidden', !(currentUser && currentUser.master));
   var btnLib = document.getElementById('btnMasterLiberarModulos');
   if(btnLib) btnLib.classList.toggle('hidden', !(currentUser && currentUser.master));
+  /* Acesso geral (empresa GERAL no login, só ADM master): abre direto
+     o painel geral com a lista de empresas para escolher/entrar. */
+  if(currentUser && currentUser.master && currentUser.acesso_geral && !window.__painelGeralAberto){
+    window.__painelGeralAberto = true;
+    setTimeout(function(){ abrirTrocaEmpresaMaster(true); }, 600);
+  }
 }
 
 /* Master libera/bloqueia modulos fora do padrao por empresa (2026-12-17). */
@@ -7194,7 +7200,7 @@ async function abrirLiberarModulosMaster(){
   root.replaceChildren(overlay); if(window.lucide) lucide.createIcons();
 }
 
-async function abrirTrocaEmpresaMaster(){
+async function abrirTrocaEmpresaMaster(painelGeral){
   if(!(currentUser && currentUser.master)) return;
   const r = await apiGET('/api/master/empresas');
   if(!r || r.erro || !Array.isArray(r.empresas)){ toast((r && r.erro) || 'Não foi possível listar as empresas.','error'); return; }
@@ -7202,7 +7208,7 @@ async function abrirTrocaEmpresaMaster(){
   const overlay=document.createElement('div');
   overlay.className='modal-overlay'; overlay.style.zIndex='350';
   const atual = Number(r.empresa_atual_id || currentUser.empresa_id);
-  overlay.innerHTML = '<div class="modal" style="max-width:480px"><h3><i data-lucide="crown"></i> Master — Trocar de empresa</h3>'
+  overlay.innerHTML = '<div class="modal" style="max-width:480px"><h3><i data-lucide="crown"></i> '+(painelGeral?'Acesso geral — escolha a empresa':'Master — Trocar de empresa')+'</h3>'
     + '<p class="card-sub" style="margin-bottom:14px">Você continua logado como Master. Os dados exibidos passam a ser só os da empresa escolhida.</p>'
     + '<div data-lista-empresas></div>'
     + '<div class="form-actions"><button class="btn btn-secondary" type="button" data-cancelar>Cancelar</button></div></div>';
@@ -14274,6 +14280,7 @@ function usuarioParaPersistir(usuario){
     plataforma_admin: !!usuario.plataforma_admin,
     admin_geral: !!usuario.admin_geral,
     master: !!usuario.master,
+    acesso_geral: !!usuario.acesso_geral,
     empresa_origem_id: usuario.empresa_origem_id ?? null,
     tipo_usuario: usuario.tipo_usuario || null,
     grupo_id: usuario.grupo_id ?? null,

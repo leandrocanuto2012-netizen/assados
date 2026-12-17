@@ -306,14 +306,22 @@ async function registrarSessao(sessao, req) {
   } catch (e) { console.error('Não foi possível persistir a sessão:', e.message); }
   return token;
 }
-async function criarSessao(funcionario, req, empresaDestinoId) {
+async function criarSessao(funcionario, req, empresaDestinoId, acessoGeral) {
   return registrarSessao({
     funcionario_id: funcionario.id,
     // ADM master: a sessão nasce isolada na empresa escolhida; a
     // identidade continua sendo o funcionário ADM da empresa 1.
+    // Acesso geral (empresa "GERAL" no login, só master): prefixo na
+    // matrícula da sessão, sem coluna nova; ao trocar de empresa a
+    // sessão continua geral/master e isolada na empresa escolhida.
     empresa_id: Number(empresaDestinoId) > 0 ? Number(empresaDestinoId) : empresaIdDe(funcionario),
-    matricula: funcionario.matricula || null
+    matricula: acessoGeral ? 'geral:' + String(funcionario.matricula || '') : (funcionario.matricula || null),
+    acesso_geral: acessoGeral === true
   }, req);
+}
+function ehAcessoGeralDigitado(texto) {
+  const t = String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase().replace(/\s+/g, ' ');
+  return t === 'geral' || t === 'acesso geral';
 }
 // Sessão da diretoria de grupo: não pertence a empresa nenhuma — carrega
 // grupo, diretor, papel e região. O middleware (permissoes.js) barra
@@ -419,6 +427,7 @@ function sessaoValida(token) {
         const matriculaLinha = String(linha.matricula || '');
         const ehCorretorLinha = matriculaLinha.startsWith('corretor:');
         const ehPaiLinha = matriculaLinha.startsWith('pai:');
+        const ehGeralLinha = matriculaLinha.startsWith('geral:');
         sessao = {
           funcionario_id: linha.funcionario_id ?? null,
           empresa_id: (linha.tipo_sessao === 'diretoria' || ehPaiLinha) ? null : (Number(linha.empresa_id) || EMPRESA_PADRAO),
@@ -430,6 +439,7 @@ function sessaoValida(token) {
           diretor_id: linha.diretor_id ?? null,
           papel_grupo: linha.papel_grupo || null,
           regiao_grupo: linha.regiao_grupo || null,
+          acesso_geral: ehGeralLinha,
           criada_em: linha.criada_em || new Date().toISOString(), expira_em: expira, ip: linha.ip || null
         };
         SESSOES.set(chave, sessao);
@@ -2660,7 +2670,7 @@ function registrarAuditoriaMaster(acao, ator, empresaDestinoId, req) {
     saveDB(['configuracoes_sistema']);
   } catch (e) { console.error('[master] falha ao auditar:', e.message); }
 }
-function usuarioMasterParaEmpresa(f, empresaDestinoId) {
+function usuarioMasterParaEmpresa(f, empresaDestinoId, acessoGeral) {
   const { senha_hash, ...base } = f;
   const destino = Number(empresaDestinoId) || EMPRESA_PADRAO;
   const unidades = daEmpresa(destino, DB.unidades || []);
@@ -2670,6 +2680,7 @@ function usuarioMasterParaEmpresa(f, empresaDestinoId) {
     empresa_id: destino,
     empresa_origem_id: EMPRESA_PADRAO,
     master: true,
+    acesso_geral: acessoGeral === true,
     role: 'admin',
     nivel_permissao: 6,
     unidade_id: matriz ? matriz.id : base.unidade_id,
@@ -2739,7 +2750,7 @@ app.post('/api/master/trocar-empresa', async (req, res) => {
   console.log('[MASTER] ADM trocou da empresa', origem, 'para', destino);
   return res.json({
     sucesso: true, master: true, empresa_origem_id: origem,
-    usuario: f ? usuarioMasterParaEmpresa(f, destino) : { ...req.usuario, empresa_id: destino },
+    usuario: f ? usuarioMasterParaEmpresa(f, destino, req.usuario.acesso_geral === true) : { ...req.usuario, empresa_id: destino },
     empresa: empresas.find(e => e.empresa_id === destino) || null,
     empresas
   });
@@ -5877,8 +5888,11 @@ async function concluirLoginFuncionario(req, res, f, extraDoisFatores) {
   // empresa antes de abrir o painel. Sem escolha válida, nenhuma
   // sessão nasce — devolve a lista para a tela de login mostrar.
   const ehMaster = ehMasterFuncionario(f);
+  const acessoGeral = ehMaster && req._masterAcessoGeral === true;
   let empresaDestinoId = empresaIdDe(f);
-  if (ehMaster) {
+  if (ehMaster && acessoGeral) {
+    empresaDestinoId = EMPRESA_PADRAO;
+  } else if (ehMaster) {
     const escolhida = Number((req.body || {}).empresa_id) || Number(req._masterEmpresaDestino) || 0;
     const empresas = listaEmpresasMaster();
     if (!escolhida || !empresas.some(e => e.empresa_id === escolhida)) {
@@ -5897,11 +5911,11 @@ async function concluirLoginFuncionario(req, res, f, extraDoisFatores) {
   // plataforma_admin/admin_geral dentro do usuário: o menu do painel
   // decide por eles já no login, sem esperar o F5 (/api/session).
   const usuario = ehMaster
-    ? usuarioMasterParaEmpresa(f, empresaDestinoId)
+    ? usuarioMasterParaEmpresa(f, empresaDestinoId, acessoGeral)
     : { ...usuarioBase, plataforma_admin: ehPlataformaAdmin(f), admin_geral: ehAdminGeral(f) };
   // Token aleatório com expiração registrada no servidor (revogável no logout).
-  const token = await criarSessao(f, req, empresaDestinoId);
-  if (ehMaster) registrarAuditoriaMaster('entrada_master', f, empresaDestinoId, req);
+  const token = await criarSessao(f, req, empresaDestinoId, acessoGeral);
+  if (ehMaster) registrarAuditoriaMaster(acessoGeral ? 'entrada_acesso_geral' : 'entrada_master', f, empresaDestinoId, req);
   const seguro = req.secure || String(req.get('x-forwarded-proto') || '').toLowerCase() === 'https';
   res.cookie('assados_session', token, { httpOnly: true, sameSite: 'lax', secure: seguro, path: '/', maxAge: SESSAO_TTL_MS });
   // Multinegócio fase 2: informa plano/trial da empresa do funcionário.
@@ -5929,6 +5943,8 @@ async function concluirLoginFuncionario(req, res, f, extraDoisFatores) {
     plataforma_admin: ehPlataformaAdmin(f),
     admin_geral: false,
     master: ehMaster,
+    acesso_geral: acessoGeral,
+    empresas_master: acessoGeral ? listaEmpresasMaster() : undefined,
     dois_fatores: { ...statusDoisFatoresDe(f), ...(extraDoisFatores || {}) }
   });
 }
@@ -5983,6 +5999,7 @@ app.post('/api/login/dois-fatores', async (req, res) => {
   if (!codigo) return res.status(400).json({ sucesso: false, erro: 'Informe o código de verificação.' });
   req._horarioAcesso = desafio.horario_acesso || null;
   req._masterEmpresaDestino = desafio.empresa_destino_id || null;
+  req._masterAcessoGeral = desafio.acesso_geral === true;
   const f = funcionarioDoDesafioDoisFatores(desafio);
   const estado = lerEstadoDoisFatores(desafio.empresa_id);
   const registro = f ? doisFatores.registroDe(estado, f.id) : null;
@@ -6568,7 +6585,18 @@ async function loginSeguro(req, res) {
   // master — a escolha de empresa é a lista completa (concluirLogin),
   // mesmo que exista ADM com a mesma senha em outra empresa.
   const masterConfere = conferem.find(x => ehMasterFuncionario(x)) || null;
-  if (masterConfere) {
+  if (masterConfere && ehAcessoGeralDigitado(empresaDigitada)) {
+    // Acesso geral (decisão do Leandro 17/12): empresa "GERAL" só
+    // vale com matrícula ADM da empresa 1 + senha dele conferindo.
+    // Painel geral com lista de empresas já autenticado; sem usuário
+    // novo e sem senha nova.
+    req._masterAcessoGeral = true;
+    req._masterEmpresaDestino = EMPRESA_PADRAO;
+    f = masterConfere;
+  } else if (ehAcessoGeralDigitado(empresaDigitada)) {
+    // Usuário comum digitando GERAL: erro genérico, nada revelado.
+    return res.status(409).json({ sucesso: false, requer_nome_empresa: true, erro: 'Empresa, matrícula ou senha não conferem. Confira os dados e tente novamente.' });
+  } else if (masterConfere) {
     // Master digita a empresa que quer visitar (nome/código); nenhuma
     // lista de empresas é devolvida no login. Troca depois, já
     // autenticado, segue no painel.
@@ -6886,6 +6914,7 @@ async function loginSeguro(req, res) {
     const { token: tokenDesafio, desafio } = criarDesafioDoisFatores(f);
     desafio.horario_acesso = req._horarioAcesso || null;
     desafio.empresa_destino_id = Number(req._masterEmpresaDestino) || null;
+    desafio.acesso_geral = req._masterAcessoGeral === true;
     return res.json({
       sucesso: true,
       requer_dois_fatores: true,
@@ -21042,7 +21071,7 @@ function usuarioPorToken(req) {
     if (ehMasterFuncionario(f)) {
       if (!listaEmpresasMaster().some(e => e.empresa_id === empresaSessaoId)) { revogarSessao(token); return null; }
       return {
-        ...usuarioMasterParaEmpresa(f, empresaSessaoId),
+        ...usuarioMasterParaEmpresa(f, empresaSessaoId, sessao.acesso_geral === true || String(sessao.matricula || '').startsWith('geral:')),
         sessao: { criada_em: sessao.criada_em, expira_em: new Date(sessao.expira_em).toISOString() }
       };
     }
