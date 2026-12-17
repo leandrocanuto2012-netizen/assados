@@ -40,6 +40,7 @@ const visitas = require('./visitas');
 const adminGeral = require('./admin-geral');
 const masterIndicadores = require('./master-indicadores');
 const segOperacao = require('./seg-operacao');
+const modulosDependencias = require('./modulos-dependencias');
 const fiscalReforma = require('./fiscal-reforma');
 let nodemailer, XLSX, docx;
 try { nodemailer = require('nodemailer'); } catch(e) { console.log('nodemailer não instalado - email desativado'); }
@@ -2706,23 +2707,71 @@ app.get('/api/master/indicadores', (req, res) => {
   return res.json({ sucesso: true, master: true, caixa_sem_vinculo: true, gerado_em: agora(), indicadores });
 });
 
+/* Master libera modulos por ERP ou por grupo (decisao do dono
+   17/12): aparecem TODOS os ERPs cadastrados e TODOS os grupos
+   formados p/ selecionar o destino. Modulo fiel as dependencias:
+   o conjunto salvo tem que ser fechado (estoque sem fornecedores/
+   clientes e recusado 400 com as faltantes) — liberar sem a
+   dependencia quebra a operacao da empresa. Grupo: o mesmo conjunto
+   vale p/ cada empresa membro, validado contra o padrao de cada uma. */
+function gruposModulosMaster() {
+  return (DB.grupos || []).filter(g => g && g.ativo !== false).map(g => {
+    const membros = empresasDoGrupo(g.id).map(e => Number(e.id));
+    const liberadosPorMembro = membros.map(id => new Set(modulosLiberadosMaster(id)));
+    const intersecao = membros.length
+      ? [...liberadosPorMembro[0]].filter(m => liberadosPorMembro.every(s2 => s2.has(m)))
+      : [];
+    return { grupo_id: Number(g.id), nome: g.nome || ('Grupo ' + g.id),
+      empresas_ids: membros, total_empresas: membros.length,
+      modulos_liberados: intersecao };
+  }).sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+}
 app.get('/api/master/modulos-liberados', (req, res) => {
   if (!req.usuario || req.usuario.master !== true) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master libera módulos.' });
   const empresas = listaEmpresasMaster().map(e => ({ ...e, modulos_padrao: modulosDoSegmentoPrimeiroAcesso(e.segmento || ''), modulos_liberados: modulosLiberadosMaster(e.empresa_id) }));
-  return res.json({ sucesso: true, empresas, catalogo: catalogoGeralModulos() });
+  return res.json({ sucesso: true, empresas, grupos: gruposModulosMaster(), catalogo: catalogoGeralModulos(), dependencias: modulosDependencias.DEPENDENCIAS_MODULOS });
 });
 app.post('/api/master/modulos-liberados', async (req, res) => {
   if (!req.usuario || req.usuario.master !== true) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master libera módulos.' });
   if (!confirmarSenhaDaSessao(req, res)) return;
-  const b = req.body || {}; const empresaId = Number(b.empresa_id) || 0;
-  if (!empresaId || !listaEmpresasMaster().some(e => Number(e.empresa_id) === empresaId)) return res.status(400).json({ sucesso: false, erro: 'Empresa inválida.' });
+  const b = req.body || {};
   const permitidos = catalogoGeralModulos();
-  const modulos = [...new Set((Array.isArray(b.modulos) ? b.modulos : []).map(m => String(m || '').trim()).filter(m => permitidos.includes(m)))];
+  const pedidos = [...new Set((Array.isArray(b.modulos) ? b.modulos : []).map(m => String(m || '').trim()).filter(Boolean))];
+  const desconhecidos = pedidos.filter(m => !permitidos.includes(m));
+  if (desconhecidos.length) return res.status(400).json({ sucesso: false, erro: 'Módulo fora do catálogo: ' + desconhecidos.join(', ') + '.', desconhecidos });
+  const modulos = pedidos;
+  // Destino: um ERP (empresa_id) ou um grupo inteiro (grupo_id).
+  let destinos = [];
+  if (Number(b.grupo_id) > 0) {
+    const grupo = grupoPorId(b.grupo_id);
+    if (!grupo || grupo.ativo === false) return res.status(404).json({ sucesso: false, erro: 'Grupo não encontrado.' });
+    destinos = empresasDoGrupo(grupo.id).map(e => Number(e.id));
+    if (!destinos.length) return res.status(400).json({ sucesso: false, erro: 'Grupo sem empresas — nada para liberar.' });
+  } else {
+    const empresaId = Number(b.empresa_id) || 0;
+    if (!empresaId || !listaEmpresasMaster().some(e => Number(e.empresa_id) === empresaId)) return res.status(400).json({ sucesso: false, erro: 'Selecione um ERP ou um grupo válido.' });
+    destinos = [empresaId];
+  }
+  // Conjunto fechado por destino: dependencia que nao esta no conjunto
+  // nem no padrao/universais da empresa recusa tudo, nada grava.
+  for (const empresaId of destinos) {
+    const jaTem = [...modulosDoSegmentoPrimeiroAcesso(segmentoDaEmpresa(empresaId)), ...MODULOS_UNIVERSAIS_SRV, 'dashboard', 'configuracoes'];
+    const faltantes = modulosDependencias.dependenciasFaltantes(modulos, jaTem);
+    if (faltantes.length) {
+      return res.status(400).json({ sucesso: false, faltantes,
+        erro: 'Falta dependência para liberar: ' + faltantes.join(', ') + '. Marque também a(s) dependência(s) — módulo sem dependência dá erro na operação.' });
+    }
+  }
   try {
-    if (USAR_SUPABASE) { const { error } = await upsertConfigSistema('modulos_liberados_master', JSON.stringify(modulos), empresaId); if (error) throw error; }
-    salvarConfigSistema('modulos_liberados_master', JSON.stringify(modulos), empresaId);
-    registrarAuditoriaMaster('modulos_liberados', { id: req.usuario.id, matricula: req.usuario.matricula }, empresaId, req);
-    return res.json({ sucesso: true, empresa_id: empresaId, modulos_liberados: modulos });
+    for (const empresaId of destinos) {
+      if (USAR_SUPABASE) { const { error } = await upsertConfigSistema('modulos_liberados_master', JSON.stringify(modulos), empresaId); if (error) throw error; }
+      salvarConfigSistema('modulos_liberados_master', JSON.stringify(modulos), empresaId);
+      registrarAuditoriaMaster('modulos_liberados', { id: req.usuario.id, matricula: req.usuario.matricula }, empresaId, req);
+    }
+    // Leitura de volta: sucesso so com o que ficou gravado.
+    const gravados = destinos.map(id => ({ empresa_id: id, modulos_liberados: modulosLiberadosMaster(id) }));
+    return res.json({ sucesso: true, grupo_id: Number(b.grupo_id) || null, empresas: gravados,
+      empresa_id: destinos.length === 1 ? destinos[0] : null, modulos_liberados: modulos });
   } catch (e) { return res.status(500).json({ sucesso: false, erro: 'Não foi possível salvar a liberação agora.' }); }
 });
 app.get('/api/master/diagnostico-loja', (req, res) => {
@@ -20223,7 +20272,7 @@ const SEGMENTOS_ALIMENTACAO = ['acougue', 'mercearia', 'padaria', 'restaurante']
 // primeiro_acesso_estado, JSON por empresa) — nunca no aparelho.
 // Empresa 1 (piloto, já em operação) e sessão master não passam pelo
 // assistente; funcionário comum também não (quem configura é o ADM).
-const MODULOS_BASE_PRIMEIRO_ACESSO = ['dashboard', 'caixa', 'pdv', 'vendas', 'pedidos-site', 'estoque', 'compras', 'contas', 'financeiro', 'fluxo-caixa', 'notas-fiscais', 'notas', 'boletos', 'clientes', 'crm', 'clientes-crm', 'crm_leads', 'funcionarios', 'ponto', 'meeting', 'agenda', 'post-its', 'calculadora', 'configuracoes', 'integracoes', 'transporte', 'patrimonio', 'imoveis', 'unidades', 'seguranca', 'corretores', 'ia-vendas', 'meta-ia', 'bot-config', 'bot-celular'];
+const MODULOS_BASE_PRIMEIRO_ACESSO = ['dashboard', 'caixa', 'pdv', 'vendas', 'pedidos-site', 'estoque', 'compras', 'contas', 'financeiro', 'fluxo-caixa', 'notas-fiscais', 'notas', 'boletos', 'clientes', 'crm', 'clientes-crm', 'crm_leads', 'funcionarios', 'ponto', 'fornecedores', 'checklists', 'meeting', 'agenda', 'post-its', 'calculadora', 'configuracoes', 'integracoes', 'transporte', 'patrimonio', 'imoveis', 'unidades', 'seguranca', 'corretores', 'ia-vendas', 'meta-ia', 'bot-config', 'bot-celular'];
 const MODULOS_ALIMENTACAO_PRIMEIRO_ACESSO = ['comandas', 'comandas-mesas', 'fichas-tecnicas', 'ordens-servico', 'producao', 'producao-controle'];
 const MODULOS_EXTRAS_PRIMEIRO_ACESSO = {
   acougue: ['comandas', 'pedidos', 'fichas-tecnicas', 'producao', 'producao-controle', 'eventos'],
@@ -20331,12 +20380,12 @@ function catalogoGeralModulos() {
 // do dashboard. Ao concluir o primeiro acesso, o servidor fecha as
 // dependências mesmo se a tela mandar módulo sem a dependência dele.
 const DEPENDENCIAS_MODULOS_PRIMEIRO_ACESSO = {
-  'pdv': ['caixa', 'estoque'], 'vendas': ['clientes', 'estoque'],
+  'pdv': ['caixa', 'estoque'], 'estoque': ['fornecedores', 'clientes'], 'vendas': ['clientes', 'estoque', 'contas'],
   'caixa': ['contas'], 'fluxo-caixa': ['financeiro', 'contas'],
   'boletos': ['contas', 'clientes'], 'notas-fiscais': ['vendas', 'clientes'],
   'notas': ['clientes'], 'crm': ['clientes'], 'clientes-crm': ['clientes'],
   'crm_leads': ['clientes-crm', 'clientes'], 'ponto': ['funcionarios'],
-  'compras': ['estoque', 'contas'], 'estoque-wms': ['estoque'],
+  'compras': ['estoque', 'contas', 'fornecedores'], 'estoque-wms': ['estoque'],
   'pedidos': ['clientes', 'estoque'], 'pedidos-site': ['clientes'],
   'ifood': ['pedidos-site', 'estoque'], 'comandas': ['pdv', 'estoque'],
   'comandas-mesas': ['comandas'], 'fichas-tecnicas': ['estoque'],

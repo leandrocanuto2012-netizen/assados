@@ -1883,7 +1883,8 @@ function mapaModulosSegmento(seg){
    depende dele. Só valem dependências dentro dos módulos do segmento. */
 const DEPENDENCIAS_MODULOS = {
   'pdv': ['caixa', 'estoque'],
-  'vendas': ['clientes', 'estoque'],
+  'estoque': ['fornecedores', 'clientes'],
+  'vendas': ['clientes', 'estoque', 'contas'],
   'caixa': ['contas'],
   'fluxo-caixa': ['financeiro', 'contas'],
   'boletos': ['contas', 'clientes'],
@@ -1893,7 +1894,7 @@ const DEPENDENCIAS_MODULOS = {
   'clientes-crm': ['clientes'],
   'crm_leads': ['clientes-crm', 'clientes'],
   'ponto': ['funcionarios'],
-  'compras': ['estoque', 'contas'],
+  'compras': ['estoque', 'contas', 'fornecedores'],
   'estoque-wms': ['estoque'],
   'pedidos': ['clientes', 'estoque'],
   'pedidos-site': ['clientes'],
@@ -7230,37 +7231,77 @@ function atualizarMenuPlataformaAssinatura(){
   }
 }
 
-/* Master libera/bloqueia modulos fora do padrao por empresa (2026-12-17). */
+/* Master libera modulos por ERP ou por grupo (decisao do dono
+   17/12): aparecem TODOS os ERPs e TODOS os grupos p/ selecionar o
+   destino. Modulo fiel as dependencias: ticar um modulo tica as
+   dependencias dele automaticamente (estoque -> fornecedores +
+   clientes); desmarcar uma dependencia desmarca quem depende dela.
+   Servidor valida o conjunto fechado e recusa sem dependencia. */
 async function abrirLiberarModulosMaster(){
   if(!(currentUser && currentUser.master)) return;
   const r = await apiGET('/api/master/modulos-liberados');
   if(!r || r.erro){ toast((r && r.erro) || 'Não foi possível abrir a liberação de módulos.','error'); return; }
+  const deps = r.dependencias || DEPENDENCIAS_MODULOS;
   const root=document.getElementById('confirmPasswordContainer')||document.body;
   const overlay=document.createElement('div'); overlay.className='modal-overlay'; overlay.style.zIndex='350';
-  overlay.innerHTML='<div class="modal" style="max-width:720px;max-height:92vh;overflow:auto"><h3>Master — Liberar módulos por empresa</h3>'
-    +'<p class="card-sub">Padrão do segmento já vem liberado. Marque aqui só o que for fora do padrão; desmarcar bloqueia ativação nova (o que já está ativo continua).</p>'
-    +'<div class="form-group"><label>Empresa</label><select data-lib-empresa style="width:100%"></select></div>'
+  overlay.innerHTML='<div class="modal" style="max-width:760px;max-height:92vh;overflow:auto"><h3>Master — Liberar módulos</h3>'
+    +'<p class="card-sub">Escolha o ERP ou o grupo. Ticar um módulo marca as dependências dele automaticamente (ex.: Estoque marca Fornecedores e Clientes); desmarcar uma dependência desmarca quem depende dela. Padrão do segmento já vem liberado e travado.</p>'
+    +'<div class="form-group"><label>Destino — ERP ou grupo</label><select data-lib-destino style="width:100%"></select></div>'
+    +'<div data-lib-aviso class="card-sub" style="min-height:18px"></div>'
     +'<div data-lib-lista style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:2px 14px;margin:10px 0"></div>'
     +'<div class="form-actions"><button class="btn btn-secondary" type="button" data-cancelar>Cancelar</button><button class="btn btn-primary" type="button" data-salvar>Salvar liberação</button></div></div>';
-  const sel=overlay.querySelector('[data-lib-empresa]'); const lista=overlay.querySelector('[data-lib-lista]');
-  (r.empresas||[]).forEach(function(e){ const o=document.createElement('option'); o.value=e.empresa_id; o.textContent=(e.nome||('Empresa '+e.empresa_id))+' — '+(e.segmento_rotulo||e.segmento||'sem segmento'); sel.appendChild(o); });
+  const sel=overlay.querySelector('[data-lib-destino]'); const lista=overlay.querySelector('[data-lib-lista]'); const aviso=overlay.querySelector('[data-lib-aviso]');
+  const ogErps=document.createElement('optgroup'); ogErps.label='ERPs cadastrados';
+  (r.empresas||[]).forEach(function(e){ const o=document.createElement('option'); o.value='empresa:'+e.empresa_id; o.textContent=(e.nome||('Empresa '+e.empresa_id))+' — '+(e.segmento_rotulo||e.segmento||'sem segmento'); ogErps.appendChild(o); });
+  sel.appendChild(ogErps);
+  const ogGrupos=document.createElement('optgroup'); ogGrupos.label='Grupos formados';
+  (r.grupos||[]).forEach(function(g){ const o=document.createElement('option'); o.value='grupo:'+g.grupo_id; o.textContent=g.nome+' — '+g.total_empresas+' empresa(s)'; ogGrupos.appendChild(o); });
+  sel.appendChild(ogGrupos);
+  function nomeModulo(id){ return (MODULOS_PERMISSAO_UI.find(m=>m[0]===id)||[id,rotuloModuloPrimeiroAcesso(id)])[1]; }
+  function fechar(selecionados){ const res=new Set(selecionados); let mudou=true; while(mudou){ mudou=false; [...res].forEach(m=>(deps[m]||[]).forEach(d=>{ if(!res.has(d)){res.add(d);mudou=true;} })); } return res; }
+  function dependentesDe(alvo){ const res=new Set(); let mudou=true; while(mudou){ mudou=false; Object.entries(deps).forEach(function(par){ const mod=par[0]; if(mod!==alvo && !res.has(mod) && par[1].some(d=>d===alvo||res.has(d))){res.add(mod);mudou=true;} }); } return res; }
+  function destinoAtual(){
+    const partes=String(sel.value||'').split(':'); const tipo=partes[0]; const id=Number(partes[1]);
+    if(tipo==='grupo'){ const g=(r.grupos||[]).find(x=>Number(x.grupo_id)===id)||{}; return {tipo:tipo,id:id,padrao:new Set(),liberados:new Set(g.modulos_liberados||[])}; }
+    const emp=(r.empresas||[]).find(e=>Number(e.empresa_id)===id)||{};
+    return {tipo:tipo,id:id,padrao:new Set(emp.modulos_padrao||[]),liberados:new Set(emp.modulos_liberados||[])};
+  }
   function desenhar(){
-    const emp=(r.empresas||[]).find(e=>Number(e.empresa_id)===Number(sel.value))||{};
-    const padrao=new Set(emp.modulos_padrao||[]); const liberados=new Set(emp.modulos_liberados||[]);
-    lista.innerHTML=(r.catalogo||[]).filter(id=>!padrao.has(id)).map(function(id){
-      const nome=(MODULOS_PERMISSAO_UI.find(m=>m[0]===id)||[id,rotuloModuloPrimeiroAcesso(id)])[1];
-      return '<label style="display:flex;gap:8px;align-items:center;padding:4px 0;font-weight:400"><input type="checkbox" data-lib-modulo="'+id+'"'+(liberados.has(id)?' checked':'')+'> <span>'+escaparHtmlIntegracao(nome)+'</span></label>';
-    }).join('') || '<p class="card-sub">Nada fora do padrão.</p>';
+    const dest=destinoAtual();
+    const marcados=fechar([...dest.padrao,...dest.liberados]);
+    aviso.textContent = dest.tipo==='grupo' ? 'Grupo: o conjunto vale para todas as empresas do grupo.' : '';
+    lista.innerHTML=(r.catalogo||[]).map(function(id){
+      const ehPadrao=dest.padrao.has(id);
+      const depTxt=(deps[id]||[]).length ? ' <small style="opacity:.65">(precisa: '+(deps[id]||[]).map(nomeModulo).join(', ')+')</small>' : '';
+      return '<label style="display:flex;gap:8px;align-items:center;padding:4px 0;font-weight:400"><input type="checkbox" data-lib-modulo="'+id+'"'+(marcados.has(id)?' checked':'')+(ehPadrao?' disabled':'')+'> <span>'+escaparHtmlIntegracao(nomeModulo(id))+(ehPadrao?' <small style="opacity:.65">(padrão)</small>':'')+depTxt+'</span></label>';
+    }).join('') || '<p class="card-sub">Catálogo vazio.</p>';
+    lista.querySelectorAll('[data-lib-modulo]').forEach(function(caixa){
+      caixa.onchange=function(){
+        const id=caixa.getAttribute('data-lib-modulo');
+        if(caixa.checked){
+          const puxados=[...fechar([id])].filter(m=>m!==id);
+          puxados.forEach(function(m){ const c=lista.querySelector('[data-lib-modulo="'+m+'"]'); if(c && !c.checked) c.checked=true; });
+          if(puxados.length) aviso.textContent=nomeModulo(id)+' puxou automaticamente: '+puxados.map(nomeModulo).join(', ')+'.';
+        } else {
+          const afetados=[...dependentesDe(id)].filter(function(m){ const c=lista.querySelector('[data-lib-modulo="'+m+'"]'); return c && c.checked && !c.disabled; });
+          afetados.forEach(function(m){ lista.querySelector('[data-lib-modulo="'+m+'"]').checked=false; });
+          if(afetados.length) aviso.textContent='Sem '+nomeModulo(id)+' não dá para manter: '+afetados.map(nomeModulo).join(', ')+' (desmarcado junto).';
+        }
+      };
+    });
   }
   sel.onchange=desenhar; desenhar();
   overlay.querySelector('[data-cancelar]').onclick=function(){ overlay.remove(); };
   overlay.querySelector('[data-salvar]').onclick=async function(){
-    const senha=await pedirSenhaConfirmacaoCrud('Digite sua senha de master para liberar/bloquear módulos desta empresa.');
+    const dest=destinoAtual();
+    const senha=await pedirSenhaConfirmacaoCrud('Digite sua senha de master para liberar/bloquear módulos '+(dest.tipo==='grupo'?'deste grupo.':'desta empresa.'));
     if(!senha) return;
     const modulos=[...overlay.querySelectorAll('[data-lib-modulo]:checked')].map(c=>c.getAttribute('data-lib-modulo'));
-    const resp=await apiPOST('/api/master/modulos-liberados',{empresa_id:Number(sel.value),modulos:modulos,senha_usuario:senha});
+    const corpo={modulos:modulos,senha_usuario:senha};
+    if(dest.tipo==='grupo') corpo.grupo_id=dest.id; else corpo.empresa_id=dest.id;
+    const resp=await apiPOST('/api/master/modulos-liberados',corpo);
     if(!resp||resp.erro||!resp.sucesso){ toast((resp&&resp.erro)||'Não foi possível salvar a liberação.','error'); return; }
-    toast('Liberação de módulos salva para a empresa.'); overlay.remove();
+    toast('Liberação de módulos salva '+(dest.tipo==='grupo'?'para o grupo ('+(resp.empresas||[]).length+' empresa(s)).':'para a empresa.')); overlay.remove();
   };
   overlay.onclick=function(e){ if(e.target===overlay) overlay.remove(); };
   root.replaceChildren(overlay); if(window.lucide) lucide.createIcons();
