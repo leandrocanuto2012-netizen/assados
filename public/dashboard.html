@@ -2085,6 +2085,9 @@ const TELAS_SEMPRE_VISIVEIS = ['dashboard', 'configuracoes', 'permissoes', 'assi
   'acesso-remoto', 'conector-ia', 'gerente',
   'minha-avaliacao', 'termometro-lideranca', 'consultas-usuario'];
 function moduloPermitidoPeloSegmento(view){
+  /* ADM master/acesso geral (2026-12-17): menu sempre liberado, nunca
+     filtrado pela selecao da empresa visitada nem primeiro acesso. */
+  if (currentUser && currentUser.master && view !== 'empresa-pai') return true;
   /* Criar/editar o site da loja (2026-12-17): ADM/master sempre ve,
      mesmo em empresa parcial ou segmento sem pedidos-site — era o
      'cade a parte que cria site, sumiu?'. Nao-ADM segue perfil. */
@@ -2207,6 +2210,7 @@ function rotuloModuloPrimeiroAcesso(view){
 }
 async function verificarPrimeiroAcesso(){
   if (!currentUser) return;
+  if (currentUser.master) { aplicarFiltroSegmentoMenu(); return; }
   let estado = null;
   try { estado = await apiGET('/api/primeiro-acesso'); } catch(e) { return; }
   if (!estado || estado.erro) return;
@@ -2229,6 +2233,7 @@ function mostrarAssistentePrimeiroAcesso(estado){
       + '<div id="paPasso"></div>'
       + '<div id="paErro" style="color:var(--danger);font-size:13px;min-height:18px;margin-top:8px"></div>'
       + '<div class="form-actions" style="margin-top:12px">'
+      + '<button class="btn btn-secondary" type="button" id="paFecharPadrao">Fechar e usar o padrão do segmento</button>'
       + '<button class="btn btn-secondary" type="button" id="paVoltar" style="display:none">Voltar</button>'
       + '<button class="btn btn-primary" type="button" id="paContinuar">Continuar</button>'
       + '</div></div>';
@@ -2345,6 +2350,18 @@ function mostrarAssistentePrimeiroAcesso(estado){
       try { if (window.lucide) lucide.createIcons(); } catch(e) {}
     }
     btnVoltar.onclick = function(){ if (passo > 1) { passo--; desenhar(); } };
+    overlay.querySelector('#paFecharPadrao').onclick = async function(){
+      const sel = overlay.querySelector('#paSegmento');
+      const segFechar = (sel && sel.value) || segmento || estado.segmento || empresaSegmento || '';
+      if (!segFechar) { erroEl.textContent = 'Escolha o segmento para fechar com o padrão dele — sem segmento o menu ficaria vazio.'; passo = 1; desenhar(); return; }
+      const r = await apiPOST('/api/primeiro-acesso/concluir', { segmento: segFechar, usar_padrao: true });
+      if (!r || !r.sucesso) { erroEl.textContent = (r && r.erro) || 'Não foi possível aplicar o padrão agora.'; return; }
+      empresaSegmento = r.segmento || segFechar;
+      modulosEscolhidosPrimeiroAcesso = r.modulos || [...mapaModulosSegmento(segFechar)];
+      aplicarFiltroSegmentoMenu(); overlay.remove();
+      toast('Padrão do segmento aplicado. Site, bot e IA liberados.');
+      resolve();
+    };
     btnContinuar.onclick = async function(){
       if (passo === 1) {
         segmento = overlay.querySelector('#paSegmento').value || '';
@@ -11296,8 +11313,13 @@ function marcarTodosModulosCfg(marcar){
 }
 async function salvarModulosEmpresa(){
   const seg = document.getElementById('cfgSegmento')?.value || empresaSegmento || '';
-  const modulos = [...document.querySelectorAll('[data-cfg-modulo]:checked')].map(c => c.getAttribute('data-cfg-modulo'));
-  if (!modulos.length){ toast('Escolha pelo menos um módulo para utilizar.', 'error'); return; }
+  let modulos = [...document.querySelectorAll('[data-cfg-modulo]:checked')].map(c => c.getAttribute('data-cfg-modulo'));
+  const soFixos = modulos.every(m => ['dashboard','configuracoes',...MODULOS_UNIVERSAIS].includes(m));
+  if (!modulos.length || soFixos){
+    if (!seg){ toast('Escolha o segmento para aplicar o padrão dele.', 'error'); return; }
+    modulos = [...mapaModulosSegmento(seg)];
+    toast('Nada selecionado: aplicado o padrão do segmento, com site, bot e IA.');
+  }
   const r = await apiPOST('/api/primeiro-acesso/modulos', { segmento: seg, modulos: modulos });
   if (r && r.sucesso){
     modulosEscolhidosPrimeiroAcesso = r.modulos || modulos;

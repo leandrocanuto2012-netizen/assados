@@ -20855,6 +20855,7 @@ app.get('/api/primeiro-acesso', (req, res) => {
   return res.json({
     sucesso: true,
     pendente: primeiroAcessoPendente(req),
+    master: !!(req.usuario && req.usuario.master === true),
     concluido: estado.concluido === true,
     segmento: segmento || null,
     segmentos: SEGMENTOS_EMPRESA,
@@ -20878,7 +20879,10 @@ app.post('/api/primeiro-acesso/concluir', async (req, res) => {
     return res.status(400).json({ sucesso: false, erro: 'Escolha o segmento da empresa.' });
   }
   const permitidos = catalogoGeralModulos(); // qualquer modulo, qualquer segmento
-  let modulos = fecharDependenciasPrimeiroAcesso([...new Set((Array.isArray(b.modulos) ? b.modulos : [])
+  /* Fechar sem selecionar (2026-12-17): aplica o padrao pertinente do
+     segmento, nunca menu vazio/cinza. */
+  const usarPadrao = b.usar_padrao === true;
+  let modulos = fecharDependenciasPrimeiroAcesso([...new Set((usarPadrao ? modulosDoSegmentoPrimeiroAcesso(segmento) : (Array.isArray(b.modulos) ? b.modulos : []))
     .map(m => String(m || '').trim()).filter(m => permitidos.includes(m)))], permitidos);
   if (!modulos.length) {
     return res.status(400).json({ sucesso: false, erro: 'Escolha pelo menos um módulo para utilizar.' });
@@ -20891,7 +20895,7 @@ app.post('/api/primeiro-acesso/concluir', async (req, res) => {
   const filtroPadrao = filtrarModulosForaPadrao(req, empresaId, segmento, modulos);
   modulos = filtroPadrao.modulos;
   const faixa = String(b.faixa_funcionarios || '').trim();
-  if (!FAIXAS_FUNCIONARIOS_PRIMEIRO_ACESSO.includes(faixa)) {
+  if (!usarPadrao && !FAIXAS_FUNCIONARIOS_PRIMEIRO_ACESSO.includes(faixa)) {
     return res.status(400).json({ sucesso: false, erro: 'Escolha a quantidade aproximada de funcionários.' });
   }
   // Limite suave de plano: segmento avançado novo é do Completo (mesma
@@ -20948,7 +20952,7 @@ app.post('/api/primeiro-acesso/concluir', async (req, res) => {
           try { estadoRelido = JSON.parse(String(((linhas.find(l => l.chave === 'primeiro_acesso_estado') || {}).valor) || 'null')); } catch (e) { estadoRelido = null; }
           if (segRelido !== segmento) ultimoMotivo = 'segmento relido diverge';
           else if (!estadoRelido || estadoRelido.concluido !== true) ultimoMotivo = 'estado nao concluido na releitura';
-          else if (estadoRelido.segmento !== segmento || estadoRelido.faixa_funcionarios !== faixa) ultimoMotivo = 'segmento/faixa divergentes na releitura';
+          else if (estadoRelido.segmento !== segmento || (!usarPadrao && estadoRelido.faixa_funcionarios !== faixa)) ultimoMotivo = 'segmento/faixa divergentes na releitura';
           else if (!Array.isArray(estadoRelido.modulos) || modulos.some(m => !estadoRelido.modulos.includes(m))) ultimoMotivo = 'modulos divergentes na releitura';
           else confirmou = true;
         } catch (e) { ultimoMotivo = 'erro na releitura codigo ' + (e && e.code) + ': ' + (e && e.message); }
@@ -20974,7 +20978,7 @@ app.post('/api/primeiro-acesso/concluir', async (req, res) => {
 // ADM ajusta/reativa módulos depois do primeiro acesso (Configurações):
 // mesma gravação direta + releitura; preserva segmento/faixa salvos.
 app.post('/api/primeiro-acesso/modulos', async (req, res) => {
-  if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador ajusta os módulos da empresa.' });
+  if (!ehAdminTotal(req.usuario) || (req.usuario && req.usuario.master === true)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador da empresa ajusta os módulos.' });
   const empresaId = empresaIdDe(req);
   if (empresaId === EMPRESA_PADRAO) return res.status(400).json({ sucesso: false, erro: 'A empresa piloto usa todos os módulos.' });
   const b = req.body || {};
@@ -20983,6 +20987,11 @@ app.post('/api/primeiro-acesso/modulos', async (req, res) => {
   if (!SEGMENTOS_EMPRESA[segmento]) return res.status(400).json({ sucesso: false, erro: 'Escolha o segmento da empresa.' });
   const permitidos = catalogoGeralModulos(); // qualquer modulo, qualquer segmento
   let modulos = fecharDependenciasPrimeiroAcesso([...new Set((Array.isArray(b.modulos) ? b.modulos : []).map(m => String(m || '').trim()).filter(m => permitidos.includes(m)))], permitidos);
+  /* Salvar sem selecionar nada alem dos fixos: padrao do segmento,
+     nunca menu cinza/vazio (2026-12-17). */
+  const soEssenciais = modulos.every(m => ['dashboard','configuracoes',...MODULOS_UNIVERSAIS_SRV].includes(m));
+  let aplicouPadrao = false;
+  if (!modulos.length || soEssenciais) { modulos = fecharDependenciasPrimeiroAcesso(modulosDoSegmentoPrimeiroAcesso(segmento), permitidos); aplicouPadrao = true; }
   if (!modulos.length) return res.status(400).json({ sucesso: false, erro: 'Escolha pelo menos um módulo para utilizar.' });
   for (const essencial of ['dashboard', 'configuracoes', ...MODULOS_UNIVERSAIS_SRV, ...(MODULOS_TIPICOS_SEGMENTO_SRV[segmento] || [])]) if (!modulos.includes(essencial)) modulos.push(essencial);
   const filtroPadraoMod = filtrarModulosForaPadrao(req, empresaId, segmento, modulos);
@@ -20995,7 +21004,7 @@ app.post('/api/primeiro-acesso/modulos', async (req, res) => {
       const linha = (DB.configuracoes_sistema || []).find(r => String(r.chave || '') === 'primeiro_acesso_estado' && Number(r.empresa_id || EMPRESA_PADRAO) === empresaId);
       if (persistencia && linha) persistencia.registrarConfirmados('configuracoes_sistema', [linha]);
     } else saveDB(['configuracoes_sistema']);
-    return res.json({ sucesso: true, segmento, modulos, modulos_ignorados_liberacao: filtroPadraoMod.ignorados, erro_codigo: null });
+    return res.json({ sucesso: true, segmento, modulos, aplicou_padrao: aplicouPadrao, modulos_ignorados_liberacao: filtroPadraoMod.ignorados, erro_codigo: null });
   } catch (e) {
     console.error('[primeiro-acesso] falha ao ajustar modulos empresa', empresaId, ':', e && e.message);
     return res.status(500).json({ sucesso: false, erro_codigo: 'falha-gravacao', erro: 'Não foi possível salvar os módulos agora. Tente novamente.' });
