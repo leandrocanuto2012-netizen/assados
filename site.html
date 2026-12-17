@@ -209,7 +209,7 @@ button{cursor:pointer}
 const API='';
 // Loja por empresa: /loja/<slug> identifica a vitrine; /loja e /site.html
 // sem parâmetro continuam sendo a loja da Assados, como hoje.
-const LOJA_PARAM=(()=>{ const m=location.pathname.match(/^\/(?:loja|site)\/([^/]+)\/?$/i); if(m) return decodeURIComponent(m[1]); return new URLSearchParams(location.search).get('loja')||''; })();
+const LOJA_PARAM=(()=>{ const m=location.pathname.match(/^\/(?:loja|site)\/([^/]+)\/?$/i); if(m) return decodeURIComponent(m[1]); const q=new URLSearchParams(location.search).get('loja'); if(q) return q; return window.__LOJA_EMPRESA_ID__?String(window.__LOJA_EMPRESA_ID__):''; })();
 const LOJA_QUERY=LOJA_PARAM?'loja='+encodeURIComponent(LOJA_PARAM):'';
 // Carrinho, conta e último pedido são por loja no navegador. Sem parâmetro
 // (Assados) as chaves antigas são preservadas para não perder nada.

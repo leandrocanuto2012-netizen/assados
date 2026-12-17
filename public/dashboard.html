@@ -14939,6 +14939,9 @@ async function renderEditorSite(){
     <div class="form-group"><label>Taxa de entrega (R$)</label><input id="siteTaxaEntrega" type="number" min="0" step="0.01"></div>
     <div class="form-group"><label>Instagram (URL)</label><input id="siteInstagram" placeholder="https://instagram.com/..."></div><div class="form-group"><label>Facebook (URL)</label><input id="siteFacebook" placeholder="https://facebook.com/..."></div>
     <div class="form-group"><label>WhatsApp (código do país + número)</label><input id="siteWhatsapp" placeholder="5541999999999"></div>
+    <div class="form-group" style="grid-column:1/-1"><label>Domínio próprio da loja (opcional)</label><input id="siteDominioProprio" placeholder="loja.suaempresa.com.br">
+    <p class="page-sub" id="siteDominioStatus" style="margin-top:6px"></p>
+    <p class="page-sub">Para usar seu domínio: no provedor onde ele foi registrado, crie um registro <b>CNAME</b> do subdomínio (ex.: <b>loja</b>) apontando para <b>assados.onrender.com</b>. Domínio raiz (sem subdomínio) exige ALIAS/ANAME ou redirecionamento, conforme o provedor. Depois do apontamento, avise o suporte para cadastrar o domínio no servidor e liberar o certificado. Enquanto isso, o link automático da loja continua funcionando normalmente. Deixe vazio para não usar domínio próprio.</p></div>
   </div><div style="display:flex;gap:10px;align-items:center;margin-top:18px;flex-wrap:wrap"><button class="btn btn-primary" onclick="salvarEditorSite()"><i data-lucide="save"></i> Salvar alterações</button><a class="btn btn-secondary" id="siteAbrirLoja" href="${lojaUrlPropriaEmpresa()}" target="_blank" rel="noopener">Abrir loja</a><span id="siteSaveMsg" class="page-sub"></span></div></div>`;
   const r=await apiGET('/api/site/config');siteConfigDraft=r.config||{};
   siteLojaUrl=lojaUrlPropriaEmpresa((r.empresa&&r.empresa.loja_url)||siteConfigDraft.loja_url);
@@ -14946,12 +14949,15 @@ async function renderEditorSite(){
   if(linkLoja){ linkLoja.href=siteLojaUrl; linkLoja.textContent=location.origin+siteLojaUrl; }
   const abrirLoja=document.getElementById('siteAbrirLoja');
   if(abrirLoja) abrirLoja.href=siteLojaUrl;
-  const fields={siteNome:'nomeLoja',siteTitulo:'titulo',siteDescricao:'descricao',siteCor:'corPrincipal',siteFundo:'corFundo',siteAnimacao:'animacao',sitePromoAtiva:'promocaoAtiva',sitePromoTitulo:'promocaoTitulo',sitePromoTexto:'promocaoTexto',siteCupomAtivo:'cupomAtivo',siteCupomCodigo:'cupomCodigo',siteCupomDesconto:'cupomDesconto',siteTaxaEntrega:'taxaEntrega',siteInstagram:'instagram',siteFacebook:'facebook',siteWhatsapp:'whatsapp'};
-  Object.entries(fields).forEach(([id,key])=>{const el=document.getElementById(id);if(el)el.value=String(siteConfigDraft[key]??'')});lucide.createIcons();
+  const fields={siteNome:'nomeLoja',siteTitulo:'titulo',siteDescricao:'descricao',siteCor:'corPrincipal',siteFundo:'corFundo',siteAnimacao:'animacao',sitePromoAtiva:'promocaoAtiva',sitePromoTitulo:'promocaoTitulo',sitePromoTexto:'promocaoTexto',siteCupomAtivo:'cupomAtivo',siteCupomCodigo:'cupomCodigo',siteCupomDesconto:'cupomDesconto',siteTaxaEntrega:'taxaEntrega',siteInstagram:'instagram',siteFacebook:'facebook',siteWhatsapp:'whatsapp',siteDominioProprio:'dominio_proprio'};
+  Object.entries(fields).forEach(([id,key])=>{const el=document.getElementById(id);if(el)el.value=String(siteConfigDraft[key]??'')});
+  const domStatus=document.getElementById('siteDominioStatus');
+  if(domStatus) domStatus.textContent=siteConfigDraft.dominio_status_rotulo||'Sem domínio próprio — vale o link automático da loja.';
+  lucide.createIcons();
 }
 async function salvarEditorSite(){
   const senha=await confirmarComSenha('Salvar o site da loja','As alterações serão exibidas aos clientes.');if(!senha){ document.getElementById('siteSaveMsg').textContent='Salvamento cancelado — digite a senha para salvar.'; return; }
-  const fields={nomeLoja:'siteNome',titulo:'siteTitulo',descricao:'siteDescricao',corPrincipal:'siteCor',corFundo:'siteFundo',animacao:'siteAnimacao',promocaoAtiva:'sitePromoAtiva',promocaoTitulo:'sitePromoTitulo',promocaoTexto:'sitePromoTexto',cupomAtivo:'siteCupomAtivo',cupomCodigo:'siteCupomCodigo',cupomDesconto:'siteCupomDesconto',taxaEntrega:'siteTaxaEntrega',instagram:'siteInstagram',facebook:'siteFacebook',whatsapp:'siteWhatsapp'};
+  const fields={nomeLoja:'siteNome',titulo:'siteTitulo',descricao:'siteDescricao',corPrincipal:'siteCor',corFundo:'siteFundo',animacao:'siteAnimacao',promocaoAtiva:'sitePromoAtiva',promocaoTitulo:'sitePromoTitulo',promocaoTexto:'sitePromoTexto',cupomAtivo:'siteCupomAtivo',cupomCodigo:'siteCupomCodigo',cupomDesconto:'siteCupomDesconto',taxaEntrega:'siteTaxaEntrega',instagram:'siteInstagram',facebook:'siteFacebook',whatsapp:'siteWhatsapp',dominio_proprio:'siteDominioProprio'};
   Object.entries(fields).forEach(([key,id])=>siteConfigDraft[key]=document.getElementById(id).value);
   siteConfigDraft.promocaoAtiva=siteConfigDraft.promocaoAtiva==='true';siteConfigDraft.cupomAtivo=siteConfigDraft.cupomAtivo==='true';
   console.log('Salvando no banco /api/site/config', siteConfigDraft);
@@ -14966,6 +14972,9 @@ async function salvarEditorSite(){
   if(linkLoja){ linkLoja.href=siteLojaUrl; linkLoja.textContent=location.origin+siteLojaUrl; }
   const abrirLoja=document.getElementById('siteAbrirLoja');
   if(abrirLoja) abrirLoja.href=siteLojaUrl;
+  const domEl=document.getElementById('siteDominioProprio'); if(domEl) domEl.value=siteConfigDraft.dominio_proprio||'';
+  const domStatus2=document.getElementById('siteDominioStatus');
+  if(domStatus2) domStatus2.textContent=siteConfigDraft.dominio_status_rotulo||'Sem domínio próprio — vale o link automático da loja.';
   document.getElementById('siteSaveMsg').textContent='Site salvo no servidor ✓';
   setTimeout(()=>{ const destinoLoja=lojaUrlPropriaEmpresa(siteLojaUrl); window.open(destinoLoja+'?_='+Date.now(), '_blank'); }, 800);
 }

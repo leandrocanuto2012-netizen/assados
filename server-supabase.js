@@ -41,6 +41,7 @@ const adminGeral = require('./admin-geral');
 const masterIndicadores = require('./master-indicadores');
 const segOperacao = require('./seg-operacao');
 const modulosDependencias = require('./modulos-dependencias');
+const dominioLoja = require('./dominio-loja');
 const fiscalReforma = require('./fiscal-reforma');
 let nodemailer, XLSX, docx;
 try { nodemailer = require('nodemailer'); } catch(e) { console.log('nodemailer não instalado - email desativado'); }
@@ -599,7 +600,12 @@ function servirLoja(req, res, empresaId) {
       + '<meta property="og:title" content="' + titulo + '">'
       + '<meta property="og:description" content="' + metaDescricao + '">'
       + '<meta property="og:type" content="website">';
-    let html = cacheSiteHtml.html.replace(/<title>[\s\S]*?<\/title>/i, '<title>' + titulo + '</title>' + metas);
+    // Só no domínio próprio a vitrine precisa saber a empresa pela raiz;
+    // no link automático o caminho já identifica (e o carrinho salvo do
+    // cliente não muda de chave).
+    let injecaoLoja = '';
+    try { if (resolverEmpresaDominioProprio(req) === Number(empresaId)) injecaoLoja = '<script>window.__LOJA_EMPRESA_ID__=' + Number(empresaId) + ';</script>'; } catch (e) {}
+    let html = cacheSiteHtml.html.replace(/<title>[\s\S]*?<\/title>/i, '<title>' + titulo + '</title>' + metas + injecaoLoja);
     if (html === cacheSiteHtml.html) html = cacheSiteHtml.html.replace(/<\/head>/i, '<title>' + titulo + '</title>' + metas + '</head>');
     return res.type('html').send(html);
   } catch (e) {
@@ -674,7 +680,15 @@ app.get('/login.html', (req, res) => {
 // multinegócios. A loja de cada cliente fica dentro, no endereço dela
 // (/loja e /site.html — hoje a loja da Casa de Assados, cliente-exemplo);
 // o painel continua em /dashboard.html e pede autenticação.
-app.get('/', (req, res) => res.redirect('/erp.html'));
+app.get('/', (req, res) => {
+  // Domínio próprio do cliente: a raiz é a loja da empresa dona do host.
+  // Host da plataforma/desconhecido: comportamento de sempre (plataforma).
+  try {
+    const empresaDominio = resolverEmpresaDominioProprio(req);
+    if (empresaDominio) return servirLoja(req, res, empresaDominio);
+  } catch (e) { /* banco carregando: cai na plataforma */ }
+  return res.redirect('/erp.html');
+});
 app.get('/dashboard', (req, res) => res.redirect('/dashboard.html'));
 app.get('/site', (req, res) => servirLoja(req, res, 1));
 app.get('/painel', (req, res) => res.redirect('/dashboard.html'));
@@ -1421,7 +1435,15 @@ function contextoLojaPublica(req, res, next) {
   const alvo = String(req.method || '').toUpperCase() + ' ' + String(req.path || '');
   if (!ROTAS_LOJA_PUBLICA.some(re => re.test(alvo))) return next();
   const bruto = (req.query && req.query.loja) ?? (req.body && req.body.loja);
-  if (bruto === undefined || bruto === null || String(bruto).trim() === '') return next();
+  if (bruto === undefined || bruto === null || String(bruto).trim() === '') {
+    // Domínio próprio: a vitrine aberta pelo host do cliente é a loja
+    // da empresa dona daquele domínio, mesmo sem ?loja=.
+    try {
+      const empresaDominio = resolverEmpresaDominioProprio(req);
+      if (empresaDominio) { req.loja_empresa_id = empresaDominio; req.loja_slug = slugLojaEmpresa(empresaDominio); }
+    } catch (e) { /* sem domínio resolvido: comportamento atual */ }
+    return next();
+  }
   const empresaId = resolverEmpresaLoja(bruto);
   if (!empresaId) return res.status(404).json({ sucesso: false, erro: 'Loja não encontrada.' });
   req.loja_empresa_id = empresaId;
@@ -18079,7 +18101,7 @@ const CONFIG_SITE_PADRAO = {
   descricao: 'Faça seu pedido online e receba com praticidade.', corPrincipal: '#a63b25', corFundo: '#fffaf5',
   logo: '', imagemDestaque: '', animacao: 'suave', promocaoAtiva: false, promocaoTitulo: 'Oferta relâmpago',
   promocaoTexto: '', cupomAtivo: false, cupomCodigo: 'BEMVINDO', cupomDesconto: 10, taxaEntrega: 0,
-  instagram: '', facebook: '', whatsapp: ''
+  instagram: '', facebook: '', whatsapp: '', dominio_proprio: ''
 };
 // Padrão da vitrine por empresa: a Assados mantém exatamente o padrão de
 // hoje; qualquer outra empresa nasce com a própria identidade (nome
@@ -18097,7 +18119,7 @@ function configSitePadrao(empresaId){
     logo: configSistema('empresa_logo', id) || '', imagemDestaque: '', animacao: 'suave',
     promocaoAtiva: false, promocaoTitulo: 'Oferta especial', promocaoTexto: '',
     cupomAtivo: false, cupomCodigo: '', cupomDesconto: 0, taxaEntrega: 0,
-    instagram: '', facebook: '', whatsapp: ''
+    instagram: '', facebook: '', whatsapp: '', dominio_proprio: ''
   };
 }
 function nomeConfigSite(empresaId){
@@ -18107,6 +18129,22 @@ function nomeConfigSite(empresaId){
   // salvamento nunca confirmava. Empresa 1 mantém o nome histórico.
   const id = empresaIdDe(empresaId);
   return id === EMPRESA_PADRAO ? 'site_config' : 'site_config_' + id;
+}
+function dominiosPropriosCadastrados(){
+  // Varre as configs de loja salvas (site_config / site_config_<id>).
+  const lista = [];
+  for (const row of DB.configuracoes_sistema || []) {
+    const chave = String((row && row.chave) || '');
+    if (chave !== 'site_config' && !/^site_config_\d+$/.test(chave)) continue;
+    let salvo = {};
+    try { salvo = JSON.parse(row.valor || '{}') || {}; } catch (e) { continue; }
+    const dom = dominioLoja.normalizarDominioProprio(salvo && salvo.dominio_proprio);
+    if (dom.ok && dom.dominio) lista.push({ empresa_id: Number(row.empresa_id || EMPRESA_PADRAO), dominio: dom.dominio });
+  }
+  return lista;
+}
+function resolverEmpresaDominioProprio(req){
+  return dominioLoja.resolverEmpresaPorDominio(dominioLoja.hostDaRequisicao(req), dominiosPropriosCadastrados());
 }
 function lerConfigSite(empresaId){
   const id = empresaIdDe(empresaId);
@@ -18135,6 +18173,10 @@ function lerConfigSite(empresaId){
   config.loja_url = identidade.loja_url;
   config.segmento = identidade.segmento;
   config.segmento_rotulo = identidade.segmento_rotulo;
+  const dom = dominioLoja.normalizarDominioProprio(config.dominio_proprio);
+  config.dominio_proprio = dom.ok ? dom.dominio : '';
+  Object.assign(config, dominioLoja.statusDominioProprio(config.dominio_proprio));
+  config.dominio_cname_para = dominioLoja.HOST_PLATAFORMA;
   return config;
 }
 function textoSite(valor, max = 180){ return String(valor == null ? '' : valor).trim().slice(0, max); }
@@ -18167,7 +18209,8 @@ function normalizarConfigSite(input = {}, empresaId){
     cupomDesconto: Math.max(0, Math.min(80, Number(input.cupomDesconto) || 0)),
     taxaEntrega: Math.max(0, Math.min(500, Number(input.taxaEntrega) || 0)),
     instagram: urlSite(input.instagram), facebook: urlSite(input.facebook),
-    whatsapp: textoSite(input.whatsapp, 30).replace(/[^0-9+]/g, '')
+    whatsapp: textoSite(input.whatsapp, 30).replace(/[^0-9+]/g, ''),
+    dominio_proprio: dominioLoja.normalizarDominioProprio(input.dominio_proprio).dominio || ''
   };
 }
 // Comparação SEMÂNTICA da confirmação da loja: a releitura do banco
@@ -18397,6 +18440,8 @@ const ERROS_SITE_CONFIG = {
   'schema-incompativel': { pt: 'A loja ainda não está ativada neste servidor. Avise o suporte da plataforma e salve de novo.', en: 'The store is not activated on this server yet. Contact platform support and save again.', es: 'La tienda aún no está activada en este servidor. Avise a soporte de la plataforma y guarde de nuevo.' },
   'payload-grande': { pt: 'Os dados da loja ficaram grandes demais para salvar. Reduza as imagens e salve de novo.', en: 'The store data became too large to save. Reduce the images and save again.', es: 'Los datos de la tienda son demasiado grandes para guardar. Reduzca las imágenes y guarde de nuevo.' },
   'valor-invalido': { pt: 'Algum dado da loja foi recusado pelo banco como inválido. Revise os campos e salve de novo; se repetir, avise o suporte.', en: 'Some store data was refused by the database as invalid. Review the fields and save again; if it repeats, contact support.', es: 'Algún dato de la tienda fue rechazado por la base de datos como inválido. Revise los campos y guarde de nuevo; si se repite, avise a soporte.' },
+  'dominio-invalido': { pt: 'Domínio próprio inválido. Informe como loja.suaempresa.com.br, ou deixe vazio para usar só o link automático.', en: 'Invalid custom domain. Use something like loja.yourcompany.com, or leave it empty to keep only the automatic link.', es: 'Dominio propio inválido. Informe como tienda.suempresa.com, o déjelo vacío para usar solo el enlace automático.' },
+  'dominio-duplicado': { pt: 'Esse domínio já está cadastrado para outra empresa da plataforma. Confira o endereço ou fale com o suporte.', en: 'That domain is already registered to another company on the platform. Check the address or contact support.', es: 'Ese dominio ya está registrado para otra empresa de la plataforma. Revise la dirección o hable con soporte.' },
   'falha-interna': { pt: 'Falha interna ao salvar a loja nesta etapa. Tente de novo; se repetir, avise o suporte informando o código.', en: 'Internal failure while saving the store at this step. Try again; if it repeats, contact support with the code.', es: 'Fallo interno al guardar la tienda en esta etapa. Inténtelo de nuevo; si se repite, avise a soporte informando el código.' }
 };
 function idiomaReqSite(req){ const h=String((req.headers&&req.headers['accept-language'])||'').toLowerCase(); return h.startsWith('en')?'en':h.startsWith('es')?'es':'pt'; }
@@ -18454,6 +18499,13 @@ app.post('/api/site/config', async (req, res) => {
   const recebido = req.body?.config;
   if (!recebido || typeof recebido !== 'object' || Array.isArray(recebido)) return responderErroSite(req, res, 400, 'payload-invalido', etapaSite, empresaIdDe(req));
   if (String(recebido.logo || '').length > 6 * 1024 * 1024 || String(recebido.imagemDestaque || '').length > 6 * 1024 * 1024) return responderErroSite(req, res, 413, 'imagem-grande', 'foto', empresaIdDe(req));
+  etapaSite = 'dominio';
+  const dominioPedido = dominioLoja.normalizarDominioProprio(recebido.dominio_proprio);
+  if (!dominioPedido.ok) return responderErroSite(req, res, 400, 'dominio-invalido', etapaSite, empresaIdDe(req));
+  if (dominioPedido.dominio) {
+    const dono = dominiosPropriosCadastrados().find(d => d.dominio === dominioPedido.dominio && d.empresa_id !== empresaIdDe(req));
+    if (dono) return responderErroSite(req, res, 409, 'dominio-duplicado', etapaSite, empresaIdDe(req));
+  }
   etapaSite = 'normalizar';
   const config = normalizarConfigSite(recebido, req);
   const empresaId = empresaIdDe(req);
