@@ -5565,6 +5565,7 @@ async function renderFuncionarios(){
   document.getElementById('funcTable').innerHTML = tabelaSimples(listaFunc, [
     {chave:'matricula',titulo:'Matrícula'}, {chave:'nome',titulo:'Nome',render:d=>((d.foto||d.foto_cracha)?`<img src="${d.foto||d.foto_cracha}" style="width:32px;height:32px;object-fit:cover;border-radius:50%;vertical-align:middle;margin-right:6px;border:1px solid var(--border)">`:'')+escaparHtmlIntegracao(d.nome||'')},
     {chave:'cpf',titulo:'CPF'},
+    {chave:'email',titulo:'E-mail (fixo)'},
     {chave:'cargo',titulo:'Cargo'}, {chave:'unidade_nome',titulo:'Unidade'},
     {chave:'role',titulo:'Perfil',render:d=>`<span class="badge ${d.role==='admin'?'warn':'info'}">${d.role||'-'}</span>`},
     {chave:'salario',titulo:'Salário',render:d=>fmt(d.salario)},
@@ -5578,6 +5579,7 @@ async function modalFuncionario(funcionario={}){
       <div class="form-grid">
         <div class="form-group"><label>Matrícula *</label><input id="fuMat" placeholder="SV-2026-0006"></div>
         <div class="form-group"><label>Nome *</label><input id="fuNome"></div>
+        <div class="form-group"><label>E-mail do funcionário (fixo)</label><input id="fuEmail" readonly placeholder="Criado automaticamente ao salvar"><span class="card-sub">Criado no cadastro e não muda nunca.</span></div>
         <div class="form-group"><label>CPF *</label><input id="fuCpf" placeholder="000.000.000-00"></div>
         <div class="form-group"><label>Cargo</label><select id="fuCargo" onchange="aoEscolherCargoFuncionario()"><option value="">— Sem cargo definido —</option></select></div>
         <div class="form-group"><label>Unidade</label><select id="fuUnid"><option value="1">Matriz</option><option value="2">Filial</option></select></div>
@@ -5592,7 +5594,7 @@ async function modalFuncionario(funcionario={}){
       </div>
       <div class="form-actions"><button class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Cancelar</button>
       <button class="btn btn-primary" onclick="salvarFuncionario(${funcionario.id??'null'})"><i data-lucide="save"></i> Salvar</button></div></div></div>`;
-  preencherFormulario({fuMat:funcionario.matricula,fuNome:funcionario.nome,fuCpf:funcionario.cpf,fuPis:funcionario.pis||'',fuTitulo:funcionario.titulo||'',fuCargo:funcionario.cargo,fuUnid:funcionario.unidade_id||1,fuRole:funcionario.role||'operador',fuJornada:funcionario.jornada_diaria||8,fuSal:funcionario.salario||1500,fuSenha:''});
+  preencherFormulario({fuMat:funcionario.matricula,fuNome:funcionario.nome,fuEmail:funcionario.email||'',fuCpf:funcionario.cpf,fuPis:funcionario.pis||'',fuTitulo:funcionario.titulo||'',fuCargo:funcionario.cargo,fuUnid:funcionario.unidade_id||1,fuRole:funcionario.role||'operador',fuJornada:funcionario.jornada_diaria||8,fuSal:funcionario.salario||1500,fuSenha:''});
   /* Cargos cadastrados: o campo Cargo vira lista e herda perfil/nível do cargo. */
   carregarCargosFuncionario(funcionario.cargo);
   /* v11: foto do crachá + prévia do crachá com QR (atualiza ao digitar). */
