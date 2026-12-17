@@ -729,6 +729,7 @@ body:has(.modal-overlay) #meetingDock,body:has(.modal-overlay) [id*="idioma" i],
     <div class="menu-group" data-group="loja">
       <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="shopping-bag"></i> Loja Online <i data-lucide="chevron-down" class="chev"></i></div>
       <div class="menu-items">
+        <div class="menu-item" data-view="site-config" onclick="showView('site-config')"><i data-lucide="panels-top-left"></i> Criar / Editar Site da Loja</div>
         <div class="menu-item" data-view="site-stats" onclick="showView('site-stats')"><i data-lucide="bar-chart-3"></i> Acessos & Clientes</div>
         <div class="menu-item" data-view="site-clientes" onclick="showView('site-clientes')"><i data-lucide="users"></i> Clientes Cadastrados</div>
         <div class="menu-item" data-view="site-pedidos" onclick="showView('site-pedidos')"><i data-lucide="shopping-cart"></i> Pedidos do Site</div>
@@ -1745,7 +1746,7 @@ const MODULOS_ALIMENTACAO = ['comandas', 'comandas-mesas', 'fichas-tecnicas', 'o
 /* Mapa de módulos essenciais por segmento (aba Segmento). Base = o que
    todo comércio usa; extras = o essencial de cada segmento. Os módulos
    de alimentação valem para todo segmento de alimentação. */
-const MODULOS_BASE = ['dashboard', 'caixa', 'pdv', 'vendas', 'estoque', 'compras', 'contas', 'financeiro', 'fluxo-caixa', 'notas-fiscais', 'notas', 'boletos', 'clientes', 'crm', 'clientes-crm', 'crm_leads', 'funcionarios', 'ponto', 'meeting', 'agenda', 'post-its', 'calculadora', 'configuracoes', 'integracoes', 'transporte', 'patrimonio', 'imoveis', 'unidades', 'seguranca', 'corretores', 'ia-vendas', 'meta-ia'];
+const MODULOS_BASE = ['dashboard', 'caixa', 'pdv', 'vendas', 'pedidos-site', 'estoque', 'compras', 'contas', 'financeiro', 'fluxo-caixa', 'notas-fiscais', 'notas', 'boletos', 'clientes', 'crm', 'clientes-crm', 'crm_leads', 'funcionarios', 'ponto', 'meeting', 'agenda', 'post-its', 'calculadora', 'configuracoes', 'integracoes', 'transporte', 'patrimonio', 'imoveis', 'unidades', 'seguranca', 'corretores', 'ia-vendas', 'meta-ia'];
 const MODULOS_EXTRAS_SEGMENTO = {
   acougue: ['comandas', 'pedidos', 'fichas-tecnicas', 'producao', 'producao-controle', 'eventos'],
   mercearia: ['pedidos', 'pedidos-site'],
@@ -1892,6 +1893,10 @@ const TELAS_SEMPRE_VISIVEIS = ['dashboard', 'configuracoes', 'permissoes', 'assi
   'acesso-remoto', 'conector-ia', 'gerente',
   'minha-avaliacao', 'termometro-lideranca', 'consultas-usuario'];
 function moduloPermitidoPeloSegmento(view){
+  /* Criar/editar o site da loja (2026-12-17): ADM/master sempre ve,
+     mesmo em empresa parcial ou segmento sem pedidos-site — era o
+     'cade a parte que cria site, sumiu?'. Nao-ADM segue perfil. */
+  if (view === 'site-config' && currentUser && (currentUser.master || ['admin','adm','administrador','administrador geral'].includes(String(currentUser.role||'').trim().toLowerCase()) || Number(currentUser.nivel_permissao||0) >= 6)) return true;
   /* Carteira Pay: so o adquirente (tipo_usuario='pai'); ADM comum nao ve. */
   if (view === 'empresa-pai') return !!(currentUser && currentUser.tipo_usuario === 'pai');
   /* Corretor/terceiro PJ: a tela dele sempre abre para ele. */
