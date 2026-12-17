@@ -38,6 +38,7 @@ const doisFatores = require('./dois-fatores');
 const pwaIcones = require('./pwa-icons');
 const visitas = require('./visitas');
 const adminGeral = require('./admin-geral');
+const masterIndicadores = require('./master-indicadores');
 const fiscalReforma = require('./fiscal-reforma');
 let nodemailer, XLSX, docx;
 try { nodemailer = require('nodemailer'); } catch(e) { console.log('nodemailer não instalado - email desativado'); }
@@ -2696,6 +2697,12 @@ app.get('/api/master/empresas', (req, res) => {
     return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master acessa a lista de empresas.' });
   }
   return res.json({ sucesso: true, master: true, empresa_atual_id: empresaIdDe(req), empresas: listaEmpresasMaster() });
+});
+
+app.get('/api/master/indicadores', (req, res) => {
+  if (!req.usuario || req.usuario.master !== true) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master acessa os indicadores da plataforma.' });
+  const indicadores = masterIndicadores.indicadoresMaster({ empresas: listaEmpresasMaster(), movCaixa: DB.mov_caixa || [], sessoes: DB.sessoes || [], agoraMs: Date.now(), empresaPadrao: EMPRESA_PADRAO });
+  return res.json({ sucesso: true, master: true, caixa_sem_vinculo: true, gerado_em: agora(), indicadores });
 });
 
 app.get('/api/master/modulos-liberados', (req, res) => {
@@ -10905,7 +10912,8 @@ app.get('/api/dashboard/resumo', (req, res) => {
   const saldoBancos = daEmpresa(req, DB.mov_caixa || [])
     .filter(m => !/dinheiro|esp[eé]cie/i.test(String(m.meio_pagamento || '')))
     .reduce((s, m) => s + (m.natureza === 'CREDITO' ? Number(m.valor || 0) : -Number(m.valor || 0)), 0);
-  res.json({ saldo_bancos: Math.round(saldoBancos * 100) / 100, receber_hoje: receber, pagar_hoje: pagar, vendas_hoje: totalHoje, vendas_mes: totalMes, picoles_hoje: picoles, vendas_7d: vendas7d });
+  const ehMasterResumo = !!(req.usuario && req.usuario.master === true);
+  res.json({ saldo_bancos: ehMasterResumo ? null : Math.round(saldoBancos * 100) / 100, caixa_sem_vinculo: ehMasterResumo, receber_hoje: receber, pagar_hoje: pagar, vendas_hoje: totalHoje, vendas_mes: totalMes, picoles_hoje: picoles, vendas_7d: vendas7d });
 });
 
 app.get('/api/gerente/alertas', (req, res) => {
