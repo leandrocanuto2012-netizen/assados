@@ -8719,8 +8719,21 @@ app.get('/api/grupo/mercado', async (req, res) => {
 });
 
 app.get('/api/grupo/diretores', (req, res) => {
-  const ctx = exigirDiretorGrupo(req, res);
-  if (!ctx) return;
+  // ADM da empresa dona do grupo (e o Master) tambem lista os diretores
+  // para poder redefinir a senha de um diretor que perdeu o acesso.
+  let ctx = null;
+  if (req.usuario && req.usuario.tipo_usuario === 'diretoria') {
+    ctx = exigirDiretorGrupo(req, res);
+    if (!ctx) return;
+  } else {
+    const empresa = exigirAdminEmpresaGrupo(req, res);
+    if (!empresa) return;
+    const grupo = empresa.grupo_id ? grupoPorId(empresa.grupo_id) : null;
+    if (!grupo || (Number(grupo.dono_empresa_id) !== Number(empresa.id) && !(req.usuario && req.usuario.master === true))) {
+      return res.status(403).json({ sucesso: false, erro: 'Somente o ADM da empresa dona do grupo lista os diretores.' });
+    }
+    ctx = { grupo };
+  }
   if (gruposIndisponiveis(res)) return;
   res.json({
     sucesso: true,
@@ -8871,12 +8884,29 @@ app.post('/api/grupo/diretores/:id/desativar', async (req, res) => {
 });
 
 app.post('/api/grupo/diretores/:id/redefinir-senha', async (req, res) => {
-  const ctx = exigirDiretorDoGrupoGestao(req, res);
-  if (!ctx) return;
   if (gruposIndisponiveis(res)) return;
   const diretor = diretorPorId(req.params.id);
-  if (!diretor || Number(diretor.grupo_id) !== Number(ctx.grupo.id)) {
+  if (!diretor) {
     return res.status(404).json({ sucesso: false, erro: 'Diretor não encontrado neste grupo.' });
+  }
+  // Quem redefine: o diretor do grupo, o ADM da empresa dona do grupo
+  // ou o Master — diretor que perdeu a senha nao fica sem caminho.
+  let autorizado = false;
+  if (req.usuario && req.usuario.tipo_usuario === 'diretoria') {
+    const ctx = exigirDiretorDoGrupoGestao(req, res);
+    if (!ctx) return;
+    autorizado = Number(diretor.grupo_id) === Number(ctx.grupo.id);
+  } else if (req.usuario && req.usuario.master === true) {
+    autorizado = true;
+  } else {
+    const empresa = exigirAdminEmpresaGrupo(req, res);
+    if (!empresa) return;
+    const grupo = grupoPorId(diretor.grupo_id);
+    autorizado = !!grupo && Number(grupo.dono_empresa_id) === Number(empresa.id)
+      && Number(empresa.grupo_id || 0) === Number(grupo.id);
+  }
+  if (!autorizado) {
+    return res.status(403).json({ sucesso: false, erro: 'Somente o diretor do grupo, o ADM da empresa dona ou o Master redefine a senha de um diretor.' });
   }
   if (recusarTipoTextoGrupo(res, req.body || {}, ['senha_temporaria'])) return;
   const senhaDefinida = String((req.body || {}).senha_temporaria || '').trim();
