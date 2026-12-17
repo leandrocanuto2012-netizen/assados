@@ -371,7 +371,7 @@ header.topbar>*{flex-shrink:0}
 @media(max-width:1500px){.eco-pill .eco-sufixo{display:none}}
 @media(max-width:1320px){header.topbar .btn{padding:7px 9px;font-size:12px}.eco-pill .eco-plano{display:none!important}}
 @media(max-width:1180px){
-  #btnMasterBotConhecimento span:last-of-type,#btnMasterEmpresasPai span:last-of-type,#btnMasterLiberarModulos span:last-of-type,#btnMasterTrocarEmpresa span:last-of-type{display:none}
+  #btnMasterBotConhecimento span:last-of-type,#btnMasterEmpresasPai span:last-of-type,#btnMasterLiberarModulos span:last-of-type,#btnMasterTrocarEmpresa span:last-of-type,#btnMasterEdras span:last-of-type{display:none}
   header.topbar .top-icon{display:none}
   header.topbar .top-icon:first-child{display:flex}
   #statusSistemaTopo{display:none}
@@ -698,6 +698,7 @@ body:has(.modal-overlay) #meetingDock,body:has(.modal-overlay) [id*="idioma" i],
     <button id="btnMasterEmpresasPai" class="btn btn-secondary btn-sm hidden" onclick="abrirEmpresasPaiMaster()" title="Master — Parceiros Pay e Investimentos" style="white-space:nowrap"><i data-lucide="credit-card"></i> <span>Master</span> · <span>Parceiros Pay/Investimentos</span></button>
     <button id="btnMasterLiberarModulos" class="btn btn-secondary btn-sm hidden" onclick="abrirLiberarModulosMaster()" title="Master — liberar módulos por empresa" style="white-space:nowrap"><i data-lucide="key-round"></i> <span>Master</span> · <span>Liberar módulos</span></button>
     <button id="btnMasterTrocarEmpresa" class="btn btn-secondary btn-sm hidden" onclick="abrirTrocaEmpresaMaster()" title="Master — trocar de empresa" style="white-space:nowrap"><i data-lucide="crown"></i> <span>Master</span> · <span>Trocar de empresa</span></button>
+    <button id="btnMasterEdras" class="btn btn-secondary btn-sm hidden" onclick="abrirEdrasMaster()" title="Master — abrir o EDRAS 360° dentro do ERP" style="white-space:nowrap"><i data-lucide="shield-check"></i> <span>Master</span> · <span>EDRAS</span></button>
     <nav id="pdvUserNav" aria-label="Navegação do PDV">
       <button class="btn btn-secondary btn-sm" onclick="showView('pdv-usuario')"><i data-lucide="layout-dashboard"></i> Início</button>
       <button class="btn btn-secondary btn-sm" onclick="showView('caixa')"><i data-lucide="cash-register"></i> PDV</button>
@@ -7223,12 +7224,46 @@ function atualizarMenuPlataformaAssinatura(){
   if(btnPai) btnPai.classList.toggle('hidden', !(currentUser && currentUser.master));
   var btnLib = document.getElementById('btnMasterLiberarModulos');
   if(btnLib) btnLib.classList.toggle('hidden', !(currentUser && currentUser.master));
+  var btnEdras = document.getElementById('btnMasterEdras');
+  if(btnEdras) btnEdras.classList.toggle('hidden', !(currentUser && currentUser.master));
   /* Acesso geral (empresa GERAL no login, só ADM master): abre direto
      o painel geral com a lista de empresas para escolher/entrar. */
   if(currentUser && currentUser.master && currentUser.acesso_geral && !window.__painelGeralAberto){
     window.__painelGeralAberto = true;
     setTimeout(function(){ abrirTrocaEmpresaMaster(true); }, 600);
   }
+}
+
+/* Master abre o EDRAS 360 dentro do proprio dashboard (2026-12-17):
+   painel embutido (iframe) sem sair do ERP, com abrir em nova aba e
+   fechar/voltar. O EDRAS so aceita moldura da origem do ERP
+   (frame-ancestors) e a sessao dele e separada: se pedir login, e o
+   usuario master do EDRAS. Empresa comum nao ve o botao. */
+function abrirEdrasMaster(){
+  if(!(currentUser && currentUser.master)) return;
+  var existente = document.getElementById('edrasMasterOverlay');
+  if(existente){ existente.remove(); return; }
+  var url = 'https://sistemaedras.onrender.com/entrar';
+  var overlay = document.createElement('div');
+  overlay.id = 'edrasMasterOverlay';
+  overlay.className = 'modal-overlay';
+  overlay.style.zIndex = '340';
+  overlay.innerHTML = '<div class="modal" role="dialog" aria-label="EDRAS 360 dentro do ERP" style="max-width:1280px;width:96vw;height:92vh;max-height:92vh;display:flex;flex-direction:column;padding:14px">'
+    + '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">'
+    + '<strong style="font-size:16px">EDRAS 360° — dentro do ERP</strong>'
+    + '<span class="card-sub" style="margin:0">Sessão própria do EDRAS: se pedir login, entre com seu usuário master de lá.</span>'
+    + '<span style="flex:1"></span>'
+    + '<a class="btn btn-secondary btn-sm" href="' + url + '" target="_blank" rel="noopener">Abrir em nova aba</a>'
+    + '<button class="btn btn-primary btn-sm" type="button" data-fechar-edras>Fechar e voltar ao dashboard</button>'
+    + '</div>'
+    + '<iframe title="EDRAS 360" src="' + url + '" style="flex:1;width:100%;border:1px solid var(--border,#ddd);border-radius:10px;background:#fff" allow="microphone"></iframe>'
+    + '</div>';
+  function fechar(){ overlay.remove(); document.removeEventListener('keydown', aoTeclar); }
+  function aoTeclar(ev){ if(ev.key === 'Escape') fechar(); }
+  overlay.querySelector('[data-fechar-edras]').addEventListener('click', fechar);
+  overlay.addEventListener('click', function(ev){ if(ev.target === overlay) fechar(); });
+  document.addEventListener('keydown', aoTeclar);
+  document.body.appendChild(overlay);
 }
 
 /* Master libera modulos por ERP ou por grupo (decisao do dono
