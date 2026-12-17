@@ -12570,6 +12570,263 @@ app.post('/api/clientes/salvar', (req, res) => {
   saveDB();
   res.json({ sucesso: true, id: c.id, versao_registro: 1 });
 });
+
+// ===== CLIENTES SEM CONTA — CRÉDITO / OPORTUNIDADES (só ADM) =====
+// Base de prospecção do ADM: cliente de crédito entra SEM conta/login
+// (nenhum funcionário, matrícula ou senha é criado) para mapear
+// oportunidades de todos, inclusive quem não tem nem EDRAS nem ERP.
+// Sem migração SQL: a linha vive em `clientes` com
+// origem='sem_conta_credito' (nome/empresa, CPF/CNPJ, telefone, e-mail,
+// endereço, empresa_id da sessão) e o detalhe de prospecção vive em
+// configuracoes_sistema, chave `clientes_sem_conta_oportunidades`
+// (JSON por empresa: { "<cliente_id>": { segmento, cidade,
+// interesse_credito, valor_estimado, tem_edras, tem_erp,
+// status_oportunidade, origem_oportunidade, observacoes,
+// cadastrado_por, cadastrado_em, atualizado_em } }). A base é isolada
+// na empresa da sessão — não reabre o Admin Geral. Rotas:
+//   GET  /api/clientes-sem-conta         só ADM (nível 6/master/
+//        plataforma); lista + resumo do mapa, filtros por query
+//        (busca, cidade, segmento, interesse, origem, status,
+//        tem_edras, tem_erp). Sem sessão 401, nível < 6 403.
+//   POST /api/clientes-sem-conta/salvar  idem + senha do ADM
+//        (confirmarSenhaDaSessao); cria (201) ou edita (200, com id),
+//        vazio 400, sem/com senha errada 403 sem gravar, duplicado
+//        (documento/e-mail/telefone na empresa) 409. A resposta de
+//        sucesso só sai depois da persistência confirmada (middleware
+//        de escrita: falha vira 503 persistencia_pendente, sem
+//        sucesso falso).
+const ORIGEM_CLIENTE_SEM_CONTA = 'sem_conta_credito';
+const CHAVE_CLIENTES_SEM_CONTA = 'clientes_sem_conta_oportunidades';
+const STATUS_OPORTUNIDADE_SEM_CONTA = ['novo', 'em_contato', 'qualificado', 'proposta', 'convertido', 'perdido'];
+function exigirAdmClientesSemConta(req, res) {
+  if (!req.usuario) { res.status(401).json({ sucesso: false, erro: 'Sessão inválida ou expirada. Faça login novamente.' }); return false; }
+  if (!(ehAdminTotal(req.usuario) || req.usuario.master === true || ehPlataformaAdmin(req.usuario))) {
+    res.status(403).json({ sucesso: false, erro: 'Ação exclusiva do administrador/master. Contate a matriz.' });
+    return false;
+  }
+  return true;
+}
+function lerDetalhesSemConta(empresaId) {
+  const mapa = lerJSONConfig(CHAVE_CLIENTES_SEM_CONTA, {}, empresaId);
+  return (mapa && typeof mapa === 'object' && !Array.isArray(mapa)) ? mapa : {};
+}
+function clienteSemContaPublico(cliente, detalhe) {
+  const d = (detalhe && typeof detalhe === 'object') ? detalhe : {};
+  return {
+    id: cliente.id,
+    empresa_id: Number(cliente.empresa_id || EMPRESA_PADRAO),
+    nome: cliente.nome || '',
+    cpf_cnpj: cliente.cpf_cnpj || '',
+    telefone: cliente.telefone || '',
+    email: cliente.email || '',
+    endereco: cliente.endereco || '',
+    origem: ORIGEM_CLIENTE_SEM_CONTA,
+    sem_conta: true,
+    data_cadastro: cliente.data_cadastro || null,
+    segmento: d.segmento || '',
+    cidade: d.cidade || '',
+    interesse_credito: d.interesse_credito || '',
+    valor_estimado: Number(d.valor_estimado) > 0 ? Number(d.valor_estimado) : 0,
+    tem_edras: d.tem_edras || 'nao_sei',
+    tem_erp: d.tem_erp || 'nao_sei',
+    status_oportunidade: d.status_oportunidade || 'novo',
+    origem_oportunidade: d.origem_oportunidade || '',
+    observacoes: d.observacoes || '',
+    cadastrado_por: d.cadastrado_por || null,
+    cadastrado_em: d.cadastrado_em || null,
+    atualizado_em: d.atualizado_em || cliente.atualizado_em || null
+  };
+}
+function listarClientesSemConta(req) {
+  const detalhes = lerDetalhesSemConta(empresaIdDe(req));
+  return daEmpresa(req, DB.clientes || [])
+    .filter(c => String(c.origem || '') === ORIGEM_CLIENTE_SEM_CONTA && c.ativo !== false
+      && !['INATIVO', 'ARQUIVADO'].includes(String(c.status || '').toUpperCase()))
+    .map(c => clienteSemContaPublico(c, detalhes[String(c.id)]))
+    .sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+}
+function textoSemAcentoSemConta(v) {
+  return String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+}
+function resumoClientesSemConta(lista) {
+  const contarPor = (campo) => {
+    const mapa = {};
+    for (const c of lista) {
+      const valor = String(c[campo] || '').trim();
+      if (!valor) continue;
+      mapa[valor] = (mapa[valor] || 0) + 1;
+    }
+    return Object.entries(mapa).map(([valor, total]) => ({ valor, total }))
+      .sort((a, b) => b.total - a.total || a.valor.localeCompare(b.valor, 'pt-BR'));
+  };
+  return {
+    total: lista.length,
+    valor_estimado_total: arred2(lista.reduce((soma, c) => soma + (Number(c.valor_estimado) || 0), 0)),
+    sem_edras: lista.filter(c => c.tem_edras === 'nao').length,
+    sem_erp: lista.filter(c => c.tem_erp === 'nao').length,
+    sem_nenhum_dos_dois: lista.filter(c => c.tem_edras === 'nao' && c.tem_erp === 'nao').length,
+    por_cidade: contarPor('cidade'),
+    por_segmento: contarPor('segmento'),
+    por_interesse: contarPor('interesse_credito'),
+    por_origem: contarPor('origem_oportunidade'),
+    por_status: contarPor('status_oportunidade')
+  };
+}
+app.get('/api/clientes-sem-conta', (req, res) => {
+  if (!exigirAdmClientesSemConta(req, res)) return;
+  const todos = listarClientesSemConta(req);
+  const q = req.query || {};
+  const busca = textoSemAcentoSemConta(q.busca || q.q || '');
+  const cidade = textoSemAcentoSemConta(q.cidade || '');
+  const segmento = textoSemAcentoSemConta(q.segmento || '');
+  const interesse = textoSemAcentoSemConta(q.interesse || q.interesse_credito || '');
+  const origem = textoSemAcentoSemConta(q.origem || q.origem_oportunidade || '');
+  const status = textoSemAcentoSemConta(q.status || q.status_oportunidade || '');
+  const temEdras = textoSemAcentoSemConta(q.tem_edras || q.usa_edras || '');
+  const temErp = textoSemAcentoSemConta(q.tem_erp || q.usa_erp || '');
+  const clientes = todos.filter(c => {
+    if (busca && !textoSemAcentoSemConta([c.nome, c.cpf_cnpj, c.telefone, c.email, c.cidade, c.segmento, c.interesse_credito].join(' ')).includes(busca)) return false;
+    if (cidade && textoSemAcentoSemConta(c.cidade) !== cidade) return false;
+    if (segmento && textoSemAcentoSemConta(c.segmento) !== segmento) return false;
+    if (interesse && !textoSemAcentoSemConta(c.interesse_credito).includes(interesse)) return false;
+    if (origem && textoSemAcentoSemConta(c.origem_oportunidade) !== origem) return false;
+    if (status && textoSemAcentoSemConta(c.status_oportunidade) !== status) return false;
+    if (temEdras && c.tem_edras !== temEdras) return false;
+    if (temErp && c.tem_erp !== temErp) return false;
+    return true;
+  });
+  // Lista vazia é retorno válido (200 + [] + resumo zerado), nunca erro.
+  res.json({ sucesso: true, clientes, resumo: resumoClientesSemConta(todos), resumo_filtro: resumoClientesSemConta(clientes) });
+});
+function normalizarTemSistemaSemConta(valor, rotulo) {
+  if (valor === null || valor === undefined || (typeof valor === 'string' && valor.trim() === '')) return { valor: 'nao_sei' };
+  if (valor === true) return { valor: 'sim' };
+  if (valor === false) return { valor: 'nao' };
+  const v = textoSemAcentoSemConta(valor).replace(/[\s-]+/g, '_');
+  if (['sim', 's', 'true'].includes(v)) return { valor: 'sim' };
+  if (['nao', 'n', 'false'].includes(v)) return { valor: 'nao' };
+  if (['nao_sei', 'naosei', 'desconhecido'].includes(v)) return { valor: 'nao_sei' };
+  return { erro: rotulo + ' inválido — informe sim, não ou não sei.' };
+}
+app.post('/api/clientes-sem-conta/salvar', (req, res) => {
+  if (!exigirAdmClientesSemConta(req, res)) return;
+  if (!confirmarSenhaDaSessao(req, res)) return;
+  const corpo = (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) ? req.body : {};
+  const textoDe = (...campos) => {
+    for (const campo of campos) if (corpo[campo] !== undefined && corpo[campo] !== null) return corpo[campo];
+    return undefined;
+  };
+  const dados = {
+    nome: textoDe('nome', 'empresa', 'nome_empresa'),
+    cpf_cnpj: textoDe('cpf_cnpj', 'documento', 'cnpj', 'cpf'),
+    telefone: textoDe('telefone', 'whatsapp', 'celular'),
+    email: textoDe('email'),
+    endereco: textoDe('endereco'),
+    cidade: textoDe('cidade'),
+    segmento: textoDe('segmento'),
+    interesse_credito: textoDe('interesse_credito', 'interesse', 'necessidade_credito'),
+    origem_oportunidade: textoDe('origem_oportunidade', 'origem_lead'),
+    observacoes: textoDe('observacoes', 'observacao'),
+    valor_estimado: textoDe('valor_estimado', 'valor_pretendido', 'valor')
+  };
+  const erro = validarTexto(dados, 'nome', 'Nome do cliente', { obrigatorio: true })
+    || validarDocumento(dados, 'cpf_cnpj', 'CPF/CNPJ do cliente')
+    || validarTelefone(dados, 'telefone', 'Telefone do cliente')
+    || validarEmail(dados, 'email')
+    || validarTexto(dados, 'endereco', 'Endereço', { max: 500 })
+    || validarTexto(dados, 'cidade', 'Cidade')
+    || validarTexto(dados, 'segmento', 'Segmento')
+    || validarTexto(dados, 'interesse_credito', 'Interesse/necessidade de crédito', { max: 500 })
+    || validarTexto(dados, 'origem_oportunidade', 'Origem da oportunidade')
+    || validarTexto(dados, 'observacoes', 'Observações', { max: TEXTO_LONGO_MAX })
+    || validarNumero(dados, 'valor_estimado', 'Valor estimado de crédito', { min: 0, max: VALOR_MAX });
+  if (erro) return responderErro(res, 400, erro);
+  const temEdras = normalizarTemSistemaSemConta(textoDe('tem_edras', 'usa_edras'), 'Tem EDRAS');
+  if (temEdras.erro) return responderErro(res, 400, temEdras.erro);
+  const temErp = normalizarTemSistemaSemConta(textoDe('tem_erp', 'usa_erp'), 'Tem ERP');
+  if (temErp.erro) return responderErro(res, 400, temErp.erro);
+  const statusBruto = textoDe('status_oportunidade', 'status');
+  const statusOportunidade = (statusBruto === undefined || statusBruto === null || String(statusBruto).trim() === '')
+    ? 'novo' : textoSemAcentoSemConta(statusBruto).replace(/[\s-]+/g, '_');
+  if (!STATUS_OPORTUNIDADE_SEM_CONTA.includes(statusOportunidade)) {
+    return responderErro(res, 400, 'Status da oportunidade inválido — use: ' + STATUS_OPORTUNIDADE_SEM_CONTA.join(', ') + '.');
+  }
+  const empresaId = empresaIdDe(req);
+  const detalhes = lerDetalhesSemConta(empresaId);
+  const detalheNovo = {
+    segmento: dados.segmento || '',
+    cidade: dados.cidade || '',
+    interesse_credito: dados.interesse_credito || '',
+    valor_estimado: Number(dados.valor_estimado) > 0 ? arred2(dados.valor_estimado) : 0,
+    tem_edras: temEdras.valor,
+    tem_erp: temErp.valor,
+    status_oportunidade: statusOportunidade,
+    origem_oportunidade: dados.origem_oportunidade || '',
+    observacoes: dados.observacoes || '',
+    atualizado_em: agora()
+  };
+  const camposCliente = {
+    nome: dados.nome,
+    cpf_cnpj: dados.cpf_cnpj || '',
+    telefone: dados.telefone || '',
+    email: dados.email || '',
+    endereco: dados.endereco || ''
+  };
+  const idInformado = (corpo.id !== null && corpo.id !== undefined && corpo.id !== '') ? corpo.id : null;
+  if (idInformado !== null) {
+    const existente = daEmpresa(req, DB.clientes || [])
+      .find(x => String(x.id) === String(idInformado) && String(x.origem || '') === ORIGEM_CLIENTE_SEM_CONTA);
+    if (!existente) return responderErro(res, 404, 'Cliente sem conta não encontrado — recarregue a lista e tente de novo.');
+    const erroDup = conferirUnicidadeCadastro(req, 'clientes', camposCliente, idInformado, existente, 'cliente');
+    if (erroDup) return responderErro(res, 409, erroDup);
+    Object.assign(existente, camposCliente, { origem: ORIGEM_CLIENTE_SEM_CONTA, atualizado_em: agora() });
+    carimbarEmpresa(req, existente);
+    const detalheAnterior = detalhes[String(existente.id)] || {};
+    detalhes[String(existente.id)] = {
+      ...detalheAnterior, ...detalheNovo,
+      cadastrado_por: detalheAnterior.cadastrado_por || { matricula: req.usuario.matricula || null, nome: req.usuario.nome || null },
+      cadastrado_em: detalheAnterior.cadastrado_em || agora()
+    };
+    salvarConfigSistema(CHAVE_CLIENTES_SEM_CONTA, JSON.stringify(detalhes), empresaId);
+    saveDB(['clientes', 'configuracoes_sistema']);
+    const relido = listarClientesSemConta(req).find(c => String(c.id) === String(existente.id));
+    if (!relido) return responderErro(res, 500, 'Não foi possível confirmar o cadastro agora. Confira a lista antes de repetir.');
+    return res.json({ sucesso: true, id: existente.id, cliente: relido });
+  }
+  const repetido = idempotenciaBuscar(req, 'clientes-sem-conta');
+  if (repetido) {
+    const jaCriado = listarClientesSemConta(req).find(c => String(c.id) === String(repetido.id));
+    if (jaCriado) return res.json({ sucesso: true, id: jaCriado.id, cliente: jaCriado, repetido: true });
+  }
+  const erroDupNovo = conferirUnicidadeCadastro(req, 'clientes', camposCliente, null, null, 'cliente');
+  if (erroDupNovo) return responderErro(res, 409, erroDupNovo);
+  const cliente = carimbarEmpresa(req, {
+    ...camposCliente,
+    id: nextId('clientes'),
+    ativo: true,
+    status: 'ATIVO',
+    origem: ORIGEM_CLIENTE_SEM_CONTA,
+    data_cadastro: hoje(),
+    criado_em: agora(),
+    atualizado_em: agora()
+  });
+  DB.clientes = DB.clientes || [];
+  DB.clientes.push(cliente);
+  detalhes[String(cliente.id)] = {
+    ...detalheNovo,
+    cadastrado_por: { matricula: req.usuario.matricula || null, nome: req.usuario.nome || null },
+    cadastrado_em: agora()
+  };
+  salvarConfigSistema(CHAVE_CLIENTES_SEM_CONTA, JSON.stringify(detalhes), empresaId);
+  idempotenciaRegistrar(req, 'clientes-sem-conta', 'clientes', cliente.id);
+  saveDB(['clientes', 'configuracoes_sistema']);
+  // Leitura de volta antes do 201: sucesso só com o registro na base
+  // (e nenhum login/funcionário criado — é cliente sem conta).
+  const relido = listarClientesSemConta(req).find(c => String(c.id) === String(cliente.id));
+  if (!relido) return responderErro(res, 500, 'Não foi possível confirmar o cadastro agora. Confira a lista antes de repetir.');
+  return res.status(201).json({ sucesso: true, id: cliente.id, cliente: relido });
+});
+
 app.get('/api/fidelidade/:id', (req, res) => {
   const cliente = daEmpresa(req, DB.clientes || []).find(c => c.id == req.params.id);
   if (!cliente) return res.status(404).json({ sucesso: false, erro: 'Cliente não encontrado.' });

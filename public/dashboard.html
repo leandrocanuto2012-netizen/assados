@@ -852,6 +852,7 @@ body:has(.modal-overlay) #meetingDock,body:has(.modal-overlay) [id*="idioma" i],
         <div class="menu-item" data-view="termometro-lideranca" onclick="showView('termometro-lideranca')"><i data-lucide="thermometer"></i> Termômetro de Liderança</div>
         <div class="menu-item" data-view="minha-avaliacao" onclick="showView('minha-avaliacao')"><i data-lucide="star"></i> Minha Avaliação</div>
         <div class="menu-item hidden" data-view="plataforma-empresas" data-plataforma="1" onclick="showView('plataforma-empresas')"><i data-lucide="building"></i> Empresas e Assinaturas</div>
+        <div class="menu-item" data-view="clientes-sem-conta" onclick="showView('clientes-sem-conta')"><i data-lucide="wallet"></i> Clientes sem conta — Crédito</div>
         <div class="menu-item" data-view="ti-suporte" onclick="showView('ti-suporte')"><i data-lucide="monitor-cog"></i> Tecnologia e Informação (TI)</div>
         <div class="menu-item" data-view="metas" onclick="showView('metas')"><i data-lucide="target"></i> Metas / Objetivos</div>
         <div class="menu-item" data-view="controle-matriz" onclick="showView('controle-matriz')"><i data-lucide="key-round"></i> Controle Matriz</div>
@@ -2388,7 +2389,7 @@ async function apiExcluir(url, corpo){
    é esquecida depois do sucesso — cadastrar outro igual em seguida é uma
    submissão nova, com chave nova. */
 var _chavesIdempotencia = {};
-var _ROTAS_CRIACAO_IDEMPOTENTE = ['/api/produtos/salvar','/api/clientes/salvar','/api/fornecedores/salvar','/api/funcionarios/salvar','/api/contabilidade/conta/criar','/api/comandas/criar','/api/metas/salvar','/api/venda/criar'];
+var _ROTAS_CRIACAO_IDEMPOTENTE = ['/api/produtos/salvar','/api/clientes/salvar','/api/clientes-sem-conta/salvar','/api/fornecedores/salvar','/api/funcionarios/salvar','/api/contabilidade/conta/criar','/api/comandas/criar','/api/metas/salvar','/api/venda/criar'];
 function _assinaturaSubmissao(path, data){
   var copia = Object.assign({}, data || {});
   delete copia.senha_usuario; delete copia.senha_confirmacao; delete copia.senha_adm; delete copia.senha_operador; delete copia.__qrValidado; delete copia.senha;
@@ -2842,7 +2843,7 @@ function showView(view){
   'tesouraria_unidade': renderTesourariaUnidade, dashboard: renderDashboardERP, 'controle-matriz': renderControleMatriz, caixa: renderCaixa, 'configuracao-pdv': renderConfiguracaoPdv,
     calculadora: renderCalculadora, agenda: renderAgenda, 'post-its': renderPostIts,
     'pdv-usuario': renderPdvUsuario, 'ponto-usuario': renderPontoUsuario, 'consultas-usuario': renderConsultasUsuario,
-    'pdv-emergencial': renderPdvEmergencial, produtos: renderProdutos, clientes: renderClientes,
+    'pdv-emergencial': renderPdvEmergencial, produtos: renderProdutos, clientes: renderClientes, 'clientes-sem-conta': renderClientesSemConta,
     fornecedores: renderFornecedores, funcionarios: renderFuncionarios, cargos: renderCargos, patrimonio: renderPatrimonio, unidades: renderUnidades, corretores: renderCorretores, 'empresa-pai': renderEmpresaPai, permissoes: renderPermissoes,
     imoveis: renderImoveis, 'fichas-tecnicas': renderFichasTecnicas, 'ordens-servico': renderOrdensServico,
     producao: renderProducao, vendas: renderVendas, comandas: renderComandas, pedidos: renderPedidosEncomendas, 'comandas-mesas': renderComandasMesas, 'producao-controle': renderProducaoControle, pdv: ()=>{ renderCaixa(); const _c=document.getElementById('content'); if(_c && !_c.querySelector('.aviso-pdv-balcao')) _c.insertAdjacentHTML('afterbegin','<div class="aviso-pdv-balcao" style="background:#e8eefc;border:1px solid #b9c8ee;color:#092d73;border-radius:10px;padding:10px 14px;margin-bottom:12px;font-weight:600">PDV — Balcão: venda rápida no balcão, com autenticação no caixa.</div>'); }, notas: renderNotasEmissao, 'clientes-crm': renderClientesCrm,
@@ -2883,7 +2884,7 @@ function navegar(view){ showView(view); }
    Quem não é administrador total nunca os recebe, nem por perfil
    personalizado nem pela matriz do papel/nível. */
 const MODULOS_SEG_CORP_FRONT=['seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto'];
-const MODULOS_SO_ADM_FRONT=['gerente','controle-matriz','folha_pagamento','bot-config','bot-celular','ia-vendas','meta-ia','site-stats','site-eventos','site-clientes','site-pedidos','auditoria','auditoria-exclusoes','suporte_tecnico','backup','admin','descontos-parceiros','caixas-adm','configuracoes','acesso-remoto','permissoes','assinatura','plataforma-empresas','admin-geral','ti-suporte','conector-ia','notificacoes','recrutamento','avaliacao-pessoas','avaliacao-lideranca'];
+const MODULOS_SO_ADM_FRONT=['gerente','controle-matriz','folha_pagamento','bot-config','bot-celular','ia-vendas','meta-ia','site-stats','site-eventos','site-clientes','site-pedidos','auditoria','auditoria-exclusoes','suporte_tecnico','backup','admin','descontos-parceiros','caixas-adm','configuracoes','acesso-remoto','permissoes','assinatura','plataforma-empresas','admin-geral','ti-suporte','conector-ia','notificacoes','recrutamento','avaliacao-pessoas','avaliacao-lideranca','clientes-sem-conta'];
 function perfilPersonalizadoDoUsuario(){
   if(!currentUser) return null;
   if(currentUser && currentUser.tipo_usuario==='pai') return {id:'pai',nome:'Adquirente Pay',modulos:['empresa-pai'],padrao:true};
@@ -5084,6 +5085,137 @@ function rotuloAplicacaoProduto(d){
   return { resumo: d.resumo_aplicacao || '', codigos: codigos.join(' · '), fabricante: a.fabricante || '' };
 }
 // ===== CLIENTES + FIDELIDADE =====
+/* ===== CLIENTES SEM CONTA — CRÉDITO / OPORTUNIDADES (só ADM) =====
+   Base de prospecção: cliente de crédito entra sem conta/login para
+   mapear oportunidades (inclusive quem não tem nem EDRAS nem ERP).
+   Salvar pede a senha do ADM (apiPOST em rota /salvar); erro ou falta
+   de conexão mantém o formulário preenchido — nada é dado como salvo
+   sem o sucesso do servidor. */
+async function renderClientesSemConta(){
+  const c = document.getElementById('content');
+  c.innerHTML = `<h1 class="page-title">Clientes sem conta — Crédito</h1>
+    <p class="page-sub">Base de oportunidades do ADM: cadastre o cliente de crédito sem criar conta/login para ele e mapeie quem ainda não tem EDRAS nem ERP. Salvar pede a sua senha de administrador.</p>
+    <div class="card">
+      <h3 id="cscTituloForm" style="margin-top:0">Novo cliente sem conta</h3>
+      <input type="hidden" id="cscId">
+      <div class="form-grid">
+        <div class="form-group"><label>Nome / empresa *</label><input id="cscNome" placeholder="Ex.: Mercado Exemplo"></div>
+        <div class="form-group"><label>CPF/CNPJ</label><input id="cscDoc" placeholder="Só se tiver"></div>
+        <div class="form-group"><label>Telefone / WhatsApp</label><input id="cscTel" placeholder="(41) 99999-9999"></div>
+        <div class="form-group"><label>E-mail</label><input id="cscEmail" type="email"></div>
+        <div class="form-group"><label>Cidade</label><input id="cscCidade" placeholder="Ex.: São José dos Pinhais"></div>
+        <div class="form-group"><label>Segmento</label><input id="cscSegmento" placeholder="Ex.: Mercado, Padaria, Açougue"></div>
+        <div class="form-group" style="grid-column:1/-1"><label>Endereço</label><input id="cscEndereco"></div>
+        <div class="form-group"><label>Interesse / necessidade de crédito</label><input id="cscInteresse" placeholder="Ex.: Capital de giro, expansão"></div>
+        <div class="form-group"><label>Valor estimado (R$)</label><input id="cscValor" type="number" min="0" step="0.01" placeholder="0,00"></div>
+        <div class="form-group"><label>Tem EDRAS?</label><select id="cscTemEdras"><option value="nao_sei">Não sei</option><option value="nao">Não</option><option value="sim">Sim</option></select></div>
+        <div class="form-group"><label>Tem ERP?</label><select id="cscTemErp"><option value="nao_sei">Não sei</option><option value="nao">Não</option><option value="sim">Sim</option></select></div>
+        <div class="form-group"><label>Status da oportunidade</label><select id="cscStatus"><option value="novo">Novo</option><option value="em_contato">Em contato</option><option value="qualificado">Qualificado</option><option value="proposta">Proposta</option><option value="convertido">Convertido</option><option value="perdido">Perdido</option></select></div>
+        <div class="form-group"><label>Origem da oportunidade</label><input id="cscOrigem" placeholder="Ex.: Indicação, visita, WhatsApp"></div>
+        <div class="form-group" style="grid-column:1/-1"><label>Observações</label><input id="cscObs" placeholder="O que ele precisa, prazo, próximo passo..."></div>
+      </div>
+      <div class="form-actions" style="justify-content:flex-start;gap:8px">
+        <button class="btn btn-primary" onclick="salvarClienteSemConta()"><i data-lucide="save"></i> Salvar cliente sem conta</button>
+        <button class="btn btn-secondary" id="cscCancelarEdicao" style="display:none" onclick="limparFormClienteSemConta()">Cancelar edição</button>
+      </div>
+      <p class="muted" id="cscErro" style="display:none;color:var(--danger);font-weight:600"></p>
+    </div>
+    <div class="card" id="cscContadores"><p class="muted">Carregando mapa de oportunidades...</p></div>
+    <div class="card" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">
+      <div class="form-group" style="flex:1;min-width:200px"><label>Buscar</label><input id="cscBusca" placeholder="Nome, documento, telefone, cidade, segmento..." oninput="carregarClientesSemConta()"></div>
+      <div class="form-group"><label>Cidade</label><input id="cscFiltroCidade" oninput="carregarClientesSemConta()"></div>
+      <div class="form-group"><label>Segmento</label><input id="cscFiltroSegmento" oninput="carregarClientesSemConta()"></div>
+      <div class="form-group"><label>Status</label><select id="cscFiltroStatus" onchange="carregarClientesSemConta()"><option value="">Todos</option><option value="novo">Novo</option><option value="em_contato">Em contato</option><option value="qualificado">Qualificado</option><option value="proposta">Proposta</option><option value="convertido">Convertido</option><option value="perdido">Perdido</option></select></div>
+      <div class="form-group"><label>Tem EDRAS?</label><select id="cscFiltroEdras" onchange="carregarClientesSemConta()"><option value="">Todos</option><option value="nao">Não</option><option value="sim">Sim</option><option value="nao_sei">Não sei</option></select></div>
+      <div class="form-group"><label>Tem ERP?</label><select id="cscFiltroErp" onchange="carregarClientesSemConta()"><option value="">Todos</option><option value="nao">Não</option><option value="sim">Sim</option><option value="nao_sei">Não sei</option></select></div>
+    </div>
+    <div class="card" id="cscLista"><div class="empty-state"><p>Carregando...</p></div></div>`;
+  lucide.createIcons();
+  await carregarClientesSemConta();
+}
+function _cscVal(id){ const el=document.getElementById(id); return el ? String(el.value||'').trim() : ''; }
+async function carregarClientesSemConta(){
+  const box=document.getElementById('cscLista'); if(!box) return;
+  const params=new URLSearchParams();
+  const filtros={busca:_cscVal('cscBusca'),cidade:_cscVal('cscFiltroCidade'),segmento:_cscVal('cscFiltroSegmento'),status:_cscVal('cscFiltroStatus'),tem_edras:_cscVal('cscFiltroEdras'),tem_erp:_cscVal('cscFiltroErp')};
+  Object.entries(filtros).forEach(([k,v])=>{ if(v) params.set(k,v); });
+  const r=await apiGET('/api/clientes-sem-conta'+(params.toString()?'?'+params.toString():''));
+  if(!document.getElementById('cscLista')) return;
+  if(r.erro){ box.innerHTML='<div class="empty-state"><p>'+escaparHtmlIntegracao(r.erro)+'</p></div>'; return; }
+  window._clientesSemContaLista=r.clientes||[];
+  const resumo=r.resumo||{};
+  const cont=document.getElementById('cscContadores');
+  if(cont){
+    cont.innerHTML='<div class="kpi-grid">'
+      +'<div class="kpi-card"><div><div class="kpi-label">Clientes sem conta</div><div class="kpi-value">'+(resumo.total||0)+'</div></div></div>'
+      +'<div class="kpi-card"><div><div class="kpi-label">Crédito estimado</div><div class="kpi-value" style="font-size:18px">'+fmt(resumo.valor_estimado_total||0)+'</div></div></div>'
+      +'<div class="kpi-card"><div><div class="kpi-label">Sem EDRAS</div><div class="kpi-value">'+(resumo.sem_edras||0)+'</div></div></div>'
+      +'<div class="kpi-card"><div><div class="kpi-label">Sem ERP</div><div class="kpi-value">'+(resumo.sem_erp||0)+'</div></div></div>'
+      +'<div class="kpi-card"><div><div class="kpi-label">Sem nenhum dos dois</div><div class="kpi-value">'+(resumo.sem_nenhum_dos_dois||0)+'</div></div></div>'
+      +'</div>';
+  }
+  const lista=window._clientesSemContaLista;
+  if(!lista.length){
+    const filtrando=Object.values(filtros).some(Boolean);
+    box.innerHTML='<div class="empty-state"><p>'+(filtrando?'Nenhum cliente sem conta encontrado nesta busca.':'Nenhum cliente sem conta ainda. Cadastre o primeiro no formulário acima.')+'</p></div>';
+    return;
+  }
+  const rotuloTem=v=>v==='sim'?'Sim':(v==='nao'?'Não':'Não sei');
+  const rotuloStatus={novo:'Novo',em_contato:'Em contato',qualificado:'Qualificado',proposta:'Proposta',convertido:'Convertido',perdido:'Perdido'};
+  box.innerHTML='<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px"><thead><tr style="text-align:left;color:var(--muted)">'
+    +'<th style="padding:8px">Nome / empresa</th><th style="padding:8px">Contato</th><th style="padding:8px">Cidade / segmento</th><th style="padding:8px">Crédito</th><th style="padding:8px">EDRAS / ERP</th><th style="padding:8px">Status</th><th style="padding:8px"></th></tr></thead><tbody>'
+    +lista.map(cli=>'<tr style="border-top:1px solid var(--border)">'
+      +'<td style="padding:8px"><b>'+escaparHtmlIntegracao(cli.nome)+'</b>'+(cli.cpf_cnpj?'<br><span class="muted">'+escaparHtmlIntegracao(cli.cpf_cnpj)+'</span>':'')+'</td>'
+      +'<td style="padding:8px">'+escaparHtmlIntegracao(cli.telefone||'')+(cli.email?'<br>'+escaparHtmlIntegracao(cli.email):'')+'</td>'
+      +'<td style="padding:8px">'+escaparHtmlIntegracao(cli.cidade||'')+(cli.segmento?'<br><span class="muted">'+escaparHtmlIntegracao(cli.segmento)+'</span>':'')+'</td>'
+      +'<td style="padding:8px">'+escaparHtmlIntegracao(cli.interesse_credito||'')+(Number(cli.valor_estimado)>0?'<br><b>'+fmt(cli.valor_estimado)+'</b>':'')+'</td>'
+      +'<td style="padding:8px">'+rotuloTem(cli.tem_edras)+' / '+rotuloTem(cli.tem_erp)+'</td>'
+      +'<td style="padding:8px">'+escaparHtmlIntegracao(rotuloStatus[cli.status_oportunidade]||cli.status_oportunidade||'Novo')+'</td>'
+      +'<td style="padding:8px"><button class="btn btn-sm btn-secondary" title="Editar" onclick="editarClienteSemConta('+Number(cli.id)+')"><i data-lucide="pencil"></i></button></td></tr>').join('')
+    +'</tbody></table></div>';
+  lucide.createIcons();
+}
+function limparFormClienteSemConta(){
+  ['cscId','cscNome','cscDoc','cscTel','cscEmail','cscCidade','cscSegmento','cscEndereco','cscInteresse','cscValor','cscOrigem','cscObs'].forEach(id=>{ const el=document.getElementById(id); if(el) el.value=''; });
+  const edras=document.getElementById('cscTemEdras'); if(edras) edras.value='nao_sei';
+  const erp=document.getElementById('cscTemErp'); if(erp) erp.value='nao_sei';
+  const status=document.getElementById('cscStatus'); if(status) status.value='novo';
+  const titulo=document.getElementById('cscTituloForm'); if(titulo) titulo.textContent='Novo cliente sem conta';
+  const cancelar=document.getElementById('cscCancelarEdicao'); if(cancelar) cancelar.style.display='none';
+  const erro=document.getElementById('cscErro'); if(erro){ erro.style.display='none'; erro.textContent=''; }
+}
+function editarClienteSemConta(id){
+  const cli=(window._clientesSemContaLista||[]).find(x=>Number(x.id)===Number(id));
+  if(!cli) return;
+  preencherFormulario({cscId:cli.id,cscNome:cli.nome,cscDoc:cli.cpf_cnpj,cscTel:cli.telefone,cscEmail:cli.email,cscCidade:cli.cidade,cscSegmento:cli.segmento,cscEndereco:cli.endereco,cscInteresse:cli.interesse_credito,cscValor:cli.valor_estimado||'',cscTemEdras:cli.tem_edras||'nao_sei',cscTemErp:cli.tem_erp||'nao_sei',cscStatus:cli.status_oportunidade||'novo',cscOrigem:cli.origem_oportunidade,cscObs:cli.observacoes});
+  const titulo=document.getElementById('cscTituloForm'); if(titulo) titulo.textContent='Editar cliente sem conta';
+  const cancelar=document.getElementById('cscCancelarEdicao'); if(cancelar) cancelar.style.display='';
+  const nome=document.getElementById('cscNome'); if(nome){ nome.scrollIntoView({behavior:'smooth',block:'center'}); nome.focus(); }
+}
+async function salvarClienteSemConta(){
+  const erroEl=document.getElementById('cscErro');
+  const mostrarErro=(msg)=>{ if(erroEl){ erroEl.textContent=msg; erroEl.style.display='block'; } toast(msg,'error'); };
+  const nome=_cscVal('cscNome');
+  if(!nome){ mostrarErro('Nome do cliente é obrigatório — preencha o campo antes de gravar.'); return; }
+  const id=_cscVal('cscId');
+  const payload={
+    nome, cpf_cnpj:_cscVal('cscDoc'), telefone:_cscVal('cscTel'), email:_cscVal('cscEmail'),
+    endereco:_cscVal('cscEndereco'), cidade:_cscVal('cscCidade'), segmento:_cscVal('cscSegmento'),
+    interesse_credito:_cscVal('cscInteresse'), valor_estimado:_cscVal('cscValor'),
+    tem_edras:_cscVal('cscTemEdras'), tem_erp:_cscVal('cscTemErp'),
+    status_oportunidade:_cscVal('cscStatus'), origem_oportunidade:_cscVal('cscOrigem'),
+    observacoes:_cscVal('cscObs')
+  };
+  if(id) payload.id=Number(id);
+  /* apiPOST em rota /salvar pede a senha do ADM e manda no cabeçalho
+     X-Confirm-Password; sem senha/senha errada o servidor responde
+     403 e nada é gravado. Erro mantém o formulário como está. */
+  const r=await apiPOST('/api/clientes-sem-conta/salvar', payload);
+  if(!r || r.erro || r.sucesso===false){ mostrarErro((r&&r.erro)||'Não foi possível salvar. O que você digitou continua na tela.'); return; }
+  toast(id?'Cliente sem conta atualizado!':'Cliente sem conta cadastrado!');
+  limparFormClienteSemConta();
+  await carregarClientesSemConta();
+}
 async function renderClientes(){
   const c = document.getElementById('content');
   c.innerHTML = `<h1 class="page-title">Clientes + Fidelidade</h1><p class="page-sub">Cadastro de clientes e programa de pontos.</p>

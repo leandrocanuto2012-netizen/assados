@@ -23,7 +23,7 @@ const MODULOS_COMUNS = ['dashboard', 'agenda', 'post-its', 'calculadora', 'ponto
 // modulosDoUsuario() e espelhado no front (MODULOS_SO_ADM em dashboard.html).
 // 'seguranca' (Segurança/Pânico) fica fora de propósito: a política permite
 // que qualquer funcionário autenticado acione o alerta da filial.
-const MODULOS_SO_ADM = ['gerente', 'controle-matriz', 'folha_pagamento', 'bot-config', 'bot-celular', 'ia-vendas', 'meta-ia', 'site-stats', 'site-eventos', 'site-clientes', 'site-pedidos', 'auditoria', 'auditoria-exclusoes', 'suporte_tecnico', 'backup', 'admin', 'descontos-parceiros', 'caixas-adm', 'configuracoes', 'acesso-remoto', 'permissoes', 'assinatura', 'plataforma-empresas', 'admin-geral', 'conector-ia', 'notificacoes'];
+const MODULOS_SO_ADM = ['gerente', 'controle-matriz', 'folha_pagamento', 'bot-config', 'bot-celular', 'ia-vendas', 'meta-ia', 'site-stats', 'site-eventos', 'site-clientes', 'site-pedidos', 'auditoria', 'auditoria-exclusoes', 'suporte_tecnico', 'backup', 'admin', 'descontos-parceiros', 'caixas-adm', 'configuracoes', 'acesso-remoto', 'permissoes', 'assinatura', 'plataforma-empresas', 'admin-geral', 'conector-ia', 'notificacoes', 'clientes-sem-conta'];
 
 // Perfis padrão (mesma matriz usada em public/dashboard.html).
 // Caixa: SOMENTE Ponto e PDV. Atendente: PDV + consultar/cadastrar cliente
@@ -464,7 +464,11 @@ const POLITICA = {
   // Autopeças: só busca p/ venda/estoque; sem rota de escrita neste segmento.
   'autopecas': { ler: ['produtos', 'vendas', 'caixa', 'pdv-usuario', 'estoque'], escrever: 'admin' },
   // Caixas (ADM): movimentação de todos os caixas, só administrador.
-  'caixas': { ler: 'admin', escrever: 'admin' }
+  'caixas': { ler: 'admin', escrever: 'admin' },
+  // Clientes sem conta (crédito/oportunidades): base de prospecção do
+  // ADM — leitura e escrita só do administrador total (o handler reforça,
+  // inclusive contra concessão pontual de leitura).
+  'clientes-sem-conta': { ler: 'admin', escrever: 'admin' }
 };
 
 // Exceções explícitas (subcaminho completo) que exigem administrador total.
@@ -704,7 +708,7 @@ function filtrarPorEscopo(payload, unidadeIds, profundidade = 0) {
 }
 
 // Rotas que já aplicam o próprio escopo e não devem ser filtradas de novo.
-const ROTAS_ESCOPO_PROPRIO = [/^\/api\/corretores(\/|$)/, /^\/api\/atendimento/, /^\/api\/gestao/, /^\/api\/site\//, /^\/api\/bot\//, /^\/api\/grupo\//, /^\/api\/meetings(\/|$)/, /^\/api\/meeting\//, /^\/api\/presenca$/, /^\/api\/assinatura(\/|$)/, /^\/api\/plataforma(\/|$)/, /^\/api\/ponte-edras(\/|$)/, /^\/api\/notificacoes(\/|$)/, /^\/api\/conector-ia(\/|$)/, /^\/api\/conector\//];
+const ROTAS_ESCOPO_PROPRIO = [/^\/api\/clientes-sem-conta(\/|$)/, /^\/api\/corretores(\/|$)/, /^\/api\/atendimento/, /^\/api\/gestao/, /^\/api\/site\//, /^\/api\/bot\//, /^\/api\/grupo\//, /^\/api\/meetings(\/|$)/, /^\/api\/meeting\//, /^\/api\/presenca$/, /^\/api\/assinatura(\/|$)/, /^\/api\/plataforma(\/|$)/, /^\/api\/ponte-edras(\/|$)/, /^\/api\/notificacoes(\/|$)/, /^\/api\/conector-ia(\/|$)/, /^\/api\/conector\//];
 
 // Somente segmentos transacionais são filtrados por unidade. Catálogos
 // compartilhados (produtos, clientes, fornecedores, unidades) continuam
