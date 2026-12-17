@@ -241,9 +241,156 @@ function pendenciasClassificacao(item) {
   return falta;
 }
 
+// ===== LOTE 2 (2026-12-17): apuracao, NFC-e/NFS-e, Simples, transmissao =====
+// Apuracao IBS/CBS por competencia: debitos das saidas, creditos das
+// entradas, saldo credor carregado. Antiga segue lado a lado; periodo
+// anterior usa snapshot/antiga e nunca recalcula com regra nova.
+function _somaNova(lista, empresa, competencia) {
+  const tot = { base: 0, cbs: 0, ibs_uf: 0, ibs_mun: 0, ibs: 0, destaque: 0, antiga_imposto: 0, documentos: 0 };
+  for (const d of lista || []) {
+    const valor = Number(d.valor || d.valor_bruto || 0);
+    const calc = d.calculo && d.calculo.nova ? d.calculo
+      : calcularFiscal({ valor, empresa: { ...(empresa || {}), ...(d.empresa || {}) }, item: d.item || d, competencia: d.competencia || competencia });
+    const v = calc.nova.valores || {};
+    tot.base = r2(tot.base + valor);
+    tot.cbs = r2(tot.cbs + Number(v.cbs || 0));
+    tot.ibs_uf = r2(tot.ibs_uf + Number(v.ibs_uf || 0));
+    tot.ibs_mun = r2(tot.ibs_mun + Number(v.ibs_mun || 0));
+    tot.ibs = r2(tot.ibs + Number(v.ibs || 0));
+    tot.destaque = r2(tot.destaque + Number(v.destaque_total || 0));
+    tot.antiga_imposto = r2(tot.antiga_imposto + Number(calc.antiga.valor_imposto || 0));
+    tot.documentos++;
+  }
+  return tot;
+}
+function apurarIbsCbs({ competencia, empresa, saidas, entradas, saldo_anterior_credor }) {
+  const comp = competencia || new Date().toISOString().slice(0, 7);
+  const ano = anoCompetencia(comp);
+  const p = parametrosAno(ano, empresa && empresa.parametros_ibscbs);
+  const debitos = _somaNova(saidas, empresa, comp);
+  const creditos = _somaNova(entradas, empresa, comp);
+  const saldoAnterior = r2(Math.max(0, Number(saldo_anterior_credor || 0)));
+  const liquido = r2(debitos.destaque - creditos.destaque - saldoAnterior);
+  const aRecolher = p.recolhe ? Math.max(0, liquido) : 0;
+  const saldoCredorFinal = Math.max(0, r2(-liquido));
+  return {
+    competencia: comp, ano, teste: !!p.teste, recolhe: !!p.recolhe,
+    normativa_efetiva: normativaEfetiva(empresa && empresa.normativa_fiscal, comp),
+    segmento: (empresa && empresa.segmento) || null,
+    cnae_principal: (empresa && empresa.cnae_principal) || null,
+    debitos, creditos, saldo_anterior_credor: saldoAnterior,
+    liquido, a_recolher: r2(aRecolher), saldo_credor_final: saldoCredorFinal,
+    antiga: { imposto_estimado_saidas: debitos.antiga_imposto, pis_cofins_vigente: !!p.pis_cofins },
+    dre: [
+      { conta: 'IBS/CBS a recolher', natureza: 'passivo', valor: r2(aRecolher) },
+      { conta: 'IBS/CBS a recuperar (créditos)', natureza: 'ativo', valor: creditos.destaque },
+      { conta: 'Saldo credor IBS/CBS a compensar', natureza: 'ativo', valor: saldoCredorFinal },
+      { conta: 'Impostos normativa antiga (estimado)', natureza: 'despesa', valor: debitos.antiga_imposto }
+    ],
+    observacao: p.teste
+      ? 'Ano de teste: destaque IBS/CBS sem recolhimento para quem cumpre as obrigações acessórias.'
+      : 'Apuração gerencial IBS/CBS (débitos − créditos − saldo anterior); conciliar com a apuração assistida e o contador.',
+    parametros_versao: VERSAO_PARAMETROS
+  };
+}
+
+// Simples Nacional: grupo gTribSN (NT 2026.005) parametrizado por empresa
+// (tpRegimeIBSCBS/cAtivSN confirmam com o contador; sem chute de codigo).
+function grupoTribSnXml(calcNova, empresa, escape) {
+  const esc = escape || (s => String(s));
+  const n = calcNova || {}, a = n.aliquotas || {}, v = n.valores || {};
+  if (a.cbs === null || a.cbs === undefined) return '';
+  const f4 = x => Number(x || 0).toFixed(4), f2 = x => Number(x || 0).toFixed(2);
+  const tp = (empresa && empresa.tp_regime_ibscbs) || '1';
+  const cAtiv = (empresa && empresa.cativsn) || '';
+  return '<gTribSN><tpRegimeIBSCBS>' + esc(tp) + '</tpRegimeIBSCBS>'
+    + (cAtiv ? '<cAtivSN>' + esc(cAtiv) + '</cAtivSN>' : '')
+    + '<gIBSSN><pIBS>' + f4(Number(a.ibs_uf || 0) + Number(a.ibs_mun || 0)) + '</pIBS><vIBS>' + f2(v.ibs) + '</vIBS></gIBSSN>'
+    + '<gCBSSN><pCBS>' + f4(a.cbs) + '</pCBS><vCBS>' + f2(v.cbs) + '</vCBS></gCBSSN></gTribSN>';
+}
+function grupoFiscalItemXml(calc, empresa, escape) {
+  if (!calc || calc.normativa_efetiva === 'antiga') return '';
+  const simples = ((empresa && empresa.regime) || 'simples_nacional') === 'simples_nacional';
+  const ano = anoCompetencia(calc.competencia);
+  if (simples && ano >= 2027) return grupoTribSnXml(calc.nova, empresa, escape);
+  return grupoIbsCbsXml(calc.nova, escape);
+}
+
+// NFC-e (modelo 65): XML gerado aguardando transmissao — nunca autorizada
+// sem assinatura A1 + SEFAZ. Estrutura/campos/calculo prontos.
+function xmlNfce({ numero, serie, chave, emitente, valor, calculo, empresa, ambiente, dataEmissao }, escape) {
+  const esc = escape || (s => String(s == null ? '' : s));
+  const f2 = x => Number(x || 0).toFixed(2);
+  const grupo = grupoFiscalItemXml(calculo, empresa, esc);
+  return '<?xml version="1.0" encoding="UTF-8"?>\n'
+    + '<NFe xmlns="http://www.portalfiscal.inf.br/nfe"><infNFe versao="4.00" Id="NFe' + esc(chave || '') + '">'
+    + '<ide><cUF>' + esc((emitente && emitente.cuf) || '') + '</cUF><natOp>VENDA AO CONSUMIDOR</natOp><mod>65</mod>'
+    + '<serie>' + esc(serie || 1) + '</serie><nNF>' + esc(numero || 0) + '</nNF><dhEmi>' + esc(dataEmissao || '') + '</dhEmi>'
+    + '<tpNF>1</tpNF><idDest>1</idDest><cMunFG>' + esc((emitente && emitente.cMun) || '') + '</cMunFG><tpImp>4</tpImp><tpEmis>1</tpEmis>'
+    + '<tpAmb>' + (Number(ambiente) === 1 ? 1 : 2) + '</tpAmb><finNFe>1</finNFe><indFinal>1</indFinal><indPres>1</indPres><procEmi>0</procEmi><verProc>LcA-ERP 1.0</verProc></ide>'
+    + '<emit><CNPJ>' + esc(String((emitente && emitente.cnpj) || '').replace(/\D/g, '')) + '</CNPJ><xNome>' + esc((emitente && emitente.razao_social) || '') + '</xNome>'
+    + '<IE>' + esc((emitente && emitente.ie) || '') + '</IE><CRT>' + (((empresa && empresa.regime) || 'simples_nacional') === 'simples_nacional' ? 1 : 3) + '</CRT></emit>'
+    + '<det nItem="1"><prod><cProd>1</cProd><cEAN>SEM GTIN</cEAN><xProd>VENDA</xProd><NCM>00000000</NCM><CFOP>5102</CFOP>'
+    + '<uCom>UN</uCom><qCom>1</qCom><vUnCom>' + f2(valor) + '</vUnCom><vProd>' + f2(valor) + '</vProd><indTot>1</indTot></prod>'
+    + '<imposto><ICMS><ICMSSN102><orig>0</orig><CSOSN>102</CSOSN></ICMSSN102></ICMS>' + grupo + '</imposto></det>'
+    + '<total>' + (calculo && calculo.normativa_efetiva !== 'antiga' ? totaisIbsCbsXml([calculo.nova]) : '')
+    + '<ICMSTot><vProd>' + f2(valor) + '</vProd><vNF>' + f2(valor) + '</vNF></ICMSTot></total>'
+    + '<transp><modFrete>9</modFrete></transp><pag><detPag><tPag>01</tPag><vPag>' + f2(valor) + '</vPag></detPag></pag>'
+    + '<infAdic><infCpl>NFC-E GERADA PELO LcA-ERP — AGUARDANDO TRANSMISSAO SEFAZ (A1/HOMOLOGACAO).</infCpl></infAdic>'
+    + '</infNFe></NFe>';
+}
+// NFS-e padrao nacional: DPS gerada aguardando transmissao (NT 009).
+function xmlNfseDps({ numero, emitente, tomador, valor, calculo, empresa, ambiente, competencia, codigoServico }, escape) {
+  const esc = escape || (s => String(s == null ? '' : s));
+  const f2 = x => Number(x || 0).toFixed(2);
+  const grupo = grupoFiscalItemXml(calculo, empresa, esc);
+  return '<?xml version="1.0" encoding="UTF-8"?>\n'
+    + '<DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.02"><infDPS Id="DPS' + esc(numero || 0) + '">'
+    + '<tpAmb>' + (Number(ambiente) === 1 ? 1 : 2) + '</tpAmb><dhEmi>' + esc(new Date().toISOString()) + '</dhEmi>'
+    + '<verAplic>LcA-ERP 1.0</verAplic><serie>1</serie><nDPS>' + esc(numero || 0) + '</nDPS>'
+    + '<dCompet>' + esc((competencia || '') + '-01') + '</dCompet>'
+    + '<prest><CNPJ>' + esc(String((emitente && emitente.cnpj) || '').replace(/\D/g, '')) + '</CNPJ><xNome>' + esc((emitente && emitente.razao_social) || '') + '</xNome></prest>'
+    + '<toma><xNome>' + esc((tomador && tomador.nome) || 'TOMADOR') + '</xNome></toma>'
+    + '<serv><cServ><cTribNac>' + esc(codigoServico || '') + '</cTribNac><xDescServ>SERVICO</xDescServ></cServ></serv>'
+    + '<valores><vServPrest><vReceb>' + f2(valor) + '</vReceb><vServ>' + f2(valor) + '</vServ></vServPrest>'
+    + (grupo ? '<trib>' + grupo + '</trib>' : '') + '</valores>'
+    + '<infAdic>NFS-E DPS GERADA PELO LcA-ERP — AGUARDANDO TRANSMISSAO PADRAO NACIONAL (A1/HOMOLOGACAO).</infAdic>'
+    + '</infDPS></DPS>';
+}
+
+// Camada de assinatura/transmissao: pronta, DESLIGADA ate o dono
+// providenciar A1 + homologacao. Segredo nunca volta pela API nem vai
+// para o codigo: certificado vem de ambiente/cofre ou config protegida.
+function estadoTransmissao(cfg, env) {
+  const c = cfg || {}, e = env || {};
+  const certificadoPresente = !!(c.certificado_base64 || e.FISCAL_A1_BASE64);
+  const senhaPresente = !!(c.certificado_senha || e.FISCAL_A1_SENHA);
+  const faltando = [];
+  if (!certificadoPresente) faltando.push('certificado digital A1 (e-CNPJ)');
+  if (certificadoPresente && !senhaPresente) faltando.push('senha do certificado A1');
+  if (!c.transmissao_ativa) faltando.push('ativação da transmissão (homologação SEFAZ)');
+  return {
+    ativa: faltando.length === 0,
+    ambiente: Number(c.ambiente || 2) === 1 ? 'producao' : 'homologacao',
+    certificado_presente: certificadoPresente,
+    certificado_origem: e.FISCAL_A1_BASE64 ? 'ambiente/cofre' : (c.certificado_base64 ? 'config protegida' : null),
+    faltando,
+    mensagem: faltando.length
+      ? 'Transmissão desligada — falta: ' + faltando.join(', ') + '. Documento gerado com XML, aguardando transmissão; nada foi autorizado.'
+      : 'Camada pronta; transmissão real depende da homologação SEFAZ concluída.'
+  };
+}
+function assinarETransmitir() {
+  const erro = new Error('Transmissão SEFAZ não ativada: providencie o certificado A1 e conclua a homologação. Nenhum documento foi autorizado.');
+  erro.codigo = 'transmissao_desligada';
+  throw erro;
+}
+
 module.exports = {
   VERSAO_PARAMETROS, PARAMETROS_ANO, CATEGORIAS_FISCAIS, SEGMENTO_FISCAL, SEGMENTOS,
   categoriaPorCnae, mascaraCnae, cnaeValido, normativaEfetiva, parametrosAno,
   calcularAntiga, calcularNova, calcularFiscal, resolverCategoria,
-  grupoIbsCbsXml, totaisIbsCbsXml, pendenciasClassificacao
+  grupoIbsCbsXml, totaisIbsCbsXml, pendenciasClassificacao,
+  apurarIbsCbs, grupoTribSnXml, grupoFiscalItemXml, xmlNfce, xmlNfseDps,
+  estadoTransmissao, assinarETransmitir
 };

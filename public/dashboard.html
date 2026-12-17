@@ -11353,7 +11353,14 @@ async function carregarReformaFiscal(){
     </div>
     <div class="form-actions"><button class="btn btn-secondary" onclick="simularReformaFiscal()">Simular lado a lado</button>
     <button class="btn btn-primary" onclick="salvarReformaFiscal()">Salvar CNAE / normativa (senha ADM)</button></div>
-    <div id="rfResultado" style="margin-top:12px">${htmlCalculoReforma(c)}</div>`;
+    <div id="rfResultado" style="margin-top:12px">${htmlCalculoReforma(c)}</div>
+    <div class="form-actions" style="margin-top:12px">
+      <button class="btn btn-secondary" onclick="apurarReformaFiscal()">Apuração IBS/CBS da competência</button>
+      <button class="btn btn-secondary" onclick="gerarDocumentoFiscal('nfce')">Gerar NFC-e (XML)</button>
+      <button class="btn btn-secondary" onclick="gerarDocumentoFiscal('nfse')">Gerar NFS-e DPS (XML)</button>
+    </div>
+    <p style="font-size:12px;color:var(--muted)">NFC-e/NFS-e geram XML aguardando transmissão — sem certificado A1 e homologação SEFAZ nada é autorizado.</p>
+    <div id="rfApuracao" style="margin-top:12px"></div>`;
     lucide.createIcons();
   }catch(err){ el.innerHTML = '<p>Reforma Tributária indisponível.</p>'; }
 }
@@ -11378,6 +11385,28 @@ async function simularReformaFiscal(){
   if(el && r && r.sucesso) el.innerHTML = htmlCalculoReforma(r.calculo);
   else toast((r&&r.erro)||'Não foi possível simular','error');
 }
+
+async function apurarReformaFiscal(){
+  const comp=document.getElementById('rfCompetencia').value;
+  const r=await apiGET('/api/fiscal/apuracao?competencia='+encodeURIComponent(comp));
+  const el=document.getElementById('rfApuracao'); if(!el) return;
+  if(!r||!r.sucesso){ toast((r&&r.erro)||'Apuração indisponível','error'); return; }
+  const a=r.apuracao||{};
+  el.innerHTML=`<div class="card" style="margin:0"><div class="card-title">Apuração IBS/CBS ${a.competencia||''} ${a.teste?'(teste, sem recolhimento)':''}</div>
+    <table style="width:100%;font-size:13px">
+    <tr><td style="padding:6px">Débitos (saídas)</td><td style="padding:6px;text-align:right"><b>${fmt(a.debitos?.destaque||0)}</b></td></tr>
+    <tr><td style="padding:6px">Créditos (entradas)</td><td style="padding:6px;text-align:right"><b>${fmt(a.creditos?.destaque||0)}</b></td></tr>
+    <tr><td style="padding:6px">A recolher</td><td style="padding:6px;text-align:right"><b>${fmt(a.a_recolher||0)}</b></td></tr>
+    <tr><td style="padding:6px">Saldo credor a compensar</td><td style="padding:6px;text-align:right"><b>${fmt(a.saldo_credor_final||0)}</b></td></tr>
+    <tr><td style="padding:6px">Normativa antiga (estimado)</td><td style="padding:6px;text-align:right"><b>${fmt(a.antiga?.imposto_estimado_saidas||0)}</b></td></tr></table>
+    <p style="font-size:12px;color:var(--muted)">${a.observacao||''} ${r.transmissao?.mensagem||''}</p></div>`;
+}
+async function gerarDocumentoFiscal(tipo){
+  const r=await apiPOST('/api/'+tipo+'/emitir',{valor:Number(document.getElementById('rfValor').value||1000),competencia:document.getElementById('rfCompetencia').value});
+  if(r&&r.sucesso){ toast((tipo==='nfce'?'NFC-e':'NFS-e')+' nº '+r.documento.numero+' gerada — '+r.documento.status+'. '+(r.transmissao?.mensagem||'')); }
+  else toast((r&&r.erro)||'Não foi possível gerar','error');
+}
+
 async function salvarReformaFiscal(){
   const senha = await confirmarComSenha('Salvar normativa fiscal', 'CNAE e normativa da empresa (troca entra em auditoria)');
   if(!senha){ toast('Cancelado','error'); return; }

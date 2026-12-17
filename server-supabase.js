@@ -9798,7 +9798,7 @@ function configFiscal(empresaId) {
   const registro = daEmpresa(empresaId, DB.bot_config || []).find(x => x.nome === 'fiscal_config');
   let base = {};
   try { base = registro ? JSON.parse(registro.valor || '{}') : {}; } catch (e) { base = {}; }
-  return Object.assign({ uf: '', cuf: '', cnpj: '', ie: '', cidade: '', cMun: '', ambiente: 2, serie: 1, cfop: '5353', certificado: false, certificado_nome: '', certificado_base64: '', certificado_senha: '', url_teste: 'https://brasilapi.com.br/api/feriados/v1/2026', ecac_usuario: '', ecac_senha: '', esocial_ambiente: 2, esocial_mesmo_certificado: true, cnae_principal: '', cnaes_secundarios: [], normativa_fiscal: 'automatica', categoria_fiscal_padrao: '', parametros_ibscbs: {} }, base);
+  return Object.assign({ uf: '', cuf: '', cnpj: '', ie: '', cidade: '', cMun: '', ambiente: 2, serie: 1, cfop: '5353', certificado: false, certificado_nome: '', certificado_base64: '', certificado_senha: '', url_teste: 'https://brasilapi.com.br/api/feriados/v1/2026', ecac_usuario: '', ecac_senha: '', esocial_ambiente: 2, esocial_mesmo_certificado: true, cnae_principal: '', cnaes_secundarios: [], normativa_fiscal: 'automatica', categoria_fiscal_padrao: '', parametros_ibscbs: {}, transmissao_ativa: false, tp_regime_ibscbs: '1', cativsn: '' }, base);
 }
 // Dados da empresa/matriz (Configurações do ADM, item 4) + config fiscal:
 // o emitente da NF-e e do CT-e. A matriz cadastrada manda; a config
@@ -9913,6 +9913,10 @@ function extrairFiscalItem(corpo){
   if (fiscal.cest) fiscal.cest = String(fiscal.cest).replace(/\D/g,'').slice(0,7);
   return fiscal;
 }
+function estadoTransmissaoFiscal(empresaId){
+  const cfg = configFiscal(empresaId);
+  return fiscalReforma.estadoTransmissao(cfg, process.env);
+}
 function empresaFiscal(empresaId, overrides){
   const cfg = configFiscal(empresaId);
   const regime = (daEmpresa(empresaId, DB.unidades || [])[0] || {}).regime_tributario || 'simples_nacional';
@@ -9921,7 +9925,7 @@ function empresaFiscal(empresaId, overrides){
     cnae_principal: cfg.cnae_principal || '', cnaes_secundarios: cfg.cnaes_secundarios || [],
     normativa_fiscal: cfg.normativa_fiscal || 'automatica',
     categoria_fiscal_padrao: cfg.categoria_fiscal_padrao || '',
-    parametros_ibscbs: cfg.parametros_ibscbs || {},
+    parametros_ibscbs: cfg.parametros_ibscbs || {}, tp_regime_ibscbs: cfg.tp_regime_ibscbs || '1', cativsn: cfg.cativsn || '',
     ...(overrides || {})
   };
 }
@@ -9951,6 +9955,87 @@ app.post('/api/fiscal/reforma/simular', (req, res) => {
   const calculo = fiscalReforma.calcularFiscal({ valor: Number(b.valor || 1000), empresa: emp, item, competencia: String(b.competencia || new Date().toISOString().slice(0,7)) });
   res.json({ sucesso: true, empresa: emp, calculo, xml_ibscbs: fiscalReforma.grupoIbsCbsXml(calculo.nova, xmlEscape),
     pendencias_classificacao: fiscalReforma.pendenciasClassificacao(item) });
+});
+
+
+// ===== LOTE 2: apuracao IBS/CBS, NFC-e/NFS-e, transmissao A1 =====
+function lerListaFiscal(chave, empresaId){ try { const v = JSON.parse(configSistema(chave, empresaId) || '[]'); return Array.isArray(v) ? v : []; } catch(e){ return []; } }
+function salvarListaFiscal(chave, lista, empresaId){ salvarConfigSistema(chave, JSON.stringify(lista.slice(-1000)), empresaId); }
+app.get('/api/fiscal/apuracao', (req, res) => {
+  const empresaId = empresaIdDe(req);
+  const competencia = String(req.query.competencia || new Date().toISOString().slice(0,7));
+  let snaps = {}; try { snaps = JSON.parse(configSistema('nota_fiscal_tributos', empresaId) || '{}') || {}; } catch(e) {}
+  const saidas = daEmpresa(req, DB.notas_fiscais || [])
+    .filter(n => String((snaps[String(n.id)] || {}).competencia || String(n.data_emissao || '').slice(0,7)) === competencia)
+    .map(n => ({ valor: Number(n.valor_bruto || 0), competencia, calculo: snaps[String(n.id)] ? { nova: snaps[String(n.id)].nova, antiga: snaps[String(n.id)].antiga } : null }));
+  const docs = lerListaFiscal('fiscal_documentos', empresaId)
+    .filter(d => d.competencia === competencia)
+    .map(d => ({ valor: d.valor, competencia, calculo: d.tributos || null }));
+  const entradas = lerListaFiscal('fiscal_apuracao_entradas', empresaId).filter(e => e.competencia === competencia);
+  const apuracao = fiscalReforma.apurarIbsCbs({ competencia, empresa: empresaFiscal(empresaId),
+    saidas: [...saidas, ...docs], entradas, saldo_anterior_credor: Number(req.query.saldo_anterior_credor || 0) });
+  res.json({ sucesso: true, apuracao, entradas, transmissao: estadoTransmissaoFiscal(empresaId) });
+});
+app.post('/api/fiscal/apuracao/entrada', (req, res) => {
+  if (!confirmarSenhaDaSessao(req, res)) return;
+  const empresaId = empresaIdDe(req);
+  const b = req.body || {};
+  const valor = Number(b.valor || 0);
+  if (!(valor > 0)) return res.status(400).json({ sucesso: false, erro: 'Informe o valor da entrada (crédito).' });
+  const entrada = { id: Date.now(), competencia: String(b.competencia || new Date().toISOString().slice(0,7)),
+    valor, descricao: String(b.descricao || 'Entrada com crédito IBS/CBS').slice(0, 200),
+    item: extrairFiscalItem(b.item || b), criado_em: agora(),
+    quem: (req.usuario && (req.usuario.matricula || req.usuario.nome)) || '' };
+  const lista = lerListaFiscal('fiscal_apuracao_entradas', empresaId);
+  lista.push(entrada); salvarListaFiscal('fiscal_apuracao_entradas', lista, empresaId);
+  res.json({ sucesso: true, entrada });
+});
+function emitirDocumentoFiscal(req, res, tipo) {
+  const empresaId = empresaIdDe(req);
+  const b = req.body || {};
+  const valor = Number(b.valor || b.valor_bruto || 0);
+  if (!(valor > 0)) return res.status(400).json({ sucesso: false, erro: 'Informe o valor do documento.' });
+  const competencia = String(b.competencia || new Date().toISOString().slice(0,7));
+  const emp = empresaFiscal(empresaId);
+  const item = { ...fiscalDoProduto(b.produto_id, empresaId), ...extrairFiscalItem(b.item || b) };
+  const calculo = fiscalReforma.calcularFiscal({ valor, empresa: emp, item, competencia });
+  const cfg = configFiscal(empresaId);
+  const emitente = dadosEmitente(empresaId);
+  const lista = lerListaFiscal('fiscal_documentos', empresaId);
+  const numero = lista.filter(d => d.tipo === tipo).reduce((m, d) => Math.max(m, Number(d.numero || 0)), 0) + 1;
+  const transmissao = estadoTransmissaoFiscal(empresaId);
+  const chave = tipo === 'nfce' && emitente.cnpj
+    ? montarChaveNfe({ cnpj: emitente.cnpj, cuf: emitente.cuf }, numero, Number(cfg.serie || 1), String(Math.floor(Math.random() * 99999999)).padStart(8, '0')).replace(/(\d{20})55/, '$165')
+    : null;
+  const xml = tipo === 'nfce'
+    ? fiscalReforma.xmlNfce({ numero, serie: cfg.serie || 1, chave, emitente, valor, calculo, empresa: emp, ambiente: cfg.ambiente, dataEmissao: dataHoraSPISO(agora()) }, xmlEscape)
+    : fiscalReforma.xmlNfseDps({ numero, emitente, tomador: { nome: b.tomador_nome || b.destinatario || 'Tomador' }, valor, calculo, empresa: emp, ambiente: cfg.ambiente, competencia, codigoServico: item.codigo_servico || b.codigo_servico || '' }, xmlEscape);
+  const doc = { id: Date.now() + numero, tipo, numero, serie: Number(cfg.serie || 1), chave, valor, competencia,
+    status: transmissao.certificado_presente ? 'aguardando_transmissao' : 'pendente_certificado',
+    mensagem: transmissao.mensagem, tributos: { competencia, normativa_efetiva: calculo.normativa_efetiva, antiga: calculo.antiga, nova: calculo.nova },
+    xml, criado_em: agora() };
+  lista.push(doc); salvarListaFiscal('fiscal_documentos', lista, empresaId);
+  const { xml: _xml, ...publico } = doc;
+  res.json({ sucesso: true, documento: publico, transmissao });
+}
+app.post('/api/nfce/emitir', (req, res) => emitirDocumentoFiscal(req, res, 'nfce'));
+app.post('/api/nfse/emitir', (req, res) => emitirDocumentoFiscal(req, res, 'nfse'));
+app.get('/api/fiscal/documentos', (req, res) => {
+  const lista = lerListaFiscal('fiscal_documentos', empresaIdDe(req))
+    .map(({ xml, ...d }) => d).sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)));
+  res.json({ sucesso: true, documentos: lista, transmissao: estadoTransmissaoFiscal(empresaIdDe(req)) });
+});
+app.get('/api/fiscal/documentos/:id/xml', (req, res) => {
+  const doc = lerListaFiscal('fiscal_documentos', empresaIdDe(req)).find(d => String(d.id) === String(req.params.id));
+  if (!doc) return res.status(404).send('Documento não encontrado.');
+  res.type('application/xml').send(doc.xml || '');
+});
+app.post('/api/fiscal/transmitir', (req, res) => {
+  const estado = estadoTransmissaoFiscal(empresaIdDe(req));
+  if (!estado.ativa) return res.status(409).json({ sucesso: false, erro: estado.mensagem, transmissao: estado });
+  // Camada pronta e desligada por desenho: sem cliente SEFAZ homologado
+  // (frente LeMuZ) nada e autorizado aqui — erro claro, nunca fingir.
+  return res.status(501).json({ sucesso: false, erro: 'Certificado presente, mas a transmissão SEFAZ ainda aguarda homologação. Nenhum documento foi autorizado.', transmissao: estado });
 });
 
 // Config fiscal que sai pela API: nunca certificado/senhas em claro
@@ -10054,7 +10139,10 @@ app.post('/api/fiscal/config', (req, res) => {
     cnaes_secundarios: (Array.isArray(req.body?.cnaes_secundarios) ? req.body.cnaes_secundarios : String(req.body?.cnaes_secundarios || (atual.cnaes_secundarios || []).join(',')).split(',')).map(x => fiscalReforma.mascaraCnae(x)).filter(x => fiscalReforma.cnaeValido(x)).slice(0, 20),
     normativa_fiscal: normativaNova !== null ? normativaNova : (atual.normativa_fiscal || 'automatica'),
     categoria_fiscal_padrao: String(req.body?.categoria_fiscal_padrao !== undefined ? req.body.categoria_fiscal_padrao : (atual.categoria_fiscal_padrao || '')).slice(0, 40),
-    parametros_ibscbs: (req.body?.parametros_ibscbs && typeof req.body.parametros_ibscbs === 'object') ? req.body.parametros_ibscbs : (atual.parametros_ibscbs || {})
+    parametros_ibscbs: (req.body?.parametros_ibscbs && typeof req.body.parametros_ibscbs === 'object') ? req.body.parametros_ibscbs : (atual.parametros_ibscbs || {}),
+    transmissao_ativa: req.body?.transmissao_ativa !== undefined ? !!req.body.transmissao_ativa : !!atual.transmissao_ativa,
+    tp_regime_ibscbs: String(req.body?.tp_regime_ibscbs !== undefined ? req.body.tp_regime_ibscbs : (atual.tp_regime_ibscbs || '1')).slice(0, 2),
+    cativsn: String(req.body?.cativsn !== undefined ? req.body.cativsn : (atual.cativsn || '')).replace(/\D/g, '').slice(0, 10)
   });
   if (novo.cnae_principal && !fiscalReforma.cnaeValido(novo.cnae_principal)) return res.status(400).json({ sucesso: false, erro: 'CNAE principal inválido (7 dígitos, ex.: 4712-1/00).' });
   if (normativaNova !== null && normativaNova !== String(atual.normativa_fiscal || 'automatica')) {
@@ -10095,7 +10183,8 @@ app.get('/api/fiscal/integracoes', (req, res) => {
     sucesso: true,
     ambiente: Number(cfg.ambiente || 2),
     ambiente_rotulo: Number(cfg.ambiente) === 1 ? 'Produção' : 'Homologação',
-    certificado_presente: !!cfg.certificado_base64,
+    certificado_presente: !!(cfg.certificado_base64 || process.env.FISCAL_A1_BASE64),
+    transmissao: estadoTransmissaoFiscal(empresaIdDe(req)),
     certificado_nome: cfg.certificado_nome || '',
     ecac_usuario: ehAdminTotal(req.usuario) ? (cfg.ecac_usuario || '') : '',
     ecac_configurado: !!(cfg.ecac_usuario && cfg.ecac_senha),
