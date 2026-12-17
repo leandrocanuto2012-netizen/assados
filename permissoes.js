@@ -32,7 +32,10 @@ const MODULOS_SO_ADM = ['gerente', 'controle-matriz', 'folha_pagamento', 'bot-co
 const MODULOS_IGREJAS = ['ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio'];
 const MODULOS_CONDOMINIOS = ['cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos'];
 const MODULOS_IMOBILIARIA = ['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes'];
-const MODULOS_SEGMENTOS_NOVOS = [...MODULOS_IGREJAS, ...MODULOS_CONDOMINIOS, ...MODULOS_IMOBILIARIA];
+const MODULOS_HOSPITAL = ['hosp-prontuario','hosp-leitos','hosp-agenda'];
+const MODULOS_FARMACIA = ['far-receituario','far-validade'];
+const MODULOS_VESTUARIO = ['ves-grade','ves-condicional'];
+const MODULOS_SEGMENTOS_NOVOS = [...MODULOS_IGREJAS, ...MODULOS_CONDOMINIOS, ...MODULOS_IMOBILIARIA, ...MODULOS_HOSPITAL, ...MODULOS_FARMACIA, ...MODULOS_VESTUARIO];
 const MODULOS_SEG_CORPORATIVA = ['seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto'];
 const MODULOS_POR_ROLE = {
   operador: ['pdv-usuario', 'caixa', 'ponto-usuario'],

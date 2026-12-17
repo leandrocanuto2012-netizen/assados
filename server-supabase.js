@@ -1369,7 +1369,7 @@ function identidadePublicaEmpresa(empresaId, incluirModulos) {
   // tudo como está. A escolha salva em primeiro_acesso_estado manda.
   let modulosAtivos = null;
   if (incluirModulos && id !== EMPRESA_PADRAO) {
-    try { const est = estadoPrimeiroAcesso(id); if (est && est.concluido === true && Array.isArray(est.modulos) && est.modulos.length) modulosAtivos = comModulosUniversais(est.modulos); } catch (e) {}
+    try { const est = estadoPrimeiroAcesso(id); if (est && est.concluido === true && Array.isArray(est.modulos) && est.modulos.length) modulosAtivos = comModulosTipicosDoSegmento(comModulosUniversais(est.modulos), segmentoDaEmpresa(id)); } catch (e) {}
   }
   const segmento = String(configSistema('empresa_segmento', id) || '').trim();
   return {
@@ -11972,8 +11972,15 @@ app.post('/api/seg-corporativa/panico', (req, res) => {
 const SEGMENTOS_NOVOS_COLECOES = {
   igrejas: ['membros', 'dizimos_ofertas', 'celulas', 'agenda_cultos', 'escalas', 'patrimonio'],
   condominios: ['unidades_moradores', 'taxas', 'portaria', 'areas_comuns', 'assembleias', 'manutencao', 'contratos_fornecedores'],
-  imobiliaria: ['imoveis', 'pessoas', 'contratos_locacao', 'alugueis', 'visitas', 'comissoes']
+  imobiliaria: ['imoveis', 'pessoas', 'contratos_locacao', 'alugueis', 'visitas', 'comissoes'],
+  /* Modulos tipicos 2026-12-17 (correcao dos 3 segmentos): mesmo padrao
+     aba unica/JSON por empresa das telas de segmento existentes. */
+  hospital: ['prontuarios', 'leitos', 'agenda_consultas'],
+  farmacia: ['receituario_controlado', 'validades'],
+  vestuario: ['grade_tamanhos_cores', 'condicionais']
 };
+/* Prefixo dos modulos tipicos por segmento (liberacao do master vale). */
+const PREFIXO_MODULOS_SEGMENTO = { igrejas: 'ig-', condominios: 'cond-', imobiliaria: 'imob-', hospital: 'hosp-', farmacia: 'far-', vestuario: 'ves-' };
 function lerSegmentoNovo(segmento, empresaId) {
   const dados = lerJSONConfig('segmento_' + segmento, {}, empresaId);
   const saida = {};
@@ -11987,7 +11994,15 @@ function exigirSegmentoNovo(req, res, segmento) {
   }
   if (req.usuario && req.usuario.master === true) return true;
   if (segmentoEmpresa(empresaIdDe(req)) === segmento) return true;
-  res.status(400).json({ sucesso: false, erro: 'Este módulo só vale para o segmento ' + SEGMENTOS_EMPRESA[segmento] + '. Publique o segmento em Configurações > Segmento.' });
+  /* Empresa de outro segmento com modulo tipico liberado pelo master e
+     marcado em Modulos ativos acessa igual (mesma via da Seguranca
+     Corporativa); sem liberacao continua travado. */
+  try {
+    const prefixo = PREFIXO_MODULOS_SEGMENTO[segmento];
+    const est = estadoPrimeiroAcesso(empresaIdDe(req));
+    if (prefixo && est && Array.isArray(est.modulos) && est.modulos.some(m => String(m).startsWith(prefixo))) return true;
+  } catch (e) {}
+  res.status(400).json({ sucesso: false, erro: 'Este módulo só vale para o segmento ' + SEGMENTOS_EMPRESA[segmento] + '. Publique o segmento em Configurações > Segmento ou peça a liberação do administrador.' });
   return false;
 }
 app.get('/api/segmentos-novos/:segmento', (req, res) => {
@@ -19784,14 +19799,14 @@ const MODULOS_EXTRAS_PRIMEIRO_ACESSO = {
   mercearia: ['pedidos', 'pedidos-site'],
   padaria: ['comandas', 'fichas-tecnicas', 'producao', 'producao-controle', 'pedidos', 'eventos'],
   restaurante: ['comandas', 'comandas-mesas', 'pedidos-site', 'ifood', 'fichas-tecnicas', 'producao', 'eventos'],
-  vestuario: ['pedidos', 'pedidos-site'],
+  vestuario: ['pedidos', 'pedidos-site', 'ves-grade', 'ves-condicional'],
   autopecas: ['ordens-servico', 'estoque-wms', 'transporte'],
-  farmacia: ['estoque-wms'],
+  farmacia: ['estoque-wms', 'far-receituario', 'far-validade'],
   papelaria: [],
   eletronicos: ['ordens-servico', 'estoque-wms'],
   moveis: ['pedidos', 'ordens-servico', 'transporte'],
   pizzaria: ['comandas', 'comandas-mesas', 'pedidos', 'pedidos-site', 'ifood', 'fichas-tecnicas', 'producao', 'eventos'],
-  hospital: ['estoque-wms', 'ordens-servico'],
+  hospital: ['estoque-wms', 'ordens-servico', 'hosp-prontuario', 'hosp-leitos', 'hosp-agenda'],
   seguranca_corporativa: ['seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto'],
   igrejas: ['ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio'],
   condominios: ['cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos'],
@@ -19808,14 +19823,14 @@ const MODULOS_PADRAO_SEGMENTO_SRV = {
   mercearia:[..._COMERCIO_SRV,'pedidos'],
   padaria:[..._COMERCIO_SRV,'comandas','fichas-tecnicas','producao','producao-controle','pedidos','eventos'],
   restaurante:[..._COMERCIO_SRV,'comandas','comandas-mesas','ifood','fichas-tecnicas','producao','eventos'],
-  vestuario:[..._COMERCIO_SRV,'pedidos'],
+  vestuario:[..._COMERCIO_SRV,'pedidos','ves-grade','ves-condicional'],
   autopecas:[..._COMERCIO_SRV,'ordens-servico','estoque-wms'],
-  farmacia:[..._COMERCIO_SRV,'estoque-wms'],
+  farmacia:[..._COMERCIO_SRV,'estoque-wms','far-receituario','far-validade'],
   papelaria:[..._COMERCIO_SRV],
   eletronicos:[..._COMERCIO_SRV,'ordens-servico','estoque-wms'],
   moveis:[..._COMERCIO_SRV,'pedidos','ordens-servico'],
   pizzaria:[..._COMERCIO_SRV,'comandas','comandas-mesas','pedidos','ifood','fichas-tecnicas','producao','eventos'],
-  hospital:[..._GESTAO_SRV,'estoque-wms','ordens-servico','patrimonio','compras','estoque'],
+  hospital:[..._GESTAO_SRV,'estoque-wms','ordens-servico','patrimonio','compras','estoque','hosp-prontuario','hosp-leitos','hosp-agenda'],
   seguranca_corporativa:_SEG_SRV,
   igrejas:[..._GESTAO_SRV,'ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio','eventos','patrimonio'],
   condominios:[..._GESTAO_SRV,'cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos','patrimonio','boletos','notas-fiscais','compras'],
@@ -19829,6 +19844,24 @@ const MODULOS_PADRAO_SEGMENTO_SRV = {
 const MODULOS_UNIVERSAIS_SRV = ['pedidos-site', 'bot-config', 'bot-celular', 'ia-vendas', 'meta-ia'];
 function comModulosUniversais(modulos){
   return [...new Set([...(Array.isArray(modulos) ? modulos : []), ...MODULOS_UNIVERSAIS_SRV])];
+}
+/* Modulos tipicos por segmento (correcao 2026-12-17, decisao do dono:
+   vale tambem para empresa ja criada): servidor soma os tipicos do
+   proprio segmento aos modulos ativos, sem apagar selecao salva e sem
+   ativar para outro segmento. Nao fura trava de liberacao/master: fora
+   do segmento continua so com liberacao. Salvar modulos nao desliga
+   (mesmo espirito dos universais). */
+const MODULOS_TIPICOS_SEGMENTO_SRV = {
+  hospital: ['hosp-prontuario', 'hosp-leitos', 'hosp-agenda'],
+  farmacia: ['far-receituario', 'far-validade'],
+  vestuario: ['ves-grade', 'ves-condicional']
+};
+function comModulosTipicosDoSegmento(modulos, segmento){
+  const tipicos = MODULOS_TIPICOS_SEGMENTO_SRV[String(segmento || '').trim()] || [];
+  return [...new Set([...(Array.isArray(modulos) ? modulos : []), ...tipicos])];
+}
+function segmentoDaEmpresa(empresaId){
+  try { return String(configSistema('empresa_segmento', empresaId) || (estadoPrimeiroAcesso(empresaId) || {}).segmento || '').trim(); } catch(e){ return ''; }
 }
 function modulosLiberadosMaster(empresaId){
   try { const v=JSON.parse(configSistema('modulos_liberados_master', empresaId)||'[]'); return Array.isArray(v)?v.map(String):[]; } catch(e){ return []; }
@@ -19899,7 +19932,9 @@ const DEPENDENCIAS_MODULOS_PRIMEIRO_ACESSO = {
   'cond-manutencao': ['cond-unidades', 'checklists'], 'cond-contratos': ['fornecedores', 'contas'],
   'imob-contratos': ['imob-imoveis', 'imob-pessoas'],
   'imob-alugueis': ['imob-contratos', 'contas'], 'imob-visitas': ['imob-imoveis', 'agenda'],
-  'imob-comissoes': ['imob-contratos', 'contas', 'corretores']
+  'imob-comissoes': ['imob-contratos', 'contas', 'corretores'],
+  'hosp-leitos': ['hosp-prontuario'], 'hosp-agenda': ['hosp-prontuario', 'agenda'],
+  'far-validade': ['estoque'], 'ves-condicional': ['clientes', 'estoque']
 };
 function fecharDependenciasPrimeiroAcesso(modulos, permitidos) {
   const resultado = new Set(modulos);
@@ -19936,7 +19971,7 @@ app.get('/api/primeiro-acesso', (req, res) => {
     concluido: estado.concluido === true,
     segmento: segmento || null,
     segmentos: SEGMENTOS_EMPRESA,
-    modulos: estado.concluido === true && Array.isArray(estado.modulos) ? comModulosUniversais(estado.modulos) : (Array.isArray(estado.modulos) ? estado.modulos : []),
+    modulos: estado.concluido === true && Array.isArray(estado.modulos) ? comModulosTipicosDoSegmento(comModulosUniversais(estado.modulos), segmento) : (Array.isArray(estado.modulos) ? estado.modulos : []),
     modulos_universais: MODULOS_UNIVERSAIS_SRV,
     modulos_do_segmento: segmento ? modulosDoSegmentoPrimeiroAcesso(segmento) : [],
     modulos_liberados: modulosLiberadosMaster(empresaId),
@@ -19963,7 +19998,7 @@ app.post('/api/primeiro-acesso/concluir', async (req, res) => {
   }
   // Dashboard e Configurações sempre ficam: sem eles o ADM não volta
   // para ajustar módulos/permissões depois.
-  for (const essencial of ['dashboard', 'configuracoes', ...MODULOS_UNIVERSAIS_SRV]) {
+  for (const essencial of ['dashboard', 'configuracoes', ...MODULOS_UNIVERSAIS_SRV, ...(MODULOS_TIPICOS_SEGMENTO_SRV[segmento] || [])]) {
     if (!modulos.includes(essencial)) modulos.push(essencial);
   }
   const filtroPadrao = filtrarModulosForaPadrao(req, empresaId, segmento, modulos);
@@ -20062,7 +20097,7 @@ app.post('/api/primeiro-acesso/modulos', async (req, res) => {
   const permitidos = catalogoGeralModulos(); // qualquer modulo, qualquer segmento
   let modulos = fecharDependenciasPrimeiroAcesso([...new Set((Array.isArray(b.modulos) ? b.modulos : []).map(m => String(m || '').trim()).filter(m => permitidos.includes(m)))], permitidos);
   if (!modulos.length) return res.status(400).json({ sucesso: false, erro: 'Escolha pelo menos um módulo para utilizar.' });
-  for (const essencial of ['dashboard', 'configuracoes', ...MODULOS_UNIVERSAIS_SRV]) if (!modulos.includes(essencial)) modulos.push(essencial);
+  for (const essencial of ['dashboard', 'configuracoes', ...MODULOS_UNIVERSAIS_SRV, ...(MODULOS_TIPICOS_SEGMENTO_SRV[segmento] || [])]) if (!modulos.includes(essencial)) modulos.push(essencial);
   const filtroPadraoMod = filtrarModulosForaPadrao(req, empresaId, segmento, modulos);
   modulos = filtroPadraoMod.modulos;
   const estado = { ...anterior, concluido: true, segmento, modulos, faixa_funcionarios: anterior.faixa_funcionarios || '1-2', atualizado_em: agora(), por_matricula: (req.usuario && req.usuario.matricula) || null };
