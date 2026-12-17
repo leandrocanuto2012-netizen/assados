@@ -1309,6 +1309,21 @@ function empresaConfereNomeLogin(empresaId, nomeDigitado) {
   if (!alvo) return false;
   return nomesEmpresaParaLogin(empresaId).includes(alvo);
 }
+// Login (2026-12-17): empresa obrigatória, digitada pelo usuário —
+// nome (tolerante), código da loja (slug) ou código numérico da
+// empresa. Nunca lista/autocompleta empresas cadastradas no login.
+function empresaConfereLogin(empresaId, digitado) {
+  const bruto = String(digitado || '').trim().toLowerCase();
+  if (!bruto) return false;
+  const id = empresaIdDe(empresaId);
+  if (bruto === String(id)) return true;
+  if (bruto === slugLojaEmpresa(id).toLowerCase()) return true;
+  return empresaConfereNomeLogin(id, digitado);
+}
+function textoConfereLogin(valor, digitado) {
+  const alvo = normalizarNomeEmpresaLogin(digitado);
+  return !!alvo && normalizarNomeEmpresaLogin(valor) === alvo;
+}
 function slugLojaEmpresa(empresaId) {
   const id = empresaIdDe(empresaId);
   const base = slugBaseLoja(nomePublicoEmpresa(id));
@@ -5867,13 +5882,13 @@ async function concluirLoginFuncionario(req, res, f, extraDoisFatores) {
     const escolhida = Number((req.body || {}).empresa_id) || Number(req._masterEmpresaDestino) || 0;
     const empresas = listaEmpresasMaster();
     if (!escolhida || !empresas.some(e => e.empresa_id === escolhida)) {
-      return res.json({
-        sucesso: true,
+      // Sem lista de empresas na tela/resposta de login (2026-12-17):
+      // o master digita nome/código da empresa no campo Empresa.
+      return res.status(409).json({
+        sucesso: false,
         master: true,
-        requer_escolha_empresa: true,
-        requer_escolha_empresa_master: true,
-        empresas,
-        erro: 'Master: escolha a empresa para entrar.'
+        requer_nome_empresa: true,
+        erro: 'Informe a empresa (nome ou código) para entrar.'
       });
     }
     empresaDestinoId = escolhida;
@@ -5914,7 +5929,6 @@ async function concluirLoginFuncionario(req, res, f, extraDoisFatores) {
     plataforma_admin: ehPlataformaAdmin(f),
     admin_geral: false,
     master: ehMaster,
-    empresas_master: ehMaster ? listaEmpresasMaster() : undefined,
     dois_fatores: { ...statusDoisFatoresDe(f), ...(extraDoisFatores || {}) }
   });
 }
@@ -6482,8 +6496,9 @@ async function loginSeguro(req, res) {
   const senhaConfereLogin = (hash) => verificarSenha(hash, senha)
     || (senhaBruta !== senha && verificarSenha(hash, senhaBruta));
   
-  if (!matricula || !senha || matricula.length > 100 || senha.length > 200) {
-    return res.status(400).json({ sucesso: false, erro: 'Informe matrícula e senha.' });
+  const empresaDigitada = String(body.nome_empresa || body.empresa_nome || body.empresa || body.empresa_codigo || body.codigo_empresa || '').trim().slice(0, 200);
+  if (!empresaDigitada || !matricula || !senha || matricula.length > 100 || senha.length > 200) {
+    return res.status(400).json({ sucesso: false, requer_nome_empresa: true, erro: 'Informe a empresa (nome ou código), a matrícula e a senha.' });
   }
 
   console.log('[LOGIN] Tentativa matricula:', matricula, 'senha recebida:', senha ? '***' : 'vazia');
@@ -6554,34 +6569,26 @@ async function loginSeguro(req, res) {
   // mesmo que exista ADM com a mesma senha em outra empresa.
   const masterConfere = conferem.find(x => ehMasterFuncionario(x)) || null;
   if (masterConfere) {
-    f = masterConfere;
-  } else if (empresasConferem.length > 1) {
-    // Matrícula repetida (2026-12-15): NUNCA listar as empresas. O
-    // usuário digita o nome da empresa dele e o sistema confere
-    // matrícula + senha + nome, sem revelar quais empresas existem.
-    // empresa_id vindo do navegador é ignorado para funcionário comum
-    // (só o master escolhe empresa, pelo fluxo dele).
-    const nomeEmpresaDigitado = String(body.nome_empresa || body.empresa_nome || '').trim();
-    if (!nomeEmpresaDigitado) {
-      return res.status(409).json({
-        sucesso: false,
-        requer_nome_empresa: true,
-        erro: 'Digite o nome da sua empresa para entrar.'
-      });
+    // Master digita a empresa que quer visitar (nome/código); nenhuma
+    // lista de empresas é devolvida no login. Troca depois, já
+    // autenticado, segue no painel.
+    const destino = listaEmpresasMaster().find(e => empresaConfereLogin(e.empresa_id, empresaDigitada));
+    if (!destino) {
+      return res.status(409).json({ sucesso: false, requer_nome_empresa: true, erro: 'Empresa, matrícula ou senha não conferem. Confira os dados e tente novamente.' });
     }
-    const empresasDoNome = empresasConferem.filter(id => empresaConfereNomeLogin(id, nomeEmpresaDigitado));
+    req._masterEmpresaDestino = destino.empresa_id;
+    f = masterConfere;
+  } else if (conferem.length) {
+    const empresasDoNome = empresasConferem.filter(id => empresaConfereLogin(id, empresaDigitada));
     if (empresasDoNome.length === 1) {
       f = conferem.find(x => empresaIdDe(x) === empresasDoNome[0]) || null;
+    } else if (empresasDoNome.length > 1) {
+      return res.status(409).json({ sucesso: false, requer_nome_empresa: true, erro: 'Informe o código da sua empresa para entrar.' });
     } else {
-      return res.status(409).json({
-        sucesso: false,
-        requer_escolha_empresa: true,
-        empresas: empresasConferem.map(id => ({ empresa_id: id, nome: nomePublicoEmpresa(id) })),
-        erro: 'Esta matrícula existe em mais de uma empresa. Escolha a empresa para entrar.'
-      });
+      return res.status(409).json({ sucesso: false, requer_nome_empresa: true, erro: 'Empresa, matrícula ou senha não conferem. Confira os dados e tente novamente.' });
     }
   } else {
-    f = conferem[0] || null;
+    f = null;
   }
   console.log('[LOGIN] Funcionario encontrado?', !!f, f ? f.matricula : 'nenhum');
   // Diretoria de grupo (sql/25): mesma tela de login, login próprio fora
@@ -6591,7 +6598,7 @@ async function loginSeguro(req, res) {
   const diretoresCandidatos = GRUPOS_MIGRACAO_OK
     ? (DB.grupo_diretores || []).filter(d => d.matricula === matricula && d.ativo !== false && grupoPorId(d.grupo_id) && grupoPorId(d.grupo_id).ativo !== false)
     : [];
-  const diretor = !f ? (diretoresCandidatos.find(d => verificarSenha(d.senha_hash, senha)) || null) : null;
+  const diretor = !f ? (diretoresCandidatos.find(d => verificarSenha(d.senha_hash, senha) && (textoConfereLogin(grupoPorId(d.grupo_id)?.nome, empresaDigitada) || empresaDigitada === String(d.grupo_id))) || null) : null;
   if (diretor) {
     if (diretor.bloqueado_ate && new Date(diretor.bloqueado_ate).getTime() > Date.now()) {
       const minutos = Math.ceil((new Date(diretor.bloqueado_ate).getTime() - Date.now()) / 60000);
@@ -6649,19 +6656,11 @@ async function loginSeguro(req, res) {
     }
     const conferemCorretor = corretoresCandidatos.filter(x => senhaConfereLogin(x.corretor.senha_hash));
     if (conferemCorretor.length) {
-      let escolhido = null;
-      const empresasCorretor = [...new Set(conferemCorretor.map(x => x.empresaId))];
-      if (empresasCorretor.length > 1) {
-        const nomeEmpresaDigitado = String(body.nome_empresa || body.empresa_nome || '').trim();
-        if (!nomeEmpresaDigitado) {
-          return res.status(409).json({ sucesso: false, requer_nome_empresa: true, erro: 'Digite o nome da sua empresa para entrar.' });
-        }
-        const doNome = conferemCorretor.filter(x => empresaConfereNomeLogin(x.empresaId, nomeEmpresaDigitado));
-        if (doNome.length !== 1) {
-          return res.status(409).json({ sucesso: false, requer_nome_empresa: true, erro: 'Nome da empresa não confere. Digite o nome da sua empresa para entrar.' });
-        }
-        escolhido = doNome[0];
-      } else escolhido = conferemCorretor[0];
+      const doNome = conferemCorretor.filter(x => empresaConfereLogin(x.empresaId, empresaDigitada));
+      if (doNome.length !== 1) {
+        return res.status(409).json({ sucesso: false, requer_nome_empresa: true, erro: 'Empresa, matrícula ou senha não conferem. Confira os dados e tente novamente.' });
+      }
+      const escolhido = doNome[0];
       const c = escolhido.corretor;
       if (c.bloqueado_ate && new Date(c.bloqueado_ate).getTime() > Date.now()) {
         const minutos = Math.ceil((new Date(c.bloqueado_ate).getTime() - Date.now()) / 60000);
@@ -6709,7 +6708,7 @@ async function loginSeguro(req, res) {
   // das empresas; só entra se nenhum funcionário/corretor conferiu.
   if (!f) {
     const paisCandidatos = lerEmpresasPai().pais.filter(x => String(x.login||'').trim().toLowerCase() === matricula.toLowerCase() && x.ativo !== false);
-    const pai = paisCandidatos.find(x => senhaConfereLogin(x.senha_hash)) || null;
+    const pai = paisCandidatos.find(x => senhaConfereLogin(x.senha_hash) && (textoConfereLogin(x.nome, empresaDigitada) || empresaDigitada === String(x.id))) || null;
     if (pai) {
       if (pai.bloqueado_ate && new Date(pai.bloqueado_ate).getTime() > Date.now()) {
         const minutos = Math.ceil((new Date(pai.bloqueado_ate).getTime() - Date.now()) / 60000);
@@ -6738,7 +6737,8 @@ async function loginSeguro(req, res) {
   // Contador de bloqueio por (matrícula, empresa): só as empresas dos
   // candidatos entram; matrícula desconhecida conta na empresa padrão,
   // como antes.
-  const empresasAlvo = candidatos.length ? [...new Set(candidatos.map(x => empresaIdDe(x)))] : [EMPRESA_PADRAO];
+  const empresasDigitadas = candidatos.length ? [...new Set(candidatos.map(x => empresaIdDe(x)).filter(id => empresaConfereLogin(id, empresaDigitada)))] : [];
+  const empresasAlvo = empresasDigitadas.length ? empresasDigitadas : [EMPRESA_PADRAO];
   let estados;
   try { estados = await obterSegurancasLogin(matricula, empresasAlvo); }
   catch (e) {
@@ -6885,7 +6885,7 @@ async function loginSeguro(req, res) {
     }
     const { token: tokenDesafio, desafio } = criarDesafioDoisFatores(f);
     desafio.horario_acesso = req._horarioAcesso || null;
-    desafio.empresa_destino_id = Number(body.empresa_id) || null;
+    desafio.empresa_destino_id = Number(req._masterEmpresaDestino) || null;
     return res.json({
       sucesso: true,
       requer_dois_fatores: true,

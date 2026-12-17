@@ -53,17 +53,17 @@ input:focus{border-color:#d4a72c;box-shadow:0 0 0 3px rgba(212,167,44,.18)}
 <div class="login-box">
   <div class="selos"><span class="selo">LcA-ERP</span><span class="selo neutro">LGPD Ativo</span><span class="selo neutro">Grupo LcAdvisory</span></div>
   <div class="marca"><div class="marca-icone">LcA</div><h1>Entrar no <span class="dourado">LcA-ERP</span></h1></div>
-  <p class="sub">Portal da equipe — acesso com matrícula e senha</p>
+  <p class="sub">Portal da equipe — acesso com empresa, matrícula e senha</p>
+  <div id="wrapNomeEmpresa">
+    <label>Empresa (nome ou código)</label>
+    <input id="nomeEmpresaLogin" placeholder="Digite o nome ou código da sua empresa" autocomplete="off" maxlength="200">
+  </div>
   <label id="lblMat">Matrícula</label>
   <input id="mat" placeholder="Informe sua matrícula" autocomplete="username">
   <label id="lblSen">Senha</label>
   <div class="senha-wrap" id="wrapSen">
     <input id="sen" type="password" placeholder="Sua senha" autocomplete="current-password">
     <button id="btnOlho" type="button" onclick="document.getElementById('sen').type=document.getElementById('sen').type==='password'?'text':'password'">👁️</button>
-  </div>
-  <div id="wrapNomeEmpresa" style="display:none">
-    <label>Nome da sua empresa</label>
-    <input id="nomeEmpresaLogin" placeholder="Digite o nome da sua empresa" autocomplete="organization" maxlength="200">
   </div>
   <div id="wrapCodigoLiberacao" style="display:none">
     <label>Código de liberação (fora de horário)</label>
@@ -81,7 +81,7 @@ input:focus{border-color:#d4a72c;box-shadow:0 0 0 3px rgba(212,167,44,.18)}
   </div>
   <div id="error"></div>
   <div id="ok"></div>
-  <div class="hint">Use as credenciais fornecidas pela administração. A diretoria de grupo de empresas entra aqui também, com o login próprio dela.</div>
+  <div class="hint">Use as credenciais fornecidas pela administração. Diretoria de grupo e parceiros entram aqui também: no campo Empresa, digite o nome do grupo ou da sua empresa.</div>
   <a class="link-voltar" href="/criar-conta.html"><strong>Participe do piloto grátis</strong></a>
   <a class="link-voltar" href="/solicitar-senha.html">Bloqueei minha senha / esqueci a senha</a>
   <a class="link-voltar" href="/erp.html">Conheça o <strong>LcA-ERP</strong> — sistema de gestão para comércio</a>
@@ -100,24 +100,6 @@ function sair(){
   document.getElementById('ok').textContent='';
 }
 
-// Horário do cadastro da empresa (criado_em real do banco), sempre
-// em America/Sao_Paulo; sem criado_em válido mostra "—".
-function dataHoraCadastroEmpresa(iso){
-  if(!iso) return '—';
-  var d=new Date(iso);
-  if(isNaN(d)) return '—';
-  try{
-    return new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).format(d);
-  }catch(e){ return '—'; }
-}
-// Botão da escolha de empresa do master: nome + detalhe + cadastro,
-// com o rótulo em nó próprio para o i18n traduzir (pt/en/es).
-function preencherBotaoEmpresaMaster(b, emp, detalhe){
-  b.textContent='';
-  b.appendChild(document.createTextNode((emp.nome||('Empresa '+emp.empresa_id))+(detalhe?' — '+detalhe+' · ': ' — ')));
-  var rotulo=document.createElement('span'); rotulo.textContent='Cadastrada em'; b.appendChild(rotulo);
-  b.appendChild(document.createTextNode(' '+dataHoraCadastroEmpresa(emp.criado_em)));
-}
 var desafio2FA=null;
 function concluirLogin(j){
   const err=document.getElementById('error');
@@ -144,7 +126,7 @@ function concluirLogin(j){
 }
 function mostrarPasso2(j){
   desafio2FA=j.desafio;
-  ['lblMat','mat','lblSen','wrapSen','wrapCodigoLiberacao','btnEntrar'].forEach(function(id){
+  ['wrapNomeEmpresa','lblMat','mat','lblSen','wrapSen','wrapCodigoLiberacao','btnEntrar'].forEach(function(id){
     var el=document.getElementById(id); if(el) el.style.display='none';
   });
   document.getElementById('passo2').style.display='block';
@@ -165,7 +147,7 @@ function mostrarPasso2(j){
 function cancelar2FA(){
   desafio2FA=null;
   document.getElementById('passo2').style.display='none';
-  ['lblMat','mat','lblSen','wrapSen','wrapCodigoLiberacao','btnEntrar'].forEach(function(id){
+  ['wrapNomeEmpresa','lblMat','mat','lblSen','wrapSen','wrapCodigoLiberacao','btnEntrar'].forEach(function(id){
     var el=document.getElementById(id); if(el) el.style.display='';
   });
   var btn=document.getElementById('btnEntrar'); btn.disabled=false; btn.textContent='Entrar';
@@ -186,34 +168,6 @@ async function confirmarCodigo2FA(){
     const j=await r.json().catch(()=>({}));
     if(!r.ok||!j.sucesso) throw new Error(j.erro||'Código inválido ou expirado.');
     desafio2FA=null;
-    if(j.requer_escolha_empresa_master && Array.isArray(j.empresas) && j.empresas.length){
-      document.getElementById('passo2').style.display='none';
-      ['lblMat','mat','lblSen','wrapSen','btnEntrar'].forEach(function(id){
-        var el=document.getElementById(id); if(el) el.style.display='';
-      });
-      var mat=document.getElementById('mat').value.trim();
-      var sen=document.getElementById('sen').value.trim();
-      err.innerHTML='';
-      var txt=document.createElement('div'); txt.textContent=j.erro||'Master: escolha a empresa para entrar.'; err.appendChild(txt);
-      j.empresas.forEach(function(emp){
-        var b=document.createElement('button'); b.type='button';
-        b.style.cssText='display:block;width:100%;text-align:left;margin:8px 0 0;padding:12px 14px;border-radius:12px;border:1.5px solid rgba(212,167,44,.45);background:rgba(212,167,44,.08);font-weight:700;cursor:pointer;color:#f5e9c8';
-        var detalhe=[emp.segmento_rotulo, emp.plano?('Plano '+emp.plano):'', emp.trial_ate?'Piloto grátis':''].filter(Boolean).join(' · ');
-        preencherBotaoEmpresaMaster(b, emp, detalhe);
-        b.onclick=async function(){
-          try{
-            var r2=await fetch('/api/login?_cb='+Date.now(),{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({matricula:mat,senha:sen,empresa_id:emp.empresa_id}),cache:'no-store'});
-            var j2=await r2.json().catch(function(){return{};});
-            if(!r2.ok||!j2.sucesso) throw new Error(j2.erro||'Não foi possível entrar agora.');
-            if(j2.requer_dois_fatores && j2.desafio){ mostrarPasso2(j2); return; }
-            concluirLogin(j2);
-          }catch(e2){ err.textContent=e2.message||'Não foi possível entrar agora.'; }
-        };
-        err.appendChild(b);
-      });
-      btn.disabled=false; btn.textContent='Confirmar código';
-      return;
-    }
     concluirLogin(j);
   }catch(e){
     err.textContent=e.message||'Código inválido ou expirado.';
@@ -241,20 +195,19 @@ async function enviarEmail2FA(){
   }
 }
 async function fazerLogin(){
+  const empresa=document.getElementById('nomeEmpresaLogin').value.trim();
   const mat=document.getElementById('mat').value.trim();
   const sen=document.getElementById('sen').value.trim();
   const err=document.getElementById('error');
   const ok=document.getElementById('ok');
   const btn=document.getElementById('btnEntrar');
   err.textContent=''; ok.textContent='';
-  if(!mat||!sen){ err.textContent='Informe matrícula e senha.'; return; }
+  if(!empresa||!mat||!sen){ err.textContent='Informe a empresa (nome ou código), a matrícula e a senha.'; return; }
   btn.disabled=true; btn.textContent='Entrando...';
   err.textContent='';
   try{
     const codLib=document.getElementById('codLiberacao').value.trim();
-    const nomeEmpresa=document.getElementById('nomeEmpresaLogin').value.trim();
-    const corpoLogin={matricula:mat,senha:sen};
-    if(nomeEmpresa) corpoLogin.nome_empresa=nomeEmpresa;
+    const corpoLogin={nome_empresa:empresa,matricula:mat,senha:sen};
     if(codLib) corpoLogin.codigo_liberacao=codLib;
     const r=await fetch('/api/login?_cb='+Date.now(),{method:'POST',credentials:'include',headers:{'Content-Type':'application/json','Cache-Control':'no-cache'},body:JSON.stringify(corpoLogin),cache:'no-store'});
     const text=await r.text();
@@ -274,37 +227,10 @@ async function fazerLogin(){
     if(j.requer_nome_empresa){
       // Matrícula repetida: nunca listar empresas — só o campo para
       // digitar o nome da própria empresa e tentar de novo.
-      document.getElementById('wrapNomeEmpresa').style.display='block';
-      err.textContent=j.erro||'Digite o nome da sua empresa para entrar.';
+      err.textContent=j.erro||'Informe a empresa (nome ou código) para entrar.';
       ok.textContent='';
       btn.disabled=false; btn.textContent='Entrar';
       document.getElementById('nomeEmpresaLogin').focus();
-      return;
-    }
-    if(j.requer_escolha_empresa_master && Array.isArray(j.empresas) && j.empresas.length){
-      btn.disabled=false; btn.textContent='Entrar';
-      err.innerHTML='';
-      var txt=document.createElement('div'); txt.textContent=j.erro||'Escolha a empresa para entrar.'; err.appendChild(txt);
-      j.empresas.forEach(function(emp){
-        var b=document.createElement('button'); b.type='button';
-        b.style.cssText='display:block;width:100%;text-align:left;margin:8px 0 0;padding:12px 14px;border-radius:12px;border:1.5px solid rgba(212,167,44,.45);background:rgba(212,167,44,.08);font-weight:700;cursor:pointer;color:#f5e9c8';
-        var detalhe=[emp.segmento_rotulo, emp.plano?('Plano '+emp.plano):'', emp.trial_ate?'Piloto grátis':''].filter(Boolean).join(' · ');
-        preencherBotaoEmpresaMaster(b, emp, detalhe);
-        b.onclick=async function(){
-          btn.disabled=true; btn.textContent='Entrando...';
-          try{
-            var corpo2={matricula:mat,senha:sen,empresa_id:emp.empresa_id};
-            if(codLib) corpo2.codigo_liberacao=codLib;
-            var r2=await fetch('/api/login?_cb='+Date.now(),{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify(corpo2),cache:'no-store'});
-            var j2=await r2.json().catch(function(){return{};});
-            if(j2.requer_codigo_liberacao){ document.getElementById('wrapCodigoLiberacao').style.display='block'; err.textContent=j2.erro||''; btn.disabled=false; btn.textContent='Entrar'; return; }
-            if(!r2.ok||!j2.sucesso) throw new Error(j2.erro||'Não foi possível entrar agora.');
-            if(j2.requer_dois_fatores && j2.desafio){ mostrarPasso2(j2); return; }
-            concluirLogin(j2);
-          }catch(e2){ err.textContent=e2.message||'Não foi possível entrar agora.'; btn.disabled=false; btn.textContent='Entrar'; }
-        };
-        err.appendChild(b);
-      });
       return;
     }
     if(!r.ok){ throw new Error(j.erro||'Não foi possível entrar agora.'); }
