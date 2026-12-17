@@ -3980,7 +3980,7 @@ app.get('/api/ponte-edras/diagnostico', async (req, res) => {
     return res.status(403).json({ erro: 'Empresa não autorizou o EDRAS 360°' });
   }
   const diagnostico = ponteEdras.montarDiagnostico({
-    empresa: { id: empresa.id, nome: nomePublicoEmpresa(empresa.id) },
+    empresa: { id: empresa.id, nome: nomePublicoEmpresa(empresa.id), ...empresaFiscal(empresa.id) },
     estado,
     dados: {
       vendas: daEmpresa(empresa.id, DB.vendas || []),
@@ -4701,7 +4701,7 @@ async function autenticarConectorIa(req, res, escopoExigido) {
 }
 function diagnosticoConectorIa(empresa) {
   return ponteEdras.montarDiagnostico({
-    empresa: { id: empresa.id, nome: nomePublicoEmpresa(empresa.id) },
+    empresa: { id: empresa.id, nome: nomePublicoEmpresa(empresa.id), ...empresaFiscal(empresa.id) },
     estado: { autorizado: true, autorizado_em: null },
     dados: {
       vendas: daEmpresa(empresa.id, DB.vendas || []),
