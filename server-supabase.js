@@ -19777,7 +19777,7 @@ const SEGMENTOS_ALIMENTACAO = ['acougue', 'mercearia', 'padaria', 'restaurante']
 // primeiro_acesso_estado, JSON por empresa) — nunca no aparelho.
 // Empresa 1 (piloto, já em operação) e sessão master não passam pelo
 // assistente; funcionário comum também não (quem configura é o ADM).
-const MODULOS_BASE_PRIMEIRO_ACESSO = ['dashboard', 'caixa', 'pdv', 'vendas', 'pedidos-site', 'estoque', 'compras', 'contas', 'financeiro', 'fluxo-caixa', 'notas-fiscais', 'notas', 'boletos', 'clientes', 'crm', 'clientes-crm', 'crm_leads', 'funcionarios', 'ponto', 'meeting', 'agenda', 'post-its', 'calculadora', 'configuracoes', 'integracoes', 'transporte', 'patrimonio', 'imoveis', 'unidades', 'seguranca', 'corretores', 'ia-vendas', 'meta-ia'];
+const MODULOS_BASE_PRIMEIRO_ACESSO = ['dashboard', 'caixa', 'pdv', 'vendas', 'pedidos-site', 'estoque', 'compras', 'contas', 'financeiro', 'fluxo-caixa', 'notas-fiscais', 'notas', 'boletos', 'clientes', 'crm', 'clientes-crm', 'crm_leads', 'funcionarios', 'ponto', 'meeting', 'agenda', 'post-its', 'calculadora', 'configuracoes', 'integracoes', 'transporte', 'patrimonio', 'imoveis', 'unidades', 'seguranca', 'corretores', 'ia-vendas', 'meta-ia', 'bot-config', 'bot-celular'];
 const MODULOS_ALIMENTACAO_PRIMEIRO_ACESSO = ['comandas', 'comandas-mesas', 'fichas-tecnicas', 'ordens-servico', 'producao', 'producao-controle'];
 const MODULOS_EXTRAS_PRIMEIRO_ACESSO = {
   acougue: ['comandas', 'pedidos', 'fichas-tecnicas', 'producao', 'producao-controle', 'eventos'],
@@ -19800,7 +19800,7 @@ const MODULOS_EXTRAS_PRIMEIRO_ACESSO = {
 };
 const FAIXAS_FUNCIONARIOS_PRIMEIRO_ACESSO = ['1-2', '3-5', '6-500', 'mais-500'];
 /* Padrao pertinente por segmento (regra do dono 2026-12-17) — espelha dashboard. */
-const _GESTAO_SRV=['dashboard','configuracoes','clientes','crm','funcionarios','ponto','contas','financeiro','fluxo-caixa','agenda','meeting','post-its','calculadora','pedidos-site','integracoes','seguranca','unidades'];
+const _GESTAO_SRV=['dashboard','configuracoes','clientes','crm','funcionarios','ponto','contas','financeiro','fluxo-caixa','agenda','meeting','post-its','calculadora','pedidos-site','bot-config','bot-celular','ia-vendas','meta-ia','integracoes','seguranca','unidades'];
 const _COMERCIO_SRV=[..._GESTAO_SRV,'caixa','pdv','vendas','estoque','compras','boletos','notas-fiscais','notas','clientes-crm','crm_leads','patrimonio','transporte','ia-vendas','meta-ia'];
 const _SEG_SRV=[..._GESTAO_SRV,'seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto','transporte','patrimonio','clientes-crm','crm_leads','boletos','notas-fiscais'];
 const MODULOS_PADRAO_SEGMENTO_SRV = {

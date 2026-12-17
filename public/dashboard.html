@@ -1747,7 +1747,7 @@ const MODULOS_ALIMENTACAO = ['comandas', 'comandas-mesas', 'fichas-tecnicas', 'o
 /* Mapa de módulos essenciais por segmento (aba Segmento). Base = o que
    todo comércio usa; extras = o essencial de cada segmento. Os módulos
    de alimentação valem para todo segmento de alimentação. */
-const MODULOS_BASE = ['dashboard', 'caixa', 'pdv', 'vendas', 'pedidos-site', 'estoque', 'compras', 'contas', 'financeiro', 'fluxo-caixa', 'notas-fiscais', 'notas', 'boletos', 'clientes', 'crm', 'clientes-crm', 'crm_leads', 'funcionarios', 'ponto', 'meeting', 'agenda', 'post-its', 'calculadora', 'configuracoes', 'integracoes', 'transporte', 'patrimonio', 'imoveis', 'unidades', 'seguranca', 'corretores', 'ia-vendas', 'meta-ia'];
+const MODULOS_BASE = ['dashboard', 'caixa', 'pdv', 'vendas', 'pedidos-site', 'estoque', 'compras', 'contas', 'financeiro', 'fluxo-caixa', 'notas-fiscais', 'notas', 'boletos', 'clientes', 'crm', 'clientes-crm', 'crm_leads', 'funcionarios', 'ponto', 'meeting', 'agenda', 'post-its', 'calculadora', 'configuracoes', 'integracoes', 'transporte', 'patrimonio', 'imoveis', 'unidades', 'seguranca', 'corretores', 'ia-vendas', 'meta-ia', 'bot-config', 'bot-celular'];
 const MODULOS_EXTRAS_SEGMENTO = {
   acougue: ['comandas', 'pedidos', 'fichas-tecnicas', 'producao', 'producao-controle', 'eventos'],
   mercearia: ['pedidos', 'pedidos-site'],
@@ -1779,7 +1779,7 @@ const SEGMENTOS_PADRAO = ['acougue', 'mercearia'];
 /* Padrao pertinente por segmento (regra do dono 2026-12-17): catalogo
    completo aparece para selecionar; pre-marcado so o pertinente;
    fora do padrao so com liberacao do ADM/master. */
-const _GESTAO=['dashboard','configuracoes','clientes','crm','funcionarios','ponto','contas','financeiro','fluxo-caixa','agenda','meeting','post-its','calculadora','pedidos-site','integracoes','seguranca','unidades'];
+const _GESTAO=['dashboard','configuracoes','clientes','crm','funcionarios','ponto','contas','financeiro','fluxo-caixa','agenda','meeting','post-its','calculadora','pedidos-site','bot-config','bot-celular','ia-vendas','meta-ia','integracoes','seguranca','unidades'];
 const _COMERCIO=[..._GESTAO,'caixa','pdv','vendas','estoque','compras','boletos','notas-fiscais','notas','clientes-crm','crm_leads','patrimonio','transporte','ia-vendas','meta-ia'];
 const _SEG=[..._GESTAO,'seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto','transporte','patrimonio','clientes-crm','crm_leads','boletos','notas-fiscais'];
 const MODULOS_PADRAO_SEGMENTO = {
