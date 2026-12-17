@@ -31,7 +31,15 @@ t('2026 integral CBS 9 IBS 1', integral.valores.cbs===9 && integral.valores.ibs=
 const cesta=F.calcularNova(1000,{segmento:'mercearia',regime:'simples_nacional',cnae_principal:'4712-1/00'},{categoria_fiscal:'cesta_basica'},'2026-12');
 t('cesta basica zero + confirmar', cesta.valores.destaque_total===0 && cesta.avisos.some(a=>a.includes('confirmar com contador')));
 const saude=F.calcularNova(1000,{segmento:'hospital',regime:'lucro_presumido',cnae_principal:'8610-1/01'},itemBase,'2026-12');
-t('saude reducao 60 via CNAE', saude.categoria_fiscal==='saude' && saude.valores.cbs===3.6);
+t('saude sugerida via CNAE nao aplicada sem item', saude.categoria_fiscal==='padrao' && saude.categoria_sugerida==='saude' && saude.valores.cbs===9);
+const saudeItem=F.calcularNova(1000,{segmento:'hospital',regime:'lucro_presumido',cnae_principal:'8610-1/01'},{...itemBase,categoria_fiscal:'saude'},'2026-12');
+t('saude reducao 60 com categoria do item', saudeItem.categoria_fiscal==='saude' && saudeItem.valores.cbs===3.6);
+const mercSemItem=F.calcularNova(1000,{segmento:'mercearia',regime:'lucro_presumido',cnae_principal:'4712-1/00'},itemBase,'2027-06');
+t('mercearia sem item nao zera (sugestao cesta)', mercSemItem.valores.destaque_total===105 && mercSemItem.categoria_sugerida==='cesta_basica');
+const anteriorNova=F.calcularNova(1000,{segmento:'geral',regime:'lucro_presumido',cnae_principal:'4712-1/00'},{categoria_fiscal:'padrao'},'2025-06');
+t('2025 sem destaque IBS/CBS', anteriorNova.valores.destaque_total===0 && anteriorNova.teste===false);
+for(const r of [-50,'abc',150]){const c=F.calcularNova(1000,{segmento:'geral',regime:'lucro_presumido',cnae_principal:'4712-1/00'},{categoria_fiscal:'padrao',reducao_ibscbs:r},'2027-06');t('reducao invalida '+r+' ignorada',c.valores.destaque_total===105 && c.avisos.some(a=>a.includes('inválida')));}
+t('pendencias formatos invalidos', F.pendenciasClassificacao({ncm:'123',cfop:'51',cst:'x',origem:99,categoria_fiscal:'inventada',cclasstrib:'abc',cest:'1',codigo_servico:'x'}).length===8);
 const semCnae=F.calcularNova(1000,{segmento:'geral',regime:'simples_nacional'},itemBase,'2026-12');
 t('sem CNAE avisa contador', semCnae.avisos.some(a=>a.includes('CNAE')));
 t('mascara CNAE', F.mascaraCnae('4712100')==='4712-1/00' && F.cnaeValido('4712-1/00'));

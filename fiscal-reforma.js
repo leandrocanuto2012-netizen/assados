@@ -16,10 +16,10 @@ const VERSAO_PARAMETROS = '2026-12-17.2';
 // parametro auditavel: 2027 = referencia 10,5% - 0,1 p.p. = 10,4%
 // (confirmar com contador na virada; ADM/master pode ajustar por empresa).
 const PARAMETROS_ANO = {
-  2025: { cbs: 0.9, ibs_uf: 0.1, ibs_mun: 0, teste: true, recolhe: false, pis_cofins: true, fator_icms_iss: 1 },
+  2025: { cbs: 0, ibs_uf: 0, ibs_mun: 0, teste: false, recolhe: false, pis_cofins: true, fator_icms_iss: 1 },
   2026: { cbs: 0.9, ibs_uf: 0.1, ibs_mun: 0, teste: true, recolhe: false, pis_cofins: true, fator_icms_iss: 1 },
   2027: { cbs: 10.4, cbs_referencia: 10.5, ibs_uf: 0.05, ibs_mun: 0.05, teste: false, recolhe: true, pis_cofins: false, fator_icms_iss: 1 },
-  2028: { cbs: null, ibs_uf: 0.05, ibs_mun: 0.05, teste: false, recolhe: true, pis_cofins: false, fator_icms_iss: 1 },
+  2028: { cbs: 10.4, cbs_referencia: 10.5, ibs_uf: 0.05, ibs_mun: 0.05, teste: false, recolhe: true, pis_cofins: false, fator_icms_iss: 1 },
   2029: { cbs: null, ibs_uf: null, ibs_mun: null, teste: false, recolhe: true, pis_cofins: false, fator_icms_iss: 0.9 },
   2030: { cbs: null, ibs_uf: null, ibs_mun: null, teste: false, recolhe: true, pis_cofins: false, fator_icms_iss: 0.8 },
   2031: { cbs: null, ibs_uf: null, ibs_mun: null, teste: false, recolhe: true, pis_cofins: false, fator_icms_iss: 0.7 },
@@ -146,23 +146,31 @@ function calcularAntiga(valor, regime, item, competencia) {
 // Frente NOVA: IBS/CBS por categoria/CNAE/segmento/regime/competencia.
 function resolverCategoria(empresa, item) {
   const emp = empresa || {}, it = item || {};
-  if (it.categoria_fiscal && CATEGORIAS_FISCAIS[it.categoria_fiscal]) return { categoria: it.categoria_fiscal, origem: 'item' };
+  // Enquadramento e por item listado na lei: so categoria explicita do
+  // item ou padrao definido pela empresa aplica reducao. CNAE/segmento
+  // apenas SUGERE (nao puxa reducao para item sem classificacao).
   const porCnae = categoriaPorCnae(emp.cnae_principal) || (emp.cnaes_secundarios || []).map(categoriaPorCnae).find(Boolean);
-  if (porCnae) return { categoria: porCnae, origem: 'cnae' };
-  if (emp.categoria_fiscal_padrao && CATEGORIAS_FISCAIS[emp.categoria_fiscal_padrao]) return { categoria: emp.categoria_fiscal_padrao, origem: 'empresa' };
   const seg = SEGMENTO_FISCAL[emp.segmento];
-  if (seg) return { categoria: seg.categoria, origem: 'segmento' };
-  return { categoria: 'padrao', origem: 'padrao' };
+  const sugerida = porCnae || (seg && seg.categoria !== 'padrao' ? seg.categoria : null);
+  const origemSugestao = porCnae ? 'cnae' : (sugerida ? 'segmento' : null);
+  if (it.categoria_fiscal && CATEGORIAS_FISCAIS[it.categoria_fiscal]) return { categoria: it.categoria_fiscal, origem: 'item', sugerida, origem_sugestao: origemSugestao };
+  if (emp.categoria_fiscal_padrao && CATEGORIAS_FISCAIS[emp.categoria_fiscal_padrao]) return { categoria: emp.categoria_fiscal_padrao, origem: 'empresa', sugerida, origem_sugestao: origemSugestao };
+  return { categoria: 'padrao', origem: 'padrao', sugerida, origem_sugestao: origemSugestao };
 }
 function calcularNova(valor, empresa, item, competencia) {
   const emp = empresa || {}, it = item || {};
   const ano = anoCompetencia(competencia);
   const p = parametrosAno(ano, emp.parametros_ibscbs);
-  const { categoria, origem } = resolverCategoria(emp, it);
+  const { categoria, origem, sugerida, origem_sugestao } = resolverCategoria(emp, it);
   const cat = CATEGORIAS_FISCAIS[categoria] || CATEGORIAS_FISCAIS.padrao;
-  const reducao = it.reducao_ibscbs !== undefined && it.reducao_ibscbs !== null && it.reducao_ibscbs !== ''
-    ? Number(it.reducao_ibscbs) : cat.reducao;
   const avisos = [];
+  let reducao = cat.reducao;
+  if (it.reducao_ibscbs !== undefined && it.reducao_ibscbs !== null && it.reducao_ibscbs !== '') {
+    const r = Number(it.reducao_ibscbs);
+    if (Number.isFinite(r) && r >= 0 && r <= 100) reducao = r;
+    else avisos.push('confirmar com contador: redução IBS/CBS do item inválida (' + String(it.reducao_ibscbs) + ') — ignorada, usada a da categoria');
+  }
+  if (sugerida && origem === 'padrao') avisos.push('confirmar com contador: categoria sugerida por ' + origem_sugestao + ' (' + (CATEGORIAS_FISCAIS[sugerida] || {}).rotulo + ') não aplicada sem classificação do item/empresa');
   if (cat.confirmar_contador) avisos.push('confirmar com contador: enquadramento ' + cat.rotulo);
   if (!emp.cnae_principal) avisos.push('confirmar com contador: CNAE principal da empresa não cadastrado');
   if (reducao === null || reducao === undefined) avisos.push('confirmar com contador: regime específico sem redução parametrizada — usando padrão de transição');
@@ -170,13 +178,14 @@ function calcularNova(valor, empresa, item, competencia) {
   const aliq = (v) => (v === null || v === undefined ? null : r2(Number(v) * fatorReducao * 10000) / 10000);
   const pCbs = aliq(p.cbs), pUf = aliq(p.ibs_uf), pMun = aliq(p.ibs_mun);
   if (pCbs === null || pUf === null || pMun === null) avisos.push('confirmar com contador: alíquota de referência IBS/CBS de ' + ano + ' não parametrizada');
+  else if (ano >= 2027) avisos.push('confirmar com contador: alíquota de referência IBS/CBS de ' + ano + ' parametrizada');
   const v = (a) => (a === null ? null : r2(valor * a / 100));
   const vCbs = v(pCbs), vUf = v(pUf), vMun = v(pMun);
   const vIbs = (vUf === null || vMun === null) ? null : r2(vUf + vMun);
   const destaque = (vCbs === null || vIbs === null) ? null : r2(vCbs + vIbs);
   return {
     normativa: 'nova', ano, categoria_fiscal: categoria, categoria_rotulo: cat.rotulo,
-    categoria_origem: origem, base_legal: cat.base_legal || null, fonte: cat.fonte || null, isento: !!cat.isento, reducao_percentual: reducao === undefined ? null : reducao,
+    categoria_origem: origem, categoria_sugerida: sugerida || null, categoria_sugestao_origem: origem_sugestao || null, base_legal: cat.base_legal || null, fonte: cat.fonte || null, isento: !!cat.isento, reducao_percentual: reducao === undefined ? null : reducao,
     cst_ibscbs: it.cst_ibscbs || cat.cst_ibscbs || null,
     cclasstrib: it.cclasstrib || cat.cclasstrib || null,
     base_calculo: r2(valor),
@@ -238,11 +247,20 @@ function totaisIbsCbsXml(calculos) {
 // Classificacao fiscal do item: o que falta p/ destacar certo.
 function pendenciasClassificacao(item) {
   const it = item || {}, falta = [];
-  if (!/^\d{8}$/.test(String(it.ncm || '').replace(/\D/g, ''))) falta.push('NCM (8 dígitos)');
-  if (!/^\d{4}$/.test(String(it.cfop || '').replace(/\D/g, ''))) falta.push('CFOP (4 dígitos)');
+  const dig = v => String(v === undefined || v === null ? '' : v).replace(/\D/g, '');
+  if (!/^\d{8}$/.test(dig(it.ncm))) falta.push('NCM (8 dígitos)');
+  if (it.cest !== undefined && it.cest !== null && it.cest !== '' && !/^\d{7}$/.test(dig(it.cest))) falta.push('CEST (7 dígitos)');
+  if (!/^\d{4}$/.test(dig(it.cfop))) falta.push('CFOP (4 dígitos)');
   if (!it.cst && !it.csosn) falta.push('CST/CSOSN');
+  else if (!/^\d{2,3}$/.test(dig(it.cst || it.csosn))) falta.push('CST/CSOSN válido (2-3 dígitos)');
   if (it.origem === undefined || it.origem === null || it.origem === '') falta.push('origem da mercadoria');
+  else if (!/^[0-8]$/.test(String(it.origem).trim())) falta.push('origem da mercadoria válida (0-8)');
   if (!it.categoria_fiscal) falta.push('categoria fiscal IBS/CBS');
+  else if (!CATEGORIAS_FISCAIS[it.categoria_fiscal]) falta.push('categoria fiscal IBS/CBS válida');
+  if (it.cst_ibscbs && !/^\d{3}$/.test(dig(it.cst_ibscbs))) falta.push('CST IBS/CBS (3 dígitos)');
+  if (it.cclasstrib && !/^\d{6}$/.test(dig(it.cclasstrib))) falta.push('cClassTrib (6 dígitos)');
+  if (it.codigo_servico && !/^\d{1,2}\.\d{2}$|^\d{3,4}$/.test(String(it.codigo_servico).trim())) falta.push('código de serviço válido (ex.: 01.01)');
+  if (it.reducao_ibscbs !== undefined && it.reducao_ibscbs !== null && it.reducao_ibscbs !== '' && !(Number.isFinite(Number(it.reducao_ibscbs)) && Number(it.reducao_ibscbs) >= 0 && Number(it.reducao_ibscbs) <= 100)) falta.push('redução IBS/CBS válida (0-100%)');
   return falta;
 }
 
