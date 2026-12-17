@@ -12841,8 +12841,8 @@ const MODULOS_PERMISSAO_UI = [
    servidor guarda só o hash e devolve senha_definida. */
 const SEG_CORP_TELAS = {
   'seg-monitoria': { titulo:'Monitoria de unidades', colecao:'monitoria_unidades', monitoria:true, campos:[['nome','Unidade'],['cliente','Cliente'],['status','Estado'],['online','Conexão']] },
-  'seg-unidades': { titulo:'Unidades ativas', colecao:'unidades', campos:[['nome','Nome da unidade'],['cliente','Cliente'],['endereco','Endereço'],['responsavel','Responsável'],['telefone','Telefone'],['status','Status (Ativa/Inativa/Online/Offline)']] },
-  'seg-bases': { titulo:'Bases', colecao:'bases', campos:[['nome','Nome da base'],['endereco','Endereço'],['responsavel','Responsável'],['telefone','Telefone'],['status','Status']] },
+  'seg-unidades': { titulo:'Unidades ativas', colecao:'unidades', campos:[['nome','Nome da unidade'],['cliente','Cliente'],['base','Base vinculada','bases'],['endereco','Endereço'],['responsavel','Responsável'],['telefone','Telefone'],['vigilante','Vigilante do posto'],['escala','Escala (ex.: 12x36 diurno)'],['ultima_comunicacao','Última comunicação com a base'],['status','Status (Ativa/Inativa/Online/Offline)']] },
+  'seg-bases': { titulo:'Bases', colecao:'bases', campos:[['nome','Nome da base'],['endereco','Endereço'],['responsavel','Responsável'],['telefone','Telefone'],['enlace','Enlace com a central (Ok/Falho)'],['ultima_comunicacao','Última comunicação com a central'],['status','Status']] },
   'seg-viaturas': { titulo:'Viaturas, motos e escolta', colecao:'viaturas', campos:[['identificacao','Placa / identificação'],['tipo','Tipo (Viatura/Moto/Escolta)'],['base','Base'],['responsavel','Responsável'],['status','Status']] },
   'seg-online': { titulo:'Estado das unidades online', colecao:'unidades', somenteLeitura:true, campos:[['nome','Unidade'],['cliente','Cliente'],['status','Estado']] },
   'seg-acompanhamento': { titulo:'Acompanhamento online', colecao:'unidades', acompanhamento:true, campos:[['nome','Unidade'],['cliente','Cliente'],['status','Estado']] },
@@ -12929,10 +12929,67 @@ const SEG_CORP_SECOES = [
   ['Suporte e campo', ['seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto']]
 ];
 let _segCorpAbaAtual = 'seg-monitoria';
+/* Painel de operação (17/12): monitoramento de verdade no topo da aba —
+   KPIs do servidor (painel_operacao), disparos do dia com registro e
+   atendimento, heartbeat de unidade/base. Vazio honesto sem cadastro. */
+function segCorpPainelHtml(){
+  const p = (_segCorpDados && _segCorpDados.painel_operacao) || null;
+  if (!p) return '<div class="card" style="margin-bottom:12px"><div class="empty-state"><p>Carregando painel de operação...</p></div></div>';
+  const kpi = (rotulo, valor, cor) => `<div style="flex:1;min-width:130px;padding:12px;border:1px solid var(--border);border-radius:10px"><div style="font-size:12px;color:var(--muted)">${rotulo}</div><div style="font-size:26px;font-weight:700;color:${cor}">${valor}</div></div>`;
+  const unidades = ((_segCorpDados && _segCorpDados.unidades) || []).map(u => u.nome).filter(Boolean);
+  const disparos = p.disparos_hoje_lista || [];
+  return `<div class="card" style="margin-bottom:12px"><div class="card-title">Painel de operação — monitoramento</div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px">
+      ${kpi('Unidades', p.unidades_total, 'inherit')}${kpi('Online (contato ≤ ' + p.janela_online_min + ' min)', p.unidades_online, '#166534')}${kpi('Offline', p.unidades_offline, '#991b1b')}${kpi('Sem comunicação', p.unidades_sem_comunicacao, '#92400e')}${kpi('Disparos hoje', p.disparos_hoje, '#991b1b')}${kpi('Pânicos abertos', p.panicos_abertos, '#991b1b')}${kpi('Bases enlace ok', p.bases_enlace_ok + '/' + p.bases_total, '#166534')}${kpi('Bases enlace falho', p.bases_enlace_falho, '#991b1b')}
+    </div>
+    ${p.unidades_total === 0 ? '<p style="font-size:13px;color:var(--muted);margin-top:10px">Nenhuma unidade cadastrada ainda. Cadastre em Unidades ativas e vincule a base para o painel mostrar online/offline de verdade.</p>' : ''}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;align-items:end">
+      <div class="form-group" style="margin:0"><label>Disparo — unidade</label><select id="segDisparoUnidade"><option value="">Selecione</option>${unidades.map(u => `<option value="${escaparHtmlIntegracao(u)}">${escaparHtmlIntegracao(u)}</option>`).join('')}</select></div>
+      <div class="form-group" style="margin:0"><label>Tipo</label><select id="segDisparoTipo">${['Alarme','Pânico','Invasão','Falha de comunicação','Ronda','Outro'].map(t => `<option value="${t}">${t}</option>`).join('')}</select></div>
+      <div class="form-group" style="margin:0;flex:1;min-width:180px"><label>Observação</label><input id="segDisparoObs" type="text"></div>
+      <button class="btn btn-danger" onclick="segCorpRegistrarDisparo()"><i data-lucide="siren"></i> Registrar disparo</button>
+    </div>
+    <div style="margin-top:12px"><b style="font-size:14px">Disparos de hoje</b>
+    ${disparos.length ? disparos.map(r => `<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:8px 0;border-bottom:1px solid var(--border);font-size:13px">
+      <span>${escaparHtmlIntegracao(String(r.acionado_em || '').slice(11,16))} · <b>${escaparHtmlIntegracao(r.unidade || '')}</b> · ${escaparHtmlIntegracao(r.tipo || '')}${r.observacao ? ' · ' + escaparHtmlIntegracao(r.observacao) : ''}</span>
+      <span><select onchange="segCorpAtendimentoDisparo('${r.id}', this.value)">${['Pendente','Em atendimento','Atendido','Encerrado'].map(s => `<option value="${s}"${(r.atendimento || r.status) === s ? ' selected' : ''}>${s}</option>`).join('')}</select></span></div>`).join('')
+      : '<p style="font-size:13px;color:var(--muted);margin-top:6px">Nenhum disparo hoje.</p>'}
+    </div></div>`;
+}
+function segCorpAtualizarPainel(){
+  const el = document.getElementById('segCorpPainel');
+  if (el) { el.innerHTML = segCorpPainelHtml(); if (window.lucide) lucide.createIcons(); }
+}
+async function segCorpRegistrarDisparo(){
+  const unidade = (document.getElementById('segDisparoUnidade') || {}).value || '';
+  if (!unidade) { toast('Selecione a unidade do disparo.', 'error'); return; }
+  try {
+    const r = await apiPOST('/api/seg-corporativa/disparo', { unidade, tipo: (document.getElementById('segDisparoTipo') || {}).value || 'Alarme', observacao: (document.getElementById('segDisparoObs') || {}).value || '' });
+    if (r && r.sucesso) { _segCorpDados = r.dados; segCorpAtualizarPainel(); segCorpDesenhar(_segCorpViewAtual || _segCorpAbaAtual); toast('Disparo registrado.'); }
+    else toast((r && r.erro) || 'Não foi possível registrar o disparo.', 'error');
+  } catch(e){ toast('Sem conexão — disparo não registrado.', 'error'); }
+}
+async function segCorpAtendimentoDisparo(id, atendimento){
+  const atual = ((_segCorpDados && _segCorpDados.disparos) || []).find(r => String(r.id) === String(id));
+  if (!atual) return;
+  try {
+    const r = await apiPOST('/api/seg-corporativa/salvar', { colecao: 'disparos', registro: { ...atual, atendimento, status: atendimento } });
+    if (r && r.sucesso) { _segCorpDados = r.dados; segCorpAtualizarPainel(); toast('Atendimento atualizado.'); }
+    else toast((r && r.erro) || 'Não foi possível atualizar.', 'error');
+  } catch(e){ toast('Sem conexão — nada foi gravado.', 'error'); }
+}
+async function segCorpHeartbeat(view, id){
+  try {
+    const r = await apiPOST('/api/seg-corporativa/heartbeat', { unidade_id: String(id).replace(/^seg-/, '') });
+    if (r && r.sucesso) { _segCorpDados = r.dados; segCorpAtualizarPainel(); segCorpDesenhar(view); toast('Presença confirmada — unidade online.'); }
+    else toast((r && r.erro) || 'Não foi possível confirmar presença.', 'error');
+  } catch(e){ toast('Sem conexão — presença não registrada.', 'error'); }
+}
 function renderSegCorporativaAba(){
   const c = document.getElementById('content');
   if (!c) return;
-  c.innerHTML = `<h1 class="page-title">Segurança Corporativa</h1><p class="page-sub">Tudo em uma aba</p>
+  c.innerHTML = `<h1 class="page-title">Segurança Corporativa</h1><p class="page-sub">Monitoramento — painel de operação, unidades, bases e disparos</p>
+    <div id="segCorpPainel">${segCorpPainelHtml()}</div>
     ${SEG_CORP_SECOES.map(([secao, views]) => `<div class="card" style="margin-bottom:12px"><div class="card-title">${escaparHtmlIntegracao(secao)}</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">${views.map(v => `<button class="btn ${_segCorpAbaAtual===v?'btn-primary':'btn-secondary'}" data-seg-aba="${v}" onclick="segCorpAbrirSubaba('${v}')">${escaparHtmlIntegracao(SEG_CORP_TELAS[v].titulo)}</button>`).join('')}</div></div>`).join('')}
     <div id="segCorpAbaConteudo"></div>`;
@@ -12956,6 +13013,7 @@ function segCorpDesenhar(view){
       const valorAtual = editando ? (editando[campo]||'') : '';
       if (opcoes === 'tipos_equipamento') return `<div class="form-group"><label>${escaparHtmlIntegracao(rotulo)}</label><select id="segCorp_${campo}">${SEG_CORP_TIPOS_EQUIPAMENTO.map(([grupo, itens]) => `<optgroup label="${escaparHtmlIntegracao(grupo)}">${itens.map(t => `<option value="${escaparHtmlIntegracao(t)}"${t===valorAtual?' selected':''}>${escaparHtmlIntegracao(t)}</option>`).join('')}</optgroup>`).join('')}</select></div>`;
       if (opcoes === 'unidades') { const unidades = ((_segCorpDados && _segCorpDados.unidades) || []).map(u => u.nome).filter(Boolean); const lista = valorAtual && !unidades.includes(valorAtual) ? [valorAtual, ...unidades] : unidades; return `<div class="form-group"><label>${escaparHtmlIntegracao(rotulo)}</label><select id="segCorp_${campo}"><option value="">Selecione a unidade</option>${lista.map(u => `<option value="${escaparHtmlIntegracao(u)}"${u===valorAtual?' selected':''}>${escaparHtmlIntegracao(u)}</option>`).join('')}</select></div>`; }
+      if (opcoes === 'bases') { const bases = ((_segCorpDados && _segCorpDados.bases) || []).map(u => u.nome).filter(Boolean); const listaB = valorAtual && !bases.includes(valorAtual) ? [valorAtual, ...bases] : bases; return `<div class="form-group"><label>${escaparHtmlIntegracao(rotulo)}</label><select id="segCorp_${campo}"><option value="">Sem base vinculada</option>${listaB.map(u => `<option value="${escaparHtmlIntegracao(u)}"${u===valorAtual?' selected':''}>${escaparHtmlIntegracao(u)}</option>`).join('')}</select></div>`; }
       if (opcoes === 'status_equipamento') return `<div class="form-group"><label>${escaparHtmlIntegracao(rotulo)}</label><select id="segCorp_${campo}">${['Online','Offline'].map(t => `<option value="${t}"${t===valorAtual?' selected':''}>${t}</option>`).join('')}</select></div>`;
       const ehSenha = campo==='senha_cliente' || campo==='senha_equipamento';
       return `<div class="form-group"><label>${escaparHtmlIntegracao(rotulo)}</label><input id="segCorp_${campo}" type="${ehSenha?'password':'text'}" value="${ehSenha?'':escaparHtmlIntegracao(valorAtual)}"></div>`;
@@ -12978,6 +13036,7 @@ function segCorpDesenhar(view){
           ? `<button class="btn btn-sm btn-danger" onclick="segMonitoriaAlternar('${view}','${r.id}',false)">Desligar unidade</button>`
           : `<button class="btn btn-sm btn-primary" onclick="segMonitoriaAlternar('${view}','${r.id}',true)">Ligar unidade</button>`) : ''}
         ${tela.acompanhamento || tela.somenteLeitura ? `<button class="btn btn-sm btn-primary" onclick="segCorpAlternarUnidade('${view}','${r.id}',true)">Acionar unidade</button><button class="btn btn-sm btn-secondary" onclick="segCorpAlternarUnidade('${view}','${r.id}',false)">Desativar unidade</button>` : ''}
+        ${tela.colecao === 'unidades' ? `<button class="btn btn-sm btn-secondary" onclick="segCorpHeartbeat('${view}','${r.id}')">Confirmar presença</button>` : ''}
         ${tela.equipamentos && ['Câmera IP','DVR/NVR','Câmera corporal'].includes(r.tipo) ? `<button class="btn btn-sm btn-primary" onclick="segCorpVerCamera('${view}','${r.id}')"><i data-lucide="video"></i> Ver câmera</button>` : ''}
         ${(tela.somenteLeitura || tela.monitoria) ? '' : `<button class="btn btn-sm btn-secondary" onclick="_segCorpEditando={view:'${view}',id:'${r.id}'};segCorpDesenhar('${view}')"><i data-lucide="edit"></i> Editar</button>
         <button class="btn btn-sm btn-danger" onclick="segCorpExcluir('${view}','${r.id}')"><i data-lucide="trash-2"></i> Excluir</button>`}
@@ -12985,6 +13044,7 @@ function segCorpDesenhar(view){
     : `<div class="empty-state"><p>${tela.monitoria ? 'Nenhuma unidade cadastrada ainda. Cadastre em Unidades ativas ou nas unidades da empresa.' : 'Nenhum registro ainda.'}</p></div>`;
   const el = document.getElementById('segCorpLista');
   if (el) el.outerHTML = `<div id="segCorpLista">${form}<div class="card">${linhas}</div></div>`;
+  segCorpAtualizarPainel();
   if (window.lucide) lucide.createIcons();
 }
 let _segCorpSalvando = false;

@@ -39,6 +39,7 @@ const pwaIcones = require('./pwa-icons');
 const visitas = require('./visitas');
 const adminGeral = require('./admin-geral');
 const masterIndicadores = require('./master-indicadores');
+const segOperacao = require('./seg-operacao');
 const fiscalReforma = require('./fiscal-reforma');
 let nodemailer, XLSX, docx;
 try { nodemailer = require('nodemailer'); } catch(e) { console.log('nodemailer não instalado - email desativado'); }
@@ -12129,7 +12130,7 @@ function exigirRecurso(recurso, res, req) {
 // por empresa) — zero migração. Só vale com o segmento publicado.
 // Senha de cliente nunca em texto puro: entra como senha_cliente, sai
 // só o hash guardado (nunca devolvido) + flag senha_definida.
-const SEG_CORP_COLECOES = ['unidades', 'bases', 'viaturas', 'integracoes', 'equipamentos', 'contrassenhas', 'panicos', 'acessos_clientes', 'rondas_fixas', 'rondas_temporarias', 'rondas_precaucoes', 'reclamacoes', 'visitas_tecnicas', 'visitas_comerciais', 'instalacoes', 'trocas_equipamento', 'recolhimentos', 'suportes_remotos'];
+const SEG_CORP_COLECOES = ['unidades', 'bases', 'viaturas', 'integracoes', 'equipamentos', 'contrassenhas', 'panicos', 'disparos', 'acessos_clientes', 'rondas_fixas', 'rondas_temporarias', 'rondas_precaucoes', 'reclamacoes', 'visitas_tecnicas', 'visitas_comerciais', 'instalacoes', 'trocas_equipamento', 'recolhimentos', 'suportes_remotos'];
 function lerSegCorporativa(empresaId) {
   const dados = lerJSONConfig('seguranca_corporativa', {}, empresaId);
   const saida = {};
@@ -12178,6 +12179,10 @@ function segMonitoriaUnidades(empresaId, dados) {
 function segCorporativaPublica(dados, empresaId) {
   const copia = JSON.parse(JSON.stringify(dados));
   if (empresaId !== undefined) copia.monitoria_unidades = segMonitoriaUnidades(empresaId, dados);
+  /* Painel de operação (17/12): KPIs de monitoramento calculados dos
+     dados reais — unidades online/offline/sem comunicação pelo último
+     contato, disparos do dia, pânicos abertos, enlace das bases. */
+  copia.painel_operacao = segOperacao.painelOperacaoSeg(dados, Date.now());
   for (const r of copia.acessos_clientes || []) { r.senha_definida = Boolean(r.senha_hash); delete r.senha_hash; delete r.senha_cliente; }
   for (const r of copia.equipamentos || []) { r.senha_definida = Boolean(r.senha_hash); delete r.senha_hash; delete r.senha_equipamento; }
   return copia;
@@ -12312,6 +12317,46 @@ app.post('/api/seg-corporativa/panico', (req, res) => {
   dados.panicos.unshift(registro);
   salvarJSONConfig('seguranca_corporativa', dados, empresaIdDe(req));
   res.json({ sucesso: true, panico: registro, dados: segCorporativaPublica(dados, empresaIdDe(req)) });
+});
+/* Disparo do dia (17/12): ocorrência operacional com hora, unidade,
+   tipo e atendimento — alimenta o KPI do painel. Registrar disparo
+   também é contato da unidade: atualiza o heartbeat dela. */
+app.post('/api/seg-corporativa/disparo', (req, res) => {
+  if (!exigirSegmentoSeguranca(req, res)) return;
+  const b = (req.body && typeof req.body === 'object') ? req.body : {};
+  const unidade = String(b.unidade || '').trim().slice(0, 200);
+  if (!unidade) return res.status(400).json({ sucesso: false, erro: 'Informe a unidade do disparo.' });
+  const dados = lerSegCorporativa(empresaIdDe(req));
+  const registro = {
+    id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+    unidade, cliente: String(b.cliente || '').trim().slice(0, 200),
+    tipo: String(b.tipo || 'Alarme').trim().slice(0, 100),
+    observacao: String(b.observacao || '').trim().slice(0, 500),
+    atendimento: 'Pendente', status: 'Pendente',
+    acionado_em: agora(),
+    acionado_por: (req.usuario && (req.usuario.nome || req.usuario.matricula)) || ''
+  };
+  dados.disparos.unshift(registro);
+  const u = (dados.unidades || []).find(x => String(x.nome || '') === unidade);
+  if (u) { u.ultima_comunicacao = agora(); u.atualizado_em = agora(); }
+  salvarJSONConfig('seguranca_corporativa', dados, empresaIdDe(req));
+  res.json({ sucesso: true, disparo: registro, dados: segCorporativaPublica(dados, empresaIdDe(req)) });
+});
+/* Heartbeat (17/12): confirmar presença/contato da unidade ou da base
+   com a central — grava última comunicação agora; o status online do
+   painel deriva desse contato (janela de 30 min), não de texto manual. */
+app.post('/api/seg-corporativa/heartbeat', (req, res) => {
+  if (!exigirSegmentoSeguranca(req, res)) return;
+  const b = (req.body && typeof req.body === 'object') ? req.body : {};
+  const dados = lerSegCorporativa(empresaIdDe(req));
+  let alvo = null;
+  if (b.unidade_id || b.unidade) alvo = (dados.unidades || []).find(x => String(x.id) === String(b.unidade_id || '') || String(x.nome || '') === String(b.unidade || ''));
+  else if (b.base_id || b.base) alvo = (dados.bases || []).find(x => String(x.id) === String(b.base_id || '') || String(x.nome || '') === String(b.base || ''));
+  if (!alvo) return res.status(404).json({ sucesso: false, erro: 'Unidade/base não encontrada nesta empresa.' });
+  alvo.ultima_comunicacao = agora();
+  alvo.atualizado_em = agora();
+  salvarJSONConfig('seguranca_corporativa', dados, empresaIdDe(req));
+  res.json({ sucesso: true, dados: segCorporativaPublica(dados, empresaIdDe(req)) });
 });
 
 
