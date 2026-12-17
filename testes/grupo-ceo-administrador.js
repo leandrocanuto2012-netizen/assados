@@ -18,3 +18,10 @@ ok(srv.includes('empresa_adicionada_grupo')&&srv.includes('diretor_grupo_cadastr
 ok(dash.includes('Empresas do grupo — cadastrar ou tirar'),'tela CEO empresas');
 ok(srv.includes('O administrador do grupo só cadastra empresas no grupo dele'),'isolamento outro grupo');
 console.log('grupo-ceo-administrador:',n,'casos, 0 falhas');
+// Transferencia p/ grupo: pedido CEO -> aceite empresa -> folha grupo
+ok(srv.includes("app.post('/api/grupo/transferencias'")&&srv.includes('PENDENTE_ACEITE_EMPRESA'),'pedido transferencia');
+ok(srv.includes("app.post('/api/grupo/transferencias/:id/aceitar'")&&srv.includes('ATIVO_FOLHA_GRUPO'),'aceite folha grupo');
+ok(srv.includes('snapshotBeneficiosFuncionario')&&srv.includes('vinculo_empresa_mantido: true'),'beneficios e vinculo preservados');
+ok(srv.includes('Na folha do grupo (transferência aceita)'),'folha empresa pula transferido');
+ok(dash.includes('Pedir transferência p/ o grupo')&&dash.includes('Aceitar transferência'),'tela pedido e aceite');
+console.log('transferencia-grupo: total',n,'casos, 0 falhas');

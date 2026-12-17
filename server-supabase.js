@@ -9275,7 +9275,7 @@ app.post('/api/grupo/prestacoes/:id/reabrir', async (req, res) => {
 // ----- Armazenamento das camadas (JSON por grupo) -----
 function chaveCamadasGrupo(grupoId) { return 'grupo_camadas_' + Number(grupoId); }
 function lerCamadasGrupo(grupo) {
-  const padrao = { analises: [], propostas_marca: [], eleicoes: [], auditoria: [] };
+  const padrao = { analises: [], propostas_marca: [], eleicoes: [], auditoria: [], transferencias: [], folha_grupo: [] };
   try {
     const bruto = configSistema(chaveCamadasGrupo(grupo.id), grupo.dono_empresa_id);
     if (!bruto) return padrao;
@@ -9285,7 +9285,9 @@ function lerCamadasGrupo(grupo) {
       analises: Array.isArray(v.analises) ? v.analises : [],
       propostas_marca: Array.isArray(v.propostas_marca) ? v.propostas_marca : [],
       eleicoes: Array.isArray(v.eleicoes) ? v.eleicoes : [],
-      auditoria: Array.isArray(v.auditoria) ? v.auditoria : []
+      auditoria: Array.isArray(v.auditoria) ? v.auditoria : [],
+      transferencias: Array.isArray(v.transferencias) ? v.transferencias : [],
+      folha_grupo: Array.isArray(v.folha_grupo) ? v.folha_grupo : []
     };
   } catch (e) { return padrao; }
 }
@@ -10291,6 +10293,178 @@ app.post('/api/grupo/eleicoes/:id/cancelar', (req, res) => {
 // grupo) e a empresa saber disso — feito aqui, auditado, sem tocar
 // na operação da empresa. E a auditoria das camadas fica legível
 // para o diretor do grupo.
+
+// ===== TRANSFERENCIA P/ NIVEL DO GRUPO (decisao Leandro 17/12) =====
+// CEO pede -> empresa responsavel aceita (senha ADM dela) -> pessoa
+// sai da folha da empresa/filial e entra na folha do grupo com os
+// mesmos beneficios (snapshot), continua fazendo parte da empresa.
+// Folha do grupo: estrutura minima nas camadas do grupo
+// (folha_grupo), declarada; calculo reusa a folha da empresa.
+function snapshotBeneficiosFuncionario(f) {
+  const campos = ['salario','salario_base','cargo','dep','dependentes','vt','vale_transporte','va','vale_alimentacao','saude','plano_saude','vr','combustivel','passagens','adicional_noturno','jornada','data_admissao'];
+  const snap = {};
+  for (const c of campos) if (f[c] !== undefined && f[c] !== null) snap[c] = f[c];
+  return snap;
+}
+app.post('/api/grupo/transferencias', async (req, res) => {
+  const ctx = exigirDiretorDoGrupoGestao(req, res);
+  if (!ctx) return;
+  if (gruposIndisponiveis(res)) return;
+  const b = req.body || {};
+  if (!verificarSenha(ctx.diretor.senha_hash, String(b.senha || ''))) {
+    return res.status(403).json({ sucesso: false, erro: 'Senha do administrador do grupo não confere. Pedido não criado.' });
+  }
+  const empresa = empresasDoGrupo(ctx.grupo.id).find(e => Number(e.id) === Number(b.funcionario_empresa_id));
+  if (!empresa) return res.status(404).json({ sucesso: false, erro: 'Empresa do funcionário não encontrada neste grupo.' });
+  const func = daEmpresa(Number(empresa.id), DB.funcionarios || [])
+    .find(f => String(f.matricula || '').trim().toLowerCase() === String(b.funcionario_matricula || '').trim().toLowerCase()
+      && f.ativo !== false && String(f.status || '').toUpperCase() !== 'INATIVO');
+  if (!func) return res.status(404).json({ sucesso: false, erro: 'Funcionário não encontrado nesta empresa do grupo.' });
+  const papel = String(b.papel || 'DIRETOR_COMERCIAL').trim().toUpperCase();
+  if (!PAPEIS_DIRETORIA.includes(papel)) return res.status(400).json({ sucesso: false, erro: 'Papel de diretoria inválido.' });
+  const camadas = lerCamadasGrupo(ctx.grupo);
+  const jaExiste = camadas.transferencias.some(t => ['PENDENTE_ACEITE_EMPRESA','ACEITA'].includes(t.status)
+    && Number(t.empresa_origem_id) === Number(empresa.id)
+    && String(t.funcionario_matricula).toLowerCase() === String(func.matricula).toLowerCase());
+  if (jaExiste) return res.status(409).json({ sucesso: false, erro: 'Já existe pedido/transferência ativa deste funcionário para o grupo.' });
+  const pedido = {
+    id: proximoIdCamada(camadas.transferencias), status: 'PENDENTE_ACEITE_EMPRESA',
+    grupo_id: Number(ctx.grupo.id), empresa_origem_id: Number(empresa.id),
+    empresa_origem_nome: nomePublicoEmpresa(empresa.id),
+    funcionario_id: func.id, funcionario_nome: func.nome || '', funcionario_matricula: func.matricula || '',
+    papel, papel_rotulo: ROTULOS_PAPEL_DIRETORIA[papel] || papel,
+    matricula_diretoria: String(b.matricula_diretoria || ('DIR-' + String(func.matricula || '').trim().toUpperCase())).trim(),
+    beneficios: snapshotBeneficiosFuncionario(func),
+    pedido_por: atorDiretoria(ctx.diretor), pedido_em: agora(),
+    aceite_por: null, aceite_em: null
+  };
+  const problemaMatricula = problemaMatriculaDiretoria(pedido.matricula_diretoria);
+  if (problemaMatricula) return res.status(400).json({ sucesso: false, erro: problemaMatricula });
+  camadas.transferencias.push(pedido);
+  auditarCamadaGrupo(camadas, atorDiretoria(ctx.diretor), 'transferencia_grupo_pedida',
+    pedido.funcionario_nome + ' (' + pedido.funcionario_matricula + ') de ' + pedido.empresa_origem_nome + ' p/ ' + pedido.papel_rotulo + '; aguardando aceite da empresa.');
+  salvarCamadasGrupo(ctx.grupo, camadas);
+  res.status(201).json({ sucesso: true, transferencia: pedido,
+    mensagem: 'Pedido de transferência criado. A empresa responsável precisa aceitar para ele sair da folha dela e entrar na folha do grupo.' });
+});
+app.get('/api/grupo/transferencias', (req, res) => {
+  const ctx = exigirDiretorDoGrupoGestao(req, res);
+  if (!ctx) return;
+  const camadas = lerCamadasGrupo(ctx.grupo);
+  res.json({ sucesso: true, transferencias: camadas.transferencias.slice().reverse(), folha_grupo: camadas.folha_grupo });
+});
+app.get('/api/grupo/folha', (req, res) => {
+  const ctx = exigirDiretorDoGrupoGestao(req, res);
+  if (!ctx) return;
+  const camadas = lerCamadasGrupo(ctx.grupo);
+  const ativos = camadas.folha_grupo.filter(x => x.status === 'ATIVO_FOLHA_GRUPO');
+  res.json({ sucesso: true, folha_grupo: ativos,
+    totais: { pessoas: ativos.length, salario_base: arred2(ativos.reduce((s, x) => s + Number(x.beneficios?.salario_base ?? x.beneficios?.salario ?? 0), 0)) } });
+});
+app.get('/api/grupo/minha-empresa/transferencias', (req, res) => {
+  const empresa = exigirAdminEmpresaGrupo(req, res);
+  if (!empresa) return;
+  const grupo = empresa.grupo_id ? grupoPorId(empresa.grupo_id) : null;
+  if (!grupo) return res.json({ sucesso: true, transferencias: [] });
+  const camadas = lerCamadasGrupo(grupo);
+  res.json({ sucesso: true, grupo: grupoPublico(grupo, false),
+    transferencias: camadas.transferencias.filter(t => Number(t.empresa_origem_id) === Number(empresa.id)).slice().reverse() });
+});
+app.post('/api/grupo/transferencias/:id/aceitar', async (req, res) => {
+  const empresa = exigirAdminEmpresaGrupo(req, res);
+  if (!empresa) return;
+  const grupo = empresa.grupo_id ? grupoPorId(empresa.grupo_id) : null;
+  if (!grupo) return res.status(404).json({ sucesso: false, erro: 'Sua empresa não faz parte de grupo.' });
+  // Aceite com a senha do ADM da empresa responsavel.
+  const adm = daEmpresa(Number(empresa.id), DB.funcionarios || [])
+    .find(f => String(f.matricula || '').toLowerCase() === String(req.usuario.matricula || '').toLowerCase());
+  if (!adm || !verificarSenha(adm.senha_hash, String((req.body || {}).senha || ''))) {
+    return res.status(403).json({ sucesso: false, erro: 'Senha do administrador da empresa não confere. Transferência não aceita.' });
+  }
+  const camadas = lerCamadasGrupo(grupo);
+  const pedido = camadas.transferencias.find(t => Number(t.id) === Number(req.params.id)
+    && Number(t.empresa_origem_id) === Number(empresa.id));
+  if (!pedido) return res.status(404).json({ sucesso: false, erro: 'Pedido de transferência não encontrado para a sua empresa.' });
+  if (pedido.status !== 'PENDENTE_ACEITE_EMPRESA') return res.status(409).json({ sucesso: false, erro: 'Pedido já está ' + pedido.status + '.' });
+  const func = daEmpresa(Number(empresa.id), DB.funcionarios || [])
+    .find(f => String(f.matricula || '').toLowerCase() === String(pedido.funcionario_matricula).toLowerCase());
+  if (!func) return res.status(404).json({ sucesso: false, erro: 'Funcionário não encontrado mais na empresa.' });
+  // Cria o acesso de diretor de grupo (login proprio).
+  const senhaTemporaria = gerarSenhaTemporariaDiretoria();
+  const diretor = { grupo_id: Number(grupo.id), nome: func.nome || pedido.funcionario_nome,
+    matricula: pedido.matricula_diretoria, senha_hash: hashSenha(senhaTemporaria),
+    papel: pedido.papel, regiao: null, ativo: true, deve_trocar_senha: true,
+    tentativas_login: 0, bloqueado_ate: null, ultimo_login_em: null, criado_em: agora(), atualizado_em: agora() };
+  try {
+    if (USAR_SUPABASE) {
+      const ins = await supabase.from('grupo_diretores').insert({
+        grupo_id: diretor.grupo_id, nome: diretor.nome, matricula: diretor.matricula,
+        senha_hash: diretor.senha_hash, papel: diretor.papel, regiao: null, ativo: true,
+        deve_trocar_senha: true, criado_em: diretor.criado_em, atualizado_em: diretor.atualizado_em
+      }).select().single();
+      if (ins.error && AREAS_DIRETOR_GRUPO[diretor.papel] && /check|constraint|papel/i.test(String(ins.error.message || ''))) {
+        const alt = await supabase.from('grupo_diretores').insert({
+          grupo_id: diretor.grupo_id, nome: diretor.nome, matricula: diretor.matricula,
+          senha_hash: diretor.senha_hash, papel: 'CONSELHEIRO', regiao: 'area:' + AREAS_DIRETOR_GRUPO[diretor.papel],
+          ativo: true, deve_trocar_senha: true, criado_em: diretor.criado_em, atualizado_em: diretor.atualizado_em
+        }).select().single();
+        if (alt.error) throw alt.error;
+        diretor.id = alt.data.id; diretor.papel = 'CONSELHEIRO'; diretor.regiao = 'area:' + AREAS_DIRETOR_GRUPO[pedido.papel];
+      } else if (ins.error) throw ins.error;
+      else diretor.id = ins.data.id;
+    } else diretor.id = nextId('grupo_diretores');
+  } catch (e) {
+    return res.status(500).json({ sucesso: false, erro: erroCliente(e, 'Não foi possível criar o acesso de diretor de grupo.') });
+  }
+  DB.grupo_diretores = DB.grupo_diretores || [];
+  DB.grupo_diretores.push(diretor);
+  if (!USAR_SUPABASE) saveDB();
+  // Folha do grupo recebe com os mesmos beneficios; vinculo com a
+  // empresa continua (funcionario segue ativo na empresa).
+  pedido.status = 'ACEITA';
+  pedido.aceite_por = atorAdmEmpresa(req, empresa);
+  pedido.aceite_em = agora();
+  pedido.diretor_id = diretor.id;
+  camadas.folha_grupo.push({
+    id: proximoIdCamada(camadas.folha_grupo), status: 'ATIVO_FOLHA_GRUPO',
+    grupo_id: Number(grupo.id), empresa_origem_id: Number(empresa.id),
+    empresa_origem_nome: nomePublicoEmpresa(empresa.id),
+    funcionario_id: func.id, funcionario_nome: func.nome || '', funcionario_matricula: func.matricula || '',
+    diretor_id: diretor.id, matricula_diretoria: diretor.matricula,
+    papel: pedido.papel, papel_rotulo: pedido.papel_rotulo,
+    beneficios: pedido.beneficios, vinculo_empresa_mantido: true,
+    transferencia_id: pedido.id, entrou_em: agora()
+  });
+  auditarCamadaGrupo(camadas, atorAdmEmpresa(req, empresa), 'transferencia_grupo_aceita',
+    pedido.funcionario_nome + ' saiu da folha de ' + pedido.empresa_origem_nome + ' e entrou na folha do grupo como ' + pedido.papel_rotulo + ', beneficios preservados, vinculo com a empresa mantido.');
+  salvarCamadasGrupo(grupo, camadas);
+  res.json({ sucesso: true, transferencia: pedido, diretor: diretorPublico(diretor), senha_temporaria: senhaTemporaria,
+    mensagem: 'Transferência aceita: saiu da folha da empresa, entrou na folha do grupo com os mesmos benefícios e continua fazendo parte da empresa.' });
+});
+app.post('/api/grupo/transferencias/:id/recusar', async (req, res) => {
+  const empresa = exigirAdminEmpresaGrupo(req, res);
+  if (!empresa) return;
+  const grupo = empresa.grupo_id ? grupoPorId(empresa.grupo_id) : null;
+  if (!grupo) return res.status(404).json({ sucesso: false, erro: 'Sua empresa não faz parte de grupo.' });
+  const adm = daEmpresa(Number(empresa.id), DB.funcionarios || [])
+    .find(f => String(f.matricula || '').toLowerCase() === String(req.usuario.matricula || '').toLowerCase());
+  if (!adm || !verificarSenha(adm.senha_hash, String((req.body || {}).senha || ''))) {
+    return res.status(403).json({ sucesso: false, erro: 'Senha do administrador da empresa não confere.' });
+  }
+  const camadas = lerCamadasGrupo(grupo);
+  const pedido = camadas.transferencias.find(t => Number(t.id) === Number(req.params.id)
+    && Number(t.empresa_origem_id) === Number(empresa.id));
+  if (!pedido) return res.status(404).json({ sucesso: false, erro: 'Pedido de transferência não encontrado para a sua empresa.' });
+  if (pedido.status !== 'PENDENTE_ACEITE_EMPRESA') return res.status(409).json({ sucesso: false, erro: 'Pedido já está ' + pedido.status + '.' });
+  pedido.status = 'RECUSADA';
+  pedido.aceite_por = atorAdmEmpresa(req, empresa);
+  pedido.aceite_em = agora();
+  auditarCamadaGrupo(camadas, atorAdmEmpresa(req, empresa), 'transferencia_grupo_recusada',
+    pedido.funcionario_nome + ' continua na folha de ' + pedido.empresa_origem_nome + '.');
+  salvarCamadasGrupo(grupo, camadas);
+  res.json({ sucesso: true, transferencia: pedido, mensagem: 'Transferência recusada. Funcionário continua na folha da empresa.' });
+});
+
 app.post('/api/grupo/empresas/:id/desvincular', async (req, res) => {
   const ctx = exigirDiretorDoGrupoGestao(req, res);
   if (!ctx) return;
@@ -22732,6 +22906,14 @@ app.post('/api/folha/gerar', async (req, res) => {
       const func = daEmpresa(req, DB.funcionarios || []).find(f => String(f.id) === String(item.id));
       if (!func) { puladas.push({ id: item.id, motivo: 'Funcionário não encontrado.' }); continue; }
       if (String(func.status || '').toUpperCase() === 'INATIVO') { puladas.push({ id: func.id, nome: func.nome, motivo: 'Funcionário inativo.' }); continue; }
+      // Transferido p/ folha do grupo: sai da folha da empresa/filial,
+      // continua fazendo parte da empresa (vinculo mantido).
+      const registroEmpFolha = (DB.empresas || []).find(e => Number(e.id) === Number(empresaIdDe(req)));
+      const grupoFolha = registroEmpFolha && registroEmpFolha.grupo_id ? grupoPorId(registroEmpFolha.grupo_id) : null;
+      if (grupoFolha && lerCamadasGrupo(grupoFolha).folha_grupo.some(x => x.status === 'ATIVO_FOLHA_GRUPO'
+        && Number(x.empresa_origem_id) === Number(empresaIdDe(req)) && String(x.funcionario_matricula).toLowerCase() === String(func.matricula || '').toLowerCase())) {
+        puladas.push({ id: func.id, nome: func.nome, motivo: 'Na folha do grupo (transferência aceita); fora da folha da empresa.' }); continue;
+      }
       if (!podeVerTodasFiliais(req.usuario) && req.usuario && Number(req.usuario.unidade_id) > 0 && Number(func.unidade_id) !== Number(req.usuario.unidade_id)) { puladas.push({ id: func.id, nome: func.nome, motivo: 'Funcionário de outra unidade.' }); continue; }
       const c = calcularFolhaServidor(func, cfg, item.faltas, item.extras);
       const existente = daEmpresa(req, DB.folha_pagamento || []).find(r => String(r.funcionario_id) === String(func.id) && String(r.competencia) === competencia);

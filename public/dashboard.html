@@ -10365,6 +10365,11 @@ async function renderGrupoEmpresas(){
     </div>
     ${currentUser && currentUser.master ? '<div style="border-top:1px solid var(--border);margin-top:18px;padding-top:16px"><div class="card-title" style="font-size:15px"><i data-lucide="building-2"></i> Empresas cadastradas — selecionar para este grupo</div><p class="card-sub" style="margin:8px 0">Filtre e marque/desmarque as empresas do grupo. Quem sair não é apagado.</p><div id="grpEmpresasCadastradasBox"><p class="card-sub">Carregando empresas cadastradas...</p></div></div>' : ''}
     <div style="border-top:1px solid var(--border);margin-top:18px;padding-top:16px">
+      <div class="card-title" style="font-size:15px"><i data-lucide="arrow-up-circle"></i> Transferências para o grupo</div>
+      <p class="card-sub" style="margin:8px 0">Pedido do administrador do grupo para elevar funcionário seu a diretor de grupo. Aceitando com a sua senha, ele sai da folha da sua empresa e entra na folha do grupo com os mesmos benefícios, continuando parte da empresa.</p>
+      <div id="grupoTransferenciasEmpresaBox"><p class="card-sub">Carregando pedidos...</p></div>
+    </div>
+    <div style="border-top:1px solid var(--border);margin-top:18px;padding-top:16px">
       <div class="card-title" style="font-size:15px"><i data-lucide="clipboard-check"></i> Prestação de contas ao grupo</div>
       <p class="card-sub" style="margin:8px 0">Todo mês, envie o resumo da sua empresa para a diretoria: os números são gerados dos lançamentos reais e ficam gravados como registro. Depois de enviada, não se edita — correção só com reabertura do diretor do grupo.</p>
       <div id="grupoMinhaPrestacaoBox"><p class="card-sub">Carregando prestação...</p></div>
@@ -10382,6 +10387,7 @@ async function renderGrupoEmpresas(){
   lucide.createIcons();
   if(currentUser && currentUser.master) carregarEmpresasCadastradasGrupo(grupo.id);
   carregarMinhaPrestacaoGrupo();
+  carregarTransferenciasEmpresaGrupo();
   carregarMarcasMinhaEmpresaGrupo();
   carregarEleicoesGrupo('empresa');
 }
@@ -10663,7 +10669,10 @@ async function renderGrupoDiretoria(c, periodo){
         <div class="form-group"><label>Região (só regional)</label><input id="grpNovoDirRegiao" placeholder="Ex.: Sul"></div>
         <div class="form-group" style="grid-column:1/-1"><label>Elevar funcionário de empresa do grupo (opcional)</label><select id="grpNovoDirFuncionario"><option value="">— cadastrar pessoa nova —</option></select></div>
       </div>
-      <div class="form-actions"><button class="btn btn-primary" onclick="cadastrarDiretorGrupo()"><i data-lucide="user-plus"></i> Cadastrar diretor</button></div>
+      <div class="form-actions"><button class="btn btn-primary" onclick="cadastrarDiretorGrupo()"><i data-lucide="user-plus"></i> Cadastrar diretor</button>
+      <button class="btn btn-secondary" onclick="pedirTransferenciaGrupo()"><i data-lucide="arrow-up-circle"></i> Pedir transferência p/ o grupo</button></div>
+      <p class="card-sub" style="margin:8px 0">Transferência: selecione o funcionário e o papel, peça com a sua senha — a empresa responsável aceita, ele sai da folha dela e entra na folha do grupo com os mesmos benefícios, continuando parte da empresa.</p>
+      <div id="grupoTransferenciasBox"><p class="card-sub">Carregando transferências e folha do grupo...</p></div>
     </div>` : ''}`;
   lucide.createIcons();
   if(veMercado) carregarMercadoGrupo();
@@ -10672,7 +10681,7 @@ async function renderGrupoDiretoria(c, periodo){
   carregarProjecaoEstrategiasGrupo();
   carregarMarcasDiretoriaGrupo();
   carregarEleicoesGrupo('diretoria');
-  if(ehDiretorGrupo){ carregarAuditoriaGrupo(); carregarEmpresasCadastradasGrupo(r.grupo?.id); carregarFuncionariosElegiveisGrupo(); }
+  if(ehDiretorGrupo){ carregarAuditoriaGrupo(); carregarEmpresasCadastradasGrupo(r.grupo?.id); carregarFuncionariosElegiveisGrupo(); carregarTransferenciasGrupo(); }
 }
 /* Prestação de contas (sql/28): carrega separada do consolidado.
    Regional vê só a região dele; vista vale para diretor do grupo,
@@ -10812,6 +10821,62 @@ async function carregarFuncionariosElegiveisGrupo(){
   if(!r || !r.sucesso) return;
   sel.innerHTML = '<option value="">— cadastrar pessoa nova —</option>' + (r.funcionarios||[]).map(f =>
     '<option value="' + Number(f.empresa_id) + '|' + escaparHtmlIntegracao(f.matricula||'') + '">' + escaparHtmlIntegracao(f.nome||'') + ' · ' + escaparHtmlIntegracao(f.cargo||'') + ' · ' + escaparHtmlIntegracao(f.empresa_nome||'') + ' (' + escaparHtmlIntegracao(f.matricula||'') + ')</option>').join('');
+}
+async function pedirTransferenciaGrupo(){
+  const funcSel = document.getElementById('grpNovoDirFuncionario')?.value || '';
+  if(!funcSel){ toast('Selecione o funcionário que vai ser elevado ao grupo.', 'error'); return; }
+  const [funcEmpresa, funcMatricula] = funcSel.split('|');
+  const senha = prompt('Confirme com a sua senha de administrador do grupo (CEO) para pedir a transferência:') || '';
+  if(!senha) return;
+  const r = await apiPOST('/api/grupo/transferencias', {
+    funcionario_empresa_id: Number(funcEmpresa), funcionario_matricula: funcMatricula,
+    papel: document.getElementById('grpNovoDirPapel')?.value || 'DIRETOR_COMERCIAL',
+    matricula_diretoria: document.getElementById('grpNovoDirMatricula')?.value || undefined, senha });
+  if(r && r.sucesso){ toast(r.mensagem || 'Pedido de transferência criado.'); carregarTransferenciasGrupo(); }
+  else toast((r && r.erro) || 'Não foi possível pedir a transferência.', 'error');
+}
+async function carregarTransferenciasGrupo(){
+  const box = document.getElementById('grupoTransferenciasBox');
+  if(!box) return;
+  const r = await apiGET('/api/grupo/transferencias');
+  if(!box.isConnected) return;
+  if(!r || !r.sucesso){ box.innerHTML = '<p class="card-sub">Transferências indisponíveis.</p>'; return; }
+  const linhas = (r.transferencias||[]).map(t => '<tr><td><b>' + escaparHtmlIntegracao(t.funcionario_nome||'') + '</b><br><small style="color:var(--muted)">' + escaparHtmlIntegracao(t.empresa_origem_nome||'') + '</small></td><td>' + escaparHtmlIntegracao(t.papel_rotulo||t.papel||'') + '</td><td>' + escaparHtmlIntegracao(t.status||'') + '</td></tr>').join('');
+  const folha = (r.folha_grupo||[]).filter(x => x.status === 'ATIVO_FOLHA_GRUPO')
+    .map(x => '<tr><td><b>' + escaparHtmlIntegracao(x.funcionario_nome||'') + '</b><br><small style="color:var(--muted)">' + escaparHtmlIntegracao(x.empresa_origem_nome||'') + ' · vínculo mantido</small></td><td>' + escaparHtmlIntegracao(x.papel_rotulo||'') + '</td><td>' + fmt(Number(x.beneficios?.salario_base ?? x.beneficios?.salario ?? 0)) + '</td></tr>').join('');
+  box.innerHTML = '<div class="card-title" style="font-size:14px;margin-top:10px">Pedidos de transferência</div>'
+    + '<div class="tablewrap" style="overflow-x:auto;margin-top:8px"><table class="data-table"><thead><tr><th>Funcionário</th><th>Papel no grupo</th><th>Status</th></tr></thead><tbody>' + (linhas || '<tr><td colspan="3">Nenhum pedido ainda.</td></tr>') + '</tbody></table></div>'
+    + '<div class="card-title" style="font-size:14px;margin-top:14px">Folha do grupo</div>'
+    + '<div class="tablewrap" style="overflow-x:auto;margin-top:8px"><table class="data-table"><thead><tr><th>Pessoa</th><th>Papel</th><th>Salário-base preservado</th></tr></thead><tbody>' + (folha || '<tr><td colspan="3">Ninguém na folha do grupo ainda.</td></tr>') + '</tbody></table></div>';
+}
+async function carregarTransferenciasEmpresaGrupo(){
+  const box = document.getElementById('grupoTransferenciasEmpresaBox');
+  if(!box) return;
+  const r = await apiGET('/api/grupo/minha-empresa/transferencias');
+  if(!box.isConnected) return;
+  if(!r || !r.sucesso){ box.innerHTML = '<p class="card-sub">Pedidos indisponíveis.</p>'; return; }
+  const linhas = (r.transferencias||[]).map(t => '<tr><td><b>' + escaparHtmlIntegracao(t.funcionario_nome||'') + '</b> (' + escaparHtmlIntegracao(t.funcionario_matricula||'') + ')</td><td>' + escaparHtmlIntegracao(t.papel_rotulo||t.papel||'') + '</td><td>' + escaparHtmlIntegracao(t.status||'') + '</td><td>'
+    + (t.status === 'PENDENTE_ACEITE_EMPRESA'
+      ? '<div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-sm btn-primary" onclick="aceitarTransferenciaGrupo(' + Number(t.id) + ')">Aceitar transferência</button><button class="btn btn-sm btn-danger" onclick="recusarTransferenciaGrupo(' + Number(t.id) + ')">Recusar</button></div>' : '')
+    + '</td></tr>').join('');
+  box.innerHTML = '<div class="tablewrap" style="overflow-x:auto"><table class="data-table"><thead><tr><th>Funcionário</th><th>Papel no grupo</th><th>Status</th><th></th></tr></thead><tbody>'
+    + (linhas || '<tr><td colspan="4">Nenhum pedido de transferência para a sua empresa.</td></tr>') + '</tbody></table></div>';
+}
+async function aceitarTransferenciaGrupo(id){
+  if(!confirm('Aceitar? Ele sai da folha da sua empresa e entra na folha do grupo com os mesmos benefícios, continuando parte da empresa.')) return;
+  const senha = prompt('Confirme com a sua senha de administrador da empresa:') || '';
+  if(!senha) return;
+  const r = await apiPOST('/api/grupo/transferencias/' + id + '/aceitar', { senha });
+  if(r && r.sucesso){ alert((r.mensagem||'Transferência aceita.') + '\n\nLogin de diretor de grupo: ' + (r.diretor?.matricula||'') + '\nSenha temporária: ' + (r.senha_temporaria||'')); carregarTransferenciasEmpresaGrupo(); }
+  else toast((r && r.erro) || 'Não foi possível aceitar.', 'error');
+}
+async function recusarTransferenciaGrupo(id){
+  if(!confirm('Recusar a transferência? Ele continua na folha da sua empresa.')) return;
+  const senha = prompt('Confirme com a sua senha de administrador da empresa:') || '';
+  if(!senha) return;
+  const r = await apiPOST('/api/grupo/transferencias/' + id + '/recusar', { senha });
+  if(r && r.sucesso){ toast(r.mensagem || 'Transferência recusada.'); carregarTransferenciasEmpresaGrupo(); }
+  else toast((r && r.erro) || 'Não foi possível recusar.', 'error');
 }
 async function cadastrarDiretorGrupo(){
   const funcSel = document.getElementById('grpNovoDirFuncionario')?.value || '';
