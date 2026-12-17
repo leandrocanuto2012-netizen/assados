@@ -11307,6 +11307,27 @@ function atualizarMapaSegmento(){
           + '<span>' + escaparHtmlIntegracao(nome) + aviso + (MODULOS_UNIVERSAIS.includes(id) ? ' <span style="color:var(--muted,#64748b);font-size:11px">(padrão universal — site, bot e IA em todos os segmentos)</span>' : foraPadrao ? ' <span style="color:var(--warning,#b45309);font-size:11px">(liberação do administrador)</span>' : '') + '</span></label>';
       }).join('')
     + '</div>';
+  /* Dependencia automatica na tela (2026-12-17): marcar puxa
+     dependencias recursivas; desmarcar dependencia desmarca
+     dependentes com aviso. Servidor fecha de novo ao salvar. */
+  el.querySelectorAll('[data-cfg-modulo]').forEach(function(caixa){
+    caixa.addEventListener('change', function(){
+      const view = caixa.getAttribute('data-cfg-modulo');
+      const caixaDe = v => el.querySelector('[data-cfg-modulo="' + v + '"]');
+      if (caixa.checked) {
+        const puxar = v => dependenciasDoModulo(v, mapa).forEach(dep => { const c = caixaDe(dep); if (c && !c.checked && !c.disabled) { c.checked = true; puxar(dep); } });
+        puxar(view);
+      } else {
+        const afetados = [];
+        const tirar = alvo => el.querySelectorAll('[data-cfg-modulo]:checked').forEach(c => {
+          const outro = c.getAttribute('data-cfg-modulo');
+          if (outro !== alvo && !c.disabled && dependenciasDoModulo(outro, mapa).includes(alvo)) { c.checked = false; afetados.push(outro); tirar(outro); }
+        });
+        tirar(view);
+        if (afetados.length) toast('Sem ' + rotuloModuloPrimeiroAcesso(view) + ', desmarcado junto: ' + afetados.map(rotuloModuloPrimeiroAcesso).join(', ') + '.');
+      }
+    });
+  });
 }
 function marcarTodosModulosCfg(marcar){
   document.querySelectorAll('[data-cfg-modulo]').forEach(c => { if (!c.disabled) c.checked = marcar; });

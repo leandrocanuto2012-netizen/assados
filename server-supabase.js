@@ -20764,8 +20764,14 @@ function filtrarModulosForaPadrao(req, empresaId, segmento, modulos){
   const liberados = new Set(modulosLiberadosMaster(empresaId));
   const est = estadoPrimeiroAcesso(empresaId);
   const grandfather = new Set(est && Array.isArray(est.modulos) ? est.modulos : []);
-  const ignorados = modulos.filter(m => !padrao.has(m) && !liberados.has(m) && !grandfather.has(m));
-  return { modulos: modulos.filter(m => !ignorados.includes(m)), ignorados };
+  const ignorados = new Set(modulos.filter(m => !padrao.has(m) && !liberados.has(m) && !grandfather.has(m)));
+  /* Dependencia automatica (2026-12-17): modulo cuja dependencia foi
+     ignorada por liberacao tambem sai — nunca os dois separados. */
+  let mudouDep = true;
+  while (mudouDep) { mudouDep = false;
+    modulos.forEach(m => { if (!ignorados.has(m) && (DEPENDENCIAS_MODULOS_PRIMEIRO_ACESSO[m] || []).some(d => ignorados.has(d))) { ignorados.add(m); mudouDep = true; } });
+  }
+  return { modulos: modulos.filter(m => !ignorados.has(m)), ignorados: [...ignorados] };
 }
 function modulosDoSegmentoPrimeiroAcesso(segmento) {
   const seg = String(segmento || '').trim();

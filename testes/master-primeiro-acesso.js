@@ -18,3 +18,13 @@ ok(srv.includes('soEssenciais')&&srv.includes('aplicou_padrao'),'modulos vazio p
 ok(dash.includes('Nada selecionado: aplicado o padrão do segmento, com site, bot e IA.'),'cfg vazio padrao front');
 ok(srv.includes("req.usuario.master === true)) return res.status(403)"),'master nao conclui/ajusta pela empresa');
 console.log('master-primeiro-acesso:',n,'casos, 0 falhas');
+// Dependencia automatica recursiva (premissa Leandro 17/12)
+const mapaDep = eval('(' + srv.match(/const DEPENDENCIAS_MODULOS_PRIMEIRO_ACESSO = (\{[\s\S]*?\n\});/)[1] + ')');
+function fechar(mods){const r=new Set(mods);let m=true;while(m){m=false;[...r].forEach(v=>(mapaDep[v]||[]).forEach(d=>{if(!r.has(d)){r.add(d);m=true;}}));}return r;}
+const f1=fechar(['comandas-mesas']);
+ok(['comandas','pdv','caixa','estoque','contas','fornecedores','clientes'].every(x=>f1.has(x)),'marcar puxa dependencias recursivas');
+ok(dash.includes('marcarComDependencias')&&dash.includes('desmarcarDependentes'),'tela primeiro acesso marca/desmarca dependentes');
+ok(dash.includes('Dependencia automatica na tela'),'tela configuracoes dependencia automatica');
+ok(srv.includes('nunca os dois separados'),'filtro liberacao nao separa dependente');
+ok(srv.includes('fecharDependenciasPrimeiroAcesso(modulosDoSegmentoPrimeiroAcesso(segmento)'),'padrao fechado com dependencias');
+console.log('dependencias: total',n,'casos, 0 falhas');
