@@ -13218,6 +13218,7 @@ const SEG_NOVOS = {
     'ig-patrimonio': { titulo:'Patrimônio e instrumentos', colecao:'patrimonio', campos:[['nome','Item / instrumento'],['categoria','Categoria'],['responsavel','Responsável'],['local','Local'],['estado','Estado de conservação'],['valor_estimado','Valor estimado (R$)'],['status','Status (Em uso/Emprestado/Manutenção)']] }
   }},
   condominios: { titulo:'Condomínios', telas:{
+    'cond-cadastro': { titulo:'Cadastro do condomínio', colecao:'condominios_cadastro', campos:[['nome','Nome do condomínio'],['cnpj','CNPJ'],['cep','CEP'],['logradouro','Endereço (rua/avenida)'],['numero','Número'],['complemento','Complemento'],['bairro','Bairro'],['cidade','Cidade'],['uf','Estado (UF)'],['quantidade_unidades','Quantidade de unidades'],['sindico','Nome do síndico'],['sindico_telefone','Telefone do síndico'],['sindico_email','E-mail do síndico'],['status','Status (Ativo/Inativo)'],['observacoes','Observações']] },
     'cond-unidades': { titulo:'Unidades e moradores', colecao:'unidades_moradores', campos:[['unidade','Unidade (bloco/apto/casa)'],['morador','Morador responsável'],['tipo','Tipo (Proprietário/Inquilino)'],['telefone','Telefone / WhatsApp'],['email','E-mail'],['veiculo','Veículo / placa'],['consentimento_lgpd','Consentimento LGPD (Sim/Não)'],['aceita_ofertas_lgpd','Aceita ofertas parceiras LGPD (Sim/Não)'],['status','Status (Ocupada/Vaga)']] },
     'cond-taxas': { titulo:'Taxa condominial', colecao:'taxas', financeiro:true, baixar:'Pago', campos:[['unidade','Unidade'],['morador','Morador'],['competencia','Competência (AAAA-MM)'],['valor','Valor (R$)'],['vencimento','Vencimento (AAAA-MM-DD)'],['status','Status (Aberto/Pago/Vencido)'],['observacoes','Observações']] },
     'cond-portaria': { titulo:'Portaria — visitantes, encomendas e ocorrências', colecao:'portaria', campos:[['tipo','Tipo (Visitante/Encomenda/Ocorrência)'],['nome','Nome / descrição'],['unidade','Unidade destino'],['data_hora','Data e hora'],['responsavel','Porteiro responsável'],['status','Status (Registrado/Entregue/Resolvido)'],['observacoes','Observações']] },
@@ -13303,6 +13304,93 @@ function segNovoResumo(tela, lista){
     ${inad.length ? `<span class="badge" style="background:#fee2e2;color:#991b1b">Inadimplência: ${inad.length} título(s) · ${fmtR(inad.reduce((s,r)=>s+segNovoValor(r.valor),0))}</span>` : '<span class="badge" style="background:#dcfce7;color:#166534">Sem inadimplência</span>'}
   </div>`;
 }
+
+const SEG_UFS=['AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG','PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO'];
+function segMascara(tipo,v){
+  const n=String(v||'').replace(/\D/g,'');
+  if(tipo==='cep')return n.slice(0,8).replace(/(\d{5})(\d)/,'$1-$2');
+  if(tipo==='telefone'){const x=n.slice(0,11);return x.length>10?x.replace(/(\d{2})(\d{5})(\d{0,4})/,'($1) $2-$3'):x.replace(/(\d{2})(\d{4})(\d{0,4})/,'($1) $2-$3');}
+  if(tipo==='documento'){const x=n.slice(0,14);return x.length>11?x.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{0,2})/,'$1.$2.$3/$4-$5'):x.replace(/(\d{3})(\d{3})(\d{3})(\d{0,2})/,'$1.$2.$3-$4');}
+  if(tipo==='numero')return n;
+  if(tipo==='moeda'){if(!n)return '';return (Number(n)/100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});}
+  if(tipo==='competencia')return n.slice(0,6).replace(/(\d{4})(\d)/,'$1-$2');
+  return v;
+}
+function segTipoCampo(campo){
+  if(campo==='cep')return 'cep';
+  if(/telefone|celular|whatsapp/.test(campo))return 'telefone';
+  if(/cnpj|cpf|documento/.test(campo))return 'documento';
+  if(/quantidade|estoque|membros/.test(campo))return 'numero';
+  if(/valor|preco|repasse/.test(campo))return 'moeda';
+  if(campo==='competencia')return 'competencia';
+  if(/email/.test(campo))return 'email';
+  if(/^(data|vencimento|inicio|nascimento|validade|saida|devolucao|entrada|previsao_alta)$/.test(campo))return 'date';
+  if(campo==='horario')return 'time';
+  return 'text';
+}
+function segSugestoes(seg,campo){
+  const dados=_segNovoDados[seg]||{};const vals=new Set();
+  const rel={sindico:['sindico','morador','responsavel','nome'],morador:['morador','sindico','nome'],unidade:['unidade','local'],local:['local','unidade','area'],cidade:['cidade'],bairro:['bairro'],logradouro:['logradouro','endereco'],cep:['cep'],fornecedor:['fornecedor'],responsavel:['responsavel','sindico','morador','nome']}[campo]||[campo];
+  for(const lista of Object.values(dados))for(const r of (lista||[]))for(const k of rel)if(r&&r[k])vals.add(String(r[k]));
+  return [...vals].slice(0,200);
+}
+function segPadrao(seg,view,campo){
+  const tela=SEG_NOVOS[seg].telas[view];const lista=((_segNovoDados[seg]||{})[tela.colecao])||[];
+  const ultimo=lista[lista.length-1]||{};
+  if(['cep','logradouro','bairro','cidade','uf','sindico','sindico_telefone','sindico_email','status','tipo','consentimento_lgpd','aceita_ofertas_lgpd','competencia'].includes(campo)&&ultimo[campo])return ultimo[campo];
+  if(campo==='competencia')return new Date().toISOString().slice(0,7);
+  if(campo==='uf'){const cad=((_segNovoDados[seg]||{}).condominios_cadastro||[]).slice(-1)[0];return (cad&&cad.uf)||'PR';}
+  if(campo==='cidade'){const cad=((_segNovoDados[seg]||{}).condominios_cadastro||[]).slice(-1)[0];return (cad&&cad.cidade)||'';}
+  if(campo==='sindico'){const cad=((_segNovoDados[seg]||{}).condominios_cadastro||[]).slice(-1)[0];return (cad&&cad.sindico)||'';}
+  return '';
+}
+async function segCarregarCidades(uf){
+  const dl=document.getElementById('segNovo_cidades');if(!dl||!uf)return;
+  try{const r=await fetch('https://servicodados.ibge.gov.br/api/v1/localidades/estados/'+encodeURIComponent(uf)+'/municipios?orderBy=nome');if(!r.ok)return;const lista=await r.json();dl.innerHTML=lista.map(m=>`<option value="${escaparHtmlIntegracao(m.nome)}"></option>`).join('');}catch(e){}
+}
+async function segBuscarCep(el){
+  const cep=String(el.value||'').replace(/\D/g,'');if(cep.length!==8)return;
+  try{const r=await fetch('https://viacep.com.br/ws/'+cep+'/json/');if(!r.ok)return;const j=await r.json();if(j.erro)return;
+    const set=(id,v)=>{const e=document.getElementById(id);if(e&&v&&!e.value)e.value=v;};
+    set('segNovo_logradouro',j.logradouro);set('segNovo_bairro',j.bairro);set('segNovo_cidade',j.localidade);
+    const uf=document.getElementById('segNovo_uf');if(uf&&j.uf){uf.value=j.uf;segCarregarCidades(j.uf);}
+  }catch(e){}
+}
+function segCampoHtml(seg,view,campo,rotulo,valor){
+  const tipo=segTipoCampo(campo);const v=valor==null?'':valor;
+  const rot=rotulo.replace(/\s*\((AAAA[^)]*|R\$)\)\s*/g,'');
+  if(campo==='uf'){
+    return `<div class="form-group"><label>${escaparHtmlIntegracao(rot)}</label><select id="segNovo_uf" onchange="segCarregarCidades(this.value)"><option value="">Selecione</option>${SEG_UFS.map(u=>`<option value="${u}" ${String(v).toUpperCase()===u?'selected':''}>${u}</option>`).join('')}</select></div>`;
+  }
+  const m=rotulo.match(/\(([^)]*\/[^)]*)\)/);
+  if(m&&/status|tipo|consentimento|aceita|prioridade|forma|estado/.test(campo)){
+    const ops=m[1].split('/').map(x=>x.trim());
+    const extra=v&&!ops.includes(v)?`<option value="${escaparHtmlIntegracao(v)}" selected>${escaparHtmlIntegracao(v)}</option>`:'';
+    return `<div class="form-group"><label>${escaparHtmlIntegracao(rot.split(' (')[0])}</label><select id="segNovo_${campo}"><option value="">Selecione</option>${extra}${ops.map(o=>`<option value="${escaparHtmlIntegracao(o)}" ${v===o?'selected':''}>${escaparHtmlIntegracao(o)}</option>`).join('')}</select></div>`;
+  }
+  const sug=segSugestoes(seg,campo);
+  const listId=campo==='cidade'?'segNovo_cidades':(sug.length?'segSug_'+campo:'');
+  const datalist=campo==='cidade'?`<datalist id="segNovo_cidades">${sug.map(x=>`<option value="${escaparHtmlIntegracao(x)}"></option>`).join('')}</datalist>`:(sug.length?`<datalist id="segSug_${campo}">${sug.map(x=>`<option value="${escaparHtmlIntegracao(x)}"></option>`).join('')}</datalist>`:'');
+  const inputType=tipo==='date'?'date':tipo==='time'?'time':tipo==='email'?'email':'text';
+  const inputMode=tipo==='numero'?'numeric':(tipo==='cep'||tipo==='telefone'||tipo==='documento'||tipo==='moeda'||tipo==='competencia')?'decimal':'';
+  const oninput=['cep','telefone','documento','numero','moeda','competencia'].includes(tipo)?` oninput="this.value=segMascara('${tipo}',this.value)"`:'';
+  const onblur=campo==='cep'?' onblur="segBuscarCep(this)"':'';
+  const ph={cep:'00000-000',telefone:'(41) 99999-9999',documento:'CPF ou CNPJ',competencia:'AAAA-MM',cidade:'Digite ou escolha na lista'}[tipo]||(campo==='cidade'?'Digite ou escolha na lista':'');
+  return `<div class="form-group"><label>${escaparHtmlIntegracao(rot)}</label><input id="segNovo_${campo}" type="${inputType}" ${inputMode?`inputmode="${inputMode}"`:''} placeholder="${ph}" value="${escaparHtmlIntegracao(v)}" ${listId?`list="${listId}"`:''}${oninput}${onblur}>${datalist}</div>`;
+}
+async function segGerarUnidades(){
+  const qtdEl=document.getElementById('segNovo_quantidade_unidades');
+  const qtd=Math.min(2000,Math.max(0,parseInt(String(qtdEl&&qtdEl.value||'').replace(/\D/g,''),10)||0));
+  if(!qtd){toast('Informe a quantidade de unidades primeiro.','error');return;}
+  const existentes=new Set((((_segNovoDados.condominios||{}).unidades_moradores)||[]).map(r=>String(r.unidade||'').trim().toLowerCase()));
+  const registros=[];
+  for(let i=1;i<=qtd;i++){const nome='Unidade '+String(i).padStart(3,'0');if(!existentes.has(nome.toLowerCase()))registros.push({id:'web-unidade-'+i+'-'+Date.now().toString(36),unidade:nome,status:'Vaga'});}
+  if(!registros.length){toast('As unidades padrão já existem.');return;}
+  if(!(await confirmarAcaoCrud('Gerar '+registros.length+' unidade(s) padrão (Unidade 001 em diante), sem duplicar as existentes?','Gerar unidades')))return;
+  const r=await apiPOST('/api/segmentos-novos/condominios/salvar',{colecao:'unidades_moradores',registros});
+  if(r&&r.sucesso){_segNovoDados.condominios=r.dados;toast(registros.length+' unidade(s) gerada(s).');segNovoDesenhar('cond-cadastro');}
+  else toast((r&&r.erro)||'Não foi possível gerar as unidades.','error');
+}
 function segNovoDesenhar(view){
   const seg = segNovoDoView(view);
   const tela = SEG_NOVOS[seg].telas[view];
@@ -13310,10 +13398,11 @@ function segNovoDesenhar(view){
   const editando = _segNovoEditando && _segNovoEditando.view === view ? lista.find(r => String(r.id) === String(_segNovoEditando.id)) : null;
   const form = `<div class="card" style="margin-bottom:16px"><div class="card-title">${editando ? 'Editar' : 'Novo registro'}</div>
     <div class="seg-corp-form-grid">
-    ${tela.campos.map(([campo, rotulo]) => `<div class="form-group"><label>${escaparHtmlIntegracao(rotulo)}</label><input id="segNovo_${campo}" type="text" value="${escaparHtmlIntegracao(editando ? (editando[campo]||'') : '')}"></div>`).join('')}
+    ${tela.campos.map(([campo, rotulo]) => segCampoHtml(seg, view, campo, rotulo, editando ? (editando[campo]||'') : segPadrao(seg, view, campo))).join('')}
     </div>
     <div class="form-actions" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn btn-primary" onclick="segNovoSalvar('${view}')"><i data-lucide="save"></i> Salvar</button>
+      ${view==='cond-cadastro' ? `<button class="btn btn-secondary" onclick="segGerarUnidades()"><i data-lucide="building"></i> Gerar unidades padrão</button>` : ''}
       ${editando ? `<button class="btn btn-secondary" onclick="_segNovoEditando=null;segNovoDesenhar('${view}')">Cancelar</button>` : ''}
     </div></div>`;
   const linhas = lista.length ? segNovoResumo(tela, lista) + lista.map(r => `<div style="padding:12px;border:1px solid var(--border);border-radius:10px;margin-bottom:10px">
@@ -13327,6 +13416,7 @@ function segNovoDesenhar(view){
     : '<div class="empty-state"><p>Nenhum registro ainda.</p></div>';
   const el = document.getElementById('segNovoLista');
   if (el) el.outerHTML = `<div id="segNovoLista">${form}<div class="card">${linhas}</div></div>`;
+  const _ufEl=document.getElementById('segNovo_uf'); if(_ufEl&&_ufEl.value) segCarregarCidades(_ufEl.value);
   if (window.lucide) lucide.createIcons();
 }
 let _segNovoSalvando = false;
@@ -13340,6 +13430,10 @@ async function segNovoSalvar(view, registroPronto){
     if (_segNovoEditando && _segNovoEditando.view === view) registro.id = _segNovoEditando.id;
     for (const [campo] of tela.campos) { const el = document.getElementById('segNovo_' + campo); if (el) registro[campo] = el.value.trim(); }
     if (!registro.id) registro.id = 'web-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    if (registro.cep && registro.cep.replace(/\D/g,'').length!==8) { toast('CEP incompleto — use 00000-000.','error'); return; }
+    if (registro.sindico_email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(registro.sindico_email)) { toast('E-mail do síndico inválido.','error'); return; }
+    if (registro.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(registro.email)) { toast('E-mail inválido.','error'); return; }
+    if (registro.quantidade_unidades && !/^\d+$/.test(registro.quantidade_unidades)) { toast('Quantidade de unidades deve ser só números.','error'); return; }
   }
   _segNovoSalvando = true;
   try {

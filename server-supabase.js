@@ -11971,7 +11971,7 @@ app.post('/api/seg-corporativa/panico', (req, res) => {
 // demais segmentos. Sem preços em nenhuma superfície.
 const SEGMENTOS_NOVOS_COLECOES = {
   igrejas: ['membros', 'dizimos_ofertas', 'celulas', 'agenda_cultos', 'escalas', 'patrimonio'],
-  condominios: ['unidades_moradores', 'taxas', 'portaria', 'areas_comuns', 'assembleias', 'manutencao', 'contratos_fornecedores'],
+  condominios: ['condominios_cadastro', 'unidades_moradores', 'taxas', 'portaria', 'areas_comuns', 'assembleias', 'manutencao', 'contratos_fornecedores'],
   imobiliaria: ['imoveis', 'pessoas', 'contratos_locacao', 'alugueis', 'visitas', 'comissoes'],
   /* Modulos tipicos 2026-12-17 (correcao dos 3 segmentos): mesmo padrao
      aba unica/JSON por empresa das telas de segmento existentes. */
@@ -12017,22 +12017,27 @@ app.post('/api/segmentos-novos/:segmento/salvar', (req, res) => {
   const b = (req.body && typeof req.body === 'object') ? req.body : {};
   const colecao = String(b.colecao || '');
   if (!SEGMENTOS_NOVOS_COLECOES[segmento].includes(colecao)) return res.status(400).json({ sucesso: false, erro: 'Módulo inválido.' });
-  const entrada = (b.registro && typeof b.registro === 'object' && !Array.isArray(b.registro)) ? b.registro : {};
+  const entradas = Array.isArray(b.registros) ? b.registros.slice(0, 2000) : [(b.registro && typeof b.registro === 'object' && !Array.isArray(b.registro)) ? b.registro : {}];
   const dados = lerSegmentoNovo(segmento, empresaIdDe(req));
-  const registro = {};
-  for (const [k, v] of Object.entries(entrada)) {
-    if (k === 'senha_hash' || k === 'senha') continue; // senha nunca em cadastro de segmento
-    if (typeof v === 'string') registro[k] = v.trim().slice(0, 1000);
-    else if (typeof v === 'number' || typeof v === 'boolean') registro[k] = v;
+  let registro = null;
+  for (const entradaBruta of entradas) {
+    const entrada = (entradaBruta && typeof entradaBruta === 'object' && !Array.isArray(entradaBruta)) ? entradaBruta : {};
+    registro = {};
+    for (const [k, v] of Object.entries(entrada)) {
+      if (k === 'senha_hash' || k === 'senha') continue; // senha nunca em cadastro de segmento
+      if (typeof v === 'string') registro[k] = v.trim().slice(0, 1000);
+      else if (typeof v === 'number' || typeof v === 'boolean') registro[k] = v;
+    }
+    if (!Object.keys(registro).some(k => k !== 'id' && registro[k] !== '' && registro[k] != null)) continue;
+    registro.atualizado_em = agora();
+    registro.atualizado_por = (req.usuario && (req.usuario.nome || req.usuario.matricula)) || '';
+    const idx = registro.id ? dados[colecao].findIndex(r => String(r.id) === String(registro.id)) : -1;
+    if (idx >= 0) dados[colecao][idx] = { ...dados[colecao][idx], ...registro };
+    else { registro.id = registro.id || (Date.now().toString(36) + Math.random().toString(36).slice(2, 8)); registro.criado_em = agora(); dados[colecao].push(registro); }
   }
-  if (!Object.keys(registro).some(k => k !== 'id' && registro[k] !== '' && registro[k] != null)) {
+  if (!registro || !Object.keys(registro).some(k => k !== 'id' && registro[k] !== '' && registro[k] != null)) {
     return res.status(400).json({ sucesso: false, erro: 'Preencha pelo menos um campo do registro.' });
   }
-  registro.atualizado_em = agora();
-  registro.atualizado_por = (req.usuario && (req.usuario.nome || req.usuario.matricula)) || '';
-  const idx = registro.id ? dados[colecao].findIndex(r => String(r.id) === String(registro.id)) : -1;
-  if (idx >= 0) dados[colecao][idx] = { ...dados[colecao][idx], ...registro };
-  else { registro.id = registro.id || (Date.now().toString(36) + Math.random().toString(36).slice(2, 8)); registro.criado_em = agora(); dados[colecao].push(registro); }
   salvarJSONConfig('segmento_' + segmento, dados, empresaIdDe(req));
   registrarAuditoria('segmento_' + segmento + '_salvar', colecao + ' ' + registro.id, req.usuario && req.usuario.id, empresaIdDe(req));
   res.json({ sucesso: true, segmento, dados });
