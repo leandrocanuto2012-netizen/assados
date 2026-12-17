@@ -10038,6 +10038,34 @@ app.post('/api/fiscal/transmitir', (req, res) => {
   return res.status(501).json({ sucesso: false, erro: 'Certificado presente, mas a transmissão SEFAZ ainda aguarda homologação. Nenhum documento foi autorizado.', transmissao: estado });
 });
 
+
+// Certificado A1 guardado cifrado (AES-256-GCM; material do ambiente
+// FISCAL_A1_CHAVE dedicada ou SUPABASE_KEY, mesmo padrao do TOTP).
+// Leitura aceita legado em claro e migra ao salvar. Senha/certificado
+// nunca saem pela API nem vao para log.
+function materialCifraA1() { return process.env.FISCAL_A1_CHAVE || process.env.SUPABASE_KEY || ''; }
+function cifrarA1(texto) {
+  const material = materialCifraA1(); if (!material || !texto) return null;
+  const chave = crypto.createHash('sha256').update('lca-a1:' + material).digest();
+  const iv = crypto.randomBytes(12);
+  const c = crypto.createCipheriv('aes-256-gcm', chave, iv);
+  const dados = Buffer.concat([c.update(String(texto), 'utf8'), c.final()]);
+  return 'cifrado:v1:' + iv.toString('base64') + ':' + c.getAuthTag().toString('base64') + ':' + dados.toString('base64');
+}
+function decifrarA1(valor) {
+  const v = String(valor || '');
+  if (!v.startsWith('cifrado:v1:')) return v;
+  try {
+    const [, , ivB, tagB, dadosB] = v.split(':');
+    const chave = crypto.createHash('sha256').update('lca-a1:' + materialCifraA1()).digest();
+    const d = crypto.createDecipheriv('aes-256-gcm', chave, Buffer.from(ivB, 'base64'));
+    d.setAuthTag(Buffer.from(tagB, 'base64'));
+    return Buffer.concat([d.update(Buffer.from(dadosB, 'base64')), d.final()]).toString('utf8');
+  } catch (e) { return ''; }
+}
+function certificadoA1Decifrado(cfg) {
+  return { certificado_base64: decifrarA1(cfg && cfg.certificado_base64), certificado_senha: decifrarA1(cfg && cfg.certificado_senha) };
+}
 // Config fiscal que sai pela API: nunca certificado/senhas em claro
 // (so se estao preenchidos) e ecac_usuario so para administrador.
 function configFiscalPublica(cfg, req) {
@@ -10053,6 +10081,7 @@ function configFiscalPublica(cfg, req) {
   }
   if (!ehAdminTotal(req.usuario)) delete seguro.ecac_usuario;
   seguro.certificado = !!cfg.certificado;
+  seguro.certificado_status = fiscalReforma.statusCertificadoA1(Object.assign({}, cfg, certificadoA1Decifrado(cfg)), process.env, cfg.cnpj);
   return seguro;
 }
 app.get('/api/fiscal/config', (req, res) => {
@@ -10152,8 +10181,20 @@ app.post('/api/fiscal/config', (req, res) => {
   }
   // Campos do certificado so mudam quando vem conteudo novo; em branco preserva o que ja existe.
   if (req.body?.certificado_nome !== undefined) novo.certificado_nome = String(req.body.certificado_nome || '').slice(0, 120);
-  if (req.body?.certificado_base64) novo.certificado_base64 = String(req.body.certificado_base64).slice(0, 20000);
-  if (req.body?.certificado_senha) novo.certificado_senha = String(req.body.certificado_senha).slice(0, 200);
+  const certNovoB64 = req.body?.certificado_base64 ? String(req.body.certificado_base64).replace(/\s/g, '').slice(0, 40000) : '';
+  const certNovaSenha = req.body?.certificado_senha ? String(req.body.certificado_senha).slice(0, 200) : '';
+  if (certNovoB64 || certNovaSenha) {
+    const atualDec = certificadoA1Decifrado(atual);
+    const v = fiscalReforma.validarCertificadoA1(certNovoB64 || atualDec.certificado_base64, certNovaSenha || atualDec.certificado_senha, novo.cnpj || atual.cnpj);
+    if (!v.ok) return res.status(400).json({ sucesso: false, erro: v.erro, certificado_status: v.status });
+    const b64Final = certNovoB64 || atualDec.certificado_base64;
+    const senhaFinal = certNovaSenha || atualDec.certificado_senha;
+    const b64Cif = cifrarA1(b64Final), senhaCif = cifrarA1(senhaFinal);
+    if (!b64Cif || (senhaFinal && !senhaCif)) return res.status(503).json({ sucesso: false, erro: 'Servidor sem chave de cifra para guardar o certificado (defina FISCAL_A1_CHAVE no ambiente). Nada foi cadastrado.' });
+    novo.certificado_base64 = b64Cif; novo.certificado_senha = senhaCif || '';
+    novo.certificado_validade = v.validade || ''; novo.certificado_cnpj = v.cnpj_certificado || '';
+    novo.certificado = true;
+  }
   // A senha gov.br (eCAC) segue o mesmo padrão: só muda quando vem nova.
   if (req.body?.ecac_senha) novo.ecac_senha = String(req.body.ecac_senha).slice(0, 200);
   if (req.body?.limpar_certificado === true) { novo.certificado_base64 = ''; novo.certificado_senha = ''; novo.certificado_nome = ''; novo.certificado = false; }
@@ -10176,7 +10217,10 @@ app.get('/api/fiscal/integracoes', (req, res) => {
   if (!emit.ie) faltando.push('inscrição estadual');
   if (!emit.razao_social) faltando.push('razão social da matriz');
   if (!emit.uf || !emit.cMun) faltando.push('UF/código IBGE do município');
-  if (!cfg.certificado_base64) faltando.push('certificado digital A1 (e-CNPJ)');
+  const certDec = certificadoA1Decifrado(cfg);
+  const certStatus = fiscalReforma.statusCertificadoA1(Object.assign({}, cfg, certDec), process.env, emit.cnpj || cfg.cnpj);
+  if (!certDec.certificado_base64 && !process.env.FISCAL_A1_BASE64) faltando.push('certificado digital A1 (e-CNPJ)');
+  else if (!certStatus.presente || ['vencido','invalido','cnpj_divergente'].includes(certStatus.status)) faltando.push('certificado A1 válido (' + certStatus.rotulo.toLowerCase() + ')');
   if (!cfg.ecac_usuario) faltando.push('usuário gov.br (eCAC)');
   if (!cfg.ecac_senha) faltando.push('senha gov.br (eCAC)');
   res.json({
@@ -10186,6 +10230,7 @@ app.get('/api/fiscal/integracoes', (req, res) => {
     certificado_presente: !!(cfg.certificado_base64 || process.env.FISCAL_A1_BASE64),
     transmissao: estadoTransmissaoFiscal(empresaIdDe(req)),
     certificado_nome: cfg.certificado_nome || '',
+    certificado_status: certStatus,
     ecac_usuario: ehAdminTotal(req.usuario) ? (cfg.ecac_usuario || '') : '',
     ecac_configurado: !!(cfg.ecac_usuario && cfg.ecac_senha),
     esocial_ambiente: Number(cfg.esocial_ambiente || 2),

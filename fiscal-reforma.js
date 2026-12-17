@@ -380,6 +380,58 @@ function estadoTransmissao(cfg, env) {
       : 'Camada pronta; transmissão real depende da homologação SEFAZ concluída.'
   };
 }
+
+// Validacao do cadastro do certificado A1 (campo pronto p/ quando o
+// dono providenciar): arquivo .pfx/.p12 legivel, senha confere,
+// validade e CNPJ do certificado x empresa. Senha nunca e logada nem
+// retornada. Extrai metadados via openssl (senha por variavel de
+// ambiente do processo filho, nunca em argv/log); sem openssl, valida
+// legibilidade/senha via TLS e declara validade nao verificada.
+function validarCertificadoA1(base64, senha, cnpjEmpresa, agoraMs) {
+  const b64 = String(base64 || '').replace(/\s/g, '');
+  if (!b64) return { ok: false, status: 'nao_cadastrado', erro: 'Nenhum certificado cadastrado.' };
+  if (!/^[A-Za-z0-9+/=]+$/.test(b64) || b64.length < 200) return { ok: false, status: 'invalido', erro: 'Arquivo do certificado inválido: envie o .pfx/.p12 original.' };
+  let der;
+  try { der = Buffer.from(b64, 'base64'); } catch (e) { der = null; }
+  if (!der || der.length < 200 || der[0] !== 0x30) return { ok: false, status: 'invalido', erro: 'Arquivo do certificado inválido: envie o .pfx/.p12 original.' };
+  const tls = require('node:tls');
+  try { tls.createSecureContext({ pfx: der, passphrase: String(senha || '') }); }
+  catch (e) { return { ok: false, status: 'invalido', erro: 'Certificado não abriu: arquivo inválido ou senha do certificado não confere.' }; }
+  let validade = null, inicio = null, cnpjCert = '', titular = '';
+  try {
+    const { spawnSync } = require('node:child_process');
+    const env = Object.assign({}, process.env, { LCA_A1_SENHA_TMP: String(senha || '') });
+    const r = spawnSync('openssl', ['pkcs12', '-clcerts', '-nokeys', '-passin', 'env:LCA_A1_SENHA_TMP'], { input: der, env, timeout: 10000, maxBuffer: 1024 * 1024 });
+    const pem = r && r.stdout ? r.stdout.toString('utf8') : '';
+    const m = pem.match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/);
+    if (m) {
+      const x = new (require('node:crypto').X509Certificate)(m[0]);
+      validade = x.validTo ? new Date(x.validTo).toISOString() : null;
+      inicio = x.validFrom ? new Date(x.validFrom).toISOString() : null;
+      titular = String(x.subject || '').replace(/\n/g, ' ').slice(0, 200);
+      const digitos = (titular + ' ' + String(x.subjectAltName || '')).replace(/\D/g, ' ');
+      const achado = digitos.match(/\b\d{14}\b/);
+      if (achado) cnpjCert = achado[0];
+    }
+  } catch (e) { /* sem openssl: validade fica nao verificada, declarado */ }
+  const agora = agoraMs || Date.now();
+  const cnpjEmp = String(cnpjEmpresa || '').replace(/\D/g, '');
+  if (cnpjCert && cnpjEmp && cnpjCert !== cnpjEmp) return { ok: false, status: 'cnpj_divergente', erro: 'CNPJ do certificado não confere com o CNPJ da empresa.', validade, cnpj_certificado: cnpjCert, titular };
+  if (validade && new Date(validade).getTime() < agora) return { ok: false, status: 'vencido', erro: 'Certificado A1 vencido.', validade, cnpj_certificado: cnpjCert, titular };
+  const dias = validade ? Math.floor((new Date(validade).getTime() - agora) / 86400000) : null;
+  return { ok: true, status: !validade ? 'cadastrado_validade_nao_verificada' : (dias <= 30 ? 'vencendo' : 'valido'),
+    validade, inicio, dias_restantes: dias, cnpj_certificado: cnpjCert, titular,
+    cnpj_conferido: !!(cnpjCert && cnpjEmp) };
+}
+function statusCertificadoA1(cfg, env, cnpjEmpresa, agoraMs) {
+  const c = cfg || {}, e = env || {};
+  const b64 = c.certificado_base64 || e.FISCAL_A1_BASE64 || '';
+  const senha = c.certificado_senha || e.FISCAL_A1_SENHA || '';
+  if (!b64) return { status: 'nao_cadastrado', rotulo: 'Não cadastrado', presente: false };
+  const v = validarCertificadoA1(b64, senha, cnpjEmpresa || c.cnpj, agoraMs);
+  const rotulos = { valido: 'Cadastrado e válido', vencendo: 'Cadastrado — vencendo em até 30 dias', vencido: 'Cadastrado — vencido', invalido: 'Cadastrado — inválido ou senha não confere', cnpj_divergente: 'Cadastrado — CNPJ divergente', cadastrado_validade_nao_verificada: 'Cadastrado — validade não verificada' };
+  return Object.assign({ presente: true, rotulo: rotulos[v.status] || v.status }, v, { ok: undefined });
+}
 function assinarETransmitir() {
   const erro = new Error('Transmissão SEFAZ não ativada: providencie o certificado A1 e conclua a homologação. Nenhum documento foi autorizado.');
   erro.codigo = 'transmissao_desligada';
@@ -392,5 +444,5 @@ module.exports = {
   calcularAntiga, calcularNova, calcularFiscal, resolverCategoria,
   grupoIbsCbsXml, totaisIbsCbsXml, pendenciasClassificacao,
   apurarIbsCbs, grupoTribSnXml, grupoFiscalItemXml, xmlNfce, xmlNfseDps,
-  estadoTransmissao, assinarETransmitir
+  estadoTransmissao, assinarETransmitir, validarCertificadoA1, statusCertificadoA1
 };
