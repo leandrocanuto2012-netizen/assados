@@ -7643,7 +7643,7 @@ function usuarioDiretoria(diretor, grupo) {
     diretor_id: diretor.id,
     matricula: diretor.matricula,
     nome: diretor.nome,
-    cargo: ROTULOS_PAPEL_DIRETORIA[diretor.papel] || diretor.papel,
+    cargo: ROTULOS_PAPEL_DIRETORIA[papelPublicoDiretor(diretor)] || papelPublicoDiretor(diretor),
     role: 'diretoria_grupo',
     nivel_permissao: 0,
     tipo_usuario: 'diretoria',
@@ -7652,8 +7652,8 @@ function usuarioDiretoria(diretor, grupo) {
     grupo_nome: grupo ? grupo.nome : '',
     administrador_grupo: ehAdministradorGrupo(diretor),
     hierarquia: HIERARQUIA_GRUPO,
-    papel_grupo: diretor.papel,
-    papel_grupo_rotulo: ROTULOS_PAPEL_DIRETORIA[diretor.papel] || diretor.papel,
+    papel_grupo: papelPublicoDiretor(diretor),
+    papel_grupo_rotulo: ROTULOS_PAPEL_DIRETORIA[papelPublicoDiretor(diretor)] || papelPublicoDiretor(diretor),
     regiao: diretor.regiao || null,
     empresa_id: null,
     unidade_id: null,
@@ -9327,7 +9327,7 @@ function proximoIdCamada(lista) {
   return (lista || []).reduce((m, r) => Math.max(m, Number(r && r.id) || 0), 0) + 1;
 }
 function atorDiretoria(diretor) {
-  return diretor.nome + ' (' + (ROTULOS_PAPEL_DIRETORIA[diretor.papel] || diretor.papel) + ')';
+  return diretor.nome + ' (' + (ROTULOS_PAPEL_DIRETORIA[papelPublicoDiretor(diretor)] || papelPublicoDiretor(diretor)) + ')';
 }
 function atorAdmEmpresa(req, empresa) {
   return (req.usuario.nome || 'ADM') + ' — ADM de ' + nomePublicoEmpresa(empresa.id)
