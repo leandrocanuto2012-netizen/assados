@@ -98,7 +98,7 @@
     var btn = document.createElement('button');
     btn.id = 'pwa-instalar-btn';
     btn.textContent = 'Instalar aplicativo';
-    btn.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:2147483646;background:#d4a72c;color:#14213d;border:0;border-radius:999px;padding:13px 20px;font-size:15px;font-weight:800;box-shadow:0 10px 30px rgba(0,0,0,.35);cursor:pointer;font-family:system-ui,sans-serif';
+    btn.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:2147483646;background:#d4a72c;color:#14213d;border:0;border-radius:999px;padding:10px 16px;font-size:13px;font-weight:800;box-shadow:0 10px 30px rgba(0,0,0,.35);cursor:pointer;font-family:system-ui,sans-serif';
     btn.addEventListener('click', function () {
       if (promptInstalar) {
         promptInstalar.prompt();

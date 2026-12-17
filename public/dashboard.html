@@ -356,6 +356,32 @@ table.data-table{width:100%;border-collapse:collapse;font-size:13px}
 
 
 #content{padding-bottom:120px}.chat-messages{padding-bottom:16px}
+
+/* Topo sem sobreposicao (foto do dono 17/12, tablet): selo verde nao
+   quebra em 3 linhas nem estoura a barra; botoes Master encolhem o
+   rotulo em largura media; avatar nunca sai da tela. */
+header.topbar{flex-wrap:nowrap}
+header.topbar>*{flex-shrink:0}
+.logo{flex:0 0 auto}
+.brand-nome{white-space:nowrap}
+.eco-pill{flex-wrap:nowrap;flex:0 1 auto;max-width:360px;overflow:hidden}
+.eco-pill span{white-space:nowrap}
+.status-pill{white-space:nowrap}
+#statusSistemaTopo{flex:0 0 auto}
+@media(max-width:1500px){.eco-pill .eco-sufixo{display:none}}
+@media(max-width:1320px){header.topbar .btn{padding:7px 9px;font-size:12px}.eco-pill .eco-plano{display:none!important}}
+@media(max-width:1180px){
+  #btnMasterBotConhecimento span:last-of-type,#btnMasterEmpresasPai span:last-of-type,#btnMasterLiberarModulos span:last-of-type,#btnMasterTrocarEmpresa span:last-of-type{display:none}
+  header.topbar .top-icon{display:none}
+  header.topbar .top-icon:first-child{display:flex}
+  #statusSistemaTopo{display:none}
+  .srv-pill{font-size:11px;padding:5px 9px}
+}
+@media(max-width:760px){header.topbar{flex-wrap:wrap}}
+/* Idiomas ancorados no rodape do menu, sem cobrir item: menu ganha
+   respiro embaixo para rolar livre do seletor. */
+aside.sidebar{padding-bottom:64px}
+#lca-idioma-seletor{bottom:12px!important;left:12px!important}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
 <style id="modulos-css">
@@ -661,7 +687,7 @@ body:has(.modal-overlay) #meetingDock,body:has(.modal-overlay) [id*="idioma" i],
 <div id="app">
   <header class="topbar">
     <div class="top-icon" onclick="toggleSidebar()"><i data-lucide="menu"></i></div>
-    <div class="logo"><img class="brand-logo" alt="" aria-hidden="true" style="display:none"><span class="brand-nome">LcA-ERP</span></div>
+    <div class="logo"><img class="brand-logo" alt="" aria-hidden="true" style="display:none" onerror="this.style.display='none'"><span class="brand-nome">LcA-ERP</span></div>
     <span id="seloEcossistema" class="eco-pill desligado" role="status" hidden><span class="eco-dot" aria-hidden="true"></span><span id="seloEcossistemaNome">LcA ERP</span><span class="eco-sufixo" id="seloEcossistemaSufixo">— ecossistema desligado</span><span class="eco-plano" id="seloEcossistemaPlano" hidden></span></span>
     <div class="spacer"></div>
     <!-- v12 (2026-12-10): botão "Painel" — volta ao painel inicial do
