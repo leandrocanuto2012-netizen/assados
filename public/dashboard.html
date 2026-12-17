@@ -2136,7 +2136,7 @@ function mostrarAssistentePrimeiroAcesso(estado){
           function marcarComDependencias(view, marcadas){
             dependenciasDoModulo(view, catalogoCompleto).forEach(dep => {
               const caixa = caixaDe(dep);
-              if (caixa && !caixa.checked) { caixa.checked = true; marcadas.push(dep); marcarComDependencias(dep, marcadas); }
+              if (caixa && !caixa.checked && !caixa.disabled) { caixa.checked = true; marcadas.push(dep); marcarComDependencias(dep, marcadas); }
             });
           }
           function desmarcarDependentes(view, desmarcadas){
@@ -2166,12 +2166,12 @@ function mostrarAssistentePrimeiroAcesso(estado){
           const btnTodos = overlay.querySelector('#paMarcarTodos');
           const btnNenhum = overlay.querySelector('#paDesmarcarTodos');
           if (btnTodos) btnTodos.onclick = function(){
-            caixas().forEach(caixa => { caixa.checked = true; });
-            avisoEl.textContent = 'Todos os módulos marcados, com as dependências.';
+            caixas().forEach(caixa => { if (!caixa.disabled) caixa.checked = true; });
+            avisoEl.textContent = 'Módulos do seu segmento marcados, com as dependências. Os de liberação do administrador ficam de fora.';
           };
           if (btnNenhum) btnNenhum.onclick = function(){
             caixas().forEach(caixa => { if (!caixa.disabled) caixa.checked = false; });
-            avisoEl.textContent = 'Módulos desmarcados. Dashboard e Configurações sempre ficam.';
+            avisoEl.textContent = 'Módulos desmarcados. Dashboard, Configurações, site, bot e IA sempre ficam.';
           };
         })();
       } else {
@@ -2194,7 +2194,7 @@ function mostrarAssistentePrimeiroAcesso(estado){
         passo = 2; desenhar(); return;
       }
       if (passo === 2) {
-        modulos = [...overlay.querySelectorAll('[data-pa-modulo]:checked')].map(el => el.getAttribute('data-pa-modulo'));
+        modulos = [...overlay.querySelectorAll('[data-pa-modulo]:checked')].filter(el => !el.disabled || ['dashboard', 'configuracoes', ...MODULOS_UNIVERSAIS].includes(el.getAttribute('data-pa-modulo'))).map(el => el.getAttribute('data-pa-modulo'));
         if (!modulos.length) { erroEl.textContent = 'Escolha pelo menos um módulo para utilizar.'; return; }
         passo = 3; desenhar(); return;
       }

@@ -19833,15 +19833,20 @@ function comModulosUniversais(modulos){
 function modulosLiberadosMaster(empresaId){
   try { const v=JSON.parse(configSistema('modulos_liberados_master', empresaId)||'[]'); return Array.isArray(v)?v.map(String):[]; } catch(e){ return []; }
 }
-function recusaModulosForaPadrao(req, empresaId, segmento, modulos){
-  if (req.usuario && req.usuario.master === true) return null;
-  const padrao = new Set(MODULOS_PADRAO_SEGMENTO_SRV[segmento] || []);
+/* Modulo travado (fora do padrao, sem liberacao do master e sem
+   grandfather) NUNCA bloqueia Concluir/Salvar: ele e descartado da
+   selecao e o restante grava. Bug 17/12: "Marcar todos" do primeiro
+   acesso marcava os desabilitados "(liberacao do administrador)" e o
+   Concluir recusava pedindo desmarcar caixa desabilitada = usuario
+   preso. A trava continua: modulo descartado nao ativa. */
+function filtrarModulosForaPadrao(req, empresaId, segmento, modulos){
+  if (req.usuario && req.usuario.master === true) return { modulos, ignorados: [] };
+  const padrao = new Set([...(MODULOS_PADRAO_SEGMENTO_SRV[segmento] || []), 'dashboard', 'configuracoes', ...MODULOS_UNIVERSAIS_SRV]);
   const liberados = new Set(modulosLiberadosMaster(empresaId));
   const est = estadoPrimeiroAcesso(empresaId);
   const grandfather = new Set(est && Array.isArray(est.modulos) ? est.modulos : []);
-  const bloqueados = modulos.filter(m => !padrao.has(m) && !liberados.has(m) && !grandfather.has(m));
-  if (!bloqueados.length) return null;
-  return 'Módulo fora do padrão do segmento precisa de liberação do administrador (master): ' + bloqueados.join(', ') + '. Peça a liberação ou desmarque.';
+  const ignorados = modulos.filter(m => !padrao.has(m) && !liberados.has(m) && !grandfather.has(m));
+  return { modulos: modulos.filter(m => !ignorados.includes(m)), ignorados };
 }
 function modulosDoSegmentoPrimeiroAcesso(segmento) {
   const seg = String(segmento || '').trim();
@@ -19951,7 +19956,7 @@ app.post('/api/primeiro-acesso/concluir', async (req, res) => {
     return res.status(400).json({ sucesso: false, erro: 'Escolha o segmento da empresa.' });
   }
   const permitidos = catalogoGeralModulos(); // qualquer modulo, qualquer segmento
-  const modulos = fecharDependenciasPrimeiroAcesso([...new Set((Array.isArray(b.modulos) ? b.modulos : [])
+  let modulos = fecharDependenciasPrimeiroAcesso([...new Set((Array.isArray(b.modulos) ? b.modulos : [])
     .map(m => String(m || '').trim()).filter(m => permitidos.includes(m)))], permitidos);
   if (!modulos.length) {
     return res.status(400).json({ sucesso: false, erro: 'Escolha pelo menos um módulo para utilizar.' });
@@ -19961,8 +19966,8 @@ app.post('/api/primeiro-acesso/concluir', async (req, res) => {
   for (const essencial of ['dashboard', 'configuracoes', ...MODULOS_UNIVERSAIS_SRV]) {
     if (!modulos.includes(essencial)) modulos.push(essencial);
   }
-  const recusaPadrao = recusaModulosForaPadrao(req, empresaId, segmento, modulos);
-  if (recusaPadrao) return res.status(403).json({ sucesso: false, erro: recusaPadrao });
+  const filtroPadrao = filtrarModulosForaPadrao(req, empresaId, segmento, modulos);
+  modulos = filtroPadrao.modulos;
   const faixa = String(b.faixa_funcionarios || '').trim();
   if (!FAIXAS_FUNCIONARIOS_PRIMEIRO_ACESSO.includes(faixa)) {
     return res.status(400).json({ sucesso: false, erro: 'Escolha a quantidade aproximada de funcionários.' });
@@ -20038,7 +20043,7 @@ app.post('/api/primeiro-acesso/concluir', async (req, res) => {
       saveDB(['configuracoes_sistema']);
     }
     saveDB(['cargos']);
-    return res.json({ sucesso: true, pendente: false, concluido: true, segmento, modulos, faixa_funcionarios: faixa, erro_codigo: null });
+    return res.json({ sucesso: true, pendente: false, concluido: true, segmento, modulos, modulos_ignorados_liberacao: filtroPadrao.ignorados, faixa_funcionarios: faixa, erro_codigo: null });
   } catch (e) {
     console.error('[primeiro-acesso] falha ao salvar empresa', empresaId, 'codigo', e && e.code, ':', e && e.message);
     return res.status(500).json({ sucesso: false, erro_codigo: 'falha-gravacao', erro: 'Não foi possível salvar o primeiro acesso agora. Tente novamente; se repetir, avise o suporte.' });
@@ -20055,11 +20060,11 @@ app.post('/api/primeiro-acesso/modulos', async (req, res) => {
   const segmento = String(b.segmento || anterior.segmento || configSistema('empresa_segmento', empresaId) || '').trim();
   if (!SEGMENTOS_EMPRESA[segmento]) return res.status(400).json({ sucesso: false, erro: 'Escolha o segmento da empresa.' });
   const permitidos = catalogoGeralModulos(); // qualquer modulo, qualquer segmento
-  const modulos = fecharDependenciasPrimeiroAcesso([...new Set((Array.isArray(b.modulos) ? b.modulos : []).map(m => String(m || '').trim()).filter(m => permitidos.includes(m)))], permitidos);
+  let modulos = fecharDependenciasPrimeiroAcesso([...new Set((Array.isArray(b.modulos) ? b.modulos : []).map(m => String(m || '').trim()).filter(m => permitidos.includes(m)))], permitidos);
   if (!modulos.length) return res.status(400).json({ sucesso: false, erro: 'Escolha pelo menos um módulo para utilizar.' });
   for (const essencial of ['dashboard', 'configuracoes', ...MODULOS_UNIVERSAIS_SRV]) if (!modulos.includes(essencial)) modulos.push(essencial);
-  const recusaPadraoMod = recusaModulosForaPadrao(req, empresaId, segmento, modulos);
-  if (recusaPadraoMod) return res.status(403).json({ sucesso: false, erro: recusaPadraoMod });
+  const filtroPadraoMod = filtrarModulosForaPadrao(req, empresaId, segmento, modulos);
+  modulos = filtroPadraoMod.modulos;
   const estado = { ...anterior, concluido: true, segmento, modulos, faixa_funcionarios: anterior.faixa_funcionarios || '1-2', atualizado_em: agora(), por_matricula: (req.usuario && req.usuario.matricula) || null };
   try {
     if (USAR_SUPABASE) { const { error } = await upsertConfigSistema('primeiro_acesso_estado', JSON.stringify(estado), empresaId); if (error) throw error; }
@@ -20068,7 +20073,7 @@ app.post('/api/primeiro-acesso/modulos', async (req, res) => {
       const linha = (DB.configuracoes_sistema || []).find(r => String(r.chave || '') === 'primeiro_acesso_estado' && Number(r.empresa_id || EMPRESA_PADRAO) === empresaId);
       if (persistencia && linha) persistencia.registrarConfirmados('configuracoes_sistema', [linha]);
     } else saveDB(['configuracoes_sistema']);
-    return res.json({ sucesso: true, segmento, modulos, erro_codigo: null });
+    return res.json({ sucesso: true, segmento, modulos, modulos_ignorados_liberacao: filtroPadraoMod.ignorados, erro_codigo: null });
   } catch (e) {
     console.error('[primeiro-acesso] falha ao ajustar modulos empresa', empresaId, ':', e && e.message);
     return res.status(500).json({ sucesso: false, erro_codigo: 'falha-gravacao', erro: 'Não foi possível salvar os módulos agora. Tente novamente.' });
