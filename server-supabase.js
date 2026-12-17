@@ -8056,6 +8056,81 @@ function erroCadastroVice(e, papel) {
   return null;
 }
 
+
+/* Empresas cadastradas p/ formar grupo (decisao do Leandro 17/12):
+   so o Master ve a tabela de todos os ERPs e seleciona quais entram.
+   ADM de empresa comum nao lista empresas alheias; o fluxo dele
+   (formar com a propria / entrar pelo codigo) nao muda. */
+function empresasCadastradasGrupoMaster() {
+  const limiteOnline = Date.now() - 30 * 60 * 1000;
+  const onlineIds = new Set();
+  for (const sessao of DB.sessoes || []) {
+    if (!sessao || sessao.tipo_sessao === 'diretoria') continue;
+    const expira = Date.parse(sessao.expira_em || '');
+    const uso = Date.parse(sessao.ultimo_uso || sessao.criada_em || '');
+    if (Number.isFinite(expira) && expira > Date.now() && Number.isFinite(uso) && uso >= limiteOnline) {
+      const emp = Number(sessao.empresa_id);
+      if (Number.isFinite(emp) && emp > 0) onlineIds.add(emp);
+    }
+  }
+  return listaEmpresasMaster().map(e => {
+    const registro = (DB.empresas || []).find(x => Number(x.id) === Number(e.empresa_id)) || {};
+    const grupoAtual = registro.grupo_id ? grupoPorId(registro.grupo_id) : null;
+    return { ...e, grupo_id: registro.grupo_id ? Number(registro.grupo_id) : null,
+      grupo_nome: grupoAtual ? grupoAtual.nome : null, regiao: registro.regiao || null,
+      online: onlineIds.has(Number(e.empresa_id)), online_janela_min: 30,
+      ligada: masterIndicadores.empresaLigada(e) };
+  }).sort((a,b)=>String(a.nome).localeCompare(String(b.nome),'pt-BR'));
+}
+function validarSelecaoEmpresasGrupo(ids, grupoAtualId) {
+  if (!Array.isArray(ids)) return { erro: 'Selecione as empresas na tabela (lista inválida).' };
+  const unicos = [...new Set(ids.map(Number))];
+  if (unicos.some(id => !Number.isInteger(id) || id <= 0)) return { erro: 'Empresa selecionada inválida.' };
+  const cadastradas = new Map(empresasCadastradasGrupoMaster().map(e => [Number(e.empresa_id), e]));
+  const inexistentes = unicos.filter(id => !cadastradas.has(id));
+  if (inexistentes.length) return { erro: 'Empresa não cadastrada: ' + inexistentes.join(', ') + '.' };
+  const emOutro = unicos.map(id => cadastradas.get(id)).filter(e => e.grupo_id && Number(e.grupo_id) !== Number(grupoAtualId || 0));
+  if (emOutro.length) return { erro: 'Já estão em outro grupo: ' + emOutro.map(e => e.nome + ' (' + (e.grupo_nome || 'grupo ' + e.grupo_id) + ')').join('; ') + '. Tire do grupo atual antes.' , status: 409 };
+  return { ids: unicos };
+}
+app.get('/api/grupo/empresas-cadastradas', (req, res) => {
+  if (!req.usuario || req.usuario.master !== true) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master lista as empresas cadastradas para formar grupo.' });
+  if (gruposIndisponiveis(res)) return;
+  const empresas = empresasCadastradasGrupoMaster();
+  return res.json({ sucesso: true, total: empresas.length, empresas });
+});
+app.post('/api/grupo/:id/empresas', async (req, res) => {
+  if (!req.usuario || req.usuario.master !== true) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master seleciona as empresas do grupo.' });
+  if (gruposIndisponiveis(res)) return;
+  const grupo = grupoPorId(req.params.id);
+  if (!grupo || grupo.ativo === false) return res.status(404).json({ sucesso: false, erro: 'Grupo não encontrado.' });
+  const validacao = validarSelecaoEmpresasGrupo((req.body || {}).empresas_ids, grupo.id);
+  if (validacao.erro) return res.status(validacao.status || 400).json({ sucesso: false, erro: validacao.erro });
+  const selecionadas = new Set(validacao.ids);
+  if (grupo.dono_empresa_id) selecionadas.add(Number(grupo.dono_empresa_id));
+  const alteradas = [];
+  try {
+    for (const registro of DB.empresas || []) {
+      const id = Number(registro.id);
+      const ehMembro = Number(registro.grupo_id || 0) === Number(grupo.id);
+      const deveSer = selecionadas.has(id);
+      if (ehMembro === deveSer) continue;
+      alteradas.push({ registro, anterior: { grupo_id: registro.grupo_id || null, regiao: registro.regiao || null, grupo_entrou_em: registro.grupo_entrou_em || null, grupo_entrou_por: registro.grupo_entrou_por || null } });
+      registro.grupo_id = deveSer ? Number(grupo.id) : null;
+      if (deveSer) { registro.grupo_entrou_em = agora(); registro.grupo_entrou_por = req.usuario.matricula || 'master'; }
+      else { registro.grupo_entrou_em = null; registro.grupo_entrou_por = null; }
+      await persistirVinculoEmpresa(registro);
+    }
+    if (!USAR_SUPABASE) saveDB();
+  } catch (e) {
+    for (const a of alteradas.reverse()) { Object.assign(a.registro, a.anterior); try { await persistirVinculoEmpresa(a.registro); } catch {} }
+    return res.status(500).json({ sucesso: false, erro: erroCliente(e, 'Não foi possível salvar as empresas do grupo.') });
+  }
+  const membros = empresasDoGrupo(grupo.id).map(e => ({ empresa_id: Number(e.id), nome: nomePublicoEmpresa(e.id) }));
+  return res.json({ sucesso: true, grupo: grupoPublico(grupo, true), empresas_grupo: membros, total_empresas: membros.length,
+    mensagem: 'Empresas do grupo salvas: ' + membros.length + ' vinculada(s). Quem saiu do grupo não foi apagado.' });
+});
+
 app.get('/api/grupo/minha-empresa', (req, res) => {
   const empresa = exigirAdminEmpresaGrupo(req, res);
   if (!empresa) return;
@@ -8092,6 +8167,13 @@ app.post('/api/grupo/criar', async (req, res) => {
   const regiao = normalizarTextoGrupo(b.regiao, 80) || null;
   const senhaDefinida = String(b.senha_diretoria || '').trim();
   if (empresa.grupo_id) return res.status(409).json({ sucesso: false, erro: 'Sua empresa já faz parte de um grupo. Saia do grupo atual antes de formar outro.' });
+  let empresasSelecionadas = [];
+  if (b.empresas_ids !== undefined) {
+    if (!req.usuario || req.usuario.master !== true) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master seleciona empresas cadastradas para o grupo.' });
+    const validacao = validarSelecaoEmpresasGrupo(b.empresas_ids, null);
+    if (validacao.erro) return res.status(validacao.status || 400).json({ sucesso: false, erro: validacao.erro });
+    empresasSelecionadas = validacao.ids.filter(id => id !== Number(empresa.id));
+  }
   if (nome.length < 2) return res.status(400).json({ sucesso: false, erro: 'Informe o nome do grupo de empresas.' });
   if (!nomeDiretor) return res.status(400).json({ sucesso: false, erro: 'Informe o nome do diretor do grupo.' });
   const problemaMatricula = problemaMatriculaDiretoria(matricula);
@@ -8114,6 +8196,7 @@ app.post('/api/grupo/criar', async (req, res) => {
     criado_em: agora(), atualizado_em: agora()
   };
   const vinculoAnterior = { grupo_id: empresa.grupo_id || null, regiao: empresa.regiao || null, grupo_entrou_em: empresa.grupo_entrou_em || null, grupo_entrou_por: empresa.grupo_entrou_por || null };
+  const vinculosSelecionadas = [];
   try {
     if (USAR_SUPABASE) {
       const { data, error } = await supabase.from('grupos').insert({
@@ -8146,11 +8229,20 @@ app.post('/api/grupo/criar', async (req, res) => {
     empresa.grupo_entrou_em = agora();
     empresa.grupo_entrou_por = req.usuario.matricula || String(req.usuario.id || '');
     await persistirVinculoEmpresa(empresa);
+    for (const idSelecionada of empresasSelecionadas) {
+      const registro = registroEmpresaGrupo(idSelecionada);
+      vinculosSelecionadas.push({ registro, anterior: { grupo_id: registro.grupo_id || null, regiao: registro.regiao || null, grupo_entrou_em: registro.grupo_entrou_em || null, grupo_entrou_por: registro.grupo_entrou_por || null } });
+      registro.grupo_id = Number(grupo.id);
+      registro.grupo_entrou_em = agora();
+      registro.grupo_entrou_por = req.usuario.matricula || 'master';
+      await persistirVinculoEmpresa(registro);
+    }
     if (!USAR_SUPABASE) saveDB();
   } catch (e) {
     // Desfaz o que entrou: grupo sem diretor ou empresa vinculada a grupo
     // que não existe seriam estados piores que o erro.
     Object.assign(empresa, vinculoAnterior);
+    for (const v of vinculosSelecionadas.reverse()) { Object.assign(v.registro, v.anterior); if (USAR_SUPABASE) { try { await persistirVinculoEmpresa(v.registro); } catch {} } }
     DB.grupos = (DB.grupos || []).filter(g => g !== grupo);
     DB.grupo_diretores = (DB.grupo_diretores || []).filter(d => d !== diretor);
     if (USAR_SUPABASE && grupo.id) {
@@ -8163,6 +8255,7 @@ app.post('/api/grupo/criar', async (req, res) => {
   res.status(201).json({
     sucesso: true,
     grupo: grupoPublico(grupo, true),
+    empresas_grupo: empresasDoGrupo(grupo.id).map(e => ({ empresa_id: Number(e.id), nome: nomePublicoEmpresa(e.id) })),
     diretor: diretorPublico(diretor),
     senha_temporaria: senhaTemporaria,
     mensagem: senhaTemporaria

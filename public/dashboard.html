@@ -9901,6 +9901,65 @@ async function renderAdminGeral(){
   lucide.createIcons();
   carregarGruposAdminGeral();
 }
+
+/* Tabela de empresas cadastradas p/ formar/editar grupo (so Master):
+   checkbox por empresa, filtro, online/ligada e grupo atual. */
+let _empresasCadastradasGrupo = [];
+function empresasSelecionadasGrupo(){
+  return [...document.querySelectorAll('.grp-empresa-check:checked')].map(el => Number(el.value));
+}
+function filtrarEmpresasCadastradasGrupo(){
+  const termo = String(document.getElementById('grpFiltroEmpresas')?.value || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  let visiveis = 0;
+  document.querySelectorAll('#grpEmpresasBody tr[data-busca]').forEach(tr => {
+    const mostra = !termo || tr.dataset.busca.includes(termo);
+    tr.style.display = mostra ? '' : 'none';
+    if(mostra) visiveis++;
+  });
+  const vazio = document.getElementById('grpEmpresasVazio');
+  if(vazio) vazio.style.display = visiveis ? 'none' : '';
+  atualizarContadorEmpresasGrupo();
+}
+function atualizarContadorEmpresasGrupo(){
+  const el = document.getElementById('grpEmpresasContador');
+  if(el) el.textContent = empresasSelecionadasGrupo().length + ' empresa(s) selecionada(s) de ' + _empresasCadastradasGrupo.length + ' cadastrada(s)';
+}
+async function carregarEmpresasCadastradasGrupo(grupoAtualId){
+  const box = document.getElementById('grpEmpresasCadastradasBox');
+  if(!box) return;
+  const r = await apiGET('/api/grupo/empresas-cadastradas');
+  if(!document.getElementById('grpEmpresasCadastradasBox')) return;
+  if(r.erro || !r.sucesso){ box.innerHTML = '<p style="color:var(--danger)">' + escaparHtmlIntegracao(r.erro || 'Não foi possível listar as empresas cadastradas.') + '</p>'; return; }
+  _empresasCadastradasGrupo = r.empresas || [];
+  if(!_empresasCadastradasGrupo.length){
+    box.innerHTML = '<p class="card-sub">Nenhuma empresa cadastrada ainda. Cadastre um ERP primeiro para poder selecionar.</p>';
+    return;
+  }
+  const linhas = _empresasCadastradasGrupo.map(e => {
+    const noGrupoAtual = grupoAtualId && Number(e.grupo_id) === Number(grupoAtualId);
+    const emOutro = e.grupo_id && !noGrupoAtual;
+    const busca = escaparHtmlIntegracao([e.nome, e.segmento_rotulo, e.segmento, e.situacao, e.grupo_nome].filter(Boolean).join(' ').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''));
+    return '<tr data-busca="' + busca + '">'
+      + '<td><input class="grp-empresa-check" type="checkbox" value="' + Number(e.empresa_id) + '"' + (noGrupoAtual ? ' checked' : '') + (emOutro ? ' disabled title="Já está em outro grupo"' : '') + ' onchange="atualizarContadorEmpresasGrupo()" style="width:18px;height:18px"></td>'
+      + '<td><b>' + escaparHtmlIntegracao(e.nome||('Empresa '+e.empresa_id)) + '</b><br><small style="color:var(--muted)">#' + Number(e.empresa_id) + ' · ' + escaparHtmlIntegracao(e.segmento_rotulo||'sem segmento') + '</small></td>'
+      + '<td>' + (e.online ? '<span style="color:#15803d;font-weight:700">● online</span>' : '<span style="color:var(--muted)">○ offline</span>') + '<br><small style="color:var(--muted)">' + (e.ligada ? 'ligada' : 'descadastrada/inativa') + (e.situacao ? ' · ' + escaparHtmlIntegracao(e.situacao) : '') + '</small></td>'
+      + '<td>' + (e.grupo_id ? escaparHtmlIntegracao(e.grupo_nome || ('Grupo '+e.grupo_id)) + (emOutro ? '<br><small style="color:var(--muted)">tire do grupo atual p/ selecionar</small>' : '') : '<span style="color:var(--muted)">sem grupo</span>') + '</td></tr>';
+  }).join('');
+  box.innerHTML = '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin:0 0 10px">'
+    + '<div class="form-group" style="flex:1;min-width:220px"><label>Filtrar empresas cadastradas</label><input id="grpFiltroEmpresas" placeholder="Nome, segmento, situação ou grupo..." oninput="filtrarEmpresasCadastradasGrupo()"></div>'
+    + '<span id="grpEmpresasContador" class="card-sub"></span></div>'
+    + '<div class="tablewrap" style="overflow-x:auto;max-height:420px;overflow-y:auto"><table class="data-table"><thead><tr><th></th><th>Empresa / ERP cadastrado</th><th>Status</th><th>Grupo atual</th></tr></thead><tbody id="grpEmpresasBody">' + linhas + '</tbody></table></div>'
+    + '<p id="grpEmpresasVazio" class="card-sub" style="display:none;margin-top:10px">Nenhuma empresa encontrada para esse filtro.</p>'
+    + (grupoAtualId ? '<div class="form-actions"><button class="btn btn-primary" onclick="salvarEmpresasGrupo(' + Number(grupoAtualId) + ')"><i data-lucide="save"></i> Salvar empresas do grupo</button></div><p style="font-size:12px;color:var(--muted)">Desmarcar tira a empresa do grupo — ela nunca é apagada.</p>' : '<p style="font-size:12px;color:var(--muted);margin-top:8px">Marque as empresas que vão entrar no grupo ao formar. A sua empresa entra como primeira.</p>');
+  lucide.createIcons();
+  atualizarContadorEmpresasGrupo();
+}
+async function salvarEmpresasGrupo(grupoId){
+  const r = await apiPOST('/api/grupo/' + grupoId + '/empresas', { empresas_ids: empresasSelecionadasGrupo() });
+  if(r && r.sucesso){ toast(r.mensagem || 'Empresas do grupo salvas.'); renderGrupoEmpresas(); }
+  else toast((r && r.erro) || 'Não foi possível salvar as empresas do grupo.', 'error');
+}
+
 async function renderGrupoEmpresas(){
   const c = document.getElementById('content');
   if(ehDiretoriaGrupoFront()) return renderGrupoDiretoria(c);
@@ -9942,8 +10001,10 @@ async function renderGrupoEmpresas(){
         <label style="display:flex;gap:8px;align-items:flex-start;margin-top:12px;font-size:13px"><input id="grpConfirmacao" type="checkbox" style="width:auto;height:18px;margin-top:1px"> Confirmo que quero vincular a minha empresa a este grupo e autorizo a diretoria a ver os números consolidados dela.</label>
         <div class="form-actions"><button class="btn btn-primary" onclick="entrarGrupoEmpresas()"><i data-lucide="log-in"></i> Entrar no grupo</button></div>
       </div>
-    </div>`;
+    </div>
+    ${currentUser && currentUser.master ? '<div class="card" style="margin-top:14px"><div class="card-title"><i data-lucide="building-2"></i> Empresas cadastradas — selecione para o grupo</div><p class="card-sub" style="margin:8px 0">Todos os ERPs cadastrados, com status online/ligada. Filtre e marque quem vai formar o grupo com você.</p><div id="grpEmpresasCadastradasBox"><p class="card-sub">Carregando empresas cadastradas...</p></div></div>' : ''}`;
     lucide.createIcons();
+    if(currentUser && currentUser.master) carregarEmpresasCadastradasGrupo(null);
     return;
   }
   const empresas = (r.empresas_grupo || []).map(e => `<tr><td>${escaparHtmlIntegracao(e.nome||('Empresa '+e.empresa_id))}</td><td>${escaparHtmlIntegracao(e.regiao||'Sem região')}</td></tr>`).join('');
@@ -9975,6 +10036,7 @@ async function renderGrupoEmpresas(){
         </div>
       </div>
     </div>
+    ${currentUser && currentUser.master ? '<div style="border-top:1px solid var(--border);margin-top:18px;padding-top:16px"><div class="card-title" style="font-size:15px"><i data-lucide="building-2"></i> Empresas cadastradas — selecionar para este grupo</div><p class="card-sub" style="margin:8px 0">Filtre e marque/desmarque as empresas do grupo. Quem sair não é apagado.</p><div id="grpEmpresasCadastradasBox"><p class="card-sub">Carregando empresas cadastradas...</p></div></div>' : ''}
     <div style="border-top:1px solid var(--border);margin-top:18px;padding-top:16px">
       <div class="card-title" style="font-size:15px"><i data-lucide="clipboard-check"></i> Prestação de contas ao grupo</div>
       <p class="card-sub" style="margin:8px 0">Todo mês, envie o resumo da sua empresa para a diretoria: os números são gerados dos lançamentos reais e ficam gravados como registro. Depois de enviada, não se edita — correção só com reabertura do diretor do grupo.</p>
@@ -9991,6 +10053,7 @@ async function renderGrupoEmpresas(){
       <div id="grupoMinhaEleicaoBox"><p class="card-sub">Carregando eleições...</p></div>
     </div>`;
   lucide.createIcons();
+  if(currentUser && currentUser.master) carregarEmpresasCadastradasGrupo(grupo.id);
   carregarMinhaPrestacaoGrupo();
   carregarMarcasMinhaEmpresaGrupo();
   carregarEleicoesGrupo('empresa');
@@ -10060,7 +10123,8 @@ async function criarGrupoEmpresas(){
     regiao: document.getElementById('grpRegiao')?.value || '',
     matricula_diretoria: document.getElementById('grpMatricula')?.value || '',
     nome_diretor: document.getElementById('grpNomeDiretor')?.value || '',
-    senha_diretoria: document.getElementById('grpSenha')?.value || ''
+    senha_diretoria: document.getElementById('grpSenha')?.value || '',
+    empresas_ids: (currentUser && currentUser.master) ? empresasSelecionadasGrupo() : undefined
   };
   const r = await apiPOST('/api/grupo/criar', corpo);
   if(r && r.sucesso){
