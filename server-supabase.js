@@ -6861,7 +6861,7 @@ async function loginSeguro(req, res) {
   const diretoresCandidatos = GRUPOS_MIGRACAO_OK
     ? (DB.grupo_diretores || []).filter(d => d.matricula === matricula && d.ativo !== false && grupoPorId(d.grupo_id) && grupoPorId(d.grupo_id).ativo !== false)
     : [];
-  const diretor = !f ? (diretoresCandidatos.find(d => verificarSenha(d.senha_hash, senha) && (textoConfereLogin(grupoPorId(d.grupo_id)?.nome, empresaDigitada) || empresaDigitada === String(d.grupo_id))) || null) : null;
+  const diretor = !f ? (diretoresCandidatos.find(d => verificarSenha(d.senha_hash, senha) && (textoConfereLogin(grupoPorId(d.grupo_id)?.nome, empresaDigitada) || empresaDigitada === String(d.grupo_id) || String(grupoPorId(d.grupo_id)?.codigo || '').toUpperCase() === String(empresaDigitada || '').trim().toUpperCase())) || null) : null;
   if (diretor) {
     if (diretor.bloqueado_ate && new Date(diretor.bloqueado_ate).getTime() > Date.now()) {
       const minutos = Math.ceil((new Date(diretor.bloqueado_ate).getTime() - Date.now()) / 60000);
@@ -6883,7 +6883,8 @@ async function loginSeguro(req, res) {
       deve_trocar_senha: !!diretor.deve_trocar_senha,
       unidade: null,
       empresa: null,
-      grupo: grupoPublico(grupo, diretor.papel === 'DIRETOR_GRUPO')
+      grupo: grupoPublico(grupo, ehAdministradorGrupo(diretor)),
+      hierarquia: HIERARQUIA_GRUPO
     });
   }
   if (!f && diretoresCandidatos.length && !candidatos.length) {
@@ -7391,15 +7392,29 @@ app.post('/api/senha/redefinir', async (req, res) => {
 //   regional, só a região dele) e NÃO opera dentro das empresas — o
 //   middleware de permissoes.js barra qualquer outra API para ele.
 // - Empresa sem grupo (grupo_id null) se comporta exatamente como hoje.
-const PAPEIS_DIRETORIA = ['DIRETOR_GRUPO', 'DIRETOR_REGIONAL', 'CEO', 'VICE_PRESIDENTE', 'CFO', 'CONSELHEIRO'];
+const PAPEIS_DIRETORIA = ['DIRETOR_GRUPO', 'DIRETOR_REGIONAL', 'CEO', 'VICE_PRESIDENTE', 'CFO', 'CONSELHEIRO', 'DIRETOR_COMERCIAL', 'DIRETOR_FINANCEIRO', 'DIRETOR_OPERACOES', 'DIRETOR_RH', 'DIRETOR_TECNOLOGIA'];
+const AREAS_DIRETOR_GRUPO = { DIRETOR_COMERCIAL: 'Comercial', DIRETOR_FINANCEIRO: 'Financeiro', DIRETOR_OPERACOES: 'Operações', DIRETOR_RH: 'RH', DIRETOR_TECNOLOGIA: 'Tecnologia' };
 const ROTULOS_PAPEL_DIRETORIA = {
   DIRETOR_GRUPO: 'Diretor do grupo',
   DIRETOR_REGIONAL: 'Diretor regional',
-  CEO: 'CEO',
+  CEO: 'CEO (administrador do grupo)',
   VICE_PRESIDENTE: 'Vice-presidente',
   CFO: 'CFO',
-  CONSELHEIRO: 'Conselheiro'
+  CONSELHEIRO: 'Conselheiro',
+  DIRETOR_COMERCIAL: 'Diretor comercial do grupo',
+  DIRETOR_FINANCEIRO: 'Diretor financeiro do grupo',
+  DIRETOR_OPERACOES: 'Diretor de operações do grupo',
+  DIRETOR_RH: 'Diretor de RH do grupo',
+  DIRETOR_TECNOLOGIA: 'Diretor de tecnologia do grupo'
 };
+// Hierarquia (decisao Leandro 17/12): Master geral (GERAL) >
+// CEO/administrador do grupo > diretoria > ADM da empresa. O grupo
+// tem numero/codigo proprio, diferente do numero da empresa; o
+// administrador do grupo nao e o ADM de nenhuma empresa.
+const HIERARQUIA_GRUPO = ['Master geral', 'CEO (administrador do grupo)', 'Diretoria do grupo', 'ADM da empresa'];
+function ehAdministradorGrupo(diretor) {
+  return !!diretor && (diretor.papel === 'CEO' || diretor.papel === 'DIRETOR_GRUPO');
+}
 const ERRO_GRUPOS_MIGRACAO = 'Grupos de empresas ainda não ativados neste servidor. O restante do ERP segue funcionando normalmente.';
 
 function gruposIndisponiveis(res) {
@@ -7602,12 +7617,21 @@ function grupoPublico(grupo, mostrarCodigo) {
   if (mostrarCodigo) saida.codigo = grupo.codigo;
   return saida;
 }
+function papelPublicoDiretor(diretor) {
+  const area = String(diretor.regiao || '').match(/^area:(.+)$/);
+  if (diretor.papel === 'CONSELHEIRO' && area) {
+    const chave = Object.keys(AREAS_DIRETOR_GRUPO).find(k => AREAS_DIRETOR_GRUPO[k] === area[1]);
+    if (chave) return chave;
+  }
+  return diretor.papel;
+}
 function diretorPublico(diretor) {
   return {
     id: diretor.id, grupo_id: Number(diretor.grupo_id), nome: diretor.nome,
-    matricula: diretor.matricula, papel: diretor.papel,
-    papel_rotulo: ROTULOS_PAPEL_DIRETORIA[diretor.papel] || diretor.papel,
-    regiao: diretor.regiao || null, ativo: diretor.ativo !== false,
+    matricula: diretor.matricula, papel: papelPublicoDiretor(diretor),
+    papel_rotulo: ROTULOS_PAPEL_DIRETORIA[papelPublicoDiretor(diretor)] || papelPublicoDiretor(diretor),
+    area: AREAS_DIRETOR_GRUPO[papelPublicoDiretor(diretor)] || null,
+    regiao: String(diretor.regiao || '').startsWith('area:') ? null : (diretor.regiao || null), ativo: diretor.ativo !== false,
     deve_trocar_senha: !!diretor.deve_trocar_senha,
     ultimo_login_em: diretor.ultimo_login_em || null,
     criado_em: diretor.criado_em || null
@@ -7624,7 +7648,10 @@ function usuarioDiretoria(diretor, grupo) {
     nivel_permissao: 0,
     tipo_usuario: 'diretoria',
     grupo_id: Number(diretor.grupo_id),
+    grupo_codigo: grupo ? (grupo.codigo || null) : null,
     grupo_nome: grupo ? grupo.nome : '',
+    administrador_grupo: ehAdministradorGrupo(diretor),
+    hierarquia: HIERARQUIA_GRUPO,
     papel_grupo: diretor.papel,
     papel_grupo_rotulo: ROTULOS_PAPEL_DIRETORIA[diretor.papel] || diretor.papel,
     regiao: diretor.regiao || null,
@@ -7809,6 +7836,10 @@ function resumoEmpresaGrupo(empresa, periodo, presencas) {
     status: empresa.status || '',
     grupo_entrou_em: empresa.grupo_entrou_em || null,
     unidades: daEmpresa(empresaId, DB.unidades || []).filter(u => u.ativo !== false).length,
+    filiais: daEmpresa(empresaId, DB.unidades || []).filter(u => u.ativo !== false)
+      .map(u => ({ unidade_id: Number(u.id), nome: u.nome || ('Unidade ' + u.id), tipo: u.tipo || (u.e_matriz ? 'matriz' : 'filial'), e_matriz: u.e_matriz === true || String(u.tipo || '').toLowerCase() === 'matriz' }))
+      .sort((a, b) => Number(b.e_matriz) - Number(a.e_matriz) || String(a.nome).localeCompare(String(b.nome), 'pt-BR')),
+    qtd_filiais: daEmpresa(empresaId, DB.unidades || []).filter(u => u.ativo !== false && !(u.e_matriz === true || String(u.tipo || '').toLowerCase() === 'matriz')).length,
     funcionarios: daEmpresa(empresaId, DB.funcionarios || []).filter(f => f.ativo !== false && String(f.status || '').toUpperCase() !== 'INATIVO').length,
     produtos: daEmpresa(empresaId, DB.produtos || []).filter(p => !p.arquivado && !['INATIVO', 'ARQUIVADO'].includes(String(p.status || '').toUpperCase())).length,
     clientes: clientesComuns(daEmpresa(empresaId, DB.clientes || [])).filter(c => c.ativo !== false && String(c.status || '').toUpperCase() !== 'INATIVO').length,
@@ -7868,7 +7899,9 @@ function consolidadoGrupo(diretor, grupo, periodo) {
   }
   return {
     sucesso: true,
-    grupo: grupoPublico(grupo, diretor.papel === 'DIRETOR_GRUPO'),
+    grupo: grupoPublico(grupo, ehAdministradorGrupo(diretor)),
+    hierarquia: HIERARQUIA_GRUPO,
+    administrador_grupo: ehAdministradorGrupo(diretor),
     diretor: diretorPublico(diretor),
     periodo,
     escopo: diretor.papel === 'DIRETOR_REGIONAL'
@@ -7877,6 +7910,7 @@ function consolidadoGrupo(diretor, grupo, periodo) {
     totais: {
       empresas: resumos.length,
       unidades: somar('unidades'),
+      filiais: somar('qtd_filiais'),
       funcionarios: somar('funcionarios'),
       produtos: somar('produtos'),
       clientes: somar('clientes'),
@@ -8390,16 +8424,37 @@ function validarSelecaoEmpresasGrupo(ids, grupoAtualId) {
   return { ids: unicos };
 }
 app.get('/api/grupo/empresas-cadastradas', (req, res) => {
-  if (!req.usuario || req.usuario.master !== true) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master lista as empresas cadastradas para formar grupo.' });
+  const ehMaster = !!(req.usuario && req.usuario.master === true);
+  let ctxCeo = null;
+  if (!ehMaster) {
+    // Tela do administrador do grupo: CEO lista empresas sem grupo +
+    // as do grupo dele p/ cadastrar/tirar; empresa de outro grupo
+    // nao aparece (isolamento entre grupos).
+    ctxCeo = exigirDiretorDoGrupoGestao(req, res);
+    if (!ctxCeo) return;
+  }
   if (gruposIndisponiveis(res)) return;
-  const empresas = empresasCadastradasGrupoMaster();
+  const empresas = empresasCadastradasGrupoMaster()
+    .filter(e => ehMaster || !e.grupo_id || Number(e.grupo_id) === Number(ctxCeo.grupo.id));
   const sessaoId = Number(req.usuario.empresa_id) || null;
   const registroSessao = (DB.empresas || []).find(e => Number(e.id) === sessaoId);
   const sessaoEntra = !!registroSessao && !registroSessao.grupo_id && !masterIndicadores.ehEmpresaPlataformaMaster(registroSessao);
   return res.json({ sucesso: true, total: empresas.length, empresas, sessao_empresa_id: sessaoId, sessao_entra_ao_formar: sessaoEntra });
 });
 app.post('/api/grupo/:id/empresas', async (req, res) => {
-  if (!req.usuario || req.usuario.master !== true) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master seleciona as empresas do grupo.' });
+  const ehMaster = !!(req.usuario && req.usuario.master === true);
+  let ctxCeo = null;
+  if (!ehMaster) {
+    ctxCeo = exigirDiretorDoGrupoGestao(req, res);
+    if (!ctxCeo) return;
+    if (Number(ctxCeo.grupo.id) !== Number(req.params.id)) {
+      return res.status(403).json({ sucesso: false, erro: 'O administrador do grupo só cadastra empresas no grupo dele.' });
+    }
+    // Adicionar/tirar empresa exige a senha do CEO (confirmacao).
+    if (!verificarSenha(ctxCeo.diretor.senha_hash, String((req.body || {}).senha || ''))) {
+      return res.status(403).json({ sucesso: false, erro: 'Senha do administrador do grupo não confere. Nada foi alterado.' });
+    }
+  }
   if (gruposIndisponiveis(res)) return;
   const grupo = grupoPorId(req.params.id);
   if (!grupo || grupo.ativo === false) return res.status(404).json({ sucesso: false, erro: 'Grupo não encontrado.' });
@@ -8451,6 +8506,16 @@ app.post('/api/grupo/:id/empresas', async (req, res) => {
   for (const a of alteradas) {
     if (Number(a.registro.grupo_id || 0) === Number(grupo.id)) await aplicarModulosGrupoAoEntrar(grupo, Number(a.registro.id));
   }
+  if (alteradas.length) {
+    const camadas = lerCamadasGrupo(grupo);
+    const ator = ehMaster ? ((req.usuario.nome || 'Master') + ' — ADM master') : atorDiretoria(ctxCeo.diretor);
+    for (const a of alteradas) {
+      const entrou = Number(a.registro.grupo_id || 0) === Number(grupo.id);
+      auditarCamadaGrupo(camadas, ator, entrou ? 'empresa_adicionada_grupo' : 'empresa_removida_grupo',
+        nomePublicoEmpresa(a.registro.id) + (entrou ? ' cadastrada no grupo.' : ' tirada do grupo (operacao intacta).'));
+    }
+    salvarCamadasGrupo(grupo, camadas);
+  }
   const membros = empresasDoGrupo(grupo.id).map(e => ({ empresa_id: Number(e.id), nome: nomePublicoEmpresa(e.id) }));
   return res.json({ sucesso: true, grupo: grupoPublico(grupo, true), empresas_grupo: membros, total_empresas: membros.length,
     mensagem: membros.length
@@ -8488,12 +8553,12 @@ app.post('/api/grupo/criar', async (req, res) => {
   const recusaGrupo = recusaLimitePlano(req, 'grupo', {});
   if (recusaGrupo) return res.status(403).json({ sucesso: false, plano_limite: true, erro: recusaGrupo });
   const b = req.body || {};
-  if (recusarTipoTextoGrupo(res, b, ['nome', 'matricula_diretoria', 'nome_diretor', 'regiao', 'senha_diretoria'])) return;
+  if (recusarTipoTextoGrupo(res, b, ['nome', 'matricula_diretoria', 'nome_diretor', 'regiao', 'senha_diretoria', 'nome_administrador_grupo', 'matricula_administrador_grupo', 'senha_administrador_grupo'])) return;
   const nome = normalizarTextoGrupo(b.nome, 120);
-  const matricula = String(b.matricula_diretoria || '').trim();
-  const nomeDiretor = normalizarTextoGrupo(b.nome_diretor !== undefined && b.nome_diretor !== null ? b.nome_diretor : (req.usuario.nome || ''), 120);
+  const matricula = String(b.matricula_administrador_grupo || b.matricula_diretoria || '').trim();
+  const nomeDiretor = normalizarTextoGrupo(b.nome_administrador_grupo !== undefined && b.nome_administrador_grupo !== null ? b.nome_administrador_grupo : b.nome_diretor, 120);
   const regiao = normalizarTextoGrupo(b.regiao, 80) || null;
-  const senhaDefinida = String(b.senha_diretoria || '').trim();
+  const senhaDefinida = String(b.senha_administrador_grupo || b.senha_diretoria || '').trim();
   const ehMaster = !!(req.usuario && req.usuario.master === true);
   // Master administra todos os ERPs: se a empresa da sessao ja esta num
   // grupo (ou e o registro-plataforma, que nao e ERP), ele forma o
@@ -8514,7 +8579,7 @@ app.post('/api/grupo/criar', async (req, res) => {
     }
   }
   if (nome.length < 2) return res.status(400).json({ sucesso: false, erro: 'Informe o nome do grupo de empresas.' });
-  if (!nomeDiretor) return res.status(400).json({ sucesso: false, erro: 'Informe o nome do diretor do grupo.' });
+  if (!nomeDiretor) return res.status(400).json({ sucesso: false, erro: 'Informe quem é o administrador do grupo (CEO). Ele é diferente do ADM da empresa.' });
   const problemaMatricula = problemaMatriculaDiretoria(matricula);
   if (problemaMatricula) return res.status(400).json({ sucesso: false, erro: problemaMatricula });
   if (senhaDefinida) {
@@ -8530,7 +8595,7 @@ app.post('/api/grupo/criar', async (req, res) => {
   const diretor = {
     grupo_id: null, nome: nomeDiretor, matricula,
     senha_hash: hashSenha(senhaDefinida || senhaTemporaria),
-    papel: 'DIRETOR_GRUPO', regiao: null, ativo: true,
+    papel: 'CEO', regiao: null, ativo: true,
     deve_trocar_senha: !senhaDefinida, tentativas_login: 0,
     bloqueado_ate: null, ultimo_login_em: null,
     criado_em: agora(), atualizado_em: agora()
@@ -8600,10 +8665,12 @@ app.post('/api/grupo/criar', async (req, res) => {
     grupo: grupoPublico(grupo, true),
     empresas_grupo: empresasDoGrupo(grupo.id).map(e => ({ empresa_id: Number(e.id), nome: nomePublicoEmpresa(e.id) })),
     diretor: diretorPublico(diretor),
+    administrador_grupo: diretorPublico(diretor),
+    hierarquia: HIERARQUIA_GRUPO,
     senha_temporaria: senhaTemporaria,
     mensagem: senhaTemporaria
-      ? 'Grupo formado. Guarde o código do grupo e a senha temporária da diretoria — ela só aparece agora e será trocada no primeiro acesso. No login da diretoria, digite o nome do grupo no campo Empresa.'
-      : 'Grupo formado. Guarde o código do grupo para convidar as outras empresas; no login da diretoria, digite o nome do grupo no campo Empresa.'
+      ? 'Grupo formado. Guarde o código do grupo e a senha temporária do administrador do grupo (CEO) — ela só aparece agora e será trocada no primeiro acesso. No login dele, digite o código ou o nome do grupo no campo Empresa.'
+      : 'Grupo formado. Guarde o código do grupo para convidar as outras empresas; no login do administrador do grupo (CEO), digite o código ou o nome do grupo no campo Empresa.'
   });
 });
 
@@ -8747,8 +8814,8 @@ app.get('/api/grupo/diretores', (req, res) => {
 function exigirDiretorDoGrupoGestao(req, res) {
   const ctx = exigirDiretorGrupo(req, res);
   if (!ctx) return null;
-  if (ctx.diretor.papel !== 'DIRETOR_GRUPO') {
-    res.status(403).json({ sucesso: false, erro: 'Somente o diretor do grupo cadastra diretores e define regiões das empresas.' });
+  if (!ehAdministradorGrupo(ctx.diretor)) {
+    res.status(403).json({ sucesso: false, erro: 'Somente o administrador do grupo (CEO) cadastra diretores e define regiões das empresas.' });
     return null;
   }
   return ctx;
@@ -8759,14 +8826,44 @@ function validarPapelRegiaoDiretor(papel, regiao) {
   return '';
 }
 
+app.get('/api/grupo/funcionarios-elegiveis', (req, res) => {
+  const ctx = exigirDiretorDoGrupoGestao(req, res);
+  if (!ctx) return;
+  if (gruposIndisponiveis(res)) return;
+  const funcionarios = [];
+  for (const empresa of empresasDoGrupo(ctx.grupo.id)) {
+    for (const f of daEmpresa(Number(empresa.id), DB.funcionarios || [])) {
+      if (f.ativo === false || String(f.status || '').toUpperCase() === 'INATIVO') continue;
+      funcionarios.push({ empresa_id: Number(empresa.id), empresa_nome: nomePublicoEmpresa(empresa.id),
+        funcionario_id: f.id, nome: f.nome || '', matricula: f.matricula || '', cargo: f.cargo || '' });
+    }
+  }
+  funcionarios.sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+  res.json({ sucesso: true, total: funcionarios.length, funcionarios });
+});
+
 app.post('/api/grupo/diretores', async (req, res) => {
   const ctx = exigirDiretorDoGrupoGestao(req, res);
   if (!ctx) return;
   if (gruposIndisponiveis(res)) return;
   const b = req.body || {};
-  if (recusarTipoTextoGrupo(res, b, ['nome', 'matricula', 'papel', 'regiao', 'senha_temporaria'])) return;
-  const nome = normalizarTextoGrupo(b.nome, 120);
-  const matricula = String(b.matricula || '').trim();
+  if (recusarTipoTextoGrupo(res, b, ['nome', 'matricula', 'papel', 'regiao', 'senha_temporaria', 'funcionario_matricula'])) return;
+  let nome = normalizarTextoGrupo(b.nome, 120);
+  let matricula = String(b.matricula || '').trim();
+  // Elevar funcionario de empresa do grupo a diretor de grupo: nome
+  // vem do cadastro dele; matricula de diretoria e nova (login
+  // proprio), padrao DIR-<matricula do funcionario>.
+  let funcionarioElevado = null;
+  if (b.funcionario_empresa_id !== undefined && b.funcionario_empresa_id !== null && b.funcionario_empresa_id !== '') {
+    const empresaFunc = empresasDoGrupo(ctx.grupo.id).find(e => Number(e.id) === Number(b.funcionario_empresa_id));
+    if (!empresaFunc) return res.status(404).json({ sucesso: false, erro: 'Empresa do funcionário não encontrada neste grupo.' });
+    funcionarioElevado = daEmpresa(Number(empresaFunc.id), DB.funcionarios || [])
+      .find(f => String(f.matricula || '').trim().toLowerCase() === String(b.funcionario_matricula || '').trim().toLowerCase()
+        && f.ativo !== false && String(f.status || '').toUpperCase() !== 'INATIVO') || null;
+    if (!funcionarioElevado) return res.status(404).json({ sucesso: false, erro: 'Funcionário não encontrado nesta empresa do grupo.' });
+    if (!nome) nome = normalizarTextoGrupo(funcionarioElevado.nome, 120);
+    if (!matricula) matricula = 'DIR-' + String(funcionarioElevado.matricula || '').trim().toUpperCase();
+  }
   const papel = String(b.papel || '').trim().toUpperCase();
   const regiao = papel === 'DIRETOR_REGIONAL' ? (normalizarTextoGrupo(b.regiao, 80) || null) : null;
   const senhaDefinida = String(b.senha_temporaria || '').trim();
@@ -8793,14 +8890,28 @@ app.post('/api/grupo/diretores', async (req, res) => {
         papel, regiao, ativo: true, deve_trocar_senha: true,
         criado_em: diretor.criado_em, atualizado_em: diretor.atualizado_em
       }).select().single();
-      if (error) throw error;
-      diretor.id = data.id;
+      if (error && AREAS_DIRETOR_GRUPO[papel] && /check|constraint|papel/i.test(String(error.message || ''))) {
+        // Janela pre-sql/36: grava como conselheiro com area marcada;
+        // a tela ja mostra Diretor <area> e a sql/36 libera o papel.
+        const alt = await supabase.from('grupo_diretores').insert({
+          grupo_id: diretor.grupo_id, nome, matricula, senha_hash: diretor.senha_hash,
+          papel: 'CONSELHEIRO', regiao: 'area:' + AREAS_DIRETOR_GRUPO[papel], ativo: true, deve_trocar_senha: true,
+          criado_em: diretor.criado_em, atualizado_em: diretor.atualizado_em
+        }).select().single();
+        if (alt.error) throw alt.error;
+        diretor.id = alt.data.id; diretor.papel = 'CONSELHEIRO'; diretor.regiao = 'area:' + AREAS_DIRETOR_GRUPO[papel];
+      } else if (error) throw error;
+      else diretor.id = data.id;
     } else {
       diretor.id = nextId('grupo_diretores');
     }
     DB.grupo_diretores = DB.grupo_diretores || [];
     DB.grupo_diretores.push(diretor);
     if (!USAR_SUPABASE) saveDB();
+    const camadasDir = lerCamadasGrupo(ctx.grupo);
+    auditarCamadaGrupo(camadasDir, atorDiretoria(ctx.diretor), 'diretor_grupo_cadastrado',
+      nome + ' (' + (ROTULOS_PAPEL_DIRETORIA[papel] || papel) + ')' + (funcionarioElevado ? ' elevado de funcionario de ' + nomePublicoEmpresa(funcionarioElevado.empresa_id || b.funcionario_empresa_id) : '') + '.');
+    salvarCamadasGrupo(ctx.grupo, camadasDir);
   } catch (e) {
     const erroVice = erroCadastroVice(e, papel);
     if (erroVice) return res.status(503).json({ sucesso: false, erro: erroVice });
@@ -8833,15 +8944,15 @@ app.post('/api/grupo/diretores/:id/editar', async (req, res) => {
   const problemaPapel = validarPapelRegiaoDiretor(diretor.papel, diretor.regiao);
   if (problemaPapel) { Object.assign(diretor, anterior); return res.status(400).json({ sucesso: false, erro: problemaPapel }); }
   const souEu = String(diretor.id) === String(ctx.diretor.id);
-  if (souEu && (diretor.papel !== 'DIRETOR_GRUPO' || diretor.ativo === false)) {
+  if (souEu && (!ehAdministradorGrupo(diretor) || diretor.ativo === false)) {
     Object.assign(diretor, anterior);
-    return res.status(409).json({ sucesso: false, erro: 'Você não pode rebaixar nem desativar o seu próprio acesso de diretor do grupo.' });
+    return res.status(409).json({ sucesso: false, erro: 'Você não pode rebaixar nem desativar o seu próprio acesso de administrador do grupo.' });
   }
-  if (anterior.papel === 'DIRETOR_GRUPO' && anterior.ativo !== false && (diretor.papel !== 'DIRETOR_GRUPO' || diretor.ativo === false)) {
-    const outros = (DB.grupo_diretores || []).filter(d => Number(d.grupo_id) === Number(ctx.grupo.id) && d.papel === 'DIRETOR_GRUPO' && d.ativo !== false && String(d.id) !== String(diretor.id));
+  if (ehAdministradorGrupo(anterior) && anterior.ativo !== false && (!ehAdministradorGrupo(diretor) || diretor.ativo === false)) {
+    const outros = (DB.grupo_diretores || []).filter(d => Number(d.grupo_id) === Number(ctx.grupo.id) && ehAdministradorGrupo(d) && d.ativo !== false && String(d.id) !== String(diretor.id));
     if (!outros.length) {
       Object.assign(diretor, anterior);
-      return res.status(409).json({ sucesso: false, erro: 'O grupo precisa de pelo menos um diretor do grupo ativo.' });
+      return res.status(409).json({ sucesso: false, erro: 'O grupo precisa de pelo menos um administrador do grupo (CEO) ativo.' });
     }
   }
   try {
@@ -8867,9 +8978,9 @@ app.post('/api/grupo/diretores/:id/desativar', async (req, res) => {
   if (String(diretor.id) === String(ctx.diretor.id)) {
     return res.status(409).json({ sucesso: false, erro: 'Você não pode desativar o seu próprio acesso.' });
   }
-  if (diretor.papel === 'DIRETOR_GRUPO' && diretor.ativo !== false) {
-    const outros = (DB.grupo_diretores || []).filter(d => Number(d.grupo_id) === Number(ctx.grupo.id) && d.papel === 'DIRETOR_GRUPO' && d.ativo !== false && String(d.id) !== String(diretor.id));
-    if (!outros.length) return res.status(409).json({ sucesso: false, erro: 'O grupo precisa de pelo menos um diretor do grupo ativo.' });
+  if (ehAdministradorGrupo(diretor) && diretor.ativo !== false) {
+    const outros = (DB.grupo_diretores || []).filter(d => Number(d.grupo_id) === Number(ctx.grupo.id) && ehAdministradorGrupo(d) && d.ativo !== false && String(d.id) !== String(diretor.id));
+    if (!outros.length) return res.status(409).json({ sucesso: false, erro: 'O grupo precisa de pelo menos um administrador do grupo (CEO) ativo.' });
   }
   const anterior = diretor.ativo;
   diretor.ativo = false;
@@ -9071,7 +9182,7 @@ app.get('/api/grupo/prestacoes', async (req, res) => {
       ? { tipo: 'regiao', regiao: ctx.diretor.regiao || null }
       : { tipo: 'grupo', regiao: null },
     pode_marcar_vista: PAPEIS_VISTA_PRESTACAO.includes(ctx.diretor.papel),
-    pode_reabrir: ctx.diretor.papel === 'DIRETOR_GRUPO',
+    pode_reabrir: ehAdministradorGrupo(ctx.diretor),
     prestacoes
   });
 });
@@ -9120,8 +9231,8 @@ app.post('/api/grupo/prestacoes/:id/reabrir', async (req, res) => {
   const ctx = exigirDiretorGrupo(req, res);
   if (!ctx) return;
   if (gruposIndisponiveis(res)) return;
-  if (ctx.diretor.papel !== 'DIRETOR_GRUPO') {
-    return res.status(403).json({ sucesso: false, erro: 'Somente o diretor do grupo reabre uma prestação de contas enviada.' });
+  if (!ehAdministradorGrupo(ctx.diretor)) {
+    return res.status(403).json({ sucesso: false, erro: 'Somente o administrador do grupo (CEO) reabre uma prestação de contas enviada.' });
   }
   if (!(await garantirTabelasGrupo28())) {
     return res.status(503).json({ sucesso: false, disponivel: false, erro: ERRO_GRUPO_SQL28 });
@@ -10118,7 +10229,7 @@ app.post('/api/grupo/eleicoes/:id/confirmar-posse', async (req, res) => {
   }
   if (vencedor.papel === 'DIRETOR_GRUPO') {
     const outrosDiretores = (DB.grupo_diretores || []).filter(d => Number(d.grupo_id) === Number(ctx.grupo.id)
-      && d.papel === 'DIRETOR_GRUPO' && d.ativo !== false && String(d.id) !== String(vencedor.id));
+      && ehAdministradorGrupo(d) && d.ativo !== false && String(d.id) !== String(vencedor.id));
     if (!outrosDiretores.length) {
       return res.status(409).json({ sucesso: false, erro: 'O vencedor é o único diretor do grupo ativo: cadastre outro diretor do grupo antes da posse, senão o grupo fica sem gestão.' });
     }
@@ -10186,6 +10297,9 @@ app.post('/api/grupo/empresas/:id/desvincular', async (req, res) => {
   if (gruposIndisponiveis(res)) return;
   if ((req.body || {}).confirmacao !== true) {
     return res.status(400).json({ sucesso: false, erro: 'Confirme a remoção da empresa do grupo.' });
+  }
+  if (!verificarSenha(ctx.diretor.senha_hash, String((req.body || {}).senha || ''))) {
+    return res.status(403).json({ sucesso: false, erro: 'Senha do administrador do grupo não confere. Nada foi alterado.' });
   }
   const empresa = empresasGrupoPorId(ctx.grupo.id, req.params.id);
   if (!empresa) return res.status(404).json({ sucesso: false, erro: 'Empresa não encontrada neste grupo.' });
