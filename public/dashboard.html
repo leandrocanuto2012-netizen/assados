@@ -670,6 +670,7 @@ body:has(.modal-overlay) #meetingDock,body:has(.modal-overlay) [id*="idioma" i],
     <button class="btn btn-secondary btn-sm" onclick="showView('dashboard')" title="Meu painel inicial" style="white-space:nowrap"><i data-lucide="layout-grid"></i> Painel</button>
     <button id="btnMasterBotConhecimento" class="btn btn-secondary btn-sm hidden" onclick="abrirBotConhecimentoMaster()" title="Master — Conhecimento do bot" style="white-space:nowrap"><i data-lucide="book-open"></i> <span>Master</span> · <span>Conhecimento do bot</span></button>
     <button id="btnMasterEmpresasPai" class="btn btn-secondary btn-sm hidden" onclick="abrirEmpresasPaiMaster()" title="Master — Parceiros Pay e Investimentos" style="white-space:nowrap"><i data-lucide="credit-card"></i> <span>Master</span> · <span>Parceiros Pay/Investimentos</span></button>
+    <button id="btnMasterLiberarModulos" class="btn btn-secondary btn-sm hidden" onclick="abrirLiberarModulosMaster()" title="Master — liberar módulos por empresa" style="white-space:nowrap"><i data-lucide="key-round"></i> <span>Master</span> · <span>Liberar módulos</span></button>
     <button id="btnMasterTrocarEmpresa" class="btn btn-secondary btn-sm hidden" onclick="abrirTrocaEmpresaMaster()" title="Master — trocar de empresa" style="white-space:nowrap"><i data-lucide="crown"></i> <span>Master</span> · <span>Trocar de empresa</span></button>
     <nav id="pdvUserNav" aria-label="Navegação do PDV">
       <button class="btn btn-secondary btn-sm" onclick="showView('pdv-usuario')"><i data-lucide="layout-dashboard"></i> Início</button>
@@ -1775,9 +1776,35 @@ const MODULOS_MAPA_UNIVERSO = new Set([...MODULOS_BASE, ...Object.values(MODULOS
    visíveis. O mapa só esconde módulos depois que um segmento diferente
    for publicado. */
 const SEGMENTOS_PADRAO = ['acougue', 'mercearia'];
+/* Padrao pertinente por segmento (regra do dono 2026-12-17): catalogo
+   completo aparece para selecionar; pre-marcado so o pertinente;
+   fora do padrao so com liberacao do ADM/master. */
+const _GESTAO=['dashboard','configuracoes','clientes','crm','funcionarios','ponto','contas','financeiro','fluxo-caixa','agenda','meeting','post-its','calculadora','pedidos-site','integracoes','seguranca','unidades'];
+const _COMERCIO=[..._GESTAO,'caixa','pdv','vendas','estoque','compras','boletos','notas-fiscais','notas','clientes-crm','crm_leads','patrimonio','transporte','ia-vendas','meta-ia'];
+const _SEG=[..._GESTAO,'seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto','transporte','patrimonio','clientes-crm','crm_leads','boletos','notas-fiscais'];
+const MODULOS_PADRAO_SEGMENTO = {
+  acougue:[..._COMERCIO,'comandas','pedidos','fichas-tecnicas','producao','producao-controle','eventos'],
+  mercearia:[..._COMERCIO,'pedidos'],
+  padaria:[..._COMERCIO,'comandas','fichas-tecnicas','producao','producao-controle','pedidos','eventos'],
+  restaurante:[..._COMERCIO,'comandas','comandas-mesas','ifood','fichas-tecnicas','producao','eventos'],
+  vestuario:[..._COMERCIO,'pedidos'],
+  autopecas:[..._COMERCIO,'ordens-servico','estoque-wms'],
+  farmacia:[..._COMERCIO,'estoque-wms'],
+  papelaria:[..._COMERCIO],
+  eletronicos:[..._COMERCIO,'ordens-servico','estoque-wms'],
+  moveis:[..._COMERCIO,'pedidos','ordens-servico'],
+  pizzaria:[..._COMERCIO,'comandas','comandas-mesas','pedidos','ifood','fichas-tecnicas','producao','eventos'],
+  hospital:[..._GESTAO,'estoque-wms','ordens-servico','patrimonio','compras','estoque'],
+  seguranca_corporativa:_SEG,
+  igrejas:[..._GESTAO,'ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio','eventos','patrimonio'],
+  condominios:[..._GESTAO,'cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos','patrimonio','boletos','notas-fiscais','compras'],
+  imobiliaria:[..._GESTAO,'imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes','corretores','clientes-crm','crm_leads','boletos','patrimonio','imoveis'],
+  geral:[..._COMERCIO]
+};
+let modulosLiberadosMaster = [];
 function mapaModulosSegmento(seg){
   if (!seg) return null;
-  return new Set([...MODULOS_BASE, ...(MODULOS_EXTRAS_SEGMENTO[seg] || []), ...(SEGMENTOS_ALIMENTACAO.includes(seg) ? MODULOS_ALIMENTACAO : [])]);
+  return new Set(MODULOS_PADRAO_SEGMENTO[seg] || [...MODULOS_BASE, ...(MODULOS_EXTRAS_SEGMENTO[seg] || [])]);
 }
 /* Dependências entre módulos (2026-12-15): alguns módulos só funcionam
    com outros — o aviso aparece junto na escolha do primeiro acesso,
@@ -2019,6 +2046,7 @@ async function verificarPrimeiroAcesso(){
   if (!estado || estado.erro) return;
   if (Array.isArray(estado.modulos) && estado.modulos.length && estado.concluido) {
     modulosEscolhidosPrimeiroAcesso = estado.modulos;
+    modulosLiberadosMaster = Array.isArray(estado.modulos_liberados) ? estado.modulos_liberados : [];
     aplicarFiltroSegmentoMenu();
   }
   if (!estado.pendente || currentUser.tipo_usuario === 'diretoria' || currentUser.master) return;
@@ -2067,8 +2095,9 @@ function mostrarAssistentePrimeiroAcesso(estado){
           + '</select></div>';
       } else if (passo === 2) {
         const doSegmento = [...(mapaModulosSegmento(segmento) || [])];
+        const catalogoCompleto = [...doSegmento, ...[...MODULOS_MAPA_UNIVERSO].filter(id => !doSegmento.includes(id))];
         if (!modulos) modulos = doSegmento.slice();
-        modulos = fecharDependenciasModulos(modulos, doSegmento);
+        modulos = fecharDependenciasModulos(modulos, catalogoCompleto);
         passoEl.innerHTML = '<div class="form-group"><label>Quais módulos você vai utilizar?</label>'
           + '<p class="page-sub">Desmarque o que não for usar. Dá para ajustar depois em Configurações e permissões.</p>'
           + '<p class="page-sub">Alguns módulos dependem de outros: o aviso aparece junto e as dependências são marcadas automaticamente.</p>'
@@ -2077,17 +2106,18 @@ function mostrarAssistentePrimeiroAcesso(estado){
           + '<button class="btn btn-secondary btn-sm" type="button" id="paDesmarcarTodos">Desmarcar todos</button>'
           + '</div>'
           + '<div id="paAvisoDependencia" style="color:var(--warning,#b45309);font-size:13px;min-height:18px"></div>'
-          + doSegmento.map(function(view){
+          + catalogoCompleto.map(function(view){
               const fixo = ['dashboard', 'configuracoes'].includes(view);
-              const deps = dependenciasDoModulo(view, doSegmento);
+              const deps = dependenciasDoModulo(view, catalogoCompleto);
               const aviso = deps.length
                 ? ' <span style="color:var(--muted,#64748b);font-size:12px">(depende de '
                   + deps.map(d => escaparHtmlIntegracao(rotuloModuloPrimeiroAcesso(d))).join(', ') + ')</span>'
                 : '';
+              const foraPadrao = !doSegmento.includes(view) && !modulosLiberadosMaster.includes(view);
               return '<label style="display:flex;gap:8px;align-items:center;padding:6px 0;font-weight:400">'
                 + '<input type="checkbox" data-pa-modulo="' + view + '"'
-                + (fixo || modulos.includes(view) ? ' checked' : '') + (fixo ? ' disabled' : '') + '> '
-                + '<span>' + escaparHtmlIntegracao(rotuloModuloPrimeiroAcesso(view)) + aviso + '</span></label>';
+                + (fixo || modulos.includes(view) ? ' checked' : '') + (fixo || foraPadrao ? ' disabled' : '') + '> '
+                + '<span>' + escaparHtmlIntegracao(rotuloModuloPrimeiroAcesso(view)) + aviso + (foraPadrao ? ' <span style="color:var(--warning,#b45309);font-size:12px">(liberação do administrador)</span>' : '') + '</span></label>';
             }).join('')
           + '</div>';
         (function ligarDependenciasPrimeiroAcesso(){
@@ -2096,7 +2126,7 @@ function mostrarAssistentePrimeiroAcesso(estado){
           const caixaDe = view => overlay.querySelector('[data-pa-modulo="' + view + '"]');
           const nomes = views => views.map(v => rotuloModuloPrimeiroAcesso(v)).join(', ');
           function marcarComDependencias(view, marcadas){
-            dependenciasDoModulo(view, doSegmento).forEach(dep => {
+            dependenciasDoModulo(view, catalogoCompleto).forEach(dep => {
               const caixa = caixaDe(dep);
               if (caixa && !caixa.checked) { caixa.checked = true; marcadas.push(dep); marcarComDependencias(dep, marcadas); }
             });
@@ -2104,7 +2134,7 @@ function mostrarAssistentePrimeiroAcesso(estado){
           function desmarcarDependentes(view, desmarcadas){
             caixas().forEach(caixa => {
               const outro = caixa.getAttribute('data-pa-modulo');
-              if (caixa.checked && !caixa.disabled && dependenciasDoModulo(outro, doSegmento).includes(view)) {
+              if (caixa.checked && !caixa.disabled && dependenciasDoModulo(outro, catalogoCompleto).includes(view)) {
                 caixa.checked = false; desmarcadas.push(outro); desmarcarDependentes(outro, desmarcadas);
               }
             });
@@ -7073,7 +7103,46 @@ function atualizarMenuPlataformaAssinatura(){
   if(btnKb) btnKb.classList.toggle('hidden', !(currentUser && currentUser.master));
   var btnPai = document.getElementById('btnMasterEmpresasPai');
   if(btnPai) btnPai.classList.toggle('hidden', !(currentUser && currentUser.master));
+  var btnLib = document.getElementById('btnMasterLiberarModulos');
+  if(btnLib) btnLib.classList.toggle('hidden', !(currentUser && currentUser.master));
 }
+
+/* Master libera/bloqueia modulos fora do padrao por empresa (2026-12-17). */
+async function abrirLiberarModulosMaster(){
+  if(!(currentUser && currentUser.master)) return;
+  const r = await apiGET('/api/master/modulos-liberados');
+  if(!r || r.erro){ toast((r && r.erro) || 'Não foi possível abrir a liberação de módulos.','error'); return; }
+  const root=document.getElementById('confirmPasswordContainer')||document.body;
+  const overlay=document.createElement('div'); overlay.className='modal-overlay'; overlay.style.zIndex='350';
+  overlay.innerHTML='<div class="modal" style="max-width:720px;max-height:92vh;overflow:auto"><h3>Master — Liberar módulos por empresa</h3>'
+    +'<p class="card-sub">Padrão do segmento já vem liberado. Marque aqui só o que for fora do padrão; desmarcar bloqueia ativação nova (o que já está ativo continua).</p>'
+    +'<div class="form-group"><label>Empresa</label><select data-lib-empresa style="width:100%"></select></div>'
+    +'<div data-lib-lista style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:2px 14px;margin:10px 0"></div>'
+    +'<div class="form-actions"><button class="btn btn-secondary" type="button" data-cancelar>Cancelar</button><button class="btn btn-primary" type="button" data-salvar>Salvar liberação</button></div></div>';
+  const sel=overlay.querySelector('[data-lib-empresa]'); const lista=overlay.querySelector('[data-lib-lista]');
+  (r.empresas||[]).forEach(function(e){ const o=document.createElement('option'); o.value=e.empresa_id; o.textContent=(e.nome||('Empresa '+e.empresa_id))+' — '+(e.segmento_rotulo||e.segmento||'sem segmento'); sel.appendChild(o); });
+  function desenhar(){
+    const emp=(r.empresas||[]).find(e=>Number(e.empresa_id)===Number(sel.value))||{};
+    const padrao=new Set(emp.modulos_padrao||[]); const liberados=new Set(emp.modulos_liberados||[]);
+    lista.innerHTML=(r.catalogo||[]).filter(id=>!padrao.has(id)).map(function(id){
+      const nome=(MODULOS_PERMISSAO_UI.find(m=>m[0]===id)||[id,rotuloModuloPrimeiroAcesso(id)])[1];
+      return '<label style="display:flex;gap:8px;align-items:center;padding:4px 0;font-weight:400"><input type="checkbox" data-lib-modulo="'+id+'"'+(liberados.has(id)?' checked':'')+'> <span>'+escaparHtmlIntegracao(nome)+'</span></label>';
+    }).join('') || '<p class="card-sub">Nada fora do padrão.</p>';
+  }
+  sel.onchange=desenhar; desenhar();
+  overlay.querySelector('[data-cancelar]').onclick=function(){ overlay.remove(); };
+  overlay.querySelector('[data-salvar]').onclick=async function(){
+    const senha=await pedirSenhaConfirmacaoCrud('Digite sua senha de master para liberar/bloquear módulos desta empresa.');
+    if(!senha) return;
+    const modulos=[...overlay.querySelectorAll('[data-lib-modulo]:checked')].map(c=>c.getAttribute('data-lib-modulo'));
+    const resp=await apiPOST('/api/master/modulos-liberados',{empresa_id:Number(sel.value),modulos:modulos,senha_usuario:senha});
+    if(!resp||resp.erro||!resp.sucesso){ toast((resp&&resp.erro)||'Não foi possível salvar a liberação.','error'); return; }
+    toast('Liberação de módulos salva para a empresa.'); overlay.remove();
+  };
+  overlay.onclick=function(e){ if(e.target===overlay) overlay.remove(); };
+  root.replaceChildren(overlay); if(window.lucide) lucide.createIcons();
+}
+
 async function abrirTrocaEmpresaMaster(){
   if(!(currentUser && currentUser.master)) return;
   const r = await apiGET('/api/master/empresas');
@@ -10747,9 +10816,10 @@ function atualizarMapaSegmento(){
         const nome = (MODULOS_PERMISSAO_UI.find(m => m[0] === id) || [id, rotuloModuloPrimeiroAcesso(id)])[1];
         const deps = dependenciasDoModulo(id, mapa);
         const aviso = deps.length ? ' <span style="color:var(--muted,#64748b);font-size:11px">(depende de ' + deps.map(d => escaparHtmlIntegracao(rotuloModuloPrimeiroAcesso(d))).join(', ') + ')</span>' : '';
+        const foraPadrao = !doSegmento.includes(id) && !ativos.includes(id) && !modulosLiberadosMaster.includes(id) && !(currentUser && currentUser.master);
         return '<label style="display:flex;gap:8px;align-items:center;padding:4px 0;font-weight:400">'
-          + '<input type="checkbox" data-cfg-modulo="' + id + '"' + (fixo || ativos.includes(id) ? ' checked' : '') + (fixo ? ' disabled' : '') + '> '
-          + '<span>' + escaparHtmlIntegracao(nome) + aviso + '</span></label>';
+          + '<input type="checkbox" data-cfg-modulo="' + id + '"' + (fixo || ativos.includes(id) ? ' checked' : '') + (fixo || foraPadrao ? ' disabled' : '') + '> '
+          + '<span>' + escaparHtmlIntegracao(nome) + aviso + (foraPadrao ? ' <span style="color:var(--warning,#b45309);font-size:11px">(liberação do administrador)</span>' : '') + '</span></label>';
       }).join('')
     + '</div>';
 }

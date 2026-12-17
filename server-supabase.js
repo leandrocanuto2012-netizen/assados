@@ -2670,6 +2670,26 @@ app.get('/api/master/empresas', (req, res) => {
   }
   return res.json({ sucesso: true, master: true, empresa_atual_id: empresaIdDe(req), empresas: listaEmpresasMaster() });
 });
+
+app.get('/api/master/modulos-liberados', (req, res) => {
+  if (!req.usuario || req.usuario.master !== true) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master libera módulos.' });
+  const empresas = listaEmpresasMaster().map(e => ({ ...e, modulos_padrao: modulosDoSegmentoPrimeiroAcesso(e.segmento || ''), modulos_liberados: modulosLiberadosMaster(e.empresa_id) }));
+  return res.json({ sucesso: true, empresas, catalogo: catalogoGeralModulos() });
+});
+app.post('/api/master/modulos-liberados', async (req, res) => {
+  if (!req.usuario || req.usuario.master !== true) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master libera módulos.' });
+  if (!confirmarSenhaDaSessao(req, res)) return;
+  const b = req.body || {}; const empresaId = Number(b.empresa_id) || 0;
+  if (!empresaId || !listaEmpresasMaster().some(e => Number(e.empresa_id) === empresaId)) return res.status(400).json({ sucesso: false, erro: 'Empresa inválida.' });
+  const permitidos = catalogoGeralModulos();
+  const modulos = [...new Set((Array.isArray(b.modulos) ? b.modulos : []).map(m => String(m || '').trim()).filter(m => permitidos.includes(m)))];
+  try {
+    if (USAR_SUPABASE) { const { error } = await upsertConfigSistema('modulos_liberados_master', JSON.stringify(modulos), empresaId); if (error) throw error; }
+    salvarConfigSistema('modulos_liberados_master', JSON.stringify(modulos), empresaId);
+    registrarAuditoriaMaster('modulos_liberados', { id: req.usuario.id, matricula: req.usuario.matricula }, empresaId, req);
+    return res.json({ sucesso: true, empresa_id: empresaId, modulos_liberados: modulos });
+  } catch (e) { return res.status(500).json({ sucesso: false, erro: 'Não foi possível salvar a liberação agora.' }); }
+});
 app.get('/api/master/diagnostico-loja', (req, res) => {
   if (!req.usuario || req.usuario.master !== true) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master acessa o diagnóstico da loja.' });
   return res.json({ sucesso: true, ultimo_site_config: ULTIMO_SITE_CONFIG });
@@ -19779,12 +19799,46 @@ const MODULOS_EXTRAS_PRIMEIRO_ACESSO = {
   geral: []
 };
 const FAIXAS_FUNCIONARIOS_PRIMEIRO_ACESSO = ['1-2', '3-5', '6-500', 'mais-500'];
+/* Padrao pertinente por segmento (regra do dono 2026-12-17) — espelha dashboard. */
+const _GESTAO_SRV=['dashboard','configuracoes','clientes','crm','funcionarios','ponto','contas','financeiro','fluxo-caixa','agenda','meeting','post-its','calculadora','pedidos-site','integracoes','seguranca','unidades'];
+const _COMERCIO_SRV=[..._GESTAO_SRV,'caixa','pdv','vendas','estoque','compras','boletos','notas-fiscais','notas','clientes-crm','crm_leads','patrimonio','transporte','ia-vendas','meta-ia'];
+const _SEG_SRV=[..._GESTAO_SRV,'seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto','transporte','patrimonio','clientes-crm','crm_leads','boletos','notas-fiscais'];
+const MODULOS_PADRAO_SEGMENTO_SRV = {
+  acougue:[..._COMERCIO_SRV,'comandas','pedidos','fichas-tecnicas','producao','producao-controle','eventos'],
+  mercearia:[..._COMERCIO_SRV,'pedidos'],
+  padaria:[..._COMERCIO_SRV,'comandas','fichas-tecnicas','producao','producao-controle','pedidos','eventos'],
+  restaurante:[..._COMERCIO_SRV,'comandas','comandas-mesas','ifood','fichas-tecnicas','producao','eventos'],
+  vestuario:[..._COMERCIO_SRV,'pedidos'],
+  autopecas:[..._COMERCIO_SRV,'ordens-servico','estoque-wms'],
+  farmacia:[..._COMERCIO_SRV,'estoque-wms'],
+  papelaria:[..._COMERCIO_SRV],
+  eletronicos:[..._COMERCIO_SRV,'ordens-servico','estoque-wms'],
+  moveis:[..._COMERCIO_SRV,'pedidos','ordens-servico'],
+  pizzaria:[..._COMERCIO_SRV,'comandas','comandas-mesas','pedidos','ifood','fichas-tecnicas','producao','eventos'],
+  hospital:[..._GESTAO_SRV,'estoque-wms','ordens-servico','patrimonio','compras','estoque'],
+  seguranca_corporativa:_SEG_SRV,
+  igrejas:[..._GESTAO_SRV,'ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio','eventos','patrimonio'],
+  condominios:[..._GESTAO_SRV,'cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos','patrimonio','boletos','notas-fiscais','compras'],
+  imobiliaria:[..._GESTAO_SRV,'imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes','corretores','clientes-crm','crm_leads','boletos','patrimonio','imoveis'],
+  geral:[..._COMERCIO_SRV]
+};
+function modulosLiberadosMaster(empresaId){
+  try { const v=JSON.parse(configSistema('modulos_liberados_master', empresaId)||'[]'); return Array.isArray(v)?v.map(String):[]; } catch(e){ return []; }
+}
+function recusaModulosForaPadrao(req, empresaId, segmento, modulos){
+  if (req.usuario && req.usuario.master === true) return null;
+  const padrao = new Set(MODULOS_PADRAO_SEGMENTO_SRV[segmento] || []);
+  const liberados = new Set(modulosLiberadosMaster(empresaId));
+  const est = estadoPrimeiroAcesso(empresaId);
+  const grandfather = new Set(est && Array.isArray(est.modulos) ? est.modulos : []);
+  const bloqueados = modulos.filter(m => !padrao.has(m) && !liberados.has(m) && !grandfather.has(m));
+  if (!bloqueados.length) return null;
+  return 'Módulo fora do padrão do segmento precisa de liberação do administrador (master): ' + bloqueados.join(', ') + '. Peça a liberação ou desmarque.';
+}
 function modulosDoSegmentoPrimeiroAcesso(segmento) {
   const seg = String(segmento || '').trim();
   if (!SEGMENTOS_EMPRESA[seg]) return [];
-  const alimentacao = ['acougue', 'mercearia', 'padaria', 'restaurante', 'pizzaria'].includes(seg)
-    ? MODULOS_ALIMENTACAO_PRIMEIRO_ACESSO : [];
-  return [...new Set([...MODULOS_BASE_PRIMEIRO_ACESSO, ...(MODULOS_EXTRAS_PRIMEIRO_ACESSO[seg] || []), ...alimentacao])];
+  return [...new Set(MODULOS_PADRAO_SEGMENTO_SRV[seg] || [])];
 }
 // Catálogo geral (2026-12-16): empresa pode ativar qualquer módulo em
 // qualquer segmento (Corretores, IA, Meta IA, Segurança etc.). O mapa
@@ -19871,6 +19925,8 @@ app.get('/api/primeiro-acesso', (req, res) => {
     segmentos: SEGMENTOS_EMPRESA,
     modulos: Array.isArray(estado.modulos) ? estado.modulos : [],
     modulos_do_segmento: segmento ? modulosDoSegmentoPrimeiroAcesso(segmento) : [],
+    modulos_liberados: modulosLiberadosMaster(empresaId),
+    catalogo_modulos: catalogoGeralModulos(),
     faixa_funcionarios: estado.faixa_funcionarios || null,
     faixas_funcionarios: FAIXAS_FUNCIONARIOS_PRIMEIRO_ACESSO
   });
@@ -19896,6 +19952,8 @@ app.post('/api/primeiro-acesso/concluir', async (req, res) => {
   for (const essencial of ['dashboard', 'configuracoes']) {
     if (!modulos.includes(essencial)) modulos.push(essencial);
   }
+  const recusaPadrao = recusaModulosForaPadrao(req, empresaId, segmento, modulos);
+  if (recusaPadrao) return res.status(403).json({ sucesso: false, erro: recusaPadrao });
   const faixa = String(b.faixa_funcionarios || '').trim();
   if (!FAIXAS_FUNCIONARIOS_PRIMEIRO_ACESSO.includes(faixa)) {
     return res.status(400).json({ sucesso: false, erro: 'Escolha a quantidade aproximada de funcionários.' });
@@ -19991,6 +20049,8 @@ app.post('/api/primeiro-acesso/modulos', async (req, res) => {
   const modulos = fecharDependenciasPrimeiroAcesso([...new Set((Array.isArray(b.modulos) ? b.modulos : []).map(m => String(m || '').trim()).filter(m => permitidos.includes(m)))], permitidos);
   if (!modulos.length) return res.status(400).json({ sucesso: false, erro: 'Escolha pelo menos um módulo para utilizar.' });
   for (const essencial of ['dashboard', 'configuracoes']) if (!modulos.includes(essencial)) modulos.push(essencial);
+  const recusaPadraoMod = recusaModulosForaPadrao(req, empresaId, segmento, modulos);
+  if (recusaPadraoMod) return res.status(403).json({ sucesso: false, erro: recusaPadraoMod });
   const estado = { ...anterior, concluido: true, segmento, modulos, faixa_funcionarios: anterior.faixa_funcionarios || '1-2', atualizado_em: agora(), por_matricula: (req.usuario && req.usuario.matricula) || null };
   try {
     if (USAR_SUPABASE) { const { error } = await upsertConfigSistema('primeiro_acesso_estado', JSON.stringify(estado), empresaId); if (error) throw error; }

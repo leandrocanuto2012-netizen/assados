@@ -465,3 +465,7 @@ As condições acima não substituem o contrato. Antes de vender ou entregar o c
 ## Suporte e personalização
 
 Escopo de implantação, integrações, treinamento, manutenção e suporte devem ser definidos separadamente na proposta comercial ou no contrato de venda.
+
+## Módulos por segmento e liberação do administrador (2026-12-17)
+
+Regra do dono: todas as funcionalidades aparecem no catálogo para selecionar (primeiro acesso e Configurações → Segmento e módulos → Módulos ativos); pré-marcado só o padrão pertinente de cada um dos 17 segmentos (inclui criar/editar site/loja em todos; Segurança Corporativa é padrão do segmento Segurança e aparece no catálogo dos demais). Módulo fora do padrão pode ser inserido, mas quem libera para a empresa é o ADM master (botão **Master · Liberar módulos**, com senha e auditoria); sem liberação ele aparece como "(liberação do administrador)" e o servidor recusa ativação nova. O que já estava ativo continua ativo (grandfather). Menu acompanha: liberado/ativo aparece, não liberado não aparece no menu.
