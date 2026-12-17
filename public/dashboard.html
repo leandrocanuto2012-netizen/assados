@@ -7432,7 +7432,7 @@ async function abrirEmpresasPaiMaster(){
    +'<div data-pai-lista style="margin-bottom:14px"></div>'
    +'<div class="form-grid">'
    +'<div class="form-group"><label>Nome da Pay / empresa pai *</label><input data-pai-nome maxlength="200"></div>'
-   +'<div class="form-group"><label>Adquirente</label><input data-pai-adquirente maxlength="80" placeholder="Ex.: Stone, Getnet, Sinqpay"></div>'
+   +'<div class="form-group"><label>Adquirente</label><input data-pai-adquirente maxlength="80" placeholder="Ex.: PayPal, Stone, Getnet, Sinqpay"></div>'
    +'<div class="form-group"><label>Tipo de parceiro</label><select data-pai-tipo><option value="pay">Parceiro Pay (adquirente/maquininha)</option><option value="investimentos">Parceiro Investimentos / Previdência / Seguro</option></select></div>'
    +'<div class="form-group"><label>Produto (investimentos)</label><select data-pr-tipo><option value="investimentos">Investimentos</option><option value="previdencia">Previdência</option><option value="seguro_vida">Seguro de vida</option><option value="corretor">Corretor parceiro</option></select></div>'
    +'<div class="form-group"><label>Instituição/corretora</label><input data-pr-instituicao maxlength="80"></div>'
@@ -7451,18 +7451,47 @@ async function abrirEmpresasPaiMaster(){
    +'<div class="form-group"><label>URL de retorno/webhook</label><input data-mq-webhook maxlength="300"></div>'
    +'<div class="form-group" style="grid-column:1/-1"><label>Observações da parceria</label><input data-mq-obs maxlength="500"></div>'
    +'</div>'
-   +'<div class="form-group"><label>Empresas franqueadas liberadas</label><div data-pai-empresas style="max-height:150px;overflow:auto;border:1px solid var(--border);border-radius:8px;padding:8px"></div></div>'
+   +'<div class="form-group"><label>ERPs/empresas que vão para este parceiro (todos os segmentos)</label>'
+   +'<input data-pai-empresas-busca placeholder="Filtrar por nome, segmento ou status..." style="margin-bottom:6px">'
+   +'<p class="card-sub" data-pai-empresas-contador style="margin:0 0 6px"></p>'
+   +'<div data-pai-empresas style="max-height:240px;overflow:auto;border:1px solid var(--border);border-radius:8px;padding:8px"></div>'
+   +'<p class="card-sub" style="margin-top:6px">Empresa sem consentimento de ofertas (LGPD) fica travada e não vai a parceiro.</p></div>'
    +'<div class="form-group"><label>Carteira de clientes (só com LGPD de ofertas liberado)</label><div data-pai-clientes style="max-height:180px;overflow:auto;border:1px solid var(--border);border-radius:8px;padding:8px"></div></div>'
    +'<label style="display:flex;gap:8px;align-items:center;margin:8px 0"><input data-pai-ativo type="checkbox" checked> <span>Acesso ativo</span></label>'
    +'<label style="display:flex;gap:8px;align-items:center;margin:8px 0"><input data-pai-comprada type="checkbox"> <span>Carteira comprada — abrir os dados para o parceiro</span></label>'
    +'<div class="form-actions"><button class="btn btn-secondary" type="button" data-cancelar>Cancelar</button><button class="btn btn-secondary" type="button" data-novo>Novo</button><button class="btn btn-primary" type="button" data-salvar>Salvar parceiro</button></div></div>';
   let editandoId=null;
   const boxEmp=overlay.querySelector('[data-pai-empresas]'), boxCli=overlay.querySelector('[data-pai-clientes]');
-  empresas.forEach(function(e){
-    const l=document.createElement('label'); l.style.cssText='display:block;font-weight:400';
-    const c=document.createElement('input'); c.type='checkbox'; c.className='pai-empresa-check'; c.value=e.empresa_id;
-    l.appendChild(c); l.appendChild(document.createTextNode(' '+(e.nome||('Empresa '+e.empresa_id)))); boxEmp.appendChild(l);
-  });
+  const empSelecionadas=new Set();
+  const semAcento=function(v){ return String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase(); };
+  function desenharEmpresas(){
+    const termo=semAcento(overlay.querySelector('[data-pai-empresas-busca]').value);
+    boxEmp.innerHTML='';
+    const visiveis=empresas.filter(function(e){
+      const texto=semAcento((e.nome||'')+' '+(e.segmento_rotulo||e.segmento||'')+' '+(e.situacao||'')+' '+(e.lgpd_status||''));
+      return !termo || texto.includes(termo);
+    });
+    if(!empresas.length) boxEmp.innerHTML='<p class="card-sub">Nenhum ERP/empresa cadastrado ainda.</p>';
+    else if(!visiveis.length) boxEmp.innerHTML='<p class="card-sub">Nenhum ERP encontrado para esse filtro.</p>';
+    visiveis.forEach(function(e){
+      const pode=e.pode_enviar_parceiro!==false;
+      const l=document.createElement('label');
+      l.style.cssText='display:flex;gap:8px;align-items:flex-start;font-weight:400;padding:6px 4px;border-bottom:1px solid var(--border)'+(pode?'':';opacity:.55');
+      const c=document.createElement('input'); c.type='checkbox'; c.className='pai-empresa-check'; c.value=e.empresa_id;
+      c.checked=empSelecionadas.has(Number(e.empresa_id)); c.disabled=!pode;
+      c.onchange=function(){ if(c.checked) empSelecionadas.add(Number(e.empresa_id)); else empSelecionadas.delete(Number(e.empresa_id)); desenharEmpresas(); };
+      const t=document.createElement('span');
+      t.textContent=(e.nome||('Empresa '+e.empresa_id))+' — '+(e.segmento_rotulo||e.segmento||'sem segmento')
+        +' · '+(e.ligada?'ligada':'descadastrada/inativa')+(e.online?' · online agora':'')
+        +(e.situacao?' · '+e.situacao:'')+' · LGPD: '+(e.lgpd_status||'sem consentimento registrado');
+      l.appendChild(c); l.appendChild(t); boxEmp.appendChild(l);
+    });
+    overlay.querySelector('[data-pai-empresas-contador]').textContent=
+      empSelecionadas.size+' selecionada(s) de '+empresas.length+' ERP(s) cadastrado(s)'
+      +(termo?' · '+visiveis.length+' no filtro':'');
+  }
+  overlay.querySelector('[data-pai-empresas-busca]').oninput=desenharEmpresas;
+  desenharEmpresas();
   if(!clientes.length) boxCli.innerHTML='<p class="card-sub">Nenhum cliente com consentimento LGPD de ofertas ainda.</p>';
   clientes.forEach(function(c){
     const l=document.createElement('label'); l.style.cssText='display:block;font-weight:400';
@@ -7471,7 +7500,8 @@ async function abrirEmpresasPaiMaster(){
     l.appendChild(chk); l.appendChild(document.createTextNode(' '+c.nome+' — '+c.empresa_nome)); boxCli.appendChild(l);
   });
   function limpar(){
-    editandoId=null;
+    editandoId=null; empSelecionadas.clear();
+    overlay.querySelector('[data-pai-empresas-busca]').value=''; desenharEmpresas();
     overlay.querySelectorAll('input').forEach(function(i){ if(i.type==='checkbox') i.checked=(i.hasAttribute('data-pai-ativo')); else i.value=''; });
     overlay.querySelectorAll('select').forEach(function(sel){ sel.selectedIndex=0; });
   }
@@ -7510,7 +7540,7 @@ async function abrirEmpresasPaiMaster(){
         overlay.querySelector('[data-mq-obs]').value=mq.observacoes||'';
         overlay.querySelector('[data-pai-ativo]').checked=p.ativo!==false;
         overlay.querySelector('[data-pai-comprada]').checked=p.carteira_comprada===true;
-        overlay.querySelectorAll('.pai-empresa-check').forEach(function(c){ c.checked=(p.empresas_ids||[]).map(Number).includes(Number(c.value)); });
+        empSelecionadas.clear(); (p.empresas_ids||[]).map(Number).forEach(function(id){ empSelecionadas.add(id); }); desenharEmpresas();
         overlay.querySelectorAll('.pai-cliente-check').forEach(function(c){
           c.checked=(p.carteira_clientes||[]).some(function(x){ return Number(x.empresa_id)===Number(c.dataset.empresa) && String(x.cliente_id)===String(c.dataset.cliente); });
         });
@@ -7555,7 +7585,7 @@ async function abrirEmpresasPaiMaster(){
       telefone:overlay.querySelector('[data-pai-telefone]').value,
       ativo:overlay.querySelector('[data-pai-ativo]').checked,
       carteira_comprada:overlay.querySelector('[data-pai-comprada]').checked,
-      empresas_ids:Array.from(overlay.querySelectorAll('.pai-empresa-check:checked')).map(function(c){return Number(c.value);}),
+      empresas_ids:Array.from(empSelecionadas),
       carteira_clientes:Array.from(overlay.querySelectorAll('.pai-cliente-check:checked')).map(function(c){return {empresa_id:Number(c.dataset.empresa),cliente_id:c.dataset.cliente};}),
       maquininha:{ modelo:overlay.querySelector('[data-mq-modelo]').value, conexao:overlay.querySelector('[data-mq-conexao]').value,
         prazo_recebimento:overlay.querySelector('[data-mq-prazo]').value, link_parceria:overlay.querySelector('[data-mq-link]').value,

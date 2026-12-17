@@ -711,7 +711,11 @@ function filtrarPorEscopo(payload, unidadeIds, profundidade = 0) {
 }
 
 // Rotas que já aplicam o próprio escopo e não devem ser filtradas de novo.
-const ROTAS_ESCOPO_PROPRIO = [/^\/api\/clientes-sem-conta(\/|$)/, /^\/api\/corretores(\/|$)/, /^\/api\/atendimento/, /^\/api\/gestao/, /^\/api\/site\//, /^\/api\/bot\//, /^\/api\/grupo\//, /^\/api\/meetings(\/|$)/, /^\/api\/meeting\//, /^\/api\/presenca$/, /^\/api\/assinatura(\/|$)/, /^\/api\/plataforma(\/|$)/, /^\/api\/ponte-edras(\/|$)/, /^\/api\/notificacoes(\/|$)/, /^\/api\/conector-ia(\/|$)/, /^\/api\/conector\//];
+// Master (loja de ERPs) e parceiro Pay/Investimentos enxergam TODAS as
+// empresas por desenho; o handler de cada rota ja trava (so-master /
+// carteira do parceiro). Sem esta isencao o filtro de resposta cortava
+// a lista p/ empresa da sessao (Master Parceiros so via a empresa 1).
+const ROTAS_ESCOPO_PROPRIO = [/^\/api\/master(\/|$)/, /^\/api\/pai(\/|$)/, /^\/api\/clientes-sem-conta(\/|$)/, /^\/api\/corretores(\/|$)/, /^\/api\/atendimento/, /^\/api\/gestao/, /^\/api\/site\//, /^\/api\/bot\//, /^\/api\/grupo\//, /^\/api\/meetings(\/|$)/, /^\/api\/meeting\//, /^\/api\/presenca$/, /^\/api\/assinatura(\/|$)/, /^\/api\/plataforma(\/|$)/, /^\/api\/ponte-edras(\/|$)/, /^\/api\/notificacoes(\/|$)/, /^\/api\/conector-ia(\/|$)/, /^\/api\/conector\//];
 
 // Somente segmentos transacionais são filtrados por unidade. Catálogos
 // compartilhados (produtos, clientes, fornecedores, unidades) continuam

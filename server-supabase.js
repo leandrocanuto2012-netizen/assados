@@ -21183,6 +21183,35 @@ function clientePermiteOfertas(c) {
   return !!c && (c.aceita_ofertas_lgpd === true || c.consentimento_ofertas === true || c.lgpd_ofertas === true || c.permite_ofertas === true);
 }
 function tipoParceiro(p) { return (p && p.tipo_parceiro==='investimentos') ? 'investimentos' : 'pay'; }
+// LGPD ofertas por EMPRESA (Master Parceiros, pedido do dono 17/12):
+// a empresa vai a parceiro (PayPal/Stone/outro) só com consentimento
+// registrado — flag da própria empresa OU cliente(s) dela que
+// permitiram ofertas (parceiro só enxerga esses clientes, já travado
+// em /api/pai/meu-acesso e /api/pai/oferta). Sem nenhum dos dois:
+// status visível na tela, checkbox travado e servidor recusa (400).
+function empresaConsentiuOfertas(empresaId) {
+  const registro = (DB.empresas || []).find(x => Number(x.id) === Number(empresaId)) || {};
+  if (registro.aceita_ofertas_lgpd === true || registro.consentimento_ofertas === true || registro.permite_ofertas === true) return true;
+  if (registro.consentimento_ofertas_revogado_em || registro.ofertas_bloqueadas === true) return false;
+  for (const chave of ['aceita_ofertas_lgpd','consentimento_ofertas','permite_ofertas']) {
+    const v = configSistema(chave, empresaId);
+    if (v === true || String(v).toLowerCase() === 'true') return true;
+  }
+  return false;
+}
+function empresasParceiroMaster() {
+  return empresasCadastradasGrupoMaster().map(e => {
+    const clientesConsentidos = daEmpresa(e.empresa_id, DB.clientes || [])
+      .filter(c => !ehClienteSemConta(c) && c.ativo !== false && String(c.status||'').toUpperCase() !== 'INATIVO' && clientePermiteOfertas(c)).length;
+    const consentimentoEmpresa = empresaConsentiuOfertas(e.empresa_id);
+    return { ...e, consentimento_ofertas_empresa: consentimentoEmpresa,
+      clientes_consentidos: clientesConsentidos,
+      pode_enviar_parceiro: consentimentoEmpresa || clientesConsentidos > 0,
+      lgpd_status: consentimentoEmpresa ? 'empresa consentiu ofertas'
+        : (clientesConsentidos > 0 ? clientesConsentidos + ' cliente(s) consentiram ofertas'
+        : 'sem consentimento de ofertas — não vai a parceiro') };
+  });
+}
 function paiPublico(p, estado) {
   const empresas = listaEmpresasMaster();
   const ids = (Array.isArray(p.empresas_ids)?p.empresas_ids:[]).map(Number);
@@ -21231,7 +21260,7 @@ function clientesCatalogoPai() {
 app.get('/api/master/empresas-pai', (req,res) => {
   if (!exigirMasterPai(req,res)) return;
   const estado = lerEmpresasPai();
-  const empresasMaster = listaEmpresasMaster();
+  const empresasMaster = empresasParceiroMaster();
   res.json({ sucesso:true, pais:estado.pais.map(x=>paiPublico(x,estado)), empresas:empresasMaster,
     clientes:clientesCatalogoPai(), auditoria:[...estado.auditoria].slice(-100).reverse(),
     carteiras_resumo:{ empresas_erp:empresasMaster.length,
@@ -21257,8 +21286,16 @@ app.post('/api/master/empresas-pai/salvar', (req,res) => {
   const senhaNova = typeof b.senha==='string' ? b.senha : '';
   if (!existente && senhaNova.length<6) return res.status(400).json({ sucesso:false, erro:'Defina a senha do usuário pai (mínimo de 6 caracteres).' });
   if (senhaNova && senhaNova.length<6) return res.status(400).json({ sucesso:false, erro:'A nova senha precisa ter pelo menos 6 caracteres.' });
-  const empresasValidas = new Set(listaEmpresasMaster().map(e=>e.empresa_id));
-  const empresasIds = [...new Set((Array.isArray(b.empresas_ids)?b.empresas_ids:[]).map(Number).filter(n=>empresasValidas.has(n)))];
+  if (b.empresas_ids !== undefined && !Array.isArray(b.empresas_ids))
+    return res.status(400).json({ sucesso:false, erro:'Selecione os ERPs na tabela (lista inválida).' });
+  const catalogoEmpresas = new Map(empresasParceiroMaster().map(e=>[Number(e.empresa_id),e]));
+  const empresasIds = [...new Set((Array.isArray(b.empresas_ids)?b.empresas_ids:[]).map(Number))];
+  const invalidas = empresasIds.filter(id=>!Number.isInteger(id) || id<=0 || !catalogoEmpresas.has(id));
+  if (invalidas.length)
+    return res.status(400).json({ sucesso:false, erro:'ERP/empresa não cadastrada: ' + invalidas.join(', ') + '. Nada foi gravado.' });
+  const semConsentimento = empresasIds.map(id=>catalogoEmpresas.get(id)).filter(e=>!e.pode_enviar_parceiro);
+  if (semConsentimento.length)
+    return res.status(400).json({ sucesso:false, erro:'Sem consentimento de ofertas (LGPD), não vai a parceiro: ' + semConsentimento.map(e=>e.nome).join(', ') + '. Desmarque ou registre o consentimento da empresa/clientes. Nada foi gravado.' });
   const catalogo = new Map(clientesCatalogoPai().map(c=>[c.empresa_id+':'+c.cliente_id,c]));
   const carteira = [];
   for (const item of (Array.isArray(b.carteira_clientes)?b.carteira_clientes:[])) {
