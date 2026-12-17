@@ -1369,7 +1369,7 @@ function identidadePublicaEmpresa(empresaId, incluirModulos) {
   // tudo como está. A escolha salva em primeiro_acesso_estado manda.
   let modulosAtivos = null;
   if (incluirModulos && id !== EMPRESA_PADRAO) {
-    try { const est = estadoPrimeiroAcesso(id); if (est && est.concluido === true && Array.isArray(est.modulos) && est.modulos.length) modulosAtivos = est.modulos; } catch (e) {}
+    try { const est = estadoPrimeiroAcesso(id); if (est && est.concluido === true && Array.isArray(est.modulos) && est.modulos.length) modulosAtivos = comModulosUniversais(est.modulos); } catch (e) {}
   }
   const segmento = String(configSistema('empresa_segmento', id) || '').trim();
   return {
@@ -19822,6 +19822,14 @@ const MODULOS_PADRAO_SEGMENTO_SRV = {
   imobiliaria:[..._GESTAO_SRV,'imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes','corretores','clientes-crm','crm_leads','boletos','patrimonio','imoveis'],
   geral:[..._COMERCIO_SRV]
 };
+/* Universais (regra do dono 2026-12-17): site/loja, bot e IA TODOS
+   devem ter — sempre ativos em qualquer segmento/empresa, inclusive
+   empresa existente com selecao salva antiga sem eles. Nao dependem
+   de remarcar nem de liberacao do master; salvar modulos nao desliga. */
+const MODULOS_UNIVERSAIS_SRV = ['pedidos-site', 'bot-config', 'bot-celular', 'ia-vendas', 'meta-ia'];
+function comModulosUniversais(modulos){
+  return [...new Set([...(Array.isArray(modulos) ? modulos : []), ...MODULOS_UNIVERSAIS_SRV])];
+}
 function modulosLiberadosMaster(empresaId){
   try { const v=JSON.parse(configSistema('modulos_liberados_master', empresaId)||'[]'); return Array.isArray(v)?v.map(String):[]; } catch(e){ return []; }
 }
@@ -19860,7 +19868,7 @@ const DEPENDENCIAS_MODULOS_PRIMEIRO_ACESSO = {
   'notas': ['clientes'], 'crm': ['clientes'], 'clientes-crm': ['clientes'],
   'crm_leads': ['clientes-crm', 'clientes'], 'ponto': ['funcionarios'],
   'compras': ['estoque', 'contas'], 'estoque-wms': ['estoque'],
-  'pedidos': ['clientes', 'estoque'], 'pedidos-site': ['clientes', 'estoque'],
+  'pedidos': ['clientes', 'estoque'], 'pedidos-site': ['clientes'],
   'ifood': ['pedidos-site', 'estoque'], 'comandas': ['pdv', 'estoque'],
   'comandas-mesas': ['comandas'], 'fichas-tecnicas': ['estoque'],
   'producao': ['fichas-tecnicas', 'estoque'], 'producao-controle': ['producao'],
@@ -19923,7 +19931,8 @@ app.get('/api/primeiro-acesso', (req, res) => {
     concluido: estado.concluido === true,
     segmento: segmento || null,
     segmentos: SEGMENTOS_EMPRESA,
-    modulos: Array.isArray(estado.modulos) ? estado.modulos : [],
+    modulos: estado.concluido === true && Array.isArray(estado.modulos) ? comModulosUniversais(estado.modulos) : (Array.isArray(estado.modulos) ? estado.modulos : []),
+    modulos_universais: MODULOS_UNIVERSAIS_SRV,
     modulos_do_segmento: segmento ? modulosDoSegmentoPrimeiroAcesso(segmento) : [],
     modulos_liberados: modulosLiberadosMaster(empresaId),
     catalogo_modulos: catalogoGeralModulos(),
@@ -19949,7 +19958,7 @@ app.post('/api/primeiro-acesso/concluir', async (req, res) => {
   }
   // Dashboard e Configurações sempre ficam: sem eles o ADM não volta
   // para ajustar módulos/permissões depois.
-  for (const essencial of ['dashboard', 'configuracoes']) {
+  for (const essencial of ['dashboard', 'configuracoes', ...MODULOS_UNIVERSAIS_SRV]) {
     if (!modulos.includes(essencial)) modulos.push(essencial);
   }
   const recusaPadrao = recusaModulosForaPadrao(req, empresaId, segmento, modulos);
@@ -20048,7 +20057,7 @@ app.post('/api/primeiro-acesso/modulos', async (req, res) => {
   const permitidos = catalogoGeralModulos(); // qualquer modulo, qualquer segmento
   const modulos = fecharDependenciasPrimeiroAcesso([...new Set((Array.isArray(b.modulos) ? b.modulos : []).map(m => String(m || '').trim()).filter(m => permitidos.includes(m)))], permitidos);
   if (!modulos.length) return res.status(400).json({ sucesso: false, erro: 'Escolha pelo menos um módulo para utilizar.' });
-  for (const essencial of ['dashboard', 'configuracoes']) if (!modulos.includes(essencial)) modulos.push(essencial);
+  for (const essencial of ['dashboard', 'configuracoes', ...MODULOS_UNIVERSAIS_SRV]) if (!modulos.includes(essencial)) modulos.push(essencial);
   const recusaPadraoMod = recusaModulosForaPadrao(req, empresaId, segmento, modulos);
   if (recusaPadraoMod) return res.status(403).json({ sucesso: false, erro: recusaPadraoMod });
   const estado = { ...anterior, concluido: true, segmento, modulos, faixa_funcionarios: anterior.faixa_funcionarios || '1-2', atualizado_em: agora(), por_matricula: (req.usuario && req.usuario.matricula) || null };

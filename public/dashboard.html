@@ -1802,6 +1802,13 @@ const MODULOS_PADRAO_SEGMENTO = {
   geral:[..._COMERCIO]
 };
 let modulosLiberadosMaster = [];
+/* Universais (regra do dono 2026-12-17): site/loja, bot e IA todos
+   devem ter — sempre ativos, marcados e nao desmarcaveis no catalogo,
+   em qualquer segmento/empresa (inclusive selecao salva antiga). */
+const MODULOS_UNIVERSAIS = ['pedidos-site', 'bot-config', 'bot-celular', 'ia-vendas', 'meta-ia'];
+function comModulosUniversais(modulos){
+  return [...new Set([...(Array.isArray(modulos) ? modulos : []), ...MODULOS_UNIVERSAIS])];
+}
 function mapaModulosSegmento(seg){
   if (!seg) return null;
   return new Set(MODULOS_PADRAO_SEGMENTO[seg] || [...MODULOS_BASE, ...(MODULOS_EXTRAS_SEGMENTO[seg] || [])]);
@@ -1825,7 +1832,7 @@ const DEPENDENCIAS_MODULOS = {
   'compras': ['estoque', 'contas'],
   'estoque-wms': ['estoque'],
   'pedidos': ['clientes', 'estoque'],
-  'pedidos-site': ['clientes', 'estoque'],
+  'pedidos-site': ['clientes'],
   'ifood': ['pedidos-site', 'estoque'],
   'comandas': ['pdv', 'estoque'],
   'comandas-mesas': ['comandas'],
@@ -1903,7 +1910,6 @@ const MODULO_DONO_DA_TELA = {
      viraram modulos proprios em MODULOS_BASE (escolhiveis no primeiro
      acesso e reativaveis em Configuracoes). Abaixo, as que seguiam
      sempre visiveis sem dono passam a acompanhar o modulo dono. */
-  'bot-config': 'pedidos-site', 'bot-celular': 'pedidos-site',
   'ti-suporte': 'configuracoes', 'controle-matriz': 'configuracoes',
   'auditoria': 'configuracoes', 'auditoria-exclusoes': 'configuracoes',
   'recrutamento': 'funcionarios', 'avaliacao-pessoas': 'funcionarios',
@@ -1961,6 +1967,7 @@ function moduloPermitidoPeloSegmento(view){
      Configurações > Segmento e módulos. */
   if (Array.isArray(modulosEscolhidosPrimeiroAcesso) && modulosEscolhidosPrimeiroAcesso.length) {
     if (TELAS_SEMPRE_VISIVEIS.includes(view)) return true;
+    if (MODULOS_UNIVERSAIS.includes(view) || MODULOS_UNIVERSAIS.includes(MODULO_DONO_DA_TELA[view])) return true;
     const dono = MODULO_DONO_DA_TELA[view] || view;
     if (MODULOS_MAPA_UNIVERSO.has(dono) || MODULO_DONO_DA_TELA[view]) {
       return modulosEscolhidosPrimeiroAcesso.includes(dono) || modulosEscolhidosPrimeiroAcesso.includes(view);
@@ -2045,7 +2052,7 @@ async function verificarPrimeiroAcesso(){
   try { estado = await apiGET('/api/primeiro-acesso'); } catch(e) { return; }
   if (!estado || estado.erro) return;
   if (Array.isArray(estado.modulos) && estado.modulos.length && estado.concluido) {
-    modulosEscolhidosPrimeiroAcesso = estado.modulos;
+    modulosEscolhidosPrimeiroAcesso = comModulosUniversais(estado.modulos);
     modulosLiberadosMaster = Array.isArray(estado.modulos_liberados) ? estado.modulos_liberados : [];
     aplicarFiltroSegmentoMenu();
   }
@@ -2097,6 +2104,7 @@ function mostrarAssistentePrimeiroAcesso(estado){
         const doSegmento = [...(mapaModulosSegmento(segmento) || [])];
         const catalogoCompleto = [...doSegmento, ...[...MODULOS_MAPA_UNIVERSO].filter(id => !doSegmento.includes(id))];
         if (!modulos) modulos = doSegmento.slice();
+        modulos = comModulosUniversais(modulos);
         modulos = fecharDependenciasModulos(modulos, catalogoCompleto);
         passoEl.innerHTML = '<div class="form-group"><label>Quais módulos você vai utilizar?</label>'
           + '<p class="page-sub">Desmarque o que não for usar. Dá para ajustar depois em Configurações e permissões.</p>'
@@ -2107,7 +2115,7 @@ function mostrarAssistentePrimeiroAcesso(estado){
           + '</div>'
           + '<div id="paAvisoDependencia" style="color:var(--warning,#b45309);font-size:13px;min-height:18px"></div>'
           + catalogoCompleto.map(function(view){
-              const fixo = ['dashboard', 'configuracoes'].includes(view);
+              const fixo = ['dashboard', 'configuracoes', ...MODULOS_UNIVERSAIS].includes(view);
               const deps = dependenciasDoModulo(view, catalogoCompleto);
               const aviso = deps.length
                 ? ' <span style="color:var(--muted,#64748b);font-size:12px">(depende de '
@@ -2117,7 +2125,7 @@ function mostrarAssistentePrimeiroAcesso(estado){
               return '<label style="display:flex;gap:8px;align-items:center;padding:6px 0;font-weight:400">'
                 + '<input type="checkbox" data-pa-modulo="' + view + '"'
                 + (fixo || modulos.includes(view) ? ' checked' : '') + (fixo || foraPadrao ? ' disabled' : '') + '> '
-                + '<span>' + escaparHtmlIntegracao(rotuloModuloPrimeiroAcesso(view)) + aviso + (foraPadrao ? ' <span style="color:var(--warning,#b45309);font-size:12px">(liberação do administrador)</span>' : '') + '</span></label>';
+                + '<span>' + escaparHtmlIntegracao(rotuloModuloPrimeiroAcesso(view)) + aviso + (MODULOS_UNIVERSAIS.includes(view) ? ' <span style="color:var(--muted,#64748b);font-size:12px">(padrão universal — site, bot e IA em todos os segmentos)</span>' : foraPadrao ? ' <span style="color:var(--warning,#b45309);font-size:12px">(liberação do administrador)</span>' : '') + '</span></label>';
             }).join('')
           + '</div>';
         (function ligarDependenciasPrimeiroAcesso(){
@@ -2225,7 +2233,7 @@ async function carregarIdentidadeEmpresa(){
     empresaSegmento = (d.segmento || '').trim() || null;
     empresaLogoPublicada = (d.logo || '').trim() || null; empresaIdentidadeId = Number(d.empresa_id)||null; empresaIdentidadeNome = (d.nome_fantasia||'').trim();
     empresaCategorias = Array.isArray(d.categorias) ? d.categorias.filter(c => typeof c === 'string' && c.trim()) : [];
-    modulosEscolhidosPrimeiroAcesso = (Array.isArray(d.modulos_ativos) && d.modulos_ativos.length) ? d.modulos_ativos : null;
+    modulosEscolhidosPrimeiroAcesso = (Array.isArray(d.modulos_ativos) && d.modulos_ativos.length) ? comModulosUniversais(d.modulos_ativos) : null;
     aplicarLogo();
     aplicarFiltroSegmentoMenu();
   }catch(e){ if (timer) clearTimeout(timer); }
@@ -10802,8 +10810,8 @@ function atualizarMapaSegmento(){
      módulo em qualquer segmento; os do segmento vêm primeiro. */
   const doSegmento = [...mapaModulosSegmento(seg)];
   const mapa = [...doSegmento, ...[...MODULOS_MAPA_UNIVERSO].filter(id => !doSegmento.includes(id))];
-  const ativos = Array.isArray(modulosEscolhidosPrimeiroAcesso) && modulosEscolhidosPrimeiroAcesso.length
-    ? modulosEscolhidosPrimeiroAcesso : doSegmento;
+  const ativos = comModulosUniversais(Array.isArray(modulosEscolhidosPrimeiroAcesso) && modulosEscolhidosPrimeiroAcesso.length
+    ? modulosEscolhidosPrimeiroAcesso : doSegmento);
   el.innerHTML = '<b>Módulos ativos da empresa</b> — desmarcado some do menu e não abre. '
     + 'Dependências são marcadas automaticamente ao salvar.'
     + '<div style="display:flex;gap:8px;margin:8px 0">'
@@ -10812,14 +10820,14 @@ function atualizarMapaSegmento(){
     + '<button class="btn btn-primary btn-sm" type="button" onclick="salvarModulosEmpresa()">Salvar módulos</button></div>'
     + '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:2px 14px">'
     + mapa.map(id => {
-        const fixo = ['dashboard', 'configuracoes'].includes(id);
+        const fixo = ['dashboard', 'configuracoes', ...MODULOS_UNIVERSAIS].includes(id);
         const nome = (MODULOS_PERMISSAO_UI.find(m => m[0] === id) || [id, rotuloModuloPrimeiroAcesso(id)])[1];
         const deps = dependenciasDoModulo(id, mapa);
         const aviso = deps.length ? ' <span style="color:var(--muted,#64748b);font-size:11px">(depende de ' + deps.map(d => escaparHtmlIntegracao(rotuloModuloPrimeiroAcesso(d))).join(', ') + ')</span>' : '';
         const foraPadrao = !doSegmento.includes(id) && !ativos.includes(id) && !modulosLiberadosMaster.includes(id) && !(currentUser && currentUser.master);
         return '<label style="display:flex;gap:8px;align-items:center;padding:4px 0;font-weight:400">'
           + '<input type="checkbox" data-cfg-modulo="' + id + '"' + (fixo || ativos.includes(id) ? ' checked' : '') + (fixo || foraPadrao ? ' disabled' : '') + '> '
-          + '<span>' + escaparHtmlIntegracao(nome) + aviso + (foraPadrao ? ' <span style="color:var(--warning,#b45309);font-size:11px">(liberação do administrador)</span>' : '') + '</span></label>';
+          + '<span>' + escaparHtmlIntegracao(nome) + aviso + (MODULOS_UNIVERSAIS.includes(id) ? ' <span style="color:var(--muted,#64748b);font-size:11px">(padrão universal — site, bot e IA em todos os segmentos)</span>' : foraPadrao ? ' <span style="color:var(--warning,#b45309);font-size:11px">(liberação do administrador)</span>' : '') + '</span></label>';
       }).join('')
     + '</div>';
 }
