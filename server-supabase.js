@@ -43,6 +43,7 @@ const segOperacao = require('./seg-operacao');
 const modulosDependencias = require('./modulos-dependencias');
 const dominioLoja = require('./dominio-loja');
 const fiscalReforma = require('./fiscal-reforma');
+const funcionarioEmail = require('./funcionario-email');
 let nodemailer, XLSX, docx;
 try { nodemailer = require('nodemailer'); } catch(e) { console.log('nodemailer não instalado - email desativado'); }
 try { XLSX = require('xlsx'); } catch(e) { console.log('xlsx não instalado - Excel desativado'); }
@@ -10232,7 +10233,7 @@ app.post('/api/grupo/eleicoes/:id/confirmar-posse', async (req, res) => {
   if (!vencedor || Number(vencedor.grupo_id) !== Number(ctx.grupo.id) || vencedor.ativo === false) {
     return res.status(409).json({ sucesso: false, erro: 'O vencedor não é mais diretor ativo deste grupo.' });
   }
-  if (vencedor.papel === 'DIRETOR_GRUPO') {
+  if (vencedor.papel === 'DIRETOR_GRUPO' || vencedor.papel === 'CEO') {
     const outrosDiretores = (DB.grupo_diretores || []).filter(d => Number(d.grupo_id) === Number(ctx.grupo.id)
       && ehAdministradorGrupo(d) && d.ativo !== false && String(d.id) !== String(vencedor.id));
     if (!outrosDiretores.length) {
@@ -12437,8 +12438,12 @@ app.post('/api/caixa/abrir', verificarEstado, (req, res) => {
   if (!podeOperarUnidade(req.usuario, unidadeId)) {
     return res.status(403).json({ sucesso: false, erro: 'Você só pode abrir o caixa da sua unidade.' });
   }
+  const fundoPre = numeroFlexivel(req.body.fundo_inicial);
+  if (fundoPre.erro || (fundoPre.presente && (fundoPre.valor < 0 || fundoPre.valor > VALOR_MAX))) {
+    return res.status(400).json({ sucesso: false, erro: 'Fundo inicial inválido — informe um valor entre 0 e ' + VALOR_MAX.toLocaleString('pt-BR') + '.' });
+  }
   const tesAberta = daEmpresa(req, DB.tesouraria || []).some(t => t.status === 'aberta' && diaDe(t.data) === hoje() && (podeVerTodasFiliais(req.usuario) || Number(t.unidade_id || 1) === unidadeId));
-  if (!tesAberta) return res.json({ erro: 'Tesouraria fechada! Abra a tesouraria primeiro.' });
+  if (!tesAberta) return res.status(409).json({ sucesso: false, erro: 'Tesouraria fechada! Abra a tesouraria primeiro.' });
   DB.caixas = DB.caixas || [];
   let cx = daEmpresa(req, DB.caixas || []).find(c => Number(c.unidade_id) === unidadeId);
   // Filial sem caixa cadastrado ganha o seu na primeira abertura (o seed so cria o da matriz).
@@ -13698,6 +13703,7 @@ app.post('/api/clientes/salvar', (req, res) => {
     || validarTelefone(dados, 'whatsapp', 'WhatsApp do cliente')
     || validarTelefone(dados, 'celular', 'Celular do cliente')
     || validarDocumento(dados, 'cpf_cnpj', 'CPF/CNPJ do cliente')
+    || validarDocumento(dados, 'documento', 'Documento do cliente')
     || validarDocumento(dados, 'cpf', 'CPF do cliente', 'cpf')
     || validarDocumento(dados, 'cnpj', 'CNPJ do cliente', 'cnpj')
     || validarNumero(dados, 'limite_credito', 'Limite de crédito', { min: 0, max: VALOR_MAX });
@@ -14190,7 +14196,8 @@ app.post('/api/funcionarios/salvar', (req, res) => {
     || validarTelefone(campos, 'telefone', 'Telefone do funcionário')
     || validarData(campos, 'data_admissao', 'Data de admissão')
     || validarNumero(campos, 'salario_base', 'Salário', { min: 0, max: VALOR_MAX })
-    || validarNumero(campos, 'jornada_diaria', 'Jornada diária', { maiorQue: 0, max: 24 });
+    || validarNumero(campos, 'jornada_diaria', 'Jornada diária', { maiorQue: 0, max: 24 })
+    || validarNumero(campos, 'nivel_permissao', 'Nível de permissão', { min: 1, max: 6, inteiro: true });
   if (erroFunc) return responderErro(res, 400, erroFunc);
   if (req.body && req.body.salario !== undefined && req.body.salario !== null && req.body.salario !== '') {
     const sal = numeroFlexivel(req.body.salario);
@@ -14205,9 +14212,23 @@ app.post('/api/funcionarios/salvar', (req, res) => {
   if (!matReq) return res.status(400).json({ sucesso: false, erro: 'Matrícula é obrigatória — informe a matrícula do funcionário.' });
   var matDup = daEmpresa(req, DB.funcionarios || []).find(function(f){ return String(f.matricula || '').trim().toLowerCase() === matReq.toLowerCase() && String(f.id) !== String(idInformado); });
   if (matDup) return res.status(409).json({ sucesso: false, erro: 'Matrícula já cadastrada para ' + (matDup.nome || 'outro funcionário') + '. Use outra matrícula ou edite o funcionário existente.' });
+  const empresaFunc = (DB.empresas || []).find(e => Number(e && e.id) === Number((req.usuario && req.usuario.empresa_id) || EMPRESA_PADRAO)) || {};
+  const gerarEmailFixo = (nome, matricula, excluirId) => funcionarioEmail.gerarEmailFuncionario({
+    nome, matricula,
+    dominio: funcionarioEmail.dominioEmailEmpresa(empresaFunc.nome || empresaFunc.razao_social || 'empresa', empresaFunc.dominio_proprio_ativo || empresaFunc.dominio_proprio),
+    existentes: daEmpresa(req, DB.funcionarios || []).filter(f => String(f.id) !== String(excluirId)).map(f => f.email)
+  });
   if (idInformado !== null) {
     const ex = daEmpresa(req, DB.funcionarios || []).find(f => f.id == idInformado);
     if (!ex) return responderErro(res, 404, 'Funcionário não encontrado — recarregue a lista e tente de novo.');
+    if (ex.email) {
+      if (req.body && req.body.email !== undefined && String(req.body.email || '').trim().toLowerCase() !== String(ex.email).trim().toLowerCase()) {
+        return res.status(400).json({ sucesso: false, erro: 'O e-mail do funcionário é fixo e não pode ser alterado ou apagado.', erro_codigo: 'email-funcionario-fixo' });
+      }
+      campos.email = ex.email;
+    } else {
+      campos.email = gerarEmailFixo(campos.nome || ex.nome, campos.matricula || ex.matricula, ex.id);
+    }
     if (!conferirVersaoRegistro(req, res, 'funcionarios', ex)) return;
     Object.assign(ex, campos);
     // Remove restos de texto puro de registros criados antes da v13, para
@@ -14215,18 +14236,19 @@ app.post('/api/funcionarios/salvar', (req, res) => {
     delete ex.senha; delete ex.senha_usuario; delete ex.__qrValidado; delete ex.foto_cracha; delete ex.salario;
     const versaoFunc = avancarVersaoRegistro(req, 'funcionarios', ex.id);
     saveDB();
-    return res.json({ sucesso: true, id: ex.id, versao_registro: versaoFunc });
+    return res.json({ sucesso: true, id: ex.id, versao_registro: versaoFunc, email: ex.email, role: ex.role, nivel_permissao: ex.nivel_permissao });
   }
   const repetidoFunc = idempotenciaBuscar(req, 'funcionarios');
   if (repetidoFunc) {
     const jaCriado = daEmpresa(req, DB.funcionarios || []).find(f => String(f.id) === String(repetidoFunc.id));
     if (jaCriado) return res.json({ sucesso: true, id: jaCriado.id, versao_registro: versaoAtualRegistro(req, 'funcionarios', jaCriado.id), repetido: true });
   }
+  campos.email = gerarEmailFixo(campos.nome, campos.matricula, null);
   const novo = { id: nextId('funcionarios'), ...campos, status: 'ATIVO', data_admissao: campos.data_admissao || hoje() };
   DB.funcionarios.push(carimbarEmpresa(req, novo));
   idempotenciaRegistrar(req, 'funcionarios', 'funcionarios', novo.id);
   saveDB();
-  res.json({ sucesso: true, id: novo.id, versao_registro: 1 });
+  res.json({ sucesso: true, id: novo.id, versao_registro: 1, email: novo.email, role: novo.role, nivel_permissao: novo.nivel_permissao });
 });
 
 // v11: excluir funcionário de verdade (antes só existia arquivar).
