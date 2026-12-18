@@ -5569,6 +5569,8 @@ app.post('/api/cadastro-empresa', async (req, res) => {
   if (cnpj && cnpj.length !== 14) return res.status(400).json({ sucesso: false, erro: 'CNPJ inválido — precisa ter 14 dígitos ou ficar em branco.' });
   // Limite por IP só depois de validar os campos: corrigir formulário
   // inválido não queima a cota nem trava o cadastro legítimo por 1h.
+  const segmentoEscolhidoPre = String(b.segmento || '').trim();
+  if (segmentoEscolhidoPre && !SEGMENTOS_EMPRESA[segmentoEscolhidoPre]) return res.status(400).json({ sucesso: false, erro: 'Segmento inválido.' });
   if (!cadastroEmpresaPermitido(req)) {
     return res.status(429).json({ sucesso: false, erro: 'Muitos cadastros a partir deste endereço. Aguarde uma hora e tente novamente.' });
   }
@@ -5589,8 +5591,7 @@ app.post('/api/cadastro-empresa', async (req, res) => {
   // igual; o plano escolhido passa a valer nos limites e no primeiro
   // pagamento. Sem escolha, plano 'trial' (testa tudo, escolhe depois).
   const planoEscolhido = assinatura.normalizarPlano(b.plano);
-  const segmentoEscolhido = String(b.segmento || '').trim();
-  if (segmentoEscolhido && !SEGMENTOS_EMPRESA[segmentoEscolhido]) return res.status(400).json({ sucesso: false, erro: 'Segmento inválido.' });
+  const segmentoEscolhido = segmentoEscolhidoPre;
   const empresa = {
     id: Math.max(2, nextId('empresas')),
     nome: nomeEmpresa,
@@ -8565,8 +8566,10 @@ app.post('/api/grupo/criar', async (req, res) => {
   // grupo p/ as selecionadas sem arrastar a empresa da sessao junto —
   // a primeira selecionada vira a dona. Empresa comum segue a regra
   // de sempre: ja esta num grupo, nao forma outro.
+  const sessaoSelecionada = Array.isArray(b.empresas_ids)
+    && b.empresas_ids.map(Number).includes(Number(empresa.id));
   const sessaoNaoEntra = ehMaster && b.empresas_ids !== undefined
-    && (!!empresa.grupo_id || masterIndicadores.ehEmpresaPlataformaMaster(empresa));
+    && (!sessaoSelecionada || !!empresa.grupo_id || masterIndicadores.ehEmpresaPlataformaMaster(empresa));
   if (empresa.grupo_id && !sessaoNaoEntra) return res.status(409).json({ sucesso: false, erro: 'Sua empresa já faz parte de um grupo. Saia do grupo atual antes de formar outro.' });
   let empresasSelecionadas = [];
   if (b.empresas_ids !== undefined) {

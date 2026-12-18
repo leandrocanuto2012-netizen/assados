@@ -55,12 +55,13 @@ test('grupo logica: dono sai e nao volta, regiao limpa, excluir grupo, tipos', a
   const hospital = await empresa('Hospital Logica', 'TST-GL-HOSP');
   const master = await login('adm', '123', 'GERAL');
 
-  // Master forma grupo marcando padaria+hospital (dona = empresa 1).
+  // Master forma grupo marcando padaria+hospital: grupo SO com as
+  // selecionadas (empresa da sessao nao entra sem ser marcada).
   let r = await api('/api/grupo/criar', { method: 'POST', token: master, body: { nome: 'Grupo Logica', matricula_diretoria: 'DIR-GL', nome_diretor: 'Diretor Logica', senha_diretoria: SENHA, empresas_ids: [padaria.id, hospital.id] } });
   assert.equal(r.status, 201, JSON.stringify(r.json));
   const grupoId = r.json.grupo.id;
-  assert.equal(r.json.grupo.dono_empresa_id, 1);
-  assert.equal(r.json.grupo.total_empresas, 3);
+  assert.equal(r.json.grupo.dono_empresa_id, padaria.id);
+  assert.equal(r.json.grupo.total_empresas, 2);
 
   // Id booleano nao vira empresa 1: 400 e nada muda.
   r = await api('/api/grupo/' + grupoId + '/empresas', { method: 'POST', token: master, body: { empresas_ids: [true, padaria.id] } });
@@ -69,30 +70,28 @@ test('grupo logica: dono sai e nao volta, regiao limpa, excluir grupo, tipos', a
   assert.equal(r.json.empresas.find(e => e.empresa_id === hospital.id).grupo_id, grupoId, 'nada mudou no 400');
 
   // Regiao nao fica grudada em quem o Master desmarcou.
-  r = await api('/api/grupo/minha-empresa/regiao', { method: 'POST', token: padaria.token, body: { regiao: 'Sul' } });
+  r = await api('/api/grupo/minha-empresa/regiao', { method: 'POST', token: hospital.token, body: { regiao: 'Sul' } });
   assert.equal(r.status, 200, JSON.stringify(r.json));
-  r = await api('/api/grupo/' + grupoId + '/empresas', { method: 'POST', token: master, body: { empresas_ids: [1, hospital.id] } });
+  r = await api('/api/grupo/' + grupoId + '/empresas', { method: 'POST', token: master, body: { empresas_ids: [padaria.id] } });
   assert.equal(r.status, 200, JSON.stringify(r.json));
   r = await api('/api/grupo/empresas-cadastradas', { token: master });
-  const padFora = r.json.empresas.find(e => e.empresa_id === padaria.id);
+  const padFora = r.json.empresas.find(e => e.empresa_id === hospital.id);
   assert.equal(padFora.grupo_id, null);
   assert.equal(padFora.regiao, null, 'regiao limpa ao sair pelo Master');
   // Volta sem herdar a regiao antiga.
-  r = await api('/api/grupo/' + grupoId + '/empresas', { method: 'POST', token: master, body: { empresas_ids: [1, padaria.id, hospital.id] } });
-  assert.equal(r.status, 200, JSON.stringify(r.json));
-  r = await api('/api/grupo/empresas-cadastradas', { token: master });
-  assert.equal(r.json.empresas.find(e => e.empresa_id === padaria.id).regiao, null);
-
-  // Dona (empresa 1, sessao do Master) sai: nao volta sozinha no
-  // proximo salvar do Master e o grupo nao fica orfao de dona.
-  r = await api('/api/grupo/sair', { method: 'POST', token: master, body: { confirmacao: true } });
-  assert.equal(r.status, 200, JSON.stringify(r.json));
   r = await api('/api/grupo/' + grupoId + '/empresas', { method: 'POST', token: master, body: { empresas_ids: [padaria.id, hospital.id] } });
   assert.equal(r.status, 200, JSON.stringify(r.json));
-  assert.deepEqual(r.json.empresas_grupo.map(e => e.empresa_id).sort((a, b) => a - b),
-    [padaria.id, hospital.id].sort((a, b) => a - b), 'empresa 1 nao voltou sozinha');
-  assert.notEqual(r.json.grupo.dono_empresa_id, 1, 'dona transferida p/ membro restante');
-  assert.ok([padaria.id, hospital.id].includes(r.json.grupo.dono_empresa_id));
+  r = await api('/api/grupo/empresas-cadastradas', { token: master });
+  assert.equal(r.json.empresas.find(e => e.empresa_id === hospital.id).regiao, null);
+
+  // Dona (padaria) sai: nao volta sozinha no proximo salvar do
+  // Master e o grupo nao fica orfao de dona.
+  r = await api('/api/grupo/sair', { method: 'POST', token: padaria.token, body: { confirmacao: true } });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  r = await api('/api/grupo/' + grupoId + '/empresas', { method: 'POST', token: master, body: { empresas_ids: [hospital.id] } });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.deepEqual(r.json.empresas_grupo.map(e => e.empresa_id), [hospital.id], 'padaria nao voltou sozinha');
+  assert.equal(r.json.grupo.dono_empresa_id, hospital.id, 'dona transferida p/ membro restante');
 
   // Grupo vazio honesto: desmarcar todas deixa so a dona, total 1.
   r = await api('/api/grupo/' + grupoId + '/empresas', { method: 'POST', token: master, body: { empresas_ids: [] } });

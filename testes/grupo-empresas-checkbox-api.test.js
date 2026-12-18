@@ -70,18 +70,19 @@ test('master seleciona empresas cadastradas p/ grupo; ADM comum nao lista', asyn
   r = await api('/api/grupo/criar', { method: 'POST', token: master, body: { nome: 'Grupo Check', matricula_diretoria: 'DIR-GC', nome_diretor: 'Diretor Check', senha_diretoria: SENHA, empresas_ids: [999999] } });
   assert.equal(r.status, 400, JSON.stringify(r.json));
 
-  // Criar marcando padaria+hospital: leitura de volta com as 3.
+  // Criar marcando padaria+hospital: grupo SO com as selecionadas
+  // (empresa da sessao do Master nao entra sem ser marcada).
   r = await api('/api/grupo/criar', { method: 'POST', token: master, body: { nome: 'Grupo Check', matricula_diretoria: 'DIR-GC', nome_diretor: 'Diretor Check', senha_diretoria: SENHA, empresas_ids: [padaria.id, hospital.id] } });
   assert.equal(r.status, 201, JSON.stringify(r.json));
   const grupoId = r.json.grupo.id;
-  assert.deepEqual(r.json.empresas_grupo.map(e => e.empresa_id).sort((a,b)=>a-b), [1, padaria.id, hospital.id].sort((a,b)=>a-b));
+  assert.deepEqual(r.json.empresas_grupo.map(e => e.empresa_id).sort((a,b)=>a-b), [padaria.id, hospital.id].sort((a,b)=>a-b));
   r = await api('/api/grupo/empresas-cadastradas', { token: master });
   assert.equal(r.json.empresas.find(e => e.empresa_id === padaria.id).grupo_id, grupoId);
 
   // Desmarcar hospital: sai do grupo, continua cadastrada.
-  r = await api('/api/grupo/' + grupoId + '/empresas', { method: 'POST', token: master, body: { empresas_ids: [1, padaria.id] } });
+  r = await api('/api/grupo/' + grupoId + '/empresas', { method: 'POST', token: master, body: { empresas_ids: [padaria.id] } });
   assert.equal(r.status, 200, JSON.stringify(r.json));
-  assert.deepEqual(r.json.empresas_grupo.map(e => e.empresa_id).sort((a,b)=>a-b), [1, padaria.id].sort((a,b)=>a-b));
+  assert.deepEqual(r.json.empresas_grupo.map(e => e.empresa_id), [padaria.id]);
   r = await api('/api/grupo/empresas-cadastradas', { token: master });
   const hosp = r.json.empresas.find(e => e.empresa_id === hospital.id);
   assert.ok(hosp && hosp.grupo_id === null, 'hospital saiu sem ser apagado');
@@ -90,6 +91,6 @@ test('master seleciona empresas cadastradas p/ grupo; ADM comum nao lista', asyn
   const igreja = await empresa('Igreja Check', 'TST-GC-IGR');
   r = await api('/api/grupo/criar', { method: 'POST', token: igreja.token, body: { nome: 'Grupo Igreja', matricula_diretoria: 'DIR-GC-IGR', nome_diretor: 'Diretor Igreja', senha_diretoria: SENHA } });
   assert.equal(r.status, 201, JSON.stringify(r.json));
-  r = await api('/api/grupo/' + grupoId + '/empresas', { method: 'POST', token: master, body: { empresas_ids: [1, padaria.id, igreja.id] } });
+  r = await api('/api/grupo/' + grupoId + '/empresas', { method: 'POST', token: master, body: { empresas_ids: [padaria.id, igreja.id] } });
   assert.equal(r.status, 409, JSON.stringify(r.json));
 });
