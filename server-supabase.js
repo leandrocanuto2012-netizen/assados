@@ -436,7 +436,9 @@ function sessaoValida(token) {
         const ehGeralLinha = matriculaLinha.startsWith('geral:');
         sessao = {
           funcionario_id: linha.funcionario_id ?? null,
-          empresa_id: (linha.tipo_sessao === 'diretoria' || ehPaiLinha) ? null : (Number(linha.empresa_id) || EMPRESA_PADRAO),
+          // CEO dentro de empresa do grupo: a sessão guarda a empresa
+          // escolhida (validada contra o grupo em usuarioPorToken).
+          empresa_id: ehPaiLinha ? null : (linha.tipo_sessao === 'diretoria' ? (Number(linha.empresa_id) || null) : (Number(linha.empresa_id) || EMPRESA_PADRAO)),
           matricula: linha.matricula || null,
           tipo_sessao: ehPaiLinha ? 'pai' : (ehCorretorLinha ? 'corretor' : (linha.tipo_sessao || null)),
           pai_login: ehPaiLinha ? matriculaLinha.slice('pai:'.length) : null,
@@ -7639,27 +7641,35 @@ function diretorPublico(diretor) {
     criado_em: diretor.criado_em || null
   };
 }
-function usuarioDiretoria(diretor, grupo) {
+function usuarioDiretoria(diretor, grupo, empresaIdSessao) {
+  const admGrupo = ehAdministradorGrupo(diretor);
+  // CEO dentro de empresa do grupo opera como ADM nível 6 dela
+  // (menu liberado, todas as filiais); sem empresa escolhida e a
+  // diretoria comum ficam no consolidado somente leitura.
+  const empresaId = admGrupo && Number(empresaIdSessao) > 0 ? Number(empresaIdSessao) : null;
+  const unidades = empresaId ? daEmpresa(empresaId, DB.unidades || []) : [];
+  const matriz = unidades.find(u => u.e_matriz || String(u.tipo || '').toLowerCase() === 'matriz') || unidades[0] || null;
   return {
     id: diretor.id,
     diretor_id: diretor.id,
     matricula: diretor.matricula,
     nome: diretor.nome,
     cargo: ROTULOS_PAPEL_DIRETORIA[papelPublicoDiretor(diretor)] || papelPublicoDiretor(diretor),
-    role: 'diretoria_grupo',
-    nivel_permissao: 0,
+    role: admGrupo && empresaId ? 'admin' : 'diretoria_grupo',
+    nivel_permissao: admGrupo ? 6 : 0,
     tipo_usuario: 'diretoria',
     grupo_id: Number(diretor.grupo_id),
     grupo_codigo: grupo ? (grupo.codigo || null) : null,
     grupo_nome: grupo ? grupo.nome : '',
-    administrador_grupo: ehAdministradorGrupo(diretor),
+    administrador_grupo: admGrupo,
     hierarquia: HIERARQUIA_GRUPO,
     papel_grupo: papelPublicoDiretor(diretor),
     papel_grupo_rotulo: ROTULOS_PAPEL_DIRETORIA[papelPublicoDiretor(diretor)] || papelPublicoDiretor(diretor),
     regiao: diretor.regiao || null,
-    empresa_id: null,
-    unidade_id: null,
-    unidade_tipo: '',
+    empresa_id: empresaId,
+    unidade_id: matriz ? matriz.id : null,
+    unidade_tipo: empresaId ? 'matriz' : '',
+    unidade_nome: matriz ? (matriz.nome || '') : '',
     deve_trocar_senha: !!diretor.deve_trocar_senha
   };
 }
@@ -8777,6 +8787,66 @@ app.get('/api/grupo/consolidado', async (req, res) => {
   res.json(consolidadoGrupo(ctx.diretor, ctx.grupo, periodo));
 });
 
+// CEO entra numa empresa do grupo dele (decisão Leandro 17-18/12):
+// sessão passa a operar isolada naquela empresa como ADM nível 6,
+// menu liberado; voltar ao grupo limpa a empresa da sessão. Empresa
+// de outro grupo nunca entra. Diretoria comum não usa esta rota.
+app.post('/api/grupo/entrar-empresa', async (req, res) => {
+  const ctx = exigirDiretorGrupo(req, res);
+  if (!ctx) return;
+  if (gruposIndisponiveis(res)) return;
+  if (!ehAdministradorGrupo(ctx.diretor)) {
+    return res.status(403).json({ sucesso: false, erro: 'Somente o CEO (administrador do grupo) entra nas empresas do grupo.' });
+  }
+  const destino = Number((req.body || {}).empresa_id);
+  const empresa = (DB.empresas || []).find(e => Number(e && e.id) === destino && Number(e.grupo_id) === Number(ctx.grupo.id));
+  if (!empresa) {
+    return res.status(404).json({ sucesso: false, erro: 'Empresa não encontrada neste grupo.' });
+  }
+  const token = tokenDaRequisicao(req);
+  const sessao = sessaoValida(token);
+  if (!sessao) return res.status(401).json({ sucesso: false, erro: 'Sessão inválida ou expirada. Faça login novamente.' });
+  const origem = sessao.empresa_id || null;
+  sessao.empresa_id = destino;
+  const chaveSessao = hashTokenSessao(token);
+  SESSOES.set(chaveSessao, sessao);
+  const linha = (DB.sessoes || []).find(x => x && (String(x.token) === chaveSessao || String(x.token) === String(token)));
+  const tokenGravado = linha ? String(linha.token) : chaveSessao;
+  if (linha) { linha.empresa_id = destino; linha.token = chaveSessao; }
+  if (USAR_SUPABASE) {
+    try {
+      const { data, error } = await supabase.from('sessoes').update({ empresa_id: destino, token: chaveSessao }).eq('token', tokenGravado).select('token');
+      if (error) throw error;
+      if (!data || !data.length) throw new Error('linha da sessao nao encontrada');
+    } catch (e) {
+      sessao.empresa_id = origem;
+      console.error('[grupo] CEO entrar na empresa nao persistiu:', e.message);
+      return res.status(500).json({ sucesso: false, erro: 'Não foi possível gravar a entrada na empresa. Tente de novo.' });
+    }
+  } else saveDB(['sessoes']);
+  return res.json({
+    sucesso: true,
+    usuario: usuarioDiretoria(ctx.diretor, ctx.grupo, destino),
+    empresa: { empresa_id: destino, nome: nomePublicoEmpresa(destino) },
+    grupo: grupoPublico(ctx.grupo, true)
+  });
+});
+app.post('/api/grupo/voltar-grupo', async (req, res) => {
+  const ctx = exigirDiretorGrupo(req, res);
+  if (!ctx) return;
+  const token = tokenDaRequisicao(req);
+  const sessao = sessaoValida(token);
+  if (!sessao) return res.status(401).json({ sucesso: false, erro: 'Sessão inválida ou expirada. Faça login novamente.' });
+  sessao.empresa_id = null;
+  const chaveSessao = hashTokenSessao(token);
+  SESSOES.set(chaveSessao, sessao);
+  const linha = (DB.sessoes || []).find(x => x && (String(x.token) === chaveSessao || String(x.token) === String(token)));
+  if (linha) { linha.empresa_id = null; linha.token = chaveSessao; }
+  if (USAR_SUPABASE) {
+    try { await supabase.from('sessoes').update({ empresa_id: null, token: chaveSessao }).eq('token', chaveSessao); } catch (e) { console.error('[grupo] voltar ao grupo nao persistiu:', e.message); }
+  } else saveDB(['sessoes']);
+  return res.json({ sucesso: true, usuario: usuarioDiretoria(ctx.diretor, ctx.grupo, null), grupo: grupoPublico(ctx.grupo, ehAdministradorGrupo(ctx.diretor)) });
+});
 
 app.get('/api/grupo/mercado', async (req, res) => {
   const ctx = exigirDiretorGrupo(req, res);
@@ -22289,8 +22359,18 @@ function usuarioPorToken(req) {
         revogarSessao(token);
         return null;
       }
+      // Empresa da sessão do CEO só vale se continua no grupo dele;
+      // saiu do grupo, volta pro consolidado (nunca opera fora).
+      let empresaSessao = Number(sessao.empresa_id) || null;
+      if (empresaSessao) {
+        const emp = (DB.empresas || []).find(e => Number(e && e.id) === empresaSessao);
+        if (!ehAdministradorGrupo(diretor) || !emp || Number(emp.grupo_id) !== Number(grupo.id)) {
+          empresaSessao = null;
+          sessao.empresa_id = null;
+        }
+      }
       return {
-        ...usuarioDiretoria(diretor, grupo),
+        ...usuarioDiretoria(diretor, grupo, empresaSessao),
         sessao: { criada_em: sessao.criada_em, expira_em: new Date(sessao.expira_em).toISOString() }
       };
     }

@@ -3040,8 +3040,13 @@ function showView(view){
   /* Verificação em 2 etapas: sob exigência vencida do ADM e sem ativar,
      a sessão fica restrita à tela de ativação (o servidor barra as APIs). */
   if(window._doisFatoresPendente && view!=='dois-fatores') view='dois-fatores';
-  /* Diretoria de grupo: visão consolidada + meeting do grupo. */
-  if(typeof ehDiretoriaGrupoFront==='function' && ehDiretoriaGrupoFront() && view!=='meeting') view='grupo-empresas';
+  /* Diretoria de grupo: visão consolidada + meeting. CEO dentro de
+     empresa do grupo abre tudo dela; CEO sem empresa escolhida fica
+     no consolidado para escolher onde entrar. */
+  if(typeof ehDiretoriaGrupoFront==='function' && ehDiretoriaGrupoFront() && view!=='meeting'){
+    const ceoEmEmpresa = typeof ehCeoGrupoFront==='function' && ehCeoGrupoFront() && Number(currentUser.empresa_id) > 0;
+    if(!ceoEmEmpresa) view='grupo-empresas';
+  }
   /* Corretor/terceiro PJ: só a tela dele (consulta liberada + frequência). */
   if(typeof ehCorretorFront==='function' && ehCorretorFront()) view='corretores';
   if(currentUser && currentUser.tipo_usuario==='pai') view='empresa-pai';
@@ -3210,12 +3215,14 @@ function aplicarMenuPerfil(){
     aplicarFiltroSegmentoMenu();
     return;
   }
-  if(typeof ehDiretoriaGrupoFront==='function' && ehDiretoriaGrupoFront()){
+  if(typeof ehDiretoriaGrupoFront==='function' && ehDiretoriaGrupoFront() && !(typeof ehCeoGrupoFront==='function' && ehCeoGrupoFront())){
     document.querySelectorAll('.menu-item').forEach(item=>item.classList.toggle('hidden', !['grupo-empresas','meeting'].includes(item.dataset.view)));
     document.querySelectorAll('.menu-group').forEach(group=>group.classList.toggle('hidden', !group.querySelector('.menu-item[data-view="grupo-empresas"], .menu-item[data-view="meeting"]')));
     document.querySelectorAll('[data-so-adm]').forEach(e=>e.classList.add('hidden'));
     return;
   }
+  /* CEO: menu liberado (não cinza), igual ADM; segmento da empresa
+     escolhida filtra como para o ADM dela. */
   const r=String(currentUser?.role||'').toLowerCase().trim();
   const isAdmin=['admin','adm','administrador','administrador geral'].includes(r)||(currentUser?.nivel_permissao||0)>=6;
   if(isAdmin||!currentUser){document.querySelectorAll('.menu-item,.menu-group').forEach(e=>e.classList.remove('hidden'));/* Carteira Pay so para tipo_usuario='pai' (re-esconde p/ ADM comum) */document.querySelectorAll('.menu-item[data-view="empresa-pai"]').forEach(e=>e.classList.toggle('hidden',!(currentUser&&currentUser.tipo_usuario==='pai')));aplicarFiltroSegmentoMenu();try{atualizarMenuPlataformaAssinatura();}catch(e){}return;} /* v6: sem sessão mostra o menu inteiro; plataforma/admin-geral seguem só para quem o servidor liberou */
@@ -7344,6 +7351,27 @@ function ehDiretoriaGrupoFront(user){
   const u = user || currentUser;
   return !!u && u.tipo_usuario === 'diretoria';
 }
+/* CEO/administrador do grupo: menu liberado; dentro de empresa do
+   grupo opera como ADM dela, fora dela fica no consolidado. */
+function ehCeoGrupoFront(user){
+  const u = user || currentUser;
+  return ehDiretoriaGrupoFront(u) && (u.administrador_grupo === true || ['CEO','DIRETOR_GRUPO'].includes(String(u.papel_grupo || '')));
+}
+async function entrarEmpresaGrupoCeo(empresaId){
+  const r = await apiPOST('/api/grupo/entrar-empresa', { empresa_id: empresaId });
+  if(!r || !r.sucesso){ toast((r && r.erro) || 'Não foi possível entrar na empresa.', 'error'); return; }
+  currentUser = usuarioParaPersistir(r.usuario);
+  try{ localStorage.setItem('erp_user', JSON.stringify(currentUser)); }catch(e){}
+  toast('Você entrou em ' + ((r.empresa && r.empresa.nome) || 'empresa do grupo') + ' como CEO.');
+  await iniciarSessao();
+}
+async function voltarGrupoCeo(){
+  const r = await apiPOST('/api/grupo/voltar-grupo', {});
+  if(!r || !r.sucesso){ toast((r && r.erro) || 'Não foi possível voltar ao grupo.', 'error'); return; }
+  currentUser = usuarioParaPersistir(r.usuario);
+  try{ localStorage.setItem('erp_user', JSON.stringify(currentUser)); }catch(e){}
+  await iniciarSessao();
+}
 const PAPEIS_DIRETORIA_FRONT = [
   ['DIRETOR_GRUPO','Diretor do grupo'],
   ['DIRETOR_REGIONAL','Diretor regional'],
@@ -10505,7 +10533,7 @@ async function renderGrupoDiretoria(c, periodo){
   const inicioPadrao = fimPadrao.slice(0,8) + '01';
   const inicio = periodo?.inicio || inicioPadrao;
   const fim = periodo?.fim || fimPadrao;
-  c.innerHTML = `<h1 class="page-title">Grupo de empresas</h1><p class="page-sub">Hierarquia: Master geral &gt; CEO (administrador do grupo) &gt; diretoria &gt; ADM da empresa. O administrador do grupo acessa o grupo, todas as empresas e filiais dele, em visão consolidada somente leitura.</p>
+  c.innerHTML = `<h1 class="page-title">Grupo de empresas</h1><p class="page-sub">Hierarquia: Master geral &gt; CEO (administrador do grupo) &gt; diretoria &gt; ADM da empresa. O CEO acessa o grupo e entra em todas as empresas e filiais dele pelo botão Entrar; a diretoria comum vê o consolidado somente leitura.${Number(currentUser?.empresa_id) > 0 ? ' <button class="btn btn-secondary btn-sm" onclick="voltarGrupoCeo()">Voltar ao grupo</button>' : ''}</p>
     <div class="card" id="grupoDiretoriaBox"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando consolidado...</p></div></div>`;
   lucide.createIcons();
   const r = await apiGET('/api/grupo/consolidado?inicio=' + encodeURIComponent(inicio) + '&fim=' + encodeURIComponent(fim));
@@ -10520,7 +10548,7 @@ async function renderGrupoDiretoria(c, periodo){
   const kpi = (rotulo, valor, sub) => `<div class="kpi-card"><div><div class="kpi-label">${rotulo}</div><div class="kpi-value">${valor}</div>${sub ? `<div class="kpi-sub">${sub}</div>` : ''}</div></div>`;
   const linhasEmpresas = (r.comparativo || []).map(e => `<tr>
       <td><b>${escaparHtmlIntegracao(e.nome||'')}</b><br><small style="color:var(--muted)">${escaparHtmlIntegracao(e.plano||'')} · ${escaparHtmlIntegracao(e.status||'')}${e.dias_restantes_trial !== null && e.dias_restantes_trial !== undefined ? ' · trial: ' + e.dias_restantes_trial + ' dia(s)' : ''}</small></td>
-      <td>${escaparHtmlIntegracao(e.regiao||'Sem região')}${ehDiretorGrupo ? `<div style="display:flex;gap:6px;margin-top:6px"><input id="grpRegiaoEmpresa-${e.empresa_id}" value="${escaparHtmlIntegracao(e.regiao||'')}" placeholder="Região" style="padding:6px 8px;border:1px solid var(--border);border-radius:7px;max-width:150px"><button class="btn btn-sm btn-secondary" onclick="salvarRegiaoEmpresaGrupo(${e.empresa_id})">Salvar</button>${Number(r.grupo?.dono_empresa_id) === Number(e.empresa_id) ? '<span class="badge info">dona do grupo</span>' : `<button class="btn btn-sm btn-danger" onclick="desvincularEmpresaGrupo(${e.empresa_id})">Remover do grupo</button>`}</div>` : ''}</td>
+      <td>${escaparHtmlIntegracao(e.regiao||'Sem região')}${ehDiretorGrupo ? `<div style="display:flex;gap:6px;margin-top:6px"><input id="grpRegiaoEmpresa-${e.empresa_id}" value="${escaparHtmlIntegracao(e.regiao||'')}" placeholder="Região" style="padding:6px 8px;border:1px solid var(--border);border-radius:7px;max-width:150px"><button class="btn btn-sm btn-primary" onclick="entrarEmpresaGrupoCeo(${e.empresa_id})">Entrar</button><button class="btn btn-sm btn-secondary" onclick="salvarRegiaoEmpresaGrupo(${e.empresa_id})">Salvar</button>${Number(r.grupo?.dono_empresa_id) === Number(e.empresa_id) ? '<span class="badge info">dona do grupo</span>' : `<button class="btn btn-sm btn-danger" onclick="desvincularEmpresaGrupo(${e.empresa_id})">Remover do grupo</button>`}</div>` : ''}</td>
       <td>${e.unidades||0}</td><td>${e.funcionarios||0}</td><td>${e.produtos||0}</td><td>${e.clientes||0}</td>
       <td><b>${fmt(e.vendas_periodo||0)}</b><br><small style="color:var(--muted)">${e.qtd_vendas_periodo||0} venda(s) · ${Number(e.participacao_vendas_pct||0).toLocaleString('pt-BR')}%</small>
         <div style="height:6px;background:#e5e7eb;border-radius:99px;margin-top:5px;min-width:90px"><div style="height:6px;border-radius:99px;background:var(--accent);width:${Math.max(0,Math.min(100,Number(e.participacao_vendas_pct||0)))}%"></div></div></td>
@@ -15062,7 +15090,9 @@ function usuarioParaPersistir(usuario){
     empresa_origem_id: usuario.empresa_origem_id ?? null,
     tipo_usuario: usuario.tipo_usuario || null,
     grupo_id: usuario.grupo_id ?? null,
+    grupo_codigo: usuario.grupo_codigo || null,
     grupo_nome: usuario.grupo_nome || '',
+    administrador_grupo: usuario.administrador_grupo === true,
     papel_grupo: usuario.papel_grupo || null,
     papel_grupo_rotulo: usuario.papel_grupo_rotulo || '',
     regiao: usuario.regiao || null,
@@ -15097,7 +15127,7 @@ async function iniciarSessao(){
     console.log('✅ Sessão de corretor/terceiro iniciada para', currentUser?.matricula);
     return;
   }
-  if(typeof ehDiretoriaGrupoFront==='function' && ehDiretoriaGrupoFront()){
+  if(typeof ehDiretoriaGrupoFront==='function' && ehDiretoriaGrupoFront() && !(typeof ehCeoGrupoFront==='function' && ehCeoGrupoFront() && Number(currentUser.empresa_id) > 0)){
     try { showView('grupo-empresas'); } catch(e){ console.log('showView diretoria falhou', e); }
     try { if(window.lucide) lucide.createIcons(); } catch(e){}
     console.log('✅ Sessão de diretoria iniciada para', currentUser?.matricula);

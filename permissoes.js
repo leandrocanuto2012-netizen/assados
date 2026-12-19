@@ -569,6 +569,16 @@ function moduloDaRota(metodo, caminho) {
 function ehDiretoriaGrupo(usuario) {
   return !!usuario && (usuario.tipo_usuario === 'diretoria' || usuario.tipo_sessao === 'diretoria');
 }
+// CEO/administrador do grupo (decisão Leandro 17-18/12): acima da
+// diretoria, acessa o grupo e entra nas empresas/filiais dele. Dentro
+// de uma empresa do grupo (empresa_id da sessão, validada no servidor
+// contra o grupo dele a cada reconstrução da sessão) opera como ADM
+// nível 6 daquela empresa; fora dela, só consolidado/meeting. A
+// diretoria comum segue somente leitura consolidada.
+function ehCeoGrupoEmEmpresa(usuario) {
+  return ehDiretoriaGrupo(usuario) && usuario.administrador_grupo === true
+    && Number(usuario.empresa_id) > 0 && Number(usuario.grupo_id) > 0;
+}
 function rotaPermitidaDiretoria(caminho) {
   return /^\/api\/grupo(\/|$)/.test(caminho)
     || caminho === '/api/meetings'
@@ -619,9 +629,10 @@ function autorizar(usuario, metodo, caminho, perfis) {
       : { ok: false, status: 403, erro: 'Corretor/terceiro PJ só consulta o que foi liberado e registra a frequência.' };
   }
   if (ehDiretoriaGrupo(usuario)) {
+    if (ehCeoGrupoEmEmpresa(usuario)) return { ok: true };
     return rotaPermitidaDiretoria(caminho)
       ? { ok: true }
-      : { ok: false, status: 403, erro: 'A diretoria do grupo tem visão consolidada somente leitura e não opera dentro das empresas (o meeting do grupo é a exceção, com escopo por papel).' };
+      : { ok: false, status: 403, erro: 'A diretoria do grupo tem visão consolidada somente leitura e não opera dentro das empresas (o meeting do grupo é a exceção, com escopo por papel). O CEO entra na empresa pelo painel do grupo.' };
   }
   if (ehAdminTotal(usuario)) return { ok: true };
   if (exigirAdmin(metodo, caminho)) {
@@ -776,7 +787,7 @@ function middlewareApi({ obterUsuario, obterDB, agora }) {
       if (ehCorretorTerceiro(req.usuario) && !rotaPermitidaCorretor(caminho)) {
         return res.status(403).json({ sucesso: false, erro: 'Corretor/terceiro PJ só consulta o que foi liberado e registra a frequência.' });
       }
-      if (ehDiretoriaGrupo(req.usuario) && !rotaPermitidaDiretoria(caminho) && caminho !== '/api/login') {
+      if (ehDiretoriaGrupo(req.usuario) && !ehCeoGrupoEmEmpresa(req.usuario) && !rotaPermitidaDiretoria(caminho) && caminho !== '/api/login') {
         return res.status(403).json({ sucesso: false, erro: 'A diretoria do grupo tem visão consolidada somente leitura e não opera dentro das empresas (o meeting do grupo é a exceção, com escopo por papel).' });
       }
       return next();
@@ -952,5 +963,6 @@ module.exports = {
   middlewareApi,
   registrarNegacao,
   ehDiretoriaGrupo,
+  ehCeoGrupoEmEmpresa,
   rotaPermitidaDiretoria
 };
