@@ -1495,6 +1495,8 @@ const ROTAS_LOJA_PUBLICA = [
   /^GET \/api\/empresa-publica$/,
   /^GET \/api\/produtos$/,
   /^GET \/api\/site\/produtos$/,
+  /^GET \/api\/agente\/catalogo$/,
+  /^GET \/llms\.txt$/,
   /^GET \/api\/site\/config$/,
   /^GET \/api\/site\/pedido\/consultar$/,
   /^GET \/api\/site\/produto\/[^/]+\/avaliacoes$/,
@@ -2604,16 +2606,25 @@ function catalogoPlanosAssinatura() {
 // webhook autenticado e aparecem no extrato da empresa dona.
 // Estado por empresa em configuracoes_sistema (carteira_estado).
 function lerEstadoCarteira(empresaId){
-  try{ const b=configSistema('carteira_estado',empresaId); const e=b?JSON.parse(b):{}; return {cora:e.cora||{status:'desconectado'},asaas:e.asaas||{status:'desconectado'},infinitepay:e.infinitepay||{status:'desconectado'},vendas_infinitepay:Array.isArray(e.vendas_infinitepay)?e.vendas_infinitepay:[],liberados:Array.isArray(e.liberados)?e.liberados:[]}; }
-  catch(_){ return {cora:{status:'desconectado'},asaas:{status:'desconectado'},infinitepay:{status:'desconectado'},vendas_infinitepay:[],liberados:[]}; }
+  try{ const b=configSistema('carteira_estado',empresaId); const e=b?JSON.parse(b):{}; return {cora:e.cora||{status:'desconectado'},asaas:e.asaas||{status:'desconectado'},infinitepay:e.infinitepay||{status:'desconectado'},vendas_infinitepay:Array.isArray(e.vendas_infinitepay)?e.vendas_infinitepay:[],liberados:Array.isArray(e.liberados)?e.liberados:[],agente:(e.agente&&typeof e.agente==='object')?e.agente:{ligado:false,por:null,em:null,historico:[]}}; }
+  catch(_){ return {cora:{status:'desconectado'},asaas:{status:'desconectado'},infinitepay:{status:'desconectado'},vendas_infinitepay:[],liberados:[],agente:{ligado:false,por:null,em:null,historico:[]}}; }
+}
+// Quem usa a carteira/agente (regra Leandro 19/12): ADM da empresa e
+// pessoal do financeiro com permissão no sistema (cargo financeiro/
+// gerente/tesoureiro ou matrícula liberada pelo ADM na carteira).
+function podeUsarCarteiraAgente(req,est){
+  if(ehAdminTotal(req.usuario)) return true;
+  const mat=String((req.usuario&&req.usuario.matricula)||'').toLowerCase();
+  if(est.liberados.map(String).map(x=>x.toLowerCase()).includes(mat)) return true;
+  const papel=String((req.usuario&&(req.usuario.role||req.usuario.cargo))||'').trim().toLowerCase();
+  return ['financeiro','gerente','tesoureiro-igreja'].includes(papel);
 }
 function exigirCarteira(req,res){
   const empresa=empresaAssinaturaDe(empresaIdDe(req));
   if(!empresa){ res.status(404).json({sucesso:false,erro:'Empresa da sessão não encontrada.'}); return null; }
   const est=lerEstadoCarteira(empresa.id);
-  const mat=String((req.usuario&&req.usuario.matricula)||'').toLowerCase();
-  if(!ehAdminTotal(req.usuario) && !est.liberados.map(String).map(x=>x.toLowerCase()).includes(mat)){
-    res.status(403).json({sucesso:false,erro:'Carteira: somente o administrador da empresa (ou funcionário liberado por ele) acessa.'}); return null;
+  if(!podeUsarCarteiraAgente(req,est)){
+    res.status(403).json({sucesso:false,erro:'Carteira: somente o administrador da empresa e o financeiro com permissão acessam.'}); return null;
   }
   return {empresa,est};
 }
@@ -2638,6 +2649,7 @@ app.get('/api/carteira',(req,res)=>{
       asaas:{status:est.asaas.status,configurada_no_servidor:asaasCfg,descricao:'Cobrança cartão/Pix/boleto, assinatura, subconta e split'},
       infinitepay:{status:est.infinitepay.status,configurada_no_servidor:infiniteCfg,descricao:'Maquininha e link de pagamento — vendas no extrato'}
     },
+    agente:{ligado:est.agente.ligado===true,por:est.agente.por||null,em:est.agente.em||null,historico:(est.agente.historico||[]).slice(-20).reverse()},
     aviso:'Sem conta conectada não há saldo para mostrar. Conecte Cora, Asaas e/ou InfinitePay para ver valores reais.'
   }});
 });
@@ -2660,6 +2672,18 @@ app.post('/api/carteira/conexao',(req,res)=>{
 // empresa. Sem sessão, autenticado pelo token do servidor
 // (INFINITEPAY_WEBHOOK_TOKEN, header x-infinitepay-token) — sem token
 // configurado, 503; token errado, 401; nada é gravado.
+// Interruptor do agente (regra Leandro 19/12): ADM e financeiro com
+// permissão ligam/desligam. Desligado (padrão) = chave não lê (403).
+app.post('/api/carteira/agente',(req,res)=>{
+  const ctx=exigirCarteira(req,res); if(!ctx) return;
+  const {empresa,est}=ctx;
+  if(typeof (req.body||{}).ligado!=='boolean') return res.status(400).json({sucesso:false,erro:'Informe ligado: true ou false.'});
+  const por=(req.usuario&&(req.usuario.matricula||req.usuario.nome))||null;
+  est.agente={ligado:req.body.ligado,por,em:agora(),historico:[...((est.agente&&est.agente.historico)||[]),{ligado:req.body.ligado,por,em:agora()}].slice(-50)};
+  salvarConfigSistema('carteira_estado',JSON.stringify(est),empresa.id);
+  saveDB(['configuracoes_sistema']);
+  res.json({sucesso:true,agente:{ligado:est.agente.ligado,por,em:est.agente.em},mensagem:req.body.ligado?'Agente ligado: as chaves do Conector IA voltam a ler os escopos concedidos.':'Agente desligado: nenhuma chave lê dados da empresa.'});
+});
 app.post('/api/carteira/infinitepay/webhook',(req,res)=>{
   const tokenSrv=process.env.INFINITEPAY_WEBHOOK_TOKEN||'';
   if(!tokenSrv) return res.status(503).json({sucesso:false,erro:'Webhook InfinitePay não configurado no servidor.'});
@@ -5086,6 +5110,13 @@ async function autenticarConectorIa(req, res, escopoExigido) {
     res.status(429).json({ sucesso: false, erro: 'Limite de uso desta chave atingido (120 chamadas por minuto). Tente em instantes.' });
     return null;
   }
+  if (escopoExigido && lerEstadoCarteira(empresaId).agente.ligado !== true) {
+    await auditarUsoConectorIa(empresaId, {
+      em: agora(), chaveId: registro.id, endpoint, escopo: escopoExigido, resultado: 'negado_agente_desligado'
+    });
+    res.status(403).json({ sucesso: false, agente_desligado: true, erro: 'Agente desligado na empresa. Ligue o agente em Financeiro → Carteira LcA para a chave voltar a ler.' });
+    return null;
+  }
   if (escopoExigido && !registro.escopos.includes(escopoExigido)) {
     await auditarUsoConectorIa(empresaId, {
       em: agora(), chaveId: registro.id, endpoint, escopo: escopoExigido, resultado: 'negado_escopo'
@@ -5177,6 +5208,85 @@ app.get('/api/conector/v1/contas', async (req, res) => {
     })
   };
   res.json({ sucesso: true, ...fatia });
+});
+
+
+// Fatias do agente (somente leitura, agregadas, sem dado pessoal
+// desnecessário). Escritas futuras só com confirmação explícita.
+function fatiasAgente(empresaId, escopos) {
+  const out = {};
+  const tem = (e) => escopos.includes(e);
+  if (tem('agenda')) {
+    const agoraMs = Date.now();
+    out.agenda = daEmpresa(empresaId, DB.agenda || [])
+      .filter(c => { const t = new Date(c.data_hora).getTime(); return Number.isFinite(t) && t >= agoraMs - 86400000 && t <= agoraMs + 30 * 86400000; })
+      .sort((a, b) => String(a.data_hora).localeCompare(String(b.data_hora))).slice(0, 50)
+      .map(c => ({ titulo: String(c.titulo || ''), data_hora: c.data_hora }));
+  }
+  if (tem('tarefas')) {
+    out.tarefas = daEmpresa(empresaId, DB.post_its || []).slice(-50).reverse()
+      .map(n => ({ titulo: String(n.titulo || ''), criado_em: n.criado_em || null }));
+  }
+  if (tem('vencimentos')) {
+    out.vencimentos = conectorIa.detalheContas({ contas: daEmpresa(empresaId, DB.contas || []), hojeISO: hoje(), dataSP });
+  }
+  if (tem('pedidos')) {
+    const pedidos = daEmpresa(empresaId, DB.site_pedidos || []);
+    out.pedidos = {
+      total: pedidos.length,
+      recentes: pedidos.slice(-20).reverse().map(p => ({ numero: p.numero || p.id, status: p.status || null, total: Number(p.total || 0), criado_em: p.criado_em || p.data || null }))
+    };
+  }
+  if (tem('clientes')) {
+    const clientes = clientesComuns(daEmpresa(empresaId, DB.clientes || []));
+    out.clientes = { total: clientes.length, ativos: clientes.filter(c => String(c.status || 'ATIVO').toUpperCase() === 'ATIVO').length };
+  }
+  if (tem('funcionarios')) {
+    const funcs = daEmpresa(empresaId, DB.funcionarios || []);
+    const porCargo = {}; const porStatus = {};
+    for (const f of funcs) {
+      const cargo = String(f.cargo || 'sem cargo'); porCargo[cargo] = (porCargo[cargo] || 0) + 1;
+      const st = String(f.status || 'ATIVO').toUpperCase(); porStatus[st] = (porStatus[st] || 0) + 1;
+    }
+    out.funcionarios = { total: funcs.length, por_cargo: porCargo, por_status: porStatus };
+  }
+  return out;
+}
+for (const escopoAgente of ['agenda', 'tarefas', 'vencimentos', 'pedidos', 'clientes', 'funcionarios']) {
+  app.get('/api/conector/v1/' + escopoAgente, async (req, res) => {
+    const auth = await autenticarConectorIa(req, res, escopoAgente);
+    if (!auth) return;
+    res.json({ sucesso: true, empresa: { id: Number(auth.empresa.id), nome: nomePublicoEmpresa(auth.empresa.id) }, ...fatiasAgente(auth.empresa.id, [escopoAgente]) });
+  });
+}
+// Porta de agente (tipo JIM): visão de ambiente numa chamada só.
+// Exige escopo 'ambiente'; as fatias internas só entram se a chave
+// também tiver o escopo de cada uma. Carteira só agregada/honesta.
+app.get('/api/conector/v1/ambiente', async (req, res) => {
+  const auth = await autenticarConectorIa(req, res, 'ambiente');
+  if (!auth) return;
+  const diag = diagnosticoConectorIa(auth.empresa);
+  const escopos = auth.registro.escopos || [];
+  const est = lerEstadoCarteira(auth.empresa.id);
+  const vendasInf = est.infinitepay.status === 'desconectado' ? [] : est.vendas_infinitepay;
+  const ambiente = {
+    empresa: { id: Number(auth.empresa.id), nome: nomePublicoEmpresa(auth.empresa.id) },
+    segmento: String(configSistema('empresa_segmento', auth.empresa.id) || '').trim() || null,
+    gerado_em: diag.gerado_em, periodo: diag.periodo,
+    escopos_da_chave: escopos,
+    carteira: {
+      saldo: null,
+      conexoes: { cora: est.cora.status, asaas: est.asaas.status, infinitepay: est.infinitepay.status },
+      vendas_infinitepay: { quantidade: vendasInf.length, total: Math.round(vendasInf.reduce((a, v) => a + (Number(v && v.valor) || 0), 0) * 100) / 100 },
+      aviso: 'Saldo só aparece com conta conectada; nada inventado.'
+    }
+  };
+  for (const escopo of ['resumo_financeiro', 'vendas', 'estoque', 'contas']) {
+    if (escopos.includes(escopo)) Object.assign(ambiente, conectorIa.fatiarDiagnostico(diag, escopo));
+  }
+  Object.assign(ambiente, fatiasAgente(auth.empresa.id, escopos));
+  ambiente.empresa = { id: Number(auth.empresa.id), nome: nomePublicoEmpresa(auth.empresa.id) };
+  res.json({ sucesso: true, ambiente });
 });
 
 
@@ -19004,6 +19114,23 @@ function produtoPublico(p) {
     descricao: p.descricao || '', imagem: p.imagem || p.foto || ''
   };
 }
+// Catálogo público legível por agente: só vitrine (nome, categoria,
+// preço), sem custo/estoque interno/dado pessoal. ?loja=<slug|id>.
+function catalogoAgente(req) {
+  const empresaId = req.loja_empresa_id || EMPRESA_PADRAO;
+  const produtos = daEmpresa(empresaId, DB.produtos || [])
+    .filter(p => p.categoria !== 'Insumos' && p.status === 'ATIVO' && Number(p.preco_venda || 0) > 0 && !ehProdutoTeste(p))
+    .map(p => ({ id: p.id, nome: p.nome, categoria: p.categoria || null, preco: Number(p.preco_venda || 0), descricao: p.descricao || '' }));
+  return { empresa: { id: Number(empresaId), nome: nomePublicoEmpresa(empresaId), loja: caminhoLojaEmpresa(empresaId) }, moeda: 'BRL', produtos };
+}
+app.get('/api/agente/catalogo', (req, res) => res.json({ sucesso: true, ...catalogoAgente(req) }));
+app.get('/llms.txt', (req, res) => {
+  const c = catalogoAgente(req);
+  const linhas = ['# ' + c.empresa.nome, '', 'Loja: ' + c.empresa.loja, 'Catálogo JSON: /api/agente/catalogo?loja=' + c.empresa.id, '', '## Produtos'];
+  for (const p of c.produtos) linhas.push('- ' + p.nome + (p.categoria ? ' (' + p.categoria + ')' : '') + ': R$ ' + p.preco.toFixed(2).replace('.', ','));
+  if (!c.produtos.length) linhas.push('- Nenhum produto publicado na vitrine.');
+  res.type('text/plain; charset=utf-8').send(linhas.join('\n') + '\n');
+});
 app.get('/api/site/produtos', (req, res) => res.json({ produtos: daEmpresa(req, DB.produtos || []).filter(p => p.categoria !== 'Insumos' && p.status === 'ATIVO' && Number(p.preco_venda || 0) > 0 && !ehProdutoTeste(p)).map(produtoPublico) }));
 const CONFIG_SITE_PADRAO = {
   nomeLoja: 'Assados Nobre', titulo: 'Seu sabor favorito, no conforto da sua casa',

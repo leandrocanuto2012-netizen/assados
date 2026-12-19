@@ -243,6 +243,9 @@ const ROTAS_PUBLICAS = [
   { metodo: 'GET', re: /^\/api\/bot\/status$/ },
   // Loja pública (site.html) — somente leitura de catálogo e criação de pedido/conta.
   { metodo: 'GET', re: /^\/api\/site\/produtos$/ },
+  // Catálogo público legível por agente (só vitrine: nome/preço/categoria).
+  { metodo: 'GET', re: /^\/api\/agente\/catalogo$/ },
+  { metodo: 'GET', re: /^\/llms\.txt$/ },
   { metodo: 'GET', re: /^\/api\/site\/config$/ },
   { metodo: 'POST', re: /^\/api\/site\/pedido$/ },
   // Consulta do pedido pelo cliente (NR + telefone) — sem login.
@@ -280,7 +283,7 @@ const ROTAS_PUBLICAS = [
   // (X-Api-Key/Bearer lca_...), escopo por endpoint, tudo conferido
   // no handler — sem chave válida 401, sem escopo 403, revogada 401.
   // openapi.json é só o contrato público, sem dados.
-  { metodo: 'GET', re: /^\/api\/conector\/v1\/(quem-sou|resumo|vendas|estoque|contas|openapi\.json)$/ },
+  { metodo: 'GET', re: /^\/api\/conector\/v1\/(quem-sou|resumo|vendas|estoque|contas|ambiente|agenda|tarefas|vencimentos|pedidos|clientes|funcionarios|openapi\.json)$/ },
   // Recrutamento público: vagas publicadas da empresa, candidatura com
   // consentimento LGPD e teste por link único (token conferido no
   // handler; gabarito nunca sai). Gestão é autenticada + RH liberado.
@@ -436,6 +439,9 @@ const POLITICA = {
   // Conector IA (gestão): o handler decide — só o ADM da empresa
   // cria/lista/revoga conectores da própria empresa.
   'conector-ia': { ler: null, escrever: null },
+  // Carteira LcA + interruptor do agente: o handler decide — ADM e
+  // financeiro com permissão (cargo ou liberado) usam; resto, 403.
+  'carteira': { ler: null, escrever: null },
   'seg-corporativa': { ler: MODULOS_SEG_CORPORATIVA, escrever: MODULOS_SEG_CORPORATIVA },
   // Segmentos novos: leitura sensível (membro/dízimo, morador/taxa,
   // inquilino/aluguel) só perfil do segmento/financeiro/gerente/ADM;

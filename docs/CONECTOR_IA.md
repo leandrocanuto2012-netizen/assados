@@ -6,8 +6,7 @@ LcA-ERP, com chave própria criada pelo ADM da empresa.
 
 ## Como funciona (para o ADM)
 
-1. No painel, abra **Gestão → Integrações / Conector IA** (só o ADM
-   da empresa vê).
+1. No painel, abra **Gestão → Integrações / Conector IA** (só o ADM da empresa vê).
 2. Dê um **nome** ao conector (ex.: "Assistente de relatórios"),
    escolha os **escopos** de leitura e clique em **Criar conector e
    gerar chave**.
@@ -214,3 +213,48 @@ hostname (anti DNS-rebinding), **redirect não é seguido**,
 timeout de 5s e resposta limitada a 64KB e descartada. A variável
 `CONECTOR_WEBHOOK_PERMITIR_LOCAL=1` libera `http://127.0.0.1` só
 para teste local controlado — **nunca** definir em produção.
+
+## Porta de agente (tipo JIM) — visão de ambiente
+
+Um agente externo autorizado consulta o ambiente da empresa numa
+chamada só. O ADM cria a chave em **Integrações / Conector IA** com
+o escopo **`ambiente`** (e os escopos das fatias que quer liberar:
+`resumo_financeiro`, `vendas`, `estoque`, `contas`).
+
+```bash
+curl -H "X-Api-Key: lca_..." https://assados.onrender.com/api/conector/v1/ambiente
+```
+
+Resposta: empresa, segmento, carteira agregada (conexões Cora/
+Asaas/InfinitePay e total de vendas InfinitePay; saldo `null` sem
+conta conectada — nada inventado) e somente as fatias cujos escopos
+a chave possui. Sem chave/inválida/revogada: **401**. Sem o escopo
+`ambiente`: **403**. Limite de 120 chamadas/min por chave, auditoria
+de cada uso e isolamento total por empresa (a empresa vem da chave).
+
+## Catálogo público para agentes de compra
+
+Sem chave, só vitrine (nome, categoria, preço — sem custo, estoque
+interno ou dado pessoal):
+
+- `GET /api/agente/catalogo?loja=<id-ou-slug>` — JSON de produtos e preços.
+- `GET /llms.txt?loja=<id-ou-slug>` — mesmo catálogo em texto/Markdown
+  para agentes de IA descobrirem a loja.
+
+### Escopos do agente (somente leitura)
+
+`ambiente`, `agenda`, `tarefas`, `vencimentos`, `pedidos`,
+`clientes` (agregado) e `funcionarios` (agregado por cargo/status,
+sem nomes/salários), além de `resumo_financeiro`, `vendas`,
+`estoque` e `contas`. Cada um tem endpoint próprio
+`/api/conector/v1/<escopo>` e entra na visão `/ambiente` quando a
+chave o possui. **Escrita não existe**: qualquer ação futura do
+agente só com confirmação explícita do ADM.
+
+### Interruptor do agente (ADM e financeiro com permissão)
+
+Em **Financeiro → Carteira LcA** há o interruptor **Agente da
+empresa**, padrão **desligado** para empresa nova. Desligado, a
+chave não lê dado nenhum: os endpoints de dados respondem **403**
+com `agente_desligado: true`. Religar volta a ler na hora. ADM e funcionário do financeiro com permissão (cargo financeiro/gerente/tesoureiro ou liberado na carteira) ligam/desligam; sem permissão, 403 (`POST /api/carteira/agente` com `{ "ligado": true }`),
+com auditoria de quem ligou/desligou e quando, visível na tela.

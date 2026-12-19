@@ -3100,12 +3100,22 @@ function renderCarteira(){
         <div style="background:#fff;border:1px solid #e3e8f5;border-radius:16px;padding:16px;flex:1;min-width:180px"><div style="color:#5a6b8c;font-size:13px">Entradas do mês</div><div style="font-size:24px;font-weight:800;color:#0a7a42">${moeda(c.entradas_mes)}</div></div>
         <div style="background:#fff;border:1px solid #e3e8f5;border-radius:16px;padding:16px;flex:1;min-width:180px"><div style="color:#5a6b8c;font-size:13px">Saídas do mês</div><div style="font-size:24px;font-weight:800;color:#b3261e">${moeda(c.saidas_mes)}</div></div>
       </div>
+      <div style="background:#fff;border:2px solid ${c.agente&&c.agente.ligado?'#0a7a42':'#e3e8f5'};border-radius:16px;padding:16px;margin-bottom:16px">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+          <div><div style="font-weight:800;color:#071b4d">🤖 Agente da empresa ${c.agente&&c.agente.ligado?'· LIGADO':'· DESLIGADO'}</div>
+          <div style="color:#5a6b8c;font-size:13px">Quem controla é o ADM e o financeiro com permissão. Desligado, nenhuma chave do Conector IA lê dados. ${c.agente&&c.agente.em?'Última mudança: '+(c.agente.ligado?'ligou':'desligou')+' '+(c.agente.por||'')+' em '+String(c.agente.em).slice(0,16).replace('T',' ')+'.':''}</div></div>
+          <button class="btn btn-sm" style="background:${c.agente&&c.agente.ligado?'#b3261e':'#0a7a42'};color:#fff;font-weight:800;border:none;border-radius:999px;padding:10px 20px" onclick="carteiraAgente(${c.agente&&c.agente.ligado?'false':'true'})">${c.agente&&c.agente.ligado?'Desligar agente':'Ligar agente'}</button>
+        </div></div>
       <div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:16px">${conexao('Cora — conta PJ',c.conexoes.cora,'cora')}${conexao('Asaas — cobranças',c.conexoes.asaas,'asaas')}${conexao('InfinitePay — maquininha e link',c.conexoes.infinitepay,'infinitepay')}</div>
       <div style="background:#fff;border:1px solid #e3e8f5;border-radius:16px;padding:16px"><div style="font-weight:800;color:#071b4d;margin-bottom:8px">Extrato</div>
       ${c.extrato.length?c.extrato.map(x=>`<div>${x.descricao||''} — ${moeda(x.valor)}</div>`).join(''):'<div style="color:#5a6b8c">Sem movimentações para mostrar. Conecte sua conta para o extrato real aparecer aqui.</div>'}</div>`;
     }catch(e){ el.innerHTML='<div style="background:#fff;border:1px solid #e3e8f5;border-radius:16px;padding:18px">'+(e.message||'Carteira indisponível para o seu usuário.')+'</div>'; }
   },0);
   return '<div id="carteira-corpo" style="max-width:980px;margin:0 auto"><div style="padding:28px;color:#5a6b8c">Abrindo sua carteira…</div></div>';
+}
+async function carteiraAgente(ligado){
+  try{ const d=await apiPOST('/api/carteira/agente',{ligado}); toast(d.mensagem||'Pronto.'); showView('carteira'); }
+  catch(e){ toast(e.message||'Somente o ADM e o financeiro com permissão controlam o agente.'); }
 }
 async function carteiraConexao(provedor,acao){
   try{ const d=await apiPOST('/api/carteira/conexao',{provedor,acao}); toast(d.mensagem||'Pronto.'); showView('carteira'); }

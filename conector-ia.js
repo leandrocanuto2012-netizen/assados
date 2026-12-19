@@ -61,7 +61,14 @@ const ESCOPOS = [
   { id: 'resumo_financeiro', rotulo: 'Resumo financeiro', descricao: 'Faturamento (mês atual, mês anterior, 90 dias), resultado e margem de 90 dias.' },
   { id: 'vendas', rotulo: 'Vendas', descricao: 'Quantidade de vendas e ticket médio (90 dias) e faturamento por período.' },
   { id: 'estoque', rotulo: 'Estoque', descricao: 'Itens com saldo, valor em estoque e produtos abaixo do mínimo.' },
-  { id: 'contas', rotulo: 'Contas', descricao: 'Contas a receber/pagar abertas, vencidas e a vencer (agregados, sem nomes).' }
+  { id: 'contas', rotulo: 'Contas', descricao: 'Contas a receber/pagar abertas, vencidas e a vencer (agregados, sem nomes).' },
+  { id: 'ambiente', rotulo: 'Ambiente (agente)', descricao: 'Visão de ambiente para agente analisar: segmento, carteira agregada e as fatias dos demais escopos da chave.' },
+  { id: 'agenda', rotulo: 'Agenda', descricao: 'Compromissos próximos (título e horário, sem descrição).' },
+  { id: 'tarefas', rotulo: 'Tarefas', descricao: 'Anotações/tarefas abertas (título e data).' },
+  { id: 'vencimentos', rotulo: 'Vencimentos', descricao: 'Contas vencendo em 7/30 dias e vencidas (agregados).' },
+  { id: 'pedidos', rotulo: 'Pedidos', descricao: 'Pedidos recentes da loja e vendas (agregados, sem cliente).' },
+  { id: 'clientes', rotulo: 'Clientes (agregado)', descricao: 'Contagem de clientes ativos, sem dado pessoal.' },
+  { id: 'funcionarios', rotulo: 'Funcionários (agregado)', descricao: 'Contagem por cargo/status, sem nomes nem salários.' }
 ];
 const ESCOPOS_IDS = ESCOPOS.map(e => e.id);
 
@@ -71,7 +78,14 @@ const ENDPOINTS = [
   { caminho: '/api/conector/v1/resumo', escopo: 'resumo_financeiro', descricao: 'Resumo financeiro agregado.' },
   { caminho: '/api/conector/v1/vendas', escopo: 'vendas', descricao: 'Vendas agregadas.' },
   { caminho: '/api/conector/v1/estoque', escopo: 'estoque', descricao: 'Estoque agregado + abaixo do mínimo.' },
-  { caminho: '/api/conector/v1/contas', escopo: 'contas', descricao: 'Contas agregadas (abertas, vencidas, a vencer).' }
+  { caminho: '/api/conector/v1/contas', escopo: 'contas', descricao: 'Contas agregadas (abertas, vencidas, a vencer).' },
+  { caminho: '/api/conector/v1/agenda', escopo: 'agenda', descricao: 'Compromissos próximos.' },
+  { caminho: '/api/conector/v1/tarefas', escopo: 'tarefas', descricao: 'Tarefas/anotações abertas.' },
+  { caminho: '/api/conector/v1/vencimentos', escopo: 'vencimentos', descricao: 'Vencimentos próximos e vencidos.' },
+  { caminho: '/api/conector/v1/pedidos', escopo: 'pedidos', descricao: 'Pedidos recentes agregados.' },
+  { caminho: '/api/conector/v1/clientes', escopo: 'clientes', descricao: 'Clientes agregados.' },
+  { caminho: '/api/conector/v1/funcionarios', escopo: 'funcionarios', descricao: 'Funcionários agregados.' },
+  { caminho: '/api/conector/v1/ambiente', escopo: 'ambiente', descricao: 'Visão de ambiente da empresa para agente (segmento, carteira agregada e fatias dos escopos concedidos).' }
 ];
 
 function arred2(v) { return Math.round((Number(v) || 0) * 100) / 100; }
@@ -143,7 +157,7 @@ function escoposDentroDoTeto(escopos, teto) {
   return (Array.isArray(escopos) ? escopos : []).every(e => limite.has(e));
 }
 
-const RESULTADOS_AUDITORIA = ['ok', 'negado_escopo', 'negado_revogada', 'negado_limite',
+const RESULTADOS_AUDITORIA = ['ok', 'negado_escopo', 'negado_agente_desligado', 'negado_revogada', 'negado_limite',
   'criou_chave', 'revogou_chave', 'revogou_todas',
   'liberou_funcionario', 'alterou_liberacao', 'revogou_funcionario',
   'criou_webhook', 'revogou_webhook', 'revogou_todos_webhooks',
