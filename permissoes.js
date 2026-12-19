@@ -572,12 +572,32 @@ function ehDiretoriaGrupo(usuario) {
 // CEO/administrador do grupo (decisão Leandro 17-18/12): acima da
 // diretoria, acessa o grupo e entra nas empresas/filiais dele. Dentro
 // de uma empresa do grupo (empresa_id da sessão, validada no servidor
-// contra o grupo dele a cada reconstrução da sessão) opera como ADM
-// nível 6 daquela empresa; fora dela, só consolidado/meeting. A
-// diretoria comum segue somente leitura consolidada.
+// contra o grupo dele a cada reconstrução da sessão) é SOMENTE
+// CONSULTA (regra Leandro 18/12 22:32): vê menu, telas, campos e
+// botões, mas tudo cinza/desabilitado no painel e o servidor recusa
+// gravação, alteração e exclusão na empresa. No acesso do grupo ele
+// administra normalmente (consolidado, empresas, diretores,
+// transferências, meeting). A diretoria comum segue somente leitura
+// consolidada.
 function ehCeoGrupoEmEmpresa(usuario) {
   return ehDiretoriaGrupo(usuario) && usuario.administrador_grupo === true
     && Number(usuario.empresa_id) > 0 && Number(usuario.grupo_id) > 0;
+}
+const ERRO_CEO_SOMENTE_LEITURA = 'Acesso do CEO nesta empresa é somente consulta: gravações, alterações e exclusões não são permitidas. Volte ao acesso do CEO / grupo para administrar o grupo.';
+// Dentro da empresa o CEO só consulta: leitura (GET/HEAD) liberada e
+// escrita apenas no que é do grupo/sessão (voltar/entrar, diretores,
+// transferências, meeting, presença, própria senha, logout) ou
+// consulta que viaja em POST (listar/buscar/consultar/simular/
+// verificar, sem os verificar que geram registro).
+function rotaPermitidaCeoEmEmpresa(metodo, caminho) {
+  const m = String(metodo || 'GET').toUpperCase();
+  if (m === 'GET' || m === 'HEAD') return true;
+  if (/^\/api\/grupo(\/|$)/.test(caminho)) return true;
+  if (caminho === '/api/meetings' || /^\/api\/meetings\/[^/]+\/mensagens$/.test(caminho)) return true;
+  if (['/api/meeting/dms', '/api/presenca', '/api/session', '/api/logout', '/api/senha/trocar', '/api/status', '/api/health'].includes(caminho)) return true;
+  if (m === 'POST' && /^\/api\/(?!notificacoes\/|conector-ia\/)/.test(caminho)
+    && /\/(listar|buscar|consultar|simular|verificar)$/.test(caminho)) return true;
+  return false;
 }
 function rotaPermitidaDiretoria(caminho) {
   return /^\/api\/grupo(\/|$)/.test(caminho)
@@ -629,7 +649,11 @@ function autorizar(usuario, metodo, caminho, perfis) {
       : { ok: false, status: 403, erro: 'Corretor/terceiro PJ só consulta o que foi liberado e registra a frequência.' };
   }
   if (ehDiretoriaGrupo(usuario)) {
-    if (ehCeoGrupoEmEmpresa(usuario)) return { ok: true };
+    if (ehCeoGrupoEmEmpresa(usuario)) {
+      return rotaPermitidaCeoEmEmpresa(metodo, caminho)
+        ? { ok: true }
+        : { ok: false, status: 403, erro: ERRO_CEO_SOMENTE_LEITURA };
+    }
     return rotaPermitidaDiretoria(caminho)
       ? { ok: true }
       : { ok: false, status: 403, erro: 'A diretoria do grupo tem visão consolidada somente leitura e não opera dentro das empresas (o meeting do grupo é a exceção, com escopo por papel). O CEO entra na empresa pelo painel do grupo.' };
@@ -789,6 +813,10 @@ function middlewareApi({ obterUsuario, obterDB, agora }) {
       }
       if (ehDiretoriaGrupo(req.usuario) && !ehCeoGrupoEmEmpresa(req.usuario) && !rotaPermitidaDiretoria(caminho) && caminho !== '/api/login') {
         return res.status(403).json({ sucesso: false, erro: 'A diretoria do grupo tem visão consolidada somente leitura e não opera dentro das empresas (o meeting do grupo é a exceção, com escopo por papel).' });
+      }
+      // CEO dentro da empresa: rota pública também é só consulta.
+      if (ehCeoGrupoEmEmpresa(req.usuario) && !rotaPermitidaCeoEmEmpresa(req.method, caminho)) {
+        return res.status(403).json({ sucesso: false, erro: ERRO_CEO_SOMENTE_LEITURA });
       }
       return next();
     }
@@ -964,5 +992,7 @@ module.exports = {
   registrarNegacao,
   ehDiretoriaGrupo,
   ehCeoGrupoEmEmpresa,
+  rotaPermitidaCeoEmEmpresa,
+  ERRO_CEO_SOMENTE_LEITURA,
   rotaPermitidaDiretoria
 };

@@ -83,11 +83,12 @@ function erroCliente(erro, mensagem) {
 // de NF/permissao): aceita senha_adm no corpo ou cabecalho de
 // confirmacao; senha_usuario so vale se for de um administrador da
 // empresa da sessao. Devolve o administrador ou responde 403 e null.
-// CEO dentro de empresa do grupo dele grava/edita como ADM nível 6
-// daquela empresa (decisão Leandro 18/12): a senha que confirma é a
-// do próprio CEO (grupo_diretores), não a de funcionário da empresa —
-// ele não é funcionário dela. Fora de empresa do grupo, nada muda e
-// a diretoria comum segue somente leitura consolidada.
+// CEO dentro de empresa do grupo dele é SOMENTE CONSULTA (regra
+// Leandro 18/12 22:32): não grava, não altera, não exclui na empresa
+// — o middleware de permissoes.js recusa a escrita antes do handler
+// e a senha do CEO não confirma salvamento de empresa. No grupo ele
+// administra normalmente; a diretoria comum segue somente leitura
+// consolidada.
 function ceoGrupoEmEmpresaDaSessao(req) {
   const u = (req && req.usuario) || null;
   if (!u || u.tipo_usuario !== 'diretoria' || u.administrador_grupo !== true) return null;
@@ -101,11 +102,10 @@ function ceoGrupoEmEmpresaDaSessao(req) {
   return { diretor, empresa };
 }
 function ceoGrupoSenhaConfere(req, senha) {
-  const ctx = ceoGrupoEmEmpresaDaSessao(req);
-  if (!ctx || !senha || !verificarSenha(ctx.diretor.senha_hash, senha)) return null;
-  return { id: ctx.diretor.id, matricula: ctx.diretor.matricula, nome: ctx.diretor.nome,
-    role: 'admin', cargo: 'CEO (administrador do grupo)', nivel_permissao: 6,
-    empresa_id: Number(ctx.empresa.id), ceo_grupo: true };
+  // Somente consulta na empresa: a senha do CEO nunca confirma
+  // gravação/alteração/exclusão de empresa (defesa além do
+  // middleware). Mantida a função p/ os chamadores existentes.
+  return null;
 }
 function exigirSenhaAdm(req, res) {
   const senha = senhaAdministradorDe(req) || String((req.body || {}).senha_usuario || '');

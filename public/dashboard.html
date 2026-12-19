@@ -680,6 +680,13 @@ body:has(.modal-overlay) #meetingDock,body:has(.modal-overlay) [id*="idioma" i],
 .perm-item .perm-nome{flex:1 1 auto;min-width:0;overflow-wrap:break-word}
 .perm-item .perm-selo{flex:0 0 auto;font-size:10.5px;font-weight:700;color:#92400e;background:#fef3c7;border:1px solid #fde68a;border-radius:999px;padding:1px 7px;white-space:nowrap}
 .perm-item.so-adm{color:var(--muted);cursor:not-allowed}
+/* CEO dentro de empresa do grupo: somente consulta (Leandro 18/12
+   22:32) — campos e botoes de acao cinza/desabilitados; menu, abas
+   de navegacao e o botao dourado de voltar seguem clicaveis. */
+#avisoCeoSomenteLeitura{margin:0 0 14px;padding:12px 16px;border:1px solid #c9a227;border-left:6px solid #c9a227;border-radius:10px;background:#fff8e1;color:#5c4a08;font-size:14px;line-height:1.45}
+body.ceo-somente-leitura #content input,body.ceo-somente-leitura #content select,body.ceo-somente-leitura #content textarea,body.ceo-somente-leitura #content [contenteditable="true"],body.ceo-somente-leitura .modal-overlay input,body.ceo-somente-leitura .modal-overlay select,body.ceo-somente-leitura .modal-overlay textarea{background:#e5e7eb!important;color:#6b7280!important;border-color:#d1d5db!important;cursor:not-allowed!important;opacity:.7}
+body.ceo-somente-leitura #content button:disabled,body.ceo-somente-leitura .modal-overlay button:disabled{background:#e5e7eb!important;color:#6b7280!important;border-color:#d1d5db!important;cursor:not-allowed!important;opacity:.7;box-shadow:none!important}
+body.ceo-somente-leitura #content label{color:#6b7280}
 #content .perm-acoes{position:sticky;bottom:0;z-index:5;background:var(--card,#fff);padding:12px 0 4px;border-top:1px solid var(--border)}
 .perm-linha{display:grid;grid-template-columns:1fr auto;gap:8px 14px;align-items:center;padding:14px;border:1px solid var(--border);border-radius:12px;margin-bottom:10px}
 @media(max-width:760px){.perm-grade{grid-template-columns:1fr}.perm-linha{grid-template-columns:1fr}#content .form-grid{grid-template-columns:1fr}}
@@ -1114,7 +1121,7 @@ body:has(.modal-overlay) #meetingDock,body:has(.modal-overlay) [id*="idioma" i],
     </div>
   </aside>
   <div id="sidebarBackdrop" class="sidebar-backdrop" onclick="toggleSidebar(false)"></div>
-  <main class="content" id="mainContent"><div id="bannerAssinatura"></div><div id="content"></div>
+  <main class="content" id="mainContent"><div id="bannerAssinatura"></div><div id="avisoCeoSomenteLeitura" role="alert" hidden><strong>Acesso do CEO — somente consulta nesta empresa.</strong> Os campos e botões ficam cinza/desabilitados: gravações, alterações e exclusões não são permitidas aqui. Para administrar o grupo, use <strong>Voltar ao acesso do CEO / grupo</strong> no topo.</div><div id="content"></div>
 <section class="panel painel-modulo" id="painel-pdv">
   <div class="grid cards3" style="margin-bottom:14px">
     <div class="card"><h3>Caixa do dia</h3><p class="muted" id="caixaInfo">Caixa fechado. Abra com o fundo de troco para começar a vender.</p>
@@ -7357,17 +7364,68 @@ function ehDiretoriaGrupoFront(user){
   return !!u && u.tipo_usuario === 'diretoria';
 }
 /* CEO/administrador do grupo: menu liberado; dentro de empresa do
-   grupo opera como ADM dela, fora dela fica no consolidado. */
+   grupo e somente consulta (campos/botoes cinza, servidor recusa
+   escrita), fora dela administra o grupo no consolidado. */
 function ehCeoGrupoFront(user){
   const u = user || currentUser;
   return ehDiretoriaGrupoFront(u) && (u.administrador_grupo === true || ['CEO','DIRETOR_GRUPO'].includes(String(u.papel_grupo || '')));
 }
+function ehCeoEmEmpresaFront(user){
+  const u = user || currentUser;
+  return ehCeoGrupoFront(u) && Number(u.empresa_id) > 0;
+}
+/* CEO dentro da empresa: somente consulta visual. Desabilita de
+   verdade (atributo disabled + cinza) todos os campos e botoes de
+   acao do conteudo e de modais. Ficam clicaveis: menu lateral,
+   topo (incl. o botao dourado Voltar ao acesso do CEO / grupo),
+   abas de navegacao e botoes que so trocam de tela (showView) ou
+   voltam ao grupo. O servidor recusa a escrita de qualquer forma. */
+let _ceoLeituraAplicando = false;
+function aplicarCeoSomenteLeitura(){
+  const ativo = ehCeoEmEmpresaFront();
+  document.body.classList.toggle('ceo-somente-leitura', ativo);
+  const aviso = document.getElementById('avisoCeoSomenteLeitura');
+  if(aviso) aviso.hidden = !ativo;
+  if(!ativo || _ceoLeituraAplicando) return;
+  _ceoLeituraAplicando = true;
+  try{
+    document.querySelectorAll('#content input, #content select, #content textarea, .modal-overlay input, .modal-overlay select, .modal-overlay textarea').forEach(function(el){
+      el.disabled = true; el.setAttribute('aria-disabled', 'true');
+      el.title = 'Somente consulta: o CEO não grava, altera nem exclui dentro da empresa.';
+    });
+    document.querySelectorAll('#content [contenteditable="true"], .modal-overlay [contenteditable="true"]').forEach(function(el){
+      el.setAttribute('contenteditable', 'false'); el.setAttribute('aria-disabled', 'true');
+    });
+    document.querySelectorAll('#content button, .modal-overlay button').forEach(function(el){
+      const onclick = String(el.getAttribute('onclick') || '');
+      const navegacao = el.classList.contains('tab') || el.closest('.tabs, .subtabs')
+        || /^\s*(showView|voltarGrupoCeo)\s*\(/.test(onclick)
+        || /^(fechar|close)/i.test(onclick.trim()) || /\b(modal-close|btn-fechar|close-btn)\b/.test(String(el.className || ''));
+      if(navegacao) return;
+      el.disabled = true; el.setAttribute('aria-disabled', 'true');
+      el.title = 'Somente consulta: o CEO não grava, altera nem exclui dentro da empresa.';
+    });
+  } finally { _ceoLeituraAplicando = false; }
+}
+/* Telas renderizam depois (innerHTML/async): observa e reaplica. */
+(function(){
+  let agendado = false;
+  const obs = new MutationObserver(function(){
+    if(agendado || !ehCeoEmEmpresaFront()) return;
+    agendado = true;
+    setTimeout(function(){ agendado = false; aplicarCeoSomenteLeitura(); }, 60);
+  });
+  document.addEventListener('DOMContentLoaded', function(){
+    obs.observe(document.body, { childList: true, subtree: true });
+    aplicarCeoSomenteLeitura();
+  });
+})();
 async function entrarEmpresaGrupoCeo(empresaId){
   const r = await apiPOST('/api/grupo/entrar-empresa', { empresa_id: empresaId });
   if(!r || !r.sucesso){ toast((r && r.erro) || 'Não foi possível entrar na empresa.', 'error'); return; }
   currentUser = usuarioParaPersistir(r.usuario);
   try{ localStorage.setItem('erp_user', JSON.stringify(currentUser)); }catch(e){}
-  toast('Você entrou em ' + ((r.empresa && r.empresa.nome) || 'empresa do grupo') + ' como CEO.');
+  toast('Você entrou em ' + ((r.empresa && r.empresa.nome) || 'empresa do grupo') + ' como CEO — somente consulta, sem gravar/alterar/excluir.');
   await iniciarSessao();
 }
 async function voltarGrupoCeo(){
@@ -7421,6 +7479,7 @@ function atualizarMenuPlataformaAssinatura(){
   if(btnEdras) btnEdras.classList.toggle('hidden', !(currentUser && currentUser.master));
   /* CEO dentro de empresa do grupo: botão fixo no topo p/ voltar ao
      acesso dele (consolidado), visível em qualquer tela da empresa. */
+  if(typeof aplicarCeoSomenteLeitura === 'function') aplicarCeoSomenteLeitura();
   var btnCeo = document.getElementById('btnCeoVoltarGrupo');
   if(btnCeo) btnCeo.classList.toggle('hidden', !(currentUser && currentUser.tipo_usuario === 'diretoria' && (currentUser.administrador_grupo === true || ['CEO','DIRETOR_GRUPO'].includes(String(currentUser.papel_grupo || ''))) && Number(currentUser.empresa_id) > 0));
   /* Acesso geral (empresa GERAL no login, só ADM master): abre direto
@@ -10542,7 +10601,7 @@ async function renderGrupoDiretoria(c, periodo){
   const inicioPadrao = fimPadrao.slice(0,8) + '01';
   const inicio = periodo?.inicio || inicioPadrao;
   const fim = periodo?.fim || fimPadrao;
-  c.innerHTML = `<h1 class="page-title">Grupo de empresas</h1><p class="page-sub">Hierarquia: Master geral &gt; CEO (administrador do grupo) &gt; diretoria &gt; ADM da empresa. O CEO acessa o grupo e entra em todas as empresas e filiais dele pelo botão Entrar; a diretoria comum vê o consolidado somente leitura.${Number(currentUser?.empresa_id) > 0 ? ' <button class="btn btn-secondary btn-sm" onclick="voltarGrupoCeo()">Voltar ao acesso do CEO / grupo</button>' : ''}</p>
+  c.innerHTML = `<h1 class="page-title">Grupo de empresas</h1><p class="page-sub">Hierarquia: Master geral &gt; CEO (administrador do grupo) &gt; diretoria &gt; ADM da empresa. O CEO acessa o grupo e entra em todas as empresas e filiais dele pelo botão Entrar somente para consulta (campos e botões cinza, sem gravar/alterar/excluir na empresa); a diretoria comum vê o consolidado somente leitura.${Number(currentUser?.empresa_id) > 0 ? ' <button class="btn btn-secondary btn-sm" onclick="voltarGrupoCeo()">Voltar ao acesso do CEO / grupo</button>' : ''}</p>
     <div class="card" id="grupoDiretoriaBox"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando consolidado...</p></div></div>`;
   lucide.createIcons();
   const r = await apiGET('/api/grupo/consolidado?inicio=' + encodeURIComponent(inicio) + '&fim=' + encodeURIComponent(fim));
