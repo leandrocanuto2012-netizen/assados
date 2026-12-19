@@ -3070,14 +3070,14 @@ function toggleSidebar(forceOpen){
   sidebar.classList.toggle('hidden', forceOpen === undefined ? !sidebar.classList.contains('hidden') : !forceOpen);
 }
 
-/* ===== CARTEIRA LcA (Cora + Asaas) — layout top azul/dourado ===== */
+/* ===== CARTEIRA LcA (Cora + Asaas + InfinitePay) — layout top azul/dourado ===== */
 function renderCarteira(){
   setTimeout(async()=>{
     const el=document.getElementById('carteira-corpo'); if(!el) return;
     try{
       const d=await apiGET('/api/carteira'); const c=d.carteira;
       const moeda=v=>v===null||v===undefined?'—':'R$ '+Number(v).toLocaleString('pt-BR',{minimumFractionDigits:2});
-      const cartao=(k,i)=>`<div class="lc-card lc-card-${i}" style="scroll-snap-align:start;min-width:min(340px,86vw);border-radius:22px;padding:22px;color:#fff;background:${i===0?'linear-gradient(135deg,#071b4d,#0b3b8f 55%,#c7a66a 130%)':i===1?'linear-gradient(135deg,#0a2a6b,#1450b4)':'linear-gradient(135deg,#123,#0b3b8f 60%,#8a6d3b 140%)'};box-shadow:0 18px 40px rgba(7,27,77,.35)">
+      const cartao=(k,i)=>`<div class="lc-card lc-card-${i}" style="scroll-snap-align:start;min-width:min(340px,86vw);border-radius:22px;padding:22px;color:#fff;background:${['linear-gradient(135deg,#071b4d,#0b3b8f 55%,#c7a66a 130%)','linear-gradient(135deg,#0a2a6b,#1450b4)','linear-gradient(135deg,#123,#0b3b8f 60%,#8a6d3b 140%)','linear-gradient(135deg,#0b3b8f,#071b4d 55%,#c7a66a 145%)'][i%4]};box-shadow:0 18px 40px rgba(7,27,77,.35)">
         <div style="display:flex;justify-content:space-between;align-items:start"><div><div style="font-size:12px;letter-spacing:2px;opacity:.85">${k.identidade}</div><div style="font-size:20px;font-weight:800;margin-top:4px">${k.tipo}</div></div><div style="font-size:26px;color:#e8c987">🛡</div></div>
         <div style="margin:26px 0 14px;font-size:19px;letter-spacing:2px">${k.numero_mascarado}</div>
         <div style="display:flex;justify-content:space-between;font-size:13px;opacity:.92"><span>${k.nome}</span><span>${k.status}</span></div></div>`;
@@ -3091,16 +3091,16 @@ function renderCarteira(){
         <div style="font-size:12px;letter-spacing:2px;color:#e8c987">CARTEIRA LcA · ${c.empresa.nome} · Nº ${c.empresa.id}</div>
         <div style="font-size:15px;opacity:.85;margin-top:14px">Saldo disponível</div>
         <div style="font-size:40px;font-weight:900">${moeda(c.saldo)}</div>
-        <div style="opacity:.85;font-size:13px">${c.saldo===null?'Conecte sua conta Cora/Asaas para ver o saldo real — nada inventado.':''}</div>
+        <div style="opacity:.85;font-size:13px">${c.saldo===null?'Conecte sua conta Cora/Asaas/InfinitePay para ver o saldo real — nada inventado.':''}</div>
         <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:18px">
-          ${['Pix','Boleto','Cobrar','Extrato'].map(a=>`<button class="btn btn-sm" style="background:#c7a66a;color:#071b4d;font-weight:800;border:none;border-radius:999px;padding:10px 18px" onclick="toast('Conecte Cora/Asaas para usar ${a} com valores reais.')">${a}</button>`).join('')}
+          ${['Pix','Boleto','Cobrar','Extrato'].map(a=>`<button class="btn btn-sm" style="background:#c7a66a;color:#071b4d;font-weight:800;border:none;border-radius:999px;padding:10px 18px" onclick="toast('Conecte Cora/Asaas/InfinitePay para usar ${a} com valores reais.')">${a}</button>`).join('')}
         </div></div>
       <div style="display:flex;gap:16px;overflow-x:auto;padding:6px 2px 18px;scroll-snap-type:x mandatory">${c.cartoes.map(cartao).join('')}</div>
       <div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:16px">
         <div style="background:#fff;border:1px solid #e3e8f5;border-radius:16px;padding:16px;flex:1;min-width:180px"><div style="color:#5a6b8c;font-size:13px">Entradas do mês</div><div style="font-size:24px;font-weight:800;color:#0a7a42">${moeda(c.entradas_mes)}</div></div>
         <div style="background:#fff;border:1px solid #e3e8f5;border-radius:16px;padding:16px;flex:1;min-width:180px"><div style="color:#5a6b8c;font-size:13px">Saídas do mês</div><div style="font-size:24px;font-weight:800;color:#b3261e">${moeda(c.saidas_mes)}</div></div>
       </div>
-      <div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:16px">${conexao('Cora — conta PJ',c.conexoes.cora,'cora')}${conexao('Asaas — cobranças',c.conexoes.asaas,'asaas')}</div>
+      <div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:16px">${conexao('Cora — conta PJ',c.conexoes.cora,'cora')}${conexao('Asaas — cobranças',c.conexoes.asaas,'asaas')}${conexao('InfinitePay — maquininha e link',c.conexoes.infinitepay,'infinitepay')}</div>
       <div style="background:#fff;border:1px solid #e3e8f5;border-radius:16px;padding:16px"><div style="font-weight:800;color:#071b4d;margin-bottom:8px">Extrato</div>
       ${c.extrato.length?c.extrato.map(x=>`<div>${x.descricao||''} — ${moeda(x.valor)}</div>`).join(''):'<div style="color:#5a6b8c">Sem movimentações para mostrar. Conecte sua conta para o extrato real aparecer aqui.</div>'}</div>`;
     }catch(e){ el.innerHTML='<div style="background:#fff;border:1px solid #e3e8f5;border-radius:16px;padding:18px">'+(e.message||'Carteira indisponível para o seu usuário.')+'</div>'; }

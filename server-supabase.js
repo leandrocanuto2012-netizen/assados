@@ -2593,16 +2593,19 @@ function catalogoPlanosAssinatura() {
 }
 
 
-// ===== CARTEIRA LcA (Cora + Asaas) — regra Leandro 19/12/2026 =====
+// ===== CARTEIRA LcA (Cora + Asaas + InfinitePay) — regra Leandro 19/12/2026 =====
 // Tela estilo carteira digital: cartões visuais da empresa, saldo,
 // entradas/saídas e extrato. HONESTO: sem integração conectada,
 // saldo/extrato vêm null/vazios ("conecte sua conta") — nunca valor
-// inventado. Chaves Cora/Asaas só por ambiente/configuração segura
-// (ASAAS_API_KEY, CORA_CLIENT_ID...), nunca no código nem na tela.
+// inventado. Chaves só por ambiente/configuração segura do ADM
+// (ASAAS_API_KEY, CORA_CLIENT_ID, INFINITEPAY_HANDLE,
+// INFINITEPAY_API_KEY, INFINITEPAY_WEBHOOK_TOKEN), nunca no código
+// nem na tela. Vendas InfinitePay (maquininha/link) entram pelo
+// webhook autenticado e aparecem no extrato da empresa dona.
 // Estado por empresa em configuracoes_sistema (carteira_estado).
 function lerEstadoCarteira(empresaId){
-  try{ const b=configSistema('carteira_estado',empresaId); const e=b?JSON.parse(b):{}; return {cora:e.cora||{status:'desconectado'},asaas:e.asaas||{status:'desconectado'},liberados:Array.isArray(e.liberados)?e.liberados:[]}; }
-  catch(_){ return {cora:{status:'desconectado'},asaas:{status:'desconectado'},liberados:[]}; }
+  try{ const b=configSistema('carteira_estado',empresaId); const e=b?JSON.parse(b):{}; return {cora:e.cora||{status:'desconectado'},asaas:e.asaas||{status:'desconectado'},infinitepay:e.infinitepay||{status:'desconectado'},vendas_infinitepay:Array.isArray(e.vendas_infinitepay)?e.vendas_infinitepay:[],liberados:Array.isArray(e.liberados)?e.liberados:[]}; }
+  catch(_){ return {cora:{status:'desconectado'},asaas:{status:'desconectado'},infinitepay:{status:'desconectado'},vendas_infinitepay:[],liberados:[]}; }
 }
 function exigirCarteira(req,res){
   const empresa=empresaAssinaturaDe(empresaIdDe(req));
@@ -2619,19 +2622,23 @@ app.get('/api/carteira',(req,res)=>{
   const {empresa,est}=ctx;
   const coraCfg=!!(process.env.CORA_CLIENT_ID&&process.env.CORA_CERTIFICADO);
   const asaasCfg=!!process.env.ASAAS_API_KEY;
+  const infiniteCfg=!!(process.env.INFINITEPAY_HANDLE&&process.env.INFINITEPAY_API_KEY);
+  const vendasInf=est.infinitepay.status==='desconectado'?[]:est.vendas_infinitepay.slice(-50).reverse();
   res.json({sucesso:true,carteira:{
     empresa:{id:empresa.id,nome:empresa.nome||empresa.nome_fantasia||('Empresa '+empresa.id)},
     cartoes:[
       {id:'lca-empresa',tipo:'LcA-ERP',nome:empresa.nome||'Empresa',numero_mascarado:'•••• •••• •••• '+String(empresa.id).padStart(4,'0'),identidade:'LcA Dash AI',status:'ativo'},
       {id:'cora',tipo:'Cora',nome:empresa.nome||'Empresa',numero_mascarado:'•••• •••• •••• ••••',identidade:'Conta PJ Cora',status:est.cora.status},
-      {id:'asaas',tipo:'Asaas',nome:empresa.nome||'Empresa',numero_mascarado:'•••• •••• •••• ••••',identidade:'Cobranças Asaas',status:est.asaas.status}
+      {id:'asaas',tipo:'Asaas',nome:empresa.nome||'Empresa',numero_mascarado:'•••• •••• •••• ••••',identidade:'Cobranças Asaas',status:est.asaas.status},
+      {id:'infinitepay',tipo:'InfinitePay',nome:empresa.nome||'Empresa',numero_mascarado:'•••• •••• •••• ••••',identidade:'Maquininha e link InfinitePay',status:est.infinitepay.status}
     ],
-    saldo:null,entradas_mes:null,saidas_mes:null,extrato:[],
+    saldo:null,entradas_mes:null,saidas_mes:null,extrato:vendasInf,
     conexoes:{
       cora:{status:est.cora.status,configurada_no_servidor:coraCfg,descricao:'Saldo, extrato, Pix e boleto da conta PJ'},
-      asaas:{status:est.asaas.status,configurada_no_servidor:asaasCfg,descricao:'Cobrança cartão/Pix/boleto, assinatura, subconta e split'}
+      asaas:{status:est.asaas.status,configurada_no_servidor:asaasCfg,descricao:'Cobrança cartão/Pix/boleto, assinatura, subconta e split'},
+      infinitepay:{status:est.infinitepay.status,configurada_no_servidor:infiniteCfg,descricao:'Maquininha e link de pagamento — vendas no extrato'}
     },
-    aviso:'Sem conta conectada não há saldo para mostrar. Conecte Cora e/ou Asaas para ver valores reais.'
+    aviso:'Sem conta conectada não há saldo para mostrar. Conecte Cora, Asaas e/ou InfinitePay para ver valores reais.'
   }});
 });
 app.post('/api/carteira/conexao',(req,res)=>{
@@ -2640,13 +2647,39 @@ app.post('/api/carteira/conexao',(req,res)=>{
   if(!ehAdminTotal(req.usuario)) return res.status(403).json({sucesso:false,erro:'Somente o administrador da empresa conecta a carteira.'});
   const provedor=String((req.body&&req.body.provedor)||'').toLowerCase();
   const acao=String((req.body&&req.body.acao)||'');
-  if(!['cora','asaas'].includes(provedor)) return res.status(400).json({sucesso:false,erro:'Informe o provedor: cora ou asaas.'});
+  if(!['cora','asaas','infinitepay'].includes(provedor)) return res.status(400).json({sucesso:false,erro:'Informe o provedor: cora, asaas ou infinitepay.'});
   if(!['solicitar','desconectar'].includes(acao)) return res.status(400).json({sucesso:false,erro:'Ação inválida: solicitar ou desconectar.'});
   const est=lerEstadoCarteira(empresa.id);
   est[provedor]={status:acao==='desconectar'?'desconectado':'aguardando_chaves',em:new Date().toISOString(),por:String(req.usuario.matricula||'')};
   salvarConfigSistema('carteira_estado',JSON.stringify(est),empresa.id);
   saveDB(['configuracoes_sistema']);
   res.json({sucesso:true,provedor,status:est[provedor].status,mensagem:acao==='desconectar'?'Conexão desligada.':'Pedido registrado. A conexão ativa quando as chaves oficiais forem configuradas no servidor.'});
+});
+
+// Webhook InfinitePay: vendas da maquininha/link entram no extrato da
+// empresa. Sem sessão, autenticado pelo token do servidor
+// (INFINITEPAY_WEBHOOK_TOKEN, header x-infinitepay-token) — sem token
+// configurado, 503; token errado, 401; nada é gravado.
+app.post('/api/carteira/infinitepay/webhook',(req,res)=>{
+  const tokenSrv=process.env.INFINITEPAY_WEBHOOK_TOKEN||'';
+  if(!tokenSrv) return res.status(503).json({sucesso:false,erro:'Webhook InfinitePay não configurado no servidor.'});
+  if(String(req.headers['x-infinitepay-token']||'')!==tokenSrv) return res.status(401).json({sucesso:false,erro:'Token do webhook inválido.'});
+  const b=req.body||{};
+  const empresaId=Number(b.empresa_id);
+  const valor=Number(b.valor);
+  if(!Number.isInteger(empresaId)||empresaId<=0) return res.status(400).json({sucesso:false,erro:'Informe empresa_id válido.'});
+  if(!Number.isFinite(valor)||valor<=0) return res.status(400).json({sucesso:false,erro:'Informe valor válido maior que zero.'});
+  const empresa=empresaAssinaturaDe(empresaId);
+  if(!empresa) return res.status(404).json({sucesso:false,erro:'Empresa não encontrada.'});
+  const est=lerEstadoCarteira(empresa.id);
+  if(est.infinitepay.status==='desconectado') return res.status(403).json({sucesso:false,erro:'InfinitePay desligada para esta empresa.'});
+  const ref=String(b.referencia||b.id||'').slice(0,80);
+  if(ref && est.vendas_infinitepay.some(v=>v.referencia===ref)) return res.json({sucesso:true,duplicada:true});
+  est.vendas_infinitepay.push({referencia:ref,descricao:String(b.descricao||'Venda InfinitePay (maquininha/link)').slice(0,140),valor:Math.round(valor*100)/100,origem:'infinitepay',em:String(b.em||new Date().toISOString()).slice(0,40)});
+  est.vendas_infinitepay=est.vendas_infinitepay.slice(-500);
+  salvarConfigSistema('carteira_estado',JSON.stringify(est),empresa.id);
+  saveDB(['configuracoes_sistema']);
+  res.json({sucesso:true,registrada:true});
 });
 
 // Resumo para banner/login: qualquer usuário logado vê a situação da

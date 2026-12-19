@@ -292,7 +292,10 @@ const ROTAS_PUBLICAS = [
   { metodo: 'GET', re: /^\/api\/publico\/candidato\/[^/]+$/ },
   { metodo: 'POST', re: /^\/api\/publico\/candidato\/[^/]+\/notificacoes$/ },
   { metodo: 'POST', re: /^\/api\/publico\/candidato\/[^/]+\/documentos$/ },
-  { metodo: 'POST', re: /^\/api\/publico\/candidato\/[^/]+\/banco-talentos$/ }
+  { metodo: 'POST', re: /^\/api\/publico\/candidato\/[^/]+\/banco-talentos$/ },
+  // Webhook InfinitePay da Carteira LcA: sem sessão, autenticado pelo
+  // token do servidor conferido no handler (sem token, 503/401).
+  { metodo: 'POST', re: /^\/api\/carteira\/infinitepay\/webhook$/ }
 ];
 
 function rotaPublica(metodo, caminho) {
