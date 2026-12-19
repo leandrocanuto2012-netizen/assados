@@ -83,13 +83,37 @@ function erroCliente(erro, mensagem) {
 // de NF/permissao): aceita senha_adm no corpo ou cabecalho de
 // confirmacao; senha_usuario so vale se for de um administrador da
 // empresa da sessao. Devolve o administrador ou responde 403 e null.
+// CEO dentro de empresa do grupo dele grava/edita como ADM nível 6
+// daquela empresa (decisão Leandro 18/12): a senha que confirma é a
+// do próprio CEO (grupo_diretores), não a de funcionário da empresa —
+// ele não é funcionário dela. Fora de empresa do grupo, nada muda e
+// a diretoria comum segue somente leitura consolidada.
+function ceoGrupoEmEmpresaDaSessao(req) {
+  const u = (req && req.usuario) || null;
+  if (!u || u.tipo_usuario !== 'diretoria' || u.administrador_grupo !== true) return null;
+  const empresaId = Number(u.empresa_id);
+  if (!(empresaId > 0) || !(Number(u.grupo_id) > 0)) return null;
+  const diretor = diretorPorId(u.diretor_id);
+  if (!diretor || diretor.ativo === false || !ehAdministradorGrupo(diretor)) return null;
+  if (Number(diretor.grupo_id) !== Number(u.grupo_id)) return null;
+  const empresa = (DB.empresas || []).find(e => Number(e && e.id) === empresaId);
+  if (!empresa || Number(empresa.grupo_id) !== Number(u.grupo_id)) return null;
+  return { diretor, empresa };
+}
+function ceoGrupoSenhaConfere(req, senha) {
+  const ctx = ceoGrupoEmEmpresaDaSessao(req);
+  if (!ctx || !senha || !verificarSenha(ctx.diretor.senha_hash, senha)) return null;
+  return { id: ctx.diretor.id, matricula: ctx.diretor.matricula, nome: ctx.diretor.nome,
+    role: 'admin', cargo: 'CEO (administrador do grupo)', nivel_permissao: 6,
+    empresa_id: Number(ctx.empresa.id), ceo_grupo: true };
+}
 function exigirSenhaAdm(req, res) {
   const senha = senhaAdministradorDe(req) || String((req.body || {}).senha_usuario || '');
   if (!senha) {
     res.status(403).json({ sucesso: false, erro: 'Esta ação exige a senha do administrador.' });
     return null;
   }
-  let adm = daEmpresa(req, DB.funcionarios || []).find(f =>
+  let adm = ceoGrupoSenhaConfere(req, senha) || daEmpresa(req, DB.funcionarios || []).find(f =>
     f.status !== 'INATIVO' && verificarSenha(f.senha_hash, senha) && ehAdministrador(f));
   if (!adm && req.usuario && req.usuario.master === true) {
     const master = (DB.funcionarios || []).find(f => ehMasterFuncionario(f) && String(f.id) === String(req.usuario.id));
@@ -2018,6 +2042,8 @@ function dadosConfirmacao(entrada) {
 function funcionarioERP(entrada){
   const { matricula, senha } = dadosConfirmacao(entrada);
   if (!matricula || !senha) return null;
+  const ceo = ceoGrupoSenhaConfere(entrada, senha);
+  if (ceo && String(ceo.matricula).trim().toLowerCase() === matricula.trim().toLowerCase()) return ceo;
   const candidatos = (DB.funcionarios || []).filter(x => String(x.matricula) === matricula && x.status !== 'INATIVO');
   const funcionario = candidatos.find(x => verificarSenha(x.senha_hash, senha) && (!(entrada && entrada.usuario) || pertenceEmpresa(entrada, x)
     || (entrada.usuario.master === true && ehMasterFuncionario(x)))) || null;
@@ -4021,7 +4047,7 @@ app.post('/api/ti/horario-acesso/excecao/remover', async (req, res) => {
 });
 
 function exigirAdmPonteEdras(req, res) {
-  if (req.usuario && (req.usuario.tipo_usuario === 'diretoria' || req.usuario.tipo_sessao === 'diretoria')) {
+  if (req.usuario && (req.usuario.tipo_usuario === 'diretoria' || req.usuario.tipo_sessao === 'diretoria') && !ceoGrupoEmEmpresaDaSessao(req)) {
     res.status(403).json({ sucesso: false, erro: 'A diretoria do grupo não autoriza a ponte; quem autoriza é o ADM de cada empresa.' });
     return null;
   }
@@ -4471,7 +4497,7 @@ function atorConectorIa(req) {
   };
 }
 function acessoConectorIa(req, res) {
-  if (req.usuario && (req.usuario.tipo_usuario === 'diretoria' || req.usuario.tipo_sessao === 'diretoria')) {
+  if (req.usuario && (req.usuario.tipo_usuario === 'diretoria' || req.usuario.tipo_sessao === 'diretoria') && !ceoGrupoEmEmpresaDaSessao(req)) {
     res.status(403).json({ sucesso: false, erro: 'A diretoria do grupo não gerencia conectores; quem gerencia é o ADM de cada empresa (e funcionário liberado por ele).' });
     return null;
   }
@@ -5806,8 +5832,8 @@ app.post('/api/validar-senha', (req, res) => {
     validarSenhaFalhas.set(chaveLimite, falhas);
     return res.status(429).json({ sucesso: false, erro: 'Muitas tentativas de confirmação. Aguarde alguns minutos e tente de novo.' });
   }
-  let func = null;
-  if (sessao.master === true) {
+  let func = ceoGrupoSenhaConfere(req, senha);
+  if (!func && sessao.master === true) {
     func = (DB.funcionarios || []).find(f => ehMasterFuncionario(f) && String(f.id) === String(sessao.id)) || null;
   }
   if (!func) {
@@ -5815,7 +5841,7 @@ app.post('/api/validar-senha', (req, res) => {
       && (String(f.id) === String(sessao.id)
         || String(f.matricula || '').trim().toLowerCase() === String(sessao.matricula).trim().toLowerCase()));
   }
-  if (!func || !verificarSenha(func.senha_hash, senha)) {
+  if (!func || (!func.ceo_grupo && !verificarSenha(func.senha_hash, senha))) {
     falhas.push(agoraMs);
     validarSenhaFalhas.set(chaveLimite, falhas);
     return res.json({ sucesso: false, erro: 'Senha incorreta.' });
@@ -6009,7 +6035,7 @@ function pendenciaAtivacaoDoisFatores(usuario) {
   return (exigencia.exigido && exigencia.prazo_vencido) ? exigencia : null;
 }
 function funcionarioDaSessaoDoisFatores(req, res) {
-  if (req.usuario && (req.usuario.tipo_usuario === 'diretoria' || req.usuario.tipo_sessao === 'diretoria')) {
+  if (req.usuario && (req.usuario.tipo_usuario === 'diretoria' || req.usuario.tipo_sessao === 'diretoria') && !ceoGrupoEmEmpresaDaSessao(req)) {
     res.status(403).json({ sucesso: false, erro: 'A verificação em 2 etapas é da conta de funcionário/ADM da empresa; a diretoria de grupo não usa esta tela.' });
     return null;
   }
@@ -7674,7 +7700,7 @@ function usuarioDiretoria(diretor, grupo, empresaIdSessao) {
   };
 }
 function exigirAdminEmpresaGrupo(req, res) {
-  if (req.usuario && req.usuario.tipo_usuario === 'diretoria') {
+  if (req.usuario && req.usuario.tipo_usuario === 'diretoria' && !ceoGrupoEmEmpresaDaSessao(req)) {
     res.status(403).json({ sucesso: false, erro: 'A diretoria não altera o vínculo das empresas; quem forma, entra ou sai do grupo é o ADM de cada empresa.' });
     return null;
   }
@@ -12971,6 +12997,7 @@ function confirmarSenhaDaSessao(req, res) {
     && (Number(f.empresa_id || EMPRESA_PADRAO) === empresaIdDe(req)
       || (req.usuario.master === true && ehMasterFuncionario(f))) && f.status !== 'INATIVO');
   if (!senha) { res.status(403).json({ sucesso: false, erro: 'Confirme sua senha para salvar as alterações.' }); return false; }
+  if (ceoGrupoSenhaConfere(req, senha)) return true;
   if (!funcionario || !verificarSenha(funcionario.senha_hash, senha)) {
     res.status(403).json({ sucesso: false, erro: 'Senha incorreta — nada foi gravado.' });
     return false;
@@ -17131,7 +17158,7 @@ function atorRecrutamento(req) {
   return { id: req.usuario && req.usuario.id !== undefined ? String(req.usuario.id) : null, nome: (req.usuario && req.usuario.nome) || '', matricula: (req.usuario && req.usuario.matricula) || '' };
 }
 function acessoRecrutamento(req, res, soAdm) {
-  if (req.usuario && (req.usuario.tipo_usuario === 'diretoria' || req.usuario.tipo_sessao === 'diretoria')) {
+  if (req.usuario && (req.usuario.tipo_usuario === 'diretoria' || req.usuario.tipo_sessao === 'diretoria') && !ceoGrupoEmEmpresaDaSessao(req)) {
     res.status(403).json({ sucesso: false, erro: 'A diretoria do grupo não gerencia recrutamento; quem gerencia é o ADM/RH de cada empresa.' });
     return null;
   }
@@ -17528,7 +17555,7 @@ function mutarEstadoAvaliacaoPessoas(empresaId, fn) {
   return execucao;
 }
 function acessoAvaliacaoPessoas(req, res) {
-  if (req.usuario && (req.usuario.tipo_usuario === 'diretoria' || req.usuario.tipo_sessao === 'diretoria')) {
+  if (req.usuario && (req.usuario.tipo_usuario === 'diretoria' || req.usuario.tipo_sessao === 'diretoria') && !ceoGrupoEmEmpresaDaSessao(req)) {
     res.status(403).json({ sucesso: false, erro: 'A diretoria do grupo não gerencia avaliação de pessoas; quem gerencia é o ADM/RH de cada empresa.' });
     return null;
   }
@@ -17868,7 +17895,7 @@ function mutarEstadoAvaliacaoLideranca(empresaId, fn) {
   return execucao;
 }
 function acessoAvaliacaoLideranca(req, res) {
-  if (req.usuario && (req.usuario.tipo_usuario === 'diretoria' || req.usuario.tipo_sessao === 'diretoria')) {
+  if (req.usuario && (req.usuario.tipo_usuario === 'diretoria' || req.usuario.tipo_sessao === 'diretoria') && !ceoGrupoEmEmpresaDaSessao(req)) {
     res.status(403).json({ sucesso: false, erro: 'A diretoria do grupo não gerencia a avaliação de supervisores; quem gerencia é o ADM/RH de cada empresa.' });
     return null;
   }
