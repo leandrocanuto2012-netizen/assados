@@ -1472,9 +1472,9 @@ function identidadePublicaEmpresa(empresaId, incluirModulos) {
   // tudo como está. A escolha salva em primeiro_acesso_estado manda.
   let modulosAtivos = null;
   if (incluirModulos && id !== EMPRESA_PADRAO) {
-    try { const est = estadoPrimeiroAcesso(id); if (est && est.concluido === true && Array.isArray(est.modulos) && est.modulos.length) modulosAtivos = comModulosTipicosDoSegmento(comModulosUniversais(est.modulos), segmentoDaEmpresa(id)); } catch (e) {}
+    try { const est = estadoPrimeiroAcesso(id); if (est && est.concluido === true && Array.isArray(est.modulos) && est.modulos.length) modulosAtivos = modulosMenuDoSegmento(comModulosTipicosDoSegmento(comModulosUniversais(est.modulos), segmentoDefinidoEmpresa(id)), segmentoDefinidoEmpresa(id), id); } catch (e) {}
   }
-  const segmento = String(configSistema('empresa_segmento', id) || '').trim();
+  const segmento = segmentoDefinidoEmpresa(id);
   return {
     empresa_id: id,
     nome_fantasia: nomePublicoEmpresa(id),
@@ -1484,7 +1484,9 @@ function identidadePublicaEmpresa(empresaId, incluirModulos) {
     categorias: lerCategoriasEmpresa(id),
     loja_slug: slugLojaEmpresa(id),
     loja_url: caminhoLojaEmpresa(id),
-    modulos_ativos: modulosAtivos
+    modulos_ativos: modulosAtivos,
+    menu_segmento: segmento || null,
+    modulos_menu: modulosAtivos
   };
 }
 // Endpoints públicos da vitrine que aceitam ?loja=. Qualquer outra rota
@@ -2589,6 +2591,63 @@ function catalogoPlanosAssinatura() {
     resumo: p.resumo, inclui: p.inclui, limites: p.limites
   }));
 }
+
+
+// ===== CARTEIRA LcA (Cora + Asaas) — regra Leandro 19/12/2026 =====
+// Tela estilo carteira digital: cartões visuais da empresa, saldo,
+// entradas/saídas e extrato. HONESTO: sem integração conectada,
+// saldo/extrato vêm null/vazios ("conecte sua conta") — nunca valor
+// inventado. Chaves Cora/Asaas só por ambiente/configuração segura
+// (ASAAS_API_KEY, CORA_CLIENT_ID...), nunca no código nem na tela.
+// Estado por empresa em configuracoes_sistema (carteira_estado).
+function lerEstadoCarteira(empresaId){
+  try{ const b=configSistema('carteira_estado',empresaId); const e=b?JSON.parse(b):{}; return {cora:e.cora||{status:'desconectado'},asaas:e.asaas||{status:'desconectado'},liberados:Array.isArray(e.liberados)?e.liberados:[]}; }
+  catch(_){ return {cora:{status:'desconectado'},asaas:{status:'desconectado'},liberados:[]}; }
+}
+function exigirCarteira(req,res){
+  const empresa=empresaAssinaturaDe(empresaIdDe(req));
+  if(!empresa){ res.status(404).json({sucesso:false,erro:'Empresa da sessão não encontrada.'}); return null; }
+  const est=lerEstadoCarteira(empresa.id);
+  const mat=String((req.usuario&&req.usuario.matricula)||'').toLowerCase();
+  if(!ehAdminTotal(req.usuario) && !est.liberados.map(String).map(x=>x.toLowerCase()).includes(mat)){
+    res.status(403).json({sucesso:false,erro:'Carteira: somente o administrador da empresa (ou funcionário liberado por ele) acessa.'}); return null;
+  }
+  return {empresa,est};
+}
+app.get('/api/carteira',(req,res)=>{
+  const ctx=exigirCarteira(req,res); if(!ctx) return;
+  const {empresa,est}=ctx;
+  const coraCfg=!!(process.env.CORA_CLIENT_ID&&process.env.CORA_CERTIFICADO);
+  const asaasCfg=!!process.env.ASAAS_API_KEY;
+  res.json({sucesso:true,carteira:{
+    empresa:{id:empresa.id,nome:empresa.nome||empresa.nome_fantasia||('Empresa '+empresa.id)},
+    cartoes:[
+      {id:'lca-empresa',tipo:'LcA-ERP',nome:empresa.nome||'Empresa',numero_mascarado:'•••• •••• •••• '+String(empresa.id).padStart(4,'0'),identidade:'LcA Dash AI',status:'ativo'},
+      {id:'cora',tipo:'Cora',nome:empresa.nome||'Empresa',numero_mascarado:'•••• •••• •••• ••••',identidade:'Conta PJ Cora',status:est.cora.status},
+      {id:'asaas',tipo:'Asaas',nome:empresa.nome||'Empresa',numero_mascarado:'•••• •••• •••• ••••',identidade:'Cobranças Asaas',status:est.asaas.status}
+    ],
+    saldo:null,entradas_mes:null,saidas_mes:null,extrato:[],
+    conexoes:{
+      cora:{status:est.cora.status,configurada_no_servidor:coraCfg,descricao:'Saldo, extrato, Pix e boleto da conta PJ'},
+      asaas:{status:est.asaas.status,configurada_no_servidor:asaasCfg,descricao:'Cobrança cartão/Pix/boleto, assinatura, subconta e split'}
+    },
+    aviso:'Sem conta conectada não há saldo para mostrar. Conecte Cora e/ou Asaas para ver valores reais.'
+  }});
+});
+app.post('/api/carteira/conexao',(req,res)=>{
+  const empresa=empresaAssinaturaDe(empresaIdDe(req));
+  if(!empresa) return res.status(404).json({sucesso:false,erro:'Empresa da sessão não encontrada.'});
+  if(!ehAdminTotal(req.usuario)) return res.status(403).json({sucesso:false,erro:'Somente o administrador da empresa conecta a carteira.'});
+  const provedor=String((req.body&&req.body.provedor)||'').toLowerCase();
+  const acao=String((req.body&&req.body.acao)||'');
+  if(!['cora','asaas'].includes(provedor)) return res.status(400).json({sucesso:false,erro:'Informe o provedor: cora ou asaas.'});
+  if(!['solicitar','desconectar'].includes(acao)) return res.status(400).json({sucesso:false,erro:'Ação inválida: solicitar ou desconectar.'});
+  const est=lerEstadoCarteira(empresa.id);
+  est[provedor]={status:acao==='desconectar'?'desconectado':'aguardando_chaves',em:new Date().toISOString(),por:String(req.usuario.matricula||'')};
+  salvarConfigSistema('carteira_estado',JSON.stringify(est),empresa.id);
+  saveDB(['configuracoes_sistema']);
+  res.json({sucesso:true,provedor,status:est[provedor].status,mensagem:acao==='desconectar'?'Conexão desligada.':'Pedido registrado. A conexão ativa quando as chaves oficiais forem configuradas no servidor.'});
+});
 
 // Resumo para banner/login: qualquer usuário logado vê a situação da
 // própria empresa (sem chave Pix nem histórico — isso é do ADM).
@@ -21263,6 +21322,35 @@ function comModulosTipicosDoSegmento(modulos, segmento){
   const tipicos = MODULOS_TIPICOS_SEGMENTO_SRV[String(segmento || '').trim()] || [];
   return [...new Set([...(Array.isArray(modulos) ? modulos : []), ...tipicos])];
 }
+/* Menu dinamico pelo segmento vigente (regra Leandro 19/12/2026):
+   selecao/permissao antiga nao ressuscita modulo de outro segmento.
+   Padaria nunca mostra papelaria. Empresa 1 e sem segmento: como hoje.
+   Liberacao explicita do master continua valendo. */
+const PREFIXOS_SEGMENTO_SRV = { igrejas:'ig-', condominios:'cond-', imobiliaria:'imob-', hospital:'hosp-', farmacia:'far-', vestuario:'ves-', acougue:'aco-', mercearia:'mer-', padaria:'pad-', restaurante:'res-', autopecas:'aut-', papelaria:'pap-', eletronicos:'ele-', moveis:'mov-', pizzaria:'piz-', geral:'ger-', seguranca_corporativa:'seg-' };
+function moduloDeOutroSegmento(modulo, segmento){
+  const m=String(modulo||'').trim(), seg=String(segmento||'').trim();
+  if(!m||!seg) return false;
+  if(SEGMENTOS_EMPRESA[m] && m!==seg) return true;
+  for(const [outro,tipicos] of Object.entries(MODULOS_TIPICOS_SEGMENTO_SRV)) if(outro!==seg && tipicos.includes(m)) return true;
+  for(const [outro,prefixo] of Object.entries(PREFIXOS_SEGMENTO_SRV)) if(outro!==seg && m.startsWith(prefixo)) return true;
+  return false;
+}
+function modulosMenuDoSegmento(modulos, segmento, empresaId){
+  const lista=[...new Set((Array.isArray(modulos)?modulos:[]).map(String))];
+  const seg=String(segmento||'').trim();
+  if(!seg || Number(empresaId)===EMPRESA_PADRAO) return lista;
+  const liberados=new Set(modulosLiberadosMaster(empresaId));
+  return lista.filter(m=>liberados.has(m) || !moduloDeOutroSegmento(m,seg));
+}
+function recalcularModulosTrocaSegmento(empresaId, segmentoNovo){
+  const est=estadoPrimeiroAcesso(empresaId);
+  if(!est || est.concluido!==true) return null;
+  const base=modulosMenuDoSegmento(est.modulos||[], segmentoNovo, empresaId);
+  const padrao=modulosDoSegmentoPrimeiroAcesso(segmentoNovo);
+  const extras=padrao.filter(m=>moduloDeOutroSegmento(m,segmentoNovo)===false && (MODULOS_TIPICOS_SEGMENTO_SRV[segmentoNovo]||[]).includes(m));
+  const modulos=comModulosTipicosDoSegmento(comModulosUniversais([...new Set([...base,...extras,'dashboard','configuracoes'])]), segmentoNovo);
+  return {...est, segmento:segmentoNovo, modulos, atualizado_em:agora(), menu_recalculado_em:agora()};
+}
 function segmentoDaEmpresa(empresaId){
   try { return String(configSistema('empresa_segmento', empresaId) || (estadoPrimeiroAcesso(empresaId) || {}).segmento || '').trim(); } catch(e){ return ''; }
 }
@@ -21383,7 +21471,7 @@ app.get('/api/primeiro-acesso', (req, res) => {
     segmento: segmento || null,
     segmento_travado: !!segmento && !(req.usuario && req.usuario.master === true),
     segmentos: SEGMENTOS_EMPRESA,
-    modulos: estado.concluido === true && Array.isArray(estado.modulos) ? comModulosTipicosDoSegmento(comModulosUniversais(estado.modulos), segmento) : (Array.isArray(estado.modulos) ? estado.modulos : []),
+    modulos: estado.concluido === true && Array.isArray(estado.modulos) ? modulosMenuDoSegmento(comModulosTipicosDoSegmento(comModulosUniversais(estado.modulos), segmento), segmento, empresaId) : (Array.isArray(estado.modulos) ? estado.modulos : []),
     modulos_universais: MODULOS_UNIVERSAIS_SRV,
     modulos_do_segmento: segmento ? modulosDoSegmentoPrimeiroAcesso(segmento) : [],
     modulos_liberados: modulosLiberadosMaster(empresaId),
@@ -21417,7 +21505,7 @@ app.post('/api/primeiro-acesso/concluir', async (req, res) => {
     if (!modulos.includes(essencial)) modulos.push(essencial);
   }
   const filtroPadrao = filtrarModulosForaPadrao(req, empresaId, segmento, modulos);
-  modulos = filtroPadrao.modulos;
+  modulos = modulosMenuDoSegmento(filtroPadrao.modulos, segmento, empresaId);
   const faixa = String(b.faixa_funcionarios || '').trim();
   if (!usarPadrao && !FAIXAS_FUNCIONARIOS_PRIMEIRO_ACESSO.includes(faixa)) {
     return res.status(400).json({ sucesso: false, erro: 'Escolha a quantidade aproximada de funcionários.' });
@@ -21524,7 +21612,7 @@ app.post('/api/primeiro-acesso/modulos', async (req, res) => {
   if (!modulos.length) return res.status(400).json({ sucesso: false, erro: 'Escolha pelo menos um módulo para utilizar.' });
   for (const essencial of ['dashboard', 'configuracoes', ...MODULOS_UNIVERSAIS_SRV, ...(MODULOS_TIPICOS_SEGMENTO_SRV[segmento] || [])]) if (!modulos.includes(essencial)) modulos.push(essencial);
   const filtroPadraoMod = filtrarModulosForaPadrao(req, empresaId, segmento, modulos);
-  modulos = filtroPadraoMod.modulos;
+  modulos = modulosMenuDoSegmento(filtroPadraoMod.modulos, segmento, empresaId);
   const estado = { ...anterior, concluido: true, segmento, modulos, faixa_funcionarios: anterior.faixa_funcionarios || '1-2', atualizado_em: agora(), por_matricula: (req.usuario && req.usuario.matricula) || null };
   try {
     if (USAR_SUPABASE) { const { error } = await upsertConfigSistema('primeiro_acesso_estado', JSON.stringify(estado), empresaId); if (error) throw error; }
@@ -21637,6 +21725,13 @@ app.post('/api/admin/configuracoes', async (req, res) => {
     }
     salvarConfigSistema('empresa_segmento', segmento, empresaIdDe(req));
     { const _e = (DB.empresas || []).find(e => Number(e && e.id) === empresaIdDe(req)); if (_e && segmento) _e.segmento = segmento; }
+    if (segmento && segmento !== segmentoAtual) {
+      const estadoRecalc = recalcularModulosTrocaSegmento(empresaIdDe(req), segmento);
+      if (estadoRecalc) {
+        if (USAR_SUPABASE) { try { await upsertConfigSistema('primeiro_acesso_estado', JSON.stringify(estadoRecalc), empresaIdDe(req)); } catch(e){ console.error('[menu-segmento] recalculo nao gravou', e && e.message); } }
+        salvarConfigSistema('primeiro_acesso_estado', JSON.stringify(estadoRecalc), empresaIdDe(req));
+      }
+    }
     if (req.usuario && req.usuario.master === true && segmentoAtual && segmento && segmento !== segmentoAtual) {
       registrarAuditoriaMaster('troca_segmento_empresa', req.usuario, empresaIdDe(req), req);
     }

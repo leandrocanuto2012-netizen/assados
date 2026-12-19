@@ -803,6 +803,7 @@ body.ceo-somente-leitura #content label{color:#6b7280}
     <div class="menu-group" data-group="fin">
       <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="wallet"></i> Financeiro <i data-lucide="chevron-down" class="chev"></i></div>
       <div class="menu-items">
+        <div class="menu-item" data-view="carteira" onclick="showView('carteira')"><i data-lucide="wallet"></i> Carteira LcA</div>
         <div class="menu-item" data-view="contas" onclick="showView('contas')"><i data-lucide="file-text"></i> Contas a Pagar/Receber</div>
         <div class="menu-item" data-view="financeiro" onclick="showView('financeiro')"><i data-lucide="wallet"></i> Financeiro & Fornecedores</div>
         <div class="menu-item" data-view="tesouraria" onclick="showView('tesouraria')"><i data-lucide="safe"></i> Tesouraria</div>
@@ -1976,6 +1977,26 @@ function comModulosTipicosDoSegmento(modulos, segmento){
   const tipicos = MODULOS_TIPICOS_SEGMENTO[String(segmento || '').trim()] || [];
   return [...new Set([...(Array.isArray(modulos) ? modulos : []), ...tipicos])];
 }
+/* Menu dinamico (19/12/2026): modulo de outro segmento nunca entra,
+   nem por selecao antiga, permissao antiga ou sessao master visitando
+   a empresa. Empresa 1/sem segmento: comportamento de hoje. */
+const PREFIXOS_SEGMENTO = { igrejas:'ig-', condominios:'cond-', imobiliaria:'imob-', hospital:'hosp-', farmacia:'far-', vestuario:'ves-', acougue:'aco-', mercearia:'mer-', padaria:'pad-', restaurante:'res-', autopecas:'aut-', papelaria:'pap-', eletronicos:'ele-', moveis:'mov-', pizzaria:'piz-', geral:'ger-', seguranca_corporativa:'seg-' };
+function segmentoDaView(view){
+  if(typeof view!=='string') return null;
+  if(SEGMENTOS_EMPRESA[view]) return view;
+  for(const [seg,prefixo] of Object.entries(PREFIXOS_SEGMENTO)) if(view.startsWith(prefixo)) return seg;
+  for(const [seg,tipicos] of Object.entries(MODULOS_TIPICOS_SEGMENTO)) if(tipicos.includes(view)) return seg;
+  return null;
+}
+function empresaMenuSegmentoTravado(){
+  const id = Number(empresaIdentidadeId || (currentUser && currentUser.empresa_id) || 0);
+  return Boolean(empresaSegmento && id !== 1);
+}
+function modulosDoMenuAtual(modulos){
+  const lista=[...new Set(Array.isArray(modulos)?modulos:[])];
+  if(!empresaMenuSegmentoTravado()) return lista;
+  return lista.filter(m=>{ const seg=segmentoDaView(m); return !seg || seg===empresaSegmento || modulosLiberadosMaster.includes(m); });
+}
 function mapaModulosSegmento(seg){
   if (!seg) return null;
   return new Set(MODULOS_PADRAO_SEGMENTO[seg] || [...MODULOS_BASE, ...(MODULOS_EXTRAS_SEGMENTO[seg] || [])]);
@@ -2097,8 +2118,13 @@ const TELAS_SEMPRE_VISIVEIS = ['dashboard', 'configuracoes', 'permissoes', 'assi
   'acesso-remoto', 'conector-ia', 'gerente',
   'minha-avaliacao', 'termometro-lideranca', 'consultas-usuario'];
 function moduloPermitidoPeloSegmento(view){
-  /* ADM master/acesso geral (2026-12-17): menu sempre liberado, nunca
-     filtrado pela selecao da empresa visitada nem primeiro acesso. */
+  /* Menu pelo segmento vigente: outro segmento some para todos,
+     inclusive master visitando e funcionario com permissao antiga. */
+  if (empresaMenuSegmentoTravado()) {
+    const segView = segmentoDaView(view);
+    if (segView && segView !== empresaSegmento && !modulosLiberadosMaster.includes(view)) return false;
+  }
+  /* ADM master: modulos genericos liberados na empresa visitada. */
   if (currentUser && currentUser.master && view !== 'empresa-pai') return true;
   /* Sem segmento no primeiro acesso (regra Leandro 17/12): menu fica
      bloqueado/cinza de proposito, nunca liberado sem filtro; libera
@@ -2232,7 +2258,7 @@ async function verificarPrimeiroAcesso(){
   try { estado = await apiGET('/api/primeiro-acesso'); } catch(e) { return; }
   if (!estado || estado.erro) return;
   if (Array.isArray(estado.modulos) && estado.modulos.length && estado.concluido) {
-    modulosEscolhidosPrimeiroAcesso = comModulosTipicosDoSegmento(comModulosUniversais(estado.modulos), estado.segmento || empresaSegmento);
+    empresaSegmento = estado.segmento || empresaSegmento; modulosEscolhidosPrimeiroAcesso = modulosDoMenuAtual(comModulosTipicosDoSegmento(comModulosUniversais(estado.modulos), empresaSegmento));
     modulosLiberadosMaster = Array.isArray(estado.modulos_liberados) ? estado.modulos_liberados : [];
     aplicarFiltroSegmentoMenu();
   }
@@ -2441,7 +2467,7 @@ async function carregarIdentidadeEmpresa(){
     empresaSegmento = (d.segmento || '').trim() || null;
     empresaLogoPublicada = (d.logo || '').trim() || null; empresaIdentidadeId = Number(d.empresa_id)||null; empresaIdentidadeNome = (d.nome_fantasia||'').trim();
     empresaCategorias = Array.isArray(d.categorias) ? d.categorias.filter(c => typeof c === 'string' && c.trim()) : [];
-    modulosEscolhidosPrimeiroAcesso = (Array.isArray(d.modulos_ativos) && d.modulos_ativos.length) ? comModulosTipicosDoSegmento(comModulosUniversais(d.modulos_ativos), empresaSegmento) : null;
+    modulosLiberadosMaster = Array.isArray(d.modulos_liberados) ? d.modulos_liberados : modulosLiberadosMaster; modulosEscolhidosPrimeiroAcesso = (Array.isArray(d.modulos_ativos) && d.modulos_ativos.length) ? modulosDoMenuAtual(comModulosTipicosDoSegmento(comModulosUniversais(d.modulos_ativos), empresaSegmento)) : null;
     aplicarLogo();
     aplicarFiltroSegmentoMenu();
   }catch(e){ if (timer) clearTimeout(timer); }
@@ -3043,6 +3069,49 @@ function toggleSidebar(forceOpen){
   }
   sidebar.classList.toggle('hidden', forceOpen === undefined ? !sidebar.classList.contains('hidden') : !forceOpen);
 }
+
+/* ===== CARTEIRA LcA (Cora + Asaas) — layout top azul/dourado ===== */
+function renderCarteira(){
+  setTimeout(async()=>{
+    const el=document.getElementById('carteira-corpo'); if(!el) return;
+    try{
+      const d=await apiGET('/api/carteira'); const c=d.carteira;
+      const moeda=v=>v===null||v===undefined?'—':'R$ '+Number(v).toLocaleString('pt-BR',{minimumFractionDigits:2});
+      const cartao=(k,i)=>`<div class="lc-card lc-card-${i}" style="scroll-snap-align:start;min-width:min(340px,86vw);border-radius:22px;padding:22px;color:#fff;background:${i===0?'linear-gradient(135deg,#071b4d,#0b3b8f 55%,#c7a66a 130%)':i===1?'linear-gradient(135deg,#0a2a6b,#1450b4)':'linear-gradient(135deg,#123,#0b3b8f 60%,#8a6d3b 140%)'};box-shadow:0 18px 40px rgba(7,27,77,.35)">
+        <div style="display:flex;justify-content:space-between;align-items:start"><div><div style="font-size:12px;letter-spacing:2px;opacity:.85">${k.identidade}</div><div style="font-size:20px;font-weight:800;margin-top:4px">${k.tipo}</div></div><div style="font-size:26px;color:#e8c987">🛡</div></div>
+        <div style="margin:26px 0 14px;font-size:19px;letter-spacing:2px">${k.numero_mascarado}</div>
+        <div style="display:flex;justify-content:space-between;font-size:13px;opacity:.92"><span>${k.nome}</span><span>${k.status}</span></div></div>`;
+      const conexao=(nome,info,prov)=>`<div style="background:#fff;border:1px solid #e3e8f5;border-radius:16px;padding:16px;flex:1;min-width:230px">
+        <div style="font-weight:800;color:#071b4d">${nome}</div><div style="color:#5a6b8c;font-size:13px;margin:4px 0 10px">${info.descricao}</div>
+        <div style="font-size:13px;margin-bottom:10px">Estado: <b>${info.status}</b>${info.configurada_no_servidor?'':' · chaves ainda não configuradas no servidor'}</div>
+        <button class="btn btn-secondary btn-sm" onclick="carteiraConexao('${prov}','solicitar')">Conectar</button>
+        <button class="btn btn-secondary btn-sm" onclick="carteiraConexao('${prov}','desconectar')">Desligar</button></div>`;
+      el.innerHTML=`
+      <div style="background:linear-gradient(135deg,#071b4d,#0b3b8f);border-radius:24px;padding:24px;color:#fff;margin-bottom:16px">
+        <div style="font-size:12px;letter-spacing:2px;color:#e8c987">CARTEIRA LcA · ${c.empresa.nome} · Nº ${c.empresa.id}</div>
+        <div style="font-size:15px;opacity:.85;margin-top:14px">Saldo disponível</div>
+        <div style="font-size:40px;font-weight:900">${moeda(c.saldo)}</div>
+        <div style="opacity:.85;font-size:13px">${c.saldo===null?'Conecte sua conta Cora/Asaas para ver o saldo real — nada inventado.':''}</div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:18px">
+          ${['Pix','Boleto','Cobrar','Extrato'].map(a=>`<button class="btn btn-sm" style="background:#c7a66a;color:#071b4d;font-weight:800;border:none;border-radius:999px;padding:10px 18px" onclick="toast('Conecte Cora/Asaas para usar ${a} com valores reais.')">${a}</button>`).join('')}
+        </div></div>
+      <div style="display:flex;gap:16px;overflow-x:auto;padding:6px 2px 18px;scroll-snap-type:x mandatory">${c.cartoes.map(cartao).join('')}</div>
+      <div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:16px">
+        <div style="background:#fff;border:1px solid #e3e8f5;border-radius:16px;padding:16px;flex:1;min-width:180px"><div style="color:#5a6b8c;font-size:13px">Entradas do mês</div><div style="font-size:24px;font-weight:800;color:#0a7a42">${moeda(c.entradas_mes)}</div></div>
+        <div style="background:#fff;border:1px solid #e3e8f5;border-radius:16px;padding:16px;flex:1;min-width:180px"><div style="color:#5a6b8c;font-size:13px">Saídas do mês</div><div style="font-size:24px;font-weight:800;color:#b3261e">${moeda(c.saidas_mes)}</div></div>
+      </div>
+      <div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:16px">${conexao('Cora — conta PJ',c.conexoes.cora,'cora')}${conexao('Asaas — cobranças',c.conexoes.asaas,'asaas')}</div>
+      <div style="background:#fff;border:1px solid #e3e8f5;border-radius:16px;padding:16px"><div style="font-weight:800;color:#071b4d;margin-bottom:8px">Extrato</div>
+      ${c.extrato.length?c.extrato.map(x=>`<div>${x.descricao||''} — ${moeda(x.valor)}</div>`).join(''):'<div style="color:#5a6b8c">Sem movimentações para mostrar. Conecte sua conta para o extrato real aparecer aqui.</div>'}</div>`;
+    }catch(e){ el.innerHTML='<div style="background:#fff;border:1px solid #e3e8f5;border-radius:16px;padding:18px">'+(e.message||'Carteira indisponível para o seu usuário.')+'</div>'; }
+  },0);
+  return '<div id="carteira-corpo" style="max-width:980px;margin:0 auto"><div style="padding:28px;color:#5a6b8c">Abrindo sua carteira…</div></div>';
+}
+async function carteiraConexao(provedor,acao){
+  try{ const d=await apiPOST('/api/carteira/conexao',{provedor,acao}); toast(d.mensagem||'Pronto.'); showView('carteira'); }
+  catch(e){ toast(e.message||'Não foi possível.'); }
+}
+
 function showView(view){
   /* Plataforma (Empresas e Assinaturas): só allowlist do servidor. */
   if(view==='plataforma-empresas' && !(currentUser && currentUser.plataforma_admin)){ toast('Área da plataforma: somente o administrador da plataforma acessa.'); view='dashboard'; }
@@ -3104,7 +3173,7 @@ function showView(view){
     imoveis: renderImoveis, 'fichas-tecnicas': renderFichasTecnicas, 'ordens-servico': renderOrdensServico,
     producao: renderProducao, vendas: renderVendas, comandas: renderComandas, pedidos: renderPedidosEncomendas, 'comandas-mesas': renderComandasMesas, 'producao-controle': renderProducaoControle, pdv: ()=>{ renderCaixa(); const _c=document.getElementById('content'); if(_c && !_c.querySelector('.aviso-pdv-balcao')) _c.insertAdjacentHTML('afterbegin','<div class="aviso-pdv-balcao" style="background:#e8eefc;border:1px solid #b9c8ee;color:#092d73;border-radius:10px;padding:10px 14px;margin-bottom:12px;font-weight:600">PDV — Balcão: venda rápida no balcão, com autenticação no caixa.</div>'); }, notas: renderNotasEmissao, 'clientes-crm': renderClientesCrm,
     'pedidos-site': renderPedidosSite, atendimento: renderAtendimento, 'site-stats': renderSiteStats, 'site-clientes': renderSiteClientes, 'site-pedidos': renderSitePedidos, eventos: renderEventos, estoque: renderEstoque, 'estoque-wms': renderEstoque, compras: renderCompras, devolucoes: renderDevolucoes, 'fluxo-caixa': renderFluxoCaixa, conciliacao: renderConciliacao, auditoria: renderAuditoria,
-    movimentos: renderMovimentos, remessas: renderRemessas, contas: renderContas, financeiro: renderFinanceiroFornecedores,
+    movimentos: renderMovimentos, remessas: renderRemessas, contas: renderContas, carteira: renderCarteira, financeiro: renderFinanceiroFornecedores,
     tesouraria: renderTesouraria, 'tesouraria-bancos': renderTesourariaBancos, 'caixas-adm': renderCaixasAdm, 'configuracoes': renderConfiguracoes, 'acesso-remoto': renderAcessoRemoto, 'notas-fiscais': renderNotasFiscais, autorizacoes: renderAutorizacoes,
     ponto: renderPonto, ferias: renderFerias, holerites: renderHolerites, rescisao: renderRescisao,
     'documentos-rh': renderDocumentosRH, logistica: renderLogistica, frota: renderFrotaVeiculos, checklists: renderChecklists, chamados: renderChamados, 'protocolo-entregas': renderProtocoloEntregas,
