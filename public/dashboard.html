@@ -19146,5 +19146,57 @@ window.gerarEventosEsocial = gerarEventosEsocial; window.carregarEventosEsocial 
 <script src="/i18n.js?v=20261214-logo" defer></script>
 <script src="/pwa.js" defer></script>
 <script src="/voz.js" defer></script>
+
+<!-- Painel do agente embutido (regra Leandro 19/12): abre dentro das
+     margens do painel, sem janela/aba nova. ADM e financeiro com
+     permissão; interruptor em Financeiro → Carteira LcA. -->
+<style>
+#agente-fab{position:fixed;right:18px;bottom:18px;z-index:1200;background:linear-gradient(135deg,#071b4d,#0d2f7a);color:#f5d98b;border:2px solid #c7a66a;border-radius:999px;padding:12px 18px;font-weight:800;cursor:pointer;box-shadow:0 8px 24px rgba(7,27,77,.35)}
+#agente-drawer{position:fixed;top:0;right:0;height:100dvh;width:min(400px,100vw);max-width:100vw;z-index:1201;background:#fff;border-left:3px solid #c7a66a;box-shadow:-12px 0 32px rgba(7,27,77,.25);display:none;flex-direction:column;box-sizing:border-box}
+#agente-drawer.aberto{display:flex}
+#agente-drawer header{background:linear-gradient(135deg,#071b4d,#0d2f7a);color:#fff;padding:14px 16px;display:flex;align-items:center;gap:10px}
+#agente-drawer header b{color:#f5d98b}
+#agente-msgs{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px;background:#f4f6fc}
+.agente-msg{max-width:88%;padding:10px 12px;border-radius:14px;font-size:14px;line-height:1.45;white-space:pre-wrap;word-break:break-word}
+.agente-msg.eu{align-self:flex-end;background:#071b4d;color:#fff;border-bottom-right-radius:4px}
+.agente-msg.ele{align-self:flex-start;background:#fff;border:1px solid #e3e8f5;color:#16233f;border-bottom-left-radius:4px}
+#agente-form{display:flex;gap:8px;padding:12px;border-top:1px solid #e3e8f5;background:#fff}
+#agente-input{flex:1;border:1px solid #c9d4ee;border-radius:999px;padding:11px 14px;font-size:15px;min-width:0}
+#agente-enviar{background:#c7a66a;color:#071b4d;border:none;border-radius:999px;padding:11px 18px;font-weight:800;cursor:pointer}
+.agente-chips{display:flex;flex-wrap:wrap;gap:6px;padding:0 14px 10px;background:#f4f6fc}
+.agente-chips button{border:1px solid #c9d4ee;background:#fff;color:#071b4d;border-radius:999px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer}
+@media(max-width:760px){#agente-drawer{width:100vw}#agente-fab{right:12px;bottom:12px}}
+</style>
+<button id="agente-fab" type="button" onclick="agenteAbrir()">🤖 Agente</button>
+<aside id="agente-drawer" aria-label="Agente da empresa">
+  <header><span style="font-size:22px">🤖</span><div style="flex:1"><b>Agente da empresa</b><div style="font-size:12px;opacity:.85">Dentro do painel · só leitura · dados reais ou “sem dados”</div></div>
+  <button type="button" onclick="agenteFechar()" style="background:none;border:none;color:#fff;font-size:20px;cursor:pointer" aria-label="Fechar">✕</button></header>
+  <div id="agente-msgs"></div>
+  <div class="agente-chips">
+    <button type="button" onclick="agentePerguntar('resumo do ambiente')">Resumo</button>
+    <button type="button" onclick="agentePerguntar('agenda')">Agenda</button>
+    <button type="button" onclick="agentePerguntar('vencimentos')">Vencimentos</button>
+    <button type="button" onclick="agentePerguntar('pedidos')">Pedidos</button>
+    <button type="button" onclick="agentePerguntar('carteira')">Carteira</button>
+  </div>
+  <form id="agente-form" onsubmit="return agenteEnviar(event)">
+    <input id="agente-input" type="text" placeholder="Pergunte ao agente…" autocomplete="off" maxlength="500">
+    <button id="agente-enviar" type="submit">Enviar</button>
+  </form>
+</aside>
+<script>
+function agenteMsg(texto, eu){ var box=document.getElementById('agente-msgs'); var d=document.createElement('div'); d.className='agente-msg '+(eu?'eu':'ele'); d.textContent=texto; box.appendChild(d); box.scrollTop=box.scrollHeight; }
+function agenteAbrir(){ document.getElementById('agente-drawer').classList.add('aberto');
+  if(!document.getElementById('agente-msgs').children.length) agenteMsg('Olá! Pergunte sobre agenda, tarefas, vencimentos, pedidos, clientes, funcionários, carteira ou peça o resumo do ambiente. Se o agente estiver desligado, o ADM ou o financeiro com permissão liga em Financeiro → Carteira LcA.', false);
+  setTimeout(function(){ var i=document.getElementById('agente-input'); if(i) i.focus(); }, 60); }
+function agenteFechar(){ document.getElementById('agente-drawer').classList.remove('aberto'); }
+async function agentePerguntar(pergunta){
+  agenteMsg(pergunta, true);
+  try{ var d=await apiPOST('/api/agente/perguntar',{pergunta:pergunta}); agenteMsg(d.resposta||d.erro||'Sem dados.', false); }
+  catch(e){ agenteMsg((e&&e.message)||'Não consegui responder agora.', false); }
+}
+function agenteEnviar(ev){ ev.preventDefault(); var i=document.getElementById('agente-input'); var q=(i.value||'').trim(); if(!q) return false; i.value=''; agentePerguntar(q); return false; }
+document.addEventListener('keydown',function(e){ if(e.key==='Escape') agenteFechar(); });
+</script>
 </body>
 </html>

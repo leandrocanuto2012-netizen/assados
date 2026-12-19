@@ -5289,6 +5289,64 @@ app.get('/api/conector/v1/ambiente', async (req, res) => {
   res.json({ sucesso: true, ambiente });
 });
 
+// Painel do agente embutido no dashboard (regra Leandro 19/12): conversa
+// dentro das margens do painel, sem janela nova. Sessão do ADM ou do
+// financeiro com permissão; interruptor desligado = 403. Resposta
+// determinística a partir dos dados reais da empresa logada — sem dado,
+// "sem dados", nunca inventado. Somente leitura.
+app.post('/api/agente/perguntar', (req, res) => {
+  const ctx = exigirCarteira(req, res); if (!ctx) return;
+  const { empresa, est } = ctx;
+  if (est.agente.ligado !== true) {
+    return res.status(403).json({ sucesso: false, agente_desligado: true, erro: 'Agente desligado. Ligue o agente em Financeiro → Carteira LcA para conversar com ele.' });
+  }
+  const pergunta = String((req.body || {}).pergunta || '').trim().slice(0, 500);
+  if (!pergunta) return res.status(400).json({ sucesso: false, erro: 'Escreva uma pergunta para o agente.' });
+  const p = pergunta.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const fatias = fatiasAgente(empresa.id, ['agenda', 'tarefas', 'vencimentos', 'pedidos', 'clientes', 'funcionarios']);
+  const diag = diagnosticoConectorIa(empresa);
+  const brl = (v) => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  let resposta;
+  if (/agenda|compromisso|reuniao/.test(p)) {
+    resposta = fatias.agenda.length
+      ? 'Próximos compromissos:\n' + fatias.agenda.slice(0, 10).map(c => '• ' + c.titulo + ' — ' + String(c.data_hora).slice(0, 16).replace('T', ' ')).join('\n')
+      : 'Sem dados: nenhum compromisso na agenda nos próximos 30 dias.';
+  } else if (/tarefa|pendencia|post/.test(p)) {
+    resposta = fatias.tarefas.length
+      ? 'Tarefas/lembretes recentes:\n' + fatias.tarefas.slice(0, 10).map(t => '• ' + t.titulo).join('\n')
+      : 'Sem dados: nenhuma tarefa registrada.';
+  } else if (/venc|conta|pagar|receber|boleto/.test(p)) {
+    const v = fatias.vencimentos || {};
+    const j7 = v.a_vencer_7d || {}, j30 = v.a_vencer_30d || {};
+    resposta = (j30.a_pagar || j30.a_receber)
+      ? 'Vencimentos: a pagar ' + brl(j7.a_pagar) + ' em 7 dias (' + brl(j30.a_pagar) + ' em 30) e a receber ' + brl(j7.a_receber) + ' em 7 dias (' + brl(j30.a_receber) + ' em 30).'
+      : 'Sem dados: nenhuma conta a vencer nos próximos 30 dias.';
+  } else if (/pedido|loja|encomenda/.test(p)) {
+    resposta = fatias.pedidos.total
+      ? 'Pedidos da loja: ' + fatias.pedidos.total + ' no total. Recentes:\n' + fatias.pedidos.recentes.slice(0, 5).map(x => '• #' + x.numero + ' — ' + (x.status || '') + ' — ' + brl(x.total)).join('\n')
+      : 'Sem dados: nenhum pedido da loja registrado.';
+  } else if (/cliente/.test(p)) {
+    resposta = fatias.clientes.total
+      ? 'Clientes: ' + fatias.clientes.total + ' cadastrados, ' + fatias.clientes.ativos + ' ativos.'
+      : 'Sem dados: nenhum cliente cadastrado.';
+  } else if (/funcionario|equipe|colaborador/.test(p)) {
+    resposta = fatias.funcionarios.total
+      ? 'Funcionários: ' + fatias.funcionarios.total + ' no total (' + Object.entries(fatias.funcionarios.por_cargo).map(([c, n]) => c + ': ' + n).join(', ') + ').'
+      : 'Sem dados: nenhum funcionário cadastrado.';
+  } else if (/saldo|carteira|cora|asaas|infinite/.test(p)) {
+    resposta = 'Carteira: Cora ' + est.cora.status + ', Asaas ' + est.asaas.status + ', InfinitePay ' + est.infinitepay.status + '. Saldo só aparece com conta conectada — nada inventado.';
+  } else if (/venda|faturamento|estoque|resumo|ambiente|geral|como (esta|vai)/.test(p)) {
+    const fat = diag && diag.faturamento ? diag.faturamento.mes_atual : null;
+    resposta = 'Ambiente de ' + nomePublicoEmpresa(empresa.id) + ': '
+      + (fat != null ? 'faturamento do mês ' + brl(fat) + '; ' : 'sem dados de faturamento; ')
+      + fatias.pedidos.total + ' pedido(s) na loja, ' + fatias.clientes.ativos + ' cliente(s) ativo(s), '
+      + fatias.funcionarios.total + ' funcionário(s), ' + fatias.agenda.length + ' compromisso(s) próximos.';
+  } else {
+    resposta = 'Posso responder sobre agenda, tarefas, vencimentos, pedidos, clientes, funcionários, carteira e resumo do ambiente. Pergunte, por exemplo: "quais os próximos vencimentos?"';
+  }
+  res.json({ sucesso: true, resposta, empresa: { id: Number(empresa.id), nome: nomePublicoEmpresa(empresa.id) } });
+});
+
 
 // --- Webhooks do conector (eventos reais, HMAC, fila com retry) ---
 // Cadastro pelo ADM (ou funcionário com pode_webhooks, só os dele):

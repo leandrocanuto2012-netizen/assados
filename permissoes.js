@@ -442,6 +442,9 @@ const POLITICA = {
   // Carteira LcA + interruptor do agente: o handler decide — ADM e
   // financeiro com permissão (cargo ou liberado) usam; resto, 403.
   'carteira': { ler: null, escrever: null },
+  // Painel do agente embutido: o handler decide — ADM e financeiro
+  // com permissão conversam; interruptor desligado corta com 403.
+  'agente': { ler: null, escrever: null },
   'seg-corporativa': { ler: MODULOS_SEG_CORPORATIVA, escrever: MODULOS_SEG_CORPORATIVA },
   // Segmentos novos: leitura sensível (membro/dízimo, morador/taxa,
   // inquilino/aluguel) só perfil do segmento/financeiro/gerente/ADM;

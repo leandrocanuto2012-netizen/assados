@@ -83,4 +83,17 @@ test('ambiente exige escopo, isola empresa e catálogo público só vitrine', as
   assert.equal((await api('/api/conector/v1/ambiente',{chave:comAmb.json.chave})).status,403,'financeiro desligou corta');
   await api('/api/carteira/agente',{method:'POST',token:tokFin,body:{ligado:true}});
   assert.equal((await api('/api/conector/v1/ambiente',{chave:comAmb.json.chave})).status,200,'financeiro religou volta');
+  // Painel do agente embutido: conversa na sessão, dentro do painel.
+  assert.equal((await api('/api/agente/perguntar',{method:'POST',body:{pergunta:'resumo'}})).status,401,'sem sessão');
+  assert.equal((await api('/api/agente/perguntar',{method:'POST',token:tokOp,body:{pergunta:'resumo'}})).status,403,'operador não conversa');
+  assert.equal((await api('/api/agente/perguntar',{method:'POST',token,body:{pergunta:'  '}})).status,400,'pergunta vazia');
+  const resp=await api('/api/agente/perguntar',{method:'POST',token,body:{pergunta:'resumo do ambiente'}});
+  assert.equal(resp.status,200,JSON.stringify(resp.json)); assert.ok(resp.json.resposta.includes('Agente Teste'),'resposta da própria empresa');
+  const respFin=await api('/api/agente/perguntar',{method:'POST',token:tokFin,body:{pergunta:'quais os vencimentos?'}});
+  assert.equal(respFin.status,200); assert.ok(/Sem dados|Vencimentos/.test(respFin.json.resposta),'honesto sem inventar');
+  await api('/api/carteira/agente',{method:'POST',token,body:{ligado:false}});
+  const desligadoPainel=await api('/api/agente/perguntar',{method:'POST',token,body:{pergunta:'agenda'}});
+  assert.equal(desligadoPainel.status,403,'desligado não conversa'); assert.equal(desligadoPainel.json.agente_desligado,true);
+  const dash=fs.readFileSync(path.join(RAIZ,'public','dashboard.html'),'utf8');
+  assert.ok(dash.includes('agente-drawer')&&dash.includes('agente-fab'),'drawer embutido no painel');
 });
