@@ -235,6 +235,8 @@ const ROTAS_PUBLICAS = [
   // A rota valida tudo e tem limite anti-abuso por IP no servidor.
   { metodo: 'POST', re: /^\/api\/cadastro-empresa$/ },
   { metodo: 'POST', re: /^\/api\/cadastro-empresa\/confirmar$/ },
+  // Confirmar empresa pelo número no login: só número+nome público.
+  { metodo: 'POST', re: /^\/api\/login\/confirmar-empresa$/ },
   { metodo: 'POST', re: /^\/api\/senha\/solicitar$/ },
   { metodo: 'POST', re: /^\/api\/logout$/ },
   { metodo: 'POST', re: /^\/api\/bot\/webhook$/ },

@@ -75,7 +75,7 @@ input:focus,select:focus{border-color:#d4a72c;box-shadow:0 0 0 3px rgba(212,167,
       <option value="essencial">Essencial — plano a definir com a equipe (empresa única, loja online)</option>
       <option value="completo">Completo — plano a definir com a equipe (filiais, segmentos avançados, grupo)</option>
     </select>
-    <label for="segmento">Segmento da empresa (pode trocar depois em Configurações)</label>
+    <label for="segmento">Segmento da empresa (atenção: depois de escolhido, só o administrador master altera)</label>
     <select id="segmento">
       <option value="">Escolher depois</option>
       <option value="acougue">Açougue e Casa de Carnes</option>
@@ -170,6 +170,35 @@ document.getElementById('formCadastro').addEventListener('submit', async functio
       '\n' + t('Matrícula:') + ' ' + (j.matricula || dados.matricula) +
       ((j.empresa && j.empresa.trial_ate) ? '\n' + t('Período grátis até:') + ' ' + String(j.empresa.trial_ate).split('-').reverse().join('/') : '') +
       '\n\n' + t('Agora entre com a matrícula e a senha que você cadastrou.');
+    // Cartão de identidade LcA/EDRAS: número em destaque, sem senha.
+    var cartao = j.cartao_identidade || (j.empresa ? { numero_empresa: j.empresa.id, nome_empresa: j.empresa.nome, matricula_adm: j.matricula || dados.matricula } : null);
+    if (cartao && cartao.numero_empresa) {
+      var textoCartao = 'LcA Dash AI · LcA-ERP + EDRAS 360°\nCARTÃO DE IDENTIDADE DA EMPRESA\nNúmero da empresa: ' + cartao.numero_empresa + '\nEmpresa: ' + (cartao.nome_empresa || '') + '\nMatrícula do administrador: ' + (cartao.matricula_adm || '') + '\nAcesso: ' + location.origin + '/login.html\nNo login: digite o número, clique em Confirmar empresa e confira o nome. A senha não vai neste cartão.';
+      var box = document.createElement('div');
+      box.style.cssText = 'margin-top:14px;background:linear-gradient(145deg,#123a8f,#0a1f52);border:1px solid rgba(212,167,44,.6);border-radius:16px;padding:18px;text-align:left;color:#fff';
+      box.innerHTML = '<div style="font-size:11px;letter-spacing:.08em;color:#f3cf69;font-weight:800">LcA Dash AI · LcA-ERP + EDRAS 360°</div>'
+        + '<div style="font-size:13px;margin-top:8px;color:#b9c6e2">Número da empresa</div>'
+        + '<div style="font-size:44px;font-weight:800;line-height:1;color:#f3cf69">' + cartao.numero_empresa + '</div>'
+        + '<div style="font-size:16px;font-weight:700;margin-top:6px"></div>'
+        + '<div style="font-size:13px;color:#b9c6e2;margin-top:4px">Matrícula do administrador: <b style="color:#fff"></b></div>'
+        + '<div style="font-size:12px;color:#9fb0cf;margin-top:8px">Guarde e mande ao administrador. No login, digite o número, clique em Confirmar empresa e confira o nome. A senha não vai no cartão.</div>';
+      box.children[3].textContent = cartao.nome_empresa || '';
+      box.querySelector('b').textContent = cartao.matricula_adm || '';
+      ok.parentNode.insertBefore(box, ok.nextSibling);
+      var baixar = document.createElement('a');
+      baixar.className = 'btn-entrar'; baixar.style.cssText = 'display:block;text-align:center;line-height:52px;text-decoration:none;margin-top:10px';
+      baixar.textContent = 'Baixar cartão de identidade';
+      baixar.download = 'cartao-identidade-empresa-' + cartao.numero_empresa + '.txt';
+      baixar.href = URL.createObjectURL(new Blob([textoCartao], { type: 'text/plain;charset=utf-8' }));
+      box.parentNode.insertBefore(baixar, box.nextSibling);
+      if (navigator.share) {
+        var compartilhar = document.createElement('button');
+        compartilhar.className = 'btn-entrar'; compartilhar.style.marginTop = '10px';
+        compartilhar.textContent = 'Compartilhar cartão';
+        compartilhar.onclick = function () { navigator.share({ title: 'Cartão de identidade da empresa', text: textoCartao }).catch(function () {}); };
+        baixar.parentNode.insertBefore(compartilhar, baixar.nextSibling);
+      }
+    }
     var a = document.createElement('a');
     a.href = '/login.html';
     a.className = 'btn-entrar';

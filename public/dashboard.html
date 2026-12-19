@@ -11415,7 +11415,18 @@ async function renderConfiguracoes(){
           </ol>
         </div>` : ''}
         <div class="form-grid">
-          <div class="form-group"><label>Segmento da empresa</label><select id="cfgSegmento" onchange="atualizarMapaSegmento()">${opcoesSegmento}</select></div>
+          <div class="form-group"><label>Segmento da empresa ${cfg.segmento_travado ? '(travado)' : ''}</label><select id="cfgSegmento" onchange="atualizarMapaSegmento()" ${cfg.segmento_travado ? 'disabled' : ''}>${opcoesSegmento}</select>
+          ${cfg.segmento_travado ? '<p class="card-sub" style="margin:6px 0 0">Segmento já definido: só o administrador master altera, com backup e adaptação das tabelas — ou abra outra conta para o novo segmento.</p>' : (segmentoSalvo ? '<p class="card-sub" style="margin:6px 0 0">Você é o administrador master: pode alterar o segmento (fica auditado).</p>' : '<p class="card-sub" style="margin:6px 0 0">Atenção: depois de escolhido, o segmento fica travado para o ADM da empresa.</p>')}</div>
+          <div class="form-group"><label>Cartão de identidade da empresa (LcA/EDRAS)</label>
+            <div style="background:linear-gradient(145deg,#123a8f,#0a1f52);border:1px solid rgba(212,167,44,.6);border-radius:14px;padding:14px;color:#fff">
+              <div style="font-size:11px;letter-spacing:.08em;color:#f3cf69;font-weight:800">LcA Dash AI · LcA-ERP + EDRAS 360°</div>
+              <div style="font-size:12px;color:#b9c6e2;margin-top:6px">Número da empresa</div>
+              <div style="font-size:38px;font-weight:800;line-height:1;color:#f3cf69">${cfg.numero_empresa || ''}</div>
+              <div style="font-size:13px;color:#b9c6e2;margin-top:6px">Matrícula do administrador: <b style="color:#fff">${escaparHtmlIntegracao((cfg.cartao_identidade && cfg.cartao_identidade.matricula_adm) || a.matricula || '')}</b></div>
+              <div style="font-size:12px;color:#9fb0cf;margin-top:6px">No login: número + Confirmar empresa + conferir o nome. Sem senha no cartão.</div>
+            </div>
+            <div class="form-actions"><button class="btn btn-secondary" onclick="baixarCartaoIdentidade()"><i data-lucide="id-card"></i> Baixar / reemitir cartão</button></div>
+          </div>
           ${empresaIdSessaoLogo()===1 ? `<div class="form-group"><label>Logo pronta</label><select id="cfgLogoPronta" onchange="aplicarLogoSelecionada(this.value)">${opcoesLogoPronta}</select></div>` : `<div class="form-group"><label>Logo da empresa</label><p class="card-sub" style="margin:0">Envie a logo da sua empresa no campo abaixo. Sem logo enviada, vale a marca neutra do LcA-ERP.</p></div>`}
           <div class="form-group" style="grid-column:1/-1"><label>Enviar nova logo (PNG, JPG, WEBP ou GIF — até 500 KB)</label><input id="cfgLogoArquivo" type="file" accept="image/png,image/jpeg,image/webp,image/gif" onchange="aoEscolherLogoArquivo(this)"></div>
           <div class="form-group" style="grid-column:1/-1"><label>Prévia da logo</label><img id="cfgLogoPrevia" style="max-height:90px;max-width:260px;object-fit:contain;background:#f1f5f9;border-radius:8px" ${logoSalva ? `src="${escaparHtmlIntegracao(logoSalva)}"` : ''} alt="Prévia da logo"></div>
@@ -11561,6 +11572,17 @@ async function salvarModulosEmpresa(){
     toast('Módulos salvos. O menu já mostra só os ativos.');
     atualizarMapaSegmento();
   } else toast((r && r.erro) || 'Não foi possível salvar os módulos.', 'error');
+}
+async function baixarCartaoIdentidade(){
+  const r = await apiGET('/api/admin/cartao-identidade');
+  const c = r && r.cartao_identidade;
+  if (!c){ toast((r && r.erro) || 'Não foi possível emitir o cartão.', 'error'); return; }
+  const texto = 'LcA Dash AI · LcA-ERP + EDRAS 360°\nCARTÃO DE IDENTIDADE DA EMPRESA\nNúmero da empresa: ' + c.numero_empresa + '\nEmpresa: ' + (c.nome_empresa || '') + '\nMatrícula do administrador: ' + (c.matricula_adm || '') + '\nAcesso: ' + location.origin + '/login.html\nNo login: digite o número, clique em Confirmar empresa e confira o nome. A senha não vai neste cartão.';
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([texto], { type: 'text/plain;charset=utf-8' }));
+  a.download = 'cartao-identidade-empresa-' + c.numero_empresa + '.txt';
+  document.body.appendChild(a); a.click(); a.remove();
+  toast('Cartão de identidade emitido (sem senha).');
 }
 async function publicarSegmentoLogo(){
   const segmento = document.getElementById('cfgSegmento')?.value || '';

@@ -55,8 +55,15 @@ input:focus{border-color:#d4a72c;box-shadow:0 0 0 3px rgba(212,167,44,.18)}
   <div class="marca"><div class="marca-icone">LcA</div><h1>Entrar no <span class="dourado">LcA-ERP</span></h1></div>
   <p class="sub">Portal da equipe — acesso com empresa, matrícula e senha</p>
   <div id="wrapNomeEmpresa">
-    <label>Empresa (nome ou código)</label>
-    <input id="nomeEmpresaLogin" placeholder="Digite o nome ou código da sua empresa" autocomplete="off" maxlength="200">
+    <label>Empresa (número do cartão ou nome)</label>
+    <input id="nomeEmpresaLogin" placeholder="Digite o número da empresa (ex.: 56) ou o nome" autocomplete="off" maxlength="200" inputmode="text">
+    <button class="btn-secundario" type="button" id="btnConfirmarEmpresa" onclick="confirmarEmpresaLogin()">Confirmar empresa</button>
+    <div id="empresaConfirmadaBox" style="display:none;margin-top:10px;background:rgba(212,167,44,.10);border:1px solid rgba(212,167,44,.45);border-radius:12px;padding:12px">
+      <div style="font-size:12px;color:#9fb0cf">Confira o nome da empresa:</div>
+      <div id="empresaConfirmadaNome" style="font-size:17px;font-weight:800;color:#fff;margin:4px 0"></div>
+      <div style="font-size:12px;color:#9fb0cf">Se o nome estiver errado, não entre — corrija o número.</div>
+      <button class="btn-secundario" type="button" id="btnEhMinhaEmpresa" onclick="aceitarEmpresaConfirmada()">É a minha empresa</button>
+    </div>
   </div>
   <label id="lblMat">Matrícula</label>
   <input id="mat" placeholder="Informe sua matrícula" autocomplete="username">
@@ -101,6 +108,39 @@ function sair(){
 }
 
 var desafio2FA=null;
+var empresaConfirmadaLogin=false;
+function travarMatriculaSenha(travar){
+  ['mat','sen','btnEntrar'].forEach(function(id){ var el=document.getElementById(id); if(el) el.disabled=!!travar; });
+}
+travarMatriculaSenha(true);
+document.getElementById('nomeEmpresaLogin').addEventListener('input',function(){
+  empresaConfirmadaLogin=false; travarMatriculaSenha(true);
+  document.getElementById('empresaConfirmadaBox').style.display='none';
+});
+async function confirmarEmpresaLogin(){
+  var bruto=document.getElementById('nomeEmpresaLogin').value.trim();
+  var err=document.getElementById('error'); err.textContent='';
+  if(!bruto){ err.textContent='Digite o número da empresa (como está no cartão) ou o nome dela.'; return; }
+  var box=document.getElementById('empresaConfirmadaBox');
+  var nomeEl=document.getElementById('empresaConfirmadaNome');
+  if(/^\d+$/.test(bruto)){
+    try{
+      var r=await fetch('/api/login/confirmar-empresa',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({numero_empresa:bruto}),cache:'no-store'});
+      var j=await r.json().catch(function(){return {};});
+      if(!r.ok||!j.sucesso) throw new Error(j.erro||'Empresa não encontrada com esse número.');
+      nomeEl.textContent=j.numero_empresa+' — '+j.nome_empresa;
+      box.style.display='block';
+    }catch(e){ box.style.display='none'; err.textContent=e.message; }
+  }else{
+    nomeEl.textContent=bruto;
+    box.style.display='block';
+  }
+}
+function aceitarEmpresaConfirmada(){
+  empresaConfirmadaLogin=true; travarMatriculaSenha(false);
+  document.getElementById('ok').textContent='Empresa confirmada. Agora informe matrícula e senha.';
+  document.getElementById('mat').focus();
+}
 function concluirLogin(j){
   const err=document.getElementById('error');
   const ok=document.getElementById('ok');
@@ -202,7 +242,8 @@ async function fazerLogin(){
   const ok=document.getElementById('ok');
   const btn=document.getElementById('btnEntrar');
   err.textContent=''; ok.textContent='';
-  if(!empresa||!mat||!sen){ err.textContent='Informe a empresa (nome ou código), a matrícula e a senha.'; return; }
+  if(!empresaConfirmadaLogin){ err.textContent='Primeiro confirme a empresa: digite o número, clique em Confirmar empresa e confira o nome.'; return; }
+  if(!empresa||!mat||!sen){ err.textContent='Informe a empresa (número ou nome), a matrícula e a senha.'; return; }
   btn.disabled=true; btn.textContent='Entrando...';
   err.textContent='';
   try{
@@ -252,7 +293,7 @@ document.getElementById('codLiberacao').addEventListener('keydown',function(e){
   if(e.key==='Enter') fazerLogin();
 });
 document.getElementById('nomeEmpresaLogin').addEventListener('keydown',function(e){
-  if(e.key==='Enter') fazerLogin();
+  if(e.key==='Enter'){ e.preventDefault(); confirmarEmpresaLogin(); }
 });
 
 // Só redireciona se já estiver logado E o usuário clicar, não automático agressivo

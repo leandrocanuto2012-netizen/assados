@@ -1383,6 +1383,50 @@ function textoConfereLogin(valor, digitado) {
   const alvo = normalizarNomeEmpresaLogin(digitado);
   return !!alvo && normalizarNomeEmpresaLogin(valor) === alvo;
 }
+
+// ===== TRAVA DE SEGMENTO (regra Leandro 19/12/2026) =====
+// Segmento escolhido uma vez não muda pela mão do ADM da empresa:
+// trocar sem backup/adaptação quebra login e painel (fica o painel do
+// segmento anterior). Só o administrador master altera, com auditoria;
+// alternativa do cliente é abrir outra conta. Primeira seleção livre.
+const MSG_SEGMENTO_TRAVADO = 'O segmento desta empresa já foi definido e não pode ser alterado pelo administrador da empresa. Para trocar de segmento, fale com o administrador master: a troca exige backup e adaptação das tabelas. Se preferir, abra outra conta para o novo segmento.';
+function segmentoDefinidoEmpresa(empresaId) {
+  const id = empresaIdDe(empresaId);
+  const cfg = String(configSistema('empresa_segmento', id) || '').trim();
+  if (cfg) return cfg;
+  const empresa = (DB.empresas || []).find(e => Number(e && e.id) === id) || {};
+  if (String(empresa.segmento || '').trim()) return String(empresa.segmento).trim();
+  try {
+    const estado = JSON.parse(configSistema('primeiro_acesso_estado', id) || 'null');
+    if (estado && String(estado.segmento || '').trim()) return String(estado.segmento).trim();
+  } catch (e) { /* estado ilegível não define segmento */ }
+  return '';
+}
+function recusaTrocaSegmento(req, empresaId, segmentoNovo) {
+  const atual = segmentoDefinidoEmpresa(empresaId);
+  const novo = String(segmentoNovo || '').trim();
+  if (!atual || novo === atual) return null;
+  if (req && req.usuario && req.usuario.master === true) return null;
+  return { status: 403, erro: MSG_SEGMENTO_TRAVADO, segmento_atual: atual, segmento_travado: true };
+}
+// Cartão de identidade da empresa (LcA/EDRAS): número em destaque para
+// o funcionário entrar sem digitar o nome gigante. Nunca leva senha.
+function cartaoIdentidadeEmpresa(empresaId, matriculaAdm) {
+  const id = empresaIdDe(empresaId);
+  const empresa = (DB.empresas || []).find(e => Number(e && e.id) === id) || {};
+  const segmento = segmentoDefinidoEmpresa(id);
+  return {
+    numero_empresa: id,
+    nome_empresa: nomePublicoEmpresa(id),
+    razao_social: empresa.razao_social || empresa.nome || nomePublicoEmpresa(id),
+    matricula_adm: matriculaAdm || null,
+    segmento: segmento || null,
+    segmento_rotulo: segmento ? (SEGMENTOS_EMPRESA[segmento] || segmento) : null,
+    link_acesso: '/login.html',
+    identidade: 'LcA Dash AI · LcA-ERP + EDRAS 360°',
+    aviso: 'Guarde este cartão: no login, digite o número da empresa, clique em Confirmar empresa e confira o nome. A senha não vai no cartão.'
+  };
+}
 function slugLojaEmpresa(empresaId) {
   const id = empresaIdDe(empresaId);
   const base = slugBaseLoja(nomePublicoEmpresa(id));
@@ -5776,7 +5820,8 @@ app.post('/api/cadastro-empresa', async (req, res) => {
     empresa: { id: empresa.id, nome: empresa.nome, plano: empresa.plano, segmento: empresa.segmento },
     assinatura: resumoAssinatura(empresa, adm),
     matricula: adm.matricula,
-    mensagem: 'Conta criada! Participe do piloto grátis. Entre com a matrícula e a senha que você cadastrou.'
+    cartao_identidade: cartaoIdentidadeEmpresa(empresa.id, adm.matricula),
+    mensagem: 'Conta criada! Guarde o cartão de identidade da empresa e entre com o número dela, a matrícula e a senha que você cadastrou.'
   });
 });
 
@@ -5807,7 +5852,39 @@ app.post('/api/cadastro-empresa/confirmar', async (req, res) => {
   const empresa = (DB.empresas || []).find(e => Number(e.id) === Number(func.empresa_id));
   return res.json({ sucesso: true, confirmado: true, matricula: func.matricula,
     empresa: empresa ? { id: empresa.id, nome: empresa.nome } : null,
-    mensagem: 'Conta criada! Participe do piloto grátis. Entre com a matrícula e a senha que você cadastrou.' });
+    cartao_identidade: empresa ? cartaoIdentidadeEmpresa(empresa.id, func.matricula) : null,
+    mensagem: 'Conta criada! Guarde o cartão de identidade da empresa e entre com o número dela, a matrícula e a senha que você cadastrou.' });
+});
+
+
+// Confirmar empresa pelo NÚMERO (regra Leandro 19/12/2026): funcionário
+// digita o número, clica em Confirmar empresa e vê o NOME para conferir
+// antes de matrícula/senha. Só devolve número+nome (identidade pública
+// do cartão); número inexistente/inválido não vaza nada além do erro.
+const confirmarEmpresaPorIp = new Map();
+app.post('/api/login/confirmar-empresa', (req, res) => {
+  const ip = String(req.ip || (req.headers && req.headers['x-forwarded-for']) || 'sem-ip').split(',')[0].trim();
+  const agoraMs = Date.now();
+  const recentes = (confirmarEmpresaPorIp.get(ip) || []).filter(t => agoraMs - t < 3600000);
+  if (recentes.length >= 120) return res.status(429).json({ sucesso: false, erro: 'Muitas tentativas. Aguarde alguns minutos e tente de novo.' });
+  recentes.push(agoraMs); confirmarEmpresaPorIp.set(ip, recentes);
+  const bruto = String((req.body && (req.body.numero_empresa ?? req.body.empresa_numero ?? req.body.numero)) ?? '').trim();
+  if (!/^\d{1,9}$/.test(bruto) || Number(bruto) <= 0) {
+    return res.status(400).json({ sucesso: false, erro: 'Digite o número da empresa (só números, como está no cartão de identidade).' });
+  }
+  const id = Number(bruto);
+  const existe = id === EMPRESA_PADRAO || (DB.empresas || []).some(e => Number(e && e.id) === id);
+  if (!existe) return res.status(404).json({ sucesso: false, erro: 'Empresa não encontrada com esse número. Confira o número no cartão de identidade e tente de novo.' });
+  return res.json({ sucesso: true, numero_empresa: id, nome_empresa: nomePublicoEmpresa(id),
+    mensagem: 'Confira: esta é a sua empresa? Se o nome estiver errado, não entre — corrija o número.' });
+});
+// Reemitir o cartão de identidade: só ADM total da própria empresa
+// (master visitando também), sem senha no cartão.
+app.get('/api/admin/cartao-identidade', (req, res) => {
+  if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador da empresa emite o cartão de identidade.' });
+  const empresaId = empresaIdDe(req);
+  const adm = daEmpresa(req, DB.funcionarios || []).find(f => ehAdminTotal(f) && String(f.status || '').toUpperCase() !== 'INATIVO');
+  return res.json({ sucesso: true, cartao_identidade: cartaoIdentidadeEmpresa(empresaId, adm ? adm.matricula : null) });
 });
 
 // Validação real da senha de confirmação (o front chamava este endpoint,
@@ -21304,6 +21381,7 @@ app.get('/api/primeiro-acesso', (req, res) => {
     master: !!(req.usuario && req.usuario.master === true),
     concluido: estado.concluido === true,
     segmento: segmento || null,
+    segmento_travado: !!segmento && !(req.usuario && req.usuario.master === true),
     segmentos: SEGMENTOS_EMPRESA,
     modulos: estado.concluido === true && Array.isArray(estado.modulos) ? comModulosTipicosDoSegmento(comModulosUniversais(estado.modulos), segmento) : (Array.isArray(estado.modulos) ? estado.modulos : []),
     modulos_universais: MODULOS_UNIVERSAIS_SRV,
@@ -21346,7 +21424,9 @@ app.post('/api/primeiro-acesso/concluir', async (req, res) => {
   }
   // Limite suave de plano: segmento avançado novo é do Completo (mesma
   // regra das Configurações); o segmento já publicado continua valendo.
-  const segmentoAtual = String(configSistema('empresa_segmento', empresaId) || '').trim();
+  const segmentoAtual = segmentoDefinidoEmpresa(empresaId);
+  const travaSeg = recusaTrocaSegmento(req, empresaId, segmento);
+  if (travaSeg) return res.status(travaSeg.status).json({ sucesso: false, erro: travaSeg.erro, segmento_atual: travaSeg.segmento_atual, segmento_travado: true });
   if (segmento !== segmentoAtual) {
     const recusa = recusaLimitePlano(req, 'segmento_avancado', { segmento });
     if (recusa) return res.status(recusa.status || 402).json({ sucesso: false, erro: recusa.mensagem || recusa.erro || 'Segmento avançado é do plano Completo.' });
@@ -21357,6 +21437,7 @@ app.post('/api/primeiro-acesso/concluir', async (req, res) => {
       if (erroSeg) throw erroSeg;
     }
     salvarConfigSistema('empresa_segmento', segmento, empresaId);
+    { const _e = (DB.empresas || []).find(e => Number(e && e.id) === empresaId); if (_e) _e.segmento = segmento; }
     if (segmento === 'seguranca_corporativa') garantirCargosSegurancaCorporativa(empresaId);
     garantirCargosSegmentoNovo(empresaId, segmento);
     const estado = {
@@ -21431,6 +21512,8 @@ app.post('/api/primeiro-acesso/modulos', async (req, res) => {
   const anterior = estadoPrimeiroAcesso(empresaId) || {};
   const segmento = String(b.segmento || anterior.segmento || configSistema('empresa_segmento', empresaId) || '').trim();
   if (!SEGMENTOS_EMPRESA[segmento]) return res.status(400).json({ sucesso: false, erro: 'Escolha o segmento da empresa.' });
+  const travaSegMod = recusaTrocaSegmento(req, empresaId, segmento);
+  if (travaSegMod) return res.status(travaSegMod.status).json({ sucesso: false, erro: travaSegMod.erro, segmento_atual: travaSegMod.segmento_atual, segmento_travado: true });
   const permitidos = catalogoGeralModulos(); // qualquer modulo, qualquer segmento
   let modulos = fecharDependenciasPrimeiroAcesso([...new Set((Array.isArray(b.modulos) ? b.modulos : []).map(m => String(m || '').trim()).filter(m => permitidos.includes(m)))], permitidos);
   /* Salvar sem selecionar nada alem dos fixos: padrao do segmento,
@@ -21465,14 +21548,17 @@ app.get('/api/admin/configuracoes', (req, res) => {
   const avisoConfig = (STATUS_BANCO.tabelas_com_erro || []).includes('configuracoes_sistema')
     ? 'As configurações ainda não estão ativadas neste servidor. Sem isso, o acesso remoto configurado não fica salvo após reiniciar. Avise o suporte da plataforma.'
     : null;
-  res.json({ sucesso: true, admin: adminSemSenha(admin), acesso_remoto_url: configSistema('acesso_remoto_url', empresaIdDe(req)), empresa_matriz: empresaMatriz(empresaIdDe(req)), empresa_segmento: configSistema('empresa_segmento', empresaIdDe(req)) || '', empresa_logo: configSistema('empresa_logo', empresaIdDe(req)) || '', empresa_categorias: lerCategoriasEmpresa(empresaIdDe(req)), loja_slug: slugLojaEmpresa(empresaIdDe(req)), loja_url: caminhoLojaEmpresa(empresaIdDe(req)), empresa_criado_em: (empresaAssinaturaDe(empresaIdDe(req)) || {}).criado_em || null, versao_registro: versaoAtualRegistro(req, 'configuracoes_empresa', empresaIdDe(req)), aviso_config: avisoConfig });
+  res.json({ sucesso: true, admin: adminSemSenha(admin), acesso_remoto_url: configSistema('acesso_remoto_url', empresaIdDe(req)), empresa_matriz: empresaMatriz(empresaIdDe(req)), empresa_segmento: segmentoDefinidoEmpresa(empresaIdDe(req)) || '', segmento_travado: !!segmentoDefinidoEmpresa(empresaIdDe(req)) && !(req.usuario && req.usuario.master === true), master: !!(req.usuario && req.usuario.master === true), numero_empresa: empresaIdDe(req), cartao_identidade: cartaoIdentidadeEmpresa(empresaIdDe(req), admin ? admin.matricula : null), empresa_logo: configSistema('empresa_logo', empresaIdDe(req)) || '', empresa_categorias: lerCategoriasEmpresa(empresaIdDe(req)), loja_slug: slugLojaEmpresa(empresaIdDe(req)), loja_url: caminhoLojaEmpresa(empresaIdDe(req)), empresa_criado_em: (empresaAssinaturaDe(empresaIdDe(req)) || {}).criado_em || null, versao_registro: versaoAtualRegistro(req, 'configuracoes_empresa', empresaIdDe(req)), aviso_config: avisoConfig });
 });
 app.post('/api/admin/configuracoes', async (req, res) => {
   if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador altera as Configurações.' });
   // Edição simultânea das configurações (segmento/logo/categorias):
   // versão velha = 409 em vez de uma aba sobrescrever a outra.
   if (!conferirVersaoRegistro(req, res, 'configuracoes_empresa', { id: empresaIdDe(req) })) return;
-  const admin = daEmpresa(req, DB.funcionarios || []).find(f => String(f.id) === String(req.usuario.id));
+  const admin = daEmpresa(req, DB.funcionarios || []).find(f => String(f.id) === String(req.usuario.id))
+    || (req.usuario && req.usuario.master === true
+      ? (DB.funcionarios || []).find(f => ehMasterFuncionario(f) && String(f.id) === String(req.usuario.id))
+      : null);
   if (!admin) return res.status(404).json({ sucesso: false, erro: 'Administrador não encontrado.' });
   const b = req.body || {};
   // Atualização parcial: dá para salvar só o acesso remoto sem
@@ -21534,7 +21620,9 @@ app.post('/api/admin/configuracoes', async (req, res) => {
     if (segmento && !SEGMENTOS_EMPRESA[segmento]) return res.status(400).json({ sucesso: false, erro: 'Segmento inválido.' });
     // Limite suave de plano: segmento avançado novo é do Completo.
     // O segmento já publicado continua valendo (só a troca é recusada).
-    const segmentoAtual = String(configSistema('empresa_segmento', empresaIdDe(req)) || '').trim();
+    const segmentoAtual = segmentoDefinidoEmpresa(empresaIdDe(req));
+    const travaSegCfg = recusaTrocaSegmento(req, empresaIdDe(req), segmento);
+    if (travaSegCfg) return res.status(travaSegCfg.status).json({ sucesso: false, erro: travaSegCfg.erro, segmento_atual: travaSegCfg.segmento_atual, segmento_travado: true });
     if (segmento && segmento !== segmentoAtual) {
       const recusa = recusaLimitePlano(req, 'segmento_avancado', { segmento });
       if (recusa) return res.status(403).json({ sucesso: false, plano_limite: true, erro: recusa });
@@ -21548,6 +21636,10 @@ app.post('/api/admin/configuracoes', async (req, res) => {
       }
     }
     salvarConfigSistema('empresa_segmento', segmento, empresaIdDe(req));
+    { const _e = (DB.empresas || []).find(e => Number(e && e.id) === empresaIdDe(req)); if (_e && segmento) _e.segmento = segmento; }
+    if (req.usuario && req.usuario.master === true && segmentoAtual && segmento && segmento !== segmentoAtual) {
+      registrarAuditoriaMaster('troca_segmento_empresa', req.usuario, empresaIdDe(req), req);
+    }
     if (segmento === 'seguranca_corporativa') { garantirCargosSegurancaCorporativa(empresaIdDe(req)); }
     if (garantirCargosSegmentoNovo(empresaIdDe(req), segmento).length || segmento === 'seguranca_corporativa') saveDB();
   }

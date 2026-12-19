@@ -1,0 +1,99 @@
+'use strict';
+/** Trava de segmento + cartão de identidade + login por número (19/12/2026).
+ * Executar: node --test testes/segmento-travado-cartao-api.test.js */
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const net = require('node:net'); const fs = require('node:fs');
+const os = require('node:os'); const path = require('node:path');
+const RAIZ = path.join(__dirname, '..');
+const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'assados-seg-cartao-'));
+const DATA_FILE = path.join(DIR, 'data.json');
+const SENHA = 'teste-segmento-123'; // sintética local
+let child = null, base = '', porta = 0, logs = '';
+const dormir = (ms) => new Promise(r => setTimeout(r, ms));
+function portaFree(){return new Promise((res,rej)=>{const s=net.createServer();s.on('error',rej);s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>res(p));});});}
+async function subir(){logs='';child=spawn(process.execPath,['server-supabase.js'],{cwd:RAIZ,env:{...process.env,PORT:String(porta),DATA_FILE,BACKUP_ENABLED:'false',SUPABASE_URL:'',SUPABASE_KEY:'',WHATSAPP_WEBHOOK_TOKEN:''},stdio:['ignore','pipe','pipe']});
+child.stdout.on('data',d=>logs+=d);child.stderr.on('data',d=>logs+=d);base=`http://127.0.0.1:${porta}`;
+const limite=Date.now()+20000;while(Date.now()<limite){if(child.exitCode!==null)throw new Error(logs);try{const r=await fetch(base+'/api/status');if(r.ok)return;}catch{}await dormir(150);}throw new Error('não subiu: '+logs);}
+async function parar(){if(!child)return;const c=child;child=null;c.kill('SIGTERM');await new Promise(r=>{const t=setTimeout(()=>{try{c.kill('SIGKILL')}catch{}r()},4000);c.once('exit',()=>{clearTimeout(t);r()});});}
+async function api(caminho,{method='GET',body,token}={}){const h={};if(token)h.Authorization='Bearer '+token;if(body!==undefined)h['Content-Type']='application/json';
+const r=await fetch(base+caminho,{method,headers:h,body:body===undefined?undefined:JSON.stringify(body)});let j=null;try{j=await r.json()}catch{}
+assert.ok(r.status<500,caminho+' '+r.status+' '+JSON.stringify(j));return{status:r.status,json:j};}
+before(async()=>{porta=await portaFree();});
+after(async()=>{await parar();fs.rmSync(DIR,{recursive:true,force:true});});
+
+test('segmento travado, cartão sem senha, login por número com confirmação', async () => {
+  await subir();
+  // cadastro com segmento: cartão emitido, sem senha
+  const cad = await api('/api/cadastro-empresa',{method:'POST',body:{nome_empresa:'Padaria Teste Cartao Ltda',nome_adm:'Adm Teste',email:'adm@exemplo.com',matricula:'ADM-CARTAO',senha:SENHA,segmento:'padaria'}});
+  assert.equal(cad.json.sucesso,true,JSON.stringify(cad.json));
+  const num = cad.json.empresa.id;
+  assert.equal(cad.json.cartao_identidade.numero_empresa,num);
+  assert.equal(cad.json.cartao_identidade.matricula_adm,'ADM-CARTAO');
+  assert.ok(!JSON.stringify(cad.json.cartao_identidade).includes(SENHA),'cartão sem senha');
+  // confirmar empresa: certo, inexistente, inválido, vazio
+  const conf = await api('/api/login/confirmar-empresa',{method:'POST',body:{numero_empresa:String(num)}});
+  assert.equal(conf.json.sucesso,true); assert.ok(conf.json.nome_empresa.includes('Padaria Teste'));
+  assert.equal((await api('/api/login/confirmar-empresa',{method:'POST',body:{numero_empresa:'999999'}})).status,404);
+  assert.equal((await api('/api/login/confirmar-empresa',{method:'POST',body:{numero_empresa:'abc'}})).status,400);
+  assert.equal((await api('/api/login/confirmar-empresa',{method:'POST',body:{}})).status,400);
+  assert.equal((await api('/api/login/confirmar-empresa',{method:'POST',body:{numero_empresa:-1}})).status,400);
+  // login por número e por nome; número errado não loga
+  const loginNum = await api('/api/login',{method:'POST',body:{nome_empresa:String(num),matricula:'ADM-CARTAO',senha:SENHA}});
+  assert.ok(loginNum.json.token,JSON.stringify(loginNum.json));
+  const token = loginNum.json.token;
+  const loginNome = await api('/api/login',{method:'POST',body:{nome_empresa:'Padaria Teste Cartao',matricula:'ADM-CARTAO',senha:SENHA}});
+  assert.ok(loginNome.json.token,'login por nome continua');
+  const loginErrado = await api('/api/login',{method:'POST',body:{nome_empresa:'999999',matricula:'ADM-CARTAO',senha:SENHA}});
+  assert.equal(loginErrado.json.sucesso,false); assert.ok(!loginErrado.json.token);
+  // trava: ADM comum não troca nos 3 pontos, nem limpa
+  for (const [rota,body] of [
+    ['/api/admin/configuracoes',{empresa_segmento:'farmacia'}],
+    ['/api/admin/configuracoes',{empresa_segmento:''}],
+    ['/api/primeiro-acesso/concluir',{segmento:'farmacia',usar_padrao:true}],
+    ['/api/primeiro-acesso/modulos',{segmento:'farmacia',modulos:['dashboard']}],
+  ]) {
+    const r = await api(rota,{method:'POST',token,body});
+    assert.equal(r.status,403,rota+' '+JSON.stringify(r.json));
+    assert.ok(r.json.erro.includes('administrador master'),r.json.erro);
+    assert.equal(r.json.segmento_atual,'padaria');
+  }
+  // mesmo segmento de novo: permitido (publicar logo etc.)
+  const mesmo = await api('/api/admin/configuracoes',{method:'POST',token,body:{empresa_segmento:'padaria'}});
+  assert.equal(mesmo.json.sucesso,true,JSON.stringify(mesmo.json));
+  // GET expõe trava + cartão; reemitir só ADM
+  const cfg = await api('/api/admin/configuracoes',{token});
+  assert.equal(cfg.json.segmento_travado,true); assert.equal(cfg.json.numero_empresa,num);
+  const cartao = await api('/api/admin/cartao-identidade',{token});
+  assert.equal(cartao.json.cartao_identidade.numero_empresa,num);
+  assert.equal((await api('/api/admin/cartao-identidade')).status,401);
+  // empresa sem segmento: primeira seleção livre, depois trava
+  const cad2 = await api('/api/cadastro-empresa',{method:'POST',body:{nome_empresa:'Loja Sem Segmento',nome_adm:'Adm Dois',email:'dois@exemplo.com',matricula:'ADM-DOIS',senha:SENHA}});
+  const login2 = await api('/api/login',{method:'POST',body:{nome_empresa:String(cad2.json.empresa.id),matricula:'ADM-DOIS',senha:SENHA}});
+  const primeira = await api('/api/admin/configuracoes',{method:'POST',token:login2.json.token,body:{empresa_segmento:'mercearia'}});
+  assert.equal(primeira.json.sucesso,true,JSON.stringify(primeira.json));
+  const segunda = await api('/api/admin/configuracoes',{method:'POST',token:login2.json.token,body:{empresa_segmento:'padaria'}});
+  assert.equal(segunda.status,403);
+  // master altera com auditoria: injeta ADM empresa 1 com mesmo hash sintético
+  await parar();
+  const dados = JSON.parse(fs.readFileSync(DATA_FILE,'utf8'));
+  const admTeste = dados.funcionarios.find(f=>f.matricula==='ADM-CARTAO');
+  dados.funcionarios.push({...admTeste,id:900001,matricula:'ADM',nome:'Master Teste',empresa_id:1});
+  fs.writeFileSync(DATA_FILE,JSON.stringify(dados));
+  await subir();
+  const loginMaster = await api('/api/login',{method:'POST',body:{nome_empresa:String(num),matricula:'ADM',senha:SENHA}});
+  assert.ok(loginMaster.json.token,JSON.stringify(loginMaster.json));
+  assert.equal(loginMaster.json.master,true);
+  const troca = await api('/api/admin/configuracoes',{method:'POST',token:loginMaster.json.token,body:{empresa_segmento:'farmacia'}});
+  assert.equal(troca.json.sucesso,true,JSON.stringify(troca.json));
+  assert.equal(troca.json.empresa_segmento,'farmacia');
+  // login da empresa continua após troca do master; painel reflete segmento
+  const loginDepois = await api('/api/login',{method:'POST',body:{nome_empresa:String(num),matricula:'ADM-CARTAO',senha:SENHA}});
+  assert.ok(loginDepois.json.token,'login intacto após troca master');
+  const cfgDepois = await api('/api/admin/configuracoes',{token:loginDepois.json.token});
+  assert.equal(cfgDepois.json.empresa_segmento,'farmacia');
+  // Assados/empresa 1: confirmar número 1 responde nome, sem tocar dados
+  const conf1 = await api('/api/login/confirmar-empresa',{method:'POST',body:{numero_empresa:'1'}});
+  assert.equal(conf1.json.sucesso,true);
+});
