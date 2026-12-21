@@ -13483,6 +13483,51 @@ app.post('/api/produtos/salvar', (req, res) => {
   res.json({ sucesso: true, id: novo.id, versao_registro: 1, fiscal: fiscalDoProduto(novo.id, empresaIdDe(req)), pendencias_classificacao: fiscalReforma.pendenciasClassificacao({ ...fiscalDoProduto(novo.id, empresaIdDe(req)) }) });
 });
 
+
+// Produtos básicos da panificadora/balcão (pedido Leandro 21/12): inserção
+// idempotente por SKU, estoque e preço zero (nada inventado), unidades certas.
+const BASICOS_PADARIA = [
+  ['PAD-AGUA','Água mineral','Bebidas','unidade'],['PAD-QUEIJO','Queijo fatiado','Insumos','g'],
+  ['PAD-PRESUNTO','Presunto fatiado','Insumos','g'],['PAD-PAO','Pão francês','Padaria','unidade'],
+  ['PAD-MAIONESE','Maionese (vidro)','Insumos','vidro'],['PAD-TOMATE','Tomate','Insumos','g'],
+  ['PAD-ALFACE','Alface','Insumos','g'],['PAD-HAMBURGUER','Hambúrguer','Insumos','unidade'],
+  ['PAD-FARINHA','Farinha de trigo','Insumos','kg'],['PAD-FERMENTO','Fermento','Insumos','g'],
+  ['PAD-ACUCAR','Açúcar','Insumos','kg'],['PAD-SAL','Sal','Insumos','kg'],
+  ['PAD-LEITE','Leite','Insumos','unidade'],['PAD-OVOS','Ovos','Insumos','unidade'],
+  ['PAD-MANTEIGA','Manteiga/margarina','Insumos','g'],['PAD-CHOCOLATE','Chocolate','Insumos','g'],
+  ['PAD-SALGADO','Salgado base','Padaria','unidade'],['PAD-LANCHE','Lanche base','Balcão','unidade']
+];
+app.post('/api/produtos/basicos-padaria', (req, res) => {
+  if (!req.usuario) return responderErro(res, 401, 'Faça login para continuar.');
+  if (!(ehAdministrador(req.usuario) || Number(req.usuario.nivel_permissao || 0) >= 5)) return responderErro(res, 403, 'Só ADM ou gerente insere os produtos básicos.');
+  DB.produtos = DB.produtos || []; DB.receitas = DB.receitas || [];
+  const existentes = daEmpresa(req, DB.produtos);
+  const inseridos = [], jaExistiam = [], porSku = {};
+  for (const [sku, nome, categoria, unidade] of BASICOS_PADARIA) {
+    let prod = existentes.find(x => String(x.sku || '').toUpperCase() === sku);
+    if (!prod) {
+      prod = carimbarEmpresa(req, { id: nextId('produtos'), sku, nome, categoria, unidade, unidade_medida: unidade,
+        preco_venda: 0, custo: 0, estoque: 0, qtd: 0, quantidade: 0, estoque_minimo: 0, status: 'ATIVO', basico_padaria: true });
+      DB.produtos.push(prod); inseridos.push(nome);
+    } else jaExistiam.push(nome);
+    porSku[sku] = prod;
+  }
+  const receitaBase = [['PAD-PAO',1],['PAD-QUEIJO',20],['PAD-PRESUNTO',20],['PAD-MAIONESE',10],['PAD-TOMATE',20],['PAD-ALFACE',10],['PAD-HAMBURGUER',1]];
+  let receitaCriada = false;
+  const lanche = porSku['PAD-LANCHE'];
+  if (!daEmpresa(req, DB.receitas).some(r => String(r.produto_id) === String(lanche.id))) {
+    for (const [sku, qtd] of receitaBase) {
+      const ins = porSku[sku];
+      DB.receitas.push(carimbarEmpresa(req, { id: nextId('receitas'), produto_id: lanche.id, insumo_id: ins.id,
+        insumo_nome: ins.nome, quantidade_por_unidade: qtd, unidade: ins.unidade }));
+    }
+    receitaCriada = true;
+  }
+  saveDB();
+  res.json({ sucesso: true, inseridos, ja_existiam: jaExistiam, receita_lanche_criada: receitaCriada,
+    mensagem: inseridos.length ? inseridos.length + ' produtos básicos inseridos com estoque e preço zero para você completar.' : 'Produtos básicos já estavam cadastrados, nada duplicado.' });
+});
+
 // ===== MÓDULOS ESSENCIAIS POR SEGMENTO (grade / lotes / garantia / autopeças) =====
 // Armazenamento: JSON em `configuracoes_sistema` (chaves abaixo) — zero
 // migração, nenhuma tabela nova, /api/status continua 95/95. O dado só

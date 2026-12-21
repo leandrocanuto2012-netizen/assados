@@ -4721,7 +4721,7 @@ async function renderProdutos(){
       <div class="tab" onclick="tabProdutos('producao',this)">Produção / Insumos</div>
     </div>
     <div id="abaProdutos">
-      <div class="card"><button class="btn btn-primary" onclick="modalProduto()"><i data-lucide="plus"></i> Novo Produto</button></div>
+      <div class="card"><button class="btn btn-primary" onclick="modalProduto()"><i data-lucide="plus"></i> Novo Produto</button> <button class="btn btn-secondary" onclick="inserirBasicosPadaria()"><i data-lucide="package-plus"></i> Inserir produtos básicos da padaria</button></div>
       ${ehAutopecas?`<div class="card" id="buscaAutopecasCard">
         <div class="card-title"><i data-lucide="search"></i> Buscar peça</div>
         <p class="card-sub" style="margin:8px 0">Por código do fabricante, código equivalente, nome/SKU ou aplicação (modelo, ano, motor). Ex.: "Gol 2018 1.0" ou o código da peça antiga.</p>
@@ -4746,6 +4746,11 @@ async function renderProdutos(){
   try { const ap = await apiGET('/api/produtos/aprovacoes'); (ap.aprovacoes||[]).forEach(a=>{ (_aprov[String(a.produto_id)] = _aprov[String(a.produto_id)] || []).push(a); }); } catch(e) {}
   window._aprovacoesMapa = _aprov;
   desenharTabelaProdutos(window._produtosLista);
+}
+async function inserirBasicosPadaria(){
+  const r = await apiPOST('/api/produtos/basicos-padaria', {});
+  if (r && r.sucesso) { toast(r.mensagem || 'Produtos básicos prontos.'); renderProdutos(); }
+  else toast((r && r.erro) || 'Não foi possível inserir os produtos básicos.', 'error');
 }
 function desenharTabelaProdutos(lista){
   const alvo = document.getElementById('produtosTable'); if(!alvo) return;
