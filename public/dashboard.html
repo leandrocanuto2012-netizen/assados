@@ -14332,7 +14332,7 @@ async function balcaoCarregar(){
   try{ const r=await fetch('/api/producao/balcao'); const d=await r.json();
     if(!d.itens || !d.itens.length){ el.innerHTML='<p>Sem produto de produção própria. Cadastre o produto e a receita para produzir no balcão.</p>'; return; }
     el.innerHTML=d.itens.map(i=>`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--border,#e5e7eb)">
-      <div style="flex:1;min-width:160px"><strong>${escaparHtmlIntegracao(i.nome)}</strong><br><small>Estoque ${i.estoque_tipo}: ${i.estoque_atual} (balcão ${i.estoques?i.estoques.balcao:0} · padaria ${i.estoques?i.estoques.padaria:0}) · ${i.tem_receita?'receita ok':'sem receita'}</small></div>
+      <div style="flex:1;min-width:160px"><strong>${escaparHtmlIntegracao(i.nome)}</strong><br><small>Estoque ${i.estoque_tipo}: ${i.estoque_atual} (geral ${i.estoques?i.estoques.geral:0} · balcão/vitrine ${i.estoques?i.estoques.balcao:0} · padaria ${i.estoques?i.estoques.padaria:0}) · ${i.tem_receita?'receita ok':'sem receita'}</small></div>
       <input type="number" min="1" value="${i.qtd_padrao}" id="balcaoQtd_${i.produto_id}" style="width:80px" aria-label="Quantidade">
       <button class="btn btn-primary" style="min-height:44px" onclick="balcaoProduzir(${i.produto_id})">Produzir</button>
       <button class="btn" style="min-height:44px" onclick="balcaoPerda(${i.produto_id})">Perda</button>

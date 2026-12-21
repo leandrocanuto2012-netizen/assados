@@ -83,4 +83,14 @@ test('balcao: falta insumo recusa, produz baixa e entra, perda com motivo', asyn
   const paoKg=await api('/api/producao/balcao/produzir',{method:'POST',token,body:{produto_id:pao.json.id,qtd_kg:5,peso_unidade_g:50}});
   assert.ok([200,409].includes(paoKg.status),JSON.stringify(paoKg.json));
   if(paoKg.status===200) assert.equal(paoKg.json.qtd,100);
+
+  // Terceiro: panetone 15 no geral, transfere 3 para balcão/vitrine
+  const panetone=await api('/api/produtos/salvar',{method:'POST',token,body:{nome:'Panetone terceiro',sku:'PAN-1',categoria:'Sazonal',preco_venda:30,custo:18}});
+  await api('/api/producao/estoque/entrada',{method:'POST',token,body:{produto_id:panetone.json.id,qtd:15,estoque_tipo:'geral'}});
+  const transfPan=await api('/api/producao/estoque/transferir',{method:'POST',token,body:{produto_id:panetone.json.id,qtd:3,de:'geral',para:'balcao'}});
+  assert.equal(transfPan.json.sucesso,true,JSON.stringify(transfPan.json));
+  assert.deepEqual(transfPan.json.estoques,{geral:12,balcao:3,padaria:0});
+  const loc=await api('/api/producao/estoque/localizacao',{token});
+  const itemPan=(loc.json.itens||[]).find(i=>String(i.produto_id)===String(panetone.json.id));
+  assert.deepEqual({geral:itemPan.geral,balcao:itemPan.balcao,total:itemPan.total},{geral:12,balcao:3,total:15});
 });

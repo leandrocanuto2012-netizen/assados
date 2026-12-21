@@ -14332,7 +14332,9 @@ function linhasEstoqueTipo(req, produto_id, tipo) {
   return todas.filter(e => !e.estoque_tipo);
 }
 function saldoTipo(req, produto_id, tipo) {
-  return linhasEstoqueTipo(req, produto_id, tipo).reduce((s, e) => s + Number(e.qty || 0), 0);
+  // Saldo exibido é só do estoque daquele tipo; linha antiga sem tipo é geral.
+  return daEmpresa(req, DB.estoque || []).filter(e => String(e.produto_id) === String(produto_id) && String(e.estoque_tipo || '') === tipo)
+    .reduce((s, e) => s + Number(e.qty || 0), 0);
 }
 function producaoBalcaoItens(req) {
   const recs = daEmpresa(req, DB.receitas || []);
@@ -14348,7 +14350,7 @@ function producaoBalcaoItens(req) {
         qtd_padrao: Number(pr.qtd_padrao_producao || pr.quantidade_padrao || 10) || 10,
         validade_dias: Number(pr.validade_dias || 1) || 1,
         estoque_atual: saldoTipo(req, pr.id, tipo),
-        estoques: { balcao: saldoTipo(req, pr.id, 'balcao'), padaria: saldoTipo(req, pr.id, 'padaria') },
+        estoques: { geral: daEmpresa(req, DB.estoque || []).filter(e => String(e.produto_id) === String(pr.id) && (!e.estoque_tipo || e.estoque_tipo === 'geral')).reduce((s,e)=>s+Number(e.qty||0),0), balcao: saldoTipo(req, pr.id, 'balcao'), padaria: saldoTipo(req, pr.id, 'padaria') },
         tem_receita: receita.length > 0,
         alerta_estoque: saldoTipo(req, pr.id, tipo) <= 0 ? 'zerado' : (pr.estoque_minimo && saldoTipo(req, pr.id, tipo) <= Number(pr.estoque_minimo) ? 'baixo' : null),
         insumos: receita.map(r => ({ insumo_id: r.insumo_id, insumo_nome: r.insumo_nome,
@@ -14470,8 +14472,8 @@ app.post('/api/producao/estoque/transferir', (req, res) => {
   const prod = daEmpresa(req, DB.produtos || []).find(p => String(p.id) === String(produto_id));
   if (!prod) return res.status(404).json({ sucesso: false, erro: 'Produto não encontrado nesta empresa.' });
   const de = String(req.body.de || ''), para = String(req.body.para || '');
-  if (!['balcao', 'padaria'].includes(de) || !['balcao', 'padaria'].includes(para) || de === para)
-    return res.status(400).json({ sucesso: false, erro: 'Informe de/para entre balcao e padaria, diferentes.' });
+  if (!['geral', 'balcao', 'padaria'].includes(de) || !['geral', 'balcao', 'padaria'].includes(para) || de === para)
+    return res.status(400).json({ sucesso: false, erro: 'Informe de/para entre geral, balcao e padaria, diferentes.' });
   const qtd = Number(req.body.qtd);
   if (!Number.isFinite(qtd) || qtd <= 0) return res.status(400).json({ sucesso: false, erro: 'Quantidade inválida para transferir.' });
   const origem = linhasEstoqueTipo(req, produto_id, de).filter(e => Number(e.qty || 0) > 0);
@@ -14480,11 +14482,23 @@ app.post('/api/producao/estoque/transferir', (req, res) => {
   let rest = qtd;
   origem.forEach(e => { if (rest <= 0) return; const b = Math.min(rest, Number(e.qty || 0)); e.qty = Number(e.qty || 0) - b; rest -= b; registrarMovimento('SAIDA', e, b, 'TRANSFERENCIA_ESTOQUE_' + de.toUpperCase() + '_' + para.toUpperCase()); });
   let dest = daEmpresa(req, DB.estoque || []).find(e => String(e.produto_id) === String(produto_id) && String(e.estoque_tipo || '') === para);
-  if (!dest) { dest = { id: nextId('estoque'), produto_id: prod.id, produto_nome: prod.nome, sku: prod.sku, qty: 0, valor_unitario: prod.custo || 0, unidade_id: 1, estoque_tipo: para, lote: para.toUpperCase() + '-' + hoje(), data_validade: null }; DB.estoque.push(carimbarEmpresa(req, dest)); }
+  if (!dest) { dest = { id: nextId('estoque'), produto_id: prod.id, produto_nome: prod.nome, sku: prod.sku, qty: 0, valor_unitario: prod.custo || 0, unidade_id: 1, estoque_tipo: para === 'geral' ? null : para, temporario: para !== 'geral', lote: para.toUpperCase() + '-' + hoje(), data_validade: null }; DB.estoque.push(carimbarEmpresa(req, dest)); }
   dest.qty = Number(dest.qty || 0) + qtd;
   registrarMovimento('ENTRADA', dest, qtd, 'TRANSFERENCIA_ESTOQUE_' + de.toUpperCase() + '_' + para.toUpperCase());
   saveDB();
-  res.json({ sucesso: true, mensagem: 'Transferidos ' + qtd + ' de ' + prod.nome + ' de ' + de + ' para ' + para + '.', estoques: { balcao: saldoTipo(req, produto_id, 'balcao'), padaria: saldoTipo(req, produto_id, 'padaria') } });
+  res.json({ sucesso: true, mensagem: 'Transferidos ' + qtd + ' de ' + prod.nome + ' de ' + de + ' para ' + para + '.', estoques: { geral: daEmpresa(req, DB.estoque || []).filter(e => String(e.produto_id) === String(produto_id) && (!e.estoque_tipo || e.estoque_tipo === 'geral')).reduce((s,e)=>s+Number(e.qty||0),0), balcao: saldoTipo(req, produto_id, 'balcao'), padaria: saldoTipo(req, produto_id, 'padaria') } });
+});
+app.get('/api/producao/estoque/localizacao', (req, res) => {
+  // Onde está cada quantidade: geral x balcão/vitrine x padaria.
+  const itens = daEmpresa(req, DB.produtos || []).map(pr => {
+    const linhas = daEmpresa(req, DB.estoque || []).filter(e => String(e.produto_id) === String(pr.id));
+    const soma = f => linhas.filter(f).reduce((s, e) => s + Number(e.qty || 0), 0);
+    const geral = soma(e => !e.estoque_tipo || e.estoque_tipo === 'geral');
+    const balcao = soma(e => e.estoque_tipo === 'balcao');
+    const padaria = soma(e => e.estoque_tipo === 'padaria');
+    return { produto_id: pr.id, nome: pr.nome, sku: pr.sku || '', geral, balcao, padaria, total: geral + balcao + padaria };
+  }).filter(i => i.total > 0);
+  res.json({ sucesso: true, itens });
 });
 app.post('/api/producao/balcao/perda', (req, res) => {
   const produto_id = req.body && req.body.produto_id;
