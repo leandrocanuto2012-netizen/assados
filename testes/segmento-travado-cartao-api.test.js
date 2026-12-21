@@ -75,7 +75,7 @@ test('segmento travado, cartão sem senha, login por número com confirmação',
   assert.equal(primeira.json.sucesso,true,JSON.stringify(primeira.json));
   const segunda = await api('/api/admin/configuracoes',{method:'POST',token:login2.json.token,body:{empresa_segmento:'padaria'}});
   assert.equal(segunda.status,403);
-  // master altera com auditoria: injeta ADM empresa 1 com mesmo hash sintético
+  // master também NÃO troca segmento definido (regra 21/12/2026)
   await parar();
   const dados = JSON.parse(fs.readFileSync(DATA_FILE,'utf8'));
   const admTeste = dados.funcionarios.find(f=>f.matricula==='ADM-CARTAO');
@@ -86,13 +86,27 @@ test('segmento travado, cartão sem senha, login por número com confirmação',
   assert.ok(loginMaster.json.token,JSON.stringify(loginMaster.json));
   assert.equal(loginMaster.json.master,true);
   const troca = await api('/api/admin/configuracoes',{method:'POST',token:loginMaster.json.token,body:{empresa_segmento:'farmacia'}});
-  assert.equal(troca.json.sucesso,true,JSON.stringify(troca.json));
-  assert.equal(troca.json.empresa_segmento,'farmacia');
-  // login da empresa continua após troca do master; painel reflete segmento
-  const loginDepois = await api('/api/login',{method:'POST',body:{nome_empresa:String(num),matricula:'ADM-CARTAO',senha:SENHA}});
-  assert.ok(loginDepois.json.token,'login intacto após troca master');
-  const cfgDepois = await api('/api/admin/configuracoes',{token:loginDepois.json.token});
-  assert.equal(cfgDepois.json.empresa_segmento,'farmacia');
+  assert.equal(troca.status,403,JSON.stringify(troca.json));
+  assert.ok(troca.json.erro.includes('nem pelo administrador master'),troca.json.erro);
+  const cfgMaster = await api('/api/admin/configuracoes',{token:loginMaster.json.token});
+  assert.equal(cfgMaster.json.empresa_segmento,'padaria');
+  assert.equal(cfgMaster.json.segmento_travado,true);
+  // contexto: acesso geral sem empresa aberta não alcança cadastro operacional
+  const loginGeral = await api('/api/login',{method:'POST',body:{nome_empresa:'GERAL',matricula:'ADM',senha:SENHA}});
+  assert.ok(loginGeral.json.token,JSON.stringify(loginGeral.json));
+  const tg = loginGeral.json.token;
+  assert.equal((await api('/api/master/empresas',{token:tg})).json.sucesso,true,'master vê empresas');
+  const op = await api('/api/clientes',{token:tg});
+  assert.equal(op.status,403,JSON.stringify(op.json));
+  assert.equal(op.json.contexto_master,'sem_empresa_aberta');
+  assert.equal((await api('/api/funcionarios',{method:'POST',token:tg,body:{nome:'X'}})).status,403);
+  // master cadastra empresa + segmento sozinho no acesso geral
+  const cadMaster = await api('/api/cadastro-empresa',{method:'POST',token:tg,body:{nome_empresa:'Empresa Do Master',nome_adm:'Adm M',email:'m@exemplo.com',matricula:'ADM-M',senha:SENHA,segmento:'restaurante'}});
+  assert.equal(cadMaster.json.sucesso,true,JSON.stringify(cadMaster.json));
+  // abrindo a empresa, operacional libera no contexto dela
+  const abrir = await api('/api/master/trocar-empresa',{method:'POST',token:tg,body:{empresa_id:num}});
+  assert.equal(abrir.json.sucesso,true,JSON.stringify(abrir.json));
+  assert.notEqual((await api('/api/clientes',{token:tg})).status,403);
   // Assados/empresa 1: confirmar número 1 responde nome, sem tocar dados
   const conf1 = await api('/api/login/confirmar-empresa',{method:'POST',body:{numero_empresa:'1'}});
   assert.equal(conf1.json.sucesso,true);

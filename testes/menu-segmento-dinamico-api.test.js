@@ -26,29 +26,32 @@ after(async()=>{await parar();fs.rmSync(DIR,{recursive:true,force:true});});
 
 test('menu dinamico pelo segmento vigente: papelaria nao vaza para padaria', async () => {
   await subir();
-  const cad = await api('/api/cadastro-empresa',{method:'POST',body:{nome_empresa:'Padaria Menu Ltda',nome_adm:'Adm Menu',email:'menu@exemplo.com',matricula:'ADM-MENU',senha:SENHA,segmento:'papelaria'}});
+  const cad = await api('/api/cadastro-empresa',{method:'POST',body:{nome_empresa:'Padaria Menu Ltda',nome_adm:'Adm Menu',email:'menu@exemplo.com',matricula:'ADM-MENU',senha:SENHA,segmento:'padaria'}});
   const num=cad.json.empresa.id;
   const login=await api('/api/login',{method:'POST',body:{nome_empresa:String(num),matricula:'ADM-MENU',senha:SENHA}});
   const token=login.json.token;
-  const concluir=await api('/api/primeiro-acesso/concluir',{method:'POST',token,body:{segmento:'papelaria',usar_padrao:true}});
+  const concluir=await api('/api/primeiro-acesso/concluir',{method:'POST',token,body:{segmento:'padaria',usar_padrao:true}});
   assert.equal(concluir.json.sucesso,true,JSON.stringify(concluir.json));
-  assert.ok(concluir.json.modulos.includes('pap-copias'), JSON.stringify(concluir.json.modulos));
-  // injeta master empresa 1
+  assert.ok(concluir.json.modulos.includes('pad-encomendas-bolos'), JSON.stringify(concluir.json.modulos));
+  // injeta master + seleção antiga com papelaria (cache/permissão velha)
   await parar();
   const dados=JSON.parse(fs.readFileSync(DATA_FILE,'utf8'));
   const adm=dados.funcionarios.find(f=>f.matricula==='ADM-MENU');
   dados.funcionarios.push({...adm,id:900002,matricula:'ADM',nome:'Master Teste',empresa_id:1});
+  const cfg=(dados.configuracoes_sistema||[]).find(c=>c.chave==='primeiro_acesso_estado'&&Number(c.empresa_id)===Number(num));
+  if(cfg){ const est=JSON.parse(cfg.valor); est.modulos=[...(est.modulos||[]),'pap-copias','papelaria']; cfg.valor=JSON.stringify(est); }
   fs.writeFileSync(DATA_FILE,JSON.stringify(dados));
   await subir();
   const loginMaster=await api('/api/login',{method:'POST',body:{nome_empresa:String(num),matricula:'ADM',senha:SENHA}});
   assert.equal(loginMaster.json.master,true);
-  const troca=await api('/api/admin/configuracoes',{method:'POST',token:loginMaster.json.token,body:{empresa_segmento:'padaria'}});
-  assert.equal(troca.json.sucesso,true,JSON.stringify(troca.json));
+  // master não troca segmento definido (regra 21/12/2026)
+  const troca=await api('/api/admin/configuracoes',{method:'POST',token:loginMaster.json.token,body:{empresa_segmento:'papelaria'}});
+  assert.equal(troca.status,403,JSON.stringify(troca.json));
   // ADM comum loga: identidade/menu recalculados do servidor
   const login2=await api('/api/login',{method:'POST',body:{nome_empresa:String(num),matricula:'ADM-MENU',senha:SENHA}});
   const idt=await api('/api/empresa-publica',{token:login2.json.token});
   assert.equal(idt.json.segmento,'padaria'); assert.equal(idt.json.menu_segmento,'padaria');
-  assert.ok(idt.json.modulos_ativos.includes('pad-fornadas'),JSON.stringify(idt.json.modulos_ativos));
+  assert.ok(idt.json.modulos_ativos.includes('pad-encomendas-bolos'),JSON.stringify(idt.json.modulos_ativos));
   assert.ok(!idt.json.modulos_ativos.some(m=>String(m).startsWith('pap-')||m==='papelaria'),'sem papelaria: '+idt.json.modulos_ativos);
   const pa=await api('/api/primeiro-acesso',{token:login2.json.token});
   assert.ok(!pa.json.modulos.some(m=>String(m).startsWith('pap-')));

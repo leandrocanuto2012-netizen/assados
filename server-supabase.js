@@ -766,6 +766,21 @@ app.use((req, res, next) => {
   }
   return next();
 });
+// Contexto do master (regra Leandro 21/12/2026): no acesso geral, sem
+// empresa aberta, o master só vê empresas/grupos e cadastra empresa +
+// segmento. Cadastro operacional (funcionário, cliente etc.) só dentro
+// da empresa ou grupo específico que ele abrir (trocar-empresa).
+app.use((req, res, next) => {
+  const caminho = String(req.path || '');
+  if (!caminho.startsWith('/api/')) return next();
+  const usuario = req.usuario;
+  if (!usuario || usuario.master !== true || usuario.acesso_geral !== true) return next();
+  const liberadas = ['/api/login', '/api/logout', '/api/session', '/api/status', '/api/health', '/api/empresa-publica', '/api/cadastro-empresa'];
+  if (liberadas.includes(caminho)) return next();
+  if (caminho.startsWith('/api/master/') || caminho.startsWith('/api/grupo/') || caminho.startsWith('/api/plataforma/')) return next();
+  if (permissoes.rotaPublica(req.method, caminho) && req.loja_empresa_id) return next();
+  return res.status(403).json({ sucesso: false, erro: 'Você está no acesso geral do master, sem empresa aberta. Abra a empresa ou o grupo específico para acessar as abas e cadastros dela.', contexto_master: 'sem_empresa_aberta' });
+});
 
 // ===== COBRANÇA: PORTÃO DE BLOQUEIO POR ASSINATURA (item 6) =====
 // Roda depois da autenticação (req.usuario pronto) e antes de qualquer
@@ -1385,11 +1400,11 @@ function textoConfereLogin(valor, digitado) {
 }
 
 // ===== TRAVA DE SEGMENTO (regra Leandro 19/12/2026) =====
-// Segmento escolhido uma vez não muda pela mão do ADM da empresa:
-// trocar sem backup/adaptação quebra login e painel (fica o painel do
-// segmento anterior). Só o administrador master altera, com auditoria;
-// alternativa do cliente é abrir outra conta. Primeira seleção livre.
-const MSG_SEGMENTO_TRAVADO = 'O segmento desta empresa já foi definido e não pode ser alterado pelo administrador da empresa. Para trocar de segmento, fale com o administrador master: a troca exige backup e adaptação das tabelas. Se preferir, abra outra conta para o novo segmento.';
+// Segmento escolhido uma vez não muda mais — nem pelo ADM da empresa,
+// nem pelo master (regra Leandro 21/12/2026): trocar quebra login e
+// painel. Para outro segmento, só abrindo outra conta. Primeira
+// seleção livre (inclusive o master cadastrando a empresa).
+const MSG_SEGMENTO_TRAVADO = 'O segmento desta empresa já foi definido e não pode ser alterado — nem pelo administrador da empresa, nem pelo administrador master. Para outro segmento, abra outra conta.';
 function segmentoDefinidoEmpresa(empresaId) {
   const id = empresaIdDe(empresaId);
   const cfg = String(configSistema('empresa_segmento', id) || '').trim();
@@ -1406,7 +1421,6 @@ function recusaTrocaSegmento(req, empresaId, segmentoNovo) {
   const atual = segmentoDefinidoEmpresa(empresaId);
   const novo = String(segmentoNovo || '').trim();
   if (!atual || novo === atual) return null;
-  if (req && req.usuario && req.usuario.master === true) return null;
   return { status: 403, erro: MSG_SEGMENTO_TRAVADO, segmento_atual: atual, segmento_travado: true };
 }
 // Cartão de identidade da empresa (LcA/EDRAS): número em destaque para
@@ -2942,6 +2956,8 @@ function listaEmpresasMaster() {
     if (Number.isFinite(id) && id > 0 && !masterIndicadores.ehEmpresaPlataformaMaster(e)) ids.add(id);
   });
   if (assadosClienteLegadaSemLinha()) ids.add(EMPRESA_PADRAO);
+  const atividade = {};
+  try { for (const sessao of sessoesParaOnline()) { const eid = Number(sessao.empresa_id); const uso = Date.parse(sessao.ultimo_uso || sessao.criada_em || ''); if (eid > 0 && Number.isFinite(uso) && (!atividade[eid] || uso > atividade[eid])) atividade[eid] = uso; } } catch (e) {}
   return [...ids].sort((a, b) => a - b).map(id => {
     const empresa = empresaAssinaturaDe(id) || { id };
     const { estado } = assinaturaDaEmpresa(empresa);
@@ -2963,7 +2979,9 @@ function listaEmpresasMaster() {
       // Horário do cadastro: o criado_em real da linha da empresa no
       // banco; empresa antiga sem o campo vai null (tela mostra "—",
       // nunca uma data inventada).
-      criado_em: empresa.criado_em || null
+      criado_em: empresa.criado_em || null,
+      online: !!atividade[id] && (Date.now() - atividade[id] < 15 * 60 * 1000),
+      ultima_atividade: atividade[id] ? new Date(atividade[id]).toISOString() : null
     };
   });
 }
@@ -3032,7 +3050,11 @@ app.get('/api/master/empresas', (req, res) => {
   return res.json({
     sucesso: true, master: true, master_papel: 'administrador_plataforma',
     master_conta_como_erp: false, empresa_atual_id: empresaIdDe(req),
-    empresas: listaEmpresasMaster()
+    empresas: listaEmpresasMaster(),
+    grupos: (DB.grupos || []).filter(g => g && g.ativo !== false).map(g => ({
+      grupo_id: Number(g.id), nome: g.nome || ('Grupo ' + g.id),
+      empresas: listaEmpresasMaster().filter(e => Number(e.grupo_id) === Number(g.id)).map(e => e.empresa_id)
+    }))
   });
 });
 
@@ -3215,14 +3237,15 @@ app.post('/api/master/trocar-empresa', async (req, res) => {
   const origem = Number(sessao.empresa_id) || EMPRESA_PADRAO;
   sessao.empresa_id = destino;
   sessao.acesso_geral = false; // escolheu: painel geral nao reabre a cada reload
+  if (String(sessao.matricula || '').startsWith('geral:')) sessao.matricula = String(sessao.matricula).slice('geral:'.length);
   const chaveSessao = hashTokenSessao(token);
   SESSOES.set(chaveSessao, sessao);
   const linha = (DB.sessoes || []).find(x => x && (String(x.token) === chaveSessao || String(x.token) === String(token)));
   const tokenGravado = linha ? String(linha.token) : chaveSessao;
-  if (linha) { linha.empresa_id = destino; linha.token = chaveSessao; }
+  if (linha) { linha.empresa_id = destino; linha.token = chaveSessao; if (String(linha.matricula || '').startsWith('geral:')) linha.matricula = String(linha.matricula).slice('geral:'.length); }
   if (USAR_SUPABASE) {
     try {
-      const { data, error } = await supabase.from('sessoes').update({ empresa_id: destino, token: chaveSessao }).eq('token', tokenGravado).select('token');
+      const { data, error } = await supabase.from('sessoes').update({ empresa_id: destino, token: chaveSessao, matricula: sessao.matricula || null }).eq('token', tokenGravado).select('token');
       if (error) throw error;
       if (!data || !data.length) throw new Error('linha da sessao nao encontrada');
     } catch (e) {
@@ -9230,10 +9253,10 @@ app.post('/api/grupo/entrar-empresa', async (req, res) => {
   SESSOES.set(chaveSessao, sessao);
   const linha = (DB.sessoes || []).find(x => x && (String(x.token) === chaveSessao || String(x.token) === String(token)));
   const tokenGravado = linha ? String(linha.token) : chaveSessao;
-  if (linha) { linha.empresa_id = destino; linha.token = chaveSessao; }
+  if (linha) { linha.empresa_id = destino; linha.token = chaveSessao; if (String(linha.matricula || '').startsWith('geral:')) linha.matricula = String(linha.matricula).slice('geral:'.length); }
   if (USAR_SUPABASE) {
     try {
-      const { data, error } = await supabase.from('sessoes').update({ empresa_id: destino, token: chaveSessao }).eq('token', tokenGravado).select('token');
+      const { data, error } = await supabase.from('sessoes').update({ empresa_id: destino, token: chaveSessao, matricula: sessao.matricula || null }).eq('token', tokenGravado).select('token');
       if (error) throw error;
       if (!data || !data.length) throw new Error('linha da sessao nao encontrada');
     } catch (e) {
@@ -21742,7 +21765,7 @@ app.get('/api/primeiro-acesso', (req, res) => {
     master: !!(req.usuario && req.usuario.master === true),
     concluido: estado.concluido === true,
     segmento: segmento || null,
-    segmento_travado: !!segmento && !(req.usuario && req.usuario.master === true),
+    segmento_travado: !!segmento,
     segmentos: SEGMENTOS_EMPRESA,
     modulos: estado.concluido === true && Array.isArray(estado.modulos) ? modulosMenuDoSegmento(comModulosTipicosDoSegmento(comModulosUniversais(estado.modulos), segmento), segmento, empresaId) : (Array.isArray(estado.modulos) ? estado.modulos : []),
     modulos_universais: MODULOS_UNIVERSAIS_SRV,
@@ -21909,7 +21932,7 @@ app.get('/api/admin/configuracoes', (req, res) => {
   const avisoConfig = (STATUS_BANCO.tabelas_com_erro || []).includes('configuracoes_sistema')
     ? 'As configurações ainda não estão ativadas neste servidor. Sem isso, o acesso remoto configurado não fica salvo após reiniciar. Avise o suporte da plataforma.'
     : null;
-  res.json({ sucesso: true, admin: adminSemSenha(admin), acesso_remoto_url: configSistema('acesso_remoto_url', empresaIdDe(req)), empresa_matriz: empresaMatriz(empresaIdDe(req)), empresa_segmento: segmentoDefinidoEmpresa(empresaIdDe(req)) || '', segmento_travado: !!segmentoDefinidoEmpresa(empresaIdDe(req)) && !(req.usuario && req.usuario.master === true), master: !!(req.usuario && req.usuario.master === true), numero_empresa: empresaIdDe(req), cartao_identidade: cartaoIdentidadeEmpresa(empresaIdDe(req), admin ? admin.matricula : null), empresa_logo: configSistema('empresa_logo', empresaIdDe(req)) || '', empresa_categorias: lerCategoriasEmpresa(empresaIdDe(req)), loja_slug: slugLojaEmpresa(empresaIdDe(req)), loja_url: caminhoLojaEmpresa(empresaIdDe(req)), empresa_criado_em: (empresaAssinaturaDe(empresaIdDe(req)) || {}).criado_em || null, versao_registro: versaoAtualRegistro(req, 'configuracoes_empresa', empresaIdDe(req)), aviso_config: avisoConfig });
+  res.json({ sucesso: true, admin: adminSemSenha(admin), acesso_remoto_url: configSistema('acesso_remoto_url', empresaIdDe(req)), empresa_matriz: empresaMatriz(empresaIdDe(req)), empresa_segmento: segmentoDefinidoEmpresa(empresaIdDe(req)) || '', segmento_travado: !!segmentoDefinidoEmpresa(empresaIdDe(req)), master: !!(req.usuario && req.usuario.master === true), numero_empresa: empresaIdDe(req), cartao_identidade: cartaoIdentidadeEmpresa(empresaIdDe(req), admin ? admin.matricula : null), empresa_logo: configSistema('empresa_logo', empresaIdDe(req)) || '', empresa_categorias: lerCategoriasEmpresa(empresaIdDe(req)), loja_slug: slugLojaEmpresa(empresaIdDe(req)), loja_url: caminhoLojaEmpresa(empresaIdDe(req)), empresa_criado_em: (empresaAssinaturaDe(empresaIdDe(req)) || {}).criado_em || null, versao_registro: versaoAtualRegistro(req, 'configuracoes_empresa', empresaIdDe(req)), aviso_config: avisoConfig });
 });
 app.post('/api/admin/configuracoes', async (req, res) => {
   if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador altera as Configurações.' });
@@ -22890,7 +22913,7 @@ function usuarioPorToken(req) {
     if (ehMasterFuncionario(f)) {
       if (!empresaAcessivelMaster(empresaSessaoId)) { revogarSessao(token); return null; }
       return {
-        ...usuarioMasterParaEmpresa(f, empresaSessaoId, sessao.acesso_geral === true || String(sessao.matricula || '').startsWith('geral:')),
+        ...usuarioMasterParaEmpresa(f, empresaSessaoId, sessao.acesso_geral === true),
         sessao: { criada_em: sessao.criada_em, expira_em: new Date(sessao.expira_em).toISOString() }
       };
     }

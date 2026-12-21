@@ -7710,8 +7710,12 @@ async function abrirTrocaEmpresaMaster(painelGeral){
   const overlay=document.createElement('div');
   overlay.className='modal-overlay'; overlay.style.zIndex='350';
   const atual = Number(r.empresa_atual_id || currentUser.empresa_id);
-  overlay.innerHTML = '<div class="modal" style="max-width:480px"><h3><i data-lucide="crown"></i> '+(painelGeral?'Acesso geral — escolha a empresa':'Master — Trocar de empresa')+'</h3>'
-    + '<p class="card-sub" style="margin-bottom:14px">Você continua logado como Master. Os dados exibidos passam a ser só os da empresa escolhida.</p>'
+  const gruposMaster = Array.isArray(r.grupos) ? r.grupos : [];
+  const onlineQtd = r.empresas.filter(function(e){ return e.online; }).length;
+  overlay.innerHTML = '<div class="modal" style="max-width:720px;max-height:92vh;overflow:auto"><h3><i data-lucide="crown"></i> '+(painelGeral?'Master — empresas e grupos':'Master — Trocar de empresa')+'</h3>'
+    + '<p class="card-sub" style="margin-bottom:10px">'+r.empresas.length+' empresa(s) cadastrada(s) · '+onlineQtd+' online agora · '+gruposMaster.length+' grupo(s). Clique numa empresa para entrar dentro dela — cadastros e abas operacionais só aparecem lá dentro.</p>'
+    + (gruposMaster.length ? '<p class="card-sub" style="margin-bottom:10px">Grupos: '+gruposMaster.map(function(g){ return g.nome+' ('+(g.empresas||[]).length+' empresa(s))'; }).join(' · ')+'</p>' : '')
+    + '<div class="form-group"><input data-busca-empresa placeholder="Buscar por número, nome, segmento ou grupo..." style="width:100%"></div>'
     + '<div data-lista-empresas></div>'
     + '<div class="form-actions"><button class="btn btn-secondary" type="button" data-cancelar>Cancelar</button></div></div>';
   const lista = overlay.querySelector('[data-lista-empresas]');
@@ -7719,7 +7723,8 @@ async function abrirTrocaEmpresaMaster(painelGeral){
     const b=document.createElement('button'); b.type='button';
     b.className='btn '+(Number(emp.empresa_id)===atual?'btn-primary':'btn-secondary');
     b.style.cssText='display:block;width:100%;text-align:left;margin:8px 0 0;padding:12px 14px';
-    const detalhe=[emp.segmento_rotulo, emp.plano?('Plano '+emp.plano):'', emp.trial_ate?'Piloto ativo':'', Number(emp.empresa_id)===atual?'empresa atual':''].filter(Boolean).join(' · ');
+    b.dataset.busca = (emp.empresa_id+' '+(emp.nome||'')+' '+(emp.segmento_rotulo||'')+' '+(emp.grupo_nome||'')).toLowerCase();
+    const detalhe=['Nº '+emp.empresa_id, emp.online?'● online':(emp.ultima_atividade?('última atividade '+dataHoraCadastroEmpresa(emp.ultima_atividade)):'sem atividade registrada'), emp.segmento_rotulo, emp.grupo_nome?('Grupo '+emp.grupo_nome):'', emp.plano?('Plano '+emp.plano):'', emp.trial_ate?'Piloto ativo':'', Number(emp.empresa_id)===atual?'empresa atual':''].filter(Boolean).join(' · ');
     b.textContent='';
     b.appendChild(document.createTextNode((emp.nome||('Empresa '+emp.empresa_id))+(detalhe?' — '+detalhe+' · ':' — ')));
     const rotuloCadastro=document.createElement('span'); rotuloCadastro.textContent='Cadastrada em'; b.appendChild(rotuloCadastro);
@@ -7739,8 +7744,13 @@ async function abrirTrocaEmpresaMaster(painelGeral){
     };
     lista.appendChild(b);
   });
-  overlay.onclick=function(event){ if(event.target===overlay) overlay.remove(); };
-  overlay.querySelector('[data-cancelar]').onclick=function(){ overlay.remove(); };
+  const buscaEl = overlay.querySelector('[data-busca-empresa]');
+  if(buscaEl) buscaEl.addEventListener('input', function(){
+    const termo = String(buscaEl.value || '').toLowerCase().trim();
+    lista.querySelectorAll('button').forEach(function(btn){ btn.style.display = (!termo || String(btn.dataset.busca || '').includes(termo)) ? 'block' : 'none'; });
+  });
+  overlay.onclick=function(event){ if(event.target===overlay && !painelGeral) overlay.remove(); };
+  overlay.querySelector('[data-cancelar]').onclick=function(){ if(painelGeral){ toast('Escolha uma empresa para entrar — no acesso geral não há telas operacionais.','error'); return; } overlay.remove(); };
   root.replaceChildren(overlay);
   if(window.lucide) lucide.createIcons();
 }
@@ -11522,7 +11532,7 @@ async function renderConfiguracoes(){
         </div>` : ''}
         <div class="form-grid">
           <div class="form-group"><label>Segmento da empresa ${cfg.segmento_travado ? '(travado)' : ''}</label><select id="cfgSegmento" onchange="atualizarMapaSegmento()" ${cfg.segmento_travado ? 'disabled' : ''}>${opcoesSegmento}</select>
-          ${cfg.segmento_travado ? '<p class="card-sub" style="margin:6px 0 0">Segmento já definido: só o administrador master altera, com backup e adaptação das tabelas — ou abra outra conta para o novo segmento.</p>' : (segmentoSalvo ? '<p class="card-sub" style="margin:6px 0 0">Você é o administrador master: pode alterar o segmento (fica auditado).</p>' : '<p class="card-sub" style="margin:6px 0 0">Atenção: depois de escolhido, o segmento fica travado para o ADM da empresa.</p>')}</div>
+          ${cfg.segmento_travado ? '<p class="card-sub" style="margin:6px 0 0">Segmento já definido e travado para todos, inclusive o master — para outro segmento, abra outra conta.</p>' : (segmentoSalvo ? '<p class="card-sub" style="margin:6px 0 0">Segmento ainda não definido: escolha agora — depois de definido, trava para todos.</p>' : '<p class="card-sub" style="margin:6px 0 0">Atenção: depois de escolhido, o segmento fica travado para todos, inclusive o master.</p>')}</div>
           <div class="form-group"><label>Cartão de identidade da empresa (LcA/EDRAS)</label>
             <div style="background:linear-gradient(145deg,#123a8f,#0a1f52);border:1px solid rgba(212,167,44,.6);border-radius:14px;padding:14px;color:#fff">
               <div style="font-size:11px;letter-spacing:.08em;color:#f3cf69;font-weight:800">LcA Dash AI · LcA-ERP + EDRAS 360°</div>
