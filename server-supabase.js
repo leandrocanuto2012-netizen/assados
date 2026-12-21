@@ -14350,6 +14350,7 @@ function producaoBalcaoItens(req) {
         estoque_atual: saldoTipo(req, pr.id, tipo),
         estoques: { balcao: saldoTipo(req, pr.id, 'balcao'), padaria: saldoTipo(req, pr.id, 'padaria') },
         tem_receita: receita.length > 0,
+        alerta_estoque: saldoTipo(req, pr.id, tipo) <= 0 ? 'zerado' : (pr.estoque_minimo && saldoTipo(req, pr.id, tipo) <= Number(pr.estoque_minimo) ? 'baixo' : null),
         insumos: receita.map(r => ({ insumo_id: r.insumo_id, insumo_nome: r.insumo_nome,
           por_unidade: Number(r.quantidade_por_unidade || 0),
           disponivel: saldoTipo(req, r.insumo_id, tipo), unidade: r.unidade || 'UN' })) };
@@ -14365,17 +14366,43 @@ app.post('/api/producao/balcao/produzir', (req, res) => {
   if (!Number.isFinite(qtd) || qtd <= 0 || qtd > 100000) return res.status(400).json({ sucesso: false, erro: 'Quantidade inválida para produzir.' });
   const receita = daEmpresa(req, DB.receitas || []).filter(r => String(r.produto_id) === String(produto_id));
   if (!receita.length) return res.status(409).json({ sucesso: false, erro: 'Produto sem receita cadastrada. Cadastre a receita (ingrediente em gramas/unidade) para produzir.', sem_receita: true });
-  const faltas = []; const baixas = [];
+  const faltas = []; const baixas = []; const conversoesPlanejadas = [];
   receita.forEach(r => {
     const necessario = Number(r.quantidade_por_unidade || 0) * qtd;
     const linhas = linhasEstoqueTipo(req, r.insumo_id, tipo).filter(e => Number(e.qty || 0) > 0)
       .sort((a, b) => String(a.data_validade || '9999').localeCompare(String(b.data_validade || '9999')));
-    const disponivel = linhas.reduce((s, e) => s + Number(e.qty || 0), 0);
+    let disponivel = linhas.reduce((s, e) => s + Number(e.qty || 0), 0);
+    // Conversão embalagem -> gramas/unidades: vidro/caixa/lata no estoque
+    // geral vira conteúdo no estoque balcão/padaria (regra Leandro 21/12).
+    if (disponivel < necessario) {
+      const insumoProd = daEmpresa(req, DB.produtos || []).find(x => String(x.id) === String(r.insumo_id));
+      const conteudo = Number(insumoProd && (insumoProd.conteudo_embalagem || insumoProd.gramas_por_embalagem) || 0);
+      if (conteudo > 0) {
+        const geral = daEmpresa(req, DB.estoque || []).filter(e => String(e.produto_id) === String(r.insumo_id) && (!e.estoque_tipo || e.estoque_tipo === 'geral') && Number(e.qty || 0) > 0);
+        const pacotes = geral.reduce((s, e) => s + Number(e.qty || 0), 0);
+        const precisaPacotes = Math.ceil((necessario - disponivel) / conteudo);
+        if (pacotes >= precisaPacotes) {
+          conversoesPlanejadas.push({ r, insumoProd, geral, pacotes: precisaPacotes, conteudo, creditar: precisaPacotes * conteudo });
+          disponivel += precisaPacotes * conteudo;
+        }
+      }
+    }
     if (disponivel < necessario) faltas.push({ insumo: r.insumo_nome, necessario, disponivel, unidade: r.unidade || 'UN', estoque_tipo: tipo });
-    baixas.push({ linhas, necessario });
+    baixas.push({ r, linhas, necessario });
   });
   if (faltas.length) return res.status(409).json({ sucesso: false, falta_insumo: true, faltas, estoque_tipo: tipo,
     erro: 'Falta insumo no estoque de ' + tipo + ': ' + faltas.map(f => f.insumo + ' (precisa ' + f.necessario + f.unidade + ', tem ' + f.disponivel + f.unidade + ')').join('; ') + '. Nada foi produzido.' });
+  const conversoes = [];
+  conversoesPlanejadas.forEach(cv => {
+    let restP = cv.pacotes;
+    cv.geral.forEach(e => { if (restP <= 0) return; const b = Math.min(restP, Number(e.qty || 0)); e.qty = Number(e.qty || 0) - b; restP -= b; registrarMovimento('SAIDA', e, b, 'CONVERSAO_EMBALAGEM_' + tipo.toUpperCase()); });
+    let dest = daEmpresa(req, DB.estoque || []).find(e => String(e.produto_id) === String(cv.r.insumo_id) && String(e.estoque_tipo || '') === tipo);
+    if (!dest) { dest = { id: nextId('estoque'), produto_id: cv.insumoProd.id, produto_nome: cv.insumoProd.nome, sku: cv.insumoProd.sku, qty: 0, valor_unitario: cv.insumoProd.custo || 0, unidade_id: 1, estoque_tipo: tipo, lote: tipo.toUpperCase() + '-CONV-' + hoje(), data_validade: null }; DB.estoque.push(carimbarEmpresa(req, dest)); }
+    dest.qty = Number(dest.qty || 0) + cv.creditar;
+    registrarMovimento('ENTRADA', dest, cv.creditar, 'CONVERSAO_EMBALAGEM_' + tipo.toUpperCase());
+    conversoes.push({ insumo: cv.r.insumo_nome, embalagens: cv.pacotes, conteudo_por_embalagem: cv.conteudo, creditado: cv.creditar, unidade: cv.r.unidade || 'G', estoque_tipo: tipo });
+    const baixa = baixas.find(b => b.r === cv.r); if (baixa) baixa.linhas = linhasEstoqueTipo(req, cv.r.insumo_id, tipo).filter(e => Number(e.qty || 0) > 0);
+  });
   baixas.forEach(({ linhas, necessario }) => { let rest = necessario;
     linhas.forEach(e => { if (rest <= 0) return; const b = Math.min(rest, Number(e.qty || 0)); e.qty = Number(e.qty || 0) - b; rest -= b; registrarMovimento('SAIDA', e, b, 'PRODUCAO_' + tipo.toUpperCase() + '_INSUMO'); }); });
   const dias = Math.min(30, Math.max(1, Number(req.body.validade_dias || prod.validade_dias || 1) || 1));
@@ -14385,7 +14412,26 @@ app.post('/api/producao/balcao/produzir', (req, res) => {
   est.qty = Number(est.qty || 0) + qtd;
   registrarMovimento('ENTRADA', est, qtd, 'PRODUCAO_' + tipo.toUpperCase());
   saveDB();
-  res.json({ sucesso: true, estoque_tipo: tipo, mensagem: 'Produzidos ' + qtd + ' de ' + prod.nome + ' (estoque ' + tipo + '). Validade ' + validade + '.', produto: prod.nome, qtd, validade, estoque_atual: est.qty });
+  const alertas = receita.map(r => { const saldo = saldoTipo(req, r.insumo_id, tipo);
+      const insumoProd = daEmpresa(req, DB.produtos || []).find(x => String(x.id) === String(r.insumo_id));
+      const minimo = Number(insumoProd && insumoProd.estoque_minimo || 0);
+      return saldo <= 0 ? { insumo: r.insumo_nome, nivel: 'zerado', saldo, mensagem: 'Estoque zerado: ' + r.insumo_nome + ' no estoque ' + tipo + '.' }
+        : (minimo && saldo <= minimo ? { insumo: r.insumo_nome, nivel: 'baixo', saldo, minimo, mensagem: 'Estoque baixo: ' + r.insumo_nome + ' com ' + saldo + ' no estoque ' + tipo + '.' } : null); }).filter(Boolean);
+  res.json({ sucesso: true, estoque_tipo: tipo, conversoes, alertas, mensagem: 'Produzidos ' + qtd + ' de ' + prod.nome + ' (estoque ' + tipo + '). Validade ' + validade + '.' + (alertas.length ? ' ' + alertas.map(a => a.mensagem).join(' ') : ''), produto: prod.nome, qtd, validade, estoque_atual: est.qty });
+});
+app.post('/api/producao/estoque/entrada', (req, res) => {
+  const produto_id = req.body && req.body.produto_id;
+  const prod = daEmpresa(req, DB.produtos || []).find(p => String(p.id) === String(produto_id));
+  if (!prod) return res.status(404).json({ sucesso: false, erro: 'Produto não encontrado nesta empresa.' });
+  const tipo = ['balcao', 'padaria', 'geral'].includes(String(req.body.estoque_tipo || '')) ? String(req.body.estoque_tipo) : 'geral';
+  const qtd = Number(req.body.qtd);
+  if (!Number.isFinite(qtd) || qtd <= 0 || qtd > 1000000) return res.status(400).json({ sucesso: false, erro: 'Quantidade de entrada inválida.' });
+  let est = daEmpresa(req, DB.estoque || []).find(e => String(e.produto_id) === String(produto_id) && String(e.estoque_tipo || 'geral') === tipo);
+  if (!est) { est = { id: nextId('estoque'), produto_id: prod.id, produto_nome: prod.nome, sku: prod.sku, qty: 0, valor_unitario: prod.custo || 0, unidade_id: 1, estoque_tipo: tipo === 'geral' ? null : tipo, lote: tipo.toUpperCase() + '-' + hoje(), data_validade: req.body.data_validade || null }; DB.estoque.push(carimbarEmpresa(req, est)); }
+  est.qty = Number(est.qty || 0) + qtd;
+  registrarMovimento('ENTRADA', est, qtd, 'ENTRADA_ESTOQUE_' + tipo.toUpperCase());
+  saveDB();
+  res.json({ sucesso: true, estoque_tipo: tipo, saldo: est.qty, mensagem: 'Entrada de ' + qtd + ' de ' + prod.nome + ' no estoque ' + tipo + '.' });
 });
 app.post('/api/producao/estoque/transferir', (req, res) => {
   const produto_id = req.body && req.body.produto_id;

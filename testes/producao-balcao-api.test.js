@@ -62,4 +62,14 @@ test('balcao: falta insumo recusa, produz baixa e entra, perda com motivo', asyn
   const transf=await api('/api/producao/estoque/transferir',{method:'POST',token,body:{produto_id:pao.json.id,qtd:1,de:'padaria',para:'balcao'}});
   assert.ok([200,409].includes(transf.status),JSON.stringify(transf.json));
   assert.equal((await api('/api/producao/estoque/transferir',{method:'POST',token,body:{produto_id:pao.json.id,qtd:1,de:'balcao',para:'balcao'}})).status,400);
+
+  // Conversão: vidro de pepino no geral vira gramas no balcão
+  const pepino=await api('/api/produtos/salvar',{method:'POST',token,body:{nome:'Pepino em conserva vidro',sku:'INS-PEP',categoria:'Insumos',custo:9,estoque:2,conteudo_embalagem:300,estoque_minimo:250}});
+  await api('/api/producao/estoque/entrada',{method:'POST',token,body:{produto_id:pepino.json.id,qtd:2,estoque_tipo:'geral'}});
+  await api('/api/producao/estoque/entrada',{method:'POST',token,body:{produto_id:alface.json.id,qtd:1000,estoque_tipo:'balcao'}});
+  await api('/api/producao/receita/salvar',{method:'POST',token,body:{produto_id:lanche.json.id,insumo_id:pepino.json.id,insumo_nome:'Pepino',quantidade_por_unidade:20,unidade:'G'}});
+  const prodConv=await api('/api/producao/balcao/produzir',{method:'POST',token,body:{produto_id:lanche.json.id,qtd:5}});
+  assert.equal(prodConv.json.sucesso,true,JSON.stringify(prodConv.json));
+  assert.ok((prodConv.json.conversoes||[]).some(c=>c.embalagens===1&&c.creditado===300),JSON.stringify(prodConv.json.conversoes));
+  assert.ok(Array.isArray(prodConv.json.alertas),JSON.stringify(prodConv.json));
 });
