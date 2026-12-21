@@ -746,10 +746,8 @@ body.ceo-somente-leitura #content label{color:#6b7280}
         <div class="menu-item" data-view="pad-estoque-balcao" onclick="showView('pad-estoque-balcao')"><i data-lucide="store"></i> Estoque Balcão</div>
         <div class="menu-item" data-view="pad-estoque-producao" onclick="showView('pad-estoque-producao')"><i data-lucide="chef-hat"></i> Estoque Produção Padaria</div>
         <div class="menu-item" data-view="pad-estoque-venda" onclick="showView('pad-estoque-venda')"><i data-lucide="shopping-bag"></i> Estoque Venda / Vitrine</div>
-        <div class="menu-item" data-view="estoque-wms" onclick="showView('estoque-wms')"><i data-lucide="boxes"></i> Estoque — WMS</div>
         <div class="menu-item" data-view="compras" onclick="showView('compras')"><i data-lucide="shopping-cart"></i> Compras (Fornecedores)</div>
         <div class="menu-item" data-view="devolucoes" onclick="showView('devolucoes')"><i data-lucide="undo-2"></i> Devoluções</div>
-        <div class="menu-item" data-view="conciliacao" onclick="showView('conciliacao')"><i data-lucide="landmark"></i> Conciliação Bancária</div>
         <div class="menu-item" data-view="movimentos" onclick="showView('movimentos')"><i data-lucide="arrow-left-right"></i> Movimentação de Estoque</div>
         <div class="menu-item" data-view="remessas" onclick="showView('remessas')"><i data-lucide="package-open"></i> Remessas p/ Filial</div>
       </div>
@@ -823,6 +821,7 @@ body.ceo-somente-leitura #content label{color:#6b7280}
         <div class="menu-item" data-view="ifood" onclick="showView('ifood')"><i data-lucide="utensils"></i> Integração iFood</div>
         <div class="menu-item" data-view="autorizacoes" onclick="showView('autorizacoes')"><i data-lucide="shield-check"></i> Autorizações</div>
         <div class="menu-item" data-view="fluxo-caixa" onclick="showView('fluxo-caixa')"><i data-lucide="trending-up"></i> Fluxo de Caixa Futuro</div>
+        <div class="menu-item" data-view="conciliacao" onclick="showView('conciliacao')"><i data-lucide="landmark"></i> Conciliação Bancária</div>
       </div>
     </div>
 
@@ -4791,6 +4790,7 @@ function desenharTabelaProdutos(lista){
   alvo.innerHTML = tabelaSimples(lista, [
     {chave:'imagem',titulo:'Foto',render:d=>d.imagem?`<img src="${d.imagem}" alt="" style="width:44px;height:44px;object-fit:cover;border-radius:8px;border:1px solid var(--border)">`:'<span style="font-size:20px">🍖</span>'},
     {chave:'sku',titulo:'SKU'}, {chave:'nome',titulo:'Nome'},
+    {chave:'tipo_produto',titulo:'Tipo',render:d=>`<span class="badge info">${({consumo:'Consumo',venda:'Venda',producao:'Produção',insumo:'Insumo'})[d.tipo_produto]||d.tipo_produto||'-'}</span>`},
     {chave:'categoria',titulo:'Categoria',render:d=>`<span class="badge cyan">${d.categoria||'-'}</span>`},
     ...(ehAutopecas?[
       {chave:'aplicacao',titulo:'Aplicação',render:d=>{ const r=rotuloAplicacaoProduto(d); return r.resumo?escaparHtmlIntegracao(r.resumo):'<span style="color:var(--muted)">sem aplicação</span>'; }},
@@ -5466,6 +5466,7 @@ function modalProduto(p){
       <div class="form-grid">
         <div class="form-group"><label>Nome *</label><input id="pNome"></div>
         <div class="form-group"><label>SKU</label><input id="pSku"></div>
+        <div class="form-group"><label>Tipo do produto</label><select id="pTipoProduto"><option value="venda">Venda</option><option value="consumo">Consumo</option><option value="producao">Produção</option><option value="insumo">Insumo</option></select></div>
         <div class="form-group"><label>Categoria</label><select id="pCat"><option>Pães</option><option>Bolos</option><option>Assados</option><option>Salgados</option><option>Bebidas</option><option>Complementos</option><option>Insumos</option></select></div>
         <div class="form-group"><label>${SEGMENTOS_ALIMENTACAO.includes(empresaSegmento) ? 'Sabor' : 'Variação'}</label><input id="pSabor" placeholder="${SEGMENTOS_ALIMENTACAO.includes(empresaSegmento) ? 'Ex: Morango, Chocolate' : 'Ex: cor, tamanho, modelo'}"></div>
         <div class="form-group"><label>Preço Venda</label><input id="pPreco" type="number" step="0.01"></div>
@@ -5497,7 +5498,7 @@ function modalProduto(p){
       <div id="pModuloSegmento" style="margin-top:14px"></div>
       <div class="form-actions"><button class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Cancelar</button>
       <button class="btn btn-primary" onclick="salvarProduto(${p.id??'null'})"><i data-lucide="save"></i> Salvar</button></div></div></div>`;
-  preencherFormulario({pNome:p.nome,pSku:p.sku,pCat:p.categoria||'',pSabor:p.sabor,pPreco:p.preco_venda||0,pPrecoKg:p.preco_por_kg||0,pCusto:p.custo||0,pMin:p.estoque_minimo??20,pProdProp:String(p.producao_propria!==false),pNcm:p.ncm||'',pCfop:p.cfop||'',pCst:p.csosn||p.cst||'',pOrigem:(p.origem===undefined||p.origem===null?'':String(p.origem)),pCategoriaFiscal:p.categoria_fiscal||'',pCclassTrib:p.cclasstrib||'',pCodigoServico:p.codigo_servico||'',pAliqIcms:p.aliquota_icms||'',pAliqIss:p.aliquota_iss||''});
+  preencherFormulario({pNome:p.nome,pSku:p.sku,pTipoProduto:p.tipo_produto||'venda',pCat:p.categoria||'',pSabor:p.sabor,pPreco:p.preco_venda||0,pPrecoKg:p.preco_por_kg||0,pCusto:p.custo||0,pMin:p.estoque_minimo??20,pProdProp:String(p.producao_propria!==false),pNcm:p.ncm||'',pCfop:p.cfop||'',pCst:p.csosn||p.cst||'',pOrigem:(p.origem===undefined||p.origem===null?'':String(p.origem)),pCategoriaFiscal:p.categoria_fiscal||'',pCclassTrib:p.cclasstrib||'',pCodigoServico:p.codigo_servico||'',pAliqIcms:p.aliquota_icms||'',pAliqIss:p.aliquota_iss||''});
   preencherCategoriasProduto(p.categoria);
   carregarModuloProduto(p.id);
   window._produtoImagem = p.imagem || '';
@@ -5516,7 +5517,7 @@ async function salvarProduto(id){
      e no servidor quando ligado. */
   const espelhoProd = window.__assadosLocal && window.__assadosLocal.gravarCadastroLocal;
   if(!espelhoProd){ toast('Banco local indisponível — não foi gravado.','error'); return; }
-  const okProd = await espelhoProd('produtos', {fiscal:{ncm:document.getElementById('pNcm').value,cfop:document.getElementById('pCfop').value,csosn:document.getElementById('pCst').value,origem:document.getElementById('pOrigem').value,categoria_fiscal:document.getElementById('pCategoriaFiscal').value,cclasstrib:document.getElementById('pCclassTrib').value,codigo_servico:document.getElementById('pCodigoServico').value,aliquota_icms:document.getElementById('pAliqIcms').value,aliquota_iss:document.getElementById('pAliqIss').value}, id:id, nome:document.getElementById('pNome').value, cat:document.getElementById('pCat').value, un:'un', custo:document.getElementById('pCusto').value, preco:document.getElementById('pPreco').value, qtd:0, min:document.getElementById('pMin').value, end:'', sku:document.getElementById('pSku').value, sabor:document.getElementById('pSabor').value, precoKg:document.getElementById('pPrecoKg').value, prodProp:document.getElementById('pProdProp').value==='true', imagem:window._produtoImagem||''});
+  const okProd = await espelhoProd('produtos', {fiscal:{ncm:document.getElementById('pNcm').value,cfop:document.getElementById('pCfop').value,csosn:document.getElementById('pCst').value,origem:document.getElementById('pOrigem').value,categoria_fiscal:document.getElementById('pCategoriaFiscal').value,cclasstrib:document.getElementById('pCclassTrib').value,codigo_servico:document.getElementById('pCodigoServico').value,aliquota_icms:document.getElementById('pAliqIcms').value,aliquota_iss:document.getElementById('pAliqIss').value}, id:id, nome:document.getElementById('pNome').value, tipo_produto:document.getElementById('pTipoProduto').value, cat:document.getElementById('pCat').value, un:'un', custo:document.getElementById('pCusto').value, preco:document.getElementById('pPreco').value, qtd:0, min:document.getElementById('pMin').value, end:'', sku:document.getElementById('pSku').value, sabor:document.getElementById('pSabor').value, precoKg:document.getElementById('pPrecoKg').value, prodProp:document.getElementById('pProdProp').value==='true', imagem:window._produtoImagem||''});
   if(okProd){ toast('Produto salvo!'); fecharModalSeguro(); renderProdutos(); }
 }
 /* ===== MÓDULOS ESSENCIAIS POR SEGMENTO (grade / lotes / garantia) =====
@@ -14681,11 +14682,14 @@ async function renderPadEstoque(tipo){
   </div>
   <div class="card" style="margin-bottom:12px"><h3 style="margin:0 0 8px">Cadastrar produto dentro do estoque</h3>
   <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">
+   <label>Tipo do produto<br><select id="padEstProdTipoProduto" style="min-height:44px;min-width:170px"><option value="insumo">Insumo</option><option value="consumo">Consumo</option><option value="venda">Venda</option><option value="producao">Produção</option></select></label>
    <label>Nome do produto<br><input id="padEstProdNome" list="padEstProdExistentes" placeholder="Ex.: Detergente" oninput="padEstProdConferirExistente()" style="min-height:44px;min-width:220px"><datalist id="padEstProdExistentes"></datalist><br><small id="padEstProdAviso"></small></label>
    <label>Fornecedor<br><select id="padEstProdFornecedor" onchange="padEstFornecedorNovoToggle()" style="min-height:44px;min-width:200px"><option value="">Sem fornecedor</option><option value="__novo__">+ Cadastrar fornecedor novo</option></select></label>
    <span id="padEstFornecedorNovo" style="display:none;gap:8px;flex-wrap:wrap">
      <label>Nome do fornecedor novo<br><input id="padEstFornecedorNome" placeholder="Ex.: Distribuidora Sul" style="min-height:44px;min-width:200px"></label>
      <label>Telefone (opcional)<br><input id="padEstFornecedorTel" placeholder="(41) 99999-9999" style="min-height:44px;width:160px"></label>
+     <label>CNPJ (opcional)<br><input id="padEstFornecedorCnpj" placeholder="00.000.000/0001-00" style="min-height:44px;width:180px"></label>
+     <button class="btn btn-primary" style="min-height:44px" onclick="padEstCadastrarFornecedorVoltar()">Cadastrar fornecedor e voltar</button>
    </span>
    <label>Dentro do estoque<br><select id="padEstProdTipo" style="min-height:44px">${opcoes(filtroAtual||'geral')}</select></label>
    <label>Quantidade inicial<br><input id="padEstProdQtd" type="number" min="0" step="any" value="0" style="width:130px;min-height:44px"></label>
@@ -14764,6 +14768,20 @@ function padEstFornecedorNovoToggle(){
   const sel=document.getElementById('padEstProdFornecedor'); const box=document.getElementById('padEstFornecedorNovo');
   if(box) box.style.display=(sel&&sel.value==='__novo__')?'inline-flex':'none';
 }
+async function padEstCadastrarFornecedorVoltar(){
+  const nome=String((document.getElementById('padEstFornecedorNome')||{}).value||'').trim();
+  if(nome.length<2){ alert('Informe o nome do fornecedor novo.'); return; }
+  const r=await apiPOST('/api/fornecedores/salvar',{nome,telefone:String((document.getElementById('padEstFornecedorTel')||{}).value||'').trim(),cnpj:String((document.getElementById('padEstFornecedorCnpj')||{}).value||'').trim()});
+  if(!(r&&r.sucesso)){ toast((r&&r.erro)||'Não foi possível cadastrar o fornecedor.','error'); return; }
+  // Volta para a tela do estoque com o produto preservado e o fornecedor já selecionado.
+  try{ const rf=await apiGET('/api/fornecedores'); const selF=document.getElementById('padEstProdFornecedor');
+    if(selF) selF.innerHTML='<option value="">Sem fornecedor</option>'+(rf.fornecedores||[]).map(f=>`<option value="${f.id}">${escaparHtmlIntegracao(f.nome)}</option>`).join('')+'<option value="__novo__">+ Cadastrar fornecedor novo</option>';
+    if(selF&&r.id) selF.value=String(r.id);
+  }catch(e){}
+  padEstFornecedorNovoToggle();
+  toast('Fornecedor '+nome+' cadastrado — de volta ao estoque, termine o cadastro do produto.');
+  const q=document.getElementById('padEstProdQtd'); if(q) q.focus();
+}
 async function padEstoqueCadastrarProduto(){
   const nome=String((document.getElementById('padEstProdNome')||{}).value||'').trim();
   const estoque_tipo=(document.getElementById('padEstProdTipo')||{}).value||'geral';
@@ -14771,10 +14789,11 @@ async function padEstoqueCadastrarProduto(){
   const unidade=(document.getElementById('padEstProdUn')||{}).value||'unidade';
   if(nome.length<2){ alert('Informe o nome do produto.'); return; }
   const selF=(document.getElementById('padEstProdFornecedor')||{}).value||'';
-  const corpo={nome,estoque_tipo,qtd,unidade};
+  const corpo={nome,estoque_tipo,qtd,unidade,tipo_produto:(document.getElementById('padEstProdTipoProduto')||{}).value||'insumo'};
   if(selF==='__novo__'){
     corpo.fornecedor_novo_nome=String((document.getElementById('padEstFornecedorNome')||{}).value||'').trim();
     corpo.fornecedor_novo_telefone=String((document.getElementById('padEstFornecedorTel')||{}).value||'').trim();
+    corpo.fornecedor_novo_cnpj=String((document.getElementById('padEstFornecedorCnpj')||{}).value||'').trim();
     if(corpo.fornecedor_novo_nome.length<2){ alert('Informe o nome do fornecedor novo ou selecione um existente.'); return; }
   } else if(selF) corpo.fornecedor_id=Number(selF);
   const r=await apiPOST('/api/producao/estoque/produto',corpo);
@@ -18014,7 +18033,7 @@ function listarFornecedoresLocal(){
 }
 function listarProdutosLocal(){
   return state.produtos.map(function(p){
-    return {id:p.id, sku:'LOCAL-'+p.id, nome:p.nome, categoria:p.cat||'', sabor:'', preco_venda:p.preco||0, preco_por_kg:'', custo:p.custo||0, estoque_minimo:p.min||0, producao_propria:false, imagem:'', status:'ATIVO'};
+    return {id:p.id, sku:'LOCAL-'+p.id, nome:p.nome, categoria:p.cat||'', tipo_produto:p.tipo_produto||'venda', sabor:'', preco_venda:p.preco||0, preco_por_kg:'', custo:p.custo||0, estoque_minimo:p.min||0, producao_propria:false, imagem:'', status:'ATIVO'};
   });
 }
 /* ============ v9: validação única da gravação (nome + documento) ============
@@ -18201,7 +18220,7 @@ function gravarCadastroLocal(colecao, dados, opts){
       var _antesPr = exp ? Object.assign({}, exp) : null;
       if(exp){ Object.assign(exp, np); prRec = exp; } else { prRec = Object.assign({id:++seq.prod, qtd:+dados.qtd||0, min:+dados.min||0}, np); state.produtos.push(prRec); }
       try{
-        var rPr = await apiPOST('/api/produtos/salvar', {id:prRec._srvId||null, nome:np.nome, sku:np.sku, categoria:np.cat, sabor:np.sabor, preco_venda:np.preco, preco_por_kg:np.precoKg, custo:np.custo, estoque_minimo:+dados.min||0, producao_propria:np.prodProp, imagem:np.imagem, ...(np.fiscal||{}), senha_usuario:senhaSrv, __qrValidado:qrValidado});
+        var rPr = await apiPOST('/api/produtos/salvar', {id:prRec._srvId||null, nome:np.nome, sku:np.sku, categoria:np.cat, tipo_produto:np.tipo_produto||'venda', sabor:np.sabor, preco_venda:np.preco, preco_por_kg:np.precoKg, custo:np.custo, estoque_minimo:+dados.min||0, producao_propria:np.prodProp, imagem:np.imagem, ...(np.fiscal||{}), senha_usuario:senhaSrv, __qrValidado:qrValidado});
         if(rPr && rPr.id){ prRec._srvId=rPr.id; try{ persistirLocal(); }catch(e){} }
         if(rPr && rPr.persistencia_pendente){ toastLocal('Produto gravado — a confirmação no banco está pendente e o sistema continua tentando. Confira a lista antes de cadastrar de novo.'); renderAll(); return true; }
         if(!rPr || rPr.erro || !rPr.sucesso){ desfazerEspelho('produtos', prRec, _antesPr); toastLocal('Não salvou no servidor: '+((rPr && rPr.erro) || 'resposta inválida do servidor.')+' Verifique a conexão e tente de novo — o formulário continua aberto.'); return false; }

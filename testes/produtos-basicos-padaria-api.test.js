@@ -176,3 +176,22 @@ test('vitrine do site so produtos do estoque selecionado', async () => {
   assert.ok(nomes2.includes('Lanche Balcao Site'),JSON.stringify(nomes2));
   assert.ok(!nomes2.includes('Suco Balcao Oculto')); assert.ok(!nomes2.includes('Panetone Vitrine'));
 });
+
+test('tipo do produto, conciliacao no financeiro e sem duplicidade entrada/saida', async () => {
+  const {token}=globalThis.__vitrine; assert.ok(token);
+  // Tipo invalido recusa; insumo grava e volta na consulta.
+  assert.equal((await api('/api/producao/estoque/produto',{method:'POST',token,body:{nome:'Queijo Tipo',estoque_tipo:'balcao',qtd:100,tipo_produto:'errado'}})).status,400);
+  const p=await api('/api/producao/estoque/produto',{method:'POST',token,body:{nome:'Queijo Tipo',estoque_tipo:'balcao',qtd:100,unidade:'g',tipo_produto:'insumo',fornecedor_novo_nome:'Laticinios Sul'}});
+  assert.equal(p.json.sucesso,true,JSON.stringify(p.json)); assert.equal(p.json.produto.tipo_produto,'insumo');
+  assert.equal(p.json.fornecedor_criado,true);
+  const lista=await api('/api/produtos',{token});
+  assert.equal(lista.json.produtos.find(x=>x.nome==='Queijo Tipo').tipo_produto,'insumo');
+  // Menu: conciliacao fora do Estoque e dentro do Financeiro; WMS duplicado fora.
+  const html=fs.readFileSync(path.join(RAIZ,'public','dashboard.html'),'utf8');
+  const grupoEstoque=html.split('data-group="est"')[1].split('data-group="pdv-usuario"')[0];
+  assert.ok(!grupoEstoque.includes('conciliacao'),'conciliacao fora do estoque');
+  assert.ok(!grupoEstoque.includes('estoque-wms'),'sem entrada/saida duplicada');
+  const grupoFin=html.split('data-group="fin"')[1].split('data-group="rh"')[0];
+  assert.ok(grupoFin.includes('data-view="conciliacao"'),'conciliacao no financeiro');
+  for(const trecho of ['padEstProdTipoProduto','Tipo do produto','padEstCadastrarFornecedorVoltar','Cadastrar fornecedor e voltar']) assert.ok(html.includes(trecho),trecho);
+});

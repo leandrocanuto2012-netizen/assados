@@ -13469,6 +13469,7 @@ app.post('/api/produtos/salvar', (req, res) => {
     || validarNumero(dados, 'qtd', 'Quantidade em estoque', { min: 0, max: ESTOQUE_MAX })
     || validarNumero(dados, 'quantidade', 'Quantidade', { min: 0, max: ESTOQUE_MAX });
   if (erro) return responderErro(res, 400, erro);
+  if (dados.tipo_produto && !['consumo','venda','producao','insumo'].includes(String(dados.tipo_produto))) return responderErro(res, 400, 'Tipo do produto inválido — use consumo, venda, produção ou insumo.');
   if (!((Number(dados.preco_venda) > 0) || (Number(dados.preco_por_kg) > 0) || (Number(dados.custo) > 0))) {
     return responderErro(res, 400, 'Informe o preço do produto (preço de venda, preço por kg ou custo maior que zero).');
   }
@@ -14750,6 +14751,8 @@ app.post('/api/producao/estoque/produto', (req, res) => {
   const preco = Number(b.preco_venda == null ? 0 : b.preco_venda);
   if (!Number.isFinite(preco) || preco < 0) return responderErro(res, 400, 'Preço inválido.');
   const sku = String(b.sku || '').trim().toUpperCase().slice(0, 60);
+  const tipoProduto = String(b.tipo_produto || '').trim().toLowerCase();
+  if (tipoProduto && !['consumo','venda','producao','insumo'].includes(tipoProduto)) return responderErro(res, 400, 'Tipo do produto inválido — use consumo, venda, produção ou insumo.');
   // Fornecedor: seleciona existente ou cadastra na hora, sem sair do
   // cadastro do produto (Leandro 21/12). Nome repetido reusa o existente.
   const normNome = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/\s+/g, ' ');
@@ -14777,9 +14780,10 @@ app.post('/api/producao/estoque/produto', (req, res) => {
   if (!prod) {
     prod = carimbarEmpresa(req, { id: nextId('produtos'), sku, nome, categoria: String(b.categoria || 'Padaria').slice(0, 80),
       unidade: String(b.unidade || 'unidade').slice(0, 20), unidade_medida: String(b.unidade || 'unidade').slice(0, 20),
-      preco_venda: preco, custo: 0, estoque: 0, qtd: 0, quantidade: 0, estoque_minimo: 0, status: 'ATIVO', estoque_padrao: tipo });
+      preco_venda: preco, custo: 0, estoque: 0, qtd: 0, quantidade: 0, estoque_minimo: 0, status: 'ATIVO', estoque_padrao: tipo, tipo_produto: tipoProduto || 'insumo' });
     DB.produtos.push(prod);
   }
+  if (tipoProduto) prod.tipo_produto = tipoProduto;
   if (fornecedor) { prod.fornecedor_id = fornecedor.id; prod.fornecedor_nome = fornecedor.nome; }
   DB.estoque = DB.estoque || [];
   let linha = daEmpresa(req, DB.estoque).find(e => String(e.produto_id) === String(prod.id) && String(e.estoque_tipo || 'geral') === tipo);
@@ -14791,7 +14795,7 @@ app.post('/api/producao/estoque/produto', (req, res) => {
   linha.qty = Number(linha.qty || 0) + qtd;
   saveDB();
   const rotulo = (tiposEstoque(req).find(e => e.codigo === tipo) || {}).nome || tipo;
-  res.json({ sucesso: true, produto: { id: prod.id, nome: prod.nome, sku: prod.sku }, ja_existia: jaExistia,
+  res.json({ sucesso: true, produto: { id: prod.id, nome: prod.nome, sku: prod.sku, tipo_produto: prod.tipo_produto || null }, ja_existia: jaExistia,
     fornecedor: fornecedor ? { id: fornecedor.id, nome: fornecedor.nome } : null, fornecedor_criado: fornecedorCriado,
     estoque_tipo: tipo, qtd, saldo: linha.qty,
     mensagem: (jaExistia ? 'Produto ' + prod.nome + ' já existia — reaproveitado, sem duplicar. ' : 'Produto ' + nome + ' cadastrado ')
