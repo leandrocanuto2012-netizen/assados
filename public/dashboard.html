@@ -7720,6 +7720,20 @@ async function alternarLiberacaoMaster(){
   const r = await apiPOST('/api/admin/master-acesso', { liberado: liberar });
   toast(r && r.sucesso ? (liberar ? 'Acesso do master liberado.' : 'Acesso do master revogado.') : ((r && r.erro) || 'Não foi possível.'), r && r.sucesso ? 'success' : 'error');
 }
+
+async function limpezaTotalMaster(){
+  const inv = await apiGET('/api/master/limpeza-total/inventario');
+  if(!inv || inv.erro){ toast((inv && inv.erro) || 'Não foi possível inventariar.','error'); return; }
+  const nomes = (inv.apagar_empresas||[]).map(function(e){ return e.id+' '+e.nome; }).join('\n');
+  if(!confirm('APAGAR '+inv.total_empresas+' empresa(s) e '+(inv.apagar_grupos||[]).length+' grupo(s), deixando só a Assados (empresa 1)?\n\n'+nomes+'\n\nA próxima empresa cadastrada será a nº 2. Sem volta.')) return;
+  const texto = prompt('Digite: APAGAR TUDO EXCETO ASSADOS');
+  if(texto !== 'APAGAR TUDO EXCETO ASSADOS'){ toast('Confirmação não confere. Nada foi apagado.','error'); return; }
+  const senha = prompt('Sua senha de master para confirmar:');
+  if(!senha) return;
+  const r = await apiPOST('/api/master/limpeza-total', { confirmacao_texto: texto, confirmacao_qtd: inv.total_empresas, senha_usuario: senha });
+  toast(r && r.sucesso ? r.mensagem : ((r && r.erro) || 'Não foi possível limpar.'), r && r.sucesso ? 'success' : 'error');
+  if(r && r.sucesso) setTimeout(function(){ location.reload(); }, 800);
+}
 async function abrirTrocaEmpresaMaster(painelGeral){
   if(!(currentUser && currentUser.master)) return;
   const r = await apiGET('/api/master/empresas');
@@ -7734,7 +7748,8 @@ async function abrirTrocaEmpresaMaster(painelGeral){
     + '<p class="card-sub" style="margin-bottom:10px">'+r.empresas.length+' empresa(s) cadastrada(s) · '+onlineQtd+' online agora · '+gruposMaster.length+' grupo(s). Clique numa empresa para entrar dentro dela — cadastros e abas operacionais só aparecem lá dentro.</p>'
     + (gruposMaster.length ? '<p class="card-sub" style="margin-bottom:10px">Grupos: '+gruposMaster.map(function(g){ return g.nome+' ('+(g.empresas||[]).length+' empresa(s))'; }).join(' · ')+'</p>' : '')
     + '<p class="card-sub" style="margin-bottom:10px">Acessos ao site hoje: '+((r.visitas&&r.visitas.hoje)||0)+' · Conversão 30d: '+((r.conversao&&r.conversao.taxa!=null)?(r.conversao.taxa+'% ('+r.conversao.empresas_novas_30d+' empresa(s) nova(s))'):'sem dados suficientes')+'</p>'
-    + '<p style="margin-bottom:10px"><a class="btn btn-primary btn-sm" href="/criar-conta.html">Cadastrar empresa nova</a></p>'
+    + '<p style="margin-bottom:10px"><a class="btn btn-primary btn-sm" href="/criar-conta.html">Cadastrar empresa nova</a> '
+    + (painelGeral ? '<button class="btn btn-danger btn-sm" type="button" onclick="limpezaTotalMaster()">Apagar tudo exceto Assados</button>' : '') + '</p>'
     + '<div class="form-group"><input data-busca-empresa placeholder="Buscar por número, nome, segmento ou grupo..." style="width:100%"></div>'
     + '<div data-lista-empresas></div>'
     + '<div class="form-actions"><button class="btn btn-secondary" type="button" data-cancelar>Cancelar</button></div></div>';

@@ -3096,6 +3096,82 @@ app.get('/api/master/empresas', (req, res) => {
   });
 });
 
+
+// LIMPEZA TOTAL autorizada pelo dono (21/12/2026): apagar todas as
+// empresas e grupos, deixando só a Assados (empresa 1). Próxima
+// empresa cadastrada nasce nº 2 (nextId = maior id + 1). Só master,
+// com senha da sessão + confirmação digitada + quantidade exata.
+// Inventário (só metadados) salvo antes de apagar.
+app.get('/api/master/limpeza-total/inventario', (req, res) => {
+  if (!req.usuario || req.usuario.master !== true) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master.' });
+  const empresas = (DB.empresas || []).filter(e => Number(e.id) !== 1)
+    .map(e => ({ id: Number(e.id), nome: e.nome || e.razao_social || '', segmento: e.segmento || null, grupo_id: e.grupo_id || null }));
+  res.json({ sucesso: true, manter: { id: 1, nome: nomePublicoEmpresa(1) },
+    apagar_empresas: empresas, total_empresas: empresas.length,
+    apagar_grupos: (DB.grupos || []).map(g => ({ id: Number(g.id), nome: g.nome || '' })),
+    proxima_empresa_numero: 2 });
+});
+app.post('/api/master/limpeza-total', async (req, res) => {
+  if (!req.usuario || req.usuario.master !== true) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master executa a limpeza total.' });
+  const b = req.body || {};
+  if (String(b.confirmacao_texto || '').trim() !== 'APAGAR TUDO EXCETO ASSADOS')
+    return res.status(400).json({ sucesso: false, erro: 'Digite APAGAR TUDO EXCETO ASSADOS para confirmar.' });
+  const alvos = (DB.empresas || []).filter(e => Number(e.id) !== 1);
+  if (Number(b.confirmacao_qtd) !== alvos.length)
+    return res.status(400).json({ sucesso: false, erro: 'Quantidade não confere: são ' + alvos.length + ' empresas para apagar (Assados fica).', total_empresas: alvos.length });
+  if (!confirmarSenhaDaSessao(req, res)) return;
+  const inventario = { em: agora(), por: (req.usuario && req.usuario.matricula) || 'master',
+    manter: { id: 1, nome: nomePublicoEmpresa(1) },
+    empresas: alvos.map(e => ({ id: Number(e.id), nome: e.nome || e.razao_social || '', segmento: e.segmento || null })),
+    grupos: (DB.grupos || []).map(g => ({ id: Number(g.id), nome: g.nome || '' })) };
+  try {
+    if (USAR_SUPABASE) { const { error } = await upsertConfigSistema('backup_inventario_limpeza_total', JSON.stringify(inventario), EMPRESA_PADRAO); if (error) throw error; }
+    salvarConfigSistema('backup_inventario_limpeza_total', JSON.stringify(inventario), EMPRESA_PADRAO);
+  } catch (e) { return res.status(500).json({ sucesso: false, erro: 'Não foi possível salvar o inventário/backup. Nada foi apagado.' }); }
+  const ids = alvos.map(e => Number(e.id));
+  const falhas = []; const removidos = {};
+  const TABELAS_SEM_EMPRESA_ID = new Set(['backup_settings', 'backup_runs']);
+  const tabelas = [...TABELAS.filter(t => t !== 'empresas' && t !== 'auditoria_exclusoes' && !TABELAS_SEM_EMPRESA_ID.has(t)), 'controle_sistema'];
+  for (const tabela of tabelas) {
+    const qtd = (Array.isArray(DB[tabela]) ? DB[tabela] : []).filter(r => r && ids.includes(Number(r.empresa_id))).length;
+    if (USAR_SUPABASE && ids.length) {
+      try {
+        const { error } = await supabase.from(tabela).delete().in('empresa_id', ids);
+        if (error) {
+          if (/empresa_id.*does not exist|column .*empresa_id/i.test(error.message || '')) continue;
+          falhas.push({ tabela, erro: erroCliente(error, 'Falha ao apagar.') }); continue;
+        }
+      } catch (e) { falhas.push({ tabela, erro: erroCliente(e, 'Falha ao apagar.') }); continue; }
+    }
+    if (Array.isArray(DB[tabela])) DB[tabela] = DB[tabela].filter(r => !(r && ids.includes(Number(r.empresa_id))));
+    if (qtd) removidos[tabela] = qtd;
+  }
+  if (falhas.length) return res.status(500).json({ sucesso: false, erro: 'Limpeza parcial: ' + falhas.length + ' tabela(s) falharam. Empresas NÃO removidas; tente de novo.', falhas, removidos, inventario });
+  // Grupos e diretores (todos).
+  if (USAR_SUPABASE) {
+    for (const tabela of ['grupo_valor_marca_historico', 'grupo_prestacoes', 'grupo_diretores', 'grupos']) {
+      try { const { error } = await supabase.from(tabela).delete().neq('id', -1); if (error && !/does not exist/i.test(error.message || '')) falhas.push({ tabela, erro: erroCliente(error, 'Falha ao apagar grupo.') }); } catch (e) { /* tabela opcional */ }
+    }
+    if (ids.length) {
+      const { error } = await supabase.from('empresas').delete().in('id', ids);
+      if (error) return res.status(500).json({ sucesso: false, erro: 'Dados apagados, mas empresas não saíram do banco. Tente de novo.', removidos, inventario });
+    }
+  }
+  if (falhas.length) return res.status(500).json({ sucesso: false, erro: 'Falha ao apagar grupos. Tente de novo.', falhas, inventario });
+  DB.grupos = []; DB.grupo_diretores = [];
+  DB.empresas = (DB.empresas || []).filter(e => Number(e.id) === 1);
+  if (!DB.empresas.length) DB.empresas.push({ id: 1, nome: 'Assados Nobre', razao_social: 'Assados Nobre', status: 'ativa', criado_em: agora() });
+  DB.empresas[0].grupo_id = null;
+  try { for (const [token, sessao] of SESSOES) { if (sessao && ids.includes(Number(sessao.empresa_id))) SESSOES.delete(token); } } catch (e) {}
+  if (!USAR_SUPABASE) saveDB();
+  registrarAuditoriaMaster('limpeza_total_exceto_assados', req.usuario, 1, req);
+  console.log('[LIMPEZA-TOTAL] Apagadas', ids.length, 'empresas e', inventario.grupos.length, 'grupos; restou só Assados nº 1.');
+  res.json({ sucesso: true, mensagem: 'Limpeza total concluída: restou só a Assados (empresa 1). A próxima empresa cadastrada será a nº 2.',
+    empresas_apagadas: ids.length, grupos_apagados: inventario.grupos.length,
+    restantes: DB.empresas.map(e => ({ id: Number(e.id), nome: e.nome || e.razao_social || '' })),
+    proxima_empresa_numero: Math.max(2, nextId('empresas')), removidos, inventario });
+});
+
 app.post('/api/master/empresas/:id/editar', (req, res) => {
   if (!req.usuario || req.usuario.master !== true) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master edita empresa.' });
   const empresa = (DB.empresas || []).find(e => Number(e.id) === Number(req.params.id));
