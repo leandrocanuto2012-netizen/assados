@@ -240,3 +240,54 @@ test('balcao: falta insumo recusa, produz baixa e entra, perda com motivo', asyn
   const conf=await api('/api/producao/comanda-balcao/comprovantes/20/conferir',{method:'POST',token:tokCx,body:{}});
   assert.equal(conf.json.conferido_conta_corrente,true,JSON.stringify(conf.json));
 });
+
+test('produto final: nome, estoque a debitar, simula, salva, edita e consulta balcao/padaria', async () => {
+  const cad=await api('/api/cadastro-empresa',{method:'POST',body:{nome_empresa:'Padaria Produto Final',nome_adm:'Adm',email:'pf@exemplo.com',matricula:'ADM-PF',senha:SENHA}});
+  const login=await api('/api/login',{method:'POST',body:{nome_empresa:String(cad.json.empresa.id),matricula:'ADM-PF',senha:SENHA}});
+  const token=login.json.token; assert.ok(token,JSON.stringify(login.json));
+  const mk=async(nome,sku)=> (await api('/api/produtos/salvar',{method:'POST',token,body:{nome,sku,categoria:'Insumos',custo:1}})).json;
+  const farinha=await mk('Farinha PF','PF-FAR'), leite=await mk('Leite PF','PF-LEI');
+  const queijo=await mk('Queijo PF','PF-QUE'), presunto=await mk('Presunto PF','PF-PRE');
+  const maionese=await mk('Maionese PF','PF-MAI'), pao=await mk('Pao PF','PF-PAO'), hamb=await mk('Hamburguer PF','PF-HAM');
+  await api('/api/producao/estoque/entrada',{method:'POST',token,body:{produto_id:farinha.id,qtd:5000,estoque_tipo:'padaria'}});
+  await api('/api/producao/estoque/entrada',{method:'POST',token,body:{produto_id:leite.id,qtd:2000,estoque_tipo:'padaria'}});
+  for(const [id,q] of [[queijo.id,10],[presunto.id,10],[maionese.id,500],[pao.id,5000],[hamb.id,20]])
+    await api('/api/producao/estoque/entrada',{method:'POST',token,body:{produto_id:id,qtd:q,estoque_tipo:'balcao'}});
+  // Bolo na padaria: simulação não tira nada
+  const bolo={nome:'Bolo de cenoura PF',tipo_produto:'Bolo',estoque_tipo:'padaria',qtd:2,preco_venda:25,data_hora:'2026-12-22T06:00',
+    ingredientes:[{insumo_id:farinha.id,quantidade_por_unidade:300,unidade:'G'},{insumo_id:leite.id,quantidade_por_unidade:200,unidade:'ML'}]};
+  const sim=await api('/api/producao/produto-final/simular',{method:'POST',token,body:bolo});
+  assert.equal(sim.json.falta_insumo,false,JSON.stringify(sim.json));
+  assert.equal(sim.json.ingredientes[0].necessario,600);
+  assert.equal(sim.json.ingredientes[0].restante,4400);
+  const fin=await api('/api/producao/produto-final/finalizar',{method:'POST',token,body:bolo});
+  assert.equal(fin.json.sucesso,true,JSON.stringify(fin.json));
+  assert.equal(fin.json.estoque_atual,2);
+  // Sanduíche no balcão: fatia queijo/presunto, 10g maionese, 100g pão, 1 hambúrguer
+  const sand={nome:'Sanduiche PF',tipo_produto:'Sanduíche',estoque_tipo:'balcao',qtd:3,preco_venda:20,
+    ingredientes:[{insumo_id:queijo.id,quantidade_por_unidade:1,unidade:'FATIA'},{insumo_id:presunto.id,quantidade_por_unidade:1,unidade:'FATIA'},
+      {insumo_id:maionese.id,quantidade_por_unidade:10,unidade:'G'},{insumo_id:pao.id,quantidade_por_unidade:100,unidade:'G'},
+      {insumo_id:hamb.id,quantidade_por_unidade:1,unidade:'UN'}]};
+  const fin2=await api('/api/producao/produto-final/finalizar',{method:'POST',token,body:sand});
+  assert.equal(fin2.json.sucesso,true,JSON.stringify(fin2.json));
+  assert.equal(fin2.json.ingredientes.find(i=>i.insumo_nome==='Maionese PF').restante,470);
+  // Falta recusa sem produzir
+  const falta=await api('/api/producao/produto-final/finalizar',{method:'POST',token,body:{...sand,qtd:999}});
+  assert.equal(falta.status,409);
+  // Consultar produzidos dos dois + editar (nova produção com qtd ajustada, mesma receita)
+  const lista=await api('/api/producao/produto-final',{token});
+  assert.ok(lista.json.padaria.some(x=>x.produto_nome==='Bolo de cenoura PF'),JSON.stringify(lista.json));
+  assert.ok(lista.json.balcao.some(x=>x.produto_nome==='Sanduiche PF'&&x.ingredientes.length===5),JSON.stringify(lista.json));
+  const edit=await api('/api/producao/produto-final/finalizar',{method:'POST',token,body:{...sand,qtd:1}});
+  assert.equal(edit.json.sucesso,true,JSON.stringify(edit.json));
+  assert.equal(edit.json.estoque_atual,4);
+  assert.equal(edit.json.valor_venda_total,20);
+  assert.ok(edit.json.custo_insumos_estimado>0,JSON.stringify(edit.json));
+  // preço obrigatório e vendido credita caixa
+  assert.equal((await api('/api/producao/produto-final/finalizar',{method:'POST',token,body:{...sand,qtd:1,preco_venda:0}})).status,400);
+  const vendido=await api('/api/producao/produto-final/finalizar',{method:'POST',token,body:{...sand,qtd:2,vendido:true,forma_pagamento:'PIX'}});
+  assert.equal(vendido.json.sucesso,true,JSON.stringify(vendido.json));
+  assert.equal(vendido.json.credito_caixa,40);
+  assert.equal(vendido.json.estoque_atual,4);
+  assert.equal((await api('/api/producao/produto-final')).status,401);
+});

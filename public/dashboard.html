@@ -4878,7 +4878,7 @@ async function renderProducao(){
         <div class="form-grid">
           <div class="form-group"><label>Insumo</label><select id="insumoSel">
             <option value="">Selecione...</option>
-            ${insumos.map(p=>`<option value="${p.id}">${p.nome}</option>`).join('')}
+            ${prods.map(p=>`<option value="${p.id}">${p.nome}</option>`).join('')}
           </select></div>
           <div class="form-group"><label>Qtd por unidade/lote</label><input id="insumoQtd" type="number" step="0.01"></div>
           <div class="form-group"><label>Unidade</label><select id="insumoUn"><option>UN</option><option>KG</option><option>G</option><option>L</option><option>ML</option></select></div>
@@ -4887,15 +4887,31 @@ async function renderProducao(){
       </div>
       <div class="card">
         <div class="card-title"><i data-lucide="calculator"></i> Calculadora de Produção</div>
-        <p class="card-sub" style="margin-bottom:12px">Simule antes de produzir — avisa se falta insumo.</p>
-        <div class="form-grid">
-          <div class="form-group"><label>Quantidade a produzir</label><input id="qtdProduzir" type="number" step="1" value="50" min="1"></div>
+        <p class="card-sub" style="margin-bottom:12px">Produto final: nome, estoque a debitar, itens e quantidades. Simule antes — avisa se falta insumo.</p>
+        <div class="form-actions" style="justify-content:flex-start;margin-bottom:10px"><button class="btn btn-primary" onclick="produtoFinalAbrir()"><i data-lucide="chef-hat"></i> Produto Final</button></div>
+        <div id="produtoFinalBox" class="hidden">
+          <div class="form-grid">
+            <div class="form-group"><label>Nome do produto final</label><input id="pfNome" placeholder="Ex.: Bolo de cenoura / Sanduíche da casa"></div>
+            <div class="form-group"><label>Tipo do produto</label><select id="pfTipoProduto"><option value="Bolo">Bolo</option><option value="Sanduíche">Sanduíche</option><option value="Pão">Pão</option><option value="Salgado">Salgado</option><option value="Outro">Outro</option></select></div>
+            <div class="form-group"><label>Estoque a debitar</label><select id="pfEstoque"><option value="padaria">Produção Padaria</option><option value="balcao">Balcão</option></select></div>
+            <div class="form-group"><label>Quantidade a produzir</label><input id="pfQtd" type="number" step="1" value="1" min="1"></div>
+            <div class="form-group"><label>Data e hora</label><input id="pfDataHora" type="datetime-local"></div>
+            <div class="form-group"><label>Preço final de venda (R$) *</label><input id="pfPreco" type="number" step="0.01" min="0.01" placeholder="Ex.: 25,00"></div>
+            <div class="form-group"><label>Vendido?</label><select id="pfVendido"><option value="">Não, vai para o estoque</option><option value="DINHEIRO">Sim, vendido em dinheiro</option><option value="PIX">Sim, vendido no Pix</option><option value="CARTAO">Sim, vendido na maquininha</option></select></div>
+          </div>
+          <div id="pfIngredientes" style="margin:10px 0"></div>
+          <div class="form-actions" style="justify-content:flex-start;gap:8px;flex-wrap:wrap">
+            <button class="btn btn-secondary btn-sm" onclick="produtoFinalAddIngrediente()">+ Ingrediente</button>
+            <button class="btn btn-secondary" onclick="produtoFinalSimular()">Simular</button>
+            <button class="btn btn-primary" onclick="produtoFinalSalvar()">Salvar / Finalizar produção</button>
+          </div>
+          <div id="pfResultado" style="margin-top:12px"></div>
         </div>
-        <div class="form-actions" style="justify-content:flex-start"><button class="btn btn-primary" onclick="simularProducao()"><i data-lucide="play"></i> Simular</button></div>
-        <div id="resultadoSimulacao" style="margin-top:14px"></div>
+        <h4 style="margin:16px 0 8px">Itens produzidos — balcão e padaria</h4>
+        <div id="pfProduzidos"><p style="color:var(--muted);font-size:13px">Carregando...</p></div>
       </div>
     </div>`;
-  lucide.createIcons();
+  lucide.createIcons(); produtoFinalProduzidos();
 }
 async function carregarReceita(){
   const pid = document.getElementById('prodSelecionado').value;
@@ -4945,6 +4961,68 @@ async function confirmarProducao(){
   if(r.sucesso){ toast(r.mensagem); document.getElementById('resultadoSimulacao').innerHTML=''; }
   else toast(r.mensagem||r.erro||'Erro','error');
 }
+
+/* Produto Final (Leandro 21/12): nome, estoque a debitar, itens/qtds, salvar,
+   editar e consultar produzidos do balcão e da padaria. */
+function produtoFinalAbrir(){ const b=document.getElementById('produtoFinalBox'); b.classList.remove('hidden');
+  const dh=document.getElementById('pfDataHora'); if(dh&&!dh.value){ const d=new Date(); dh.value=new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16); }
+  if(!document.querySelector('.pf-ing')) produtoFinalAddIngrediente(); }
+async function produtoFinalAddIngrediente(selId,qtd,un){
+  const prods=window._produtosLista||(await apiGET('/api/produtos')).produtos||[];
+  const div=document.createElement('div'); div.className='pf-ing form-grid'; div.style.marginBottom='8px';
+  div.innerHTML='<div class="form-group"><label>Item / ingrediente</label><select class="pf-insumo"><option value="">Selecione...</option>'
+    +prods.map(p=>'<option value="'+p.id+'"'+(String(p.id)===String(selId||'')?' selected':'')+'>'+p.nome+'</option>').join('')+'</select></div>'
+    +'<div class="form-group"><label>Qtd por unidade</label><input class="pf-qtd" type="number" step="0.01" min="0" value="'+(qtd||'')+'" placeholder="Ex.: 10"></div>'
+    +'<div class="form-group"><label>Unidade</label><select class="pf-un">'+['G','UN','FATIA','KG','ML','L'].map(u=>'<option'+(u===(un||'G')?' selected':'')+'>'+u+'</option>').join('')+'</select></div>'
+    +'<div class="form-group"><label>&nbsp;</label><button class="btn btn-sm btn-danger" onclick="this.closest(\'.pf-ing\').remove()">Excluir</button></div>';
+  document.getElementById('pfIngredientes').appendChild(div);
+}
+function produtoFinalCorpo(){
+  return { nome:document.getElementById('pfNome').value.trim(),
+    tipo_produto:document.getElementById('pfTipoProduto').value,
+    estoque_tipo:document.getElementById('pfEstoque').value,
+    qtd:Number(document.getElementById('pfQtd').value||1),
+    data_hora:document.getElementById('pfDataHora').value||null,
+    preco_venda:Number(document.getElementById('pfPreco').value||0),
+    vendido:!!document.getElementById('pfVendido').value,
+    forma_pagamento:document.getElementById('pfVendido').value||'DINHEIRO',
+    ingredientes:[...document.querySelectorAll('.pf-ing')].map(r=>({
+      insumo_id:r.querySelector('.pf-insumo').value,
+      quantidade_por_unidade:Number(r.querySelector('.pf-qtd').value||0),
+      unidade:r.querySelector('.pf-un').value })).filter(i=>i.insumo_id&&i.quantidade_por_unidade>0) };
+}
+function produtoFinalMostrar(d){
+  const box=document.getElementById('pfResultado');
+  const linhas=(d.ingredientes||[]).map(i=>'<tr><td>'+i.insumo_nome+'</td><td>'+i.necessario+' '+i.unidade+'</td><td>'+i.disponivel+' '+i.unidade+'</td><td>'+i.restante+' '+i.unidade+'</td><td>'+(i.suficiente?'<span class="badge ok">OK</span>':'<span class="badge danger">FALTA</span>')+'</td></tr>').join('');
+  box.innerHTML=(linhas?'<table class="data-table"><thead><tr><th>Ingrediente</th><th>Tira do estoque</th><th>Disponível</th><th>Restante</th><th>Status</th></tr></thead><tbody>'+linhas+'</tbody></table>':'')
+    +'<p style="font-size:13px;margin-top:8px">'+(d.mensagem||d.erro||'')+'</p>';
+}
+async function produtoFinalSimular(){ const r=await apiPOST('/api/producao/produto-final/simular',produtoFinalCorpo());
+  produtoFinalMostrar(r); if(!r.sucesso&&r.erro) toast(r.erro,'error'); }
+async function produtoFinalSalvar(){ const r=await apiPOST('/api/producao/produto-final/finalizar',produtoFinalCorpo());
+  produtoFinalMostrar(r); toast(r.mensagem||r.erro||'Erro',r.sucesso?'success':'error');
+  if(r.sucesso){ produtoFinalProduzidos(); if(typeof balcaoCarregar==='function') balcaoCarregar(); } }
+async function produtoFinalProduzidos(){
+  const el=document.getElementById('pfProduzidos'); if(!el) return;
+  const r=await apiGET('/api/producao/produto-final'); const lista=(r&&r.produzidos)||[];
+  window._pfProduzidos=lista;
+  el.innerHTML=lista.length?lista.map((x,i)=>'<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--border)">'
+    +'<div style="flex:1;min-width:180px"><strong>'+x.produto_nome+'</strong> · '+x.qtd+' un · estoque '+x.estoque_tipo
+    +'<br><small>'+String(x.inicio||'').slice(0,16).replace('T',' ')+' · '+(x.ingredientes||[]).map(g=>g.insumo_nome+' '+g.quantidade_por_unidade+(g.unidade||'UN')).join(', ')+'</small></div>'
+    +'<button class="btn btn-secondary btn-sm" onclick="produtoFinalEditar('+i+')">Editar</button></div>').join('')
+    :'<p style="color:var(--muted);font-size:13px">Nenhum item produzido ainda no balcão ou na padaria.</p>';
+}
+async function produtoFinalEditar(i){ const x=(window._pfProduzidos||[])[i]; if(!x) return;
+  produtoFinalAbrir();
+  document.getElementById('pfNome').value=x.produto_nome||'';
+  document.getElementById('pfEstoque').value=x.estoque_tipo||'padaria';
+  document.getElementById('pfQtd').value=x.qtd||1;
+  document.getElementById('pfPreco').value=x.preco_venda||'';
+  document.getElementById('pfIngredientes').innerHTML='';
+  for(const g of (x.ingredientes||[])) await produtoFinalAddIngrediente(g.insumo_id,g.quantidade_por_unidade,g.unidade);
+  if(!(x.ingredientes||[]).length) produtoFinalAddIngrediente();
+  toast('Editando '+x.produto_nome+': ajuste itens/quantidades e Salvar finaliza nova produção.'); }
+
 // ===== CT-e =====
 function ordensRecebidas(ordens){ return (ordens||[]).filter(o=>o.status==='RECEBIDA'); }
 async function renderCte(matriz, recebidas){

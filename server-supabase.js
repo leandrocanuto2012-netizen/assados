@@ -14859,6 +14859,141 @@ app.post('/api/producao/estoque/transferir', (req, res) => {
   saveDB();
   res.json({ sucesso: true, mensagem: 'Transferidos ' + qtd + ' de ' + prod.nome + ' de ' + de + ' para ' + para + '.', estoques: { geral: daEmpresa(req, DB.estoque || []).filter(e => String(e.produto_id) === String(produto_id) && (!e.estoque_tipo || e.estoque_tipo === 'geral')).reduce((s,e)=>s+Number(e.qty||0),0), balcao: saldoTipo(req, produto_id, 'balcao'), padaria: saldoTipo(req, produto_id, 'padaria') } });
 });
+
+// ===== PRODUTO FINAL / CALCULADORA (Leandro 21/12) =====
+// Botão Produto Final: tipo (bolo/sanduíche), produção padaria ou balcão,
+// data/hora, ingredientes por unidade (fatia/g/unidade). Simular calcula sem
+// mexer; finalizar grava a receita e tira o volume do estoque padaria/balcão
+// reaproveitando tentarDebitarProducao (conversão vidro/fatiado incluída).
+function produtoFinalDados(req) {
+  const b = req.body || {};
+  let prod = daEmpresa(req, DB.produtos || []).find(x => String(x.id) === String(b.produto_id));
+  const nomeFinal = String(b.nome || '').trim().slice(0, 120);
+  if (!prod && nomeFinal) prod = daEmpresa(req, DB.produtos || [])
+    .find(x => String(x.nome || '').toLowerCase() === nomeFinal.toLowerCase()) || { id: null, nome: nomeFinal, categoria: String(b.tipo_produto || '') };
+  if (!prod) return { erro: [404, 'Informe o nome do produto final ou selecione um produto.'] };
+  const tipo = ['padaria', 'balcao'].includes(String(b.estoque_tipo || '')) ? String(b.estoque_tipo) : tipoProducaoDe(prod);
+  const qtd = Number(b.qtd == null ? 1 : b.qtd);
+  if (!Number.isFinite(qtd) || qtd <= 0 || qtd > 100000) return { erro: [400, 'Quantidade a produzir inválida.'] };
+  const dataHora = b.data_hora ? Date.parse(b.data_hora) : Date.now();
+  if (!Number.isFinite(dataHora)) return { erro: [400, 'Data/hora da produção inválida.'] };
+  let ingredientes = Array.isArray(b.ingredientes) ? b.ingredientes : null;
+  if (ingredientes) {
+    ingredientes = ingredientes.map(i => {
+      const ins = daEmpresa(req, DB.produtos || []).find(x => String(x.id) === String(i && i.insumo_id));
+      return ins ? { insumo_id: ins.id, insumo_nome: ins.nome,
+        quantidade_por_unidade: Number(i.quantidade_por_unidade),
+        unidade: String(i.unidade || 'UN').toUpperCase().slice(0, 10) } : null;
+    }).filter(Boolean);
+    if (!ingredientes.length || ingredientes.some(i => !(i.quantidade_por_unidade > 0)))
+      return { erro: [400, 'Informe os ingredientes com quantidade maior que zero (fatia, gramas ou unidade).'] };
+  } else {
+    ingredientes = daEmpresa(req, DB.receitas || []).filter(r => String(r.produto_id) === String(prod.id))
+      .map(r => ({ insumo_id: r.insumo_id, insumo_nome: r.insumo_nome,
+        quantidade_por_unidade: Number(r.quantidade_por_unidade || 0), unidade: r.unidade || 'UN' }));
+    if (!ingredientes.length) return { erro: [409, 'Produto sem receita. Informe os ingredientes do produto final.'] };
+  }
+  const precoVenda = Number(b.preco_venda == null ? (prod.preco_venda || 0) : b.preco_venda);
+  if (!Number.isFinite(precoVenda) || precoVenda <= 0)
+    return { erro: [400, 'Preço final de venda é obrigatório no produto final.'] };
+  return { prod, tipo, qtd, preco_venda: Math.round(precoVenda * 100) / 100,
+    vendido: b.vendido === true, forma_pagamento: String(b.forma_pagamento || 'DINHEIRO').toUpperCase(),
+    data_hora: new Date(dataHora).toISOString(),
+    tipo_produto: String(b.tipo_produto || prod.categoria || '').slice(0, 60), ingredientes };
+}
+function produtoFinalSimulacao(req, d) {
+  const itens = d.ingredientes.map(i => {
+    const necessario = Math.round(i.quantidade_por_unidade * d.qtd * 1000) / 1000;
+    let disponivel = saldoTipo(req, i.insumo_id, d.tipo);
+    const ins = daEmpresa(req, DB.produtos || []).find(x => String(x.id) === String(i.insumo_id));
+    const conteudo = Number(ins && (ins.conteudo_embalagem || ins.gramas_por_embalagem) || 0);
+    let embalagens = 0;
+    if (disponivel < necessario && conteudo > 0) {
+      const pacotes = daEmpresa(req, DB.estoque || [])
+        .filter(e => String(e.produto_id) === String(i.insumo_id) && (!e.estoque_tipo || e.estoque_tipo === 'geral'))
+        .reduce((s2, e) => s2 + Number(e.qty || 0), 0);
+      embalagens = Math.min(pacotes, Math.ceil((necessario - disponivel) / conteudo));
+      disponivel += embalagens * conteudo;
+    }
+    const custoUnit = conteudo > 0 ? Number(ins && ins.custo || 0) / conteudo : Number(ins && ins.custo || 0);
+    return { ...i, necessario, disponivel, restante: Math.round((disponivel - necessario) * 1000) / 1000,
+      custo_estimado: Math.round(necessario * custoUnit * 100) / 100,
+      embalagens_a_abrir: embalagens, suficiente: disponivel >= necessario };
+  });
+  return { sucesso: true, produto: d.prod.nome, tipo_produto: d.tipo_produto, estoque_tipo: d.tipo,
+    qtd: d.qtd, data_hora: d.data_hora, ingredientes: itens,
+    falta_insumo: itens.some(i => !i.suficiente),
+    estoque_atual_produto: saldoTipo(req, d.prod.id, d.tipo),
+    estoque_apos_producao: saldoTipo(req, d.prod.id, d.tipo) + d.qtd,
+    preco_venda: d.preco_venda, valor_venda_total: Math.round(d.preco_venda * d.qtd * 100) / 100,
+    custo_insumos_estimado: Math.round(itens.reduce((s2, i) => s2 + i.custo_estimado, 0) * 100) / 100,
+    lucro_estimado: Math.round((d.preco_venda * d.qtd - itens.reduce((s2, i) => s2 + i.custo_estimado, 0)) * 100) / 100 };
+}
+app.get('/api/producao/produto-final', (req, res) => {
+  const produzidos = sessoesProducao(req).filter(x => x.produto_final || x.status === 'terminada')
+    .slice().reverse().map(x => ({ ...sessaoProducaoView(req, x),
+      ingredientes: daEmpresa(req, DB.receitas || []).filter(r => String(r.produto_id) === String(x.produto_id)) }));
+  res.json({ sucesso: true, produzidos,
+    balcao: produzidos.filter(x => x.estoque_tipo === 'balcao'),
+    padaria: produzidos.filter(x => x.estoque_tipo === 'padaria') });
+});
+app.post('/api/producao/produto-final/simular', (req, res) => {
+  const d = produtoFinalDados(req);
+  if (d.erro) return res.status(d.erro[0]).json({ sucesso: false, erro: d.erro[1] });
+  const sim = produtoFinalSimulacao(req, d);
+  sim.mensagem = sim.falta_insumo
+    ? 'Falta insumo no estoque ' + d.tipo + ': ' + sim.ingredientes.filter(i => !i.suficiente).map(i => i.insumo_nome + ' (precisa ' + i.necessario + i.unidade + ', tem ' + i.disponivel + i.unidade + ')').join('; ') + '. Nada foi tirado do estoque.'
+    : 'Simulação ok: produzir ' + d.qtd + ' de ' + d.prod.nome + ' tira os ingredientes do estoque ' + d.tipo + ' e o estoque do produto vai para ' + sim.estoque_apos_producao + '.';
+  res.json(sim);
+});
+app.post('/api/producao/produto-final/finalizar', (req, res) => {
+  const d = produtoFinalDados(req);
+  if (d.erro) return res.status(d.erro[0]).json({ sucesso: false, erro: d.erro[1] });
+  const sim = produtoFinalSimulacao(req, d);
+  if (sim.falta_insumo) return res.status(409).json({ ...sim, sucesso: false,
+    erro: 'Falta insumo no estoque ' + d.tipo + '. Nada foi produzido nem tirado do estoque.' });
+  if (!d.prod.id) { d.prod = carimbarEmpresa(req, { id: nextId('produtos'), nome: d.prod.nome,
+      sku: 'PF-' + Date.now(), categoria: d.tipo_produto || 'Produto final', preco_venda: d.preco_venda, custo: 0 });
+    DB.produtos.push(d.prod); }
+  // Receita informada na calculadora vira a receita do produto (sem duplicar).
+  if (Array.isArray(req.body.ingredientes)) {
+    DB.receitas = (DB.receitas || []).filter(r => !(String(r.produto_id) === String(d.prod.id) && pertenceEmpresa(req, r)));
+    d.ingredientes.forEach(i => DB.receitas.push(carimbarEmpresa(req,
+      { id: nextId('receitas'), produto_id: d.prod.id, ...i })));
+  }
+  d.prod.producao_propria = true; d.prod.tipo_producao = d.tipo; d.prod.preco_venda = d.preco_venda;
+  d.prod.custo = Math.round(sim.custo_insumos_estimado / d.qtd * 100) / 100;
+  const debito = tentarDebitarProducao(req, d.prod, d.qtd, d.tipo);
+  if (!debito.ok) return res.status(409).json({ sucesso: false, erro: debito.motivo + '. Nada foi produzido.' });
+  const sessao = { id: Date.now() + '-' + Math.floor(Math.random() * 100000), produto_id: d.prod.id,
+    produto_nome: d.prod.nome, tipo_produto: d.tipo_produto, estoque_tipo: d.tipo, qtd: d.qtd,
+    responsavel: String((req.usuario && (req.usuario.nome || req.usuario.matricula)) || '').slice(0, 120),
+    status: 'terminada', debitou_estoque: true, motivo_nao_debitou: null,
+    inicio: d.data_hora, fim: agora(), pausas: [], andamento_pct: 100, produto_final: true,
+    preco_venda: d.preco_venda, valor_venda_total: sim.valor_venda_total,
+    custo_insumos_estimado: sim.custo_insumos_estimado, vendido: d.vendido };
+  let creditoCaixa = null;
+  if (d.vendido) { // item pronto sai do estoque e o valor de venda credita no caixa
+    let rest = d.qtd;
+    daEmpresa(req, DB.estoque || []).filter(e => String(e.produto_id) === String(d.prod.id) && String(e.estoque_tipo || '') === d.tipo)
+      .forEach(e => { if (rest <= 0) return; const bx = Math.min(rest, Number(e.qty || 0));
+        e.qty = Number(e.qty || 0) - bx; rest -= bx; registrarMovimento('SAIDA', e, bx, 'VENDA_PRODUTO_FINAL'); });
+    creditoCaixa = creditarCaixaBalcao(req, { id: sessao.id, valor: sim.valor_venda_total,
+      forma_pagamento: d.forma_pagamento, credito_status: 'pendente' },
+      'Venda produto final ' + d.prod.nome + ' (' + d.qtd + ' un)');
+  }
+  const lista = sessoesProducao(req); lista.push(sessao); salvarSessoesProducao(req, lista); saveDB();
+  res.json({ sucesso: true, estoque_tipo: d.tipo, qtd: d.qtd, data_hora: d.data_hora,
+    preco_venda: d.preco_venda, valor_venda_total: sim.valor_venda_total,
+    custo_insumos_estimado: sim.custo_insumos_estimado, lucro_estimado: sim.lucro_estimado,
+    vendido: d.vendido, credito_caixa: creditoCaixa ? creditoCaixa.valor : null,
+    ingredientes: sim.ingredientes, estoque_atual: saldoTipo(req, d.prod.id, d.tipo),
+    mensagem: 'Produto final produzido: ' + d.qtd + ' de ' + d.prod.nome + '. Insumos debitados do estoque ' + d.tipo
+      + ' (custo estimado R$ ' + sim.custo_insumos_estimado.toFixed(2) + '), item pronto creditado no estoque a R$ '
+      + d.preco_venda.toFixed(2) + ' (total R$ ' + sim.valor_venda_total.toFixed(2) + ')'
+      + (d.vendido ? ' e vendido: valor creditado no caixa.' : '. Estoque atualizado para ' + saldoTipo(req, d.prod.id, d.tipo) + '.') });
+});
+
 // ===== PAINEL DE PRODUÇÃO (só ADM, regra Leandro 21/12) =====
 function exigirAdmProducao(req, res) {
   const u = req.usuario || {};
