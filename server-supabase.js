@@ -3058,6 +3058,8 @@ app.get('/api/master/empresas', (req, res) => {
     sucesso: true, master: true, master_papel: 'administrador_plataforma',
     master_conta_como_erp: false, empresa_atual_id: empresaIdDe(req),
     empresas: listaEmpresasMaster(),
+    visitas: visitas.resumir(lerEstadoVisitas(), new Date()),
+    conversao: (() => { const v = visitas.resumir(lerEstadoVisitas(), new Date()); const novas = listaEmpresasMaster().filter(e => e.criado_em && (Date.now() - Date.parse(e.criado_em) < 30*24*3600*1000)).length; return { empresas_novas_30d: novas, visitas_30d: v.trinta_dias || v.ultimos_30_dias || null, taxa: (v.trinta_dias || v.ultimos_30_dias) ? Math.round(1000 * novas / (v.trinta_dias || v.ultimos_30_dias)) / 10 : null }; })(),
     grupos: (DB.grupos || []).filter(g => g && g.ativo !== false).map(g => ({
       grupo_id: Number(g.id), nome: g.nome || ('Grupo ' + g.id),
       empresas: listaEmpresasMaster().filter(e => Number(e.grupo_id) === Number(g.id)).map(e => e.empresa_id)
@@ -3065,6 +3067,26 @@ app.get('/api/master/empresas', (req, res) => {
   });
 });
 
+app.post('/api/master/empresas/:id/editar', (req, res) => {
+  if (!req.usuario || req.usuario.master !== true) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master edita empresa.' });
+  const empresa = (DB.empresas || []).find(e => Number(e.id) === Number(req.params.id));
+  if (!empresa) return res.status(404).json({ sucesso: false, erro: 'Empresa não encontrada.' });
+  const b = req.body || {};
+  if (b.segmento !== undefined) return res.status(403).json({ sucesso: false, erro: MSG_SEGMENTO_TRAVADO });
+  if (b.nome !== undefined) { const nome = String(b.nome || '').trim(); if (!nome) return res.status(400).json({ sucesso: false, erro: 'Nome da empresa é obrigatório.' }); empresa.nome = nome; }
+  if (b.plano !== undefined) empresa.plano = String(b.plano || '').trim() || empresa.plano;
+  registrarAuditoriaMaster('editar_empresa', req.usuario, empresa.id, req); saveDB(['empresas']);
+  return res.json({ sucesso: true, empresa: { id: empresa.id, nome: empresa.nome, plano: empresa.plano || null } });
+});
+app.post('/api/master/grupos/:id/editar', (req, res) => {
+  if (!req.usuario || req.usuario.master !== true) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master edita grupo.' });
+  const grupo = (DB.grupos || []).find(g => Number(g.id) === Number(req.params.id));
+  if (!grupo) return res.status(404).json({ sucesso: false, erro: 'Grupo não encontrado.' });
+  const nome = String((req.body || {}).nome || '').trim();
+  if (!nome) return res.status(400).json({ sucesso: false, erro: 'Nome do grupo é obrigatório.' });
+  grupo.nome = nome; registrarAuditoriaMaster('editar_grupo', req.usuario, null, req); saveDB(['grupos']);
+  return res.json({ sucesso: true, grupo: { id: grupo.id, nome: grupo.nome } });
+});
 app.get('/api/master/indicadores', (req, res) => {
   if (!req.usuario || req.usuario.master !== true) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master acessa os indicadores da plataforma.' });
   const indicadores = masterIndicadores.indicadoresMaster({
@@ -3603,7 +3625,7 @@ app.post('/api/plataforma/empresas/:id/excluir', async (req, res) => {
     || (DB.funcionarios || []).find(f => String(f.matricula) === String(req.usuario && req.usuario.matricula)
       && Number(f.empresa_id || EMPRESA_PADRAO) === empresaIdDe(req));
   const recusa = validarExclusaoEmpresa({
-    ehAdminGeralOk: ehAdminGeral(req.usuario),
+    ehAdminGeralOk: ehAdminGeral(req.usuario) || (req.usuario && req.usuario.master === true),
     senhaOk: !!(eu && senhaConfere(eu, String(b.senha_usuario || b.senha || ''))),
     empresa,
     empresaSessaoId: empresaIdDe(req),

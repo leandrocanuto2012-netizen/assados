@@ -382,6 +382,7 @@ header.topbar>*{flex-shrink:0}
    respiro embaixo para rolar livre do seletor. */
 aside.sidebar{padding-bottom:64px}
 #lca-idioma-seletor{bottom:12px!important;left:12px!important}
+body.master-geral .sidebar nav, body.master-geral .nav-menu, body.master-geral [data-menu-operacional]{display:none!important}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
 <style id="modulos-css">
@@ -7584,6 +7585,7 @@ function atualizarMenuPlataformaAssinatura(){
   if(btnCeo) btnCeo.classList.toggle('hidden', !(currentUser && currentUser.tipo_usuario === 'diretoria' && (currentUser.administrador_grupo === true || ['CEO','DIRETOR_GRUPO'].includes(String(currentUser.papel_grupo || ''))) && Number(currentUser.empresa_id) > 0));
   /* Acesso geral (empresa GERAL no login, só ADM master): abre direto
      o painel geral com a lista de empresas para escolher/entrar. */
+  document.body.classList.toggle('master-geral', !!(currentUser && currentUser.master && currentUser.acesso_geral));
   if(currentUser && currentUser.master && currentUser.acesso_geral && !window.__painelGeralAberto){
     window.__painelGeralAberto = true;
     setTimeout(function(){ abrirTrocaEmpresaMaster(true); }, 600);
@@ -7715,6 +7717,8 @@ async function abrirTrocaEmpresaMaster(painelGeral){
   overlay.innerHTML = '<div class="modal" style="max-width:720px;max-height:92vh;overflow:auto"><h3><i data-lucide="crown"></i> '+(painelGeral?'Master — empresas e grupos':'Master — Trocar de empresa')+'</h3>'
     + '<p class="card-sub" style="margin-bottom:10px">'+r.empresas.length+' empresa(s) cadastrada(s) · '+onlineQtd+' online agora · '+gruposMaster.length+' grupo(s). Clique numa empresa para entrar dentro dela — cadastros e abas operacionais só aparecem lá dentro.</p>'
     + (gruposMaster.length ? '<p class="card-sub" style="margin-bottom:10px">Grupos: '+gruposMaster.map(function(g){ return g.nome+' ('+(g.empresas||[]).length+' empresa(s))'; }).join(' · ')+'</p>' : '')
+    + '<p class="card-sub" style="margin-bottom:10px">Acessos ao site hoje: '+((r.visitas&&r.visitas.hoje)||0)+' · Conversão 30d: '+((r.conversao&&r.conversao.taxa!=null)?(r.conversao.taxa+'% ('+r.conversao.empresas_novas_30d+' empresa(s) nova(s))'):'sem dados suficientes')+'</p>'
+    + '<p style="margin-bottom:10px"><a class="btn btn-primary btn-sm" href="/criar-conta.html">Cadastrar empresa nova</a></p>'
     + '<div class="form-group"><input data-busca-empresa placeholder="Buscar por número, nome, segmento ou grupo..." style="width:100%"></div>'
     + '<div data-lista-empresas></div>'
     + '<div class="form-actions"><button class="btn btn-secondary" type="button" data-cancelar>Cancelar</button></div></div>';
@@ -7743,7 +7747,27 @@ async function abrirTrocaEmpresaMaster(painelGeral){
       setTimeout(function(){ location.reload(); }, 500);
     };
     lista.appendChild(b);
+    if(painelGeral){
+      const acoes=document.createElement('div'); acoes.style.cssText='display:flex;gap:6px;margin:4px 0 8px';
+      const ed=document.createElement('button'); ed.type='button'; ed.className='btn btn-secondary btn-sm'; ed.textContent='Editar empresa';
+      ed.onclick=async function(){ const nome=prompt('Nome da empresa:', emp.nome||''); if(!nome) return; const resp=await apiPOST('/api/master/empresas/'+emp.empresa_id+'/editar',{nome:nome}); if(!resp||resp.erro){toast((resp&&resp.erro)||'Não foi possível editar.','error');return;} toast('Empresa atualizada.'); overlay.remove(); abrirTrocaEmpresaMaster(true); };
+      const ex=document.createElement('button'); ex.type='button'; ex.className='btn btn-danger btn-sm'; ex.textContent='Excluir empresa';
+      ex.onclick=function(){ excluirEmpresaAdminGeral(emp.empresa_id, emp.nome||''); };
+      acoes.appendChild(ed); acoes.appendChild(ex); lista.appendChild(acoes);
+    }
   });
+  if(painelGeral && gruposMaster.length){
+    const titulo=document.createElement('h4'); titulo.textContent='Grupos'; titulo.style.margin='14px 0 6px'; lista.appendChild(titulo);
+    gruposMaster.forEach(function(g){
+      const linha=document.createElement('div'); linha.style.cssText='display:flex;gap:6px;align-items:center;margin:6px 0';
+      const nome=document.createElement('span'); nome.style.flex='1'; nome.textContent=g.nome+' — '+(g.empresas||[]).length+' empresa(s)';
+      const ed=document.createElement('button'); ed.type='button'; ed.className='btn btn-secondary btn-sm'; ed.textContent='Editar grupo';
+      ed.onclick=async function(){ const novo=prompt('Nome do grupo:', g.nome||''); if(!novo) return; const resp=await apiPOST('/api/master/grupos/'+g.grupo_id+'/editar',{nome:novo}); if(!resp||resp.erro){toast((resp&&resp.erro)||'Não foi possível editar.','error');return;} toast('Grupo atualizado.'); overlay.remove(); abrirTrocaEmpresaMaster(true); };
+      const ex=document.createElement('button'); ex.type='button'; ex.className='btn btn-danger btn-sm'; ex.textContent='Excluir grupo';
+      ex.onclick=function(){ excluirGrupoAdminGeral(g.grupo_id, g.nome||''); };
+      linha.appendChild(nome); linha.appendChild(ed); linha.appendChild(ex); lista.appendChild(linha);
+    });
+  }
   const buscaEl = overlay.querySelector('[data-busca-empresa]');
   if(buscaEl) buscaEl.addEventListener('input', function(){
     const termo = String(buscaEl.value || '').toLowerCase().trim();
