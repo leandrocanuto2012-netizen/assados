@@ -3121,7 +3121,8 @@ app.get('/api/admin/master-acesso', (req, res) => {
   let solicitacao = null, aviso = null;
   try { solicitacao = JSON.parse(configSistema('master_solicitacao_suporte', empresaIdDe(req)) || 'null'); } catch (e) {}
   try { aviso = JSON.parse(configSistema('master_aviso_servico', empresaIdDe(req)) || 'null'); } catch (e) {}
-  return res.json({ sucesso: true, liberado: !!lib, liberacao: lib, solicitacao_suporte: solicitacao, aviso_servico: aviso });
+  let logSuporte = null; try { logSuporte = JSON.parse(configSistema('master_log_suporte', empresaIdDe(req)) || 'null'); } catch (e) {}
+  return res.json({ sucesso: true, liberado: !!lib, liberacao: lib, solicitacao_suporte: solicitacao, aviso_servico: aviso, log_suporte: logSuporte });
 });
 app.post('/api/admin/master-acesso', async (req, res) => {
   if (!req.usuario || req.usuario.master === true || !ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM da empresa libera ou revoga o acesso do master.' });
@@ -3132,35 +3133,30 @@ app.post('/api/admin/master-acesso', async (req, res) => {
   registrarAuditoriaMaster(liberar ? 'liberacao_acesso_empresa' : 'revogacao_acesso_empresa', req.usuario, empresaIdDe(req), req);
   return res.json({ sucesso: true, liberado: liberar, liberacao: liberar ? registro : null });
 });
-app.post('/api/master/voltar-geral', (req, res) => {
+app.post('/api/master/voltar-geral', async (req, res) => {
   if (!req.usuario || req.usuario.master !== true) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master.' });
   const token = tokenDaRequisicao(req); const sessao = sessaoValida(token);
   if (!sessao) return res.status(401).json({ sucesso: false, erro: 'Sessão inválida ou expirada.' });
+  const empresaSaida = empresaIdDe(req);
+  // Encerramento de suporte: log do que o master fez vai ao ADM da
+  // empresa (comunicado interno; e-mail só com SMTP, sem fingir) e a
+  // liberação é revogada automaticamente ao sair.
+  let auditoria = [];
+  try { auditoria = JSON.parse(configSistema('master_auditoria', EMPRESA_PADRAO) || '[]'); } catch (e) {}
+  const acoes = (Array.isArray(auditoria) ? auditoria : []).filter(a => Number(a.empresa_destino_id) === Number(empresaSaida)).slice(-50);
+  const logSuporte = { em: agora(), empresa_id: empresaSaida, mensagem: 'O administrador master entrou na sua empresa para suporte e fez as ações abaixo. A liberação de acesso foi revogada automaticamente ao sair.', acoes: acoes.map(a => ({ em: a.em, acao: a.acao, por: a.nome || a.matricula || 'Administrador Master LcA' })), email_enviado: false, email_motivo: 'SMTP não configurado — comunicado interno registrado no painel da empresa.' };
+  if (USAR_SUPABASE) {
+    try { await upsertConfigSistema('master_log_suporte', JSON.stringify(logSuporte), empresaSaida); } catch (e) {}
+    try { await upsertConfigSistema('master_acesso_liberacao', JSON.stringify({ liberado: false, revogado_automatico_ao_sair: true, em: agora() }), empresaSaida); } catch (e) {}
+  }
+  salvarConfigSistema('master_log_suporte', JSON.stringify(logSuporte), empresaSaida);
+  salvarConfigSistema('master_acesso_liberacao', JSON.stringify({ liberado: false, revogado_automatico_ao_sair: true, em: agora() }), empresaSaida);
   sessao.acesso_geral = true; sessao.empresa_id = EMPRESA_PADRAO;
   if (!String(sessao.matricula || '').startsWith('geral:')) sessao.matricula = 'geral:' + String(sessao.matricula || 'ADM');
   const linha = (DB.sessoes || []).find(x => x && String(x.token) === hashTokenSessao(token));
   if (linha) { linha.empresa_id = EMPRESA_PADRAO; linha.matricula = sessao.matricula; }
-  saveDB(['sessoes']); registrarAuditoriaMaster('voltar_dashboard_master', req.usuario, null, req);
-  return res.json({ sucesso: true, acesso_geral: true });
-});
-app.post('/api/master/empresas/:id/pedir-liberacao', async (req, res) => {
-  if (!req.usuario || req.usuario.master !== true) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master pede liberação.' });
-  const empresaId = Number(req.params.id);
-  if (!listaEmpresasMaster().some(e => e.empresa_id === empresaId)) return res.status(404).json({ sucesso: false, erro: 'Empresa não encontrada.' });
-  const registro = { solicitada_em: agora(), por: 'Administrador Master LcA', mensagem: String((req.body || {}).mensagem || 'O suporte técnico pede liberação de acesso (LGPD) para atender sua empresa. Libere em Configurações quando quiser; pode revogar a qualquer hora.').slice(0, 500), email_enviado: false, email_motivo: 'SMTP não configurado — comunicado interno registrado no painel da empresa.' };
-  if (USAR_SUPABASE) { const { error } = await upsertConfigSistema('master_solicitacao_suporte', JSON.stringify(registro), empresaId); if (error) return res.status(500).json({ sucesso: false, erro: 'Não foi possível registrar a solicitação.' }); }
-  salvarConfigSistema('master_solicitacao_suporte', JSON.stringify(registro), empresaId);
-  registrarAuditoriaMaster('pedido_liberacao_suporte', req.usuario, empresaId, req);
-  return res.json({ sucesso: true, solicitacao: registro });
-});
-app.post('/api/master/empresas/:id/avisar-servico', async (req, res) => {
-  if (!req.usuario || req.usuario.master !== true) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master.' });
-  const empresaId = Number(req.params.id);
-  const registro = { em: agora(), por: 'Administrador Master LcA', mensagem: String((req.body || {}).mensagem || 'Serviço de suporte concluído. Obrigado pela liberação — pode revogar o acesso quando quiser.').slice(0, 500) };
-  if (USAR_SUPABASE) { const { error } = await upsertConfigSistema('master_aviso_servico', JSON.stringify(registro), empresaId); if (error) return res.status(500).json({ sucesso: false, erro: 'Não foi possível registrar o aviso.' }); }
-  salvarConfigSistema('master_aviso_servico', JSON.stringify(registro), empresaId);
-  registrarAuditoriaMaster('aviso_servico_concluido', req.usuario, empresaId, req);
-  return res.json({ sucesso: true, aviso: registro });
+  saveDB(['sessoes','configuracoes_sistema']); registrarAuditoriaMaster('encerrar_suporte_log_enviado_revogacao_automatica', req.usuario, empresaSaida, req);
+  return res.json({ sucesso: true, acesso_geral: true, log_suporte_enviado: true, liberacao_revogada: true });
 });
 app.get('/api/master/indicadores', (req, res) => {
   if (!req.usuario || req.usuario.master !== true) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master acessa os indicadores da plataforma.' });
