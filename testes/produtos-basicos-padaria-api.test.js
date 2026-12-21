@@ -28,12 +28,14 @@ test('basicos padaria idempotente zero', async () => {
   const login=await api('/api/login',{method:'POST',body:{nome_empresa:String(cad.json.empresa.id),matricula:'ADM-BAS',senha:SENHA}});
   const token=login.json.token; assert.ok(token);
   const r1=await api('/api/produtos/basicos-padaria',{method:'POST',token,body:{}});
-  assert.equal(r1.json.sucesso,true,JSON.stringify(r1.json)); assert.equal(r1.json.inseridos.length,18);
+  assert.equal(r1.json.sucesso,true,JSON.stringify(r1.json)); assert.equal(r1.json.inseridos.length,41);
   assert.equal(r1.json.receita_lanche_criada,true);
   const r2=await api('/api/produtos/basicos-padaria',{method:'POST',token,body:{}});
-  assert.equal(r2.json.inseridos.length,0); assert.equal(r2.json.ja_existiam.length,18);
+  assert.equal(r2.json.inseridos.length,0); assert.equal(r2.json.ja_existiam.length,41);
   const lista=await api('/api/produtos',{token});
   const bas=lista.json.produtos.filter(p=>String(p.sku||'').startsWith('PAD-'));
-  assert.equal(bas.length,18); assert.ok(bas.every(p=>Number(p.estoque||0)===0&&Number(p.preco_venda||0)===0));
+  assert.equal(bas.length,41); assert.ok(bas.every(p=>Number(p.estoque||0)===0&&Number(p.preco_venda||0)===0));
   assert.ok(bas.find(p=>p.sku==='PAD-MAIONESE').unidade==='vidro');
+  const loc=await api('/api/producao/estoque/localizacao',{token});
+  for(const sku of ['PAD-QUEIJO','PAD-PRESUNTO','PAD-MAIONESE']){const it=loc.json.itens.find(i=>i.sku===sku);assert.ok(it&&it.balcao===0&&it.total===0,sku);}
 });

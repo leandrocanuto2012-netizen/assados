@@ -13495,8 +13495,21 @@ const BASICOS_PADARIA = [
   ['PAD-ACUCAR','Açúcar','Insumos','kg'],['PAD-SAL','Sal','Insumos','kg'],
   ['PAD-LEITE','Leite','Insumos','unidade'],['PAD-OVOS','Ovos','Insumos','unidade'],
   ['PAD-MANTEIGA','Manteiga/margarina','Insumos','g'],['PAD-CHOCOLATE','Chocolate','Insumos','g'],
-  ['PAD-SALGADO','Salgado base','Padaria','unidade'],['PAD-LANCHE','Lanche base','Balcão','unidade']
+  ['PAD-SALGADO','Salgado base','Padaria','unidade'],['PAD-LANCHE','Lanche base','Balcão','unidade'],
+  ['PAD-COCA','Coca-Cola','Bebidas','unidade'],['PAD-BALA','Bala','Doces','unidade'],
+  ['PAD-CHICLETE','Chiclete','Doces','unidade'],['PAD-PAO-CASEIRO','Pão caseiro','Padaria','unidade'],
+  ['PAD-SORVETE','Sorvete','Doces','unidade'],
+  ['PAD-BOLO-CENOURA','Bolo de cenoura','Bolos','unidade'],['PAD-BOLO-LARANJA','Bolo de laranja','Bolos','unidade'],
+  ['PAD-BOLO-FUBA','Bolo de fubá','Bolos','unidade'],['PAD-BOLO-MANDIOCA','Bolo de mandioca','Bolos','unidade'],
+  ['PAD-BOLO-CHOCOLATE','Bolo de chocolate','Bolos','unidade'],['PAD-BOLO-FESTA','Bolo de festa','Bolos','unidade'],
+  ['PAD-PAO-AGUA','Pão de água','Padaria','unidade'],['PAD-CHINEQUE','Chineque','Padaria','unidade'],
+  ['PAD-CUECA-VIRADA','Cueca virada','Padaria','unidade'],['PAD-PAO-QUEIJO','Pão de queijo','Padaria','unidade'],
+  ['PAD-CAFE','Café','Bebidas','unidade'],['PAD-SUCO','Suco','Bebidas','unidade'],
+  ['PAD-COXINHA','Coxinha','Salgados','unidade'],['PAD-EMPADA','Empada','Salgados','unidade'],
+  ['PAD-ESFIRRA','Esfirra','Salgados','unidade'],['PAD-SONHO','Sonho','Doces','unidade'],
+  ['PAD-BOLACHA','Bolacha','Padaria','g'],['PAD-CROISSANT','Croissant','Padaria','unidade']
 ];
+const BASICOS_BALCAO_PRONTOS = ['PAD-QUEIJO','PAD-PRESUNTO','PAD-MAIONESE'];
 app.post('/api/produtos/basicos-padaria', (req, res) => {
   if (!req.usuario) return responderErro(res, 401, 'Faça login para continuar.');
   if (!(ehAdministrador(req.usuario) || Number(req.usuario.nivel_permissao || 0) >= 5)) return responderErro(res, 403, 'Só ADM ou gerente insere os produtos básicos.');
@@ -13523,8 +13536,18 @@ app.post('/api/produtos/basicos-padaria', (req, res) => {
     }
     receitaCriada = true;
   }
+  // Queijo, presunto e maionese prontos no estoque balcão (linha zero,
+  // localização visível, sem inventar quantidade).
+  DB.estoque = DB.estoque || [];
+  for (const sku of BASICOS_BALCAO_PRONTOS) {
+    const prod = porSku[sku];
+    prod.estoque_padrao = 'balcao';
+    if (!daEmpresa(req, DB.estoque).some(e => String(e.produto_id) === String(prod.id) && e.estoque_tipo === 'balcao')) {
+      DB.estoque.push(carimbarEmpresa(req, { id: nextId('estoque'), produto_id: prod.id, estoque_tipo: 'balcao', qty: 0, unidade: prod.unidade }));
+    }
+  }
   saveDB();
-  res.json({ sucesso: true, inseridos, ja_existiam: jaExistiam, receita_lanche_criada: receitaCriada,
+  res.json({ sucesso: true, inseridos, ja_existiam: jaExistiam, receita_lanche_criada: receitaCriada, balcao_prontos: ['Queijo fatiado','Presunto fatiado','Maionese (vidro)'],
     mensagem: inseridos.length ? inseridos.length + ' produtos básicos inseridos com estoque e preço zero para você completar.' : 'Produtos básicos já estavam cadastrados, nada duplicado.' });
 });
 
