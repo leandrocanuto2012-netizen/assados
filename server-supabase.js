@@ -14709,19 +14709,53 @@ app.post('/api/producao/estoque/produto', (req, res) => {
   const preco = Number(b.preco_venda == null ? 0 : b.preco_venda);
   if (!Number.isFinite(preco) || preco < 0) return responderErro(res, 400, 'Preço inválido.');
   const sku = String(b.sku || '').trim().toUpperCase().slice(0, 60);
-  if (sku && daEmpresa(req, DB.produtos || []).some(x => String(x.sku || '').toUpperCase() === sku && String(x.status || '').toUpperCase() !== 'ARQUIVADO'))
-    return responderErro(res, 409, 'Já existe produto com esse SKU nesta empresa.');
-  const prod = carimbarEmpresa(req, { id: nextId('produtos'), sku, nome, categoria: String(b.categoria || 'Padaria').slice(0, 80),
-    unidade: String(b.unidade || 'unidade').slice(0, 20), unidade_medida: String(b.unidade || 'unidade').slice(0, 20),
-    preco_venda: preco, custo: 0, estoque: 0, qtd: 0, quantidade: 0, estoque_minimo: 0, status: 'ATIVO', estoque_padrao: tipo });
-  DB.produtos = DB.produtos || []; DB.produtos.push(prod);
+  // Fornecedor: seleciona existente ou cadastra na hora, sem sair do
+  // cadastro do produto (Leandro 21/12). Nome repetido reusa o existente.
+  const normNome = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/\s+/g, ' ');
+  DB.fornecedores = DB.fornecedores || [];
+  let fornecedor = null, fornecedorCriado = false;
+  if (b.fornecedor_id) {
+    fornecedor = daEmpresa(req, DB.fornecedores).find(x => String(x.id) === String(b.fornecedor_id));
+    if (!fornecedor) return responderErro(res, 404, 'Fornecedor não encontrado nesta empresa. Selecione outro ou cadastre um novo.');
+  } else if (String(b.fornecedor_novo_nome || '').trim()) {
+    const nomeFor = String(b.fornecedor_novo_nome).trim().slice(0, 120);
+    if (nomeFor.length < 2) return responderErro(res, 400, 'Informe o nome do fornecedor novo.');
+    fornecedor = daEmpresa(req, DB.fornecedores).find(x => normNome(x.nome) === normNome(nomeFor));
+    if (!fornecedor) {
+      fornecedor = carimbarEmpresa(req, { id: nextId('fornecedores'), nome: nomeFor,
+        telefone: String(b.fornecedor_novo_telefone || '').trim().slice(0, 30),
+        cnpj: String(b.fornecedor_novo_cnpj || '').trim().slice(0, 20), status: 'ATIVO' });
+      DB.fornecedores.push(fornecedor); fornecedorCriado = true;
+    }
+  }
+  // Produto ja existe? Procura por SKU ou nome e reusa, sem duplicar.
+  DB.produtos = DB.produtos || [];
+  let prod = daEmpresa(req, DB.produtos).find(x => String(x.status || '').toUpperCase() !== 'ARQUIVADO'
+    && ((sku && String(x.sku || '').toUpperCase() === sku) || normNome(x.nome) === normNome(nome)));
+  const jaExistia = !!prod;
+  if (!prod) {
+    prod = carimbarEmpresa(req, { id: nextId('produtos'), sku, nome, categoria: String(b.categoria || 'Padaria').slice(0, 80),
+      unidade: String(b.unidade || 'unidade').slice(0, 20), unidade_medida: String(b.unidade || 'unidade').slice(0, 20),
+      preco_venda: preco, custo: 0, estoque: 0, qtd: 0, quantidade: 0, estoque_minimo: 0, status: 'ATIVO', estoque_padrao: tipo });
+    DB.produtos.push(prod);
+  }
+  if (fornecedor) { prod.fornecedor_id = fornecedor.id; prod.fornecedor_nome = fornecedor.nome; }
   DB.estoque = DB.estoque || [];
-  DB.estoque.push(carimbarEmpresa(req, { id: nextId('estoque'), produto_id: prod.id, produto_nome: prod.nome, sku: prod.sku,
-    qty: qtd, valor_unitario: 0, unidade_id: 1, estoque_tipo: tipo === 'geral' ? null : tipo, lote: tipo.toUpperCase() + '-' + hoje(), data_validade: null }));
+  let linha = daEmpresa(req, DB.estoque).find(e => String(e.produto_id) === String(prod.id) && String(e.estoque_tipo || 'geral') === tipo);
+  if (!linha) {
+    linha = carimbarEmpresa(req, { id: nextId('estoque'), produto_id: prod.id, produto_nome: prod.nome, sku: prod.sku,
+      qty: 0, valor_unitario: 0, unidade_id: 1, estoque_tipo: tipo === 'geral' ? null : tipo, lote: tipo.toUpperCase() + '-' + hoje(), data_validade: null });
+    DB.estoque.push(linha);
+  }
+  linha.qty = Number(linha.qty || 0) + qtd;
   saveDB();
   const rotulo = (tiposEstoque(req).find(e => e.codigo === tipo) || {}).nome || tipo;
-  res.json({ sucesso: true, produto: { id: prod.id, nome: prod.nome, sku: prod.sku }, estoque_tipo: tipo, qtd,
-    mensagem: 'Produto ' + nome + ' cadastrado dentro do ' + rotulo + ' com ' + qtd + ' em estoque.' });
+  res.json({ sucesso: true, produto: { id: prod.id, nome: prod.nome, sku: prod.sku }, ja_existia: jaExistia,
+    fornecedor: fornecedor ? { id: fornecedor.id, nome: fornecedor.nome } : null, fornecedor_criado: fornecedorCriado,
+    estoque_tipo: tipo, qtd, saldo: linha.qty,
+    mensagem: (jaExistia ? 'Produto ' + prod.nome + ' já existia — reaproveitado, sem duplicar. ' : 'Produto ' + nome + ' cadastrado ')
+      + 'dentro do ' + rotulo + ' com ' + qtd + ' em estoque (saldo ' + linha.qty + ').'
+      + (fornecedor ? ' Fornecedor: ' + fornecedor.nome + (fornecedorCriado ? ' (cadastrado agora).' : '.') : '') });
 });
 app.post('/api/producao/estoque/entrada', (req, res) => {
   const produto_id = req.body && req.body.produto_id;

@@ -132,3 +132,22 @@ test('excluir estoque dinamico so zerado, com itens servidor recusa', async () =
   assert.equal(recria.json.sucesso,true,JSON.stringify(recria.json));
   assert.ok(recria.json.tipos.some(t=>t.codigo==='balcao'));
 });
+
+test('produto no estoque: existente reusa, fornecedor novo cadastra na hora', async () => {
+  const cad=await api('/api/cadastro-empresa',{method:'POST',body:{nome_empresa:'Padaria Fornecedor',nome_adm:'Adm',email:'for@exemplo.com',matricula:'ADM-FOR',senha:SENHA,segmento:'padaria'}});
+  const login=await api('/api/login',{method:'POST',body:{nome_empresa:String(cad.json.empresa.id),matricula:'ADM-FOR',senha:SENHA}});
+  const token=login.json.token; assert.ok(token);
+  await api('/api/primeiro-acesso/concluir',{method:'POST',token,body:{segmento:'padaria',usar_padrao:true}});
+  const p1=await api('/api/producao/estoque/produto',{method:'POST',token,body:{nome:'Farinha Especial',estoque_tipo:'geral',qtd:10,fornecedor_novo_nome:'Distribuidora Sul',fornecedor_novo_telefone:'(41) 99999-0000'}});
+  assert.equal(p1.json.sucesso,true,JSON.stringify(p1.json));
+  assert.equal(p1.json.fornecedor_criado,true); assert.equal(p1.json.ja_existia,false);
+  const p2=await api('/api/producao/estoque/produto',{method:'POST',token,body:{nome:'farinha especial',estoque_tipo:'balcao',qtd:5,fornecedor_id:p1.json.fornecedor.id}});
+  assert.equal(p2.json.ja_existia,true,JSON.stringify(p2.json));
+  assert.equal(p2.json.produto.id,p1.json.produto.id);
+  const p3=await api('/api/producao/estoque/produto',{method:'POST',token,body:{nome:'Açúcar Mascavo',estoque_tipo:'geral',qtd:2,fornecedor_novo_nome:'distribuidora sul'}});
+  assert.equal(p3.json.fornecedor_criado,false); assert.equal(p3.json.fornecedor.id,p1.json.fornecedor.id);
+  const fors=await api('/api/fornecedores',{token});
+  assert.equal(fors.json.fornecedores.filter(f=>/distribuidora sul/i.test(f.nome)).length,1);
+  const html=fs.readFileSync(path.join(RAIZ,'public','dashboard.html'),'utf8');
+  for(const trecho of ['Cadastrar fornecedor novo','padEstProdConferirExistente','já existe — será reaproveitado']) assert.ok(html.includes(trecho),trecho);
+});

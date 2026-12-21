@@ -14591,7 +14591,12 @@ async function renderPadEstoque(tipo){
   </div>
   <div class="card" style="margin-bottom:12px"><h3 style="margin:0 0 8px">Cadastrar produto dentro do estoque</h3>
   <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">
-   <label>Nome do produto<br><input id="padEstProdNome" placeholder="Ex.: Detergente" style="min-height:44px;min-width:220px"></label>
+   <label>Nome do produto<br><input id="padEstProdNome" list="padEstProdExistentes" placeholder="Ex.: Detergente" oninput="padEstProdConferirExistente()" style="min-height:44px;min-width:220px"><datalist id="padEstProdExistentes"></datalist><br><small id="padEstProdAviso"></small></label>
+   <label>Fornecedor<br><select id="padEstProdFornecedor" onchange="padEstFornecedorNovoToggle()" style="min-height:44px;min-width:200px"><option value="">Sem fornecedor</option><option value="__novo__">+ Cadastrar fornecedor novo</option></select></label>
+   <span id="padEstFornecedorNovo" style="display:none;gap:8px;flex-wrap:wrap">
+     <label>Nome do fornecedor novo<br><input id="padEstFornecedorNome" placeholder="Ex.: Distribuidora Sul" style="min-height:44px;min-width:200px"></label>
+     <label>Telefone (opcional)<br><input id="padEstFornecedorTel" placeholder="(41) 99999-9999" style="min-height:44px;width:160px"></label>
+   </span>
    <label>Dentro do estoque<br><select id="padEstProdTipo" style="min-height:44px">${opcoes(filtroAtual||'geral')}</select></label>
    <label>Quantidade inicial<br><input id="padEstProdQtd" type="number" min="0" step="any" value="0" style="width:130px;min-height:44px"></label>
    <label>Unidade<br><select id="padEstProdUn" style="min-height:44px"><option>unidade</option><option>g</option><option>kg</option><option>vidro</option><option>caixa</option></select></label>
@@ -14616,6 +14621,12 @@ async function renderPadEstoque(tipo){
     const [rp,rl]=await Promise.all([apiGET('/api/produtos'),apiGET('/api/producao/estoque/localizacao')]);
     if(rl&&rl.tipos&&rl.tipos.length) _tiposEstoqueCache=rl.tipos;
     const prods=rp.produtos||rp.itens||[];
+    window._padProdutosCache=prods;
+    const dl=document.getElementById('padEstProdExistentes');
+    if(dl) dl.innerHTML=prods.map(p=>`<option value="${escaparHtmlIntegracao(p.nome)}">`).join('');
+    try{ const rf=await apiGET('/api/fornecedores'); const selF=document.getElementById('padEstProdFornecedor');
+      if(selF&&(rf.fornecedores||[]).length) selF.innerHTML='<option value="">Sem fornecedor</option>'+rf.fornecedores.map(f=>`<option value="${f.id}">${escaparHtmlIntegracao(f.nome)}</option>`).join('')+'<option value="__novo__">+ Cadastrar fornecedor novo</option>';
+    }catch(e){}
     const sel=document.getElementById('padEstProduto');
     sel.innerHTML=prods.length?prods.map(p=>`<option value="${p.id}">${escaparHtmlIntegracao(p.nome)}</option>`).join(''):'<option value="">Nenhum produto — cadastre acima ou em Cadastro de Produtos</option>';
     let itens=rl.itens||[];
@@ -14643,13 +14654,30 @@ async function padEstoqueExcluirTipo(codigo,nome){
   if(r&&r.sucesso){ _tiposEstoqueCache=r.tipos||null; toast(r.mensagem||'Estoque excluído.'); await atualizarMenuEstoquesDinamicos(); renderPadEstoque('geral'); }
   else toast((r&&r.erro)||'Não foi possível excluir o estoque.','error');
 }
+function padEstProdConferirExistente(){
+  const nome=String((document.getElementById('padEstProdNome')||{}).value||'').trim().toLowerCase();
+  const aviso=document.getElementById('padEstProdAviso'); if(!aviso) return;
+  const existe=(window._padProdutosCache||[]).some(p=>String(p.nome||'').trim().toLowerCase()===nome);
+  aviso.textContent=nome&&existe?'Esse produto já existe — será reaproveitado, sem duplicar.':'';
+}
+function padEstFornecedorNovoToggle(){
+  const sel=document.getElementById('padEstProdFornecedor'); const box=document.getElementById('padEstFornecedorNovo');
+  if(box) box.style.display=(sel&&sel.value==='__novo__')?'inline-flex':'none';
+}
 async function padEstoqueCadastrarProduto(){
   const nome=String((document.getElementById('padEstProdNome')||{}).value||'').trim();
   const estoque_tipo=(document.getElementById('padEstProdTipo')||{}).value||'geral';
   const qtd=Number((document.getElementById('padEstProdQtd')||{}).value||0);
   const unidade=(document.getElementById('padEstProdUn')||{}).value||'unidade';
   if(nome.length<2){ alert('Informe o nome do produto.'); return; }
-  const r=await apiPOST('/api/producao/estoque/produto',{nome,estoque_tipo,qtd,unidade});
+  const selF=(document.getElementById('padEstProdFornecedor')||{}).value||'';
+  const corpo={nome,estoque_tipo,qtd,unidade};
+  if(selF==='__novo__'){
+    corpo.fornecedor_novo_nome=String((document.getElementById('padEstFornecedorNome')||{}).value||'').trim();
+    corpo.fornecedor_novo_telefone=String((document.getElementById('padEstFornecedorTel')||{}).value||'').trim();
+    if(corpo.fornecedor_novo_nome.length<2){ alert('Informe o nome do fornecedor novo ou selecione um existente.'); return; }
+  } else if(selF) corpo.fornecedor_id=Number(selF);
+  const r=await apiPOST('/api/producao/estoque/produto',corpo);
   if(r&&r.sucesso){ toast(r.mensagem||'Produto cadastrado no estoque.'); renderPadEstoque(estoque_tipo); }
   else toast((r&&r.erro)||'Não foi possível cadastrar o produto.','error');
 }
