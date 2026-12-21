@@ -14516,7 +14516,7 @@ app.post('/api/producao/estoque/entrada', (req, res) => {
   const produto_id = req.body && req.body.produto_id;
   const prod = daEmpresa(req, DB.produtos || []).find(p => String(p.id) === String(produto_id));
   if (!prod) return res.status(404).json({ sucesso: false, erro: 'Produto não encontrado nesta empresa.' });
-  const tipo = ['balcao', 'padaria', 'geral'].includes(String(req.body.estoque_tipo || '')) ? String(req.body.estoque_tipo) : 'geral';
+  const tipo = ['balcao', 'padaria', 'geral', 'venda'].includes(String(req.body.estoque_tipo || '')) ? String(req.body.estoque_tipo) : 'geral';
   const qtd = Number(req.body.qtd);
   if (!Number.isFinite(qtd) || qtd <= 0 || qtd > 1000000) return res.status(400).json({ sucesso: false, erro: 'Quantidade de entrada inválida.' });
   let est = daEmpresa(req, DB.estoque || []).find(e => String(e.produto_id) === String(produto_id) && String(e.estoque_tipo || 'geral') === tipo);
@@ -14557,8 +14557,8 @@ app.post('/api/producao/estoque/transferir', (req, res) => {
   const prod = daEmpresa(req, DB.produtos || []).find(p => String(p.id) === String(produto_id));
   if (!prod) return res.status(404).json({ sucesso: false, erro: 'Produto não encontrado nesta empresa.' });
   const de = String(req.body.de || ''), para = String(req.body.para || '');
-  if (!['geral', 'balcao', 'padaria'].includes(de) || !['geral', 'balcao', 'padaria'].includes(para) || de === para)
-    return res.status(400).json({ sucesso: false, erro: 'Informe de/para entre geral, balcao e padaria, diferentes.' });
+  if (!['geral', 'balcao', 'padaria', 'venda'].includes(de) || !['geral', 'balcao', 'padaria', 'venda'].includes(para) || de === para)
+    return res.status(400).json({ sucesso: false, erro: 'Informe de/para entre geral, balcao, padaria e venda, diferentes.' });
   const qtd = Number(req.body.qtd);
   if (!Number.isFinite(qtd) || qtd <= 0) return res.status(400).json({ sucesso: false, erro: 'Quantidade inválida para transferir.' });
   const origem = linhasEstoqueTipo(req, produto_id, de).filter(e => Number(e.qty || 0) > 0);
@@ -14780,9 +14780,9 @@ app.get('/api/producao/estoque/localizacao', (req, res) => {
     const soma = f => linhas.filter(f).reduce((s, e) => s + Number(e.qty || 0), 0);
     const geral = soma(e => !e.estoque_tipo || e.estoque_tipo === 'geral');
     const balcao = soma(e => e.estoque_tipo === 'balcao');
-    const padaria = soma(e => e.estoque_tipo === 'padaria');
-    return { produto_id: pr.id, nome: pr.nome, sku: pr.sku || '', geral, balcao, padaria, total: geral + balcao + padaria };
-  }).filter(i => i.total > 0);
+    const padaria = soma(e => e.estoque_tipo === 'padaria'); const venda = soma(e => e.estoque_tipo === 'venda');
+    return { produto_id: pr.id, nome: pr.nome, sku: pr.sku || '', categoria: pr.categoria || '', estoque_minimo: Number(pr.estoque_minimo || 0), geral, balcao, padaria, venda, total: geral + balcao + padaria + venda };
+  });
   res.json({ sucesso: true, itens });
 });
 app.post('/api/producao/balcao/perda', (req, res) => {
@@ -22478,7 +22478,7 @@ const MODULOS_ALIMENTACAO_PRIMEIRO_ACESSO = ['comandas', 'comandas-mesas', 'fich
 const MODULOS_EXTRAS_PRIMEIRO_ACESSO = {
   acougue: ['comandas', 'pedidos', 'fichas-tecnicas', 'producao', 'producao-controle', 'eventos', 'aco-cortes', 'aco-camara-fria'],
   mercearia: ['pedidos', 'pedidos-site', 'mer-validade', 'mer-hortifruti'],
-  padaria: ['comandas', 'fichas-tecnicas', 'producao', 'producao-controle', 'pedidos', 'eventos', 'pad-fornadas', 'pad-encomendas-bolos'],
+  padaria: ['comandas', 'fichas-tecnicas', 'producao', 'producao-controle', 'pedidos', 'eventos', 'pad-fornadas', 'pad-encomendas-bolos', ...['pad-estoque-cadastro','pad-estoque-geral','pad-estoque-balcao','pad-estoque-producao','pad-estoque-venda']],
   restaurante: ['comandas', 'comandas-mesas', 'pedidos-site', 'ifood', 'fichas-tecnicas', 'producao', 'eventos', 'res-cardapio', 'res-reservas'],
   vestuario: ['pedidos', 'pedidos-site', 'ves-grade', 'ves-condicional'],
   autopecas: ['ordens-servico', 'estoque-wms', 'transporte', 'aut-aplicacao', 'aut-orcamentos'],
@@ -22502,7 +22502,7 @@ const _SEG_SRV=[..._GESTAO_SRV,'seg-corporativa','seg-monitoria','seg-unidades',
 const MODULOS_PADRAO_SEGMENTO_SRV = {
   acougue:[..._COMERCIO_SRV,'comandas','pedidos','fichas-tecnicas','producao','producao-controle','eventos','aco-cortes','aco-camara-fria'],
   mercearia:[..._COMERCIO_SRV,'pedidos','mer-validade','mer-hortifruti'],
-  padaria:[..._COMERCIO_SRV,'comandas','fichas-tecnicas','producao','producao-controle','pedidos','eventos','pad-fornadas','pad-encomendas-bolos'],
+  padaria:[..._COMERCIO_SRV,'comandas','fichas-tecnicas','producao','producao-controle','pedidos','eventos','pad-fornadas','pad-encomendas-bolos',...['pad-estoque-cadastro','pad-estoque-geral','pad-estoque-balcao','pad-estoque-producao','pad-estoque-venda']],
   restaurante:[..._COMERCIO_SRV,'comandas','comandas-mesas','ifood','fichas-tecnicas','producao','eventos','res-cardapio','res-reservas'],
   vestuario:[..._COMERCIO_SRV,'pedidos','ves-grade','ves-condicional'],
   autopecas:[..._COMERCIO_SRV,'ordens-servico','estoque-wms','aut-aplicacao','aut-orcamentos'],
@@ -22538,7 +22538,7 @@ const MODULOS_TIPICOS_SEGMENTO_SRV = {
   vestuario: ['ves-grade', 'ves-condicional'],
   acougue: ['aco-cortes', 'aco-camara-fria'],
   mercearia: ['mer-validade', 'mer-hortifruti'],
-  padaria: ['pad-fornadas', 'pad-encomendas-bolos'],
+  padaria: ['produtos','estoque','pad-fornadas', 'pad-encomendas-bolos', ...['pad-estoque-cadastro','pad-estoque-geral','pad-estoque-balcao','pad-estoque-producao','pad-estoque-venda']],
   restaurante: ['res-cardapio', 'res-reservas'],
   autopecas: ['aut-aplicacao', 'aut-orcamentos'],
   papelaria: ['pap-lista-escolar', 'pap-copias'],

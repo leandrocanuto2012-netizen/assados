@@ -736,6 +736,25 @@ body.ceo-somente-leitura #content label{color:#6b7280}
       </div>
     </div>
 
+    <div class="menu-group" data-group="est">
+      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="warehouse"></i> Estoque <i data-lucide="chevron-down" class="chev"></i></div>
+      <div class="menu-items">
+        <div class="menu-item" data-view="estoque" onclick="showView('estoque')"><i data-lucide="boxes"></i> Abrir Estoque</div>
+        <div class="menu-item" data-view="produtos" onclick="showView('produtos')"><i data-lucide="cooking-pot"></i> Cadastro de Produtos</div>
+        <div class="menu-item" data-view="pad-estoque-cadastro" onclick="showView('pad-estoque-cadastro')"><i data-lucide="package-plus"></i> Cadastrar Estoque</div>
+        <div class="menu-item" data-view="pad-estoque-geral" onclick="showView('pad-estoque-geral')"><i data-lucide="warehouse"></i> Estoque Geral</div>
+        <div class="menu-item" data-view="pad-estoque-balcao" onclick="showView('pad-estoque-balcao')"><i data-lucide="store"></i> Estoque Balcão</div>
+        <div class="menu-item" data-view="pad-estoque-producao" onclick="showView('pad-estoque-producao')"><i data-lucide="chef-hat"></i> Estoque Produção Padaria</div>
+        <div class="menu-item" data-view="pad-estoque-venda" onclick="showView('pad-estoque-venda')"><i data-lucide="shopping-bag"></i> Estoque Venda / Vitrine</div>
+        <div class="menu-item" data-view="estoque-wms" onclick="showView('estoque-wms')"><i data-lucide="boxes"></i> Estoque — WMS</div>
+        <div class="menu-item" data-view="compras" onclick="showView('compras')"><i data-lucide="shopping-cart"></i> Compras (Fornecedores)</div>
+        <div class="menu-item" data-view="devolucoes" onclick="showView('devolucoes')"><i data-lucide="undo-2"></i> Devoluções</div>
+        <div class="menu-item" data-view="conciliacao" onclick="showView('conciliacao')"><i data-lucide="landmark"></i> Conciliação Bancária</div>
+        <div class="menu-item" data-view="movimentos" onclick="showView('movimentos')"><i data-lucide="arrow-left-right"></i> Movimentação de Estoque</div>
+        <div class="menu-item" data-view="remessas" onclick="showView('remessas')"><i data-lucide="package-open"></i> Remessas p/ Filial</div>
+      </div>
+    </div>
+
     <div class="menu-group" data-group="pdv-usuario">
       <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="user-round"></i> Meu PDV <i data-lucide="chevron-down" class="chev"></i></div>
       <div class="menu-items">
@@ -789,18 +808,6 @@ body.ceo-somente-leitura #content label{color:#6b7280}
       </div>
     </div>
 
-    <div class="menu-group" data-group="est">
-      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="warehouse"></i> Estoque / Remessas <i data-lucide="chevron-down" class="chev"></i></div>
-      <div class="menu-items">
-        <div class="menu-item" data-view="estoque" onclick="showView('estoque')"><i data-lucide="boxes"></i> Estoque</div>
-        <div class="menu-item" data-view="estoque-wms" onclick="showView('estoque-wms')"><i data-lucide="boxes"></i> Estoque — WMS</div>
-        <div class="menu-item" data-view="compras" onclick="showView('compras')"><i data-lucide="shopping-cart"></i> Compras (Fornecedores)</div>
-        <div class="menu-item" data-view="devolucoes" onclick="showView('devolucoes')"><i data-lucide="undo-2"></i> Devoluções</div>
-        <div class="menu-item" data-view="conciliacao" onclick="showView('conciliacao')"><i data-lucide="landmark"></i> Conciliação Bancária</div>
-        <div class="menu-item" data-view="movimentos" onclick="showView('movimentos')"><i data-lucide="arrow-left-right"></i> Movimentações</div>
-        <div class="menu-item" data-view="remessas" onclick="showView('remessas')"><i data-lucide="package-open"></i> Remessas p/ Filial</div>
-      </div>
-    </div>
 
     <div class="menu-group" data-group="fin">
       <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="wallet"></i> Financeiro <i data-lucide="chevron-down" class="chev"></i></div>
@@ -1018,6 +1025,12 @@ body.ceo-somente-leitura #content label{color:#6b7280}
         <div class="menu-item" data-view="padaria" onclick="showView('padaria')"><i data-lucide="layout-grid"></i> Padaria e Confeitaria — tudo em uma aba</div>
         <div class="menu-item" data-view="pad-fornadas" onclick="showView('pad-fornadas')"><i data-lucide="layout-grid"></i> Fornadas do dia</div>
         <div class="menu-item" data-view="pad-encomendas-bolos" onclick="showView('pad-encomendas-bolos')"><i data-lucide="layout-grid"></i> Encomendas de bolos e salgados</div>
+        <div class="menu-item" data-view="produtos" onclick="showView('produtos')"><i data-lucide="cooking-pot"></i> Cadastro de Produtos</div>
+        <div class="menu-item" data-view="pad-estoque-cadastro" onclick="showView('pad-estoque-cadastro')"><i data-lucide="package-plus"></i> Cadastrar Estoque</div>
+        <div class="menu-item" data-view="pad-estoque-geral" onclick="showView('pad-estoque-geral')"><i data-lucide="warehouse"></i> Estoque Geral</div>
+        <div class="menu-item" data-view="pad-estoque-balcao" onclick="showView('pad-estoque-balcao')"><i data-lucide="store"></i> Estoque Balcão</div>
+        <div class="menu-item" data-view="pad-estoque-producao" onclick="showView('pad-estoque-producao')"><i data-lucide="chef-hat"></i> Estoque Produção Padaria</div>
+        <div class="menu-item" data-view="pad-estoque-venda" onclick="showView('pad-estoque-venda')"><i data-lucide="shopping-bag"></i> Estoque Venda / Vitrine</div>
       </div>
     </div>
     <div class="menu-group" data-group="restaurante">
@@ -1899,7 +1912,7 @@ const MODULOS_BASE = ['dashboard', 'caixa', 'pdv', 'vendas', 'pedidos-site', 'es
 const MODULOS_EXTRAS_SEGMENTO = {
   acougue: ['comandas', 'pedidos', 'fichas-tecnicas', 'producao', 'producao-controle', 'eventos', 'aco-cortes', 'aco-camara-fria'],
   mercearia: ['pedidos', 'pedidos-site', 'mer-validade', 'mer-hortifruti'],
-  padaria: ['comandas', 'fichas-tecnicas', 'producao', 'producao-controle', 'pedidos', 'eventos', 'pad-fornadas', 'pad-encomendas-bolos'],
+  padaria: ['comandas', 'fichas-tecnicas', 'producao', 'producao-controle', 'pedidos', 'eventos', 'pad-fornadas', 'pad-encomendas-bolos', ...['pad-estoque-cadastro','pad-estoque-geral','pad-estoque-balcao','pad-estoque-producao','pad-estoque-venda']],
   restaurante: ['comandas', 'comandas-mesas', 'pedidos-site', 'ifood', 'fichas-tecnicas', 'producao', 'eventos', 'res-cardapio', 'res-reservas'],
   vestuario: ['pedidos', 'pedidos-site', 'ves-grade', 'ves-condicional'],
   autopecas: ['ordens-servico', 'estoque-wms', 'transporte', 'aut-aplicacao', 'aut-orcamentos'],
@@ -1933,7 +1946,7 @@ const _SEG=[..._GESTAO,'seg-corporativa','seg-monitoria','seg-unidades','seg-bas
 const MODULOS_PADRAO_SEGMENTO = {
   acougue:[..._COMERCIO,'comandas','pedidos','fichas-tecnicas','producao','producao-controle','eventos','aco-cortes','aco-camara-fria'],
   mercearia:[..._COMERCIO,'pedidos','mer-validade','mer-hortifruti'],
-  padaria:[..._COMERCIO,'comandas','fichas-tecnicas','producao','producao-controle','pedidos','eventos','pad-fornadas','pad-encomendas-bolos'],
+  padaria:[..._COMERCIO,'comandas','fichas-tecnicas','producao','producao-controle','pedidos','eventos','pad-fornadas','pad-encomendas-bolos',...['pad-estoque-cadastro','pad-estoque-geral','pad-estoque-balcao','pad-estoque-producao','pad-estoque-venda']],
   restaurante:[..._COMERCIO,'comandas','comandas-mesas','ifood','fichas-tecnicas','producao','eventos','res-cardapio','res-reservas'],
   vestuario:[..._COMERCIO,'pedidos','ves-grade','ves-condicional'],
   autopecas:[..._COMERCIO,'ordens-servico','estoque-wms','aut-aplicacao','aut-orcamentos'],
@@ -1966,7 +1979,7 @@ const MODULOS_TIPICOS_SEGMENTO = {
   vestuario: ['ves-grade', 'ves-condicional'],
   acougue: ['aco-cortes', 'aco-camara-fria'],
   mercearia: ['mer-validade', 'mer-hortifruti'],
-  padaria: ['pad-fornadas', 'pad-encomendas-bolos'],
+  padaria: ['produtos','estoque','pad-fornadas', 'pad-encomendas-bolos', ...['pad-estoque-cadastro','pad-estoque-geral','pad-estoque-balcao','pad-estoque-producao','pad-estoque-venda']],
   restaurante: ['res-cardapio', 'res-reservas'],
   autopecas: ['aut-aplicacao', 'aut-orcamentos'],
   papelaria: ['pap-lista-escolar', 'pap-copias'],
@@ -3223,7 +3236,7 @@ function showView(view){
     'vestuario':()=>renderSegmentoNovoAba('vestuario'),'ves-grade':()=>renderSegmentoNovo('ves-grade'),'ves-condicional':()=>renderSegmentoNovo('ves-condicional'),
     'acougue':()=>renderSegmentoNovoAba('acougue'),'aco-cortes':()=>renderSegmentoNovo('aco-cortes'),'aco-camara-fria':()=>renderSegmentoNovo('aco-camara-fria'),
     'mercearia':()=>renderSegmentoNovoAba('mercearia'),'mer-validade':()=>renderSegmentoNovo('mer-validade'),'mer-hortifruti':()=>renderSegmentoNovo('mer-hortifruti'),
-    'padaria':()=>renderSegmentoNovoAba('padaria'),'pad-fornadas':()=>renderSegmentoNovo('pad-fornadas'),'pad-encomendas-bolos':()=>renderSegmentoNovo('pad-encomendas-bolos'),
+    'pad-estoque-cadastro':()=>renderPadEstoque('cadastro'),'pad-estoque-geral':()=>renderPadEstoque('geral'),'pad-estoque-balcao':()=>renderPadEstoque('balcao'),'pad-estoque-producao':()=>renderPadEstoque('padaria'),'pad-estoque-venda':()=>renderPadEstoque('venda'),'padaria':()=>renderSegmentoNovoAba('padaria'),'pad-fornadas':()=>renderSegmentoNovo('pad-fornadas'),'pad-encomendas-bolos':()=>renderSegmentoNovo('pad-encomendas-bolos'),
     'restaurante':()=>renderSegmentoNovoAba('restaurante'),'res-cardapio':()=>renderSegmentoNovo('res-cardapio'),'res-reservas':()=>renderSegmentoNovo('res-reservas'),
     'autopecas':()=>renderSegmentoNovoAba('autopecas'),'aut-aplicacao':()=>renderSegmentoNovo('aut-aplicacao'),'aut-orcamentos':()=>renderSegmentoNovo('aut-orcamentos'),
     'papelaria':()=>renderSegmentoNovoAba('papelaria'),'pap-lista-escolar':()=>renderSegmentoNovo('pap-lista-escolar'),'pap-copias':()=>renderSegmentoNovo('pap-copias'),
@@ -13565,7 +13578,7 @@ const MODULOS_PERMISSAO_UI = [
   ['vestuario','Vestuário e Calçados — tudo em uma aba'],['ves-grade','Vestuário — Tamanhos e Cores'],['ves-condicional','Vestuário — Condicional'],
   ['acougue','Açougue e Casa de Carnes — tudo em uma aba'],['aco-cortes','Açougue — Tipos de cortes de carnes'],['aco-camara-fria','Açougue — Câmara fria e validade'],
   ['mercearia','Mercearia e Mercado — tudo em uma aba'],['mer-validade','Mercearia — Validade e vencimentos'],['mer-hortifruti','Mercearia — Hortifruti do dia'],
-  ['padaria','Padaria e Confeitaria — tudo em uma aba'],['pad-fornadas','Padaria — Fornadas do dia'],['pad-encomendas-bolos','Padaria — Encomendas de bolos e salgados'],
+  ['padaria','Padaria e Confeitaria — tudo em uma aba'],['pad-fornadas','Padaria — Fornadas do dia'],['pad-encomendas-bolos','Padaria — Encomendas de bolos e salgados'],['pad-estoque-cadastro','Padaria — Cadastrar Estoque'],['pad-estoque-geral','Padaria — Estoque Geral'],['pad-estoque-balcao','Padaria — Estoque Balcão'],['pad-estoque-producao','Padaria — Estoque Produção'],['pad-estoque-venda','Padaria — Estoque Venda/Vitrine'],
   ['restaurante','Restaurante e Lanchonete — tudo em uma aba'],['res-cardapio','Restaurante — Cardápio e pratos do dia'],['res-reservas','Restaurante — Reservas de mesas'],
   ['autopecas','Autopeças e Mecânica — tudo em uma aba'],['aut-aplicacao','Autopeças — Aplicação de peças por veículo'],['aut-orcamentos','Autopeças — Orçamentos da oficina'],
   ['papelaria','Papelaria e Livraria — tudo em uma aba'],['pap-lista-escolar','Papelaria — Listas escolares'],['pap-copias','Papelaria — Cópias e impressões'],
@@ -14425,6 +14438,60 @@ async function balcaoTransferir(id,tipo){
   const d=await r.json().catch(()=>({})); alert(d.mensagem||d.erro||'Erro ao transferir.'); balcaoCarregar();
 }
 
+const PAD_ESTOQUE_TITULOS={cadastro:'Cadastrar Estoque',geral:'Estoque Geral',balcao:'Estoque Balcão',padaria:'Estoque Produção Padaria',venda:'Estoque Venda / Vitrine'};
+async function renderPadEstoque(tipo){
+  const c=document.getElementById('content'); if(!c) return;
+  const titulo=PAD_ESTOQUE_TITULOS[tipo]||'Estoque';
+  c.innerHTML=`<h1 class="page-title">${titulo}</h1><p class="page-sub">Posição e situação do estoque — geral, balcão, produção padaria e venda/vitrine.</p>
+  <div class="card" style="margin-bottom:12px"><h3 style="margin:0 0 8px">Cadastrar / editar estoque</h3>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">
+   <label>Produto<br><select id="padEstProduto" style="min-height:44px;min-width:220px"></select></label>
+   <label>Estoque<br><select id="padEstTipo" style="min-height:44px">
+     <option value="geral">Geral</option><option value="balcao">Balcão</option><option value="padaria">Produção Padaria</option><option value="venda">Venda / Vitrine</option></select></label>
+   <label>Quantidade<br><input id="padEstQtd" type="number" min="0" step="any" style="width:120px;min-height:44px"></label>
+   <button class="btn btn-primary" style="min-height:44px" onclick="padEstoqueEntrada()">Dar entrada</button>
+   <button class="btn" style="min-height:44px" onclick="showView('produtos')">Cadastro de Produtos</button>
+   <button class="btn" style="min-height:44px" onclick="showView('movimentos')">Movimentação</button>
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-top:10px">
+   <label>Transferir de<br><select id="padEstDe" style="min-height:44px"><option value="geral">Geral</option><option value="balcao">Balcão</option><option value="padaria">Produção</option><option value="venda">Venda/Vitrine</option></select></label>
+   <label>para<br><select id="padEstPara" style="min-height:44px"><option value="venda">Venda/Vitrine</option><option value="balcao">Balcão</option><option value="padaria">Produção</option><option value="geral">Geral</option></select></label>
+   <button class="btn" style="min-height:44px" onclick="padEstoqueTransferir()">Transferir quantidade acima</button>
+  </div><p><small>Editar estoque = dar entrada ou transferir; toda movimentação fica registrada.</small></p></div>
+  <div class="card"><h3 style="margin:0 0 8px">Posição / situação</h3><div id="padEstLista">Carregando...</div></div>`;
+  const selTipo=document.getElementById('padEstTipo'); if(selTipo && tipo!=='cadastro') selTipo.value=tipo;
+  try{
+    const [rp,rl]=await Promise.all([apiGET('/api/produtos'),apiGET('/api/producao/estoque/localizacao')]);
+    const prods=rp.produtos||rp.itens||[];
+    const sel=document.getElementById('padEstProduto');
+    sel.innerHTML=prods.length?prods.map(p=>`<option value="${p.id}">${escaparHtmlIntegracao(p.nome)}</option>`).join(''):'<option value="">Nenhum produto — cadastre em Cadastro de Produtos</option>';
+    const itens=rl.itens||[];
+    const el=document.getElementById('padEstLista');
+    if(!itens.length){ el.innerHTML='<p>Sem produtos ainda. Cadastre o produto e dê entrada no estoque acima.</p>'; return; }
+    const col=tipo==='cadastro'?null:tipo;
+    el.innerHTML='<div class="tablewrap"><table><thead><tr><th>Produto</th><th class="num">Geral</th><th class="num">Balcão</th><th class="num">Produção</th><th class="num">Venda/Vitrine</th><th class="num">Total</th><th>Situação</th></tr></thead><tbody>'
+      +itens.map(i=>{const sit=i.total<=0?'Zerado':(i.estoque_minimo&&i.total<=i.estoque_minimo?'Baixo':'OK');
+        return `<tr${col&&Number(i[col]||0)>0?' style="font-weight:700"':''}><td>${escaparHtmlIntegracao(i.nome)}</td><td class="num">${i.geral}</td><td class="num">${i.balcao}</td><td class="num">${i.padaria}</td><td class="num">${i.venda||0}</td><td class="num">${i.total}</td><td>${sit}</td></tr>`;}).join('')
+      +'</tbody></table></div>';
+  }catch(e){ const el=document.getElementById('padEstLista'); if(el) el.innerHTML='<p>Não foi possível carregar o estoque.</p>'; }
+}
+async function padEstoqueEntrada(){
+  const produto_id=Number((document.getElementById('padEstProduto')||{}).value||0);
+  const estoque_tipo=(document.getElementById('padEstTipo')||{}).value||'geral';
+  const qtd=Number((document.getElementById('padEstQtd')||{}).value||0);
+  if(!produto_id||!(qtd>0)){ alert('Escolha o produto e informe quantidade maior que zero.'); return; }
+  const r=await fetch('/api/producao/estoque/entrada',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({produto_id,estoque_tipo,qtd})});
+  const d=await r.json().catch(()=>({})); alert(d.mensagem||d.erro||'Erro ao dar entrada.'); if(r.ok) renderPadEstoque(estoque_tipo);
+}
+async function padEstoqueTransferir(){
+  const produto_id=Number((document.getElementById('padEstProduto')||{}).value||0);
+  const de=(document.getElementById('padEstDe')||{}).value, para=(document.getElementById('padEstPara')||{}).value;
+  const qtd=Number((document.getElementById('padEstQtd')||{}).value||0);
+  if(!produto_id||!(qtd>0)||de===para){ alert('Escolha produto, quantidade e estoques diferentes.'); return; }
+  const r=await fetch('/api/producao/estoque/transferir',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({produto_id,de,para,qtd})});
+  const d=await r.json().catch(()=>({})); alert(d.mensagem||d.erro||'Erro ao transferir.'); if(r.ok) renderPadEstoque(para);
+}
+
 async function renderSegmentoNovo(view, dentroDaAba){
   const seg = segNovoDoView(view);
   const tela = seg && SEG_NOVOS[seg].telas[view];
@@ -14636,7 +14703,7 @@ const GRUPOS_PERMISSAO_UI=[
  ['Vestuário e Calçados',['vestuario','ves-grade','ves-condicional']],
  ['Açougue e Casa de Carnes',['acougue', 'aco-cortes', 'aco-camara-fria']],
  ['Mercearia e Mercado',['mercearia', 'mer-validade', 'mer-hortifruti']],
- ['Padaria e Confeitaria',['padaria', 'pad-fornadas', 'pad-encomendas-bolos']],
+ ['Padaria e Confeitaria',['padaria', 'pad-fornadas', 'pad-encomendas-bolos', ...['pad-estoque-cadastro','pad-estoque-geral','pad-estoque-balcao','pad-estoque-producao','pad-estoque-venda']]],
  ['Restaurante e Lanchonete',['restaurante', 'res-cardapio', 'res-reservas']],
  ['Autopeças e Mecânica',['autopecas', 'aut-aplicacao', 'aut-orcamentos']],
  ['Papelaria e Livraria',['papelaria', 'pap-lista-escolar', 'pap-copias']],
