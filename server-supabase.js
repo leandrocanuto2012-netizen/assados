@@ -14719,6 +14719,129 @@ app.post('/api/producao/balcao/perda', (req, res) => {
   res.json({ sucesso: true, estoque_tipo: tipo, mensagem: 'Perda registrada: ' + qtd + ' de ' + prod.nome + ' (' + motivo + ').', custo_perda: Math.round(qtd * Number(prod.custo || 0) * 100) / 100 });
 });
 
+
+// ===== FECHAMENTO DO PEDIDO PANIFICADORA (regra Leandro 21/12) =====
+// Pronto 1-2h antes -> comunicado ADM + balcão avisar cliente. Valor
+// recebido fica pendente de creditar até retirar/entregar; aí credita
+// o caixa do balcão. Pix computa no caixa geral no fechamento do dia;
+// dinheiro fica em caixa e sobe na sangria do fechamento. Entrega do
+// site já paga sai automática; entrega pedida depois gera débito e só
+// libera com confirmação/liberação do ADM; assinatura do cliente
+// digitalizada credita o caixa.
+function pedidosFechamento(req) { return lerJSONConfig('pedido_fechamento_panificadora', [], empresaIdDe(req)) || []; }
+function salvarPedidosFechamento(req, lista) { salvarJSONConfig('pedido_fechamento_panificadora', lista.slice(-300), empresaIdDe(req)); }
+function creditarCaixaBalcao(req, pedido, descricao) {
+  if (pedido.credito_status === 'creditado') return null;
+  const meio = meioPagamentoDe(pedido.forma_pagamento);
+  const caixa = daEmpresa(req, DB.caixas || []).find(c => c.status === 'aberto') || null;
+  const mov = registrarMovCaixa({ empresa_id: empresaIdDe(req), unidade_id: caixa ? caixa.unidade_id : 1,
+    caixa_id: caixa ? caixa.id : null, tipo: 'RECEBIMENTO', valor: pedido.valor, meio_pagamento: meio,
+    conta_bancaria: meio !== 'DINHEIRO', descricao, referencia: 'pedido_panificadora:' + pedido.id,
+    responsavel: (req.usuario && (req.usuario.nome || req.usuario.matricula)) || 'balcão', origem: 'pedido_panificadora' });
+  if (caixa) aplicarRecebimento(caixa, pedido.valor, meio); // dinheiro soma no caixa; Pix não
+  pedido.credito_status = 'creditado'; pedido.creditado_em = agora(); pedido.mov_caixa_id = mov.id;
+  return mov;
+}
+app.post('/api/producao/pedido/registrar', (req, res) => {
+  const valor = Number(req.body && req.body.valor);
+  if (!Number.isFinite(valor) || valor <= 0) return res.status(400).json({ sucesso: false, erro: 'Informe o valor do pedido.' });
+  const forma = meioPagamentoDe(req.body.forma_pagamento || 'PIX');
+  const entregaSite = !!(req.body && req.body.entrega_site);
+  const pedido = { id: Date.now() + '-' + Math.floor(Math.random() * 100000),
+    pedido_ref: String(req.body.pedido_ref || '').slice(0, 80), cliente: String(req.body.cliente || '').slice(0, 120),
+    valor: Math.round(valor * 100) / 100, forma_pagamento: forma,
+    status: 'aguardando_producao', credito_status: 'pendente_creditar',
+    previsto_em: req.body.previsto_em || null, pronto_em: null, comunicados: [],
+    entrega: entregaSite ? { tipo: 'site', status: 'aguardando_pronto', prazo_min: Number(req.body.prazo_entrega_min || 60) || 60, pago: true, assinatura: null } : null,
+    criado_em: agora() };
+  const lista = pedidosFechamento(req); lista.push(pedido); salvarPedidosFechamento(req, lista); saveDB();
+  res.json({ sucesso: true, pedido, mensagem: 'Pedido registrado. Valor pendente de creditar até a retirada/entrega.' });
+});
+app.get('/api/producao/pedido/fechamento', (req, res) => res.json({ sucesso: true, pedidos: pedidosFechamento(req).slice().reverse() }));
+app.post('/api/producao/pedido/:id/pronto', (req, res) => {
+  const lista = pedidosFechamento(req); const p = lista.find(x => String(x.id) === String(req.params.id));
+  if (!p) return res.status(404).json({ sucesso: false, erro: 'Pedido não encontrado.' });
+  if (p.status !== 'aguardando_producao') return res.status(409).json({ sucesso: false, erro: 'Pedido já está ' + p.status + '.' });
+  p.status = 'pronto'; p.pronto_em = agora();
+  const antesMin = p.previsto_em ? Math.round((Date.parse(p.previsto_em) - Date.now()) / 60000) : null;
+  p.pronto_antes_min = antesMin;
+  p.comunicados.push({ para: 'administrador', em: agora(), mensagem: 'Pedido ' + (p.pedido_ref || p.id) + ' pronto' + (antesMin != null ? ' ' + antesMin + ' min antes do previsto' : '') + '.' });
+  p.comunicados.push({ para: 'balcao', em: agora(), mensagem: 'Avisar o cliente ' + (p.cliente || '') + ': pedido pronto para retirar.' });
+  if (p.entrega && p.entrega.tipo === 'site') { p.entrega.status = 'liberada'; p.entrega.liberada_em = agora();
+    p.entrega.entregar_ate = new Date(Date.now() + p.entrega.prazo_min * 60000).toISOString(); }
+  salvarPedidosFechamento(req, lista); saveDB();
+  res.json({ sucesso: true, pedido: p, mensagem: 'Pronto. Comunicado ao ADM e ao balcão para avisar o cliente.' });
+});
+app.post('/api/producao/pedido/:id/retirar', (req, res) => {
+  const lista = pedidosFechamento(req); const p = lista.find(x => String(x.id) === String(req.params.id));
+  if (!p) return res.status(404).json({ sucesso: false, erro: 'Pedido não encontrado.' });
+  if (p.status !== 'pronto') return res.status(409).json({ sucesso: false, erro: 'Só retira pedido pronto (atual: ' + p.status + ').' });
+  creditarCaixaBalcao(req, p, 'Retirada no balcão pedido ' + (p.pedido_ref || p.id));
+  p.status = 'retirado'; p.retirado_em = agora();
+  salvarPedidosFechamento(req, lista); saveDB();
+  res.json({ sucesso: true, pedido: p, mensagem: 'Cliente retirou. Valor creditado no caixa do balcão (' + p.forma_pagamento + ').' });
+});
+app.post('/api/producao/pedido/:id/entrega/solicitar', (req, res) => {
+  const lista = pedidosFechamento(req); const p = lista.find(x => String(x.id) === String(req.params.id));
+  if (!p) return res.status(404).json({ sucesso: false, erro: 'Pedido não encontrado.' });
+  if (p.entrega) return res.status(409).json({ sucesso: false, erro: 'Entrega já existe para este pedido.' });
+  const pagarNaEntrega = !!(req.body && req.body.pagar_na_entrega);
+  p.entrega = { tipo: 'solicitada_depois', status: 'aguardando_liberacao_adm', prazo_min: Number(req.body.prazo_entrega_min || 60) || 60,
+    pago: false, pagar_na_entrega: pagarNaEntrega, debito_caixa: p.valor, assinatura: null };
+  p.comunicados.push({ para: 'administrador', em: agora(), mensagem: pagarNaEntrega
+    ? 'Cliente quer pagar na entrega. Liberar a entrega? Débito fica no caixa.'
+    : 'Entrega solicitada após o pedido: débito gerado, aguardando pagamento e confirmação do ADM.' });
+  salvarPedidosFechamento(req, lista); saveDB();
+  res.json({ sucesso: true, pedido: p, mensagem: 'Débito de entrega gerado. Só libera com o ADM.' });
+});
+app.post('/api/producao/pedido/:id/entrega/liberar', (req, res) => {
+  if (!exigirAdmProducao(req, res)) return;
+  const lista = pedidosFechamento(req); const p = lista.find(x => String(x.id) === String(req.params.id));
+  if (!p || !p.entrega) return res.status(404).json({ sucesso: false, erro: 'Entrega não encontrada.' });
+  if (!p.entrega.pagar_na_entrega && !p.entrega.pago && !(req.body && req.body.pagamento_confirmado))
+    return res.status(409).json({ sucesso: false, erro: 'Cliente ainda não pagou: confirme o pagamento ou autorize pagar na entrega.' });
+  if (req.body && req.body.pagamento_confirmado) p.entrega.pago = true;
+  p.entrega.status = 'liberada'; p.entrega.liberada_em = agora(); p.entrega.liberada_por = (req.usuario && (req.usuario.nome || req.usuario.matricula)) || 'ADM';
+  p.entrega.entregar_ate = new Date(Date.now() + p.entrega.prazo_min * 60000).toISOString();
+  salvarPedidosFechamento(req, lista); saveDB();
+  res.json({ sucesso: true, pedido: p, mensagem: 'Entrega liberada pelo ADM.' + (p.entrega.pagar_na_entrega ? ' Débito fica no caixa até o entregador voltar.' : '') });
+});
+app.post('/api/producao/pedido/:id/entrega/finalizar', (req, res) => {
+  const lista = pedidosFechamento(req); const p = lista.find(x => String(x.id) === String(req.params.id));
+  if (!p || !p.entrega) return res.status(404).json({ sucesso: false, erro: 'Entrega não encontrada.' });
+  if (p.entrega.status !== 'liberada') return res.status(409).json({ sucesso: false, erro: 'Entrega não liberada (atual: ' + p.entrega.status + ').' });
+  const assinatura = String(req.body && req.body.assinatura || '').trim();
+  if (!assinatura) return res.status(400).json({ sucesso: false, erro: 'Digitalize a assinatura do cliente para finalizar a entrega.' });
+  p.entrega.assinatura = assinatura.slice(0, 200); p.entrega.status = 'entregue'; p.entrega.entregue_em = agora();
+  if (p.entrega.pagar_na_entrega) p.entrega.pago = true; // entregador voltou com o dinheiro
+  creditarCaixaBalcao(req, p, 'Entrega finalizada pedido ' + (p.pedido_ref || p.id) + ' (assinatura do cliente)');
+  p.status = 'entregue';
+  salvarPedidosFechamento(req, lista); saveDB();
+  res.json({ sucesso: true, pedido: p, mensagem: 'Entrega finalizada com assinatura. Valor creditado no caixa.' });
+});
+app.post('/api/producao/caixa-balcao/fechar-dia', (req, res) => {
+  if (!exigirAdmProducao(req, res)) return;
+  // Pix creditado no balcão computa automático no caixa geral
+  // (tesouraria); dinheiro em caixa sobe como sangria com o valor.
+  const movs = daEmpresa(req, DB.mov_caixa || []).filter(m => m.origem === 'pedido_panificadora' && m.tipo === 'RECEBIMENTO' && !m.computado_geral);
+  const pix = movs.filter(m => m.meio_pagamento === 'PIX');
+  const dinheiro = movs.filter(m => m.meio_pagamento === 'DINHEIRO');
+  const totalPix = Math.round(pix.reduce((s, m) => s + Number(m.valor || 0), 0) * 100) / 100;
+  const totalDinheiro = Math.round(dinheiro.reduce((s, m) => s + Number(m.valor || 0), 0) * 100) / 100;
+  const tes = daEmpresa(req, DB.tesouraria || []).find(t => t.status === 'aberta');
+  if (tes) tes.saldo_atual = arred2((tes.saldo_atual || 0) + totalPix + totalDinheiro);
+  movs.forEach(m => { m.computado_geral = true; });
+  if (totalPix > 0) registrarMovCaixa({ empresa_id: empresaIdDe(req), tipo: 'FECHAMENTO_PIX_BALCAO', natureza: 'CREDITO', valor: totalPix,
+    meio_pagamento: 'PIX', conta_bancaria: true, descricao: 'Fechamento do dia: Pix do balcão computado no caixa geral', origem: 'caixa_geral',
+    responsavel: (req.usuario && (req.usuario.nome || req.usuario.matricula)) || 'ADM' });
+  if (totalDinheiro > 0) registrarMovCaixa({ empresa_id: empresaIdDe(req), tipo: 'SANGRIA', natureza: 'DEBITO', valor: totalDinheiro,
+    meio_pagamento: 'DINHEIRO', descricao: 'Sangria do fechamento do balcão para o caixa geral', origem: 'caixa_geral',
+    responsavel: (req.usuario && (req.usuario.nome || req.usuario.matricula)) || 'ADM' });
+  saveDB();
+  res.json({ sucesso: true, pix_caixa_geral: totalPix, sangria_dinheiro: totalDinheiro, tesouraria_creditada: !!tes,
+    mensagem: 'Fechamento do balcão: Pix R$ ' + totalPix.toFixed(2) + ' no caixa geral; sangria em dinheiro R$ ' + totalDinheiro.toFixed(2) + '.' });
+});
+
 // ===== CLIENTES + FIDELIDADE =====
 app.get('/api/clientes', (req, res) => res.json({ clientes: comVersaoRegistro(req, 'clientes', clientesComuns(daEmpresa(req, DB.clientes || []))).map(c => ({ ...c, pontos_disponiveis: (daEmpresa(req, DB.fidelidade || []).find(f => f.cliente_id === c.id) || {}).pontos_disponiveis || 0, valor_total_gasto: (daEmpresa(req, DB.fidelidade || []).find(f => f.cliente_id === c.id) || {}).valor_total_gasto || 0 })) }));
 app.post('/api/clientes/salvar', (req, res) => {

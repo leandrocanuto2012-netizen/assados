@@ -121,4 +121,38 @@ test('balcao: falta insumo recusa, produz baixa e entra, perda com motivo', asyn
   assert.ok(['em_producao','paralisada'].includes(ini.json.sessao.status),JSON.stringify(ini.json));
   const pausa=await api('/api/producao/painel/'+bid+'/pausar',{method:'POST',token,body:{andamento_pct:50,minutos_adicionais:10,motivo:'intervalo'}});
   assert.equal(pausa.json.sessao.andamento_pct,50);
+
+  // Fechamento pedido: pronto comunica, retirar credita, entrega ADM
+  const ped=await api('/api/producao/pedido/registrar',{method:'POST',token,body:{pedido_ref:'site-9',cliente:'Maria',valor:80,forma_pagamento:'PIX',previsto_em:new Date(Date.now()+90*60000).toISOString()}});
+  assert.equal(ped.json.pedido.credito_status,'pendente_creditar');
+  const pid=ped.json.pedido.id;
+  assert.equal((await api('/api/producao/pedido/'+pid+'/retirar',{method:'POST',token,body:{}})).status,409);
+  const pronto=await api('/api/producao/pedido/'+pid+'/pronto',{method:'POST',token,body:{}});
+  assert.equal(pronto.json.pedido.comunicados.length,2);
+  assert.ok(pronto.json.pedido.pronto_antes_min>=60&&pronto.json.pedido.pronto_antes_min<=120);
+  const ret=await api('/api/producao/pedido/'+pid+'/retirar',{method:'POST',token,body:{}});
+  assert.equal(ret.json.pedido.credito_status,'creditado');
+  assert.equal((await api('/api/producao/pedido/'+pid+'/retirar',{method:'POST',token,body:{}})).status,409);
+  // entrega solicitada depois, pagar na entrega, liberação ADM, assinatura
+  const ped2=await api('/api/producao/pedido/registrar',{method:'POST',token,body:{pedido_ref:'balcao-2',cliente:'Joao',valor:50,forma_pagamento:'DINHEIRO'}});
+  const p2=ped2.json.pedido.id;
+  await api('/api/producao/pedido/'+p2+'/pronto',{method:'POST',token,body:{}});
+  const sol=await api('/api/producao/pedido/'+p2+'/entrega/solicitar',{method:'POST',token,body:{pagar_na_entrega:true}});
+  assert.equal(sol.json.pedido.entrega.debito_caixa,50);
+  assert.equal((await api('/api/producao/pedido/'+p2+'/entrega/finalizar',{method:'POST',token,body:{assinatura:'Joao'}})).status,409);
+  await api('/api/producao/pedido/'+p2+'/entrega/liberar',{method:'POST',token,body:{}});
+  assert.equal((await api('/api/producao/pedido/'+p2+'/entrega/finalizar',{method:'POST',token,body:{}})).status,400);
+  const fim=await api('/api/producao/pedido/'+p2+'/entrega/finalizar',{method:'POST',token,body:{assinatura:'Joao Silva'}});
+  assert.equal(fim.json.pedido.status,'entregue'); assert.equal(fim.json.pedido.credito_status,'creditado');
+  // entrega site já paga sai automática ao ficar pronto
+  const ped3=await api('/api/producao/pedido/registrar',{method:'POST',token,body:{pedido_ref:'site-3',valor:30,forma_pagamento:'PIX',entrega_site:true,prazo_entrega_min:45}});
+  const pr3=await api('/api/producao/pedido/'+ped3.json.pedido.id+'/pronto',{method:'POST',token,body:{}});
+  assert.equal(pr3.json.pedido.entrega.status,'liberada'); assert.ok(pr3.json.pedido.entrega.entregar_ate);
+  // fechamento do dia: Pix caixa geral + sangria dinheiro, sem duplicar
+  const fecha=await api('/api/producao/caixa-balcao/fechar-dia',{method:'POST',token,body:{}});
+  assert.equal(fecha.json.pix_caixa_geral,80,JSON.stringify(fecha.json));
+  assert.equal(fecha.json.sangria_dinheiro,50);
+  const fecha2=await api('/api/producao/caixa-balcao/fechar-dia',{method:'POST',token,body:{}});
+  assert.equal(fecha2.json.pix_caixa_geral,0); assert.equal(fecha2.json.sangria_dinheiro,0);
+  assert.equal((await api('/api/producao/pedido/registrar',{method:'POST',body:{valor:10}})).status,401);
 });
