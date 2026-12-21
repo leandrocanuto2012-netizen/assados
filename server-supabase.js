@@ -13507,7 +13507,18 @@ const BASICOS_PADARIA = [
   ['PAD-CAFE','Café','Bebidas','unidade'],['PAD-SUCO','Suco','Bebidas','unidade'],
   ['PAD-COXINHA','Coxinha','Salgados','unidade'],['PAD-EMPADA','Empada','Salgados','unidade'],
   ['PAD-ESFIRRA','Esfirra','Salgados','unidade'],['PAD-SONHO','Sonho','Doces','unidade'],
-  ['PAD-BOLACHA','Bolacha','Padaria','g'],['PAD-CROISSANT','Croissant','Padaria','unidade']
+  ['PAD-BOLACHA','Bolacha','Padaria','g'],['PAD-CROISSANT','Croissant','Padaria','unidade'],
+  ['PAD-CAPPUCCINO','Cappuccino','Bebidas','unidade'],['PAD-PINGADO','Pingado','Bebidas','unidade'],
+  ['PAD-CHOC-QUENTE','Chocolate quente','Bebidas','unidade'],['PAD-LEITE-CAFE','Leite com café','Bebidas','unidade'],
+  ['PAD-SALGADO-FRITO','Salgado frito','Salgados','unidade'],['PAD-BOLINHO','Bolinho','Salgados','unidade'],
+  ['PAD-QUIBE','Quibe','Salgados','unidade'],['PAD-QUIBE-OVO','Quibe com ovo','Salgados','unidade'],
+  ['PAD-PAO-OVO','Pão com ovo','Balcão','unidade'],['PAD-PAO-BIFE','Pão com bife','Balcão','unidade'],
+  ['PAD-PAO-BIFE-QUEIJO','Pão com bife e queijo','Balcão','unidade'],['PAD-PAO-CHAPA','Pão na chapa','Balcão','unidade'],
+  ['PAD-MISTO','Misto quente','Balcão','unidade'],['PAD-BAURU','Bauru','Balcão','unidade'],
+  ['PAD-PASTEL','Pastel','Salgados','unidade'],['PAD-RISOLES','Risoles','Salgados','unidade'],
+  ['PAD-ENROLADINHO','Enroladinho','Salgados','unidade'],['PAD-MINI-PIZZA','Mini pizza','Salgados','unidade'],
+  ['PAD-TORTA-SALGADA','Torta salgada','Salgados','unidade'],['PAD-PUDIM','Pudim','Doces','unidade'],
+  ['PAD-BRIGADEIRO','Brigadeiro','Doces','unidade'],['PAD-AGUA-GAS','Água com gás','Bebidas','unidade']
 ];
 const BASICOS_BALCAO_PRONTOS = ['PAD-QUEIJO','PAD-PRESUNTO','PAD-MAIONESE'];
 app.post('/api/produtos/basicos-padaria', (req, res) => {
