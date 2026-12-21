@@ -7744,7 +7744,7 @@ async function abrirTrocaEmpresaMaster(painelGeral){
     b.className='btn '+(Number(emp.empresa_id)===atual?'btn-primary':'btn-secondary');
     b.style.cssText='display:block;width:100%;text-align:left;margin:8px 0 0;padding:12px 14px';
     b.dataset.busca = (emp.empresa_id+' '+(emp.nome||'')+' '+(emp.segmento_rotulo||'')+' '+(emp.grupo_nome||'')).toLowerCase();
-    const detalhe=['Nº '+emp.empresa_id, emp.online?'● online':(emp.ultima_atividade?('última atividade '+dataHoraCadastroEmpresa(emp.ultima_atividade)):'sem atividade registrada'), emp.segmento_rotulo, emp.grupo_nome?('Grupo '+emp.grupo_nome):'', emp.plano?('Plano '+emp.plano):'', emp.trial_ate?'Piloto ativo':'', Number(emp.empresa_id)===atual?'empresa atual':''].filter(Boolean).join(' · ');
+    const detalhe=['Nº '+emp.empresa_id, emp.online?'● online':'○ offline', emp.suporte_liberado?'suporte liberado':'suporte não liberado',(emp.ultima_atividade?('última atividade '+dataHoraCadastroEmpresa(emp.ultima_atividade)):'sem atividade registrada'), emp.segmento_rotulo, emp.grupo_nome?('Grupo '+emp.grupo_nome):'', emp.plano?('Plano '+emp.plano):'', emp.trial_ate?'Piloto ativo':'', Number(emp.empresa_id)===atual?'empresa atual':''].filter(Boolean).join(' · ');
     b.textContent='';
     b.appendChild(document.createTextNode((emp.nome||('Empresa '+emp.empresa_id))+(detalhe?' — '+detalhe+' · ':' — ')));
     const rotuloCadastro=document.createElement('span'); rotuloCadastro.textContent='Cadastrada em'; b.appendChild(rotuloCadastro);
@@ -7769,7 +7769,9 @@ async function abrirTrocaEmpresaMaster(painelGeral){
       ed.onclick=async function(){ const nome=prompt('Nome da empresa:', emp.nome||''); if(!nome) return; const resp=await apiPOST('/api/master/empresas/'+emp.empresa_id+'/editar',{nome:nome}); if(!resp||resp.erro){toast((resp&&resp.erro)||'Não foi possível editar.','error');return;} toast('Empresa atualizada.'); overlay.remove(); abrirTrocaEmpresaMaster(true); };
       const ex=document.createElement('button'); ex.type='button'; ex.className='btn btn-danger btn-sm'; ex.textContent='Excluir empresa';
       ex.onclick=function(){ excluirEmpresaAdminGeral(emp.empresa_id, emp.nome||''); };
-      acoes.appendChild(ed); acoes.appendChild(ex); lista.appendChild(acoes);
+      const pedir=document.createElement('button'); pedir.type='button'; pedir.className='btn btn-secondary btn-sm'; pedir.textContent=emp.suporte_liberado?'Avisar serviço feito':'Pedir liberação de suporte';
+      pedir.onclick=async function(){ const rota=emp.suporte_liberado?('/api/master/empresas/'+emp.empresa_id+'/avisar-servico'):('/api/master/empresas/'+emp.empresa_id+'/pedir-liberacao'); const resp=await apiPOST(rota,{}); toast(resp&&resp.sucesso?(emp.suporte_liberado?'Aviso registrado no painel da empresa.':'Solicitação registrada no painel da empresa.') : ((resp&&resp.erro)||'Não foi possível.'), resp&&resp.sucesso?'success':'error'); };
+      acoes.appendChild(pedir); acoes.appendChild(ed); acoes.appendChild(ex); lista.appendChild(acoes);
     }
   });
   if(painelGeral && gruposMaster.length){
