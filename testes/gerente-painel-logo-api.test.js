@@ -77,6 +77,14 @@ test('gerente: folha, identidade/logo, atalhos sempre; ADM continua dono das con
   assert.ok(dash.includes('pad-estoque-balcao'),'gerente com estoque balcão');
   assert.ok(!dash.includes("'caixas-adm','configuracoes','acesso-remoto'"),'configuracoes fora do só-ADM');
   assert.ok(dash.includes('htmlEditorAtalhosConfiguracoes'),'editor de atalhos em Configurações');
+  // regra Leandro 21/12: tela inicial só ícones; montar painel e
+  // plano de fundo só em Configurações (não aparecem sempre na inicial)
+  const ini = dash.slice(dash.indexOf('async function renderDashboardPerfil()'), dash.indexOf('async function salvarFundoUsuario()'));
+  assert.ok(!ini.includes('htmlMontarMeuPainel('),'sem montar painel na tela inicial');
+  assert.ok(!ini.includes('Plano de fundo da minha tela'),'sem plano de fundo na tela inicial');
+  assert.ok(ini.includes('atalhosUsuario'),'ícones dos atalhos seguem na inicial');
+  const editor = dash.slice(dash.indexOf('async function htmlEditorAtalhosConfiguracoes()'), dash.indexOf('async function renderDashboardPerfil()'));
+  assert.ok(editor.includes('htmlMontarMeuPainel(') && editor.includes('htmlPlanoFundoUsuario('),'editor completo em Configurações');
   assert.ok(dash.includes('empresaLogoPublicada=null'),'logo resetada ao entrar');
   const perm = fs.readFileSync(path.join(RAIZ,'permissoes.js'),'utf8');
   assert.ok(perm.includes("'rh-folha'"),'gerente com folha no servidor');

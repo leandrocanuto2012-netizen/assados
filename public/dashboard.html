@@ -3405,13 +3405,18 @@ function nomeAtalhoPainel(t){
   return item?item.textContent.replace(/\s+/g,' ').trim():t.id;
 }
 function htmlMontarMeuPainel(todos,visiveis){
-  return `<div class="card" style="margin-top:16px"><div class="card-title"><i data-lucide="layout-grid"></i> Montar meu painel — atalhos</div><p class="card-sub" style="margin-top:6px">Escolha os atalhos que aparecem no seu painel. Desmarque para excluir. Só aparecem as telas que o seu perfil permite. Dá para mudar quando quiser, aqui ou em Configurações.</p><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin-top:12px">${todos.map(t=>`<label style="display:flex;align-items:center;gap:7px;font-size:13px"><input type="checkbox" name="atalhoPainel" value="${t.id}"${visiveis.has(t.id)?' checked':''}>${escaparHtmlIntegracao(nomeAtalhoPainel(t))}</label>`).join('')}</div><div class="form-actions"><button class="btn btn-primary" onclick="salvarMontagemPainel()"><i data-lucide="save"></i> Salvar meu painel</button></div></div>`;
+  return `<div class="card" style="margin-top:16px"><div class="card-title"><i data-lucide="layout-grid"></i> Montar meu painel — atalhos</div><p class="card-sub" style="margin-top:6px">Escolha os atalhos que aparecem no seu painel. Desmarque para excluir. Só aparecem as telas que o seu perfil permite. Dá para mudar quando quiser em Configurações.</p><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin-top:12px">${todos.map(t=>`<label style="display:flex;align-items:center;gap:7px;font-size:13px"><input type="checkbox" name="atalhoPainel" value="${t.id}"${visiveis.has(t.id)?' checked':''}>${escaparHtmlIntegracao(nomeAtalhoPainel(t))}</label>`).join('')}</div><div class="form-actions"><button class="btn btn-primary" onclick="salvarMontagemPainel()"><i data-lucide="save"></i> Salvar meu painel</button></div></div>`;
+}
+function htmlPlanoFundoUsuario(fundo){
+  return `<div class="card" style="margin-top:16px"><div class="card-title"><i data-lucide="image"></i> Plano de fundo da minha tela</div><div class="form-grid" style="margin-top:12px"><div class="form-group"><label>Cor de fundo</label><input id="fundoCorUsuario" type="color" value="${/^#[0-9a-fA-F]{6}$/.test(fundo.cor||'')?fundo.cor:'#ffffff'}" style="height:38px;width:100%;padding:2px"></div><div class="form-group"><label>Imagem de fundo (URL, opcional)</label><input id="fundoImagemUsuario" placeholder="https://.../imagem.jpg" value="${escaparHtmlIntegracao(fundo.imagem||'')}"></div></div><div class="form-actions"><button class="btn btn-primary" onclick="salvarFundoUsuario()"><i data-lucide="save"></i> Aplicar fundo</button><button class="btn btn-secondary" onclick="restaurarFundoUsuario()">Restaurar padrão</button></div></div>`;
 }
 async function htmlEditorAtalhosConfiguracoes(){
   const todos=listaAtalhosPainel();
   const prefs=await carregarPrefsPainelUsuario();
   const visiveis=new Set(Array.isArray(prefs?.atalhos_visiveis)?prefs.atalhos_visiveis:todos.map(t=>t.id));
-  return htmlMontarMeuPainel(todos,visiveis);
+  /* Regra Leandro 21/12: montar painel e plano de fundo só em
+     Configurações — na tela inicial ficam só os ícones dos atalhos. */
+  return htmlMontarMeuPainel(todos,visiveis)+htmlPlanoFundoUsuario({cor:prefs?.fundo_cor||'',imagem:prefs?.fundo_imagem||''});
 }
 
 async function renderDashboardPerfil(){
@@ -3453,9 +3458,9 @@ async function renderDashboardPerfil(){
     const dados=MODULOS_PERMISSAO_UI.find(item=>item[0]===id);
     return dados?`<div class="app-tile" draggable="true" data-atalho="${id}" onclick="showView('${id}')"><div class="app-tile-icon" style="background:#0d9488"><i data-lucide="${icones[id]||'layout-grid'}"></i></div><div><div class="app-tile-name">${dados[1]}</div></div></div>`:'';
   };
-  document.getElementById('content').innerHTML=`<div id="painelUsuario" style="${estiloFundo}border-radius:12px;padding:6px"><h1 class="page-title">Olá, ${escaparHtmlIntegracao((currentUser?.nome||'').split(' ')[0])}!</h1><p class="page-sub">Acessos disponíveis para o perfil ${escaparHtmlIntegracao(perfil?.nome)}. Arraste os ícones para reorganizar.</p><div class="app-grid" id="atalhosUsuario">${ordenados.map(tileHtml).join('')}</div>
-  ${htmlMontarMeuPainel(todos,visiveis)}
-  <div class="card" style="margin-top:16px"><div class="card-title"><i data-lucide="image"></i> Plano de fundo da minha tela</div><div class="form-grid" style="margin-top:12px"><div class="form-group"><label>Cor de fundo</label><input id="fundoCorUsuario" type="color" value="${/^#[0-9a-fA-F]{6}$/.test(fundo.cor||'')?fundo.cor:'#ffffff'}" style="height:38px;width:100%;padding:2px"></div><div class="form-group"><label>Imagem de fundo (URL, opcional)</label><input id="fundoImagemUsuario" placeholder="https://.../imagem.jpg" value="${escaparHtmlIntegracao(fundo.imagem||'')}"></div></div><div class="form-actions"><button class="btn btn-primary" onclick="salvarFundoUsuario()"><i data-lucide="save"></i> Aplicar fundo</button><button class="btn btn-secondary" onclick="restaurarFundoUsuario()">Restaurar padrão</button></div></div></div>`;
+  /* Tela inicial só com os ícones (regra Leandro 21/12): editar
+     atalhos e plano de fundo fica em Configurações. */
+  document.getElementById('content').innerHTML=`<div id="painelUsuario" style="${estiloFundo}border-radius:12px;padding:6px"><h1 class="page-title">Olá, ${escaparHtmlIntegracao((currentUser?.nome||'').split(' ')[0])}!</h1><p class="page-sub">Acessos disponíveis para o perfil ${escaparHtmlIntegracao(perfil?.nome)}. Arraste os ícones para reorganizar.</p><div class="app-grid" id="atalhosUsuario">${ordenados.map(tileHtml).join('')}</div></div>`;
   /* arrastar os ícones para reorganizar — a ordem é salva por usuário */
   const grade=document.getElementById('atalhosUsuario');
   let arrastado=null;
@@ -3482,13 +3487,13 @@ async function salvarFundoUsuario(){
   const r=await salvarPrefsPainelUsuario({fundo_cor: cor, fundo_imagem: imagem});
   if(!r || r.erro){ toast('Não consegui salvar o plano de fundo.' + (r && r.erro ? ' ' + r.erro : ''), 'error'); return; }
   toast('Plano de fundo salvo.');
-  renderDashboardPerfil();
+  if(currentView==='configuracoes') renderConfiguracoes(); else renderDashboardPerfil();
 }
 async function restaurarFundoUsuario(){
   const r=await salvarPrefsPainelUsuario({fundo_cor: '', fundo_imagem: ''});
   if(!r || r.erro){ toast('Não consegui restaurar o plano de fundo.' + (r && r.erro ? ' ' + r.erro : ''), 'error'); return; }
   toast('Plano de fundo restaurado.');
-  renderDashboardPerfil();
+  if(currentView==='configuracoes') renderConfiguracoes(); else renderDashboardPerfil();
 }
 /* "Montar meu painel" (09/12/2026): o próprio usuário escolhe os atalhos
    do painel dele — a escolha é salva no servidor (atalhos_visiveis) e a
@@ -10636,11 +10641,6 @@ async function renderGrupoEmpresas(){
   }
   if(!grupo){
     box.innerHTML = `
-    <div class="card" style="margin-bottom:16px"><div class="card-title"><i data-lucide="layout-grid"></i> Painel e atalhos</div>
-      <p class="card-sub" style="margin:8px 0">Atalhos do seu painel e módulos ativos da empresa — editáveis quando quiser, não só no primeiro acesso. Desmarcar módulo ativo tira do menu de todos; desmarcar atalho tira só do seu painel.</p>
-      <div class="form-actions"><button class="btn btn-secondary" onclick="document.getElementById('cfgMapaSegmento')?.scrollIntoView({behavior:'smooth',block:'center'})">Módulos ativos da empresa</button></div>
-      <div id="cfgEditorAtalhos"></div>
-    </div>
     <div class="grid-2">
       <div class="card" style="margin:0"><div class="card-title"><i data-lucide="landmark"></i> Formar um grupo</div>
         <p class="card-sub" style="margin:8px 0">Hierarquia: <b>Master geral &gt; CEO (administrador do grupo) &gt; diretoria &gt; ADM da empresa</b>. O grupo tem código próprio, diferente do número da empresa. Ao formar o grupo, informe quem é o <b>administrador do grupo (CEO)</b> — login próprio, diferente do ADM da empresa, com acesso ao grupo, a todas as empresas e filiais dele.</p>
@@ -11583,6 +11583,10 @@ async function renderConfiguracoes(){
   const opcoesLogoPronta = LOGOS_DISPONIVEIS.map(l => `<option value="${l.valor}">${escaparHtmlIntegracao(l.nome)}</option>`).join('');
   window._acessoRemotoUrl = remoto;
   box.innerHTML = `
+    <div class="card" style="margin-bottom:16px"><div class="card-title"><i data-lucide="layout-grid"></i> Painel e atalhos</div>
+      <p class="card-sub" style="margin:8px 0">Atalhos do seu painel e plano de fundo — editáveis quando quiser, só aqui em Configurações. Na tela inicial ficam só os ícones.</p>
+      <div id="cfgEditorAtalhos"></div>
+    </div>
     <div class="grid-2">
       <div class="card"><div class="card-title"><i data-lucide="user-cog"></i> Quem é o administrador</div>
         <p class="card-sub" style="margin:8px 0">Dados da pessoa administradora. A matrícula é o login do ADM.</p>
