@@ -14678,10 +14678,10 @@ async function renderPadEstoque(tipo){
       <button class="btn btn-primary" style="min-height:44px" onclick="padEstoqueCriarTipo()">Criar estoque</button>
       <small>Aparece no menu Estoque na hora.</small>
     </div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-top:12px">
-      <label>Mostrar no site (vitrine)<br><select id="padEstSite" style="min-height:44px">${tipos.filter(t=>t.codigo!=='geral'&&t.codigo!=='padaria').map(t=>`<option value="${t.codigo}"${t.codigo===(window._estoqueSiteCache||'venda')?' selected':''}>${escaparHtmlIntegracao(t.nome)}</option>`).join('')}</select></label>
+    <div style="display:${filtroAtual==='venda'?'flex':'none'};gap:8px;flex-wrap:wrap;align-items:end;margin-top:12px">
+      <label>Montar vitrine do site<br><select id="padEstSite" style="min-height:44px">${tipos.filter(t=>t.codigo!=='geral'&&t.codigo!=='padaria').map(t=>`<option value="${t.codigo}"${t.codigo===(window._estoqueSiteCache||'venda')?' selected':''}>${escaparHtmlIntegracao(t.nome)}</option>`).join('')}</select></label>
       <button class="btn" style="min-height:44px" onclick="padEstoqueSalvarSite()">Salvar estoque do site</button>
-      <small>Só esse estoque aparece no site. Geral e produção nunca. No balcão, só itens marcados um a um abaixo.</small>
+      <small>Seleção do site só aqui, montando o estoque vitrine. No estoque geral não tem checkbox de site.</small>
     </div>
   </div>
   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px" role="tablist" aria-label="Entrada ou movimentação">
@@ -14764,10 +14764,20 @@ async function renderPadEstoque(tipo){
     if(filtroAtual) itens=itens.filter(i=>Number((i.estoques||{})[filtroAtual]||0)>0 || i.estoque_padrao===filtroAtual);
     if(!itens.length){ el.innerHTML='<p>Nada neste estoque ainda. Cadastre o produto dentro dele acima ou dê entrada.</p>'; return; }
     const cols=filtroAtual?tipos.filter(t=>t.codigo===filtroAtual):tipos;
-    el.innerHTML='<div class="tablewrap"><table><thead><tr><th>Produto</th>'+cols.map(t=>`<th class="num">${escaparHtmlIntegracao(t.nome.replace(/^Estoque\s+/,''))}</th>`).join('')+'<th class="num">Total</th><th>Situação</th></tr></thead><tbody>'
+    const montarVitrine=filtroAtual==='venda';
+    el.innerHTML='<div class="tablewrap" style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:14px"><thead><tr>'
+      +'<th style="text-align:left;padding:8px;white-space:nowrap">Produto</th>'
+      +(montarVitrine?'<th style="text-align:left;padding:8px;white-space:nowrap">Na vitrine do site</th>':'')
+      +cols.map(t=>`<th class="num" style="padding:8px;white-space:nowrap">${escaparHtmlIntegracao(t.nome.replace(/^Estoque\s+/,''))}</th>`).join('')
+      +'<th class="num" style="padding:8px;white-space:nowrap">Total</th><th style="text-align:left;padding:8px">Situação</th></tr></thead><tbody>'
       +itens.map(i=>{const sit=i.total<=0?'Zerado':(i.estoque_minimo&&i.total<=i.estoque_minimo?'Baixo':'OK');
-        return `<tr><td>${escaparHtmlIntegracao(i.nome)}<br><label style="font-size:12px"><input type="checkbox" ${i.mostrar_site?'checked':''} onchange="padEstMostrarSite(${i.produto_id},this.checked)"> mostrar no site</label></td>`+cols.map(t=>`<td class="num">${Number((i.estoques||{})[t.codigo]||0)}</td>`).join('')+`<td class="num">${i.total}</td><td>${sit}</td></tr>`;}).join('')
-      +'</tbody></table></div>';
+        const badge=sit==='OK'?'ok':(sit==='Baixo'?'warn':'danger');
+        return `<tr style="border-top:1px solid var(--border,#ddd)"><td style="padding:8px;min-width:180px">${escaparHtmlIntegracao(i.nome)}</td>`
+          +(montarVitrine?`<td style="padding:8px;white-space:nowrap"><label><input type="checkbox" ${i.mostrar_site?'checked':''} onchange="padEstMostrarSite(${i.produto_id},this.checked)"> mostrar no site</label></td>`:'')
+          +cols.map(t=>{const v=Number((i.estoques||{})[t.codigo]||0);return `<td class="num" style="padding:8px;white-space:nowrap;${v?'':'opacity:.45'}">${v||'—'}</td>`;}).join('')
+          +`<td class="num" style="padding:8px;white-space:nowrap"><b>${i.total}</b></td><td style="padding:8px"><span class="badge ${badge}">${sit}</span></td></tr>`;}).join('')
+      +'</tbody></table></div>'
+      +(montarVitrine?'<p><small>Montando a vitrine: marque só os itens que vão aparecer no site.</small></p>':'');
   }catch(e){ const el=document.getElementById('padEstLista'); if(el) el.innerHTML='<p>Não foi possível carregar o estoque.</p>'; }
 }
 async function padEstMostrarSite(produto_id,mostrar){
