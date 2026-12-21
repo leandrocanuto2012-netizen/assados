@@ -14675,7 +14675,9 @@ function estoquesPadraoExcluidos(req) {
 }
 function tiposEstoque(req) {
   const excluidos = estoquesPadraoExcluidos(req);
-  return [...ESTOQUES_PADRAO.filter(e => !excluidos.includes(e.codigo)), ...estoquesDinamicos(req)];
+  const nomes = lerJSONConfig('estoques_nomes_editados', {}, empresaIdDe(req)) || {};
+  return [...ESTOQUES_PADRAO.filter(e => !excluidos.includes(e.codigo)), ...estoquesDinamicos(req)]
+    .map(e => nomes[e.codigo] ? { ...e, nome: nomes[e.codigo] } : e);
 }
 function tipoEstoqueValido(req, codigo) { return tiposEstoque(req).some(e => e.codigo === String(codigo || '')); }
 app.get('/api/producao/estoque/tipos', (req, res) => {
@@ -14725,6 +14727,22 @@ app.post('/api/producao/estoque/tipos', (req, res) => {
 // Excluir tipo de estoque: so zerado/sem itens dentro; com itens o
 // servidor recusa (Leandro 21/12). Balcao/producao/venda tambem excluem
 // se zerados — so o geral permanece. Senha exigida pelo middleware.
+app.post('/api/producao/estoque/tipos/editar', (req, res) => {
+  if (!req.usuario) return responderErro(res, 401, 'Faça login para continuar.');
+  if (!(ehAdministrador(req.usuario) || Number(req.usuario.nivel_permissao || 0) >= 5)) return responderErro(res, 403, 'Só ADM ou gerente edita estoque.');
+  const codigo = String((req.body || {}).codigo || '');
+  const alvo = tiposEstoque(req).find(e => e.codigo === codigo);
+  if (!alvo) return responderErro(res, 404, 'Estoque não encontrado nesta empresa.');
+  const nomeBruto = String((req.body || {}).nome || '').trim().slice(0, 60);
+  if (nomeBruto.length < 2) return responderErro(res, 400, 'Informe o nome novo do estoque.');
+  const nome = /^estoque\s/i.test(nomeBruto) ? nomeBruto : 'Estoque ' + nomeBruto;
+  if (tiposEstoque(req).some(e => e.codigo !== codigo && e.nome.toLowerCase() === nome.toLowerCase()))
+    return responderErro(res, 409, 'Já existe um estoque com esse nome.');
+  const nomes = lerJSONConfig('estoques_nomes_editados', {}, empresaIdDe(req)) || {};
+  nomes[codigo] = nome;
+  salvarJSONConfig('estoques_nomes_editados', nomes, empresaIdDe(req));
+  res.json({ sucesso: true, tipos: tiposEstoque(req), mensagem: 'Estoque renomeado para ' + nome + '.' });
+});
 app.post('/api/producao/estoque/tipos/excluir', (req, res) => {
   if (!req.usuario) return responderErro(res, 401, 'Faça login para continuar.');
   if (!(ehAdministrador(req.usuario) || Number(req.usuario.nivel_permissao || 0) >= 5)) return responderErro(res, 403, 'Só ADM ou gerente exclui estoque.');

@@ -14666,12 +14666,19 @@ async function renderPadEstoque(tipo){
   const atual=tipos.find(t=>t.codigo===tipo);
   const titulo=tipo==='cadastro'?'Cadastrar Estoque':(atual?atual.nome:(PAD_ESTOQUE_TITULOS[tipo]||'Estoque'));
   const opcoes=sel=>tipos.map(t=>`<option value="${t.codigo}"${t.codigo===sel?' selected':''}>${escaparHtmlIntegracao(t.nome)}</option>`).join('');
-  const filtroAtual=(tipo==='cadastro'||tipo==='geral')?'':tipo;
-  c.innerHTML=`<h1 class="page-title">${escaparHtmlIntegracao(titulo)}</h1><p class="page-sub">Todos os estoques da empresa — clique num estoque para filtrar/mostrar só ele.</p>
+  const filtroAtual=tipo==='cadastro'?'geral':tipo;
+  c.innerHTML=`<h1 class="page-title">${escaparHtmlIntegracao(titulo)}</h1><p class="page-sub">Marque o estoque que quer ver — ele aparece embaixo, com as ações ao lado.</p>
   <div class="card" style="margin-bottom:12px"><h3 style="margin:0 0 8px">Estoques</h3>
-    <div style="display:flex;gap:8px;flex-wrap:wrap">
-      <button class="btn ${!filtroAtual?'btn-primary':''}" style="min-height:44px" onclick="renderPadEstoque('geral')">Todos os estoques</button>
-      ${tipos.map(t=>`<span style="display:inline-flex;gap:4px"><button class="btn ${filtroAtual===t.codigo?'btn-primary':''}" style="min-height:44px" onclick="renderPadEstoque('${t.codigo}')">${escaparHtmlIntegracao(t.nome)}</button>${t.codigo==='geral'?'':`<button class="btn btn-danger" style="min-height:44px" title="Excluir ${escaparHtmlIntegracao(t.nome)} (só zerado/sem itens)" onclick="padEstoqueExcluirTipo('${t.codigo}','${escaparHtmlIntegracao(t.nome)}')">Excluir</button>`}</span>`).join('')}
+    <div id="padEstTiposLista">
+      ${tipos.map(t=>{const sel=filtroAtual===t.codigo;return `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:8px 4px;border-top:1px solid var(--border,#ddd);${sel?'font-weight:600':''}">
+        <label style="display:inline-flex;gap:8px;align-items:center;min-width:230px;cursor:pointer"><input type="checkbox" ${sel?'checked':''} onchange="padEstSelecionarTipo('${t.codigo}',this.checked)"> ${escaparHtmlIntegracao(t.nome)}</label>
+        <span style="display:${sel?'inline-flex':'none'};gap:6px;flex-wrap:wrap">
+          <button class="btn btn-sm" style="min-height:36px" onclick="renderPadEstoque('${t.codigo}')">Consultar</button>
+          <button class="btn btn-sm" style="min-height:36px" onclick="padEstoqueEditarTipo('${t.codigo}','${escaparHtmlIntegracao(t.nome)}')">Editar</button>
+          <button class="btn btn-sm" style="min-height:36px" onclick="padEstoqueMovimentarTipo('${t.codigo}')">Movimentar</button>
+          ${t.codigo==='geral'?'':`<button class="btn btn-sm btn-danger" style="min-height:36px" title="Excluir só zerado/sem itens" onclick="padEstoqueExcluirTipo('${t.codigo}','${escaparHtmlIntegracao(t.nome)}')">Excluir</button>`}
+        </span>
+      </div>`;}).join('')}
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-top:12px">
       <label>Criar estoque novo<br><input id="padEstNovoNome" placeholder="Ex.: Material, Limpeza, Freezer" style="min-height:44px;min-width:240px"></label>
@@ -14741,7 +14748,7 @@ async function renderPadEstoque(tipo){
    <button class="btn" style="min-height:44px" onclick="showView('remessas')">Remessas para filial</button>
   </div><p><small>Usa o produto, a quantidade e a data da movimentação acima. Sai do estoque da matriz agora e entra na filial quando ela receber e assinar a remessa.</small></p></div>
   </div>
-  <div class="card"><h3 style="margin:0 0 8px">Posição / situação${filtroAtual?' — '+escaparHtmlIntegracao(titulo):' — todos os estoques'}</h3><div id="padEstLista">Carregando...</div></div>`;
+  <div class="card"><h3 style="margin:0 0 8px">Posição / situação — ${escaparHtmlIntegracao(titulo)}</h3><div id="padEstLista">Carregando...</div></div>`;
   try{
     const [rp,rl]=await Promise.all([apiGET('/api/produtos'),apiGET('/api/producao/estoque/localizacao')]);
     if(rl&&rl.tipos&&rl.tipos.length) _tiposEstoqueCache=rl.tipos;
@@ -14763,7 +14770,7 @@ async function renderPadEstoque(tipo){
     const el=document.getElementById('padEstLista');
     if(filtroAtual) itens=itens.filter(i=>Number((i.estoques||{})[filtroAtual]||0)>0 || i.estoque_padrao===filtroAtual);
     if(!itens.length){ el.innerHTML='<p>Nada neste estoque ainda. Cadastre o produto dentro dele acima ou dê entrada.</p>'; return; }
-    const cols=filtroAtual?tipos.filter(t=>t.codigo===filtroAtual):tipos;
+    const cols=tipos.filter(t=>t.codigo===filtroAtual);
     const montarVitrine=filtroAtual==='venda';
     el.innerHTML='<div class="tablewrap" style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:14px"><thead><tr>'
       +'<th style="text-align:left;padding:8px;white-space:nowrap">Produto</th>'
@@ -14789,6 +14796,22 @@ async function padEstoqueSalvarSite(){
   const r=await apiPOST('/api/producao/estoque/site',{codigo});
   if(r&&r.sucesso){ window._estoqueSiteCache=r.estoque_site; toast(r.mensagem||'Estoque do site salvo.'); }
   else toast((r&&r.erro)||'Não foi possível salvar o estoque do site.','error');
+}
+function padEstSelecionarTipo(codigo,marcado){
+  if(marcado) renderPadEstoque(codigo);
+  else renderPadEstoque('geral');
+}
+async function padEstoqueEditarTipo(codigo,nomeAtual){
+  const nome=prompt('Nome do estoque:',nomeAtual);
+  if(nome===null||String(nome).trim().length<2) return;
+  const r=await apiPOST('/api/producao/estoque/tipos/editar',{codigo,nome:String(nome).trim()});
+  if(r&&r.sucesso){ _tiposEstoqueCache=r.tipos||null; toast(r.mensagem||'Estoque editado.'); await atualizarMenuEstoquesDinamicos(); renderPadEstoque(codigo); }
+  else toast((r&&r.erro)||'Não foi possível editar o estoque.','error');
+}
+function padEstoqueMovimentarTipo(codigo){
+  padEstAba('movimentacao');
+  const de=document.getElementById('padEstDe'); if(de) de.value=codigo;
+  const aba=document.getElementById('padEstAbaMovimentacao'); if(aba) aba.scrollIntoView({behavior:'smooth',block:'start'});
 }
 async function padEstoqueCriarTipo(){
   const nome=String((document.getElementById('padEstNovoNome')||{}).value||'').trim();

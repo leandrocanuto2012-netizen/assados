@@ -98,7 +98,7 @@ test('estoque dinamico: criar aparece, produto dentro dele, geral mostra todos',
   const det2=loc2.json.itens.find(i=>i.nome==='Detergente');
   assert.equal(det2.estoques.limpeza,10); assert.equal(det2.estoques.balcao,5); assert.equal(det2.total,15);
   const html=fs.readFileSync(path.join(RAIZ,'public','dashboard.html'),'utf8');
-  for(const trecho of ['Criar estoque novo','atualizarMenuEstoquesDinamicos','Cadastrar produto dentro do estoque','Todos os estoques']) assert.ok(html.includes(trecho),trecho);
+  for(const trecho of ['Criar estoque novo','atualizarMenuEstoquesDinamicos','Cadastrar produto dentro do estoque','Marque o estoque que quer ver']) assert.ok(html.includes(trecho),trecho);
 });
 
 test('excluir estoque dinamico so zerado, com itens servidor recusa', async () => {
@@ -245,6 +245,10 @@ test('entrada estoque exige NF e data, credita geral e aloca, duplicada recusa',
   // Padroes: geral, balcao, vitrine(venda), consumo e almoxarifado.
   const tipos=await api('/api/producao/estoque/tipos',{token});
   for(const codigo of ['geral','balcao','venda','consumo','almoxarifado']) assert.ok(tipos.json.tipos.some(t=>t.codigo===codigo&&t.padrao),codigo);
+  const ren=await api('/api/producao/estoque/tipos/editar',{method:'POST',token,body:{codigo:'consumo',nome:'Consumo Interno'}});
+  assert.equal(ren.json.sucesso,true,JSON.stringify(ren.json));
+  assert.ok(ren.json.tipos.some(t=>t.codigo==='consumo'&&t.nome==='Estoque Consumo Interno'));
+  assert.equal((await api('/api/producao/estoque/tipos/editar',{method:'POST',token,body:{codigo:'nao-existe',nome:'X'}})).status,404);
   // Movimentacao entre estoques com data propria, sem NF.
   const tr=await api('/api/producao/estoque/transferir',{method:'POST',token,body:{produto_id:pid,de:'consumo',para:'almoxarifado',qtd:4,data_movimentacao:'2026-12-21'}});
   assert.equal(tr.json.sucesso,true,JSON.stringify(tr.json)); assert.equal(tr.json.data_movimentacao,'2026-12-21');
@@ -259,5 +263,5 @@ test('entrada estoque exige NF e data, credita geral e aloca, duplicada recusa',
   assert.equal((await api('/api/remessas/criar',{method:'POST',token,body:{tipo:'produtos',destino_unidade_id:999999,itens:[{produto_id:pid,quantidade:1}]}})).status,400);
   assert.equal((await api('/api/remessas/criar',{method:'POST',token,body:{tipo:'produtos',destino_unidade_id:filialId,itens:[{produto_id:pid,quantidade:1}],data_movimentacao:'2999-01-01'}})).status,400);
   const html=fs.readFileSync(path.join(RAIZ,'public','dashboard.html'),'utf8');
-  for(const trecho of ['padEstNF','padEstDataCompra','padEstProdNF','NF de entrada (obrigatória)','Sem NF de entrada não cadastra estoque','padEstDataMov','padEstProdDataMov','Data da movimentação','padEstAbaMovimentacao','Movimentação entre estoques','padMovProduto','Estoque Consumo','Estoque Almoxarifado','Transferência para filial','padMovFilial','padEstoqueTransferirFilial','montarVitrine','Na vitrine do site','No estoque geral não tem checkbox de site']) assert.ok(html.includes(trecho),trecho);
+  for(const trecho of ['padEstNF','padEstDataCompra','padEstProdNF','NF de entrada (obrigatória)','Sem NF de entrada não cadastra estoque','padEstDataMov','padEstProdDataMov','Data da movimentação','padEstAbaMovimentacao','Movimentação entre estoques','padMovProduto','Estoque Consumo','Estoque Almoxarifado','Transferência para filial','padMovFilial','padEstoqueTransferirFilial','montarVitrine','Na vitrine do site','No estoque geral não tem checkbox de site','padEstSelecionarTipo','padEstoqueEditarTipo','padEstoqueMovimentarTipo','Consultar','Movimentar']) assert.ok(html.includes(trecho),trecho);
 });
