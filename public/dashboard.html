@@ -746,6 +746,8 @@ body.ceo-somente-leitura #content label{color:#6b7280}
         <div class="menu-item" data-view="pad-estoque-balcao" onclick="showView('pad-estoque-balcao')"><i data-lucide="store"></i> Estoque Balcão</div>
         <div class="menu-item" data-view="pad-estoque-producao" onclick="showView('pad-estoque-producao')"><i data-lucide="chef-hat"></i> Estoque Produção Padaria</div>
         <div class="menu-item" data-view="pad-estoque-venda" onclick="showView('pad-estoque-venda')"><i data-lucide="shopping-bag"></i> Estoque Venda / Vitrine</div>
+        <div class="menu-item" data-view="pad-estoque-consumo" onclick="showView('pad-estoque-consumo')"><i data-lucide="utensils"></i> Estoque Consumo</div>
+        <div class="menu-item" data-view="pad-estoque-almoxarifado" onclick="showView('pad-estoque-almoxarifado')"><i data-lucide="archive"></i> Estoque Almoxarifado</div>
         <div class="menu-item" data-view="compras" onclick="showView('compras')"><i data-lucide="shopping-cart"></i> Compras (Fornecedores)</div>
         <div class="menu-item" data-view="devolucoes" onclick="showView('devolucoes')"><i data-lucide="undo-2"></i> Devoluções</div>
         <div class="menu-item" data-view="movimentos" onclick="showView('movimentos')"><i data-lucide="arrow-left-right"></i> Movimentação de Estoque</div>
@@ -1905,7 +1907,7 @@ const MODULOS_BASE = ['dashboard', 'caixa', 'pdv', 'vendas', 'pedidos-site', 'es
 const MODULOS_EXTRAS_SEGMENTO = {
   acougue: ['comandas', 'pedidos', 'fichas-tecnicas', 'producao', 'producao-controle', 'eventos', 'aco-cortes', 'aco-camara-fria'],
   mercearia: ['pedidos', 'pedidos-site', 'mer-validade', 'mer-hortifruti'],
-  padaria: ['comandas', 'fichas-tecnicas', 'producao', 'producao-controle', 'pedidos', 'eventos', 'pad-fornadas', 'pad-encomendas-bolos', ...['pad-estoque-cadastro','pad-estoque-geral','pad-estoque-balcao','pad-estoque-producao','pad-estoque-venda']],
+  padaria: ['comandas', 'fichas-tecnicas', 'producao', 'producao-controle', 'pedidos', 'eventos', 'pad-fornadas', 'pad-encomendas-bolos', ...['pad-estoque-cadastro','pad-estoque-geral','pad-estoque-balcao','pad-estoque-producao','pad-estoque-venda','pad-estoque-consumo','pad-estoque-almoxarifado']],
   restaurante: ['comandas', 'comandas-mesas', 'pedidos-site', 'ifood', 'fichas-tecnicas', 'producao', 'eventos', 'res-cardapio', 'res-reservas'],
   vestuario: ['pedidos', 'pedidos-site', 'ves-grade', 'ves-condicional'],
   autopecas: ['ordens-servico', 'estoque-wms', 'transporte', 'aut-aplicacao', 'aut-orcamentos'],
@@ -1939,7 +1941,7 @@ const _SEG=[..._GESTAO,'seg-corporativa','seg-monitoria','seg-unidades','seg-bas
 const MODULOS_PADRAO_SEGMENTO = {
   acougue:[..._COMERCIO,'comandas','pedidos','fichas-tecnicas','producao','producao-controle','eventos','aco-cortes','aco-camara-fria'],
   mercearia:[..._COMERCIO,'pedidos','mer-validade','mer-hortifruti'],
-  padaria:[..._COMERCIO,'comandas','fichas-tecnicas','producao','producao-controle','pedidos','eventos','pad-fornadas','pad-encomendas-bolos',...['pad-estoque-cadastro','pad-estoque-geral','pad-estoque-balcao','pad-estoque-producao','pad-estoque-venda']],
+  padaria:[..._COMERCIO,'comandas','fichas-tecnicas','producao','producao-controle','pedidos','eventos','pad-fornadas','pad-encomendas-bolos',...['pad-estoque-cadastro','pad-estoque-geral','pad-estoque-balcao','pad-estoque-producao','pad-estoque-venda','pad-estoque-consumo','pad-estoque-almoxarifado']],
   restaurante:[..._COMERCIO,'comandas','comandas-mesas','ifood','fichas-tecnicas','producao','eventos','res-cardapio','res-reservas'],
   vestuario:[..._COMERCIO,'pedidos','ves-grade','ves-condicional'],
   autopecas:[..._COMERCIO,'ordens-servico','estoque-wms','aut-aplicacao','aut-orcamentos'],
@@ -1972,7 +1974,7 @@ const MODULOS_TIPICOS_SEGMENTO = {
   vestuario: ['ves-grade', 'ves-condicional'],
   acougue: ['aco-cortes', 'aco-camara-fria'],
   mercearia: ['mer-validade', 'mer-hortifruti'],
-  padaria: ['produtos','estoque','pad-fornadas', 'pad-encomendas-bolos', ...['pad-estoque-cadastro','pad-estoque-geral','pad-estoque-balcao','pad-estoque-producao','pad-estoque-venda']],
+  padaria: ['produtos','estoque','pad-fornadas', 'pad-encomendas-bolos', ...['pad-estoque-cadastro','pad-estoque-geral','pad-estoque-balcao','pad-estoque-producao','pad-estoque-venda','pad-estoque-consumo','pad-estoque-almoxarifado']],
   restaurante: ['res-cardapio', 'res-reservas'],
   autopecas: ['aut-aplicacao', 'aut-orcamentos'],
   papelaria: ['pap-lista-escolar', 'pap-copias'],
@@ -3231,7 +3233,7 @@ function showView(view){
     'vestuario':()=>renderSegmentoNovoAba('vestuario'),'ves-grade':()=>renderSegmentoNovo('ves-grade'),'ves-condicional':()=>renderSegmentoNovo('ves-condicional'),
     'acougue':()=>renderSegmentoNovoAba('acougue'),'aco-cortes':()=>renderSegmentoNovo('aco-cortes'),'aco-camara-fria':()=>renderSegmentoNovo('aco-camara-fria'),
     'mercearia':()=>renderSegmentoNovoAba('mercearia'),'mer-validade':()=>renderSegmentoNovo('mer-validade'),'mer-hortifruti':()=>renderSegmentoNovo('mer-hortifruti'),
-    'pad-estoque-cadastro':()=>renderPadEstoque('cadastro'),'pad-estoque-geral':()=>renderPadEstoque('geral'),'pad-estoque-balcao':()=>renderPadEstoque('balcao'),'pad-estoque-producao':()=>renderPadEstoque('padaria'),'pad-estoque-venda':()=>renderPadEstoque('venda'),'padaria':()=>renderSegmentoNovoAba('padaria'),'pad-fornadas':()=>renderSegmentoNovo('pad-fornadas'),'pad-encomendas-bolos':()=>renderSegmentoNovo('pad-encomendas-bolos'),
+    'pad-estoque-cadastro':()=>renderPadEstoque('cadastro'),'pad-estoque-geral':()=>renderPadEstoque('geral'),'pad-estoque-balcao':()=>renderPadEstoque('balcao'),'pad-estoque-producao':()=>renderPadEstoque('padaria'),'pad-estoque-venda':()=>renderPadEstoque('venda'),'pad-estoque-consumo':()=>renderPadEstoque('consumo'),'pad-estoque-almoxarifado':()=>renderPadEstoque('almoxarifado'),'padaria':()=>renderSegmentoNovoAba('padaria'),'pad-fornadas':()=>renderSegmentoNovo('pad-fornadas'),'pad-encomendas-bolos':()=>renderSegmentoNovo('pad-encomendas-bolos'),
     'restaurante':()=>renderSegmentoNovoAba('restaurante'),'res-cardapio':()=>renderSegmentoNovo('res-cardapio'),'res-reservas':()=>renderSegmentoNovo('res-reservas'),
     'autopecas':()=>renderSegmentoNovoAba('autopecas'),'aut-aplicacao':()=>renderSegmentoNovo('aut-aplicacao'),'aut-orcamentos':()=>renderSegmentoNovo('aut-orcamentos'),
     'papelaria':()=>renderSegmentoNovoAba('papelaria'),'pap-lista-escolar':()=>renderSegmentoNovo('pap-lista-escolar'),'pap-copias':()=>renderSegmentoNovo('pap-copias'),
@@ -7567,8 +7569,10 @@ async function renderMovimentos(){
   document.getElementById('movTable').innerHTML = tabelaSimples(r.movimentos, [
     {chave:'id',titulo:'#'}, {chave:'tipo',titulo:'Tipo',render:d=>`<span class="badge ${d.tipo==='ENTRADA'?'ok':'danger'}">${d.tipo||'-'}</span>`},
     {chave:'produto_nome',titulo:'Produto'}, {chave:'qty',titulo:'Qtd'}, {chave:'unidade_nome',titulo:'Unidade'},
-    {chave:'origem',titulo:'Origem'}, {chave:'documento',titulo:'Documento'},
-    {chave:'created_at',titulo:'Data',render:d=>new Date(d.created_at).toLocaleString('pt-BR')}
+    {chave:'motivo',titulo:'Motivo',render:d=>d.motivo||d.origem||'-'},
+    {chave:'nf_entrada',titulo:'NF de entrada',render:d=>d.nf_entrada||'-'},
+    {chave:'data_compra',titulo:'Data da compra (NF)',render:d=>d.data_compra?new Date(d.data_compra+'T12:00:00').toLocaleDateString('pt-BR'):'-'},
+    {chave:'data_movimentacao',titulo:'Data da movimentação',render:d=>{const v=d.data_movimentacao||String(d.created_at||'').slice(0,10);return v?new Date(v+'T12:00:00').toLocaleDateString('pt-BR'):'-';}}
   ]);
   lucide.createIcons();
 }
@@ -13769,7 +13773,7 @@ const MODULOS_PERMISSAO_UI = [
   ['vestuario','Vestuário e Calçados — tudo em uma aba'],['ves-grade','Vestuário — Tamanhos e Cores'],['ves-condicional','Vestuário — Condicional'],
   ['acougue','Açougue e Casa de Carnes — tudo em uma aba'],['aco-cortes','Açougue — Tipos de cortes de carnes'],['aco-camara-fria','Açougue — Câmara fria e validade'],
   ['mercearia','Mercearia e Mercado — tudo em uma aba'],['mer-validade','Mercearia — Validade e vencimentos'],['mer-hortifruti','Mercearia — Hortifruti do dia'],
-  ['padaria','Padaria e Confeitaria — tudo em uma aba'],['pad-fornadas','Padaria — Fornadas do dia'],['pad-encomendas-bolos','Padaria — Encomendas de bolos e salgados'],['pad-estoque-cadastro','Padaria — Cadastrar Estoque'],['pad-estoque-geral','Padaria — Estoque Geral'],['pad-estoque-balcao','Padaria — Estoque Balcão'],['pad-estoque-producao','Padaria — Estoque Produção'],['pad-estoque-venda','Padaria — Estoque Venda/Vitrine'],
+  ['padaria','Padaria e Confeitaria — tudo em uma aba'],['pad-fornadas','Padaria — Fornadas do dia'],['pad-encomendas-bolos','Padaria — Encomendas de bolos e salgados'],['pad-estoque-cadastro','Padaria — Cadastrar Estoque'],['pad-estoque-geral','Padaria — Estoque Geral'],['pad-estoque-balcao','Padaria — Estoque Balcão'],['pad-estoque-producao','Padaria — Estoque Produção'],['pad-estoque-venda','Padaria — Estoque Venda/Vitrine'],['pad-estoque-consumo','Padaria — Estoque Consumo'],['pad-estoque-almoxarifado','Padaria — Estoque Almoxarifado'],
   ['restaurante','Restaurante e Lanchonete — tudo em uma aba'],['res-cardapio','Restaurante — Cardápio e pratos do dia'],['res-reservas','Restaurante — Reservas de mesas'],
   ['autopecas','Autopeças e Mecânica — tudo em uma aba'],['aut-aplicacao','Autopeças — Aplicação de peças por veículo'],['aut-orcamentos','Autopeças — Orçamentos da oficina'],
   ['papelaria','Papelaria e Livraria — tudo em uma aba'],['pap-lista-escolar','Papelaria — Listas escolares'],['pap-copias','Papelaria — Cópias e impressões'],
@@ -14629,11 +14633,11 @@ async function balcaoTransferir(id,tipo){
   const d=await r.json().catch(()=>({})); alert(d.mensagem||d.erro||'Erro ao transferir.'); balcaoCarregar();
 }
 
-const PAD_ESTOQUE_TITULOS={cadastro:'Cadastrar Estoque',geral:'Estoque Geral',balcao:'Estoque Balcão',padaria:'Estoque Produção Padaria',venda:'Estoque Venda / Vitrine'};
+const PAD_ESTOQUE_TITULOS={cadastro:'Cadastrar Estoque',geral:'Estoque Geral',balcao:'Estoque Balcão',padaria:'Estoque Produção Padaria',venda:'Estoque Venda / Vitrine',consumo:'Estoque Consumo',almoxarifado:'Estoque Almoxarifado'};
 let _tiposEstoqueCache=null;
 async function carregarTiposEstoque(){
   try{ const r=await apiGET('/api/producao/estoque/tipos'); if(r&&r.tipos&&r.tipos.length) _tiposEstoqueCache=r.tipos; if(r) window._estoqueSiteCache=r.estoque_site||null; }catch(e){}
-  if(!_tiposEstoqueCache) _tiposEstoqueCache=[{codigo:'geral',nome:'Estoque Geral'},{codigo:'balcao',nome:'Estoque Balcão'},{codigo:'padaria',nome:'Estoque Produção Padaria'},{codigo:'venda',nome:'Estoque Venda / Vitrine'}];
+  if(!_tiposEstoqueCache) _tiposEstoqueCache=[{codigo:'geral',nome:'Estoque Geral'},{codigo:'balcao',nome:'Estoque Balcão'},{codigo:'padaria',nome:'Estoque Produção Padaria'},{codigo:'venda',nome:'Estoque Venda / Vitrine'},{codigo:'consumo',nome:'Estoque Consumo'},{codigo:'almoxarifado',nome:'Estoque Almoxarifado'}];
   return _tiposEstoqueCache;
 }
 /* Estoque criado aparece no menu Estoque (Leandro 21/12). */
@@ -14642,7 +14646,7 @@ async function atualizarMenuEstoquesDinamicos(){
   const ancora=document.querySelector('.menu-item[data-view="pad-estoque-venda"]');
   if(!ancora) return;
   document.querySelectorAll('.menu-item[data-estoque-dinamico]').forEach(el=>el.remove());
-  [['pad-estoque-balcao','balcao'],['pad-estoque-producao','padaria'],['pad-estoque-venda','venda']].forEach(([view,codigo])=>{
+  [['pad-estoque-balcao','balcao'],['pad-estoque-producao','padaria'],['pad-estoque-venda','venda'],['pad-estoque-consumo','consumo'],['pad-estoque-almoxarifado','almoxarifado']].forEach(([view,codigo])=>{
     const el=document.querySelector('.menu-item[data-view="'+view+'"]');
     if(el) el.style.display=tipos.some(t=>t.codigo===codigo)?'':'none';
   });
@@ -14680,6 +14684,11 @@ async function renderPadEstoque(tipo){
       <small>Só esse estoque aparece no site. Geral e produção nunca. No balcão, só itens marcados um a um abaixo.</small>
     </div>
   </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px" role="tablist" aria-label="Entrada ou movimentação">
+    <button class="btn btn-primary" id="padEstAbaEntradaBtn" style="min-height:44px" onclick="padEstAba('entrada')">Entrada (NF)</button>
+    <button class="btn" id="padEstAbaMovBtn" style="min-height:44px" onclick="padEstAba('movimentacao')">Movimentação entre estoques</button>
+  </div>
+  <div id="padEstAbaEntrada">
   <div class="card" style="margin-bottom:12px"><h3 style="margin:0 0 8px">Cadastrar produto dentro do estoque</h3>
   <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">
    <label>Tipo do produto<br><select id="padEstProdTipoProduto" style="min-height:44px;min-width:170px"><option value="insumo">Insumo</option><option value="consumo">Consumo</option><option value="venda">Venda</option><option value="producao">Produção</option></select></label>
@@ -14692,28 +14701,39 @@ async function renderPadEstoque(tipo){
      <button class="btn btn-primary" style="min-height:44px" onclick="padEstCadastrarFornecedorVoltar()">Cadastrar fornecedor e voltar</button>
    </span>
    <label>Dentro do estoque<br><select id="padEstProdTipo" style="min-height:44px">${opcoes(filtroAtual||'geral')}</select></label>
-   <label>Data da compra<br><input id="padEstProdDataCompra" type="date" style="min-height:44px"></label>
+   <label>Data da compra (NF)<br><input id="padEstProdDataCompra" type="date" style="min-height:44px"></label>
+   <label>Data da movimentação<br><input id="padEstProdDataMov" type="date" value="${dataHojeLocal()}" style="min-height:44px"></label>
    <label>NF de entrada (obrigatória se quantidade &gt; 0)<br><input id="padEstProdNF" placeholder="Número/chave da NF" style="min-height:44px;min-width:200px"></label>
    <label>Quantidade inicial<br><input id="padEstProdQtd" type="number" min="0" step="any" value="0" style="width:130px;min-height:44px"></label>
    <label>Unidade<br><select id="padEstProdUn" style="min-height:44px"><option>unidade</option><option>g</option><option>kg</option><option>vidro</option><option>caixa</option></select></label>
    <button class="btn btn-primary" style="min-height:44px" onclick="padEstoqueCadastrarProduto()">Cadastrar produto neste estoque</button>
   </div></div>
-  <div class="card" style="margin-bottom:12px"><h3 style="margin:0 0 8px">Dar entrada / transferir</h3>
+  <div class="card" style="margin-bottom:12px"><h3 style="margin:0 0 8px">Dar entrada (NF)</h3>
   <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">
    <label>Produto<br><select id="padEstProduto" style="min-height:44px;min-width:220px"></select></label>
    <label>Estoque<br><select id="padEstTipo" style="min-height:44px">${opcoes(filtroAtual||'geral')}</select></label>
    <label>Quantidade<br><input id="padEstQtd" type="number" min="0" step="any" style="width:120px;min-height:44px"></label>
-   <label>Data da compra<br><input id="padEstDataCompra" type="date" style="min-height:44px"></label>
+   <label>Data da compra (NF)<br><input id="padEstDataCompra" type="date" style="min-height:44px"></label>
+   <label>Data da movimentação<br><input id="padEstDataMov" type="date" value="${dataHojeLocal()}" style="min-height:44px"></label>
    <label>NF de entrada (obrigatória)<br><input id="padEstNF" placeholder="Número/chave da NF" style="min-height:44px;min-width:200px"></label>
    <button class="btn btn-primary" style="min-height:44px" onclick="padEstoqueEntrada()">Dar entrada</button>
    <button class="btn" style="min-height:44px" onclick="showView('produtos')">Cadastro de Produtos</button>
    <button class="btn" style="min-height:44px" onclick="showView('movimentos')">Movimentação</button>
   </div>
-  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-top:10px">
+  <p><small>Entrada é só com NF: data da compra separada da data da movimentação. Transferir entre estoques fica na aba Movimentação.</small></p></div>
+  </div>
+  <div id="padEstAbaMovimentacao" style="display:none">
+  <div class="card" style="margin-bottom:12px"><h3 style="margin:0 0 8px">Movimentação entre estoques</h3>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">
+   <label>Produto<br><select id="padMovProduto" style="min-height:44px;min-width:220px"></select></label>
+   <label>Quantidade<br><input id="padMovQtd" type="number" min="0" step="any" style="width:120px;min-height:44px"></label>
    <label>Transferir de<br><select id="padEstDe" style="min-height:44px">${opcoes(filtroAtual||'geral')}</select></label>
    <label>para<br><select id="padEstPara" style="min-height:44px">${opcoes('venda')}</select></label>
-   <button class="btn" style="min-height:44px" onclick="padEstoqueTransferir()">Transferir quantidade acima</button>
-  </div><p><small>Editar estoque = dar entrada ou transferir; toda movimentação fica registrada.</small></p></div>
+   <label>Data da movimentação<br><input id="padMovData" type="date" value="${dataHojeLocal()}" style="min-height:44px"></label>
+   <button class="btn btn-primary" style="min-height:44px" onclick="padEstoqueTransferir()">Transferir</button>
+   <button class="btn" style="min-height:44px" onclick="showView('movimentos')">Histórico de movimentação</button>
+  </div><p><small>Movimentação entre estoques não pede NF — só produto, quantidade, origem, destino e data da movimentação.</small></p></div>
+  </div>
   <div class="card"><h3 style="margin:0 0 8px">Posição / situação${filtroAtual?' — '+escaparHtmlIntegracao(titulo):' — todos os estoques'}</h3><div id="padEstLista">Carregando...</div></div>`;
   try{
     const [rp,rl]=await Promise.all([apiGET('/api/produtos'),apiGET('/api/producao/estoque/localizacao')]);
@@ -14727,6 +14747,7 @@ async function renderPadEstoque(tipo){
     }catch(e){}
     const sel=document.getElementById('padEstProduto');
     sel.innerHTML=prods.length?prods.map(p=>`<option value="${p.id}">${escaparHtmlIntegracao(p.nome)}</option>`).join(''):'<option value="">Nenhum produto — cadastre acima ou em Cadastro de Produtos</option>';
+    const selMov=document.getElementById('padMovProduto'); if(selMov) selMov.innerHTML=sel.innerHTML;
     let itens=rl.itens||[];
     const el=document.getElementById('padEstLista');
     if(filtroAtual) itens=itens.filter(i=>Number((i.estoques||{})[filtroAtual]||0)>0 || i.estoque_padrao===filtroAtual);
@@ -14786,6 +14807,14 @@ async function padEstCadastrarFornecedorVoltar(){
   toast('Fornecedor '+nome+' cadastrado — de volta ao estoque, termine o cadastro do produto.');
   const q=document.getElementById('padEstProdQtd'); if(q) q.focus();
 }
+function padEstAba(aba){
+  const ent=document.getElementById('padEstAbaEntrada'), mov=document.getElementById('padEstAbaMovimentacao');
+  if(ent) ent.style.display=aba==='entrada'?'':'none';
+  if(mov) mov.style.display=aba==='movimentacao'?'':'none';
+  const be=document.getElementById('padEstAbaEntradaBtn'), bm=document.getElementById('padEstAbaMovBtn');
+  if(be) be.className='btn'+(aba==='entrada'?' btn-primary':'');
+  if(bm) bm.className='btn'+(aba==='movimentacao'?' btn-primary':'');
+}
 async function padEstoqueCadastrarProduto(){
   const nome=String((document.getElementById('padEstProdNome')||{}).value||'').trim();
   const estoque_tipo=(document.getElementById('padEstProdTipo')||{}).value||'geral';
@@ -14793,7 +14822,7 @@ async function padEstoqueCadastrarProduto(){
   const unidade=(document.getElementById('padEstProdUn')||{}).value||'unidade';
   if(nome.length<2){ alert('Informe o nome do produto.'); return; }
   const selF=(document.getElementById('padEstProdFornecedor')||{}).value||'';
-  const corpo={nome,estoque_tipo,qtd,unidade,tipo_produto:(document.getElementById('padEstProdTipoProduto')||{}).value||'insumo',nf_entrada:String((document.getElementById('padEstProdNF')||{}).value||'').trim(),data_compra:(document.getElementById('padEstProdDataCompra')||{}).value||''};
+  const corpo={nome,estoque_tipo,qtd,unidade,tipo_produto:(document.getElementById('padEstProdTipoProduto')||{}).value||'insumo',nf_entrada:String((document.getElementById('padEstProdNF')||{}).value||'').trim(),data_compra:(document.getElementById('padEstProdDataCompra')||{}).value||'',data_movimentacao:(document.getElementById('padEstProdDataMov')||{}).value||''};
   if(qtd>0&&(!corpo.nf_entrada||!corpo.data_compra)){ alert('Sem NF de entrada não cadastra estoque: informe NF e data da compra, ou quantidade zero.'); return; }
   if(selF==='__novo__'){
     corpo.fornecedor_novo_nome=String((document.getElementById('padEstFornecedorNome')||{}).value||'').trim();
@@ -14811,17 +14840,19 @@ async function padEstoqueEntrada(){
   const qtd=Number((document.getElementById('padEstQtd')||{}).value||0);
   const nf_entrada=String((document.getElementById('padEstNF')||{}).value||'').trim();
   const data_compra=(document.getElementById('padEstDataCompra')||{}).value||'';
+  const data_movimentacao=(document.getElementById('padEstDataMov')||{}).value||'';
   if(!produto_id||!(qtd>0)){ alert('Escolha o produto e informe quantidade maior que zero.'); return; }
   if(!nf_entrada||!data_compra){ alert('Sem NF de entrada não cadastra estoque: informe a NF e a data da compra.'); return; }
-  const r=await fetch('/api/producao/estoque/entrada',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({produto_id,estoque_tipo,qtd,nf_entrada,data_compra})});
+  const r=await fetch('/api/producao/estoque/entrada',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({produto_id,estoque_tipo,qtd,nf_entrada,data_compra,data_movimentacao})});
   const d=await r.json().catch(()=>({})); alert(d.mensagem||d.erro||'Erro ao dar entrada.'); if(r.ok) renderPadEstoque(estoque_tipo);
 }
 async function padEstoqueTransferir(){
-  const produto_id=Number((document.getElementById('padEstProduto')||{}).value||0);
+  const produto_id=Number(((document.getElementById('padMovProduto')||document.getElementById('padEstProduto')||{}).value)||0);
   const de=(document.getElementById('padEstDe')||{}).value, para=(document.getElementById('padEstPara')||{}).value;
-  const qtd=Number((document.getElementById('padEstQtd')||{}).value||0);
+  const qtd=Number(((document.getElementById('padMovQtd')||document.getElementById('padEstQtd')||{}).value)||0);
+  const data_movimentacao=(document.getElementById('padMovData')||{}).value||'';
   if(!produto_id||!(qtd>0)||de===para){ alert('Escolha produto, quantidade e estoques diferentes.'); return; }
-  const r=await fetch('/api/producao/estoque/transferir',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({produto_id,de,para,qtd})});
+  const r=await fetch('/api/producao/estoque/transferir',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({produto_id,de,para,qtd,data_movimentacao})});
   const d=await r.json().catch(()=>({})); alert(d.mensagem||d.erro||'Erro ao transferir.'); if(r.ok) renderPadEstoque(para);
 }
 
@@ -15036,7 +15067,7 @@ const GRUPOS_PERMISSAO_UI=[
  ['Vestuário e Calçados',['vestuario','ves-grade','ves-condicional']],
  ['Açougue e Casa de Carnes',['acougue', 'aco-cortes', 'aco-camara-fria']],
  ['Mercearia e Mercado',['mercearia', 'mer-validade', 'mer-hortifruti']],
- ['Padaria e Confeitaria',['padaria', 'pad-fornadas', 'pad-encomendas-bolos', ...['pad-estoque-cadastro','pad-estoque-geral','pad-estoque-balcao','pad-estoque-producao','pad-estoque-venda']]],
+ ['Padaria e Confeitaria',['padaria', 'pad-fornadas', 'pad-encomendas-bolos', ...['pad-estoque-cadastro','pad-estoque-geral','pad-estoque-balcao','pad-estoque-producao','pad-estoque-venda','pad-estoque-consumo','pad-estoque-almoxarifado']]],
  ['Restaurante e Lanchonete',['restaurante', 'res-cardapio', 'res-reservas']],
  ['Autopeças e Mecânica',['autopecas', 'aut-aplicacao', 'aut-orcamentos']],
  ['Papelaria e Livraria',['papelaria', 'pap-lista-escolar', 'pap-copias']],

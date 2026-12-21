@@ -120,8 +120,8 @@ test('excluir estoque dinamico so zerado, com itens servidor recusa', async () =
   assert.equal(ok.json.sucesso,true,JSON.stringify(ok.json));
   const tipos=await api('/api/producao/estoque/tipos',{token});
   assert.ok(!tipos.json.tipos.some(t=>t.codigo==='material-de-limpeza'));
-  // padrao balcao/producao/venda tambem excluem zerados: sobra so o geral
-  for(const codigo of ['venda','padaria','balcao']){
+  // padroes tambem excluem zerados: sobra so o geral
+  for(const codigo of ['venda','padaria','balcao','consumo','almoxarifado']){
     const del=await api('/api/producao/estoque/tipos/excluir',{method:'POST',token,body:{codigo,senha:SENHA}});
     assert.equal(del.json.sucesso,true,codigo+' '+JSON.stringify(del.json));
   }
@@ -232,6 +232,23 @@ test('entrada estoque exige NF e data, credita geral e aloca, duplicada recusa',
   if(loginA.json.token){
     assert.equal((await api('/api/producao/estoque/entrada',{method:'POST',token:loginA.json.token,body:{produto_id:pid,qtd:1,estoque_tipo:'geral',nf_entrada:'NF-103',data_compra:'2026-12-21'}})).status,403);
   }
+  // Data da movimentacao separada da data da compra/NF (Leandro 21/12).
+  assert.equal((await api('/api/producao/estoque/entrada',{method:'POST',token,body:{produto_id:pid,qtd:1,estoque_tipo:'geral',nf_entrada:'NF-104',data_compra:'2026-12-20',data_movimentacao:'2026-12-19'}})).status,400);
+  assert.equal((await api('/api/producao/estoque/entrada',{method:'POST',token,body:{produto_id:pid,qtd:1,estoque_tipo:'geral',nf_entrada:'NF-104',data_compra:'2026-12-18',data_movimentacao:'2999-01-01'}})).status,400);
+  const e3=await api('/api/producao/estoque/entrada',{method:'POST',token,body:{produto_id:pid,qtd:10,estoque_tipo:'consumo',nf_entrada:'NF-104',data_compra:'2026-12-18',data_movimentacao:'2026-12-21'}});
+  assert.equal(e3.json.sucesso,true,JSON.stringify(e3.json));
+  assert.equal(e3.json.data_compra,'2026-12-18'); assert.equal(e3.json.data_movimentacao,'2026-12-21');
+  const movs=await api('/api/wms/movimentos',{token});
+  const movNF=movs.json.movimentos.find(m=>m.nf_entrada==='NF-104'&&m.tipo==='ENTRADA');
+  assert.ok(movNF,JSON.stringify(movs.json.movimentos.slice(0,3)));
+  assert.equal(movNF.data_compra,'2026-12-18'); assert.equal(movNF.data_movimentacao,'2026-12-21');
+  // Padroes: geral, balcao, vitrine(venda), consumo e almoxarifado.
+  const tipos=await api('/api/producao/estoque/tipos',{token});
+  for(const codigo of ['geral','balcao','venda','consumo','almoxarifado']) assert.ok(tipos.json.tipos.some(t=>t.codigo===codigo&&t.padrao),codigo);
+  // Movimentacao entre estoques com data propria, sem NF.
+  const tr=await api('/api/producao/estoque/transferir',{method:'POST',token,body:{produto_id:pid,de:'consumo',para:'almoxarifado',qtd:4,data_movimentacao:'2026-12-21'}});
+  assert.equal(tr.json.sucesso,true,JSON.stringify(tr.json)); assert.equal(tr.json.data_movimentacao,'2026-12-21');
+  assert.equal((await api('/api/producao/estoque/transferir',{method:'POST',token,body:{produto_id:pid,de:'consumo',para:'almoxarifado',qtd:1,data_movimentacao:'2999-01-01'}})).status,400);
   const html=fs.readFileSync(path.join(RAIZ,'public','dashboard.html'),'utf8');
-  for(const trecho of ['padEstNF','padEstDataCompra','padEstProdNF','NF de entrada (obrigatória)','Sem NF de entrada não cadastra estoque']) assert.ok(html.includes(trecho),trecho);
+  for(const trecho of ['padEstNF','padEstDataCompra','padEstProdNF','NF de entrada (obrigatória)','Sem NF de entrada não cadastra estoque','padEstDataMov','padEstProdDataMov','Data da movimentação','padEstAbaMovimentacao','Movimentação entre estoques','padMovProduto','Estoque Consumo','Estoque Almoxarifado']) assert.ok(html.includes(trecho),trecho);
 });

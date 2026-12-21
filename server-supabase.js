@@ -12023,16 +12023,26 @@ app.get('/api/site/eventos/resumo', (req, res) => {
 });
 
 // ===== MOVIMENTO DE ESTOQUE (rastro de saida/entrada) =====
-function registrarMovimento(tipo, linha, qtd, origem) {
+function registrarMovimento(tipo, linha, qtd, origem, dados) {
   if (!linha || !(qtd > 0)) return;
   DB.mov_estoque = DB.mov_estoque || [];
-  // Colunas do schema vivo (sql/01): motivo, sem origem/saldo_apos —
-  // campo fora do schema envenenava a fila de persistência (2026-12-12).
-  DB.mov_estoque.push(carimbarEmpresa(linha, {
+  // Data da movimentação é campo próprio, separado da data da compra/NF
+  // (Leandro 21/12): a movimentação não puxa a data da NF. Sem data
+  // informada, movimentação é hoje. created_at acompanha a data da
+  // movimentação para o histórico não misturar as duas datas; NF e
+  // data_compra ficam registradas à parte (sql/37 cria as colunas;
+  // sem ela a persistência descarta o campo extra sem travar a fila).
+  const d = dados || {};
+  const dataMov = /^\d{4}-\d{2}-\d{2}$/.test(String(d.data_movimentacao || '')) ? String(d.data_movimentacao) : hoje();
+  const mov = {
     id: nextId('mov_estoque'), tipo, produto_id: linha.produto_id, produto_nome: linha.produto_nome,
     sku: linha.sku, qty: Number(qtd), unidade_id: linha.unidade_id, motivo: origem,
-    created_at: agora()
-  }));
+    data_movimentacao: dataMov,
+    created_at: dataMov === hoje() ? agora() : dataMov + 'T15:00:00.000Z'
+  };
+  if (d.nf_entrada) mov.nf_entrada = d.nf_entrada;
+  if (d.data_compra) mov.data_compra = d.data_compra;
+  DB.mov_estoque.push(carimbarEmpresa(linha, mov));
 }
 
 // ===== ORDEM DE PRODUCAO: filial pede, matriz produz e o item sai para a filial =====
@@ -14651,7 +14661,9 @@ const ESTOQUES_PADRAO = [
   { codigo: 'geral', nome: 'Estoque Geral', padrao: true },
   { codigo: 'balcao', nome: 'Estoque Balcão', padrao: true },
   { codigo: 'padaria', nome: 'Estoque Produção Padaria', padrao: true },
-  { codigo: 'venda', nome: 'Estoque Venda / Vitrine', padrao: true }
+  { codigo: 'venda', nome: 'Estoque Venda / Vitrine', padrao: true },
+  { codigo: 'consumo', nome: 'Estoque Consumo', padrao: true },
+  { codigo: 'almoxarifado', nome: 'Estoque Almoxarifado', padrao: true }
 ];
 function estoquesDinamicos(req) {
   const lista = lerJSONConfig('estoques_dinamicos', [], empresaIdDe(req));
@@ -14659,7 +14671,7 @@ function estoquesDinamicos(req) {
 }
 function estoquesPadraoExcluidos(req) {
   const lista = lerJSONConfig('estoques_padrao_excluidos', [], empresaIdDe(req));
-  return Array.isArray(lista) ? lista.filter(c => ['balcao','padaria','venda'].includes(String(c))) : [];
+  return Array.isArray(lista) ? lista.filter(c => ['balcao','padaria','venda','consumo','almoxarifado'].includes(String(c))) : [];
 }
 function tiposEstoque(req) {
   const excluidos = estoquesPadraoExcluidos(req);
@@ -14744,13 +14756,20 @@ function validarNFEntrada(b) {
   const nf = String((b && (b.nf_entrada || b.nota_fiscal || b.nf)) || '').trim().slice(0, 60);
   if (!nf) return { erro: 'Sem NF de entrada não cadastra estoque — informe o número/chave da NF de entrada.' };
   if (!/^[A-Za-z0-9][A-Za-z0-9.\/-]*$/.test(nf)) return { erro: 'NF de entrada inválida — informe só o número ou a chave da nota.' };
-  const data = String((b && (b.data_compra || b.data_entrada)) || '').trim().slice(0, 10);
+  const dataValida = v => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v + 'T12:00:00Z'))
+    && new Date(Date.parse(v + 'T12:00:00Z')).toISOString().slice(0, 10) === v && v >= '2000-01-01';
+  const data = String((b && b.data_compra) || '').trim().slice(0, 10);
   if (!data) return { erro: 'Informe a data da compra da NF de entrada.' };
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(data) || Number.isNaN(Date.parse(data + 'T12:00:00Z'))
-      || new Date(Date.parse(data + 'T12:00:00Z')).toISOString().slice(0, 10) !== data || data < '2000-01-01')
-    return { erro: 'Data da compra inválida — informe uma data real (AAAA-MM-DD).' };
+  if (!dataValida(data)) return { erro: 'Data da compra inválida — informe uma data real (AAAA-MM-DD).' };
   if (data > hoje()) return { erro: 'Data da compra não pode ser futura.' };
-  return { nf, data_compra: data };
+  // Data da movimentação separada da data da compra/NF (Leandro 21/12):
+  // campo próprio; sem informar, a movimentação é hoje — nunca puxa a
+  // data da NF.
+  const dataMov = String((b && (b.data_movimentacao || b.data_movimento || b.data_entrada)) || '').trim().slice(0, 10) || hoje();
+  if (!dataValida(dataMov)) return { erro: 'Data da movimentação inválida — informe uma data real (AAAA-MM-DD).' };
+  if (dataMov > hoje()) return { erro: 'Data da movimentação não pode ser futura.' };
+  if (dataMov < data) return { erro: 'Data da movimentação não pode ser antes da data da compra da NF.' };
+  return { nf, data_compra: data, data_movimentacao: dataMov };
 }
 function entradasNF(req) { const l = lerJSONConfig('entradas_estoque_nf', [], empresaIdDe(req)); return Array.isArray(l) ? l : []; }
 function nfDuplicada(req, nf, produtoId, nome) {
@@ -14774,17 +14793,18 @@ function linhaEstoqueTipo(req, prod, tipo) {
   }
   return linha;
 }
-function creditarEntradaNF(req, prod, tipo, qtd, nf) {
+function creditarEntradaNF(req, prod, tipo, qtd, nfInfo) {
+  const dadosMov = { data_movimentacao: nfInfo && nfInfo.data_movimentacao, nf_entrada: nfInfo && nfInfo.nf, data_compra: nfInfo && nfInfo.data_compra };
   const geral = linhaEstoqueTipo(req, prod, 'geral');
   geral.qty = Number(geral.qty || 0) + qtd;
-  registrarMovimento('ENTRADA', geral, qtd, 'NF_ENTRADA_GERAL');
+  registrarMovimento('ENTRADA', geral, qtd, 'NF_ENTRADA_GERAL', dadosMov);
   let destino = geral;
   if (tipo !== 'geral') {
     geral.qty = Number(geral.qty || 0) - qtd;
-    registrarMovimento('SAIDA', geral, qtd, 'NF_ALOCACAO_' + tipo.toUpperCase());
+    registrarMovimento('SAIDA', geral, qtd, 'NF_ALOCACAO_' + tipo.toUpperCase(), dadosMov);
     destino = linhaEstoqueTipo(req, prod, tipo);
     destino.qty = Number(destino.qty || 0) + qtd;
-    registrarMovimento('ENTRADA', destino, qtd, 'NF_ALOCACAO_' + tipo.toUpperCase());
+    registrarMovimento('ENTRADA', destino, qtd, 'NF_ALOCACAO_' + tipo.toUpperCase(), dadosMov);
   }
   return { geral, destino };
 }
@@ -14845,14 +14865,14 @@ app.post('/api/producao/estoque/produto', (req, res) => {
   if (tipoProduto) prod.tipo_produto = tipoProduto;
   if (fornecedor) { prod.fornecedor_id = fornecedor.id; prod.fornecedor_nome = fornecedor.nome; }
   let linha;
-  if (qtd > 0) { linha = creditarEntradaNF(req, prod, tipo, qtd, nfInfo.nf).destino;
-    registrarEntradaNF(req, { nf: nfInfo.nf, data_compra: nfInfo.data_compra, produto_id: prod.id, produto_nome: prod.nome, qtd, estoque_tipo: tipo });
+  if (qtd > 0) { linha = creditarEntradaNF(req, prod, tipo, qtd, nfInfo).destino;
+    registrarEntradaNF(req, { nf: nfInfo.nf, data_compra: nfInfo.data_compra, data_movimentacao: nfInfo.data_movimentacao, produto_id: prod.id, produto_nome: prod.nome, qtd, estoque_tipo: tipo });
   } else linha = linhaEstoqueTipo(req, prod, tipo);
   saveDB();
   const rotulo = (tiposEstoque(req).find(e => e.codigo === tipo) || {}).nome || tipo;
   res.json({ sucesso: true, produto: { id: prod.id, nome: prod.nome, sku: prod.sku, tipo_produto: prod.tipo_produto || null }, ja_existia: jaExistia,
     fornecedor: fornecedor ? { id: fornecedor.id, nome: fornecedor.nome } : null, fornecedor_criado: fornecedorCriado,
-    estoque_tipo: tipo, qtd, saldo: linha.qty, nf_entrada: nfInfo ? nfInfo.nf : null, data_compra: nfInfo ? nfInfo.data_compra : null,
+    estoque_tipo: tipo, qtd, saldo: linha.qty, nf_entrada: nfInfo ? nfInfo.nf : null, data_compra: nfInfo ? nfInfo.data_compra : null, data_movimentacao: nfInfo ? nfInfo.data_movimentacao : null,
     mensagem: (jaExistia ? 'Produto ' + prod.nome + ' já existia — reaproveitado, sem duplicar. ' : 'Produto ' + nome + ' cadastrado ')
       + 'dentro do ' + rotulo + ' com ' + qtd + ' em estoque (saldo ' + linha.qty + ').'
       + (fornecedor ? ' Fornecedor: ' + fornecedor.nome + (fornecedorCriado ? ' (cadastrado agora).' : '.') : '') });
@@ -14870,13 +14890,13 @@ app.post('/api/producao/estoque/entrada', (req, res) => {
   const nfInfo = validarNFEntrada(b);
   if (nfInfo.erro) return responderErro(res, 400, nfInfo.erro);
   if (nfDuplicada(req, nfInfo.nf, prod.id, prod.nome)) return responderErro(res, 409, 'NF ' + nfInfo.nf + ' já deu entrada de ' + prod.nome + ' — entrada duplicada recusada, nada foi creditado de novo.');
-  const { geral, destino } = creditarEntradaNF(req, prod, tipo, qtd, nfInfo.nf);
-  registrarEntradaNF(req, { nf: nfInfo.nf, data_compra: nfInfo.data_compra, produto_id: prod.id, produto_nome: prod.nome, qtd, estoque_tipo: tipo });
+  const { geral, destino } = creditarEntradaNF(req, prod, tipo, qtd, nfInfo);
+  registrarEntradaNF(req, { nf: nfInfo.nf, data_compra: nfInfo.data_compra, data_movimentacao: nfInfo.data_movimentacao, produto_id: prod.id, produto_nome: prod.nome, qtd, estoque_tipo: tipo });
   saveDB();
   const rotulo = (tiposEstoque(req).find(e => e.codigo === tipo) || {}).nome || tipo;
   res.json({ sucesso: true, estoque_tipo: tipo, qtd, saldo: destino.qty, saldo_geral: geral.qty,
-    nf_entrada: nfInfo.nf, data_compra: nfInfo.data_compra,
-    mensagem: 'NF ' + nfInfo.nf + ' (compra ' + nfInfo.data_compra + '): entrada de ' + qtd + ' de ' + prod.nome
+    nf_entrada: nfInfo.nf, data_compra: nfInfo.data_compra, data_movimentacao: nfInfo.data_movimentacao,
+    mensagem: 'NF ' + nfInfo.nf + ' (compra ' + nfInfo.data_compra + ', movimentação ' + nfInfo.data_movimentacao + '): entrada de ' + qtd + ' de ' + prod.nome
       + ' creditada no estoque geral' + (tipo === 'geral' ? '.' : ' e alocada no ' + rotulo + ' (saldo ' + destino.qty + ').') });
 });
 app.post('/api/producao/estoque/fatiar', (req, res) => {
@@ -14914,17 +14934,22 @@ app.post('/api/producao/estoque/transferir', (req, res) => {
     return res.status(400).json({ sucesso: false, erro: 'Informe estoques de origem e destino existentes e diferentes.' });
   const qtd = Number(req.body.qtd);
   if (!Number.isFinite(qtd) || qtd <= 0) return res.status(400).json({ sucesso: false, erro: 'Quantidade inválida para transferir.' });
+  const dataMov = String(req.body.data_movimentacao || req.body.data_movimento || '').trim().slice(0, 10) || hoje();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dataMov) || Number.isNaN(Date.parse(dataMov + 'T12:00:00Z'))
+      || new Date(Date.parse(dataMov + 'T12:00:00Z')).toISOString().slice(0, 10) !== dataMov)
+    return res.status(400).json({ sucesso: false, erro: 'Data da movimentação inválida — informe uma data real (AAAA-MM-DD).' });
+  if (dataMov > hoje()) return res.status(400).json({ sucesso: false, erro: 'Data da movimentação não pode ser futura.' });
   const origem = linhasEstoqueTipo(req, produto_id, de).filter(e => Number(e.qty || 0) > 0);
   const disponivel = origem.reduce((s, e) => s + Number(e.qty || 0), 0);
   if (disponivel < qtd) return res.status(409).json({ sucesso: false, erro: 'Estoque de ' + de + ' tem só ' + disponivel + '. Nada foi transferido.' });
   let rest = qtd;
-  origem.forEach(e => { if (rest <= 0) return; const b = Math.min(rest, Number(e.qty || 0)); e.qty = Number(e.qty || 0) - b; rest -= b; registrarMovimento('SAIDA', e, b, 'TRANSFERENCIA_ESTOQUE_' + de.toUpperCase() + '_' + para.toUpperCase()); });
+  origem.forEach(e => { if (rest <= 0) return; const b = Math.min(rest, Number(e.qty || 0)); e.qty = Number(e.qty || 0) - b; rest -= b; registrarMovimento('SAIDA', e, b, 'TRANSFERENCIA_ESTOQUE_' + de.toUpperCase() + '_' + para.toUpperCase(), { data_movimentacao: dataMov }); });
   let dest = daEmpresa(req, DB.estoque || []).find(e => String(e.produto_id) === String(produto_id) && String(e.estoque_tipo || '') === para);
   if (!dest) { dest = { id: nextId('estoque'), produto_id: prod.id, produto_nome: prod.nome, sku: prod.sku, qty: 0, valor_unitario: prod.custo || 0, unidade_id: 1, estoque_tipo: para === 'geral' ? null : para, temporario: para !== 'geral', lote: para.toUpperCase() + '-' + hoje(), data_validade: null }; DB.estoque.push(carimbarEmpresa(req, dest)); }
   dest.qty = Number(dest.qty || 0) + qtd;
-  registrarMovimento('ENTRADA', dest, qtd, 'TRANSFERENCIA_ESTOQUE_' + de.toUpperCase() + '_' + para.toUpperCase());
+  registrarMovimento('ENTRADA', dest, qtd, 'TRANSFERENCIA_ESTOQUE_' + de.toUpperCase() + '_' + para.toUpperCase(), { data_movimentacao: dataMov });
   saveDB();
-  res.json({ sucesso: true, mensagem: 'Transferidos ' + qtd + ' de ' + prod.nome + ' de ' + de + ' para ' + para + '.', estoques: { geral: daEmpresa(req, DB.estoque || []).filter(e => String(e.produto_id) === String(produto_id) && (!e.estoque_tipo || e.estoque_tipo === 'geral')).reduce((s,e)=>s+Number(e.qty||0),0), balcao: saldoTipo(req, produto_id, 'balcao'), padaria: saldoTipo(req, produto_id, 'padaria') } });
+  res.json({ sucesso: true, data_movimentacao: dataMov, mensagem: 'Transferidos ' + qtd + ' de ' + prod.nome + ' de ' + de + ' para ' + para + ' (movimentação ' + dataMov + ').', estoques: { geral: daEmpresa(req, DB.estoque || []).filter(e => String(e.produto_id) === String(produto_id) && (!e.estoque_tipo || e.estoque_tipo === 'geral')).reduce((s,e)=>s+Number(e.qty||0),0), balcao: saldoTipo(req, produto_id, 'balcao'), padaria: saldoTipo(req, produto_id, 'padaria') } });
 });
 
 // ===== PRODUTO FINAL / CALCULADORA (Leandro 21/12) =====
@@ -16877,7 +16902,11 @@ function linhaEstoqueMovimentacao(req, unidadeId, produto) {
   if (produto.sku) est.sku = produto.sku;
   return est;
 }
-app.get('/api/wms/movimentos', (req, res) => res.json({ movimentos: filtrarEstoquePorUsuario(DB.mov_estoque || [], req.usuario).map(m => ({ ...m, unidade_nome: (daEmpresa(req, DB.unidades || []).find(u => u.id === m.unidade_id) || {}).nome })).slice(-100).reverse() }));
+app.get('/api/wms/movimentos', (req, res) => res.json({ movimentos: filtrarEstoquePorUsuario(DB.mov_estoque || [], req.usuario).map(m => ({ ...m,
+  // Data da movimentação separada da data da compra/NF (Leandro 21/12).
+  data_movimentacao: m.data_movimentacao || String(m.created_at || '').slice(0, 10) || null,
+  data_compra: m.data_compra || null, nf_entrada: m.nf_entrada || null,
+  unidade_nome: (daEmpresa(req, DB.unidades || []).find(u => u.id === m.unidade_id) || {}).nome })).slice(-100).reverse() }));
 
 // ===== REMESSAS =====
 app.get('/api/remessas', (req, res) => res.json({ remessas: daEmpresa(req, DB.remessas || []).map(r => ({ ...r, origem_nome: (daEmpresa(req, DB.unidades || []).find(u => u.id === r.origem_unidade_id) || {}).nome, destino_nome: (daEmpresa(req, DB.unidades || []).find(u => u.id === r.destino_unidade_id) || {}).nome })) }));
@@ -23072,7 +23101,7 @@ const MODULOS_ALIMENTACAO_PRIMEIRO_ACESSO = ['comandas', 'comandas-mesas', 'fich
 const MODULOS_EXTRAS_PRIMEIRO_ACESSO = {
   acougue: ['comandas', 'pedidos', 'fichas-tecnicas', 'producao', 'producao-controle', 'eventos', 'aco-cortes', 'aco-camara-fria'],
   mercearia: ['pedidos', 'pedidos-site', 'mer-validade', 'mer-hortifruti'],
-  padaria: ['comandas', 'fichas-tecnicas', 'producao', 'producao-controle', 'pedidos', 'eventos', 'pad-fornadas', 'pad-encomendas-bolos', ...['pad-estoque-cadastro','pad-estoque-geral','pad-estoque-balcao','pad-estoque-producao','pad-estoque-venda']],
+  padaria: ['comandas', 'fichas-tecnicas', 'producao', 'producao-controle', 'pedidos', 'eventos', 'pad-fornadas', 'pad-encomendas-bolos', ...['pad-estoque-cadastro','pad-estoque-geral','pad-estoque-balcao','pad-estoque-producao','pad-estoque-venda','pad-estoque-consumo','pad-estoque-almoxarifado']],
   restaurante: ['comandas', 'comandas-mesas', 'pedidos-site', 'ifood', 'fichas-tecnicas', 'producao', 'eventos', 'res-cardapio', 'res-reservas'],
   vestuario: ['pedidos', 'pedidos-site', 'ves-grade', 'ves-condicional'],
   autopecas: ['ordens-servico', 'estoque-wms', 'transporte', 'aut-aplicacao', 'aut-orcamentos'],
@@ -23096,7 +23125,7 @@ const _SEG_SRV=[..._GESTAO_SRV,'seg-corporativa','seg-monitoria','seg-unidades',
 const MODULOS_PADRAO_SEGMENTO_SRV = {
   acougue:[..._COMERCIO_SRV,'comandas','pedidos','fichas-tecnicas','producao','producao-controle','eventos','aco-cortes','aco-camara-fria'],
   mercearia:[..._COMERCIO_SRV,'pedidos','mer-validade','mer-hortifruti'],
-  padaria:[..._COMERCIO_SRV,'comandas','fichas-tecnicas','producao','producao-controle','pedidos','eventos','pad-fornadas','pad-encomendas-bolos',...['pad-estoque-cadastro','pad-estoque-geral','pad-estoque-balcao','pad-estoque-producao','pad-estoque-venda']],
+  padaria:[..._COMERCIO_SRV,'comandas','fichas-tecnicas','producao','producao-controle','pedidos','eventos','pad-fornadas','pad-encomendas-bolos',...['pad-estoque-cadastro','pad-estoque-geral','pad-estoque-balcao','pad-estoque-producao','pad-estoque-venda','pad-estoque-consumo','pad-estoque-almoxarifado']],
   restaurante:[..._COMERCIO_SRV,'comandas','comandas-mesas','ifood','fichas-tecnicas','producao','eventos','res-cardapio','res-reservas'],
   vestuario:[..._COMERCIO_SRV,'pedidos','ves-grade','ves-condicional'],
   autopecas:[..._COMERCIO_SRV,'ordens-servico','estoque-wms','aut-aplicacao','aut-orcamentos'],
@@ -23132,7 +23161,7 @@ const MODULOS_TIPICOS_SEGMENTO_SRV = {
   vestuario: ['ves-grade', 'ves-condicional'],
   acougue: ['aco-cortes', 'aco-camara-fria'],
   mercearia: ['mer-validade', 'mer-hortifruti'],
-  padaria: ['produtos','estoque','pad-fornadas', 'pad-encomendas-bolos', ...['pad-estoque-cadastro','pad-estoque-geral','pad-estoque-balcao','pad-estoque-producao','pad-estoque-venda']],
+  padaria: ['produtos','estoque','pad-fornadas', 'pad-encomendas-bolos', ...['pad-estoque-cadastro','pad-estoque-geral','pad-estoque-balcao','pad-estoque-producao','pad-estoque-venda','pad-estoque-consumo','pad-estoque-almoxarifado']],
   restaurante: ['res-cardapio', 'res-reservas'],
   autopecas: ['aut-aplicacao', 'aut-orcamentos'],
   papelaria: ['pap-lista-escolar', 'pap-copias'],
