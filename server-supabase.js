@@ -14826,7 +14826,7 @@ app.post('/api/producao/caixa-balcao/fechar-dia', (req, res) => {
   if (!exigirAdmProducao(req, res)) return;
   // Pix creditado no balcão computa automático no caixa geral
   // (tesouraria); dinheiro em caixa sobe como sangria com o valor.
-  const movs = daEmpresa(req, DB.mov_caixa || []).filter(m => m.origem === 'pedido_panificadora' && m.tipo === 'RECEBIMENTO' && !m.computado_geral);
+  const movs = daEmpresa(req, DB.mov_caixa || []).filter(m => ['pedido_panificadora','comanda_balcao'].includes(m.origem) && m.tipo === 'RECEBIMENTO' && !m.computado_geral);
   const pix = movs.filter(m => ['PIX', 'CARTAO'].includes(m.meio_pagamento));
   if (pix.length && !(req.body && req.body.confirmar_pix_maquininha))
     return res.status(409).json({ sucesso: false, erro: 'Pix/maquininha pendentes: ADM precisa confirmar para computar log e crédito no caixa total.', pendentes_pix_maquininha: pix.length });
@@ -14845,6 +14845,158 @@ app.post('/api/producao/caixa-balcao/fechar-dia', (req, res) => {
   saveDB();
   res.json({ sucesso: true, pix_caixa_geral: totalPix, sangria_dinheiro: totalDinheiro, fechamento_fisico_dinheiro: totalDinheiro, diferenca_caixa: 0, tesouraria_creditada: !!tes,
     mensagem: 'Fechamento do balcão: Pix R$ ' + totalPix.toFixed(2) + ' no caixa geral; sangria em dinheiro R$ ' + totalDinheiro.toFixed(2) + '.' });
+});
+
+
+// ===== COMANDA DE BALCÃO PANIFICADORA (regra Leandro 21/12) =====
+// Cliente pega senha na entrada = número da comanda. Atendente lança
+// tudo nela (pão baixa por gramas/peso, queijo/presunto por gramas),
+// fecha e manda ao caixa. Caixa cobra: dinheiro entra no caixa; Pix
+// guarda comprovante/canhoto e sobe ao fechamento sem pendência de
+// recolhimento. Taxas Pix/maquininha cadastradas pelo ADM: crédito
+// sobe líquido exato, taxa registrada. Baixa vai ao histórico de venda.
+function comandasBalcao(req){return lerJSONConfig('comanda_balcao_panificadora',[],empresaIdDe(req))||[];}
+function salvarComandasBalcao(req,l){salvarJSONConfig('comanda_balcao_panificadora',l.slice(-400),empresaIdDe(req));}
+function taxasRecebimento(req){return lerJSONConfig('taxas_recebimento_balcao',{pix_pct:0,maquininha_pct:0,pix_fixo:0,maquininha_fixo:0},empresaIdDe(req))||{};}
+function debitarEstoqueComanda(req,produtoId,qtd,tipo,motivo){
+  const linhas=linhasEstoqueTipo(req,produtoId,tipo).filter(e=>Number(e.qty||0)>0)
+    .sort((a,b)=>String(a.data_validade||'9999').localeCompare(String(b.data_validade||'9999')));
+  const disp=linhas.reduce((s,e)=>s+Number(e.qty||0),0);
+  if(disp<qtd) return {ok:false,disponivel:disp};
+  let rest=qtd; linhas.forEach(e=>{if(rest<=0)return;const b=Math.min(rest,Number(e.qty||0));e.qty=Number(e.qty||0)-b;rest-=b;registrarMovimento('SAIDA',e,b,motivo);});
+  return {ok:true,disponivel:disp-qtd};
+}
+function acharComandaBalcao(req,numero){return comandasBalcao(req).find(c=>String(c.numero)===String(numero)&&c.status!=='baixada');}
+app.get('/api/producao/comanda-balcao',(req,res)=>{
+  const lista=comandasBalcao(req);
+  res.json({sucesso:true,taxas:taxasRecebimento(req),
+    abertas:lista.filter(c=>c.status!=='baixada').slice().reverse(),
+    historico:lista.filter(c=>c.status==='baixada').slice().reverse().slice(0,50)});
+});
+app.post('/api/producao/comanda-balcao/taxas',(req,res)=>{
+  if(!exigirAdmProducao(req,res))return;
+  const t={}; for(const k of ['pix_pct','maquininha_pct','pix_fixo','maquininha_fixo']){
+    const v=Number(req.body&&req.body[k]||0);
+    if(!Number.isFinite(v)||v<0||v>100)return res.status(400).json({sucesso:false,erro:'Taxa inválida: '+k});
+    t[k]=Math.round(v*10000)/10000;
+  }
+  salvarJSONConfig('taxas_recebimento_balcao',t,empresaIdDe(req)); saveDB();
+  res.json({sucesso:true,taxas:t,mensagem:'Taxas de recebimento cadastradas pelo ADM.'});
+});
+app.post('/api/producao/comanda-balcao/abrir',(req,res)=>{
+  const lista=comandasBalcao(req);
+  let numero=req.body&&req.body.senha!=null&&req.body.senha!==''?Number(req.body.senha):null;
+  if(numero!=null&&(!Number.isInteger(numero)||numero<=0))return res.status(400).json({sucesso:false,erro:'Senha da comanda inválida.'});
+  if(numero==null)numero=lista.reduce((m,c)=>Math.max(m,Number(c.numero)||0),0)+1;
+  if(lista.some(c=>Number(c.numero)===numero&&c.status!=='baixada'))
+    return res.status(409).json({sucesso:false,erro:'Comanda '+numero+' já está aberta. Use a comanda do cliente ou outra senha.'});
+  const comanda={id:Date.now()+'-'+Math.floor(Math.random()*100000),numero,status:'aberta',itens:[],total:0,
+    cliente:String(req.body&&req.body.cliente||'').slice(0,120),aberta_em:agora(),
+    aberta_por:(req.usuario&&(req.usuario.nome||req.usuario.matricula))||'balcão'};
+  lista.push(comanda); salvarComandasBalcao(req,lista); saveDB();
+  res.json({sucesso:true,comanda,mensagem:'Comanda '+numero+' aberta (senha do cliente).'});
+});
+app.post('/api/producao/comanda-balcao/:numero/item',(req,res)=>{
+  const lista=comandasBalcao(req); const c=lista.find(x=>String(x.numero)===String(req.params.numero)&&x.status!=='baixada');
+  if(!c)return res.status(404).json({sucesso:false,erro:'Comanda não encontrada ou já baixada.'});
+  if(c.status!=='aberta')return res.status(409).json({sucesso:false,erro:'Comanda já enviada ao caixa; não lança mais item.'});
+  const prod=daEmpresa(req,DB.produtos||[]).find(p=>String(p.id)===String(req.body&&req.body.produto_id));
+  if(!prod)return res.status(404).json({sucesso:false,erro:'Produto não encontrado nesta empresa.'});
+  const qtd=Number(req.body.qtd==null?1:req.body.qtd);
+  if(!Number.isFinite(qtd)||qtd<=0||qtd>100000)return res.status(400).json({sucesso:false,erro:'Quantidade inválida.'});
+  const peso=Number(prod.peso_unidade_g||req.body.peso_unidade_g||0);
+  let gramas=req.body.gramas!=null?Number(req.body.gramas):(peso>0?qtd*peso:null);
+  if(gramas!=null&&(!Number.isFinite(gramas)||gramas<=0))return res.status(400).json({sucesso:false,erro:'Gramas inválidas.'});
+  const precoKg=Number(prod.preco_por_kg||0);
+  const valor=arred2(precoKg>0&&gramas?precoKg*gramas/1000:Number(prod.preco_venda||0)*qtd);
+  if(!(valor>0))return res.status(409).json({sucesso:false,erro:'Produto sem preço cadastrado; ADM cadastra o preço antes de lançar.'});
+  const ehLanche=!!(req.body.lanche||String(prod.categoria||'').toLowerCase().includes('lanche'));
+  const tipo=tipoProducaoDe(prod,req.body.estoque_tipo);
+  const item={produto_id:prod.id,nome:prod.nome,qtd,gramas:gramas||null,valor,estoque_tipo:tipo,
+    tipo:ehLanche?'lanche':'balcao',status:ehLanche?'aguardando_pronto':'lancado',lancado_em:agora()};
+  if(!ehLanche){
+    // Pão/queijo/presunto: baixa por gramas quando informado; senão unidade.
+    let baixa=gramas&&req.body.baixa_por_gramas!==false&&(precoKg>0||req.body.gramas!=null)?gramas:qtd;
+    // Pão produzido entra em unidades e vende por grama: se o estoque
+    // está em unidades (não alcança as gramas), baixa as unidades.
+    if(baixa===gramas&&req.body.gramas==null){const disp=linhasEstoqueTipo(req,prod.id,tipo).reduce((s,e)=>s+Number(e.qty||0),0);
+      if(disp<gramas&&disp>=qtd)baixa=qtd;}
+    const r=debitarEstoqueComanda(req,prod.id,baixa,tipo,'COMANDA_BALCAO_'+c.numero);
+    if(!r.ok)return res.status(409).json({sucesso:false,erro:'Estoque de '+tipo+' tem só '+r.disponivel+' de '+prod.nome+'. Nada foi lançado.',disponivel:r.disponivel});
+    item.baixa_estoque=baixa; item.estoque_restante=r.disponivel;
+  }
+  c.itens.push(item); c.total=arred2(c.itens.reduce((s,i)=>s+Number(i.valor||0),0));
+  salvarComandasBalcao(req,lista); saveDB();
+  res.json({sucesso:true,comanda:c,item,mensagem:ehLanche?'Lanche lançado na comanda '+c.numero+', aguardando ficar pronto.':prod.nome+' lançado na comanda '+c.numero+(gramas?' ('+gramas+'g)':'')+'. Total R$ '+c.total.toFixed(2)+'.'});
+});
+app.post('/api/producao/comanda-balcao/:numero/item/:indice/pronto',(req,res)=>{
+  const lista=comandasBalcao(req); const c=lista.find(x=>String(x.numero)===String(req.params.numero)&&x.status!=='baixada');
+  if(!c)return res.status(404).json({sucesso:false,erro:'Comanda não encontrada.'});
+  const item=c.itens[Number(req.params.indice)];
+  if(!item||item.status!=='aguardando_pronto')return res.status(409).json({sucesso:false,erro:'Item não está aguardando ficar pronto.'});
+  const receita=daEmpresa(req,DB.receitas||[]).filter(r=>String(r.produto_id)===String(item.produto_id));
+  const faltas=receita.map(r=>({r,nec:Number(r.quantidade_por_unidade||0)*item.qtd,
+    disp:linhasEstoqueTipo(req,r.insumo_id,'balcao').reduce((s,e)=>s+Number(e.qty||0),0)})).filter(x=>x.disp<x.nec);
+  if(faltas.length)return res.status(409).json({sucesso:false,erro:'Falta insumo no balcão: '+faltas.map(f=>f.r.insumo_nome).join(', ')+'. Lanche não finalizado.'});
+  receita.forEach(r=>debitarEstoqueComanda(req,r.insumo_id,Number(r.quantidade_por_unidade||0)*item.qtd,'balcao','COMANDA_BALCAO_LANCHE_'+c.numero));
+  item.status='pronto'; item.pronto_em=agora();
+  salvarComandasBalcao(req,lista); saveDB();
+  res.json({sucesso:true,comanda:c,mensagem:'Lanche pronto, insumos baixados do estoque balcão. Comanda '+c.numero+' total R$ '+c.total.toFixed(2)+'.'});
+});
+app.post('/api/producao/comanda-balcao/:numero/encomenda',(req,res)=>{
+  const lista=comandasBalcao(req); const c=lista.find(x=>String(x.numero)===String(req.params.numero)&&x.status!=='baixada');
+  if(!c)return res.status(404).json({sucesso:false,erro:'Comanda não encontrada.'});
+  if(c.status!=='aberta')return res.status(409).json({sucesso:false,erro:'Comanda já enviada ao caixa.'});
+  const pedidos=pedidosFechamento(req);
+  const p=pedidos.find(x=>String(x.id)===String(req.body&&req.body.pedido_id)||String(x.pedido_ref)===String(req.body&&req.body.pedido_ref||''));
+  if(!p)return res.status(404).json({sucesso:false,erro:'Encomenda não encontrada.'});
+  if(p.credito_status==='creditado'||p.comanda_balcao_numero)return res.status(409).json({sucesso:false,erro:'Encomenda já está em outra comanda ou já foi paga.'});
+  p.comanda_balcao_numero=c.numero;
+  c.itens.push({tipo:'encomenda',pedido_id:p.id,pedido_ref:p.pedido_ref||'',nome:'Encomenda '+(p.pedido_ref||p.id),qtd:1,valor:Number(p.valor||0),status:'lancado',lancado_em:agora()});
+  c.total=arred2(c.itens.reduce((s,i)=>s+Number(i.valor||0),0));
+  salvarPedidosFechamento(req,pedidos); salvarComandasBalcao(req,lista); saveDB();
+  res.json({sucesso:true,comanda:c,mensagem:'Encomenda na comanda '+c.numero+'. Total R$ '+c.total.toFixed(2)+'.'});
+});
+app.post('/api/producao/comanda-balcao/:numero/fechar',(req,res)=>{
+  const lista=comandasBalcao(req); const c=lista.find(x=>String(x.numero)===String(req.params.numero)&&x.status!=='baixada');
+  if(!c)return res.status(404).json({sucesso:false,erro:'Comanda não encontrada.'});
+  if(c.status!=='aberta')return res.status(409).json({sucesso:false,erro:'Comanda já está '+c.status+'.'});
+  if(!c.itens.length||!(c.total>0))return res.status(400).json({sucesso:false,erro:'Comanda vazia: lance um item antes de fechar.'});
+  if(c.itens.some(i=>i.status==='aguardando_pronto'))return res.status(409).json({sucesso:false,erro:'Tem lanche aguardando ficar pronto na comanda '+c.numero+'.'});
+  c.status='aguardando_caixa'; c.fechada_em=agora();
+  salvarComandasBalcao(req,lista); saveDB();
+  res.json({sucesso:true,comanda:c,mensagem:'Comanda '+c.numero+' fechada e enviada ao caixa. Total R$ '+c.total.toFixed(2)+'.'});
+});
+app.post('/api/producao/comanda-balcao/:numero/cobrar',(req,res)=>{
+  const lista=comandasBalcao(req); const c=lista.find(x=>String(x.numero)===String(req.params.numero)&&x.status!=='baixada');
+  if(!c)return res.status(404).json({sucesso:false,erro:'Comanda não encontrada ou já baixada.'});
+  if(c.status!=='aguardando_caixa')return res.status(409).json({sucesso:false,erro:'Feche a comanda e mande ao caixa antes de cobrar (atual: '+c.status+').'});
+  const meio=meioPagamentoDe(req.body&&req.body.forma_pagamento||'DINHEIRO');
+  const comprovante=String(req.body&&req.body.comprovante_ref||'').trim().slice(0,120);
+  if(meio!=='DINHEIRO'&&!comprovante)return res.status(400).json({sucesso:false,erro:'Guarde o comprovante/canhoto do Pix/maquininha e informe a referência para liberar a comanda.'});
+  const taxas=taxasRecebimento(req);
+  const pct=meio==='PIX'?Number(taxas.pix_pct||0):(meio==='CARTAO'?Number(taxas.maquininha_pct||0):0);
+  const fixo=meio==='PIX'?Number(taxas.pix_fixo||0):(meio==='CARTAO'?Number(taxas.maquininha_fixo||0):0);
+  const taxa=arred2(c.total*pct/100+fixo); const liquido=arred2(c.total-taxa);
+  if(!(liquido>0))return res.status(409).json({sucesso:false,erro:'Taxa cadastrada consome o valor da comanda. ADM confere as taxas.'});
+  const caixa=daEmpresa(req,DB.caixas||[]).find(x=>x.status==='aberto')||null;
+  const mov=registrarMovCaixa({empresa_id:empresaIdDe(req),unidade_id:caixa?caixa.unidade_id:1,caixa_id:caixa?caixa.id:null,
+    tipo:'RECEBIMENTO',valor:liquido,meio_pagamento:meio,conta_bancaria:meio!=='DINHEIRO',
+    descricao:'Comanda balcão '+c.numero+' bruto R$ '+c.total.toFixed(2)+(taxa?' taxa R$ '+taxa.toFixed(2):'')+(comprovante?' comprovante '+comprovante:''),
+    referencia:'comanda_balcao:'+c.numero,responsavel:(req.usuario&&(req.usuario.nome||req.usuario.matricula))||'caixa',origem:'comanda_balcao'});
+  if(caixa)aplicarRecebimento(caixa,liquido,meio); // dinheiro entra no caixa; Pix não fica p/ recolhimento
+  const venda=carimbarEmpresa(req,{id:nextId('vendas'),unidade_id:caixa?caixa.unidade_id:1,cliente_nome:c.cliente||'Comanda '+c.numero,
+    itens:c.itens,total:c.total,taxa,liquido,forma_pagamento:meio,comprovante_ref:comprovante||null,
+    operador_matricula:(req.usuario&&req.usuario.matricula)||'',data:agora(),status:'CONCLUIDA',origem:'comanda_balcao',comanda_numero:c.numero});
+  DB.vendas.push(venda);
+  const pedidos=pedidosFechamento(req); let mudouPedido=false;
+  c.itens.filter(i=>i.tipo==='encomenda').forEach(i=>{const p=pedidos.find(x=>String(x.id)===String(i.pedido_id));
+    if(p){p.credito_status='creditado';p.creditado_em=agora();p.comanda_status='baixada';p.status='retirado';mudouPedido=true;}});
+  if(mudouPedido)salvarPedidosFechamento(req,pedidos);
+  c.status='baixada'; c.baixada_em=agora(); c.pagamento={meio,bruto:c.total,taxa,liquido,comprovante_ref:comprovante||null,mov_caixa_id:mov.id,venda_id:venda.id};
+  salvarComandasBalcao(req,lista); saveDB();
+  res.json({sucesso:true,comanda:c,venda_id:venda.id,bruto:c.total,taxa,liquido,
+    mensagem:'Comanda '+c.numero+' baixada no histórico de venda. Crédito líquido R$ '+liquido.toFixed(2)+(taxa?' (taxa R$ '+taxa.toFixed(2)+' registrada)':'')+' via '+meio+'.'});
 });
 
 // ===== CLIENTES + FIDELIDADE =====

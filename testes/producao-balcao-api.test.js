@@ -156,4 +156,61 @@ test('balcao: falta insumo recusa, produz baixa e entra, perda com motivo', asyn
   const fecha2=await api('/api/producao/caixa-balcao/fechar-dia',{method:'POST',token,body:{}});
   assert.equal(fecha2.json.pix_caixa_geral,0); assert.equal(fecha2.json.sangria_dinheiro,0);
   assert.equal((await api('/api/producao/pedido/registrar',{method:'POST',body:{valor:10}})).status,401);
+
+  // Comanda de balcão: senha, gramas, taxas, encomenda+lanche, histórico
+  assert.equal((await api('/api/producao/comanda-balcao')).status,401);
+  assert.equal((await api('/api/producao/comanda-balcao/taxas',{method:'POST',body:{pix_pct:1}})).status,401);
+  const taxas=await api('/api/producao/comanda-balcao/taxas',{method:'POST',token,body:{pix_pct:2,maquininha_pct:3}});
+  assert.equal(taxas.json.taxas.pix_pct,2,JSON.stringify(taxas.json));
+  const paoKgProd=await api('/api/producao/balcao/produzir',{method:'POST',token,body:{produto_id:pao.json.id,qtd:100}});
+  const com1=await api('/api/producao/comanda-balcao/abrir',{method:'POST',token,body:{senha:7,cliente:'Cliente Senha 7'}});
+  assert.equal(com1.json.comanda.numero,7,JSON.stringify(com1.json));
+  assert.equal((await api('/api/producao/comanda-balcao/abrir',{method:'POST',token,body:{senha:7}})).status,409);
+  // 10 pães de 50g a preço por kg: produto novo com preco_por_kg
+  const paoVenda=await api('/api/produtos/salvar',{method:'POST',token,body:{nome:'Pao frances venda kg',sku:'PAO-KG',categoria:'Paes',preco_por_kg:20,custo:8,peso_unidade_g:50,tipo_producao:'padaria'}});
+  await api('/api/producao/estoque/entrada',{method:'POST',token,body:{produto_id:paoVenda.json.id,qtd:5000,estoque_tipo:'padaria'}});
+  const itemPao=await api('/api/producao/comanda-balcao/7/item',{method:'POST',token,body:{produto_id:paoVenda.json.id,qtd:10}});
+  assert.equal(itemPao.json.item.gramas,500,JSON.stringify(itemPao.json));
+  assert.equal(itemPao.json.item.valor,10); assert.equal(itemPao.json.item.baixa_estoque,500);
+  assert.equal(itemPao.json.item.estoque_restante,4500);
+  // queijo fatiado por gramas no balcão
+  const queijo=await api('/api/produtos/salvar',{method:'POST',token,body:{nome:'Queijo fatiado',sku:'QUE-1',categoria:'Frios',preco_por_kg:60,custo:35,tipo_producao:'balcao'}});
+  await api('/api/producao/estoque/entrada',{method:'POST',token,body:{produto_id:queijo.json.id,qtd:1000,estoque_tipo:'balcao'}});
+  const itemQueijo=await api('/api/producao/comanda-balcao/7/item',{method:'POST',token,body:{produto_id:queijo.json.id,qtd:1,gramas:200}});
+  assert.equal(itemQueijo.json.item.valor,12,JSON.stringify(itemQueijo.json));
+  assert.equal(itemQueijo.json.comanda.total,22);
+  assert.equal((await api('/api/producao/comanda-balcao/7/item',{method:'POST',token,body:{produto_id:queijo.json.id,qtd:1,gramas:99999}})).status,409);
+  assert.equal((await api('/api/producao/comanda-balcao/7/cobrar',{method:'POST',token,body:{forma_pagamento:'DINHEIRO'}})).status,409);
+  await api('/api/producao/comanda-balcao/7/fechar',{method:'POST',token,body:{}});
+  assert.equal((await api('/api/producao/comanda-balcao/7/item',{method:'POST',token,body:{produto_id:queijo.json.id,qtd:1,gramas:10}})).status,409);
+  assert.equal((await api('/api/producao/comanda-balcao/7/cobrar',{method:'POST',token,body:{forma_pagamento:'PIX'}})).status,400);
+  const cobranca=await api('/api/producao/comanda-balcao/7/cobrar',{method:'POST',token,body:{forma_pagamento:'PIX',comprovante_ref:'pix-123'}});
+  assert.equal(cobranca.json.bruto,22,JSON.stringify(cobranca.json));
+  assert.equal(cobranca.json.taxa,0.44); assert.equal(cobranca.json.liquido,21.56);
+  assert.equal(cobranca.json.comanda.status,'baixada'); assert.ok(cobranca.json.venda_id);
+  assert.equal((await api('/api/producao/comanda-balcao/7/cobrar',{method:'POST',token,body:{forma_pagamento:'PIX',comprovante_ref:'x'}})).status,404);
+  const hist=await api('/api/producao/comanda-balcao',{token});
+  assert.ok(hist.json.historico.some(c=>c.numero===7&&c.pagamento.liquido===21.56));
+  // Encomenda + lanche na mesma comanda, soma e baixa insumos ao ficar pronto
+  const enc=await api('/api/producao/pedido/registrar',{method:'POST',token,body:{pedido_ref:'enc-1',cliente:'Ana',valor:60,forma_pagamento:'PIX'}});
+  const com2=await api('/api/producao/comanda-balcao/abrir',{method:'POST',token,body:{senha:8}});
+  const addEnc=await api('/api/producao/comanda-balcao/8/encomenda',{method:'POST',token,body:{pedido_ref:'enc-1'}});
+  assert.equal(addEnc.json.comanda.total,60,JSON.stringify(addEnc.json));
+  assert.equal((await api('/api/producao/comanda-balcao/8/encomenda',{method:'POST',token,body:{pedido_ref:'enc-1'}})).status,409);
+  const addLanche=await api('/api/producao/comanda-balcao/8/item',{method:'POST',token,body:{produto_id:lanche.json.id,qtd:1,lanche:true}});
+  assert.equal(addLanche.json.comanda.total,80,JSON.stringify(addLanche.json));
+  assert.equal((await api('/api/producao/comanda-balcao/8/fechar',{method:'POST',token,body:{}})).status,409);
+  const idxLanche=addLanche.json.comanda.itens.findIndex(i=>i.tipo==='lanche');
+  const lanchePronto=await api('/api/producao/comanda-balcao/8/item/'+idxLanche+'/pronto',{method:'POST',token,body:{}});
+  assert.equal(lanchePronto.json.sucesso,true,JSON.stringify(lanchePronto.json));
+  await api('/api/producao/comanda-balcao/8/fechar',{method:'POST',token,body:{}});
+  const cob2=await api('/api/producao/comanda-balcao/8/cobrar',{method:'POST',token,body:{forma_pagamento:'DINHEIRO'}});
+  assert.equal(cob2.json.liquido,80,JSON.stringify(cob2.json));
+  const pedidosHist=await api('/api/producao/pedido/fechamento',{token});
+  const encFinal=pedidosHist.json.pedidos.find(x=>x.pedido_ref==='enc-1');
+  assert.equal(encFinal.credito_status,'creditado'); assert.equal(encFinal.comanda_status,'baixada');
+  // Fechamento do dia computa Pix líquido da comanda + dinheiro, sem duplicar
+  const fecha3=await api('/api/producao/caixa-balcao/fechar-dia',{method:'POST',token,body:{confirmar_pix_maquininha:true}});
+  assert.equal(fecha3.json.pix_caixa_geral,21.56,JSON.stringify(fecha3.json));
+  assert.equal(fecha3.json.sangria_dinheiro,80);
 });
