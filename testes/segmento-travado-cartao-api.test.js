@@ -85,6 +85,8 @@ test('segmento travado, cartão sem senha, login por número com confirmação',
   const loginMaster = await api('/api/login',{method:'POST',body:{nome_empresa:String(num),matricula:'ADM',senha:SENHA}});
   assert.ok(loginMaster.json.token,JSON.stringify(loginMaster.json));
   assert.equal(loginMaster.json.master,true);
+  assert.equal(loginMaster.json.usuario.nome,'Administrador Master LcA');
+  assert.equal(loginMaster.json.usuario.empresa_origem_id,null);
   const troca = await api('/api/admin/configuracoes',{method:'POST',token:loginMaster.json.token,body:{empresa_segmento:'farmacia'}});
   assert.equal(troca.status,403,JSON.stringify(troca.json));
   assert.ok(troca.json.erro.includes('nem pelo administrador master'),troca.json.erro);

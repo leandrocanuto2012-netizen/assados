@@ -3030,8 +3030,15 @@ function usuarioMasterParaEmpresa(f, empresaDestinoId, acessoGeral) {
   const matriz = unidades.find(u => u.e_matriz || String(u.tipo || '').toLowerCase() === 'matriz') || unidades[0] || null;
   return {
     ...base,
+    // Identidade própria da plataforma (regra Leandro 21/12/2026):
+    // master não é funcionário da Assados nem de empresa nenhuma;
+    // Assados é empresa comum na lista. A credencial atual segue
+    // valendo para não trancar o Leandro fora.
+    nome: 'Administrador Master LcA',
+    cargo: 'Administrador Master da Plataforma',
+    identidade_plataforma: true,
     empresa_id: destino,
-    empresa_origem_id: EMPRESA_PADRAO,
+    empresa_origem_id: null,
     master: true,
     acesso_geral: acessoGeral === true,
     role: 'admin',
@@ -6606,7 +6613,7 @@ async function concluirLoginFuncionario(req, res, f, extraDoisFatores) {
   // Multinegócio fase 2: informa plano/trial da empresa do funcionário.
   // NÃO bloqueia login por trial vencido nesta fase (bloqueio suave e
   // limites de plano são a fase de planos/cobrança).
-  const empresaDoFuncionario = (DB.empresas || []).find(e => Number(e && e.id) === empresaDestinoId) || null;
+  const empresaDoFuncionario = acessoGeral ? null : ((DB.empresas || []).find(e => Number(e && e.id) === empresaDestinoId) || null); // acesso geral: master sem empresa, Assados não é a casa dele
   return res.json({
     sucesso: true,
     token,
