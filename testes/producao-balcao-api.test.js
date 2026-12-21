@@ -93,4 +93,15 @@ test('balcao: falta insumo recusa, produz baixa e entra, perda com motivo', asyn
   const loc=await api('/api/producao/estoque/localizacao',{token});
   const itemPan=(loc.json.itens||[]).find(i=>String(i.produto_id)===String(panetone.json.id));
   assert.deepEqual({geral:itemPan.geral,balcao:itemPan.balcao,total:itemPan.total},{geral:12,balcao:3,total:15});
+
+  // Painel ADM: iniciar, pausar, finalizar; falta paralisa sem debitar
+  const painelIni=await api('/api/producao/painel/iniciar',{method:'POST',token,body:{produto_id:lanche.json.id,qtd:2,responsavel:'Adm Teste'}});
+  assert.equal(painelIni.json.sucesso,true,JSON.stringify(painelIni.json));
+  assert.ok(painelIni.json.sessao.custo>=0 && painelIni.json.sessao.venda_estimada===40,JSON.stringify(painelIni.json.sessao));
+  const sid=painelIni.json.sessao.id;
+  assert.equal((await api('/api/producao/painel/'+sid+'/pausar',{method:'POST',token,body:{motivo:'teste'}})).json.sessao.status,'paralisada');
+  assert.equal((await api('/api/producao/painel/'+sid+'/finalizar',{method:'POST',token,body:{}})).json.sessao.status,'terminada');
+  const painel=await api('/api/producao/painel',{token});
+  assert.ok(painel.json.terminadas.length>=1 && Array.isArray(painel.json.em_producao));
+  assert.equal((await api('/api/producao/painel')).status,401);
 });
