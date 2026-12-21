@@ -13407,6 +13407,14 @@ app.get('/api/produtos', (req, res) => {
   // Com ?loja= é sempre vitrine pública, mesmo logado no painel de outra
   // empresa — nunca expõe custo/fornecedor da loja visitada.
   if (!req.usuario || req.loja_empresa_id) return res.json({ produtos: daEmpresa(req, DB.produtos || []).filter(p => p.status === 'ATIVO' && p.categoria !== 'Insumos' && !ehProdutoTeste(p)).map(produtoPublico) });
+  // Padaria/confeitaria com catálogo vazio: básicos entram sozinhos na
+  // primeira consulta (Leandro 21/12 — empresa nova abre Produtos e já vê
+  // os 66; excluir um básico não o traz de volta, pois o catálogo não
+  // fica mais vazio).
+  if (segmentoDefinidoEmpresa(empresaIdDe(req)) === 'padaria'
+      && !daEmpresa(req, DB.produtos || []).some(p => String(p.status || '').toUpperCase() !== 'ARQUIVADO' && !p.arquivado)) {
+    try { inserirBasicosPadaria(req); } catch (e) {}
+  }
   const incluirArquivados = String(req.query.incluir_arquivados || '') === '1';
   const listaProdutos = daEmpresa(req, DB.produtos || []).filter(p => incluirArquivados || (String(p.status || '').toUpperCase() !== 'ARQUIVADO' && !p.arquivado));
   // Autopeças: a listagem já traz aplicação/códigos (só neste segmento;
@@ -13522,9 +13530,7 @@ const BASICOS_PADARIA = [
   ['PAD-MILKSHAKE','Milk-shake','Bebidas','unidade'],['PAD-NESCAU','Nescau/achocolatado','Bebidas','unidade'],['PAD-CHOCOMILK','Chocomilk','Bebidas','unidade']
 ];
 const BASICOS_BALCAO_PRONTOS = ['PAD-QUEIJO','PAD-PRESUNTO','PAD-MAIONESE'];
-app.post('/api/produtos/basicos-padaria', (req, res) => {
-  if (!req.usuario) return responderErro(res, 401, 'Faça login para continuar.');
-  if (!(ehAdministrador(req.usuario) || Number(req.usuario.nivel_permissao || 0) >= 5)) return responderErro(res, 403, 'Só ADM ou gerente insere os produtos básicos.');
+function inserirBasicosPadaria(req) {
   DB.produtos = DB.produtos || []; DB.receitas = DB.receitas || [];
   const existentes = daEmpresa(req, DB.produtos);
   const inseridos = [], jaExistiam = [], porSku = {};
@@ -13559,8 +13565,31 @@ app.post('/api/produtos/basicos-padaria', (req, res) => {
     }
   }
   saveDB();
-  res.json({ sucesso: true, inseridos, ja_existiam: jaExistiam, receita_lanche_criada: receitaCriada, balcao_prontos: ['Queijo fatiado','Presunto fatiado','Maionese (vidro)'],
-    mensagem: inseridos.length ? inseridos.length + ' produtos básicos inseridos com estoque e preço zero para você completar.' : 'Produtos básicos já estavam cadastrados, nada duplicado.' });
+  return { inseridos, ja_existiam: jaExistiam, receita_lanche_criada: receitaCriada };
+}
+app.post('/api/produtos/basicos-padaria', (req, res) => {
+  if (!req.usuario) return responderErro(res, 401, 'Faça login para continuar.');
+  if (!(ehAdministrador(req.usuario) || Number(req.usuario.nivel_permissao || 0) >= 5)) return responderErro(res, 403, 'Só ADM ou gerente insere os produtos básicos.');
+  const r = inserirBasicosPadaria(req);
+  res.json({ sucesso: true, ...r, balcao_prontos: ['Queijo fatiado','Presunto fatiado','Maionese (vidro)'],
+    mensagem: r.inseridos.length ? r.inseridos.length + ' produtos básicos inseridos com estoque e preço zero para você completar.' : 'Produtos básicos já estavam cadastrados, nada duplicado.' });
+});
+// Excluir produto (Leandro 21/12): consulta/cadastrar/editar/excluir na tela.
+// Exclusão = arquiva (some das listas, histórico preservado), só ADM/gerente,
+// só da própria empresa, auditado.
+app.post('/api/produtos/excluir', (req, res) => {
+  if (!req.usuario) return responderErro(res, 401, 'Faça login para continuar.');
+  if (!(ehAdministrador(req.usuario) || Number(req.usuario.nivel_permissao || 0) >= 5)) return responderErro(res, 403, 'Só ADM ou gerente exclui produto.');
+  const id = req.body && req.body.id;
+  if (id === undefined || id === null || String(id) === '') return responderErro(res, 400, 'Informe o produto a excluir.');
+  const prod = daEmpresa(req, DB.produtos || []).find(x => String(x.id) === String(id));
+  if (!prod) return responderErro(res, 404, 'Produto não encontrado nesta empresa.');
+  if (String(prod.status || '').toUpperCase() === 'ARQUIVADO' || prod.arquivado) return res.json({ sucesso: true, ja_excluido: true, mensagem: 'Produto já estava excluído.' });
+  prod.status = 'ARQUIVADO'; prod.arquivado = true; prod.excluido_em = agora();
+  prod.excluido_por = String(req.usuario.matricula || req.usuario.nome || req.usuario.id || '');
+  try { registrarAuditoria('produto_excluido', { produto_id: prod.id, sku: prod.sku || '', nome: prod.nome || '' }, req.usuario.id, empresaIdDe(req)); } catch (e) {}
+  saveDB();
+  res.json({ sucesso: true, mensagem: 'Produto excluído: ' + (prod.nome || prod.id) + '.' });
 });
 
 // ===== MÓDULOS ESSENCIAIS POR SEGMENTO (grade / lotes / garantia / autopeças) =====
@@ -14592,11 +14621,113 @@ app.post('/api/producao/balcao/produzir', (req, res) => {
         : (minimo && saldo <= minimo ? { insumo: r.insumo_nome, nivel: 'baixo', saldo, minimo, mensagem: 'Estoque baixo: ' + r.insumo_nome + ' com ' + saldo + ' no estoque ' + tipo + '.' } : null); }).filter(Boolean);
   res.json({ sucesso: true, estoque_tipo: tipo, conversoes, alertas, mensagem: 'Produzidos ' + qtd + ' de ' + prod.nome + ' (estoque ' + tipo + '). Validade ' + validade + '.' + (alertas.length ? ' ' + alertas.map(a => a.mensagem).join(' ') : ''), produto: prod.nome, qtd, validade, estoque_atual: est.qty });
 });
+
+// Estoques dinamicos (Leandro 21/12): dentro de Estoque, selecionar o tipo
+// (balcao e outros), criar estoque novo, ele aparece no menu e dentro dele
+// cadastra o produto. Tipos criados ficam em configuracoes_sistema.
+const ESTOQUES_PADRAO = [
+  { codigo: 'geral', nome: 'Estoque Geral', padrao: true },
+  { codigo: 'balcao', nome: 'Estoque Balcão', padrao: true },
+  { codigo: 'padaria', nome: 'Estoque Produção Padaria', padrao: true },
+  { codigo: 'venda', nome: 'Estoque Venda / Vitrine', padrao: true }
+];
+function estoquesDinamicos(req) {
+  const lista = lerJSONConfig('estoques_dinamicos', [], empresaIdDe(req));
+  return Array.isArray(lista) ? lista.filter(e => e && e.codigo && e.nome) : [];
+}
+function estoquesPadraoExcluidos(req) {
+  const lista = lerJSONConfig('estoques_padrao_excluidos', [], empresaIdDe(req));
+  return Array.isArray(lista) ? lista.filter(c => ['balcao','padaria','venda'].includes(String(c))) : [];
+}
+function tiposEstoque(req) {
+  const excluidos = estoquesPadraoExcluidos(req);
+  return [...ESTOQUES_PADRAO.filter(e => !excluidos.includes(e.codigo)), ...estoquesDinamicos(req)];
+}
+function tipoEstoqueValido(req, codigo) { return tiposEstoque(req).some(e => e.codigo === String(codigo || '')); }
+app.get('/api/producao/estoque/tipos', (req, res) => {
+  if (!req.usuario) return responderErro(res, 401, 'Faça login para continuar.');
+  res.json({ sucesso: true, tipos: tiposEstoque(req) });
+});
+app.post('/api/producao/estoque/tipos', (req, res) => {
+  if (!req.usuario) return responderErro(res, 401, 'Faça login para continuar.');
+  if (!(ehAdministrador(req.usuario) || Number(req.usuario.nivel_permissao || 0) >= 5)) return responderErro(res, 403, 'Só ADM ou gerente cria estoque novo.');
+  const nome = String((req.body || {}).nome || '').trim().slice(0, 60);
+  if (nome.length < 2) return responderErro(res, 400, 'Informe o nome do estoque novo (ex.: Estoque Freezer).');
+  const codigo = nome.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/^estoque\s+/, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+  if (!codigo) return responderErro(res, 400, 'Nome de estoque inválido.');
+  if (tipoEstoqueValido(req, codigo)) return responderErro(res, 409, 'Já existe um estoque com esse nome.');
+  const aliasPadrao = { producao: 'padaria', 'producao-padaria': 'padaria', 'venda-vitrine': 'venda', vitrine: 'venda' }[codigo] || codigo;
+  const padraoExcluido = ESTOQUES_PADRAO.find(e => e.codigo === aliasPadrao);
+  if (padraoExcluido) {
+    salvarJSONConfig('estoques_padrao_excluidos', estoquesPadraoExcluidos(req).filter(c => c !== aliasPadrao), empresaIdDe(req));
+    return res.json({ sucesso: true, estoque: padraoExcluido, tipos: tiposEstoque(req), mensagem: padraoExcluido.nome + ' recriado — já aparece no menu Estoque.' });
+  }
+  const lista = estoquesDinamicos(req);
+  const novo = { codigo, nome: /^estoque\s/i.test(nome) ? nome : 'Estoque ' + nome, padrao: false, criado_em: agora(), criado_por: String(req.usuario.matricula || '') };
+  lista.push(novo);
+  salvarJSONConfig('estoques_dinamicos', lista, empresaIdDe(req));
+  res.json({ sucesso: true, estoque: novo, tipos: tiposEstoque(req), mensagem: novo.nome + ' criado — já aparece no menu Estoque.' });
+});
+// Excluir tipo de estoque: so zerado/sem itens dentro; com itens o
+// servidor recusa (Leandro 21/12). Balcao/producao/venda tambem excluem
+// se zerados — so o geral permanece. Senha exigida pelo middleware.
+app.post('/api/producao/estoque/tipos/excluir', (req, res) => {
+  if (!req.usuario) return responderErro(res, 401, 'Faça login para continuar.');
+  if (!(ehAdministrador(req.usuario) || Number(req.usuario.nivel_permissao || 0) >= 5)) return responderErro(res, 403, 'Só ADM ou gerente exclui estoque.');
+  const codigo = String((req.body || {}).codigo || '');
+  if (codigo === 'geral') return responderErro(res, 400, 'O Estoque Geral é o único que não pode ser excluído.');
+  const lista = estoquesDinamicos(req);
+  const alvo = tiposEstoque(req).find(e => e.codigo === codigo);
+  if (!alvo) return responderErro(res, 404, 'Estoque não encontrado nesta empresa.');
+  const linhas = daEmpresa(req, DB.estoque || []).filter(e => String(e.estoque_tipo || '') === codigo);
+  const comItens = linhas.filter(e => Number(e.qty || 0) > 0);
+  if (comItens.length) {
+    const total = comItens.reduce((a, e) => a + Number(e.qty || 0), 0);
+    return responderErro(res, 409, 'Não dá para excluir o ' + alvo.nome + ': ainda tem ' + total + ' em ' + comItens.length + ' item(ns) dentro. Zere/transfira os itens antes.');
+  }
+  if (alvo.padrao) {
+    const excluidos = estoquesPadraoExcluidos(req);
+    if (!excluidos.includes(codigo)) excluidos.push(codigo);
+    salvarJSONConfig('estoques_padrao_excluidos', excluidos, empresaIdDe(req));
+  } else {
+    salvarJSONConfig('estoques_dinamicos', lista.filter(e => e.codigo !== codigo), empresaIdDe(req));
+  }
+  try { registrarAuditoria('estoque_tipo_excluido', { codigo, nome: alvo.nome }, req.usuario.id, empresaIdDe(req)); } catch (e) {}
+  res.json({ sucesso: true, tipos: tiposEstoque(req), mensagem: alvo.nome + ' excluído (estava zerado, sem itens).' });
+});
+// Cadastrar produto DENTRO do estoque escolhido (Leandro 21/12).
+app.post('/api/producao/estoque/produto', (req, res) => {
+  if (!req.usuario) return responderErro(res, 401, 'Faça login para continuar.');
+  if (!(ehAdministrador(req.usuario) || Number(req.usuario.nivel_permissao || 0) >= 5)) return responderErro(res, 403, 'Só ADM ou gerente cadastra produto no estoque.');
+  const b = req.body || {};
+  const nome = String(b.nome || '').trim().slice(0, 120);
+  if (nome.length < 2) return responderErro(res, 400, 'Informe o nome do produto.');
+  const tipo = String(b.estoque_tipo || 'geral');
+  if (!tipoEstoqueValido(req, tipo)) return responderErro(res, 400, 'Estoque não encontrado. Crie o estoque antes ou escolha um existente.');
+  const qtd = Number(b.qtd == null ? 0 : b.qtd);
+  if (!Number.isFinite(qtd) || qtd < 0 || qtd > 1000000) return responderErro(res, 400, 'Quantidade inicial inválida.');
+  const preco = Number(b.preco_venda == null ? 0 : b.preco_venda);
+  if (!Number.isFinite(preco) || preco < 0) return responderErro(res, 400, 'Preço inválido.');
+  const sku = String(b.sku || '').trim().toUpperCase().slice(0, 60);
+  if (sku && daEmpresa(req, DB.produtos || []).some(x => String(x.sku || '').toUpperCase() === sku && String(x.status || '').toUpperCase() !== 'ARQUIVADO'))
+    return responderErro(res, 409, 'Já existe produto com esse SKU nesta empresa.');
+  const prod = carimbarEmpresa(req, { id: nextId('produtos'), sku, nome, categoria: String(b.categoria || 'Padaria').slice(0, 80),
+    unidade: String(b.unidade || 'unidade').slice(0, 20), unidade_medida: String(b.unidade || 'unidade').slice(0, 20),
+    preco_venda: preco, custo: 0, estoque: 0, qtd: 0, quantidade: 0, estoque_minimo: 0, status: 'ATIVO', estoque_padrao: tipo });
+  DB.produtos = DB.produtos || []; DB.produtos.push(prod);
+  DB.estoque = DB.estoque || [];
+  DB.estoque.push(carimbarEmpresa(req, { id: nextId('estoque'), produto_id: prod.id, produto_nome: prod.nome, sku: prod.sku,
+    qty: qtd, valor_unitario: 0, unidade_id: 1, estoque_tipo: tipo === 'geral' ? null : tipo, lote: tipo.toUpperCase() + '-' + hoje(), data_validade: null }));
+  saveDB();
+  const rotulo = (tiposEstoque(req).find(e => e.codigo === tipo) || {}).nome || tipo;
+  res.json({ sucesso: true, produto: { id: prod.id, nome: prod.nome, sku: prod.sku }, estoque_tipo: tipo, qtd,
+    mensagem: 'Produto ' + nome + ' cadastrado dentro do ' + rotulo + ' com ' + qtd + ' em estoque.' });
+});
 app.post('/api/producao/estoque/entrada', (req, res) => {
   const produto_id = req.body && req.body.produto_id;
   const prod = daEmpresa(req, DB.produtos || []).find(p => String(p.id) === String(produto_id));
   if (!prod) return res.status(404).json({ sucesso: false, erro: 'Produto não encontrado nesta empresa.' });
-  const tipo = ['balcao', 'padaria', 'geral', 'venda'].includes(String(req.body.estoque_tipo || '')) ? String(req.body.estoque_tipo) : 'geral';
+  const tipo = tipoEstoqueValido(req, req.body.estoque_tipo) ? String(req.body.estoque_tipo) : 'geral';
   const qtd = Number(req.body.qtd);
   if (!Number.isFinite(qtd) || qtd <= 0 || qtd > 1000000) return res.status(400).json({ sucesso: false, erro: 'Quantidade de entrada inválida.' });
   let est = daEmpresa(req, DB.estoque || []).find(e => String(e.produto_id) === String(produto_id) && String(e.estoque_tipo || 'geral') === tipo);
@@ -14637,8 +14768,8 @@ app.post('/api/producao/estoque/transferir', (req, res) => {
   const prod = daEmpresa(req, DB.produtos || []).find(p => String(p.id) === String(produto_id));
   if (!prod) return res.status(404).json({ sucesso: false, erro: 'Produto não encontrado nesta empresa.' });
   const de = String(req.body.de || ''), para = String(req.body.para || '');
-  if (!['geral', 'balcao', 'padaria', 'venda'].includes(de) || !['geral', 'balcao', 'padaria', 'venda'].includes(para) || de === para)
-    return res.status(400).json({ sucesso: false, erro: 'Informe de/para entre geral, balcao, padaria e venda, diferentes.' });
+  if (!tipoEstoqueValido(req, de) || !tipoEstoqueValido(req, para) || de === para)
+    return res.status(400).json({ sucesso: false, erro: 'Informe estoques de origem e destino existentes e diferentes.' });
   const qtd = Number(req.body.qtd);
   if (!Number.isFinite(qtd) || qtd <= 0) return res.status(400).json({ sucesso: false, erro: 'Quantidade inválida para transferir.' });
   const origem = linhasEstoqueTipo(req, produto_id, de).filter(e => Number(e.qty || 0) > 0);
@@ -14861,9 +14992,12 @@ app.get('/api/producao/estoque/localizacao', (req, res) => {
     const geral = soma(e => !e.estoque_tipo || e.estoque_tipo === 'geral');
     const balcao = soma(e => e.estoque_tipo === 'balcao');
     const padaria = soma(e => e.estoque_tipo === 'padaria'); const venda = soma(e => e.estoque_tipo === 'venda');
-    return { produto_id: pr.id, nome: pr.nome, sku: pr.sku || '', categoria: pr.categoria || '', estoque_minimo: Number(pr.estoque_minimo || 0), geral, balcao, padaria, venda, total: geral + balcao + padaria + venda };
+    const estoques = {};
+    tiposEstoque(req).forEach(t => { estoques[t.codigo] = t.codigo === 'geral' ? geral : soma(e => e.estoque_tipo === t.codigo); });
+    const total = Object.values(estoques).reduce((a, b) => a + b, 0);
+    return { produto_id: pr.id, nome: pr.nome, sku: pr.sku || '', categoria: pr.categoria || '', estoque_minimo: Number(pr.estoque_minimo || 0), geral, balcao, padaria, venda, estoques, total };
   });
-  res.json({ sucesso: true, itens });
+  res.json({ sucesso: true, tipos: tiposEstoque(req), itens });
 });
 app.post('/api/producao/balcao/perda', (req, res) => {
   const produto_id = req.body && req.body.produto_id;

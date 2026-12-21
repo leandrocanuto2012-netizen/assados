@@ -39,3 +39,96 @@ test('basicos padaria idempotente zero', async () => {
   const loc=await api('/api/producao/estoque/localizacao',{token});
   for(const sku of ['PAD-QUEIJO','PAD-PRESUNTO','PAD-MAIONESE']){const it=loc.json.itens.find(i=>i.sku===sku);assert.ok(it&&it.balcao===0&&it.total===0,sku);}
 });
+
+test('consulta padaria vazia recebe 66, excluir com permissao e confirmacao de servidor', async () => {
+  const cad=await api('/api/cadastro-empresa',{method:'POST',body:{nome_empresa:'Padaria Consulta',nome_adm:'Adm',email:'con@exemplo.com',matricula:'ADM-CON',senha:SENHA,segmento:'padaria'}});
+  const login=await api('/api/login',{method:'POST',body:{nome_empresa:String(cad.json.empresa.id),matricula:'ADM-CON',senha:SENHA}});
+  const token=login.json.token; assert.ok(token);
+  await api('/api/primeiro-acesso/concluir',{method:'POST',token,body:{segmento:'padaria',usar_padrao:true}});
+  // Primeira consulta ja traz os 66 (empresa nova nao fica vazia).
+  const lista=await api('/api/produtos',{token});
+  const bas=lista.json.produtos.filter(p=>String(p.sku||'').startsWith('PAD-'));
+  assert.equal(bas.length,66);
+  // Excluir: sem login 401, id vazio 400, inexistente 404, ADM exclui e some da lista.
+  const alvo=bas.find(p=>p.sku==='PAD-BALA');
+  assert.equal((await api('/api/produtos/excluir',{method:'POST',body:{id:alvo.id}})).status,401);
+  assert.equal((await api('/api/produtos/excluir',{method:'POST',token,body:{senha:SENHA}})).status,400);
+  assert.equal((await api('/api/produtos/excluir',{method:'POST',token,body:{id:alvo.id}})).status,400); // sem senha nao exclui
+  assert.equal((await api('/api/produtos/excluir',{method:'POST',token,body:{id:alvo.id,senha:'errada'}})).status,403);
+  assert.equal((await api('/api/produtos/excluir',{method:'POST',token,body:{id:999999,senha:SENHA}})).status,404);
+  const ex=await api('/api/produtos/excluir',{method:'POST',token,body:{id:alvo.id,senha:SENHA}});
+  assert.equal(ex.json.sucesso,true,JSON.stringify(ex.json));
+  const lista2=await api('/api/produtos',{token});
+  assert.equal(lista2.json.produtos.filter(p=>String(p.sku||'').startsWith('PAD-')).length,65);
+  // Excluir de novo nao quebra nem traz o basico de volta.
+  assert.equal((await api('/api/produtos/excluir',{method:'POST',token,body:{id:alvo.id,senha:SENHA}})).json.sucesso,true);
+  // Tela: consulta, botoes inserir/editar/excluir visiveis no dashboard.
+  const html=fs.readFileSync(path.join(RAIZ,'public','dashboard.html'),'utf8');
+  for(const trecho of ['Consultar produto','buscaProdutoQ','Inserir produtos básicos da padaria','excluirProduto(','> Excluir</button>','filtrarProdutosConsulta']) assert.ok(html.includes(trecho),trecho);
+});
+
+test('estoque dinamico: criar aparece, produto dentro dele, geral mostra todos', async () => {
+  const cad=await api('/api/cadastro-empresa',{method:'POST',body:{nome_empresa:'Padaria Estoques',nome_adm:'Adm',email:'est@exemplo.com',matricula:'ADM-EST',senha:SENHA,segmento:'padaria'}});
+  const login=await api('/api/login',{method:'POST',body:{nome_empresa:String(cad.json.empresa.id),matricula:'ADM-EST',senha:SENHA}});
+  const token=login.json.token; assert.ok(token);
+  await api('/api/primeiro-acesso/concluir',{method:'POST',token,body:{segmento:'padaria',usar_padrao:true}});
+  assert.equal((await api('/api/producao/estoque/tipos',{method:'POST',body:{nome:'Limpeza'}})).status,401);
+  assert.equal((await api('/api/producao/estoque/tipos',{method:'POST',token,body:{nome:''}})).status,400);
+  const criado=await api('/api/producao/estoque/tipos',{method:'POST',token,body:{nome:'Limpeza'}});
+  assert.equal(criado.json.sucesso,true,JSON.stringify(criado.json));
+  assert.equal(criado.json.estoque.codigo,'limpeza'); assert.equal(criado.json.estoque.nome,'Estoque Limpeza');
+  assert.equal((await api('/api/producao/estoque/tipos',{method:'POST',token,body:{nome:'Estoque Limpeza'}})).status,409);
+  const tipos=await api('/api/producao/estoque/tipos',{token});
+  assert.ok(tipos.json.tipos.some(t=>t.codigo==='limpeza'));
+  assert.ok(tipos.json.tipos.some(t=>t.codigo==='balcao'));
+  // produto dentro do estoque criado
+  const prod=await api('/api/producao/estoque/produto',{method:'POST',token,body:{nome:'Detergente',estoque_tipo:'limpeza',qtd:12,unidade:'unidade'}});
+  assert.equal(prod.json.sucesso,true,JSON.stringify(prod.json));
+  assert.equal((await api('/api/producao/estoque/produto',{method:'POST',token,body:{nome:'X',estoque_tipo:'nao-existe',qtd:1}})).status,400);
+  const loc=await api('/api/producao/estoque/localizacao',{token});
+  const det=loc.json.itens.find(i=>i.nome==='Detergente');
+  assert.equal(det.estoques.limpeza,12); assert.equal(det.total,12);
+  assert.ok(loc.json.tipos.some(t=>t.codigo==='limpeza'));
+  // entrada e transferencia no dinamico
+  const ent=await api('/api/producao/estoque/entrada',{method:'POST',token,body:{produto_id:prod.json.produto.id,estoque_tipo:'limpeza',qtd:3}});
+  assert.equal(ent.json.saldo,15);
+  const tr=await api('/api/producao/estoque/transferir',{method:'POST',token,body:{produto_id:prod.json.produto.id,de:'limpeza',para:'balcao',qtd:5}});
+  assert.equal(tr.json.sucesso,true,JSON.stringify(tr.json));
+  const loc2=await api('/api/producao/estoque/localizacao',{token});
+  const det2=loc2.json.itens.find(i=>i.nome==='Detergente');
+  assert.equal(det2.estoques.limpeza,10); assert.equal(det2.estoques.balcao,5); assert.equal(det2.total,15);
+  const html=fs.readFileSync(path.join(RAIZ,'public','dashboard.html'),'utf8');
+  for(const trecho of ['Criar estoque novo','atualizarMenuEstoquesDinamicos','Cadastrar produto dentro do estoque','Todos os estoques']) assert.ok(html.includes(trecho),trecho);
+});
+
+test('excluir estoque dinamico so zerado, com itens servidor recusa', async () => {
+  const cad=await api('/api/cadastro-empresa',{method:'POST',body:{nome_empresa:'Padaria Exclui Estoque',nome_adm:'Adm',email:'exc@exemplo.com',matricula:'ADM-EXC',senha:SENHA,segmento:'padaria'}});
+  const login=await api('/api/login',{method:'POST',body:{nome_empresa:String(cad.json.empresa.id),matricula:'ADM-EXC',senha:SENHA}});
+  const token=login.json.token; assert.ok(token);
+  await api('/api/primeiro-acesso/concluir',{method:'POST',token,body:{segmento:'padaria',usar_padrao:true}});
+  await api('/api/producao/estoque/tipos',{method:'POST',token,body:{nome:'Material de Limpeza'}});
+  const prod=await api('/api/producao/estoque/produto',{method:'POST',token,body:{nome:'Sabão',estoque_tipo:'material-de-limpeza',qtd:4}});
+  assert.equal(prod.json.sucesso,true,JSON.stringify(prod.json));
+  // com itens: recusa 409 mesmo com senha; sem senha 400; geral 400
+  assert.equal((await api('/api/producao/estoque/tipos/excluir',{method:'POST',token,body:{codigo:'material-de-limpeza'}})).status,400);
+  const recusado=await api('/api/producao/estoque/tipos/excluir',{method:'POST',token,body:{codigo:'material-de-limpeza',senha:SENHA}});
+  assert.equal(recusado.status,409,JSON.stringify(recusado.json));
+  assert.equal((await api('/api/producao/estoque/tipos/excluir',{method:'POST',token,body:{codigo:'geral',senha:SENHA}})).status,400);
+  // transfere tudo para o geral -> zerado -> exclui
+  await api('/api/producao/estoque/transferir',{method:'POST',token,body:{produto_id:prod.json.produto.id,de:'material-de-limpeza',para:'geral',qtd:4}});
+  const ok=await api('/api/producao/estoque/tipos/excluir',{method:'POST',token,body:{codigo:'material-de-limpeza',senha:SENHA}});
+  assert.equal(ok.json.sucesso,true,JSON.stringify(ok.json));
+  const tipos=await api('/api/producao/estoque/tipos',{token});
+  assert.ok(!tipos.json.tipos.some(t=>t.codigo==='material-de-limpeza'));
+  // padrao balcao/producao/venda tambem excluem zerados: sobra so o geral
+  for(const codigo of ['venda','padaria','balcao']){
+    const del=await api('/api/producao/estoque/tipos/excluir',{method:'POST',token,body:{codigo,senha:SENHA}});
+    assert.equal(del.json.sucesso,true,codigo+' '+JSON.stringify(del.json));
+  }
+  const soGeral=await api('/api/producao/estoque/tipos',{token});
+  assert.deepEqual(soGeral.json.tipos.map(t=>t.codigo),['geral']);
+  // recriar balcao pelo nome restaura o padrao
+  const recria=await api('/api/producao/estoque/tipos',{method:'POST',token,body:{nome:'Balcão'}});
+  assert.equal(recria.json.sucesso,true,JSON.stringify(recria.json));
+  assert.ok(recria.json.tipos.some(t=>t.codigo==='balcao'));
+});
