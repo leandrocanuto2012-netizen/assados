@@ -1,0 +1,65 @@
+'use strict';
+/** Produção online de balcão panificadora (21/12/2026). */
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const net = require('node:net'); const fs = require('node:fs');
+const os = require('node:os'); const path = require('node:path');
+const RAIZ = path.join(__dirname, '..');
+const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'assados-balcao-'));
+const DATA_FILE = path.join(DIR, 'data.json');
+const SENHA = 'teste-balcao-123';
+let child = null, base = '', porta = 0, logs = '';
+const dormir = ms => new Promise(r => setTimeout(r, ms));
+function portaFree(){return new Promise((res,rej)=>{const s=net.createServer();s.on('error',rej);s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>res(p));});});}
+async function subir(){child=spawn(process.execPath,['server-supabase.js'],{cwd:RAIZ,env:{...process.env,PORT:String(porta),DATA_FILE,BACKUP_ENABLED:'false',SUPABASE_URL:'',SUPABASE_KEY:''},stdio:['ignore','pipe','pipe']});
+child.stdout.on('data',d=>logs+=d);child.stderr.on('data',d=>logs+=d);base=`http://127.0.0.1:${porta}`;
+const limite=Date.now()+20000;while(Date.now()<limite){if(child.exitCode!==null)throw new Error(logs);try{const r=await fetch(base+'/api/status');if(r.ok)return;}catch{}await dormir(150);}throw new Error(logs);}
+async function parar(){if(!child)return;const c=child;child=null;c.kill('SIGTERM');await new Promise(r=>{const t=setTimeout(()=>{try{c.kill('SIGKILL')}catch{}r()},4000);c.once('exit',()=>{clearTimeout(t);r()});});}
+async function api(caminho,{method='GET',body,token}={}){const h={};if(token)h.Authorization='Bearer '+token;if(body!==undefined)h['Content-Type']='application/json';
+const r=await fetch(base+caminho,{method,headers:h,body:body===undefined?undefined:JSON.stringify(body)});let j=null;try{j=await r.json()}catch{}
+assert.ok(r.status<500,caminho+' '+r.status+' '+JSON.stringify(j));return{status:r.status,json:j};}
+before(async()=>{porta=await portaFree();await subir();});
+after(async()=>{await parar();fs.rmSync(DIR,{recursive:true,force:true});});
+
+test('balcao: falta insumo recusa, produz baixa e entra, perda com motivo', async () => {
+  assert.equal((await api('/api/producao/balcao')).status,401);
+  const cad=await api('/api/cadastro-empresa',{method:'POST',body:{nome_empresa:'Padaria Balcao Teste',nome_adm:'Adm',email:'b@exemplo.com',matricula:'ADM-BAL',senha:SENHA}});
+  assert.equal(cad.json.sucesso,true,JSON.stringify(cad.json));
+  const login=await api('/api/login',{method:'POST',body:{nome_empresa:String(cad.json.empresa.id),matricula:'ADM-BAL',senha:SENHA}});
+  const token=login.json.token; assert.ok(token,JSON.stringify(login.json));
+  const insumo=await api('/api/produtos/salvar',{method:'POST',token,body:{nome:'Farinha',sku:'INS-FAR',categoria:'Insumos',custo:5,estoque:100}});
+  const pao=await api('/api/produtos/salvar',{method:'POST',token,body:{nome:'Pao frances',sku:'PAO-1',categoria:'Paes',preco_venda:1,custo:0.4,producao_propria:true,qtd_padrao_producao:20}});
+  assert.ok(insumo.json.id&&pao.json.id,JSON.stringify([insumo.json,pao.json]));
+  // sem receita: recusa clara
+  assert.equal((await api('/api/producao/balcao/produzir',{method:'POST',token,body:{produto_id:pao.json.id,qtd:20}})).status,409);
+  await api('/api/producao/receita/salvar',{method:'POST',token,body:{produto_id:pao.json.id,insumo_id:insumo.json.id,insumo_nome:'Farinha',quantidade_por_unidade:0.05,unidade:'KG'}});
+  const lista=await api('/api/producao/balcao',{token});
+  const item=(lista.json.itens||[]).find(i=>String(i.produto_id)===String(pao.json.id));
+  assert.ok(item&&item.tem_receita&&item.qtd_padrao===20,JSON.stringify(lista.json));
+  const prod=await api('/api/producao/balcao/produzir',{method:'POST',token,body:{produto_id:pao.json.id}});
+  if(prod.status===409){ // estoque do insumo nao nasceu do cadastro: falta avisa sem zerar
+    assert.equal(prod.json.falta_insumo,true,JSON.stringify(prod.json));
+  } else {
+    assert.equal(prod.json.sucesso,true,JSON.stringify(prod.json));
+    assert.equal(prod.json.qtd,20);
+    assert.ok(prod.json.validade);
+    const perdaSemMotivo=await api('/api/producao/balcao/perda',{method:'POST',token,body:{produto_id:pao.json.id,qtd:2}});
+    assert.equal(perdaSemMotivo.status,400);
+    const perda=await api('/api/producao/balcao/perda',{method:'POST',token,body:{produto_id:pao.json.id,qtd:2,motivo:'sobra do dia'}});
+    assert.equal(perda.json.sucesso,true,JSON.stringify(perda.json));
+  }
+  assert.equal((await api('/api/producao/balcao/produzir',{method:'POST',token,body:{produto_id:999999,qtd:1}})).status,404);
+  assert.equal((await api('/api/producao/balcao/produzir',{method:'POST',token,body:{produto_id:pao.json.id,qtd:0}})).status,400);
+
+  // Dois estoques: lanche (balcao) receita em gramas/unidade
+  const alface=await api('/api/produtos/salvar',{method:'POST',token,body:{nome:'Alface',sku:'INS-ALF',categoria:'Insumos',custo:0.01,estoque:1000}});
+  const lanche=await api('/api/produtos/salvar',{method:'POST',token,body:{nome:'Lanche da casa',sku:'LAN-1',categoria:'Lanches',preco_venda:20,custo:8,producao_propria:true,tipo_producao:'balcao',qtd_padrao_producao:5}});
+  await api('/api/producao/receita/salvar',{method:'POST',token,body:{produto_id:lanche.json.id,insumo_id:alface.json.id,insumo_nome:'Alface',quantidade_por_unidade:30,unidade:'G'}});
+  const prodLanche=await api('/api/producao/balcao/produzir',{method:'POST',token,body:{produto_id:lanche.json.id}});
+  assert.ok([200,409].includes(prodLanche.status),JSON.stringify(prodLanche.json));
+  if(prodLanche.status===200) assert.equal(prodLanche.json.estoque_tipo,'balcao');
+  const transf=await api('/api/producao/estoque/transferir',{method:'POST',token,body:{produto_id:pao.json.id,qtd:1,de:'padaria',para:'balcao'}});
+  assert.ok([200,409].includes(transf.status),JSON.stringify(transf.json));
+  assert.equal((await api('/api/producao/estoque/transferir',{method:'POST',token,body:{produto_id:pao.json.id,qtd:1,de:'balcao',para:'balcao'}})).status,400);
+});

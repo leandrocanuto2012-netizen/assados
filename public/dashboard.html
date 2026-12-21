@@ -14326,6 +14326,40 @@ function segNovoAbrirSubaba(view){
   document.querySelectorAll('[data-seg-novo-aba]').forEach(b => { b.className = 'btn ' + (b.getAttribute('data-seg-novo-aba') === view ? 'btn-primary' : 'btn-secondary'); });
   renderSegmentoNovo(view, true);
 }
+
+async function balcaoCarregar(){
+  const el=document.getElementById('balcaoItens'); if(!el) return;
+  try{ const r=await fetch('/api/producao/balcao'); const d=await r.json();
+    if(!d.itens || !d.itens.length){ el.innerHTML='<p>Sem produto de produção própria. Cadastre o produto e a receita para produzir no balcão.</p>'; return; }
+    el.innerHTML=d.itens.map(i=>`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--border,#e5e7eb)">
+      <div style="flex:1;min-width:160px"><strong>${escaparHtmlIntegracao(i.nome)}</strong><br><small>Estoque ${i.estoque_tipo}: ${i.estoque_atual} (balcão ${i.estoques?i.estoques.balcao:0} · padaria ${i.estoques?i.estoques.padaria:0}) · ${i.tem_receita?'receita ok':'sem receita'}</small></div>
+      <input type="number" min="1" value="${i.qtd_padrao}" id="balcaoQtd_${i.produto_id}" style="width:80px" aria-label="Quantidade">
+      <button class="btn btn-primary" style="min-height:44px" onclick="balcaoProduzir(${i.produto_id})">Produzir</button>
+      <button class="btn" style="min-height:44px" onclick="balcaoPerda(${i.produto_id})">Perda</button>
+      <button class="btn" style="min-height:44px" onclick="balcaoTransferir(${i.produto_id},'${i.estoque_tipo}')">Transferir estoque</button></div>`).join('');
+  }catch(e){ el.innerHTML='<p>Não foi possível carregar a produção do balcão.</p>'; }
+}
+async function balcaoProduzir(id){
+  const q=Number((document.getElementById('balcaoQtd_'+id)||{}).value||0);
+  const r=await fetch('/api/producao/balcao/produzir',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({produto_id:id,qtd:q})});
+  const d=await r.json().catch(()=>({})); alert(d.mensagem||d.erro||'Erro ao produzir.'); balcaoCarregar();
+}
+async function balcaoPerda(id){
+  const q=Number((document.getElementById('balcaoQtd_'+id)||{}).value||0);
+  const motivo=prompt('Motivo da perda (ex.: sobra do dia):'); if(!motivo) return;
+  const r=await fetch('/api/producao/balcao/perda',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({produto_id:id,qtd:q,motivo})});
+  const d=await r.json().catch(()=>({})); alert(d.mensagem||d.erro||'Erro ao registrar perda.'); balcaoCarregar();
+}
+
+
+async function balcaoTransferir(id,tipo){
+  const para = tipo==='balcao' ? 'padaria' : 'balcao';
+  const q=Number((document.getElementById('balcaoQtd_'+id)||{}).value||0);
+  if(!confirm('Transferir '+q+' do estoque '+tipo+' para '+para+'?')) return;
+  const r=await fetch('/api/producao/estoque/transferir',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({produto_id:id,qtd:q,de:tipo,para})});
+  const d=await r.json().catch(()=>({})); alert(d.mensagem||d.erro||'Erro ao transferir.'); balcaoCarregar();
+}
+
 async function renderSegmentoNovo(view, dentroDaAba){
   const seg = segNovoDoView(view);
   const tela = seg && SEG_NOVOS[seg].telas[view];
@@ -14333,6 +14367,7 @@ async function renderSegmentoNovo(view, dentroDaAba){
   if (!tela || !c) return;
   c.innerHTML = `${dentroDaAba ? `<h2 class="page-title" style="font-size:20px">${escaparHtmlIntegracao(tela.titulo)}</h2>` : `<h1 class="page-title">${escaparHtmlIntegracao(tela.titulo)}</h1><p class="page-sub">${escaparHtmlIntegracao(SEG_NOVOS[seg].titulo)}</p>`}
     <div class="card" id="segNovoLista"><div class="empty-state"><p>Carregando...</p></div></div>`;
+  if (view === 'pad-fornadas') { const b=document.createElement('div'); b.id='balcaoProducao'; b.className='card'; b.style.marginBottom='12px'; b.innerHTML='<h3 style="margin:0 0 8px">Produção online do balcão</h3><p class="page-sub">Um toque produz: baixa o insumo da receita e entra no estoque com validade curta.</p><div id="balcaoItens">Carregando...</div>'; c.insertBefore(b, c.children[1] || null); balcaoCarregar(); }
   try { await segNovoCarregar(seg); }
   catch(e){ const el=document.getElementById('segNovoLista'); if(el) el.innerHTML='<div class="empty-state"><p>Não foi possível carregar. Confira o segmento em Configurações.</p></div>'; return; }
   segNovoDesenhar(view);
