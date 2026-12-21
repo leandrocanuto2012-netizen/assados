@@ -13518,7 +13518,8 @@ const BASICOS_PADARIA = [
   ['PAD-PASTEL','Pastel','Salgados','unidade'],['PAD-RISOLES','Risoles','Salgados','unidade'],
   ['PAD-ENROLADINHO','Enroladinho','Salgados','unidade'],['PAD-MINI-PIZZA','Mini pizza','Salgados','unidade'],
   ['PAD-TORTA-SALGADA','Torta salgada','Salgados','unidade'],['PAD-PUDIM','Pudim','Doces','unidade'],
-  ['PAD-BRIGADEIRO','Brigadeiro','Doces','unidade'],['PAD-AGUA-GAS','Água com gás','Bebidas','unidade']
+  ['PAD-BRIGADEIRO','Brigadeiro','Doces','unidade'],['PAD-AGUA-GAS','Água com gás','Bebidas','unidade'],
+  ['PAD-MILKSHAKE','Milk-shake','Bebidas','unidade'],['PAD-NESCAU','Nescau/achocolatado','Bebidas','unidade'],['PAD-CHOCOMILK','Chocomilk','Bebidas','unidade']
 ];
 const BASICOS_BALCAO_PRONTOS = ['PAD-QUEIJO','PAD-PRESUNTO','PAD-MAIONESE'];
 app.post('/api/produtos/basicos-padaria', (req, res) => {
