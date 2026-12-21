@@ -14322,7 +14322,7 @@ function tipoProducaoDe(prod, informado) {
   const t = String(informado || (prod && prod.tipo_producao) || '').toLowerCase();
   if (t === 'padaria' || t === 'balcao') return t;
   const cat = String((prod && prod.categoria) || '').toLowerCase();
-  return /p[aã]o|bolo|bolacha|chineque|confeitaria|padaria/.test(cat) ? 'padaria' : 'balcao';
+  return /pao|paes|bolo|bolacha|chineque|confeitaria|padaria/.test(cat.normalize('NFD').replace(/[\u0300-\u036f]/g, '')) ? 'padaria' : 'balcao';
 }
 function linhasEstoqueTipo(req, produto_id, tipo) {
   const todas = daEmpresa(req, DB.estoque || []).filter(e => String(e.produto_id) === String(produto_id));
@@ -14572,6 +14572,84 @@ app.post('/api/producao/painel/iniciar', (req, res) => {
   res.json({ sucesso: true, sessao: sessaoProducaoView(req, sessao),
     mensagem: debito.ok ? 'Produção iniciada e estoque debitado.' : 'Produção paralisada: ' + debito.motivo });
 });
+// Fluxo pedido -> janela 24h antes -> padeiro (regra Leandro 21/12)
+app.post('/api/producao/painel/config-janelas', (req, res) => {
+  if (!exigirAdmProducao(req, res)) return;
+  const janelas = (Array.isArray(req.body.janelas) ? req.body.janelas : []).map(x => String(x).trim()).filter(x => /^\d{2}:\d{2}$/.test(x));
+  if (!janelas.length) return res.status(400).json({ sucesso: false, erro: 'Informe horários de produção (ex.: 06:00, 14:00).' });
+  salvarJSONConfig('producao_janelas', janelas.sort(), empresaIdDe(req));
+  res.json({ sucesso: true, janelas });
+});
+app.post('/api/producao/painel/agendar', (req, res) => {
+  const prod = daEmpresa(req, DB.produtos || []).find(p => String(p.id) === String(req.body && req.body.produto_id));
+  if (!prod) return res.status(404).json({ sucesso: false, erro: 'Produto não encontrado nesta empresa.' });
+  const entrega = Date.parse(req.body.entrega_em || '');
+  if (!Number.isFinite(entrega)) return res.status(400).json({ sucesso: false, erro: 'Informe a data/hora de entrega.' });
+  const qtd = Number(req.body.qtd || 1);
+  if (!Number.isFinite(qtd) || qtd <= 0) return res.status(400).json({ sucesso: false, erro: 'Quantidade inválida.' });
+  const janelas = lerJSONConfig('producao_janelas', ['06:00', '14:00'], empresaIdDe(req)) || ['06:00', '14:00'];
+  const alvo = entrega - 24 * 3600000; // produção 24h antes da entrega
+  let janela = null;
+  for (let d = 0; d < 8 && !janela; d++) {
+    for (const h of janelas) {
+      const base = new Date(alvo + d * 86400000);
+      const cand = Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), base.getUTCDate(), Number(h.slice(0, 2)) + 3, Number(h.slice(3, 5)));
+      if (cand >= alvo) { janela = cand; break; }
+    }
+  }
+  const tipo = tipoProducaoDe(prod, req.body.estoque_tipo); // bolo -> padaria, lanche -> balcão
+  const sessao = { id: Date.now() + '-' + Math.floor(Math.random() * 100000), produto_id: prod.id, produto_nome: prod.nome,
+    estoque_tipo: tipo, qtd, responsavel: String(req.body.responsavel || 'Padeiro').slice(0, 120),
+    status: 'pendente_pagamento', debitou_estoque: false, motivo_nao_debitou: 'Aguardando confirmação de pagamento do ADM.',
+    pedido_ref: String(req.body.pedido_ref || '').slice(0, 80), entrega_em: new Date(entrega).toISOString(),
+    janela_producao: new Date(janela).toISOString(), aviso_padeiro_ate: new Date(Date.now() + 2 * 3600000).toISOString(),
+    comunicado_padeiro_em: null, previsao_entrega_alterada: false, inicio: null, pausas: [], fim: null, andamento_pct: 0 };
+  const lista = sessoesProducao(req); lista.push(sessao); salvarSessoesProducao(req, lista); saveDB();
+  res.json({ sucesso: true, sessao: sessaoProducaoView(req, sessao),
+    mensagem: 'Produção agendada para a janela ' + sessao.janela_producao + ' (24h antes da entrega), estoque ' + tipo + '. Só efetiva após ADM confirmar pagamento.' });
+});
+app.post('/api/producao/painel/:id/confirmar-pagamento', (req, res) => {
+  if (!exigirAdmProducao(req, res)) return;
+  const lista = sessoesProducao(req); const sessao = lista.find(x => String(x.id) === String(req.params.id));
+  if (!sessao) return res.status(404).json({ sucesso: false, erro: 'Produção não encontrada.' });
+  sessao.pagamento_confirmado = true; sessao.status = 'pendente_padeiro';
+  sessao.comunicado_padeiro_em = agora(); sessao.motivo_nao_debitou = 'Aguardando padeiro abrir, conferir insumos e confirmar com a senha dele.';
+  salvarSessoesProducao(req, lista); saveDB();
+  res.json({ sucesso: true, sessao: sessaoProducaoView(req, sessao), mensagem: 'Pagamento confirmado. Evento Produção pendente comunicado ao padeiro.' });
+});
+app.get('/api/producao/painel/pendentes', (req, res) => {
+  const lista = sessoesProducao(req);
+  let alterou = false;
+  lista.forEach(x => { if (x.status === 'pendente_padeiro' && x.aviso_padeiro_ate && Date.parse(x.aviso_padeiro_ate) < Date.now() && !x.previsao_entrega_alterada) {
+    x.previsao_entrega_alterada = true; alterou = true; } });
+  if (alterou) salvarSessoesProducao(req, lista);
+  const pendentes = lista.filter(x => ['pendente_padeiro', 'pendente_pagamento'].includes(x.status)).map(x => ({
+    ...sessaoProducaoView(req, x),
+    insumos: daEmpresa(req, DB.receitas || []).filter(r => String(r.produto_id) === String(x.produto_id))
+      .map(r => ({ insumo_nome: r.insumo_nome, necessario: Number(r.quantidade_por_unidade || 0) * x.qtd, unidade: r.unidade || 'UN', disponivel: saldoTipo(req, r.insumo_id, x.estoque_tipo) })) }));
+  res.json({ sucesso: true, pendentes });
+});
+app.post('/api/producao/painel/:id/padeiro-iniciar', (req, res) => {
+  const lista = sessoesProducao(req); const sessao = lista.find(x => String(x.id) === String(req.params.id));
+  if (!sessao) return res.status(404).json({ sucesso: false, erro: 'Produção não encontrada.' });
+  if (!sessao.pagamento_confirmado) return res.status(409).json({ sucesso: false, erro: 'Produção só efetiva após o ADM confirmar o pagamento.' });
+  const u = req.usuario || {};
+  const func = daEmpresa(req, DB.funcionarios || []).find(f => String(f.matricula || '').toLowerCase() === String(u.matricula || '').toLowerCase()) || u;
+  if (!verificarSenha(func.senha_hash, String(req.body.senha || '')))
+    return res.status(403).json({ sucesso: false, erro: 'Senha do padeiro incorreta.' });
+  if (req.body.qtd_ajustada != null) { const q = Number(req.body.qtd_ajustada);
+    if (!Number.isFinite(q) || q <= 0) return res.status(400).json({ sucesso: false, erro: 'Quantidade ajustada inválida.' });
+    sessao.qtd = q; }
+  const prod = daEmpresa(req, DB.produtos || []).find(p => String(p.id) === String(sessao.produto_id));
+  const debito = tentarDebitarProducao(req, prod, sessao.qtd, sessao.estoque_tipo);
+  sessao.debitou_estoque = !!debito.ok; sessao.motivo_nao_debitou = debito.ok ? null : debito.motivo;
+  sessao.status = debito.ok ? 'em_producao' : 'paralisada';
+  sessao.inicio = agora(); sessao.responsavel = func.nome || u.matricula || sessao.responsavel;
+  sessao.previsao_fim = new Date(Date.now() + Number(req.body.duracao_min || 60) * 60000).toISOString();
+  salvarSessoesProducao(req, lista); saveDB();
+  res.json({ sucesso: true, sessao: sessaoProducaoView(req, sessao),
+    mensagem: debito.ok ? 'Produção iniciada pelo padeiro, estoque debitado.' : 'Paralisada: ' + debito.motivo });
+});
 app.post('/api/producao/painel/:id/:acao', (req, res) => {
   if (!exigirAdmProducao(req, res)) return;
   const lista = sessoesProducao(req);
@@ -14579,7 +14657,11 @@ app.post('/api/producao/painel/:id/:acao', (req, res) => {
   if (!sessao) return res.status(404).json({ sucesso: false, erro: 'Produção não encontrada.' });
   const acao = String(req.params.acao || '');
   if (acao === 'pausar') { if (sessao.status === 'terminada') return res.status(409).json({ sucesso: false, erro: 'Produção já terminada.' });
-    sessao.status = 'paralisada'; sessao.pausas.push({ em: agora(), motivo: String(req.body && req.body.motivo || 'paralisação').slice(0, 200) }); }
+    const pct = Number(req.body && req.body.andamento_pct);
+    if (Number.isFinite(pct)) sessao.andamento_pct = Math.min(100, Math.max(0, pct));
+    const extra = [5, 10, 15, 20].includes(Number(req.body && req.body.minutos_adicionais)) ? Number(req.body.minutos_adicionais) : 0;
+    if (extra && sessao.previsao_fim) sessao.previsao_fim = new Date(Date.parse(sessao.previsao_fim) + extra * 60000).toISOString();
+    sessao.status = 'paralisada'; sessao.pausas.push({ em: agora(), andamento_pct: sessao.andamento_pct || 0, minutos_adicionais: extra, motivo: String(req.body && req.body.motivo || 'intervalo/paralisação').slice(0, 200) }); }
   else if (acao === 'retomar' || acao === 'finalizar') {
     if (!sessao.debitou_estoque) {
       const prod = daEmpresa(req, DB.produtos || []).find(p => String(p.id) === String(sessao.produto_id));
@@ -14589,7 +14671,19 @@ app.post('/api/producao/painel/:id/:acao', (req, res) => {
       sessao.debitou_estoque = true; sessao.motivo_nao_debitou = null;
     }
     if (acao === 'retomar') sessao.status = 'em_producao';
-    else { sessao.status = 'terminada'; sessao.fim = agora(); }
+    else {
+      const excedeu = sessao.previsao_fim && Date.now() > Date.parse(sessao.previsao_fim);
+      if (excedeu) {
+        const u = req.usuario || {};
+        const func = daEmpresa(req, DB.funcionarios || []).find(f => String(f.matricula || '').toLowerCase() === String(u.matricula || '').toLowerCase()) || u;
+        if (!verificarSenha(func.senha_hash, String(req.body && req.body.senha || '')))
+          return res.status(403).json({ sucesso: false, erro: 'Excedeu o horário: confirme com sua senha para comunicar o ADM.' });
+        const totalMin = Math.max(1, (Date.parse(sessao.previsao_fim) - Date.parse(sessao.inicio || sessao.previsao_fim)) / 60000);
+        sessao.excedeu_pct = Math.round(((Date.now() - Date.parse(sessao.previsao_fim)) / 60000) / totalMin * 100);
+        sessao.comunicado_adm = 'Produção excedeu ' + sessao.excedeu_pct + '% do horário previsto.';
+      }
+      sessao.status = 'terminada'; sessao.fim = agora(); sessao.andamento_pct = 100;
+    }
   } else return res.status(400).json({ sucesso: false, erro: 'Ação inválida: pausar, retomar ou finalizar.' });
   salvarSessoesProducao(req, lista); saveDB();
   res.json({ sucesso: true, sessao: sessaoProducaoView(req, sessao) });

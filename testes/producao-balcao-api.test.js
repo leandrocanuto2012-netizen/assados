@@ -104,4 +104,21 @@ test('balcao: falta insumo recusa, produz baixa e entra, perda com motivo', asyn
   const painel=await api('/api/producao/painel',{token});
   assert.ok(painel.json.terminadas.length>=1 && Array.isArray(painel.json.em_producao));
   assert.equal((await api('/api/producao/painel')).status,401);
+
+  // Fluxo pedido bolo: janela 24h antes, pagamento ADM, padeiro senha
+  await api('/api/producao/painel/config-janelas',{method:'POST',token,body:{janelas:['06:00','14:00']}});
+  const bolo=await api('/api/producao/painel/agendar',{method:'POST',token,body:{produto_id:pao.json.id,qtd:10,entrega_em:new Date(Date.now()+3*86400000).toISOString(),pedido_ref:'site-1'}});
+  assert.equal(bolo.json.sucesso,true,JSON.stringify(bolo.json));
+  assert.equal(bolo.json.sessao.estoque_tipo,'padaria');
+  assert.equal(bolo.json.sessao.status,'pendente_pagamento');
+  const bid=bolo.json.sessao.id;
+  assert.equal((await api('/api/producao/painel/'+bid+'/padeiro-iniciar',{method:'POST',token,body:{senha:SENHA}})).status,409);
+  await api('/api/producao/painel/'+bid+'/confirmar-pagamento',{method:'POST',token,body:{}});
+  const pend=await api('/api/producao/painel/pendentes',{token});
+  assert.ok(pend.json.pendentes.some(x=>String(x.id)===String(bid)&&Array.isArray(x.insumos)));
+  assert.equal((await api('/api/producao/painel/'+bid+'/padeiro-iniciar',{method:'POST',token,body:{senha:'errada'}})).status,403);
+  const ini=await api('/api/producao/painel/'+bid+'/padeiro-iniciar',{method:'POST',token,body:{senha:SENHA,qtd_ajustada:10,duracao_min:60}});
+  assert.ok(['em_producao','paralisada'].includes(ini.json.sessao.status),JSON.stringify(ini.json));
+  const pausa=await api('/api/producao/painel/'+bid+'/pausar',{method:'POST',token,body:{andamento_pct:50,minutos_adicionais:10,motivo:'intervalo'}});
+  assert.equal(pausa.json.sessao.andamento_pct,50);
 });
