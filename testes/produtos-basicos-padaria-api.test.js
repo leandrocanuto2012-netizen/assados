@@ -150,4 +150,29 @@ test('produto no estoque: existente reusa, fornecedor novo cadastra na hora', as
   assert.equal(fors.json.fornecedores.filter(f=>/distribuidora sul/i.test(f.nome)).length,1);
   const html=fs.readFileSync(path.join(RAIZ,'public','dashboard.html'),'utf8');
   for(const trecho of ['Cadastrar fornecedor novo','padEstProdConferirExistente','já existe — será reaproveitado']) assert.ok(html.includes(trecho),trecho);
+  globalThis.__vitrine={token,id:cad.json.empresa.id};
+});
+
+test('vitrine do site so produtos do estoque selecionado', async () => {
+  const {token,id}=globalThis.__vitrine; assert.ok(token&&id);
+  await api('/api/producao/estoque/produto',{method:'POST',token,body:{nome:'Panetone Vitrine',estoque_tipo:'venda',qtd:3,preco_venda:25}});
+  await api('/api/producao/estoque/produto',{method:'POST',token,body:{nome:'Farinha Interno',estoque_tipo:'geral',qtd:10,preco_venda:9}});
+  const loja=await api('/api/produtos?loja='+id);
+  const nomes=(loja.json.produtos||[]).map(p=>p.nome);
+  assert.ok(nomes.includes('Panetone Vitrine'),JSON.stringify(nomes));
+  assert.ok(!nomes.includes('Farinha Interno'),JSON.stringify(nomes));
+  // geral e producao nunca vao para o site
+  assert.equal((await api('/api/producao/estoque/site',{method:'POST',token,body:{codigo:'geral'}})).status,400);
+  assert.equal((await api('/api/producao/estoque/site',{method:'POST',token,body:{codigo:'padaria'}})).status,400);
+  // balcao selecionado: so item marcado um a um aparece
+  const lanche=await api('/api/producao/estoque/produto',{method:'POST',token,body:{nome:'Lanche Balcao Site',estoque_tipo:'balcao',qtd:5,preco_venda:18}});
+  await api('/api/producao/estoque/produto',{method:'POST',token,body:{nome:'Suco Balcao Oculto',estoque_tipo:'balcao',qtd:5,preco_venda:8}});
+  const sel=await api('/api/producao/estoque/site',{method:'POST',token,body:{codigo:'balcao'}});
+  assert.equal(sel.json.sucesso,true,JSON.stringify(sel.json));
+  let nomes2=(await api('/api/produtos?loja='+id)).json.produtos.map(p=>p.nome);
+  assert.ok(!nomes2.includes('Lanche Balcao Site'),JSON.stringify(nomes2));
+  await api('/api/producao/estoque/site/item',{method:'POST',token,body:{produto_id:lanche.json.produto.id,mostrar:true}});
+  nomes2=(await api('/api/produtos?loja='+id)).json.produtos.map(p=>p.nome);
+  assert.ok(nomes2.includes('Lanche Balcao Site'),JSON.stringify(nomes2));
+  assert.ok(!nomes2.includes('Suco Balcao Oculto')); assert.ok(!nomes2.includes('Panetone Vitrine'));
 });

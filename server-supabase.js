@@ -13400,13 +13400,34 @@ app.post('/api/vendas', (req, res) => {
   res.json({ sucesso: true, id: venda.id });
 });
 
+// Vitrine do site: so produtos do tipo de estoque selecionado para
+// mostrar no site (Leandro 21/12). Padaria nasce com 'venda' selecionado;
+// demais segmentos sem selecao mantem a vitrine atual (Assados intacta).
+function estoqueSiteCodigo(empresaId) {
+  const cfg = lerJSONConfig('estoque_site', null, empresaId);
+  if (cfg && cfg.codigo) return String(cfg.codigo);
+  return segmentoDefinidoEmpresa(empresaId) === 'padaria' ? 'venda' : null;
+}
+function produtoNaVitrineSite(empresaId, prod) {
+  const codigo = estoqueSiteCodigo(empresaId);
+  if (!codigo) return true;
+  // Producao e geral NUNCA aparecem no site (Leandro 21/12).
+  if (codigo === 'padaria' || codigo === 'geral') return false;
+  const noEstoque = String(prod.estoque_padrao || '') === codigo
+    || daEmpresa(empresaId, DB.estoque || []).some(e => String(e.produto_id) === String(prod.id)
+      && String(e.estoque_tipo || 'geral') === codigo);
+  if (!noEstoque) return false;
+  // Balcao: so itens selecionados um a um para visualizar no site.
+  if (codigo === 'balcao') return prod.mostrar_site === true;
+  return true;
+}
 // ===== PRODUTOS =====
 app.get('/api/produtos', (req, res) => {
   // Sem sessao (loja publica) devolve so os campos publicos e sem os itens
   // de teste (SKU TST-*); com sessao devolve tudo (uso interno/estoque).
   // Com ?loja= é sempre vitrine pública, mesmo logado no painel de outra
   // empresa — nunca expõe custo/fornecedor da loja visitada.
-  if (!req.usuario || req.loja_empresa_id) return res.json({ produtos: daEmpresa(req, DB.produtos || []).filter(p => p.status === 'ATIVO' && p.categoria !== 'Insumos' && !ehProdutoTeste(p)).map(produtoPublico) });
+  if (!req.usuario || req.loja_empresa_id) return res.json({ produtos: daEmpresa(req, DB.produtos || []).filter(p => p.status === 'ATIVO' && p.categoria !== 'Insumos' && !ehProdutoTeste(p) && produtoNaVitrineSite(empresaIdDe(req), p)).map(produtoPublico) });
   // Padaria/confeitaria com catálogo vazio: básicos entram sozinhos na
   // primeira consulta (Leandro 21/12 — empresa nova abre Produtos e já vê
   // os 66; excluir um básico não o traz de volta, pois o catálogo não
@@ -14646,7 +14667,27 @@ function tiposEstoque(req) {
 function tipoEstoqueValido(req, codigo) { return tiposEstoque(req).some(e => e.codigo === String(codigo || '')); }
 app.get('/api/producao/estoque/tipos', (req, res) => {
   if (!req.usuario) return responderErro(res, 401, 'Faça login para continuar.');
-  res.json({ sucesso: true, tipos: tiposEstoque(req) });
+  res.json({ sucesso: true, tipos: tiposEstoque(req), estoque_site: estoqueSiteCodigo(empresaIdDe(req)) });
+});
+app.post('/api/producao/estoque/site', (req, res) => {
+  if (!req.usuario) return responderErro(res, 401, 'Faça login para continuar.');
+  if (!(ehAdministrador(req.usuario) || Number(req.usuario.nivel_permissao || 0) >= 5)) return responderErro(res, 403, 'Só ADM ou gerente escolhe o estoque do site.');
+  const codigo = String((req.body || {}).codigo || '');
+  if (!tipoEstoqueValido(req, codigo)) return responderErro(res, 400, 'Estoque não encontrado. Escolha um estoque existente para mostrar no site.');
+  if (codigo === 'geral' || codigo === 'padaria') return responderErro(res, 400, 'Estoque geral e estoque de produção nunca aparecem no site. Escolha venda/vitrine, balcão ou outro estoque.');
+  salvarJSONConfig('estoque_site', { codigo }, empresaIdDe(req));
+  const rotulo = (tiposEstoque(req).find(e => e.codigo === codigo) || {}).nome || codigo;
+  res.json({ sucesso: true, estoque_site: codigo, mensagem: 'Site mostrando só os produtos do ' + rotulo + '.' });
+});
+app.post('/api/producao/estoque/site/item', (req, res) => {
+  if (!req.usuario) return responderErro(res, 401, 'Faça login para continuar.');
+  if (!(ehAdministrador(req.usuario) || Number(req.usuario.nivel_permissao || 0) >= 5)) return responderErro(res, 403, 'Só ADM ou gerente seleciona item do site.');
+  const prod = daEmpresa(req, DB.produtos || []).find(x => String(x.id) === String((req.body || {}).produto_id));
+  if (!prod) return responderErro(res, 404, 'Produto não encontrado nesta empresa.');
+  prod.mostrar_site = (req.body || {}).mostrar === true;
+  saveDB();
+  res.json({ sucesso: true, produto_id: prod.id, mostrar_site: prod.mostrar_site,
+    mensagem: prod.nome + (prod.mostrar_site ? ' selecionado para aparecer no site.' : ' retirado do site.') });
 });
 app.post('/api/producao/estoque/tipos', (req, res) => {
   if (!req.usuario) return responderErro(res, 401, 'Faça login para continuar.');
@@ -15029,7 +15070,7 @@ app.get('/api/producao/estoque/localizacao', (req, res) => {
     const estoques = {};
     tiposEstoque(req).forEach(t => { estoques[t.codigo] = t.codigo === 'geral' ? geral : soma(e => e.estoque_tipo === t.codigo); });
     const total = Object.values(estoques).reduce((a, b) => a + b, 0);
-    return { produto_id: pr.id, nome: pr.nome, sku: pr.sku || '', categoria: pr.categoria || '', estoque_minimo: Number(pr.estoque_minimo || 0), geral, balcao, padaria, venda, estoques, total };
+    return { produto_id: pr.id, nome: pr.nome, sku: pr.sku || '', categoria: pr.categoria || '', mostrar_site: pr.mostrar_site === true, estoque_padrao: pr.estoque_padrao || null, estoque_minimo: Number(pr.estoque_minimo || 0), geral, balcao, padaria, venda, estoques, total };
   });
   res.json({ sucesso: true, tipos: tiposEstoque(req), itens });
 });
@@ -20298,7 +20339,7 @@ app.post('/api/bot/chat', async (req, res, next) => {
   try {
     const empresaId = empresaIdDe(req);
     const cfg = lerConfigSite(empresaId);
-    const produtosLoja = daEmpresa(empresaId, DB.produtos || []).filter(p => p.categoria !== 'Insumos' && p.status === 'ATIVO' && Number(p.preco_venda || 0) > 0 && !ehProdutoTeste(p));
+    const produtosLoja = daEmpresa(empresaId, DB.produtos || []).filter(p => p.categoria !== 'Insumos' && p.status === 'ATIVO' && Number(p.preco_venda || 0) > 0 && !ehProdutoTeste(p) && produtoNaVitrineSite(empresaId, p));
     const ehAlimentacao = empresaId === EMPRESA_PADRAO || SEGMENTOS_ALIMENTACAO.includes(cfg.segmento);
     // Sem sessao informada, gera id aleatorio por conversa e devolve
     // ao cliente: fallback por IP compartilhava carrinho em NAT.
@@ -20436,7 +20477,7 @@ function produtoPublico(p) {
 function catalogoAgente(req) {
   const empresaId = req.loja_empresa_id || EMPRESA_PADRAO;
   const produtos = daEmpresa(empresaId, DB.produtos || [])
-    .filter(p => p.categoria !== 'Insumos' && p.status === 'ATIVO' && Number(p.preco_venda || 0) > 0 && !ehProdutoTeste(p))
+    .filter(p => p.categoria !== 'Insumos' && p.status === 'ATIVO' && Number(p.preco_venda || 0) > 0 && !ehProdutoTeste(p) && produtoNaVitrineSite(empresaId, p))
     .map(p => ({ id: p.id, nome: p.nome, categoria: p.categoria || null, preco: Number(p.preco_venda || 0), descricao: p.descricao || '' }));
   return { empresa: { id: Number(empresaId), nome: nomePublicoEmpresa(empresaId), loja: caminhoLojaEmpresa(empresaId) }, moeda: 'BRL', produtos };
 }
@@ -20448,7 +20489,7 @@ app.get('/llms.txt', (req, res) => {
   if (!c.produtos.length) linhas.push('- Nenhum produto publicado na vitrine.');
   res.type('text/plain; charset=utf-8').send(linhas.join('\n') + '\n');
 });
-app.get('/api/site/produtos', (req, res) => res.json({ produtos: daEmpresa(req, DB.produtos || []).filter(p => p.categoria !== 'Insumos' && p.status === 'ATIVO' && Number(p.preco_venda || 0) > 0 && !ehProdutoTeste(p)).map(produtoPublico) }));
+app.get('/api/site/produtos', (req, res) => res.json({ produtos: daEmpresa(req, DB.produtos || []).filter(p => p.categoria !== 'Insumos' && p.status === 'ATIVO' && Number(p.preco_venda || 0) > 0 && !ehProdutoTeste(p) && produtoNaVitrineSite(empresaId, p)).map(produtoPublico) }));
 const CONFIG_SITE_PADRAO = {
   nomeLoja: 'Assados Nobre', titulo: 'Seu sabor favorito, no conforto da sua casa',
   descricao: 'Faça seu pedido online e receba com praticidade.', corPrincipal: '#a63b25', corFundo: '#fffaf5',

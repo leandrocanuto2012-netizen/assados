@@ -14546,7 +14546,7 @@ async function balcaoTransferir(id,tipo){
 const PAD_ESTOQUE_TITULOS={cadastro:'Cadastrar Estoque',geral:'Estoque Geral',balcao:'Estoque Balcão',padaria:'Estoque Produção Padaria',venda:'Estoque Venda / Vitrine'};
 let _tiposEstoqueCache=null;
 async function carregarTiposEstoque(){
-  try{ const r=await apiGET('/api/producao/estoque/tipos'); if(r&&r.tipos&&r.tipos.length) _tiposEstoqueCache=r.tipos; }catch(e){}
+  try{ const r=await apiGET('/api/producao/estoque/tipos'); if(r&&r.tipos&&r.tipos.length) _tiposEstoqueCache=r.tipos; if(r) window._estoqueSiteCache=r.estoque_site||null; }catch(e){}
   if(!_tiposEstoqueCache) _tiposEstoqueCache=[{codigo:'geral',nome:'Estoque Geral'},{codigo:'balcao',nome:'Estoque Balcão'},{codigo:'padaria',nome:'Estoque Produção Padaria'},{codigo:'venda',nome:'Estoque Venda / Vitrine'}];
   return _tiposEstoqueCache;
 }
@@ -14587,6 +14587,11 @@ async function renderPadEstoque(tipo){
       <label>Criar estoque novo<br><input id="padEstNovoNome" placeholder="Ex.: Material, Limpeza, Freezer" style="min-height:44px;min-width:240px"></label>
       <button class="btn btn-primary" style="min-height:44px" onclick="padEstoqueCriarTipo()">Criar estoque</button>
       <small>Aparece no menu Estoque na hora.</small>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-top:12px">
+      <label>Mostrar no site (vitrine)<br><select id="padEstSite" style="min-height:44px">${tipos.filter(t=>t.codigo!=='geral'&&t.codigo!=='padaria').map(t=>`<option value="${t.codigo}"${t.codigo===(window._estoqueSiteCache||'venda')?' selected':''}>${escaparHtmlIntegracao(t.nome)}</option>`).join('')}</select></label>
+      <button class="btn" style="min-height:44px" onclick="padEstoqueSalvarSite()">Salvar estoque do site</button>
+      <small>Só esse estoque aparece no site. Geral e produção nunca. No balcão, só itens marcados um a um abaixo.</small>
     </div>
   </div>
   <div class="card" style="margin-bottom:12px"><h3 style="margin:0 0 8px">Cadastrar produto dentro do estoque</h3>
@@ -14636,9 +14641,19 @@ async function renderPadEstoque(tipo){
     const cols=filtroAtual?tipos.filter(t=>t.codigo===filtroAtual):tipos;
     el.innerHTML='<div class="tablewrap"><table><thead><tr><th>Produto</th>'+cols.map(t=>`<th class="num">${escaparHtmlIntegracao(t.nome.replace(/^Estoque\s+/,''))}</th>`).join('')+'<th class="num">Total</th><th>Situação</th></tr></thead><tbody>'
       +itens.map(i=>{const sit=i.total<=0?'Zerado':(i.estoque_minimo&&i.total<=i.estoque_minimo?'Baixo':'OK');
-        return `<tr><td>${escaparHtmlIntegracao(i.nome)}</td>`+cols.map(t=>`<td class="num">${Number((i.estoques||{})[t.codigo]||0)}</td>`).join('')+`<td class="num">${i.total}</td><td>${sit}</td></tr>`;}).join('')
+        return `<tr><td>${escaparHtmlIntegracao(i.nome)}<br><label style="font-size:12px"><input type="checkbox" ${i.mostrar_site?'checked':''} onchange="padEstMostrarSite(${i.produto_id},this.checked)"> mostrar no site</label></td>`+cols.map(t=>`<td class="num">${Number((i.estoques||{})[t.codigo]||0)}</td>`).join('')+`<td class="num">${i.total}</td><td>${sit}</td></tr>`;}).join('')
       +'</tbody></table></div>';
   }catch(e){ const el=document.getElementById('padEstLista'); if(el) el.innerHTML='<p>Não foi possível carregar o estoque.</p>'; }
+}
+async function padEstMostrarSite(produto_id,mostrar){
+  const r=await apiPOST('/api/producao/estoque/site/item',{produto_id,mostrar});
+  toast((r&&r.mensagem)||'Seleção do site salva.',(r&&r.sucesso)?undefined:'error');
+}
+async function padEstoqueSalvarSite(){
+  const codigo=(document.getElementById('padEstSite')||{}).value||'venda';
+  const r=await apiPOST('/api/producao/estoque/site',{codigo});
+  if(r&&r.sucesso){ window._estoqueSiteCache=r.estoque_site; toast(r.mensagem||'Estoque do site salvo.'); }
+  else toast((r&&r.erro)||'Não foi possível salvar o estoque do site.','error');
 }
 async function padEstoqueCriarTipo(){
   const nome=String((document.getElementById('padEstNovoNome')||{}).value||'').trim();
