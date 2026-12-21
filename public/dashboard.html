@@ -2648,7 +2648,7 @@ function requerConfirmacaoDeSenha(path){
   if(['/api/site/cliente/cadastro','/api/site/cliente/login','/api/site/pedido','/api/site/acesso'].includes(rota))return false;
   if(rota.startsWith('/api/grupo/'))return false; /* grupo/diretoria: a sessao ja autoriza; senha_diretoria e campo proprio */
   if(rota.startsWith('/api/assinatura/')||rota.startsWith('/api/plataforma/')||rota.startsWith('/api/ponte-edras/')||rota.startsWith('/api/conector-ia/')||rota.startsWith('/api/dois-fatores/'))return false; /* cobranca/ponte: ADM da empresa / allowlist da plataforma autorizam */
-  return /\/(salvar|criar|editar|excluir|arquivar|registrar|configurar|config|converter|decidir|estornar|cancelar|pagar|aprovar|transferir)$/.test(rota)||['/api/caixa/fechar','/api/tesouraria/fechar'].includes(rota)||['/api/agenda','/api/post-its','/api/pdv/usuario/ponto','/api/perfis-permissao','/api/integracoes/personalizadas','/api/funcionarios/permissao','/api/caixa/movimento','/api/controle-sistema/mensagem','/api/backup/configuracoes','/api/bot/config','/api/bot/regras','/api/master/bot-conhecimento/salvar','/api/master/bot-conhecimento/excluir','/api/master/empresas-pai/ativar','/api/master/empresas-pai/carteira','/api/fidelidade/ajustar','/api/admin/designar','/api/rh/ponto/acertar','/api/rh/abono-gancho'].includes(rota);
+  return /\/(salvar|criar|editar|excluir|arquivar|registrar|configurar|config|converter|decidir|estornar|cancelar|pagar|aprovar|transferir)$/.test(rota)||['/api/caixa/fechar','/api/tesouraria/fechar','/api/producao/estoque/entrada'].includes(rota)||['/api/agenda','/api/post-its','/api/pdv/usuario/ponto','/api/perfis-permissao','/api/integracoes/personalizadas','/api/funcionarios/permissao','/api/caixa/movimento','/api/controle-sistema/mensagem','/api/backup/configuracoes','/api/bot/config','/api/bot/regras','/api/master/bot-conhecimento/salvar','/api/master/bot-conhecimento/excluir','/api/master/empresas-pai/ativar','/api/master/empresas-pai/carteira','/api/fidelidade/ajustar','/api/admin/designar','/api/rh/ponto/acertar','/api/rh/abono-gancho'].includes(rota);
 }
 function temDadosUtilizaveis(payload){
   const ignorar=new Set(['matricula','funcionario_id','usuario','senha','senha_adm','senha_usuario','senha_confirmacao','__qrValidado']);
@@ -7628,7 +7628,7 @@ async function salvarRemessa(){
   if((tipo === 'produtos' || tipo === 'misto') && !itens.length){ toast('Informe ao menos um item.','error'); return; }
   for(const it of itens){ const pid = Number(it.produto_id ?? it.produtoId ?? it.product_id ?? it.id ?? 0); const qtd = Number(it.quantidade ?? it.qty ?? 0); if(!pid || !(qtd > 0)){ toast('Item inválido — todo item precisa de produto e quantidade maior que zero.','error'); return; } }
   const r = await apiPOST('/api/remessas/criar', {...userPayload(), tipo, destino_unidade_id:document.getElementById('rmDest').value, valor_malote:malote, itens, observacao:document.getElementById('rmObs').value});
-  if(r.sucesso){ toast('Remessa '+r.codigo+' enviada!'); fecharModalSeguro(); renderRemessas(); } else toast(r.erro||'Erro','error');
+  if(r.sucesso){ toast('Remessa '+r.codigo+' enviada!'); if(r.comprovante) baixarComprovanteEstoque(r.comprovante); fecharModalSeguro(); renderRemessas(); } else toast(r.erro||'Erro','error');
 }
 async function receberRemessa(codigo){ const a = (prompt('Assinatura de quem recebeu:') || '').trim(); if(!a){ toast('Informe a assinatura de quem recebeu na filial.','error'); return; } const r = await apiPOST('/api/remessas/receber', {...userPayload(), codigo, assinatura_recebedor:a}); if(r.sucesso){ toast('Recebida! Estoque atualizado.'); renderRemessas(); } else toast(r.erro||'Erro','error'); }
 /* ===== CONFIGURAÇÕES (só ADM) =====
@@ -14629,8 +14629,10 @@ async function balcaoTransferir(id,tipo){
   const para = tipo==='balcao' ? 'padaria' : 'balcao';
   const q=Number((document.getElementById('balcaoQtd_'+id)||{}).value||0);
   if(!confirm('Transferir '+q+' do estoque '+tipo+' para '+para+'?')) return;
-  const r=await fetch('/api/producao/estoque/transferir',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({produto_id:id,qtd:q,de:tipo,para})});
-  const d=await r.json().catch(()=>({})); alert(d.mensagem||d.erro||'Erro ao transferir.'); balcaoCarregar();
+  const d=await apiPOST('/api/producao/estoque/transferir',{produto_id:id,qtd:q,de:tipo,para});
+  alert((d&&d.mensagem)||(d&&d.erro)||'Erro ao transferir.');
+  if(d&&d.sucesso&&d.comprovante) baixarComprovanteEstoque(d.comprovante);
+  balcaoCarregar();
 }
 
 const PAD_ESTOQUE_TITULOS={cadastro:'Cadastrar Estoque',geral:'Estoque Geral',balcao:'Estoque Balcão',padaria:'Estoque Produção Padaria',venda:'Estoque Venda / Vitrine',consumo:'Estoque Consumo',almoxarifado:'Estoque Almoxarifado'};
@@ -14660,6 +14662,39 @@ async function atualizarMenuEstoquesDinamicos(){
   });
   if(window.lucide) lucide.createIcons();
 }
+
+/* Comprovante PDF de estoque (Leandro 21/12): entrada de NF e
+   movimentacao geram PDF no servidor; o funcionario salva ou imprime. */
+async function baixarComprovanteEstoque(comp){
+  const url=comp&&(comp.pdf_url||(comp.codigo?('/api/producao/estoque/comprovante/'+comp.codigo+'.pdf'):null));
+  if(!url) return;
+  try{
+    const headers={}; if(currentSessionToken) headers.Authorization='Bearer '+currentSessionToken;
+    const r=await fetch(apiUrl(url),{headers,cache:'no-store'});
+    if(!r.ok){ toast('Não foi possível baixar o comprovante PDF.','error'); return; }
+    const blob=await r.blob();
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(blob);
+    a.download=(comp.codigo||'comprovante')+'.pdf';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+    toast('Comprovante '+(comp.codigo||'')+' em PDF baixado — salve ou imprima.');
+  }catch(e){ toast('Não foi possível baixar o comprovante PDF.','error'); }
+}
+async function carregarComprovantesEstoque(){
+  const el=document.getElementById('padEstComprovantes'); if(!el) return;
+  try{
+    const r=await apiGET('/api/producao/estoque/comprovantes');
+    const lista=(r&&r.comprovantes)||[];
+    if(!lista.length){ el.innerHTML='<p><small>Nenhum comprovante ainda. Entrada de NF e movimentação geram o PDF aqui.</small></p>'; return; }
+    el.innerHTML=lista.slice(0,10).map(c=>{
+      const rotulo=c.tipo==='entrada_nf'?'Entrada NF '+((c.detalhes||{}).nf_entrada||''):(c.tipo==='movimentacao_filial'?'Movimentação para filial':'Movimentação de estoque');
+      const quando=String(c.criado_em||'').slice(0,16).replace('T',' ');
+      return `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:6px 0;border-top:1px solid var(--border,#ddd)"><span><b>${escaparHtmlIntegracao(c.codigo)}</b> — ${escaparHtmlIntegracao(rotulo)} · ${escaparHtmlIntegracao(quando)} · ${escaparHtmlIntegracao((c.usuario||{}).nome||'')}</span><button class="btn btn-sm" style="min-height:36px" onclick="baixarComprovanteEstoque({codigo:'${escaparHtmlIntegracao(c.codigo)}'})">Baixar PDF</button></div>`;
+    }).join('');
+  }catch(e){ el.innerHTML='<p><small>Não foi possível carregar os comprovantes.</small></p>'; }
+}
+
 async function renderPadEstoque(tipo){
   const c=document.getElementById('content'); if(!c) return;
   const tipos=await carregarTiposEstoque();
@@ -14748,7 +14783,9 @@ async function renderPadEstoque(tipo){
    <button class="btn" style="min-height:44px" onclick="showView('remessas')">Remessas para filial</button>
   </div><p><small>Usa o produto, a quantidade e a data da movimentação acima. Sai do estoque da matriz agora e entra na filial quando ela receber e assinar a remessa.</small></p></div>
   </div>
+  <div class="card" style="margin-bottom:12px"><h3 style="margin:0 0 8px">Comprovantes recentes (PDF)</h3><div id="padEstComprovantes">Carregando...</div><p><small>Entrada de NF finaliza com sua senha e gera o comprovante; movimentação gera com quem fez e quem autorizou. Baixe para salvar ou imprimir.</small></p></div>
   <div class="card"><h3 style="margin:0 0 8px">Posição / situação — ${escaparHtmlIntegracao(titulo)}</h3><div id="padEstLista">Carregando...</div></div>`;
+  carregarComprovantesEstoque();
   try{
     const [rp,rl]=await Promise.all([apiGET('/api/produtos'),apiGET('/api/producao/estoque/localizacao')]);
     if(rl&&rl.tipos&&rl.tipos.length) _tiposEstoqueCache=rl.tipos;
@@ -14874,8 +14911,13 @@ async function padEstoqueCadastrarProduto(){
     corpo.fornecedor_novo_cnpj=String((document.getElementById('padEstFornecedorCnpj')||{}).value||'').trim();
     if(corpo.fornecedor_novo_nome.length<2){ alert('Informe o nome do fornecedor novo ou selecione um existente.'); return; }
   } else if(selF) corpo.fornecedor_id=Number(selF);
+  if(qtd>0){
+    const senha=await pedirSenhaConfirmacaoCrud('Digite sua senha para confirmar a entrada da NF. O comprovante em PDF é gerado ao finalizar.');
+    if(!senha){ toast('Entrada cancelada: senha não informada.','error'); return; }
+    corpo.senha_usuario=senha;
+  }
   const r=await apiPOST('/api/producao/estoque/produto',corpo);
-  if(r&&r.sucesso){ toast(r.mensagem||'Produto cadastrado no estoque.'); renderPadEstoque(estoque_tipo); }
+  if(r&&r.sucesso){ toast(r.mensagem||'Produto cadastrado no estoque.'); if(r.comprovante) baixarComprovanteEstoque(r.comprovante); renderPadEstoque(estoque_tipo); }
   else toast((r&&r.erro)||'Não foi possível cadastrar o produto.','error');
 }
 async function padEstoqueEntrada(){
@@ -14887,8 +14929,9 @@ async function padEstoqueEntrada(){
   const data_movimentacao=(document.getElementById('padEstDataMov')||{}).value||'';
   if(!produto_id||!(qtd>0)){ alert('Escolha o produto e informe quantidade maior que zero.'); return; }
   if(!nf_entrada||!data_compra){ alert('Sem NF de entrada não cadastra estoque: informe a NF e a data da compra.'); return; }
-  const r=await fetch('/api/producao/estoque/entrada',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({produto_id,estoque_tipo,qtd,nf_entrada,data_compra,data_movimentacao})});
-  const d=await r.json().catch(()=>({})); alert(d.mensagem||d.erro||'Erro ao dar entrada.'); if(r.ok) renderPadEstoque(estoque_tipo);
+  const d=await apiPOST('/api/producao/estoque/entrada',{produto_id,estoque_tipo,qtd,nf_entrada,data_compra,data_movimentacao});
+  alert((d&&d.mensagem)||(d&&d.erro)||'Erro ao dar entrada.');
+  if(d&&d.sucesso){ if(d.comprovante) baixarComprovanteEstoque(d.comprovante); renderPadEstoque(estoque_tipo); }
 }
 async function padEstoqueTransferirFilial(){
   const produto_id=Number((document.getElementById('padMovProduto')||{}).value||0);
@@ -14898,7 +14941,7 @@ async function padEstoqueTransferirFilial(){
   if(!produto_id||!(qtd>0)){ alert('Escolha o produto e a quantidade para transferir para a filial.'); return; }
   if(!destino_unidade_id){ alert('Escolha a filial de destino — se não houver, cadastre a filial antes.'); return; }
   const r=await apiPOST('/api/remessas/criar',{tipo:'produtos',destino_unidade_id,itens:[{produto_id,quantidade:qtd}],data_movimentacao});
-  if(r&&r.sucesso){ toast(r.mensagem||('Transferência para filial criada: remessa '+r.codigo)); renderPadEstoque('geral'); }
+  if(r&&r.sucesso){ toast(r.mensagem||('Transferência para filial criada: remessa '+r.codigo)); if(r.comprovante) baixarComprovanteEstoque(r.comprovante); renderPadEstoque('geral'); }
   else toast((r&&r.erro)||'Não foi possível transferir para a filial.','error');
 }
 async function padEstoqueTransferir(){
@@ -14907,8 +14950,9 @@ async function padEstoqueTransferir(){
   const qtd=Number(((document.getElementById('padMovQtd')||document.getElementById('padEstQtd')||{}).value)||0);
   const data_movimentacao=(document.getElementById('padMovData')||{}).value||'';
   if(!produto_id||!(qtd>0)||de===para){ alert('Escolha produto, quantidade e estoques diferentes.'); return; }
-  const r=await fetch('/api/producao/estoque/transferir',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({produto_id,de,para,qtd,data_movimentacao})});
-  const d=await r.json().catch(()=>({})); alert(d.mensagem||d.erro||'Erro ao transferir.'); if(r.ok) renderPadEstoque(para);
+  const d=await apiPOST('/api/producao/estoque/transferir',{produto_id,de,para,qtd,data_movimentacao});
+  alert((d&&d.mensagem)||(d&&d.erro)||'Erro ao transferir.');
+  if(d&&d.sucesso){ if(d.comprovante) baixarComprovanteEstoque(d.comprovante); renderPadEstoque(para); }
 }
 
 async function renderSegmentoNovo(view, dentroDaAba){

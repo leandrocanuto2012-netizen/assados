@@ -1,0 +1,124 @@
+'use strict';
+/** Comprovantes PDF de estoque (Leandro 21/12/2026): entrada de NF
+ * finaliza com a senha de quem fez e gera PDF (data, horario, quem fez,
+ * NF); movimentacao entre estoques/unidades gera PDF com quem fez, quem
+ * autorizou, data e horario, para salvar ou imprimir. */
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const net = require('node:net'); const fs = require('node:fs');
+const os = require('node:os'); const path = require('node:path');
+const RAIZ = path.join(__dirname, '..');
+const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'assados-comprovantes-'));
+const DATA_FILE = path.join(DIR, 'data.json');
+const SENHA = 'teste-comprovante-123';
+let child = null, base = '', porta = 0, logs = '';
+const dormir = ms => new Promise(r => setTimeout(r, ms));
+function portaFree(){return new Promise((res,rej)=>{const s=net.createServer();s.on('error',rej);s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>res(p));});});}
+async function subir(){child=spawn(process.execPath,['server-supabase.js'],{cwd:RAIZ,env:{...process.env,PORT:String(porta),DATA_FILE,BACKUP_ENABLED:'false',SUPABASE_URL:'',SUPABASE_KEY:''},stdio:['ignore','pipe','pipe']});
+child.stdout.on('data',d=>logs+=d);child.stderr.on('data',d=>logs+=d);base=`http://127.0.0.1:${porta}`;
+const limite=Date.now()+20000;while(Date.now()<limite){if(child.exitCode!==null)throw new Error(logs);try{const r=await fetch(base+'/api/status');if(r.ok)return;}catch{}await dormir(150);}throw new Error(logs);}
+async function parar(){if(!child)return;const c=child;child=null;c.kill('SIGTERM');await new Promise(r=>{const t=setTimeout(()=>{try{c.kill('SIGKILL')}catch{}r()},4000);c.once('exit',()=>{clearTimeout(t);r()});});}
+async function api(caminho,{method='GET',body,token}={}){const h={};if(token)h.Authorization='Bearer '+token;if(body!==undefined)h['Content-Type']='application/json';
+const r=await fetch(base+caminho,{method,headers:h,body:body===undefined?undefined:JSON.stringify(body)});let j=null;try{j=await r.json()}catch{}
+assert.ok(r.status<500,caminho+' '+r.status+' '+JSON.stringify(j));return{status:r.status,json:j};}
+async function pdf(caminho,token){const h={};if(token)h.Authorization='Bearer '+token;
+const r=await fetch(base+caminho,{headers:h});const buf=Buffer.from(await r.arrayBuffer());
+return{status:r.status,tipo:r.headers.get('content-type')||'',disposicao:r.headers.get('content-disposition')||'',buf,texto:buf.toString('latin1')};}
+async function empresaNova(nome,email,matricula){
+  const cad=await api('/api/cadastro-empresa',{method:'POST',body:{nome_empresa:nome,nome_adm:'Adm '+nome,email,matricula,senha:SENHA,segmento:'padaria'}});
+  const login=await api('/api/login',{method:'POST',body:{nome_empresa:String(cad.json.empresa.id),matricula,senha:SENHA}});
+  assert.ok(login.json.token,JSON.stringify(login.json));
+  await api('/api/primeiro-acesso/concluir',{method:'POST',token:login.json.token,body:{segmento:'padaria',usar_padrao:true}});
+  return { id: cad.json.empresa.id, token: login.json.token, matricula };
+}
+before(async()=>{porta=await portaFree();await subir();});
+after(async()=>{await parar();fs.rmSync(DIR,{recursive:true,force:true});});
+
+test('entrada NF: sem senha ou senha errada nao credita; com senha gera comprovante PDF', async () => {
+  const emp=await empresaNova('Padaria Comprovante','comp@exemplo.com','ADM-COMP');
+  const {token}=emp;
+  // Cadastro com quantidade e NF sem senha: recusa e nao cadastra.
+  const semSenha=await api('/api/producao/estoque/produto',{method:'POST',token,body:{nome:'Farinha Comp',estoque_tipo:'geral',qtd:10,unidade:'kg',nf_entrada:'NF-COMP-1',data_compra:'2026-12-20'}});
+  assert.equal(semSenha.status,403,JSON.stringify(semSenha.json)); assert.match(semSenha.json.erro,/senha/i);
+  const senhaErrada=await api('/api/producao/estoque/produto',{method:'POST',token,body:{nome:'Farinha Comp',estoque_tipo:'geral',qtd:10,unidade:'kg',nf_entrada:'NF-COMP-1',data_compra:'2026-12-20',senha_usuario:'errada'}});
+  assert.equal(senhaErrada.status,403);
+  let lista=await api('/api/produtos',{token});
+  assert.ok(!lista.json.produtos.some(p=>p.nome==='Farinha Comp'),'nada cadastrou sem senha');
+  // Com a senha certa: credita e gera comprovante.
+  const ok=await api('/api/producao/estoque/produto',{method:'POST',token,body:{nome:'Farinha Comp',estoque_tipo:'geral',qtd:10,unidade:'kg',nf_entrada:'NF-COMP-1',data_compra:'2026-12-20',senha_usuario:SENHA}});
+  assert.equal(ok.json.sucesso,true,JSON.stringify(ok.json));
+  assert.ok(ok.json.comprovante&&ok.json.comprovante.codigo.startsWith('COMP-ENT-'),JSON.stringify(ok.json.comprovante));
+  assert.equal(ok.json.comprovante.tipo,'entrada_nf');
+  assert.equal(ok.json.comprovante.detalhes.nf_entrada,'NF-COMP-1');
+  assert.equal(ok.json.comprovante.usuario.matricula,'ADM-COMP');
+  const pid=ok.json.produto.id;
+  // Entrada nova sem senha nao credita de novo.
+  assert.equal((await api('/api/producao/estoque/entrada',{method:'POST',token,body:{produto_id:pid,qtd:5,estoque_tipo:'geral',nf_entrada:'NF-COMP-2',data_compra:'2026-12-21'}})).status,403);
+  let loc=await api('/api/producao/estoque/localizacao',{token});
+  assert.equal(loc.json.itens.find(i=>i.nome==='Farinha Comp').total,10);
+  // PDF: sem login 401, com login 200 PDF com NF, quem fez, data e horario.
+  assert.equal((await pdf(ok.json.comprovante.pdf_url)).status,401);
+  const doc=await pdf(ok.json.comprovante.pdf_url,token);
+  assert.equal(doc.status,200); assert.match(doc.tipo,/application\/pdf/);
+  assert.match(doc.disposicao,/attachment/);
+  assert.ok(doc.texto.startsWith('%PDF-1.4'));
+  for(const trecho of ['Comprovante de entrada de nota fiscal','NF-COMP-1','Farinha Comp','Entrada feita por:','ADM-COMP','Data:','Horário:','Autorizado por:'])
+    assert.ok(doc.texto.includes(trecho),trecho);
+  // Codigo inexistente 404; outra empresa nao baixa o comprovante.
+  assert.equal((await pdf('/api/producao/estoque/comprovante/COMP-ENT-00000000-9999.pdf',token)).status,404);
+  const outra=await empresaNova('Padaria Outra','outra@exemplo.com','ADM-OUTRA');
+  assert.equal((await pdf(ok.json.comprovante.pdf_url,outra.token)).status,404);
+  const listaComp=await api('/api/producao/estoque/comprovantes',{token});
+  assert.ok(listaComp.json.comprovantes.some(c=>c.codigo===ok.json.comprovante.codigo));
+  assert.equal((await api('/api/producao/estoque/comprovantes')).status,401);
+  globalThis.__comp={...emp,pid};
+});
+
+test('movimentacao entre estoques: senha, quem autoriza e PDF', async () => {
+  const {token,pid,matricula}=globalThis.__comp;
+  // Sem senha nao movimenta.
+  assert.equal((await api('/api/producao/estoque/transferir',{method:'POST',token,body:{produto_id:pid,de:'geral',para:'balcao',qtd:3}})).status,403);
+  assert.equal((await api('/api/producao/estoque/transferir',{method:'POST',token,body:{produto_id:pid,de:'geral',para:'balcao',qtd:3,senha_usuario:'errada'}})).status,403);
+  // Quem autoriza inexistente ou com senha errada: recusa sem mover.
+  assert.equal((await api('/api/producao/estoque/transferir',{method:'POST',token,body:{produto_id:pid,de:'geral',para:'balcao',qtd:3,senha_usuario:SENHA,autorizador_matricula:'NAO-EXISTE',autorizador_senha:SENHA}})).status,403);
+  assert.equal((await api('/api/producao/estoque/transferir',{method:'POST',token,body:{produto_id:pid,de:'geral',para:'balcao',qtd:3,senha_usuario:SENHA,autorizador_matricula:matricula,autorizador_senha:'errada'}})).status,403);
+  let loc=await api('/api/producao/estoque/localizacao',{token});
+  let it=loc.json.itens.find(i=>i.nome==='Farinha Comp');
+  assert.equal(it.estoques.geral,10); assert.equal(it.estoques.balcao||0,0);
+  // Com senha e autorizador: movimenta e gera comprovante.
+  const tr=await api('/api/producao/estoque/transferir',{method:'POST',token,body:{produto_id:pid,de:'geral',para:'balcao',qtd:3,data_movimentacao:'2026-12-21',senha_usuario:SENHA,autorizador_matricula:matricula,autorizador_senha:SENHA}});
+  assert.equal(tr.json.sucesso,true,JSON.stringify(tr.json));
+  assert.ok(tr.json.comprovante.codigo.startsWith('COMP-MOV-'));
+  assert.equal(tr.json.comprovante.tipo,'movimentacao');
+  assert.equal(tr.json.comprovante.autorizador.matricula,matricula);
+  loc=await api('/api/producao/estoque/localizacao',{token});
+  it=loc.json.itens.find(i=>i.nome==='Farinha Comp');
+  assert.equal(it.estoques.geral,7); assert.equal(it.estoques.balcao,3);
+  const doc=await pdf(tr.json.comprovante.pdf_url,token);
+  assert.equal(doc.status,200); assert.ok(doc.texto.startsWith('%PDF-1.4'));
+  for(const trecho of ['Comprovante de movimentação de estoque','Movimentação feita por:','Autorizado por:','Estoque Geral','Estoque Balcão','2026-12-21'])
+    assert.ok(doc.texto.includes(trecho),trecho);
+});
+
+test('movimentacao para filial: remessa com senha gera comprovante PDF', async () => {
+  const {token,pid}=globalThis.__comp;
+  const filial=await api('/api/unidades/salvar',{method:'POST',token,body:{nome:'Filial Comp',tipo:'filial'}});
+  assert.equal(filial.json.sucesso,true,JSON.stringify(filial.json));
+  const unidades=await api('/api/unidades',{token});
+  const filialId=(unidades.json.unidades.find(u=>u.nome==='Filial Comp')||{}).id; assert.ok(filialId);
+  // Sem senha nao cria remessa.
+  assert.equal((await api('/api/remessas/criar',{method:'POST',token,body:{tipo:'produtos',destino_unidade_id:filialId,itens:[{produto_id:pid,quantidade:2}],data_movimentacao:'2026-12-21'}})).status,403);
+  const rem=await api('/api/remessas/criar',{method:'POST',token,body:{tipo:'produtos',destino_unidade_id:filialId,itens:[{produto_id:pid,quantidade:2,nome:'Farinha Comp'}],data_movimentacao:'2026-12-21',senha_usuario:SENHA}});
+  assert.equal(rem.json.sucesso,true,JSON.stringify(rem.json));
+  assert.ok(rem.json.comprovante.codigo.startsWith('COMP-MOV-'));
+  assert.equal(rem.json.comprovante.tipo,'movimentacao_filial');
+  const doc=await pdf(rem.json.comprovante.pdf_url,token);
+  assert.equal(doc.status,200);
+  for(const trecho of ['Comprovante de movimentação para filial','Filial Comp',rem.json.codigo,'Movimentação feita por:','Autorizado por:'])
+    assert.ok(doc.texto.includes(trecho),trecho);
+  // Tela: download do PDF e comprovantes recentes visiveis no dashboard.
+  const html=fs.readFileSync(path.join(RAIZ,'public','dashboard.html'),'utf8');
+  for(const trecho of ['baixarComprovanteEstoque','Comprovantes recentes (PDF)','carregarComprovantesEstoque','Digite sua senha para confirmar a entrada da NF'])
+    assert.ok(html.includes(trecho),trecho);
+});

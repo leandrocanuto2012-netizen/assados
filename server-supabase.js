@@ -14680,6 +14680,146 @@ function tiposEstoque(req) {
     .map(e => nomes[e.codigo] ? { ...e, nome: nomes[e.codigo] } : e);
 }
 function tipoEstoqueValido(req, codigo) { return tiposEstoque(req).some(e => e.codigo === String(codigo || '')); }
+
+// Comprovantes PDF de estoque (Leandro 21/12): entrada de NF finalizada
+// com a senha de quem fez gera comprovante PDF (data, horario, quem fez,
+// NF); movimentacao entre estoques/unidades efetivada gera comprovante
+// com quem movimentou, quem autorizou, data e horario. O funcionario
+// salva o arquivo ou imprime. Registro por empresa em
+// configuracoes_sistema; PDF gerado no servidor, sem biblioteca nova.
+function textoPdfSeguro(v) {
+  return String(v == null ? '' : v)
+    .replace(/[—–]/g, '-').replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/•/g, '-')
+    .replace(/[^\x20-\x7E\xA0-\xFF]/g, '?')
+    .replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+}
+function gerarPdfComprovante(linhas) {
+  const porPagina = 40;
+  const paginas = [];
+  for (let i = 0; i < linhas.length; i += porPagina) paginas.push(linhas.slice(i, i + porPagina));
+  if (!paginas.length) paginas.push([]);
+  const objetos = [];
+  const add = corpo => { objetos.push(corpo); return objetos.length; };
+  const fonte = add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
+  const fonteNegrito = add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
+  const idsPaginas = [];
+  paginas.forEach(pagina => {
+    let y = 792; const comandos = [];
+    pagina.forEach(l => {
+      const tamanho = l.tamanho || 12;
+      comandos.push('BT /' + (l.negrito ? 'F2' : 'F1') + ' ' + tamanho + ' Tf 48 ' + y + ' Td (' + textoPdfSeguro(l.texto) + ') Tj ET');
+      y -= (tamanho + 8);
+    });
+    const conteudo = comandos.join('\n');
+    const idConteudo = add('<< /Length ' + Buffer.byteLength(conteudo, 'latin1') + ' >>\nstream\n' + conteudo + '\nendstream');
+    idsPaginas.push(add('<< /Type /Page /Parent 0 0 R /MediaBox [0 0 595 842] /Contents ' + idConteudo + ' 0 R /Resources << /Font << /F1 ' + fonte + ' 0 R /F2 ' + fonteNegrito + ' 0 R >> >> >>'));
+  });
+  const idPaginas = add('<< /Type /Pages /Kids [' + idsPaginas.map(id => id + ' 0 R').join(' ') + '] /Count ' + idsPaginas.length + ' >>');
+  idsPaginas.forEach(id => { objetos[id - 1] = objetos[id - 1].replace('/Parent 0 0 R', '/Parent ' + idPaginas + ' 0 R'); });
+  const idCatalogo = add('<< /Type /Catalog /Pages ' + idPaginas + ' 0 R >>');
+  let pdf = '%PDF-1.4\n'; const offsets = [];
+  objetos.forEach((corpo, i) => { offsets.push(Buffer.byteLength(pdf, 'latin1')); pdf += (i + 1) + ' 0 obj\n' + corpo + '\nendobj\n'; });
+  const inicioXref = Buffer.byteLength(pdf, 'latin1');
+  pdf += 'xref\n0 ' + (objetos.length + 1) + '\n0000000000 65535 f \n';
+  offsets.forEach(o => { pdf += String(o).padStart(10, '0') + ' 00000 n \n'; });
+  pdf += 'trailer\n<< /Size ' + (objetos.length + 1) + ' /Root ' + idCatalogo + ' 0 R >>\nstartxref\n' + inicioXref + '\n%%EOF';
+  return Buffer.from(pdf, 'latin1');
+}
+function comprovantesEstoque(req) {
+  const lista = lerJSONConfig('comprovantes_estoque', [], empresaIdDe(req));
+  return Array.isArray(lista) ? lista.filter(c => c && c.codigo) : [];
+}
+function registrarComprovanteEstoque(req, tipo, confirmacao, detalhes) {
+  const lista = comprovantesEstoque(req);
+  const prefixo = 'COMP-' + (tipo === 'entrada_nf' ? 'ENT' : 'MOV') + '-' + hoje().replace(/-/g, '') + '-';
+  let maior = 0;
+  lista.forEach(c => { if (String(c.codigo).startsWith(prefixo)) maior = Math.max(maior, Number(String(c.codigo).slice(prefixo.length)) || 0); });
+  const codigo = prefixo + String(maior + 1).padStart(4, '0');
+  const empresa = (DB.empresas || []).find(e => Number(e.id) === empresaIdDe(req)) || {};
+  const comp = { codigo, tipo, criado_em: agora(), empresa_nome: empresa.nome || '',
+    usuario: confirmacao.usuario, autorizador: confirmacao.autorizador, detalhes: detalhes || {} };
+  lista.push(comp);
+  salvarJSONConfig('comprovantes_estoque', lista.slice(-500), empresaIdDe(req));
+  return { ...comp, pdf_url: '/api/producao/estoque/comprovante/' + codigo + '.pdf' };
+}
+function linhasComprovanteEstoque(comp) {
+  const d = comp.detalhes || {};
+  const titulo = comp.tipo === 'entrada_nf' ? 'Comprovante de entrada de nota fiscal'
+    : (comp.tipo === 'movimentacao_filial' ? 'Comprovante de movimentação para filial' : 'Comprovante de movimentação de estoque');
+  const linhas = [
+    { texto: 'LcA-ERP', tamanho: 11 },
+    { texto: titulo, tamanho: 17, negrito: true },
+    { texto: 'Comprovante: ' + comp.codigo, tamanho: 12 },
+    { texto: 'Empresa: ' + (comp.empresa_nome || '-'), tamanho: 12 },
+    { texto: 'Data: ' + dataBR(comp.criado_em) + '   Horário: ' + horaSegSP(comp.criado_em), tamanho: 12 },
+    { texto: '', tamanho: 8 }
+  ];
+  const rotulos = { nf_entrada: 'NF de entrada', data_compra: 'Data da compra (NF)', data_movimentacao: 'Data da movimentação',
+    produto: 'Produto', quantidade: 'Quantidade', estoque_destino: 'Estoque de destino', saldo_destino: 'Saldo no destino',
+    saldo_geral: 'Saldo no estoque geral', fornecedor: 'Fornecedor', de: 'Estoque de origem', para: 'Estoque de destino',
+    remessa: 'Remessa', filial_destino: 'Filial de destino', itens: 'Itens', valor: 'Valor' };
+  Object.entries(d).forEach(([chave, valor]) => {
+    if (valor == null || valor === '' || chave === 'produto_id') return;
+    const texto = Array.isArray(valor) ? valor.join('; ') : String(valor);
+    linhas.push({ texto: (rotulos[chave] || chave) + ': ' + texto, tamanho: 12 });
+  });
+  linhas.push({ texto: '', tamanho: 8 });
+  linhas.push({ texto: (comp.tipo === 'entrada_nf' ? 'Entrada feita por: ' : 'Movimentação feita por: ')
+    + ((comp.usuario || {}).nome || '-') + ' (matrícula ' + ((comp.usuario || {}).matricula || '-') + ')', tamanho: 12 });
+  linhas.push({ texto: 'Autorizado por: ' + ((comp.autorizador || {}).nome || '-')
+    + ' (matrícula ' + ((comp.autorizador || {}).matricula || '-') + ')'
+    + ((comp.autorizador || {}).mesmo_usuario ? ' — o próprio usuário, confirmado com a senha dele' : ''), tamanho: 12 });
+  linhas.push({ texto: '', tamanho: 8 });
+  linhas.push({ texto: 'Assinatura: ________________________________________', tamanho: 12 });
+  return linhas;
+}
+// Senha de quem faz + quem autoriza (Leandro 21/12): a entrada da NF e a
+// movimentacao so efetivam com a senha do usuario da sessao; quem
+// autoriza e opcional (matricula + senha de ADM/gerente) — sem ele, quem
+// autoriza e o proprio usuario e o comprovante diz isso. Senha errada
+// recusa sem gravar nada e sem derrubar a sessao.
+function confirmarOperacaoEstoque(req, res, rotulo) {
+  const b = req.body || {};
+  const senha = cabecalhoConfirmacao(req, ['x-confirm-password']) || String(b.senha_usuario || b.senha || '');
+  if (!senha) { responderErro(res, 403, 'Digite sua senha para confirmar ' + rotulo + '. Nada foi gravado.'); return null; }
+  const funcionario = (DB.funcionarios || []).find(f => req.usuario && String(f.id) === String(req.usuario.id)
+    && (Number(f.empresa_id || EMPRESA_PADRAO) === empresaIdDe(req)
+      || (req.usuario.master === true && ehMasterFuncionario(f))) && f.status !== 'INATIVO');
+  if (!funcionario || !verificarSenha(funcionario.senha_hash, senha)) {
+    responderErro(res, 403, 'Senha incorreta — nada foi gravado.'); return null;
+  }
+  const usuario = { nome: (req.usuario || {}).nome || funcionario.nome || '', matricula: (req.usuario || {}).matricula || funcionario.matricula || '' };
+  const matAut = String(b.autorizador_matricula || '').trim();
+  const senhaAut = String(b.autorizador_senha || '');
+  if (senhaAut && !matAut) { responderErro(res, 400, 'Informe a matrícula de quem autoriza junto com a senha dele.'); return null; }
+  if (!matAut) return { usuario, autorizador: { ...usuario, mesmo_usuario: true } };
+  const aut = daEmpresa(req, DB.funcionarios || []).find(f => f.status !== 'INATIVO'
+    && String(f.matricula || '').toLowerCase() === matAut.toLowerCase());
+  if (!aut || !(ehAdministrador(aut) || Number(aut.nivel_permissao || 0) >= 5)) {
+    responderErro(res, 403, 'Quem autoriza precisa ser ADM ou gerente desta empresa. Nada foi gravado.'); return null;
+  }
+  if (!senhaAut || !verificarSenha(aut.senha_hash, senhaAut)) {
+    responderErro(res, 403, 'Senha de quem autoriza incorreta — nada foi gravado.'); return null;
+  }
+  return { usuario, autorizador: { nome: aut.nome || '', matricula: aut.matricula || '' } };
+}
+app.get('/api/producao/estoque/comprovantes', (req, res) => {
+  if (!req.usuario) return responderErro(res, 401, 'Faça login para continuar.');
+  res.json({ sucesso: true, comprovantes: comprovantesEstoque(req).slice(-50).reverse()
+    .map(c => ({ ...c, pdf_url: '/api/producao/estoque/comprovante/' + c.codigo + '.pdf' })) });
+});
+app.get('/api/producao/estoque/comprovante/:codigo', (req, res) => {
+  if (!req.usuario) return responderErro(res, 401, 'Faça login para continuar.');
+  const codigo = String(req.params.codigo || '').replace(/\.pdf$/i, '');
+  const comp = comprovantesEstoque(req).find(c => c.codigo === codigo);
+  if (!comp) return responderErro(res, 404, 'Comprovante não encontrado nesta empresa.');
+  const pdf = gerarPdfComprovante(linhasComprovanteEstoque(comp));
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', 'attachment; filename="' + codigo + '.pdf"');
+  res.setHeader('Content-Length', pdf.length);
+  res.end(pdf);
+});
+
 app.get('/api/producao/estoque/tipos', (req, res) => {
   if (!req.usuario) return responderErro(res, 401, 'Faça login para continuar.');
   res.json({ sucesso: true, tipos: tiposEstoque(req), estoque_site: estoqueSiteCodigo(empresaIdDe(req)) });
@@ -14850,6 +14990,9 @@ app.post('/api/producao/estoque/produto', (req, res) => {
   let nfInfo = null;
   if (qtd > 0) { nfInfo = validarNFEntrada(b); if (nfInfo.erro) return responderErro(res, 400, nfInfo.erro);
     if (nfDuplicada(req, nfInfo.nf, null, nome)) return responderErro(res, 409, 'NF ' + nfInfo.nf + ' já deu entrada deste produto — entrada duplicada recusada.'); }
+  // Entrada de NF finaliza com a senha de quem fez (Leandro 21/12).
+  let confirmacaoEntrada = null;
+  if (qtd > 0) { confirmacaoEntrada = confirmarOperacaoEstoque(req, res, 'a entrada da NF'); if (!confirmacaoEntrada) return; }
   // Fornecedor: seleciona existente ou cadastra na hora, sem sair do
   // cadastro do produto (Leandro 21/12). Nome repetido reusa o existente.
   const normNome = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/\s+/g, ' ');
@@ -14887,18 +15030,23 @@ app.post('/api/producao/estoque/produto', (req, res) => {
   }
   if (tipoProduto) prod.tipo_produto = tipoProduto;
   if (fornecedor) { prod.fornecedor_id = fornecedor.id; prod.fornecedor_nome = fornecedor.nome; }
-  let linha;
+  let linha; let comprovante = null;
+  const rotulo = (tiposEstoque(req).find(e => e.codigo === tipo) || {}).nome || tipo;
   if (qtd > 0) { linha = creditarEntradaNF(req, prod, tipo, qtd, nfInfo).destino;
     registrarEntradaNF(req, { nf: nfInfo.nf, data_compra: nfInfo.data_compra, data_movimentacao: nfInfo.data_movimentacao, produto_id: prod.id, produto_nome: prod.nome, qtd, estoque_tipo: tipo });
+    comprovante = registrarComprovanteEstoque(req, 'entrada_nf', confirmacaoEntrada,
+      { nf_entrada: nfInfo.nf, data_compra: nfInfo.data_compra, data_movimentacao: nfInfo.data_movimentacao,
+        produto: prod.nome, produto_id: prod.id, quantidade: qtd, estoque_destino: rotulo, saldo_destino: linha.qty,
+        fornecedor: fornecedor ? fornecedor.nome : null });
   } else linha = linhaEstoqueTipo(req, prod, tipo);
   saveDB();
-  const rotulo = (tiposEstoque(req).find(e => e.codigo === tipo) || {}).nome || tipo;
   res.json({ sucesso: true, produto: { id: prod.id, nome: prod.nome, sku: prod.sku, tipo_produto: prod.tipo_produto || null }, ja_existia: jaExistia,
     fornecedor: fornecedor ? { id: fornecedor.id, nome: fornecedor.nome } : null, fornecedor_criado: fornecedorCriado,
-    estoque_tipo: tipo, qtd, saldo: linha.qty, nf_entrada: nfInfo ? nfInfo.nf : null, data_compra: nfInfo ? nfInfo.data_compra : null, data_movimentacao: nfInfo ? nfInfo.data_movimentacao : null,
+    estoque_tipo: tipo, qtd, saldo: linha.qty, nf_entrada: nfInfo ? nfInfo.nf : null, data_compra: nfInfo ? nfInfo.data_compra : null, data_movimentacao: nfInfo ? nfInfo.data_movimentacao : null, comprovante,
     mensagem: (jaExistia ? 'Produto ' + prod.nome + ' já existia — reaproveitado, sem duplicar. ' : 'Produto ' + nome + ' cadastrado ')
       + 'dentro do ' + rotulo + ' com ' + qtd + ' em estoque (saldo ' + linha.qty + ').'
-      + (fornecedor ? ' Fornecedor: ' + fornecedor.nome + (fornecedorCriado ? ' (cadastrado agora).' : '.') : '') });
+      + (fornecedor ? ' Fornecedor: ' + fornecedor.nome + (fornecedorCriado ? ' (cadastrado agora).' : '.') : '')
+      + (comprovante ? ' Comprovante ' + comprovante.codigo + ' gerado em PDF.' : '') });
 });
 app.post('/api/producao/estoque/entrada', (req, res) => {
   if (!req.usuario) return responderErro(res, 401, 'Faça login para continuar.');
@@ -14913,14 +15061,21 @@ app.post('/api/producao/estoque/entrada', (req, res) => {
   const nfInfo = validarNFEntrada(b);
   if (nfInfo.erro) return responderErro(res, 400, nfInfo.erro);
   if (nfDuplicada(req, nfInfo.nf, prod.id, prod.nome)) return responderErro(res, 409, 'NF ' + nfInfo.nf + ' já deu entrada de ' + prod.nome + ' — entrada duplicada recusada, nada foi creditado de novo.');
+  const confirmacao = confirmarOperacaoEstoque(req, res, 'a entrada da NF');
+  if (!confirmacao) return;
   const { geral, destino } = creditarEntradaNF(req, prod, tipo, qtd, nfInfo);
   registrarEntradaNF(req, { nf: nfInfo.nf, data_compra: nfInfo.data_compra, data_movimentacao: nfInfo.data_movimentacao, produto_id: prod.id, produto_nome: prod.nome, qtd, estoque_tipo: tipo });
-  saveDB();
   const rotulo = (tiposEstoque(req).find(e => e.codigo === tipo) || {}).nome || tipo;
-  res.json({ sucesso: true, estoque_tipo: tipo, qtd, saldo: destino.qty, saldo_geral: geral.qty,
+  const comprovante = registrarComprovanteEstoque(req, 'entrada_nf', confirmacao,
+    { nf_entrada: nfInfo.nf, data_compra: nfInfo.data_compra, data_movimentacao: nfInfo.data_movimentacao,
+      produto: prod.nome, produto_id: prod.id, quantidade: qtd, estoque_destino: rotulo,
+      saldo_destino: destino.qty, saldo_geral: geral.qty, fornecedor: prod.fornecedor_nome || null });
+  saveDB();
+  res.json({ sucesso: true, estoque_tipo: tipo, qtd, saldo: destino.qty, saldo_geral: geral.qty, comprovante,
     nf_entrada: nfInfo.nf, data_compra: nfInfo.data_compra, data_movimentacao: nfInfo.data_movimentacao,
     mensagem: 'NF ' + nfInfo.nf + ' (compra ' + nfInfo.data_compra + ', movimentação ' + nfInfo.data_movimentacao + '): entrada de ' + qtd + ' de ' + prod.nome
-      + ' creditada no estoque geral' + (tipo === 'geral' ? '.' : ' e alocada no ' + rotulo + ' (saldo ' + destino.qty + ').') });
+      + ' creditada no estoque geral' + (tipo === 'geral' ? '.' : ' e alocada no ' + rotulo + ' (saldo ' + destino.qty + ').')
+      + ' Comprovante ' + comprovante.codigo + ' gerado em PDF.' });
 });
 app.post('/api/producao/estoque/fatiar', (req, res) => {
   // Fatiou 1kg de presunto/queijo ou abriu vidro de maionese: sai do
@@ -14949,6 +15104,7 @@ app.post('/api/producao/estoque/fatiar', (req, res) => {
     mensagem: prod.nome + ': ' + embalagens + ' kg/embalagem do geral viraram ' + creditar + 'g no estoque temporário ' + tipo + ', até acabar.' });
 });
 app.post('/api/producao/estoque/transferir', (req, res) => {
+  if (!req.usuario) return responderErro(res, 401, 'Faça login para continuar.');
   const produto_id = req.body && req.body.produto_id;
   const prod = daEmpresa(req, DB.produtos || []).find(p => String(p.id) === String(produto_id));
   if (!prod) return res.status(404).json({ sucesso: false, erro: 'Produto não encontrado nesta empresa.' });
@@ -14965,14 +15121,20 @@ app.post('/api/producao/estoque/transferir', (req, res) => {
   const origem = linhasEstoqueTipo(req, produto_id, de).filter(e => Number(e.qty || 0) > 0);
   const disponivel = origem.reduce((s, e) => s + Number(e.qty || 0), 0);
   if (disponivel < qtd) return res.status(409).json({ sucesso: false, erro: 'Estoque de ' + de + ' tem só ' + disponivel + '. Nada foi transferido.' });
+  const confirmacao = confirmarOperacaoEstoque(req, res, 'a movimentação');
+  if (!confirmacao) return;
   let rest = qtd;
   origem.forEach(e => { if (rest <= 0) return; const b = Math.min(rest, Number(e.qty || 0)); e.qty = Number(e.qty || 0) - b; rest -= b; registrarMovimento('SAIDA', e, b, 'TRANSFERENCIA_ESTOQUE_' + de.toUpperCase() + '_' + para.toUpperCase(), { data_movimentacao: dataMov }); });
   let dest = daEmpresa(req, DB.estoque || []).find(e => String(e.produto_id) === String(produto_id) && String(e.estoque_tipo || '') === para);
   if (!dest) { dest = { id: nextId('estoque'), produto_id: prod.id, produto_nome: prod.nome, sku: prod.sku, qty: 0, valor_unitario: prod.custo || 0, unidade_id: 1, estoque_tipo: para === 'geral' ? null : para, temporario: para !== 'geral', lote: para.toUpperCase() + '-' + hoje(), data_validade: null }; DB.estoque.push(carimbarEmpresa(req, dest)); }
   dest.qty = Number(dest.qty || 0) + qtd;
   registrarMovimento('ENTRADA', dest, qtd, 'TRANSFERENCIA_ESTOQUE_' + de.toUpperCase() + '_' + para.toUpperCase(), { data_movimentacao: dataMov });
+  const nomeEstoque = c => (tiposEstoque(req).find(e => e.codigo === c) || {}).nome || c;
+  const comprovante = registrarComprovanteEstoque(req, 'movimentacao', confirmacao,
+    { produto: prod.nome, produto_id: prod.id, quantidade: qtd, de: nomeEstoque(de), para: nomeEstoque(para),
+      data_movimentacao: dataMov, saldo_destino: dest.qty });
   saveDB();
-  res.json({ sucesso: true, data_movimentacao: dataMov, mensagem: 'Transferidos ' + qtd + ' de ' + prod.nome + ' de ' + de + ' para ' + para + ' (movimentação ' + dataMov + ').', estoques: { geral: daEmpresa(req, DB.estoque || []).filter(e => String(e.produto_id) === String(produto_id) && (!e.estoque_tipo || e.estoque_tipo === 'geral')).reduce((s,e)=>s+Number(e.qty||0),0), balcao: saldoTipo(req, produto_id, 'balcao'), padaria: saldoTipo(req, produto_id, 'padaria') } });
+  res.json({ sucesso: true, data_movimentacao: dataMov, comprovante, mensagem: 'Transferidos ' + qtd + ' de ' + prod.nome + ' de ' + de + ' para ' + para + ' (movimentação ' + dataMov + '). Comprovante ' + comprovante.codigo + ' gerado em PDF.', estoques: { geral: daEmpresa(req, DB.estoque || []).filter(e => String(e.produto_id) === String(produto_id) && (!e.estoque_tipo || e.estoque_tipo === 'geral')).reduce((s,e)=>s+Number(e.qty||0),0), balcao: saldoTipo(req, produto_id, 'balcao'), padaria: saldoTipo(req, produto_id, 'padaria') } });
 });
 
 // ===== PRODUTO FINAL / CALCULADORA (Leandro 21/12) =====
@@ -16990,6 +17152,8 @@ app.post('/api/remessas/criar', (req, res) => {
     if (!it.produto_id || !(it.quantidade > 0)) return res.status(400).json({ sucesso: false, erro: 'Item inválido — todo item precisa de produto e quantidade maior que zero.' });
     if (!daEmpresa(req, DB.produtos || []).some(p => String(p.id) === String(it.produto_id))) return res.status(400).json({ sucesso: false, erro: 'Produto ' + it.produto_id + ' não encontrado no cadastro.' });
   }
+  const confirmacao = confirmarOperacaoEstoque(req, res, 'a movimentação para a filial');
+  if (!confirmacao) return;
   const codigo = proximoCodigoRemessa();
   // A remessa sai do estoque da MATRIZ na hora do envio: se não houver
   // estoque suficiente, nada é criado (a remessa não nasce sem lastro).
@@ -17003,9 +17167,13 @@ app.post('/api/remessas/criar', (req, res) => {
   const u = req.usuario || {};
   const rem = { id: nextId('remessas'), codigo, origem_unidade_id: origemMatrizId, destino_unidade_id: Number(destino.id), tipo, itens, valor: valorMalote, valor_malote: valorMalote, observacao: String(b.observacao || '').slice(0, 500), status: 'enviada', data_movimentacao: dataMovRem, data_envio: dataMovRem === hoje() ? agora() : dataMovRem + 'T15:00:00.000Z', responsavel_envio_id: u.matricula || u.id || '', responsavel_envio_nome: u.nome || '', estoque_baixado: itens.length > 0, estoque_recebido: false };
   DB.remessas.push(carimbarEmpresa(req, rem));
+  const comprovante = registrarComprovanteEstoque(req, 'movimentacao_filial', confirmacao,
+    { remessa: codigo, filial_destino: destino.nome, data_movimentacao: dataMovRem,
+      itens: itens.map(it => it.quantidade + ' x ' + (it.nome || ('produto ' + it.produto_id))),
+      valor: valorMalote > 0 ? valorMalote : null });
   saveDB();
-  res.json({ sucesso: true, codigo, data_movimentacao: dataMovRem, destino_unidade_id: rem.destino_unidade_id,
-    mensagem: 'Transferência para a filial ' + destino.nome + ' criada (remessa ' + codigo + ', movimentação ' + dataMovRem + '). O estoque sai da matriz agora e entra na filial quando ela receber e assinar.' });
+  res.json({ sucesso: true, codigo, data_movimentacao: dataMovRem, destino_unidade_id: rem.destino_unidade_id, comprovante,
+    mensagem: 'Transferência para a filial ' + destino.nome + ' criada (remessa ' + codigo + ', movimentação ' + dataMovRem + '). O estoque sai da matriz agora e entra na filial quando ela receber e assinar. Comprovante ' + comprovante.codigo + ' gerado em PDF.' });
 });
 app.post('/api/remessas/receber', (req, res) => {
   const codigo = String(req.body?.codigo || '').trim();
