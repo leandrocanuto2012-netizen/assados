@@ -75,10 +75,15 @@ const MODULOS_POR_ROLE = {
   zelador: ['cond-manutencao', 'cond-areas', 'cond-unidades', 'checklists', 'chamados', 'ponto-usuario'],
   'gerente-locacao': [...MODULOS_IMOBILIARIA, 'corretores', 'clientes', 'crm', 'clientes-crm', 'crm_leads', 'contas', 'financeiro', 'agenda', 'ponto'],
   'corretor-imobiliario': ['imob-imoveis', 'imob-pessoas', 'imob-visitas', 'clientes', 'crm', 'clientes-crm', 'agenda', 'ponto-usuario'],
-  'assistente-locacao': ['imob-imoveis', 'imob-pessoas', 'imob-contratos', 'imob-visitas', 'clientes', 'agenda', 'ponto-usuario']
+  'assistente-locacao': ['imob-imoveis', 'imob-pessoas', 'imob-contratos', 'imob-visitas', 'clientes', 'agenda', 'ponto-usuario'],
+  // Panificadora/confeitaria: balcão atende comanda; caixa finaliza
+  // venda e abre/fecha caixa (atende balcão em emergência).
+  atendente_balcao: [...MODULOS_PADARIA, 'comandas', 'producao', 'clientes', 'ponto-usuario'],
+  atendente_caixa: [...MODULOS_PADARIA, 'comandas', 'producao', 'caixa', 'pdv-usuario', 'vendas', 'clientes', 'ponto-usuario'],
+  padeiro: [...MODULOS_PADARIA, 'producao', 'fichas-tecnicas', 'estoque', 'ponto-usuario']
 };
 
-const NIVEIS_ROLE = { operador: 1, producao: 2, 'produção': 2, caixa: 3, vendedor: 3, atendente: 3, supervisor: 4, financeiro: 4, rh: 4, gerente: 5, vigilante: 2, 'lider-posto': 4, 'supervisor-seguranca': 4, 'coordenador-operacional': 5, pastor: 5, 'secretaria-igreja': 3, 'tesoureiro-igreja': 4, 'lider-ministerio': 3, sindico: 5, 'administrador-condominio': 4, porteiro: 2, zelador: 2, 'gerente-locacao': 5, 'corretor-imobiliario': 3, 'assistente-locacao': 3 };
+const NIVEIS_ROLE = { operador: 1, producao: 2, 'produção': 2, caixa: 3, vendedor: 3, atendente: 3, supervisor: 4, financeiro: 4, rh: 4, gerente: 5, vigilante: 2, 'lider-posto': 4, 'supervisor-seguranca': 4, 'coordenador-operacional': 5, pastor: 5, 'secretaria-igreja': 3, 'tesoureiro-igreja': 4, 'lider-ministerio': 3, sindico: 5, 'administrador-condominio': 4, porteiro: 2, zelador: 2, 'gerente-locacao': 5, 'corretor-imobiliario': 3, 'assistente-locacao': 3, atendente_balcao: 2, atendente_caixa: 3, padeiro: 2 };
 
 const MODULOS_POR_NIVEL = {
   1: ['pdv-usuario', 'caixa', 'ponto-usuario'],

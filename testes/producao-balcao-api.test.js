@@ -213,4 +213,30 @@ test('balcao: falta insumo recusa, produz baixa e entra, perda com motivo', asyn
   const fecha3=await api('/api/producao/caixa-balcao/fechar-dia',{method:'POST',token,body:{confirmar_pix_maquininha:true}});
   assert.equal(fecha3.json.pix_caixa_geral,21.56,JSON.stringify(fecha3.json));
   assert.equal(fecha3.json.sangria_dinheiro,80);
+
+  // Cargos panificadora: balcão atende, caixa finaliza, demais recusados
+  for(const [mat,nome,cargo,role,nivel] of [['BAL-1','Bia Balcao','Atendente de balcão','atendente_balcao',2],['CX-1','Caio Caixa','Atendente de caixa','atendente_caixa',3],['PAD-1','Paulo Padeiro','Padeiro(a)','padeiro',2]]){
+    const f=await api('/api/funcionarios/salvar',{method:'POST',token,body:{matricula:mat,nome,cargo,role,nivel_permissao:nivel,senha:'senha-teste-123',unidade_id:1}});
+    assert.equal(f.json.sucesso,true,JSON.stringify(f.json));
+  }
+  const loginCargo=async mat=>{const l=await api('/api/login',{method:'POST',body:{nome_empresa:String(cad.json.empresa.id),matricula:mat,senha:'senha-teste-123'}});assert.ok(l.json.token,JSON.stringify(l.json));return l.json.token;};
+  const tokBal=await loginCargo('BAL-1'), tokCx=await loginCargo('CX-1'), tokPad=await loginCargo('PAD-1');
+  assert.equal((await api('/api/producao/comanda-balcao/abrir',{method:'POST',token:tokPad,body:{senha:20}})).status,403);
+  const comBal=await api('/api/producao/comanda-balcao/abrir',{method:'POST',token:tokBal,body:{senha:20}});
+  assert.equal(comBal.json.sucesso,true,JSON.stringify(comBal.json));
+  await api('/api/producao/comanda-balcao/20/item',{method:'POST',token:tokBal,body:{produto_id:queijo.json.id,qtd:1,gramas:100}});
+  await api('/api/producao/comanda-balcao/20/fechar',{method:'POST',token:tokBal,body:{}});
+  assert.equal((await api('/api/producao/comanda-balcao/20/cobrar',{method:'POST',token:tokBal,body:{forma_pagamento:'DINHEIRO'}})).status,403);
+  assert.equal((await api('/api/caixa/abrir',{method:'POST',token:tokBal,body:{unidade_id:1,fundo_inicial:0}})).status,403);
+  assert.equal((await api('/api/producao/comanda-balcao/comprovantes',{token:tokBal})).status,403);
+  // caixa atende balcão em emergência e finaliza a venda
+  const comCx=await api('/api/producao/comanda-balcao/abrir',{method:'POST',token:tokCx,body:{senha:21}});
+  assert.equal(comCx.json.sucesso,true,JSON.stringify(comCx.json));
+  const cobCx=await api('/api/producao/comanda-balcao/20/cobrar',{method:'POST',token:tokCx,body:{forma_pagamento:'PIX',comprovante_ref:'pix-canhoto-20'}});
+  assert.equal(cobCx.json.sucesso,true,JSON.stringify(cobCx.json));
+  // canhoto guardado para conferência com conta corrente
+  const canhotos=await api('/api/producao/comanda-balcao/comprovantes',{token:tokCx});
+  assert.ok(canhotos.json.comprovantes.some(x=>x.numero===20&&x.comprovante_ref==='pix-canhoto-20'&&x.conferido_conta_corrente===false),JSON.stringify(canhotos.json));
+  const conf=await api('/api/producao/comanda-balcao/comprovantes/20/conferir',{method:'POST',token:tokCx,body:{}});
+  assert.equal(conf.json.conferido_conta_corrente,true,JSON.stringify(conf.json));
 });

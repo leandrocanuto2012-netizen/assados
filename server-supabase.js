@@ -6030,6 +6030,11 @@ const CARGOS_SEGMENTOS_NOVOS = {
     { nome: 'Porteiro(a)', salario_base: 2000, role: 'porteiro', nivel_permissao: 2 },
     { nome: 'Zelador(a)', salario_base: 2200, role: 'zelador', nivel_permissao: 2 }
   ],
+  padaria: [
+    { nome: 'Atendente de balcão', salario_base: 1800, role: 'atendente_balcao', nivel_permissao: 2 },
+    { nome: 'Atendente de caixa', salario_base: 2000, role: 'atendente_caixa', nivel_permissao: 3 },
+    { nome: 'Padeiro(a)', salario_base: 2400, role: 'padeiro', nivel_permissao: 2 }
+  ],
   imobiliaria: [
     { nome: 'Gerente de locação', salario_base: 4500, role: 'gerente-locacao', nivel_permissao: 5 },
     { nome: 'Corretor(a) de imóveis', salario_base: 2500, role: 'corretor-imobiliario', nivel_permissao: 3 },
@@ -13054,6 +13059,8 @@ app.get('/api/caixa/status-online', (req, res) => {
   res.json({ caixas_abertos: comVersaoRegistro(req, 'caixas', abertos), saldo_atual: saldo, autorizacoes_pendentes: autPend });
 });
 app.post('/api/caixa/abrir', verificarEstado, (req, res) => {
+  // Panificadora: só atendente de caixa (ou ADM) abre/fecha o caixa.
+  if ((segmentoDefinidoEmpresa(empresaIdDe(req)) === 'padaria' || papelPanificadora(req) === 'balcao') && !exigirCaixaPanificadora(req, res)) return;
   // Unidade obrigatória: a do usuário, uma das filiais liberadas para ele,
   // ou qualquer uma (matriz/admin).
   const unidadeId = Number(req.body.unidade_id || (req.usuario && req.usuario.unidade_id) || 0);
@@ -13092,6 +13099,8 @@ app.post('/api/caixa/abrir', verificarEstado, (req, res) => {
   res.json({ sucesso: true, caixa_id: cx.id, versao_registro: versaoCaixaAberto });
 });
 app.post('/api/caixa/fechar', verificarEstado, (req, res) => {
+  // Panificadora: só atendente de caixa (ou ADM) abre/fecha o caixa.
+  if ((segmentoDefinidoEmpresa(empresaIdDe(req)) === 'padaria' || papelPanificadora(req) === 'balcao') && !exigirCaixaPanificadora(req, res)) return;
   // Fecha o caixa da unidade informada (nunca "o primeiro da lista").
   const unidadeId = Number(req.body.unidade_id || (req.usuario && req.usuario.unidade_id) || 0);
   if (!podeOperarUnidade(req.usuario, unidadeId)) {
@@ -14823,7 +14832,7 @@ app.post('/api/producao/pedido/:id/entrega/finalizar', (req, res) => {
   res.json({ sucesso: true, pedido: p, mensagem: 'Entrega finalizada com assinatura. Valor creditado no caixa.' });
 });
 app.post('/api/producao/caixa-balcao/fechar-dia', (req, res) => {
-  if (!exigirAdmProducao(req, res)) return;
+  if (!exigirCaixaPanificadora(req, res)) return;
   // Pix creditado no balcão computa automático no caixa geral
   // (tesouraria); dinheiro em caixa sobe como sangria com o valor.
   const movs = daEmpresa(req, DB.mov_caixa || []).filter(m => ['pedido_panificadora','comanda_balcao'].includes(m.origem) && m.tipo === 'RECEBIMENTO' && !m.computado_geral);
@@ -14855,6 +14864,25 @@ app.post('/api/producao/caixa-balcao/fechar-dia', (req, res) => {
 // guarda comprovante/canhoto e sobe ao fechamento sem pendência de
 // recolhimento. Taxas Pix/maquininha cadastradas pelo ADM: crédito
 // sobe líquido exato, taxa registrada. Baixa vai ao histórico de venda.
+function papelPanificadora(req){
+  const u=req.usuario||{};
+  const txt=(String(u.role||'')+' '+String(u.cargo||'')).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  if(ehAdministrador(u)||ehAdminTotal(u))return 'adm';
+  if(/atendente_caixa|atendente de caixa|(^| )caixa( |$)/.test(txt))return 'caixa';
+  if(/atendente_balcao|atendente de balcao|atendente/.test(txt))return 'balcao';
+  if(/gerente/.test(txt))return 'gerente';
+  return txt.trim()?'outro':'adm';
+}
+function exigirBalcao(req,res){ // balcão atende; caixa atende em emergência
+  if(['adm','gerente','balcao','caixa'].includes(papelPanificadora(req)))return true;
+  res.status(403).json({sucesso:false,erro:'Atendimento de balcão é do atendente de balcão (caixa só em emergência).'});
+  return false;
+}
+function exigirCaixaPanificadora(req,res){ // só caixa abre/fecha caixa e finaliza venda
+  if(['adm','caixa'].includes(papelPanificadora(req)))return true;
+  res.status(403).json({sucesso:false,erro:'Só o atendente de caixa abre/fecha o caixa e finaliza a venda.'});
+  return false;
+}
 function comandasBalcao(req){return lerJSONConfig('comanda_balcao_panificadora',[],empresaIdDe(req))||[];}
 function salvarComandasBalcao(req,l){salvarJSONConfig('comanda_balcao_panificadora',l.slice(-400),empresaIdDe(req));}
 function taxasRecebimento(req){return lerJSONConfig('taxas_recebimento_balcao',{pix_pct:0,maquininha_pct:0,pix_fixo:0,maquininha_fixo:0},empresaIdDe(req))||{};}
@@ -14884,6 +14912,7 @@ app.post('/api/producao/comanda-balcao/taxas',(req,res)=>{
   res.json({sucesso:true,taxas:t,mensagem:'Taxas de recebimento cadastradas pelo ADM.'});
 });
 app.post('/api/producao/comanda-balcao/abrir',(req,res)=>{
+  if(!exigirBalcao(req,res))return;
   const lista=comandasBalcao(req);
   let numero=req.body&&req.body.senha!=null&&req.body.senha!==''?Number(req.body.senha):null;
   if(numero!=null&&(!Number.isInteger(numero)||numero<=0))return res.status(400).json({sucesso:false,erro:'Senha da comanda inválida.'});
@@ -14897,6 +14926,7 @@ app.post('/api/producao/comanda-balcao/abrir',(req,res)=>{
   res.json({sucesso:true,comanda,mensagem:'Comanda '+numero+' aberta (senha do cliente).'});
 });
 app.post('/api/producao/comanda-balcao/:numero/item',(req,res)=>{
+  if(!exigirBalcao(req,res))return;
   const lista=comandasBalcao(req); const c=lista.find(x=>String(x.numero)===String(req.params.numero)&&x.status!=='baixada');
   if(!c)return res.status(404).json({sucesso:false,erro:'Comanda não encontrada ou já baixada.'});
   if(c.status!=='aberta')return res.status(409).json({sucesso:false,erro:'Comanda já enviada ao caixa; não lança mais item.'});
@@ -14944,6 +14974,7 @@ app.post('/api/producao/comanda-balcao/:numero/item/:indice/pronto',(req,res)=>{
   res.json({sucesso:true,comanda:c,mensagem:'Lanche pronto, insumos baixados do estoque balcão. Comanda '+c.numero+' total R$ '+c.total.toFixed(2)+'.'});
 });
 app.post('/api/producao/comanda-balcao/:numero/encomenda',(req,res)=>{
+  if(!exigirBalcao(req,res))return;
   const lista=comandasBalcao(req); const c=lista.find(x=>String(x.numero)===String(req.params.numero)&&x.status!=='baixada');
   if(!c)return res.status(404).json({sucesso:false,erro:'Comanda não encontrada.'});
   if(c.status!=='aberta')return res.status(409).json({sucesso:false,erro:'Comanda já enviada ao caixa.'});
@@ -14958,6 +14989,7 @@ app.post('/api/producao/comanda-balcao/:numero/encomenda',(req,res)=>{
   res.json({sucesso:true,comanda:c,mensagem:'Encomenda na comanda '+c.numero+'. Total R$ '+c.total.toFixed(2)+'.'});
 });
 app.post('/api/producao/comanda-balcao/:numero/fechar',(req,res)=>{
+  if(!exigirBalcao(req,res))return;
   const lista=comandasBalcao(req); const c=lista.find(x=>String(x.numero)===String(req.params.numero)&&x.status!=='baixada');
   if(!c)return res.status(404).json({sucesso:false,erro:'Comanda não encontrada.'});
   if(c.status!=='aberta')return res.status(409).json({sucesso:false,erro:'Comanda já está '+c.status+'.'});
@@ -14968,6 +15000,7 @@ app.post('/api/producao/comanda-balcao/:numero/fechar',(req,res)=>{
   res.json({sucesso:true,comanda:c,mensagem:'Comanda '+c.numero+' fechada e enviada ao caixa. Total R$ '+c.total.toFixed(2)+'.'});
 });
 app.post('/api/producao/comanda-balcao/:numero/cobrar',(req,res)=>{
+  if(!exigirCaixaPanificadora(req,res))return;
   const lista=comandasBalcao(req); const c=lista.find(x=>String(x.numero)===String(req.params.numero)&&x.status!=='baixada');
   if(!c)return res.status(404).json({sucesso:false,erro:'Comanda não encontrada ou já baixada.'});
   if(c.status!=='aguardando_caixa')return res.status(409).json({sucesso:false,erro:'Feche a comanda e mande ao caixa antes de cobrar (atual: '+c.status+').'});
@@ -14997,6 +15030,31 @@ app.post('/api/producao/comanda-balcao/:numero/cobrar',(req,res)=>{
   salvarComandasBalcao(req,lista); saveDB();
   res.json({sucesso:true,comanda:c,venda_id:venda.id,bruto:c.total,taxa,liquido,
     mensagem:'Comanda '+c.numero+' baixada no histórico de venda. Crédito líquido R$ '+liquido.toFixed(2)+(taxa?' (taxa R$ '+taxa.toFixed(2)+' registrada)':'')+' via '+meio+'.'});
+});
+
+
+app.get('/api/producao/comanda-balcao/comprovantes',(req,res)=>{
+  if(!['adm','caixa','gerente'].includes(papelPanificadora(req)))
+    return res.status(403).json({sucesso:false,erro:'Conferência de canhotos é do caixa/ADM.'});
+  const itens=comandasBalcao(req).filter(c=>c.pagamento&&c.pagamento.comprovante_ref).map(c=>({
+    numero:c.numero,meio:c.pagamento.meio,bruto:c.pagamento.bruto,taxa:c.pagamento.taxa,liquido:c.pagamento.liquido,
+    comprovante_ref:c.pagamento.comprovante_ref,baixada_em:c.baixada_em,
+    conferido_conta_corrente:!!c.pagamento.conferido_conta_corrente,conferido_em:c.pagamento.conferido_em||null}));
+  res.json({sucesso:true,comprovantes:itens.reverse(),
+    pendentes_conferencia:itens.filter(i=>!i.conferido_conta_corrente).length});
+});
+app.post('/api/producao/comanda-balcao/comprovantes/:numero/conferir',(req,res)=>{
+  if(!['adm','caixa','gerente'].includes(papelPanificadora(req)))
+    return res.status(403).json({sucesso:false,erro:'Conferência de canhotos é do caixa/ADM.'});
+  const lista=comandasBalcao(req);
+  const c=lista.find(x=>String(x.numero)===String(req.params.numero)&&x.pagamento&&x.pagamento.comprovante_ref);
+  if(!c)return res.status(404).json({sucesso:false,erro:'Canhoto não encontrado para esta comanda.'});
+  c.pagamento.conferido_conta_corrente=req.body&&req.body.conferido===false?false:true;
+  c.pagamento.conferido_em=c.pagamento.conferido_conta_corrente?agora():null;
+  c.pagamento.conferido_por=(req.usuario&&(req.usuario.nome||req.usuario.matricula))||'caixa';
+  salvarComandasBalcao(req,lista); saveDB();
+  res.json({sucesso:true,numero:c.numero,conferido_conta_corrente:c.pagamento.conferido_conta_corrente,
+    mensagem:'Canhoto da comanda '+c.numero+' '+(c.pagamento.conferido_conta_corrente?'conferido com a conta corrente.':'voltou para pendente de conferência.')});
 });
 
 // ===== CLIENTES + FIDELIDADE =====
