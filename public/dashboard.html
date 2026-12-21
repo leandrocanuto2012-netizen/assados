@@ -2473,6 +2473,8 @@ async function carregarIdentidadeEmpresa(){
     if (timer) clearTimeout(timer);
     if (!r.ok) return;
     const d = await r.json().catch(()=>({}));
+    const _empSessao = Number(currentUser && currentUser.empresa_id) || null;
+    if (_empSessao && Number(d.empresa_id) && Number(d.empresa_id) !== _empSessao && !(currentUser && currentUser.master)) return;
     empresaSegmento = (d.segmento || '').trim() || null;
     empresaLogoPublicada = (d.logo || '').trim() || null; empresaIdentidadeId = Number(d.empresa_id)||null; empresaIdentidadeNome = (d.nome_fantasia||'').trim();
     empresaCategorias = Array.isArray(d.categorias) ? d.categorias.filter(c => typeof c === 'string' && c.trim()) : [];
@@ -3262,7 +3264,7 @@ function navegar(view){ showView(view); }
    Quem não é administrador total nunca os recebe, nem por perfil
    personalizado nem pela matriz do papel/nível. */
 const MODULOS_SEG_CORP_FRONT=['seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto'];
-const MODULOS_SO_ADM_FRONT=['gerente','controle-matriz','folha_pagamento','bot-config','bot-celular','ia-vendas','meta-ia','site-stats','site-eventos','site-clientes','site-pedidos','auditoria','auditoria-exclusoes','suporte_tecnico','backup','admin','descontos-parceiros','caixas-adm','configuracoes','acesso-remoto','permissoes','assinatura','plataforma-empresas','admin-geral','ti-suporte','conector-ia','notificacoes','recrutamento','avaliacao-pessoas','avaliacao-lideranca','clientes-sem-conta'];
+const MODULOS_SO_ADM_FRONT=['gerente','controle-matriz','folha_pagamento','bot-config','bot-celular','ia-vendas','meta-ia','site-stats','site-eventos','site-clientes','site-pedidos','auditoria','auditoria-exclusoes','suporte_tecnico','backup','admin','descontos-parceiros','caixas-adm','acesso-remoto','permissoes','assinatura','plataforma-empresas','admin-geral','ti-suporte','conector-ia','notificacoes','recrutamento','avaliacao-pessoas','avaliacao-lideranca','clientes-sem-conta'];
 function perfilPersonalizadoDoUsuario(){
   if(!currentUser) return null;
   if(currentUser && currentUser.tipo_usuario==='pai') return {id:'pai',nome:'Adquirente Pay',modulos:['empresa-pai'],padrao:true};
@@ -3274,7 +3276,7 @@ function perfilPersonalizadoDoUsuario(){
   // (id numérico x nome), que nunca casava e fazia o perfil ser ignorado.
   // Registros antigos que tiveram o id numérico gravado como `role` precisam
   // ser regravados uma vez no cadastro do funcionário, escolhendo o perfil.
-  const comuns=['dashboard','agenda','post-its','calculadora','meeting','ponto-usuario','minha-avaliacao','termometro-lideranca'];
+  const comuns=['dashboard','agenda','post-its','calculadora','meeting','ponto-usuario','minha-avaliacao','termometro-lideranca','configuracoes'];
   const personalizado=(window._perfisPermissao||[]).find(p=>String(p.nome||'').trim().toLowerCase()===r && p.ativo!==false);
   /* v12: o perfil personalizado recebe os módulos comuns (dashboard, agenda,
      post-its, calculadora, meeting) junto com os marcados — antes os comuns
@@ -3305,7 +3307,7 @@ function perfilPersonalizadoDoUsuario(){
     'gerente-locacao':[...['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes'],'corretores','clientes','crm','clientes-crm','crm_leads','contas','financeiro','agenda','ponto'],
     'corretor-imobiliario':['imob-imoveis','imob-pessoas','imob-visitas','clientes','crm','clientes-crm','agenda','ponto-usuario'],
     'assistente-locacao':['imob-imoveis','imob-pessoas','imob-contratos','imob-visitas','clientes','agenda','ponto-usuario'],
-    gerente:[...MODULOS_SEG_CORP_FRONT,...[...['ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio'],...['cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos'],...['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes'],...['hosp-prontuario','hosp-leitos','hosp-agenda','far-receituario','far-validade','ves-grade','ves-condicional','aco-cortes','aco-camara-fria','mer-validade','mer-hortifruti','pad-fornadas','pad-encomendas-bolos','res-cardapio','res-reservas','aut-aplicacao','aut-orcamentos','pap-lista-escolar','pap-copias','ele-serie-garantia','ele-assistencia','mov-entregas-montagem','mov-projetos','piz-sabores','piz-entregadores','ger-servicos','ger-encomendas']],'caixa','pdv-emergencial','configuracao-pdv','produtos','clientes','fornecedores','funcionarios','cargos','unidades','patrimonio','imoveis','fichas-tecnicas','ordens-servico','producao','vendas','comandas','pedidos-site','eventos','estoque','compras','devolucoes','contas','tesouraria','notas-fiscais','boletos','ifood','integracoes','metas','autorizacoes','ponto','ferias','holerites','rescisao','documentos-rh','logistica','checklists','chamados','protocolo-entregas','pdv','financeiro','gestao-sap','tesouraria-bancos','notas','comandas-mesas','pedidos','clientes-crm','estoque-wms','producao-controle','frota','meeting','crm','clientes-crm','crm_leads']
+    gerente:[...MODULOS_SEG_CORP_FRONT,...[...['ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio'],...['cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos'],...['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes'],...['hosp-prontuario','hosp-leitos','hosp-agenda','far-receituario','far-validade','ves-grade','ves-condicional','aco-cortes','aco-camara-fria','mer-validade','mer-hortifruti','pad-fornadas','pad-encomendas-bolos','res-cardapio','res-reservas','aut-aplicacao','aut-orcamentos','pap-lista-escolar','pap-copias','ele-serie-garantia','ele-assistencia','mov-entregas-montagem','mov-projetos','piz-sabores','piz-entregadores','ger-servicos','ger-encomendas']],'caixa','pdv-emergencial','configuracao-pdv','produtos','clientes','fornecedores','funcionarios','cargos','unidades','patrimonio','imoveis','fichas-tecnicas','ordens-servico','producao','vendas','comandas','pedidos-site','eventos','estoque','compras','devolucoes','contas','tesouraria','notas-fiscais','boletos','ifood','integracoes','metas','autorizacoes','ponto','ferias','holerites','rescisao','documentos-rh','rh-folha','logistica','checklists','chamados','protocolo-entregas','pdv','financeiro','gestao-sap','tesouraria-bancos','notas','comandas-mesas','pedidos','clientes-crm','estoque-wms','producao-controle','frota','meeting','crm','clientes-crm','crm_leads','padaria','pad-estoque-cadastro','pad-estoque-geral','pad-estoque-balcao','pad-estoque-producao','pad-estoque-venda','movimentos']
   };
   const nivelInformado=Number(currentUser?.nivel_permissao||0);
   const niveis={operador:1,producao:2,'produção':2,caixa:3,vendedor:3,atendente:3,supervisor:4,financeiro:4,rh:4,gerente:5,vigilante:2,'lider-posto':4,'supervisor-seguranca':4,'coordenador-operacional':5,pastor:5,'secretaria-igreja':3,'tesoureiro-igreja':4,'lider-ministerio':3,sindico:5,'administrador-condominio':4,porteiro:2,zelador:2,'gerente-locacao':5,'corretor-imobiliario':3,'assistente-locacao':3};
@@ -3315,10 +3317,15 @@ function perfilPersonalizadoDoUsuario(){
     2:['fichas-tecnicas','ordens-servico','producao','estoque'],
     3:['caixa','vendas','comandas','clientes','pedidos-site','atendimento','eventos','crm','clientes-crm','crm_leads'],
     4:[...MODULOS_SEG_CORP_FRONT,'produtos','fornecedores','compras','devolucoes','metas','ponto','checklists','logistica','chamados','protocolo-entregas','gerente','clientes','crm','clientes-crm','crm_leads'],
-    5:[...MODULOS_SEG_CORP_FRONT,'caixa','pdv-emergencial','configuracao-pdv','produtos','clientes','fornecedores','funcionarios','cargos','unidades','patrimonio','imoveis','fichas-tecnicas','ordens-servico','producao','vendas','comandas','pedidos-site','eventos','estoque','compras','devolucoes','contas','tesouraria','notas-fiscais','boletos','ifood','integracoes','metas','autorizacoes','ponto','ferias','holerites','rescisao','documentos-rh','logistica','checklists','chamados','protocolo-entregas','pdv','financeiro','gestao-sap','tesouraria-bancos','notas','comandas-mesas','pedidos','clientes-crm','estoque-wms','producao-controle','frota','meeting','crm','clientes-crm','crm_leads']
+    5:[...MODULOS_SEG_CORP_FRONT,'caixa','pdv-emergencial','configuracao-pdv','produtos','clientes','fornecedores','funcionarios','cargos','unidades','patrimonio','imoveis','fichas-tecnicas','ordens-servico','producao','vendas','comandas','pedidos-site','eventos','estoque','compras','devolucoes','contas','tesouraria','notas-fiscais','boletos','ifood','integracoes','metas','autorizacoes','ponto','ferias','holerites','rescisao','documentos-rh','rh-folha','logistica','checklists','chamados','protocolo-entregas','pdv','financeiro','gestao-sap','tesouraria-bancos','notas','comandas-mesas','pedidos','clientes-crm','estoque-wms','producao-controle','frota','meeting','crm','clientes-crm','crm_leads','padaria','pad-estoque-cadastro','pad-estoque-geral','pad-estoque-balcao','pad-estoque-producao','pad-estoque-venda','movimentos']
   };
-  const modulos=(especiais[r]||porNivel[nivel]||[]).filter(modulo=>!MODULOS_SO_ADM_FRONT.includes(String(modulo)));
-  return {id:'nivel-'+nivel,nome:r?r.charAt(0).toUpperCase()+r.slice(1):['','Apenas Ponto','Produção','Vendas','Supervisor','Gerente'][nivel],modulos:[...new Set([...comuns,...modulos])],padrao:true};
+  const base=(especiais[r]||porNivel[nivel]||[]);
+  const doPersonalizado=personalizado&&Array.isArray(personalizado.modulos)?personalizado.modulos.map(String):[];
+  // Gerente nunca perde as telas do cargo por perfil personalizado
+  // incompleto; demais perfis personalizados mandam (espelho do servidor).
+  const brutos=(r==='gerente'||nivel>=5)?[...base,...doPersonalizado]:(doPersonalizado.length?doPersonalizado:base);
+  const modulos=brutos.filter(modulo=>!MODULOS_SO_ADM_FRONT.includes(String(modulo)));
+  return {id:personalizado?('perfil-'+personalizado.id):'nivel-'+nivel,nome:personalizado?personalizado.nome:(r?r.charAt(0).toUpperCase()+r.slice(1):['','Apenas Ponto','Produção','Vendas','Supervisor','Gerente'][nivel]),modulos:[...new Set([...comuns,...modulos])],padrao:!personalizado};
 }
 
 function aplicarMenuPerfil(){
@@ -3365,6 +3372,48 @@ function aplicarMenuPerfil(){
    (ordem salva por usuário NO SERVIDOR), plano de fundo configurável
    (salvo por usuário NO SERVIDOR) e atalhos para Excel, Outlook, Word
    e Meeting. Nada fica em localStorage. */
+
+/* Atalhos do painel (2026-12-21): editáveis sempre — no painel do
+   usuário e em Configurações (não só no primeiro acesso). A lista só
+   traz telas que o perfil/segmento permite; salvar grava no servidor. */
+function listaAtalhosPainel(){
+  const perfil=perfilPersonalizadoDoUsuario();
+  let modulos;
+  if(perfil){
+    modulos=(perfil.modulos||[]).filter(m=>m!=='dashboard'&&m!=='meeting'&&m!=='configuracoes'&&moduloPermitidoPeloSegmento(m));
+  }else{
+    const vistos=new Set(); modulos=[];
+    document.querySelectorAll('.menu-item[data-view]').forEach(item=>{
+      const v=item.dataset.view;
+      if(vistos.has(v)||['dashboard','configuracoes','pdv-usuario','empresa-pai','admin-geral','plataforma-empresas'].includes(v)) return;
+      if(!moduloPermitidoPeloSegmento(v)) return;
+      vistos.add(v); modulos.push(v);
+    });
+  }
+  const extras=[];
+  if(!perfil||(perfil.modulos||[]).includes('meeting')) extras.push({id:'meeting',nome:'Meeting',icone:'video',cor:'#0b3b8f',interno:true});
+  extras.push({id:'excel',nome:'Excel',icone:'table',cor:'#217346',url:'https://www.office.com/launch/excel'});
+  extras.push({id:'word',nome:'Word',icone:'file-text',cor:'#2b579a',url:'https://www.office.com/launch/word'});
+  extras.push({id:'outlook',nome:'Outlook',icone:'mail',cor:'#0078d4',url:'https://outlook.office.com/mail/'});
+  return [...modulos.map(m=>({id:m,tipo:'modulo'})),...extras.map(x=>({...x,tipo:'extra'}))];
+}
+function nomeAtalhoPainel(t){
+  if(t.tipo==='extra') return t.nome;
+  const dados=MODULOS_PERMISSAO_UI.find(item=>item[0]===t.id);
+  if(dados) return dados[1];
+  const item=document.querySelector('.menu-item[data-view="'+t.id+'"]');
+  return item?item.textContent.replace(/\s+/g,' ').trim():t.id;
+}
+function htmlMontarMeuPainel(todos,visiveis){
+  return `<div class="card" style="margin-top:16px"><div class="card-title"><i data-lucide="layout-grid"></i> Montar meu painel — atalhos</div><p class="card-sub" style="margin-top:6px">Escolha os atalhos que aparecem no seu painel. Desmarque para excluir. Só aparecem as telas que o seu perfil permite. Dá para mudar quando quiser, aqui ou em Configurações.</p><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin-top:12px">${todos.map(t=>`<label style="display:flex;align-items:center;gap:7px;font-size:13px"><input type="checkbox" name="atalhoPainel" value="${t.id}"${visiveis.has(t.id)?' checked':''}>${escaparHtmlIntegracao(nomeAtalhoPainel(t))}</label>`).join('')}</div><div class="form-actions"><button class="btn btn-primary" onclick="salvarMontagemPainel()"><i data-lucide="save"></i> Salvar meu painel</button></div></div>`;
+}
+async function htmlEditorAtalhosConfiguracoes(){
+  const todos=listaAtalhosPainel();
+  const prefs=await carregarPrefsPainelUsuario();
+  const visiveis=new Set(Array.isArray(prefs?.atalhos_visiveis)?prefs.atalhos_visiveis:todos.map(t=>t.id));
+  return htmlMontarMeuPainel(todos,visiveis);
+}
+
 async function renderDashboardPerfil(){
   const perfil=perfilPersonalizadoDoUsuario();
   const icones={caixa:'cash-register',ponto:'clock',vendas:'receipt',estoque:'boxes',clientes:'users',produtos:'ice-cream-cone',comandas:'clipboard-list',agenda:'calendar-days','post-its':'sticky-note',calculadora:'calculator',meeting:'video'};
@@ -3405,7 +3454,7 @@ async function renderDashboardPerfil(){
     return dados?`<div class="app-tile" draggable="true" data-atalho="${id}" onclick="showView('${id}')"><div class="app-tile-icon" style="background:#0d9488"><i data-lucide="${icones[id]||'layout-grid'}"></i></div><div><div class="app-tile-name">${dados[1]}</div></div></div>`:'';
   };
   document.getElementById('content').innerHTML=`<div id="painelUsuario" style="${estiloFundo}border-radius:12px;padding:6px"><h1 class="page-title">Olá, ${escaparHtmlIntegracao((currentUser?.nome||'').split(' ')[0])}!</h1><p class="page-sub">Acessos disponíveis para o perfil ${escaparHtmlIntegracao(perfil?.nome)}. Arraste os ícones para reorganizar.</p><div class="app-grid" id="atalhosUsuario">${ordenados.map(tileHtml).join('')}</div>
-  <div class="card" style="margin-top:16px"><div class="card-title"><i data-lucide="layout-grid"></i> Montar meu painel</div><p class="card-sub" style="margin-top:6px">Escolha os atalhos que aparecem no seu painel. Só aparecem as telas que o seu perfil permite.</p><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin-top:12px">${todos.map(t=>{const nome=t.tipo==='extra'?t.nome:((MODULOS_PERMISSAO_UI.find(item=>item[0]===t.id)||[t.id,t.id])[1]);return `<label style="display:flex;align-items:center;gap:7px;font-size:13px"><input type="checkbox" name="atalhoPainel" value="${t.id}"${visiveis.has(t.id)?' checked':''}>${escaparHtmlIntegracao(nome)}</label>`;}).join('')}</div><div class="form-actions"><button class="btn btn-primary" onclick="salvarMontagemPainel()"><i data-lucide="save"></i> Salvar meu painel</button></div></div>
+  ${htmlMontarMeuPainel(todos,visiveis)}
   <div class="card" style="margin-top:16px"><div class="card-title"><i data-lucide="image"></i> Plano de fundo da minha tela</div><div class="form-grid" style="margin-top:12px"><div class="form-group"><label>Cor de fundo</label><input id="fundoCorUsuario" type="color" value="${/^#[0-9a-fA-F]{6}$/.test(fundo.cor||'')?fundo.cor:'#ffffff'}" style="height:38px;width:100%;padding:2px"></div><div class="form-group"><label>Imagem de fundo (URL, opcional)</label><input id="fundoImagemUsuario" placeholder="https://.../imagem.jpg" value="${escaparHtmlIntegracao(fundo.imagem||'')}"></div></div><div class="form-actions"><button class="btn btn-primary" onclick="salvarFundoUsuario()"><i data-lucide="save"></i> Aplicar fundo</button><button class="btn btn-secondary" onclick="restaurarFundoUsuario()">Restaurar padrão</button></div></div></div>`;
   /* arrastar os ícones para reorganizar — a ordem é salva por usuário */
   const grade=document.getElementById('atalhosUsuario');
@@ -3454,7 +3503,7 @@ async function salvarMontagemPainel(){
      escolha do usuário fica na tela para tentar de novo. */
   if(!r || r.erro){ toast('Não consegui salvar o painel.' + (r && r.erro ? ' ' + r.erro : ''), 'error'); return; }
   toast('Painel salvo.');
-  renderDashboardPerfil();
+  if(currentView==='configuracoes') renderConfiguracoes(); else renderDashboardPerfil();
 }
 function renderPdvUsuario(){
   const c=document.getElementById('content');
@@ -3935,6 +3984,12 @@ async function renderDashboardERP(){
     </div>`;
   lucide.createIcons();
   aplicarFiltroSegmentoMenu();
+  carregarPrefsPainelUsuario().then(prefs=>{
+    if(Array.isArray(prefs?.atalhos_visiveis)){
+      const vis=new Set(prefs.atalhos_visiveis);
+      document.querySelectorAll('.app-tile[data-modulo]').forEach(el=>{ if(!vis.has(el.dataset.modulo)) el.style.display='none'; });
+    }
+  }).catch(()=>{});
   if(currentUser && currentUser.master){
     // Master = loja de ERPs: cartoes da plataforma, sem saldo de uma
     // empresa so (caixa dele sem vinculo, nem com Assados).
@@ -10581,6 +10636,11 @@ async function renderGrupoEmpresas(){
   }
   if(!grupo){
     box.innerHTML = `
+    <div class="card" style="margin-bottom:16px"><div class="card-title"><i data-lucide="layout-grid"></i> Painel e atalhos</div>
+      <p class="card-sub" style="margin:8px 0">Atalhos do seu painel e módulos ativos da empresa — editáveis quando quiser, não só no primeiro acesso. Desmarcar módulo ativo tira do menu de todos; desmarcar atalho tira só do seu painel.</p>
+      <div class="form-actions"><button class="btn btn-secondary" onclick="document.getElementById('cfgMapaSegmento')?.scrollIntoView({behavior:'smooth',block:'center'})">Módulos ativos da empresa</button></div>
+      <div id="cfgEditorAtalhos"></div>
+    </div>
     <div class="grid-2">
       <div class="card" style="margin:0"><div class="card-title"><i data-lucide="landmark"></i> Formar um grupo</div>
         <p class="card-sub" style="margin:8px 0">Hierarquia: <b>Master geral &gt; CEO (administrador do grupo) &gt; diretoria &gt; ADM da empresa</b>. O grupo tem código próprio, diferente do número da empresa. Ao formar o grupo, informe quem é o <b>administrador do grupo (CEO)</b> — login próprio, diferente do ADM da empresa, com acesso ao grupo, a todas as empresas e filiais dele.</p>
@@ -11489,6 +11549,16 @@ async function carregarAuditoriaGrupo(){
 
 async function renderConfiguracoes(){
   const c = document.getElementById('content');
+  if(!ehAdminAtual()){
+    const editor = await htmlEditorAtalhosConfiguracoes();
+    c.innerHTML = `<h1 class="page-title">Configurações</h1><p class="page-sub">Seu painel e seus atalhos — editáveis quando quiser. Segmento, logo e dados da empresa são do administrador.</p>
+      <div class="card"><div class="card-title"><i data-lucide="store"></i> Empresa</div>
+      <p class="card-sub" style="margin-top:8px">${escaparHtmlIntegracao(empresaIdentidadeNome||'Empresa da sua sessão')}${empresaSegmento?' · Segmento: '+escaparHtmlIntegracao(SEGMENTOS_EMPRESA[empresaSegmento]||empresaSegmento):''}</p>
+      ${empresaLogoPublicada?`<img src="${escaparHtmlIntegracao(empresaLogoPublicada)}" alt="Logo da empresa" style="max-height:80px;max-width:240px;object-fit:contain;margin-top:8px">`:'<p class="card-sub">Sem logo publicada: vale a marca neutra do LcA-ERP.</p>'}
+      </div>${editor}`;
+    lucide.createIcons();
+    return;
+  }
   c.innerHTML = `<h1 class="page-title">Configurações</h1><p class="page-sub">Dados do administrador, dados da matriz/empresa, integrações fiscais, senha do ADM e ajuda — só o administrador vê esta tela.</p>
     <div class="card" id="cfgAdminBox"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
   lucide.createIcons();
@@ -11646,6 +11716,7 @@ async function renderConfiguracoes(){
       </div>
     </div>`;
   lucide.createIcons();
+  htmlEditorAtalhosConfiguracoes().then(html=>{ const el=document.getElementById('cfgEditorAtalhos'); if(el){ el.innerHTML=html; lucide.createIcons(); } }).catch(()=>{});
   carregarChamadasSuporte();
   carregarConfigFiscalAdm();
   const _lp = document.getElementById('cfgLogoPronta'); if (_lp) _lp.value = getLogoSelecionada();
@@ -15523,6 +15594,7 @@ async function iniciarSessao(){
     const av=document.querySelector('.user-avatar');
     if(av) av.textContent = (currentUser.nome||'AD').substring(0,2).toUpperCase();
   } catch(e){}
+  try { empresaSegmento=null; empresaLogoPublicada=null; empresaIdentidadeId=null; empresaIdentidadeNome=''; empresaCategorias=[]; } catch(e){}
   try { atualizarListaDeLogos(); } catch(e){}
   try { aplicarLogoSelecionada(); } catch(e){}
   if(currentUser && currentUser.tipo_usuario==='pai'){

@@ -21908,6 +21908,16 @@ app.get('/api/usuario/painel-prefs', (req, res) => {
 app.post('/api/usuario/painel-prefs', (req, res) => {
   const matricula = String((req.usuario && req.usuario.matricula) || '').trim().toUpperCase();
   if (!matricula) return res.status(400).json({ sucesso: false, erro: 'Matrícula não informada.' });
+  // Atalhos do painel: listas de ids (vazia = excluir todos, válido);
+  // tipo errado é recusado sem gravar nada.
+  for (const campo of ['atalhos_ordem', 'atalhos_visiveis']) {
+    if (req.body[campo] !== undefined && (!Array.isArray(req.body[campo]) || req.body[campo].length > 300 || req.body[campo].some(v => typeof v !== 'string' || !v.trim() || v.length > 80))) {
+      return res.status(400).json({ sucesso: false, erro: 'Lista de atalhos inválida.' });
+    }
+  }
+  if (req.body.tela_atual !== undefined && req.body.tela_atual !== null && typeof req.body.tela_atual !== 'string') {
+    return res.status(400).json({ sucesso: false, erro: 'Tela atual inválida.' });
+  }
   if (!DB.usuario_painel_prefs) return res.status(500).json({ sucesso: false, erro: 'Preferências do painel ainda não ativadas neste servidor. Avise o suporte da plataforma.' });
   let row = daEmpresa(req, DB.usuario_painel_prefs || []).find(r => String(r.matricula||'').toUpperCase() === matricula);
   if (!row){ row = { matricula, funcionario_id: (req.usuario && req.usuario.id) || null, atalhos_ordem: [], atalhos_visiveis: null, fundo_cor: null, fundo_imagem: null, meeting_posicao: {}, tela_atual: null, atualizado_em: agora() }; DB.usuario_painel_prefs.push(carimbarEmpresa(req, row)); }

@@ -15,7 +15,7 @@
 const ROLES_ADMIN = new Set(['admin', 'adm', 'administrador', 'administrador geral']);
 
 // Módulos comuns a qualquer funcionário autenticado (espelha o dashboard).
-const MODULOS_COMUNS = ['dashboard', 'agenda', 'post-its', 'calculadora', 'ponto-usuario'];
+const MODULOS_COMUNS = ['dashboard', 'agenda', 'post-its', 'calculadora', 'ponto-usuario', 'meeting', 'minha-avaliacao', 'termometro-lideranca', 'configuracoes'];
 
 // Módulos que SÓ o ADM vê (gerenciamento, bots, status, acessos e
 // monitorias — definição do usuário, 2026-12-08). Nenhum papel e nenhum
@@ -23,7 +23,7 @@ const MODULOS_COMUNS = ['dashboard', 'agenda', 'post-its', 'calculadora', 'ponto
 // modulosDoUsuario() e espelhado no front (MODULOS_SO_ADM em dashboard.html).
 // 'seguranca' (Segurança/Pânico) fica fora de propósito: a política permite
 // que qualquer funcionário autenticado acione o alerta da filial.
-const MODULOS_SO_ADM = ['gerente', 'controle-matriz', 'folha_pagamento', 'bot-config', 'bot-celular', 'ia-vendas', 'meta-ia', 'site-stats', 'site-eventos', 'site-clientes', 'site-pedidos', 'auditoria', 'auditoria-exclusoes', 'suporte_tecnico', 'backup', 'admin', 'descontos-parceiros', 'caixas-adm', 'configuracoes', 'acesso-remoto', 'permissoes', 'assinatura', 'plataforma-empresas', 'admin-geral', 'conector-ia', 'notificacoes', 'clientes-sem-conta'];
+const MODULOS_SO_ADM = ['gerente', 'controle-matriz', 'folha_pagamento', 'bot-config', 'bot-celular', 'ia-vendas', 'meta-ia', 'site-stats', 'site-eventos', 'site-clientes', 'site-pedidos', 'auditoria', 'auditoria-exclusoes', 'suporte_tecnico', 'backup', 'admin', 'descontos-parceiros', 'caixas-adm', 'acesso-remoto', 'permissoes', 'assinatura', 'plataforma-empresas', 'admin-geral', 'conector-ia', 'notificacoes', 'clientes-sem-conta'];
 
 // Perfis padrão (mesma matriz usada em public/dashboard.html).
 // Caixa: SOMENTE Ponto e PDV. Atendente: PDV + consultar/cadastrar cliente
@@ -57,7 +57,7 @@ const MODULOS_POR_ROLE = {
   financeiro: [...MODULOS_SEGMENTOS_NOVOS, 'contas', 'tesouraria', 'fluxo-caixa', 'conciliacao', 'boletos', 'notas-fiscais', 'vendas', 'pedidos-site', 'gestao-sap', 'financeiro'],
   rh: ['funcionarios', 'cargos', 'ponto', 'ferias', 'holerites', 'rescisao', 'documentos-rh', 'checklists', 'rh-folha'],
   supervisor: [...MODULOS_SEG_CORPORATIVA, 'caixa', 'vendas', 'comandas', 'clientes', 'produtos', 'fornecedores', 'compras', 'devolucoes', 'estoque', 'ponto', 'checklists', 'logistica', 'chamados', 'pedidos-site', 'crm', 'clientes-crm', 'crm_leads'],
-  gerente: [...MODULOS_SEG_CORPORATIVA, ...MODULOS_SEGMENTOS_NOVOS, 'caixa', 'pdv-emergencial', 'configuracao-pdv', 'produtos', 'clientes', 'fornecedores', 'funcionarios', 'cargos', 'unidades', 'patrimonio', 'imoveis', 'fichas-tecnicas', 'ordens-servico', 'producao', 'vendas', 'comandas', 'pedidos-site', 'atendimento', 'eventos', 'estoque', 'compras', 'devolucoes', 'contas', 'tesouraria', 'notas-fiscais', 'boletos', 'ifood', 'integracoes', 'metas', 'autorizacoes', 'ponto', 'ferias', 'holerites', 'rescisao', 'documentos-rh', 'logistica', 'checklists', 'chamados', 'protocolo-entregas', 'crm', 'clientes-crm', 'crm_leads', 'gestao-sap', 'financeiro'],
+  gerente: [...MODULOS_SEG_CORPORATIVA, ...MODULOS_SEGMENTOS_NOVOS, 'caixa', 'pdv-emergencial', 'configuracao-pdv', 'produtos', 'clientes', 'fornecedores', 'funcionarios', 'cargos', 'unidades', 'patrimonio', 'imoveis', 'fichas-tecnicas', 'ordens-servico', 'producao', 'vendas', 'comandas', 'pedidos-site', 'atendimento', 'eventos', 'estoque', 'compras', 'devolucoes', 'contas', 'tesouraria', 'notas-fiscais', 'boletos', 'ifood', 'integracoes', 'metas', 'autorizacoes', 'ponto', 'ferias', 'holerites', 'rescisao', 'documentos-rh', 'rh-folha', 'logistica', 'checklists', 'chamados', 'protocolo-entregas', 'crm', 'clientes-crm', 'crm_leads', 'gestao-sap', 'financeiro', 'padaria', 'pad-estoque-cadastro', 'pad-estoque-geral', 'pad-estoque-balcao', 'pad-estoque-producao', 'pad-estoque-venda', 'movimentos', 'estoque-wms', 'producao-controle', 'comandas-mesas', 'pedidos', 'tesouraria-bancos', 'notas', 'pdv', 'frota'],
   vigilante: ['ponto-usuario', 'seg-monitoria', 'seg-online', 'seg-panicos', 'seg-ronda-fixa', 'seg-ronda-temporaria', 'seg-ronda-precaucoes'],
   'lider-posto': [...MODULOS_SEG_CORPORATIVA, 'ponto', 'checklists', 'chamados'],
   'supervisor-seguranca': [...MODULOS_SEG_CORPORATIVA, 'ponto', 'checklists', 'chamados', 'logistica', 'crm', 'clientes-crm', 'crm_leads'],
