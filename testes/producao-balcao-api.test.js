@@ -72,4 +72,15 @@ test('balcao: falta insumo recusa, produz baixa e entra, perda com motivo', asyn
   assert.equal(prodConv.json.sucesso,true,JSON.stringify(prodConv.json));
   assert.ok((prodConv.json.conversoes||[]).some(c=>c.embalagens===1&&c.creditado===300),JSON.stringify(prodConv.json.conversoes));
   assert.ok(Array.isArray(prodConv.json.alertas),JSON.stringify(prodConv.json));
+
+  // Fatiar 1kg presunto: geral -> 1000g temporário balcão
+  const presunto=await api('/api/produtos/salvar',{method:'POST',token,body:{nome:'Presunto peca',sku:'INS-PRE',categoria:'Insumos',custo:30,estoque:2,conteudo_embalagem:1000}});
+  await api('/api/producao/estoque/entrada',{method:'POST',token,body:{produto_id:presunto.json.id,qtd:2,estoque_tipo:'geral'}});
+  const fatia=await api('/api/producao/estoque/fatiar',{method:'POST',token,body:{produto_id:presunto.json.id,kg:1,estoque_tipo:'balcao'}});
+  assert.equal(fatia.json.creditado_g,1000,JSON.stringify(fatia.json));
+  assert.equal(fatia.json.temporario,true);
+  // Pão por quilo: 5kg / 50g = 100 pães (se houver farinha; senão falta clara)
+  const paoKg=await api('/api/producao/balcao/produzir',{method:'POST',token,body:{produto_id:pao.json.id,qtd_kg:5,peso_unidade_g:50}});
+  assert.ok([200,409].includes(paoKg.status),JSON.stringify(paoKg.json));
+  if(paoKg.status===200) assert.equal(paoKg.json.qtd,100);
 });

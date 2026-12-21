@@ -14362,7 +14362,13 @@ app.post('/api/producao/balcao/produzir', (req, res) => {
   const prod = daEmpresa(req, DB.produtos || []).find(p => String(p.id) === String(produto_id));
   if (!prod) return res.status(404).json({ sucesso: false, erro: 'Produto não encontrado nesta empresa.' });
   const tipo = tipoProducaoDe(prod, req.body.estoque_tipo);
-  const qtd = Number(req.body.qtd == null ? (prod.qtd_padrao_producao || 10) : req.body.qtd);
+  let qtd = Number(req.body.qtd == null ? (prod.qtd_padrao_producao || 10) : req.body.qtd);
+  // Pão produz por quilo e baixa por unidade: peso por pão configurado.
+  if (req.body.qtd_kg != null) {
+    const peso = Number(prod.peso_unidade_g || req.body.peso_unidade_g || 0);
+    if (!(peso > 0)) return res.status(400).json({ sucesso: false, erro: 'Configure o peso por unidade (gramas) do produto para produzir por quilo.' });
+    qtd = Math.floor(Number(req.body.qtd_kg) * 1000 / peso);
+  }
   if (!Number.isFinite(qtd) || qtd <= 0 || qtd > 100000) return res.status(400).json({ sucesso: false, erro: 'Quantidade inválida para produzir.' });
   const receita = daEmpresa(req, DB.receitas || []).filter(r => String(r.produto_id) === String(produto_id));
   if (!receita.length) return res.status(409).json({ sucesso: false, erro: 'Produto sem receita cadastrada. Cadastre a receita (ingrediente em gramas/unidade) para produzir.', sem_receita: true });
@@ -14432,6 +14438,32 @@ app.post('/api/producao/estoque/entrada', (req, res) => {
   registrarMovimento('ENTRADA', est, qtd, 'ENTRADA_ESTOQUE_' + tipo.toUpperCase());
   saveDB();
   res.json({ sucesso: true, estoque_tipo: tipo, saldo: est.qty, mensagem: 'Entrada de ' + qtd + ' de ' + prod.nome + ' no estoque ' + tipo + '.' });
+});
+app.post('/api/producao/estoque/fatiar', (req, res) => {
+  // Fatiou 1kg de presunto/queijo ou abriu vidro de maionese: sai do
+  // estoque geral e o conteúdo inteiro em gramas fica no estoque
+  // temporário do balcão/padaria até acabar (regra Leandro 21/12).
+  const produto_id = req.body && req.body.produto_id;
+  const prod = daEmpresa(req, DB.produtos || []).find(p => String(p.id) === String(produto_id));
+  if (!prod) return res.status(404).json({ sucesso: false, erro: 'Produto não encontrado nesta empresa.' });
+  const tipo = ['balcao', 'padaria'].includes(String(req.body.estoque_tipo || '')) ? String(req.body.estoque_tipo) : 'balcao';
+  const conteudo = Number(prod.conteudo_embalagem || prod.gramas_por_embalagem || 1000) || 1000;
+  const embalagens = Number(req.body.embalagens == null ? (req.body.kg == null ? 1 : req.body.kg) : req.body.embalagens);
+  if (!Number.isFinite(embalagens) || embalagens <= 0) return res.status(400).json({ sucesso: false, erro: 'Informe quantos kg/embalagens fatiar ou abrir.' });
+  const geral = daEmpresa(req, DB.estoque || []).filter(e => String(e.produto_id) === String(produto_id) && (!e.estoque_tipo || e.estoque_tipo === 'geral') && Number(e.qty || 0) > 0);
+  const disponivel = geral.reduce((s, e) => s + Number(e.qty || 0), 0);
+  if (disponivel < embalagens) return res.status(409).json({ sucesso: false, erro: 'Estoque geral tem só ' + disponivel + ' de ' + prod.nome + '. Nada foi fatiado/aberto.' });
+  let rest = embalagens;
+  geral.forEach(e => { if (rest <= 0) return; const b = Math.min(rest, Number(e.qty || 0)); e.qty = Number(e.qty || 0) - b; rest -= b; registrarMovimento('SAIDA', e, b, 'FATIAR_ABRIR_' + tipo.toUpperCase()); });
+  const creditar = embalagens * conteudo;
+  let dest = daEmpresa(req, DB.estoque || []).find(e => String(e.produto_id) === String(produto_id) && String(e.estoque_tipo || '') === tipo);
+  if (!dest) { dest = { id: nextId('estoque'), produto_id: prod.id, produto_nome: prod.nome, sku: prod.sku, qty: 0, valor_unitario: prod.custo || 0, unidade_id: 1, estoque_tipo: tipo, temporario: true, lote: tipo.toUpperCase() + '-ABERTO-' + hoje(), data_validade: null }; DB.estoque.push(carimbarEmpresa(req, dest)); }
+  dest.temporario = true;
+  dest.qty = Number(dest.qty || 0) + creditar;
+  registrarMovimento('ENTRADA', dest, creditar, 'FATIAR_ABRIR_' + tipo.toUpperCase());
+  saveDB();
+  res.json({ sucesso: true, estoque_tipo: tipo, temporario: true, creditado_g: creditar, saldo_temporario: dest.qty,
+    mensagem: prod.nome + ': ' + embalagens + ' kg/embalagem do geral viraram ' + creditar + 'g no estoque temporário ' + tipo + ', até acabar.' });
 });
 app.post('/api/producao/estoque/transferir', (req, res) => {
   const produto_id = req.body && req.body.produto_id;
