@@ -14865,6 +14865,47 @@ app.post('/api/producao/estoque/transferir', (req, res) => {
 // data/hora, ingredientes por unidade (fatia/g/unidade). Simular calcula sem
 // mexer; finalizar grava a receita e tira o volume do estoque padaria/balcão
 // reaproveitando tentarDebitarProducao (conversão vidro/fatiado incluída).
+function vencimentoReceberProducao(raw) {
+  if (raw == null || raw === '') {
+    const d = new Date(Date.parse(hoje() + 'T12:00:00Z') + 86400000);
+    return { vencimento: d.toISOString().slice(0, 10) };
+  }
+  const v = String(raw).slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || Number.isNaN(Date.parse(v + 'T12:00:00Z'))
+      || new Date(Date.parse(v + 'T12:00:00Z')).toISOString().slice(0, 10) !== v)
+    return { erro: 'Data de vencimento do contas a receber inválida — informe AAAA-MM-DD.' };
+  if (v <= hoje()) return { erro: 'Contas a receber da produção/encomenda precisa vencer em data futura (amanhã em diante).' };
+  return { vencimento: v };
+}
+function ehAReceberProducao(b) {
+  const st = String((b && (b.pagamento_status || b.status_pagamento)) || '').trim().toUpperCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\s-]+/g, '_');
+  return !!b && (b.a_receber === true || b.nao_pago === true || b.pago === false
+    || ['A_RECEBER','RECEBER','FIADO','NAO_PAGO','PENDENTE_RECEBER'].includes(st));
+}
+function criarContaReceberProducao(req, dados) {
+  DB.contas = DB.contas || [];
+  const existente = daEmpresa(req, DB.contas).find(c => c.origem === dados.origem
+    && String(c.referencia || '') === String(dados.referencia || '') && String(c.status || '').toUpperCase() === 'ABERTO');
+  if (existente) return existente;
+  const conta = carimbarEmpresa(req, { id: nextId('contas'), tipo: 'RECEBER', status: 'ABERTO',
+    valor: Math.round(Number(dados.valor || 0) * 100) / 100, vencimento: dados.vencimento,
+    descricao: String(dados.descricao || 'Produção/encomenda a receber').slice(0, 240),
+    pessoa: String(dados.cliente || '').slice(0, 120), cliente_nome: String(dados.cliente || '').slice(0, 120),
+    categoria: 'Produção / Encomenda', origem: dados.origem, referencia: dados.referencia,
+    forma_pagamento: 'A_RECEBER', criado_em: agora() });
+  DB.contas.push(conta);
+  return conta;
+}
+function baixarContaReceberProducao(req, pedidoOuSessao) {
+  const id = pedidoOuSessao && pedidoOuSessao.conta_receber_id;
+  if (!id) return null;
+  const conta = daEmpresa(req, DB.contas || []).find(c => String(c.id) === String(id));
+  if (conta && String(conta.status || '').toUpperCase() === 'ABERTO') {
+    conta.status = 'RECEBIDO'; conta.recebido_em = agora();
+  }
+  return conta || null;
+}
 function produtoFinalDados(req) {
   const b = req.body || {};
   let prod = daEmpresa(req, DB.produtos || []).find(x => String(x.id) === String(b.produto_id));
@@ -14896,8 +14937,14 @@ function produtoFinalDados(req) {
   const precoVenda = Number(b.preco_venda == null ? (prod.preco_venda || 0) : b.preco_venda);
   if (!Number.isFinite(precoVenda) || precoVenda <= 0)
     return { erro: [400, 'Preço final de venda é obrigatório no produto final.'] };
+  const aReceber = ehAReceberProducao(b);
+  const venc = aReceber ? vencimentoReceberProducao(b.vencimento_receber || b.vencimento) : { vencimento: null };
+  if (venc.erro) return { erro: [400, venc.erro] };
   return { prod, tipo, qtd, preco_venda: Math.round(precoVenda * 100) / 100,
-    vendido: b.vendido === true, forma_pagamento: String(b.forma_pagamento || 'DINHEIRO').toUpperCase(),
+    vendido: b.vendido === true || aReceber, a_receber: aReceber,
+    pagamento_status: aReceber ? 'A_RECEBER' : (b.vendido === true ? 'PAGO' : 'ESTOQUE'),
+    vencimento_receber: venc.vencimento, cliente: String(b.cliente || '').trim().slice(0, 120),
+    forma_pagamento: aReceber ? 'A_RECEBER' : String(b.forma_pagamento || 'DINHEIRO').toUpperCase(),
     data_hora: new Date(dataHora).toISOString(),
     tipo_produto: String(b.tipo_produto || prod.categoria || '').slice(0, 60), ingredientes };
 }
@@ -14925,7 +14972,9 @@ function produtoFinalSimulacao(req, d) {
     falta_insumo: itens.some(i => !i.suficiente),
     estoque_atual_produto: saldoTipo(req, d.prod.id, d.tipo),
     estoque_apos_producao: saldoTipo(req, d.prod.id, d.tipo) + d.qtd,
-    preco_venda: d.preco_venda, valor_venda_total: Math.round(d.preco_venda * d.qtd * 100) / 100,
+    preco_venda: d.preco_venda, pagamento_status: d.pagamento_status, a_receber: d.a_receber,
+    vencimento_receber: d.vencimento_receber,
+    valor_venda_total: Math.round(d.preco_venda * d.qtd * 100) / 100,
     custo_insumos_estimado: Math.round(itens.reduce((s2, i) => s2 + i.custo_estimado, 0) * 100) / 100,
     lucro_estimado: Math.round((d.preco_venda * d.qtd - itens.reduce((s2, i) => s2 + i.custo_estimado, 0)) * 100) / 100 };
 }
@@ -14971,27 +15020,44 @@ app.post('/api/producao/produto-final/finalizar', (req, res) => {
     status: 'terminada', debitou_estoque: true, motivo_nao_debitou: null,
     inicio: d.data_hora, fim: agora(), pausas: [], andamento_pct: 100, produto_final: true,
     preco_venda: d.preco_venda, valor_venda_total: sim.valor_venda_total,
-    custo_insumos_estimado: sim.custo_insumos_estimado, vendido: d.vendido };
-  let creditoCaixa = null;
-  if (d.vendido) { // item pronto sai do estoque e o valor de venda credita no caixa
+    custo_insumos_estimado: sim.custo_insumos_estimado, vendido: d.vendido,
+    pagamento_status: d.pagamento_status, a_receber: d.a_receber, cliente: d.cliente,
+    vencimento_receber: d.vencimento_receber, conta_receber_id: null };
+  let creditoCaixa = null; let contaReceber = null;
+  if (d.vendido) { // item pronto sai do estoque; pago credita caixa, não pago vira contas a receber
     let rest = d.qtd;
     daEmpresa(req, DB.estoque || []).filter(e => String(e.produto_id) === String(d.prod.id) && String(e.estoque_tipo || '') === d.tipo)
       .forEach(e => { if (rest <= 0) return; const bx = Math.min(rest, Number(e.qty || 0));
-        e.qty = Number(e.qty || 0) - bx; rest -= bx; registrarMovimento('SAIDA', e, bx, 'VENDA_PRODUTO_FINAL'); });
-    creditoCaixa = creditarCaixaBalcao(req, { id: sessao.id, valor: sim.valor_venda_total,
-      forma_pagamento: d.forma_pagamento, credito_status: 'pendente' },
-      'Venda produto final ' + d.prod.nome + ' (' + d.qtd + ' un)');
+        e.qty = Number(e.qty || 0) - bx; rest -= bx; registrarMovimento('SAIDA', e, bx, d.a_receber ? 'VENDA_PRODUTO_FINAL_A_RECEBER' : 'VENDA_PRODUTO_FINAL'); });
+    if (d.a_receber) {
+      contaReceber = criarContaReceberProducao(req, { valor: sim.valor_venda_total,
+        vencimento: d.vencimento_receber, cliente: d.cliente, origem: 'produto_final',
+        referencia: 'produto_final:' + sessao.id,
+        descricao: 'Produto final não pago: ' + d.prod.nome + ' (' + d.qtd + ' un)' });
+      sessao.conta_receber_id = contaReceber.id;
+    } else {
+      creditoCaixa = creditarCaixaBalcao(req, { id: sessao.id, valor: sim.valor_venda_total,
+        forma_pagamento: d.forma_pagamento, credito_status: 'pendente' },
+        'Venda produto final ' + d.prod.nome + ' (' + d.qtd + ' un)');
+    }
   }
   const lista = sessoesProducao(req); lista.push(sessao); salvarSessoesProducao(req, lista); saveDB();
   res.json({ sucesso: true, estoque_tipo: d.tipo, qtd: d.qtd, data_hora: d.data_hora,
     preco_venda: d.preco_venda, valor_venda_total: sim.valor_venda_total,
     custo_insumos_estimado: sim.custo_insumos_estimado, lucro_estimado: sim.lucro_estimado,
-    vendido: d.vendido, credito_caixa: creditoCaixa ? creditoCaixa.valor : null,
+    vendido: d.vendido, pagamento_status: d.pagamento_status, a_receber: d.a_receber,
+    vencimento_receber: d.vencimento_receber,
+    conta_receber: contaReceber ? { id: contaReceber.id, valor: contaReceber.valor,
+      vencimento: contaReceber.vencimento, status: contaReceber.status } : null,
+    credito_caixa: creditoCaixa ? creditoCaixa.valor : null,
     ingredientes: sim.ingredientes, estoque_atual: saldoTipo(req, d.prod.id, d.tipo),
     mensagem: 'Produto final produzido: ' + d.qtd + ' de ' + d.prod.nome + '. Insumos debitados do estoque ' + d.tipo
       + ' (custo estimado R$ ' + sim.custo_insumos_estimado.toFixed(2) + '), item pronto creditado no estoque a R$ '
       + d.preco_venda.toFixed(2) + ' (total R$ ' + sim.valor_venda_total.toFixed(2) + ')'
-      + (d.vendido ? ' e vendido: valor creditado no caixa.' : '. Estoque atualizado para ' + saldoTipo(req, d.prod.id, d.tipo) + '.') });
+      + (d.a_receber ? ' e vendido sem pagar: R$ ' + sim.valor_venda_total.toFixed(2)
+          + ' em contas a receber para ' + d.vencimento_receber + ', sem entrar no caixa hoje.'
+        : d.vendido ? ' e vendido: valor creditado no caixa.'
+        : '. Estoque atualizado para ' + saldoTipo(req, d.prod.id, d.tipo) + '.') });
 });
 
 // ===== PAINEL DE PRODUÇÃO (só ADM, regra Leandro 21/12) =====
@@ -15254,19 +15320,35 @@ function creditarCaixaBalcao(req, pedido, descricao) {
 app.post('/api/producao/pedido/registrar', (req, res) => {
   const valor = Number(req.body && req.body.valor);
   if (!Number.isFinite(valor) || valor <= 0) return res.status(400).json({ sucesso: false, erro: 'Informe o valor do pedido.' });
-  const forma = meioPagamentoDe(req.body.forma_pagamento || 'PIX');
+  const aReceber = ehAReceberProducao(req.body || {});
+  const venc = aReceber ? vencimentoReceberProducao(req.body.vencimento_receber || req.body.vencimento) : { vencimento: null };
+  if (venc.erro) return res.status(400).json({ sucesso: false, erro: venc.erro });
+  const forma = aReceber ? 'A_RECEBER' : meioPagamentoDe(req.body.forma_pagamento || 'PIX');
   const entregaSite = !!(req.body && req.body.entrega_site);
   const pedido = { id: Date.now() + '-' + Math.floor(Math.random() * 100000),
     pedido_ref: String(req.body.pedido_ref || '').slice(0, 80), cliente: String(req.body.cliente || '').slice(0, 120),
     valor: Math.round(valor * 100) / 100, forma_pagamento: forma,
     tipo_item: String(req.body.tipo_item || 'padaria').slice(0, 40), estoque_tipo: String(req.body.estoque_tipo || (String(req.body.tipo_item||'').toLowerCase().includes('lanche') ? 'balcao' : 'padaria')).slice(0, 20),
     comanda_ref: String(req.body.comanda_ref || '').slice(0, 80), comanda_status: 'aberta',
-    status: 'aguardando_producao', credito_status: 'pendente_creditar',
+    status: 'aguardando_producao', credito_status: aReceber ? 'a_receber' : 'pendente_creditar',
+    pagamento_status: aReceber ? 'A_RECEBER' : 'PAGO_OU_PENDENTE_CREDITAR', a_receber: aReceber,
+    pago: !aReceber, vencimento_receber: venc.vencimento, conta_receber_id: null,
     previsto_em: req.body.previsto_em || null, pronto_em: null, comunicados: [],
     entrega: entregaSite ? { tipo: 'site', status: 'aguardando_pronto', prazo_min: Number(req.body.prazo_entrega_min || 60) || 60, pago: true, assinatura: null } : null,
     criado_em: agora() };
+  let contaReceber = null;
+  if (aReceber) {
+    contaReceber = criarContaReceberProducao(req, { valor: pedido.valor, vencimento: venc.vencimento,
+      cliente: pedido.cliente, origem: 'encomenda_panificadora', referencia: 'encomenda:' + pedido.id,
+      descricao: 'Encomenda não paga ' + (pedido.pedido_ref || pedido.id) });
+    pedido.conta_receber_id = contaReceber.id;
+  }
   const lista = pedidosFechamento(req); lista.push(pedido); salvarPedidosFechamento(req, lista); saveDB();
-  res.json({ sucesso: true, pedido, mensagem: 'Pedido registrado. Valor pendente de creditar até a retirada/entrega.' });
+  res.json({ sucesso: true, pedido,
+    conta_receber: contaReceber ? { id: contaReceber.id, valor: contaReceber.valor,
+      vencimento: contaReceber.vencimento, status: contaReceber.status } : null,
+    mensagem: aReceber ? 'Encomenda não paga registrada em contas a receber para ' + venc.vencimento + ', sem entrar no caixa hoje.'
+      : 'Pedido registrado. Valor pendente de creditar até a retirada/entrega.' });
 });
 app.get('/api/producao/pedido/fechamento', (req, res) => res.json({ sucesso: true, pedidos: pedidosFechamento(req).slice().reverse() }));
 app.post('/api/producao/pedido/:id/pronto', (req, res) => {
@@ -15287,10 +15369,12 @@ app.post('/api/producao/pedido/:id/retirar', (req, res) => {
   const lista = pedidosFechamento(req); const p = lista.find(x => String(x.id) === String(req.params.id));
   if (!p) return res.status(404).json({ sucesso: false, erro: 'Pedido não encontrado.' });
   if (p.status !== 'pronto') return res.status(409).json({ sucesso: false, erro: 'Só retira pedido pronto (atual: ' + p.status + ').' });
-  creditarCaixaBalcao(req, p, 'Retirada no balcão pedido ' + (p.pedido_ref || p.id));
+  if (!p.a_receber) creditarCaixaBalcao(req, p, 'Retirada no balcão pedido ' + (p.pedido_ref || p.id));
   p.status = 'retirado'; p.retirado_em = agora(); p.comanda_status = 'baixada'; p.comanda_baixada_em = agora();
   salvarPedidosFechamento(req, lista); saveDB();
-  res.json({ sucesso: true, pedido: p, mensagem: 'Cliente retirou. Baixa na comanda de pedido e crédito no caixa do balcão (' + p.forma_pagamento + ').' });
+  res.json({ sucesso: true, pedido: p, mensagem: p.a_receber
+    ? 'Cliente retirou sem pagar. Baixa na comanda; valor segue em contas a receber para ' + p.vencimento_receber + ', sem crédito no caixa hoje.'
+    : 'Cliente retirou. Baixa na comanda de pedido e crédito no caixa do balcão (' + p.forma_pagamento + ').' });
 });
 app.post('/api/producao/pedido/:id/entrega/solicitar', (req, res) => {
   const lista = pedidosFechamento(req); const p = lista.find(x => String(x.id) === String(req.params.id));
@@ -15325,11 +15409,14 @@ app.post('/api/producao/pedido/:id/entrega/finalizar', (req, res) => {
   const assinatura = String(req.body && req.body.assinatura || '').trim();
   if (!assinatura) return res.status(400).json({ sucesso: false, erro: 'Digitalize a assinatura do cliente para finalizar a entrega.' });
   p.entrega.assinatura = assinatura.slice(0, 200); p.entrega.status = 'entregue'; p.entrega.entregue_em = agora();
-  if (p.entrega.pagar_na_entrega) p.entrega.pago = true; // entregador voltou com o dinheiro
-  creditarCaixaBalcao(req, p, 'Entrega finalizada pedido ' + (p.pedido_ref || p.id) + ' (assinatura do cliente)');
+  if (p.entrega.pagar_na_entrega) { p.entrega.pago = true; p.pago = true; p.a_receber = false;
+    p.pagamento_status = 'PAGO'; baixarContaReceberProducao(req, p); } // entregador voltou com o dinheiro
+  if (!p.a_receber) creditarCaixaBalcao(req, p, 'Entrega finalizada pedido ' + (p.pedido_ref || p.id) + ' (assinatura do cliente)');
   p.status = 'entregue'; p.comanda_status = 'baixada'; p.comanda_baixada_em = agora(); p.entrega.canhoto_retornado = true;
   salvarPedidosFechamento(req, lista); saveDB();
-  res.json({ sucesso: true, pedido: p, mensagem: 'Entrega finalizada com assinatura. Valor creditado no caixa.' });
+  res.json({ sucesso: true, pedido: p, mensagem: p.a_receber
+    ? 'Entrega finalizada com assinatura, sem pagamento: valor segue em contas a receber para ' + p.vencimento_receber + ', sem crédito no caixa hoje.'
+    : 'Entrega finalizada com assinatura. Valor creditado no caixa.' });
 });
 app.post('/api/producao/caixa-balcao/fechar-dia', (req, res) => {
   if (!exigirCaixaPanificadora(req, res)) return;
@@ -15344,6 +15431,10 @@ app.post('/api/producao/caixa-balcao/fechar-dia', (req, res) => {
   const totalDinheiro = Math.round(dinheiro.reduce((s, m) => s + Number(m.valor || 0), 0) * 100) / 100;
   const tes = daEmpresa(req, DB.tesouraria || []).find(t => t.status === 'aberta');
   if (tes) tes.saldo_atual = arred2((tes.saldo_atual || 0) + totalPix + totalDinheiro);
+  const contasReceberAbertas = daEmpresa(req, DB.contas || [])
+    .filter(c => String(c.tipo || '').toUpperCase() === 'RECEBER' && String(c.status || '').toUpperCase() === 'ABERTO'
+      && ['produto_final', 'encomenda_panificadora'].includes(c.origem));
+  const totalAReceber = Math.round(contasReceberAbertas.reduce((s2, c) => s2 + Number(c.valor || 0), 0) * 100) / 100;
   movs.forEach(m => { m.computado_geral = true; });
   if (totalPix > 0) registrarMovCaixa({ empresa_id: empresaIdDe(req), tipo: 'FECHAMENTO_PIX_BALCAO', natureza: 'CREDITO', valor: totalPix,
     meio_pagamento: 'PIX', conta_bancaria: true, descricao: 'Fechamento do dia: Pix do balcão computado no caixa geral', origem: 'caixa_geral',
@@ -15353,7 +15444,9 @@ app.post('/api/producao/caixa-balcao/fechar-dia', (req, res) => {
     responsavel: (req.usuario && (req.usuario.nome || req.usuario.matricula)) || 'ADM' });
   saveDB();
   res.json({ sucesso: true, pix_caixa_geral: totalPix, sangria_dinheiro: totalDinheiro, fechamento_fisico_dinheiro: totalDinheiro, diferenca_caixa: 0, tesouraria_creditada: !!tes,
-    mensagem: 'Fechamento do balcão: Pix R$ ' + totalPix.toFixed(2) + ' no caixa geral; sangria em dinheiro R$ ' + totalDinheiro.toFixed(2) + '.' });
+    contas_receber_abertas: contasReceberAbertas.length, total_a_receber: totalAReceber,
+    mensagem: 'Fechamento do balcão: Pix R$ ' + totalPix.toFixed(2) + ' no caixa geral; sangria em dinheiro R$ ' + totalDinheiro.toFixed(2)
+      + (totalAReceber > 0 ? '; contas a receber em aberto R$ ' + totalAReceber.toFixed(2) + ' não entraram no caixa e não geram diferença.' : '.') });
 });
 
 
@@ -15524,7 +15617,7 @@ app.post('/api/producao/comanda-balcao/:numero/cobrar',(req,res)=>{
   DB.vendas.push(venda);
   const pedidos=pedidosFechamento(req); let mudouPedido=false;
   c.itens.filter(i=>i.tipo==='encomenda').forEach(i=>{const p=pedidos.find(x=>String(x.id)===String(i.pedido_id));
-    if(p){p.credito_status='creditado';p.creditado_em=agora();p.comanda_status='baixada';p.status='retirado';mudouPedido=true;}});
+    if(p){baixarContaReceberProducao(req,p);p.a_receber=false;p.pago=true;p.pagamento_status='PAGO';p.credito_status='creditado';p.creditado_em=agora();p.comanda_status='baixada';p.status='retirado';mudouPedido=true;}});
   if(mudouPedido)salvarPedidosFechamento(req,pedidos);
   c.status='baixada'; c.baixada_em=agora(); c.pagamento={meio,bruto:c.total,taxa,liquido,comprovante_ref:comprovante||null,mov_caixa_id:mov.id,venda_id:venda.id};
   salvarComandasBalcao(req,lista); saveDB();

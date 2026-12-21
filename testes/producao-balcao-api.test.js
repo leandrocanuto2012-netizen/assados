@@ -289,5 +289,31 @@ test('produto final: nome, estoque a debitar, simula, salva, edita e consulta ba
   assert.equal(vendido.json.sucesso,true,JSON.stringify(vendido.json));
   assert.equal(vendido.json.credito_caixa,40);
   assert.equal(vendido.json.estoque_atual,4);
+  // Não pago: contas a receber em data futura, sem crédito no caixa hoje
+  const amanha=new Date(Date.now()+86400000).toISOString().slice(0,10);
+  assert.equal((await api('/api/producao/produto-final/finalizar',{method:'POST',token,body:{...sand,qtd:1,a_receber:true,vencimento_receber:'2020-01-01'}})).status,400);
+  const naoPago=await api('/api/producao/produto-final/finalizar',{method:'POST',token,body:{...sand,qtd:1,a_receber:true,cliente:'Cliente Fiado',vencimento_receber:amanha}});
+  assert.equal(naoPago.json.sucesso,true,JSON.stringify(naoPago.json));
+  assert.equal(naoPago.json.credito_caixa,null);
+  assert.equal(naoPago.json.conta_receber.valor,20);
+  assert.equal(naoPago.json.conta_receber.vencimento,amanha);
+  assert.equal(naoPago.json.conta_receber.status,'ABERTO');
+  assert.equal(naoPago.json.estoque_atual,4);
+  // Encomenda não paga: retirar não credita; fechamento fecha normal sem diferença
+  const encNP=await api('/api/producao/pedido/registrar',{method:'POST',token,body:{pedido_ref:'enc-fiado',cliente:'Ana Fiado',valor:60,a_receber:true,vencimento_receber:amanha}});
+  assert.equal(encNP.json.pedido.credito_status,'a_receber',JSON.stringify(encNP.json));
+  assert.equal(encNP.json.conta_receber.valor,60);
+  await api('/api/producao/pedido/'+encNP.json.pedido.id+'/pronto',{method:'POST',token,body:{}});
+  const retNP=await api('/api/producao/pedido/'+encNP.json.pedido.id+'/retirar',{method:'POST',token,body:{}});
+  assert.equal(retNP.json.pedido.credito_status,'a_receber',JSON.stringify(retNP.json));
+  const contas=await api('/api/contas',{token});
+  const abertas=contas.json.contas.filter(c=>c.tipo==='RECEBER'&&c.status==='ABERTO'&&['produto_final','encomenda_panificadora'].includes(c.origem));
+  assert.equal(abertas.length,2,JSON.stringify(abertas));
+  assert.equal(abertas.reduce((s2,c)=>s2+c.valor,0),80);
+  assert.ok(abertas.every(c=>c.vencimento===amanha));
+  const fechaNP=await api('/api/producao/caixa-balcao/fechar-dia',{method:'POST',token,body:{confirmar_pix_maquininha:true}});
+  assert.equal(fechaNP.json.diferenca_caixa,0,JSON.stringify(fechaNP.json));
+  assert.equal(fechaNP.json.total_a_receber,80);
+  assert.equal(fechaNP.json.pix_caixa_geral,40); // só o vendido pago no Pix; fiado não entra hoje
   assert.equal((await api('/api/producao/produto-final')).status,401);
 });

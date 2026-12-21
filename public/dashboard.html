@@ -4897,7 +4897,9 @@ async function renderProducao(){
             <div class="form-group"><label>Quantidade a produzir</label><input id="pfQtd" type="number" step="1" value="1" min="1"></div>
             <div class="form-group"><label>Data e hora</label><input id="pfDataHora" type="datetime-local"></div>
             <div class="form-group"><label>Preço final de venda (R$) *</label><input id="pfPreco" type="number" step="0.01" min="0.01" placeholder="Ex.: 25,00"></div>
-            <div class="form-group"><label>Vendido?</label><select id="pfVendido"><option value="">Não, vai para o estoque</option><option value="DINHEIRO">Sim, vendido em dinheiro</option><option value="PIX">Sim, vendido no Pix</option><option value="CARTAO">Sim, vendido na maquininha</option></select></div>
+            <div class="form-group"><label>Vendido?</label><select id="pfVendido"><option value="">Não, vai para o estoque</option><option value="DINHEIRO">Sim, vendido em dinheiro</option><option value="PIX">Sim, vendido no Pix</option><option value="CARTAO">Sim, vendido na maquininha</option><option value="A_RECEBER">Vendido, pagar depois (contas a receber)</option></select></div>
+            <div class="form-group"><label>Cliente (se pagar depois)</label><input id="pfCliente" placeholder="Nome do cliente"></div>
+            <div class="form-group"><label>Vencimento a receber</label><input id="pfVencimentoReceber" type="date"></div>
           </div>
           <div id="pfIngredientes" style="margin:10px 0"></div>
           <div class="form-actions" style="justify-content:flex-start;gap:8px;flex-wrap:wrap">
@@ -4966,6 +4968,7 @@ async function confirmarProducao(){
    editar e consultar produzidos do balcão e da padaria. */
 function produtoFinalAbrir(){ const b=document.getElementById('produtoFinalBox'); b.classList.remove('hidden');
   const dh=document.getElementById('pfDataHora'); if(dh&&!dh.value){ const d=new Date(); dh.value=new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16); }
+  const vr=document.getElementById('pfVencimentoReceber'); if(vr&&!vr.value){ const d=new Date(Date.now()+86400000); vr.value=new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10); }
   if(!document.querySelector('.pf-ing')) produtoFinalAddIngrediente(); }
 async function produtoFinalAddIngrediente(selId,qtd,un){
   const prods=window._produtosLista||(await apiGET('/api/produtos')).produtos||[];
@@ -4985,7 +4988,11 @@ function produtoFinalCorpo(){
     data_hora:document.getElementById('pfDataHora').value||null,
     preco_venda:Number(document.getElementById('pfPreco').value||0),
     vendido:!!document.getElementById('pfVendido').value,
-    forma_pagamento:document.getElementById('pfVendido').value||'DINHEIRO',
+    a_receber:document.getElementById('pfVendido').value==='A_RECEBER',
+    pagamento_status:document.getElementById('pfVendido').value==='A_RECEBER'?'A_RECEBER':(document.getElementById('pfVendido').value?'PAGO':'ESTOQUE'),
+    cliente:(document.getElementById('pfCliente')||{}).value||'',
+    vencimento_receber:(document.getElementById('pfVencimentoReceber')||{}).value||null,
+    forma_pagamento:document.getElementById('pfVendido').value==='A_RECEBER'?'A_RECEBER':(document.getElementById('pfVendido').value||'DINHEIRO'),
     ingredientes:[...document.querySelectorAll('.pf-ing')].map(r=>({
       insumo_id:r.querySelector('.pf-insumo').value,
       quantidade_por_unidade:Number(r.querySelector('.pf-qtd').value||0),
