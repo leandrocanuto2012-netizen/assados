@@ -14732,7 +14732,14 @@ async function renderPadEstoque(tipo){
    <label>Data da movimentação<br><input id="padMovData" type="date" value="${dataHojeLocal()}" style="min-height:44px"></label>
    <button class="btn btn-primary" style="min-height:44px" onclick="padEstoqueTransferir()">Transferir</button>
    <button class="btn" style="min-height:44px" onclick="showView('movimentos')">Histórico de movimentação</button>
-  </div><p><small>Movimentação entre estoques não pede NF — só produto, quantidade, origem, destino e data da movimentação.</small></p></div>
+  </div><p><small>Movimentação entre estoques não pede NF — só produto, quantidade, origem, destino e data da movimentação.</small></p>
+  <hr style="margin:14px 0">
+  <h3 style="margin:0 0 8px">Transferência para filial</h3>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">
+   <label>Filial de destino<br><select id="padMovFilial" style="min-height:44px;min-width:220px"><option value="">Carregando filiais...</option></select></label>
+   <button class="btn btn-primary" style="min-height:44px" onclick="padEstoqueTransferirFilial()">Transferir para filial</button>
+   <button class="btn" style="min-height:44px" onclick="showView('remessas')">Remessas para filial</button>
+  </div><p><small>Usa o produto, a quantidade e a data da movimentação acima. Sai do estoque da matriz agora e entra na filial quando ela receber e assinar a remessa.</small></p></div>
   </div>
   <div class="card"><h3 style="margin:0 0 8px">Posição / situação${filtroAtual?' — '+escaparHtmlIntegracao(titulo):' — todos os estoques'}</h3><div id="padEstLista">Carregando...</div></div>`;
   try{
@@ -14748,6 +14755,10 @@ async function renderPadEstoque(tipo){
     const sel=document.getElementById('padEstProduto');
     sel.innerHTML=prods.length?prods.map(p=>`<option value="${p.id}">${escaparHtmlIntegracao(p.nome)}</option>`).join(''):'<option value="">Nenhum produto — cadastre acima ou em Cadastro de Produtos</option>';
     const selMov=document.getElementById('padMovProduto'); if(selMov) selMov.innerHTML=sel.innerHTML;
+    try{ const ru=await apiGET('/api/unidades'); const selFil=document.getElementById('padMovFilial');
+      const filiais=((ru&&ru.unidades)||[]).filter(u=>String(u.tipo||'').toLowerCase()==='filial'||Number(u.id)!==1);
+      if(selFil) selFil.innerHTML=filiais.length?filiais.map(u=>`<option value="${u.id}">${escaparHtmlIntegracao(u.nome)}</option>`).join(''):'<option value="">Nenhuma filial cadastrada — cadastre a filial antes</option>';
+    }catch(e){}
     let itens=rl.itens||[];
     const el=document.getElementById('padEstLista');
     if(filtroAtual) itens=itens.filter(i=>Number((i.estoques||{})[filtroAtual]||0)>0 || i.estoque_padrao===filtroAtual);
@@ -14845,6 +14856,17 @@ async function padEstoqueEntrada(){
   if(!nf_entrada||!data_compra){ alert('Sem NF de entrada não cadastra estoque: informe a NF e a data da compra.'); return; }
   const r=await fetch('/api/producao/estoque/entrada',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({produto_id,estoque_tipo,qtd,nf_entrada,data_compra,data_movimentacao})});
   const d=await r.json().catch(()=>({})); alert(d.mensagem||d.erro||'Erro ao dar entrada.'); if(r.ok) renderPadEstoque(estoque_tipo);
+}
+async function padEstoqueTransferirFilial(){
+  const produto_id=Number((document.getElementById('padMovProduto')||{}).value||0);
+  const qtd=Number((document.getElementById('padMovQtd')||{}).value||0);
+  const destino_unidade_id=Number((document.getElementById('padMovFilial')||{}).value||0);
+  const data_movimentacao=(document.getElementById('padMovData')||{}).value||'';
+  if(!produto_id||!(qtd>0)){ alert('Escolha o produto e a quantidade para transferir para a filial.'); return; }
+  if(!destino_unidade_id){ alert('Escolha a filial de destino — se não houver, cadastre a filial antes.'); return; }
+  const r=await apiPOST('/api/remessas/criar',{tipo:'produtos',destino_unidade_id,itens:[{produto_id,quantidade:qtd}],data_movimentacao});
+  if(r&&r.sucesso){ toast(r.mensagem||('Transferência para filial criada: remessa '+r.codigo)); renderPadEstoque('geral'); }
+  else toast((r&&r.erro)||'Não foi possível transferir para a filial.','error');
 }
 async function padEstoqueTransferir(){
   const produto_id=Number(((document.getElementById('padMovProduto')||document.getElementById('padEstProduto')||{}).value)||0);

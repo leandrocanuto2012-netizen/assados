@@ -249,6 +249,15 @@ test('entrada estoque exige NF e data, credita geral e aloca, duplicada recusa',
   const tr=await api('/api/producao/estoque/transferir',{method:'POST',token,body:{produto_id:pid,de:'consumo',para:'almoxarifado',qtd:4,data_movimentacao:'2026-12-21'}});
   assert.equal(tr.json.sucesso,true,JSON.stringify(tr.json)); assert.equal(tr.json.data_movimentacao,'2026-12-21');
   assert.equal((await api('/api/producao/estoque/transferir',{method:'POST',token,body:{produto_id:pid,de:'consumo',para:'almoxarifado',qtd:1,data_movimentacao:'2999-01-01'}})).status,400);
+  // Transferencia para filial na movimentacao (remessa matriz -> filial).
+  const filial=await api('/api/unidades/salvar',{method:'POST',token,body:{nome:'Filial Centro',tipo:'filial'}});
+  assert.equal(filial.json.sucesso,true,JSON.stringify(filial.json));
+  const unidades=await api('/api/unidades',{token});
+  const filialId=(unidades.json.unidades.find(u=>u.nome==='Filial Centro')||{}).id; assert.ok(filialId,JSON.stringify(unidades.json));
+  const rem=await api('/api/remessas/criar',{method:'POST',token,body:{tipo:'produtos',destino_unidade_id:filialId,itens:[{produto_id:pid,quantidade:5}],data_movimentacao:'2026-12-21'}});
+  assert.equal(rem.json.sucesso,true,JSON.stringify(rem.json)); assert.equal(rem.json.data_movimentacao,'2026-12-21');
+  assert.equal((await api('/api/remessas/criar',{method:'POST',token,body:{tipo:'produtos',destino_unidade_id:999999,itens:[{produto_id:pid,quantidade:1}]}})).status,400);
+  assert.equal((await api('/api/remessas/criar',{method:'POST',token,body:{tipo:'produtos',destino_unidade_id:filialId,itens:[{produto_id:pid,quantidade:1}],data_movimentacao:'2999-01-01'}})).status,400);
   const html=fs.readFileSync(path.join(RAIZ,'public','dashboard.html'),'utf8');
-  for(const trecho of ['padEstNF','padEstDataCompra','padEstProdNF','NF de entrada (obrigatória)','Sem NF de entrada não cadastra estoque','padEstDataMov','padEstProdDataMov','Data da movimentação','padEstAbaMovimentacao','Movimentação entre estoques','padMovProduto','Estoque Consumo','Estoque Almoxarifado']) assert.ok(html.includes(trecho),trecho);
+  for(const trecho of ['padEstNF','padEstDataCompra','padEstProdNF','NF de entrada (obrigatória)','Sem NF de entrada não cadastra estoque','padEstDataMov','padEstProdDataMov','Data da movimentação','padEstAbaMovimentacao','Movimentação entre estoques','padMovProduto','Estoque Consumo','Estoque Almoxarifado','Transferência para filial','padMovFilial','padEstoqueTransferirFilial']) assert.ok(html.includes(trecho),trecho);
 });

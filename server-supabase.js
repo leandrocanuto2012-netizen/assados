@@ -14782,12 +14782,17 @@ function registrarEntradaNF(req, dados) {
   lista.push({ ...dados, criado_em: agora(), criado_por: String((req.usuario || {}).matricula || '') });
   salvarJSONConfig('entradas_estoque_nf', lista.slice(-1000), empresaIdDe(req));
 }
+function unidadeMatrizEmpresa(req) {
+  const unidades = daEmpresa(req, DB.unidades || []);
+  const matriz = unidades.find(u => u.e_matriz || String(u.tipo || '').toLowerCase() === 'matriz') || unidades[0];
+  return matriz ? Number(matriz.id) : 1;
+}
 function linhaEstoqueTipo(req, prod, tipo) {
   DB.estoque = DB.estoque || [];
   let linha = daEmpresa(req, DB.estoque).find(e => String(e.produto_id) === String(prod.id) && String(e.estoque_tipo || 'geral') === tipo);
   if (!linha) {
     linha = carimbarEmpresa(req, { id: nextId('estoque'), produto_id: prod.id, produto_nome: prod.nome, sku: prod.sku,
-      qty: 0, valor_unitario: prod.custo || 0, unidade_id: 1, estoque_tipo: tipo === 'geral' ? null : tipo,
+      qty: 0, valor_unitario: prod.custo || 0, unidade_id: unidadeMatrizEmpresa(req), estoque_tipo: tipo === 'geral' ? null : tipo,
       lote: tipo.toUpperCase() + '-' + hoje(), data_validade: null });
     DB.estoque.push(linha);
   }
@@ -16950,9 +16955,15 @@ app.post('/api/remessas/criar', (req, res) => {
   const b = req.body || {};
   const tipo = String(b.tipo || '').toLowerCase();
   if (!['produtos', 'malote', 'valores', 'misto'].includes(tipo)) return res.status(400).json({ sucesso: false, erro: 'Tipo da remessa inválido — escolha produtos, malote, valores ou misto.' });
+  const dataMovRem = String(b.data_movimentacao || b.data_movimento || '').trim().slice(0, 10) || hoje();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dataMovRem) || Number.isNaN(Date.parse(dataMovRem + 'T12:00:00Z'))
+      || new Date(Date.parse(dataMovRem + 'T12:00:00Z')).toISOString().slice(0, 10) !== dataMovRem)
+    return res.status(400).json({ sucesso: false, erro: 'Data da movimentação inválida — informe uma data real (AAAA-MM-DD).' });
+  if (dataMovRem > hoje()) return res.status(400).json({ sucesso: false, erro: 'Data da movimentação não pode ser futura.' });
   const destino = daEmpresa(req, DB.unidades || []).find(u => String(u.id) === String(b.destino_unidade_id));
   if (!destino) return res.status(400).json({ sucesso: false, erro: 'Destino inválido — escolha a filial.' });
-  if (Number(destino.id) === 1) return res.status(400).json({ sucesso: false, erro: 'A remessa sai da matriz — o destino tem que ser uma filial.' });
+  const origemMatrizId = unidadeMatrizEmpresa(req);
+  if (Number(destino.id) === origemMatrizId) return res.status(400).json({ sucesso: false, erro: 'A remessa sai da matriz — o destino tem que ser uma filial.' });
   const valorMalote = Math.max(0, Number(b.valor_malote ?? b.valor ?? 0) || 0);
   if ((tipo === 'malote' || tipo === 'valores') && !(valorMalote > 0)) return res.status(400).json({ sucesso: false, erro: 'Informe o valor do malote (maior que zero).' });
   const itens = Array.isArray(b.itens) ? b.itens.map(it => { const n = normItem(it); return { produto_id: n.produto_id, quantidade: n.qty, nome: n.nome || '' }; }) : [];
@@ -16965,14 +16976,18 @@ app.post('/api/remessas/criar', (req, res) => {
   // A remessa sai do estoque da MATRIZ na hora do envio: se não houver
   // estoque suficiente, nada é criado (a remessa não nasce sem lastro).
   if (itens.length){
-    const baixa = baixarEstoqueItens(itens, 1, 'remessa ' + codigo);
-    if (!baixa.ok) return res.status(409).json({ sucesso: false, erro: erroFaltaEstoque(baixa, 1) });
+    // Linhas antigas de empresa nova nasciam com unidade_id 1 (matriz da
+    // Assados); adota para a matriz da propria empresa antes de baixar.
+    if (origemMatrizId !== 1) daEmpresa(req, DB.estoque || []).forEach(e => { if (Number(e.unidade_id) === 1) e.unidade_id = origemMatrizId; });
+    const baixa = baixarEstoqueItens(itens, origemMatrizId, 'remessa ' + codigo);
+    if (!baixa.ok) return res.status(409).json({ sucesso: false, erro: erroFaltaEstoque(baixa, origemMatrizId) });
   }
   const u = req.usuario || {};
-  const rem = { id: nextId('remessas'), codigo, origem_unidade_id: 1, destino_unidade_id: Number(destino.id), tipo, itens, valor: valorMalote, valor_malote: valorMalote, observacao: String(b.observacao || '').slice(0, 500), status: 'enviada', data_envio: agora(), responsavel_envio_id: u.matricula || u.id || '', responsavel_envio_nome: u.nome || '', estoque_baixado: itens.length > 0, estoque_recebido: false };
+  const rem = { id: nextId('remessas'), codigo, origem_unidade_id: origemMatrizId, destino_unidade_id: Number(destino.id), tipo, itens, valor: valorMalote, valor_malote: valorMalote, observacao: String(b.observacao || '').slice(0, 500), status: 'enviada', data_movimentacao: dataMovRem, data_envio: dataMovRem === hoje() ? agora() : dataMovRem + 'T15:00:00.000Z', responsavel_envio_id: u.matricula || u.id || '', responsavel_envio_nome: u.nome || '', estoque_baixado: itens.length > 0, estoque_recebido: false };
   DB.remessas.push(carimbarEmpresa(req, rem));
   saveDB();
-  res.json({ sucesso: true, codigo });
+  res.json({ sucesso: true, codigo, data_movimentacao: dataMovRem, destino_unidade_id: rem.destino_unidade_id,
+    mensagem: 'Transferência para a filial ' + destino.nome + ' criada (remessa ' + codigo + ', movimentação ' + dataMovRem + '). O estoque sai da matriz agora e entra na filial quando ela receber e assinar.' });
 });
 app.post('/api/remessas/receber', (req, res) => {
   const codigo = String(req.body?.codigo || '').trim();
