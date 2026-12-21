@@ -65,8 +65,8 @@ test('balcao: falta insumo recusa, produz baixa e entra, perda com motivo', asyn
 
   // Conversão: vidro de pepino no geral vira gramas no balcão
   const pepino=await api('/api/produtos/salvar',{method:'POST',token,body:{nome:'Pepino em conserva vidro',sku:'INS-PEP',categoria:'Insumos',custo:9,estoque:2,conteudo_embalagem:300,estoque_minimo:250}});
-  await api('/api/producao/estoque/entrada',{method:'POST',token,body:{produto_id:pepino.json.id,qtd:2,estoque_tipo:'geral'}});
-  await api('/api/producao/estoque/entrada',{method:'POST',token,body:{produto_id:alface.json.id,qtd:1000,estoque_tipo:'balcao'}});
+  await api('/api/producao/estoque/entrada',{method:'POST',token,body:{produto_id:pepino.json.id,qtd:2,estoque_tipo:'geral',nf_entrada:'NF-TESTE-1',data_compra:'2026-12-20'}});
+  await api('/api/producao/estoque/entrada',{method:'POST',token,body:{produto_id:alface.json.id,qtd:1000,estoque_tipo:'balcao',nf_entrada:'NF-TESTE-2',data_compra:'2026-12-20'}});
   await api('/api/producao/receita/salvar',{method:'POST',token,body:{produto_id:lanche.json.id,insumo_id:pepino.json.id,insumo_nome:'Pepino',quantidade_por_unidade:20,unidade:'G'}});
   const prodConv=await api('/api/producao/balcao/produzir',{method:'POST',token,body:{produto_id:lanche.json.id,qtd:5}});
   assert.equal(prodConv.json.sucesso,true,JSON.stringify(prodConv.json));
@@ -75,7 +75,7 @@ test('balcao: falta insumo recusa, produz baixa e entra, perda com motivo', asyn
 
   // Fatiar 1kg presunto: geral -> 1000g temporário balcão
   const presunto=await api('/api/produtos/salvar',{method:'POST',token,body:{nome:'Presunto peca',sku:'INS-PRE',categoria:'Insumos',custo:30,estoque:2,conteudo_embalagem:1000}});
-  await api('/api/producao/estoque/entrada',{method:'POST',token,body:{produto_id:presunto.json.id,qtd:2,estoque_tipo:'geral'}});
+  await api('/api/producao/estoque/entrada',{method:'POST',token,body:{produto_id:presunto.json.id,qtd:2,estoque_tipo:'geral',nf_entrada:'NF-TESTE-3',data_compra:'2026-12-20'}});
   const fatia=await api('/api/producao/estoque/fatiar',{method:'POST',token,body:{produto_id:presunto.json.id,kg:1,estoque_tipo:'balcao'}});
   assert.equal(fatia.json.creditado_g,1000,JSON.stringify(fatia.json));
   assert.equal(fatia.json.temporario,true);
@@ -86,7 +86,7 @@ test('balcao: falta insumo recusa, produz baixa e entra, perda com motivo', asyn
 
   // Terceiro: panetone 15 no geral, transfere 3 para balcão/vitrine
   const panetone=await api('/api/produtos/salvar',{method:'POST',token,body:{nome:'Panetone terceiro',sku:'PAN-1',categoria:'Sazonal',preco_venda:30,custo:18}});
-  await api('/api/producao/estoque/entrada',{method:'POST',token,body:{produto_id:panetone.json.id,qtd:15,estoque_tipo:'geral'}});
+  await api('/api/producao/estoque/entrada',{method:'POST',token,body:{produto_id:panetone.json.id,qtd:15,estoque_tipo:'geral',nf_entrada:'NF-TESTE-4',data_compra:'2026-12-20'}});
   const transfPan=await api('/api/producao/estoque/transferir',{method:'POST',token,body:{produto_id:panetone.json.id,qtd:3,de:'geral',para:'balcao'}});
   assert.equal(transfPan.json.sucesso,true,JSON.stringify(transfPan.json));
   assert.deepEqual(transfPan.json.estoques,{geral:12,balcao:3,padaria:0});
@@ -168,14 +168,14 @@ test('balcao: falta insumo recusa, produz baixa e entra, perda com motivo', asyn
   assert.equal((await api('/api/producao/comanda-balcao/abrir',{method:'POST',token,body:{senha:7}})).status,409);
   // 10 pães de 50g a preço por kg: produto novo com preco_por_kg
   const paoVenda=await api('/api/produtos/salvar',{method:'POST',token,body:{nome:'Pao frances venda kg',sku:'PAO-KG',categoria:'Paes',preco_por_kg:20,custo:8,peso_unidade_g:50,tipo_producao:'padaria'}});
-  await api('/api/producao/estoque/entrada',{method:'POST',token,body:{produto_id:paoVenda.json.id,qtd:5000,estoque_tipo:'padaria'}});
+  await api('/api/producao/estoque/entrada',{method:'POST',token,body:{produto_id:paoVenda.json.id,qtd:5000,estoque_tipo:'padaria',nf_entrada:'NF-TESTE-5',data_compra:'2026-12-20'}});
   const itemPao=await api('/api/producao/comanda-balcao/7/item',{method:'POST',token,body:{produto_id:paoVenda.json.id,qtd:10}});
   assert.equal(itemPao.json.item.gramas,500,JSON.stringify(itemPao.json));
   assert.equal(itemPao.json.item.valor,10); assert.equal(itemPao.json.item.baixa_estoque,500);
   assert.equal(itemPao.json.item.estoque_restante,4500);
   // queijo fatiado por gramas no balcão
   const queijo=await api('/api/produtos/salvar',{method:'POST',token,body:{nome:'Queijo fatiado',sku:'QUE-1',categoria:'Frios',preco_por_kg:60,custo:35,tipo_producao:'balcao'}});
-  await api('/api/producao/estoque/entrada',{method:'POST',token,body:{produto_id:queijo.json.id,qtd:1000,estoque_tipo:'balcao'}});
+  await api('/api/producao/estoque/entrada',{method:'POST',token,body:{produto_id:queijo.json.id,qtd:1000,estoque_tipo:'balcao',nf_entrada:'NF-TESTE-6',data_compra:'2026-12-20'}});
   const itemQueijo=await api('/api/producao/comanda-balcao/7/item',{method:'POST',token,body:{produto_id:queijo.json.id,qtd:1,gramas:200}});
   assert.equal(itemQueijo.json.item.valor,12,JSON.stringify(itemQueijo.json));
   assert.equal(itemQueijo.json.comanda.total,22);
@@ -249,10 +249,10 @@ test('produto final: nome, estoque a debitar, simula, salva, edita e consulta ba
   const farinha=await mk('Farinha PF','PF-FAR'), leite=await mk('Leite PF','PF-LEI');
   const queijo=await mk('Queijo PF','PF-QUE'), presunto=await mk('Presunto PF','PF-PRE');
   const maionese=await mk('Maionese PF','PF-MAI'), pao=await mk('Pao PF','PF-PAO'), hamb=await mk('Hamburguer PF','PF-HAM');
-  await api('/api/producao/estoque/entrada',{method:'POST',token,body:{produto_id:farinha.id,qtd:5000,estoque_tipo:'padaria'}});
-  await api('/api/producao/estoque/entrada',{method:'POST',token,body:{produto_id:leite.id,qtd:2000,estoque_tipo:'padaria'}});
+  await api('/api/producao/estoque/entrada',{method:'POST',token,body:{produto_id:farinha.id,qtd:5000,estoque_tipo:'padaria',nf_entrada:'NF-TESTE-7',data_compra:'2026-12-20'}});
+  await api('/api/producao/estoque/entrada',{method:'POST',token,body:{produto_id:leite.id,qtd:2000,estoque_tipo:'padaria',nf_entrada:'NF-TESTE-8',data_compra:'2026-12-20'}});
   for(const [id,q] of [[queijo.id,10],[presunto.id,10],[maionese.id,500],[pao.id,5000],[hamb.id,20]])
-    await api('/api/producao/estoque/entrada',{method:'POST',token,body:{produto_id:id,qtd:q,estoque_tipo:'balcao'}});
+    await api('/api/producao/estoque/entrada',{method:'POST',token,body:{produto_id:id,qtd:q,estoque_tipo:'balcao',nf_entrada:'NF-TESTE-9',data_compra:'2026-12-20'}});
   // Bolo na padaria: simulação não tira nada
   const bolo={nome:'Bolo de cenoura PF',tipo_produto:'Bolo',estoque_tipo:'padaria',qtd:2,preco_venda:25,data_hora:'2026-12-22T06:00',
     ingredientes:[{insumo_id:farinha.id,quantidade_por_unidade:300,unidade:'G'},{insumo_id:leite.id,quantidade_por_unidade:200,unidade:'ML'}]};

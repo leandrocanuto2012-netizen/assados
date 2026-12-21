@@ -14737,6 +14737,57 @@ app.post('/api/producao/estoque/tipos/excluir', (req, res) => {
   try { registrarAuditoria('estoque_tipo_excluido', { codigo, nome: alvo.nome }, req.usuario.id, empresaIdDe(req)); } catch (e) {}
   res.json({ sucesso: true, tipos: tiposEstoque(req), mensagem: alvo.nome + ' excluído (estava zerado, sem itens).' });
 });
+// Entrada de estoque com NF (Leandro 21/12): sem NF de entrada nao
+// cadastra estoque. Pede quantidade, data da compra e NF; credita o
+// estoque geral e aloca no estoque escolhido (sem dobrar saldo).
+function validarNFEntrada(b) {
+  const nf = String((b && (b.nf_entrada || b.nota_fiscal || b.nf)) || '').trim().slice(0, 60);
+  if (!nf) return { erro: 'Sem NF de entrada não cadastra estoque — informe o número/chave da NF de entrada.' };
+  if (!/^[A-Za-z0-9][A-Za-z0-9.\/-]*$/.test(nf)) return { erro: 'NF de entrada inválida — informe só o número ou a chave da nota.' };
+  const data = String((b && (b.data_compra || b.data_entrada)) || '').trim().slice(0, 10);
+  if (!data) return { erro: 'Informe a data da compra da NF de entrada.' };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(data) || Number.isNaN(Date.parse(data + 'T12:00:00Z'))
+      || new Date(Date.parse(data + 'T12:00:00Z')).toISOString().slice(0, 10) !== data || data < '2000-01-01')
+    return { erro: 'Data da compra inválida — informe uma data real (AAAA-MM-DD).' };
+  if (data > hoje()) return { erro: 'Data da compra não pode ser futura.' };
+  return { nf, data_compra: data };
+}
+function entradasNF(req) { const l = lerJSONConfig('entradas_estoque_nf', [], empresaIdDe(req)); return Array.isArray(l) ? l : []; }
+function nfDuplicada(req, nf, produtoId, nome) {
+  const norm = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  return entradasNF(req).some(e => String(e.nf).toUpperCase() === nf.toUpperCase()
+    && ((produtoId && String(e.produto_id) === String(produtoId)) || (nome && norm(e.produto_nome) === norm(nome))));
+}
+function registrarEntradaNF(req, dados) {
+  const lista = entradasNF(req);
+  lista.push({ ...dados, criado_em: agora(), criado_por: String((req.usuario || {}).matricula || '') });
+  salvarJSONConfig('entradas_estoque_nf', lista.slice(-1000), empresaIdDe(req));
+}
+function linhaEstoqueTipo(req, prod, tipo) {
+  DB.estoque = DB.estoque || [];
+  let linha = daEmpresa(req, DB.estoque).find(e => String(e.produto_id) === String(prod.id) && String(e.estoque_tipo || 'geral') === tipo);
+  if (!linha) {
+    linha = carimbarEmpresa(req, { id: nextId('estoque'), produto_id: prod.id, produto_nome: prod.nome, sku: prod.sku,
+      qty: 0, valor_unitario: prod.custo || 0, unidade_id: 1, estoque_tipo: tipo === 'geral' ? null : tipo,
+      lote: tipo.toUpperCase() + '-' + hoje(), data_validade: null });
+    DB.estoque.push(linha);
+  }
+  return linha;
+}
+function creditarEntradaNF(req, prod, tipo, qtd, nf) {
+  const geral = linhaEstoqueTipo(req, prod, 'geral');
+  geral.qty = Number(geral.qty || 0) + qtd;
+  registrarMovimento('ENTRADA', geral, qtd, 'NF_ENTRADA_GERAL');
+  let destino = geral;
+  if (tipo !== 'geral') {
+    geral.qty = Number(geral.qty || 0) - qtd;
+    registrarMovimento('SAIDA', geral, qtd, 'NF_ALOCACAO_' + tipo.toUpperCase());
+    destino = linhaEstoqueTipo(req, prod, tipo);
+    destino.qty = Number(destino.qty || 0) + qtd;
+    registrarMovimento('ENTRADA', destino, qtd, 'NF_ALOCACAO_' + tipo.toUpperCase());
+  }
+  return { geral, destino };
+}
 // Cadastrar produto DENTRO do estoque escolhido (Leandro 21/12).
 app.post('/api/producao/estoque/produto', (req, res) => {
   if (!req.usuario) return responderErro(res, 401, 'Faça login para continuar.');
@@ -14753,6 +14804,9 @@ app.post('/api/producao/estoque/produto', (req, res) => {
   const sku = String(b.sku || '').trim().toUpperCase().slice(0, 60);
   const tipoProduto = String(b.tipo_produto || '').trim().toLowerCase();
   if (tipoProduto && !['consumo','venda','producao','insumo'].includes(tipoProduto)) return responderErro(res, 400, 'Tipo do produto inválido — use consumo, venda, produção ou insumo.');
+  let nfInfo = null;
+  if (qtd > 0) { nfInfo = validarNFEntrada(b); if (nfInfo.erro) return responderErro(res, 400, nfInfo.erro);
+    if (nfDuplicada(req, nfInfo.nf, null, nome)) return responderErro(res, 409, 'NF ' + nfInfo.nf + ' já deu entrada deste produto — entrada duplicada recusada.'); }
   // Fornecedor: seleciona existente ou cadastra na hora, sem sair do
   // cadastro do produto (Leandro 21/12). Nome repetido reusa o existente.
   const normNome = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/\s+/g, ' ');
@@ -14777,6 +14831,11 @@ app.post('/api/producao/estoque/produto', (req, res) => {
   let prod = daEmpresa(req, DB.produtos).find(x => String(x.status || '').toUpperCase() !== 'ARQUIVADO'
     && ((sku && String(x.sku || '').toUpperCase() === sku) || normNome(x.nome) === normNome(nome)));
   const jaExistia = !!prod;
+  // So cadastra produto nos estoques se ja tiver no geral; se nao tiver,
+  // pede NF de entrada primeiro (credita geral e aloca) — Leandro 21/12.
+  const temNoGeral = !!prod && daEmpresa(req, DB.estoque || []).some(e => String(e.produto_id) === String(prod.id) && (!e.estoque_tipo || e.estoque_tipo === 'geral'));
+  if (tipo !== 'geral' && !temNoGeral && !(qtd > 0 && nfInfo))
+    return responderErro(res, 400, 'Produto ainda não está no estoque geral — dê entrada com NF primeiro (quantidade, data da compra e NF), aí ele é alocado neste estoque.');
   if (!prod) {
     prod = carimbarEmpresa(req, { id: nextId('produtos'), sku, nome, categoria: String(b.categoria || 'Padaria').slice(0, 80),
       unidade: String(b.unidade || 'unidade').slice(0, 20), unidade_medida: String(b.unidade || 'unidade').slice(0, 20),
@@ -14785,36 +14844,40 @@ app.post('/api/producao/estoque/produto', (req, res) => {
   }
   if (tipoProduto) prod.tipo_produto = tipoProduto;
   if (fornecedor) { prod.fornecedor_id = fornecedor.id; prod.fornecedor_nome = fornecedor.nome; }
-  DB.estoque = DB.estoque || [];
-  let linha = daEmpresa(req, DB.estoque).find(e => String(e.produto_id) === String(prod.id) && String(e.estoque_tipo || 'geral') === tipo);
-  if (!linha) {
-    linha = carimbarEmpresa(req, { id: nextId('estoque'), produto_id: prod.id, produto_nome: prod.nome, sku: prod.sku,
-      qty: 0, valor_unitario: 0, unidade_id: 1, estoque_tipo: tipo === 'geral' ? null : tipo, lote: tipo.toUpperCase() + '-' + hoje(), data_validade: null });
-    DB.estoque.push(linha);
-  }
-  linha.qty = Number(linha.qty || 0) + qtd;
+  let linha;
+  if (qtd > 0) { linha = creditarEntradaNF(req, prod, tipo, qtd, nfInfo.nf).destino;
+    registrarEntradaNF(req, { nf: nfInfo.nf, data_compra: nfInfo.data_compra, produto_id: prod.id, produto_nome: prod.nome, qtd, estoque_tipo: tipo });
+  } else linha = linhaEstoqueTipo(req, prod, tipo);
   saveDB();
   const rotulo = (tiposEstoque(req).find(e => e.codigo === tipo) || {}).nome || tipo;
   res.json({ sucesso: true, produto: { id: prod.id, nome: prod.nome, sku: prod.sku, tipo_produto: prod.tipo_produto || null }, ja_existia: jaExistia,
     fornecedor: fornecedor ? { id: fornecedor.id, nome: fornecedor.nome } : null, fornecedor_criado: fornecedorCriado,
-    estoque_tipo: tipo, qtd, saldo: linha.qty,
+    estoque_tipo: tipo, qtd, saldo: linha.qty, nf_entrada: nfInfo ? nfInfo.nf : null, data_compra: nfInfo ? nfInfo.data_compra : null,
     mensagem: (jaExistia ? 'Produto ' + prod.nome + ' já existia — reaproveitado, sem duplicar. ' : 'Produto ' + nome + ' cadastrado ')
       + 'dentro do ' + rotulo + ' com ' + qtd + ' em estoque (saldo ' + linha.qty + ').'
       + (fornecedor ? ' Fornecedor: ' + fornecedor.nome + (fornecedorCriado ? ' (cadastrado agora).' : '.') : '') });
 });
 app.post('/api/producao/estoque/entrada', (req, res) => {
-  const produto_id = req.body && req.body.produto_id;
-  const prod = daEmpresa(req, DB.produtos || []).find(p => String(p.id) === String(produto_id));
-  if (!prod) return res.status(404).json({ sucesso: false, erro: 'Produto não encontrado nesta empresa.' });
-  const tipo = tipoEstoqueValido(req, req.body.estoque_tipo) ? String(req.body.estoque_tipo) : 'geral';
-  const qtd = Number(req.body.qtd);
-  if (!Number.isFinite(qtd) || qtd <= 0 || qtd > 1000000) return res.status(400).json({ sucesso: false, erro: 'Quantidade de entrada inválida.' });
-  let est = daEmpresa(req, DB.estoque || []).find(e => String(e.produto_id) === String(produto_id) && String(e.estoque_tipo || 'geral') === tipo);
-  if (!est) { est = { id: nextId('estoque'), produto_id: prod.id, produto_nome: prod.nome, sku: prod.sku, qty: 0, valor_unitario: prod.custo || 0, unidade_id: 1, estoque_tipo: tipo === 'geral' ? null : tipo, lote: tipo.toUpperCase() + '-' + hoje(), data_validade: req.body.data_validade || null }; DB.estoque.push(carimbarEmpresa(req, est)); }
-  est.qty = Number(est.qty || 0) + qtd;
-  registrarMovimento('ENTRADA', est, qtd, 'ENTRADA_ESTOQUE_' + tipo.toUpperCase());
+  if (!req.usuario) return responderErro(res, 401, 'Faça login para continuar.');
+  if (!(ehAdministrador(req.usuario) || Number(req.usuario.nivel_permissao || 0) >= 5)) return responderErro(res, 403, 'Só ADM ou gerente dá entrada de estoque com NF.');
+  const b = req.body || {};
+  const prod = daEmpresa(req, DB.produtos || []).find(p => String(p.id) === String(b.produto_id));
+  if (!prod) return responderErro(res, 404, 'Produto não encontrado nesta empresa.');
+  const tipo = String(b.estoque_tipo || 'geral');
+  if (!tipoEstoqueValido(req, tipo)) return responderErro(res, 400, 'Estoque não encontrado. Escolha um estoque existente para alocar a entrada.');
+  const qtd = Number(b.qtd);
+  if (!Number.isFinite(qtd) || qtd <= 0 || qtd > 1000000) return responderErro(res, 400, 'Informe a quantidade da entrada (maior que zero).');
+  const nfInfo = validarNFEntrada(b);
+  if (nfInfo.erro) return responderErro(res, 400, nfInfo.erro);
+  if (nfDuplicada(req, nfInfo.nf, prod.id, prod.nome)) return responderErro(res, 409, 'NF ' + nfInfo.nf + ' já deu entrada de ' + prod.nome + ' — entrada duplicada recusada, nada foi creditado de novo.');
+  const { geral, destino } = creditarEntradaNF(req, prod, tipo, qtd, nfInfo.nf);
+  registrarEntradaNF(req, { nf: nfInfo.nf, data_compra: nfInfo.data_compra, produto_id: prod.id, produto_nome: prod.nome, qtd, estoque_tipo: tipo });
   saveDB();
-  res.json({ sucesso: true, estoque_tipo: tipo, saldo: est.qty, mensagem: 'Entrada de ' + qtd + ' de ' + prod.nome + ' no estoque ' + tipo + '.' });
+  const rotulo = (tiposEstoque(req).find(e => e.codigo === tipo) || {}).nome || tipo;
+  res.json({ sucesso: true, estoque_tipo: tipo, qtd, saldo: destino.qty, saldo_geral: geral.qty,
+    nf_entrada: nfInfo.nf, data_compra: nfInfo.data_compra,
+    mensagem: 'NF ' + nfInfo.nf + ' (compra ' + nfInfo.data_compra + '): entrada de ' + qtd + ' de ' + prod.nome
+      + ' creditada no estoque geral' + (tipo === 'geral' ? '.' : ' e alocada no ' + rotulo + ' (saldo ' + destino.qty + ').') });
 });
 app.post('/api/producao/estoque/fatiar', (req, res) => {
   // Fatiou 1kg de presunto/queijo ou abriu vidro de maionese: sai do

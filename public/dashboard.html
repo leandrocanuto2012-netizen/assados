@@ -14692,6 +14692,8 @@ async function renderPadEstoque(tipo){
      <button class="btn btn-primary" style="min-height:44px" onclick="padEstCadastrarFornecedorVoltar()">Cadastrar fornecedor e voltar</button>
    </span>
    <label>Dentro do estoque<br><select id="padEstProdTipo" style="min-height:44px">${opcoes(filtroAtual||'geral')}</select></label>
+   <label>Data da compra<br><input id="padEstProdDataCompra" type="date" style="min-height:44px"></label>
+   <label>NF de entrada (obrigatória se quantidade &gt; 0)<br><input id="padEstProdNF" placeholder="Número/chave da NF" style="min-height:44px;min-width:200px"></label>
    <label>Quantidade inicial<br><input id="padEstProdQtd" type="number" min="0" step="any" value="0" style="width:130px;min-height:44px"></label>
    <label>Unidade<br><select id="padEstProdUn" style="min-height:44px"><option>unidade</option><option>g</option><option>kg</option><option>vidro</option><option>caixa</option></select></label>
    <button class="btn btn-primary" style="min-height:44px" onclick="padEstoqueCadastrarProduto()">Cadastrar produto neste estoque</button>
@@ -14701,6 +14703,8 @@ async function renderPadEstoque(tipo){
    <label>Produto<br><select id="padEstProduto" style="min-height:44px;min-width:220px"></select></label>
    <label>Estoque<br><select id="padEstTipo" style="min-height:44px">${opcoes(filtroAtual||'geral')}</select></label>
    <label>Quantidade<br><input id="padEstQtd" type="number" min="0" step="any" style="width:120px;min-height:44px"></label>
+   <label>Data da compra<br><input id="padEstDataCompra" type="date" style="min-height:44px"></label>
+   <label>NF de entrada (obrigatória)<br><input id="padEstNF" placeholder="Número/chave da NF" style="min-height:44px;min-width:200px"></label>
    <button class="btn btn-primary" style="min-height:44px" onclick="padEstoqueEntrada()">Dar entrada</button>
    <button class="btn" style="min-height:44px" onclick="showView('produtos')">Cadastro de Produtos</button>
    <button class="btn" style="min-height:44px" onclick="showView('movimentos')">Movimentação</button>
@@ -14789,7 +14793,8 @@ async function padEstoqueCadastrarProduto(){
   const unidade=(document.getElementById('padEstProdUn')||{}).value||'unidade';
   if(nome.length<2){ alert('Informe o nome do produto.'); return; }
   const selF=(document.getElementById('padEstProdFornecedor')||{}).value||'';
-  const corpo={nome,estoque_tipo,qtd,unidade,tipo_produto:(document.getElementById('padEstProdTipoProduto')||{}).value||'insumo'};
+  const corpo={nome,estoque_tipo,qtd,unidade,tipo_produto:(document.getElementById('padEstProdTipoProduto')||{}).value||'insumo',nf_entrada:String((document.getElementById('padEstProdNF')||{}).value||'').trim(),data_compra:(document.getElementById('padEstProdDataCompra')||{}).value||''};
+  if(qtd>0&&(!corpo.nf_entrada||!corpo.data_compra)){ alert('Sem NF de entrada não cadastra estoque: informe NF e data da compra, ou quantidade zero.'); return; }
   if(selF==='__novo__'){
     corpo.fornecedor_novo_nome=String((document.getElementById('padEstFornecedorNome')||{}).value||'').trim();
     corpo.fornecedor_novo_telefone=String((document.getElementById('padEstFornecedorTel')||{}).value||'').trim();
@@ -14804,8 +14809,11 @@ async function padEstoqueEntrada(){
   const produto_id=Number((document.getElementById('padEstProduto')||{}).value||0);
   const estoque_tipo=(document.getElementById('padEstTipo')||{}).value||'geral';
   const qtd=Number((document.getElementById('padEstQtd')||{}).value||0);
+  const nf_entrada=String((document.getElementById('padEstNF')||{}).value||'').trim();
+  const data_compra=(document.getElementById('padEstDataCompra')||{}).value||'';
   if(!produto_id||!(qtd>0)){ alert('Escolha o produto e informe quantidade maior que zero.'); return; }
-  const r=await fetch('/api/producao/estoque/entrada',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({produto_id,estoque_tipo,qtd})});
+  if(!nf_entrada||!data_compra){ alert('Sem NF de entrada não cadastra estoque: informe a NF e a data da compra.'); return; }
+  const r=await fetch('/api/producao/estoque/entrada',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({produto_id,estoque_tipo,qtd,nf_entrada,data_compra})});
   const d=await r.json().catch(()=>({})); alert(d.mensagem||d.erro||'Erro ao dar entrada.'); if(r.ok) renderPadEstoque(estoque_tipo);
 }
 async function padEstoqueTransferir(){
