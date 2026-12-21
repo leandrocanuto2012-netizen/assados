@@ -711,6 +711,7 @@ body.ceo-somente-leitura #content label{color:#6b7280}
     <button id="btnMasterEmpresasPai" class="btn btn-secondary btn-sm hidden" onclick="abrirEmpresasPaiMaster()" title="Master — Parceiros Pay e Investimentos" style="white-space:nowrap"><i data-lucide="credit-card"></i> <span>Master</span> · <span>Parceiros Pay/Investimentos</span></button>
     <button id="btnMasterLiberarModulos" class="btn btn-secondary btn-sm hidden" onclick="abrirLiberarModulosMaster()" title="Master — liberar módulos por empresa" style="white-space:nowrap"><i data-lucide="key-round"></i> <span>Master</span> · <span>Liberar módulos</span></button>
     <button id="btnMasterTrocarEmpresa" class="btn btn-secondary btn-sm hidden" onclick="abrirTrocaEmpresaMaster()" title="Master — trocar de empresa" style="white-space:nowrap"><i data-lucide="crown"></i> <span>Master</span> · <span>Trocar de empresa</span></button>
+    <button id="btnMasterVoltar" class="btn btn-primary btn-sm hidden" onclick="voltarDashboardMaster()" title="Voltar ao dashboard do master" style="white-space:nowrap">← Voltar ao dashboard master</button>
     <button id="btnMasterEdras" class="btn btn-secondary btn-sm hidden" onclick="abrirEdrasMaster()" title="Master — abrir o EDRAS 360° dentro do ERP" style="white-space:nowrap"><i data-lucide="shield-check"></i> <span>Master</span> · <span>EDRAS</span></button>
     <nav id="pdvUserNav" aria-label="Navegação do PDV">
       <button class="btn btn-secondary btn-sm" onclick="showView('pdv-usuario')"><i data-lucide="layout-dashboard"></i> Início</button>
@@ -7570,6 +7571,8 @@ function atualizarMenuPlataformaAssinatura(){
   /* ADM master: selo + troca de empresa só para a sessão master. */
   var btnMaster = document.getElementById('btnMasterTrocarEmpresa');
   if(btnMaster) btnMaster.classList.toggle('hidden', !(currentUser && currentUser.master));
+  var btnVoltar = document.getElementById('btnMasterVoltar');
+  if(btnVoltar) btnVoltar.classList.toggle('hidden', !(currentUser && currentUser.master && !currentUser.acesso_geral));
   var btnKb = document.getElementById('btnMasterBotConhecimento');
   if(btnKb) btnKb.classList.toggle('hidden', !(currentUser && currentUser.master));
   var btnPai = document.getElementById('btnMasterEmpresasPai');
@@ -7704,6 +7707,19 @@ async function abrirLiberarModulosMaster(){
   root.replaceChildren(overlay); if(window.lucide) lucide.createIcons();
 }
 
+async function voltarDashboardMaster(){
+  const r = await apiPOST('/api/master/voltar-geral', {});
+  if(!r || r.erro){ toast((r && r.erro) || 'Não foi possível voltar.','error'); return; }
+  try{ currentUser.acesso_geral = true; localStorage.setItem('erp_user', JSON.stringify(currentUser)); }catch(e){}
+  location.reload();
+}
+async function alternarLiberacaoMaster(){
+  const atual = await apiGET('/api/admin/master-acesso');
+  const liberar = !(atual && atual.liberado);
+  if(!confirm(liberar ? 'Liberar o acesso do administrador master para suporte técnico nesta empresa (LGPD)? Fica registrado e pode revogar a qualquer hora.' : 'Revogar o acesso do administrador master? Corta na hora.')) return;
+  const r = await apiPOST('/api/admin/master-acesso', { liberado: liberar });
+  toast(r && r.sucesso ? (liberar ? 'Acesso do master liberado.' : 'Acesso do master revogado.') : ((r && r.erro) || 'Não foi possível.'), r && r.sucesso ? 'success' : 'error');
+}
 async function abrirTrocaEmpresaMaster(painelGeral){
   if(!(currentUser && currentUser.master)) return;
   const r = await apiGET('/api/master/empresas');
@@ -11556,7 +11572,7 @@ async function renderConfiguracoes(){
         </div>` : ''}
         <div class="form-grid">
           <div class="form-group"><label>Segmento da empresa ${cfg.segmento_travado ? '(travado)' : ''}</label><select id="cfgSegmento" onchange="atualizarMapaSegmento()" ${cfg.segmento_travado ? 'disabled' : ''}>${opcoesSegmento}</select>
-          ${cfg.segmento_travado ? '<p class="card-sub" style="margin:6px 0 0">Segmento já definido e travado para todos, inclusive o master — para outro segmento, abra outra conta.</p>' : (segmentoSalvo ? '<p class="card-sub" style="margin:6px 0 0">Segmento ainda não definido: escolha agora — depois de definido, trava para todos.</p>' : '<p class="card-sub" style="margin:6px 0 0">Atenção: depois de escolhido, o segmento fica travado para todos, inclusive o master.</p>')}</div>
+          ${cfg.segmento_travado ? '<p class="card-sub" style="margin:6px 0 0">Segmento já definido e travado para todos, inclusive o master — para outro segmento, abra outra conta.</p><p style="margin-top:8px"><button type="button" class="btn btn-secondary btn-sm" onclick="alternarLiberacaoMaster()">Liberar/revogar acesso do master (suporte LGPD)</button></p>' : (segmentoSalvo ? '<p class="card-sub" style="margin:6px 0 0">Segmento ainda não definido: escolha agora — depois de definido, trava para todos.</p>' : '<p class="card-sub" style="margin:6px 0 0">Atenção: depois de escolhido, o segmento fica travado para todos, inclusive o master.</p>')}</div>
           <div class="form-group"><label>Cartão de identidade da empresa (LcA/EDRAS)</label>
             <div style="background:linear-gradient(145deg,#123a8f,#0a1f52);border:1px solid rgba(212,167,44,.6);border-radius:14px;padding:14px;color:#fff">
               <div style="font-size:11px;letter-spacing:.08em;color:#f3cf69;font-weight:800">LcA Dash AI · LcA-ERP + EDRAS 360°</div>

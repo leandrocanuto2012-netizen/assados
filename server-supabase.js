@@ -781,6 +781,34 @@ app.use((req, res, next) => {
   if (permissoes.rotaPublica(req.method, caminho) && req.loja_empresa_id) return next();
   return res.status(403).json({ sucesso: false, erro: 'Você está no acesso geral do master, sem empresa aberta. Abra a empresa ou o grupo específico para acessar as abas e cadastros dela.', contexto_master: 'sem_empresa_aberta' });
 });
+// Liberação da empresa para o master (LGPD/suporte, regra 21/12/2026):
+// sem liberação ativa do ADM da empresa, master não acessa dados dela.
+function liberacaoMasterEmpresa(empresaId) {
+  try { const v = JSON.parse(configSistema('master_acesso_liberacao', empresaId) || 'null'); return v && v.liberado === true ? v : null; } catch (e) { return null; }
+}
+app.use((req, res, next) => {
+  const caminho = String(req.path || '');
+  if (!caminho.startsWith('/api/')) return next();
+  const usuario = req.usuario;
+  if (!usuario || usuario.master !== true || usuario.acesso_geral === true) return next();
+  if (caminho.startsWith('/api/master/') || caminho.startsWith('/api/grupo/') || caminho.startsWith('/api/plataforma/')) return next();
+  if (['/api/login','/api/logout','/api/session','/api/status','/api/health','/api/empresa-publica'].includes(caminho)) return next();
+  if (permissoes.rotaPublica(req.method, caminho) && req.loja_empresa_id) return next();
+  const empresaId = empresaIdDe(req);
+  if (!liberacaoMasterEmpresa(empresaId)) {
+    return res.status(403).json({ sucesso: false, erro: 'A empresa não liberou o acesso do administrador master. Peça ao ADM da empresa para liberar o suporte técnico (LGPD) nas Configurações.', master_sem_liberacao: true });
+  }
+  // Cada gravação do master dentro da empresa pede a senha dele e audita.
+  if (['POST','PUT','PATCH','DELETE'].includes(req.method)) {
+    const senha = String(req.get('x-confirm-password') || (req.body || {}).senha_master || '');
+    const credencial = (DB.funcionarios || []).find(f => ehMasterFuncionario(f) && String(f.id) === String(usuario.id)) || (DB.funcionarios || []).find(f => ehMasterFuncionario(f));
+    if (!senha || !credencial || !senhaConfere(credencial, senha)) {
+      return res.status(403).json({ sucesso: false, erro: 'Confirme com a senha do administrador master para gravar nesta empresa.', master_senha_necessaria: true });
+    }
+    registrarAuditoriaMaster('gravacao_empresa:' + req.method + ' ' + caminho, usuario, empresaId, req);
+  }
+  return next();
+});
 
 // ===== COBRANÇA: PORTÃO DE BLOQUEIO POR ASSINATURA (item 6) =====
 // Roda depois da autenticação (req.usuario pronto) e antes de qualquer
@@ -3087,6 +3115,30 @@ app.post('/api/master/grupos/:id/editar', (req, res) => {
   grupo.nome = nome; registrarAuditoriaMaster('editar_grupo', req.usuario, null, req); saveDB(['grupos']);
   return res.json({ sucesso: true, grupo: { id: grupo.id, nome: grupo.nome } });
 });
+app.get('/api/admin/master-acesso', (req, res) => {
+  const lib = liberacaoMasterEmpresa(empresaIdDe(req));
+  return res.json({ sucesso: true, liberado: !!lib, liberacao: lib });
+});
+app.post('/api/admin/master-acesso', async (req, res) => {
+  if (!req.usuario || req.usuario.master === true || !ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM da empresa libera ou revoga o acesso do master.' });
+  const liberar = (req.body || {}).liberado === true;
+  const registro = liberar ? { liberado: true, finalidade: 'suporte_tecnico_lgpd', por_matricula: req.usuario.matricula || null, por_nome: req.usuario.nome || null, em: agora() } : { liberado: false, revogado_por: req.usuario.matricula || null, em: agora() };
+  if (USAR_SUPABASE) { const { error } = await upsertConfigSistema('master_acesso_liberacao', JSON.stringify(registro), empresaIdDe(req)); if (error) return res.status(500).json({ sucesso: false, erro: 'Não foi possível gravar a liberação agora.' }); }
+  salvarConfigSistema('master_acesso_liberacao', JSON.stringify(registro), empresaIdDe(req));
+  registrarAuditoriaMaster(liberar ? 'liberacao_acesso_empresa' : 'revogacao_acesso_empresa', req.usuario, empresaIdDe(req), req);
+  return res.json({ sucesso: true, liberado: liberar, liberacao: liberar ? registro : null });
+});
+app.post('/api/master/voltar-geral', (req, res) => {
+  if (!req.usuario || req.usuario.master !== true) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master.' });
+  const token = tokenDaRequisicao(req); const sessao = sessaoValida(token);
+  if (!sessao) return res.status(401).json({ sucesso: false, erro: 'Sessão inválida ou expirada.' });
+  sessao.acesso_geral = true; sessao.empresa_id = EMPRESA_PADRAO;
+  if (!String(sessao.matricula || '').startsWith('geral:')) sessao.matricula = 'geral:' + String(sessao.matricula || 'ADM');
+  const linha = (DB.sessoes || []).find(x => x && String(x.token) === hashTokenSessao(token));
+  if (linha) { linha.empresa_id = EMPRESA_PADRAO; linha.matricula = sessao.matricula; }
+  saveDB(['sessoes']); registrarAuditoriaMaster('voltar_dashboard_master', req.usuario, null, req);
+  return res.json({ sucesso: true, acesso_geral: true });
+});
 app.get('/api/master/indicadores', (req, res) => {
   if (!req.usuario || req.usuario.master !== true) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master acessa os indicadores da plataforma.' });
   const indicadores = masterIndicadores.indicadoresMaster({
@@ -3259,6 +3311,9 @@ app.post('/api/master/trocar-empresa', async (req, res) => {
   const empresas = listaEmpresasMaster();
   if (!Number.isFinite(destino) || !empresas.some(e => e.empresa_id === destino)) {
     return res.status(400).json({ sucesso: false, erro: 'Empresa inválida — escolha uma empresa da lista.' });
+  }
+  if (!liberacaoMasterEmpresa(destino)) {
+    return res.status(403).json({ sucesso: false, erro: 'A empresa não liberou o acesso do administrador master. Peça ao ADM da empresa para liberar o suporte técnico (LGPD) nas Configurações.', master_sem_liberacao: true });
   }
   const token = tokenDaRequisicao(req);
   const sessao = sessaoValida(token);
@@ -3619,6 +3674,9 @@ function validarExclusaoEmpresa({ ehAdminGeralOk, senhaOk, empresa, empresaSessa
   return null;
 }
 app.post('/api/plataforma/empresas/:id/excluir', async (req, res) => {
+  if (req.usuario && req.usuario.master === true && !liberacaoMasterEmpresa(Number(req.params.id))) {
+    return res.status(403).json({ sucesso: false, erro: 'Sem liberação ativa da empresa, o master não exclui a empresa. Peça ao ADM da empresa para liberar o suporte (LGPD).', master_sem_liberacao: true });
+  }
   const empresa = empresaAssinaturaDe(Number(req.params.id));
   const b = req.body || {};
   const eu = (DB.funcionarios || []).find(f => String(f.id) === String(req.usuario && req.usuario.id))
@@ -3751,6 +3809,12 @@ app.get('/api/plataforma/grupos', (req, res) => {
 // (ex.: "[object Object]" de cadastro antigo) sem apagar o grupo.
 app.post('/api/plataforma/grupos/:id/excluir', async (req, res) => {
   if (gruposIndisponiveis(res)) return;
+  if (req.usuario && req.usuario.master === true) {
+    const membrosLib = empresasDoGrupo(Number(req.params.id));
+    if (membrosLib.some(e => !liberacaoMasterEmpresa(Number(e.id)))) {
+      return res.status(403).json({ sucesso: false, erro: 'Sem liberação ativa de todas as empresas do grupo, o master não exclui o grupo.', master_sem_liberacao: true });
+    }
+  }
   const grupo = grupoPorId(Number(req.params.id));
   const b = req.body || {};
   const eu = (DB.funcionarios || []).find(f => String(f.id) === String(req.usuario && req.usuario.id))

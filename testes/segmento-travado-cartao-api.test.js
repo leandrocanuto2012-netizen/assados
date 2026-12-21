@@ -82,12 +82,17 @@ test('segmento travado, cartão sem senha, login por número com confirmação',
   dados.funcionarios.push({...admTeste,id:900001,matricula:'ADM',nome:'Master Teste',empresa_id:1});
   fs.writeFileSync(DATA_FILE,JSON.stringify(dados));
   await subir();
+  const loginSemLib = await api('/api/login',{method:'POST',body:{nome_empresa:'GERAL',matricula:'ADM',senha:SENHA}});
+  const entrarSemLib = await api('/api/master/trocar-empresa',{method:'POST',token:loginSemLib.json.token,body:{empresa_id:num}});
+  assert.equal(entrarSemLib.status,403); assert.equal(entrarSemLib.json.master_sem_liberacao,true);
+  const lib = await api('/api/admin/master-acesso',{method:'POST',token,body:{liberado:true}});
+  assert.equal(lib.json.sucesso,true,JSON.stringify(lib.json));
   const loginMaster = await api('/api/login',{method:'POST',body:{nome_empresa:String(num),matricula:'ADM',senha:SENHA}});
   assert.ok(loginMaster.json.token,JSON.stringify(loginMaster.json));
   assert.equal(loginMaster.json.master,true);
   assert.equal(loginMaster.json.usuario.nome,'Administrador Master LcA');
   assert.equal(loginMaster.json.usuario.empresa_origem_id,null);
-  const troca = await api('/api/admin/configuracoes',{method:'POST',token:loginMaster.json.token,body:{empresa_segmento:'farmacia'}});
+  const troca = await api('/api/admin/configuracoes',{method:'POST',token:loginMaster.json.token,body:{empresa_segmento:'farmacia',senha_master:SENHA}});
   assert.equal(troca.status,403,JSON.stringify(troca.json));
   assert.ok(troca.json.erro.includes('nem pelo administrador master'),troca.json.erro);
   const cfgMaster = await api('/api/admin/configuracoes',{token:loginMaster.json.token});
@@ -109,6 +114,23 @@ test('segmento travado, cartão sem senha, login por número com confirmação',
   const abrir = await api('/api/master/trocar-empresa',{method:'POST',token:tg,body:{empresa_id:num}});
   assert.equal(abrir.json.sucesso,true,JSON.stringify(abrir.json));
   assert.notEqual((await api('/api/clientes',{token:tg})).status,403);
+  // gravação do master dentro da empresa pede a senha dele
+  const semSenha = await api('/api/clientes',{method:'POST',token:loginMaster.json.token,body:{nome:'Cliente Master Teste'}});
+  assert.equal(semSenha.status,403); assert.equal(semSenha.json.master_senha_necessaria,true);
+  const comSenha = await api('/api/clientes',{method:'POST',token:loginMaster.json.token,body:{nome:'Cliente Master Teste',senha_master:SENHA}});
+  assert.notEqual(comSenha.status,403,JSON.stringify(comSenha.json));
+  // revogar corta na hora
+  const rev = await api('/api/admin/master-acesso',{method:'POST',token,body:{liberado:false}});
+  assert.equal(rev.json.sucesso,true);
+  assert.equal((await api('/api/clientes',{token:loginMaster.json.token})).status,403);
+  // excluir empresa sem liberação: recusado mesmo com senha/confirmações
+  const exclSemLib = await api('/api/plataforma/empresas/'+num+'/excluir',{method:'POST',token:loginMaster.json.token,body:{senha_usuario:SENHA,confirmacao_nome:'Padaria Teste Cartao Ltda',confirmacao_texto:'EXCLUIR'}});
+  assert.equal(exclSemLib.status,403,JSON.stringify(exclSemLib.json)); assert.equal(exclSemLib.json.master_sem_liberacao,true);
+  // voltar ao dashboard master
+  const voltar = await api('/api/master/voltar-geral',{method:'POST',token:loginMaster.json.token,body:{}});
+  assert.equal(voltar.json.sucesso,true,JSON.stringify(voltar.json));
+  assert.equal((await api('/api/master/empresas',{token:loginMaster.json.token})).json.sucesso,true);
+  assert.equal((await api('/api/clientes',{token:loginMaster.json.token})).status,403);
   // Assados/empresa 1: confirmar número 1 responde nome, sem tocar dados
   const conf1 = await api('/api/login/confirmar-empresa',{method:'POST',body:{numero_empresa:'1'}});
   assert.equal(conf1.json.sucesso,true);
