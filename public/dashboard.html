@@ -3081,11 +3081,16 @@ function renderCarteira(){
         <div style="display:flex;justify-content:space-between;align-items:start"><div><div style="font-size:12px;letter-spacing:2px;opacity:.85">${k.identidade}</div><div style="font-size:20px;font-weight:800;margin-top:4px">${k.tipo}</div></div><div style="font-size:26px;color:#e8c987">🛡</div></div>
         <div style="margin:26px 0 14px;font-size:19px;letter-spacing:2px">${k.numero_mascarado}</div>
         <div style="display:flex;justify-content:space-between;font-size:13px;opacity:.92"><span>${k.nome}</span><span>${k.status}</span></div></div>`;
-      const conexao=(nome,info,prov)=>`<div style="background:#fff;border:1px solid #e3e8f5;border-radius:16px;padding:16px;flex:1;min-width:230px">
+      const camposChave={cora:[['client_id','Client ID da Cora'],['certificado','Certificado/chave privada']],asaas:[['api_key','Chave de API do Asaas']],infinitepay:[['handle','InfiniteTag (sem $)'],['api_key','Chave de API (inchk_…)'],['webhook_token','Token do webhook']]};
+      const conexao=(nome,info,prov)=>`<div style="background:#fff;border:1px solid #e3e8f5;border-radius:16px;padding:16px;flex:1;min-width:250px">
         <div style="font-weight:800;color:#071b4d">${nome}</div><div style="color:#5a6b8c;font-size:13px;margin:4px 0 10px">${info.descricao}</div>
-        <div style="font-size:13px;margin-bottom:10px">Estado: <b>${info.status}</b>${info.configurada_no_servidor?'':' · chaves ainda não configuradas no servidor'}</div>
-        <button class="btn btn-secondary btn-sm" onclick="carteiraConexao('${prov}','solicitar')">Conectar</button>
-        <button class="btn btn-secondary btn-sm" onclick="carteiraConexao('${prov}','desconectar')">Desligar</button></div>`;
+        <div style="font-size:13px;margin-bottom:10px">Estado: <b>${info.status}</b>${info.chave_configurada?' · chave guardada '+(info.mascara||'')+(info.handle?' · '+info.handle:''):' · sem chave guardada'}</div>
+        ${camposChave[prov].map(([campo,rotulo])=>`<input id="chave-${prov}-${campo}" type="${campo==='handle'?'text':'password'}" placeholder="${rotulo}" autocomplete="off" style="width:100%;box-sizing:border-box;border:1px solid #c9d4ee;border-radius:10px;padding:10px 12px;margin-bottom:8px;font-size:14px">`).join('')}
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn btn-sm" style="background:#071b4d;color:#f5d98b;font-weight:800;border:none;border-radius:999px;padding:9px 16px" onclick="carteiraSalvarChave('${prov}')">Salvar chave</button>
+        <button class="btn btn-secondary btn-sm" onclick="carteiraTestarChave('${prov}')">Testar conexão</button>
+        <button class="btn btn-secondary btn-sm" onclick="carteiraApagarChave('${prov}')">Apagar chave</button></div>
+        <div style="color:#5a6b8c;font-size:12px;margin-top:8px">A chave é guardada cifrada e nunca aparece de novo — só a máscara.</div></div>`;
       el.innerHTML=`
       <div style="background:linear-gradient(135deg,#071b4d,#0b3b8f);border-radius:24px;padding:24px;color:#fff;margin-bottom:16px">
         <div style="font-size:12px;letter-spacing:2px;color:#e8c987">CARTEIRA LcA · ${c.empresa.nome} · Nº ${c.empresa.id}</div>
@@ -3116,6 +3121,22 @@ function renderCarteira(){
 async function carteiraAgente(ligado){
   try{ const d=await apiPOST('/api/carteira/agente',{ligado}); toast(d.mensagem||'Pronto.'); showView('carteira'); }
   catch(e){ toast(e.message||'Somente o ADM e o financeiro com permissão controlam o agente.'); }
+}
+async function carteiraSalvarChave(provedor){
+  const campos={cora:['client_id','certificado'],asaas:['api_key'],infinitepay:['handle','api_key','webhook_token']}[provedor]||[];
+  const corpo={provedor};
+  for(const campo of campos){ const el=document.getElementById('chave-'+provedor+'-'+campo); corpo[campo]=el?el.value.trim():''; }
+  const d=await apiPOST('/api/carteira/chaves',corpo);
+  toast(d.mensagem||d.erro||'Pronto.'); if(d.sucesso) showView('carteira');
+}
+async function carteiraTestarChave(provedor){
+  const d=await apiPOST('/api/carteira/chaves/testar',{provedor});
+  toast(d.teste?((d.teste.ok?'✅ ':'⚠️ ')+d.teste.motivo):(d.erro||'Teste inconclusivo.'));
+}
+async function carteiraApagarChave(provedor){
+  if(!confirm('Apagar a chave guardada e desligar esta conexão?')) return;
+  const d=await apiPOST('/api/carteira/chaves',{provedor,acao:'apagar'});
+  toast(d.mensagem||d.erro||'Pronto.'); if(d.sucesso) showView('carteira');
 }
 async function carteiraConexao(provedor,acao){
   try{ const d=await apiPOST('/api/carteira/conexao',{provedor,acao}); toast(d.mensagem||'Pronto.'); showView('carteira'); }

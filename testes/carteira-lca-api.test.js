@@ -13,7 +13,7 @@ const SENHA = 'teste-segmento-123'; // sintética local
 let child = null, base = '', porta = 0, logs = '';
 const dormir = (ms) => new Promise(r => setTimeout(r, ms));
 function portaFree(){return new Promise((res,rej)=>{const s=net.createServer();s.on('error',rej);s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>res(p));});});}
-async function subir(){logs='';child=spawn(process.execPath,['server-supabase.js'],{cwd:RAIZ,env:{...process.env,PORT:String(porta),DATA_FILE,BACKUP_ENABLED:'false',SUPABASE_URL:'',SUPABASE_KEY:'',WHATSAPP_WEBHOOK_TOKEN:'',INFINITEPAY_WEBHOOK_TOKEN:'tok-teste-inf'},stdio:['ignore','pipe','pipe']});
+async function subir(){logs='';child=spawn(process.execPath,['server-supabase.js'],{cwd:RAIZ,env:{...process.env,PORT:String(porta),DATA_FILE,BACKUP_ENABLED:'false',SUPABASE_URL:'',SUPABASE_KEY:'',WHATSAPP_WEBHOOK_TOKEN:'',INFINITEPAY_WEBHOOK_TOKEN:'tok-teste-inf',CONECTOR_WEBHOOK_CHAVE:'material-teste-cifra-carteira'},stdio:['ignore','pipe','pipe']});
 child.stdout.on('data',d=>logs+=d);child.stderr.on('data',d=>logs+=d);base=`http://127.0.0.1:${porta}`;
 const limite=Date.now()+20000;while(Date.now()<limite){if(child.exitCode!==null)throw new Error(logs);try{const r=await fetch(base+'/api/status');if(r.ok)return;}catch{}await dormir(150);}throw new Error('não subiu: '+logs);}
 async function parar(){if(!child)return;const c=child;child=null;c.kill('SIGTERM');await new Promise(r=>{const t=setTimeout(()=>{try{c.kill('SIGKILL')}catch{}r()},4000);c.once('exit',()=>{clearTimeout(t);r()});});}
@@ -63,4 +63,25 @@ test('carteira honesta, permissoes e isolamento', async () => {
   await api('/api/carteira/conexao',{method:'POST',token,body:{provedor:'infinitepay',acao:'desconectar'}});
   const c3=await api('/api/carteira',{token});
   assert.deepEqual(c3.json.carteira.extrato,[],'desligada nao mostra vendas');
+  // Campos de chave por provedor: cifrada, só máscara de volta.
+  assert.equal((await api('/api/carteira/chaves',{method:'POST',body:{provedor:'asaas',api_key:'$aact_hmlg_chave-teste-1234'}})).status,401,'sem sessão');
+  assert.equal((await api('/api/carteira/chaves',{method:'POST',token,body:{provedor:'x',api_key:'1234567890'}})).status,400,'provedor inválido');
+  assert.equal((await api('/api/carteira/chaves',{method:'POST',token,body:{provedor:'asaas',api_key:'curta'}})).status,400,'chave curta recusada');
+  const salvou=await api('/api/carteira/chaves',{method:'POST',token,body:{provedor:'asaas',api_key:'$aact_hmlg_chave-teste-1234'}});
+  assert.equal(salvou.json.sucesso,true,JSON.stringify(salvou.json)); assert.equal(salvou.json.mascara,'••••1234');
+  assert.ok(!JSON.stringify(salvou.json).includes('chave-teste'),'chave inteira nunca volta');
+  const c4=await api('/api/carteira',{token});
+  assert.equal(c4.json.carteira.conexoes.asaas.chave_configurada,true);
+  assert.equal(c4.json.carteira.conexoes.asaas.mascara,'••••1234');
+  assert.ok(!JSON.stringify(c4.json).includes('chave-teste'),'GET não vaza chave');
+  const salvouInf=await api('/api/carteira/chaves',{method:'POST',token,body:{provedor:'infinitepay',handle:'$minhaloja',api_key:'inchk_teste_9876',webhook_token:'tok-wh-123456'}});
+  assert.equal(salvouInf.json.handle,'minhaloja','handle sem $');
+  const testeInf=await api('/api/carteira/chaves/testar',{method:'POST',token,body:{provedor:'infinitepay'}});
+  assert.equal(testeInf.json.teste.ok,true);
+  const testeCora=await api('/api/carteira/chaves/testar',{method:'POST',token,body:{provedor:'cora'}});
+  assert.equal(testeCora.json.teste.ok,false,'sem chave, honesto');
+  const apagou=await api('/api/carteira/chaves',{method:'POST',token,body:{provedor:'asaas',acao:'apagar'}});
+  assert.equal(apagou.json.chave_configurada,false);
+  const c5=await api('/api/carteira',{token});
+  assert.equal(c5.json.carteira.conexoes.asaas.chave_configurada,false,'apagada some');
 });

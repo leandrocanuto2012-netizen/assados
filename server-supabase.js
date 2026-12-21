@@ -2606,8 +2606,8 @@ function catalogoPlanosAssinatura() {
 // webhook autenticado e aparecem no extrato da empresa dona.
 // Estado por empresa em configuracoes_sistema (carteira_estado).
 function lerEstadoCarteira(empresaId){
-  try{ const b=configSistema('carteira_estado',empresaId); const e=b?JSON.parse(b):{}; return {cora:e.cora||{status:'desconectado'},asaas:e.asaas||{status:'desconectado'},infinitepay:e.infinitepay||{status:'desconectado'},vendas_infinitepay:Array.isArray(e.vendas_infinitepay)?e.vendas_infinitepay:[],liberados:Array.isArray(e.liberados)?e.liberados:[],agente:(e.agente&&typeof e.agente==='object')?e.agente:{ligado:false,por:null,em:null,historico:[]}}; }
-  catch(_){ return {cora:{status:'desconectado'},asaas:{status:'desconectado'},infinitepay:{status:'desconectado'},vendas_infinitepay:[],liberados:[],agente:{ligado:false,por:null,em:null,historico:[]}}; }
+  try{ const b=configSistema('carteira_estado',empresaId); const e=b?JSON.parse(b):{}; return {cora:e.cora||{status:'desconectado'},asaas:e.asaas||{status:'desconectado'},infinitepay:e.infinitepay||{status:'desconectado'},vendas_infinitepay:Array.isArray(e.vendas_infinitepay)?e.vendas_infinitepay:[],liberados:Array.isArray(e.liberados)?e.liberados:[],agente:(e.agente&&typeof e.agente==='object')?e.agente:{ligado:false,por:null,em:null,historico:[]},chaves:(e.chaves&&typeof e.chaves==='object')?e.chaves:{}}; }
+  catch(_){ return {cora:{status:'desconectado'},asaas:{status:'desconectado'},infinitepay:{status:'desconectado'},vendas_infinitepay:[],liberados:[],agente:{ligado:false,por:null,em:null,historico:[]},chaves:{}}; }
 }
 // Quem usa a carteira/agente (regra Leandro 19/12): ADM da empresa e
 // pessoal do financeiro com permissão no sistema (cargo financeiro/
@@ -2645,9 +2645,9 @@ app.get('/api/carteira',(req,res)=>{
     ],
     saldo:null,entradas_mes:null,saidas_mes:null,extrato:vendasInf,
     conexoes:{
-      cora:{status:est.cora.status,configurada_no_servidor:coraCfg,descricao:'Saldo, extrato, Pix e boleto da conta PJ'},
-      asaas:{status:est.asaas.status,configurada_no_servidor:asaasCfg,descricao:'Cobrança cartão/Pix/boleto, assinatura, subconta e split'},
-      infinitepay:{status:est.infinitepay.status,configurada_no_servidor:infiniteCfg,descricao:'Maquininha e link de pagamento — vendas no extrato'}
+      cora:{status:est.cora.status,configurada_no_servidor:coraCfg,chave_configurada:!!(est.chaves.cora&&est.chaves.cora.client_id_cifrado),mascara:(est.chaves.cora&&est.chaves.cora.mascara)||null,descricao:'Saldo, extrato, Pix e boleto da conta PJ'},
+      asaas:{status:est.asaas.status,configurada_no_servidor:asaasCfg,chave_configurada:!!(est.chaves.asaas&&est.chaves.asaas.api_key_cifrado),mascara:(est.chaves.asaas&&est.chaves.asaas.mascara)||null,descricao:'Cobrança cartão/Pix/boleto, assinatura, subconta e split'},
+      infinitepay:{status:est.infinitepay.status,configurada_no_servidor:infiniteCfg,chave_configurada:!!(est.chaves.infinitepay&&est.chaves.infinitepay.api_key_cifrado),mascara:(est.chaves.infinitepay&&est.chaves.infinitepay.mascara)||null,handle:(est.chaves.infinitepay&&est.chaves.infinitepay.handle)||null,descricao:'Maquininha e link de pagamento — vendas no extrato'}
     },
     agente:{ligado:est.agente.ligado===true,por:est.agente.por||null,em:est.agente.em||null,historico:(est.agente.historico||[]).slice(-20).reverse()},
     aviso:'Sem conta conectada não há saldo para mostrar. Conecte Cora, Asaas e/ou InfinitePay para ver valores reais.'
@@ -2683,6 +2683,66 @@ app.post('/api/carteira/agente',(req,res)=>{
   salvarConfigSistema('carteira_estado',JSON.stringify(est),empresa.id);
   saveDB(['configuracoes_sistema']);
   res.json({sucesso:true,agente:{ligado:est.agente.ligado,por,em:est.agente.em},mensagem:req.body.ligado?'Agente ligado: as chaves do Conector IA voltam a ler os escopos concedidos.':'Agente desligado: nenhuma chave lê dados da empresa.'});
+});
+// Campos de chaves de API por provedor (pedido Leandro 19/12): ADM e
+// financeiro com permissão colam a chave na Carteira; guardada CIFRADA
+// (AES-256-GCM, material do servidor), nunca devolvida inteira — só
+// máscara. Nunca no chat/código/log.
+const CAMPOS_CHAVE_CARTEIRA={
+  cora:[['client_id','Client ID da Cora',8,200],['certificado','Certificado/chave privada da Cora',20,8000]],
+  asaas:[['api_key','Chave de API do Asaas',10,300]],
+  infinitepay:[['handle','InfiniteTag (handle, sem $)',2,80],['api_key','Chave de API da InfinitePay',8,300],['webhook_token','Token do webhook InfinitePay',8,300]]
+};
+function mascaraChave(v){ const t=String(v||''); return t.length<=4?'••••':'••••'+t.slice(-4); }
+app.post('/api/carteira/chaves',(req,res)=>{
+  const ctx=exigirCarteira(req,res); if(!ctx) return;
+  const {empresa,est}=ctx; const b=req.body||{};
+  const provedor=String(b.provedor||'').toLowerCase();
+  const campos=CAMPOS_CHAVE_CARTEIRA[provedor];
+  if(!campos) return res.status(400).json({sucesso:false,erro:'Informe o provedor: cora, asaas ou infinitepay.'});
+  if(b.acao==='apagar'){
+    delete est.chaves[provedor]; est[provedor]={status:'desconectado',em:agora(),por:String(req.usuario.matricula||'')};
+    salvarConfigSistema('carteira_estado',JSON.stringify(est),empresa.id); saveDB(['configuracoes_sistema']);
+    return res.json({sucesso:true,provedor,chave_configurada:false,mensagem:'Chave apagada e conexão desligada.'});
+  }
+  const material=materialCifraWebhook();
+  if(!conectorIa.cifrarSegredoWebhook('teste',material)) return res.status(503).json({sucesso:false,erro:'Servidor sem material de cifra configurado — chave não foi guardada.'});
+  const registro={em:agora(),por:String(req.usuario.matricula||'')};
+  for(const [campo,rotulo,min,max] of campos){
+    const valor=String(b[campo]||'').trim();
+    if(valor.length<min||valor.length>max) return res.status(400).json({sucesso:false,erro:rotulo+': confira o valor colado (tamanho inválido). Nada foi guardado.'});
+    if(campo==='handle'){ registro.handle=valor.replace(/^\$/,''); continue; }
+    registro[campo+'_cifrado']=conectorIa.cifrarSegredoWebhook(valor,material);
+    if(!registro.mascara) registro.mascara=mascaraChave(valor);
+  }
+  est.chaves[provedor]=registro;
+  est[provedor]={status:'chaves_configuradas',em:agora(),por:String(req.usuario.matricula||'')};
+  salvarConfigSistema('carteira_estado',JSON.stringify(est),empresa.id); saveDB(['configuracoes_sistema']);
+  res.json({sucesso:true,provedor,chave_configurada:true,mascara:registro.mascara,handle:registro.handle||null,mensagem:'Chave guardada cifrada. Ela não aparece de novo — só a máscara.'});
+});
+app.post('/api/carteira/chaves/testar',async(req,res)=>{
+  const ctx=exigirCarteira(req,res); if(!ctx) return;
+  const {est}=ctx; const provedor=String((req.body||{}).provedor||'').toLowerCase();
+  if(!CAMPOS_CHAVE_CARTEIRA[provedor]) return res.status(400).json({sucesso:false,erro:'Informe o provedor: cora, asaas ou infinitepay.'});
+  const registro=est.chaves[provedor];
+  if(!registro) return res.json({sucesso:true,teste:{ok:false,motivo:'Nenhuma chave guardada para este provedor ainda.'}});
+  const material=materialCifraWebhook();
+  if(provedor==='asaas'){
+    const chave=conectorIa.decifrarSegredoWebhook(registro.api_key_cifrado,material);
+    if(!chave) return res.json({sucesso:true,teste:{ok:false,motivo:'Chave guardada não pôde ser lida pelo servidor.'}});
+    const base=chave.includes('hmlg')?'https://sandbox.asaas.com/api/v3':'https://api.asaas.com/v3';
+    try{
+      const ctrl=new AbortController(); const t=setTimeout(()=>ctrl.abort(),5000);
+      const r=await fetch(base+'/myAccount',{headers:{access_token:chave},signal:ctrl.signal}); clearTimeout(t);
+      return res.json({sucesso:true,teste:r.ok?{ok:true,motivo:'Asaas aceitou a chave ('+(chave.includes('hmlg')?'ambiente de testes':'produção')+').'}:{ok:false,motivo:'Asaas recusou a chave (HTTP '+r.status+'). Confira se é a chave certa do ambiente certo.'}});
+    }catch(e){ return res.json({sucesso:true,teste:{ok:false,motivo:'Não consegui falar com o Asaas agora — chave guardada, teste inconclusivo.'}}); }
+  }
+  if(provedor==='infinitepay'){
+    const chave=conectorIa.decifrarSegredoWebhook(registro.api_key_cifrado,material);
+    return res.json({sucesso:true,teste:{ok:!!(registro.handle&&chave),motivo:registro.handle&&chave?'Handle '+registro.handle+' e chave guardados. A InfinitePay só confirma de verdade na primeira cobrança/link gerado.':'Falta handle ou chave.'}});
+  }
+  const cid=conectorIa.decifrarSegredoWebhook(registro.client_id_cifrado,material);
+  return res.json({sucesso:true,teste:{ok:!!cid,motivo:cid?'Client ID e certificado guardados cifrados. O teste real da Cora exige a parceria/integração direta aprovada e chamada mTLS — sem fingir sucesso.':'Chave guardada não pôde ser lida pelo servidor.'}});
 });
 app.post('/api/carteira/infinitepay/webhook',(req,res)=>{
   const tokenSrv=process.env.INFINITEPAY_WEBHOOK_TOKEN||'';
