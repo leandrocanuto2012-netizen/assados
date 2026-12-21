@@ -161,7 +161,7 @@ test('assinatura: trial, Pix manual, plataforma, limites e modos aviso/suave/tot
   assert.equal(filialA.json.plano_limite, true);
   const grupoA = await api('/api/grupo/criar', { method: 'POST', token: a.token, body: { nome: 'Grupo A', matricula_diretoria: 'DIR-TST-ASS-A', nome_diretor: 'Diretor A', senha_diretoria: 'diretoria123' } });
   assert.equal(grupoA.status, 403);
-  assert.equal(grupoA.json.plano_limite, true);
+  assert.match(grupoA.json.erro, /ADM master/, 'formar grupo so master (regra 21/12)');
   const segmentoA = await api('/api/admin/configuracoes', { method: 'POST', token: a.token, body: { empresa_segmento: 'farmacia' } });
   assert.equal(segmentoA.status, 403, JSON.stringify(segmentoA.json));
   assert.equal(segmentoA.json.plano_limite, true);

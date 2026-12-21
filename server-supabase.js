@@ -8098,7 +8098,7 @@ function usuarioDiretoria(diretor, grupo, empresaIdSessao) {
 }
 function exigirAdminEmpresaGrupo(req, res) {
   if (req.usuario && req.usuario.tipo_usuario === 'diretoria' && !ceoGrupoEmEmpresaDaSessao(req)) {
-    res.status(403).json({ sucesso: false, erro: 'A diretoria não altera o vínculo das empresas; quem forma, entra ou sai do grupo é o ADM de cada empresa.' });
+    res.status(403).json({ sucesso: false, erro: 'A diretoria não altera o vínculo das empresas; quem forma grupo e vincula empresas é só o ADM master.' });
     return null;
   }
   if (!ehAdminTotal(req.usuario)) {
@@ -8859,15 +8859,10 @@ function validarSelecaoEmpresasGrupo(ids, grupoAtualId) {
   return { ids: unicos };
 }
 app.get('/api/grupo/empresas-cadastradas', (req, res) => {
+  // Regra Leandro 21/12: agrupar/vincular empresas e so do ADM master.
   const ehMaster = !!(req.usuario && req.usuario.master === true);
+  if (!ehMaster) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master pode agrupar ou vincular empresas a um grupo.' });
   let ctxCeo = null;
-  if (!ehMaster) {
-    // Tela do administrador do grupo: CEO lista empresas sem grupo +
-    // as do grupo dele p/ cadastrar/tirar; empresa de outro grupo
-    // nao aparece (isolamento entre grupos).
-    ctxCeo = exigirDiretorDoGrupoGestao(req, res);
-    if (!ctxCeo) return;
-  }
   if (gruposIndisponiveis(res)) return;
   const empresas = empresasCadastradasGrupoMaster()
     .filter(e => ehMaster || !e.grupo_id || Number(e.grupo_id) === Number(ctxCeo.grupo.id));
@@ -8877,19 +8872,10 @@ app.get('/api/grupo/empresas-cadastradas', (req, res) => {
   return res.json({ sucesso: true, total: empresas.length, empresas, sessao_empresa_id: sessaoId, sessao_entra_ao_formar: sessaoEntra });
 });
 app.post('/api/grupo/:id/empresas', async (req, res) => {
+  // Regra Leandro 21/12: vincular/tirar empresa de grupo e so do ADM master.
   const ehMaster = !!(req.usuario && req.usuario.master === true);
+  if (!ehMaster) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master pode vincular ou tirar empresas de um grupo.' });
   let ctxCeo = null;
-  if (!ehMaster) {
-    ctxCeo = exigirDiretorDoGrupoGestao(req, res);
-    if (!ctxCeo) return;
-    if (Number(ctxCeo.grupo.id) !== Number(req.params.id)) {
-      return res.status(403).json({ sucesso: false, erro: 'O administrador do grupo só cadastra empresas no grupo dele.' });
-    }
-    // Adicionar/tirar empresa exige a senha do CEO (confirmacao).
-    if (!verificarSenha(ctxCeo.diretor.senha_hash, String((req.body || {}).senha || ''))) {
-      return res.status(403).json({ sucesso: false, erro: 'Senha do administrador do grupo não confere. Nada foi alterado.' });
-    }
-  }
   if (gruposIndisponiveis(res)) return;
   const grupo = grupoPorId(req.params.id);
   if (!grupo || grupo.ativo === false) return res.status(404).json({ sucesso: false, erro: 'Grupo não encontrado.' });
@@ -8983,6 +8969,11 @@ app.get('/api/grupo/minha-empresa', (req, res) => {
 app.post('/api/grupo/criar', async (req, res) => {
   const empresa = exigirAdminEmpresaGrupo(req, res);
   if (!empresa) return;
+  // Regra Leandro 21/12: quem forma grupo e so o ADM master. Empresa
+  // cadastra o proprio ERP individual; agrupar e papel do master.
+  if (!(req.usuario && req.usuario.master === true)) {
+    return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master pode formar grupo de empresas. Sua empresa segue com o ERP individual; peça ao administrador master para agrupar.' });
+  }
   if (gruposIndisponiveis(res)) return;
   // Limite suave de plano: grupo/diretoria é do Completo.
   const recusaGrupo = recusaLimitePlano(req, 'grupo', {});
@@ -9114,6 +9105,10 @@ app.post('/api/grupo/criar', async (req, res) => {
 app.post('/api/grupo/entrar', async (req, res) => {
   const empresa = exigirAdminEmpresaGrupo(req, res);
   if (!empresa) return;
+  // Regra Leandro 21/12: vincular empresa a grupo e so do ADM master.
+  if (!(req.usuario && req.usuario.master === true)) {
+    return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master pode vincular sua empresa a um grupo. Peça ao administrador master.' });
+  }
   if (gruposIndisponiveis(res)) return;
   // Limite suave de plano: grupo/diretoria é do Completo.
   const recusaGrupo = recusaLimitePlano(req, 'grupo', {});

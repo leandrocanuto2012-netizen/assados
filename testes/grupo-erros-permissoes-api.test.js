@@ -62,16 +62,20 @@ test('grupo: tipos, eleição cancelada/órfã/empate e prestação entre grupos
   const B = await empresa('Erros B', 'TST-GE-ADM-B');
   const C = await empresa('Erros C', 'TST-GE-ADM-C');
 
-  // Tipo errado não forma grupo "[object Object]".
-  let r = await api('/api/grupo/criar', { method: 'POST', token: A.token, body: { nome: { x: 1 }, matricula_diretoria: 'DIR-GE-A', senha_diretoria: SENHA } });
+  const master = await (async () => { const rr = await api('/api/login', { method: 'POST', body: { matricula: 'adm', senha: '123', empresa: 'GERAL' } }); assert.equal(rr.status, 200, JSON.stringify(rr.json)); return rr.json.token; })();
+  // ADM comum nao forma grupo (regra 21/12); tipo errado pelo master 400.
+  let r = await api('/api/grupo/criar', { method: 'POST', token: A.token, body: { nome: 'Grupo Erros', regiao: 'Sul', matricula_diretoria: 'DIR-GE-A', nome_diretor: 'Diretor A', senha_diretoria: SENHA } });
+  assert.equal(r.status, 403, JSON.stringify(r.json));
+  r = await api('/api/grupo/criar', { method: 'POST', token: master, body: { nome: { x: 1 }, matricula_diretoria: 'DIR-GE-A', senha_diretoria: SENHA, empresas_ids: [A.id] } });
   assert.equal(r.status, 400, JSON.stringify(r.json));
-  r = await api('/api/grupo/criar', { method: 'POST', token: A.token, body: { nome: 'Grupo Erros', regiao: 'Sul', matricula_diretoria: 'DIR-GE-A', nome_diretor: 'Diretor A', senha_diretoria: SENHA } });
+  r = await api('/api/grupo/criar', { method: 'POST', token: master, body: { nome: 'Grupo Erros', regiao: 'Sul', matricula_diretoria: 'DIR-GE-A', nome_diretor: 'Diretor A', senha_diretoria: SENHA, empresas_ids: [A.id] } });
   assert.equal(r.status, 201, JSON.stringify(r.json));
   const codigo = r.json.grupo.codigo;
   const dir = await login('DIR-GE-A', 'Grupo Erros');
-  r = await api('/api/grupo/entrar', { method: 'POST', token: B.token, body: { codigo: [codigo], regiao: 'Sul', confirmacao: true } });
-  assert.equal(r.status, 400, 'codigo array recusado');
   r = await api('/api/grupo/entrar', { method: 'POST', token: B.token, body: { codigo, regiao: 'Sul', confirmacao: true } });
+  assert.equal(r.status, 403, 'ADM comum nao vincula empresa a grupo (regra 21/12)');
+  const grupoIdErros = (await api('/api/grupo/minha-empresa', { token: A.token })).json.grupo.id;
+  r = await api('/api/grupo/' + grupoIdErros + '/empresas', { method: 'POST', token: master, body: { empresas_ids: [A.id, B.id] } });
   assert.equal(r.status, 200, JSON.stringify(r.json));
 
   // ativo com tipo errado não desativa em silêncio.
@@ -121,13 +125,13 @@ test('grupo: tipos, eleição cancelada/órfã/empate e prestação entre grupos
   r = await api('/api/grupo/minha-empresa/prestacao/enviar', { method: 'POST', token: B.token, body: { observacao: 'grupo 1' } });
   assert.equal(r.status, 200, JSON.stringify(r.json));
   await api('/api/grupo/sair', { method: 'POST', token: B.token, body: { confirmacao: true } });
-  r = await api('/api/grupo/criar', { method: 'POST', token: C.token, body: { nome: 'Grupo Erros 2', regiao: 'Norte', matricula_diretoria: 'DIR-GE-C', nome_diretor: 'Diretor C', senha_diretoria: SENHA } });
+  r = await api('/api/grupo/criar', { method: 'POST', token: master, body: { nome: 'Grupo Erros 2', regiao: 'Norte', matricula_diretoria: 'DIR-GE-C', nome_diretor: 'Diretor C', senha_diretoria: SENHA, empresas_ids: [C.id] } });
   assert.equal(r.status, 201, JSON.stringify(r.json));
   const codigo2 = r.json.grupo.codigo;
   const dirC = await login('DIR-GE-C', 'Grupo Erros 2');
   r = await api('/api/grupo/prestacoes', { token: dirC });
   assert.ok(!JSON.stringify(r.json).includes('grupo 1'), 'prestação do G1 não vaza no G2');
-  await api('/api/grupo/entrar', { method: 'POST', token: B.token, body: { codigo: codigo2, regiao: 'Norte', confirmacao: true } });
+  await api('/api/grupo/' + (await api('/api/grupo/minha-empresa', { token: C.token })).json.grupo.id + '/empresas', { method: 'POST', token: master, body: { empresas_ids: [C.id, B.id] } });
   r = await api('/api/grupo/prestacoes', { token: dirC });
   const prestB = r.json.prestacoes.find(p => Number(p.empresa_id) === Number(B.id));
   assert.equal(prestB.status, 'PENDENTE', 'no grupo novo a prestação nasce pendente');

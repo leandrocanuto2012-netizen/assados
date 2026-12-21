@@ -113,16 +113,21 @@ test('grupo camadas: projeção, estratégias, análise, marcas, eleição e per
   let tokenC = await criarEmpresa('Empresa Camadas C', 'TST-GC-ADM-C');
   let tokenD = await criarEmpresa('Empresa Camadas D', 'TST-GC-ADM-D');
 
-  // A forma o grupo (Sul); B (Sul) e C (Norte) entram com opt-in. D fica fora.
+  // Regra 21/12: so o ADM master forma grupo e vincula empresas.
+  const idDe = async (token) => (await api('/api/grupo/minha-empresa', { token })).json.empresa.id;
+  const [idA0, idB0, idC0] = [await idDe(tokenA), await idDe(tokenB), await idDe(tokenC)];
+  const recusado = await api('/api/grupo/criar', { method: 'POST', token: tokenA, body: { nome: 'Grupo Camadas Teste', regiao: 'Sul', matricula_diretoria: 'DIR-TST-GC', nome_diretor: 'Diretor Teste', senha_diretoria: SENHA_DIR } });
+  assert.equal(recusado.status, 403, 'ADM comum nao forma grupo');
+  const master = await login('adm', '123', 'GERAL');
   const criar = await api('/api/grupo/criar', {
-    method: 'POST', token: tokenA,
-    body: { nome: 'Grupo Camadas Teste', regiao: 'Sul', matricula_diretoria: 'DIR-TST-GC', nome_diretor: 'Diretor Teste', senha_diretoria: SENHA_DIR }
+    method: 'POST', token: master,
+    body: { nome: 'Grupo Camadas Teste', regiao: 'Sul', matricula_diretoria: 'DIR-TST-GC', nome_diretor: 'Diretor Teste', senha_diretoria: SENHA_DIR, empresas_ids: [idA0, idB0, idC0] }
   });
   assert.equal(criar.status, 201, JSON.stringify(criar.json));
   const codigo = criar.json.grupo.codigo;
-  for (const [token, regiao] of [[tokenB, 'Sul'], [tokenC, 'Norte']]) {
-    const entrar = await api('/api/grupo/entrar', { method: 'POST', token, body: { codigo, regiao, confirmacao: true } });
-    assert.equal(entrar.json.sucesso, true, JSON.stringify(entrar.json));
+  for (const [token, regiao] of [[tokenA, 'Sul'], [tokenB, 'Sul'], [tokenC, 'Norte']]) {
+    const rr = await api('/api/grupo/minha-empresa/regiao', { method: 'POST', token, body: { regiao } });
+    assert.equal(rr.json.sucesso, true, JSON.stringify(rr.json));
   }
 
   // Semeia histórico realista direto no arquivo local e reinicia:
@@ -283,9 +288,9 @@ test('grupo camadas: projeção, estratégias, análise, marcas, eleição e per
   });
   assert.equal(removerSemPoder.status, 403, JSON.stringify(removerSemPoder.json));
   const removerDona = await api(`/api/grupo/empresas/${idA}/desvincular`, {
-    method: 'POST', token: tokenDiretor, body: { confirmacao: true }
+    method: 'POST', token: tokenDiretor, body: { confirmacao: true, senha: SENHA_DIR }
   });
-  assert.equal(removerDona.status, 409);
+  assert.equal(removerDona.status, 409, JSON.stringify(removerDona.json));
 
   // ---- 5) Eleição de CEO ----
   const agora = Date.now();
@@ -366,7 +371,7 @@ test('grupo camadas: projeção, estratégias, análise, marcas, eleição e per
 
   // ---- Remoção revogável (nível grupo) por último ----
   const removerC = await api(`/api/grupo/empresas/${idC}/desvincular`, {
-    method: 'POST', token: tokenDiretor, body: { confirmacao: true }
+    method: 'POST', token: tokenDiretor, body: { confirmacao: true, senha: SENHA_DIR }
   });
   assert.equal(removerC.json.sucesso, true, JSON.stringify(removerC.json));
   const minhaC = await api('/api/grupo/minha-empresa', { token: tokenC });

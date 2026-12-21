@@ -10499,6 +10499,12 @@ async function renderGrupoEmpresas(){
     lucide.createIcons();
     return;
   }
+  if(!grupo && !(currentUser && currentUser.master)){
+    box.innerHTML = `<div class="card-title"><i data-lucide="landmark"></i> Grupo de empresas</div>
+      <p class="card-sub" style="margin:8px 0">Sua empresa usa o ERP individual. <b>Formar grupo e vincular empresas é só do ADM master</b> — peça ao administrador master para agrupar sua empresa. A operação continua isolada.</p>`;
+    lucide.createIcons();
+    return;
+  }
   if(!grupo){
     box.innerHTML = `
     <div class="grid-2">
@@ -10877,7 +10883,7 @@ async function renderGrupoDiretoria(c, periodo){
   carregarProjecaoEstrategiasGrupo();
   carregarMarcasDiretoriaGrupo();
   carregarEleicoesGrupo('diretoria');
-  if(ehDiretorGrupo){ carregarAuditoriaGrupo(); carregarEmpresasCadastradasGrupo(r.grupo?.id); carregarFuncionariosElegiveisGrupo(); carregarTransferenciasGrupo(); }
+  if(ehDiretorGrupo){ carregarAuditoriaGrupo(); carregarFuncionariosElegiveisGrupo(); carregarTransferenciasGrupo(); }
 }
 /* Prestação de contas (sql/28): carrega separada do consolidado.
    Regional vê só a região dele; vista vale para diretor do grupo,

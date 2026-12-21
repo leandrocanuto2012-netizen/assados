@@ -90,6 +90,8 @@ test('master seleciona empresas cadastradas p/ grupo; ADM comum nao lista', asyn
   // Empresa em outro grupo nao entra por selecao: 409.
   const igreja = await empresa('Igreja Check', 'TST-GC-IGR');
   r = await api('/api/grupo/criar', { method: 'POST', token: igreja.token, body: { nome: 'Grupo Igreja', matricula_diretoria: 'DIR-GC-IGR', nome_diretor: 'Diretor Igreja', senha_diretoria: SENHA } });
+  assert.equal(r.status, 403, 'ADM comum nao forma grupo (regra 21/12)');
+  r = await api('/api/grupo/criar', { method: 'POST', token: master, body: { nome: 'Grupo Igreja', matricula_diretoria: 'DIR-GC-IGR', nome_diretor: 'Diretor Igreja', senha_diretoria: SENHA, empresas_ids: [igreja.id] } });
   assert.equal(r.status, 201, JSON.stringify(r.json));
   r = await api('/api/grupo/' + grupoId + '/empresas', { method: 'POST', token: master, body: { empresas_ids: [padaria.id, igreja.id] } });
   assert.equal(r.status, 409, JSON.stringify(r.json));
