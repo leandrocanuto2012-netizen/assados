@@ -17,6 +17,11 @@ test('segredo: confere só o valor exato; vazio nunca confere', () => {
   assert.equal(ponte.segredoConfere(null, 'abc-123'), false);
   assert.equal(ponte.segredoConfere('abc-123', ''), false);
   assert.equal(ponte.segredoConfere('abc-123', '   '), false);
+  // Cola no Render com espaço/quebra nas pontas confere igual dos dois
+  // lados (EDRAS lê a env com strip; ERP cortava só na checagem de vazio).
+  assert.equal(ponte.segredoConfere('abc-123', ' abc-123\n'), true);
+  assert.equal(ponte.segredoConfere(' abc-123 ', 'abc-123'), true);
+  assert.equal(ponte.segredoConfere('abc 123', 'abc-123'), false);
 });
 
 test('opt-in: autorizar/revogar registra quem/quando; repetir não duplica', () => {

@@ -69,9 +69,13 @@ function arred2(v) { return Math.round((Number(v) || 0) * 100) / 100; }
 // tamanho fixo antes do timingSafeEqual, então nem o tamanho do
 // segredo vaza pelo tempo de resposta.
 function segredoConfere(recebido, esperado) {
-  const esp = String(esperado || '');
-  if (!esp.trim()) return false;
-  const rec = String(recebido || '');
+  // Espaço/quebra de linha nas pontas (cola no Render) não faz parte
+  // do segredo: o EDRAS já lê a env com strip, então o ERP corta os
+  // dois lados igual — senão o mesmo valor colado com espaço final
+  // num serviço só vira 401 "segredo recusado" sem motivo visível.
+  const esp = String(esperado || '').trim();
+  if (!esp) return false;
+  const rec = String(recebido || '').trim();
   if (!rec) return false;
   const a = crypto.createHash('sha256').update(rec, 'utf8').digest();
   const b = crypto.createHash('sha256').update(esp, 'utf8').digest();
