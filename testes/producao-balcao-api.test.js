@@ -223,7 +223,14 @@ test('balcao: falta insumo recusa, produz baixa e entra, perda com motivo', asyn
     const f=await api('/api/funcionarios/salvar',{method:'POST',token,body:{matricula:mat,nome,cargo,role,nivel_permissao:nivel,senha:'senha-teste-123',unidade_id:1}});
     assert.equal(f.json.sucesso,true,JSON.stringify(f.json));
   }
-  const loginCargo=async mat=>{const l=await api('/api/login',{method:'POST',body:{nome_empresa:String(cad.json.empresa.id),matricula:mat,senha:'senha-teste-123'}});assert.ok(l.json.token,JSON.stringify(l.json));return l.json.token;};
+  // Horário de acesso (07:00-19:00): fora dele funcionário só entra com
+  // o código que o ADM disparar (matriz aberta) — vale a qualquer hora,
+  // sem desligar a regra.
+  const loginCargo=async mat=>{let l=await api('/api/login',{method:'POST',body:{nome_empresa:String(cad.json.empresa.id),matricula:mat,senha:'senha-teste-123'}});
+    if(l.status===403&&l.json.requer_codigo_liberacao){assert.equal(l.json.fora_horario,true,JSON.stringify(l.json));assert.equal(l.json.matriz_aberta,true,JSON.stringify(l.json));
+      const disparo=await api('/api/ti/codigo-liberacao',{method:'POST',token,body:{matricula:mat}});assert.equal(disparo.json.sucesso,true,JSON.stringify(disparo.json));
+      l=await api('/api/login',{method:'POST',body:{nome_empresa:String(cad.json.empresa.id),matricula:mat,senha:'senha-teste-123',codigo_liberacao:disparo.json.codigo}});}
+    assert.ok(l.json.token,JSON.stringify(l.json));return l.json.token;};
   const tokBal=await loginCargo('BAL-1'), tokCx=await loginCargo('CX-1'), tokPad=await loginCargo('PAD-1');
   assert.equal((await api('/api/producao/comanda-balcao/abrir',{method:'POST',token:tokPad,body:{senha:20}})).status,403);
   const comBal=await api('/api/producao/comanda-balcao/abrir',{method:'POST',token:tokBal,body:{senha:20}});

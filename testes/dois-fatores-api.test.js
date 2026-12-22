@@ -86,8 +86,8 @@ async function api(caminho, { method = 'GET', body, token } = {}) {
   return { status: resposta.status, json };
 }
 
-async function login(matricula, senha = SENHA) {
-  return api('/api/login', { method: 'POST', body: { matricula, senha } });
+async function login(matricula, empresa, senha = SENHA) {
+  return api('/api/login', { method: 'POST', body: { nome_empresa: empresa, matricula, senha } });
 }
 
 async function criarEmpresa(nome, matricula) {
@@ -96,10 +96,15 @@ async function criarEmpresa(nome, matricula) {
     body: { nome_empresa: nome, nome_adm: 'Adm ' + nome, email: matricula.toLowerCase() + '@exemplo.com', matricula, senha: SENHA }
   });
   assert.equal(cadastro.json.sucesso, true, 'cadastro ' + nome + ': ' + JSON.stringify(cadastro.json));
-  const entrada = await login(matricula);
+  const entrada = await login(matricula, nome);
   assert.equal(entrada.status, 200, JSON.stringify(entrada.json));
   assert.ok(entrada.json.token, 'token de ' + nome);
   assert.equal(entrada.json.dois_fatores.ativo, false, 'sem 2FA o login é o de sempre');
+  // Fora de 07:00-19:00 funcionário só entra com código de liberação
+  // (regra certa); desliga o horário nesta empresa de teste, como
+  // agente/comprovantes/recrutamento fazem, sem mudar a regra.
+  const horario = await api('/api/ti/horario-acesso', { method: 'POST', token: entrada.json.token, body: { ativo: false, inicio: '07:00', fim: '19:00', dias: [0, 1, 2, 3, 4, 5, 6] } });
+  assert.equal(horario.json.sucesso, true, JSON.stringify(horario.json));
   return entrada.json.token;
 }
 
@@ -163,7 +168,7 @@ test('dois-fatores: ativar, desafio sem sessao, limite, recuperacao, desativar, 
   })).status, 409);
 
   // Login com 2FA ativa: senha correta NÃO cria sessão.
-  const desafioLogin = await login('TST-2FA-ADM-A');
+  const desafioLogin = await login('TST-2FA-ADM-A', 'Empresa 2FA A');
   assert.equal(desafioLogin.status, 200, JSON.stringify(desafioLogin.json));
   assert.equal(desafioLogin.json.requer_dois_fatores, true);
   assert.equal(desafioLogin.json.token, undefined, 'sem token antes da 2ª etapa');
@@ -207,20 +212,20 @@ test('dois-fatores: ativar, desafio sem sessao, limite, recuperacao, desativar, 
   })).status, 401);
 
   // Recuperação: uso único.
-  const desafioRec = (await login('TST-2FA-ADM-A')).json.desafio;
+  const desafioRec = (await login('TST-2FA-ADM-A', 'Empresa 2FA A')).json.desafio;
   const entradaRec = await api('/api/login/dois-fatores', {
     method: 'POST', body: { desafio: desafioRec, codigo: codigosA[0] }
   });
   assert.equal(entradaRec.json.sucesso, true, JSON.stringify(entradaRec.json));
   assert.equal(entradaRec.json.dois_fatores.usou_recuperacao, true);
   assert.equal(entradaRec.json.dois_fatores.recuperacao_restantes, 7);
-  const desafioRec2 = (await login('TST-2FA-ADM-A')).json.desafio;
+  const desafioRec2 = (await login('TST-2FA-ADM-A', 'Empresa 2FA A')).json.desafio;
   assert.equal((await api('/api/login/dois-fatores', {
     method: 'POST', body: { desafio: desafioRec2, codigo: codigosA[0] }
   })).status, 401, 'código de recuperação reusado recusa');
 
   // Limite de tentativas: 5 erros destroem o desafio e bloqueiam 15 min.
-  const desafioLimite = (await login('TST-2FA-ADM-A')).json.desafio;
+  const desafioLimite = (await login('TST-2FA-ADM-A', 'Empresa 2FA A')).json.desafio;
   let ultima = null;
   for (let i = 0; i < 5; i++) {
     ultima = await api('/api/login/dois-fatores', {
@@ -230,7 +235,7 @@ test('dois-fatores: ativar, desafio sem sessao, limite, recuperacao, desativar, 
   assert.equal(ultima.status, 423, JSON.stringify(ultima.json));
   assert.equal(ultima.json.bloqueado, true);
   // Mesmo com senha certa, o login avisa o bloqueio temporário.
-  const loginBloqueado = await login('TST-2FA-ADM-A');
+  const loginBloqueado = await login('TST-2FA-ADM-A', 'Empresa 2FA A');
   assert.equal(loginBloqueado.status, 423, JSON.stringify(loginBloqueado.json));
   // Auditoria registrou falhas e bloqueio (sem segredo).
   const estadoA = await api('/api/dois-fatores', { token: tokenA2 });
@@ -255,7 +260,7 @@ test('dois-fatores: ativar, desafio sem sessao, limite, recuperacao, desativar, 
   assert.equal(desativar.json.sucesso, true, JSON.stringify(desativar.json));
   assert.equal(desativar.json.ativo, false);
   // Login volta a ser direto (e o bloqueio some com a desativação).
-  const loginDireto = await login('TST-2FA-ADM-A');
+  const loginDireto = await login('TST-2FA-ADM-A', 'Empresa 2FA A');
   assert.equal(loginDireto.json.sucesso, true);
   assert.ok(loginDireto.json.token);
   assert.equal(loginDireto.json.requer_dois_fatores, undefined);
@@ -264,7 +269,7 @@ test('dois-fatores: ativar, desafio sem sessao, limite, recuperacao, desativar, 
   const estadoB = await api('/api/dois-fatores', { token: tokenB });
   assert.equal(estadoB.json.ativo, false);
   assert.equal(estadoB.json.auditoria.length, 0);
-  const loginB = await login('TST-2FA-ADM-B');
+  const loginB = await login('TST-2FA-ADM-B', 'Empresa 2FA B');
   assert.ok(loginB.json.token, 'login normal de quem não ativou');
 
   // Exigência do ADM (empresa B): funcionário comum é conduzido a ativar.
@@ -279,7 +284,7 @@ test('dois-fatores: ativar, desafio sem sessao, limite, recuperacao, desativar, 
   });
   assert.equal(criarComum.json.sucesso, true, JSON.stringify(criarComum.json));
   // Comum não define exigência.
-  const tokenComumAntes = (await login('TST-2FA-COMUM-B')).json.token;
+  const tokenComumAntes = (await login('TST-2FA-COMUM-B', 'Empresa 2FA B')).json.token;
   assert.ok(tokenComumAntes);
   assert.equal((await api('/api/dois-fatores/exigencia', {
     method: 'POST', token: tokenComumAntes, body: { exigir: true, prazo_dias: 0, senha: SENHA }
@@ -291,7 +296,7 @@ test('dois-fatores: ativar, desafio sem sessao, limite, recuperacao, desativar, 
   assert.equal(exigenciaPrazo.json.sucesso, true, JSON.stringify(exigenciaPrazo.json));
   assert.equal(exigenciaPrazo.json.exigencia.exigido, true);
   assert.equal(exigenciaPrazo.json.exigencia.prazo_vencido, false);
-  const loginAviso = await login('TST-2FA-COMUM-B');
+  const loginAviso = await login('TST-2FA-COMUM-B', 'Empresa 2FA B');
   assert.ok(loginAviso.json.token, 'dentro do prazo entra normal');
   assert.equal(loginAviso.json.dois_fatores.aviso_ativacao, true);
   assert.equal(loginAviso.json.dois_fatores.pendente_ativacao, false);
@@ -299,7 +304,7 @@ test('dois-fatores: ativar, desafio sem sessao, limite, recuperacao, desativar, 
     method: 'POST', token: tokenB, body: { exigir: true, prazo_dias: 0, senha: SENHA }
   });
   assert.equal(exigenciaZero.json.exigencia.prazo_vencido, true);
-  const loginRestrito = await login('TST-2FA-COMUM-B');
+  const loginRestrito = await login('TST-2FA-COMUM-B', 'Empresa 2FA B');
   assert.ok(loginRestrito.json.token, 'sessão nasce, mas restrita à ativação');
   assert.equal(loginRestrito.json.dois_fatores.pendente_ativacao, true);
   const tokenComum = loginRestrito.json.token;
@@ -332,7 +337,7 @@ test('dois-fatores: ativar, desafio sem sessao, limite, recuperacao, desativar, 
     method: 'POST', token: tokenB, body: { exigir: false, senha: SENHA }
   });
   assert.equal(desligar.json.sucesso, true, JSON.stringify(desligar.json));
-  const loginComumFinal = await login('TST-2FA-COMUM-B');
+  const loginComumFinal = await login('TST-2FA-COMUM-B', 'Empresa 2FA B');
   assert.ok(loginComumFinal.json.token);
   assert.equal(loginComumFinal.json.dois_fatores.pendente_ativacao, false);
   const acoesB = (await api('/api/dois-fatores', { token: tokenB })).json.auditoria.map(a => a.acao);
@@ -342,11 +347,11 @@ test('dois-fatores: ativar, desafio sem sessao, limite, recuperacao, desativar, 
   assert.ok(ativacaoComum.segredo, 'segredo do comum existiu só no teste');
 
   // Persistência: ativa em A, restart, login continua pedindo código.
-  const tokenAFinal = (await login('TST-2FA-ADM-A')).json.token;
+  const tokenAFinal = (await login('TST-2FA-ADM-A', 'Empresa 2FA A')).json.token;
   const ativacaoFinal = await ativarDoisFatores(tokenAFinal);
   await parar();
   await subir();
-  const depoisRestart = await login('TST-2FA-ADM-A');
+  const depoisRestart = await login('TST-2FA-ADM-A', 'Empresa 2FA A');
   assert.equal(depoisRestart.json.requer_dois_fatores, true, '2FA sobrevive ao restart');
   const entradaRestart = await api('/api/login/dois-fatores', {
     method: 'POST',
@@ -359,5 +364,5 @@ test('dois-fatores: ativar, desafio sem sessao, limite, recuperacao, desativar, 
     body: { senha: SENHA, codigo: ativacaoFinal.codigos[0] }
   });
   assert.equal(desativarFinal.json.sucesso, true, JSON.stringify(desativarFinal.json));
-  assert.ok((await login('TST-2FA-ADM-A')).json.token);
+  assert.ok((await login('TST-2FA-ADM-A', 'Empresa 2FA A')).json.token);
 });

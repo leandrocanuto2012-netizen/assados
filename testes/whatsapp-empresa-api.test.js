@@ -79,7 +79,7 @@ async function criarEmpresa(nome, matricula) {
     body: { nome_empresa: nome, nome_adm: 'Adm ' + nome, email: matricula.toLowerCase() + '@exemplo.com', matricula, senha: SENHA }
   });
   assert.equal(cadastro.json.sucesso, true, 'cadastro ' + nome + ': ' + JSON.stringify(cadastro.json));
-  const login = await api('/api/login', { method: 'POST', body: { matricula, senha: SENHA } });
+  const login = await api('/api/login', { method: 'POST', body: { nome_empresa: nome, matricula, senha: SENHA } });
   assert.equal(login.status, 200, JSON.stringify(login.json));
   const token = login.json.token || login.json.sessao_token;
   assert.ok(token, 'token de ' + nome);

@@ -97,17 +97,23 @@ async function criarEmpresa(nome, matricula) {
     body: { nome_empresa: nome, nome_adm: 'Adm ' + nome, email: matricula.toLowerCase() + '@exemplo.com', matricula, senha: SENHA }
   });
   assert.equal(cadastro.json.sucesso, true, 'cadastro ' + nome + ': ' + JSON.stringify(cadastro.json));
-  const login = await api('/api/login', { method: 'POST', body: { matricula, senha: SENHA } });
+  const login = await api('/api/login', { method: 'POST', body: { nome_empresa: nome, matricula, senha: SENHA } });
   assert.equal(login.status, 200, JSON.stringify(login.json));
-  return login.json.token || login.json.sessao_token;
+  const token = login.json.token || login.json.sessao_token;
+  // Fora de 07:00-19:00 funcionário só entra com código de liberação
+  // (regra certa); desliga o horário nesta empresa de teste, como
+  // agente/comprovantes/recrutamento fazem, sem mudar a regra.
+  const horario = await api('/api/ti/horario-acesso', { method: 'POST', token: token, body: { ativo: false, inicio: '07:00', fim: '19:00', dias: [0, 1, 2, 3, 4, 5, 6] } });
+  assert.equal(horario.json.sucesso, true, JSON.stringify(horario.json));
+  return token;
 }
-async function criarFuncionario(tokenAdm, nome, matricula, cargo) {
+async function criarFuncionario(tokenAdm, nome, matricula, cargo, empresa) {
   const r = await api('/api/funcionarios/salvar', {
     method: 'POST', token: tokenAdm,
     body: { nome, matricula, senha: SENHA, role: 'operador', cargo: cargo || 'operador', salario_base: 2000 }
   });
   assert.equal(r.json.sucesso, true, 'funcionário ' + nome + ': ' + JSON.stringify(r.json));
-  const login = await api('/api/login', { method: 'POST', body: { matricula, senha: SENHA } });
+  const login = await api('/api/login', { method: 'POST', body: { nome_empresa: empresa, matricula, senha: SENHA } });
   assert.equal(login.status, 200, JSON.stringify(login.json));
   return { id: String(r.json.id), token: login.json.token || login.json.sessao_token };
 }
@@ -119,10 +125,10 @@ test('avaliações: erros/vazios/permissões AGP+termômetro, comunicação e es
   await subir();
   const admA = await criarEmpresa('Empresa Aval Erros A', 'TST-AVE-ADM-A');
   const admB = await criarEmpresa('Empresa Aval Erros B', 'TST-AVE-ADM-B');
-  const sup = await criarFuncionario(admA, 'Supervisor Erros', 'TST-AVE-SUP', 'supervisor');
-  const sup2 = await criarFuncionario(admA, 'Lider Erros', 'TST-AVE-SUP2', 'lider');
-  const f1 = await criarFuncionario(admA, 'Func Erros Um', 'TST-AVE-F1');
-  const rh = await criarFuncionario(admA, 'Rh Erros', 'TST-AVE-RH');
+  const sup = await criarFuncionario(admA, 'Supervisor Erros', 'TST-AVE-SUP', 'supervisor', 'Empresa Aval Erros A');
+  const sup2 = await criarFuncionario(admA, 'Lider Erros', 'TST-AVE-SUP2', 'lider', 'Empresa Aval Erros A');
+  const f1 = await criarFuncionario(admA, 'Func Erros Um', 'TST-AVE-F1', undefined, 'Empresa Aval Erros A');
+  const rh = await criarFuncionario(admA, 'Rh Erros', 'TST-AVE-RH', undefined, 'Empresa Aval Erros A');
   const ini = '2026-11-02';
   const fim = '2026-11-27';
   const gestao0 = await api('/api/avaliacao-pessoas', { token: admA });
@@ -396,7 +402,9 @@ test('avaliações: erros/vazios/permissões AGP+termômetro, comunicação e es
   assert.deepEqual(diag.json.pessoas.melhor_empresa_para_trabalhar,
     { enps: null, respostas_qtd: 0, fonte: null, sem_dados: true },
     'eNPS sem pesquisa de clima = sem dados, nunca inventado');
-  const textoDiag = JSON.stringify(diag.json);
+  // Sigilo no bloco pessoas (só agregado); acessos traz nome/matrícula
+  // do login de propósito (relatório do ADM/consultor da empresa).
+  const textoDiag = JSON.stringify(diag.json.pessoas);
   for (const segredo of ['Supervisor Erros', 'Func Erros Um', 'TST-AVE-', 'Ressalva erros']) {
     assert.equal(textoDiag.includes(segredo), false, 'ponte sem ' + segredo);
   }

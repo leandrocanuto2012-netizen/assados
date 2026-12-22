@@ -130,8 +130,13 @@ test('webhooks: SSRF, HMAC, retry, redirect, evento real, revogar, funcionário'
     body: { nome_empresa: 'Empresa Webhook', nome_adm: 'Adm Webhook', email: 'tst-wh-adm@exemplo.com', matricula: 'TST-WH-ADM', senha: SENHA, plano: 'completo' }
   });
   assert.equal(cadastro.status, 201, JSON.stringify(cadastro.json));
-  const login = await api('/api/login', { method: 'POST', body: { matricula: 'TST-WH-ADM', senha: SENHA } });
+  const login = await api('/api/login', { method: 'POST', body: { nome_empresa: String(cadastro.json.empresa.id), matricula: 'TST-WH-ADM', senha: SENHA } });
   const adm = login.json.token;
+  // Fora de 07:00-19:00 funcionário só entra com código de liberação
+  // (regra certa); desliga o horário nesta empresa de teste, como
+  // agente/comprovantes/recrutamento fazem, sem mudar a regra.
+  const horario = await api('/api/ti/horario-acesso', { method: 'POST', token: adm, body: { ativo: false, inicio: '07:00', fim: '19:00', dias: [0, 1, 2, 3, 4, 5, 6] } });
+  assert.equal(horario.json.sucesso, true, JSON.stringify(horario.json));
 
   // SSRF recusado já no cadastro (sem disparar para destino interno).
   for (const url of ['http://hooks.exemplo.com/x', 'https://localhost/x',
@@ -227,7 +232,7 @@ test('webhooks: SSRF, HMAC, retry, redirect, evento real, revogar, funcionário'
     body: { matricula: 'TST-WH-FUNC', nome: 'Func Webhook', cargo: 'Atendente', role: 'atendente', nivel_permissao: 3, unidade_id: unidade.id, unidade_tipo: 'matriz', senha: SENHA, status: 'ATIVO' }
   });
   assert.equal(criarFunc.json.sucesso, true, JSON.stringify(criarFunc.json));
-  const loginFunc = await api('/api/login', { method: 'POST', body: { matricula: 'TST-WH-FUNC', senha: SENHA } });
+  const loginFunc = await api('/api/login', { method: 'POST', body: { nome_empresa: String(cadastro.json.empresa.id), matricula: 'TST-WH-FUNC', senha: SENHA } });
   const func = loginFunc.json.token;
   assert.equal((await api('/api/conector-ia/webhooks', {
     method: 'POST', token: func,

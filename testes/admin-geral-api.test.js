@@ -1,13 +1,12 @@
 'use strict';
 /**
- * Administrador Geral de ponta a ponta (só dados fictícios locais):
- * sem login 401; usuário comum e ADM de empresa comum 403 (e sem a
- * flag admin_geral no login/sessão, ou seja, sem menu); ADM total da
- * empresa 1 e allowlist da plataforma 200 com TODAS as empresas
- * (metadados apenas — nenhum dado interno de outra empresa vaza),
- * visitas agregadas e saúde; ponte EDRAS nunca -> autorizada ->
- * revogada refletida; empresa sem sessão registrada = última
- * atividade null ("sem registro", nada inventado).
+ * Administrador Geral de ponta a ponta (só dados fictícios locais),
+ * regra atual (2026-12-16): a visão de todas as empresas NÃO abre no
+ * painel da empresa — sem login 401 e 403 para comum, ADM de empresa
+ * comum, ADM/master da empresa 1 e até allowlist da plataforma, sem
+ * a flag admin_geral no login/sessão de ninguém (sem menu). Visitas
+ * agregadas só para a allowlist; Empresas/Assinaturas idem. Ponte
+ * EDRAS autorizada -> revogada segue refletindo na própria empresa.
  * Executar: node --test testes/admin-geral-api.test.js
  */
 const { test, before, after } = require('node:test');
@@ -80,8 +79,8 @@ async function api(caminho, { method = 'GET', body, token } = {}) {
   try { json = await resposta.json(); } catch { /* sem JSON */ }
   return { status: resposta.status, json };
 }
-async function login(matricula, senha) {
-  const r = await api('/api/login', { method: 'POST', body: { matricula, senha } });
+async function login(matricula, senha, empresa) {
+  const r = await api('/api/login', { method: 'POST', body: { nome_empresa: empresa, matricula, senha } });
   assert.equal(r.status, 200, 'login ' + matricula + ': ' + JSON.stringify(r.json));
   return r.json;
 }
@@ -97,38 +96,37 @@ async function criarEmpresa(nome, matricula, plano) {
 before(async () => { porta = await portaFree(); });
 after(async () => { await parar(); fs.rmSync(DIR, { recursive: true, force: true }); });
 
-test('admin geral: permissoes por papel, metadados de todas, ponte e saude', async () => {
+test('admin geral: fechado no painel p/ todos os papeis; visitas/empresas so allowlist; ponte na propria empresa', async () => {
   await subir();
 
   // Sem login: 401.
   assert.equal((await api('/api/plataforma/admin-geral')).status, 401);
 
-  // Vazio/sem empresas extras: só a empresa 1, sem inventar atividade.
-  const adm1 = await login('adm', '123');
-  assert.equal(adm1.admin_geral, true);
-  assert.equal(adm1.usuario.admin_geral, true);
+  // ADM/master da empresa 1: sem flag e sem abrir o Administrador
+  // Geral no painel da empresa (403, nada de metadados de todas).
+  const adm1 = await login('adm', '123', '1');
+  assert.equal(adm1.admin_geral, false);
+  assert.equal(adm1.usuario.admin_geral, false);
   const inicial = await api('/api/plataforma/admin-geral', { token: adm1.token });
-  assert.equal(inicial.status, 200, JSON.stringify(inicial.json));
-  assert.equal(inicial.json.totais.empresas, 1);
-  assert.equal(inicial.json.empresas[0].empresa_id, 1);
-  assert.equal(inicial.json.empresas[0].loja_url, '/loja');
-  assert.equal(inicial.json.empresas[0].ponte_edras.situacao, 'nunca');
-  assert.ok(inicial.json.empresas[0].ultima_atividade_em, 'sessão do ADM 1 registrada');
-  assert.equal(inicial.json.saude.banco.conectado, true);
-  assert.equal(inicial.json.saude.fila_persistencia.tipo, 'arquivo_local');
-  assert.equal(typeof inicial.json.visitas.hoje, 'number');
+  assert.equal(inicial.status, 403, JSON.stringify(inicial.json));
+  assert.match(inicial.json.erro, /não abre no painel da empresa/);
+  assert.equal(inicial.json.empresas, undefined, 'sem lista de empresas no painel');
 
   // Empresas fictícias: ADM comum (empresa 2) e plataforma (allowlist).
   const idFicticia = await criarEmpresa('Empresa Ficticia Geral', 'TST-GERAL-ADM2', 'essencial');
   const idPlataforma = await criarEmpresa('Empresa Plataforma Geral', 'TST-PLAT-GERAL', 'completo');
-  const adm2 = await login('TST-GERAL-ADM2', SENHA);
+  const adm2 = await login('TST-GERAL-ADM2', SENHA, 'Empresa Ficticia Geral');
   assert.equal(adm2.admin_geral, false);
   assert.equal(adm2.usuario.admin_geral, false);
   assert.equal((await api('/api/plataforma/admin-geral', { token: adm2.token })).status, 403);
   const sessao2 = await api('/api/session', { token: adm2.token });
   assert.equal(sessao2.json.usuario.admin_geral, false);
 
-  // Usuário comum da empresa fictícia: 403 e sem flag.
+  // Usuário comum da empresa fictícia: 403 e sem flag. Fora de
+  // 07:00-19:00 ele só entraria com código de liberação (regra
+  // certa); desliga o horário nesta empresa de teste, sem mudar a regra.
+  const horario = await api('/api/ti/horario-acesso', { method: 'POST', token: adm2.token, body: { ativo: false, inicio: '07:00', fim: '19:00', dias: [0, 1, 2, 3, 4, 5, 6] } });
+  assert.equal(horario.json.sucesso, true, JSON.stringify(horario.json));
   const unidades = await api('/api/unidades', { token: adm2.token });
   const unidade = (unidades.json.unidades || unidades.json || [])[0];
   const criarComum = await api('/api/funcionarios/salvar', {
@@ -136,59 +134,40 @@ test('admin geral: permissoes por papel, metadados de todas, ponte e saude', asy
     body: { matricula: 'TST-GERAL-COMUM', nome: 'Comum Geral', cargo: 'Atendente', role: 'atendente', nivel_permissao: 3, unidade_id: unidade.id, unidade_tipo: 'matriz', senha: SENHA, status: 'ATIVO' }
   });
   assert.equal(criarComum.json.sucesso, true, JSON.stringify(criarComum.json));
-  const comum = await login('TST-GERAL-COMUM', SENHA);
+  const comum = await login('TST-GERAL-COMUM', SENHA, 'Empresa Ficticia Geral');
   assert.equal(comum.admin_geral, false);
   assert.equal((await api('/api/plataforma/admin-geral', { token: comum.token })).status, 403);
 
-  // Allowlist da plataforma (ADM de outra empresa): 200, vê todas.
-  const plat = await login('TST-PLAT-GERAL', SENHA);
-  assert.equal(plat.admin_geral, true);
+  // Allowlist da plataforma: plataforma_admin sim, admin_geral não —
+  // nem ela abre a visão de todas as empresas no painel (403).
+  const plat = await login('TST-PLAT-GERAL', SENHA, 'Empresa Plataforma Geral');
+  assert.equal(plat.admin_geral, false);
+  assert.equal(plat.usuario.admin_geral, false);
   assert.equal(plat.plataforma_admin, true);
   const painel = await api('/api/plataforma/admin-geral', { token: plat.token });
-  assert.equal(painel.status, 200, JSON.stringify(painel.json));
-  assert.equal(painel.json.totais.empresas, 3);
-  const ficticia = painel.json.empresas.find((e) => e.empresa_id === idFicticia);
-  assert.ok(ficticia, 'empresa fictícia listada');
-  assert.equal(ficticia.codigo, idFicticia);
-  assert.equal(ficticia.assinatura.plano, 'essencial');
-  assert.equal(ficticia.assinatura.situacao, 'trial');
-  assert.ok(ficticia.assinatura.trial_ate, 'trial registrado');
-  assert.equal(ficticia.usuarios.ativos, 2); // ADM + comum
-  assert.equal(ficticia.unidades.total, 1);
-  assert.equal(ficticia.unidades.filiais, 0);
-  assert.ok(ficticia.loja_url.startsWith('/loja/') && ficticia.loja_url.endsWith('-' + idFicticia), ficticia.loja_url);
-  assert.ok(ficticia.ultima_atividade_em, 'logins da fictícia registrados');
-  assert.equal(ficticia.ponte_edras.situacao, 'nunca');
-  const platEmpresa = painel.json.empresas.find((e) => e.empresa_id === idPlataforma);
-  assert.equal(platEmpresa.assinatura.plano, 'completo');
+  assert.equal(painel.status, 403, JSON.stringify(painel.json));
+  assert.match(painel.json.erro, /não abre no painel da empresa/);
+  assert.equal(painel.json.empresas, undefined, 'sem metadados de outras empresas');
+  assert.ok(idFicticia > 1 && idPlataforma > idFicticia, 'empresas fictícias criadas');
 
-  // Só metadados: nenhum dado interno/identificado vaza no payload.
-  const bruto = JSON.stringify(painel.json);
-  for (const proibido of ['senha', 'TST-GERAL-COMUM', 'Comum Geral', 'vendas', 'clientes', 'contas']) {
-    assert.ok(!bruto.includes(proibido), 'não vaza: ' + proibido);
-  }
-
-  // Ponte EDRAS da fictícia: autorizar e revogar refletem com quem/quando.
+  // Ponte EDRAS da fictícia: autorizar e revogar refletem na própria
+  // empresa (a visão cruzada do admin-geral não abre mais no painel).
   const autorizar = await api('/api/ponte-edras/autorizacao', { method: 'POST', token: adm2.token, body: { autorizar: true } });
   assert.equal(autorizar.status, 200, JSON.stringify(autorizar.json));
-  let painel2 = await api('/api/plataforma/admin-geral', { token: adm1.token });
-  let ficticia2 = painel2.json.empresas.find((e) => e.empresa_id === idFicticia);
-  assert.equal(ficticia2.ponte_edras.situacao, 'autorizada');
-  assert.ok(ficticia2.ponte_edras.autorizado_em);
-  assert.equal(ficticia2.ponte_edras.autorizado_por.matricula, 'TST-GERAL-ADM2');
-  assert.equal(painel2.json.totais.ponte_autorizadas, 1);
+  assert.equal(autorizar.json.autorizacao.autorizado, true);
+  let estadoPonte = await api('/api/ponte-edras/autorizacao', { token: adm2.token });
+  assert.equal(estadoPonte.json.autorizacao.autorizado, true);
 
   const revogar = await api('/api/ponte-edras/autorizacao', { method: 'POST', token: adm2.token, body: { autorizar: false } });
   assert.equal(revogar.status, 200, JSON.stringify(revogar.json));
-  painel2 = await api('/api/plataforma/admin-geral', { token: adm1.token });
-  ficticia2 = painel2.json.empresas.find((e) => e.empresa_id === idFicticia);
-  assert.equal(ficticia2.ponte_edras.situacao, 'revogada');
-  assert.equal(ficticia2.ponte_edras.ultima_mudanca.acao, 'revogou');
-  assert.equal(painel2.json.totais.ponte_revogadas, 1);
+  assert.equal(revogar.json.autorizacao.autorizado, false);
+  estadoPonte = await api('/api/ponte-edras/autorizacao', { token: adm2.token });
+  assert.equal(estadoPonte.json.autorizacao.autorizado, false);
 
-  // Telas existentes intactas: visitas e empresas/assinaturas seguem
-  // com as regras de antes (ADM 1 vê visitas; só allowlist vê empresas).
-  assert.equal((await api('/api/plataforma/visitas', { token: adm1.token })).status, 200);
+  // Visitas e empresas/assinaturas: só a allowlist da plataforma —
+  // ADM da empresa 1 e ADM comum não veem (isolamento).
+  assert.equal((await api('/api/plataforma/visitas', { token: adm1.token })).status, 403);
+  assert.equal((await api('/api/plataforma/visitas', { token: plat.token })).status, 200);
   assert.equal((await api('/api/plataforma/visitas', { token: adm2.token })).status, 403);
   assert.equal((await api('/api/plataforma/empresas', { token: adm1.token })).status, 403);
   assert.equal((await api('/api/plataforma/empresas', { token: plat.token })).status, 200);

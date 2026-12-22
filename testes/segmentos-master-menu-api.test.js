@@ -1,7 +1,10 @@
 'use strict';
-/* Segmentos no menu do Master (Leandro 17/12): todos os 17 segmentos
-   com aba especifica; Master acessa todos, empresa comum so o dela.
-   Teste de mesa por segmento novo: vazio honesto, salvar e reler. */
+/* Segmentos no menu do Master (Leandro 17/12; regra 21/12): todos os
+   17 segmentos com aba especifica; master no acesso geral (sem empresa
+   aberta) nao acessa cadastro operacional — dentro de empresa com
+   liberacao ativa ele acessa todos os segmentos, empresa comum so o
+   dela. Teste de mesa por segmento novo: vazio honesto, salvar e reler
+   (gravacao do master pede a senha dele). */
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
@@ -57,25 +60,43 @@ const NOVOS = {
 };
 const TODOS_17 = ['acougue','mercearia','padaria','restaurante','vestuario','autopecas','farmacia','papelaria','eletronicos','moveis','pizzaria','hospital','seguranca_corporativa','igrejas','condominios','imobiliaria','geral'];
 
-test('menu do Master tem os 17 segmentos e cada aba nova salva e relê', async () => {
+test('menu do Master tem os 17 segmentos; geral sem empresa 403, dentro de empresa liberada cada aba salva e relê', async () => {
   const html = fs.readFileSync(path.join(RAIZ, 'public', 'dashboard.html'), 'utf8');
   for (const seg of TODOS_17) assert.ok(html.includes('data-group="' + seg + '"') || seg === 'seguranca_corporativa', 'grupo no menu: ' + seg);
   assert.ok(html.includes('Tipos de cortes de carnes'), 'aba de cortes do açougue');
 
   const master = await login('adm', '123', 'GERAL');
+  // Acesso geral sem empresa aberta: aba operacional recusada (21/12).
+  let r = await api('/api/segmentos-novos/acougue', { token: master });
+  assert.equal(r.status, 403, 'master geral sem empresa: ' + JSON.stringify(r.json));
+  assert.equal(r.json.contexto_master, 'sem_empresa_aberta');
+  // Empresa ficticia libera o suporte e o master abre ela: ai sim
+  // acessa a aba de cada segmento (dados isolados nesta empresa).
+  const ficticia = await empresa('Ficticia Segmentos Master', 'TST-SEG-MASTER');
+  r = await api('/api/master/trocar-empresa', { method: 'POST', token: master, body: { empresa_id: ficticia.id } });
+  assert.equal(r.status, 403, 'sem liberacao nao abre: ' + JSON.stringify(r.json));
+  assert.equal(r.json.master_sem_liberacao, true);
+  r = await api('/api/admin/master-acesso', { method: 'POST', token: ficticia.token, body: { liberado: true } });
+  assert.equal(r.json.sucesso, true, 'ficticia libera: ' + JSON.stringify(r.json));
+  r = await api('/api/master/trocar-empresa', { method: 'POST', token: master, body: { empresa_id: ficticia.id } });
+  assert.equal(r.status, 200, 'master abre empresa liberada: ' + JSON.stringify(r.json));
   for (const [seg, colecoes] of Object.entries(NOVOS)) {
-    let r = await api('/api/segmentos-novos/' + seg, { token: master });
+    r = await api('/api/segmentos-novos/' + seg, { token: master });
     assert.equal(r.status, 200, seg + ' master lê: ' + JSON.stringify(r.json));
     for (const c of colecoes) assert.deepEqual(r.json.dados[c], [], seg + '/' + c + ' vazio honesto');
-    r = await api('/api/segmentos-novos/' + seg + '/salvar', { method: 'POST', token: master, body: { colecao: colecoes[0], registro: { nome: 'Teste ' + seg, status: 'Ativo' }, senha_usuario: '123' } });
+    // Gravacao do master dentro da empresa pede a senha dele (21/12).
+    r = await api('/api/segmentos-novos/' + seg + '/salvar', { method: 'POST', token: master, body: { colecao: colecoes[0], registro: { nome: 'Sem senha ' + seg }, senha_usuario: '123' } });
+    assert.equal(r.status, 403, seg + ' salvar sem senha master: ' + JSON.stringify(r.json));
+    assert.equal(r.json.master_senha_necessaria, true);
+    r = await api('/api/segmentos-novos/' + seg + '/salvar', { method: 'POST', token: master, body: { colecao: colecoes[0], registro: { nome: 'Teste ' + seg, status: 'Ativo' }, senha_usuario: '123', senha_master: '123' } });
     assert.equal(r.status, 200, seg + ' salvar: ' + JSON.stringify(r.json));
     r = await api('/api/segmentos-novos/' + seg, { token: master });
     assert.equal(r.json.dados[colecoes[0]].length, 1, seg + ' relê 1');
     assert.equal(r.json.dados[colecoes[0]][0].nome, 'Teste ' + seg);
     // colecao invalida e registro vazio: 400, nada grava
-    r = await api('/api/segmentos-novos/' + seg + '/salvar', { method: 'POST', token: master, body: { colecao: 'nao-existe', registro: { nome: 'x' }, senha_usuario: '123' } });
+    r = await api('/api/segmentos-novos/' + seg + '/salvar', { method: 'POST', token: master, body: { colecao: 'nao-existe', registro: { nome: 'x' }, senha_usuario: '123', senha_master: '123' } });
     assert.equal(r.status, 400, seg + ' colecao invalida');
-    r = await api('/api/segmentos-novos/' + seg + '/salvar', { method: 'POST', token: master, body: { colecao: colecoes[0], registro: {}, senha_usuario: '123' } });
+    r = await api('/api/segmentos-novos/' + seg + '/salvar', { method: 'POST', token: master, body: { colecao: colecoes[0], registro: {}, senha_usuario: '123', senha_master: '123' } });
     assert.equal(r.status, 400, seg + ' vazio recusado');
   }
   assert.equal((await api('/api/segmentos-novos/acougue')).status, 401, 'sem login 401');
@@ -86,6 +107,9 @@ test('empresa comum só acessa o segmento dela', async () => {
   let r = await api('/api/primeiro-acesso/concluir', { method: 'POST', token: acougue.token, body: { segmento: 'acougue', modulos: ['dashboard', 'configuracoes', 'estoque', 'aco-cortes'], faixa_funcionarios: '3-5' } });
   assert.equal(r.status, 200, JSON.stringify(r.json));
   assert.ok(r.json.modulos.includes('aco-cortes') && r.json.modulos.includes('aco-camara-fria'), 'tipicos do acougue ativos: ' + r.json.modulos);
+  // Regressao: estoque depende de fornecedores/clientes — o conjunto
+  // gravado tem que vir fechado, sem a cascata derrubar os tipicos.
+  assert.ok(r.json.modulos.includes('estoque') && r.json.modulos.includes('fornecedores') && r.json.modulos.includes('clientes'), 'dependencias fechadas: ' + r.json.modulos);
 
   r = await api('/api/segmentos-novos/acougue', { token: acougue.token });
   assert.equal(r.status, 200, 'proprio segmento lê');

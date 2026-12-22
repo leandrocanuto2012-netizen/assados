@@ -85,12 +85,8 @@ async function api(caminho, { method = 'GET', body, token, headers } = {}) {
   try { json = await resposta.json(); } catch { /* sem JSON */ }
   return { status: resposta.status, json };
 }
-async function login(matricula, senha) {
-  let r = await api('/api/login', { method: 'POST', body: { matricula, senha } });
-  // Sessão master escolhe a empresa para entrar (empresa 1 no seed).
-  if (r.json && r.json.requer_escolha_empresa) {
-    r = await api('/api/login', { method: 'POST', body: { matricula, senha, empresa_id: 1 } });
-  }
+async function login(matricula, senha, empresa) {
+  const r = await api('/api/login', { method: 'POST', body: { nome_empresa: empresa, matricula, senha } });
   assert.equal(r.status, 200, 'login ' + matricula + ': ' + JSON.stringify(r.json));
   assert.ok(r.json.token, 'login sem token: ' + JSON.stringify(r.json));
   return r.json.token;
@@ -105,7 +101,7 @@ test('clientes sem conta: vazio, senha, duplicado, permissão, isolamento e rest
   assert.equal((await api('/api/clientes-sem-conta')).status, 401);
   assert.equal((await api('/api/clientes-sem-conta/salvar', { method: 'POST', body: { nome: 'X' } })).status, 401);
 
-  const adm = await login('adm', SENHA_ADM_SEED);
+  const adm = await login('SV-2026-0001', SENHA_ADM_SEED, '1');
   const funcionariosAntes = (await api('/api/funcionarios', { token: adm })).json.funcionarios.length;
 
   // Retorno vazio: lista vazia e busca sem resultado são 200 + [].
@@ -230,7 +226,7 @@ test('clientes sem conta: vazio, senha, duplicado, permissão, isolamento e rest
     body: { escopo: 'matricula', alvo: 'TST-SEM-CONTA-GER', tipo: 'sempre' }
   });
   assert.equal(excecao.json.sucesso, true, JSON.stringify(excecao.json));
-  const gerente = await login('TST-SEM-CONTA-GER', SENHA);
+  const gerente = await login('TST-SEM-CONTA-GER', SENHA, '1');
   assert.equal((await api('/api/clientes-sem-conta', { token: gerente })).status, 403);
   assert.equal((await api('/api/clientes-sem-conta/salvar', {
     method: 'POST', token: gerente, body: { nome: 'Do Gerente' }, ...comSenha(SENHA)
@@ -247,7 +243,7 @@ test('clientes sem conta: vazio, senha, duplicado, permissão, isolamento e rest
     method: 'POST', token: adm,
     body: { escopo: 'matricula', alvo: 'TST-SEM-CONTA-PROD', tipo: 'sempre' }
   })).json.sucesso, true);
-  const producao = await login('TST-SEM-CONTA-PROD', SENHA);
+  const producao = await login('TST-SEM-CONTA-PROD', SENHA, '1');
   for (const [rotulo, token] of [['gerente nível 5', gerente], ['produção nível 2', producao], ['ADM na rota comum', adm]]) {
     const comuns = await api('/api/clientes', { token });
     assert.equal(comuns.status, 200, rotulo + ': ' + JSON.stringify(comuns.json));
@@ -281,7 +277,7 @@ test('clientes sem conta: vazio, senha, duplicado, permissão, isolamento e rest
     body: { nome_empresa: 'Empresa Fictícia Sem Conta', nome_adm: 'Adm Outra', email: 'outra-sem-conta@exemplo.com', matricula: 'TST-SEM-CONTA-OUTRA', senha: SENHA, plano: 'completo' }
   });
   assert.equal(cadastroOutra.status, 201, JSON.stringify(cadastroOutra.json));
-  const admOutra = await login('TST-SEM-CONTA-OUTRA', SENHA);
+  const admOutra = await login('TST-SEM-CONTA-OUTRA', SENHA, 'Empresa Fictícia Sem Conta');
   const listaOutra = await api('/api/clientes-sem-conta', { token: admOutra });
   assert.equal(listaOutra.status, 200);
   assert.deepEqual(listaOutra.json.clientes, []);
@@ -305,7 +301,7 @@ test('clientes sem conta: vazio, senha, duplicado, permissão, isolamento e rest
   // Restart: cadastro e detalhe persistem (clientes + configuracoes).
   await parar();
   await subir();
-  const adm2 = await login('adm', SENHA_ADM_SEED);
+  const adm2 = await login('SV-2026-0001', SENHA_ADM_SEED, '1');
   const depoisRestart = await api('/api/clientes-sem-conta', { token: adm2 });
   assert.equal(depoisRestart.json.resumo.total, 1);
   assert.equal(depoisRestart.json.clientes[0].status_oportunidade, 'qualificado');
@@ -318,7 +314,7 @@ test('clientes sem conta: 503 faz rollback (criação some, edição volta, reca
   const dirRollback = path.join(DIR, 'rollback');
   fs.mkdirSync(dirRollback, { recursive: true });
   await subir(path.join(dirRollback, 'data.json'));
-  const adm = await login('adm', SENHA_ADM_SEED);
+  const adm = await login('SV-2026-0001', SENHA_ADM_SEED, '1');
   const base = {
     nome: 'Base Rollback Fictícia', telefone: '(41) 99999-0002',
     email: 'base-rollback@exemplo.com', cidade: 'Curitiba', segmento: 'Padaria',

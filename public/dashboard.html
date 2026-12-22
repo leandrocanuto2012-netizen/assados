@@ -1938,7 +1938,9 @@ const SEGMENTOS_PADRAO = ['acougue', 'mercearia'];
    completo aparece para selecionar; pre-marcado so o pertinente;
    fora do padrao so com liberacao do ADM/master. */
 const _GESTAO=['dashboard','configuracoes','clientes','crm','funcionarios','ponto','contas','financeiro','fluxo-caixa','agenda','meeting','post-its','calculadora','pedidos-site','bot-config','bot-celular','ia-vendas','meta-ia','integracoes','seguranca','unidades'];
-const _COMERCIO=[..._GESTAO,'caixa','pdv','vendas','estoque','compras','boletos','notas-fiscais','notas','clientes-crm','crm_leads','patrimonio','transporte','ia-vendas','meta-ia'];
+/* 'fornecedores' no padrao: dependencia de estoque/compras/cond-contratos
+   (sem ele o servidor derrubava estoque e os tipicos do segmento). */
+const _COMERCIO=[..._GESTAO,'caixa','pdv','vendas','estoque','compras','fornecedores','boletos','notas-fiscais','notas','clientes-crm','crm_leads','patrimonio','transporte','ia-vendas','meta-ia'];
 const _SEG=[..._GESTAO,'seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto','transporte','patrimonio','clientes-crm','crm_leads','boletos','notas-fiscais'];
 const MODULOS_PADRAO_SEGMENTO = {
   acougue:[..._COMERCIO,'comandas','pedidos','fichas-tecnicas','producao','producao-controle','eventos','aco-cortes','aco-camara-fria'],
@@ -1952,10 +1954,10 @@ const MODULOS_PADRAO_SEGMENTO = {
   eletronicos:[..._COMERCIO,'ordens-servico','estoque-wms','ele-serie-garantia','ele-assistencia'],
   moveis:[..._COMERCIO,'pedidos','ordens-servico','mov-entregas-montagem','mov-projetos'],
   pizzaria:[..._COMERCIO,'comandas','comandas-mesas','pedidos','ifood','fichas-tecnicas','producao','eventos','piz-sabores','piz-entregadores'],
-  hospital:[..._GESTAO,'estoque-wms','ordens-servico','patrimonio','compras','estoque','hosp-prontuario','hosp-leitos','hosp-agenda'],
+  hospital:[..._GESTAO,'estoque-wms','ordens-servico','patrimonio','compras','estoque','fornecedores','hosp-prontuario','hosp-leitos','hosp-agenda'],
   seguranca_corporativa:_SEG,
   igrejas:[..._GESTAO,'ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio','eventos','patrimonio'],
-  condominios:[..._GESTAO,'cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos','patrimonio','boletos','notas-fiscais','compras'],
+  condominios:[..._GESTAO,'cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos','patrimonio','boletos','notas-fiscais','compras','fornecedores'],
   imobiliaria:[..._GESTAO,'imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes','corretores','clientes-crm','crm_leads','boletos','patrimonio','imoveis'],
   geral:[..._COMERCIO,'ger-servicos','ger-encomendas']
 };
@@ -1978,7 +1980,9 @@ const MODULOS_TIPICOS_SEGMENTO = {
   vestuario: ['ves-grade', 'ves-condicional'],
   acougue: ['aco-cortes', 'aco-camara-fria'],
   mercearia: ['mer-validade', 'mer-hortifruti'],
-  padaria: ['produtos','estoque','pad-fornadas', 'pad-encomendas-bolos', ...['pad-estoque-cadastro','pad-estoque-geral','pad-estoque-balcao','pad-estoque-producao','pad-estoque-venda','pad-estoque-consumo','pad-estoque-almoxarifado']],
+  /* Sem 'produtos'/'estoque': genericos do comercio, ja no padrao da
+     padaria; como tipicos, o menu tirava o estoque dos outros segmentos. */
+  padaria: ['pad-fornadas', 'pad-encomendas-bolos', ...['pad-estoque-cadastro','pad-estoque-geral','pad-estoque-balcao','pad-estoque-producao','pad-estoque-venda','pad-estoque-consumo','pad-estoque-almoxarifado']],
   restaurante: ['res-cardapio', 'res-reservas'],
   autopecas: ['aut-aplicacao', 'aut-orcamentos'],
   papelaria: ['pap-lista-escolar', 'pap-copias'],
@@ -10516,7 +10520,8 @@ async function renderTiSuporte(){
   lucide.createIcons();
   const box = document.getElementById('tiStatusBox');
   try{
-    const r = await fetch('/api/status');
+    const _tokStatus = (typeof currentSessionToken !== 'undefined' && currentSessionToken) || (function(){ try{ return localStorage.getItem('erp_token'); }catch(e){ return null; } })();
+    const r = await fetch('/api/status', { headers: _tokStatus ? { Authorization: 'Bearer ' + _tokStatus } : {} });
     const s = await r.json().catch(() => ({}));
     if(!box) return;
     if(!r.ok || !s || s.ok === false){

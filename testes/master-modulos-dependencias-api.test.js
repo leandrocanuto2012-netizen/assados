@@ -88,13 +88,19 @@ test('master libera modulos por ERP e grupo com dependencias fechadas', async ()
   r = await api('/api/master/modulos-liberados', { token: master });
   assert.deepEqual(r.json.empresas.find(e => e.empresa_id === Number(hospital.id)).modulos_liberados.sort(), ['clientes','estoque','fornecedores']);
 
-  // Grupo: cria com padaria+hospital, libera vendas fechado p/ todos.
+  // Grupo: cria com padaria+hospital, libera vendas fechado p/ membros.
+  // Regra 21/12: grupo so com as selecionadas — a empresa da sessao do
+  // master (Assados nº 1) nao entra sem ser marcada.
   r = await api('/api/grupo/criar', { method: 'POST', token: master, body: { nome: 'Grupo Mod', matricula_diretoria: 'DIR-MM', nome_diretor: 'Diretor Mod', senha_diretoria: SENHA, empresas_ids: [Number(padaria.id), Number(hospital.id)] } });
   assert.equal(r.status, 201, JSON.stringify(r.json));
   const grupoId = r.json.grupo.id;
   r = await api('/api/master/modulos-liberados', { token: master });
   const grupo = r.json.grupos.find(g => g.grupo_id === grupoId);
-  assert.ok(grupo && grupo.total_empresas === 3, JSON.stringify(r.json.grupos));
+  assert.ok(grupo && grupo.total_empresas === 2, JSON.stringify(r.json.grupos));
+  assert.deepEqual([...grupo.empresas_ids].sort((a, b) => a - b), [Number(padaria.id), Number(hospital.id)].sort((a, b) => a - b));
+  // Divergentes: hospital tem estoque/fornecedores/clientes liberados,
+  // padaria nao — a uniao diverge ate liberar p/ o grupo inteiro.
+  assert.deepEqual([...grupo.modulos_divergentes].sort(), ['clientes', 'estoque', 'fornecedores']);
 
   // Grupo invalido: vendas sem contas/clientes/estoque -> 400.
   r = await api('/api/master/modulos-liberados', { method: 'POST', token: master, body: { grupo_id: grupoId, modulos: ['vendas'], senha_usuario: '123' } });
@@ -104,12 +110,16 @@ test('master libera modulos por ERP e grupo com dependencias fechadas', async ()
   const fechado = ['vendas','clientes','estoque','contas','fornecedores'];
   r = await api('/api/master/modulos-liberados', { method: 'POST', token: master, body: { grupo_id: grupoId, modulos: fechado, senha_usuario: '123' } });
   assert.equal(r.status, 200, JSON.stringify(r.json));
-  assert.equal(r.json.empresas.length, 3);
+  assert.equal(r.json.empresas.length, 2, 'so os 2 membros do grupo');
   r = await api('/api/master/modulos-liberados', { token: master });
-  for (const id of [1, Number(padaria.id), Number(hospital.id)]) {
+  for (const id of [Number(padaria.id), Number(hospital.id)]) {
     assert.deepEqual(r.json.empresas.find(e => e.empresa_id === id).modulos_liberados.sort(), [...fechado].sort(), 'empresa ' + id);
   }
-  assert.deepEqual(r.json.grupos.find(g => g.grupo_id === grupoId).modulos_liberados.sort(), [...fechado].sort());
+  // Assados nº 1 fora do grupo: nada liberado nela pela via do grupo.
+  assert.deepEqual(r.json.empresas.find(e => e.empresa_id === 1).modulos_liberados, []);
+  const grupoDepois = r.json.grupos.find(g => g.grupo_id === grupoId);
+  assert.deepEqual(grupoDepois.modulos_liberados.sort(), [...fechado].sort());
+  assert.deepEqual(grupoDepois.modulos_divergentes, [], 'membros iguais, sem divergencia');
 
   // Revogar tudo: conjunto vazio e valido (vazio honesto), nao 400.
   r = await api('/api/master/modulos-liberados', { method: 'POST', token: master, body: { empresa_id: Number(hospital.id), modulos: [], senha_usuario: '123' } });

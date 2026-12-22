@@ -88,20 +88,25 @@ async function criarEmpresa(nome, matricula) {
     body: { nome_empresa: nome, nome_adm: 'Adm ' + nome, email: matricula.toLowerCase() + '@exemplo.com', matricula, senha: SENHA }
   });
   assert.equal(cadastro.json.sucesso, true, 'cadastro ' + nome + ': ' + JSON.stringify(cadastro.json));
-  const login = await api('/api/login', { method: 'POST', body: { matricula, senha: SENHA } });
+  const login = await api('/api/login', { method: 'POST', body: { nome_empresa: nome, matricula, senha: SENHA } });
   assert.equal(login.status, 200, JSON.stringify(login.json));
   const token = login.json.token || login.json.sessao_token;
   assert.ok(token, 'token de ' + nome);
+  // Fora de 07:00-19:00 funcionário só entra com código de liberação
+  // (regra certa); desliga o horário nesta empresa de teste, como
+  // agente/comprovantes/recrutamento fazem, sem mudar a regra.
+  const horario = await api('/api/ti/horario-acesso', { method: 'POST', token: token, body: { ativo: false, inicio: '07:00', fim: '19:00', dias: [0, 1, 2, 3, 4, 5, 6] } });
+  assert.equal(horario.json.sucesso, true, JSON.stringify(horario.json));
   return token;
 }
 
-async function criarFuncionario(tokenAdm, nome, matricula) {
+async function criarFuncionario(tokenAdm, nome, matricula, empresa) {
   const r = await api('/api/funcionarios/salvar', {
     method: 'POST', token: tokenAdm,
     body: { nome, matricula, senha: SENHA, role: 'operador', salario_base: 2000 }
   });
   assert.equal(r.json.sucesso, true, 'funcionário ' + nome + ': ' + JSON.stringify(r.json));
-  const login = await api('/api/login', { method: 'POST', body: { matricula, senha: SENHA } });
+  const login = await api('/api/login', { method: 'POST', body: { nome_empresa: empresa, matricula, senha: SENHA } });
   assert.equal(login.status, 200, JSON.stringify(login.json));
   return { id: String(r.json.id), token: login.json.token || login.json.sessao_token };
 }
@@ -113,8 +118,8 @@ test('AGP: critérios, prévia, confirmação obrigatória, individual/massa, pr
   await subir();
   const tokenA = await criarEmpresa('Empresa AGP A', 'TST-AGP-ADM-A');
   const tokenB = await criarEmpresa('Empresa AGP B', 'TST-AGP-ADM-B');
-  const f1 = await criarFuncionario(tokenA, 'Func Um AGP', 'TST-AGP-F1');
-  const f2 = await criarFuncionario(tokenA, 'Func Dois AGP', 'TST-AGP-F2');
+  const f1 = await criarFuncionario(tokenA, 'Func Um AGP', 'TST-AGP-F1', 'Empresa AGP A');
+  const f2 = await criarFuncionario(tokenA, 'Func Dois AGP', 'TST-AGP-F2', 'Empresa AGP A');
 
   const hoje = new Date();
   const periodo_inicio = hoje.getFullYear() + '-' + String(hoje.getMonth() + 1).padStart(2, '0') + '-01';
@@ -266,7 +271,9 @@ test('AGP: critérios, prévia, confirmação obrigatória, individual/massa, pr
     distribuicao: { '1': 0, '2': 1, '3': 0, '4': 1, '5': 0 },
     avaliados: 2, periodo_inicio, periodo_fim
   });
-  const textoDiagnostico = JSON.stringify(diagnostico.json);
+  // Sigilo no bloco pessoas (só agregado); acessos traz nome/matrícula
+  // do login de propósito (relatório do ADM/consultor da empresa).
+  const textoDiagnostico = JSON.stringify(diagnostico.json.pessoas);
   for (const segredo of ['Func Um AGP', 'Func Dois AGP', 'TST-AGP-F1', 'TST-AGP-F2']) {
     assert.equal(textoDiagnostico.includes(segredo), false, segredo);
   }

@@ -87,11 +87,20 @@ async function criarEmpresa(nome, matricula) {
     body: { nome_empresa: nome, nome_adm: 'Adm ' + nome, email: matricula.toLowerCase() + '@exemplo.com', matricula, senha: SENHA }
   });
   assert.equal(cadastro.json.sucesso, true, 'cadastro ' + nome + ': ' + JSON.stringify(cadastro.json));
-  const login = await api('/api/login', { method: 'POST', body: { matricula, senha: SENHA } });
+  const login = await api('/api/login', { method: 'POST', body: { nome_empresa: nome, matricula, senha: SENHA } });
   assert.equal(login.status, 200, JSON.stringify(login.json));
   const token = login.json.token || login.json.sessao_token;
   assert.ok(token, 'token de ' + nome);
   return token;
+}
+
+// Fluxo 21/12: criar conta de candidato -> entrar -> candidatar-se.
+async function criarContaCandidato(empresaId, nome, email, telefone) {
+  const conta = await api('/api/publico/vagas/' + empresaId + '/candidato/conta',
+    { method: 'POST', body: { nome, email, telefone, senha: 'senha-cand-123', consentimento_lgpd: true } });
+  assert.equal(conta.json.sucesso, true, 'conta candidato ' + email + ': ' + JSON.stringify(conta.json));
+  assert.ok(conta.json.token_candidato, 'token candidato ' + email);
+  return { 'x-candidato-token': conta.json.token_candidato };
 }
 
 before(async () => { porta = await portaFree(); });
@@ -103,6 +112,10 @@ test('recrutamento: vaga publica, 2 etapas honesto, teste, etapas, contratar ger
   const tokenA = await criarEmpresa('Empresa Recrut A', 'TST-REC-ADM-A');
   const tokenB = await criarEmpresa('Empresa Recrut B', 'TST-REC-ADM-B');
 
+  // Fora de 07:00-19:00 funcionario comum so entra com codigo de
+  // liberacao (regra certa); desliga nesta empresa de teste.
+  const horario = await api('/api/ti/horario-acesso', { method: 'POST', token: tokenA, body: { ativo: false, inicio: '07:00', fim: '19:00', dias: [0, 1, 2, 3, 4, 5, 6] } });
+  assert.equal(horario.json.sucesso, true, JSON.stringify(horario.json));
   const inicial = await api('/api/recrutamento', { token: tokenA });
   assert.equal(inicial.json.sucesso, true, JSON.stringify(inicial.json));
   const empresaA = inicial.json.recrutamento.empresa_id;
@@ -111,7 +124,7 @@ test('recrutamento: vaga publica, 2 etapas honesto, teste, etapas, contratar ger
 
   // Vaga rascunho nao aparece no publico; publicada aparece sem salario oculto.
   const vaga = await api('/api/recrutamento/vagas', { method: 'POST', token: tokenA,
-    body: { cargo: 'Vendedor Teste', area: 'Comercial', tipo: 'CLT', salario: 2500, mostrar_salario: false, descricao: 'Vender.', requisitos: 'Experiencia.' } });
+    body: { cargo: 'Vendedor Teste', area: 'Comercial', tipo: 'CLT', salario: 2500, mostrar_salario: false, descricao: 'Vender.', requisitos: 'Experiencia.', quantidade_vagas: 3 } }); // 3 vagas: Ana contratada nao preenche a vaga p/ Beto/Caio
   assert.equal(vaga.json.sucesso, true, JSON.stringify(vaga.json));
   const vagaId = vaga.json.vaga.id;
   let publico = await api('/api/publico/vagas/' + empresaA);
@@ -122,13 +135,19 @@ test('recrutamento: vaga publica, 2 etapas honesto, teste, etapas, contratar ger
   assert.equal(publico.json.vagas.length, 1);
   assert.equal(publico.json.vagas[0].salario, null);
 
-  // Sem LGPD recusa; com LGPD fica aguardando confirmacao, codigo nao
+  // Sem conta de candidato nao candidata (401); com conta, sem LGPD
+  // recusa (400); com LGPD fica aguardando confirmacao, codigo nao
   // fingido (sem SMTP): codigo_enviado=false com motivo.
+  const semConta = await api('/api/publico/vagas/' + empresaA + '/' + vagaId + '/candidatar',
+    { method: 'POST', body: { nome: 'Ana Candidata', email: 'ana@exemplo.com', consentimento_lgpd: true } });
+  assert.equal(semConta.status, 401);
+  assert.equal(semConta.json.conta_necessaria, true);
+  const cabAna = await criarContaCandidato(empresaA, 'Ana Candidata', 'ana@exemplo.com', '(41) 99999-8888');
   const semLgpd = await api('/api/publico/vagas/' + empresaA + '/' + vagaId + '/candidatar',
-    { method: 'POST', body: { nome: 'Ana Candidata', email: 'ana@exemplo.com' } });
+    { method: 'POST', headers: cabAna, body: { nome: 'Ana Candidata' } });
   assert.equal(semLgpd.status, 400);
   const candidatura = await api('/api/publico/vagas/' + empresaA + '/' + vagaId + '/candidatar',
-    { method: 'POST', body: { nome: 'Ana Candidata', email: 'ana@exemplo.com', telefone: '(41) 99999-8888',
+    { method: 'POST', headers: cabAna, body: { nome: 'Ana Candidata', telefone: '(41) 99999-8888',
       curriculo_texto: '3 anos de vendas.', consentimento_lgpd: true,
       documentos: [{ tipo: 'certificado', nome: 'certificado.pdf', dados_base64: Buffer.from('%PDF-1.4 certificado').toString('base64') }] } });
   assert.equal(candidatura.json.sucesso, true, JSON.stringify(candidatura.json));
@@ -191,7 +210,7 @@ test('recrutamento: vaga publica, 2 etapas honesto, teste, etapas, contratar ger
   assert.equal(novoFunc.nivel_permissao, 3);
   assert.equal(novoFunc.email, 'ana@exemplo.com');
   // Login do novo funcionario com senha temporaria funciona.
-  const loginNovo = await api('/api/login', { method: 'POST', body: { matricula: contratar.json.contratacao.matricula, senha: contratar.json.contratacao.senha_temporaria } });
+  const loginNovo = await api('/api/login', { method: 'POST', body: { nome_empresa: String(empresaA), matricula: contratar.json.contratacao.matricula, senha: contratar.json.contratacao.senha_temporaria } });
   assert.equal(loginNovo.status, 200, JSON.stringify(loginNovo.json));
 
   // Aplicacao corrigida visivel ao RH com nota 100; auditoria completa.
@@ -205,13 +224,14 @@ test('recrutamento: vaga publica, 2 etapas honesto, teste, etapas, contratar ger
   // fica liberado; revogar libera; contratado saiu da lista de candidatos.
   assert.equal(leitura.json.recrutamento.candidatos.length, 0, 'contratado nao e mais candidato');
   assert.equal(leitura.json.recrutamento.contratados.length, 1);
+  const cabBeto = await criarContaCandidato(empresaA, 'Beto Promissor', 'beto@exemplo.com');
   const cand2 = await api('/api/publico/vagas/' + empresaA + '/' + vagaId + '/candidatar',
-    { method: 'POST', body: { nome: 'Beto Promissor', email: 'beto@exemplo.com', consentimento_lgpd: true, banco_talentos_opt_in: true } });
+    { method: 'POST', headers: cabBeto, body: { nome: 'Beto Promissor', consentimento_lgpd: true, banco_talentos_opt_in: true } });
   assert.equal(cand2.json.sucesso, true, JSON.stringify(cand2.json));
   const banco = await api('/api/recrutamento/candidatos/' + cand2.json.candidato_id, { method: 'POST', token: tokenA, body: { acao: 'banco_talentos' } });
   assert.equal(banco.json.sucesso, true, JSON.stringify(banco.json));
   const travado = await api('/api/publico/vagas/' + empresaA + '/' + vagaId + '/candidatar',
-    { method: 'POST', body: { nome: 'Beto Promissor', email: 'beto@exemplo.com', consentimento_lgpd: true } });
+    { method: 'POST', headers: cabBeto, body: { nome: 'Beto Promissor', consentimento_lgpd: true } });
   assert.equal(travado.status, 409, 'vinculado ao banco nao se inscreve de novo na empresa');
   const leitura2 = await api('/api/recrutamento', { token: tokenA });
   const beto = leitura2.json.recrutamento.candidatos.find(c => c.id === cand2.json.candidato_id);
@@ -220,8 +240,9 @@ test('recrutamento: vaga publica, 2 etapas honesto, teste, etapas, contratar ger
   const areaBeto = await api('/api/recrutamento', { token: tokenA });
   assert.ok(areaBeto.json.recrutamento.auditoria.some(a => a.acao === 'candidato_banco_talentos'));
   // Sem opt-in: RH nao consegue mandar ao banco; reprovado = liberado.
+  const cabCaio = await criarContaCandidato(empresaA, 'Caio Livre', 'caio@exemplo.com');
   const cand3 = await api('/api/publico/vagas/' + empresaA + '/' + vagaId + '/candidatar',
-    { method: 'POST', body: { nome: 'Caio Livre', email: 'caio@exemplo.com', consentimento_lgpd: true } });
+    { method: 'POST', headers: cabCaio, body: { nome: 'Caio Livre', consentimento_lgpd: true } });
   const bancoSemOptIn = await api('/api/recrutamento/candidatos/' + cand3.json.candidato_id, { method: 'POST', token: tokenA, body: { acao: 'banco_talentos' } });
   assert.equal(bancoSemOptIn.status, 400);
   await api('/api/recrutamento/candidatos/' + cand3.json.candidato_id, { method: 'POST', token: tokenA, body: { etapa: 'reprovado' } });

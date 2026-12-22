@@ -63,8 +63,8 @@ async function api(caminho, { method = 'GET', body, token } = {}) {
   return { status: resposta.status, json };
 }
 
-async function login(matricula) {
-  const r = await api('/api/login', { method: 'POST', body: { matricula, senha: SENHA } });
+async function login(matricula, empresa) {
+  const r = await api('/api/login', { method: 'POST', body: { nome_empresa: empresa, matricula, senha: SENHA } });
   assert.equal(r.status, 200, 'login ' + matricula + ': ' + JSON.stringify(r.json));
   return r.json.token;
 }
@@ -81,7 +81,12 @@ test('voz: unidades visíveis e comunicado às filiais com permissão e auditori
     body: { nome_empresa: 'Empresa Voz Teste', nome_adm: 'Adm Voz', email: 'voz@exemplo.com', matricula: 'TST-VOZ-ADM', senha: SENHA, plano: 'completo' }
   });
   assert.equal(cadastro.status, 201, JSON.stringify(cadastro.json));
-  const adm = await login('TST-VOZ-ADM');
+  const adm = await login('TST-VOZ-ADM', 'Empresa Voz Teste');
+  // Fora de 07:00-19:00 funcionário só entra com código de liberação
+  // (regra certa); desliga o horário nesta empresa de teste, como
+  // agente/comprovantes/recrutamento fazem, sem mudar a regra.
+  const horario = await api('/api/ti/horario-acesso', { method: 'POST', token: adm, body: { ativo: false, inicio: '07:00', fim: '19:00', dias: [0, 1, 2, 3, 4, 5, 6] } });
+  assert.equal(horario.json.sucesso, true, JSON.stringify(horario.json));
 
   const f1 = await api('/api/unidades/salvar', { method: 'POST', token: adm, body: { nome: 'Filial Curitiba', tipo: 'filial', cidade: 'Curitiba - PR' } });
   assert.equal(f1.json.sucesso, true, JSON.stringify(f1.json));
@@ -103,7 +108,7 @@ test('voz: unidades visíveis e comunicado às filiais com permissão e auditori
     body: { matricula: 'TST-VOZ-GER', nome: 'Gerente Curitiba', cargo: 'Gerente', role: 'gerente', nivel_permissao: 5, unidade_id: filialCuritiba.id, unidade_tipo: 'filial', senha: SENHA, status: 'ATIVO' }
   });
   assert.equal(criarGerente.json.sucesso, true, JSON.stringify(criarGerente.json));
-  const gerente = await login('TST-VOZ-GER');
+  const gerente = await login('TST-VOZ-GER', 'Empresa Voz Teste');
   const visGer = await api('/api/unidades/visiveis', { token: gerente });
   assert.deepEqual(visGer.json.unidades.map(u => u.id), [filialCuritiba.id]);
   assert.equal(visGer.json.ve_todas, false);
@@ -111,6 +116,13 @@ test('voz: unidades visíveis e comunicado às filiais com permissão e auditori
   // Sem sessão: nada.
   assert.equal((await api('/api/unidades/visiveis')).status, 401);
   assert.equal((await api('/api/comunicados-filiais')).status, 401);
+  // Lista viva é endomarketing/listar (senha do funcionário); o GET
+  // /api/comunicados-filiais saiu como rota morta.
+  const listarComunicados = async (token, matricula) => {
+    const r = await api('/api/endomarketing/listar', { method: 'POST', token, body: { matricula, senha_usuario: SENHA } });
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    return r.json.comunicados;
+  };
 
   // Sem confirmação explícita: não envia (confirmação negada/ausente).
   const semConfirmar = await api('/api/comunicados-filiais/enviar', {
@@ -119,7 +131,7 @@ test('voz: unidades visíveis e comunicado às filiais com permissão e auditori
   });
   assert.equal(semConfirmar.status, 400);
   assert.match(semConfirmar.json.erro, /confirme explicitamente/);
-  assert.equal((await api('/api/comunicados-filiais', { token: adm })).json.comunicados.length, 0);
+  assert.equal((await listarComunicados(adm, 'TST-VOZ-ADM')).length, 0);
 
   // Gerente tentando mandar para filial que não pode ver: recusado.
   const foraPermissao = await api('/api/comunicados-filiais/enviar', {
@@ -127,7 +139,7 @@ test('voz: unidades visíveis e comunicado às filiais com permissão e auditori
     body: { titulo: 'Oi', mensagem: 'Texto', unidade_ids: [filialPinhais.id], confirmado: true, origem: 'voz' }
   });
   assert.equal(foraPermissao.status, 403);
-  assert.equal((await api('/api/comunicados-filiais', { token: adm })).json.comunicados.length, 0);
+  assert.equal((await listarComunicados(adm, 'TST-VOZ-ADM')).length, 0);
 
   // ADM confirma para todas as filiais: envia, registra auditoria e
   // entrega só no painel (sem fingir e-mail/celular).
@@ -146,10 +158,17 @@ test('voz: unidades visíveis e comunicado às filiais com permissão e auditori
   assert.equal(enviado.json.entrega.canal, 'painel');
   assert.equal(enviado.json.entrega.notificacao_externa, 'nao_enviada');
 
-  // Caixa de entrada: gerente da filial destinatária recebe; título/texto certos.
-  const caixaGerente = await api('/api/comunicados-filiais', { token: gerente });
-  assert.equal(caixaGerente.json.comunicados.length, 1);
-  assert.equal(caixaGerente.json.comunicados[0].titulo, 'Inventário sábado');
+  // Caixa de entrada: a rota GET do gerente saiu como morta e listar
+  // endomarketing (POST) é escrever=admin — gerente recebe 403; o ADM
+  // lista o comunicado com a filial destinatária e título certos.
+  const caixaGerente = await api('/api/endomarketing/listar', {
+    method: 'POST', token: gerente, body: { matricula: 'TST-VOZ-GER', senha_usuario: SENHA }
+  });
+  assert.equal(caixaGerente.status, 403, JSON.stringify(caixaGerente.json));
+  const caixaAdm = await listarComunicados(adm, 'TST-VOZ-ADM');
+  assert.equal(caixaAdm.length, 1);
+  assert.equal(caixaAdm[0].titulo, 'Inventário sábado');
+  assert.ok(caixaAdm[0].destinatarios.some(d => d.unidade_id === filialCuritiba.id), 'filial do gerente é destinatária');
 
   // Título/texto vazios com confirmação: recusado, nada grava.
   const vazio = await api('/api/comunicados-filiais/enviar', {
@@ -157,5 +176,5 @@ test('voz: unidades visíveis e comunicado às filiais com permissão e auditori
     body: { titulo: '', mensagem: '', confirmado: true }
   });
   assert.equal(vazio.status, 400);
-  assert.equal((await api('/api/comunicados-filiais', { token: adm })).json.comunicados.length, 1);
+  assert.equal((await listarComunicados(adm, 'TST-VOZ-ADM')).length, 1);
 });

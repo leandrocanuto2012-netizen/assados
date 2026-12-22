@@ -82,8 +82,8 @@ async function api(caminho, { method = 'GET', body, token, segredo } = {}) {
   return { status: resposta.status, json };
 }
 
-async function login(matricula) {
-  const r = await api('/api/login', { method: 'POST', body: { matricula, senha: SENHA } });
+async function login(matricula, empresa) {
+  const r = await api('/api/login', { method: 'POST', body: { nome_empresa: empresa, matricula, senha: SENHA } });
   assert.equal(r.status, 200, 'login ' + matricula + ': ' + JSON.stringify(r.json));
   return r.json;
 }
@@ -94,7 +94,12 @@ async function criarEmpresa(nome, matricula) {
     body: { nome_empresa: nome, nome_adm: 'Adm ' + nome, email: matricula.toLowerCase() + '@exemplo.com', matricula, senha: SENHA, plano: 'completo' }
   });
   assert.equal(cadastro.status, 201, 'cadastro ' + nome + ': ' + JSON.stringify(cadastro.json));
-  const sessao = await login(matricula);
+  const sessao = await login(matricula, nome);
+  // Fora de 07:00-19:00 funcionário só entra com código de liberação
+  // (regra certa); desliga o horário nesta empresa de teste, como
+  // agente/comprovantes/recrutamento fazem, sem mudar a regra.
+  const horario = await api('/api/ti/horario-acesso', { method: 'POST', token: sessao.token, body: { ativo: false, inicio: '07:00', fim: '19:00', dias: [0, 1, 2, 3, 4, 5, 6] } });
+  assert.equal(horario.json.sucesso, true, JSON.stringify(horario.json));
   return { empresaId: cadastro.json.empresa.id, token: sessao.token };
 }
 
@@ -147,7 +152,7 @@ test('ponte EDRAS: 503 sem segredo, 401/403/200 com segredo, revogar e isolament
     body: { matricula: 'TST-PONTE-COMUM-A', nome: 'Comum A', cargo: 'Atendente', role: 'atendente', nivel_permissao: 3, unidade_id: unidadeA.id, unidade_tipo: 'matriz', senha: SENHA, status: 'ATIVO' }
   });
   assert.equal(criarComum.json.sucesso, true, JSON.stringify(criarComum.json));
-  const comum = await login('TST-PONTE-COMUM-A');
+  const comum = await login('TST-PONTE-COMUM-A', 'Empresa Ponte A');
   assert.equal((await api('/api/ponte-edras/autorizacao', { token: comum.token })).status, 403);
   assert.equal((await api('/api/ponte-edras/autorizacao', { method: 'POST', token: comum.token, body: { autorizar: true } })).status, 403);
   // Mas o selo do ecossistema o comum lê (só booleanos, sem histórico).
@@ -178,9 +183,9 @@ test('ponte EDRAS: 503 sem segredo, 401/403/200 com segredo, revogar e isolament
 
   // ===== Com segredo: 401 sem/errado, 403 sem opt-in, 200 autorizado =====
   await subir({ PONTE_EDRAS_SECRET: SEGREDO });
-  const sessaoA = await login('TST-PONTE-ADM-A');
+  const sessaoA = await login('TST-PONTE-ADM-A', 'Empresa Ponte A');
   a.token = sessaoA.token;
-  const sessaoB = await login('TST-PONTE-ADM-B');
+  const sessaoB = await login('TST-PONTE-ADM-B', 'Empresa Ponte B');
   b.token = sessaoB.token;
 
   r = await api(`/api/ponte-edras/diagnostico?empresa_id=${a.empresaId}`);
@@ -234,7 +239,7 @@ test('ponte EDRAS: 503 sem segredo, 401/403/200 com segredo, revogar e isolament
   assert.deepEqual(
     { ligado: r.json.ecossistema.ligado, motivo: r.json.ecossistema.motivo, ponte: r.json.ecossistema.ponte_configurada },
     { ligado: true, motivo: 'autorizado', ponte: true }, 'selo verde de A');
-  const comum2 = await login('TST-PONTE-COMUM-A');
+  const comum2 = await login('TST-PONTE-COMUM-A', 'Empresa Ponte A');
   r = await api('/api/ponte-edras/ecossistema', { token: comum2.token });
   assert.equal(r.json.ecossistema.ligado, true, 'selo verde também para o comum');
   r = await api('/api/ponte-edras/ecossistema', { token: b.token });
@@ -279,7 +284,7 @@ test('ponte EDRAS: 503 sem segredo, 401/403/200 com segredo, revogar e isolament
   // ===== Restart: autorização sobrevive =====
   await parar();
   await subir({ PONTE_EDRAS_SECRET: SEGREDO });
-  a.token = (await login('TST-PONTE-ADM-A')).token;
+  a.token = (await login('TST-PONTE-ADM-A', 'Empresa Ponte A')).token;
   r = await api(`/api/ponte-edras/diagnostico?empresa_id=${a.empresaId}`, { segredo: SEGREDO });
   assert.equal(r.status, 200, 'autorização sobreviveu ao restart');
 
@@ -313,11 +318,11 @@ test('ponte EDRAS: 503 sem segredo, 401/403/200 com segredo, revogar e isolament
     ASSINATURA_MODO: 'total',
     PLATAFORMA_ADMIN_MATRICULAS: 'TST-PONTE-ADM-B'
   });
-  a.token = (await login('TST-PONTE-ADM-A')).token;
-  b.token = (await login('TST-PONTE-ADM-B')).token;
-  const comum3 = await login('TST-PONTE-COMUM-A');
-  // Assados local (seed adm): isenta, sem opt-in -> vermelho LcA ERP.
-  const adm1 = await api('/api/login', { method: 'POST', body: { matricula: 'adm', senha: '123' } });
+  a.token = (await login('TST-PONTE-ADM-A', 'Empresa Ponte A')).token;
+  b.token = (await login('TST-PONTE-ADM-B', 'Empresa Ponte B')).token;
+  const comum3 = await login('TST-PONTE-COMUM-A', 'Empresa Ponte A');
+  // Assados local (ADM seed da empresa 1; 'adm' virou master): isenta, sem opt-in -> vermelho LcA ERP.
+  const adm1 = await api('/api/login', { method: 'POST', body: { nome_empresa: '1', matricula: 'SV-2026-0001', senha: '123' } });
   assert.equal(adm1.status, 200, 'login empresa 1 local');
   r = await api('/api/ponte-edras/ecossistema', { token: adm1.json.token });
   assert.deepEqual(

@@ -99,10 +99,11 @@ async function venderEAutenticar(itens) {
   return auth.json.venda_id;
 }
 
+// Estornar é ação importante: pede senha_usuario de quem faz.
 async function estornarEAutenticar(vendaId) {
   const est = await api('/api/venda/estornar', {
     method: 'POST',
-    body: { venda_id: vendaId, unidade_id: unidadeId, motivo: 'teste' }
+    body: { venda_id: vendaId, unidade_id: unidadeId, motivo: 'teste', senha_usuario: SENHA }
   });
   assert.equal(est.json.sucesso, true, 'estornar: ' + JSON.stringify(est.json));
   const auth = await api('/api/caixa/autenticar-pedido', {
@@ -130,7 +131,7 @@ test('empresa nova: grade baixa na venda e volta no estorno; lote FEFO pula venc
   });
   assert.equal(cadastro.json.sucesso, true, 'cadastro: ' + JSON.stringify(cadastro.json));
 
-  const login = await api('/api/login', { method: 'POST', body: { matricula: MATRICULA, senha: SENHA } });
+  const login = await api('/api/login', { method: 'POST', body: { nome_empresa: String(cadastro.json.empresa.id), matricula: MATRICULA, senha: SENHA } });
   assert.equal(login.status, 200, JSON.stringify(login.json));
   token = login.json.token;
   assert.ok(token);
@@ -202,6 +203,26 @@ test('empresa nova: grade baixa na venda e volta no estorno; lote FEFO pula venc
   assert.equal(await estoqueGeral(produtoId), 10, 'estorno devolveu o geral');
 
   // ===== FARMÁCIA =====
+  // Segmento definido não muda (nem master): trocar vestuário ->
+  // farmácia na mesma empresa é recusado; farmácia entra em conta nova.
+  const troca = await api('/api/admin/configuracoes', { method: 'POST', body: { empresa_segmento: 'farmacia' } });
+  assert.equal(troca.json.segmento_travado, true, JSON.stringify(troca.json));
+  assert.equal(troca.json.segmento_atual, 'vestuario');
+  const cadastroFarm = await api('/api/cadastro-empresa', {
+    method: 'POST',
+    body: { nome_empresa: 'Farmacia Teste Baixa', nome_adm: 'Adm Teste', email: 'adm-farm@exemplo.com', matricula: MATRICULA, senha: SENHA }
+  });
+  assert.equal(cadastroFarm.json.sucesso, true, 'cadastro farmácia: ' + JSON.stringify(cadastroFarm.json));
+  const loginFarm = await api('/api/login', { method: 'POST', body: { nome_empresa: String(cadastroFarm.json.empresa.id), matricula: MATRICULA, senha: SENHA } });
+  assert.equal(loginFarm.status, 200, JSON.stringify(loginFarm.json));
+  token = loginFarm.json.token;
+  assert.ok(token);
+  unidadeId = Number((loginFarm.json.unidade && loginFarm.json.unidade.id) || (loginFarm.json.usuario && loginFarm.json.usuario.unidade_id));
+  assert.ok(unidadeId > 1);
+  const tesFarm = await api('/api/tesouraria/abrir', { method: 'POST', body: { unidade_id: unidadeId } });
+  assert.equal(tesFarm.json.sucesso, true, 'tesouraria farmácia: ' + JSON.stringify(tesFarm.json));
+  const cxFarm = await api('/api/caixa/abrir', { method: 'POST', body: { unidade_id: unidadeId, fundo_inicial: 100 } });
+  assert.equal(cxFarm.json.sucesso, true, 'caixa farmácia: ' + JSON.stringify(cxFarm.json));
   const seg2 = await api('/api/admin/configuracoes', { method: 'POST', body: { empresa_segmento: 'farmacia' } });
   assert.equal(seg2.json.empresa_segmento, 'farmacia', JSON.stringify(seg2.json));
 
@@ -251,7 +272,7 @@ test('empresa nova: grade baixa na venda e volta no estorno; lote FEFO pula venc
   assert.equal(await estoqueGeral(produto2Id), 12);
 
   // Isolamento: produto da empresa nova não aparece para a empresa 1.
-  const loginSeed = await api('/api/login', { method: 'POST', body: { matricula: 'SV-2026-0001', senha: '123' } });
+  const loginSeed = await api('/api/login', { method: 'POST', body: { nome_empresa: '1', matricula: 'SV-2026-0001', senha: '123' } });
   if (loginSeed.json && loginSeed.json.token) {
     const tokenNovo = token;
     token = loginSeed.json.token;

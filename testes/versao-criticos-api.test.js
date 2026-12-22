@@ -92,7 +92,7 @@ test('versão velha em config/caixa/conta = 409; versão atual grava e avança',
     body: { nome_empresa: 'Versao Teste', nome_adm: 'Adm Teste', email: 'adm@exemplo.com', matricula: MATRICULA, senha: SENHA }
   });
   assert.equal(cadastro.json.sucesso, true, 'cadastro: ' + JSON.stringify(cadastro.json));
-  const login = await api('/api/login', { method: 'POST', body: { matricula: MATRICULA, senha: SENHA } });
+  const login = await api('/api/login', { method: 'POST', body: { nome_empresa: String(cadastro.json.empresa.id), matricula: MATRICULA, senha: SENHA } });
   assert.equal(login.status, 200, JSON.stringify(login.json));
   token = login.json.token || (login.json.usuario && login.json.usuario.token) || '';
   assert.ok(token);
@@ -129,9 +129,10 @@ test('versão velha em config/caixa/conta = 409; versão atual grava e avança',
   // Conta: pagar com versão velha = 409 e a conta continua aberta.
   const conta = await api('/api/contabilidade/conta/criar', { method: 'POST', body: { tipo: 'PAGAR', descricao: 'Conta versao', valor: 50, vencimento: '2026-12-20' } });
   assert.equal(conta.json.sucesso, true, JSON.stringify(conta.json));
-  const pagarVelho = await api('/api/contabilidade/conta/pagar', { method: 'POST', body: { conta_id: conta.json.id, unidade_id: unidadeId, versao_registro: 99 } });
+  // Pagar pede senha_usuario; com ela, a versão velha é o 409.
+  const pagarVelho = await api('/api/contabilidade/conta/pagar', { method: 'POST', body: { conta_id: conta.json.id, unidade_id: unidadeId, versao_registro: 99, senha_usuario: SENHA } });
   assert.equal(pagarVelho.status, 409, JSON.stringify(pagarVelho.json));
-  const pagarOk = await api('/api/contabilidade/conta/pagar', { method: 'POST', body: { conta_id: conta.json.id, unidade_id: unidadeId, versao_registro: conta.json.versao_registro, despesa_eventual: true, justificativa: 'teste de versao' } });
+  const pagarOk = await api('/api/contabilidade/conta/pagar', { method: 'POST', body: { conta_id: conta.json.id, unidade_id: unidadeId, versao_registro: conta.json.versao_registro, despesa_eventual: true, justificativa: 'teste de versao', senha_usuario: SENHA } });
   assert.equal(pagarOk.json.sucesso, true, JSON.stringify(pagarOk.json));
   assert.equal(pagarOk.json.versao_registro, conta.json.versao_registro + 1);
 

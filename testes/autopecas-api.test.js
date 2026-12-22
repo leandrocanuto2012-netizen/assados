@@ -95,10 +95,11 @@ async function venderEAutenticar(itens) {
   return auth.json.venda_id;
 }
 
+// Estornar/aprovar são ações importantes: pedem senha_usuario de quem faz.
 async function estornarEAutenticar(vendaId) {
   const est = await api('/api/venda/estornar', {
     method: 'POST',
-    body: { venda_id: vendaId, unidade_id: unidadeId, motivo: 'teste' }
+    body: { venda_id: vendaId, unidade_id: unidadeId, motivo: 'teste', senha_usuario: SENHA }
   });
   assert.equal(est.json.sucesso, true, 'estornar: ' + JSON.stringify(est.json));
   const auth = await api('/api/caixa/autenticar-pedido', {
@@ -125,7 +126,7 @@ test('autopeças: aplicação, busca, venda com garantia e OS; outros segmentos 
     body: { nome_empresa: 'Auto Pecas Teste', nome_adm: 'Adm Teste', email: 'adm@exemplo.com', matricula: MATRICULA, senha: SENHA }
   });
   assert.equal(cadastro.json.sucesso, true, 'cadastro: ' + JSON.stringify(cadastro.json));
-  const login = await api('/api/login', { method: 'POST', body: { matricula: MATRICULA, senha: SENHA } });
+  const login = await api('/api/login', { method: 'POST', body: { nome_empresa: String(cadastro.json.empresa.id), matricula: MATRICULA, senha: SENHA } });
   assert.equal(login.status, 200, JSON.stringify(login.json));
   token = login.json.token;
   assert.ok(token);
@@ -189,9 +190,10 @@ test('autopeças: aplicação, busca, venda com garantia e OS; outros segmentos 
   assert.equal(dup.status, 409, JSON.stringify(dup.json));
 
   // Estoque para vender: aprova na unidade (cria a linha) + ajuste entrada.
-  const aprov = await api(`/api/produtos/${produtoId}/aprovar`, { method: 'POST', body: { decisao: 'APROVAR', matricula: MATRICULA, unidade_id: unidadeId } });
+  const aprov = await api(`/api/produtos/${produtoId}/aprovar`, { method: 'POST', body: { decisao: 'APROVAR', matricula: MATRICULA, unidade_id: unidadeId, senha_usuario: SENHA } });
   assert.equal(aprov.json.sucesso, true, JSON.stringify(aprov.json));
-  const entrada = await api('/api/estoque/ajuste', { method: 'POST', body: { produto_id: produtoId, tipo: 'entrada', qty: 5, unidade_id: unidadeId } });
+  // Entrada pela rota viva (NF + senha); /estoque/ajuste saiu como morta.
+  const entrada = await api('/api/producao/estoque/entrada', { method: 'POST', body: { produto_id: produtoId, qtd: 5, estoque_tipo: 'geral', nf_entrada: 'NF-AUTO-1', data_compra: dia(-1), senha_usuario: SENHA } });
   assert.equal(entrada.json.sucesso, true, JSON.stringify(entrada.json));
 
   // Busca: código equivalente sem pontuação/caixa, aplicação texto livre,
@@ -247,7 +249,7 @@ test('autopeças: aplicação, busca, venda com garantia e OS; outros segmentos 
   assert.ok(minha && minha.pedido_especial && minha.pedido_especial.veiculo === 'Gol 2018 1.0', 'OS guarda o veículo');
 
   // Isolamento: empresa 1 não vê a peça nem busca autopeças dela.
-  const loginSeed = await api('/api/login', { method: 'POST', body: { matricula: 'SV-2026-0001', senha: '123' } });
+  const loginSeed = await api('/api/login', { method: 'POST', body: { nome_empresa: '1', matricula: 'SV-2026-0001', senha: '123' } });
   if (loginSeed.json && loginSeed.json.token) {
     const tokenNovo = token;
     token = loginSeed.json.token;

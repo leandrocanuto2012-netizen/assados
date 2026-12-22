@@ -91,8 +91,8 @@ async function api(caminho, { method = 'GET', body, token } = {}) {
   return { status: resposta.status, json };
 }
 
-async function login(matricula, senha) {
-  const r = await api('/api/login', { method: 'POST', body: { matricula, senha: senha || SENHA } });
+async function login(matricula, empresa, senha) {
+  const r = await api('/api/login', { method: 'POST', body: { nome_empresa: empresa, matricula, senha: senha || SENHA } });
   assert.equal(r.status, 200, 'login ' + matricula + ': ' + JSON.stringify(r.json));
   assert.ok(r.json.token, 'token de ' + matricula);
   return r.json;
@@ -104,7 +104,12 @@ async function criarEmpresa(nome, matricula, plano) {
     body: { nome_empresa: nome, nome_adm: 'Adm ' + nome, email: matricula.toLowerCase() + '@exemplo.com', matricula, senha: SENHA, plano }
   });
   assert.equal(cadastro.status, 201, 'cadastro ' + nome + ': ' + JSON.stringify(cadastro.json));
-  const sessao = await login(matricula);
+  const sessao = await login(matricula, nome);
+  // Fora de 07:00-19:00 o funcionario comum so entra com codigo de
+  // liberacao (regra certa); desliga o horario nesta empresa de teste
+  // para a suite nao depender da hora em que roda.
+  const horario = await api('/api/ti/horario-acesso', { method: 'POST', token: sessao.token, body: { ativo: false, inicio: '07:00', fim: '19:00', dias: [0, 1, 2, 3, 4, 5, 6] } });
+  assert.equal(horario.json.sucesso, true, 'horario ' + nome + ': ' + JSON.stringify(horario.json));
   return { empresaId: cadastro.json.empresa.id, token: sessao.token, cadastro: cadastro.json, sessao };
 }
 
@@ -114,12 +119,17 @@ after(async () => { await parar(); fs.rmSync(DIR, { recursive: true, force: true
 test('assinatura: trial, Pix manual, plataforma, limites e modos aviso/suave/total', async () => {
   // ===== Modo AVISO + janela pré-sql/33: nada bloqueia =====
   await subir('aviso', { ASSINATURA_SQL33_DESLIGADO: '1' });
-  const status = await api('/api/status');
+  // Status publico e minimo (sem detalhe de banco/assinatura);
+  // o detalhe so sai para ADM/plataforma logado.
+  const statusPublico = await api('/api/status');
+  assert.equal(statusPublico.json.ok, true);
+  assert.equal(statusPublico.json.assinatura, undefined, 'status publico nao vaza detalhe');
+
+  const plat = await criarEmpresa('Plataforma Teste', 'TST-PLAT-ADM', 'completo');
+  const status = await api('/api/status', { token: plat.token });
   assert.equal(status.json.assinatura.modo, 'aviso');
   assert.equal(status.json.assinatura.sql33_ok, false);
   assert.equal(status.json.assinatura.pix_configurada, true);
-
-  const plat = await criarEmpresa('Plataforma Teste', 'TST-PLAT-ADM', 'completo');
   const a = await criarEmpresa('Empresa Assinatura A', 'TST-ASS-ADM-A', 'essencial');
   const b = await criarEmpresa('Empresa Assinatura B', 'TST-ASS-ADM-B', 'completo');
 
@@ -139,14 +149,16 @@ test('assinatura: trial, Pix manual, plataforma, limites e modos aviso/suave/tot
     body: { matricula: 'TST-ASS-COMUM-A', nome: 'Comum A', cargo: 'Atendente', role: 'atendente', nivel_permissao: 3, unidade_id: unidadeA.id, unidade_tipo: 'matriz', senha: SENHA, status: 'ATIVO' }
   });
   assert.equal(criarComum.json.sucesso, true, 'criar comum: ' + JSON.stringify(criarComum.json));
-  const comum = await login('TST-ASS-COMUM-A');
+  const comum = await login('TST-ASS-COMUM-A', 'Empresa Assinatura A');
 
   // Tela Assinatura do ADM: planos/preços, Pix e situação.
   const tela = await api('/api/assinatura', { token: a.token });
   assert.equal(tela.status, 200);
   assert.equal(tela.json.pix.configurada, true);
   assert.equal(tela.json.pix.chave, 'pix-teste@exemplo.com');
-  assert.deepEqual(tela.json.planos.map(p => [p.id, p.preco]), [['essencial', 79.9], ['completo', 149.9]]);
+  // Sem precos na API (decisao do dono): so os planos, sem valor anunciado.
+  assert.deepEqual(tela.json.planos.map(p => p.id), ['essencial', 'completo']);
+  assert.ok(tela.json.planos.every(p => p.preco === undefined), 'preco nao anunciado na API');
   assert.equal(tela.json.sql33_ok, false);
   // Comum não abre a tela do ADM, mas vê o resumo (banner).
   assert.equal((await api('/api/assinatura', { token: comum.token })).status, 403);
@@ -206,11 +218,15 @@ test('assinatura: trial, Pix manual, plataforma, limites e modos aviso/suave/tot
   assert.equal(confirmar2.json.assinatura.vencimento, vencimentoEsperado);
 
   // Plataforma: estender trial com motivo, isentar e desisentar.
-  const trialAntes = b.cadastro.empresa.trial_ate;
+  // Sem data/prazo do piloto anunciado na API: o cadastro nao devolve
+  // trial_ate e a extensao confirma sem expor a nova data.
+  assert.equal(b.cadastro.empresa.trial_ate, undefined, 'prazo do piloto nao anunciado');
   const estender = await api(`/api/plataforma/empresas/${b.empresaId}/estender-trial`, {
     method: 'POST', token: plat.token, body: { dias: 15, motivo: 'implantação assistida' }
   });
-  assert.equal(estender.json.trial_ate, assinatura.somarDias(trialAntes, 15));
+  assert.equal(estender.json.sucesso, true, JSON.stringify(estender.json));
+  assert.equal(estender.json.assinatura.situacao, 'trial');
+  assert.equal(estender.json.assinatura.vencimento, null, 'sem data do piloto na resposta');
   assert.equal((await api(`/api/plataforma/empresas/${b.empresaId}/estender-trial`, {
     method: 'POST', token: plat.token, body: { dias: 15 }
   })).status, 400, 'sem motivo recusa');
@@ -236,9 +252,9 @@ test('assinatura: trial, Pix manual, plataforma, limites e modos aviso/suave/tot
 
   // ===== Modo SUAVE: leitura segue, escrita nova 402, ADM paga e volta =====
   await subir('suave');
-  const tokenA2 = (await login('TST-ASS-ADM-A')).token;
-  const tokenComum2 = (await login('TST-ASS-COMUM-A')).token;
-  const tokenPlat2 = (await login('TST-PLAT-ADM')).token;
+  const tokenA2 = (await login('TST-ASS-ADM-A', 'Empresa Assinatura A')).token;
+  const tokenComum2 = (await login('TST-ASS-COMUM-A', 'Empresa Assinatura A')).token;
+  const tokenPlat2 = (await login('TST-PLAT-ADM', 'Plataforma Teste')).token;
   assert.equal((await api('/api/produtos', { token: tokenComum2 })).status, 200, 'suave mantém leitura');
   const escritaSuave = await api('/api/produtos/salvar', {
     method: 'POST', token: tokenA2, body: { nome: 'Produto Suave', preco_venda: 10 }
@@ -267,10 +283,10 @@ test('assinatura: trial, Pix manual, plataforma, limites e modos aviso/suave/tot
 
   // ===== Modo TOTAL: comum 402, ADM restrito (pagar/exportar), empresa 1 isenta =====
   await subir('total');
-  const sessaoA3 = await login('TST-ASS-ADM-A');
+  const sessaoA3 = await login('TST-ASS-ADM-A', 'Empresa Assinatura A');
   assert.equal(sessaoA3.assinatura.situacao, 'bloqueada', 'login informa, não barra');
-  const tokenComum3 = (await login('TST-ASS-COMUM-A')).token;
-  const tokenPlat3 = (await login('TST-PLAT-ADM')).token;
+  const tokenComum3 = (await login('TST-ASS-COMUM-A', 'Empresa Assinatura A')).token;
+  const tokenPlat3 = (await login('TST-PLAT-ADM', 'Plataforma Teste')).token;
   const leituraComum = await api('/api/produtos', { token: tokenComum3 });
   assert.equal(leituraComum.status, 402);
   assert.equal(leituraComum.json.assinatura_bloqueada, true);
@@ -280,7 +296,7 @@ test('assinatura: trial, Pix manual, plataforma, limites e modos aviso/suave/tot
   const exportar = await api('/api/export/excel/produtos', { token: sessaoA3.token });
   assert.notEqual(exportar.status, 402, 'exportar liberado na sessão restrita');
   // Empresa 1 isenta em qualquer modo.
-  const sessaoAdm1 = await login('adm', '123');
+  const sessaoAdm1 = await login('SV-2026-0001', '1', '123'); // ADM seed da empresa 1 ('adm' virou master)
   assert.equal(sessaoAdm1.assinatura.situacao, 'isenta');
   assert.equal((await api('/api/produtos', { token: sessaoAdm1.token })).status, 200);
   // ADM paga via Pix, plataforma confirma, todos voltam.

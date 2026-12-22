@@ -2,8 +2,8 @@
 /**
  * Contador de visitas públicas de ponta a ponta (só dados fictícios
  * locais): página pública conta 1x (redirect deduplicado), bot/health/
- * asset/painel não contam, painel só plataforma ou ADM da empresa 1
- * (ADM de outra empresa 403, sem login 401), resumo público só com o
+ * asset/painel não contam, painel só allowlist da plataforma (ADM da
+ * empresa 1 e de outra empresa 403, sem login 401), resumo público só com o
  * total de hoje e persistência após restart sem SQL novo.
  * Executar: node --test testes/visitas-api.test.js
  */
@@ -85,8 +85,8 @@ async function totalHoje() {
   assert.deepEqual(Object.keys(r.json).sort(), ['sucesso', 'visitas_hoje']); // só o agregado
   return r.json.visitas_hoje;
 }
-async function login(matricula, senha) {
-  const r = await api('/api/login', { method: 'POST', body: { matricula, senha } });
+async function login(matricula, senha, empresa) {
+  const r = await api('/api/login', { method: 'POST', body: { nome_empresa: empresa, matricula, senha } });
   assert.equal(r.status, 200, 'login ' + matricula + ': ' + JSON.stringify(r.json));
   return r.json.token;
 }
@@ -118,9 +118,28 @@ test('visitas: conta pagina publica, exclui bot/health, painel restrito, persist
   // Painel: sem login 401.
   assert.equal((await api('/api/plataforma/visitas')).status, 401);
 
-  // ADM da empresa 1 (seed local) vê o painel agregado.
-  const tokenAdm1 = await login('adm', '123');
-  const painel = await api('/api/plataforma/visitas', { token: tokenAdm1 });
+  // ADM da empresa 1 (seed local) NÃO vê: painel é só da allowlist
+  // da plataforma (isolamento, regra atual).
+  const tokenAdm1 = await login('adm', '123', '1');
+  const painelAdm1 = await api('/api/plataforma/visitas', { token: tokenAdm1 });
+  assert.equal(painelAdm1.status, 403, JSON.stringify(painelAdm1.json));
+  assert.match(painelAdm1.json.erro, /somente o administrador da plataforma/);
+  // ADM de outra empresa NÃO vê; plataforma (allowlist) vê.
+  const cadastro = await api('/api/cadastro-empresa', {
+    method: 'POST',
+    body: { nome_empresa: 'Empresa Ficticia Visitas', nome_adm: 'Adm Ficticia', email: 'ficticia-visitas@exemplo.com', matricula: 'TST-VIS-OUTRA', senha: SENHA }
+  });
+  assert.equal(cadastro.status, 201, JSON.stringify(cadastro.json));
+  const tokenOutra = await login('TST-VIS-OUTRA', SENHA, 'Empresa Ficticia Visitas');
+  assert.equal((await api('/api/plataforma/visitas', { token: tokenOutra })).status, 403);
+
+  const cadastroPlat = await api('/api/cadastro-empresa', {
+    method: 'POST',
+    body: { nome_empresa: 'Empresa Ficticia Plataforma', nome_adm: 'Adm Plataforma', email: 'plat-visitas@exemplo.com', matricula: 'TST-PLAT-VISITAS', senha: SENHA }
+  });
+  assert.equal(cadastroPlat.status, 201, JSON.stringify(cadastroPlat.json));
+  const tokenPlat = await login('TST-PLAT-VISITAS', SENHA, 'Empresa Ficticia Plataforma');
+  const painel = await api('/api/plataforma/visitas', { token: tokenPlat });
   assert.equal(painel.status, 200, JSON.stringify(painel.json));
   assert.equal(painel.json.visitas.hoje, 2);
   assert.equal(painel.json.visitas.ultimos_7_dias, 2);
@@ -136,28 +155,15 @@ test('visitas: conta pagina publica, exclui bot/health, painel restrito, persist
   assert.ok(!bruto.includes('127.0.0.1'), 'sem IP no painel');
   assert.ok(!bruto.includes('Mozilla'), 'sem user-agent no painel');
 
-  // ADM de outra empresa NÃO vê; plataforma (allowlist) vê.
-  const cadastro = await api('/api/cadastro-empresa', {
-    method: 'POST',
-    body: { nome_empresa: 'Empresa Ficticia Visitas', nome_adm: 'Adm Ficticia', email: 'ficticia-visitas@exemplo.com', matricula: 'TST-VIS-OUTRA', senha: SENHA }
-  });
-  assert.equal(cadastro.status, 201, JSON.stringify(cadastro.json));
-  const tokenOutra = await login('TST-VIS-OUTRA', SENHA);
-  assert.equal((await api('/api/plataforma/visitas', { token: tokenOutra })).status, 403);
-
-  const cadastroPlat = await api('/api/cadastro-empresa', {
-    method: 'POST',
-    body: { nome_empresa: 'Empresa Ficticia Plataforma', nome_adm: 'Adm Plataforma', email: 'plat-visitas@exemplo.com', matricula: 'TST-PLAT-VISITAS', senha: SENHA }
-  });
-  assert.equal(cadastroPlat.status, 201, JSON.stringify(cadastroPlat.json));
-  const tokenPlat = await login('TST-PLAT-VISITAS', SENHA);
-  assert.equal((await api('/api/plataforma/visitas', { token: tokenPlat })).status, 200);
 
   // Restart: contagem persiste (configuracoes_sistema, sem SQL novo).
   await parar();
   await subir();
   assert.equal(await totalHoje(), 2);
-  const tokenAdm1b = await login('adm', '123');
-  const painel2 = await api('/api/plataforma/visitas', { token: tokenAdm1b });
+  const tokenAdm1b = await login('adm', '123', '1');
+  assert.equal((await api('/api/plataforma/visitas', { token: tokenAdm1b })).status, 403, 'ADM 1 segue fora após restart');
+  const tokenPlat2 = await login('TST-PLAT-VISITAS', SENHA, 'Empresa Ficticia Plataforma');
+  const painel2 = await api('/api/plataforma/visitas', { token: tokenPlat2 });
+  assert.equal(painel2.status, 200, JSON.stringify(painel2.json));
   assert.equal(painel2.json.visitas.hoje, 2);
 });

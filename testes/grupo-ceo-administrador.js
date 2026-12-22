@@ -1,5 +1,7 @@
-// CEO/administrador do grupo (decisao Leandro 17/12): hierarquia,
-// criacao pergunta administrador, empresas/filiais, tela do CEO.
+// CEO/administrador do grupo (decisao Leandro 17/12; regra 21/12:
+// formar/vincular empresas e so do ADM master, CEO isolado no grupo
+// dele): hierarquia, criacao pergunta administrador, empresas/filiais,
+// tela do CEO.
 const fs=require('fs'),assert=require('assert');
 const dash=fs.readFileSync('public/dashboard.html','utf8');
 const srv=fs.readFileSync('server-supabase.js','utf8');
@@ -16,7 +18,10 @@ ok(srv.includes('DIRETOR_COMERCIAL')&&dash.includes('Diretor comercial do grupo'
 ok(srv.includes('Senha do administrador do grupo não confere'),'empresas com senha CEO');
 ok(srv.includes('empresa_adicionada_grupo')&&srv.includes('diretor_grupo_cadastrado'),'auditoria empresas/diretor');
 ok(dash.includes('Empresas do grupo — cadastrar ou tirar'),'tela CEO empresas');
-ok(srv.includes('O administrador do grupo só cadastra empresas no grupo dele'),'isolamento outro grupo');
+// 21/12: CEO nao cadastra/vincula empresa em grupo nenhum (so master);
+// e so entra em empresa do grupo dele (outro grupo = nao encontrada).
+ok(srv.includes('Somente o ADM master pode vincular ou tirar empresas de um grupo.'),'vincular so master');
+ok(srv.includes("Number(e.grupo_id) === Number(ctx.grupo.id)")&&srv.includes('Empresa não encontrada neste grupo.'),'isolamento outro grupo');
 console.log('grupo-ceo-administrador:',n,'casos, 0 falhas');
 // Transferencia p/ grupo: pedido CEO -> aceite empresa -> folha grupo
 ok(srv.includes("app.post('/api/grupo/transferencias'")&&srv.includes('PENDENTE_ACEITE_EMPRESA'),'pedido transferencia');

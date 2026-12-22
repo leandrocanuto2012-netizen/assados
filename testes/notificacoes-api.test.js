@@ -87,7 +87,7 @@ async function criarEmpresa(nome, matricula) {
     body: { nome_empresa: nome, nome_adm: 'Adm ' + nome, email: matricula.toLowerCase() + '@exemplo.com', matricula, senha: SENHA }
   });
   assert.equal(cadastro.json.sucesso, true, 'cadastro ' + nome + ': ' + JSON.stringify(cadastro.json));
-  const login = await api('/api/login', { method: 'POST', body: { matricula, senha: SENHA } });
+  const login = await api('/api/login', { method: 'POST', body: { nome_empresa: nome, matricula, senha: SENHA } });
   assert.equal(login.status, 200, JSON.stringify(login.json));
   const token = login.json.token || login.json.sessao_token;
   assert.ok(token, 'token de ' + nome);
@@ -162,7 +162,10 @@ test('notificacoes: opt-in, validacao, teste honesto, eventos, fila, desligar e 
 
   // Conta vencida + verificar: tentativa registrada nos dois canais,
   // nao enviada (sem SMTP / sem WhatsApp da empresa), com motivo.
-  const ontem = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  // Ontem em America/Sao_Paulo (o servidor usa hoje() em SP): em UTC,
+  // a noite no Brasil o "ontem" vira hoje em SP e a conta nao esta vencida.
+  const hojeSP = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+  const ontem = new Date(Date.parse(hojeSP + 'T12:00:00Z') - 86400000).toISOString().slice(0, 10);
   const conta = await api('/api/contabilidade/conta/criar', {
     method: 'POST', token: tokenA,
     body: { tipo: 'PAGAR', descricao: 'Fornecedor teste notificacao', valor: 123.45, vencimento: ontem }
@@ -285,7 +288,7 @@ test('notificacoes: opt-in, validacao, teste honesto, eventos, fila, desligar e 
   });
   fs.writeFileSync(DATA_FILE, JSON.stringify(dados));
   await subir();
-  const loginA2 = await api('/api/login', { method: 'POST', body: { matricula: 'TST-NTF-ADM-A', senha: SENHA } });
+  const loginA2 = await api('/api/login', { method: 'POST', body: { nome_empresa: 'Empresa Notif A', matricula: 'TST-NTF-ADM-A', senha: SENHA } });
   const tokenA2 = loginA2.json.token || loginA2.json.sessao_token;
   assert.ok(tokenA2);
   const aposRestart = await api('/api/notificacoes', { token: tokenA2 });

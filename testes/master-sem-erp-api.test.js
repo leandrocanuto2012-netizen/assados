@@ -1,8 +1,9 @@
 'use strict';
 /* Master administrador nao conta como ERP (decisao do dono 17/12):
    indicadores/listas so com empresas clientes; Assados Nobre cliente
-   continua listada/contada/acessivel; sessao do Master nao marca a
-   empresa visitada como online. */
+   continua listada/contada; sessao do Master nao marca a empresa
+   visitada como online. Entrar em empresa so com liberacao ativa do
+   ADM dela (regra 21/12) — sem liberacao, trocar-empresa 403. */
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
@@ -50,7 +51,7 @@ test('Master nao entra na contagem/listas; Assados cliente e acesso preservados'
   } });
   assert.equal(cadastro.json.sucesso, true, JSON.stringify(cadastro.json));
   const padariaId = cadastro.json.empresa.id;
-  await login('TST-MS-PAD', SENHA, 'Padaria Master Sem ERP');
+  const padariaAdm = await login('TST-MS-PAD', SENHA, 'Padaria Master Sem ERP');
   const master = await login('adm', '123', 'GERAL');
 
   let r = await api('/api/master/empresas', { token: master });
@@ -83,7 +84,22 @@ test('Master nao entra na contagem/listas; Assados cliente e acesso preservados'
   assert.equal(r.status, 200, JSON.stringify(r.json));
   assert.deepEqual(r.json.empresas.map(e => e.empresa_id), [1, padariaId]);
 
-  // Acesso preservado: Master entra na Assados cliente e na padaria.
+  // Sem liberacao do ADM da empresa, master nao entra (21/12) — nem
+  // na Assados cliente, nem na padaria.
+  for (const destino of [1, padariaId]) {
+    r = await api('/api/master/trocar-empresa', { method: 'POST', token: master, body: { empresa_id: destino } });
+    assert.equal(r.status, 403, 'sem liberacao destino ' + destino + ': ' + JSON.stringify(r.json));
+    assert.equal(r.json.master_sem_liberacao, true);
+  }
+  // ADM de cada empresa libera o suporte (LGPD): padaria pelo ADM dela,
+  // Assados pelo ADM seed dela (SV-2026-0001; 'adm' e o master).
+  r = await api('/api/admin/master-acesso', { method: 'POST', token: padariaAdm, body: { liberado: true } });
+  assert.equal(r.json.sucesso, true, 'padaria libera: ' + JSON.stringify(r.json));
+  const assadosAdm = await login('SV-2026-0001', '123', '1'); // login pelo numero da empresa
+  r = await api('/api/admin/master-acesso', { method: 'POST', token: assadosAdm, body: { liberado: true } });
+  assert.equal(r.json.sucesso, true, 'Assados libera: ' + JSON.stringify(r.json));
+
+  // Com liberacao: Master entra na Assados cliente e na padaria.
   r = await api('/api/master/trocar-empresa', { method: 'POST', token: master, body: { empresa_id: 1 } });
   assert.equal(r.status, 200, JSON.stringify(r.json));
   assert.equal(r.json.empresa.empresa_id, 1);

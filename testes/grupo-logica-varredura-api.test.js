@@ -2,8 +2,10 @@
 /* Varredura de logica do grupo (Leandro 17/12: "foi so mexer no
    grupo que chamou uma porrada de erro de logica"): dono que sai nao
    volta sozinho no salvar do Master, regiao nao fica grudada em quem
-   saiu, excluir grupo funciona p/ Master (empresas intactas), id
-   booleano nao vira empresa 1, grupo vazio honesto, ADM comum fora. */
+   saiu, excluir grupo funciona p/ Master COM liberacao ativa de todas
+   as empresas do grupo (regra 21/12; sem liberacao 403, empresas
+   intactas), id booleano nao vira empresa 1, grupo vazio honesto,
+   ADM comum fora. */
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
@@ -103,10 +105,20 @@ test('grupo logica: dono sai e nao volta, regiao limpa, excluir grupo, tipos', a
   r = await api('/api/plataforma/grupos/' + grupoId + '/excluir', { method: 'POST', token: padaria.token, body: { senha_usuario: SENHA, confirmacao_nome: 'Grupo Logica', confirmacao_texto: 'EXCLUIR' } });
   assert.equal(r.status, 403, JSON.stringify(r.json));
 
-  // Master exclui o grupo (3 verificacoes): empresas intactas.
+  // Master exclui o grupo (verificacoes): empresas intactas.
   r = await api('/api/plataforma/grupos', { token: master });
   assert.equal(r.status, 200, 'master lista grupos: ' + JSON.stringify(r.json));
   assert.ok(r.json.grupos.some(g => Number(g.id) === grupoId));
+  // Sem liberacao ativa da empresa membro (hospital, dona restante),
+  // master nao exclui nem com senha/confirmacoes certas (21/12).
+  r = await api('/api/plataforma/grupos/' + grupoId + '/excluir', { method: 'POST', token: master, body: { senha_usuario: '123', confirmacao_nome: 'Grupo Logica', confirmacao_texto: 'EXCLUIR' } });
+  assert.equal(r.status, 403, 'sem liberacao nao exclui: ' + JSON.stringify(r.json));
+  assert.equal(r.json.master_sem_liberacao, true);
+  r = await api('/api/plataforma/grupos', { token: master });
+  assert.ok(r.json.grupos.some(g => Number(g.id) === grupoId), 'grupo continua apos 403');
+  // ADM da empresa membro libera o suporte (LGPD); ai a senha manda.
+  r = await api('/api/admin/master-acesso', { method: 'POST', token: hospital.token, body: { liberado: true } });
+  assert.equal(r.json.sucesso, true, 'hospital libera master: ' + JSON.stringify(r.json));
   r = await api('/api/plataforma/grupos/' + grupoId + '/excluir', { method: 'POST', token: master, body: { senha_usuario: 'errada', confirmacao_nome: 'Grupo Logica', confirmacao_texto: 'EXCLUIR' } });
   assert.equal(r.status, 403, 'senha errada nao exclui');
   r = await api('/api/plataforma/grupos/' + grupoId + '/excluir', { method: 'POST', token: master, body: { senha_usuario: '123', confirmacao_nome: 'Grupo Logica', confirmacao_texto: 'EXCLUIR' } });

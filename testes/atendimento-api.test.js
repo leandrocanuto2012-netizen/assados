@@ -102,7 +102,7 @@ async function api(caminho, { method = 'GET', token, body, headers = {} } = {}) 
 }
 
 async function entrar(matricula, senha = SENHA_TESTE) {
-  const resposta = await api('/api/login', { method: 'POST', body: { matricula, senha } });
+  const resposta = await api('/api/login', { method: 'POST', body: { nome_empresa: '1' /* código da Assados (empresa 1 do seed) */, matricula, senha } });
   if (resposta.status !== 200 || !resposta.json || !resposta.json.token) {
     throw new Error('Falha ao autenticar ' + matricula + ': ' + JSON.stringify(resposta));
   }
@@ -111,6 +111,11 @@ async function entrar(matricula, senha = SENHA_TESTE) {
 
 async function autenticar() {
   TOKEN_MATRIZ = await entrar(MATRICULA_MATRIZ);
+  // Fora de 07:00-19:00 funcionário só entra com código de liberação
+  // (regra certa); desliga o horário nesta empresa de teste, como
+  // agente/comprovantes/recrutamento fazem, sem mudar a regra.
+  const horario = await api('/api/ti/horario-acesso', { method: 'POST', token: TOKEN_MATRIZ, body: { ativo: false, inicio: '07:00', fim: '19:00', dias: [0, 1, 2, 3, 4, 5, 6] } });
+  assert.equal(horario.json.sucesso, true, JSON.stringify(horario.json));
   TOKEN_FILIAL = await entrar(MATRICULA_FILIAL);
 }
 
@@ -154,7 +159,8 @@ test('servidor sobe em modo local e expõe /api/status', async () => {
   const resposta = await api('/api/status');
   assert.equal(resposta.status, 200);
   assert.equal(resposta.json.ok, true);
-  assert.equal(resposta.json.banco.tipo, 'local');
+  assert.equal(typeof resposta.json.versao, 'string');
+  assert.equal(resposta.json.banco, undefined, 'status público não expõe banco/instância');
 });
 
 test('webhook rejeita token inválido e ausência de token', async () => {
@@ -373,23 +379,39 @@ test('atualiza status com histórico e sincroniza site_pedidos', async () => {
   const caixaAberto = await api('/api/caixa/abrir', { method: 'POST', token: TOKEN_MATRIZ, body: { unidade_id: 2, fundo_inicial: 0 } });
   assert.equal(caixaAberto.status, 200);
 
+  // Fluxo atual: CONFIRMADO não entrega direto (409, nada muda);
+  // sai para entrega e só então ENTREGUE fatura.
+  const direto = await api(`/api/atendimento/registros/${estado.pedidoId}/status`, {
+    method: 'POST',
+    token: TOKEN_MATRIZ,
+    body: { status: 'ENTREGUE' }
+  });
+  assert.equal(direto.status, 409, JSON.stringify(direto.json));
+  const emEntrega = await api(`/api/atendimento/registros/${estado.pedidoId}/status`, {
+    method: 'POST',
+    token: TOKEN_MATRIZ,
+    body: { status: 'EM_ENTREGA' }
+  });
+  assert.equal(emEntrega.status, 200, JSON.stringify(emEntrega.json));
+  assert.equal(emEntrega.json.pedido.status, 'EM_ENTREGA');
   const entregue = await api(`/api/atendimento/registros/${estado.pedidoId}/status`, {
     method: 'POST',
     token: TOKEN_MATRIZ,
     body: { status: 'ENTREGUE' }
   });
-  assert.equal(entregue.status, 200);
+  assert.equal(entregue.status, 200, JSON.stringify(entregue.json));
   assert.equal(entregue.json.pedido.status, 'ENTREGUE');
 
+  // POST /historico saiu como rota morta; o histórico vem no detalhe.
   const historico = await api(`/api/atendimento/registros/${estado.pedidoId}/historico`, {
     method: 'POST',
     token: TOKEN_FILIAL,
     body: { observacao: 'Cliente confirmou o recebimento' }
   });
-  assert.equal(historico.status, 201);
-  assert.equal(historico.json.registro.status, 'ENTREGUE');
-  assert.equal(historico.json.historico.status_anterior, 'ENTREGUE');
-  assert.equal(historico.json.historico.status_novo, 'ENTREGUE');
+  assert.equal(historico.status, 404, JSON.stringify(historico.json));
+  const detalheFinal = await api(`/api/atendimento/registros/${estado.pedidoId}`, { token: TOKEN_FILIAL });
+  assert.equal(detalheFinal.json.registro.status, 'ENTREGUE');
+  assert.equal(detalheFinal.json.historico[detalheFinal.json.historico.length - 1].status_novo, 'ENTREGUE');
 });
 
 // =====================================================
@@ -432,32 +454,33 @@ test('painel cria registro manual na própria filial e é bloqueado em outra', a
 // Estatísticas, unidades e instâncias
 // =====================================================
 test('estatísticas respeitam o escopo', async () => {
-  const filial = await api('/api/atendimento/estatisticas', { token: TOKEN_FILIAL });
-  assert.equal(filial.status, 200);
-  assert.equal(filial.json.por_unidade.length, 1);
-  assert.equal(filial.json.por_unidade[0].unidade_id, 2);
-  assert.ok(filial.json.total >= 6);
-  assert.ok(filial.json.por_categoria.pedido >= 1);
-  assert.ok(filial.json.por_categoria.encomenda >= 1);
-  assert.ok(filial.json.por_categoria.elogio >= 1);
-  assert.ok(filial.json.por_categoria.sugestao >= 1);
-  assert.ok(filial.json.por_categoria.reclamacao >= 1);
+  // GET /estatisticas e /unidades saíram como rotas mortas (404); o
+  // escopo se prova na lista viva /registros + unidades_visiveis.
+  assert.equal((await api('/api/atendimento/estatisticas', { token: TOKEN_FILIAL })).status, 404);
+  assert.equal((await api('/api/atendimento/unidades', { token: TOKEN_FILIAL })).status, 404);
 
-  const matriz = await api('/api/atendimento/estatisticas', { token: TOKEN_MATRIZ });
-  assert.equal(matriz.status, 200);
+  const filial = await api('/api/atendimento/registros?limit=200', { token: TOKEN_FILIAL });
+  assert.equal(filial.status, 200, JSON.stringify(filial.json));
+  assert.deepEqual(filial.json.unidades_visiveis.map((u) => u.id), [2]);
+  assert.ok(filial.json.registros.every((r) => r.unidade_id === 2), 'filial só vê a própria unidade');
+  assert.ok(filial.json.total >= 6);
+  for (const categoria of ['pedido', 'encomenda', 'elogio', 'sugestao', 'reclamacao']) {
+    assert.ok(filial.json.registros.some((r) => r.categoria === categoria), 'categoria ' + categoria + ' na filial');
+  }
+
+  const matriz = await api('/api/atendimento/registros?limit=200', { token: TOKEN_MATRIZ });
+  assert.equal(matriz.status, 200, JSON.stringify(matriz.json));
   assert.ok(matriz.json.total > filial.json.total);
-  assert.equal(matriz.json.por_unidade.length, 2);
+  assert.deepEqual(matriz.json.unidades_visiveis.map((u) => u.id).sort(), [1, 2]);
 });
 
 test('lista de unidades visíveis difere entre filial e matriz', async () => {
-  const filial = await api('/api/atendimento/unidades', { token: TOKEN_FILIAL });
-  assert.equal(filial.status, 200);
-  assert.deepEqual(filial.json.unidades.map((u) => u.id), [2]);
-  assert.equal(filial.json.unidades[0].nome, 'Filial - Centro');
+  const filial = await api('/api/atendimento/registros?limit=200', { token: TOKEN_FILIAL });
+  assert.deepEqual(filial.json.unidades_visiveis.map((u) => u.id), [2]);
+  assert.equal(filial.json.unidades_visiveis[0].nome, 'Filial - Centro');
 
-  const matriz = await api('/api/atendimento/unidades', { token: TOKEN_MATRIZ });
-  assert.equal(matriz.status, 200);
-  assert.deepEqual(matriz.json.unidades.map((u) => u.id).sort(), [1, 2]);
+  const matriz = await api('/api/atendimento/registros?limit=200', { token: TOKEN_MATRIZ });
+  assert.deepEqual(matriz.json.unidades_visiveis.map((u) => u.id).sort(), [1, 2]);
 });
 
 test('somente a matriz administra instâncias do WhatsApp', async () => {

@@ -164,6 +164,12 @@ test('matriz hostil completa ERP', async () => {
     await api('/api/funcionarios/salvar', { method: 'POST', token, body: { ...funcBody, matricula: 'tst-h-comum', nome: 'Clone' } }), [400, 409]);
 
   // ---------- 4) Usuário normal / sem permissão ----------
+  // Fora de 07:00-19:00 o comum pede código de liberação (regra certa);
+  // desliga a restrição como agente/comprovantes/recrutamento fazem,
+  // senão a matriz só passa em horário comercial.
+  const horario = await api('/api/ti/horario-acesso', { method: 'POST', token,
+    body: { ativo: false, inicio: '07:00', fim: '19:00', dias: [0, 1, 2, 3, 4, 5, 6] } });
+  assert.equal(horario.json && horario.json.sucesso, true, horario.texto);
   const loginComum = await api('/api/login', { method: 'POST', body: { empresa: 'Empresa Hostil', matricula: 'TST-H-COMUM', senha: SENHA } });
   const tokenComum = loginComum.json && (loginComum.json.token || loginComum.json.sessao_token);
   caso('4-permissoes', !!tokenComum, 'comum loga', loginComum.texto.slice(0, 160));

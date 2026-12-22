@@ -38,7 +38,17 @@ test('gerente: folha, identidade/logo, atalhos sempre; ADM continua dono das con
 
   const cria = await api('/api/funcionarios/salvar',{method:'POST',token:adm,body:{nome:'Gerente Teste',matricula:'GER-1',senha:SENHA,cargo:'Gerente',role:'gerente',nivel_permissao:5,salario_base:4000}});
   assert.equal(cria.json.sucesso,true,JSON.stringify(cria.json));
-  const gerLogin = await api('/api/login',{method:'POST',body:{nome_empresa:String(num),matricula:'GER-1',senha:SENHA}});
+  // Horário de acesso (07:00-19:00): fora dele gerente só entra com o
+  // código que o ADM disparar (matriz aberta) — teste vale a qualquer
+  // hora, sem desligar a regra.
+  let gerLogin = await api('/api/login',{method:'POST',body:{nome_empresa:String(num),matricula:'GER-1',senha:SENHA}});
+  if (gerLogin.status===403 && gerLogin.json.requer_codigo_liberacao) {
+    assert.equal(gerLogin.json.fora_horario,true,JSON.stringify(gerLogin.json));
+    assert.equal(gerLogin.json.matriz_aberta,true,JSON.stringify(gerLogin.json));
+    const disparo = await api('/api/ti/codigo-liberacao',{method:'POST',token:adm,body:{matricula:'GER-1'}});
+    assert.equal(disparo.json.sucesso,true,JSON.stringify(disparo.json));
+    gerLogin = await api('/api/login',{method:'POST',body:{nome_empresa:String(num),matricula:'GER-1',senha:SENHA,codigo_liberacao:disparo.json.codigo}});
+  }
   assert.equal(gerLogin.status,200,JSON.stringify(gerLogin.json));
   const ger = gerLogin.json.token;
 

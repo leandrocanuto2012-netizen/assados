@@ -6,7 +6,7 @@
  * até gravar, idempotência continua valendo.
  * Executar: node --test testes/persistencia-api.test.js
  */
-const { test, before, after } = require('node:test');
+const { test, before, after, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const net = require('node:net');
@@ -59,6 +59,7 @@ async function subir(dataFile) {
 async function parar() {
   if (!child) return;
   const atual = child; child = null;
+  if (atual.exitCode !== null || atual.signalCode) return; // ja saiu
   atual.kill('SIGTERM');
   await new Promise((resolve) => {
     const timer = setTimeout(() => { try { atual.kill('SIGKILL'); } catch { /* ignore */ } resolve(); }, 4000);
@@ -77,13 +78,17 @@ async function api(caminho, { method = 'GET', body, headers = {} } = {}) {
 }
 
 async function entrar() {
-  const r = await api('/api/login', { method: 'POST', body: { matricula: MATRICULA, senha: SENHA } });
+  const r = await api('/api/login', { method: 'POST', body: { nome_empresa: '1' /* código da Assados (empresa 1 do seed) */, matricula: MATRICULA, senha: SENHA } });
   assert.equal(r.status, 200, JSON.stringify(r.json));
   token = r.json.token;
   assert.ok(token);
 }
 
 before(async () => { porta = await portaFree(); });
+// Falha num teste nao pode deixar servidor vivo: o proximo subiria na
+// mesma porta, responderia pelo servidor velho (200 falso) e o processo
+// do teste travava no cleanup.
+afterEach(async () => { await parar(); token = ''; });
 after(async () => { await parar(); fs.rmSync(DIR, { recursive: true, force: true }); });
 
 test('escrita confirmada sobrevive a restart e arquivamento não ressuscita', async () => {
@@ -110,7 +115,12 @@ test('escrita confirmada sobrevive a restart e arquivamento não ressuscita', as
 
   await subir(DATA_FILE);
   await entrar();
-  const lista = await api('/api/produtos');
+  // Arquivado some da lista padrao (excluir produto, 21/12); com
+  // incluir_arquivados=1 ele continua la apos o restart, sem duplicar.
+  const listaPadrao = await api('/api/produtos');
+  assert.equal((listaPadrao.json.produtos || []).filter(p => String(p.id) === String(id)).length, 0,
+    'arquivado fora da lista padrao apos restart');
+  const lista = await api('/api/produtos?incluir_arquivados=1');
   const achados = (lista.json.produtos || []).filter(p => String(p.id) === String(id));
   assert.equal(achados.length, 1, 'produto confirmado continua lá após restart, sem duplicar');
   assert.equal(achados[0].status, 'ARQUIVADO', 'arquivamento não ressuscitou como ativo');

@@ -84,8 +84,13 @@ t('rota id/nome fallback honesto', soIdNome.segmento === null && soIdNome.segmen
 
 // Slug legado mercado -> mercearia.
 const legado = diagnostico({ segmento: 'mercado', regime: 'simples_nacional', cnae_principal: '4712-1/00' }).tributos;
+// Categoria aplicada segue 'padrao': segmento/CNAE só SUGERE (cesta_basica
+// em nova.categoria_sugerida); redução só com classificação item/empresa
+// (fiscal-reforma resolverCategoria; fiscal-reforma-matriz já trava isso).
 t('legado mercado=mercearia', legado.segmento === 'mercearia' && legado.segmento_publicado === true
-  && legado.segmento_legado === 'mercado' && legado.categoria_fiscal === 'cesta_basica');
+  && legado.segmento_legado === 'mercado' && legado.categoria_fiscal === 'padrao'
+  && legado.nova.categoria_sugerida === 'cesta_basica'
+  && legado.nova.categoria_sugestao_origem === 'segmento');
 
 // Segmento desconhecido: espelha com fallback + aviso, sem fingir publicado.
 const desc = diagnostico({ segmento: 'xyz_inexistente', regime: 'lucro_presumido' }).tributos;

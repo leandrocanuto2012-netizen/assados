@@ -80,8 +80,8 @@ async function api(caminho, { method = 'GET', body, token, chave, bearer } = {})
   return { status: resposta.status, json };
 }
 
-async function login(matricula) {
-  const r = await api('/api/login', { method: 'POST', body: { matricula, senha: SENHA } });
+async function login(matricula, empresa) {
+  const r = await api('/api/login', { method: 'POST', body: { nome_empresa: empresa, matricula, senha: SENHA } });
   assert.equal(r.status, 200, 'login ' + matricula + ': ' + JSON.stringify(r.json));
   return r.json;
 }
@@ -92,7 +92,12 @@ async function criarEmpresa(nome, matricula) {
     body: { nome_empresa: nome, nome_adm: 'Adm ' + nome, email: matricula.toLowerCase() + '@exemplo.com', matricula, senha: SENHA, plano: 'completo' }
   });
   assert.equal(cadastro.status, 201, 'cadastro ' + nome + ': ' + JSON.stringify(cadastro.json));
-  const sessao = await login(matricula);
+  const sessao = await login(matricula, nome);
+  // Fora de 07:00-19:00 funcionário só entra com código de liberação
+  // (regra certa); desliga o horário nesta empresa de teste, como
+  // agente/comprovantes/recrutamento fazem, sem mudar a regra.
+  const horario = await api('/api/ti/horario-acesso', { method: 'POST', token: sessao.token, body: { ativo: false, inicio: '07:00', fim: '19:00', dias: [0, 1, 2, 3, 4, 5, 6] } });
+  assert.equal(horario.json.sucesso, true, JSON.stringify(horario.json));
   return { empresaId: cadastro.json.empresa.id, token: sessao.token };
 }
 
@@ -121,7 +126,7 @@ test('conector IA: criar 2, escopos, isolamento, revogar uma, revogar todos, aud
     body: { matricula: 'TST-CON-COMUM-A', nome: 'Comum A', cargo: 'Atendente', role: 'atendente', nivel_permissao: 3, unidade_id: unidadeA.id, unidade_tipo: 'matriz', senha: SENHA, status: 'ATIVO' }
   });
   assert.equal(criarComum.json.sucesso, true, JSON.stringify(criarComum.json));
-  const comum = await login('TST-CON-COMUM-A');
+  const comum = await login('TST-CON-COMUM-A', 'Empresa Conector A');
   assert.equal((await api('/api/conector-ia', { token: comum.token })).status, 403, 'comum não lista');
   assert.equal((await api('/api/conector-ia/chaves', { method: 'POST', token: comum.token, body: { nome: 'X', escopos: ['vendas'] } })).status, 403, 'comum não cria');
 
@@ -162,6 +167,13 @@ test('conector IA: criar 2, escopos, isolamento, revogar uma, revogar todos, aud
   assert.equal(r.status, 200, JSON.stringify(r.json));
   assert.equal(r.json.empresa.id, a.empresaId);
   assert.deepEqual(r.json.conector.escopos, ['vendas']);
+  // Agente desligado (padrão) bloqueia a leitura mesmo com escopo;
+  // ADM liga o interruptor na Carteira e a chave volta a ler.
+  const desligado = await api('/api/conector/v1/vendas', { chave: c1.json.chave });
+  assert.equal(desligado.status, 403, JSON.stringify(desligado.json));
+  assert.equal(desligado.json.agente_desligado, true);
+  const ligou = await api('/api/carteira/agente', { method: 'POST', token: a.token, body: { ligado: true } });
+  assert.equal(ligou.json.agente.ligado, true, JSON.stringify(ligou.json));
   assert.equal((await api('/api/conector/v1/vendas', { chave: c1.json.chave })).status, 200);
   assert.equal((await api('/api/conector/v1/vendas', { bearer: c1.json.chave })).status, 200, 'Bearer também vale');
   assert.equal((await api('/api/conector/v1/resumo', { chave: c1.json.chave })).status, 403, 'sem escopo resumo');
@@ -264,10 +276,10 @@ test('conector IA: criar 2, escopos, isolamento, revogar uma, revogar todos, aud
   await parar();
   await subir();
   assert.equal((await api('/api/conector/v1/vendas', { chave: c3.json.chave })).status, 200, 'chave sobrevive a restart');
-  const sessaoA = await login('TST-CON-ADM-A');
+  const sessaoA = await login('TST-CON-ADM-A', 'Empresa Conector A');
   r = await api('/api/conector-ia', { token: sessaoA.token });
   assert.equal(r.json.conector.chaves.length, 4);
   assert.ok(r.json.conector.auditoria.length >= auditoria.length);
-  const comumDepois = await login('TST-CON-COMUM-A');
+  const comumDepois = await login('TST-CON-COMUM-A', 'Empresa Conector A');
   assert.equal((await api('/api/conector-ia', { token: comumDepois.token })).status, 403, 'revogação do funcionário sobrevive a restart');
 });

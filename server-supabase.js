@@ -2393,8 +2393,23 @@ app.get('/api/auditoria/exclusoes', (req, res) => {
 });
 
 app.get('/api/status', (req, res) => {
-  // Publico: so ok/versao. Banco, instancia e contagens nao saem daqui.
-  res.json({ ok: true, versao: process.env.RENDER_GIT_COMMIT || process.env.GIT_COMMIT || 'desconhecida' });
+  // Publico (sem sessao ou usuario comum): so ok/versao. Banco,
+  // instancia e contagens nao saem daqui (status publico minimo).
+  // ADM/master/plataforma logado ve o detalhe que a tela de TI e os
+  // testes de assinatura/persistencia consomem — sem reabrir o publico.
+  const versao = process.env.RENDER_GIT_COMMIT || process.env.GIT_COMMIT || 'desconhecida';
+  const u = req.usuario;
+  if (!u || !(u.master === true || ehAdminERP(u) || ehPlataformaAdmin(u))) {
+    return res.json({ ok: true, versao });
+  }
+  return res.json({
+    ok: true, versao, banco: STATUS_BANCO,
+    persistencia: persistencia ? persistencia.estado() : { tipo: 'arquivo_local', falha: falhaArquivoLocal },
+    instancia: estadoInstancia(),
+    assinatura: { modo: ASSINATURA_MODO, sql33_ok: ASSINATURA_SQL33_OK, pix_configurada: !!ASSINATURA_PIX.chave },
+    total_funcionarios: daEmpresa(req, DB.funcionarios || []).length,
+    usando_supabase: USAR_SUPABASE, hora: new Date().toISOString()
+  });
 });
 
 // ===== COBRANÇA RECORRENTE — ASSINATURA POR EMPRESA (item 6) =====
@@ -22224,7 +22239,7 @@ app.get('/llms.txt', (req, res) => {
   if (!c.produtos.length) linhas.push('- Nenhum produto publicado na vitrine.');
   res.type('text/plain; charset=utf-8').send(linhas.join('\n') + '\n');
 });
-app.get('/api/site/produtos', (req, res) => res.json({ produtos: daEmpresa(req, DB.produtos || []).filter(p => p.categoria !== 'Insumos' && p.status === 'ATIVO' && Number(p.preco_venda || 0) > 0 && !ehProdutoTeste(p) && produtoNaVitrineSite(empresaId, p)).map(produtoPublico) }));
+app.get('/api/site/produtos', (req, res) => res.json({ produtos: daEmpresa(req, DB.produtos || []).filter(p => p.categoria !== 'Insumos' && p.status === 'ATIVO' && Number(p.preco_venda || 0) > 0 && !ehProdutoTeste(p) && produtoNaVitrineSite(empresaIdDe(req), p)).map(produtoPublico) }));
 const CONFIG_SITE_PADRAO = {
   nomeLoja: 'Assados Nobre', titulo: 'Seu sabor favorito, no conforto da sua casa',
   descricao: 'Faça seu pedido online e receba com praticidade.', corPrincipal: '#a63b25', corFundo: '#fffaf5',
@@ -24531,7 +24546,12 @@ const MODULOS_EXTRAS_PRIMEIRO_ACESSO = {
 const FAIXAS_FUNCIONARIOS_PRIMEIRO_ACESSO = ['1-2', '3-5', '6-500', 'mais-500'];
 /* Padrao pertinente por segmento (regra do dono 2026-12-17) — espelha dashboard. */
 const _GESTAO_SRV=['dashboard','configuracoes','clientes','crm','funcionarios','ponto','contas','financeiro','fluxo-caixa','agenda','meeting','post-its','calculadora','pedidos-site','bot-config','bot-celular','ia-vendas','meta-ia','integracoes','seguranca','unidades'];
-const _COMERCIO_SRV=[..._GESTAO_SRV,'caixa','pdv','vendas','estoque','compras','boletos','notas-fiscais','notas','clientes-crm','crm_leads','patrimonio','transporte','ia-vendas','meta-ia'];
+/* 'fornecedores' no padrao comercio/hospital/condominios: e dependencia
+   de estoque/compras/cond-contratos — sem ele o filtro fora-do-padrao
+   ignorava fornecedores e a cascata derrubava estoque e os tipicos do
+   segmento (ex.: aco-cortes/aco-camara-fria do acougue). Espelha o
+   dashboard (_COMERCIO/MODULOS_PADRAO_SEGMENTO). */
+const _COMERCIO_SRV=[..._GESTAO_SRV,'caixa','pdv','vendas','estoque','compras','fornecedores','boletos','notas-fiscais','notas','clientes-crm','crm_leads','patrimonio','transporte','ia-vendas','meta-ia'];
 const _SEG_SRV=[..._GESTAO_SRV,'seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto','transporte','patrimonio','clientes-crm','crm_leads','boletos','notas-fiscais'];
 const MODULOS_PADRAO_SEGMENTO_SRV = {
   acougue:[..._COMERCIO_SRV,'comandas','pedidos','fichas-tecnicas','producao','producao-controle','eventos','aco-cortes','aco-camara-fria'],
@@ -24545,10 +24565,10 @@ const MODULOS_PADRAO_SEGMENTO_SRV = {
   eletronicos:[..._COMERCIO_SRV,'ordens-servico','estoque-wms','ele-serie-garantia','ele-assistencia'],
   moveis:[..._COMERCIO_SRV,'pedidos','ordens-servico','mov-entregas-montagem','mov-projetos'],
   pizzaria:[..._COMERCIO_SRV,'comandas','comandas-mesas','pedidos','ifood','fichas-tecnicas','producao','eventos','piz-sabores','piz-entregadores'],
-  hospital:[..._GESTAO_SRV,'estoque-wms','ordens-servico','patrimonio','compras','estoque','hosp-prontuario','hosp-leitos','hosp-agenda'],
+  hospital:[..._GESTAO_SRV,'estoque-wms','ordens-servico','patrimonio','compras','estoque','fornecedores','hosp-prontuario','hosp-leitos','hosp-agenda'],
   seguranca_corporativa:_SEG_SRV,
   igrejas:[..._GESTAO_SRV,'ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio','eventos','patrimonio'],
-  condominios:[..._GESTAO_SRV,'cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos','patrimonio','boletos','notas-fiscais','compras'],
+  condominios:[..._GESTAO_SRV,'cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos','patrimonio','boletos','notas-fiscais','compras','fornecedores'],
   imobiliaria:[..._GESTAO_SRV,'imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes','corretores','clientes-crm','crm_leads','boletos','patrimonio','imoveis'],
   geral:[..._COMERCIO_SRV,'ger-servicos','ger-encomendas']
 };
@@ -24576,7 +24596,11 @@ const MODULOS_TIPICOS_SEGMENTO_SRV = {
   vestuario: ['ves-grade', 'ves-condicional'],
   acougue: ['aco-cortes', 'aco-camara-fria'],
   mercearia: ['mer-validade', 'mer-hortifruti'],
-  padaria: ['produtos','estoque','pad-fornadas', 'pad-encomendas-bolos', ...['pad-estoque-cadastro','pad-estoque-geral','pad-estoque-balcao','pad-estoque-producao','pad-estoque-venda','pad-estoque-consumo','pad-estoque-almoxarifado']],
+  /* Sem 'produtos'/'estoque' aqui: sao modulos genericos do comercio
+     (ja estao no padrao da padaria) e, como "tipicos da padaria", o
+     menu dinamico os tratava como modulo de outro segmento e tirava
+     o estoque de acougue/mercearia/etc. */
+  padaria: ['pad-fornadas', 'pad-encomendas-bolos', ...['pad-estoque-cadastro','pad-estoque-geral','pad-estoque-balcao','pad-estoque-producao','pad-estoque-venda','pad-estoque-consumo','pad-estoque-almoxarifado']],
   restaurante: ['res-cardapio', 'res-reservas'],
   autopecas: ['aut-aplicacao', 'aut-orcamentos'],
   papelaria: ['pap-lista-escolar', 'pap-copias'],
