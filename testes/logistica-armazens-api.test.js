@@ -147,6 +147,15 @@ test('logistica e armazens: seco, frio, Anvisa e Detran com validacao honesta', 
   assert.equal(aut.json.sucesso,true,JSON.stringify(aut.json));
   contas=await api('/api/contas',{token:emp.token});
   assert.equal((contas.json.contas||[]).find(c=>String(c.id)===String(cobFrete.conta_receber_id)).status,'RECEBIDO');
+  const tesAntes=await api('/api/tesouraria/status',{token:emp.token});
+  const saldoAntes=Number((tesAntes.json.tesouraria&&tesAntes.json.tesouraria.saldo_atual)||tesAntes.json.saldo_atual||0);
+  const fecharCx=await api('/api/caixa/fechar',{method:'POST',token:emp.token,body:{unidade_id:1,senha_usuario:SENHA}});
+  assert.equal(fecharCx.json.sucesso,true,JSON.stringify(fecharCx.json));
+  assert.equal(fecharCx.json.valor_fechamento,66);
+  assert.equal(fecharCx.json.tesouraria_creditada,true);
+  const tesDepois=await api('/api/tesouraria/status',{token:emp.token});
+  const saldoDepois=Number((tesDepois.json.tesouraria&&tesDepois.json.tesouraria.saldo_atual)||tesDepois.json.saldo_atual||0);
+  assert.equal(Math.round((saldoDepois-saldoAntes)*100)/100,66,JSON.stringify({tesAntes:tesAntes.json,tesDepois:tesDepois.json}));
 
   // cargos do segmento criados uma vez
   const cargos=await api('/api/cargos',{token:emp.token});
