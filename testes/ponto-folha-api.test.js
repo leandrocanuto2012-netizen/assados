@@ -158,5 +158,5 @@ test('ponto folha proporcional: extra, desconto, abono, feriado, trava 2h e hole
   assert.equal(semPonto.json.geradas[0].total_proventos, 2200);
 
   const dash = fs.readFileSync(path.join(RAIZ, 'public/dashboard.html'), 'utf8');
-  for (const trecho of ['Valor da hora extra confirmado', 'Hora integral de feriado', 'Detalhe da hora deste cargo', 'Ponto do mês → folha', 'Excedente acima de 2h extras/dia', 'Horas extras do ponto', 'Desconto de horas do ponto', 'Feriado trabalhado']) assert.ok(dash.includes(trecho), trecho);
+  for (const trecho of ['Valor da hora extra confirmado', 'Hora integral de feriado', 'Detalhe da hora deste cargo', 'Ponto do mês → folha', 'Excedente acima de 2h extras/dia', 'Horas extras do ponto', 'Desconto de horas do ponto', 'Feriado trabalhado','Editar marcação (ADM)','ehAdminAtual()']) assert.ok(dash.includes(trecho), trecho);
 });

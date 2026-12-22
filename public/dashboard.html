@@ -12785,7 +12785,7 @@ async function decidirAut(id, dec){ const r = await apiPOST('/api/autorizacoes/d
 async function renderPonto(){
   const acesso = acessoLiberado('ponto');
   const c = document.getElementById('content');
-  c.innerHTML = `<h1 class="page-title">Ponto Eletrônico</h1><p class="page-sub">Registro de jornada. Só ADM/RH pode acertar. ${acesso.modo==='emergencial'?'<span class="badge warn">MODO EMERGENCIAL</span>':''}</p>
+  c.innerHTML = `<h1 class="page-title">Ponto Eletrônico</h1><p class="page-sub">Registro de jornada. Editar/excluir marcação e abonar: só ADM, com senha. ${acesso.modo==='emergencial'?'<span class="badge warn">MODO EMERGENCIAL</span>':''}</p>
     <div class="card" style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn btn-primary" onclick="modalPonto()"><i data-lucide="plus"></i> Registrar Ponto</button>
       <button class="btn btn-secondary" onclick="modalAbonarPonto('','')"><i data-lucide="clock"></i> Abonar data / horas (ADM)</button>
@@ -12814,13 +12814,13 @@ async function consultarPontoGeral(){
     +[['Registros',t.registros||0],['Horas trabalhadas',(t.horas_trabalhadas||0)+'h'],['Total horas extras',(t.horas_extras||0)+'h'],['Saldo',(t.saldo_horas||0)+'h'],['Completos',t.completos||0],['Incompletos',t.incompletos||0],['Pares completos',t.pares_completos||0],['Pares incompletos',t.pares_incompletos||0],['Abonados',t.abonados||0],['Horas abonadas',(t.abonos_horas||0)+'h']].map(x=>'<div class="kpi-card"><div><div class="kpi-label">'+x[0]+'</div><div class="kpi-value">'+x[1]+'</div></div></div>').join('')+'</div>'
     + '<div class="card-title" style="margin-top:14px">Totais por funcionário</div>' + tabelaSimples(r.por_funcionario||[],[{chave:'funcionario_nome',titulo:'Funcionário'},{chave:'registros',titulo:'Registros'},{chave:'horas_trabalhadas',titulo:'Horas'},{chave:'horas_extras',titulo:'Extras'},{chave:'completos',titulo:'Completos'},{chave:'incompletos',titulo:'Incompletos'},{chave:'pares_completos',titulo:'Pares completos'},{chave:'pares_incompletos',titulo:'Pares incompletos'}]);
   document.getElementById('pontoTable').innerHTML = tabelaSimples(r.ponto, [
-    {chave:'funcionario_nome',titulo:'Funcionário'}, {chave:'data_registro',titulo:'Data',render:d=>new Date(d.data_registro+'T12:00:00').toLocaleDateString('pt-BR')},
+    {chave:'funcionario_nome',titulo:'Funcionário',render:d=>escaparHtmlIntegracao(d.funcionario_nome||'')+(ehAdminAtual()?'<div style="margin-top:6px"><button class="btn btn-sm btn-primary" onclick="modalEditarPonto('+JSON.stringify(d).replace(/"/g,'&quot;')+')"><i data-lucide="pencil"></i> Editar marcação (ADM)</button></div>':'')}, {chave:'data_registro',titulo:'Data',render:d=>new Date(d.data_registro+'T12:00:00').toLocaleDateString('pt-BR')},
     {chave:'entrada',titulo:'Entrada'}, {chave:'saida_almoco',titulo:'Intervalo'}, {chave:'retorno_almoco',titulo:'Retorno'}, {chave:'saida',titulo:'Saída'},
     {chave:'horas_trabalhadas',titulo:'Horas'}, {chave:'horas_extras',titulo:'Extras'},
     {chave:'saldo_horas',titulo:'Saldo',render:d=>`<span class="badge ${d.saldo_horas>=0?'ok':'danger'}">${d.saldo_horas||0}h</span>`},
     {chave:'situacao',titulo:'Situação',render:d=>`<span class="badge ${d.situacao==='completo'?'ok':'warn'}">${d.situacao==='completo'?'completo':d.situacao?'em aberto — pendente de acerto':'-'}</span>`},
     {chave:'bloqueado',titulo:'Bloqueado',render:d=>d.bloqueado?'<span class="badge info">Sim</span>':'<span class="badge ok">Não</span>'}
-  ], d=>`<button class="btn btn-sm btn-secondary" onclick="modalEditarPonto(${JSON.stringify(d).replace(/"/g,'&quot;')})"><i data-lucide="pencil"></i> Editar marcação</button> <button class="btn btn-sm btn-secondary" onclick="modalExcluirPonto(${d.id})">Excluir marcação</button> <button class="btn btn-sm btn-secondary" onclick="modalAbonarPonto('${d.funcionario_matricula||''}','${d.data_registro||''}')">Abonar</button>`);
+  ], d=>ehAdminAtual()?`<button class="btn btn-sm btn-secondary" onclick="modalExcluirPonto(${d.id})">Excluir marcação</button> <button class="btn btn-sm btn-secondary" onclick="modalAbonarPonto('${d.funcionario_matricula||''}','${d.data_registro||''}')">Abonar</button>`:'');
   lucide.createIcons();
   /* v11: registros de ponto por QR (banco local) — aparecem aqui mesmo com o servidor fora do ar. */
   try{
