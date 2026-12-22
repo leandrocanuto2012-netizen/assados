@@ -758,8 +758,9 @@ body.ceo-somente-leitura #content label{color:#6b7280}
     <div class="menu-group" data-group="pdv-usuario">
       <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="user-round"></i> Meu PDV <i data-lucide="chevron-down" class="chev"></i></div>
       <div class="menu-items">
-        <div class="menu-item" data-view="pdv-usuario" onclick="showView('pdv-usuario')"><i data-lucide="layout-dashboard"></i> Início PDV</div>
-        <div class="menu-item" data-view="ponto-usuario" onclick="showView('ponto-usuario')"><i data-lucide="clock"></i> Meu Ponto</div>
+        <div class="menu-item" data-view="caixa" onclick="showView('caixa')"><i data-lucide="cash-register"></i> Caixa</div>
+        <div class="menu-item" data-view="pdv" onclick="showView('pdv')"><i data-lucide="cash-register"></i> PDV</div>
+        <div class="menu-item" data-view="comandas" onclick="showView('comandas')"><i data-lucide="clipboard-list"></i> Comandas</div>
       </div>
     </div>
 
@@ -3186,7 +3187,7 @@ function showView(view){
      (operador/caixa/vendedor/atendente). Antes o item aparecia no menu
      (o perfil inclui os comuns), mas o clique caía aqui e voltava para
      'pdv-usuario', então o usuário nunca abria a tela. */
-  if(isPdvUser() && !_viewAutorizadaAdm(view)){ const _pdv=['pdv-usuario','caixa','ponto-usuario','consultas-usuario','dashboard','agenda','post-its','calculadora','meeting','dois-fatores','minha-avaliacao','termometro-lideranca']; if(String(currentUser?.role||'').toLowerCase()==='atendente') _pdv.push('clientes'); if(!_pdv.includes(view)){ pedirAutorizacaoAdm({modulo:view, descricao:'abrir a tela ' + view}).then(ok=>{ if(ok) showView(view); }); view='pdv-usuario'; } }
+  if(isPdvUser() && !_viewAutorizadaAdm(view)){ const _pdv=['pdv-usuario','caixa','pdv','comandas','ponto-usuario','consultas-usuario','dashboard','agenda','post-its','calculadora','meeting','dois-fatores','minha-avaliacao','termometro-lideranca']; if(String(currentUser?.role||'').toLowerCase()==='atendente') _pdv.push('clientes'); if(!_pdv.includes(view)){ pedirAutorizacaoAdm({modulo:view, descricao:'abrir a tela ' + view}).then(ok=>{ if(ok) showView(view); }); view='pdv-usuario'; } }
   /* Segmento: módulos fora do mapa do segmento publicado não abrem
      (também somem do menu em aplicarFiltroSegmentoMenu). Sem segmento
      publicado, ou com o segmento padrão (açougue/mercearia), tudo abre
@@ -3518,9 +3519,9 @@ function renderPdvUsuario(){
   const c=document.getElementById('content');
   c.innerHTML=`<h1 class="page-title">Olá, ${escaparHtmlIntegracao((currentUser?.nome||'').split(' ')[0])}!</h1><p class="page-sub">Área de trabalho do caixa e da equipe de vendas.</p>
     <div class="app-grid">
-      <button class="app-tile" type="button" onclick="showView('caixa')"><span class="app-tile-icon" style="background:#0d9488"><i data-lucide="cash-register"></i></span><span><span class="app-tile-name">Abrir PDV</span><span class="app-tile-desc">Iniciar uma venda ou operar o caixa</span></span></button>
-      <button class="app-tile" type="button" onclick="showView('ponto-usuario')"><span class="app-tile-icon" style="background:#2563eb"><i data-lucide="clock"></i></span><span><span class="app-tile-name">Meu ponto</span><span class="app-tile-desc">Registrar jornada e consultar marcações</span></span></button>
-      <button class="app-tile" type="button" onclick="showView('dashboard')"><span class="app-tile-icon" style="background:#0b3b8f"><i data-lucide="layout-grid"></i></span><span><span class="app-tile-name">Meus atalhos</span><span class="app-tile-desc">Seus atalhos, Excel, Word, Outlook e Meeting</span></span></button>
+      <button class="app-tile" type="button" onclick="showView('caixa')"><span class="app-tile-icon" style="background:#0d9488"><i data-lucide="cash-register"></i></span><span><span class="app-tile-name">Caixa</span><span class="app-tile-desc">Abrir, fechar e operar o caixa</span></span></button>
+      <button class="app-tile" type="button" onclick="showView('pdv')"><span class="app-tile-icon" style="background:#0b3b8f"><i data-lucide="cash-register"></i></span><span><span class="app-tile-name">PDV</span><span class="app-tile-desc">Iniciar uma venda no balcão</span></span></button>
+      <button class="app-tile" type="button" onclick="showView('comandas')"><span class="app-tile-icon" style="background:#b45309"><i data-lucide="clipboard-list"></i></span><span><span class="app-tile-name">Comandas</span><span class="app-tile-desc">Comandas abertas e fechamento</span></span></button>
     </div>
     <div class="grid-2" style="margin-top:16px"><div class="card"><div class="card-title"><i data-lucide="user-round"></i> Meu acesso</div><p style="margin-top:10px"><b>${escaparHtmlIntegracao(currentUser?.nome)}</b></p><p class="card-sub">Matrícula ${escaparHtmlIntegracao(currentUser?.matricula)} · Perfil ${escaparHtmlIntegracao(currentUser?.role)}</p></div><div class="card"><div class="card-title"><i data-lucide="circle-help"></i> Acesso ao caixa</div><p class="card-sub" style="margin-top:10px">Se a tesouraria ou o caixa estiver fechado, solicite a liberação ao gerente ou administrador.</p></div></div>`;
   lucide.createIcons();
