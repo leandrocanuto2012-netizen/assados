@@ -35,6 +35,15 @@ test('botão limpeza visível nos dois caminhos do master', () => {
   assert.ok(dash.includes('id="limpezaTotalErro"'), 'erro visível no modal');
   assert.ok(dash.includes('}, 300000)'), 'timeout longo da limpeza');
   assert.ok(!dash.includes("prompt('Sua senha de master"), 'sem prompt de senha');
+  // excluir ERP individual (22/12): modal autossuficiente visível por
+  // cima de qualquer tela do master, senha mascarada, nome exato e
+  // EXCLUIR, com dica do que falta para liberar o botão
+  assert.ok(dash.includes("overlay.id = 'excluirEmpresaOverlay'"), 'modal excluir empresa');
+  assert.ok(dash.includes('id="excEmpresaSenha"'), 'campo senha excluir empresa');
+  assert.ok(dash.includes('id="excEmpresaNome"'), 'campo nome excluir empresa');
+  assert.ok(dash.includes('id="excEmpresaTexto"'), 'campo EXCLUIR excluir empresa');
+  assert.ok(dash.includes('id="excEmpresaDica"'), 'dica do que falta excluir empresa');
+  assert.ok(dash.includes("overlay.id = 'excluirGrupoOverlay'"), 'modal excluir grupo');
 });
 
 test('limpeza total: só Assados fica, próxima empresa é a 2', async () => {

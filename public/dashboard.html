@@ -11005,27 +11005,43 @@ async function postExclusaoMaster(path, corpo, senha){
 // ADM, nome exato da empresa e digitar EXCLUIR. O servidor confere
 // as três de novo — aqui só habilita o botão com tudo preenchido.
 function excluirEmpresaAdminGeral(id, nome){
+  // Modal autossuficiente (22/12/2026): estilo inline e z-index máximo,
+  // igual ao da limpeza total — a tela de senha/nome/EXCLUIR tem que
+  // aparecer por cima de qualquer modal do master, sem depender de
+  // classe CSS do painel (Leandro: "pede senha mas não traz a tela").
+  const anterior = document.getElementById('excluirEmpresaOverlay');
+  if(anterior) anterior.remove();
   const overlay = document.createElement('div');
-  overlay.className = 'modal-overlay'; overlay.style.zIndex = '360';
-  overlay.innerHTML = '<div class="modal" style="max-width:480px;width:100%">'
-    + '<h2 style="margin-top:0;color:var(--danger)">Excluir empresa</h2>'
-    + '<p>Você está prestes a excluir <b>' + escaparHtmlIntegracao(nome) + '</b> com unidades, usuários e todos os dados dela. Isso <b>não tem volta</b>.</p>'
-    + '<p class="card-sub">Três verificações de segurança:</p>'
-    + '<div class="form-group"><label>1. Sua senha de ADM</label><input type="password" id="excEmpresaSenha" autocomplete="current-password"></div>'
-    + '<div class="form-group"><label>2. Digite o nome exato da empresa</label><input type="text" id="excEmpresaNome" placeholder="' + escaparHtmlIntegracao(nome) + '"></div>'
-    + '<div class="form-group"><label>3. Digite EXCLUIR</label><input type="text" id="excEmpresaTexto" placeholder="EXCLUIR"></div>'
-    + '<p id="excEmpresaErro" style="color:var(--danger);display:none"></p>'
-    + '<div class="form-actions"><button class="btn btn-secondary" id="excEmpresaCancelar">Cancelar</button>'
-    + '<button class="btn btn-danger" id="excEmpresaConfirmar" disabled>Excluir empresa</button></div></div>';
+  overlay.id = 'excluirEmpresaOverlay';
+  overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:99999;display:flex;align-items:center;justify-content:center;padding:12px;box-sizing:border-box';
+  const campo = 'width:100%;padding:10px;box-sizing:border-box;margin-top:4px';
+  overlay.innerHTML = '<div style="background:#fff;color:#111;max-width:480px;width:100%;max-height:92vh;overflow:auto;border-radius:14px;padding:18px;box-sizing:border-box">'
+    + '<h2 style="margin:0 0 8px;color:#b3261e">Excluir empresa</h2>'
+    + '<p style="margin:0 0 8px">Você está prestes a excluir <b>' + escaparHtmlIntegracao(nome) + '</b> com unidades, usuários e todos os dados dela. Isso <b>não tem volta</b>.</p>'
+    + '<p style="margin:0 0 10px">Três verificações de segurança:</p>'
+    + '<label style="display:block;margin-bottom:10px">1. Sua senha de ADM<br><input type="password" id="excEmpresaSenha" autocomplete="current-password" style="' + campo + '"></label>'
+    + '<label style="display:block;margin-bottom:10px">2. Digite o nome exato da empresa<br><input type="text" id="excEmpresaNome" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="' + escaparHtmlIntegracao(nome) + '" style="' + campo + '"></label>'
+    + '<label style="display:block;margin-bottom:10px">3. Digite EXCLUIR<br><input type="text" id="excEmpresaTexto" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="EXCLUIR" style="' + campo + '"></label>'
+    + '<p id="excEmpresaDica" style="margin:0 0 10px;color:#5b6b7f"></p>'
+    + '<p id="excEmpresaErro" style="display:none;background:#fdecec;color:#8b0000;border:1px solid #e5a3a3;border-radius:8px;padding:10px;margin:0 0 10px;white-space:pre-wrap"></p>'
+    + '<div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap"><button type="button" class="btn btn-secondary" id="excEmpresaCancelar">Cancelar</button>'
+    + '<button type="button" class="btn btn-danger" id="excEmpresaConfirmar" disabled>Excluir empresa</button></div></div>';
   document.body.appendChild(overlay);
   const senhaEl = overlay.querySelector('#excEmpresaSenha');
   const nomeEl = overlay.querySelector('#excEmpresaNome');
   const textoEl = overlay.querySelector('#excEmpresaTexto');
   const erroEl = overlay.querySelector('#excEmpresaErro');
+  const dicaEl = overlay.querySelector('#excEmpresaDica');
   const btn = overlay.querySelector('#excEmpresaConfirmar');
   const conferir = function(){
-    btn.disabled = !(senhaEl.value && nomeEl.value.trim().toLowerCase() === String(nome).trim().toLowerCase() && textoEl.value.trim().toUpperCase() === 'EXCLUIR');
+    const falta = [];
+    if(!senhaEl.value) falta.push('sua senha');
+    if(nomeEl.value.trim().toLowerCase() !== String(nome).trim().toLowerCase()) falta.push('o nome exato da empresa');
+    if(textoEl.value.trim().toUpperCase() !== 'EXCLUIR') falta.push('digitar EXCLUIR');
+    btn.disabled = falta.length > 0;
+    dicaEl.textContent = falta.length ? ('Para liberar o botão, falta: ' + falta.join(', ') + '.') : 'Tudo conferido — pode clicar em Excluir empresa.';
   };
+  conferir();
   [senhaEl, nomeEl, textoEl].forEach(function(el){ el.addEventListener('input', conferir); });
   overlay.querySelector('#excEmpresaCancelar').onclick = function(){ overlay.remove(); };
   btn.onclick = async function(){
@@ -11036,6 +11052,7 @@ function excluirEmpresaAdminGeral(id, nome){
     btn.textContent = 'Excluir empresa';
     if(r && r.sucesso){
       overlay.remove();
+      document.querySelectorAll('#confirmPasswordContainer .modal-overlay').forEach(function(m){ m.remove(); });
       toast(r.mensagem || 'Empresa excluída.');
       if(currentUser && currentUser.master && currentUser.acesso_geral) renderMasterConsulta(); else renderAdminGeral();
     } else {
@@ -11044,33 +11061,47 @@ function excluirEmpresaAdminGeral(id, nome){
       conferir();
     }
   };
-  senhaEl.focus();
+  overlay.addEventListener('keydown', function(e){ if(e.key === 'Escape') overlay.remove(); });
+  setTimeout(function(){ try{ senhaEl.focus(); }catch(e){} }, 50);
 }
 // Exclusão de grupo (Admin Geral) com as mesmas três verificações:
 // senha do ADM, nome exato do grupo e digitar EXCLUIR. As empresas
 // membros NÃO são apagadas — só saem do grupo.
 function excluirGrupoAdminGeral(id, nome){
+  // Mesmo modal autossuficiente do excluir empresa (22/12/2026).
+  const anterior = document.getElementById('excluirGrupoOverlay');
+  if(anterior) anterior.remove();
   const overlay = document.createElement('div');
-  overlay.className = 'modal-overlay'; overlay.style.zIndex = '360';
-  overlay.innerHTML = '<div class="modal" style="max-width:480px;width:100%">'
-    + '<h2 style="margin-top:0;color:var(--danger)">Excluir grupo</h2>'
-    + '<p>Você está prestes a excluir o grupo <b>' + escaparHtmlIntegracao(nome) + '</b>. As empresas membros <b>não</b> são apagadas — elas só saem do grupo. Os diretores do grupo são removidos. Isso <b>não tem volta</b>.</p>'
-    + '<p class="card-sub">Três verificações de segurança:</p>'
-    + '<div class="form-group"><label>1. Sua senha de ADM</label><input type="password" id="excGrupoSenha" autocomplete="current-password"></div>'
-    + '<div class="form-group"><label>2. Digite o nome exato do grupo</label><input type="text" id="excGrupoNome" placeholder="' + escaparHtmlIntegracao(nome) + '"></div>'
-    + '<div class="form-group"><label>3. Digite EXCLUIR</label><input type="text" id="excGrupoTexto" placeholder="EXCLUIR"></div>'
-    + '<p id="excGrupoErro" style="color:var(--danger);display:none"></p>'
-    + '<div class="form-actions"><button class="btn btn-secondary" id="excGrupoCancelar">Cancelar</button>'
-    + '<button class="btn btn-danger" id="excGrupoConfirmar" disabled>Excluir grupo</button></div></div>';
+  overlay.id = 'excluirGrupoOverlay';
+  overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:99999;display:flex;align-items:center;justify-content:center;padding:12px;box-sizing:border-box';
+  const campo = 'width:100%;padding:10px;box-sizing:border-box;margin-top:4px';
+  overlay.innerHTML = '<div style="background:#fff;color:#111;max-width:480px;width:100%;max-height:92vh;overflow:auto;border-radius:14px;padding:18px;box-sizing:border-box">'
+    + '<h2 style="margin:0 0 8px;color:#b3261e">Excluir grupo</h2>'
+    + '<p style="margin:0 0 8px">Você está prestes a excluir o grupo <b>' + escaparHtmlIntegracao(nome) + '</b>. As empresas membros <b>não</b> são apagadas — elas só saem do grupo. Os diretores do grupo são removidos. Isso <b>não tem volta</b>.</p>'
+    + '<p style="margin:0 0 10px">Três verificações de segurança:</p>'
+    + '<label style="display:block;margin-bottom:10px">1. Sua senha de ADM<br><input type="password" id="excGrupoSenha" autocomplete="current-password" style="' + campo + '"></label>'
+    + '<label style="display:block;margin-bottom:10px">2. Digite o nome exato do grupo<br><input type="text" id="excGrupoNome" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="' + escaparHtmlIntegracao(nome) + '" style="' + campo + '"></label>'
+    + '<label style="display:block;margin-bottom:10px">3. Digite EXCLUIR<br><input type="text" id="excGrupoTexto" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="EXCLUIR" style="' + campo + '"></label>'
+    + '<p id="excGrupoDica" style="margin:0 0 10px;color:#5b6b7f"></p>'
+    + '<p id="excGrupoErro" style="display:none;background:#fdecec;color:#8b0000;border:1px solid #e5a3a3;border-radius:8px;padding:10px;margin:0 0 10px;white-space:pre-wrap"></p>'
+    + '<div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap"><button type="button" class="btn btn-secondary" id="excGrupoCancelar">Cancelar</button>'
+    + '<button type="button" class="btn btn-danger" id="excGrupoConfirmar" disabled>Excluir grupo</button></div></div>';
   document.body.appendChild(overlay);
   const senhaEl = overlay.querySelector('#excGrupoSenha');
   const nomeEl = overlay.querySelector('#excGrupoNome');
   const textoEl = overlay.querySelector('#excGrupoTexto');
   const erroEl = overlay.querySelector('#excGrupoErro');
+  const dicaEl = overlay.querySelector('#excGrupoDica');
   const btn = overlay.querySelector('#excGrupoConfirmar');
   const conferir = function(){
-    btn.disabled = !(senhaEl.value && nomeEl.value.trim().toLowerCase() === String(nome).trim().toLowerCase() && textoEl.value.trim().toUpperCase() === 'EXCLUIR');
+    const falta = [];
+    if(!senhaEl.value) falta.push('sua senha');
+    if(nomeEl.value.trim().toLowerCase() !== String(nome).trim().toLowerCase()) falta.push('o nome exato do grupo');
+    if(textoEl.value.trim().toUpperCase() !== 'EXCLUIR') falta.push('digitar EXCLUIR');
+    btn.disabled = falta.length > 0;
+    dicaEl.textContent = falta.length ? ('Para liberar o botão, falta: ' + falta.join(', ') + '.') : 'Tudo conferido — pode clicar em Excluir grupo.';
   };
+  conferir();
   [senhaEl, nomeEl, textoEl].forEach(function(el){ el.addEventListener('input', conferir); });
   overlay.querySelector('#excGrupoCancelar').onclick = function(){ overlay.remove(); };
   btn.onclick = async function(){
@@ -11081,6 +11112,7 @@ function excluirGrupoAdminGeral(id, nome){
     btn.textContent = 'Excluir grupo';
     if(r && r.sucesso){
       overlay.remove();
+      document.querySelectorAll('#confirmPasswordContainer .modal-overlay').forEach(function(m){ m.remove(); });
       toast(r.mensagem || 'Grupo excluído.');
       if(currentUser && currentUser.master && currentUser.acesso_geral) renderMasterConsulta(); else renderAdminGeral();
     } else {
@@ -11089,7 +11121,8 @@ function excluirGrupoAdminGeral(id, nome){
       conferir();
     }
   };
-  senhaEl.focus();
+  overlay.addEventListener('keydown', function(e){ if(e.key === 'Escape') overlay.remove(); });
+  setTimeout(function(){ try{ senhaEl.focus(); }catch(e){} }, 50);
 }
 async function carregarGruposAdminGeral(){
   const box = document.getElementById('adminGeralGrupos');
