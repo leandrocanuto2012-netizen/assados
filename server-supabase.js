@@ -12415,6 +12415,8 @@ app.get('/api/gerente/alertas', (req, res) => {
   if (emergPend.length) alertas.push({ nivel: 'alerta', mensagem: `${emergPend.length} registro(s) emergencial(is) pendente(s) de sincronização` });
   const pontoIncompleto = daEmpresa(req, DB.ponto || []).filter(p => p.situacao === 'incompleto');
   if (pontoIncompleto.length) alertas.push({ nivel: 'alerta', mensagem: `${pontoIncompleto.length} ponto(s) incompleto(s)` });
+  const extraExcedente = daEmpresa(req, DB.ponto || []).filter(p => Number(p.horas_extras_excedentes || 0) > 0);
+  if (extraExcedente.length) alertas.push({ nivel: 'alerta', mensagem: `${extraExcedente.length} dia(s) com hora extra acima do máximo de 2h/dia — excedente fora da folha, conferir no ponto` });
   res.json({ alertas });
 });
 
@@ -16767,17 +16769,50 @@ function normalizarCargo(dados) {
   let nivel = Number((dados && dados.nivel_permissao) || 1);
   if (!Number.isFinite(nivel)) nivel = 1;
   nivel = Math.min(6, Math.max(1, nivel));
+  const perc = (v, padrao) => { const n = numeroBR(v); return (v === undefined || v === null || v === '' || !Number.isFinite(n)) ? padrao : Math.min(500, Math.max(0, n)); };
   return {
     nome,
     salario_base: numeroBR(dados && dados.salario_base) || 0,
+    // Hora extra do cargo (Leandro 21/12): valor fixo confirmado no
+    // cadastro (0 = calcula pelo salário) + adicional convencional
+    // (50%) e hora integral de feriado (100% = dobro).
+    valor_hora_extra: Math.max(0, numeroBR(dados && dados.valor_hora_extra) || 0),
+    percentual_adicional_extra: perc(dados && dados.percentual_adicional_extra, 50),
+    percentual_feriado: perc(dados && dados.percentual_feriado, 100),
     role,
     nivel_permissao: nivel,
     descricao: String((dados && dados.descricao) || '').trim(),
     ativo: dados && dados.ativo === false ? false : true
   };
 }
+// Detalhe da hora do cargo: convencional, com adicional (extra) e
+// integral de feriado. Valor fixo confirmado no cadastro manda na
+// extra; a convencional deriva dele para o desconto ficar proporcional.
+function detalheHorasCargo(cargo, cfg, salario) {
+  const sal = Number(salario ?? (cargo && (cargo.salario_base ?? cargo.salario)) ?? 0) || 0;
+  const divisor = Number(cfg && cfg.divisor_horas) || 220;
+  const percExtra = (cargo && cargo.percentual_adicional_extra !== undefined && cargo.percentual_adicional_extra !== null && cargo.percentual_adicional_extra !== '')
+    ? Number(cargo.percentual_adicional_extra) : Math.round(((Number(cfg && cfg.extra_multiplicador) || 1.5) - 1) * 10000) / 100;
+  const percFeriado = (cargo && cargo.percentual_feriado !== undefined && cargo.percentual_feriado !== null && cargo.percentual_feriado !== '')
+    ? Number(cargo.percentual_feriado) : 100;
+  const fixo = Math.max(0, Number(cargo && cargo.valor_hora_extra) || 0);
+  const convencional = fixo > 0 ? fixo / (1 + percExtra / 100) : sal / divisor;
+  return {
+    salario_base: arred2(sal), divisor_horas: divisor,
+    percentual_adicional_extra: percExtra, percentual_feriado: percFeriado,
+    valor_hora_extra_confirmado: fixo,
+    hora_convencional: arred2(convencional),
+    hora_extra: arred2(fixo > 0 ? fixo : convencional * (1 + percExtra / 100)),
+    hora_feriado: arred2(convencional * (1 + percFeriado / 100))
+  };
+}
 app.get('/api/cargos', (req, res) => {
-  const cargos = daEmpresa(req, DB.cargos || []).slice().sort((a, b) => String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR'));
+  // lerFolhaConfig vive no bloco da folha (mais abaixo); aqui lê só
+  // divisor/multiplicador salvos para o detalhe da hora bater.
+  const cfgRow = daEmpresa(req, DB.folha_config || [])[0] || {};
+  const cfg = { divisor_horas: Number(cfgRow.divisor_horas) || 220, extra_multiplicador: Number(cfgRow.extra_multiplicador) || 1.5 };
+  const cargos = daEmpresa(req, DB.cargos || []).slice().sort((a, b) => String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR'))
+    .map(c => ({ ...c, detalhe_horas: detalheHorasCargo(c, cfg) }));
   res.json({ cargos });
 });
 app.post('/api/cargos', (req, res) => {
@@ -18122,9 +18157,32 @@ app.post('/api/rh/ponto/registrar', (req, res) => {
     saldo = horas - (func.jornada_diaria || 8);
   } else situacao = 'incompleto';
   Object.assign(reg, { funcionario_nome: func.nome, entrada, saida, saida_almoco, retorno_almoco, pendente_acerto: situacao !== 'completo', horas_trabalhadas: Number(horas.toFixed(2)), horas_extras: Number(extras.toFixed(2)), saldo_horas: Number(saldo.toFixed(2)), situacao });
+  aplicarTravaExtraPonto(req, reg, func);
   saveDB();
-  res.json({ sucesso: true, registro: reg });
+  res.json({ sucesso: true, registro: reg, ...(reg.alerta_extra_excedente ? { aviso: 'Hora extra acima do máximo de 2h/dia: excedente de ' + reg.horas_extras_excedentes + 'h registrado, fora da folha, e o ADM foi avisado.' } : {}) });
 });
+// Trava de hora extra (Leandro 21/12): máximo 2h extras por dia na
+// folha; passou disso, o excedente fica registrado, NÃO entra na
+// folha e o ADM é avisado por comunicado interno na hora.
+const PONTO_EXTRA_MAX_DIA = 2;
+function aplicarTravaExtraPonto(req, reg, func) {
+  const excedente = Math.round(Math.max(0, (Number(reg.horas_extras) || 0) - PONTO_EXTRA_MAX_DIA) * 100) / 100;
+  reg.horas_extras_excedentes = excedente;
+  reg.alerta_extra_excedente = excedente > 0;
+  if (excedente > 0 && !reg.adm_avisado_extra_em) {
+    reg.adm_avisado_extra_em = agora();
+    DB.endomarketing = DB.endomarketing || [];
+    DB.endomarketing.push(carimbarEmpresa(req, {
+      id: nextId('endomarketing'), tipo: 'alerta_hora_extra', publico: 'administrador', status: 'PUBLICADO',
+      titulo: 'Hora extra acima do máximo de 2h/dia',
+      mensagem: (func && func.nome ? func.nome : 'Funcionário') + ' fez ' + (Number(reg.horas_extras) || 0) + 'h extras em ' + reg.data_registro
+        + ' — acima do máximo de ' + PONTO_EXTRA_MAX_DIA + 'h/dia. Excedente de ' + excedente + 'h registrado e fora da folha até o ADM decidir.',
+      registro_ponto_id: reg.id, funcionario_id: reg.funcionario_id, criado_por: 'sistema-ponto', criado_em: agora()
+    }));
+  }
+  if (excedente <= 0) reg.adm_avisado_extra_em = null;
+  return reg;
+}
 function recalcularPonto(reg, func) {
   let horas=0, extras=0, saldo=0, situacao='incompleto';
   if (reg.entrada && reg.saida) {
@@ -18143,7 +18201,7 @@ app.post('/api/rh/ponto/editar', (req,res)=>{
   const func=daEmpresa(req,DB.funcionarios||[]).find(f=>Number(f.id)===Number(reg.funcionario_id))||{jornada_diaria:8};
   const antes={}; for(const c of PONTO_CAMPOS){antes[c]=reg[c]||null; if(req.body[c]!==undefined){const v=String(req.body[c]||'').trim(); if(v&&!/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(v))return res.status(400).json({sucesso:false,erro:'Horário inválido em '+c+' — use HH:MM ou deixe vazio para excluir a marcação.'}); reg[c]=v||null;}}
   if(req.body.data_registro){const d=String(req.body.data_registro).slice(0,10); if(!/^\d{4}-\d{2}-\d{2}$/.test(d))return res.status(400).json({sucesso:false,erro:'Data inválida.'}); reg.data_registro=d;}
-  recalcularPonto(reg,func); reg.bloqueado=true; reg.alterado_por=adm.id; reg.data_alteracao=agora();
+  recalcularPonto(reg,func); aplicarTravaExtraPonto(req,reg,func); reg.bloqueado=true; reg.alterado_por=adm.id; reg.data_alteracao=agora();
   DB.acertos=DB.acertos||[]; DB.acertos.push(carimbarEmpresa(req,{id:nextId('acertos'),registro_ponto_id:reg.id,autorizado_por:adm.id,campo_alterado:'editar_marcacoes',valor_anterior:antes,valor_novo:Object.fromEntries(PONTO_CAMPOS.map(c=>[c,reg[c]||null])),justificativa:String(req.body.justificativa||'').slice(0,500),data_acordo:agora()}));
   saveDB(); res.json({sucesso:true,registro:reg});
 });
@@ -18157,7 +18215,7 @@ app.post('/api/rh/ponto/excluir', (req,res)=>{
     if(!PONTO_CAMPOS.includes(campo))return res.status(400).json({sucesso:false,erro:'Marcação inválida.'});
     const anterior=reg[campo]||null; reg[campo]=null;
     const func=daEmpresa(req,DB.funcionarios||[]).find(f=>Number(f.id)===Number(reg.funcionario_id))||{jornada_diaria:8};
-    recalcularPonto(reg,func); reg.alterado_por=adm.id; reg.data_alteracao=agora();
+    recalcularPonto(reg,func); aplicarTravaExtraPonto(req,reg,func); reg.alterado_por=adm.id; reg.data_alteracao=agora();
     DB.acertos.push(carimbarEmpresa(req,{id:nextId('acertos'),registro_ponto_id:reg.id,autorizado_por:adm.id,campo_alterado:'excluir_'+campo,valor_anterior:anterior,valor_novo:null,justificativa:String(req.body.justificativa||'').slice(0,500),data_acordo:agora()}));
     saveDB(); return res.json({sucesso:true,registro:reg,excluido:campo});
   }
@@ -26236,8 +26294,13 @@ app.post('/api/admin/funcionarios/:id/reset-senha', async (req, res) => {
 // proventos) é CUSTO DO EMPREGADOR — aparece na folha, mas NÃO entra
 // nos descontos nem no líquido (o código antigo somava o FGTS aos
 // descontos; isso foi corrigido). Líquido = proventos − descontos.
-// As horas extras são informadas na emissão (não há registro de ponto
-// de extras no sistema); as faltas também são informadas na emissão.
+// PONTO → FOLHA proporcional (Leandro 21/12): na emissão, o ponto da
+// competência entra sozinho — saldo positivo vira hora extra pelo
+// valor do cargo, saldo negativo vira desconto pela hora
+// convencional, abono de horas compensa o saldo, dia de feriado
+// trabalhado paga a hora integral de feriado e registro incompleto
+// não desconta (pendente de acerto). Faltas/extras informados na
+// emissão somam como ajuste manual. Sem ponto no mês, nada muda.
 // Todos os parâmetros (alíquotas, faixas, divisores, percentuais) são
 // configuráveis na tela "Configuração da folha de pagamento" e ficam
 // salvos em folha_config (id 1); sem configuração salva, valem os
@@ -26355,8 +26418,75 @@ function irrfProgressivo(bruto, inss, dep, cfg) {
   return arred2(Math.max(0, v));
 }
 
+// Feriados nacionais do ano (fixos + móveis pela Páscoa): dia
+// trabalhado em feriado paga hora integral (adicional do cargo).
+function feriadosNacionais(ano) {
+  const fmt = d => d.toISOString().slice(0, 10);
+  const fixos = ['01-01', '04-21', '05-01', '09-07', '10-12', '11-02', '11-15', '11-20', '12-25']
+    .map(md => ano + '-' + md);
+  const a = ano % 19, b = Math.floor(ano / 100), c = ano % 100, d = Math.floor(b / 4), e = b % 4;
+  const f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const mes = Math.floor((h + l - 7 * m + 114) / 31), dia = ((h + l - 7 * m + 114) % 31) + 1;
+  const pascoa = Date.UTC(ano, mes - 1, dia);
+  const desloca = dias => fmt(new Date(pascoa + dias * 86400000));
+  return new Set([...fixos, desloca(-48), desloca(-47), desloca(-2), desloca(60)]);
+}
+
+// Resumo do ponto da competência para a folha (proporcional):
+// saldo + = extra, saldo − = desconto, abono compensa, feriado
+// trabalhado = hora integral, incompleto não mexe no salário.
+function resumoPontoFolha(req, func, competencia, cfg) {
+  const cargo = daEmpresa(req, DB.cargos || []).find(c => String(c.nome || '').trim().toLowerCase() === String(func.cargo || '').trim().toLowerCase()) || null;
+  const salario = Number(func.salario ?? func.salario_base ?? 0) || 0;
+  const detalhe = detalheHorasCargo(cargo, cfg, salario);
+  const feriados = feriadosNacionais(Number(competencia.slice(0, 4)));
+  const registros = daEmpresa(req, DB.ponto || []).filter(p => Number(p.funcionario_id) === Number(func.id)
+    && String(p.data_registro || '').slice(0, 7) === competencia);
+  let saldo = 0, horasFeriado = 0, completos = 0, incompletos = 0, abonados = 0, diasFeriado = 0, excedente = 0, diasExcedente = 0;
+  for (const p of registros) {
+    const sit = p.situacao || (p.entrada && p.saida ? 'completo' : 'incompleto');
+    if (sit === 'abonado') { abonados++; continue; }
+    if (sit !== 'completo') { incompletos++; continue; }
+    completos++;
+    if (feriados.has(String(p.data_registro).slice(0, 10))) { diasFeriado++; horasFeriado += Number(p.horas_trabalhadas || 0); }
+    else {
+      const sd = Number(p.saldo_horas || 0);
+      // Trava: no máximo 2h extras por dia entram na folha.
+      if (sd > PONTO_EXTRA_MAX_DIA) { excedente += sd - PONTO_EXTRA_MAX_DIA; diasExcedente++; saldo += PONTO_EXTRA_MAX_DIA; }
+      else saldo += sd;
+    }
+  }
+  // Abono de horas compensa saldo negativo (abono de data já é o
+  // registro abonado; contar de novo duplicaria).
+  let abonosHoras = 0;
+  for (const ab of daEmpresa(req, DB.abonos || [])) {
+    if (Number(ab.funcionario_id) !== Number(func.id)) continue;
+    if (!['abono_horas', 'abono'].includes(String(ab.tipo || ''))) continue;
+    if (String(ab.data || ab.lancado_em || '').slice(0, 7) !== competencia) continue;
+    abonosHoras += Number(ab.quantidade_horas || 0);
+  }
+  const saldoLiquido = Math.round((saldo + abonosHoras) * 100) / 100;
+  const extrasHoras = Math.max(0, saldoLiquido);
+  const descontoHoras = Math.max(0, -saldoLiquido);
+  return {
+    cargo: func.cargo || '', detalhe_horas: detalhe,
+    registros: registros.length, completos, incompletos, abonados,
+    saldo_horas: Math.round(saldo * 100) / 100, abonos_horas: Math.round(abonosHoras * 100) / 100,
+    horas_extras: extrasHoras, desconto_horas: descontoHoras,
+    dias_feriado: diasFeriado, horas_feriado: Math.round(horasFeriado * 100) / 100,
+    excedente_horas: Math.round(excedente * 100) / 100, dias_excedente: diasExcedente, extra_max_dia: PONTO_EXTRA_MAX_DIA,
+    valor_extras: arred2(extrasHoras * detalhe.hora_extra),
+    valor_desconto: arred2(descontoHoras * detalhe.hora_convencional),
+    // Feriado: salário já cobre o dia; entra o adicional integral
+    // (100% = outra hora convencional por hora trabalhada).
+    valor_feriado: arred2(horasFeriado * detalhe.hora_convencional * detalhe.percentual_feriado / 100)
+  };
+}
+
 // Calcula a folha de UM funcionário a partir do cadastro do servidor.
-function calcularFolhaServidor(f, cfg, faltas, extrasHoras) {
+function calcularFolhaServidor(f, cfg, faltas, extrasHoras, ponto) {
   const salario = Number(f.salario ?? f.salario_base ?? 0) || 0;
   const dep = Number(f.dep ?? f.dependentes ?? 0) || 0;
   const vtBeneficio = Number(f.vt ?? f.vale_transporte ?? 0) || 0;
@@ -26366,9 +26496,15 @@ function calcularFolhaServidor(f, cfg, faltas, extrasHoras) {
   const vr = Number(f.vr ?? 0) || 0;
   const combustivel = Number(f.combustivel ?? 0) || 0;
   const passagens = Number(f.passagens ?? 0) || 0;
-  const faltaDesc = arred2(salario / (Number(cfg.divisor_faltas) || 30) * (Number(faltas) || 0));
-  const extraVal = arred2(salario / (Number(cfg.divisor_horas) || 220) * (Number(cfg.extra_multiplicador) || 1.5) * (Number(extrasHoras) || 0));
-  const bruto = arred2(salario - faltaDesc + extraVal + adicNoturno);
+  const faltaDesc = arred2(salario / (Number(cfg.divisor_faltas) || 30) * Math.max(0, Number(faltas) || 0));
+  const pt = ponto || { horas_extras: 0, desconto_horas: 0, horas_feriado: 0, valor_extras: 0, valor_desconto: 0, valor_feriado: 0, abonos_horas: 0, incompletos: 0, detalhe_horas: null };
+  const detalhe = pt.detalhe_horas || detalheHorasCargo(null, cfg, salario);
+  const extrasManuais = Math.max(0, Number(extrasHoras) || 0);
+  const extraManualVal = arred2(extrasManuais * detalhe.hora_extra);
+  const extraVal = arred2(extraManualVal + (Number(pt.valor_extras) || 0));
+  const descontoHorasVal = arred2(Number(pt.valor_desconto) || 0);
+  const feriadoVal = arred2(Number(pt.valor_feriado) || 0);
+  const bruto = arred2(salario - faltaDesc - descontoHorasVal + extraVal + feriadoVal + adicNoturno);
   const inss = inssProgressivo(bruto, cfg.inss_faixas, cfg.inss_teto);
   const irrf = irrfProgressivo(bruto, inss, dep, cfg);
   const vtDesc = arred2(Math.min(salario * (Number(cfg.vt_percentual) || 0), vtBeneficio));
@@ -26376,8 +26512,22 @@ function calcularFolhaServidor(f, cfg, faltas, extrasHoras) {
   const liquido = arred2(bruto - descontos);
   const fgts = arred2(bruto * (Number(cfg.fgts_percentual) || 0));
   return {
-    salario_base: salario, faltas_dias: Number(faltas) || 0, horas_extras_qtd: Number(extrasHoras) || 0,
+    salario_base: salario, faltas_dias: Math.max(0, Number(faltas) || 0),
+    horas_extras_qtd: Math.round((extrasManuais + (Number(pt.horas_extras) || 0)) * 100) / 100,
     falta_desc: faltaDesc, horas_extras: extraVal, extra_valor: extraVal, adicional_noturno: adicNoturno,
+    // Detalhe ponto → folha (vai inteiro para o holerite):
+    cargo_folha: pt.cargo || f.cargo || '',
+    valor_hora_convencional: detalhe.hora_convencional,
+    valor_hora_extra: detalhe.hora_extra,
+    valor_hora_feriado: detalhe.hora_feriado,
+    percentual_adicional_extra: detalhe.percentual_adicional_extra,
+    percentual_feriado: detalhe.percentual_feriado,
+    ponto_horas_extras: Number(pt.horas_extras) || 0, ponto_extras_valor: arred2(Number(pt.valor_extras) || 0),
+    ponto_desconto_horas: Number(pt.desconto_horas) || 0, ponto_desconto_valor: descontoHorasVal,
+    ponto_horas_feriado: Number(pt.horas_feriado) || 0, ponto_dias_feriado: Number(pt.dias_feriado) || 0, ponto_feriado_valor: feriadoVal,
+    ponto_abonos_horas: Number(pt.abonos_horas) || 0, ponto_incompletos: Number(pt.incompletos) || 0,
+    ponto_excedente_horas: Number(pt.excedente_horas) || 0, ponto_dias_excedente: Number(pt.dias_excedente) || 0,
+    extras_manuais_qtd: extrasManuais, extras_manuais_valor: extraManualVal,
     total_proventos: bruto, inss, irrf, fgts, vr, va, combustivel, passagens,
     vt_desconto: vtDesc, saude, dependentes: dep,
     total_descontos: descontos, liquido_receber: liquido
@@ -26415,6 +26565,24 @@ app.post('/api/folha/config', (req, res) => {
   res.json({ sucesso: true, config: lerFolhaConfig(empresaIdDe(req)) });
 });
 
+// Resumo do ponto da competência que vai entrar na folha, por
+// funcionário: extras, desconto, feriado, abonos e valores da hora
+// do cargo — a tela mostra antes de emitir, nada entra escondido.
+app.get('/api/folha/ponto-resumo', (req, res) => {
+  const falta = tabelaFolhaFalta();
+  if (falta) return res.status(500).json({ sucesso: false, erro: falta });
+  const competencia = String(req.query.competencia || '').trim();
+  if (!/^\d{4}-\d{2}$/.test(competencia)) return res.status(400).json({ sucesso: false, erro: 'Competência inválida — use o formato AAAA-MM.' });
+  const cfg = lerFolhaConfig(empresaIdDe(req));
+  let funcs = daEmpresa(req, DB.funcionarios || []).filter(f => String(f.status || '').toUpperCase() !== 'INATIVO');
+  if (!podeVerTodasFiliais(req.usuario) && req.usuario && Number(req.usuario.unidade_id) > 0) {
+    funcs = funcs.filter(f => Number(f.unidade_id) === Number(req.usuario.unidade_id));
+  }
+  const dados = funcs.map(f => ({ funcionario_id: f.id, nome: f.nome || '', matricula: f.matricula || '', ...resumoPontoFolha(req, f, competencia, cfg) }))
+    .sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+  res.json({ sucesso: true, competencia, dados });
+});
+
 // Gerar folha (emitir — servidor)
 // O navegador envia só {competencia, funcionarios:[{id, faltas, extras}]}.
 // Salário, dependentes, VT/VA/saúde e jornada vêm do cadastro do servidor.
@@ -26443,7 +26611,8 @@ app.post('/api/folha/gerar', async (req, res) => {
         puladas.push({ id: func.id, nome: func.nome, motivo: 'Na folha do grupo (transferência aceita); fora da folha da empresa.' }); continue;
       }
       if (!podeVerTodasFiliais(req.usuario) && req.usuario && Number(req.usuario.unidade_id) > 0 && Number(func.unidade_id) !== Number(req.usuario.unidade_id)) { puladas.push({ id: func.id, nome: func.nome, motivo: 'Funcionário de outra unidade.' }); continue; }
-      const c = calcularFolhaServidor(func, cfg, item.faltas, item.extras);
+      const ponto = item.usar_ponto === false ? null : resumoPontoFolha(req, func, competencia, cfg);
+      const c = calcularFolhaServidor(func, cfg, item.faltas, item.extras, ponto);
       const existente = daEmpresa(req, DB.folha_pagamento || []).find(r => String(r.funcionario_id) === String(func.id) && String(r.competencia) === competencia);
       const base = { funcionario_id: String(func.id), competencia, unidade_id: func.unidade_id || null, ...c, status: 'gerada' };
       if (existente) { Object.assign(existente, base, { conferida_por_id: null, conferida_em: null }); geradas.push({ ...existente, _reemitida: true }); }

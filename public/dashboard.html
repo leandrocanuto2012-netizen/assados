@@ -1484,7 +1484,8 @@ body.ceo-somente-leitura #content label{color:#6b7280}
         <button class="btn btn-accent" id="btnGerarUm" type="button">Gerar folha deste funcionário</button>
         <button class="btn btn-line" id="btnGerarTodos" type="button">Gerar de todos</button>
       </div>
-      <p class="muted" style="margin-top:8px">Cálculo padronizado a partir dos dados vinculados do cadastro: salário + horas extras (salário ÷ 220 × 1,5) − faltas (salário ÷ 30/dia) − INSS progressivo (tabela 2026) − IRRF (tabela 2026, R$ 189,59 por dependente, com redução da Lei 15.270/2025) − VT de 6% do salário (limitado ao benefício) − VA e plano de saúde do cadastro. FGTS de 8% é custo da empresa. A folha é emitida no servidor e fica gravada por competência (consulte em Folhas geradas); os parâmetros do cálculo estão na Configuração da folha abaixo. A prévia ao vivo usa a tabela 2026; a emissão usa os parâmetros salvos na configuração. O pagamento da folha é feito pelo fluxo Financeiro → Caixa (Contas a Pagar), não por esta tela.</p>
+      <div id="folhaPontoResumo" style="margin-top:12px"></div>
+      <p class="muted" style="margin-top:8px">Ponto → folha proporcional: saldo positivo do ponto vira hora extra pelo valor do cargo, saldo negativo vira desconto pela hora convencional, abono compensa, feriado trabalhado paga hora integral e ponto incompleto não desconta. Faltas/extras acima são ajuste manual e somam. Cálculo: salário + horas extras − desconto de horas − faltas (salário ÷ 30/dia) − INSS progressivo (tabela 2026) − IRRF (tabela 2026, R$ 189,59 por dependente, com redução da Lei 15.270/2025) − VT de 6% do salário (limitado ao benefício) − VA e plano de saúde do cadastro. FGTS de 8% é custo da empresa. A folha é emitida no servidor e fica gravada por competência (consulte em Folhas geradas); os parâmetros do cálculo estão na Configuração da folha abaixo. A prévia ao vivo usa a tabela 2026; a emissão usa os parâmetros salvos na configuração. O pagamento da folha é feito pelo fluxo Financeiro → Caixa (Contas a Pagar), não por esta tela.</p>
     </div>
     <div class="card" style="margin-top:14px" id="folhaConfigCard">
       <h2>Configuração da folha de pagamento</h2>
@@ -6142,7 +6143,7 @@ async function excluirFuncionario(id){
 // ===== CARGOS E SALÁRIOS =====
 async function renderCargos(){
   const c = document.getElementById('content');
-  c.innerHTML = `<h1 class="page-title">Cargos e Salários</h1><p class="page-sub">Cadastre os cargos da empresa com salário-base, perfil e nível de permissão padrão. Ao escolher o cargo no cadastro do funcionário, o perfil, o nível e o salário são herdados do cargo.</p>
+  c.innerHTML = `<h1 class="page-title">Cargos e Salários</h1><p class="page-sub">Cadastre os cargos da empresa com salário-base, valor da hora extra confirmado, perfil e nível de permissão padrão. Ao escolher o cargo no cadastro do funcionário, o perfil, o nível e o salário são herdados do cargo.</p>
     <div class="card"><button class="btn btn-primary" onclick="modalCargo()"><i data-lucide="plus"></i> Novo Cargo</button></div>
     <div class="card" id="cargosTabela"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
   lucide.createIcons();
@@ -6158,6 +6159,9 @@ async function renderCargos(){
   document.getElementById('cargosTabela').innerHTML = tabelaSimples(lista, [
     {chave:'nome',titulo:'Cargo'},
     {chave:'salario_base',titulo:'Salário-base',render:d=>fmt(d.salario_base)},
+    {chave:'detalhe_horas',titulo:'Hora convencional',render:d=>fmt((d.detalhe_horas||{}).hora_convencional||0)},
+    {chave:'detalhe_horas',titulo:'Hora extra',render:d=>fmt((d.detalhe_horas||{}).hora_extra||0)+' <span class="muted">(+'+((d.detalhe_horas||{}).percentual_adicional_extra??50)+'%)</span>'},
+    {chave:'detalhe_horas',titulo:'Hora feriado integral',render:d=>fmt((d.detalhe_horas||{}).hora_feriado||0)+' <span class="muted">(+'+((d.detalhe_horas||{}).percentual_feriado??100)+'%)</span>'},
     {chave:'role',titulo:'Perfil padrão',render:d=>`<span class="badge info">${escaparHtmlIntegracao(d.role||'-')}</span>`},
     {chave:'nivel_permissao',titulo:'Nível',render:d=>{const nv=NIVEIS_PERMISSAO.find(n=>n.id===Number(d.nivel_permissao))||NIVEIS_PERMISSAO[0];return `<span class="badge" style="background:${nv.cor}22;color:${nv.cor}">${nv.id} — ${nv.nome}</span>`;}},
     {chave:'descricao',titulo:'Descrição'},
@@ -6175,7 +6179,11 @@ function modalCargo(id){
     <div class="modal"><h3><i data-lucide="briefcase"></i> ${cargo.id?'Editar':'Novo'} Cargo</h3>
       <div class="form-grid">
         <div class="form-group"><label>Nome do cargo *</label><input id="cgNome" placeholder="Ex.: Atendente, Gerente, Caixa..."></div>
-        <div class="form-group"><label>Salário-base (R$)</label><input id="cgSalario" type="text" inputmode="decimal" data-decimal value="1500"></div>
+        <div class="form-group"><label>Salário-base (R$)</label><input id="cgSalario" type="text" inputmode="decimal" data-decimal value="1500" oninput="detalheHoraCargo()"></div>
+        <div class="form-group"><label>Valor da hora extra confirmado (R$/h)</label><input id="cgValorHoraExtra" type="text" inputmode="decimal" data-decimal placeholder="Vazio = calcula pelo salário" oninput="detalheHoraCargo()"></div>
+        <div class="form-group"><label>Adicional da hora extra (%)</label><input id="cgPercExtra" type="number" min="0" max="500" step="1" value="50" oninput="detalheHoraCargo()"></div>
+        <div class="form-group"><label>Hora integral de feriado — adicional (%)</label><input id="cgPercFeriado" type="number" min="0" max="500" step="1" value="100" oninput="detalheHoraCargo()"></div>
+        <div class="form-group" style="grid-column:1/-1"><label>Detalhe da hora deste cargo</label><div id="cgDetalheHora" class="muted"></div></div>
         <div class="form-group"><label>Perfil padrão</label><select id="cgRole">${roles.map(r=>`<option value="${r}">${r}</option>`).join('')}</select></div>
         <div class="form-group"><label>Nível de permissão padrão</label><select id="cgNivel">${NIVEIS_PERMISSAO.map(n=>`<option value="${n.id}">${n.id} — ${n.nome}</option>`).join('')}</select></div>
         <div class="form-group" style="grid-column:1/-1"><label>Descrição</label><input id="cgDescricao" maxlength="180" placeholder="Responsabilidades deste cargo"></div>
@@ -6183,14 +6191,26 @@ function modalCargo(id){
       </div>
       <div class="form-actions"><button class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Cancelar</button>
       <button class="btn btn-primary" onclick="salvarCargo(${cargo.id??'null'})"><i data-lucide="save"></i> Salvar</button></div></div></div>`;
-  preencherFormulario({cgNome:cargo.nome||'',cgSalario:(cargo.salario_base??1500),cgRole:cargo.role||'operador',cgNivel:cargo.nivel_permissao||1,cgDescricao:cargo.descricao||''});
+  preencherFormulario({cgNome:cargo.nome||'',cgSalario:(cargo.salario_base??1500),cgValorHoraExtra:(cargo.valor_hora_extra||''),cgPercExtra:(cargo.percentual_adicional_extra??50),cgPercFeriado:(cargo.percentual_feriado??100),cgRole:cargo.role||'operador',cgNivel:cargo.nivel_permissao||1,cgDescricao:cargo.descricao||''});
   document.getElementById('cgAtivo').checked = cargo.ativo!==false;
+  detalheHoraCargo();
   lucide.createIcons();
+}
+function detalheHoraCargo(){
+  const el=document.getElementById('cgDetalheHora'); if(!el) return;
+  const salario=numeroBR(document.getElementById('cgSalario').value)||0;
+  const fixo=numeroBR(document.getElementById('cgValorHoraExtra').value)||0;
+  const percExtra=Number(document.getElementById('cgPercExtra').value)||0;
+  const percFeriado=Number(document.getElementById('cgPercFeriado').value)||0;
+  const convencional=fixo>0?fixo/(1+percExtra/100):salario/220;
+  const extra=fixo>0?fixo:convencional*(1+percExtra/100);
+  const feriado=convencional*(1+percFeriado/100);
+  el.innerHTML='Salário '+fmt(salario)+' · Hora convencional <b>'+fmt(convencional)+'</b> · Hora com adicional (+'+percExtra+'%) <b>'+fmt(extra)+'</b>'+(fixo>0?' (valor confirmado)':'')+' · Hora integral feriado (+'+percFeriado+'%) <b>'+fmt(feriado)+'</b>';
 }
 async function salvarCargo(id){
   const nome=document.getElementById('cgNome').value.trim();
   if(!nome){ toast('Informe o nome do cargo.','error'); return; }
-  const dados={...userPayload(), id:id||null, nome, salario_base:numeroBR(document.getElementById('cgSalario').value)||0, role:document.getElementById('cgRole').value, nivel_permissao:Number(document.getElementById('cgNivel').value)||1, descricao:document.getElementById('cgDescricao').value, ativo:document.getElementById('cgAtivo').checked};
+  const dados={...userPayload(), id:id||null, nome, salario_base:numeroBR(document.getElementById('cgSalario').value)||0, valor_hora_extra:numeroBR(document.getElementById('cgValorHoraExtra').value)||0, percentual_adicional_extra:Number(document.getElementById('cgPercExtra').value)||0, percentual_feriado:Number(document.getElementById('cgPercFeriado').value)||0, role:document.getElementById('cgRole').value, nivel_permissao:Number(document.getElementById('cgNivel').value)||1, descricao:document.getElementById('cgDescricao').value, ativo:document.getElementById('cgAtivo').checked};
   const r=await apiPOST('/api/cargos', dados);
   if(r.sucesso){ toast('Cargo salvo!'); fecharModalSeguro(); renderCargos(); } else toast(r.erro||'Não foi possível salvar o cargo.','error');
 }
@@ -17451,7 +17471,15 @@ function renderFolhaServidorTabela(){
   tb.querySelectorAll("[data-holeritesrv]").forEach(function(b){ b.addEventListener("click", function(){
     var fl = window._folhasServidor.find(function(x){ return String(x.id)===String(b.dataset.holeritesrv); }); if(!fl) return;
     var f = state.funcionarios.find(function(x){ return String(x.id)===String(fl.funcionario_id); });
-    var txt = "HOLERITE — "+(empresaIdentidadeNome||"LcA-ERP")+"\nCompetência: "+fl.competencia+"\nFuncionário: "+(fl.nome||'')+(fl.cargo?" · "+fl.cargo:"")+"\n------------------------------\nSalário-base: "+fmtLocal(fl.salario_base)+"\nFaltas ("+(fl.faltas_dias||0)+" dia(s)): − "+fmtLocal(fl.falta_desc)+"\nHoras extras ("+(fl.horas_extras_qtd||0)+" h): + "+fmtLocal(fl.extra_valor||fl.horas_extras)+"\nAdicional noturno: + "+fmtLocal(fl.adicional_noturno)+"\nProventos: "+fmtLocal(fl.total_proventos)+"\nINSS: − "+fmtLocal(fl.inss)+"\nIRRF: − "+fmtLocal(fl.irrf)+"\nVT: − "+fmtLocal(fl.vt_desconto)+"\nVale-alimentação: − "+fmtLocal(fl.va)+"\nPlano de saúde: − "+fmtLocal(fl.saude)+(f&&f.pis?"\nPIS: "+f.pis:"")+(f&&f.titulo?"\nTítulo de eleitor: "+f.titulo:"")+"\nFGTS (empresa): "+fmtLocal(fl.fgts)+"\nLÍQUIDO A RECEBER: "+fmtLocal(fl.liquido_receber)+"\nStatus: "+(fl.status||'gerada')+"\n";
+    var txt = "HOLERITE — "+(empresaIdentidadeNome||"LcA-ERP")+"\nCompetência: "+fl.competencia+"\nFuncionário: "+(fl.nome||'')+((fl.cargo_folha||fl.cargo)?" · "+(fl.cargo_folha||fl.cargo):"")+"\n------------------------------\nSalário-base: "+fmtLocal(fl.salario_base)
+      +"\nHora convencional: "+fmtLocal(fl.valor_hora_convencional||0)+" · Hora extra (+"+(fl.percentual_adicional_extra??50)+"%): "+fmtLocal(fl.valor_hora_extra||0)+" · Hora integral feriado (+"+(fl.percentual_feriado??100)+"%): "+fmtLocal(fl.valor_hora_feriado||0)
+      +"\nHoras extras do ponto ("+(fl.ponto_horas_extras||0)+" h × "+fmtLocal(fl.valor_hora_extra||0)+"): + "+fmtLocal(fl.ponto_extras_valor||0)
+      +((fl.extras_manuais_qtd||0)?"\nHoras extras ajuste manual ("+fl.extras_manuais_qtd+" h): + "+fmtLocal(fl.extras_manuais_valor||0):"")
+      +((fl.ponto_excedente_horas||0)?"\nExcedente acima de 2h extras/dia ("+fl.ponto_excedente_horas+" h em "+(fl.ponto_dias_excedente||0)+" dia(s)): registrado, fora da folha, ADM avisado":"")
+      +"\nFeriado trabalhado ("+(fl.ponto_dias_feriado||0)+" dia(s), "+(fl.ponto_horas_feriado||0)+" h, adicional integral): + "+fmtLocal(fl.ponto_feriado_valor||0)
+      +"\nDesconto de horas do ponto ("+(fl.ponto_desconto_horas||0)+" h × "+fmtLocal(fl.valor_hora_convencional||0)+"): − "+fmtLocal(fl.ponto_desconto_valor||0)
+      +"\nAbonos de horas no mês: "+(fl.ponto_abonos_horas||0)+" h · Ponto incompleto (sem desconto): "+(fl.ponto_incompletos||0)
+      +"\nFaltas ("+(fl.faltas_dias||0)+" dia(s)): − "+fmtLocal(fl.falta_desc)+"\nAdicional noturno: + "+fmtLocal(fl.adicional_noturno)+"\nProventos: "+fmtLocal(fl.total_proventos)+"\nINSS: − "+fmtLocal(fl.inss)+"\nIRRF: − "+fmtLocal(fl.irrf)+"\nVT: − "+fmtLocal(fl.vt_desconto)+"\nVale-alimentação: − "+fmtLocal(fl.va)+"\nPlano de saúde: − "+fmtLocal(fl.saude)+(f&&f.pis?"\nPIS: "+f.pis:"")+(f&&f.titulo?"\nTítulo de eleitor: "+f.titulo:"")+"\nFGTS (empresa): "+fmtLocal(fl.fgts)+"\nLÍQUIDO A RECEBER: "+fmtLocal(fl.liquido_receber)+"\nStatus: "+(fl.status||'gerada')+"\n";
     dl("holerite-"+(fl.nome||'funcionario').replace(/\s+/g,"-").toLowerCase()+"-"+fl.competencia+".txt", txt);
     toastLocal("Holerite de "+(fl.nome||'')+" baixado.");
   });});
@@ -17461,6 +17489,17 @@ function renderFolhaServidorTabela(){
     toastLocal('Folha conferida.');
     carregarFolhasServidor(true);
   });});
+}
+async function carregarResumoPontoFolha(){
+  var box=$("folhaPontoResumo"); if(!box) return;
+  var comp=($("folhaComp")&&$("folhaComp").value)||monthISO();
+  var r=await apiGET('/api/folha/ponto-resumo?competencia='+encodeURIComponent(comp));
+  if(!r||r.erro){ box.innerHTML=''; return; }
+  var linhas=(r.dados||[]).filter(function(d){ return d.registros>0||d.abonos_horas>0; });
+  if(!linhas.length){ box.innerHTML='<p class="muted">Ponto de '+esc(comp)+': nenhum registro — a folha sai só com salário e ajustes manuais.</p>'; return; }
+  box.innerHTML='<h3 style="margin:6px 0">Ponto do mês → folha ('+esc(comp)+')</h3><div class="tablewrap"><table><thead><tr><th>Funcionário</th><th>Cargo</th><th class="num">Hora convencional</th><th class="num">Hora extra</th><th class="num">Hora feriado</th><th class="num">Extras do ponto</th><th class="num">Desconto de horas</th><th class="num">Feriado trabalhado</th><th class="num">Abonos</th><th class="num">Excedente &gt;2h/dia (fora da folha)</th><th class="num">Incompletos</th></tr></thead><tbody>'
+    +linhas.map(function(d){ var dh=d.detalhe_horas||{}; return '<tr><td>'+esc(d.nome)+'</td><td>'+esc(d.cargo||'')+'</td><td class="num">'+fmtLocal(dh.hora_convencional||0)+'</td><td class="num">'+fmtLocal(dh.hora_extra||0)+'</td><td class="num">'+fmtLocal(dh.hora_feriado||0)+'</td><td class="num">'+(d.horas_extras||0)+'h · + '+fmtLocal(d.valor_extras||0)+'</td><td class="num">'+(d.desconto_horas||0)+'h · − '+fmtLocal(d.valor_desconto||0)+'</td><td class="num">'+(d.horas_feriado||0)+'h · + '+fmtLocal(d.valor_feriado||0)+'</td><td class="num">'+(d.abonos_horas||0)+'h</td><td class="num">'+(d.excedente_horas||0)+'h</td><td class="num">'+(d.incompletos||0)+'</td></tr>'; }).join('')
+    +'</tbody></table></div>';
 }
 async function emitirFolhaServidor(soUm){
   var comp = ($("folhaComp") && $("folhaComp").value) || monthISO();
@@ -17480,6 +17519,7 @@ async function emitirFolhaServidor(soUm){
   toastLocal("Folha de " + comp + " emitida no servidor: " + n + " funcionário(s), líquido total " + fmtLocal(r.totais ? r.totais.liquido : 0) + (pul ? " — " + pul + " pulado(s)." : "."));
   var cl = $("folhaCompLista"); if(cl) cl.value = comp;
   carregarFolhasServidor(true);
+  carregarResumoPontoFolha();
 }
 function preencherConfigFolha(cfg){
   cfg = cfg || FOLHA_CONFIG_PADRAO;
@@ -17632,6 +17672,7 @@ function renderRH(){
   }
   renderFolhaServidorTabela();
   carregarFolhasServidor(false);
+  carregarResumoPontoFolha();
   carregarConfigFolha();
   previewFolha();
 }
