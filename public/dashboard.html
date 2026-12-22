@@ -12768,6 +12768,7 @@ async function renderPonto(){
       <button class="btn btn-primary" onclick="modalPonto()"><i data-lucide="plus"></i> Registrar Ponto</button>
       <button class="btn btn-secondary" onclick="abonoGancho()"><i data-lucide="clock"></i> Abono / Gancho (ADM)</button>
     </div>
+    <div class="card" style="margin-top:14px"><div class="card-title"><i data-lucide="search"></i> Consultar ponto geral</div><p class="card-sub">Filtre por período, funcionário e situação. Os totais mostram horas trabalhadas, horas extras, registros e pares de marcações completos/incompletos.</p><div class="form-grid" style="margin-top:10px"><div class="form-group"><label>Início</label><input id="pontoConsultaInicio" type="date"></div><div class="form-group"><label>Fim</label><input id="pontoConsultaFim" type="date"></div><div class="form-group"><label>Funcionário ou matrícula</label><input id="pontoConsultaFuncionario" placeholder="Todos"></div><div class="form-group"><label>Situação</label><select id="pontoConsultaSituacao"><option value="">Todas</option><option value="completo">Completo</option><option value="incompleto">Incompleto</option></select></div></div><div class="form-actions" style="justify-content:flex-start"><button class="btn btn-primary" onclick="consultarPontoGeral()"><i data-lucide="search"></i> Consultar</button></div><div id="pontoResumoGeral"></div></div>
     <div id="alertasPonto"></div>
     <div class="card" style="margin-top:14px"><div class="card-title"><i data-lucide="qr-code"></i> Bater ponto pelo QR do crachá</div><p class="card-sub">Leia o QR do crachá do funcionário (ou cole o conteúdo do QR / digite a matrícula). As leituras do dia seguem a ordem: entrada, saída para intervalo, retorno do intervalo e saída.</p><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><input id="pontoQrInput" data-sem-mascara placeholder="Conteúdo do QR do crachá ou matrícula" style="flex:2;min-width:200px"><button class="btn btn-primary" onclick="baterPontoQRForm()"><i data-lucide="clock"></i> Registrar ponto por QR</button></div><div id="pontoQrMsg" style="margin-top:10px"></div><div id="pontoQrLista" style="margin-top:10px"></div></div>
     <div class="card" id="pontoTable"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
@@ -12778,7 +12779,18 @@ async function renderPonto(){
   if(al.incompletos && al.incompletos.length){
     ab.innerHTML = `<div class="alert-item critico" style="margin-bottom:16px"><i data-lucide="alert-octagon"></i><div><b>${al.incompletos.length} registro(s) de ponto incompleto(s):</b><div style="font-size:12px;margin-top:4px">${al.incompletos.map(p=>`${p.funcionario_nome} (${new Date(p.data_registro+'T12:00:00').toLocaleDateString('pt-BR')}) — ${p.motivo}`).join('; ')}</div></div></div>`;
   }
-  const r = await apiGET('/api/rh/ponto');
+  const agoraPonto=new Date(); const iniPonto=new Date(agoraPonto.getFullYear(),agoraPonto.getMonth(),1); const fmtDataPonto=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+  document.getElementById('pontoConsultaInicio').value=fmtDataPonto(iniPonto); document.getElementById('pontoConsultaFim').value=fmtDataPonto(agoraPonto);
+  await consultarPontoGeral();
+}
+async function consultarPontoGeral(){
+  const q=new URLSearchParams(); const ini=document.getElementById('pontoConsultaInicio')?.value; const fim=document.getElementById('pontoConsultaFim')?.value; const func=document.getElementById('pontoConsultaFuncionario')?.value; const sit=document.getElementById('pontoConsultaSituacao')?.value;
+  if(ini)q.set('inicio',ini); if(fim)q.set('fim',fim); if(func)q.set('funcionario',func); if(sit)q.set('situacao',sit);
+  const r = await apiGET('/api/rh/ponto?'+q.toString());
+  const resumo=document.getElementById('pontoResumoGeral'); const t=r.resumo||{};
+  if(resumo) resumo.innerHTML = r.erro ? '<div class="alert-item critico">'+r.erro+'</div>' : '<div class="kpi-grid" style="margin-top:12px">'
+    +[['Registros',t.registros||0],['Horas trabalhadas',(t.horas_trabalhadas||0)+'h'],['Total horas extras',(t.horas_extras||0)+'h'],['Saldo',(t.saldo_horas||0)+'h'],['Completos',t.completos||0],['Incompletos',t.incompletos||0],['Pares completos',t.pares_completos||0],['Pares incompletos',t.pares_incompletos||0]].map(x=>'<div class="kpi-card"><div><div class="kpi-label">'+x[0]+'</div><div class="kpi-value">'+x[1]+'</div></div></div>').join('')+'</div>'
+    + '<div class="card-title" style="margin-top:14px">Totais por funcionário</div>' + tabelaSimples(r.por_funcionario||[],[{chave:'funcionario_nome',titulo:'Funcionário'},{chave:'registros',titulo:'Registros'},{chave:'horas_trabalhadas',titulo:'Horas'},{chave:'horas_extras',titulo:'Extras'},{chave:'completos',titulo:'Completos'},{chave:'incompletos',titulo:'Incompletos'},{chave:'pares_completos',titulo:'Pares completos'},{chave:'pares_incompletos',titulo:'Pares incompletos'}]);
   document.getElementById('pontoTable').innerHTML = tabelaSimples(r.ponto, [
     {chave:'funcionario_nome',titulo:'Funcionário'}, {chave:'data_registro',titulo:'Data',render:d=>new Date(d.data_registro+'T12:00:00').toLocaleDateString('pt-BR')},
     {chave:'entrada',titulo:'Entrada'}, {chave:'saida_almoco',titulo:'Intervalo'}, {chave:'retorno_almoco',titulo:'Retorno'}, {chave:'saida',titulo:'Saída'},

@@ -18055,10 +18055,37 @@ function validarRegistroPonto(req, res, func, regAtual, novos) {
 }
 // Nome do funcionário pelo id (comparação numérica: o id pode vir como
 // texto do Supabase) com fallback para o nome gravado no registro.
-function nomeFuncionarioPorId(id, fallback) { const f = daEmpresa(req, DB.funcionarios || []).find(x => x && Number(x.id) === Number(id)); return (f && f.nome) || fallback || undefined; }
-app.get('/api/rh/ponto', (req, res) => res.json({ ponto: daEmpresa(req, DB.ponto || []).slice(-100).reverse().map(p => ({ ...p, funcionario_nome: nomeFuncionarioPorId(p.funcionario_id, p.funcionario_nome) })) }));
+function nomeFuncionarioPorId(req, id, fallback) { const f = daEmpresa(req, DB.funcionarios || []).find(x => x && Number(x.id) === Number(id)); return (f && f.nome) || fallback || undefined; }
+app.get('/api/rh/ponto', (req, res) => {
+  const inicio = String(req.query.inicio || '').slice(0, 10);
+  const fim = String(req.query.fim || '').slice(0, 10);
+  const busca = String(req.query.funcionario || '').trim().toLowerCase();
+  const situacao = String(req.query.situacao || '').trim().toLowerCase();
+  const dataOk = v => !v || /^\d{4}-\d{2}-\d{2}$/.test(v);
+  if (!dataOk(inicio) || !dataOk(fim) || (inicio && fim && fim < inicio)) return res.status(400).json({ sucesso:false, erro:'Período inválido — confira início e fim da consulta de ponto.' });
+  if (situacao && !['completo','incompleto'].includes(situacao)) return res.status(400).json({ sucesso:false, erro:'Situação inválida — use completo ou incompleto.' });
+  const pares = p => {
+    let completos=0, incompletos=0;
+    const par=(a,b)=>{ if(a&&b)completos++; else if(a||b)incompletos++; };
+    if (p.saida_almoco || p.retorno_almoco) { par(p.entrada,p.saida_almoco); par(p.retorno_almoco,p.saida); }
+    else par(p.entrada,p.saida);
+    return {completos,incompletos};
+  };
+  let registros = daEmpresa(req, DB.ponto || []).map(p=>({...p, funcionario_nome:nomeFuncionarioPorId(req,p.funcionario_id,p.funcionario_nome)}));
+  registros = registros.filter(p=>{
+    const data=String(p.data_registro||'').slice(0,10);
+    const sit=p.situacao || (p.entrada&&p.saida?'completo':'incompleto');
+    return (!inicio||data>=inicio)&&(!fim||data<=fim)&&(!busca||String(p.funcionario_nome||'').toLowerCase().includes(busca)||String(p.funcionario_matricula||'').toLowerCase().includes(busca))&&(!situacao||sit===situacao);
+  }).sort((a,b)=>String(b.data_registro||'').localeCompare(String(a.data_registro||'')));
+  const vazio=()=>({registros:0,horas_trabalhadas:0,horas_extras:0,saldo_horas:0,completos:0,incompletos:0,pares_completos:0,pares_incompletos:0});
+  const soma=(t,p)=>{const q=pares(p);t.registros++;t.horas_trabalhadas+=Number(p.horas_trabalhadas||0);t.horas_extras+=Number(p.horas_extras||0);t.saldo_horas+=Number(p.saldo_horas||0);const sit=p.situacao||(p.entrada&&p.saida?'completo':'incompleto');t[sit==='completo'?'completos':'incompletos']++;t.pares_completos+=q.completos;t.pares_incompletos+=q.incompletos;};
+  const arred=t=>{for(const k of ['horas_trabalhadas','horas_extras','saldo_horas'])t[k]=Number(t[k].toFixed(2));return t;};
+  const total=vazio(); const por={};
+  for(const p of registros){soma(total,p);const chave=String(p.funcionario_id||p.funcionario_nome||'sem');por[chave]=por[chave]||{funcionario_id:p.funcionario_id||null,funcionario_nome:p.funcionario_nome||'Sem nome',...vazio()};soma(por[chave],p);}
+  res.json({ponto:registros.slice(0,500),resumo:arred(total),por_funcionario:Object.values(por).map(arred).sort((a,b)=>String(a.funcionario_nome).localeCompare(String(b.funcionario_nome)))});
+});
 app.get('/api/rh/ponto/incompletos', (req, res) => {
-  const incompletos = daEmpresa(req, DB.ponto || []).filter(p => p.situacao === 'incompleto').map(p => ({ ...p, funcionario_nome: nomeFuncionarioPorId(p.funcionario_id, p.funcionario_nome), motivo: !p.entrada ? 'Sem entrada' : !p.saida ? 'Em aberto — pendente de acerto (sem saída)' : 'Dados parciais' }));
+  const incompletos = daEmpresa(req, DB.ponto || []).filter(p => p.situacao === 'incompleto').map(p => ({ ...p, funcionario_nome: nomeFuncionarioPorId(req, p.funcionario_id, p.funcionario_nome), motivo: !p.entrada ? 'Sem entrada' : !p.saida ? 'Em aberto — pendente de acerto (sem saída)' : 'Dados parciais' }));
   res.json({ incompletos });
 });
 app.post('/api/rh/ponto/registrar', (req, res) => {
