@@ -21357,7 +21357,7 @@ app.get('/api/publico/vagas/:empresa', (req, res) => {
   const vagas = estado.vagas
     .map(v => recrutamento.vagaPublica(v, estado.candidatos, hoje()))
     .filter(v => ['ativa', 'reaberta', 'suspensa'].includes(v.situacao));
-  res.json({ sucesso: true, empresa_id: empresaId, empresa_nome: nomePublicoEmpresa(empresaId), vagas });
+  res.json({ sucesso: true, empresa_id: empresaId, empresa_nome: nomePublicoEmpresa(empresaId), link_site: caminhoLojaEmpresa(empresaId), link_vagas: caminhoVagasEmpresa(empresaId), vagas });
 });
 
 // Conta do candidato: criar conta -> entrar -> candidatar-se ->
@@ -21791,7 +21791,8 @@ app.get('/api/publico/candidato/:token', (req, res) => {
     documentacao: cand.documentacao || null,
     exame_medico: cand.exame_medico || null,
     integracao: cand.integracao || null,
-    link_vagas: '/vagas/' + achado.empresaId,
+    link_vagas: caminhoVagasEmpresa(achado.empresaId),
+    link_site: caminhoLojaEmpresa(achado.empresaId),
     documentos: (cand.documentos || []).map(d => ({ id: d.id, tipo: d.tipo, nome: d.nome, tamanho: d.tamanho })),
     curriculo_arquivo: cand.curriculo_arquivo ? { nome: cand.curriculo_arquivo.nome, tamanho: cand.curriculo_arquivo.tamanho } : null,
     notificacoes: cand.notificacoes || { ativo: false, novas_vagas: false, status_candidatura: false, canal: 'email' },

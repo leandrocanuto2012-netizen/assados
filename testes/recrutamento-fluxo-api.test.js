@@ -269,10 +269,15 @@ test('fluxo recrutamento: vaga -> processo -> teste -> visualizar, datas inicio/
   for (const trecho of ['Alterar meus dados', 'salvarMeusDados', '/meus-dados', 'Foto do candidato', 'até 15 MB', 'comprimimos automaticamente', '/foto-candidato.js', 'foto-topo', 'cabecalho-candidato', 'Gênero (opcional)', 'Cor/raça (opcional)', 'PCD — pessoa com deficiência (opcional)', 'dRemoverFoto']) assert.ok(candidatoHtml.includes(trecho), trecho);
   for (const trecho of ['Gênero (opcional, autodeclarado)', 'Cor/raça (opcional, autodeclarada)', 'PCD (opcional, autodeclarado)', '/foto']) assert.ok(dash.includes(trecho), trecho);
   // Area candidato bonitinha: caixinhas separadas, salvo, ja candidatado, documentos, voltar/sair.
-  for (const trecho of ['Já estou candidatado', 'mostrarSalvo', '✓ ', 'Anexar documento', 'Adicionar documento', 'Trocar documento', 'Excluir documento', '← Voltar', 'Sair da candidatura', '/documentos/apagar', 'substituir_id']) assert.ok(candidatoHtml.includes(trecho), trecho);
-  for (const trecho of ['Já estou candidatado', 'salvoMeusDados', '✓ Salvo!', '← Voltar']) assert.ok(vagasHtml.includes(trecho), trecho);
+  for (const trecho of ['Já estou candidatado', 'mostrarSalvo', '✓ ', 'Anexar documento', 'Adicionar documento', 'Trocar documento', 'Excluir documento', '← Voltar ao site', 'function voltar(){ location.href = linkSite; }', 'linkSite = r.link_site', 'Sair da candidatura', '/documentos/apagar', 'substituir_id']) assert.ok(candidatoHtml.includes(trecho), trecho);
+  assert.ok(!candidatoHtml.includes('history.back()'), 'voltar do portal nao depende do historico');
+  for (const trecho of ['Já estou candidatado', 'salvoMeusDados', '✓ Salvo!', '← Voltar ao site', 'function voltarSite(){ location.href = linkSite; }', 'linkSite = r.link_site']) assert.ok(vagasHtml.includes(trecho), trecho);
+  assert.ok(!vagasHtml.includes('history.back()'), 'voltar das vagas nao depende do historico');
   assert.equal(area.json.ja_candidatado, true);
   assert.ok(String(area.json.link_vagas).startsWith('/vagas/'));
+  assert.ok(String(area.json.link_site).startsWith('/loja'), 'voltar chama site/loja da empresa: ' + area.json.link_site);
+  const publicoSite = await api('/api/publico/vagas/' + empresaId);
+  assert.equal(publicoSite.json.link_site, area.json.link_site);
   assert.deepEqual(area.json.documentos, []);
   const docB64 = Buffer.from('curriculo ana').toString('base64');
   const anexado = await api('/api/publico/candidato/' + areaToken + '/documentos', { method: 'POST', body: { documentos: [{ tipo: 'curriculo', nome: 'curriculo.txt', dados_base64: docB64 }] } });

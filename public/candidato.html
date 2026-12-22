@@ -33,6 +33,7 @@ button.pequeno{padding:8px 12px;margin-top:0}
 const token = decodeURIComponent(location.pathname.split('/')[2] || '');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let linkVagas = '/';
+let linkSite = '/';
 const OPCOES_GENERO = [['','Prefiro não informar agora'],['feminino','Feminino'],['masculino','Masculino'],['nao_binario','Não binário'],['outro','Outro'],['prefiro_nao_informar','Prefiro não informar']];
 const OPCOES_COR_RACA = [['','Prefiro não informar agora'],['branca','Branca'],['preta','Preta'],['parda','Parda'],['amarela','Amarela'],['indigena','Indígena'],['prefiro_nao_informar','Prefiro não informar']];
 const OPCOES_PCD = [['','Prefiro não informar agora'],['sim','Sim — sou PCD'],['nao','Não'],['prefiro_nao_informar','Prefiro não informar']];
@@ -42,13 +43,15 @@ function mostrarSalvo(id, texto){
   if(el){ el.textContent = '✓ ' + texto; el.style.display = 'block'; }
   sessionStorage.setItem('lca_candidato_salvo', texto);
 }
-function voltar(){ if(history.length > 1) history.back(); else location.href = linkVagas; }
+// Voltar chama o site/loja da empresa no ERP (Leandro 21/12), sem depender do historico.
+function voltar(){ location.href = linkSite; }
 function sair(){ location.href = linkVagas; }
 async function carregar(){
   const box = document.getElementById('box');
   const r = await fetch('/api/publico/candidato/' + encodeURIComponent(token)).then(x => x.json()).catch(() => null);
-  if(!r || !r.sucesso){ box.innerHTML = '<div class="card"><h1>Área do candidato</h1><p>' + esc((r && r.erro) || 'Não foi possível carregar.') + '</p><button class="secundario" onclick="voltar()">← Voltar</button></div>'; return; }
+  if(!r || !r.sucesso){ box.innerHTML = '<div class="card"><h1>Área do candidato</h1><p>' + esc((r && r.erro) || 'Não foi possível carregar.') + '</p><button class="secundario" onclick="voltar()">← Voltar ao site</button></div>'; return; }
   linkVagas = r.link_vagas || '/';
+  linkSite = r.link_site || '/';
   const contratado = r.contratado === true;
   const somenteConsulta = r.somente_consulta === true;
   const n = r.notificacoes || {};
@@ -56,7 +59,7 @@ async function carregar(){
   const salvoAnterior = sessionStorage.getItem('lca_candidato_salvo');
   sessionStorage.removeItem('lca_candidato_salvo');
   box.innerHTML =
-    '<div class="topo"><button class="secundario" onclick="voltar()">← Voltar</button>'
+    '<div class="topo"><button class="secundario" onclick="voltar()">← Voltar ao site</button>'
     + '<button class="secundario" onclick="sair()">Sair da candidatura</button></div>'
     + (salvoAnterior ? '<div class="salvo" style="display:block">✓ ' + esc(salvoAnterior) + '</div>' : '')
     + '<div class="card"><div class="cabecalho-candidato"><div class="dados"><h1>Área do candidato</h1>'
@@ -155,7 +158,7 @@ async function carregar(){
     + '<div class="salvo" id="salvoNotif"></div><p class="erro" id="msg"></p>'
     + '<p class="meta">Desligar vale na hora: desmarque tudo e salve. Se o canal não estiver configurado na empresa, o aviso fica registrado aqui sem fingir envio.</p></div>')
     + (r.avisos.length ? '<div class="card"><h2>Avisos registrados</h2>' + r.avisos.map(a => '<p class="meta">' + esc(a.titulo) + ' — ' + esc(a.status) + (a.motivo ? ' (' + esc(a.motivo) + ')' : '') + '</p>').join('') + '</div>' : '')
-    + '<div class="topo"><button class="secundario" onclick="voltar()">← Voltar</button>'
+    + '<div class="topo"><button class="secundario" onclick="voltar()">← Voltar ao site</button>'
     + '<button class="secundario" onclick="sair()">Sair da candidatura</button></div>';
 }
 async function aceitarProposta(){

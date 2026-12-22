@@ -15,7 +15,7 @@ button{background:#0b5cad;color:#fff;border:0;border-radius:9px;padding:11px 18p
 <body><div class="wrap">
 <h1 id="titulo">Vagas abertas</h1>
 <p class="meta">Primeiro crie sua conta de candidato e entre. Depois clique na vaga, candidate-se e acompanhe em <strong>Minhas candidaturas</strong>.</p>
-<p><button type="button" class="secundario" onclick="history.length>1?history.back():location.href='/'">← Voltar</button></p><div class="card" id="contaBox"></div>
+<p><button type="button" class="secundario" onclick="voltarSite()">← Voltar ao site</button></p><div class="card" id="contaBox"></div>
 <div class="card" id="minhasBox" style="display:none"></div>
 <div id="lista">Carregando vagas…</div>
 </div>
@@ -54,6 +54,8 @@ function perfilDoForm(f, foto){
   return perfil;
 }
 const chaveToken = 'lca_candidato_token_' + empresa;
+let linkSite = '/loja/' + encodeURIComponent(empresa);
+function voltarSite(){ location.href = linkSite; }
 let contaAtual = null; let vagasJaCandidatado = new Set();
 const tokenCandidato = () => localStorage.getItem(chaveToken) || '';
 function desenharConta(){
@@ -113,6 +115,7 @@ async function carregar(){
   const r = await fetch('/api/publico/vagas/' + encodeURIComponent(empresa)).then(x => x.json()).catch(() => null);
   const lista = document.getElementById('lista');
   if(!r || !r.sucesso){ lista.innerHTML = '<div class="card">Não foi possível carregar as vagas agora.</div>'; return; }
+  linkSite = r.link_site || linkSite;
   document.getElementById('titulo').textContent = 'Vagas abertas — ' + r.empresa_nome;
   if(!r.vagas.length){ lista.innerHTML = '<div class="card">Nenhuma vaga aberta no momento. Volte em breve!</div>'; return; }
   lista.innerHTML = r.vagas.map(v => `
