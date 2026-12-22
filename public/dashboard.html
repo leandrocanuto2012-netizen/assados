@@ -9307,9 +9307,12 @@ function desenharRecrutamento(){
   if(!box || !_recrutamento) return;
   const R = _recrutamento;
   const link = location.origin + R.link_publico;
-  let h = '<div class="card-title">Página pública de vagas da empresa</div>'
+  let h = '<div class="card" style="margin:10px 0;background:var(--surface-muted,#f4f8ff)"><strong>Como funciona — siga a ordem</strong>'
+    + '<p class="card-sub">1 · <strong>Criar a vaga</strong> → 2 · <strong>Configurar o processo</strong> da vaga (triagem e se vai ter teste) → 3 · <strong>Criar o teste</strong> (se selecionado) → 4 · <strong>Candidatos</strong> se inscrevem e você acompanha → 5 · <strong>Aplicar o teste</strong>, ver a <strong>nota</strong>, <strong>validar a nota</strong> e <strong>agendar a entrevista</strong> (data + funcionário). Toque num passo para ir direto:</p>'
+    + '<div class="form-actions">' + [['recPassoVaga','1 · Criar vaga'],['recPassoProcesso','2 · Processo da vaga'],['recPassoTeste','3 · Criar teste'],['recPassoCandidatos','4 · Candidatos'],['recPassoAplicacoes','5 · Nota e entrevista']].map(x => '<button class="btn btn-secondary" onclick="document.getElementById(\'' + x[0] + '\').scrollIntoView({behavior:\'smooth\'})">' + x[1] + '</button>').join('') + '</div></div>'
+    + '<div class="card-title">Página pública de vagas da empresa</div>'
     + '<p class="card-sub">Compartilhe e divulgue: <a href="' + escR(R.link_publico) + '" target="_blank" rel="noopener">' + escR(link) + '</a> — também ligada como "Trabalhe conosco" na loja da empresa. Candidato se inscreve sem conta, autoriza LGPD, confirma o contato (2 etapas) e acompanha pela área dele.</p>'
-    + '<div style="border-top:2px solid var(--border,#dbe4f0);margin-top:28px;padding-top:6px"><h3>1 · Nova vaga</h3></div><div class="form-grid">'
+    + '<div style="border-top:2px solid var(--border,#dbe4f0);margin-top:28px;padding-top:6px"><h3 id="recPassoVaga">1 · Criar vaga</h3></div><p class="card-sub">Comece aqui: cadastre o cargo e as datas de inscrição. Depois de salvar, configure o processo dela no passo 2.</p><div></div><div class="form-grid">'
     + '<div class="form-group"><label>Cargo *</label><input id="recCargo" maxlength="120"></div>'
     + '<div class="form-group"><label>Área</label><input id="recArea" maxlength="80"></div>'
     + '<div class="form-group"><label>Unidade/filial</label><select id="recUnidade"><option value="">—</option>' + R.unidades.map(u => '<option value="' + u.id + '">' + escR(u.nome) + '</option>').join('') + '</select></div>'
@@ -9321,7 +9324,7 @@ function desenharRecrutamento(){
     + '<div class="form-group" style="grid-column:1/-1"><label>Descrição</label><textarea id="recDescricao" rows="3"></textarea></div>'
     + '<div class="form-group" style="grid-column:1/-1"><label>Requisitos</label><textarea id="recRequisitos" rows="3"></textarea></div></div>'
     + '<div class="form-actions"><button class="btn btn-primary" onclick="criarVagaRecrutamento()">Criar vaga (rascunho)</button></div>'
-    + '<div style="border-top:2px solid var(--border,#dbe4f0);margin-top:28px;padding-top:6px"><h3>2 · Vagas e processo</h3></div>'
+    + '<div style="border-top:2px solid var(--border,#dbe4f0);margin-top:28px;padding-top:6px"><h3 id="recPassoProcesso">2 · Vagas e processo (triagem e teste)</h3></div><p class="card-sub">Em cada vaga: publique, configure como será a triagem de currículo e marque se vai ter teste. Só depois libera criar o teste e visualizar candidatos.</p><div></div>'
     + (R.vagas.length ? R.vagas.map(v => { const f = v.fluxo || {}; const proc = v.processo || {};
         const datas = (v.inscricao_inicio || v.inscricao_fim || v.prazo) ? ' · inscrições ' + (v.inscricao_inicio ? escR(v.inscricao_inicio.split('-').reverse().join('/')) : '—') + ' até ' + ((v.inscricao_fim || v.prazo) ? escR(String(v.inscricao_fim || v.prazo).split('-').reverse().join('/')) : '—') : '';
         const passos = '1 Vaga cadastrada ✓ · 2 Processo ' + (f.processo_configurado ? '✓' : '(configurar abaixo)') + ' · 3 Teste ' + (f.sem_teste ? 'sem teste' : f.teste_configurado ? '✓' : f.teste_selecionado ? '(configurar abaixo)' : '(selecionar no processo)') + ' · 4 Visualizar ' + (f.pode_visualizar ? '✓' : '(libera depois)');
@@ -9341,16 +9344,11 @@ function desenharRecrutamento(){
         + '</div>'; }).join('')
       : '<p class="card-sub">Nenhuma vaga ainda. Cadastre a vaga acima — só depois libera configurar o processo, o teste e as visualizações.</p>')
     + (R.vagas.length ? '' : '<p class="card-sub" style="margin-top:22px">Etapas, candidatos e testes liberam depois de cadastrar uma vaga e configurar o processo dela.</p>')
-    + '<div style="border-top:2px solid var(--border,#dbe4f0);margin-top:28px;padding-top:6px"><h3>3 · Etapas do processo</h3></div>'
+    + '<div style="border-top:2px solid var(--border,#dbe4f0);margin-top:28px;padding-top:6px"><h3>Etapas do processo (configuração geral)</h3></div>'
     + '<p class="card-sub">Uma etapa por linha, na ordem do processo. A etapa "Contratado" gera o cadastro do funcionário.</p>'
     + '<textarea id="recEtapas" rows="6" style="width:100%">' + escR(R.etapas.map(e => e.rotulo).join('\n')) + '</textarea>'
     + '<div class="form-actions"><button class="btn btn-secondary" onclick="salvarEtapasRecrutamento()">Salvar etapas</button></div>'
-    + '<div style="border-top:2px solid var(--border,#dbe4f0);margin-top:28px;padding-top:6px"><h3>4 · Candidatos e acompanhamento</h3></div>'
-    + '<p class="card-sub">Contratado deixa de ser candidato e vira funcionário. Não contratado promissor só vai ao <strong>banco de talentos</strong> se ele escolheu (opt-in revogável); sem escolha, fica liberado para outras vagas.</p>'
-    + '<div class="form-grid"><div class="form-group"><label>Buscar</label><input id="recBusca" placeholder="nome, e-mail, cargo" oninput="desenharCandidatosRecrutamento()"></div>'
-    + '<div class="form-group"><label>Etapa</label><select id="recFiltroEtapa" onchange="desenharCandidatosRecrutamento()"><option value="">Todas</option>' + R.etapas.map(e => '<option value="' + escR(e.id) + '">' + escR(e.rotulo) + '</option>').join('') + '<option value="banco_talentos">Banco de talentos</option></select></div></div>'
-    + '<div id="recCandidatos"></div>'
-    + '<div style="border-top:2px solid var(--border,#dbe4f0);margin-top:28px;padding-top:6px"><h3>5 · Testes e avaliações</h3></div>'
+    + '<div style="border-top:2px solid var(--border,#dbe4f0);margin-top:28px;padding-top:6px"><h3 id="recPassoTeste">3 · Criar teste</h3></div><p class="card-sub">Crie o teste aqui (ou o de exemplo), escolha a vaga dele e aplique ao candidato em <strong>Testes criados — aplicar</strong>.</p><div></div>'
     + '<div class="card" style="margin:10px 0;background:var(--surface-muted,#f4f8ff)"><strong>Exemplo de como fazer um teste</strong>'
     + '<p class="card-sub">Uma pergunta por linha. Múltipla escolha começa com <code>M|</code>, alternativas separadas por <code>;</code> e asterisco na correta. Dissertativa começa com <code>D|</code>. Correção automática da múltipla escolha; dissertativa você lê.</p>'
     + '<pre style="white-space:pre-wrap;background:#fff;border:1px solid var(--border,#dbe4f0);border-radius:10px;padding:12px">M|Quanto é 2 + 2?|3;*4;5;6\nM|Cliente pagou R$ 50 numa compra de R$ 37,50. Qual é o troco?|R$ 10,00;*R$ 12,50;R$ 15,00\nD|Conte sua experiência com atendimento ao cliente.</pre>'
@@ -9365,13 +9363,30 @@ function desenharRecrutamento(){
     + (R.testes.length ? R.testes.map(t => '<div class="card" style="margin:10px 0"><strong>' + escR(t.titulo) + '</strong><div class="form-grid" style="margin-top:8px"><div class="form-group"><label>Perguntas</label><div>' + t.perguntas.length + '</div></div><div class="form-group"><label>Tempo</label><div>' + t.tempo_minutos + ' min</div></div><div class="form-group"><label>Candidato para aplicar</label><select id="recAplicarCandidato-' + t.id + '"><option value="">— escolha o candidato —</option>' + R.candidatos.map(c => '<option value="' + c.id + '">' + escR(c.nome) + '</option>').join('') + '</select></div></div>'
       + '<details><summary>Ver perguntas deste teste</summary>' + t.perguntas.map((q,i) => '<p class="card-sub">' + (i+1) + '. ' + escR(q.enunciado) + (q.tipo === 'multipla' ? '<br>' + (q.alternativas || []).map((a,j) => (j === q.gabarito ? '✓ ' : '○ ') + escR(a)).join(' · ') : ' (resposta aberta)') + '</p>').join('') + '</details>'
       + '<div class="form-actions"><button class="btn btn-primary" onclick="aplicarTesteDiretoRecrutamento(\'' + t.id + '\')">Aplicar este teste</button></div></div>').join('') : '<p class="card-sub">Nenhum teste ainda. Use o exemplo acima ou crie o seu.</p>')
-    + '<div style="border-top:2px solid var(--border,#dbe4f0);margin-top:28px;padding-top:6px"><h3>6 · Aplicações de teste (acompanhamento)</h3></div>'
+    + '<div style="border-top:2px solid var(--border,#dbe4f0);margin-top:28px;padding-top:6px"><h3 id="recPassoCandidatos">4 · Candidatos e acompanhamento</h3></div><p class="card-sub">Quem se inscreveu aparece aqui: mova a etapa, aplique o teste ou use o passo 5 para nota e entrevista.</p><div></div>'
+    + '<p class="card-sub">Contratado deixa de ser candidato e vira funcionário. Não contratado promissor só vai ao <strong>banco de talentos</strong> se ele escolheu (opt-in revogável); sem escolha, fica liberado para outras vagas.</p>'
+    + '<div class="form-grid"><div class="form-group"><label>Buscar</label><input id="recBusca" placeholder="nome, e-mail, cargo" oninput="desenharCandidatosRecrutamento()"></div>'
+    + '<div class="form-group"><label>Etapa</label><select id="recFiltroEtapa" onchange="desenharCandidatosRecrutamento()"><option value="">Todas</option>' + R.etapas.map(e => '<option value="' + escR(e.id) + '">' + escR(e.rotulo) + '</option>').join('') + '<option value="banco_talentos">Banco de talentos</option></select></div></div>'
+    + '<div id="recCandidatos"></div>'
+    + '<div style="border-top:2px solid var(--border,#dbe4f0);margin-top:28px;padding-top:6px"><h3 id="recPassoAplicacoes">5 · Nota do teste, validar e agendar entrevista</h3></div><p class="card-sub">Teste respondido mostra a nota aqui: <strong>Validar nota</strong> e, na sequência, <strong>Agendar entrevista</strong> com data e funcionário entrevistador. Ele recebe mensagem, cai na agenda dele e o candidato vê no portal (e WhatsApp/e-mail conforme o checkbox dele).</p><div></div>'
     + (R.aplicacoes.length ? R.aplicacoes.map(a => {
         const cand = R.candidatos.find(c => c.id === a.candidato_id) || {};
         const teste = R.testes.find(t => t.id === a.teste_id) || {};
-        return '<p>' + escR(cand.nome || 'candidato') + ' · ' + escR(teste.titulo || 'teste') + ' — ' + escR(a.status)
-          + (a.status === 'respondido' ? ' · nota ' + (a.nota === null ? '— (dissertativa)' : a.nota) + ' (' + a.acertos + '/' + a.total_multipla + ')' + (a.tempo_estourado ? ' · tempo estourado' : '') : ' · expira ' + escR(String(a.expira_em || '').slice(0,10).split('-').reverse().join('/')))
-          + '</p>' + (a.detalhe ? '<details><summary>Respostas</summary>' + a.detalhe.map(d => '<p class="card-sub">' + escR(d.enunciado) + '<br>Resposta: ' + escR(d.resposta || '—') + (d.correta === true ? ' ✓' : d.correta === false ? ' ✗ (correta: ' + escR(d.gabarito) + ')' : '') + '</p>').join('') + '</details>' : '');
+        let bloco = '<div class="card" style="margin:12px 0"><strong>' + escR(cand.nome || 'candidato') + '</strong> · ' + escR(teste.titulo || 'teste') + ' — ' + escR(a.status)
+          + (a.status === 'respondido' ? ' · <strong>nota ' + (a.nota === null ? '— (dissertativa, leia as respostas)' : a.nota) + '</strong> (' + a.acertos + '/' + a.total_multipla + ')' + (a.tempo_estourado ? ' · tempo estourado' : '') : ' · expira ' + escR(String(a.expira_em || '').slice(0,10).split('-').reverse().join('/')))
+          + (a.detalhe ? '<details><summary>Respostas</summary>' + a.detalhe.map(d => '<p class="card-sub">' + escR(d.enunciado) + '<br>Resposta: ' + escR(d.resposta || '—') + (d.correta === true ? ' ✓' : d.correta === false ? ' ✗ (correta: ' + escR(d.gabarito) + ')' : '') + '</p>').join('') + '</details>' : '');
+        if(a.status === 'respondido' && !a.nota_validada){
+          bloco += '<div class="form-actions"><button class="btn btn-primary" onclick="validarNotaRecrutamento(\'' + a.id + '\')">Validar nota</button></div>'
+            + '<p class="card-sub">Depois de validar a nota, libera agendar a entrevista.</p>';
+        }
+        if(a.nota_validada){
+          bloco += '<p class="card-sub">✓ Nota validada' + (a.nota_validada.por && a.nota_validada.por.nome ? ' por ' + escR(a.nota_validada.por.nome) : '') + '.</p>';
+          if(a.entrevista) bloco += '<p><strong>Entrevista agendada:</strong> ' + escR(new Date(a.entrevista.data).toLocaleString('pt-BR')) + ' com ' + escR(a.entrevista.funcionario_nome || 'funcionário') + ' — ele recebeu a mensagem e está na agenda dele; o candidato vê no portal.</p>';
+          bloco += '<div class="form-grid"><div class="form-group"><label>Data e horário da entrevista</label><input id="recEntrevistaData-' + a.id + '" type="datetime-local"></div>'
+            + '<div class="form-group"><label>Funcionário entrevistador</label><select id="recEntrevistaFuncionario-' + a.id + '"><option value="">— selecione o funcionário —</option>' + (R.funcionarios || []).map(f => '<option value="' + escR(f.id) + '"' + (a.entrevista && String(a.entrevista.funcionario_id) === String(f.id) ? ' selected' : '') + '>' + escR(f.nome || f.matricula || f.id) + (f.cargo ? ' (' + escR(f.cargo) + ')' : '') + '</option>').join('') + '</select></div></div>'
+            + '<div class="form-actions"><button class="btn btn-primary" onclick="agendarEntrevistaRecrutamento(\'' + a.id + '\')">' + (a.entrevista ? 'Reagendar entrevista' : 'Agendar entrevista') + '</button></div>';
+        }
+        return bloco + '</div>';
       }).join('') : '<p class="card-sub">Nenhuma aplicação ainda. Aplique um teste a um candidato na lista acima.</p>');
   if(R.acesso.eh_adm){
     h += '<h3 style="margin-top:22px">RH liberado (só ADM libera)</h3>'
@@ -9553,6 +9568,21 @@ async function aplicarTesteRecrutamento(candidatoId){
   const r = await apiPOST('/api/recrutamento/aplicacoes', { candidato_id: candidatoId, teste_id: testeId, prazo_dias: 7 });
   if(r.sucesso && r.link_teste) prompt('Link único do teste (envie ao candidato; também aparece na área dele):', location.origin + r.link_teste);
   else toast(r.mensagem || r.erro || 'Feito.', r.sucesso ? 'success' : 'error');
+  if(r.sucesso) renderRecrutamento();
+}
+async function validarNotaRecrutamento(aplicacaoId){
+  if(!confirm('Validar a nota deste teste? Depois libera agendar a entrevista.')) return;
+  const r = await apiPOST('/api/recrutamento/aplicacoes/' + encodeURIComponent(aplicacaoId) + '/validar-nota', {});
+  toast(r.mensagem || r.erro || 'Nota validada.', r.sucesso ? 'success' : 'error');
+  if(r.sucesso) renderRecrutamento();
+}
+async function agendarEntrevistaRecrutamento(aplicacaoId){
+  const data = document.getElementById('recEntrevistaData-' + aplicacaoId);
+  const funcionario = document.getElementById('recEntrevistaFuncionario-' + aplicacaoId);
+  if(!data || !data.value){ toast('Informe a data e o horário da entrevista.', 'error'); return; }
+  if(!funcionario || !funcionario.value){ toast('Selecione o funcionário que vai fazer a entrevista.', 'error'); return; }
+  const r = await apiPOST('/api/recrutamento/aplicacoes/' + encodeURIComponent(aplicacaoId) + '/agendar-entrevista', { data_entrevista: data.value, funcionario_id: funcionario.value });
+  toast(r.mensagem || r.erro || 'Entrevista agendada.', r.sucesso ? 'success' : 'error');
   if(r.sucesso) renderRecrutamento();
 }
 async function liberarRhRecrutamento(){

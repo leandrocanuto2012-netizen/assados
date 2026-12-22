@@ -6,81 +6,154 @@
 <title>Área do candidato</title>
 <style>
 body{font-family:system-ui,Arial,sans-serif;background:#eaf3fe;color:#12233d;margin:0;padding:20px}
-.wrap{max-width:760px;margin:0 auto}.card{background:#fff;border-radius:14px;padding:18px;margin:14px 0;box-shadow:0 2px 10px rgba(0,0,0,.08)}
-input,textarea{width:100%;box-sizing:border-box;padding:10px;border:1px solid #c9d6ea;border-radius:8px;margin:4px 0 8px}button{background:#0b5cad;color:#fff;border:0;border-radius:9px;padding:11px 18px;font-weight:700;cursor:pointer;margin-top:10px}
-.meta{color:#48607f}label{display:block;margin:8px 0}
+.wrap{max-width:760px;margin:0 auto}
+.card{background:#fff;border-radius:14px;padding:20px;margin:18px 0;box-shadow:0 2px 10px rgba(0,0,0,.08)}
+.card h2{margin-top:0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.campo label{display:block;font-size:13px;font-weight:600;margin:0 0 6px}
+input,textarea,select{width:100%;box-sizing:border-box;padding:11px;border:1px solid #c9d6ea;border-radius:8px}
+button{background:#0b5cad;color:#fff;border:0;border-radius:9px;padding:11px 18px;font-weight:700;cursor:pointer;margin-top:14px}
+button.secundario{background:#eef4fc;color:#0b5cad;border:1px solid #bcd3f2}
+button.perigo{background:#fff;color:#b3261e;border:1px solid #f0b8b3}
+button.pequeno{padding:8px 12px;margin-top:0}
+.meta{color:#48607f}
+.check{display:flex;gap:10px;align-items:flex-start;background:#f8fbff;border:1px solid #e1eaf6;border-radius:10px;padding:12px;margin:12px 0}
+.check input{width:auto;margin-top:2px}
+.salvo{display:none;background:#e6f6ec;border:1px solid #9fd8b4;color:#14532d;border-radius:10px;padding:12px 14px;font-weight:700;margin-top:14px}
+.erro{color:#b3261e;font-weight:600;margin-top:10px}
+.topo{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:6px}
+.doc{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border:1px solid #e1eaf6;border-radius:10px;padding:12px;margin:10px 0;background:#f8fbff}
+.doc .acoes{display:flex;gap:8px;flex-wrap:wrap}
 </style>
 </head>
-<body><div class="wrap"><div id="box" class="card">Carregando sua área…</div></div>
+<body><div class="wrap"><div id="box">Carregando sua área…</div></div>
 <script>
 const token = decodeURIComponent(location.pathname.split('/')[2] || '');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let linkVagas = '/';
+function mostrarSalvo(id, texto){
+  const el = document.getElementById(id);
+  if(el){ el.textContent = '✓ ' + texto; el.style.display = 'block'; }
+  sessionStorage.setItem('lca_candidato_salvo', texto);
+}
+function voltar(){ if(history.length > 1) history.back(); else location.href = linkVagas; }
+function sair(){ location.href = linkVagas; }
 async function carregar(){
   const box = document.getElementById('box');
   const r = await fetch('/api/publico/candidato/' + encodeURIComponent(token)).then(x => x.json()).catch(() => null);
-  if(!r || !r.sucesso){ box.innerHTML = '<h1>Área do candidato</h1><p>' + esc((r && r.erro) || 'Não foi possível carregar.') + '</p>'; return; }
+  if(!r || !r.sucesso){ box.innerHTML = '<div class="card"><h1>Área do candidato</h1><p>' + esc((r && r.erro) || 'Não foi possível carregar.') + '</p><button class="secundario" onclick="voltar()">← Voltar</button></div>'; return; }
+  linkVagas = r.link_vagas || '/';
   const n = r.notificacoes || {};
-  box.innerHTML = '<h1>Área do candidato</h1>'
+  const docs = r.documentos || [];
+  const salvoAnterior = sessionStorage.getItem('lca_candidato_salvo');
+  sessionStorage.removeItem('lca_candidato_salvo');
+  box.innerHTML =
+    '<div class="topo"><button class="secundario" onclick="voltar()">← Voltar</button>'
+    + '<button class="secundario" onclick="sair()">Sair da candidatura</button></div>'
+    + (salvoAnterior ? '<div class="salvo" style="display:block">✓ ' + esc(salvoAnterior) + '</div>' : '')
+    + '<div class="card"><h1>Área do candidato</h1>'
     + '<p class="meta">' + esc(r.empresa_nome) + ' · ' + esc(r.candidato.nome) + '</p>'
-    + '<p><strong>Vaga:</strong> ' + esc(r.vaga ? r.vaga.cargo : '—') + '<br><strong>Status:</strong> ' + esc(r.candidato.etapa_rotulo)
-    + (r.candidato.validacao === 'pendente' ? '<br><strong>Confirmação pendente:</strong> confirme o código enviado ao seu contato (ou aguarde a validação do RH).' : '') + '</p>'
-    + '<p class="meta">Etapas: ' + r.etapas.map(e => esc(e.rotulo)).join(' → ') + '</p>'
-    + '<h2>Alterar meus dados</h2>'
-    + '<label>Nome completo *<input id="dNome" maxlength="160" value="' + esc(r.candidato.nome) + '"></label>'
-    + '<label>E-mail *<input id="dEmail" type="email" maxlength="254" value="' + esc(r.candidato.email) + '"></label>'
-    + '<label>Telefone / WhatsApp<input id="dTelefone" maxlength="30" placeholder="(41) 99999-9999" value="' + esc(r.candidato.telefone || '') + '"></label>'
-    + '<label>Observação<textarea id="dObservacao" rows="3" maxlength="1000" placeholder="Ex.: melhor horário para contato, disponibilidade…">' + esc(r.candidato.observacao || '') + '</textarea></label>'
-    + '<button onclick="salvarMeusDados()">Salvar meus dados</button><p id="msgDados" style="font-weight:600"></p>'
-    + '<h2>Meus testes</h2>'
+    + '<div class="grid"><div class="campo"><label>Vaga</label><div>' + esc(r.vaga ? r.vaga.cargo : '—') + '</div></div>'
+    + '<div class="campo"><label>Status</label><div>' + esc(r.candidato.etapa_rotulo) + '</div></div></div>'
+    + (r.candidato.validacao === 'pendente' ? '<p><strong>Confirmação pendente:</strong> confirme o código enviado ao seu contato (ou aguarde a validação do RH).</p>' : '')
+    + '<label class="check"><input type="checkbox" checked disabled> <span><strong>Já estou candidatado</strong> a esta vaga.</span></label>'
+    + '<p class="meta">Etapas: ' + r.etapas.map(e => esc(e.rotulo)).join(' → ') + '</p></div>'
+
+    + '<div class="card"><h2>Alterar meus dados</h2>'
+    + '<div class="grid">'
+    + '<div class="campo"><label>Nome completo *</label><input id="dNome" maxlength="160" value="' + esc(r.candidato.nome) + '"></div>'
+    + '<div class="campo"><label>E-mail *</label><input id="dEmail" type="email" maxlength="254" value="' + esc(r.candidato.email) + '"></div>'
+    + '<div class="campo"><label>Telefone / WhatsApp</label><input id="dTelefone" maxlength="30" placeholder="(41) 99999-9999" value="' + esc(r.candidato.telefone || '') + '"></div>'
+    + '</div>'
+    + '<div class="campo" style="margin-top:16px"><label>Observação</label><textarea id="dObservacao" rows="3" maxlength="1000" placeholder="Ex.: melhor horário para contato, disponibilidade…">' + esc(r.candidato.observacao || '') + '</textarea></div>'
+    + '<button onclick="salvarMeusDados()">Salvar meus dados</button>'
+    + '<div class="salvo" id="salvoDados"></div><p class="erro" id="msgDados"></p></div>'
+
+    + '<div class="card"><h2>Meus testes</h2>'
     + (r.testes.length ? r.testes.map(t => '<p>' + esc(t.teste_titulo) + ' — ' + esc(t.status)
         + (t.status === 'respondido' && t.nota !== null ? ' · nota ' + t.nota : '')
-        + (t.link ? ' · <a href="' + esc(t.link) + '">Responder teste</a>' : '') + '</p>').join('')
+        + (t.link ? ' · <a href="' + esc(t.link) + '">Responder teste</a>' : '')
+        + (t.entrevista ? '<br><strong>Entrevista agendada:</strong> ' + esc(new Date(t.entrevista.data).toLocaleString('pt-BR')) + ' com ' + esc(t.entrevista.entrevistador || 'nossa equipe') : '') + '</p>').join('')
       : '<p class="meta">Nenhum teste aplicado ainda. Quando o RH aplicar, o link aparece aqui.</p>')
-    + '<h2>Meus documentos</h2><p class="meta">Anexe currículo/certificados (até 5 por vez, ~500 KB cada). Só o RH desta empresa acessa.</p>'
-    + '<input type="file" id="docs" multiple accept=".pdf,.txt,.doc,.docx,.jpg,.jpeg,.png"><br><button onclick="enviarDocs()">Anexar documentos</button><p id="msgDocs" style="font-weight:600"></p>'
-    + '<h2>Notificações</h2>'
-    + '<label><input type="checkbox" id="nNovas" ' + (n.novas_vagas ? 'checked' : '') + '> Avisar de novas vagas desta empresa</label>'
-    + '<label><input type="checkbox" id="nStatus" ' + (n.status_candidatura ? 'checked' : '') + '> Avisar quando o status da minha candidatura mudar</label>'
-    + '<label>Canal: <select id="nCanal"><option value="email"' + (n.canal !== 'whatsapp' ? ' selected' : '') + '>E-mail</option><option value="whatsapp"' + (n.canal === 'whatsapp' ? ' selected' : '') + '>Celular/WhatsApp</option></select></label>'
-    + '<button onclick="salvarNotif()">Salvar notificações</button><p id="msg" style="font-weight:600"></p>'
-    + '<p class="meta">Desligar vale na hora: desmarque tudo e salve. Se o canal não estiver configurado na empresa, o aviso fica registrado aqui sem fingir envio.</p>'
-    + (r.avisos.length ? '<h2>Avisos registrados</h2>' + r.avisos.map(a => '<p class="meta">' + esc(a.titulo) + ' — ' + esc(a.status) + (a.motivo ? ' (' + esc(a.motivo) + ')' : '') + '</p>').join('') : '');
+    + '</div>'
+
+    + '<div class="card"><h2>Meus documentos</h2>'
+    + (docs.length
+        ? docs.map(d => '<div class="doc"><div><strong>' + esc(d.nome) + '</strong><br><span class="meta">' + esc(d.tipo || 'documento') + '</span></div>'
+            + '<div class="acoes"><label class="meta">Trocar: <input type="file" id="trocar-' + esc(d.id) + '" accept=".pdf,.txt,.doc,.docx,.jpg,.jpeg,.png" style="width:auto"></label>'
+            + '<button class="secundario pequeno" onclick="trocarDoc(\'' + esc(d.id) + '\')">Trocar documento</button>'
+            + '<button class="perigo pequeno" onclick="excluirDoc(\'' + esc(d.id) + '\',\'' + esc(d.nome) + '\')">Excluir documento</button></div></div>').join('')
+        : '<p class="meta">Você ainda não tem documento anexado.</p>')
+    + '<div class="campo" style="margin-top:16px"><label>' + (docs.length ? 'Adicionar documento' : 'Anexar documento') + ' (currículo/certificados, até 5 por vez, ~500 KB cada). Só o RH desta empresa acessa.</label>'
+    + '<input type="file" id="docs" multiple accept=".pdf,.txt,.doc,.docx,.jpg,.jpeg,.png"></div>'
+    + '<button onclick="enviarDocs()">' + (docs.length ? 'Adicionar documento' : 'Anexar documento') + '</button>'
+    + '<div class="salvo" id="salvoDocs"></div><p class="erro" id="msgDocs"></p></div>'
+
+    + '<div class="card"><h2>Notificações</h2>'
+    + '<label class="check"><input type="checkbox" id="nNovas" ' + (n.novas_vagas ? 'checked' : '') + '> <span>Avisar de novas vagas desta empresa</span></label>'
+    + '<label class="check"><input type="checkbox" id="nStatus" ' + (n.status_candidatura ? 'checked' : '') + '> <span>Avisar quando o status da minha candidatura mudar</span></label>'
+    + '<div class="campo"><label>Canal</label><select id="nCanal"><option value="email"' + (n.canal !== 'whatsapp' ? ' selected' : '') + '>E-mail</option><option value="whatsapp"' + (n.canal === 'whatsapp' ? ' selected' : '') + '>Celular/WhatsApp</option></select></div>'
+    + '<button onclick="salvarNotif()">Salvar notificações</button>'
+    + '<div class="salvo" id="salvoNotif"></div><p class="erro" id="msg"></p>'
+    + '<p class="meta">Desligar vale na hora: desmarque tudo e salve. Se o canal não estiver configurado na empresa, o aviso fica registrado aqui sem fingir envio.</p></div>'
+    + (r.avisos.length ? '<div class="card"><h2>Avisos registrados</h2>' + r.avisos.map(a => '<p class="meta">' + esc(a.titulo) + ' — ' + esc(a.status) + (a.motivo ? ' (' + esc(a.motivo) + ')' : '') + '</p>').join('') + '</div>' : '')
+    + '<div class="topo"><button class="secundario" onclick="voltar()">← Voltar</button>'
+    + '<button class="secundario" onclick="sair()">Sair da candidatura</button></div>';
 }
 async function salvarMeusDados(){
   const r = await fetch('/api/publico/candidato/' + encodeURIComponent(token) + '/meus-dados',
     { method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({ nome: document.getElementById('dNome').value, email: document.getElementById('dEmail').value, telefone: document.getElementById('dTelefone').value, observacao: document.getElementById('dObservacao').value }) }).then(x => x.json()).catch(() => null);
-  document.getElementById('msgDados').textContent = (r && (r.mensagem || r.erro)) || 'Não foi possível salvar seus dados.';
-  if(r && r.sucesso) setTimeout(carregar, 800);
+  if(r && r.sucesso){ mostrarSalvo('salvoDados', 'Salvo! ' + (r.mensagem || 'Seus dados foram atualizados.')); document.getElementById('msgDados').textContent=''; setTimeout(carregar, 900); }
+  else document.getElementById('msgDados').textContent = (r && r.erro) || 'Não foi possível salvar seus dados.';
 }
-
 async function salvarNotif(){
   const novas = document.getElementById('nNovas').checked, status = document.getElementById('nStatus').checked;
   const r = await fetch('/api/publico/candidato/' + encodeURIComponent(token) + '/notificacoes',
     { method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({ ativo: novas || status, novas_vagas: novas, status_candidatura: status, canal: document.getElementById('nCanal').value }) }).then(x => x.json()).catch(() => null);
-  document.getElementById('msg').textContent = (r && (r.mensagem || r.erro)) || 'Não foi possível salvar.';
+  if(r && r.sucesso){ mostrarSalvo('salvoNotif', 'Salvo! ' + (r.mensagem || '')); document.getElementById('msg').textContent=''; }
+  else document.getElementById('msg').textContent = (r && r.erro) || 'Não foi possível salvar.';
 }
-async function salvarBanco(){
-  const r = await fetch('/api/publico/candidato/' + encodeURIComponent(token) + '/banco-talentos',
-    { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ opt_in: document.getElementById('bancoOptIn').checked }) }).then(x => x.json()).catch(() => null);
-  document.getElementById('msgBanco').textContent = (r && (r.mensagem || r.erro)) || 'Não foi possível salvar.';
-  if(r && r.sucesso) setTimeout(carregar, 800);
-}
-async function enviarDocs(){
-  const arquivos = document.getElementById('docs').files;
-  const msg = document.getElementById('msgDocs');
-  if(!arquivos.length){ msg.textContent = 'Escolha pelo menos um arquivo.'; return; }
+async function lerDocs(arquivos, msg){
   const documentos = [];
   for(const doc of arquivos){
-    if(doc.size > 520000){ msg.textContent = 'Documento muito grande: ' + doc.name; return; }
+    if(doc.size > 520000){ msg.textContent = 'Documento muito grande: ' + doc.name; return null; }
     const buf = await doc.arrayBuffer(); let bin=''; const bytes=new Uint8Array(buf);
     for(let i=0;i<bytes.length;i+=8192) bin += String.fromCharCode.apply(null, bytes.subarray(i,i+8192));
     documentos.push({ tipo:'certificado/documento', nome: doc.name, dados_base64: btoa(bin) });
   }
+  return documentos;
+}
+async function enviarDocs(){
+  const arquivos = document.getElementById('docs').files;
+  const msg = document.getElementById('msgDocs');
+  if(!arquivos.length){ msg.textContent = 'Escolha pelo menos um arquivo para anexar.'; return; }
+  const documentos = await lerDocs(arquivos, msg);
+  if(!documentos) return;
   const r = await fetch('/api/publico/candidato/' + encodeURIComponent(token) + '/documentos',
     { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ documentos }) }).then(x => x.json()).catch(() => null);
-  msg.textContent = (r && (r.mensagem || r.erro)) || 'Não foi possível anexar.';
+  if(r && r.sucesso){ mostrarSalvo('salvoDocs', 'Salvo! ' + (r.mensagem || 'Documento anexado.')); msg.textContent=''; setTimeout(carregar, 900); }
+  else msg.textContent = (r && r.erro) || 'Não foi possível anexar.';
+}
+async function trocarDoc(id){
+  const input = document.getElementById('trocar-' + id);
+  const msg = document.getElementById('msgDocs');
+  if(!input || !input.files.length){ msg.textContent = 'Escolha o novo arquivo para trocar o documento.'; return; }
+  const documentos = await lerDocs([input.files[0]], msg);
+  if(!documentos) return;
+  const r = await fetch('/api/publico/candidato/' + encodeURIComponent(token) + '/documentos',
+    { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ documentos, substituir_id: id }) }).then(x => x.json()).catch(() => null);
+  if(r && r.sucesso){ mostrarSalvo('salvoDocs', 'Salvo! ' + (r.mensagem || 'Documento trocado.')); msg.textContent=''; setTimeout(carregar, 900); }
+  else msg.textContent = (r && r.erro) || 'Não foi possível trocar.';
+}
+async function excluirDoc(id, nome){
+  if(!confirm('Excluir o documento "' + nome + '"?')) return;
+  const msg = document.getElementById('msgDocs');
+  const r = await fetch('/api/publico/candidato/' + encodeURIComponent(token) + '/documentos/apagar',
+    { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ id }) }).then(x => x.json()).catch(() => null);
+  if(r && r.sucesso){ mostrarSalvo('salvoDocs', 'Salvo! ' + (r.mensagem || 'Documento excluído.')); msg.textContent=''; setTimeout(carregar, 900); }
+  else msg.textContent = (r && r.erro) || 'Não foi possível excluir.';
 }
 carregar();
 </script>

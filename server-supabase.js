@@ -19629,7 +19629,7 @@ function resumoRecrutamento(acesso) {
     testes: estado.testes.map(t => ({ ...t })).reverse(),
     aplicacoes: estado.aplicacoes.map(a => { const { token_hash, token_candidato, ...resto } = a; return resto; }).reverse(),
     liberacoes_rh: acesso.ehAdm ? estado.liberacoes_rh : [],
-    funcionarios: acesso.ehAdm ? funcionariosConectorIa(acesso.empresa) : [],
+    funcionarios: funcionariosConectorIa(acesso.empresa),
     unidades: daEmpresa(acesso.empresa.id, DB.unidades || []).filter(u => u.ativo !== false).map(u => ({ id: u.id, nome: u.nome || ('Unidade ' + u.id) })),
     contratados: estado.candidatos.filter(c => c.situacao === 'contratado').map(c => ({ nome: c.nome, funcionario_matricula: c.funcionario_matricula || null, vaga_id: c.vaga_id })),
     auditoria: [...estado.auditoria].reverse().slice(0, 100)
@@ -19985,6 +19985,82 @@ app.post('/api/recrutamento/aplicacoes', async (req, res) => {
     const { token_hash, token_candidato, ...publica } = aplicacao;
     return { estado, mensagem: 'Teste aplicado. Envie o link único ao candidato (mostrado uma vez).', extra: { aplicacao: publica, link_teste: '/teste/' + tokenGerado } };
   });
+});
+// Sequencia do teste (Leandro 21/12): respondido -> administrador ve a
+// nota e VALIDA a nota -> na sequencia agenda a entrevista (data +
+// funcionario entrevistador). Entrevistador recebe mensagem (post-it
+// dele) e o compromisso entra na agenda dele; candidato ve no portal e
+// recebe WhatsApp/e-mail conforme o checkbox/canal que ele marcou.
+app.post('/api/recrutamento/aplicacoes/:id/validar-nota', async (req, res) => {
+  const acesso = acessoRecrutamento(req, res);
+  if (!acesso) return;
+  await responderMutacaoRecrutamento(res, acesso.empresa.id, (estado) => {
+    const aplicacao = estado.aplicacoes.find(a => a.id === req.params.id);
+    if (!aplicacao) return { erro: 'Aplicação de teste não encontrada nesta empresa.', status: 404 };
+    if (aplicacao.status !== 'respondido') return { erro: 'Este teste ainda não foi respondido — a nota só valida depois da resposta do candidato.', status: 409 };
+    if (aplicacao.nota_validada) return { erro: 'A nota deste teste já foi validada. Agora agende a entrevista.', status: 409 };
+    const cand = estado.candidatos.find(c => c.id === aplicacao.candidato_id);
+    const teste = estado.testes.find(t => t.id === aplicacao.teste_id);
+    aplicacao.nota_validada = { em: agora(), por: acesso.ator, nota: aplicacao.nota };
+    if (cand) { cand.historico = cand.historico || []; cand.historico.push({ em: agora(), ator: acesso.ator, acao: 'nota_validada', detalhe: (teste ? teste.titulo : 'Teste') + (aplicacao.nota === null ? ' — dissertativa lida e validada' : ' — nota ' + aplicacao.nota + ' validada') }); }
+    recrutamento.auditar(estado, acesso.ator, 'nota_validada', (cand ? cand.nome : 'candidato') + (aplicacao.nota === null ? ' (dissertativa)' : ' nota ' + aplicacao.nota), agora());
+    const { token_hash, token_candidato, ...publica } = aplicacao;
+    return { estado, mensagem: 'Nota validada. Agora agende a entrevista: data e funcionário entrevistador.', extra: { aplicacao: publica } };
+  });
+});
+app.post('/api/recrutamento/aplicacoes/:id/agendar-entrevista', async (req, res) => {
+  const acesso = acessoRecrutamento(req, res);
+  if (!acesso) return;
+  const corpo = (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) ? req.body : {};
+  const dataBruta = corpo.data_entrevista;
+  if (typeof dataBruta !== 'string' || !dataBruta.trim()) return res.status(400).json({ sucesso: false, erro: 'Informe a data e o horário da entrevista.' });
+  const quando = new Date(dataBruta.trim());
+  if (Number.isNaN(quando.getTime())) return res.status(400).json({ sucesso: false, erro: 'Data da entrevista inválida — informe data e horário.' });
+  if (quando.getTime() <= Date.now()) return res.status(400).json({ sucesso: false, erro: 'A entrevista precisa ser agendada para uma data/horário futuro.' });
+  const funcionarioIdBruto = corpo.funcionario_id;
+  if ((typeof funcionarioIdBruto !== 'string' && typeof funcionarioIdBruto !== 'number') || !String(funcionarioIdBruto).trim()) {
+    return res.status(400).json({ sucesso: false, erro: 'Selecione o funcionário que vai fazer a entrevista.' });
+  }
+  const funcionario = daEmpresa(acesso.empresa.id, DB.funcionarios || []).find(f => String(f.id) === String(funcionarioIdBruto).trim() && String(f.status || '').toUpperCase() !== 'INATIVO');
+  if (!funcionario) return res.status(404).json({ sucesso: false, erro: 'Funcionário entrevistador não encontrado nesta empresa.' });
+  let avisoCandidato = null;
+  await responderMutacaoRecrutamento(res, acesso.empresa.id, (estado) => {
+    const aplicacao = estado.aplicacoes.find(a => a.id === req.params.id);
+    if (!aplicacao) return { erro: 'Aplicação de teste não encontrada nesta empresa.', status: 404 };
+    if (aplicacao.status !== 'respondido') return { erro: 'Este teste ainda não foi respondido — primeiro o candidato responde, depois valida a nota e agenda a entrevista.', status: 409 };
+    if (!aplicacao.nota_validada) return { erro: 'Valide a nota do teste primeiro — a entrevista agenda na sequência da nota validada.', status: 409 };
+    const cand = estado.candidatos.find(c => c.id === aplicacao.candidato_id);
+    if (!cand) return { erro: 'Candidato não encontrado nesta empresa.', status: 404 };
+    const vaga = estado.vagas.find(v => v.id === cand.vaga_id);
+    const reagendamento = !!aplicacao.entrevista;
+    const dataISO = quando.toISOString();
+    aplicacao.entrevista = { data: dataISO, funcionario_id: String(funcionario.id), funcionario_nome: funcionario.nome || null, funcionario_matricula: funcionario.matricula || null, agendada_em: agora(), agendada_por: acesso.ator };
+    if (!estado.etapas.find(e => e.id === 'entrevista')) {
+      const pos = estado.etapas.findIndex(e => ['proposta', 'contratado', 'reprovado'].includes(e.id));
+      estado.etapas.splice(pos < 0 ? estado.etapas.length : pos, 0, { id: 'entrevista', rotulo: 'Entrevista' });
+    }
+    if (cand.situacao !== 'contratado') cand.etapa = 'entrevista';
+    cand.historico = cand.historico || [];
+    cand.historico.push({ em: agora(), ator: acesso.ator, acao: reagendamento ? 'entrevista_reagendada' : 'entrevista_agendada', detalhe: 'Entrevista em ' + dataISO + ' com ' + (funcionario.nome || funcionario.matricula || 'funcionário') });
+    recrutamento.auditar(estado, acesso.ator, reagendamento ? 'entrevista_reagendada' : 'entrevista_agendada', cand.nome + ' em ' + dataISO + ' com ' + (funcionario.nome || funcionario.matricula || ''), agora());
+    avisoCandidato = { id: cand.id, email: cand.email, notificacoes: cand.notificacoes };
+    const { token_hash, token_candidato, ...publica } = aplicacao;
+    return { estado, mensagem: (reagendamento ? 'Entrevista reagendada' : 'Entrevista agendada') + ' para ' + quando.toLocaleString('pt-BR') + ' com ' + (funcionario.nome || 'o funcionário selecionado') + '. Ele recebeu a mensagem e o compromisso entrou na agenda dele; o candidato vê no portal.', extra: { aplicacao: publica, entrevista: aplicacao.entrevista } };
+  });
+  // Efeitos fora do estado do recrutamento, so se gravou (avisoCandidato
+  // preenchido): agenda + mensagem do entrevistador e aviso ao candidato
+  // pelo canal do checkbox dele (status da candidatura).
+  if (avisoCandidato) {
+    const quandoTxt = quando.toLocaleString('pt-BR');
+    const candNome = (lerEstadoRecrutamento(acesso.empresa.id).candidatos.find(c => c.id === avisoCandidato.id) || {}).nome || 'candidato';
+    DB.agenda = DB.agenda || [];
+    DB.agenda = DB.agenda.filter(i => !(i.origem === 'entrevista_recrutamento' && i.aplicacao_id === req.params.id && Number(i.empresa_id || EMPRESA_PADRAO) === Number(acesso.empresa.id)));
+    DB.agenda.push({ id: nextId('agenda'), empresa_id: Number(acesso.empresa.id), usuario: funcionario.matricula || '', titulo: 'Entrevista: ' + candNome, data_hora: quando.toISOString(), descricao: 'Entrevista de recrutamento com ' + candNome + ' em ' + quandoTxt + '. Agendada por ' + (acesso.ator.nome || 'RH') + '.', origem: 'entrevista_recrutamento', aplicacao_id: req.params.id, criado_em: agora() });
+    DB.post_its = DB.post_its || [];
+    DB.post_its.push({ id: nextId('post_its'), empresa_id: Number(acesso.empresa.id), usuario: funcionario.matricula || '', titulo: 'Entrevista agendada: ' + candNome, texto: 'Você foi selecionado para entrevistar ' + candNome + ' em ' + quandoTxt + '. O compromisso já está na sua agenda.', cor: 'azul', origem: 'entrevista_recrutamento', aplicacao_id: req.params.id, criado_em: agora() });
+    saveDB();
+    notificarCandidato(acesso.empresa.id, avisoCandidato, 'status_candidatura', 'Entrevista agendada', 'Sua entrevista foi agendada para ' + quandoTxt + ' com ' + (funcionario.nome || 'nossa equipe') + '. Veja os detalhes na sua área do candidato. Para desligar estes avisos, use a área do candidato.');
+  }
 });
 app.post('/api/recrutamento/liberacoes', async (req, res) => {
   const acesso = acessoRecrutamento(req, res, true);
@@ -20954,8 +21030,9 @@ app.get('/api/publico/vagas/:empresa/candidato/minhas-candidaturas', (req, res) 
   const candidaturas = estado.candidatos.filter(c => c.conta_id === conta.id || c.email === conta.email).map(c => {
     const vaga = estado.vagas.find(v => v.id === c.vaga_id);
     const etapa = estado.etapas.find(e => e.id === c.etapa);
-    return { id: c.id, vaga_id: c.vaga_id, cargo: vaga ? vaga.cargo : 'Vaga', area: vaga ? (vaga.area || '') : '', etapa: c.etapa, etapa_rotulo: etapa ? etapa.rotulo : c.etapa, situacao: c.situacao || 'em_processo', validacao: c.validacao ? c.validacao.status : 'confirmado', criado_em: c.criado_em, atualizado_em: c.atualizado_em || c.criado_em, area_candidato: c.area_token ? '/candidato/' + c.area_token : null,
-      testes: estado.aplicacoes.filter(a => a.candidato_id === c.id).map(a => { const t = estado.testes.find(x => x.id === a.teste_id); return { teste_titulo: t ? t.titulo : 'Teste', status: a.status, nota: a.status === 'respondido' ? a.nota : null, link: a.status === 'aguardando' && a.token_candidato ? '/teste/' + a.token_candidato : null }; }) };
+    return { id: c.id, vaga_id: c.vaga_id, cargo: vaga ? vaga.cargo : 'Vaga', area: vaga ? (vaga.area || '') : '', etapa: c.etapa, etapa_rotulo: etapa ? etapa.rotulo : c.etapa, situacao: c.situacao || 'em_processo', validacao: c.validacao ? c.validacao.status : 'confirmado', criado_em: c.criado_em, atualizado_em: c.atualizado_em || c.criado_em, area_candidato: c.area_token ? '/candidato/' + c.area_token : null, ja_candidatado: true,
+      documentos: (c.documentos || []).map(d => ({ id: d.id, tipo: d.tipo, nome: d.nome, tamanho: d.tamanho })),
+      testes: estado.aplicacoes.filter(a => a.candidato_id === c.id).map(a => { const t = estado.testes.find(x => x.id === a.teste_id); return { teste_titulo: t ? t.titulo : 'Teste', status: a.status, nota: a.status === 'respondido' ? a.nota : null, nota_validada: !!a.nota_validada, entrevista: a.entrevista ? { data: a.entrevista.data, entrevistador: a.entrevista.funcionario_nome } : null, link: a.status === 'aguardando' && a.token_candidato ? '/teste/' + a.token_candidato : null }; }) };
   }).reverse();
   res.json({ sucesso: true, empresa_nome: nomePublicoEmpresa(empresaId), conta: contaCandidatoPublica(conta), candidaturas });
 });
@@ -21240,8 +21317,12 @@ app.get('/api/publico/candidato/:token', (req, res) => {
     etapas: estado.etapas,
     testes: estado.aplicacoes.filter(a => a.candidato_id === cand.id).map(a => {
       const teste = estado.testes.find(t => t.id === a.teste_id);
-      return { id: a.id, teste_titulo: teste ? teste.titulo : 'Teste', status: a.status, expira_em: a.expira_em, nota: a.status === 'respondido' ? a.nota : null, link: a.status === 'aguardando' && a.token_candidato ? '/teste/' + a.token_candidato : null };
+      return { id: a.id, teste_titulo: teste ? teste.titulo : 'Teste', status: a.status, expira_em: a.expira_em, nota: a.status === 'respondido' ? a.nota : null, nota_validada: !!a.nota_validada, entrevista: a.entrevista ? { data: a.entrevista.data, entrevistador: a.entrevista.funcionario_nome } : null, link: a.status === 'aguardando' && a.token_candidato ? '/teste/' + a.token_candidato : null };
     }),
+    ja_candidatado: true,
+    link_vagas: '/vagas/' + achado.empresaId,
+    documentos: (cand.documentos || []).map(d => ({ id: d.id, tipo: d.tipo, nome: d.nome, tamanho: d.tamanho })),
+    curriculo_arquivo: cand.curriculo_arquivo ? { nome: cand.curriculo_arquivo.nome, tamanho: cand.curriculo_arquivo.tamanho } : null,
     notificacoes: cand.notificacoes || { ativo: false, novas_vagas: false, status_candidatura: false, canal: 'email' },
     avisos: (cand.avisos || []).slice(-20).reverse()
   });
@@ -21333,17 +21414,43 @@ app.post('/api/publico/candidato/:token/documentos', async (req, res) => {
     const r = await mutarEstadoRecrutamento(achado.empresaId, (estado) => {
       const cand = estado.candidatos.find(c => c.id === achado.cand.id);
       if (!cand) return { erro: 'Candidato não encontrado.', status: 404 };
-      if ((cand.documentos || []).length + validacao.candidato.documentos.length > 10) {
-        return { erro: 'Limite de 10 documentos por candidato atingido — você já tem ' + (cand.documentos || []).length + '. Envie só os que faltam ou fale com o RH. Nada foi anexado agora.', status: 409 };
+      const substituirId = req.body && typeof req.body.substituir_id === 'string' ? req.body.substituir_id : '';
+      let atuais = cand.documentos || [];
+      if (substituirId) {
+        if (!atuais.some(d => d.id === substituirId)) return { erro: 'Documento a trocar não encontrado. Nada foi alterado.', status: 404 };
+        atuais = atuais.filter(d => d.id !== substituirId);
       }
-      cand.documentos = [...(cand.documentos || []), ...validacao.candidato.documentos];
+      if (atuais.length + validacao.candidato.documentos.length > 10) {
+        return { erro: 'Limite de 10 documentos por candidato atingido — você já tem ' + atuais.length + '. Envie só os que faltam ou fale com o RH. Nada foi anexado agora.', status: 409 };
+      }
+      cand.documentos = [...atuais, ...validacao.candidato.documentos];
       cand.historico = cand.historico || [];
-      cand.historico.push({ em: agora(), ator: null, acao: 'documentos', detalhe: validacao.candidato.documentos.map(d => d.nome).join(', ') });
-      return { estado, mensagem: 'Documento(s) anexado(s). Só o RH desta empresa acessa.' };
+      cand.historico.push({ em: agora(), ator: null, acao: substituirId ? 'documento_trocado' : 'documentos', detalhe: validacao.candidato.documentos.map(d => d.nome).join(', ') });
+      return { estado, mensagem: substituirId ? 'Documento trocado. Só o RH desta empresa acessa.' : 'Documento(s) anexado(s). Só o RH desta empresa acessa.', extra: { documentos: cand.documentos.map(d => ({ id: d.id, tipo: d.tipo, nome: d.nome, tamanho: d.tamanho })) } };
     });
     if (r && r.erro) return res.status(r.status || 400).json({ sucesso: false, erro: r.erro });
-    return res.json({ sucesso: true, mensagem: r.mensagem });
+    return res.json({ sucesso: true, mensagem: r.mensagem, ...(r.extra || {}) });
   } catch (e) { return res.status(503).json({ sucesso: false, erro: 'Não foi possível anexar agora.' }); }
+});
+app.post('/api/publico/candidato/:token/documentos/apagar', async (req, res) => {
+  const achado = localizarCandidatoPorToken(req.params.token);
+  if (!achado) return res.status(404).json({ sucesso: false, erro: 'Área do candidato não encontrada.' });
+  const id = req.body && typeof req.body.id === 'string' ? req.body.id : '';
+  if (!id) return res.status(400).json({ sucesso: false, erro: 'Informe qual documento excluir.' });
+  try {
+    const r = await mutarEstadoRecrutamento(achado.empresaId, (estado) => {
+      const cand = estado.candidatos.find(c => c.id === achado.cand.id);
+      if (!cand) return { erro: 'Candidato não encontrado.', status: 404 };
+      const doc = (cand.documentos || []).find(d => d.id === id);
+      if (!doc) return { erro: 'Documento não encontrado. Nada foi excluído.', status: 404 };
+      cand.documentos = (cand.documentos || []).filter(d => d.id !== id);
+      cand.historico = cand.historico || [];
+      cand.historico.push({ em: agora(), ator: null, acao: 'documento_excluido', detalhe: doc.nome });
+      return { estado, mensagem: 'Documento excluído.', extra: { documentos: cand.documentos.map(d => ({ id: d.id, tipo: d.tipo, nome: d.nome, tamanho: d.tamanho })) } };
+    });
+    if (r && r.erro) return res.status(r.status || 400).json({ sucesso: false, erro: r.erro });
+    return res.json({ sucesso: true, mensagem: r.mensagem, ...(r.extra || {}) });
+  } catch (e) { return res.status(503).json({ sucesso: false, erro: 'Não foi possível excluir agora.' }); }
 });
 
 // Chat do painel: registra o atendimento no ERP e NUNCA envia pelo WhatsApp.

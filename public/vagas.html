@@ -9,13 +9,13 @@ body{font-family:system-ui,Arial,sans-serif;background:#eaf3fe;color:#12233d;mar
 .wrap{max-width:860px;margin:0 auto}h1{color:#0b2a52}.card{background:#fff;border-radius:14px;padding:18px;margin:14px 0;box-shadow:0 2px 10px rgba(0,0,0,.08)}
 label{display:block;font-size:13px;font-weight:600;margin:10px 0 4px}input,textarea{width:100%;box-sizing:border-box;padding:10px;border:1px solid #c9d6ea;border-radius:8px}
 button{background:#0b5cad;color:#fff;border:0;border-radius:9px;padding:11px 18px;font-weight:700;cursor:pointer;margin-top:12px}
-.meta{color:#48607f;font-size:14px}.msg{margin-top:12px;font-weight:600}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px}.campo label{margin-top:0}.campo div{padding:10px;border:1px solid #e1eaf6;border-radius:8px;background:#f8fbff}.conta-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:22px}
+.meta{color:#48607f;font-size:14px}.msg{margin-top:12px;font-weight:600}.salvo{display:none;background:#e6f6ec;border:1px solid #9fd8b4;color:#14532d;border-radius:10px;padding:12px 14px;font-weight:700;margin-top:14px}.check{display:flex;gap:10px;align-items:flex-start;background:#f8fbff;border:1px solid #e1eaf6;border-radius:10px;padding:12px;margin:12px 0}.check input{width:auto;margin-top:2px}button.secundario{background:#eef4fc;color:#0b5cad;border:1px solid #bcd3f2}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px}.campo label{margin-top:0}.campo div{padding:10px;border:1px solid #e1eaf6;border-radius:8px;background:#f8fbff}.conta-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:22px}
 </style>
 </head>
 <body><div class="wrap">
 <h1 id="titulo">Vagas abertas</h1>
 <p class="meta">Primeiro crie sua conta de candidato e entre. Depois clique na vaga, candidate-se e acompanhe em <strong>Minhas candidaturas</strong>.</p>
-<div class="card" id="contaBox"></div>
+<p><button type="button" class="secundario" onclick="history.length>1?history.back():location.href='/'">← Voltar</button></p><div class="card" id="contaBox"></div>
 <div class="card" id="minhasBox" style="display:none"></div>
 <div id="lista">Carregando vagas…</div>
 </div>
@@ -24,7 +24,7 @@ const empresa = decodeURIComponent(location.pathname.split('/')[2] || '1');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 const chaveToken = 'lca_candidato_token_' + empresa;
-let contaAtual = null;
+let contaAtual = null; let vagasJaCandidatado = new Set();
 const tokenCandidato = () => localStorage.getItem(chaveToken) || '';
 function desenharConta(){
   const box = document.getElementById('contaBox');
@@ -36,7 +36,7 @@ function desenharConta(){
       + '<div><label>E-mail *</label><input name="email" type="email" required maxlength="254" value="' + esc(contaAtual.email) + '"></div>'
       + '<div><label>Telefone / WhatsApp</label><input name="telefone" maxlength="30" placeholder="(41) 99999-9999" value="' + esc(contaAtual.telefone || '') + '"></div></div>'
       + '<label>Observação</label><textarea name="observacao" rows="3" maxlength="1000" placeholder="Ex.: melhor horário para contato, disponibilidade…">' + esc(contaAtual.observacao || '') + '</textarea>'
-      + '<button type="submit">Salvar meus dados</button><div class="msg" id="msgMeusDados"></div></form>';
+      +  '<button type="submit">Salvar meus dados</button><div class="salvo" id="salvoMeusDados"></div><div class="msg" id="msgMeusDados"></div></form>';
     return;
   }
   box.innerHTML = `<h2>Conta do candidato</h2><div class="conta-grid">
@@ -64,15 +64,15 @@ async function salvarMeusDados(ev){ ev.preventDefault(); const f=ev.target,msg=d
   const r=await fetch('/api/publico/vagas/'+encodeURIComponent(empresa)+'/candidato/meus-dados',{method:'POST',headers:{'Content-Type':'application/json','x-candidato-token':tokenCandidato()},body:JSON.stringify({nome:f.nome.value,email:f.email.value,telefone:f.telefone.value,observacao:f.observacao.value})}).then(x=>x.json()).catch(()=>null);
   if(!r||!r.sucesso){msg.textContent=(r&&r.erro)||'Não foi possível salvar seus dados.';return false;}
   contaAtual=r.conta; desenharConta(); carregar(); carregarMinhas();
-  const m=document.getElementById('msgMeusDados'); if(m) m.textContent=r.mensagem; return false; }
+  const m=document.getElementById('salvoMeusDados'); if(m){ m.textContent='✓ Salvo! '+(r.mensagem||'Seus dados foram atualizados.'); m.style.display='block'; } return false; }
 
-function sairCandidato(){ localStorage.removeItem(chaveToken); contaAtual=null; document.getElementById('minhasBox').style.display='none'; desenharConta(); carregar(); }
+function sairCandidato(){ localStorage.removeItem(chaveToken); contaAtual=null; vagasJaCandidatado=new Set(); document.getElementById('minhasBox').style.display='none'; desenharConta(); carregar(); }
 async function carregarMinhas(){
   const box=document.getElementById('minhasBox'); if(!tokenCandidato()){box.style.display='none';return;}
   const r=await fetch('/api/publico/vagas/'+encodeURIComponent(empresa)+'/candidato/minhas-candidaturas',{headers:{'x-candidato-token':tokenCandidato()}}).then(x=>x.json()).catch(()=>null);
   box.style.display='block';
   if(!r||!r.sucesso){box.innerHTML='<h2>Minhas candidaturas</h2><p>'+esc((r&&r.erro)||'Entre como candidato.')+'</p>';return;}
-  contaAtual=r.conta; desenharConta();
+  contaAtual=r.conta; vagasJaCandidatado=new Set(r.candidaturas.map(c=>String(c.vaga_id))); desenharConta(); carregar();
   box.innerHTML='<h2>Minhas candidaturas — acompanhamento</h2>'+(r.candidaturas.length?r.candidaturas.map(c=>'<div class="card" style="box-shadow:none;border:1px solid #e1eaf6"><div class="grid"><div class="campo"><label>Vaga</label><div><strong>'+esc(c.cargo)+'</strong></div></div><div class="campo"><label>Etapa</label><div>'+esc(c.etapa_rotulo)+'</div></div><div class="campo"><label>Situação</label><div>'+esc(c.situacao)+'</div></div><div class="campo"><label>Confirmação</label><div>'+(c.validacao==='pendente'?'pendente':'confirmada')+'</div></div></div>'+(c.area_candidato?'<p><a href="'+esc(c.area_candidato)+'"><strong>Acompanhar minha candidatura</strong></a></p>':'')+'</div>').join(''):'<p class="meta">Você ainda não se candidatou a nenhuma vaga. Escolha uma vaga abaixo.</p>');
 }
 
@@ -88,6 +88,7 @@ async function carregar(){
     <p class="meta">${esc([v.area, v.unidade, v.tipo].filter(Boolean).join(' · '))}${v.mostrar_salario && v.salario ? ' · R$ ' + Number(v.salario).toLocaleString('pt-BR',{minimumFractionDigits:2}) : ''}${(v.inscricao_inicio || v.inscricao_fim || v.prazo) ? ' · inscrições ' + (v.inscricao_inicio ? esc(v.inscricao_inicio.split('-').reverse().join('/')) : '—') + ' até ' + ((v.inscricao_fim || v.prazo) ? esc(String(v.inscricao_fim || v.prazo).split('-').reverse().join('/')) : '—') : ''}</p>
     ${v.descricao ? '<p>' + esc(v.descricao).replace(/\n/g,'<br>') + '</p>' : ''}
     ${v.requisitos ? '<p><strong>Requisitos:</strong><br>' + esc(v.requisitos).replace(/\n/g,'<br>') + '</p>' : ''}
+    ${vagasJaCandidatado.has(String(v.id)) ? '<label class="check"><input type="checkbox" checked disabled> <span><strong>Já estou candidatado</strong> a esta vaga — acompanhe em Minhas candidaturas acima.</span></label>' : ''}
     ${contaAtual ? `<form onsubmit="return candidatar(event,'${v.id}')">
       <label>Nome completo *</label><input name="nome" required maxlength="160" value="${esc(contaAtual.nome)}">
       <label>E-mail *</label><input name="email" type="email" required maxlength="254" value="${esc(contaAtual.email)}" readonly>
