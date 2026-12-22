@@ -9434,6 +9434,10 @@ function desenharRecrutamento(){
       + '<div class="form-grid"><div class="form-group"><label>Funcionário</label><select id="recRhFuncionario">' + R.funcionarios.filter(f => !f.eh_adm).map(f => '<option value="' + escR(f.id) + '">' + escR(f.nome || f.matricula || f.id) + '</option>').join('') + '</select></div></div>'
       + '<div class="form-actions"><button class="btn btn-secondary" onclick="liberarRhRecrutamento()">Liberar acesso de RH</button></div>'
       + (R.liberacoes_rh.length ? R.liberacoes_rh.map(l => '<p>' + escR(l.nome || l.funcionario_id) + ' <button class="btn btn-secondary" onclick="revogarRhRecrutamento(\'' + escR(l.funcionario_id) + '\')">Revogar</button></p>').join('') : '<p class="card-sub">Nenhum funcionário liberado como RH ainda.</p>');
+    const limp = R.limpeza || { candidatos: 0, contas_candidato: 0, aplicacoes: 0, testes_exemplo: 0 };
+    h += '<h3 style="margin-top:22px">Limpar testes do recrutamento (só ADM)</h3>'
+      + '<p class="card-sub">Apaga <strong>candidatos</strong> (' + limp.candidatos + '), <strong>contas de candidato</strong> (' + limp.contas_candidato + '), <strong>aplicações de teste</strong> (' + limp.aplicacoes + ') e <strong>testes de exemplo</strong> (' + limp.testes_exemplo + ') desta empresa. <strong>Vagas, funcionários e testes próprios da empresa ficam intactos.</strong> Pede confirmação e a sua senha — não dá para desfazer.</p>'
+      + '<div class="form-actions"><button class="btn btn-danger" onclick="limparTestesRecrutamento()">Limpar candidatos e testes de exemplo</button></div>';
   }
   h += '<h3 style="margin-top:22px">Auditoria</h3>'
     + (R.auditoria.length ? R.auditoria.slice(0, 30).map(a => '<p class="card-sub">' + escR(String(a.em || '').replace('T',' ').slice(0,16)) + ' · ' + escR(a.acao) + ' · ' + escR(a.detalhe) + (a.ator && a.ator.nome ? ' · por ' + escR(a.ator.nome) : '') + '</p>').join('') : '<p class="card-sub">Sem registros ainda.</p>');
@@ -9736,6 +9740,18 @@ async function revogarRhRecrutamento(funcionarioId){
   if(!confirm('Revogar o acesso de RH deste funcionário? Corta na hora.')) return;
   const r = await apiPOST('/api/recrutamento/liberacoes/' + encodeURIComponent(funcionarioId) + '/revogar', {});
   toast(r.mensagem || r.erro || 'Revogado.', r.sucesso ? 'success' : 'error');
+  if(r.sucesso) renderRecrutamento();
+}
+async function limparTestesRecrutamento(){
+  const limp = (_recrutamento && _recrutamento.limpeza) || { candidatos: 0, contas_candidato: 0, aplicacoes: 0, testes_exemplo: 0 };
+  const total = limp.candidatos + limp.contas_candidato + limp.aplicacoes + limp.testes_exemplo;
+  if(!total){ toast('Nada para limpar — não há candidatos nem testes de exemplo.', 'error'); return; }
+  const ok = await confirmarAcaoCrud('Limpar os testes do recrutamento desta empresa?\n\nApaga: ' + limp.candidatos + ' candidato(s), ' + limp.contas_candidato + ' conta(s) de candidato, ' + limp.aplicacoes + ' aplicação(ões) de teste e ' + limp.testes_exemplo + ' teste(s) de exemplo.\n\nVagas, funcionários e testes próprios da empresa ficam intactos.\n\nNão dá para desfazer.', 'Limpar agora', 'Cancelar');
+  if(!ok) return;
+  const senha = await pedirSenhaConfirmacaoCrud('Digite a sua senha de administrador para confirmar a limpeza de candidatos e testes de exemplo.');
+  if(!senha){ toast('Limpeza cancelada — senha não informada.', 'error'); return; }
+  const r = await apiPOST('/api/recrutamento/limpar-testes', { confirmacao: 'LIMPAR', senha_usuario: senha });
+  toast(r.mensagem || r.erro || 'Limpeza feita.', r.sucesso ? 'success' : 'error');
   if(r.sucesso) renderRecrutamento();
 }
 

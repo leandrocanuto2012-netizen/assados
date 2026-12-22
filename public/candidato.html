@@ -49,6 +49,8 @@ async function carregar(){
   const r = await fetch('/api/publico/candidato/' + encodeURIComponent(token)).then(x => x.json()).catch(() => null);
   if(!r || !r.sucesso){ box.innerHTML = '<div class="card"><h1>Área do candidato</h1><p>' + esc((r && r.erro) || 'Não foi possível carregar.') + '</p><button class="secundario" onclick="voltar()">← Voltar</button></div>'; return; }
   linkVagas = r.link_vagas || '/';
+  const contratado = r.contratado === true;
+  const somenteConsulta = r.somente_consulta === true;
   const n = r.notificacoes || {};
   const docs = r.documentos || [];
   const salvoAnterior = sessionStorage.getItem('lca_candidato_salvo');
@@ -67,7 +69,15 @@ async function carregar(){
     + '<label class="check"><input type="checkbox" checked disabled> <span><strong>Já estou candidatado</strong> a esta vaga.</span></label>'
     + '<p class="meta">Etapas: ' + r.etapas.map(e => esc(e.rotulo)).join(' → ') + '</p></div>'
 
-    + '<div class="card"><h2>Alterar meus dados</h2>'
+    + (somenteConsulta ? '<div class="card"><h2>✓ Contratado — área só para consulta</h2><p>Você já foi contratado e <strong>não altera mais nada</strong> nesta área: tudo aqui é só para você consultar. Para qualquer mudança, fale com o RH da empresa.</p></div>'
+        : contratado ? '<div class="card"><h2>✓ Você foi contratado</h2><p>Seus dados ficam <strong>só para consulta</strong> — você não altera mais nada aqui. Complete apenas o que o RH pedir abaixo (documentos e ASO), se ainda faltar.</p></div>' : '')
+    + (contratado ? '<div class="card"><h2>Meus dados (só consulta)</h2>'
+        + '<div class="grid"><div class="campo"><label>Nome completo</label><div>' + esc(r.candidato.nome) + '</div></div>'
+        + '<div class="campo"><label>E-mail</label><div>' + esc(r.candidato.email) + '</div></div>'
+        + '<div class="campo"><label>Telefone / WhatsApp</label><div>' + esc(r.candidato.telefone || '—') + '</div></div></div>'
+        + (r.candidato.observacao ? '<div class="campo" style="margin-top:14px"><label>Observação</label><div>' + esc(r.candidato.observacao) + '</div></div>' : '')
+        + '<p class="meta">Contratado não muda os dados por aqui — para corrigir qualquer informação, fale com o RH.</p></div>'
+      : '<div class="card"><h2>Alterar meus dados</h2>'
     + '<div class="grid">'
     + '<div class="campo"><label>Nome completo *</label><input id="dNome" maxlength="160" value="' + esc(r.candidato.nome) + '"></div>'
     + '<div class="campo"><label>E-mail *</label><input id="dEmail" type="email" maxlength="254" value="' + esc(r.candidato.email) + '"></div>'
@@ -83,7 +93,7 @@ async function carregar(){
     + '<label class="check"><input type="checkbox" id="dConsentimentoOpcionais"' + (r.candidato.consentimento_dados_opcionais ? ' checked' : '') + '> <span>Autorizo guardar minha foto e estas informações opcionais para o processo seletivo (LGPD). Posso apagar quando quiser.</span></label>'
     + '<div class="campo" style="margin-top:16px"><label>Observação</label><textarea id="dObservacao" rows="3" maxlength="1000" placeholder="Ex.: melhor horário para contato, disponibilidade…">' + esc(r.candidato.observacao || '') + '</textarea></div>'
     + '<button onclick="salvarMeusDados()">Salvar meus dados</button>'
-    + '<div class="salvo" id="salvoDados"></div><p class="erro" id="msgDados"></p></div>'
+    + '<div class="salvo" id="salvoDados"></div><p class="erro" id="msgDados"></p></div>')
 
     + '<div class="card"><h2>Meus testes</h2>'
     + (r.testes.length ? r.testes.map(t => '<p>' + esc(t.teste_titulo) + ' — ' + esc(t.status)
@@ -100,7 +110,8 @@ async function carregar(){
       + (r.proposta.salario !== null && r.proposta.salario !== undefined ? '<div class="campo"><label>Salário</label><div>R$ ' + Number(r.proposta.salario).toFixed(2).replace('.', ',') + '</div></div>' : '')
       + (r.proposta.data_inicio ? '<div class="campo"><label>Data prevista de início</label><div>' + esc(r.proposta.data_inicio.split('-').reverse().join('/')) + '</div></div>' : '')
       + '</div>'
-      + (r.proposta.status === 'aceita'
+      + (somenteConsulta ? '<p class="meta">Área só para consulta — proposta registrada acima.</p>'
+          : r.proposta.status === 'aceita'
           ? '<p><strong>✓ Proposta aceita</strong> — seu aceite das normas da empresa/proposta e LGPD ficou registrado.</p>'
           : '<label class="check"><input type="checkbox" id="pNormas"> <span>Estou de acordo com as <strong>normas da empresa</strong> e com esta <strong>proposta</strong>.</span></label>'
             + '<label class="check"><input type="checkbox" id="pLgpd"> <span>Concordo com o tratamento dos meus dados conforme a <strong>LGPD</strong> para a contratação.</span></label>'
@@ -110,35 +121,39 @@ async function carregar(){
     + (r.integracao ? '<div class="card"><h2>✓ Contratado — sua integração</h2><p>Compareça à <strong>integração</strong> em <strong>' + esc(r.integracao.data.split('-').reverse().join('/')) + '</strong> às <strong>' + esc(r.integracao.horario) + '</strong>.</p><p>Sua matrícula: <strong>' + esc(r.integracao.matricula) + '</strong></p></div>' : '')
     + (r.documentacao ? '<div class="card"><h2>Checklist de documentação</h2>'
       + r.documentacao.itens.map(i => '<p>' + (i.status === 'enviada' ? '✓ ' : '✗ <strong>faltando:</strong> ') + esc(i.nome) + '</p>').join('')
-      + (r.documentacao.completa_em ? '<p><strong>✓ Documentação completa.</strong></p>'
+      + (r.documentacao.completa_em || somenteConsulta ? '<p><strong>' + (r.documentacao.completa_em ? '✓ Documentação completa.' : 'Área só para consulta.') + '</strong></p>'
           : '<p class="meta">Anexe os documentos faltantes em Meus documentos abaixo e confirme:</p><button onclick="completarDocumentacao()">Completei os documentos</button><div class="salvo" id="salvoDocCheck"></div><p class="erro" id="msgDocCheck"></p>')
       + '</div>' : '')
     + (r.exame_medico ? '<div class="card"><h2>ASO admissional — agendamento</h2><p>Data e horário: <strong>' + esc(new Date(r.exame_medico.data).toLocaleString('pt-BR')) + '</strong></p>'
       + (r.exame_medico.local ? '<p>Local: <strong>' + esc(r.exame_medico.local) + '</strong></p>' : '')
-      + (r.exame_medico.confirmado_em ? '<p><strong>✓ Presença confirmada.</strong> Compareça no local e horário acima.</p>'
+      + (somenteConsulta ? '<p class="meta">Área só para consulta.</p>'
+          : r.exame_medico.confirmado_em ? '<p><strong>✓ Presença confirmada.</strong> Compareça no local e horário acima.</p>'
           : '<label class="check"><input type="checkbox" id="asoConfirma"> <span>Confirmo que comparecerei ao ASO no local e horário marcados.</span></label><button onclick="confirmarAso()">Confirmar presença no ASO</button><div class="salvo" id="salvoAso"></div><p class="erro" id="msgAso"></p>')
       + (r.exame_medico.laudo_ok_em ? '<p><strong>✓ Laudo do ASO anexado com seu ok</strong> (' + esc(r.exame_medico.laudo ? r.exame_medico.laudo.nome : '') + ').</p>'
-          : (r.exame_medico.confirmado_em ? '<div class="campo"><label>Anexar laudo do ASO</label><input type="file" id="laudo" accept=".pdf,.txt,.doc,.docx,.jpg,.jpeg,.png"></div><button onclick="enviarLaudo()">Anexar laudo e dar ok</button><div class="salvo" id="salvoLaudo"></div><p class="erro" id="msgLaudo"></p>' : '<p class="meta">Depois de confirmar e fazer o exame, anexe o laudo aqui.</p>'))
+          : (somenteConsulta ? ''
+            : r.exame_medico.confirmado_em ? '<div class="campo"><label>Anexar laudo do ASO</label><input type="file" id="laudo" accept=".pdf,.txt,.doc,.docx,.jpg,.jpeg,.png"></div><button onclick="enviarLaudo()">Anexar laudo e dar ok</button><div class="salvo" id="salvoLaudo"></div><p class="erro" id="msgLaudo"></p>' : '<p class="meta">Depois de confirmar e fazer o exame, anexe o laudo aqui.</p>'))
       + '</div>' : '')
     + '<div class="card"><h2>Meus documentos</h2>'
     + (docs.length
         ? docs.map(d => '<div class="doc"><div><strong>' + esc(d.nome) + '</strong><br><span class="meta">' + esc(d.tipo || 'documento') + '</span></div>'
-            + '<div class="acoes"><label class="meta">Trocar: <input type="file" id="trocar-' + esc(d.id) + '" accept=".pdf,.txt,.doc,.docx,.jpg,.jpeg,.png" style="width:auto"></label>'
+            + (somenteConsulta ? '' : '<div class="acoes"><label class="meta">Trocar: <input type="file" id="trocar-' + esc(d.id) + '" accept=".pdf,.txt,.doc,.docx,.jpg,.jpeg,.png" style="width:auto"></label>'
             + '<button class="secundario pequeno" onclick="trocarDoc(\'' + esc(d.id) + '\')">Trocar documento</button>'
-            + '<button class="perigo pequeno" onclick="excluirDoc(\'' + esc(d.id) + '\',\'' + esc(d.nome) + '\')">Excluir documento</button></div></div>').join('')
+            + (contratado ? '' : '<button class="perigo pequeno" onclick="excluirDoc(\'' + esc(d.id) + '\',\'' + esc(d.nome) + '\')">Excluir documento</button>') + '</div>') + '</div>').join('')
         : '<p class="meta">Você ainda não tem documento anexado.</p>')
-    + '<div class="campo" style="margin-top:16px"><label>' + (docs.length ? 'Adicionar documento' : 'Anexar documento') + ' (currículo/certificados, até 5 por vez, ~500 KB cada). Só o RH desta empresa acessa.</label>'
-    + '<input type="file" id="docs" multiple accept=".pdf,.txt,.doc,.docx,.jpg,.jpeg,.png"></div>'
-    + '<button onclick="enviarDocs()">' + (docs.length ? 'Adicionar documento' : 'Anexar documento') + '</button>'
-    + '<div class="salvo" id="salvoDocs"></div><p class="erro" id="msgDocs"></p></div>'
+    + (somenteConsulta ? '<p class="meta">Área só para consulta — documentos registrados acima.</p>'
+        : '<div class="campo" style="margin-top:16px"><label>' + (docs.length ? 'Adicionar documento' : 'Anexar documento') + ' (currículo/certificados, até 5 por vez, ~500 KB cada). Só o RH desta empresa acessa.</label>'
+        + '<input type="file" id="docs" multiple accept=".pdf,.txt,.doc,.docx,.jpg,.jpeg,.png"></div>'
+        + '<button onclick="enviarDocs()">' + (docs.length ? 'Adicionar documento' : 'Anexar documento') + '</button>'
+        + '<div class="salvo" id="salvoDocs"></div><p class="erro" id="msgDocs"></p>') + '</div>'
 
-    + '<div class="card"><h2>Notificações</h2>'
+    + (contratado ? '<div class="card"><h2>Notificações (só consulta)</h2><p class="meta">' + (n.ativo ? 'Avisos ligados' : 'Avisos desligados') + ' — contratado não muda mais nada aqui. Para qualquer mudança, fale com o RH.</p></div>'
+      : '<div class="card"><h2>Notificações</h2>'
     + '<label class="check"><input type="checkbox" id="nNovas" ' + (n.novas_vagas ? 'checked' : '') + '> <span>Avisar de novas vagas desta empresa</span></label>'
     + '<label class="check"><input type="checkbox" id="nStatus" ' + (n.status_candidatura ? 'checked' : '') + '> <span>Avisar quando o status da minha candidatura mudar</span></label>'
     + '<div class="campo"><label>Canal</label><select id="nCanal"><option value="email"' + (n.canal !== 'whatsapp' ? ' selected' : '') + '>E-mail</option><option value="whatsapp"' + (n.canal === 'whatsapp' ? ' selected' : '') + '>Celular/WhatsApp</option></select></div>'
     + '<button onclick="salvarNotif()">Salvar notificações</button>'
     + '<div class="salvo" id="salvoNotif"></div><p class="erro" id="msg"></p>'
-    + '<p class="meta">Desligar vale na hora: desmarque tudo e salve. Se o canal não estiver configurado na empresa, o aviso fica registrado aqui sem fingir envio.</p></div>'
+    + '<p class="meta">Desligar vale na hora: desmarque tudo e salve. Se o canal não estiver configurado na empresa, o aviso fica registrado aqui sem fingir envio.</p></div>')
     + (r.avisos.length ? '<div class="card"><h2>Avisos registrados</h2>' + r.avisos.map(a => '<p class="meta">' + esc(a.titulo) + ' — ' + esc(a.status) + (a.motivo ? ' (' + esc(a.motivo) + ')' : '') + '</p>').join('') + '</div>' : '')
     + '<div class="topo"><button class="secundario" onclick="voltar()">← Voltar</button>'
     + '<button class="secundario" onclick="sair()">Sair da candidatura</button></div>';

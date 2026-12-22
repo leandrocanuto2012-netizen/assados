@@ -19608,7 +19608,7 @@ function acessoRecrutamento(req, res, soAdm) {
     return null;
   }
   if (soAdm && !ehAdm) {
-    res.status(403).json({ sucesso: false, erro: 'Somente o administrador da empresa libera ou revoga o acesso de RH.' });
+    res.status(403).json({ sucesso: false, erro: 'Somente o administrador da empresa pode fazer isso no Recrutamento (liberar/revogar o acesso de RH ou limpar candidatos e testes de exemplo).' });
     return null;
   }
   return { empresa, ehAdm, liberacao, ator: atorRecrutamento(req) };
@@ -19630,6 +19630,12 @@ function resumoRecrutamento(acesso) {
     modelos_inferencia: recrutamento.MODELOS_INFERENCIA.map(m => ({ id: m.id, titulo: m.titulo, descricao: m.descricao, tempo_minutos: m.tempo_minutos, perguntas: m.perguntas.length })),
     aplicacoes: estado.aplicacoes.map(a => { const { token_hash, token_candidato, ...resto } = a; return resto; }).reverse(),
     liberacoes_rh: acesso.ehAdm ? estado.liberacoes_rh : [],
+    limpeza: acesso.ehAdm ? {
+      candidatos: estado.candidatos.length,
+      contas_candidato: estado.contas_candidato.length,
+      aplicacoes: estado.aplicacoes.length,
+      testes_exemplo: estado.testes.filter(t => recrutamento.ehTesteExemplo(t)).length
+    } : null,
     funcionarios: funcionariosConectorIa(acesso.empresa),
     unidades: daEmpresa(acesso.empresa.id, DB.unidades || []).filter(u => u.ativo !== false).map(u => ({ id: u.id, nome: u.nome || ('Unidade ' + u.id) })),
     contratados: estado.candidatos.filter(c => c.situacao === 'contratado').map(c => {
@@ -20008,6 +20014,7 @@ app.post('/api/publico/candidato/:token/proposta/aceitar', async (req, res) => {
     const r = await mutarEstadoRecrutamento(achado.empresaId, (estado) => {
       const cand = estado.candidatos.find(c => c.id === achado.cand.id);
       if (!cand) return { erro: 'Candidato não encontrado.', status: 404 };
+      if (candidatoContratadoFinalizado(cand)) return { erro: ERRO_CANDIDATO_CONTRATADO_CONSULTA, status: 409 };
       if (!cand.proposta) return { erro: 'Ainda não há proposta enviada para você.', status: 409 };
       if (cand.proposta.status === 'aceita') return { erro: 'Você já aceitou esta proposta.', status: 409 };
       cand.proposta.status = 'aceita';
@@ -20060,6 +20067,7 @@ app.post('/api/publico/candidato/:token/documentacao/completar', async (req, res
     const r = await mutarEstadoRecrutamento(achado.empresaId, (estado) => {
       const cand = estado.candidatos.find(c => c.id === achado.cand.id);
       if (!cand) return { erro: 'Candidato não encontrado.', status: 404 };
+      if (candidatoContratadoFinalizado(cand)) return { erro: ERRO_CANDIDATO_CONTRATADO_CONSULTA, status: 409 };
       if (!cand.documentacao) return { erro: 'Ainda não há checklist de documentação para você.', status: 409 };
       if (cand.documentacao.completa_em) return { erro: 'Sua documentação já foi marcada como completa.', status: 409 };
       cand.documentacao.itens = cand.documentacao.itens.map(i => ({ ...i, status: 'enviada' }));
@@ -20105,6 +20113,7 @@ app.post('/api/publico/candidato/:token/exame-medico/confirmar', async (req, res
     const r = await mutarEstadoRecrutamento(achado.empresaId, (estado) => {
       const cand = estado.candidatos.find(c => c.id === achado.cand.id);
       if (!cand) return { erro: 'Candidato não encontrado.', status: 404 };
+      if (candidatoContratadoFinalizado(cand)) return { erro: ERRO_CANDIDATO_CONTRATADO_CONSULTA, status: 409 };
       if (!cand.exame_medico) return { erro: 'Ainda não há ASO agendado para você.', status: 409 };
       if (!cand.exame_medico.confirmado_em) {
         cand.exame_medico.confirmado_em = agora();
@@ -20131,6 +20140,7 @@ app.post('/api/publico/candidato/:token/exame-medico/laudo', async (req, res) =>
     const r = await mutarEstadoRecrutamento(achado.empresaId, (estado) => {
       const cand = estado.candidatos.find(c => c.id === achado.cand.id);
       if (!cand) return { erro: 'Candidato não encontrado.', status: 404 };
+      if (candidatoContratadoFinalizado(cand)) return { erro: ERRO_CANDIDATO_CONTRATADO_CONSULTA, status: 409 };
       if (!cand.exame_medico) return { erro: 'Ainda não há ASO agendado para você.', status: 409 };
       if (!cand.exame_medico.confirmado_em) return { erro: 'Confirme primeiro sua presença no ASO; depois anexe o laudo.', status: 409 };
       const laudo = { id: recrutamento.novoId('doc'), tipo: 'laudo_exame_medico', nome: doc.nome.trim().slice(0, 160), tamanho: Math.round(doc.dados_base64.length * 3 / 4), dados_base64: doc.dados_base64 };
@@ -20280,12 +20290,14 @@ app.post('/api/recrutamento/testes', async (req, res) => {
     }
     const duplicado = recrutamento.testeDuplicado(estado.testes, validacao.teste, null);
     if (duplicado && ehExemplo) {
+      if (corpoTeste.exemplo === true && !duplicado.modelo_inferencia) duplicado.exemplo = true;
+      if (modeloInfer && !duplicado.modelo_inferencia) duplicado.modelo_inferencia = modeloInfer.id;
       if (vagaDoTeste) { vagaDoTeste.processo.teste_id = duplicado.id; vagaDoTeste.processo.teste_configurado_em = agora(); vagaDoTeste.atualizada_em = agora(); }
       return { estado, mensagem: 'Este modelo já está nos seus testes ("' + duplicado.titulo + '"). Aplique a um candidato para gerar o link único.', extra: { teste: duplicado, exemplo: true, ja_existia: true } };
     }
     if (estado.testes.length >= recrutamento.LIMITES.testes) return { erro: 'Limite de testes atingido nesta empresa.' };
     if (duplicado) return { erro: 'Já existe um teste idêntico nesta empresa ("' + duplicado.titulo + '", mesmas perguntas). Aplique o teste existente ou mude o título/perguntas.', status: 409 };
-    const teste = { id: recrutamento.novoId('teste'), ...validacao.teste, vaga_id: vagaDoTeste ? vagaDoTeste.id : null, criado_em: agora(), criado_por: acesso.ator, atualizado_em: agora() };
+    const teste = { id: recrutamento.novoId('teste'), ...validacao.teste, exemplo: corpoTeste.exemplo === true, modelo_inferencia: modeloInfer ? modeloInfer.id : null, vaga_id: vagaDoTeste ? vagaDoTeste.id : null, criado_em: agora(), criado_por: acesso.ator, atualizado_em: agora() };
     if (vagaDoTeste) { vagaDoTeste.processo.teste_id = teste.id; vagaDoTeste.processo.teste_configurado_em = agora(); vagaDoTeste.atualizada_em = agora(); }
     estado.testes.push(teste);
     recrutamento.auditar(estado, acesso.ator, 'teste_criado', teste.titulo + ' (' + teste.perguntas.length + ' perguntas)', agora());
@@ -20456,6 +20468,49 @@ app.post('/api/recrutamento/liberacoes/:funcionarioId/revogar', async (req, res)
     recrutamento.auditar(estado, acesso.ator, 'rh_revogado', String(req.params.funcionarioId), agora());
     return { estado, mensagem: 'Acesso de RH revogado — corta na hora.' };
   });
+});
+// Limpar candidatos e testes de exemplo (Leandro 21/12): botao seguro
+// so do ADM da empresa, com confirmacao explicita e senha dele. Apaga
+// candidatos, contas de candidato, aplicacoes e testes de exemplo;
+// vagas, funcionarios e testes proprios da empresa ficam intactos.
+app.post('/api/recrutamento/limpar-testes', async (req, res) => {
+  const acesso = acessoRecrutamento(req, res, true);
+  if (!acesso) return;
+  const corpo = (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) ? req.body : {};
+  if (corpo.confirmacao !== 'LIMPAR') {
+    return res.status(400).json({ sucesso: false, erro: 'Confirme a limpeza de candidatos e testes de exemplo para continuar. Nada foi apagado.' });
+  }
+  if (!confirmarSenhaDaSessao(req, res)) return;
+  let aplicacoesRemovidas = [];
+  await responderMutacaoRecrutamento(res, acesso.empresa.id, (estado) => {
+    aplicacoesRemovidas = (estado.aplicacoes || []).map(a => a.id);
+    const contagem = recrutamento.limparCandidatosETestesExemplo(estado, agora());
+    const total = contagem.candidatos + contagem.contas_candidato + contagem.aplicacoes + contagem.testes_exemplo;
+    if (!total) return { mensagem: 'Nada para limpar — não há candidatos, contas de candidato, aplicações nem testes de exemplo nesta empresa.', extra: { limpeza: contagem } };
+    recrutamento.auditar(estado, acesso.ator, 'limpeza_candidatos_testes_exemplo',
+      contagem.candidatos + ' candidato(s), ' + contagem.contas_candidato + ' conta(s) de candidato, ' + contagem.aplicacoes + ' aplicação(ões) e ' + contagem.testes_exemplo + ' teste(s) de exemplo apagados; vagas e funcionários mantidos', agora());
+    return {
+      estado,
+      mensagem: 'Limpeza feita: ' + contagem.candidatos + ' candidato(s), ' + contagem.contas_candidato + ' conta(s) de candidato, ' + contagem.aplicacoes + ' aplicação(ões) de teste e ' + contagem.testes_exemplo + ' teste(s) de exemplo apagados. Vagas, funcionários e testes próprios da empresa foram mantidos.',
+      extra: { limpeza: contagem }
+    };
+  });
+  // Entrevistas dessas aplicacoes saem da agenda/recados do
+  // entrevistador — so depois de confirmar que o estado gravado ja
+  // nao tem as aplicacoes (sem sucesso falso).
+  if (aplicacoesRemovidas.length) {
+    const ids = new Set(aplicacoesRemovidas);
+    const estadoDepois = lerEstadoRecrutamento(acesso.empresa.id);
+    if (!estadoDepois.aplicacoes.some(a => ids.has(a.id))) {
+      const daLimpeza = i => i && i.origem === 'entrevista_recrutamento' && ids.has(i.aplicacao_id)
+        && Number(i.empresa_id || EMPRESA_PADRAO) === Number(acesso.empresa.id);
+      const agendaAntes = (DB.agenda || []).length;
+      const recadosAntes = (DB.post_its || []).length;
+      DB.agenda = (DB.agenda || []).filter(i => !daLimpeza(i));
+      DB.post_its = (DB.post_its || []).filter(i => !daLimpeza(i));
+      if (DB.agenda.length !== agendaAntes || DB.post_its.length !== recadosAntes) saveDB();
+    }
+  }
 });
 // ===== AVALIAÇÃO DE PESSOAS (AGP) — RH =====
 // ADM e funcionário liberado como RH (mesma liberação do
@@ -21347,6 +21402,7 @@ function aplicarDadosCandidato(estado, conta, dados, candidatoAlvoId) {
   if (conta) Object.assign(conta, { nome: dados.nome, email: dados.email, telefone: dados.telefone, observacao: dados.observacao, ...perfil, atualizado_em: agora() });
   let atualizadas = 0;
   estado.candidatos.forEach(c => {
+    if (candidatoContratado(c)) return;
     const daConta = conta && (c.conta_id === conta.id || (emailAntigo && c.email === emailAntigo && !c.conta_id));
     if (!daConta && c.id !== candidatoAlvoId) return;
     if (conta && !c.conta_id) c.conta_id = conta.id;
@@ -21410,9 +21466,10 @@ app.get('/api/publico/vagas/:empresa/candidato/minhas-candidaturas', (req, res) 
     const etapa = estado.etapas.find(e => e.id === c.etapa);
     return { id: c.id, vaga_id: c.vaga_id, cargo: vaga ? vaga.cargo : 'Vaga', area: vaga ? (vaga.area || '') : '', etapa: c.etapa, etapa_rotulo: etapa ? etapa.rotulo : c.etapa, situacao: c.situacao || 'em_processo', validacao: c.validacao ? c.validacao.status : 'confirmado', criado_em: c.criado_em, atualizado_em: c.atualizado_em || c.criado_em, area_candidato: c.area_token ? '/candidato/' + c.area_token : null, ja_candidatado: true,
       documentos: (c.documentos || []).map(d => ({ id: d.id, tipo: d.tipo, nome: d.nome, tamanho: d.tamanho })),
-      testes: estado.aplicacoes.filter(a => a.candidato_id === c.id).map(a => { const t = estado.testes.find(x => x.id === a.teste_id); return { teste_titulo: t ? t.titulo : 'Teste', status: a.status, nota: a.status === 'respondido' ? (a.nota_final !== null && a.nota_final !== undefined ? a.nota_final : a.nota) : null, nota_validada: !!a.nota_validada, entrevista: a.entrevista ? { data: a.entrevista.data, entrevistador: a.entrevista.funcionario_nome } : null, link: a.status === 'aguardando' && a.token_candidato ? '/teste/' + a.token_candidato : null }; }) };
+      testes: estado.aplicacoes.filter(a => a.candidato_id === c.id).map(a => { const t = estado.testes.find(x => x.id === a.teste_id); return { teste_titulo: t ? t.titulo : 'Teste', status: a.status, nota: a.status === 'respondido' ? (a.nota_final !== null && a.nota_final !== undefined ? a.nota_final : a.nota) : null, nota_validada: !!a.nota_validada, entrevista: a.entrevista ? { data: a.entrevista.data, entrevistador: a.entrevista.funcionario_nome } : null, link: a.status === 'aguardando' && a.token_candidato && !candidatoContratado(c) ? '/teste/' + a.token_candidato : null }; }) };
   }).reverse();
-  res.json({ sucesso: true, empresa_nome: nomePublicoEmpresa(empresaId), conta: contaCandidatoPublica(conta), candidaturas });
+  const somenteConsulta = candidaturas.some(c => c.situacao === 'contratado' || c.etapa === 'contratado');
+  res.json({ sucesso: true, empresa_nome: nomePublicoEmpresa(empresaId), conta: contaCandidatoPublica(conta), somente_consulta: somenteConsulta, candidaturas });
 });
 app.post('/api/publico/vagas/:empresa/candidato/meus-dados', async (req, res) => {
   const empresaId = resolverEmpresaLoja(req.params.empresa);
@@ -21426,6 +21483,9 @@ app.post('/api/publico/vagas/:empresa/candidato/meus-dados', async (req, res) =>
     const r = await mutarEstadoRecrutamento(empresaId, (estado) => {
       const conta = contaCandidatoPorToken(estado, token);
       if (!conta) return { erro: 'Entre como candidato para alterar seus dados.', status: 401 };
+      if (estado.candidatos.some(c => candidatoContratado(c) && (c.conta_id === conta.id || c.email === conta.email))) {
+        return { erro: ERRO_CANDIDATO_CONTRATADO_CONSULTA, status: 409 };
+      }
       const aplicado = aplicarDadosCandidato(estado, conta, validacao.dados, null);
       if (aplicado.erro) return aplicado;
       return { estado, mensagem: 'Seus dados foram atualizados.', extra: { conta: contaCandidatoPublica(conta), candidaturas_atualizadas: aplicado.atualizadas } };
@@ -21575,6 +21635,7 @@ app.post('/api/publico/teste/:token/responder', async (req, res) => {
       const aplicacao = estado.aplicacoes.find(a => a.id === achado.aplicacao.id);
       const teste = estado.testes.find(t => t.id === aplicacao.teste_id);
       if (!teste) return { erro: 'Teste não encontrado.', status: 404 };
+      if (candidatoContratado(estado.candidatos.find(c => c.id === aplicacao.candidato_id))) return { erro: ERRO_CANDIDATO_CONTRATADO_CONSULTA, status: 409 };
       if (aplicacao.status === 'respondido') return { erro: 'Este teste já foi respondido. O link é de uso único — se precisar refazer, peça um novo link ao RH.', status: 409 };
       if (aplicacao.expira_em && aplicacao.expira_em < agora()) return { erro: 'Este link de teste expirou. Peça um novo link ao RH.', status: 410 };
       const respostasBrutas = req.body && req.body.respostas;
@@ -21689,6 +21750,16 @@ app.post('/api/publico/vagas/:empresa/candidato/confirmar', async (req, res) => 
   } catch (e) { return res.status(503).json({ sucesso: false, erro: 'Não foi possível confirmar agora. Tente de novo.' }); }
 });
 app.get('/candidato/:token', (req, res) => res.sendFile(path.join(__dirname, 'public', 'candidato.html')));
+// Contratado (Leandro 21/12): uma vez contratado, o candidato nao muda
+// mais nada — a area dele vira so consulta. Dados/notificacoes/banco de
+// talentos travam ao virar contratado; os passos que o processo ainda
+// pede dele (aceitar proposta, completar documentacao, confirmar ASO e
+// anexar laudo, anexar/trocar documento) so travam depois que o ADM
+// finaliza o contratado (integracao marcada). Servidor recusa com 409;
+// a tela esconde os formularios.
+function candidatoContratado(cand) { return !!(cand && (cand.situacao === 'contratado' || cand.etapa === 'contratado')); }
+function candidatoContratadoFinalizado(cand) { return candidatoContratado(cand) && !!cand.integracao; }
+const ERRO_CANDIDATO_CONTRATADO_CONSULTA = 'Você já foi contratado — sua área do candidato é só para consulta e não altera mais nada. Para qualquer mudança, fale com o RH da empresa.';
 function localizarCandidatoPorToken(token) {
   for (const id of idsEmpresasLoja()) {
     const estado = lerEstadoRecrutamento(id);
@@ -21710,9 +21781,12 @@ app.get('/api/publico/candidato/:token', (req, res) => {
     etapas: estado.etapas,
     testes: estado.aplicacoes.filter(a => a.candidato_id === cand.id).map(a => {
       const teste = estado.testes.find(t => t.id === a.teste_id);
-      return { id: a.id, teste_titulo: teste ? teste.titulo : 'Teste', status: a.status, expira_em: a.expira_em, nota: a.status === 'respondido' ? (a.nota_final !== null && a.nota_final !== undefined ? a.nota_final : a.nota) : null, nota_validada: !!a.nota_validada, entrevista: a.entrevista ? { data: a.entrevista.data, entrevistador: a.entrevista.funcionario_nome } : null, link: a.status === 'aguardando' && a.token_candidato ? '/teste/' + a.token_candidato : null };
+      return { id: a.id, teste_titulo: teste ? teste.titulo : 'Teste', status: a.status, expira_em: a.expira_em, nota: a.status === 'respondido' ? (a.nota_final !== null && a.nota_final !== undefined ? a.nota_final : a.nota) : null, nota_validada: !!a.nota_validada, entrevista: a.entrevista ? { data: a.entrevista.data, entrevistador: a.entrevista.funcionario_nome } : null, link: a.status === 'aguardando' && a.token_candidato && !candidatoContratado(cand) ? '/teste/' + a.token_candidato : null };
     }),
     ja_candidatado: true,
+    contratado: candidatoContratado(cand),
+    contratado_finalizado: candidatoContratadoFinalizado(cand),
+    somente_consulta: candidatoContratadoFinalizado(cand),
     proposta: cand.proposta || null,
     documentacao: cand.documentacao || null,
     exame_medico: cand.exame_medico || null,
@@ -21733,6 +21807,7 @@ app.post('/api/publico/candidato/:token/meus-dados', async (req, res) => {
     const r = await mutarEstadoRecrutamento(achado.empresaId, (estado) => {
       const cand = estado.candidatos.find(c => c.id === achado.cand.id);
       if (!cand) return { erro: 'Candidato não encontrado.', status: 404 };
+      if (candidatoContratado(cand)) return { erro: ERRO_CANDIDATO_CONTRATADO_CONSULTA, status: 409 };
       const conta = cand.conta_id ? (estado.contas_candidato || []).find(c => c.id === cand.conta_id) : null;
       const aplicado = aplicarDadosCandidato(estado, conta || null, validacao.dados, cand.id);
       if (aplicado.erro) return aplicado;
@@ -21760,6 +21835,7 @@ app.post('/api/publico/candidato/:token/notificacoes', async (req, res) => {
     const r = await mutarEstadoRecrutamento(achado.empresaId, (estado) => {
       const cand = estado.candidatos.find(c => c.id === achado.cand.id);
       if (!cand) return { erro: 'Candidato não encontrado.', status: 404 };
+      if (candidatoContratado(cand)) return { erro: ERRO_CANDIDATO_CONTRATADO_CONSULTA, status: 409 };
       cand.notificacoes = {
         ativo: corpo.ativo === true,
         novas_vagas: corpo.novas_vagas === true,
@@ -21785,7 +21861,7 @@ app.post('/api/publico/candidato/:token/banco-talentos', async (req, res) => {
     const r = await mutarEstadoRecrutamento(achado.empresaId, (estado) => {
       const cand = estado.candidatos.find(c => c.id === achado.cand.id);
       if (!cand) return { erro: 'Candidato não encontrado.', status: 404 };
-      if (cand.situacao === 'contratado') return { erro: 'Você já é funcionário desta empresa.', status: 409 };
+      if (candidatoContratado(cand)) return { erro: ERRO_CANDIDATO_CONTRATADO_CONSULTA, status: 409 };
       cand.banco_talentos = { opt_in: optIn, em: optIn ? agora() : (cand.banco_talentos && cand.banco_talentos.em) || null, revogado_em: optIn ? null : agora() };
       if (!optIn && cand.situacao === 'banco_talentos') {
         cand.situacao = 'liberado';
@@ -21811,6 +21887,7 @@ app.post('/api/publico/candidato/:token/documentos', async (req, res) => {
     const r = await mutarEstadoRecrutamento(achado.empresaId, (estado) => {
       const cand = estado.candidatos.find(c => c.id === achado.cand.id);
       if (!cand) return { erro: 'Candidato não encontrado.', status: 404 };
+      if (candidatoContratadoFinalizado(cand)) return { erro: ERRO_CANDIDATO_CONTRATADO_CONSULTA, status: 409 };
       const substituirId = req.body && typeof req.body.substituir_id === 'string' ? req.body.substituir_id : '';
       let atuais = cand.documentos || [];
       if (substituirId) {
@@ -21838,6 +21915,7 @@ app.post('/api/publico/candidato/:token/documentos/apagar', async (req, res) => 
     const r = await mutarEstadoRecrutamento(achado.empresaId, (estado) => {
       const cand = estado.candidatos.find(c => c.id === achado.cand.id);
       if (!cand) return { erro: 'Candidato não encontrado.', status: 404 };
+      if (candidatoContratado(cand)) return { erro: ERRO_CANDIDATO_CONTRATADO_CONSULTA, status: 409 };
       const doc = (cand.documentos || []).find(d => d.id === id);
       if (!doc) return { erro: 'Documento não encontrado. Nada foi excluído.', status: 404 };
       cand.documentos = (cand.documentos || []).filter(d => d.id !== id);

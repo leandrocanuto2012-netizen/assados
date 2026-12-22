@@ -541,3 +541,134 @@ test('fluxo recrutamento: vaga -> processo -> teste -> visualizar, datas inicio/
   assert.equal(reabertaPreenchida.json.estado_vaga.situacao, 'reaberta');
   assert.equal(reabertaPreenchida.json.vaga.quantidade_vagas, 2);
 });
+
+test('limpar candidatos/testes de exemplo (so ADM, confirmacao+senha) e contratado so consulta', async () => {
+  const token = await criarEmpresa('Empresa Limpeza Rec', 'TST-LIMPEZA-REC');
+  const hoje = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  const vaga = await api('/api/recrutamento/vagas', { method: 'POST', token, body: { cargo: 'Balconista Limpeza', tipo: 'CLT', inscricao_inicio: hoje, inscricao_fim: '2099-12-31' } });
+  assert.equal(vaga.json.sucesso, true, JSON.stringify(vaga.json));
+  const vagaId = vaga.json.vaga.id;
+  await api('/api/recrutamento/vagas/' + vagaId + '/processo', { method: 'POST', token, body: { triagem_descricao: 'Triagem', tem_teste: true } });
+  const exemplo = await api('/api/recrutamento/testes', { method: 'POST', token, body: { exemplo: true, vaga_id: vagaId } });
+  assert.equal(exemplo.json.sucesso, true, JSON.stringify(exemplo.json));
+  assert.equal(exemplo.json.teste.exemplo, true);
+  const proprio = await api('/api/recrutamento/testes', { method: 'POST', token, body: { titulo: 'Teste proprio da empresa', perguntas: [{ tipo: 'multipla', enunciado: 'Pergunta propria?', alternativas: ['sim', 'nao'], gabarito: 0 }] } });
+  assert.equal(proprio.json.sucesso, true, JSON.stringify(proprio.json));
+  const modelo = await api('/api/recrutamento/testes', { method: 'POST', token, body: { modelo_inferencia: 'inferencia-logica' } });
+  assert.equal(modelo.json.sucesso, true, JSON.stringify(modelo.json));
+  await api('/api/recrutamento/vagas/' + vagaId, { method: 'POST', token, body: { acao: 'publicar' } });
+  let resumo = await api('/api/recrutamento', { token });
+  const empresaId = resumo.json.recrutamento.empresa_id;
+  const conta = await api('/api/publico/vagas/' + empresaId + '/candidato/conta', { method: 'POST', body: { nome: 'Duda Candidata', email: 'duda@exemplo.com', telefone: '(41) 96666-0001', senha: 'senha-duda-123', consentimento_lgpd: true } });
+  assert.equal(conta.json.sucesso, true, JSON.stringify(conta.json));
+  const tokCand = conta.json.token_candidato;
+  const candidatura = await api('/api/publico/vagas/' + empresaId + '/' + vagaId + '/candidatar', { method: 'POST', headers: { 'x-candidato-token': tokCand }, body: { consentimento_lgpd: true } });
+  assert.equal(candidatura.json.sucesso, true, JSON.stringify(candidatura.json));
+  resumo = await api('/api/recrutamento', { token });
+  const duda = resumo.json.recrutamento.candidatos.find(c => c.email === 'duda@exemplo.com');
+  assert.ok(duda);
+  assert.deepEqual(resumo.json.recrutamento.limpeza, { candidatos: 1, contas_candidato: 1, aplicacoes: 0, testes_exemplo: 1 });
+  const aplicacao = await api('/api/recrutamento/aplicacoes', { method: 'POST', token, body: { candidato_id: duda.id, teste_id: exemplo.json.teste.id } });
+  assert.equal(aplicacao.json.sucesso, true, JSON.stringify(aplicacao.json));
+  const funcionariosAntes = resumo.json.recrutamento.funcionarios.length;
+
+  // RH liberado (nao ADM) nao limpa; sem login 401.
+  await api('/api/ti/horario-acesso', { method: 'POST', token, body: { ativo: false, inicio: '07:00', fim: '19:00', dias: [0, 1, 2, 3, 4, 5, 6] } });
+  const funcRh = await api('/api/funcionarios/salvar', { method: 'POST', token, body: { nome: 'Rh Limpeza', matricula: 'TST-LIMPEZA-RH', senha: SENHA, role: 'rh', nivel_permissao: 4, salario_base: 3000 } });
+  assert.equal(funcRh.json.sucesso, true, JSON.stringify(funcRh.json));
+  await api('/api/recrutamento/liberacoes', { method: 'POST', token, body: { funcionario_id: String(funcRh.json.id) } });
+  const loginRh = await api('/api/login', { method: 'POST', body: { nome_empresa: String(empresaId), matricula: 'TST-LIMPEZA-RH', senha: SENHA } });
+  assert.equal(loginRh.status, 200, JSON.stringify(loginRh.json));
+  const tokenRh = loginRh.json.token || loginRh.json.sessao_token;
+  assert.equal((await api('/api/recrutamento/limpar-testes', { method: 'POST', body: { confirmacao: 'LIMPAR', senha_usuario: SENHA } })).status, 401);
+  const rhTentou = await api('/api/recrutamento/limpar-testes', { method: 'POST', token: tokenRh, body: { confirmacao: 'LIMPAR', senha_usuario: SENHA } });
+  assert.equal(rhTentou.status, 403, JSON.stringify(rhTentou.json));
+  // ADM sem confirmacao 400, senha errada 403, nada apaga.
+  assert.equal((await api('/api/recrutamento/limpar-testes', { method: 'POST', token, body: { senha_usuario: SENHA } })).status, 400);
+  assert.equal((await api('/api/recrutamento/limpar-testes', { method: 'POST', token, body: { confirmacao: 'LIMPAR' } })).status, 403);
+  assert.equal((await api('/api/recrutamento/limpar-testes', { method: 'POST', token, body: { confirmacao: 'LIMPAR', senha_usuario: 'senha-errada' } })).status, 403);
+  resumo = await api('/api/recrutamento', { token });
+  assert.equal(resumo.json.recrutamento.candidatos.length, 1);
+  assert.equal(resumo.json.recrutamento.testes.length, 3);
+  // ADM confirma com a senha: limpa candidatos/contas/aplicacoes/exemplo.
+  const limpeza = await api('/api/recrutamento/limpar-testes', { method: 'POST', token, body: { confirmacao: 'LIMPAR', senha_usuario: SENHA } });
+  assert.equal(limpeza.json.sucesso, true, JSON.stringify(limpeza.json));
+  assert.deepEqual(limpeza.json.limpeza, { candidatos: 1, contas_candidato: 1, aplicacoes: 1, testes_exemplo: 1, vagas_desvinculadas: 1 });
+  resumo = await api('/api/recrutamento', { token });
+  const R = resumo.json.recrutamento;
+  assert.deepEqual(R.candidatos, []);
+  assert.deepEqual(R.aplicacoes, []);
+  assert.deepEqual(R.contratados, []);
+  assert.equal(R.vagas.length, 1);
+  assert.equal(R.vagas[0].processo.teste_id, null);
+  assert.equal(R.vagas[0].processo.tem_teste, true);
+  assert.deepEqual(R.testes.map(t => t.titulo).sort(), ['Inferência — raciocínio lógico', 'Teste proprio da empresa']);
+  assert.ok(R.funcionarios.length >= funcionariosAntes + 1);
+  assert.deepEqual(R.limpeza, { candidatos: 0, contas_candidato: 0, aplicacoes: 0, testes_exemplo: 0 });
+  assert.ok(R.auditoria.some(a => a.acao === 'limpeza_candidatos_testes_exemplo'));
+  // Conta de candidato apagada nao entra mais; repetir limpeza e honesto.
+  assert.equal((await api('/api/publico/vagas/' + empresaId + '/candidato/entrar', { method: 'POST', body: { email: 'duda@exemplo.com', senha: 'senha-duda-123' } })).status, 401);
+  const deNovo = await api('/api/recrutamento/limpar-testes', { method: 'POST', token, body: { confirmacao: 'LIMPAR', senha_usuario: SENHA } });
+  assert.equal(deNovo.json.sucesso, true, JSON.stringify(deNovo.json));
+  assert.match(deNovo.json.mensagem, /Nada para limpar/);
+  const dash = fs.readFileSync(path.join(RAIZ, 'public/dashboard.html'), 'utf8');
+  for (const trecho of ['Limpar testes do recrutamento (só ADM)', 'Limpar candidatos e testes de exemplo', 'limparTestesRecrutamento', '/api/recrutamento/limpar-testes']) assert.ok(dash.includes(trecho), trecho);
+
+  // Contratado nao muda nada: dados/notificacoes travam ao virar
+  // contratado; documentos/ASO do processo seguem ate finalizar;
+  // finalizado, tudo vira so consulta.
+  const conta2 = await api('/api/publico/vagas/' + empresaId + '/candidato/conta', { method: 'POST', body: { nome: 'Eva Contratada', email: 'eva@exemplo.com', telefone: '(41) 95555-0001', senha: 'senha-eva-123', consentimento_lgpd: true } });
+  assert.equal(conta2.json.sucesso, true, JSON.stringify(conta2.json));
+  const tokEva = conta2.json.token_candidato;
+  assert.equal((await api('/api/publico/vagas/' + empresaId + '/' + vagaId + '/candidatar', { method: 'POST', headers: { 'x-candidato-token': tokEva }, body: { consentimento_lgpd: true } })).json.sucesso, true);
+  const minhasEva = await api('/api/publico/vagas/' + empresaId + '/candidato/minhas-candidaturas', { headers: { 'x-candidato-token': tokEva } });
+  const areaToken = String(minhasEva.json.candidaturas[0].area_candidato || '').split('/')[2];
+  assert.ok(areaToken);
+  resumo = await api('/api/recrutamento', { token });
+  const eva = resumo.json.recrutamento.candidatos.find(c => c.email === 'eva@exemplo.com');
+  assert.ok(eva);
+  const docB64 = Buffer.from('documento eva').toString('base64');
+  const anexado = await api('/api/publico/candidato/' + areaToken + '/documentos', { method: 'POST', body: { documentos: [{ tipo: 'curriculo', nome: 'curriculo.txt', dados_base64: docB64 }] } });
+  assert.equal(anexado.json.sucesso, true, JSON.stringify(anexado.json));
+  const docId = anexado.json.documentos[0].id;
+  const proposta = await api('/api/recrutamento/candidatos/' + eva.id + '/proposta', { method: 'POST', token, body: { termos: 'Normas da empresa e proposta.', salario: 2300, data_inicio: '2027-02-01' } });
+  assert.equal(proposta.json.sucesso, true, JSON.stringify(proposta.json));
+  assert.equal((await api('/api/publico/candidato/' + areaToken + '/proposta/aceitar', { method: 'POST', body: { concorda_normas: true, concorda_lgpd: true } })).json.sucesso, true);
+  // RH move para Contratado: dados/notificacoes/banco/apagar doc travam.
+  const moveu = await api('/api/recrutamento/candidatos/' + eva.id, { method: 'POST', token, body: { etapa: 'contratado' } });
+  assert.equal(moveu.json.sucesso, true, JSON.stringify(moveu.json));
+  const travado = async (promessa) => { const r = await promessa; assert.equal(r.status, 409, JSON.stringify(r.json)); assert.match(r.json.erro, /só para consulta/); };
+  await travado(api('/api/publico/candidato/' + areaToken + '/meus-dados', { method: 'POST', body: { telefone: '(41) 90000-0000' } }));
+  await travado(api('/api/publico/vagas/' + empresaId + '/candidato/meus-dados', { method: 'POST', headers: { 'x-candidato-token': tokEva }, body: { telefone: '(41) 90000-0000' } }));
+  await travado(api('/api/publico/candidato/' + areaToken + '/notificacoes', { method: 'POST', body: { ativo: true, status_candidatura: true, canal: 'email' } }));
+  await travado(api('/api/publico/candidato/' + areaToken + '/banco-talentos', { method: 'POST', body: { opt_in: true } }));
+  await travado(api('/api/publico/candidato/' + areaToken + '/documentos/apagar', { method: 'POST', body: { id: docId } }));
+  let area = await api('/api/publico/candidato/' + areaToken);
+  assert.equal(area.json.contratado, true);
+  assert.equal(area.json.somente_consulta, false);
+  assert.equal(area.json.candidato.telefone, '(41) 95555-0001');
+  // Passos do processo ainda andam: checklist, ASO, laudo, finalizar.
+  await api('/api/recrutamento/candidatos/' + eva.id + '/documentacao', { method: 'POST', token, body: { itens: [{ nome: 'RG', status: 'faltando' }] } });
+  assert.equal((await api('/api/publico/candidato/' + areaToken + '/documentacao/completar', { method: 'POST', body: {} })).json.sucesso, true);
+  await api('/api/recrutamento/candidatos/' + eva.id + '/exame-medico', { method: 'POST', token, body: { data_exame: new Date(Date.now() + 2 * 86400000).toISOString(), local: 'Clinica Central' } });
+  assert.equal((await api('/api/publico/candidato/' + areaToken + '/exame-medico/confirmar', { method: 'POST', body: { confirma: true } })).json.sucesso, true);
+  assert.equal((await api('/api/publico/candidato/' + areaToken + '/exame-medico/laudo', { method: 'POST', body: { documento: { nome: 'laudo.txt', dados_base64: docB64 } } })).json.sucesso, true);
+  const finalizado = await api('/api/recrutamento/candidatos/' + eva.id + '/finalizar-contratado', { method: 'POST', token, body: { data_integracao: '2027-02-01', horario: '08:00' } });
+  assert.equal(finalizado.json.sucesso, true, JSON.stringify(finalizado.json));
+  // Finalizado: tudo so consulta, nada muda.
+  area = await api('/api/publico/candidato/' + areaToken);
+  assert.equal(area.json.contratado_finalizado, true);
+  assert.equal(area.json.somente_consulta, true);
+  assert.ok(area.json.integracao.matricula);
+  await travado(api('/api/publico/candidato/' + areaToken + '/documentos', { method: 'POST', body: { documentos: [{ nome: 'novo.txt', dados_base64: docB64 }] } }));
+  await travado(api('/api/publico/candidato/' + areaToken + '/proposta/aceitar', { method: 'POST', body: { concorda_normas: true, concorda_lgpd: true } }));
+  await travado(api('/api/publico/candidato/' + areaToken + '/documentacao/completar', { method: 'POST', body: {} }));
+  await travado(api('/api/publico/candidato/' + areaToken + '/exame-medico/confirmar', { method: 'POST', body: { confirma: true } }));
+  await travado(api('/api/publico/candidato/' + areaToken + '/exame-medico/laudo', { method: 'POST', body: { documento: { nome: 'laudo2.txt', dados_base64: docB64 } } }));
+  const minhasFinal = await api('/api/publico/vagas/' + empresaId + '/candidato/minhas-candidaturas', { headers: { 'x-candidato-token': tokEva } });
+  assert.equal(minhasFinal.json.somente_consulta, true);
+  const candidatoHtml = fs.readFileSync(path.join(RAIZ, 'public/candidato.html'), 'utf8');
+  for (const trecho of ['Contratado — área só para consulta', 'Meus dados (só consulta)', 'somenteConsulta']) assert.ok(candidatoHtml.includes(trecho), trecho);
+  const vagasHtml = fs.readFileSync(path.join(RAIZ, 'public/vagas.html'), 'utf8');
+  assert.ok(vagasHtml.includes('Você foi contratado — só consulta'));
+});

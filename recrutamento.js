@@ -694,4 +694,41 @@ function perfilContratacao(cargoVaga, cargoCadastrado) {
   }
   return { role: 'funcionario', nivel_permissao: 1 };
 }
-module.exports = { ETAPAS_PADRAO, TIPOS_VAGA, SITUACOES_VAGA, LIMITES, OPCOES_GENERO, OPCOES_COR_RACA, OPCOES_PCD, FOTO_CANDIDATO_MAX_BYTES, validarPerfilOpcionalCandidato, TESTE_EXEMPLO, MODELOS_INFERENCIA, estadoPadrao, normalizarEstado, novoId, texto, emailValido, telefoneValido, digitosTelefone, chaveTexto, validarVaga, vagaAberta, situacaoVaga, candidatosOcupandoVaga, nivelVaga, bloqueioReprovado, fluxoVaga, validarProcesso, vagaPublica, vagaDuplicada, testeDuplicado, validarContaCandidato, validarEdicaoDadosCandidato, validarCandidatura, validarTeste, perguntasParaCandidato, corrigir, tokenHash, novoToken, auditar, liberacaoRhDe, perfilContratacao };
+// Limpar testes do recrutamento (Leandro 21/12): apaga candidatos
+// (inclusive contratados — o funcionario ja criado NAO e apagado),
+// contas de candidato, aplicacoes de teste e os testes de EXEMPLO.
+// Vagas, funcionarios, testes proprios da empresa, modelos de
+// inferencia usados, etapas e liberacoes de RH ficam intactos. Vaga
+// cujo processo apontava para o teste de exemplo volta a poder
+// configurar o teste (tem_teste continua como estava).
+function ehTesteExemplo(teste) {
+  if (!teste || typeof teste !== 'object') return false;
+  if (teste.modelo_inferencia) return false;
+  if (teste.exemplo === true) return true;
+  return chaveTexto(teste.titulo) === chaveTexto(TESTE_EXEMPLO.titulo) || mesmoTeste(teste, TESTE_EXEMPLO);
+}
+function limparCandidatosETestesExemplo(estado, agoraISO) {
+  const testesExemplo = (estado.testes || []).filter(ehTesteExemplo);
+  const idsExemplo = new Set(testesExemplo.map(t => t.id));
+  const contagem = {
+    candidatos: (estado.candidatos || []).length,
+    contas_candidato: (estado.contas_candidato || []).length,
+    aplicacoes: (estado.aplicacoes || []).length,
+    testes_exemplo: testesExemplo.length,
+    vagas_desvinculadas: 0
+  };
+  estado.candidatos = [];
+  estado.contas_candidato = [];
+  estado.aplicacoes = [];
+  estado.testes = (estado.testes || []).filter(t => !idsExemplo.has(t.id));
+  for (const vaga of estado.vagas || []) {
+    if (vaga.processo && idsExemplo.has(vaga.processo.teste_id)) {
+      vaga.processo.teste_id = null;
+      vaga.processo.teste_configurado_em = null;
+      vaga.atualizada_em = agoraISO;
+      contagem.vagas_desvinculadas += 1;
+    }
+  }
+  return contagem;
+}
+module.exports = { ETAPAS_PADRAO, TIPOS_VAGA, SITUACOES_VAGA, LIMITES, OPCOES_GENERO, OPCOES_COR_RACA, OPCOES_PCD, FOTO_CANDIDATO_MAX_BYTES, validarPerfilOpcionalCandidato, TESTE_EXEMPLO, MODELOS_INFERENCIA, estadoPadrao, normalizarEstado, novoId, texto, emailValido, telefoneValido, digitosTelefone, chaveTexto, validarVaga, vagaAberta, situacaoVaga, candidatosOcupandoVaga, nivelVaga, bloqueioReprovado, fluxoVaga, validarProcesso, vagaPublica, vagaDuplicada, testeDuplicado, ehTesteExemplo, limparCandidatosETestesExemplo, validarContaCandidato, validarEdicaoDadosCandidato, validarCandidatura, validarTeste, perguntasParaCandidato, corrigir, tokenHash, novoToken, auditar, liberacaoRhDe, perfilContratacao };
