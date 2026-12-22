@@ -7991,18 +7991,83 @@ async function alternarLiberacaoMaster(){
   toast(r && r.sucesso ? (liberar ? 'Acesso do master liberado.' : 'Acesso do master revogado.') : ((r && r.erro) || 'Não foi possível.'), r && r.sucesso ? 'success' : 'error');
 }
 
+/* Limpeza total em modal próprio (22/12/2026): confirm/prompt com a
+   lista de 55 empresas travava no celular, a senha aparecia em texto
+   puro, o apiPOST abortava em 20s (a limpeza varre ~95 tabelas) e o
+   erro sumia num toast de 4,5s — o clique "não ia". Agora: inventário
+   rolável, Assados + master destacados como preservados, confirmação
+   digitada e senha mascarada na tela, andamento no botão, erro fixo
+   no modal até fechar, e espera longa só nesta chamada. */
 async function limpezaTotalMaster(){
+  const anterior = document.getElementById('limpezaTotalOverlay');
+  if(anterior) anterior.remove();
+  const esc = function(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); };
+  const overlay = document.createElement('div');
+  overlay.id = 'limpezaTotalOverlay';
+  overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:99999;display:flex;align-items:center;justify-content:center;padding:12px;box-sizing:border-box';
+  overlay.innerHTML = '<div style="background:#fff;color:#111;max-width:560px;width:100%;max-height:92vh;overflow:auto;border-radius:14px;padding:18px;box-sizing:border-box">'
+    + '<h3 style="margin:0 0 8px">Apagar tudo exceto Assados</h3>'
+    + '<div id="limpezaTotalCorpo">Carregando inventário…</div>'
+    + '<div id="limpezaTotalErro" style="display:none;background:#fdecec;color:#8b0000;border:1px solid #e5a3a3;border-radius:8px;padding:10px;margin:10px 0;white-space:pre-wrap"></div>'
+    + '<div id="limpezaTotalOk" style="display:none;background:#e8f7ee;color:#14532d;border:1px solid #9fd3ae;border-radius:8px;padding:10px;margin:10px 0;white-space:pre-wrap"></div>'
+    + '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">'
+    + '<button type="button" class="btn btn-sm" id="limpezaTotalFechar">Fechar</button>'
+    + '<button type="button" class="btn btn-danger btn-sm" id="limpezaTotalConfirmar" disabled>Apagar tudo</button></div></div>';
+  document.body.appendChild(overlay);
+  const corpo = overlay.querySelector('#limpezaTotalCorpo');
+  const caixaErro = overlay.querySelector('#limpezaTotalErro');
+  const caixaOk = overlay.querySelector('#limpezaTotalOk');
+  const btn = overlay.querySelector('#limpezaTotalConfirmar');
+  const mostrarErro = function(msg){ caixaErro.textContent = msg; caixaErro.style.display = 'block'; };
+  overlay.querySelector('#limpezaTotalFechar').onclick = function(){ overlay.remove(); };
   const inv = await apiGET('/api/master/limpeza-total/inventario');
-  if(!inv || inv.erro){ toast((inv && inv.erro) || 'Não foi possível inventariar.','error'); return; }
-  const nomes = (inv.apagar_empresas||[]).map(function(e){ return e.id+' '+e.nome; }).join('\n');
-  if(!confirm('APAGAR '+inv.total_empresas+' empresa(s) e '+(inv.apagar_grupos||[]).length+' grupo(s), deixando só a Assados (empresa 1)?\n\n'+nomes+'\n\nA próxima empresa cadastrada será a nº 2. Sem volta.')) return;
-  const texto = prompt('Digite: APAGAR TUDO EXCETO ASSADOS');
-  if(texto !== 'APAGAR TUDO EXCETO ASSADOS'){ toast('Confirmação não confere. Nada foi apagado.','error'); return; }
-  const senha = prompt('Sua senha de master para confirmar:');
-  if(!senha) return;
-  const r = await apiPOST('/api/master/limpeza-total', { confirmacao_texto: texto, confirmacao_qtd: inv.total_empresas, senha_usuario: senha });
-  toast(r && r.sucesso ? r.mensagem : ((r && r.erro) || 'Não foi possível limpar.'), r && r.sucesso ? 'success' : 'error');
-  if(r && r.sucesso) setTimeout(function(){ location.reload(); }, 800);
+  if(!inv || inv.erro || !inv.sucesso){
+    corpo.textContent = 'Não foi possível carregar o inventário. Nada foi apagado.';
+    mostrarErro((inv && inv.erro) || 'Falha ao inventariar. Feche e tente de novo.');
+    return;
+  }
+  const nomes = (inv.apagar_empresas || []).map(function(e){ return '<div>• Nº ' + esc(e.id) + ' — ' + esc(e.nome) + '</div>'; }).join('');
+  corpo.innerHTML = '<p style="margin:0 0 8px"><strong>Fica:</strong> Assados (empresa 1) e o master — nunca apagam.</p>'
+    + '<p style="margin:0 0 8px"><strong>Apaga:</strong> ' + esc(inv.total_empresas) + ' empresa(s) e ' + esc((inv.apagar_grupos || []).length) + ' grupo(s). Sem volta. A próxima empresa cadastrada será a nº ' + esc(inv.proxima_empresa_numero || 2) + '.</p>'
+    + '<div style="max-height:180px;overflow:auto;border:1px solid #ddd;border-radius:8px;padding:8px;margin-bottom:10px">' + (nomes || 'Nenhuma empresa para apagar.') + '</div>'
+    + '<label style="display:block;margin-bottom:8px">Digite <strong>APAGAR TUDO EXCETO ASSADOS</strong><br>'
+    + '<input id="limpezaTotalTexto" type="text" autocomplete="off" autocapitalize="characters" style="width:100%;padding:10px;box-sizing:border-box"></label>'
+    + '<label style="display:block">Sua senha de master<br>'
+    + '<input id="limpezaTotalSenha" type="password" autocomplete="current-password" style="width:100%;padding:10px;box-sizing:border-box"></label>';
+  btn.disabled = false;
+  btn.onclick = async function(){
+    caixaErro.style.display = 'none'; caixaOk.style.display = 'none';
+    const texto = overlay.querySelector('#limpezaTotalTexto').value.trim().replace(/\s+/g, ' ').toUpperCase();
+    const senha = overlay.querySelector('#limpezaTotalSenha').value;
+    if(texto !== 'APAGAR TUDO EXCETO ASSADOS'){ mostrarErro('Confirmação não confere: digite APAGAR TUDO EXCETO ASSADOS. Nada foi apagado.'); return; }
+    if(!senha){ mostrarErro('Digite sua senha de master. Nada foi apagado.'); return; }
+    btn.disabled = true; btn.textContent = 'Apagando… não feche esta tela';
+    try{
+      const headers = { 'Content-Type': 'application/json', 'X-Confirm-Password': senha };
+      if(currentSessionToken) headers.Authorization = 'Bearer ' + currentSessionToken;
+      let ctrl = null, timer = null;
+      if(typeof AbortController !== 'undefined'){ ctrl = new AbortController(); timer = setTimeout(function(){ try{ ctrl.abort(); }catch(e){} }, 300000); }
+      const resp = await fetch(apiUrl('/api/master/limpeza-total'), { method: 'POST', headers: headers, cache: 'no-store',
+        body: JSON.stringify({ confirmacao_texto: texto, confirmacao_qtd: inv.total_empresas, senha_usuario: senha }),
+        ...(ctrl ? { signal: ctrl.signal } : {}) });
+      if(timer) clearTimeout(timer);
+      const r = await resp.json().catch(function(){ return {}; });
+      if(resp.ok && r && r.sucesso){
+        caixaOk.textContent = r.mensagem || 'Limpeza total concluída.';
+        caixaOk.style.display = 'block';
+        btn.textContent = 'Recarregar painel'; btn.disabled = false;
+        btn.onclick = function(){ location.reload(); };
+        return;
+      }
+      let msg = (r && r.erro) || ('Não foi possível limpar (HTTP ' + resp.status + ').');
+      if(r && Array.isArray(r.falhas) && r.falhas.length)
+        msg += '\nTabelas que falharam: ' + r.falhas.map(function(f){ return f.tabela + ' (' + (f.erro || '') + ')'; }).join('; ');
+      mostrarErro(msg + '\nConfira o inventário e tente de novo — o erro fica aqui até você fechar.');
+    }catch(e){
+      mostrarErro('A limpeza demorou ou a conexão caiu (' + ((e && e.message) || e) + '). Ela pode ter concluído no servidor: feche, recarregue o painel e confira quantas empresas restaram antes de tentar de novo.');
+    }
+    btn.disabled = false; btn.textContent = 'Apagar tudo';
+  };
 }
 /* ===== Painel de consulta do master (acesso geral, 22/12/2026) =====
    Todos os ERPs cadastrados aqui, com menu de consulta: cadastrar ERP,

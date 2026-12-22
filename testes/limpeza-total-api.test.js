@@ -28,6 +28,13 @@ test('botão limpeza visível nos dois caminhos do master', () => {
   assert.ok(dash.includes('onclick="limpezaTotalMaster()">Apagar tudo exceto Assados</button>'), 'botão presente');
   assert.ok(!dash.includes("painelGeral ? '<button class=\"btn btn-danger btn-sm\" type=\"button\" onclick=\"limpezaTotalMaster()\">"), 'botão não depende de painelGeral');
   assert.ok(dash.includes('onclick="abrirTrocaEmpresaMaster()"'), 'caminho Trocar de empresa existe');
+  // fluxo do clique (22/12): modal próprio, sem prompt de senha em
+  // texto puro, erro fixo visível e espera longa (não aborta em 20s)
+  assert.ok(dash.includes('id="limpezaTotalOverlay"') || dash.includes("overlay.id = 'limpezaTotalOverlay'"), 'modal da limpeza');
+  assert.ok(dash.includes('id="limpezaTotalSenha" type="password"'), 'senha mascarada');
+  assert.ok(dash.includes('id="limpezaTotalErro"'), 'erro visível no modal');
+  assert.ok(dash.includes('}, 300000)'), 'timeout longo da limpeza');
+  assert.ok(!dash.includes("prompt('Sua senha de master"), 'sem prompt de senha');
 });
 
 test('limpeza total: só Assados fica, próxima empresa é a 2', async () => {
@@ -47,6 +54,8 @@ test('limpeza total: só Assados fica, próxima empresa é a 2', async () => {
   const adm = dados.funcionarios.find(f=>f.matricula==='ADM-UM');
   dados.funcionarios.push({...adm,id:900001,matricula:'ADM',nome:'Master Teste',empresa_id:1});
   dados.grupos = dados.grupos || []; dados.grupos.push({id:77,nome:'Grupo Apagar',ativo:true});
+  // registro de empresa-plataforma do master: nunca entra nos alvos
+  dados.empresas.push({id:0,nome:'Master Plataforma',plataforma_master:true,status:'ativa'});
   fs.writeFileSync(DATA_FILE,JSON.stringify(dados));
   await subir();
   const loginMaster = await api('/api/login',{method:'POST',body:{nome_empresa:'GERAL',matricula:'ADM',senha:SENHA}});
@@ -55,6 +64,9 @@ test('limpeza total: só Assados fica, próxima empresa é a 2', async () => {
   const inv = await api('/api/master/limpeza-total/inventario',{token:tm});
   assert.equal(inv.json.total_empresas,2,JSON.stringify(inv.json));
   assert.equal(inv.json.manter.id,1);
+  assert.equal(inv.json.manter_master.preservado,true,'master preservado no inventário');
+  assert.ok(inv.json.empresas_preservadas.some(e=>e.id===0),'empresa-plataforma do master preservada');
+  assert.ok(!inv.json.apagar_empresas.some(e=>e.id===0||e.id===1),'Assados e master fora dos alvos');
   // confirmações erradas não apagam nada
   assert.equal((await api('/api/master/limpeza-total',{method:'POST',token:tm,body:{confirmacao_texto:'APAGAR',confirmacao_qtd:2,senha_usuario:SENHA}})).status,400);
   assert.equal((await api('/api/master/limpeza-total',{method:'POST',token:tm,body:{confirmacao_texto:'APAGAR TUDO EXCETO ASSADOS',confirmacao_qtd:99,senha_usuario:SENHA}})).status,400);
@@ -65,13 +77,17 @@ test('limpeza total: só Assados fica, próxima empresa é a 2', async () => {
   assert.equal(limpa.json.sucesso,true,JSON.stringify(limpa.json));
   assert.equal(limpa.json.empresas_apagadas,2);
   assert.equal(limpa.json.grupos_apagados,1);
-  assert.deepEqual(limpa.json.restantes.map(e=>e.id),[1]);
+  assert.deepEqual(limpa.json.restantes.map(e=>e.id).sort(),[0,1],'restam Assados e o registro do master');
+  assert.equal(limpa.json.master_preservado,true);
   assert.equal(limpa.json.proxima_empresa_numero,2);
+  // master continua existindo e logando depois da limpeza
+  const reloginMaster = await api('/api/login',{method:'POST',body:{nome_empresa:'GERAL',matricula:'ADM',senha:SENHA}});
+  assert.ok(reloginMaster.json.token,'master loga após limpeza: '+JSON.stringify(reloginMaster.json));
   const lista = await api('/api/master/empresas',{token:tm});
   assert.deepEqual(lista.json.empresas.map(e=>e.empresa_id),[1],JSON.stringify(lista.json.empresas));
   assert.equal(lista.json.grupos.length,0);
   // duplicar limpeza: vazio, nada a apagar, continua só Assados
-  const deNovo = await api('/api/master/limpeza-total',{method:'POST',token:tm,body:{confirmacao_texto:'APAGAR TUDO EXCETO ASSADOS',confirmacao_qtd:0,senha_usuario:SENHA}});
+  const deNovo = await api('/api/master/limpeza-total',{method:'POST',token:tm,body:{confirmacao_texto:'apagar tudo exceto assados',confirmacao_qtd:0,senha_usuario:SENHA}});
   assert.equal(deNovo.json.sucesso,true,JSON.stringify(deNovo.json));
   assert.equal(deNovo.json.empresas_apagadas,0);
   // próxima empresa cadastrada nasce nº 2

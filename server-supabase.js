@@ -3137,21 +3137,38 @@ app.get('/api/master/empresas', (req, res) => {
 // empresa cadastrada nasce nº 2 (nextId = maior id + 1). Só master,
 // com senha da sessão + confirmação digitada + quantidade exata.
 // Inventário (só metadados) salvo antes de apagar.
+// Regra reforçada 22/12/2026: Assados nº 1 e o master NUNCA apagam —
+// nem o registro de empresa-plataforma do master, nem o funcionário
+// master (matrícula ADM), nem a sessão dele.
+function empresasPreservadasLimpezaTotal() {
+  return (DB.empresas || []).filter(e => Number(e.id) === 1 || masterIndicadores.ehEmpresaPlataformaMaster(e));
+}
+function alvosLimpezaTotal() {
+  return (DB.empresas || []).filter(e => Number(e.id) !== 1 && !masterIndicadores.ehEmpresaPlataformaMaster(e));
+}
+function proximaEmpresaAposLimpeza() {
+  const maior = empresasPreservadasLimpezaTotal().reduce((m, e) => Math.max(m, Number(e.id) || 0), 1);
+  return Math.max(2, maior + 1);
+}
 app.get('/api/master/limpeza-total/inventario', (req, res) => {
   if (!req.usuario || req.usuario.master !== true) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master.' });
-  const empresas = (DB.empresas || []).filter(e => Number(e.id) !== 1)
+  const empresas = alvosLimpezaTotal()
     .map(e => ({ id: Number(e.id), nome: e.nome || e.razao_social || '', segmento: e.segmento || null, grupo_id: e.grupo_id || null }));
   res.json({ sucesso: true, manter: { id: 1, nome: nomePublicoEmpresa(1) },
+    manter_master: { preservado: true, matricula: 'ADM', nome: 'Administrador Master LcA' },
+    empresas_preservadas: empresasPreservadasLimpezaTotal().map(e => ({ id: Number(e.id), nome: e.nome || e.razao_social || '' })),
     apagar_empresas: empresas, total_empresas: empresas.length,
     apagar_grupos: (DB.grupos || []).map(g => ({ id: Number(g.id), nome: g.nome || '' })),
-    proxima_empresa_numero: 2 });
+    proxima_empresa_numero: proximaEmpresaAposLimpeza() });
 });
 app.post('/api/master/limpeza-total', async (req, res) => {
   if (!req.usuario || req.usuario.master !== true) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master executa a limpeza total.' });
   const b = req.body || {};
-  if (String(b.confirmacao_texto || '').trim() !== 'APAGAR TUDO EXCETO ASSADOS')
+  // Celular autocorrige caixa/espaços: normaliza antes de comparar.
+  const textoConfirmacao = String(b.confirmacao_texto || '').trim().replace(/\s+/g, ' ').toUpperCase();
+  if (textoConfirmacao !== 'APAGAR TUDO EXCETO ASSADOS')
     return res.status(400).json({ sucesso: false, erro: 'Digite APAGAR TUDO EXCETO ASSADOS para confirmar.' });
-  const alvos = (DB.empresas || []).filter(e => Number(e.id) !== 1);
+  const alvos = alvosLimpezaTotal();
   if (Number(b.confirmacao_qtd) !== alvos.length)
     return res.status(400).json({ sucesso: false, erro: 'Quantidade não confere: são ' + alvos.length + ' empresas para apagar (Assados fica).', total_empresas: alvos.length });
   if (!confirmarSenhaDaSessao(req, res)) return;
@@ -3163,23 +3180,39 @@ app.post('/api/master/limpeza-total', async (req, res) => {
     if (USAR_SUPABASE) { const { error } = await upsertConfigSistema('backup_inventario_limpeza_total', JSON.stringify(inventario), EMPRESA_PADRAO); if (error) throw error; }
     salvarConfigSistema('backup_inventario_limpeza_total', JSON.stringify(inventario), EMPRESA_PADRAO);
   } catch (e) { return res.status(500).json({ sucesso: false, erro: 'Não foi possível salvar o inventário/backup. Nada foi apagado.' }); }
-  const ids = alvos.map(e => Number(e.id));
+  const ids = alvos.map(e => Number(e.id)).filter(id => id !== 1);
+  const masterIds = [...idsFuncionariosMaster()];
+  // Linha do master nunca apaga, mesmo se um registro dele apontar
+  // para uma empresa alvo (funcionário ADM e sessão dele).
+  const linhaDoMaster = (tabela, r) => !!r && (
+    (tabela === 'funcionarios' && ehMasterFuncionario(r))
+    || (tabela === 'sessoes' && masterIds.includes(String(r.funcionario_id))));
   const falhas = []; const removidos = {};
   const TABELAS_SEM_EMPRESA_ID = new Set(['backup_settings', 'backup_runs']);
   const tabelas = [...TABELAS.filter(t => t !== 'empresas' && t !== 'auditoria_exclusoes' && !TABELAS_SEM_EMPRESA_ID.has(t)), 'controle_sistema'];
-  for (const tabela of tabelas) {
-    const qtd = (Array.isArray(DB[tabela]) ? DB[tabela] : []).filter(r => r && ids.includes(Number(r.empresa_id))).length;
-    if (USAR_SUPABASE && ids.length) {
-      try {
-        const { error } = await supabase.from(tabela).delete().in('empresa_id', ids);
-        if (error) {
-          if (/empresa_id.*does not exist|column .*empresa_id/i.test(error.message || '')) continue;
-          falhas.push({ tabela, erro: erroCliente(error, 'Falha ao apagar.') }); continue;
-        }
-      } catch (e) { falhas.push({ tabela, erro: erroCliente(e, 'Falha ao apagar.') }); continue; }
-    }
-    if (Array.isArray(DB[tabela])) DB[tabela] = DB[tabela].filter(r => !(r && ids.includes(Number(r.empresa_id))));
-    if (qtd) removidos[tabela] = qtd;
+  // Lotes paralelos: sequencial nas ~95 tabelas estourava o tempo da
+  // tela e o clique "não ia" (22/12/2026).
+  for (let i = 0; i < tabelas.length; i += 8) {
+    await Promise.all(tabelas.slice(i, i + 8).map(async (tabela) => {
+      const linhas = Array.isArray(DB[tabela]) ? DB[tabela] : [];
+      const qtd = linhas.filter(r => r && ids.includes(Number(r.empresa_id)) && !linhaDoMaster(tabela, r)).length;
+      if (USAR_SUPABASE && ids.length) {
+        try {
+          let consulta = supabase.from(tabela).delete().in('empresa_id', ids);
+          if (tabela === 'funcionarios' && masterIds.length)
+            consulta = consulta.not('id', 'in', '(' + masterIds.map(id => '"' + String(id).replace(/"/g, '') + '"').join(',') + ')');
+          if (tabela === 'sessoes' && masterIds.length)
+            consulta = consulta.or('funcionario_id.is.null,funcionario_id.not.in.(' + masterIds.map(id => Number(id)).filter(Number.isFinite).join(',') + ')');
+          const { error } = await consulta;
+          if (error) {
+            if (/empresa_id.*does not exist|column .*empresa_id/i.test(error.message || '')) return;
+            falhas.push({ tabela, erro: erroCliente(error, 'Falha ao apagar.') }); return;
+          }
+        } catch (e) { falhas.push({ tabela, erro: erroCliente(e, 'Falha ao apagar.') }); return; }
+      }
+      if (Array.isArray(DB[tabela])) DB[tabela] = DB[tabela].filter(r => !(r && ids.includes(Number(r.empresa_id)) && !linhaDoMaster(tabela, r)));
+      if (qtd) removidos[tabela] = qtd;
+    }));
   }
   if (falhas.length) return res.status(500).json({ sucesso: false, erro: 'Limpeza parcial: ' + falhas.length + ' tabela(s) falharam. Empresas NÃO removidas; tente de novo.', falhas, removidos, inventario });
   // Grupos e diretores (todos).
@@ -3194,17 +3227,19 @@ app.post('/api/master/limpeza-total', async (req, res) => {
   }
   if (falhas.length) return res.status(500).json({ sucesso: false, erro: 'Falha ao apagar grupos. Tente de novo.', falhas, inventario });
   DB.grupos = []; DB.grupo_diretores = [];
-  DB.empresas = (DB.empresas || []).filter(e => Number(e.id) === 1);
-  if (!DB.empresas.length) DB.empresas.push({ id: 1, nome: 'Assados Nobre', razao_social: 'Assados Nobre', status: 'ativa', criado_em: agora() });
-  DB.empresas[0].grupo_id = null;
-  try { for (const [token, sessao] of SESSOES) { if (sessao && ids.includes(Number(sessao.empresa_id))) SESSOES.delete(token); } } catch (e) {}
+  DB.empresas = empresasPreservadasLimpezaTotal();
+  if (!DB.empresas.some(e => Number(e.id) === 1)) DB.empresas.push({ id: 1, nome: 'Assados Nobre', razao_social: 'Assados Nobre', status: 'ativa', criado_em: agora() });
+  DB.empresas.forEach(e => { e.grupo_id = null; });
+  try { for (const [token, sessao] of SESSOES) { if (sessao && ids.includes(Number(sessao.empresa_id)) && !sessaoEhMasterServidor(sessao)) SESSOES.delete(token); } } catch (e) {}
   if (!USAR_SUPABASE) saveDB();
   registrarAuditoriaMaster('limpeza_total_exceto_assados', req.usuario, 1, req);
-  console.log('[LIMPEZA-TOTAL] Apagadas', ids.length, 'empresas e', inventario.grupos.length, 'grupos; restou só Assados nº 1.');
-  res.json({ sucesso: true, mensagem: 'Limpeza total concluída: restou só a Assados (empresa 1). A próxima empresa cadastrada será a nº 2.',
+  const proxima = Math.max(2, nextId('empresas'));
+  console.log('[LIMPEZA-TOTAL] Apagadas', ids.length, 'empresas e', inventario.grupos.length, 'grupos; restou só Assados nº 1 e o master.');
+  res.json({ sucesso: true, mensagem: 'Limpeza total concluída: restou só a Assados (empresa 1) e o master. A próxima empresa cadastrada será a nº ' + proxima + '.',
     empresas_apagadas: ids.length, grupos_apagados: inventario.grupos.length,
     restantes: DB.empresas.map(e => ({ id: Number(e.id), nome: e.nome || e.razao_social || '' })),
-    proxima_empresa_numero: Math.max(2, nextId('empresas')), removidos, inventario });
+    master_preservado: true,
+    proxima_empresa_numero: proxima, removidos, inventario });
 });
 
 app.post('/api/master/empresas/:id/editar', (req, res) => {
@@ -3954,6 +3989,7 @@ function validarExclusaoEmpresa({ ehAdminGeralOk, senhaOk, empresa, empresaSessa
   if (!ehAdminGeralOk) return { status: 403, erro: 'Somente o administrador geral/plataforma pode excluir empresa.' };
   if (!empresa) return { status: 404, erro: 'Empresa não encontrada.' };
   if (Number(empresa.id) === 1) return { status: 403, erro: 'A empresa 1 (Assados Nobre) nunca pode ser excluída.' };
+  if (masterIndicadores.ehEmpresaPlataformaMaster(empresa)) return { status: 403, erro: 'O master nunca pode ser excluído.' };
   if (Number(empresa.id) === Number(empresaSessaoId)) return { status: 403, erro: 'Você não pode excluir a empresa da sua própria sessão.' };
   if (!senhaOk) return { status: 403, erro: 'Senha do ADM incorreta. Nada foi excluído.' };
   const nomeDigitado = String(confirmacaoNome || '').trim().toLowerCase();
