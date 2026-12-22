@@ -382,7 +382,12 @@ header.topbar>*{flex-shrink:0}
    respiro embaixo para rolar livre do seletor. */
 aside.sidebar{padding-bottom:64px}
 #lca-idioma-seletor{bottom:12px!important;left:12px!important}
-body.master-geral .sidebar nav, body.master-geral .nav-menu, body.master-geral [data-menu-operacional]{display:none!important}
+/* Master no acesso geral (22/12/2026): menu padronizado de consulta —
+   nada do menu operacional da empresa. Dentro de empresa autorizada,
+   o menu completo volta (tudo liberado). */
+body.master-geral .sidebar .menu-group:not([data-menu-master]), body.master-geral .nav-menu, body.master-geral [data-menu-operacional], body.master-geral #pdvUserNav, body.master-geral .top-icon{display:none!important}
+.sidebar .menu-group[data-menu-master]{display:none}
+body.master-geral .sidebar .menu-group[data-menu-master]{display:block}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
 <style id="modulos-css">
@@ -728,7 +733,23 @@ body.ceo-somente-leitura #content label{color:#6b7280}
   </header>
   <div id="avisoSemServidor" role="alert">⚠ Conexão com o servidor DESLIGADA — nada é salvo no servidor e as telas oficiais não gravam. Ligue a conexão no Gerente do Ambiente para voltar ao normal.</div>
   <aside class="sidebar" id="sidebar">
-    
+    <!-- Menu de consulta do master (acesso geral, 22/12/2026): só
+         aparece para o master sem empresa aberta. Operacional só
+         dentro da empresa que autorizou o suporte. -->
+    <div class="menu-group" data-menu-master data-group="master-consulta">
+      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="crown"></i> Master — Consulta <i data-lucide="chevron-down" class="chev"></i></div>
+      <div class="menu-items">
+        <div class="menu-item active" data-view="dashboard" onclick="showView('dashboard')"><i data-lucide="layout-grid"></i> ERPs Cadastrados</div>
+        <div class="menu-item" onclick="irSecaoMaster('masterSecaoErps')"><i data-lucide="building-2"></i> Consultar ERPs</div>
+        <div class="menu-item" onclick="window.location.href='/criar-conta.html'"><i data-lucide="plus-circle"></i> Cadastrar ERP novo</div>
+        <div class="menu-item" onclick="abrirLiberarModulosMaster()"><i data-lucide="key-round"></i> Liberar segmento/módulos</div>
+        <div class="menu-item" onclick="irSecaoMaster('masterSecaoFormarGrupo')"><i data-lucide="landmark"></i> Fazer grupo</div>
+        <div class="menu-item" onclick="irSecaoMaster('masterSecaoGrupos')"><i data-lucide="unlink"></i> Grupos / Desfazer grupo</div>
+        <div class="menu-item" onclick="irSecaoMaster('masterSecaoBackup')"><i data-lucide="database-backup"></i> Backup</div>
+        <div class="menu-item" onclick="irSecaoMaster('masterSecaoAcessos')"><i data-lucide="radio-tower"></i> Acessos por unidade/filial</div>
+        <div class="menu-item" onclick="limpezaTotalMaster()"><i data-lucide="trash-2"></i> Limpeza total</div>
+      </div>
+    </div>
     <div class="menu-group" data-group="dash">
       <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="home"></i> Dashboard <i data-lucide="chevron-down" class="chev"></i></div>
       <div class="menu-items">
@@ -3168,6 +3189,12 @@ async function carteiraConexao(provedor,acao){
 }
 
 function showView(view){
+  /* Master no acesso geral: só o painel de consulta. Tela operacional
+     só dentro da empresa que autorizou o suporte (tudo liberado lá). */
+  if(currentUser && currentUser.master && currentUser.acesso_geral && view!=='dashboard'){
+    toast('Master no acesso geral é só consulta. Entre numa empresa autorizada para operar nela.');
+    view='dashboard';
+  }
   /* Plataforma (Empresas e Assinaturas): só allowlist do servidor. */
   if(view==='plataforma-empresas' && !(currentUser && currentUser.plataforma_admin)){ toast('Área da plataforma: somente o administrador da plataforma acessa.'); view='dashboard'; }
   /* Administrador Geral fora do painel da empresa (2026-12-16): nunca
@@ -3933,6 +3960,9 @@ function abrirJanelaImpressao(titulo, corpoHtml, largura, formato='termico'){
 }
 // ===== DASHBOARD =====
 async function renderDashboardERP(){
+  /* Master sem empresa aberta: painel de consulta padronizado, sem
+     tiles/KPIs operacionais de uma empresa só (22/12/2026). */
+  if(currentUser && currentUser.master && currentUser.acesso_geral) return renderMasterConsulta();
   await carregarEstadoSistema();
   const c = document.getElementById('content');
   const hora = new Date().getHours();
@@ -7819,13 +7849,10 @@ function atualizarMenuPlataformaAssinatura(){
   if(typeof aplicarCeoSomenteLeitura === 'function') aplicarCeoSomenteLeitura();
   var btnCeo = document.getElementById('btnCeoVoltarGrupo');
   if(btnCeo) btnCeo.classList.toggle('hidden', !(currentUser && currentUser.tipo_usuario === 'diretoria' && (currentUser.administrador_grupo === true || ['CEO','DIRETOR_GRUPO'].includes(String(currentUser.papel_grupo || ''))) && Number(currentUser.empresa_id) > 0));
-  /* Acesso geral (empresa GERAL no login, só ADM master): abre direto
-     o painel geral com a lista de empresas para escolher/entrar. */
+  /* Acesso geral (empresa GERAL no login, só ADM master): a home é o
+     painel de consulta do master (ERPs, grupos, backup, acessos) —
+     sem modal automático e sem menu operacional (22/12/2026). */
   document.body.classList.toggle('master-geral', !!(currentUser && currentUser.master && currentUser.acesso_geral));
-  if(currentUser && currentUser.master && currentUser.acesso_geral && !window.__painelGeralAberto){
-    window.__painelGeralAberto = true;
-    setTimeout(function(){ abrirTrocaEmpresaMaster(true); }, 600);
-  }
 }
 
 /* Master abre o EDRAS 360 dentro do proprio dashboard (2026-12-17):
@@ -7966,6 +7993,165 @@ async function limpezaTotalMaster(){
   const r = await apiPOST('/api/master/limpeza-total', { confirmacao_texto: texto, confirmacao_qtd: inv.total_empresas, senha_usuario: senha });
   toast(r && r.sucesso ? r.mensagem : ((r && r.erro) || 'Não foi possível limpar.'), r && r.sucesso ? 'success' : 'error');
   if(r && r.sucesso) setTimeout(function(){ location.reload(); }, 800);
+}
+/* ===== Painel de consulta do master (acesso geral, 22/12/2026) =====
+   Todos os ERPs cadastrados aqui, com menu de consulta: cadastrar ERP,
+   liberar segmento/módulos, excluir ERP, fazer/desfazer grupo, backup
+   e relatório de acessos por unidade/filial. Entrar numa empresa só
+   com liberação ativa dela (LGPD); sem liberação, só pedir. */
+function irSecaoMaster(id){
+  if(!(currentUser && currentUser.master && currentUser.acesso_geral)){ showView('dashboard'); return; }
+  const ir = function(){ const el=document.getElementById(id); if(el) el.scrollIntoView({behavior:'smooth',block:'start'}); };
+  if(document.getElementById(id)) ir();
+  else { showView('dashboard'); setTimeout(ir, 900); }
+}
+async function masterEntrarEmpresa(empId, nome){
+  const resp = await apiPOST('/api/master/trocar-empresa', { empresa_id: empId });
+  if(!resp || resp.erro || !resp.sucesso){ toast((resp && resp.erro) || 'Não foi possível entrar na empresa.','error'); return; }
+  try{ currentUser = usuarioParaPersistir(resp.usuario); localStorage.setItem('erp_user', JSON.stringify(currentUser)); }catch(e){}
+  toast('Master: você entrou em ' + (nome || ('Empresa ' + empId)) + ' com tudo liberado.');
+  setTimeout(function(){ location.reload(); }, 500);
+}
+async function masterPedirLiberacao(empId, liberado){
+  const rota = liberado ? ('/api/master/empresas/' + empId + '/avisar-servico') : ('/api/master/empresas/' + empId + '/pedir-liberacao');
+  const resp = await apiPOST(rota, {});
+  toast(resp && resp.sucesso ? (liberado ? 'Aviso registrado no painel da empresa.' : 'Solicitação registrada no painel da empresa — quando o ADM dela liberar, o botão Entrar libera.') : ((resp && resp.erro) || 'Não foi possível.'), resp && resp.sucesso ? 'success' : 'error');
+}
+async function masterBloquearEmpresa(empId, nome, bloquear){
+  if(!confirm((bloquear ? 'Bloquear o acesso de ' : 'Desbloquear o acesso de ') + (nome || ('Empresa ' + empId)) + (bloquear ? '? Ninguém da empresa entra até desbloquear.' : '?'))) return;
+  const resp = await apiPOST('/api/master/empresas/' + empId + '/bloquear', { bloqueado: bloquear });
+  toast(resp && resp.sucesso ? resp.mensagem : ((resp && resp.erro) || 'Não foi possível.'), resp && resp.sucesso ? 'success' : 'error');
+  if(resp && resp.sucesso) renderMasterConsulta();
+}
+async function masterEditarEmpresa(empId, nomeAtual){
+  const nome = prompt('Nome da empresa:', nomeAtual || ''); if(!nome) return;
+  const resp = await apiPOST('/api/master/empresas/' + empId + '/editar', { nome: nome });
+  if(!resp || resp.erro){ toast((resp && resp.erro) || 'Não foi possível editar.','error'); return; }
+  toast('Empresa atualizada.'); renderMasterConsulta();
+}
+async function masterFormarGrupo(){
+  const nome = (document.getElementById('masterGrupoNome') || {}).value || '';
+  const ceoNome = (document.getElementById('masterGrupoCeoNome') || {}).value || '';
+  const ceoMatricula = (document.getElementById('masterGrupoCeoMatricula') || {}).value || '';
+  const ids = [...document.querySelectorAll('.master-grupo-check:checked')].map(function(el){ return Number(el.value); });
+  if(!nome.trim()){ toast('Informe o nome do grupo.','error'); return; }
+  if(!ids.length){ toast('Marque ao menos uma empresa para o grupo.','error'); return; }
+  const r = await apiPOST('/api/grupo/criar', { nome: nome.trim(), nome_administrador_grupo: ceoNome.trim(), matricula_administrador_grupo: ceoMatricula.trim(), empresas_ids: ids });
+  if(!r || r.erro || !r.sucesso){ toast((r && r.erro) || 'Não foi possível formar o grupo.','error'); return; }
+  toast(r.mensagem || 'Grupo formado.');
+  if(r.senha_temporaria) alert('Grupo formado. Senha temporária do CEO (só aparece agora): ' + r.senha_temporaria);
+  renderMasterConsulta();
+}
+async function masterBackupAgora(btn){
+  if(btn) btn.disabled = true;
+  const r = await apiPOST('/api/backup/criar', {});
+  if(btn) btn.disabled = false;
+  toast(r && r.sucesso ? 'Backup da plataforma executado.' : ((r && r.erro) || 'Falha ao executar backup.'), r && r.sucesso ? 'success' : 'error');
+  if(r && r.sucesso) renderMasterConsulta();
+}
+async function renderMasterConsulta(){
+  const c = document.getElementById('content');
+  const esc = function(v){ return escaparHtmlIntegracao(v == null ? '' : String(v)); };
+  c.innerHTML = '<h1 class="page-title">Master — Consulta da plataforma</h1>'
+    + '<p class="page-sub">Todos os ERPs cadastrados, grupos, backup e acessos por unidade/filial. Sem empresa aberta é só consulta: para operar, entre numa empresa que autorizou o suporte — lá dentro tudo fica liberado.</p>'
+    + '<div id="masterConsultaBox"><div class="card"><div class="empty-state"><p>Carregando ERPs cadastrados...</p></div></div></div>';
+  const [r, mi, rel, bk] = await Promise.all([
+    apiGET('/api/master/empresas'), apiGET('/api/master/indicadores'),
+    apiGET('/api/master/relatorio-acessos'), apiGET('/api/backup/configuracoes')
+  ]);
+  const box = document.getElementById('masterConsultaBox');
+  if(!box) return;
+  if(!r || r.erro || !Array.isArray(r.empresas)){
+    box.innerHTML = '<div class="card"><p style="color:var(--danger)">' + esc((r && r.erro) || 'Não foi possível listar os ERPs cadastrados.') + '</p></div>';
+    return;
+  }
+  const ind = (mi && mi.indicadores) || {};
+  const grupos = Array.isArray(r.grupos) ? r.grupos : [];
+  const nomeEmpresa = function(id){ const e = r.empresas.find(function(x){ return Number(x.empresa_id) === Number(id); }); return e ? e.nome : ('Empresa ' + id); };
+  const kpi = function(rotulo, valor, sub){ return '<div class="kpi-card"><div><div class="kpi-label">' + esc(rotulo) + '</div><div class="kpi-value">' + esc(valor == null ? '—' : valor) + '</div><div class="kpi-sub">' + esc(sub) + '</div></div></div>'; };
+  const linhasErps = r.empresas.map(function(emp){
+    const liberado = emp.suporte_liberado === true;
+    return '<tr data-busca="' + esc((emp.empresa_id + ' ' + (emp.nome||'') + ' ' + (emp.segmento_rotulo||'') + ' ' + (emp.grupo_nome||'')).toLowerCase()) + '">'
+      + '<td><b>Nº ' + Number(emp.empresa_id) + ' · ' + esc(emp.nome || ('Empresa ' + emp.empresa_id)) + '</b><br><small style="color:var(--muted)">' + esc(emp.segmento_rotulo || 'sem segmento') + ' · Plano ' + esc(emp.plano || '—') + ' · cadastrada em ' + esc(dataHoraCadastroEmpresa(emp.criado_em)) + '</small></td>'
+      + '<td>' + (emp.online ? '<span style="color:#15803d;font-weight:700">● online</span>' : '<span style="color:var(--muted)">○ offline</span>') + '<br><small style="color:var(--muted)">' + esc(emp.ultima_atividade ? ('última atividade ' + dataHoraCadastroEmpresa(emp.ultima_atividade)) : 'sem atividade registrada') + '</small></td>'
+      + '<td>' + (emp.grupo_nome ? esc(emp.grupo_nome) : '<span style="color:var(--muted)">sem grupo</span>') + '</td>'
+      + '<td>' + (liberado ? '<span style="color:#15803d;font-weight:700">autorizado</span>' : '<span style="color:var(--muted)">não autorizado</span>') + (emp.acesso_bloqueado ? '<br><span style="color:#dc2626;font-weight:700">⛔ acesso bloqueado</span>' : '') + '</td>'
+      + '<td style="white-space:nowrap">'
+      + (liberado
+          ? '<button class="btn btn-primary btn-sm" onclick="masterEntrarEmpresa(' + Number(emp.empresa_id) + ',' + esc(JSON.stringify(String(emp.nome||''))) + ')">Entrar</button> '
+          : '<button class="btn btn-secondary btn-sm" onclick="masterPedirLiberacao(' + Number(emp.empresa_id) + ',false)">Pedir liberação</button> ')
+      + '<button class="btn btn-secondary btn-sm" onclick="masterEditarEmpresa(' + Number(emp.empresa_id) + ',' + esc(JSON.stringify(String(emp.nome||''))) + ')">Editar</button> '
+      + (emp.acesso_bloqueado
+          ? '<button class="btn btn-secondary btn-sm" onclick="masterBloquearEmpresa(' + Number(emp.empresa_id) + ',' + esc(JSON.stringify(String(emp.nome||''))) + ',false)">Desbloquear acesso</button> '
+          : '<button class="btn btn-secondary btn-sm" onclick="masterBloquearEmpresa(' + Number(emp.empresa_id) + ',' + esc(JSON.stringify(String(emp.nome||''))) + ',true)">Bloquear acesso</button> ')
+      + '<button class="btn btn-danger btn-sm" onclick="excluirEmpresaAdminGeral(' + Number(emp.empresa_id) + ',' + esc(JSON.stringify(String(emp.nome||''))) + ')">Excluir ERP</button>'
+      + '</td></tr>';
+  }).join('');
+  const semGrupo = r.empresas.filter(function(e){ return !e.grupo_id; });
+  const checksGrupo = semGrupo.length
+    ? semGrupo.map(function(e){ return '<label style="display:flex;gap:8px;align-items:center;margin:6px 0"><input class="master-grupo-check" type="checkbox" value="' + Number(e.empresa_id) + '" style="width:18px;height:18px"> <span><b>Nº ' + Number(e.empresa_id) + ' · ' + esc(e.nome) + '</b> <small style="color:var(--muted)">' + esc(e.segmento_rotulo || 'sem segmento') + '</small></span></label>'; }).join('')
+    : '<p class="card-sub">Nenhuma empresa sem grupo para selecionar — desfazer um grupo libera as empresas dele.</p>';
+  const linhasGrupos = grupos.length ? grupos.map(function(g){
+    return '<tr><td><b>' + esc(g.nome) + '</b><br><small style="color:var(--muted)">' + (g.empresas||[]).length + ' empresa(s): ' + esc((g.empresas||[]).map(nomeEmpresa).join(', ') || 'nenhuma') + '</small></td>'
+      + '<td style="white-space:nowrap"><button class="btn btn-secondary btn-sm" onclick="editarEmpresasGrupoMaster(' + Number(g.grupo_id) + ',' + esc(JSON.stringify(String(g.nome||''))) + ')">Empresas</button> '
+      + '<button class="btn btn-danger btn-sm" onclick="excluirGrupoAdminGeral(' + Number(g.grupo_id) + ',' + esc(JSON.stringify(String(g.nome||''))) + ')">Desfazer grupo</button></td></tr>';
+  }).join('') : '<tr><td colspan="2"><span class="card-sub">Nenhum grupo formado ainda.</span></td></tr>';
+  const statusBk = (bk && bk.status) || {};
+  const backupsDisp = (rel && rel.backups && Array.isArray(rel.backups.disponiveis)) ? rel.backups.disponiveis : [];
+  const listaBackups = backupsDisp.length ? backupsDisp.slice(0, 10).map(function(b){ return '<div class="alert-item" style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><span>' + esc(b.nome) + '</span><span class="card-sub">' + esc(dataHoraCadastroEmpresa(b.criado_em)) + ' · ' + esc(Math.round(Number(b.tamanho_bytes||0)/1024)) + ' KB</span></div>'; }).join('') : '<p class="card-sub">Nenhum backup disponível ainda — tire o primeiro agora.</p>';
+  const sis = (rel && rel.sistema) || {};
+  const estadoSistemaMaster = '<p class="card-sub" style="margin:8px 0">Estado do sistema: banco ' + (sis.banco_conectado ? '<b style="color:#15803d">conectado</b>' : '<b style="color:#dc2626">degradado</b>') + (sis.tabelas_carregadas != null ? ' · tabelas ' + esc(sis.tabelas_carregadas) + '/' + esc(sis.total_tabelas) : '') + ((sis.tabelas_com_erro||[]).length ? ' · ⚠️ tabelas com erro: ' + esc((sis.tabelas_com_erro||[]).join(', ')) : '') + ' · versão ' + esc(String(sis.versao||'').slice(0,7)) + '</p>';
+  const ultimoBk = statusBk.ultimo_backup || (bk && bk.configuracao && bk.configuracao.ultimo_backup) || null;
+  const empresasRel = (rel && Array.isArray(rel.empresas)) ? rel.empresas : [];
+  const linhasAcessos = empresasRel.length ? empresasRel.map(function(e){
+    const unidades = (e.unidades || []).length ? e.unidades.map(function(u){
+      return '<tr><td>' + esc(e.nome) + '</td><td>' + esc(u.nome) + (u.tipo ? ' <small style="color:var(--muted)">(' + esc(u.tipo) + ')</small>' : '') + '</td>'
+        + '<td style="text-align:right">' + Number(u.acessos_total||0) + '</td><td style="text-align:right">' + Number(u.entrou||0) + '</td>'
+        + '<td style="text-align:right">' + Number(u.recusado||0) + '</td><td style="text-align:right">' + Number(u.online_agora||0) + '</td>'
+        + '<td>' + esc(u.ultimo_acesso ? dataHoraCadastroEmpresa(u.ultimo_acesso) : '—') + '</td></tr>';
+    }).join('') : '<tr><td>' + esc(e.nome) + '</td><td colspan="6"><span class="card-sub">sem unidade/acesso registrado</span></td></tr>';
+    return unidades;
+  }).join('') : '<tr><td colspan="7"><span class="card-sub">Sem dados de acesso ainda.</span></td></tr>';
+  box.innerHTML =
+    '<div class="kpi-grid">'
+    + kpi('ERPs Cadastrados', ind.total_empresas, 'Empresas clientes; master não conta')
+    + kpi('Empresas Ligadas', ind.empresas_ligadas, 'Ativas, trial ou isentas')
+    + kpi('Online Agora', ind.empresas_online, 'Sessão ativa recente')
+    + kpi('Grupos', grupos.length, 'Grupos de empresas formados')
+    + kpi('Acessos ao site hoje', (r.visitas && r.visitas.hoje) || 0, 'Páginas públicas')
+    + kpi('Conversão 30d', (r.conversao && r.conversao.taxa != null) ? (r.conversao.taxa + '%') : 'sem dados', 'Empresas novas / visitas')
+    + kpi('Acessos efetivos', rel && rel.totais ? rel.totais.acessos_efetivos : null, 'Entradas registradas')
+    + kpi('Acessos negados', rel && rel.totais ? rel.totais.acessos_negados : null, 'Recusas registradas')
+    + kpi('ERPs bloqueados', rel && rel.totais ? rel.totais.erps_bloqueados : null, 'Bloqueio do master')
+    + '</div>'
+    + '<div class="card" id="masterSecaoErps"><div class="card-header"><div><div class="card-title">ERPs cadastrados</div>'
+    + '<div class="card-sub">Consulta de todos os ERPs. Entrar só com autorização da empresa; sem autorização, peça a liberação de suporte (LGPD).</div></div>'
+    + '<div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn btn-primary btn-sm" href="/criar-conta.html">Cadastrar ERP novo</a>'
+    + '<button class="btn btn-secondary btn-sm" onclick="abrirLiberarModulosMaster()">Liberar segmento/módulos</button>'
+    + '<button class="btn btn-danger btn-sm" onclick="limpezaTotalMaster()">Apagar tudo exceto Assados</button></div></div>'
+    + '<div class="form-group"><input placeholder="Buscar por número, nome, segmento ou grupo..." style="width:100%" oninput="var t=this.value.toLowerCase();document.querySelectorAll(\'#masterTabelaErps tbody tr\').forEach(function(tr){tr.style.display=(!t||(tr.dataset.busca||\'\').includes(t))?\'\':\'none\';})"></div>'
+    + '<div style="overflow-x:auto"><table class="data-table" id="masterTabelaErps"><thead><tr><th>ERP</th><th>Status</th><th>Grupo</th><th>Suporte master</th><th>Ações</th></tr></thead><tbody>'
+    + (linhasErps || '<tr><td colspan="5"><span class="card-sub">Nenhum ERP cadastrado.</span></td></tr>')
+    + '</tbody></table></div></div>'
+    + '<div class="card" id="masterSecaoFormarGrupo"><div class="card-header"><div><div class="card-title">Fazer grupo</div>'
+    + '<div class="card-sub">Só o master forma grupo. Marque as empresas sem grupo e informe o CEO do grupo.</div></div></div>'
+    + '<div class="form-grid"><div class="form-group"><label>Nome do grupo</label><input id="masterGrupoNome" placeholder="Ex.: Grupo Padarias"></div>'
+    + '<div class="form-group"><label>Nome do CEO do grupo</label><input id="masterGrupoCeoNome" placeholder="Quem administra o grupo"></div>'
+    + '<div class="form-group"><label>Matrícula do CEO</label><input id="masterGrupoCeoMatricula" placeholder="Login do CEO"></div></div>'
+    + checksGrupo
+    + '<div class="form-actions"><button class="btn btn-primary" onclick="masterFormarGrupo()">Formar grupo</button></div></div>'
+    + '<div class="card" id="masterSecaoGrupos"><div class="card-header"><div><div class="card-title">Grupos / Desfazer grupo</div>'
+    + '<div class="card-sub">Desfazer não apaga as empresas: elas saem do grupo e voltam ao ERP individual.</div></div></div>'
+    + '<div style="overflow-x:auto"><table class="data-table"><thead><tr><th>Grupo</th><th>Ações</th></tr></thead><tbody>' + linhasGrupos + '</tbody></table></div></div>'
+    + '<div class="card" id="masterSecaoBackup"><div class="card-header"><div><div class="card-title">Backup da plataforma</div>'
+    + '<div class="card-sub">Cópia de segurança de todos os ERPs. Último backup: ' + esc(ultimoBk ? dataHoraCadastroEmpresa(ultimoBk) : 'nenhum registrado') + (statusBk.erro_ultimo_backup ? ' · ⚠️ ' + esc(statusBk.erro_ultimo_backup) : '') + '</div></div>'
+    + '<button class="btn btn-primary btn-sm" onclick="masterBackupAgora(this)">Tirar backup agora</button></div>'
+    + estadoSistemaMaster + '<div class="card-title" style="font-size:15px;margin:10px 0 6px">Backups disponíveis</div>' + listaBackups + '</div>'
+    + '<div class="card" id="masterSecaoAcessos"><div class="card-header"><div><div class="card-title">Relatório de acessos por unidade/filial</div>'
+    + '<div class="card-sub">Entradas e recusas registradas por empresa e unidade (matriz/filial), só agregado — sem nome nem IP.</div></div></div>'
+    + '<div style="overflow-x:auto"><table class="data-table"><thead><tr><th>Empresa</th><th>Unidade</th><th style="text-align:right">Acessos</th><th style="text-align:right">Entrou</th><th style="text-align:right">Recusado</th><th style="text-align:right">Online agora</th><th>Último acesso</th></tr></thead><tbody>'
+    + linhasAcessos + '</tbody></table></div></div>';
+  if(window.lucide) lucide.createIcons();
 }
 async function abrirTrocaEmpresaMaster(painelGeral){
   if(!(currentUser && currentUser.master)) return;
@@ -10752,7 +10938,7 @@ function excluirEmpresaAdminGeral(id, nome){
     if(r && r.sucesso){
       overlay.remove();
       toast(r.mensagem || 'Empresa excluída.');
-      renderAdminGeral();
+      if(currentUser && currentUser.master && currentUser.acesso_geral) renderMasterConsulta(); else renderAdminGeral();
     } else {
       erroEl.textContent = (r && r.erro) || 'Não foi possível excluir a empresa.';
       erroEl.style.display = 'block';
@@ -10796,7 +10982,7 @@ function excluirGrupoAdminGeral(id, nome){
     if(r && r.sucesso){
       overlay.remove();
       toast(r.mensagem || 'Grupo excluído.');
-      renderAdminGeral();
+      if(currentUser && currentUser.master && currentUser.acesso_geral) renderMasterConsulta(); else renderAdminGeral();
     } else {
       erroEl.textContent = ((r && r.erro) || 'Não foi possível excluir o grupo.') + (r && r.empresas_desvinculadas ? ' Atenção: ' + r.empresas_desvinculadas + ' empresa(s) já saíram do grupo nessa tentativa.' : '');
       erroEl.style.display = 'block';
@@ -11029,7 +11215,7 @@ function editarEmpresasGrupoMaster(grupoId, nome){
     + '<div class="form-actions"><button class="btn btn-secondary" id="grpEditarFechar">Fechar</button></div></div>';
   document.body.appendChild(overlay);
   overlay.querySelector('#grpEditarFechar').onclick = function(){ _aposSalvarEmpresasGrupo = null; overlay.remove(); };
-  _aposSalvarEmpresasGrupo = function(){ overlay.remove(); carregarGruposAdminGeral(); };
+  _aposSalvarEmpresasGrupo = function(){ overlay.remove(); if(currentUser && currentUser.master && currentUser.acesso_geral) renderMasterConsulta(); else carregarGruposAdminGeral(); };
   carregarEmpresasCadastradasGrupo(grupoId);
 }
 

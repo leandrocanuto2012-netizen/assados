@@ -775,7 +775,7 @@ app.use((req, res, next) => {
   if (!caminho.startsWith('/api/')) return next();
   const usuario = req.usuario;
   if (!usuario || usuario.master !== true || usuario.acesso_geral !== true) return next();
-  const liberadas = ['/api/login', '/api/logout', '/api/session', '/api/status', '/api/health', '/api/empresa-publica', '/api/cadastro-empresa'];
+  const liberadas = ['/api/login', '/api/logout', '/api/session', '/api/status', '/api/health', '/api/empresa-publica', '/api/cadastro-empresa', '/api/backup/criar', '/api/backup/configuracoes'];
   if (liberadas.includes(caminho)) return next();
   if (caminho.startsWith('/api/master/') || caminho.startsWith('/api/grupo/') || caminho.startsWith('/api/plataforma/')) return next();
   if (permissoes.rotaPublica(req.method, caminho) && req.loja_empresa_id) return next();
@@ -786,6 +786,24 @@ app.use((req, res, next) => {
 function liberacaoMasterEmpresa(empresaId) {
   try { const v = JSON.parse(configSistema('master_acesso_liberacao', empresaId) || 'null'); return v && v.liberado === true ? v : null; } catch (e) { return null; }
 }
+// Bloqueio de acesso do ERP pelo master (monitoramento, 22/12/2026):
+// empresa bloqueada não loga nem usa sessão existente; master isento
+// para poder desbloquear. Fica registrado quem bloqueou e quando.
+function bloqueioMasterEmpresa(empresaId) {
+  try { const v = JSON.parse(configSistema('master_bloqueio_acesso', empresaId) || 'null'); return v && v.bloqueado === true ? v : null; } catch (e) { return null; }
+}
+app.use((req, res, next) => {
+  const caminho = String(req.path || '');
+  if (!caminho.startsWith('/api/')) return next();
+  const usuario = req.usuario;
+  if (!usuario || usuario.master === true || usuario.tipo_usuario === 'diretoria') return next();
+  if (['/api/login','/api/logout','/api/session','/api/status','/api/health','/api/empresa-publica'].includes(caminho)) return next();
+  if (permissoes.rotaPublica(req.method, caminho) && req.loja_empresa_id) return next();
+  if (bloqueioMasterEmpresa(empresaIdDe(req))) {
+    return res.status(403).json({ sucesso: false, erro: 'O acesso deste ERP foi bloqueado pelo administrador master. Fale com a LcAdvisory.', acesso_bloqueado_master: true });
+  }
+  return next();
+});
 app.use((req, res, next) => {
   const caminho = String(req.path || '');
   if (!caminho.startsWith('/api/')) return next();
@@ -3025,6 +3043,7 @@ function listaEmpresasMaster() {
       criado_em: empresa.criado_em || null,
       online: !!atividade[id] && (Date.now() - atividade[id] < 15 * 60 * 1000),
       suporte_liberado: !!liberacaoMasterEmpresa(id),
+      acesso_bloqueado: !!bloqueioMasterEmpresa(id),
       ultima_atividade: atividade[id] ? new Date(atividade[id]).toISOString() : null
     };
   });
@@ -3263,6 +3282,111 @@ app.get('/api/master/indicadores', (req, res) => {
     gerado_em: agora(), indicadores,
     pedidos_dominio: pedidosDominio,
     pedidos_dominio_pendentes: pedidosDominio.filter(p => p.status === 'pendente_autorizacao').length
+  });
+});
+
+// Relatório de acessos por unidade/filial (regra Leandro 22/12/2026):
+// só master, só agregado por empresa/unidade — sem nome, matrícula ou
+// IP de funcionário. Fonte: registro de entrada/recusa do portão de
+// horário de cada empresa + sessões online agora.
+app.post('/api/master/empresas/:id/bloquear', async (req, res) => {
+  if (!req.usuario || req.usuario.master !== true) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master bloqueia/desbloqueia o acesso de um ERP.' });
+  const empresa = (DB.empresas || []).find(e => Number(e.id) === Number(req.params.id));
+  if (!empresa && Number(req.params.id) !== EMPRESA_PADRAO) return res.status(404).json({ sucesso: false, erro: 'Empresa não encontrada.' });
+  const b = req.body || {};
+  if (typeof b.bloqueado !== 'boolean') return res.status(400).json({ sucesso: false, erro: 'Informe bloqueado como true ou false.' });
+  const registro = { bloqueado: b.bloqueado, por_matricula: req.usuario.matricula || null, em: agora(), motivo: String(b.motivo || '').trim().slice(0, 300) || null };
+  if (USAR_SUPABASE) { const { error } = await upsertConfigSistema('master_bloqueio_acesso', JSON.stringify(registro), Number(req.params.id)); if (error) return res.status(500).json({ sucesso: false, erro: 'Não foi possível gravar o bloqueio agora.' }); }
+  salvarConfigSistema('master_bloqueio_acesso', JSON.stringify(registro), Number(req.params.id));
+  registrarAuditoriaMaster(b.bloqueado ? 'bloquear_acesso_empresa' : 'desbloquear_acesso_empresa', req.usuario, Number(req.params.id), req);
+  return res.json({ sucesso: true, empresa_id: Number(req.params.id), acesso_bloqueado: b.bloqueado, mensagem: b.bloqueado ? 'Acesso do ERP bloqueado: ninguém da empresa entra até desbloquear.' : 'Acesso do ERP desbloqueado.' });
+});
+app.get('/api/master/relatorio-acessos', async (req, res) => {
+  if (!req.usuario || req.usuario.master !== true) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master acessa o relatório de acessos.' });
+  const limiteOnline = Date.now() - 30 * 60 * 1000;
+  const onlinePorUnidade = {};
+  for (const sessao of sessoesParaOnline()) {
+    if (!sessao || sessao.tipo_sessao === 'diretoria' || sessaoEhMasterServidor(sessao)) continue;
+    const uso = Date.parse(sessao.ultimo_uso || sessao.criada_em || '');
+    if (!Number.isFinite(uso) || uso < limiteOnline) continue;
+    const eid = Number(sessao.empresa_id);
+    if (!(eid > 0)) continue;
+    const func = (DB.funcionarios || []).find(f => Number(f.empresa_id || EMPRESA_PADRAO) === eid
+      && (String(f.id) === String(sessao.funcionario_id) || String(f.matricula || '') === String(sessao.matricula || '')));
+    const uid = func && func.unidade_id != null ? String(func.unidade_id) : 'sem_unidade';
+    onlinePorUnidade[eid] = onlinePorUnidade[eid] || {};
+    onlinePorUnidade[eid][uid] = (onlinePorUnidade[eid][uid] || 0) + 1;
+  }
+  const empresas = listaEmpresasMaster().map(emp => {
+    const eid = Number(emp.empresa_id);
+    const unidadesDb = daEmpresa(eid, DB.unidades || []);
+    const porUnidade = new Map();
+    const garantir = (uid, nome, tipo) => {
+      const chave = String(uid);
+      if (!porUnidade.has(chave)) porUnidade.set(chave, {
+        unidade_id: uid === 'sem_unidade' ? null : (Number.isFinite(Number(uid)) ? Number(uid) : uid),
+        nome: nome || 'Sem unidade', tipo: tipo || null,
+        acessos_total: 0, entrou: 0, recusado: 0, fora_horario: 0,
+        ultimo_acesso: null, online_agora: 0
+      });
+      return porUnidade.get(chave);
+    };
+    for (const u of unidadesDb) garantir(u.id, u.nome || 'Unidade', u.tipo || null);
+    let estado = { acessos: [] };
+    try { estado = lerEstadoHorarioAcesso(eid); } catch (e) {}
+    for (const a of (estado.acessos || [])) {
+      if (!a || typeof a !== 'object') continue;
+      const uid = a.unidade_id != null ? String(a.unidade_id) : 'sem_unidade';
+      const conhecida = unidadesDb.find(u => String(u.id) === uid);
+      const linha = garantir(uid, conhecida ? (conhecida.nome || 'Unidade') : (uid === 'sem_unidade' ? 'Sem unidade' : 'Unidade ' + uid), conhecida ? (conhecida.tipo || null) : null);
+      linha.acessos_total += 1;
+      if (a.resultado === 'recusado') linha.recusado += 1; else linha.entrou += 1;
+      if (a.fora_horario === true) linha.fora_horario += 1;
+      const em = a.em && Number.isFinite(Date.parse(a.em)) ? new Date(a.em).toISOString() : null;
+      if (em && (!linha.ultimo_acesso || em > linha.ultimo_acesso)) linha.ultimo_acesso = em;
+    }
+    for (const [uid, qtd] of Object.entries(onlinePorUnidade[eid] || {})) {
+      const conhecida = unidadesDb.find(u => String(u.id) === uid);
+      garantir(uid, conhecida ? (conhecida.nome || 'Unidade') : (uid === 'sem_unidade' ? 'Sem unidade' : 'Unidade ' + uid), conhecida ? (conhecida.tipo || null) : null).online_agora = qtd;
+    }
+    const unidades = [...porUnidade.values()].sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+    return {
+      empresa_id: eid, nome: emp.nome, online: emp.online === true,
+      suporte_liberado: emp.suporte_liberado === true, acesso_bloqueado: emp.acesso_bloqueado === true, grupo_nome: emp.grupo_nome || null,
+      acessos_total: unidades.reduce((s, u) => s + u.acessos_total, 0),
+      entrou: unidades.reduce((s, u) => s + u.entrou, 0),
+      recusado: unidades.reduce((s, u) => s + u.recusado, 0),
+      online_agora: unidades.reduce((s, u) => s + u.online_agora, 0),
+      unidades
+    };
+  });
+  let backups = { disponiveis: [], ultimo_backup: null, erro_ultimo_backup: null };
+  try {
+    const st = await statusBackups();
+    backups = {
+      disponiveis: (st.backups || []).map(b => ({ nome: b.nome, criado_em: b.criado_em, tamanho_bytes: b.tamanho_bytes })),
+      ultimo_backup: st.ultimo_backup || null,
+      erro_ultimo_backup: st.erro_ultimo_backup || null,
+      habilitado: st.habilitado === true, em_andamento: st.em_andamento === true
+    };
+  } catch (e) {}
+  return res.json({
+    sucesso: true, gerado_em: agora(),
+    sistema: {
+      banco_conectado: STATUS_BANCO.conectado === true, banco_tipo: STATUS_BANCO.tipo || null,
+      tabelas_carregadas: STATUS_BANCO.tabelas_carregadas ?? null, total_tabelas: STATUS_BANCO.total_tabelas ?? null,
+      tabelas_com_erro: STATUS_BANCO.tabelas_com_erro || [],
+      versao: process.env.RENDER_GIT_COMMIT || process.env.GIT_COMMIT || 'desconhecida'
+    },
+    totais: {
+      acessos_efetivos: empresas.reduce((s, e) => s + e.entrou, 0),
+      acessos_negados: empresas.reduce((s, e) => s + e.recusado, 0),
+      online_agora: empresas.reduce((s, e) => s + e.online_agora, 0),
+      erps_bloqueados: empresas.filter(e => e.acesso_bloqueado).length
+    },
+    backups,
+    visitas_site: visitas.resumir(lerEstadoVisitas(), new Date()),
+    empresas
   });
 });
 
@@ -3919,12 +4043,9 @@ app.get('/api/plataforma/grupos', (req, res) => {
 // (ex.: "[object Object]" de cadastro antigo) sem apagar o grupo.
 app.post('/api/plataforma/grupos/:id/excluir', async (req, res) => {
   if (gruposIndisponiveis(res)) return;
-  if (req.usuario && req.usuario.master === true) {
-    const membrosLib = empresasDoGrupo(Number(req.params.id));
-    if (membrosLib.some(e => !liberacaoMasterEmpresa(Number(e.id)))) {
-      return res.status(403).json({ sucesso: false, erro: 'Sem liberação ativa de todas as empresas do grupo, o master não exclui o grupo.', master_sem_liberacao: true });
-    }
-  }
+  // Desfazer grupo é governança do master (22/12/2026): não acessa dado
+  // interno de empresa nenhuma e não apaga empresa — sem exigir
+  // liberação de suporte. As três verificações abaixo continuam.
   const grupo = grupoPorId(Number(req.params.id));
   const b = req.body || {};
   const eu = (DB.funcionarios || []).find(f => String(f.id) === String(req.usuario && req.usuario.id))
@@ -6751,6 +6872,16 @@ function funcionarioDoDesafioDoisFatores(desafio) {
 // Fim do login do funcionário (sessão + resposta), compartilhado entre
 // o login sem 2FA e a conclusão da 2ª etapa.
 async function concluirLoginFuncionario(req, res, f, extraDoisFatores) {
+  // ERP bloqueado pelo master: ninguém da empresa entra (master isento).
+  if (!ehMasterFuncionario(f) && bloqueioMasterEmpresa(empresaIdDe(f))) {
+    void registrarAcessoHorario(empresaIdDe(f), {
+      em: agora(), nome: f.nome || null, matricula: f.matricula,
+      unidade_id: f.unidade_id ?? null, nivel: Number(f.nivel_permissao || 0) || null,
+      ip: ipDoPedidoHorarioAcesso(req), fora_horario: false, matriz_aberta: false,
+      liberado_por_codigo: false, liberado_por_excecao: false, resultado: 'recusado'
+    });
+    return res.status(403).json({ sucesso: false, erro: 'O acesso deste ERP foi bloqueado pelo administrador master. Fale com a LcAdvisory.', acesso_bloqueado_master: true });
+  }
   // Espelho de acessos (aba TI do ADM + relatório EDRAS): registra a
   // entrada com fora_horario/liberado_por_codigo do portão de
   // horário. Sem contexto (fluxo antigo), recalcula na hora.
