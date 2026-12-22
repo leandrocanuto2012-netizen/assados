@@ -1962,6 +1962,8 @@ let modulosLiberadosMaster = [];
    devem ter — sempre ativos, marcados e nao desmarcaveis no catalogo,
    em qualquer segmento/empresa (inclusive selecao salva antiga). */
 const MODULOS_UNIVERSAIS = ['pedidos-site', 'bot-config', 'bot-celular', 'ia-vendas', 'meta-ia'];
+/* Nucleo RH: funcionarios + ponto em todos os segmentos quando ativo. */
+const MODULOS_NUCLEO_RH = ['funcionarios', 'ponto'];
 function comModulosUniversais(modulos){
   return [...new Set([...(Array.isArray(modulos) ? modulos : []), ...MODULOS_UNIVERSAIS])];
 }

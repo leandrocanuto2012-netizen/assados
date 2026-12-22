@@ -24499,6 +24499,10 @@ const MODULOS_PADRAO_SEGMENTO_SRV = {
    empresa existente com selecao salva antiga sem eles. Nao dependem
    de remarcar nem de liberacao do master; salvar modulos nao desliga. */
 const MODULOS_UNIVERSAIS_SRV = ['pedidos-site', 'bot-config', 'bot-celular', 'ia-vendas', 'meta-ia'];
+/* Nucleo RH (Leandro 21/12): funcionarios + ponto valem para TODOS os
+   segmentos quando a empresa quer o modulo — padrao de todo segmento e
+   selecionavel sem liberacao do master, nunca modulo de outro segmento. */
+const MODULOS_NUCLEO_RH_SRV = ['funcionarios', 'ponto'];
 function comModulosUniversais(modulos){
   return [...new Set([...(Array.isArray(modulos) ? modulos : []), ...MODULOS_UNIVERSAIS_SRV])];
 }
@@ -24570,7 +24574,7 @@ function modulosLiberadosMaster(empresaId){
    preso. A trava continua: modulo descartado nao ativa. */
 function filtrarModulosForaPadrao(req, empresaId, segmento, modulos){
   if (req.usuario && req.usuario.master === true) return { modulos, ignorados: [] };
-  const padrao = new Set([...(MODULOS_PADRAO_SEGMENTO_SRV[segmento] || []), 'dashboard', 'configuracoes', ...MODULOS_UNIVERSAIS_SRV]);
+  const padrao = new Set([...(MODULOS_PADRAO_SEGMENTO_SRV[segmento] || []), 'dashboard', 'configuracoes', ...MODULOS_UNIVERSAIS_SRV, ...MODULOS_NUCLEO_RH_SRV]);
   const liberados = new Set(modulosLiberadosMaster(empresaId));
   const est = estadoPrimeiroAcesso(empresaId);
   const grandfather = new Set(est && Array.isArray(est.modulos) ? est.modulos : []);
@@ -24586,7 +24590,7 @@ function filtrarModulosForaPadrao(req, empresaId, segmento, modulos){
 function modulosDoSegmentoPrimeiroAcesso(segmento) {
   const seg = String(segmento || '').trim();
   if (!SEGMENTOS_EMPRESA[seg]) return [];
-  return [...new Set(MODULOS_PADRAO_SEGMENTO_SRV[seg] || [])];
+  return [...new Set([...(MODULOS_PADRAO_SEGMENTO_SRV[seg] || []), ...MODULOS_NUCLEO_RH_SRV])];
 }
 // Catálogo geral (2026-12-16): empresa pode ativar qualquer módulo em
 // qualquer segmento (Corretores, IA, Meta IA, Segurança etc.). O mapa

@@ -137,4 +137,16 @@ test('RH ponto geral: totais extras e pares completos/incompletos por funcionari
   assert.equal(depois.json.resumo.abonados,1); assert.equal(depois.json.resumo.abonos_horas,10);
   ex=await api('/api/rh/ponto/excluir',{method:'POST',token,body:{registro_id:beto.id,justificativa:'limpar',senha_adm:SENHA,senha:SENHA}});
   assert.equal(ex.json.sucesso,true);
+
+  for (const segmento of ['hospital','igrejas','papelaria','seguranca_corporativa']) {
+    const t2=await criarEmpresa('Empresa Ponto '+segmento,'TST-PONTO-'+segmento.slice(0,6).toUpperCase());
+    const conc=await api('/api/primeiro-acesso/concluir',{method:'POST',token:t2,body:{segmento,usar_padrao:true}});
+    assert.equal(conc.json.sucesso,true,segmento+JSON.stringify(conc.json));
+    assert.ok(conc.json.modulos.includes('ponto')&&conc.json.modulos.includes('funcionarios'),segmento+' nucleo RH');
+    const sem=await api('/api/primeiro-acesso/modulos',{method:'POST',token:t2,body:{segmento,modulos:conc.json.modulos.filter(m=>m!=='ponto')}});
+    assert.ok(!sem.json.modulos.includes('ponto'),segmento+' pode desligar');
+    const com=await api('/api/primeiro-acesso/modulos',{method:'POST',token:t2,body:{segmento,modulos:[...sem.json.modulos,'ponto']}});
+    assert.ok(com.json.modulos.includes('ponto'),segmento+' pode religar sem liberacao');
+    assert.equal((await api('/api/rh/ponto',{token:t2})).status,200,segmento+' endpoint ponto');
+  }
 });
