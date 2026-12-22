@@ -20062,7 +20062,7 @@ app.post('/api/publico/candidato/:token/documentacao/completar', async (req, res
       cand.historico = cand.historico || [];
       cand.historico.push({ em: agora(), ator: null, acao: 'documentacao_completa', detalhe: 'Candidato completou os documentos do checklist.' });
       recrutamento.auditar(estado, null, 'documentacao_completa', cand.nome, agora());
-      return { estado, mensagem: 'Documentação completa registrada. Aguarde a data do exame médico.', extra: { documentacao: cand.documentacao } };
+      return { estado, mensagem: 'Documentação completa registrada. Aguarde o agendamento do ASO.', extra: { documentacao: cand.documentacao } };
     });
     if (r && r.erro) return res.status(r.status || 400).json({ sucesso: false, erro: r.erro });
     return res.json({ sucesso: true, mensagem: r.mensagem, ...(r.extra || {}) });
@@ -20073,20 +20073,45 @@ app.post('/api/recrutamento/candidatos/:id/exame-medico', async (req, res) => {
   if (!acesso) return;
   const corpo = (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) ? req.body : {};
   if (typeof corpo.data_exame !== 'string' || !corpo.data_exame.trim() || Number.isNaN(new Date(corpo.data_exame.trim()).getTime())) {
-    return res.status(400).json({ sucesso: false, erro: 'Informe a data e o horário do exame médico.' });
+    return res.status(400).json({ sucesso: false, erro: 'Informe a data e o horário do ASO.' });
+  }
+  if (typeof corpo.local !== 'string' || !corpo.local.trim()) {
+    return res.status(400).json({ sucesso: false, erro: 'Informe o local do ASO (clínica/endereço).' });
   }
   let avisoExame = null;
   await responderMutacaoRecrutamento(res, acesso.empresa.id, (estado) => {
     const cand = estado.candidatos.find(c => c.id === req.params.id);
     if (!cand) return { erro: 'Candidato não encontrado nesta empresa.', status: 404 };
-    cand.exame_medico = { data: new Date(corpo.data_exame.trim()).toISOString(), enviada_em: agora(), enviada_por: acesso.ator, laudo: null, laudo_ok_em: null };
+    cand.exame_medico = { tipo: 'ASO admissional', data: new Date(corpo.data_exame.trim()).toISOString(), local: corpo.local.trim().slice(0, 200), enviada_em: agora(), enviada_por: acesso.ator, confirmado_em: null, laudo: (cand.exame_medico && cand.exame_medico.laudo) || null, laudo_ok_em: (cand.exame_medico && cand.exame_medico.laudo_ok_em) || null };
     cand.historico = cand.historico || [];
-    cand.historico.push({ em: agora(), ator: acesso.ator, acao: 'exame_medico_agendado', detalhe: 'Data do exame médico enviada ao candidato: ' + cand.exame_medico.data });
+    cand.historico.push({ em: agora(), ator: acesso.ator, acao: 'exame_medico_agendado', detalhe: 'ASO agendado e enviado ao candidato: ' + cand.exame_medico.data + ' em ' + cand.exame_medico.local });
     recrutamento.auditar(estado, acesso.ator, 'exame_medico_agendado', cand.nome + ' ' + cand.exame_medico.data, agora());
     avisoExame = { id: cand.id, email: cand.email, notificacoes: cand.notificacoes };
-    return { estado, mensagem: 'Data do exame médico enviada para ' + cand.nome + '. Ele anexa o laudo na área dele e dá o ok.', extra: { exame_medico: cand.exame_medico } };
+    return { estado, mensagem: 'ASO agendado para ' + cand.nome + ' em ' + cand.exame_medico.local + '. Ele confirma a presença na área dele e depois anexa o laudo.', extra: { exame_medico: cand.exame_medico } };
   });
-  if (avisoExame) notificarCandidato(acesso.empresa.id, avisoExame, 'status_candidatura', 'Data do seu exame médico', 'Seu exame médico está marcado. Veja a data na sua área do candidato, anexe o laudo depois e dê o ok.');
+  if (avisoExame) notificarCandidato(acesso.empresa.id, avisoExame, 'status_candidatura', 'Agendamento do seu ASO', 'Seu ASO admissional está agendado. Veja data, horário e local na sua área do candidato, confirme a presença e depois anexe o laudo.');
+});
+app.post('/api/publico/candidato/:token/exame-medico/confirmar', async (req, res) => {
+  const achado = localizarCandidatoPorToken(req.params.token);
+  if (!achado) return res.status(404).json({ sucesso: false, erro: 'Área do candidato não encontrada.' });
+  const corpo = (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) ? req.body : {};
+  if (corpo.confirma !== true) return res.status(400).json({ sucesso: false, erro: 'Confirme que você comparecerá ao ASO no local e horário marcados.' });
+  try {
+    const r = await mutarEstadoRecrutamento(achado.empresaId, (estado) => {
+      const cand = estado.candidatos.find(c => c.id === achado.cand.id);
+      if (!cand) return { erro: 'Candidato não encontrado.', status: 404 };
+      if (!cand.exame_medico) return { erro: 'Ainda não há ASO agendado para você.', status: 409 };
+      if (!cand.exame_medico.confirmado_em) {
+        cand.exame_medico.confirmado_em = agora();
+        cand.historico = cand.historico || [];
+        cand.historico.push({ em: agora(), ator: null, acao: 'aso_confirmado', detalhe: 'Candidato confirmou presença no ASO em ' + (cand.exame_medico.local || 'local informado') + '.' });
+        recrutamento.auditar(estado, null, 'aso_confirmado', cand.nome, agora());
+      }
+      return { estado, mensagem: 'Presença no ASO confirmada. Depois do exame, anexe o laudo aqui e dê o ok.', extra: { exame_medico: cand.exame_medico } };
+    });
+    if (r && r.erro) return res.status(r.status || 400).json({ sucesso: false, erro: r.erro });
+    return res.json({ sucesso: true, mensagem: r.mensagem, ...(r.extra || {}) });
+  } catch (e) { return res.status(503).json({ sucesso: false, erro: 'Não foi possível confirmar o ASO agora. Tente de novo.' }); }
 });
 app.post('/api/publico/candidato/:token/exame-medico/laudo', async (req, res) => {
   const achado = localizarCandidatoPorToken(req.params.token);
@@ -20094,21 +20119,22 @@ app.post('/api/publico/candidato/:token/exame-medico/laudo', async (req, res) =>
   const corpo = (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) ? req.body : {};
   const doc = corpo.documento;
   if (!doc || typeof doc !== 'object' || typeof doc.nome !== 'string' || !doc.nome.trim() || typeof doc.dados_base64 !== 'string' || !doc.dados_base64) {
-    return res.status(400).json({ sucesso: false, erro: 'Anexe o arquivo do laudo do exame médico.' });
+    return res.status(400).json({ sucesso: false, erro: 'Anexe o arquivo do laudo do ASO.' });
   }
   if (doc.dados_base64.length > 700000) return res.status(400).json({ sucesso: false, erro: 'Laudo muito grande — envie um arquivo de até ~500 KB.' });
   try {
     const r = await mutarEstadoRecrutamento(achado.empresaId, (estado) => {
       const cand = estado.candidatos.find(c => c.id === achado.cand.id);
       if (!cand) return { erro: 'Candidato não encontrado.', status: 404 };
-      if (!cand.exame_medico) return { erro: 'Ainda não há exame médico marcado para você.', status: 409 };
+      if (!cand.exame_medico) return { erro: 'Ainda não há ASO agendado para você.', status: 409 };
+      if (!cand.exame_medico.confirmado_em) return { erro: 'Confirme primeiro sua presença no ASO; depois anexe o laudo.', status: 409 };
       const laudo = { id: recrutamento.novoId('doc'), tipo: 'laudo_exame_medico', nome: doc.nome.trim().slice(0, 160), tamanho: Math.round(doc.dados_base64.length * 3 / 4), dados_base64: doc.dados_base64 };
       cand.documentos = cand.documentos || [];
       cand.documentos.push(laudo);
       cand.exame_medico.laudo = { id: laudo.id, nome: laudo.nome };
       cand.exame_medico.laudo_ok_em = agora();
       cand.historico = cand.historico || [];
-      cand.historico.push({ em: agora(), ator: null, acao: 'laudo_exame_enviado', detalhe: 'Candidato anexou o laudo do exame médico e deu ok.' });
+      cand.historico.push({ em: agora(), ator: null, acao: 'laudo_exame_enviado', detalhe: 'Candidato anexou o laudo do ASO e deu ok.' });
       recrutamento.auditar(estado, null, 'laudo_exame_enviado', cand.nome, agora());
       return { estado, mensagem: 'Laudo anexado e ok registrado. Aguarde a confirmação final da empresa.', extra: { exame_medico: cand.exame_medico } };
     });
@@ -20128,7 +20154,8 @@ app.post('/api/recrutamento/candidatos/:id/finalizar-contratado', async (req, re
     if (!cand) return { erro: 'Candidato não encontrado nesta empresa.', status: 404 };
     if (!cand.proposta || cand.proposta.status !== 'aceita') return { erro: 'A proposta ainda não foi aceita pelo candidato — finalize só depois do aceite.', status: 409 };
     if (!cand.documentacao || !cand.documentacao.completa_em) return { erro: 'A documentação ainda não está completa no checklist.', status: 409 };
-    if (!cand.exame_medico || !cand.exame_medico.laudo_ok_em) return { erro: 'O laudo do exame médico ainda não foi anexado com ok do candidato.', status: 409 };
+    if (!cand.exame_medico || !cand.exame_medico.confirmado_em) return { erro: 'O candidato ainda não confirmou presença no ASO.', status: 409 };
+    if (!cand.exame_medico.laudo_ok_em) return { erro: 'O laudo do ASO ainda não foi anexado com ok do candidato.', status: 409 };
     let contratacaoNova = null;
     if (!cand.funcionario_id) {
       const vaga = estado.vagas.find(v => v.id === cand.vaga_id) || {};

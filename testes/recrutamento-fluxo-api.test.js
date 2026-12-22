@@ -351,8 +351,8 @@ test('fluxo recrutamento: vaga -> processo -> teste -> visualizar, datas inicio/
   assert.equal(anaProposta.etapa, 'proposta');
   assert.equal(anaProposta.proposta.status, 'aceita');
   // Contratado: checklist faltantes -> completa -> exame/laudo -> finalizar.
-  for (const trecho of ['Checklist', 'Enviar checklist ao candidato', 'Enviar data do exame médico', 'Dar ok e finalizar contratado']) assert.ok(dash.includes(trecho), trecho);
-  for (const trecho of ['Checklist de documentação', 'Completei os documentos', 'Exame médico', 'Anexar laudo e dar ok', 'sua integração']) assert.ok(candidatoHtml.includes(trecho), trecho);
+  for (const trecho of ['Checklist', 'Enviar checklist ao candidato', 'Agendar ASO e enviar ao candidato', 'Local do ASO', 'Dar ok e finalizar contratado']) assert.ok(dash.includes(trecho), trecho);
+  for (const trecho of ['Checklist de documentação', 'Completei os documentos', 'ASO admissional — agendamento', 'Confirmar presença no ASO', 'Anexar laudo e dar ok', 'sua integração']) assert.ok(candidatoHtml.includes(trecho), trecho);
   assert.equal((await api('/api/recrutamento/candidatos/' + ana.id + '/finalizar-contratado', { method: 'POST', token, body: { data_integracao: '2027-01-05', horario: '08:00' } })).status, 409);
   assert.equal((await api('/api/recrutamento/candidatos/' + ana.id + '/documentacao', { method: 'POST', token, body: { itens: [] } })).status, 400);
   assert.equal((await api('/api/recrutamento/candidatos/' + ana.id + '/documentacao', { method: 'POST', token, body: { itens: [{ nome: 'RG', status: 'talvez' }] } })).status, 400);
@@ -367,10 +367,20 @@ test('fluxo recrutamento: vaga -> processo -> teste -> visualizar, datas inicio/
   assert.equal((await api('/api/recrutamento/candidatos/' + ana.id + '/finalizar-contratado', { method: 'POST', token, body: { data_integracao: '2027-01-05', horario: '08:00' } })).status, 409);
   assert.equal((await api('/api/publico/candidato/' + areaToken + '/exame-medico/laudo', { method: 'POST', body: { documento: { nome: 'laudo.txt', dados_base64: docB64 } } })).status, 409);
   assert.equal((await api('/api/recrutamento/candidatos/' + ana.id + '/exame-medico', { method: 'POST', token, body: {} })).status, 400);
-  const exame = await api('/api/recrutamento/candidatos/' + ana.id + '/exame-medico', { method: 'POST', token, body: { data_exame: new Date(Date.now() + 2 * 86400000).toISOString() } });
+  assert.equal((await api('/api/recrutamento/candidatos/' + ana.id + '/exame-medico', { method: 'POST', token, body: { data_exame: new Date(Date.now() + 2 * 86400000).toISOString() } })).status, 400); // sem local nao agenda ASO
+  const exame = await api('/api/recrutamento/candidatos/' + ana.id + '/exame-medico', { method: 'POST', token, body: { data_exame: new Date(Date.now() + 2 * 86400000).toISOString(), local: 'Clinica Saude Total, Rua das Flores, 123' } });
   assert.equal(exame.json.sucesso, true, JSON.stringify(exame.json));
+  assert.equal(exame.json.exame_medico.tipo, 'ASO admissional');
+  assert.equal(exame.json.exame_medico.local, 'Clinica Saude Total, Rua das Flores, 123');
   areaDoc = await api('/api/publico/candidato/' + areaToken);
   assert.ok(areaDoc.json.exame_medico.data);
+  assert.equal(areaDoc.json.exame_medico.local, 'Clinica Saude Total, Rua das Flores, 123');
+  assert.equal((await api('/api/publico/candidato/token-errado/exame-medico/confirmar', { method: 'POST', body: { confirma: true } })).status, 404);
+  assert.equal((await api('/api/publico/candidato/' + areaToken + '/exame-medico/confirmar', { method: 'POST', body: {} })).status, 400);
+  assert.equal((await api('/api/publico/candidato/' + areaToken + '/exame-medico/laudo', { method: 'POST', body: { documento: { nome: 'laudo.txt', dados_base64: docB64 } } })).status, 409); // laudo so depois de confirmar presenca
+  const confirmouAso = await api('/api/publico/candidato/' + areaToken + '/exame-medico/confirmar', { method: 'POST', body: { confirma: true } });
+  assert.equal(confirmouAso.json.sucesso, true, JSON.stringify(confirmouAso.json));
+  assert.ok(confirmouAso.json.exame_medico.confirmado_em);
   assert.equal((await api('/api/publico/candidato/' + areaToken + '/exame-medico/laudo', { method: 'POST', body: {} })).status, 400);
   const laudo = await api('/api/publico/candidato/' + areaToken + '/exame-medico/laudo', { method: 'POST', body: { documento: { nome: 'laudo.txt', dados_base64: docB64 } } });
   assert.equal(laudo.json.sucesso, true, JSON.stringify(laudo.json));

@@ -97,9 +97,12 @@ async function carregar(){
       + (r.documentacao.completa_em ? '<p><strong>✓ Documentação completa.</strong></p>'
           : '<p class="meta">Anexe os documentos faltantes em Meus documentos abaixo e confirme:</p><button onclick="completarDocumentacao()">Completei os documentos</button><div class="salvo" id="salvoDocCheck"></div><p class="erro" id="msgDocCheck"></p>')
       + '</div>' : '')
-    + (r.exame_medico ? '<div class="card"><h2>Exame médico</h2><p>Data do exame: <strong>' + esc(new Date(r.exame_medico.data).toLocaleString('pt-BR')) + '</strong></p>'
-      + (r.exame_medico.laudo_ok_em ? '<p><strong>✓ Laudo anexado com seu ok</strong> (' + esc(r.exame_medico.laudo ? r.exame_medico.laudo.nome : '') + ').</p>'
-          : '<div class="campo"><label>Anexar laudo do exame médico</label><input type="file" id="laudo" accept=".pdf,.txt,.doc,.docx,.jpg,.jpeg,.png"></div><button onclick="enviarLaudo()">Anexar laudo e dar ok</button><div class="salvo" id="salvoLaudo"></div><p class="erro" id="msgLaudo"></p>')
+    + (r.exame_medico ? '<div class="card"><h2>ASO admissional — agendamento</h2><p>Data e horário: <strong>' + esc(new Date(r.exame_medico.data).toLocaleString('pt-BR')) + '</strong></p>'
+      + (r.exame_medico.local ? '<p>Local: <strong>' + esc(r.exame_medico.local) + '</strong></p>' : '')
+      + (r.exame_medico.confirmado_em ? '<p><strong>✓ Presença confirmada.</strong> Compareça no local e horário acima.</p>'
+          : '<label class="check"><input type="checkbox" id="asoConfirma"> <span>Confirmo que comparecerei ao ASO no local e horário marcados.</span></label><button onclick="confirmarAso()">Confirmar presença no ASO</button><div class="salvo" id="salvoAso"></div><p class="erro" id="msgAso"></p>')
+      + (r.exame_medico.laudo_ok_em ? '<p><strong>✓ Laudo do ASO anexado com seu ok</strong> (' + esc(r.exame_medico.laudo ? r.exame_medico.laudo.nome : '') + ').</p>'
+          : (r.exame_medico.confirmado_em ? '<div class="campo"><label>Anexar laudo do ASO</label><input type="file" id="laudo" accept=".pdf,.txt,.doc,.docx,.jpg,.jpeg,.png"></div><button onclick="enviarLaudo()">Anexar laudo e dar ok</button><div class="salvo" id="salvoLaudo"></div><p class="erro" id="msgLaudo"></p>' : '<p class="meta">Depois de confirmar e fazer o exame, anexe o laudo aqui.</p>'))
       + '</div>' : '')
     + '<div class="card"><h2>Meus documentos</h2>'
     + (docs.length
@@ -138,6 +141,14 @@ async function completarDocumentacao(){
     { method:'POST', headers:{'Content-Type':'application/json'}, body: '{}' }).then(x => x.json()).catch(() => null);
   if(r && r.sucesso){ mostrarSalvo('salvoDocCheck', 'Salvo! ' + (r.mensagem || '')); setTimeout(carregar, 900); }
   else document.getElementById('msgDocCheck').textContent = (r && r.erro) || 'Não foi possível registrar.';
+}
+async function confirmarAso(){
+  const msg = document.getElementById('msgAso');
+  if(!document.getElementById('asoConfirma').checked){ msg.textContent = 'Marque a confirmação de presença no ASO.'; return; }
+  const r = await fetch('/api/publico/candidato/' + encodeURIComponent(token) + '/exame-medico/confirmar',
+    { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ confirma: true }) }).then(x => x.json()).catch(() => null);
+  if(r && r.sucesso){ mostrarSalvo('salvoAso', 'Salvo! ' + (r.mensagem || '')); msg.textContent=''; setTimeout(carregar, 900); }
+  else msg.textContent = (r && r.erro) || 'Não foi possível confirmar o ASO.';
 }
 async function enviarLaudo(){
   const arquivo = document.getElementById('laudo').files[0];

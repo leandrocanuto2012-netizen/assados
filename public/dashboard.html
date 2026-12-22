@@ -9473,14 +9473,15 @@ function desenharCandidatosRecrutamento(){
       + '<div class="form-grid"><div class="form-group"><label>Salário (R$)</label><input id="recPropostaSalario-' + c.id + '" type="number" min="0" step="0.01" value="' + (c.proposta && c.proposta.salario !== null && c.proposta.salario !== undefined ? c.proposta.salario : '') + '"></div>'
       + '<div class="form-group"><label>Data prevista de início</label><input id="recPropostaInicio-' + c.id + '" type="date" value="' + escR(c.proposta ? (c.proposta.data_inicio || '') : '') + '"></div></div>'
       + '<div class="form-actions"><button class="btn btn-primary" onclick="enviarPropostaRecrutamento(\'' + c.id + '\')">' + (c.proposta ? 'Reenviar proposta' : 'Mover para Proposta e enviar') + '</button></div></div>'
-      + '<div class="card" style="margin:12px 0"><strong>Contratado — documentação, exame e integração</strong>'
+      + '<div class="card" style="margin:12px 0"><strong>Contratado — documentação, ASO e integração</strong>'
       + '<p class="card-sub">Checklist: marque cada documento <strong>enviada</strong> ou <strong>faltando</strong> e envie — os faltantes vão para o candidato completar na área dele.</p>'
       + (c.documentacao ? '<p class="card-sub">' + c.documentacao.itens.map(i => (i.status === 'enviada' ? '✓ ' : '✗ faltando: ') + escR(i.nome)).join(' · ') + (c.documentacao.completa_em ? ' — <strong>documentação completa</strong>' : '') + '</p>' : '')
       + '<div class="form-grid">' + ['RG','CPF','Comprovante de residência','Carteira de trabalho','Título de eleitor','Certificado de escolaridade'].map(nome => { const atual = c.documentacao && c.documentacao.itens.find(i => i.nome === nome); return '<div class="form-group"><label>' + escR(nome) + '</label><select class="recDocItem-' + c.id + '" data-nome="' + escR(nome) + '"><option value="faltando"' + (!atual || atual.status === 'faltando' ? ' selected' : '') + '>Faltando</option><option value="enviada"' + (atual && atual.status === 'enviada' ? ' selected' : '') + '>Enviada</option></select></div>'; }).join('') + '</div>'
       + '<div class="form-actions"><button class="btn btn-secondary" onclick="enviarDocumentacaoRecrutamento(\'' + c.id + '\')">Enviar checklist ao candidato</button></div>'
-      + '<div class="form-grid"><div class="form-group"><label>Data e horário do exame médico</label><input id="recExameData-' + c.id + '" type="datetime-local"></div></div>'
-      + (c.exame_medico ? '<p class="card-sub">Exame: ' + escR(new Date(c.exame_medico.data).toLocaleString('pt-BR')) + (c.exame_medico.laudo_ok_em ? ' — <strong>laudo anexado com ok do candidato</strong> (' + escR(c.exame_medico.laudo ? c.exame_medico.laudo.nome : '') + ')' : ' — aguardando laudo do candidato') + '</p>' : '')
-      + '<div class="form-actions"><button class="btn btn-secondary" onclick="enviarExameRecrutamento(\'' + c.id + '\')">Enviar data do exame médico</button></div>'
+      +  '<div class="form-grid"><div class="form-group"><label>Data e horário do ASO admissional</label><input id="recExameData-' + c.id + '" type="datetime-local" value="' + (c.exame_medico ? escR(String(c.exame_medico.data).slice(0,16)) : '') + '"></div>'
+      + '<div class="form-group"><label>Local do ASO (clínica/endereço) *</label><input id="recExameLocal-' + c.id + '" placeholder="Ex.: Clínica X, Rua…, nº…" value="' + escR(c.exame_medico ? (c.exame_medico.local || '') : '') + '"></div></div>'
+      + (c.exame_medico ? '<p class="card-sub"><strong>ASO admissional:</strong> ' + escR(new Date(c.exame_medico.data).toLocaleString('pt-BR')) + (c.exame_medico.local ? ' · ' + escR(c.exame_medico.local) : '') + (c.exame_medico.confirmado_em ? ' — <strong>presença confirmada pelo candidato</strong>' : ' — aguardando confirmação do candidato') + (c.exame_medico.laudo_ok_em ? ' — <strong>laudo anexado com ok</strong> (' + escR(c.exame_medico.laudo ? c.exame_medico.laudo.nome : '') + ')' : ' — aguardando laudo') + '</p>' : '')
+      + '<div class="form-actions"><button class="btn btn-secondary" onclick="enviarExameRecrutamento(\'' + c.id + '\')">Agendar ASO e enviar ao candidato</button></div>'
       + '<div class="form-grid"><div class="form-group"><label>Data da integração</label><input id="recIntegracaoData-' + c.id + '" type="date"></div>'
       + '<div class="form-group"><label>Horário para comparecer</label><input id="recIntegracaoHora-' + c.id + '" type="time"></div></div>'
       + (c.integracao ? '<p><strong>✓ Contratado finalizado:</strong> integração ' + escR(c.integracao.data.split('-').reverse().join('/')) + ' às ' + escR(c.integracao.horario) + ', matrícula ' + escR(c.integracao.matricula) + '.</p>' : '<div class="form-actions"><button class="btn btn-primary" onclick="finalizarContratadoRecrutamento(\'' + c.id + '\')">Dar ok e finalizar contratado</button></div>')
@@ -9682,9 +9683,11 @@ async function enviarDocumentacaoRecrutamento(id){
 }
 async function enviarExameRecrutamento(id){
   const data = document.getElementById('recExameData-' + id).value;
-  if(!data){ toast('Informe a data e o horário do exame médico.', 'error'); return; }
-  const r = await apiPOST('/api/recrutamento/candidatos/' + encodeURIComponent(id) + '/exame-medico', { data_exame: data });
-  toast(r.mensagem || r.erro || 'Data do exame enviada.', r.sucesso ? 'success' : 'error');
+  const local = document.getElementById('recExameLocal-' + id).value.trim();
+  if(!data){ toast('Informe a data e o horário do ASO.', 'error'); return; }
+  if(!local){ toast('Informe o local do ASO (clínica/endereço).', 'error'); return; }
+  const r = await apiPOST('/api/recrutamento/candidatos/' + encodeURIComponent(id) + '/exame-medico', { data_exame: data, local });
+  toast(r.mensagem || r.erro || 'ASO agendado e enviado.', r.sucesso ? 'success' : 'error');
   if(r.sucesso) renderRecrutamento();
 }
 async function finalizarContratadoRecrutamento(id){
