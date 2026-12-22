@@ -18,7 +18,7 @@ let child = null, base = '', porta = 0, logs = '';
 const dormir = ms => new Promise(r => setTimeout(r, ms));
 function portaFree() { return new Promise((res, rej) => { const s = net.createServer(); s.on('error', rej); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); }); }
 async function subir() {
-  child = spawn(process.execPath, ['server-supabase.js'], { cwd: RAIZ, env: { ...process.env, PORT: String(porta), DATA_FILE, BACKUP_ENABLED: 'false', BACKUP_DIR: path.join(DIR, 'backups'), SUPABASE_URL: '', SUPABASE_KEY: '', WHATSAPP_WEBHOOK_TOKEN: '', ATENDIMENTO_WEBHOOK_TOKEN: '', BOT_TOKEN: '' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  child = spawn(process.execPath, ['server-supabase.js'], { cwd: RAIZ, env: { ...process.env, PORT: String(porta), DATA_FILE, BACKUP_ENABLED: 'false', BACKUP_DIR: path.join(DIR, 'backups'), SUPABASE_URL: '', SUPABASE_KEY: '', WHATSAPP_WEBHOOK_TOKEN: '', ATENDIMENTO_WEBHOOK_TOKEN: '', BOT_TOKEN: '', PONTE_EDRAS_SECRET: 'segredo-teste-painel' }, stdio: ['ignore', 'pipe', 'pipe'] });
   child.stdout.on('data', d => logs += d); child.stderr.on('data', d => logs += d);
   base = 'http://127.0.0.1:' + porta;
   const limite = Date.now() + 20000;
@@ -132,6 +132,52 @@ test('Painel master: consulta, autorizacao, grupo, bloqueio, backup e acessos', 
   assert.equal(r.json.sucesso, true, JSON.stringify(r.json));
   r = await api('/api/master/relatorio-acessos', { token: master });
   assert.ok(r.json.backups.disponiveis.length >= 1, 'backup disponivel listado');
+
+  // ADM solicita suporte: mensagem aparece p/ master, autorizado entra,
+  // ao sair gera relatorio/log p/ ADM e revoga.
+  r = await api('/api/admin/master-acesso', { method: 'POST', token: admA, body: { acao: 'solicitar_suporte', mensagem: 'Caixa nao fecha, ajuda' } });
+  assert.equal(r.json.sucesso, true, JSON.stringify(r.json));
+  r = await api('/api/master/empresas', { token: master });
+  const solA = r.json.empresas.find(e => e.empresa_id === idA).solicitacao_suporte;
+  assert.ok(solA && solA.mensagem.includes('Caixa nao fecha'), 'mensagem do ADM no painel master');
+  r = await api('/api/master/trocar-empresa', { method: 'POST', token: master, body: { empresa_id: idA } });
+  assert.equal(r.json.sucesso, true, JSON.stringify(r.json));
+  r = await api('/api/master/voltar-geral', { method: 'POST', token: master, body: {} });
+  assert.equal(r.json.log_suporte_enviado, true);
+  r = await api('/api/admin/master-acesso', { token: admA });
+  assert.ok(r.json.log_suporte && Array.isArray(r.json.log_suporte.acoes), 'log entregue ao ADM');
+  assert.equal(r.json.liberado, false, 'revogou ao sair');
+  // Master pede liberacao (rota que faltava) e ADM ve a solicitacao.
+  r = await api('/api/master/empresas/' + idA + '/pedir-liberacao', { method: 'POST', token: master, body: {} });
+  assert.equal(r.json.sucesso, true, JSON.stringify(r.json));
+  r = await api('/api/admin/master-acesso', { token: admA });
+  assert.equal(r.json.solicitacao_suporte.tipo, 'master_pediu');
+
+  // Grupo: ADM do grupo solicita/autoriza; log volta p/ ADM do grupo.
+  r = await api('/api/grupo/criar', { method: 'POST', token: master, body: { nome: 'Grupo Suporte Master', nome_administrador_grupo: 'Ceo Suporte', matricula_administrador_grupo: 'CEO-MP-2', senha_administrador_grupo: SENHA, empresas_ids: [idA, idB] } });
+  assert.equal(r.json.sucesso, true, JSON.stringify(r.json));
+  const grupoSuporteId = r.json.grupo.id;
+  const ceo = await login('CEO-MP-2', SENHA, 'Grupo Suporte Master');
+  r = await api('/api/grupo/master-suporte', { method: 'POST', token: ceo, body: { mensagem: 'Revisar fechamento do grupo' } });
+  assert.equal(r.json.sucesso, true, JSON.stringify(r.json));
+  assert.deepEqual(r.json.empresas_autorizadas.sort(), [idA, idB].sort());
+  r = await api('/api/master/trocar-empresa', { method: 'POST', token: master, body: { empresa_id: idA } });
+  assert.equal(r.json.sucesso, true, JSON.stringify(r.json));
+  r = await api('/api/master/voltar-geral', { method: 'POST', token: master, body: {} });
+  assert.equal(r.json.log_grupo_enviado, true, 'log tambem p/ ADM do grupo');
+  r = await api('/api/grupo/master-suporte', { token: ceo });
+  assert.ok(r.json.ultimo_log && r.json.ultimo_log.grupo_id === grupoSuporteId, 'ADM grupo le o log');
+  r = await api('/api/plataforma/grupos/' + grupoSuporteId + '/excluir', { method: 'POST', token: master, body: { senha_usuario: '123', confirmacao_nome: 'Grupo Suporte Master', confirmacao_texto: 'EXCLUIR' } });
+  assert.equal(r.json.sucesso, true, JSON.stringify(r.json));
+
+  // Espelho EDRAS: ponte autorizada traz suporte_master com o log.
+  r = await api('/api/ponte-edras/autorizacao', { method: 'POST', token: admA, body: { autorizar: true } });
+  assert.equal(r.json.sucesso, true, JSON.stringify(r.json));
+  const diag = await fetch(base + '/api/ponte-edras/diagnostico?empresa_id=' + idA, { headers: { 'X-Ponte-Secret': 'segredo-teste-painel' } });
+  const diagJson = await diag.json();
+  assert.equal(diag.status, 200, JSON.stringify(diagJson).slice(0, 300));
+  assert.ok(diagJson.suporte_master, 'suporte espelhado na ponte');
+  assert.ok(diagJson.suporte_master.ultimo_log, 'log espelhado p/ EDRAS');
 
   // Excluir ERP pelo master (empresa B, com as tres verificacoes).
   r = await api('/api/admin/master-acesso', { method: 'POST', token: admB, body: { liberado: true } });

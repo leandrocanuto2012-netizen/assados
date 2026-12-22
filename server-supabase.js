@@ -3044,6 +3044,7 @@ function listaEmpresasMaster() {
       online: !!atividade[id] && (Date.now() - atividade[id] < 15 * 60 * 1000),
       suporte_liberado: !!liberacaoMasterEmpresa(id),
       acesso_bloqueado: !!bloqueioMasterEmpresa(id),
+      solicitacao_suporte: (() => { try { const v = JSON.parse(configSistema('master_solicitacao_suporte', id) || 'null'); return v && v.status === 'aguardando_master' ? v : null; } catch (e) { return null; } })(),
       ultima_atividade: atividade[id] ? new Date(atividade[id]).toISOString() : null
     };
   });
@@ -3236,12 +3237,46 @@ app.get('/api/admin/master-acesso', (req, res) => {
 });
 app.post('/api/admin/master-acesso', async (req, res) => {
   if (!req.usuario || req.usuario.master === true || !ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM da empresa libera ou revoga o acesso do master.' });
+  // ADM solicita suporte (22/12/2026): a solicitação já é a permissão
+  // (LGPD, registrada e revogável) e a mensagem aparece no painel do
+  // master como aguardando atendimento.
+  if ((req.body || {}).acao === 'solicitar_suporte') {
+    const mensagem = String((req.body || {}).mensagem || '').trim().slice(0, 500);
+    if (!mensagem) return res.status(400).json({ sucesso: false, erro: 'Descreva o que precisa no suporte.' });
+    const liberacao = { liberado: true, finalidade: 'suporte_solicitado_pelo_adm', por_matricula: req.usuario.matricula || null, por_nome: req.usuario.nome || null, em: agora() };
+    const solicitacao = { tipo: 'adm_solicitou', status: 'aguardando_master', mensagem, por_matricula: req.usuario.matricula || null, por_nome: req.usuario.nome || null, em: agora() };
+    if (USAR_SUPABASE) {
+      const a = await upsertConfigSistema('master_acesso_liberacao', JSON.stringify(liberacao), empresaIdDe(req));
+      const b = await upsertConfigSistema('master_solicitacao_suporte', JSON.stringify(solicitacao), empresaIdDe(req));
+      if (a.error || b.error) return res.status(500).json({ sucesso: false, erro: 'Não foi possível registrar a solicitação agora.' });
+    }
+    salvarConfigSistema('master_acesso_liberacao', JSON.stringify(liberacao), empresaIdDe(req));
+    salvarConfigSistema('master_solicitacao_suporte', JSON.stringify(solicitacao), empresaIdDe(req));
+    registrarAuditoriaMaster('solicitacao_suporte_adm', req.usuario, empresaIdDe(req), req);
+    return res.json({ sucesso: true, liberado: true, solicitacao, mensagem: 'Suporte solicitado: a mensagem aparece no painel do master e o acesso dele está autorizado até ele sair ou você revogar.' });
+  }
   const liberar = (req.body || {}).liberado === true;
   const registro = liberar ? { liberado: true, finalidade: 'suporte_tecnico_lgpd', por_matricula: req.usuario.matricula || null, por_nome: req.usuario.nome || null, em: agora() } : { liberado: false, revogado_por: req.usuario.matricula || null, em: agora() };
   if (USAR_SUPABASE) { const { error } = await upsertConfigSistema('master_acesso_liberacao', JSON.stringify(registro), empresaIdDe(req)); if (error) return res.status(500).json({ sucesso: false, erro: 'Não foi possível gravar a liberação agora.' }); }
   salvarConfigSistema('master_acesso_liberacao', JSON.stringify(registro), empresaIdDe(req));
   registrarAuditoriaMaster(liberar ? 'liberacao_acesso_empresa' : 'revogacao_acesso_empresa', req.usuario, empresaIdDe(req), req);
   return res.json({ sucesso: true, liberado: liberar, liberacao: liberar ? registro : null });
+});
+app.post('/api/master/empresas/:id/pedir-liberacao', async (req, res) => {
+  if (!req.usuario || req.usuario.master !== true) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master pede liberação de suporte.' });
+  const solicitacao = { tipo: 'master_pediu', status: 'aguardando_adm', mensagem: String((req.body || {}).mensagem || '').trim().slice(0, 500) || 'O administrador master pede liberação de suporte técnico (LGPD) para entrar na sua empresa.', em: agora() };
+  if (USAR_SUPABASE) { const { error } = await upsertConfigSistema('master_solicitacao_suporte', JSON.stringify(solicitacao), Number(req.params.id)); if (error) return res.status(500).json({ sucesso: false, erro: 'Não foi possível registrar a solicitação agora.' }); }
+  salvarConfigSistema('master_solicitacao_suporte', JSON.stringify(solicitacao), Number(req.params.id));
+  registrarAuditoriaMaster('pedido_liberacao_suporte', req.usuario, Number(req.params.id), req);
+  return res.json({ sucesso: true, solicitacao, mensagem: 'Solicitação registrada no painel da empresa.' });
+});
+app.post('/api/master/empresas/:id/avisar-servico', async (req, res) => {
+  if (!req.usuario || req.usuario.master !== true) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master avisa o serviço.' });
+  const aviso = { em: agora(), mensagem: String((req.body || {}).mensagem || '').trim().slice(0, 500) || 'Serviço de suporte concluído pelo administrador master.' };
+  if (USAR_SUPABASE) { const { error } = await upsertConfigSistema('master_aviso_servico', JSON.stringify(aviso), Number(req.params.id)); if (error) return res.status(500).json({ sucesso: false, erro: 'Não foi possível registrar o aviso agora.' }); }
+  salvarConfigSistema('master_aviso_servico', JSON.stringify(aviso), Number(req.params.id));
+  registrarAuditoriaMaster('aviso_servico_suporte', req.usuario, Number(req.params.id), req);
+  return res.json({ sucesso: true, aviso, mensagem: 'Aviso registrado no painel da empresa.' });
 });
 app.post('/api/master/voltar-geral', async (req, res) => {
   if (!req.usuario || req.usuario.master !== true) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master.' });
@@ -3261,12 +3296,24 @@ app.post('/api/master/voltar-geral', async (req, res) => {
   }
   salvarConfigSistema('master_log_suporte', JSON.stringify(logSuporte), empresaSaida);
   salvarConfigSistema('master_acesso_liberacao', JSON.stringify({ liberado: false, revogado_automatico_ao_sair: true, em: agora() }), empresaSaida);
+  // Empresa de grupo: o relatório/log também vai ao ADM do grupo.
+  let logGrupoEnviado = false;
+  try {
+    const empSaida = (DB.empresas || []).find(e => Number(e.id) === Number(empresaSaida));
+    const grupoSaida = empSaida && empSaida.grupo_id ? grupoPorId(empSaida.grupo_id) : null;
+    if (grupoSaida) {
+      const logGrupo = { ...logSuporte, grupo_id: Number(grupoSaida.id), grupo_nome: grupoSaida.nome || null, empresa_nome: nomePublicoEmpresa(empresaSaida) };
+      if (USAR_SUPABASE) { try { await upsertConfigSistema('master_log_suporte_grupo', JSON.stringify(logGrupo), Number(grupoSaida.dono_empresa_id)); } catch (e) {} }
+      salvarConfigSistema('master_log_suporte_grupo', JSON.stringify(logGrupo), Number(grupoSaida.dono_empresa_id));
+      logGrupoEnviado = true;
+    }
+  } catch (e) {}
   sessao.acesso_geral = true; sessao.empresa_id = EMPRESA_PADRAO;
   if (!String(sessao.matricula || '').startsWith('geral:')) sessao.matricula = 'geral:' + String(sessao.matricula || 'ADM');
   const linha = (DB.sessoes || []).find(x => x && String(x.token) === hashTokenSessao(token));
   if (linha) { linha.empresa_id = EMPRESA_PADRAO; linha.matricula = sessao.matricula; }
   saveDB(['sessoes','configuracoes_sistema']); registrarAuditoriaMaster('encerrar_suporte_log_enviado_revogacao_automatica', req.usuario, empresaSaida, req);
-  return res.json({ sucesso: true, acesso_geral: true, log_suporte_enviado: true, liberacao_revogada: true });
+  return res.json({ sucesso: true, acesso_geral: true, log_suporte_enviado: true, log_grupo_enviado: logGrupoEnviado, liberacao_revogada: true });
 });
 app.get('/api/master/indicadores', (req, res) => {
   if (!req.usuario || req.usuario.master !== true) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master acessa os indicadores da plataforma.' });
@@ -3574,6 +3621,15 @@ app.post('/api/master/trocar-empresa', async (req, res) => {
   } else saveDB(['sessoes']);
   const f = (DB.funcionarios || []).find(x => ehMasterFuncionario(x) && String(x.id) === String(req.usuario.id));
   registrarAuditoriaMaster('troca_empresa', req.usuario, destino, req);
+  // Solicitação de suporte atendida ao entrar.
+  try {
+    const sol = JSON.parse(configSistema('master_solicitacao_suporte', destino) || 'null');
+    if (sol && sol.status === 'aguardando_master') {
+      const atendida = { ...sol, status: 'atendida', atendida_em: agora() };
+      if (USAR_SUPABASE) { try { await upsertConfigSistema('master_solicitacao_suporte', JSON.stringify(atendida), destino); } catch (e) {} }
+      salvarConfigSistema('master_solicitacao_suporte', JSON.stringify(atendida), destino);
+    }
+  } catch (e) {}
   console.log('[MASTER] ADM trocou da empresa', origem, 'para', destino);
   return res.json({
     sucesso: true, master: true, empresa_origem_id: origem,
@@ -4830,6 +4886,14 @@ app.get('/api/ponte-edras/diagnostico', async (req, res) => {
       // Espelho de acessos fora do posto/horário (bloco acessos do
       // diagnóstico; ponte-edras.js não expõe IP).
       acessos: lerEstadoHorarioAcesso(empresa.id),
+      // Espelho do suporte master (só com ponte autorizada): liberação
+      // vigente, solicitação pendente e último relatório/log ao sair.
+      suporte_master: {
+        liberado: !!liberacaoMasterEmpresa(empresa.id),
+        solicitacao: (() => { try { return JSON.parse(configSistema('master_solicitacao_suporte', empresa.id) || 'null'); } catch (e) { return null; } })(),
+        ultimo_log: (() => { try { return JSON.parse(configSistema('master_log_suporte', empresa.id) || 'null'); } catch (e) { return null; } })(),
+        ultimo_log_grupo: (() => { try { return JSON.parse(configSistema('master_log_suporte_grupo', empresa.id) || 'null'); } catch (e) { return null; } })()
+      },
       eventos: { eventos: daEmpresa(empresa.id, DB.eventos || []), site: resumoSiteEventosEmpresa(empresa.id) }
     },
     hojeISO: hoje(),
@@ -11362,6 +11426,39 @@ app.get('/api/grupo/auditoria', (req, res) => {
   if (gruposIndisponiveis(res)) return;
   const camadas = lerCamadasGrupo(ctx.grupo);
   res.json({ sucesso: true, auditoria: camadas.auditoria.slice(-100).reverse() });
+});
+// Suporte master do grupo (22/12/2026): ADM do grupo solicita e
+// autoriza o master nas empresas do grupo; ao sair, o relatório/log
+// volta para o ADM do grupo (master_log_suporte_grupo).
+app.get('/api/grupo/master-suporte', (req, res) => {
+  const ctx = exigirDiretorDoGrupoGestao(req, res);
+  if (!ctx) return;
+  let log = null; try { log = JSON.parse(configSistema('master_log_suporte_grupo', Number(ctx.grupo.dono_empresa_id)) || 'null'); } catch (e) {}
+  return res.json({
+    sucesso: true, grupo: { id: Number(ctx.grupo.id), nome: ctx.grupo.nome || null },
+    empresas: empresasDoGrupo(ctx.grupo.id).map(e => ({ empresa_id: Number(e.id), nome: nomePublicoEmpresa(e.id), suporte_liberado: !!liberacaoMasterEmpresa(Number(e.id)) })),
+    ultimo_log: log
+  });
+});
+app.post('/api/grupo/master-suporte', async (req, res) => {
+  const ctx = exigirDiretorDoGrupoGestao(req, res);
+  if (!ctx) return;
+  const mensagem = String((req.body || {}).mensagem || '').trim().slice(0, 500);
+  if (!mensagem) return res.status(400).json({ sucesso: false, erro: 'Descreva o que precisa no suporte.' });
+  const membros = empresasDoGrupo(ctx.grupo.id);
+  for (const e of membros) {
+    const liberacao = { liberado: true, finalidade: 'suporte_solicitado_pelo_adm_grupo', grupo_id: Number(ctx.grupo.id), por_matricula: ctx.diretor.matricula || null, por_nome: ctx.diretor.nome || null, em: agora() };
+    const solicitacao = { tipo: 'adm_grupo_solicitou', status: 'aguardando_master', mensagem, grupo_id: Number(ctx.grupo.id), grupo_nome: ctx.grupo.nome || null, por_matricula: ctx.diretor.matricula || null, por_nome: ctx.diretor.nome || null, em: agora() };
+    if (USAR_SUPABASE) {
+      const a = await upsertConfigSistema('master_acesso_liberacao', JSON.stringify(liberacao), Number(e.id));
+      const b = await upsertConfigSistema('master_solicitacao_suporte', JSON.stringify(solicitacao), Number(e.id));
+      if (a.error || b.error) return res.status(500).json({ sucesso: false, erro: 'Não foi possível registrar a solicitação agora.' });
+    }
+    salvarConfigSistema('master_acesso_liberacao', JSON.stringify(liberacao), Number(e.id));
+    salvarConfigSistema('master_solicitacao_suporte', JSON.stringify(solicitacao), Number(e.id));
+  }
+  registrarAuditoriaMaster('solicitacao_suporte_adm_grupo', req.usuario, Number(ctx.grupo.dono_empresa_id), req);
+  return res.json({ sucesso: true, empresas_autorizadas: membros.map(e => Number(e.id)), mensagem: 'Suporte solicitado: a mensagem aparece no painel do master e o acesso dele está autorizado nas empresas do grupo até ele sair ou revogar.' });
 });
 
 

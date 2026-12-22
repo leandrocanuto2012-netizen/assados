@@ -7973,6 +7973,16 @@ async function voltarDashboardMaster(){
   try{ currentUser.acesso_geral = true; localStorage.setItem('erp_user', JSON.stringify(currentUser)); }catch(e){}
   location.reload();
 }
+async function solicitarSuporteMaster(){
+  const atual = await apiGET('/api/admin/master-acesso');
+  let extra = '';
+  if(atual && atual.solicitacao_suporte) extra += '\n\nSolicitação registrada: ' + (atual.solicitacao_suporte.mensagem || '') + ' (' + (atual.solicitacao_suporte.status || '') + ')';
+  if(atual && atual.log_suporte) extra += '\n\nÚltimo relatório do master (' + (atual.log_suporte.em || '') + '): ' + ((atual.log_suporte.acoes || []).map(function(a){ return a.acao; }).join(', ') || 'sem ações registradas');
+  const mensagem = prompt('Descreva o suporte que precisa. A mensagem aparece no painel do master e o acesso dele fica autorizado até ele sair ou você revogar.' + extra);
+  if(!mensagem || !mensagem.trim()) return;
+  const r = await apiPOST('/api/admin/master-acesso', { acao: 'solicitar_suporte', mensagem: mensagem.trim() });
+  toast(r && r.sucesso ? r.mensagem : ((r && r.erro) || 'Não foi possível solicitar.'), r && r.sucesso ? 'success' : 'error');
+}
 async function alternarLiberacaoMaster(){
   const atual = await apiGET('/api/admin/master-acesso');
   const liberar = !(atual && atual.liberado);
@@ -8075,7 +8085,8 @@ async function renderMasterConsulta(){
       + '<td><b>Nº ' + Number(emp.empresa_id) + ' · ' + esc(emp.nome || ('Empresa ' + emp.empresa_id)) + '</b><br><small style="color:var(--muted)">' + esc(emp.segmento_rotulo || 'sem segmento') + ' · Plano ' + esc(emp.plano || '—') + ' · cadastrada em ' + esc(dataHoraCadastroEmpresa(emp.criado_em)) + '</small></td>'
       + '<td>' + (emp.online ? '<span style="color:#15803d;font-weight:700">● online</span>' : '<span style="color:var(--muted)">○ offline</span>') + '<br><small style="color:var(--muted)">' + esc(emp.ultima_atividade ? ('última atividade ' + dataHoraCadastroEmpresa(emp.ultima_atividade)) : 'sem atividade registrada') + '</small></td>'
       + '<td>' + (emp.grupo_nome ? esc(emp.grupo_nome) : '<span style="color:var(--muted)">sem grupo</span>') + '</td>'
-      + '<td>' + (liberado ? '<span style="color:#15803d;font-weight:700">autorizado</span>' : '<span style="color:var(--muted)">não autorizado</span>') + (emp.acesso_bloqueado ? '<br><span style="color:#dc2626;font-weight:700">⛔ acesso bloqueado</span>' : '') + '</td>'
+      + '<td>' + (liberado ? '<span style="color:#15803d;font-weight:700">autorizado</span>' : '<span style="color:var(--muted)">não autorizado</span>') + (emp.acesso_bloqueado ? '<br><span style="color:#dc2626;font-weight:700">⛔ acesso bloqueado</span>' : '')
+      + (emp.solicitacao_suporte ? '<br><span style="color:#b45309;font-weight:700">🛎️ suporte solicitado</span><br><small>' + esc(emp.solicitacao_suporte.mensagem || '') + (emp.solicitacao_suporte.por_nome ? ' — ' + esc(emp.solicitacao_suporte.por_nome) : '') + '</small>' : '') + '</td>'
       + '<td style="white-space:nowrap">'
       + (liberado
           ? '<button class="btn btn-primary btn-sm" onclick="masterEntrarEmpresa(' + Number(emp.empresa_id) + ',' + esc(JSON.stringify(String(emp.nome||''))) + ')">Entrar</button> '
@@ -12280,7 +12291,7 @@ async function renderConfiguracoes(){
         </div>` : ''}
         <div class="form-grid">
           <div class="form-group"><label>Segmento da empresa ${cfg.segmento_travado ? '(travado)' : ''}</label><select id="cfgSegmento" onchange="atualizarMapaSegmento()" ${cfg.segmento_travado ? 'disabled' : ''}>${opcoesSegmento}</select>
-          ${cfg.segmento_travado ? '<p class="card-sub" style="margin:6px 0 0">Segmento já definido e travado para todos, inclusive o master — para outro segmento, abra outra conta.</p><p style="margin-top:8px"><button type="button" class="btn btn-secondary btn-sm" onclick="alternarLiberacaoMaster()">Liberar/revogar acesso do master (suporte LGPD)</button></p>' : (segmentoSalvo ? '<p class="card-sub" style="margin:6px 0 0">Segmento ainda não definido: escolha agora — depois de definido, trava para todos.</p>' : '<p class="card-sub" style="margin:6px 0 0">Atenção: depois de escolhido, o segmento fica travado para todos, inclusive o master.</p>')}</div>
+          ${cfg.segmento_travado ? '<p class="card-sub" style="margin:6px 0 0">Segmento já definido e travado para todos, inclusive o master — para outro segmento, abra outra conta.</p><p style="margin-top:8px"><button type="button" class="btn btn-primary btn-sm" onclick="solicitarSuporteMaster()">Solicitar suporte do master</button> <button type="button" class="btn btn-secondary btn-sm" onclick="alternarLiberacaoMaster()">Liberar/revogar acesso do master (suporte LGPD)</button></p>' : (segmentoSalvo ? '<p class="card-sub" style="margin:6px 0 0">Segmento ainda não definido: escolha agora — depois de definido, trava para todos.</p>' : '<p class="card-sub" style="margin:6px 0 0">Atenção: depois de escolhido, o segmento fica travado para todos, inclusive o master.</p>')}</div>
           <div class="form-group"><label>Cartão de identidade da empresa (LcA/EDRAS)</label>
             <div style="background:linear-gradient(145deg,#123a8f,#0a1f52);border:1px solid rgba(212,167,44,.6);border-radius:14px;padding:14px;color:#fff">
               <div style="font-size:11px;letter-spacing:.08em;color:#f3cf69;font-weight:800">LcA Dash AI · LcA-ERP + EDRAS 360°</div>

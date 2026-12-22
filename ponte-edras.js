@@ -241,6 +241,33 @@ function montarPessoas(recrutamento, hojeISO, dia, agp, lideranca) {
 // própria empresa; IP nunca sai daqui. Sem registro nenhum =
 // sem_dados true e contagens null — número nunca inventado.
 // Não mexe em score nem em nível de confiança (isso é do EDRAS).
+// Suporte master espelhado (só com ponte autorizada): liberação
+// vigente, solicitação pendente e último relatório/log ao sair.
+// Sem senha/token; ações só com data e descrição.
+function montarSuporteMaster(bruto) {
+  if (!bruto || typeof bruto !== 'object') return null;
+  const texto = (v, max) => (typeof v === 'string' && v.trim()) ? v.trim().slice(0, max || 300) : null;
+  const sol = (bruto.solicitacao && typeof bruto.solicitacao === 'object') ? bruto.solicitacao : null;
+  const log = (bruto.ultimo_log && typeof bruto.ultimo_log === 'object') ? bruto.ultimo_log : null;
+  const logGrupo = (bruto.ultimo_log_grupo && typeof bruto.ultimo_log_grupo === 'object') ? bruto.ultimo_log_grupo : null;
+  const montarLog = (l) => l ? {
+    em: texto(l.em, 40),
+    mensagem: texto(l.mensagem, 500),
+    acoes: (Array.isArray(l.acoes) ? l.acoes : []).slice(-50).map(a => ({
+      em: texto(a && a.em, 40), acao: texto(a && a.acao, 160), por: texto(a && a.por, 120)
+    })).filter(a => a.acao)
+  } : null;
+  return {
+    liberado: bruto.liberado === true,
+    solicitacao: sol ? {
+      tipo: texto(sol.tipo, 60), status: texto(sol.status, 60),
+      mensagem: texto(sol.mensagem, 500), por_nome: texto(sol.por_nome, 120), em: texto(sol.em, 40)
+    } : null,
+    ultimo_log: montarLog(log),
+    ultimo_log_grupo: montarLog(logGrupo)
+  };
+}
+
 function montarAcessos(estadoHorario, hojeISO, dia) {
   const lista = (estadoHorario && typeof estadoHorario === 'object'
     && Array.isArray(estadoHorario.acessos))
@@ -610,6 +637,7 @@ function montarDiagnostico({ empresa, estado, dados, hojeISO, agoraISO, dataSP }
     tributos,
     pessoas: montarPessoas(dados && dados.recrutamento, fim, dia, dados && dados.agp, dados && dados.lideranca),
     acessos: montarAcessos(dados && dados.acessos, fim, dia),
+    suporte_master: montarSuporteMaster(dados && dados.suporte_master),
     eventos: montarEventos(dados && dados.eventos, fim, dia)
   };
 }
