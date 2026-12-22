@@ -9309,7 +9309,7 @@ function desenharRecrutamento(){
   const link = location.origin + R.link_publico;
   let h = '<div class="card-title">Página pública de vagas da empresa</div>'
     + '<p class="card-sub">Compartilhe e divulgue: <a href="' + escR(R.link_publico) + '" target="_blank" rel="noopener">' + escR(link) + '</a> — também ligada como "Trabalhe conosco" na loja da empresa. Candidato se inscreve sem conta, autoriza LGPD, confirma o contato (2 etapas) e acompanha pela área dele.</p>'
-    + '<h3 style="margin-top:18px">Nova vaga</h3><div class="form-grid">'
+    + '<div style="border-top:2px solid var(--border,#dbe4f0);margin-top:28px;padding-top:6px"><h3>1 · Nova vaga</h3></div><div class="form-grid">'
     + '<div class="form-group"><label>Cargo *</label><input id="recCargo" maxlength="120"></div>'
     + '<div class="form-group"><label>Área</label><input id="recArea" maxlength="80"></div>'
     + '<div class="form-group"><label>Unidade/filial</label><select id="recUnidade"><option value="">—</option>' + R.unidades.map(u => '<option value="' + u.id + '">' + escR(u.nome) + '</option>').join('') + '</select></div>'
@@ -9321,7 +9321,7 @@ function desenharRecrutamento(){
     + '<div class="form-group" style="grid-column:1/-1"><label>Descrição</label><textarea id="recDescricao" rows="3"></textarea></div>'
     + '<div class="form-group" style="grid-column:1/-1"><label>Requisitos</label><textarea id="recRequisitos" rows="3"></textarea></div></div>'
     + '<div class="form-actions"><button class="btn btn-primary" onclick="criarVagaRecrutamento()">Criar vaga (rascunho)</button></div>'
-    + '<h3 style="margin-top:22px">Vagas</h3>'
+    + '<div style="border-top:2px solid var(--border,#dbe4f0);margin-top:28px;padding-top:6px"><h3>2 · Vagas e processo</h3></div>'
     + (R.vagas.length ? R.vagas.map(v => { const f = v.fluxo || {}; const proc = v.processo || {};
         const datas = (v.inscricao_inicio || v.inscricao_fim || v.prazo) ? ' · inscrições ' + (v.inscricao_inicio ? escR(v.inscricao_inicio.split('-').reverse().join('/')) : '—') + ' até ' + ((v.inscricao_fim || v.prazo) ? escR(String(v.inscricao_fim || v.prazo).split('-').reverse().join('/')) : '—') : '';
         const passos = '1 Vaga cadastrada ✓ · 2 Processo ' + (f.processo_configurado ? '✓' : '(configurar abaixo)') + ' · 3 Teste ' + (f.sem_teste ? 'sem teste' : f.teste_configurado ? '✓' : f.teste_selecionado ? '(configurar abaixo)' : '(selecionar no processo)') + ' · 4 Visualizar ' + (f.pode_visualizar ? '✓' : '(libera depois)');
@@ -9341,24 +9341,31 @@ function desenharRecrutamento(){
         + '</div>'; }).join('')
       : '<p class="card-sub">Nenhuma vaga ainda. Cadastre a vaga acima — só depois libera configurar o processo, o teste e as visualizações.</p>')
     + (R.vagas.length ? '' : '<p class="card-sub" style="margin-top:22px">Etapas, candidatos e testes liberam depois de cadastrar uma vaga e configurar o processo dela.</p>')
-    + '<h3 style="margin-top:22px">Etapas do processo</h3>'
+    + '<div style="border-top:2px solid var(--border,#dbe4f0);margin-top:28px;padding-top:6px"><h3>3 · Etapas do processo</h3></div>'
     + '<p class="card-sub">Uma etapa por linha, na ordem do processo. A etapa "Contratado" gera o cadastro do funcionário.</p>'
     + '<textarea id="recEtapas" rows="6" style="width:100%">' + escR(R.etapas.map(e => e.rotulo).join('\n')) + '</textarea>'
     + '<div class="form-actions"><button class="btn btn-secondary" onclick="salvarEtapasRecrutamento()">Salvar etapas</button></div>'
-    + '<h3 style="margin-top:22px">Candidatos</h3>'
+    + '<div style="border-top:2px solid var(--border,#dbe4f0);margin-top:28px;padding-top:6px"><h3>4 · Candidatos e acompanhamento</h3></div>'
     + '<p class="card-sub">Contratado deixa de ser candidato e vira funcionário. Não contratado promissor só vai ao <strong>banco de talentos</strong> se ele escolheu (opt-in revogável); sem escolha, fica liberado para outras vagas.</p>'
     + '<div class="form-grid"><div class="form-group"><label>Buscar</label><input id="recBusca" placeholder="nome, e-mail, cargo" oninput="desenharCandidatosRecrutamento()"></div>'
     + '<div class="form-group"><label>Etapa</label><select id="recFiltroEtapa" onchange="desenharCandidatosRecrutamento()"><option value="">Todas</option>' + R.etapas.map(e => '<option value="' + escR(e.id) + '">' + escR(e.rotulo) + '</option>').join('') + '<option value="banco_talentos">Banco de talentos</option></select></div></div>'
     + '<div id="recCandidatos"></div>'
-    + '<h3 style="margin-top:22px">Testes e avaliações</h3>'
-    + '<p class="card-sub">Quer só testar? Toque em <strong>Criar teste de exemplo</strong>: entra um teste pronto (atendimento e caixa, 5 perguntas com respostas) na vaga escolhida abaixo. Para criar o seu, uma pergunta por linha. Múltipla escolha: <code>M|Enunciado|alternativa 1;alternativa 2;*correta</code> (asterisco na correta). Dissertativa: <code>D|Enunciado</code>. Correção automática da múltipla escolha; dissertativa você lê.</p>'
+    + '<div style="border-top:2px solid var(--border,#dbe4f0);margin-top:28px;padding-top:6px"><h3>5 · Testes e avaliações</h3></div>'
+    + '<div class="card" style="margin:10px 0;background:var(--surface-muted,#f4f8ff)"><strong>Exemplo de como fazer um teste</strong>'
+    + '<p class="card-sub">Uma pergunta por linha. Múltipla escolha começa com <code>M|</code>, alternativas separadas por <code>;</code> e asterisco na correta. Dissertativa começa com <code>D|</code>. Correção automática da múltipla escolha; dissertativa você lê.</p>'
+    + '<pre style="white-space:pre-wrap;background:#fff;border:1px solid var(--border,#dbe4f0);border-radius:10px;padding:12px">M|Quanto é 2 + 2?|3;*4;5;6\nM|Cliente pagou R$ 50 numa compra de R$ 37,50. Qual é o troco?|R$ 10,00;*R$ 12,50;R$ 15,00\nD|Conte sua experiência com atendimento ao cliente.</pre>'
+    + '<div class="form-actions"><button class="btn btn-secondary" onclick="preencherExemploTesteRecrutamento()">Preencher formulário com este exemplo</button><button class="btn btn-primary" onclick="criarTesteExemploRecrutamento()">Criar teste de exemplo</button></div>'
+    + '<p class="card-sub">Criou o teste de exemplo? Ele aparece logo abaixo, em <strong>Testes criados</strong>: escolha o candidato e toque em <strong>Aplicar este teste</strong>.</p></div>'
     + '<div class="form-grid"><div class="form-group"><label>Vaga do teste (processo configurado e teste selecionado)</label><select id="recTesteVaga"><option value="">— sem vaga (teste avulso) —</option>' + R.vagas.filter(v => v.fluxo && v.fluxo.teste_selecionado).map(v => '<option value="' + v.id + '">' + escR(v.cargo) + '</option>').join('') + '</select></div>'
     + '<div class="form-group"><label>Título do teste *</label><input id="recTesteTitulo" maxlength="160"></div>'
     + '<div class="form-group"><label>Tempo (minutos)</label><input id="recTesteTempo" type="number" value="30" min="1" max="480"></div></div>'
     + '<textarea id="recTestePerguntas" rows="6" style="width:100%" placeholder="M|Quanto é 2+2?|3;*4;5&#10;D|Conte sua experiência na área"></textarea>'
     + '<div class="form-actions"><button class="btn btn-primary" onclick="criarTesteRecrutamento()">Criar teste</button><button class="btn btn-secondary" onclick="criarTesteExemploRecrutamento()">Criar teste de exemplo</button></div>'
-    + (R.testes.length ? R.testes.map(t => '<p><strong>' + escR(t.titulo) + '</strong> — ' + t.perguntas.length + ' pergunta(s), ' + t.tempo_minutos + ' min</p>').join('') : '<p class="card-sub">Nenhum teste ainda.</p>')
-    + '<h3 style="margin-top:22px">Aplicações de teste</h3>'
+    + '<h4 style="margin-top:20px">Testes criados — aplicar</h4>'
+    + (R.testes.length ? R.testes.map(t => '<div class="card" style="margin:10px 0"><strong>' + escR(t.titulo) + '</strong><div class="form-grid" style="margin-top:8px"><div class="form-group"><label>Perguntas</label><div>' + t.perguntas.length + '</div></div><div class="form-group"><label>Tempo</label><div>' + t.tempo_minutos + ' min</div></div><div class="form-group"><label>Candidato para aplicar</label><select id="recAplicarCandidato-' + t.id + '"><option value="">— escolha o candidato —</option>' + R.candidatos.map(c => '<option value="' + c.id + '">' + escR(c.nome) + '</option>').join('') + '</select></div></div>'
+      + '<details><summary>Ver perguntas deste teste</summary>' + t.perguntas.map((q,i) => '<p class="card-sub">' + (i+1) + '. ' + escR(q.enunciado) + (q.tipo === 'multipla' ? '<br>' + (q.alternativas || []).map((a,j) => (j === q.gabarito ? '✓ ' : '○ ') + escR(a)).join(' · ') : ' (resposta aberta)') + '</p>').join('') + '</details>'
+      + '<div class="form-actions"><button class="btn btn-primary" onclick="aplicarTesteDiretoRecrutamento(\'' + t.id + '\')">Aplicar este teste</button></div></div>').join('') : '<p class="card-sub">Nenhum teste ainda. Use o exemplo acima ou crie o seu.</p>')
+    + '<div style="border-top:2px solid var(--border,#dbe4f0);margin-top:28px;padding-top:6px"><h3>6 · Aplicações de teste (acompanhamento)</h3></div>'
     + (R.aplicacoes.length ? R.aplicacoes.map(a => {
         const cand = R.candidatos.find(c => c.id === a.candidato_id) || {};
         const teste = R.testes.find(t => t.id === a.teste_id) || {};
@@ -9391,10 +9398,15 @@ function desenharCandidatosRecrutamento(){
   });
   alvo.innerHTML = lista.length ? lista.map(c => {
     const vaga = R.vagas.find(v => v.id === c.vaga_id) || {};
-    return '<div class="card" style="margin:8px 0"><strong>' + escR(c.nome) + '</strong> — ' + escR(vaga.cargo || 'vaga')
-      + '<br><span class="card-sub">' + escR(c.email) + (c.telefone ? ' · ' + escR(c.telefone) : '')
-      + ' · ' + escR({em_processo:'em processo', banco_talentos:'BANCO DE TALENTOS', liberado:'liberado p/ outras vagas'}[c.situacao] || 'em processo') + (c.banco_talentos && c.banco_talentos.opt_in ? ' (opt-in banco)' : '') + ' · contato ' + (c.validacao && c.validacao.status === 'pendente' ? 'aguardando confirmação (2 etapas)' : 'confirmado')
-      + (c.funcionario_matricula ? ' · funcionário matrícula ' + escR(c.funcionario_matricula) : '') + '</span>'
+    return '<div class="card" style="margin:12px 0"><strong>' + escR(c.nome) + '</strong>'
+      + '<div class="form-grid" style="margin-top:10px">'
+      + '<div class="form-group"><label>Vaga</label><div>' + escR(vaga.cargo || 'vaga') + '</div></div>'
+      + '<div class="form-group"><label>E-mail</label><div>' + escR(c.email) + '</div></div>'
+      + '<div class="form-group"><label>Telefone</label><div>' + escR(c.telefone || '—') + '</div></div>'
+      + '<div class="form-group"><label>Situação</label><div>' + escR({em_processo:'em processo', banco_talentos:'BANCO DE TALENTOS', liberado:'liberado p/ outras vagas'}[c.situacao] || 'em processo') + (c.banco_talentos && c.banco_talentos.opt_in ? ' (opt-in banco)' : '') + '</div></div>'
+      + '<div class="form-group"><label>Contato</label><div>' + (c.validacao && c.validacao.status === 'pendente' ? 'aguardando confirmação (2 etapas)' : 'confirmado') + '</div></div>'
+      + (c.funcionario_matricula ? '<div class="form-group"><label>Funcionário</label><div>matrícula ' + escR(c.funcionario_matricula) + '</div></div>' : '')
+      + '</div>'
       + (c.curriculo_texto ? '<details><summary>Currículo (texto)</summary><p class="card-sub">' + escR(c.curriculo_texto).replace(/\n/g,'<br>') + '</p></details>' : '')
       + (c.curriculo_arquivo ? '<p><a href="/api/recrutamento/candidatos/' + c.id + '/curriculo" target="_blank" rel="noopener">Baixar currículo: ' + escR(c.curriculo_arquivo.nome) + '</a></p>' : '')
       + ((c.documentos || []).length ? '<p>Documentos: ' + c.documentos.map(d => '<a href="/api/recrutamento/candidatos/' + c.id + '/documentos/' + d.id + '" target="_blank" rel="noopener">' + escR(d.nome) + '</a>').join(' · ') + '</p>' : '')
@@ -9517,6 +9529,21 @@ async function criarTesteExemploRecrutamento(vagaId){
   const vaga = vagaId || (vagaTeste && vagaTeste.value ? vagaTeste.value : undefined);
   const r = await apiPOST('/api/recrutamento/testes', { exemplo: true, vaga_id: vaga });
   toast(r.mensagem || r.erro || 'Teste de exemplo criado.', r.sucesso ? 'success' : 'error');
+  if(r.sucesso) renderRecrutamento();
+}
+function preencherExemploTesteRecrutamento(){
+  document.getElementById('recTesteTitulo').value = 'Teste de exemplo — atendimento e caixa';
+  document.getElementById('recTesteTempo').value = 15;
+  document.getElementById('recTestePerguntas').value = 'M|Quanto é 2 + 2?|3;*4;5;6\nM|Cliente pagou R$ 50 numa compra de R$ 37,50. Qual é o troco?|R$ 10,00;*R$ 12,50;R$ 15,00\nD|Conte sua experiência com atendimento ao cliente.';
+  document.getElementById('recTesteTitulo').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  toast('Exemplo preenchido. Confira e toque em Criar teste.', 'success');
+}
+async function aplicarTesteDiretoRecrutamento(testeId){
+  const sel = document.getElementById('recAplicarCandidato-' + testeId);
+  if(!sel || !sel.value){ toast('Escolha o candidato para aplicar este teste.', 'error'); return; }
+  const r = await apiPOST('/api/recrutamento/aplicacoes', { candidato_id: sel.value, teste_id: testeId, prazo_dias: 7 });
+  if(r.sucesso && r.link_teste) prompt('Link único do teste (envie ao candidato; também aparece na área dele):', location.origin + r.link_teste);
+  else toast(r.mensagem || r.erro || 'Feito.', r.sucesso ? 'success' : 'error');
   if(r.sucesso) renderRecrutamento();
 }
 async function aplicarTesteRecrutamento(candidatoId){

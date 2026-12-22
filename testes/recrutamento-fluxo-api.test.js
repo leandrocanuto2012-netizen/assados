@@ -193,4 +193,17 @@ test('fluxo recrutamento: vaga -> processo -> teste -> visualizar, datas inicio/
   const minhas2 = await api('/api/publico/vagas/' + empresaId + '/candidato/minhas-candidaturas', { headers: { 'x-candidato-token': conta2.json.token_candidato } });
   assert.deepEqual(minhas2.json.candidaturas, []);
   assert.equal((await api('/api/publico/vagas/' + empresaId + '/candidato/minhas-candidaturas')).status, 401);
+  // Tela separada bonitinha + exemplo visivel + aplicar direto do teste criado.
+  const dash = fs.readFileSync(path.join(RAIZ, 'public/dashboard.html'), 'utf8');
+  for (const trecho of ['4 · Candidatos e acompanhamento', 'Exemplo de como fazer um teste', 'Preencher formulário com este exemplo', 'Testes criados — aplicar', 'Aplicar este teste', 'aplicarTesteDiretoRecrutamento']) assert.ok(dash.includes(trecho), trecho);
+  const vagasHtml = fs.readFileSync(path.join(RAIZ, 'public/vagas.html'), 'utf8');
+  assert.ok(vagasHtml.includes('Minhas candidaturas — acompanhamento'));
+  const resumo3 = await api('/api/recrutamento', { token });
+  const ana = resumo3.json.recrutamento.candidatos.find(c => c.email === 'ana.cand@exemplo.com');
+  assert.ok(ana);
+  assert.equal((await api('/api/recrutamento/aplicacoes', { method: 'POST', token, body: { candidato_id: '', teste_id: exemplo.json.teste.id } })).status, 400);
+  const aplicacao = await api('/api/recrutamento/aplicacoes', { method: 'POST', token, body: { candidato_id: ana.id, teste_id: exemplo.json.teste.id, prazo_dias: 7 } });
+  assert.equal(aplicacao.json.sucesso, true, JSON.stringify(aplicacao.json));
+  assert.match(aplicacao.json.link_teste, /^\/teste\//);
+  assert.equal((await api('/api/recrutamento/aplicacoes', { method: 'POST', token, body: { candidato_id: ana.id, teste_id: exemplo.json.teste.id } })).status, 409);
 });

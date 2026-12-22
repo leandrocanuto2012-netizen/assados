@@ -9,7 +9,7 @@ body{font-family:system-ui,Arial,sans-serif;background:#eaf3fe;color:#12233d;mar
 .wrap{max-width:860px;margin:0 auto}h1{color:#0b2a52}.card{background:#fff;border-radius:14px;padding:18px;margin:14px 0;box-shadow:0 2px 10px rgba(0,0,0,.08)}
 label{display:block;font-size:13px;font-weight:600;margin:10px 0 4px}input,textarea{width:100%;box-sizing:border-box;padding:10px;border:1px solid #c9d6ea;border-radius:8px}
 button{background:#0b5cad;color:#fff;border:0;border-radius:9px;padding:11px 18px;font-weight:700;cursor:pointer;margin-top:12px}
-.meta{color:#48607f;font-size:14px}.msg{margin-top:12px;font-weight:600}
+.meta{color:#48607f;font-size:14px}.msg{margin-top:12px;font-weight:600}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px}.campo label{margin-top:0}.campo div{padding:10px;border:1px solid #e1eaf6;border-radius:8px;background:#f8fbff}.conta-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:22px}
 </style>
 </head>
 <body><div class="wrap">
@@ -33,7 +33,7 @@ function desenharConta(){
       + '<button type="button" onclick="carregarMinhas()">Minhas candidaturas</button> <button type="button" onclick="sairCandidato()">Sair</button>';
     return;
   }
-  box.innerHTML = `<h2>Conta do candidato</h2>
+  box.innerHTML = `<h2>Conta do candidato</h2><div class="conta-grid">
   <form onsubmit="return criarConta(event)"><h3>Criar conta primeiro</h3>
     <label>Nome completo *</label><input name="nome" required maxlength="160">
     <label>E-mail *</label><input name="email" type="email" required maxlength="254">
@@ -44,7 +44,7 @@ function desenharConta(){
   <form onsubmit="return entrarCandidato(event)"><h3>Já tenho conta</h3>
     <label>E-mail *</label><input name="email" type="email" required>
     <label>Senha *</label><input name="senha" type="password" required autocomplete="current-password">
-    <button type="submit">Entrar como candidato</button><div class="msg" id="msgEntrar"></div></form>`;
+    <button type="submit">Entrar como candidato</button><div class="msg" id="msgEntrar"></div></form></div>`;
 }
 async function criarConta(ev){ ev.preventDefault(); const f=ev.target,msg=document.getElementById('msgConta');
   const r=await fetch('/api/publico/vagas/'+encodeURIComponent(empresa)+'/candidato/conta',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({nome:f.nome.value,email:f.email.value,telefone:f.telefone.value,senha:f.senha.value,consentimento_lgpd:f.lgpd.checked})}).then(x=>x.json()).catch(()=>null);
@@ -61,7 +61,7 @@ async function carregarMinhas(){
   box.style.display='block';
   if(!r||!r.sucesso){box.innerHTML='<h2>Minhas candidaturas</h2><p>'+esc((r&&r.erro)||'Entre como candidato.')+'</p>';return;}
   contaAtual=r.conta; desenharConta();
-  box.innerHTML='<h2>Minhas candidaturas</h2>'+(r.candidaturas.length?r.candidaturas.map(c=>'<p><strong>'+esc(c.cargo)+'</strong> — '+esc(c.etapa_rotulo)+' · '+esc(c.situacao)+(c.validacao==='pendente'?' · confirmação pendente':'')+(c.area_candidato?' · <a href="'+esc(c.area_candidato)+'">acompanhar</a>':'')+'</p>').join(''):'<p class="meta">Você ainda não se candidatou a nenhuma vaga. Escolha uma vaga abaixo.</p>');
+  box.innerHTML='<h2>Minhas candidaturas — acompanhamento</h2>'+(r.candidaturas.length?r.candidaturas.map(c=>'<div class="card" style="box-shadow:none;border:1px solid #e1eaf6"><div class="grid"><div class="campo"><label>Vaga</label><div><strong>'+esc(c.cargo)+'</strong></div></div><div class="campo"><label>Etapa</label><div>'+esc(c.etapa_rotulo)+'</div></div><div class="campo"><label>Situação</label><div>'+esc(c.situacao)+'</div></div><div class="campo"><label>Confirmação</label><div>'+(c.validacao==='pendente'?'pendente':'confirmada')+'</div></div></div>'+(c.area_candidato?'<p><a href="'+esc(c.area_candidato)+'"><strong>Acompanhar minha candidatura</strong></a></p>':'')+'</div>').join(''):'<p class="meta">Você ainda não se candidatou a nenhuma vaga. Escolha uma vaga abaixo.</p>');
 }
 
 async function carregar(){
