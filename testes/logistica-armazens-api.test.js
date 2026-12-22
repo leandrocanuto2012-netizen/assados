@@ -58,6 +58,23 @@ test('logistica e armazens: seco, frio, Anvisa e Detran com validacao honesta', 
   assert.ok(!concluir.json.modulos.some(m=>String(m).startsWith('aco-')||String(m).startsWith('pap-')),'sem modulo de outro segmento');
   assert.deepEqual(concluir.json.modulos_ignorados_liberacao||[],[]);
 
+  // Backfill cargos empresa existente: apagar Encarregado/Auxiliar e
+  // listar de novo recria uma vez, sem duplicar na listagem seguinte.
+  let cargosResp=await api('/api/cargos',{token:emp.token});
+  for(const nome of ['Gerente de logística','Operador(a) logístico(a)','Conferente de armazém','Encarregado(a) de logística','Auxiliar de logística','Motorista'])
+    assert.ok(cargosResp.json.cargos.some(c=>c.nome===nome),'cargo '+nome);
+  for(const nome of ['Encarregado(a) de logística','Auxiliar de logística']){
+    const alvo=cargosResp.json.cargos.find(c=>c.nome===nome);
+    const del=await api('/api/cargos/'+alvo.id,{method:'DELETE',token:emp.token,body:{senha_usuario:SENHA}});
+    assert.equal(del.json.sucesso,true,JSON.stringify(del.json));
+  }
+  cargosResp=await api('/api/cargos',{token:emp.token});
+  for(const nome of ['Encarregado(a) de logística','Auxiliar de logística'])
+    assert.equal(cargosResp.json.cargos.filter(c=>c.nome===nome).length,1,'backfill '+nome);
+  const totalCargos=cargosResp.json.cargos.length;
+  cargosResp=await api('/api/cargos',{token:emp.token});
+  assert.equal(cargosResp.json.cargos.length,totalCargos,'backfill idempotente sem duplicar');
+
   // seis tipos de estoque padrao do segmento, sem vazar padaria
   let tipos=await api('/api/producao/estoque/tipos',{token:emp.token});
   assert.equal(tipos.status,200,JSON.stringify(tipos.json));

@@ -6679,13 +6679,25 @@ const CARGOS_SEGMENTOS_NOVOS = {
     { nome: 'Motorista', salario_base: 3200, role: 'motorista', nivel_permissao: 2 }
   ]
 };
+function nomeCargoNormalizado(v) {
+  return String(v || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\(a\)/g, '').replace(/\s+/g, ' ');
+}
+function cargoPadraoJaExiste(empresaId, padrao) {
+  const rolesGenericos = ['admin', 'gerente', 'financeiro', 'rh', 'atendente', 'caixa', 'vendedor', 'producao', 'operador'];
+  return (DB.cargos || []).some(c => Number(c.empresa_id || EMPRESA_PADRAO) === Number(empresaId)
+    && (nomeCargoNormalizado(c.nome) === nomeCargoNormalizado(padrao.nome)
+      || (padrao.role && !rolesGenericos.includes(padrao.role) && String(c.role || '').trim().toLowerCase() === padrao.role)));
+}
 function garantirCargosSegmentoNovo(empresaId, segmento) {
   const padroes = CARGOS_SEGMENTOS_NOVOS[segmento];
   if (!padroes) return [];
   DB.cargos = DB.cargos || [];
   const criados = [];
   for (const padrao of padroes) {
-    const existe = DB.cargos.some(c => Number(c.empresa_id || EMPRESA_PADRAO) === Number(empresaId) && String(c.nome || '').trim().toLowerCase() === padrao.nome.toLowerCase());
+    // Backfill idempotente (22/12/2026): empresa antiga do segmento
+    // recebe cargo padrao novo sem duplicar nem alterar customizado
+    // (mesmo nome normalizado ou mesmo role especifico ja conta).
+    const existe = cargoPadraoJaExiste(empresaId, padrao);
     if (!existe) {
       const cargo = { id: nextId('cargos'), nome: padrao.nome, salario_base: padrao.salario_base, role: padrao.role, nivel_permissao: padrao.nivel_permissao, descricao: 'Segmento ' + (SEGMENTOS_EMPRESA[segmento] || segmento), ativo: true, empresa_id: Number(empresaId), criado_em: agora(), atualizado_em: agora() };
       DB.cargos.push(cargo); criados.push(cargo);
@@ -6697,12 +6709,22 @@ function garantirCargosSegurancaCorporativa(empresaId) {
   DB.cargos = DB.cargos || [];
   const criados = [];
   for (const padrao of CARGOS_SEGURANCA_CORPORATIVA) {
-    const existe = DB.cargos.some(c => Number(c.empresa_id || EMPRESA_PADRAO) === Number(empresaId) && String(c.nome || '').trim().toLowerCase() === padrao.nome.toLowerCase());
+    const existe = cargoPadraoJaExiste(empresaId, padrao);
     if (!existe) {
       const cargo = { id: nextId('cargos'), nome: padrao.nome, salario_base: padrao.salario_base, role: padrao.role, nivel_permissao: padrao.nivel_permissao, descricao: 'Segmento Segurança Corporativa', ativo: true, empresa_id: Number(empresaId), criado_em: agora(), atualizado_em: agora() };
       DB.cargos.push(cargo); criados.push(cargo);
     }
   }
+  return criados;
+}
+function garantirCargosPadraoDaEmpresa(empresaId) {
+  const segmento = segmentoDefinidoEmpresa(empresaId)
+    || String(((DB.empresas || []).find(e => Number(e && e.id) === Number(empresaId)) || {}).segmento || '').trim();
+  if (!segmento) return [];
+  let criados = [];
+  if (segmento === 'seguranca_corporativa') criados = criados.concat(garantirCargosSegurancaCorporativa(empresaId));
+  criados = criados.concat(garantirCargosSegmentoNovo(empresaId, segmento));
+  if (criados.length) saveDB(['cargos']);
   return criados;
 }
 const cadastrosEmpresaPorIp = new Map();
@@ -17850,6 +17872,9 @@ function detalheHorasCargo(cargo, cfg, salario) {
   };
 }
 app.get('/api/cargos', (req, res) => {
+  // Empresa existente recebe cargos padrao novos do segmento dela
+  // (ex.: Encarregado/Auxiliar de logistica) sem duplicar/customizar.
+  garantirCargosPadraoDaEmpresa(empresaIdDe(req));
   // lerFolhaConfig vive no bloco da folha (mais abaixo); aqui lê só
   // divisor/multiplicador salvos para o detalhe da hora bater.
   const cfgRow = daEmpresa(req, DB.folha_config || [])[0] || {};
