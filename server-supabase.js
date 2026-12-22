@@ -19994,6 +19994,16 @@ app.post('/api/recrutamento/aplicacoes', async (req, res) => {
 app.post('/api/recrutamento/aplicacoes/:id/validar-nota', async (req, res) => {
   const acesso = acessoRecrutamento(req, res);
   if (!acesso) return;
+  const corpoNota = (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) ? req.body : {};
+  let notaDissertativa = null;
+  if (corpoNota.nota_dissertativa !== undefined && corpoNota.nota_dissertativa !== null && corpoNota.nota_dissertativa !== '') {
+    const bruto = typeof corpoNota.nota_dissertativa === 'string' ? corpoNota.nota_dissertativa.trim().replace(',', '.') : corpoNota.nota_dissertativa;
+    notaDissertativa = Number(bruto);
+    if (typeof bruto === 'boolean' || !Number.isFinite(notaDissertativa) || notaDissertativa < 0 || notaDissertativa > 100) {
+      return res.status(400).json({ sucesso: false, erro: 'Nota da dissertativa inválida — informe um número de 0 a 100.' });
+    }
+    notaDissertativa = Math.round(notaDissertativa * 10) / 10;
+  }
   await responderMutacaoRecrutamento(res, acesso.empresa.id, (estado) => {
     const aplicacao = estado.aplicacoes.find(a => a.id === req.params.id);
     if (!aplicacao) return { erro: 'Aplicação de teste não encontrada nesta empresa.', status: 404 };
@@ -20001,11 +20011,23 @@ app.post('/api/recrutamento/aplicacoes/:id/validar-nota', async (req, res) => {
     if (aplicacao.nota_validada) return { erro: 'A nota deste teste já foi validada. Agora agende a entrevista.', status: 409 };
     const cand = estado.candidatos.find(c => c.id === aplicacao.candidato_id);
     const teste = estado.testes.find(t => t.id === aplicacao.teste_id);
-    aplicacao.nota_validada = { em: agora(), por: acesso.ator, nota: aplicacao.nota };
-    if (cand) { cand.historico = cand.historico || []; cand.historico.push({ em: agora(), ator: acesso.ator, acao: 'nota_validada', detalhe: (teste ? teste.titulo : 'Teste') + (aplicacao.nota === null ? ' — dissertativa lida e validada' : ' — nota ' + aplicacao.nota + ' validada') }); }
-    recrutamento.auditar(estado, acesso.ator, 'nota_validada', (cand ? cand.nome : 'candidato') + (aplicacao.nota === null ? ' (dissertativa)' : ' nota ' + aplicacao.nota), agora());
+    const temDissertativa = (aplicacao.detalhe || []).some(d => d.tipo === 'dissertativa') || (teste && (teste.perguntas || []).some(q => q.tipo === 'dissertativa'));
+    if (temDissertativa && notaDissertativa === null) return { erro: 'Este teste tem pergunta dissertativa: leia a resposta e informe a nota da dissertativa (0 a 100) para validar. Ela soma com a nota da múltipla escolha.', status: 400 };
+    if (!temDissertativa && notaDissertativa !== null) return { erro: 'Este teste não tem pergunta dissertativa — valide só a nota da múltipla escolha.', status: 400 };
+    // Nota final: soma multipla escolha + dissertativa (media das duas
+    // partes, 0-100); so uma parte, vale ela.
+    const notaMultipla = aplicacao.nota;
+    const notaFinal = (notaMultipla !== null && notaDissertativa !== null)
+      ? Math.round((notaMultipla + notaDissertativa) / 2 * 10) / 10
+      : (notaDissertativa !== null ? notaDissertativa : notaMultipla);
+    aplicacao.nota_dissertativa = notaDissertativa;
+    aplicacao.nota_final = notaFinal;
+    aplicacao.nota_validada = { em: agora(), por: acesso.ator, nota: notaFinal, nota_multipla: notaMultipla, nota_dissertativa: notaDissertativa };
+    const detalheNota = 'múltipla escolha ' + (notaMultipla === null ? '—' : notaMultipla) + (notaDissertativa !== null ? ' + dissertativa ' + notaDissertativa : '') + ' = nota final ' + notaFinal;
+    if (cand) { cand.historico = cand.historico || []; cand.historico.push({ em: agora(), ator: acesso.ator, acao: 'nota_validada', detalhe: (teste ? teste.titulo : 'Teste') + ' — ' + detalheNota + ' validada' }); }
+    recrutamento.auditar(estado, acesso.ator, 'nota_validada', (cand ? cand.nome : 'candidato') + ' ' + detalheNota, agora());
     const { token_hash, token_candidato, ...publica } = aplicacao;
-    return { estado, mensagem: 'Nota validada. Agora agende a entrevista: data e funcionário entrevistador.', extra: { aplicacao: publica } };
+    return { estado, mensagem: 'Nota validada (' + detalheNota + '). Agora agende a entrevista: data e funcionário entrevistador.', extra: { aplicacao: publica } };
   });
 });
 app.post('/api/recrutamento/aplicacoes/:id/agendar-entrevista', async (req, res) => {
@@ -21032,7 +21054,7 @@ app.get('/api/publico/vagas/:empresa/candidato/minhas-candidaturas', (req, res) 
     const etapa = estado.etapas.find(e => e.id === c.etapa);
     return { id: c.id, vaga_id: c.vaga_id, cargo: vaga ? vaga.cargo : 'Vaga', area: vaga ? (vaga.area || '') : '', etapa: c.etapa, etapa_rotulo: etapa ? etapa.rotulo : c.etapa, situacao: c.situacao || 'em_processo', validacao: c.validacao ? c.validacao.status : 'confirmado', criado_em: c.criado_em, atualizado_em: c.atualizado_em || c.criado_em, area_candidato: c.area_token ? '/candidato/' + c.area_token : null, ja_candidatado: true,
       documentos: (c.documentos || []).map(d => ({ id: d.id, tipo: d.tipo, nome: d.nome, tamanho: d.tamanho })),
-      testes: estado.aplicacoes.filter(a => a.candidato_id === c.id).map(a => { const t = estado.testes.find(x => x.id === a.teste_id); return { teste_titulo: t ? t.titulo : 'Teste', status: a.status, nota: a.status === 'respondido' ? a.nota : null, nota_validada: !!a.nota_validada, entrevista: a.entrevista ? { data: a.entrevista.data, entrevistador: a.entrevista.funcionario_nome } : null, link: a.status === 'aguardando' && a.token_candidato ? '/teste/' + a.token_candidato : null }; }) };
+      testes: estado.aplicacoes.filter(a => a.candidato_id === c.id).map(a => { const t = estado.testes.find(x => x.id === a.teste_id); return { teste_titulo: t ? t.titulo : 'Teste', status: a.status, nota: a.status === 'respondido' ? (a.nota_final !== null && a.nota_final !== undefined ? a.nota_final : a.nota) : null, nota_validada: !!a.nota_validada, entrevista: a.entrevista ? { data: a.entrevista.data, entrevistador: a.entrevista.funcionario_nome } : null, link: a.status === 'aguardando' && a.token_candidato ? '/teste/' + a.token_candidato : null }; }) };
   }).reverse();
   res.json({ sucesso: true, empresa_nome: nomePublicoEmpresa(empresaId), conta: contaCandidatoPublica(conta), candidaturas });
 });
@@ -21317,7 +21339,7 @@ app.get('/api/publico/candidato/:token', (req, res) => {
     etapas: estado.etapas,
     testes: estado.aplicacoes.filter(a => a.candidato_id === cand.id).map(a => {
       const teste = estado.testes.find(t => t.id === a.teste_id);
-      return { id: a.id, teste_titulo: teste ? teste.titulo : 'Teste', status: a.status, expira_em: a.expira_em, nota: a.status === 'respondido' ? a.nota : null, nota_validada: !!a.nota_validada, entrevista: a.entrevista ? { data: a.entrevista.data, entrevistador: a.entrevista.funcionario_nome } : null, link: a.status === 'aguardando' && a.token_candidato ? '/teste/' + a.token_candidato : null };
+      return { id: a.id, teste_titulo: teste ? teste.titulo : 'Teste', status: a.status, expira_em: a.expira_em, nota: a.status === 'respondido' ? (a.nota_final !== null && a.nota_final !== undefined ? a.nota_final : a.nota) : null, nota_validada: !!a.nota_validada, entrevista: a.entrevista ? { data: a.entrevista.data, entrevistador: a.entrevista.funcionario_nome } : null, link: a.status === 'aguardando' && a.token_candidato ? '/teste/' + a.token_candidato : null };
     }),
     ja_candidatado: true,
     link_vagas: '/vagas/' + achado.empresaId,

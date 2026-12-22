@@ -9349,8 +9349,10 @@ function desenharRecrutamento(){
     + '<textarea id="recEtapas" rows="6" style="width:100%">' + escR(R.etapas.map(e => e.rotulo).join('\n')) + '</textarea>'
     + '<div class="form-actions"><button class="btn btn-secondary" onclick="salvarEtapasRecrutamento()">Salvar etapas</button></div>'
     + '<div style="border-top:2px solid var(--border,#dbe4f0);margin-top:28px;padding-top:6px"><h3 id="recPassoTeste">3 · Criar teste</h3></div><p class="card-sub">Crie o teste aqui (ou o de exemplo), escolha a vaga dele e aplique ao candidato em <strong>Testes criados — aplicar</strong>.</p><div></div>'
-    + '<div class="card" style="margin:10px 0;background:var(--surface-muted,#f4f8ff)"><strong>Exemplo de como fazer um teste</strong>'
-    + '<p class="card-sub">Uma pergunta por linha. Múltipla escolha começa com <code>M|</code>, alternativas separadas por <code>;</code> e asterisco na correta. Dissertativa começa com <code>D|</code>. Correção automática da múltipla escolha; dissertativa você lê.</p>'
+    + '<div class="card" style="margin:10px 0;background:var(--surface-muted,#f4f8ff)"><strong>Manual: como criar um teste</strong>'
+    + '<p class="card-sub"><strong>1.</strong> Escolha a vaga do teste (processo configurado e teste selecionado) ou deixe avulso. <strong>2.</strong> Dê um título e o tempo em minutos. <strong>3.</strong> Escreva <strong>uma pergunta por linha</strong>, quantas quiser — e crie <strong>quantos testes quiser</strong>, um para cada vaga ou etapa. <strong>4.</strong> Toque em <strong>Criar teste</strong>. <strong>5.</strong> Em <strong>Testes criados — aplicar</strong>, escolha o candidato e toque em <strong>Aplicar este teste</strong> para gerar o link único dele.</p>'
+    + '<p class="card-sub"><strong>Múltipla escolha</strong> começa com <code>M|</code>: pergunta, depois <code>|</code>, alternativas separadas por <code>;</code> e <strong>asterisco na resposta correta</strong> — o sistema corrige sozinho e dá a nota. <strong>Dissertativa</strong> começa com <code>D|</code> e só a pergunta: a resposta vai para o <strong>avaliador/RH ler, validar e dar a nota (0 a 100)</strong> no passo 5; a <strong>nota final soma a múltipla escolha + a dissertativa</strong>.</p>'
+    + '<p class="card-sub">Exemplo pronto para copiar:</p>'
     + '<pre style="white-space:pre-wrap;background:#fff;border:1px solid var(--border,#dbe4f0);border-radius:10px;padding:12px">M|Quanto é 2 + 2?|3;*4;5;6\nM|Cliente pagou R$ 50 numa compra de R$ 37,50. Qual é o troco?|R$ 10,00;*R$ 12,50;R$ 15,00\nD|Conte sua experiência com atendimento ao cliente.</pre>'
     + '<div class="form-actions"><button class="btn btn-secondary" onclick="preencherExemploTesteRecrutamento()">Preencher formulário com este exemplo</button><button class="btn btn-primary" onclick="criarTesteExemploRecrutamento()">Criar teste de exemplo</button></div>'
     + '<p class="card-sub">Criou o teste de exemplo? Ele aparece logo abaixo, em <strong>Testes criados</strong>: escolha o candidato e toque em <strong>Aplicar este teste</strong>.</p></div>'
@@ -9376,11 +9378,14 @@ function desenharRecrutamento(){
           + (a.status === 'respondido' ? ' · <strong>nota ' + (a.nota === null ? '— (dissertativa, leia as respostas)' : a.nota) + '</strong> (' + a.acertos + '/' + a.total_multipla + ')' + (a.tempo_estourado ? ' · tempo estourado' : '') : ' · expira ' + escR(String(a.expira_em || '').slice(0,10).split('-').reverse().join('/')))
           + (a.detalhe ? '<details><summary>Respostas</summary>' + a.detalhe.map(d => '<p class="card-sub">' + escR(d.enunciado) + '<br>Resposta: ' + escR(d.resposta || '—') + (d.correta === true ? ' ✓' : d.correta === false ? ' ✗ (correta: ' + escR(d.gabarito) + ')' : '') + '</p>').join('') + '</details>' : '');
         if(a.status === 'respondido' && !a.nota_validada){
+          const temDissertativa = (a.detalhe || []).some(d => d.tipo === 'dissertativa');
+          if(temDissertativa) bloco += '<div class="form-grid"><div class="form-group"><label>Nota da dissertativa (avaliador/RH, 0 a 100) *</label><input id="recNotaDissertativa-' + a.id + '" type="number" min="0" max="100" step="0.1" placeholder="Ex.: 80"></div></div>'
+            + '<p class="card-sub">Leia a resposta dissertativa acima, dê a nota — ela <strong>soma com a nota da múltipla escolha</strong> na nota final.</p>';
           bloco += '<div class="form-actions"><button class="btn btn-primary" onclick="validarNotaRecrutamento(\'' + a.id + '\')">Validar nota</button></div>'
             + '<p class="card-sub">Depois de validar a nota, libera agendar a entrevista.</p>';
         }
         if(a.nota_validada){
-          bloco += '<p class="card-sub">✓ Nota validada' + (a.nota_validada.por && a.nota_validada.por.nome ? ' por ' + escR(a.nota_validada.por.nome) : '') + '.</p>';
+          bloco += '<p class="card-sub">✓ Nota validada' + (a.nota_validada.por && a.nota_validada.por.nome ? ' por ' + escR(a.nota_validada.por.nome) : '') + ' — múltipla escolha ' + (a.nota_validada.nota_multipla === null || a.nota_validada.nota_multipla === undefined ? '—' : a.nota_validada.nota_multipla) + (a.nota_validada.nota_dissertativa !== null && a.nota_validada.nota_dissertativa !== undefined ? ' + dissertativa ' + a.nota_validada.nota_dissertativa : '') + ' = <strong>nota final ' + a.nota_validada.nota + '</strong>.</p>';
           if(a.entrevista) bloco += '<p><strong>Entrevista agendada:</strong> ' + escR(new Date(a.entrevista.data).toLocaleString('pt-BR')) + ' com ' + escR(a.entrevista.funcionario_nome || 'funcionário') + ' — ele recebeu a mensagem e está na agenda dele; o candidato vê no portal.</p>';
           bloco += '<div class="form-grid"><div class="form-group"><label>Data e horário da entrevista</label><input id="recEntrevistaData-' + a.id + '" type="datetime-local"></div>'
             + '<div class="form-group"><label>Funcionário entrevistador</label><select id="recEntrevistaFuncionario-' + a.id + '"><option value="">— selecione o funcionário —</option>' + (R.funcionarios || []).map(f => '<option value="' + escR(f.id) + '"' + (a.entrevista && String(a.entrevista.funcionario_id) === String(f.id) ? ' selected' : '') + '>' + escR(f.nome || f.matricula || f.id) + (f.cargo ? ' (' + escR(f.cargo) + ')' : '') + '</option>').join('') + '</select></div></div>'
@@ -9571,8 +9576,14 @@ async function aplicarTesteRecrutamento(candidatoId){
   if(r.sucesso) renderRecrutamento();
 }
 async function validarNotaRecrutamento(aplicacaoId){
+  const campo = document.getElementById('recNotaDissertativa-' + aplicacaoId);
+  const corpo = {};
+  if(campo){
+    if(!campo.value){ toast('Informe a nota da dissertativa (0 a 100) — ela soma com a múltipla escolha.', 'error'); return; }
+    corpo.nota_dissertativa = Number(campo.value);
+  }
   if(!confirm('Validar a nota deste teste? Depois libera agendar a entrevista.')) return;
-  const r = await apiPOST('/api/recrutamento/aplicacoes/' + encodeURIComponent(aplicacaoId) + '/validar-nota', {});
+  const r = await apiPOST('/api/recrutamento/aplicacoes/' + encodeURIComponent(aplicacaoId) + '/validar-nota', corpo);
   toast(r.mensagem || r.erro || 'Nota validada.', r.sucesso ? 'success' : 'error');
   if(r.sucesso) renderRecrutamento();
 }

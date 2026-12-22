@@ -225,7 +225,7 @@ test('fluxo recrutamento: vaga -> processo -> teste -> visualizar, datas inicio/
   assert.equal(area.json.candidato.email, 'ana.nova@exemplo.com');
   // Tela separada bonitinha + exemplo visivel + aplicar direto do teste criado.
   const dash = fs.readFileSync(path.join(RAIZ, 'public/dashboard.html'), 'utf8');
-  for (const trecho of ['4 · Candidatos e acompanhamento', 'Exemplo de como fazer um teste', 'Preencher formulário com este exemplo', 'Testes criados — aplicar', 'Aplicar este teste', 'aplicarTesteDiretoRecrutamento']) assert.ok(dash.includes(trecho), trecho);
+  for (const trecho of ['4 · Candidatos e acompanhamento', 'Manual: como criar um teste', 'quantos testes quiser', 'nota final soma a múltipla escolha + a dissertativa', 'Preencher formulário com este exemplo', 'Testes criados — aplicar', 'Aplicar este teste', 'aplicarTesteDiretoRecrutamento']) assert.ok(dash.includes(trecho), trecho);
   const vagasHtml = fs.readFileSync(path.join(RAIZ, 'public/vagas.html'), 'utf8');
   assert.ok(vagasHtml.includes('Minhas candidaturas — acompanhamento'));
   for (const trecho of ['Alterar meus dados', 'salvarMeusDados', 'candidato/meus-dados']) assert.ok(vagasHtml.includes(trecho), trecho);
@@ -279,9 +279,15 @@ test('fluxo recrutamento: vaga -> processo -> teste -> visualizar, datas inicio/
   const respondido = await api('/api/publico/teste/' + tokenTeste + '/responder', { method: 'POST', body: { respostas } });
   assert.equal(respondido.json.sucesso, true, JSON.stringify(respondido.json));
   assert.equal((await api('/api/recrutamento/aplicacoes/' + aplicacaoId + '/agendar-entrevista', { method: 'POST', token, body: { data_entrevista: dataEntrevista, funcionario_id: entrevistador.id } })).status, 409);
-  const validada = await api('/api/recrutamento/aplicacoes/' + aplicacaoId + '/validar-nota', { method: 'POST', token, body: {} });
+  // Dissertativa: sem nota do avaliador nao valida; invalida recusa.
+  assert.equal((await api('/api/recrutamento/aplicacoes/' + aplicacaoId + '/validar-nota', { method: 'POST', token, body: {} })).status, 400);
+  assert.equal((await api('/api/recrutamento/aplicacoes/' + aplicacaoId + '/validar-nota', { method: 'POST', token, body: { nota_dissertativa: 150 } })).status, 400);
+  assert.equal((await api('/api/recrutamento/aplicacoes/' + aplicacaoId + '/validar-nota', { method: 'POST', token, body: { nota_dissertativa: 'abc' } })).status, 400);
+  const validada = await api('/api/recrutamento/aplicacoes/' + aplicacaoId + '/validar-nota', { method: 'POST', token, body: { nota_dissertativa: 80 } });
   assert.equal(validada.json.sucesso, true, JSON.stringify(validada.json));
   assert.equal(validada.json.aplicacao.nota, 100);
+  assert.equal(validada.json.aplicacao.nota_dissertativa, 80);
+  assert.equal(validada.json.aplicacao.nota_final, 90);
   assert.ok(validada.json.aplicacao.nota_validada.em);
   assert.equal((await api('/api/recrutamento/aplicacoes/' + aplicacaoId + '/validar-nota', { method: 'POST', token, body: {} })).status, 409);
   assert.equal((await api('/api/recrutamento/aplicacoes/' + aplicacaoId + '/agendar-entrevista', { method: 'POST', token, body: { funcionario_id: entrevistador.id } })).status, 400);

@@ -17,7 +17,7 @@ const ETAPAS_PADRAO = [
   { id: 'reprovado', rotulo: 'Reprovado' }
 ];
 const TIPOS_VAGA = ['CLT', 'PJ', 'Estágio', 'Temporário', 'Autônomo', 'Outro'];
-const LIMITES = { vagas: 200, candidatos: 2000, contas_candidato: 5000, testes: 100, perguntas: 50, aplicacoes: 4000, auditoria: 500 };
+const LIMITES = { vagas: 200, candidatos: 2000, contas_candidato: 5000, testes: 1000, perguntas: 50, aplicacoes: 4000, auditoria: 500 };
 // Teste de exemplo pronto (Leandro 21/12): um clique cria perguntas e
 // respostas para testar o fluxo; a empresa usa como está ou cria o seu.
 const TESTE_EXEMPLO = {
