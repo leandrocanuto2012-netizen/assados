@@ -223,14 +223,41 @@ test('fluxo recrutamento: vaga -> processo -> teste -> visualizar, datas inicio/
   assert.equal(area.json.candidato.telefone, '(41) 97777-0001');
   assert.equal(area.json.candidato.observacao, 'Disponivel sabado.');
   assert.equal(area.json.candidato.email, 'ana.nova@exemplo.com');
+  // Foto + genero/cor-raca/PCD opcionais autodeclarados (LGPD): invalidos,
+  // sem aceite e foto falsa recusam; valido propaga conta/candidatura/RH.
+  const pngFoto = Buffer.concat([Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]), Buffer.from('foto-ana')]).toString('base64');
+  assert.equal((await api(meusDados, { method: 'POST', headers: { 'x-candidato-token': tokCand }, body: { genero: 'x', consentimento_dados_opcionais: true } })).status, 400);
+  assert.equal((await api(meusDados, { method: 'POST', headers: { 'x-candidato-token': tokCand }, body: { pcd: {}, consentimento_dados_opcionais: true } })).status, 400);
+  assert.equal((await api(meusDados, { method: 'POST', headers: { 'x-candidato-token': tokCand }, body: { cor_raca: 'parda' } })).status, 400);
+  assert.equal((await api(meusDados, { method: 'POST', headers: { 'x-candidato-token': tokCand }, body: { foto: { nome: 'foto.png', dados_base64: Buffer.from('nao e png').toString('base64') }, consentimento_dados_opcionais: true } })).status, 400);
+  const perfilEdit = await api(meusDados, { method: 'POST', headers: { 'x-candidato-token': tokCand }, body: { genero: 'feminino', cor_raca: 'parda', pcd: 'nao', foto: { nome: 'ana.png', dados_base64: pngFoto }, consentimento_dados_opcionais: true } });
+  assert.equal(perfilEdit.json.sucesso, true, JSON.stringify(perfilEdit.json));
+  assert.equal(perfilEdit.json.conta.genero, 'feminino'); assert.equal(perfilEdit.json.conta.cor_raca, 'parda');
+  assert.equal(perfilEdit.json.conta.pcd, 'nao'); assert.ok(perfilEdit.json.conta.foto.data_uri.startsWith('data:image/png;base64,'));
+  const areaPerfil = await api('/api/publico/candidato/' + areaToken);
+  assert.equal(areaPerfil.json.candidato.genero, 'feminino'); assert.ok(areaPerfil.json.candidato.foto.data_uri);
+  const resumoPerfil = await api('/api/recrutamento', { token });
+  const anaPerfil = resumoPerfil.json.recrutamento.candidatos.find(c => c.email === 'ana.nova@exemplo.com');
+  assert.equal(anaPerfil.genero, 'feminino'); assert.equal(anaPerfil.cor_raca, 'parda'); assert.equal(anaPerfil.pcd, 'nao');
+  assert.equal(anaPerfil.foto.nome, 'ana.png'); assert.equal(anaPerfil.foto.dados_base64, undefined);
+  assert.equal((await fetch(base + '/api/recrutamento/candidatos/' + anaPerfil.id + '/foto')).status, 401);
+  const fotoRh = await fetch(base + '/api/recrutamento/candidatos/' + anaPerfil.id + '/foto', { headers: { Authorization: 'Bearer ' + token } });
+  assert.equal(fotoRh.status, 200); assert.match(fotoRh.headers.get('content-type') || '', /image\/png/);
+  // Editar so telefone mantendo perfil ja consentido nao pede aceite de novo.
+  assert.equal((await api(meusDados, { method: 'POST', headers: { 'x-candidato-token': tokCand }, body: { telefone: '(41) 97777-0001' } })).json.sucesso, true);
+  // Limpar opcionais e remover foto vale na hora.
+  const perfilLimpo = await api('/api/publico/candidato/' + areaToken + '/meus-dados', { method: 'POST', body: { genero: '', cor_raca: '', pcd: '', foto: null } });
+  assert.equal(perfilLimpo.json.sucesso, true, JSON.stringify(perfilLimpo.json));
+  assert.equal(perfilLimpo.json.candidato.genero, ''); assert.equal(perfilLimpo.json.candidato.foto, null);
   // Tela separada bonitinha + exemplo visivel + aplicar direto do teste criado.
   const dash = fs.readFileSync(path.join(RAIZ, 'public/dashboard.html'), 'utf8');
   for (const trecho of ['4 · Candidatos e acompanhamento', 'Manual: como criar um teste', 'quantos testes quiser', 'nota final soma a múltipla escolha + a dissertativa', 'Preencher formulário com este exemplo', 'Testes criados — aplicar', 'Aplicar este teste', 'aplicarTesteDiretoRecrutamento']) assert.ok(dash.includes(trecho), trecho);
   const vagasHtml = fs.readFileSync(path.join(RAIZ, 'public/vagas.html'), 'utf8');
   assert.ok(vagasHtml.includes('Minhas candidaturas — acompanhamento'));
-  for (const trecho of ['Alterar meus dados', 'salvarMeusDados', 'candidato/meus-dados']) assert.ok(vagasHtml.includes(trecho), trecho);
+  for (const trecho of ['Alterar meus dados', 'salvarMeusDados', 'candidato/meus-dados', 'Foto do candidato', 'Gênero (opcional)', 'Cor/raça (opcional)', 'PCD — pessoa com deficiência (opcional)', 'consentimento_dados_opcionais', 'Remover minha foto']) assert.ok(vagasHtml.includes(trecho), trecho);
   const candidatoHtml = fs.readFileSync(path.join(RAIZ, 'public/candidato.html'), 'utf8');
-  for (const trecho of ['Alterar meus dados', 'salvarMeusDados', '/meus-dados']) assert.ok(candidatoHtml.includes(trecho), trecho);
+  for (const trecho of ['Alterar meus dados', 'salvarMeusDados', '/meus-dados', 'Foto do candidato', 'Gênero (opcional)', 'Cor/raça (opcional)', 'PCD — pessoa com deficiência (opcional)', 'dRemoverFoto']) assert.ok(candidatoHtml.includes(trecho), trecho);
+  for (const trecho of ['Gênero (opcional, autodeclarado)', 'Cor/raça (opcional, autodeclarada)', 'PCD (opcional, autodeclarado)', '/foto']) assert.ok(dash.includes(trecho), trecho);
   // Area candidato bonitinha: caixinhas separadas, salvo, ja candidatado, documentos, voltar/sair.
   for (const trecho of ['Já estou candidatado', 'mostrarSalvo', '✓ ', 'Anexar documento', 'Adicionar documento', 'Trocar documento', 'Excluir documento', '← Voltar', 'Sair da candidatura', '/documentos/apagar', 'substituir_id']) assert.ok(candidatoHtml.includes(trecho), trecho);
   for (const trecho of ['Já estou candidatado', 'salvoMeusDados', '✓ Salvo!', '← Voltar']) assert.ok(vagasHtml.includes(trecho), trecho);

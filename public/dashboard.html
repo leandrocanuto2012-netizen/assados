@@ -9454,7 +9454,10 @@ function desenharCandidatosRecrutamento(){
   });
   alvo.innerHTML = lista.length ? lista.map(c => {
     const vaga = R.vagas.find(v => v.id === c.vaga_id) || {};
-    return '<div class="card" style="margin:12px 0"><strong>' + escR(c.nome) + '</strong>'
+    const rotuloOpcional = { feminino:'Feminino', masculino:'Masculino', nao_binario:'Não binário', outro:'Outro', branca:'Branca', preta:'Preta', parda:'Parda', amarela:'Amarela', indigena:'Indígena', sim:'Sim — PCD', nao:'Não', prefiro_nao_informar:'Prefiro não informar' };
+    return '<div class="card" style="margin:12px 0">'
+      + (c.foto ? '<img src="/api/recrutamento/candidatos/' + c.id + '/foto" alt="Foto de ' + escR(c.nome) + '" style="width:76px;height:76px;object-fit:cover;border-radius:50%;float:left;margin:0 14px 8px 0">' : '')
+      + '<strong>' + escR(c.nome) + '</strong>'
       + '<div class="form-grid" style="margin-top:10px">'
       + '<div class="form-group"><label>Vaga</label><div>' + escR(vaga.cargo || 'vaga') + '</div></div>'
       + '<div class="form-group"><label>E-mail</label><div>' + escR(c.email) + '</div></div>'
@@ -9462,6 +9465,9 @@ function desenharCandidatosRecrutamento(){
       + '<div class="form-group"><label>Situação</label><div>' + escR({em_processo:'em processo', banco_talentos:'BANCO DE TALENTOS', liberado:'liberado p/ outras vagas'}[c.situacao] || 'em processo') + (c.banco_talentos && c.banco_talentos.opt_in ? ' (opt-in banco)' : '') + '</div></div>'
       + '<div class="form-group"><label>Contato</label><div>' + (c.validacao && c.validacao.status === 'pendente' ? 'aguardando confirmação (2 etapas)' : 'confirmado') + '</div></div>'
       + (c.funcionario_matricula ? '<div class="form-group"><label>Funcionário</label><div>matrícula ' + escR(c.funcionario_matricula) + '</div></div>' : '')
+      + (c.genero ? '<div class="form-group"><label>Gênero (opcional, autodeclarado)</label><div>' + escR(rotuloOpcional[c.genero] || c.genero) + '</div></div>' : '')
+      + (c.cor_raca ? '<div class="form-group"><label>Cor/raça (opcional, autodeclarada)</label><div>' + escR(rotuloOpcional[c.cor_raca] || c.cor_raca) + '</div></div>' : '')
+      + (c.pcd ? '<div class="form-group"><label>PCD (opcional, autodeclarado)</label><div>' + escR(rotuloOpcional[c.pcd] || c.pcd) + '</div></div>' : '')
       + '</div>'
       + (c.observacao_candidato ? '<p><strong>Observação do candidato:</strong> ' + escR(c.observacao_candidato).replace(/\n/g,'<br>') + '</p>' : '')
       + (c.curriculo_texto ? '<details><summary>Currículo (texto)</summary><p class="card-sub">' + escR(c.curriculo_texto).replace(/\n/g,'<br>') + '</p></details>' : '')

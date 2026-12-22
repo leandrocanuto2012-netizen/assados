@@ -7,9 +7,9 @@
 <style>
 body{font-family:system-ui,Arial,sans-serif;background:#eaf3fe;color:#12233d;margin:0;padding:20px}
 .wrap{max-width:860px;margin:0 auto}h1{color:#0b2a52}.card{background:#fff;border-radius:14px;padding:18px;margin:14px 0;box-shadow:0 2px 10px rgba(0,0,0,.08)}
-label{display:block;font-size:13px;font-weight:600;margin:10px 0 4px}input,textarea{width:100%;box-sizing:border-box;padding:10px;border:1px solid #c9d6ea;border-radius:8px}
+label{display:block;font-size:13px;font-weight:600;margin:10px 0 4px}input,textarea,select{width:100%;box-sizing:border-box;padding:10px;border:1px solid #c9d6ea;border-radius:8px}
 button{background:#0b5cad;color:#fff;border:0;border-radius:9px;padding:11px 18px;font-weight:700;cursor:pointer;margin-top:12px}
-.meta{color:#48607f;font-size:14px}.msg{margin-top:12px;font-weight:600}.salvo{display:none;background:#e6f6ec;border:1px solid #9fd8b4;color:#14532d;border-radius:10px;padding:12px 14px;font-weight:700;margin-top:14px}.check{display:flex;gap:10px;align-items:flex-start;background:#f8fbff;border:1px solid #e1eaf6;border-radius:10px;padding:12px;margin:12px 0}.check input{width:auto;margin-top:2px}button.secundario{background:#eef4fc;color:#0b5cad;border:1px solid #bcd3f2}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px}.campo label{margin-top:0}.campo div{padding:10px;border:1px solid #e1eaf6;border-radius:8px;background:#f8fbff}.conta-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:22px}
+.meta{color:#48607f;font-size:14px}.msg{margin-top:12px;font-weight:600}.salvo{display:none;background:#e6f6ec;border:1px solid #9fd8b4;color:#14532d;border-radius:10px;padding:12px 14px;font-weight:700;margin-top:14px}.check{display:flex;gap:10px;align-items:flex-start;background:#f8fbff;border:1px solid #e1eaf6;border-radius:10px;padding:12px;margin:12px 0}.check input{width:auto;margin-top:2px}button.secundario{background:#eef4fc;color:#0b5cad;border:1px solid #bcd3f2}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px}.campo label{margin-top:0}.campo div{padding:10px;border:1px solid #e1eaf6;border-radius:8px;background:#f8fbff}.conta-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:22px}.foto-candidato{width:96px;height:96px;object-fit:cover;border-radius:50%;border:3px solid #bcd3f2;display:block;margin:10px 0}
 </style>
 </head>
 <body><div class="wrap">
@@ -23,6 +23,36 @@ button{background:#0b5cad;color:#fff;border:0;border-radius:9px;padding:11px 18p
 const empresa = decodeURIComponent(location.pathname.split('/')[2] || '1');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
+const OPCOES_GENERO = [['','Prefiro não informar agora'],['feminino','Feminino'],['masculino','Masculino'],['nao_binario','Não binário'],['outro','Outro'],['prefiro_nao_informar','Prefiro não informar']];
+const OPCOES_COR_RACA = [['','Prefiro não informar agora'],['branca','Branca'],['preta','Preta'],['parda','Parda'],['amarela','Amarela'],['indigena','Indígena'],['prefiro_nao_informar','Prefiro não informar']];
+const OPCOES_PCD = [['','Prefiro não informar agora'],['sim','Sim — sou PCD'],['nao','Não'],['prefiro_nao_informar','Prefiro não informar']];
+function opcoesHtml(opcoes, atual){ return opcoes.map(([v,r]) => '<option value="' + v + '"' + (v === (atual || '') ? ' selected' : '') + '>' + r + '</option>').join(''); }
+// Foto, genero, cor/raca e PCD: tudo opcional e autodeclarado (LGPD).
+function perfilHtml(v, comRemover){
+  v = v || {};
+  return '<h4>Foto e informações opcionais</h4><p class="meta">Tudo opcional e autodeclarado. Não preencher não impede sua candidatura.</p>'
+    + (v.foto && v.foto.data_uri ? '<img class="foto-candidato" src="' + v.foto.data_uri + '" alt="Sua foto">' : '')
+    + '<label>Foto do candidato (JPG, PNG ou WebP, até ~500 KB)</label><input name="foto" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp">'
+    + (comRemover && v.foto ? '<label style="font-weight:400"><input type="checkbox" name="remover_foto" style="width:auto"> Remover minha foto</label>' : '')
+    + '<div class="grid"><div><label>Gênero (opcional)</label><select name="genero">' + opcoesHtml(OPCOES_GENERO, v.genero) + '</select></div>'
+    + '<div><label>Cor/raça (opcional)</label><select name="cor_raca">' + opcoesHtml(OPCOES_COR_RACA, v.cor_raca) + '</select></div>'
+    + '<div><label>PCD — pessoa com deficiência (opcional)</label><select name="pcd">' + opcoesHtml(OPCOES_PCD, v.pcd) + '</select></div></div>'
+    + '<label style="font-weight:400"><input type="checkbox" name="consentimento_dados_opcionais" style="width:auto"' + (v.consentimento_dados_opcionais ? ' checked' : '') + '> Autorizo guardar minha foto e estas informações opcionais para o processo seletivo (LGPD). Posso apagar quando quiser.</label>';
+}
+async function lerFotoForm(f, msg){
+  if(f.remover_foto && f.remover_foto.checked) return null;
+  const arq = f.foto && f.foto.files[0];
+  if(!arq) return undefined;
+  if(arq.size > 520000){ msg.textContent = 'Foto muito grande (máximo ~500 KB).'; return false; }
+  const buf = await arq.arrayBuffer(); let bin=''; const bytes=new Uint8Array(buf);
+  for(let i=0;i<bytes.length;i+=8192) bin += String.fromCharCode.apply(null, bytes.subarray(i,i+8192));
+  return { nome: arq.name, dados_base64: btoa(bin) };
+}
+function perfilDoForm(f, foto){
+  const perfil = { genero: f.genero.value, cor_raca: f.cor_raca.value, pcd: f.pcd.value, consentimento_dados_opcionais: f.consentimento_dados_opcionais.checked };
+  if(foto !== undefined) perfil.foto = foto;
+  return perfil;
+}
 const chaveToken = 'lca_candidato_token_' + empresa;
 let contaAtual = null; let vagasJaCandidatado = new Set();
 const tokenCandidato = () => localStorage.getItem(chaveToken) || '';
@@ -35,6 +65,7 @@ function desenharConta(){
       + '<div><label>Nome completo *</label><input name="nome" required maxlength="160" value="' + esc(contaAtual.nome) + '"></div>'
       + '<div><label>E-mail *</label><input name="email" type="email" required maxlength="254" value="' + esc(contaAtual.email) + '"></div>'
       + '<div><label>Telefone / WhatsApp</label><input name="telefone" maxlength="30" placeholder="(41) 99999-9999" value="' + esc(contaAtual.telefone || '') + '"></div></div>'
+      + perfilHtml(contaAtual, true)
       + '<label>Observação</label><textarea name="observacao" rows="3" maxlength="1000" placeholder="Ex.: melhor horário para contato, disponibilidade…">' + esc(contaAtual.observacao || '') + '</textarea>'
       +  '<button type="submit">Salvar meus dados</button><div class="salvo" id="salvoMeusDados"></div><div class="msg" id="msgMeusDados"></div></form>';
     return;
@@ -45,6 +76,7 @@ function desenharConta(){
     <label>E-mail *</label><input name="email" type="email" required maxlength="254">
     <label>Telefone / WhatsApp</label><input name="telefone" maxlength="30" placeholder="(41) 99999-9999">
     <label>Senha *</label><input name="senha" type="password" required minlength="6" autocomplete="new-password">
+    ${perfilHtml(null, false)}
     <label style="font-weight:400"><input type="checkbox" name="lgpd" style="width:auto"> Autorizo o uso dos meus dados para os processos seletivos desta empresa (LGPD). *</label>
     <button type="submit">Criar conta e entrar</button><div class="msg" id="msgConta"></div></form>
   <form onsubmit="return entrarCandidato(event)"><h3>Já tenho conta</h3>
@@ -52,16 +84,16 @@ function desenharConta(){
     <label>Senha *</label><input name="senha" type="password" required autocomplete="current-password">
     <button type="submit">Entrar como candidato</button><div class="msg" id="msgEntrar"></div></form></div>`;
 }
-async function criarConta(ev){ ev.preventDefault(); const f=ev.target,msg=document.getElementById('msgConta');
-  const r=await fetch('/api/publico/vagas/'+encodeURIComponent(empresa)+'/candidato/conta',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({nome:f.nome.value,email:f.email.value,telefone:f.telefone.value,senha:f.senha.value,consentimento_lgpd:f.lgpd.checked})}).then(x=>x.json()).catch(()=>null);
+async function criarConta(ev){ ev.preventDefault(); const f=ev.target,msg=document.getElementById('msgConta'); const foto=await lerFotoForm(f,msg); if(foto===false) return false;
+  const r=await fetch('/api/publico/vagas/'+encodeURIComponent(empresa)+'/candidato/conta',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({nome:f.nome.value,email:f.email.value,telefone:f.telefone.value,senha:f.senha.value,consentimento_lgpd:f.lgpd.checked,...perfilDoForm(f,foto)})}).then(x=>x.json()).catch(()=>null);
   if(!r||!r.sucesso){msg.textContent=(r&&r.erro)||'Não foi possível criar a conta.';return false;}
   localStorage.setItem(chaveToken,r.token_candidato); contaAtual=r.conta; desenharConta(); carregar(); carregarMinhas(); return false; }
 async function entrarCandidato(ev){ ev.preventDefault(); const f=ev.target,msg=document.getElementById('msgEntrar');
   const r=await fetch('/api/publico/vagas/'+encodeURIComponent(empresa)+'/candidato/entrar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:f.email.value,senha:f.senha.value})}).then(x=>x.json()).catch(()=>null);
   if(!r||!r.sucesso){msg.textContent=(r&&r.erro)||'Não foi possível entrar.';return false;}
   localStorage.setItem(chaveToken,r.token_candidato); contaAtual=r.conta; desenharConta(); carregar(); carregarMinhas(); return false; }
-async function salvarMeusDados(ev){ ev.preventDefault(); const f=ev.target,msg=document.getElementById('msgMeusDados');
-  const r=await fetch('/api/publico/vagas/'+encodeURIComponent(empresa)+'/candidato/meus-dados',{method:'POST',headers:{'Content-Type':'application/json','x-candidato-token':tokenCandidato()},body:JSON.stringify({nome:f.nome.value,email:f.email.value,telefone:f.telefone.value,observacao:f.observacao.value})}).then(x=>x.json()).catch(()=>null);
+async function salvarMeusDados(ev){ ev.preventDefault(); const f=ev.target,msg=document.getElementById('msgMeusDados'); const foto=await lerFotoForm(f,msg); if(foto===false) return false;
+  const r=await fetch('/api/publico/vagas/'+encodeURIComponent(empresa)+'/candidato/meus-dados',{method:'POST',headers:{'Content-Type':'application/json','x-candidato-token':tokenCandidato()},body:JSON.stringify({nome:f.nome.value,email:f.email.value,telefone:f.telefone.value,observacao:f.observacao.value,...perfilDoForm(f,foto)})}).then(x=>x.json()).catch(()=>null);
   if(!r||!r.sucesso){msg.textContent=(r&&r.erro)||'Não foi possível salvar seus dados.';return false;}
   contaAtual=r.conta; desenharConta(); carregar(); carregarMinhas();
   const m=document.getElementById('salvoMeusDados'); if(m){ m.textContent='✓ Salvo! '+(r.mensagem||'Seus dados foram atualizados.'); m.style.display='block'; } return false; }
@@ -94,7 +126,7 @@ async function carregar(){
     ${v.aceita_candidaturas === false ? '<p class="meta"><strong>Esta vaga não está recebendo candidaturas agora.</strong></p><form style="display:none">' : contaAtual ? `<form onsubmit="return candidatar(event,'${v.id}')">
       <label>Nome completo *</label><input name="nome" required maxlength="160" value="${esc(contaAtual.nome)}">
       <label>E-mail *</label><input name="email" type="email" required maxlength="254" value="${esc(contaAtual.email)}" readonly>
-      <label>Telefone / WhatsApp</label><input name="telefone" maxlength="30" placeholder="(41) 99999-9999" value="${esc(contaAtual.telefone || '')}">` : '<p class="meta"><strong>Crie sua conta e entre como candidato acima para se candidatar a esta vaga.</strong></p><form style="display:none">'}
+      <label>Telefone / WhatsApp</label><input name="telefone" maxlength="30" placeholder="(41) 99999-9999" value="${esc(contaAtual.telefone || '')}">${perfilHtml(contaAtual, false)}` : '<p class="meta"><strong>Crie sua conta e entre como candidato acima para se candidatar a esta vaga.</strong></p><form style="display:none">'}
       <label>Currículo (texto)</label><textarea name="curriculo_texto" rows="5" placeholder="Resumo da sua experiência"></textarea>
       <label>Ou arquivo do currículo (PDF/TXT/DOC/DOCX, até ~500 KB)</label><input name="arquivo" type="file" accept=".pdf,.txt,.doc,.docx">
       <label>Documentos (certificados etc., até 5 arquivos de ~500 KB)</label><input name="documentos" type="file" multiple accept=".pdf,.txt,.doc,.docx,.jpg,.jpeg,.png">
@@ -114,7 +146,8 @@ let emailPendente = {};
 async function candidatar(ev, vagaId){
   ev.preventDefault();
   const f = ev.target, msg = document.getElementById('msg-' + vagaId);
-  const corpo = { nome: f.nome.value, email: f.email.value, telefone: f.telefone.value, curriculo_texto: f.curriculo_texto.value, consentimento_lgpd: f.lgpd.checked, banco_talentos_opt_in: f.banco.checked };
+  const fotoCand = await lerFotoForm(f, msg); if(fotoCand === false) return false;
+  const corpo = { nome: f.nome.value, email: f.email.value, telefone: f.telefone.value, curriculo_texto: f.curriculo_texto.value, consentimento_lgpd: f.lgpd.checked, banco_talentos_opt_in: f.banco.checked, ...perfilDoForm(f, fotoCand) };
   const lerArquivo = async (file) => { const buf = await file.arrayBuffer(); let bin=''; const bytes=new Uint8Array(buf); for(let i=0;i<bytes.length;i+=8192) bin += String.fromCharCode.apply(null, bytes.subarray(i,i+8192)); return btoa(bin); };
   if(f.documentos.files.length){
     if(f.documentos.files.length > 5){ msg.textContent = 'Máximo de 5 documentos.'; return false; }

@@ -23,6 +23,12 @@ const TIPOS_VAGA = ['CLT', 'PJ', 'Estágio', 'Temporário', 'Autônomo', 'Outro'
 // preenchida, cancelada e reaberta (voltou a receber inscricoes).
 const SITUACOES_VAGA = { pendente: 'Pendente', ativa: 'Ativa', suspensa: 'Suspensa', preenchida: 'Preenchida', cancelada: 'Cancelada', reaberta: 'Reaberta' };
 const LIMITES = { vagas: 200, candidatos: 2000, contas_candidato: 5000, testes: 1000, perguntas: 50, aplicacoes: 4000, auditoria: 500 };
+// Foto e perfil opcional do candidato (Leandro 21/12): tudo
+// autodeclarado e opcional, com aceite especifico (LGPD). Nunca
+// bloqueia candidatura nem entra em triagem automatica.
+const OPCOES_GENERO = { feminino: 'Feminino', masculino: 'Masculino', nao_binario: 'Não binário', outro: 'Outro', prefiro_nao_informar: 'Prefiro não informar' };
+const OPCOES_COR_RACA = { branca: 'Branca', preta: 'Preta', parda: 'Parda', amarela: 'Amarela', indigena: 'Indígena', prefiro_nao_informar: 'Prefiro não informar' };
+const OPCOES_PCD = { sim: 'Sim — sou PCD', nao: 'Não', prefiro_nao_informar: 'Prefiro não informar' };
 // Teste de exemplo pronto (Leandro 21/12): um clique cria perguntas e
 // respostas para testar o fluxo; a empresa usa como está ou cria o seu.
 const TESTE_EXEMPLO = {
@@ -353,6 +359,7 @@ function validarArquivoCandidato(a, rotulo, extensoes) {
     : (tipo === 'jpg' || tipo === 'jpeg') ? comeca([0xff, 0xd8, 0xff])
     : tipo === 'docx' ? comeca([0x50, 0x4b, 0x03, 0x04])
     : tipo === 'doc' ? comeca([0xd0, 0xcf, 0x11, 0xe0])
+    : tipo === 'webp' ? (buf.subarray(0, 4).toString('latin1') === 'RIFF' && buf.subarray(8, 12).toString('latin1') === 'WEBP')
     : tipo === 'txt' ? !buf.includes(0)
     : false;
   if (!compativel) return { erro: rotulo + ' "' + nomeArq + '": o conteúdo não é um ' + tipo.toUpperCase() + ' de verdade. Envie o arquivo original.' };
@@ -391,6 +398,40 @@ function bloqueioReprovado(candidatos, contato, vagaAlvo, agoraISO) {
   }
   return null;
 }
+// Foto + genero/cor-raca/PCD opcionais. Ausente mantem o atual;
+// ''/null limpa o campo (foto null remove). Preencher qualquer um
+// exige aceite especifico consentimento_dados_opcionais === true.
+function validarPerfilOpcionalCandidato(c, atual) {
+  const base = atual || {};
+  const perfil = {};
+  for (const [campo, rotulo, opcoes] of [
+    ['genero', 'Gênero', OPCOES_GENERO],
+    ['cor_raca', 'Cor/raça', OPCOES_COR_RACA],
+    ['pcd', 'PCD', OPCOES_PCD]
+  ]) {
+    const v = c[campo] !== undefined ? c[campo] : base[campo];
+    if (v === undefined || v === null || v === '') { perfil[campo] = ''; continue; }
+    if (typeof v !== 'string' || !Object.prototype.hasOwnProperty.call(opcoes, v.trim())) {
+      return { erro: rotulo + ' inválido — escolha uma das opções ou deixe em branco (é opcional).' };
+    }
+    perfil[campo] = v.trim();
+  }
+  if (c.foto === undefined) perfil.foto = base.foto || null;
+  else if (c.foto === null) perfil.foto = null;
+  else {
+    const r = validarArquivoCandidato(c.foto, 'Foto do candidato', ['jpg', 'jpeg', 'png', 'webp']);
+    if (r.erro) return r;
+    perfil.foto = r.arquivo;
+  }
+  const temOpcional = !!(perfil.genero || perfil.cor_raca || perfil.pcd || perfil.foto);
+  const mudouOpcional = perfil.genero !== (base.genero || '') || perfil.cor_raca !== (base.cor_raca || '')
+    || perfil.pcd !== (base.pcd || '') || perfil.foto !== (base.foto || null);
+  if (temOpcional && mudouOpcional && c.consentimento_dados_opcionais !== true) {
+    return { erro: 'Para guardar foto, gênero, cor/raça ou PCD (opcionais), marque o aceite de uso dessas informações (LGPD) — ou deixe os campos em branco.' };
+  }
+  perfil.consentimento_dados_opcionais = temOpcional;
+  return { perfil };
+}
 // Conta do candidato (Leandro 21/12): primeiro cria a conta e entra,
 // depois se candidata; as candidaturas ficam ligadas a conta para ele
 // consultar/acompanhar em "Minhas candidaturas".
@@ -406,7 +447,8 @@ function validarContaCandidato(corpo) {
   if (!emailValido(email)) return { erro: 'Informe um e-mail válido (ex.: nome@empresa.com).' };
   if (telR.valor && !telefoneValido(telR.valor)) return { erro: 'Telefone inválido — informe DDD + número (ex.: (41) 99999-9999) ou deixe em branco.' };
   if (typeof c.senha !== 'string' || c.senha.length < 6 || c.senha.length > 200) return { erro: 'Crie uma senha de pelo menos 6 caracteres para entrar como candidato.' };
-  return { conta: { nome: nomeR.valor, email, telefone: telR.valor, senha: c.senha } };
+  const perfilR = validarPerfilOpcionalCandidato(c, null); if (perfilR.erro) return perfilR;
+  return { conta: { nome: nomeR.valor, email, telefone: telR.valor, senha: c.senha, ...perfilR.perfil } };
 }
 
 // Alterar meus dados (Leandro 21/12): candidato edita nome, telefone,
@@ -431,7 +473,8 @@ function validarEdicaoDadosCandidato(corpo, atual) {
   campos.email = campos.email.toLowerCase();
   if (!emailValido(campos.email)) return { erro: 'Informe um e-mail válido (ex.: nome@empresa.com).' };
   if (campos.telefone && !telefoneValido(campos.telefone)) return { erro: 'Telefone inválido — informe DDD + número (ex.: (41) 99999-9999) ou deixe em branco.' };
-  return { dados: campos };
+  const perfilR = validarPerfilOpcionalCandidato(c, base); if (perfilR.erro) return perfilR;
+  return { dados: { ...campos, ...perfilR.perfil } };
 }
 
 function validarCandidatura(corpo) {
@@ -470,7 +513,8 @@ function validarCandidatura(corpo) {
       documentos.push({ id: novoId('doc'), tipo: texto(d.tipo, 60) || 'documento', ...r.arquivo });
     }
   }
-  return { candidato: { nome, email, telefone, banco_talentos_opt_in: c.banco_talentos_opt_in === true, curriculo_texto: currR.valor, curriculo_arquivo: arquivo, documentos, consentimento_lgpd: true } };
+  const perfilR = validarPerfilOpcionalCandidato(c, null); if (perfilR.erro) return perfilR;
+  return { candidato: { nome, email, telefone, ...perfilR.perfil, banco_talentos_opt_in: c.banco_talentos_opt_in === true, curriculo_texto: currR.valor, curriculo_arquivo: arquivo, documentos, consentimento_lgpd: true } };
 }
 function validarTeste(corpo, atual) {
   const c = (corpo && typeof corpo === 'object' && !Array.isArray(corpo)) ? corpo : null;
@@ -592,4 +636,4 @@ function perfilContratacao(cargoVaga, cargoCadastrado) {
   }
   return { role: 'funcionario', nivel_permissao: 1 };
 }
-module.exports = { ETAPAS_PADRAO, TIPOS_VAGA, SITUACOES_VAGA, LIMITES, TESTE_EXEMPLO, MODELOS_INFERENCIA, estadoPadrao, normalizarEstado, novoId, texto, emailValido, telefoneValido, digitosTelefone, chaveTexto, validarVaga, vagaAberta, situacaoVaga, candidatosOcupandoVaga, nivelVaga, bloqueioReprovado, fluxoVaga, validarProcesso, vagaPublica, vagaDuplicada, testeDuplicado, validarContaCandidato, validarEdicaoDadosCandidato, validarCandidatura, validarTeste, perguntasParaCandidato, corrigir, tokenHash, novoToken, auditar, liberacaoRhDe, perfilContratacao };
+module.exports = { ETAPAS_PADRAO, TIPOS_VAGA, SITUACOES_VAGA, LIMITES, OPCOES_GENERO, OPCOES_COR_RACA, OPCOES_PCD, validarPerfilOpcionalCandidato, TESTE_EXEMPLO, MODELOS_INFERENCIA, estadoPadrao, normalizarEstado, novoId, texto, emailValido, telefoneValido, digitosTelefone, chaveTexto, validarVaga, vagaAberta, situacaoVaga, candidatosOcupandoVaga, nivelVaga, bloqueioReprovado, fluxoVaga, validarProcesso, vagaPublica, vagaDuplicada, testeDuplicado, validarContaCandidato, validarEdicaoDadosCandidato, validarCandidatura, validarTeste, perguntasParaCandidato, corrigir, tokenHash, novoToken, auditar, liberacaoRhDe, perfilContratacao };

@@ -19625,7 +19625,7 @@ function resumoRecrutamento(acesso) {
     etapas: estado.etapas,
     tipos_vaga: recrutamento.TIPOS_VAGA,
     vagas: estado.vagas.map(v => { const estadoVaga = recrutamento.situacaoVaga(v, estado.candidatos, hojeISO); return { ...v, aberta: estadoVaga.aceita_candidaturas, estado_vaga: estadoVaga, candidatos: estado.candidatos.filter(c => c.vaga_id === v.id).length, fluxo: recrutamento.fluxoVaga(v, estado.candidatos, estado.testes, hojeISO) }; }).reverse(),
-    candidatos: estado.candidatos.filter(c => c.situacao !== 'contratado').map(c => { const { area_token, ...semToken } = c; return { ...semToken, documentos: (c.documentos || []).map(d => ({ id: d.id, tipo: d.tipo, nome: d.nome, tamanho: d.tamanho })), validacao: c.validacao ? { status: c.validacao.status, em: c.validacao.em || null, canal: c.validacao.canal_envio || c.validacao.canal || null, motivo: c.validacao.motivo || null } : null, curriculo_arquivo: c.curriculo_arquivo ? { nome: c.curriculo_arquivo.nome, tamanho: c.curriculo_arquivo.tamanho } : null }; }).reverse(),
+    candidatos: estado.candidatos.filter(c => c.situacao !== 'contratado').map(c => { const { area_token, foto, ...semToken } = c; return { ...semToken, foto: foto ? { nome: foto.nome, tamanho: foto.tamanho } : null, documentos: (c.documentos || []).map(d => ({ id: d.id, tipo: d.tipo, nome: d.nome, tamanho: d.tamanho })), validacao: c.validacao ? { status: c.validacao.status, em: c.validacao.em || null, canal: c.validacao.canal_envio || c.validacao.canal || null, motivo: c.validacao.motivo || null } : null, curriculo_arquivo: c.curriculo_arquivo ? { nome: c.curriculo_arquivo.nome, tamanho: c.curriculo_arquivo.tamanho } : null }; }).reverse(),
     testes: estado.testes.map(t => ({ ...t })).reverse(),
     modelos_inferencia: recrutamento.MODELOS_INFERENCIA.map(m => ({ id: m.id, titulo: m.titulo, descricao: m.descricao, tempo_minutos: m.tempo_minutos, perguntas: m.perguntas.length })),
     aplicacoes: estado.aplicacoes.map(a => { const { token_hash, token_candidato, ...resto } = a; return resto; }).reverse(),
@@ -20247,6 +20247,16 @@ app.get('/api/recrutamento/candidatos/:id/documentos/:docId', (req, res) => {
   res.setHeader('Content-Disposition', 'attachment; filename="' + doc.nome.replace(/["\\]/g, '') + '"');
   res.setHeader('Content-Type', 'application/octet-stream');
   return res.send(Buffer.from(doc.dados_base64, 'base64'));
+});
+app.get('/api/recrutamento/candidatos/:id/foto', (req, res) => {
+  const acesso = acessoRecrutamento(req, res);
+  if (!acesso) return;
+  const cand = lerEstadoRecrutamento(acesso.empresa.id).candidatos.find(c => c.id === req.params.id);
+  if (!cand || !cand.foto || !cand.foto.dados_base64) return res.status(404).json({ sucesso: false, erro: 'Foto do candidato não encontrada.' });
+  const ext = String(cand.foto.nome || '').split('.').pop().toLowerCase();
+  res.setHeader('Content-Type', ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg');
+  res.setHeader('Cache-Control', 'private, no-store');
+  return res.send(Buffer.from(cand.foto.dados_base64, 'base64'));
 });
 app.post('/api/recrutamento/testes', async (req, res) => {
   const acesso = acessoRecrutamento(req, res);
@@ -21314,7 +21324,16 @@ function novaSessaoCandidato(conta) {
   conta.sessoes = [...(conta.sessoes || []).filter(x => !x.expira_em || x.expira_em >= agora()), { hash: recrutamento.tokenHash(token), criada_em: agora(), expira_em: new Date(Date.now() + 30 * 86400000).toISOString() }].slice(-5);
   return token;
 }
-function contaCandidatoPublica(conta) { return { id: conta.id, nome: conta.nome, email: conta.email, telefone: conta.telefone || '', observacao: conta.observacao || '' }; }
+function fotoCandidatoPublica(foto) {
+  if (!foto || !foto.dados_base64) return null;
+  const ext = String(foto.nome || '').split('.').pop().toLowerCase();
+  const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+  return { nome: foto.nome, tamanho: foto.tamanho, data_uri: 'data:' + mime + ';base64,' + foto.dados_base64 };
+}
+function perfilOpcionalPublico(x) {
+  return { genero: (x && x.genero) || '', cor_raca: (x && x.cor_raca) || '', pcd: (x && x.pcd) || '', foto: fotoCandidatoPublica(x && x.foto), consentimento_dados_opcionais: !!(x && x.consentimento_dados_opcionais) };
+}
+function contaCandidatoPublica(conta) { return { id: conta.id, nome: conta.nome, email: conta.email, telefone: conta.telefone || '', observacao: conta.observacao || '', ...perfilOpcionalPublico(conta) }; }
 // Alterar meus dados: atualiza a conta e todas as candidaturas dela
 // (nome/e-mail/telefone/observação). E-mail de outra conta/candidato
 // nesta empresa é duplicado (409) e nada muda.
@@ -21324,15 +21343,16 @@ function aplicarDadosCandidato(estado, conta, dados, candidatoAlvoId) {
   const outroCandidato = estado.candidatos.some(c => c.email === dados.email
     && c.id !== candidatoAlvoId && (!conta || c.conta_id !== conta.id) && c.email !== emailAntigo);
   if (outraConta || outroCandidato) return { erro: 'Já existe uma conta/candidatura com este e-mail nesta empresa. Use outro e-mail ou entre na conta dele.', status: 409 };
-  if (conta) Object.assign(conta, { nome: dados.nome, email: dados.email, telefone: dados.telefone, observacao: dados.observacao, atualizado_em: agora() });
+  const perfil = { genero: dados.genero || '', cor_raca: dados.cor_raca || '', pcd: dados.pcd || '', foto: dados.foto || null, consentimento_dados_opcionais: dados.consentimento_dados_opcionais === true };
+  if (conta) Object.assign(conta, { nome: dados.nome, email: dados.email, telefone: dados.telefone, observacao: dados.observacao, ...perfil, atualizado_em: agora() });
   let atualizadas = 0;
   estado.candidatos.forEach(c => {
     const daConta = conta && (c.conta_id === conta.id || (emailAntigo && c.email === emailAntigo && !c.conta_id));
     if (!daConta && c.id !== candidatoAlvoId) return;
     if (conta && !c.conta_id) c.conta_id = conta.id;
-    Object.assign(c, { nome: dados.nome, email: dados.email, telefone: dados.telefone, observacao_candidato: dados.observacao, atualizado_em: agora() });
+    Object.assign(c, { nome: dados.nome, email: dados.email, telefone: dados.telefone, observacao_candidato: dados.observacao, ...perfil, atualizado_em: agora() });
     c.historico = c.historico || [];
-    c.historico.push({ em: agora(), ator: null, acao: 'dados_atualizados', detalhe: 'Candidato alterou os próprios dados (nome/e-mail/telefone/observação).' });
+    c.historico.push({ em: agora(), ator: null, acao: 'dados_atualizados', detalhe: 'Candidato alterou os próprios dados (nome/e-mail/telefone/observação/foto/perfil opcional).' });
     atualizadas++;
   });
   recrutamento.auditar(estado, null, 'dados_candidato_atualizados', conta ? conta.id : candidatoAlvoId, agora());
@@ -21348,7 +21368,7 @@ app.post('/api/publico/vagas/:empresa/candidato/conta', async (req, res) => {
       estado.contas_candidato = estado.contas_candidato || [];
       if (estado.contas_candidato.length >= recrutamento.LIMITES.contas_candidato) return { erro: 'Limite de contas de candidato atingido. Fale com a empresa.', status: 429 };
       if (estado.contas_candidato.some(c => c.email === validacao.conta.email)) return { erro: 'Já existe uma conta de candidato com este e-mail nesta empresa. Entre com sua senha.', status: 409 };
-      const conta = { id: recrutamento.novoId('conta-cand'), nome: validacao.conta.nome, email: validacao.conta.email, telefone: validacao.conta.telefone, senha_hash: hashSenha(validacao.conta.senha), consentimento_lgpd: true, consentimento_em: agora(), sessoes: [], criado_em: agora(), atualizado_em: agora() };
+      const conta = { id: recrutamento.novoId('conta-cand'), nome: validacao.conta.nome, email: validacao.conta.email, telefone: validacao.conta.telefone, genero: validacao.conta.genero || '', cor_raca: validacao.conta.cor_raca || '', pcd: validacao.conta.pcd || '', foto: validacao.conta.foto || null, consentimento_dados_opcionais: validacao.conta.consentimento_dados_opcionais === true, senha_hash: hashSenha(validacao.conta.senha), consentimento_lgpd: true, consentimento_em: agora(), sessoes: [], criado_em: agora(), atualizado_em: agora() };
       const token = novaSessaoCandidato(conta);
       estado.contas_candidato.push(conta);
       // Candidaturas antigas do mesmo e-mail passam a aparecer na conta.
@@ -21421,6 +21441,12 @@ app.post('/api/publico/vagas/:empresa/:vagaId/candidatar', async (req, res) => {
   const contaSessao = contaCandidatoPorToken(lerEstadoRecrutamento(empresaId), tokenCandidatoDe(req));
   if (!contaSessao) return res.status(401).json({ sucesso: false, conta_necessaria: true, erro: 'Crie sua conta de candidato e entre primeiro; depois candidate-se à vaga.' });
   const corpoCandidatura = { ...(req.body || {}), nome: (req.body && req.body.nome) || contaSessao.nome, email: contaSessao.email, telefone: (req.body && req.body.telefone) || contaSessao.telefone || '' };
+  // Perfil opcional ja guardado na conta acompanha a candidatura sem
+  // pedir de novo; o que vier no formulario da vaga prevalece.
+  for (const campo of ['genero', 'cor_raca', 'pcd', 'foto']) {
+    if (corpoCandidatura[campo] === undefined && contaSessao[campo]) corpoCandidatura[campo] = contaSessao[campo];
+  }
+  if (corpoCandidatura.consentimento_dados_opcionais === undefined && contaSessao.consentimento_dados_opcionais) corpoCandidatura.consentimento_dados_opcionais = true;
   const validacao = recrutamento.validarCandidatura(corpoCandidatura);
   if (validacao.erro) return res.status(400).json({ sucesso: false, erro: validacao.erro });
   let vagaCargo = ''; let codigoConfirmacao = null;
@@ -21455,7 +21481,7 @@ app.post('/api/publico/vagas/:empresa/:vagaId/candidatar', async (req, res) => {
         const codigo = String(Math.floor(100000 + Math.random() * 900000)); codigoConfirmacao = codigo;
         Object.assign(anterior, {
           conta_id: contaSessao.id,
-          nome: validacao.candidato.nome, telefone: validacao.candidato.telefone || anterior.telefone || '',
+          nome: validacao.candidato.nome, telefone: validacao.candidato.telefone || anterior.telefone || '', genero: validacao.candidato.genero || '', cor_raca: validacao.candidato.cor_raca || '', pcd: validacao.candidato.pcd || '', foto: validacao.candidato.foto || null, consentimento_dados_opcionais: validacao.candidato.consentimento_dados_opcionais === true,
           curriculo_texto: validacao.candidato.curriculo_texto || anterior.curriculo_texto || '',
           curriculo_arquivo: validacao.candidato.curriculo_arquivo || anterior.curriculo_arquivo || null,
           documentos: [...(anterior.documentos || []), ...(validacao.candidato.documentos || [])].slice(0, 10),
@@ -21679,7 +21705,7 @@ app.get('/api/publico/candidato/:token', (req, res) => {
   const etapa = estado.etapas.find(e => e.id === cand.etapa);
   res.json({
     sucesso: true, empresa_nome: nomePublicoEmpresa(achado.empresaId),
-    candidato: { nome: cand.nome, email: cand.email, telefone: cand.telefone || '', observacao: cand.observacao_candidato || '', situacao: cand.situacao || 'em_processo', banco_talentos: cand.banco_talentos || { opt_in: false }, etapa: cand.etapa, etapa_rotulo: etapa ? etapa.rotulo : cand.etapa, validacao: cand.validacao ? cand.validacao.status : 'confirmado', criado_em: cand.criado_em },
+    candidato: { nome: cand.nome, email: cand.email, telefone: cand.telefone || '', observacao: cand.observacao_candidato || '', ...perfilOpcionalPublico(cand), situacao: cand.situacao || 'em_processo', banco_talentos: cand.banco_talentos || { opt_in: false }, etapa: cand.etapa, etapa_rotulo: etapa ? etapa.rotulo : cand.etapa, validacao: cand.validacao ? cand.validacao.status : 'confirmado', criado_em: cand.criado_em },
     vaga: vaga ? recrutamento.vagaPublica(vaga, estado.candidatos, hoje()) : null,
     etapas: estado.etapas,
     testes: estado.aplicacoes.filter(a => a.candidato_id === cand.id).map(a => {
@@ -21710,7 +21736,7 @@ app.post('/api/publico/candidato/:token/meus-dados', async (req, res) => {
       const conta = cand.conta_id ? (estado.contas_candidato || []).find(c => c.id === cand.conta_id) : null;
       const aplicado = aplicarDadosCandidato(estado, conta || null, validacao.dados, cand.id);
       if (aplicado.erro) return aplicado;
-      return { estado, mensagem: 'Seus dados foram atualizados.', extra: { candidato: { nome: cand.nome, email: cand.email, telefone: cand.telefone || '', observacao: cand.observacao_candidato || '' }, candidaturas_atualizadas: aplicado.atualizadas } };
+      return { estado, mensagem: 'Seus dados foram atualizados.', extra: { candidato: { nome: cand.nome, email: cand.email, telefone: cand.telefone || '', observacao: cand.observacao_candidato || '', ...perfilOpcionalPublico(cand) }, candidaturas_atualizadas: aplicado.atualizadas } };
     });
     if (r && r.erro) return res.status(r.status || 400).json({ sucesso: false, erro: r.erro });
     return res.json({ sucesso: true, mensagem: r.mensagem, ...(r.extra || {}) });

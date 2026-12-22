@@ -23,7 +23,7 @@ button.pequeno{padding:8px 12px;margin-top:0}
 .erro{color:#b3261e;font-weight:600;margin-top:10px}
 .topo{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:6px}
 .doc{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border:1px solid #e1eaf6;border-radius:10px;padding:12px;margin:10px 0;background:#f8fbff}
-.doc .acoes{display:flex;gap:8px;flex-wrap:wrap}
+.doc .acoes{display:flex;gap:8px;flex-wrap:wrap}.foto-candidato{width:104px;height:104px;object-fit:cover;border-radius:50%;border:3px solid #bcd3f2;display:block;margin:10px 0}
 </style>
 </head>
 <body><div class="wrap"><div id="box">Carregando sua área…</div></div>
@@ -31,6 +31,10 @@ button.pequeno{padding:8px 12px;margin-top:0}
 const token = decodeURIComponent(location.pathname.split('/')[2] || '');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let linkVagas = '/';
+const OPCOES_GENERO = [['','Prefiro não informar agora'],['feminino','Feminino'],['masculino','Masculino'],['nao_binario','Não binário'],['outro','Outro'],['prefiro_nao_informar','Prefiro não informar']];
+const OPCOES_COR_RACA = [['','Prefiro não informar agora'],['branca','Branca'],['preta','Preta'],['parda','Parda'],['amarela','Amarela'],['indigena','Indígena'],['prefiro_nao_informar','Prefiro não informar']];
+const OPCOES_PCD = [['','Prefiro não informar agora'],['sim','Sim — sou PCD'],['nao','Não'],['prefiro_nao_informar','Prefiro não informar']];
+function opcoesHtml(opcoes, atual){ return opcoes.map(([v,r]) => '<option value="' + v + '"' + (v === (atual || '') ? ' selected' : '') + '>' + r + '</option>').join(''); }
 function mostrarSalvo(id, texto){
   const el = document.getElementById(id);
   if(el){ el.textContent = '✓ ' + texto; el.style.display = 'block'; }
@@ -65,6 +69,14 @@ async function carregar(){
     + '<div class="campo"><label>E-mail *</label><input id="dEmail" type="email" maxlength="254" value="' + esc(r.candidato.email) + '"></div>'
     + '<div class="campo"><label>Telefone / WhatsApp</label><input id="dTelefone" maxlength="30" placeholder="(41) 99999-9999" value="' + esc(r.candidato.telefone || '') + '"></div>'
     + '</div>'
+    + '<h3>Foto e informações opcionais</h3><p class="meta">Tudo opcional e autodeclarado. Não preencher não impede sua candidatura.</p>'
+    + (r.candidato.foto && r.candidato.foto.data_uri ? '<img class="foto-candidato" src="' + r.candidato.foto.data_uri + '" alt="Sua foto">' : '')
+    + '<div class="grid"><div class="campo"><label>Foto do candidato (JPG, PNG ou WebP, até ~500 KB)</label><input id="dFoto" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"></div>'
+    + '<div class="campo"><label>Gênero (opcional)</label><select id="dGenero">' + opcoesHtml(OPCOES_GENERO, r.candidato.genero) + '</select></div>'
+    + '<div class="campo"><label>Cor/raça (opcional)</label><select id="dCorRaca">' + opcoesHtml(OPCOES_COR_RACA, r.candidato.cor_raca) + '</select></div>'
+    + '<div class="campo"><label>PCD — pessoa com deficiência (opcional)</label><select id="dPcd">' + opcoesHtml(OPCOES_PCD, r.candidato.pcd) + '</select></div></div>'
+    + (r.candidato.foto ? '<label class="check"><input type="checkbox" id="dRemoverFoto"> <span>Remover minha foto</span></label>' : '')
+    + '<label class="check"><input type="checkbox" id="dConsentimentoOpcionais"' + (r.candidato.consentimento_dados_opcionais ? ' checked' : '') + '> <span>Autorizo guardar minha foto e estas informações opcionais para o processo seletivo (LGPD). Posso apagar quando quiser.</span></label>'
     + '<div class="campo" style="margin-top:16px"><label>Observação</label><textarea id="dObservacao" rows="3" maxlength="1000" placeholder="Ex.: melhor horário para contato, disponibilidade…">' + esc(r.candidato.observacao || '') + '</textarea></div>'
     + '<button onclick="salvarMeusDados()">Salvar meus dados</button>'
     + '<div class="salvo" id="salvoDados"></div><p class="erro" id="msgDados"></p></div>'
@@ -162,9 +174,22 @@ async function enviarLaudo(){
   else msg.textContent = (r && r.erro) || 'Não foi possível anexar o laudo.';
 }
 async function salvarMeusDados(){
+  const msg = document.getElementById('msgDados');
+  const corpo = { nome: document.getElementById('dNome').value, email: document.getElementById('dEmail').value, telefone: document.getElementById('dTelefone').value, observacao: document.getElementById('dObservacao').value,
+    genero: document.getElementById('dGenero').value, cor_raca: document.getElementById('dCorRaca').value, pcd: document.getElementById('dPcd').value,
+    consentimento_dados_opcionais: document.getElementById('dConsentimentoOpcionais').checked };
+  const remover = document.getElementById('dRemoverFoto');
+  const arqFoto = document.getElementById('dFoto').files[0];
+  if(remover && remover.checked) corpo.foto = null;
+  else if(arqFoto){
+    if(arqFoto.size > 520000){ msg.textContent = 'Foto muito grande (máximo ~500 KB).'; return; }
+    const buf = await arqFoto.arrayBuffer(); let bin=''; const bytes=new Uint8Array(buf);
+    for(let i=0;i<bytes.length;i+=8192) bin += String.fromCharCode.apply(null, bytes.subarray(i,i+8192));
+    corpo.foto = { nome: arqFoto.name, dados_base64: btoa(bin) };
+  }
   const r = await fetch('/api/publico/candidato/' + encodeURIComponent(token) + '/meus-dados',
     { method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({ nome: document.getElementById('dNome').value, email: document.getElementById('dEmail').value, telefone: document.getElementById('dTelefone').value, observacao: document.getElementById('dObservacao').value }) }).then(x => x.json()).catch(() => null);
+      body: JSON.stringify(corpo) }).then(x => x.json()).catch(() => null);
   if(r && r.sucesso){ mostrarSalvo('salvoDados', 'Salvo! ' + (r.mensagem || 'Seus dados foram atualizados.')); document.getElementById('msgDados').textContent=''; setTimeout(carregar, 900); }
   else document.getElementById('msgDados').textContent = (r && r.erro) || 'Não foi possível salvar seus dados.';
 }
