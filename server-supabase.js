@@ -14673,11 +14673,38 @@ function estoquesPadraoExcluidos(req) {
   const lista = lerJSONConfig('estoques_padrao_excluidos', [], empresaIdDe(req));
   return Array.isArray(lista) ? lista.filter(c => ['balcao','padaria','venda','consumo','almoxarifado'].includes(String(c))) : [];
 }
+function responsaveisEstoque(req) {
+  const mapa = lerJSONConfig('estoques_responsaveis', {}, empresaIdDe(req)) || {};
+  return (mapa && typeof mapa === 'object' && !Array.isArray(mapa)) ? mapa : {};
+}
 function tiposEstoque(req) {
   const excluidos = estoquesPadraoExcluidos(req);
   const nomes = lerJSONConfig('estoques_nomes_editados', {}, empresaIdDe(req)) || {};
+  const responsaveis = responsaveisEstoque(req);
   return [...ESTOQUES_PADRAO.filter(e => !excluidos.includes(e.codigo)), ...estoquesDinamicos(req)]
-    .map(e => nomes[e.codigo] ? { ...e, nome: nomes[e.codigo] } : e);
+    .map(e => ({ ...e, ...(nomes[e.codigo] ? { nome: nomes[e.codigo] } : {}),
+      responsavel: responsaveis[e.codigo] || e.responsavel || null }));
+}
+// Responsavel de cada estoque e definido pelo ADMINISTRADOR ao cadastrar
+// o estoque (Leandro 21/12): quem confirma/recusa o recebimento no destino.
+function resolverResponsavelEstoque(req, b) {
+  const tem = b && (Object.prototype.hasOwnProperty.call(b, 'responsavel_matricula')
+    || Object.prototype.hasOwnProperty.call(b, 'responsavel_id'));
+  if (!tem) return { informado: false, responsavel: null };
+  const mat = String((b && b.responsavel_matricula) || '').trim();
+  const id = String((b && b.responsavel_id) || '').trim();
+  if (!mat && !id) return { informado: true, responsavel: null };
+  if (!ehAdministrador(req.usuario))
+    return { erro: [403, 'Só o administrador define o responsável do estoque.'] };
+  const f = daEmpresa(req, DB.funcionarios || []).find(x => x.status !== 'INATIVO'
+    && ((id && String(x.id) === id) || (mat && String(x.matricula || '').toLowerCase() === mat.toLowerCase())));
+  if (!f) return { erro: [404, 'Responsável não encontrado nesta empresa — escolha um funcionário cadastrado.'] };
+  return { informado: true, responsavel: { id: f.id, matricula: f.matricula || '', nome: f.nome || '' } };
+}
+function salvarResponsavelEstoque(req, codigo, responsavel) {
+  const mapa = responsaveisEstoque(req);
+  if (responsavel) mapa[codigo] = responsavel; else delete mapa[codigo];
+  salvarJSONConfig('estoques_responsaveis', mapa, empresaIdDe(req));
 }
 function tipoEstoqueValido(req, codigo) { return tiposEstoque(req).some(e => e.codigo === String(codigo || '')); }
 
@@ -14757,7 +14784,7 @@ function linhasComprovanteEstoque(comp) {
   const rotulos = { nf_entrada: 'NF de entrada', data_compra: 'Data da compra (NF)', data_movimentacao: 'Data da movimentação',
     produto: 'Produto', quantidade: 'Quantidade', estoque_destino: 'Estoque de destino', saldo_destino: 'Saldo no destino',
     saldo_geral: 'Saldo no estoque geral', fornecedor: 'Fornecedor', de: 'Estoque de origem', para: 'Estoque de destino',
-    remessa: 'Remessa', filial_destino: 'Filial de destino', itens: 'Itens', valor: 'Valor' };
+    remessa: 'Remessa', filial_destino: 'Filial de destino', itens: 'Itens', valor: 'Valor', recebimento: 'Recebimento', situacao: 'Situação' };
   Object.entries(d).forEach(([chave, valor]) => {
     if (valor == null || valor === '' || chave === 'produto_id') return;
     const texto = Array.isArray(valor) ? valor.join('; ') : String(valor);
@@ -14803,6 +14830,106 @@ function confirmarOperacaoEstoque(req, res, rotulo) {
   }
   return { usuario, autorizador: { nome: aut.nome || '', matricula: aut.matricula || '' } };
 }
+// Recebimento no estoque de destino (Leandro 21/12): movimentou para um
+// setor, o responsavel daquele estoque confirma o recebimento ao abrir;
+// pode recusar (quantidade errada, indisponivel ou nao chegou) e a
+// movimentacao e estornada, voltando para a origem. Destino so credita
+// depois da confirmacao — antes fica aguardando recebimento.
+const MOTIVOS_RECUSA_RECEBIMENTO = { quantidade_errada: 'Quantidade errada', indisponivel: 'Indisponível para recebimento', nao_chegou: 'Não chegou', outro: 'Outro motivo' };
+function recebimentosEstoque(req) {
+  const lista = lerJSONConfig('recebimentos_estoque', [], empresaIdDe(req));
+  return Array.isArray(lista) ? lista.filter(r => r && r.codigo) : [];
+}
+function salvarRecebimentosEstoque(req, lista) {
+  salvarJSONConfig('recebimentos_estoque', lista.slice(-500), empresaIdDe(req));
+}
+function podeReceberEstoque(req, para) {
+  const u = req.usuario || {};
+  if (ehAdministrador(u)) return true;
+  const tipo = tiposEstoque(req).find(e => e.codigo === para) || {};
+  const resp = tipo.responsavel;
+  if (resp && (resp.matricula || resp.id)) {
+    return String(u.matricula || '').toLowerCase() === String(resp.matricula || '').toLowerCase()
+      || String(u.id || '') === String(resp.id || '');
+  }
+  if (Number(u.nivel_permissao || 0) >= 5) return true;
+  const txt = (String(u.role || '') + ' ' + String(u.cargo || '') + ' ' + String(u.setor || '') + ' ' + String(u.departamento || ''))
+    .toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const porCargo = { balcao: /atendente|balcao/, padaria: /padeiro|producao|produtor|padaria/,
+    venda: /vendedor|caixa|atendente/, consumo: /almoxarif|estoquist|consumo/,
+    almoxarifado: /almoxarif|estoquist/, geral: /almoxarif|estoquist|estoque/ };
+  if (porCargo[para]) return porCargo[para].test(txt);
+  const tokens = String(tipo.nome || para).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/^estoque\s+/, '').split(/[^a-z0-9]+/).filter(t => t.length > 2);
+  return tokens.some(t => txt.includes(t));
+}
+app.get('/api/producao/estoque/recebimentos', (req, res) => {
+  if (!req.usuario) return responderErro(res, 401, 'Faça login para continuar.');
+  const filtro = String(req.query.estoque_tipo || '').trim();
+  const lista = recebimentosEstoque(req)
+    .filter(r => !filtro || r.para === filtro)
+    .map(r => ({ ...r, pode_confirmar: r.status === 'aguardando_recebimento' && podeReceberEstoque(req, r.para) }));
+  res.json({ sucesso: true, pendentes: lista.filter(r => r.status === 'aguardando_recebimento').reverse(),
+    historico: lista.filter(r => r.status !== 'aguardando_recebimento').slice(-30).reverse() });
+});
+function decidirRecebimentoEstoque(req, res, decisao) {
+  if (!req.usuario) return responderErro(res, 401, 'Faça login para continuar.');
+  const b = req.body || {};
+  const codigo = String(b.codigo || '').trim();
+  const lista = recebimentosEstoque(req);
+  const rec = lista.find(r => r.codigo === codigo);
+  if (!rec) return responderErro(res, 404, 'Recebimento ' + (codigo || '(sem código)') + ' não encontrado nesta empresa.');
+  if (rec.status !== 'aguardando_recebimento')
+    return responderErro(res, 409, 'Recebimento ' + codigo + ' já foi ' + (rec.status === 'recebido' ? 'confirmado' : 'recusado e estornado') + ' — nada muda de novo.');
+  const nomeEstoque = c => (tiposEstoque(req).find(e => e.codigo === c) || {}).nome || c;
+  if (!podeReceberEstoque(req, rec.para)) {
+    const resp = (tiposEstoque(req).find(e => e.codigo === rec.para) || {}).responsavel;
+    return responderErro(res, 403, 'Só o responsável do ' + nomeEstoque(rec.para)
+      + (resp && resp.nome ? ' (' + resp.nome + ')' : '') + ' ou o administrador confirma/recusa este recebimento.');
+  }
+  let motivo = null, motivoRotulo = null;
+  if (decisao === 'recusar') {
+    motivo = String(b.motivo_recusa || b.motivo || '').trim().toLowerCase()
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\s-]+/g, '_');
+    if (!MOTIVOS_RECUSA_RECEBIMENTO[motivo])
+      return responderErro(res, 400, 'Informe o motivo da recusa: quantidade errada, indisponível para recebimento ou não chegou.');
+    motivoRotulo = MOTIVOS_RECUSA_RECEBIMENTO[motivo];
+  } else if (b.quantidade_recebida != null && Number(b.quantidade_recebida) !== Number(rec.qtd)) {
+    return responderErro(res, 409, 'Quantidade recebida (' + b.quantidade_recebida + ') diferente da movimentada (' + rec.qtd
+      + ') — recuse o recebimento por quantidade errada para estornar para a origem.');
+  }
+  const confirmacao = confirmarOperacaoEstoque(req, res, decisao === 'confirmar' ? 'o recebimento' : 'a recusa do recebimento');
+  if (!confirmacao) return;
+  const prod = daEmpresa(req, DB.produtos || []).find(p => String(p.id) === String(rec.produto_id));
+  if (!prod) return responderErro(res, 404, 'Produto do recebimento não encontrado nesta empresa.');
+  const destinoCodigo = decisao === 'confirmar' ? rec.para : rec.de;
+  const linha = linhaEstoqueTipo(req, prod, destinoCodigo);
+  linha.qty = Number(linha.qty || 0) + Number(rec.qtd);
+  registrarMovimento('ENTRADA', linha, Number(rec.qtd),
+    decisao === 'confirmar' ? 'RECEBIMENTO_CONFIRMADO_' + rec.para.toUpperCase()
+      : 'ESTORNO_RECEBIMENTO_RECUSADO_' + rec.para.toUpperCase() + '_' + rec.de.toUpperCase(),
+    { data_movimentacao: hoje() });
+  rec.status = decisao === 'confirmar' ? 'recebido' : 'recusado_estornado';
+  rec.decidido_em = agora();
+  rec.decidido_por = confirmacao.usuario;
+  if (motivo) { rec.motivo_recusa = motivo; rec.motivo_recusa_rotulo = motivoRotulo;
+    rec.observacao_recusa = String(b.observacao || '').slice(0, 300); }
+  salvarRecebimentosEstoque(req, lista);
+  const comprovante = registrarComprovanteEstoque(req, 'movimentacao', confirmacao,
+    { produto: prod.nome, produto_id: prod.id, quantidade: rec.qtd, de: nomeEstoque(rec.de), para: nomeEstoque(rec.para),
+      data_movimentacao: rec.data_movimentacao, recebimento: rec.codigo,
+      situacao: decisao === 'confirmar' ? 'Recebimento confirmado pelo responsável do destino'
+        : 'Recebimento recusado (' + motivoRotulo + ') — movimentação estornada para a origem',
+      saldo_destino: decisao === 'confirmar' ? linha.qty : saldoTipo(req, prod.id, rec.para) });
+  saveDB();
+  res.json({ sucesso: true, recebimento: rec, comprovante, saldo: linha.qty,
+    mensagem: decisao === 'confirmar'
+      ? 'Recebimento confirmado: ' + rec.qtd + ' de ' + prod.nome + ' entraram no ' + nomeEstoque(rec.para) + ' (saldo ' + linha.qty + ').'
+      : 'Recebimento recusado (' + motivoRotulo + '): movimentação estornada e ' + rec.qtd + ' de ' + prod.nome
+        + ' voltaram para o ' + nomeEstoque(rec.de) + ' (saldo ' + linha.qty + ').' });
+}
+app.post('/api/producao/estoque/recebimentos/confirmar', (req, res) => decidirRecebimentoEstoque(req, res, 'confirmar'));
+app.post('/api/producao/estoque/recebimentos/recusar', (req, res) => decidirRecebimentoEstoque(req, res, 'recusar'));
 app.get('/api/producao/estoque/comprovantes', (req, res) => {
   if (!req.usuario) return responderErro(res, 401, 'Faça login para continuar.');
   res.json({ sucesso: true, comprovantes: comprovantesEstoque(req).slice(-50).reverse()
@@ -14851,18 +14978,26 @@ app.post('/api/producao/estoque/tipos', (req, res) => {
   if (nome.length < 2) return responderErro(res, 400, 'Informe o nome do estoque novo (ex.: Estoque Freezer).');
   const codigo = nome.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/^estoque\s+/, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
   if (!codigo) return responderErro(res, 400, 'Nome de estoque inválido.');
+  const respInfo = resolverResponsavelEstoque(req, req.body || {});
+  if (respInfo.erro) return responderErro(res, respInfo.erro[0], respInfo.erro[1]);
   if (tipoEstoqueValido(req, codigo)) return responderErro(res, 409, 'Já existe um estoque com esse nome.');
   const aliasPadrao = { producao: 'padaria', 'producao-padaria': 'padaria', 'venda-vitrine': 'venda', vitrine: 'venda' }[codigo] || codigo;
   const padraoExcluido = ESTOQUES_PADRAO.find(e => e.codigo === aliasPadrao);
   if (padraoExcluido) {
     salvarJSONConfig('estoques_padrao_excluidos', estoquesPadraoExcluidos(req).filter(c => c !== aliasPadrao), empresaIdDe(req));
-    return res.json({ sucesso: true, estoque: padraoExcluido, tipos: tiposEstoque(req), mensagem: padraoExcluido.nome + ' recriado — já aparece no menu Estoque.' });
+    if (respInfo.informado) salvarResponsavelEstoque(req, aliasPadrao, respInfo.responsavel);
+    const recriado = tiposEstoque(req).find(e => e.codigo === aliasPadrao) || padraoExcluido;
+    return res.json({ sucesso: true, estoque: recriado, tipos: tiposEstoque(req), mensagem: padraoExcluido.nome + ' recriado — já aparece no menu Estoque.'
+      + (recriado.responsavel ? ' Responsável: ' + recriado.responsavel.nome + '.' : '') });
   }
   const lista = estoquesDinamicos(req);
   const novo = { codigo, nome: /^estoque\s/i.test(nome) ? nome : 'Estoque ' + nome, padrao: false, criado_em: agora(), criado_por: String(req.usuario.matricula || '') };
   lista.push(novo);
   salvarJSONConfig('estoques_dinamicos', lista, empresaIdDe(req));
-  res.json({ sucesso: true, estoque: novo, tipos: tiposEstoque(req), mensagem: novo.nome + ' criado — já aparece no menu Estoque.' });
+  if (respInfo.informado) salvarResponsavelEstoque(req, codigo, respInfo.responsavel);
+  const criado = tiposEstoque(req).find(e => e.codigo === codigo) || novo;
+  res.json({ sucesso: true, estoque: criado, tipos: tiposEstoque(req), mensagem: novo.nome + ' criado — já aparece no menu Estoque.'
+    + (criado.responsavel ? ' Responsável: ' + criado.responsavel.nome + '.' : '') });
 });
 // Excluir tipo de estoque: so zerado/sem itens dentro; com itens o
 // servidor recusa (Leandro 21/12). Balcao/producao/venda tambem excluem
@@ -14873,15 +15008,23 @@ app.post('/api/producao/estoque/tipos/editar', (req, res) => {
   const codigo = String((req.body || {}).codigo || '');
   const alvo = tiposEstoque(req).find(e => e.codigo === codigo);
   if (!alvo) return responderErro(res, 404, 'Estoque não encontrado nesta empresa.');
+  const respInfo = resolverResponsavelEstoque(req, req.body || {});
+  if (respInfo.erro) return responderErro(res, respInfo.erro[0], respInfo.erro[1]);
   const nomeBruto = String((req.body || {}).nome || '').trim().slice(0, 60);
-  if (nomeBruto.length < 2) return responderErro(res, 400, 'Informe o nome novo do estoque.');
-  const nome = /^estoque\s/i.test(nomeBruto) ? nomeBruto : 'Estoque ' + nomeBruto;
-  if (tiposEstoque(req).some(e => e.codigo !== codigo && e.nome.toLowerCase() === nome.toLowerCase()))
-    return responderErro(res, 409, 'Já existe um estoque com esse nome.');
-  const nomes = lerJSONConfig('estoques_nomes_editados', {}, empresaIdDe(req)) || {};
-  nomes[codigo] = nome;
-  salvarJSONConfig('estoques_nomes_editados', nomes, empresaIdDe(req));
-  res.json({ sucesso: true, tipos: tiposEstoque(req), mensagem: 'Estoque renomeado para ' + nome + '.' });
+  if (nomeBruto.length < 2 && !respInfo.informado) return responderErro(res, 400, 'Informe o nome novo do estoque ou o responsável.');
+  let nome = alvo.nome;
+  if (nomeBruto.length >= 2) {
+    nome = /^estoque\s/i.test(nomeBruto) ? nomeBruto : 'Estoque ' + nomeBruto;
+    if (tiposEstoque(req).some(e => e.codigo !== codigo && e.nome.toLowerCase() === nome.toLowerCase()))
+      return responderErro(res, 409, 'Já existe um estoque com esse nome.');
+    const nomes = lerJSONConfig('estoques_nomes_editados', {}, empresaIdDe(req)) || {};
+    nomes[codigo] = nome;
+    salvarJSONConfig('estoques_nomes_editados', nomes, empresaIdDe(req));
+  }
+  if (respInfo.informado) salvarResponsavelEstoque(req, codigo, respInfo.responsavel);
+  const atualizado = tiposEstoque(req).find(e => e.codigo === codigo) || alvo;
+  res.json({ sucesso: true, estoque: atualizado, tipos: tiposEstoque(req),
+    mensagem: nome + ' atualizado.' + (atualizado.responsavel ? ' Responsável: ' + atualizado.responsavel.nome + '.' : ' Sem responsável definido.') });
 });
 app.post('/api/producao/estoque/tipos/excluir', (req, res) => {
   if (!req.usuario) return responderErro(res, 401, 'Faça login para continuar.');
@@ -15124,17 +15267,33 @@ app.post('/api/producao/estoque/transferir', (req, res) => {
   const confirmacao = confirmarOperacaoEstoque(req, res, 'a movimentação');
   if (!confirmacao) return;
   let rest = qtd;
-  origem.forEach(e => { if (rest <= 0) return; const b = Math.min(rest, Number(e.qty || 0)); e.qty = Number(e.qty || 0) - b; rest -= b; registrarMovimento('SAIDA', e, b, 'TRANSFERENCIA_ESTOQUE_' + de.toUpperCase() + '_' + para.toUpperCase(), { data_movimentacao: dataMov }); });
-  let dest = daEmpresa(req, DB.estoque || []).find(e => String(e.produto_id) === String(produto_id) && String(e.estoque_tipo || '') === para);
-  if (!dest) { dest = { id: nextId('estoque'), produto_id: prod.id, produto_nome: prod.nome, sku: prod.sku, qty: 0, valor_unitario: prod.custo || 0, unidade_id: 1, estoque_tipo: para === 'geral' ? null : para, temporario: para !== 'geral', lote: para.toUpperCase() + '-' + hoje(), data_validade: null }; DB.estoque.push(carimbarEmpresa(req, dest)); }
-  dest.qty = Number(dest.qty || 0) + qtd;
-  registrarMovimento('ENTRADA', dest, qtd, 'TRANSFERENCIA_ESTOQUE_' + de.toUpperCase() + '_' + para.toUpperCase(), { data_movimentacao: dataMov });
+  origem.forEach(e => { if (rest <= 0) return; const b = Math.min(rest, Number(e.qty || 0)); e.qty = Number(e.qty || 0) - b; rest -= b; registrarMovimento('SAIDA', e, b, 'TRANSFERENCIA_ESTOQUE_' + de.toUpperCase() + '_' + para.toUpperCase() + '_AGUARDANDO_RECEBIMENTO', { data_movimentacao: dataMov }); });
   const nomeEstoque = c => (tiposEstoque(req).find(e => e.codigo === c) || {}).nome || c;
+  const responsavelDestino = (tiposEstoque(req).find(e => e.codigo === para) || {}).responsavel || null;
+  // Destino NAO credita na hora: responsavel do estoque de destino
+  // confirma o recebimento; recusar estorna para a origem (Leandro 21/12).
+  const listaRec = recebimentosEstoque(req);
+  const prefixoRec = 'REC-' + hoje().replace(/-/g, '') + '-';
+  let maiorRec = 0;
+  listaRec.forEach(r => { if (String(r.codigo).startsWith(prefixoRec)) maiorRec = Math.max(maiorRec, Number(String(r.codigo).slice(prefixoRec.length)) || 0); });
+  const recebimento = { codigo: prefixoRec + String(maiorRec + 1).padStart(4, '0'),
+    status: 'aguardando_recebimento', produto_id: prod.id, produto_nome: prod.nome, qtd,
+    de, para, de_nome: nomeEstoque(de), para_nome: nomeEstoque(para),
+    responsavel_destino: responsavelDestino, data_movimentacao: dataMov, criado_em: agora(),
+    enviado_por: confirmacao.usuario, autorizador: confirmacao.autorizador };
+  listaRec.push(recebimento);
+  salvarRecebimentosEstoque(req, listaRec);
   const comprovante = registrarComprovanteEstoque(req, 'movimentacao', confirmacao,
     { produto: prod.nome, produto_id: prod.id, quantidade: qtd, de: nomeEstoque(de), para: nomeEstoque(para),
-      data_movimentacao: dataMov, saldo_destino: dest.qty });
+      data_movimentacao: dataMov, recebimento: recebimento.codigo,
+      situacao: 'Aguardando confirmação de recebimento do responsável do destino'
+        + (responsavelDestino && responsavelDestino.nome ? ' (' + responsavelDestino.nome + ')' : ''),
+      saldo_destino: saldoTipo(req, produto_id, para) });
   saveDB();
-  res.json({ sucesso: true, data_movimentacao: dataMov, comprovante, mensagem: 'Transferidos ' + qtd + ' de ' + prod.nome + ' de ' + de + ' para ' + para + ' (movimentação ' + dataMov + '). Comprovante ' + comprovante.codigo + ' gerado em PDF.', estoques: { geral: daEmpresa(req, DB.estoque || []).filter(e => String(e.produto_id) === String(produto_id) && (!e.estoque_tipo || e.estoque_tipo === 'geral')).reduce((s,e)=>s+Number(e.qty||0),0), balcao: saldoTipo(req, produto_id, 'balcao'), padaria: saldoTipo(req, produto_id, 'padaria') } });
+  res.json({ sucesso: true, data_movimentacao: dataMov, comprovante, recebimento,
+    mensagem: 'Movimentados ' + qtd + ' de ' + prod.nome + ' de ' + nomeEstoque(de) + ' para ' + nomeEstoque(para)
+      + ' — aguardando o responsável do destino confirmar o recebimento para entrar no estoque dele. Comprovante ' + comprovante.codigo + ' gerado em PDF.',
+    estoques: { geral: daEmpresa(req, DB.estoque || []).filter(e => String(e.produto_id) === String(produto_id) && (!e.estoque_tipo || e.estoque_tipo === 'geral')).reduce((s,e)=>s+Number(e.qty||0),0), balcao: saldoTipo(req, produto_id, 'balcao'), padaria: saldoTipo(req, produto_id, 'padaria') } });
 });
 
 // ===== PRODUTO FINAL / CALCULADORA (Leandro 21/12) =====
@@ -17175,11 +17334,19 @@ app.post('/api/remessas/criar', (req, res) => {
   res.json({ sucesso: true, codigo, data_movimentacao: dataMovRem, destino_unidade_id: rem.destino_unidade_id, comprovante,
     mensagem: 'Transferência para a filial ' + destino.nome + ' criada (remessa ' + codigo + ', movimentação ' + dataMovRem + '). O estoque sai da matriz agora e entra na filial quando ela receber e assinar. Comprovante ' + comprovante.codigo + ' gerado em PDF.' });
 });
+function podeReceberRemessa(req, rem) {
+  const u = req.usuario || {};
+  if (ehAdministrador(u) || Number(u.nivel_permissao || 0) >= 5) return true;
+  const unidadeUsuario = Number(u.unidade_id || 0);
+  return !unidadeUsuario || unidadeUsuario === Number(rem.destino_unidade_id);
+}
 app.post('/api/remessas/receber', (req, res) => {
   const codigo = String(req.body?.codigo || '').trim();
   const rem = daEmpresa(req, DB.remessas || []).find(r => String(r.codigo) === codigo);
   if (!rem) return res.status(404).json({ sucesso: false, erro: 'Remessa ' + (codigo || '(sem código)') + ' não encontrada.' });
   if (String(rem.status) === 'recebida') return res.status(409).json({ sucesso: false, erro: 'Remessa ' + codigo + ' já foi recebida em ' + String(rem.data_recebimento || '').slice(0, 16).replace('T', ' ') + ' — o estoque já entrou na filial.' });
+  if (String(rem.status) === 'recusada_estornada') return res.status(409).json({ sucesso: false, erro: 'Remessa ' + codigo + ' foi recusada e estornada para a matriz — não dá para receber.' });
+  if (!podeReceberRemessa(req, rem)) return res.status(403).json({ sucesso: false, erro: 'Só o responsável da filial de destino ou ADM/gerente confirma o recebimento desta remessa.' });
   const assinatura = String(req.body?.assinatura_recebedor || '').trim();
   if (!assinatura) return res.status(400).json({ sucesso: false, erro: 'Informe a assinatura de quem recebeu na filial.' });
   // A conferência com assinatura entra o estoque na FILIAL de destino.
@@ -17190,7 +17357,35 @@ app.post('/api/remessas/receber', (req, res) => {
   rem.responsavel_recebimento_nome = u.nome || '';
   rem.estoque_recebido = true;
   saveDB();
-  res.json({ sucesso: true, codigo });
+  res.json({ sucesso: true, codigo, mensagem: 'Recebimento confirmado: estoque entrou na filial.' });
+});
+// Recusar remessa (Leandro 21/12): quantidade errada, indisponivel ou nao
+// chegou — estorna a movimentacao e o estoque volta para a matriz (origem).
+app.post('/api/remessas/recusar', (req, res) => {
+  const codigo = String(req.body?.codigo || '').trim();
+  const rem = daEmpresa(req, DB.remessas || []).find(r => String(r.codigo) === codigo);
+  if (!rem) return res.status(404).json({ sucesso: false, erro: 'Remessa ' + (codigo || '(sem código)') + ' não encontrada.' });
+  if (String(rem.status) === 'recebida') return res.status(409).json({ sucesso: false, erro: 'Remessa ' + codigo + ' já foi recebida — não dá para recusar depois.' });
+  if (String(rem.status) === 'recusada_estornada') return res.status(409).json({ sucesso: false, erro: 'Remessa ' + codigo + ' já foi recusada e estornada para a matriz.' });
+  if (!podeReceberRemessa(req, rem)) return res.status(403).json({ sucesso: false, erro: 'Só o responsável da filial de destino ou ADM/gerente recusa esta remessa.' });
+  const motivo = String(req.body?.motivo_recusa || req.body?.motivo || '').trim().toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\s-]+/g, '_');
+  if (!MOTIVOS_RECUSA_RECEBIMENTO[motivo])
+    return res.status(400).json({ sucesso: false, erro: 'Informe o motivo da recusa: quantidade errada, indisponível para recebimento ou não chegou.' });
+  const confirmacao = confirmarOperacaoEstoque(req, res, 'a recusa do recebimento');
+  if (!confirmacao) return;
+  if (Array.isArray(rem.itens) && rem.itens.length && rem.estoque_baixado)
+    entrarEstoqueRemessa(rem.itens, rem.origem_unidade_id, 'remessa ' + codigo + ' recusada — estorno para a matriz');
+  const u = req.usuario || {};
+  rem.status = 'recusada_estornada'; rem.data_recusa = agora();
+  rem.motivo_recusa = motivo; rem.motivo_recusa_rotulo = MOTIVOS_RECUSA_RECEBIMENTO[motivo];
+  rem.observacao_recusa = String(req.body?.observacao || '').slice(0, 300);
+  rem.responsavel_recusa_id = u.matricula || u.id || '';
+  rem.responsavel_recusa_nome = u.nome || '';
+  rem.estoque_recebido = false; rem.estoque_estornado = true;
+  saveDB();
+  res.json({ sucesso: true, codigo, status: rem.status,
+    mensagem: 'Remessa recusada (' + rem.motivo_recusa_rotulo + '): movimentação estornada e o estoque voltou para a matriz.' });
 });
 
 // ===== CONTAS =====

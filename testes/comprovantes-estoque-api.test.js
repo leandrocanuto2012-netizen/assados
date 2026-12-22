@@ -92,6 +92,19 @@ test('movimentacao entre estoques: senha, quem autoriza e PDF', async () => {
   assert.ok(tr.json.comprovante.codigo.startsWith('COMP-MOV-'));
   assert.equal(tr.json.comprovante.tipo,'movimentacao');
   assert.equal(tr.json.comprovante.autorizador.matricula,matricula);
+  // Destino nao credita na hora: aguarda o responsavel confirmar.
+  assert.equal(tr.json.recebimento.status,'aguardando_recebimento');
+  loc=await api('/api/producao/estoque/localizacao',{token});
+  it=loc.json.itens.find(i=>i.nome==='Farinha Comp');
+  assert.equal(it.estoques.geral,7); assert.equal(it.estoques.balcao||0,0);
+  const pend=await api('/api/producao/estoque/recebimentos?estoque_tipo=balcao',{token});
+  assert.ok(pend.json.pendentes.some(r=>r.codigo===tr.json.recebimento.codigo&&r.pode_confirmar),JSON.stringify(pend.json));
+  assert.equal((await api('/api/producao/estoque/recebimentos')).status,401);
+  assert.equal((await api('/api/producao/estoque/recebimentos/confirmar',{method:'POST',token,body:{codigo:tr.json.recebimento.codigo}})).status,403);
+  assert.equal((await api('/api/producao/estoque/recebimentos/confirmar',{method:'POST',token,body:{codigo:tr.json.recebimento.codigo,quantidade_recebida:2,senha_usuario:SENHA}})).status,409);
+  const conf=await api('/api/producao/estoque/recebimentos/confirmar',{method:'POST',token,body:{codigo:tr.json.recebimento.codigo,senha_usuario:SENHA}});
+  assert.equal(conf.json.sucesso,true,JSON.stringify(conf.json));
+  assert.equal((await api('/api/producao/estoque/recebimentos/confirmar',{method:'POST',token,body:{codigo:tr.json.recebimento.codigo,senha_usuario:SENHA}})).status,409);
   loc=await api('/api/producao/estoque/localizacao',{token});
   it=loc.json.itens.find(i=>i.nome==='Farinha Comp');
   assert.equal(it.estoques.geral,7); assert.equal(it.estoques.balcao,3);
@@ -119,6 +132,74 @@ test('movimentacao para filial: remessa com senha gera comprovante PDF', async (
     assert.ok(doc.texto.includes(trecho),trecho);
   // Tela: download do PDF e comprovantes recentes visiveis no dashboard.
   const html=fs.readFileSync(path.join(RAIZ,'public','dashboard.html'),'utf8');
-  for(const trecho of ['baixarComprovanteEstoque','Comprovantes recentes (PDF)','carregarComprovantesEstoque','Digite sua senha para confirmar a entrada da NF'])
+  for(const trecho of ['baixarComprovanteEstoque','Comprovantes recentes (PDF)','carregarComprovantesEstoque','Digite sua senha para confirmar a entrada da NF','Recebimentos aguardando confirmação','confirmarRecebimentoEstoque','recusarRecebimentoEstoque','Responsável do estoque (definido pelo ADM)','recusarRemessa'])
     assert.ok(html.includes(trecho),trecho);
+});
+
+
+test('recebimento: responsavel definido pelo ADM confirma; recusar estorna para a origem; remessa recusada volta para a matriz', async () => {
+  const emp=await empresaNova('Padaria Recebimento','rec@exemplo.com','ADM-REC');
+  const {token}=emp;
+  await api('/api/ti/horario-acesso',{method:'POST',token,body:{ativo:false,inicio:'07:00',fim:'19:00',dias:[0,1,2,3,4,5,6]}});
+  const criaFunc=async(nome,matricula,role,nivel)=>api('/api/funcionarios/salvar',{method:'POST',token,body:{nome,matricula,senha:SENHA,role,cargo:role,nivel_permissao:nivel,salario_base:2000}});
+  assert.equal((await criaFunc('Resp Balcao','RESP-BALCAO','atendente_balcao',2)).json.sucesso,true);
+  assert.equal((await criaFunc('Gerente Outro','GER-OUTRO','gerente',5)).json.sucesso,true);
+  const loginFunc=async(matricula)=>{const l=await api('/api/login',{method:'POST',body:{nome_empresa:String(emp.id),matricula,senha:SENHA}});assert.ok(l.json.token,matricula+' '+JSON.stringify(l.json));return l.json.token;};
+  const tokenResp=await loginFunc('RESP-BALCAO');
+  const tokenGer=await loginFunc('GER-OUTRO');
+  // So o ADM define o responsavel: gerente tentando cadastrar estoque com responsavel e recusado.
+  assert.equal((await api('/api/producao/estoque/tipos',{method:'POST',token:tokenGer,body:{nome:'Freezer',responsavel_matricula:'RESP-BALCAO'}})).status,403);
+  // ADM define o responsavel do balcao ao cadastrar/editar o estoque.
+  const defResp=await api('/api/producao/estoque/tipos/editar',{method:'POST',token,body:{codigo:'balcao',responsavel_matricula:'RESP-BALCAO'}});
+  assert.equal(defResp.json.sucesso,true,JSON.stringify(defResp.json));
+  assert.equal(defResp.json.estoque.responsavel.matricula,'RESP-BALCAO');
+  assert.equal((await api('/api/producao/estoque/tipos/editar',{method:'POST',token,body:{codigo:'balcao',responsavel_matricula:'NAO-EXISTE'}})).status,404);
+  const criado=await api('/api/producao/estoque/tipos',{method:'POST',token,body:{nome:'Freezer',responsavel_matricula:'RESP-BALCAO'}});
+  assert.equal(criado.json.estoque.responsavel.nome,'Resp Balcao');
+  const prod=await api('/api/producao/estoque/produto',{method:'POST',token,body:{nome:'Queijo Rec',estoque_tipo:'geral',qtd:10,unidade:'kg',nf_entrada:'NF-REC-1',data_compra:'2026-12-20',senha_usuario:SENHA}});
+  assert.equal(prod.json.sucesso,true,JSON.stringify(prod.json));
+  const pid=prod.json.produto.id;
+  const saldo=async()=>{const loc=await api('/api/producao/estoque/localizacao',{token});const it=loc.json.itens.find(i=>i.nome==='Queijo Rec');return{geral:it.estoques.geral||0,balcao:it.estoques.balcao||0};};
+  // Movimenta 4 para o balcao: origem debita, destino aguarda.
+  const tr=await api('/api/producao/estoque/transferir',{method:'POST',token,body:{produto_id:pid,de:'geral',para:'balcao',qtd:4,senha_usuario:SENHA}});
+  assert.equal(tr.json.sucesso,true,JSON.stringify(tr.json));
+  assert.deepEqual(await saldo(),{geral:6,balcao:0});
+  const cod=tr.json.recebimento.codigo;
+  // Gerente que nao e o responsavel nao confirma; responsavel sem senha tambem nao.
+  assert.equal((await api('/api/producao/estoque/recebimentos/confirmar',{method:'POST',token:tokenGer,body:{codigo:cod,senha_usuario:SENHA}})).status,403);
+  assert.equal((await api('/api/producao/estoque/recebimentos/confirmar',{method:'POST',token:tokenResp,body:{codigo:cod}})).status,403);
+  // Recusar sem motivo: 400 e nada estorna.
+  assert.equal((await api('/api/producao/estoque/recebimentos/recusar',{method:'POST',token:tokenResp,body:{codigo:cod,senha_usuario:SENHA}})).status,400);
+  assert.deepEqual(await saldo(),{geral:6,balcao:0});
+  // Responsavel recusa por quantidade errada: estorna para a origem.
+  const recusa=await api('/api/producao/estoque/recebimentos/recusar',{method:'POST',token:tokenResp,body:{codigo:cod,motivo_recusa:'quantidade_errada',senha_usuario:SENHA}});
+  assert.equal(recusa.json.sucesso,true,JSON.stringify(recusa.json));
+  assert.match(recusa.json.mensagem,/estornada/);
+  assert.deepEqual(await saldo(),{geral:10,balcao:0});
+  assert.equal((await api('/api/producao/estoque/recebimentos/recusar',{method:'POST',token:tokenResp,body:{codigo:cod,motivo_recusa:'nao_chegou',senha_usuario:SENHA}})).status,409);
+  // Nova movimentacao: responsavel confirma e so entao entra no balcao.
+  const tr2=await api('/api/producao/estoque/transferir',{method:'POST',token,body:{produto_id:pid,de:'geral',para:'balcao',qtd:3,senha_usuario:SENHA}});
+  const conf=await api('/api/producao/estoque/recebimentos/confirmar',{method:'POST',token:tokenResp,body:{codigo:tr2.json.recebimento.codigo,senha_usuario:SENHA}});
+  assert.equal(conf.json.sucesso,true,JSON.stringify(conf.json));
+  assert.deepEqual(await saldo(),{geral:7,balcao:3});
+  // Remessa para filial recusada (nao chegou): estorna para a matriz.
+  const filial=await api('/api/unidades/salvar',{method:'POST',token,body:{nome:'Filial Rec',tipo:'filial'}});
+  assert.equal(filial.json.sucesso,true,JSON.stringify(filial.json));
+  const unidades=await api('/api/unidades',{token});
+  const filialId=(unidades.json.unidades.find(u=>u.nome==='Filial Rec')||{}).id; assert.ok(filialId);
+  const rem=await api('/api/remessas/criar',{method:'POST',token,body:{tipo:'produtos',destino_unidade_id:filialId,itens:[{produto_id:pid,quantidade:2,nome:'Queijo Rec'}],senha_usuario:SENHA}});
+  assert.equal(rem.json.sucesso,true,JSON.stringify(rem.json));
+  assert.equal((await saldo()).geral,5);
+  assert.equal((await api('/api/remessas/recusar',{method:'POST',token,body:{codigo:rem.json.codigo,senha_usuario:SENHA}})).status,400);
+  const remRecusa=await api('/api/remessas/recusar',{method:'POST',token,body:{codigo:rem.json.codigo,motivo_recusa:'nao_chegou',senha_usuario:SENHA}});
+  assert.equal(remRecusa.json.sucesso,true,JSON.stringify(remRecusa.json));
+  assert.equal(remRecusa.json.status,'recusada_estornada');
+  assert.equal((await saldo()).geral,7);
+  assert.equal((await api('/api/remessas/receber',{method:'POST',token,body:{codigo:rem.json.codigo,assinatura_recebedor:'Resp'}})).status,409);
+  assert.equal((await api('/api/remessas/recusar',{method:'POST',token,body:{codigo:rem.json.codigo,motivo_recusa:'nao_chegou',senha_usuario:SENHA}})).status,409);
+  // Outra remessa recebida normalmente entra na filial.
+  const rem2=await api('/api/remessas/criar',{method:'POST',token,body:{tipo:'produtos',destino_unidade_id:filialId,itens:[{produto_id:pid,quantidade:2,nome:'Queijo Rec'}],senha_usuario:SENHA}});
+  assert.equal(rem2.json.sucesso,true,JSON.stringify(rem2.json));
+  assert.equal((await api('/api/remessas/receber',{method:'POST',token,body:{codigo:rem2.json.codigo,assinatura_recebedor:'Resp Filial'}})).json.sucesso,true);
+  assert.equal((await api('/api/remessas/recusar',{method:'POST',token,body:{codigo:rem2.json.codigo,motivo_recusa:'indisponivel',senha_usuario:SENHA}})).status,409);
 });

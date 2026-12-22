@@ -94,6 +94,7 @@ test('estoque dinamico: criar aparece, produto dentro dele, geral mostra todos',
   assert.equal(ent.json.saldo,15);
   const tr=await api('/api/producao/estoque/transferir',{method:'POST',token,body:{senha_usuario:SENHA,produto_id:prod.json.produto.id,de:'limpeza',para:'balcao',qtd:5}});
   assert.equal(tr.json.sucesso,true,JSON.stringify(tr.json));
+  assert.equal((await api('/api/producao/estoque/recebimentos/confirmar',{method:'POST',token,body:{codigo:tr.json.recebimento.codigo,senha_usuario:SENHA}})).json.sucesso,true);
   const loc2=await api('/api/producao/estoque/localizacao',{token});
   const det2=loc2.json.itens.find(i=>i.nome==='Detergente');
   assert.equal(det2.estoques.limpeza,10); assert.equal(det2.estoques.balcao,5); assert.equal(det2.total,15);
@@ -115,7 +116,8 @@ test('excluir estoque dinamico so zerado, com itens servidor recusa', async () =
   assert.equal(recusado.status,409,JSON.stringify(recusado.json));
   assert.equal((await api('/api/producao/estoque/tipos/excluir',{method:'POST',token,body:{codigo:'geral',senha:SENHA}})).status,400);
   // transfere tudo para o geral -> zerado -> exclui
-  await api('/api/producao/estoque/transferir',{method:'POST',token,body:{senha_usuario:SENHA,produto_id:prod.json.produto.id,de:'material-de-limpeza',para:'geral',qtd:4}});
+  const trGeral=await api('/api/producao/estoque/transferir',{method:'POST',token,body:{senha_usuario:SENHA,produto_id:prod.json.produto.id,de:'material-de-limpeza',para:'geral',qtd:4}});
+  await api('/api/producao/estoque/recebimentos/confirmar',{method:'POST',token,body:{codigo:trGeral.json.recebimento.codigo,senha_usuario:SENHA}});
   const ok=await api('/api/producao/estoque/tipos/excluir',{method:'POST',token,body:{codigo:'material-de-limpeza',senha:SENHA}});
   assert.equal(ok.json.sucesso,true,JSON.stringify(ok.json));
   const tipos=await api('/api/producao/estoque/tipos',{token});

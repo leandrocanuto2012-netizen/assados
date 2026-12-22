@@ -89,7 +89,11 @@ test('balcao: falta insumo recusa, produz baixa e entra, perda com motivo', asyn
   await api('/api/producao/estoque/entrada',{method:'POST',token,body:{senha_usuario:SENHA,produto_id:panetone.json.id,qtd:15,estoque_tipo:'geral',nf_entrada:'NF-TESTE-4',data_compra:'2026-12-20'}});
   const transfPan=await api('/api/producao/estoque/transferir',{method:'POST',token,body:{senha_usuario:SENHA,produto_id:panetone.json.id,qtd:3,de:'geral',para:'balcao'}});
   assert.equal(transfPan.json.sucesso,true,JSON.stringify(transfPan.json));
-  assert.deepEqual(transfPan.json.estoques,{geral:12,balcao:3,padaria:0});
+  // Destino so credita apos o responsavel confirmar o recebimento.
+  assert.deepEqual(transfPan.json.estoques,{geral:12,balcao:0,padaria:0});
+  assert.equal(transfPan.json.recebimento.status,'aguardando_recebimento');
+  const confPan=await api('/api/producao/estoque/recebimentos/confirmar',{method:'POST',token,body:{codigo:transfPan.json.recebimento.codigo,senha_usuario:SENHA}});
+  assert.equal(confPan.json.sucesso,true,JSON.stringify(confPan.json));
   const loc=await api('/api/producao/estoque/localizacao',{token});
   const itemPan=(loc.json.itens||[]).find(i=>String(i.produto_id)===String(panetone.json.id));
   assert.deepEqual({geral:itemPan.geral,balcao:itemPan.balcao,total:itemPan.total},{geral:12,balcao:3,total:15});

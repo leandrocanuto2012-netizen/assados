@@ -7591,7 +7591,7 @@ async function renderRemessas(){
     {chave:'valor_malote',titulo:'Malote',render:d=>(Number(d.valor_malote ?? d.valor) > 0) ? fmt(d.valor_malote ?? d.valor) : '-'},
     {chave:'status',titulo:'Status',render:d=>`<span class="badge ${d.status==='recebida'?'ok':d.status==='em_transito'?'info':'warn'}">${rotuloEnum(d.status||'enviada')}</span>`},
     {chave:'data_envio',titulo:'Envio',render:d=>new Date(d.data_envio).toLocaleString('pt-BR')}
-  ], d=>d.status!=='recebida'?`<button class="btn btn-sm btn-primary" onclick="receberRemessa('${d.codigo}')"><i data-lucide="check"></i> Receber</button>`:'');
+  ], d=>d.status==='enviada'||d.status==='em_transito'?`<button class="btn btn-sm btn-primary" onclick="receberRemessa('${d.codigo}')"><i data-lucide="check"></i> Confirmar recebimento</button> <button class="btn btn-sm btn-danger" onclick="recusarRemessa('${d.codigo}')">Recusar</button>`:'');
   lucide.createIcons();
 }
 async function modalRemessa(){
@@ -7629,6 +7629,15 @@ async function salvarRemessa(){
   for(const it of itens){ const pid = Number(it.produto_id ?? it.produtoId ?? it.product_id ?? it.id ?? 0); const qtd = Number(it.quantidade ?? it.qty ?? 0); if(!pid || !(qtd > 0)){ toast('Item inválido — todo item precisa de produto e quantidade maior que zero.','error'); return; } }
   const r = await apiPOST('/api/remessas/criar', {...userPayload(), tipo, destino_unidade_id:document.getElementById('rmDest').value, valor_malote:malote, itens, observacao:document.getElementById('rmObs').value});
   if(r.sucesso){ toast('Remessa '+r.codigo+' enviada!'); if(r.comprovante) baixarComprovanteEstoque(r.comprovante); fecharModalSeguro(); renderRemessas(); } else toast(r.erro||'Erro','error');
+}
+async function recusarRemessa(codigo){
+  const escolha=(prompt('Motivo da recusa:\n1 - Quantidade errada\n2 - Indisponível para recebimento\n3 - Não chegou')||'').trim();
+  const motivo={'1':'quantidade_errada','2':'indisponivel','3':'nao_chegou'}[escolha];
+  if(!motivo){ toast('Recusa cancelada: informe o motivo (1, 2 ou 3).','error'); return; }
+  const senha=await pedirSenhaConfirmacaoCrud('Digite sua senha para recusar a remessa '+codigo+'. A movimentação será estornada e o estoque volta para a matriz.');
+  if(!senha){ toast('Recusa cancelada: senha não informada.','error'); return; }
+  const r=await apiPOST('/api/remessas/recusar',{...userPayload(),codigo,motivo_recusa:motivo,senha_usuario:senha});
+  if(r.sucesso){ toast(r.mensagem||'Remessa recusada e estornada para a matriz.'); renderRemessas(); } else toast(r.erro||'Erro','error');
 }
 async function receberRemessa(codigo){ const a = (prompt('Assinatura de quem recebeu:') || '').trim(); if(!a){ toast('Informe a assinatura de quem recebeu na filial.','error'); return; } const r = await apiPOST('/api/remessas/receber', {...userPayload(), codigo, assinatura_recebedor:a}); if(r.sucesso){ toast('Recebida! Estoque atualizado.'); renderRemessas(); } else toast(r.erro||'Erro','error'); }
 /* ===== CONFIGURAÇÕES (só ADM) =====
@@ -14695,6 +14704,37 @@ async function carregarComprovantesEstoque(){
   }catch(e){ el.innerHTML='<p><small>Não foi possível carregar os comprovantes.</small></p>'; }
 }
 
+async function carregarRecebimentosEstoque(tipo){
+  const el=document.getElementById('padEstRecebimentos'); if(!el) return;
+  try{
+    const r=await apiGET('/api/producao/estoque/recebimentos?estoque_tipo='+encodeURIComponent(tipo||''));
+    const lista=(r&&r.pendentes)||[];
+    if(!lista.length){ el.innerHTML='<p><small>Nenhum recebimento aguardando confirmação neste estoque.</small></p>'; return; }
+    el.innerHTML=lista.map(rec=>`<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:8px 0;border-top:1px solid var(--border,#ddd)">
+      <span><b>${escaparHtmlIntegracao(rec.codigo)}</b> — ${escaparHtmlIntegracao(rec.qtd)} x ${escaparHtmlIntegracao(rec.produto_nome)} de ${escaparHtmlIntegracao(rec.de_nome||rec.de)} para ${escaparHtmlIntegracao(rec.para_nome||rec.para)}${rec.responsavel_destino&&rec.responsavel_destino.nome?' · responsável: '+escaparHtmlIntegracao(rec.responsavel_destino.nome):''}</span>
+      ${rec.pode_confirmar?`<button class="btn btn-sm btn-primary" style="min-height:40px" onclick="confirmarRecebimentoEstoque('${escaparHtmlIntegracao(rec.codigo)}','${escaparHtmlIntegracao(rec.para)}')">Confirmar recebimento</button>
+      <button class="btn btn-sm btn-danger" style="min-height:40px" onclick="recusarRecebimentoEstoque('${escaparHtmlIntegracao(rec.codigo)}','${escaparHtmlIntegracao(rec.para)}')">Recusar</button>`
+      :'<small>Aguardando o responsável deste estoque confirmar.</small>'}
+    </div>`).join('');
+  }catch(e){ el.innerHTML='<p><small>Não foi possível carregar os recebimentos pendentes.</small></p>'; }
+}
+async function confirmarRecebimentoEstoque(codigo,tipo){
+  const senha=await pedirSenhaConfirmacaoCrud('Digite sua senha para confirmar o recebimento '+codigo+'. Só agora o produto entra neste estoque.');
+  if(!senha){ toast('Confirmação cancelada: senha não informada.','error'); return; }
+  const r=await apiPOST('/api/producao/estoque/recebimentos/confirmar',{codigo,senha_usuario:senha});
+  if(r&&r.sucesso){ toast(r.mensagem||'Recebimento confirmado.'); if(r.comprovante) baixarComprovanteEstoque(r.comprovante); renderPadEstoque(tipo); }
+  else toast((r&&r.erro)||'Não foi possível confirmar o recebimento.','error');
+}
+async function recusarRecebimentoEstoque(codigo,tipo){
+  const escolha=(prompt('Motivo da recusa:\n1 - Quantidade errada\n2 - Indisponível para recebimento\n3 - Não chegou')||'').trim();
+  const motivo={'1':'quantidade_errada','2':'indisponivel','3':'nao_chegou'}[escolha];
+  if(!motivo){ toast('Recusa cancelada: informe o motivo (1, 2 ou 3).','error'); return; }
+  const senha=await pedirSenhaConfirmacaoCrud('Digite sua senha para recusar o recebimento '+codigo+'. A movimentação será estornada e volta para a origem.');
+  if(!senha){ toast('Recusa cancelada: senha não informada.','error'); return; }
+  const r=await apiPOST('/api/producao/estoque/recebimentos/recusar',{codigo,motivo_recusa:motivo,senha_usuario:senha});
+  if(r&&r.sucesso){ toast(r.mensagem||'Recebimento recusado e estornado para a origem.'); if(r.comprovante) baixarComprovanteEstoque(r.comprovante); renderPadEstoque(tipo); }
+  else toast((r&&r.erro)||'Não foi possível recusar o recebimento.','error');
+}
 async function renderPadEstoque(tipo){
   const c=document.getElementById('content'); if(!c) return;
   const tipos=await carregarTiposEstoque();
@@ -14706,7 +14746,7 @@ async function renderPadEstoque(tipo){
   <div class="card" style="margin-bottom:12px"><h3 style="margin:0 0 8px">Estoques</h3>
     <div id="padEstTiposLista">
       ${tipos.map(t=>{const sel=filtroAtual===t.codigo;return `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:8px 4px;border-top:1px solid var(--border,#ddd);${sel?'font-weight:600':''}">
-        <label style="display:inline-flex;gap:8px;align-items:center;min-width:230px;cursor:pointer"><input type="checkbox" ${sel?'checked':''} onchange="padEstSelecionarTipo('${t.codigo}',this.checked)"> ${escaparHtmlIntegracao(t.nome)}</label>
+        <label style="display:inline-flex;gap:8px;align-items:center;min-width:230px;cursor:pointer"><input type="checkbox" ${sel?'checked':''} onchange="padEstSelecionarTipo('${t.codigo}',this.checked)"> ${escaparHtmlIntegracao(t.nome)}${t.responsavel&&t.responsavel.nome?` <small>(responsável: ${escaparHtmlIntegracao(t.responsavel.nome)})</small>`:''}</label>
         <span style="display:${sel?'inline-flex':'none'};gap:6px;flex-wrap:wrap">
           <button class="btn btn-sm" style="min-height:36px" onclick="renderPadEstoque('${t.codigo}')">Consultar</button>
           <button class="btn btn-sm" style="min-height:36px" onclick="padEstoqueEditarTipo('${t.codigo}','${escaparHtmlIntegracao(t.nome)}')">Editar</button>
@@ -14717,8 +14757,9 @@ async function renderPadEstoque(tipo){
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-top:12px">
       <label>Criar estoque novo<br><input id="padEstNovoNome" placeholder="Ex.: Material, Limpeza, Freezer" style="min-height:44px;min-width:240px"></label>
+      <label>Responsável do estoque (definido pelo ADM)<br><select id="padEstNovoResponsavel" style="min-height:44px;min-width:220px"><option value="">Sem responsável definido</option></select></label>
       <button class="btn btn-primary" style="min-height:44px" onclick="padEstoqueCriarTipo()">Criar estoque</button>
-      <small>Aparece no menu Estoque na hora.</small>
+      <small>Aparece no menu Estoque na hora. O responsável confirma/recusa os recebimentos deste estoque.</small>
     </div>
     <div style="display:${filtroAtual==='venda'?'flex':'none'};gap:8px;flex-wrap:wrap;align-items:end;margin-top:12px">
       <label>Montar vitrine do site<br><select id="padEstSite" style="min-height:44px">${tipos.filter(t=>t.codigo!=='geral'&&t.codigo!=='padaria').map(t=>`<option value="${t.codigo}"${t.codigo===(window._estoqueSiteCache||'venda')?' selected':''}>${escaparHtmlIntegracao(t.nome)}</option>`).join('')}</select></label>
@@ -14783,9 +14824,11 @@ async function renderPadEstoque(tipo){
    <button class="btn" style="min-height:44px" onclick="showView('remessas')">Remessas para filial</button>
   </div><p><small>Usa o produto, a quantidade e a data da movimentação acima. Sai do estoque da matriz agora e entra na filial quando ela receber e assinar a remessa.</small></p></div>
   </div>
+  <div class="card" style="margin-bottom:12px"><h3 style="margin:0 0 8px">Recebimentos aguardando confirmação</h3><div id="padEstRecebimentos">Carregando...</div><p><small>Produto movimentado para este estoque só entra depois que o responsável confirmar. Recusar por quantidade errada, indisponível ou não chegou estorna e volta para a origem.</small></p></div>
   <div class="card" style="margin-bottom:12px"><h3 style="margin:0 0 8px">Comprovantes recentes (PDF)</h3><div id="padEstComprovantes">Carregando...</div><p><small>Entrada de NF finaliza com sua senha e gera o comprovante; movimentação gera com quem fez e quem autorizou. Baixe para salvar ou imprimir.</small></p></div>
   <div class="card"><h3 style="margin:0 0 8px">Posição / situação — ${escaparHtmlIntegracao(titulo)}</h3><div id="padEstLista">Carregando...</div></div>`;
   carregarComprovantesEstoque();
+  carregarRecebimentosEstoque(filtroAtual);
   try{
     const [rp,rl]=await Promise.all([apiGET('/api/produtos'),apiGET('/api/producao/estoque/localizacao')]);
     if(rl&&rl.tipos&&rl.tipos.length) _tiposEstoqueCache=rl.tipos;
@@ -14793,6 +14836,9 @@ async function renderPadEstoque(tipo){
     window._padProdutosCache=prods;
     const dl=document.getElementById('padEstProdExistentes');
     if(dl) dl.innerHTML=prods.map(p=>`<option value="${escaparHtmlIntegracao(p.nome)}">`).join('');
+    try{ const rfunc=await apiGET('/api/funcionarios'); const selResp=document.getElementById('padEstNovoResponsavel');
+      if(selResp) selResp.innerHTML='<option value="">Sem responsável definido</option>'+((rfunc&&rfunc.funcionarios)||[]).filter(f=>String(f.status||'').toUpperCase()!=='INATIVO').map(f=>`<option value="${escaparHtmlIntegracao(f.matricula||'')}">${escaparHtmlIntegracao(f.nome)}${f.matricula?' ('+escaparHtmlIntegracao(f.matricula)+')':''}</option>`).join('');
+    }catch(e){}
     try{ const rf=await apiGET('/api/fornecedores'); const selF=document.getElementById('padEstProdFornecedor');
       if(selF&&(rf.fornecedores||[]).length) selF.innerHTML='<option value="">Sem fornecedor</option>'+rf.fornecedores.map(f=>`<option value="${f.id}">${escaparHtmlIntegracao(f.nome)}</option>`).join('')+'<option value="__novo__">+ Cadastrar fornecedor novo</option>';
     }catch(e){}
@@ -14841,7 +14887,14 @@ function padEstSelecionarTipo(codigo,marcado){
 async function padEstoqueEditarTipo(codigo,nomeAtual){
   const nome=prompt('Nome do estoque:',nomeAtual);
   if(nome===null||String(nome).trim().length<2) return;
-  const r=await apiPOST('/api/producao/estoque/tipos/editar',{codigo,nome:String(nome).trim()});
+  const respAtual=((_tiposEstoqueCache||[]).find(t=>t.codigo===codigo)||{}).responsavel;
+  const matResp=prompt('Matrícula do responsável deste estoque (definido pelo ADM). Deixe em branco para manter'+(respAtual&&respAtual.nome?' '+respAtual.nome:' sem responsável')+', ou digite - para tirar o responsável:',respAtual&&respAtual.matricula?respAtual.matricula:'');
+  if(matResp===null) return;
+  const corpo={codigo,nome:String(nome).trim()};
+  const matLimpa=String(matResp).trim();
+  if(matLimpa==='-') corpo.responsavel_matricula='';
+  else if(matLimpa) corpo.responsavel_matricula=matLimpa;
+  const r=await apiPOST('/api/producao/estoque/tipos/editar',corpo);
   if(r&&r.sucesso){ _tiposEstoqueCache=r.tipos||null; toast(r.mensagem||'Estoque editado.'); await atualizarMenuEstoquesDinamicos(); renderPadEstoque(codigo); }
   else toast((r&&r.erro)||'Não foi possível editar o estoque.','error');
 }
@@ -14853,7 +14906,9 @@ function padEstoqueMovimentarTipo(codigo){
 async function padEstoqueCriarTipo(){
   const nome=String((document.getElementById('padEstNovoNome')||{}).value||'').trim();
   if(nome.length<2){ alert('Informe o nome do estoque novo (ex.: Material, Limpeza).'); return; }
-  const r=await apiPOST('/api/producao/estoque/tipos',{nome});
+  const responsavel_matricula=String((document.getElementById('padEstNovoResponsavel')||{}).value||'').trim();
+  const corpo={nome}; if(responsavel_matricula) corpo.responsavel_matricula=responsavel_matricula;
+  const r=await apiPOST('/api/producao/estoque/tipos',corpo);
   if(r&&r.sucesso){ _tiposEstoqueCache=r.tipos||null; toast(r.mensagem||'Estoque criado.'); await atualizarMenuEstoquesDinamicos(); renderPadEstoque(r.estoque.codigo); }
   else toast((r&&r.erro)||'Não foi possível criar o estoque.','error');
 }
