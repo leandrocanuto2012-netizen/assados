@@ -385,7 +385,7 @@ aside.sidebar{padding-bottom:64px}
 /* Master no acesso geral (22/12/2026): menu padronizado de consulta —
    nada do menu operacional da empresa. Dentro de empresa autorizada,
    o menu completo volta (tudo liberado). */
-body.master-geral .sidebar .menu-group:not([data-menu-master]), body.master-geral .nav-menu, body.master-geral [data-menu-operacional], body.master-geral #pdvUserNav, body.master-geral .top-icon{display:none!important}
+body.master-geral .sidebar .menu-group:not([data-menu-master]), body.master-geral .nav-menu, body.master-geral [data-menu-operacional], body.master-geral #pdvUserNav, body.master-geral .top-icon, body.master-geral #meetingDock{display:none!important}
 .sidebar .menu-group[data-menu-master]{display:none}
 body.master-geral .sidebar .menu-group[data-menu-master]{display:block}
 </style>
@@ -747,6 +747,8 @@ body.ceo-somente-leitura #content label{color:#6b7280}
         <div class="menu-item" onclick="irSecaoMaster('masterSecaoGrupos')"><i data-lucide="unlink"></i> Grupos / Desfazer grupo</div>
         <div class="menu-item" onclick="irSecaoMaster('masterSecaoBackup')"><i data-lucide="database-backup"></i> Backup</div>
         <div class="menu-item" onclick="irSecaoMaster('masterSecaoAcessos')"><i data-lucide="radio-tower"></i> Acessos por unidade/filial</div>
+        <div class="menu-item" onclick="window.open('https://sistemaedras.onrender.com/contrato-adesao','_blank','noopener')"><i data-lucide="file-signature"></i> Contratos de adesão</div>
+        <div class="menu-item" onclick="window.open('https://outlook.office.com/mail/','_blank','noopener')"><i data-lucide="mail"></i> Outlook</div>
         <div class="menu-item" onclick="limpezaTotalMaster()"><i data-lucide="trash-2"></i> Limpeza total</div>
       </div>
     </div>
@@ -19911,6 +19913,20 @@ function renderAuditoriaLocal(){
    pessoas vem do servidor já no escopo do papel (CEO: todos do grupo;
    restante da diretoria: só a diretoria; funcionário: só a empresa).
    O servidor impõe o mesmo escopo em DM/reunião/presença. */
+/* Meeting do master (Leandro 22/12/2026): fora de um ERP, no acesso
+   geral de consulta, o Meeting nem aparece — sem dock, sem presenca e
+   sem polling. So habilita dentro da empresa autorizada que ele abrir
+   (entrar/sair recarrega a pagina com acesso_geral atualizado). */
+function meetingHabilitado(){
+  try{
+    var u = (typeof currentUser !== 'undefined' && currentUser) || JSON.parse(localStorage.getItem('erp_user') || 'null');
+    return !(u && u.master && u.acesso_geral);
+  }catch(e){ return true; }
+}
+function removerDockMeeting(){
+  var d = document.getElementById('meetingDock');
+  if(d) d.remove();
+}
 function minhaRefMeeting(){
   var u = usuarioLocal();
   if(u.tipo_usuario==='diretoria') return 'D:' + (u.diretor_id||'');
@@ -19939,7 +19955,7 @@ function usuariosSistema(){
   }
   return lista;
 }
-function podeCriarMeeting(u){ u = u||usuarioLocal(); return u.tipo_usuario==='diretoria' || ehGerencial(u); }
+function podeCriarMeeting(u){ if(!meetingHabilitado()) return false; u = u||usuarioLocal(); return u.tipo_usuario==='diretoria' || ehGerencial(u); }
 function meetingsVisiveis(){
   var u = usuarioLocal();
   /* Com servidor ligado a lista já vem filtrada pelo escopo dele
@@ -19983,6 +19999,7 @@ function avisarRecadosNovos(dms, eu){
   avisos.slice(0, 3).forEach(function(x){ toastLocal('Recado de ' + x.autor + ': ' + String(x.texto||'').slice(0, 80)); });
 }
 async function carregarMeetingServidor(){
+  if(!meetingHabilitado()){ removerDockMeeting(); return false; }
   try{
     if(typeof servidorLigado==='function' && !servidorLigado()) return false;
     var r = await apiGET('/api/meetings');
@@ -20037,6 +20054,7 @@ async function criarMeeting(d){
   return m2;
 }
 async function enviarMensagemMeeting(meetId, texto){
+  if(!meetingHabilitado()) return false;
   var u = usuarioLocal();
   var m = state.meetings.find(function(x){ return x.id===meetId; });
   if(!m || !texto || !texto.trim()) return false;
@@ -20076,6 +20094,7 @@ function pessoaDmPorRef(ref){
   return {ref:ref, nome:ref, cargo:''};
 }
 async function enviarDM(para, texto){
+  if(!meetingHabilitado()) return false;
   var u = usuarioLocal();
   if(!para || !texto || !texto.trim()) return false;
   var paraRef = /^[FD]:/.test(String(para)) ? String(para) : '';
@@ -20109,6 +20128,7 @@ function renderMeetingPartes(){
   }
 }
 function renderMeeting(){
+  if(!meetingHabilitado()){ removerDockMeeting(); return; }
   renderMeetingPartes();
   /* v12: ao abrir a tela, busca as reuniões/mensagens do servidor para
      não mostrar só o que foi criado neste navegador. */
@@ -20118,6 +20138,7 @@ function renderMeeting(){
   var fa = $('mtgFormAviso'); if(fa) fa.style.display = podeCriarMeeting() ? 'none' : '';
 }
 function atualizarMeetingLeve(){
+  if(!meetingHabilitado()){ removerDockMeeting(); return; }
   var u = usuarioLocal();
   var lista = $('mtgLista');
   if(lista){
@@ -20173,6 +20194,7 @@ function atualizarMeetingLeve(){
 }
 /* ---- Presença + dock flutuante ("meetingzinho") ---- */
 function registrarPresencaAtual(){
+  if(!meetingHabilitado()){ removerDockMeeting(); return null; }
   var u = usuarioLocal();
   /* Multinegócio: com sessão, some a presença "Leandro (uso local)"
      registrada antes de o usuário da sessão carregar. */
@@ -20236,6 +20258,7 @@ function injetarCSSMeeting(){
   document.head.appendChild(st);
 }
 function criarDock(){
+  if(!meetingHabilitado()){ removerDockMeeting(); return; }
   /* Corretor/terceiro PJ não participa do Meeting da equipe. */
   try{ if(typeof ehCorretorFront==='function' && ehCorretorFront()){ var _d=document.getElementById('meetingDock'); if(_d) _d.remove(); return; } }catch(e){}
   if(document.getElementById('meetingDock')) return;
@@ -20338,6 +20361,7 @@ function salvarPosicaoDock(d){
   }catch(e){}
 }
 function renderDockLista(){
+  if(!meetingHabilitado()){ removerDockMeeting(); return; }
   var dock = document.getElementById('dockUsers');
   if(!dock) return;
   var u = usuarioLocal();
@@ -20381,6 +20405,7 @@ function renderDockMsgs(){
    endpoint existe (server-supabase.js) e a sincronização usa apiPOST/
    apiGET, com o token da sessão. */
 async function sincronizarPresencaServidor(){
+  if(!meetingHabilitado()){ removerDockMeeting(); return; }
   try{
     if(!servidorLigado() || typeof fetch === 'undefined') return;
     var u = usuarioLocal();
@@ -20435,6 +20460,7 @@ async function sincronizarPresencaServidor(){
   }catch(e){}
 }
 function inicializarMeetingEDock(){
+  if(!meetingHabilitado()){ removerDockMeeting(); return; }
   try{ criarDock(); }catch(e){}
   /* v12: com o servidor ligado, as reuniões vêm dele (carregarMeetingServidor)
      — a reunião de exemplo "Alinhamento semanal" só nasce quando NÃO há
@@ -20482,7 +20508,7 @@ function inicializarMeetingEDock(){
     state.auditoria.forEach(function(r){ enviarLogServidor(r); n++; });
     toastLocal(n + ' registro(s) de auditoria enviado(s) ao servidor (quando ligado).');
   });
-  try{ setInterval(function(){ try{ registrarPresencaAtual(); sincronizarPresencaServidor(); renderDockLista(); carregarMeetingServidor().then(function(){ try{ atualizarMeetingLeve(); }catch(e){} }); }catch(e){} }, 30000); }catch(e){}
+  try{ setInterval(function(){ if(!meetingHabilitado()){ removerDockMeeting(); return; } try{ registrarPresencaAtual(); sincronizarPresencaServidor(); renderDockLista(); carregarMeetingServidor().then(function(){ try{ atualizarMeetingLeve(); }catch(e){} }); }catch(e){} }, 30000); }catch(e){}
 }
 inicializarMeetingEDock();
 

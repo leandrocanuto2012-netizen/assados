@@ -62,6 +62,17 @@ test('Painel master: consulta, autorizacao, grupo, bloqueio, backup e acessos', 
   assert.ok(html.includes('renderMasterConsulta'), 'painel de consulta');
   assert.ok(html.includes('Relatório de acessos por unidade/filial'));
   assert.ok(html.includes('Backups disponíveis'));
+  // Contratos de adesao e Outlook no menu master (fora dos ERPs):
+  // reaproveitam o contrato do EDRAS e o Outlook ja existente, sem duplicar.
+  const menuMaster = html.slice(html.indexOf('data-menu-master'), html.indexOf('data-group="dash"'));
+  assert.ok(menuMaster.includes('Contratos de adesão') && menuMaster.includes('sistemaedras.onrender.com/contrato-adesao'), 'contratos de adesao no menu master');
+  assert.ok(menuMaster.includes('Outlook') && menuMaster.includes('outlook.office.com/mail'), 'Outlook no menu master');
+  assert.equal((html.match(/> Contratos de adesão</g) || []).length, 1, 'contratos de adesao sem duplicar');
+  assert.equal((menuMaster.match(/> Outlook</g) || []).length, 1, 'Outlook uma vez no menu master');
+  // Meeting do master: fora de um ERP nem aparece (sem dock/presenca/polling).
+  assert.ok(html.includes('body.master-geral #meetingDock'), 'dock do Meeting escondido no acesso geral');
+  assert.ok(html.includes('function meetingHabilitado()'), 'trava do Meeting do master');
+  assert.ok(html.includes("if(!meetingHabilitado()){ removerDockMeeting(); return; }"), 'Meeting nao inicializa fora de empresa');
 
   // Relatorio de acessos: so master, agregado sem nome/IP.
   let r = await api('/api/master/relatorio-acessos');
@@ -84,6 +95,10 @@ test('Painel master: consulta, autorizacao, grupo, bloqueio, backup e acessos', 
   assert.equal(r.json.master_sem_liberacao, true);
   r = await api('/api/produtos', { token: master });
   assert.equal(r.status, 403, 'operacional barrado no acesso geral');
+  r = await api('/api/meetings', { token: master });
+  assert.equal(r.status, 403, 'Meeting barrado fora de um ERP');
+  r = await api('/api/presenca', { token: master });
+  assert.equal(r.status, 403, 'presenca do Meeting barrada fora de um ERP');
 
   // Empresa autoriza: master entra com tudo liberado; sair revoga.
   r = await api('/api/admin/master-acesso', { method: 'POST', token: admA, body: { liberado: true } });
@@ -92,6 +107,10 @@ test('Painel master: consulta, autorizacao, grupo, bloqueio, backup e acessos', 
   assert.equal(r.json.sucesso, true, JSON.stringify(r.json));
   r = await api('/api/produtos', { token: master });
   assert.equal(r.status, 200, 'dentro da empresa autorizada tudo liberado: ' + JSON.stringify(r.json).slice(0, 200));
+  r = await api('/api/meetings', { token: master });
+  assert.equal(r.status, 200, 'Meeting habilitado dentro do ERP autorizado: ' + JSON.stringify(r.json).slice(0, 200));
+  r = await api('/api/presenca', { token: master });
+  assert.equal(r.status, 200, 'presenca do Meeting habilitada dentro do ERP: ' + JSON.stringify(r.json).slice(0, 200));
   r = await api('/api/master/voltar-geral', { method: 'POST', token: master, body: {} });
   assert.equal(r.json.sucesso, true, JSON.stringify(r.json));
   r = await api('/api/master/trocar-empresa', { method: 'POST', token: master, body: { empresa_id: idA } });
