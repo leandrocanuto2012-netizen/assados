@@ -93,4 +93,14 @@ test('limpeza total: só Assados fica, próxima empresa é a 2', async () => {
   // próxima empresa cadastrada nasce nº 2
   const cadNova = await api('/api/cadastro-empresa',{method:'POST',body:{nome_empresa:'Empresa Nova Dois',nome_adm:'Adm Novo',email:'novo@exemplo.com',matricula:'ADM-NOVO',senha:SENHA}});
   assert.equal(cadNova.json.empresa.id,2,JSON.stringify(cadNova.json));
+  // excluir ERP individual pelo painel master (acesso geral), sem
+  // liberação da empresa, com as três verificações (22/12/2026)
+  const exclSenhaErrada = await api('/api/plataforma/empresas/2/excluir',{method:'POST',token:tm,body:{senha_usuario:'errada-123',confirmacao_nome:'Empresa Nova Dois',confirmacao_texto:'EXCLUIR'}});
+  assert.equal(exclSenhaErrada.status,403,JSON.stringify(exclSenhaErrada.json));
+  const exclAssados = await api('/api/plataforma/empresas/1/excluir',{method:'POST',token:tm,body:{senha_usuario:SENHA,confirmacao_nome:'Assados Nobre',confirmacao_texto:'EXCLUIR'}});
+  assert.equal(exclAssados.status,403,'Assados nunca exclui: '+JSON.stringify(exclAssados.json));
+  const excl = await api('/api/plataforma/empresas/2/excluir',{method:'POST',token:tm,body:{senha_usuario:SENHA,confirmacao_nome:'Empresa Nova Dois',confirmacao_texto:'excluir'}});
+  assert.equal(excl.json.sucesso,true,JSON.stringify(excl.json));
+  const listaFinal = await api('/api/master/empresas',{token:tm});
+  assert.deepEqual(listaFinal.json.empresas.map(e=>e.empresa_id),[1],'só Assados resta');
 });

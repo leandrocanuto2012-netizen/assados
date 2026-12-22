@@ -3995,13 +3995,18 @@ function validarExclusaoEmpresa({ ehAdminGeralOk, senhaOk, empresa, empresaSessa
   const nomeDigitado = String(confirmacaoNome || '').trim().toLowerCase();
   const nomeEmpresa = String(empresa.nome || empresa.razao_social || '').trim().toLowerCase();
   if (!nomeDigitado || nomeDigitado !== nomeEmpresa) return { status: 400, erro: 'Digite o nome exato da empresa para confirmar a exclusão.' };
-  if (String(confirmacaoTexto || '').trim() !== 'EXCLUIR') return { status: 400, erro: 'Digite EXCLUIR para confirmar a exclusão.' };
+  if (String(confirmacaoTexto || '').trim().toUpperCase() !== 'EXCLUIR') return { status: 400, erro: 'Digite EXCLUIR para confirmar a exclusão.' };
   if (ponteAutorizada) return { status: 409, erro: 'Empresa com ponte EDRAS autorizada ativa: revogue a ponte antes de excluir.' };
   return null;
 }
 app.post('/api/plataforma/empresas/:id/excluir', async (req, res) => {
-  if (req.usuario && req.usuario.master === true && !liberacaoMasterEmpresa(Number(req.params.id))) {
-    return res.status(403).json({ sucesso: false, erro: 'Sem liberação ativa da empresa, o master não exclui a empresa. Peça ao ADM da empresa para liberar o suporte (LGPD).', master_sem_liberacao: true });
+  // Excluir ERP pelo painel master (acesso geral) é ato da plataforma
+  // com as três verificações — empresa de teste nunca libera suporte
+  // e a exclusão "não ia" (22/12/2026). Dentro da empresa visitada,
+  // sem liberação, continua recusado. Assados e master nunca excluem
+  // (validarExclusaoEmpresa).
+  if (req.usuario && req.usuario.master === true && req.usuario.acesso_geral !== true && !liberacaoMasterEmpresa(Number(req.params.id))) {
+    return res.status(403).json({ sucesso: false, erro: 'Sem liberação ativa da empresa, o master não exclui a empresa de dentro dela. Exclua pelo painel master ou peça ao ADM da empresa para liberar o suporte (LGPD).', master_sem_liberacao: true });
   }
   const empresa = empresaAssinaturaDe(Number(req.params.id));
   const b = req.body || {};
@@ -4031,25 +4036,37 @@ app.post('/api/plataforma/empresas/:id/excluir', async (req, res) => {
   const tabelas = [...TABELAS.filter(t => t !== 'empresas' && t !== 'auditoria_exclusoes' && !TABELAS_SEM_EMPRESA_ID.has(t)), 'controle_sistema'];
   const removidos = {};
   const falhas = [];
-  for (const tabela of tabelas) {
-    const linhas = Array.isArray(DB[tabela]) ? DB[tabela] : [];
-    const qtd = linhas.filter(r => r && Number(r.empresa_id) === empresaId).length;
-    if (USAR_SUPABASE) {
-      try {
-        const { error } = await supabase.from(tabela).delete().eq('empresa_id', empresaId);
-        if (error) {
-          // Coluna empresa_id inexistente = tabela global sem dado da
-          // empresa: pular (não é falha). Qualquer outro erro continua
-          // falha real, sem sucesso falso.
-          if (/empresa_id.*does not exist|column .*empresa_id/i.test(error.message || '')) continue;
-          falhas.push({ tabela, erro: erroCliente(error, 'Não foi possível concluir a operação. Tente novamente.') }); continue;
-        }
-      } catch (e) { falhas.push({ tabela, erro: erroCliente(e, 'Não foi possível concluir a operação. Tente novamente.') }); continue; }
-    }
-    // Memória só muda no que o banco confirmou (sem sucesso falso):
-    // tabela que falhou continua em memória e é reportada.
-    if (Array.isArray(DB[tabela])) DB[tabela] = DB[tabela].filter(r => !(r && Number(r.empresa_id) === empresaId));
-    if (qtd) removidos[tabela] = qtd;
+  const masterIdsExc = [...idsFuncionariosMaster()];
+  const linhaDoMasterExc = (tabela, r) => !!r && (
+    (tabela === 'funcionarios' && ehMasterFuncionario(r))
+    || (tabela === 'sessoes' && masterIdsExc.includes(String(r.funcionario_id))));
+  // Lotes paralelos (sequencial estourava o tempo da tela, 22/12).
+  for (let i = 0; i < tabelas.length; i += 8) {
+    await Promise.all(tabelas.slice(i, i + 8).map(async (tabela) => {
+      const linhas = Array.isArray(DB[tabela]) ? DB[tabela] : [];
+      const qtd = linhas.filter(r => r && Number(r.empresa_id) === empresaId && !linhaDoMasterExc(tabela, r)).length;
+      if (USAR_SUPABASE) {
+        try {
+          let consulta = supabase.from(tabela).delete().eq('empresa_id', empresaId);
+          if (tabela === 'funcionarios' && masterIdsExc.length)
+            consulta = consulta.not('id', 'in', '(' + masterIdsExc.map(id => '"' + String(id).replace(/"/g, '') + '"').join(',') + ')');
+          if (tabela === 'sessoes' && masterIdsExc.length)
+            consulta = consulta.or('funcionario_id.is.null,funcionario_id.not.in.(' + masterIdsExc.map(id => Number(id)).filter(Number.isFinite).join(',') + ')');
+          const { error } = await consulta;
+          if (error) {
+            // Coluna empresa_id inexistente = tabela global sem dado da
+            // empresa: pular (não é falha). Qualquer outro erro continua
+            // falha real, sem sucesso falso.
+            if (/empresa_id.*does not exist|column .*empresa_id/i.test(error.message || '')) return;
+            falhas.push({ tabela, erro: erroCliente(error, 'Não foi possível concluir a operação. Tente novamente.') }); return;
+          }
+        } catch (e) { falhas.push({ tabela, erro: erroCliente(e, 'Não foi possível concluir a operação. Tente novamente.') }); return; }
+      }
+      // Memória só muda no que o banco confirmou (sem sucesso falso):
+      // tabela que falhou continua em memória e é reportada.
+      if (Array.isArray(DB[tabela])) DB[tabela] = DB[tabela].filter(r => !(r && Number(r.empresa_id) === empresaId && !linhaDoMasterExc(tabela, r)));
+      if (qtd) removidos[tabela] = qtd;
+    }));
   }
   if (falhas.length) {
     console.error('[EXCLUIR-EMPRESA] Falhas parciais empresa', empresaId, falhas);
@@ -4059,10 +4076,11 @@ app.post('/api/plataforma/empresas/:id/excluir', async (req, res) => {
       falhas, removidos
     });
   }
-  // Sessões da empresa caem junto (memória + tabela sessoes já foi).
+  // Sessões da empresa caem junto (memória + tabela sessoes já foi);
+  // a sessão do master nunca cai.
   try {
     for (const [token, sessao] of SESSOES) {
-      if (sessao && Number(sessao.empresa_id) === empresaId) SESSOES.delete(token);
+      if (sessao && Number(sessao.empresa_id) === empresaId && !sessaoEhMasterServidor(sessao)) SESSOES.delete(token);
     }
   } catch (e) { console.error('[EXCLUIR-EMPRESA] sessões:', e.message); }
   if (USAR_SUPABASE) {
@@ -4096,7 +4114,7 @@ function validarExclusaoGrupo({ ehAdminGeralOk, senhaOk, grupo, confirmacaoNome,
   const nomeDigitado = String(confirmacaoNome || '').trim().toLowerCase();
   const nomeGrupo = String(grupo.nome || '').trim().toLowerCase();
   if (!nomeDigitado || nomeDigitado !== nomeGrupo) return { status: 400, erro: 'Digite o nome exato do grupo para confirmar a exclusão.' };
-  if (String(confirmacaoTexto || '').trim() !== 'EXCLUIR') return { status: 400, erro: 'Digite EXCLUIR para confirmar a exclusão.' };
+  if (String(confirmacaoTexto || '').trim().toUpperCase() !== 'EXCLUIR') return { status: 400, erro: 'Digite EXCLUIR para confirmar a exclusão.' };
   return null;
 }
 // Efeito em memória (puro, testável): desvincula empresas, remove

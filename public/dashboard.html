@@ -10979,6 +10979,28 @@ async function tiRemoverExcecaoHorario(id){
   }
 }
 
+// POST longo das exclusões do master (22/12/2026): a cascata varre
+// ~95 tabelas e o apiPOST abortava em 20s — excluir ERP "não ia".
+async function postExclusaoMaster(path, corpo, senha){
+  const headers = { 'Content-Type': 'application/json', 'X-Confirm-Password': senha };
+  if(currentSessionToken) headers.Authorization = 'Bearer ' + currentSessionToken;
+  let ctrl = null, timer = null;
+  if(typeof AbortController !== 'undefined'){ ctrl = new AbortController(); timer = setTimeout(function(){ try{ ctrl.abort(); }catch(e){} }, 300000); }
+  try{
+    const resp = await fetch(apiUrl(path), { method: 'POST', headers: headers, cache: 'no-store',
+      body: JSON.stringify(corpo), ...(ctrl ? { signal: ctrl.signal } : {}) });
+    if(timer) clearTimeout(timer);
+    const r = await resp.json().catch(function(){ return {}; });
+    if(resp.ok && r && r.sucesso) return r;
+    let msg = (r && r.erro) || ('Não foi possível excluir (HTTP ' + resp.status + ').');
+    if(r && Array.isArray(r.falhas) && r.falhas.length)
+      msg += ' Tabelas que falharam: ' + r.falhas.map(function(f){ return f.tabela + ' (' + (f.erro || '') + ')'; }).join('; ');
+    return { sucesso: false, erro: msg, empresas_desvinculadas: r && r.empresas_desvinculadas };
+  }catch(e){
+    if(timer) clearTimeout(timer);
+    return { sucesso: false, erro: 'A exclusão demorou ou a conexão caiu (' + ((e && e.message) || e) + '). Ela pode ter concluído no servidor: feche, recarregue o painel e confira se o ERP sumiu antes de tentar de novo.' };
+  }
+}
 // Exclusão de empresa (Admin Geral) com três verificações: senha do
 // ADM, nome exato da empresa e digitar EXCLUIR. O servidor confere
 // as três de novo — aqui só habilita o botão com tudo preenchido.
@@ -11002,15 +11024,16 @@ function excluirEmpresaAdminGeral(id, nome){
   const erroEl = overlay.querySelector('#excEmpresaErro');
   const btn = overlay.querySelector('#excEmpresaConfirmar');
   const conferir = function(){
-    btn.disabled = !(senhaEl.value && nomeEl.value.trim().toLowerCase() === String(nome).trim().toLowerCase() && textoEl.value.trim() === 'EXCLUIR');
+    btn.disabled = !(senhaEl.value && nomeEl.value.trim().toLowerCase() === String(nome).trim().toLowerCase() && textoEl.value.trim().toUpperCase() === 'EXCLUIR');
   };
   [senhaEl, nomeEl, textoEl].forEach(function(el){ el.addEventListener('input', conferir); });
   overlay.querySelector('#excEmpresaCancelar').onclick = function(){ overlay.remove(); };
   btn.onclick = async function(){
-    btn.disabled = true; erroEl.style.display = 'none';
-    const r = await apiPOST('/api/plataforma/empresas/' + id + '/excluir', {
+    btn.disabled = true; btn.textContent = 'Excluindo… não feche'; erroEl.style.display = 'none';
+    const r = await postExclusaoMaster('/api/plataforma/empresas/' + id + '/excluir', {
       senha_usuario: senhaEl.value, confirmacao_nome: nomeEl.value, confirmacao_texto: textoEl.value
-    });
+    }, senhaEl.value);
+    btn.textContent = 'Excluir empresa';
     if(r && r.sucesso){
       overlay.remove();
       toast(r.mensagem || 'Empresa excluída.');
@@ -11046,15 +11069,16 @@ function excluirGrupoAdminGeral(id, nome){
   const erroEl = overlay.querySelector('#excGrupoErro');
   const btn = overlay.querySelector('#excGrupoConfirmar');
   const conferir = function(){
-    btn.disabled = !(senhaEl.value && nomeEl.value.trim().toLowerCase() === String(nome).trim().toLowerCase() && textoEl.value.trim() === 'EXCLUIR');
+    btn.disabled = !(senhaEl.value && nomeEl.value.trim().toLowerCase() === String(nome).trim().toLowerCase() && textoEl.value.trim().toUpperCase() === 'EXCLUIR');
   };
   [senhaEl, nomeEl, textoEl].forEach(function(el){ el.addEventListener('input', conferir); });
   overlay.querySelector('#excGrupoCancelar').onclick = function(){ overlay.remove(); };
   btn.onclick = async function(){
-    btn.disabled = true; erroEl.style.display = 'none';
-    const r = await apiPOST('/api/plataforma/grupos/' + id + '/excluir', {
+    btn.disabled = true; btn.textContent = 'Excluindo… não feche'; erroEl.style.display = 'none';
+    const r = await postExclusaoMaster('/api/plataforma/grupos/' + id + '/excluir', {
       senha_usuario: senhaEl.value, confirmacao_nome: nomeEl.value, confirmacao_texto: textoEl.value
-    });
+    }, senhaEl.value);
+    btn.textContent = 'Excluir grupo';
     if(r && r.sucesso){
       overlay.remove();
       toast(r.mensagem || 'Grupo excluído.');
