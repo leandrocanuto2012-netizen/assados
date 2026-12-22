@@ -2841,6 +2841,124 @@ app.post('/api/carteira/infinitepay/webhook',(req,res)=>{
   res.json({sucesso:true,registrada:true});
 });
 
+
+// ===== FINANCEIRO: Banco/BACEN/IRPF/Recebíveis/Livro/LGPD (print EDRAS 22/12/2026) =====
+// Mesmos itens da central do EDRAS dentro do Financeiro de cada ERP,
+// reaproveitando Carteira LcA (conector banco), Contas a Receber,
+// Notas/Contabilidade e Conector IA — sem duplicar função. HONESTO:
+// sem consentimento LGPD registrado nada de BACEN/IRPF/recebíveis/
+// livro é gravado; arquivo sensível NÃO é enviado nem guardado (só o
+// nome e o resumo que o ADM/financeiro informa); nenhum status,
+// rating ou valor é inventado. Estado por empresa em
+// configuracoes_sistema (financeiro_integracoes_estado), mesma
+// permissão da Carteira (ADM + financeiro com permissão).
+function lerEstadoFinanceiroIntegracoes(empresaId){
+  const vazio={consentimentos:{bacen_open_finance:false,ecac_livro_irpf:false,recebiveis:false,por:null,em:null},bacen:null,irpf:null,recebiveis_config:null,livros:[],auditoria:[]};
+  try{ const b=configSistema('financeiro_integracoes_estado',empresaId); if(!b) return vazio; const e=JSON.parse(b);
+    return {consentimentos:{...vazio.consentimentos,...(e.consentimentos||{})},bacen:e.bacen||null,irpf:e.irpf||null,recebiveis_config:e.recebiveis_config||null,livros:Array.isArray(e.livros)?e.livros:[],auditoria:Array.isArray(e.auditoria)?e.auditoria:[]};
+  }catch(_){ return vazio; }
+}
+function salvarEstadoFinanceiroIntegracoes(empresaId,est,req,acao){
+  est.auditoria=[...(est.auditoria||[]),{acao,por:String((req.usuario&&(req.usuario.matricula||req.usuario.nome))||''),em:agora()}].slice(-200);
+  salvarConfigSistema('financeiro_integracoes_estado',JSON.stringify(est),empresaId);
+  saveDB(['configuracoes_sistema']);
+}
+function numeroFinanceiro(v,rotulo){
+  if(typeof v!=='number'||!Number.isFinite(v)||v<0||v>1e12) return {erro:rotulo+': informe um valor válido entre 0 e 1 trilhão.'};
+  return {valor:Math.round(v*100)/100};
+}
+function competenciaFinanceira(v,rotulo){
+  const t=String(v||'').trim();
+  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(t)) return {erro:rotulo+': informe a competência no formato AAAA-MM.'};
+  return {valor:t};
+}
+function nomeArquivoFinanceiro(v){
+  const t=String(v||'').trim().split(/[\\/]/).pop().slice(0,160);
+  return t||null;
+}
+app.get('/api/financeiro/integracoes',(req,res)=>{
+  const ctx=exigirCarteira(req,res); if(!ctx) return;
+  const {empresa}=ctx;
+  const est=lerEstadoFinanceiroIntegracoes(empresa.id);
+  const carteira=lerEstadoCarteira(empresa.id);
+  const hojeStr=hoje();
+  const receber=(DB.contas||[]).filter(c=>Number(c.empresa_id)===Number(empresa.id)&&String(c.tipo||'').toUpperCase()==='RECEBER'&&String(c.status||'').toUpperCase()==='ABERTO');
+  const valorAberto=c=>{ const v=Number(c.valor_aberto!=null?c.valor_aberto:c.valor); return Number.isFinite(v)&&v>0?v:0; };
+  const soma=lista=>Math.round(lista.reduce((s,c)=>s+valorAberto(c),0)*100)/100;
+  res.json({sucesso:true,integracoes:{
+    empresa:{id:empresa.id,nome:empresa.nome||empresa.nome_fantasia||('Empresa '+empresa.id)},
+    consentimentos:est.consentimentos,
+    banco:{cora:carteira.cora.status,asaas:carteira.asaas.status,infinitepay:carteira.infinitepay.status},
+    bacen:est.bacen,irpf:est.irpf,recebiveis_config:est.recebiveis_config,livros:est.livros,
+    recebiveis_erp:{quantidade:receber.length,total_aberto:soma(receber),vencidas_quantidade:receber.filter(c=>String(c.vencimento||'')<hojeStr).length,vencidas_total:soma(receber.filter(c=>String(c.vencimento||'')<hojeStr))},
+    livro_erp:{notas_fiscais:(DB.notas_fiscais||[]).filter(n=>Number(n.empresa_id)===Number(empresa.id)).length,lancamentos_contabeis:(DB.gestao_lancamentos_contabeis||[]).filter(n=>Number(n.empresa_id)===Number(empresa.id)).length},
+    auditoria:est.auditoria.slice(-30).reverse(),
+    aviso:'Sem consentimento e sem resumo registrado, BACEN/IRPF/recebíveis/livro ficam sem dados — nenhum valor ou status inventado. Arquivo sensível não é enviado nem guardado; fica só o nome e o resumo informado.'
+  }});
+});
+app.post('/api/financeiro/integracoes',(req,res)=>{
+  const ctx=exigirCarteira(req,res); if(!ctx) return;
+  const {empresa}=ctx; const b=req.body||{}; const secao=String(b.secao||'');
+  const est=lerEstadoFinanceiroIntegracoes(empresa.id);
+  const recusar=erro=>res.status(400).json({sucesso:false,erro});
+  if(secao==='consentimento'){
+    for(const campo of ['bacen_open_finance','ecac_livro_irpf','recebiveis']){
+      if(typeof b[campo]!=='boolean') return recusar('Consentimento '+campo+': informe true ou false.');
+    }
+    est.consentimentos={bacen_open_finance:b.bacen_open_finance,ecac_livro_irpf:b.ecac_livro_irpf,recebiveis:b.recebiveis,por:String(req.usuario.matricula||req.usuario.nome||''),em:agora()};
+    if(!b.bacen_open_finance) est.bacen=null;
+    if(!b.ecac_livro_irpf){ est.irpf=null; est.livros=[]; }
+    if(!b.recebiveis) est.recebiveis_config=null;
+    salvarEstadoFinanceiroIntegracoes(empresa.id,est,req,'consentimento_atualizado');
+    return res.json({sucesso:true,consentimentos:est.consentimentos,mensagem:'Consentimento LGPD registrado. Revogar apaga na hora o resumo daquela finalidade.'});
+  }
+  if(secao==='bacen'){
+    if(!est.consentimentos.bacen_open_finance) return res.status(403).json({sucesso:false,erro:'Sem consentimento LGPD para BACEN/Open Finance. Autorize na aba Termo & Auditoria LGPD antes de registrar.'});
+    const comp=competenciaFinanceira(b.competencia,'Competência do SCR'); if(comp.erro) return recusar(comp.erro);
+    const carteira=numeroFinanceiro(b.carteira_total,'Carteira total no SCR'); if(carteira.erro) return recusar(carteira.erro);
+    const vencido=numeroFinanceiro(b.vencido,'Valor vencido no SCR'); if(vencido.erro) return recusar(vencido.erro);
+    if(vencido.valor>carteira.valor) return recusar('Valor vencido não pode ser maior que a carteira total do SCR.');
+    if(typeof b.prejuizo_restritivo!=='boolean') return recusar('Prejuízo/restritivo: informe true ou false.');
+    if(!['registrato','scr','manual'].includes(String(b.fonte||''))) return recusar('Fonte do BACEN inválida: registrato, scr ou manual.');
+    est.bacen={competencia:comp.valor,carteira_total:carteira.valor,vencido:vencido.valor,prejuizo_restritivo:b.prejuizo_restritivo,fonte:b.fonte,arquivo_nome:nomeArquivoFinanceiro(b.arquivo_nome),por:String(req.usuario.matricula||''),em:agora()};
+    salvarEstadoFinanceiroIntegracoes(empresa.id,est,req,'bacen_registrado');
+    return res.json({sucesso:true,bacen:est.bacen,mensagem:'Resumo BACEN/SCR registrado para esta empresa.'});
+  }
+  if(secao==='irpf'){
+    if(!est.consentimentos.ecac_livro_irpf) return res.status(403).json({sucesso:false,erro:'Sem consentimento LGPD para e-CAC/Livro/IRPF. Autorize na aba Termo & Auditoria LGPD antes de registrar.'});
+    const ano=Number(b.ano);
+    if(!Number.isInteger(ano)||ano<2000||ano>new Date().getFullYear()+1) return recusar('Ano do IRPF inválido.');
+    const patrimonio=numeroFinanceiro(b.patrimonio_declarado,'Patrimônio declarado no IRPF'); if(patrimonio.erro) return recusar(patrimonio.erro);
+    const renda=numeroFinanceiro(b.renda_anual,'Renda anual do IRPF'); if(renda.erro) return recusar(renda.erro);
+    est.irpf={ano,patrimonio_declarado:patrimonio.valor,renda_anual:renda.valor,arquivo_nome:nomeArquivoFinanceiro(b.arquivo_nome),por:String(req.usuario.matricula||''),em:agora()};
+    salvarEstadoFinanceiroIntegracoes(empresa.id,est,req,'irpf_registrado');
+    return res.json({sucesso:true,irpf:est.irpf,mensagem:'Resumo IRPF & Carteira registrado. O arquivo da declaração não foi guardado.'});
+  }
+  if(secao==='recebiveis'){
+    if(!est.consentimentos.recebiveis) return res.status(403).json({sucesso:false,erro:'Sem consentimento LGPD para agenda de recebíveis. Autorize na aba Termo & Auditoria LGPD antes de registrar.'});
+    if(!['cerc','cip','outra'].includes(String(b.registradora||''))) return recusar('Registradora inválida: cerc, cip ou outra.');
+    const comp=competenciaFinanceira(b.competencia,'Competência da agenda'); if(comp.erro) return recusar(comp.erro);
+    const agenda=numeroFinanceiro(b.agenda_total,'Agenda total de recebíveis'); if(agenda.erro) return recusar(agenda.erro);
+    est.recebiveis_config={registradora:b.registradora,competencia:comp.valor,agenda_total:agenda.valor,arquivo_nome:nomeArquivoFinanceiro(b.arquivo_nome),por:String(req.usuario.matricula||''),em:agora()};
+    salvarEstadoFinanceiroIntegracoes(empresa.id,est,req,'recebiveis_registrado');
+    return res.json({sucesso:true,recebiveis_config:est.recebiveis_config,mensagem:'Agenda de recebíveis registrada. As contas a receber do ERP continuam na tela Contas.'});
+  }
+  if(secao==='livro'){
+    if(!est.consentimentos.ecac_livro_irpf) return res.status(403).json({sucesso:false,erro:'Sem consentimento LGPD para e-CAC/Livro/IRPF. Autorize na aba Termo & Auditoria LGPD antes de registrar.'});
+    if(!['livro_caixa','sped_ecd','sped_efd','livro_iss'].includes(String(b.tipo||''))) return recusar('Tipo de livro inválido.');
+    const compTxt=String(b.competencia||'').trim();
+    if(!/^\d{4}(-(0[1-9]|1[0-2]))?$/.test(compTxt)) return recusar('Competência do livro: informe AAAA ou AAAA-MM.');
+    if(!['nao_iniciado','escriturado','transmitido','sincronizado'].includes(String(b.situacao||''))) return recusar('Situação do livro inválida.');
+    const registro={tipo:b.tipo,competencia:compTxt,situacao:b.situacao,arquivo_nome:nomeArquivoFinanceiro(b.arquivo_nome),por:String(req.usuario.matricula||''),em:agora()};
+    const i=est.livros.findIndex(l=>l.tipo===registro.tipo&&l.competencia===registro.competencia);
+    if(i>=0) est.livros[i]=registro; else est.livros.push(registro);
+    est.livros=est.livros.slice(-120);
+    salvarEstadoFinanceiroIntegracoes(empresa.id,est,req,'livro_registrado');
+    return res.json({sucesso:true,livro:registro,livros:est.livros,mensagem:'Livro eletrônico registrado nesta competência (repetir atualiza, não duplica).'});
+  }
+  return recusar('Seção inválida: consentimento, bacen, irpf, recebiveis ou livro.');
+});
+
 // Resumo para banner/login: qualquer usuário logado vê a situação da
 // própria empresa (sem chave Pix nem histórico — isso é do ADM).
 app.get('/api/assinatura/resumo', (req, res) => {
