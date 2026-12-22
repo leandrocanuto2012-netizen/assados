@@ -9407,6 +9407,7 @@ function desenharCandidatosRecrutamento(){
       + '<div class="form-group"><label>Contato</label><div>' + (c.validacao && c.validacao.status === 'pendente' ? 'aguardando confirmação (2 etapas)' : 'confirmado') + '</div></div>'
       + (c.funcionario_matricula ? '<div class="form-group"><label>Funcionário</label><div>matrícula ' + escR(c.funcionario_matricula) + '</div></div>' : '')
       + '</div>'
+      + (c.observacao_candidato ? '<p><strong>Observação do candidato:</strong> ' + escR(c.observacao_candidato).replace(/\n/g,'<br>') + '</p>' : '')
       + (c.curriculo_texto ? '<details><summary>Currículo (texto)</summary><p class="card-sub">' + escR(c.curriculo_texto).replace(/\n/g,'<br>') + '</p></details>' : '')
       + (c.curriculo_arquivo ? '<p><a href="/api/recrutamento/candidatos/' + c.id + '/curriculo" target="_blank" rel="noopener">Baixar currículo: ' + escR(c.curriculo_arquivo.nome) + '</a></p>' : '')
       + ((c.documentos || []).length ? '<p>Documentos: ' + c.documentos.map(d => '<a href="/api/recrutamento/candidatos/' + c.id + '/documentos/' + d.id + '" target="_blank" rel="noopener">' + escR(d.nome) + '</a>').join(' · ') + '</p>' : '')

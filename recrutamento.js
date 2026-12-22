@@ -269,6 +269,31 @@ function validarContaCandidato(corpo) {
   return { conta: { nome: nomeR.valor, email, telefone: telR.valor, senha: c.senha } };
 }
 
+// Alterar meus dados (Leandro 21/12): candidato edita nome, telefone,
+// e-mail e observação na própria conta/área. Tipo errado não coage.
+function validarEdicaoDadosCandidato(corpo, atual) {
+  const c = (corpo && typeof corpo === 'object' && !Array.isArray(corpo)) ? corpo : null;
+  if (!c) return { erro: 'Informe os dados que você quer alterar.' };
+  const base = atual || {};
+  const campos = {};
+  for (const [campo, rotulo, max, baseValor] of [
+    ['nome', 'Nome completo', 160, base.nome],
+    ['email', 'E-mail', 254, base.email],
+    ['telefone', 'Telefone', 30, base.telefone],
+    ['observacao', 'Observação', 1000, base.observacao !== undefined ? base.observacao : base.observacao_candidato]
+  ]) {
+    if (typeof c[campo] === 'string' && c[campo].trim().length > max) return { erro: rotulo + ' muito longo — máximo de ' + max + ' caracteres.' };
+    const r = campoTexto(c, campo, rotulo, max, baseValor);
+    if (r.erro) return r;
+    campos[campo] = r.valor;
+  }
+  if (campos.nome.length < 3) return { erro: 'Informe seu nome completo.' };
+  campos.email = campos.email.toLowerCase();
+  if (!emailValido(campos.email)) return { erro: 'Informe um e-mail válido (ex.: nome@empresa.com).' };
+  if (campos.telefone && !telefoneValido(campos.telefone)) return { erro: 'Telefone inválido — informe DDD + número (ex.: (41) 99999-9999) ou deixe em branco.' };
+  return { dados: campos };
+}
+
 function validarCandidatura(corpo) {
   const c = (corpo && typeof corpo === 'object' && !Array.isArray(corpo)) ? corpo : null;
   if (!c) return { erro: 'Informe seus dados para se candidatar.' };
@@ -427,4 +452,4 @@ function perfilContratacao(cargoVaga, cargoCadastrado) {
   }
   return { role: 'funcionario', nivel_permissao: 1 };
 }
-module.exports = { ETAPAS_PADRAO, TIPOS_VAGA, LIMITES, TESTE_EXEMPLO, estadoPadrao, normalizarEstado, novoId, texto, emailValido, telefoneValido, digitosTelefone, chaveTexto, validarVaga, vagaAberta, fluxoVaga, validarProcesso, vagaPublica, vagaDuplicada, testeDuplicado, validarContaCandidato, validarCandidatura, validarTeste, perguntasParaCandidato, corrigir, tokenHash, novoToken, auditar, liberacaoRhDe, perfilContratacao };
+module.exports = { ETAPAS_PADRAO, TIPOS_VAGA, LIMITES, TESTE_EXEMPLO, estadoPadrao, normalizarEstado, novoId, texto, emailValido, telefoneValido, digitosTelefone, chaveTexto, validarVaga, vagaAberta, fluxoVaga, validarProcesso, vagaPublica, vagaDuplicada, testeDuplicado, validarContaCandidato, validarEdicaoDadosCandidato, validarCandidatura, validarTeste, perguntasParaCandidato, corrigir, tokenHash, novoToken, auditar, liberacaoRhDe, perfilContratacao };

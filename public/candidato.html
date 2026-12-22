@@ -7,7 +7,7 @@
 <style>
 body{font-family:system-ui,Arial,sans-serif;background:#eaf3fe;color:#12233d;margin:0;padding:20px}
 .wrap{max-width:760px;margin:0 auto}.card{background:#fff;border-radius:14px;padding:18px;margin:14px 0;box-shadow:0 2px 10px rgba(0,0,0,.08)}
-button{background:#0b5cad;color:#fff;border:0;border-radius:9px;padding:11px 18px;font-weight:700;cursor:pointer;margin-top:10px}
+input,textarea{width:100%;box-sizing:border-box;padding:10px;border:1px solid #c9d6ea;border-radius:8px;margin:4px 0 8px}button{background:#0b5cad;color:#fff;border:0;border-radius:9px;padding:11px 18px;font-weight:700;cursor:pointer;margin-top:10px}
 .meta{color:#48607f}label{display:block;margin:8px 0}
 </style>
 </head>
@@ -25,6 +25,12 @@ async function carregar(){
     + '<p><strong>Vaga:</strong> ' + esc(r.vaga ? r.vaga.cargo : '—') + '<br><strong>Status:</strong> ' + esc(r.candidato.etapa_rotulo)
     + (r.candidato.validacao === 'pendente' ? '<br><strong>Confirmação pendente:</strong> confirme o código enviado ao seu contato (ou aguarde a validação do RH).' : '') + '</p>'
     + '<p class="meta">Etapas: ' + r.etapas.map(e => esc(e.rotulo)).join(' → ') + '</p>'
+    + '<h2>Alterar meus dados</h2>'
+    + '<label>Nome completo *<input id="dNome" maxlength="160" value="' + esc(r.candidato.nome) + '"></label>'
+    + '<label>E-mail *<input id="dEmail" type="email" maxlength="254" value="' + esc(r.candidato.email) + '"></label>'
+    + '<label>Telefone / WhatsApp<input id="dTelefone" maxlength="30" placeholder="(41) 99999-9999" value="' + esc(r.candidato.telefone || '') + '"></label>'
+    + '<label>Observação<textarea id="dObservacao" rows="3" maxlength="1000" placeholder="Ex.: melhor horário para contato, disponibilidade…">' + esc(r.candidato.observacao || '') + '</textarea></label>'
+    + '<button onclick="salvarMeusDados()">Salvar meus dados</button><p id="msgDados" style="font-weight:600"></p>'
     + '<h2>Meus testes</h2>'
     + (r.testes.length ? r.testes.map(t => '<p>' + esc(t.teste_titulo) + ' — ' + esc(t.status)
         + (t.status === 'respondido' && t.nota !== null ? ' · nota ' + t.nota : '')
@@ -40,6 +46,14 @@ async function carregar(){
     + '<p class="meta">Desligar vale na hora: desmarque tudo e salve. Se o canal não estiver configurado na empresa, o aviso fica registrado aqui sem fingir envio.</p>'
     + (r.avisos.length ? '<h2>Avisos registrados</h2>' + r.avisos.map(a => '<p class="meta">' + esc(a.titulo) + ' — ' + esc(a.status) + (a.motivo ? ' (' + esc(a.motivo) + ')' : '') + '</p>').join('') : '');
 }
+async function salvarMeusDados(){
+  const r = await fetch('/api/publico/candidato/' + encodeURIComponent(token) + '/meus-dados',
+    { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ nome: document.getElementById('dNome').value, email: document.getElementById('dEmail').value, telefone: document.getElementById('dTelefone').value, observacao: document.getElementById('dObservacao').value }) }).then(x => x.json()).catch(() => null);
+  document.getElementById('msgDados').textContent = (r && (r.mensagem || r.erro)) || 'Não foi possível salvar seus dados.';
+  if(r && r.sucesso) setTimeout(carregar, 800);
+}
+
 async function salvarNotif(){
   const novas = document.getElementById('nNovas').checked, status = document.getElementById('nStatus').checked;
   const r = await fetch('/api/publico/candidato/' + encodeURIComponent(token) + '/notificacoes',

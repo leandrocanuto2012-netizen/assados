@@ -300,6 +300,8 @@ const ROTAS_PUBLICAS = [
   { metodo: 'POST', re: /^\/api\/publico\/vagas\/[^/]+\/candidato\/conta$/ },
   { metodo: 'POST', re: /^\/api\/publico\/vagas\/[^/]+\/candidato\/entrar$/ },
   { metodo: 'GET', re: /^\/api\/publico\/vagas\/[^/]+\/candidato\/minhas-candidaturas$/ },
+  { metodo: 'POST', re: /^\/api\/publico\/vagas\/[^/]+\/candidato\/meus-dados$/ },
+  { metodo: 'POST', re: /^\/api\/publico\/candidato\/[^/]+\/meus-dados$/ },
   { metodo: 'GET', re: /^\/api\/publico\/candidato\/[^/]+$/ },
   { metodo: 'POST', re: /^\/api\/publico\/candidato\/[^/]+\/notificacoes$/ },
   { metodo: 'POST', re: /^\/api\/publico\/candidato\/[^/]+\/documentos$/ },

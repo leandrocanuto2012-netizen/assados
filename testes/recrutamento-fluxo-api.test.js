@@ -193,13 +193,46 @@ test('fluxo recrutamento: vaga -> processo -> teste -> visualizar, datas inicio/
   const minhas2 = await api('/api/publico/vagas/' + empresaId + '/candidato/minhas-candidaturas', { headers: { 'x-candidato-token': conta2.json.token_candidato } });
   assert.deepEqual(minhas2.json.candidaturas, []);
   assert.equal((await api('/api/publico/vagas/' + empresaId + '/candidato/minhas-candidaturas')).status, 401);
+  // Alterar meus dados: telefone/e-mail/observacao, duplicado e permissao.
+  const meusDados = '/api/publico/vagas/' + empresaId + '/candidato/meus-dados';
+  assert.equal((await api(meusDados, { method: 'POST', body: { telefone: '(41) 98888-0001' } })).status, 401);
+  assert.equal((await api(meusDados, { method: 'POST', headers: { 'x-candidato-token': tokCand }, body: { observacao: {} } })).status, 400);
+  assert.equal((await api(meusDados, { method: 'POST', headers: { 'x-candidato-token': tokCand }, body: { email: 'invalido' } })).status, 400);
+  assert.equal((await api(meusDados, { method: 'POST', headers: { 'x-candidato-token': tokCand }, body: { telefone: '123' } })).status, 400);
+  assert.equal((await api(meusDados, { method: 'POST', headers: { 'x-candidato-token': tokCand }, body: { nome: '  ' } })).status, 400);
+  assert.equal((await api(meusDados, { method: 'POST', headers: { 'x-candidato-token': tokCand }, body: { email: 'beto.cand@exemplo.com' } })).status, 409);
+  minhas = await api('/api/publico/vagas/' + empresaId + '/candidato/minhas-candidaturas', { headers: { 'x-candidato-token': tokCand } });
+  assert.equal(minhas.json.conta.email, 'ana.cand@exemplo.com');
+  const areaToken = String(minhas.json.candidaturas[0].area_candidato || '').split('/')[2];
+  assert.ok(areaToken);
+  const editado = await api(meusDados, { method: 'POST', headers: { 'x-candidato-token': tokCand }, body: { email: 'ana.nova@exemplo.com', telefone: '(41) 98888-0001', observacao: 'Prefiro contato a tarde.' } });
+  assert.equal(editado.json.sucesso, true, JSON.stringify(editado.json));
+  assert.equal(editado.json.conta.email, 'ana.nova@exemplo.com');
+  assert.equal(editado.json.candidaturas_atualizadas, 1);
+  assert.equal((await api('/api/publico/vagas/' + empresaId + '/candidato/entrar', { method: 'POST', body: { email: 'ana.cand@exemplo.com', senha: 'senha-ana-123' } })).status, 401);
+  assert.equal((await api('/api/publico/vagas/' + empresaId + '/candidato/entrar', { method: 'POST', body: { email: 'ana.nova@exemplo.com', senha: 'senha-ana-123' } })).json.sucesso, true);
+  const resumoEdit = await api('/api/recrutamento', { token });
+  const anaEdit = resumoEdit.json.recrutamento.candidatos.find(c => c.email === 'ana.nova@exemplo.com');
+  assert.ok(anaEdit); assert.equal(anaEdit.telefone, '(41) 98888-0001');
+  assert.equal(anaEdit.observacao_candidato, 'Prefiro contato a tarde.');
+  // Area do candidato (link) tambem altera; token errado 404.
+  assert.equal((await api('/api/publico/candidato/token-errado/meus-dados', { method: 'POST', body: { telefone: '(41) 97777-0001' } })).status, 404);
+  const editadoArea = await api('/api/publico/candidato/' + areaToken + '/meus-dados', { method: 'POST', body: { telefone: '(41) 97777-0001', observacao: 'Disponivel sabado.' } });
+  assert.equal(editadoArea.json.sucesso, true, JSON.stringify(editadoArea.json));
+  const area = await api('/api/publico/candidato/' + areaToken);
+  assert.equal(area.json.candidato.telefone, '(41) 97777-0001');
+  assert.equal(area.json.candidato.observacao, 'Disponivel sabado.');
+  assert.equal(area.json.candidato.email, 'ana.nova@exemplo.com');
   // Tela separada bonitinha + exemplo visivel + aplicar direto do teste criado.
   const dash = fs.readFileSync(path.join(RAIZ, 'public/dashboard.html'), 'utf8');
   for (const trecho of ['4 · Candidatos e acompanhamento', 'Exemplo de como fazer um teste', 'Preencher formulário com este exemplo', 'Testes criados — aplicar', 'Aplicar este teste', 'aplicarTesteDiretoRecrutamento']) assert.ok(dash.includes(trecho), trecho);
   const vagasHtml = fs.readFileSync(path.join(RAIZ, 'public/vagas.html'), 'utf8');
   assert.ok(vagasHtml.includes('Minhas candidaturas — acompanhamento'));
+  for (const trecho of ['Alterar meus dados', 'salvarMeusDados', 'candidato/meus-dados']) assert.ok(vagasHtml.includes(trecho), trecho);
+  const candidatoHtml = fs.readFileSync(path.join(RAIZ, 'public/candidato.html'), 'utf8');
+  for (const trecho of ['Alterar meus dados', 'salvarMeusDados', '/meus-dados']) assert.ok(candidatoHtml.includes(trecho), trecho);
   const resumo3 = await api('/api/recrutamento', { token });
-  const ana = resumo3.json.recrutamento.candidatos.find(c => c.email === 'ana.cand@exemplo.com');
+  const ana = resumo3.json.recrutamento.candidatos.find(c => c.email === 'ana.nova@exemplo.com');
   assert.ok(ana);
   assert.equal((await api('/api/recrutamento/aplicacoes', { method: 'POST', token, body: { candidato_id: '', teste_id: exemplo.json.teste.id } })).status, 400);
   const aplicacao = await api('/api/recrutamento/aplicacoes', { method: 'POST', token, body: { candidato_id: ana.id, teste_id: exemplo.json.teste.id, prazo_dias: 7 } });

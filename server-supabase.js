@@ -20880,7 +20880,30 @@ function novaSessaoCandidato(conta) {
   conta.sessoes = [...(conta.sessoes || []).filter(x => !x.expira_em || x.expira_em >= agora()), { hash: recrutamento.tokenHash(token), criada_em: agora(), expira_em: new Date(Date.now() + 30 * 86400000).toISOString() }].slice(-5);
   return token;
 }
-function contaCandidatoPublica(conta) { return { id: conta.id, nome: conta.nome, email: conta.email, telefone: conta.telefone || '' }; }
+function contaCandidatoPublica(conta) { return { id: conta.id, nome: conta.nome, email: conta.email, telefone: conta.telefone || '', observacao: conta.observacao || '' }; }
+// Alterar meus dados: atualiza a conta e todas as candidaturas dela
+// (nome/e-mail/telefone/observação). E-mail de outra conta/candidato
+// nesta empresa é duplicado (409) e nada muda.
+function aplicarDadosCandidato(estado, conta, dados, candidatoAlvoId) {
+  const emailAntigo = conta ? conta.email : null;
+  const outraConta = (estado.contas_candidato || []).some(c => c.email === dados.email && (!conta || c.id !== conta.id));
+  const outroCandidato = estado.candidatos.some(c => c.email === dados.email
+    && c.id !== candidatoAlvoId && (!conta || c.conta_id !== conta.id) && c.email !== emailAntigo);
+  if (outraConta || outroCandidato) return { erro: 'Já existe uma conta/candidatura com este e-mail nesta empresa. Use outro e-mail ou entre na conta dele.', status: 409 };
+  if (conta) Object.assign(conta, { nome: dados.nome, email: dados.email, telefone: dados.telefone, observacao: dados.observacao, atualizado_em: agora() });
+  let atualizadas = 0;
+  estado.candidatos.forEach(c => {
+    const daConta = conta && (c.conta_id === conta.id || (emailAntigo && c.email === emailAntigo && !c.conta_id));
+    if (!daConta && c.id !== candidatoAlvoId) return;
+    if (conta && !c.conta_id) c.conta_id = conta.id;
+    Object.assign(c, { nome: dados.nome, email: dados.email, telefone: dados.telefone, observacao_candidato: dados.observacao, atualizado_em: agora() });
+    c.historico = c.historico || [];
+    c.historico.push({ em: agora(), ator: null, acao: 'dados_atualizados', detalhe: 'Candidato alterou os próprios dados (nome/e-mail/telefone/observação).' });
+    atualizadas++;
+  });
+  recrutamento.auditar(estado, null, 'dados_candidato_atualizados', conta ? conta.id : candidatoAlvoId, agora());
+  return { atualizadas };
+}
 app.post('/api/publico/vagas/:empresa/candidato/conta', async (req, res) => {
   const empresaId = resolverEmpresaLoja(req.params.empresa);
   if (!empresaId) return res.status(404).json({ sucesso: false, erro: 'Empresa não encontrada.' });
@@ -20936,6 +20959,27 @@ app.get('/api/publico/vagas/:empresa/candidato/minhas-candidaturas', (req, res) 
   }).reverse();
   res.json({ sucesso: true, empresa_nome: nomePublicoEmpresa(empresaId), conta: contaCandidatoPublica(conta), candidaturas });
 });
+app.post('/api/publico/vagas/:empresa/candidato/meus-dados', async (req, res) => {
+  const empresaId = resolverEmpresaLoja(req.params.empresa);
+  if (!empresaId) return res.status(404).json({ sucesso: false, erro: 'Empresa não encontrada.' });
+  const token = tokenCandidatoDe(req);
+  const contaSessao = contaCandidatoPorToken(lerEstadoRecrutamento(empresaId), token);
+  if (!contaSessao) return res.status(401).json({ sucesso: false, erro: 'Entre como candidato para alterar seus dados.' });
+  const validacao = recrutamento.validarEdicaoDadosCandidato(req.body || {}, contaSessao);
+  if (validacao.erro) return res.status(400).json({ sucesso: false, erro: validacao.erro });
+  try {
+    const r = await mutarEstadoRecrutamento(empresaId, (estado) => {
+      const conta = contaCandidatoPorToken(estado, token);
+      if (!conta) return { erro: 'Entre como candidato para alterar seus dados.', status: 401 };
+      const aplicado = aplicarDadosCandidato(estado, conta, validacao.dados, null);
+      if (aplicado.erro) return aplicado;
+      return { estado, mensagem: 'Seus dados foram atualizados.', extra: { conta: contaCandidatoPublica(conta), candidaturas_atualizadas: aplicado.atualizadas } };
+    });
+    if (r && r.erro) return res.status(r.status || 400).json({ sucesso: false, erro: r.erro });
+    return res.json({ sucesso: true, mensagem: r.mensagem, ...(r.extra || {}) });
+  } catch (e) { return res.status(503).json({ sucesso: false, erro: 'Não foi possível salvar seus dados agora. Tente de novo.' }); }
+});
+
 app.post('/api/publico/vagas/:empresa/:vagaId/candidatar', async (req, res) => {
   const empresaId = resolverEmpresaLoja(req.params.empresa);
   if (!empresaId) return res.status(404).json({ sucesso: false, erro: 'Empresa não encontrada.' });
@@ -21191,7 +21235,7 @@ app.get('/api/publico/candidato/:token', (req, res) => {
   const etapa = estado.etapas.find(e => e.id === cand.etapa);
   res.json({
     sucesso: true, empresa_nome: nomePublicoEmpresa(achado.empresaId),
-    candidato: { nome: cand.nome, email: cand.email, situacao: cand.situacao || 'em_processo', banco_talentos: cand.banco_talentos || { opt_in: false }, etapa: cand.etapa, etapa_rotulo: etapa ? etapa.rotulo : cand.etapa, validacao: cand.validacao ? cand.validacao.status : 'confirmado', criado_em: cand.criado_em },
+    candidato: { nome: cand.nome, email: cand.email, telefone: cand.telefone || '', observacao: cand.observacao_candidato || '', situacao: cand.situacao || 'em_processo', banco_talentos: cand.banco_talentos || { opt_in: false }, etapa: cand.etapa, etapa_rotulo: etapa ? etapa.rotulo : cand.etapa, validacao: cand.validacao ? cand.validacao.status : 'confirmado', criado_em: cand.criado_em },
     vaga: vaga ? recrutamento.vagaPublica(vaga) : null,
     etapas: estado.etapas,
     testes: estado.aplicacoes.filter(a => a.candidato_id === cand.id).map(a => {
@@ -21202,6 +21246,25 @@ app.get('/api/publico/candidato/:token', (req, res) => {
     avisos: (cand.avisos || []).slice(-20).reverse()
   });
 });
+app.post('/api/publico/candidato/:token/meus-dados', async (req, res) => {
+  const achado = localizarCandidatoPorToken(req.params.token);
+  if (!achado) return res.status(404).json({ sucesso: false, erro: 'Área do candidato não encontrada.' });
+  const validacao = recrutamento.validarEdicaoDadosCandidato(req.body || {}, achado.cand);
+  if (validacao.erro) return res.status(400).json({ sucesso: false, erro: validacao.erro });
+  try {
+    const r = await mutarEstadoRecrutamento(achado.empresaId, (estado) => {
+      const cand = estado.candidatos.find(c => c.id === achado.cand.id);
+      if (!cand) return { erro: 'Candidato não encontrado.', status: 404 };
+      const conta = cand.conta_id ? (estado.contas_candidato || []).find(c => c.id === cand.conta_id) : null;
+      const aplicado = aplicarDadosCandidato(estado, conta || null, validacao.dados, cand.id);
+      if (aplicado.erro) return aplicado;
+      return { estado, mensagem: 'Seus dados foram atualizados.', extra: { candidato: { nome: cand.nome, email: cand.email, telefone: cand.telefone || '', observacao: cand.observacao_candidato || '' }, candidaturas_atualizadas: aplicado.atualizadas } };
+    });
+    if (r && r.erro) return res.status(r.status || 400).json({ sucesso: false, erro: r.erro });
+    return res.json({ sucesso: true, mensagem: r.mensagem, ...(r.extra || {}) });
+  } catch (e) { return res.status(503).json({ sucesso: false, erro: 'Não foi possível salvar seus dados agora. Tente de novo.' }); }
+});
+
 app.post('/api/publico/candidato/:token/notificacoes', async (req, res) => {
   const achado = localizarCandidatoPorToken(req.params.token);
   if (!achado) return res.status(404).json({ sucesso: false, erro: 'Área do candidato não encontrada.' });

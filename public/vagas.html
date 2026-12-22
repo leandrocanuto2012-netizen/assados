@@ -29,8 +29,14 @@ const tokenCandidato = () => localStorage.getItem(chaveToken) || '';
 function desenharConta(){
   const box = document.getElementById('contaBox');
   if(contaAtual){
-    box.innerHTML = '<h2>Você entrou como candidato</h2><p class="meta">' + esc(contaAtual.nome) + ' · ' + esc(contaAtual.email) + '</p>'
-      + '<button type="button" onclick="carregarMinhas()">Minhas candidaturas</button> <button type="button" onclick="sairCandidato()">Sair</button>';
+    box.innerHTML = '<h2>Você entrou como candidato</h2><p class="meta">' + esc(contaAtual.nome) + ' · ' + esc(contaAtual.email) + (contaAtual.telefone ? ' · ' + esc(contaAtual.telefone) : '') + '</p>'
+      + '<button type="button" onclick="carregarMinhas()">Minhas candidaturas</button> <button type="button" onclick="sairCandidato()">Sair</button>'
+      + '<h3>Alterar meus dados</h3><form onsubmit="return salvarMeusDados(event)"><div class="grid">'
+      + '<div><label>Nome completo *</label><input name="nome" required maxlength="160" value="' + esc(contaAtual.nome) + '"></div>'
+      + '<div><label>E-mail *</label><input name="email" type="email" required maxlength="254" value="' + esc(contaAtual.email) + '"></div>'
+      + '<div><label>Telefone / WhatsApp</label><input name="telefone" maxlength="30" placeholder="(41) 99999-9999" value="' + esc(contaAtual.telefone || '') + '"></div></div>'
+      + '<label>Observação</label><textarea name="observacao" rows="3" maxlength="1000" placeholder="Ex.: melhor horário para contato, disponibilidade…">' + esc(contaAtual.observacao || '') + '</textarea>'
+      + '<button type="submit">Salvar meus dados</button><div class="msg" id="msgMeusDados"></div></form>';
     return;
   }
   box.innerHTML = `<h2>Conta do candidato</h2><div class="conta-grid">
@@ -54,6 +60,12 @@ async function entrarCandidato(ev){ ev.preventDefault(); const f=ev.target,msg=d
   const r=await fetch('/api/publico/vagas/'+encodeURIComponent(empresa)+'/candidato/entrar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:f.email.value,senha:f.senha.value})}).then(x=>x.json()).catch(()=>null);
   if(!r||!r.sucesso){msg.textContent=(r&&r.erro)||'Não foi possível entrar.';return false;}
   localStorage.setItem(chaveToken,r.token_candidato); contaAtual=r.conta; desenharConta(); carregar(); carregarMinhas(); return false; }
+async function salvarMeusDados(ev){ ev.preventDefault(); const f=ev.target,msg=document.getElementById('msgMeusDados');
+  const r=await fetch('/api/publico/vagas/'+encodeURIComponent(empresa)+'/candidato/meus-dados',{method:'POST',headers:{'Content-Type':'application/json','x-candidato-token':tokenCandidato()},body:JSON.stringify({nome:f.nome.value,email:f.email.value,telefone:f.telefone.value,observacao:f.observacao.value})}).then(x=>x.json()).catch(()=>null);
+  if(!r||!r.sucesso){msg.textContent=(r&&r.erro)||'Não foi possível salvar seus dados.';return false;}
+  contaAtual=r.conta; desenharConta(); carregar(); carregarMinhas();
+  const m=document.getElementById('msgMeusDados'); if(m) m.textContent=r.mensagem; return false; }
+
 function sairCandidato(){ localStorage.removeItem(chaveToken); contaAtual=null; document.getElementById('minhasBox').style.display='none'; desenharConta(); carregar(); }
 async function carregarMinhas(){
   const box=document.getElementById('minhasBox'); if(!tokenCandidato()){box.style.display='none';return;}
