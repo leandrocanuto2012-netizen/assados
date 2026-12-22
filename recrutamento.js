@@ -92,34 +92,92 @@ function validarVaga(corpo, atual) {
     else return { erro: 'Salário inválido — informe um número (ex.: 2500 ou 2500,00) ou deixe em branco.' };
   }
   if (c.mostrar_salario !== undefined && typeof c.mostrar_salario !== 'boolean') return { erro: 'Mostrar salário inválido — marque sim ou não.' };
-  let prazo = base.prazo || null;
-  if (c.prazo !== undefined) {
-    if (c.prazo === null || (typeof c.prazo === 'string' && c.prazo.trim() === '')) prazo = null;
-    else if (typeof c.prazo === 'string') prazo = c.prazo.trim();
-    else return { erro: 'Prazo inválido — informe uma data (AAAA-MM-DD) ou deixe em branco.' };
-  }
+  // Inscrições: data de início e data de fim (prazo = fim, legado).
+  const lerData = (campo, rotulo, atual) => {
+    if (c[campo] === undefined) return { valor: atual || null };
+    if (c[campo] === null || (typeof c[campo] === 'string' && c[campo].trim() === '')) return { valor: null };
+    if (typeof c[campo] === 'string') return { valor: c[campo].trim() };
+    return { erro: rotulo + ' inválida — informe uma data (AAAA-MM-DD) ou deixe em branco.' };
+  };
+  const inicioR = lerData('inscricao_inicio', 'Data de início das inscrições', base.inscricao_inicio);
+  if (inicioR.erro) return inicioR;
+  const fimR = lerData('inscricao_fim', 'Data de fim das inscrições', base.inscricao_fim || base.prazo);
+  if (fimR.erro) return fimR;
+  const prazoR = lerData('prazo', 'Prazo', base.prazo);
+  if (prazoR.erro) return prazoR;
+  const inscricao_inicio = inicioR.valor;
+  const inscricao_fim = c.inscricao_fim !== undefined ? fimR.valor : (c.prazo !== undefined ? prazoR.valor : fimR.valor);
+  const prazo = inscricao_fim;
   const vaga = {
     ...campos,
     unidade_id: unidadeId,
     salario,
     mostrar_salario: c.mostrar_salario !== undefined ? c.mostrar_salario : base.mostrar_salario === true,
-    prazo
+    prazo, inscricao_inicio, inscricao_fim
   };
   if (vaga.cargo.length < 2) return { erro: 'Informe o cargo da vaga (pelo menos 2 letras).' };
   if (!TIPOS_VAGA.includes(vaga.tipo)) return { erro: 'Tipo de vaga inválido. Use: ' + TIPOS_VAGA.join(', ') + '.' };
   if (vaga.salario !== null && (vaga.salario < 0 || vaga.salario > 10000000)) return { erro: 'Salário inválido — informe um valor entre zero e 10.000.000 ou deixe em branco.' };
-  if (vaga.prazo && !dataValida(vaga.prazo)) return { erro: 'Prazo inválido — essa data não existe; use AAAA-MM-DD.' };
+  if (vaga.inscricao_inicio && !dataValida(vaga.inscricao_inicio)) return { erro: 'Data de início das inscrições inválida — essa data não existe; use AAAA-MM-DD.' };
+  if (vaga.inscricao_fim && !dataValida(vaga.inscricao_fim)) return { erro: 'Data de fim das inscrições inválida — essa data não existe; use AAAA-MM-DD.' };
+  if (vaga.inscricao_inicio && vaga.inscricao_fim && vaga.inscricao_fim < vaga.inscricao_inicio) return { erro: 'Fim das inscrições antes do início — confira as datas da vaga.' };
   return { vaga };
 }
 function vagaAberta(vaga, hojeISO) {
-  return !!vaga && vaga.publicada === true && (!vaga.prazo || String(vaga.prazo) >= hojeISO);
+  if (!vaga || vaga.publicada !== true) return false;
+  const inicio = vaga.inscricao_inicio || null;
+  const fim = vaga.inscricao_fim || vaga.prazo || null;
+  return (!inicio || String(inicio) <= hojeISO) && (!fim || String(fim) >= hojeISO);
+}
+// Fluxo da vaga (Leandro 21/12): 1 cadastrar vaga -> 2 configurar
+// processo (triagem/seleção de currículo) -> 3 teste, se selecionado
+// -> 4 visualizar vaga/candidatos/andamento. Cada passo só libera
+// depois do anterior; o servidor recusa pular etapa.
+function fluxoVaga(vaga, candidatos, testes) {
+  const processo = (vaga && vaga.processo) || null;
+  const processoConfigurado = !!(processo && processo.configurado_em);
+  const temTeste = processoConfigurado && processo.tem_teste === true;
+  const testeConfigurado = temTeste && !!(processo.teste_id && (testes || []).some(t => t.id === processo.teste_id));
+  const daVaga = (candidatos || []).filter(c => c.vaga_id === (vaga && vaga.id));
+  const andamento = {};
+  daVaga.forEach(c => { const e = c.etapa || 'triagem'; andamento[e] = (andamento[e] || 0) + 1; });
+  return {
+    vaga_cadastrada: !!vaga,
+    processo_configurado: processoConfigurado,
+    teste_selecionado: temTeste,
+    teste_configurado: testeConfigurado,
+    sem_teste: processoConfigurado && processo.tem_teste === false,
+    pode_configurar_processo: !!vaga,
+    pode_configurar_teste: temTeste && !testeConfigurado,
+    pode_visualizar: processoConfigurado && (processo.tem_teste === false || testeConfigurado),
+    candidatos: daVaga.length,
+    andamento
+  };
+}
+function validarProcesso(corpo) {
+  const c = (corpo && typeof corpo === 'object' && !Array.isArray(corpo)) ? corpo : null;
+  if (!c) return { erro: 'Informe a configuração do processo da vaga.' };
+  const triagemR = campoTexto(c, 'triagem_descricao', 'Triagem/seleção de currículo', 4000);
+  if (triagemR.erro) return triagemR;
+  let criterios = [];
+  if (c.criterios_triagem !== undefined) {
+    const lista = typeof c.criterios_triagem === 'string' ? c.criterios_triagem.split('\n') : c.criterios_triagem;
+    if (!Array.isArray(lista)) return { erro: 'Critérios de triagem inválidos — um critério por linha.' };
+    for (const item of lista) {
+      if (typeof item !== 'string') return { erro: 'Critério de triagem inválido — informe texto.' };
+      if (item.trim()) criterios.push(item.trim().slice(0, 200));
+    }
+    if (criterios.length > 20) return { erro: 'Critérios de triagem: máximo de 20.' };
+  }
+  if (c.tem_teste !== undefined && typeof c.tem_teste !== 'boolean') return { erro: 'Teste no processo inválido — marque sim ou não.' };
+  return { processo: { triagem_descricao: triagemR.valor, criterios_triagem: criterios, tem_teste: c.tem_teste === true } };
 }
 function vagaPublica(vaga) {
   return {
     id: vaga.id, cargo: vaga.cargo, area: vaga.area || '', unidade: vaga.unidade || '',
     tipo: vaga.tipo, salario: vaga.mostrar_salario ? vaga.salario : null,
     mostrar_salario: vaga.mostrar_salario === true,
-    descricao: vaga.descricao || '', requisitos: vaga.requisitos || '', prazo: vaga.prazo || null,
+    descricao: vaga.descricao || '', requisitos: vaga.requisitos || '', prazo: vaga.inscricao_fim || vaga.prazo || null, inscricao_inicio: vaga.inscricao_inicio || null, inscricao_fim: vaga.inscricao_fim || vaga.prazo || null,
     publicada_em: vaga.publicada_em || null
   };
 }
@@ -137,7 +195,8 @@ function mesmaVaga(a, b) {
     && Number(a.salario || 0) === Number(b.salario || 0)
     && chaveTexto(a.descricao) === chaveTexto(b.descricao)
     && chaveTexto(a.requisitos) === chaveTexto(b.requisitos)
-    && String(a.prazo || '') === String(b.prazo || '');
+    && String(a.inscricao_inicio || '') === String(b.inscricao_inicio || '')
+    && String(a.inscricao_fim || a.prazo || '') === String(b.inscricao_fim || b.prazo || '');
 }
 function vagaDuplicada(vagas, candidata, ignorarId) {
   return (vagas || []).find(v => String(v.id) !== String(ignorarId || '') && mesmaVaga(v, candidata)) || null;
@@ -335,4 +394,4 @@ function perfilContratacao(cargoVaga, cargoCadastrado) {
   }
   return { role: 'funcionario', nivel_permissao: 1 };
 }
-module.exports = { ETAPAS_PADRAO, TIPOS_VAGA, LIMITES, estadoPadrao, normalizarEstado, novoId, texto, emailValido, telefoneValido, digitosTelefone, chaveTexto, validarVaga, vagaAberta, vagaPublica, vagaDuplicada, testeDuplicado, validarCandidatura, validarTeste, perguntasParaCandidato, corrigir, tokenHash, novoToken, auditar, liberacaoRhDe, perfilContratacao };
+module.exports = { ETAPAS_PADRAO, TIPOS_VAGA, LIMITES, estadoPadrao, normalizarEstado, novoId, texto, emailValido, telefoneValido, digitosTelefone, chaveTexto, validarVaga, vagaAberta, fluxoVaga, validarProcesso, vagaPublica, vagaDuplicada, testeDuplicado, validarCandidatura, validarTeste, perguntasParaCandidato, corrigir, tokenHash, novoToken, auditar, liberacaoRhDe, perfilContratacao };

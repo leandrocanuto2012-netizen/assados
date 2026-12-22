@@ -29,7 +29,7 @@ async function carregar(){
   lista.innerHTML = r.vagas.map(v => `
   <div class="card">
     <h2>${esc(v.cargo)}</h2>
-    <p class="meta">${esc([v.area, v.unidade, v.tipo].filter(Boolean).join(' · '))}${v.mostrar_salario && v.salario ? ' · R$ ' + Number(v.salario).toLocaleString('pt-BR',{minimumFractionDigits:2}) : ''}${v.prazo ? ' · candidaturas até ' + esc(v.prazo.split('-').reverse().join('/')) : ''}</p>
+    <p class="meta">${esc([v.area, v.unidade, v.tipo].filter(Boolean).join(' · '))}${v.mostrar_salario && v.salario ? ' · R$ ' + Number(v.salario).toLocaleString('pt-BR',{minimumFractionDigits:2}) : ''}${(v.inscricao_inicio || v.inscricao_fim || v.prazo) ? ' · inscrições ' + (v.inscricao_inicio ? esc(v.inscricao_inicio.split('-').reverse().join('/')) : '—') + ' até ' + ((v.inscricao_fim || v.prazo) ? esc(String(v.inscricao_fim || v.prazo).split('-').reverse().join('/')) : '—') : ''}</p>
     ${v.descricao ? '<p>' + esc(v.descricao).replace(/\n/g,'<br>') + '</p>' : ''}
     ${v.requisitos ? '<p><strong>Requisitos:</strong><br>' + esc(v.requisitos).replace(/\n/g,'<br>') + '</p>' : ''}
     <form onsubmit="return candidatar(event,'${v.id}')">

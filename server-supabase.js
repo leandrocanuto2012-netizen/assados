@@ -19624,7 +19624,7 @@ function resumoRecrutamento(acesso) {
     acesso: { eh_adm: acesso.ehAdm, liberacao: acesso.liberacao || null },
     etapas: estado.etapas,
     tipos_vaga: recrutamento.TIPOS_VAGA,
-    vagas: estado.vagas.map(v => ({ ...v, aberta: recrutamento.vagaAberta(v, hojeISO), candidatos: estado.candidatos.filter(c => c.vaga_id === v.id).length })).reverse(),
+    vagas: estado.vagas.map(v => ({ ...v, aberta: recrutamento.vagaAberta(v, hojeISO), candidatos: estado.candidatos.filter(c => c.vaga_id === v.id).length, fluxo: recrutamento.fluxoVaga(v, estado.candidatos, estado.testes) })).reverse(),
     candidatos: estado.candidatos.filter(c => c.situacao !== 'contratado').map(c => { const { area_token, ...semToken } = c; return { ...semToken, documentos: (c.documentos || []).map(d => ({ id: d.id, tipo: d.tipo, nome: d.nome, tamanho: d.tamanho })), validacao: c.validacao ? { status: c.validacao.status, em: c.validacao.em || null, canal: c.validacao.canal_envio || c.validacao.canal || null, motivo: c.validacao.motivo || null } : null, curriculo_arquivo: c.curriculo_arquivo ? { nome: c.curriculo_arquivo.nome, tamanho: c.curriculo_arquivo.tamanho } : null }; }).reverse(),
     testes: estado.testes.map(t => ({ ...t })).reverse(),
     aplicacoes: estado.aplicacoes.map(a => { const { token_hash, token_candidato, ...resto } = a; return resto; }).reverse(),
@@ -19696,7 +19696,7 @@ app.post('/api/recrutamento/vagas/:id', async (req, res) => {
       if (vaga.publicada) vagaPublicadaAgora = { cargo: vaga.cargo };
       return { estado, mensagem: vaga.publicada ? 'Vaga publicada na página pública.' : 'Vaga despublicada — saiu da página pública na hora.', extra: { vaga } };
     }
-    const camposVaga = ['cargo', 'area', 'unidade', 'unidade_id', 'tipo', 'salario', 'mostrar_salario', 'descricao', 'requisitos', 'prazo'];
+    const camposVaga = ['cargo', 'area', 'unidade', 'unidade_id', 'tipo', 'salario', 'mostrar_salario', 'descricao', 'requisitos', 'prazo', 'inscricao_inicio', 'inscricao_fim'];
     if (!camposVaga.some(c => corpo[c] !== undefined)) return { erro: 'Nada para atualizar — informe ao menos um campo da vaga (cargo, área, descrição etc.).' };
     const validacao = recrutamento.validarVaga(corpo, vaga);
     if (validacao.erro) return { erro: validacao.erro };
@@ -19713,9 +19713,67 @@ app.post('/api/recrutamento/vagas/:id', async (req, res) => {
         'A empresa publicou uma nova vaga: ' + vagaPublicadaAgora.cargo + '. Veja em ' + caminhoVagasEmpresa(acesso.empresa.id) + ' no site da empresa. Para desligar estes avisos, use sua área do candidato.'));
   }
 });
+
+// Fluxo por vaga: processo (triagem/seleção de currículo + etapas +
+// se vai ter teste) só depois da vaga cadastrada; configurar o teste
+// só depois do processo e se o teste foi selecionado.
+app.post('/api/recrutamento/vagas/:id/processo', async (req, res) => {
+  const acesso = acessoRecrutamento(req, res);
+  if (!acesso) return;
+  const validacao = recrutamento.validarProcesso(req.body || {});
+  if (validacao.erro) return res.status(400).json({ sucesso: false, erro: validacao.erro });
+  const listaEtapas = req.body && req.body.etapas;
+  let etapas = null;
+  if (listaEtapas !== undefined) {
+    if (!Array.isArray(listaEtapas) || listaEtapas.length < 2 || listaEtapas.length > 12) return res.status(400).json({ sucesso: false, erro: 'Informe de 2 a 12 etapas do processo.' });
+    etapas = [];
+    for (const e of listaEtapas) {
+      const rotulo = typeof e === 'string' ? e.trim().slice(0, 60) : (e && typeof e.rotulo === 'string' ? e.rotulo.trim().slice(0, 60) : '');
+      if (rotulo.length < 2) return res.status(400).json({ sucesso: false, erro: 'Toda etapa precisa de nome (pelo menos 2 letras).' });
+      const id = (e && typeof e.id === 'string' && e.id.trim()) ? recrutamento.texto(e.id, 40) : slugBaseLoja(rotulo);
+      if (etapas.some(x => x.id === id || recrutamento.chaveTexto(x.rotulo) === recrutamento.chaveTexto(rotulo))) return res.status(400).json({ sucesso: false, erro: 'Etapa repetida: "' + rotulo + '".' });
+      etapas.push({ id, rotulo });
+    }
+  }
+  await responderMutacaoRecrutamento(res, acesso.empresa.id, (estado) => {
+    const vaga = estado.vagas.find(v => v.id === req.params.id);
+    if (!vaga) return { erro: 'Vaga não encontrada nesta empresa — cadastre a vaga primeiro, depois configure o processo.', status: 404 };
+    const anterior = vaga.processo || {};
+    vaga.processo = { ...anterior, ...validacao.processo, etapas: etapas || anterior.etapas || estado.etapas, configurado_em: agora(), configurado_por: acesso.ator };
+    if (vaga.processo.tem_teste !== true) vaga.processo.teste_id = null;
+    if (etapas) estado.etapas = etapas;
+    vaga.atualizada_em = agora();
+    recrutamento.auditar(estado, acesso.ator, 'processo_configurado', vaga.cargo + (vaga.processo.tem_teste ? ' (com teste)' : ' (sem teste)'), agora());
+    return { estado, mensagem: vaga.processo.tem_teste ? 'Processo configurado. Agora configure o teste desta vaga.' : 'Processo configurado sem teste. Já pode visualizar a vaga, os candidatos e o andamento.', extra: { vaga, fluxo: recrutamento.fluxoVaga(vaga, estado.candidatos, estado.testes) } };
+  });
+});
+app.post('/api/recrutamento/vagas/:id/teste', async (req, res) => {
+  const acesso = acessoRecrutamento(req, res);
+  if (!acesso) return;
+  const corpo = (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) ? req.body : {};
+  await responderMutacaoRecrutamento(res, acesso.empresa.id, (estado) => {
+    const vaga = estado.vagas.find(v => v.id === req.params.id);
+    if (!vaga) return { erro: 'Vaga não encontrada nesta empresa — cadastre a vaga primeiro.', status: 404 };
+    if (!vaga.processo || !vaga.processo.configurado_em) return { erro: 'Configure o processo da vaga primeiro (triagem/seleção de currículo); só depois libera o teste.', status: 409 };
+    if (vaga.processo.tem_teste !== true) return { erro: 'Esta vaga foi configurada sem teste. Volte ao processo e selecione que vai ter teste para configurar.', status: 409 };
+    const testeId = typeof corpo.teste_id === 'string' ? corpo.teste_id.trim() : '';
+    if (!testeId) return { erro: 'Informe o teste configurado para esta vaga (crie o teste ou selecione um existente).' };
+    const teste = estado.testes.find(t => t.id === testeId);
+    if (!teste) return { erro: 'Teste não encontrado nesta empresa.', status: 404 };
+    vaga.processo.teste_id = teste.id;
+    vaga.processo.teste_configurado_em = agora();
+    vaga.atualizada_em = agora();
+    recrutamento.auditar(estado, acesso.ator, 'teste_vaga_configurado', vaga.cargo + ': ' + teste.titulo, agora());
+    return { estado, mensagem: 'Teste configurado para a vaga. Já pode visualizar a vaga, os candidatos e o andamento.', extra: { vaga, fluxo: recrutamento.fluxoVaga(vaga, estado.candidatos, estado.testes) } };
+  });
+});
 app.post('/api/recrutamento/etapas', async (req, res) => {
   const acesso = acessoRecrutamento(req, res);
   if (!acesso) return;
+  // Fluxo (Leandro 21/12): processo só configura depois de cadastrar vaga.
+  if (!lerEstadoRecrutamento(acesso.empresa.id).vagas.length) {
+    return res.status(409).json({ sucesso: false, erro: 'Cadastre uma vaga primeiro — só depois libera configurar o processo (triagem, etapas e teste).' });
+  }
   const lista = req.body && req.body.etapas;
   if (!Array.isArray(lista) || lista.length < 2 || lista.length > 12) return res.status(400).json({ sucesso: false, erro: 'Informe de 2 a 12 etapas do processo.' });
   const etapas = [];
@@ -19865,10 +19923,19 @@ app.post('/api/recrutamento/testes', async (req, res) => {
   const validacao = recrutamento.validarTeste(req.body || {}, null);
   if (validacao.erro) return res.status(400).json({ sucesso: false, erro: validacao.erro });
   await responderMutacaoRecrutamento(res, acesso.empresa.id, (estado) => {
+    const vagaIdTeste = req.body && typeof req.body.vaga_id === 'string' ? req.body.vaga_id.trim() : '';
+    let vagaDoTeste = null;
+    if (vagaIdTeste) {
+      vagaDoTeste = estado.vagas.find(v => v.id === vagaIdTeste);
+      if (!vagaDoTeste) return { erro: 'Vaga não encontrada nesta empresa — cadastre a vaga primeiro.', status: 404 };
+      if (!vagaDoTeste.processo || !vagaDoTeste.processo.configurado_em) return { erro: 'Configure o processo da vaga primeiro (triagem/seleção de currículo); só depois libera configurar o teste.', status: 409 };
+      if (vagaDoTeste.processo.tem_teste !== true) return { erro: 'Esta vaga foi configurada sem teste. Selecione o teste no processo para configurar.', status: 409 };
+    }
     if (estado.testes.length >= recrutamento.LIMITES.testes) return { erro: 'Limite de testes atingido nesta empresa.' };
     const duplicado = recrutamento.testeDuplicado(estado.testes, validacao.teste, null);
     if (duplicado) return { erro: 'Já existe um teste idêntico nesta empresa ("' + duplicado.titulo + '", mesmas perguntas). Aplique o teste existente ou mude o título/perguntas.', status: 409 };
-    const teste = { id: recrutamento.novoId('teste'), ...validacao.teste, criado_em: agora(), criado_por: acesso.ator, atualizado_em: agora() };
+    const teste = { id: recrutamento.novoId('teste'), ...validacao.teste, vaga_id: vagaDoTeste ? vagaDoTeste.id : null, criado_em: agora(), criado_por: acesso.ator, atualizado_em: agora() };
+    if (vagaDoTeste) { vagaDoTeste.processo.teste_id = teste.id; vagaDoTeste.processo.teste_configurado_em = agora(); vagaDoTeste.atualizada_em = agora(); }
     estado.testes.push(teste);
     recrutamento.auditar(estado, acesso.ator, 'teste_criado', teste.titulo + ' (' + teste.perguntas.length + ' perguntas)', agora());
     return { estado, mensagem: 'Teste criado. Aplique a um candidato para gerar o link único.', extra: { teste } };

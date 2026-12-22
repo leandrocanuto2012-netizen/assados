@@ -9316,15 +9316,31 @@ function desenharRecrutamento(){
     + '<div class="form-group"><label>Tipo</label><select id="recTipo">' + R.tipos_vaga.map(t => '<option>' + escR(t) + '</option>').join('') + '</select></div>'
     + '<div class="form-group"><label>Salário (R$)</label><input id="recSalario" type="number" min="0" step="0.01"></div>'
     + '<div class="form-group"><label><input type="checkbox" id="recMostrarSalario" style="width:auto"> Mostrar salário na vaga</label></div>'
-    + '<div class="form-group"><label>Prazo de candidatura</label><input id="recPrazo" type="date"></div>'
+    + '<div class="form-group"><label>Inscrições: início</label><input id="recInscricaoInicio" type="date"></div>'
+    + '<div class="form-group"><label>Inscrições: fim</label><input id="recInscricaoFim" type="date"></div>'
     + '<div class="form-group" style="grid-column:1/-1"><label>Descrição</label><textarea id="recDescricao" rows="3"></textarea></div>'
     + '<div class="form-group" style="grid-column:1/-1"><label>Requisitos</label><textarea id="recRequisitos" rows="3"></textarea></div></div>'
     + '<div class="form-actions"><button class="btn btn-primary" onclick="criarVagaRecrutamento()">Criar vaga (rascunho)</button></div>'
     + '<h3 style="margin-top:22px">Vagas</h3>'
-    + (R.vagas.length ? R.vagas.map(v => '<div class="card" style="margin:8px 0"><strong>' + escR(v.cargo) + '</strong> — ' + (v.publicada ? (v.aberta ? 'publicada' : 'publicada (prazo vencido)') : 'rascunho')
-        + ' · ' + v.candidatos + ' candidato(s)' + (v.prazo ? ' · até ' + escR(v.prazo.split('-').reverse().join('/')) : '')
-        + '<div class="form-actions"><button class="btn btn-secondary" onclick="publicarVagaRecrutamento(\'' + v.id + '\',' + (v.publicada ? 'false' : 'true') + ')">' + (v.publicada ? 'Despublicar' : 'Publicar') + '</button></div></div>').join('')
-      : '<p class="card-sub">Nenhuma vaga ainda.</p>')
+    + (R.vagas.length ? R.vagas.map(v => { const f = v.fluxo || {}; const proc = v.processo || {};
+        const datas = (v.inscricao_inicio || v.inscricao_fim || v.prazo) ? ' · inscrições ' + (v.inscricao_inicio ? escR(v.inscricao_inicio.split('-').reverse().join('/')) : '—') + ' até ' + ((v.inscricao_fim || v.prazo) ? escR(String(v.inscricao_fim || v.prazo).split('-').reverse().join('/')) : '—') : '';
+        const passos = '1 Vaga cadastrada ✓ · 2 Processo ' + (f.processo_configurado ? '✓' : '(configurar abaixo)') + ' · 3 Teste ' + (f.sem_teste ? 'sem teste' : f.teste_configurado ? '✓' : f.teste_selecionado ? '(configurar abaixo)' : '(selecionar no processo)') + ' · 4 Visualizar ' + (f.pode_visualizar ? '✓' : '(libera depois)');
+        const andamento = Object.keys(f.andamento || {}).length ? Object.entries(f.andamento).map(([e,n]) => escR((R.etapas.find(x => x.id === e) || {}).rotulo || e) + ': ' + n).join(' · ') : 'nenhum candidato ainda';
+        return '<div class="card" style="margin:8px 0"><strong>' + escR(v.cargo) + '</strong> — ' + (v.publicada ? (v.aberta ? 'publicada' : 'publicada (fora do período de inscrições)') : 'rascunho')
+        + ' · ' + v.candidatos + ' candidato(s)' + datas
+        + '<p class="card-sub">' + passos + '</p>'
+        + '<div class="form-actions"><button class="btn btn-secondary" onclick="publicarVagaRecrutamento(\'' + v.id + '\',' + (v.publicada ? 'false' : 'true') + ')">' + (v.publicada ? 'Despublicar' : 'Publicar') + '</button></div>'
+        + '<details' + (f.processo_configurado ? '' : ' open') + '><summary>2 · Configurar processo (triagem/seleção de currículo)</summary>'
+        + '<div class="form-group"><label>Como será a triagem/seleção de currículo</label><textarea id="recTriagem-' + v.id + '" rows="2" style="width:100%">' + escR(proc.triagem_descricao || '') + '</textarea></div>'
+        + '<div class="form-group"><label>Critérios de triagem (um por linha)</label><textarea id="recCriterios-' + v.id + '" rows="3" style="width:100%">' + escR((proc.criterios_triagem || []).join('\n')) + '</textarea></div>'
+        + '<div class="form-group"><label>Etapas do processo (uma por linha)</label><textarea id="recEtapasVaga-' + v.id + '" rows="5" style="width:100%">' + escR(((proc.etapas && proc.etapas.length) ? proc.etapas : R.etapas).map(e => e.rotulo).join('\n')) + '</textarea></div>'
+        + '<div class="form-group"><label><input type="checkbox" id="recTemTeste-' + v.id + '" style="width:auto"' + (proc.tem_teste ? ' checked' : '') + '> Vai ter teste neste processo</label></div>'
+        + '<div class="form-actions"><button class="btn btn-primary" onclick="salvarProcessoVagaRecrutamento(\'' + v.id + '\')">Salvar processo</button></div></details>'
+        + (f.teste_selecionado && !f.teste_configurado ? '<p class="card-sub">3 · Teste selecionado: configure o teste na seção Testes abaixo escolhendo esta vaga, ou selecione um teste existente:</p><div class="form-grid"><div class="form-group"><select id="recTesteExistente-' + v.id + '"><option value="">— teste existente —</option>' + R.testes.map(t => '<option value="' + t.id + '">' + escR(t.titulo) + '</option>').join('') + '</select></div></div><div class="form-actions"><button class="btn btn-secondary" onclick="vincularTesteVagaRecrutamento(\'' + v.id + '\')">Usar este teste</button></div>' : '')
+        + (f.pode_visualizar ? '<details><summary>4 · Visualizar vaga, candidatos e andamento</summary><p class="card-sub">' + escR(v.descricao || 'Sem descrição.') + '</p><p class="card-sub">Andamento: ' + andamento + '</p><p class="card-sub">Candidatos desta vaga: ' + (R.candidatos.filter(c => c.vaga_id === v.id).map(c => escR(c.nome) + ' (' + escR((R.etapas.find(x => x.id === c.etapa) || {}).rotulo || c.etapa) + ')').join(' · ') || 'nenhum ainda') + '</p></details>' : '<p class="card-sub">4 · Visualizar vaga/candidatos/andamento libera depois de configurar o processo' + (f.teste_selecionado ? ' e o teste' : '') + '.</p>')
+        + '</div>'; }).join('')
+      : '<p class="card-sub">Nenhuma vaga ainda. Cadastre a vaga acima — só depois libera configurar o processo, o teste e as visualizações.</p>')
+    + (R.vagas.length ? '' : '<p class="card-sub" style="margin-top:22px">Etapas, candidatos e testes liberam depois de cadastrar uma vaga e configurar o processo dela.</p>')
     + '<h3 style="margin-top:22px">Etapas do processo</h3>'
     + '<p class="card-sub">Uma etapa por linha, na ordem do processo. A etapa "Contratado" gera o cadastro do funcionário.</p>'
     + '<textarea id="recEtapas" rows="6" style="width:100%">' + escR(R.etapas.map(e => e.rotulo).join('\n')) + '</textarea>'
@@ -9336,7 +9352,8 @@ function desenharRecrutamento(){
     + '<div id="recCandidatos"></div>'
     + '<h3 style="margin-top:22px">Testes e avaliações</h3>'
     + '<p class="card-sub">Uma pergunta por linha. Múltipla escolha: <code>M|Enunciado|alternativa 1;alternativa 2;*correta</code> (asterisco na correta). Dissertativa: <code>D|Enunciado</code>. Correção automática da múltipla escolha; dissertativa você lê.</p>'
-    + '<div class="form-grid"><div class="form-group"><label>Título do teste *</label><input id="recTesteTitulo" maxlength="160"></div>'
+    + '<div class="form-grid"><div class="form-group"><label>Vaga do teste (processo configurado e teste selecionado)</label><select id="recTesteVaga"><option value="">— sem vaga (teste avulso) —</option>' + R.vagas.filter(v => v.fluxo && v.fluxo.teste_selecionado).map(v => '<option value="' + v.id + '">' + escR(v.cargo) + '</option>').join('') + '</select></div>'
+    + '<div class="form-group"><label>Título do teste *</label><input id="recTesteTitulo" maxlength="160"></div>'
     + '<div class="form-group"><label>Tempo (minutos)</label><input id="recTesteTempo" type="number" value="30" min="1" max="480"></div></div>'
     + '<textarea id="recTestePerguntas" rows="6" style="width:100%" placeholder="M|Quanto é 2+2?|3;*4;5&#10;D|Conte sua experiência na área"></textarea>'
     + '<div class="form-actions"><button class="btn btn-primary" onclick="criarTesteRecrutamento()">Criar teste</button></div>'
@@ -9404,7 +9421,7 @@ async function criarVagaRecrutamento(){
     tipo: document.getElementById('recTipo').value,
     salario: document.getElementById('recSalario').value || null,
     mostrar_salario: document.getElementById('recMostrarSalario').checked,
-    prazo: document.getElementById('recPrazo').value || null,
+    inscricao_inicio: document.getElementById('recInscricaoInicio').value || null, inscricao_fim: document.getElementById('recInscricaoFim').value || null,
     descricao: document.getElementById('recDescricao').value, requisitos: document.getElementById('recRequisitos').value
   });
   toast(r.mensagem || r.erro || 'Vaga criada.', r.sucesso ? 'success' : 'error');
@@ -9413,6 +9430,23 @@ async function criarVagaRecrutamento(){
 async function publicarVagaRecrutamento(id, publicar){
   const r = await apiPOST('/api/recrutamento/vagas/' + encodeURIComponent(id), { acao: publicar ? 'publicar' : 'despublicar' });
   toast(r.mensagem || r.erro || 'Feito.', r.sucesso ? 'success' : 'error');
+  if(r.sucesso) renderRecrutamento();
+}
+async function salvarProcessoVagaRecrutamento(id){
+  const linhas = document.getElementById('recEtapasVaga-' + id).value.split('\n').map(x => x.trim()).filter(Boolean);
+  const etapas = linhas.map(rotulo => { const ex = (_recrutamento.etapas || []).find(e => e.rotulo.toLowerCase() === rotulo.toLowerCase()); return { id: ex ? ex.id : '', rotulo }; });
+  const r = await apiPOST('/api/recrutamento/vagas/' + encodeURIComponent(id) + '/processo', {
+    triagem_descricao: document.getElementById('recTriagem-' + id).value,
+    criterios_triagem: document.getElementById('recCriterios-' + id).value,
+    tem_teste: document.getElementById('recTemTeste-' + id).checked, etapas });
+  toast(r.mensagem || r.erro || 'Processo salvo.', r.sucesso ? 'success' : 'error');
+  if(r.sucesso) renderRecrutamento();
+}
+async function vincularTesteVagaRecrutamento(id){
+  const sel = document.getElementById('recTesteExistente-' + id);
+  if(!sel || !sel.value){ toast('Selecione um teste existente ou crie o teste abaixo.', 'error'); return; }
+  const r = await apiPOST('/api/recrutamento/vagas/' + encodeURIComponent(id) + '/teste', { teste_id: sel.value });
+  toast(r.mensagem || r.erro || 'Teste vinculado.', r.sucesso ? 'success' : 'error');
   if(r.sucesso) renderRecrutamento();
 }
 async function salvarEtapasRecrutamento(){
@@ -9469,7 +9503,9 @@ async function criarTesteRecrutamento(){
     if(gabarito < 0){ toast('Marque a alternativa correta com * na pergunta: ' + partes[0], 'error'); return; }
     perguntas.push({ tipo: 'multipla', enunciado: partes[0].trim(), alternativas: alternativas.map(a => a.replace(/^\*/, '')), gabarito });
   }
+  const vagaTeste = document.getElementById('recTesteVaga');
   const r = await apiPOST('/api/recrutamento/testes', {
+    vaga_id: vagaTeste && vagaTeste.value ? vagaTeste.value : undefined,
     titulo: document.getElementById('recTesteTitulo').value,
     tempo_minutos: Number(document.getElementById('recTesteTempo').value || 30), perguntas
   });

@@ -1,0 +1,145 @@
+'use strict';
+/**
+ * Notificações ao ADM (e-mail e celular/WhatsApp): opt-in por empresa,
+ * validação de formato, teste honesto com destino fictício interno,
+ * verificar eventos (conta vencida/estoque), novo pedido da loja,
+ * fila do bot com confirmação, desligar cortando na hora, isolamento
+ * entre empresas e persistência após restart. Sem SMTP e sem WhatsApp
+ * configurado, nada é dado como enviado.
+ * Executar: node --test testes/notificacoes-api.test.js
+ */
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const net = require('node:net');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const RAIZ = path.join(__dirname, '..');
+const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'assados-recrutamento-'));
+const DATA_FILE = path.join(DIR, 'data.json');
+// Credenciais sintéticas locais, não são credenciais reais.
+const SENHA = 'teste-recrutamento-123';
+
+let child = null;
+let base = '';
+let porta = 0;
+let logs = '';
+
+const dormir = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function portaFree() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.on('error', reject);
+    srv.listen(0, '127.0.0.1', () => { const p = srv.address().port; srv.close(() => resolve(p)); });
+  });
+}
+
+async function subir() {
+  logs = '';
+  child = spawn(process.execPath, ['server-supabase.js'], {
+    cwd: RAIZ,
+    env: {
+      ...process.env, PORT: String(porta), DATA_FILE, BACKUP_ENABLED: 'false',
+      SUPABASE_URL: '', SUPABASE_KEY: '', WHATSAPP_WEBHOOK_TOKEN: '',
+      ATENDIMENTO_WEBHOOK_TOKEN: '', BOT_TOKEN: '',
+      SMTP_HOST: '', SMTP_USER: '', SMTP_PASS: ''
+    },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  child.stdout.on('data', (d) => { logs += d.toString(); });
+  child.stderr.on('data', (d) => { logs += d.toString(); });
+  base = `http://127.0.0.1:${porta}`;
+  const limite = Date.now() + 20000;
+  while (Date.now() < limite) {
+    if (child.exitCode !== null) throw new Error('Servidor encerrou ao iniciar:\n' + logs);
+    try { const r = await fetch(base + '/api/status'); if (r.ok) return; } catch { /* subindo */ }
+    await dormir(150);
+  }
+  throw new Error('Servidor não subiu em 20s:\n' + logs);
+}
+
+async function parar() {
+  if (!child) return;
+  const atual = child; child = null;
+  atual.kill('SIGTERM');
+  await new Promise((resolve) => {
+    const timer = setTimeout(() => { try { atual.kill('SIGKILL'); } catch { /* ignore */ } resolve(); }, 4000);
+    atual.once('exit', () => { clearTimeout(timer); resolve(); });
+  });
+}
+
+async function api(caminho, { method = 'GET', body, token, headers = {} } = {}) {
+  const h = { ...headers };
+  if (token) h.Authorization = 'Bearer ' + token;
+  if (body !== undefined) h['Content-Type'] = 'application/json';
+  const resposta = await fetch(base + caminho, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) });
+  let json = null;
+  try { json = await resposta.json(); } catch { /* sem JSON */ }
+  return { status: resposta.status, json };
+}
+
+async function criarEmpresa(nome, matricula) {
+  const cadastro = await api('/api/cadastro-empresa', {
+    method: 'POST',
+    body: { nome_empresa: nome, nome_adm: 'Adm ' + nome, email: matricula.toLowerCase() + '@exemplo.com', matricula, senha: SENHA }
+  });
+  assert.equal(cadastro.json.sucesso, true, 'cadastro ' + nome + ': ' + JSON.stringify(cadastro.json));
+  const login = await api('/api/login', { method: 'POST', body: { nome_empresa: String(cadastro.json.empresa.id), matricula, senha: SENHA } });
+  assert.equal(login.status, 200, JSON.stringify(login.json));
+  const token = login.json.token || login.json.sessao_token;
+  assert.ok(token, 'token de ' + nome);
+  return token;
+}
+
+before(async () => { porta = await portaFree(); });
+after(async () => { await parar(); fs.rmSync(DIR, { recursive: true, force: true }); });
+
+test('fluxo recrutamento: vaga -> processo -> teste -> visualizar, datas inicio/fim', async () => {
+  await subir();
+  const token = await criarEmpresa('Empresa Fluxo Rec', 'TST-FLUXO-REC');
+  // Sem vaga: etapas/processo/teste da vaga nao liberam.
+  assert.equal((await api('/api/recrutamento/etapas', { method: 'POST', token, body: { etapas: [{ rotulo: 'Triagem' }, { rotulo: 'Contratado' }] } })).status, 409);
+  assert.equal((await api('/api/recrutamento/vagas/inexistente/processo', { method: 'POST', token, body: { tem_teste: true } })).status, 404);
+  // Datas invalidas recusadas.
+  const invertida = await api('/api/recrutamento/vagas', { method: 'POST', token, body: { cargo: 'Caixa Fluxo', inscricao_inicio: '2027-01-10', inscricao_fim: '2027-01-05' } });
+  assert.equal(invertida.status, 400); assert.match(invertida.json.erro, /antes do início/);
+  const hoje = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  const vaga = await api('/api/recrutamento/vagas', { method: 'POST', token, body: { cargo: 'Caixa Fluxo', tipo: 'CLT', inscricao_inicio: hoje, inscricao_fim: '2099-12-31' } });
+  assert.equal(vaga.json.sucesso, true, JSON.stringify(vaga.json));
+  const vagaId = vaga.json.vaga.id;
+  assert.equal(vaga.json.vaga.inscricao_inicio, hoje);
+  // Teste antes do processo: 409.
+  const testeCedo = await api('/api/recrutamento/testes', { method: 'POST', token, body: { vaga_id: vagaId, titulo: 'Teste Fluxo', perguntas: [{ tipo: 'multipla', enunciado: '2+2?', alternativas: ['3', '4'], gabarito: 1 }] } });
+  assert.equal(testeCedo.status, 409); assert.match(testeCedo.json.erro, /processo/);
+  assert.equal((await api('/api/recrutamento/vagas/' + vagaId + '/teste', { method: 'POST', token, body: { teste_id: 'x' } })).status, 409);
+  // Processo com teste selecionado.
+  const processo = await api('/api/recrutamento/vagas/' + vagaId + '/processo', { method: 'POST', token, body: { triagem_descricao: 'Currículo com experiência de caixa', criterios_triagem: 'Experiência\nDisponibilidade', tem_teste: true, etapas: [{ rotulo: 'Triagem' }, { rotulo: 'Teste' }, { rotulo: 'Contratado' }] } });
+  assert.equal(processo.json.sucesso, true, JSON.stringify(processo.json));
+  assert.equal(processo.json.fluxo.processo_configurado, true);
+  assert.equal(processo.json.fluxo.pode_visualizar, false);
+  // Agora teste configura e libera visualizar.
+  const teste = await api('/api/recrutamento/testes', { method: 'POST', token, body: { vaga_id: vagaId, titulo: 'Teste Fluxo', perguntas: [{ tipo: 'multipla', enunciado: '2+2?', alternativas: ['3', '4'], gabarito: 1 }] } });
+  assert.equal(teste.json.sucesso, true, JSON.stringify(teste.json));
+  const resumo = await api('/api/recrutamento', { token });
+  const v = resumo.json.recrutamento.vagas.find(x => x.id === vagaId);
+  assert.equal(v.fluxo.teste_configurado, true);
+  assert.equal(v.fluxo.pode_visualizar, true);
+  assert.equal(v.processo.criterios_triagem.length, 2);
+  // Publicada dentro do periodo aparece; inicio futuro nao.
+  await api('/api/recrutamento/vagas/' + vagaId, { method: 'POST', token, body: { acao: 'publicar' } });
+  const empresaId = resumo.json.recrutamento.empresa_id;
+  let publico = await api('/api/publico/vagas/' + empresaId);
+  assert.equal(publico.json.vagas.length, 1);
+  assert.equal(publico.json.vagas[0].inscricao_fim, '2099-12-31');
+  await api('/api/recrutamento/vagas/' + vagaId, { method: 'POST', token, body: { inscricao_inicio: '2099-01-01' } });
+  publico = await api('/api/publico/vagas/' + empresaId);
+  assert.deepEqual(publico.json.vagas, []);
+  // Vaga sem teste: processo libera visualizar direto.
+  const vaga2 = await api('/api/recrutamento/vagas', { method: 'POST', token, body: { cargo: 'Estoquista Fluxo', tipo: 'CLT' } });
+  const proc2 = await api('/api/recrutamento/vagas/' + vaga2.json.vaga.id + '/processo', { method: 'POST', token, body: { triagem_descricao: 'Triagem simples', tem_teste: false } });
+  assert.equal(proc2.json.fluxo.pode_visualizar, true);
+  assert.equal((await api('/api/recrutamento/vagas/' + vaga2.json.vaga.id + '/teste', { method: 'POST', token, body: { teste_id: teste.json.teste.id } })).status, 409);
+});
