@@ -165,4 +165,32 @@ test('fluxo recrutamento: vaga -> processo -> teste -> visualizar, datas inicio/
   const v3 = resumo2.json.recrutamento.vagas.find(x => x.id === vaga3.json.vaga.id);
   assert.equal(v3.fluxo.teste_configurado, true);
   assert.equal(v3.fluxo.pode_visualizar, true);
+
+  // Conta do candidato: criar conta -> entrar -> candidatar -> acompanhar.
+  const vaga4 = await api('/api/recrutamento/vagas', { method: 'POST', token, body: { cargo: 'Balconista Conta', tipo: 'CLT', inscricao_inicio: hoje, inscricao_fim: '2099-12-31' } });
+  await api('/api/recrutamento/vagas/' + vaga4.json.vaga.id + '/processo', { method: 'POST', token, body: { triagem_descricao: 'Triagem conta', tem_teste: false } });
+  await api('/api/recrutamento/vagas/' + vaga4.json.vaga.id, { method: 'POST', token, body: { acao: 'publicar' } });
+  const semConta = await api('/api/publico/vagas/' + empresaId + '/' + vaga4.json.vaga.id + '/candidatar', { method: 'POST', body: { nome: 'Ana Candidata', email: 'ana.cand@exemplo.com', consentimento_lgpd: true } });
+  assert.equal(semConta.status, 401); assert.equal(semConta.json.conta_necessaria, true);
+  assert.equal((await api('/api/publico/vagas/' + empresaId + '/candidato/conta', { method: 'POST', body: { nome: 'Ana', email: 'ana.cand@exemplo.com', senha: '123', consentimento_lgpd: true } })).status, 400);
+  const conta = await api('/api/publico/vagas/' + empresaId + '/candidato/conta', { method: 'POST', body: { nome: 'Ana Candidata', email: 'ana.cand@exemplo.com', telefone: '(41) 99999-0001', senha: 'senha-ana-123', consentimento_lgpd: true } });
+  assert.equal(conta.json.sucesso, true, JSON.stringify(conta.json)); assert.ok(conta.json.token_candidato);
+  assert.equal((await api('/api/publico/vagas/' + empresaId + '/candidato/conta', { method: 'POST', body: { nome: 'Ana Candidata', email: 'ana.cand@exemplo.com', senha: 'senha-ana-123', consentimento_lgpd: true } })).status, 409);
+  assert.equal((await api('/api/publico/vagas/' + empresaId + '/candidato/entrar', { method: 'POST', body: { email: 'ana.cand@exemplo.com', senha: 'errada-123' } })).status, 401);
+  const entrada = await api('/api/publico/vagas/' + empresaId + '/candidato/entrar', { method: 'POST', body: { email: 'ana.cand@exemplo.com', senha: 'senha-ana-123' } });
+  assert.equal(entrada.json.sucesso, true);
+  const tokCand = entrada.json.token_candidato;
+  let minhas = await api('/api/publico/vagas/' + empresaId + '/candidato/minhas-candidaturas', { headers: { 'x-candidato-token': tokCand } });
+  assert.deepEqual(minhas.json.candidaturas, []);
+  const candidatura = await api('/api/publico/vagas/' + empresaId + '/' + vaga4.json.vaga.id + '/candidatar', { method: 'POST', headers: { 'x-candidato-token': tokCand }, body: { curriculo_texto: 'Experiência em balcão', consentimento_lgpd: true } });
+  assert.equal(candidatura.json.sucesso, true, JSON.stringify(candidatura.json));
+  minhas = await api('/api/publico/vagas/' + empresaId + '/candidato/minhas-candidaturas', { headers: { 'x-candidato-token': tokCand } });
+  assert.equal(minhas.json.candidaturas.length, 1);
+  assert.equal(minhas.json.candidaturas[0].cargo, 'Balconista Conta');
+  assert.ok(minhas.json.candidaturas[0].etapa_rotulo);
+  // Outra conta nao ve a candidatura dela; sem token 401.
+  const conta2 = await api('/api/publico/vagas/' + empresaId + '/candidato/conta', { method: 'POST', body: { nome: 'Beto Candidato', email: 'beto.cand@exemplo.com', senha: 'senha-beto-123', consentimento_lgpd: true } });
+  const minhas2 = await api('/api/publico/vagas/' + empresaId + '/candidato/minhas-candidaturas', { headers: { 'x-candidato-token': conta2.json.token_candidato } });
+  assert.deepEqual(minhas2.json.candidaturas, []);
+  assert.equal((await api('/api/publico/vagas/' + empresaId + '/candidato/minhas-candidaturas')).status, 401);
 });

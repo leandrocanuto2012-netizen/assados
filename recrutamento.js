@@ -17,7 +17,7 @@ const ETAPAS_PADRAO = [
   { id: 'reprovado', rotulo: 'Reprovado' }
 ];
 const TIPOS_VAGA = ['CLT', 'PJ', 'Estágio', 'Temporário', 'Autônomo', 'Outro'];
-const LIMITES = { vagas: 200, candidatos: 2000, testes: 100, perguntas: 50, aplicacoes: 4000, auditoria: 500 };
+const LIMITES = { vagas: 200, candidatos: 2000, contas_candidato: 5000, testes: 100, perguntas: 50, aplicacoes: 4000, auditoria: 500 };
 // Teste de exemplo pronto (Leandro 21/12): um clique cria perguntas e
 // respostas para testar o fluxo; a empresa usa como está ou cria o seu.
 const TESTE_EXEMPLO = {
@@ -35,13 +35,13 @@ const TESTE_EXEMPLO = {
 };
 
 function estadoPadrao() {
-  return { vagas: [], candidatos: [], testes: [], aplicacoes: [], liberacoes_rh: [], etapas: ETAPAS_PADRAO.map(e => ({ ...e })), auditoria: [] };
+  return { vagas: [], candidatos: [], contas_candidato: [], testes: [], aplicacoes: [], liberacoes_rh: [], etapas: ETAPAS_PADRAO.map(e => ({ ...e })), auditoria: [] };
 }
 function arr(v) { return Array.isArray(v) ? v.filter(x => x && typeof x === 'object') : []; }
 function normalizarEstado(bruto) {
   const b = (bruto && typeof bruto === 'object' && !Array.isArray(bruto)) ? bruto : {};
   const e = estadoPadrao();
-  e.vagas = arr(b.vagas); e.candidatos = arr(b.candidatos); e.testes = arr(b.testes);
+  e.vagas = arr(b.vagas); e.candidatos = arr(b.candidatos); e.contas_candidato = arr(b.contas_candidato); e.testes = arr(b.testes);
   e.aplicacoes = arr(b.aplicacoes); e.liberacoes_rh = arr(b.liberacoes_rh); e.auditoria = arr(b.auditoria);
   if (Array.isArray(b.etapas) && b.etapas.length) {
     const etapas = b.etapas.filter(x => x && x.id && x.rotulo).map(x => ({ id: String(x.id).slice(0, 40), rotulo: String(x.rotulo).slice(0, 60) }));
@@ -251,6 +251,24 @@ function validarArquivoCandidato(a, rotulo, extensoes) {
   if (!compativel) return { erro: rotulo + ' "' + nomeArq + '": o conteúdo não é um ' + tipo.toUpperCase() + ' de verdade. Envie o arquivo original.' };
   return { arquivo: { nome: nomeArq, dados_base64: dados, tamanho: buf.length } };
 }
+// Conta do candidato (Leandro 21/12): primeiro cria a conta e entra,
+// depois se candidata; as candidaturas ficam ligadas a conta para ele
+// consultar/acompanhar em "Minhas candidaturas".
+function validarContaCandidato(corpo) {
+  const c = (corpo && typeof corpo === 'object' && !Array.isArray(corpo)) ? corpo : null;
+  if (!c) return { erro: 'Informe seus dados para criar a conta de candidato.' };
+  if (c.consentimento_lgpd !== true) return { erro: 'É preciso aceitar o uso dos seus dados para criar a conta e participar dos processos seletivos (LGPD).' };
+  const nomeR = campoTexto(c, 'nome', 'Nome completo', 160); if (nomeR.erro) return nomeR;
+  const emailR = campoTexto(c, 'email', 'E-mail', 254); if (emailR.erro) return emailR;
+  const telR = campoTexto(c, 'telefone', 'Telefone', 30); if (telR.erro) return telR;
+  if (nomeR.valor.length < 3) return { erro: 'Informe seu nome completo.' };
+  const email = emailR.valor.toLowerCase();
+  if (!emailValido(email)) return { erro: 'Informe um e-mail válido (ex.: nome@empresa.com).' };
+  if (telR.valor && !telefoneValido(telR.valor)) return { erro: 'Telefone inválido — informe DDD + número (ex.: (41) 99999-9999) ou deixe em branco.' };
+  if (typeof c.senha !== 'string' || c.senha.length < 6 || c.senha.length > 200) return { erro: 'Crie uma senha de pelo menos 6 caracteres para entrar como candidato.' };
+  return { conta: { nome: nomeR.valor, email, telefone: telR.valor, senha: c.senha } };
+}
+
 function validarCandidatura(corpo) {
   const c = (corpo && typeof corpo === 'object' && !Array.isArray(corpo)) ? corpo : null;
   if (!c) return { erro: 'Informe seus dados para se candidatar.' };
@@ -409,4 +427,4 @@ function perfilContratacao(cargoVaga, cargoCadastrado) {
   }
   return { role: 'funcionario', nivel_permissao: 1 };
 }
-module.exports = { ETAPAS_PADRAO, TIPOS_VAGA, LIMITES, TESTE_EXEMPLO, estadoPadrao, normalizarEstado, novoId, texto, emailValido, telefoneValido, digitosTelefone, chaveTexto, validarVaga, vagaAberta, fluxoVaga, validarProcesso, vagaPublica, vagaDuplicada, testeDuplicado, validarCandidatura, validarTeste, perguntasParaCandidato, corrigir, tokenHash, novoToken, auditar, liberacaoRhDe, perfilContratacao };
+module.exports = { ETAPAS_PADRAO, TIPOS_VAGA, LIMITES, TESTE_EXEMPLO, estadoPadrao, normalizarEstado, novoId, texto, emailValido, telefoneValido, digitosTelefone, chaveTexto, validarVaga, vagaAberta, fluxoVaga, validarProcesso, vagaPublica, vagaDuplicada, testeDuplicado, validarContaCandidato, validarCandidatura, validarTeste, perguntasParaCandidato, corrigir, tokenHash, novoToken, auditar, liberacaoRhDe, perfilContratacao };

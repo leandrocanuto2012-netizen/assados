@@ -14,12 +14,56 @@ button{background:#0b5cad;color:#fff;border:0;border-radius:9px;padding:11px 18p
 </head>
 <body><div class="wrap">
 <h1 id="titulo">Vagas abertas</h1>
-<p class="meta">Candidate-se sem precisar de conta. Você confirma seu contato com um código (validação em duas etapas) e acompanha o processo pela área do candidato.</p>
+<p class="meta">Primeiro crie sua conta de candidato e entre. Depois clique na vaga, candidate-se e acompanhe em <strong>Minhas candidaturas</strong>.</p>
+<div class="card" id="contaBox"></div>
+<div class="card" id="minhasBox" style="display:none"></div>
 <div id="lista">Carregando vagas…</div>
 </div>
 <script>
 const empresa = decodeURIComponent(location.pathname.split('/')[2] || '1');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+const chaveToken = 'lca_candidato_token_' + empresa;
+let contaAtual = null;
+const tokenCandidato = () => localStorage.getItem(chaveToken) || '';
+function desenharConta(){
+  const box = document.getElementById('contaBox');
+  if(contaAtual){
+    box.innerHTML = '<h2>Você entrou como candidato</h2><p class="meta">' + esc(contaAtual.nome) + ' · ' + esc(contaAtual.email) + '</p>'
+      + '<button type="button" onclick="carregarMinhas()">Minhas candidaturas</button> <button type="button" onclick="sairCandidato()">Sair</button>';
+    return;
+  }
+  box.innerHTML = `<h2>Conta do candidato</h2>
+  <form onsubmit="return criarConta(event)"><h3>Criar conta primeiro</h3>
+    <label>Nome completo *</label><input name="nome" required maxlength="160">
+    <label>E-mail *</label><input name="email" type="email" required maxlength="254">
+    <label>Telefone / WhatsApp</label><input name="telefone" maxlength="30" placeholder="(41) 99999-9999">
+    <label>Senha *</label><input name="senha" type="password" required minlength="6" autocomplete="new-password">
+    <label style="font-weight:400"><input type="checkbox" name="lgpd" style="width:auto"> Autorizo o uso dos meus dados para os processos seletivos desta empresa (LGPD). *</label>
+    <button type="submit">Criar conta e entrar</button><div class="msg" id="msgConta"></div></form>
+  <form onsubmit="return entrarCandidato(event)"><h3>Já tenho conta</h3>
+    <label>E-mail *</label><input name="email" type="email" required>
+    <label>Senha *</label><input name="senha" type="password" required autocomplete="current-password">
+    <button type="submit">Entrar como candidato</button><div class="msg" id="msgEntrar"></div></form>`;
+}
+async function criarConta(ev){ ev.preventDefault(); const f=ev.target,msg=document.getElementById('msgConta');
+  const r=await fetch('/api/publico/vagas/'+encodeURIComponent(empresa)+'/candidato/conta',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({nome:f.nome.value,email:f.email.value,telefone:f.telefone.value,senha:f.senha.value,consentimento_lgpd:f.lgpd.checked})}).then(x=>x.json()).catch(()=>null);
+  if(!r||!r.sucesso){msg.textContent=(r&&r.erro)||'Não foi possível criar a conta.';return false;}
+  localStorage.setItem(chaveToken,r.token_candidato); contaAtual=r.conta; desenharConta(); carregar(); carregarMinhas(); return false; }
+async function entrarCandidato(ev){ ev.preventDefault(); const f=ev.target,msg=document.getElementById('msgEntrar');
+  const r=await fetch('/api/publico/vagas/'+encodeURIComponent(empresa)+'/candidato/entrar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:f.email.value,senha:f.senha.value})}).then(x=>x.json()).catch(()=>null);
+  if(!r||!r.sucesso){msg.textContent=(r&&r.erro)||'Não foi possível entrar.';return false;}
+  localStorage.setItem(chaveToken,r.token_candidato); contaAtual=r.conta; desenharConta(); carregar(); carregarMinhas(); return false; }
+function sairCandidato(){ localStorage.removeItem(chaveToken); contaAtual=null; document.getElementById('minhasBox').style.display='none'; desenharConta(); carregar(); }
+async function carregarMinhas(){
+  const box=document.getElementById('minhasBox'); if(!tokenCandidato()){box.style.display='none';return;}
+  const r=await fetch('/api/publico/vagas/'+encodeURIComponent(empresa)+'/candidato/minhas-candidaturas',{headers:{'x-candidato-token':tokenCandidato()}}).then(x=>x.json()).catch(()=>null);
+  box.style.display='block';
+  if(!r||!r.sucesso){box.innerHTML='<h2>Minhas candidaturas</h2><p>'+esc((r&&r.erro)||'Entre como candidato.')+'</p>';return;}
+  contaAtual=r.conta; desenharConta();
+  box.innerHTML='<h2>Minhas candidaturas</h2>'+(r.candidaturas.length?r.candidaturas.map(c=>'<p><strong>'+esc(c.cargo)+'</strong> — '+esc(c.etapa_rotulo)+' · '+esc(c.situacao)+(c.validacao==='pendente'?' · confirmação pendente':'')+(c.area_candidato?' · <a href="'+esc(c.area_candidato)+'">acompanhar</a>':'')+'</p>').join(''):'<p class="meta">Você ainda não se candidatou a nenhuma vaga. Escolha uma vaga abaixo.</p>');
+}
+
 async function carregar(){
   const r = await fetch('/api/publico/vagas/' + encodeURIComponent(empresa)).then(x => x.json()).catch(() => null);
   const lista = document.getElementById('lista');
@@ -32,10 +76,10 @@ async function carregar(){
     <p class="meta">${esc([v.area, v.unidade, v.tipo].filter(Boolean).join(' · '))}${v.mostrar_salario && v.salario ? ' · R$ ' + Number(v.salario).toLocaleString('pt-BR',{minimumFractionDigits:2}) : ''}${(v.inscricao_inicio || v.inscricao_fim || v.prazo) ? ' · inscrições ' + (v.inscricao_inicio ? esc(v.inscricao_inicio.split('-').reverse().join('/')) : '—') + ' até ' + ((v.inscricao_fim || v.prazo) ? esc(String(v.inscricao_fim || v.prazo).split('-').reverse().join('/')) : '—') : ''}</p>
     ${v.descricao ? '<p>' + esc(v.descricao).replace(/\n/g,'<br>') + '</p>' : ''}
     ${v.requisitos ? '<p><strong>Requisitos:</strong><br>' + esc(v.requisitos).replace(/\n/g,'<br>') + '</p>' : ''}
-    <form onsubmit="return candidatar(event,'${v.id}')">
-      <label>Nome completo *</label><input name="nome" required maxlength="160">
-      <label>E-mail *</label><input name="email" type="email" required maxlength="254">
-      <label>Telefone / WhatsApp</label><input name="telefone" maxlength="30" placeholder="(41) 99999-9999">
+    ${contaAtual ? `<form onsubmit="return candidatar(event,'${v.id}')">
+      <label>Nome completo *</label><input name="nome" required maxlength="160" value="${esc(contaAtual.nome)}">
+      <label>E-mail *</label><input name="email" type="email" required maxlength="254" value="${esc(contaAtual.email)}" readonly>
+      <label>Telefone / WhatsApp</label><input name="telefone" maxlength="30" placeholder="(41) 99999-9999" value="${esc(contaAtual.telefone || '')}">` : '<p class="meta"><strong>Crie sua conta e entre como candidato acima para se candidatar a esta vaga.</strong></p><form style="display:none">'}
       <label>Currículo (texto)</label><textarea name="curriculo_texto" rows="5" placeholder="Resumo da sua experiência"></textarea>
       <label>Ou arquivo do currículo (PDF/TXT/DOC/DOCX, até ~500 KB)</label><input name="arquivo" type="file" accept=".pdf,.txt,.doc,.docx">
       <label>Documentos (certificados etc., até 5 arquivos de ~500 KB)</label><input name="documentos" type="file" multiple accept=".pdf,.txt,.doc,.docx,.jpg,.jpeg,.png">
@@ -75,9 +119,9 @@ async function candidatar(ev, vagaId){
   }
   msg.textContent = 'Enviando…';
   const r = await fetch('/api/publico/vagas/' + encodeURIComponent(empresa) + '/' + encodeURIComponent(vagaId) + '/candidatar',
-    { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(corpo) }).then(x => x.json()).catch(() => null);
+    { method:'POST', headers:{'Content-Type':'application/json','x-candidato-token':tokenCandidato()}, body: JSON.stringify(corpo) }).then(x => x.json()).catch(() => null);
   if(!r || !r.sucesso){ msg.textContent = (r && r.erro) || 'Não foi possível enviar agora.'; return false; }
-  msg.textContent = r.mensagem;
+  msg.textContent = r.mensagem; carregarMinhas();
   if(r.aguardando_confirmacao && r.codigo_enviado){
     emailPendente[vagaId] = corpo.email;
     document.getElementById('confirmar-' + vagaId).style.display = 'block';
@@ -93,6 +137,6 @@ async function confirmar(ev, vagaId){
   msg.innerHTML = esc(r.mensagem) + (r.area_candidato ? ' <a href="' + esc(r.area_candidato) + '">Abrir minha área do candidato</a>' : '');
   return false;
 }
-carregar();
+desenharConta(); carregar(); carregarMinhas();
 </script>
 </body></html>

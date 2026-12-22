@@ -20860,10 +20860,89 @@ app.get('/api/publico/vagas/:empresa', (req, res) => {
   const vagas = estado.vagas.filter(v => recrutamento.vagaAberta(v, hoje())).map(recrutamento.vagaPublica);
   res.json({ sucesso: true, empresa_id: empresaId, empresa_nome: nomePublicoEmpresa(empresaId), vagas });
 });
+
+// Conta do candidato: criar conta -> entrar -> candidatar-se ->
+// acompanhar em Minhas candidaturas (Leandro 21/12). Conta por empresa,
+// senha só hash scrypt, sessao por token guardado como hash.
+function tokenCandidatoDe(req) {
+  const h = String(req.headers['x-candidato-token'] || '');
+  if (h.trim()) return h.trim();
+  const a = String(req.headers.authorization || '');
+  return a.startsWith('Bearer ') ? a.slice(7).trim() : '';
+}
+function contaCandidatoPorToken(estado, token) {
+  if (!token) return null;
+  const hash = recrutamento.tokenHash(token);
+  return (estado.contas_candidato || []).find(c => (c.sessoes || []).some(x => x.hash === hash && (!x.expira_em || x.expira_em >= agora()))) || null;
+}
+function novaSessaoCandidato(conta) {
+  const token = recrutamento.novoToken();
+  conta.sessoes = [...(conta.sessoes || []).filter(x => !x.expira_em || x.expira_em >= agora()), { hash: recrutamento.tokenHash(token), criada_em: agora(), expira_em: new Date(Date.now() + 30 * 86400000).toISOString() }].slice(-5);
+  return token;
+}
+function contaCandidatoPublica(conta) { return { id: conta.id, nome: conta.nome, email: conta.email, telefone: conta.telefone || '' }; }
+app.post('/api/publico/vagas/:empresa/candidato/conta', async (req, res) => {
+  const empresaId = resolverEmpresaLoja(req.params.empresa);
+  if (!empresaId) return res.status(404).json({ sucesso: false, erro: 'Empresa não encontrada.' });
+  const validacao = recrutamento.validarContaCandidato(req.body || {});
+  if (validacao.erro) return res.status(400).json({ sucesso: false, erro: validacao.erro });
+  try {
+    const r = await mutarEstadoRecrutamento(empresaId, (estado) => {
+      estado.contas_candidato = estado.contas_candidato || [];
+      if (estado.contas_candidato.length >= recrutamento.LIMITES.contas_candidato) return { erro: 'Limite de contas de candidato atingido. Fale com a empresa.', status: 429 };
+      if (estado.contas_candidato.some(c => c.email === validacao.conta.email)) return { erro: 'Já existe uma conta de candidato com este e-mail nesta empresa. Entre com sua senha.', status: 409 };
+      const conta = { id: recrutamento.novoId('conta-cand'), nome: validacao.conta.nome, email: validacao.conta.email, telefone: validacao.conta.telefone, senha_hash: hashSenha(validacao.conta.senha), consentimento_lgpd: true, consentimento_em: agora(), sessoes: [], criado_em: agora(), atualizado_em: agora() };
+      const token = novaSessaoCandidato(conta);
+      estado.contas_candidato.push(conta);
+      // Candidaturas antigas do mesmo e-mail passam a aparecer na conta.
+      estado.candidatos.forEach(c => { if (c.email === conta.email && !c.conta_id) c.conta_id = conta.id; });
+      recrutamento.auditar(estado, null, 'conta_candidato_criada', conta.email, agora());
+      return { estado, mensagem: 'Conta de candidato criada. Agora escolha a vaga e candidate-se.', extra: { token_candidato: token, conta: contaCandidatoPublica(conta) } };
+    });
+    if (r && r.erro) return res.status(r.status || 400).json({ sucesso: false, erro: r.erro });
+    return res.json({ sucesso: true, mensagem: r.mensagem, ...(r.extra || {}) });
+  } catch (e) { return res.status(503).json({ sucesso: false, erro: 'Não foi possível criar a conta agora. Tente de novo.' }); }
+});
+app.post('/api/publico/vagas/:empresa/candidato/entrar', async (req, res) => {
+  const empresaId = resolverEmpresaLoja(req.params.empresa);
+  if (!empresaId) return res.status(404).json({ sucesso: false, erro: 'Empresa não encontrada.' });
+  const email = typeof (req.body && req.body.email) === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const senha = typeof (req.body && req.body.senha) === 'string' ? req.body.senha : '';
+  if (!recrutamento.emailValido(email) || !senha) return res.status(400).json({ sucesso: false, erro: 'Informe e-mail e senha da sua conta de candidato.' });
+  try {
+    const r = await mutarEstadoRecrutamento(empresaId, (estado) => {
+      const conta = (estado.contas_candidato || []).find(c => c.email === email);
+      if (!conta || !verificarSenha(conta.senha_hash, senha)) return { erro: 'E-mail ou senha incorretos. Se ainda não tem conta, crie a conta de candidato primeiro.', status: 401 };
+      const token = novaSessaoCandidato(conta);
+      conta.atualizado_em = agora();
+      estado.candidatos.forEach(c => { if (c.email === conta.email && !c.conta_id) c.conta_id = conta.id; });
+      return { estado, mensagem: 'Você entrou como candidato.', extra: { token_candidato: token, conta: contaCandidatoPublica(conta) } };
+    });
+    if (r && r.erro) return res.status(r.status || 400).json({ sucesso: false, erro: r.erro });
+    return res.json({ sucesso: true, mensagem: r.mensagem, ...(r.extra || {}) });
+  } catch (e) { return res.status(503).json({ sucesso: false, erro: 'Não foi possível entrar agora. Tente de novo.' }); }
+});
+app.get('/api/publico/vagas/:empresa/candidato/minhas-candidaturas', (req, res) => {
+  const empresaId = resolverEmpresaLoja(req.params.empresa);
+  if (!empresaId) return res.status(404).json({ sucesso: false, erro: 'Empresa não encontrada.' });
+  const estado = lerEstadoRecrutamento(empresaId);
+  const conta = contaCandidatoPorToken(estado, tokenCandidatoDe(req));
+  if (!conta) return res.status(401).json({ sucesso: false, erro: 'Entre como candidato para ver suas candidaturas.' });
+  const candidaturas = estado.candidatos.filter(c => c.conta_id === conta.id || c.email === conta.email).map(c => {
+    const vaga = estado.vagas.find(v => v.id === c.vaga_id);
+    const etapa = estado.etapas.find(e => e.id === c.etapa);
+    return { id: c.id, vaga_id: c.vaga_id, cargo: vaga ? vaga.cargo : 'Vaga', area: vaga ? (vaga.area || '') : '', etapa: c.etapa, etapa_rotulo: etapa ? etapa.rotulo : c.etapa, situacao: c.situacao || 'em_processo', validacao: c.validacao ? c.validacao.status : 'confirmado', criado_em: c.criado_em, atualizado_em: c.atualizado_em || c.criado_em, area_candidato: c.area_token ? '/candidato/' + c.area_token : null,
+      testes: estado.aplicacoes.filter(a => a.candidato_id === c.id).map(a => { const t = estado.testes.find(x => x.id === a.teste_id); return { teste_titulo: t ? t.titulo : 'Teste', status: a.status, nota: a.status === 'respondido' ? a.nota : null, link: a.status === 'aguardando' && a.token_candidato ? '/teste/' + a.token_candidato : null }; }) };
+  }).reverse();
+  res.json({ sucesso: true, empresa_nome: nomePublicoEmpresa(empresaId), conta: contaCandidatoPublica(conta), candidaturas });
+});
 app.post('/api/publico/vagas/:empresa/:vagaId/candidatar', async (req, res) => {
   const empresaId = resolverEmpresaLoja(req.params.empresa);
   if (!empresaId) return res.status(404).json({ sucesso: false, erro: 'Empresa não encontrada.' });
-  const validacao = recrutamento.validarCandidatura(req.body || {});
+  const contaSessao = contaCandidatoPorToken(lerEstadoRecrutamento(empresaId), tokenCandidatoDe(req));
+  if (!contaSessao) return res.status(401).json({ sucesso: false, conta_necessaria: true, erro: 'Crie sua conta de candidato e entre primeiro; depois candidate-se à vaga.' });
+  const corpoCandidatura = { ...(req.body || {}), nome: (req.body && req.body.nome) || contaSessao.nome, email: contaSessao.email, telefone: (req.body && req.body.telefone) || contaSessao.telefone || '' };
+  const validacao = recrutamento.validarCandidatura(corpoCandidatura);
   if (validacao.erro) return res.status(400).json({ sucesso: false, erro: validacao.erro });
   let vagaCargo = ''; let codigoConfirmacao = null;
   try {
@@ -20879,7 +20958,7 @@ app.post('/api/publico/vagas/:empresa/:vagaId/candidatar', async (req, res) => {
         ? 'Você já foi contratado por esta empresa — não é mais candidato aqui.'
         : 'Você está no banco de talentos desta empresa (vinculado por sua escolha). Para se inscrever em outra vaga, revogue o banco de talentos na sua área do candidato.', status: 409 };
       const repetido = estado.candidatos.find(c => c.vaga_id === vaga.id && mesmoContato(c) && (!c.situacao || c.situacao === 'em_processo'));
-      if (repetido) return { estado: null, mensagem: 'Você já se candidatou a esta vaga com este e-mail/telefone. Sua candidatura já está com o RH — não precisa enviar de novo.', extra: { ja_candidatado: true } };
+      if (repetido) { if (!repetido.conta_id) repetido.conta_id = contaSessao.id; return { estado, mensagem: 'Você já se candidatou a esta vaga com este e-mail/telefone. Sua candidatura já está com o RH — não precisa enviar de novo.', extra: { ja_candidatado: true } }; }
       // Liberado/reprovado (sem opt-in no banco) que se inscreve de novo
       // na MESMA vaga reativa o registro dele, sem duplicar candidato.
       const anterior = estado.candidatos.find(c => c.vaga_id === vaga.id && c.email === validacao.candidato.email && c.situacao === 'liberado');
@@ -20887,6 +20966,7 @@ app.post('/api/publico/vagas/:empresa/:vagaId/candidatar', async (req, res) => {
         vagaCargo = vaga.cargo;
         const codigo = String(Math.floor(100000 + Math.random() * 900000)); codigoConfirmacao = codigo;
         Object.assign(anterior, {
+          conta_id: contaSessao.id,
           nome: validacao.candidato.nome, telefone: validacao.candidato.telefone || anterior.telefone || '',
           curriculo_texto: validacao.candidato.curriculo_texto || anterior.curriculo_texto || '',
           curriculo_arquivo: validacao.candidato.curriculo_arquivo || anterior.curriculo_arquivo || null,
@@ -20905,7 +20985,7 @@ app.post('/api/publico/vagas/:empresa/:vagaId/candidatar', async (req, res) => {
       vagaCargo = vaga.cargo;
       const codigo = String(Math.floor(100000 + Math.random() * 900000)); codigoConfirmacao = codigo;
       const cand = {
-        id: recrutamento.novoId('cand'), vaga_id: vaga.id, ...validacao.candidato,
+        id: recrutamento.novoId('cand'), conta_id: contaSessao.id, vaga_id: vaga.id, ...validacao.candidato,
         consentimento_em: agora(), area_token: recrutamento.novoToken(),
         validacao: { status: 'pendente', codigo_hash: recrutamento.tokenHash(codigo), tentativas: 0, expira_em: new Date(Date.now() + 30 * 60000).toISOString(), canal_envio: null, motivo: null },
         notificacoes: { ativo: false, novas_vagas: false, status_candidatura: false, canal: 'email' }, avisos: [],
