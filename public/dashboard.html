@@ -7982,7 +7982,7 @@ async function abrirTrocaEmpresaMaster(painelGeral){
     + (gruposMaster.length ? '<p class="card-sub" style="margin-bottom:10px">Grupos: '+gruposMaster.map(function(g){ return g.nome+' ('+(g.empresas||[]).length+' empresa(s))'; }).join(' · ')+'</p>' : '')
     + '<p class="card-sub" style="margin-bottom:10px">Acessos ao site hoje: '+((r.visitas&&r.visitas.hoje)||0)+' · Conversão 30d: '+((r.conversao&&r.conversao.taxa!=null)?(r.conversao.taxa+'% ('+r.conversao.empresas_novas_30d+' empresa(s) nova(s))'):'sem dados suficientes')+'</p>'
     + '<p style="margin-bottom:10px"><a class="btn btn-primary btn-sm" href="/criar-conta.html">Cadastrar empresa nova</a> '
-    + (painelGeral ? '<button class="btn btn-danger btn-sm" type="button" onclick="limpezaTotalMaster()">Apagar tudo exceto Assados</button>' : '') + '</p>'
+    + '<button class="btn btn-danger btn-sm" type="button" onclick="limpezaTotalMaster()">Apagar tudo exceto Assados</button></p>'
     + '<div class="form-group"><input data-busca-empresa placeholder="Buscar por número, nome, segmento ou grupo..." style="width:100%"></div>'
     + '<div data-lista-empresas></div>'
     + '<div class="form-actions"><button class="btn btn-secondary" type="button" data-cancelar>Cancelar</button></div></div>';

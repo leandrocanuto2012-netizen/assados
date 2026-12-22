@@ -23,6 +23,13 @@ assert.ok(r.status<500,caminho+' '+r.status+' '+JSON.stringify(j));return{status
 before(async()=>{porta=await portaFree();});
 after(async()=>{await parar();fs.rmSync(DIR,{recursive:true,force:true});});
 
+test('botão limpeza visível nos dois caminhos do master', () => {
+  const dash = fs.readFileSync(path.join(RAIZ, 'public/dashboard.html'), 'utf8');
+  assert.ok(dash.includes('onclick="limpezaTotalMaster()">Apagar tudo exceto Assados</button>'), 'botão presente');
+  assert.ok(!dash.includes("painelGeral ? '<button class=\"btn btn-danger btn-sm\" type=\"button\" onclick=\"limpezaTotalMaster()\">"), 'botão não depende de painelGeral');
+  assert.ok(dash.includes('onclick="abrirTrocaEmpresaMaster()"'), 'caminho Trocar de empresa existe');
+});
+
 test('limpeza total: só Assados fica, próxima empresa é a 2', async () => {
   await subir();
   const cad = await api('/api/cadastro-empresa',{method:'POST',body:{nome_empresa:'Empresa Apagar Um',nome_adm:'Adm Um',email:'um@exemplo.com',matricula:'ADM-UM',senha:SENHA}});
