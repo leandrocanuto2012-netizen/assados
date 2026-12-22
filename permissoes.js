@@ -839,6 +839,10 @@ function middlewareApi({ obterUsuario, obterDB, agora }) {
     // (teste de vazamento multinegócio, 11/12/2026).
     if (rotaPublica(req.method, caminho)) {
       req.usuario = (await obterUsuario(req)) || null;
+      // Cadastro publico de empresa nova ignora a sessao anterior: master
+      // dentro de empresa sem liberacao, diretoria ou CEO nao podem barrar
+      // a criacao da propria empresa/ADM (bug 22/12/2026).
+      if (req.method === 'POST' && /^\/api\/cadastro-empresa(\/confirmar)?$/.test(caminho)) return next();
       // Token da diretoria não abre nem rota pública operacional (ex.:
       // catálogo da loja): a visão dela é só o consolidado do grupo.
       if (ehCorretorTerceiro(req.usuario) && !rotaPermitidaCorretor(caminho)) {

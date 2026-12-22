@@ -748,12 +748,17 @@ app.use(permissoes.middlewareApi({
   obterDB: () => DB,
   agora
 }));
+function ehCadastroEmpresaPublico(req) {
+  return String(req.method || '').toUpperCase() === 'POST'
+    && /^\/api\/cadastro-empresa(\/confirmar)?$/.test(String(req.path || ''));
+}
 // Isolamento (2026-12-14): sessão autenticada sem empresa válida NÃO
 // cai nos dados da empresa 1 — responde 401 para entrar de novo.
 // Diretoria de grupo (sem empresa própria) e rotas públicas seguem.
 app.use((req, res, next) => {
   const caminho = String(req.path || '');
   if (!caminho.startsWith('/api/')) return next();
+  if (ehCadastroEmpresaPublico(req)) return next();
   const usuario = req.usuario;
   if (!usuario) return next();
   if (usuario.tipo_usuario === 'diretoria' || usuario.tipo_sessao === 'diretoria') return next();
@@ -775,7 +780,7 @@ app.use((req, res, next) => {
   if (!caminho.startsWith('/api/')) return next();
   const usuario = req.usuario;
   if (!usuario || usuario.master !== true || usuario.acesso_geral !== true) return next();
-  const liberadas = ['/api/login', '/api/logout', '/api/session', '/api/status', '/api/health', '/api/empresa-publica', '/api/cadastro-empresa', '/api/backup/criar', '/api/backup/configuracoes'];
+  const liberadas = ['/api/login', '/api/logout', '/api/session', '/api/status', '/api/health', '/api/empresa-publica', '/api/cadastro-empresa', '/api/cadastro-empresa/confirmar', '/api/backup/criar', '/api/backup/configuracoes'];
   if (liberadas.includes(caminho)) return next();
   if (caminho.startsWith('/api/master/') || caminho.startsWith('/api/grupo/') || caminho.startsWith('/api/plataforma/')) return next();
   if (permissoes.rotaPublica(req.method, caminho) && req.loja_empresa_id) return next();
@@ -795,6 +800,7 @@ function bloqueioMasterEmpresa(empresaId) {
 app.use((req, res, next) => {
   const caminho = String(req.path || '');
   if (!caminho.startsWith('/api/')) return next();
+  if (ehCadastroEmpresaPublico(req)) return next();
   const usuario = req.usuario;
   if (!usuario || usuario.master === true || usuario.tipo_usuario === 'diretoria') return next();
   if (['/api/login','/api/logout','/api/session','/api/status','/api/health','/api/empresa-publica'].includes(caminho)) return next();
@@ -807,6 +813,7 @@ app.use((req, res, next) => {
 app.use((req, res, next) => {
   const caminho = String(req.path || '');
   if (!caminho.startsWith('/api/')) return next();
+  if (ehCadastroEmpresaPublico(req)) return next();
   const usuario = req.usuario;
   if (!usuario || usuario.master !== true || usuario.acesso_geral === true) return next();
   if (caminho.startsWith('/api/master/') || caminho.startsWith('/api/grupo/') || caminho.startsWith('/api/plataforma/')) return next();
@@ -849,7 +856,7 @@ app.use((req, res, next) => {
   // ERP). Ficam livres login/status/identidade e a vitrine com ?loja=.
   if (permissoes.rotaPublica(req.method, caminho)
     && (req.loja_empresa_id
-      || ['/api/login', '/api/logout', '/api/status', '/api/health', '/api/empresa-publica', '/api/ponte-edras/diagnostico', '/api/ponte-edras/movimentacoes', '/api/ponte-edras/estado', '/api/ponte-edras/grupos'].includes(caminho) || caminho.startsWith('/api/conector/v1/'))) {
+      || ['/api/login', '/api/logout', '/api/status', '/api/health', '/api/empresa-publica', '/api/cadastro-empresa', '/api/cadastro-empresa/confirmar', '/api/ponte-edras/diagnostico', '/api/ponte-edras/movimentacoes', '/api/ponte-edras/estado', '/api/ponte-edras/grupos'].includes(caminho) || caminho.startsWith('/api/conector/v1/'))) {
     return next();
   }
   if (usuario.tipo_usuario === 'diretoria' || usuario.tipo_sessao === 'diretoria') return next();
@@ -6733,17 +6740,52 @@ app.post('/api/cadastro-empresa', async (req, res) => {
   // inválido não queima a cota nem trava o cadastro legítimo por 1h.
   const segmentoEscolhidoPre = String(b.segmento || '').trim();
   if (segmentoEscolhidoPre && !SEGMENTOS_EMPRESA[segmentoEscolhidoPre]) return res.status(400).json({ sucesso: false, erro: 'Segmento inválido.' });
-  if (!cadastroEmpresaPermitido(req)) {
-    return res.status(429).json({ sucesso: false, erro: 'Muitos cadastros a partir deste endereço. Aguarde uma hora e tente novamente.' });
-  }
   DB.empresas = DB.empresas || [];
   DB.unidades = DB.unidades || [];
   DB.cargos = DB.cargos || [];
   DB.funcionarios = DB.funcionarios || [];
+  // Reenvio/duplicado (22/12/2026): mesma empresa + e-mail + matrícula
+  // não cria outra empresa. Se a senha confere, devolve a conta que já
+  // existe; se não confere, recusa sem duplicar. Empresa órfã (criada
+  // sem nenhum funcionário/ADM por falha anterior) é reparada no mesmo
+  // número, em vez de nascer outra empresa com o mesmo nome.
+  const normCadastro = (v) => String(v || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
+  const empresasMesmoNome = DB.empresas.filter(e => e && Number(e.id) !== EMPRESA_PADRAO && normCadastro(e.nome || e.razao_social) === normCadastro(nomeEmpresa));
+  for (const existente of empresasMesmoNome) {
+    const admExistente = DB.funcionarios.find(f => Number(f.empresa_id || EMPRESA_PADRAO) === Number(existente.id)
+      && normCadastro(f.matricula) === normCadastro(matricula)
+      && normCadastro(f.email) === normCadastro(email));
+    if (!admExistente) continue;
+    const segmentoExistente = segmentoDefinidoEmpresa(existente.id) || existente.segmento || '';
+    if (segmentoEscolhidoPre && segmentoExistente && segmentoExistente !== segmentoEscolhidoPre) {
+      return res.status(409).json({ sucesso: false, erro: 'Esta empresa já está cadastrada com outro segmento, que não muda depois de definido. Entre com o número da empresa, a matrícula e a senha cadastradas.' });
+    }
+    if (admExistente.status === 'INATIVO' || !verificarSenha(admExistente.senha_hash, senha)) {
+      return res.status(409).json({ sucesso: false, erro: 'Esta empresa já está cadastrada com esta matrícula e e-mail. Entre com o número da empresa e a senha cadastrada, ou recupere a senha.' });
+    }
+    return res.status(200).json({
+      sucesso: true, ja_existia: true,
+      empresa: { id: existente.id, nome: existente.nome, plano: existente.plano, segmento: segmentoExistente || existente.segmento || null },
+      assinatura: resumoAssinatura(existente, admExistente),
+      matricula: admExistente.matricula,
+      cartao_identidade: cartaoIdentidadeEmpresa(existente.id, admExistente.matricula),
+      mensagem: 'Conta já criada! Guarde o cartão de identidade da empresa e entre com o número dela, a matrícula e a senha que você cadastrou.'
+    });
+  }
+  const orfas = empresasMesmoNome.filter(e => !DB.funcionarios.some(f => Number(f.empresa_id || EMPRESA_PADRAO) === Number(e.id))
+    && (!segmentoEscolhidoPre || !e.segmento || e.segmento === segmentoEscolhidoPre)
+    && (!cnpj || !e.cnpj || String(e.cnpj).replace(/\D/g, '') === cnpj));
+  if (orfas.length > 1) {
+    return res.status(409).json({ sucesso: false, erro: 'Já existe mais de uma empresa com este nome sem administrador. Fale com a LcAdvisory para regularizar sem duplicar.' });
+  }
+  const empresaOrfa = orfas[0] || null;
+  if (!cadastroEmpresaPermitido(req)) {
+    return res.status(429).json({ sucesso: false, erro: 'Muitos cadastros a partir deste endereço. Aguarde uma hora e tente novamente.' });
+  }
   // Matrícula NÃO é conferida contra outras empresas: empresa nova
   // nasce sem funcionários, então não há duplicidade dentro dela, e
   // a mesma matrícula em outro grupo/empresa é permitida (ver acima).
-  if (cnpj && DB.empresas.some(e => String((e && e.cnpj) || '').replace(/\D/g, '') === cnpj)) {
+  if (cnpj && DB.empresas.some(e => e !== empresaOrfa && String((e && e.cnpj) || '').replace(/\D/g, '') === cnpj)) {
     return res.status(409).json({ sucesso: false, erro: 'Já existe uma empresa cadastrada com este CNPJ.' });
   }
   const trial = new Date(hoje() + 'T12:00:00Z');
@@ -6754,7 +6796,8 @@ app.post('/api/cadastro-empresa', async (req, res) => {
   // pagamento. Sem escolha, plano 'trial' (testa tudo, escolhe depois).
   const planoEscolhido = assinatura.normalizarPlano(b.plano);
   const segmentoEscolhido = segmentoEscolhidoPre;
-  const empresa = {
+  const empresaSnapshotOrfa = empresaOrfa ? { ...empresaOrfa } : null;
+  const empresa = empresaOrfa || {
     id: Math.max(2, nextId('empresas')),
     nome: nomeEmpresa,
     razao_social: nomeEmpresa,
@@ -6765,18 +6808,31 @@ app.post('/api/cadastro-empresa', async (req, res) => {
     status: 'ativa',
     criado_em: agora()
   };
-  DB.empresas.push(empresa);
-  const unidade = {
-    id: nextId('unidades'),
-    nome: 'Matriz',
-    tipo: 'matriz',
-    e_matriz: true,
-    empresa_id: empresa.id,
-    criado_em: agora()
-  };
-  DB.unidades.push(unidade);
+  if (empresaOrfa) {
+    empresa.cnpj = empresa.cnpj || cnpj || null;
+    empresa.segmento = empresa.segmento || segmentoEscolhido || null;
+    empresa.plano = planoEscolhido || empresa.plano || 'trial';
+    if (!empresa.trial_ate || empresa.trial_ate < hoje()) empresa.trial_ate = trialAte;
+    empresa.status = 'ativa';
+  } else {
+    DB.empresas.push(empresa);
+  }
+  let unidade = DB.unidades.find(u => Number(u.empresa_id || EMPRESA_PADRAO) === Number(empresa.id) && (u.e_matriz || String(u.tipo || '').toLowerCase() === 'matriz'));
+  const unidadeNova = !unidade;
+  if (!unidade) {
+    unidade = {
+      id: nextId('unidades'),
+      nome: 'Matriz',
+      tipo: 'matriz',
+      e_matriz: true,
+      empresa_id: empresa.id,
+      criado_em: agora()
+    };
+    DB.unidades.push(unidade);
+  }
   const cargosNovos = [];
   for (const padrao of CARGOS_PADRAO_EMPRESA) {
+    if (DB.cargos.some(c => Number(c.empresa_id || EMPRESA_PADRAO) === Number(empresa.id) && normCadastro(c.nome) === normCadastro(padrao.nome))) continue;
     const cargo = {
       id: nextId('cargos'),
       nome: padrao.nome,
@@ -6836,10 +6892,35 @@ app.post('/api/cadastro-empresa', async (req, res) => {
         if (Number.isFinite(maior) && maior >= adm.id) adm.id = maior + 1;
       }
     } catch (e) { console.error('[CADASTRO-EMPRESA] checagem de colisao de id falhou:', e.message); }
+    const desfazerCadastro = async () => {
+      DB.funcionarios = DB.funcionarios.filter(f => f.id !== adm.id);
+      DB.cargos = DB.cargos.filter(c => !cargosNovos.some(n => n.id === c.id));
+      if (unidadeNova) DB.unidades = DB.unidades.filter(u => u.id !== unidade.id);
+      if (empresaOrfa) Object.assign(empresa, empresaSnapshotOrfa);
+      else DB.empresas = DB.empresas.filter(e => e.id !== empresa.id);
+      // Desfaz tambem no banco o que ja tinha gravado: falha no meio
+      // nao deixa empresa/unidade/cargo orfao esperando o proximo login.
+      const exclusoes = [
+        ['funcionarios', [adm.id]],
+        ['cargos', cargosNovos.map(c => c.id)],
+        ...(unidadeNova ? [['unidades', [unidade.id]]] : []),
+        ...(empresaOrfa ? [] : [['empresas', [empresa.id]]])
+      ];
+      for (const [tabela, ids] of exclusoes) {
+        if (!ids.length) continue;
+        const { error } = await supabase.from(tabela).delete().in('id', ids);
+        if (!error && persistencia) persistencia.registrarExcluidosConfirmados(tabela, ids.map(id => ({ id })));
+        if (error) console.error(`[CADASTRO-EMPRESA] Falha ao desfazer ${tabela}:`, error.message);
+      }
+      if (empresaOrfa) {
+        const { error } = await supabase.from('empresas').upsert([empresaSnapshotOrfa], { onConflict: 'id' });
+        if (error) console.error('[CADASTRO-EMPRESA] Falha ao restaurar empresa orfa:', error.message);
+      }
+    };
     const gravacoes = [
       ['empresas', [empresa]],
-      ['unidades', [unidade]],
-      ['cargos', cargosNovos],
+      ...(unidadeNova ? [['unidades', [unidade]]] : []),
+      ...(cargosNovos.length ? [['cargos', cargosNovos]] : []),
       ['funcionarios', normalizarFuncionariosParaUpsert([adm])]
     ];
     for (const [tabela, linhas] of gravacoes) {
@@ -6847,10 +6928,7 @@ app.post('/api/cadastro-empresa', async (req, res) => {
       if (!error && persistencia) persistencia.registrarConfirmados(tabela, linhas);
       if (error) {
         console.error(`[CADASTRO-EMPRESA] Falha ao gravar ${tabela}:`, error.message);
-        DB.empresas = DB.empresas.filter(e => e.id !== empresa.id);
-        DB.unidades = DB.unidades.filter(u => u.id !== unidade.id);
-        DB.cargos = DB.cargos.filter(c => c.empresa_id !== empresa.id);
-        DB.funcionarios = DB.funcionarios.filter(f => f.id !== adm.id);
+        await desfazerCadastro();
         // Mensagem limpa para o usuario (detalhe tecnico fica no log acima);
         // se o banco recusou por matricula duplicada, diz isso claramente.
         const matriculaDuplicada = tabela === 'funcionarios' && /duplicate key|unique/i.test(String(error.message || ''));
@@ -6859,22 +6937,6 @@ app.post('/api/cadastro-empresa', async (req, res) => {
           : 'Não foi possível criar a conta agora. Tente novamente em alguns minutos.' });
       }
     }
-  }
-  // Estado inicial da assinatura (trial ligado ao plano escolhido).
-  // Se esta gravação falhar, a conta continua válida: plano/trial já
-  // estão na linha da empresa e o estado é derivado deles.
-  try {
-    await gravarAssinatura(empresa, {
-      plano: planoEscolhido, vencimento: null, isenta: false, isenta_motivo: null,
-      pagamentos: [], eventos: []
-    }, matricula, { tipo: 'trial_iniciado', trial_ate: trialAte, plano: planoEscolhido });
-  } catch (e) {
-    console.error('[CADASTRO-EMPRESA] estado inicial da assinatura não gravado (conta criada mesmo assim):', e.message);
-  }
-  if (segmentoEscolhido) {
-    salvarConfigSistema('empresa_segmento', segmentoEscolhido, empresa.id);
-    if (segmentoEscolhido === 'seguranca_corporativa') garantirCargosSegurancaCorporativa(empresa.id);
-    garantirCargosSegmentoNovo(empresa.id, segmentoEscolhido);
   }
   // Só confirma após reler funcionário+empresa do banco e conferir a
   // senha cadastrada (prova idêntica à do login): cadastro que não
@@ -6896,6 +6958,34 @@ app.post('/api/cadastro-empresa', async (req, res) => {
       console.error('[CADASTRO-EMPRESA] releitura pos-gravacao falhou:', e.message);
     }
     if (!confirmado) {
+      await desfazerCadastro();
+      return res.status(500).json({ sucesso: false, erro: 'Não foi possível confirmar a criação da conta agora. Tente novamente em alguns minutos.' });
+    }
+  }
+  // Estado inicial da assinatura (trial ligado ao plano escolhido), so
+  // depois de empresa+ADM confirmados. Se esta gravacao falhar, a conta
+  // continua valida: plano/trial ja estao na linha da empresa.
+  try {
+    await gravarAssinatura(empresa, {
+      plano: planoEscolhido, vencimento: null, isenta: false, isenta_motivo: null,
+      pagamentos: [], eventos: []
+    }, matricula, { tipo: empresaOrfa ? 'trial_reparado' : 'trial_iniciado', trial_ate: empresa.trial_ate || trialAte, plano: planoEscolhido });
+  } catch (e) {
+    console.error('[CADASTRO-EMPRESA] estado inicial da assinatura não gravado (conta criada mesmo assim):', e.message);
+  }
+  if (segmentoEscolhido) {
+    salvarConfigSistema('empresa_segmento', segmentoEscolhido, empresa.id);
+    if (segmentoEscolhido === 'seguranca_corporativa') garantirCargosSegurancaCorporativa(empresa.id);
+    garantirCargosSegmentoNovo(empresa.id, segmentoEscolhido);
+  }
+  if (!USAR_SUPABASE) {
+    saveDB();
+    if (falhaArquivoLocal) {
+      DB.funcionarios = DB.funcionarios.filter(f => f.id !== adm.id);
+      DB.cargos = DB.cargos.filter(c => Number(c.empresa_id || EMPRESA_PADRAO) !== Number(empresa.id));
+      if (unidadeNova) DB.unidades = DB.unidades.filter(u => u.id !== unidade.id);
+      if (empresaOrfa) Object.assign(empresa, empresaSnapshotOrfa);
+      else DB.empresas = DB.empresas.filter(e => e.id !== empresa.id);
       return res.status(500).json({ sucesso: false, erro: 'Não foi possível confirmar a criação da conta agora. Tente novamente em alguns minutos.' });
     }
   }
@@ -6904,8 +6994,9 @@ app.post('/api/cadastro-empresa', async (req, res) => {
   // caminho para outra instância desfazer o cadastro.
   saveDB(['configuracoes_sistema', 'cargos']);
   console.log('[CADASTRO-EMPRESA] Nova empresa', empresa.id, nomeEmpresa, 'ADM', matricula, 'trial até', trialAte);
-  return res.status(201).json({
+  return res.status(empresaOrfa ? 200 : 201).json({
     sucesso: true,
+    ...(empresaOrfa ? { reparada: true } : {}),
     empresa: { id: empresa.id, nome: empresa.nome, plano: empresa.plano, segmento: empresa.segmento },
     assinatura: resumoAssinatura(empresa, adm),
     matricula: adm.matricula,
