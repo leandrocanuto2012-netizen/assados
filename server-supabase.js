@@ -24552,7 +24552,7 @@ const _GESTAO_SRV=['dashboard','configuracoes','clientes','crm','funcionarios','
    segmento (ex.: aco-cortes/aco-camara-fria do acougue). Espelha o
    dashboard (_COMERCIO/MODULOS_PADRAO_SEGMENTO). */
 const _COMERCIO_SRV=[..._GESTAO_SRV,'caixa','pdv','vendas','estoque','compras','fornecedores','boletos','notas-fiscais','notas','clientes-crm','crm_leads','patrimonio','transporte','ia-vendas','meta-ia'];
-const _SEG_SRV=[..._GESTAO_SRV,'seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto','transporte','patrimonio','clientes-crm','crm_leads','boletos','notas-fiscais'];
+const _SEG_SRV=[..._GESTAO_SRV,'seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto','transporte','patrimonio','clientes-crm','crm_leads','boletos','notas-fiscais','vendas','estoque','fornecedores','checklists'];
 const MODULOS_PADRAO_SEGMENTO_SRV = {
   acougue:[..._COMERCIO_SRV,'comandas','pedidos','fichas-tecnicas','producao','producao-controle','eventos','aco-cortes','aco-camara-fria'],
   mercearia:[..._COMERCIO_SRV,'pedidos','mer-validade','mer-hortifruti'],
@@ -24568,7 +24568,7 @@ const MODULOS_PADRAO_SEGMENTO_SRV = {
   hospital:[..._GESTAO_SRV,'estoque-wms','ordens-servico','patrimonio','compras','estoque','fornecedores','hosp-prontuario','hosp-leitos','hosp-agenda'],
   seguranca_corporativa:_SEG_SRV,
   igrejas:[..._GESTAO_SRV,'ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio','eventos','patrimonio'],
-  condominios:[..._GESTAO_SRV,'cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos','patrimonio','boletos','notas-fiscais','compras','fornecedores'],
+  condominios:[..._GESTAO_SRV,'cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos','patrimonio','boletos','notas-fiscais','compras','fornecedores','estoque','vendas','checklists'],
   imobiliaria:[..._GESTAO_SRV,'imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes','corretores','clientes-crm','crm_leads','boletos','patrimonio','imoveis'],
   geral:[..._COMERCIO_SRV,'ger-servicos','ger-encomendas']
 };
@@ -24607,7 +24607,11 @@ const MODULOS_TIPICOS_SEGMENTO_SRV = {
   eletronicos: ['ele-serie-garantia', 'ele-assistencia'],
   moveis: ['mov-entregas-montagem', 'mov-projetos'],
   pizzaria: ['piz-sabores', 'piz-entregadores'],
-  geral: ['ger-servicos', 'ger-encomendas']
+  geral: ['ger-servicos', 'ger-encomendas'],
+  seguranca_corporativa: ['seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto'],
+  condominios: ['cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos'],
+  igrejas: ['ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio'],
+  imobiliaria: ['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes']
 };
 function comModulosTipicosDoSegmento(modulos, segmento){
   const tipicos = MODULOS_TIPICOS_SEGMENTO_SRV[String(segmento || '').trim()] || [];
@@ -27049,6 +27053,23 @@ app.post('/api/comunicados-filiais/enviar', (req, res) => {
 
 // Caixa de entrada do painel: comunicados destinados à unidade do
 // funcionário (matriz/admin total e o remetente veem também os enviados).
+// Rota viva de leitura (Leandro 21/12): gerente de filial lê os da
+// própria unidade/liberadas sem depender do POST admin de endomarketing.
+app.get('/api/comunicados-filiais', (req, res) => {
+  const usuario = req.usuario;
+  if (!usuario) return res.status(401).json({ sucesso: false, erro: 'Sessão necessária para ler comunicados.' });
+  const visiveis = unidadesVisiveisDoUsuario(usuario);
+  const unidades = daEmpresa(req, DB.unidades || []);
+  const nomesVisiveis = new Set(unidades.filter(u => visiveis === null || visiveis.includes(Number(u.id))).map(u => String(u.nome || '').trim().toLowerCase()).filter(Boolean));
+  const comunicados = daEmpresa(req, DB.endomarketing || []).filter(c => {
+    if (visiveis === null) return true;
+    if (c.enviado_por && String(c.enviado_por.matricula || '') === String(usuario.matricula || '')) return true;
+    if (Array.isArray(c.destinatarios) && c.destinatarios.length) return c.destinatarios.some(d => visiveis.includes(Number(d.unidade_id)));
+    const publico = String(c.publico || 'todos').trim().toLowerCase();
+    return !publico || publico === 'todos' || nomesVisiveis.has(publico);
+  }).slice().sort((a,b) => String(b.criado_em || '').localeCompare(String(a.criado_em || '')));
+  res.json({ sucesso: true, comunicados, total: comunicados.length });
+});
 
 app.get('/api/viagens', async (req, res) => {
   try {

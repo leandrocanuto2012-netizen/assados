@@ -116,8 +116,8 @@ test('voz: unidades visíveis e comunicado às filiais com permissão e auditori
   // Sem sessão: nada.
   assert.equal((await api('/api/unidades/visiveis')).status, 401);
   assert.equal((await api('/api/comunicados-filiais')).status, 401);
-  // Lista viva é endomarketing/listar (senha do funcionário); o GET
-  // /api/comunicados-filiais saiu como rota morta.
+  // Caixa viva do gerente: GET /api/comunicados-filiais escopado por
+  // unidade; endomarketing/listar segue lista administrativa.
   const listarComunicados = async (token, matricula) => {
     const r = await api('/api/endomarketing/listar', { method: 'POST', token, body: { matricula, senha_usuario: SENHA } });
     assert.equal(r.status, 200, JSON.stringify(r.json));
@@ -158,17 +158,18 @@ test('voz: unidades visíveis e comunicado às filiais com permissão e auditori
   assert.equal(enviado.json.entrega.canal, 'painel');
   assert.equal(enviado.json.entrega.notificacao_externa, 'nao_enviada');
 
-  // Caixa de entrada: a rota GET do gerente saiu como morta e listar
-  // endomarketing (POST) é escrever=admin — gerente recebe 403; o ADM
-  // lista o comunicado com a filial destinatária e título certos.
-  const caixaGerente = await api('/api/endomarketing/listar', {
-    method: 'POST', token: gerente, body: { matricula: 'TST-VOZ-GER', senha_usuario: SENHA }
+  // Comunicado só para Pinhais não vaza para o gerente de Curitiba.
+  const soPinhais = await api('/api/comunicados-filiais/enviar', {
+    method: 'POST', token: adm,
+    body: { titulo: 'Só Pinhais', mensagem: 'Não mostrar em Curitiba.', unidade_ids: [filialPinhais.id], confirmado: true }
   });
-  assert.equal(caixaGerente.status, 403, JSON.stringify(caixaGerente.json));
+  assert.equal(soPinhais.json.sucesso, true, JSON.stringify(soPinhais.json));
+  const caixaGerente = await api('/api/comunicados-filiais', { token: gerente });
+  assert.equal(caixaGerente.status, 200, JSON.stringify(caixaGerente.json));
+  assert.deepEqual(caixaGerente.json.comunicados.map(c => c.titulo), ['Inventário sábado']);
   const caixaAdm = await listarComunicados(adm, 'TST-VOZ-ADM');
-  assert.equal(caixaAdm.length, 1);
-  assert.equal(caixaAdm[0].titulo, 'Inventário sábado');
-  assert.ok(caixaAdm[0].destinatarios.some(d => d.unidade_id === filialCuritiba.id), 'filial do gerente é destinatária');
+  assert.equal(caixaAdm.length, 2);
+  assert.ok(caixaAdm.some(c => c.titulo === 'Inventário sábado' && c.destinatarios.some(d => d.unidade_id === filialCuritiba.id)));
 
   // Título/texto vazios com confirmação: recusado, nada grava.
   const vazio = await api('/api/comunicados-filiais/enviar', {
@@ -176,5 +177,5 @@ test('voz: unidades visíveis e comunicado às filiais com permissão e auditori
     body: { titulo: '', mensagem: '', confirmado: true }
   });
   assert.equal(vazio.status, 400);
-  assert.equal((await listarComunicados(adm, 'TST-VOZ-ADM')).length, 1);
+  assert.equal((await listarComunicados(adm, 'TST-VOZ-ADM')).length, 2);
 });

@@ -73,3 +73,19 @@ test('menu dinamico pelo segmento vigente: papelaria nao vaza para padaria', asy
   assert.ok(dash.includes('empresaMenuSegmentoTravado'));
   assert.ok(dash.indexOf('segView !== empresaSegmento') < dash.indexOf('currentUser.master && view'));
 });
+
+test('padrao seguranca e condominios fecha dependencias sem cair modulo', async () => {
+  const casos = [
+    ['seguranca_corporativa', 'ADM-SEG-PADRAO', ['seg-corporativa','seg-acesso-clientes','seg-reclamacoes','notas-fiscais','vendas','estoque','checklists']],
+    ['condominios', 'ADM-COND-PADRAO', ['cond-unidades','cond-manutencao','cond-contratos','compras','estoque','checklists']]
+  ];
+  for (const [segmento, matricula, esperados] of casos) {
+    const cad = await api('/api/cadastro-empresa',{method:'POST',body:{nome_empresa:'Padrao '+segmento,nome_adm:'Adm Padrao',email:matricula.toLowerCase()+'@exemplo.com',matricula,senha:SENHA,segmento,plano:'completo'}});
+    assert.equal(cad.status,201,JSON.stringify(cad.json));
+    const login=await api('/api/login',{method:'POST',body:{nome_empresa:String(cad.json.empresa.id),matricula,senha:SENHA}});
+    const concluir=await api('/api/primeiro-acesso/concluir',{method:'POST',token:login.json.token,body:{segmento,usar_padrao:true}});
+    assert.equal(concluir.json.sucesso,true,JSON.stringify(concluir.json));
+    for (const m of esperados) assert.ok(concluir.json.modulos.includes(m), segmento+' sem '+m+': '+concluir.json.modulos);
+    assert.deepEqual(concluir.json.modulos_ignorados_liberacao || [], [], segmento+' ignorou dependencia');
+  }
+});
