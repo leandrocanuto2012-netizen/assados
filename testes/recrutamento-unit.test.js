@@ -74,3 +74,47 @@ test('perfilContratacao: cargo conhecido ganha role/nivel, nunca admin', () => {
   assert.deepEqual(r.perfilContratacao('Atendente', { role: 'caixa', nivel_permissao: 3 }), { role: 'caixa', nivel_permissao: 3 });
   assert.deepEqual(r.perfilContratacao('Atendente', { role: 'admin', nivel_permissao: 6 }), { role: 'atendente', nivel_permissao: 3 });
 });
+test('triagem da vaga: perfil, limite suspende sem preencher, liberar reativa, estados', () => {
+  assert.ok(r.validarVaga({ cargo: 'Atendente', limite_candidatos: 0 }).erro);
+  assert.ok(r.validarVaga({ cargo: 'Atendente', limite_candidatos: 'dez' }).erro);
+  assert.ok(r.validarVaga({ cargo: 'Atendente', limite_candidatos: 2.5 }).erro);
+  assert.ok(r.validarVaga({ cargo: 'Atendente', nivel_hierarquico: 9 }).erro);
+  assert.ok(r.validarVaga({ cargo: 'Atendente', perfil_candidatos: { x: 1 } }).erro);
+  const v = r.validarVaga({ cargo: 'Atendente', perfil_candidatos: 'Queremos candidatos pontuais.', limite_candidatos: 10 }).vaga;
+  assert.equal(v.perfil_candidatos, 'Queremos candidatos pontuais.');
+  assert.equal(v.limite_candidatos, 10);
+  assert.equal(v.nivel_hierarquico, 3);
+  const vaga = { id: 'v1', ...v, publicada: true, situacao: 'ativa' };
+  const dez = Array.from({ length: 10 }, (_, i) => ({ id: 'c' + i, vaga_id: 'v1', situacao: 'em_processo', etapa: 'triagem' }));
+  let info = r.situacaoVaga(vaga, dez, '2026-12-21');
+  assert.equal(info.situacao, 'suspensa');
+  assert.equal(info.aceita_candidaturas, false);
+  assert.match(info.motivo, /não está preenchida/);
+  // Triagem libera um (reprovado): volta a ativa.
+  dez[0] = { ...dez[0], situacao: 'liberado', etapa: 'reprovado' };
+  info = r.situacaoVaga(vaga, dez, '2026-12-21');
+  assert.equal(info.situacao, 'ativa');
+  assert.equal(info.restantes, 1);
+  // Estados: pendente, cancelada, preenchida, reaberta, suspensa manual.
+  assert.equal(r.situacaoVaga({ ...vaga, publicada: false, situacao: 'pendente' }, [], '2026-12-21').situacao, 'pendente');
+  assert.equal(r.situacaoVaga({ ...vaga, inscricao_inicio: '2027-01-01' }, [], '2026-12-21').situacao, 'pendente');
+  assert.equal(r.situacaoVaga({ ...vaga, situacao: 'cancelada', publicada: false }, [], '2026-12-21').situacao, 'cancelada');
+  assert.equal(r.situacaoVaga({ ...vaga, situacao: 'suspensa' }, [], '2026-12-21').situacao, 'suspensa');
+  assert.equal(r.situacaoVaga({ ...vaga, situacao: 'reaberta' }, [], '2026-12-21').situacao, 'reaberta');
+  assert.equal(r.situacaoVaga(vaga, [{ vaga_id: 'v1', situacao: 'contratado', etapa: 'contratado' }], '2026-12-21').situacao, 'preenchida');
+  const pub = r.vagaPublica(vaga, dez, '2026-12-21');
+  assert.equal(pub.perfil_candidatos, 'Queremos candidatos pontuais.');
+  assert.equal(pub.situacao, 'ativa');
+});
+test('reprovado: bloqueado 3 meses mesma vaga e nivel igual/inferior, superior libera', () => {
+  const cand = [{ email: 'ana@exemplo.com', telefone: '(41) 99999-0001', vaga_id: 'v1', situacao: 'liberado', etapa: 'reprovado', reprovado_em: '2026-12-21T12:00:00.000Z', reprovado_vaga_id: 'v1', reprovado_nivel: 3 }];
+  const contato = { email: 'ana@exemplo.com' };
+  assert.ok(r.bloqueioReprovado(cand, contato, { id: 'v1', cargo: 'Atendente' }, '2027-01-10T12:00:00.000Z'));
+  assert.ok(r.bloqueioReprovado(cand, contato, { id: 'v2', cargo: 'Caixa' }, '2027-01-10T12:00:00.000Z'));
+  assert.ok(r.bloqueioReprovado(cand, contato, { id: 'v3', cargo: 'Operador' }, '2027-01-10T12:00:00.000Z'));
+  assert.equal(r.bloqueioReprovado(cand, contato, { id: 'v4', cargo: 'Gerente de Loja' }, '2027-01-10T12:00:00.000Z'), null);
+  assert.equal(r.bloqueioReprovado(cand, contato, { id: 'v5', cargo: 'Supervisor' }, '2027-01-10T12:00:00.000Z'), null);
+  // Depois de 3 meses libera tudo; outra pessoa nao e bloqueada.
+  assert.equal(r.bloqueioReprovado(cand, contato, { id: 'v1', cargo: 'Atendente' }, '2027-03-21T12:00:00.000Z'), null);
+  assert.equal(r.bloqueioReprovado(cand, { email: 'outra@exemplo.com' }, { id: 'v1', cargo: 'Atendente' }, '2027-01-10T12:00:00.000Z'), null);
+});

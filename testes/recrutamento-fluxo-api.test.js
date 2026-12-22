@@ -386,4 +386,98 @@ test('fluxo recrutamento: vaga -> processo -> teste -> visualizar, datas inicio/
   assert.equal(areaFinal.json.integracao.matricula, finalizado.json.integracao.matricula);
   const resumoContratado = await api('/api/recrutamento', { token });
   assert.ok(resumoContratado.json.recrutamento.contratados.some(c => c.funcionario_matricula === finalizado.json.integracao.matricula));
+
+  // Triagem: perfil + limite suspende (nao preenchida), triagem libera
+  // e reativa; estados pendente/ativa/suspensa/preenchida/cancelada/reaberta.
+  for (const trecho of ['Perfil dos candidatos que procuramos', 'Limite de candidatos', 'suspensa', 'Reabrir vaga', 'Cancelar vaga', 'Marcar preenchida', 'bloqueado por 3 meses', 'acaoVagaRecrutamento', 'editarVagaRecrutamento']) assert.ok(dash.includes(trecho), trecho);
+  for (const trecho of ['Perfil que procuramos', 'Inscrições suspensas', 'não está recebendo candidaturas']) assert.ok(vagasHtml.includes(trecho), trecho);
+  assert.equal((await api('/api/recrutamento/vagas', { method: 'POST', token, body: { cargo: 'Atendente Limite', limite_candidatos: 0 } })).status, 400);
+  assert.equal((await api('/api/recrutamento/vagas', { method: 'POST', token, body: { cargo: 'Atendente Limite', limite_candidatos: 'dez' } })).status, 400);
+  const vagaLimite = await api('/api/recrutamento/vagas', { method: 'POST', token, body: { cargo: 'Atendente Limite', tipo: 'CLT', perfil_candidatos: 'Queremos candidatos pontuais e com experiência em balcão.', limite_candidatos: 2, inscricao_inicio: hoje, inscricao_fim: '2099-12-31' } });
+  assert.equal(vagaLimite.json.sucesso, true, JSON.stringify(vagaLimite.json));
+  assert.equal(vagaLimite.json.vaga.situacao, 'pendente');
+  assert.equal(vagaLimite.json.vaga.nivel_hierarquico, 3);
+  const vagaLimiteId = vagaLimite.json.vaga.id;
+  await api('/api/recrutamento/vagas/' + vagaLimiteId + '/processo', { method: 'POST', token, body: { triagem_descricao: 'Triagem do perfil procurado', tem_teste: false } });
+  const publicadaLimite = await api('/api/recrutamento/vagas/' + vagaLimiteId, { method: 'POST', token, body: { acao: 'publicar' } });
+  assert.equal(publicadaLimite.json.estado_vaga.situacao, 'ativa');
+  assert.equal((await api('/api/recrutamento/vagas/' + vagaLimiteId, { method: 'POST', token, body: { acao: 'publicar' } })).status, 409);
+  assert.equal((await api('/api/recrutamento/vagas/' + vagaLimiteId, { method: 'POST', body: { acao: 'cancelar' } })).status, 401);
+  assert.equal((await api('/api/recrutamento/vagas/' + vagaLimiteId, { method: 'POST', token, body: { acao: 'explodir' } })).status, 400);
+  const criarContaCand = async (nome, email) => {
+    const c = await api('/api/publico/vagas/' + empresaId + '/candidato/conta', { method: 'POST', body: { nome, email, senha: 'senha-cand-123', consentimento_lgpd: true } });
+    assert.equal(c.json.sucesso, true, JSON.stringify(c.json));
+    return c.json.token_candidato;
+  };
+  const tokC1 = await criarContaCand('Caio Um', 'caio1@exemplo.com');
+  const tokC2 = await criarContaCand('Caio Dois', 'caio2@exemplo.com');
+  const tokC3 = await criarContaCand('Caio Tres', 'caio3@exemplo.com');
+  const candidatarLimite = (tok) => api('/api/publico/vagas/' + empresaId + '/' + vagaLimiteId + '/candidatar', { method: 'POST', headers: { 'x-candidato-token': tok }, body: { consentimento_lgpd: true } });
+  assert.equal((await candidatarLimite(tokC1)).json.sucesso, true);
+  const segunda = await candidatarLimite(tokC2);
+  assert.equal(segunda.json.sucesso, true, JSON.stringify(segunda.json));
+  // Atingiu o limite de 2: suspensa, nao preenchida, terceiro recusado.
+  let resumoLimite = await api('/api/recrutamento', { token });
+  let vLimite = resumoLimite.json.recrutamento.vagas.find(v => v.id === vagaLimiteId);
+  assert.equal(vLimite.estado_vaga.situacao, 'suspensa');
+  assert.equal(vLimite.estado_vaga.ocupantes, 2);
+  assert.match(vLimite.estado_vaga.motivo, /não está preenchida/);
+  let publicoLimite = await api('/api/publico/vagas/' + empresaId);
+  const pubLimite = publicoLimite.json.vagas.find(v => v.id === vagaLimiteId);
+  assert.ok(pubLimite); assert.equal(pubLimite.situacao, 'suspensa');
+  assert.equal(pubLimite.aceita_candidaturas, false);
+  assert.match(pubLimite.perfil_candidatos, /pontuais/);
+  const terceira = await candidatarLimite(tokC3);
+  assert.equal(terceira.status, 409); assert.match(terceira.json.erro, /suspensas/);
+  // Reabrir com limite cheio recusa orientando a triagem.
+  const reabrirCheia = await api('/api/recrutamento/vagas/' + vagaLimiteId, { method: 'POST', token, body: { acao: 'reabrir' } });
+  assert.equal(reabrirCheia.status, 409); assert.match(reabrirCheia.json.erro, /triagem/);
+  // Triagem reprova um: libera posicao e a vaga volta ativa.
+  const candCaio1 = resumoLimite.json.recrutamento.candidatos.find(c => c.email === 'caio1@exemplo.com');
+  const reprovado = await api('/api/recrutamento/candidatos/' + candCaio1.id, { method: 'POST', token, body: { etapa: 'reprovado' } });
+  assert.equal(reprovado.json.sucesso, true, JSON.stringify(reprovado.json));
+  assert.match(reprovado.json.mensagem, /voltou a ficar ativa/);
+  resumoLimite = await api('/api/recrutamento', { token });
+  vLimite = resumoLimite.json.recrutamento.vagas.find(v => v.id === vagaLimiteId);
+  assert.equal(vLimite.estado_vaga.situacao, 'ativa');
+  assert.equal(vLimite.estado_vaga.ocupantes, 1);
+  // Reprovado bloqueado 3 meses: mesma vaga, mesmo nivel e inferior.
+  const mesmaVaga = await candidatarLimite(tokC1);
+  assert.equal(mesmaVaga.status, 409); assert.match(mesmaVaga.json.erro, /bloqueado por 3 meses/);
+  const vagaMesmoNivel = await api('/api/recrutamento/vagas', { method: 'POST', token, body: { cargo: 'Caixa Nivel Tres', tipo: 'CLT', inscricao_inicio: hoje, inscricao_fim: '2099-12-31' } });
+  await api('/api/recrutamento/vagas/' + vagaMesmoNivel.json.vaga.id + '/processo', { method: 'POST', token, body: { triagem_descricao: 'Triagem', tem_teste: false } });
+  await api('/api/recrutamento/vagas/' + vagaMesmoNivel.json.vaga.id, { method: 'POST', token, body: { acao: 'publicar' } });
+  const mesmoNivel = await api('/api/publico/vagas/' + empresaId + '/' + vagaMesmoNivel.json.vaga.id + '/candidatar', { method: 'POST', headers: { 'x-candidato-token': tokC1 }, body: { consentimento_lgpd: true } });
+  assert.equal(mesmoNivel.status, 409); assert.match(mesmoNivel.json.erro, /nível igual ou inferior/);
+  const vagaInferior = await api('/api/recrutamento/vagas', { method: 'POST', token, body: { cargo: 'Operador Nivel Um', tipo: 'CLT', inscricao_inicio: hoje, inscricao_fim: '2099-12-31' } });
+  await api('/api/recrutamento/vagas/' + vagaInferior.json.vaga.id + '/processo', { method: 'POST', token, body: { triagem_descricao: 'Triagem', tem_teste: false } });
+  await api('/api/recrutamento/vagas/' + vagaInferior.json.vaga.id, { method: 'POST', token, body: { acao: 'publicar' } });
+  assert.equal((await api('/api/publico/vagas/' + empresaId + '/' + vagaInferior.json.vaga.id + '/candidatar', { method: 'POST', headers: { 'x-candidato-token': tokC1 }, body: { consentimento_lgpd: true } })).status, 409);
+  // Cargo superior pode se candidatar.
+  const vagaSuperior = await api('/api/recrutamento/vagas', { method: 'POST', token, body: { cargo: 'Gerente de Loja Nivel Cinco', tipo: 'CLT', inscricao_inicio: hoje, inscricao_fim: '2099-12-31' } });
+  assert.equal(vagaSuperior.json.vaga.nivel_hierarquico, 5);
+  await api('/api/recrutamento/vagas/' + vagaSuperior.json.vaga.id + '/processo', { method: 'POST', token, body: { triagem_descricao: 'Triagem', tem_teste: false } });
+  await api('/api/recrutamento/vagas/' + vagaSuperior.json.vaga.id, { method: 'POST', token, body: { acao: 'publicar' } });
+  const superior = await api('/api/publico/vagas/' + empresaId + '/' + vagaSuperior.json.vaga.id + '/candidatar', { method: 'POST', headers: { 'x-candidato-token': tokC1 }, body: { consentimento_lgpd: true } });
+  assert.equal(superior.json.sucesso, true, JSON.stringify(superior.json));
+  // Terceiro agora entra na vaga reativada e suspende de novo.
+  assert.equal((await candidatarLimite(tokC3)).json.sucesso, true);
+  resumoLimite = await api('/api/recrutamento', { token });
+  assert.equal(resumoLimite.json.recrutamento.vagas.find(v => v.id === vagaLimiteId).estado_vaga.situacao, 'suspensa');
+  // Aumentar o limite na edicao reativa.
+  const editada = await api('/api/recrutamento/vagas/' + vagaLimiteId, { method: 'POST', token, body: { limite_candidatos: 10 } });
+  assert.equal(editada.json.sucesso, true, JSON.stringify(editada.json));
+  assert.equal(editada.json.estado_vaga.situacao, 'ativa');
+  // Suspender manual -> reabrir -> cancelar -> reabrir -> preencher -> reabrir.
+  assert.equal((await api('/api/recrutamento/vagas/' + vagaLimiteId, { method: 'POST', token, body: { acao: 'suspender' } })).json.estado_vaga.situacao, 'suspensa');
+  assert.equal((await api('/api/recrutamento/vagas/' + vagaLimiteId, { method: 'POST', token, body: { acao: 'suspender' } })).status, 409);
+  assert.equal((await api('/api/recrutamento/vagas/' + vagaLimiteId, { method: 'POST', token, body: { acao: 'reabrir' } })).json.estado_vaga.situacao, 'reaberta');
+  assert.equal((await api('/api/recrutamento/vagas/' + vagaLimiteId, { method: 'POST', token, body: { acao: 'cancelar' } })).json.estado_vaga.situacao, 'cancelada');
+  publicoLimite = await api('/api/publico/vagas/' + empresaId);
+  assert.ok(!publicoLimite.json.vagas.some(v => v.id === vagaLimiteId));
+  assert.equal((await api('/api/recrutamento/vagas/' + vagaLimiteId, { method: 'POST', token, body: { acao: 'reabrir' } })).json.estado_vaga.situacao, 'reaberta');
+  assert.equal((await api('/api/recrutamento/vagas/' + vagaLimiteId, { method: 'POST', token, body: { acao: 'preencher' } })).json.estado_vaga.situacao, 'preenchida');
+  const reabertaPreenchida = await api('/api/recrutamento/vagas/' + vagaLimiteId, { method: 'POST', token, body: { acao: 'reabrir' } });
+  assert.equal(reabertaPreenchida.json.estado_vaga.situacao, 'reaberta');
+  assert.equal(reabertaPreenchida.json.vaga.quantidade_vagas, 2);
 });

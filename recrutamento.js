@@ -17,6 +17,11 @@ const ETAPAS_PADRAO = [
   { id: 'reprovado', rotulo: 'Reprovado' }
 ];
 const TIPOS_VAGA = ['CLT', 'PJ', 'Estágio', 'Temporário', 'Autônomo', 'Outro'];
+// Estados da vaga (Leandro 21/12): pendente (rascunho/aguardando
+// inicio), ativa (recebendo inscricoes), suspensa (limite de
+// candidatos atingido ou suspensa pelo RH — nao e preenchida),
+// preenchida, cancelada e reaberta (voltou a receber inscricoes).
+const SITUACOES_VAGA = { pendente: 'Pendente', ativa: 'Ativa', suspensa: 'Suspensa', preenchida: 'Preenchida', cancelada: 'Cancelada', reaberta: 'Reaberta' };
 const LIMITES = { vagas: 200, candidatos: 2000, contas_candidato: 5000, testes: 1000, perguntas: 50, aplicacoes: 4000, auditoria: 500 };
 // Teste de exemplo pronto (Leandro 21/12): um clique cria perguntas e
 // respostas para testar o fluxo; a empresa usa como está ou cria o seu.
@@ -125,7 +130,7 @@ function validarVaga(corpo, atual) {
   if (!c) return { erro: 'Informe os dados da vaga.' };
   const base = atual || {};
   const campos = {};
-  for (const [campo, rotulo, max] of [['cargo', 'Cargo da vaga', 120], ['area', 'Área da vaga', 80], ['unidade', 'Unidade da vaga', 120], ['tipo', 'Tipo de vaga', 30], ['descricao', 'Descrição da vaga', 8000], ['requisitos', 'Requisitos da vaga', 8000]]) {
+  for (const [campo, rotulo, max] of [['cargo', 'Cargo da vaga', 120], ['area', 'Área da vaga', 80], ['unidade', 'Unidade da vaga', 120], ['tipo', 'Tipo de vaga', 30], ['descricao', 'Descrição da vaga', 8000], ['perfil_candidatos', 'Perfil dos candidatos procurados', 4000], ['requisitos', 'Requisitos da vaga', 8000]]) {
     const r = campoTexto(c, campo, rotulo, max, campo === 'tipo' ? (base.tipo || 'CLT') : base[campo]);
     if (r.erro) return r;
     campos[campo] = r.valor;
@@ -145,6 +150,26 @@ function validarVaga(corpo, atual) {
     else return { erro: 'Salário inválido — informe um número (ex.: 2500 ou 2500,00) ou deixe em branco.' };
   }
   if (c.mostrar_salario !== undefined && typeof c.mostrar_salario !== 'boolean') return { erro: 'Mostrar salário inválido — marque sim ou não.' };
+  // Inscricoes por data e/ou por limite de candidatos (ex.: 10): ao
+  // atingir o limite a vaga fica suspensa para a triagem, sem estar
+  // preenchida; liberando um candidato na triagem, volta a ativa.
+  const lerInteiro = (campo, rotulo, atual, padrao) => {
+    if (c[campo] === undefined) return { valor: atual !== undefined && atual !== null ? atual : padrao };
+    if (c[campo] === null || (typeof c[campo] === 'string' && c[campo].trim() === '')) return { valor: padrao };
+    if (typeof c[campo] === 'number' && Number.isInteger(c[campo])) return { valor: c[campo] };
+    if (typeof c[campo] === 'string' && /^\d+$/.test(c[campo].trim())) return { valor: Number(c[campo].trim()) };
+    return { erro: rotulo + ' inválido — informe um número inteiro ou deixe em branco.' };
+  };
+  const limiteR = lerInteiro('limite_candidatos', 'Limite de candidatos', base.limite_candidatos, null);
+  if (limiteR.erro) return limiteR;
+  const qtdR = lerInteiro('quantidade_vagas', 'Quantidade de vagas', base.quantidade_vagas, 1);
+  if (qtdR.erro) return qtdR;
+  // Nivel hierarquico do cargo (1-5): automatico pelo cargo, o RH pode
+  // ajustar. Serve ao bloqueio do reprovado (3 meses no mesmo nivel ou
+  // abaixo; cargo superior pode se candidatar).
+  const nivelManual = c.nivel_hierarquico !== undefined && c.nivel_hierarquico !== null && !(typeof c.nivel_hierarquico === 'string' && c.nivel_hierarquico.trim() === '');
+  const nivelR = lerInteiro('nivel_hierarquico', 'Nível hierárquico do cargo', nivelManual ? undefined : (base.nivel_hierarquico_manual ? base.nivel_hierarquico : undefined), null);
+  if (nivelR.erro) return nivelR;
   // Inscrições: data de início e data de fim (prazo = fim, legado).
   const lerData = (campo, rotulo, atual) => {
     if (c[campo] === undefined) return { valor: atual || null };
@@ -166,7 +191,10 @@ function validarVaga(corpo, atual) {
     unidade_id: unidadeId,
     salario,
     mostrar_salario: c.mostrar_salario !== undefined ? c.mostrar_salario : base.mostrar_salario === true,
-    prazo, inscricao_inicio, inscricao_fim
+    prazo, inscricao_inicio, inscricao_fim,
+    limite_candidatos: limiteR.valor, quantidade_vagas: qtdR.valor,
+    nivel_hierarquico: nivelR.valor !== null ? nivelR.valor : perfilContratacao(campos.cargo).nivel_permissao,
+    nivel_hierarquico_manual: nivelManual || base.nivel_hierarquico_manual === true
   };
   if (vaga.cargo.length < 2) return { erro: 'Informe o cargo da vaga (pelo menos 2 letras).' };
   if (!TIPOS_VAGA.includes(vaga.tipo)) return { erro: 'Tipo de vaga inválido. Use: ' + TIPOS_VAGA.join(', ') + '.' };
@@ -174,19 +202,52 @@ function validarVaga(corpo, atual) {
   if (vaga.inscricao_inicio && !dataValida(vaga.inscricao_inicio)) return { erro: 'Data de início das inscrições inválida — essa data não existe; use AAAA-MM-DD.' };
   if (vaga.inscricao_fim && !dataValida(vaga.inscricao_fim)) return { erro: 'Data de fim das inscrições inválida — essa data não existe; use AAAA-MM-DD.' };
   if (vaga.inscricao_inicio && vaga.inscricao_fim && vaga.inscricao_fim < vaga.inscricao_inicio) return { erro: 'Fim das inscrições antes do início — confira as datas da vaga.' };
+  if (vaga.limite_candidatos !== null && (vaga.limite_candidatos < 1 || vaga.limite_candidatos > LIMITES.candidatos)) return { erro: 'Limite de candidatos: entre 1 e ' + LIMITES.candidatos + ', ou deixe em branco para não limitar.' };
+  if (!vaga.quantidade_vagas || vaga.quantidade_vagas < 1 || vaga.quantidade_vagas > 100) return { erro: 'Quantidade de vagas: entre 1 e 100.' };
+  if (!Number.isInteger(vaga.nivel_hierarquico) || vaga.nivel_hierarquico < 1 || vaga.nivel_hierarquico > 5) return { erro: 'Nível hierárquico do cargo: entre 1 (operacional) e 5 (gerência), ou deixe em branco para o sistema definir pelo cargo.' };
   return { vaga };
 }
-function vagaAberta(vaga, hojeISO) {
-  if (!vaga || vaga.publicada !== true) return false;
+// Quem ocupa o limite: candidato ainda no processo. Reprovado/
+// liberado, banco de talentos e contratado nao ocupam — a triagem
+// liberando um candidato reativa a vaga suspensa pelo limite.
+function candidatosOcupandoVaga(vaga, candidatos) {
+  return (candidatos || []).filter(c => vaga && c.vaga_id === vaga.id
+    && (!c.situacao || c.situacao === 'em_processo')
+    && c.etapa !== 'reprovado' && c.etapa !== 'contratado').length;
+}
+function contratadosVaga(vaga, candidatos) {
+  return (candidatos || []).filter(c => vaga && c.vaga_id === vaga.id
+    && (c.situacao === 'contratado' || c.etapa === 'contratado')).length;
+}
+function situacaoVaga(vaga, candidatos, hojeISO) {
+  const ocupantes = candidatosOcupandoVaga(vaga, candidatos);
+  const contratados = contratadosVaga(vaga, candidatos);
+  const limite = vaga && Number.isInteger(vaga.limite_candidatos) && vaga.limite_candidatos > 0 ? vaga.limite_candidatos : null;
+  const quantidade = vaga && Number.isInteger(vaga.quantidade_vagas) && vaga.quantidade_vagas > 0 ? vaga.quantidade_vagas : 1;
+  const base = { ocupantes, limite_candidatos: limite, restantes: limite === null ? null : Math.max(0, limite - ocupantes), contratados, quantidade_vagas: quantidade };
+  const montar = (situacao, motivo) => ({ ...base, situacao, rotulo: SITUACOES_VAGA[situacao], motivo, aceita_candidaturas: situacao === 'ativa' || situacao === 'reaberta' });
+  if (!vaga) return montar('pendente', 'Vaga não cadastrada.');
+  const guardada = SITUACOES_VAGA[vaga.situacao] ? vaga.situacao : null;
+  if (guardada === 'cancelada') return montar('cancelada', 'Vaga cancelada pelo RH.');
+  if (guardada === 'preenchida' || (contratados > 0 && contratados >= quantidade)) return montar('preenchida', 'Vaga preenchida (' + contratados + ' contratado(s) de ' + quantidade + ').');
+  if (vaga.publicada !== true) return montar('pendente', 'Rascunho — ainda não publicada.');
   const inicio = vaga.inscricao_inicio || null;
   const fim = vaga.inscricao_fim || vaga.prazo || null;
-  return (!inicio || String(inicio) <= hojeISO) && (!fim || String(fim) >= hojeISO);
+  if (hojeISO && inicio && String(inicio) > hojeISO) return montar('pendente', 'Inscrições abrem em ' + String(inicio).split('-').reverse().join('/') + '.');
+  if (guardada === 'suspensa') return montar('suspensa', 'Inscrições suspensas pelo RH.');
+  if (hojeISO && fim && String(fim) < hojeISO) return montar('suspensa', 'Período de inscrições encerrado em ' + String(fim).split('-').reverse().join('/') + '.');
+  if (limite !== null && ocupantes >= limite) return montar('suspensa', 'Limite de ' + limite + ' candidato(s) atingido — inscrições suspensas para a triagem (a vaga não está preenchida). Liberando um candidato na triagem, ela volta a ficar ativa.');
+  if (guardada === 'reaberta') return montar('reaberta', 'Vaga reaberta — recebendo inscrições.');
+  return montar('ativa', 'Recebendo inscrições.');
+}
+function vagaAberta(vaga, hojeISO, candidatos) {
+  return situacaoVaga(vaga, candidatos, hojeISO).aceita_candidaturas;
 }
 // Fluxo da vaga (Leandro 21/12): 1 cadastrar vaga -> 2 configurar
 // processo (triagem/seleção de currículo) -> 3 teste, se selecionado
 // -> 4 visualizar vaga/candidatos/andamento. Cada passo só libera
 // depois do anterior; o servidor recusa pular etapa.
-function fluxoVaga(vaga, candidatos, testes) {
+function fluxoVaga(vaga, candidatos, testes, hojeISO) {
   const processo = (vaga && vaga.processo) || null;
   const processoConfigurado = !!(processo && processo.configurado_em);
   const temTeste = processoConfigurado && processo.tem_teste === true;
@@ -204,6 +265,7 @@ function fluxoVaga(vaga, candidatos, testes) {
     pode_configurar_teste: temTeste && !testeConfigurado,
     pode_visualizar: processoConfigurado && (processo.tem_teste === false || testeConfigurado),
     candidatos: daVaga.length,
+    situacao_vaga: situacaoVaga(vaga, candidatos, hojeISO),
     andamento
   };
 }
@@ -225,12 +287,16 @@ function validarProcesso(corpo) {
   if (c.tem_teste !== undefined && typeof c.tem_teste !== 'boolean') return { erro: 'Teste no processo inválido — marque sim ou não.' };
   return { processo: { triagem_descricao: triagemR.valor, criterios_triagem: criterios, tem_teste: c.tem_teste === true } };
 }
-function vagaPublica(vaga) {
+function vagaPublica(vaga, candidatos, hojeISO) {
+  const estado = situacaoVaga(vaga, candidatos, hojeISO);
   return {
     id: vaga.id, cargo: vaga.cargo, area: vaga.area || '', unidade: vaga.unidade || '',
     tipo: vaga.tipo, salario: vaga.mostrar_salario ? vaga.salario : null,
     mostrar_salario: vaga.mostrar_salario === true,
-    descricao: vaga.descricao || '', requisitos: vaga.requisitos || '', prazo: vaga.inscricao_fim || vaga.prazo || null, inscricao_inicio: vaga.inscricao_inicio || null, inscricao_fim: vaga.inscricao_fim || vaga.prazo || null,
+    descricao: vaga.descricao || '', perfil_candidatos: vaga.perfil_candidatos || '', requisitos: vaga.requisitos || '', prazo: vaga.inscricao_fim || vaga.prazo || null, inscricao_inicio: vaga.inscricao_inicio || null, inscricao_fim: vaga.inscricao_fim || vaga.prazo || null,
+    limite_candidatos: estado.limite_candidatos, quantidade_vagas: estado.quantidade_vagas, nivel_hierarquico: vaga.nivel_hierarquico || perfilContratacao(vaga.cargo).nivel_permissao,
+    situacao: estado.situacao, situacao_rotulo: estado.rotulo, situacao_motivo: estado.motivo,
+    aceita_candidaturas: estado.aceita_candidaturas,
     publicada_em: vaga.publicada_em || null
   };
 }
@@ -247,6 +313,9 @@ function mesmaVaga(a, b) {
     && chaveTexto(a.tipo) === chaveTexto(b.tipo)
     && Number(a.salario || 0) === Number(b.salario || 0)
     && chaveTexto(a.descricao) === chaveTexto(b.descricao)
+    && chaveTexto(a.perfil_candidatos) === chaveTexto(b.perfil_candidatos)
+    && Number(a.limite_candidatos || 0) === Number(b.limite_candidatos || 0)
+    && Number(a.quantidade_vagas || 1) === Number(b.quantidade_vagas || 1)
     && chaveTexto(a.requisitos) === chaveTexto(b.requisitos)
     && String(a.inscricao_inicio || '') === String(b.inscricao_inicio || '')
     && String(a.inscricao_fim || a.prazo || '') === String(b.inscricao_fim || b.prazo || '');
@@ -288,6 +357,39 @@ function validarArquivoCandidato(a, rotulo, extensoes) {
     : false;
   if (!compativel) return { erro: rotulo + ' "' + nomeArq + '": o conteúdo não é um ' + tipo.toUpperCase() + ' de verdade. Envie o arquivo original.' };
   return { arquivo: { nome: nomeArq, dados_base64: dados, tamanho: buf.length } };
+}
+// Reprovado (Leandro 21/12): bloqueado por 3 meses para a mesma vaga
+// e para cargos de nivel hierarquico igual ou inferior ao da vaga em
+// que foi reprovado. Cargo superior pode se candidatar normalmente.
+function nivelVaga(vaga) {
+  if (!vaga) return 1;
+  return Number.isInteger(vaga.nivel_hierarquico) && vaga.nivel_hierarquico >= 1 && vaga.nivel_hierarquico <= 5
+    ? vaga.nivel_hierarquico : perfilContratacao(vaga.cargo).nivel_permissao;
+}
+function bloqueioReprovado(candidatos, contato, vagaAlvo, agoraISO) {
+  if (!vagaAlvo || !contato) return null;
+  const email = String(contato.email || '').toLowerCase();
+  const tel = digitosTelefone(contato.telefone);
+  const nivelAlvo = nivelVaga(vagaAlvo);
+  const agoraMs = new Date(agoraISO || new Date().toISOString()).getTime();
+  for (const c of candidatos || []) {
+    const mesmo = (email && String(c.email || '').toLowerCase() === email)
+      || (contato.conta_id && c.conta_id === contato.conta_id)
+      || (tel.length >= 10 && digitosTelefone(c.telefone) === tel);
+    if (!mesmo) continue;
+    const reprovadoEm = c.reprovado_em || (c.etapa === 'reprovado' ? (c.atualizado_em || c.criado_em) : null);
+    if (!reprovadoEm) continue;
+    const liberado = new Date(reprovadoEm);
+    if (Number.isNaN(liberado.getTime())) continue;
+    liberado.setMonth(liberado.getMonth() + 3);
+    if (agoraMs >= liberado.getTime()) continue;
+    const mesmaVaga = c.vaga_id === vagaAlvo.id || (c.reprovado_vaga_id && c.reprovado_vaga_id === vagaAlvo.id);
+    const nivelReprovado = Number.isInteger(c.reprovado_nivel) ? c.reprovado_nivel : null;
+    if (mesmaVaga || (nivelReprovado !== null && nivelAlvo <= nivelReprovado)) {
+      return { liberado_em: liberado.toISOString(), mesma_vaga: !!mesmaVaga, nivel_reprovado: nivelReprovado, nivel_alvo: nivelAlvo };
+    }
+  }
+  return null;
 }
 // Conta do candidato (Leandro 21/12): primeiro cria a conta e entra,
 // depois se candidata; as candidaturas ficam ligadas a conta para ele
@@ -490,4 +592,4 @@ function perfilContratacao(cargoVaga, cargoCadastrado) {
   }
   return { role: 'funcionario', nivel_permissao: 1 };
 }
-module.exports = { ETAPAS_PADRAO, TIPOS_VAGA, LIMITES, TESTE_EXEMPLO, MODELOS_INFERENCIA, estadoPadrao, normalizarEstado, novoId, texto, emailValido, telefoneValido, digitosTelefone, chaveTexto, validarVaga, vagaAberta, fluxoVaga, validarProcesso, vagaPublica, vagaDuplicada, testeDuplicado, validarContaCandidato, validarEdicaoDadosCandidato, validarCandidatura, validarTeste, perguntasParaCandidato, corrigir, tokenHash, novoToken, auditar, liberacaoRhDe, perfilContratacao };
+module.exports = { ETAPAS_PADRAO, TIPOS_VAGA, SITUACOES_VAGA, LIMITES, TESTE_EXEMPLO, MODELOS_INFERENCIA, estadoPadrao, normalizarEstado, novoId, texto, emailValido, telefoneValido, digitosTelefone, chaveTexto, validarVaga, vagaAberta, situacaoVaga, candidatosOcupandoVaga, nivelVaga, bloqueioReprovado, fluxoVaga, validarProcesso, vagaPublica, vagaDuplicada, testeDuplicado, validarContaCandidato, validarEdicaoDadosCandidato, validarCandidatura, validarTeste, perguntasParaCandidato, corrigir, tokenHash, novoToken, auditar, liberacaoRhDe, perfilContratacao };

@@ -9321,7 +9321,12 @@ function desenharRecrutamento(){
     + '<div class="form-group"><label><input type="checkbox" id="recMostrarSalario" style="width:auto"> Mostrar salário na vaga</label></div>'
     + '<div class="form-group"><label>Inscrições: início</label><input id="recInscricaoInicio" type="date"></div>'
     + '<div class="form-group"><label>Inscrições: fim</label><input id="recInscricaoFim" type="date"></div>'
+    + '<div class="form-group"><label>Limite de candidatos (ex.: 10)</label><input id="recLimiteCandidatos" type="number" min="1" max="2000" placeholder="sem limite"></div>'
+    + '<div class="form-group"><label>Quantidade de vagas</label><input id="recQuantidadeVagas" type="number" min="1" max="100" value="1"></div>'
+    + '<div class="form-group"><label>Nível hierárquico do cargo</label><select id="recNivelHierarquico"><option value="">Automático pelo cargo</option><option value="1">1 · Operacional</option><option value="2">2 · Produção</option><option value="3">3 · Atendimento/caixa/vendas</option><option value="4">4 · Supervisão/financeiro/RH</option><option value="5">5 · Gerência</option></select></div>'
+    + '<div class="form-group" style="grid-column:1/-1"><p class="card-sub">Inscrições por <strong>data</strong> (início até fim) <strong>e/ou limite de candidatos</strong>: ao atingir o limite (ex.: 10), a vaga fica <strong>suspensa</strong> para a triagem — não preenchida. Liberando um candidato na triagem, ela volta a ficar <strong>ativa</strong>. Reprovado fica <strong>bloqueado por 3 meses</strong> para esta vaga e cargos de nível igual ou inferior; cargo superior pode se candidatar.</p></div>'
     + '<div class="form-group" style="grid-column:1/-1"><label>Descrição</label><textarea id="recDescricao" rows="3"></textarea></div>'
+    + '<div class="form-group" style="grid-column:1/-1"><label>Perfil dos candidatos que procuramos</label><textarea id="recPerfilCandidatos" rows="3" placeholder="Ex.: Queremos candidatos pontuais, com experiência em balcão e disponibilidade aos sábados…"></textarea></div>'
     + '<div class="form-group" style="grid-column:1/-1"><label>Requisitos</label><textarea id="recRequisitos" rows="3"></textarea></div></div>'
     + '<div class="form-actions"><button class="btn btn-primary" onclick="criarVagaRecrutamento()">Criar vaga (rascunho)</button></div>'
     + '<div style="border-top:2px solid var(--border,#dbe4f0);margin-top:28px;padding-top:6px"><h3 id="recPassoProcesso">2 · Vagas e processo (triagem e teste)</h3></div><p class="card-sub">Em cada vaga: publique, configure como será a triagem de currículo e marque se vai ter teste. Só depois libera criar o teste e visualizar candidatos.</p><div></div>'
@@ -9329,10 +9334,29 @@ function desenharRecrutamento(){
         const datas = (v.inscricao_inicio || v.inscricao_fim || v.prazo) ? ' · inscrições ' + (v.inscricao_inicio ? escR(v.inscricao_inicio.split('-').reverse().join('/')) : '—') + ' até ' + ((v.inscricao_fim || v.prazo) ? escR(String(v.inscricao_fim || v.prazo).split('-').reverse().join('/')) : '—') : '';
         const passos = '1 Vaga cadastrada ✓ · 2 Processo ' + (f.processo_configurado ? '✓' : '(configurar abaixo)') + ' · 3 Teste ' + (f.sem_teste ? 'sem teste' : f.teste_configurado ? '✓' : f.teste_selecionado ? '(configurar abaixo)' : '(selecionar no processo)') + ' · 4 Visualizar ' + (f.pode_visualizar ? '✓' : '(libera depois)');
         const andamento = Object.keys(f.andamento || {}).length ? Object.entries(f.andamento).map(([e,n]) => escR((R.etapas.find(x => x.id === e) || {}).rotulo || e) + ': ' + n).join(' · ') : 'nenhum candidato ainda';
-        return '<div class="card" style="margin:8px 0"><strong>' + escR(v.cargo) + '</strong> — ' + (v.publicada ? (v.aberta ? 'publicada' : 'publicada (fora do período de inscrições)') : 'rascunho')
-        + ' · ' + v.candidatos + ' candidato(s)' + datas
+        const ev = v.estado_vaga || {};
+        const limiteTxt = ev.limite_candidatos ? ' · ' + ev.ocupantes + ' de ' + ev.limite_candidatos + ' no processo (limite)' : '';
+        const acoesVaga = [];
+        if(ev.situacao === 'pendente' && !v.publicada) acoesVaga.push(['publicar','Publicar']);
+        if(ev.aceita_candidaturas) acoesVaga.push(['suspender','Suspender inscrições'], ['preencher','Marcar preenchida']);
+        if(ev.situacao === 'suspensa') acoesVaga.push(['reabrir','Reabrir'], ['preencher','Marcar preenchida']);
+        if(ev.situacao === 'cancelada' || ev.situacao === 'preenchida') acoesVaga.push(['reabrir','Reabrir vaga']);
+        if(v.publicada && ev.situacao !== 'cancelada' && ev.situacao !== 'preenchida') acoesVaga.push(['despublicar','Despublicar']);
+        if(ev.situacao !== 'cancelada') acoesVaga.push(['cancelar','Cancelar vaga']);
+        return '<div class="card" style="margin:8px 0"><strong>' + escR(v.cargo) + '</strong> — <strong>' + escR(ev.rotulo || (v.publicada ? 'publicada' : 'pendente')) + '</strong>'
+        + ' · ' + v.candidatos + ' candidato(s)' + limiteTxt + ' · nível ' + (v.nivel_hierarquico || '—') + datas
+        + '<p class="card-sub">' + escR(ev.motivo || '') + '</p>'
+        + (v.perfil_candidatos ? '<p class="card-sub"><strong>Perfil procurado:</strong> ' + escR(v.perfil_candidatos) + '</p>' : '')
         + '<p class="card-sub">' + passos + '</p>'
-        + '<div class="form-actions"><button class="btn btn-secondary" onclick="publicarVagaRecrutamento(\'' + v.id + '\',' + (v.publicada ? 'false' : 'true') + ')">' + (v.publicada ? 'Despublicar' : 'Publicar') + '</button></div>'
+        + '<div class="form-actions">' + acoesVaga.map(a => '<button class="btn btn-secondary" onclick="acaoVagaRecrutamento(\'' + v.id + '\',\'' + a[0] + '\')">' + a[1] + '</button>').join('') + '</div>'
+        + '<details><summary>Editar vaga (perfil, datas, limite e nível)</summary>'
+        + '<div class="form-grid"><div class="form-group"><label>Inscrições: início</label><input id="recEdInicio-' + v.id + '" type="date" value="' + escR(v.inscricao_inicio || '') + '"></div>'
+        + '<div class="form-group"><label>Inscrições: fim</label><input id="recEdFim-' + v.id + '" type="date" value="' + escR(v.inscricao_fim || v.prazo || '') + '"></div>'
+        + '<div class="form-group"><label>Limite de candidatos</label><input id="recEdLimite-' + v.id + '" type="number" min="1" max="2000" placeholder="sem limite" value="' + (v.limite_candidatos || '') + '"></div>'
+        + '<div class="form-group"><label>Quantidade de vagas</label><input id="recEdQtd-' + v.id + '" type="number" min="1" max="100" value="' + (v.quantidade_vagas || 1) + '"></div>'
+        + '<div class="form-group"><label>Nível hierárquico</label><select id="recEdNivel-' + v.id + '"><option value="">Automático pelo cargo</option>' + [1,2,3,4,5].map(n => '<option value="' + n + '"' + (v.nivel_hierarquico_manual && v.nivel_hierarquico === n ? ' selected' : '') + '>' + n + '</option>').join('') + '</select></div></div>'
+        + '<div class="form-group"><label>Perfil dos candidatos que procuramos</label><textarea id="recEdPerfil-' + v.id + '" rows="3" style="width:100%">' + escR(v.perfil_candidatos || '') + '</textarea></div>'
+        + '<div class="form-actions"><button class="btn btn-primary" onclick="editarVagaRecrutamento(\'' + v.id + '\')">Salvar edição da vaga</button></div></details>'
         + '<details' + (f.processo_configurado ? '' : ' open') + '><summary>2 · Configurar processo (triagem/seleção de currículo)</summary>'
         + '<div class="form-group"><label>Como será a triagem/seleção de currículo</label><textarea id="recTriagem-' + v.id + '" rows="2" style="width:100%">' + escR(proc.triagem_descricao || '') + '</textarea></div>'
         + '<div class="form-group"><label>Critérios de triagem (um por linha)</label><textarea id="recCriterios-' + v.id + '" rows="3" style="width:100%">' + escR((proc.criterios_triagem || []).join('\n')) + '</textarea></div>'
@@ -9434,7 +9458,7 @@ function desenharCandidatosRecrutamento(){
       + (c.curriculo_texto ? '<details><summary>Currículo (texto)</summary><p class="card-sub">' + escR(c.curriculo_texto).replace(/\n/g,'<br>') + '</p></details>' : '')
       + (c.curriculo_arquivo ? '<p><a href="/api/recrutamento/candidatos/' + c.id + '/curriculo" target="_blank" rel="noopener">Baixar currículo: ' + escR(c.curriculo_arquivo.nome) + '</a></p>' : '')
       + ((c.documentos || []).length ? '<p>Documentos: ' + c.documentos.map(d => '<a href="/api/recrutamento/candidatos/' + c.id + '/documentos/' + d.id + '" target="_blank" rel="noopener">' + escR(d.nome) + '</a>').join(' · ') + '</p>' : '')
-      + '<div class="form-grid"><div class="form-group"><label>Etapa</label><select id="recEtapa-' + c.id + '">' + R.etapas.map(e => '<option value="' + escR(e.id) + '"' + (e.id === c.etapa ? ' selected' : '') + '>' + escR(e.rotulo) + '</option>').join('') + '</select></div>'
+      + '<div class="form-grid"><div class="form-group"><label>Etapa</label><select id="recEtapa-' + c.id + '">' + R.etapas.map(e => '<option value="' + escR(e.id) + '"' + (e.id === c.etapa ? ' selected' : '') + '>' + escR(e.rotulo) + '</option>').join('') + (R.etapas.some(e => e.id === 'reprovado') ? '' : '<option value="reprovado"' + (c.etapa === 'reprovado' ? ' selected' : '') + '>Reprovado</option>') + '</select></div>'
       + '<div class="form-group"><label>Aplicar teste</label><select id="recTeste-' + c.id + '"><option value="">—</option>' + R.testes.map(t => '<option value="' + t.id + '">' + escR(t.titulo) + '</option>').join('') + '</select></div></div>'
       + '<div class="form-actions">'
       + '<button class="btn btn-primary" onclick="moverCandidatoRecrutamento(\'' + c.id + '\')">Mover etapa</button>'
@@ -9476,14 +9500,31 @@ async function criarVagaRecrutamento(){
     salario: document.getElementById('recSalario').value || null,
     mostrar_salario: document.getElementById('recMostrarSalario').checked,
     inscricao_inicio: document.getElementById('recInscricaoInicio').value || null, inscricao_fim: document.getElementById('recInscricaoFim').value || null,
-    descricao: document.getElementById('recDescricao').value, requisitos: document.getElementById('recRequisitos').value
+    limite_candidatos: document.getElementById('recLimiteCandidatos').value || null,
+    quantidade_vagas: document.getElementById('recQuantidadeVagas').value || 1,
+    nivel_hierarquico: document.getElementById('recNivelHierarquico').value || null,
+    descricao: document.getElementById('recDescricao').value, perfil_candidatos: document.getElementById('recPerfilCandidatos').value, requisitos: document.getElementById('recRequisitos').value
   });
   toast(r.mensagem || r.erro || 'Vaga criada.', r.sucesso ? 'success' : 'error');
   if(r.sucesso) renderRecrutamento();
 }
-async function publicarVagaRecrutamento(id, publicar){
-  const r = await apiPOST('/api/recrutamento/vagas/' + encodeURIComponent(id), { acao: publicar ? 'publicar' : 'despublicar' });
+async function publicarVagaRecrutamento(id, publicar){ return acaoVagaRecrutamento(id, publicar ? 'publicar' : 'despublicar'); }
+async function acaoVagaRecrutamento(id, acao){
+  if((acao === 'cancelar' || acao === 'preencher') && !confirm(acao === 'cancelar' ? 'Cancelar esta vaga? Ela sai da página pública e não aceita candidaturas. Dá para reabrir depois.' : 'Marcar esta vaga como preenchida? Ela não aceita candidaturas. Dá para reabrir se abrir outra posição.')) return;
+  const r = await apiPOST('/api/recrutamento/vagas/' + encodeURIComponent(id), { acao });
   toast(r.mensagem || r.erro || 'Feito.', r.sucesso ? 'success' : 'error');
+  if(r.sucesso) renderRecrutamento();
+}
+async function editarVagaRecrutamento(id){
+  const r = await apiPOST('/api/recrutamento/vagas/' + encodeURIComponent(id), {
+    inscricao_inicio: document.getElementById('recEdInicio-' + id).value || null,
+    inscricao_fim: document.getElementById('recEdFim-' + id).value || null,
+    limite_candidatos: document.getElementById('recEdLimite-' + id).value || null,
+    quantidade_vagas: document.getElementById('recEdQtd-' + id).value || 1,
+    nivel_hierarquico: document.getElementById('recEdNivel-' + id).value || null,
+    perfil_candidatos: document.getElementById('recEdPerfil-' + id).value
+  });
+  toast(r.mensagem || r.erro || 'Vaga atualizada.', r.sucesso ? 'success' : 'error');
   if(r.sucesso) renderRecrutamento();
 }
 async function salvarProcessoVagaRecrutamento(id){

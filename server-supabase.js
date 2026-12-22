@@ -19624,7 +19624,7 @@ function resumoRecrutamento(acesso) {
     acesso: { eh_adm: acesso.ehAdm, liberacao: acesso.liberacao || null },
     etapas: estado.etapas,
     tipos_vaga: recrutamento.TIPOS_VAGA,
-    vagas: estado.vagas.map(v => ({ ...v, aberta: recrutamento.vagaAberta(v, hojeISO), candidatos: estado.candidatos.filter(c => c.vaga_id === v.id).length, fluxo: recrutamento.fluxoVaga(v, estado.candidatos, estado.testes) })).reverse(),
+    vagas: estado.vagas.map(v => { const estadoVaga = recrutamento.situacaoVaga(v, estado.candidatos, hojeISO); return { ...v, aberta: estadoVaga.aceita_candidaturas, estado_vaga: estadoVaga, candidatos: estado.candidatos.filter(c => c.vaga_id === v.id).length, fluxo: recrutamento.fluxoVaga(v, estado.candidatos, estado.testes, hojeISO) }; }).reverse(),
     candidatos: estado.candidatos.filter(c => c.situacao !== 'contratado').map(c => { const { area_token, ...semToken } = c; return { ...semToken, documentos: (c.documentos || []).map(d => ({ id: d.id, tipo: d.tipo, nome: d.nome, tamanho: d.tamanho })), validacao: c.validacao ? { status: c.validacao.status, em: c.validacao.em || null, canal: c.validacao.canal_envio || c.validacao.canal || null, motivo: c.validacao.motivo || null } : null, curriculo_arquivo: c.curriculo_arquivo ? { nome: c.curriculo_arquivo.nome, tamanho: c.curriculo_arquivo.tamanho } : null }; }).reverse(),
     testes: estado.testes.map(t => ({ ...t })).reverse(),
     modelos_inferencia: recrutamento.MODELOS_INFERENCIA.map(m => ({ id: m.id, titulo: m.titulo, descricao: m.descricao, tempo_minutos: m.tempo_minutos, perguntas: m.perguntas.length })),
@@ -19668,7 +19668,7 @@ app.post('/api/recrutamento/vagas', async (req, res) => {
     if (estado.vagas.length >= recrutamento.LIMITES.vagas) return { erro: 'Limite de vagas atingido nesta empresa.' };
     const duplicada = recrutamento.vagaDuplicada(estado.vagas, validacao.vaga, null);
     if (duplicada) return { erro: 'Já existe uma vaga idêntica nesta empresa ("' + duplicada.cargo + '"' + (duplicada.publicada ? ', já publicada' : ', em rascunho') + '). Edite ou publique a vaga existente em vez de criar outra igual.', status: 409 };
-    const vaga = { id: recrutamento.novoId('vaga'), ...validacao.vaga, publicada: false, publicada_em: null, criada_em: agora(), criada_por: acesso.ator, atualizada_em: agora() };
+    const vaga = { id: recrutamento.novoId('vaga'), ...validacao.vaga, situacao: 'pendente', publicada: false, publicada_em: null, criada_em: agora(), criada_por: acesso.ator, atualizada_em: agora() };
     estado.vagas.push(vaga);
     recrutamento.auditar(estado, acesso.ator, 'vaga_criada', vaga.cargo, agora());
     return { estado, mensagem: 'Vaga criada como rascunho. Publique para aparecer na página pública.', extra: { vaga } };
@@ -19682,22 +19682,56 @@ app.post('/api/recrutamento/vagas/:id', async (req, res) => {
     const vaga = estado.vagas.find(v => v.id === req.params.id);
     if (!vaga) return { erro: 'Vaga não encontrada nesta empresa.', status: 404 };
     const corpo = (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) ? req.body : {};
-    if (corpo.acao !== undefined && corpo.acao !== 'publicar' && corpo.acao !== 'despublicar') {
-      return { erro: 'Ação inválida para a vaga. Use publicar, despublicar ou envie os campos para editar.' };
+    const ACOES_VAGA = ['publicar', 'despublicar', 'suspender', 'reabrir', 'cancelar', 'preencher'];
+    if (corpo.acao !== undefined && !ACOES_VAGA.includes(corpo.acao)) {
+      return { erro: 'Ação inválida para a vaga. Use publicar, despublicar, suspender, reabrir, cancelar, preencher ou envie os campos para editar.' };
     }
-    if (corpo.acao === 'publicar' || corpo.acao === 'despublicar') {
+    if (corpo.acao !== undefined) {
+      const info = recrutamento.situacaoVaga(vaga, estado.candidatos, hoje());
+      const duplicadaPublicada = () => recrutamento.vagaDuplicada(estado.vagas.filter(v => v.publicada && recrutamento.situacaoVaga(v, estado.candidatos, hoje()).aceita_candidaturas), vaga, vaga.id);
+      let mensagem = '';
       if (corpo.acao === 'publicar') {
-        const duplicada = recrutamento.vagaDuplicada(estado.vagas.filter(v => v.publicada), vaga, vaga.id);
+        if (info.situacao === 'cancelada' || info.situacao === 'preenchida') return { erro: 'Esta vaga está ' + info.rotulo.toLowerCase() + ' — use Reabrir para voltar a receber inscrições.', status: 409 };
+        if (vaga.publicada) return { erro: 'Esta vaga já está publicada (' + info.rotulo.toLowerCase() + '). Para voltar a receber inscrições, use Reabrir.', status: 409 };
+        const duplicada = duplicadaPublicada();
         if (duplicada) return { erro: 'Já existe uma vaga idêntica publicada nesta empresa ("' + duplicada.cargo + '"). Despublique a outra ou diferencie esta vaga antes de publicar.', status: 409 };
+        vaga.publicada = true; vaga.situacao = 'ativa'; vaga.publicada_em = agora();
+        mensagem = 'Vaga publicada e ativa na página pública.';
+      } else if (corpo.acao === 'despublicar') {
+        if (info.situacao === 'cancelada' || info.situacao === 'preenchida') return { erro: 'Vaga ' + info.rotulo.toLowerCase() + ' não despublica — ela já não recebe inscrições. Use Reabrir se quiser voltar.', status: 409 };
+        if (!vaga.publicada) return { erro: 'Esta vaga já está como rascunho (pendente).', status: 409 };
+        vaga.publicada = false; vaga.situacao = 'pendente';
+        mensagem = 'Vaga despublicada — voltou a pendente (rascunho) e saiu da página pública na hora.';
+      } else if (corpo.acao === 'suspender') {
+        if (!info.aceita_candidaturas) return { erro: 'Só suspende vaga ativa/reaberta. Esta está ' + info.rotulo.toLowerCase() + ': ' + info.motivo, status: 409 };
+        vaga.situacao = 'suspensa';
+        mensagem = 'Inscrições suspensas. A vaga aparece como suspensa (não preenchida) e não aceita candidatura nova até reabrir.';
+      } else if (corpo.acao === 'reabrir') {
+        if (!['suspensa', 'cancelada', 'preenchida'].includes(info.situacao)) return { erro: 'Só reabre vaga suspensa, cancelada ou preenchida. Esta está ' + info.rotulo.toLowerCase() + '.', status: 409 };
+        if (info.limite_candidatos !== null && info.ocupantes >= info.limite_candidatos) return { erro: 'Não dá para reabrir ainda: o limite de ' + info.limite_candidatos + ' candidato(s) está cheio (' + info.ocupantes + ' no processo). Faça a triagem liberando um candidato ou aumente o limite na edição da vaga — aí ela volta a ficar ativa.', status: 409 };
+        const fim = vaga.inscricao_fim || vaga.prazo;
+        if (fim && String(fim) < hoje()) return { erro: 'Não dá para reabrir com o período encerrado (fim em ' + String(fim).split('-').reverse().join('/') + '). Edite a data de fim das inscrições e reabra.', status: 409 };
+        const duplicada = duplicadaPublicada();
+        if (duplicada) return { erro: 'Já existe uma vaga idêntica ativa nesta empresa ("' + duplicada.cargo + '"). Diferencie esta vaga antes de reabrir.', status: 409 };
+        if (info.situacao === 'preenchida') vaga.quantidade_vagas = (vaga.quantidade_vagas || 1) + 1;
+        vaga.publicada = true; vaga.situacao = 'reaberta'; vaga.publicada_em = agora();
+        mensagem = 'Vaga reaberta — voltou a receber inscrições.';
+      } else if (corpo.acao === 'cancelar') {
+        if (info.situacao === 'cancelada') return { erro: 'Esta vaga já está cancelada.', status: 409 };
+        vaga.situacao = 'cancelada'; vaga.publicada = false;
+        mensagem = 'Vaga cancelada — saiu da página pública e não aceita candidaturas. Dá para reabrir depois.';
+      } else if (corpo.acao === 'preencher') {
+        if (info.situacao === 'cancelada' || info.situacao === 'preenchida') return { erro: 'Esta vaga já está ' + info.rotulo.toLowerCase() + '.', status: 409 };
+        vaga.situacao = 'preenchida'; vaga.publicada = false;
+        mensagem = 'Vaga marcada como preenchida — não aceita candidaturas. Dá para reabrir se abrir outra posição.';
       }
-      vaga.publicada = corpo.acao === 'publicar';
-      vaga.publicada_em = vaga.publicada ? agora() : vaga.publicada_em;
       vaga.atualizada_em = agora();
-      recrutamento.auditar(estado, acesso.ator, vaga.publicada ? 'vaga_publicada' : 'vaga_despublicada', vaga.cargo, agora());
-      if (vaga.publicada) vagaPublicadaAgora = { cargo: vaga.cargo };
-      return { estado, mensagem: vaga.publicada ? 'Vaga publicada na página pública.' : 'Vaga despublicada — saiu da página pública na hora.', extra: { vaga } };
+      const infoDepois = recrutamento.situacaoVaga(vaga, estado.candidatos, hoje());
+      recrutamento.auditar(estado, acesso.ator, 'vaga_' + infoDepois.situacao, vaga.cargo + ' (' + corpo.acao + ')', agora());
+      if (infoDepois.aceita_candidaturas && (corpo.acao === 'publicar' || corpo.acao === 'reabrir')) vagaPublicadaAgora = { cargo: vaga.cargo };
+      return { estado, mensagem, extra: { vaga, estado_vaga: infoDepois } };
     }
-    const camposVaga = ['cargo', 'area', 'unidade', 'unidade_id', 'tipo', 'salario', 'mostrar_salario', 'descricao', 'requisitos', 'prazo', 'inscricao_inicio', 'inscricao_fim'];
+    const camposVaga = ['cargo', 'area', 'unidade', 'unidade_id', 'tipo', 'salario', 'mostrar_salario', 'descricao', 'perfil_candidatos', 'requisitos', 'prazo', 'inscricao_inicio', 'inscricao_fim', 'limite_candidatos', 'quantidade_vagas', 'nivel_hierarquico'];
     if (!camposVaga.some(c => corpo[c] !== undefined)) return { erro: 'Nada para atualizar — informe ao menos um campo da vaga (cargo, área, descrição etc.).' };
     const validacao = recrutamento.validarVaga(corpo, vaga);
     if (validacao.erro) return { erro: validacao.erro };
@@ -19705,7 +19739,8 @@ app.post('/api/recrutamento/vagas/:id', async (req, res) => {
     if (duplicada) return { erro: 'Esta edição deixaria a vaga idêntica a outra já existente ("' + duplicada.cargo + '"). Diferencie a vaga ou edite a existente.', status: 409 };
     Object.assign(vaga, validacao.vaga, { atualizada_em: agora() });
     recrutamento.auditar(estado, acesso.ator, 'vaga_editada', vaga.cargo, agora());
-    return { estado, mensagem: 'Vaga atualizada.', extra: { vaga } };
+    const infoEditada = recrutamento.situacaoVaga(vaga, estado.candidatos, hoje());
+    return { estado, mensagem: 'Vaga atualizada — situação: ' + infoEditada.rotulo.toLowerCase() + '. ' + infoEditada.motivo, extra: { vaga, estado_vaga: infoEditada } };
   });
   if (vagaPublicadaAgora) {
     lerEstadoRecrutamento(acesso.empresa.id).candidatos
@@ -19802,6 +19837,15 @@ app.post('/api/recrutamento/candidatos/:id', async (req, res) => {
     const cand = estado.candidatos.find(c => c.id === req.params.id);
     if (!cand) return { erro: 'Candidato não encontrado nesta empresa.', status: 404 };
     const corpo = (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) ? req.body : {};
+    const vagaDoCand = estado.vagas.find(v => v.id === cand.vaga_id) || null;
+    const situacaoAntes = vagaDoCand ? recrutamento.situacaoVaga(vagaDoCand, estado.candidatos, hoje()) : null;
+    const conferirReativacao = () => {
+      if (!vagaDoCand || !situacaoAntes || situacaoAntes.situacao !== 'suspensa') return '';
+      const depois = recrutamento.situacaoVaga(vagaDoCand, estado.candidatos, hoje());
+      if (!depois.aceita_candidaturas) return '';
+      recrutamento.auditar(estado, acesso.ator, 'vaga_reativada_triagem', vagaDoCand.cargo, agora());
+      return ' A triagem liberou uma posição e a vaga "' + vagaDoCand.cargo + '" voltou a ficar ' + depois.rotulo.toLowerCase() + ', recebendo inscrições.';
+    };
     // Validar tudo ANTES de qualquer efeito: contratar + nota vazia não
     // pode criar funcionário e responder erro (retry duplicaria).
     if (corpo.acao !== undefined && !['banco_talentos', 'validar_manual', 'excluir_lgpd'].includes(corpo.acao)) {
@@ -19810,8 +19854,10 @@ app.post('/api/recrutamento/candidatos/:id', async (req, res) => {
     if (corpo.acao === undefined && corpo.etapa === undefined && corpo.nota === undefined) {
       return { erro: 'Nada para atualizar — informe a etapa, uma nota do RH ou uma ação para este candidato.' };
     }
-    if (corpo.etapa !== undefined && (typeof corpo.etapa !== 'string' || !estado.etapas.some(e => e.id === corpo.etapa))) {
-      return { erro: 'Etapa inválida para este processo. Etapas: ' + estado.etapas.map(e => e.rotulo).join(', ') + '.' };
+    // Reprovado sempre existe para a triagem, mesmo se as etapas
+    // configuradas nao trouxerem essa etapa.
+    if (corpo.etapa !== undefined && (typeof corpo.etapa !== 'string' || (corpo.etapa !== 'reprovado' && !estado.etapas.some(e => e.id === corpo.etapa)))) {
+      return { erro: 'Etapa inválida para este processo. Etapas: ' + estado.etapas.map(e => e.rotulo).join(', ') + ', Reprovado.' };
     }
     if (corpo.nota !== undefined && (typeof corpo.nota !== 'string' || !corpo.nota.trim())) {
       return { erro: 'Escreva a nota do RH (texto) ou remova a nota vazia.' };
@@ -19824,7 +19870,7 @@ app.post('/api/recrutamento/candidatos/:id', async (req, res) => {
       cand.historico = cand.historico || [];
       cand.historico.push({ em: agora(), ator: acesso.ator, acao: 'banco_talentos', detalhe: 'Promissor: guardado no banco de talentos da empresa por escolha do candidato (revogável por ele).' });
       recrutamento.auditar(estado, acesso.ator, 'candidato_banco_talentos', cand.nome, agora());
-      return { estado, mensagem: 'Candidato guardado no banco de talentos (opt-in dele, revogável).' };
+      return { estado, mensagem: 'Candidato guardado no banco de talentos (opt-in dele, revogável).' + conferirReativacao() };
     }
     if (corpo.acao === 'validar_manual') {
       cand.validacao = { status: 'confirmado', em: agora(), canal: 'manual_rh' };
@@ -19837,10 +19883,10 @@ app.post('/api/recrutamento/candidatos/:id', async (req, res) => {
       estado.candidatos = estado.candidatos.filter(c => c.id !== cand.id);
       estado.aplicacoes = estado.aplicacoes.filter(a => a.candidato_id !== cand.id);
       recrutamento.auditar(estado, acesso.ator, 'candidato_excluido_lgpd', 'Candidato excluído a pedido (LGPD), vaga ' + cand.vaga_id, agora());
-      return { estado, mensagem: 'Candidato e suas aplicações excluídos (LGPD).' };
+      return { estado, mensagem: 'Candidato e suas aplicações excluídos (LGPD).' + conferirReativacao() };
     }
     if (corpo.etapa !== undefined) {
-      const etapa = estado.etapas.find(e => e.id === String(corpo.etapa));
+      const etapa = estado.etapas.find(e => e.id === String(corpo.etapa)) || (corpo.etapa === 'reprovado' ? { id: 'reprovado', rotulo: 'Reprovado' } : null);
       if (!etapa) return { erro: 'Etapa inválida para este processo.' };
       const anterior = cand.etapa;
       cand.etapa = etapa.id;
@@ -19848,9 +19894,19 @@ app.post('/api/recrutamento/candidatos/:id', async (req, res) => {
       cand.historico.push({ em: agora(), ator: acesso.ator, acao: 'etapa', detalhe: anterior + ' → ' + etapa.id });
       recrutamento.auditar(estado, acesso.ator, 'candidato_etapa', cand.nome + ': ' + anterior + ' → ' + etapa.rotulo, agora());
       avisoStatus = { cand: { id: cand.id, email: cand.email, notificacoes: cand.notificacoes }, etapa: etapa.rotulo };
+      if (etapa.id === 'reprovado') {
+        // Bloqueio de 3 meses: mesma vaga e cargos de nivel igual ou
+        // inferior; cargo superior pode se candidatar (Leandro 21/12).
+        cand.reprovado_em = agora();
+        cand.reprovado_vaga_id = cand.vaga_id;
+        cand.reprovado_nivel = recrutamento.nivelVaga(vagaDoCand);
+        cand.historico.push({ em: agora(), ator: acesso.ator, acao: 'reprovado', detalhe: 'Reprovado na triagem/processo. Bloqueado por 3 meses para esta vaga e cargos de nível igual ou inferior (nível ' + cand.reprovado_nivel + '); cargo superior pode se candidatar.' });
+      } else if (anterior === 'reprovado') {
+        cand.reprovado_em = null; cand.reprovado_vaga_id = null; cand.reprovado_nivel = null;
+      }
       if (etapa.id === 'reprovado' && cand.situacao !== 'banco_talentos') {
         cand.situacao = 'liberado';
-        cand.historico.push({ em: agora(), ator: acesso.ator, acao: 'liberado', detalhe: 'Não contratado e sem opt-in no banco de talentos: liberado para se inscrever em outras vagas.' });
+        cand.historico.push({ em: agora(), ator: acesso.ator, acao: 'liberado', detalhe: 'Não contratado e sem opt-in no banco de talentos: liberado para cargos superiores e, após 3 meses, para esta vaga e cargos de nível igual ou inferior.' });
       }
       if (etapa.id !== 'reprovado' && etapa.id !== 'contratado' && cand.situacao === 'banco_talentos') cand.situacao = 'em_processo';
       if (etapa.id !== 'reprovado' && etapa.id !== 'contratado' && cand.situacao === 'liberado') cand.situacao = 'em_processo';
@@ -19893,7 +19949,7 @@ app.post('/api/recrutamento/candidatos/:id', async (req, res) => {
       recrutamento.auditar(estado, acesso.ator, 'candidato_nota', cand.nome, agora());
     }
     cand.atualizado_em = agora();
-    return { estado, mensagem: contratacaoNova ? 'Candidato contratado! Funcionário criado (matrícula ' + contratacaoNova.matricula + '). Senha temporária mostrada uma vez — entregue ao novo funcionário.' : 'Candidato atualizado.', extra: { contratacao: contratacaoNova, candidato: { ...cand, curriculo_arquivo: cand.curriculo_arquivo ? { nome: cand.curriculo_arquivo.nome, tamanho: cand.curriculo_arquivo.tamanho } : null } } };
+    return { estado, mensagem: (contratacaoNova ? 'Candidato contratado! Funcionário criado (matrícula ' + contratacaoNova.matricula + '). Senha temporária mostrada uma vez — entregue ao novo funcionário.' : 'Candidato atualizado.') + conferirReativacao(), extra: { contratacao: contratacaoNova, candidato: { ...cand, curriculo_arquivo: cand.curriculo_arquivo ? { nome: cand.curriculo_arquivo.nome, tamanho: cand.curriculo_arquivo.tamanho } : null } } };
   });
   if (avisoStatus) notificarCandidato(acesso.empresa.id, avisoStatus.cand, 'status_candidatura', 'Sua candidatura avançou: ' + avisoStatus.etapa,
     'O status da sua candidatura mudou para "' + avisoStatus.etapa + '". Acompanhe pela sua área do candidato. Para desligar estes avisos, use a área do candidato.');
@@ -21160,7 +21216,9 @@ app.get('/api/publico/vagas/:empresa', (req, res) => {
   const empresaId = resolverEmpresaLoja(req.params.empresa);
   if (!empresaId) return res.status(404).json({ sucesso: false, erro: 'Empresa não encontrada.' });
   const estado = lerEstadoRecrutamento(empresaId);
-  const vagas = estado.vagas.filter(v => recrutamento.vagaAberta(v, hoje())).map(recrutamento.vagaPublica);
+  const vagas = estado.vagas
+    .map(v => recrutamento.vagaPublica(v, estado.candidatos, hoje()))
+    .filter(v => ['ativa', 'reaberta', 'suspensa'].includes(v.situacao));
   res.json({ sucesso: true, empresa_id: empresaId, empresa_nome: nomePublicoEmpresa(empresaId), vagas });
 });
 
@@ -21296,7 +21354,8 @@ app.post('/api/publico/vagas/:empresa/:vagaId/candidatar', async (req, res) => {
   try {
     const r = await mutarEstadoRecrutamento(empresaId, (estado) => {
       const vaga = estado.vagas.find(v => v.id === req.params.vagaId);
-      if (!vaga || !recrutamento.vagaAberta(vaga, hoje())) return { erro: 'Esta vaga não está aberta para candidaturas.', status: 404 };
+      if (!vaga) return { erro: 'Esta vaga não está aberta para candidaturas.', status: 404 };
+      const infoVaga = recrutamento.situacaoVaga(vaga, estado.candidatos, hoje());
       if (estado.candidatos.length >= recrutamento.LIMITES.candidatos) return { erro: 'Limite de candidaturas atingido. Fale com a empresa.', status: 429 };
       const telNovo = recrutamento.digitosTelefone(validacao.candidato.telefone);
       const mesmoContato = (c) => c.email === validacao.candidato.email
@@ -21307,6 +21366,14 @@ app.post('/api/publico/vagas/:empresa/:vagaId/candidatar', async (req, res) => {
         : 'Você está no banco de talentos desta empresa (vinculado por sua escolha). Para se inscrever em outra vaga, revogue o banco de talentos na sua área do candidato.', status: 409 };
       const repetido = estado.candidatos.find(c => c.vaga_id === vaga.id && mesmoContato(c) && (!c.situacao || c.situacao === 'em_processo'));
       if (repetido) { if (!repetido.conta_id) repetido.conta_id = contaSessao.id; return { estado, mensagem: 'Você já se candidatou a esta vaga com este e-mail/telefone. Sua candidatura já está com o RH — não precisa enviar de novo.', extra: { ja_candidatado: true } }; }
+      const bloqueio = recrutamento.bloqueioReprovado(estado.candidatos,
+        { email: validacao.candidato.email, telefone: validacao.candidato.telefone, conta_id: contaSessao.id }, vaga, agora());
+      if (bloqueio) return { erro: 'Você foi reprovado recentemente e está bloqueado por 3 meses para ' + (bloqueio.mesma_vaga ? 'esta vaga' : 'cargos de nível igual ou inferior ao da vaga em que foi reprovado') + '. Pode se candidatar a cargo superior ou aguardar até ' + bloqueio.liberado_em.slice(0, 10).split('-').reverse().join('/') + '.', status: 409, bloqueio_reprovado: true, liberado_em: bloqueio.liberado_em };
+      if (!infoVaga.aceita_candidaturas) {
+        return infoVaga.situacao === 'suspensa'
+          ? { erro: 'Inscrições suspensas nesta vaga: ' + infoVaga.motivo, status: 409, vaga_suspensa: true }
+          : { erro: 'Esta vaga não está aberta para candidaturas (' + infoVaga.rotulo.toLowerCase() + '). ' + infoVaga.motivo, status: 404 };
+      }
       // Liberado/reprovado (sem opt-in no banco) que se inscreve de novo
       // na MESMA vaga reativa o registro dele, sem duplicar candidato.
       const anterior = estado.candidatos.find(c => c.vaga_id === vaga.id && c.email === validacao.candidato.email && c.situacao === 'liberado');
@@ -21328,7 +21395,7 @@ app.post('/api/publico/vagas/:empresa/:vagaId/candidatar', async (req, res) => {
         anterior.historico = anterior.historico || [];
         anterior.historico.push({ em: agora(), ator: null, acao: 'candidatura', detalhe: 'Nova candidatura na mesma vaga após liberação (registro reaproveitado, sem duplicar).' });
         recrutamento.auditar(estado, null, 'nova_candidatura', vaga.cargo, agora());
-        return { estado, mensagem: 'Falta confirmar seu contato (validação em 2 etapas).', extra: { candidato_id: anterior.id, aguardando_confirmacao: true, email: anterior.email } };
+        return { estado, mensagem: 'Falta confirmar seu contato (validação em 2 etapas).', extra: { candidato_id: anterior.id, aguardando_confirmacao: true, email: anterior.email, estado_vaga: recrutamento.situacaoVaga(vaga, estado.candidatos, hoje()) } };
       }
       vagaCargo = vaga.cargo;
       const codigo = String(Math.floor(100000 + Math.random() * 900000)); codigoConfirmacao = codigo;
@@ -21345,7 +21412,7 @@ app.post('/api/publico/vagas/:empresa/:vagaId/candidatar', async (req, res) => {
       };
       estado.candidatos.push(cand);
       recrutamento.auditar(estado, null, 'nova_candidatura', vaga.cargo, agora());
-      return { estado, mensagem: 'Falta confirmar seu contato (validação em 2 etapas).', extra: { candidato_id: cand.id, aguardando_confirmacao: true, email: cand.email } };
+      return { estado, mensagem: 'Falta confirmar seu contato (validação em 2 etapas).', extra: { candidato_id: cand.id, aguardando_confirmacao: true, email: cand.email, estado_vaga: recrutamento.situacaoVaga(vaga, estado.candidatos, hoje()) } };
     });
     if (r && r.erro) return res.status(r.status || 400).json({ sucesso: false, erro: r.erro });
     if (r.extra && r.extra.aguardando_confirmacao) {
@@ -21540,7 +21607,7 @@ app.get('/api/publico/candidato/:token', (req, res) => {
   res.json({
     sucesso: true, empresa_nome: nomePublicoEmpresa(achado.empresaId),
     candidato: { nome: cand.nome, email: cand.email, telefone: cand.telefone || '', observacao: cand.observacao_candidato || '', situacao: cand.situacao || 'em_processo', banco_talentos: cand.banco_talentos || { opt_in: false }, etapa: cand.etapa, etapa_rotulo: etapa ? etapa.rotulo : cand.etapa, validacao: cand.validacao ? cand.validacao.status : 'confirmado', criado_em: cand.criado_em },
-    vaga: vaga ? recrutamento.vagaPublica(vaga) : null,
+    vaga: vaga ? recrutamento.vagaPublica(vaga, estado.candidatos, hoje()) : null,
     etapas: estado.etapas,
     testes: estado.aplicacoes.filter(a => a.candidato_id === cand.id).map(a => {
       const teste = estado.testes.find(t => t.id === a.teste_id);

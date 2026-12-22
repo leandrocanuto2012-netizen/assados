@@ -86,10 +86,12 @@ async function carregar(){
   <div class="card">
     <h2>${esc(v.cargo)}</h2>
     <p class="meta">${esc([v.area, v.unidade, v.tipo].filter(Boolean).join(' · '))}${v.mostrar_salario && v.salario ? ' · R$ ' + Number(v.salario).toLocaleString('pt-BR',{minimumFractionDigits:2}) : ''}${(v.inscricao_inicio || v.inscricao_fim || v.prazo) ? ' · inscrições ' + (v.inscricao_inicio ? esc(v.inscricao_inicio.split('-').reverse().join('/')) : '—') + ' até ' + ((v.inscricao_fim || v.prazo) ? esc(String(v.inscricao_fim || v.prazo).split('-').reverse().join('/')) : '—') : ''}</p>
+    ${v.situacao === 'suspensa' ? '<p class="meta"><strong>Inscrições suspensas.</strong> ' + esc(v.situacao_motivo || 'Aguarde a reabertura desta vaga.') + '</p>' : ''}
     ${v.descricao ? '<p>' + esc(v.descricao).replace(/\n/g,'<br>') + '</p>' : ''}
+    ${v.perfil_candidatos ? '<p><strong>Perfil que procuramos:</strong><br>' + esc(v.perfil_candidatos).replace(/\n/g,'<br>') + '</p>' : ''}
     ${v.requisitos ? '<p><strong>Requisitos:</strong><br>' + esc(v.requisitos).replace(/\n/g,'<br>') + '</p>' : ''}
     ${vagasJaCandidatado.has(String(v.id)) ? '<label class="check"><input type="checkbox" checked disabled> <span><strong>Já estou candidatado</strong> a esta vaga — acompanhe em Minhas candidaturas acima.</span></label>' : ''}
-    ${contaAtual ? `<form onsubmit="return candidatar(event,'${v.id}')">
+    ${v.aceita_candidaturas === false ? '<p class="meta"><strong>Esta vaga não está recebendo candidaturas agora.</strong></p><form style="display:none">' : contaAtual ? `<form onsubmit="return candidatar(event,'${v.id}')">
       <label>Nome completo *</label><input name="nome" required maxlength="160" value="${esc(contaAtual.nome)}">
       <label>E-mail *</label><input name="email" type="email" required maxlength="254" value="${esc(contaAtual.email)}" readonly>
       <label>Telefone / WhatsApp</label><input name="telefone" maxlength="30" placeholder="(41) 99999-9999" value="${esc(contaAtual.telefone || '')}">` : '<p class="meta"><strong>Crie sua conta e entre como candidato acima para se candidatar a esta vaga.</strong></p><form style="display:none">'}
