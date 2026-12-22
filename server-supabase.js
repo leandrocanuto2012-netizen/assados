@@ -14614,7 +14614,7 @@ const SEGMENTOS_NOVOS_COLECOES = {
   moveis: ['entregas_montagem', 'projetos_ambientes'],
   pizzaria: ['sabores_pizzas', 'entregadores'],
   geral: ['servicos_geral', 'encomendas_geral'],
-  logistica_armazens: ['armazem_seco', 'frio_sensivel', 'regulatorio_sanitario', 'transporte_regulatorio', 'simulacoes_armazenamento', 'simulacoes_frete', 'tipos_cobranca_movimentacao', 'cobrancas_movimentacao']
+  logistica_armazens: ['armazem_seco', 'frio_sensivel', 'regulatorio_sanitario', 'transporte_regulatorio', 'simulacoes_armazenamento', 'simulacoes_frete', 'tipos_cobranca_movimentacao', 'cobrancas_movimentacao', 'conferencias_estoque']
 };
 /* Prefixo dos modulos tipicos por segmento (liberacao do master vale). */
 const PREFIXO_MODULOS_SEGMENTO = { igrejas: 'ig-', condominios: 'cond-', imobiliaria: 'imob-', hospital: 'hosp-', farmacia: 'far-', vestuario: 'ves-', acougue: 'aco-', mercearia: 'mer-', padaria: 'pad-', restaurante: 'res-', autopecas: 'aut-', papelaria: 'pap-', eletronicos: 'ele-', moveis: 'mov-', pizzaria: 'piz-', geral: 'ger-', logistica_armazens: 'logarm-' };
@@ -14657,7 +14657,7 @@ function avisosLogisticaArmazens(dados){
   return avisos;
 }
 function validarRegistroLogisticaArmazens(colecao, registro, existentes, dados, req){
-  const datas=['entrada','validade','licenca_sanitaria_validade','afe_validade','ae_validade','calibracao_validade','qualificacao_validade','mapeamento_termico_validade','rntrc_validade','licenciamento_validade','tacografo_validade','cnh_validade','toxicologico_validade','mopp_validade','seguro_rctrc_validade','seguro_rcdc_validade','seguro_rcv_validade','data_monitoramento','data_excursao','data_inventario','vigencia_inicio','vigencia_fim','vencimento','data_movimentacao'];
+  const datas=['entrada','validade','data_conferencia','ultima_movimentacao','licenca_sanitaria_validade','afe_validade','ae_validade','calibracao_validade','qualificacao_validade','mapeamento_termico_validade','rntrc_validade','licenciamento_validade','tacografo_validade','cnh_validade','toxicologico_validade','mopp_validade','seguro_rctrc_validade','seguro_rcdc_validade','seguro_rcv_validade','data_monitoramento','data_excursao','data_inventario','vigencia_inicio','vigencia_fim','vencimento','data_movimentacao'];
   for(const campo of datas){ const v=String(registro[campo]||'').trim(); if(v && !dataISOValida(v)) return 'Data inválida em '+campo+': use AAAA-MM-DD.'; }
   const norm=v=>String(v||'').trim().toLowerCase().replace(/[^a-z0-9]/g,'');
   const duplicado=(campos,rotulo)=>{
@@ -14687,12 +14687,24 @@ function validarRegistroLogisticaArmazens(colecao, registro, existentes, dados, 
     linha.qty=Number(linha.qty||0)+delta;
     linha.lote=String(registro.lote||linha.lote||'');
     linha.data_validade=registro.validade||linha.data_validade||null;
-    linha.endereco_wms=String(registro.endereco_wms||registro.camara||linha.endereco_wms||'');
+    const enderecoEstruturado=[registro.rua&&('Rua '+registro.rua),registro.predio&&('Prédio/módulo '+registro.predio),registro.nivel&&('Nível '+registro.nivel),registro.posicao&&('Posição '+registro.posicao),registro.pallet&&('Pallet '+registro.pallet)].filter(Boolean).join(' · '); linha.endereco_wms=String(registro.endereco_wms||registro.camara||enderecoEstruturado||linha.endereco_wms||''); registro.endereco_wms=linha.endereco_wms;
     linha.logarm_colecao=colecao; linha.logarm_registro_id=String(registro.id||'');
     produto.estoque=daEmpresa(req,DB.estoque).filter(x=>String(x.produto_id)===String(produto.id)).reduce((sum,x)=>sum+Number(x.qty||0),0);
     if(delta!==0&&typeof registrarMovimento==='function') registrarMovimento(delta>0?'ENTRADA':'SAIDA',linha,Math.abs(delta),colecao==='frio_sensivel'?'LOGARM_FRIO_SENSIVEL':'LOGARM_ARMAZEM_SECO',{data_movimentacao:registro.entrada||hoje()});
     registro.produto_id=produto.id; registro.estoque_id=linha.id; registro.estoque_aplicado_qtd=desejado; registro.estoque_geral_qtd=linha.qty;
     registro.resultado_estoque='Estoque geral/WMS: produto nº '+produto.id+', saldo '+linha.qty+' '+(registro.unidade_medida||'unidade')+', lote '+(registro.lote||'não informado')+', validade '+(registro.validade||'não informada')+', endereço '+(linha.endereco_wms||'não informado')+'.';
+    return null;
+  }
+  if(colecao==='conferencias_estoque'){
+    for(const c of ['cliente','nome','endereco_wms','quantidade_contada','conferente']){ if(!String(registro[c]==null?'':registro[c]).trim()) return 'Informe '+c+' para registrar a conferência de estoque.'; }
+    const dup=duplicado(['cliente','nome','lote','endereco_wms','data_conferencia','conferente'],'Conferência'); if(dup) return dup;
+    const num=v=>{const n=Number(String(v==null?'':v).replace(/\.(?=\d{3}(\D|$))/g,'').replace(',','.'));return Number.isFinite(n)?n:NaN;};
+    const contada=num(registro.quantidade_contada), sistema=num(registro.quantidade_sistema||0);
+    if(!(contada>=0)||contada>1000000000||!(sistema>=0)||sistema>1000000000) return 'Quantidade da conferência inválida: use número entre 0 e 1.000.000.000, sem negativo.';
+    registro.quantidade_contada=contada; registro.quantidade_sistema=sistema;
+    registro.divergencia=Math.round((contada-sistema)*1000)/1000;
+    registro.resultado_conferencia=registro.divergencia===0?'Conferência sem divergência: contado '+contada+' = sistema '+sistema+'.':'Divergência de '+registro.divergencia+': contado '+contada+' x sistema '+sistema+'. Confira a carga/endereço antes de ajustar estoque.';
+    registro.status=registro.divergencia===0?'Conferido sem divergência':'Conferido com divergência';
     return null;
   }
   if(colecao==='regulatorio_sanitario') return duplicado(['licenca_sanitaria_numero'],'Licença sanitária') || duplicado(['afe_numero'],'AFE') || duplicado(['ae_numero'],'AE');
@@ -14804,6 +14816,26 @@ function validarRegistroLogisticaArmazens(colecao, registro, existentes, dados, 
   }
   return null;
 }
+/* WMS Logistica: onde esta a carga do cliente (seco/frio), busca por
+   cliente/produto/lote/pallet/endereco e conferencias registradas.
+   Isolado por empresa; outro segmento nao acessa. */
+app.get('/api/logistica-armazens/wms', (req, res) => {
+  if (!exigirSegmentoNovo(req, res, 'logistica_armazens')) return;
+  const dados = lerSegmentoNovo('logistica_armazens', empresaIdDe(req));
+  const norm = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+  const q = norm(req.query.q || '').trim();
+  const tokens = q ? q.split(/\s+/) : [];
+  const cargas = [];
+  for (const [colecao, tipo] of [['armazem_seco','Armazém seco'],['frio_sensivel','Frio sensível / Câmara fria']]) {
+    for (const r of (dados[colecao] || [])) {
+      const endereco = [r.endereco_wms || r.camara, r.rua && ('Rua ' + r.rua), r.predio && ('Prédio/módulo ' + r.predio), r.nivel && ('Nível ' + r.nivel), r.posicao && ('Posição ' + r.posicao), r.pallet && ('Pallet ' + r.pallet)].filter(Boolean).join(' · ');
+      cargas.push({ id:r.id, colecao, tipo_armazenagem:tipo, cliente:r.cliente||'', produto:r.nome||'', lote:r.lote||'', validade:r.validade||'', quantidade:r.estoque_geral_qtd!=null?r.estoque_geral_qtd:(r.quantidade||''), unidade_medida:r.unidade_medida||'', endereco_wms:endereco, rua:r.rua||'', predio:r.predio||'', nivel:r.nivel||'', posicao:r.posicao||'', pallet:r.pallet||'', entrada:r.entrada||'', ultima_movimentacao:r.ultima_movimentacao||r.atualizado_em||'', status:r.status||'', resultado_estoque:r.resultado_estoque||'' });
+    }
+  }
+  const bate = obj => !tokens.length || tokens.every(t => norm(Object.values(obj).join(' ')).includes(t));
+  const conferencias = (dados.conferencias_estoque || []).filter(bate);
+  res.json({ sucesso:true, busca:q, cargas:cargas.filter(bate), conferencias, total_cargas:cargas.filter(bate).length });
+});
 app.get('/api/segmentos-novos/:segmento', (req, res) => {
   const segmento = String(req.params.segmento || '');
   if (!exigirSegmentoNovo(req, res, segmento)) return;

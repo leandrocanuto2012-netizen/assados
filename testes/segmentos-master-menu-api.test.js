@@ -60,9 +60,9 @@ const NOVOS = {
 };
 const TODOS_18 = ['acougue','mercearia','padaria','restaurante','vestuario','autopecas','farmacia','papelaria','eletronicos','moveis','pizzaria','hospital','seguranca_corporativa','igrejas','condominios','imobiliaria','logistica_armazens','geral'];
 
-test('menu do Master tem os 18 segmentos; geral sem empresa 403, dentro de empresa liberada cada aba salva e relê', async () => {
+test('menu tem os 18 segmentos (logistica integrada ao menu existente); geral sem empresa 403, dentro de empresa liberada cada aba salva e relê', async () => {
   const html = fs.readFileSync(path.join(RAIZ, 'public', 'dashboard.html'), 'utf8');
-  for (const seg of TODOS_18) assert.ok(html.includes('data-group="' + seg + '"') || seg === 'seguranca_corporativa', 'grupo no menu: ' + seg);
+  for (const seg of TODOS_18) assert.ok(html.includes('data-group="' + seg + '"') || seg === 'seguranca_corporativa' || seg === 'logistica_armazens', 'grupo no menu: ' + seg);
   assert.ok(html.includes('Tipos de cortes de carnes'), 'aba de cortes do açougue');
 
   const master = await login('adm', '123', 'GERAL');

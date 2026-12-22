@@ -33,7 +33,20 @@ after(async()=>{await parar();fs.rmSync(DIR,{recursive:true,force:true});});
 
 test('logistica e armazens: seco, frio, Anvisa e Detran com validacao honesta', async () => {
   const dash=fs.readFileSync(path.join(RAIZ,'public','dashboard.html'),'utf8');
-  for(const trecho of ['data-group="logistica_armazens"','Armazém seco','Frio sensível / Câmara fria','Anvisa / Vigilância Sanitária','Detran / ANTT / Transporte','RDC 430/2020','RNTRC','Cadastro não atesta conformidade']) assert.ok(dash.includes(trecho),trecho);
+  for(const trecho of ['Armazém seco','Frio sensível / Câmara fria','Anvisa / Vigilância Sanitária','Detran / ANTT / Transporte','RDC 430/2020','RNTRC','Cadastro não atesta conformidade']) assert.ok(dash.includes(trecho),trecho);
+  // Integrado ao menu existente (pedido Leandro 22/12): sem grupo solto do segmento.
+  assert.ok(!dash.includes('data-group="logistica_armazens"'),'sem grupo separado Logistica e Armazens');
+  assert.ok(!dash.includes('Logística e Armazéns — tudo em uma aba'),'sem aba solta do segmento');
+  const grupoMenu = nome => { const i=dash.indexOf('data-group="'+nome+'"'); assert.ok(i>=0,'grupo '+nome); const j=dash.indexOf('data-group="',i+10); return dash.slice(i,j<0?undefined:j); };
+  const ordem = (html,views) => { let ultimo=-1; for(const v of views){ const i=html.indexOf('data-view="'+v+'"'); assert.ok(i>ultimo,v+' fora de ordem/grupo'); ultimo=i; } };
+  ordem(grupoMenu('est'),['estoque','movimentos','remessas','estoque-wms','logarm-seco','logarm-frio']);
+  ordem(grupoMenu('fin'),['contas','logarm-cobrancas','logarm-simuladores','financeiro','tesouraria','notas-fiscais']);
+  ordem(grupoMenu('log'),['logistica','frota','transporte','protocolo-entregas','logarm-detran']);
+  ordem(grupoMenu('gestao'),['configuracoes','logarm-anvisa']);
+  assert.ok(!grupoMenu('chk').includes('data-view="protocolo-entregas"'),'protocolo nao duplica em Checklists');
+  for(const v of ['logarm-seco','logarm-frio','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','estoque-wms','protocolo-entregas'])
+    assert.equal((dash.match(new RegExp('data-view="'+v+'"','g'))||[]).length,1,v+' uma vez no menu');
+  assert.ok(dash.includes("paresLogArm")&&dash.includes("'logarm-frete'")&&dash.includes("'logarm-cobranca-mov'"),'frete/cobranca da movimentacao acessiveis no Financeiro');
   const criar=fs.readFileSync(path.join(RAIZ,'public','criar-conta.html'),'utf8');
   assert.ok(criar.includes('value="logistica_armazens"'));
 
@@ -47,7 +60,7 @@ test('logistica e armazens: seco, frio, Anvisa e Detran com validacao honesta', 
 
   let r=await api('/api/segmentos-novos/logistica_armazens',{token:emp.token});
   assert.equal(r.status,200,JSON.stringify(r.json));
-  assert.deepEqual(r.json.dados,{armazem_seco:[],frio_sensivel:[],regulatorio_sanitario:[],transporte_regulatorio:[],simulacoes_armazenamento:[],simulacoes_frete:[],tipos_cobranca_movimentacao:[],cobrancas_movimentacao:[]});
+  assert.deepEqual(r.json.dados,{armazem_seco:[],frio_sensivel:[],regulatorio_sanitario:[],transporte_regulatorio:[],simulacoes_armazenamento:[],simulacoes_frete:[],tipos_cobranca_movimentacao:[],cobrancas_movimentacao:[],conferencias_estoque:[]});
   assert.deepEqual(r.json.avisos,[]);
 
   // vazio e data invalida recusam sem gravar
@@ -57,7 +70,7 @@ test('logistica e armazens: seco, frio, Anvisa e Detran com validacao honesta', 
   assert.equal(r.status,400,JSON.stringify(r.json)); assert.match(r.json.erro,/Data inválida/);
 
   const ontem=new Date(Date.now()-86400000).toISOString().slice(0,10);
-  r=await api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:emp.token,body:{colecao:'armazem_seco',registro:{nome:'Caixa seca',cliente:'Cliente A',lote:'SECO-1',endereco_wms:'Rua 1 Nivel 2',quantidade:'10',status:'Armazenado'},senha_usuario:SENHA}});
+  r=await api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:emp.token,body:{colecao:'armazem_seco',registro:{nome:'Caixa seca',cliente:'Cliente A',lote:'SECO-1',endereco_wms:'Rua 1 Prédio 2 Nível 3 Posição 4',rua:'1',predio:'2',nivel:'3',posicao:'4',pallet:'PALLET-001',quantidade:'10',status:'Armazenado'},senha_usuario:SENHA}});
   assert.equal(r.json.sucesso,true,JSON.stringify(r.json));
   r=await api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:emp.token,body:{colecao:'armazem_seco',registro:{nome:'Caixa seca',cliente:'Cliente A',lote:'SECO-1'},senha_usuario:SENHA}});
   assert.equal(r.status,400,JSON.stringify(r.json)); assert.match(r.json.erro,/já cadastrado/);
@@ -157,6 +170,20 @@ test('logistica e armazens: seco, frio, Anvisa e Detran com validacao honesta', 
   const saldoDepois=Number((tesDepois.json.tesouraria&&tesDepois.json.tesouraria.saldo_atual)||tesDepois.json.saldo_atual||0);
   assert.equal(Math.round((saldoDepois-saldoAntes)*100)/100,66,JSON.stringify({tesAntes:tesAntes.json,tesDepois:tesDepois.json}));
 
+
+  // WMS: onde esta a carga do cliente + conferencia com divergencia
+  let wms=await api('/api/logistica-armazens/wms?q='+encodeURIComponent('Cliente A PALLET-001'),{token:emp.token});
+  assert.equal(wms.status,200,JSON.stringify(wms.json));
+  assert.equal(wms.json.cargas.length,1,JSON.stringify(wms.json));
+  assert.match(wms.json.cargas[0].endereco_wms,/Rua 1/); assert.equal(wms.json.cargas[0].pallet,'PALLET-001');
+  wms=await api('/api/logistica-armazens/wms?q='+encodeURIComponent('Cliente Inexistente'),{token:emp.token});
+  assert.deepEqual(wms.json.cargas,[],'busca sem carga nao inventa');
+  r=await api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:emp.token,body:{colecao:'conferencias_estoque',registro:{cliente:'Cliente A',nome:'Caixa seca',lote:'SECO-1',pallet:'PALLET-001',endereco_wms:'Rua 1 Prédio 2 Nível 3 Posição 4',tipo_armazenagem:'Armazém seco',modo_conferencia:'Cega',quantidade_sistema:'10',quantidade_contada:'9',data_conferencia:'2026-12-22',conferente:'Conferente Teste'},senha_usuario:SENHA}});
+  assert.equal(r.status,200,JSON.stringify(r.json));
+  const conf=r.json.dados.conferencias_estoque.at(-1); assert.equal(conf.divergencia,-1); assert.match(conf.resultado_conferencia,/Divergência/);
+  r=await api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:emp.token,body:{colecao:'conferencias_estoque',registro:{cliente:'Cliente A',nome:'Caixa seca',lote:'SECO-1',endereco_wms:'Rua 1 Prédio 2 Nível 3 Posição 4',quantidade_contada:'-1',conferente:'Conferente Teste'},senha_usuario:SENHA}});
+  assert.equal(r.status,400,JSON.stringify(r.json));
+
   // cargos do segmento criados uma vez
   const cargos=await api('/api/cargos',{token:emp.token});
   const nomes=JSON.stringify(cargos.json);
@@ -172,6 +199,7 @@ test('logistica e armazens: seco, frio, Anvisa e Detran com validacao honesta', 
   r=await api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:outra.token,body:{colecao:'armazem_seco',registro:{nome:'Invasao'},senha_usuario:SENHA}});
   assert.equal(r.status,400,JSON.stringify(r.json));
 
+  r=await api('/api/logistica-armazens/wms?q=Cliente',{token:outra.token}); assert.equal(r.status,400,JSON.stringify(r.json));
   const fiscal=require(path.join(RAIZ,'fiscal-reforma.js'));
   assert.equal(fiscal.SEGMENTOS.length,18);
   assert.ok(fiscal.SEGMENTOS.includes('logistica_armazens'));
