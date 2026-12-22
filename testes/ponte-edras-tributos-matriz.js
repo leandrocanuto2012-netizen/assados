@@ -1,5 +1,5 @@
 'use strict';
-/* Matriz espelho ERP -> EDRAS (bloco tributos): ponte x 17 segmentos
+/* Matriz espelho ERP -> EDRAS (bloco tributos): ponte x 18 segmentos
    + sem segmento + slug legado mercado + desconhecido + vazio/invalido.
    O 403 sem opt-in e o 401 sem segredo sao da rota no servidor
    (testes/ponte-edras-api.test.js); aqui conferimos as regras puras
@@ -128,4 +128,4 @@ t('segredo exato confere', ponte.segredoConfere('segredo', 'segredo') === true);
 
 console.log('Segmentos:', F.SEGMENTOS.length, '| OK:', ok, '| Falhas:', falhas.length);
 if (falhas.length) { console.log(falhas.join('\n')); process.exit(1); }
-console.log('MATRIZ ESPELHO TRIBUTOS 17 SEGMENTOS: TODOS OS CASOS PASSARAM');
+console.log('MATRIZ ESPELHO TRIBUTOS 18 SEGMENTOS: TODOS OS CASOS PASSARAM');

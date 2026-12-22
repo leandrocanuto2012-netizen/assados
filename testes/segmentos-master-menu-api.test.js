@@ -1,6 +1,6 @@
 'use strict';
 /* Segmentos no menu do Master (Leandro 17/12; regra 21/12): todos os
-   17 segmentos com aba especifica; master no acesso geral (sem empresa
+   18 segmentos com aba especifica; master no acesso geral (sem empresa
    aberta) nao acessa cadastro operacional — dentro de empresa com
    liberacao ativa ele acessa todos os segmentos, empresa comum so o
    dela. Teste de mesa por segmento novo: vazio honesto, salvar e reler
@@ -58,11 +58,11 @@ const NOVOS = {
   eletronicos: ['series_garantias', 'assistencia_tecnica'], moveis: ['entregas_montagem', 'projetos_ambientes'],
   pizzaria: ['sabores_pizzas', 'entregadores'], geral: ['servicos_geral', 'encomendas_geral']
 };
-const TODOS_17 = ['acougue','mercearia','padaria','restaurante','vestuario','autopecas','farmacia','papelaria','eletronicos','moveis','pizzaria','hospital','seguranca_corporativa','igrejas','condominios','imobiliaria','geral'];
+const TODOS_18 = ['acougue','mercearia','padaria','restaurante','vestuario','autopecas','farmacia','papelaria','eletronicos','moveis','pizzaria','hospital','seguranca_corporativa','igrejas','condominios','imobiliaria','logistica_armazens','geral'];
 
-test('menu do Master tem os 17 segmentos; geral sem empresa 403, dentro de empresa liberada cada aba salva e relê', async () => {
+test('menu do Master tem os 18 segmentos; geral sem empresa 403, dentro de empresa liberada cada aba salva e relê', async () => {
   const html = fs.readFileSync(path.join(RAIZ, 'public', 'dashboard.html'), 'utf8');
-  for (const seg of TODOS_17) assert.ok(html.includes('data-group="' + seg + '"') || seg === 'seguranca_corporativa', 'grupo no menu: ' + seg);
+  for (const seg of TODOS_18) assert.ok(html.includes('data-group="' + seg + '"') || seg === 'seguranca_corporativa', 'grupo no menu: ' + seg);
   assert.ok(html.includes('Tipos de cortes de carnes'), 'aba de cortes do açougue');
 
   const master = await login('adm', '123', 'GERAL');

@@ -1,4 +1,4 @@
-// Matriz automatizada Reforma Tributaria: 17 segmentos x antiga/nova/
+// Matriz automatizada Reforma Tributaria: 18 segmentos x antiga/nova/
 // transicao/XML/troca normativa/periodo anterior. Rode: node testes/fiscal-reforma-matriz.js
 const F = require('../fiscal-reforma');
 let ok=0, falhas=[];
@@ -47,4 +47,4 @@ t('pendencias item vazio', F.pendenciasClassificacao({}).length===5);
 t('pendencias item completo', F.pendenciasClassificacao({...itemBase,categoria_fiscal:'padrao'}).length===0);
 console.log('Segmentos:',F.SEGMENTOS.length,'| OK:',ok,'| Falhas:',falhas.length);
 if(falhas.length){ console.log(falhas.join('\n')); process.exit(1); }
-console.log('MATRIZ FISCAL 17 SEGMENTOS: TODOS OS CASOS PASSARAM');
+console.log('MATRIZ FISCAL 18 SEGMENTOS: TODOS OS CASOS PASSARAM');

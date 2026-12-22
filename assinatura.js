@@ -50,7 +50,7 @@ const CARENCIA_DIAS = 7;
 const TRIAL_DIAS = 30;
 const EMPRESA_ISENTA_ID = 1;
 
-const SEGMENTOS_AVANCADOS = ['vestuario', 'farmacia', 'eletronicos', 'autopecas', 'seguranca_corporativa'];
+const SEGMENTOS_AVANCADOS = ['vestuario', 'farmacia', 'eletronicos', 'autopecas', 'seguranca_corporativa', 'logistica_armazens'];
 
 const PLANOS = {
   essencial: {

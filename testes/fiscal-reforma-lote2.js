@@ -1,5 +1,5 @@
 // Lote 2: apuracao 2027+, NFC-e/NFS-e XML, Simples gTribSN, transmissao A1
-// desligada, 17 segmentos. Rode: node testes/fiscal-reforma-lote2.js
+// desligada, 18 segmentos. Rode: node testes/fiscal-reforma-lote2.js
 const F = require('../fiscal-reforma');
 let ok=0; const falhas=[];
 const t=(n,c)=>{ if(c) ok++; else falhas.push(n); };

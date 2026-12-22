@@ -45,7 +45,8 @@ const MODULOS_ELETRONICOS = ['ele-serie-garantia', 'ele-assistencia'];
 const MODULOS_MOVEIS = ['mov-entregas-montagem', 'mov-projetos'];
 const MODULOS_PIZZARIA = ['piz-sabores', 'piz-entregadores'];
 const MODULOS_GERAL = ['ger-servicos', 'ger-encomendas'];
-const MODULOS_SEGMENTOS_NOVOS = [...MODULOS_IGREJAS, ...MODULOS_CONDOMINIOS, ...MODULOS_IMOBILIARIA, ...MODULOS_HOSPITAL, ...MODULOS_FARMACIA, ...MODULOS_VESTUARIO, ...MODULOS_ACOUGUE, ...MODULOS_MERCEARIA, ...MODULOS_PADARIA, ...MODULOS_RESTAURANTE, ...MODULOS_AUTOPECAS, ...MODULOS_PAPELARIA, ...MODULOS_ELETRONICOS, ...MODULOS_MOVEIS, ...MODULOS_PIZZARIA, ...MODULOS_GERAL];
+const MODULOS_LOGISTICA_ARMAZENS = ['logarm-seco','logarm-frio','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas'];
+const MODULOS_SEGMENTOS_NOVOS = [...MODULOS_IGREJAS, ...MODULOS_CONDOMINIOS, ...MODULOS_IMOBILIARIA, ...MODULOS_HOSPITAL, ...MODULOS_FARMACIA, ...MODULOS_VESTUARIO, ...MODULOS_ACOUGUE, ...MODULOS_MERCEARIA, ...MODULOS_PADARIA, ...MODULOS_RESTAURANTE, ...MODULOS_AUTOPECAS, ...MODULOS_PAPELARIA, ...MODULOS_ELETRONICOS, ...MODULOS_MOVEIS, ...MODULOS_PIZZARIA, ...MODULOS_GERAL, ...MODULOS_LOGISTICA_ARMAZENS];
 const MODULOS_SEG_CORPORATIVA = ['seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto'];
 const MODULOS_POR_ROLE = {
   operador: ['pdv-usuario', 'caixa', 'ponto-usuario'],
@@ -73,6 +74,9 @@ const MODULOS_POR_ROLE = {
   'administrador-condominio': [...MODULOS_CONDOMINIOS, 'clientes', 'contas', 'boletos', 'fornecedores', 'agenda', 'ponto-usuario'],
   porteiro: ['cond-portaria', 'cond-unidades', 'cond-areas', 'ponto-usuario'],
   zelador: ['cond-manutencao', 'cond-areas', 'cond-unidades', 'checklists', 'chamados', 'ponto-usuario'],
+  'operador-logistico': [...MODULOS_LOGISTICA_ARMAZENS, 'estoque', 'estoque-wms', 'compras', 'fornecedores', 'transporte', 'logistica', 'frota', 'protocolo-entregas', 'checklists', 'chamados', 'clientes', 'ponto-usuario'],
+  conferente: [...MODULOS_LOGISTICA_ARMAZENS, 'estoque', 'estoque-wms', 'checklists', 'protocolo-entregas', 'ponto-usuario'],
+  motorista: ['logistica', 'frota', 'transporte', 'protocolo-entregas', 'checklists', 'chamados', 'ponto-usuario'],
   'gerente-locacao': [...MODULOS_IMOBILIARIA, 'corretores', 'clientes', 'crm', 'clientes-crm', 'crm_leads', 'contas', 'financeiro', 'agenda', 'ponto'],
   'corretor-imobiliario': ['imob-imoveis', 'imob-pessoas', 'imob-visitas', 'clientes', 'crm', 'clientes-crm', 'agenda', 'ponto-usuario'],
   'assistente-locacao': ['imob-imoveis', 'imob-pessoas', 'imob-contratos', 'imob-visitas', 'clientes', 'agenda', 'ponto-usuario'],

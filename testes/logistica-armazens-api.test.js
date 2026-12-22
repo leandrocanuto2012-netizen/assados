@@ -1,0 +1,169 @@
+'use strict';
+/* Segmento Logistica e Armazens (22/12/2026): seco + frio sensivel,
+   Anvisa/vigilancia e Detran/ANTT sem selo de conformidade inventado.
+   Executar: node --test testes/logistica-armazens-api.test.js */
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const net = require('node:net'); const fs = require('node:fs');
+const os = require('node:os'); const path = require('node:path');
+const RAIZ = path.join(__dirname, '..');
+const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'assados-logarm-'));
+const DATA_FILE = path.join(DIR, 'data.json');
+const SENHA = 'teste-logarm-123';
+let child = null, base = '', porta = 0, logs = '';
+const dormir = ms => new Promise(r => setTimeout(r, ms));
+function portaFree(){return new Promise((res,rej)=>{const s=net.createServer();s.on('error',rej);s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>res(p));});});}
+async function subir(){logs='';child=spawn(process.execPath,['server-supabase.js'],{cwd:RAIZ,env:{...process.env,PORT:String(porta),DATA_FILE,BACKUP_ENABLED:'false',SUPABASE_URL:'',SUPABASE_KEY:'',WHATSAPP_WEBHOOK_TOKEN:''},stdio:['ignore','pipe','pipe']});
+child.stdout.on('data',d=>logs+=d);child.stderr.on('data',d=>logs+=d);base='http://127.0.0.1:'+porta;
+const limite=Date.now()+20000;while(Date.now()<limite){if(child.exitCode!==null)throw new Error(logs);try{const r=await fetch(base+'/api/status');if(r.ok)return;}catch{}await dormir(150);}throw new Error('nao subiu: '+logs);}
+async function parar(){if(!child)return;const c=child;child=null;c.kill('SIGTERM');await new Promise(r=>{const t=setTimeout(()=>{try{c.kill('SIGKILL')}catch{}r()},4000);c.once('exit',()=>{clearTimeout(t);r()});});}
+async function api(caminho,{method='GET',body,token}={}){const h={};if(token)h.Authorization='Bearer '+token;if(body!==undefined)h['Content-Type']='application/json';
+const r=await fetch(base+caminho,{method,headers:h,body:body===undefined?undefined:JSON.stringify(body)});let j=null;try{j=await r.json()}catch{}
+assert.ok(r.status<500,caminho+' '+r.status+' '+JSON.stringify(j));return{status:r.status,json:j};}
+async function empresa(nome,matricula,segmento){
+  const cad=await api('/api/cadastro-empresa',{method:'POST',body:{nome_empresa:nome,nome_adm:'Adm '+nome,email:matricula.toLowerCase()+'@exemplo.com',matricula,senha:SENHA,segmento,plano:'completo'}});
+  assert.equal(cad.json.sucesso,true,JSON.stringify(cad.json));
+  const login=await api('/api/login',{method:'POST',body:{nome_empresa:String(cad.json.empresa.id),matricula,senha:SENHA}});
+  assert.ok(login.json.token,JSON.stringify(login.json));
+  return {id:cad.json.empresa.id,token:login.json.token};
+}
+before(async()=>{porta=await portaFree();await subir();});
+after(async()=>{await parar();fs.rmSync(DIR,{recursive:true,force:true});});
+
+test('logistica e armazens: seco, frio, Anvisa e Detran com validacao honesta', async () => {
+  const dash=fs.readFileSync(path.join(RAIZ,'public','dashboard.html'),'utf8');
+  for(const trecho of ['data-group="logistica_armazens"','Armazém seco','Frio sensível / Câmara fria','Anvisa / Vigilância Sanitária','Detran / ANTT / Transporte','RDC 430/2020','RNTRC','Cadastro não atesta conformidade']) assert.ok(dash.includes(trecho),trecho);
+  const criar=fs.readFileSync(path.join(RAIZ,'public','criar-conta.html'),'utf8');
+  assert.ok(criar.includes('value="logistica_armazens"'));
+
+  const emp=await empresa('Logistica Teste Ltda','ADM-LOGARM','logistica_armazens');
+  const concluir=await api('/api/primeiro-acesso/concluir',{method:'POST',token:emp.token,body:{segmento:'logistica_armazens',usar_padrao:true}});
+  assert.equal(concluir.json.sucesso,true,JSON.stringify(concluir.json));
+  for(const m of ['transporte','logistica','frota','protocolo-entregas','estoque','estoque-wms','compras','fornecedores','clientes','contas','financeiro','funcionarios','ponto','logarm-seco','logarm-frio','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas'])
+    assert.ok(concluir.json.modulos.includes(m),'sem '+m+': '+concluir.json.modulos);
+  assert.ok(!concluir.json.modulos.some(m=>String(m).startsWith('aco-')||String(m).startsWith('pap-')),'sem modulo de outro segmento');
+  assert.deepEqual(concluir.json.modulos_ignorados_liberacao||[],[]);
+
+  let r=await api('/api/segmentos-novos/logistica_armazens',{token:emp.token});
+  assert.equal(r.status,200,JSON.stringify(r.json));
+  assert.deepEqual(r.json.dados,{armazem_seco:[],frio_sensivel:[],regulatorio_sanitario:[],transporte_regulatorio:[],simulacoes_armazenamento:[],simulacoes_frete:[],tipos_cobranca_movimentacao:[],cobrancas_movimentacao:[]});
+  assert.deepEqual(r.json.avisos,[]);
+
+  // vazio e data invalida recusam sem gravar
+  r=await api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:emp.token,body:{colecao:'armazem_seco',registro:{},senha_usuario:SENHA}});
+  assert.equal(r.status,400,JSON.stringify(r.json));
+  r=await api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:emp.token,body:{colecao:'frio_sensivel',registro:{nome:'Vacina teste',cliente:'Cliente A',lote:'L1',validade:'31/12/2026'},senha_usuario:SENHA}});
+  assert.equal(r.status,400,JSON.stringify(r.json)); assert.match(r.json.erro,/Data inválida/);
+
+  const ontem=new Date(Date.now()-86400000).toISOString().slice(0,10);
+  r=await api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:emp.token,body:{colecao:'armazem_seco',registro:{nome:'Caixa seca',cliente:'Cliente A',lote:'SECO-1',endereco_wms:'Rua 1 Nivel 2',quantidade:'10',status:'Armazenado'},senha_usuario:SENHA}});
+  assert.equal(r.json.sucesso,true,JSON.stringify(r.json));
+  r=await api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:emp.token,body:{colecao:'armazem_seco',registro:{nome:'Caixa seca',cliente:'Cliente A',lote:'SECO-1'},senha_usuario:SENHA}});
+  assert.equal(r.status,400,JSON.stringify(r.json)); assert.match(r.json.erro,/já cadastrado/);
+
+  r=await api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:emp.token,body:{colecao:'frio_sensivel',registro:{nome:'Termolabil teste',cliente:'Cliente A',lote:'FRIO-1',termolabil:'Sim',validade:ontem,temperatura:'5',faixa_temperatura:'2 a 8 °C',status:'Vencido'},senha_usuario:SENHA}});
+  assert.equal(r.json.sucesso,true,JSON.stringify(r.json));
+  assert.ok(r.json.avisos.some(a=>a.campo==='validade'&&a.situacao==='vencido'),JSON.stringify(r.json.avisos));
+
+  r=await api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:emp.token,body:{colecao:'regulatorio_sanitario',registro:{nome:'CD Teste',licenca_sanitaria_numero:'LS-1',licenca_sanitaria_validade:ontem,afe_numero:'AFE-1',responsavel_tecnico:'RT Teste',status:'Com pendência'},senha_usuario:SENHA}});
+  assert.equal(r.json.sucesso,true,JSON.stringify(r.json));
+  assert.ok(r.json.avisos.some(a=>a.campo==='licenca_sanitaria_validade'&&a.situacao==='vencido'));
+  r=await api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:emp.token,body:{colecao:'regulatorio_sanitario',registro:{nome:'Outro CD',licenca_sanitaria_numero:'LS-1'},senha_usuario:SENHA}});
+  assert.equal(r.status,400,JSON.stringify(r.json));
+
+  r=await api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:emp.token,body:{colecao:'transporte_regulatorio',registro:{nome:'Transportadora Teste',rntrc_numero:'RNTRC-1',rntrc_categoria:'ETC',placa:'ABC1D23',renavam:'123456789',motorista:'Motorista Teste',cnh_numero:'CNH-1',cnh_categoria:'D',cnh_ear:'Sim',cnh_validade:ontem,status:'Com pendência'},senha_usuario:SENHA}});
+  assert.equal(r.json.sucesso,true,JSON.stringify(r.json));
+  assert.ok(r.json.avisos.some(a=>a.campo==='cnh_validade'&&a.situacao==='vencido'));
+  r=await api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:emp.token,body:{colecao:'transporte_regulatorio',registro:{nome:'Outra',placa:'ABC-1D23'},senha_usuario:SENHA}});
+  assert.equal(r.status,400,JSON.stringify(r.json)); assert.match(r.json.erro,/Placa já cadastrado/);
+
+  // simuladores: zero/vazio honesto, negativo recusa, duplicado recusa
+  r=await api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:emp.token,body:{colecao:'simulacoes_armazenamento',registro:{nome:'Sim frio',tipo_armazenagem:'Frio sensível',pallets:'10',dias:'30',custo_area_posicao:'100',energia_camara_fria:'500',mao_de_obra:'300',margem_percentual:'20'},senha_usuario:SENHA}});
+  assert.equal(r.json.sucesso,true,JSON.stringify(r.json));
+  let sim=r.json.dados.simulacoes_armazenamento[0];
+  assert.equal(sim.custo_total,1800); assert.equal(sim.preco_sugerido,2160); assert.match(sim.resultado,/por pallet\/posição R\$ 180\.00/);
+  r=await api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:emp.token,body:{colecao:'simulacoes_armazenamento',registro:{nome:'Sim frio',dias:'1'},senha_usuario:SENHA}});
+  assert.equal(r.status,400,JSON.stringify(r.json));
+  r=await api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:emp.token,body:{colecao:'simulacoes_frete',registro:{nome:'Frete teste',origem:'Curitiba',destino:'Sao Paulo',distancia_km:'400',peso_kg:'100',volume_m3:'2',fator_cubagem:'300',combustivel:'800',pedagio:'200',entregas:'2',margem_percentual:'10'},senha_usuario:SENHA}});
+  assert.equal(r.json.sucesso,true,JSON.stringify(r.json));
+  sim=r.json.dados.simulacoes_frete[0];
+  assert.equal(sim.peso_cubado_kg,600); assert.equal(sim.peso_taxavel_kg,600); assert.equal(sim.custo_total,1000); assert.match(sim.resultado,/por km R\$ 2\.50/);
+  r=await api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:emp.token,body:{colecao:'simulacoes_frete',registro:{nome:'Frete negativo',distancia_km:'10',combustivel:'-1'},senha_usuario:SENHA}});
+  assert.equal(r.status,400,JSON.stringify(r.json));
+
+  // cobranca por movimentacao: tipo, prevista sem conta, confirmada com conta unica, estorno cancela
+  r=await api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:emp.token,body:{colecao:'tipos_cobranca_movimentacao',registro:{nome:'Picking por pallet',movimentacao_tipo:'Picking',base_calculo:'Por pallet',valor:'15',valor_minimo:'50',aplicacao:'Todos',vigencia_inicio:'2026-12-01',imposto_taxa_percentual:'10',status:'Ativo'},senha_usuario:SENHA}});
+  assert.equal(r.json.sucesso,true,JSON.stringify(r.json));
+  r=await api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:emp.token,body:{colecao:'tipos_cobranca_movimentacao',registro:{nome:'Picking por pallet',base_calculo:'Por pallet',valor:'20',vigencia_inicio:'2026-12-01'},senha_usuario:SENHA}});
+  assert.equal(r.status,400,JSON.stringify(r.json));
+  r=await api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:emp.token,body:{colecao:'cobrancas_movimentacao',registro:{id:'cobr-mov-1',nome:'Picking NF 123',tipo_cobranca:'Picking por pallet',movimentacao_tipo:'Picking',movimentacao_ref:'NF123',cliente:'Cliente A',quantidade_base:'2',status:'Prevista'},senha_usuario:SENHA}});
+  assert.equal(r.json.sucesso,true,JSON.stringify(r.json));
+  let cob=r.json.dados.cobrancas_movimentacao[0];
+  assert.equal(cob.valor_calculado,55); assert.equal(cob.conta_receber_id,undefined);
+  let contas=await api('/api/contas',{token:emp.token});
+  assert.equal((contas.json.contas||[]).filter(c=>c.origem==='logarm_cobranca_movimentacao').length,0);
+  cob={...cob,status:'Confirmada',vencimento:'2027-01-10'};
+  r=await api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:emp.token,body:{colecao:'cobrancas_movimentacao',registro:cob,senha_usuario:SENHA}});
+  assert.equal(r.json.sucesso,true,JSON.stringify(r.json));
+  cob=r.json.dados.cobrancas_movimentacao[0]; assert.ok(cob.conta_receber_id);
+  r=await api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:emp.token,body:{colecao:'cobrancas_movimentacao',registro:cob,senha_usuario:SENHA}});
+  assert.equal(r.json.sucesso,true,JSON.stringify(r.json));
+  contas=await api('/api/contas',{token:emp.token});
+  const geradas=(contas.json.contas||[]).filter(c=>c.origem==='logarm_cobranca_movimentacao');
+  assert.equal(geradas.length,1); assert.equal(geradas[0].valor,55); assert.equal(geradas[0].status,'ABERTO');
+  cob={...r.json.dados.cobrancas_movimentacao[0],status:'Estornada'};
+  r=await api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:emp.token,body:{colecao:'cobrancas_movimentacao',registro:cob,senha_usuario:SENHA}});
+  assert.equal(r.json.sucesso,true,JSON.stringify(r.json));
+  contas=await api('/api/contas',{token:emp.token});
+  assert.equal((contas.json.contas||[]).find(c=>c.origem==='logarm_cobranca_movimentacao').status,'CANCELADO');
+
+  // fluxo ligado: estoque geral, NF, protocolo, caixa geral
+  let produtos=await api('/api/produtos',{token:emp.token});
+  assert.ok(JSON.stringify(produtos.json).includes('Caixa seca'),'estoque geral tem mercadoria seca');
+  let notas=await api('/api/nf/lista',{token:emp.token});
+  assert.equal((notas.json.notas||[]).filter(n=>n.origem_tipo==='logarm_cobranca').length,1);
+  assert.equal((notas.json.notas||[]).find(n=>n.origem_tipo==='logarm_cobranca').status,'cancelada');
+  r=await api('/api/segmentos-novos/logistica_armazens',{token:emp.token});
+  const seco=r.json.dados.armazem_seco[0];
+  assert.equal(seco.estoque_geral_qtd,10);
+  r=await api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:emp.token,body:{colecao:'armazem_seco',registro:{...seco,status:'Expedido'},senha_usuario:SENHA}});
+  assert.equal(r.json.sucesso,true,JSON.stringify(r.json));
+  assert.equal(r.json.dados.armazem_seco[0].estoque_geral_qtd,0);
+  const prot=await api('/api/protocolo-entregas/criar',{method:'POST',token:emp.token,body:{destinatario:'Cliente A',entregador_nome:'Motorista Teste',itens:'Caixa seca SECO-1',valor:55}});
+  assert.ok(prot.json.protocolo,JSON.stringify(prot.json));
+  const protConf=await api('/api/protocolo-entregas/confirmar',{method:'POST',token:emp.token,body:{protocolo:prot.json.protocolo,assinatura_recebedor:'Cliente A'}});
+  assert.equal(protConf.json.sucesso,true,JSON.stringify(protConf.json));
+  r=await api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:emp.token,body:{colecao:'cobrancas_movimentacao',registro:{id:'cobr-frete-1',nome:'Frete protocolo',tipo_cobranca:'Picking por pallet',movimentacao_tipo:'Frete',movimentacao_ref:prot.json.protocolo,cliente:'Cliente A',quantidade_base:'4',status:'Confirmada',vencimento:'2027-01-10'},senha_usuario:SENHA}});
+  assert.equal(r.json.sucesso,true,JSON.stringify(r.json));
+  const cobFrete=r.json.dados.cobrancas_movimentacao.find(c=>c.id==='cobr-frete-1');
+  assert.ok(cobFrete.conta_receber_id&&cobFrete.nf_numero,JSON.stringify(cobFrete));
+  await api('/api/tesouraria/abrir',{method:'POST',token:emp.token,body:{unidade_id:1,saldo_inicial:0,senha_usuario:SENHA}});
+  const cx=await api('/api/caixa/abrir',{method:'POST',token:emp.token,body:{unidade_id:1,fundo_inicial:0,senha_usuario:SENHA}});
+  assert.equal(cx.json.sucesso,true,JSON.stringify(cx.json));
+  const pagar=await api('/api/contabilidade/conta/pagar',{method:'POST',token:emp.token,body:{conta_id:cobFrete.conta_receber_id,unidade_id:1,forma_pagamento:'DINHEIRO',senha_usuario:SENHA}});
+  assert.equal(pagar.json.sucesso,true,JSON.stringify(pagar.json));
+  const aut=await api('/api/caixa/autenticar-pedido',{method:'POST',token:emp.token,body:{pedido_id:pagar.json.pedido_id,matricula:'ADM-LOGARM',senha:SENHA}});
+  assert.equal(aut.json.sucesso,true,JSON.stringify(aut.json));
+  contas=await api('/api/contas',{token:emp.token});
+  assert.equal((contas.json.contas||[]).find(c=>String(c.id)===String(cobFrete.conta_receber_id)).status,'RECEBIDO');
+
+  // cargos do segmento criados uma vez
+  const cargos=await api('/api/cargos',{token:emp.token});
+  const nomes=JSON.stringify(cargos.json);
+  for(const nome of ['Gerente de logística','Operador(a) logístico(a)','Conferente de armazém','Motorista']) assert.ok(nomes.includes(nome),nome+' em '+nomes.slice(0,500));
+
+  // segmento travado e outra empresa nao acessa
+  r=await api('/api/admin/configuracoes',{method:'POST',token:emp.token,body:{empresa_segmento:'padaria'}});
+  assert.equal(r.status,403,JSON.stringify(r.json));
+  const outra=await empresa('Padaria Sem Logarm','ADM-SEM-LOGARM','padaria');
+  await api('/api/primeiro-acesso/concluir',{method:'POST',token:outra.token,body:{segmento:'padaria',usar_padrao:true}});
+  r=await api('/api/segmentos-novos/logistica_armazens',{token:outra.token});
+  assert.equal(r.status,400,JSON.stringify(r.json));
+  r=await api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:outra.token,body:{colecao:'armazem_seco',registro:{nome:'Invasao'},senha_usuario:SENHA}});
+  assert.equal(r.status,400,JSON.stringify(r.json));
+
+  const fiscal=require(path.join(RAIZ,'fiscal-reforma.js'));
+  assert.equal(fiscal.SEGMENTOS.length,18);
+  assert.ok(fiscal.SEGMENTOS.includes('logistica_armazens'));
+});

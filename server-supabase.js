@@ -6662,6 +6662,12 @@ const CARGOS_SEGMENTOS_NOVOS = {
     { nome: 'Gerente de locação', salario_base: 4500, role: 'gerente-locacao', nivel_permissao: 5 },
     { nome: 'Corretor(a) de imóveis', salario_base: 2500, role: 'corretor-imobiliario', nivel_permissao: 3 },
     { nome: 'Assistente de locação', salario_base: 2200, role: 'assistente-locacao', nivel_permissao: 3 }
+  ],
+  logistica_armazens: [
+    { nome: 'Gerente de logística', salario_base: 5500, role: 'gerente', nivel_permissao: 5 },
+    { nome: 'Operador(a) logístico(a)', salario_base: 2600, role: 'operador-logistico', nivel_permissao: 3 },
+    { nome: 'Conferente de armazém', salario_base: 2400, role: 'conferente', nivel_permissao: 2 },
+    { nome: 'Motorista', salario_base: 3200, role: 'motorista', nivel_permissao: 2 }
   ]
 };
 function garantirCargosSegmentoNovo(empresaId, segmento) {
@@ -14516,10 +14522,11 @@ const SEGMENTOS_NOVOS_COLECOES = {
   eletronicos: ['series_garantias', 'assistencia_tecnica'],
   moveis: ['entregas_montagem', 'projetos_ambientes'],
   pizzaria: ['sabores_pizzas', 'entregadores'],
-  geral: ['servicos_geral', 'encomendas_geral']
+  geral: ['servicos_geral', 'encomendas_geral'],
+  logistica_armazens: ['armazem_seco', 'frio_sensivel', 'regulatorio_sanitario', 'transporte_regulatorio', 'simulacoes_armazenamento', 'simulacoes_frete', 'tipos_cobranca_movimentacao', 'cobrancas_movimentacao']
 };
 /* Prefixo dos modulos tipicos por segmento (liberacao do master vale). */
-const PREFIXO_MODULOS_SEGMENTO = { igrejas: 'ig-', condominios: 'cond-', imobiliaria: 'imob-', hospital: 'hosp-', farmacia: 'far-', vestuario: 'ves-', acougue: 'aco-', mercearia: 'mer-', padaria: 'pad-', restaurante: 'res-', autopecas: 'aut-', papelaria: 'pap-', eletronicos: 'ele-', moveis: 'mov-', pizzaria: 'piz-', geral: 'ger-' };
+const PREFIXO_MODULOS_SEGMENTO = { igrejas: 'ig-', condominios: 'cond-', imobiliaria: 'imob-', hospital: 'hosp-', farmacia: 'far-', vestuario: 'ves-', acougue: 'aco-', mercearia: 'mer-', padaria: 'pad-', restaurante: 'res-', autopecas: 'aut-', papelaria: 'pap-', eletronicos: 'ele-', moveis: 'mov-', pizzaria: 'piz-', geral: 'ger-', logistica_armazens: 'logarm-' };
 function lerSegmentoNovo(segmento, empresaId) {
   const dados = lerJSONConfig('segmento_' + segmento, {}, empresaId);
   const saida = {};
@@ -14544,10 +14551,173 @@ function exigirSegmentoNovo(req, res, segmento) {
   res.status(400).json({ sucesso: false, erro: 'Este módulo só vale para o segmento ' + SEGMENTOS_EMPRESA[segmento] + '. Publique o segmento em Configurações > Segmento ou peça a liberação do administrador.' });
   return false;
 }
+/* Logistica e Armazens (22/12/2026): seco + frio sensivel com campos
+   Anvisa/vigilancia e Detran/ANTT. Cadastro nao e selo de conformidade:
+   valida formato/duplicado e avisa vencimento, sem inventar aprovacao. */
+function avisosLogisticaArmazens(dados){
+  const avisos=[]; const hojeISO=hoje();
+  const rotulos={validade:'Validade',licenca_sanitaria_validade:'Licença sanitária',afe_validade:'AFE',ae_validade:'AE',calibracao_validade:'Calibração',qualificacao_validade:'Qualificação',mapeamento_termico_validade:'Mapeamento térmico',rntrc_validade:'RNTRC',licenciamento_validade:'Licenciamento do veículo',tacografo_validade:'Tacógrafo',cnh_validade:'CNH',toxicologico_validade:'Exame toxicológico',mopp_validade:'MOPP',seguro_rctrc_validade:'Seguro RCTR-C',seguro_rcdc_validade:'Seguro RC-DC',seguro_rcv_validade:'Seguro RC-V'};
+  for(const [colecao,lista] of Object.entries(dados||{})) for(const r of (lista||[])) for(const [campo,rotulo] of Object.entries(rotulos)){
+    const v=String(r[campo]||''); if(!dataISOValida(v)) continue;
+    const dias=diasAte(v);
+    if(dias<0) avisos.push({colecao,id:r.id,campo,rotulo,data:v,situacao:'vencido',mensagem:rotulo+' vencido em '+v+'. Confira e regularize; o sistema não atesta conformidade.'});
+    else if(dias<=30) avisos.push({colecao,id:r.id,campo,rotulo,data:v,situacao:'vencendo',mensagem:rotulo+' vence em '+v+' ('+dias+' dia(s)).'});
+  }
+  return avisos;
+}
+function validarRegistroLogisticaArmazens(colecao, registro, existentes, dados, req){
+  const datas=['entrada','validade','licenca_sanitaria_validade','afe_validade','ae_validade','calibracao_validade','qualificacao_validade','mapeamento_termico_validade','rntrc_validade','licenciamento_validade','tacografo_validade','cnh_validade','toxicologico_validade','mopp_validade','seguro_rctrc_validade','seguro_rcdc_validade','seguro_rcv_validade','data_monitoramento','data_excursao','data_inventario','vigencia_inicio','vigencia_fim','vencimento','data_movimentacao'];
+  for(const campo of datas){ const v=String(registro[campo]||'').trim(); if(v && !dataISOValida(v)) return 'Data inválida em '+campo+': use AAAA-MM-DD.'; }
+  const norm=v=>String(v||'').trim().toLowerCase().replace(/[^a-z0-9]/g,'');
+  const duplicado=(campos,rotulo)=>{
+    if(!campos.every(c=>norm(registro[c]))) return null;
+    const achou=(existentes||[]).some(r=>String(r.id)!==String(registro.id||'') && campos.every(c=>norm(r[c])===norm(registro[c])));
+    return achou ? rotulo+' já cadastrado nesta empresa. Edite o registro existente em vez de duplicar.' : null;
+  };
+  if(colecao==='armazem_seco'||colecao==='frio_sensivel'){
+    const dup=duplicado(['nome','cliente','lote'],'Produto/lote do cliente'); if(dup) return dup;
+    const qtd=Number(String(registro.quantidade||'0').replace(/\.(?=\d{3}(\D|$))/g,'').replace(',','.'));
+    if(!Number.isFinite(qtd)||qtd<0||qtd>1000000000) return 'Quantidade inválida para o estoque geral.';
+    const saiu=['Expedido','Retirado'].includes(String(registro.status||''));
+    const desejado=saiu?0:qtd;
+    const aplicado=Number(registro.estoque_aplicado_qtd||0);
+    const delta=desejado-aplicado;
+    DB.produtos=DB.produtos||[]; DB.estoque=DB.estoque||[];
+    let produto=registro.produto_id?daEmpresa(req,DB.produtos).find(x=>String(x.id)===String(registro.produto_id)):null;
+    if(!produto) produto=daEmpresa(req,DB.produtos).find(x=>String(x.nome||'').toLowerCase()===String(registro.nome||'').toLowerCase()&&String(x.logarm_cliente||'')===String(registro.cliente||'')&&String(x.logarm_lote||'')===String(registro.lote||''));
+    if(!produto){
+      produto=carimbarEmpresa(req,{id:nextId('produtos'),nome:String(registro.nome||'Mercadoria armazenada').slice(0,160),sku:'LOGARM-'+String(registro.id||Date.now()).slice(-12),categoria:colecao==='frio_sensivel'?'Frio sensível / Câmara fria':'Armazém seco',custo:0,preco:0,estoque:0,unidade:String(registro.unidade_medida||'unidade'),logarm_cliente:String(registro.cliente||''),logarm_lote:String(registro.lote||''),logarm_colecao:colecao,criado_em:agora()});
+      DB.produtos.push(produto);
+    }
+    const unidadeId=Number((req&&req.usuario&&req.usuario.unidade_id)||1);
+    let linha=daEmpresa(req,DB.estoque).find(x=>String(x.produto_id)===String(produto.id)&&Number(x.unidade_id||1)===unidadeId);
+    if(!linha){linha=carimbarEmpresa(req,{id:nextId('estoque'),produto_id:produto.id,produto_nome:produto.nome,sku:produto.sku,qty:0,valor_unitario:0,unidade_id:unidadeId});DB.estoque.push(linha);}
+    if(Number(linha.qty||0)+delta<0) return 'Estoque geral insuficiente para esta saída/picking.';
+    linha.qty=Number(linha.qty||0)+delta;
+    linha.lote=String(registro.lote||linha.lote||'');
+    linha.data_validade=registro.validade||linha.data_validade||null;
+    linha.endereco_wms=String(registro.endereco_wms||registro.camara||linha.endereco_wms||'');
+    linha.logarm_colecao=colecao; linha.logarm_registro_id=String(registro.id||'');
+    produto.estoque=daEmpresa(req,DB.estoque).filter(x=>String(x.produto_id)===String(produto.id)).reduce((sum,x)=>sum+Number(x.qty||0),0);
+    if(delta!==0&&typeof registrarMovimento==='function') registrarMovimento(delta>0?'ENTRADA':'SAIDA',linha,Math.abs(delta),colecao==='frio_sensivel'?'LOGARM_FRIO_SENSIVEL':'LOGARM_ARMAZEM_SECO',{data_movimentacao:registro.entrada||hoje()});
+    registro.produto_id=produto.id; registro.estoque_id=linha.id; registro.estoque_aplicado_qtd=desejado; registro.estoque_geral_qtd=linha.qty;
+    registro.resultado_estoque='Estoque geral/WMS: produto nº '+produto.id+', saldo '+linha.qty+' '+(registro.unidade_medida||'unidade')+', lote '+(registro.lote||'não informado')+', validade '+(registro.validade||'não informada')+', endereço '+(linha.endereco_wms||'não informado')+'.';
+    return null;
+  }
+  if(colecao==='regulatorio_sanitario') return duplicado(['licenca_sanitaria_numero'],'Licença sanitária') || duplicado(['afe_numero'],'AFE') || duplicado(['ae_numero'],'AE');
+  if(colecao==='transporte_regulatorio') return duplicado(['placa'],'Placa') || duplicado(['renavam'],'Renavam') || duplicado(['cnh_numero'],'CNH') || duplicado(['rntrc_numero','placa'],'RNTRC/placa');
+  const numero=(campo,obrigatorio)=>{
+    const bruto=String(registro[campo]==null?'':registro[campo]).trim();
+    if(!bruto) return obrigatorio?{erro:'Informe '+campo+' maior que zero.'}:{valor:0};
+    const valor=Number(bruto.replace(/\.(?=\d{3}(\D|$))/g,'').replace(',','.'));
+    if(!Number.isFinite(valor)||valor<0||valor>1000000000) return {erro:'Valor inválido em '+campo+': use número entre 0 e 1.000.000.000, sem negativo.'};
+    if(obrigatorio&&!(valor>0)) return {erro:'Informe '+campo+' maior que zero.'};
+    return {valor};
+  };
+  const ler=(campos,obrigatorios=[])=>{const out={};for(const c of campos){const r=numero(c,obrigatorios.includes(c));if(r.erro)return r;out[c]=r.valor;}return{valores:out};};
+  const moeda=v=>Math.round(v*100)/100;
+  if(colecao==='simulacoes_armazenamento'||colecao==='simulacoes_frete'){
+    const dup=duplicado(['nome'],'Simulação'); if(dup) return dup;
+    if(colecao==='simulacoes_armazenamento'){
+      const campos=['area_m2','posicoes','pallets','dias','custo_area_posicao','energia_camara_fria','mao_de_obra','seguro','avaria_perda','taxa_entrada','taxa_saida','picking','inventario','impostos_taxas','margem_percentual'];
+      const r=ler(campos,['dias']); if(r.erro)return r.erro; const v=r.valores;
+      if(v.dias>3660||v.margem_percentual>1000) return 'Dias ou margem fora do limite aceito.';
+      const basePosicoes=v.posicoes||v.pallets;
+      const custoEspaco=v.custo_area_posicao*(v.area_m2||basePosicoes);
+      const subtotal=custoEspaco+v.energia_camara_fria+v.mao_de_obra+v.seguro+v.avaria_perda+v.taxa_entrada+v.taxa_saida+v.picking+v.inventario;
+      const total=subtotal+v.impostos_taxas;
+      const preco=total*(1+v.margem_percentual/100);
+      registro.resultado='Custo total R$ '+moeda(total).toFixed(2)+' · preço sugerido R$ '+moeda(preco).toFixed(2)
+        +(basePosicoes?' · por pallet/posição R$ '+moeda(total/basePosicoes).toFixed(2):' · por pallet/posição sem base informada')
+        +' · por dia R$ '+moeda(total/v.dias).toFixed(2)+' · por mês (30 dias) R$ '+moeda(total/v.dias*30).toFixed(2)
+        +' · campos não informados entraram como R$ 0, sem tarifa inventada.';
+      registro.custo_total=moeda(total); registro.preco_sugerido=moeda(preco);
+    } else {
+      const campos=['distancia_km','peso_kg','volume_m3','fator_cubagem','combustivel','pedagio','diaria_motorista','ajudante','seguro_carga','taxa_coleta','taxa_entrega','espera','impostos_taxas','margem_percentual','entregas'];
+      const r=ler(campos,['distancia_km']); if(r.erro)return r.erro; const v=r.valores;
+      if(v.distancia_km>100000||v.margem_percentual>1000) return 'Distância ou margem fora do limite aceito.';
+      const pesoCubado=v.volume_m3*(v.fator_cubagem||0);
+      const pesoTaxavel=Math.max(v.peso_kg,pesoCubado);
+      const subtotal=v.combustivel+v.pedagio+v.diaria_motorista+v.ajudante+v.seguro_carga+v.taxa_coleta+v.taxa_entrega+v.espera;
+      const total=subtotal+v.impostos_taxas;
+      const preco=total*(1+v.margem_percentual/100);
+      registro.peso_cubado_kg=moeda(pesoCubado); registro.peso_taxavel_kg=moeda(pesoTaxavel);
+      registro.resultado='Custo total R$ '+moeda(total).toFixed(2)+' · preço sugerido R$ '+moeda(preco).toFixed(2)
+        +' · por km R$ '+moeda(total/v.distancia_km).toFixed(2)
+        +(pesoTaxavel?' · por kg taxável R$ '+moeda(total/pesoTaxavel).toFixed(2):' · por kg sem peso/volume informado')
+        +(v.entregas?' · por entrega R$ '+moeda(total/v.entregas).toFixed(2):' · por entrega sem quantidade informada')
+        +' · campos não informados entraram como R$ 0, sem tarifa inventada.';
+      registro.custo_total=moeda(total); registro.preco_sugerido=moeda(preco);
+    }
+    return null;
+  }
+  if(colecao==='tipos_cobranca_movimentacao'||colecao==='cobrancas_movimentacao'){
+    const u=req&&req.usuario;
+    const podeFinanceiro=!!u&&(ehAdminTotal(u)||String(u.cargo||u.role||'').toLowerCase()==='financeiro');
+    if(!podeFinanceiro) return 'Cobrança por movimentação é só do ADM/financeiro.';
+    if(colecao==='tipos_cobranca_movimentacao'){
+      const dup=duplicado(['nome','base_calculo','vigencia_inicio'],'Tipo de cobrança'); if(dup)return dup;
+      const r=ler(['valor','valor_minimo','imposto_taxa_percentual'],['valor']); if(r.erro)return r.erro;
+      if(r.valores.imposto_taxa_percentual>1000) return 'Imposto/taxa percentual fora do limite aceito.';
+      for(const c of ['vigencia_inicio','vigencia_fim']){const v=String(registro[c]||'').trim();if(v&&!dataISOValida(v))return 'Data inválida em '+c+': use AAAA-MM-DD.';}
+      if(registro.vigencia_inicio&&registro.vigencia_fim&&registro.vigencia_fim<registro.vigencia_inicio) return 'Vigência final antes da inicial.';
+      return null;
+    }
+    const tipos=(dados&&dados.tipos_cobranca_movimentacao)||[];
+    const tipo=tipos.find(t=>norm(t.nome)===norm(registro.tipo_cobranca)&&String(t.status||'Ativo').toLowerCase()!=='inativo');
+    if(!tipo) return 'Tipo de cobrança não encontrado ou inativo. Cadastre/ative o tipo antes de cobrar a movimentação.';
+    const dup=duplicado(['movimentacao_ref','tipo_cobranca'],'Cobrança desta movimentação/tipo'); if(dup)return dup;
+    const r=ler(['quantidade_base','valor_base_referencia'],['quantidade_base']); if(r.erro)return r.erro;
+    const valorTipo=Number(String(tipo.valor||'').replace(/\.(?=\d{3}(\D|$))/g,'').replace(',','.'))||0;
+    const minimo=Number(String(tipo.valor_minimo||'').replace(/\.(?=\d{3}(\D|$))/g,'').replace(',','.'))||0;
+    const impostoPct=Number(String(tipo.imposto_taxa_percentual||'').replace(',','.'))||0;
+    const bruto=String(tipo.base_calculo||'').toLowerCase().includes('percentual') ? r.valores.valor_base_referencia*valorTipo/100 : r.valores.quantidade_base*valorTipo;
+    const subtotal=Math.max(minimo,bruto);
+    const total=subtotal*(1+impostoPct/100);
+    registro.valor_calculado=moeda(total);
+    registro.resultado='Cobrança prevista R$ '+moeda(total).toFixed(2)+' ('+String(tipo.base_calculo||'base informada')+'). Conta a receber só nasce com status Confirmada.';
+    const status=String(registro.status||'Prevista');
+    if(status==='Confirmada'){
+      if(!(total>0)) return 'Cobrança confirmada precisa de valor maior que zero.';
+      const venc=String(registro.vencimento||'').trim();
+      if(venc&&!dataISOValida(venc)) return 'Data inválida em vencimento: use AAAA-MM-DD.';
+      DB.contas=DB.contas||[];
+      let conta=daEmpresa(req,DB.contas).find(c=>c.origem==='logarm_cobranca_movimentacao'&&String(c.referencia||'')===String(registro.id||''));
+      if(!conta){
+        conta=carimbarEmpresa(req,{id:nextId('contas'),tipo:'RECEBER',status:'ABERTO',valor:moeda(total),vencimento:venc||hoje(),
+          descricao:('Logística: '+String(registro.tipo_cobranca||'')+' — '+String(registro.movimentacao_tipo||'movimentação')+' '+String(registro.movimentacao_ref||'')).slice(0,240),
+          pessoa:String(registro.cliente||'').slice(0,120),cliente_nome:String(registro.cliente||'').slice(0,120),
+          categoria:'Logística e Armazéns',origem:'logarm_cobranca_movimentacao',referencia:String(registro.id||''),forma_pagamento:'A_RECEBER',criado_em:agora()});
+        DB.contas.push(conta);
+      }
+      registro.conta_receber_id=conta.id;
+      DB.notas_fiscais=DB.notas_fiscais||[];
+      let nf=daEmpresa(req,DB.notas_fiscais).find(n=>n.origem_tipo==='logarm_cobranca'&&String(n.origem_id||'')===String(registro.id||''));
+      if(!nf){
+        const numeroSeq=daEmpresa(req,DB.notas_fiscais).reduce((m,n)=>{const d=Number(String(n.numero||'').replace(/\D/g,''));return Number.isFinite(d)&&d>m?d:m;},0)+1;
+        nf=carimbarEmpresa(req,{id:nextId('notas_fiscais'),numero:'NF-'+String(numeroSeq).padStart(6,'0'),serie:'1',origem_tipo:'logarm_cobranca',origem_id:String(registro.id||''),razao_social_destinatario:String(registro.cliente||'Cliente'),valor_bruto:moeda(total),status:'pendente_config',data_emissao:agora(),mensagem_transmissao:'NF da cobrança de logística gerada e ligada à conta a receber; transmissão depende da configuração fiscal/certificado A1 em Notas Fiscais.',descricao:conta.descricao});
+        DB.notas_fiscais.push(nf);
+      }
+      conta.nf_id=nf.id; conta.nf_numero=nf.numero;
+      registro.nf_id=nf.id; registro.nf_numero=nf.numero; registro.nf_status=nf.status;
+      registro.resultado='Cobrança confirmada R$ '+moeda(total).toFixed(2)+' · conta a receber nº '+conta.id+' em Contas/Financeiro · NF '+nf.numero+' ('+nf.status+') em Notas Fiscais, sem duplicar ao salvar de novo. Recebimento entra pelo caixa geral ao baixar a conta.';
+    }
+    if(['Cancelada','Estornada'].includes(status)&&registro.conta_receber_id){
+      const conta=daEmpresa(req,DB.contas||[]).find(c=>String(c.id)===String(registro.conta_receber_id));
+      if(conta&&String(conta.status||'').toUpperCase()==='ABERTO'){conta.status='CANCELADO';conta.cancelado_em=agora();}
+      const nfCancel=daEmpresa(req,DB.notas_fiscais||[]).find(n=>n.origem_tipo==='logarm_cobranca'&&String(n.origem_id||'')===String(registro.id||''));
+      if(nfCancel&&nfCancel.status!=='autorizada'){nfCancel.status='cancelada';nfCancel.cancelada_em=agora();registro.nf_status='cancelada';}
+      registro.resultado='Cobrança '+status.toLowerCase()+'; conta a receber aberta e NF não transmitida vinculadas foram canceladas, sem apagar histórico.';
+    }
+    return null;
+  }
+  return null;
+}
 app.get('/api/segmentos-novos/:segmento', (req, res) => {
   const segmento = String(req.params.segmento || '');
   if (!exigirSegmentoNovo(req, res, segmento)) return;
-  res.json({ sucesso: true, segmento, dados: lerSegmentoNovo(segmento, empresaIdDe(req)) });
+  const dadosLidos = lerSegmentoNovo(segmento, empresaIdDe(req));
+  res.json({ sucesso: true, segmento, dados: dadosLidos, avisos: segmento === 'logistica_armazens' ? avisosLogisticaArmazens(dadosLidos) : [] });
 });
 app.post('/api/segmentos-novos/:segmento/salvar', (req, res) => {
   const segmento = String(req.params.segmento || '');
@@ -14568,6 +14738,7 @@ app.post('/api/segmentos-novos/:segmento/salvar', (req, res) => {
       else if (typeof v === 'number' || typeof v === 'boolean') registro[k] = v;
     }
     if (!Object.keys(registro).some(k => k !== 'id' && registro[k] !== '' && registro[k] != null)) continue;
+    if (segmento === 'logistica_armazens') { const erroLog = validarRegistroLogisticaArmazens(colecao, registro, dados[colecao], dados, req); if (erroLog) return res.status(400).json({ sucesso: false, erro: erroLog }); }
     registro.atualizado_em = agora();
     registro.atualizado_por = (req.usuario && (req.usuario.nome || req.usuario.matricula)) || '';
     const idx = registro.id ? dados[colecao].findIndex(r => String(r.id) === String(registro.id)) : -1;
@@ -14579,7 +14750,7 @@ app.post('/api/segmentos-novos/:segmento/salvar', (req, res) => {
   }
   salvarJSONConfig('segmento_' + segmento, dados, empresaIdDe(req));
   registrarAuditoria('segmento_' + segmento + '_salvar', colecao + ' ' + registro.id, req.usuario && req.usuario.id, empresaIdDe(req));
-  res.json({ sucesso: true, segmento, dados });
+  res.json({ sucesso: true, segmento, dados, avisos: segmento === 'logistica_armazens' ? avisosLogisticaArmazens(dados) : [] });
 });
 app.post('/api/segmentos-novos/:segmento/excluir', (req, res) => {
   const segmento = String(req.params.segmento || '');
@@ -25086,6 +25257,7 @@ const SEGMENTOS_EMPRESA = {
   igrejas: 'Igrejas e Ministérios',
   condominios: 'Condomínios',
   imobiliaria: 'Imobiliária',
+  logistica_armazens: 'Logística e Armazéns',
   geral: 'Comércio em Geral'
 };
 const SEGMENTOS_ALIMENTACAO = ['acougue', 'mercearia', 'padaria', 'restaurante', 'pizzaria'];
@@ -25116,6 +25288,7 @@ const MODULOS_EXTRAS_PRIMEIRO_ACESSO = {
   igrejas: ['ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio'],
   condominios: ['cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos'],
   imobiliaria: ['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes'],
+  logistica_armazens: ['estoque','estoque-wms','compras','fornecedores','transporte','logistica','frota','protocolo-entregas','checklists','chamados','logarm-seco','logarm-frio','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas'],
   geral: ['ger-servicos', 'ger-encomendas']
 };
 const FAIXAS_FUNCIONARIOS_PRIMEIRO_ACESSO = ['1-2', '3-5', '6-500', 'mais-500'];
@@ -25145,6 +25318,7 @@ const MODULOS_PADRAO_SEGMENTO_SRV = {
   igrejas:[..._GESTAO_SRV,'ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio','eventos','patrimonio'],
   condominios:[..._GESTAO_SRV,'cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos','patrimonio','boletos','notas-fiscais','compras','fornecedores','estoque','vendas','checklists'],
   imobiliaria:[..._GESTAO_SRV,'imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes','corretores','clientes-crm','crm_leads','boletos','patrimonio','imoveis'],
+  logistica_armazens:[..._GESTAO_SRV,'caixa','estoque','estoque-wms','compras','fornecedores','clientes-crm','crm_leads','patrimonio','boletos','notas-fiscais','vendas','transporte','logistica','frota','protocolo-entregas','checklists','chamados','logarm-seco','logarm-frio','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas'],
   geral:[..._COMERCIO_SRV,'ger-servicos','ger-encomendas']
 };
 /* Universais (regra do dono 2026-12-17): site/loja, bot e IA TODOS
@@ -25186,7 +25360,8 @@ const MODULOS_TIPICOS_SEGMENTO_SRV = {
   seguranca_corporativa: ['seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto'],
   condominios: ['cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos'],
   igrejas: ['ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio'],
-  imobiliaria: ['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes']
+  imobiliaria: ['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes'],
+  logistica_armazens: ['logarm-seco','logarm-frio','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas']
 };
 function comModulosTipicosDoSegmento(modulos, segmento){
   const tipicos = MODULOS_TIPICOS_SEGMENTO_SRV[String(segmento || '').trim()] || [];
@@ -25196,7 +25371,7 @@ function comModulosTipicosDoSegmento(modulos, segmento){
    selecao/permissao antiga nao ressuscita modulo de outro segmento.
    Padaria nunca mostra papelaria. Empresa 1 e sem segmento: como hoje.
    Liberacao explicita do master continua valendo. */
-const PREFIXOS_SEGMENTO_SRV = { igrejas:'ig-', condominios:'cond-', imobiliaria:'imob-', hospital:'hosp-', farmacia:'far-', vestuario:'ves-', acougue:'aco-', mercearia:'mer-', padaria:'pad-', restaurante:'res-', autopecas:'aut-', papelaria:'pap-', eletronicos:'ele-', moveis:'mov-', pizzaria:'piz-', geral:'ger-', seguranca_corporativa:'seg-' };
+const PREFIXOS_SEGMENTO_SRV = { igrejas:'ig-', condominios:'cond-', imobiliaria:'imob-', hospital:'hosp-', farmacia:'far-', vestuario:'ves-', acougue:'aco-', mercearia:'mer-', padaria:'pad-', restaurante:'res-', autopecas:'aut-', papelaria:'pap-', eletronicos:'ele-', moveis:'mov-', pizzaria:'piz-', geral:'ger-', seguranca_corporativa:'seg-', logistica_armazens:'logarm-' };
 function moduloDeOutroSegmento(modulo, segmento){
   const m=String(modulo||'').trim(), seg=String(segmento||'').trim();
   if(!m||!seg) return false;
@@ -25302,7 +25477,7 @@ const DEPENDENCIAS_MODULOS_PRIMEIRO_ACESSO = {
   'imob-comissoes': ['imob-contratos', 'contas', 'corretores'],
   'hosp-leitos': ['hosp-prontuario'], 'hosp-agenda': ['hosp-prontuario', 'agenda'],
   'far-validade': ['estoque'], 'ves-condicional': ['clientes', 'estoque'],
-  'aco-cortes': ['estoque'], 'aco-camara-fria': ['estoque'], 'mer-validade': ['estoque'], 'mer-hortifruti': ['estoque'], 'pad-fornadas': ['producao'], 'pad-encomendas-bolos': ['clientes'], 'res-cardapio': ['fichas-tecnicas'], 'res-reservas': ['clientes', 'agenda'], 'aut-aplicacao': ['estoque'], 'aut-orcamentos': ['clientes', 'estoque'], 'pap-lista-escolar': ['clientes', 'estoque'], 'pap-copias': ['clientes'], 'ele-serie-garantia': ['clientes', 'estoque'], 'ele-assistencia': ['clientes', 'estoque'], 'mov-entregas-montagem': ['clientes', 'transporte'], 'mov-projetos': ['clientes'], 'piz-sabores': ['fichas-tecnicas'], 'piz-entregadores': ['transporte'], 'ger-servicos': ['clientes'], 'ger-encomendas': ['clientes', 'estoque']
+  'aco-cortes': ['estoque'], 'aco-camara-fria': ['estoque'], 'mer-validade': ['estoque'], 'mer-hortifruti': ['estoque'], 'pad-fornadas': ['producao'], 'pad-encomendas-bolos': ['clientes'], 'res-cardapio': ['fichas-tecnicas'], 'res-reservas': ['clientes', 'agenda'], 'aut-aplicacao': ['estoque'], 'aut-orcamentos': ['clientes', 'estoque'], 'pap-lista-escolar': ['clientes', 'estoque'], 'pap-copias': ['clientes'], 'ele-serie-garantia': ['clientes', 'estoque'], 'ele-assistencia': ['clientes', 'estoque'], 'mov-entregas-montagem': ['clientes', 'transporte'], 'mov-projetos': ['clientes'], 'piz-sabores': ['fichas-tecnicas'], 'piz-entregadores': ['transporte'], 'ger-servicos': ['clientes'], 'ger-encomendas': ['clientes', 'estoque'], 'logarm-seco': ['estoque','estoque-wms'], 'logarm-frio': ['estoque','estoque-wms'], 'logarm-anvisa': ['estoque','estoque-wms'], 'logarm-detran': ['transporte','frota','logistica'], 'logarm-simuladores': ['estoque','transporte','financeiro'], 'logarm-cobrancas': ['financeiro','contas','estoque','transporte']
 };
 function fecharDependenciasPrimeiroAcesso(modulos, permitidos) {
   const resultado = new Set(modulos);
