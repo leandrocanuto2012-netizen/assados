@@ -44,6 +44,17 @@ test('botão limpeza visível nos dois caminhos do master', () => {
   assert.ok(dash.includes('id="excEmpresaTexto"'), 'campo EXCLUIR excluir empresa');
   assert.ok(dash.includes('id="excEmpresaDica"'), 'dica do que falta excluir empresa');
   assert.ok(dash.includes("overlay.id = 'excluirGrupoOverlay'"), 'modal excluir grupo');
+  // causa do print 22/12 ("empresas não saíram do banco"): tabelas
+  // opcionais com FK empresa_id fora da cascata + FKs empresas<->grupos
+  const servidor = fs.readFileSync(path.join(RAIZ, 'server-supabase.js'), 'utf8');
+  for (const tabela of ['suporte_chamados', 'pagamentos_assinatura', 'compras', 'leads', 'audit_log', 'grupo_valor_marca_historico', 'grupo_prestacoes'])
+    assert.ok(servidor.includes("'" + tabela + "'"), 'cascata inclui ' + tabela);
+  assert.ok(servidor.includes('prepararExclusaoEmpresasSupabase(ids, true)'), 'limpeza prepara grupos antes das empresas');
+  assert.ok(servidor.includes('prepararExclusaoEmpresasSupabase([empresaId], false)'), 'excluir individual prepara grupos antes da empresa');
+  assert.ok(servidor.includes("update({ empresa_id: EMPRESA_PADRAO }).in('empresa_id', ids)"), 'auditoria preservada na Assados');
+  assert.ok(servidor.includes("from('empresas').select('id').in('id', ids)"), 'confere empresas no banco após apagar');
+  const persistencia = fs.readFileSync(path.join(RAIZ, 'persistencia.js'), 'utf8');
+  assert.ok(persistencia.includes('registrarExcluidosConfirmados'), 'foto da persistência sincroniza delete direto');
 });
 
 test('limpeza total: só Assados fica, próxima empresa é a 2', async () => {
@@ -62,7 +73,17 @@ test('limpeza total: só Assados fica, próxima empresa é a 2', async () => {
   const dados = JSON.parse(fs.readFileSync(DATA_FILE,'utf8'));
   const adm = dados.funcionarios.find(f=>f.matricula==='ADM-UM');
   dados.funcionarios.push({...adm,id:900001,matricula:'ADM',nome:'Master Teste',empresa_id:1});
-  dados.grupos = dados.grupos || []; dados.grupos.push({id:77,nome:'Grupo Apagar',ativo:true});
+  dados.grupos = dados.grupos || []; dados.grupos.push({id:77,nome:'Grupo Apagar',ativo:true,dono_empresa_id:cad.json.empresa.id});
+  // FKs que seguravam as empresas no banco (print 22/12): grupo com
+  // dona/membro (inclusive a Assados vinculada) + tabelas opcionais
+  for (const e of dados.empresas) e.grupo_id = 77;
+  dados.suporte_chamados = [{id:1,empresa_id:cad.json.empresa.id}];
+  dados.pagamentos_assinatura = [{id:'pag-1',empresa_id:cad2.json.empresa.id}];
+  dados.compras = [{id:1,empresa_id:cad.json.empresa.id}];
+  dados.grupo_valor_marca_historico = [{id:1,grupo_id:77,empresa_id:1}];
+  dados.grupo_prestacoes = [{id:1,grupo_id:77,empresa_id:cad.json.empresa.id}];
+  dados.auditoria_exclusoes = dados.auditoria_exclusoes || [];
+  dados.auditoria_exclusoes.push({id:990001,empresa_id:cad.json.empresa.id,acao:'teste'});
   // registro de empresa-plataforma do master: nunca entra nos alvos
   dados.empresas.push({id:0,nome:'Master Plataforma',plataforma_master:true,status:'ativa'});
   fs.writeFileSync(DATA_FILE,JSON.stringify(dados));
@@ -89,6 +110,9 @@ test('limpeza total: só Assados fica, próxima empresa é a 2', async () => {
   assert.deepEqual(limpa.json.restantes.map(e=>e.id).sort(),[0,1],'restam Assados e o registro do master');
   assert.equal(limpa.json.master_preservado,true);
   assert.equal(limpa.json.proxima_empresa_numero,2);
+  assert.equal(limpa.json.removidos.suporte_chamados,1,'opcional FK suporte_chamados apagada');
+  assert.equal(limpa.json.removidos.pagamentos_assinatura,1,'opcional FK pagamentos_assinatura apagada');
+  assert.equal(limpa.json.removidos.compras,1,'opcional FK compras apagada');
   // master continua existindo e logando depois da limpeza
   const reloginMaster = await api('/api/login',{method:'POST',body:{nome_empresa:'GERAL',matricula:'ADM',senha:SENHA}});
   assert.ok(reloginMaster.json.token,'master loga após limpeza: '+JSON.stringify(reloginMaster.json));

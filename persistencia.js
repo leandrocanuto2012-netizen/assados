@@ -312,6 +312,20 @@ function criarPersistencia(opcoes) {
     }
   }
 
+  // Linhas apagadas por fora da fila (delete direto aguardado, ex.:
+  // limpeza total/excluir empresa) saem da foto confirmada: sem isso
+  // o próximo flush enxergava exclusão em massa já feita no banco,
+  // batia na trava anti-massa e a fila ficava falhando/retentando.
+  function registrarExcluidosConfirmados(tabela, linhas) {
+    const fotoTabela = foto.get(tabela);
+    if (!fotoTabela) return;
+    const payload = prepararLinhas(tabela, (linhas || []).slice());
+    for (const row of payload) {
+      const k = chaveDe(tabela, row);
+      if (k) fotoTabela.delete(k.texto);
+    }
+  }
+
   function marcarSujo(lista) {
     const alvo = Array.isArray(lista) && lista.length ? lista : tabelas;
     alvo.forEach(t => sujas.add(t));
@@ -805,7 +819,7 @@ function criarPersistencia(opcoes) {
     };
   }
 
-  return { registrarFotoInicial, registrarConfirmados, marcarSujo, flush, aguardarConfirmacao, estado, upsertComFallback, geracaoAtual: () => geracao };
+  return { registrarFotoInicial, registrarConfirmados, registrarExcluidosConfirmados, marcarSujo, flush, aguardarConfirmacao, estado, upsertComFallback, geracaoAtual: () => geracao };
 }
 
 module.exports = { criarPersistencia };

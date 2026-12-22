@@ -3132,6 +3132,127 @@ app.get('/api/master/empresas', (req, res) => {
 });
 
 
+// Tabelas com FK empresa_id -> empresas que NÃO estão em TABELAS
+// (opcionais/legadas das sql/01, 02, 03, 22, 27, 28 e 33). Ficando
+// fora da cascata, qualquer linha delas segurava a empresa no banco
+// e a limpeza respondia "Dados apagados, mas empresas não saíram do
+// banco" (print do Leandro, 22/12/2026, 53 empresas). Tabela que não
+// existe nesta instalação é pulada; erro real vira falha reportada.
+const TABELAS_OPCIONAIS_FK_EMPRESA = [
+  'estoque_ajustes', 'pdv_configuracao', 'frota_manutencao', 'compras',
+  'descontos_parceiros', 'leads', 'leads_contatos', 'audit_log',
+  'gestao_auditoria', 'edras_movimentos', 'juridico_documentos',
+  'juridico_prazos', 'juridico_processos', 'lgpd_termos', 'metas',
+  'viagens', 'meta_ia_log', 'email_log', 'suporte_chamados',
+  'pagamentos_assinatura', 'grupo_valor_marca_historico', 'grupo_prestacoes'
+];
+function tabelasCascataExclusaoEmpresa() {
+  const semEmpresaId = new Set(['backup_settings', 'backup_runs']);
+  return [...TABELAS.filter(t => t !== 'empresas' && t !== 'auditoria_exclusoes' && !semEmpresaId.has(t)),
+    'controle_sistema', ...TABELAS_OPCIONAIS_FK_EMPRESA];
+}
+function erroTabelaOpcionalAusente(error) {
+  return /does not exist|schema cache|could not find the table|relation .* does not exist/i
+    .test(String((error && error.message) || error || ''));
+}
+function sincronizarExclusaoDireta(tabela, linhas) {
+  try {
+    if (persistencia && linhas && linhas.length) persistencia.registrarExcluidosConfirmados(tabela, linhas);
+  } catch (e) { console.error('[exclusão] foto da persistência', tabela, e.message); }
+}
+// Prepara o banco para apagar empresas: auditoria de exclusões é
+// preservada reatribuída à Assados (FK não segura a empresa alvo) e
+// os grupos saem ANTES das empresas na ordem certa das FKs —
+// empresas.grupo_id -> grupos e grupos.dono_empresa_id -> empresas
+// se seguravam mutuamente e nada saía. Limpeza total apaga todos os
+// grupos; exclusão individual apaga só os grupos cuja dona é a
+// empresa alvo (membros são desvinculados, nunca apagados).
+async function prepararExclusaoEmpresasSupabase(ids, apagarTodosGrupos) {
+  const falhas = [];
+  const gruposApagados = [];
+  if (!USAR_SUPABASE || !ids.length) return { falhas, gruposApagados };
+  const registrarFalha = (tabela, error) => {
+    if (erroTabelaOpcionalAusente(error)) return;
+    falhas.push({ tabela, erro: erroCliente(error, 'Falha ao preparar a exclusão.') });
+  };
+  // 1. Auditoria preservada na Assados (empresa 1 nunca apaga).
+  try {
+    const { error } = await supabase.from('auditoria_exclusoes')
+      .update({ empresa_id: EMPRESA_PADRAO }).in('empresa_id', ids);
+    if (error) registrarFalha('auditoria_exclusoes', error);
+    else {
+      const movidas = [];
+      for (const r of (DB.auditoria_exclusoes || [])) {
+        if (ids.includes(Number(r.empresa_id))) { r.empresa_id = EMPRESA_PADRAO; movidas.push(r); }
+      }
+      if (persistencia && movidas.length) persistencia.registrarConfirmados('auditoria_exclusoes', movidas);
+    }
+  } catch (e) { registrarFalha('auditoria_exclusoes', e); }
+  // 2. Desvincula empresas dos grupos que vão sair.
+  const gruposAlvo = apagarTodosGrupos
+    ? (DB.grupos || []).map(g => Number(g.id)).filter(Number.isFinite)
+    : (DB.grupos || []).filter(g => ids.includes(Number(g.dono_empresa_id))).map(g => Number(g.id)).filter(Number.isFinite);
+  try {
+    let consulta = supabase.from('empresas')
+      .update({ grupo_id: null, regiao: null, grupo_entrou_em: null, grupo_entrou_por: null });
+    consulta = apagarTodosGrupos ? consulta.neq('id', -1) : consulta.in('grupo_id', gruposAlvo.length ? gruposAlvo : [-1]);
+    const { error } = await consulta;
+    if (error && !/grupo_id|regiao|grupo_entrou/i.test(String(error.message || ''))) registrarFalha('empresas', error);
+    else if (!error) {
+      const desvinculadas = [];
+      for (const e of (DB.empresas || [])) {
+        if (apagarTodosGrupos || gruposAlvo.includes(Number(e.grupo_id))) {
+          e.grupo_id = null; e.regiao = null; e.grupo_entrou_em = null; e.grupo_entrou_por = null;
+          desvinculadas.push(e);
+        }
+      }
+      if (persistencia && desvinculadas.length) persistencia.registrarConfirmados('empresas', desvinculadas);
+    }
+  } catch (e) { registrarFalha('empresas', e); }
+  // 3. Dependentes dos grupos e os grupos, nessa ordem.
+  const apagarGrupoTabela = async (tabela) => {
+    try {
+      let consulta = supabase.from(tabela).delete();
+      consulta = apagarTodosGrupos ? consulta.neq('id', -1) : consulta.in('grupo_id', gruposAlvo.length ? gruposAlvo : [-1]);
+      const { error } = await consulta;
+      if (error) { registrarFalha(tabela, error); return false; }
+      return true;
+    } catch (e) { registrarFalha(tabela, e); return false; }
+  };
+  if (apagarTodosGrupos || gruposAlvo.length) {
+    // Sessões de diretoria dos grupos que saem caem junto (a do
+    // master não tem grupo_id e nunca é tocada).
+    try {
+      let consulta = supabase.from('sessoes').delete();
+      consulta = apagarTodosGrupos ? consulta.not('grupo_id', 'is', null) : consulta.in('grupo_id', gruposAlvo);
+      const { error } = await consulta;
+      if (error && !/grupo_id/i.test(String(error.message || ''))) registrarFalha('sessoes', error);
+    } catch (e) { registrarFalha('sessoes', e); }
+    await apagarGrupoTabela('grupo_valor_marca_historico');
+    await apagarGrupoTabela('grupo_prestacoes');
+    await apagarGrupoTabela('grupo_diretores');
+    try {
+      let consulta = supabase.from('grupos').delete();
+      consulta = apagarTodosGrupos ? consulta.neq('id', -1) : consulta.in('id', gruposAlvo);
+      const { error } = await consulta;
+      if (error) registrarFalha('grupos', error);
+      else gruposApagados.push(...gruposAlvo);
+    } catch (e) { registrarFalha('grupos', e); }
+  }
+  if (!falhas.length) {
+    if (apagarTodosGrupos) {
+      DB.grupos = []; DB.grupo_diretores = [];
+      DB.grupo_valor_marca_historico = []; DB.grupo_prestacoes = [];
+    } else if (gruposApagados.length) {
+      DB.grupos = (DB.grupos || []).filter(g => !gruposApagados.includes(Number(g.id)));
+      DB.grupo_diretores = (DB.grupo_diretores || []).filter(d => !gruposApagados.includes(Number(d.grupo_id)));
+      DB.grupo_valor_marca_historico = (DB.grupo_valor_marca_historico || []).filter(r => !gruposApagados.includes(Number(r.grupo_id)));
+      DB.grupo_prestacoes = (DB.grupo_prestacoes || []).filter(r => !gruposApagados.includes(Number(r.grupo_id)));
+    }
+  }
+  return { falhas, gruposApagados };
+}
+
 // LIMPEZA TOTAL autorizada pelo dono (21/12/2026): apagar todas as
 // empresas e grupos, deixando só a Assados (empresa 1). Próxima
 // empresa cadastrada nasce nº 2 (nextId = maior id + 1). Só master,
@@ -3188,14 +3309,14 @@ app.post('/api/master/limpeza-total', async (req, res) => {
     (tabela === 'funcionarios' && ehMasterFuncionario(r))
     || (tabela === 'sessoes' && masterIds.includes(String(r.funcionario_id))));
   const falhas = []; const removidos = {};
-  const TABELAS_SEM_EMPRESA_ID = new Set(['backup_settings', 'backup_runs']);
-  const tabelas = [...TABELAS.filter(t => t !== 'empresas' && t !== 'auditoria_exclusoes' && !TABELAS_SEM_EMPRESA_ID.has(t)), 'controle_sistema'];
+  const tabelas = tabelasCascataExclusaoEmpresa();
   // Lotes paralelos: sequencial nas ~95 tabelas estourava o tempo da
   // tela e o clique "não ia" (22/12/2026).
   for (let i = 0; i < tabelas.length; i += 8) {
     await Promise.all(tabelas.slice(i, i + 8).map(async (tabela) => {
       const linhas = Array.isArray(DB[tabela]) ? DB[tabela] : [];
-      const qtd = linhas.filter(r => r && ids.includes(Number(r.empresa_id)) && !linhaDoMaster(tabela, r)).length;
+      const linhasApagar = linhas.filter(r => r && ids.includes(Number(r.empresa_id)) && !linhaDoMaster(tabela, r));
+      const qtd = linhasApagar.length;
       if (USAR_SUPABASE && ids.length) {
         try {
           let consulta = supabase.from(tabela).delete().in('empresa_id', ids);
@@ -3206,31 +3327,44 @@ app.post('/api/master/limpeza-total', async (req, res) => {
           const { error } = await consulta;
           if (error) {
             if (/empresa_id.*does not exist|column .*empresa_id/i.test(error.message || '')) return;
+            if (TABELAS_OPCIONAIS_FK_EMPRESA.includes(tabela) && erroTabelaOpcionalAusente(error)) return;
             falhas.push({ tabela, erro: erroCliente(error, 'Falha ao apagar.') }); return;
           }
-        } catch (e) { falhas.push({ tabela, erro: erroCliente(e, 'Falha ao apagar.') }); return; }
+        } catch (e) {
+          if (TABELAS_OPCIONAIS_FK_EMPRESA.includes(tabela) && erroTabelaOpcionalAusente(e)) return;
+          falhas.push({ tabela, erro: erroCliente(e, 'Falha ao apagar.') }); return;
+        }
       }
       if (Array.isArray(DB[tabela])) DB[tabela] = DB[tabela].filter(r => !(r && ids.includes(Number(r.empresa_id)) && !linhaDoMaster(tabela, r)));
+      sincronizarExclusaoDireta(tabela, linhasApagar);
       if (qtd) removidos[tabela] = qtd;
     }));
   }
   if (falhas.length) return res.status(500).json({ sucesso: false, erro: 'Limpeza parcial: ' + falhas.length + ' tabela(s) falharam. Empresas NÃO removidas; tente de novo.', falhas, removidos, inventario });
-  // Grupos e diretores (todos).
+  // Auditoria preservada + grupos na ordem das FKs, só então empresas.
+  const empresasApagarMemoria = alvos.slice();
   if (USAR_SUPABASE) {
-    for (const tabela of ['grupo_valor_marca_historico', 'grupo_prestacoes', 'grupo_diretores', 'grupos']) {
-      try { const { error } = await supabase.from(tabela).delete().neq('id', -1); if (error && !/does not exist/i.test(error.message || '')) falhas.push({ tabela, erro: erroCliente(error, 'Falha ao apagar grupo.') }); } catch (e) { /* tabela opcional */ }
-    }
+    const preparo = await prepararExclusaoEmpresasSupabase(ids, true);
+    if (preparo.falhas.length) return res.status(500).json({ sucesso: false, erro: 'Dados apagados, mas grupos/vínculos não saíram do banco. Empresas NÃO removidas; tente de novo.', falhas: preparo.falhas, removidos, inventario });
     if (ids.length) {
       const { error } = await supabase.from('empresas').delete().in('id', ids);
-      if (error) return res.status(500).json({ sucesso: false, erro: 'Dados apagados, mas empresas não saíram do banco. Tente de novo.', removidos, inventario });
+      if (error) return res.status(500).json({ sucesso: false, erro: 'Dados apagados, mas empresas não saíram do banco: ' + erroCliente(error, 'falha no banco') + ' Tente de novo.', falhas: [{ tabela: 'empresas', erro: erroCliente(error, 'Falha ao apagar empresas.') }], removidos, inventario });
+      // Confere no banco: sucesso só se as empresas saíram de verdade.
+      const conferencia = await supabase.from('empresas').select('id').in('id', ids);
+      if (conferencia.error || (conferencia.data || []).length) {
+        const restantes = (conferencia.data || []).map(e => Number(e.id));
+        return res.status(500).json({ sucesso: false, erro: 'Empresas ainda constam no banco após apagar' + (restantes.length ? ' (nº ' + restantes.join(', ') + ')' : '') + '. Tente de novo.', falhas: [{ tabela: 'empresas', erro: conferencia.error ? erroCliente(conferencia.error, 'Falha ao conferir.') : 'restaram ' + restantes.length + ' empresa(s)' }], removidos, inventario });
+      }
     }
   }
-  if (falhas.length) return res.status(500).json({ sucesso: false, erro: 'Falha ao apagar grupos. Tente de novo.', falhas, inventario });
+  sincronizarExclusaoDireta('empresas', empresasApagarMemoria);
+  for (const r of (DB.auditoria_exclusoes || [])) if (ids.includes(Number(r.empresa_id))) r.empresa_id = EMPRESA_PADRAO;
   DB.grupos = []; DB.grupo_diretores = [];
+  DB.grupo_valor_marca_historico = []; DB.grupo_prestacoes = [];
   DB.empresas = empresasPreservadasLimpezaTotal();
   if (!DB.empresas.some(e => Number(e.id) === 1)) DB.empresas.push({ id: 1, nome: 'Assados Nobre', razao_social: 'Assados Nobre', status: 'ativa', criado_em: agora() });
   DB.empresas.forEach(e => { e.grupo_id = null; });
-  try { for (const [token, sessao] of SESSOES) { if (sessao && ids.includes(Number(sessao.empresa_id)) && !sessaoEhMasterServidor(sessao)) SESSOES.delete(token); } } catch (e) {}
+  try { for (const [token, sessao] of SESSOES) { if (sessao && (ids.includes(Number(sessao.empresa_id)) || sessao.grupo_id) && !sessaoEhMasterServidor(sessao)) SESSOES.delete(token); } } catch (e) {}
   if (!USAR_SUPABASE) saveDB();
   registrarAuditoriaMaster('limpeza_total_exceto_assados', req.usuario, 1, req);
   const proxima = Math.max(2, nextId('empresas'));
@@ -4032,8 +4166,7 @@ app.post('/api/plataforma/empresas/:id/excluir', async (req, res) => {
   // não têm dado de empresa nenhuma — pular, nunca falhar a cascata.
   // Teste ao vivo 2026-12-13: backup_settings/backup_runs derrubaram
   // a exclusão com "column empresa_id does not exist" no meio.
-  const TABELAS_SEM_EMPRESA_ID = new Set(['backup_settings', 'backup_runs']);
-  const tabelas = [...TABELAS.filter(t => t !== 'empresas' && t !== 'auditoria_exclusoes' && !TABELAS_SEM_EMPRESA_ID.has(t)), 'controle_sistema'];
+  const tabelas = tabelasCascataExclusaoEmpresa();
   const removidos = {};
   const falhas = [];
   const masterIdsExc = [...idsFuncionariosMaster()];
@@ -4044,7 +4177,8 @@ app.post('/api/plataforma/empresas/:id/excluir', async (req, res) => {
   for (let i = 0; i < tabelas.length; i += 8) {
     await Promise.all(tabelas.slice(i, i + 8).map(async (tabela) => {
       const linhas = Array.isArray(DB[tabela]) ? DB[tabela] : [];
-      const qtd = linhas.filter(r => r && Number(r.empresa_id) === empresaId && !linhaDoMasterExc(tabela, r)).length;
+      const linhasApagar = linhas.filter(r => r && Number(r.empresa_id) === empresaId && !linhaDoMasterExc(tabela, r));
+      const qtd = linhasApagar.length;
       if (USAR_SUPABASE) {
         try {
           let consulta = supabase.from(tabela).delete().eq('empresa_id', empresaId);
@@ -4058,13 +4192,18 @@ app.post('/api/plataforma/empresas/:id/excluir', async (req, res) => {
             // empresa: pular (não é falha). Qualquer outro erro continua
             // falha real, sem sucesso falso.
             if (/empresa_id.*does not exist|column .*empresa_id/i.test(error.message || '')) return;
+            if (TABELAS_OPCIONAIS_FK_EMPRESA.includes(tabela) && erroTabelaOpcionalAusente(error)) return;
             falhas.push({ tabela, erro: erroCliente(error, 'Não foi possível concluir a operação. Tente novamente.') }); return;
           }
-        } catch (e) { falhas.push({ tabela, erro: erroCliente(e, 'Não foi possível concluir a operação. Tente novamente.') }); return; }
+        } catch (e) {
+          if (TABELAS_OPCIONAIS_FK_EMPRESA.includes(tabela) && erroTabelaOpcionalAusente(e)) return;
+          falhas.push({ tabela, erro: erroCliente(e, 'Não foi possível concluir a operação. Tente novamente.') }); return;
+        }
       }
       // Memória só muda no que o banco confirmou (sem sucesso falso):
       // tabela que falhou continua em memória e é reportada.
       if (Array.isArray(DB[tabela])) DB[tabela] = DB[tabela].filter(r => !(r && Number(r.empresa_id) === empresaId && !linhaDoMasterExc(tabela, r)));
+      sincronizarExclusaoDireta(tabela, linhasApagar);
       if (qtd) removidos[tabela] = qtd;
     }));
   }
@@ -4083,10 +4222,29 @@ app.post('/api/plataforma/empresas/:id/excluir', async (req, res) => {
       if (sessao && Number(sessao.empresa_id) === empresaId && !sessaoEhMasterServidor(sessao)) SESSOES.delete(token);
     }
   } catch (e) { console.error('[EXCLUIR-EMPRESA] sessões:', e.message); }
+  // Auditoria preservada + grupos cuja dona é esta empresa saem
+  // antes (FKs empresas<->grupos), só então a empresa.
+  const empresaApagarMemoria = (DB.empresas || []).filter(e => Number(e.id) === empresaId);
+  let gruposApagadosExc = [];
   if (USAR_SUPABASE) {
+    const preparo = await prepararExclusaoEmpresasSupabase([empresaId], false);
+    gruposApagadosExc = preparo.gruposApagados;
+    if (preparo.falhas.length) return res.status(500).json({ sucesso: false, erro: 'Dados removidos, mas grupos/vínculos não saíram do banco. A empresa NÃO foi removida; tente de novo.', falhas: preparo.falhas, removidos });
     const { error } = await supabase.from('empresas').delete().eq('id', empresaId);
-    if (error) return res.status(500).json({ sucesso: false, erro: erroCliente(error, 'Dados removidos, mas a empresa não saiu do banco. Tente novamente.'), removidos });
+    if (error) return res.status(500).json({ sucesso: false, erro: 'Dados removidos, mas a empresa não saiu do banco: ' + erroCliente(error, 'falha no banco') + ' Tente novamente.', falhas: [{ tabela: 'empresas', erro: erroCliente(error, 'Falha ao apagar empresa.') }], removidos });
+    const conferencia = await supabase.from('empresas').select('id').eq('id', empresaId);
+    if (conferencia.error || (conferencia.data || []).length) {
+      return res.status(500).json({ sucesso: false, erro: 'A empresa ainda consta no banco após apagar. Tente novamente.', falhas: [{ tabela: 'empresas', erro: conferencia.error ? erroCliente(conferencia.error, 'Falha ao conferir.') : 'empresa ainda presente' }], removidos });
+    }
+  } else {
+    // Local: grupos cuja dona é a empresa saem, membros desvinculam.
+    gruposApagadosExc = (DB.grupos || []).filter(g => Number(g.dono_empresa_id) === empresaId).map(g => Number(g.id));
+    for (const e of (DB.empresas || [])) if (gruposApagadosExc.includes(Number(e.grupo_id))) { e.grupo_id = null; e.regiao = null; }
+    DB.grupos = (DB.grupos || []).filter(g => !gruposApagadosExc.includes(Number(g.id)));
+    DB.grupo_diretores = (DB.grupo_diretores || []).filter(d => !gruposApagadosExc.includes(Number(d.grupo_id)));
+    for (const r of (DB.auditoria_exclusoes || [])) if (Number(r.empresa_id) === empresaId) r.empresa_id = EMPRESA_PADRAO;
   }
+  sincronizarExclusaoDireta('empresas', empresaApagarMemoria);
   DB.empresas = (DB.empresas || []).filter(e => Number(e.id) !== empresaId);
   if (!USAR_SUPABASE) saveDB();
   console.log('[EXCLUIR-EMPRESA] Empresa', empresaId, nomeEmpresa, 'excluída por', (req.usuario && req.usuario.matricula) || '?', removidos);
@@ -4094,6 +4252,7 @@ app.post('/api/plataforma/empresas/:id/excluir', async (req, res) => {
     sucesso: true,
     mensagem: 'Empresa "' + nomeEmpresa + '" excluída com todas as verificações.',
     empresa_excluida: { id: empresaId, nome: nomeEmpresa },
+    grupos_apagados: gruposApagadosExc,
     removidos
   });
 });
@@ -4130,6 +4289,8 @@ function aplicarExclusaoGrupoMemoria(DBref, grupoId) {
   const diretoresRemovidos = (DBref.grupo_diretores || [])
     .filter(d => Number(d.grupo_id) === Number(grupoId)).map(d => d.id);
   DBref.grupo_diretores = (DBref.grupo_diretores || []).filter(d => Number(d.grupo_id) !== Number(grupoId));
+  DBref.grupo_valor_marca_historico = (DBref.grupo_valor_marca_historico || []).filter(r => Number(r.grupo_id) !== Number(grupoId));
+  DBref.grupo_prestacoes = (DBref.grupo_prestacoes || []).filter(r => Number(r.grupo_id) !== Number(grupoId));
   DBref.grupos = (DBref.grupos || []).filter(g => Number(g.id) !== Number(grupoId));
   return { empresasDesvinculadas, diretoresRemovidos };
 }
@@ -4201,14 +4362,28 @@ app.post('/api/plataforma/grupos/:id/excluir', async (req, res) => {
     if (error) {
       return res.status(500).json({ sucesso: false, erro: erroCliente(error, 'Empresas desvinculadas, mas os diretores não saíram do cadastro. O grupo NÃO foi excluído; tente de novo.'), empresas_desvinculadas: desvinculadas });
     }
-    // Camadas do grupo (sql/28) se existirem: limpa sem travar se a
-    // tabela não existir nesta instalação.
-    for (const tabela of ['grupo_valor_marca_historico', 'grupo_prestacoes']) {
-      try { await supabase.from(tabela).delete().eq('grupo_id', grupoId); } catch (e) { /* tabela opcional */ }
+    // Camadas do grupo (sql/28) e sessões de diretoria: tabela que
+    // não existe nesta instalação é pulada; erro real é reportado
+    // (antes era engolido e o grupo não saía sem explicação).
+    for (const tabela of ['grupo_valor_marca_historico', 'grupo_prestacoes', 'sessoes']) {
+      try {
+        const { error } = await supabase.from(tabela).delete().eq('grupo_id', grupoId);
+        if (error && !erroTabelaOpcionalAusente(error) && !/grupo_id/i.test(String(error.message || '')))
+          falhas.push({ tabela, erro: erroCliente(error, 'Falha ao apagar dependente do grupo.') });
+      } catch (e) {
+        if (!erroTabelaOpcionalAusente(e)) falhas.push({ tabela, erro: erroCliente(e, 'Falha ao apagar dependente do grupo.') });
+      }
+    }
+    if (falhas.length) {
+      return res.status(500).json({ sucesso: false, erro: 'Empresas desvinculadas, mas dependentes do grupo não saíram do banco. O grupo NÃO foi excluído; tente de novo.', falhas, empresas_desvinculadas: desvinculadas });
     }
     const { error: erroGrupo } = await supabase.from('grupos').delete().eq('id', grupoId);
     if (erroGrupo) {
-      return res.status(500).json({ sucesso: false, erro: 'Empresas desvinculadas e diretores removidos, mas o grupo não saiu do banco. Tente de novo.', empresas_desvinculadas: desvinculadas });
+      return res.status(500).json({ sucesso: false, erro: 'Empresas desvinculadas e diretores removidos, mas o grupo não saiu do banco: ' + erroCliente(erroGrupo, 'falha no banco') + ' Tente de novo.', falhas: [{ tabela: 'grupos', erro: erroCliente(erroGrupo, 'Falha ao apagar grupo.') }], empresas_desvinculadas: desvinculadas });
+    }
+    const conferenciaGrupo = await supabase.from('grupos').select('id').eq('id', grupoId);
+    if (conferenciaGrupo.error || (conferenciaGrupo.data || []).length) {
+      return res.status(500).json({ sucesso: false, erro: 'O grupo ainda consta no banco após apagar. Tente de novo.', falhas: [{ tabela: 'grupos', erro: conferenciaGrupo.error ? erroCliente(conferenciaGrupo.error, 'Falha ao conferir.') : 'grupo ainda presente' }], empresas_desvinculadas: desvinculadas });
     }
   }
   // 3. Memória + sessões de diretoria revogadas.
