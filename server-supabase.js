@@ -19898,6 +19898,207 @@ app.post('/api/recrutamento/candidatos/:id', async (req, res) => {
   if (avisoStatus) notificarCandidato(acesso.empresa.id, avisoStatus.cand, 'status_candidatura', 'Sua candidatura avançou: ' + avisoStatus.etapa,
     'O status da sua candidatura mudou para "' + avisoStatus.etapa + '". Acompanhe pela sua área do candidato. Para desligar estes avisos, use a área do candidato.');
 });
+
+// Proposta formalizada (Leandro 21/12): RH move para a etapa Proposta e
+// envia os termos; candidato ve na area dele e aceita com checkbox de
+// acordo com as normas da empresa/proposta + LGPD, registrado.
+app.post('/api/recrutamento/candidatos/:id/proposta', async (req, res) => {
+  const acesso = acessoRecrutamento(req, res);
+  if (!acesso) return;
+  const corpo = (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) ? req.body : {};
+  if (typeof corpo.termos !== 'string' || !corpo.termos.trim()) return res.status(400).json({ sucesso: false, erro: 'Escreva os termos da proposta de contratação para enviar ao candidato.' });
+  let salario = null;
+  if (corpo.salario !== undefined && corpo.salario !== null && corpo.salario !== '') {
+    salario = Number(typeof corpo.salario === 'string' ? corpo.salario.trim().replace(',', '.') : corpo.salario);
+    if (typeof corpo.salario === 'boolean' || !Number.isFinite(salario) || salario < 0) return res.status(400).json({ sucesso: false, erro: 'Salário da proposta inválido — informe um valor maior ou igual a zero.' });
+  }
+  let dataInicio = null;
+  if (corpo.data_inicio !== undefined && corpo.data_inicio !== null && corpo.data_inicio !== '') {
+    if (typeof corpo.data_inicio !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(corpo.data_inicio.trim())) return res.status(400).json({ sucesso: false, erro: 'Data de início inválida — informe a data prevista de início.' });
+    dataInicio = corpo.data_inicio.trim();
+  }
+  let avisoProposta = null;
+  await responderMutacaoRecrutamento(res, acesso.empresa.id, (estado) => {
+    const cand = estado.candidatos.find(c => c.id === req.params.id);
+    if (!cand) return { erro: 'Candidato não encontrado nesta empresa.', status: 404 };
+    if (cand.situacao === 'contratado') return { erro: 'Este candidato já foi contratado — proposta não se aplica.', status: 409 };
+    if (!estado.etapas.find(e => e.id === 'proposta')) {
+      const pos = estado.etapas.findIndex(e => ['contratado', 'reprovado'].includes(e.id));
+      estado.etapas.splice(pos < 0 ? estado.etapas.length : pos, 0, { id: 'proposta', rotulo: 'Proposta' });
+    }
+    cand.etapa = 'proposta';
+    cand.proposta = { termos: corpo.termos.trim().slice(0, 8000), salario, data_inicio: dataInicio, enviada_em: agora(), enviada_por: acesso.ator, status: 'aguardando_aceite', aceite: null };
+    cand.historico = cand.historico || [];
+    cand.historico.push({ em: agora(), ator: acesso.ator, acao: 'proposta_enviada', detalhe: 'Proposta de contratação enviada ao candidato (etapa Proposta).' });
+    cand.atualizado_em = agora();
+    recrutamento.auditar(estado, acesso.ator, 'proposta_enviada', cand.nome, agora());
+    avisoProposta = { id: cand.id, email: cand.email, notificacoes: cand.notificacoes };
+    return { estado, mensagem: 'Proposta enviada para ' + cand.nome + ' e candidatura movida para a etapa Proposta. Ele vê os termos na área do candidato e aceita com os checkboxes.', extra: { proposta: cand.proposta, etapa: cand.etapa } };
+  });
+  if (avisoProposta) notificarCandidato(acesso.empresa.id, avisoProposta, 'status_candidatura', 'Você recebeu uma proposta de contratação', 'A empresa enviou uma proposta formalizada para você. Leia os termos e aceite na sua área do candidato. Para desligar estes avisos, use a área do candidato.');
+});
+app.post('/api/publico/candidato/:token/proposta/aceitar', async (req, res) => {
+  const achado = localizarCandidatoPorToken(req.params.token);
+  if (!achado) return res.status(404).json({ sucesso: false, erro: 'Área do candidato não encontrada.' });
+  const corpo = (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) ? req.body : {};
+  if (corpo.concorda_normas !== true) return res.status(400).json({ sucesso: false, erro: 'Marque que você está de acordo com as normas da empresa e com a proposta para aceitar.' });
+  if (corpo.concorda_lgpd !== true) return res.status(400).json({ sucesso: false, erro: 'Marque o aceite LGPD para aceitar a proposta.' });
+  try {
+    const r = await mutarEstadoRecrutamento(achado.empresaId, (estado) => {
+      const cand = estado.candidatos.find(c => c.id === achado.cand.id);
+      if (!cand) return { erro: 'Candidato não encontrado.', status: 404 };
+      if (!cand.proposta) return { erro: 'Ainda não há proposta enviada para você.', status: 409 };
+      if (cand.proposta.status === 'aceita') return { erro: 'Você já aceitou esta proposta.', status: 409 };
+      cand.proposta.status = 'aceita';
+      cand.proposta.aceite = { em: agora(), concorda_normas: true, concorda_lgpd: true };
+      cand.historico = cand.historico || [];
+      cand.historico.push({ em: agora(), ator: null, acao: 'proposta_aceita', detalhe: 'Candidato aceitou a proposta, de acordo com as normas da empresa/proposta e LGPD.' });
+      cand.atualizado_em = agora();
+      recrutamento.auditar(estado, null, 'proposta_aceita', cand.nome, agora());
+      return { estado, mensagem: 'Proposta aceita! Seu aceite das normas da empresa/proposta e LGPD ficou registrado.', extra: { proposta: cand.proposta } };
+    });
+    if (r && r.erro) return res.status(r.status || 400).json({ sucesso: false, erro: r.erro });
+    return res.json({ sucesso: true, mensagem: r.mensagem, ...(r.extra || {}) });
+  } catch (e) { return res.status(503).json({ sucesso: false, erro: 'Não foi possível registrar o aceite agora. Tente de novo.' }); }
+});
+
+// Contratado (Leandro 21/12): checklist de documentacao enviada/faltando
+// (ADM seleciona os faltantes e envia ao candidato), candidato completa,
+// data do exame medico enviada, candidato anexa o laudo e da ok, ADM da
+// ok finalizando contratado e aparece integracao (data/horario/matricula).
+app.post('/api/recrutamento/candidatos/:id/documentacao', async (req, res) => {
+  const acesso = acessoRecrutamento(req, res);
+  if (!acesso) return;
+  const corpo = (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) ? req.body : {};
+  if (!Array.isArray(corpo.itens) || !corpo.itens.length) return res.status(400).json({ sucesso: false, erro: 'Monte o checklist de documentação: informe os documentos e marque enviada ou faltando.' });
+  const itens = [];
+  for (const item of corpo.itens.slice(0, 30)) {
+    if (!item || typeof item !== 'object' || typeof item.nome !== 'string' || !item.nome.trim()) return res.status(400).json({ sucesso: false, erro: 'Documento do checklist sem nome — confira os itens.' });
+    if (!['enviada', 'faltando'].includes(item.status)) return res.status(400).json({ sucesso: false, erro: 'Marque cada documento como enviada ou faltando.' });
+    itens.push({ id: recrutamento.novoId('doc'), nome: item.nome.trim().slice(0, 120), status: item.status });
+  }
+  let avisoDoc = null;
+  await responderMutacaoRecrutamento(res, acesso.empresa.id, (estado) => {
+    const cand = estado.candidatos.find(c => c.id === req.params.id);
+    if (!cand) return { erro: 'Candidato não encontrado nesta empresa.', status: 404 };
+    const faltantes = itens.filter(i => i.status === 'faltando').map(i => i.nome);
+    cand.documentacao = { itens, enviada_em: agora(), enviada_por: acesso.ator, completa_em: faltantes.length ? null : agora() };
+    cand.historico = cand.historico || [];
+    cand.historico.push({ em: agora(), ator: acesso.ator, acao: 'documentacao_checklist', detalhe: faltantes.length ? 'Documentos faltando enviados ao candidato: ' + faltantes.join(', ') : 'Documentação completa no checklist.' });
+    cand.atualizado_em = agora();
+    recrutamento.auditar(estado, acesso.ator, 'documentacao_checklist', cand.nome + (faltantes.length ? ' faltando: ' + faltantes.join(', ') : ' completa'), agora());
+    avisoDoc = { id: cand.id, email: cand.email, notificacoes: cand.notificacoes, faltantes };
+    return { estado, mensagem: faltantes.length ? 'Checklist enviado para ' + cand.nome + ' com os documentos faltando: ' + faltantes.join(', ') + '.' : 'Documentação de ' + cand.nome + ' marcada como completa.', extra: { documentacao: cand.documentacao } };
+  });
+  if (avisoDoc && avisoDoc.faltantes.length) notificarCandidato(acesso.empresa.id, avisoDoc, 'status_candidatura', 'Documentos faltando para sua contratação', 'Faltam estes documentos: ' + avisoDoc.faltantes.join(', ') + '. Anexe na sua área do candidato e confirme quando completar.');
+});
+app.post('/api/publico/candidato/:token/documentacao/completar', async (req, res) => {
+  const achado = localizarCandidatoPorToken(req.params.token);
+  if (!achado) return res.status(404).json({ sucesso: false, erro: 'Área do candidato não encontrada.' });
+  try {
+    const r = await mutarEstadoRecrutamento(achado.empresaId, (estado) => {
+      const cand = estado.candidatos.find(c => c.id === achado.cand.id);
+      if (!cand) return { erro: 'Candidato não encontrado.', status: 404 };
+      if (!cand.documentacao) return { erro: 'Ainda não há checklist de documentação para você.', status: 409 };
+      if (cand.documentacao.completa_em) return { erro: 'Sua documentação já foi marcada como completa.', status: 409 };
+      cand.documentacao.itens = cand.documentacao.itens.map(i => ({ ...i, status: 'enviada' }));
+      cand.documentacao.completa_em = agora();
+      cand.historico = cand.historico || [];
+      cand.historico.push({ em: agora(), ator: null, acao: 'documentacao_completa', detalhe: 'Candidato completou os documentos do checklist.' });
+      recrutamento.auditar(estado, null, 'documentacao_completa', cand.nome, agora());
+      return { estado, mensagem: 'Documentação completa registrada. Aguarde a data do exame médico.', extra: { documentacao: cand.documentacao } };
+    });
+    if (r && r.erro) return res.status(r.status || 400).json({ sucesso: false, erro: r.erro });
+    return res.json({ sucesso: true, mensagem: r.mensagem, ...(r.extra || {}) });
+  } catch (e) { return res.status(503).json({ sucesso: false, erro: 'Não foi possível registrar agora. Tente de novo.' }); }
+});
+app.post('/api/recrutamento/candidatos/:id/exame-medico', async (req, res) => {
+  const acesso = acessoRecrutamento(req, res);
+  if (!acesso) return;
+  const corpo = (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) ? req.body : {};
+  if (typeof corpo.data_exame !== 'string' || !corpo.data_exame.trim() || Number.isNaN(new Date(corpo.data_exame.trim()).getTime())) {
+    return res.status(400).json({ sucesso: false, erro: 'Informe a data e o horário do exame médico.' });
+  }
+  let avisoExame = null;
+  await responderMutacaoRecrutamento(res, acesso.empresa.id, (estado) => {
+    const cand = estado.candidatos.find(c => c.id === req.params.id);
+    if (!cand) return { erro: 'Candidato não encontrado nesta empresa.', status: 404 };
+    cand.exame_medico = { data: new Date(corpo.data_exame.trim()).toISOString(), enviada_em: agora(), enviada_por: acesso.ator, laudo: null, laudo_ok_em: null };
+    cand.historico = cand.historico || [];
+    cand.historico.push({ em: agora(), ator: acesso.ator, acao: 'exame_medico_agendado', detalhe: 'Data do exame médico enviada ao candidato: ' + cand.exame_medico.data });
+    recrutamento.auditar(estado, acesso.ator, 'exame_medico_agendado', cand.nome + ' ' + cand.exame_medico.data, agora());
+    avisoExame = { id: cand.id, email: cand.email, notificacoes: cand.notificacoes };
+    return { estado, mensagem: 'Data do exame médico enviada para ' + cand.nome + '. Ele anexa o laudo na área dele e dá o ok.', extra: { exame_medico: cand.exame_medico } };
+  });
+  if (avisoExame) notificarCandidato(acesso.empresa.id, avisoExame, 'status_candidatura', 'Data do seu exame médico', 'Seu exame médico está marcado. Veja a data na sua área do candidato, anexe o laudo depois e dê o ok.');
+});
+app.post('/api/publico/candidato/:token/exame-medico/laudo', async (req, res) => {
+  const achado = localizarCandidatoPorToken(req.params.token);
+  if (!achado) return res.status(404).json({ sucesso: false, erro: 'Área do candidato não encontrada.' });
+  const corpo = (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) ? req.body : {};
+  const doc = corpo.documento;
+  if (!doc || typeof doc !== 'object' || typeof doc.nome !== 'string' || !doc.nome.trim() || typeof doc.dados_base64 !== 'string' || !doc.dados_base64) {
+    return res.status(400).json({ sucesso: false, erro: 'Anexe o arquivo do laudo do exame médico.' });
+  }
+  if (doc.dados_base64.length > 700000) return res.status(400).json({ sucesso: false, erro: 'Laudo muito grande — envie um arquivo de até ~500 KB.' });
+  try {
+    const r = await mutarEstadoRecrutamento(achado.empresaId, (estado) => {
+      const cand = estado.candidatos.find(c => c.id === achado.cand.id);
+      if (!cand) return { erro: 'Candidato não encontrado.', status: 404 };
+      if (!cand.exame_medico) return { erro: 'Ainda não há exame médico marcado para você.', status: 409 };
+      const laudo = { id: recrutamento.novoId('doc'), tipo: 'laudo_exame_medico', nome: doc.nome.trim().slice(0, 160), tamanho: Math.round(doc.dados_base64.length * 3 / 4), dados_base64: doc.dados_base64 };
+      cand.documentos = cand.documentos || [];
+      cand.documentos.push(laudo);
+      cand.exame_medico.laudo = { id: laudo.id, nome: laudo.nome };
+      cand.exame_medico.laudo_ok_em = agora();
+      cand.historico = cand.historico || [];
+      cand.historico.push({ em: agora(), ator: null, acao: 'laudo_exame_enviado', detalhe: 'Candidato anexou o laudo do exame médico e deu ok.' });
+      recrutamento.auditar(estado, null, 'laudo_exame_enviado', cand.nome, agora());
+      return { estado, mensagem: 'Laudo anexado e ok registrado. Aguarde a confirmação final da empresa.', extra: { exame_medico: cand.exame_medico } };
+    });
+    if (r && r.erro) return res.status(r.status || 400).json({ sucesso: false, erro: r.erro });
+    return res.json({ sucesso: true, mensagem: r.mensagem, ...(r.extra || {}) });
+  } catch (e) { return res.status(503).json({ sucesso: false, erro: 'Não foi possível anexar o laudo agora. Tente de novo.' }); }
+});
+app.post('/api/recrutamento/candidatos/:id/finalizar-contratado', async (req, res) => {
+  const acesso = acessoRecrutamento(req, res);
+  if (!acesso) return;
+  const corpo = (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) ? req.body : {};
+  if (typeof corpo.data_integracao !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(corpo.data_integracao.trim())) return res.status(400).json({ sucesso: false, erro: 'Informe a data da integração.' });
+  if (typeof corpo.horario !== 'string' || !/^\d{2}:\d{2}$/.test(corpo.horario.trim())) return res.status(400).json({ sucesso: false, erro: 'Informe o horário para comparecer na integração.' });
+  let avisoIntegracao = null;
+  await responderMutacaoRecrutamento(res, acesso.empresa.id, (estado) => {
+    const cand = estado.candidatos.find(c => c.id === req.params.id);
+    if (!cand) return { erro: 'Candidato não encontrado nesta empresa.', status: 404 };
+    if (!cand.proposta || cand.proposta.status !== 'aceita') return { erro: 'A proposta ainda não foi aceita pelo candidato — finalize só depois do aceite.', status: 409 };
+    if (!cand.documentacao || !cand.documentacao.completa_em) return { erro: 'A documentação ainda não está completa no checklist.', status: 409 };
+    if (!cand.exame_medico || !cand.exame_medico.laudo_ok_em) return { erro: 'O laudo do exame médico ainda não foi anexado com ok do candidato.', status: 409 };
+    let contratacaoNova = null;
+    if (!cand.funcionario_id) {
+      const vaga = estado.vagas.find(v => v.id === cand.vaga_id) || {};
+      let matricula = 'RH-' + String(Date.now()).slice(-6);
+      while (daEmpresa(acesso.empresa.id, DB.funcionarios || []).some(f => String(f.matricula || '') === matricula)) matricula = 'RH-' + Math.floor(100000 + Math.random() * 900000);
+      const senhaTemporaria = crypto.randomBytes(6).toString('hex') + 'A1';
+      const cargoCadastrado = daEmpresa(acesso.empresa.id, DB.cargos || []).find(c => recrutamento.chaveTexto(c.nome) === recrutamento.chaveTexto(vaga.cargo));
+      const perfil = recrutamento.perfilContratacao(vaga.cargo, cargoCadastrado);
+      const unidadeVaga = daEmpresa(acesso.empresa.id, DB.unidades || []).find(u => Number(u.id) === Number(vaga.unidade_id));
+      const novoFunc = { id: nextId('funcionarios'), matricula, nome: cand.nome, cargo: vaga.cargo || '', unidade_id: vaga.unidade_id || null, unidade_tipo: unidadeVaga ? (unidadeVaga.tipo || '') : '', role: perfil.role, status: 'ATIVO', nivel_permissao: perfil.nivel_permissao, salario_base: (cand.proposta && cand.proposta.salario) || vaga.salario || 0, data_admissao: corpo.data_integracao.trim(), email: cand.email, telefone: cand.telefone || '', senha_hash: hashSenha(senhaTemporaria), deve_trocar_senha: true, ultimo_aceite_lgpd: agora() };
+      DB.funcionarios.push(carimbarEmpresa(acesso.empresa.id, novoFunc));
+      saveDB(['funcionarios']);
+      cand.funcionario_id = novoFunc.id; cand.funcionario_matricula = matricula;
+      contratacaoNova = { funcionario_id: novoFunc.id, matricula, senha_temporaria: senhaTemporaria };
+    }
+    cand.etapa = 'contratado'; cand.situacao = 'contratado';
+    cand.integracao = { data: corpo.data_integracao.trim(), horario: corpo.horario.trim(), matricula: cand.funcionario_matricula, confirmada_em: agora(), confirmada_por: acesso.ator };
+    cand.historico = cand.historico || [];
+    cand.historico.push({ em: agora(), ator: acesso.ator, acao: 'contratado_finalizado', detalhe: 'ADM deu ok e finalizou contratado. Integração ' + cand.integracao.data + ' às ' + cand.integracao.horario + ', matrícula ' + cand.integracao.matricula + '.' });
+    cand.atualizado_em = agora();
+    recrutamento.auditar(estado, acesso.ator, 'contratado_finalizado', cand.nome + ' matrícula ' + cand.integracao.matricula, agora());
+    avisoIntegracao = { id: cand.id, email: cand.email, notificacoes: cand.notificacoes };
+    return { estado, mensagem: 'Contratado finalizado! ' + cand.nome + ' comparece à integração em ' + cand.integracao.data.split('-').reverse().join('/') + ' às ' + cand.integracao.horario + ', matrícula ' + cand.integracao.matricula + '.', extra: { integracao: cand.integracao, contratacao: contratacaoNova } };
+  });
+  if (avisoIntegracao) notificarCandidato(acesso.empresa.id, avisoIntegracao, 'status_candidatura', 'Contratação finalizada — sua integração', 'Sua contratação foi finalizada. Veja na sua área do candidato a data da integração, o horário e sua matrícula para comparecer.');
+});
 app.get('/api/recrutamento/candidatos/:id/curriculo', (req, res) => {
   const acesso = acessoRecrutamento(req, res);
   if (!acesso) return;
@@ -21346,6 +21547,10 @@ app.get('/api/publico/candidato/:token', (req, res) => {
       return { id: a.id, teste_titulo: teste ? teste.titulo : 'Teste', status: a.status, expira_em: a.expira_em, nota: a.status === 'respondido' ? (a.nota_final !== null && a.nota_final !== undefined ? a.nota_final : a.nota) : null, nota_validada: !!a.nota_validada, entrevista: a.entrevista ? { data: a.entrevista.data, entrevistador: a.entrevista.funcionario_nome } : null, link: a.status === 'aguardando' && a.token_candidato ? '/teste/' + a.token_candidato : null };
     }),
     ja_candidatado: true,
+    proposta: cand.proposta || null,
+    documentacao: cand.documentacao || null,
+    exame_medico: cand.exame_medico || null,
+    integracao: cand.integracao || null,
     link_vagas: '/vagas/' + achado.empresaId,
     documentos: (cand.documentos || []).map(d => ({ id: d.id, tipo: d.tipo, nome: d.nome, tamanho: d.tamanho })),
     curriculo_arquivo: cand.curriculo_arquivo ? { nome: cand.curriculo_arquivo.nome, tamanho: cand.curriculo_arquivo.tamanho } : null,

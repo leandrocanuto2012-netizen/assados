@@ -307,6 +307,9 @@ const ROTAS_PUBLICAS = [
   { metodo: 'POST', re: /^\/api\/publico\/candidato\/[^/]+\/documentos$/ },
   { metodo: 'POST', re: /^\/api\/publico\/candidato\/[^/]+\/documentos\/apagar$/ },
   { metodo: 'POST', re: /^\/api\/publico\/candidato\/[^/]+\/banco-talentos$/ },
+  { metodo: 'POST', re: /^\/api\/publico\/candidato\/[^/]+\/proposta\/aceitar$/ },
+  { metodo: 'POST', re: /^\/api\/publico\/candidato\/[^/]+\/documentacao\/completar$/ },
+  { metodo: 'POST', re: /^\/api\/publico\/candidato\/[^/]+\/exame-medico\/laudo$/ },
   // Webhook InfinitePay da Carteira LcA: sem sessão, autenticado pelo
   // token do servidor conferido no handler (sem token, 503/401).
   { metodo: 'POST', re: /^\/api\/carteira\/infinitepay\/webhook$/ }

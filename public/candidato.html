@@ -77,6 +77,30 @@ async function carregar(){
       : '<p class="meta">Nenhum teste aplicado ainda. Quando o RH aplicar, o link aparece aqui.</p>')
     + '</div>'
 
+    + (r.proposta ? '<div class="card"><h2>Proposta de contratação</h2>'
+      + '<p class="meta">Proposta formalizada da empresa para a vaga' + (r.vaga ? ' de ' + esc(r.vaga.cargo) : '') + '.</p>'
+      + '<div class="campo"><label>Termos da proposta</label><div>' + esc(r.proposta.termos).replace(/\n/g,'<br>') + '</div></div>'
+      + '<div class="grid" style="margin-top:14px">'
+      + (r.proposta.salario !== null && r.proposta.salario !== undefined ? '<div class="campo"><label>Salário</label><div>R$ ' + Number(r.proposta.salario).toFixed(2).replace('.', ',') + '</div></div>' : '')
+      + (r.proposta.data_inicio ? '<div class="campo"><label>Data prevista de início</label><div>' + esc(r.proposta.data_inicio.split('-').reverse().join('/')) + '</div></div>' : '')
+      + '</div>'
+      + (r.proposta.status === 'aceita'
+          ? '<p><strong>✓ Proposta aceita</strong> — seu aceite das normas da empresa/proposta e LGPD ficou registrado.</p>'
+          : '<label class="check"><input type="checkbox" id="pNormas"> <span>Estou de acordo com as <strong>normas da empresa</strong> e com esta <strong>proposta</strong>.</span></label>'
+            + '<label class="check"><input type="checkbox" id="pLgpd"> <span>Concordo com o tratamento dos meus dados conforme a <strong>LGPD</strong> para a contratação.</span></label>'
+            + '<button onclick="aceitarProposta()">Aceitar proposta</button>'
+            + '<div class="salvo" id="salvoProposta"></div><p class="erro" id="msgProposta"></p>')
+      + '</div>' : '')
+    + (r.integracao ? '<div class="card"><h2>✓ Contratado — sua integração</h2><p>Compareça à <strong>integração</strong> em <strong>' + esc(r.integracao.data.split('-').reverse().join('/')) + '</strong> às <strong>' + esc(r.integracao.horario) + '</strong>.</p><p>Sua matrícula: <strong>' + esc(r.integracao.matricula) + '</strong></p></div>' : '')
+    + (r.documentacao ? '<div class="card"><h2>Checklist de documentação</h2>'
+      + r.documentacao.itens.map(i => '<p>' + (i.status === 'enviada' ? '✓ ' : '✗ <strong>faltando:</strong> ') + esc(i.nome) + '</p>').join('')
+      + (r.documentacao.completa_em ? '<p><strong>✓ Documentação completa.</strong></p>'
+          : '<p class="meta">Anexe os documentos faltantes em Meus documentos abaixo e confirme:</p><button onclick="completarDocumentacao()">Completei os documentos</button><div class="salvo" id="salvoDocCheck"></div><p class="erro" id="msgDocCheck"></p>')
+      + '</div>' : '')
+    + (r.exame_medico ? '<div class="card"><h2>Exame médico</h2><p>Data do exame: <strong>' + esc(new Date(r.exame_medico.data).toLocaleString('pt-BR')) + '</strong></p>'
+      + (r.exame_medico.laudo_ok_em ? '<p><strong>✓ Laudo anexado com seu ok</strong> (' + esc(r.exame_medico.laudo ? r.exame_medico.laudo.nome : '') + ').</p>'
+          : '<div class="campo"><label>Anexar laudo do exame médico</label><input type="file" id="laudo" accept=".pdf,.txt,.doc,.docx,.jpg,.jpeg,.png"></div><button onclick="enviarLaudo()">Anexar laudo e dar ok</button><div class="salvo" id="salvoLaudo"></div><p class="erro" id="msgLaudo"></p>')
+      + '</div>' : '')
     + '<div class="card"><h2>Meus documentos</h2>'
     + (docs.length
         ? docs.map(d => '<div class="doc"><div><strong>' + esc(d.nome) + '</strong><br><span class="meta">' + esc(d.tipo || 'documento') + '</span></div>'
@@ -99,6 +123,32 @@ async function carregar(){
     + (r.avisos.length ? '<div class="card"><h2>Avisos registrados</h2>' + r.avisos.map(a => '<p class="meta">' + esc(a.titulo) + ' — ' + esc(a.status) + (a.motivo ? ' (' + esc(a.motivo) + ')' : '') + '</p>').join('') + '</div>' : '')
     + '<div class="topo"><button class="secundario" onclick="voltar()">← Voltar</button>'
     + '<button class="secundario" onclick="sair()">Sair da candidatura</button></div>';
+}
+async function aceitarProposta(){
+  const msg = document.getElementById('msgProposta');
+  if(!document.getElementById('pNormas').checked){ msg.textContent = 'Marque que você está de acordo com as normas da empresa e com a proposta.'; return; }
+  if(!document.getElementById('pLgpd').checked){ msg.textContent = 'Marque o aceite LGPD para aceitar a proposta.'; return; }
+  const r = await fetch('/api/publico/candidato/' + encodeURIComponent(token) + '/proposta/aceitar',
+    { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ concorda_normas: true, concorda_lgpd: true }) }).then(x => x.json()).catch(() => null);
+  if(r && r.sucesso){ mostrarSalvo('salvoProposta', 'Salvo! ' + (r.mensagem || 'Proposta aceita.')); msg.textContent=''; setTimeout(carregar, 900); }
+  else msg.textContent = (r && r.erro) || 'Não foi possível aceitar a proposta.';
+}
+async function completarDocumentacao(){
+  const r = await fetch('/api/publico/candidato/' + encodeURIComponent(token) + '/documentacao/completar',
+    { method:'POST', headers:{'Content-Type':'application/json'}, body: '{}' }).then(x => x.json()).catch(() => null);
+  if(r && r.sucesso){ mostrarSalvo('salvoDocCheck', 'Salvo! ' + (r.mensagem || '')); setTimeout(carregar, 900); }
+  else document.getElementById('msgDocCheck').textContent = (r && r.erro) || 'Não foi possível registrar.';
+}
+async function enviarLaudo(){
+  const arquivo = document.getElementById('laudo').files[0];
+  const msg = document.getElementById('msgLaudo');
+  if(!arquivo){ msg.textContent = 'Escolha o arquivo do laudo para anexar.'; return; }
+  const docs = await lerDocs([arquivo], msg);
+  if(!docs) return;
+  const r = await fetch('/api/publico/candidato/' + encodeURIComponent(token) + '/exame-medico/laudo',
+    { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ documento: docs[0] }) }).then(x => x.json()).catch(() => null);
+  if(r && r.sucesso){ mostrarSalvo('salvoLaudo', 'Salvo! ' + (r.mensagem || '')); msg.textContent=''; setTimeout(carregar, 900); }
+  else msg.textContent = (r && r.erro) || 'Não foi possível anexar o laudo.';
 }
 async function salvarMeusDados(){
   const r = await fetch('/api/publico/candidato/' + encodeURIComponent(token) + '/meus-dados',

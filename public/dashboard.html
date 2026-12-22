@@ -9443,6 +9443,24 @@ function desenharCandidatosRecrutamento(){
       + ((c.banco_talentos && c.banco_talentos.opt_in && c.situacao !== 'banco_talentos') ? '<button class="btn btn-secondary" onclick="bancoTalentosRecrutamento(\'' + c.id + '\')">Enviar ao banco de talentos</button>' : '')
       + '<button class="btn btn-secondary" onclick="notaCandidatoRecrutamento(\'' + c.id + '\')">Adicionar nota</button>'
       + '<button class="btn btn-secondary" onclick="excluirCandidatoRecrutamento(\'' + c.id + '\')">Excluir (LGPD)</button></div>'
+      + '<div class="card" style="margin:12px 0;background:var(--surface-muted,#f4f8ff)"><strong>Proposta de contratação</strong>'
+      + (c.proposta ? '<p class="card-sub">Status: ' + (c.proposta.status === 'aceita' ? '✓ aceita pelo candidato (normas/proposta + LGPD) em ' + escR(String(c.proposta.aceite && c.proposta.aceite.em || '').replace('T',' ').slice(0,16)) : 'aguardando aceite do candidato na área dele') + '</p><p class="card-sub">' + escR(c.proposta.termos).replace(/\n/g,'<br>') + '</p>' : '<p class="card-sub">Escreva os termos, envie e a candidatura move para a etapa <strong>Proposta</strong>. O candidato lê na área dele e aceita com checkbox das normas da empresa/proposta + LGPD.</p>')
+      + '<div class="form-group"><label>Termos da proposta *</label><textarea id="recPropostaTermos-' + c.id + '" rows="4" style="width:100%" placeholder="Ex.: Cargo, jornada, benefícios, normas da empresa…">' + escR(c.proposta ? c.proposta.termos : '') + '</textarea></div>'
+      + '<div class="form-grid"><div class="form-group"><label>Salário (R$)</label><input id="recPropostaSalario-' + c.id + '" type="number" min="0" step="0.01" value="' + (c.proposta && c.proposta.salario !== null && c.proposta.salario !== undefined ? c.proposta.salario : '') + '"></div>'
+      + '<div class="form-group"><label>Data prevista de início</label><input id="recPropostaInicio-' + c.id + '" type="date" value="' + escR(c.proposta ? (c.proposta.data_inicio || '') : '') + '"></div></div>'
+      + '<div class="form-actions"><button class="btn btn-primary" onclick="enviarPropostaRecrutamento(\'' + c.id + '\')">' + (c.proposta ? 'Reenviar proposta' : 'Mover para Proposta e enviar') + '</button></div></div>'
+      + '<div class="card" style="margin:12px 0"><strong>Contratado — documentação, exame e integração</strong>'
+      + '<p class="card-sub">Checklist: marque cada documento <strong>enviada</strong> ou <strong>faltando</strong> e envie — os faltantes vão para o candidato completar na área dele.</p>'
+      + (c.documentacao ? '<p class="card-sub">' + c.documentacao.itens.map(i => (i.status === 'enviada' ? '✓ ' : '✗ faltando: ') + escR(i.nome)).join(' · ') + (c.documentacao.completa_em ? ' — <strong>documentação completa</strong>' : '') + '</p>' : '')
+      + '<div class="form-grid">' + ['RG','CPF','Comprovante de residência','Carteira de trabalho','Título de eleitor','Certificado de escolaridade'].map(nome => { const atual = c.documentacao && c.documentacao.itens.find(i => i.nome === nome); return '<div class="form-group"><label>' + escR(nome) + '</label><select class="recDocItem-' + c.id + '" data-nome="' + escR(nome) + '"><option value="faltando"' + (!atual || atual.status === 'faltando' ? ' selected' : '') + '>Faltando</option><option value="enviada"' + (atual && atual.status === 'enviada' ? ' selected' : '') + '>Enviada</option></select></div>'; }).join('') + '</div>'
+      + '<div class="form-actions"><button class="btn btn-secondary" onclick="enviarDocumentacaoRecrutamento(\'' + c.id + '\')">Enviar checklist ao candidato</button></div>'
+      + '<div class="form-grid"><div class="form-group"><label>Data e horário do exame médico</label><input id="recExameData-' + c.id + '" type="datetime-local"></div></div>'
+      + (c.exame_medico ? '<p class="card-sub">Exame: ' + escR(new Date(c.exame_medico.data).toLocaleString('pt-BR')) + (c.exame_medico.laudo_ok_em ? ' — <strong>laudo anexado com ok do candidato</strong> (' + escR(c.exame_medico.laudo ? c.exame_medico.laudo.nome : '') + ')' : ' — aguardando laudo do candidato') + '</p>' : '')
+      + '<div class="form-actions"><button class="btn btn-secondary" onclick="enviarExameRecrutamento(\'' + c.id + '\')">Enviar data do exame médico</button></div>'
+      + '<div class="form-grid"><div class="form-group"><label>Data da integração</label><input id="recIntegracaoData-' + c.id + '" type="date"></div>'
+      + '<div class="form-group"><label>Horário para comparecer</label><input id="recIntegracaoHora-' + c.id + '" type="time"></div></div>'
+      + (c.integracao ? '<p><strong>✓ Contratado finalizado:</strong> integração ' + escR(c.integracao.data.split('-').reverse().join('/')) + ' às ' + escR(c.integracao.horario) + ', matrícula ' + escR(c.integracao.matricula) + '.</p>' : '<div class="form-actions"><button class="btn btn-primary" onclick="finalizarContratadoRecrutamento(\'' + c.id + '\')">Dar ok e finalizar contratado</button></div>')
+      + '</div>'
       + ((c.notas || []).length ? '<details><summary>Notas do RH (' + c.notas.length + ')</summary>' + c.notas.map(n => '<p class="card-sub">' + escR(String(n.em || '').slice(0,10)) + ' · ' + escR(n.ator && n.ator.nome || '') + ': ' + escR(n.texto) + '</p>').join('') + '</details>' : '')
       + ((c.historico || []).length ? '<details><summary>Histórico</summary>' + c.historico.map(x => '<p class="card-sub">' + escR(String(x.em || '').replace('T',' ').slice(0,16)) + ' · ' + escR(x.detalhe || x.acao) + '</p>').join('') + '</details>' : '')
       + '</div>';
@@ -9603,6 +9621,39 @@ async function agendarEntrevistaRecrutamento(aplicacaoId){
   if(!funcionario || !funcionario.value){ toast('Selecione o funcionário que vai fazer a entrevista.', 'error'); return; }
   const r = await apiPOST('/api/recrutamento/aplicacoes/' + encodeURIComponent(aplicacaoId) + '/agendar-entrevista', { data_entrevista: data.value, funcionario_id: funcionario.value });
   toast(r.mensagem || r.erro || 'Entrevista agendada.', r.sucesso ? 'success' : 'error');
+  if(r.sucesso) renderRecrutamento();
+}
+async function enviarPropostaRecrutamento(id){
+  const termos = document.getElementById('recPropostaTermos-' + id).value.trim();
+  if(!termos){ toast('Escreva os termos da proposta de contratação.', 'error'); return; }
+  const salario = document.getElementById('recPropostaSalario-' + id).value;
+  const r = await apiPOST('/api/recrutamento/candidatos/' + encodeURIComponent(id) + '/proposta', {
+    termos, salario: salario === '' ? null : Number(salario),
+    data_inicio: document.getElementById('recPropostaInicio-' + id).value || null });
+  toast(r.mensagem || r.erro || 'Proposta enviada.', r.sucesso ? 'success' : 'error');
+  if(r.sucesso) renderRecrutamento();
+}
+async function enviarDocumentacaoRecrutamento(id){
+  const itens = Array.from(document.querySelectorAll('.recDocItem-' + id)).map(sel => ({ nome: sel.dataset.nome, status: sel.value }));
+  const r = await apiPOST('/api/recrutamento/candidatos/' + encodeURIComponent(id) + '/documentacao', { itens });
+  toast(r.mensagem || r.erro || 'Checklist enviado.', r.sucesso ? 'success' : 'error');
+  if(r.sucesso) renderRecrutamento();
+}
+async function enviarExameRecrutamento(id){
+  const data = document.getElementById('recExameData-' + id).value;
+  if(!data){ toast('Informe a data e o horário do exame médico.', 'error'); return; }
+  const r = await apiPOST('/api/recrutamento/candidatos/' + encodeURIComponent(id) + '/exame-medico', { data_exame: data });
+  toast(r.mensagem || r.erro || 'Data do exame enviada.', r.sucesso ? 'success' : 'error');
+  if(r.sucesso) renderRecrutamento();
+}
+async function finalizarContratadoRecrutamento(id){
+  const data = document.getElementById('recIntegracaoData-' + id).value;
+  const horario = document.getElementById('recIntegracaoHora-' + id).value;
+  if(!data || !horario){ toast('Informe a data da integração e o horário para comparecer.', 'error'); return; }
+  if(!confirm('Dar ok e finalizar a contratação? O candidato vê data, horário e matrícula na área dele.')) return;
+  const r = await apiPOST('/api/recrutamento/candidatos/' + encodeURIComponent(id) + '/finalizar-contratado', { data_integracao: data, horario });
+  if(r.sucesso && r.contratacao) alert(r.mensagem + '\n\nMatrícula: ' + r.contratacao.matricula + '\nSenha temporária (mostrada uma vez): ' + r.contratacao.senha_temporaria);
+  else toast(r.mensagem || r.erro || 'Contratado finalizado.', r.sucesso ? 'success' : 'error');
   if(r.sucesso) renderRecrutamento();
 }
 async function liberarRhRecrutamento(){
