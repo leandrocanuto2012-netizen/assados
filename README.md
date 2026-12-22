@@ -26,10 +26,23 @@ Importante, para não confundir: o piloto **não é cliente pagante nem caso de 
 - `/login.html` — acesso ao ERP e à diretoria de grupo, com matrícula e senha
 - `/criar-conta.html` — **Participe do piloto grátis**: cadastro público de nova empresa, sem cartão
 
-## Estado em 2026-12-21
+## Índice
+
+- [Projeto piloto](#projeto-piloto--e-a-razão-dele) · [Estado em 2026-12-22](#estado-em-2026-12-22) · [Grupo LcAdvisory](#grupo-lcadvisory) · [Como a plataforma se organiza](#como-a-plataforma-se-organiza) · [Grupos de empresas e diretoria](#grupos-de-empresas-e-diretoria)
+- [Recursos do sistema](#recursos-do-sistema) · [Instalação limpa](#instalação-limpa) · [Tecnologias](#tecnologias) · [Executar localmente](#executar-localmente) · [Testes](#testes) · [Configuração do ambiente](#configuração-do-ambiente)
+- [Supabase e migrações](#supabase-e-migrações) · [Segurança](#segurança-e-recuperação-de-acesso) · [Backups](#backups) · [Deploy](#deploy) · [Piloto grátis e planos](#piloto-grátis-e-planos)
+- [Ponte autorizada com o EDRAS 360°](#ponte-autorizada-com-o-edras-360) · [Conector para IAs](#conector-para-ias-e-ferramentas) · [PWA](#aplicativo-instalável-no-celular-pwa) · [Estrutura do repositório](#estrutura-do-repositório)
+- [Limites conhecidos](#limites-conhecidos) · [Roteiro](#roteiro) · [Escopo e integrações](#escopo-e-integrações) · [Licenciamento comercial](#licenciamento-comercial) · [Módulos por segmento](#módulos-por-segmento-e-liberação-do-administrador-2026-12-17) · [Fiscal IBS/CBS](#fiscal--reforma-tributária-ibscbs--normativa-antiga-ativo)
+
+## Estado em 2026-12-22
 
 Estado consolidado da plataforma em produção (https://assados.onrender.com), substituindo os registros de estado de dias anteriores. O detalhe técnico de cada área continua nas seções próprias deste README.
 
+- **Base limpa para o piloto (2026-12-22):** a limpeza total da plataforma foi executada pelo dono e conferida ao vivo — a **Casa de Assados (empresa nº 1) preservada** e as empresas de teste antigas removidas, sem tocar em login, dados e módulos do cliente atual. A próxima empresa real do piloto (panificadora conhecida) entra por cadastro limpo, com questionário técnico de visita já preparado; esse cadastro também prova a gravação de configuração/ponte de empresa nova depois da `sql/23`.
+- **`sql/23` rodada em produção (2026-12-22):** a migração de chaves compostas por empresa (`sql/23-multinegocio-chaves.sql`, idempotente) foi executada de novo no Supabase do ERP pelo dono; o sistema seguiu saudável com a Assados nº 1 intacta. Rodar a migração não prova sozinho o cadastro limpo da próxima empresa — isso fecha na implantação do piloto.
+- **Financeiro — Banco / BACEN / IRPF / Livro / LGPD (2026-12-22):** o menu Financeiro ganhou a área com 7 abas — Conector Banco, BACEN/SCR & Registrato, IRPF & Carteira, Recebíveis, Livro Eletrônico, Termo & Auditoria LGPD e Conector IA & Ferramentas — reaproveitando Carteira LcA, Contas a Receber, Notas/Contabilidade e o Conector IA, sem duplicar função. Sem consentimento LGPD nada sensível grava, arquivo sensível não sobe (só nome/resumo) e nenhum valor/status é inventado sem conta conectada. Falta a conferência visual logada do dono.
+- **Master fora dos ERPs (2026-12-22):** o menu do Master fora das empresas ganhou **Contratos de adesão** (EDRAS) e **Outlook**; **Meeting do Master só aparece/habilita dentro de ERP autorizado** — fora de empresa, nem aparece.
+- **Ponte conferida dos dois lados (2026-12-22):** visão de grupos e base de conhecimento do bot abriram no admin do EDRAS sem erro de segredo, depois do ajuste que corta espaço/quebra nas pontas do segredo da ponte nos dois sistemas. Sem autorização da empresa, continua sem compartilhar nada.
 - **Administrador Master com identidade própria:** o Master é uma identidade da plataforma, fora de qualquer empresa — não é o ADM da Assados Nobre nem de outra empresa cliente, que são empresas comuns com acesso só ao próprio ERP. Fora das empresas, o painel do Master é um **dashboard próprio**: empresas cadastradas (número, nome, segmento, online/última atividade, plano e se o suporte está liberado), grupos, busca, acessos ao site e conversão, além de cadastrar empresa nova e editar/excluir empresa e grupo. Não há menu operacional nem cadastros (cliente, fornecedor, funcionário) fora de uma empresa: clicando numa empresa, o Master entra no painel dela, com as abas daquela empresa, e o botão **Voltar ao dashboard master** sai do contexto e retorna ao dashboard geral.
 - **Liberação da empresa obrigatória para o Master (LGPD/suporte):** sem liberação ativa do ADM da empresa, o Master **não entra, não lê, não grava e não exclui** empresa/grupo — recusa no servidor, enxergando só os metadados do dashboard. O Master pede a liberação por comunicado interno no painel da empresa (e-mail só é marcado como enviado com SMTP configurado; sem SMTP fica registrado como não enviado, sem fingir); a empresa libera/revoga em Configurações e revogar corta o acesso na hora. Cada gravação do Master dentro de uma empresa pede a senha dele e grava auditoria de quem, onde e quando. Ao sair da empresa, o log do que o Master fez é enviado ao ADM dela por comunicado interno (“administrador entrou e fez isso”) e a **liberação é revogada automaticamente**.
 - **Segmento travado para todos, inclusive o Master:** a primeira seleção do segmento é livre; depois de definido, não muda mais — nem pelo ADM da empresa, nem pelo Master. Quem precisar de outro segmento abre outra conta. A trava vale no servidor (Configurações, primeiro acesso e módulos, inclusive limpar o campo) e o campo aparece desabilitado na tela, com a explicação. O **menu é recalculado pelo segmento vigente** no servidor: seleção antiga ou permissão antiga não ressuscita módulo de outro segmento (padaria não mostra papelaria).
@@ -55,11 +68,12 @@ Estado consolidado da plataforma em produção (https://assados.onrender.com), s
 - **Segurança:** protocolos apresentados no site em alto nível (40 mecanismos) — senha com hash, verificação em duas etapas, isolamento entre empresas, autorização do administrador na hora, auditoria e LGPD — com `SECURITY.md` real e reporte responsável privado, sem expor vulnerabilidade. Monitoria de unidades da Segurança Corporativa liga/desliga com confirmação de senha e estado gravado no banco por empresa.
 - **Domínio próprio e e-mail do funcionário:** a empresa pode cadastrar domínio próprio, que entra como pedido pendente para o Master cadastrar no provedor e autorizar com senha (empresa comum não se auto-autoriza); funcionário cadastrado ganha e-mail fixo gerado pelo servidor no domínio da empresa, somente leitura e sem troca/apagamento posterior.
 
-### Pendências honestas (2026-12-21)
+### Pendências honestas (2026-12-22)
 
 - **Certificado A1 real e comunicação com a SEFAZ ficam para depois, por decisão do Leandro:** o campo de importar/validar o A1 está pronto, mas importar o certificado real, assinar e transmitir/homologar na SEFAZ (NF-e/NFC-e/NFS-e/CT-e) ainda não estão ativos — até lá o XML fica gerado aguardando transmissão, sem fingir autorização.
 - **Contador precisa validar o enquadramento fiscal:** categorias de redução da LC 214, alíquota de referência e enquadramento por CNAE/regime estão parametrizados e marcados para confirmação do contador antes de valer para recolhimento real.
-- **Conferência visual logada:** o novo dashboard Master, o cartão de identidade em Configurações e os campos de chave da Carteira LcA aguardam a conferência do Leandro logado para fechar; endpoints e telas estão publicados e testados. Saldo/extrato/cobranças reais da carteira dependem de conectar as contas Cora/Asaas/InfinitePay com as chaves oficiais de cada empresa.
+- **Conferência visual logada:** o dashboard Master, o cartão de identidade em Configurações, os campos de chave da Carteira LcA e a área Financeiro → Banco/BACEN/IRPF/Livro/LGPD aguardam a conferência do dono logado para fechar; endpoints e telas estão publicados e testados. Saldo/extrato/cobranças reais da carteira dependem de conectar as contas Cora/Asaas/InfinitePay com as chaves oficiais de cada empresa.
+- **Piloto panificadora:** visita técnica e questionário preenchido ainda faltam para definir módulos/usuários e cadastrar a empresa limpa; cabeçalho da loja aguardando aprovação da padaria antes de ir ao site.
 
 ## Grupo LcAdvisory
 
@@ -132,7 +146,7 @@ Empresas podem formar um grupo econômico sem perder o isolamento operacional:
 
 - **Operação e vendas:** dashboard, caixa/PDV, comandas por mesa, pedidos/encomendas, eventos e vendas.
 - **Produtos e produção:** catálogo, estoque total e por unidade, insumos, receitas, fichas técnicas, controle de produção e ordens.
-- **Financeiro:** contas a pagar e receber, tesouraria e bancos, fluxo de caixa, remessas, relatórios e baixa autenticada pelo caixa.
+- **Financeiro:** contas a pagar e receber, tesouraria e bancos, fluxo de caixa, remessas, relatórios, baixa autenticada pelo caixa, **Carteira LcA** (Cora/Asaas/InfinitePay com chave do ADM) e **Banco / BACEN / IRPF / Livro / LGPD** (Conector Banco, BACEN/SCR & Registrato, IRPF & Carteira, Recebíveis, Livro Eletrônico, Termo & Auditoria LGPD e Conector IA — sem consentimento nada sensível grava e sem conta conectada nenhum valor é inventado).
 - **Pessoas e unidades:** funcionários, cargos e salários, permissões, ponto eletrônico, férias, documentos de RH e folha de pagamento com INSS, IRRF e FGTS.
 - **Relacionamento:** clientes, fidelidade, CRM, chamados e checklists.
 - **Comunicação interna:** meeting com reuniões, mensagens, recados para usuários offline e presença.
@@ -185,6 +199,17 @@ O servidor usa a porta definida em `PORT`; se ela não estiver definida, inicia 
 
 O modo sem Supabase usa armazenamento local e pode criar dados de demonstração. Ele serve apenas para desenvolvimento e avaliação. **Não use credenciais de demonstração em produção**; defina senhas individuais e fortes para cada usuário.
 
+## Testes
+
+Os testes ficam em `testes/*.test.js` (unitários e de API, só com dados fictícios locais) e rodam com o test runner do próprio Node — não há script `npm test`:
+
+```bash
+node --test testes/assinatura-unit.test.js   # um arquivo
+node --test testes/                          # a pasta inteira
+```
+
+Teste verde não substitui a conferência logada na tela: função nova só fecha depois de abrir o caminho real (empresa do segmento, cargo, master dentro/fora da empresa) como o usuário abre, sem quebrar o que já funciona para o cliente atual.
+
 ## Configuração do ambiente
 
 Configure as variáveis no ambiente de execução, como o Render, ou em um arquivo `.env` local que não seja versionado.
@@ -207,6 +232,11 @@ Configure as variáveis no ambiente de execução, como o Render, ou em um arqui
 | `PLATAFORMA_ADMIN_MATRICULAS` | Matrículas (separadas por vírgula) com acesso à tela Empresas e Assinaturas; `ADMIN_EMAIL` também libera |
 | `PONTE_EDRAS_SECRET` | Segredo compartilhado da ponte com o EDRAS 360° (o mesmo valor nos dois servidores); sem ele, a ponte responde 503 e nada é lido |
 | `DOIS_FATORES_CHAVE` | Opcional: chave dedicada para cifrar os segredos TOTP da verificação em 2 etapas (AES-256-GCM). Sem ela, usa a `SUPABASE_KEY` do servidor. Não troque depois que usuários ativarem |
+| `WHATSAPP_WEBHOOK_TOKEN` | Token que autentica o webhook de WhatsApp; sem ele, o webhook aceita sem autenticação e só avisa no log — defina no servidor e no provedor |
+| `INFINITEPAY_HANDLE`, `INFINITEPAY_API_KEY`, `INFINITEPAY_WEBHOOK_TOKEN` | Conta InfinitePay da plataforma/Carteira LcA (vendas da maquininha/link entram por webhook autenticado); sem elas, a carteira mostra “sem conta conectada”, sem valor inventado |
+| `ASAAS_API_KEY`, `CORA_CLIENT_ID`, `CORA_CERTIFICADO` | Contas Asaas/Cora da Carteira LcA quando conectadas pelo ambiente; a chave por empresa também pode ser cadastrada na tela pelo ADM (mascarada e cifrada) |
+| `CONECTOR_WEBHOOK_CHAVE` | Chave que cifra os segredos dos webhooks do Conector IA (sem ela, usa a `SUPABASE_KEY` do servidor) |
+| `INSTANCIA_UNICA_ESTRITA` | Com `1`, segunda instância do servidor recusa escritas com 503 (ver “Persistência confirmada e instância única”) |
 
 Use tokens aleatórios, fortes e diferentes para `ADMIN_RECOVERY_TOKEN` e `BACKUP_ADMIN_TOKEN`. Não coloque chaves, senhas ou tokens no código do navegador, no Git ou em documentação pública.
 
@@ -232,7 +262,7 @@ As migrações ficam na pasta `sql/`, numeradas. Aplique-as no SQL Editor do pro
 16. [sql/20-painel-usuario-atalhos.sql](sql/20-painel-usuario-atalhos.sql) — atalhos escolhidos pelo usuário no painel.
 17. [sql/21-meeting-ponto.sql](sql/21-meeting-ponto.sql) — meeting, presença, mensagens e ponto.
 18. [sql/22-multinegocio-fundacao.sql](sql/22-multinegocio-fundacao.sql) — fundação multinegócios e isolamento por empresa.
-19. [sql/23-multinegocio-chaves.sql](sql/23-multinegocio-chaves.sql) — chaves compostas por empresa. **Pendência de produção:** rode este arquivo no SQL Editor do Supabase **do ERP** (idempotente); até rodar, gravação de configuração de empresa diferente da empresa 1 pode responder erro limpo (503) em vez de sobrescrever outra empresa — comportamento seguro intencional.
+19. [sql/23-multinegocio-chaves.sql](sql/23-multinegocio-chaves.sql) — chaves compostas por empresa (idempotente). **Rodada em produção em 2026-12-22** no Supabase do ERP; em base nova, rode no SQL Editor do projeto correto — até rodar, gravação de configuração de empresa diferente da empresa 1 pode responder erro limpo (503) em vez de sobrescrever outra empresa, comportamento seguro intencional.
 20. [sql/25-grupos.sql](sql/25-grupos.sql) — grupos de empresas, regiões e diretoria.
 21. [sql/26-vice-presidente.sql](sql/26-vice-presidente.sql) — papel de vice-presidente na diretoria.
 22. [sql/27-suporte-empresa.sql](sql/27-suporte-empresa.sql) — suporte e descontos de parceiros por empresa.
@@ -242,6 +272,11 @@ As migrações ficam na pasta `sql/`, numeradas. Aplique-as no SQL Editor do pro
 26. [sql/31-fila-persistencia-uuid-fidelidade.sql](sql/31-fila-persistencia-uuid-fidelidade.sql) — fila de persistência e fidelidade por UUID.
 27. [sql/32-colunas-venda-estoque.sql](sql/32-colunas-venda-estoque.sql) — colunas extras de venda/estoque (opcional; o código já funciona antes dela).
 28. [sql/33-assinatura.sql](sql/33-assinatura.sql) — cobrança recorrente: colunas `empresas.assinatura_*` e tabela `pagamentos_assinatura` (o código já funciona antes dela, via `configuracoes_sistema`).
+29. [sql/31-bot-config-loja-por-empresa.sql](sql/31-bot-config-loja-por-empresa.sql) e [sql/34-bot-config-schema-real.sql](sql/34-bot-config-schema-real.sql) — configuração do bot/loja por empresa no schema real.
+30. [sql/35-reforma-tributaria-ibs-cbs.sql](sql/35-reforma-tributaria-ibs-cbs.sql) — colunas da Reforma Tributária IBS/CBS (normativa antiga × nova).
+31. [sql/36-diretores-area-grupo.sql](sql/36-diretores-area-grupo.sql) — diretores de área do grupo de empresas.
+32. [sql/37-mov-estoque-datas.sql](sql/37-mov-estoque-datas.sql) — datas de movimentação de estoque (entrada × movimentação); o sistema não trava sem ela.
+33. [sql/38-ponto-folha-cargo.sql](sql/38-ponto-folha-cargo.sql) — ponto ligado à folha proporcional e valor da hora por cargo (rodada em produção em 2026-12-21).
 
 ### Persistência confirmada e instância única
 
@@ -289,7 +324,7 @@ Cada push na `main` publica uma nova versão no Render. O modo com JSON local é
 
 ## Piloto grátis e planos
 
-**Proposta oficial do piloto (2026-12-19):** para as primeiras empresas conhecidas — panificadora, mercearia e restaurante — são **90 dias grátis** com implantação assistida; depois, **R$ 149,90/mês por empresa** no preço de fundador, travado por 12 meses, com hospedagem incluída e suporte de 4 eventos/mês (evento extra R$ 49,90; erro do sistema não conta como evento), em troca de uso diário, retorno dos erros e depoimento se aprovar. O cadastro público é a participação no piloto (sem cartão). Planos por empresa: **Essencial** (empresa única, módulos essenciais e loja online) e **Completo** (filiais, segmentos avançados — vestuário/farmácia/eletrônicos/autopeças — e grupo de empresas/diretoria). Limites são suaves e só recusam criação nova fora do plano, com mensagem clara; empresa sem plano definido não perde nada.
+**Proposta oficial do piloto (2026-12-19):** para as primeiras empresas conhecidas — panificadora, mercearia e restaurante — são **90 dias grátis** com implantação assistida; depois, **R$ 149,90/mês por empresa** no preço de fundador, travado por 12 meses, com hospedagem incluída e suporte de 4 eventos/mês (evento extra R$ 49,90; erro do sistema não conta como evento), em troca de uso diário, retorno dos erros e depoimento se aprovar. O cadastro público é a participação no piloto (sem cartão). Planos por empresa: **Essencial R$ 79,90/mês** (empresa única, módulos essenciais e loja online) e **Completo R$ 149,90/mês** (filiais, segmentos avançados — vestuário/farmácia/eletrônicos/autopeças — e grupo de empresas/diretoria). O cadastro público tem **trial de 30 dias**; os 90 dias são só do piloto assistido das primeiras empresas conhecidas, não do cadastro público. Limites são suaves e só recusam criação nova fora do plano, com mensagem clara; empresa sem plano definido não perde nada.
 
 Pagamento **via Pix manual**: a tela Assinatura (ADM da empresa) mostra valor e chave da plataforma (`ASSINATURA_PIX_*`), a empresa registra o comprovante e a plataforma confirma na tela Empresas e Assinaturas (allowlist `PLATAFORMA_ADMIN_MATRICULAS` e/ou `ADMIN_EMAIL`), estendendo o vencimento por um mês com auditoria. Carência de 7 dias após o vencimento.
 
@@ -355,57 +390,54 @@ assados/ (LcA-ERP)
 ├── avaliacao-pessoas.js      # avaliação de pessoas (AGP) do RH, nota 1–5 por critério
 ├── bot-vendas.js             # bot de vendas da loja
 ├── bot-whatsapp.js           # serviço do bot WhatsApp (fila e confirmação de envio)
-├── conector-ia.js            # conector para IAs/ferramentas: chaves, escopos, webhooks, auditoria
+├── conector-ia.js            # conector para IAs/ferramentas e porta do agente: chaves, escopos, webhooks, auditoria
 ├── dois-fatores.js           # verificação em 2 etapas no login (TOTP e recuperação)
-├── edras-contabilidade-router.js  # rotas de contabilidade ligadas ao EDRAS
+├── dominio-loja.js           # domínio próprio da loja por empresa (pedido + autorização do Master)
+├── fiscal-reforma.js         # Reforma Tributária IBS/CBS + normativa antiga
+├── funcionario-email.js      # e-mail fixo do funcionário no domínio da empresa
 ├── gestao-router.js          # rotas de gestão (módulos administrativos)
 ├── impostos-estimador.js     # estimativa de impostos
+├── master-indicadores.js     # indicadores do dashboard do Administrador Master
+├── modulos-dependencias.js   # catálogo de módulos por segmento e dependências
 ├── notificacoes.js           # notificações ao ADM: opt-in, canais, eventos e anti-spam
 ├── permissoes.js             # autenticação, sessões e permissões empresa/unidade/grupo
 ├── persistencia.js           # escrita confirmada no banco, fila com retry e exclusão real
 ├── ponte-edras.js            # ponte autorizada com o EDRAS 360°: diagnóstico + movimentações do dia (opt-in/LGPD)
 ├── pwa-icons.js              # ícones do aplicativo instalável (PWA)
 ├── recrutamento.js           # vagas, candidatos, testes, banco de talentos e contratação
-├── server-login.js           # entrada do servidor de login
+├── seg-operacao.js           # operação do segmento Segurança Corporativa
 ├── site.html                 # loja online (vitrine por empresa)
 ├── visitas.js                # contador privado de visitas às páginas públicas (sem IP/cookie)
 ├── admin-geral.js            # Administrador Geral da plataforma: metadados das empresas + saúde (sem dado interno)
 ├── testes-basicos.js         # checagens básicas rápidas
-├── package.json              # dependências e scripts Node
+├── package.json              # dependências e scripts Node (start/dev; testes via node --test)
 ├── README.md                 # este documento
 ├── SECURITY.md               # política de segurança
-├── AGENTS.md                 # notas internas do repositório
-├── .gitignore                # arquivos fora do versionamento
-├── docs/                     # guias: cobrança, conector IA, 2 etapas, instalação limpa,
-│                             #   instância única/conflitos e WhatsApp por empresa
-├── middleware/
-│   └── auth.js               # middleware de autenticação
+├── docs/                     # guias: conector IA, 2 etapas, espelho de tributos, instalação limpa,
+│                             #   instância única/conflitos, WhatsApp por empresa e reforma tributária
 ├── public/                   # telas servidas ao navegador
 │   ├── dashboard.html        # painel principal do ERP
 │   ├── erp.html              # página comercial do LcA-ERP
-│   ├── login.html            # tela de login
-│   ├── criar-conta.html      # cadastro público de empresa (trial)
+│   ├── login.html            # tela de login (número da empresa + matrícula + senha)
+│   ├── criar-conta.html      # cadastro público de empresa (piloto/trial)
+│   ├── financeiro-integracoes.js # Financeiro → Banco/BACEN/IRPF/Livro/LGPD
 │   ├── vagas.html            # página pública de vagas da empresa
-│   ├── candidato.html        # área do candidato
 │   ├── teste-candidato.html  # teste/avaliação do candidato por link
+│   ├── foto-candidato.js     # foto do candidato no recrutamento
+│   ├── solicitar-senha.html / solicitacoes-senha.html / trocar-senha.html # recuperação e troca de senha
+│   ├── modulos-gestao.html   # telas de módulos de gestão
+│   ├── edras-estrategico.html # visão estratégica ligada ao EDRAS
 │   ├── termo-adesao.html     # termo de adesão do aplicativo
 │   ├── offline.html          # tela sem conexão do PWA
 │   ├── i18n.js               # dicionário de idiomas PT/EN/ES
 │   ├── voz.js                # operação por voz
 │   ├── pwa.js / sw.js        # instalação do app e service worker (sem cache de dados)
-│   ├── manifest.webmanifest  # manifesto do aplicativo instalável
-│   ├── icons/                # ícones e logos usados nas telas
-│   └── *.html                # telas contábeis/EDRAS, senhas e módulos de gestão
-├── routes/                   # rotas separadas do servidor
-│   ├── auditoria.js          # auditoria
-│   ├── contabil.js           # contabilidade
-│   ├── edras.js              # integração EDRAS
-│   └── unidades.js           # matriz/filiais
+│   └── manifest.webmanifest  # manifesto do aplicativo instalável
 ├── scripts/
 │   └── instalacao-limpa.js   # utilitário de instalação limpa para cliente novo
-├── sql/                      # migrações numeradas do Supabase (01 a 33, rodar em ordem)
-└── testes/                   # testes automatizados unitários e de API por módulo
-    └── *.test.js             # assinatura, atendimento, avaliações, conector, 2 etapas,
+├── sql/                      # migrações numeradas do Supabase (01 a 38, rodar em ordem)
+└── testes/                   # testes automatizados unitários e de API por módulo (node --test)
+    └── *.test.js             # assinatura, atendimento, avaliações, carteira, conector, 2 etapas,
                               #   duplicidade/vazios, grupo, i18n, notificações,
                               #   persistência, ponte, recrutamento, voz, WhatsApp etc.
 ```
@@ -423,7 +455,7 @@ ambiente do servidor (Render) e no cofre seguro.
 - **WhatsApp por empresa:** a configuração é por empresa e o webhook roteia pelo destino (número/instância desconhecido é recusado, nunca cai na empresa 1); o envio direto depende de cada empresa ter credencial própria no provedor. Sem `WHATSAPP_WEBHOOK_TOKEN` no ambiente, o webhook aceita chamadas sem autenticação (só registra aviso no log) — defina o token no servidor e no provedor para aceitar apenas chamadas autenticadas.
 - **Notificações ao ADM (e-mail e celular/WhatsApp):** tela **Notificações** (só ADM da empresa) com opt-in registrado (quem/quando), canais ligáveis separadamente, destino validado (e-mail e celular brasileiro com DDD) e eventos escolhíveis: assinatura vencendo (faixas de 7/3/1 dias), assinatura vencida, conta vencida em aberto e estoque abaixo do mínimo (resumo único por dia, anti-spam) e novo pedido da loja (na hora). Desligar vale imediatamente, inclusive suprimindo o que estava pendente. O registro de cada tentativa é honesto: e-mail só sai com `SMTP_HOST`/`SMTP_USER`/`SMTP_PASS` no ambiente; WhatsApp usa o número da própria empresa (Bot no celular) por uma fila que o serviço do bot (`bot-whatsapp.js`) busca e confirma — só vira "enviado" com a confirmação. Sem canal/transporte, fica "não enviado" com o motivo, nunca fingido. O botão **Enviar teste** usa destino fictício interno e só gera o registro. Configuração, registros e auditoria ficam por empresa em `configuracoes_sistema` (chave `notificacoes`), sem migração; empresa que não ativar fica idêntica.
 - **Cobrança aguardando configuração:** planos e telas estão no ar em modo aviso; para a tela Assinatura mostrar a chave Pix e a área da plataforma abrir, defina `ASSINATURA_PIX_CHAVE`/`ASSINATURA_PIX_NOME` e `PLATAFORMA_ADMIN_MATRICULAS` e/ou `ADMIN_EMAIL` no ambiente do servidor. Backups automáticos só rodam com `BACKUP_ENABLED=true`.
-- **Pendências honestas (atualizado em 2026-12-17):** rodar `sql/23-multinegocio-chaves.sql` no Supabase **do ERP** (ver “Supabase e migrações”); a categoria exibida na loja de uma empresa do segmento Segurança Corporativa ainda pode vir como “Restaurante e Delivery” em vez de seguir o segmento; a aba única de Segurança Corporativa pode mostrar contadores com dados de demonstração em empresa de teste; o conteúdo/limites finais de cada plano comercial ainda estão em definição; A confirmação por senha da exclusão foi corrigida no código (senha enviada nos dois canais ao servidor); a limpeza dos itens de teste e a conferência ao vivo seguem como verificação pendente.
+- **Pendências honestas (atualizado em 2026-12-22):** a `sql/23-multinegocio-chaves.sql` foi rodada em produção em 2026-12-22 (ver “Supabase e migrações”) e a limpeza total da plataforma foi executada e conferida, restando a Assados nº 1 preservada; a categoria exibida na loja de uma empresa do segmento Segurança Corporativa ainda pode vir como “Restaurante e Delivery” em vez de seguir o segmento; a aba única de Segurança Corporativa pode mostrar contadores com dados de demonstração em empresa de teste; conferências visuais logadas (dashboard Master, cartão da empresa, Carteira LcA, Financeiro Banco/BACEN) e a visita do piloto panificadora seguem pendentes do dono.
 - Catálogo de aplicação veicular de autopeças é manual (sem importação de catálogo de montadoras); a garantia da peça é registrada após a venda, não automaticamente no PDV.
 
 ## Roteiro
