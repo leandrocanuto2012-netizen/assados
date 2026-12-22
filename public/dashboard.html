@@ -14746,11 +14746,12 @@ async function renderPadEstoque(tipo){
   <div class="card" style="margin-bottom:12px"><h3 style="margin:0 0 8px">Estoques</h3>
     <div id="padEstTiposLista">
       ${tipos.map(t=>{const sel=filtroAtual===t.codigo;return `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:8px 4px;border-top:1px solid var(--border,#ddd);${sel?'font-weight:600':''}">
-        <label style="display:inline-flex;gap:8px;align-items:center;min-width:230px;cursor:pointer"><input type="checkbox" ${sel?'checked':''} onchange="padEstSelecionarTipo('${t.codigo}',this.checked)"> ${escaparHtmlIntegracao(t.nome)}${t.responsavel&&t.responsavel.nome?` <small>(responsável: ${escaparHtmlIntegracao(t.responsavel.nome)})</small>`:''}</label>
+        <label style="display:inline-flex;gap:8px;align-items:center;min-width:230px;cursor:pointer"><input type="checkbox" ${sel?'checked':''} onchange="padEstSelecionarTipo('${t.codigo}',this.checked)"> ${escaparHtmlIntegracao(t.nome)}${t.responsavel&&t.responsavel.nome?` <small>(responsável: ${escaparHtmlIntegracao(t.responsavel.nome)}${t.suplente&&t.suplente.nome?' · suplente: '+escaparHtmlIntegracao(t.suplente.nome):''})</small>`:''}</label>
         <span style="display:${sel?'inline-flex':'none'};gap:6px;flex-wrap:wrap">
           <button class="btn btn-sm" style="min-height:36px" onclick="renderPadEstoque('${t.codigo}')">Consultar</button>
           <button class="btn btn-sm" style="min-height:36px" onclick="padEstoqueEditarTipo('${t.codigo}','${escaparHtmlIntegracao(t.nome)}')">Editar</button>
           <button class="btn btn-sm" style="min-height:36px" onclick="padEstoqueMovimentarTipo('${t.codigo}')">Movimentar</button>
+          <button class="btn btn-sm" style="min-height:36px" title="Responsável delega um suplente para ausência" onclick="padEstoqueDelegarSuplente('${t.codigo}','${escaparHtmlIntegracao(t.nome)}')">Suplente</button>
           ${t.codigo==='geral'?'':`<button class="btn btn-sm btn-danger" style="min-height:36px" title="Excluir só zerado/sem itens" onclick="padEstoqueExcluirTipo('${t.codigo}','${escaparHtmlIntegracao(t.nome)}')">Excluir</button>`}
         </span>
       </div>`;}).join('')}
@@ -14759,7 +14760,7 @@ async function renderPadEstoque(tipo){
       <label>Criar estoque novo<br><input id="padEstNovoNome" placeholder="Ex.: Material, Limpeza, Freezer" style="min-height:44px;min-width:240px"></label>
       <label>Responsável do estoque (definido pelo ADM)<br><select id="padEstNovoResponsavel" style="min-height:44px;min-width:220px"><option value="">Sem responsável definido</option></select></label>
       <button class="btn btn-primary" style="min-height:44px" onclick="padEstoqueCriarTipo()">Criar estoque</button>
-      <small>Aparece no menu Estoque na hora. O responsável confirma/recusa os recebimentos deste estoque.</small>
+      <small>Aparece no menu Estoque na hora. Só o responsável aceita e movimenta este estoque — ele pode delegar um suplente para ausência no botão Suplente.</small>
     </div>
     <div style="display:${filtroAtual==='venda'?'flex':'none'};gap:8px;flex-wrap:wrap;align-items:end;margin-top:12px">
       <label>Montar vitrine do site<br><select id="padEstSite" style="min-height:44px">${tipos.filter(t=>t.codigo!=='geral'&&t.codigo!=='padaria').map(t=>`<option value="${t.codigo}"${t.codigo===(window._estoqueSiteCache||'venda')?' selected':''}>${escaparHtmlIntegracao(t.nome)}</option>`).join('')}</select></label>
@@ -14897,6 +14898,16 @@ async function padEstoqueEditarTipo(codigo,nomeAtual){
   const r=await apiPOST('/api/producao/estoque/tipos/editar',corpo);
   if(r&&r.sucesso){ _tiposEstoqueCache=r.tipos||null; toast(r.mensagem||'Estoque editado.'); await atualizarMenuEstoquesDinamicos(); renderPadEstoque(codigo); }
   else toast((r&&r.erro)||'Não foi possível editar o estoque.','error');
+}
+async function padEstoqueDelegarSuplente(codigo,nome){
+  const atual=((_tiposEstoqueCache||[]).find(t=>t.codigo===codigo)||{});
+  const mat=prompt('Matrícula do suplente do '+nome+' (na ausência do responsável, ele aceita e movimenta este estoque). Deixe em branco para remover o suplente'+(atual.suplente&&atual.suplente.nome?' atual ('+atual.suplente.nome+')':'')+':',atual.suplente&&atual.suplente.matricula?atual.suplente.matricula:'');
+  if(mat===null) return;
+  const senha=await pedirSenhaConfirmacaoCrud('Digite sua senha para confirmar a delegação do suplente do '+nome+'.');
+  if(!senha){ toast('Delegação cancelada: senha não informada.','error'); return; }
+  const r=await apiPOST('/api/producao/estoque/tipos/suplente',{codigo,suplente_matricula:String(mat).trim(),senha_usuario:senha});
+  if(r&&r.sucesso){ _tiposEstoqueCache=r.tipos||null; toast(r.mensagem||'Suplente delegado.'); renderPadEstoque(codigo); }
+  else toast((r&&r.erro)||'Não foi possível delegar o suplente.','error');
 }
 function padEstoqueMovimentarTipo(codigo){
   padEstAba('movimentacao');

@@ -203,3 +203,58 @@ test('recebimento: responsavel definido pelo ADM confirma; recusar estorna para 
   assert.equal((await api('/api/remessas/receber',{method:'POST',token,body:{codigo:rem2.json.codigo,assinatura_recebedor:'Resp Filial'}})).json.sucesso,true);
   assert.equal((await api('/api/remessas/recusar',{method:'POST',token,body:{codigo:rem2.json.codigo,motivo_recusa:'indisponivel',senha_usuario:SENHA}})).status,409);
 });
+
+test('suplente: so responsavel aceita/movimenta; delega suplente para ausencia', async () => {
+  const emp=await empresaNova('Padaria Suplente','sup@exemplo.com','ADM-SUP');
+  const {token}=emp;
+  await api('/api/ti/horario-acesso',{method:'POST',token,body:{ativo:false,inicio:'07:00',fim:'19:00',dias:[0,1,2,3,4,5,6]}});
+  const criaFunc=async(nome,matricula,role,nivel)=>api('/api/funcionarios/salvar',{method:'POST',token,body:{nome,matricula,senha:SENHA,role,cargo:role,nivel_permissao:nivel,salario_base:2000}});
+  assert.equal((await criaFunc('Resp Geral','RESP-GERAL','estoquista',2)).json.sucesso,true);
+  assert.equal((await criaFunc('Suplente Geral','SUP-GERAL','estoquista',2)).json.sucesso,true);
+  assert.equal((await criaFunc('Gerente Fora','GER-FORA','gerente',5)).json.sucesso,true);
+  const loginFunc=async(matricula)=>{const l=await api('/api/login',{method:'POST',body:{nome_empresa:String(emp.id),matricula,senha:SENHA}});assert.ok(l.json.token,matricula);return l.json.token;};
+  const tokenResp=await loginFunc('RESP-GERAL');
+  const tokenSup=await loginFunc('SUP-GERAL');
+  const tokenGer=await loginFunc('GER-FORA');
+  assert.equal((await api('/api/producao/estoque/tipos/editar',{method:'POST',token,body:{codigo:'geral',responsavel_matricula:'RESP-GERAL'}})).json.sucesso,true);
+  const prod=await api('/api/producao/estoque/produto',{method:'POST',token,body:{nome:'Presunto Sup',estoque_tipo:'geral',qtd:10,unidade:'kg',nf_entrada:'NF-SUP-1',data_compra:'2026-12-20',senha_usuario:SENHA}});
+  assert.equal(prod.json.sucesso,true,JSON.stringify(prod.json));
+  const pid=prod.json.produto.id;
+  const saldo=async()=>{const loc=await api('/api/producao/estoque/localizacao',{token});const it=loc.json.itens.find(i=>i.nome==='Presunto Sup');return{geral:it.estoques.geral||0,balcao:it.estoques.balcao||0};};
+  // Gerente que nao e responsavel nao movimenta o geral (403, nada sai).
+  assert.equal((await api('/api/producao/estoque/transferir',{method:'POST',token:tokenGer,body:{produto_id:pid,de:'geral',para:'balcao',qtd:2,senha_usuario:SENHA}})).status,403);
+  assert.deepEqual(await saldo(),{geral:10,balcao:0});
+  // Suplente antes de delegado tambem nao movimenta.
+  assert.equal((await api('/api/producao/estoque/transferir',{method:'POST',token:tokenSup,body:{produto_id:pid,de:'geral',para:'balcao',qtd:2,senha_usuario:SENHA}})).status,403);
+  // Delegar: gerente nao delega; responsavel sem senha nao; suplente=responsavel 400; inexistente 404.
+  assert.equal((await api('/api/producao/estoque/tipos/suplente',{method:'POST',token:tokenGer,body:{codigo:'geral',suplente_matricula:'SUP-GERAL',senha_usuario:SENHA}})).status,403);
+  assert.equal((await api('/api/producao/estoque/tipos/suplente',{method:'POST',token:tokenResp,body:{codigo:'geral',suplente_matricula:'SUP-GERAL'}})).status,403);
+  assert.equal((await api('/api/producao/estoque/tipos/suplente',{method:'POST',token:tokenResp,body:{codigo:'geral',suplente_matricula:'RESP-GERAL',senha_usuario:SENHA}})).status,400);
+  const supInex=await api('/api/producao/estoque/tipos/suplente',{method:'POST',token:tokenResp,body:{codigo:'geral',suplente_matricula:'NAO-EXISTE',senha_usuario:SENHA}});
+  assert.equal(supInex.status,404,JSON.stringify(supInex.json));
+  const delega=await api('/api/producao/estoque/tipos/suplente',{method:'POST',token:tokenResp,body:{codigo:'geral',suplente_matricula:'SUP-GERAL',senha_usuario:SENHA}});
+  assert.equal(delega.json.sucesso,true,JSON.stringify(delega.json));
+  assert.equal(delega.json.estoque.suplente.matricula,'SUP-GERAL');
+  assert.equal(delega.json.estoque.suplente.delegado_por.matricula,'RESP-GERAL');
+  // Suplente movimenta o geral; gerente continua barrado.
+  const tr=await api('/api/producao/estoque/transferir',{method:'POST',token:tokenSup,body:{produto_id:pid,de:'geral',para:'balcao',qtd:3,senha_usuario:SENHA}});
+  assert.equal(tr.json.sucesso,true,JSON.stringify(tr.json));
+  assert.deepEqual(await saldo(),{geral:7,balcao:0});
+  // Aceitar de volta no geral: responsavel do balcao e o ADM (sem responsavel
+  // definido no balcao, gerente aceita); define responsavel+suplente no balcao
+  // e o suplente aceita, gerente nao.
+  assert.equal((await api('/api/producao/estoque/tipos/editar',{method:'POST',token,body:{codigo:'balcao',responsavel_matricula:'RESP-GERAL'}})).json.sucesso,true);
+  assert.equal((await api('/api/producao/estoque/tipos/suplente',{method:'POST',token,body:{codigo:'balcao',suplente_matricula:'SUP-GERAL',senha_usuario:SENHA}})).json.sucesso,true);
+  assert.equal((await api('/api/producao/estoque/recebimentos/confirmar',{method:'POST',token:tokenGer,body:{codigo:tr.json.recebimento.codigo,senha_usuario:SENHA}})).status,403);
+  const conf=await api('/api/producao/estoque/recebimentos/confirmar',{method:'POST',token:tokenSup,body:{codigo:tr.json.recebimento.codigo,senha_usuario:SENHA}});
+  assert.equal(conf.json.sucesso,true,JSON.stringify(conf.json));
+  assert.deepEqual(await saldo(),{geral:7,balcao:3});
+  // Remover suplente: volta a so o responsavel movimentar.
+  const remove=await api('/api/producao/estoque/tipos/suplente',{method:'POST',token:tokenResp,body:{codigo:'geral',suplente_matricula:'',senha_usuario:SENHA}});
+  assert.equal(remove.json.sucesso,true,JSON.stringify(remove.json));
+  assert.equal(remove.json.estoque.suplente,null);
+  assert.equal((await api('/api/producao/estoque/transferir',{method:'POST',token:tokenSup,body:{produto_id:pid,de:'geral',para:'balcao',qtd:1,senha_usuario:SENHA}})).status,403);
+  const trResp=await api('/api/producao/estoque/transferir',{method:'POST',token:tokenResp,body:{produto_id:pid,de:'geral',para:'balcao',qtd:1,senha_usuario:SENHA}});
+  assert.equal(trResp.json.sucesso,true,JSON.stringify(trResp.json));
+  assert.deepEqual(await saldo(),{geral:6,balcao:3});
+});

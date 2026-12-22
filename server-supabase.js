@@ -14677,13 +14677,21 @@ function responsaveisEstoque(req) {
   const mapa = lerJSONConfig('estoques_responsaveis', {}, empresaIdDe(req)) || {};
   return (mapa && typeof mapa === 'object' && !Array.isArray(mapa)) ? mapa : {};
 }
+// Suplente do responsavel (Leandro 21/12): so o responsavel aceita e
+// movimenta o estoque dele, podendo delegar um suplente para ausencia.
+function suplentesEstoque(req) {
+  const mapa = lerJSONConfig('estoques_suplentes', {}, empresaIdDe(req)) || {};
+  return (mapa && typeof mapa === 'object' && !Array.isArray(mapa)) ? mapa : {};
+}
 function tiposEstoque(req) {
   const excluidos = estoquesPadraoExcluidos(req);
   const nomes = lerJSONConfig('estoques_nomes_editados', {}, empresaIdDe(req)) || {};
   const responsaveis = responsaveisEstoque(req);
+  const suplentes = suplentesEstoque(req);
   return [...ESTOQUES_PADRAO.filter(e => !excluidos.includes(e.codigo)), ...estoquesDinamicos(req)]
     .map(e => ({ ...e, ...(nomes[e.codigo] ? { nome: nomes[e.codigo] } : {}),
-      responsavel: responsaveis[e.codigo] || e.responsavel || null }));
+      responsavel: responsaveis[e.codigo] || e.responsavel || null,
+      suplente: suplentes[e.codigo] || null }));
 }
 // Responsavel de cada estoque e definido pelo ADMINISTRADOR ao cadastrar
 // o estoque (Leandro 21/12): quem confirma/recusa o recebimento no destino.
@@ -14705,6 +14713,28 @@ function salvarResponsavelEstoque(req, codigo, responsavel) {
   const mapa = responsaveisEstoque(req);
   if (responsavel) mapa[codigo] = responsavel; else delete mapa[codigo];
   salvarJSONConfig('estoques_responsaveis', mapa, empresaIdDe(req));
+}
+function resolverSuplenteEstoque(req, b) {
+  const tem = b && (Object.prototype.hasOwnProperty.call(b, 'suplente_matricula')
+    || Object.prototype.hasOwnProperty.call(b, 'suplente_id'));
+  if (!tem) return { informado: false, suplente: null };
+  const mat = String((b && b.suplente_matricula) || '').trim();
+  const id = String((b && b.suplente_id) || '').trim();
+  if (!mat && !id) return { informado: true, suplente: null };
+  const f = daEmpresa(req, DB.funcionarios || []).find(x => x.status !== 'INATIVO'
+    && ((id && String(x.id) === id) || (mat && String(x.matricula || '').toLowerCase() === mat.toLowerCase())));
+  if (!f) return { informado: true, erro: [404, 'Suplente não encontrado nesta empresa — escolha um funcionário cadastrado.'] };
+  return { informado: true, suplente: { id: f.id, matricula: f.matricula || '', nome: f.nome || '' } };
+}
+function salvarSuplenteEstoque(req, codigo, suplente, delegadoPor) {
+  const mapa = suplentesEstoque(req);
+  if (suplente) mapa[codigo] = { ...suplente, delegado_por: delegadoPor || null, delegado_em: agora() };
+  else delete mapa[codigo];
+  salvarJSONConfig('estoques_suplentes', mapa, empresaIdDe(req));
+}
+function mesmaPessoaEstoque(u, pessoa) {
+  return !!pessoa && ((pessoa.matricula && String((u || {}).matricula || '').toLowerCase() === String(pessoa.matricula).toLowerCase())
+    || (pessoa.id && String((u || {}).id || '') === String(pessoa.id)));
 }
 function tipoEstoqueValido(req, codigo) { return tiposEstoque(req).some(e => e.codigo === String(codigo || '')); }
 
@@ -14848,9 +14878,9 @@ function podeReceberEstoque(req, para) {
   if (ehAdministrador(u)) return true;
   const tipo = tiposEstoque(req).find(e => e.codigo === para) || {};
   const resp = tipo.responsavel;
-  if (resp && (resp.matricula || resp.id)) {
-    return String(u.matricula || '').toLowerCase() === String(resp.matricula || '').toLowerCase()
-      || String(u.id || '') === String(resp.id || '');
+  if ((resp && (resp.matricula || resp.id)) || (tipo.suplente && (tipo.suplente.matricula || tipo.suplente.id))) {
+    // So o responsavel (ou o suplente delegado) aceita/movimenta.
+    return mesmaPessoaEstoque(u, resp) || mesmaPessoaEstoque(u, tipo.suplente);
   }
   if (Number(u.nivel_permissao || 0) >= 5) return true;
   const txt = (String(u.role || '') + ' ' + String(u.cargo || '') + ' ' + String(u.setor || '') + ' ' + String(u.departamento || ''))
@@ -14863,6 +14893,9 @@ function podeReceberEstoque(req, para) {
     .replace(/^estoque\s+/, '').split(/[^a-z0-9]+/).filter(t => t.length > 2);
   return tokens.some(t => txt.includes(t));
 }
+// Movimentar (tirar do estoque) segue a mesma regra de aceitar: com
+// responsavel definido, so ele, o suplente delegado ou o ADM.
+function podeMovimentarEstoque(req, codigo) { return podeReceberEstoque(req, codigo); }
 app.get('/api/producao/estoque/recebimentos', (req, res) => {
   if (!req.usuario) return responderErro(res, 401, 'Faça login para continuar.');
   const filtro = String(req.query.estoque_tipo || '').trim();
@@ -14884,8 +14917,11 @@ function decidirRecebimentoEstoque(req, res, decisao) {
   const nomeEstoque = c => (tiposEstoque(req).find(e => e.codigo === c) || {}).nome || c;
   if (!podeReceberEstoque(req, rec.para)) {
     const resp = (tiposEstoque(req).find(e => e.codigo === rec.para) || {}).responsavel;
+    const sup = (tiposEstoque(req).find(e => e.codigo === rec.para) || {}).suplente;
     return responderErro(res, 403, 'Só o responsável do ' + nomeEstoque(rec.para)
-      + (resp && resp.nome ? ' (' + resp.nome + ')' : '') + ' ou o administrador confirma/recusa este recebimento.');
+      + (resp && resp.nome ? ' (' + resp.nome + ')' : '')
+      + (sup && sup.nome ? ', o suplente dele (' + sup.nome + ')' : '')
+      + ' ou o administrador confirma/recusa este recebimento.');
   }
   let motivo = null, motivoRotulo = null;
   if (decisao === 'recusar') {
@@ -14949,7 +14985,9 @@ app.get('/api/producao/estoque/comprovante/:codigo', (req, res) => {
 
 app.get('/api/producao/estoque/tipos', (req, res) => {
   if (!req.usuario) return responderErro(res, 401, 'Faça login para continuar.');
-  res.json({ sucesso: true, tipos: tiposEstoque(req), estoque_site: estoqueSiteCodigo(empresaIdDe(req)) });
+  res.json({ sucesso: true, tipos: tiposEstoque(req).map(t => ({ ...t,
+    pode_mover: podeMovimentarEstoque(req, t.codigo), pode_aceitar: podeReceberEstoque(req, t.codigo) })),
+    estoque_site: estoqueSiteCodigo(empresaIdDe(req)) });
 });
 app.post('/api/producao/estoque/site', (req, res) => {
   if (!req.usuario) return responderErro(res, 401, 'Faça login para continuar.');
@@ -15002,6 +15040,34 @@ app.post('/api/producao/estoque/tipos', (req, res) => {
 // Excluir tipo de estoque: so zerado/sem itens dentro; com itens o
 // servidor recusa (Leandro 21/12). Balcao/producao/venda tambem excluem
 // se zerados — so o geral permanece. Senha exigida pelo middleware.
+// Delegar suplente (Leandro 21/12): o responsavel do estoque (ou o ADM)
+// delega um suplente para ausencia, confirmando com a senha dele.
+// Suplente vazio remove a delegacao. Suplente nao pode ser o responsavel.
+app.post('/api/producao/estoque/tipos/suplente', (req, res) => {
+  if (!req.usuario) return responderErro(res, 401, 'Faça login para continuar.');
+  const b = req.body || {};
+  const codigo = String(b.codigo || '');
+  const alvo = tiposEstoque(req).find(e => e.codigo === codigo);
+  if (!alvo) return responderErro(res, 404, 'Estoque não encontrado nesta empresa.');
+  if (!ehAdministrador(req.usuario) && !mesmaPessoaEstoque(req.usuario, alvo.responsavel))
+    return responderErro(res, 403, 'Só o responsável do ' + alvo.nome
+      + (alvo.responsavel && alvo.responsavel.nome ? ' (' + alvo.responsavel.nome + ')' : '')
+      + ' ou o administrador delega o suplente deste estoque.');
+  const supInfo = resolverSuplenteEstoque(req, b);
+  if (!supInfo.informado) return responderErro(res, 400, 'Informe a matrícula do suplente, ou vazio para remover a delegação.');
+  if (supInfo.erro) return responderErro(res, supInfo.erro[0], supInfo.erro[1]);
+  if (supInfo.suplente && mesmaPessoaEstoque(supInfo.suplente, alvo.responsavel))
+    return responderErro(res, 400, 'O suplente não pode ser o próprio responsável do estoque.');
+  const confirmacao = confirmarOperacaoEstoque(req, res, 'a delegação do suplente');
+  if (!confirmacao) return;
+  salvarSuplenteEstoque(req, codigo, supInfo.suplente, confirmacao.usuario);
+  try { registrarAuditoria('estoque_suplente_delegado', { codigo, suplente: supInfo.suplente ? supInfo.suplente.matricula : null }, req.usuario.id, empresaIdDe(req)); } catch (e) {}
+  const atualizado = tiposEstoque(req).find(e => e.codigo === codigo) || alvo;
+  res.json({ sucesso: true, estoque: atualizado, tipos: tiposEstoque(req),
+    mensagem: supInfo.suplente
+      ? supInfo.suplente.nome + ' é o suplente do ' + alvo.nome + ' — na ausência do responsável, ele aceita e movimenta este estoque.'
+      : 'Suplente removido do ' + alvo.nome + ' — só o responsável aceita e movimenta este estoque.' });
+});
 app.post('/api/producao/estoque/tipos/editar', (req, res) => {
   if (!req.usuario) return responderErro(res, 401, 'Faça login para continuar.');
   if (!(ehAdministrador(req.usuario) || Number(req.usuario.nivel_permissao || 0) >= 5)) return responderErro(res, 403, 'Só ADM ou gerente edita estoque.');
@@ -15261,6 +15327,13 @@ app.post('/api/producao/estoque/transferir', (req, res) => {
       || new Date(Date.parse(dataMov + 'T12:00:00Z')).toISOString().slice(0, 10) !== dataMov)
     return res.status(400).json({ sucesso: false, erro: 'Data da movimentação inválida — informe uma data real (AAAA-MM-DD).' });
   if (dataMov > hoje()) return res.status(400).json({ sucesso: false, erro: 'Data da movimentação não pode ser futura.' });
+  if (!podeMovimentarEstoque(req, de)) {
+    const tipoOrigem = tiposEstoque(req).find(e => e.codigo === de) || {};
+    return res.status(403).json({ sucesso: false, erro: 'Só o responsável do ' + (tipoOrigem.nome || de)
+      + (tipoOrigem.responsavel && tipoOrigem.responsavel.nome ? ' (' + tipoOrigem.responsavel.nome + ')' : '')
+      + (tipoOrigem.suplente && tipoOrigem.suplente.nome ? ', o suplente dele (' + tipoOrigem.suplente.nome + ')' : '')
+      + ' ou o administrador movimenta este estoque. Nada foi transferido.' });
+  }
   const origem = linhasEstoqueTipo(req, produto_id, de).filter(e => Number(e.qty || 0) > 0);
   const disponivel = origem.reduce((s, e) => s + Number(e.qty || 0), 0);
   if (disponivel < qtd) return res.status(409).json({ sucesso: false, erro: 'Estoque de ' + de + ' tem só ' + disponivel + '. Nada foi transferido.' });
@@ -17310,6 +17383,13 @@ app.post('/api/remessas/criar', (req, res) => {
   for (const it of itens){
     if (!it.produto_id || !(it.quantidade > 0)) return res.status(400).json({ sucesso: false, erro: 'Item inválido — todo item precisa de produto e quantidade maior que zero.' });
     if (!daEmpresa(req, DB.produtos || []).some(p => String(p.id) === String(it.produto_id))) return res.status(400).json({ sucesso: false, erro: 'Produto ' + it.produto_id + ' não encontrado no cadastro.' });
+  }
+  if (itens.length && !podeMovimentarEstoque(req, 'geral')) {
+    const tipoGeral = tiposEstoque(req).find(e => e.codigo === 'geral') || {};
+    return res.status(403).json({ sucesso: false, erro: 'Só o responsável do Estoque Geral'
+      + (tipoGeral.responsavel && tipoGeral.responsavel.nome ? ' (' + tipoGeral.responsavel.nome + ')' : '')
+      + (tipoGeral.suplente && tipoGeral.suplente.nome ? ', o suplente dele (' + tipoGeral.suplente.nome + ')' : '')
+      + ' ou o administrador movimenta o estoque geral para a filial. Nada foi enviado.' });
   }
   const confirmacao = confirmarOperacaoEstoque(req, res, 'a movimentação para a filial');
   if (!confirmacao) return;
