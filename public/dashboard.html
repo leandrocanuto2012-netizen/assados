@@ -9356,6 +9356,9 @@ function desenharRecrutamento(){
     + '<pre style="white-space:pre-wrap;background:#fff;border:1px solid var(--border,#dbe4f0);border-radius:10px;padding:12px">M|Quanto é 2 + 2?|3;*4;5;6\nM|Cliente pagou R$ 50 numa compra de R$ 37,50. Qual é o troco?|R$ 10,00;*R$ 12,50;R$ 15,00\nD|Conte sua experiência com atendimento ao cliente.</pre>'
     + '<div class="form-actions"><button class="btn btn-secondary" onclick="preencherExemploTesteRecrutamento()">Preencher formulário com este exemplo</button><button class="btn btn-primary" onclick="criarTesteExemploRecrutamento()">Criar teste de exemplo</button></div>'
     + '<p class="card-sub">Criou o teste de exemplo? Ele aparece logo abaixo, em <strong>Testes criados</strong>: escolha o candidato e toque em <strong>Aplicar este teste</strong>.</p></div>'
+    + '<h4 style="margin-top:20px">Testes de inferência prontos — pegue o modelo e use</h4>'
+    + '<p class="card-sub">Modelo pronto de inferência/raciocínio: toque em <strong>Usar este modelo</strong> e ele entra nos seus testes (na vaga escolhida abaixo, se selecionar). Depois aplique ao candidato.</p>'
+    + '<div class="form-grid">' + (R.modelos_inferencia || []).map(m => '<div class="card" style="margin:0"><strong>' + escR(m.titulo) + '</strong><p class="card-sub">' + escR(m.descricao) + ' · ' + m.perguntas + ' perguntas · ' + m.tempo_minutos + ' min</p><div class="form-actions"><button class="btn btn-primary" onclick="usarModeloInferenciaRecrutamento(\'' + m.id + '\')">Usar este modelo</button></div></div>').join('') + '</div>'
     + '<div class="form-grid"><div class="form-group"><label>Vaga do teste (processo configurado e teste selecionado)</label><select id="recTesteVaga"><option value="">— sem vaga (teste avulso) —</option>' + R.vagas.filter(v => v.fluxo && v.fluxo.teste_selecionado).map(v => '<option value="' + v.id + '">' + escR(v.cargo) + '</option>').join('') + '</select></div>'
     + '<div class="form-group"><label>Título do teste *</label><input id="recTesteTitulo" maxlength="160"></div>'
     + '<div class="form-group"><label>Tempo (minutos)</label><input id="recTesteTempo" type="number" value="30" min="1" max="480"></div></div>'
@@ -9550,6 +9553,12 @@ async function criarTesteExemploRecrutamento(vagaId){
   const vaga = vagaId || (vagaTeste && vagaTeste.value ? vagaTeste.value : undefined);
   const r = await apiPOST('/api/recrutamento/testes', { exemplo: true, vaga_id: vaga });
   toast(r.mensagem || r.erro || 'Teste de exemplo criado.', r.sucesso ? 'success' : 'error');
+  if(r.sucesso) renderRecrutamento();
+}
+async function usarModeloInferenciaRecrutamento(modeloId){
+  const vagaTeste = document.getElementById('recTesteVaga');
+  const r = await apiPOST('/api/recrutamento/testes', { modelo_inferencia: modeloId, vaga_id: vagaTeste && vagaTeste.value ? vagaTeste.value : undefined });
+  toast(r.mensagem || r.erro || 'Modelo colocado nos seus testes.', r.sucesso ? 'success' : 'error');
   if(r.sucesso) renderRecrutamento();
 }
 function preencherExemploTesteRecrutamento(){

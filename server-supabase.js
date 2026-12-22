@@ -19627,6 +19627,7 @@ function resumoRecrutamento(acesso) {
     vagas: estado.vagas.map(v => ({ ...v, aberta: recrutamento.vagaAberta(v, hojeISO), candidatos: estado.candidatos.filter(c => c.vaga_id === v.id).length, fluxo: recrutamento.fluxoVaga(v, estado.candidatos, estado.testes) })).reverse(),
     candidatos: estado.candidatos.filter(c => c.situacao !== 'contratado').map(c => { const { area_token, ...semToken } = c; return { ...semToken, documentos: (c.documentos || []).map(d => ({ id: d.id, tipo: d.tipo, nome: d.nome, tamanho: d.tamanho })), validacao: c.validacao ? { status: c.validacao.status, em: c.validacao.em || null, canal: c.validacao.canal_envio || c.validacao.canal || null, motivo: c.validacao.motivo || null } : null, curriculo_arquivo: c.curriculo_arquivo ? { nome: c.curriculo_arquivo.nome, tamanho: c.curriculo_arquivo.tamanho } : null }; }).reverse(),
     testes: estado.testes.map(t => ({ ...t })).reverse(),
+    modelos_inferencia: recrutamento.MODELOS_INFERENCIA.map(m => ({ id: m.id, titulo: m.titulo, descricao: m.descricao, tempo_minutos: m.tempo_minutos, perguntas: m.perguntas.length })),
     aplicacoes: estado.aplicacoes.map(a => { const { token_hash, token_candidato, ...resto } = a; return resto; }).reverse(),
     liberacoes_rh: acesso.ehAdm ? estado.liberacoes_rh : [],
     funcionarios: funcionariosConectorIa(acesso.empresa),
@@ -19922,8 +19923,11 @@ app.post('/api/recrutamento/testes', async (req, res) => {
   if (!acesso) return;
   const corpoTeste = (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) ? req.body : {};
   if (corpoTeste.exemplo !== undefined && typeof corpoTeste.exemplo !== 'boolean') return res.status(400).json({ sucesso: false, erro: 'Teste de exemplo inválido — informe sim ou não.' });
-  const ehExemplo = corpoTeste.exemplo === true;
-  const validacao = recrutamento.validarTeste(ehExemplo ? recrutamento.TESTE_EXEMPLO : corpoTeste, null);
+  if (corpoTeste.modelo_inferencia !== undefined && typeof corpoTeste.modelo_inferencia !== 'string') return res.status(400).json({ sucesso: false, erro: 'Modelo de inferência inválido — selecione um modelo pronto.' });
+  const modeloInfer = corpoTeste.modelo_inferencia ? recrutamento.MODELOS_INFERENCIA.find(m => m.id === corpoTeste.modelo_inferencia.trim()) : null;
+  if (corpoTeste.modelo_inferencia && !modeloInfer) return res.status(404).json({ sucesso: false, erro: 'Modelo de inferência não encontrado — escolha um dos modelos prontos.' });
+  const ehExemplo = corpoTeste.exemplo === true || !!modeloInfer;
+  const validacao = recrutamento.validarTeste(modeloInfer || (ehExemplo ? recrutamento.TESTE_EXEMPLO : corpoTeste), null);
   if (validacao.erro) return res.status(400).json({ sucesso: false, erro: validacao.erro });
   await responderMutacaoRecrutamento(res, acesso.empresa.id, (estado) => {
     const vagaIdTeste = req.body && typeof req.body.vaga_id === 'string' ? req.body.vaga_id.trim() : '';
@@ -19937,7 +19941,7 @@ app.post('/api/recrutamento/testes', async (req, res) => {
     const duplicado = recrutamento.testeDuplicado(estado.testes, validacao.teste, null);
     if (duplicado && ehExemplo) {
       if (vagaDoTeste) { vagaDoTeste.processo.teste_id = duplicado.id; vagaDoTeste.processo.teste_configurado_em = agora(); vagaDoTeste.atualizada_em = agora(); }
-      return { estado, mensagem: 'O teste de exemplo já existe nesta empresa ("' + duplicado.titulo + '"). Aplique a um candidato para gerar o link único.', extra: { teste: duplicado, exemplo: true, ja_existia: true } };
+      return { estado, mensagem: 'Este modelo já está nos seus testes ("' + duplicado.titulo + '"). Aplique a um candidato para gerar o link único.', extra: { teste: duplicado, exemplo: true, ja_existia: true } };
     }
     if (estado.testes.length >= recrutamento.LIMITES.testes) return { erro: 'Limite de testes atingido nesta empresa.' };
     if (duplicado) return { erro: 'Já existe um teste idêntico nesta empresa ("' + duplicado.titulo + '", mesmas perguntas). Aplique o teste existente ou mude o título/perguntas.', status: 409 };
@@ -19945,7 +19949,7 @@ app.post('/api/recrutamento/testes', async (req, res) => {
     if (vagaDoTeste) { vagaDoTeste.processo.teste_id = teste.id; vagaDoTeste.processo.teste_configurado_em = agora(); vagaDoTeste.atualizada_em = agora(); }
     estado.testes.push(teste);
     recrutamento.auditar(estado, acesso.ator, 'teste_criado', teste.titulo + ' (' + teste.perguntas.length + ' perguntas)', agora());
-    return { estado, mensagem: ehExemplo ? 'Teste de exemplo criado com perguntas e respostas prontas. Aplique a um candidato para gerar o link único.' : 'Teste criado. Aplique a um candidato para gerar o link único.', extra: { teste, exemplo: ehExemplo } };
+    return { estado, mensagem: modeloInfer ? 'Modelo de inferência "' + teste.titulo + '" colocado nos seus testes. Aplique a um candidato para gerar o link único.' : ehExemplo ? 'Teste de exemplo criado com perguntas e respostas prontas. Aplique a um candidato para gerar o link único.' : 'Teste criado. Aplique a um candidato para gerar o link único.', extra: { teste, exemplo: ehExemplo, modelo_inferencia: modeloInfer ? modeloInfer.id : null } };
   });
 });
 app.post('/api/recrutamento/aplicacoes', async (req, res) => {

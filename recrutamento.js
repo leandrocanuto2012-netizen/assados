@@ -34,6 +34,44 @@ const TESTE_EXEMPLO = {
   ]
 };
 
+// Testes de inferencia/raciocinio prontos (Leandro 21/12): pegar o
+// modelo e usar. Multipla escolha corrige sozinha; a dissertativa vai
+// ao avaliador/RH dar a nota, somando com a multipla na nota final.
+const MODELOS_INFERENCIA = [
+  { id: 'inferencia-logica', titulo: 'Inferência — raciocínio lógico', descricao: 'Sequências, ordem e dedução lógica.', tempo_minutos: 15, embaralhar: false, perguntas: [
+    { tipo: 'multipla', enunciado: 'Qual é o próximo número da sequência 2, 6, 12, 20, 30, …?', alternativas: ['36', '40', '42', '44'], gabarito: 2 },
+    { tipo: 'multipla', enunciado: 'Ana é mais alta que Bia. Bia é mais alta que Caio. Quem é o mais baixo?', alternativas: ['Ana', 'Bia', 'Caio', 'Não dá para saber'], gabarito: 2 },
+    { tipo: 'multipla', enunciado: 'Todos os funcionários usam crachá. Maria é funcionária. O que se pode concluir?', alternativas: ['Maria usa crachá', 'Maria não usa crachá', 'Só Maria usa crachá', 'Nada se pode concluir'], gabarito: 0 },
+    { tipo: 'multipla', enunciado: 'Se hoje é quarta-feira, que dia será daqui a 10 dias?', alternativas: ['Sexta-feira', 'Sábado', 'Domingo', 'Segunda-feira'], gabarito: 1 },
+    { tipo: 'multipla', enunciado: 'Uma caixa tem 3 bolas vermelhas e 1 azul. Tirando uma sem olhar, o que é mais provável?', alternativas: ['Sair azul', 'Sair vermelha', 'É igual', 'Não sair nenhuma'], gabarito: 1 },
+    { tipo: 'dissertativa', enunciado: 'Explique como você descobriu o próximo número da sequência 2, 6, 12, 20, 30.' }
+  ] },
+  { id: 'inferencia-verbal', titulo: 'Inferência — interpretação de texto', descricao: 'Concluir o que o texto diz sem estar escrito com todas as letras.', tempo_minutos: 15, embaralhar: false, perguntas: [
+    { tipo: 'multipla', enunciado: '“João chegou encharcado e guardou o guarda-chuva quebrado.” O que se pode inferir?', alternativas: ['Estava chovendo e o guarda-chuva não protegeu bem', 'João foi à praia', 'João comprou um guarda-chuva novo', 'Não choveu'], gabarito: 0 },
+    { tipo: 'multipla', enunciado: '“A loja fechou mais cedo porque o movimento estava fraco.” Qual foi a causa do fechamento?', alternativas: ['Falta de funcionários', 'Poucos clientes', 'Reforma da loja', 'Feriado'], gabarito: 1 },
+    { tipo: 'multipla', enunciado: 'Qual frase tem o mesmo sentido de “Ele não deixou de comparecer”?', alternativas: ['Ele faltou', 'Ele compareceu', 'Ele chegou atrasado', 'Ele foi embora'], gabarito: 1 },
+    { tipo: 'multipla', enunciado: '“Maria economizou o ano todo e, em dezembro, comprou a moto à vista.” O que se pode concluir?', alternativas: ['Maria fez um empréstimo', 'Maria juntou dinheiro para comprar sem parcelar', 'Maria ganhou a moto', 'Maria vendeu a moto'], gabarito: 1 },
+    { tipo: 'multipla', enunciado: 'Num aviso: “Proibido estacionar em frente ao portão.” Qual é o objetivo principal?', alternativas: ['Enfeitar o portão', 'Manter a passagem livre', 'Vender vagas', 'Avisar do feriado'], gabarito: 1 },
+    { tipo: 'dissertativa', enunciado: 'Leia: “O cliente olhou o relógio três vezes enquanto esperava.” O que isso sugere sobre o cliente? Explique.' }
+  ] },
+  { id: 'inferencia-numeros', titulo: 'Inferência — números e proporções', descricao: 'Contas do dia a dia, porcentagem e proporção.', tempo_minutos: 15, embaralhar: false, perguntas: [
+    { tipo: 'multipla', enunciado: 'Um produto de R$ 80 teve 25% de desconto. Quanto custa agora?', alternativas: ['R$ 55', 'R$ 60', 'R$ 65', 'R$ 75'], gabarito: 1 },
+    { tipo: 'multipla', enunciado: 'Se 3 padeiros fazem 90 pães em 1 hora, quantos pães 1 padeiro faz em 1 hora, no mesmo ritmo?', alternativas: ['20', '30', '45', '90'], gabarito: 1 },
+    { tipo: 'multipla', enunciado: 'Qual número completa a proporção 4 está para 8 assim como 6 está para …?', alternativas: ['10', '12', '14', '16'], gabarito: 1 },
+    { tipo: 'multipla', enunciado: 'Uma receita para 4 pessoas usa 200 g de farinha. Para 10 pessoas, quanta farinha?', alternativas: ['400 g', '500 g', '600 g', '1 kg'], gabarito: 1 },
+    { tipo: 'multipla', enunciado: 'O estoque tinha 120 unidades e venderam 30. Que fração do estoque foi vendida?', alternativas: ['Um meio', 'Um terço', 'Um quarto', 'Um quinto'], gabarito: 2 },
+    { tipo: 'dissertativa', enunciado: 'Explique como você calcularia o troco de uma compra de R$ 63,70 paga com R$ 100.' }
+  ] },
+  { id: 'inferencia-trabalho', titulo: 'Inferência — situações do trabalho', descricao: 'Prioridade, consequência e bom senso no serviço.', tempo_minutos: 15, embaralhar: false, perguntas: [
+    { tipo: 'multipla', enunciado: 'Faltam 10 minutos para fechar e chega uma entrega grande. Qual é a melhor primeira atitude?', alternativas: ['Recusar a entrega sem avisar ninguém', 'Conferir a nota, avisar o responsável e organizar o recebimento', 'Deixar tudo na rua até amanhã', 'Assinar sem conferir'], gabarito: 1 },
+    { tipo: 'multipla', enunciado: 'Você percebe que o preço na prateleira está diferente do caixa. O que fazer?', alternativas: ['Cobrar o maior e ficar quieto', 'Avisar o responsável para corrigir e atender o cliente pelo preço anunciado', 'Esconder a etiqueta', 'Mandar o cliente embora'], gabarito: 1 },
+    { tipo: 'multipla', enunciado: 'Um colega faltou e o setor ficou sozinho com fila. O que se pode inferir da melhor decisão?', alternativas: ['Fechar o setor', 'Priorizar o atendimento e pedir ajuda a outro setor', 'Atender só conhecidos', 'Ir embora também'], gabarito: 1 },
+    { tipo: 'multipla', enunciado: 'O estoque de um item que vende muito está acabando. Qual consequência é mais provável se ninguém pedir reposição?', alternativas: ['Vender mais', 'Faltar produto e perder venda', 'O preço baixar sozinho', 'Nada acontece'], gabarito: 1 },
+    { tipo: 'multipla', enunciado: 'Um cliente reclama de um produto estragado. Qual atitude resolve melhor?', alternativas: ['Discutir com o cliente', 'Ouvir, trocar o produto conforme a regra da loja e avisar o responsável', 'Ignorar', 'Culpar outro funcionário na frente dele'], gabarito: 1 },
+    { tipo: 'dissertativa', enunciado: 'Conte uma situação em que você precisou decidir rápido no trabalho ou em casa. O que você fez e por quê?' }
+  ] }
+];
+
 function estadoPadrao() {
   return { vagas: [], candidatos: [], contas_candidato: [], testes: [], aplicacoes: [], liberacoes_rh: [], etapas: ETAPAS_PADRAO.map(e => ({ ...e })), auditoria: [] };
 }
@@ -452,4 +490,4 @@ function perfilContratacao(cargoVaga, cargoCadastrado) {
   }
   return { role: 'funcionario', nivel_permissao: 1 };
 }
-module.exports = { ETAPAS_PADRAO, TIPOS_VAGA, LIMITES, TESTE_EXEMPLO, estadoPadrao, normalizarEstado, novoId, texto, emailValido, telefoneValido, digitosTelefone, chaveTexto, validarVaga, vagaAberta, fluxoVaga, validarProcesso, vagaPublica, vagaDuplicada, testeDuplicado, validarContaCandidato, validarEdicaoDadosCandidato, validarCandidatura, validarTeste, perguntasParaCandidato, corrigir, tokenHash, novoToken, auditar, liberacaoRhDe, perfilContratacao };
+module.exports = { ETAPAS_PADRAO, TIPOS_VAGA, LIMITES, TESTE_EXEMPLO, MODELOS_INFERENCIA, estadoPadrao, normalizarEstado, novoId, texto, emailValido, telefoneValido, digitosTelefone, chaveTexto, validarVaga, vagaAberta, fluxoVaga, validarProcesso, vagaPublica, vagaDuplicada, testeDuplicado, validarContaCandidato, validarEdicaoDadosCandidato, validarCandidatura, validarTeste, perguntasParaCandidato, corrigir, tokenHash, novoToken, auditar, liberacaoRhDe, perfilContratacao };

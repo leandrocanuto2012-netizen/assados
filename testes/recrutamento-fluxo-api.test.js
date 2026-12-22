@@ -308,7 +308,19 @@ test('fluxo recrutamento: vaga -> processo -> teste -> visualizar, datas inicio/
   assert.equal(areaEntrevista.json.testes[0].entrevista.entrevistador, entrevistador.nome);
   assert.equal(areaEntrevista.json.testes[0].nota_validada, true);
   assert.ok(areaEntrevista.json.avisos.some(a => a.titulo === 'Entrevista agendada' && a.canal === 'whatsapp'), JSON.stringify(areaEntrevista.json.avisos));
+  // Modelos de inferencia prontos: pegar e usar, sem duplicar.
+  for (const trecho of ['Testes de inferência prontos', 'Usar este modelo', 'usarModeloInferenciaRecrutamento']) assert.ok(dash.includes(trecho), trecho);
+  assert.equal((await api('/api/recrutamento/testes', { method: 'POST', token, body: { modelo_inferencia: 123 } })).status, 400);
+  assert.equal((await api('/api/recrutamento/testes', { method: 'POST', token, body: { modelo_inferencia: 'nao-existe' } })).status, 404);
+  const modelo = await api('/api/recrutamento/testes', { method: 'POST', token, body: { modelo_inferencia: 'inferencia-logica' } });
+  assert.equal(modelo.json.sucesso, true, JSON.stringify(modelo.json));
+  assert.match(modelo.json.teste.titulo, /inferência/i);
+  assert.equal(modelo.json.teste.perguntas.length, 6);
+  const modelo2 = await api('/api/recrutamento/testes', { method: 'POST', token, body: { modelo_inferencia: 'inferencia-logica' } });
+  assert.equal(modelo2.json.ja_existia, true);
+  assert.equal(modelo2.json.teste.id, modelo.json.teste.id);
   const resumoFinal = await api('/api/recrutamento', { token });
+  assert.equal(resumoFinal.json.recrutamento.modelos_inferencia.length, 4);
   const aplicacaoFinal = resumoFinal.json.recrutamento.aplicacoes.find(a => a.id === aplicacaoId);
   assert.ok(aplicacaoFinal.nota_validada && aplicacaoFinal.entrevista);
   assert.equal(resumoFinal.json.recrutamento.candidatos.find(c => c.id === ana.id).etapa, 'entrevista');
