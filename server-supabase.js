@@ -19920,7 +19920,10 @@ app.get('/api/recrutamento/candidatos/:id/documentos/:docId', (req, res) => {
 app.post('/api/recrutamento/testes', async (req, res) => {
   const acesso = acessoRecrutamento(req, res);
   if (!acesso) return;
-  const validacao = recrutamento.validarTeste(req.body || {}, null);
+  const corpoTeste = (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) ? req.body : {};
+  if (corpoTeste.exemplo !== undefined && typeof corpoTeste.exemplo !== 'boolean') return res.status(400).json({ sucesso: false, erro: 'Teste de exemplo inválido — informe sim ou não.' });
+  const ehExemplo = corpoTeste.exemplo === true;
+  const validacao = recrutamento.validarTeste(ehExemplo ? recrutamento.TESTE_EXEMPLO : corpoTeste, null);
   if (validacao.erro) return res.status(400).json({ sucesso: false, erro: validacao.erro });
   await responderMutacaoRecrutamento(res, acesso.empresa.id, (estado) => {
     const vagaIdTeste = req.body && typeof req.body.vaga_id === 'string' ? req.body.vaga_id.trim() : '';
@@ -19931,14 +19934,18 @@ app.post('/api/recrutamento/testes', async (req, res) => {
       if (!vagaDoTeste.processo || !vagaDoTeste.processo.configurado_em) return { erro: 'Configure o processo da vaga primeiro (triagem/seleção de currículo); só depois libera configurar o teste.', status: 409 };
       if (vagaDoTeste.processo.tem_teste !== true) return { erro: 'Esta vaga foi configurada sem teste. Selecione o teste no processo para configurar.', status: 409 };
     }
-    if (estado.testes.length >= recrutamento.LIMITES.testes) return { erro: 'Limite de testes atingido nesta empresa.' };
     const duplicado = recrutamento.testeDuplicado(estado.testes, validacao.teste, null);
+    if (duplicado && ehExemplo) {
+      if (vagaDoTeste) { vagaDoTeste.processo.teste_id = duplicado.id; vagaDoTeste.processo.teste_configurado_em = agora(); vagaDoTeste.atualizada_em = agora(); }
+      return { estado, mensagem: 'O teste de exemplo já existe nesta empresa ("' + duplicado.titulo + '"). Aplique a um candidato para gerar o link único.', extra: { teste: duplicado, exemplo: true, ja_existia: true } };
+    }
+    if (estado.testes.length >= recrutamento.LIMITES.testes) return { erro: 'Limite de testes atingido nesta empresa.' };
     if (duplicado) return { erro: 'Já existe um teste idêntico nesta empresa ("' + duplicado.titulo + '", mesmas perguntas). Aplique o teste existente ou mude o título/perguntas.', status: 409 };
     const teste = { id: recrutamento.novoId('teste'), ...validacao.teste, vaga_id: vagaDoTeste ? vagaDoTeste.id : null, criado_em: agora(), criado_por: acesso.ator, atualizado_em: agora() };
     if (vagaDoTeste) { vagaDoTeste.processo.teste_id = teste.id; vagaDoTeste.processo.teste_configurado_em = agora(); vagaDoTeste.atualizada_em = agora(); }
     estado.testes.push(teste);
     recrutamento.auditar(estado, acesso.ator, 'teste_criado', teste.titulo + ' (' + teste.perguntas.length + ' perguntas)', agora());
-    return { estado, mensagem: 'Teste criado. Aplique a um candidato para gerar o link único.', extra: { teste } };
+    return { estado, mensagem: ehExemplo ? 'Teste de exemplo criado com perguntas e respostas prontas. Aplique a um candidato para gerar o link único.' : 'Teste criado. Aplique a um candidato para gerar o link único.', extra: { teste, exemplo: ehExemplo } };
   });
 });
 app.post('/api/recrutamento/aplicacoes', async (req, res) => {

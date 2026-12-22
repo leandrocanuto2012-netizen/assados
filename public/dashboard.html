@@ -9336,7 +9336,7 @@ function desenharRecrutamento(){
         + '<div class="form-group"><label>Etapas do processo (uma por linha)</label><textarea id="recEtapasVaga-' + v.id + '" rows="5" style="width:100%">' + escR(((proc.etapas && proc.etapas.length) ? proc.etapas : R.etapas).map(e => e.rotulo).join('\n')) + '</textarea></div>'
         + '<div class="form-group"><label><input type="checkbox" id="recTemTeste-' + v.id + '" style="width:auto"' + (proc.tem_teste ? ' checked' : '') + '> Vai ter teste neste processo</label></div>'
         + '<div class="form-actions"><button class="btn btn-primary" onclick="salvarProcessoVagaRecrutamento(\'' + v.id + '\')">Salvar processo</button></div></details>'
-        + (f.teste_selecionado && !f.teste_configurado ? '<p class="card-sub">3 · Teste selecionado: configure o teste na seção Testes abaixo escolhendo esta vaga, ou selecione um teste existente:</p><div class="form-grid"><div class="form-group"><select id="recTesteExistente-' + v.id + '"><option value="">— teste existente —</option>' + R.testes.map(t => '<option value="' + t.id + '">' + escR(t.titulo) + '</option>').join('') + '</select></div></div><div class="form-actions"><button class="btn btn-secondary" onclick="vincularTesteVagaRecrutamento(\'' + v.id + '\')">Usar este teste</button></div>' : '')
+        + (f.teste_selecionado && !f.teste_configurado ? '<p class="card-sub">3 · Teste selecionado: configure o teste na seção Testes abaixo escolhendo esta vaga, ou selecione um teste existente:</p><div class="form-grid"><div class="form-group"><select id="recTesteExistente-' + v.id + '"><option value="">— teste existente —</option>' + R.testes.map(t => '<option value="' + t.id + '">' + escR(t.titulo) + '</option>').join('') + '</select></div></div><div class="form-actions"><button class="btn btn-primary" onclick="criarTesteExemploRecrutamento(\'' + v.id + '\')">Criar teste de exemplo</button><button class="btn btn-secondary" onclick="vincularTesteVagaRecrutamento(\'' + v.id + '\')">Usar este teste</button></div>' : '')
         + (f.pode_visualizar ? '<details><summary>4 · Visualizar vaga, candidatos e andamento</summary><p class="card-sub">' + escR(v.descricao || 'Sem descrição.') + '</p><p class="card-sub">Andamento: ' + andamento + '</p><p class="card-sub">Candidatos desta vaga: ' + (R.candidatos.filter(c => c.vaga_id === v.id).map(c => escR(c.nome) + ' (' + escR((R.etapas.find(x => x.id === c.etapa) || {}).rotulo || c.etapa) + ')').join(' · ') || 'nenhum ainda') + '</p></details>' : '<p class="card-sub">4 · Visualizar vaga/candidatos/andamento libera depois de configurar o processo' + (f.teste_selecionado ? ' e o teste' : '') + '.</p>')
         + '</div>'; }).join('')
       : '<p class="card-sub">Nenhuma vaga ainda. Cadastre a vaga acima — só depois libera configurar o processo, o teste e as visualizações.</p>')
@@ -9351,12 +9351,12 @@ function desenharRecrutamento(){
     + '<div class="form-group"><label>Etapa</label><select id="recFiltroEtapa" onchange="desenharCandidatosRecrutamento()"><option value="">Todas</option>' + R.etapas.map(e => '<option value="' + escR(e.id) + '">' + escR(e.rotulo) + '</option>').join('') + '<option value="banco_talentos">Banco de talentos</option></select></div></div>'
     + '<div id="recCandidatos"></div>'
     + '<h3 style="margin-top:22px">Testes e avaliações</h3>'
-    + '<p class="card-sub">Uma pergunta por linha. Múltipla escolha: <code>M|Enunciado|alternativa 1;alternativa 2;*correta</code> (asterisco na correta). Dissertativa: <code>D|Enunciado</code>. Correção automática da múltipla escolha; dissertativa você lê.</p>'
+    + '<p class="card-sub">Quer só testar? Toque em <strong>Criar teste de exemplo</strong>: entra um teste pronto (atendimento e caixa, 5 perguntas com respostas) na vaga escolhida abaixo. Para criar o seu, uma pergunta por linha. Múltipla escolha: <code>M|Enunciado|alternativa 1;alternativa 2;*correta</code> (asterisco na correta). Dissertativa: <code>D|Enunciado</code>. Correção automática da múltipla escolha; dissertativa você lê.</p>'
     + '<div class="form-grid"><div class="form-group"><label>Vaga do teste (processo configurado e teste selecionado)</label><select id="recTesteVaga"><option value="">— sem vaga (teste avulso) —</option>' + R.vagas.filter(v => v.fluxo && v.fluxo.teste_selecionado).map(v => '<option value="' + v.id + '">' + escR(v.cargo) + '</option>').join('') + '</select></div>'
     + '<div class="form-group"><label>Título do teste *</label><input id="recTesteTitulo" maxlength="160"></div>'
     + '<div class="form-group"><label>Tempo (minutos)</label><input id="recTesteTempo" type="number" value="30" min="1" max="480"></div></div>'
     + '<textarea id="recTestePerguntas" rows="6" style="width:100%" placeholder="M|Quanto é 2+2?|3;*4;5&#10;D|Conte sua experiência na área"></textarea>'
-    + '<div class="form-actions"><button class="btn btn-primary" onclick="criarTesteRecrutamento()">Criar teste</button></div>'
+    + '<div class="form-actions"><button class="btn btn-primary" onclick="criarTesteRecrutamento()">Criar teste</button><button class="btn btn-secondary" onclick="criarTesteExemploRecrutamento()">Criar teste de exemplo</button></div>'
     + (R.testes.length ? R.testes.map(t => '<p><strong>' + escR(t.titulo) + '</strong> — ' + t.perguntas.length + ' pergunta(s), ' + t.tempo_minutos + ' min</p>').join('') : '<p class="card-sub">Nenhum teste ainda.</p>')
     + '<h3 style="margin-top:22px">Aplicações de teste</h3>'
     + (R.aplicacoes.length ? R.aplicacoes.map(a => {
@@ -9510,6 +9510,13 @@ async function criarTesteRecrutamento(){
     tempo_minutos: Number(document.getElementById('recTesteTempo').value || 30), perguntas
   });
   toast(r.mensagem || r.erro || 'Teste criado.', r.sucesso ? 'success' : 'error');
+  if(r.sucesso) renderRecrutamento();
+}
+async function criarTesteExemploRecrutamento(vagaId){
+  const vagaTeste = document.getElementById('recTesteVaga');
+  const vaga = vagaId || (vagaTeste && vagaTeste.value ? vagaTeste.value : undefined);
+  const r = await apiPOST('/api/recrutamento/testes', { exemplo: true, vaga_id: vaga });
+  toast(r.mensagem || r.erro || 'Teste de exemplo criado.', r.sucesso ? 'success' : 'error');
   if(r.sucesso) renderRecrutamento();
 }
 async function aplicarTesteRecrutamento(candidatoId){

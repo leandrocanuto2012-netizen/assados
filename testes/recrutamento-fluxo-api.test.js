@@ -142,4 +142,27 @@ test('fluxo recrutamento: vaga -> processo -> teste -> visualizar, datas inicio/
   const proc2 = await api('/api/recrutamento/vagas/' + vaga2.json.vaga.id + '/processo', { method: 'POST', token, body: { triagem_descricao: 'Triagem simples', tem_teste: false } });
   assert.equal(proc2.json.fluxo.pode_visualizar, true);
   assert.equal((await api('/api/recrutamento/vagas/' + vaga2.json.vaga.id + '/teste', { method: 'POST', token, body: { teste_id: teste.json.teste.id } })).status, 409);
+  // Teste de exemplo pronto: sem login 401, tipo errado 400, vaga sem processo 409.
+  assert.equal((await api('/api/recrutamento/testes', { method: 'POST', body: { exemplo: true } })).status, 401);
+  assert.equal((await api('/api/recrutamento/testes', { method: 'POST', token, body: { exemplo: 'sim' } })).status, 400);
+  const vaga3 = await api('/api/recrutamento/vagas', { method: 'POST', token, body: { cargo: 'Atendente Exemplo', tipo: 'CLT' } });
+  assert.equal((await api('/api/recrutamento/testes', { method: 'POST', token, body: { exemplo: true, vaga_id: vaga3.json.vaga.id } })).status, 409);
+  await api('/api/recrutamento/vagas/' + vaga3.json.vaga.id + '/processo', { method: 'POST', token, body: { triagem_descricao: 'Triagem exemplo', tem_teste: true } });
+  const exemplo = await api('/api/recrutamento/testes', { method: 'POST', token, body: { exemplo: true, vaga_id: vaga3.json.vaga.id } });
+  assert.equal(exemplo.json.sucesso, true, JSON.stringify(exemplo.json));
+  assert.equal(exemplo.json.exemplo, true);
+  assert.match(exemplo.json.teste.titulo, /exemplo/i);
+  assert.equal(exemplo.json.teste.perguntas.length, 5);
+  assert.equal(exemplo.json.teste.perguntas[0].alternativas[exemplo.json.teste.perguntas[0].gabarito], '4');
+  assert.equal(exemplo.json.teste.perguntas[4].tipo, 'dissertativa');
+  // Clicar de novo nao duplica: devolve o mesmo teste ja existente.
+  const exemplo2 = await api('/api/recrutamento/testes', { method: 'POST', token, body: { exemplo: true, vaga_id: vaga3.json.vaga.id } });
+  assert.equal(exemplo2.json.sucesso, true, JSON.stringify(exemplo2.json));
+  assert.equal(exemplo2.json.ja_existia, true);
+  assert.equal(exemplo2.json.teste.id, exemplo.json.teste.id);
+  const resumo2 = await api('/api/recrutamento', { token });
+  assert.equal(resumo2.json.recrutamento.testes.filter(t => /exemplo/i.test(t.titulo)).length, 1);
+  const v3 = resumo2.json.recrutamento.vagas.find(x => x.id === vaga3.json.vaga.id);
+  assert.equal(v3.fluxo.teste_configurado, true);
+  assert.equal(v3.fluxo.pode_visualizar, true);
 });

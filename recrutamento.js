@@ -18,6 +18,21 @@ const ETAPAS_PADRAO = [
 ];
 const TIPOS_VAGA = ['CLT', 'PJ', 'Estágio', 'Temporário', 'Autônomo', 'Outro'];
 const LIMITES = { vagas: 200, candidatos: 2000, testes: 100, perguntas: 50, aplicacoes: 4000, auditoria: 500 };
+// Teste de exemplo pronto (Leandro 21/12): um clique cria perguntas e
+// respostas para testar o fluxo; a empresa usa como está ou cria o seu.
+const TESTE_EXEMPLO = {
+  titulo: 'Teste de exemplo — atendimento e caixa',
+  descricao: 'Exemplo pronto para testar o recrutamento. Múltipla escolha corrige sozinha; a última pergunta é aberta para o RH ler.',
+  tempo_minutos: 15,
+  embaralhar: false,
+  perguntas: [
+    { tipo: 'multipla', enunciado: 'Quanto é 2 + 2?', alternativas: ['3', '4', '5', '6'], gabarito: 1 },
+    { tipo: 'multipla', enunciado: 'O cliente pagou uma compra de R$ 37,50 com uma nota de R$ 50,00. Qual é o troco?', alternativas: ['R$ 11,50', 'R$ 12,50', 'R$ 13,50', 'R$ 22,50'], gabarito: 1 },
+    { tipo: 'multipla', enunciado: 'Você encontrou um produto vencido na prateleira. O que faz?', alternativas: ['Deixa lá para vender mais barato', 'Retira da venda e avisa o responsável', 'Troca a etiqueta de validade', 'Esconde atrás dos outros produtos'], gabarito: 1 },
+    { tipo: 'multipla', enunciado: 'A fila do caixa cresceu e um cliente está impaciente. Qual é a melhor atitude?', alternativas: ['Ignorar e continuar no mesmo ritmo', 'Atender por ordem de chegada, com calma, e avisar o responsável para ajudar', 'Passar o cliente impaciente na frente de todos', 'Fechar o caixa até a fila diminuir'], gabarito: 1 },
+    { tipo: 'dissertativa', enunciado: 'Conte sua experiência com atendimento ao cliente (ou por que quer trabalhar nesta área).' }
+  ]
+};
 
 function estadoPadrao() {
   return { vagas: [], candidatos: [], testes: [], aplicacoes: [], liberacoes_rh: [], etapas: ETAPAS_PADRAO.map(e => ({ ...e })), auditoria: [] };
@@ -394,4 +409,4 @@ function perfilContratacao(cargoVaga, cargoCadastrado) {
   }
   return { role: 'funcionario', nivel_permissao: 1 };
 }
-module.exports = { ETAPAS_PADRAO, TIPOS_VAGA, LIMITES, estadoPadrao, normalizarEstado, novoId, texto, emailValido, telefoneValido, digitosTelefone, chaveTexto, validarVaga, vagaAberta, fluxoVaga, validarProcesso, vagaPublica, vagaDuplicada, testeDuplicado, validarCandidatura, validarTeste, perguntasParaCandidato, corrigir, tokenHash, novoToken, auditar, liberacaoRhDe, perfilContratacao };
+module.exports = { ETAPAS_PADRAO, TIPOS_VAGA, LIMITES, TESTE_EXEMPLO, estadoPadrao, normalizarEstado, novoId, texto, emailValido, telefoneValido, digitosTelefone, chaveTexto, validarVaga, vagaAberta, fluxoVaga, validarProcesso, vagaPublica, vagaDuplicada, testeDuplicado, validarCandidatura, validarTeste, perguntasParaCandidato, corrigir, tokenHash, novoToken, auditar, liberacaoRhDe, perfilContratacao };
