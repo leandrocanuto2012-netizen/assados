@@ -351,7 +351,7 @@ test('fluxo recrutamento: vaga -> processo -> teste -> visualizar, datas inicio/
   assert.equal(anaProposta.etapa, 'proposta');
   assert.equal(anaProposta.proposta.status, 'aceita');
   // Contratado: checklist faltantes -> completa -> exame/laudo -> finalizar.
-  for (const trecho of ['Checklist', 'Enviar checklist ao candidato', 'Agendar ASO e enviar ao candidato', 'Local do ASO', 'Dar ok e finalizar contratado']) assert.ok(dash.includes(trecho), trecho);
+  for (const trecho of ['Checklist', 'Enviar checklist ao candidato', 'Agendar ASO e enviar ao candidato', 'Local do ASO', 'Responsável — chamado para criar e-mail', 'Sugestão de e-mail', 'Enviar solicitação', 'Dar ok e finalizar contratado']) assert.ok(dash.includes(trecho), trecho);
   for (const trecho of ['Checklist de documentação', 'Completei os documentos', 'ASO admissional — agendamento', 'Confirmar presença no ASO', 'Anexar laudo e dar ok', 'sua integração']) assert.ok(candidatoHtml.includes(trecho), trecho);
   assert.equal((await api('/api/recrutamento/candidatos/' + ana.id + '/finalizar-contratado', { method: 'POST', token, body: { data_integracao: '2027-01-05', horario: '08:00' } })).status, 409);
   assert.equal((await api('/api/recrutamento/candidatos/' + ana.id + '/documentacao', { method: 'POST', token, body: { itens: [] } })).status, 400);
@@ -395,7 +395,20 @@ test('fluxo recrutamento: vaga -> processo -> teste -> visualizar, datas inicio/
   const areaFinal = await api('/api/publico/candidato/' + areaToken);
   assert.equal(areaFinal.json.integracao.matricula, finalizado.json.integracao.matricula);
   const resumoContratado = await api('/api/recrutamento', { token });
-  assert.ok(resumoContratado.json.recrutamento.contratados.some(c => c.funcionario_matricula === finalizado.json.integracao.matricula));
+  const contratadoAna = resumoContratado.json.recrutamento.contratados.find(c => c.funcionario_matricula === finalizado.json.integracao.matricula);
+  assert.ok(contratadoAna);
+  assert.match(contratadoAna.email_sugerido, /@.+\..+/);
+  const responsavelEmail = resumoContratado.json.recrutamento.funcionarios[0];
+  assert.ok(responsavelEmail && responsavelEmail.id);
+  assert.equal((await api('/api/recrutamento/candidatos/' + ana.id + '/chamado-email', { method: 'POST', token, body: { email_sugerido: contratadoAna.email_sugerido } })).status, 400);
+  assert.equal((await api('/api/recrutamento/candidatos/' + ana.id + '/chamado-email', { method: 'POST', token, body: { responsavel_id: responsavelEmail.id, email_sugerido: 'sem-arroba' } })).status, 400);
+  const chamadoEmail = await api('/api/recrutamento/candidatos/' + ana.id + '/chamado-email', { method: 'POST', token, body: { responsavel_id: responsavelEmail.id, email_sugerido: contratadoAna.email_sugerido, observacao: 'Liberar acesso ao sistema.' } });
+  assert.equal(chamadoEmail.json.sucesso, true, JSON.stringify(chamadoEmail.json));
+  assert.match(chamadoEmail.json.protocolo, /^CHM-/);
+  assert.equal(chamadoEmail.json.chamado_email.email_sugerido, contratadoAna.email_sugerido);
+  assert.equal((await api('/api/recrutamento/candidatos/' + ana.id + '/chamado-email', { method: 'POST', token, body: { responsavel_id: responsavelEmail.id, email_sugerido: contratadoAna.email_sugerido } })).status, 409);
+  const chamados = await api('/api/chamados/lista', { token });
+  assert.ok((chamados.json.chamados || []).some(c => c.protocolo === chamadoEmail.json.protocolo && c.tipo === 'criar_email_funcionario' && c.email_sugerido === contratadoAna.email_sugerido));
 
   // Triagem: perfil + limite suspende (nao preenchida), triagem libera
   // e reativa; estados pendente/ativa/suspensa/preenchida/cancelada/reaberta.

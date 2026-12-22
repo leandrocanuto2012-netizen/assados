@@ -9308,8 +9308,8 @@ function desenharRecrutamento(){
   const R = _recrutamento;
   const link = location.origin + R.link_publico;
   let h = '<div class="card" style="margin:10px 0;background:var(--surface-muted,#f4f8ff)"><strong>Como funciona — siga a ordem</strong>'
-    + '<p class="card-sub">1 · <strong>Criar a vaga</strong> → 2 · <strong>Configurar o processo</strong> da vaga (triagem e se vai ter teste) → 3 · <strong>Criar o teste</strong> (se selecionado) → 4 · <strong>Candidatos</strong> se inscrevem e você acompanha → 5 · <strong>Aplicar o teste</strong>, ver a <strong>nota</strong>, <strong>validar a nota</strong> e <strong>agendar a entrevista</strong> (data + funcionário). Toque num passo para ir direto:</p>'
-    + '<div class="form-actions">' + [['recPassoVaga','1 · Criar vaga'],['recPassoProcesso','2 · Processo da vaga'],['recPassoTeste','3 · Criar teste'],['recPassoCandidatos','4 · Candidatos'],['recPassoAplicacoes','5 · Nota e entrevista']].map(x => '<button class="btn btn-secondary" onclick="document.getElementById(\'' + x[0] + '\').scrollIntoView({behavior:\'smooth\'})">' + x[1] + '</button>').join('') + '</div></div>'
+    + '<p class="card-sub">1 · <strong>Criar a vaga</strong> → 2 · <strong>Configurar o processo</strong> da vaga (triagem e se vai ter teste) → 3 · <strong>Criar o teste</strong> (se selecionado) → 4 · <strong>Candidatos</strong> se inscrevem e você acompanha → 5 · <strong>Aplicar o teste</strong>, ver a <strong>nota</strong>, <strong>validar a nota</strong> e <strong>agendar a entrevista</strong> (data + funcionário) → 6 · <strong>Contratado</strong>: aba do <strong>responsável</strong> com chamado para <strong>criar o e-mail</strong> do funcionário novo. Toque num passo para ir direto:</p>'
+    + '<div class="form-actions">' + [['recPassoVaga','1 · Criar vaga'],['recPassoProcesso','2 · Processo da vaga'],['recPassoTeste','3 · Criar teste'],['recPassoCandidatos','4 · Candidatos'],['recPassoAplicacoes','5 · Nota e entrevista'],['recPassoResponsavel','6 · Responsável — e-mail']].map(x => '<button class="btn btn-secondary" onclick="document.getElementById(\'' + x[0] + '\').scrollIntoView({behavior:\'smooth\'})">' + x[1] + '</button>').join('') + '</div></div>'
     + '<div class="card-title">Página pública de vagas da empresa</div>'
     + '<p class="card-sub">Compartilhe e divulgue: <a href="' + escR(R.link_publico) + '" target="_blank" rel="noopener">' + escR(link) + '</a> — também ligada como "Trabalhe conosco" na loja da empresa. Candidato se inscreve sem conta, autoriza LGPD, confirma o contato (2 etapas) e acompanha pela área dele.</p>'
     + '<div style="border-top:2px solid var(--border,#dbe4f0);margin-top:28px;padding-top:6px"><h3 id="recPassoVaga">1 · Criar vaga</h3></div><p class="card-sub">Comece aqui: cadastre o cargo e as datas de inscrição. Depois de salvar, configure o processo dela no passo 2.</p><div></div><div class="form-grid">'
@@ -9420,6 +9420,15 @@ function desenharRecrutamento(){
         }
         return bloco + '</div>';
       }).join('') : '<p class="card-sub">Nenhuma aplicação ainda. Aplique um teste a um candidato na lista acima.</p>');
+  h += '<div style="border-top:2px solid var(--border,#dbe4f0);margin-top:28px;padding-top:6px"><h3 id="recPassoResponsavel">6 · Responsável — chamado para criar e-mail do funcionário novo</h3></div><p class="card-sub">Depois de finalizar o contratado, escolha o <strong>responsável</strong>, confira a <strong>sugestão de e-mail</strong> e envie a solicitação — ela vira <strong>chamado no Help Desk</strong> encaminhado para ele, com recado na tela dele.</p><div></div>'
+    + ((R.contratados || []).length ? R.contratados.map(ct => '<div class="card" style="margin:12px 0"><strong>' + escR(ct.nome) + '</strong> · matrícula ' + escR(ct.funcionario_matricula || '-') + (ct.integracao ? ' · integração ' + escR(ct.integracao.data.split('-').reverse().join('/')) + ' às ' + escR(ct.integracao.horario) : '')
+      + (ct.chamado_email ? '<p class="card-sub">✓ Chamado <strong>' + escR(ct.chamado_email.protocolo) + '</strong> (' + escR(ct.chamado_email.status) + ') encaminhado para <strong>' + escR(ct.chamado_email.responsavel_nome || 'responsável') + '</strong> criar <strong>' + escR(ct.chamado_email.email_sugerido) + '</strong>. Acompanhe em Chamados / Help Desk.</p>' : '')
+      + '<div class="form-grid"><div class="form-group"><label>Responsável por criar o e-mail *</label><select id="recEmailResponsavel-' + ct.id + '"><option value="">— selecione o responsável —</option>' + (R.funcionarios || []).map(f => '<option value="' + escR(f.id) + '"' + (ct.chamado_email && String(ct.chamado_email.responsavel_id) === String(f.id) ? ' selected' : '') + '>' + escR(f.nome || f.matricula || f.id) + (f.cargo ? ' (' + escR(f.cargo) : '') + (f.cargo ? ')' : '') + '</option>').join('') + '</select></div>'
+      + '<div class="form-group"><label>Sugestão de e-mail do funcionário novo *</label><input id="recEmailSugerido-' + ct.id + '" value="' + escR(ct.chamado_email ? ct.chamado_email.email_sugerido : ct.email_sugerido) + '"></div>'
+      + '<div class="form-group"><label>Observação para o responsável</label><input id="recEmailObs-' + ct.id + '" placeholder="Ex.: liberar acesso ao sistema e à agenda"></div></div>'
+      + '<div class="form-actions"><button class="btn btn-primary" onclick="enviarChamadoEmailRecrutamento(\'' + ct.id + '\')">' + (ct.chamado_email ? 'Enviar nova solicitação de e-mail' : 'Enviar solicitação — criar e-mail') + '</button>'
+      + '<button class="btn btn-secondary" onclick="showView(\'chamados\')">Ver Chamados / Help Desk</button></div></div>').join('')
+      : '<p class="card-sub">Nenhum contratado finalizado ainda. Finalize um contratado no passo 4 e ele aparece aqui para o chamado de e-mail.</p>');
   if(R.acesso.eh_adm){
     h += '<h3 style="margin-top:22px">RH liberado (só ADM libera)</h3>'
       + '<div class="form-grid"><div class="form-group"><label>Funcionário</label><select id="recRhFuncionario">' + R.funcionarios.filter(f => !f.eh_adm).map(f => '<option value="' + escR(f.id) + '">' + escR(f.nome || f.matricula || f.id) + '</option>').join('') + '</select></div></div>'
@@ -9698,6 +9707,16 @@ async function finalizarContratadoRecrutamento(id){
   const r = await apiPOST('/api/recrutamento/candidatos/' + encodeURIComponent(id) + '/finalizar-contratado', { data_integracao: data, horario });
   if(r.sucesso && r.contratacao) alert(r.mensagem + '\n\nMatrícula: ' + r.contratacao.matricula + '\nSenha temporária (mostrada uma vez): ' + r.contratacao.senha_temporaria);
   else toast(r.mensagem || r.erro || 'Contratado finalizado.', r.sucesso ? 'success' : 'error');
+  if(r.sucesso) renderRecrutamento();
+}
+async function enviarChamadoEmailRecrutamento(id){
+  const responsavel = document.getElementById('recEmailResponsavel-' + id).value;
+  const email = document.getElementById('recEmailSugerido-' + id).value.trim();
+  const observacao = document.getElementById('recEmailObs-' + id).value.trim();
+  if(!responsavel){ toast('Selecione o responsável por criar o e-mail.', 'error'); return; }
+  if(!email || email.indexOf('@') < 1){ toast('Confira a sugestão de e-mail do funcionário novo.', 'error'); return; }
+  const r = await apiPOST('/api/recrutamento/candidatos/' + encodeURIComponent(id) + '/chamado-email', { responsavel_id: responsavel, email_sugerido: email, observacao });
+  toast(r.mensagem || r.erro || 'Solicitação de e-mail enviada.', r.sucesso ? 'success' : 'error');
   if(r.sucesso) renderRecrutamento();
 }
 async function liberarRhRecrutamento(){

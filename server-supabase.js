@@ -19632,7 +19632,12 @@ function resumoRecrutamento(acesso) {
     liberacoes_rh: acesso.ehAdm ? estado.liberacoes_rh : [],
     funcionarios: funcionariosConectorIa(acesso.empresa),
     unidades: daEmpresa(acesso.empresa.id, DB.unidades || []).filter(u => u.ativo !== false).map(u => ({ id: u.id, nome: u.nome || ('Unidade ' + u.id) })),
-    contratados: estado.candidatos.filter(c => c.situacao === 'contratado').map(c => ({ nome: c.nome, funcionario_matricula: c.funcionario_matricula || null, vaga_id: c.vaga_id })),
+    contratados: estado.candidatos.filter(c => c.situacao === 'contratado').map(c => {
+      const func = daEmpresa(acesso.empresa.id, DB.funcionarios || []).find(f => String(f.id) === String(c.funcionario_id)) || {};
+      const empresaEmail = (DB.empresas || []).find(e => Number(e && e.id) === Number(acesso.empresa.id)) || {};
+      const emailSugerido = func.email || funcionarioEmail.gerarEmailFuncionario({ nome: c.nome, matricula: c.funcionario_matricula, dominio: funcionarioEmail.dominioEmailEmpresa(empresaEmail.nome || empresaEmail.razao_social || acesso.empresa.nome || 'empresa', empresaEmail.dominio_proprio_ativo || empresaEmail.dominio_proprio), existentes: daEmpresa(acesso.empresa.id, DB.funcionarios || []).filter(f => String(f.id) !== String(c.funcionario_id)).map(f => f.email) });
+      return { id: c.id, nome: c.nome, funcionario_id: c.funcionario_id || null, funcionario_matricula: c.funcionario_matricula || null, vaga_id: c.vaga_id, integracao: c.integracao || null, email_sugerido: emailSugerido, chamado_email: c.chamado_email || null };
+    }),
     auditoria: [...estado.auditoria].reverse().slice(0, 100)
   };
 }
@@ -20181,6 +20186,47 @@ app.post('/api/recrutamento/candidatos/:id/finalizar-contratado', async (req, re
     return { estado, mensagem: 'Contratado finalizado! ' + cand.nome + ' comparece à integração em ' + cand.integracao.data.split('-').reverse().join('/') + ' às ' + cand.integracao.horario + ', matrícula ' + cand.integracao.matricula + '.', extra: { integracao: cand.integracao, contratacao: contratacaoNova } };
   });
   if (avisoIntegracao) notificarCandidato(acesso.empresa.id, avisoIntegracao, 'status_candidatura', 'Contratação finalizada — sua integração', 'Sua contratação foi finalizada. Veja na sua área do candidato a data da integração, o horário e sua matrícula para comparecer.');
+});
+app.post('/api/recrutamento/candidatos/:id/chamado-email', async (req, res) => {
+  const acesso = acessoRecrutamento(req, res);
+  if (!acesso) return;
+  const corpo = (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) ? req.body : {};
+  const responsavel = daEmpresa(acesso.empresa.id, DB.funcionarios || []).find(f => String(f.id) === String(corpo.responsavel_id || ''));
+  if (!responsavel) return res.status(400).json({ sucesso: false, erro: 'Selecione o funcionário responsável por criar o e-mail.' });
+  const emailSugerido = typeof corpo.email_sugerido === 'string' ? corpo.email_sugerido.trim().toLowerCase() : '';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailSugerido)) return res.status(400).json({ sucesso: false, erro: 'Confira a sugestão de e-mail do funcionário novo.' });
+  const observacao = typeof corpo.observacao === 'string' ? corpo.observacao.trim().slice(0, 500) : '';
+  let chamadoCriado = null;
+  await responderMutacaoRecrutamento(res, acesso.empresa.id, (estado) => {
+    const cand = estado.candidatos.find(c => c.id === req.params.id);
+    if (!cand) return { erro: 'Candidato não encontrado nesta empresa.', status: 404 };
+    if (cand.situacao !== 'contratado' || !cand.funcionario_id) return { erro: 'O chamado de e-mail abre depois de finalizar o contratado.', status: 409 };
+    if (cand.chamado_email && cand.chamado_email.status !== 'fechado') return { erro: 'Já existe chamado de e-mail aberto para ' + cand.nome + ' (' + cand.chamado_email.protocolo + ').', status: 409 };
+    const vaga = estado.vagas.find(v => v.id === cand.vaga_id) || {};
+    const protocolo = 'CHM-' + anoSP() + '-' + String(daEmpresa(acesso.empresa.id, DB.chamados || []).length + 1).padStart(5, '0');
+    const chamado = carimbarEmpresa(acesso.empresa.id, {
+      id: nextId('chamados'), protocolo, tipo: 'criar_email_funcionario',
+      titulo: 'Criar e-mail do funcionário novo: ' + cand.nome,
+      motivo: 'Funcionário novo contratado pelo recrutamento. Criar o e-mail ' + emailSugerido + ' para ' + cand.nome + ' (matrícula ' + (cand.funcionario_matricula || '-') + (vaga.cargo ? ', cargo ' + vaga.cargo : '') + ').' + (observacao ? ' Observação: ' + observacao : ''),
+      candidato_id: cand.id, funcionario_id: cand.funcionario_id, funcionario_matricula: cand.funcionario_matricula || null,
+      email_sugerido: emailSugerido, responsavel_id: responsavel.id, responsavel_nome: responsavel.nome || null,
+      aberto_por_id: acesso.ator && acesso.ator.id, aberto_por_nome: acesso.ator && acesso.ator.nome,
+      status: 'aberto', prioridade: 'media', aberto_em: agora(), tratativas: [], devolutivas: []
+    });
+    DB.chamados = DB.chamados || [];
+    DB.chamados.push(chamado);
+    cand.chamado_email = { protocolo, status: 'aberto', responsavel_id: responsavel.id, responsavel_nome: responsavel.nome || null, email_sugerido: emailSugerido, enviado_em: agora(), enviado_por: acesso.ator };
+    cand.historico = cand.historico || [];
+    cand.historico.push({ em: agora(), ator: acesso.ator, acao: 'chamado_email_enviado', detalhe: 'Solicitação de criação de e-mail ' + emailSugerido + ' encaminhada para ' + (responsavel.nome || 'responsável') + ' no chamado ' + protocolo + '.' });
+    recrutamento.auditar(estado, acesso.ator, 'chamado_email_enviado', cand.nome + ' ' + emailSugerido + ' -> ' + (responsavel.nome || '') + ' ' + protocolo, agora());
+    chamadoCriado = { chamado, responsavel, candNome: cand.nome };
+    return { estado, mensagem: 'Solicitação enviada! Chamado ' + protocolo + ' encaminhado para ' + (responsavel.nome || 'o responsável') + ' criar o e-mail ' + emailSugerido + '.', extra: { chamado_email: cand.chamado_email, protocolo } };
+  });
+  if (chamadoCriado) {
+    DB.post_its = DB.post_its || [];
+    DB.post_its.push({ id: nextId('post_its'), empresa_id: Number(acesso.empresa.id), usuario: chamadoCriado.responsavel.matricula || '', titulo: 'Chamado: criar e-mail de ' + chamadoCriado.candNome, texto: 'Você é o responsável pelo chamado ' + chamadoCriado.chamado.protocolo + ': criar o e-mail ' + emailSugerido + ' do funcionário novo ' + chamadoCriado.candNome + '. Veja em Chamados / Help Desk.', cor: 'azul', origem: 'chamado_email_recrutamento', chamado_id: chamadoCriado.chamado.id, criado_em: agora() });
+    saveDB(['chamados', 'post_its']);
+  }
 });
 app.get('/api/recrutamento/candidatos/:id/curriculo', (req, res) => {
   const acesso = acessoRecrutamento(req, res);
