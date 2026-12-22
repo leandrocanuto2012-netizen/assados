@@ -23,10 +23,12 @@ button.pequeno{padding:8px 12px;margin-top:0}
 .erro{color:#b3261e;font-weight:600;margin-top:10px}
 .topo{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:6px}
 .doc{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border:1px solid #e1eaf6;border-radius:10px;padding:12px;margin:10px 0;background:#f8fbff}
-.doc .acoes{display:flex;gap:8px;flex-wrap:wrap}.foto-candidato{width:104px;height:104px;object-fit:cover;border-radius:50%;border:3px solid #bcd3f2;display:block;margin:10px 0}
+.doc .acoes{display:flex;gap:8px;flex-wrap:wrap}.foto-candidato{width:min(220px,60vw);height:min(220px,60vw);object-fit:cover;border-radius:50%;border:4px solid #bcd3f2;display:block;margin:10px 0}
+.cabecalho-candidato{display:flex;gap:20px;align-items:flex-start;flex-wrap:wrap}.cabecalho-candidato .dados{flex:1;min-width:min(320px,100%)}.foto-topo{width:min(240px,70vw);height:min(240px,70vw);margin:0 0 0 auto;flex:none}
 </style>
 </head>
 <body><div class="wrap"><div id="box">Carregando sua área…</div></div>
+<script src="/foto-candidato.js"></script>
 <script>
 const token = decodeURIComponent(location.pathname.split('/')[2] || '');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -55,8 +57,10 @@ async function carregar(){
     '<div class="topo"><button class="secundario" onclick="voltar()">← Voltar</button>'
     + '<button class="secundario" onclick="sair()">Sair da candidatura</button></div>'
     + (salvoAnterior ? '<div class="salvo" style="display:block">✓ ' + esc(salvoAnterior) + '</div>' : '')
-    + '<div class="card"><h1>Área do candidato</h1>'
-    + '<p class="meta">' + esc(r.empresa_nome) + ' · ' + esc(r.candidato.nome) + '</p>'
+    + '<div class="card"><div class="cabecalho-candidato"><div class="dados"><h1>Área do candidato</h1>'
+    + '<p class="meta">' + esc(r.empresa_nome) + ' · ' + esc(r.candidato.nome) + '</p></div>'
+    + (r.candidato.foto && r.candidato.foto.data_uri ? '<img class="foto-candidato foto-topo" src="' + r.candidato.foto.data_uri + '" alt="Sua foto">' : '')
+    + '</div>'
     + '<div class="grid"><div class="campo"><label>Vaga</label><div>' + esc(r.vaga ? r.vaga.cargo : '—') + '</div></div>'
     + '<div class="campo"><label>Status</label><div>' + esc(r.candidato.etapa_rotulo) + '</div></div></div>'
     + (r.candidato.validacao === 'pendente' ? '<p><strong>Confirmação pendente:</strong> confirme o código enviado ao seu contato (ou aguarde a validação do RH).</p>' : '')
@@ -71,7 +75,7 @@ async function carregar(){
     + '</div>'
     + '<h3>Foto e informações opcionais</h3><p class="meta">Tudo opcional e autodeclarado. Não preencher não impede sua candidatura.</p>'
     + (r.candidato.foto && r.candidato.foto.data_uri ? '<img class="foto-candidato" src="' + r.candidato.foto.data_uri + '" alt="Sua foto">' : '')
-    + '<div class="grid"><div class="campo"><label>Foto do candidato (JPG, PNG ou WebP, até ~500 KB)</label><input id="dFoto" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"></div>'
+    + '<div class="grid"><div class="campo"><label>Foto do candidato (JPG, PNG ou WebP, até 15 MB — comprimimos automaticamente)</label><input id="dFoto" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" onchange="LcaFotoCandidato.previa(this)"></div>'
     + '<div class="campo"><label>Gênero (opcional)</label><select id="dGenero">' + opcoesHtml(OPCOES_GENERO, r.candidato.genero) + '</select></div>'
     + '<div class="campo"><label>Cor/raça (opcional)</label><select id="dCorRaca">' + opcoesHtml(OPCOES_COR_RACA, r.candidato.cor_raca) + '</select></div>'
     + '<div class="campo"><label>PCD — pessoa com deficiência (opcional)</label><select id="dPcd">' + opcoesHtml(OPCOES_PCD, r.candidato.pcd) + '</select></div></div>'
@@ -182,10 +186,9 @@ async function salvarMeusDados(){
   const arqFoto = document.getElementById('dFoto').files[0];
   if(remover && remover.checked) corpo.foto = null;
   else if(arqFoto){
-    if(arqFoto.size > 520000){ msg.textContent = 'Foto muito grande (máximo ~500 KB).'; return; }
-    const buf = await arqFoto.arrayBuffer(); let bin=''; const bytes=new Uint8Array(buf);
-    for(let i=0;i<bytes.length;i+=8192) bin += String.fromCharCode.apply(null, bytes.subarray(i,i+8192));
-    corpo.foto = { nome: arqFoto.name, dados_base64: btoa(bin) };
+    msg.textContent = 'Preparando sua foto…';
+    try { corpo.foto = await LcaFotoCandidato.preparar(arqFoto); msg.textContent=''; }
+    catch(e){ msg.textContent = e.message || 'Não consegui preparar esta foto.'; return; }
   }
   const r = await fetch('/api/publico/candidato/' + encodeURIComponent(token) + '/meus-dados',
     { method:'POST', headers:{'Content-Type':'application/json'},

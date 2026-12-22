@@ -9456,7 +9456,7 @@ function desenharCandidatosRecrutamento(){
     const vaga = R.vagas.find(v => v.id === c.vaga_id) || {};
     const rotuloOpcional = { feminino:'Feminino', masculino:'Masculino', nao_binario:'Não binário', outro:'Outro', branca:'Branca', preta:'Preta', parda:'Parda', amarela:'Amarela', indigena:'Indígena', sim:'Sim — PCD', nao:'Não', prefiro_nao_informar:'Prefiro não informar' };
     return '<div class="card" style="margin:12px 0">'
-      + (c.foto ? '<img src="/api/recrutamento/candidatos/' + c.id + '/foto" alt="Foto de ' + escR(c.nome) + '" style="width:76px;height:76px;object-fit:cover;border-radius:50%;float:left;margin:0 14px 8px 0">' : '')
+      + (c.foto ? '<img src="/api/recrutamento/candidatos/' + c.id + '/foto" alt="Foto de ' + escR(c.nome) + '" style="width:min(160px,45vw);height:min(160px,45vw);object-fit:cover;border-radius:50%;float:left;margin:0 18px 10px 0">' : '')
       + '<strong>' + escR(c.nome) + '</strong>'
       + '<div class="form-grid" style="margin-top:10px">'
       + '<div class="form-group"><label>Vaga</label><div>' + escR(vaga.cargo || 'vaga') + '</div></div>'

@@ -29,6 +29,13 @@ const LIMITES = { vagas: 200, candidatos: 2000, contas_candidato: 5000, testes: 
 const OPCOES_GENERO = { feminino: 'Feminino', masculino: 'Masculino', nao_binario: 'Não binário', outro: 'Outro', prefiro_nao_informar: 'Prefiro não informar' };
 const OPCOES_COR_RACA = { branca: 'Branca', preta: 'Preta', parda: 'Parda', amarela: 'Amarela', indigena: 'Indígena', prefiro_nao_informar: 'Prefiro não informar' };
 const OPCOES_PCD = { sim: 'Sim — sou PCD', nao: 'Não', prefiro_nao_informar: 'Prefiro não informar' };
+// Foto do candidato (Leandro 21/12, "muito pequeno"): a tela aceita
+// foto de celular de ate 15 MB e comprime no navegador (max 1200px,
+// JPEG) antes de enviar; o servidor guarda ate 2 MB e recusa
+// dimensoes absurdas (protecao contra imagem-bomba).
+const FOTO_CANDIDATO_MAX_BYTES = 2 * 1024 * 1024;
+const FOTO_CANDIDATO_MAX_PIXELS = 40 * 1000 * 1000;
+const FOTO_CANDIDATO_MAX_DIMENSAO = 10000;
 // Teste de exemplo pronto (Leandro 21/12): um clique cria perguntas e
 // respostas para testar o fluxo; a empresa usa como está ou cria o seu.
 const TESTE_EXEMPLO = {
@@ -338,9 +345,52 @@ function mesmoTeste(a, b) {
 function testeDuplicado(testes, candidato, ignorarId) {
   return (testes || []).find(t => String(t.id) !== String(ignorarId || '') && mesmoTeste(t, candidato)) || null;
 }
+// Dimensoes declaradas no cabecalho da imagem (PNG/JPEG/WebP), sem
+// decodificar: serve para recusar imagem-bomba. null = nao deu para
+// ler (arquivo truncado continua valendo pela assinatura, como antes).
+function dimensoesImagem(buf, tipo) {
+  try {
+    if (tipo === 'png' && buf.length >= 24 && buf.subarray(12, 16).toString('latin1') === 'IHDR') {
+      return { largura: buf.readUInt32BE(16), altura: buf.readUInt32BE(20) };
+    }
+    if ((tipo === 'jpg' || tipo === 'jpeg') && buf.length > 4) {
+      let i = 2;
+      while (i + 9 < buf.length) {
+        if (buf[i] !== 0xff) { i++; continue; }
+        const marcador = buf[i + 1];
+        if (marcador === 0xd8 || marcador === 0x01 || (marcador >= 0xd0 && marcador <= 0xd7)) { i += 2; continue; }
+        const tamanho = buf.readUInt16BE(i + 2);
+        if (tamanho < 2) return null;
+        // SOF0/SOF1/SOF2 trazem altura/largura.
+        if (marcador === 0xc0 || marcador === 0xc1 || marcador === 0xc2) {
+          return { altura: buf.readUInt16BE(i + 5), largura: buf.readUInt16BE(i + 7) };
+        }
+        if (marcador === 0xda) return null; // inicio dos dados, sem SOF
+        i += 2 + tamanho;
+      }
+      return null;
+    }
+    if (tipo === 'webp' && buf.length >= 30) {
+      const formato = buf.subarray(12, 16).toString('latin1');
+      if (formato === 'VP8X') {
+        return { largura: 1 + buf.readUIntLE(24, 3), altura: 1 + buf.readUIntLE(27, 3) };
+      }
+      if (formato === 'VP8L' && buf[20] === 0x2f) {
+        const bits = buf.readUInt32LE(21);
+        return { largura: 1 + (bits & 0x3fff), altura: 1 + ((bits >> 14) & 0x3fff) };
+      }
+      if (formato === 'VP8 ' && buf.length >= 30) {
+        return { largura: buf.readUInt16LE(26) & 0x3fff, altura: buf.readUInt16LE(28) & 0x3fff };
+      }
+    }
+  } catch (_) { return null; }
+  return null;
+}
 // Arquivo do candidato: extensão permitida E conteúdo compatível
 // (executável renomeado para .pdf é recusado), nunca vazio.
-function validarArquivoCandidato(a, rotulo, extensoes) {
+function validarArquivoCandidato(a, rotulo, extensoes, opcoes) {
+  const maxBytes = (opcoes && opcoes.maxBytes) || 525000;
+  const rotuloMax = (opcoes && opcoes.rotuloMax) || '~500 KB';
   if (!a || typeof a !== 'object' || Array.isArray(a)) return { erro: rotulo + ' inválido — envie o arquivo de novo.' };
   if (typeof a.nome !== 'string' || !a.nome.trim()) return { erro: rotulo + ' sem nome — envie o arquivo de novo.' };
   const nomeArq = a.nome.trim().slice(0, 160);
@@ -348,7 +398,7 @@ function validarArquivoCandidato(a, rotulo, extensoes) {
   if (!ext || !extensoes.includes(ext.toLowerCase())) return { erro: rotulo + ' "' + nomeArq + '": tipo não permitido. Envie ' + extensoes.map(e => e.toUpperCase()).join(', ') + '.' };
   if (typeof a.dados_base64 !== 'string' || !a.dados_base64.trim()) return { erro: rotulo + ' "' + nomeArq + '" está vazio — envie o arquivo com conteúdo.' };
   const dados = a.dados_base64.replace(/\s/g, '');
-  if (dados.length > 700000) return { erro: rotulo + ' "' + nomeArq + '" muito grande (máximo ~500 KB). Reduza o arquivo e envie de novo.' };
+  if (dados.length > Math.ceil(maxBytes / 3) * 4) return { erro: rotulo + ' "' + nomeArq + '" muito grande (máximo ' + rotuloMax + '). Reduza o arquivo e envie de novo.' };
   if (!/^[A-Za-z0-9+/]+={0,2}$/.test(dados) || dados.length % 4 !== 0) return { erro: rotulo + ' "' + nomeArq + '" inválido ou corrompido — envie o arquivo de novo.' };
   const buf = Buffer.from(dados, 'base64');
   if (!buf.length) return { erro: rotulo + ' "' + nomeArq + '" está vazio — envie o arquivo com conteúdo.' };
@@ -363,6 +413,14 @@ function validarArquivoCandidato(a, rotulo, extensoes) {
     : tipo === 'txt' ? !buf.includes(0)
     : false;
   if (!compativel) return { erro: rotulo + ' "' + nomeArq + '": o conteúdo não é um ' + tipo.toUpperCase() + ' de verdade. Envie o arquivo original.' };
+  if (buf.length > maxBytes) return { erro: rotulo + ' "' + nomeArq + '" muito grande (máximo ' + rotuloMax + '). Reduza o arquivo e envie de novo.' };
+  if (opcoes && opcoes.foto) {
+    const dim = dimensoesImagem(buf, tipo);
+    if (dim && (dim.largura > FOTO_CANDIDATO_MAX_DIMENSAO || dim.altura > FOTO_CANDIDATO_MAX_DIMENSAO
+      || dim.largura * dim.altura > FOTO_CANDIDATO_MAX_PIXELS)) {
+      return { erro: rotulo + ' "' + nomeArq + '" tem dimensões muito grandes (' + dim.largura + 'x' + dim.altura + '). Envie uma foto menor.' };
+    }
+  }
   return { arquivo: { nome: nomeArq, dados_base64: dados, tamanho: buf.length } };
 }
 // Reprovado (Leandro 21/12): bloqueado por 3 meses para a mesma vaga
@@ -419,7 +477,7 @@ function validarPerfilOpcionalCandidato(c, atual) {
   if (c.foto === undefined) perfil.foto = base.foto || null;
   else if (c.foto === null) perfil.foto = null;
   else {
-    const r = validarArquivoCandidato(c.foto, 'Foto do candidato', ['jpg', 'jpeg', 'png', 'webp']);
+    const r = validarArquivoCandidato(c.foto, 'Foto do candidato', ['jpg', 'jpeg', 'png', 'webp'], { foto: true, maxBytes: FOTO_CANDIDATO_MAX_BYTES, rotuloMax: '2 MB' });
     if (r.erro) return r;
     perfil.foto = r.arquivo;
   }
@@ -636,4 +694,4 @@ function perfilContratacao(cargoVaga, cargoCadastrado) {
   }
   return { role: 'funcionario', nivel_permissao: 1 };
 }
-module.exports = { ETAPAS_PADRAO, TIPOS_VAGA, SITUACOES_VAGA, LIMITES, OPCOES_GENERO, OPCOES_COR_RACA, OPCOES_PCD, validarPerfilOpcionalCandidato, TESTE_EXEMPLO, MODELOS_INFERENCIA, estadoPadrao, normalizarEstado, novoId, texto, emailValido, telefoneValido, digitosTelefone, chaveTexto, validarVaga, vagaAberta, situacaoVaga, candidatosOcupandoVaga, nivelVaga, bloqueioReprovado, fluxoVaga, validarProcesso, vagaPublica, vagaDuplicada, testeDuplicado, validarContaCandidato, validarEdicaoDadosCandidato, validarCandidatura, validarTeste, perguntasParaCandidato, corrigir, tokenHash, novoToken, auditar, liberacaoRhDe, perfilContratacao };
+module.exports = { ETAPAS_PADRAO, TIPOS_VAGA, SITUACOES_VAGA, LIMITES, OPCOES_GENERO, OPCOES_COR_RACA, OPCOES_PCD, FOTO_CANDIDATO_MAX_BYTES, validarPerfilOpcionalCandidato, TESTE_EXEMPLO, MODELOS_INFERENCIA, estadoPadrao, normalizarEstado, novoId, texto, emailValido, telefoneValido, digitosTelefone, chaveTexto, validarVaga, vagaAberta, situacaoVaga, candidatosOcupandoVaga, nivelVaga, bloqueioReprovado, fluxoVaga, validarProcesso, vagaPublica, vagaDuplicada, testeDuplicado, validarContaCandidato, validarEdicaoDadosCandidato, validarCandidatura, validarTeste, perguntasParaCandidato, corrigir, tokenHash, novoToken, auditar, liberacaoRhDe, perfilContratacao };

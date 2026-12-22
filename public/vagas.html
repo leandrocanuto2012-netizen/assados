@@ -9,7 +9,7 @@ body{font-family:system-ui,Arial,sans-serif;background:#eaf3fe;color:#12233d;mar
 .wrap{max-width:860px;margin:0 auto}h1{color:#0b2a52}.card{background:#fff;border-radius:14px;padding:18px;margin:14px 0;box-shadow:0 2px 10px rgba(0,0,0,.08)}
 label{display:block;font-size:13px;font-weight:600;margin:10px 0 4px}input,textarea,select{width:100%;box-sizing:border-box;padding:10px;border:1px solid #c9d6ea;border-radius:8px}
 button{background:#0b5cad;color:#fff;border:0;border-radius:9px;padding:11px 18px;font-weight:700;cursor:pointer;margin-top:12px}
-.meta{color:#48607f;font-size:14px}.msg{margin-top:12px;font-weight:600}.salvo{display:none;background:#e6f6ec;border:1px solid #9fd8b4;color:#14532d;border-radius:10px;padding:12px 14px;font-weight:700;margin-top:14px}.check{display:flex;gap:10px;align-items:flex-start;background:#f8fbff;border:1px solid #e1eaf6;border-radius:10px;padding:12px;margin:12px 0}.check input{width:auto;margin-top:2px}button.secundario{background:#eef4fc;color:#0b5cad;border:1px solid #bcd3f2}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px}.campo label{margin-top:0}.campo div{padding:10px;border:1px solid #e1eaf6;border-radius:8px;background:#f8fbff}.conta-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:22px}.foto-candidato{width:96px;height:96px;object-fit:cover;border-radius:50%;border:3px solid #bcd3f2;display:block;margin:10px 0}
+.meta{color:#48607f;font-size:14px}.msg{margin-top:12px;font-weight:600}.salvo{display:none;background:#e6f6ec;border:1px solid #9fd8b4;color:#14532d;border-radius:10px;padding:12px 14px;font-weight:700;margin-top:14px}.check{display:flex;gap:10px;align-items:flex-start;background:#f8fbff;border:1px solid #e1eaf6;border-radius:10px;padding:12px;margin:12px 0}.check input{width:auto;margin-top:2px}button.secundario{background:#eef4fc;color:#0b5cad;border:1px solid #bcd3f2}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px}.campo label{margin-top:0}.campo div{padding:10px;border:1px solid #e1eaf6;border-radius:8px;background:#f8fbff}.conta-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:22px}.foto-candidato{width:min(220px,60vw);height:min(220px,60vw);object-fit:cover;border-radius:50%;border:4px solid #bcd3f2;display:block;margin:10px 0}
 </style>
 </head>
 <body><div class="wrap">
@@ -19,6 +19,7 @@ button{background:#0b5cad;color:#fff;border:0;border-radius:9px;padding:11px 18p
 <div class="card" id="minhasBox" style="display:none"></div>
 <div id="lista">Carregando vagas…</div>
 </div>
+<script src="/foto-candidato.js"></script>
 <script>
 const empresa = decodeURIComponent(location.pathname.split('/')[2] || '1');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -32,7 +33,7 @@ function perfilHtml(v, comRemover){
   v = v || {};
   return '<h4>Foto e informações opcionais</h4><p class="meta">Tudo opcional e autodeclarado. Não preencher não impede sua candidatura.</p>'
     + (v.foto && v.foto.data_uri ? '<img class="foto-candidato" src="' + v.foto.data_uri + '" alt="Sua foto">' : '')
-    + '<label>Foto do candidato (JPG, PNG ou WebP, até ~500 KB)</label><input name="foto" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp">'
+    + '<label>Foto do candidato (JPG, PNG ou WebP, até 15 MB — comprimimos automaticamente)</label><input name="foto" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" onchange="LcaFotoCandidato.previa(this)">'
     + (comRemover && v.foto ? '<label style="font-weight:400"><input type="checkbox" name="remover_foto" style="width:auto"> Remover minha foto</label>' : '')
     + '<div class="grid"><div><label>Gênero (opcional)</label><select name="genero">' + opcoesHtml(OPCOES_GENERO, v.genero) + '</select></div>'
     + '<div><label>Cor/raça (opcional)</label><select name="cor_raca">' + opcoesHtml(OPCOES_COR_RACA, v.cor_raca) + '</select></div>'
@@ -43,10 +44,9 @@ async function lerFotoForm(f, msg){
   if(f.remover_foto && f.remover_foto.checked) return null;
   const arq = f.foto && f.foto.files[0];
   if(!arq) return undefined;
-  if(arq.size > 520000){ msg.textContent = 'Foto muito grande (máximo ~500 KB).'; return false; }
-  const buf = await arq.arrayBuffer(); let bin=''; const bytes=new Uint8Array(buf);
-  for(let i=0;i<bytes.length;i+=8192) bin += String.fromCharCode.apply(null, bytes.subarray(i,i+8192));
-  return { nome: arq.name, dados_base64: btoa(bin) };
+  msg.textContent = 'Preparando sua foto…';
+  try { const foto = await LcaFotoCandidato.preparar(arq); msg.textContent=''; return foto; }
+  catch(e){ msg.textContent = e.message || 'Não consegui preparar esta foto.'; return false; }
 }
 function perfilDoForm(f, foto){
   const perfil = { genero: f.genero.value, cor_raca: f.cor_raca.value, pcd: f.pcd.value, consentimento_dados_opcionais: f.consentimento_dados_opcionais.checked };

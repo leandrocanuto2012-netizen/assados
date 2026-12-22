@@ -246,6 +246,16 @@ test('fluxo recrutamento: vaga -> processo -> teste -> visualizar, datas inicio/
   // Editar so telefone mantendo perfil ja consentido nao pede aceite de novo.
   assert.equal((await api(meusDados, { method: 'POST', headers: { 'x-candidato-token': tokCand }, body: { telefone: '(41) 97777-0001' } })).json.sucesso, true);
   // Limpar opcionais e remover foto vale na hora.
+  // Foto grande (Leandro 21/12): acima dos ~500 KB antigos aceita
+  // (tela comprime foto de celular; servidor guarda ate 2 MB);
+  // acima de 2 MB e dimensoes absurdas recusam.
+  const pngGrande = Buffer.concat([Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]), Buffer.alloc(900000)]).toString('base64');
+  const fotoGrande = await api(meusDados, { method: 'POST', headers: { 'x-candidato-token': tokCand }, body: { foto: { nome: 'ana-grande.png', dados_base64: pngGrande }, consentimento_dados_opcionais: true } });
+  assert.equal(fotoGrande.json.sucesso, true, JSON.stringify(fotoGrande.json).slice(0, 300));
+  const pngEnorme = Buffer.concat([Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]), Buffer.alloc(2 * 1024 * 1024 + 1000)]).toString('base64');
+  assert.equal((await api(meusDados, { method: 'POST', headers: { 'x-candidato-token': tokCand }, body: { foto: { nome: 'ana-enorme.png', dados_base64: pngEnorme }, consentimento_dados_opcionais: true } })).status, 400);
+  const ihdr = Buffer.alloc(33); Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]).copy(ihdr); ihdr.writeUInt32BE(13, 8); ihdr.write('IHDR', 12, 'latin1'); ihdr.writeUInt32BE(20000, 16); ihdr.writeUInt32BE(20000, 20);
+  assert.equal((await api(meusDados, { method: 'POST', headers: { 'x-candidato-token': tokCand }, body: { foto: { nome: 'bomba.png', dados_base64: ihdr.toString('base64') }, consentimento_dados_opcionais: true } })).status, 400);
   const perfilLimpo = await api('/api/publico/candidato/' + areaToken + '/meus-dados', { method: 'POST', body: { genero: '', cor_raca: '', pcd: '', foto: null } });
   assert.equal(perfilLimpo.json.sucesso, true, JSON.stringify(perfilLimpo.json));
   assert.equal(perfilLimpo.json.candidato.genero, ''); assert.equal(perfilLimpo.json.candidato.foto, null);
@@ -254,9 +264,9 @@ test('fluxo recrutamento: vaga -> processo -> teste -> visualizar, datas inicio/
   for (const trecho of ['4 · Candidatos e acompanhamento', 'Manual: como criar um teste', 'quantos testes quiser', 'nota final soma a múltipla escolha + a dissertativa', 'Preencher formulário com este exemplo', 'Testes criados — aplicar', 'Aplicar este teste', 'aplicarTesteDiretoRecrutamento']) assert.ok(dash.includes(trecho), trecho);
   const vagasHtml = fs.readFileSync(path.join(RAIZ, 'public/vagas.html'), 'utf8');
   assert.ok(vagasHtml.includes('Minhas candidaturas — acompanhamento'));
-  for (const trecho of ['Alterar meus dados', 'salvarMeusDados', 'candidato/meus-dados', 'Foto do candidato', 'Gênero (opcional)', 'Cor/raça (opcional)', 'PCD — pessoa com deficiência (opcional)', 'consentimento_dados_opcionais', 'Remover minha foto']) assert.ok(vagasHtml.includes(trecho), trecho);
+  for (const trecho of ['Alterar meus dados', 'salvarMeusDados', 'candidato/meus-dados', 'Foto do candidato', 'até 15 MB', 'comprimimos automaticamente', '/foto-candidato.js', 'LcaFotoCandidato.previa', 'Gênero (opcional)', 'Cor/raça (opcional)', 'PCD — pessoa com deficiência (opcional)', 'consentimento_dados_opcionais', 'Remover minha foto']) assert.ok(vagasHtml.includes(trecho), trecho);
   const candidatoHtml = fs.readFileSync(path.join(RAIZ, 'public/candidato.html'), 'utf8');
-  for (const trecho of ['Alterar meus dados', 'salvarMeusDados', '/meus-dados', 'Foto do candidato', 'Gênero (opcional)', 'Cor/raça (opcional)', 'PCD — pessoa com deficiência (opcional)', 'dRemoverFoto']) assert.ok(candidatoHtml.includes(trecho), trecho);
+  for (const trecho of ['Alterar meus dados', 'salvarMeusDados', '/meus-dados', 'Foto do candidato', 'até 15 MB', 'comprimimos automaticamente', '/foto-candidato.js', 'foto-topo', 'cabecalho-candidato', 'Gênero (opcional)', 'Cor/raça (opcional)', 'PCD — pessoa com deficiência (opcional)', 'dRemoverFoto']) assert.ok(candidatoHtml.includes(trecho), trecho);
   for (const trecho of ['Gênero (opcional, autodeclarado)', 'Cor/raça (opcional, autodeclarada)', 'PCD (opcional, autodeclarado)', '/foto']) assert.ok(dash.includes(trecho), trecho);
   // Area candidato bonitinha: caixinhas separadas, salvo, ja candidatado, documentos, voltar/sair.
   for (const trecho of ['Já estou candidatado', 'mostrarSalvo', '✓ ', 'Anexar documento', 'Adicionar documento', 'Trocar documento', 'Excluir documento', '← Voltar', 'Sair da candidatura', '/documentos/apagar', 'substituir_id']) assert.ok(candidatoHtml.includes(trecho), trecho);
