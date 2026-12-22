@@ -39,8 +39,8 @@ test('logistica e armazens: seco, frio, Anvisa e Detran com validacao honesta', 
   assert.ok(!dash.includes('Logística e Armazéns — tudo em uma aba'),'sem aba solta do segmento');
   const grupoMenu = nome => { const i=dash.indexOf('data-group="'+nome+'"'); assert.ok(i>=0,'grupo '+nome); const j=dash.indexOf('data-group="',i+10); return dash.slice(i,j<0?undefined:j); };
   const ordem = (html,views) => { let ultimo=-1; for(const v of views){ const i=html.indexOf('data-view="'+v+'"'); assert.ok(i>ultimo,v+' fora de ordem/grupo'); ultimo=i; } };
-  ordem(grupoMenu('est'),['estoque','movimentos','remessas','estoque-wms','logarm-seco','logarm-frio']);
-  ordem(grupoMenu('fin'),['contas','logarm-cobrancas','logarm-simuladores','financeiro','tesouraria','notas-fiscais']);
+  ordem(grupoMenu('est'),['estoque','movimentos','remessas','estoque-wms','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-seco','logarm-frio','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida']);
+  ordem(grupoMenu('fin'),['contas','logarm-cobrancas','logarm-simuladores','logarm-faturamento-cliente','financeiro','tesouraria','notas-fiscais']);
   ordem(grupoMenu('log'),['logistica','frota','transporte','protocolo-entregas','logarm-detran']);
   ordem(grupoMenu('gestao'),['configuracoes','logarm-anvisa']);
   assert.ok(!grupoMenu('chk').includes('data-view="protocolo-entregas"'),'protocolo nao duplica em Checklists');
@@ -53,14 +53,22 @@ test('logistica e armazens: seco, frio, Anvisa e Detran com validacao honesta', 
   const emp=await empresa('Logistica Teste Ltda','ADM-LOGARM','logistica_armazens');
   const concluir=await api('/api/primeiro-acesso/concluir',{method:'POST',token:emp.token,body:{segmento:'logistica_armazens',usar_padrao:true}});
   assert.equal(concluir.json.sucesso,true,JSON.stringify(concluir.json));
-  for(const m of ['transporte','logistica','frota','protocolo-entregas','estoque','estoque-wms','compras','fornecedores','clientes','contas','financeiro','funcionarios','ponto','logarm-seco','logarm-frio','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas'])
+  for(const m of ['transporte','logistica','frota','protocolo-entregas','estoque','estoque-wms','compras','fornecedores','clientes','contas','financeiro','funcionarios','ponto','logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida','logarm-faturamento-cliente'])
     assert.ok(concluir.json.modulos.includes(m),'sem '+m+': '+concluir.json.modulos);
   assert.ok(!concluir.json.modulos.some(m=>String(m).startsWith('aco-')||String(m).startsWith('pap-')),'sem modulo de outro segmento');
   assert.deepEqual(concluir.json.modulos_ignorados_liberacao||[],[]);
 
+  // seis tipos de estoque padrao do segmento, sem vazar padaria
+  let tipos=await api('/api/producao/estoque/tipos',{token:emp.token});
+  assert.equal(tipos.status,200,JSON.stringify(tipos.json));
+  for(const [codigo,nome] of [['cliente','Estoque Cliente'],['armazem','Estoque Armazém'],['almoxarifado','Estoque Almoxarifado'],['manutencao','Estoque Manutenção'],['epis','Estoque EPIs'],['limpeza','Estoque Limpeza']])
+    assert.ok(tipos.json.tipos.some(t=>t.codigo===codigo&&t.nome===nome),codigo+' em '+JSON.stringify(tipos.json.tipos));
+  assert.ok(!tipos.json.tipos.some(t=>['balcao','padaria','venda','consumo'].includes(t.codigo)),'sem estoque de padaria na logistica');
+  for(const trecho of ['Estoque Cliente','Estoque Armazém','Estoque Manutenção','Estoque EPIs','Estoque Limpeza','Não mistura com estoque próprio']) assert.ok(dash.includes(trecho),trecho);
+
   let r=await api('/api/segmentos-novos/logistica_armazens',{token:emp.token});
   assert.equal(r.status,200,JSON.stringify(r.json));
-  assert.deepEqual(r.json.dados,{armazem_seco:[],frio_sensivel:[],regulatorio_sanitario:[],transporte_regulatorio:[],simulacoes_armazenamento:[],simulacoes_frete:[],tipos_cobranca_movimentacao:[],cobrancas_movimentacao:[],conferencias_estoque:[]});
+  assert.deepEqual(r.json.dados,{armazem_seco:[],frio_sensivel:[],regulatorio_sanitario:[],transporte_regulatorio:[],simulacoes_armazenamento:[],simulacoes_frete:[],tipos_cobranca_movimentacao:[],cobrancas_movimentacao:[],conferencias_estoque:[],inventarios_estoque:[],etiquetas_entrada:[],notas_movimentacao:[],conferencias_saida:[],faturamentos_cliente:[]});
   assert.deepEqual(r.json.avisos,[]);
 
   // vazio e data invalida recusam sem gravar
@@ -134,6 +142,9 @@ test('logistica e armazens: seco, frio, Anvisa e Detran com validacao honesta', 
   // fluxo ligado: estoque geral, NF, protocolo, caixa geral
   let produtos=await api('/api/produtos',{token:emp.token});
   assert.ok(JSON.stringify(produtos.json).includes('Caixa seca'),'estoque geral tem mercadoria seca');
+  const prodSeco=(produtos.json.produtos||produtos.json.itens||[]).find(p=>p.nome==='Caixa seca');
+  const transfCliente=await api('/api/producao/estoque/transferir',{method:'POST',token:emp.token,body:{produto_id:prodSeco.id,qtd:1,de:'geral',para:'cliente',senha_usuario:SENHA}});
+  assert.equal(transfCliente.status,400,JSON.stringify(transfCliente.json)); assert.match(transfCliente.json.erro,/carga de terceiros/);
   let notas=await api('/api/nf/lista',{token:emp.token});
   assert.equal((notas.json.notas||[]).filter(n=>n.origem_tipo==='logarm_cobranca').length,1);
   assert.equal((notas.json.notas||[]).find(n=>n.origem_tipo==='logarm_cobranca').status,'cancelada');
@@ -184,10 +195,58 @@ test('logistica e armazens: seco, frio, Anvisa e Detran com validacao honesta', 
   r=await api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:emp.token,body:{colecao:'conferencias_estoque',registro:{cliente:'Cliente A',nome:'Caixa seca',lote:'SECO-1',endereco_wms:'Rua 1 Prédio 2 Nível 3 Posição 4',quantidade_contada:'-1',conferente:'Conferente Teste'},senha_usuario:SENHA}});
   assert.equal(r.status,400,JSON.stringify(r.json));
 
+  // inventario, etiqueta, nota, conferencia 2 etapas e faturamento detalhado
+  r=await api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:emp.token,body:{colecao:'etiquetas_entrada',registro:{id:'etq-1',nome:'Caixa faturamento',cliente:'Cliente Fat',lote:'FAT-1',pallet:'PALLET-FAT',endereco_wms:'Rua 9 Prédio 1 Nível 2 Posição 3',tipo_armazenagem:'Seco',quantidade:'12',data_hora_entrada:'2026-12-22T08:15:00'},senha_usuario:SENHA}});
+  assert.equal(r.json.sucesso,true,JSON.stringify(r.json)); assert.match(r.json.dados.etiquetas_entrada[0].codigo_etiqueta,/LOGARM-ETQ/);
+  r=await api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:emp.token,body:{colecao:'armazem_seco',registro:{id:'carga-fat-1',nome:'Caixa faturamento',cliente:'Cliente Fat',lote:'FAT-1',pallet:'PALLET-FAT',endereco_wms:'Rua 9 Prédio 1 Nível 2 Posição 3',quantidade:'12',entrada:'2026-12-22',status:'Armazenado'},senha_usuario:SENHA}});
+  assert.equal(r.json.sucesso,true,JSON.stringify(r.json));
+  r=await api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:emp.token,body:{colecao:'inventarios_estoque',registro:{nome:'Caixa faturamento',cliente:'Cliente Fat',estoque_tipo:'Cliente',lote:'FAT-1',pallet:'PALLET-FAT',endereco_wms:'Rua 9 Prédio 1 Nível 2 Posição 3',quantidade_sistema:'12',quantidade_contada:'12',data_inventario:'2026-12-22',responsavel:'Conferente Teste',ajuste_autorizado:'Não'},senha_usuario:SENHA}});
+  assert.equal(r.json.sucesso,true,JSON.stringify(r.json)); assert.equal(r.json.dados.inventarios_estoque[0].divergencia,0);
+  r=await api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:emp.token,body:{colecao:'notas_movimentacao',registro:{nome:'Caixa faturamento',cliente:'Cliente Fat',tipo_movimentacao:'Entrada',referencia:'ENT-FAT-1',lote:'FAT-1',pallet:'PALLET-FAT',endereco_wms:'Rua 9 Prédio 1 Nível 2 Posição 3',quantidade:'12',data_hora_movimentacao:'2026-12-22T08:20:00',responsavel:'Auxiliar Teste'},senha_usuario:SENHA}});
+  assert.equal(r.json.sucesso,true,JSON.stringify(r.json)); assert.match(r.json.dados.notas_movimentacao[0].numero_nota,/NOTA-MOV/);
+  r=await api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:emp.token,body:{colecao:'conferencias_saida',registro:{nome:'Caixa faturamento',cliente:'Cliente Fat',referencia_saida:'SAI-FAT-1',lote:'FAT-1',pallet:'PALLET-FAT',quantidade_esperada:'12',etapa1_responsavel:'Conferente Teste',etapa1_quantidade:'12',etapa1_data_hora:'2026-12-22T09:00:00',etapa2_responsavel:'Conferente Teste',etapa2_quantidade:'12',etapa2_data_hora:'2026-12-22T09:10:00'},senha_usuario:SENHA}});
+  assert.equal(r.status,400,JSON.stringify(r.json)); assert.match(r.json.erro,/responsáveis diferentes/);
+  r=await api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:emp.token,body:{colecao:'conferencias_saida',registro:{id:'conf-saida-fat',nome:'Caixa faturamento',cliente:'Cliente Fat',referencia_saida:'SAI-FAT-1',lote:'FAT-1',pallet:'PALLET-FAT',quantidade_esperada:'12',etapa1_responsavel:'Conferente Teste',etapa1_quantidade:'12',etapa1_data_hora:'2026-12-22T09:00:00',etapa2_responsavel:'Encarregado Teste',etapa2_quantidade:'11',etapa2_data_hora:'2026-12-22T09:10:00'},senha_usuario:SENHA}});
+  assert.equal(r.json.sucesso,true,JSON.stringify(r.json)); assert.equal(r.json.dados.conferencias_saida[0].status,'Bloqueada por divergência');
+  const confSaida=r.json.dados.conferencias_saida[0];
+  r=await api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:emp.token,body:{colecao:'conferencias_saida',registro:{...confSaida,etapa2_quantidade:'12'},senha_usuario:SENHA}});
+  assert.equal(r.json.sucesso,true,JSON.stringify(r.json)); assert.equal(r.json.dados.conferencias_saida[0].status,'Liberada após 2 conferências');
+  // cobrancas previstas para faturar juntas, valores definidos na hora e separados
+  r=await api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:emp.token,body:{colecao:'cobrancas_movimentacao',registro:{id:'cobr-fat-mov',nome:'Mov faturamento',tipo_cobranca:'Picking por pallet',movimentacao_tipo:'Picking',movimentacao_ref:'MOV-FAT-1',cliente:'Cliente Fat',quantidade_base:'1',status:'Prevista'},senha_usuario:SENHA}});
+  assert.equal(r.json.sucesso,true,JSON.stringify(r.json));
+  r=await api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:emp.token,body:{colecao:'cobrancas_movimentacao',registro:{id:'cobr-fat-trans',nome:'Entrega faturamento',tipo_cobranca:'Picking por pallet',movimentacao_tipo:'Entrega',movimentacao_ref:'ENTREGA-FAT-1',cliente:'Cliente Fat',quantidade_base:'1',status:'Prevista'},senha_usuario:SENHA}});
+  assert.equal(r.json.sucesso,true,JSON.stringify(r.json));
+  r=await api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:emp.token,body:{colecao:'faturamentos_cliente',registro:{id:'fat-cliente-1',nome:'Faturamento dezembro',cliente:'Cliente Fat',periodo:'2026-12',movimentacao_refs:'MOV-FAT-1,ENT-FAT-1,SAI-FAT-1',movimentacao_valor:'100',transporte_refs:'ENTREGA-FAT-1',transporte_valor:'250',armazenamento_refs:'PALLET-FAT',armazenamento_valor:'300',desconto_valor:'50',impostos_taxas_valor:'60',vencimento:'2027-01-15',data_hora_faturamento:'2026-12-22T20:30:00',status:'Confirmada'},senha_usuario:SENHA}});
+  assert.equal(r.json.sucesso,true,JSON.stringify(r.json));
+  const fat=r.json.dados.faturamentos_cliente[0];
+  assert.equal(fat.valor_total,660); assert.equal(fat.subtotal_movimentacao,100); assert.equal(fat.subtotal_transporte,250); assert.equal(fat.subtotal_armazenamento,300);
+  assert.match(fat.extrato_cliente,/2026-12-22T08:20:00/); assert.match(fat.extrato_cliente,/PALLET-FAT/); assert.match(fat.extrato_cliente,/TOTAL R\$ 660\.00/); assert.ok(!fat.extrato_cliente.includes('Cliente A'),'sem dado de outro cliente');
+  assert.ok(fat.conta_receber_id&&fat.nf_numero,JSON.stringify(fat));
+  assert.ok(fat.livro_caixa_provisao_id&&fat.livro_caixa_status==='provisionado',JSON.stringify(fat));
+  assert.match(fat.extrato_cliente,/provisão no livro caixa eletrônico/);
+  contas=await api('/api/contas',{token:emp.token});
+  assert.equal((contas.json.contas||[]).filter(c=>c.origem==='logarm_faturamento_cliente').length,1);
+  let lanc=await api('/api/contabilidade/lancamentos',{token:emp.token});
+  assert.equal((lanc.json.lancamentos||[]).filter(l=>l.origem==='logarm_faturamento_cliente'&&l.status==='provisionado'&&Number(l.valor)===660).length,1,JSON.stringify(lanc.json.lancamentos));
+  r=await api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:emp.token,body:{colecao:'faturamentos_cliente',registro:{...fat},senha_usuario:SENHA}});
+  assert.equal(r.json.sucesso,true,JSON.stringify(r.json));
+  contas=await api('/api/contas',{token:emp.token});
+  assert.equal((contas.json.contas||[]).filter(c=>c.origem==='logarm_faturamento_cliente').length,1,'reenvio nao duplica conta');
+  lanc=await api('/api/contabilidade/lancamentos',{token:emp.token});
+  assert.equal((lanc.json.lancamentos||[]).filter(l=>l.origem==='logarm_faturamento_cliente').length,1,'reenvio nao duplica provisao');
+  r=await api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:emp.token,body:{colecao:'faturamentos_cliente',registro:{id:'fat-cliente-2',nome:'Duplicado',cliente:'Cliente Fat',periodo:'2026-12',movimentacao_refs:'MOV-FAT-1',movimentacao_valor:'10',status:'Confirmada'},senha_usuario:SENHA}});
+  assert.equal(r.status,400,JSON.stringify(r.json)); assert.match(r.json.erro,/já faturada|já entrou/);
+  r=await api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:emp.token,body:{colecao:'faturamentos_cliente',registro:{...fat,status:'Estornada'},senha_usuario:SENHA}});
+  assert.equal(r.json.sucesso,true,JSON.stringify(r.json)); assert.match(r.json.dados.faturamentos_cliente[0].extrato_cliente,/Estornada/);
+  contas=await api('/api/contas',{token:emp.token});
+  assert.equal((contas.json.contas||[]).find(c=>c.origem==='logarm_faturamento_cliente').status,'CANCELADO');
+  lanc=await api('/api/contabilidade/lancamentos',{token:emp.token});
+  assert.equal((lanc.json.lancamentos||[]).find(l=>l.origem==='logarm_faturamento_cliente').status,'cancelado');
+
   // cargos do segmento criados uma vez
   const cargos=await api('/api/cargos',{token:emp.token});
   const nomes=JSON.stringify(cargos.json);
-  for(const nome of ['Gerente de logística','Operador(a) logístico(a)','Conferente de armazém','Motorista']) assert.ok(nomes.includes(nome),nome+' em '+nomes.slice(0,500));
+  for(const nome of ['Gerente de logística','Operador(a) logístico(a)','Conferente de armazém','Encarregado(a) de logística','Auxiliar de logística','Motorista']) assert.ok(nomes.includes(nome),nome+' em '+nomes.slice(0,500));
 
   // segmento travado e outra empresa nao acessa
   r=await api('/api/admin/configuracoes',{method:'POST',token:emp.token,body:{empresa_segmento:'padaria'}});
@@ -200,6 +259,8 @@ test('logistica e armazens: seco, frio, Anvisa e Detran com validacao honesta', 
   assert.equal(r.status,400,JSON.stringify(r.json));
 
   r=await api('/api/logistica-armazens/wms?q=Cliente',{token:outra.token}); assert.equal(r.status,400,JSON.stringify(r.json));
+  tipos=await api('/api/producao/estoque/tipos',{token:outra.token});
+  assert.ok(!tipos.json.tipos.some(t=>['cliente','armazem','manutencao','epis','limpeza'].includes(t.codigo)),'tipos logistica nao vazam para padaria');
   const fiscal=require(path.join(RAIZ,'fiscal-reforma.js'));
   assert.equal(fiscal.SEGMENTOS.length,18);
   assert.ok(fiscal.SEGMENTOS.includes('logistica_armazens'));

@@ -6674,6 +6674,8 @@ const CARGOS_SEGMENTOS_NOVOS = {
     { nome: 'Gerente de logística', salario_base: 5500, role: 'gerente', nivel_permissao: 5 },
     { nome: 'Operador(a) logístico(a)', salario_base: 2600, role: 'operador-logistico', nivel_permissao: 3 },
     { nome: 'Conferente de armazém', salario_base: 2400, role: 'conferente', nivel_permissao: 2 },
+    { nome: 'Encarregado(a) de logística', salario_base: 3800, role: 'encarregado-logistica', nivel_permissao: 4 },
+    { nome: 'Auxiliar de logística', salario_base: 2000, role: 'auxiliar-logistica', nivel_permissao: 2 },
     { nome: 'Motorista', salario_base: 3200, role: 'motorista', nivel_permissao: 2 }
   ]
 };
@@ -13681,6 +13683,10 @@ function efetivarBaixaConta(pedido, caixa, meio, resp, u, direcao){
   const ehPagar = direcao === 'PAGAR';
   conta.status = ehPagar ? 'PAGO' : 'RECEBIDO';
   conta.data_pagamento = agora();
+  if (!ehPagar && conta.origem === 'logarm_faturamento_cliente') {
+    const provisao = daEmpresa(pedido, DB.gestao_lancamentos_contabeis || []).find(l => l.origem === 'logarm_faturamento_cliente' && String(l.documento_ref || '') === String(conta.referencia || ''));
+    if (provisao && provisao.status === 'provisionado') { provisao.status = 'confirmado'; provisao.conciliado = true; provisao.atualizado_em = agora(); }
+  }
   if (pedido.boleto_id){ const b = daEmpresa(pedido, DB.boletos || []).find(x => x && Number(x.id)===Number(pedido.boleto_id)); if (b) b.status = 'pago'; }
   registrarMovCaixa({ unidade_id: u, caixa_id: caixa ? caixa.id : null, tipo: ehPagar ? 'PAGAMENTO' : 'RECEBIMENTO', valor, descricao: (ehPagar ? 'Pagamento: ' : 'Recebimento: ') + (conta.descricao||conta.titulo||('conta ' + conta.id)) + ' (' + pedido.codigo + ')', meio_pagamento: meio, conta_bancaria: !ehMeioDinheiro(meio), conciliado: false, referencia: pedido.codigo, responsavel: resp, origem: 'financeiro' });
   if (ehPagar) aplicarPagamento(caixa, valor, meio); else aplicarRecebimento(caixa, valor, meio);
@@ -14614,7 +14620,7 @@ const SEGMENTOS_NOVOS_COLECOES = {
   moveis: ['entregas_montagem', 'projetos_ambientes'],
   pizzaria: ['sabores_pizzas', 'entregadores'],
   geral: ['servicos_geral', 'encomendas_geral'],
-  logistica_armazens: ['armazem_seco', 'frio_sensivel', 'regulatorio_sanitario', 'transporte_regulatorio', 'simulacoes_armazenamento', 'simulacoes_frete', 'tipos_cobranca_movimentacao', 'cobrancas_movimentacao', 'conferencias_estoque']
+  logistica_armazens: ['armazem_seco', 'frio_sensivel', 'regulatorio_sanitario', 'transporte_regulatorio', 'simulacoes_armazenamento', 'simulacoes_frete', 'tipos_cobranca_movimentacao', 'cobrancas_movimentacao', 'conferencias_estoque', 'inventarios_estoque', 'etiquetas_entrada', 'notas_movimentacao', 'conferencias_saida', 'faturamentos_cliente']
 };
 /* Prefixo dos modulos tipicos por segmento (liberacao do master vale). */
 const PREFIXO_MODULOS_SEGMENTO = { igrejas: 'ig-', condominios: 'cond-', imobiliaria: 'imob-', hospital: 'hosp-', farmacia: 'far-', vestuario: 'ves-', acougue: 'aco-', mercearia: 'mer-', padaria: 'pad-', restaurante: 'res-', autopecas: 'aut-', papelaria: 'pap-', eletronicos: 'ele-', moveis: 'mov-', pizzaria: 'piz-', geral: 'ger-', logistica_armazens: 'logarm-' };
@@ -14657,7 +14663,7 @@ function avisosLogisticaArmazens(dados){
   return avisos;
 }
 function validarRegistroLogisticaArmazens(colecao, registro, existentes, dados, req){
-  const datas=['entrada','validade','data_conferencia','ultima_movimentacao','licenca_sanitaria_validade','afe_validade','ae_validade','calibracao_validade','qualificacao_validade','mapeamento_termico_validade','rntrc_validade','licenciamento_validade','tacografo_validade','cnh_validade','toxicologico_validade','mopp_validade','seguro_rctrc_validade','seguro_rcdc_validade','seguro_rcv_validade','data_monitoramento','data_excursao','data_inventario','vigencia_inicio','vigencia_fim','vencimento','data_movimentacao'];
+  const datas=['entrada','validade','data_conferencia','ultima_movimentacao','licenca_sanitaria_validade','afe_validade','ae_validade','calibracao_validade','qualificacao_validade','mapeamento_termico_validade','rntrc_validade','licenciamento_validade','tacografo_validade','cnh_validade','toxicologico_validade','mopp_validade','seguro_rctrc_validade','seguro_rcdc_validade','seguro_rcv_validade','data_monitoramento','data_excursao','data_inventario','vigencia_inicio','vigencia_fim','vencimento','data_movimentacao','data_inventario','periodo_inicio','periodo_fim'];
   for(const campo of datas){ const v=String(registro[campo]||'').trim(); if(v && !dataISOValida(v)) return 'Data inválida em '+campo+': use AAAA-MM-DD.'; }
   const norm=v=>String(v||'').trim().toLowerCase().replace(/[^a-z0-9]/g,'');
   const duplicado=(campos,rotulo)=>{
@@ -14719,6 +14725,144 @@ function validarRegistroLogisticaArmazens(colecao, registro, existentes, dados, 
   };
   const ler=(campos,obrigatorios=[])=>{const out={};for(const c of campos){const r=numero(c,obrigatorios.includes(c));if(r.erro)return r;out[c]=r.valor;}return{valores:out};};
   const moeda=v=>Math.round(v*100)/100;
+  const numLog=v=>{const n=Number(String(v==null?'':v).replace(/\.(?=\d{3}(\D|$))/g,'').replace(',','.'));return Number.isFinite(n)?n:NaN;};
+  const moedaLog=v=>Math.round(v*100)/100;
+  const refsLog=v=>String(v||'').split(/[,;\n]+/).map(x=>x.trim()).filter(Boolean);
+  const normLog=v=>String(v||'').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]/g,'');
+  const agoraLog=()=>new Date().toISOString();
+  if(['inventarios_estoque','etiquetas_entrada','notas_movimentacao','conferencias_saida'].includes(colecao)){
+    for(const c of ['cliente','nome']){ if(!String(registro[c]||'').trim()) return 'Informe '+c+' para registrar.'; }
+    if(colecao==='inventarios_estoque'){
+      for(const c of ['estoque_tipo','endereco_wms','quantidade_contada','responsavel','data_inventario']){ if(!String(registro[c]==null?'':registro[c]).trim()) return 'Informe '+c+' para o inventário.'; }
+      const dup=duplicado(['cliente','nome','lote','endereco_wms','data_inventario'],'Inventário'); if(dup)return dup;
+      const contada=numLog(registro.quantidade_contada), sistema=numLog(registro.quantidade_sistema||0);
+      if(!(contada>=0)||contada>1000000000||!(sistema>=0)||sistema>1000000000) return 'Quantidade do inventário inválida.';
+      registro.quantidade_contada=contada; registro.quantidade_sistema=sistema; registro.divergencia=moedaLog(contada-sistema);
+      const querAjuste=/^(sim|s|true|1)$/i.test(String(registro.ajuste_autorizado||''));
+      if(querAjuste && !ehAdminTotal(req&&req.usuario)) return 'Ajuste de inventário só com autorização do ADM.';
+      registro.ajuste_aplicado='Não';
+      if(querAjuste && registro.divergencia!==0){
+        const cargas=[...((dados&&dados.armazem_seco)||[]),...((dados&&dados.frio_sensivel)||[])];
+        const carga=cargas.find(r=>normLog(r.cliente)===normLog(registro.cliente)&&normLog(r.nome)===normLog(registro.nome)&&(!registro.lote||normLog(r.lote)===normLog(registro.lote)));
+        if(!carga) return 'Carga do inventário não encontrada para ajustar; confira cliente/produto/lote.';
+        carga.quantidade=String(contada); carga.estoque_aplicado_qtd=contada; carga.estoque_geral_qtd=contada; carga.ultima_movimentacao=registro.data_inventario;
+        const linha=daEmpresa(req,DB.estoque||[]).find(x=>String(x.id)===String(carga.estoque_id||''));
+        if(linha){linha.qty=contada; const prod=daEmpresa(req,DB.produtos||[]).find(x=>String(x.id)===String(linha.produto_id)); if(prod)prod.estoque=contada;}
+        registro.ajuste_aplicado='Sim'; registro.ajustado_por=(req.usuario&&(req.usuario.nome||req.usuario.matricula))||''; registro.ajustado_em=agoraLog();
+      }
+      registro.status=registro.divergencia===0?'Inventário sem divergência':(registro.ajuste_aplicado==='Sim'?'Inventário ajustado com autorização':'Inventário com divergência');
+      registro.resultado='Inventário '+registro.estoque_tipo+' · sistema '+sistema+' x contado '+contada+' · divergência '+registro.divergencia+' · ajuste '+registro.ajuste_aplicado+'.';
+      registro.data_hora_registro=registro.data_hora_registro||agoraLog();
+      return null;
+    }
+    if(colecao==='etiquetas_entrada'){
+      for(const c of ['lote','pallet','endereco_wms','quantidade']){ if(!String(registro[c]==null?'':registro[c]).trim()) return 'Informe '+c+' para emitir a etiqueta de entrada.'; }
+      const dup=duplicado(['cliente','nome','lote','pallet'],'Etiqueta'); if(dup)return dup;
+      const qtd=numLog(registro.quantidade); if(!(qtd>0)||qtd>1000000000) return 'Quantidade da etiqueta inválida.';
+      registro.quantidade=qtd; registro.codigo_etiqueta=registro.codigo_etiqueta||('LOGARM-ETQ-'+String(registro.id||Date.now()).replace(/[^a-zA-Z0-9]/g,'').slice(-12).toUpperCase());
+      registro.data_hora_entrada=registro.data_hora_entrada||agoraLog();
+      registro.status='Etiqueta emitida';
+      registro.resultado='Etiqueta '+registro.codigo_etiqueta+' · '+registro.cliente+' · '+registro.nome+' · lote '+registro.lote+' · pallet '+registro.pallet+' · '+registro.endereco_wms+' · qtd '+qtd+' '+(registro.unidade_medida||'unidade')+' · entrada '+registro.data_hora_entrada+'.';
+      return null;
+    }
+    if(colecao==='notas_movimentacao'){
+      const tipo=String(registro.tipo_movimentacao||''); if(!['Entrada','Saída','Saida'].includes(tipo)) return 'Informe tipo_movimentacao Entrada ou Saída.';
+      for(const c of ['quantidade','referencia']){ if(!String(registro[c]==null?'':registro[c]).trim()) return 'Informe '+c+' para emitir a nota da movimentação.'; }
+      const dup=duplicado(['tipo_movimentacao','referencia','cliente','nome'],'Nota desta movimentação'); if(dup)return dup;
+      const qtd=numLog(registro.quantidade); if(!(qtd>0)||qtd>1000000000) return 'Quantidade da nota inválida.';
+      registro.quantidade=qtd; registro.tipo_movimentacao=tipo==='Saida'?'Saída':tipo;
+      if(!registro.numero_nota){const seq=(existentes||[]).reduce((m,r)=>{const d=Number(String(r.numero_nota||'').replace(/\D/g,''));return d>m?d:m;},0)+1; registro.numero_nota='NOTA-MOV-'+String(seq).padStart(6,'0');}
+      registro.data_hora_movimentacao=registro.data_hora_movimentacao||agoraLog();
+      registro.status='Nota/comprovante emitido'; registro.status_fiscal='pendente_config';
+      registro.resultado=registro.numero_nota+' · '+registro.tipo_movimentacao+' · '+registro.cliente+' · '+registro.nome+' · lote '+(registro.lote||'não informado')+' · pallet '+(registro.pallet||'não informado')+' · '+(registro.endereco_wms||'endereço não informado')+' · qtd '+qtd+' · '+registro.data_hora_movimentacao+' · comprovante interno emitido; NF fiscal depende da configuração/certificado.';
+      return null;
+    }
+    if(colecao==='conferencias_saida'){
+      for(const c of ['lote','pallet','quantidade_esperada','etapa1_responsavel','etapa1_quantidade','etapa2_responsavel','etapa2_quantidade']){ if(!String(registro[c]==null?'':registro[c]).trim()) return 'Informe '+c+' para a conferência em duas etapas.'; }
+      if(normLog(registro.etapa1_responsavel)===normLog(registro.etapa2_responsavel)) return 'Conferência em duas etapas exige responsáveis diferentes na 1ª e na 2ª etapa.';
+      const dup=duplicado(['cliente','nome','lote','pallet','referencia_saida'],'Conferência de saída'); if(dup)return dup;
+      const esp=numLog(registro.quantidade_esperada), e1=numLog(registro.etapa1_quantidade), e2=numLog(registro.etapa2_quantidade);
+      if(!(esp>0)||!(e1>=0)||!(e2>=0)||esp>1000000000||e1>1000000000||e2>1000000000) return 'Quantidade da conferência de saída inválida.';
+      registro.quantidade_esperada=esp; registro.etapa1_quantidade=e1; registro.etapa2_quantidade=e2;
+      registro.etapa1_data_hora=registro.etapa1_data_hora||agoraLog(); registro.etapa2_data_hora=registro.etapa2_data_hora||agoraLog();
+      const ok=e1===esp&&e2===esp;
+      registro.status=ok?'Liberada após 2 conferências':'Bloqueada por divergência';
+      registro.resultado=ok?'Saída liberada: esperado '+esp+', 1ª '+e1+' por '+registro.etapa1_responsavel+' em '+registro.etapa1_data_hora+', 2ª '+e2+' por '+registro.etapa2_responsavel+' em '+registro.etapa2_data_hora+'.':'Saída bloqueada: esperado '+esp+', 1ª '+e1+', 2ª '+e2+'. Não baixar estoque nem emitir nota até resolver.';
+      if(ok && registro.baixa_aplicada!=='Sim'){
+        const cargas=[...((dados&&dados.armazem_seco)||[]),...((dados&&dados.frio_sensivel)||[])];
+        const carga=cargas.find(r=>normLog(r.cliente)===normLog(registro.cliente)&&normLog(r.nome)===normLog(registro.nome)&&normLog(r.lote)===normLog(registro.lote)&&normLog(r.pallet)===normLog(registro.pallet));
+        if(carga){carga.status='Expedido'; carga.estoque_aplicado_qtd=0; carga.estoque_geral_qtd=0; carga.ultima_movimentacao=hoje(); const linha=daEmpresa(req,DB.estoque||[]).find(x=>String(x.id)===String(carga.estoque_id||'')); if(linha){linha.qty=0; const prod=daEmpresa(req,DB.produtos||[]).find(x=>String(x.id)===String(linha.produto_id)); if(prod)prod.estoque=0;}}
+        registro.baixa_aplicada='Sim';
+      }
+      return null;
+    }
+  }
+  if(colecao==='faturamentos_cliente'){
+    const u=req&&req.usuario; const podeFinanceiro=!!u&&(ehAdminTotal(u)||String(u.cargo||u.role||'').toLowerCase()==='financeiro');
+    if(!podeFinanceiro) return 'Faturamento do cliente é só do ADM/financeiro.';
+    if(!String(registro.cliente||'').trim()) return 'Informe o cliente do faturamento.';
+    if(!String(registro.periodo||'').trim()) return 'Informe o período do faturamento.';
+    const camposFat=['movimentacao_valor','transporte_valor','armazenamento_valor','desconto_valor','impostos_taxas_valor'];
+    const vals={}; for(const c of camposFat){const v=numLog(registro[c]||0); if(!(v>=0)||v>1000000000) return 'Valor inválido em '+c+'.'; vals[c]=moedaLog(v); registro[c]=vals[c];}
+    const subtotal=moedaLog(vals.movimentacao_valor+vals.transporte_valor+vals.armazenamento_valor);
+    const total=moedaLog(subtotal-vals.desconto_valor+vals.impostos_taxas_valor);
+    if(total<0) return 'Desconto maior que o faturamento.';
+    registro.subtotal_movimentacao=vals.movimentacao_valor; registro.subtotal_transporte=vals.transporte_valor; registro.subtotal_armazenamento=vals.armazenamento_valor;
+    registro.valor_total=total;
+    const status=String(registro.status||'Prévia'); registro.status=status;
+    const movRefs=refsLog(registro.movimentacao_refs), transRefs=refsLog(registro.transporte_refs), armRefs=refsLog(registro.armazenamento_refs);
+    const cobrancas=(dados&&dados.cobrancas_movimentacao)||[];
+    const cargas=[...((dados&&dados.armazem_seco)||[]).map(r=>({...r,_colecao:'armazem_seco',_tipo:'Armazém seco'})),...((dados&&dados.frio_sensivel)||[]).map(r=>({...r,_colecao:'frio_sensivel',_tipo:'Frio sensível'}))];
+    const notasMov=(dados&&dados.notas_movimentacao)||[]; const etiquetas=(dados&&dados.etiquetas_entrada)||[]; const confSaida=(dados&&dados.conferencias_saida)||[];
+    const achaCob=ref=>cobrancas.find(c=>normLog(c.id)===normLog(ref)||normLog(c.movimentacao_ref)===normLog(ref));
+    const achaCarga=ref=>cargas.find(c=>normLog(c.id)===normLog(ref)||normLog(c.pallet)===normLog(ref)||normLog(c.lote)===normLog(ref));
+    const itens=[];
+    const detalheBase=(categoria,ref,obj)=>({categoria,referencia:ref,cliente:registro.cliente,data_hora:(obj&&(obj.data_hora_movimentacao||obj.data_hora_entrada||obj.etapa2_data_hora||obj.criado_em||obj.atualizado_em))||registro.data_hora_faturamento||agoraLog(),evento:(obj&&(obj.movimentacao_tipo||obj.tipo_movimentacao||obj.status))||categoria,produto:(obj&&(obj.nome||obj.produto))||'',lote:(obj&&obj.lote)||'',pallet:(obj&&obj.pallet)||'',endereco:(obj&&(obj.endereco_wms||obj.camara))||'',quantidade:(obj&&(obj.quantidade_base||obj.quantidade||obj.quantidade_esperada))||'',base_valor_definido:''});
+    for(const ref of movRefs){const cob=achaCob(ref); const nota=notasMov.find(n=>normLog(n.referencia)===normLog(ref)||normLog(n.numero_nota)===normLog(ref)); const etq=etiquetas.find(n=>normLog(n.codigo_etiqueta)===normLog(ref)||normLog(n.pallet)===normLog(ref)); const conf=confSaida.find(n=>normLog(n.referencia_saida)===normLog(ref)||normLog(n.pallet)===normLog(ref)); const obj=cob||nota||etq||conf; if(obj&&normLog(obj.cliente)!==normLog(registro.cliente)) return 'Item de movimentação '+ref+' é de outro cliente.'; if(cob&&['Confirmada','Faturada'].includes(String(cob.status))&&String(cob.faturamento_id||'')!==String(registro.id||'')) return 'Movimentação '+ref+' já faturada/confirmada; não cobra de novo.'; itens.push(detalheBase('Movimentação',ref,obj));}
+    for(const ref of transRefs){const cob=achaCob(ref); if(cob&&normLog(cob.cliente)!==normLog(registro.cliente)) return 'Item de transporte '+ref+' é de outro cliente.'; if(cob&&['Confirmada','Faturada'].includes(String(cob.status))&&String(cob.faturamento_id||'')!==String(registro.id||'')) return 'Transporte/entrega '+ref+' já faturado/confirmado; não cobra de novo.'; const it=detalheBase('Transporte/entregas',ref,cob); it.evento=(cob&&cob.movimentacao_tipo)||'Transporte/entrega'; itens.push(it);}
+    for(const ref of armRefs){const carga=achaCarga(ref); if(!carga) return 'Armazenamento '+ref+' não encontrado no armazém deste cliente.'; if(normLog(carga.cliente)!==normLog(registro.cliente)) return 'Armazenamento '+ref+' é de outro cliente.'; const it=detalheBase('Armazenamento',ref,carga); it.evento=carga._tipo+' · entrada '+(carga.entrada||'não informada')+' · status '+(carga.status||''); it.data_hora=carga.entrada?carga.entrada+'T00:00:00':(carga.criado_em||agoraLog()); itens.push(it);}
+    const outrosFat=((dados&&dados.faturamentos_cliente)||[]).filter(f=>String(f.id)!==String(registro.id||'')&&['Confirmada','Faturada'].includes(String(f.status)));
+    for(const f of outrosFat){
+      const jaMov=[...refsLog(f.movimentacao_refs),...refsLog(f.transporte_refs)].map(normLog);
+      for(const ref of [...movRefs,...transRefs]) if(jaMov.includes(normLog(ref))) return 'Item '+ref+' já entrou no faturamento '+f.id+'; não cobra de novo.';
+      if(normLog(f.periodo)===normLog(registro.periodo)){const jaArm=refsLog(f.armazenamento_refs).map(normLog); for(const ref of armRefs) if(jaArm.includes(normLog(ref))) return 'Armazenamento '+ref+' já faturado neste período; não cobra de novo.';}
+    }
+    registro.data_hora_faturamento=registro.data_hora_faturamento||agoraLog();
+    registro.itens_detalhados=JSON.stringify(itens);
+    const linhas=itens.map((it,i)=>(i+1)+'. '+it.categoria+' · '+it.data_hora+' · '+it.evento+' · ref '+it.referencia+(it.produto?' · '+it.produto:'')+(it.lote?' · lote '+it.lote:'')+(it.pallet?' · pallet '+it.pallet:'')+(it.endereco?' · '+it.endereco:'')+(it.quantidade!==''?' · qtd '+it.quantidade:''));
+    registro.extrato_cliente='FATURAMENTO '+registro.cliente+' · período '+registro.periodo+' · emitido '+registro.data_hora_faturamento+' · vencimento '+(registro.vencimento||'não informado')+' · status '+status+'\n'+(linhas.length?linhas.join('\n'):'Sem itens referenciados; valores definidos no faturamento.')+'\nMovimentação R$ '+vals.movimentacao_valor.toFixed(2)+' · Transporte/entregas R$ '+vals.transporte_valor.toFixed(2)+' · Armazenamento R$ '+vals.armazenamento_valor.toFixed(2)+' · Desconto R$ '+vals.desconto_valor.toFixed(2)+' · Impostos/taxas R$ '+vals.impostos_taxas_valor.toFixed(2)+' · TOTAL R$ '+total.toFixed(2);
+    registro.resultado=registro.extrato_cliente;
+    if(status==='Confirmada'||status==='Faturada'){
+      if(!(total>0)) return 'Faturamento confirmado precisa de valor maior que zero.';
+      const venc=String(registro.vencimento||'').trim(); if(venc&&!dataISOValida(venc)) return 'Data inválida em vencimento: use AAAA-MM-DD.';
+      DB.contas=DB.contas||[]; DB.notas_fiscais=DB.notas_fiscais||[];
+      let conta=daEmpresa(req,DB.contas).find(c=>c.origem==='logarm_faturamento_cliente'&&String(c.referencia||'')===String(registro.id||''));
+      if(!conta){conta=carimbarEmpresa(req,{id:nextId('contas'),tipo:'RECEBER',status:'ABERTO',valor:total,vencimento:venc||hoje(),descricao:('Faturamento logística '+registro.cliente+' '+registro.periodo+' · mov R$ '+vals.movimentacao_valor.toFixed(2)+' · transp R$ '+vals.transporte_valor.toFixed(2)+' · armaz R$ '+vals.armazenamento_valor.toFixed(2)).slice(0,240),pessoa:String(registro.cliente).slice(0,120),cliente_nome:String(registro.cliente).slice(0,120),categoria:'Logística e Armazéns',origem:'logarm_faturamento_cliente',referencia:String(registro.id||''),forma_pagamento:'A_RECEBER',criado_em:agora()});DB.contas.push(conta);}
+      let nf=daEmpresa(req,DB.notas_fiscais).find(n=>n.origem_tipo==='logarm_faturamento'&&String(n.origem_id||'')===String(registro.id||''));
+      if(!nf){const seq=daEmpresa(req,DB.notas_fiscais).reduce((m,n)=>{const d=Number(String(n.numero||'').replace(/\D/g,''));return d>m?d:m;},0)+1; nf=carimbarEmpresa(req,{id:nextId('notas_fiscais'),numero:'NF-'+String(seq).padStart(6,'0'),serie:'1',origem_tipo:'logarm_faturamento',origem_id:String(registro.id||''),razao_social_destinatario:String(registro.cliente),valor_bruto:total,status:'pendente_config',data_emissao:agora(),mensagem_transmissao:'NF do faturamento de logística gerada; transmissão depende da configuração fiscal/certificado A1.',descricao:conta.descricao});DB.notas_fiscais.push(nf);}
+      conta.nf_id=nf.id; conta.nf_numero=nf.numero; registro.conta_receber_id=conta.id; registro.nf_id=nf.id; registro.nf_numero=nf.numero; registro.nf_status=nf.status; registro.status='Faturada';
+      DB.gestao_lancamentos_contabeis=DB.gestao_lancamentos_contabeis||[];
+      let provisao=daEmpresa(req,DB.gestao_lancamentos_contabeis).find(l=>l.origem==='logarm_faturamento_cliente'&&String(l.documento_ref||'')===String(registro.id||''));
+      if(!provisao){provisao=carimbarEmpresa(req,{id:novoIdLegado('gestao_lancamentos_contabeis'),unidade_id:Number((req.usuario&&req.usuario.unidade_id)||1),competencia:String(registro.periodo||hoje().slice(0,7)).slice(0,7),data_lancamento:hoje(),tipo:'receita',categoria:'Logística e Armazéns',descricao:('Provisão livro caixa eletrônico · '+conta.descricao+' · NF '+nf.numero).slice(0,240),documento_ref:String(registro.id||''),centro_custo:'logistica_armazens',conta_financeira:'clientes_a_receber',conta_debito:'clientes_a_receber',conta_credito:'receita_logistica_armazens',valor:total,status:'provisionado',conciliado:false,origem:'logarm_faturamento_cliente',usuario_id:String((req.usuario&&(req.usuario.matricula||req.usuario.id))||'financeiro'),criado_em:agora(),atualizado_em:agora()});DB.gestao_lancamentos_contabeis.push(provisao);}
+      registro.livro_caixa_provisao_id=provisao.id; registro.livro_caixa_status=provisao.status;
+      for(const ref of [...movRefs,...transRefs]){const cob=achaCob(ref); if(cob){cob.status='Faturada'; cob.faturamento_id=registro.id; cob.faturado_em=registro.data_hora_faturamento;}}
+      registro.extrato_cliente+='\nConta a receber nº '+conta.id+' · NF '+nf.numero+' ('+nf.status+') · provisão no livro caixa eletrônico nº '+provisao.id+' ('+provisao.status+') · recebimento pelo caixa geral/tesouraria ao baixar.';
+      registro.resultado=registro.extrato_cliente;
+    }
+    if(['Cancelada','Estornada'].includes(status)){
+      const conta=daEmpresa(req,DB.contas||[]).find(c=>c.origem==='logarm_faturamento_cliente'&&String(c.referencia||'')===String(registro.id||''));
+      if(conta&&String(conta.status||'').toUpperCase()==='ABERTO'){conta.status='CANCELADO';conta.cancelado_em=agora();}
+      const nf=daEmpresa(req,DB.notas_fiscais||[]).find(n=>n.origem_tipo==='logarm_faturamento'&&String(n.origem_id||'')===String(registro.id||''));
+      if(nf&&nf.status!=='autorizada'){nf.status='cancelada';nf.cancelada_em=agora();registro.nf_status='cancelada';}
+      const provisao=daEmpresa(req,DB.gestao_lancamentos_contabeis||[]).find(l=>l.origem==='logarm_faturamento_cliente'&&String(l.documento_ref||'')===String(registro.id||''));
+      if(provisao&&!provisao.conciliado&&provisao.status==='provisionado'){provisao.status='cancelado';provisao.atualizado_em=agora();registro.livro_caixa_status='cancelado';}
+      for(const cob of cobrancas) if(String(cob.faturamento_id||'')===String(registro.id||'')){cob.status='Prevista'; delete cob.faturamento_id; delete cob.faturado_em;}
+      registro.estornado_por=(req.usuario&&(req.usuario.nome||req.usuario.matricula))||''; registro.estornado_em=agoraLog();
+      registro.extrato_cliente+='\n'+status+' em '+registro.estornado_em+' por '+registro.estornado_por+'; conta aberta/NF não transmitida canceladas e itens liberados, sem apagar histórico.';
+      registro.resultado=registro.extrato_cliente;
+    }
+    return null;
+  }
   if(colecao==='simulacoes_armazenamento'||colecao==='simulacoes_frete'){
     const dup=duplicado(['nome'],'Simulação'); if(dup) return dup;
     if(colecao==='simulacoes_armazenamento'){
@@ -15555,9 +15699,17 @@ function estoquesDinamicos(req) {
   const lista = lerJSONConfig('estoques_dinamicos', [], empresaIdDe(req));
   return Array.isArray(lista) ? lista.filter(e => e && e.codigo && e.nome) : [];
 }
+const ESTOQUES_LOGISTICA = [
+  { codigo: 'cliente', nome: 'Estoque Cliente', padrao: true, natureza: 'carga_terceiros' },
+  { codigo: 'armazem', nome: 'Estoque Armazém', padrao: true, natureza: 'proprio_armazem_seco_frio' },
+  { codigo: 'almoxarifado', nome: 'Estoque Almoxarifado', padrao: true, natureza: 'proprio_operacional' },
+  { codigo: 'manutencao', nome: 'Estoque Manutenção', padrao: true, natureza: 'proprio_operacional' },
+  { codigo: 'epis', nome: 'Estoque EPIs', padrao: true, natureza: 'proprio_operacional' },
+  { codigo: 'limpeza', nome: 'Estoque Limpeza', padrao: true, natureza: 'proprio_operacional' }
+];
 function estoquesPadraoExcluidos(req) {
   const lista = lerJSONConfig('estoques_padrao_excluidos', [], empresaIdDe(req));
-  return Array.isArray(lista) ? lista.filter(c => ['balcao','padaria','venda','consumo','almoxarifado'].includes(String(c))) : [];
+  return Array.isArray(lista) ? lista.filter(c => ['balcao','padaria','venda','consumo','almoxarifado','cliente','armazem','manutencao','epis','limpeza'].includes(String(c))) : [];
 }
 function responsaveisEstoque(req) {
   const mapa = lerJSONConfig('estoques_responsaveis', {}, empresaIdDe(req)) || {};
@@ -15574,7 +15726,12 @@ function tiposEstoque(req) {
   const nomes = lerJSONConfig('estoques_nomes_editados', {}, empresaIdDe(req)) || {};
   const responsaveis = responsaveisEstoque(req);
   const suplentes = suplentesEstoque(req);
-  return [...ESTOQUES_PADRAO.filter(e => !excluidos.includes(e.codigo)), ...estoquesDinamicos(req)]
+  const logistica = segmentoDaEmpresa(empresaIdDe(req)) === 'logistica_armazens';
+  const base = logistica
+    ? [ESTOQUES_PADRAO[0], ...ESTOQUES_LOGISTICA].filter(e => !excluidos.includes(e.codigo))
+    : ESTOQUES_PADRAO.filter(e => !excluidos.includes(e.codigo));
+  const codigosBase = new Set(base.map(e => e.codigo));
+  return [...base, ...estoquesDinamicos(req).filter(e => !codigosBase.has(e.codigo))]
     .map(e => ({ ...e, ...(nomes[e.codigo] ? { nome: nomes[e.codigo] } : {}),
       responsavel: responsaveis[e.codigo] || e.responsavel || null,
       suplente: suplentes[e.codigo] || null }));
@@ -15880,7 +16037,7 @@ app.post('/api/producao/estoque/site', (req, res) => {
   if (!(ehAdministrador(req.usuario) || Number(req.usuario.nivel_permissao || 0) >= 5)) return responderErro(res, 403, 'Só ADM ou gerente escolhe o estoque do site.');
   const codigo = String((req.body || {}).codigo || '');
   if (!tipoEstoqueValido(req, codigo)) return responderErro(res, 400, 'Estoque não encontrado. Escolha um estoque existente para mostrar no site.');
-  if (codigo === 'geral' || codigo === 'padaria') return responderErro(res, 400, 'Estoque geral e estoque de produção nunca aparecem no site. Escolha venda/vitrine, balcão ou outro estoque.');
+  if (['geral','padaria','cliente','armazem','manutencao','epis','limpeza'].includes(codigo)) return responderErro(res, 400, 'Estoque geral, produção, cliente, armazém e operacional interno nunca aparecem no site. Escolha venda/vitrine, balcão ou outro estoque de venda.');
   salvarJSONConfig('estoque_site', { codigo }, empresaIdDe(req));
   const rotulo = (tiposEstoque(req).find(e => e.codigo === codigo) || {}).nome || codigo;
   res.json({ sucesso: true, estoque_site: codigo, mensagem: 'Site mostrando só os produtos do ' + rotulo + '.' });
@@ -15906,7 +16063,7 @@ app.post('/api/producao/estoque/tipos', (req, res) => {
   if (respInfo.erro) return responderErro(res, respInfo.erro[0], respInfo.erro[1]);
   if (tipoEstoqueValido(req, codigo)) return responderErro(res, 409, 'Já existe um estoque com esse nome.');
   const aliasPadrao = { producao: 'padaria', 'producao-padaria': 'padaria', 'venda-vitrine': 'venda', vitrine: 'venda' }[codigo] || codigo;
-  const padraoExcluido = ESTOQUES_PADRAO.find(e => e.codigo === aliasPadrao);
+  const padraoExcluido = [...ESTOQUES_PADRAO, ...ESTOQUES_LOGISTICA].find(e => e.codigo === aliasPadrao && tiposEstoque(req).length >= 0 && (segmentoDaEmpresa(empresaIdDe(req)) === 'logistica_armazens' || ESTOQUES_PADRAO.some(x => x.codigo === e.codigo)));
   if (padraoExcluido) {
     salvarJSONConfig('estoques_padrao_excluidos', estoquesPadraoExcluidos(req).filter(c => c !== aliasPadrao), empresaIdDe(req));
     if (respInfo.informado) salvarResponsavelEstoque(req, aliasPadrao, respInfo.responsavel);
@@ -16206,6 +16363,8 @@ app.post('/api/producao/estoque/transferir', (req, res) => {
   const de = String(req.body.de || ''), para = String(req.body.para || '');
   if (!tipoEstoqueValido(req, de) || !tipoEstoqueValido(req, para) || de === para)
     return res.status(400).json({ sucesso: false, erro: 'Informe estoques de origem e destino existentes e diferentes.' });
+  if (de === 'cliente' || para === 'cliente')
+    return res.status(400).json({ sucesso: false, erro: 'Estoque Cliente é carga de terceiros e não mistura com estoque próprio. Use Armazém seco/Frio sensível, WMS e cobrança por movimentação.' });
   const qtd = Number(req.body.qtd);
   if (!Number.isFinite(qtd) || qtd <= 0) return res.status(400).json({ sucesso: false, erro: 'Quantidade inválida para transferir.' });
   const dataMov = String(req.body.data_movimentacao || req.body.data_movimento || '').trim().slice(0, 10) || hoje();
@@ -25411,7 +25570,7 @@ const MODULOS_EXTRAS_PRIMEIRO_ACESSO = {
   igrejas: ['ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio'],
   condominios: ['cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos'],
   imobiliaria: ['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes'],
-  logistica_armazens: ['estoque','estoque-wms','compras','fornecedores','transporte','logistica','frota','protocolo-entregas','checklists','chamados','logarm-seco','logarm-frio','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas'],
+  logistica_armazens: ['estoque','estoque-wms','compras','fornecedores','transporte','logistica','frota','protocolo-entregas','checklists','chamados','logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida','logarm-faturamento-cliente'],
   geral: ['ger-servicos', 'ger-encomendas']
 };
 const FAIXAS_FUNCIONARIOS_PRIMEIRO_ACESSO = ['1-2', '3-5', '6-500', 'mais-500'];
@@ -25441,7 +25600,7 @@ const MODULOS_PADRAO_SEGMENTO_SRV = {
   igrejas:[..._GESTAO_SRV,'ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio','eventos','patrimonio'],
   condominios:[..._GESTAO_SRV,'cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos','patrimonio','boletos','notas-fiscais','compras','fornecedores','estoque','vendas','checklists'],
   imobiliaria:[..._GESTAO_SRV,'imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes','corretores','clientes-crm','crm_leads','boletos','patrimonio','imoveis'],
-  logistica_armazens:[..._GESTAO_SRV,'caixa','estoque','estoque-wms','compras','fornecedores','clientes-crm','crm_leads','patrimonio','boletos','notas-fiscais','vendas','transporte','logistica','frota','protocolo-entregas','checklists','chamados','logarm-seco','logarm-frio','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas'],
+  logistica_armazens:[..._GESTAO_SRV,'caixa','estoque','estoque-wms','compras','fornecedores','clientes-crm','crm_leads','patrimonio','boletos','notas-fiscais','vendas','transporte','logistica','frota','protocolo-entregas','checklists','chamados','logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida','logarm-faturamento-cliente'],
   geral:[..._COMERCIO_SRV,'ger-servicos','ger-encomendas']
 };
 /* Universais (regra do dono 2026-12-17): site/loja, bot e IA TODOS
@@ -25484,7 +25643,7 @@ const MODULOS_TIPICOS_SEGMENTO_SRV = {
   condominios: ['cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos'],
   igrejas: ['ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio'],
   imobiliaria: ['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes'],
-  logistica_armazens: ['logarm-seco','logarm-frio','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas']
+  logistica_armazens: ['logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida','logarm-faturamento-cliente']
 };
 function comModulosTipicosDoSegmento(modulos, segmento){
   const tipicos = MODULOS_TIPICOS_SEGMENTO_SRV[String(segmento || '').trim()] || [];
@@ -25600,7 +25759,7 @@ const DEPENDENCIAS_MODULOS_PRIMEIRO_ACESSO = {
   'imob-comissoes': ['imob-contratos', 'contas', 'corretores'],
   'hosp-leitos': ['hosp-prontuario'], 'hosp-agenda': ['hosp-prontuario', 'agenda'],
   'far-validade': ['estoque'], 'ves-condicional': ['clientes', 'estoque'],
-  'aco-cortes': ['estoque'], 'aco-camara-fria': ['estoque'], 'mer-validade': ['estoque'], 'mer-hortifruti': ['estoque'], 'pad-fornadas': ['producao'], 'pad-encomendas-bolos': ['clientes'], 'res-cardapio': ['fichas-tecnicas'], 'res-reservas': ['clientes', 'agenda'], 'aut-aplicacao': ['estoque'], 'aut-orcamentos': ['clientes', 'estoque'], 'pap-lista-escolar': ['clientes', 'estoque'], 'pap-copias': ['clientes'], 'ele-serie-garantia': ['clientes', 'estoque'], 'ele-assistencia': ['clientes', 'estoque'], 'mov-entregas-montagem': ['clientes', 'transporte'], 'mov-projetos': ['clientes'], 'piz-sabores': ['fichas-tecnicas'], 'piz-entregadores': ['transporte'], 'ger-servicos': ['clientes'], 'ger-encomendas': ['clientes', 'estoque'], 'logarm-seco': ['estoque','estoque-wms'], 'logarm-frio': ['estoque','estoque-wms'], 'logarm-anvisa': ['estoque','estoque-wms'], 'logarm-detran': ['transporte','frota','logistica'], 'logarm-simuladores': ['estoque','transporte','financeiro'], 'logarm-cobrancas': ['financeiro','contas','estoque','transporte']
+  'aco-cortes': ['estoque'], 'aco-camara-fria': ['estoque'], 'mer-validade': ['estoque'], 'mer-hortifruti': ['estoque'], 'pad-fornadas': ['producao'], 'pad-encomendas-bolos': ['clientes'], 'res-cardapio': ['fichas-tecnicas'], 'res-reservas': ['clientes', 'agenda'], 'aut-aplicacao': ['estoque'], 'aut-orcamentos': ['clientes', 'estoque'], 'pap-lista-escolar': ['clientes', 'estoque'], 'pap-copias': ['clientes'], 'ele-serie-garantia': ['clientes', 'estoque'], 'ele-assistencia': ['clientes', 'estoque'], 'mov-entregas-montagem': ['clientes', 'transporte'], 'mov-projetos': ['clientes'], 'piz-sabores': ['fichas-tecnicas'], 'piz-entregadores': ['transporte'], 'ger-servicos': ['clientes'], 'ger-encomendas': ['clientes', 'estoque'], 'logarm-seco': ['estoque','estoque-wms'], 'logarm-frio': ['estoque','estoque-wms'], 'logarm-anvisa': ['estoque','estoque-wms'], 'logarm-detran': ['transporte','frota','logistica'], 'logarm-simuladores': ['estoque','transporte','financeiro'], 'logarm-cobrancas': ['financeiro','contas','estoque','transporte'], 'logarm-inventario': ['estoque','estoque-wms'], 'logarm-etiquetas': ['estoque','estoque-wms'], 'logarm-notas-movimentacao': ['estoque','notas-fiscais'], 'logarm-conferencia-saida': ['estoque','estoque-wms','protocolo-entregas'], 'logarm-faturamento-cliente': ['financeiro','contas','notas-fiscais','estoque','transporte']
 };
 function fecharDependenciasPrimeiroAcesso(modulos, permitidos) {
   const resultado = new Set(modulos);
