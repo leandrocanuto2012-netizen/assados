@@ -119,5 +119,22 @@ test('RH ponto geral: totais extras e pares completos/incompletos por funcionari
   assert.equal((await api('/api/rh/ponto?inicio=2026-12-31&fim=2026-12-01',{token})).status,400);
   assert.equal((await api('/api/rh/ponto')).status,401);
   const dash=fs.readFileSync(path.join(RAIZ,'public/dashboard.html'),'utf8');
-  for(const trecho of ['Consultar ponto geral','Total horas extras','Pares completos','Pares incompletos','Totais por funcionário']) assert.ok(dash.includes(trecho),trecho);
+  for(const trecho of ['Consultar ponto geral','Total horas extras','Pares completos','Pares incompletos','Totais por funcionário','Editar marcação','Excluir marcação','Abonar data inteira','Abonar horas']) assert.ok(dash.includes(trecho),trecho);
+
+  const ana=geral.json.ponto.find(x=>x.funcionario_nome==='Ana Ponto');
+  let ed=await api('/api/rh/ponto/editar',{method:'POST',token,body:{registro_id:ana.id,entrada:'08:00',saida_almoco:'12:00',retorno_almoco:'13:00',saida:'17:00',justificativa:'acerto',senha_adm:'errada'}});
+  assert.ok([401,403].includes(ed.status),JSON.stringify(ed));
+  ed=await api('/api/rh/ponto/editar',{method:'POST',token,body:{registro_id:ana.id,entrada:'08:00',saida_almoco:'12:00',retorno_almoco:'13:00',saida:'17:00',justificativa:'acerto',senha_adm:SENHA}});
+  assert.equal(ed.json.sucesso,true,JSON.stringify(ed.json)); assert.equal(ed.json.registro.horas_extras,0);
+  const beto=geral.json.ponto.find(x=>x.funcionario_nome==='Beto Ponto');
+  let ex=await api('/api/rh/ponto/excluir',{method:'POST',token,body:{registro_id:beto.id,campo:'saida_almoco',justificativa:'erro',senha_adm:SENHA,senha:SENHA}});
+  assert.equal(ex.json.sucesso,true,JSON.stringify(ex.json)); assert.equal(ex.json.registro.saida_almoco,null);
+  let ab=await api('/api/rh/abono-gancho',{method:'POST',token,body:{funcionario_matricula:'BETO-PONTO',tipo:'abono_data',data:'2026-12-02',justificativa:'atestado',senha_adm:SENHA}});
+  assert.equal(ab.json.sucesso,true,JSON.stringify(ab.json));
+  ab=await api('/api/rh/abono-gancho',{method:'POST',token,body:{funcionario_matricula:'ANA-PONTO',tipo:'abono_horas',data:'2026-12-03',quantidade_horas:2,justificativa:'consulta',senha_adm:SENHA}});
+  assert.equal(ab.json.sucesso,true,JSON.stringify(ab.json));
+  const depois=await api('/api/rh/ponto?inicio=2026-12-01&fim=2026-12-31',{token});
+  assert.equal(depois.json.resumo.abonados,1); assert.equal(depois.json.resumo.abonos_horas,10);
+  ex=await api('/api/rh/ponto/excluir',{method:'POST',token,body:{registro_id:beto.id,justificativa:'limpar',senha_adm:SENHA,senha:SENHA}});
+  assert.equal(ex.json.sucesso,true);
 });

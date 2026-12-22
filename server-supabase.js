@@ -18063,7 +18063,7 @@ app.get('/api/rh/ponto', (req, res) => {
   const situacao = String(req.query.situacao || '').trim().toLowerCase();
   const dataOk = v => !v || /^\d{4}-\d{2}-\d{2}$/.test(v);
   if (!dataOk(inicio) || !dataOk(fim) || (inicio && fim && fim < inicio)) return res.status(400).json({ sucesso:false, erro:'Período inválido — confira início e fim da consulta de ponto.' });
-  if (situacao && !['completo','incompleto'].includes(situacao)) return res.status(400).json({ sucesso:false, erro:'Situação inválida — use completo ou incompleto.' });
+  if (situacao && !['completo','incompleto','abonado'].includes(situacao)) return res.status(400).json({ sucesso:false, erro:'Situação inválida — use completo, incompleto ou abonado.' });
   const pares = p => {
     let completos=0, incompletos=0;
     const par=(a,b)=>{ if(a&&b)completos++; else if(a||b)incompletos++; };
@@ -18077,11 +18077,12 @@ app.get('/api/rh/ponto', (req, res) => {
     const sit=p.situacao || (p.entrada&&p.saida?'completo':'incompleto');
     return (!inicio||data>=inicio)&&(!fim||data<=fim)&&(!busca||String(p.funcionario_nome||'').toLowerCase().includes(busca)||String(p.funcionario_matricula||'').toLowerCase().includes(busca))&&(!situacao||sit===situacao);
   }).sort((a,b)=>String(b.data_registro||'').localeCompare(String(a.data_registro||'')));
-  const vazio=()=>({registros:0,horas_trabalhadas:0,horas_extras:0,saldo_horas:0,completos:0,incompletos:0,pares_completos:0,pares_incompletos:0});
-  const soma=(t,p)=>{const q=pares(p);t.registros++;t.horas_trabalhadas+=Number(p.horas_trabalhadas||0);t.horas_extras+=Number(p.horas_extras||0);t.saldo_horas+=Number(p.saldo_horas||0);const sit=p.situacao||(p.entrada&&p.saida?'completo':'incompleto');t[sit==='completo'?'completos':'incompletos']++;t.pares_completos+=q.completos;t.pares_incompletos+=q.incompletos;};
-  const arred=t=>{for(const k of ['horas_trabalhadas','horas_extras','saldo_horas'])t[k]=Number(t[k].toFixed(2));return t;};
+  const vazio=()=>({registros:0,horas_trabalhadas:0,horas_extras:0,saldo_horas:0,completos:0,incompletos:0,abonados:0,abonos_horas:0,pares_completos:0,pares_incompletos:0});
+  const soma=(t,p)=>{const q=pares(p);t.registros++;t.horas_trabalhadas+=Number(p.horas_trabalhadas||0);t.horas_extras+=Number(p.horas_extras||0);t.saldo_horas+=Number(p.saldo_horas||0);const sit=p.situacao||(p.entrada&&p.saida?'completo':'incompleto');t[sit==='completo'?'completos':sit==='abonado'?'abonados':'incompletos']++;t.pares_completos+=q.completos;t.pares_incompletos+=q.incompletos;};
+  const arred=t=>{for(const k of ['horas_trabalhadas','horas_extras','saldo_horas','abonos_horas'])t[k]=Number(t[k].toFixed(2));return t;};
   const total=vazio(); const por={};
   for(const p of registros){soma(total,p);const chave=String(p.funcionario_id||p.funcionario_nome||'sem');por[chave]=por[chave]||{funcionario_id:p.funcionario_id||null,funcionario_nome:p.funcionario_nome||'Sem nome',...vazio()};soma(por[chave],p);}
+  for(const a of daEmpresa(req,DB.abonos||[])){const data=String(a.data||a.lancado_em||'').slice(0,10);const nome=nomeFuncionarioPorId(req,a.funcionario_id,a.funcionario_nome)||'';if((inicio&&data<inicio)||(fim&&data>fim)||(busca&&!nome.toLowerCase().includes(busca)))continue;const h=Number(a.quantidade_horas||0);total.abonos_horas+=h;const chave=String(a.funcionario_id||nome);por[chave]=por[chave]||{funcionario_id:a.funcionario_id||null,funcionario_nome:nome||'Sem nome',...vazio()};por[chave].abonos_horas+=h;}
   res.json({ponto:registros.slice(0,500),resumo:arred(total),por_funcionario:Object.values(por).map(arred).sort((a,b)=>String(a.funcionario_nome).localeCompare(String(b.funcionario_nome)))});
 });
 app.get('/api/rh/ponto/incompletos', (req, res) => {
@@ -18124,6 +18125,46 @@ app.post('/api/rh/ponto/registrar', (req, res) => {
   saveDB();
   res.json({ sucesso: true, registro: reg });
 });
+function recalcularPonto(reg, func) {
+  let horas=0, extras=0, saldo=0, situacao='incompleto';
+  if (reg.entrada && reg.saida) {
+    let intervalo=0;
+    if (reg.saida_almoco && reg.retorno_almoco) intervalo=(new Date('1970-01-01T'+reg.retorno_almoco)-new Date('1970-01-01T'+reg.saida_almoco))/3600000;
+    horas=((new Date('1970-01-01T'+reg.saida)-new Date('1970-01-01T'+reg.entrada))/3600000)-intervalo;
+    extras=Math.max(0,horas-(func.jornada_diaria||8)); saldo=horas-(func.jornada_diaria||8); situacao='completo';
+  }
+  Object.assign(reg,{horas_trabalhadas:Number(horas.toFixed(2)),horas_extras:Number(extras.toFixed(2)),saldo_horas:Number(saldo.toFixed(2)),situacao,pendente_acerto:situacao!=='completo'});
+  return reg;
+}
+app.post('/api/rh/ponto/editar', (req,res)=>{
+  const adm=exigirSenhaAdm(req,res); if(!adm)return;
+  const reg=daEmpresa(req,DB.ponto||[]).find(p=>p.id==req.body.registro_id);
+  if(!reg)return res.status(404).json({sucesso:false,erro:'Registro de ponto não encontrado.'});
+  const func=daEmpresa(req,DB.funcionarios||[]).find(f=>Number(f.id)===Number(reg.funcionario_id))||{jornada_diaria:8};
+  const antes={}; for(const c of PONTO_CAMPOS){antes[c]=reg[c]||null; if(req.body[c]!==undefined){const v=String(req.body[c]||'').trim(); if(v&&!/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(v))return res.status(400).json({sucesso:false,erro:'Horário inválido em '+c+' — use HH:MM ou deixe vazio para excluir a marcação.'}); reg[c]=v||null;}}
+  if(req.body.data_registro){const d=String(req.body.data_registro).slice(0,10); if(!/^\d{4}-\d{2}-\d{2}$/.test(d))return res.status(400).json({sucesso:false,erro:'Data inválida.'}); reg.data_registro=d;}
+  recalcularPonto(reg,func); reg.bloqueado=true; reg.alterado_por=adm.id; reg.data_alteracao=agora();
+  DB.acertos=DB.acertos||[]; DB.acertos.push(carimbarEmpresa(req,{id:nextId('acertos'),registro_ponto_id:reg.id,autorizado_por:adm.id,campo_alterado:'editar_marcacoes',valor_anterior:antes,valor_novo:Object.fromEntries(PONTO_CAMPOS.map(c=>[c,reg[c]||null])),justificativa:String(req.body.justificativa||'').slice(0,500),data_acordo:agora()}));
+  saveDB(); res.json({sucesso:true,registro:reg});
+});
+app.post('/api/rh/ponto/excluir', (req,res)=>{
+  const adm=exigirSenhaAdm(req,res); if(!adm)return;
+  const lista=daEmpresa(req,DB.ponto||[]); const reg=lista.find(p=>p.id==req.body.registro_id);
+  if(!reg)return res.status(404).json({sucesso:false,erro:'Registro de ponto não encontrado.'});
+  const campo=String(req.body.campo||'').trim();
+  DB.acertos=DB.acertos||[];
+  if(campo){
+    if(!PONTO_CAMPOS.includes(campo))return res.status(400).json({sucesso:false,erro:'Marcação inválida.'});
+    const anterior=reg[campo]||null; reg[campo]=null;
+    const func=daEmpresa(req,DB.funcionarios||[]).find(f=>Number(f.id)===Number(reg.funcionario_id))||{jornada_diaria:8};
+    recalcularPonto(reg,func); reg.alterado_por=adm.id; reg.data_alteracao=agora();
+    DB.acertos.push(carimbarEmpresa(req,{id:nextId('acertos'),registro_ponto_id:reg.id,autorizado_por:adm.id,campo_alterado:'excluir_'+campo,valor_anterior:anterior,valor_novo:null,justificativa:String(req.body.justificativa||'').slice(0,500),data_acordo:agora()}));
+    saveDB(); return res.json({sucesso:true,registro:reg,excluido:campo});
+  }
+  DB.ponto=DB.ponto.filter(p=>p!==reg);
+  DB.acertos.push(carimbarEmpresa(req,{id:nextId('acertos'),registro_ponto_id:reg.id,autorizado_por:adm.id,campo_alterado:'excluir_registro',valor_anterior:{...reg},valor_novo:null,justificativa:String(req.body.justificativa||'').slice(0,500),data_acordo:agora()}));
+  saveDB(); res.json({sucesso:true,excluido:'registro'});
+});
 app.post('/api/rh/ponto/acertar', (req, res) => {
   // Senha ADM conferida no servidor + lista branca de campos: nada de
   // campo livre gravando qualquer chave do registro de ponto.
@@ -18150,10 +18191,13 @@ app.post('/api/rh/abono-gancho', (req, res) => {
   const adm = exigirSenhaAdm(req, res);
   if (!adm) return;
   const tipo = String((req.body && req.body.tipo) || '').trim().toLowerCase();
-  if (!['abono', 'gancho'].includes(tipo)) {
-    return res.status(400).json({ sucesso: false, erro: 'Tipo inválido — informe abono ou gancho.' });
+  if (!['abono', 'gancho', 'abono_data', 'abono_horas'].includes(tipo)) {
+    return res.status(400).json({ sucesso: false, erro: 'Tipo inválido — informe abono_data, abono_horas, abono ou gancho.' });
   }
-  const horas = Number(req.body && req.body.quantidade_horas);
+  let horas = Number(req.body && req.body.quantidade_horas);
+  const dataAbono = String((req.body && req.body.data) || hoje()).slice(0,10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dataAbono)) return res.status(400).json({ sucesso:false, erro:'Informe a data do abono.' });
+  if (tipo === 'abono_data' && !(horas > 0)) horas = Number((daEmpresa(req, DB.funcionarios || []).find(f => String(f.matricula || '').trim().toLowerCase() === String((req.body && req.body.funcionario_matricula) ?? '').trim().toLowerCase()) || {}).jornada_diaria || 8);
   if (!Number.isFinite(horas) || horas <= 0 || horas > 24) {
     return res.status(400).json({ sucesso: false, erro: 'Informe a quantidade de horas (maior que zero, até 24).' });
   }
@@ -18161,7 +18205,13 @@ app.post('/api/rh/abono-gancho', (req, res) => {
   const func = daEmpresa(req, DB.funcionarios || []).find(f => String(f.matricula || '').trim().toLowerCase() === matriculaBusca);
   if (!func) return res.status(404).json({ sucesso: false, erro: 'Funcionário não encontrado' });
   DB.abonos = DB.abonos || [];
-  DB.abonos.push(carimbarEmpresa(req, { id: nextId('abonos'), funcionario_id: func.id, tipo, quantidade_horas: horas, justificativa: String(req.body.justificativa || '').slice(0, 500), autorizado_por: adm.id, lancado_em: agora() }));
+  const abono = carimbarEmpresa(req, { id: nextId('abonos'), funcionario_id: func.id, funcionario_nome: func.nome, tipo, data: dataAbono, quantidade_horas: horas, justificativa: String(req.body.justificativa || '').slice(0, 500), autorizado_por: adm.id, lancado_em: agora() });
+  DB.abonos.push(abono);
+  if (tipo === 'abono_data') {
+    let reg = daEmpresa(req, DB.ponto || []).find(p => Number(p.funcionario_id) === Number(func.id) && p.data_registro === dataAbono);
+    if (!reg) { reg = { id: nextId('ponto'), funcionario_id: func.id, funcionario_matricula: func.matricula, funcionario_nome: func.nome, data_registro: dataAbono, entrada:null, saida_almoco:null, retorno_almoco:null, saida:null, created_at: agora() }; DB.ponto.push(carimbarEmpresa(req, reg)); }
+    Object.assign(reg,{situacao:'abonado',pendente_acerto:false,horas_trabalhadas:horas,horas_extras:0,saldo_horas:0,abono_id:abono.id,abono_justificativa:abono.justificativa});
+  }
   saveDB();
   res.json({ sucesso: true });
 });
