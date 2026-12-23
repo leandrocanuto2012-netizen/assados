@@ -5186,6 +5186,16 @@ async function renderCte(matriz, recebidas){
       <div class="form-group" style="grid-column:1/-1"><label>Status do certificado</label><div>${cfg.certificado_status?escaparHtmlIntegracao(cfg.certificado_status.rotulo||cfg.certificado_status.status)+(cfg.certificado_status.validade?' · válido até '+new Date(cfg.certificado_status.validade).toLocaleDateString('pt-BR'):''):'Não cadastrado'} · Ambiente: ${Number(cfg.ambiente)===1?'Produção':'Homologação'}</div></div>
       <div class="form-group"><label>Senha do certificado</label><input id="fCertSenha" type="password" placeholder="${cfg.certificado_senha_preenchida?'já preenchida — deixe em branco para manter':'senha do certificado'}"></div>
       <div class="form-group"><label>URL para teste de comunicação</label><input id="fUrlTeste" value="${cfg.url_teste||''}"></div>
+      <div class="form-group"><label>Transmissão SEFAZ ativa (após testar comunicação)</label><select id="fTransmissaoAtiva"><option value="0"${cfg.transmissao_ativa?'':' selected'}>Não — aguardando preenchimento/teste</option><option value="1"${cfg.transmissao_ativa?' selected':''}>Sim — efetivar transmissão</option></select></div>
+    </div>
+    <div class="card-sub" style="margin-top:14px">CIOT ANTT/PEF e transportadora — credencial do cliente, guardada cifrada e nunca exibida. Preencha, salve e teste a comunicação em Notas Fiscais.</div>
+    <div class="form-grid">
+      <div class="form-group"><label>CIOT endpoint base (PEF)</label><input id="fCiotEndpoint" placeholder="https://..." value="${cfg.integracoes?.ciot?.endpoint_base||''}"></div>
+      <div class="form-group"><label>CIOT usuário</label><input id="fCiotUsuario" value="${cfg.integracoes?.ciot?.usuario||''}"></div>
+      <div class="form-group"><label>CIOT token/senha</label><input id="fCiotToken" type="password" autocomplete="off" placeholder="${cfg.integracoes?.ciot?.token_preenchido?'já preenchido — deixe em branco para manter':'token do cliente'}"></div>
+      <div class="form-group"><label>Transportadora (nome)</label><input id="fTranspNome" value="${cfg.integracoes?.transportadoras?.[0]?.nome||''}"></div>
+      <div class="form-group"><label>Transportadora endpoint base</label><input id="fTranspEndpoint" placeholder="https://..." value="${cfg.integracoes?.transportadoras?.[0]?.endpoint_base||''}"></div>
+      <div class="form-group"><label>Transportadora token</label><input id="fTranspToken" type="password" autocomplete="off" placeholder="${cfg.integracoes?.transportadoras?.[0]?.token_preenchido?'já preenchido — deixe em branco para manter':'token do provedor'}"></div>
     </div>
     <div class="form-actions"><button class="btn btn-secondary" onclick="salvarConfigFiscal()"><i data-lucide="save"></i> Salvar configuração fiscal</button>
       <button class="btn btn-secondary" onclick="testarComunicacao()"><i data-lucide="wifi"></i> Testar comunicação</button>
@@ -5204,7 +5214,10 @@ async function renderCte(matriz, recebidas){
   lucide.createIcons();
 }
 async function salvarConfigFiscal(){
-  const corpo={ uf:document.getElementById('fUf').value, cuf:document.getElementById('fCuf').value, cnpj:document.getElementById('fCnpj').value, ie:document.getElementById('fIe').value, cidade:document.getElementById('fCidade').value, cMun:document.getElementById('fCmun').value, ambiente:document.getElementById('fAmb').value, serie:document.getElementById('fSerie').value, url_teste:document.getElementById('fUrlTeste').value, certificado_nome:document.getElementById('fCertNome').value };
+  const corpo={ uf:document.getElementById('fUf').value, cuf:document.getElementById('fCuf').value, cnpj:document.getElementById('fCnpj').value, ie:document.getElementById('fIe').value, cidade:document.getElementById('fCidade').value, cMun:document.getElementById('fCmun').value, ambiente:document.getElementById('fAmb').value, serie:document.getElementById('fSerie').value, url_teste:document.getElementById('fUrlTeste').value, certificado_nome:document.getElementById('fCertNome').value,
+    transmissao_ativa:document.getElementById('fTransmissaoAtiva')?.value==='1',
+    integracoes:{ ciot:{ endpoint_base:document.getElementById('fCiotEndpoint')?.value||'', usuario:document.getElementById('fCiotUsuario')?.value||'', token:document.getElementById('fCiotToken')?.value||'' },
+      transportadoras:document.getElementById('fTranspNome')?.value?[{ nome:document.getElementById('fTranspNome').value, endpoint_base:document.getElementById('fTranspEndpoint')?.value||'', token:document.getElementById('fTranspToken')?.value||'' }]:[] } };
   const b64=document.getElementById('fCertBase64').value.trim(); if(b64) corpo.certificado_base64=b64;
   const senhaCert=document.getElementById('fCertSenha').value.trim(); if(senhaCert) corpo.certificado_senha=senhaCert;
   const r=await apiPOST('/api/fiscal/config', corpo);
@@ -13157,7 +13170,18 @@ async function renderNotasFiscais(){
       </div>
       <p style="margin:10px 0 0;font-size:13px;color:var(--muted)">Emitente: <b>${(fi.emitente && fi.emitente.razao_social) || 'não cadastrado'}</b>${fi.emitente && fi.emitente.cnpj ? ' · CNPJ ' + fi.emitente.cnpj : ''}${fi.emitente && fi.emitente.ie ? ' · IE ' + fi.emitente.ie : ''}</p>
       <p style="margin:6px 0 0;font-size:13px;color:${fi.faltando && fi.faltando.length ? '#a00' : 'var(--muted)'}">${fi.mensagem || ''}</p>
-      <p style="margin:6px 0 0;font-size:13px">Sem o certificado A1 do dono e sem homologação na SEFAZ não há transmissão real — as notas ficam geradas com XML, aguardando transmissão. Configure em <b>Configurações → Integrações fiscais</b>.</p>`;
+      <p style="margin:6px 0 0;font-size:13px">Fluxo: preencha certificado/credenciais do cliente, <b>teste a comunicação</b> e só então ative — efetivo só após resposta real. A Fazenda/SEFAZ não distribui certificado genérico de teste: homologação usa o A1 real da empresa credenciada, sem validade fiscal.</p>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;font-size:13px">
+        <span class="badge ${fi.estados_integracoes?.sefaz?.efetivo?'ok':'warn'}">SEFAZ: ${fi.estados_integracoes?.sefaz?.rotulo||'aguardando'}</span>
+        <span class="badge ${fi.estados_integracoes?.ciot?.efetivo?'ok':'warn'}">CIOT: ${fi.estados_integracoes?.ciot?.rotulo||'aguardando'}</span>
+        ${(fi.estados_integracoes?.transportadoras||[]).map(t=>`<span class="badge ${t.efetivo?'ok':'warn'}">${t.nome}: ${t.rotulo}</span>`).join('')}
+      </div>
+      <div class="form-actions" style="justify-content:flex-start">
+        <button class="btn btn-secondary" onclick="testarIntegracaoFiscal('sefaz')">Testar comunicação SEFAZ</button>
+        <button class="btn btn-secondary" onclick="testarIntegracaoFiscal('ciot')">Testar comunicação CIOT</button>
+        <button class="btn btn-secondary" onclick="testarIntegracaoFiscal('transportadora')">Testar transportadora</button>
+      </div>
+      <div id="nfTesteIntegracao" style="font-size:13px;color:var(--muted)"></div>`;
     }
   }catch(e){}
   const r = await apiGET('/api/nf/lista');
@@ -13169,13 +13193,27 @@ async function renderNotasFiscais(){
     {chave:'valor_imposto',titulo:'Imposto',render:d=>fmt(d.valor_imposto)},
     {chave:'status',titulo:'Status',render:d=>`<span class="badge ${d.status==='autorizada'?'ok':d.status==='aguardando_transmissao'?'info':'warn'}">${rotuloEnum(d.status||'-')}</span>`},
     {chave:'mensagem_transmissao',titulo:'Transmissão',render:d=>{ const m = String(d.mensagem_transmissao || ''); return `<span style="font-size:12px" title="${m.replace(/"/g,'&quot;')}">${m.length > 80 ? m.slice(0, 80) + '…' : (m || '-')}</span>`; }}
-  ], d=>(d.status!=='autorizada'?`<button class="btn btn-sm btn-primary" onclick="emitirNF(${d.id})"><i data-lucide="file-signature"></i> Emitir</button> `:'')+
+  ], d=>(d.status!=='autorizada'?`<button class="btn btn-sm btn-primary" onclick="emitirNF(${d.id})"><i data-lucide="file-signature"></i> Emitir</button> <button class="btn btn-sm btn-secondary" onclick="transmitirDocumentoFiscal('nfe',${d.id})">Transmitir SEFAZ</button> `:'')+
     `<button class="btn btn-sm btn-secondary" onclick="danfeNF(${d.id})"><i data-lucide="printer"></i> DANFE</button> <button class="btn btn-sm btn-secondary" onclick="xmlNF(${d.id})"><i data-lucide="file-code"></i> XML</button>`);
   lucide.createIcons();
 }
 async function emitirNF(id){ const r = await apiPOST('/api/nf/emitir', {...userPayload(), nf_id:id}); if(r.sucesso){ toast(r.mensagem || ('NF '+r.numero+' gerada.')); renderNotasFiscais(); } else toast(r.erro||'Erro','error'); }
 function danfeNF(id){ window.open('/api/nf/danfe/'+id, '_blank'); }
 function xmlNF(id){ window.open('/api/nf/'+id+'/xml', '_blank'); }
+async function testarIntegracaoFiscal(integracao){
+  const alvo=document.getElementById('nfTesteIntegracao');
+  if(alvo) alvo.textContent='Testando comunicação ('+integracao+')...';
+  const r=await apiPOST('/api/fiscal/testar-integracao',{integracao});
+  const msg=(r&&r.teste&&r.teste.mensagem)||(r&&r.erro)||'Sem resposta.';
+  if(alvo) alvo.innerHTML=(r&&r.sucesso?'<span style="color:#166534">Comunicação OK</span> · ':'<span style="color:#a00">Ainda não efetivo</span> · ')+escaparHtmlIntegracao(msg);
+  toast(msg, r&&r.sucesso?'success':'error');
+  if(r&&r.sucesso) renderNotasFiscais();
+}
+async function transmitirDocumentoFiscal(tipo,id){
+  const r=await apiPOST('/api/fiscal/transmitir',{tipo,id});
+  toast((r&&(r.mensagem||r.erro))||'Sem resposta da SEFAZ.', r&&r.sucesso?'success':'error');
+  renderNotasFiscais();
+}
 
 // ===== REFORMA TRIBUTARIA IBS/CBS — duas frentes lado a lado =====
 async function carregarReformaFiscal(){

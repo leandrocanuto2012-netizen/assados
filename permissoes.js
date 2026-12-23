@@ -492,7 +492,14 @@ const POLITICA = {
   // Garantias: registradas/acionadas no fluxo de venda (vendedor, caixa, supervisor).
   'garantias': { ler: ['vendas', 'caixa', 'pdv-usuario'], escrever: ['vendas', 'caixa', 'pdv-usuario'] },
   // CT-e: logística/fiscal; emissão continua só da matriz no handler.
-  'cte': { ler: ['logistica', 'notas-fiscais'], escrever: ['logistica', 'notas-fiscais'] },
+  'cte': { ler: ['notas-fiscais', 'financeiro'], escrever: ['notas-fiscais', 'financeiro'] },
+  // Integracoes fiscais/transporte (23/12): ADM/financeiro/gerente
+  // (modulos notas-fiscais/financeiro/logistica); operacional barrado.
+  'mdfe': { ler: ['notas-fiscais', 'financeiro'], escrever: ['notas-fiscais', 'financeiro'] },
+  'ciot': { ler: ['notas-fiscais', 'financeiro'], escrever: ['notas-fiscais', 'financeiro'] },
+  'transportadoras': { ler: ['notas-fiscais', 'financeiro'], escrever: ['notas-fiscais', 'financeiro'] },
+  'nfce': { ler: ['notas-fiscais', 'financeiro'], escrever: ['notas-fiscais', 'financeiro'] },
+  'nfse': { ler: ['notas-fiscais', 'financeiro'], escrever: ['notas-fiscais', 'financeiro'] },
   // eSocial: dado de funcionário/folha — só RH (e gerente, que tem os módulos).
   'esocial': { ler: ['funcionarios', 'rh-folha', 'holerites', 'ferias'], escrever: ['funcionarios', 'rh-folha', 'holerites', 'ferias'] },
   // Validar a PRÓPRIA senha: qualquer sessão, mas o middleware amarra a

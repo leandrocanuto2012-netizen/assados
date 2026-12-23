@@ -43,6 +43,7 @@ const segOperacao = require('./seg-operacao');
 const modulosDependencias = require('./modulos-dependencias');
 const dominioLoja = require('./dominio-loja');
 const fiscalReforma = require('./fiscal-reforma');
+const integracoesFiscais = require('./integracoes-fiscais');
 const funcionarioEmail = require('./funcionario-email');
 let nodemailer, XLSX, docx;
 try { nodemailer = require('nodemailer'); } catch(e) { console.log('nodemailer não instalado - email desativado'); }
@@ -12010,7 +12011,7 @@ function configFiscal(empresaId) {
   const registro = daEmpresa(empresaId, DB.bot_config || []).find(x => x.nome === 'fiscal_config');
   let base = {};
   try { base = registro ? JSON.parse(registro.valor || '{}') : {}; } catch (e) { base = {}; }
-  return Object.assign({ uf: '', cuf: '', cnpj: '', ie: '', cidade: '', cMun: '', ambiente: 2, serie: 1, cfop: '5353', certificado: false, certificado_nome: '', certificado_base64: '', certificado_senha: '', url_teste: 'https://brasilapi.com.br/api/feriados/v1/2026', ecac_usuario: '', ecac_senha: '', esocial_ambiente: 2, esocial_mesmo_certificado: true, cnae_principal: '', cnaes_secundarios: [], normativa_fiscal: 'automatica', categoria_fiscal_padrao: '', parametros_ibscbs: {}, transmissao_ativa: false, tp_regime_ibscbs: '1', cativsn: '' }, base);
+  return Object.assign({ uf: '', cuf: '', cnpj: '', ie: '', cidade: '', cMun: '', ambiente: 2, serie: 1, cfop: '5353', certificado: false, certificado_nome: '', certificado_base64: '', certificado_senha: '', url_teste: 'https://brasilapi.com.br/api/feriados/v1/2026', ecac_usuario: '', ecac_senha: '', esocial_ambiente: 2, esocial_mesmo_certificado: true, cnae_principal: '', cnaes_secundarios: [], normativa_fiscal: 'automatica', categoria_fiscal_padrao: '', parametros_ibscbs: {}, transmissao_ativa: false, tp_regime_ibscbs: '1', cativsn: '', integracoes: { sefaz_endpoints: {}, ciot: {}, transportadoras: [], testes: {} } }, base);
 }
 // Dados da empresa/matriz (Configurações do ADM, item 4) + config fiscal:
 // o emitente da NF-e e do CT-e. A matriz cadastrada manda; a config
@@ -12092,7 +12093,7 @@ function cteXml(o, cfg, numero, chave, protocolo) {
   const calcCte = fiscalReforma.calcularFiscal({ valor: frete, empresa: empresaFiscal(empresaIdDe(o)), item: fiscalDoProduto(o.produto_id, empresaIdDe(o)), competencia: String(o.recebido_em || o.criado_em || agora()).slice(0,7) });
   const grupoCte = calcCte.normativa_efetiva === 'antiga' ? '' : fiscalReforma.grupoIbsCbsXml(calcCte.nova, xmlEscape);
   if (grupoCte) L.push('      ' + grupoCte);
-  L.push('      <infAdFisco>DOCUMENTO DE TRANSPORTE ENTRE UNIDADES DA MESMA EMPRESA — NORMATIVA ' + calcCte.normativa_efetiva.toUpperCase() + '; AGUARDANDO TRANSMISSAO SEFAZ (FASE 1 A1)</infAdFisco></imp>');
+  L.push('      <infAdFisco>DOCUMENTO DE TRANSPORTE ENTRE UNIDADES DA MESMA EMPRESA — NORMATIVA ' + calcCte.normativa_efetiva.toUpperCase() + '</infAdFisco></imp>');
   L.push('    <infCTeNorm><infCarga><vCarga>' + valorCarga.toFixed(2) + '</vCarga><proPred>' + xmlEscape(p.nome || '') + '</proPred>');
   L.push('      <infQ><cUnid>01</cUnid><tpMed>UNIDADE</tpMed><qCarga>' + qtd + '</qCarga></infQ></infCarga>');
   L.push('      <infDoc><infOutros><tpDoc>99</tpDoc><descOutros>ORDEM DE TRANSPORTE INTERNA ' + xmlEscape(o.id) + '</descOutros><nDoc>' + xmlEscape(o.id) + '</nDoc><vDocFisc>' + valorCarga.toFixed(2) + '</vDocFisc></infOutros></infDoc>');
@@ -12242,12 +12243,434 @@ app.get('/api/fiscal/documentos/:id/xml', (req, res) => {
   if (!doc) return res.status(404).send('Documento não encontrado.');
   res.type('application/xml').send(doc.xml || '');
 });
-app.post('/api/fiscal/transmitir', (req, res) => {
-  const estado = estadoTransmissaoFiscal(empresaIdDe(req));
-  if (!estado.ativa) return res.status(409).json({ sucesso: false, erro: estado.mensagem, transmissao: estado });
-  // Camada pronta e desligada por desenho: sem cliente SEFAZ homologado
-  // (frente LeMuZ) nada e autorizado aqui — erro claro, nunca fingir.
-  return res.status(501).json({ sucesso: false, erro: 'Certificado presente, mas a transmissão SEFAZ ainda aguarda homologação. Nenhum documento foi autorizado.', transmissao: estado });
+// ===== INTEGRACOES FISCAIS E DE TRANSPORTE (23/12/2026) =====
+// Cliente SEFAZ NF-e/NFC-e/CT-e/MDF-e com assinatura A1, CIOT ANTT/PEF
+// e transportadoras. Fluxo do dono: campo pronto p/ cliente preencher
+// -> testar comunicacao -> so apos resposta real marca efetivo.
+// A Fazenda/SEFAZ nao distribui certificado/documento generico de
+// teste: homologacao usa A1 REAL da empresa credenciada/habilitada na
+// UF e documento de homologacao nao tem validade fiscal. Sem
+// certificado/credencial/ativacao, nada transmite e o status fica
+// pendente honesto. Protocolo/XML assinado vivem em
+// configuracoes_sistema (fiscal_transmissoes), sem depender de
+// migracao; status tambem espelha na coluna existente do documento.
+function integracoesCfg(cfg) {
+  const base = (cfg && cfg.integracoes && typeof cfg.integracoes === 'object') ? cfg.integracoes : {};
+  return {
+    sefaz_endpoints: (base.sefaz_endpoints && typeof base.sefaz_endpoints === 'object') ? base.sefaz_endpoints : {},
+    ciot: (base.ciot && typeof base.ciot === 'object') ? base.ciot : {},
+    transportadoras: Array.isArray(base.transportadoras) ? base.transportadoras : [],
+    testes: (base.testes && typeof base.testes === 'object') ? base.testes : {}
+  };
+}
+function segredoIntegracaoDecifrado(valor) { return decifrarA1(valor || ''); }
+function clienteSefazEmpresa(empresaId) {
+  const cfg = configFiscal(empresaId);
+  const cert = certificadoA1Decifrado(cfg);
+  const emit = dadosEmitente(empresaId);
+  const cfgCliente = Object.assign({}, cfg, { cnpj: emit.cnpj || cfg.cnpj, cuf: emit.cuf || cfg.cuf, uf: emit.uf || cfg.uf });
+  return {
+    cfg, emit,
+    cliente: integracoesFiscais.criarClienteSefaz({
+      cfg: cfgCliente,
+      certificadoBase64: cert.certificado_base64 || process.env.FISCAL_A1_BASE64 || '',
+      senha: cert.certificado_senha || process.env.FISCAL_A1_SENHA || ''
+    })
+  };
+}
+function faltandoTransmissaoSefaz(empresaId) {
+  const cfg = configFiscal(empresaId);
+  const emit = dadosEmitente(empresaId);
+  const cert = certificadoA1Decifrado(cfg);
+  const faltando = [];
+  if (!emit.cnpj) faltando.push('CNPJ da matriz');
+  if (!emit.ie) faltando.push('inscrição estadual');
+  if (!emit.uf || !emit.cMun || !emit.cuf) faltando.push('UF/código IBGE do município');
+  if (!cert.certificado_base64 && !process.env.FISCAL_A1_BASE64) faltando.push('certificado digital A1 real da empresa credenciada');
+  if (!cfg.transmissao_ativa) faltando.push('ativação da transmissão após o teste de comunicação');
+  return faltando;
+}
+function registrarTransmissaoFiscal(empresaId, chave, registro) {
+  let mapa = {};
+  try { mapa = JSON.parse(configSistema('fiscal_transmissoes', empresaId) || '{}') || {}; } catch (e) { mapa = {}; }
+  mapa[chave] = Object.assign({}, mapa[chave] || {}, registro, { atualizado_em: agora() });
+  salvarConfigSistema('fiscal_transmissoes', JSON.stringify(mapa), empresaId);
+  return mapa[chave];
+}
+function lerTransmissoesFiscais(empresaId) {
+  try { return JSON.parse(configSistema('fiscal_transmissoes', empresaId) || '{}') || {}; } catch (e) { return {}; }
+}
+function documentoFiscalParaTransmissao(req, tipo, id) {
+  const empresaId = empresaIdDe(req);
+  if (tipo === 'nfe') {
+    const nf = daEmpresa(req, DB.notas_fiscais || []).find(n => String(n.id) === String(id));
+    if (!nf) return null;
+    return { registro: nf, chave: nf.chave_acesso, xml: nf.xml_nfe || montarXmlNfe(nf, dadosEmitente(empresaId), { nome: nf.razao_social_destinatario || 'CONSUMIDOR FINAL' }, null),
+      aplicar: (status, mensagem) => { nf.status = status; nf.mensagem_transmissao = mensagem; saveDB(['notas_fiscais']); } };
+  }
+  if (tipo === 'nfce' || tipo === 'nfse') {
+    const lista = lerListaFiscal('fiscal_documentos', empresaId);
+    const doc = lista.find(d => String(d.id) === String(id) && d.tipo === tipo);
+    if (!doc) return null;
+    return { registro: doc, chave: doc.chave, xml: doc.xml,
+      aplicar: (status, mensagem) => { doc.status = status; doc.mensagem = mensagem; salvarListaFiscal('fiscal_documentos', lista, empresaId); } };
+  }
+  if (tipo === 'cte') {
+    const cte = daEmpresa(req, DB.cte_emissoes || []).find(c => String(c.id) === String(id));
+    if (!cte) return null;
+    return { registro: cte, chave: cte.chave, xml: cte.xml,
+      aplicar: (status, mensagem) => { cte.status = status.toUpperCase(); cte.mensagem = mensagem; saveDB(['cte_emissoes']); } };
+  }
+  if (tipo === 'mdfe') {
+    const lista = lerListaFiscal('fiscal_mdfe', empresaId);
+    const doc = lista.find(d => String(d.id) === String(id));
+    if (!doc) return null;
+    return { registro: doc, chave: doc.chave, xml: doc.xml,
+      aplicar: (status, mensagem) => { doc.status = status; doc.mensagem = mensagem; salvarListaFiscal('fiscal_mdfe', lista, empresaId); } };
+  }
+  return null;
+}
+app.post('/api/fiscal/transmitir', async (req, res) => {
+  const empresaId = empresaIdDe(req);
+  const tipo = String(req.body?.tipo || 'nfe').toLowerCase();
+  if (!['nfe', 'nfce', 'cte', 'mdfe'].includes(tipo)) return res.status(400).json({ sucesso: false, erro: 'Tipo invalido: use nfe, nfce, cte ou mdfe.' });
+  const faltando = faltandoTransmissaoSefaz(empresaId);
+  if (faltando.length) {
+    return res.status(409).json({ sucesso: false, pendente: true, faltando,
+      erro: 'Transmissão aguardando preenchimento/ativação: falta ' + faltando.join(', ') + '. Nenhum documento foi transmitido ou autorizado.' });
+  }
+  const doc = documentoFiscalParaTransmissao(req, tipo, req.body?.id);
+  if (!doc) return res.status(404).json({ sucesso: false, erro: 'Documento não encontrado.' });
+  if (['autorizada', 'autorizado', 'AUTORIZADO'].includes(String(doc.registro.status || ''))) {
+    return res.status(409).json({ sucesso: false, erro: 'Documento já autorizado; consulte o protocolo em vez de retransmitir.' });
+  }
+  if (!doc.xml || !doc.chave) return res.status(409).json({ sucesso: false, erro: 'Documento sem XML/chave de acesso para transmitir.' });
+  try {
+    const { cliente } = clienteSefazEmpresa(empresaId);
+    const r = tipo === 'cte' ? await cliente.autorizarCte(doc.xml)
+      : tipo === 'mdfe' ? await cliente.autorizarMdfe(doc.xml)
+      : await cliente.autorizarNfe(doc.xml);
+    const retorno = r.retorno || {};
+    const status = retorno.situacao === 'autorizado' ? 'autorizada'
+      : retorno.situacao === 'denegado' ? 'denegada'
+      : retorno.situacao === 'em_processamento' ? 'em_processamento' : 'rejeitada';
+    const mensagem = 'SEFAZ cStat ' + (retorno.cStat || '-') + ': ' + (retorno.xMotivo || 'sem motivo retornado')
+      + (retorno.nProt ? ' · protocolo ' + retorno.nProt : '');
+    doc.aplicar(status, mensagem);
+    registrarTransmissaoFiscal(empresaId, tipo + ':' + req.body.id, {
+      tipo, documento_id: String(req.body.id), chave: doc.chave, status,
+      protocolo: retorno.nProt || null, cStat: retorno.cStat, xMotivo: retorno.xMotivo,
+      xml_assinado: r.xml_assinado, xml_retorno: String(r.xml_retorno || '').slice(0, 200000),
+      ambiente: Number(configFiscal(empresaId).ambiente || 2), endpoint: r.endpoint
+    });
+    res.json({ sucesso: retorno.situacao === 'autorizado', status, retorno, mensagem });
+  } catch (e) {
+    res.status(502).json({ sucesso: false, erro: 'Falha de comunicação com a SEFAZ; documento não autorizado. ' + String((e && e.message) || e).slice(0, 200) });
+  }
+});
+app.post('/api/fiscal/consultar', async (req, res) => {
+  const empresaId = empresaIdDe(req);
+  const tipo = String(req.body?.tipo || 'nfe').toLowerCase();
+  const chave = String(req.body?.chave || '').replace(/\D/g, '');
+  if (!['nfe', 'nfce', 'cte', 'mdfe'].includes(tipo) || chave.length !== 44) return res.status(400).json({ sucesso: false, erro: 'Informe tipo (nfe/nfce/cte/mdfe) e chave de acesso de 44 dígitos.' });
+  const faltando = faltandoTransmissaoSefaz(empresaId);
+  if (faltando.length) return res.status(409).json({ sucesso: false, pendente: true, faltando, erro: 'Consulta aguardando preenchimento/ativação: falta ' + faltando.join(', ') + '.' });
+  try {
+    const { cliente } = clienteSefazEmpresa(empresaId);
+    const r = tipo === 'cte' ? await cliente.consultarCte(chave)
+      : tipo === 'mdfe' ? await cliente.consultarMdfe(chave)
+      : await cliente.consultarNfe(chave);
+    res.json({ sucesso: true, retorno: r.retorno, endpoint: r.endpoint });
+  } catch (e) {
+    res.status(502).json({ sucesso: false, erro: 'Falha de comunicação com a SEFAZ. ' + String((e && e.message) || e).slice(0, 200) });
+  }
+});
+app.post('/api/fiscal/cancelar', async (req, res) => {
+  if (!confirmarSenhaDaSessao(req, res)) return;
+  const empresaId = empresaIdDe(req);
+  const tipo = String(req.body?.tipo || 'nfe').toLowerCase();
+  const justificativa = String(req.body?.justificativa || '').trim();
+  if (!['nfe', 'nfce', 'cte', 'mdfe'].includes(tipo)) return res.status(400).json({ sucesso: false, erro: 'Tipo invalido: use nfe, nfce, cte ou mdfe.' });
+  if (justificativa.length < 15 || justificativa.length > 255) return res.status(400).json({ sucesso: false, erro: 'Justificativa do cancelamento precisa ter de 15 a 255 caracteres (exigência SEFAZ).' });
+  const faltando = faltandoTransmissaoSefaz(empresaId);
+  if (faltando.length) return res.status(409).json({ sucesso: false, pendente: true, faltando, erro: 'Cancelamento aguardando preenchimento/ativação: falta ' + faltando.join(', ') + '.' });
+  const doc = documentoFiscalParaTransmissao(req, tipo, req.body?.id);
+  if (!doc || !doc.chave) return res.status(404).json({ sucesso: false, erro: 'Documento não encontrado.' });
+  const transmissao = lerTransmissoesFiscais(empresaId)[tipo + ':' + req.body.id] || {};
+  const protocolo = String(req.body?.protocolo || transmissao.protocolo || '');
+  if (!protocolo) return res.status(409).json({ sucesso: false, erro: 'Sem protocolo de autorização registrado; consulte a SEFAZ antes de cancelar.' });
+  try {
+    const { cfg, emit, cliente } = clienteSefazEmpresa(empresaId);
+    const dados = { chave: doc.chave, cnpj: emit.cnpj || cfg.cnpj, justificativa, protocolo, dhEvento: dataHoraSPISO(agora()) };
+    const r = tipo === 'cte' ? await cliente.cancelarCte(dados)
+      : tipo === 'mdfe' ? await cliente.eventoMdfe(Object.assign({ tpEvento: '110111' }, dados))
+      : await cliente.cancelarNfe(dados);
+    const ok = r.retorno && r.retorno.situacao === 'cancelado_ou_evento_registrado';
+    const mensagem = 'Cancelamento SEFAZ cStat ' + ((r.retorno || {}).cStat || '-') + ': ' + ((r.retorno || {}).xMotivo || '');
+    if (ok) doc.aplicar('cancelada', mensagem);
+    registrarTransmissaoFiscal(empresaId, tipo + ':' + req.body.id + ':cancelamento', {
+      tipo, documento_id: String(req.body.id), chave: doc.chave, status: ok ? 'cancelada' : 'cancelamento_rejeitado',
+      protocolo: (r.retorno || {}).nProt || null, cStat: (r.retorno || {}).cStat, xMotivo: (r.retorno || {}).xMotivo,
+      xml_assinado: r.xml_assinado, xml_retorno: String(r.xml_retorno || '').slice(0, 200000), justificativa
+    });
+    res.json({ sucesso: ok, retorno: r.retorno, mensagem });
+  } catch (e) {
+    res.status(502).json({ sucesso: false, erro: 'Falha de comunicação com a SEFAZ; cancelamento não registrado. ' + String((e && e.message) || e).slice(0, 200) });
+  }
+});
+app.post('/api/fiscal/inutilizar', async (req, res) => {
+  if (!confirmarSenhaDaSessao(req, res)) return;
+  const empresaId = empresaIdDe(req);
+  const justificativa = String(req.body?.justificativa || '').trim();
+  const numeroInicial = Number(req.body?.numero_inicial || 0);
+  const numeroFinal = Number(req.body?.numero_final || numeroInicial);
+  if (!(numeroInicial > 0) || numeroFinal < numeroInicial) return res.status(400).json({ sucesso: false, erro: 'Informe a faixa de numeração a inutilizar.' });
+  if (justificativa.length < 15 || justificativa.length > 255) return res.status(400).json({ sucesso: false, erro: 'Justificativa da inutilização precisa ter de 15 a 255 caracteres (exigência SEFAZ).' });
+  const faltando = faltandoTransmissaoSefaz(empresaId);
+  if (faltando.length) return res.status(409).json({ sucesso: false, pendente: true, faltando, erro: 'Inutilização aguardando preenchimento/ativação: falta ' + faltando.join(', ') + '.' });
+  try {
+    const { cliente } = clienteSefazEmpresa(empresaId);
+    const r = await cliente.inutilizarNfe({
+      ano: String(req.body?.ano || new Date().getFullYear()), modelo: Number(req.body?.modelo || 55),
+      serie: Number(req.body?.serie || configFiscal(empresaId).serie || 1),
+      numeroInicial, numeroFinal, justificativa
+    });
+    const ok = r.retorno && r.retorno.situacao === 'inutilizado';
+    registrarTransmissaoFiscal(empresaId, 'inutilizacao:' + Date.now(), {
+      tipo: 'inutilizacao', numero_inicial: numeroInicial, numero_final: numeroFinal,
+      status: ok ? 'inutilizado' : 'rejeitado', protocolo: (r.retorno || {}).nProt || null,
+      cStat: (r.retorno || {}).cStat, xMotivo: (r.retorno || {}).xMotivo,
+      xml_assinado: r.xml_assinado, xml_retorno: String(r.xml_retorno || '').slice(0, 200000), justificativa
+    });
+    res.json({ sucesso: ok, retorno: r.retorno });
+  } catch (e) {
+    res.status(502).json({ sucesso: false, erro: 'Falha de comunicação com a SEFAZ; inutilização não registrada. ' + String((e && e.message) || e).slice(0, 200) });
+  }
+});
+// Testar comunicacao por integracao: so marca efetivo apos resposta
+// real; antes disso aguardando preenchimento/teste (fluxo do dono).
+function gravarTesteIntegracao(empresaId, chave, teste) {
+  const cfg = configFiscal(empresaId);
+  cfg.integracoes = integracoesCfg(cfg);
+  cfg.integracoes.testes[chave] = teste;
+  let reg = daEmpresa(empresaId, DB.bot_config || []).find(x => x.nome === 'fiscal_config');
+  if (!reg) { reg = { id: nextId('bot_config'), nome: 'fiscal_config', valor: '{}' }; DB.bot_config = DB.bot_config || []; DB.bot_config.push(carimbarEmpresa(empresaId, reg)); }
+  reg.valor = JSON.stringify(cfg);
+  saveDB(['bot_config']);
+}
+app.post('/api/fiscal/testar-integracao', async (req, res) => {
+  const empresaId = empresaIdDe(req);
+  const integracao = String(req.body?.integracao || 'sefaz').toLowerCase();
+  const cfg = configFiscal(empresaId);
+  const integ = integracoesCfg(cfg);
+  try {
+    if (integracao === 'sefaz') {
+      const cert = certificadoA1Decifrado(cfg);
+      if (!cert.certificado_base64 && !process.env.FISCAL_A1_BASE64) {
+        return res.status(409).json({ sucesso: false, pendente: true, estado: integracoesFiscais.estadoIntegracao({ preenchido: false }),
+          erro: 'Aguardando preenchimento: cadastre o certificado A1 real da empresa credenciada. A Fazenda/SEFAZ não distribui certificado genérico de teste.' });
+      }
+      const { cliente } = clienteSefazEmpresa(empresaId);
+      const r = await cliente.testarComunicacao();
+      const teste = { ok: !!r.ok, em: agora(), mensagem: 'SEFAZ cStat ' + ((r.retorno || {}).cStat || '-') + ': ' + ((r.retorno || {}).xMotivo || 'sem resposta'), endpoint: r.endpoint };
+      gravarTesteIntegracao(empresaId, 'sefaz', teste);
+      return res.json({ sucesso: teste.ok, teste, estado: integracoesFiscais.estadoIntegracao({ preenchido: true, teste }) });
+    }
+    if (integracao === 'ciot') {
+      const cliente = integracoesFiscais.criarClienteCiot(Object.assign({}, integ.ciot, {
+        token: segredoIntegracaoDecifrado(integ.ciot.token), senha: segredoIntegracaoDecifrado(integ.ciot.senha)
+      }));
+      if (!cliente.pronto()) return res.status(409).json({ sucesso: false, pendente: true, estado: integracoesFiscais.estadoIntegracao({ preenchido: false }), erro: 'CIOT aguardando preenchimento: endpoint PEF/ANTT e credencial do cliente.' });
+      const r = await cliente.testarComunicacao();
+      const teste = { ok: !!r.ok, em: agora(), mensagem: 'PEF/ANTT respondeu HTTP ' + r.http_status };
+      gravarTesteIntegracao(empresaId, 'ciot', teste);
+      return res.json({ sucesso: teste.ok, teste, estado: integracoesFiscais.estadoIntegracao({ preenchido: true, teste }) });
+    }
+    if (integracao === 'transportadora') {
+      const nome = String(req.body?.nome || '');
+      const transp = integ.transportadoras.find(t => String(t.nome) === nome) || integ.transportadoras[0];
+      if (!transp) return res.status(409).json({ sucesso: false, pendente: true, estado: integracoesFiscais.estadoIntegracao({ preenchido: false }), erro: 'Transportadora aguardando preenchimento: cadastre endpoint e credencial do provedor.' });
+      const cliente = integracoesFiscais.criarClienteTransportadora(Object.assign({}, transp, {
+        token: segredoIntegracaoDecifrado(transp.token), senha: segredoIntegracaoDecifrado(transp.senha)
+      }));
+      if (!cliente.pronto()) return res.status(409).json({ sucesso: false, pendente: true, estado: integracoesFiscais.estadoIntegracao({ preenchido: false }), erro: 'Transportadora aguardando preenchimento: endpoint e credencial do provedor.' });
+      const r = await cliente.testarComunicacao();
+      const teste = { ok: !!r.ok, em: agora(), mensagem: 'Provedor respondeu HTTP ' + r.http_status };
+      gravarTesteIntegracao(empresaId, 'transportadora:' + transp.nome, teste);
+      return res.json({ sucesso: teste.ok, teste, estado: integracoesFiscais.estadoIntegracao({ preenchido: true, teste }) });
+    }
+    return res.status(400).json({ sucesso: false, erro: 'Integracao invalida: use sefaz, ciot ou transportadora.' });
+  } catch (e) {
+    const chave = integracao === 'transportadora' ? 'transportadora:' + String(req.body?.nome || '') : integracao;
+    const teste = { ok: false, em: agora(), mensagem: 'Sem resposta real: ' + String((e && e.message) || e).slice(0, 200) };
+    try { gravarTesteIntegracao(empresaId, chave, teste); } catch (e2) {}
+    res.status(502).json({ sucesso: false, teste, estado: integracoesFiscais.estadoIntegracao({ preenchido: true, teste }), erro: teste.mensagem });
+  }
+});
+// ===== MDF-e (modelo 58) + DAMDFE ABNT =====
+app.get('/api/mdfe', (req, res) => {
+  const lista = lerListaFiscal('fiscal_mdfe', empresaIdDe(req))
+    .map(({ xml, ...d }) => d).sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)));
+  res.json({ sucesso: true, mdfes: lista });
+});
+app.post('/api/mdfe/emitir', (req, res) => {
+  const empresaId = empresaIdDe(req);
+  const b = req.body || {};
+  const cfg = configFiscal(empresaId);
+  const emit = dadosEmitente(empresaId);
+  const documentos = (Array.isArray(b.documentos) ? b.documentos : []).map(d => ({
+    chave_cte: String(d.chave_cte || '').replace(/\D/g, '') || undefined,
+    chave_nfe: String(d.chave_nfe || '').replace(/\D/g, '') || undefined
+  })).filter(d => (d.chave_cte && d.chave_cte.length === 44) || (d.chave_nfe && d.chave_nfe.length === 44));
+  if (!documentos.length) return res.status(400).json({ sucesso: false, erro: 'Vincule ao menos um CT-e ou NF-e autorizado (chave de 44 dígitos) ao MDF-e.' });
+  if (!String(b.placa || '').trim() || !String(b.condutor_nome || '').trim() || String(b.condutor_cpf || '').replace(/\D/g, '').length !== 11) {
+    return res.status(400).json({ sucesso: false, erro: 'Informe placa do veículo, nome e CPF do condutor.' });
+  }
+  const lista = lerListaFiscal('fiscal_mdfe', empresaId);
+  const numero = lista.reduce((m, d) => Math.max(m, Number(d.numero || 0)), 0) + 1;
+  const serie = Number(b.serie || cfg.serie || 1);
+  const cMDF = String(Math.floor(Math.random() * 99999999)).padStart(8, '0');
+  const chave = integracoesFiscais.montarChave({ cuf: emit.cuf || cfg.cuf, cnpj: emit.cnpj || cfg.cnpj, modelo: 58, serie, numero, tpEmis: 1, cNF: cMDF, aamm: aammSP() });
+  const dados = {
+    numero, serie, chave, cMDF, ambiente: Number(cfg.ambiente || 2), dhEmi: dataHoraSPISO(agora()),
+    emitente: emit, uf_inicio: String(b.uf_inicio || emit.uf || '').toUpperCase().slice(0, 2),
+    uf_fim: String(b.uf_fim || emit.uf || '').toUpperCase().slice(0, 2),
+    cMun_descarga: String(b.cMun_descarga || emit.cMun || ''), cidade_descarga: String(b.cidade_descarga || emit.cidade || ''),
+    rntrc: String(b.rntrc || '').replace(/\D/g, ''),
+    veiculo: { placa: String(b.placa || ''), tara_kg: Number(b.tara_kg || 0), capacidade_kg: Number(b.capacidade_kg || 0), tp_rodado: String(b.tp_rodado || '01'), tp_carroceria: String(b.tp_carroceria || '00'), uf: String(b.veiculo_uf || emit.uf || '') },
+    condutor: { nome: String(b.condutor_nome || ''), cpf: String(b.condutor_cpf || '').replace(/\D/g, '') },
+    documentos, valor_total_carga: Number(b.valor_total_carga || 0), peso_total_kg: Number(b.peso_total_kg || 0)
+  };
+  const faltando = faltandoTransmissaoSefaz(empresaId);
+  const doc = Object.assign({}, dados, {
+    id: Date.now() + numero, status: faltando.length ? 'pendente_config' : 'aguardando_transmissao',
+    mensagem: faltando.length ? ('Falta configurar: ' + faltando.join(', ') + '. MDF-e gerado com XML, aguardando transmissão.') : 'MDF-e gerado com XML e pronto para transmitir.',
+    xml: integracoesFiscais.xmlMdfe(dados), criado_em: agora()
+  });
+  lista.push(doc);
+  salvarListaFiscal('fiscal_mdfe', lista, empresaId);
+  const { xml, ...publico } = doc;
+  res.json({ sucesso: true, mdfe: publico });
+});
+app.get('/api/mdfe/:id/xml', (req, res) => {
+  const doc = lerListaFiscal('fiscal_mdfe', empresaIdDe(req)).find(d => String(d.id) === String(req.params.id));
+  if (!doc) return res.status(404).send('MDF-e não encontrado.');
+  const transmissao = lerTransmissoesFiscais(empresaIdDe(req))['mdfe:' + doc.id] || {};
+  res.type('application/xml').send(transmissao.xml_assinado || doc.xml || '');
+});
+app.get('/api/mdfe/:id/damdfe', (req, res) => {
+  const doc = lerListaFiscal('fiscal_mdfe', empresaIdDe(req)).find(d => String(d.id) === String(req.params.id));
+  if (!doc) return res.status(404).send('MDF-e não encontrado.');
+  const transmissao = lerTransmissoesFiscais(empresaIdDe(req))['mdfe:' + doc.id] || {};
+  res.type('text/html').send(integracoesFiscais.damdfeHtml(Object.assign({}, doc, {
+    protocolo: transmissao.protocolo || '', data: String(doc.criado_em || '').slice(0, 10)
+  })));
+});
+app.post('/api/mdfe/:id/encerrar', async (req, res) => {
+  if (!confirmarSenhaDaSessao(req, res)) return;
+  const empresaId = empresaIdDe(req);
+  const faltando = faltandoTransmissaoSefaz(empresaId);
+  if (faltando.length) return res.status(409).json({ sucesso: false, pendente: true, faltando, erro: 'Encerramento aguardando preenchimento/ativação: falta ' + faltando.join(', ') + '.' });
+  const doc = documentoFiscalParaTransmissao(req, 'mdfe', req.params.id);
+  if (!doc || !doc.chave) return res.status(404).json({ sucesso: false, erro: 'MDF-e não encontrado.' });
+  const transmissao = lerTransmissoesFiscais(empresaId)['mdfe:' + req.params.id] || {};
+  const protocolo = String(req.body?.protocolo || transmissao.protocolo || '');
+  if (!protocolo) return res.status(409).json({ sucesso: false, erro: 'Sem protocolo de autorização registrado; consulte a SEFAZ antes de encerrar.' });
+  try {
+    const { cfg, emit, cliente } = clienteSefazEmpresa(empresaId);
+    const r = await cliente.eventoMdfe({
+      tpEvento: '110112', chave: doc.chave, cnpj: emit.cnpj || cfg.cnpj, protocolo,
+      dhEvento: dataHoraSPISO(agora()),
+      municipioEncerramento: String(req.body?.cMun_encerramento || emit.cMun || cfg.cMun || ''),
+      ufEncerramento: String(req.body?.uf_encerramento || emit.uf || cfg.uf || '')
+    });
+    const ok = r.retorno && r.retorno.situacao === 'cancelado_ou_evento_registrado';
+    const mensagem = 'Encerramento MDF-e cStat ' + ((r.retorno || {}).cStat || '-') + ': ' + ((r.retorno || {}).xMotivo || '');
+    if (ok) doc.aplicar('encerrado', mensagem);
+    registrarTransmissaoFiscal(empresaId, 'mdfe:' + req.params.id + ':encerramento', {
+      tipo: 'mdfe', documento_id: String(req.params.id), chave: doc.chave,
+      status: ok ? 'encerrado' : 'encerramento_rejeitado', protocolo: (r.retorno || {}).nProt || null,
+      cStat: (r.retorno || {}).cStat, xMotivo: (r.retorno || {}).xMotivo,
+      xml_assinado: r.xml_assinado, xml_retorno: String(r.xml_retorno || '').slice(0, 200000)
+    });
+    res.json({ sucesso: ok, retorno: r.retorno, mensagem });
+  } catch (e) {
+    res.status(502).json({ sucesso: false, erro: 'Falha de comunicação com a SEFAZ; encerramento não registrado. ' + String((e && e.message) || e).slice(0, 200) });
+  }
+});
+// ===== CIOT ANTT/PEF =====
+function clienteCiotEmpresa(empresaId) {
+  const integ = integracoesCfg(configFiscal(empresaId));
+  return integracoesFiscais.criarClienteCiot(Object.assign({}, integ.ciot, {
+    token: segredoIntegracaoDecifrado(integ.ciot.token), senha: segredoIntegracaoDecifrado(integ.ciot.senha)
+  }));
+}
+app.get('/api/ciot', (req, res) => {
+  res.json({ sucesso: true, ciots: lerListaFiscal('fiscal_ciot', empresaIdDe(req)) });
+});
+app.post('/api/ciot/gerar', async (req, res) => {
+  const empresaId = empresaIdDe(req);
+  const cliente = clienteCiotEmpresa(empresaId);
+  if (!cliente.pronto()) return res.status(409).json({ sucesso: false, pendente: true, erro: 'CIOT aguardando preenchimento: endpoint PEF/ANTT e credencial do cliente, depois testar comunicação.' });
+  try {
+    const r = await cliente.gerar(req.body || {});
+    const codigo = (r.dados && (r.dados.ciot || r.dados.codigo || r.dados.codigoCIOT)) || null;
+    const registro = { id: Date.now(), codigo, status: r.ok && codigo ? 'gerado' : 'recusado_provedor', http_status: r.http_status, resposta: r.dados, criado_em: agora() };
+    const lista = lerListaFiscal('fiscal_ciot', empresaId);
+    lista.push(registro);
+    salvarListaFiscal('fiscal_ciot', lista, empresaId);
+    res.json({ sucesso: registro.status === 'gerado', ciot: registro });
+  } catch (e) {
+    res.status(502).json({ sucesso: false, erro: 'Falha de comunicação com a PEF/ANTT; CIOT não gerado. ' + String((e && e.message) || e).slice(0, 200) });
+  }
+});
+app.get('/api/ciot/:codigo', async (req, res) => {
+  const cliente = clienteCiotEmpresa(empresaIdDe(req));
+  if (!cliente.pronto()) return res.status(409).json({ sucesso: false, pendente: true, erro: 'CIOT aguardando preenchimento de endpoint/credencial.' });
+  try {
+    const r = await cliente.consultar(req.params.codigo);
+    res.json({ sucesso: !!r.ok, http_status: r.http_status, dados: r.dados });
+  } catch (e) {
+    res.status(502).json({ sucesso: false, erro: 'Falha de comunicação com a PEF/ANTT. ' + String((e && e.message) || e).slice(0, 200) });
+  }
+});
+app.post('/api/ciot/:codigo/cancelar', async (req, res) => {
+  if (!confirmarSenhaDaSessao(req, res)) return;
+  const empresaId = empresaIdDe(req);
+  const cliente = clienteCiotEmpresa(empresaId);
+  if (!cliente.pronto()) return res.status(409).json({ sucesso: false, pendente: true, erro: 'CIOT aguardando preenchimento de endpoint/credencial.' });
+  try {
+    const r = await cliente.cancelar(req.params.codigo, String(req.body?.motivo || ''));
+    if (r.ok) {
+      const lista = lerListaFiscal('fiscal_ciot', empresaId);
+      const registro = lista.find(c => String(c.codigo) === String(req.params.codigo));
+      if (registro) { registro.status = 'cancelado'; registro.cancelado_em = agora(); salvarListaFiscal('fiscal_ciot', lista, empresaId); }
+    }
+    res.json({ sucesso: !!r.ok, http_status: r.http_status, dados: r.dados });
+  } catch (e) {
+    res.status(502).json({ sucesso: false, erro: 'Falha de comunicação com a PEF/ANTT; cancelamento não registrado. ' + String((e && e.message) || e).slice(0, 200) });
+  }
+});
+// ===== Transportadoras (conector generico do provedor do cliente) =====
+app.post('/api/transportadoras/:operacao', async (req, res) => {
+  const operacao = String(req.params.operacao || '');
+  if (!['cotacao', 'rastreio', 'etiqueta'].includes(operacao)) return res.status(400).json({ sucesso: false, erro: 'Operação inválida: use cotacao, rastreio ou etiqueta.' });
+  const integ = integracoesCfg(configFiscal(empresaIdDe(req)));
+  const nome = String(req.body?.nome || '');
+  const transp = integ.transportadoras.find(t => String(t.nome) === nome) || integ.transportadoras[0];
+  if (!transp) return res.status(409).json({ sucesso: false, pendente: true, erro: 'Transportadora aguardando preenchimento: cadastre endpoint e credencial do provedor, depois testar comunicação.' });
+  const cliente = integracoesFiscais.criarClienteTransportadora(Object.assign({}, transp, {
+    token: segredoIntegracaoDecifrado(transp.token), senha: segredoIntegracaoDecifrado(transp.senha)
+  }));
+  if (!cliente.pronto()) return res.status(409).json({ sucesso: false, pendente: true, erro: 'Transportadora aguardando preenchimento: endpoint e credencial do provedor.' });
+  try {
+    const r = operacao === 'cotacao' ? await cliente.cotacao(req.body || {})
+      : operacao === 'rastreio' ? await cliente.rastreio(String(req.body?.codigo || ''))
+      : await cliente.etiqueta(req.body || {});
+    res.json({ sucesso: !!r.ok, transportadora: transp.nome, http_status: r.http_status, dados: r.dados });
+  } catch (e) {
+    res.status(502).json({ sucesso: false, erro: 'Falha de comunicação com a transportadora; nada foi cotado/rastreado/gerado. ' + String((e && e.message) || e).slice(0, 200) });
+  }
 });
 
 
@@ -12294,6 +12717,20 @@ function configFiscalPublica(cfg, req) {
   if (!ehAdminTotal(req.usuario)) delete seguro.ecac_usuario;
   seguro.certificado = !!cfg.certificado;
   seguro.certificado_status = fiscalReforma.statusCertificadoA1(Object.assign({}, cfg, certificadoA1Decifrado(cfg)), process.env, cfg.cnpj);
+  const integPub = integracoesCfg(cfg);
+  const mascarar = (item) => {
+    const copia = Object.assign({}, item || {});
+    copia.token_preenchido = !!copia.token;
+    copia.senha_preenchida = !!copia.senha;
+    delete copia.token; delete copia.senha;
+    return copia;
+  };
+  seguro.integracoes = {
+    sefaz_endpoints: integPub.sefaz_endpoints,
+    ciot: mascarar(integPub.ciot),
+    transportadoras: integPub.transportadoras.map(mascarar),
+    testes: integPub.testes
+  };
   return seguro;
 }
 app.get('/api/fiscal/config', (req, res) => {
@@ -12415,6 +12852,55 @@ app.post('/api/fiscal/config', (req, res) => {
     novo.ecac_senha = ecacCif;
   }
   if (req.body?.limpar_certificado === true) { novo.certificado_base64 = ''; novo.certificado_senha = ''; novo.certificado_nome = ''; novo.certificado = false; }
+  // Integracoes do cliente (SEFAZ endpoints/CIOT/transportadoras):
+  // campo pronto p/ preencher; token/senha cifrados e nunca devolvidos.
+  // Em branco preserva o segredo ja guardado.
+  if (req.body?.integracoes && typeof req.body.integracoes === 'object') {
+    const atualInteg = integracoesCfg(atual);
+    const entrada = req.body.integracoes;
+    const cifrarSegredo = (valorNovo, valorAtual) => {
+      if (!valorNovo) return valorAtual || '';
+      const cif = cifrarA1(String(valorNovo).slice(0, 500));
+      return cif || null;
+    };
+    const validarEndpoint = (url) => {
+      if (!url) return '';
+      integracoesFiscais.validarUrlPublicaHttps(url, 'Endpoint da integracao');
+      return String(url).slice(0, 500);
+    };
+    try {
+      const endpoints = {};
+      for (const [servico, url] of Object.entries(entrada.sefaz_endpoints || {})) {
+        if (url) endpoints[String(servico).slice(0, 40)] = validarEndpoint(url);
+      }
+      const ciotEntrada = entrada.ciot || {};
+      const ciot = {
+        endpoint_base: validarEndpoint(ciotEntrada.endpoint_base || atualInteg.ciot.endpoint_base || ''),
+        usuario: String(ciotEntrada.usuario !== undefined ? ciotEntrada.usuario : (atualInteg.ciot.usuario || '')).slice(0, 120),
+        caminhos: (ciotEntrada.caminhos && typeof ciotEntrada.caminhos === 'object') ? ciotEntrada.caminhos : (atualInteg.ciot.caminhos || {}),
+        token: cifrarSegredo(ciotEntrada.token, atualInteg.ciot.token),
+        senha: cifrarSegredo(ciotEntrada.senha, atualInteg.ciot.senha)
+      };
+      const transportadoras = (Array.isArray(entrada.transportadoras) ? entrada.transportadoras : atualInteg.transportadoras)
+        .slice(0, 20).map((t) => {
+          const anterior = atualInteg.transportadoras.find(x => String(x.nome) === String(t.nome)) || {};
+          return {
+            nome: String(t.nome || '').slice(0, 80),
+            endpoint_base: validarEndpoint(t.endpoint_base || anterior.endpoint_base || ''),
+            usuario: String(t.usuario !== undefined ? t.usuario : (anterior.usuario || '')).slice(0, 120),
+            caminhos: (t.caminhos && typeof t.caminhos === 'object') ? t.caminhos : (anterior.caminhos || {}),
+            token: cifrarSegredo(t.token, anterior.token),
+            senha: cifrarSegredo(t.senha, anterior.senha)
+          };
+        }).filter(t => t.nome);
+      if (ciot.token === null || ciot.senha === null || transportadoras.some(t => t.token === null || t.senha === null)) {
+        return res.status(503).json({ sucesso: false, erro: 'Servidor sem chave de cifra para guardar credencial de integracao (defina FISCAL_A1_CHAVE no ambiente). Nada foi cadastrado.' });
+      }
+      novo.integracoes = { sefaz_endpoints: endpoints, ciot, transportadoras, testes: atualInteg.testes };
+    } catch (e) {
+      return res.status(400).json({ sucesso: false, erro: String((e && e.message) || 'Integracao invalida.') });
+    }
+  }
   DB.bot_config = DB.bot_config || [];
   let reg = daEmpresa(req, DB.bot_config || []).find(x => x.nome === 'fiscal_config');
   if (!reg) { reg = { id: nextId('bot_config'), nome: 'fiscal_config', valor: '{}' }; DB.bot_config.push(carimbarEmpresa(req, reg)); }
@@ -12455,9 +12941,19 @@ app.get('/api/fiscal/integracoes', (req, res) => {
     esocial_mesmo_certificado: cfg.esocial_mesmo_certificado !== false,
     emitente: { razao_social: emit.razao_social, cnpj: emit.cnpj, ie: emit.ie },
     faltando,
+    estados_integracoes: (() => {
+      const integ = integracoesCfg(cfg);
+      const certPresente = !!(certDec.certificado_base64 || process.env.FISCAL_A1_BASE64);
+      return {
+        sefaz: integracoesFiscais.estadoIntegracao({ preenchido: certPresente && !!cfg.transmissao_ativa, teste: integ.testes.sefaz }),
+        ciot: integracoesFiscais.estadoIntegracao({ preenchido: !!(integ.ciot.endpoint_base && (integ.ciot.token || integ.ciot.usuario)), teste: integ.testes.ciot }),
+        transportadoras: integ.transportadoras.map(t => Object.assign({ nome: t.nome },
+          integracoesFiscais.estadoIntegracao({ preenchido: !!(t.endpoint_base && (t.token || t.usuario)), teste: integ.testes['transportadora:' + t.nome] })))
+      };
+    })(),
     mensagem: faltando.length
       ? ('Falta configurar: ' + faltando.join(', ') + '. Sem o certificado A1 e a credencial gov.br não há transmissão real à SEFAZ — as notas ficam geradas com XML, aguardando transmissão.')
-      : 'Configuração completa. A transmissão real ainda depende da homologação na SEFAZ.'
+      : 'Configuração completa. Cliente SEFAZ pronto: teste a comunicação e ative a transmissão; homologação usa o certificado A1 real da empresa credenciada.'
   });
 });
 app.get('/api/cte', (req, res) => {
@@ -18819,7 +19315,7 @@ function montarXmlNfe(nf, emit, dest, itens, contextoFiscal){
   L.push('  <infNFe versao="4.00" Id="NFe' + (nf.chave_acesso || '') + '">');
   L.push('    <ide><cUF>' + xmlEscape(emit.cuf || '') + '</cUF><cNF>' + cNF + '</cNF><natOp>VENDA</natOp><mod>55</mod><serie>' + xmlEscape(String(nf.serie || '1')) + '</serie><nNF>' + num + '</nNF>');
   L.push('      <dhEmi>' + xmlEscape(dataHoraSPISO(nf.data_emissao || agora())) + '</dhEmi><tpNF>1</tpNF><idDest>1</idDest><cMunFG>' + xmlEscape(emit.cMun || '') + '</cMunFG><tpImp>1</tpImp><tpEmis>1</tpEmis>');
-  L.push('      <cDV>' + String(nf.chave_acesso || '').slice(-1) + '</cDV><tpAmb>2</tpAmb><finNFe>1</finNFe><indFinal>1</indFinal><indPres>1</indPres><procEmi>0</procEmi><verProc>Assados 1.0</verProc></ide>');
+  L.push('      <cDV>' + String(nf.chave_acesso || '').slice(-1) + '</cDV><tpAmb>' + Number(nf.ambiente || 2) + '</tpAmb><finNFe>1</finNFe><indFinal>1</indFinal><indPres>1</indPres><procEmi>0</procEmi><verProc>Assados 1.0</verProc></ide>');
   L.push('    <emit><CNPJ>' + xmlEscape((emit.cnpj || '').replace(/\D/g, '')) + '</CNPJ><xNome>' + xmlEscape(emit.razao_social || '') + '</xNome><xFant>' + xmlEscape(emit.nome_fantasia || '') + '</xFant>');
   L.push('      <enderEmit><xLgr>' + xmlEscape(emit.endereco || 'NAO INFORMADO') + '</xLgr><nro>S/N</nro><xBairro>CENTRO</xBairro><cMun>' + xmlEscape(emit.cMun || '') + '</cMun><xMun>' + xmlEscape(emit.cidade || '') + '</xMun><UF>' + xmlEscape(emit.uf || '') + '</UF><CEP>00000000</CEP></enderEmit>');
   L.push('      <IE>' + xmlEscape(emit.ie || '') + '</IE><CRT>' + ((contextoFiscal && contextoFiscal.crt) || (nf.regime_tributario === 'simples_nacional' ? 1 : 3)) + '</CRT></emit>');
@@ -18846,7 +19342,7 @@ function montarXmlNfe(nf, emit, dest, itens, contextoFiscal){
   L.push('    <total>' + ((calculosItens.length && calculosItens[0].normativa_efetiva !== 'antiga') ? fiscalReforma.totaisIbsCbsXml(calculosItens.map(c => c.nova)) : '') + '<ICMSTot><vBC>0.00</vBC><vICMS>0.00</vICMS><vICMSDeson>0.00</vICMSDeson><vFCP>0.00</vFCP><vBCST>0.00</vBCST><vST>0.00</vST><vFCPST>0.00</vFCPST><vFCPSTRet>0.00</vFCPSTRet><vProd>' + Number(nf.valor_bruto || 0).toFixed(2) + '</vProd><vFrete>0.00</vFrete><vSeg>0.00</vSeg><vDesc>0.00</vDesc><vII>0.00</vII><vIPI>0.00</vIPI><vIPIDevol>0.00</vIPIDevol><vPIS>0.00</vPIS><vCOFINS>0.00</vCOFINS><vOutro>0.00</vOutro><vNF>' + Number(nf.valor_bruto || 0).toFixed(2) + '</vNF></ICMSTot></total>');
   L.push('    <transp><modFrete>9</modFrete></transp>');
   L.push('    <pag><detPag><indPag>0</indPag><tPag>01</tPag><vPag>' + Number(nf.valor_bruto || 0).toFixed(2) + '</vPag></detPag></pag>');
-  L.push('    <infAdic><infCpl>NF GERADA PELO ERP ASSADOS — AGUARDANDO TRANSMISSAO A SEFAZ. ' + xmlEscape(nf.mensagem_transmissao || '') + '</infCpl></infAdic>');
+  L.push('    <infAdic><infCpl>NF GERADA PELO LcA-ERP. ' + xmlEscape(nf.mensagem_transmissao || '') + '</infCpl></infAdic>');
   L.push('  </infNFe>');
   L.push('</NFe>');
   return L.join('\n');
@@ -18880,7 +19376,7 @@ app.post('/api/nf/emitir', (req, res) => {
   const mensagem = faltando.length
     ? ('Falta configurar: ' + faltando.join(', ') + '. A nota foi gerada com o XML, mas não pode ser transmitida.')
     : 'Nota gerada com XML e pronta para transmitir. A transmissão real à SEFAZ depende do certificado A1 e da homologação.';
-  const dados = { numero, serie: String(fiscal.serie || 1), origem_tipo: pedido_id ? 'site' : 'venda', origem_id: pedido_id || nf_id || null, razao_social_destinatario: (pedido && pedido.cliente_nome) || 'Cliente', valor_bruto: valorBruto, regime_tributario: regime, ...imp, status, chave_acesso: chave, data_emissao: agora(), razao_social_emitente: emit.razao_social, cnpj_emitente: emit.cnpj, ie_emitente: emit.ie, endereco_emitente: emit.endereco, telefone_emitente: emit.telefone, email_emitente: emit.email, mensagem_transmissao: mensagem };
+  const dados = { numero, ambiente: Number(fiscal.ambiente || 2), serie: String(fiscal.serie || 1), origem_tipo: pedido_id ? 'site' : 'venda', origem_id: pedido_id || nf_id || null, razao_social_destinatario: (pedido && pedido.cliente_nome) || 'Cliente', valor_bruto: valorBruto, regime_tributario: regime, ...imp, status, chave_acesso: chave, data_emissao: agora(), razao_social_emitente: emit.razao_social, cnpj_emitente: emit.cnpj, ie_emitente: emit.ie, endereco_emitente: emit.endereco, telefone_emitente: emit.telefone, email_emitente: emit.email, mensagem_transmissao: mensagem };
   const itensNf = (pedido && pedido.itens) || itensManuais || null;
   const empFisc = empresaFiscal(empresaIdDe(req), { regime });
   const contextoFiscal = { empresa: empFisc, competencia, fiscalPorProduto: lerMapaFiscalProduto(empresaIdDe(req)) };

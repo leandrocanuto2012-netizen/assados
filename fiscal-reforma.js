@@ -360,7 +360,7 @@ function xmlNfce({ numero, serie, chave, emitente, valor, calculo, empresa, ambi
     + '<total>' + (calculo && calculo.normativa_efetiva !== 'antiga' ? totaisIbsCbsXml([calculo.nova]) : '')
     + '<ICMSTot><vProd>' + f2(valor) + '</vProd><vNF>' + f2(valor) + '</vNF></ICMSTot></total>'
     + '<transp><modFrete>9</modFrete></transp><pag><detPag><tPag>01</tPag><vPag>' + f2(valor) + '</vPag></detPag></pag>'
-    + '<infAdic><infCpl>NFC-E GERADA PELO LcA-ERP — AGUARDANDO TRANSMISSAO SEFAZ (A1/HOMOLOGACAO).</infCpl></infAdic>'
+    + '<infAdic><infCpl>NFC-E GERADA PELO LcA-ERP.</infCpl></infAdic>'
     + '</infNFe></NFe>';
 }
 // NFS-e padrao nacional: DPS gerada aguardando transmissao (NT 009).
@@ -401,7 +401,7 @@ function estadoTransmissao(cfg, env) {
     faltando,
     mensagem: faltando.length
       ? 'Transmissão desligada — falta: ' + faltando.join(', ') + '. Documento gerado com XML, aguardando transmissão; nada foi autorizado.'
-      : 'Camada pronta; transmissão real depende da homologação SEFAZ concluída.'
+      : 'Cliente SEFAZ pronto no sistema; efetiva apos certificado A1 real da empresa credenciada, teste de comunicacao e ativacao.'
   };
 }
 
@@ -457,7 +457,7 @@ function statusCertificadoA1(cfg, env, cnpjEmpresa, agoraMs) {
   return Object.assign({ presente: true, rotulo: rotulos[v.status] || v.status }, v, { ok: undefined });
 }
 function assinarETransmitir() {
-  const erro = new Error('Transmissão SEFAZ não ativada: providencie o certificado A1 e conclua a homologação. Nenhum documento foi autorizado.');
+  const erro = new Error('Transmissão SEFAZ não ativada: providencie o certificado A1 real da empresa credenciada, teste a comunicação e ative. Nenhum documento foi autorizado.');
   erro.codigo = 'transmissao_desligada';
   throw erro;
 }

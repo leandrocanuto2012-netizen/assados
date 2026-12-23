@@ -71,7 +71,7 @@ Estado consolidado da plataforma em produção (https://assados.onrender.com), s
 
 ### Pendências honestas (2026-12-22)
 
-- **Certificado A1 real e comunicação com a SEFAZ ficam para depois, por decisão do Leandro:** o campo de importar/validar o A1 está pronto, mas importar o certificado real, assinar e transmitir/homologar na SEFAZ (NF-e/NFC-e/NFS-e/CT-e) ainda não estão ativos — até lá o XML fica gerado aguardando transmissão, sem fingir autorização.
+- **Integrações fiscais e de transporte construídas (2026-12-23):** cliente SEFAZ NF-e/NFC-e, CT-e e MDF-e com assinatura XMLDSig A1, envio síncrono, consulta, cancelamento por evento, encerramento de MDF-e, inutilização de numeração e DAMDFE A4 com leiaute inspirado na ABNT NBR 14724 (marca d'água, selo, data e título); CIOT ANTT/PEF e conector genérico de transportadoras (cotação/rastreio/etiqueta) com endpoint/credencial do cliente. Fluxo: campo pronto para o cliente preencher → **Testar comunicação** por integração (Notas Fiscais) → só após resposta real a integração é marcada efetiva; antes disso, aguardando preenchimento/teste e nada transmite. **A Fazenda/SEFAZ não distribui certificado nem documento genérico de teste:** homologação usa o certificado A1 real da empresa credenciada/habilitada na UF, com documentos sem validade fiscal. Sem certificado/credencial/ativação, o documento fica pendente honesto, sem fingir autorização. NFS-e padrão nacional segue gerando a DPS aguardando transmissão. Roteiro completo em `docs/testes-integracoes-tecnico.md`.
 - **Contador precisa validar o enquadramento fiscal:** categorias de redução da LC 214, alíquota de referência e enquadramento por CNAE/regime estão parametrizados e marcados para confirmação do contador antes de valer para recolhimento real.
 - **Conferência visual logada:** o dashboard Master, o cartão de identidade em Configurações, os campos de chave da Carteira LcA e a área Financeiro → Banco/BACEN/IRPF/Livro/LGPD aguardam a conferência do dono logado para fechar; endpoints e telas estão publicados e testados. Saldo/extrato/cobranças reais da carteira dependem de conectar as contas Cora/Asaas/InfinitePay com as chaves oficiais de cada empresa.
 - **Piloto panificadora:** visita técnica e questionário preenchido ainda faltam para definir módulos/usuários e cadastrar a empresa limpa; cabeçalho da loja aguardando aprovação da padaria antes de ir ao site.
@@ -472,7 +472,7 @@ Próximos passos, **não tratados como prontos**:
 
 - Os envios de e-mail exigem configuração SMTP válida.
 - O envio de SMS não está integrado por padrão; requer contratação e configuração de provedor compatível.
-- **Integrações com campos prontos (ainda sem comunicação real):** iFood, Uber Eats/Direct, 99Food/Entrega, banco/API Pix e SEFAZ/certificado A1 têm campos de cadastro prontos no painel para a empresa preencher as credenciais do parceiro; isso **não** significa integração ativa. Ordem de ativação prevista: **iFood → Uber/99 → bancos/Pix → SEFAZ**, conforme credenciais/homologação de cada parceiro. Integrações externas, como iFood, serviços fiscais, bancos, WhatsApp ou provedores de IA, podem exigir credenciais, homologação, contrato e implementação adicional. A integração com a API Pix do banco é um passo futuro: hoje a confirmação de Pix, cartão e transferência é visual, e já existem campos para cadastrar as credenciais da API quando ela chegar.
+- **Integrações:** SEFAZ (NF-e/NFC-e/CT-e/MDF-e), CIOT ANTT/PEF e transportadoras têm cliente construído e testado com mock; a comunicação real de cada empresa só efetiva após ela preencher certificado A1 real/credenciais, testar a comunicação com resposta real e ativar — campo preenchido não significa integração ativa. iFood, Uber Eats/Direct e 99Food/Entrega seguem com campos prontos aguardando credenciais/homologação do parceiro. Integrações externas podem exigir credenciais, homologação, contrato e implementação adicional.
 - Não há mais painéis locais no menu (retirados em 2026-12-14); o registro oficial da empresa é o das telas ligadas ao servidor.
 - O sistema não substitui validação contábil, fiscal, trabalhista ou jurídica. Confirme cálculos e obrigações legais com profissionais responsáveis antes do uso.
 
@@ -515,7 +515,9 @@ cobrada e PIS/COFINS extintos; Simples NFS-e 01/01/2027 e NF-e/NFC-e
 confirmar com o contador. A chave por empresa (Automática por competência /
 Antiga / Transição / Nova) troca com senha do ADM e auditoria. O XML NF-e/CT-e
 gerado inclui o grupo IBSCBS e os totais IBSCBSTot. **Limite declarado:**
-assinatura A1 e transmissão/homologação SEFAZ são a Fase 1 — até lá o XML
-fica gerado aguardando transmissão, sem fingir autorização. Matriz
+assinatura A1 e cliente de transmissão SEFAZ estão construídos; a
+efetivação por empresa depende do certificado A1 real dela, do teste de
+comunicação com resposta real e da ativação — sem isso o XML fica gerado
+aguardando transmissão, sem fingir autorização. Matriz
 automatizada dos 18 segmentos em `testes/fiscal-reforma-matriz.js`.
 
