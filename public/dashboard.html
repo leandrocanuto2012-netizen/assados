@@ -952,7 +952,7 @@ body.ceo-somente-leitura #content label{color:#6b7280}
         <div class="menu-item" data-view="vendas" onclick="showView('vendas')"><i data-lucide="receipt"></i> Vendas</div>
         <div class="menu-item" data-view="comandas" onclick="showView('comandas')"><i data-lucide="clipboard-list"></i> Comandas</div>
         <div class="menu-item" data-view="comandas-mesas" onclick="showView('comandas-mesas')"><i data-lucide="clipboard-list"></i> Comandas — Mesas</div>
-        <div class="menu-item" data-view="pedidos-site" onclick="showView('pedidos-site')"><i data-lucide="globe"></i> Pedidos / iFood</div>
+        <div class="menu-item" data-view="pedidos-site" onclick="showView('pedidos-site')"><i data-lucide="globe"></i> Pedidos online</div>
         <div class="menu-item" data-view="pedidos" onclick="showView('pedidos')"><i data-lucide="shopping-cart"></i> Pedidos & Encomendas</div>
         <div class="menu-item" data-view="atendimento" onclick="showView('atendimento')"><i data-lucide="messages-square"></i> Atendimento WhatsApp</div>
         <div class="menu-item" data-view="eventos" onclick="showView('eventos')"><i data-lucide="party-popper"></i> Eventos / Festas</div>
@@ -1053,6 +1053,7 @@ body.ceo-somente-leitura #content label{color:#6b7280}
         <div class="menu-item" data-view="transporte" onclick="showView('transporte')"><i data-lucide="truck"></i> Transporte</div>
         <div class="menu-item" data-view="protocolo-entregas" onclick="showView('protocolo-entregas')"><i data-lucide="clipboard-check"></i> Protocolo de Entregas</div>
         <div class="menu-item" data-view="logarm-detran" onclick="showView('logarm-detran')"><i data-lucide="truck"></i> Detran / ANTT / Transporte</div>
+        <div class="menu-item" data-view="uber" onclick="showView('uber')"><i data-lucide="car"></i> Uber — entrega/transporte</div>
       </div>
     </div>
 
@@ -2085,9 +2086,9 @@ const MODULOS_ALIMENTACAO = ['comandas', 'comandas-mesas', 'fichas-tecnicas', 'o
    de alimentação valem para todo segmento de alimentação. */
 const MODULOS_BASE = ['dashboard', 'caixa', 'pdv', 'vendas', 'pedidos-site', 'estoque', 'compras', 'contas', 'tesouraria', 'financeiro', 'fluxo-caixa', 'notas-fiscais', 'notas', 'boletos', 'clientes', 'crm', 'clientes-crm', 'crm_leads', 'funcionarios', 'ponto', 'meeting', 'agenda', 'post-its', 'calculadora', 'configuracoes', 'integracoes', 'transporte', 'patrimonio', 'imoveis', 'unidades', 'seguranca', 'corretores', 'ia-vendas', 'meta-ia', 'bot-config', 'bot-celular'];
 const MODULOS_EXTRAS_SEGMENTO = {
-  acougue: ['comandas', 'pedidos', 'fichas-tecnicas', 'producao', 'producao-controle', 'eventos', 'aco-cortes', 'aco-camara-fria'],
-  mercearia: ['pedidos', 'pedidos-site', 'mer-validade', 'mer-hortifruti'],
-  padaria: ['comandas', 'fichas-tecnicas', 'producao', 'producao-controle', 'pedidos', 'eventos', 'pad-fornadas', 'pad-encomendas-bolos', ...['pad-estoque-cadastro','pad-estoque-geral','pad-estoque-balcao','pad-estoque-producao','pad-estoque-venda','pad-estoque-consumo','pad-estoque-almoxarifado', 'ifood']],
+  acougue: ['comandas', 'pedidos', 'ifood', 'fichas-tecnicas', 'producao', 'producao-controle', 'eventos', 'aco-cortes', 'aco-camara-fria'],
+  mercearia: ['pedidos', 'pedidos-site', 'ifood', 'mer-validade', 'mer-hortifruti'],
+  padaria: ['comandas', 'fichas-tecnicas', 'producao', 'producao-controle', 'pedidos', 'ifood', 'eventos', 'pad-fornadas', 'pad-encomendas-bolos', ...['pad-estoque-cadastro','pad-estoque-geral','pad-estoque-balcao','pad-estoque-producao','pad-estoque-venda','pad-estoque-consumo','pad-estoque-almoxarifado']],
   restaurante: ['comandas', 'comandas-mesas', 'pedidos-site', 'ifood', 'fichas-tecnicas', 'producao', 'eventos', 'res-cardapio', 'res-reservas'],
   vestuario: ['pedidos', 'pedidos-site', 'ves-grade', 'ves-condicional'],
   autopecas: ['ordens-servico', 'estoque-wms', 'transporte', 'aut-aplicacao', 'aut-orcamentos'],
@@ -2101,7 +2102,7 @@ const MODULOS_EXTRAS_SEGMENTO = {
   igrejas: ['ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio'],
   condominios: ['cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos'],
   imobiliaria: ['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes'],
-  logistica_armazens: ['estoque','estoque-wms','compras','fornecedores','transporte','logistica','frota','protocolo-entregas','checklists','chamados','logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida','logarm-faturamento-cliente'],
+  logistica_armazens: ['estoque','estoque-wms','compras','fornecedores','transporte','logistica','frota','protocolo-entregas','pdv','caixa','vendas','checklists','chamados','logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida','logarm-faturamento-cliente'],
   geral: ['ger-servicos', 'ger-encomendas']
 };
 /* Universo curado pelo mapa: só estes módulos podem ser escondidos por
@@ -2116,15 +2117,15 @@ const SEGMENTOS_PADRAO = ['acougue', 'mercearia'];
 /* Padrao pertinente por segmento (regra do dono 2026-12-17): catalogo
    completo aparece para selecionar; pre-marcado so o pertinente;
    fora do padrao so com liberacao do ADM/master. */
-const _GESTAO=['dashboard','configuracoes','clientes','crm','funcionarios','ponto','contas','tesouraria','tesouraria-bancos','financeiro','fluxo-caixa','agenda','meeting','post-its','calculadora','pedidos-site','bot-config','bot-celular','ia-vendas','meta-ia','integracoes','seguranca','unidades','carteira','financeiro-integracoes','conciliacao','boletos','notas-fiscais','notas'];
+const _GESTAO=['dashboard','configuracoes','clientes','crm','funcionarios','ponto','contas','tesouraria','tesouraria-bancos','financeiro','fluxo-caixa','agenda','meeting','post-its','calculadora','pedidos-site','bot-config','bot-celular','ia-vendas','meta-ia','integracoes','uber','seguranca','unidades','carteira','financeiro-integracoes','conciliacao','boletos','notas-fiscais','notas'];
 /* 'fornecedores' no padrao: dependencia de estoque/compras/cond-contratos
    (sem ele o servidor derrubava estoque e os tipicos do segmento). */
 const _COMERCIO=[..._GESTAO,'caixa','pdv','vendas','estoque','compras','fornecedores','boletos','notas-fiscais','notas','clientes-crm','crm_leads','patrimonio','transporte','ia-vendas','meta-ia'];
 const _SEG=[..._GESTAO,'seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto','transporte','patrimonio','clientes-crm','crm_leads','boletos','notas-fiscais','vendas','estoque','fornecedores','checklists'];
 const MODULOS_PADRAO_SEGMENTO = {
-  acougue:[..._COMERCIO,'comandas','pedidos','fichas-tecnicas','producao','producao-controle','eventos','aco-cortes','aco-camara-fria'],
-  mercearia:[..._COMERCIO,'pedidos','mer-validade','mer-hortifruti'],
-  padaria:[..._COMERCIO,'comandas','fichas-tecnicas','producao','producao-controle','pedidos','eventos','pad-fornadas','pad-encomendas-bolos','ifood',...['pad-estoque-cadastro','pad-estoque-geral','pad-estoque-balcao','pad-estoque-producao','pad-estoque-venda','pad-estoque-consumo','pad-estoque-almoxarifado']],
+  acougue:[..._COMERCIO,'comandas','pedidos','ifood','fichas-tecnicas','producao','producao-controle','eventos','aco-cortes','aco-camara-fria'],
+  mercearia:[..._COMERCIO,'pedidos','ifood','mer-validade','mer-hortifruti'],
+  padaria:[..._COMERCIO,'comandas','fichas-tecnicas','producao','producao-controle','pedidos','ifood','eventos','pad-fornadas','pad-encomendas-bolos',...['pad-estoque-cadastro','pad-estoque-geral','pad-estoque-balcao','pad-estoque-producao','pad-estoque-venda','pad-estoque-consumo','pad-estoque-almoxarifado']],
   restaurante:[..._COMERCIO,'comandas','comandas-mesas','ifood','fichas-tecnicas','producao','eventos','res-cardapio','res-reservas'],
   vestuario:[..._COMERCIO,'pedidos','ves-grade','ves-condicional'],
   autopecas:[..._COMERCIO,'ordens-servico','estoque-wms','aut-aplicacao','aut-orcamentos'],
@@ -2138,14 +2139,14 @@ const MODULOS_PADRAO_SEGMENTO = {
   igrejas:[..._GESTAO,'ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio','eventos','patrimonio'],
   condominios:[..._GESTAO,'cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos','patrimonio','boletos','notas-fiscais','compras','fornecedores','estoque','vendas','checklists'],
   imobiliaria:[..._GESTAO,'imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes','corretores','clientes-crm','crm_leads','boletos','patrimonio','imoveis'],
-  logistica_armazens:[..._GESTAO,'caixa','estoque','estoque-wms','compras','fornecedores','clientes-crm','crm_leads','patrimonio','boletos','notas-fiscais','vendas','transporte','logistica','frota','protocolo-entregas','checklists','chamados','logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida','logarm-faturamento-cliente'],
+  logistica_armazens:[..._GESTAO,'caixa','pdv','estoque','estoque-wms','compras','fornecedores','clientes-crm','crm_leads','patrimonio','boletos','notas-fiscais','vendas','transporte','logistica','frota','protocolo-entregas','checklists','chamados','logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida','logarm-faturamento-cliente'],
   geral:[..._COMERCIO,'ger-servicos','ger-encomendas']
 };
 let modulosLiberadosMaster = [];
 /* Universais (regra do dono 2026-12-17): site/loja, bot e IA todos
    devem ter — sempre ativos, marcados e nao desmarcaveis no catalogo,
    em qualquer segmento/empresa (inclusive selecao salva antiga). */
-const MODULOS_UNIVERSAIS = ['pedidos-site', 'bot-config', 'bot-celular', 'ia-vendas', 'meta-ia', 'tesouraria', 'contas', 'financeiro', 'fluxo-caixa', 'conciliacao', 'boletos', 'notas-fiscais', 'notas', 'tesouraria-bancos', 'carteira', 'financeiro-integracoes', 'integracoes', 'ifood']; // nucleo integracao (Leandro 23/12): banco/fintech/fisco prontos em TODO segmento, independente de modulo liberado; empresa antiga sem na selecao nao perde. Cargo continua barrando operacional no servidor.
+const MODULOS_UNIVERSAIS = ['pedidos-site', 'bot-config', 'bot-celular', 'ia-vendas', 'meta-ia', 'tesouraria', 'contas', 'financeiro', 'fluxo-caixa', 'conciliacao', 'boletos', 'notas-fiscais', 'notas', 'tesouraria-bancos', 'carteira', 'financeiro-integracoes', 'integracoes', 'uber']; // nucleo integracao (Leandro 23/12): banco/fintech/fisco prontos em TODO segmento, independente de modulo liberado; empresa antiga sem na selecao nao perde. Cargo continua barrando operacional no servidor.
 /* Nucleo RH: funcionarios + ponto em todos os segmentos quando ativo. */
 const MODULOS_NUCLEO_RH = ['funcionarios', 'ponto'];
 function comModulosUniversais(modulos){
@@ -2177,8 +2178,12 @@ const MODULOS_TIPICOS_SEGMENTO = {
   logistica_armazens: ['logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida','logarm-faturamento-cliente']
 };
 function comModulosTipicosDoSegmento(modulos, segmento){
-  const tipicos = MODULOS_TIPICOS_SEGMENTO[String(segmento || '').trim()] || [];
-  return [...new Set([...(Array.isArray(modulos) ? modulos : []), ...tipicos])];
+  const seg = String(segmento || '').trim();
+  const tipicos = MODULOS_TIPICOS_SEGMENTO[seg] || [];
+  /* Matriz Leandro 23/12: iFood so alimentacao; PDV tambem logistica
+     (venda de servico); Uber universal (MODULOS_UNIVERSAIS). */
+  const matriz = [...(SEGMENTOS_ALIMENTACAO.includes(seg) ? ['ifood'] : []), ...(seg === 'logistica_armazens' ? ['pdv', 'caixa', 'vendas'] : [])];
+  return [...new Set([...(Array.isArray(modulos) ? modulos : []), ...tipicos, ...matriz])];
 }
 /* Menu dinamico (19/12/2026): modulo de outro segmento nunca entra,
    nem por selecao antiga, permissao antiga ou sessao master visitando
@@ -2186,6 +2191,7 @@ function comModulosTipicosDoSegmento(modulos, segmento){
 const PREFIXOS_SEGMENTO = { igrejas:'ig-', condominios:'cond-', imobiliaria:'imob-', hospital:'hosp-', farmacia:'far-', vestuario:'ves-', acougue:'aco-', mercearia:'mer-', padaria:'pad-', restaurante:'res-', autopecas:'aut-', papelaria:'pap-', eletronicos:'ele-', moveis:'mov-', pizzaria:'piz-', geral:'ger-', seguranca_corporativa:'seg-', logistica_armazens:'logarm-' };
 function segmentoDaView(view){
   if(typeof view!=='string') return null;
+  if(view==='ifood') return SEGMENTOS_ALIMENTACAO.includes(empresaSegmento) ? empresaSegmento : 'restaurante';
   if(SEGMENTOS_EMPRESA[view]) return view;
   for(const [seg,prefixo] of Object.entries(PREFIXOS_SEGMENTO)) if(view.startsWith(prefixo)) return seg;
   for(const [seg,tipicos] of Object.entries(MODULOS_TIPICOS_SEGMENTO)) if(tipicos.includes(view)) return seg;
@@ -2381,6 +2387,7 @@ function moduloPermitidoPeloSegmento(view){
     }
     return true; // tela fora do mapa: não some
   }
+  if (view === 'ifood' && empresaSegmento && !SEGMENTOS_ALIMENTACAO.includes(empresaSegmento)) return false;
   if (typeof view === 'string' && view.startsWith('seg-')) return empresaSegmento === 'seguranca_corporativa';
   if (!empresaSegmento) return true; // nada publicado: tudo como hoje
   if (SEGMENTOS_PADRAO.includes(empresaSegmento)) return true; // padrão: nada some
@@ -3287,11 +3294,12 @@ function renderCarteira(){
         <div style="display:flex;justify-content:space-between;align-items:start"><div><div style="font-size:12px;letter-spacing:2px;opacity:.85">${k.identidade}</div><div style="font-size:20px;font-weight:800;margin-top:4px">${k.tipo}</div></div><div style="font-size:26px;color:#e8c987">🛡</div></div>
         <div style="margin:26px 0 14px;font-size:19px;letter-spacing:2px">${k.numero_mascarado}</div>
         <div style="display:flex;justify-content:space-between;font-size:13px;opacity:.92"><span>${k.nome}</span><span>${k.status}</span></div></div>`;
-      const camposChave={cora:[['client_id','Client ID da Cora'],['certificado','Certificado/chave privada']],asaas:[['api_key','Chave de API do Asaas']],infinitepay:[['handle','InfiniteTag (sem $)'],['api_key','Chave de API (inchk_…)'],['webhook_token','Token do webhook']]};
+      const camposChave={cora:[['client_id','Client ID da Cora'],['certificado','Certificado + chave privada (PEM juntos)']],asaas:[['api_key','Chave de API do Asaas']],infinitepay:[['handle','InfiniteTag (sem $)'],['api_key','Chave de API (inchk_…)'],['webhook_token','Token do webhook']]};
       const conexao=(nome,info,prov)=>`<div style="background:#fff;border:1px solid #e3e8f5;border-radius:16px;padding:16px;flex:1;min-width:250px">
         <div style="font-weight:800;color:#071b4d">${nome}</div><div style="color:#5a6b8c;font-size:13px;margin:4px 0 10px">${info.descricao}</div>
         <div style="font-size:13px;margin-bottom:10px">Estado: <b>${info.status}</b>${info.chave_configurada?' · chave guardada '+(info.mascara||'')+(info.handle?' · '+info.handle:''):' · sem chave guardada'}</div>
         ${camposChave[prov].map(([campo,rotulo])=>`<input id="chave-${prov}-${campo}" type="${campo==='handle'?'text':'password'}" placeholder="${rotulo}" autocomplete="off" style="width:100%;box-sizing:border-box;border:1px solid #c9d4ee;border-radius:10px;padding:10px 12px;margin-bottom:8px;font-size:14px">`).join('')}
+        ${prov!=='infinitepay'?`<select id="chave-${prov}-ambiente" style="width:100%;box-sizing:border-box;border:1px solid #c9d4ee;border-radius:10px;padding:10px 12px;margin-bottom:8px;font-size:14px"><option value="teste">Teste / sandbox${prov==='cora'?' (Stage)':''}</option><option value="producao">Produção</option></select>`:''}
         <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button class="btn btn-sm" style="background:#071b4d;color:#f5d98b;font-weight:800;border:none;border-radius:999px;padding:9px 16px" onclick="carteiraSalvarChave('${prov}')">Salvar chave</button>
         <button class="btn btn-secondary btn-sm" onclick="carteiraTestarChave('${prov}')">Testar conexão</button>
@@ -3330,7 +3338,7 @@ async function carteiraAgente(ligado){
 }
 async function carteiraSalvarChave(provedor){
   const campos={cora:['client_id','certificado'],asaas:['api_key'],infinitepay:['handle','api_key','webhook_token']}[provedor]||[];
-  const corpo={provedor};
+  const corpo={provedor}; const amb=document.getElementById('chave-'+provedor+'-ambiente'); if(amb) corpo.ambiente=amb.value;
   for(const campo of campos){ const el=document.getElementById('chave-'+provedor+'-'+campo); corpo[campo]=el?el.value.trim():''; }
   const d=await apiPOST('/api/carteira/chaves',corpo);
   toast(d.mensagem||d.erro||'Pronto.'); if(d.sucesso) showView('carteira');
@@ -3422,7 +3430,7 @@ function showView(view){
     'documentos-rh': renderDocumentosRH, logistica: renderLogistica, frota: renderFrotaVeiculos, checklists: renderChecklists, chamados: renderChamados, 'protocolo-entregas': renderProtocoloEntregas,
     'grupo-empresas': renderGrupoEmpresas, 'assinatura': renderAssinatura, 'notificacoes': renderNotificacoes, 'dois-fatores': renderDoisFatores, 'conector-ia': renderConectorIA, 'recrutamento': renderRecrutamento, 'avaliacao-pessoas': renderAvaliacaoPessoas, 'avaliacao-lideranca': renderAvaliacaoLideranca, 'termometro-lideranca': renderTermometroLideranca, 'minha-avaliacao': renderMinhaAvaliacao, 'plataforma-empresas': renderPlataformaEmpresas, 'admin-geral': renderAdminGeral, 'ti-suporte': renderTiSuporte,
     'bot-config': renderBotConfig, gerente: renderGerente, 'ia-vendas': renderIAVendas,
-    crm: renderCRM, boletos: renderBoletos, ifood: renderIfood, integracoes: renderIntegracoes, metas: renderMetas, 'meta-ia': renderMetaIA,'funcionarios_completo': renderFuncionariosCompleto,
+    crm: renderCRM, boletos: renderBoletos, ifood: renderIfood, uber: renderUber, integracoes: renderIntegracoes, metas: renderMetas, 'meta-ia': renderMetaIA,'funcionarios_completo': renderFuncionariosCompleto,
   'folha_pagamento': renderFolhaPagamento, 'treinamentos_viagens': renderTreinamentosViagens, 'crm_leads': renderCrmLeads, 'suporte_tecnico': renderSuporteTecnico, 'lgpd_aceite': renderLgpdAceite, seguranca: renderSeguranca, transporte: renderTransporte, 'bot-celular': renderBotCelular, 'site-eventos': renderSiteEventos, 'auditoria-exclusoes': renderAuditoriaExclusoes,
     'seg-corporativa':()=>renderSegCorporativaAba(),'seg-monitoria':()=>renderSegCorporativa('seg-monitoria'),'seg-unidades':()=>renderSegCorporativa('seg-unidades'),'seg-bases':()=>renderSegCorporativa('seg-bases'),'seg-viaturas':()=>renderSegCorporativa('seg-viaturas'),'seg-online':()=>renderSegCorporativa('seg-online'),'seg-acompanhamento':()=>renderSegCorporativa('seg-acompanhamento'),'seg-integracao':()=>renderSegCorporativa('seg-integracao'),'seg-contrassenha':()=>renderSegCorporativa('seg-contrassenha'),'seg-panicos':()=>renderSegCorporativa('seg-panicos'),'seg-acesso-clientes':()=>renderSegCorporativa('seg-acesso-clientes'),'seg-ronda-fixa':()=>renderSegCorporativa('seg-ronda-fixa'),'seg-ronda-temporaria':()=>renderSegCorporativa('seg-ronda-temporaria'),'seg-ronda-precaucoes':()=>renderSegCorporativa('seg-ronda-precaucoes'),'seg-reclamacoes':()=>renderSegCorporativa('seg-reclamacoes'),'seg-visita-tecnica':()=>renderSegCorporativa('seg-visita-tecnica'),'seg-visita-comercial':()=>renderSegCorporativa('seg-visita-comercial'),'seg-instalacao':()=>renderSegCorporativa('seg-instalacao'),'seg-troca-equipamento':()=>renderSegCorporativa('seg-troca-equipamento'),'seg-recolhimento':()=>renderSegCorporativa('seg-recolhimento'),'seg-suporte-remoto':()=>renderSegCorporativa('seg-suporte-remoto'),
     'igrejas':()=>renderSegmentoNovoAba('igrejas'),'ig-membros':()=>renderSegmentoNovo('ig-membros'),'ig-dizimos':()=>renderSegmentoNovo('ig-dizimos'),'ig-celulas':()=>renderSegmentoNovo('ig-celulas'),'ig-agenda':()=>renderSegmentoNovo('ig-agenda'),'ig-escalas':()=>renderSegmentoNovo('ig-escalas'),'ig-patrimonio':()=>renderSegmentoNovo('ig-patrimonio'),
@@ -3491,7 +3499,7 @@ function perfilPersonalizadoDoUsuario(){
     caixa:['pdv-usuario','caixa','ponto-usuario','pedidos-site'],
     vendedor:['pdv-usuario','caixa','vendas','comandas','clientes','pedidos-site','atendimento','crm','clientes-crm','crm_leads'],
     atendente:['pdv-usuario','caixa','clientes','ponto-usuario'],
-    financeiro:[...[...['ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio'],...['cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos'],...['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes'],...['hosp-prontuario','hosp-leitos','hosp-agenda','far-receituario','far-validade','ves-grade','ves-condicional','aco-cortes','aco-camara-fria','mer-validade','mer-hortifruti','pad-fornadas','pad-encomendas-bolos','res-cardapio','res-reservas','aut-aplicacao','aut-orcamentos','pap-lista-escolar','pap-copias','ele-serie-garantia','ele-assistencia','mov-entregas-montagem','mov-projetos','piz-sabores','piz-entregadores','ger-servicos','ger-encomendas','logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida','logarm-faturamento-cliente']],'contas','tesouraria','tesouraria-bancos','fluxo-caixa','conciliacao','boletos','notas-fiscais','notas','integracoes','vendas','pedidos-site','gestao-sap','financeiro','carteira','financeiro-integracoes','ifood'],
+    financeiro:[...[...['ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio'],...['cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos'],...['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes'],...['hosp-prontuario','hosp-leitos','hosp-agenda','far-receituario','far-validade','ves-grade','ves-condicional','aco-cortes','aco-camara-fria','mer-validade','mer-hortifruti','pad-fornadas','pad-encomendas-bolos','res-cardapio','res-reservas','aut-aplicacao','aut-orcamentos','pap-lista-escolar','pap-copias','ele-serie-garantia','ele-assistencia','mov-entregas-montagem','mov-projetos','piz-sabores','piz-entregadores','ger-servicos','ger-encomendas','logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida','logarm-faturamento-cliente']],'contas','tesouraria','tesouraria-bancos','fluxo-caixa','conciliacao','boletos','notas-fiscais','notas','integracoes','vendas','pedidos-site','gestao-sap','financeiro','carteira','financeiro-integracoes'],
     rh:['funcionarios','cargos','ponto','ferias','holerites','rescisao','documentos-rh','checklists','rh-folha'],
     supervisor:[...MODULOS_SEG_CORP_FRONT,'caixa','vendas','comandas','clientes','produtos','fornecedores','compras','devolucoes','estoque','ponto','checklists','logistica','chamados','pedidos-site','crm','clientes-crm','crm_leads'],
     vigilante:['ponto-usuario','seg-monitoria','seg-online','seg-panicos','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes'],
@@ -7026,7 +7034,7 @@ async function confirmarEntregueSite(id){
 }
 async function renderPedidosSite(){
   const c = document.getElementById('content');
-  c.innerHTML = `<h1 class="page-title">Pedidos / iFood</h1><p class="page-sub">Pedidos online — do site ao Financeiro, ao PDV e à entrega. NF automática.</p>
+  c.innerHTML = `<h1 class="page-title">Pedidos online</h1><p class="page-sub">Pedidos online — do site ao Financeiro, ao PDV e à entrega. NF automática.</p>
     <div class="card" id="pedTable"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
   lucide.createIcons();
   window._telaPedidoSite = 'pedidos';
@@ -7040,21 +7048,10 @@ async function renderPedidosSite(){
     {chave:'tipo_entrega',titulo:'Tipo',render:d=>`${ROTULO_TIPO_ENTREGA_SITE[d.tipo_entrega]||d.tipo_entrega||'-'}${d.data_encomenda?'<br><span style="font-size:11px;color:var(--muted)">'+d.data_encomenda+'</span>':''}`},
     {chave:'total',titulo:'Total',render:d=>fmt(d.total)},
     {chave:'nf_emitida',titulo:'NF',render:d=>d.nf_emitida?'<span class="badge ok">Emitida</span>':'<span class="badge warn">Pendente</span>'},
-    {chave:'status',titulo:'Status',render:d=>`<span class="badge ${d.status==='CONCLUIDO'?'ok':d.status==='CANCELADO'?'danger':'warn'}">${rotuloStatusPedidoSiteFront(d.status)}</span>${d.origem==='ifood'&&d.ifood_status?'<br><span style="font-size:11px;color:var(--muted)">iFood: '+escaparHtmlIntegracao(d.ifood_status)+'</span>':''}`}
+    {chave:'status',titulo:'Status',render:d=>`<span class="badge ${d.status==='CONCLUIDO'?'ok':d.status==='CANCELADO'?'danger':'warn'}">${rotuloStatusPedidoSiteFront(d.status)}</span>`}
   ], d=>{
     const acoes = [`<button class="btn btn-sm btn-secondary" onclick="modalLinhaTempoPedidoSite(${d.id})">Ver</button>`];
-    if(d.origem==='ifood'){
-      const st=String(d.ifood_status||'PLACED');
-      if(st==='PLACED') acoes.push(`<button class="btn btn-sm btn-primary" onclick="acaoPedidoIfood(${d.id},'confirmar')">Confirmar iFood</button>`);
-      if(st==='CONFIRMED') acoes.push(`<button class="btn btn-sm btn-primary" onclick="acaoPedidoIfood(${d.id},'preparar')">Iniciar preparo</button>`);
-      if(st==='PREPARATION_STARTED') acoes.push(`<button class="btn btn-sm btn-primary" onclick="acaoPedidoIfood(${d.id},'pronto')">Pronto</button>`);
-      if(st==='READY_TO_PICKUP' && d.tipo_entrega!=='retirada') acoes.push(`<button class="btn btn-sm btn-primary" onclick="acaoPedidoIfood(${d.id},'despachar')">Despachar</button>`);
-      if(!['CONCLUDED','CANCELLED'].includes(st)){
-        acoes.push(`<button class="btn btn-sm btn-secondary" onclick="acaoPedidoIfood(${d.id},'concluir')">Concluir</button>`);
-        acoes.push(`<button class="btn btn-sm btn-danger" onclick="acaoPedidoIfood(${d.id},'cancelar')">Cancelar</button>`);
-      }
-    }
-    if(d.origem!=='ifood' && d.status==='SOLICITADO') acoes.push(`<button class="btn btn-sm btn-primary" onclick="encaminharPedidoSitePdv(${d.id})">Encaminhar ao PDV</button>`);
+    if(d.status==='SOLICITADO') acoes.push(`<button class="btn btn-sm btn-primary" onclick="encaminharPedidoSitePdv(${d.id})">Encaminhar ao PDV</button>`);
     if(d.status==='ENTREGUE' || d.status==='RETIRADO') acoes.push(`<button class="btn btn-sm btn-primary" onclick="modalConfirmarPagamentoSite(${d.id})">Confirmar pagamento</button>`);
     if(!d.nf_emitida) acoes.push(`<button class="btn btn-sm btn-primary" onclick="emitirNFpedido(${d.id})"><i data-lucide="file-signature"></i> NF</button>`);
     return acoes.join(' ');
@@ -7077,7 +7074,7 @@ function kpiMenu(icone, cor, rotulo, valor){
 }
 
 // ----- Pedidos & Encomendas: encomendas do site (tipo/data de encomenda),
-// com as mesmas acoes da tela Pedidos / iFood. -----
+// com as mesmas acoes da tela Pedidos online. -----
 async function renderPedidosEncomendas(){
   const c = document.getElementById('content');
   c.innerHTML = `<h1 class="page-title">Pedidos & Encomendas</h1><p class="page-sub">Encomendas com data marcada — acompanhe, encaminhe ao PDV e confirme o pagamento.</p>
@@ -7106,7 +7103,7 @@ async function renderPedidosEncomendas(){
     ${kpiMenu('dollar-sign','#15803d','Valor em aberto',fmt(abertas.reduce((s,p)=>s+Number(p.total||0),0)))}
   </div>`;
   if(!lista.length){
-    box.innerHTML = blocoVazioMenu('shopping-cart','Nenhuma encomenda ainda','Quando um cliente fizer um pedido de encomenda pelo site, ele aparece aqui com a data marcada. Os demais pedidos online ficam em Pedidos / iFood.');
+    box.innerHTML = blocoVazioMenu('shopping-cart','Nenhuma encomenda ainda','Quando um cliente fizer um pedido de encomenda pelo site, ele aparece aqui com a data marcada. Os demais pedidos online ficam em Pedidos online.');
     lucide.createIcons(); return;
   }
   box.innerHTML = tabelaSimples(lista, [
@@ -14077,148 +14074,106 @@ async function gerarBoleto(){
 }
 async function imprimirBoleto(id){ window.open('/api/boletos/imprimir/'+id, '_blank'); }
 async function marcarPagoBoleto(id){ const r = await apiPOST('/api/boletos/pagar', {...userPayload(), boleto_id:id}); if(r.sucesso){ toast('Boleto marcado como pago!'); renderBoletos(); } }
-// ===== INTEGRAÇÃO IFOOD =====
+// ===== INTEGRACOES EXTERNAS (teste -> cliente, Leandro 23/12) =====
+// Campo pronto, credencial cifrada/mascarada, Testar comunicacao e so
+// apos resposta real fica efetiva. iFood/99 so alimentacao; Uber todos.
+const EXT_UI = {
+  uber: { titulo:'Uber Direct — entrega/transporte', ajuda:'Conta Uber Direct (Test mode = sandbox, sem entrega real). Depois troque p/ credencial de produção, teste e efetive.', campos:[['customer_id','Customer ID'],['client_id','Client ID'],['client_secret','Client Secret','password']] },
+  ifood: { titulo:'iFood', ajuda:'Loja/app de teste do Portal do Desenvolvedor = sandbox. Produção exige app de produção + homologação iFood.', campos:[['client_id','Client ID'],['client_secret','Client Secret','password'],['merchant_id','Loja (Merchant ID)']] },
+  noventa_nove: { titulo:'99Food', ajuda:'Parceiro aprovado na Open Platform; sandbox no portal. Sem aprovação, fica aguardando.', campos:[['app_id','App ID'],['app_secret','App Secret','password'],['loja_id','Loja (App Shop ID)']] },
+  whatsapp_meta: { titulo:'WhatsApp Meta Cloud', ajuda:'Número de teste do app Meta = sandbox (destinatários da lista de teste). Produção: número real + template aprovado.', campos:[['phone_number_id','Phone Number ID'],['waba_id','WABA ID'],['access_token','Token de acesso','password'],['template_teste','Template de teste (hello_world)']] },
+  google_maps: { titulo:'Google Maps', ajuda:'Chave de API do cliente (sem sandbox; teste geocodifica endereço).', campos:[['api_key','Chave de API','password']] },
+  correios: { titulo:'Correios CWS', ajuda:'Homologação CWS com credencial do contrato; produção com contrato ativo.', campos:[['usuario','Usuário CWS'],['codigo_acesso','Código de acesso','password'],['cartao_postagem','Cartão de postagem']] }
+};
+function seloExterna(st){
+  if(!st) return '<span class="badge warn">Verificando…</span>';
+  if(st.efetiva) return '<span class="badge ok">'+escaparHtmlIntegracao(st.rotulo)+'</span>';
+  return '<span class="badge warn">'+escaparHtmlIntegracao(st.rotulo)+'</span>';
+}
+function cardExterna(nome, st){
+  const ui = EXT_UI[nome];
+  const campos = ui.campos.map(([campo,rotulo,tipo])=>{
+    const segredo = tipo==='password';
+    const valor = segredo ? '' : escaparHtmlIntegracao((st&&st[campo])||'');
+    const ph = segredo && st && st[campo+'_preenchido'] ? '•••••••• '+(st.mascara||'')+' (guardado — preencha só p/ trocar)' : rotulo;
+    return '<div class="form-group"><label>'+rotulo+'</label><input id="ext-'+nome+'-'+campo+'" type="'+(tipo||'text')+'" value="'+valor+'" placeholder="'+escaparHtmlIntegracao(ph)+'" autocomplete="off"></div>';
+  }).join('');
+  const extraTeste = nome==='whatsapp_meta' ? '<div class="form-group"><label>Destinatário de teste (lista Meta)</label><input id="ext-whatsapp_meta-destinatario" placeholder="5541…"></div>' : '';
+  return '<div class="card" style="margin-top:16px"><div class="card-title"><i data-lucide="plug-zap"></i> '+ui.titulo+' '+seloExterna(st)+'</div>'
+    + '<p class="card-sub" style="margin:8px 0 14px">'+ui.ajuda+'</p><div class="form-grid">'+campos
+    + '<div class="form-group"><label>Ambiente</label><select id="ext-'+nome+'-ambiente"><option value="teste"'+((!st||st.ambiente!=='producao')?' selected':'')+'>Teste / sandbox</option><option value="producao"'+((st&&st.ambiente==='producao')?' selected':'')+'>Produção</option></select></div>'
+    + extraTeste + '</div>'
+    + (st&&st.teste?'<p style="font-size:13px;margin-top:10px">Último teste: '+escaparHtmlIntegracao(st.teste.motivo||'')+'</p>':'')
+    + '<div class="form-actions"><button class="btn btn-primary" onclick="salvarExterna(\''+nome+'\')"><i data-lucide="save"></i> Salvar credencial</button>'
+    + '<button class="btn btn-secondary" onclick="testarExterna(\''+nome+'\')"><i data-lucide="activity"></i> Testar comunicação</button></div></div>';
+}
+async function salvarExterna(nome){
+  const corpo = { integracao:nome, ambiente:document.getElementById('ext-'+nome+'-ambiente').value };
+  for(const [campo] of EXT_UI[nome].campos) corpo[campo] = document.getElementById('ext-'+nome+'-'+campo).value;
+  const r = await apiPOST('/api/integracoes/externas/configurar', {...userPayload(), ...corpo});
+  if(r.sucesso){ toast('Credencial guardada cifrada. Agora teste a comunicação.'); }
+  else toast(r.erro||'Erro','error');
+  return r;
+}
+async function testarExterna(nome){
+  const corpo = { integracao:nome };
+  if(nome==='whatsapp_meta'){ const el=document.getElementById('ext-whatsapp_meta-destinatario'); if(el&&el.value) corpo.destinatario_teste=el.value; }
+  const r = await apiPOST('/api/integracoes/externas/testar', {...userPayload(), ...corpo});
+  if(r.sucesso && r.teste) toast(r.teste.motivo, r.teste.ok?'success':'error');
+  else toast(r.erro||'Erro no teste','error');
+  return r;
+}
+async function renderUber(){
+  const c = document.getElementById('content');
+  c.innerHTML = '<h1 class="page-title">Uber — entrega/transporte</h1><p class="page-sub">Para todos os segmentos: entrega, transporte e funcionário. Sandbox = credencial Test mode, sem entrega real.</p><div id="uberCard"><div class="empty-state"><p>Carregando…</p></div></div>'
+    + '<div class="card" style="margin-top:16px"><div class="card-title"><i data-lucide="route"></i> Cotar entrega</div><p class="card-sub" style="margin:8px 0">Só com comunicação testada/efetiva. Endereços completos de coleta e entrega.</p><div class="form-grid">'
+    + '<div class="form-group"><label>Coleta (endereço)</label><input id="ubColeta" placeholder="Rua, nº, bairro, cidade/UF"></div>'
+    + '<div class="form-group"><label>Entrega (endereço)</label><input id="ubEntrega" placeholder="Rua, nº, bairro, cidade/UF"></div></div>'
+    + '<div class="form-actions"><button class="btn btn-primary" onclick="cotarUber()"><i data-lucide="calculator"></i> Cotar no Uber</button></div><div id="ubCotacao" style="margin-top:12px"></div></div>';
+  lucide.createIcons();
+  const r = await apiGET('/api/integracoes/externas');
+  const st = r && r.integracoes && r.integracoes.uber;
+  document.getElementById('uberCard').innerHTML = cardExterna('uber', st);
+  lucide.createIcons();
+}
+async function cotarUber(){
+  const coleta = document.getElementById('ubColeta').value, entrega = document.getElementById('ubEntrega').value;
+  const r = await apiPOST('/api/uber/cotar', {...userPayload(), pickup_address:coleta, dropoff_address:entrega});
+  document.getElementById('ubCotacao').innerHTML = r.sucesso
+    ? '<p><strong>Cotação Uber:</strong> '+escaparHtmlIntegracao(JSON.stringify(r.cotacao))+'</p>'
+    : '<p class="badge warn">'+escaparHtmlIntegracao(r.erro||'Cotação recusada pelo Uber.')+'</p>';
+}
 async function renderIfood(){
   const c = document.getElementById('content');
-  c.innerHTML = `<h1 class="page-title">Integração iFood</h1><p class="page-sub">Campo pronto: preencha as credenciais do seu app iFood, clique em Testar comunicação e só então a integração fica efetiva. Sandbox usa app/loja de teste do Portal do Desenvolvedor; produção exige app homologado com acesso ao merchant.</p>
-    <div class="kpi-grid">
-      <div class="kpi-card"><div class="kpi-icon" style="background:#dcfce7"><i data-lucide="link" style="color:#15803d"></i></div><div><div class="kpi-label">Status</div><div class="kpi-value" style="font-size:15px" id="ifStatus">Verificando...</div><div class="kpi-sub" id="ifStatusDetalhe"></div></div></div>
-      <div class="kpi-card"><div class="kpi-icon" style="background:#fef3c7"><i data-lucide="shopping-bag" style="color:#92400e"></i></div><div><div class="kpi-label">Pedidos Hoje</div><div class="kpi-value" id="ifHoje">---</div></div></div>
-      <div class="kpi-card"><div class="kpi-icon" style="background:#dbeafe"><i data-lucide="dollar-sign" style="color:#2563eb"></i></div><div><div class="kpi-label">Vendas iFood Hoje</div><div class="kpi-value" id="ifValor">---</div></div></div>
-      <div class="kpi-card"><div class="kpi-icon" style="background:#e8eefc"><i data-lucide="refresh-cw" style="color:#0b3b8f"></i></div><div><div class="kpi-label">Última sincronização</div><div class="kpi-value" style="font-size:14px" id="ifPolling">---</div></div></div>
-    </div>
-    <div class="card">
-      <div class="card-title"><i data-lucide="settings-2"></i> Credenciais do iFood (por empresa)</div>
-      <p class="card-sub" style="margin:8px 0 14px">Client ID e Client Secret ficam cifrados no servidor e nunca voltam para a tela. Salvar não conecta: a conexão só vale depois do teste com resposta real do iFood. Webhook (opcional, no Portal do Desenvolvedor): <b>${location.origin}/api/ifood/webhook</b></p>
-      <div class="form-grid" style="margin-top:14px">
-        <div class="form-group"><label>Client ID</label><input id="ifClientId" placeholder="Client ID do app iFood" autocomplete="off"></div>
-        <div class="form-group"><label>Client Secret</label><input id="ifSecret" type="password" placeholder="Client Secret (fica guardado cifrado)" autocomplete="new-password"></div>
-        <div class="form-group"><label>Loja (Merchant ID)</label><input id="ifMerchant" placeholder="ID da loja no iFood" autocomplete="off"></div>
-        <div class="form-group"><label>Ambiente</label><select id="ifAmbiente"><option value="sandbox">Sandbox (teste)</option><option value="producao">Produção (homologado)</option></select></div>
-      </div>
-      <div class="form-actions">
-        <button class="btn btn-primary" onclick="salvarIfood()"><i data-lucide="save"></i> Salvar credenciais</button>
-        <button class="btn btn-primary" onclick="testarIfood()"><i data-lucide="plug-zap"></i> Testar comunicação</button>
-        <button class="btn btn-secondary" onclick="sincronizarIfood()"><i data-lucide="refresh-cw"></i> Sincronizar pedidos agora</button>
-        <button class="btn btn-danger" onclick="apagarIfood()"><i data-lucide="trash-2"></i> Apagar credenciais</button>
-      </div>
-      <p class="card-sub" id="ifTesteDetalhe" style="margin-top:10px"></p>
-    </div>
-    <div class="card" style="margin-top:16px">
-      <div class="card-title"><i data-lucide="bike"></i> Uber Eats / Uber Direct</div>
-      <p class="card-sub" style="margin:8px 0 14px">Cadastro para a integração futura: deixe as credenciais da conta de parceiro salvas; a ligação dos pedidos é um passo posterior.</p>
-      <div class="form-grid">
-        <div class="form-group"><label>Uber Client ID</label><input id="ubClientId" placeholder="Client ID do Uber for Business/Developer"></div>
-        <div class="form-group"><label>Uber Client Secret</label><input id="ubSecret" type="password" placeholder="Client Secret (fica guardado, não aparece de volta)"></div>
-        <div class="form-group"><label>Loja (Store ID)</label><input id="ubStore" placeholder="ID da loja no Uber Eats"></div>
-        <div class="form-group"><label>Webhook URL</label><input id="ubWebhook" placeholder="URL que o Uber chama nos eventos"></div>
-        <div class="form-group"><label>Status</label><select id="ubAtivo"><option value="0">Desconectado</option><option value="1">Ativo</option></select></div>
-      </div>
-    </div>
-    <div class="card" style="margin-top:16px">
-      <div class="card-title"><i data-lucide="bike"></i> 99Food / 99 Entrega</div>
-      <p class="card-sub" style="margin:8px 0 14px">Cadastro para a integração futura: deixe as credenciais da conta de parceiro salvas; a ligação dos pedidos é um passo posterior.</p>
-      <div class="form-grid">
-        <div class="form-group"><label>99 App ID</label><input id="nnAppId" placeholder="App ID do parceiro 99"></div>
-        <div class="form-group"><label>99 App Secret</label><input id="nnSecret" type="password" placeholder="App Secret (fica guardado, não aparece de volta)"></div>
-        <div class="form-group"><label>Loja (ID na 99)</label><input id="nnLoja" placeholder="ID da loja na 99Food"></div>
-        <div class="form-group"><label>Webhook URL</label><input id="nnWebhook" placeholder="URL que a 99 chama nos eventos"></div>
-        <div class="form-group"><label>Status</label><select id="nnAtivo"><option value="0">Desconectado</option><option value="1">Ativo</option></select></div>
-      </div>
-      <div class="form-actions"><button class="btn btn-primary" onclick="salvarDelivery()"><i data-lucide="save"></i> Salvar Uber e 99</button></div>
-    </div>
-    <div class="card" style="margin-top:16px"><div class="card-title"><i data-lucide="history"></i> Últimos Pedidos iFood</div>
-      <div id="ifPedidos" style="margin-top:14px"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div></div>`;
+  c.innerHTML = '<h1 class="page-title">Integração iFood</h1><p class="page-sub">Só alimentação. Sandbox = loja/app de teste; pedidos reais só após homologação e teste de comunicação.</p>'
+    + '<div class="kpi-grid">'
+    + '<div class="kpi-card"><div class="kpi-icon" style="background:#dcfce7"><i data-lucide="link" style="color:#15803d"></i></div><div><div class="kpi-label">Status</div><div class="kpi-value" style="font-size:15px" id="ifStatus">---</div></div></div>'
+    + '<div class="kpi-card"><div class="kpi-icon" style="background:#fef3c7"><i data-lucide="shopping-bag" style="color:#92400e"></i></div><div><div class="kpi-label">Pedidos Hoje</div><div class="kpi-value" id="ifHoje">---</div></div></div>'
+    + '<div class="kpi-card"><div class="kpi-icon" style="background:#dbeafe"><i data-lucide="dollar-sign" style="color:#2563eb"></i></div><div><div class="kpi-label">Vendas iFood Hoje</div><div class="kpi-value" id="ifValor">---</div></div></div></div>'
+    + '<div id="ifCards"><div class="empty-state"><p>Carregando…</p></div></div>'
+    + '<div class="card" style="margin-top:16px"><div class="card-title"><i data-lucide="refresh-cw"></i> Pedidos iFood</div>'
+    + '<div class="form-actions"><button class="btn btn-primary" onclick="sincronizarIfood()"><i data-lucide="refresh-cw"></i> Sincronizar pedidos agora</button></div>'
+    + '<div id="ifPedidos" style="margin-top:14px"></div></div>';
   lucide.createIcons();
-  carregarDelivery();
-  const r = await apiGET('/api/ifood/status');
-  const elStatus = document.getElementById('ifStatus'); if(!elStatus) return;
-  if(r.erro){ elStatus.innerHTML = '<span class="badge danger">SEM ACESSO</span>'; document.getElementById('ifStatusDetalhe').textContent = r.erro; return; }
-  elStatus.innerHTML = r.conectado ? '<span class="badge ok">CONECTADO</span>' : '<span class="badge warn">'+escaparHtmlIntegracao(r.rotulo_status||'Aguardando')+'</span>';
-  document.getElementById('ifStatusDetalhe').textContent = (r.ambiente==='producao'?'Produção':'Sandbox') + (r.merchant_nome ? ' · ' + r.merchant_nome : '') + (r.status_loja ? ' · loja ' + r.status_loja : '');
+  const [ext, r] = await Promise.all([apiGET('/api/integracoes/externas'), apiGET('/api/ifood/status')]);
+  const ints = (ext && ext.integracoes) || {};
+  document.getElementById('ifCards').innerHTML = cardExterna('ifood', ints.ifood) + cardExterna('noventa_nove', ints.noventa_nove);
+  document.getElementById('ifStatus').innerHTML = seloExterna(ints.ifood);
   document.getElementById('ifHoje').textContent = r.pedidos_hoje || 0;
   document.getElementById('ifValor').textContent = fmt(r.valor_hoje || 0);
-  document.getElementById('ifPolling').textContent = r.ultimo_polling && r.ultimo_polling.em ? new Date(r.ultimo_polling.em).toLocaleString('pt-BR') : 'nunca';
-  if(r.client_id_preenchido) document.getElementById('ifClientId').placeholder = (r.client_id_mascara||'••••') + ' (já guardado — preencha só para trocar)';
-  if(r.client_secret_preenchido) document.getElementById('ifSecret').placeholder = '•••••••• (já guardado — preencha só para trocar)';
-  document.getElementById('ifMerchant').value = r.merchant_id || '';
-  document.getElementById('ifAmbiente').value = r.ambiente || 'sandbox';
-  document.getElementById('ifTesteDetalhe').textContent = r.teste
-    ? ('Último teste: ' + (r.teste.ok ? 'aprovado' : 'falhou') + ' em ' + new Date(r.teste.em).toLocaleString('pt-BR') + ' — ' + (r.teste.mensagem||''))
-    : 'Nenhum teste de comunicação feito ainda.';
   document.getElementById('ifPedidos').innerHTML = tabelaSimples(r.pedidos || [], [
-    {chave:'numero',titulo:'Pedido',render:d=>escaparHtmlIntegracao(d.numero||d.codigo||('#'+d.id))},
-    {chave:'cliente_nome',titulo:'Cliente',render:d=>escaparHtmlIntegracao(d.cliente_nome||'-')},
-    {chave:'total',titulo:'Total',render:d=>fmt(d.total)},
-    {chave:'ifood_status',titulo:'Status iFood',render:d=>`<span class="badge ${d.ifood_status==='CONCLUDED'?'ok':d.ifood_status==='CANCELLED'?'danger':'warn'}">${escaparHtmlIntegracao(d.ifood_status||'-')}</span>`},
-    {chave:'status',titulo:'Status interno',render:d=>escaparHtmlIntegracao(rotuloStatusPedidoSiteFront(d.status))},
-    {chave:'data',titulo:'Data',render:d=>d.data?new Date(d.data).toLocaleString('pt-BR'):'-'}
+    {chave:'numero',titulo:'Pedido'}, {chave:'cliente_nome',titulo:'Cliente'},
+    {chave:'total',titulo:'Total',render:d=>fmt(d.total)}, {chave:'status',titulo:'Status',render:d=>'<span class="badge warn">'+rotuloEnum(d.status||'-')+'</span>'},
+    {chave:'data',titulo:'Data',render:d=>new Date(d.data).toLocaleString('pt-BR')}
   ]);
   lucide.createIcons();
 }
-async function carregarDelivery(){
-  try{
-    const r = await apiGET('/api/integracoes/delivery');
-    const cfg = (r && r.config) || {};
-    const set = (id,v)=>{ const el=document.getElementById(id); if(el && v!==undefined && v!==null) el.value=v; };
-    const ub = cfg.uber || {}, nn = cfg.noventa_nove || {};
-    set('ubClientId', ub.client_id); set('ubStore', ub.store_id); set('ubWebhook', ub.webhook_url); set('ubAtivo', ub.ativo?'1':'0');
-    if(ub.client_secret_preenchido) document.getElementById('ubSecret').placeholder = '•••••••• (já guardado — preencha só para trocar)';
-    set('nnAppId', nn.app_id); set('nnLoja', nn.loja_id); set('nnWebhook', nn.webhook_url); set('nnAtivo', nn.ativo?'1':'0');
-    if(nn.app_secret_preenchido) document.getElementById('nnSecret').placeholder = '•••••••• (já guardado — preencha só para trocar)';
-  }catch(e){}
-}
-async function salvarDelivery(){
-  const v = id => document.getElementById(id).value;
-  const r = await apiPOST('/api/integracoes/delivery', {...userPayload(),
-    uber:{client_id:v('ubClientId'), client_secret:v('ubSecret'), store_id:v('ubStore'), webhook_url:v('ubWebhook'), ativo:v('ubAtivo')==='1'},
-    noventa_nove:{app_id:v('nnAppId'), app_secret:v('nnSecret'), loja_id:v('nnLoja'), webhook_url:v('nnWebhook'), ativo:v('nnAtivo')==='1'}});
-  if(r.sucesso) toast('Campos do Uber e da 99 salvos no servidor.');
-  else toast(r.erro||'Erro','error');
-}
-async function salvarIfood(){
-  const r = await apiPOST('/api/ifood/configurar', {...userPayload(),
-    client_id:document.getElementById('ifClientId').value, client_secret:document.getElementById('ifSecret').value,
-    merchant_id:document.getElementById('ifMerchant').value, ambiente:document.getElementById('ifAmbiente').value});
-  if(r.sucesso){ toast(r.mensagem || 'Credenciais salvas.'); renderIfood(); }
-  else toast(r.erro||'Erro','error');
-}
-async function testarIfood(){
-  toast('Testando comunicação com o iFood...');
-  const r = await apiPOST('/api/ifood/testar', {...userPayload()});
-  if(r.sucesso){ toast('iFood conectado: ' + ((r.teste&&r.teste.mensagem)||'teste aprovado.')); renderIfood(); }
-  else { toast(r.erro||'Teste falhou','error'); renderIfood(); }
-}
 async function sincronizarIfood(){
   const r = await apiPOST('/api/ifood/sincronizar', {...userPayload()});
-  if(r.sucesso){ toast(r.mensagem || 'Pedidos sincronizados.'); renderIfood(); }
-  else toast(r.erro||'Erro','error');
+  if(r.sucesso){ toast('iFood: '+r.eventos+' evento(s), '+r.criados+' pedido(s) novo(s), '+r.duplicados+' duplicado(s) ignorado(s).'); renderIfood(); }
+  else toast(r.erro||'Erro ao sincronizar','error');
 }
-async function apagarIfood(){
-  if(!confirm('Apagar as credenciais do iFood desta empresa? A integração desconecta na hora.')) return;
-  const r = await apiPOST('/api/ifood/configurar', {...userPayload(), apagar:true});
-  if(r.sucesso){ toast('Credenciais do iFood apagadas.'); renderIfood(); }
-  else toast(r.erro||'Erro','error');
-}
-async function acaoPedidoIfood(id, acao){
-  let extra = {};
-  if(acao==='cancelar'){
-    const m = await apiPOST('/api/ifood/pedido/acao', {...userPayload(), pedido_id:id, acao:'motivos_cancelamento'});
-    const motivos = (m && m.motivos) || [];
-    const lista = motivos.map(x=>(x.code||x.id)+' - '+(x.description||x.reason||'')).join('\n');
-    const motivo = prompt('Motivo do cancelamento (código válido do iFood):\n'+(lista||'(iFood não listou motivos)'));
-    if(!motivo) return;
-    extra.motivo = motivo.trim().split(' ')[0];
-  }
-  if(acao==='concluir'){
-    const codigo = prompt('Código de entrega do cliente (deixe vazio para aguardar o evento CONCLUDED do iFood):');
-    if(codigo===null) return;
-    extra.codigo_entrega = codigo.trim();
-  }
-  const r = await apiPOST('/api/ifood/pedido/acao', {...userPayload(), pedido_id:id, acao, ...extra});
-  if(r.sucesso){ toast(r.mensagem || 'Ação aceita pelo iFood.'); renderPedidosSite(); }
-  else toast(r.erro||'Erro','error');
-}
+
 // ===== INTEGRAÇÕES: EMAIL / EXCEL / WORD =====
 async function renderIntegracoes(){
   const c = document.getElementById('content');
@@ -14250,6 +14205,7 @@ async function renderIntegracoes(){
         <div class="form-group" style="grid-column:1/-1"><label>Mensagem</label><textarea id="emailCorpo" rows="3" placeholder="Digite a mensagem..."></textarea></div>
       </div>
       <div class="form-actions"><button class="btn btn-primary" onclick="enviarEmail()"><i data-lucide="send"></i> Enviar E-mail</button>
+      <button class="btn btn-secondary" onclick="testarEmailSmtp()"><i data-lucide="activity"></i> Testar comunicação SMTP</button>
       <button class="btn btn-secondary" onclick="toast('Envio de NF por e-mail não está configurado — nada foi enviado.','info')"><i data-lucide="file-signature"></i> Enviar NF por E-mail</button>
       <button class="btn btn-secondary" onclick="toast('Envio de boleto por e-mail não está configurado — nada foi enviado.','info')"><i data-lucide="barcode"></i> Enviar Boleto por E-mail</button></div>
     </div>
@@ -14289,10 +14245,19 @@ async function renderIntegracoes(){
   const [banco,ifood,email]=await Promise.all([apiGET('/api/health'),apiGET('/api/ifood/status'),apiGET('/api/email/status')]);
   document.getElementById('integracaoBancoStatus').textContent=banco.tipo==='supabase'?(banco.status==='ok'?'Banco de dados conectado':'Banco de dados com instabilidade'):'Modo local';
   document.getElementById('integracaoBancoDetalhe').textContent=banco.tipo==='supabase'?`${banco.tabelas_carregadas||0} de ${banco.total_tabelas||0} conjuntos de dados disponíveis`:'Dados guardados neste navegador';
-  document.getElementById('integracaoIfoodStatus').textContent=ifood.rotulo_status||(ifood.conectado?'Conectado':'Aguardando preenchimento');
+  document.getElementById('integracaoIfoodStatus').textContent=ifood.rotulo||(ifood.conectado?'Efetiva':'Aguardando');
   document.getElementById('integracaoEmailStatus').textContent=email.configurado?'Configurado':'Não configurado';
   document.getElementById('emailStatus').innerHTML=email.configurado?'<span class="badge ok">CONECTADO — '+email.usuario+'</span>':'<span class="badge warn">NÃO CONFIGURADO — defina as variáveis SMTP no Render</span>';
   await atualizarIntegracoesPersonalizadas();
+  try{
+    const ext = await apiGET('/api/integracoes/externas');
+    const ints = (ext && ext.integracoes) || {};
+    const nomes = ['uber','whatsapp_meta','google_maps','correios'].filter(n=>ints[n] && ints[n].cabe_no_segmento);
+    if(nomes.length) document.getElementById('content').insertAdjacentHTML('beforeend',
+      '<h2 class="page-title" style="font-size:20px;margin-top:20px">Integrações prontas p/ teste</h2><p class="page-sub">Cliente insere ID/credencial, testa a comunicação e só então fica efetiva. iFood/99 ficam na tela iFood (só alimentação).</p>'
+      + nomes.map(n=>cardExterna(n, ints[n])).join(''));
+    lucide.createIcons();
+  }catch(e){}
 }
 function escaparHtmlIntegracao(valor){return String(valor||'').replace(/[&<>"']/g,caractere=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[caractere]));}
 async function atualizarIntegracoesPersonalizadas(){
@@ -14320,6 +14285,11 @@ async function excluirIntegracaoPersonalizada(id){
   if(!r.sucesso){toast(r.erro||'Não foi possível remover.','error');return;}
   toast('Integração removida.');
   await atualizarIntegracoesPersonalizadas();
+}
+async function testarEmailSmtp(){
+  const r = await apiPOST('/api/email/testar', {...userPayload()});
+  if(r.sucesso && r.teste) toast(r.teste.motivo, r.teste.ok?'success':'error');
+  else toast(r.erro||'Erro no teste SMTP','error');
 }
 async function enviarEmail(){
   const para = document.getElementById('emailPara').value;
@@ -14769,7 +14739,7 @@ const MODULOS_PERMISSAO_UI = [
   ['produtos','Produtos'],['clientes','Clientes'],['fornecedores','Fornecedores'],['funcionarios','Funcionários'],['cargos','Cargos e Salários'],['unidades','Unidades'],['permissoes','Permissões'],
   ['fichas-tecnicas','Fichas técnicas'],['ordens-servico','Ordens de serviço'],['producao','Produção / Insumos'],['vendas','Vendas'],['comandas','Comandas'],['pedidos-site','Pedidos online'],
   ['eventos','Eventos'],['estoque','Estoque'],['compras','Compras'],['devolucoes','Devoluções'],['contas','Contas'],['tesouraria','Tesouraria'],['notas-fiscais','Notas fiscais'],
-  ['boletos','Boletos'],['ifood','iFood'],['integracoes','Integrações'],['metas','Metas'],['autorizacoes','Autorizações'],['ponto','Ponto'],['ferias','Férias'],
+  ['boletos','Boletos'],['ifood','iFood'],['uber','Uber — entrega/transporte'],['integracoes','Integrações'],['metas','Metas'],['autorizacoes','Autorizações'],['ponto','Ponto'],['ferias','Férias'],
   ['holerites','Holerites'],['rescisao','Rescisão'],['documentos-rh','Documentos RH'],['rh','RH'],['logistica','Logística'],['checklists','Checklists'],['chamados','Chamados'],
   ['protocolo-entregas','Protocolo de entregas'],['bot-config','Configuração do bot'],['gerente','Gerência'],['ia-vendas','IA de vendas'],['agenda','Agenda'],['post-its','Post-it eletrônico'],['calculadora','Calculadora'],['meeting','Meeting'],['auditoria','Log de auditoria'],['rh-folha','RH — Folha de Pagamento'],['pdv','PDV & Caixa'],['financeiro','Financeiro'],['tesouraria-bancos','Tesouraria — Bancos'],['notas','Notas Fiscais — Emissão'],['comandas-mesas','Comandas — Mesas'],['pedidos','Pedidos'],['clientes-crm','Clientes — CRM'],['estoque-wms','Estoque — WMS'],['producao-controle','Produção — Controle'],['frota','Frota'],
   /* v12: módulos que faltavam na lista de checkboxes — sem eles o perfil
@@ -17462,7 +17432,7 @@ async function autorizarPedidoDominio(empresaId, dominio){
 }
 async function renderEditorSite(){
   const c=document.getElementById('content');
-  c.innerHTML=`<h1 class="page-title">Editar Site da Loja</h1><p class="page-sub">Personalize a loja online sem alterar código. Pedidos do site aparecem em Vendas → Pedidos / iFood.<br>Endereço da sua loja: <a id="siteLojaLink" href="${lojaUrlPropriaEmpresa()}" target="_blank" rel="noopener">carregando…</a> <button class="btn btn-sm btn-secondary" onclick="copiarLinkEditorSite()">Copiar link</button> <span id="siteLojaStatus"></span></p>
+  c.innerHTML=`<h1 class="page-title">Editar Site da Loja</h1><p class="page-sub">Personalize a loja online sem alterar código. Pedidos do site aparecem em Vendas → Pedidos online.<br>Endereço da sua loja: <a id="siteLojaLink" href="${lojaUrlPropriaEmpresa()}" target="_blank" rel="noopener">carregando…</a> <button class="btn btn-sm btn-secondary" onclick="copiarLinkEditorSite()">Copiar link</button> <span id="siteLojaStatus"></span></p>
   <div class="card"><div class="form-grid">
     <div class="form-group"><label>Nome da loja</label><input id="siteNome"></div><div class="form-group"><label>Título da página</label><input id="siteTitulo"></div>
     <div class="form-group" style="grid-column:1/-1"><label>Descrição da vitrine</label><textarea id="siteDescricao" rows="2"></textarea></div>

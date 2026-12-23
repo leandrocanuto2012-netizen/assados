@@ -214,3 +214,30 @@ Aceite para produção, todos obrigatórios:
   ativação) quando o município/empresa estiver habilitado.
 - Mudanças de URL/layout da SEFAZ: endpoint sobrescrevível na
   configuração; layout novo exige atualização do sistema.
+
+## 12. Matriz integrações externas — teste → cliente (23/12/2026)
+
+Regra: campo pronto, cliente insere ID/credencial (cifrado/mascarado),
+**Testar comunicação** e só após resposta real fica efetiva. Menu só
+onde faz sentido: **iFood/99 só alimentação; Uber todos os segmentos;
+PDV também na logística** (venda de serviço).
+
+| Integração | Cliente real | Sandbox/teste oficial | Cliente insere | Homologação pendente |
+|---|---|---|---|---|
+| Uber Direct | OAuth, cotação, criar/consultar/cancelar entrega | Credencial Test mode | Customer/Client ID + Secret | Conta produção + billing/aprovação Uber |
+| iFood | OAuth, polling eventos, ack, consultar/confirmar/preparar/despachar/cancelar, sincronizar sem duplicar | Loja/app de teste do portal | Client ID/Secret + Merchant ID | App produção + homologação iFood |
+| 99Food | Token da loja + assinatura webhook | Sandbox no portal (parceiro aprovado) | App ID/Secret + App Shop ID | Aprovação parceiro/NDA |
+| WhatsApp Meta | Graph API: validar número/token, template hello_world, texto/template | Número de teste do app | Phone Number ID/WABA + token | Número real, template aprovado, opt-in |
+| Google Maps | Geocode + teste | Sem sandbox (cota) | Chave API | Billing Google do cliente |
+| Correios CWS | Token CWS | Homologação CWS | Usuário/código/cartão | Contrato ativo |
+| Asaas | Teste `/myAccount` | Sandbox `api-sandbox.asaas.com` | Chave (teste/produção) | Conta produção |
+| Cora | Teste mTLS `/token` | Stage | Client ID + certificado/chave PEM | Integração Direta aprovada |
+| InfinitePay | Handle/chave guardados | Sem sandbox público | InfiniteTag/chave/token | 1ª cobrança real confirma |
+| SEFAZ/CT-e/MDF-e/CIOT/transportadoras | Ver seções 1–11 | Homologação UF/PEF | A1/credenciais | Credenciamento cliente |
+| E-mail SMTP | `verify` sem enviar | Sem sandbox | Variáveis servidor | Conta/domínio reais |
+
+EDRAS 360° (auditoria 23/12): Pix/WhatsApp/SMTP têm cliente real por
+variável de ambiente do operador, sem campo do cliente, sem teste de
+comunicação dedicado e sem sandbox no código; ponte ERP tem teste de
+estado/selo fail-closed. Item 6/7 do fechamento (Pix/WhatsApp) segue
+por último, decisão do Leandro.

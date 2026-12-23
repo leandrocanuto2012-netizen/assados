@@ -57,10 +57,10 @@ const MODULOS_POR_ROLE = {
   caixa: ['pdv-usuario', 'caixa', 'ponto-usuario', 'pedidos-site'],
   vendedor: ['pdv-usuario', 'caixa', 'vendas', 'comandas', 'clientes', 'pedidos-site', 'atendimento', 'crm', 'clientes-crm', 'crm_leads'],
   atendente: ['pdv-usuario', 'caixa', 'clientes', 'ponto-usuario'],
-  financeiro: [...MODULOS_SEGMENTOS_NOVOS, 'contas', 'tesouraria', 'tesouraria-bancos', 'fluxo-caixa', 'conciliacao', 'boletos', 'notas-fiscais', 'notas', 'carteira', 'financeiro-integracoes', 'integracoes', 'vendas', 'pedidos-site', 'gestao-sap', 'financeiro', 'ifood'],
+  financeiro: [...MODULOS_SEGMENTOS_NOVOS, 'contas', 'tesouraria', 'tesouraria-bancos', 'fluxo-caixa', 'conciliacao', 'boletos', 'notas-fiscais', 'notas', 'carteira', 'financeiro-integracoes', 'integracoes', 'uber', 'vendas', 'pedidos-site', 'gestao-sap', 'financeiro'],
   rh: ['funcionarios', 'cargos', 'ponto', 'ferias', 'holerites', 'rescisao', 'documentos-rh', 'checklists', 'rh-folha'],
   supervisor: [...MODULOS_SEG_CORPORATIVA, 'caixa', 'vendas', 'comandas', 'clientes', 'produtos', 'fornecedores', 'compras', 'devolucoes', 'estoque', 'ponto', 'checklists', 'logistica', 'chamados', 'pedidos-site', 'crm', 'clientes-crm', 'crm_leads'],
-  gerente: [...MODULOS_SEG_CORPORATIVA, ...MODULOS_SEGMENTOS_NOVOS, 'caixa', 'pdv-emergencial', 'configuracao-pdv', 'produtos', 'clientes', 'fornecedores', 'funcionarios', 'cargos', 'unidades', 'patrimonio', 'imoveis', 'fichas-tecnicas', 'ordens-servico', 'producao', 'vendas', 'comandas', 'pedidos-site', 'site-config', 'site-stats', 'site-clientes', 'site-pedidos', 'site-eventos', 'atendimento', 'eventos', 'estoque', 'compras', 'devolucoes', 'contas', 'tesouraria', 'notas-fiscais', 'boletos', 'ifood', 'integracoes', 'metas', 'autorizacoes', 'ponto', 'ferias', 'holerites', 'rescisao', 'documentos-rh', 'rh-folha', 'logistica', 'checklists', 'chamados', 'protocolo-entregas', 'crm', 'clientes-crm', 'crm_leads', 'gestao-sap', 'financeiro', 'padaria', 'pad-estoque-cadastro', 'pad-estoque-geral', 'pad-estoque-balcao', 'pad-estoque-producao', 'pad-estoque-venda', 'movimentos', 'estoque-wms', 'producao-controle', 'comandas-mesas', 'pedidos', 'tesouraria-bancos', 'notas', 'pdv', 'frota', 'fluxo-caixa', 'conciliacao', 'carteira', 'financeiro-integracoes'],
+  gerente: [...MODULOS_SEG_CORPORATIVA, ...MODULOS_SEGMENTOS_NOVOS, 'caixa', 'pdv-emergencial', 'configuracao-pdv', 'produtos', 'clientes', 'fornecedores', 'funcionarios', 'cargos', 'unidades', 'patrimonio', 'imoveis', 'fichas-tecnicas', 'ordens-servico', 'producao', 'vendas', 'comandas', 'pedidos-site', 'site-config', 'site-stats', 'site-clientes', 'site-pedidos', 'site-eventos', 'atendimento', 'eventos', 'estoque', 'compras', 'devolucoes', 'contas', 'tesouraria', 'notas-fiscais', 'boletos', 'ifood', 'uber', 'integracoes', 'metas', 'autorizacoes', 'ponto', 'ferias', 'holerites', 'rescisao', 'documentos-rh', 'rh-folha', 'logistica', 'checklists', 'chamados', 'protocolo-entregas', 'crm', 'clientes-crm', 'crm_leads', 'gestao-sap', 'financeiro', 'padaria', 'pad-estoque-cadastro', 'pad-estoque-geral', 'pad-estoque-balcao', 'pad-estoque-producao', 'pad-estoque-venda', 'movimentos', 'estoque-wms', 'producao-controle', 'comandas-mesas', 'pedidos', 'tesouraria-bancos', 'notas', 'pdv', 'frota', 'fluxo-caixa', 'conciliacao', 'carteira', 'financeiro-integracoes'],
   vigilante: ['ponto-usuario', 'seg-monitoria', 'seg-online', 'seg-panicos', 'seg-ronda-fixa', 'seg-ronda-temporaria', 'seg-ronda-precaucoes'],
   'lider-posto': [...MODULOS_SEG_CORPORATIVA, 'ponto', 'checklists', 'chamados'],
   'supervisor-seguranca': [...MODULOS_SEG_CORPORATIVA, 'ponto', 'checklists', 'chamados', 'logistica', 'crm', 'clientes-crm', 'crm_leads'],
@@ -321,10 +321,7 @@ const ROTAS_PUBLICAS = [
   { metodo: 'POST', re: /^\/api\/publico\/candidato\/[^/]+\/exame-medico\/laudo$/ },
   // Webhook InfinitePay da Carteira LcA: sem sessão, autenticado pelo
   // token do servidor conferido no handler (sem token, 503/401).
-  { metodo: 'POST', re: /^\/api\/carteira\/infinitepay\/webhook$/ },
-  // Webhook iFood: sem sessao, autenticado pela assinatura HMAC
-  // (X-IFood-Signature, client secret da empresa) conferida no handler.
-  { metodo: 'POST', re: /^\/api\/ifood\/webhook$/ }
+  { metodo: 'POST', re: /^\/api\/carteira\/infinitepay\/webhook$/ }
 ];
 
 function rotaPublica(metodo, caminho) {
@@ -400,10 +397,8 @@ const POLITICA = {
   'ia-vendas': { ler: 'ia-vendas', escrever: 'ia-vendas' },
   'crm': { ler: ['clientes', 'crm', 'clientes-crm', 'crm_leads'], escrever: ['clientes', 'crm', 'clientes-crm', 'crm_leads'] },
   'boletos': { ler: 'boletos', escrever: 'boletos' },
-  // iFood: configuracao/teste/sincronizacao o handler restringe a
-  // ADM/gerente/financeiro; acao no pedido o operacional com pedidos
-  // opera (pedidos-site/caixa/vendas/comandas).
-  'ifood': { ler: ['ifood', 'integracoes', 'pedidos-site'], escrever: ['ifood', 'integracoes', 'pedidos-site', 'caixa', 'vendas', 'comandas'] },
+  'ifood': { ler: 'ifood', escrever: 'ifood' },
+  'uber': { ler: ['uber', 'integracoes'], escrever: ['uber', 'integracoes'] },
   'lojas': { ler: null },
   'email': { ler: 'integracoes', escrever: 'integracoes' },
   'export': { ler: null },
