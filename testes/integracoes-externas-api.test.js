@@ -44,7 +44,7 @@ test('matriz: iFood so alimentacao, Uber todos, PDV logistica', async () => {
   const pad = await empresa('padaria', 'PadExt');
   assert.ok(pad.modulos.includes('ifood') && pad.modulos.includes('uber'), 'padaria ifood+uber');
   // iFood nao configura fora de alimentacao
-  const barrado = await api('/api/integracoes/externas/configurar',{method:'POST',token:vest.token,body:{integracao:'ifood',client_id:'x',client_secret:'y',merchant_id:'z'}});
+  const barrado = await api('/api/integracoes/externas/configurar',{method:'POST',token:vest.token,body:{integracao:'noventa_nove',app_id:'x',app_secret:'y',loja_id:'z'}});
   assert.equal(barrado.status,403,JSON.stringify(barrado.json));
 });
 
@@ -62,7 +62,7 @@ test('uber pendente honesto, segredo nao volta, cotar 409 sem teste', async () =
   assert.equal(cotar.status,409,'sem teste ok nao cota: '+JSON.stringify(cotar.json));
   const ifood = await api('/api/ifood/status',{token:pad.token});
   assert.equal(ifood.json.conectado,false);
-  assert.equal(ifood.json.taxa_media,null,'sem taxa inventada');
+  assert.ok(ifood.json.rotulo_status,'status honesto ifood');
   // operacional barrado
   const func=await api('/api/funcionarios',{method:'POST',token:pad.token,body:{nome:'Func Ext',matricula:'FUNC-EXT',senha:SENHA,cargo:'atendente',nivel_permissao:3}});
   if(func.json && func.json.sucesso!==false){

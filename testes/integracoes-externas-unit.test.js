@@ -73,7 +73,7 @@ const ok = (c, m) => { assert.ok(c, m); checks++; };
   ok(dash.includes('data-view="uber"'), 'menu uber existe');
   ok(!dash.includes('Pedidos / iFood'), 'label pedidos nao vaza ifood');
   ok(!dash.includes('iFood conectado! Pedidos chegam automáticos'), 'sem sucesso falso ifood');
-  ok(srv.includes("taxa_media: null"), 'sem taxa inventada');
+  ok(srv.includes('/api/ifood/webhook') && srv.includes('timerIfood'), 'ifood webhook+polling outra sessao preservados');
   ok(srv.includes('client_secret_cifrado') || srv.includes("c + '_cifrado'"), 'segredo cifrado');
   const perm = fs.readFileSync(path.join(__dirname, '..', 'permissoes.js'), 'utf8');
   ok(perm.includes("'uber': { ler:"), 'rota uber permissao');

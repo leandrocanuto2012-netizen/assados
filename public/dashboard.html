@@ -7048,10 +7048,21 @@ async function renderPedidosSite(){
     {chave:'tipo_entrega',titulo:'Tipo',render:d=>`${ROTULO_TIPO_ENTREGA_SITE[d.tipo_entrega]||d.tipo_entrega||'-'}${d.data_encomenda?'<br><span style="font-size:11px;color:var(--muted)">'+d.data_encomenda+'</span>':''}`},
     {chave:'total',titulo:'Total',render:d=>fmt(d.total)},
     {chave:'nf_emitida',titulo:'NF',render:d=>d.nf_emitida?'<span class="badge ok">Emitida</span>':'<span class="badge warn">Pendente</span>'},
-    {chave:'status',titulo:'Status',render:d=>`<span class="badge ${d.status==='CONCLUIDO'?'ok':d.status==='CANCELADO'?'danger':'warn'}">${rotuloStatusPedidoSiteFront(d.status)}</span>`}
+    {chave:'status',titulo:'Status',render:d=>`<span class="badge ${d.status==='CONCLUIDO'?'ok':d.status==='CANCELADO'?'danger':'warn'}">${rotuloStatusPedidoSiteFront(d.status)}</span>${d.origem==='ifood'&&d.ifood_status?'<br><span style="font-size:11px;color:var(--muted)">iFood: '+escaparHtmlIntegracao(d.ifood_status)+'</span>':''}`}
   ], d=>{
     const acoes = [`<button class="btn btn-sm btn-secondary" onclick="modalLinhaTempoPedidoSite(${d.id})">Ver</button>`];
-    if(d.status==='SOLICITADO') acoes.push(`<button class="btn btn-sm btn-primary" onclick="encaminharPedidoSitePdv(${d.id})">Encaminhar ao PDV</button>`);
+    if(d.origem==='ifood'){
+      const st=String(d.ifood_status||'PLACED');
+      if(st==='PLACED') acoes.push(`<button class="btn btn-sm btn-primary" onclick="acaoPedidoIfood(${d.id},'confirmar')">Confirmar iFood</button>`);
+      if(st==='CONFIRMED') acoes.push(`<button class="btn btn-sm btn-primary" onclick="acaoPedidoIfood(${d.id},'preparar')">Iniciar preparo</button>`);
+      if(st==='PREPARATION_STARTED') acoes.push(`<button class="btn btn-sm btn-primary" onclick="acaoPedidoIfood(${d.id},'pronto')">Pronto</button>`);
+      if(st==='READY_TO_PICKUP' && d.tipo_entrega!=='retirada') acoes.push(`<button class="btn btn-sm btn-primary" onclick="acaoPedidoIfood(${d.id},'despachar')">Despachar</button>`);
+      if(!['CONCLUDED','CANCELLED'].includes(st)){
+        acoes.push(`<button class="btn btn-sm btn-secondary" onclick="acaoPedidoIfood(${d.id},'concluir')">Concluir</button>`);
+        acoes.push(`<button class="btn btn-sm btn-danger" onclick="acaoPedidoIfood(${d.id},'cancelar')">Cancelar</button>`);
+      }
+    }
+    if(d.origem!=='ifood' && d.status==='SOLICITADO') acoes.push(`<button class="btn btn-sm btn-primary" onclick="encaminharPedidoSitePdv(${d.id})">Encaminhar ao PDV</button>`);
     if(d.status==='ENTREGUE' || d.status==='RETIRADO') acoes.push(`<button class="btn btn-sm btn-primary" onclick="modalConfirmarPagamentoSite(${d.id})">Confirmar pagamento</button>`);
     if(!d.nf_emitida) acoes.push(`<button class="btn btn-sm btn-primary" onclick="emitirNFpedido(${d.id})"><i data-lucide="file-signature"></i> NF</button>`);
     return acoes.join(' ');
@@ -14145,35 +14156,105 @@ async function cotarUber(){
 }
 async function renderIfood(){
   const c = document.getElementById('content');
-  c.innerHTML = '<h1 class="page-title">Integração iFood</h1><p class="page-sub">Só alimentação. Sandbox = loja/app de teste; pedidos reais só após homologação e teste de comunicação.</p>'
-    + '<div class="kpi-grid">'
-    + '<div class="kpi-card"><div class="kpi-icon" style="background:#dcfce7"><i data-lucide="link" style="color:#15803d"></i></div><div><div class="kpi-label">Status</div><div class="kpi-value" style="font-size:15px" id="ifStatus">---</div></div></div>'
-    + '<div class="kpi-card"><div class="kpi-icon" style="background:#fef3c7"><i data-lucide="shopping-bag" style="color:#92400e"></i></div><div><div class="kpi-label">Pedidos Hoje</div><div class="kpi-value" id="ifHoje">---</div></div></div>'
-    + '<div class="kpi-card"><div class="kpi-icon" style="background:#dbeafe"><i data-lucide="dollar-sign" style="color:#2563eb"></i></div><div><div class="kpi-label">Vendas iFood Hoje</div><div class="kpi-value" id="ifValor">---</div></div></div></div>'
-    + '<div id="ifCards"><div class="empty-state"><p>Carregando…</p></div></div>'
-    + '<div class="card" style="margin-top:16px"><div class="card-title"><i data-lucide="refresh-cw"></i> Pedidos iFood</div>'
-    + '<div class="form-actions"><button class="btn btn-primary" onclick="sincronizarIfood()"><i data-lucide="refresh-cw"></i> Sincronizar pedidos agora</button></div>'
-    + '<div id="ifPedidos" style="margin-top:14px"></div></div>';
+  c.innerHTML = `<h1 class="page-title">Integração iFood</h1><p class="page-sub">Campo pronto: preencha as credenciais do seu app iFood, clique em Testar comunicação e só então a integração fica efetiva. Sandbox usa app/loja de teste do Portal do Desenvolvedor; produção exige app homologado com acesso ao merchant.</p>
+    <div class="kpi-grid">
+      <div class="kpi-card"><div class="kpi-icon" style="background:#dcfce7"><i data-lucide="link" style="color:#15803d"></i></div><div><div class="kpi-label">Status</div><div class="kpi-value" style="font-size:15px" id="ifStatus">Verificando...</div><div class="kpi-sub" id="ifStatusDetalhe"></div></div></div>
+      <div class="kpi-card"><div class="kpi-icon" style="background:#fef3c7"><i data-lucide="shopping-bag" style="color:#92400e"></i></div><div><div class="kpi-label">Pedidos Hoje</div><div class="kpi-value" id="ifHoje">---</div></div></div>
+      <div class="kpi-card"><div class="kpi-icon" style="background:#dbeafe"><i data-lucide="dollar-sign" style="color:#2563eb"></i></div><div><div class="kpi-label">Vendas iFood Hoje</div><div class="kpi-value" id="ifValor">---</div></div></div>
+      <div class="kpi-card"><div class="kpi-icon" style="background:#e8eefc"><i data-lucide="refresh-cw" style="color:#0b3b8f"></i></div><div><div class="kpi-label">Última sincronização</div><div class="kpi-value" style="font-size:14px" id="ifPolling">---</div></div></div>
+    </div>
+    <div class="card">
+      <div class="card-title"><i data-lucide="settings-2"></i> Credenciais do iFood (por empresa)</div>
+      <p class="card-sub" style="margin:8px 0 14px">Client ID e Client Secret ficam cifrados no servidor e nunca voltam para a tela. Salvar não conecta: a conexão só vale depois do teste com resposta real do iFood. Webhook (opcional, no Portal do Desenvolvedor): <b>${location.origin}/api/ifood/webhook</b></p>
+      <div class="form-grid" style="margin-top:14px">
+        <div class="form-group"><label>Client ID</label><input id="ifClientId" placeholder="Client ID do app iFood" autocomplete="off"></div>
+        <div class="form-group"><label>Client Secret</label><input id="ifSecret" type="password" placeholder="Client Secret (fica guardado cifrado)" autocomplete="new-password"></div>
+        <div class="form-group"><label>Loja (Merchant ID)</label><input id="ifMerchant" placeholder="ID da loja no iFood" autocomplete="off"></div>
+        <div class="form-group"><label>Ambiente</label><select id="ifAmbiente"><option value="sandbox">Sandbox (teste)</option><option value="producao">Produção (homologado)</option></select></div>
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-primary" onclick="salvarIfood()"><i data-lucide="save"></i> Salvar credenciais</button>
+        <button class="btn btn-primary" onclick="testarIfood()"><i data-lucide="plug-zap"></i> Testar comunicação</button>
+        <button class="btn btn-secondary" onclick="sincronizarIfood()"><i data-lucide="refresh-cw"></i> Sincronizar pedidos agora</button>
+        <button class="btn btn-danger" onclick="apagarIfood()"><i data-lucide="trash-2"></i> Apagar credenciais</button>
+      </div>
+      <p class="card-sub" id="ifTesteDetalhe" style="margin-top:10px"></p>
+    </div>
+    <div id="if99"></div>
+    <div class="card" style="margin-top:16px"><div class="card-title"><i data-lucide="history"></i> Últimos Pedidos iFood</div>
+      <div id="ifPedidos" style="margin-top:14px"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div></div>`;
   lucide.createIcons();
-  const [ext, r] = await Promise.all([apiGET('/api/integracoes/externas'), apiGET('/api/ifood/status')]);
-  const ints = (ext && ext.integracoes) || {};
-  document.getElementById('ifCards').innerHTML = cardExterna('ifood', ints.ifood) + cardExterna('noventa_nove', ints.noventa_nove);
-  document.getElementById('ifStatus').innerHTML = seloExterna(ints.ifood);
+  apiGET('/api/integracoes/externas').then(ext=>{ const el=document.getElementById('if99'); if(el&&ext.integracoes) { el.innerHTML=cardExterna('noventa_nove', ext.integracoes.noventa_nove); lucide.createIcons(); } }).catch(()=>{});
+  const r = await apiGET('/api/ifood/status');
+  const elStatus = document.getElementById('ifStatus'); if(!elStatus) return;
+  if(r.erro){ elStatus.innerHTML = '<span class="badge danger">SEM ACESSO</span>'; document.getElementById('ifStatusDetalhe').textContent = r.erro; return; }
+  elStatus.innerHTML = r.conectado ? '<span class="badge ok">CONECTADO</span>' : '<span class="badge warn">'+escaparHtmlIntegracao(r.rotulo_status||'Aguardando')+'</span>';
+  document.getElementById('ifStatusDetalhe').textContent = (r.ambiente==='producao'?'Produção':'Sandbox') + (r.merchant_nome ? ' · ' + r.merchant_nome : '') + (r.status_loja ? ' · loja ' + r.status_loja : '');
   document.getElementById('ifHoje').textContent = r.pedidos_hoje || 0;
   document.getElementById('ifValor').textContent = fmt(r.valor_hoje || 0);
+  document.getElementById('ifPolling').textContent = r.ultimo_polling && r.ultimo_polling.em ? new Date(r.ultimo_polling.em).toLocaleString('pt-BR') : 'nunca';
+  if(r.client_id_preenchido) document.getElementById('ifClientId').placeholder = (r.client_id_mascara||'••••') + ' (já guardado — preencha só para trocar)';
+  if(r.client_secret_preenchido) document.getElementById('ifSecret').placeholder = '•••••••• (já guardado — preencha só para trocar)';
+  document.getElementById('ifMerchant').value = r.merchant_id || '';
+  document.getElementById('ifAmbiente').value = r.ambiente || 'sandbox';
+  document.getElementById('ifTesteDetalhe').textContent = r.teste
+    ? ('Último teste: ' + (r.teste.ok ? 'aprovado' : 'falhou') + ' em ' + new Date(r.teste.em).toLocaleString('pt-BR') + ' — ' + (r.teste.mensagem||''))
+    : 'Nenhum teste de comunicação feito ainda.';
   document.getElementById('ifPedidos').innerHTML = tabelaSimples(r.pedidos || [], [
-    {chave:'numero',titulo:'Pedido'}, {chave:'cliente_nome',titulo:'Cliente'},
-    {chave:'total',titulo:'Total',render:d=>fmt(d.total)}, {chave:'status',titulo:'Status',render:d=>'<span class="badge warn">'+rotuloEnum(d.status||'-')+'</span>'},
-    {chave:'data',titulo:'Data',render:d=>new Date(d.data).toLocaleString('pt-BR')}
+    {chave:'numero',titulo:'Pedido',render:d=>escaparHtmlIntegracao(d.numero||d.codigo||('#'+d.id))},
+    {chave:'cliente_nome',titulo:'Cliente',render:d=>escaparHtmlIntegracao(d.cliente_nome||'-')},
+    {chave:'total',titulo:'Total',render:d=>fmt(d.total)},
+    {chave:'ifood_status',titulo:'Status iFood',render:d=>`<span class="badge ${d.ifood_status==='CONCLUDED'?'ok':d.ifood_status==='CANCELLED'?'danger':'warn'}">${escaparHtmlIntegracao(d.ifood_status||'-')}</span>`},
+    {chave:'status',titulo:'Status interno',render:d=>escaparHtmlIntegracao(rotuloStatusPedidoSiteFront(d.status))},
+    {chave:'data',titulo:'Data',render:d=>d.data?new Date(d.data).toLocaleString('pt-BR'):'-'}
   ]);
   lucide.createIcons();
 }
+async function salvarIfood(){
+  const r = await apiPOST('/api/ifood/configurar', {...userPayload(),
+    client_id:document.getElementById('ifClientId').value, client_secret:document.getElementById('ifSecret').value,
+    merchant_id:document.getElementById('ifMerchant').value, ambiente:document.getElementById('ifAmbiente').value});
+  if(r.sucesso){ toast(r.mensagem || 'Credenciais salvas.'); renderIfood(); }
+  else toast(r.erro||'Erro','error');
+}
+async function testarIfood(){
+  toast('Testando comunicação com o iFood...');
+  const r = await apiPOST('/api/ifood/testar', {...userPayload()});
+  if(r.sucesso){ toast('iFood conectado: ' + ((r.teste&&r.teste.mensagem)||'teste aprovado.')); renderIfood(); }
+  else { toast(r.erro||'Teste falhou','error'); renderIfood(); }
+}
 async function sincronizarIfood(){
   const r = await apiPOST('/api/ifood/sincronizar', {...userPayload()});
-  if(r.sucesso){ toast('iFood: '+r.eventos+' evento(s), '+r.criados+' pedido(s) novo(s), '+r.duplicados+' duplicado(s) ignorado(s).'); renderIfood(); }
-  else toast(r.erro||'Erro ao sincronizar','error');
+  if(r.sucesso){ toast(r.mensagem || 'Pedidos sincronizados.'); renderIfood(); }
+  else toast(r.erro||'Erro','error');
 }
-
+async function apagarIfood(){
+  if(!confirm('Apagar as credenciais do iFood desta empresa? A integração desconecta na hora.')) return;
+  const r = await apiPOST('/api/ifood/configurar', {...userPayload(), apagar:true});
+  if(r.sucesso){ toast('Credenciais do iFood apagadas.'); renderIfood(); }
+  else toast(r.erro||'Erro','error');
+}
+async function acaoPedidoIfood(id, acao){
+  let extra = {};
+  if(acao==='cancelar'){
+    const m = await apiPOST('/api/ifood/pedido/acao', {...userPayload(), pedido_id:id, acao:'motivos_cancelamento'});
+    const motivos = (m && m.motivos) || [];
+    const lista = motivos.map(x=>(x.code||x.id)+' - '+(x.description||x.reason||'')).join('
+');
+    const motivo = prompt('Motivo do cancelamento (código válido do iFood):
+'+(lista||'(iFood não listou motivos)'));
+    if(!motivo) return;
+    extra.motivo = motivo.trim().split(' ')[0];
+  }
+  if(acao==='concluir'){
+    const codigo = prompt('Código de entrega do cliente (deixe vazio para aguardar o evento CONCLUDED do iFood):');
+    if(codigo===null) return;
+    extra.codigo_entrega = codigo.trim();
+  }
+  const r = await apiPOST('/api/ifood/pedido/acao', {...userPayload(), pedido_id:id, acao, ...extra});
+  if(r.sucesso){ toast(r.mensagem || 'Ação aceita pelo iFood.'); renderPedidosSite(); }
+  else toast(r.erro||'Erro','error');
+}
 // ===== INTEGRAÇÕES: EMAIL / EXCEL / WORD =====
 async function renderIntegracoes(){
   const c = document.getElementById('content');
@@ -14245,7 +14326,7 @@ async function renderIntegracoes(){
   const [banco,ifood,email]=await Promise.all([apiGET('/api/health'),apiGET('/api/ifood/status'),apiGET('/api/email/status')]);
   document.getElementById('integracaoBancoStatus').textContent=banco.tipo==='supabase'?(banco.status==='ok'?'Banco de dados conectado':'Banco de dados com instabilidade'):'Modo local';
   document.getElementById('integracaoBancoDetalhe').textContent=banco.tipo==='supabase'?`${banco.tabelas_carregadas||0} de ${banco.total_tabelas||0} conjuntos de dados disponíveis`:'Dados guardados neste navegador';
-  document.getElementById('integracaoIfoodStatus').textContent=ifood.rotulo||(ifood.conectado?'Efetiva':'Aguardando');
+  document.getElementById('integracaoIfoodStatus').textContent=ifood.rotulo_status||(ifood.conectado?'Conectado':'Aguardando preenchimento');
   document.getElementById('integracaoEmailStatus').textContent=email.configurado?'Configurado':'Não configurado';
   document.getElementById('emailStatus').innerHTML=email.configurado?'<span class="badge ok">CONECTADO — '+email.usuario+'</span>':'<span class="badge warn">NÃO CONFIGURADO — defina as variáveis SMTP no Render</span>';
   await atualizarIntegracoesPersonalizadas();
