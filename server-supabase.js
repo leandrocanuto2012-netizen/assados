@@ -5249,7 +5249,17 @@ app.get('/api/ponte-edras/diagnostico', async (req, res) => {
         ultimo_log: (() => { try { return JSON.parse(configSistema('master_log_suporte', empresa.id) || 'null'); } catch (e) { return null; } })(),
         ultimo_log_grupo: (() => { try { return JSON.parse(configSistema('master_log_suporte_grupo', empresa.id) || 'null'); } catch (e) { return null; } })()
       },
-      eventos: { eventos: daEmpresa(empresa.id, DB.eventos || []), site: resumoSiteEventosEmpresa(empresa.id) }
+      eventos: { eventos: daEmpresa(empresa.id, DB.eventos || []), site: resumoSiteEventosEmpresa(empresa.id) },
+      // Espelho Logistica e Armazens (23/12/2026): so empresa do
+      // segmento; agregados sem nome de cliente/lote/pallet/endereco.
+      logistica: segmentoEmpresa(empresa.id) === 'logistica_armazens'
+        ? lerSegmentoNovo('logistica_armazens', empresa.id) : null,
+      // Tesouraria/caixas da propria empresa (saldo e status, sem
+      // movimento individual) para o diagnostico refletir o caixa.
+      tesouraria: {
+        registros: daEmpresa(empresa.id, DB.tesouraria || []),
+        caixas: daEmpresa(empresa.id, DB.caixas || [])
+      }
     },
     hojeISO: hoje(),
     agoraISO: agora(),

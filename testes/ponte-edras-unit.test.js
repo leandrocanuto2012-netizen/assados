@@ -261,3 +261,49 @@ test('pessoas: estado vazio real = zeros reais e eNPS sem dados; sem recrutament
   assert.equal(ponte.montarDiagnostico({ ...base, dados: { recrutamento: 'x' } }).pessoas, null);
   assert.equal(ponte.montarDiagnostico({ ...base }).pessoas, null);
 });
+
+test('diagnóstico espelha logística e tesouraria agregadas, sem dado pessoal', () => {
+  const d = ponte.montarDiagnostico({
+    empresa: { id: 4, nome: 'Teste Logística' },
+    estado: { autorizado: true, autorizado_em: '2026-12-23T00:00:00.000Z' },
+    hojeISO: '2026-12-23', agoraISO: '2026-12-23T19:00:00.000Z',
+    dados: {
+      logistica: {
+        armazem_seco: [
+          { cliente: 'Cliente X', lote: 'L1', pallet: 'P1', quantidade: 12, status: 'Armazenado' },
+          { cliente: 'Cliente X', quantidade: 5, status: 'Expedido' }
+        ],
+        frio_sensivel: [{ quantidade: 3, status: 'Armazenado' }],
+        etiquetas_entrada: [{}], notas_movimentacao: [{}, {}],
+        conferencias_saida: [{}], conferencias_estoque: [], inventarios_estoque: [{}],
+        cobrancas_movimentacao: [{ status: 'Confirmada', valor_total: 80 }, { status: 'Prevista', valor_total: 999 }],
+        faturamentos_cliente: [
+          { cliente: 'Cliente X', status: 'Faturada', valor_total: 660, movimentacao_valor: 100, transporte_valor: 250, armazenamento_valor: 300, periodo: '2026-12', data_hora_faturamento: '2026-12-22T20:00:00.000Z' },
+          { status: 'Prévia', valor_total: 999, periodo: '2026-12' }
+        ]
+      },
+      tesouraria: {
+        registros: [{ data: '2026-12-23', status: 'aberta', saldo_atual: 1234.5 }],
+        caixas: [{ status: 'aberto', saldo_atual: 200 }, { status: 'fechado', saldo_atual: 50 }]
+      }
+    }
+  });
+  assert.equal(d.logistica.armazem_seco.armazenadas, 1);
+  assert.equal(d.logistica.armazem_seco.quantidade_armazenada, 12);
+  assert.equal(d.logistica.armazem_seco.expedidas, 1);
+  assert.equal(d.logistica.frio_sensivel.quantidade_armazenada, 3);
+  assert.deepEqual(d.logistica.cobrancas_confirmadas, { qtd: 1, valor: 80 });
+  assert.equal(d.logistica.faturamento_cliente.mes_atual_total, 660);
+  assert.equal(d.logistica.faturamento_cliente.mes_atual_movimentacao, 100);
+  assert.equal(d.logistica.faturamento_cliente.mes_atual_transporte, 250);
+  assert.equal(d.logistica.faturamento_cliente.mes_atual_armazenamento, 300);
+  assert.equal(d.tesouraria.hoje_status, 'aberta');
+  assert.equal(d.tesouraria.saldo_atual, 1234.5);
+  assert.equal(d.tesouraria.caixas_abertos_qtd, 1);
+  const texto = JSON.stringify(d);
+  assert.ok(!texto.includes('Cliente X') && !texto.includes('L1') && !texto.includes('P1'), 'sem cliente/lote/pallet no espelho');
+  // Sem fonte, bloco null — nunca zero inventado.
+  const sem = ponte.montarDiagnostico({ empresa: { id: 1 }, estado: { autorizado: true }, hojeISO: '2026-12-23', agoraISO: 'x', dados: {} });
+  assert.equal(sem.logistica, null);
+  assert.equal(sem.tesouraria, null);
+});

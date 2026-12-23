@@ -54,6 +54,10 @@ test('logistica e armazens: seco, frio, Anvisa e Detran com validacao honesta', 
   assert.ok(srv.includes("salvarJSONConfig('segmento_' + segmento, dados, empresaIdDe(req), ['audit_log', 'contas', 'notas_fiscais', 'gestao_lancamentos_contabeis', 'estoque', 'produtos'])"),'faturamento confirma so tabelas tocadas, sem falso 503 das 95');
   const criar=fs.readFileSync(path.join(RAIZ,'public','criar-conta.html'),'utf8');
   assert.ok(criar.includes('value="logistica_armazens"'));
+  // Site publico do ERP anuncia o segmento sem promessa de conformidade.
+  const site=fs.readFileSync(path.join(RAIZ,'public','erp.html'),'utf8');
+  for(const trecho of ['Logística e Armazéns','onde está a carga do cliente','frio sensível','sem atestar conformidade','faturamento do cliente separa movimentação, transporte e armazenamento'])
+    assert.ok(site.includes(trecho),'site ERP sem: '+trecho);
 
   const emp=await empresa('Logistica Teste Ltda','ADM-LOGARM','logistica_armazens');
   const concluir=await api('/api/primeiro-acesso/concluir',{method:'POST',token:emp.token,body:{segmento:'logistica_armazens',usar_padrao:true}});

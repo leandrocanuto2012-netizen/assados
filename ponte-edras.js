@@ -500,6 +500,85 @@ function montarTributos({ empresa, dados, competencia, base, baseFonte }) {
   };
 }
 
+
+// ---------------------------------------------------------------------------
+// Logistica e Armazens + Tesouraria (espelho autorizado, 23/12/2026)
+// Agregados do segmento logistica_armazens e do caixa/tesouraria para o
+// EDRAS enxergar a operacao logistica sem dado pessoal: contagens e
+// somas por colecao, faturamento do cliente separado em movimentacao/
+// transporte/armazenamento e saldo da tesouraria/caixas. Nome de cliente,
+// lote, pallet e endereco NAO saem daqui. Sem fonte (empresa de outro
+// segmento), o bloco e null — nunca zero inventado.
+function montarLogistica(dadosLog, fim, dia) {
+  if (!dadosLog || typeof dadosLog !== 'object' || Array.isArray(dadosLog)) return null;
+  const lista = (c) => Array.isArray(dadosLog[c]) ? dadosLog[c].filter(r => r && typeof r === 'object') : [];
+  const num = (v) => { const n = Number(String(v ?? '').replace(',', '.')); return Number.isFinite(n) ? n : 0; };
+  const norm = (v) => String(v || '').trim().toUpperCase();
+  const cargas = (colecao) => {
+    const regs = lista(colecao);
+    const ativas = regs.filter(r => !['EXPEDIDO', 'RETIRADO', 'CANCELADO'].includes(norm(r.status)));
+    return {
+      registros: regs.length,
+      armazenadas: ativas.length,
+      quantidade_armazenada: arred2(ativas.reduce((t, r) => t + num(r.quantidade), 0)),
+      expedidas: regs.filter(r => ['EXPEDIDO', 'RETIRADO'].includes(norm(r.status))).length
+    };
+  };
+  const inicioMes = String(fim).slice(0, 8) + '01';
+  const faturamentos = lista('faturamentos_cliente')
+    .filter(f => ['CONFIRMADA', 'FATURADA'].includes(norm(f.status)));
+  const fatMes = faturamentos.filter(f => {
+    const d = dia(f.data_hora_faturamento || f.criado_em) || (String(f.periodo || '') + '-01');
+    return d >= inicioMes && d <= fim;
+  });
+  const somaFat = (regs, campo) => arred2(regs.reduce((t, f) => t + num(f[campo]), 0));
+  const cobrancas = lista('cobrancas_movimentacao')
+    .filter(c => ['CONFIRMADA', 'FATURADA'].includes(norm(c.status)));
+  const confSaida = lista('conferencias_saida');
+  return {
+    segmento: 'logistica_armazens',
+    armazem_seco: cargas('armazem_seco'),
+    frio_sensivel: cargas('frio_sensivel'),
+    etiquetas_entrada_qtd: lista('etiquetas_entrada').length,
+    notas_movimentacao_qtd: lista('notas_movimentacao').length,
+    conferencias_estoque_qtd: lista('conferencias_estoque').length,
+    conferencias_saida_qtd: confSaida.length,
+    inventarios_qtd: lista('inventarios_estoque').length,
+    cobrancas_confirmadas: {
+      qtd: cobrancas.length,
+      valor: arred2(cobrancas.reduce((t, c) => t + num(c.valor_total ?? c.valor), 0))
+    },
+    faturamento_cliente: {
+      qtd: faturamentos.length,
+      total: somaFat(faturamentos, 'valor_total'),
+      mes_atual_qtd: fatMes.length,
+      mes_atual_total: somaFat(fatMes, 'valor_total'),
+      mes_atual_movimentacao: somaFat(fatMes, 'movimentacao_valor'),
+      mes_atual_transporte: somaFat(fatMes, 'transporte_valor'),
+      mes_atual_armazenamento: somaFat(fatMes, 'armazenamento_valor')
+    }
+  };
+}
+
+function montarTesouraria(dadosTes, fim, dia) {
+  if (!dadosTes || typeof dadosTes !== 'object' || Array.isArray(dadosTes)) return null;
+  const registros = Array.isArray(dadosTes.registros) ? dadosTes.registros.filter(r => r && typeof r === 'object') : [];
+  const caixas = Array.isArray(dadosTes.caixas) ? dadosTes.caixas.filter(r => r && typeof r === 'object') : [];
+  const norm = (v) => String(v || '').trim().toLowerCase();
+  const deHoje = registros.filter(r => dia(r.data) === fim);
+  const abertaHoje = deHoje.find(r => norm(r.status) === 'aberta') || null;
+  const ultima = registros.slice().sort((a, b) => String(b.data || '').localeCompare(String(a.data || '')))[0] || null;
+  const caixasAbertos = caixas.filter(c => norm(c.status) === 'aberto');
+  return {
+    hoje_status: abertaHoje ? 'aberta' : (deHoje.length ? 'fechada' : 'sem_registro_hoje'),
+    saldo_atual: abertaHoje ? arred2(Number(abertaHoje.saldo_atual) || 0)
+      : (ultima ? arred2(Number(ultima.saldo_atual) || 0) : null),
+    saldo_referencia_data: abertaHoje ? fim : (ultima ? dia(ultima.data) || null : null),
+    caixas_abertos_qtd: caixasAbertos.length,
+    caixas_abertos_saldo: arred2(caixasAbertos.reduce((t, c) => t + (Number(c.saldo_atual) || 0), 0))
+  };
+}
+
 function montarDiagnostico({ empresa, estado, dados, hojeISO, agoraISO, dataSP }) {
   // Data pura (AAAA-MM-DD, ex.: vencimento da conta) já é o dia de
   // parede: passar pelo dataSP a deslocaria para o dia anterior
@@ -639,6 +718,8 @@ function montarDiagnostico({ empresa, estado, dados, hojeISO, agoraISO, dataSP }
     },
     clientes: { ativos_qtd: clientesAtivos },
     tributos,
+    logistica: montarLogistica(dados && dados.logistica, fim, dia),
+    tesouraria: montarTesouraria(dados && dados.tesouraria, fim, dia),
     pessoas: montarPessoas(dados && dados.recrutamento, fim, dia, dados && dados.agp, dados && dados.lideranca),
     acessos: montarAcessos(dados && dados.acessos, fim, dia),
     suporte_master: montarSuporteMaster(dados && dados.suporte_master),
@@ -866,6 +947,8 @@ module.exports = {
   estadoEcossistema,
   registrarLeitura,
   montarDiagnostico,
+  montarLogistica,
+  montarTesouraria,
   montarTributos,
   montarMovimentacoes,
   montarAcessos,
