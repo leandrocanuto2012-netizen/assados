@@ -348,3 +348,16 @@ test('logistica: impressao do faturamento A4 ABNT com marca dagua e selo', () =>
   assert.match(html, /Responsável pelo faturamento/);
   assert.match(html, /counter\(page\)/);
 });
+
+test('logistica: WMS bonito com margens, tabela legivel e cartao no estreito', () => {
+  const html = fs.readFileSync(path.join(RAIZ, 'public/dashboard.html'), 'utf8');
+  assert.match(html, /\.wms-pagina\{max-width:1280px;margin:0 auto\}/);
+  assert.match(html, /\.wms-busca\{display:grid;grid-template-columns:minmax\(260px,1fr\) auto auto auto;gap:12px/);
+  assert.match(html, /table\.wms-tabela\{[^}]*min-width:1020px/);
+  assert.match(html, /\.wms-tabela td\{padding:15px 16px/);
+  assert.match(html, /@media\(max-width:900px\)\{[\s\S]*?\.wms-tabela tr\{display:grid/);
+  assert.match(html, /data-rotulo="Onde está"/);
+  assert.match(html, /function wmsEnderecoResumo/);
+  assert.match(html, /function wmsDataBR/);
+  assert.match(html, /wms-conf-grade/);
+});

@@ -388,6 +388,53 @@ aside.sidebar{padding-bottom:64px}
 body.master-geral .sidebar .menu-group:not([data-menu-master]), body.master-geral .nav-menu, body.master-geral [data-menu-operacional], body.master-geral #pdvUserNav, body.master-geral .top-icon, body.master-geral #meetingDock{display:none!important}
 .sidebar .menu-group[data-menu-master]{display:none}
 body.master-geral .sidebar .menu-group[data-menu-master]{display:block}
+
+/* WMS onde esta a carga (Leandro 23/12): respiro, tabela legivel,
+   sem corte a direita; no estreito vira cartao por carga. */
+.wms-pagina{max-width:1280px;margin:0 auto}
+.wms-pagina .card{padding:22px 24px;margin-bottom:18px}
+.wms-busca{display:grid;grid-template-columns:minmax(260px,1fr) auto auto auto;gap:12px;align-items:center}
+.wms-busca input{width:100%;min-height:46px;padding:12px 14px;border:1px solid var(--border);border-radius:10px;font-size:14px;background:#fff}
+.wms-busca .btn{min-height:46px;padding:11px 18px;white-space:nowrap}
+.wms-cabecalho{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.wms-cabecalho .card-title{margin:0}
+.wms-contagem{color:var(--muted);font-size:13px;font-weight:600}
+.wms-tabela-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:12px}
+table.wms-tabela{width:100%;min-width:1020px;border-collapse:collapse;font-size:13.5px}
+.wms-tabela th{text-align:left;padding:13px 16px;background:#f6f8fb;color:#5b6b7f;font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;border-bottom:1px solid var(--border);white-space:nowrap}
+.wms-tabela td{padding:15px 16px;border-bottom:1px solid #edf0f4;vertical-align:top;line-height:1.45;overflow-wrap:break-word}
+.wms-tabela tbody tr:nth-child(even) td{background:#fbfcfe}
+.wms-tabela tbody tr:hover td{background:#f3f7ff}
+.wms-tabela tbody tr:last-child td{border-bottom:none}
+.wms-cliente{font-weight:700;color:#101827}
+.wms-produto{font-weight:600}
+.wms-secundario{display:block;margin-top:3px;color:var(--muted);font-size:12.5px}
+.wms-endereco{font-weight:700;color:#1e3a5f;line-height:1.5}
+.wms-qtd{font-weight:800;font-size:15px;white-space:nowrap}
+.wms-selo{display:inline-block;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap;background:#e8eefc;color:#1e40af}
+.wms-selo.frio{background:#e0f2fe;color:#075985}
+.wms-selo.expedido{background:#fef3c7;color:#92400e}
+.wms-data{white-space:nowrap;font-variant-numeric:tabular-nums}
+.wms-conf-grade{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:14px;margin-top:16px}
+.wms-conf-grade .form-group label{display:block;margin-bottom:6px;font-size:13px;font-weight:600}
+.wms-conf-grade input,.wms-conf-grade select{width:100%;min-height:44px;padding:10px 12px;border:1px solid var(--border);border-radius:9px;background:#fff;font-size:14px}
+.wms-conf-acoes{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:18px}
+.wms-conf-item{padding:14px 16px;border:1px solid #edf0f4;border-radius:12px;margin-top:10px;line-height:1.55;background:#fbfcfe}
+@media(max-width:900px){
+  .wms-pagina .card{padding:18px 16px}
+  .wms-busca{grid-template-columns:1fr 1fr}
+  .wms-busca input{grid-column:1/-1}
+  .wms-busca .btn{width:100%}
+  .wms-tabela-wrap{overflow:visible;border:none}
+  table.wms-tabela{min-width:0}
+  .wms-tabela thead{display:none}
+  .wms-tabela tbody{display:grid;gap:14px}
+  .wms-tabela tr{display:grid;grid-template-columns:1fr 1fr;gap:10px 16px;padding:16px;border:1px solid var(--border);border-radius:14px;background:#fff;box-shadow:var(--shadow)}
+  .wms-tabela td{display:block;padding:0;border:none;background:transparent!important}
+  .wms-tabela td::before{content:attr(data-rotulo);display:block;margin-bottom:3px;color:#71839a;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+  .wms-tabela td.wms-largo{grid-column:1/-1}
+}
+@media(max-width:520px){.wms-busca{grid-template-columns:1fr}.wms-tabela tr{grid-template-columns:1fr}}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
 <style id="modulos-css">
@@ -7551,21 +7598,47 @@ async function checklistEvento(id){ window.open('/api/checklists/imprimir/evento
 // o que o usuário pode ver — matriz/ADM vê o total e todas as unidades,
 // a filial vê só o estoque da própria unidade.
 
+function wmsEnderecoResumo(valor){
+  const partes=String(valor||'').split('·').map(x=>x.trim()).filter(Boolean);
+  const vistos=[]; const saida=[];
+  for(const parte of partes){
+    const chave=parte.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/predio\/modulo/g,'predio').replace(/[^a-z0-9]+/g,' ').trim();
+    if(vistos.some(v=>v===chave||v.includes(chave)||chave.includes(v))) continue;
+    vistos.push(chave); saida.push(parte.replace(/Prédio\/módulo/i,'Prédio'));
+  }
+  return saida.join(' · ')||'Endereço não informado';
+}
+function wmsDataBR(valor){
+  if(!valor) return '—';
+  const texto=String(valor);
+  const m=texto.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/);
+  if(m) return m[3]+'/'+m[2]+'/'+m[1]+(m[4]?' '+m[4]+':'+m[5]:'');
+  const d=new Date(texto);
+  return isNaN(d)?texto:d.toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
+}
 async function renderEstoqueWms(){
   if (empresaSegmento !== 'logistica_armazens') return renderEstoque();
   const c=document.getElementById('content');
-  c.innerHTML=`<h1 class="page-title">Estoque / WMS — onde está a carga</h1><p class="page-sub">Estoque · Logística e Armazéns: busque por cliente, produto, lote, pallet ou endereço (rua/prédio/nível/posição).</p>
-    <div class="card"><div style="display:flex;gap:8px;flex-wrap:wrap"><input id="wmsBusca" placeholder="Cliente, produto, lote, pallet ou endereço" style="flex:1;min-width:240px;padding:12px;border:1px solid var(--border);border-radius:10px"><button class="btn btn-primary" onclick="wmsBuscarCarga()">Buscar carga</button><button class="btn btn-secondary" onclick="showView('logarm-seco')">Armazém seco</button><button class="btn btn-secondary" onclick="showView('logarm-frio')">Frio sensível</button></div></div>
+  const campo=(id,rotulo,extra)=>'<div class="form-group"><label for="'+id+'">'+rotulo+'</label>'+extra+'</div>';
+  c.innerHTML=`<div class="wms-pagina"><h1 class="page-title">Estoque / WMS — onde está a carga</h1><p class="page-sub">Estoque · Logística e Armazéns: busque por cliente, produto, lote, pallet ou endereço (rua/prédio/nível/posição).</p>
+    <div class="card"><div class="wms-busca"><input id="wmsBusca" placeholder="Cliente, produto, lote, pallet ou endereço" aria-label="Buscar carga"><button class="btn btn-primary" onclick="wmsBuscarCarga()">Buscar carga</button><button class="btn btn-secondary" onclick="showView('logarm-seco')">Armazém seco</button><button class="btn btn-secondary" onclick="showView('logarm-frio')">Frio sensível</button></div></div>
     <div class="card" id="wmsCargas"><div class="empty-state"><p>Carregando cargas...</p></div></div>
-    <div class="card"><div class="card-title">Conferência de estoque</div><p class="page-sub">Conferência cega ou por endereço. Divergência é calculada no servidor e não ajusta estoque sozinha.</p>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px">
-        <input id="confCliente" placeholder="Cliente / dono da carga"><input id="confProduto" placeholder="Produto / mercadoria"><input id="confLote" placeholder="Lote"><input id="confPallet" placeholder="Pallet / etiqueta">
-        <input id="confEndereco" placeholder="Endereço WMS rua/prédio/nível/posição"><select id="confTipo"><option>Armazém seco</option><option>Frio sensível</option></select>
-        <select id="confModo"><option>Cega</option><option>Por endereço</option><option>Por cliente</option></select>
-        <input id="confSistema" type="number" min="0" step="any" placeholder="Qtd no sistema"><input id="confContada" type="number" min="0" step="any" placeholder="Qtd contada">
-        <input id="confData" type="date"><input id="confConferente" placeholder="Conferente"><input id="confSenha" type="password" placeholder="Sua senha para salvar">
-      </div><button class="btn btn-primary" style="margin-top:10px" onclick="wmsSalvarConferencia()">Registrar conferência</button><div id="confResultado" style="margin-top:8px"></div></div>
-    <div class="card" id="wmsConferencias"></div>`;
+    <div class="card"><div class="card-title">Conferência de estoque</div><p class="page-sub" style="margin-bottom:0">Conferência cega ou por endereço. Divergência é calculada no servidor e não ajusta estoque sozinha.</p>
+      <div class="wms-conf-grade">
+        ${campo('confCliente','Cliente / dono da carga','<input id="confCliente" placeholder="Nome do cliente">')}
+        ${campo('confProduto','Produto / mercadoria','<input id="confProduto" placeholder="Produto">')}
+        ${campo('confLote','Lote','<input id="confLote" placeholder="Lote">')}
+        ${campo('confPallet','Pallet / etiqueta','<input id="confPallet" placeholder="Pallet">')}
+        ${campo('confEndereco','Endereço WMS','<input id="confEndereco" placeholder="Rua / prédio / nível / posição">')}
+        ${campo('confTipo','Tipo de armazenagem','<select id="confTipo"><option>Armazém seco</option><option>Frio sensível</option></select>')}
+        ${campo('confModo','Modo de conferência','<select id="confModo"><option>Cega</option><option>Por endereço</option><option>Por cliente</option></select>')}
+        ${campo('confSistema','Qtd no sistema','<input id="confSistema" type="number" min="0" step="any" placeholder="0">')}
+        ${campo('confContada','Qtd contada','<input id="confContada" type="number" min="0" step="any" placeholder="0">')}
+        ${campo('confData','Data da conferência','<input id="confData" type="date">')}
+        ${campo('confConferente','Conferente','<input id="confConferente" placeholder="Nome do conferente">')}
+        ${campo('confSenha','Sua senha para salvar','<input id="confSenha" type="password" placeholder="Senha">')}
+      </div><div class="wms-conf-acoes"><button class="btn btn-primary" onclick="wmsSalvarConferencia()">Registrar conferência</button><div id="confResultado"></div></div></div>
+    <div class="card" id="wmsConferencias"></div></div>`;
   document.getElementById('wmsBusca').addEventListener('keydown',e=>{if(e.key==='Enter')wmsBuscarCarga();});
   wmsBuscarCarga();
 }
@@ -7575,9 +7648,27 @@ async function wmsBuscarCarga(){
   const box=document.getElementById('wmsCargas'); if(!box)return;
   if(r.erro){box.innerHTML='<div class="empty-state"><p>'+escaparHtmlIntegracao(r.erro)+'</p></div>';return;}
   const cargas=r.cargas||[];
-  box.innerHTML='<div class="card-title">Cargas localizadas: '+cargas.length+'</div>'+(cargas.length?'<div style="overflow:auto"><table class="table"><thead><tr><th>Cliente</th><th>Produto</th><th>Lote/validade</th><th>Qtd</th><th>Onde está</th><th>Tipo/status</th><th>Entrada/movimentação</th></tr></thead><tbody>'+cargas.map(x=>'<tr><td>'+escaparHtmlIntegracao(x.cliente||'—')+'</td><td>'+escaparHtmlIntegracao(x.produto||'—')+'</td><td>'+escaparHtmlIntegracao((x.lote||'—')+(x.validade?' · '+x.validade:''))+'</td><td>'+escaparHtmlIntegracao(String(x.quantidade==null?'—':x.quantidade)+' '+(x.unidade_medida||''))+'</td><td><strong>'+escaparHtmlIntegracao(x.endereco_wms||'Endereço não informado')+'</strong></td><td>'+escaparHtmlIntegracao((x.tipo_armazenagem||'')+(x.status?' · '+x.status:''))+'</td><td>'+escaparHtmlIntegracao((x.entrada||'—')+(x.ultima_movimentacao?' · '+String(x.ultima_movimentacao).slice(0,10):''))+'</td></tr>').join('')+'</tbody></table></div>':'<div class="empty-state"><p>Nenhuma carga encontrada para essa busca. Sem dado inventado: confira cliente/produto/lote/pallet/endereço ou cadastre em Armazém seco/Frio sensível.</p></div>');
+  const linha=x=>{
+    const tipo=String(x.tipo_armazenagem||'Armazém seco');
+    const status=String(x.status||'Armazenado');
+    const classe=/frio/i.test(tipo)?'wms-selo frio':(/exped/i.test(status)?'wms-selo expedido':'wms-selo');
+    return '<tr>'
+      +'<td data-rotulo="Cliente"><span class="wms-cliente">'+escaparHtmlIntegracao(x.cliente||'—')+'</span></td>'
+      +'<td data-rotulo="Produto"><span class="wms-produto">'+escaparHtmlIntegracao(x.produto||'—')+'</span></td>'
+      +'<td data-rotulo="Lote / validade">'+escaparHtmlIntegracao(x.lote||'—')+(x.validade?'<span class="wms-secundario">Validade '+escaparHtmlIntegracao(wmsDataBR(x.validade))+'</span>':'')+'</td>'
+      +'<td data-rotulo="Quantidade"><span class="wms-qtd">'+escaparHtmlIntegracao(String(x.quantidade==null?'—':x.quantidade))+'</span>'+(x.unidade_medida?'<span class="wms-secundario">'+escaparHtmlIntegracao(x.unidade_medida)+'</span>':'')+'</td>'
+      +'<td data-rotulo="Onde está" class="wms-largo"><span class="wms-endereco">'+escaparHtmlIntegracao(wmsEnderecoResumo(x.endereco_wms))+'</span></td>'
+      +'<td data-rotulo="Tipo / status"><span class="'+classe+'">'+escaparHtmlIntegracao(tipo)+'</span><span class="wms-secundario">'+escaparHtmlIntegracao(status)+'</span></td>'
+      +'<td data-rotulo="Entrada / movimentação"><span class="wms-data">'+escaparHtmlIntegracao(wmsDataBR(x.entrada))+'</span>'+(x.ultima_movimentacao?'<span class="wms-secundario wms-data">Última: '+escaparHtmlIntegracao(wmsDataBR(x.ultima_movimentacao))+'</span>':'')+'</td>'
+      +'</tr>';
+  };
+  box.innerHTML='<div class="wms-cabecalho"><div class="card-title">Cargas localizadas</div><span class="wms-contagem">'+cargas.length+(cargas.length===1?' carga':' cargas')+'</span></div>'
+    +(cargas.length?'<div class="wms-tabela-wrap"><table class="wms-tabela"><thead><tr><th>Cliente</th><th>Produto</th><th>Lote / validade</th><th>Qtd</th><th>Onde está</th><th>Tipo / status</th><th>Entrada / movimentação</th></tr></thead><tbody>'+cargas.map(linha).join('')+'</tbody></table></div>'
+      :'<div class="empty-state"><p>Nenhuma carga encontrada para essa busca. Sem dado inventado: confira cliente/produto/lote/pallet/endereço ou cadastre em Armazém seco/Frio sensível.</p></div>');
   const confs=r.conferencias||[]; const cb=document.getElementById('wmsConferencias');
-  if(cb)cb.innerHTML='<div class="card-title">Conferências registradas: '+confs.length+'</div>'+(confs.length?confs.slice(-20).reverse().map(x=>'<p><strong>'+escaparHtmlIntegracao(x.cliente||'')+' · '+escaparHtmlIntegracao(x.nome||'')+'</strong> — '+escaparHtmlIntegracao(x.endereco_wms||'')+' · contado '+escaparHtmlIntegracao(String(x.quantidade_contada))+' x sistema '+escaparHtmlIntegracao(String(x.quantidade_sistema))+' · '+escaparHtmlIntegracao(x.resultado_conferencia||x.status||'')+'</p>').join(''):'<p class="muted">Nenhuma conferência registrada para essa busca.</p>');
+  if(cb)cb.innerHTML='<div class="wms-cabecalho"><div class="card-title">Conferências registradas</div><span class="wms-contagem">'+confs.length+'</span></div>'
+    +(confs.length?confs.slice(-20).reverse().map(x=>'<div class="wms-conf-item"><strong>'+escaparHtmlIntegracao(x.cliente||'')+' · '+escaparHtmlIntegracao(x.nome||'')+'</strong><span class="wms-secundario">'+escaparHtmlIntegracao(wmsEnderecoResumo(x.endereco_wms))+' · contado '+escaparHtmlIntegracao(String(x.quantidade_contada))+' x sistema '+escaparHtmlIntegracao(String(x.quantidade_sistema))+'</span>'+escaparHtmlIntegracao(x.resultado_conferencia||x.status||'')+'</div>').join('')
+      :'<p class="muted">Nenhuma conferência registrada para essa busca.</p>');
 }
 async function wmsSalvarConferencia(){
   const v=id=>(document.getElementById(id)||{}).value||'';
