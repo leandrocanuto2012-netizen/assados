@@ -44,6 +44,7 @@ const modulosDependencias = require('./modulos-dependencias');
 const dominioLoja = require('./dominio-loja');
 const fiscalReforma = require('./fiscal-reforma');
 const integracoesFiscais = require('./integracoes-fiscais');
+const integracaoIfood = require('./integracao-ifood');
 const funcionarioEmail = require('./funcionario-email');
 let nodemailer, XLSX, docx;
 try { nodemailer = require('nodemailer'); } catch(e) { console.log('nodemailer não instalado - email desativado'); }
@@ -218,7 +219,10 @@ app.use((req, res, next) => {
   }
   next();
 });
-app.use(bodyParser.json({ limit: '15mb' }));
+app.use(bodyParser.json({ limit: '15mb', verify: (req, res, buf) => {
+  // Webhook iFood: assinatura HMAC é sobre os bytes crus do corpo.
+  if (req.path === '/api/ifood/webhook') req.rawBody = Buffer.from(buf);
+} }));
 
 // ===== ANTI-XSS ARMAZENADO (2026-12-12) =====
 // Diagnóstico reproduziu nome de produto/cliente com <script>/<img onerror>
@@ -228,7 +232,7 @@ app.use(bodyParser.json({ limit: '15mb' }));
 // de imagem/arquivo (data URI) não são tocados. A segunda camada é o
 // sanitizador de innerHTML no front (dashboard/loja), que neutraliza
 // registros antigos já gravados com script.
-const CAMPOS_SEM_SANITIZAR = /senha|password|foto|logo|imagem|avatar|assinatura|base64|data_uri|qr_code|token|segredo|access_key|api_key/i;
+const CAMPOS_SEM_SANITIZAR = /senha|password|foto|logo|imagem|avatar|assinatura|base64|data_uri|qr_code|token|segredo|secret|access_key|api_key/i;
 function removerTagsHtml(texto) {
   return String(texto)
     .replace(/<!--[\s\S]*?-->/g, '')
@@ -24572,24 +24576,362 @@ app.get('/api/boletos/imprimir/:id', (req, res) => {
   res.json({ boleto: b, linha_digitavel: b.linha_digitavel || null });
 });
 
-// ===== IFOOD =====
-app.get('/api/ifood/status', (req, res) => {
-  const cfg = DB.ifood_config || { conectado: false };
-  const pedidos = daEmpresa(req, DB.pedidos_site || []).filter(p => p.origem === 'ifood').slice(-20).reverse();
+// ===== IFOOD (integração real, 23/12/2026) =====
+// Fluxo do dono, igual ao fiscal: campo pronto -> cliente preenche
+// Client ID/Secret/Merchant -> "Testar comunicação" -> só após resposta
+// real do iFood o status vira conectado. Salvar nunca conecta sozinho
+// e taxa não é inventada. Credencial por empresa em
+// configuracoes_sistema (chave 'ifood_estado'), segredos cifrados
+// (AES-256-GCM, mesmo material do certificado A1) e nunca devolvidos.
+// O legado global DB.ifood_config (flag "conectado" sem prova) é
+// ignorado: não dá para atribuir com segurança a uma empresa.
+function ifoodEstado(empresaId) {
+  try { return JSON.parse(configSistema('ifood_estado', empresaId) || '{}') || {}; } catch (e) { return {}; }
+}
+function salvarIfoodEstado(empresaId, estado) {
+  salvarConfigSistema('ifood_estado', JSON.stringify(estado), empresaId);
+  saveDB(['configuracoes_sistema']);
+}
+function ifoodCredencial(estado) {
+  return {
+    client_id: decifrarA1(estado.client_id_cifrado || ''),
+    client_secret: decifrarA1(estado.client_secret_cifrado || ''),
+    merchant_id: String(estado.merchant_id || '')
+  };
+}
+function ifoodPreenchido(estado) {
+  const c = ifoodCredencial(estado);
+  return !!(c.client_id && c.client_secret && c.merchant_id);
+}
+function ifoodStatusDe(estado) {
+  if (!ifoodPreenchido(estado)) return 'aguardando_preenchimento';
+  if (estado.teste && estado.teste.ok) return 'conectado';
+  if (estado.teste && estado.teste.ok === false) return 'erro_teste';
+  return 'aguardando_teste';
+}
+const IFOOD_ROTULO_STATUS = {
+  aguardando_preenchimento: 'Aguardando preenchimento pelo cliente',
+  aguardando_teste: 'Aguardando teste de comunicação',
+  erro_teste: 'Teste de comunicação falhou',
+  conectado: 'Conectado (teste real aprovado)'
+};
+function ifoodPublico(empresaId) {
+  const estado = ifoodEstado(empresaId);
+  const status = ifoodStatusDe(estado);
+  const pedidos = daEmpresa(empresaId, DB.pedidos_site || []).filter(p => p.origem === 'ifood');
   const hojeStr = hoje();
-  res.json({
-    conectado: cfg.conectado || false,
-    pedidos_hoje: pedidos.filter(p => dataSP(p.data) === hojeStr).length,
-    valor_hoje: pedidos.filter(p => dataSP(p.data) === hojeStr).reduce((s,p) => s + Number(p.total || 0), 0),
-    taxa_media: 12,
-    pedidos
-  });
+  const deHoje = pedidos.filter(p => dataSP(p.data) === hojeStr);
+  return {
+    sucesso: true,
+    status, rotulo_status: IFOOD_ROTULO_STATUS[status],
+    conectado: status === 'conectado',
+    ambiente: estado.ambiente === 'producao' ? 'producao' : 'sandbox',
+    client_id_mascara: mascararClientId(decifrarA1(estado.client_id_cifrado || '')),
+    client_id_preenchido: !!decifrarA1(estado.client_id_cifrado || ''),
+    client_secret_preenchido: !!decifrarA1(estado.client_secret_cifrado || ''),
+    merchant_id: estado.merchant_id || '',
+    merchant_nome: estado.merchant_nome || '',
+    status_loja: estado.status_loja || null,
+    teste: estado.teste || null,
+    ultimo_polling: estado.ultimo_polling || null,
+    ultimo_evento: estado.ultimo_evento || null,
+    pedidos_hoje: deHoje.length,
+    valor_hoje: arred2(deHoje.reduce((s, p) => s + Number(p.total || 0), 0)),
+    pedidos: pedidos.slice(-20).reverse()
+  };
+}
+function podeConfigurarIfood(req) {
+  const u = req.usuario || {};
+  if (u.master === true || ehAdminTotal(u)) return true;
+  const role = String(u.role || u.cargo || '').trim().toLowerCase();
+  return ['admin', 'adm', 'administrador', 'administrador geral', 'gerente', 'financeiro'].includes(role)
+    || Number(u.nivel_permissao || 0) >= 6;
+}
+function exigirConfigIfood(req, res) {
+  if (podeConfigurarIfood(req)) return true;
+  res.status(403).json({ sucesso: false, erro: 'Configurar/testar o iFood é só do ADM, gerente ou financeiro. Operacional opera o pedido em Pedidos / iFood.' });
+  return false;
+}
+function clienteIfoodEmpresa(empresaId) {
+  // Transporte mock só em teste local (nunca por campo da tela).
+  const transporte = global.__IFOOD_TRANSPORTE_TESTE || null;
+  return integracaoIfood.criarClienteIfood(transporte ? { transporte } : {});
+}
+function erroIfoodResposta(res, e) {
+  const status = Number(e && e.status) || 502;
+  return res.status(status).json({ sucesso: false, pendente: status === 409, codigo: (e && e.codigo) || 'ifood_erro', erro: String((e && e.message) || e).slice(0, 300) });
+}
+
+// Cria/atualiza o pedido interno a partir do pedido iFood, sem
+// duplicar: chave natural empresa + origem ifood + ifood_order_id.
+// Status interno nunca regride (exceto cancelamento/conclusão reais).
+function gravarPedidoIfood(empresaId, normalizado, evento) {
+  DB.pedidos_site = DB.pedidos_site || [];
+  let pedido = DB.pedidos_site.find(p => Number(p.empresa_id || EMPRESA_PADRAO) === Number(empresaId)
+    && p.origem === 'ifood' && String(p.ifood_order_id || '') === normalizado.ifood_order_id);
+  const criado = !pedido;
+  if (!pedido) {
+    pedido = {
+      id: nextId('pedidos_site'), empresa_id: Number(empresaId), origem: 'ifood',
+      numero: normalizado.ifood_display_id ? 'iFood ' + normalizado.ifood_display_id : 'iFood ' + normalizado.ifood_order_id.slice(0, 8),
+      codigo: normalizado.ifood_display_id || normalizado.ifood_order_id,
+      status: normalizado.status_interno || 'SOLICITADO',
+      data: normalizado.criado_em_ifood || agora(), criado_em: agora(),
+      historico: [], ifood_eventos: [], nf_emitida: false
+    };
+    const matriz = daEmpresa(empresaId, DB.unidades || []).find(u => u.e_matriz || String(u.tipo || '').toLowerCase() === 'matriz')
+      || daEmpresa(empresaId, DB.unidades || [])[0];
+    if (matriz) pedido.unidade_id = matriz.id;
+    DB.pedidos_site.push(pedido);
+  }
+  pedido.ifood_order_id = normalizado.ifood_order_id;
+  pedido.ifood_display_id = normalizado.ifood_display_id || pedido.ifood_display_id || '';
+  pedido.ifood_merchant_id = normalizado.ifood_merchant_id || pedido.ifood_merchant_id || '';
+  pedido.ifood_status = normalizado.ifood_status;
+  pedido.cliente_nome = normalizado.cliente_nome;
+  pedido.telefone = normalizado.telefone || pedido.telefone || '';
+  pedido.email = normalizado.email || pedido.email || '';
+  pedido.tipo_entrega = normalizado.tipo_entrega;
+  pedido.endereco = normalizado.endereco || pedido.endereco || '';
+  pedido.observacao = normalizado.observacao || pedido.observacao || '';
+  if (normalizado.itens.length) pedido.itens = normalizado.itens;
+  if (normalizado.total > 0) pedido.total = arred2(normalizado.total);
+  if (normalizado.pagamento_ifood) pedido.pagamento_ifood = normalizado.pagamento_ifood;
+  pedido.atualizado_em = agora();
+  const novoInterno = normalizado.status_interno;
+  if (novoInterno && novoInterno !== pedido.status) {
+    const ordemAtual = integracaoIfood.ORDEM_STATUS_INTERNO[pedido.status] || 0;
+    const ordemNova = integracaoIfood.ORDEM_STATUS_INTERNO[novoInterno] || 0;
+    if (novoInterno === 'CANCELADO' || ordemNova >= ordemAtual) {
+      pedido.status = novoInterno;
+      pedido.historico = Array.isArray(pedido.historico) ? pedido.historico : [];
+      pedido.historico.push({ passo: novoInterno, em: agora(), origem: 'ifood', ifood_status: normalizado.ifood_status });
+    }
+  }
+  if (evento && evento.id) {
+    pedido.ifood_eventos = Array.isArray(pedido.ifood_eventos) ? pedido.ifood_eventos : [];
+    if (!pedido.ifood_eventos.some(e => String(e.id) === String(evento.id))) {
+      pedido.ifood_eventos.push({ id: String(evento.id), code: evento.code || '', fullCode: evento.fullCode || '', em: evento.createdAt || agora() });
+      pedido.ifood_eventos = pedido.ifood_eventos.slice(-50);
+    }
+  }
+  saveDB(['pedidos_site']);
+  return { pedido, criado };
+}
+
+// Processa um evento (polling ou webhook): consulta o pedido no iFood
+// e grava/atualiza sem duplicar. Devolve true só se processou — é o
+// que autoriza o acknowledgment no polling.
+async function processarEventoIfood(empresaId, evento) {
+  const orderId = String((evento && evento.orderId) || '');
+  if (!orderId) return false;
+  const estado = ifoodEstado(empresaId);
+  const cliente = clienteIfoodEmpresa(empresaId);
+  const pedidoApi = await cliente.consultarPedido(ifoodCredencial(estado), orderId);
+  const normalizado = integracaoIfood.normalizarPedidoIfood(pedidoApi, evento);
+  if (!normalizado.ifood_order_id) normalizado.ifood_order_id = orderId;
+  gravarPedidoIfood(empresaId, normalizado, evento);
+  const novoEstado = ifoodEstado(empresaId);
+  novoEstado.ultimo_evento = { id: String(evento.id || ''), code: evento.fullCode || evento.code || '', order_id: orderId, em: agora() };
+  salvarIfoodEstado(empresaId, novoEstado);
+  return true;
+}
+
+const ifoodPollingEmCurso = new Set();
+async function sincronizarIfood(empresaId) {
+  const estado = ifoodEstado(empresaId);
+  if (ifoodStatusDe(estado) !== 'conectado') {
+    throw new integracaoIfood.ErroIfood('iFood ainda não está conectado: preencha as credenciais e aprove no botão Testar comunicação antes de sincronizar.', 409, 'ifood_nao_conectado');
+  }
+  if (ifoodPollingEmCurso.has(Number(empresaId))) {
+    return { eventos: 0, processados: 0, ja_sincronizando: true };
+  }
+  ifoodPollingEmCurso.add(Number(empresaId));
+  try {
+    const cliente = clienteIfoodEmpresa(empresaId);
+    const credencial = ifoodCredencial(estado);
+    const eventos = await cliente.pollingEventos(credencial, 100);
+    const processadosIds = [];
+    let falhas = 0;
+    for (const evento of eventos) {
+      try {
+        if (await processarEventoIfood(empresaId, evento)) processadosIds.push(String(evento.id));
+        else falhas++;
+      } catch (e) { falhas++; }
+    }
+    // Acknowledgment só do que foi processado de verdade; o resto
+    // volta no próximo polling (nada se perde em silêncio).
+    if (processadosIds.length) await cliente.acknowledgment(credencial, processadosIds);
+    const novoEstado = ifoodEstado(empresaId);
+    novoEstado.ultimo_polling = { em: agora(), eventos: eventos.length, processados: processadosIds.length, falhas };
+    salvarIfoodEstado(empresaId, novoEstado);
+    return { eventos: eventos.length, processados: processadosIds.length, falhas };
+  } finally { ifoodPollingEmCurso.delete(Number(empresaId)); }
+}
+
+app.get('/api/ifood/status', (req, res) => {
+  if (!exigirConfigIfood(req, res)) return;
+  res.json(ifoodPublico(empresaIdDe(req)));
 });
 app.post('/api/ifood/configurar', (req, res) => {
-  DB.ifood_config = { ...req.body, conectado: req.body.ativo, configurado_em: agora() };
-  saveDB();
-  res.json({ sucesso: true });
+  if (!exigirConfigIfood(req, res)) return;
+  const empresaId = empresaIdDe(req);
+  const b = req.body || {};
+  const estado = ifoodEstado(empresaId);
+  const novo = { ...estado };
+  let mudouCredencial = false;
+  const guardarSegredo = (campoEntrada, campoEstado) => {
+    const valor = String(b[campoEntrada] || '').trim();
+    if (!valor) return true;
+    if (valor.length > 500) { res.status(400).json({ sucesso: false, erro: 'Credencial do iFood longa demais.' }); return false; }
+    const cifrado = cifrarA1(valor);
+    if (!cifrado) {
+      res.status(503).json({ sucesso: false, erro: 'Servidor sem material de cifra (FISCAL_A1_CHAVE/SUPABASE_KEY): credencial não foi guardada. Configure no Render e tente de novo.' });
+      return false;
+    }
+    if (decifrarA1(novo[campoEstado] || '') !== valor) mudouCredencial = true;
+    novo[campoEstado] = cifrado;
+    return true;
+  };
+  if (!guardarSegredo('client_id', 'client_id_cifrado')) return;
+  if (!guardarSegredo('client_secret', 'client_secret_cifrado')) return;
+  if (b.merchant_id !== undefined) {
+    const merchant = String(b.merchant_id || '').trim().slice(0, 100);
+    if (merchant !== String(novo.merchant_id || '')) mudouCredencial = true;
+    novo.merchant_id = merchant;
+  }
+  if (b.ambiente !== undefined) {
+    const ambiente = String(b.ambiente) === 'producao' ? 'producao' : 'sandbox';
+    if (ambiente !== novo.ambiente) mudouCredencial = true;
+    novo.ambiente = ambiente;
+  }
+  if (b.apagar === true) {
+    delete novo.client_id_cifrado; delete novo.client_secret_cifrado;
+    novo.merchant_id = ''; novo.merchant_nome = ''; novo.status_loja = null;
+    novo.teste = null; mudouCredencial = false;
+  }
+  // Trocar credencial/merchant derruba o "conectado": exige novo teste.
+  if (mudouCredencial) { novo.teste = null; novo.merchant_nome = ''; novo.status_loja = null; }
+  novo.configurado_em = agora();
+  salvarIfoodEstado(empresaId, novo);
+  const pub = ifoodPublico(empresaId);
+  res.json({ sucesso: true, status: pub.status, rotulo_status: pub.rotulo_status, conectado: pub.conectado,
+    mensagem: pub.conectado ? 'Credenciais salvas. Conexão segue aprovada pelo teste anterior.'
+      : 'Credenciais salvas cifradas. Ainda não está conectado: clique em Testar comunicação.' });
 });
+app.post('/api/ifood/testar', async (req, res) => {
+  if (!exigirConfigIfood(req, res)) return;
+  const empresaId = empresaIdDe(req);
+  const estado = ifoodEstado(empresaId);
+  if (!ifoodPreenchido(estado)) {
+    return res.status(409).json({ sucesso: false, pendente: true, status: 'aguardando_preenchimento',
+      erro: 'Aguardando preenchimento: informe Client ID, Client Secret e Merchant ID do iFood (sandbox: app/loja de teste do Portal do Desenvolvedor).' });
+  }
+  try {
+    const cliente = clienteIfoodEmpresa(empresaId);
+    const r = await cliente.testarComunicacao(ifoodCredencial(estado));
+    const novo = ifoodEstado(empresaId);
+    novo.teste = { ok: true, em: agora(), mensagem: 'iFood respondeu: merchant ' + r.merchant_id + (r.merchant_nome ? ' (' + r.merchant_nome + ')' : '') + ' vinculado ao app.' };
+    novo.merchant_nome = r.merchant_nome || novo.merchant_nome || '';
+    novo.status_loja = r.status_loja || null;
+    salvarIfoodEstado(empresaId, novo);
+    res.json({ sucesso: true, status: 'conectado', rotulo_status: IFOOD_ROTULO_STATUS.conectado, teste: novo.teste, merchant_nome: novo.merchant_nome, status_loja: novo.status_loja });
+  } catch (e) {
+    const novo = ifoodEstado(empresaId);
+    novo.teste = { ok: false, em: agora(), mensagem: String((e && e.message) || e).slice(0, 300) };
+    try { salvarIfoodEstado(empresaId, novo); } catch (e2) {}
+    return erroIfoodResposta(res, e);
+  }
+});
+app.post('/api/ifood/sincronizar', async (req, res) => {
+  if (!exigirConfigIfood(req, res)) return;
+  try {
+    const r = await sincronizarIfood(empresaIdDe(req));
+    res.json({ sucesso: true, ...r, mensagem: r.ja_sincronizando ? 'Sincronização já em andamento.' : `Polling iFood: ${r.eventos} evento(s), ${r.processados} processado(s)${r.falhas ? ', ' + r.falhas + ' com falha (voltam no próximo polling)' : ''}.` });
+  } catch (e) { return erroIfoodResposta(res, e); }
+});
+// Webhook público assinado (X-IFood-Signature = HMAC-SHA256 hex do
+// corpo cru com o client secret). Empresa identificada pelo merchant
+// do evento; assinatura conferida com o segredo daquela empresa.
+// Responde 202 rápido e processa de forma idempotente; polling de
+// backup continua valendo se algo falhar aqui.
+app.post('/api/ifood/webhook', (req, res) => {
+  const evento = req.body || {};
+  const merchantId = String(evento.merchantId || (evento.metadata && evento.metadata.merchantId) || '');
+  const candidatos = (DB.configuracoes_sistema || [])
+    .filter(r => r.chave === 'ifood_estado')
+    .map(r => ({ empresaId: Number(r.empresa_id || EMPRESA_PADRAO), estado: (() => { try { return JSON.parse(r.valor || '{}'); } catch (e) { return {}; } })() }))
+    .filter(c => ifoodPreenchido(c.estado) && (!merchantId || String(c.estado.merchant_id) === merchantId));
+  const assinatura = req.headers['x-ifood-signature'] || '';
+  const dono = candidatos.find(c => integracaoIfood.assinaturaWebhookValida(req.rawBody, assinatura, decifrarA1(c.estado.client_secret_cifrado || '')));
+  if (!dono) return res.status(401).json({ sucesso: false, erro: 'Assinatura do webhook iFood inválida.' });
+  res.status(202).json({ sucesso: true, aceito: true });
+  processarEventoIfood(dono.empresaId, evento).catch(e => {
+    console.error('[ifood webhook]', String((e && e.message) || e).slice(0, 200));
+  });
+});
+// Ações do pedido: operacional com pedidos opera; configuração não.
+// Resposta 202 do iFood = solicitação aceita, aguardando evento — o
+// status local só muda quando o evento/polling confirmar.
+app.post('/api/ifood/pedido/acao', async (req, res) => {
+  const empresaId = empresaIdDe(req);
+  const b = req.body || {};
+  const acao = String(b.acao || '').toLowerCase();
+  const pedido = daEmpresa(req, DB.pedidos_site || []).find(p => Number(p.id) === Number(b.pedido_id) && p.origem === 'ifood');
+  if (!pedido) return res.status(404).json({ sucesso: false, erro: 'Pedido iFood não encontrado nesta empresa.' });
+  if (!podeOperarUnidade(req.usuario, pedido.unidade_id)) {
+    return res.status(403).json({ sucesso: false, erro: 'Você só opera pedidos da sua unidade.' });
+  }
+  const estado = ifoodEstado(empresaId);
+  if (ifoodStatusDe(estado) !== 'conectado') {
+    return res.status(409).json({ sucesso: false, pendente: true, erro: 'iFood não conectado nesta empresa: preencha as credenciais e aprove no Testar comunicação.' });
+  }
+  const cliente = clienteIfoodEmpresa(empresaId);
+  const credencial = ifoodCredencial(estado);
+  try {
+    if (acao === 'motivos_cancelamento') {
+      const motivos = await cliente.motivosCancelamento(credencial, pedido.ifood_order_id);
+      return res.json({ sucesso: true, motivos });
+    }
+    let corpo;
+    if (acao === 'despachar') corpo = { deliveredBy: 'MERCHANT' };
+    if (acao === 'cancelar') {
+      const motivo = String(b.motivo || '').trim();
+      if (!motivo) return res.status(400).json({ sucesso: false, erro: 'Informe o motivo do cancelamento (código válido do iFood).' });
+      corpo = { reason: motivo };
+    }
+    if (acao === 'concluir') {
+      const codigo = String(b.codigo_entrega || '').trim();
+      if (!codigo) {
+        return res.status(409).json({ sucesso: false, pendente: true,
+          erro: 'Conclusão no iFood é confirmada pela plataforma (evento CONCLUDED) ou pelo código de entrega do cliente. Informe o código de entrega ou aguarde o evento — nada foi marcado como concluído sem confirmação.' });
+      }
+      corpo = { code: codigo };
+      const r = await cliente.acaoPedido(credencial, pedido.ifood_order_id, 'concluir_codigo', corpo);
+      return res.json({ sucesso: true, aceito: r.aceito, mensagem: 'Código de entrega enviado ao iFood. A conclusão confirma no evento CONCLUDED (polling/webhook).' });
+    }
+    if (!['confirmar', 'preparar', 'pronto', 'despachar', 'cancelar'].includes(acao)) {
+      return res.status(400).json({ sucesso: false, erro: 'Ação inválida: use confirmar, preparar, pronto, despachar, cancelar, concluir ou motivos_cancelamento.' });
+    }
+    const r = await cliente.acaoPedido(credencial, pedido.ifood_order_id, acao, corpo);
+    const rotulos = { confirmar: 'Confirmação', preparar: 'Início de preparo', pronto: 'Pronto para retirada/entrega', despachar: 'Despacho', cancelar: 'Solicitação de cancelamento' };
+    res.json({ sucesso: true, aceito: r.aceito, mensagem: rotulos[acao] + ' aceita pelo iFood (HTTP ' + r.status_http + '), aguardando evento de confirmação.' });
+  } catch (e) { return erroIfoodResposta(res, e); }
+});
+// Polling automático a cada 30s só para empresas conectadas de
+// verdade (teste aprovado). Sem credencial/teste, nada chama o iFood.
+if (process.env.IFOOD_POLLING !== 'off' && process.env.NODE_ENV !== 'test') {
+  const timerIfood = setInterval(() => {
+    const empresas = (DB.configuracoes_sistema || []).filter(r => r.chave === 'ifood_estado')
+      .map(r => Number(r.empresa_id || EMPRESA_PADRAO));
+    for (const empresaId of empresas) {
+      if (ifoodStatusDe(ifoodEstado(empresaId)) === 'conectado') {
+        sincronizarIfood(empresaId).catch(e => console.error('[ifood polling]', empresaId, String((e && e.message) || e).slice(0, 160)));
+      }
+    }
+  }, 30000);
+  if (timerIfood.unref) timerIfood.unref();
+}
 
 // ===== INTEGRAÇÕES DELIVERY: UBER / 99 (só campos prontos) =====
 // Decisão do dono (2026-12-12): deixar os campos de configuração
@@ -26159,7 +26501,7 @@ const MODULOS_ALIMENTACAO_PRIMEIRO_ACESSO = ['comandas', 'comandas-mesas', 'fich
 const MODULOS_EXTRAS_PRIMEIRO_ACESSO = {
   acougue: ['comandas', 'pedidos', 'fichas-tecnicas', 'producao', 'producao-controle', 'eventos', 'aco-cortes', 'aco-camara-fria'],
   mercearia: ['pedidos', 'pedidos-site', 'mer-validade', 'mer-hortifruti'],
-  padaria: ['comandas', 'fichas-tecnicas', 'producao', 'producao-controle', 'pedidos', 'eventos', 'pad-fornadas', 'pad-encomendas-bolos', ...['pad-estoque-cadastro','pad-estoque-geral','pad-estoque-balcao','pad-estoque-producao','pad-estoque-venda','pad-estoque-consumo','pad-estoque-almoxarifado']],
+  padaria: ['comandas', 'fichas-tecnicas', 'producao', 'producao-controle', 'pedidos', 'eventos', 'pad-fornadas', 'pad-encomendas-bolos', 'ifood', ...['pad-estoque-cadastro','pad-estoque-geral','pad-estoque-balcao','pad-estoque-producao','pad-estoque-venda','pad-estoque-consumo','pad-estoque-almoxarifado']],
   restaurante: ['comandas', 'comandas-mesas', 'pedidos-site', 'ifood', 'fichas-tecnicas', 'producao', 'eventos', 'res-cardapio', 'res-reservas'],
   vestuario: ['pedidos', 'pedidos-site', 'ves-grade', 'ves-condicional'],
   autopecas: ['ordens-servico', 'estoque-wms', 'transporte', 'aut-aplicacao', 'aut-orcamentos'],
@@ -26189,7 +26531,7 @@ const _SEG_SRV=[..._GESTAO_SRV,'seg-corporativa','seg-monitoria','seg-unidades',
 const MODULOS_PADRAO_SEGMENTO_SRV = {
   acougue:[..._COMERCIO_SRV,'comandas','pedidos','fichas-tecnicas','producao','producao-controle','eventos','aco-cortes','aco-camara-fria'],
   mercearia:[..._COMERCIO_SRV,'pedidos','mer-validade','mer-hortifruti'],
-  padaria:[..._COMERCIO_SRV,'comandas','fichas-tecnicas','producao','producao-controle','pedidos','eventos','pad-fornadas','pad-encomendas-bolos',...['pad-estoque-cadastro','pad-estoque-geral','pad-estoque-balcao','pad-estoque-producao','pad-estoque-venda','pad-estoque-consumo','pad-estoque-almoxarifado']],
+  padaria:[..._COMERCIO_SRV,'comandas','fichas-tecnicas','producao','producao-controle','pedidos','eventos','pad-fornadas','pad-encomendas-bolos','ifood',...['pad-estoque-cadastro','pad-estoque-geral','pad-estoque-balcao','pad-estoque-producao','pad-estoque-venda','pad-estoque-consumo','pad-estoque-almoxarifado']],
   restaurante:[..._COMERCIO_SRV,'comandas','comandas-mesas','ifood','fichas-tecnicas','producao','eventos','res-cardapio','res-reservas'],
   vestuario:[..._COMERCIO_SRV,'pedidos','ves-grade','ves-condicional'],
   autopecas:[..._COMERCIO_SRV,'ordens-servico','estoque-wms','aut-aplicacao','aut-orcamentos'],
@@ -26210,7 +26552,7 @@ const MODULOS_PADRAO_SEGMENTO_SRV = {
    devem ter — sempre ativos em qualquer segmento/empresa, inclusive
    empresa existente com selecao salva antiga sem eles. Nao dependem
    de remarcar nem de liberacao do master; salvar modulos nao desliga. */
-const MODULOS_UNIVERSAIS_SRV = ['pedidos-site', 'bot-config', 'bot-celular', 'ia-vendas', 'meta-ia', 'tesouraria', 'contas', 'financeiro', 'fluxo-caixa', 'conciliacao', 'boletos', 'notas-fiscais', 'notas', 'tesouraria-bancos', 'carteira', 'financeiro-integracoes', 'integracoes']; // nucleo integracao (Leandro 23/12): banco/fintech/fisco prontos em TODO segmento, independente de modulo liberado; empresa antiga sem na selecao nao perde. Cargo continua barrando operacional no servidor.
+const MODULOS_UNIVERSAIS_SRV = ['pedidos-site', 'bot-config', 'bot-celular', 'ia-vendas', 'meta-ia', 'tesouraria', 'contas', 'financeiro', 'fluxo-caixa', 'conciliacao', 'boletos', 'notas-fiscais', 'notas', 'tesouraria-bancos', 'carteira', 'financeiro-integracoes', 'integracoes', 'ifood']; // nucleo integracao (Leandro 23/12): banco/fintech/fisco prontos em TODO segmento, independente de modulo liberado; empresa antiga sem na selecao nao perde. Cargo continua barrando operacional no servidor.
 /* Nucleo RH (Leandro 21/12): funcionarios + ponto valem para TODOS os
    segmentos quando a empresa quer o modulo — padrao de todo segmento e
    selecionavel sem liberacao do master, nunca modulo de outro segmento. */

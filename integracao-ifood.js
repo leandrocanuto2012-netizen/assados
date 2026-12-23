@@ -1,0 +1,265 @@
+'use strict';
+/*
+ * Cliente da Merchant API do iFood (LcA-ERP).
+ *
+ * Fluxo definido por Leandro (23/12/2026), igual ao das integrações
+ * fiscais: campo pronto -> cliente preenche Client ID/Secret/Merchant
+ * -> botão "Testar comunicação" -> só depois de resposta real do iFood
+ * o status vira "conectado". Salvar credencial nunca conecta sozinho.
+ *
+ * Sandbox e produção usam a mesma base oficial; o que muda é a
+ * credencial (app/loja de teste do Portal do Desenvolvedor x app de
+ * produção homologado com acesso ao merchant real). A base é fixa no
+ * código: nenhum endereço arbitrário entra pela tela (anti-SSRF).
+ * O transporte é injetável só para teste local (mock sandbox).
+ */
+const crypto = require('crypto');
+
+const BASE_OFICIAL = 'https://merchant-api.ifood.com.br';
+
+class ErroIfood extends Error {
+  constructor(mensagem, status, codigo) {
+    super(mensagem);
+    this.status = status || 502;
+    this.codigo = codigo || 'ifood_erro';
+  }
+}
+
+function texto(v) { return String(v == null ? '' : v).trim(); }
+function numero(v) { const n = Number(v); return Number.isFinite(n) ? n : 0; }
+
+// Assinatura do webhook: HMAC-SHA256 hex sobre os bytes crus do corpo,
+// usando o client secret do app. Comparação em tempo constante.
+function assinaturaWebhookValida(rawBody, assinatura, clientSecret) {
+  if (!rawBody || !assinatura || !clientSecret) return false;
+  const esperado = crypto.createHmac('sha256', String(clientSecret)).update(rawBody).digest('hex');
+  const recebido = String(assinatura).trim().toLowerCase();
+  if (recebido.length !== esperado.length) return false;
+  try { return crypto.timingSafeEqual(Buffer.from(recebido, 'utf8'), Buffer.from(esperado, 'utf8')); }
+  catch (e) { return false; }
+}
+
+function criarClienteIfood(opcoes) {
+  const o = opcoes || {};
+  const transporte = o.transporte || null; // só teste local injeta mock
+  const base = transporte ? texto(o.base || BASE_OFICIAL) : BASE_OFICIAL;
+  const timeoutMs = Math.max(1000, Number(o.timeoutMs) || 15000);
+  let tokenCache = null; // {valor, expiraEm, chave}
+
+  async function requisitar(metodo, caminho, cfg) {
+    const c = cfg || {};
+    const url = base + caminho;
+    const headers = Object.assign({}, c.headers || {});
+    let body;
+    if (c.form) {
+      headers['Content-Type'] = 'application/x-www-form-urlencoded';
+      body = new URLSearchParams(c.form).toString();
+    } else if (c.json !== undefined) {
+      headers['Content-Type'] = 'application/json';
+      body = JSON.stringify(c.json);
+    }
+    if (transporte) {
+      const r = await transporte({ metodo, url, caminho, headers, body });
+      return normalizarResposta(r);
+    }
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const r = await fetch(url, { method: metodo, headers, body, signal: ctrl.signal });
+      const textoResposta = await r.text();
+      let dados = null;
+      try { dados = textoResposta ? JSON.parse(textoResposta) : null; } catch (e) { dados = null; }
+      return { status: r.status, dados };
+    } catch (e) {
+      if (e && e.name === 'AbortError') throw new ErroIfood('O iFood não respondeu dentro do tempo limite. Tente de novo.', 504, 'ifood_timeout');
+      throw new ErroIfood('Não foi possível falar com o iFood agora (rede). Tente de novo.', 502, 'ifood_rede');
+    } finally { clearTimeout(timer); }
+  }
+  function normalizarResposta(r) {
+    if (!r || typeof r !== 'object') throw new ErroIfood('Resposta inválida do iFood.', 502, 'ifood_resposta');
+    let dados = r.dados !== undefined ? r.dados : r.body;
+    if (typeof dados === 'string') { try { dados = dados ? JSON.parse(dados) : null; } catch (e) { dados = null; } }
+    return { status: Number(r.status) || 0, dados };
+  }
+  function erroDaResposta(r, contexto) {
+    const d = r.dados || {};
+    const detalhe = texto(d.message || d.error || d.error_description || (d.details && d.details[0] && d.details[0].message));
+    if (r.status === 401 || r.status === 403) {
+      return new ErroIfood(`iFood recusou a credencial (${contexto}). Confira Client ID/Secret e se o app tem acesso ao merchant.`, 409, 'ifood_credencial');
+    }
+    if (r.status === 404) return new ErroIfood(`iFood não encontrou o recurso (${contexto}). Confira o Merchant ID.`, 409, 'ifood_nao_encontrado');
+    if (r.status === 429) return new ErroIfood('iFood limitou as chamadas agora (429). Aguarde um pouco e tente de novo.', 429, 'ifood_limite');
+    if (r.status >= 500) return new ErroIfood(`iFood respondeu erro ${r.status} (${contexto}). Tente de novo em instantes.`, 502, 'ifood_servidor');
+    return new ErroIfood(`iFood recusou (${contexto})${detalhe ? ': ' + detalhe.slice(0, 180) : ''}.`, 409, 'ifood_recusou');
+  }
+
+  async function obterToken(credencial, forcar) {
+    const clientId = texto(credencial && credencial.client_id);
+    const clientSecret = texto(credencial && credencial.client_secret);
+    if (!clientId || !clientSecret) throw new ErroIfood('Falta preencher Client ID e Client Secret do iFood.', 409, 'ifood_sem_credencial');
+    const chave = crypto.createHash('sha256').update(clientId + '\n' + clientSecret).digest('hex');
+    if (!forcar && tokenCache && tokenCache.chave === chave && tokenCache.expiraEm > Date.now() + 60000) return tokenCache.valor;
+    const r = await requisitar('POST', '/authentication/v1.0/oauth/token', {
+      form: { grantType: 'client_credentials', clientId, clientSecret }
+    });
+    if (r.status < 200 || r.status >= 300 || !r.dados || !r.dados.accessToken) throw erroDaResposta(r, 'autenticação OAuth');
+    const expiraSeg = Math.max(60, Number(r.dados.expiresIn) || 3600);
+    tokenCache = { valor: String(r.dados.accessToken), chave, expiraEm: Date.now() + expiraSeg * 1000 };
+    return tokenCache.valor;
+  }
+
+  async function chamar(credencial, metodo, caminho, cfg) {
+    let token = await obterToken(credencial, false);
+    let r = await requisitar(metodo, caminho, Object.assign({}, cfg, { headers: Object.assign({}, (cfg || {}).headers, { Authorization: 'Bearer ' + token }) }));
+    if (r.status === 401) { // token vencido/revogado: renova uma vez
+      token = await obterToken(credencial, true);
+      r = await requisitar(metodo, caminho, Object.assign({}, cfg, { headers: Object.assign({}, (cfg || {}).headers, { Authorization: 'Bearer ' + token }) }));
+    }
+    return r;
+  }
+  async function chamarOk(credencial, metodo, caminho, cfg, contexto) {
+    const r = await chamar(credencial, metodo, caminho, cfg);
+    if (r.status < 200 || r.status >= 300) throw erroDaResposta(r, contexto);
+    return r.dados;
+  }
+
+  return {
+    base,
+    obterToken,
+    // Teste de comunicação: autentica e confirma que o merchant
+    // configurado está vinculado ao app (lista de merchants ou status).
+    async testarComunicacao(credencial) {
+      const merchantId = texto(credencial && credencial.merchant_id);
+      if (!merchantId) throw new ErroIfood('Falta preencher o Merchant ID (loja) do iFood.', 409, 'ifood_sem_merchant');
+      await obterToken(credencial, true);
+      const lista = await chamarOk(credencial, 'GET', '/merchant/v1.0/merchants?page=1&size=100', {}, 'listar merchants');
+      const merchants = Array.isArray(lista) ? lista : (lista && lista.merchants) || [];
+      const achado = merchants.find(m => texto(m && m.id) === merchantId);
+      let statusLoja = null;
+      try {
+        const st = await chamarOk(credencial, 'GET', '/merchant/v1.0/merchants/' + encodeURIComponent(merchantId) + '/status', {}, 'status do merchant');
+        statusLoja = st && (st.state || st.status) ? texto(st.state || st.status) : null;
+      } catch (e) {
+        if (!achado) throw e;
+      }
+      if (!achado && !statusLoja) {
+        throw new ErroIfood('Autenticou, mas o Merchant ID não está vinculado a este app. No sandbox use a loja de teste; em produção, solicite o acesso ao merchant no Portal do Desenvolvedor.', 409, 'ifood_merchant_sem_vinculo');
+      }
+      return { merchant_id: merchantId, merchant_nome: achado ? texto(achado.name) : '', status_loja: statusLoja, merchants_vinculados: merchants.length };
+    },
+    async pollingEventos(credencial, limite) {
+      const lim = Math.min(100, Math.max(1, Number(limite) || 100));
+      const dados = await chamarOk(credencial, 'GET', '/order/v1.0/orders:polling?limit=' + lim, {}, 'polling de eventos');
+      return Array.isArray(dados) ? dados : [];
+    },
+    async acknowledgment(credencial, eventIds) {
+      const ids = (eventIds || []).map(texto).filter(Boolean);
+      if (!ids.length) return { confirmados: 0 };
+      await chamarOk(credencial, 'POST', '/order/v1.0/orders:acknowledgment', { json: { acknowledgedEventIds: ids } }, 'acknowledgment de eventos');
+      return { confirmados: ids.length };
+    },
+    async consultarPedido(credencial, orderId) {
+      return chamarOk(credencial, 'GET', '/order/v1.0/orders/' + encodeURIComponent(texto(orderId)), {}, 'consultar pedido');
+    },
+    async acaoPedido(credencial, orderId, acao, corpo) {
+      const rotas = {
+        confirmar: '/confirm', preparar: '/startPreparation', pronto: '/readyToPickup',
+        despachar: '/dispatch', cancelar: '/requestCancellation',
+        concluir_codigo: '/verifyDeliveryCode', validar_codigo_entregador: '/validatePickupCode'
+      };
+      const sufixo = rotas[acao];
+      if (!sufixo) throw new ErroIfood('Ação de pedido iFood desconhecida.', 400, 'ifood_acao');
+      const cfg = corpo !== undefined ? { json: corpo } : {};
+      const r = await chamar(credencial, 'POST', '/order/v1.0/orders/' + encodeURIComponent(texto(orderId)) + sufixo, cfg);
+      if (r.status < 200 || r.status >= 300) throw erroDaResposta(r, 'ação ' + acao + ' no pedido');
+      return { aceito: true, status_http: r.status, dados: r.dados };
+    },
+    async motivosCancelamento(credencial, orderId) {
+      const dados = await chamarOk(credencial, 'GET', '/order/v1.0/orders/' + encodeURIComponent(texto(orderId)) + '/cancellationReasons', {}, 'motivos de cancelamento');
+      return Array.isArray(dados) ? dados : [];
+    }
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Normalização evento/pedido -> pedido interno (site_pedidos, origem ifood)
+// ---------------------------------------------------------------------------
+const EVENTO_PARA_STATUS_IFOOD = {
+  PLC: 'PLACED', PLACED: 'PLACED', CFM: 'CONFIRMED', CONFIRMED: 'CONFIRMED',
+  PREPARATION_STARTED: 'PREPARATION_STARTED', RTP: 'READY_TO_PICKUP', READY_TO_PICKUP: 'READY_TO_PICKUP',
+  DSP: 'DISPATCHED', DISPATCHED: 'DISPATCHED', CON: 'CONCLUDED', CONCLUDED: 'CONCLUDED',
+  CAN: 'CANCELLED', CANCELLED: 'CANCELLED', CAR: 'CANCELLATION_REQUESTED',
+  CANCELLATION_REQUESTED: 'CANCELLATION_REQUESTED',
+  CARF: 'CANCELLATION_REQUEST_FAILED', CANCELLATION_REQUEST_FAILED: 'CANCELLATION_REQUEST_FAILED'
+};
+function statusIfoodDoEvento(evento) {
+  const bruto = texto(evento && (evento.fullCode || evento.code)).toUpperCase();
+  return EVENTO_PARA_STATUS_IFOOD[bruto] || bruto || null;
+}
+// Status interno compatível com a tela Pedidos/iFood, sem fingir fluxo
+// de caixa do site: pedido iFood já nasce pago/gerido pela plataforma.
+function statusInternoDoIfood(statusIfood, tipoEntrega) {
+  switch (texto(statusIfood).toUpperCase()) {
+    case 'PLACED': return 'SOLICITADO';
+    case 'CONFIRMED': case 'PREPARATION_STARTED': return 'AGUARDANDO_PDV';
+    case 'READY_TO_PICKUP': return 'AGUARDANDO_ENTREGA';
+    case 'DISPATCHED': return 'EM_ENTREGA';
+    case 'CONCLUDED': return tipoEntrega === 'retirada' ? 'RETIRADO' : 'ENTREGUE';
+    case 'CANCELLED': return 'CANCELADO';
+    default: return null; // evento desconhecido não mexe no status interno
+  }
+}
+const ORDEM_STATUS_INTERNO = { SOLICITADO: 1, AGUARDANDO_PDV: 2, AGUARDANDO_ENTREGA: 3, EM_ENTREGA: 4, ENTREGUE: 5, RETIRADO: 5, CONCLUIDO: 6, CANCELADO: 99 };
+
+function itensDoPedidoIfood(pedido) {
+  const itens = Array.isArray(pedido && pedido.items) ? pedido.items : [];
+  return itens.map(i => {
+    const qtd = Math.max(1, numero(i.quantity) || 1);
+    const preco = numero(i.unitPrice != null ? i.unitPrice : i.price);
+    const totalItem = i.totalPrice != null ? numero(i.totalPrice) : preco * qtd;
+    const opcoes = (Array.isArray(i.options) ? i.options : []).map(o => texto(o.name)).filter(Boolean);
+    return {
+      produto_id: null, nome: texto(i.name) || 'Item iFood', sku: texto(i.externalCode || i.id),
+      qtd, quantidade: qtd, preco, preco_unitario: preco, total: totalItem,
+      observacao: [texto(i.observations), opcoes.join(', ')].filter(Boolean).join(' | ')
+    };
+  });
+}
+
+function normalizarPedidoIfood(pedido, evento) {
+  const p = pedido || {};
+  const entrega = p.delivery || {};
+  const retirada = p.takeout || p.pickup || {};
+  const tipoBruto = texto(p.orderType || p.type).toUpperCase();
+  const tipoEntrega = (tipoBruto === 'TAKEOUT' || tipoBruto === 'PICKUP' || retirada.mode) ? 'retirada' : 'entrega';
+  const cliente = p.customer || {};
+  const endereco = entrega.deliveryAddress || p.deliveryAddress || {};
+  const pagamentos = p.payments && Array.isArray(p.payments.methods) ? p.payments.methods : [];
+  const total = p.total && typeof p.total === 'object'
+    ? numero(p.total.orderAmount != null ? p.total.orderAmount : p.total.subTotal)
+    : numero(p.total);
+  const statusIfood = texto(p.status).toUpperCase() || statusIfoodDoEvento(evento) || 'PLACED';
+  return {
+    ifood_order_id: texto(p.id || (evento && evento.orderId)),
+    ifood_display_id: texto(p.displayId || p.display_id),
+    ifood_merchant_id: texto((p.merchant && p.merchant.id) || p.merchantId || (evento && (evento.merchantId || (evento.metadata && evento.metadata.merchantId)))),
+    ifood_status: statusIfood,
+    status_interno: statusInternoDoIfood(statusIfood, tipoEntrega),
+    cliente_nome: texto(cliente.name) || 'Cliente iFood',
+    telefone: texto(cliente.phone && (cliente.phone.number || cliente.phone) || cliente.phoneNumber),
+    email: texto(cliente.email),
+    tipo_entrega: tipoEntrega,
+    endereco: [endereco.streetName, endereco.streetNumber, endereco.neighborhood, endereco.city, endereco.state, endereco.postalCode]
+      .map(texto).filter(Boolean).join(', '),
+    observacao: texto(p.extraInfo || p.observations),
+    itens: itensDoPedidoIfood(p),
+    total,
+    pagamento_ifood: pagamentos.map(m => texto(m.method || m.type || m.name)).filter(Boolean).join(', '),
+    criado_em_ifood: texto(p.createdAt || (evento && evento.createdAt)) || null
+  };
+}
+
+module.exports = {
+  BASE_OFICIAL, ErroIfood, criarClienteIfood, assinaturaWebhookValida,
+  statusIfoodDoEvento, statusInternoDoIfood, ORDEM_STATUS_INTERNO, normalizarPedidoIfood
+};

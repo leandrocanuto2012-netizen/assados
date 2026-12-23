@@ -1,0 +1,118 @@
+'use strict';
+/* iFood: cliente mock sandbox (OAuth, merchant, polling, ack, pedido,
+   acoes, cancelamento, webhook assinado) + normalizacao sem inventar
+   taxa/total. Nenhuma chamada real. Executar:
+   node --test testes/ifood-integracao.test.js */
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const ifood = require('../integracao-ifood');
+
+const CRED = { client_id: 'client-teste', client_secret: 'secret-teste', merchant_id: 'merchant-teste' };
+function mockIfood() {
+  const chamadas = [];
+  let tokenSeq = 0;
+  const transporte = async ({ metodo, caminho, headers, body }) => {
+    chamadas.push({ metodo, caminho, headers, body });
+    if (caminho === '/authentication/v1.0/oauth/token') {
+      const form = new URLSearchParams(body);
+      assert.equal(form.get('grantType'), 'client_credentials');
+      assert.equal(form.get('clientId'), 'client-teste');
+      tokenSeq++;
+      return { status: 200, dados: { accessToken: 'token-' + tokenSeq, expiresIn: 3600 } };
+    }
+    assert.match(headers.Authorization || '', /^Bearer token-/);
+    if (caminho.startsWith('/merchant/v1.0/merchants?')) return { status: 200, dados: [{ id: 'merchant-teste', name: 'Padaria Teste' }] };
+    if (caminho.endsWith('/status')) return { status: 200, dados: { state: 'OK' } };
+    if (caminho.startsWith('/order/v1.0/orders:polling')) return { status: 200, dados: [{ id: 'evt-1', code: 'PLC', fullCode: 'PLACED', orderId: 'pedido-1', createdAt: '2026-12-23T20:00:00Z' }] };
+    if (caminho === '/order/v1.0/orders:acknowledgment') return { status: 202, dados: null };
+    if (caminho === '/order/v1.0/orders/pedido-1') return { status: 200, dados: {
+      id: 'pedido-1', displayId: '1234', status: 'PLACED', orderType: 'DELIVERY',
+      customer: { name: 'Maria Teste', phone: { number: '41999990000' } },
+      delivery: { deliveryAddress: { streetName: 'Rua A', streetNumber: '10', neighborhood: 'Centro', city: 'Curitiba', state: 'PR', postalCode: '80000000' } },
+      items: [{ id: 'i1', name: 'Pao frances', quantity: 2, unitPrice: 5, totalPrice: 10 }],
+      total: { orderAmount: 18.5 }, payments: { methods: [{ method: 'ONLINE' }] },
+      merchant: { id: 'merchant-teste' }, createdAt: '2026-12-23T20:00:00Z'
+    } };
+    if (caminho.endsWith('/cancellationReasons')) return { status: 200, dados: [{ code: '501', description: 'Sem produto' }] };
+    if (/\/orders\/pedido-1\/(confirm|startPreparation|readyToPickup|dispatch|requestCancellation|verifyDeliveryCode)$/.test(caminho)) return { status: 202, dados: null };
+    return { status: 404, dados: { message: 'nao achou' } };
+  };
+  return { transporte, chamadas };
+}
+
+test('ifood mock: testar comunicacao autentica e confirma merchant vinculado', async () => {
+  const { transporte, chamadas } = mockIfood();
+  const cliente = ifood.criarClienteIfood({ transporte });
+  const r = await cliente.testarComunicacao(CRED);
+  assert.equal(r.merchant_nome, 'Padaria Teste');
+  assert.equal(r.status_loja, 'OK');
+  assert.ok(chamadas.some(c => c.caminho === '/authentication/v1.0/oauth/token'));
+});
+
+test('ifood mock: merchant sem vinculo nao conecta', async () => {
+  const transporte = async ({ caminho }) => {
+    if (caminho.includes('oauth')) return { status: 200, dados: { accessToken: 't', expiresIn: 60 } };
+    if (caminho.startsWith('/merchant/v1.0/merchants?')) return { status: 200, dados: [{ id: 'outro', name: 'Outra' }] };
+    return { status: 404, dados: {} };
+  };
+  const cliente = ifood.criarClienteIfood({ transporte });
+  await assert.rejects(() => cliente.testarComunicacao(CRED), /não está vinculado|nao encontrou|não encontrou/i);
+});
+
+test('ifood mock: polling, consultar, ack e acoes chamam endpoints certos', async () => {
+  const { transporte, chamadas } = mockIfood();
+  const cliente = ifood.criarClienteIfood({ transporte });
+  const eventos = await cliente.pollingEventos(CRED, 100);
+  assert.equal(eventos.length, 1);
+  const pedido = await cliente.consultarPedido(CRED, 'pedido-1');
+  const norm = ifood.normalizarPedidoIfood(pedido, eventos[0]);
+  assert.equal(norm.ifood_order_id, 'pedido-1');
+  assert.equal(norm.cliente_nome, 'Maria Teste');
+  assert.equal(norm.total, 18.5);
+  assert.equal(norm.itens[0].qtd, 2);
+  assert.equal(norm.status_interno, 'SOLICITADO');
+  await cliente.acknowledgment(CRED, ['evt-1']);
+  for (const acao of ['confirmar', 'preparar', 'pronto']) {
+    const r = await cliente.acaoPedido(CRED, 'pedido-1', acao);
+    assert.equal(r.aceito, true);
+  }
+  await cliente.acaoPedido(CRED, 'pedido-1', 'despachar', { deliveredBy: 'MERCHANT' });
+  const motivos = await cliente.motivosCancelamento(CRED, 'pedido-1');
+  assert.equal(motivos[0].code, '501');
+  await cliente.acaoPedido(CRED, 'pedido-1', 'cancelar', { reason: '501' });
+  await cliente.acaoPedido(CRED, 'pedido-1', 'concluir_codigo', { code: '123456' });
+  const caminhos = chamadas.map(c => c.caminho);
+  for (const trecho of ['orders:polling', 'orders:acknowledgment', '/confirm', '/startPreparation', '/readyToPickup', '/dispatch', '/requestCancellation', '/verifyDeliveryCode', '/cancellationReasons'])
+    assert.ok(caminhos.some(c => c.includes(trecho)), trecho);
+  const ack = chamadas.find(c => c.caminho.includes('acknowledgment'));
+  assert.deepEqual(JSON.parse(ack.body), { acknowledgedEventIds: ['evt-1'] });
+});
+
+test('ifood: status interno nao inventa e evento desconhecido nao mexe', () => {
+  assert.equal(ifood.statusInternoDoIfood('CONFIRMED', 'entrega'), 'AGUARDANDO_PDV');
+  assert.equal(ifood.statusInternoDoIfood('READY_TO_PICKUP', 'retirada'), 'AGUARDANDO_ENTREGA');
+  assert.equal(ifood.statusInternoDoIfood('CONCLUDED', 'retirada'), 'RETIRADO');
+  assert.equal(ifood.statusInternoDoIfood('DISPUTE', 'entrega'), null);
+  assert.equal(ifood.statusIfoodDoEvento({ code: 'PLC' }), 'PLACED');
+  assert.equal(ifood.statusIfoodDoEvento({ fullCode: 'CONCLUDED' }), 'CONCLUDED');
+});
+
+test('ifood webhook: assinatura HMAC valida e invalida', () => {
+  const corpo = Buffer.from(JSON.stringify({ id: 'evt-1', orderId: 'pedido-1' }));
+  const assinatura = crypto.createHmac('sha256', 'secret-teste').update(corpo).digest('hex');
+  assert.equal(ifood.assinaturaWebhookValida(corpo, assinatura, 'secret-teste'), true);
+  assert.equal(ifood.assinaturaWebhookValida(corpo, '0'.repeat(64), 'secret-teste'), false);
+  assert.equal(ifood.assinaturaWebhookValida(corpo, assinatura, 'outro'), false);
+  assert.equal(ifood.assinaturaWebhookValida(null, assinatura, 'secret-teste'), false);
+});
+
+test('ifood: credencial errada vira erro claro sem vazar segredo', async () => {
+  const transporte = async () => ({ status: 401, dados: { message: 'invalid' } });
+  const cliente = ifood.criarClienteIfood({ transporte });
+  await assert.rejects(() => cliente.testarComunicacao(CRED), e => {
+    assert.equal(e.status, 409);
+    assert.ok(!e.message.includes('secret-teste'));
+    return true;
+  });
+});
