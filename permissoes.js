@@ -23,7 +23,7 @@ const MODULOS_COMUNS = ['dashboard', 'agenda', 'post-its', 'calculadora', 'ponto
 // modulosDoUsuario() e espelhado no front (MODULOS_SO_ADM em dashboard.html).
 // 'seguranca' (Segurança/Pânico) fica fora de propósito: a política permite
 // que qualquer funcionário autenticado acione o alerta da filial.
-const MODULOS_SO_ADM = ['gerente', 'controle-matriz', 'folha_pagamento', 'bot-config', 'bot-celular', 'ia-vendas', 'meta-ia', 'site-stats', 'site-eventos', 'site-clientes', 'site-pedidos', 'auditoria', 'auditoria-exclusoes', 'suporte_tecnico', 'backup', 'admin', 'descontos-parceiros', 'caixas-adm', 'acesso-remoto', 'permissoes', 'assinatura', 'plataforma-empresas', 'admin-geral', 'conector-ia', 'notificacoes', 'clientes-sem-conta'];
+const MODULOS_SO_ADM = ['gerente', 'controle-matriz', 'folha_pagamento', 'bot-config', 'bot-celular', 'ia-vendas', 'meta-ia', 'auditoria', 'auditoria-exclusoes', 'suporte_tecnico', 'backup', 'admin', 'descontos-parceiros', 'caixas-adm', 'acesso-remoto', 'permissoes', 'assinatura', 'plataforma-empresas', 'admin-geral', 'conector-ia', 'notificacoes', 'clientes-sem-conta'];
 
 // Perfis padrão (mesma matriz usada em public/dashboard.html).
 // Caixa: SOMENTE Ponto e PDV. Atendente: PDV + consultar/cadastrar cliente
@@ -60,7 +60,7 @@ const MODULOS_POR_ROLE = {
   financeiro: [...MODULOS_SEGMENTOS_NOVOS, 'contas', 'tesouraria', 'fluxo-caixa', 'conciliacao', 'boletos', 'notas-fiscais', 'vendas', 'pedidos-site', 'gestao-sap', 'financeiro'],
   rh: ['funcionarios', 'cargos', 'ponto', 'ferias', 'holerites', 'rescisao', 'documentos-rh', 'checklists', 'rh-folha'],
   supervisor: [...MODULOS_SEG_CORPORATIVA, 'caixa', 'vendas', 'comandas', 'clientes', 'produtos', 'fornecedores', 'compras', 'devolucoes', 'estoque', 'ponto', 'checklists', 'logistica', 'chamados', 'pedidos-site', 'crm', 'clientes-crm', 'crm_leads'],
-  gerente: [...MODULOS_SEG_CORPORATIVA, ...MODULOS_SEGMENTOS_NOVOS, 'caixa', 'pdv-emergencial', 'configuracao-pdv', 'produtos', 'clientes', 'fornecedores', 'funcionarios', 'cargos', 'unidades', 'patrimonio', 'imoveis', 'fichas-tecnicas', 'ordens-servico', 'producao', 'vendas', 'comandas', 'pedidos-site', 'atendimento', 'eventos', 'estoque', 'compras', 'devolucoes', 'contas', 'tesouraria', 'notas-fiscais', 'boletos', 'ifood', 'integracoes', 'metas', 'autorizacoes', 'ponto', 'ferias', 'holerites', 'rescisao', 'documentos-rh', 'rh-folha', 'logistica', 'checklists', 'chamados', 'protocolo-entregas', 'crm', 'clientes-crm', 'crm_leads', 'gestao-sap', 'financeiro', 'padaria', 'pad-estoque-cadastro', 'pad-estoque-geral', 'pad-estoque-balcao', 'pad-estoque-producao', 'pad-estoque-venda', 'movimentos', 'estoque-wms', 'producao-controle', 'comandas-mesas', 'pedidos', 'tesouraria-bancos', 'notas', 'pdv', 'frota'],
+  gerente: [...MODULOS_SEG_CORPORATIVA, ...MODULOS_SEGMENTOS_NOVOS, 'caixa', 'pdv-emergencial', 'configuracao-pdv', 'produtos', 'clientes', 'fornecedores', 'funcionarios', 'cargos', 'unidades', 'patrimonio', 'imoveis', 'fichas-tecnicas', 'ordens-servico', 'producao', 'vendas', 'comandas', 'pedidos-site', 'site-config', 'site-stats', 'site-clientes', 'site-pedidos', 'site-eventos', 'atendimento', 'eventos', 'estoque', 'compras', 'devolucoes', 'contas', 'tesouraria', 'notas-fiscais', 'boletos', 'ifood', 'integracoes', 'metas', 'autorizacoes', 'ponto', 'ferias', 'holerites', 'rescisao', 'documentos-rh', 'rh-folha', 'logistica', 'checklists', 'chamados', 'protocolo-entregas', 'crm', 'clientes-crm', 'crm_leads', 'gestao-sap', 'financeiro', 'padaria', 'pad-estoque-cadastro', 'pad-estoque-geral', 'pad-estoque-balcao', 'pad-estoque-producao', 'pad-estoque-venda', 'movimentos', 'estoque-wms', 'producao-controle', 'comandas-mesas', 'pedidos', 'tesouraria-bancos', 'notas', 'pdv', 'frota'],
   vigilante: ['ponto-usuario', 'seg-monitoria', 'seg-online', 'seg-panicos', 'seg-ronda-fixa', 'seg-ronda-temporaria', 'seg-ronda-precaucoes'],
   'lider-posto': [...MODULOS_SEG_CORPORATIVA, 'ponto', 'checklists', 'chamados'],
   'supervisor-seguranca': [...MODULOS_SEG_CORPORATIVA, 'ponto', 'checklists', 'chamados', 'logistica', 'crm', 'clientes-crm', 'crm_leads'],
@@ -81,7 +81,7 @@ const MODULOS_POR_ROLE = {
   'encarregado-logistica': [...MODULOS_LOGARM_OPERACIONAL, 'logarm-detran', 'estoque', 'estoque-wms', 'transporte', 'logistica', 'frota', 'protocolo-entregas', 'checklists', 'chamados', 'clientes', 'ponto', 'ponto-usuario'],
   'auxiliar-logistica': ['logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-etiquetas','logarm-conferencia-saida','estoque','estoque-wms','checklists','protocolo-entregas','ponto-usuario'],
   motorista: ['logarm-detran', 'logistica', 'frota', 'transporte', 'protocolo-entregas', 'checklists', 'chamados', 'ponto-usuario'],
-  'gerente-locacao': [...MODULOS_IMOBILIARIA, 'corretores', 'clientes', 'crm', 'clientes-crm', 'crm_leads', 'contas', 'financeiro', 'agenda', 'ponto'],
+  'gerente-locacao': [...MODULOS_IMOBILIARIA, 'corretores', 'clientes', 'crm', 'clientes-crm', 'crm_leads', 'contas', 'financeiro', 'agenda', 'ponto', 'pedidos-site', 'site-config', 'site-stats', 'site-clientes', 'site-pedidos', 'site-eventos'],
   'corretor-imobiliario': ['imob-imoveis', 'imob-pessoas', 'imob-visitas', 'clientes', 'crm', 'clientes-crm', 'agenda', 'ponto-usuario'],
   'assistente-locacao': ['imob-imoveis', 'imob-pessoas', 'imob-contratos', 'imob-visitas', 'clientes', 'agenda', 'ponto-usuario'],
   // Panificadora/confeitaria: balcão atende comanda; caixa finaliza
@@ -530,7 +530,8 @@ const ROTAS_ADMIN = [
   /^\/api\/funcionarios\/filiais$/,
   /^\/api\/funcionarios\/completo$/,
   /^\/api\/registros\/arquivar$/,
-  /^\/api\/site\/config$/,
+  // /api/site/config fora daqui (Leandro 23/12): quem edita a loja é
+  // ADM/gerente/perfil com site-config — moduloDaRota + handler decidem.
   /^\/api\/bot\/(config|regras)/,
   /^\/api\/admin\//,
   /^\/api\/backup/,
@@ -565,6 +566,8 @@ function moduloDaRota(metodo, caminho) {
     if (partes[1] === 'stats') return 'site-stats';
     if (partes[1] === 'pedidos') return 'site-pedidos';
     if (partes[1] === 'pedido') return 'pedidos-site';
+    if (partes[1] === 'config') return 'site-config';
+    if (partes[1] === 'eventos' || partes[1] === 'evento') return 'site-eventos';
     return 'site-pedidos';
   }
   if (seg === 'rh') {

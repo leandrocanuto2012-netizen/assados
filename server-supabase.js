@@ -23771,7 +23771,16 @@ app.post('/api/site/config', async (req, res) => {
   const funcionario = daEmpresa(req, DB.funcionarios || []).find(f => f.matricula === matricula && f.status !== 'INATIVO');
   if (!funcionario || !verificarSenha(funcionario.senha_hash, senha)) return responderErroSite(req, res, 401, 'senha-invalida', etapaSite, empresaIdDe(req));
   etapaSite = 'permissao';
-  if (funcionario.role !== 'admin' && funcionario.unidade_tipo !== 'matriz') return responderErroSite(req, res, 403, 'sem-permissao', etapaSite, empresaIdDe(req));
+  // Editar a loja/site (Leandro 23/12): ADM e gerente (nível 5, matriz
+  // ou filial) editam com a própria senha; operacional só com o módulo
+  // site-config liberado num perfil personalizado. Antes qualquer
+  // funcionário da matriz passava e gerente de filial era barrado.
+  const roleSite = String(funcionario.role || '').trim().toLowerCase();
+  const perfilSite = daEmpresa(req, DB.perfis_permissao || []).find(p => String(p.nome || '').trim().toLowerCase() === roleSite && p.ativo !== false);
+  const podeEditarSite = ['admin', 'adm', 'administrador', 'administrador geral', 'gerente', 'gerente-locacao'].includes(roleSite)
+    || Number(funcionario.nivel_permissao || 0) >= 5
+    || !!(perfilSite && Array.isArray(perfilSite.modulos) && perfilSite.modulos.map(String).includes('site-config'));
+  if (!podeEditarSite) return responderErroSite(req, res, 403, 'sem-permissao', etapaSite, empresaIdDe(req));
   etapaSite = 'payload';
   const recebido = req.body?.config;
   if (!recebido || typeof recebido !== 'object' || Array.isArray(recebido)) return responderErroSite(req, res, 400, 'payload-invalido', etapaSite, empresaIdDe(req));
