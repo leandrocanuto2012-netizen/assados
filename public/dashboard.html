@@ -831,6 +831,21 @@ body.ceo-somente-leitura #content label{color:#6b7280}
   #content .data-table th,#content .data-table td{white-space:nowrap}
   .modal{padding:20px 16px}
 }
+/* Modal de confirmacao/senha acima de tudo (Leandro 23/12): campo ou
+   aceite atras de imagem/toast nao confirma. Overlay acima de topbar,
+   toast e avisos; acoes grudadas no rodape do modal, visiveis e
+   clicaveis no celular mesmo com teclado aberto. */
+.modal-overlay{z-index:1200;padding:12px;box-sizing:border-box}
+#confirmPasswordContainer .modal-overlay{z-index:1300!important}
+.modal{position:relative;z-index:1;max-height:calc(100dvh - 24px);box-sizing:border-box}
+.modal .form-actions{position:sticky;bottom:-1px;z-index:2;background:#fff;padding:12px 0 2px;margin-top:16px;display:flex;gap:10px;flex-wrap:wrap}
+.modal .form-actions .btn{min-height:48px;flex:1 1 140px;justify-content:center}
+@media(max-width:600px){
+  .modal-overlay{align-items:flex-start;padding:10px}
+  .modal{width:100%;max-width:100%;max-height:calc(100dvh - 20px)}
+  .modal .form-actions{flex-direction:column;align-items:stretch}
+  .modal .form-actions .btn{width:100%;flex:none}
+}
 </style>
 </head>
 <body>
@@ -2916,7 +2931,14 @@ async function _apiPOSTExecutar(path, data){
   try{
     let payload={...(data||{})};
     const confirmar=requerConfirmacaoDeSenha(path);
-    if(confirmar&&!temDadosUtilizaveis(payload))return{erro:'Preencha os campos obrigatórios antes de enviar.'};
+    /* Ação só com senha (fechar tesouraria): não há campo de formulário
+       para preencher — o corpo leva só matrícula + senha_usuario, que
+       temDadosUtilizaveis ignora, e a validação genérica acusava
+       "campos obrigatórios" de programação anterior, barrando o
+       fechamento mesmo com a senha certa (Leandro 23/12). Valida só a
+       senha/confirmação atuais; campo oculto/antigo não entra. */
+    const acaoSemDados=['/api/tesouraria/fechar'].includes(String(path).split('?')[0]);
+    if(confirmar&&!acaoSemDados&&!temDadosUtilizaveis(payload))return{erro:'Preencha os campos obrigatórios antes de enviar.'};
     let senhaConfirmacao=payload.senha_usuario||payload.senha_confirmacao||'';
     const senhaAdmin=payload.senha_adm||'';
     const senhaOperador=payload.senha_operador||'';
@@ -3055,6 +3077,8 @@ function instalarOlhosDeSenha(root=document){
     input.style.width='100%';input.style.maxWidth='100%';input.style.minWidth='0';input.style.boxSizing='border-box';input.style.paddingRight='42px';
     const btn=document.createElement('button');
     btn.type='button';
+    btn.setAttribute('aria-label','Mostrar ou ocultar a senha');
+    btn.title='Mostrar ou ocultar a senha';
     btn.textContent='👁️';
     btn.style.cssText='position:absolute;right:8px;top:50%;transform:translateY(-50%);z-index:2;width:30px;height:30px;border:0;background:transparent;cursor:pointer;font-size:18px';
     btn.onclick=(e)=>{ e.preventDefault(); const mo=input.type==='password'; input.type=mo?'text':'password'; btn.textContent=mo?'🙈':'👁️'; };
@@ -3988,22 +4012,30 @@ async function excluirPostIt(id){
 function confirmarComSenha(acao, resumo){
   return new Promise(resolve=>{
     const nome = currentUser ? (currentUser.nome || currentUser.matricula) : '';
-    document.getElementById('modalContainer').innerHTML = `<div class="modal-overlay">
+    /* Modal nasce limpo a cada abertura: substitui qualquer modal/
+       formulário anterior inteiro, sem herdar campo oculto ou valor
+       antigo — a validação olha só esta senha atual. Limpa tambem
+       overlay antigo de confirmacao que podia ficar atras/na frente. */
+    const _antigo=document.getElementById('confirmPasswordContainer'); if(_antigo) _antigo.innerHTML='';
+    document.getElementById('modalContainer').innerHTML = `<div class="modal-overlay" style="z-index:1200">
       <div class="modal"><h3><i data-lucide="lock"></i> Confirmar: ${acao}</h3>
         ${resumo?`<p style="font-size:14px;font-weight:700;margin:10px 0;padding:10px;background:var(--accent-soft);border-radius:8px">${resumo}</p>`:''}
         <p style="font-size:13px;color:var(--muted);margin:6px 0">Operador: <b>${nome}</b>. Digite a sua senha para confirmar.</p>
-        <div class="form-group"><label>Sua senha</label><input id="senhaUsuarioInput" type="password" autocomplete="current-password"></div>
+        <div class="form-group"><label for="senhaUsuarioInput">Sua senha *</label><input id="senhaUsuarioInput" type="password" autocomplete="current-password" required aria-required="true" value=""></div>
+        <p id="senhaConfErro" role="alert" style="display:none;color:#dc2626;font-size:13px;margin:6px 0"></p>
         <div class="form-actions">
-          <button class="btn btn-secondary" id="btnConfCancelar">Cancelar</button>
-          <button class="btn btn-primary" id="btnConfOk">Confirmar</button>
+          <button type="button" class="btn btn-secondary" id="btnConfCancelar">Cancelar</button>
+          <button type="button" class="btn btn-primary" id="btnConfOk">Confirmar</button>
         </div></div></div>`;
     lucide.createIcons();
     const fechar = v=>{ document.getElementById('modalContainer').innerHTML=''; resolve(v); };
     const inp = document.getElementById('senhaUsuarioInput');
     document.getElementById('btnConfCancelar').onclick = ()=>fechar(null);
+    const mostrarErroSenha = msg=>{ const err=document.getElementById('senhaConfErro'); if(err){ err.textContent=msg; err.style.display='block'; } inp.setAttribute('aria-invalid','true'); inp.focus(); };
+    inp.addEventListener('input', ()=>{ const err=document.getElementById('senhaConfErro'); if(err){ err.textContent=''; err.style.display='none'; } inp.removeAttribute('aria-invalid'); });
     document.getElementById('btnConfOk').onclick = async ()=>{
       const v = inp.value || null;
-      if(!v){ fechar(null); return; }
+      if(!v){ mostrarErroSenha('Preencha o campo obrigatório: Sua senha.'); return; }
       /* Valida a senha no servidor antes de confirmar: antes qualquer
          senha passava aqui e o erro só aparecia depois, na gravação
          (foi o "NÃO SALVA" do editor do site). Sem servidor ou sem o
@@ -4014,10 +4046,8 @@ function confirmarComSenha(acao, resumo){
         const r = await validarSenhaServidor(v);
         if(r === 'invalida'){
           btn.disabled = false; btn.textContent = 'Confirmar';
-          let err = document.getElementById('senhaConfErro');
-          if(!err){ err = document.createElement('p'); err.id = 'senhaConfErro'; err.style.cssText = 'color:#dc2626;font-size:13px;margin:6px 0'; inp.closest('.form-group').after(err); }
-          err.textContent = 'Senha incorreta — confira a senha de login e tente novamente.';
-          inp.select(); inp.focus();
+          mostrarErroSenha('Senha incorreta — confira a senha de login e tente novamente.');
+          inp.select();
           return;
         }
       }
