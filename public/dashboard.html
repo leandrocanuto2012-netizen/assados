@@ -435,6 +435,57 @@ table.wms-tabela{width:100%;min-width:1020px;border-collapse:collapse;font-size:
   .wms-tabela td.wms-largo{grid-column:1/-1}
 }
 @media(max-width:520px){.wms-busca{grid-template-columns:1fr}.wms-tabela tr{grid-template-columns:1fr}}
+
+/* Cobrancas por movimentacao: mesmo padrao visual do WMS. */
+.cobranca-pagina{max-width:1280px;margin:0 auto}
+.cobranca-pagina .card{padding:22px 24px;margin-bottom:18px}
+.cobranca-pagina .page-sub{margin-bottom:18px}
+.cobranca-abas{display:flex;gap:10px;flex-wrap:wrap}
+.cobranca-abas .btn{min-height:46px;padding:11px 18px}
+.cobranca-titulo{margin:2px 0 16px}
+.cobranca-formulario .card-title{margin-bottom:4px}
+.cobranca-form-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px 18px;margin-top:16px}
+.cobranca-form-grid .form-group{min-width:0}
+.cobranca-form-grid .form-group label{display:block;margin-bottom:6px;font-size:13px;font-weight:700;line-height:1.35}
+.cobranca-form-grid input,.cobranca-form-grid select,.cobranca-form-grid textarea{width:100%;min-height:46px;padding:11px 13px;border:1px solid var(--border);border-radius:10px;background:#fff;font-size:14px;box-sizing:border-box}
+.cobranca-form-grid .campo-largo{grid-column:span 2}
+.cobranca-form-grid .campo-total{grid-column:1/-1}
+.cobranca-acoes{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;margin-top:18px}
+.cobranca-acoes .btn{min-height:46px;padding:11px 20px}
+.cobranca-aviso{margin-bottom:16px;padding:15px 17px;border:1px solid #f59e0b;border-radius:12px;background:#fffbeb;line-height:1.55}
+.cobranca-resumo{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px}
+.cobranca-resumo .badge{padding:7px 11px}
+.cobranca-lista-cabecalho{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.cobranca-lista-cabecalho .card-title{margin:0}
+.cobranca-contagem{color:var(--muted);font-size:13px;font-weight:600}
+.cobranca-registro{padding:18px;border:1px solid var(--border);border-radius:14px;margin-bottom:14px;background:#fff}
+.cobranca-registro:last-child{margin-bottom:0}
+.cobranca-registro-topo{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.cobranca-registro-topo b{font-size:15px;line-height:1.4;overflow-wrap:anywhere}
+.cobranca-status{display:inline-block;padding:5px 11px;border-radius:999px;background:#e8eefc;color:#1e40af;font-size:12px;font-weight:700;white-space:nowrap}
+.cobranca-status.confirmada,.cobranca-status.ativo{background:#dcfce7;color:#166534}
+.cobranca-status.cancelada,.cobranca-status.estornada,.cobranca-status.inativo{background:#fee2e2;color:#991b1b}
+.cobranca-status.prevista{background:#fef3c7;color:#92400e}
+.cobranca-detalhes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 18px;margin:16px 0}
+.cobranca-detalhe{min-width:0}
+.cobranca-detalhe span{display:block;margin-bottom:3px;color:#71839a;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+.cobranca-detalhe b{display:block;font-size:13.5px;font-weight:600;line-height:1.45;overflow-wrap:anywhere}
+.cobranca-registro-acoes{display:flex;gap:8px;flex-wrap:wrap;padding-top:14px;border-top:1px solid #edf0f4}
+.cobranca-registro-acoes .btn{min-height:40px;padding:9px 15px}
+.cobranca-vazio,.cobranca-erro{padding:34px 20px;text-align:center;color:var(--muted);line-height:1.55}
+.cobranca-erro{color:#991b1b}
+@media(max-width:900px){
+  .cobranca-pagina .card{padding:18px 16px}
+  .cobranca-form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .cobranca-detalhes{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:600px){
+  .cobranca-form-grid,.cobranca-detalhes{grid-template-columns:1fr}
+  .cobranca-form-grid .campo-largo,.cobranca-form-grid .campo-total{grid-column:auto}
+  .cobranca-abas,.cobranca-acoes,.cobranca-registro-acoes{flex-direction:column}
+  .cobranca-abas .btn,.cobranca-acoes .btn,.cobranca-registro-acoes .btn{width:100%;justify-content:center}
+  .cobranca-registro{padding:16px}
+}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
 <style id="modulos-css">
@@ -15969,17 +16020,18 @@ async function renderSegmentoNovo(view, dentroDaAba){
      continuam acessiveis como subabas dentro do Financeiro, sem grupo solto. */
   const paresLogArm = { 'logarm-simuladores':['logarm-simuladores','logarm-frete'], 'logarm-cobrancas':['logarm-cobrancas','logarm-cobranca-mov'] };
   if (!dentroDaAba && paresLogArm[view]) {
-    c.innerHTML = `<h1 class="page-title">${view === 'logarm-simuladores' ? 'Simuladores armazenamento/frete' : 'Cobranças por movimentação'}</h1><p class="page-sub">Financeiro</p>
-      <div class="card" style="margin-bottom:12px"><div style="display:flex;gap:8px;flex-wrap:wrap">${paresLogArm[view].map(v => `<button class="btn btn-secondary" data-seg-novo-aba="${v}" onclick="segNovoAbrirSubaba('${v}')">${escaparHtmlIntegracao(SEG_NOVOS[seg].telas[v].titulo)}</button>`).join('')}</div></div>
-      <div id="segNovoAbaConteudo"></div>`;
+    const cobranca = view === 'logarm-cobrancas';
+    c.innerHTML = `<div class="${cobranca ? 'cobranca-pagina' : ''}"><h1 class="page-title">${view === 'logarm-simuladores' ? 'Simuladores armazenamento/frete' : 'Cobranças por movimentação'}</h1><p class="page-sub">${cobranca ? 'Financeiro · tipos de cobrança e cobranças das movimentações' : 'Financeiro'}</p>
+      <div class="card"><div class="${cobranca ? 'cobranca-abas' : ''}" ${cobranca ? '' : 'style="display:flex;gap:8px;flex-wrap:wrap"'}>${paresLogArm[view].map(v => `<button class="btn btn-secondary" data-seg-novo-aba="${v}" onclick="segNovoAbrirSubaba('${v}')">${escaparHtmlIntegracao(SEG_NOVOS[seg].telas[v].titulo)}</button>`).join('')}</div></div>
+      <div id="segNovoAbaConteudo"></div></div>`;
     segNovoAbrirSubaba(view);
     return;
   }
-  c.innerHTML = `${dentroDaAba ? `<h2 class="page-title" style="font-size:20px">${escaparHtmlIntegracao(tela.titulo)}</h2>` : `<h1 class="page-title">${escaparHtmlIntegracao(tela.titulo)}</h1><p class="page-sub">${escaparHtmlIntegracao(SEG_NOVOS[seg].titulo)}</p>`}
+  c.innerHTML = `${dentroDaAba ? `<h2 class="page-title${['logarm-cobrancas','logarm-cobranca-mov'].includes(view)?' cobranca-titulo':''}" style="font-size:20px">${escaparHtmlIntegracao(tela.titulo)}</h2>` : `<h1 class="page-title">${escaparHtmlIntegracao(tela.titulo)}</h1><p class="page-sub">${escaparHtmlIntegracao(SEG_NOVOS[seg].titulo)}</p>`}
     <div class="card" id="segNovoLista"><div class="empty-state"><p>Carregando...</p></div></div>`;
   if (view === 'pad-fornadas') { const b=document.createElement('div'); b.id='balcaoProducao'; b.className='card'; b.style.marginBottom='12px'; b.innerHTML='<h3 style="margin:0 0 8px">Produção online — balcão e padaria</h3><div id="painelProducao"></div><p class="page-sub">Um toque produz: baixa o insumo da receita e entra no estoque com validade curta.</p><div id="balcaoItens">Carregando...</div><hr><h3 style="margin:8px 0">Comanda de balcão (senha do cliente)</h3><div style="display:flex;gap:8px;flex-wrap:wrap"><input type="number" id="comandaSenha" placeholder="Senha/nº" style="width:110px"><button class="btn btn-primary" style="min-height:44px" onclick="comandaBalcaoAbrir()">Abrir comanda</button></div><div id="comandasBalcao">Carregando...</div>'; c.insertBefore(b, c.children[1] || null); balcaoCarregar(); painelProducaoCarregar(); comandaBalcaoCarregar(); }
   try { await segNovoCarregar(seg); }
-  catch(e){ const el=document.getElementById('segNovoLista'); if(el) el.innerHTML='<div class="empty-state"><p>Não foi possível carregar. Confira o segmento em Configurações.</p></div>'; return; }
+  catch(e){ const el=document.getElementById('segNovoLista'); if(el) el.innerHTML=['logarm-cobrancas','logarm-cobranca-mov'].includes(view)?'<div class="card cobranca-erro">Não foi possível carregar as cobranças. Confira sua permissão e tente novamente.</div>':'<div class="empty-state"><p>Não foi possível carregar. Confira o segmento em Configurações.</p></div>'; return; }
   segNovoDesenhar(view);
 }
 function segNovoValor(v){ const n = Number(String(v == null ? '' : v).replace(/[^\d,.-]/g,'').replace(/\.(?=\d{3})/g,'').replace(',','.')); return isNaN(n) ? 0 : n; }
@@ -16026,7 +16078,7 @@ function segTipoCampo(campo){
   if(/valor|preco|repasse/.test(campo))return 'moeda';
   if(campo==='competencia')return 'competencia';
   if(/email/.test(campo))return 'email';
-  if(/^(data|vencimento|inicio|nascimento|validade|saida|devolucao|entrada|previsao_alta)$/.test(campo))return 'date';
+  if(/^(data|vencimento|inicio|nascimento|validade|saida|devolucao|entrada|previsao_alta)$/.test(campo)||/^(data_|vigencia_)/.test(campo))return 'date';
   if(campo==='horario')return 'time';
   return 'text';
 }
@@ -16065,10 +16117,10 @@ function segCampoHtml(seg,view,campo,rotulo,valor){
     return `<div class="form-group"><label>${escaparHtmlIntegracao(rot)}</label><select id="segNovo_uf" onchange="segCarregarCidades(this.value)"><option value="">Selecione</option>${SEG_UFS.map(u=>`<option value="${u}" ${String(v).toUpperCase()===u?'selected':''}>${u}</option>`).join('')}</select></div>`;
   }
   const m=rotulo.match(/\(([^)]*\/[^)]*)\)/);
-  if(m&&/status|tipo|consentimento|aceita|prioridade|forma|estado/.test(campo)){
+  if(m&&/status|tipo|consentimento|aceita|prioridade|forma|estado|base_calculo|aplicacao/.test(campo)){
     const ops=m[1].split('/').map(x=>x.trim());
     const extra=v&&!ops.includes(v)?`<option value="${escaparHtmlIntegracao(v)}" selected>${escaparHtmlIntegracao(v)}</option>`:'';
-    return `<div class="form-group"><label>${escaparHtmlIntegracao(rot.split(' (')[0])}</label><select id="segNovo_${campo}"><option value="">Selecione</option>${extra}${ops.map(o=>`<option value="${escaparHtmlIntegracao(o)}" ${v===o?'selected':''}>${escaparHtmlIntegracao(o)}</option>`).join('')}</select></div>`;
+    return `<div class="form-group${['logarm-cobrancas','logarm-cobranca-mov'].includes(view)&&['nome','cliente','tipo_cobranca','movimentacao_ref'].includes(campo)?' campo-largo':''}"><label for="segNovo_${campo}">${escaparHtmlIntegracao(rot.split(' (')[0])}</label><select id="segNovo_${campo}"><option value="">Selecione</option>${extra}${ops.map(o=>`<option value="${escaparHtmlIntegracao(o)}" ${v===o?'selected':''}>${escaparHtmlIntegracao(o)}</option>`).join('')}</select></div>`;
   }
   const sug=segSugestoes(seg,campo);
   const listId=campo==='cidade'?'segNovo_cidades':(sug.length?'segSug_'+campo:'');
@@ -16078,7 +16130,7 @@ function segCampoHtml(seg,view,campo,rotulo,valor){
   const oninput=['cep','telefone','documento','numero','moeda','competencia'].includes(tipo)?` oninput="this.value=segMascara('${tipo}',this.value)"`:'';
   const onblur=campo==='cep'?' onblur="segBuscarCep(this)"':'';
   const ph={cep:'00000-000',telefone:'(41) 99999-9999',documento:'CPF ou CNPJ',competencia:'AAAA-MM',cidade:'Digite ou escolha na lista'}[tipo]||(campo==='cidade'?'Digite ou escolha na lista':'');
-  return `<div class="form-group"><label>${escaparHtmlIntegracao(rot)}</label><input id="segNovo_${campo}" type="${inputType}" ${inputMode?`inputmode="${inputMode}"`:''} placeholder="${ph}" value="${escaparHtmlIntegracao(v)}" ${listId?`list="${listId}"`:''}${oninput}${onblur}>${datalist}</div>`;
+  return `<div class="form-group${['logarm-cobrancas','logarm-cobranca-mov'].includes(view)?(campo==='observacoes'?' campo-total':['nome','cliente','tipo_cobranca','movimentacao_ref'].includes(campo)?' campo-largo':''):''}"><label for="segNovo_${campo}">${escaparHtmlIntegracao(rot)}</label><input id="segNovo_${campo}" type="${inputType}" ${inputMode?`inputmode="${inputMode}"`:''} placeholder="${ph}" value="${escaparHtmlIntegracao(v)}" ${listId?`list="${listId}"`:''}${oninput}${onblur}>${datalist}</div>`;
 }
 async function segGerarUnidades(){
   const qtdEl=document.getElementById('segNovo_quantidade_unidades');
@@ -16093,21 +16145,35 @@ async function segGerarUnidades(){
   if(r&&r.sucesso){_segNovoDados.condominios=r.dados;toast(registros.length+' unidade(s) gerada(s).');segNovoDesenhar('cond-cadastro');}
   else toast((r&&r.erro)||'Não foi possível gerar as unidades.','error');
 }
+function segCobrancaValor(campo, valor){
+  const v = String(valor == null ? '' : valor);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v.slice(8,10)+'/'+v.slice(5,7)+'/'+v.slice(0,4);
+  if (['valor','valor_minimo','valor_base_referencia','resultado'].includes(campo)) {
+    const n = segNovoValor(v);
+    return n ? n.toLocaleString('pt-BR',{style:'currency',currency:'BRL'}) : v;
+  }
+  if (campo === 'imposto_taxa_percentual' && v) return v.replace('.',',')+'%';
+  return v;
+}
 function segNovoDesenhar(view){
   const seg = segNovoDoView(view);
   const tela = SEG_NOVOS[seg].telas[view];
   const lista = ((_segNovoDados[seg] || {})[tela.colecao]) || [];
   const editando = _segNovoEditando && _segNovoEditando.view === view ? lista.find(r => String(r.id) === String(_segNovoEditando.id)) : null;
-  const form = `<div class="card" style="margin-bottom:16px"><div class="card-title">${editando ? 'Editar' : 'Novo registro'}</div>
-    <div class="seg-corp-form-grid">
+  const cobranca = ['logarm-cobrancas','logarm-cobranca-mov'].includes(view);
+  const form = `<div class="card${cobranca?' cobranca-formulario':''}" ${cobranca?'':'style="margin-bottom:16px"'}><div class="card-title">${editando ? 'Editar' : (view==='logarm-cobrancas'?'Novo tipo de cobrança':view==='logarm-cobranca-mov'?'Nova cobrança da movimentação':'Novo registro')}</div>
+    <div class="${cobranca?'cobranca-form-grid':'seg-corp-form-grid'}">
     ${tela.campos.map(([campo, rotulo]) => segCampoHtml(seg, view, campo, rotulo, editando ? (editando[campo]||'') : segPadrao(seg, view, campo))).join('')}
     </div>
-    <div class="form-actions" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+    <div class="${cobranca?'cobranca-acoes':'form-actions'}" ${cobranca?'':'style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"'}>
       <button class="btn btn-primary" onclick="segNovoSalvar('${view}')"><i data-lucide="save"></i> Salvar</button>
       ${view==='cond-cadastro' ? `<button class="btn btn-secondary" onclick="segGerarUnidades()"><i data-lucide="building"></i> Gerar unidades padrão</button>` : ''}
       ${editando ? `<button class="btn btn-secondary" onclick="_segNovoEditando=null;segNovoDesenhar('${view}')">Cancelar</button>` : ''}
     </div></div>`;
-  const linhas = (tela.aviso ? `<div class="card" style="margin-bottom:12px;background:#fffbeb;border:1px solid #f59e0b"><b>Aviso:</b> ${escaparHtmlIntegracao(tela.aviso)}</div>` : '') + (lista.length ? segNovoResumo(tela, lista) + lista.map(r => `<div style="padding:12px;border:1px solid var(--border);border-radius:10px;margin-bottom:10px">
+  const linhas = (tela.aviso ? (cobranca ? `<div class="cobranca-aviso"><b>Aviso:</b> ${escaparHtmlIntegracao(tela.aviso)}</div>` : `<div class="card" style="margin-bottom:12px;background:#fffbeb;border:1px solid #f59e0b"><b>Aviso:</b> ${escaparHtmlIntegracao(tela.aviso)}</div>`) : '') + (lista.length ? (cobranca ? `<div class="cobranca-resumo"><span class="badge">Registros: ${lista.length}</span></div>` : segNovoResumo(tela, lista)) + lista.map(r => cobranca ? `<article class="cobranca-registro">
+      <div class="cobranca-registro-topo"><b>${escaparHtmlIntegracao(r.nome || 'Registro')}</b>${r.status?`<span class="cobranca-status ${escaparHtmlIntegracao(String(r.status).toLowerCase())}">${escaparHtmlIntegracao(r.status)}</span>`:''}</div>
+      <div class="cobranca-detalhes">${tela.campos.filter(([campo]) => campo !== 'nome' && campo !== 'status' && r[campo]).map(([campo, rotulo]) => `<div class="cobranca-detalhe"><span>${escaparHtmlIntegracao(rotulo.split(' (')[0])}</span><b>${escaparHtmlIntegracao(segCobrancaValor(campo, r[campo]))}</b></div>`).join('')}</div>
+      <div class="cobranca-registro-acoes"><button class="btn btn-sm btn-secondary" onclick="_segNovoEditando={view:'${view}',id:'${r.id}'};segNovoDesenhar('${view}')"><i data-lucide="edit"></i> Editar</button><button class="btn btn-sm btn-danger" onclick="segNovoExcluir('${view}','${r.id}')"><i data-lucide="trash-2"></i> Excluir</button></div></article>` : `<div style="padding:12px;border:1px solid var(--border);border-radius:10px;margin-bottom:10px">
       <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px"><b>${escaparHtmlIntegracao(r.nome || r.titulo || r.membro || r.unidade || r.imovel || r.voluntario || r.fornecedor || r.corretor || r.area || 'Registro')}</b><span class="badge">${escaparHtmlIntegracao(r.status || '')}</span></div>
       <p style="font-size:13px;color:var(--muted);margin:6px 0">${tela.campos.filter(([campo]) => r[campo]).map(([campo, rotulo]) => escaparHtmlIntegracao(rotulo.split(' (')[0]) + ': ' + escaparHtmlIntegracao(r[campo])).join(' · ')}</p>
       <div style="display:flex;gap:6px;flex-wrap:wrap">
@@ -16115,9 +16181,9 @@ function segNovoDesenhar(view){
         ${['logarm-etiquetas','logarm-notas-movimentacao','logarm-faturamento-cliente','logarm-inventario','logarm-conferencia-saida'].includes(view)?`<button class="btn btn-sm btn-primary" onclick="segLogArmImprimir('${view}','${r.id}')"><i data-lucide="printer"></i> Imprimir</button>`:''}<button class="btn btn-sm btn-secondary" onclick="_segNovoEditando={view:'${view}',id:'${r.id}'};segNovoDesenhar('${view}')"><i data-lucide="edit"></i> Editar</button>
         <button class="btn btn-sm btn-danger" onclick="segNovoExcluir('${view}','${r.id}')"><i data-lucide="trash-2"></i> Excluir</button>
       </div></div>`).join('')
-    : '<div class="empty-state"><p>Nenhum registro ainda.</p></div>');
+    : (cobranca ? `<div class="cobranca-vazio">${view==='logarm-cobrancas'?'Nenhum tipo de cobrança cadastrado ainda.':'Nenhuma cobrança de movimentação registrada ainda.'}</div>` : '<div class="empty-state"><p>Nenhum registro ainda.</p></div>'));
   const el = document.getElementById('segNovoLista');
-  if (el) el.outerHTML = `<div id="segNovoLista">${form}<div class="card">${linhas}</div></div>`;
+  if (el) el.outerHTML = `<div id="segNovoLista">${form}<div class="card${cobranca?' cobranca-lista':''}">${cobranca?`<div class="cobranca-lista-cabecalho"><div class="card-title">${view==='logarm-cobrancas'?'Tipos cadastrados':'Cobranças registradas'}</div><span class="cobranca-contagem">${lista.length} ${lista.length===1?'registro':'registros'}</span></div>`:''}${linhas}</div></div>`;
   const _ufEl=document.getElementById('segNovo_uf'); if(_ufEl&&_ufEl.value) segCarregarCidades(_ufEl.value);
   if (window.lucide) lucide.createIcons();
 }

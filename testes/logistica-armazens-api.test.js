@@ -316,6 +316,8 @@ test('logistica por cargo: operador/conferente/encarregado/auxiliar/motorista/ge
   for(const [mat,role,nivel] of defs){
     const c=await api('/api/funcionarios/salvar',{method:'POST',token:emp.token,body:{nome:'Teste '+mat,matricula:mat,senha:SENHA,role,cargo:role,nivel_permissao:nivel,salario_base:2500}});
     assert.equal(c.json.sucesso,true,mat+' '+JSON.stringify(c.json));
+    const excecao=await api('/api/ti/horario-acesso/excecao',{method:'POST',token:emp.token,body:{escopo:'matricula',alvo:mat,tipo:'sempre'}});
+    assert.equal(excecao.json.sucesso,true,mat+' excecao horario '+JSON.stringify(excecao.json));
     const l=await api('/api/login',{method:'POST',body:{nome_empresa:String(emp.id),matricula:mat,senha:SENHA}});
     assert.ok(l.json.token,mat+' login '+JSON.stringify(l.json)); tok[mat]=l.json.token;
   }
@@ -399,4 +401,20 @@ test('logistica: WMS bonito com margens, tabela legivel e cartao no estreito', (
   assert.match(html, /function wmsEnderecoResumo/);
   assert.match(html, /function wmsDataBR/);
   assert.match(html, /wms-conf-grade/);
+});
+
+test('logistica: cobrancas por movimentacao padronizada e responsiva', () => {
+  const html = fs.readFileSync(path.join(RAIZ, 'public/dashboard.html'), 'utf8');
+  assert.match(html, /\.cobranca-pagina\{max-width:1280px;margin:0 auto\}/);
+  assert.match(html, /\.cobranca-form-grid\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\);gap:16px 18px/);
+  assert.match(html, /\.cobranca-detalhes\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
+  assert.match(html, /@media\(max-width:600px\)\{[\s\S]*?\.cobranca-form-grid,\.cobranca-detalhes\{grid-template-columns:1fr\}/);
+  assert.match(html, /class="\$\{cobranca \? 'cobranca-pagina' : ''\}"/);
+  assert.match(html, /cobranca-abas/);
+  assert.match(html, /cobranca-registro-topo/);
+  assert.match(html, /Nenhum tipo de cobrança cadastrado ainda/);
+  assert.match(html, /Nenhuma cobrança de movimentação registrada ainda/);
+  assert.match(html, /base_calculo\|aplicacao/);
+  assert.match(html, /data_\|vigencia_/);
+  assert.match(html, /function segCobrancaValor/);
 });
