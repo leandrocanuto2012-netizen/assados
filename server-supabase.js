@@ -14358,9 +14358,14 @@ function lerJSONConfig(chave, padrao, empresaId) {
     return v === null || v === undefined ? padrao : v;
   } catch (e) { return padrao; }
 }
-function salvarJSONConfig(chave, valor, empresaId) {
+function salvarJSONConfig(chave, valor, empresaId, tabelasExtras) {
   salvarConfigSistema(chave, JSON.stringify(valor), empresaId);
-  saveDB();
+  // Com tabelas nomeadas, marca só o que esta escrita tocou. saveDB()
+  // sem lista suja as 95 tabelas e a confirmação do faturamento de
+  // logística estourava em falso 503 mesmo com os registros gravados
+  // (empresa 4, 22-23/12/2026). Sem lista, comportamento antigo.
+  if (Array.isArray(tabelasExtras)) saveDB(['configuracoes_sistema', ...tabelasExtras]);
+  else saveDB();
 }
 function segmentoEmpresa(empresaId) { return String(configSistema('empresa_segmento', empresaId) || '').trim(); }
 // Recurso -> segmentos que o habilitam. Grade só no vestuário, lotes só
@@ -15063,8 +15068,10 @@ app.post('/api/segmentos-novos/:segmento/salvar', (req, res) => {
   if (!registro || !Object.keys(registro).some(k => k !== 'id' && registro[k] !== '' && registro[k] != null)) {
     return res.status(400).json({ sucesso: false, erro: 'Preencha pelo menos um campo do registro.' });
   }
-  salvarJSONConfig('segmento_' + segmento, dados, empresaIdDe(req));
   registrarAuditoria('segmento_' + segmento + '_salvar', colecao + ' ' + registro.id, req.usuario && req.usuario.id, empresaIdDe(req));
+  // Efeitos colaterais da logística fora do JSON do segmento:
+  // faturamento cria conta/NF/provisão; conferência baixa estoque/produto.
+  salvarJSONConfig('segmento_' + segmento, dados, empresaIdDe(req), ['audit_log', 'contas', 'notas_fiscais', 'gestao_lancamentos_contabeis', 'estoque', 'produtos']);
   const dadosSaida = segmento === 'logistica_armazens' ? filtrarDadosLogistica(req, dados) : dados;
   res.json({ sucesso: true, segmento, dados: dadosSaida, avisos: segmento === 'logistica_armazens' ? avisosLogisticaArmazens(dadosSaida) : [] });
 });
@@ -15080,8 +15087,8 @@ app.post('/api/segmentos-novos/:segmento/excluir', (req, res) => {
   const antes = dados[colecao].length;
   dados[colecao] = dados[colecao].filter(r => String(r.id) !== String(b.id || ''));
   if (dados[colecao].length === antes) return res.status(404).json({ sucesso: false, erro: 'Registro não encontrado nesta empresa.' });
-  salvarJSONConfig('segmento_' + segmento, dados, empresaIdDe(req));
   registrarAuditoria('segmento_' + segmento + '_excluir', colecao + ' ' + String(b.id || ''), req.usuario && req.usuario.id, empresaIdDe(req));
+  salvarJSONConfig('segmento_' + segmento, dados, empresaIdDe(req), ['audit_log']);
   res.json({ sucesso: true, segmento, dados });
 });
 
