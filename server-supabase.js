@@ -993,6 +993,7 @@ app.use((req, res, next) => {
       return jsonOriginal(Object.assign({}, (corpo && typeof corpo === 'object') ? corpo : {}, {
         sucesso: false,
         persistencia_pendente: true,
+        persistencia_falhas: resultado.falhas.map(f => ({ tabela: f.tabela, operacao: f.operacao, erro: f.erro })),
         erro: 'Não foi possível confirmar o salvamento agora. Aguarde alguns segundos e confira a lista antes de repetir — o sistema continua tentando salvar automaticamente.'
       }));
     }).catch((e) => {
