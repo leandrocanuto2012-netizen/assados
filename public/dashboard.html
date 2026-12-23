@@ -14269,10 +14269,8 @@ async function acaoPedidoIfood(id, acao){
   if(acao==='cancelar'){
     const m = await apiPOST('/api/ifood/pedido/acao', {...userPayload(), pedido_id:id, acao:'motivos_cancelamento'});
     const motivos = (m && m.motivos) || [];
-    const lista = motivos.map(x=>(x.code||x.id)+' - '+(x.description||x.reason||'')).join('
-');
-    const motivo = prompt('Motivo do cancelamento (código válido do iFood):
-'+(lista||'(iFood não listou motivos)'));
+    const lista = motivos.map(x=>(x.code||x.id)+' - '+(x.description||x.reason||'')).join('\n');
+    const motivo = prompt('Motivo do cancelamento (código válido do iFood):\n'+(lista||'(iFood não listou motivos)'));
     if(!motivo) return;
     extra.motivo = motivo.trim().split(' ')[0];
   }
