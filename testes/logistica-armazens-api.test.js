@@ -247,7 +247,7 @@ test('logistica e armazens: seco, frio, Anvisa e Detran com validacao honesta', 
   contas=await api('/api/contas',{token:emp.token});
   assert.equal((contas.json.contas||[]).filter(c=>c.origem==='logarm_faturamento_cliente').length,1);
   let lanc=await api('/api/contabilidade/lancamentos',{token:emp.token});
-  assert.equal((lanc.json.lancamentos||[]).filter(l=>l.origem==='logarm_faturamento_cliente'&&l.status==='provisionado'&&Number(l.valor)===660).length,1,JSON.stringify(lanc.json.lancamentos));
+  assert.equal((lanc.json.lancamentos||[]).filter(l=>l.origem==='logarm_faturamento_cliente'&&l.status==='rascunho'&&Number(l.valor)===660).length,1,JSON.stringify(lanc.json.lancamentos));
   r=await api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:emp.token,body:{colecao:'faturamentos_cliente',registro:{...fat},senha_usuario:SENHA}});
   assert.equal(r.json.sucesso,true,JSON.stringify(r.json));
   contas=await api('/api/contas',{token:emp.token});

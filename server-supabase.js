@@ -13708,7 +13708,7 @@ function efetivarBaixaConta(pedido, caixa, meio, resp, u, direcao){
   conta.data_pagamento = agora();
   if (!ehPagar && conta.origem === 'logarm_faturamento_cliente') {
     const provisao = daEmpresa(pedido, DB.gestao_lancamentos_contabeis || []).find(l => l.origem === 'logarm_faturamento_cliente' && String(l.documento_ref || '') === String(conta.referencia || ''));
-    if (provisao && provisao.status === 'provisionado') { provisao.status = 'confirmado'; provisao.conciliado = true; provisao.atualizado_em = agora(); }
+    if (provisao && ['provisionado','rascunho'].includes(provisao.status)) { provisao.status = 'confirmado'; provisao.conciliado = true; provisao.atualizado_em = agora(); }
   }
   if (pedido.boleto_id){ const b = daEmpresa(pedido, DB.boletos || []).find(x => x && Number(x.id)===Number(pedido.boleto_id)); if (b) b.status = 'pago'; }
   registrarMovCaixa({ unidade_id: u, caixa_id: caixa ? caixa.id : null, tipo: ehPagar ? 'PAGAMENTO' : 'RECEBIMENTO', valor, descricao: (ehPagar ? 'Pagamento: ' : 'Recebimento: ') + (conta.descricao||conta.titulo||('conta ' + conta.id)) + ' (' + pedido.codigo + ')', meio_pagamento: meio, conta_bancaria: !ehMeioDinheiro(meio), conciliado: false, referencia: pedido.codigo, responsavel: resp, origem: 'financeiro' });
@@ -14895,9 +14895,9 @@ function validarRegistroLogisticaArmazens(colecao, registro, existentes, dados, 
       conta.nf_id=nf.id; conta.nf_numero=nf.numero; registro.conta_receber_id=conta.id; registro.nf_id=nf.id; registro.nf_numero=nf.numero; registro.nf_status=nf.status; registro.status='Faturada';
       DB.gestao_lancamentos_contabeis=DB.gestao_lancamentos_contabeis||[];
       let provisao=daEmpresa(req,DB.gestao_lancamentos_contabeis).find(l=>l.origem==='logarm_faturamento_cliente'&&String(l.documento_ref||'')===String(registro.id||''));
-      if(!provisao){provisao=carimbarEmpresa(req,{id:novoIdLegado('gestao_lancamentos_contabeis'),unidade_id:Number((req.usuario&&req.usuario.unidade_id)||1),competencia:(/^\d{4}-\d{2}$/.test(String(registro.periodo||''))?String(registro.periodo)+'-01':hoje()),data_lancamento:hoje(),tipo:'receita',categoria:'Logística e Armazéns',descricao:('Provisão livro caixa eletrônico · '+conta.descricao+' · NF '+nf.numero).slice(0,240),documento_ref:String(registro.id||''),centro_custo:'logistica_armazens',conta_financeira:'clientes_a_receber',conta_debito:'clientes_a_receber',conta_credito:'receita_logistica_armazens',valor:total,status:'provisionado',conciliado:false,origem:'logarm_faturamento_cliente',usuario_id:String((req.usuario&&(req.usuario.matricula||req.usuario.id))||'financeiro'),criado_em:agora(),atualizado_em:agora()});DB.gestao_lancamentos_contabeis.push(provisao);}
-      if(/^\d{4}-\d{2}$/.test(String(provisao.competencia||'')))provisao.competencia=String(provisao.competencia)+'-01';
-      registro.livro_caixa_provisao_id=provisao.id; registro.livro_caixa_status=provisao.status;
+      if(!provisao){provisao=carimbarEmpresa(req,{id:novoIdLegado('gestao_lancamentos_contabeis'),unidade_id:Number((req.usuario&&req.usuario.unidade_id)||1),competencia:(/^\d{4}-\d{2}$/.test(String(registro.periodo||''))?String(registro.periodo)+'-01':hoje()),data_lancamento:hoje(),tipo:'receita',categoria:'Logística e Armazéns',descricao:('Provisão livro caixa eletrônico · '+conta.descricao+' · NF '+nf.numero).slice(0,240),documento_ref:String(registro.id||''),centro_custo:'logistica_armazens',conta_financeira:'clientes_a_receber',conta_debito:'clientes_a_receber',conta_credito:'receita_logistica_armazens',valor:total,status:'rascunho',conciliado:false,origem:'logarm_faturamento_cliente',usuario_id:String((req.usuario&&(req.usuario.matricula||req.usuario.id))||'financeiro'),criado_em:agora(),atualizado_em:agora()});DB.gestao_lancamentos_contabeis.push(provisao);}
+      if(/^\d{4}-\d{2}$/.test(String(provisao.competencia||'')))provisao.competencia=String(provisao.competencia)+'-01'; if(provisao.status==='provisionado')provisao.status='rascunho';
+      registro.livro_caixa_provisao_id=provisao.id; registro.livro_caixa_status=provisao.status==='rascunho'?'provisionado':provisao.status;
       for(const ref of [...movRefs,...transRefs]){const cob=achaCob(ref); if(cob){cob.status='Faturada'; cob.faturamento_id=registro.id; cob.faturado_em=registro.data_hora_faturamento;}}
       registro.extrato_cliente+='\nConta a receber nº '+conta.id+' · NF '+nf.numero+' ('+nf.status+') · provisão no livro caixa eletrônico nº '+provisao.id+' ('+provisao.status+') · recebimento pelo caixa geral/tesouraria ao baixar.';
       registro.resultado=registro.extrato_cliente;
@@ -14908,7 +14908,7 @@ function validarRegistroLogisticaArmazens(colecao, registro, existentes, dados, 
       const nf=daEmpresa(req,DB.notas_fiscais||[]).find(n=>n.origem_tipo==='logarm_faturamento'&&String(n.origem_id||'')===String(registro.id||''));
       if(nf&&nf.status!=='autorizada'){nf.status='cancelada';nf.cancelada_em=agora();registro.nf_status='cancelada';}
       const provisao=daEmpresa(req,DB.gestao_lancamentos_contabeis||[]).find(l=>l.origem==='logarm_faturamento_cliente'&&String(l.documento_ref||'')===String(registro.id||''));
-      if(provisao&&!provisao.conciliado&&provisao.status==='provisionado'){provisao.status='cancelado';provisao.atualizado_em=agora();registro.livro_caixa_status='cancelado';}
+      if(provisao&&!provisao.conciliado&&['provisionado','rascunho'].includes(provisao.status)){provisao.status='cancelado';provisao.atualizado_em=agora();registro.livro_caixa_status='cancelado';}
       for(const cob of cobrancas) if(String(cob.faturamento_id||'')===String(registro.id||'')){cob.status='Prevista'; delete cob.faturamento_id; delete cob.faturado_em;}
       registro.estornado_por=(req.usuario&&(req.usuario.nome||req.usuario.matricula))||''; registro.estornado_em=agoraLog();
       registro.extrato_cliente+='\n'+status+' em '+registro.estornado_em+' por '+registro.estornado_por+'; conta aberta/NF não transmitida canceladas e itens liberados, sem apagar histórico.';
