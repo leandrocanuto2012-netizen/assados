@@ -335,3 +335,16 @@ test('logistica por cargo: operador/conferente/encarregado/auxiliar/motorista/ge
   r=await salvar('CONF-C','conferencias_saida',{id:'cs-div',nome:'Caixa',cliente:'Cliente Cargos',referencia_saida:'SAI-C2',lote:'L1',pallet:'P1',quantidade_esperada:'5',etapa1_responsavel:'Teste CONF-C',etapa1_quantidade:'5',etapa2_responsavel:'Teste ENC-C',etapa2_quantidade:'4'});
   assert.equal(r.json.sucesso,true); assert.match(JSON.stringify(r.json),/Bloqueada por diverg/);
 });
+
+test('logistica: impressao do faturamento A4 ABNT com marca dagua e selo', () => {
+  const html = fs.readFileSync(path.join(RAIZ, 'public/dashboard.html'), 'utf8');
+  assert.match(html, /@page\{size:A4;margin:3cm 2cm 2cm 3cm/);
+  assert.match(html, /font-size:12pt;line-height:1\.5/);
+  assert.match(html, /table\{[^}]*font-size:10pt/);
+  assert.match(html, /class="marca-dagua"/);
+  assert.match(html, /class="selo"/);
+  assert.match(html, /ABNT NBR 14724/);
+  assert.match(html, /Compacto.*Normal.*Grande/s);
+  assert.match(html, /Responsável pelo faturamento/);
+  assert.match(html, /counter\(page\)/);
+});

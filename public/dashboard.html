@@ -15276,9 +15276,72 @@ SEG_NOVOS.logistica_armazens.telas['logarm-faturamento-cliente'] = { titulo:'Fat
 function segLogArmImprimir(view,id){
   const seg=segNovoDoView(view); const tela=SEG_NOVOS[seg].telas[view];
   const r=((((_segNovoDados[seg]||{})[tela.colecao])||[]).find(x=>String(x.id)===String(id))); if(!r)return;
-  const texto=String(r.extrato_cliente||r.resultado||tela.titulo);
   const w=window.open('','_blank'); if(!w){toast('Permita pop-up para imprimir.','error');return;}
-  w.document.write('<html><head><title>'+escaparHtmlIntegracao(tela.titulo)+'</title><style>body{font-family:Arial,sans-serif;padding:24px}pre{white-space:pre-wrap;font-size:15px;line-height:1.5}.cod{font-size:28px;font-weight:bold;letter-spacing:2px;border:2px solid #111;padding:12px;text-align:center}</style></head><body><h1>'+escaparHtmlIntegracao(tela.titulo)+'</h1>'+(r.codigo_etiqueta?'<div class="cod">'+escaparHtmlIntegracao(r.codigo_etiqueta)+'</div>':'')+'<pre>'+escaparHtmlIntegracao(texto)+'</pre><script>window.print()<\/script></body></html>'); w.document.close();
+  if(view!=='logarm-faturamento-cliente'){
+    const texto=String(r.extrato_cliente||r.resultado||tela.titulo);
+    w.document.write('<html><head><title>'+escaparHtmlIntegracao(tela.titulo)+'</title><style>body{font-family:Arial,sans-serif;padding:24px}pre{white-space:pre-wrap;font-size:15px;line-height:1.5}.cod{font-size:28px;font-weight:bold;letter-spacing:2px;border:2px solid #111;padding:12px;text-align:center}</style></head><body><h1>'+escaparHtmlIntegracao(tela.titulo)+'</h1>'+(r.codigo_etiqueta?'<div class="cod">'+escaparHtmlIntegracao(r.codigo_etiqueta)+'</div>':'')+'<pre>'+escaparHtmlIntegracao(texto)+'</pre><script>window.print()<\/script></body></html>'); w.document.close(); return;
+  }
+  /* Faturamento do cliente: documento A4 no padrao ABNT NBR 14724
+     adaptado a documento comercial (margens sup/esq 3cm, inf/dir 2cm,
+     corpo 12pt, tabelas/notas 10pt), com marca d'agua e selo do ERP.
+     Nao e certificacao ABNT: e o leiaute seguindo a norma. */
+  const esc=escaparHtmlIntegracao;
+  const moeda=v=>'R$ '+Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+  const dataHora=v=>{const d=new Date(String(v||'').replace(' ','T'));return isNaN(d)?String(v||'não informado'):d.toLocaleString('pt-BR');};
+  const data=v=>{const m=String(v||'').match(/^(\d{4})-(\d{2})-(\d{2})/);return m?m[3]+'/'+m[2]+'/'+m[1]:(v||'não informado');};
+  let itens=[]; try{itens=JSON.parse(r.itens_detalhados||'[]');}catch(e){itens=[];}
+  const logo=resolverLogoSrc()||LOGO_NEUTRA_LCA;
+  const empresa=empresaIdentidadeNome||'LcA-ERP';
+  const emissao=new Date();
+  const titulo=String(r.nome||'').trim()||('Faturamento — '+String(r.cliente||'cliente'));
+  const linhasItens=itens.length?itens.map((it,i)=>'<tr><td>'+(i+1)+'</td><td>'+esc(it.categoria||'')+'</td><td>'+esc(dataHora(it.data_hora))+'</td><td>'+esc(it.evento||'')+'</td><td>'+esc(it.referencia||'')+'</td><td>'+esc([it.produto,it.lote?'lote '+it.lote:'',it.pallet?'pallet '+it.pallet:'',it.endereco].filter(Boolean).join(' · '))+'</td><td class="num">'+esc(it.quantidade===''||it.quantidade==null?'—':it.quantidade)+'</td></tr>').join(''):'<tr><td colspan="7">Sem itens referenciados; valores definidos no faturamento.</td></tr>';
+  const total=Number(r.valor_total!=null?r.valor_total:(Number(r.movimentacao_valor||0)+Number(r.transporte_valor||0)+Number(r.armazenamento_valor||0)-Number(r.desconto_valor||0)+Number(r.impostos_taxas_valor||0)));
+  const responsavel=(currentUser&&(currentUser.nome||currentUser.matricula))||'Responsável pelo faturamento';
+  const css='@page{size:A4;margin:3cm 2cm 2cm 3cm;@bottom-center{content:"Página " counter(page) " de " counter(pages);font-family:"Times New Roman",Times,serif;font-size:10pt;color:#444}}'
+    +'*{box-sizing:border-box}body{font-family:"Times New Roman",Times,serif;font-size:12pt;line-height:1.5;color:#111;margin:0}'
+    +'body.compacto{font-size:10.5pt;line-height:1.3}body.grande{font-size:13.5pt;line-height:1.6}'
+    +'.marca-dagua{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%) rotate(-18deg);width:13cm;opacity:.07;z-index:0;pointer-events:none}'
+    +'.doc{position:relative;z-index:1}.cabecalho{display:flex;justify-content:space-between;align-items:flex-start;gap:1cm;border-bottom:2px solid #092d73;padding-bottom:.35cm}'
+    +'.empresa{font-size:10pt;letter-spacing:.08em;text-transform:uppercase;color:#092d73;font-weight:bold}.empresa img{height:1.1cm;vertical-align:middle;margin-right:.3cm}'
+    +'.selo{flex:0 0 auto;width:3.1cm;height:3.1cm;border:2.5px double #a8790b;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:#092d73;padding:.25cm}'
+    +'.selo img{height:.85cm}.selo b{font-size:8.5pt;letter-spacing:.06em}.selo span{font-size:7.5pt;line-height:1.25}'
+    +'h1{font-size:14pt;text-align:center;text-transform:uppercase;margin:.8cm 0 .25cm;line-height:1.3}.subtitulo{text-align:center;font-size:12pt;margin:0 0 .6cm}'
+    +'h2{font-size:12pt;text-transform:uppercase;margin:.7cm 0 .3cm;break-after:avoid}p{margin:0 0 .35cm;text-align:justify}'
+    +'.meta{display:grid;grid-template-columns:1fr 1fr;gap:.12cm .8cm;font-size:11pt;margin-bottom:.4cm}.meta b{font-weight:bold}'
+    +'table{width:100%;border-collapse:collapse;font-size:10pt;line-height:1.25;margin:.3cm 0 .5cm}thead{display:table-header-group}th{border-top:1.5px solid #111;border-bottom:1px solid #111;text-align:left;padding:.14cm .12cm}td{border-bottom:.5px solid #bbb;padding:.13cm .12cm;vertical-align:top}tr{break-inside:avoid}td.num,th.num{text-align:right}'
+    +'.totais{width:8.5cm;margin-left:auto}.totais td:last-child{text-align:right}.totais .total td{border-top:1.5px solid #111;border-bottom:2.5px double #111;font-weight:bold;font-size:11pt}'
+    +'.nota{font-size:10pt;line-height:1.3}.assinatura{margin-top:1.4cm;text-align:center;break-inside:avoid}.assinatura .linha{width:8cm;border-top:1px solid #111;margin:0 auto;padding-top:.15cm}'
+    +'.rodape{margin-top:1cm;border-top:.5px solid #999;padding-top:.2cm;font-size:10pt;text-align:center;color:#444}'
+    +'.barra{position:sticky;top:0;background:#092d73;color:#fff;padding:10px 14px;font-family:Arial,sans-serif;font-size:14px;display:flex;gap:8px;align-items:center;z-index:2}.barra button{font-size:14px;padding:6px 14px;cursor:pointer}'
+    +'@media print{.barra{display:none!important}}';
+  const html='<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>'+esc(titulo)+'</title><style>'+css+'</style></head><body>'
+    +'<div class="barra"><span>Impressão A4 · padrão ABNT</span><button onclick="ajuste(\'compacto\')">Compacto</button><button onclick="ajuste(\'normal\')">Normal</button><button onclick="ajuste(\'grande\')">Grande</button><button onclick="window.print()">Imprimir</button></div>'
+    +'<img class="marca-dagua" src="'+esc(logo)+'" alt="">'
+    +'<main class="doc"><header class="cabecalho"><div><div class="empresa"><img src="'+esc(logo)+'" alt="">'+esc(empresa)+'</div>'
+    +'<p class="nota">Logística e Armazéns · Faturamento do cliente<br>Emitido em '+esc(emissao.toLocaleString('pt-BR'))+'</p></div>'
+    +'<div class="selo"><img src="'+esc(logo)+'" alt=""><b>LcA-ERP</b><span>documento emitido<br>'+esc(emissao.toLocaleDateString('pt-BR'))+'</span></div></header>'
+    +'<h1>'+esc(titulo)+'</h1><p class="subtitulo">Cliente: '+esc(r.cliente||'não informado')+'</p>'
+    +'<section class="meta"><div><b>Período:</b> '+esc(r.periodo||'não informado')+'</div><div><b>Vencimento:</b> '+esc(data(r.vencimento))+'</div>'
+    +'<div><b>Data/hora do faturamento:</b> '+esc(dataHora(r.data_hora_faturamento))+'</div><div><b>Status:</b> '+esc(r.status||'não informado')+'</div>'
+    +'<div><b>Nota fiscal:</b> '+esc(r.nf_numero?r.nf_numero+' ('+(r.nf_status||'status não informado')+')':'não gerada')+'</div>'
+    +'<div><b>Conta a receber:</b> '+esc(r.conta_receber_id?'nº '+r.conta_receber_id:'não gerada')+'</div></section>'
+    +'<h2>1 Detalhamento dos itens</h2><table><thead><tr><th>Nº</th><th>Categoria</th><th>Data/hora</th><th>Evento</th><th>Referência</th><th>Produto / lote / pallet / endereço</th><th class="num">Qtd.</th></tr></thead><tbody>'+linhasItens+'</tbody></table>'
+    +'<h2>2 Resumo financeiro</h2><table class="totais"><tbody>'
+    +'<tr><td>Movimentação</td><td>'+moeda(r.movimentacao_valor)+'</td></tr>'
+    +'<tr><td>Transporte/entregas</td><td>'+moeda(r.transporte_valor)+'</td></tr>'
+    +'<tr><td>Armazenamento</td><td>'+moeda(r.armazenamento_valor)+'</td></tr>'
+    +'<tr><td>Desconto</td><td>− '+moeda(r.desconto_valor)+'</td></tr>'
+    +'<tr><td>Impostos/taxas</td><td>'+moeda(r.impostos_taxas_valor)+'</td></tr>'
+    +'<tr class="total"><td>Total a pagar</td><td>'+moeda(total)+'</td></tr></tbody></table>'
+    +(r.observacoes?'<h2>3 Observações</h2><p>'+esc(r.observacoes)+'</p>':'')
+    +'<p class="nota">Documento comercial gerado pelo LcA-ERP com leiaute A4 inspirado na ABNT NBR 14724 (margens superior e esquerda de 3 cm, inferior e direita de 2 cm). '
+    +(r.nf_numero&&r.nf_status==='pendente_config'?'A nota fiscal consta como pendente de configuração/certificado e ainda não foi transmitida. ':'')
+    +'Valores definidos no faturamento, separados por movimentação, transporte/entregas e armazenamento.</p>'
+    +'<div class="assinatura"><div class="linha">'+esc(responsavel)+'<br><span class="nota">Responsável pelo faturamento · '+esc(empresa)+'</span></div></div>'
+    +'<footer class="rodape">'+esc(empresa)+' · LcA-ERP · '+esc(titulo)+' · emitido em '+esc(emissao.toLocaleString('pt-BR'))+'</footer></main>'
+    +'<script>function ajuste(m){document.body.className=m==="normal"?"":m;try{localStorage.setItem("lca-impressao-faturamento",m)}catch(e){}}'
+    +'try{ajuste(localStorage.getItem("lca-impressao-faturamento")||"normal")}catch(e){}<\/script></body></html>';
+  w.document.write(html); w.document.close();
 }
 function renderSegmentoNovoAba(seg){
   const c = document.getElementById('content');
