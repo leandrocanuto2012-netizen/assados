@@ -5182,7 +5182,7 @@ async function renderCte(matriz, recebidas){
     <div class="form-grid">
       <div class="form-group"><label>Nome do arquivo do certificado</label><input id="fCertNome" placeholder="ex.: certificado-da-empresa.pfx" value="${cfg.certificado_nome||''}"></div>
       <div class="form-group"><label>Arquivo do certificado (.pfx/.p12)</label><input type="file" accept=".pfx,.p12" onchange="lerArquivoCertificado(this,'fCertBase64','fCertNome')"></div>
-      <div class="form-group"><label>Certificado (conteúdo base64)</label><input id="fCertBase64" placeholder="${cfg.certificado_preenchido?'já preenchido — deixe em branco para manter':'ou cole aqui o conteúdo do .pfx em base64'}"></div>
+      <div class="form-group"><label>Certificado (conteúdo base64)</label><input id="fCertBase64" type="password" autocomplete="off" placeholder="${cfg.certificado_preenchido?'já preenchido — deixe em branco para manter':'ou cole aqui o conteúdo do .pfx em base64'}"></div>
       <div class="form-group" style="grid-column:1/-1"><label>Status do certificado</label><div>${cfg.certificado_status?escaparHtmlIntegracao(cfg.certificado_status.rotulo||cfg.certificado_status.status)+(cfg.certificado_status.validade?' · válido até '+new Date(cfg.certificado_status.validade).toLocaleDateString('pt-BR'):''):'Não cadastrado'} · Ambiente: ${Number(cfg.ambiente)===1?'Produção':'Homologação'}</div></div>
       <div class="form-group"><label>Senha do certificado</label><input id="fCertSenha" type="password" placeholder="${cfg.certificado_senha_preenchida?'já preenchida — deixe em branco para manter':'senha do certificado'}"></div>
       <div class="form-group"><label>URL para teste de comunicação</label><input id="fUrlTeste" value="${cfg.url_teste||''}"></div>
@@ -12536,7 +12536,7 @@ async function renderConfiguracoes(){
           <div class="form-group"><label>Ambiente e-Social</label><select id="fiEsocialAmb"><option value="2">Homologação (testes)</option><option value="1">Produção</option></select></div>
           <div class="form-group" style="grid-column:1/-1"><label>Certificado digital A1 (e-CNPJ) — nome do arquivo</label><input id="fiCertNome" placeholder="Ex.: certificado.pfx"></div>
           <div class="form-group" style="grid-column:1/-1"><label>Arquivo do certificado A1 (.pfx/.p12)</label><input id="fiCertArquivo" type="file" accept=".pfx,.p12" onchange="lerArquivoCertificado(this,'fiCertBase64','fiCertNome')"></div>
-          <div class="form-group" style="grid-column:1/-1"><label>Certificado A1 (base64, alternativa)</label><textarea id="fiCertBase64" rows="2" placeholder="Ou cole o conteúdo base64 do certificado .pfx"></textarea></div>
+          <div class="form-group" style="grid-column:1/-1"><label>Certificado A1 (base64, alternativa)</label><input id="fiCertBase64" type="password" autocomplete="off" placeholder="Ou cole o conteúdo base64 do certificado .pfx (fica mascarado)"></div>
           <div class="form-group"><label>Senha do certificado A1</label><input id="fiCertSenha" type="password" autocomplete="off"></div>
           <div class="form-group"><label>Usuário gov.br (eCAC)</label><input id="fiEcacUsuario" autocomplete="off"></div>
           <div class="form-group"><label>Senha gov.br (eCAC)</label><input id="fiEcacSenha" type="password" autocomplete="off"></div>

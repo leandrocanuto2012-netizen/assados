@@ -58,6 +58,13 @@ test('logistica e armazens: seco, frio, Anvisa e Detran com validacao honesta', 
   const site=fs.readFileSync(path.join(RAIZ,'public','erp.html'),'utf8');
   for(const trecho of ['Logística e Armazéns','onde está a carga do cliente','frio sensível','sem atestar conformidade','faturamento do cliente separa movimentação, transporte e armazenamento'])
     assert.ok(site.includes(trecho),'site ERP sem: '+trecho);
+  // Cliente insere certificado/credenciais com seguranca: campo do
+  // certificado mascarado, senha gov.br cifrada no servidor e
+  // autorizacao da ponte fora da fila geral (sem 503 falso).
+  assert.ok(dash.includes('id="fCertBase64" type="password"'),'certificado mascarado Transporte');
+  assert.ok(dash.includes('id="fiCertBase64" type="password"'),'certificado mascarado Configuracoes');
+  assert.ok(srv.includes('novo.ecac_senha = ecacCif'),'senha gov.br cifrada');
+  assert.ok(srv.includes('/^\\/api\\/ponte-edras\\/autorizacao$/'),'ponte autorizacao confirma direto');
 
   const emp=await empresa('Logistica Teste Ltda','ADM-LOGARM','logistica_armazens');
   const concluir=await api('/api/primeiro-acesso/concluir',{method:'POST',token:emp.token,body:{segmento:'logistica_armazens',usar_padrao:true}});

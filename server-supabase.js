@@ -949,6 +949,10 @@ const ROTAS_SEM_ESPERA_PERSISTENCIA = [
   // falhar, desfaz a memória antes do 503 (sem registro fantasma na
   // lista nem 409 falso ao recadastrar) — ver a rota de salvar.
   /^\/api\/clientes-sem-conta\/salvar$/,
+  // Autorizacao da ponte EDRAS confirma DIRETO na rota (upsert
+  // aguardado em gravarEstadoPonteEdras); esperar a fila geral fazia
+  // autorizacao gravada responder 503 sucesso:false (ao vivo 23/12).
+  /^\/api\/ponte-edras\/autorizacao$/,
   /^\/api\/login$/, /^\/api\/login\/dois-fatores(\/email)?$/, /^\/api\/logout$/, /^\/api\/presenca$/,
   /^\/api\/site\/(acesso|evento)$/,
   /^\/api\/bot\/(webhook|chat|responder)$/,
@@ -12403,8 +12407,13 @@ app.post('/api/fiscal/config', (req, res) => {
     novo.certificado_validade = v.validade || ''; novo.certificado_cnpj = v.cnpj_certificado || '';
     novo.certificado = true;
   }
-  // A senha gov.br (eCAC) segue o mesmo padrão: só muda quando vem nova.
-  if (req.body?.ecac_senha) novo.ecac_senha = String(req.body.ecac_senha).slice(0, 200);
+  // A senha gov.br (eCAC) segue o mesmo padrão: só muda quando vem
+  // nova e é guardada CIFRADA (AES-256-GCM), nunca em claro no banco.
+  if (req.body?.ecac_senha) {
+    const ecacCif = cifrarA1(String(req.body.ecac_senha).slice(0, 200));
+    if (!ecacCif) return res.status(503).json({ sucesso: false, erro: 'Servidor sem chave de cifra para guardar a senha gov.br (defina FISCAL_A1_CHAVE no ambiente). Nada foi cadastrado.' });
+    novo.ecac_senha = ecacCif;
+  }
   if (req.body?.limpar_certificado === true) { novo.certificado_base64 = ''; novo.certificado_senha = ''; novo.certificado_nome = ''; novo.certificado = false; }
   DB.bot_config = DB.bot_config || [];
   let reg = daEmpresa(req, DB.bot_config || []).find(x => x.nome === 'fiscal_config');
