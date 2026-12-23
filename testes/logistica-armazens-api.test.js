@@ -282,3 +282,53 @@ test('logistica e armazens: seco, frio, Anvisa e Detran com validacao honesta', 
   assert.equal(fiscal.SEGMENTOS.length,18);
   assert.ok(fiscal.SEGMENTOS.includes('logistica_armazens'));
 });
+
+test('logistica por cargo: operador/conferente/encarregado/auxiliar/motorista/gerente', async () => {
+  const emp=await empresa('Logistica Cargos Ltda','ADM-LOG-CARGOS','logistica_armazens');
+  await api('/api/primeiro-acesso/concluir',{method:'POST',token:emp.token,body:{segmento:'logistica_armazens',usar_padrao:true}});
+  const defs=[['GER-C','gerente',5],['OPE-C','operador-logistico',3],['CONF-C','conferente',2],['ENC-C','encarregado-logistica',4],['AUX-C','auxiliar-logistica',2],['MOT-C','motorista',2]];
+  const tok={};
+  for(const [mat,role,nivel] of defs){
+    const c=await api('/api/funcionarios/salvar',{method:'POST',token:emp.token,body:{nome:'Teste '+mat,matricula:mat,senha:SENHA,role,cargo:role,nivel_permissao:nivel,salario_base:2500}});
+    assert.equal(c.json.sucesso,true,mat+' '+JSON.stringify(c.json));
+    const l=await api('/api/login',{method:'POST',body:{nome_empresa:String(emp.id),matricula:mat,senha:SENHA}});
+    assert.ok(l.json.token,mat+' login '+JSON.stringify(l.json)); tok[mat]=l.json.token;
+  }
+  const salvar=(mat,colecao,registro)=>api('/api/segmentos-novos/logistica_armazens/salvar',{method:'POST',token:tok[mat],body:{colecao,registro,senha_usuario:SENHA}});
+  // operacional ok para operador/conferente/encarregado/auxiliar
+  for(const mat of ['OPE-C','CONF-C','ENC-C','AUX-C']){
+    const r=await salvar(mat,'etiquetas_entrada',{id:'etq-'+mat,nome:'Caixa '+mat,cliente:'Cliente Cargos',lote:'L-'+mat,pallet:'PAL-'+mat,endereco_wms:'Rua 1 Posição 1',quantidade:'1'});
+    assert.equal(r.json.sucesso,true,mat+' etiqueta '+JSON.stringify(r.json));
+    const w=await api('/api/logistica-armazens/wms?q=Cliente',{token:tok[mat]}); assert.equal(w.status,200,mat+' wms');
+    const tp=await api('/api/producao/estoque/tipos',{token:tok[mat]}); assert.equal(tp.status,200,mat+' tipos estoque '+JSON.stringify(tp.json));
+  }
+  // financeiro barrado no servidor p/ operacional e motorista
+  for(const mat of ['OPE-C','CONF-C','ENC-C','AUX-C','MOT-C']){
+    const r=await salvar(mat,'faturamentos_cliente',{id:'fat-'+mat,nome:'Hostil',cliente:'Cliente Cargos',periodo:'2026-12',movimentacao_refs:'MOV-'+mat,movimentacao_valor:'10',status:'Confirmada',vencimento:'2027-01-20'});
+    assert.equal(r.status,403,mat+' nao fatura '+JSON.stringify(r.json));
+    const cx=await api('/api/caixa/status-online',{token:tok[mat]}); assert.equal(cx.status,403,mat+' sem caixa');
+    const ct=await api('/api/contas',{token:tok[mat]}); assert.equal(ct.status,403,mat+' sem contas');
+    const g=await api('/api/segmentos-novos/logistica_armazens',{token:tok[mat]});
+    if(g.status===200) assert.deepEqual(g.json.dados.faturamentos_cliente,[],mat+' nao le faturamento');
+  }
+  // motorista: detran/transporte ok, etiqueta/WMS barrados
+  let r=await salvar('MOT-C','transporte_regulatorio',{id:'detran-mot',nome:'Transportadora Cargos',placa:'XYZ9A87',motorista:'Teste MOT-C'});
+  assert.equal(r.json.sucesso,true,'motorista detran '+JSON.stringify(r.json));
+  r=await salvar('MOT-C','etiquetas_entrada',{id:'etq-mot',nome:'X',cliente:'Cliente Cargos',lote:'L-MOT',pallet:'PAL-MOT',endereco_wms:'Rua 1',quantidade:'1'});
+  assert.equal(r.status,403,'motorista sem etiqueta');
+  r=await api('/api/logistica-armazens/wms?q=Cliente',{token:tok['MOT-C']}); assert.equal(r.status,403,'motorista sem WMS geral');
+  for(const mat of ['GER-C','OPE-C','ENC-C','MOT-C']){
+    const a=await api('/api/logistica/movimentos',{token:tok[mat]}); assert.equal(a.status,200,mat+' entregas');
+    const b=await api('/api/protocolo-entregas/lista',{token:tok[mat]}); assert.equal(b.status,200,mat+' protocolo');
+  }
+  // gerente: caixa/contas/faturamento ok
+  r=await api('/api/caixa/status-online',{token:tok['GER-C']}); assert.equal(r.status,200,'gerente caixa');
+  r=await api('/api/contas',{token:tok['GER-C']}); assert.equal(r.status,200,'gerente contas');
+  r=await salvar('GER-C','faturamentos_cliente',{id:'fat-ger',nome:'Fat gerente',cliente:'Cliente Cargos',periodo:'2026-12',movimentacao_refs:'MOV-GER',movimentacao_valor:'10',status:'Confirmada',vencimento:'2027-01-20'});
+  assert.equal(r.json.sucesso,true,'gerente fatura '+JSON.stringify(r.json));
+  // conferencia saida: mesma pessoa barrada, divergencia bloqueia
+  r=await salvar('CONF-C','conferencias_saida',{id:'cs-mesma',nome:'Caixa',cliente:'Cliente Cargos',referencia_saida:'SAI-C1',lote:'L1',pallet:'P1',quantidade_esperada:'5',etapa1_responsavel:'Teste CONF-C',etapa1_quantidade:'5',etapa2_responsavel:'Teste CONF-C',etapa2_quantidade:'5'});
+  assert.equal(r.status,400,'mesma pessoa nas duas etapas');
+  r=await salvar('CONF-C','conferencias_saida',{id:'cs-div',nome:'Caixa',cliente:'Cliente Cargos',referencia_saida:'SAI-C2',lote:'L1',pallet:'P1',quantidade_esperada:'5',etapa1_responsavel:'Teste CONF-C',etapa1_quantidade:'5',etapa2_responsavel:'Teste ENC-C',etapa2_quantidade:'4'});
+  assert.equal(r.json.sucesso,true); assert.match(JSON.stringify(r.json),/Bloqueada por diverg/);
+});

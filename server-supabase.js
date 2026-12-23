@@ -14684,6 +14684,30 @@ function avisosLogisticaArmazens(dados){
   }
   return avisos;
 }
+
+/* Permissao por colecao logistica (23/12/2026, teste por cargo): menu
+   nao basta, servidor barra. Financeiro (tipos/cobrancas/faturamento)
+   so ADM/gerente/financeiro; simulador tambem operador; operacional
+   operador/conferente/encarregado; auxiliar seco/frio/etiqueta/
+   conferencia saida; motorista so Detran/ANTT. */
+function podeColecaoLogistica(req, colecao){
+  const u=req.usuario||{}; if(u.master===true) return true;
+  const role=String(u.role||'').trim().toLowerCase();
+  if(['admin','adm','administrador','administrador geral','gerente','financeiro'].includes(role)||Number(u.nivel_permissao||0)>=6) return true;
+  const fin=['tipos_cobranca_movimentacao','cobrancas_movimentacao','faturamentos_cliente'];
+  if(fin.includes(colecao)) return false;
+  if(['simulacoes_armazenamento','simulacoes_frete'].includes(colecao)) return role==='operador-logistico';
+  if(colecao==='transporte_regulatorio') return ['operador-logistico','encarregado-logistica','motorista'].includes(role);
+  if(colecao==='regulatorio_sanitario') return ['operador-logistico','conferente','encarregado-logistica'].includes(role);
+  if(['armazem_seco','frio_sensivel','etiquetas_entrada','conferencias_saida'].includes(colecao))
+    return ['operador-logistico','conferente','encarregado-logistica','auxiliar-logistica'].includes(role);
+  return ['operador-logistico','conferente','encarregado-logistica'].includes(role);
+}
+function filtrarDadosLogistica(req, dados){
+  const saida={}; for(const c of SEGMENTOS_NOVOS_COLECOES.logistica_armazens)
+    saida[c]=podeColecaoLogistica(req,c)?(dados[c]||[]):[];
+  return saida;
+}
 function validarRegistroLogisticaArmazens(colecao, registro, existentes, dados, req){
   const datas=['entrada','validade','data_conferencia','ultima_movimentacao','licenca_sanitaria_validade','afe_validade','ae_validade','calibracao_validade','qualificacao_validade','mapeamento_termico_validade','rntrc_validade','licenciamento_validade','tacografo_validade','cnh_validade','toxicologico_validade','mopp_validade','seguro_rctrc_validade','seguro_rcdc_validade','seguro_rcv_validade','data_monitoramento','data_excursao','data_inventario','vigencia_inicio','vigencia_fim','vencimento','data_movimentacao','data_inventario','periodo_inicio','periodo_fim'];
   for(const campo of datas){ const v=String(registro[campo]||'').trim(); if(v && !dataISOValida(v)) return 'Data inválida em '+campo+': use AAAA-MM-DD.'; }
@@ -14820,8 +14844,8 @@ function validarRegistroLogisticaArmazens(colecao, registro, existentes, dados, 
     }
   }
   if(colecao==='faturamentos_cliente'){
-    const u=req&&req.usuario; const podeFinanceiro=!!u&&(ehAdminTotal(u)||String(u.cargo||u.role||'').toLowerCase()==='financeiro');
-    if(!podeFinanceiro) return 'Faturamento do cliente é só do ADM/financeiro.';
+    const u=req&&req.usuario; const podeFinanceiro=!!u&&(ehAdminTotal(u)||['financeiro','gerente'].includes(String(u.role||u.cargo||'').toLowerCase()));
+    if(!podeFinanceiro) return 'Faturamento do cliente é só do ADM/financeiro/gerente.';
     if(!String(registro.cliente||'').trim()) return 'Informe o cliente do faturamento.';
     if(!String(registro.periodo||'').trim()) return 'Informe o período do faturamento.';
     const camposFat=['movimentacao_valor','transporte_valor','armazenamento_valor','desconto_valor','impostos_taxas_valor'];
@@ -14922,8 +14946,8 @@ function validarRegistroLogisticaArmazens(colecao, registro, existentes, dados, 
   }
   if(colecao==='tipos_cobranca_movimentacao'||colecao==='cobrancas_movimentacao'){
     const u=req&&req.usuario;
-    const podeFinanceiro=!!u&&(ehAdminTotal(u)||String(u.cargo||u.role||'').toLowerCase()==='financeiro');
-    if(!podeFinanceiro) return 'Cobrança por movimentação é só do ADM/financeiro.';
+    const podeFinanceiro=!!u&&(ehAdminTotal(u)||['financeiro','gerente'].includes(String(u.role||u.cargo||'').toLowerCase()));
+    if(!podeFinanceiro) return 'Cobrança por movimentação é só do ADM/financeiro/gerente.';
     if(colecao==='tipos_cobranca_movimentacao'){
       const dup=duplicado(['nome','base_calculo','vigencia_inicio'],'Tipo de cobrança'); if(dup)return dup;
       const r=ler(['valor','valor_minimo','imposto_taxa_percentual'],['valor']); if(r.erro)return r.erro;
@@ -15006,7 +15030,8 @@ app.get('/api/segmentos-novos/:segmento', (req, res) => {
   const segmento = String(req.params.segmento || '');
   if (!exigirSegmentoNovo(req, res, segmento)) return;
   const dadosLidos = lerSegmentoNovo(segmento, empresaIdDe(req));
-  res.json({ sucesso: true, segmento, dados: dadosLidos, avisos: segmento === 'logistica_armazens' ? avisosLogisticaArmazens(dadosLidos) : [] });
+  const dadosSaida = segmento === 'logistica_armazens' ? filtrarDadosLogistica(req, dadosLidos) : dadosLidos;
+  res.json({ sucesso: true, segmento, dados: dadosSaida, avisos: segmento === 'logistica_armazens' ? avisosLogisticaArmazens(dadosSaida) : [] });
 });
 app.post('/api/segmentos-novos/:segmento/salvar', (req, res) => {
   const segmento = String(req.params.segmento || '');
@@ -15015,6 +15040,7 @@ app.post('/api/segmentos-novos/:segmento/salvar', (req, res) => {
   const b = (req.body && typeof req.body === 'object') ? req.body : {};
   const colecao = String(b.colecao || '');
   if (!SEGMENTOS_NOVOS_COLECOES[segmento].includes(colecao)) return res.status(400).json({ sucesso: false, erro: 'Módulo inválido.' });
+  if (segmento === 'logistica_armazens' && !podeColecaoLogistica(req, colecao)) return res.status(403).json({ sucesso: false, erro: 'Seu cargo não tem permissão para esta função da logística.' });
   const entradas = Array.isArray(b.registros) ? b.registros.slice(0, 2000) : [(b.registro && typeof b.registro === 'object' && !Array.isArray(b.registro)) ? b.registro : {}];
   const dados = lerSegmentoNovo(segmento, empresaIdDe(req));
   let registro = null;
@@ -15039,7 +15065,8 @@ app.post('/api/segmentos-novos/:segmento/salvar', (req, res) => {
   }
   salvarJSONConfig('segmento_' + segmento, dados, empresaIdDe(req));
   registrarAuditoria('segmento_' + segmento + '_salvar', colecao + ' ' + registro.id, req.usuario && req.usuario.id, empresaIdDe(req));
-  res.json({ sucesso: true, segmento, dados, avisos: segmento === 'logistica_armazens' ? avisosLogisticaArmazens(dados) : [] });
+  const dadosSaida = segmento === 'logistica_armazens' ? filtrarDadosLogistica(req, dados) : dados;
+  res.json({ sucesso: true, segmento, dados: dadosSaida, avisos: segmento === 'logistica_armazens' ? avisosLogisticaArmazens(dadosSaida) : [] });
 });
 app.post('/api/segmentos-novos/:segmento/excluir', (req, res) => {
   const segmento = String(req.params.segmento || '');
@@ -15048,6 +15075,7 @@ app.post('/api/segmentos-novos/:segmento/excluir', (req, res) => {
   const b = (req.body && typeof req.body === 'object') ? req.body : {};
   const colecao = String(b.colecao || '');
   if (!SEGMENTOS_NOVOS_COLECOES[segmento].includes(colecao)) return res.status(400).json({ sucesso: false, erro: 'Módulo inválido.' });
+  if (segmento === 'logistica_armazens' && !podeColecaoLogistica(req, colecao)) return res.status(403).json({ sucesso: false, erro: 'Seu cargo não tem permissão para esta função da logística.' });
   const dados = lerSegmentoNovo(segmento, empresaIdDe(req));
   const antes = dados[colecao].length;
   dados[colecao] = dados[colecao].filter(r => String(r.id) !== String(b.id || ''));

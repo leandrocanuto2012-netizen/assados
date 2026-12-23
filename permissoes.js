@@ -45,7 +45,9 @@ const MODULOS_ELETRONICOS = ['ele-serie-garantia', 'ele-assistencia'];
 const MODULOS_MOVEIS = ['mov-entregas-montagem', 'mov-projetos'];
 const MODULOS_PIZZARIA = ['piz-sabores', 'piz-entregadores'];
 const MODULOS_GERAL = ['ger-servicos', 'ger-encomendas'];
-const MODULOS_LOGISTICA_ARMAZENS = ['logarm-seco','logarm-frio','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas'];
+const MODULOS_LOGISTICA_ARMAZENS = ['logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida','logarm-faturamento-cliente'];
+// Operacional logistico (sem financeiro): quem opera armazem nao fatura.
+const MODULOS_LOGARM_OPERACIONAL = ['logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida'];
 const MODULOS_SEGMENTOS_NOVOS = [...MODULOS_IGREJAS, ...MODULOS_CONDOMINIOS, ...MODULOS_IMOBILIARIA, ...MODULOS_HOSPITAL, ...MODULOS_FARMACIA, ...MODULOS_VESTUARIO, ...MODULOS_ACOUGUE, ...MODULOS_MERCEARIA, ...MODULOS_PADARIA, ...MODULOS_RESTAURANTE, ...MODULOS_AUTOPECAS, ...MODULOS_PAPELARIA, ...MODULOS_ELETRONICOS, ...MODULOS_MOVEIS, ...MODULOS_PIZZARIA, ...MODULOS_GERAL, ...MODULOS_LOGISTICA_ARMAZENS];
 const MODULOS_SEG_CORPORATIVA = ['seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto'];
 const MODULOS_POR_ROLE = {
@@ -74,9 +76,11 @@ const MODULOS_POR_ROLE = {
   'administrador-condominio': [...MODULOS_CONDOMINIOS, 'clientes', 'contas', 'boletos', 'fornecedores', 'agenda', 'ponto-usuario'],
   porteiro: ['cond-portaria', 'cond-unidades', 'cond-areas', 'ponto-usuario'],
   zelador: ['cond-manutencao', 'cond-areas', 'cond-unidades', 'checklists', 'chamados', 'ponto-usuario'],
-  'operador-logistico': [...MODULOS_LOGISTICA_ARMAZENS, 'estoque', 'estoque-wms', 'compras', 'fornecedores', 'transporte', 'logistica', 'frota', 'protocolo-entregas', 'checklists', 'chamados', 'clientes', 'ponto-usuario'],
-  conferente: [...MODULOS_LOGISTICA_ARMAZENS, 'estoque', 'estoque-wms', 'checklists', 'protocolo-entregas', 'ponto-usuario'],
-  motorista: ['logistica', 'frota', 'transporte', 'protocolo-entregas', 'checklists', 'chamados', 'ponto-usuario'],
+  'operador-logistico': [...MODULOS_LOGARM_OPERACIONAL, 'logarm-detran', 'logarm-simuladores', 'estoque', 'estoque-wms', 'compras', 'fornecedores', 'transporte', 'logistica', 'frota', 'protocolo-entregas', 'checklists', 'chamados', 'clientes', 'ponto-usuario'],
+  conferente: [...MODULOS_LOGARM_OPERACIONAL, 'estoque', 'estoque-wms', 'checklists', 'protocolo-entregas', 'ponto-usuario'],
+  'encarregado-logistica': [...MODULOS_LOGARM_OPERACIONAL, 'logarm-detran', 'estoque', 'estoque-wms', 'transporte', 'logistica', 'frota', 'protocolo-entregas', 'checklists', 'chamados', 'clientes', 'ponto', 'ponto-usuario'],
+  'auxiliar-logistica': ['logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-etiquetas','logarm-conferencia-saida','estoque','estoque-wms','checklists','protocolo-entregas','ponto-usuario'],
+  motorista: ['logarm-detran', 'logistica', 'frota', 'transporte', 'protocolo-entregas', 'checklists', 'chamados', 'ponto-usuario'],
   'gerente-locacao': [...MODULOS_IMOBILIARIA, 'corretores', 'clientes', 'crm', 'clientes-crm', 'crm_leads', 'contas', 'financeiro', 'agenda', 'ponto'],
   'corretor-imobiliario': ['imob-imoveis', 'imob-pessoas', 'imob-visitas', 'clientes', 'crm', 'clientes-crm', 'agenda', 'ponto-usuario'],
   'assistente-locacao': ['imob-imoveis', 'imob-pessoas', 'imob-contratos', 'imob-visitas', 'clientes', 'agenda', 'ponto-usuario'],
@@ -87,7 +91,7 @@ const MODULOS_POR_ROLE = {
   padeiro: [...MODULOS_PADARIA, 'producao', 'fichas-tecnicas', 'estoque', 'ponto-usuario']
 };
 
-const NIVEIS_ROLE = { operador: 1, producao: 2, 'produção': 2, caixa: 3, vendedor: 3, atendente: 3, supervisor: 4, financeiro: 4, rh: 4, gerente: 5, vigilante: 2, 'lider-posto': 4, 'supervisor-seguranca': 4, 'coordenador-operacional': 5, pastor: 5, 'secretaria-igreja': 3, 'tesoureiro-igreja': 4, 'lider-ministerio': 3, sindico: 5, 'administrador-condominio': 4, porteiro: 2, zelador: 2, 'gerente-locacao': 5, 'corretor-imobiliario': 3, 'assistente-locacao': 3, atendente_balcao: 2, atendente_caixa: 3, padeiro: 2 };
+const NIVEIS_ROLE = { operador: 1, producao: 2, 'produção': 2, caixa: 3, vendedor: 3, atendente: 3, supervisor: 4, financeiro: 4, rh: 4, gerente: 5, vigilante: 2, 'lider-posto': 4, 'supervisor-seguranca': 4, 'coordenador-operacional': 5, pastor: 5, 'secretaria-igreja': 3, 'tesoureiro-igreja': 4, 'lider-ministerio': 3, sindico: 5, 'administrador-condominio': 4, porteiro: 2, zelador: 2, 'gerente-locacao': 5, 'corretor-imobiliario': 3, 'assistente-locacao': 3, atendente_balcao: 2, atendente_caixa: 3, padeiro: 2, 'operador-logistico': 3, conferente: 2, 'encarregado-logistica': 4, 'auxiliar-logistica': 2, motorista: 2 };
 
 const MODULOS_POR_NIVEL = {
   1: ['pdv-usuario', 'caixa', 'ponto-usuario'],
@@ -468,7 +472,8 @@ const POLITICA = {
   // Segmentos novos: leitura sensível (membro/dízimo, morador/taxa,
   // inquilino/aluguel) só perfil do segmento/financeiro/gerente/ADM;
   // escrita só fluxo legítimo desses perfis. Fechado por padrão.
-  'segmentos-novos': { ler: MODULOS_SEGMENTOS_NOVOS, escrever: MODULOS_SEGMENTOS_NOVOS }
+  'segmentos-novos': { ler: MODULOS_SEGMENTOS_NOVOS, escrever: MODULOS_SEGMENTOS_NOVOS },
+  'logistica-armazens': { ler: ['estoque', 'estoque-wms', ...MODULOS_LOGARM_OPERACIONAL], escrever: 'admin' }
 ,
   // Corretores/terceiros PJ: o handler decide — ADM cadastra/exclui com
   // senha, corretor só consulta o liberado e registra a frequência.
@@ -584,6 +589,7 @@ function moduloDaRota(metodo, caminho) {
     // Execução de checklist pelo próprio funcionário é liberada pelo perfil.
     return 'checklists';
   }
+  if (seg === 'producao' && partes[1] === 'estoque') return 'estoque';
   const regra = POLITICA[seg];
   if (!regra) return escrita ? 'admin' : null;
   const valor = escrita ? regra.escrever : regra.ler;
