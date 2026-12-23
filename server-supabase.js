@@ -13867,7 +13867,12 @@ app.post('/api/caixa/abrir', verificarEstado, (req, res) => {
   if ((segmentoDefinidoEmpresa(empresaIdDe(req)) === 'padaria' || papelPanificadora(req) === 'balcao') && !exigirCaixaPanificadora(req, res)) return;
   // Unidade obrigatória: a do usuário, uma das filiais liberadas para ele,
   // ou qualquer uma (matriz/admin).
-  const unidadeId = Number(req.body.unidade_id || (req.usuario && req.usuario.unidade_id) || 0);
+  let unidadeId = Number(req.body.unidade_id || (req.usuario && req.usuario.unidade_id) || 0);
+  if (!unidadeId) { // gerente/financeiro sem unidade vinculada: matriz da empresa
+    const unidadesEmpresa = daEmpresa(req, DB.unidades || []);
+    const matriz = unidadesEmpresa.find(u => u.e_matriz || String(u.tipo || '').toLowerCase() === 'matriz') || unidadesEmpresa[0];
+    unidadeId = Number((matriz && matriz.id) || 0);
+  }
   if (!Number.isFinite(unidadeId) || unidadeId <= 0) return res.status(400).json({ sucesso: false, erro: 'Informe a unidade do caixa.' });
   if (!podeOperarUnidade(req.usuario, unidadeId)) {
     return res.status(403).json({ sucesso: false, erro: 'Você só pode abrir o caixa da sua unidade.' });
@@ -18671,20 +18676,32 @@ app.get('/api/tesouraria/status', (req, res) => {
   // Só a tesouraria, os caixas e os movimentos das unidades que o usuário
   // pode ver (antes a tesouraria e o saldo eram os da primeira unidade
   // do dia, qualquer que fosse o usuário).
-  const visiveisTes = unidadesVisiveisDoUsuario(req.usuario);
+  let visiveisTes = unidadesVisiveisDoUsuario(req.usuario);
+  if (Array.isArray(visiveisTes) && !visiveisTes.length) { // gerente/financeiro sem unidade: enxerga a matriz
+    const unidadesEmpresa = daEmpresa(req, DB.unidades || []);
+    const matriz = unidadesEmpresa.find(u => u.e_matriz || String(u.tipo || '').toLowerCase() === 'matriz') || unidadesEmpresa[0];
+    if (matriz) visiveisTes = [Number(matriz.id)];
+  }
   const veUnidade = id => visiveisTes === null || visiveisTes.includes(Number(id));
   const tes = daEmpresa(req, DB.tesouraria || []).find(t => diaDe(t.data) === hoje() && veUnidade(t.unidade_id || 1));
   const aberta = tes && tes.status === 'aberta';
   const caixasAbertos = daEmpresa(req, DB.caixas || []).filter(c => c.status === 'aberto' && veUnidade(c.unidade_id));
   const movs = daEmpresa(req, DB.mov_caixa || []).filter(m => veUnidade(m.unidade_id)).slice(-20).reverse();
-  res.json({ tesouraria_aberta: aberta, saldo_atual: tes ? tes.saldo_atual : 0, versao_registro: tes ? versaoAtualRegistro(req, 'tesouraria', tes.id) : null, caixas_abertos: comVersaoRegistro(req, 'caixas', caixasAbertos), movimentos: movs });
+  res.json({ tesouraria_aberta: aberta, status_tesouraria: tes ? tes.status : 'nao_aberta', pode_fechar: Boolean(aberta && caixasAbertos.length === 0), quem_pode_fechar: ['administrador', 'financeiro', 'gerente'], bloqueio_fechamento: aberta && caixasAbertos.length ? ('Existem ' + caixasAbertos.length + ' caixa(s) aberto(s). Feche todos primeiro.') : null, saldo_atual: tes ? tes.saldo_atual : 0, versao_registro: tes ? versaoAtualRegistro(req, 'tesouraria', tes.id) : null, caixas_abertos: comVersaoRegistro(req, 'caixas', caixasAbertos), movimentos: movs });
 });
 app.post('/api/tesouraria/abrir', (req, res) => {
   // Unidade obrigatória: a do usuário, uma das filiais liberadas para ele,
   // ou qualquer uma (matriz/admin).
-  const unidadeId = Number(req.body.unidade_id || (req.usuario && req.usuario.unidade_id) || 0);
+  let unidadeId = Number(req.body.unidade_id || (req.usuario && req.usuario.unidade_id) || 0);
+  let unidadeMatrizFallback = false;
+  if (!unidadeId) { // gerente/financeiro sem unidade vinculada: matriz da empresa
+    const unidadesEmpresa = daEmpresa(req, DB.unidades || []);
+    const matriz = unidadesEmpresa.find(u => u.e_matriz || String(u.tipo || '').toLowerCase() === 'matriz') || unidadesEmpresa[0];
+    unidadeId = Number((matriz && matriz.id) || 0);
+    unidadeMatrizFallback = unidadeId > 0;
+  }
   if (!Number.isFinite(unidadeId) || unidadeId <= 0) return res.status(400).json({ sucesso: false, erro: 'Informe a unidade da tesouraria.' });
-  if (!podeOperarUnidade(req.usuario, unidadeId)) {
+  if (!unidadeMatrizFallback && !podeOperarUnidade(req.usuario, unidadeId)) {
     return res.status(403).json({ sucesso: false, erro: 'Você só pode abrir a tesouraria da sua unidade.' });
   }
   // Busca sem filtro de empresa: a unidade pertence a uma empresa só e o
@@ -18713,12 +18730,12 @@ app.post('/api/tesouraria/abrir', (req, res) => {
 });
 app.post('/api/tesouraria/fechar', (req, res) => {
   const caixasAbertos = daEmpresa(req, DB.caixas || []).filter(c => c.status === 'aberto');
-  if (caixasAbertos.length) return res.json({ erro: 'Existem ' + caixasAbertos.length + ' caixa(s) aberto(s). Feche todos primeiro.' });
+  if (caixasAbertos.length) return res.status(409).json({ sucesso: false, erro: 'Existem ' + caixasAbertos.length + ' caixa(s) aberto(s). Feche todos primeiro.' });
   // Prefere a tesouraria aberta de hoje (pode ter sido reaberta após um
   // fechamento); só recusa quando a de hoje existe e já está fechada.
   const tesHoje = daEmpresa(req, DB.tesouraria || []).filter(t => diaDe(t.data) === hoje());
   const tes = tesHoje.find(t => t.status === 'aberta') || tesHoje[0];
-  if (!tes) return res.json({ erro: 'Nenhuma tesouraria aberta hoje.' });
+  if (!tes) return res.status(409).json({ sucesso: false, erro: 'Nenhuma tesouraria aberta hoje.' });
   if (!conferirVersaoRegistro(req, res, 'tesouraria', tes)) return;
   if (tes.status !== 'aberta') return res.status(409).json({ sucesso: false, erro: 'A tesouraria de hoje já está fechada. Nenhum novo fechamento foi registrado.' });
   if (!DB.relatorios_diarios) return res.status(500).json({ sucesso: false, erro: 'Relatórios diários ainda não ativados neste servidor. Avise o suporte da plataforma.' });
@@ -25613,7 +25630,7 @@ const SEGMENTOS_ALIMENTACAO = ['acougue', 'mercearia', 'padaria', 'restaurante',
 // primeiro_acesso_estado, JSON por empresa) — nunca no aparelho.
 // Empresa 1 (piloto, já em operação) e sessão master não passam pelo
 // assistente; funcionário comum também não (quem configura é o ADM).
-const MODULOS_BASE_PRIMEIRO_ACESSO = ['dashboard', 'caixa', 'pdv', 'vendas', 'pedidos-site', 'estoque', 'compras', 'contas', 'financeiro', 'fluxo-caixa', 'notas-fiscais', 'notas', 'boletos', 'clientes', 'crm', 'clientes-crm', 'crm_leads', 'funcionarios', 'ponto', 'fornecedores', 'checklists', 'meeting', 'agenda', 'post-its', 'calculadora', 'configuracoes', 'integracoes', 'transporte', 'patrimonio', 'imoveis', 'unidades', 'seguranca', 'corretores', 'ia-vendas', 'meta-ia', 'bot-config', 'bot-celular'];
+const MODULOS_BASE_PRIMEIRO_ACESSO = ['dashboard', 'caixa', 'pdv', 'vendas', 'pedidos-site', 'estoque', 'compras', 'contas', 'tesouraria', 'financeiro', 'fluxo-caixa', 'notas-fiscais', 'notas', 'boletos', 'clientes', 'crm', 'clientes-crm', 'crm_leads', 'funcionarios', 'ponto', 'fornecedores', 'checklists', 'meeting', 'agenda', 'post-its', 'calculadora', 'configuracoes', 'integracoes', 'transporte', 'patrimonio', 'imoveis', 'unidades', 'seguranca', 'corretores', 'ia-vendas', 'meta-ia', 'bot-config', 'bot-celular'];
 const MODULOS_ALIMENTACAO_PRIMEIRO_ACESSO = ['comandas', 'comandas-mesas', 'fichas-tecnicas', 'ordens-servico', 'producao', 'producao-controle'];
 const MODULOS_EXTRAS_PRIMEIRO_ACESSO = {
   acougue: ['comandas', 'pedidos', 'fichas-tecnicas', 'producao', 'producao-controle', 'eventos', 'aco-cortes', 'aco-camara-fria'],
@@ -25637,7 +25654,7 @@ const MODULOS_EXTRAS_PRIMEIRO_ACESSO = {
 };
 const FAIXAS_FUNCIONARIOS_PRIMEIRO_ACESSO = ['1-2', '3-5', '6-500', 'mais-500'];
 /* Padrao pertinente por segmento (regra do dono 2026-12-17) — espelha dashboard. */
-const _GESTAO_SRV=['dashboard','configuracoes','clientes','crm','funcionarios','ponto','contas','financeiro','fluxo-caixa','agenda','meeting','post-its','calculadora','pedidos-site','bot-config','bot-celular','ia-vendas','meta-ia','integracoes','seguranca','unidades'];
+const _GESTAO_SRV=['dashboard','configuracoes','clientes','crm','funcionarios','ponto','contas','tesouraria','tesouraria-bancos','financeiro','fluxo-caixa','agenda','meeting','post-its','calculadora','pedidos-site','bot-config','bot-celular','ia-vendas','meta-ia','integracoes','seguranca','unidades'];
 /* 'fornecedores' no padrao comercio/hospital/condominios: e dependencia
    de estoque/compras/cond-contratos — sem ele o filtro fora-do-padrao
    ignorava fornecedores e a cascata derrubava estoque e os tipicos do
@@ -25669,7 +25686,7 @@ const MODULOS_PADRAO_SEGMENTO_SRV = {
    devem ter — sempre ativos em qualquer segmento/empresa, inclusive
    empresa existente com selecao salva antiga sem eles. Nao dependem
    de remarcar nem de liberacao do master; salvar modulos nao desliga. */
-const MODULOS_UNIVERSAIS_SRV = ['pedidos-site', 'bot-config', 'bot-celular', 'ia-vendas', 'meta-ia'];
+const MODULOS_UNIVERSAIS_SRV = ['pedidos-site', 'bot-config', 'bot-celular', 'ia-vendas', 'meta-ia', 'tesouraria']; // tesouraria: nucleo financeiro, empresa antiga sem ela na selecao nao perde abrir/fechar o dia (23/12)
 /* Nucleo RH (Leandro 21/12): funcionarios + ponto valem para TODOS os
    segmentos quando a empresa quer o modulo — padrao de todo segmento e
    selecionavel sem liberacao do master, nunca modulo de outro segmento. */

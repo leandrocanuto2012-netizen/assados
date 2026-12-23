@@ -898,11 +898,11 @@ body.ceo-somente-leitura #content label{color:#6b7280}
       <div class="menu-items">
         <div class="menu-item" data-view="carteira" onclick="showView('carteira')"><i data-lucide="wallet"></i> Carteira LcA</div>
         <div class="menu-item" data-view="contas" onclick="showView('contas')"><i data-lucide="file-text"></i> Contas a Pagar/Receber</div>
+        <div class="menu-item" data-view="tesouraria" onclick="showView('tesouraria')"><i data-lucide="safe"></i> Tesouraria — abrir/fechar o dia</div>
         <div class="menu-item" data-view="logarm-cobrancas" onclick="showView('logarm-cobrancas')"><i data-lucide="receipt"></i> Cobranças por movimentação</div>
         <div class="menu-item" data-view="logarm-simuladores" onclick="showView('logarm-simuladores')"><i data-lucide="calculator"></i> Simuladores armazenamento/frete</div>
         <div class="menu-item" data-view="logarm-faturamento-cliente" onclick="showView('logarm-faturamento-cliente')"><i data-lucide="receipt-text"></i> Faturar cliente — movimentação/transporte/armazenamento</div>
         <div class="menu-item" data-view="financeiro" onclick="showView('financeiro')"><i data-lucide="wallet"></i> Financeiro & Fornecedores</div>
-        <div class="menu-item" data-view="tesouraria" onclick="showView('tesouraria')"><i data-lucide="safe"></i> Tesouraria</div>
         <div class="menu-item" data-view="tesouraria-bancos" onclick="showView('tesouraria-bancos')"><i data-lucide="safe"></i> Tesouraria — Bancos</div>
         <div class="menu-item" data-view="notas-fiscais" onclick="showView('notas-fiscais')"><i data-lucide="file-signature"></i> Notas Fiscais</div>
         <div class="menu-item" data-view="notas" onclick="showView('notas')"><i data-lucide="file-signature"></i> Notas Fiscais — Emissão</div>
@@ -1995,7 +1995,7 @@ const MODULOS_ALIMENTACAO = ['comandas', 'comandas-mesas', 'fichas-tecnicas', 'o
 /* Mapa de módulos essenciais por segmento (aba Segmento). Base = o que
    todo comércio usa; extras = o essencial de cada segmento. Os módulos
    de alimentação valem para todo segmento de alimentação. */
-const MODULOS_BASE = ['dashboard', 'caixa', 'pdv', 'vendas', 'pedidos-site', 'estoque', 'compras', 'contas', 'financeiro', 'fluxo-caixa', 'notas-fiscais', 'notas', 'boletos', 'clientes', 'crm', 'clientes-crm', 'crm_leads', 'funcionarios', 'ponto', 'meeting', 'agenda', 'post-its', 'calculadora', 'configuracoes', 'integracoes', 'transporte', 'patrimonio', 'imoveis', 'unidades', 'seguranca', 'corretores', 'ia-vendas', 'meta-ia', 'bot-config', 'bot-celular'];
+const MODULOS_BASE = ['dashboard', 'caixa', 'pdv', 'vendas', 'pedidos-site', 'estoque', 'compras', 'contas', 'tesouraria', 'financeiro', 'fluxo-caixa', 'notas-fiscais', 'notas', 'boletos', 'clientes', 'crm', 'clientes-crm', 'crm_leads', 'funcionarios', 'ponto', 'meeting', 'agenda', 'post-its', 'calculadora', 'configuracoes', 'integracoes', 'transporte', 'patrimonio', 'imoveis', 'unidades', 'seguranca', 'corretores', 'ia-vendas', 'meta-ia', 'bot-config', 'bot-celular'];
 const MODULOS_EXTRAS_SEGMENTO = {
   acougue: ['comandas', 'pedidos', 'fichas-tecnicas', 'producao', 'producao-controle', 'eventos', 'aco-cortes', 'aco-camara-fria'],
   mercearia: ['pedidos', 'pedidos-site', 'mer-validade', 'mer-hortifruti'],
@@ -2028,7 +2028,7 @@ const SEGMENTOS_PADRAO = ['acougue', 'mercearia'];
 /* Padrao pertinente por segmento (regra do dono 2026-12-17): catalogo
    completo aparece para selecionar; pre-marcado so o pertinente;
    fora do padrao so com liberacao do ADM/master. */
-const _GESTAO=['dashboard','configuracoes','clientes','crm','funcionarios','ponto','contas','financeiro','fluxo-caixa','agenda','meeting','post-its','calculadora','pedidos-site','bot-config','bot-celular','ia-vendas','meta-ia','integracoes','seguranca','unidades'];
+const _GESTAO=['dashboard','configuracoes','clientes','crm','funcionarios','ponto','contas','tesouraria','tesouraria-bancos','financeiro','fluxo-caixa','agenda','meeting','post-its','calculadora','pedidos-site','bot-config','bot-celular','ia-vendas','meta-ia','integracoes','seguranca','unidades'];
 /* 'fornecedores' no padrao: dependencia de estoque/compras/cond-contratos
    (sem ele o servidor derrubava estoque e os tipicos do segmento). */
 const _COMERCIO=[..._GESTAO,'caixa','pdv','vendas','estoque','compras','fornecedores','boletos','notas-fiscais','notas','clientes-crm','crm_leads','patrimonio','transporte','ia-vendas','meta-ia'];
@@ -2057,7 +2057,7 @@ let modulosLiberadosMaster = [];
 /* Universais (regra do dono 2026-12-17): site/loja, bot e IA todos
    devem ter — sempre ativos, marcados e nao desmarcaveis no catalogo,
    em qualquer segmento/empresa (inclusive selecao salva antiga). */
-const MODULOS_UNIVERSAIS = ['pedidos-site', 'bot-config', 'bot-celular', 'ia-vendas', 'meta-ia'];
+const MODULOS_UNIVERSAIS = ['pedidos-site', 'bot-config', 'bot-celular', 'ia-vendas', 'meta-ia', 'tesouraria']; // tesouraria: nucleo financeiro, empresa antiga sem ela na selecao nao perde abrir/fechar o dia (23/12)
 /* Nucleo RH: funcionarios + ponto em todos os segmentos quando ativo. */
 const MODULOS_NUCLEO_RH = ['funcionarios', 'ponto'];
 function comModulosUniversais(modulos){
@@ -13048,17 +13048,28 @@ async function renderTesouraria(){
     <div class="card" id="tesBox"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando...</p></div></div>`;
   lucide.createIcons();
   const r = await apiGET('/api/tesouraria/status');
+  if(r.erro){ document.getElementById('tesBox').innerHTML = `<div class="empty-state"><i data-lucide="lock"></i><p><b>Sem permissão para a tesouraria.</b></p><p class="muted">Quem abre e fecha a tesouraria: administrador, financeiro e gerente. Operador, conferente, encarregado, auxiliar e motorista não têm essa permissão.</p></div>`; lucide.createIcons(); return; }
   const aberta = r.tesouraria_aberta;
+  const nCaixas = (r.caixas_abertos||[]).length;
+  const podeFechar = aberta && nCaixas===0;
+  const ehAdmTes = ['admin','adm','administrador','administrador geral'].includes(String(currentUser?.role||'').trim().toLowerCase()) || Number(currentUser?.nivel_permissao||0)>=6;
+  const avisoTes = aberta
+    ? (nCaixas ? `<p style="background:#fef3c7;border:1px solid #f59e0b;color:#92400e;border-radius:10px;padding:10px 14px;margin:14px 0 0;font-weight:600">Tesouraria ABERTA, mas ainda há ${nCaixas} caixa(s) aberto(s). Feche todos os caixas primeiro — só depois o botão de fechar a tesouraria libera.</p>`
+               : `<p style="background:#dcfce7;border:1px solid #16a34a;color:#14532d;border-radius:10px;padding:10px 14px;margin:14px 0 0;font-weight:600">Tesouraria ABERTA e nenhum caixa aberto: você pode fechar o dia agora (administrador, financeiro ou gerente, confirmando com a sua senha).</p>`)
+    : `<p style="background:#fee2e2;border:1px solid #dc2626;color:#7f1d1d;border-radius:10px;padding:10px 14px;margin:14px 0 0;font-weight:600">Tesouraria FECHADA${r.status_tesouraria==='fechada'?' — o dia já foi encerrado; o relatório do fechamento fica abaixo. Para movimentar de novo, abra a tesouraria.':' — ainda não foi aberta hoje. Abra a tesouraria primeiro; o caixa só abre depois.'}</p>`;
   document.getElementById('tesBox').innerHTML = `
     <div class="kpi-grid">
       <div class="kpi-card"><div class="kpi-icon" style="background:${aberta?'#dcfce7':'#fee2e2'}"><i data-lucide="${aberta?'check-circle':'x-circle'}" style="color:${aberta?'#15803d':'#dc2626'}"></i></div><div><div class="kpi-label">Tesouraria</div><div class="kpi-value" style="font-size:18px">${aberta?'ABERTA':'FECHADA'}</div></div></div>
       <div class="kpi-card"><div class="kpi-icon" style="background:#dbeafe"><i data-lucide="dollar-sign" style="color:#2563eb"></i></div><div><div class="kpi-label">Saldo Atual</div><div class="kpi-value">${fmt(r.saldo_atual)}</div></div></div>
       <div class="kpi-card"><div class="kpi-icon" style="background:#fef3c7"><i data-lucide="cash-register" style="color:#92400e"></i></div><div><div class="kpi-label">Caixas Abertos</div><div class="kpi-value">${(r.caixas_abertos||[]).length}</div></div></div>
     </div>
+    ${avisoTes}
     <div style="display:flex;gap:8px;margin:16px 0;flex-wrap:wrap">
       ${!aberta?`<button class="btn btn-primary" onclick="abrirTesouraria()"><i data-lucide="unlock"></i> Abrir Tesouraria do Dia</button>`:
-      `<button class="btn btn-danger" onclick="fecharTesouraria()"><i data-lucide="lock"></i> Fechar Tesouraria (exige todos caixas fechados)</button>`}
+      podeFechar?`<button class="btn btn-danger" onclick="fecharTesouraria()"><i data-lucide="lock"></i> Fechar Tesouraria — encerrar o dia</button>`:
+      `<button class="btn btn-danger" disabled title="Feche todos os caixas primeiro"><i data-lucide="lock"></i> Fechar Tesouraria — feche os caixas primeiro</button>`}
     </div>
+    <p class="muted" style="margin:-6px 0 4px">Quem pode abrir/fechar: administrador, financeiro e gerente. Ao fechar, gera o relatório diário e os lançamentos conciliados do dia.</p>
     <h3 style="margin:16px 0 10px;font-size:15px">Últimos Movimentos</h3>
     ${tabelaSimples(r.movimentos, [
       {chave:'tipo',titulo:'Tipo',render:d=>`<span class="badge ${d.tipo==='ENTRADA'||d.tipo==='VENDA'||d.tipo==='SUPRIMENTO'?'ok':'danger'}">${d.tipo||'-'}</span>`},
@@ -13068,7 +13079,7 @@ async function renderTesouraria(){
     <h3 style="margin:16px 0 10px;font-size:15px">Relatório diário (fechamento da tesouraria)</h3>
     <div id="relatorioTes" style="font-size:13px"><p class="muted">Carregando...</p></div>
     <div style="display:flex;gap:8px;margin:16px 0;flex-wrap:wrap">
-      <button class="btn btn-secondary" onclick="showView('caixas-adm')"><i data-lucide="cash-register"></i> Ver caixas (ADM)</button>
+      ${ehAdmTes?`<button class="btn btn-secondary" onclick="showView('caixas-adm')"><i data-lucide="cash-register"></i> Ver caixas (ADM)</button>`:`<button class="btn btn-secondary" onclick="showView('caixa')"><i data-lucide="cash-register"></i> Ir ao Caixa</button>`}
     </div>`;
   lucide.createIcons();
   carregarRelatorioTesouraria();

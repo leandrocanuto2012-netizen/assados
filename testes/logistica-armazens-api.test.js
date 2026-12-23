@@ -40,7 +40,9 @@ test('logistica e armazens: seco, frio, Anvisa e Detran com validacao honesta', 
   const grupoMenu = nome => { const i=dash.indexOf('data-group="'+nome+'"'); assert.ok(i>=0,'grupo '+nome); const j=dash.indexOf('data-group="',i+10); return dash.slice(i,j<0?undefined:j); };
   const ordem = (html,views) => { let ultimo=-1; for(const v of views){ const i=html.indexOf('data-view="'+v+'"'); assert.ok(i>ultimo,v+' fora de ordem/grupo'); ultimo=i; } };
   ordem(grupoMenu('est'),['estoque','movimentos','remessas','estoque-wms','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-seco','logarm-frio','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida']);
-  ordem(grupoMenu('fin'),['contas','logarm-cobrancas','logarm-simuladores','logarm-faturamento-cliente','financeiro','tesouraria','notas-fiscais']);
+  ordem(grupoMenu('fin'),['contas','tesouraria','logarm-cobrancas','logarm-simuladores','logarm-faturamento-cliente','financeiro','notas-fiscais']);
+  assert.ok(dash.includes('Tesouraria — abrir/fechar o dia'),'tesouraria visivel no Financeiro');
+  assert.ok(dash.includes('Quem pode abrir/fechar: administrador, financeiro e gerente'),'tela diz quem fecha');
   ordem(grupoMenu('log'),['logistica','frota','transporte','protocolo-entregas','logarm-detran']);
   ordem(grupoMenu('gestao'),['configuracoes','logarm-anvisa']);
   assert.ok(!grupoMenu('chk').includes('data-view="protocolo-entregas"'),'protocolo nao duplica em Checklists');
@@ -56,7 +58,7 @@ test('logistica e armazens: seco, frio, Anvisa e Detran com validacao honesta', 
   const emp=await empresa('Logistica Teste Ltda','ADM-LOGARM','logistica_armazens');
   const concluir=await api('/api/primeiro-acesso/concluir',{method:'POST',token:emp.token,body:{segmento:'logistica_armazens',usar_padrao:true}});
   assert.equal(concluir.json.sucesso,true,JSON.stringify(concluir.json));
-  for(const m of ['transporte','logistica','frota','protocolo-entregas','estoque','estoque-wms','compras','fornecedores','clientes','contas','financeiro','funcionarios','ponto','logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida','logarm-faturamento-cliente'])
+  for(const m of ['transporte','logistica','frota','protocolo-entregas','estoque','estoque-wms','compras','fornecedores','clientes','contas','tesouraria','financeiro','funcionarios','ponto','logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida','logarm-faturamento-cliente'])
     assert.ok(concluir.json.modulos.includes(m),'sem '+m+': '+concluir.json.modulos);
   assert.ok(!concluir.json.modulos.some(m=>String(m).startsWith('aco-')||String(m).startsWith('pap-')),'sem modulo de outro segmento');
   assert.deepEqual(concluir.json.modulos_ignorados_liberacao||[],[]);
@@ -329,6 +331,23 @@ test('logistica por cargo: operador/conferente/encarregado/auxiliar/motorista/ge
   r=await api('/api/contas',{token:tok['GER-C']}); assert.equal(r.status,200,'gerente contas');
   r=await salvar('GER-C','faturamentos_cliente',{id:'fat-ger',nome:'Fat gerente',cliente:'Cliente Cargos',periodo:'2026-12',movimentacao_refs:'MOV-GER',movimentacao_valor:'10',status:'Confirmada',vencimento:'2027-01-20'});
   assert.equal(r.json.sucesso,true,'gerente fatura '+JSON.stringify(r.json));
+  // tesouraria: gerente ve/abre/fecha; operacional e motorista nao
+  for(const mat of ['OPE-C','CONF-C','ENC-C','AUX-C','MOT-C']){
+    const st=await api('/api/tesouraria/status',{token:tok[mat]}); assert.equal(st.status,403,mat+' sem tesouraria');
+    const fc=await api('/api/tesouraria/fechar',{method:'POST',token:tok[mat],body:{senha_usuario:SENHA}}); assert.equal(fc.status,403,mat+' nao fecha tesouraria '+JSON.stringify(fc.json));
+  }
+  r=await api('/api/tesouraria/abrir',{method:'POST',token:tok['GER-C'],body:{senha_usuario:SENHA}});
+  assert.equal(r.json.sucesso,true,'gerente abre tesouraria '+JSON.stringify(r.json));
+  r=await api('/api/tesouraria/status',{token:tok['GER-C']});
+  assert.equal(r.json.tesouraria_aberta,true,'gerente ve tesouraria aberta');
+  assert.equal(r.json.pode_fechar,true,'gerente pode fechar sem caixa aberto');
+  assert.deepEqual(r.json.quem_pode_fechar,['administrador','financeiro','gerente']);
+  r=await api('/api/tesouraria/fechar',{method:'POST',token:tok['GER-C'],body:{senha_usuario:SENHA}});
+  assert.equal(r.json.sucesso,true,'gerente fecha tesouraria '+JSON.stringify(r.json));
+  r=await api('/api/tesouraria/status',{token:tok['GER-C']});
+  assert.equal(r.json.status_tesouraria,'fechada'); assert.equal(r.json.pode_fechar,false,'fechada nao oferece fechar de novo');
+  r=await api('/api/tesouraria/fechar',{method:'POST',token:tok['GER-C'],body:{senha_usuario:SENHA}});
+  assert.equal(r.status,409,'fechar duas vezes recusa');
   // conferencia saida: mesma pessoa barrada, divergencia bloqueia
   r=await salvar('CONF-C','conferencias_saida',{id:'cs-mesma',nome:'Caixa',cliente:'Cliente Cargos',referencia_saida:'SAI-C1',lote:'L1',pallet:'P1',quantidade_esperada:'5',etapa1_responsavel:'Teste CONF-C',etapa1_quantidade:'5',etapa2_responsavel:'Teste CONF-C',etapa2_quantidade:'5'});
   assert.equal(r.status,400,'mesma pessoa nas duas etapas');
