@@ -48,6 +48,7 @@ test('logistica e armazens: seco, frio, Anvisa e Detran com validacao honesta', 
     assert.equal((dash.match(new RegExp('data-view="'+v+'"','g'))||[]).length,1,v+' uma vez no menu');
   assert.ok(dash.includes("paresLogArm")&&dash.includes("'logarm-frete'")&&dash.includes("'logarm-cobranca-mov'"),'frete/cobranca da movimentacao acessiveis no Financeiro');
   const srv=fs.readFileSync(path.join(RAIZ,'server-supabase.js'),'utf8');
+  assert.ok(srv.includes("String(registro.periodo)+'-01'"),'competencia date AAAA-MM-01 sem falso 503');
   assert.ok(srv.includes("salvarJSONConfig('segmento_' + segmento, dados, empresaIdDe(req), ['audit_log', 'contas', 'notas_fiscais', 'gestao_lancamentos_contabeis', 'estoque', 'produtos'])"),'faturamento confirma so tabelas tocadas, sem falso 503 das 95');
   const criar=fs.readFileSync(path.join(RAIZ,'public','criar-conta.html'),'utf8');
   assert.ok(criar.includes('value="logistica_armazens"'));
