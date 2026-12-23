@@ -25682,7 +25682,7 @@ const MODULOS_EXTRAS_PRIMEIRO_ACESSO = {
 };
 const FAIXAS_FUNCIONARIOS_PRIMEIRO_ACESSO = ['1-2', '3-5', '6-500', 'mais-500'];
 /* Padrao pertinente por segmento (regra do dono 2026-12-17) — espelha dashboard. */
-const _GESTAO_SRV=['dashboard','configuracoes','clientes','crm','funcionarios','ponto','contas','tesouraria','tesouraria-bancos','financeiro','fluxo-caixa','agenda','meeting','post-its','calculadora','pedidos-site','bot-config','bot-celular','ia-vendas','meta-ia','integracoes','seguranca','unidades'];
+const _GESTAO_SRV=['dashboard','configuracoes','clientes','crm','funcionarios','ponto','contas','tesouraria','tesouraria-bancos','financeiro','fluxo-caixa','agenda','meeting','post-its','calculadora','pedidos-site','bot-config','bot-celular','ia-vendas','meta-ia','integracoes','seguranca','unidades','carteira','financeiro-integracoes','conciliacao','boletos','notas-fiscais','notas'];
 /* 'fornecedores' no padrao comercio/hospital/condominios: e dependencia
    de estoque/compras/cond-contratos — sem ele o filtro fora-do-padrao
    ignorava fornecedores e a cascata derrubava estoque e os tipicos do
@@ -25714,7 +25714,7 @@ const MODULOS_PADRAO_SEGMENTO_SRV = {
    devem ter — sempre ativos em qualquer segmento/empresa, inclusive
    empresa existente com selecao salva antiga sem eles. Nao dependem
    de remarcar nem de liberacao do master; salvar modulos nao desliga. */
-const MODULOS_UNIVERSAIS_SRV = ['pedidos-site', 'bot-config', 'bot-celular', 'ia-vendas', 'meta-ia', 'tesouraria']; // tesouraria: nucleo financeiro, empresa antiga sem ela na selecao nao perde abrir/fechar o dia (23/12)
+const MODULOS_UNIVERSAIS_SRV = ['pedidos-site', 'bot-config', 'bot-celular', 'ia-vendas', 'meta-ia', 'tesouraria', 'contas', 'financeiro', 'fluxo-caixa', 'conciliacao', 'boletos', 'notas-fiscais', 'notas', 'tesouraria-bancos', 'carteira', 'financeiro-integracoes', 'integracoes']; // nucleo integracao (Leandro 23/12): banco/fintech/fisco prontos em TODO segmento, independente de modulo liberado; empresa antiga sem na selecao nao perde. Cargo continua barrando operacional no servidor.
 /* Nucleo RH (Leandro 21/12): funcionarios + ponto valem para TODOS os
    segmentos quando a empresa quer o modulo — padrao de todo segmento e
    selecionavel sem liberacao do master, nunca modulo de outro segmento. */

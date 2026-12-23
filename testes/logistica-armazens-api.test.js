@@ -65,6 +65,15 @@ test('logistica e armazens: seco, frio, Anvisa e Detran com validacao honesta', 
   assert.ok(dash.includes('id="fiCertBase64" type="password"'),'certificado mascarado Configuracoes');
   assert.ok(srv.includes('novo.ecac_senha = ecacCif'),'senha gov.br cifrada');
   assert.ok(srv.includes('/^\\/api\\/ponte-edras\\/autorizacao$/'),'ponte autorizacao confirma direto');
+  // Nucleo integracao em TODO segmento (regra geral Leandro 23/12):
+  // banco/fintech/fisco nao dependem de modulo liberado.
+  for(const m of ['contas','financeiro','fluxo-caixa','conciliacao','boletos','notas-fiscais','tesouraria-bancos','carteira','financeiro-integracoes','integracoes']){
+    assert.ok(srv.includes("'"+m+"'")&&dash.includes("'"+m+"'"),'nucleo '+m);
+  }
+  assert.ok(srv.includes("MODULOS_UNIVERSAIS_SRV = ['pedidos-site'")&&srv.includes("'carteira', 'financeiro-integracoes', 'integracoes']"),'universais servidor com integracao');
+  assert.ok(dash.includes("MODULOS_UNIVERSAIS = ['pedidos-site'")&&dash.includes("'carteira', 'financeiro-integracoes', 'integracoes']"),'universais tela com integracao');
+  const perm=fs.readFileSync(path.join(RAIZ,'permissoes.js'),'utf8');
+  assert.ok(perm.includes("'carteira', 'financeiro-integracoes', 'integracoes'"),'financeiro/gerente com nucleo no servidor');
 
   const emp=await empresa('Logistica Teste Ltda','ADM-LOGARM','logistica_armazens');
   const concluir=await api('/api/primeiro-acesso/concluir',{method:'POST',token:emp.token,body:{segmento:'logistica_armazens',usar_padrao:true}});
