@@ -206,7 +206,7 @@ button{cursor:pointer}
 </div></div>
 
 <!-- ÁREA DO ALUNO (só segmento Educação) -->
-<div class="overlay" id="areaAluno" onclick="fecharFora(event,'areaAluno')"><div class="modal" style="max-width:860px">
+<div class="overlay" id="areaAluno" onclick="fecharFora(event,'areaAluno')"><div class="modal" style="max-width:980px">
   <h2 id="areaAlunoTitulo">Área do aluno</h2>
   <p id="areaAlunoDesc" style="color:var(--muted);margin:0 0 12px">Toda a sua vida escolar: boletim, frequência, grade, calendário, tarefas, documentos, biblioteca, merenda, transporte, comunicados e ocorrências — só os seus dados.</p>
   <form id="formAluno" onsubmit="loginAluno(event)">
@@ -219,7 +219,9 @@ button{cursor:pointer}
   </form>
   <div id="alunoPainel" style="display:none">
     <div class="notice">🎒 <b id="alunoNome"></b> <span id="alunoResumo"></span></div>
-    <div id="alunoSecoes" style="display:grid;gap:14px;margin-top:14px"></div>
+    <div id="alunoFilhoFiltro" style="display:none;margin-top:12px"></div>
+    <div id="alunoAbas" style="display:flex;gap:8px;overflow-x:auto;padding:12px 2px 4px;-webkit-overflow-scrolling:touch"></div>
+    <div id="alunoSecoes" style="margin-top:10px"></div>
     <div class="actions"><button class="btn btn-light" onclick="sairAluno()">Sair</button><button class="btn" onclick="closeModal('areaAluno')">Fechar</button></div>
   </div>
 </div></div>
@@ -232,13 +234,72 @@ function abrirAreaAluno(modo){ areaModo=modo==='responsavel'?'responsavel':'alun
   document.getElementById('alunoMatricula').placeholder=areaModo==='responsavel'?'Ex.: RESP-000001':'Ex.: 1';
   sairAluno(); document.getElementById('areaAluno').classList.add('open'); }
 function sairAluno(){ alunoToken=''; document.getElementById('alunoPainel').style.display='none'; document.getElementById('formAluno').style.display=''; }
-const ALUNO_SECOES=[['notas','📝 Notas / boletim'],['frequencias','✅ Frequência'],['grade_horarios','🕐 Grade de horários'],['calendario_eventos','📅 Calendário'],['conteudos_tarefas','📚 Conteúdos e tarefas'],['diario_classe','✏️ Diário de classe'],['documentos_secretaria','🗂️ Documentos'],['biblioteca_emprestimos','📖 Biblioteca — meus empréstimos'],['biblioteca_acervo','📚 Biblioteca — acervo'],['merenda_cardapios','🍎 Merenda'],['transporte_embarques','🚌 Transporte — meus embarques'],['transporte_rotas','🚌 Transporte — rotas'],['comunicados','📣 Comunicados'],['ocorrencias','📌 Minhas ocorrências'],['aulas_diferenciadas','🧩 Aulas diferenciadas / inclusão'],['agenda_infantil','🧸 Agenda do dia'],['mensalidades','💳 Mensalidades'],['bolsas_descontos','🎁 Bolsas / descontos'],['matriculas','🎓 Matrícula'],['turmas','🏫 Turma']];
-const ALUNO_OCULTOS=new Set(['id','empresa_id','aluno_id','turma_id','responsavel_ids','responsavel_matriculas','matricula_acesso','documento','leituras','resultado','origem','criado_em','atualizado_em','senha','senha_hash']);
-function alunoLinha(r){
-  const partes=Object.entries(r||{}).filter(([k,v])=>!ALUNO_OCULTOS.has(k)&&v!==null&&v!==undefined&&String(v).trim()!=='')
-    .map(([k,v])=>'<b>'+esc(k.replace(/_/g,' '))+':</b> '+esc(Array.isArray(v)?v.join(', '):String(v)));
-  return '<div style="border-top:1px solid var(--line);padding:8px 0;font-size:14px">'+(partes.join(' · ')||'—')+'</div>';
+const ALUNO_SECOES=[['inicio','🏠 Início'],['notas','📝 Notas / boletim'],['frequencias','✅ Presenças'],['calendario_eventos','📅 Calendário'],['grade_horarios','🕐 Grade de horários'],['conteudos_tarefas','📚 Tarefas e conteúdos'],['diario_classe','✏️ Diário de classe'],['documentos_secretaria','🗂️ Documentos'],['biblioteca_emprestimos','📖 Biblioteca — empréstimos'],['biblioteca_acervo','📚 Biblioteca — acervo'],['merenda_cardapios','🍎 Merenda'],['transporte_embarques','🚌 Transporte — embarques'],['transporte_rotas','🚌 Transporte — rotas'],['comunicados','📣 Comunicados'],['ocorrencias','📌 Ocorrências'],['aulas_diferenciadas','🧩 Inclusão'],['agenda_infantil','🧸 Agenda do dia'],['mensalidades','💳 Mensalidades'],['bolsas_descontos','🎁 Bolsas / descontos'],['matriculas','🎓 Matrícula'],['turmas','🏫 Turma']];
+const ALUNO_OCULTOS=new Set(['id','empresa_id','aluno_id','turma_id','responsavel_ids','responsavel_matriculas','matricula_acesso','documento','leituras','resultado','origem','criado_em','atualizado_em','atualizado_por','emitido_por','confirmacao_leitura','custo_por_aluno','custo_total','alunos_atendidos','conta_receber_id','senha','senha_hash']);
+let alunoDados={}, alunoSecaoAtual='inicio', alunoFilhoAtual='';
+function alunoValor(k,v){
+  if(typeof v==='boolean') return v?'Sim':'Não';
+  if(Array.isArray(v)) return v.join(', ');
+  const txt=String(v);
+  if(/^\d{4}-\d{2}-\d{2}/.test(txt)){ const d=new Date(txt.length===10?txt+'T12:00:00':txt); if(!isNaN(d)) return d.toLocaleDateString('pt-BR'); }
+  if(['valor','valor_final'].includes(k)&&!isNaN(Number(v))) return Number(v).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+  if(k==='percentual_bolsa') return txt+'%';
+  return txt;
 }
+function alunoLinha(r){
+  const ordem=['data','titulo','disciplina','nota','status','tipo_ocorrencia','descricao','mensagem','periodo','tipo_avaliacao','dia_semana','horario','prazo','vencimento','competencia','valor_final','valor','cardapio','ponto','rota','devolucao_prevista','exemplar','autor','sala','turno','serie','nome','numero','tipo_documento','conteudo','recado'];
+  const entradas=Object.entries(r||{}).filter(([k,v])=>!ALUNO_OCULTOS.has(k)&&v!==null&&v!==undefined&&String(v).trim()!=='')
+    .sort((a,b)=>{const ia=ordem.indexOf(a[0]),ib=ordem.indexOf(b[0]);return (ia<0?99:ia)-(ib<0?99:ib);});
+  const titulo=entradas.find(([k])=>['titulo','disciplina','tipo_ocorrencia','nome','tipo_documento','cardapio'].includes(k));
+  const resto=entradas.filter(e=>e!==titulo);
+  return '<article style="border:1px solid var(--line);border-radius:14px;padding:13px 15px;background:#fff">'
+    +(titulo?'<div style="font-weight:700;font-size:16px;margin-bottom:6px">'+esc(alunoValor(titulo[0],titulo[1]))+'</div>':'')
+    +'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:7px 16px;font-size:14px">'
+    +resto.map(([k,v])=>'<div><span style="color:var(--muted);text-transform:capitalize">'+esc(k.replace(/_/g,' '))+':</span> <b>'+esc(alunoValor(k,v))+'</b></div>').join('')
+    +'</div></article>';
+}
+function alunoLista(colecao){
+  let lista=alunoDados[colecao]||[];
+  if(alunoFilhoAtual) lista=lista.filter(r=>!r.aluno_id||String(r.aluno_id)===String(alunoFilhoAtual));
+  return lista;
+}
+function alunoResumoSecao(colecao,lista){
+  if(!lista.length) return 'Nada registrado ainda';
+  if(colecao==='notas'){ const ns=lista.map(r=>Number(String(r.nota).replace(',','.'))).filter(n=>!isNaN(n)); if(ns.length) return lista.length+' nota(s) · média '+(ns.reduce((a,b)=>a+b,0)/ns.length).toFixed(1).replace('.',','); }
+  if(colecao==='frequencias'){ const p=lista.filter(r=>/presente|presen/i.test(String(r.status||''))).length; return lista.length+' registro(s) · '+p+' presença(s)'; }
+  if(colecao==='comunicados') return lista.length+' comunicado(s) — toque para ler e confirmar';
+  const ult=lista[lista.length-1]; const t=ult.titulo||ult.disciplina||ult.tipo_ocorrencia||ult.nome||ult.cardapio||'';
+  return lista.length+' registro(s)'+(t?' · '+String(t).slice(0,42):'');
+}
+function navegarAluno(secao){
+  alunoSecaoAtual=secao;
+  document.getElementById('alunoAbas').innerHTML=ALUNO_SECOES.map(([c,t])=>{
+    const ativa=c===secao;
+    return '<button type="button" onclick="navegarAluno(\''+c+'\')" aria-current="'+(ativa?'page':'false')+'" style="flex:0 0 auto;border:1px solid '+(ativa?'var(--accent-dark)':'var(--line)')+';background:'+(ativa?'var(--accent-soft)':'#fff')+';color:var(--ink);border-radius:999px;padding:9px 14px;font-weight:'+(ativa?'800':'600')+';cursor:pointer">'+t+'</button>';
+  }).join('');
+  const box=document.getElementById('alunoSecoes');
+  if(secao==='inicio'){
+    box.innerHTML='<p style="color:var(--muted);margin:4px 0 12px">Toque num card para olhar cada parte da vida escolar.</p>'
+      +'<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(205px,1fr));gap:12px">'
+      +ALUNO_SECOES.slice(1).map(([c,t])=>{
+        const lista=alunoLista(c);
+        return '<button type="button" onclick="navegarAluno(\''+c+'\')" style="text-align:left;border:1px solid var(--line);background:#fff;border-radius:16px;padding:16px;cursor:pointer;color:var(--ink)">'
+          +'<div style="font-size:17px;font-weight:800;margin-bottom:7px">'+t+'</div>'
+          +'<div style="color:var(--muted);font-size:13px;line-height:1.45">'+esc(alunoResumoSecao(c,lista))+'</div>'
+          +'<div style="color:var(--accent-dark);font-weight:800;margin-top:10px">Abrir →</div></button>';
+      }).join('')+'</div>';
+  }else{
+    const titulo=(ALUNO_SECOES.find(([c])=>c===secao)||[])[1]||secao;
+    const lista=alunoLista(secao);
+    box.innerHTML='<button type="button" class="btn btn-light" onclick="navegarAluno(\'inicio\')" style="margin-bottom:12px">← Voltar ao início</button>'
+      +'<section style="border:1px solid var(--line);border-radius:16px;padding:16px;background:var(--paper)"><h3 style="margin:0 0 4px;font-size:20px">'+titulo+'</h3>'
+      +'<p style="color:var(--muted);margin:0 0 14px">'+esc(alunoResumoSecao(secao,lista))+'</p>'
+      +(lista.length?'<div style="display:grid;gap:10px">'+lista.map(r=>alunoLinha(r)+(secao==='comunicados'?'<button class="btn btn-light" onclick="confirmarLeituraAluno(\''+esc(r.id)+'\',this)">Confirmar leitura</button>':'')).join('')+'</div>'
+        :'<p style="color:var(--muted);margin:6px 0">Nada registrado ainda nesta parte.</p>')
+      +'</section>';
+  }
+}
+function filtrarFilhoAluno(id){ alunoFilhoAtual=id; navegarAluno(alunoSecaoAtual); }
 async function loginAluno(e){
   e.preventDefault();
   const msg=document.getElementById('alunoMsg'); msg.textContent='Entrando...';
@@ -254,11 +315,14 @@ async function loginAluno(e){
     const d=jd.dados||{}, aluno=(d.alunos||[])[0]||{};
     document.getElementById('alunoNome').textContent=areaModo==='responsavel'?(j.usuario.nome||'Responsável'):((aluno.nome||j.usuario.nome||'Aluno'));
     document.getElementById('alunoResumo').textContent=areaModo==='responsavel'?('· filhos vinculados: '+((d.alunos||[]).map(a=>a.nome+' (nº '+(a.numero_matricula||'?')+')').join(', ')||'nenhum')):('· matrícula nº '+(aluno.numero_matricula||document.getElementById('alunoMatricula').value.trim())+(aluno.serie?(' · '+aluno.serie):''));
-    document.getElementById('alunoSecoes').innerHTML=ALUNO_SECOES.map(([colecao,titulo])=>{
-      const lista=d[colecao]||[];
-      const corpo=lista.length?lista.map(r=>alunoLinha(r)+(colecao==='comunicados'?'<button class="btn btn-light" style="margin:4px 0 8px" onclick="confirmarLeituraAluno(\''+esc(r.id)+'\',this)">Confirmar leitura</button>':'')).join(''):'<p style="color:var(--muted);margin:6px 0">Nada registrado ainda.</p>';
-      return '<section style="border:1px solid var(--line);border-radius:14px;padding:14px"><h3 style="margin:0 0 6px">'+titulo+'</h3>'+corpo+'</section>';
-    }).join('');
+    alunoDados=d; alunoFilhoAtual='';
+    const filtro=document.getElementById('alunoFilhoFiltro');
+    if(areaModo==='responsavel'&&(d.alunos||[]).length>1){
+      filtro.style.display='';
+      filtro.innerHTML='<label style="font-weight:700;margin-right:8px">Filho(a):</label><select onchange="filtrarFilhoAluno(this.value)" style="border:1px solid var(--line);border-radius:9px;padding:9px 11px;background:#fff"><option value="">Todos os filhos</option>'
+        +d.alunos.map(a=>'<option value="'+esc(a.id)+'">'+esc(a.nome)+' (nº '+esc(a.numero_matricula||'?')+')</option>').join('')+'</select>';
+    }else{ filtro.style.display='none'; filtro.innerHTML=''; }
+    navegarAluno('inicio');
     document.getElementById('formAluno').style.display='none';
     document.getElementById('alunoPainel').style.display='';
     msg.textContent='';
