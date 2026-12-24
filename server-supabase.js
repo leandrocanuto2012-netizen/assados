@@ -25054,6 +25054,17 @@ async function processarEventoIfood(empresaId, evento) {
   return true;
 }
 
+// Pedido legado sem ifood_order_id gravado (coluna inexistente na
+// epoca): o ultimo evento guardado no estado tem o orderId real;
+// consultar esse pedido no iFood devolve display/instante/total e o
+// gravarPedidoIfood mescla no registro existente, fechando o status.
+async function recuperarIdentidadeIfood(empresaId, pedido) {
+  const estado = ifoodEstado(empresaId);
+  const ultimo = estado.ultimo_evento || {};
+  if (!ultimo.order_id || (pedido && pedido.ifood_order_id)) return pedido;
+  await processarEventoIfood(empresaId, { id: ultimo.id || '', code: ultimo.code || '', fullCode: ultimo.code || '', orderId: ultimo.order_id });
+  return pedidosIfoodAtivos(empresaId).find(p => String(p.id) === String(pedido.id)) || pedido;
+}
 const ifoodPollingEmCurso = new Set();
 async function sincronizarIfood(empresaId) {
   const estado = ifoodEstado(empresaId);
@@ -25068,6 +25079,8 @@ async function sincronizarIfood(empresaId) {
     const cliente = clienteIfoodEmpresa(empresaId);
     const credencial = ifoodCredencial(estado);
     const eventos = await cliente.pollingEventos(credencial, 100);
+    const legadoSemId = pedidosIfoodAtivos(empresaId).find(p => !p.ifood_order_id);
+    if (legadoSemId) { try { await recuperarIdentidadeIfood(empresaId, legadoSemId); } catch (e) { /* polling segue */ } }
     const processadosIds = [];
     let falhas = 0;
     for (const evento of eventos) {
@@ -25221,6 +25234,9 @@ app.post('/api/ifood/pedido/acao', async (req, res) => {
     return gravarPedidoIfood(empresaId, normalizado, null).pedido;
   }
   try {
+    if (acao !== 'motivos_cancelamento' && !pedido.ifood_order_id) {
+      try { Object.assign(pedido, await recuperarIdentidadeIfood(empresaId, pedido)); } catch (e) { /* recusa honesta abaixo */ }
+    }
     if (acao !== 'motivos_cancelamento' && !pedido.ifood_order_id) {
       // Legado sem id do pedido gravado: final recusa honesto pelo
       // status interno; nao-final nao chama o iFood sem identidade.
