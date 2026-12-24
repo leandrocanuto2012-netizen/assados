@@ -370,4 +370,21 @@ test('ponte EDRAS: 503 sem segredo, 401/403/200 com segredo, revogar e isolament
   assert.equal(r.json.ecossistema.plano.situacao, 'ativo');
   assert.equal(r.json.ecossistema.plano.nome, 'Completo');
   assert.equal(r.json.ecossistema.plano.expira_em, diaRelativo(30));
+
+  // Verde ligado = espelha sozinho (regra Leandro 23/12/2026):
+  // autorizadas lista so quem autorizou; revogou, sai na hora.
+  assert.equal((await api('/api/ponte-edras/autorizadas')).status, 401, 'autorizadas sem segredo 401');
+  assert.equal((await api('/api/ponte-edras/autorizadas', { segredo: 'errado' })).status, 401, 'autorizadas segredo errado 401');
+  r = await api('/api/ponte-edras/autorizadas', { segredo: SEGREDO });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.ok(r.json.empresas.some(e => e.empresa_id === a.empresaId), 'A autorizada aparece para espelhar');
+  assert.ok(!r.json.empresas.some(e => e.empresa_id === b.empresaId), 'B sem opt-in nao aparece');
+  r = await api('/api/ponte-edras/autorizacao', { method: 'POST', token: a.token, body: { autorizar: false } });
+  assert.equal(r.json.autorizacao.autorizado, false);
+  r = await api('/api/ponte-edras/autorizadas', { segredo: SEGREDO });
+  assert.ok(!r.json.empresas.some(e => e.empresa_id === a.empresaId), 'revogou, parou de mostrar');
+  r = await api('/api/ponte-edras/autorizacao', { method: 'POST', token: a.token, body: { autorizar: true } });
+  assert.equal(r.json.autorizacao.autorizado, true);
+  r = await api('/api/ponte-edras/autorizadas', { segredo: SEGREDO });
+  assert.ok(r.json.empresas.some(e => e.empresa_id === a.empresaId), 'religou, volta a mostrar');
 });
