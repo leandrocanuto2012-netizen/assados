@@ -4692,7 +4692,11 @@ function ehLivreHorarioAcesso(usuario) {
   const papel = String(usuario.role || '').toLowerCase();
   return Number(usuario.nivel_permissao || 0) >= 6
     || papel === 'admin' || papel === 'adm' || papel === 'administrador'
-    || usuario.plataforma_admin === true || usuario.admin_geral === true;
+    || usuario.plataforma_admin === true || usuario.admin_geral === true
+    /* Educacao: portal aluno/pais e diario do professor funcionam fora
+       do horario comercial (pai ve boletim a noite, professor fecha
+       diario em casa). Dado continua filtrado por linha. */
+    || ['aluno','responsavel','professor','diretor-escolar','coordenador-pedagogico','orientador-educacional'].includes(papel);
 }
 // Exceção do ADM (individual ou em massa): escopo matricula/cargo/
 // unidade/todos; tipo unica (data específica), recorrente (dias da
@@ -15506,7 +15510,7 @@ const SEGMENTOS_NOVOS_COLECOES = {
   moveis: ['entregas_montagem', 'projetos_ambientes'],
   pizzaria: ['sabores_pizzas', 'entregadores'],
   geral: ['servicos_geral', 'encomendas_geral'],
-  educacao: ['configuracao_escola','alunos','responsaveis','matriculas','turmas','grade_horarios','calendario_eventos','documentos_secretaria','ocorrencias','diario_classe','frequencias','notas','comunicados','conteudos_tarefas','biblioteca_acervo','biblioteca_emprestimos','orientacao_acompanhamentos','laboratorios','reservas_laboratorio','aulas_diferenciadas','merenda_cardapios','transporte_rotas','transporte_embarques','mensalidades','bolsas_descontos','prestacao_contas'],
+  educacao: ['configuracao_escola','alunos','responsaveis','matriculas','turmas','grade_horarios','calendario_eventos','documentos_secretaria','ocorrencias','diario_classe','frequencias','notas','comunicados','conteudos_tarefas','biblioteca_acervo','biblioteca_emprestimos','orientacao_acompanhamentos','laboratorios','reservas_laboratorio','aulas_diferenciadas','merenda_cardapios','transporte_rotas','transporte_embarques','mensalidades','bolsas_descontos','prestacao_contas','agenda_infantil','censo_escolar'],
   logistica_armazens: ['armazem_seco', 'frio_sensivel', 'regulatorio_sanitario', 'transporte_regulatorio', 'simulacoes_armazenamento', 'simulacoes_frete', 'tipos_cobranca_movimentacao', 'cobrancas_movimentacao', 'conferencias_estoque', 'inventarios_estoque', 'etiquetas_entrada', 'notas_movimentacao', 'conferencias_saida', 'faturamentos_cliente']
 };
 /* Prefixo dos modulos tipicos por segmento (liberacao do master vale). */
@@ -15911,24 +15915,24 @@ function montarTurmasBaseEducacao(empresaId, series){
 function roleEducacao(req){ return String((req.usuario&&(req.usuario.role||req.usuario.cargo))||'').trim().toLowerCase(); }
 function matriculaEducacao(req){ return String((req.usuario&&req.usuario.matricula)||'').trim().toLowerCase(); }
 const EDU_LEITURA = {
-  'diretor-escolar': null, 'coordenador-pedagogico': ['configuracao_escola','alunos','responsaveis','matriculas','turmas','grade_horarios','calendario_eventos','documentos_secretaria','ocorrencias','diario_classe','frequencias','notas','comunicados','biblioteca_acervo','biblioteca_emprestimos','orientacao_acompanhamentos','laboratorios','reservas_laboratorio','aulas_diferenciadas','merenda_cardapios','transporte_rotas','transporte_embarques'],
+  'diretor-escolar': null, 'coordenador-pedagogico': ['configuracao_escola','alunos','responsaveis','matriculas','turmas','grade_horarios','calendario_eventos','documentos_secretaria','ocorrencias','diario_classe','frequencias','notas','comunicados','biblioteca_acervo','biblioteca_emprestimos','orientacao_acompanhamentos','laboratorios','reservas_laboratorio','aulas_diferenciadas','merenda_cardapios','transporte_rotas','transporte_embarques','agenda_infantil'],
   'secretaria-escolar': ['configuracao_escola','alunos','responsaveis','matriculas','turmas','grade_horarios','calendario_eventos','documentos_secretaria','ocorrencias','comunicados','conteudos_tarefas','biblioteca_acervo','biblioteca_emprestimos','transporte_rotas'],
-  professor: ['alunos','responsaveis','turmas','grade_horarios','calendario_eventos','diario_classe','frequencias','notas','comunicados','conteudos_tarefas','biblioteca_acervo','laboratorios','reservas_laboratorio','aulas_diferenciadas','ocorrencias'],
+  professor: ['alunos','responsaveis','turmas','grade_horarios','calendario_eventos','diario_classe','frequencias','notas','comunicados','conteudos_tarefas','biblioteca_acervo','laboratorios','reservas_laboratorio','aulas_diferenciadas','ocorrencias','agenda_infantil'],
   'auxiliar-escolar': ['alunos','turmas','calendario_eventos','frequencias','merenda_cardapios','transporte_rotas','transporte_embarques','comunicados'],
   'orientador-educacional': ['alunos','responsaveis','matriculas','turmas','calendario_eventos','ocorrencias','frequencias','notas','comunicados','orientacao_acompanhamentos','aulas_diferenciadas'],
   bibliotecario: ['alunos','responsaveis','turmas','calendario_eventos','biblioteca_acervo','biblioteca_emprestimos','comunicados'],
   merendeira: ['calendario_eventos','merenda_cardapios','comunicados'],
   'motorista-escolar': ['alunos','turmas','calendario_eventos','transporte_rotas','transporte_embarques','comunicados'],
   financeiro: ['configuracao_escola','alunos','responsaveis','matriculas','turmas','calendario_eventos','mensalidades','bolsas_descontos','prestacao_contas'],
-  aluno: ['configuracao_escola','alunos','responsaveis','matriculas','turmas','grade_horarios','calendario_eventos','documentos_secretaria','diario_classe','frequencias','notas','comunicados','conteudos_tarefas','biblioteca_acervo','biblioteca_emprestimos','aulas_diferenciadas','merenda_cardapios','transporte_rotas','transporte_embarques'],
+  aluno: ['configuracao_escola','alunos','responsaveis','matriculas','turmas','grade_horarios','calendario_eventos','documentos_secretaria','diario_classe','frequencias','notas','comunicados','conteudos_tarefas','biblioteca_acervo','biblioteca_emprestimos','aulas_diferenciadas','merenda_cardapios','transporte_rotas','transporte_embarques','agenda_infantil'],
   responsavel: ['configuracao_escola','alunos','responsaveis','matriculas','turmas','grade_horarios','calendario_eventos','documentos_secretaria','diario_classe','frequencias','notas','comunicados','conteudos_tarefas','biblioteca_acervo','biblioteca_emprestimos','aulas_diferenciadas','merenda_cardapios','transporte_rotas','transporte_embarques','mensalidades','bolsas_descontos']
 };
 const EDU_ESCRITA = {
   'diretor-escolar': null,
   'coordenador-pedagogico': ['turmas','grade_horarios','calendario_eventos','documentos_secretaria','ocorrencias','diario_classe','frequencias','notas','comunicados','conteudos_tarefas','orientacao_acompanhamentos','laboratorios','reservas_laboratorio','aulas_diferenciadas','merenda_cardapios','transporte_rotas'],
   'secretaria-escolar': ['alunos','responsaveis','matriculas','turmas','grade_horarios','calendario_eventos','documentos_secretaria','comunicados','ocorrencias','conteudos_tarefas'],
-  professor: ['diario_classe','frequencias','notas','ocorrencias','aulas_diferenciadas','reservas_laboratorio','conteudos_tarefas'],
-  'auxiliar-escolar': ['frequencias','transporte_embarques'],
+  professor: ['diario_classe','frequencias','notas','ocorrencias','aulas_diferenciadas','reservas_laboratorio','conteudos_tarefas','agenda_infantil'],
+  'auxiliar-escolar': ['frequencias','transporte_embarques','agenda_infantil'],
   'orientador-educacional': ['ocorrencias','orientacao_acompanhamentos','comunicados','aulas_diferenciadas'],
   bibliotecario: ['biblioteca_acervo','biblioteca_emprestimos'],
   merendeira: ['merenda_cardapios'],
@@ -15993,7 +15997,7 @@ function filtrarDadosEducacao(req,dados){
           || alunosVis.some(a=>listaIdsEducacao(a.responsavel_matriculas||a.responsavel_matricula).includes(String(r.matricula_acesso||'').trim().toLowerCase())));
       }
       else if(c==='turmas') lista=lista.filter(r=>turmasVis.has(String(r.id)));
-      else if(['matriculas','frequencias','notas','documentos_secretaria','ocorrencias','orientacao_acompanhamentos','biblioteca_emprestimos','transporte_embarques','mensalidades','bolsas_descontos'].includes(c)){
+      else if(['matriculas','frequencias','notas','documentos_secretaria','ocorrencias','orientacao_acompanhamentos','biblioteca_emprestimos','transporte_embarques','mensalidades','bolsas_descontos','agenda_infantil'].includes(c)){
         lista=lista.filter(porAluno);
         if(c==='documentos_secretaria'&&['aluno','responsavel'].includes(role))
           lista=lista.filter(r=>['sim','liberado','true'].includes(String(r.liberado||'').trim().toLowerCase()));
@@ -16260,6 +16264,26 @@ function validarRegistroEducacao(colecao,registro,existentes,dados,req){
       registro.resultado=registro.tipo_conteudo+': '+registro.titulo+(registro.prazo?' · prazo '+registro.prazo:'')+' — aparece na agenda do aluno e dos pais da turma.';
       return null;
     }
+    case 'agenda_infantil': {
+      const e=obrig(['aluno_id','data']); if(e)return e;
+      if(!alunoExiste(registro.aluno_id)) return 'Aluno não encontrado nesta escola.';
+      if(dup(['aluno_id','data'],'Agenda do dia do aluno')) return 'Agenda deste aluno neste dia já existe. Edite o registro do dia.';
+      const aluno=(dados.alunos||[]).find(a=>String(a.id)===String(registro.aluno_id));
+      registro.aluno_nome=aluno?aluno.nome:''; registro.numero_matricula=aluno?aluno.numero_matricula:null;
+      registro.resultado='Agenda do dia '+registro.data+' · aluno nº '+(registro.numero_matricula||'—')+' — visível para o responsável vinculado.';
+      return null;
+    }
+    case 'censo_escolar': {
+      const e=obrig(['ano_letivo']); if(e)return e;
+      const ativos=(dados.alunos||[]).filter(a=>String(a.status||'Ativo')==='Ativo');
+      const porSerie={}; for(const a of ativos) porSerie[a.serie||'Sem série']=(porSerie[a.serie||'Sem série']||0)+1;
+      registro.total_alunos=ativos.length;
+      registro.total_turmas=(dados.turmas||[]).length;
+      registro.matriculas_ativas=(dados.matriculas||[]).filter(m=>!['Cancelada','Transferida','Trancada'].includes(String(m.status||'Ativa'))).length;
+      registro.resumo_series=Object.entries(porSerie).map(([k,v])=>k+': '+v).join(' · ');
+      registro.resultado='Censo interno '+registro.ano_letivo+': '+registro.total_alunos+' alunos ativos, '+registro.matriculas_ativas+' matrículas ativas, '+registro.total_turmas+' turmas. Conferir e enviar pelo canal oficial da rede — o sistema não envia ao INEP.';
+      return null;
+    }
     case 'comunicados': return obrig(['titulo','mensagem']);
     case 'ocorrencias': return obrig(['aluno_id','data','descricao']);
     case 'orientacao_acompanhamentos': return obrig(['aluno_id','data','tipo_atendimento']);
@@ -16282,6 +16306,21 @@ function avisosEducacao(dados,tipo){
   if(tipo==='publica') avisos.push({colecao:'configuracao_escola',mensagem:'Escola pública: sem mensalidade; foco em frequência, merenda, transporte e prestação de contas. Cadastro não atesta conformidade com a rede.'});
   return avisos;
 }
+app.post('/api/educacao/comunicados/leitura', (req,res)=>{
+  if(!exigirSegmentoNovo(req,res,'educacao')) return;
+  const b=(req.body&&typeof req.body==='object')?req.body:{};
+  const dados=lerSegmentoNovo('educacao',empresaIdDe(req));
+  const vis=filtrarDadosEducacao(req,dados);
+  const com=(vis.comunicados||[]).find(x=>String(x.id)===String(b.id||''));
+  if(!com) return res.status(404).json({sucesso:false,erro:'Comunicado não encontrado para este acesso.'});
+  const alvo=(dados.comunicados||[]).find(x=>String(x.id)===String(b.id||''));
+  const quem=String((req.usuario&&req.usuario.matricula)||'');
+  alvo.leituras=Array.isArray(alvo.leituras)?alvo.leituras:[];
+  if(!alvo.leituras.some(l=>String(l.matricula)===quem)) alvo.leituras.push({matricula:quem,nome:(req.usuario&&req.usuario.nome)||quem,em:agora()});
+  alvo.confirmacao_leitura=alvo.leituras.map(l=>l.matricula).join(', ');
+  salvarJSONConfig('segmento_educacao',dados,empresaIdDe(req),['audit_log']);
+  res.json({sucesso:true,leituras:alvo.leituras.length});
+});
 app.get('/api/educacao/diretoria', (req,res)=>{
   if(!exigirSegmentoNovo(req,res,'educacao')) return;
   const role=roleEducacao(req);
@@ -28242,7 +28281,7 @@ const MODULOS_EXTRAS_PRIMEIRO_ACESSO = {
   igrejas: ['ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio'],
   condominios: ['cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos'],
   imobiliaria: ['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes'],
-  educacao: [...['edu-diretoria','edu-matriculas','edu-alunos','edu-responsaveis','edu-turmas','edu-grade','edu-calendario','edu-documentos','edu-ocorrencias','edu-professor','edu-frequencia','edu-notas','edu-comunicacao', 'edu-conteudos','edu-biblioteca','edu-orientacao','edu-laboratorios','edu-aulas-diferenciadas','edu-merenda','edu-transporte','edu-mensalidades','edu-bolsas','edu-prestacao-contas','edu-area-aluno','edu-area-pais'],'estoque','compras','fornecedores','transporte','frota','clientes','clientes-crm','crm_leads','agenda','eventos','patrimonio'],
+  educacao: [...['edu-diretoria','edu-configuracao','edu-matriculas','edu-alunos','edu-responsaveis','edu-turmas','edu-grade','edu-calendario','edu-documentos','edu-ocorrencias','edu-professor','edu-frequencia','edu-notas','edu-comunicacao', 'edu-conteudos','edu-biblioteca','edu-orientacao','edu-laboratorios','edu-aulas-diferenciadas','edu-merenda','edu-transporte','edu-mensalidades','edu-bolsas','edu-prestacao-contas','edu-area-aluno','edu-area-pais','edu-agenda-infantil','edu-censo'],'estoque','compras','fornecedores','transporte','frota','agenda','patrimonio'],
   logistica_armazens: ['estoque','estoque-wms','compras','fornecedores','transporte','logistica','frota','protocolo-entregas','pdv','caixa','vendas','checklists','chamados','logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida','logarm-faturamento-cliente'],
   geral: ['ger-servicos', 'ger-encomendas']
 };
@@ -28273,7 +28312,7 @@ const MODULOS_PADRAO_SEGMENTO_SRV = {
   igrejas:[..._GESTAO_SRV,'ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio','eventos','patrimonio'],
   condominios:[..._GESTAO_SRV,'cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos','patrimonio','boletos','notas-fiscais','compras','fornecedores','estoque','vendas','checklists'],
   imobiliaria:[..._GESTAO_SRV,'imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes','corretores','clientes-crm','crm_leads','boletos','patrimonio','imoveis'],
-  educacao:[..._GESTAO_SRV,...['edu-diretoria','edu-matriculas','edu-alunos','edu-responsaveis','edu-turmas','edu-grade','edu-calendario','edu-documentos','edu-ocorrencias','edu-professor','edu-frequencia','edu-notas','edu-comunicacao', 'edu-conteudos','edu-biblioteca','edu-orientacao','edu-laboratorios','edu-aulas-diferenciadas','edu-merenda','edu-transporte','edu-mensalidades','edu-bolsas','edu-prestacao-contas','edu-area-aluno','edu-area-pais'],'estoque','compras','fornecedores','transporte','frota','clientes','clientes-crm','crm_leads','agenda','eventos','patrimonio','checklists','chamados'],
+  educacao:[..._GESTAO_SRV,...['edu-diretoria','edu-configuracao','edu-matriculas','edu-alunos','edu-responsaveis','edu-turmas','edu-grade','edu-calendario','edu-documentos','edu-ocorrencias','edu-professor','edu-frequencia','edu-notas','edu-comunicacao', 'edu-conteudos','edu-biblioteca','edu-orientacao','edu-laboratorios','edu-aulas-diferenciadas','edu-merenda','edu-transporte','edu-mensalidades','edu-bolsas','edu-prestacao-contas','edu-area-aluno','edu-area-pais','edu-agenda-infantil','edu-censo'],'estoque','compras','fornecedores','transporte','frota','clientes','clientes-crm','crm_leads','agenda','eventos','patrimonio','checklists','chamados'],
   logistica_armazens:[..._GESTAO_SRV,'caixa','pdv','estoque','estoque-wms','compras','fornecedores','clientes-crm','crm_leads','patrimonio','boletos','notas-fiscais','vendas','transporte','logistica','frota','protocolo-entregas','checklists','chamados','logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida','logarm-faturamento-cliente'],
   geral:[..._COMERCIO_SRV,'ger-servicos','ger-encomendas']
 };
@@ -28317,7 +28356,7 @@ const MODULOS_TIPICOS_SEGMENTO_SRV = {
   condominios: ['cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos'],
   igrejas: ['ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio'],
   imobiliaria: ['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes'],
-  educacao: ['edu-diretoria','edu-matriculas','edu-alunos','edu-responsaveis','edu-turmas','edu-grade','edu-calendario','edu-documentos','edu-ocorrencias','edu-professor','edu-frequencia','edu-notas','edu-comunicacao', 'edu-conteudos','edu-biblioteca','edu-orientacao','edu-laboratorios','edu-aulas-diferenciadas','edu-merenda','edu-transporte','edu-mensalidades','edu-bolsas','edu-prestacao-contas','edu-area-aluno','edu-area-pais'],
+  educacao: ['edu-diretoria','edu-configuracao','edu-matriculas','edu-alunos','edu-responsaveis','edu-turmas','edu-grade','edu-calendario','edu-documentos','edu-ocorrencias','edu-professor','edu-frequencia','edu-notas','edu-comunicacao', 'edu-conteudos','edu-biblioteca','edu-orientacao','edu-laboratorios','edu-aulas-diferenciadas','edu-merenda','edu-transporte','edu-mensalidades','edu-bolsas','edu-prestacao-contas','edu-area-aluno','edu-area-pais','edu-agenda-infantil','edu-censo'],
   logistica_armazens: ['logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida','logarm-faturamento-cliente']
 };
 const SEGMENTOS_ALIMENTACAO_SRV = ['acougue', 'mercearia', 'padaria', 'restaurante', 'pizzaria'];
