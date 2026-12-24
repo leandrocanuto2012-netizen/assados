@@ -264,7 +264,7 @@ test('pessoas: estado vazio real = zeros reais e eNPS sem dados; sem recrutament
 
 test('diagnóstico espelha logística e tesouraria agregadas, sem dado pessoal', () => {
   const d = ponte.montarDiagnostico({
-    empresa: { id: 4, nome: 'Teste Logística' },
+    empresa: { id: 987, nome: 'Empresa Generica Logistica' },
     estado: { autorizado: true, autorizado_em: '2026-12-23T00:00:00.000Z' },
     hojeISO: '2026-12-23', agoraISO: '2026-12-23T19:00:00.000Z',
     dados: {
@@ -310,7 +310,7 @@ test('diagnóstico espelha logística e tesouraria agregadas, sem dado pessoal',
 
 test('espelho consistencia: delivery agregado, acessos sem nome, tesouraria ultimo saldo, faturamento logistica no total', () => {
   const d = ponte.montarDiagnostico({
-    empresa: { id: 5, nome: 'Teste iFood' }, estado: { autorizado: true },
+    empresa: { id: 654, nome: 'Empresa Generica Delivery' }, estado: { autorizado: true },
     hojeISO: '2026-12-23', agoraISO: 'x',
     dados: {
       vendas: [], contas: [], estoque: [], produtos: [], clientes: [],

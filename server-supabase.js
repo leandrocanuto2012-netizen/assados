@@ -7104,7 +7104,7 @@ app.post('/api/cadastro-empresa', async (req, res) => {
   // Só confirma após reler funcionário+empresa do banco e conferir a
   // senha cadastrada (prova idêntica à do login): cadastro que não
   // persiste NÃO vira sucesso — era o ADM novo que "não existia" no
-  // login (2026-12-14, ADM-TESTE-COMP1).
+  // login (2026-12-14).
   if (USAR_SUPABASE) {
     let confirmado = false;
     try {
