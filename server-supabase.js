@@ -26288,7 +26288,7 @@ function consultarRelatorio(req, tipo, f){
       let lista = colecoes.flatMap(c => (dados[c] || []).map(r => ({ ...r, _colecao: c })));
       lista = filtrarRelatorio(lista, { ...f, periodo: false });
       lista = lista.filter(r => { const d = dataRelatorioDe(r, ['data', 'criado_em', 'created_at', 'vencimento', 'data_inventario', 'data_conferencia', 'periodo_inicio']); return !d || (d >= f.de && d <= f.ate); });
-      const linhas = limite(lista).map(r => ({ id: r.id, data: dataRelatorioDe(r, ['data', 'criado_em', 'created_at', 'vencimento', 'data_inventario', 'data_conferencia']), cliente: r.cliente || r.cliente_nome || '', descricao: r.descricao || r.nome || r._colecao, status: r.status || '', valor: arred2(Number(r.total || r.valor || 0)), detalhe: r }));
+      const linhas = limite(lista).map(r => ({ id: r.id, data: dataRelatorioDe(r, ['data', 'criado_em', 'created_at', 'vencimento', 'data_inventario', 'data_conferencia']), cliente: r.cliente || r.cliente_nome || '', descricao: r.descricao || r.nome || r._colecao, status: r.status || '', valor: arred2(Number(r.valor_total ?? r.total ?? r.valor ?? 0)), detalhe: r }));
       return { colunas: [COL_REL('data', 'Data', 'data'), COL_REL('cliente', 'Cliente'), COL_REL('descricao', 'Descrição'), COL_REL('status', 'Status'), COL_REL('valor', 'Valor', 'moeda')],
         linhas, totais: { total: soma(linhas, 'valor'), quantidade: linhas.length } };
     }
