@@ -1019,6 +1019,13 @@ body.ceo-somente-leitura #content label{color:#6b7280}
       </div>
     </div>
 
+    <div class="menu-group" data-group="relatorios">
+      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="file-bar-chart"></i> Relatórios <i data-lucide="chevron-down" class="chev"></i></div>
+      <div class="menu-items">
+        <div class="menu-item" data-view="relatorios" onclick="showView('relatorios')"><i data-lucide="file-bar-chart"></i> Relatórios — tipo, período e formato</div>
+      </div>
+    </div>
+
     <div class="menu-group" data-group="rh">
       <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="users-round"></i> RH <i data-lucide="chevron-down" class="chev"></i></div>
       <div class="menu-items">
@@ -2146,7 +2153,7 @@ const SEGMENTOS_PADRAO = ['acougue', 'mercearia'];
 /* Padrao pertinente por segmento (regra do dono 2026-12-17): catalogo
    completo aparece para selecionar; pre-marcado so o pertinente;
    fora do padrao so com liberacao do ADM/master. */
-const _GESTAO=['dashboard','configuracoes','clientes','crm','funcionarios','ponto','contas','tesouraria','tesouraria-bancos','financeiro','fluxo-caixa','agenda','meeting','post-its','calculadora','pedidos-site','bot-config','bot-celular','ia-vendas','meta-ia','integracoes','uber','seguranca','unidades','carteira','financeiro-integracoes','conciliacao','boletos','notas-fiscais','notas'];
+const _GESTAO=['dashboard','configuracoes','clientes','crm','funcionarios','ponto','contas','tesouraria','tesouraria-bancos','financeiro','fluxo-caixa','agenda','meeting','post-its','calculadora','pedidos-site','bot-config','bot-celular','ia-vendas','meta-ia','integracoes','uber','seguranca','unidades','carteira','financeiro-integracoes','conciliacao','boletos','notas-fiscais','notas','relatorios'];
 /* 'fornecedores' no padrao: dependencia de estoque/compras/cond-contratos
    (sem ele o servidor derrubava estoque e os tipicos do segmento). */
 const _COMERCIO=[..._GESTAO,'caixa','pdv','vendas','estoque','compras','fornecedores','boletos','notas-fiscais','notas','clientes-crm','crm_leads','patrimonio','transporte','ia-vendas','meta-ia'];
@@ -2175,7 +2182,7 @@ let modulosLiberadosMaster = [];
 /* Universais (regra do dono 2026-12-17): site/loja, bot e IA todos
    devem ter — sempre ativos, marcados e nao desmarcaveis no catalogo,
    em qualquer segmento/empresa (inclusive selecao salva antiga). */
-const MODULOS_UNIVERSAIS = ['pedidos-site', 'bot-config', 'bot-celular', 'ia-vendas', 'meta-ia', 'tesouraria', 'contas', 'financeiro', 'fluxo-caixa', 'conciliacao', 'boletos', 'notas-fiscais', 'notas', 'tesouraria-bancos', 'carteira', 'financeiro-integracoes', 'integracoes', 'uber']; // nucleo integracao (Leandro 23/12): banco/fintech/fisco prontos em TODO segmento, independente de modulo liberado; empresa antiga sem na selecao nao perde. Cargo continua barrando operacional no servidor.
+const MODULOS_UNIVERSAIS = ['pedidos-site', 'bot-config', 'bot-celular', 'ia-vendas', 'meta-ia', 'tesouraria', 'contas', 'financeiro', 'fluxo-caixa', 'conciliacao', 'boletos', 'notas-fiscais', 'notas', 'tesouraria-bancos', 'carteira', 'financeiro-integracoes', 'integracoes', 'uber', 'relatorios']; // nucleo integracao (Leandro 23/12): banco/fintech/fisco prontos em TODO segmento, independente de modulo liberado; empresa antiga sem na selecao nao perde. Cargo continua barrando operacional no servidor.
 /* Nucleo RH: funcionarios + ponto em todos os segmentos quando ativo. */
 const MODULOS_NUCLEO_RH = ['funcionarios', 'ponto'];
 function comModulosUniversais(modulos){
@@ -3463,7 +3470,7 @@ function showView(view){
     producao: renderProducao, vendas: renderVendas, comandas: renderComandas, pedidos: renderPedidosEncomendas, 'comandas-mesas': renderComandasMesas, 'producao-controle': renderProducaoControle, pdv: ()=>{ renderCaixa(); const _c=document.getElementById('content'); if(_c && !_c.querySelector('.aviso-pdv-balcao')) _c.insertAdjacentHTML('afterbegin','<div class="aviso-pdv-balcao" style="background:#e8eefc;border:1px solid #b9c8ee;color:#092d73;border-radius:10px;padding:10px 14px;margin-bottom:12px;font-weight:600">PDV — Balcão: venda rápida no balcão, com autenticação no caixa.</div>'); }, notas: renderNotasEmissao, 'clientes-crm': renderClientesCrm,
     'pedidos-site': renderPedidosSite, atendimento: renderAtendimento, 'site-stats': renderSiteStats, 'site-clientes': renderSiteClientes, 'site-pedidos': renderSitePedidos, eventos: renderEventos, estoque: renderEstoque, 'estoque-wms': renderEstoqueWms, compras: renderCompras, devolucoes: renderDevolucoes, 'fluxo-caixa': renderFluxoCaixa, conciliacao: renderConciliacao, auditoria: renderAuditoria,
     movimentos: renderMovimentos, remessas: renderRemessas, contas: renderContas, carteira: renderCarteira, 'financeiro-integracoes': renderFinanceiroIntegracoes, financeiro: renderFinanceiroFornecedores,
-    tesouraria: renderTesouraria, 'tesouraria-bancos': renderTesourariaBancos, 'caixas-adm': renderCaixasAdm, 'configuracoes': renderConfiguracoes, 'acesso-remoto': renderAcessoRemoto, 'notas-fiscais': renderNotasFiscais, autorizacoes: renderAutorizacoes,
+    tesouraria: renderTesouraria, relatorios: renderRelatorios, 'tesouraria-bancos': renderTesourariaBancos, 'caixas-adm': renderCaixasAdm, 'configuracoes': renderConfiguracoes, 'acesso-remoto': renderAcessoRemoto, 'notas-fiscais': renderNotasFiscais, autorizacoes: renderAutorizacoes,
     ponto: renderPonto, ferias: renderFerias, holerites: renderHolerites, rescisao: renderRescisao,
     'documentos-rh': renderDocumentosRH, logistica: renderLogistica, frota: renderFrotaVeiculos, checklists: renderChecklists, chamados: renderChamados, 'protocolo-entregas': renderProtocoloEntregas,
     'grupo-empresas': renderGrupoEmpresas, 'assinatura': renderAssinatura, 'notificacoes': renderNotificacoes, 'dois-fatores': renderDoisFatores, 'conector-ia': renderConectorIA, 'recrutamento': renderRecrutamento, 'avaliacao-pessoas': renderAvaliacaoPessoas, 'avaliacao-lideranca': renderAvaliacaoLideranca, 'termometro-lideranca': renderTermometroLideranca, 'minha-avaliacao': renderMinhaAvaliacao, 'plataforma-empresas': renderPlataformaEmpresas, 'admin-geral': renderAdminGeral, 'ti-suporte': renderTiSuporte,
@@ -3577,6 +3584,8 @@ function perfilPersonalizadoDoUsuario(){
   // Gerente nunca perde as telas do cargo por perfil personalizado
   // incompleto; demais perfis personalizados mandam (espelho do servidor).
   const brutos=(r==='gerente'||nivel>=5)?[...base,...doPersonalizado]:(doPersonalizado.length?doPersonalizado:base);
+  const papeisRelatorios=['financeiro','rh','supervisor','gerente','gerente-locacao','vendedor','caixa','atendente','producao','produção','operador-logistico','conferente','encarregado-logistica','motorista','tesoureiro-igreja','sindico','administrador-condominio','pastor'];
+  if(papeisRelatorios.includes(r)||nivel>=5) brutos.push('relatorios');
   const modulos=brutos.filter(modulo=>!MODULOS_SO_ADM_FRONT.includes(String(modulo)));
   return {id:personalizado?('perfil-'+personalizado.id):'nivel-'+nivel,nome:personalizado?personalizado.nome:(r?r.charAt(0).toUpperCase()+r.slice(1):['','Apenas Ponto','Produção','Vendas','Supervisor','Gerente'][nivel]),modulos:[...new Set([...comuns,...modulos])],padrao:!personalizado};
 }
@@ -13275,6 +13284,7 @@ async function carregarRelatorioTesouraria(){
     ${dup?`<p class="muted">${dup} lançamento(s) manual(is) duplicado(s) do mesmo recebimento foi(ram) ignorado(s) na apuração, sem apagar o histórico.</p>`:''}
     <div class="tes-relatorio-acoes">
       <button class="btn btn-primary" onclick="imprimirRelatorioTesouraria()"><i data-lucide="printer"></i> Imprimir relatório (ABNT)</button>
+      <button class="btn btn-secondary" onclick="abrirRelatorios('tesouraria-diaria')"><i data-lucide="file-bar-chart"></i> Relatórios — consultar outros dias</button>
       <button class="btn btn-secondary" onclick="showView('gestao-sap')"><i data-lucide="calculator"></i> Ver na Contabilidade</button>
     </div></div>`;
   lucide.createIcons();
@@ -13362,6 +13372,169 @@ async function imprimirRelatorioTesouraria(){
     responsavel, assinaturaRotulo:'Responsável pela tesouraria', storageKey:'lca-impressao-tesouraria'});
   const w=window.open('','_blank'); if(!w){toast('Permita pop-up para imprimir.','error');return;}
   w.document.write(html); w.document.close();
+}
+/* ===== ABA RELATORIOS (Leandro 23/12): catalogo gerencial do sistema
+   inteiro, agrupado por area. Escolhe tipo + periodo + filtros,
+   consulta na tela, abre detalhe e imprime ABNT pelo helper comum.
+   Tipos/permissao/segmento vem do servidor (/api/relatorios/catalogo):
+   operacional so ve tipo que ja pode ver na tela de origem. ===== */
+let _relatoriosCatalogo = null, _relatorioConsultaAtual = null, _relatorioLinhaAtual = null;
+function abrirRelatorios(tipo, de, ate){ window._relatorioPreset = { tipo: tipo || '', de: de || '', ate: ate || '' }; showView('relatorios'); }
+async function renderRelatorios(){
+  const c = document.getElementById('content');
+  const preset = window._relatorioPreset || window._relatorioUltimo || {}; window._relatorioPreset = null;
+  const hojeISO = new Date().toLocaleDateString('en-CA');
+  const dePadrao = preset.de || (hojeISO.slice(0, 8) + '01'), atePadrao = preset.ate || hojeISO;
+  c.innerHTML = `<h1 class="page-title">Relatórios</h1><p class="page-sub">Todos os relatórios de gerenciamento: escolha a área e o tipo, o período e os filtros, consulte e imprima em ABNT.</p>
+    <div class="card">
+      <div class="form" style="align-items:end">
+        <div><label for="relTipo">Tipo de relatório</label><select id="relTipo"><option value="">Carregando tipos...</option></select></div>
+        <div><label for="relDe">De</label><input id="relDe" type="date" value="${dePadrao}" /></div>
+        <div><label for="relAte">Até</label><input id="relAte" type="date" value="${atePadrao}" /></div>
+        <div id="relCampoStatus"><label for="relStatus">Status</label><input id="relStatus" placeholder="Ex.: fechada, aberto, pago" /></div>
+        <div id="relCampoBusca"><label for="relBusca">Buscar</label><input id="relBusca" placeholder="Cliente, produto, descrição..." /></div>
+        <div id="relCampoConta" style="display:none"><label for="relConta">Conta</label><input id="relConta" placeholder="Ex.: 1.1.01" /></div>
+        <div id="relCampoOrigem" style="display:none"><label for="relOrigem">Origem</label><select id="relOrigem"><option value="">Todas</option><option value="automatico">Automático</option><option value="manual">Manual</option><option value="estorno">Estorno</option><option value="site">Site</option></select></div>
+        <div class="actions">
+          <button class="btn btn-secondary" type="button" onclick="periodoRelatorios('hoje')">Hoje</button>
+          <button class="btn btn-secondary" type="button" onclick="periodoRelatorios('ontem')">Ontem</button>
+          <button class="btn btn-secondary" type="button" onclick="periodoRelatorios('7')">7 dias</button>
+          <button class="btn btn-secondary" type="button" onclick="periodoRelatorios('30')">30 dias</button>
+          <button class="btn btn-secondary" type="button" onclick="periodoRelatorios('mes')">Este mês</button>
+        </div>
+        <div><label for="relFormato">Formato do relatório</label><select id="relFormato"><option value="tela">Consultar na tela</option><option value="abnt">Imprimir ABNT (Compacto/Normal/Grande na prévia)</option></select></div>
+        <div class="actions">
+          <button class="btn btn-primary" type="button" onclick="gerarRelatorio()"><i data-lucide="file-text"></i> Gerar relatório</button>
+          <button class="btn btn-secondary" type="button" onclick="consultarRelatorios()"><i data-lucide="search"></i> Consultar</button>
+          <button class="btn btn-secondary" type="button" onclick="imprimirRelatorioConsulta()"><i data-lucide="printer"></i> Imprimir (ABNT)</button>
+        </div>
+      </div>
+      <p class="muted" id="relDescricao" style="margin-top:10px"></p>
+    </div>
+    <div class="card" style="margin-top:14px"><div id="relResultado"><p class="muted">Escolha o tipo e clique em Consultar.</p></div>
+    <div id="relDetalhe" style="margin-top:12px"></div></div>`;
+  lucide.createIcons();
+  const r = await apiGET('/api/relatorios/catalogo');
+  const sel = document.getElementById('relTipo');
+  if (r.erro || !(r.tipos || []).length) {
+    sel.innerHTML = '<option value="">Nenhum relatório para o seu perfil</option>';
+    document.getElementById('relResultado').innerHTML = '<p class="muted">' + escaparHtmlIntegracao(r.erro || 'Seu perfil não tem relatório liberado. Financeiro, RH e demais áreas seguem a permissão da tela de origem.') + '</p>';
+    return;
+  }
+  _relatoriosCatalogo = r.tipos;
+  const areas = [...new Set(r.tipos.map(t => t.area))];
+  sel.innerHTML = areas.map(area => '<optgroup label="' + escaparHtmlIntegracao(area) + '">'
+    + r.tipos.filter(t => t.area === area).map(t => '<option value="' + t.id + '">' + escaparHtmlIntegracao(t.titulo) + '</option>').join('') + '</optgroup>').join('');
+  if (preset.tipo && r.tipos.some(t => t.id === preset.tipo)) sel.value = preset.tipo;
+  sel.onchange = atualizarFiltrosRelatorios;
+  atualizarFiltrosRelatorios();
+  consultarRelatorios();
+}
+function atualizarFiltrosRelatorios(){
+  const tipo = (_relatoriosCatalogo || []).find(t => t.id === document.getElementById('relTipo').value);
+  if (!tipo) return;
+  document.getElementById('relDescricao').textContent = tipo.area + ' · ' + tipo.descricao;
+  const filtros = tipo.filtros || [];
+  document.getElementById('relCampoStatus').style.display = filtros.includes('status') ? '' : 'none';
+  document.getElementById('relCampoBusca').style.display = filtros.includes('busca') ? '' : 'none';
+  document.getElementById('relCampoConta').style.display = filtros.includes('conta') ? '' : 'none';
+  document.getElementById('relCampoOrigem').style.display = filtros.includes('origem') ? '' : 'none';
+}
+function periodoRelatorios(qual){
+  const hoje = new Date(); const iso = d => d.toLocaleDateString('en-CA');
+  let de = new Date(hoje), ate = new Date(hoje);
+  if (qual === 'ontem') { de.setDate(de.getDate() - 1); ate = new Date(de); }
+  if (qual === '7') de.setDate(de.getDate() - 6);
+  if (qual === '30') de.setDate(de.getDate() - 29);
+  if (qual === 'mes') de = new Date(hoje.getFullYear(), hoje.getMonth(), 1);
+  document.getElementById('relDe').value = iso(de);
+  document.getElementById('relAte').value = iso(ate);
+  consultarRelatorios();
+}
+function formatarCelulaRelatorio(coluna, valor){
+  if (valor == null || valor === '') return '—';
+  if (coluna.tipo === 'moeda') return fmt(valor);
+  if (coluna.tipo === 'data') { const m = String(valor).match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + '/' + m[2] + '/' + m[1] : String(valor); }
+  return escaparHtmlIntegracao(String(valor));
+}
+async function consultarRelatorios(){
+  const tipo = document.getElementById('relTipo').value;
+  const box = document.getElementById('relResultado'); if (!tipo || !box) return;
+  box.innerHTML = '<p class="muted">Consultando...</p>';
+  document.getElementById('relDetalhe').innerHTML = ''; _relatorioLinhaAtual = null;
+  const qs = new URLSearchParams({ tipo, de: document.getElementById('relDe').value, ate: document.getElementById('relAte').value });
+  const status = document.getElementById('relStatus').value.trim(); if (status) qs.set('status', status);
+  const busca = document.getElementById('relBusca').value.trim(); if (busca) qs.set('busca', busca);
+  const conta = document.getElementById('relConta').value.trim(); if (conta) qs.set('conta', conta);
+  const origem = document.getElementById('relOrigem').value; if (origem) qs.set('origem', origem);
+  window._relatorioUltimo = { tipo, de: document.getElementById('relDe').value, ate: document.getElementById('relAte').value };
+  const r = await apiGET('/api/relatorios/consultar?' + qs.toString());
+  if (r.erro) { box.innerHTML = '<p style="color:var(--danger)">' + escaparHtmlIntegracao(r.erro) + '</p>'; _relatorioConsultaAtual = null; return; }
+  _relatorioConsultaAtual = r;
+  const totais = Object.entries(r.totais || {}).map(([k, v]) =>
+    '<div class="tes-relatorio-item"><span>' + escaparHtmlIntegracao(k.replace(/_/g, ' ')) + '</span><b>' + (typeof v === 'number' && /total|entradas|saidas|saldo|debito|credito|receitas|custos|resultado|receber|pagar|proventos|descontos|liquido|estoque/.test(k) ? fmt(v) : escaparHtmlIntegracao(String(v))) + '</b></div>').join('');
+  const cab = (r.colunas || []).map(col => '<th' + (col.tipo === 'moeda' || col.tipo === 'numero' ? ' class="num"' : '') + '>' + escaparHtmlIntegracao(col.titulo) + '</th>').join('');
+  const linhas = (r.linhas || []).map((linha, i) => '<tr onclick="detalheRelatorio(' + i + ')" style="cursor:pointer" title="Clique para ver o detalhe">'
+    + (r.colunas || []).map(col => '<td' + (col.tipo === 'moeda' || col.tipo === 'numero' ? ' class="num"' : '') + '>' + formatarCelulaRelatorio(col, linha[col.chave]) + '</td>').join('') + '</tr>').join('');
+  box.innerHTML = '<h3 style="margin:0 0 10px;font-size:15px">' + escaparHtmlIntegracao(r.titulo) + ' · ' + escaparHtmlIntegracao(r.de) + ' a ' + escaparHtmlIntegracao(r.ate) + '</h3>'
+    + (totais ? '<div class="tes-relatorio-grade">' + totais + '</div>' : '')
+    + (r.nota ? '<p class="muted">' + escaparHtmlIntegracao(r.nota) + '</p>' : '')
+    + (r.vazio ? '<p class="muted">' + escaparHtmlIntegracao(r.mensagem_vazio || 'Sem dados no período.') + '</p>'
+      : '<div class="tablewrap"><table><thead><tr>' + cab + '</tr></thead><tbody>' + linhas + '</tbody></table></div><p class="muted">Clique numa linha para ver o detalhe. Imprimir (ABNT) imprime esta consulta.</p>');
+}
+function detalheRelatorio(indice){
+  const r = _relatorioConsultaAtual; if (!r) return;
+  const linha = (r.linhas || [])[indice]; if (!linha) return;
+  _relatorioLinhaAtual = linha;
+  const det = linha.detalhe || linha;
+  const itens = Object.entries(det).filter(([k, v]) => v != null && typeof v !== 'object' && !/senha|token|secret|hash/i.test(k))
+    .map(([k, v]) => '<div class="tes-relatorio-item"><span>' + escaparHtmlIntegracao(k.replace(/_/g, ' ')) + '</span><b>' + escaparHtmlIntegracao(String(v)) + '</b></div>').join('');
+  const movs = Array.isArray(det.movimentos) && det.movimentos.length
+    ? '<div class="tablewrap" style="margin-top:10px"><table><thead><tr><th>Hora</th><th>Tipo</th><th>Descrição</th><th>Meio</th><th class="num">Valor</th></tr></thead><tbody>'
+      + det.movimentos.map(m => '<tr><td>' + escaparHtmlIntegracao(m.horario || '') + '</td><td>' + escaparHtmlIntegracao(m.tipo || '') + '</td><td>' + escaparHtmlIntegracao(m.descricao || '') + '</td><td>' + escaparHtmlIntegracao(m.meio_pagamento || '') + '</td><td class="num">' + fmt(m.valor) + '</td></tr>').join('')
+      + '</tbody></table></div>' : '';
+  document.getElementById('relDetalhe').innerHTML = '<div class="card" style="margin-top:0"><div class="card-title"><i data-lucide="file-search"></i> Detalhe — ' + escaparHtmlIntegracao(r.titulo) + '</div>'
+    + '<div class="tes-relatorio-grade">' + itens + '</div>' + movs
+    + '<div class="tes-relatorio-acoes"><button class="btn btn-primary" onclick="imprimirRelatorioConsulta()"><i data-lucide="printer"></i> Imprimir (ABNT)</button></div></div>';
+  lucide.createIcons();
+}
+function imprimirRelatorioConsulta(){
+  const r = _relatorioConsultaAtual;
+  if (!r) { toast('Consulte um relatório primeiro.', 'error'); return; }
+  const esc = escaparHtmlIntegracao;
+  const moeda = v => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const dataBR = v => { const m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + '/' + m[2] + '/' + m[1] : (v || ''); };
+  const emissao = new Date(); const empresa = empresaIdentidadeNome || 'LcA-ERP';
+  const responsavel = (currentUser && (currentUser.nome || currentUser.matricula)) || 'Responsável';
+  const cab = (r.colunas || []).map(col => '<th' + (col.tipo === 'moeda' || col.tipo === 'numero' ? ' class="num"' : '') + '>' + esc(col.titulo) + '</th>').join('');
+  const linhas = (r.linhas || []).map((linha, i) => '<tr><td>' + (i + 1) + '</td>' + (r.colunas || []).map(col => {
+    const v = linha[col.chave];
+    const texto = col.tipo === 'moeda' ? moeda(v) : col.tipo === 'data' ? dataBR(v) : (v == null || v === '' ? '—' : String(v));
+    return '<td' + (col.tipo === 'moeda' || col.tipo === 'numero' ? ' class="num"' : '') + '>' + esc(texto) + '</td>';
+  }).join('') + '</tr>').join('');
+  const totais = Object.entries(r.totais || {}).map(([k, v]) => '<tr><td>' + esc(k.replace(/_/g, ' ')) + '</td><td>' + esc(typeof v === 'number' && /total|entradas|saidas|saldo|debito|credito|receitas|custos|resultado|receber|pagar|proventos|descontos|liquido|estoque/.test(k) ? moeda(v) : String(v)) + '</td></tr>').join('');
+  let detalheHtml = '';
+  const det = _relatorioLinhaAtual && (_relatorioLinhaAtual.detalhe || _relatorioLinhaAtual);
+  if (det && Array.isArray(det.movimentos) && det.movimentos.length) {
+    detalheHtml = '<h2>Detalhe selecionado — movimentos</h2><table><thead><tr><th>Hora</th><th>Tipo</th><th>Descrição</th><th>Meio</th><th class="num">Valor</th></tr></thead><tbody>'
+      + det.movimentos.map(m => '<tr><td>' + esc(m.horario || '') + '</td><td>' + esc(m.tipo || '') + '</td><td>' + esc(m.descricao || '') + '</td><td>' + esc(m.meio_pagamento || '') + '</td><td class="num">' + moeda(m.valor) + '</td></tr>').join('')
+      + '</tbody></table>';
+  }
+  const corpoHtml = '<h2>1 Consulta</h2><table><thead><tr><th>Nº</th>' + cab + '</tr></thead><tbody>'
+    + (linhas || '<tr><td colspan="' + ((r.colunas || []).length + 1) + '">Sem dados no período/filtros escolhidos.</td></tr>') + '</tbody></table>'
+    + '<h2>2 Totais</h2><table class="totais"><tbody>' + totais + '</tbody></table>' + detalheHtml;
+  const html = documentoAbntHtml({ titulo: r.titulo, subtitulo: empresa + ' · ' + dataBR(r.de) + ' a ' + dataBR(r.ate), empresa, emissao,
+    cabecalhoNota: 'Relatórios · ' + r.area,
+    metaHtml: '<div><b>Empresa:</b> ' + esc(empresa) + '</div><div><b>Período:</b> ' + esc(dataBR(r.de)) + ' a ' + esc(dataBR(r.ate)) + '</div><div><b>Emitido em:</b> ' + esc(emissao.toLocaleString('pt-BR')) + '</div><div><b>Responsável:</b> ' + esc(responsavel) + '</div>',
+    corpoHtml, notaHtml: r.nota || 'Consulta gerada dos dados reais do sistema no período e filtros escolhidos. Sem dado, vazio honesto — nenhum valor inventado.',
+    responsavel, assinaturaRotulo: 'Responsável pelo relatório', storageKey: 'lca-impressao-relatorios' });
+  const w = window.open('', '_blank'); if (!w) { toast('Permita pop-up para imprimir.', 'error'); return; }
+  w.document.write(html); w.document.close();
+}
+
+async function gerarRelatorio(){
+  await consultarRelatorios();
+  if (document.getElementById('relFormato').value === 'abnt' && _relatorioConsultaAtual) imprimirRelatorioConsulta();
 }
 /* Visão do ADM dos caixas (item 10): quantos estão abertos, quais
    estão movimentando, há quanto tempo estão abertos e o fechamento. */

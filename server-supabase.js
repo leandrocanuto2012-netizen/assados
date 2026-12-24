@@ -26082,8 +26082,358 @@ app.post('/api/pedidos-financeiro/criar', verificarEstado, (req, res) => {
   res.json({ sucesso: true, pedido_id: r.pedido.id, codigo: r.pedido.codigo, status: r.pedido.status, mensagem: 'Pedido ' + r.pedido.codigo + ' criado — status ' + r.pedido.status + '.' });
 });
 
+// ===== ABA RELATORIOS: catalogo gerencial do sistema inteiro =====
+// Leandro 23/12/2026: "Faltou relatorios consultar e imprimir",
+// "ter uma aba relatorios", "todos os tipos para escolher", "nao so
+// financeira", "de todos os itens importantes para gerenciamento".
+// Catalogo por area, tipo so onde o segmento tem a funcao, permissao
+// por tipo igual a tela de origem (servidor barra, menu nao basta),
+// consultar por periodo/filtros e imprimir ABNT no front com o
+// helper comum. Sem dado real = vazio honesto, nunca numero inventado.
+const SEGMENTOS_ALIMENTACAO_REL = ['acougue', 'mercearia', 'padaria', 'restaurante', 'pizzaria'];
+function papelRelatorio(req){ return String((req.usuario && (req.usuario.role || req.usuario.cargo)) || '').trim().toLowerCase(); }
+function podeRelatorioGrupo(req, grupo){
+  const u = req.usuario || {};
+  if (u.master === true || ehAdminTotal(u)) return true;
+  const papel = papelRelatorio(req);
+  const nivel = Number(u.nivel_permissao || 0);
+  if (grupo === 'financeiro') return podeLivroDiario(req);
+  if (grupo === 'rh') return ['rh', 'gerente', 'gerente-locacao'].includes(papel) || papel.startsWith('gerente');
+  if (grupo === 'estoque') return ['gerente', 'supervisor', 'operador-logistico', 'conferente', 'encarregado-logistica', 'producao', 'produção'].includes(papel) || papel.startsWith('gerente');
+  if (grupo === 'vendas') return ['gerente', 'financeiro', 'supervisor', 'vendedor', 'caixa', 'atendente'].includes(papel) || papel.startsWith('gerente') || nivel >= 5;
+  if (grupo === 'loja') return ['gerente', 'financeiro'].includes(papel) || papel.startsWith('gerente');
+  if (grupo === 'logistica') return ['gerente', 'operador-logistico', 'encarregado-logistica', 'motorista', 'supervisor'].includes(papel) || papel.startsWith('gerente');
+  if (grupo === 'clientes') return ['gerente', 'financeiro', 'supervisor', 'vendedor'].includes(papel) || papel.startsWith('gerente');
+  if (grupo === 'producao') return ['gerente', 'supervisor', 'producao', 'produção'].includes(papel) || papel.startsWith('gerente');
+  if (grupo === 'compras') return ['gerente', 'financeiro', 'supervisor', 'operador-logistico'].includes(papel) || papel.startsWith('gerente');
+  return false;
+}
+// segmentos: null = todos; 'alimentacao'; lista = so esses.
+const TIPOS_RELATORIO = [
+  { id: 'tesouraria-diaria', area: 'Financeiro', titulo: 'Tesouraria — relatórios diários', descricao: 'Fechamento de cada dia: entradas, saídas, saldos e resultado. Abra o detalhe e imprima em ABNT.', grupo: 'financeiro', segmentos: null, filtros: ['periodo', 'status'] },
+  { id: 'livro-diario', area: 'Financeiro', titulo: 'Livro Diário', descricao: 'Lançamentos automáticos por fato e manuais, débito = crédito, por período, conta e origem.', grupo: 'financeiro', segmentos: null, filtros: ['periodo', 'conta', 'origem'] },
+  { id: 'dre', area: 'Financeiro', titulo: 'Resultado (DRE do livro)', descricao: 'Receitas, custos e despesas apurados dos lançamentos reais do livro diário no período.', grupo: 'financeiro', segmentos: null, filtros: ['periodo'] },
+  { id: 'fluxo-caixa', area: 'Financeiro', titulo: 'Fluxo de caixa (vencimentos)', descricao: 'Contas a receber e a pagar por vencimento no período, com saldo previsto.', grupo: 'financeiro', segmentos: null, filtros: ['periodo', 'status'] },
+  { id: 'contas-receber', area: 'Financeiro', titulo: 'Contas a receber', descricao: 'Recebíveis por vencimento, cliente e status — inclui vencidas (inadimplência).', grupo: 'financeiro', segmentos: null, filtros: ['periodo', 'status', 'busca'] },
+  { id: 'contas-pagar', area: 'Financeiro', titulo: 'Contas a pagar', descricao: 'Pagamentos por vencimento, fornecedor e status.', grupo: 'financeiro', segmentos: null, filtros: ['periodo', 'status', 'busca'] },
+  { id: 'faturamento-cliente', area: 'Financeiro', titulo: 'Faturamento do cliente (logística)', descricao: 'Movimentação, transporte e armazenamento faturados por cliente.', grupo: 'financeiro', segmentos: ['logistica_armazens'], filtros: ['periodo', 'status', 'busca'] },
+  { id: 'cobrancas-movimentacao', area: 'Financeiro', titulo: 'Cobranças por movimentação', descricao: 'Cobranças geradas das movimentações do armazém.', grupo: 'financeiro', segmentos: ['logistica_armazens'], filtros: ['periodo', 'status', 'busca'] },
+  { id: 'notas-fiscais', area: 'Financeiro', titulo: 'Notas fiscais', descricao: 'Notas emitidas/registradas no período e status fiscal.', grupo: 'financeiro', segmentos: null, filtros: ['periodo', 'status', 'busca'] },
+  { id: 'boletos', area: 'Financeiro', titulo: 'Boletos', descricao: 'Boletos emitidos, pagos e vencidos no período.', grupo: 'financeiro', segmentos: null, filtros: ['periodo', 'status', 'busca'] },
+  { id: 'vendas', area: 'Vendas / PDV / Caixa', titulo: 'Vendas por período', descricao: 'Vendas do PDV/comanda/site com total, canal e forma de pagamento.', grupo: 'vendas', segmentos: null, filtros: ['periodo', 'status', 'busca'] },
+  { id: 'vendas-produto', area: 'Vendas / PDV / Caixa', titulo: 'Vendas por produto', descricao: 'Quantidade e valor vendidos por produto no período.', grupo: 'vendas', segmentos: null, filtros: ['periodo', 'busca'] },
+  { id: 'caixa-movimentos', area: 'Vendas / PDV / Caixa', titulo: 'Caixa — movimentos', descricao: 'Entradas, saídas, sangrias e recebimentos do caixa, sem contar o mesmo fato duas vezes.', grupo: 'financeiro', segmentos: null, filtros: ['periodo', 'status', 'busca'] },
+  { id: 'estoque-saldo', area: 'Estoque', titulo: 'Estoque — saldo e mínimo', descricao: 'Saldo atual por produto, custo, valor em estoque e alerta abaixo do mínimo.', grupo: 'estoque', segmentos: null, filtros: ['busca', 'status'] },
+  { id: 'mov-estoque', area: 'Estoque', titulo: 'Estoque — movimentações', descricao: 'Entradas, saídas e transferências de estoque no período.', grupo: 'estoque', segmentos: null, filtros: ['periodo', 'busca'] },
+  { id: 'wms-inventario', area: 'Estoque', titulo: 'WMS / Inventário (logística)', descricao: 'Inventários e conferências do armazém, com divergências.', grupo: 'estoque', segmentos: ['logistica_armazens'], filtros: ['periodo', 'busca'] },
+  { id: 'compras', area: 'Compras / Fornecedores', titulo: 'Compras', descricao: 'Compras registradas no período por fornecedor.', grupo: 'compras', segmentos: null, filtros: ['periodo', 'busca'] },
+  { id: 'fornecedores', area: 'Compras / Fornecedores', titulo: 'Fornecedores', descricao: 'Cadastro de fornecedores da empresa.', grupo: 'compras', segmentos: null, filtros: ['busca'] },
+  { id: 'producao', area: 'Produção', titulo: 'Produção — ordens', descricao: 'Ordens de produção no período e status.', grupo: 'producao', segmentos: 'alimentacao', filtros: ['periodo', 'status', 'busca'] },
+  { id: 'pedidos-loja', area: 'Loja Online / Pedidos', titulo: 'Pedidos da loja online', descricao: 'Pedidos do site/loja no período, status e total.', grupo: 'loja', segmentos: null, filtros: ['periodo', 'status', 'busca'] },
+  { id: 'ifood-pedidos', area: 'Loja Online / Pedidos', titulo: 'Pedidos iFood', descricao: 'Pedidos recebidos do iFood no período e status.', grupo: 'loja', segmentos: 'alimentacao', filtros: ['periodo', 'status', 'busca'] },
+  { id: 'entregas', area: 'Logística', titulo: 'Entregas / transporte', descricao: 'Entregas e transportes registrados no período.', grupo: 'logistica', segmentos: null, filtros: ['periodo', 'status', 'busca'] },
+  { id: 'frota', area: 'Logística', titulo: 'Frota — veículos', descricao: 'Veículos cadastrados e situação.', grupo: 'logistica', segmentos: null, filtros: ['busca', 'status'] },
+  { id: 'protocolo-entregas', area: 'Logística', titulo: 'Protocolo de entregas', descricao: 'Protocolos de entrega registrados no período.', grupo: 'logistica', segmentos: null, filtros: ['periodo', 'status', 'busca'] },
+  { id: 'rh-quadro', area: 'RH', titulo: 'RH — quadro de funcionários', descricao: 'Funcionários por cargo, unidade e situação.', grupo: 'rh', segmentos: null, filtros: ['busca', 'status'] },
+  { id: 'rh-ponto', area: 'RH', titulo: 'RH — ponto e horas extras', descricao: 'Marcações do período, horas trabalhadas, extras e incompletos.', grupo: 'rh', segmentos: null, filtros: ['periodo', 'busca'] },
+  { id: 'rh-folha', area: 'RH', titulo: 'RH — folha de pagamento', descricao: 'Folhas geradas, proventos, descontos e líquido.', grupo: 'rh', segmentos: null, filtros: ['periodo', 'busca'] },
+  { id: 'clientes', area: 'Clientes / CRM', titulo: 'Clientes', descricao: 'Clientes cadastrados e contato.', grupo: 'clientes', segmentos: null, filtros: ['busca'] },
+  { id: 'crm-atividades', area: 'Clientes / CRM', titulo: 'CRM — atividades', descricao: 'Atividades comerciais registradas no período.', grupo: 'clientes', segmentos: null, filtros: ['periodo', 'status', 'busca'] }
+];
+function tipoRelatorioPermitidoSegmento(tipo, segmento){
+  if (!tipo.segmentos) return true;
+  if (tipo.segmentos === 'alimentacao') return SEGMENTOS_ALIMENTACAO_REL.includes(segmento);
+  return tipo.segmentos.includes(segmento);
+}
+function unidadesRelatorio(req){
+  let visiveis = unidadesVisiveisDoUsuario(req.usuario);
+  if (Array.isArray(visiveis) && !visiveis.length) {
+    const unidadesEmpresa = daEmpresa(req, DB.unidades || []);
+    const matriz = unidadesEmpresa.find(u => u.e_matriz || String(u.tipo || '').toLowerCase() === 'matriz') || unidadesEmpresa[0];
+    if (matriz) visiveis = [Number(matriz.id)];
+  }
+  return visiveis; // null = todas
+}
+function veUnidadeRelatorio(visiveis, unidadeId){
+  return visiveis === null || unidadeId == null || visiveis.includes(Number(unidadeId || 1));
+}
+function dataRelatorioDe(registro, campos){
+  for (const c of campos || ['data', 'created_at', 'criado_em', 'vencimento', 'data_lancamento']) {
+    const v = registro && registro[c];
+    if (v) { const d = String(v).length > 10 ? dataSP(v) : String(v).slice(0, 10); if (/^\d{4}-\d{2}-\d{2}$/.test(d)) return d; }
+  }
+  return '';
+}
+function periodoRelatorio(req){
+  const hojeStr = hoje();
+  let de = String(req.query.de || '').slice(0, 10), ate = String(req.query.ate || '').slice(0, 10);
+  const ok = d => /^\d{4}-\d{2}-\d{2}$/.test(d) && !isNaN(new Date(d + 'T12:00:00'));
+  if (!ok(de)) de = hojeStr.slice(0, 8) + '01';
+  if (!ok(ate)) ate = hojeStr;
+  if (de > ate) { const t = de; de = ate; ate = t; }
+  return { de, ate };
+}
+function filtrarRelatorio(lista, f, camposData){
+  return (lista || []).filter(r => {
+    if (!r) return false;
+    if (f.periodo) { const d = dataRelatorioDe(r, camposData); if (!d || d < f.de || d > f.ate) return false; }
+    if (f.status && String(r.status || r.situacao || '').toLowerCase() !== f.status) return false;
+    if (f.busca) {
+      const texto = Object.values(r).filter(v => ['string', 'number'].includes(typeof v)).join(' ').toLowerCase();
+      if (!texto.includes(f.busca)) return false;
+    }
+    return true;
+  });
+}
+const COL_REL = (chave, titulo, tipo) => ({ chave, titulo, tipo: tipo || 'texto' });
+function consultarRelatorio(req, tipo, f){
+  const visiveis = unidadesRelatorio(req);
+  const daUni = lista => (lista || []).filter(r => veUnidadeRelatorio(visiveis, r && r.unidade_id));
+  const soma = (lista, campo) => arred2((lista || []).reduce((s, r) => s + Number((campo ? r[campo] : r.valor) || 0), 0));
+  const limite = lista => lista.slice(0, 500);
+  switch (tipo.id) {
+    case 'tesouraria-diaria': {
+      const persistidos = daUni(daEmpresa(req, DB.relatorios_diarios || []));
+      const porChave = new Map();
+      for (const r of persistidos) porChave.set(String(r.data || '').slice(0, 10) + '|' + Number(r.unidade_id || 1), r);
+      // Dia com movimento/tesouraria sem relatorio persistido: deriva da
+      // apuracao existente (mesma regra anti-duplicacao), sem gravar nada.
+      const dias = new Set();
+      for (const m of daUni(daEmpresa(req, DB.mov_caixa || []))) { const d = dataSP(m.created_at); if (d >= f.de && d <= f.ate) dias.add(d + '|' + Number(m.unidade_id || 1)); }
+      for (const t of daUni(daEmpresa(req, DB.tesouraria || []))) { const d = diaDe(t.data); if (d >= f.de && d <= f.ate) dias.add(d + '|' + Number(t.unidade_id || 1)); }
+      const derivados = [];
+      for (const chave of dias) {
+        if (porChave.has(chave)) continue;
+        const [data, unidadeId] = [chave.slice(0, 10), Number(chave.split('|')[1])];
+        const ap = apurarDiaCaixa(unidadeId, null, data);
+        const tes = daEmpresa(req, DB.tesouraria || []).find(t => diaDe(t.data) === data && Number(t.unidade_id || 1) === unidadeId);
+        const anterior = persistidos.filter(r => Number(r.unidade_id || 1) === unidadeId && String(r.data || '') < data).sort((a, b) => String(b.data).localeCompare(String(a.data)))[0];
+        const saldoIniTotal = anterior ? Number(anterior.saldo_final_total != null ? anterior.saldo_final_total : anterior.saldo_final || 0) : 0;
+        derivados.push({ id: 'derivado-' + data + '-' + unidadeId, data, unidade_id: unidadeId, derivado: true,
+          totais: { entradas: ap.creditos, saidas: ap.debitos, saldo: ap.saldo, por_tipo: ap.porTipo, duplicados_ignorados: ap.duplicados_ignorados || [] },
+          saldo_inicial: anterior ? Number(anterior.saldo_final || 0) : 0, saldo_final: tes ? Number(tes.saldo_atual || 0) : arred2(saldoIniTotal + ap.saldo),
+          saldo_inicial_total: saldoIniTotal, saldo_final_total: arred2(saldoIniTotal + ap.saldo),
+          posicao_contabil: posicaoContabilDoDia(unidadeId, data, ap.movimentos),
+          movimentos: ap.movimentos.map(m => ({ id: m.id, tipo: m.tipo, natureza: m.natureza, descricao: m.descricao, valor: arred2(Number(m.valor || 0)), meio_pagamento: m.meio_pagamento || null, referencia: m.referencia || null, responsavel: m.responsavel || null, horario: horaSegSP(m.created_at), criado_em: m.created_at })) });
+      }
+      let lista = [...persistidos, ...derivados].filter(r => { const d = String(r.data || '').slice(0, 10); return d >= f.de && d <= f.ate; });
+      lista = lista.map(r => {
+        const tes = daEmpresa(req, DB.tesouraria || []).find(t => diaDe(t.data) === String(r.data || '').slice(0, 10) && Number(t.unidade_id || 1) === Number(r.unidade_id || 1));
+        const fechado = !r.derivado || (tes && tes.status === 'fechada');
+        return { ...r, status_relatorio: fechado ? 'fechada' : 'aberta', fechada_por: tes ? (tes.fechada_por || null) : null, fechada_em: tes ? (tes.fechada_em || null) : null,
+          origem_relatorio: r.derivado ? 'Derivado dos movimentos do dia (sem relatório gravado)' : 'Relatório gravado no fechamento' };
+      });
+      if (f.status) lista = lista.filter(r => r.status_relatorio === f.status);
+      lista.sort((a, b) => String(b.data).localeCompare(String(a.data)));
+      const linhas = limite(lista).map(r => ({ id: r.id, data: String(r.data || '').slice(0, 10), unidade_id: r.unidade_id, status: r.status_relatorio,
+        entradas: arred2(Number((r.totais || {}).entradas || 0)), saidas: arred2(Number((r.totais || {}).saidas || 0)),
+        saldo_inicial: arred2(Number(r.saldo_inicial_total != null ? r.saldo_inicial_total : r.saldo_inicial || 0)),
+        saldo_final: arred2(Number(r.saldo_final_total != null ? r.saldo_final_total : r.saldo_final || 0)),
+        resultado: arred2(Number((r.posicao_contabil || {}).resultado || 0)), fechada_por: r.fechada_por || '—', origem: r.origem_relatorio, detalhe: r }));
+      return { colunas: [COL_REL('data', 'Data', 'data'), COL_REL('status', 'Status'), COL_REL('entradas', 'Entradas', 'moeda'), COL_REL('saidas', 'Saídas', 'moeda'), COL_REL('saldo_inicial', 'Saldo inicial', 'moeda'), COL_REL('saldo_final', 'Saldo final', 'moeda'), COL_REL('resultado', 'Resultado', 'moeda'), COL_REL('fechada_por', 'Fechada por'), COL_REL('origem', 'Origem')],
+        linhas, totais: { entradas: soma(linhas, 'entradas'), saidas: soma(linhas, 'saidas'), quantidade: linhas.length } };
+    }
+    case 'livro-diario': {
+      let lista = daUni(daEmpresa(req, DB.gestao_lancamentos_contabeis || [])).filter(l => {
+        const d = String(l.data_lancamento || '').slice(0, 10); if (d < f.de || d > f.ate) return false;
+        if (f.conta && l.conta_debito !== f.conta && l.conta_credito !== f.conta) return false;
+        if (f.origem === 'manual') return l.origem === 'manual';
+        if (f.origem === 'automatico') return l.origem !== 'manual';
+        if (f.origem && String(l.origem || '') !== f.origem) return false;
+        return true;
+      }).sort((a, b) => String(a.criado_em || a.data_lancamento).localeCompare(String(b.criado_em || b.data_lancamento)));
+      const nomes = {}; CONTAS_CONTABEIS_LIVRO.forEach(c => nomes[c[0]] = c[1]);
+      const validos = lista.filter(l => l.status !== 'cancelado' && l.status !== 'rascunho');
+      const total = soma(validos, 'valor');
+      const linhas = limite(lista).map(l => ({ id: l.id, data: String(l.data_lancamento || '').slice(0, 10), historico: l.descricao || '', origem: l.origem || '', referencia: l.documento_ref || '', autor: l.usuario_id || '', status: l.status || '',
+        conta_debito: (l.conta_debito || '') + ' ' + (nomes[l.conta_debito] || ''), conta_credito: (l.conta_credito || '') + ' ' + (nomes[l.conta_credito] || ''), debito: arred2(Number(l.valor || 0)), credito: arred2(Number(l.valor || 0)), detalhe: l }));
+      return { colunas: [COL_REL('data', 'Data', 'data'), COL_REL('historico', 'Histórico'), COL_REL('origem', 'Origem'), COL_REL('conta_debito', 'Conta débito'), COL_REL('conta_credito', 'Conta crédito'), COL_REL('debito', 'Débito', 'moeda'), COL_REL('credito', 'Crédito', 'moeda'), COL_REL('status', 'Status')],
+        linhas, totais: { debito: total, credito: total, quantidade: validos.length }, contas: CONTAS_CONTABEIS_LIVRO.map(c => ({ codigo: c[0], nome: c[1] })) };
+    }
+    case 'dre': {
+      const lista = daUni(daEmpresa(req, DB.gestao_lancamentos_contabeis || [])).filter(l => {
+        const d = String(l.data_lancamento || '').slice(0, 10);
+        return d >= f.de && d <= f.ate && l.status !== 'cancelado' && l.status !== 'rascunho';
+      });
+      const nomes = {}; CONTAS_CONTABEIS_LIVRO.forEach(c => nomes[c[0]] = c[1]);
+      const porConta = new Map();
+      const somar = (conta, valor) => { if (!conta) return; porConta.set(conta, arred2((porConta.get(conta) || 0) + valor)); };
+      for (const l of lista) { somar(l.conta_debito, Number(l.valor || 0)); somar(l.conta_credito, -Number(l.valor || 0)); }
+      // Receita (4.x) nasce a credito: saldo credor vira positivo.
+      // Custo/despesa (5.x) nasce a debito: saldo devedor positivo.
+      const linhas = [...porConta.entries()].filter(([c]) => c.startsWith('4.') || c.startsWith('5.'))
+        .map(([conta, saldo]) => ({ conta, nome: nomes[conta] || '', grupo: conta.startsWith('4.') ? 'Receitas' : 'Custos e despesas', valor: arred2(conta.startsWith('4.') ? -saldo : saldo) }))
+        .filter(l => l.valor !== 0).sort((a, b) => a.conta.localeCompare(b.conta));
+      const receitas = soma(linhas.filter(l => l.grupo === 'Receitas'), 'valor');
+      const custos = soma(linhas.filter(l => l.grupo !== 'Receitas'), 'valor');
+      return { colunas: [COL_REL('grupo', 'Grupo'), COL_REL('conta', 'Conta'), COL_REL('nome', 'Nome'), COL_REL('valor', 'Valor', 'moeda')],
+        linhas, totais: { receitas, custos_despesas: custos, resultado: arred2(receitas - custos), quantidade: linhas.length },
+        nota: 'Apurado dos lançamentos reais do livro diário no período (contas 4.x receitas, 5.x custos/despesas). Sem lançamento, sem resultado inventado.' };
+    }
+    case 'fluxo-caixa': case 'contas-receber': case 'contas-pagar': {
+      let lista = daUni(daEmpresa(req, DB.contas || []));
+      if (tipo.id === 'contas-receber') lista = lista.filter(c => String(c.tipo || '').toUpperCase() === 'RECEBER');
+      if (tipo.id === 'contas-pagar') lista = lista.filter(c => String(c.tipo || '').toUpperCase() === 'PAGAR');
+      lista = filtrarRelatorio(lista, { ...f, periodo: true }, ['vencimento', 'data_vencimento', 'created_at', 'data']);
+      lista.sort((a, b) => dataRelatorioDe(a, ['vencimento', 'data_vencimento']).localeCompare(dataRelatorioDe(b, ['vencimento', 'data_vencimento'])));
+      const linhas = limite(lista).map(c => ({ id: c.id, vencimento: dataRelatorioDe(c, ['vencimento', 'data_vencimento', 'created_at']), tipo: c.tipo || '', descricao: c.descricao || c.nome || '', cliente_fornecedor: c.cliente_nome || c.fornecedor_nome || c.cliente || c.fornecedor || '', status: c.status || '', valor: arred2(Number(c.valor || c.total || 0)), detalhe: c }));
+      const receber = soma(linhas.filter(l => String(l.tipo).toUpperCase() === 'RECEBER' && !/recebid|pago|baixad|cancel/i.test(l.status)), 'valor');
+      const pagar = soma(linhas.filter(l => String(l.tipo).toUpperCase() === 'PAGAR' && !/recebid|pago|baixad|cancel/i.test(l.status)), 'valor');
+      return { colunas: [COL_REL('vencimento', 'Vencimento', 'data'), COL_REL('tipo', 'Tipo'), COL_REL('descricao', 'Descrição'), COL_REL('cliente_fornecedor', 'Cliente/Fornecedor'), COL_REL('status', 'Status'), COL_REL('valor', 'Valor', 'moeda')],
+        linhas, totais: { a_receber_aberto: receber, a_pagar_aberto: pagar, saldo_previsto: arred2(receber - pagar), total: soma(linhas, 'valor'), quantidade: linhas.length } };
+    }
+    case 'faturamento-cliente': case 'cobrancas-movimentacao': case 'wms-inventario': {
+      const dados = lerSegmentoNovo('logistica_armazens', empresaIdDe(req));
+      const colecoes = tipo.id === 'faturamento-cliente' ? ['faturamentos_cliente'] : tipo.id === 'cobrancas-movimentacao' ? ['cobrancas_movimentacao'] : ['inventarios_estoque', 'conferencias_estoque'];
+      let lista = colecoes.flatMap(c => (dados[c] || []).map(r => ({ ...r, _colecao: c })));
+      lista = filtrarRelatorio(lista, { ...f, periodo: false });
+      lista = lista.filter(r => { const d = dataRelatorioDe(r, ['data', 'criado_em', 'created_at', 'vencimento', 'data_inventario', 'data_conferencia', 'periodo_inicio']); return !d || (d >= f.de && d <= f.ate); });
+      const linhas = limite(lista).map(r => ({ id: r.id, data: dataRelatorioDe(r, ['data', 'criado_em', 'created_at', 'vencimento', 'data_inventario', 'data_conferencia']), cliente: r.cliente || r.cliente_nome || '', descricao: r.descricao || r.nome || r._colecao, status: r.status || '', valor: arred2(Number(r.total || r.valor || 0)), detalhe: r }));
+      return { colunas: [COL_REL('data', 'Data', 'data'), COL_REL('cliente', 'Cliente'), COL_REL('descricao', 'Descrição'), COL_REL('status', 'Status'), COL_REL('valor', 'Valor', 'moeda')],
+        linhas, totais: { total: soma(linhas, 'valor'), quantidade: linhas.length } };
+    }
+    case 'notas-fiscais': case 'boletos': {
+      const fonte = tipo.id === 'notas-fiscais' ? DB.notas_fiscais : DB.boletos;
+      let lista = filtrarRelatorio(daUni(daEmpresa(req, fonte || [])), { ...f, periodo: true }, ['data', 'created_at', 'criado_em', 'vencimento', 'emissao']);
+      const linhas = limite(lista).map(r => ({ id: r.id, data: dataRelatorioDe(r, ['data', 'created_at', 'criado_em', 'vencimento', 'emissao']), numero: r.numero || r.id, cliente: r.cliente_nome || r.cliente || r.destinatario || '', status: r.status || '', valor: arred2(Number(r.valor || r.total || 0)), detalhe: r }));
+      return { colunas: [COL_REL('data', 'Data', 'data'), COL_REL('numero', 'Número'), COL_REL('cliente', 'Cliente'), COL_REL('status', 'Status'), COL_REL('valor', 'Valor', 'moeda')],
+        linhas, totais: { total: soma(linhas, 'valor'), quantidade: linhas.length } };
+    }
+    case 'vendas': case 'vendas-produto': {
+      let lista = filtrarRelatorio(daUni(daEmpresa(req, DB.vendas || [])), { ...f, periodo: true, status: tipo.id === 'vendas' ? f.status : '' }, ['data', 'created_at', 'criado_em']);
+      if (tipo.id === 'vendas-produto') {
+        const porProduto = new Map();
+        for (const v of lista) for (const it of (v.itens || [])) {
+          const n = normItem(it); const nome = n.nome || ('Produto ' + n.produto_id);
+          if (f.busca && !nome.toLowerCase().includes(f.busca)) continue;
+          const atual = porProduto.get(nome) || { produto: nome, quantidade: 0, valor: 0 };
+          atual.quantidade = arred2(atual.quantidade + n.qty); atual.valor = arred2(atual.valor + Number(it.total || n.total || 0));
+          porProduto.set(nome, atual);
+        }
+        const linhas = [...porProduto.values()].sort((a, b) => b.valor - a.valor);
+        return { colunas: [COL_REL('produto', 'Produto'), COL_REL('quantidade', 'Quantidade', 'numero'), COL_REL('valor', 'Valor', 'moeda')],
+          linhas, totais: { total: soma(linhas, 'valor'), quantidade: linhas.length } };
+      }
+      const linhas = limite(lista.slice().reverse()).map(v => ({ id: v.id, data: dataRelatorioDe(v, ['data', 'created_at']), cliente: v.cliente_nome || v.cliente || '', canal: v.origem || v.canal || 'PDV', forma: v.forma_pagamento || v.meio_pagamento || '', status: v.status || '', valor: arred2(Number(v.total ?? v.valor_total ?? v.valor ?? 0)), detalhe: v }));
+      return { colunas: [COL_REL('data', 'Data', 'data'), COL_REL('cliente', 'Cliente'), COL_REL('canal', 'Canal'), COL_REL('forma', 'Forma'), COL_REL('status', 'Status'), COL_REL('valor', 'Valor', 'moeda')],
+        linhas, totais: { total: soma(linhas, 'valor'), quantidade: linhas.length } };
+    }
+    case 'caixa-movimentos': {
+      const brutos = daUni(daEmpresa(req, DB.mov_caixa || [])).filter(m => { const d = dataSP(m.created_at); return d >= f.de && d <= f.ate && String(m.tipo || '') !== 'FECHAMENTO_CAIXA'; });
+      const { movimentos, duplicados_ignorados } = deduplicarMovsDia(brutos);
+      let lista = filtrarRelatorio(movimentos, { ...f, periodo: false });
+      const linhas = limite(lista.slice().reverse()).map(m => ({ id: m.id, data: dataSP(m.created_at), horario: horaSegSP(m.created_at), tipo: m.tipo || '', descricao: m.descricao || '', meio: m.meio_pagamento || '', responsavel: m.responsavel || '', valor: arred2(Number(m.valor || 0)) * (m.natureza === 'CREDITO' ? 1 : -1), detalhe: m }));
+      return { colunas: [COL_REL('data', 'Data', 'data'), COL_REL('horario', 'Hora'), COL_REL('tipo', 'Tipo'), COL_REL('descricao', 'Descrição'), COL_REL('meio', 'Meio'), COL_REL('responsavel', 'Responsável'), COL_REL('valor', 'Valor (+/-)', 'moeda')],
+        linhas, totais: { entradas: soma(linhas.filter(l => l.valor > 0), 'valor'), saidas: arred2(-soma(linhas.filter(l => l.valor < 0), 'valor')), saldo: soma(linhas, 'valor'), quantidade: linhas.length, duplicados_ignorados: duplicados_ignorados.length } };
+    }
+    case 'estoque-saldo': {
+      let lista = daUni(daEmpresa(req, DB.produtos || []));
+      lista = filtrarRelatorio(lista, { ...f, periodo: false, status: '' });
+      let linhas = lista.map(p => { const saldo = Number(p.estoque ?? p.quantidade ?? p.saldo ?? 0); const minimo = Number(p.estoque_minimo || 0);
+        return { id: p.id, produto: p.nome || '', sku: p.sku || '', categoria: p.categoria || '', saldo, minimo, situacao: minimo > 0 && saldo < minimo ? 'abaixo do mínimo' : 'ok', custo: arred2(Number(p.custo || 0)), valor_estoque: arred2(saldo * Number(p.custo || 0)), detalhe: p }; });
+      if (f.status) linhas = linhas.filter(l => l.situacao === f.status);
+      linhas.sort((a, b) => a.saldo - b.saldo);
+      return { colunas: [COL_REL('produto', 'Produto'), COL_REL('sku', 'SKU'), COL_REL('categoria', 'Categoria'), COL_REL('saldo', 'Saldo', 'numero'), COL_REL('minimo', 'Mínimo', 'numero'), COL_REL('situacao', 'Situação'), COL_REL('valor_estoque', 'Valor em estoque', 'moeda')],
+        linhas: limite(linhas), totais: { valor_estoque: soma(linhas, 'valor_estoque'), abaixo_minimo: linhas.filter(l => l.situacao !== 'ok').length, quantidade: linhas.length } };
+    }
+    case 'mov-estoque': {
+      let lista = filtrarRelatorio(daUni(daEmpresa(req, DB.mov_estoque || [])), { ...f, periodo: true }, ['data', 'data_movimentacao', 'created_at', 'criado_em']);
+      const linhas = limite(lista.slice().reverse()).map(m => ({ id: m.id, data: dataRelatorioDe(m, ['data', 'data_movimentacao', 'created_at', 'criado_em']), produto: m.produto_nome || m.produto || m.nome || '', tipo: m.tipo || '', quantidade: Number(m.quantidade ?? m.qty ?? 0), origem: m.origem || m.estoque_origem || '', destino: m.destino || m.estoque_destino || '', detalhe: m }));
+      return { colunas: [COL_REL('data', 'Data', 'data'), COL_REL('produto', 'Produto'), COL_REL('tipo', 'Tipo'), COL_REL('quantidade', 'Quantidade', 'numero'), COL_REL('origem', 'Origem'), COL_REL('destino', 'Destino')],
+        linhas, totais: { quantidade: linhas.length } };
+    }
+    case 'compras': case 'fornecedores': {
+      const fonte = tipo.id === 'compras' ? DB.compras : DB.fornecedores;
+      let lista = filtrarRelatorio(daUni(daEmpresa(req, fonte || [])), { ...f, periodo: tipo.id === 'compras' }, ['data', 'created_at', 'criado_em']);
+      const linhas = limite(lista).map(r => ({ id: r.id, data: dataRelatorioDe(r, ['data', 'created_at', 'criado_em']), fornecedor: r.fornecedor_nome || r.fornecedor || r.nome || '', descricao: r.descricao || r.produto_nome || '', status: r.status || '', valor: arred2(Number(r.total || r.valor || 0)), detalhe: r }));
+      return { colunas: [COL_REL('data', 'Data', 'data'), COL_REL('fornecedor', 'Fornecedor'), COL_REL('descricao', 'Descrição'), COL_REL('status', 'Status'), COL_REL('valor', 'Valor', 'moeda')],
+        linhas, totais: { total: soma(linhas, 'valor'), quantidade: linhas.length } };
+    }
+    case 'producao': {
+      let lista = filtrarRelatorio(daUni(daEmpresa(req, DB.ordens_producao || [])), { ...f, periodo: true }, ['data', 'created_at', 'criado_em', 'data_producao']);
+      const linhas = limite(lista).map(r => ({ id: r.id, data: dataRelatorioDe(r, ['data', 'created_at', 'criado_em', 'data_producao']), produto: r.produto_nome || r.produto || r.nome || '', quantidade: Number(r.quantidade ?? r.qty ?? 0), status: r.status || '', responsavel: r.responsavel || '', detalhe: r }));
+      return { colunas: [COL_REL('data', 'Data', 'data'), COL_REL('produto', 'Produto'), COL_REL('quantidade', 'Quantidade', 'numero'), COL_REL('status', 'Status'), COL_REL('responsavel', 'Responsável')],
+        linhas, totais: { quantidade: linhas.length } };
+    }
+    case 'pedidos-loja': case 'ifood-pedidos': {
+      let lista = daUni(daEmpresa(req, DB.pedidos_site || []));
+      lista = tipo.id === 'ifood-pedidos' ? lista.filter(p => p.origem === 'ifood') : lista.filter(p => p.origem !== 'ifood');
+      lista = filtrarRelatorio(lista, { ...f, periodo: true }, ['data', 'created_at', 'criado_em']);
+      const linhas = limite(lista.slice().reverse()).map(p => ({ id: p.id, data: dataRelatorioDe(p, ['data', 'created_at', 'criado_em']), cliente: p.cliente_nome || p.cliente || '', origem: p.origem || 'site', status: p.status || p.ifood_status || '', valor: arred2(Number(p.total || p.valor || 0)), detalhe: p }));
+      return { colunas: [COL_REL('data', 'Data', 'data'), COL_REL('cliente', 'Cliente'), COL_REL('origem', 'Origem'), COL_REL('status', 'Status'), COL_REL('valor', 'Valor', 'moeda')],
+        linhas, totais: { total: soma(linhas, 'valor'), quantidade: linhas.length } };
+    }
+    case 'entregas': case 'frota': case 'protocolo-entregas': {
+      const fonte = tipo.id === 'entregas' ? DB.logistica : tipo.id === 'frota' ? DB.frota : DB.protocolos_entrega;
+      let lista = filtrarRelatorio(daUni(daEmpresa(req, fonte || [])), { ...f, periodo: tipo.id !== 'frota' }, ['data', 'created_at', 'criado_em']);
+      const linhas = limite(lista).map(r => ({ id: r.id, data: dataRelatorioDe(r, ['data', 'created_at', 'criado_em']), descricao: r.produto_nome || r.descricao || r.placa || r.veiculo || r.nome || '', cliente: r.cliente_nome || r.cliente || r.destinatario || '', status: r.status || '', valor: arred2(Number(r.valor || r.total || 0)), detalhe: r }));
+      return { colunas: [COL_REL('data', 'Data', 'data'), COL_REL('descricao', 'Descrição/Veículo'), COL_REL('cliente', 'Cliente'), COL_REL('status', 'Status'), COL_REL('valor', 'Valor', 'moeda')],
+        linhas, totais: { total: soma(linhas, 'valor'), quantidade: linhas.length } };
+    }
+    case 'rh-quadro': {
+      let lista = filtrarRelatorio(daUni(daEmpresa(req, DB.funcionarios || [])), { ...f, periodo: false });
+      const linhas = limite(lista).map(x => ({ id: x.id, nome: x.nome || '', matricula: x.matricula || '', cargo: x.cargo || x.role || '', unidade_id: x.unidade_id || '', admissao: String(x.data_admissao || '').slice(0, 10), status: x.status || 'ativo', detalhe: { id: x.id, nome: x.nome, matricula: x.matricula, cargo: x.cargo, role: x.role, unidade_id: x.unidade_id, data_admissao: x.data_admissao, status: x.status } }));
+      return { colunas: [COL_REL('nome', 'Nome'), COL_REL('matricula', 'Matrícula'), COL_REL('cargo', 'Cargo'), COL_REL('unidade_id', 'Unidade'), COL_REL('admissao', 'Admissão', 'data'), COL_REL('status', 'Situação')],
+        linhas, totais: { quantidade: linhas.length } };
+    }
+    case 'rh-ponto': {
+      let lista = filtrarRelatorio(daUni(daEmpresa(req, DB.ponto || [])), { ...f, periodo: true, status: '' }, ['data', 'created_at', 'criado_em']);
+      const linhas = limite(lista).map(p => ({ id: p.id, data: dataRelatorioDe(p, ['data', 'created_at']), funcionario: p.funcionario_nome || p.nome || p.funcionario_id || '', entrada: p.entrada || '', saida: p.saida || '', horas: Number(p.horas_trabalhadas || 0), extras: Number(p.horas_extras || 0), situacao: p.situacao || (p.entrada && p.saida ? 'completo' : 'incompleto'), detalhe: p }));
+      return { colunas: [COL_REL('data', 'Data', 'data'), COL_REL('funcionario', 'Funcionário'), COL_REL('entrada', 'Entrada'), COL_REL('saida', 'Saída'), COL_REL('horas', 'Horas', 'numero'), COL_REL('extras', 'Extras', 'numero'), COL_REL('situacao', 'Situação')],
+        linhas, totais: { horas: arred2(soma(linhas, 'horas')), extras: arred2(soma(linhas, 'extras')), incompletos: linhas.filter(l => l.situacao === 'incompleto').length, quantidade: linhas.length } };
+    }
+    case 'rh-folha': {
+      let lista = filtrarRelatorio(daUni(daEmpresa(req, DB.folha_pagamento || [])), { ...f, periodo: false, status: '' });
+      lista = lista.filter(r => { const d = dataRelatorioDe(r, ['competencia', 'data', 'created_at', 'criado_em']); return !d || (d >= f.de.slice(0, 7) + '-01' && d <= f.ate); });
+      const linhas = limite(lista).map(r => ({ id: r.id, competencia: String(r.competencia || r.data || '').slice(0, 7), funcionario: r.funcionario_nome || r.nome || r.funcionario_id || '', proventos: arred2(Number(r.proventos || r.total_proventos || r.salario_bruto || 0)), descontos: arred2(Number(r.descontos || r.total_descontos || 0)), liquido: arred2(Number(r.liquido || r.salario_liquido || r.valor || 0)), status: r.status || '', detalhe: r }));
+      return { colunas: [COL_REL('competencia', 'Competência'), COL_REL('funcionario', 'Funcionário'), COL_REL('proventos', 'Proventos', 'moeda'), COL_REL('descontos', 'Descontos', 'moeda'), COL_REL('liquido', 'Líquido', 'moeda'), COL_REL('status', 'Status')],
+        linhas, totais: { proventos: soma(linhas, 'proventos'), descontos: soma(linhas, 'descontos'), liquido: soma(linhas, 'liquido'), quantidade: linhas.length } };
+    }
+    case 'clientes': case 'crm-atividades': {
+      const fonte = tipo.id === 'clientes' ? DB.clientes : DB.crm_atividades;
+      let lista = filtrarRelatorio(daUni(daEmpresa(req, fonte || [])), { ...f, periodo: tipo.id === 'crm-atividades' }, ['data', 'created_at', 'criado_em']);
+      const linhas = limite(lista).map(r => ({ id: r.id, data: dataRelatorioDe(r, ['data', 'created_at', 'criado_em']), nome: r.nome || r.cliente_nome || r.titulo || '', contato: r.telefone || r.email || r.responsavel || '', status: r.status || '', descricao: r.descricao || r.tipo || '', detalhe: r }));
+      return { colunas: [COL_REL('data', 'Data', 'data'), COL_REL('nome', 'Nome/Cliente'), COL_REL('contato', 'Contato/Responsável'), COL_REL('status', 'Status'), COL_REL('descricao', 'Descrição')],
+        linhas, totais: { quantidade: linhas.length } };
+    }
+    default:
+      return null;
+  }
+}
+app.get('/api/relatorios/catalogo', (req, res) => {
+  const segmento = segmentoDaEmpresa(empresaIdDe(req));
+  const tipos = TIPOS_RELATORIO.filter(t => tipoRelatorioPermitidoSegmento(t, segmento) && podeRelatorioGrupo(req, t.grupo))
+    .map(t => ({ id: t.id, area: t.area, titulo: t.titulo, descricao: t.descricao, filtros: t.filtros }));
+  res.json({ sucesso: true, segmento, tipos, areas: [...new Set(tipos.map(t => t.area))] });
+});
+app.get('/api/relatorios/consultar', (req, res) => {
+  const tipo = TIPOS_RELATORIO.find(t => t.id === String(req.query.tipo || ''));
+  if (!tipo) return res.status(404).json({ sucesso: false, erro: 'Tipo de relatório não encontrado.' });
+  const segmento = segmentoDaEmpresa(empresaIdDe(req));
+  if (!tipoRelatorioPermitidoSegmento(tipo, segmento)) return res.status(403).json({ sucesso: false, erro: 'Este relatório não vale para o segmento da empresa.' });
+  if (!podeRelatorioGrupo(req, tipo.grupo)) return res.status(403).json({ sucesso: false, erro: 'Sem permissão para este relatório — mesma permissão da tela de origem.' });
+  const { de, ate } = periodoRelatorio(req);
+  const f = { de, ate, status: String(req.query.status || '').trim().toLowerCase(), busca: String(req.query.busca || '').trim().toLowerCase(),
+    conta: String(req.query.conta || '').trim(), origem: String(req.query.origem || '').trim() };
+  const r = consultarRelatorio(req, tipo, f);
+  if (!r) return res.status(404).json({ sucesso: false, erro: 'Tipo de relatório sem consulta.' });
+  res.json({ sucesso: true, tipo: tipo.id, titulo: tipo.titulo, area: tipo.area, de, ate, ...r,
+    vazio: !r.linhas.length, mensagem_vazio: !r.linhas.length ? 'Sem dados no período/filtros escolhidos — nada foi inventado.' : null });
+});
+
 // ===== RELATÓRIOS DIÁRIOS DA TESOURARIA =====
-app.get('/api/tesouraria/relatorios', (req, res) => res.json({ relatorios: daEmpresa(req, DB.relatorios_diarios || []).slice().reverse().slice(0, 60) }));
+// Consulta completa mora na aba Relatorios; esta rota segue para a
+// tela da Tesouraria (ultimo relatorio), agora com permissao e periodo.
+app.get('/api/tesouraria/relatorios', (req, res) => {
+  if (!podeLivroDiario(req)) return res.status(403).json({ sucesso: false, erro: 'Relatórios da tesouraria: somente administrador, financeiro e gerente.' });
+  const { de, ate } = periodoRelatorio(req);
+  const visiveis = unidadesRelatorio(req);
+  const lista = daEmpresa(req, DB.relatorios_diarios || [])
+    .filter(r => veUnidadeRelatorio(visiveis, r.unidade_id))
+    .filter(r => { const d = String(r.data || '').slice(0, 10); return !req.query.de && !req.query.ate ? true : (d >= de && d <= ate); })
+    .slice().sort((a, b) => String(b.data || '').localeCompare(String(a.data || ''))).slice(0, 366);
+  res.json({ sucesso: true, de, ate, relatorios: lista });
+});
 
 // ===== VISÃO DO ADM DOS CAIXAS =====
 app.get('/api/caixas/adm', (req, res) => {
@@ -26117,11 +26467,15 @@ app.get('/api/livro-diario', (req, res) => {
   const ate = String(req.query.ate || req.query.data || de).slice(0, 10);
   const conta = String(req.query.conta || '').trim();
   const origem = String(req.query.origem || '').trim();
+  const visiveisLivro = unidadesRelatorio(req);
   let lista = daEmpresa(req, DB.gestao_lancamentos_contabeis || []).filter(l => {
     const d = String(l.data_lancamento || '').slice(0, 10);
     if (d < de || d > ate) return false;
+    if (!veUnidadeRelatorio(visiveisLivro, l.unidade_id)) return false;
     if (conta && l.conta_debito !== conta && l.conta_credito !== conta) return false;
-    if (origem && String(l.origem || '') !== origem) return false;
+    if (origem === 'manual' && l.origem !== 'manual') return false;
+    if (origem === 'automatico' && l.origem === 'manual') return false;
+    if (origem && origem !== 'manual' && origem !== 'automatico' && String(l.origem || '') !== origem) return false;
     return true;
   }).sort((a, b) => String(a.criado_em || a.data_lancamento).localeCompare(String(b.criado_em || b.data_lancamento)));
   const validos = lista.filter(l => l.status !== 'cancelado' && l.status !== 'rascunho');
@@ -26895,7 +27249,7 @@ const MODULOS_PADRAO_SEGMENTO_SRV = {
    devem ter — sempre ativos em qualquer segmento/empresa, inclusive
    empresa existente com selecao salva antiga sem eles. Nao dependem
    de remarcar nem de liberacao do master; salvar modulos nao desliga. */
-const MODULOS_UNIVERSAIS_SRV = ['pedidos-site', 'bot-config', 'bot-celular', 'ia-vendas', 'meta-ia', 'tesouraria', 'contas', 'financeiro', 'fluxo-caixa', 'conciliacao', 'boletos', 'notas-fiscais', 'notas', 'tesouraria-bancos', 'carteira', 'financeiro-integracoes', 'integracoes', 'uber']; // nucleo integracao (Leandro 23/12): banco/fintech/fisco prontos em TODO segmento, independente de modulo liberado; empresa antiga sem na selecao nao perde. Cargo continua barrando operacional no servidor.
+const MODULOS_UNIVERSAIS_SRV = ['pedidos-site', 'bot-config', 'bot-celular', 'ia-vendas', 'meta-ia', 'tesouraria', 'contas', 'financeiro', 'fluxo-caixa', 'conciliacao', 'boletos', 'notas-fiscais', 'notas', 'tesouraria-bancos', 'carteira', 'financeiro-integracoes', 'integracoes', 'uber', 'relatorios']; // nucleo integracao (Leandro 23/12): banco/fintech/fisco prontos em TODO segmento, independente de modulo liberado; empresa antiga sem na selecao nao perde. Cargo continua barrando operacional no servidor.
 /* Nucleo RH (Leandro 21/12): funcionarios + ponto valem para TODOS os
    segmentos quando a empresa quer o modulo — padrao de todo segmento e
    selecionavel sem liberacao do master, nunca modulo de outro segmento. */
