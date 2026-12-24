@@ -125,6 +125,19 @@ test('atalho no menu: interruptor, modal LGPD, estado do servidor, sem duplicar 
   assert.match(html, /box\.classList\.toggle\('ligado', autorizado && configurada\)/);
   assert.match(html, /'Conectado' : 'Autorizado — aguardando configuração'/);
   assert.match(html, /carregarAtalhoEdras\(\); \/\* volta ao estado real do servidor \*\//);
+  // Matriz 18 segmentos: o atalho nao tem data-view nem passa pelo
+  // filtro de segmento (aplicarFiltroSegmentoMenu so mexe em
+  // .menu-item/[data-modulo]); a unica trava e podeAtalhoEdras (ADM).
+  // Logo aparece para o ADM em todos os segmentos da definicao real
+  // do servidor, e para nenhum operacional.
+  const srv = fs.readFileSync(path.join(RAIZ, 'server-supabase.js'), 'utf8');
+  const iniSeg = srv.indexOf('const SEGMENTOS_EMPRESA');
+  const blocoSeg = srv.slice(iniSeg, srv.indexOf('};', iniSeg));
+  const segmentos = [...blocoSeg.matchAll(/^\s{2}(\w+):/gm)].map(m => m[1]);
+  assert.equal(segmentos.length, 18, '18 segmentos: ' + segmentos.join(','));
+  const trechoAtalho = html.slice(html.indexOf('id="edrasAtalho"') - 200, html.indexOf('id="edrasAtalho"') + 200);
+  assert.ok(!trechoAtalho.includes('data-view') && !trechoAtalho.includes('data-modulo'), 'atalho sem trava de segmento');
+  assert.ok(!/segmento/i.test(html.slice(html.indexOf('function podeAtalhoEdras'), html.indexOf('function aplicarEstadoAtalhoEdras'))), 'podeAtalhoEdras nao olha segmento');
   // Menu e cartao Assinatura mostram o mesmo estado.
   assert.match(html, /aplicarEstadoAtalhoEdras\(a\); \/\* menu e cartao: mesmo estado \*\//);
 });
