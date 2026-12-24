@@ -242,6 +242,7 @@ main.content{margin-left:248px;margin-top:56px;padding:28px;flex:1;min-width:0}
 .page-title{font-size:22px;font-weight:700;line-height:1.25;letter-spacing:-.01em;margin-bottom:4px}
 .page-sub{color:var(--muted);font-size:14px;margin-bottom:20px}
 .kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-bottom:20px}
+.tes-relatorio-grade{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px 18px;margin:12px 0}.tes-relatorio-item{display:flex;flex-direction:column;gap:2px;min-width:0}.tes-relatorio-item span{font-size:12px;color:var(--muted,#64748b);text-transform:uppercase;letter-spacing:.04em}.tes-relatorio-item b{font-size:16px;white-space:nowrap}.tes-relatorio-acoes{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 .kpi-card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:16px;box-shadow:var(--shadow);display:flex;gap:12px;align-items:flex-start}
 .kpi-icon{width:40px;height:40px;border-radius:10px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
 .kpi-icon svg{width:20px;height:20px}
@@ -1776,7 +1777,20 @@ body.ceo-somente-leitura #content label{color:#6b7280}
         <div id="tesourariaLogContabil"><p class="muted">Carregando log da tesouraria...</p></div>
       </div>
       <div class="card">
-        <h2>Novo documento contábil — partidas dobradas (SAP FI)</h2>
+        <h2>Livro Diário — automático por fato, manual com permissão</h2>
+        <p class="muted" style="margin:6px 0">Regra: todo fato financeiro (venda, recebimento, pagamento, caixa, faturamento) gera lançamento automático uma única vez, débito = crédito. Manual é exceção para ADM/financeiro/gerente, com senha e autor.</p>
+        <div class="form" style="align-items:end">
+          <div><label for="livroDe">De</label><input id="livroDe" type="date" /></div>
+          <div><label for="livroAte">Até</label><input id="livroAte" type="date" /></div>
+          <div><label for="livroConta">Conta</label><input id="livroConta" placeholder="Ex.: 1.1.01" /></div>
+          <div><label for="livroOrigem">Origem</label><select id="livroOrigem"><option value="">Todas</option><option value="livro_automatico">Automático</option><option value="manual">Manual</option><option value="estorno">Estorno</option><option value="logarm_faturamento_cliente">Faturamento</option><option value="site">Site</option></select></div>
+          <div class="actions"><button class="btn btn-secondary" type="button" onclick="carregarLivroDiarioServidor()">Atualizar livro</button>
+          <button class="btn btn-primary" type="button" onclick="imprimirLivroDiario()">Imprimir livro (ABNT)</button></div>
+        </div>
+        <div id="livroDiarioServidor" style="margin-top:10px"><p class="muted">Clique em Atualizar livro para ver os lançamentos do servidor.</p></div>
+      </div>
+      <div class="card">
+        <h2>Novo lançamento manual — partidas dobradas</h2>
         <form class="form" id="formLanc">
           <div><label for="lData">Data do documento</label><input id="lData" type="date" required /></div>
           <div><label for="lDeb">Conta débito — chave 40</label><select id="lDeb"></select></div>
@@ -13234,25 +13248,120 @@ async function renderTesouraria(){
   lucide.createIcons();
   carregarRelatorioTesouraria();
 }
-/* Último relatório diário gerado no fechamento da tesouraria. */
+/* Último relatório diário gerado no fechamento da tesouraria.
+   Vale para todos os segmentos (tesouraria e nucleo financeiro):
+   card alinhado na tela e impressao A4 ABNT pelo helper comum. */
+let _relatorioTesAtual = null;
 async function carregarRelatorioTesouraria(){
   const box = document.getElementById('relatorioTes'); if(!box) return;
   const r = await apiGET('/api/tesouraria/relatorios');
   const lista = r.relatorios||[];
   if(!lista.length){ box.innerHTML = '<p class="muted">Nenhum relatório diário ainda — o relatório é gerado ao fechar a tesouraria.</p>'; return; }
-  const rel = lista[0];
+  const rel = lista[0]; _relatorioTesAtual = rel;
   const t = rel.totais||{}, pos = rel.posicao_contabil||{};
+  const item=(rotulo,valor)=>`<div class="tes-relatorio-item"><span>${rotulo}</span><b>${fmt(valor)}</b></div>`;
+  const dup = (t.duplicados_ignorados||[]).length;
   box.innerHTML = `<div class="card" style="margin-top:0"><div class="card-title"><i data-lucide="file-text"></i> Relatório de ${escaparHtmlIntegracao(rel.data||'')}</div>
-    <div style="display:flex;gap:18px;flex-wrap:wrap;margin:10px 0">
-      <span>Entradas: <b>${fmt(t.entradas)}</b></span><span>Saídas: <b>${fmt(t.saidas)}</b></span><span>Saldo do dia: <b>${fmt(t.saldo)}</b></span>
-      <span>Saldo inicial: <b>${fmt(rel.saldo_inicial)}</b></span><span>Saldo final: <b>${fmt(rel.saldo_final)}</b></span>
+    <div class="tes-relatorio-grade">
+      ${item('Entradas',t.entradas)}${item('Saídas',t.saidas)}${item('Saldo do dia',t.saldo)}
+      ${item('Saldo inicial (total)',rel.saldo_inicial_total!=null?rel.saldo_inicial_total:rel.saldo_inicial)}
+      ${item('Saldo final (total)',rel.saldo_final_total!=null?rel.saldo_final_total:rel.saldo_final)}
+      ${item('Saldo final em dinheiro',rel.saldo_final)}
     </div>
-    <div style="display:flex;gap:18px;flex-wrap:wrap">
-      <span>Caixa (1.1.01): <b>${fmt(pos.caixa_1_1_01)}</b></span><span>Bancos (1.1.02): <b>${fmt(pos.bancos_1_1_02)}</b></span>
-      <span>Receitas (4.1): <b>${fmt(pos.receitas_4_1)}</b></span><span>CMV (5.1.01): <b>${fmt(pos.cmv_5_1_01)}</b></span><span>Resultado: <b>${fmt(pos.resultado)}</b></span>
+    <div class="tes-relatorio-grade">
+      ${item('Caixa (1.1.01)',pos.caixa_1_1_01)}${item('Bancos (1.1.02)',pos.bancos_1_1_02)}
+      ${item('Receitas (4.1)',pos.receitas_4_1)}${item('CMV (5.1.01)',pos.cmv_5_1_01)}${item('Resultado',pos.resultado)}
     </div>
-    <div class="form-actions"><button class="btn btn-secondary" onclick="showView('gestao-sap')"><i data-lucide="calculator"></i> Ver na Contabilidade</button></div></div>`;
+    ${dup?`<p class="muted">${dup} lançamento(s) manual(is) duplicado(s) do mesmo recebimento foi(ram) ignorado(s) na apuração, sem apagar o histórico.</p>`:''}
+    <div class="tes-relatorio-acoes">
+      <button class="btn btn-primary" onclick="imprimirRelatorioTesouraria()"><i data-lucide="printer"></i> Imprimir relatório (ABNT)</button>
+      <button class="btn btn-secondary" onclick="showView('gestao-sap')"><i data-lucide="calculator"></i> Ver na Contabilidade</button>
+    </div></div>`;
   lucide.createIcons();
+}
+let _livroDiarioAtual = null;
+async function carregarLivroDiarioServidor(){
+  const box=document.getElementById('livroDiarioServidor'); if(!box) return null;
+  const de=(document.getElementById('livroDe')||{}).value||'', ate=(document.getElementById('livroAte')||{}).value||'';
+  const conta=(document.getElementById('livroConta')||{}).value||'', origem=(document.getElementById('livroOrigem')||{}).value||'';
+  const qs=new URLSearchParams(); if(de)qs.set('de',de); if(ate)qs.set('ate',ate); if(conta)qs.set('conta',conta); if(origem)qs.set('origem',origem);
+  const r=await apiGET('/api/livro-diario'+(qs.toString()?'?'+qs.toString():''));
+  if(r.erro){ box.innerHTML='<p class="muted">'+escaparHtmlIntegracao(r.erro)+'</p>'; return null; }
+  _livroDiarioAtual=r;
+  const nomes={}; (r.contas||[]).forEach(c=>nomes[c.codigo]=c.nome);
+  const linhas=(r.lancamentos||[]).map(l=>`<tr><td>${escaparHtmlIntegracao(String(l.data_lancamento||'').slice(0,10))}</td><td>${escaparHtmlIntegracao(l.descricao||'')}<br><small>${escaparHtmlIntegracao(l.origem||'')}${l.documento_ref?' · '+escaparHtmlIntegracao(l.documento_ref):''} · ${escaparHtmlIntegracao(l.usuario_id||'')} · ${escaparHtmlIntegracao(l.status||'')}</small></td><td>${escaparHtmlIntegracao(l.conta_debito||'')} ${escaparHtmlIntegracao(nomes[l.conta_debito]||'')}</td><td>${escaparHtmlIntegracao(l.conta_credito||'')} ${escaparHtmlIntegracao(nomes[l.conta_credito]||'')}</td><td class="num">${fmt(l.valor)}</td><td class="num">${fmt(l.valor)}</td><td>${l.status!=='cancelado'?`<button class="btn btn-sm btn-secondary" onclick="estornarLivroDiario('${l.id}')">Estornar</button>`:''}</td></tr>`).join('');
+  box.innerHTML=`<div class="tes-relatorio-grade"><div class="tes-relatorio-item"><span>Total débito</span><b>${fmt(r.totais?.debito)}</b></div><div class="tes-relatorio-item"><span>Total crédito</span><b>${fmt(r.totais?.credito)}</b></div><div class="tes-relatorio-item"><span>Lançamentos</span><b>${r.totais?.quantidade||0}</b></div></div>`
+    +`<div class="tablewrap"><table><thead><tr><th>Data</th><th>Histórico</th><th>Débito</th><th>Crédito</th><th class="num">Débito R$</th><th class="num">Crédito R$</th><th></th></tr></thead><tbody>${linhas||'<tr><td colspan="7" class="muted">Sem lançamentos no período.</td></tr>'}</tbody></table></div>`;
+  return r;
+}
+async function estornarLivroDiario(id){
+  const motivo=prompt('Motivo do estorno (fica ligado ao lançamento original):'); if(!motivo) return;
+  const senha=await confirmarComSenha('Estornar lançamento do livro diário', motivo); if(!senha) return;
+  const r=await apiPOST('/api/livro-diario/'+encodeURIComponent(id)+'/estorno',{...userPayload(),senha_usuario:senha,motivo});
+  toast(r.sucesso?'Estorno lançado, sem apagar o histórico.':(r.erro||'Erro'), r.sucesso?'success':'error');
+  if(r.sucesso) carregarLivroDiarioServidor();
+}
+async function imprimirLivroDiario(){
+  const r=_livroDiarioAtual || await carregarLivroDiarioServidor(); if(!r) return;
+  const esc=escaparHtmlIntegracao;
+  const moeda=v=>'R$ '+Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+  const nomes={}; (r.contas||[]).forEach(c=>nomes[c.codigo]=c.nome);
+  const emissao=new Date(); const empresa=empresaIdentidadeNome||'LcA-ERP';
+  const responsavel=(currentUser&&(currentUser.nome||currentUser.matricula))||'Responsável pela contabilidade';
+  const linhas=(r.lancamentos||[]).map((l,i)=>'<tr><td>'+(i+1)+'</td><td>'+esc(String(l.data_lancamento||'').slice(0,10))+'</td><td>'+esc(l.descricao||'')+'<br><small>'+esc(l.origem||'')+(l.documento_ref?' · '+esc(l.documento_ref):'')+'</small></td><td>'+esc(l.conta_debito||'')+' '+esc(nomes[l.conta_debito]||'')+'</td><td>'+esc(l.conta_credito||'')+' '+esc(nomes[l.conta_credito]||'')+'</td><td class="num">'+moeda(l.valor)+'</td><td class="num">'+moeda(l.valor)+'</td></tr>').join('');
+  const corpoHtml='<h2>1 Lançamentos</h2><table><thead><tr><th>Nº</th><th>Data</th><th>Histórico</th><th>Conta débito</th><th>Conta crédito</th><th class="num">Débito</th><th class="num">Crédito</th></tr></thead><tbody>'+(linhas||'<tr><td colspan="7">Sem lançamentos no período.</td></tr>')+'</tbody></table>'
+    +'<h2>2 Totais</h2><table class="totais"><tbody><tr><td>Total débito</td><td>'+moeda(r.totais?.debito)+'</td></tr><tr class="total"><td>Total crédito</td><td>'+moeda(r.totais?.credito)+'</td></tr></tbody></table>';
+  const html=documentoAbntHtml({titulo:'Livro Diário', subtitulo:empresa+' · '+r.de+' a '+r.ate, empresa, emissao,
+    cabecalhoNota:'Contabilidade · Livro Diário automático e manual',
+    metaHtml:'<div><b>Empresa:</b> '+esc(empresa)+'</div><div><b>Período:</b> '+esc(r.de)+' a '+esc(r.ate)+'</div><div><b>Emitido em:</b> '+esc(emissao.toLocaleString('pt-BR'))+'</div><div><b>Responsável:</b> '+esc(responsavel)+'</div>',
+    corpoHtml, notaHtml:'Lançamento automático por fato financeiro, uma vez por fato; manual marcado como manual, com autor. Débito = crédito em todos os lançamentos.',
+    responsavel, assinaturaRotulo:'Responsável pela contabilidade', storageKey:'lca-impressao-livro-diario'});
+  const w=window.open('','_blank'); if(!w){toast('Permita pop-up para imprimir.','error');return;}
+  w.document.write(html); w.document.close();
+}
+async function imprimirRelatorioTesouraria(){
+  const r = await apiGET('/api/tesouraria/relatorios');
+  const rel = (r.relatorios||[])[0] || _relatorioTesAtual;
+  if(!rel){ toast('Nenhum relatório diário para imprimir.','error'); return; }
+  let movs = Array.isArray(rel.movimentos) ? rel.movimentos : [];
+  if(!movs.length){
+    const st = await apiGET('/api/tesouraria/status');
+    movs = (st.movimentos||[]).filter(m=>String(m.created_at||'').slice(0,10)===String(rel.data||'') && m.tipo!=='FECHAMENTO_CAIXA')
+      .slice().reverse().map(m=>({tipo:m.tipo,descricao:m.descricao,valor:m.valor,meio_pagamento:m.meio_pagamento,referencia:m.referencia,horario:new Date(m.created_at).toLocaleTimeString('pt-BR')}));
+  }
+  const esc=escaparHtmlIntegracao;
+  const moeda=v=>'R$ '+Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+  const dataBR=v=>{const m=String(v||'').match(/^(\d{4})-(\d{2})-(\d{2})/);return m?m[3]+'/'+m[2]+'/'+m[1]:(v||'não informado');};
+  const t=rel.totais||{}, pos=rel.posicao_contabil||{};
+  const emissao=new Date();
+  const empresa=empresaIdentidadeNome||'LcA-ERP';
+  const responsavel=(currentUser&&(currentUser.nome||currentUser.matricula))||'Responsável pela tesouraria';
+  const linhas=movs.length?movs.map((m,i)=>'<tr><td>'+(i+1)+'</td><td>'+esc(m.horario||'')+'</td><td>'+esc(m.tipo||'')+'</td><td>'+esc(m.descricao||'')+'</td><td>'+esc(m.meio_pagamento||'')+'</td><td>'+esc(m.referencia||'—')+'</td><td class="num">'+moeda(m.valor)+'</td></tr>').join(''):'<tr><td colspan="7">Sem movimentos registrados no relatório.</td></tr>';
+  const dup=(t.duplicados_ignorados||[]);
+  const corpoHtml='<h2>1 Movimentos do dia</h2><table><thead><tr><th>Nº</th><th>Hora</th><th>Tipo</th><th>Descrição</th><th>Meio</th><th>Referência</th><th class="num">Valor</th></tr></thead><tbody>'+linhas+'</tbody></table>'
+    +'<h2>2 Totais e saldos</h2><table class="totais"><tbody>'
+    +'<tr><td>Entradas</td><td>'+moeda(t.entradas)+'</td></tr>'
+    +'<tr><td>Saídas</td><td>'+moeda(t.saidas)+'</td></tr>'
+    +'<tr><td>Saldo do dia</td><td>'+moeda(t.saldo)+'</td></tr>'
+    +'<tr><td>Saldo inicial (total)</td><td>'+moeda(rel.saldo_inicial_total!=null?rel.saldo_inicial_total:rel.saldo_inicial)+'</td></tr>'
+    +'<tr class="total"><td>Saldo final (total)</td><td>'+moeda(rel.saldo_final_total!=null?rel.saldo_final_total:rel.saldo_final)+'</td></tr>'
+    +'<tr><td>Saldo final em dinheiro (tesouraria)</td><td>'+moeda(rel.saldo_final)+'</td></tr></tbody></table>'
+    +'<h2>3 Posição contábil do dia</h2><table class="totais"><tbody>'
+    +'<tr><td>Caixa (1.1.01)</td><td>'+moeda(pos.caixa_1_1_01)+'</td></tr>'
+    +'<tr><td>Bancos (1.1.02)</td><td>'+moeda(pos.bancos_1_1_02)+'</td></tr>'
+    +'<tr><td>Receitas (4.1)</td><td>'+moeda(pos.receitas_4_1)+'</td></tr>'
+    +'<tr><td>CMV (5.1.01)</td><td>'+moeda(pos.cmv_5_1_01)+'</td></tr>'
+    +'<tr class="total"><td>Resultado</td><td>'+moeda(pos.resultado)+'</td></tr></tbody></table>'
+    +(dup.length?'<p class="nota">'+dup.length+' lançamento(s) manual(is) duplicado(s) do mesmo recebimento foi(ram) ignorado(s) na apuração ('+dup.map(d=>esc(d.tipo)+' '+moeda(d.valor)).join('; ')+'), sem apagar o histórico.</p>':'');
+  const html=documentoAbntHtml({titulo:'Relatório diário da Tesouraria', subtitulo:empresa+' · '+dataBR(rel.data), empresa, emissao,
+    cabecalhoNota:'Tesouraria · Fechamento do dia',
+    metaHtml:'<div><b>Empresa:</b> '+esc(empresa)+'</div><div><b>Data do relatório:</b> '+esc(dataBR(rel.data))+'</div>'
+      +'<div><b>Emitido em:</b> '+esc(emissao.toLocaleString('pt-BR'))+'</div><div><b>Responsável:</b> '+esc(responsavel)+'</div>',
+    corpoHtml,
+    notaHtml:'Saldo final total = saldo inicial total + entradas − saídas; saldo final em dinheiro é o numerário creditado na tesouraria no fechamento dos caixas.',
+    responsavel, assinaturaRotulo:'Responsável pela tesouraria', storageKey:'lca-impressao-tesouraria'});
+  const w=window.open('','_blank'); if(!w){toast('Permita pop-up para imprimir.','error');return;}
+  w.document.write(html); w.document.close();
 }
 /* Visão do ADM dos caixas (item 10): quantos estão abertos, quais
    estão movimentando, há quanto tempo estão abertos e o fechamento. */
@@ -15646,6 +15755,52 @@ SEG_NOVOS.logistica_armazens.telas['logarm-etiquetas'] = { titulo:'Etiquetas de 
 SEG_NOVOS.logistica_armazens.telas['logarm-notas-movimentacao'] = { titulo:'Notas de entrada/saída', colecao:'notas_movimentacao', regulatorio:true, aviso:'Nota/comprovante interno da movimentação de entrada ou saída, imprimível. NF fiscal continua dependendo da configuração/certificado.', campos:[['nome','Produto / mercadoria'],['cliente','Cliente / dono da mercadoria'],['tipo_movimentacao','Tipo (Entrada/Saída)'],['referencia','Referência (NF/ordem/protocolo/id)'],['lote','Lote'],['pallet','Pallet'],['endereco_wms','Endereço WMS'],['quantidade','Quantidade'],['unidade_medida','Unidade'],['data_hora_movimentacao','Data/hora movimentação (AAAA-MM-DDTHH:MM:SS)'],['responsavel','Responsável'],['numero_nota','Número da nota (gerado se vazio)'],['resultado','Resultado (calculado ao salvar)'],['status','Status (calculado ao salvar)'],['observacoes','Observações']] };
 SEG_NOVOS.logistica_armazens.telas['logarm-conferencia-saida'] = { titulo:'Conferência de saída em 2 etapas', colecao:'conferencias_saida', regulatorio:true, aviso:'Saída só libera com 1ª e 2ª conferência de responsáveis diferentes batendo com o esperado. Divergência bloqueia baixa/nota.', campos:[['nome','Produto / mercadoria'],['cliente','Cliente / dono da mercadoria'],['referencia_saida','Referência da saída (ordem/protocolo/NF)'],['lote','Lote'],['pallet','Pallet'],['endereco_wms','Endereço WMS'],['quantidade_esperada','Quantidade esperada'],['etapa1_responsavel','1ª etapa — responsável'],['etapa1_quantidade','1ª etapa — quantidade'],['etapa1_data_hora','1ª etapa — data/hora'],['etapa2_responsavel','2ª etapa — responsável (diferente)'],['etapa2_quantidade','2ª etapa — quantidade'],['etapa2_data_hora','2ª etapa — data/hora'],['resultado','Resultado (calculado ao salvar)'],['status','Status (calculado ao salvar)'],['observacoes','Observações']] };
 SEG_NOVOS.logistica_armazens.telas['logarm-faturamento-cliente'] = { titulo:'Faturar cliente — detalhado', colecao:'faturamentos_cliente', regulatorio:true, aviso:'Cobrança definida na hora do faturamento, diferente por cliente e separada por movimentação, transporte/entregas e armazenamento. Informe referências separadas por vírgula; item já faturado não cobra de novo. Extrato detalhado com data/hora de cada item fica imprimível/compartilhável, sem dado de outro cliente. Só ADM/financeiro.', campos:[['nome','Título do faturamento'],['cliente','Cliente'],['periodo','Período (ex.: 2026-12 ou 01/12/2026 a 22/12/2026)'],['periodo_inicio','Período início (AAAA-MM-DD)'],['periodo_fim','Período fim (AAAA-MM-DD)'],['movimentacao_refs','Ref. movimentação (separadas por vírgula)'],['movimentacao_valor','Movimentação — valor definido agora (R$)'],['transporte_refs','Ref. transporte (separadas por vírgula)'],['transporte_valor','Transporte/entregas (R$)'],['armazenamento_refs','Ref. armazenamento (separadas por vírgula)'],['armazenamento_valor','Armazenamento — valor definido agora (R$)'],['desconto_valor','Desconto (R$)'],['impostos_taxas_valor','Impostos/taxas informados (R$)'],['vencimento','Vencimento (AAAA-MM-DD)'],['data_hora_faturamento','Data/hora do faturamento'],['extrato_cliente','Extrato detalhado (ao salvar)'],['resultado','Resultado (calculado ao salvar)'],['status','Status (Prévia/Confirmada/Cancelada/Estornada)'],['observacoes','Observações']] };
+
+
+/* Documento A4 no padrao ABNT NBR 14724 adaptado a documento
+   comercial (margens sup/esq 3cm, inf/dir 2cm, corpo 12pt/1,5,
+   tabelas/notas 10pt), marca dagua, selo LcA-ERP com data, titulo,
+   empresa, emissao, assinatura e rodape numerado. Nao e
+   certificacao ABNT: leiaute inspirado na norma. Compartilhado por
+   faturamento, relatorio diario da tesouraria e livro diario
+   (todos os segmentos, sem duplicar funcao por segmento). */
+function documentoAbntHtml(o){
+  const esc=escaparHtmlIntegracao;
+  const logo=o.logo||resolverLogoSrc()||LOGO_NEUTRA_LCA;
+  const empresa=o.empresa||empresaIdentidadeNome||'LcA-ERP';
+  const emissao=o.emissao||new Date();
+  const css='@page{size:A4;margin:3cm 2cm 2cm 3cm;@bottom-center{content:"Página " counter(page) " de " counter(pages);font-family:"Times New Roman",Times,serif;font-size:10pt;color:#444}}'
+    +'*{box-sizing:border-box}body{font-family:"Times New Roman",Times,serif;font-size:12pt;line-height:1.5;color:#111;margin:0}'
+    +'body.compacto{font-size:10.5pt;line-height:1.3}body.grande{font-size:13.5pt;line-height:1.6}'
+    +'.marca-dagua{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%) rotate(-18deg);width:13cm;opacity:.07;z-index:0;pointer-events:none}'
+    +'.doc{position:relative;z-index:1}.cabecalho{display:flex;justify-content:space-between;align-items:flex-start;gap:1cm;border-bottom:2px solid #092d73;padding-bottom:.35cm}'
+    +'.empresa{font-size:10pt;letter-spacing:.08em;text-transform:uppercase;color:#092d73;font-weight:bold}.empresa img{height:1.1cm;vertical-align:middle;margin-right:.3cm}'
+    +'.selo{flex:0 0 auto;width:3.1cm;height:3.1cm;border:2.5px double #a8790b;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:#092d73;padding:.25cm}'
+    +'.selo img{height:.85cm}.selo b{font-size:8.5pt;letter-spacing:.06em}.selo span{font-size:7.5pt;line-height:1.25}'
+    +'h1{font-size:14pt;text-align:center;text-transform:uppercase;margin:.8cm 0 .25cm;line-height:1.3}.subtitulo{text-align:center;font-size:12pt;margin:0 0 .6cm}'
+    +'h2{font-size:12pt;text-transform:uppercase;margin:.7cm 0 .3cm;break-after:avoid}p{margin:0 0 .35cm;text-align:justify}'
+    +'.meta{display:grid;grid-template-columns:1fr 1fr;gap:.12cm .8cm;font-size:11pt;margin-bottom:.4cm}.meta b{font-weight:bold}'
+    +'table{width:100%;border-collapse:collapse;font-size:10pt;line-height:1.25;margin:.3cm 0 .5cm}thead{display:table-header-group}th{border-top:1.5px solid #111;border-bottom:1px solid #111;text-align:left;padding:.14cm .12cm}td{border-bottom:.5px solid #bbb;padding:.13cm .12cm;vertical-align:top}tr{break-inside:avoid}td.num,th.num{text-align:right}'
+    +'.totais{width:8.5cm;margin-left:auto}.totais td:last-child{text-align:right}.totais .total td{border-top:1.5px solid #111;border-bottom:2.5px double #111;font-weight:bold;font-size:11pt}'
+    +'.nota{font-size:10pt;line-height:1.3}.assinatura{margin-top:1.4cm;text-align:center;break-inside:avoid}.assinatura .linha{width:8cm;border-top:1px solid #111;margin:0 auto;padding-top:.15cm}'
+    +'.rodape{margin-top:1cm;border-top:.5px solid #999;padding-top:.2cm;font-size:10pt;text-align:center;color:#444}'
+    +'.barra{position:sticky;top:0;background:#092d73;color:#fff;padding:10px 14px;font-family:Arial,sans-serif;font-size:14px;display:flex;gap:8px;align-items:center;z-index:2;flex-wrap:wrap}.barra button{font-size:14px;padding:6px 14px;cursor:pointer}'
+    +'@media print{.barra{display:none!important}}';
+  return '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>'+esc(o.titulo)+'</title><style>'+css+'</style></head><body>'
+    +'<div class="barra"><span>Impressão A4 · padrão ABNT</span><button onclick="ajuste(\'compacto\')">Compacto</button><button onclick="ajuste(\'normal\')">Normal</button><button onclick="ajuste(\'grande\')">Grande</button><button onclick="window.print()">Imprimir</button></div>'
+    +'<img class="marca-dagua" src="'+esc(logo)+'" alt="">'
+    +'<main class="doc"><header class="cabecalho"><div><div class="empresa"><img src="'+esc(logo)+'" alt="">'+esc(empresa)+'</div>'
+    +'<p class="nota">'+esc(o.cabecalhoNota||'')+'<br>Emitido em '+esc(emissao.toLocaleString('pt-BR'))+'</p></div>'
+    +'<div class="selo"><img src="'+esc(logo)+'" alt=""><b>LcA-ERP</b><span>documento emitido<br>'+esc(emissao.toLocaleDateString('pt-BR'))+'</span></div></header>'
+    +'<h1>'+esc(o.titulo)+'</h1>'+(o.subtitulo?'<p class="subtitulo">'+esc(o.subtitulo)+'</p>':'')
+    +(o.metaHtml?'<section class="meta">'+o.metaHtml+'</section>':'')
+    +(o.corpoHtml||'')
+    +'<p class="nota">Documento gerado pelo LcA-ERP com leiaute A4 inspirado na ABNT NBR 14724 (margens superior e esquerda de 3 cm, inferior e direita de 2 cm), sem certificação ABNT. '+(o.notaHtml||'')+'</p>'
+    +'<div class="assinatura"><div class="linha">'+esc(o.responsavel||'Responsável')+'<br><span class="nota">'+esc(o.assinaturaRotulo||'Responsável')+' · '+esc(empresa)+'</span></div></div>'
+    +'<footer class="rodape">'+esc(empresa)+' · LcA-ERP · '+esc(o.titulo)+' · emitido em '+esc(emissao.toLocaleString('pt-BR'))+'</footer></main>'
+    +'<script>function ajuste(m){document.body.className=m==="normal"?"":m;try{localStorage.setItem("'+esc(o.storageKey||'lca-impressao-abnt')+'",m)}catch(e){}}'
+    +'try{ajuste(localStorage.getItem("'+esc(o.storageKey||'lca-impressao-abnt')+'")||"normal")}catch(e){}<\/script></body></html>';
+}
 function segLogArmImprimir(view,id){
   const seg=segNovoDoView(view); const tela=SEG_NOVOS[seg].telas[view];
   const r=((((_segNovoDados[seg]||{})[tela.colecao])||[]).find(x=>String(x.id)===String(id))); if(!r)return;
@@ -15670,35 +15825,7 @@ function segLogArmImprimir(view,id){
   const linhasItens=itens.length?itens.map((it,i)=>'<tr><td>'+(i+1)+'</td><td>'+esc(it.categoria||'')+'</td><td>'+esc(dataHora(it.data_hora))+'</td><td>'+esc(it.evento||'')+'</td><td>'+esc(it.referencia||'')+'</td><td>'+esc([it.produto,it.lote?'lote '+it.lote:'',it.pallet?'pallet '+it.pallet:'',it.endereco].filter(Boolean).join(' · '))+'</td><td class="num">'+esc(it.quantidade===''||it.quantidade==null?'—':it.quantidade)+'</td></tr>').join(''):'<tr><td colspan="7">Sem itens referenciados; valores definidos no faturamento.</td></tr>';
   const total=Number(r.valor_total!=null?r.valor_total:(Number(r.movimentacao_valor||0)+Number(r.transporte_valor||0)+Number(r.armazenamento_valor||0)-Number(r.desconto_valor||0)+Number(r.impostos_taxas_valor||0)));
   const responsavel=(currentUser&&(currentUser.nome||currentUser.matricula))||'Responsável pelo faturamento';
-  const css='@page{size:A4;margin:3cm 2cm 2cm 3cm;@bottom-center{content:"Página " counter(page) " de " counter(pages);font-family:"Times New Roman",Times,serif;font-size:10pt;color:#444}}'
-    +'*{box-sizing:border-box}body{font-family:"Times New Roman",Times,serif;font-size:12pt;line-height:1.5;color:#111;margin:0}'
-    +'body.compacto{font-size:10.5pt;line-height:1.3}body.grande{font-size:13.5pt;line-height:1.6}'
-    +'.marca-dagua{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%) rotate(-18deg);width:13cm;opacity:.07;z-index:0;pointer-events:none}'
-    +'.doc{position:relative;z-index:1}.cabecalho{display:flex;justify-content:space-between;align-items:flex-start;gap:1cm;border-bottom:2px solid #092d73;padding-bottom:.35cm}'
-    +'.empresa{font-size:10pt;letter-spacing:.08em;text-transform:uppercase;color:#092d73;font-weight:bold}.empresa img{height:1.1cm;vertical-align:middle;margin-right:.3cm}'
-    +'.selo{flex:0 0 auto;width:3.1cm;height:3.1cm;border:2.5px double #a8790b;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:#092d73;padding:.25cm}'
-    +'.selo img{height:.85cm}.selo b{font-size:8.5pt;letter-spacing:.06em}.selo span{font-size:7.5pt;line-height:1.25}'
-    +'h1{font-size:14pt;text-align:center;text-transform:uppercase;margin:.8cm 0 .25cm;line-height:1.3}.subtitulo{text-align:center;font-size:12pt;margin:0 0 .6cm}'
-    +'h2{font-size:12pt;text-transform:uppercase;margin:.7cm 0 .3cm;break-after:avoid}p{margin:0 0 .35cm;text-align:justify}'
-    +'.meta{display:grid;grid-template-columns:1fr 1fr;gap:.12cm .8cm;font-size:11pt;margin-bottom:.4cm}.meta b{font-weight:bold}'
-    +'table{width:100%;border-collapse:collapse;font-size:10pt;line-height:1.25;margin:.3cm 0 .5cm}thead{display:table-header-group}th{border-top:1.5px solid #111;border-bottom:1px solid #111;text-align:left;padding:.14cm .12cm}td{border-bottom:.5px solid #bbb;padding:.13cm .12cm;vertical-align:top}tr{break-inside:avoid}td.num,th.num{text-align:right}'
-    +'.totais{width:8.5cm;margin-left:auto}.totais td:last-child{text-align:right}.totais .total td{border-top:1.5px solid #111;border-bottom:2.5px double #111;font-weight:bold;font-size:11pt}'
-    +'.nota{font-size:10pt;line-height:1.3}.assinatura{margin-top:1.4cm;text-align:center;break-inside:avoid}.assinatura .linha{width:8cm;border-top:1px solid #111;margin:0 auto;padding-top:.15cm}'
-    +'.rodape{margin-top:1cm;border-top:.5px solid #999;padding-top:.2cm;font-size:10pt;text-align:center;color:#444}'
-    +'.barra{position:sticky;top:0;background:#092d73;color:#fff;padding:10px 14px;font-family:Arial,sans-serif;font-size:14px;display:flex;gap:8px;align-items:center;z-index:2}.barra button{font-size:14px;padding:6px 14px;cursor:pointer}'
-    +'@media print{.barra{display:none!important}}';
-  const html='<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>'+esc(titulo)+'</title><style>'+css+'</style></head><body>'
-    +'<div class="barra"><span>Impressão A4 · padrão ABNT</span><button onclick="ajuste(\'compacto\')">Compacto</button><button onclick="ajuste(\'normal\')">Normal</button><button onclick="ajuste(\'grande\')">Grande</button><button onclick="window.print()">Imprimir</button></div>'
-    +'<img class="marca-dagua" src="'+esc(logo)+'" alt="">'
-    +'<main class="doc"><header class="cabecalho"><div><div class="empresa"><img src="'+esc(logo)+'" alt="">'+esc(empresa)+'</div>'
-    +'<p class="nota">Logística e Armazéns · Faturamento do cliente<br>Emitido em '+esc(emissao.toLocaleString('pt-BR'))+'</p></div>'
-    +'<div class="selo"><img src="'+esc(logo)+'" alt=""><b>LcA-ERP</b><span>documento emitido<br>'+esc(emissao.toLocaleDateString('pt-BR'))+'</span></div></header>'
-    +'<h1>'+esc(titulo)+'</h1><p class="subtitulo">Cliente: '+esc(r.cliente||'não informado')+'</p>'
-    +'<section class="meta"><div><b>Período:</b> '+esc(r.periodo||'não informado')+'</div><div><b>Vencimento:</b> '+esc(data(r.vencimento))+'</div>'
-    +'<div><b>Data/hora do faturamento:</b> '+esc(dataHora(r.data_hora_faturamento))+'</div><div><b>Status:</b> '+esc(r.status||'não informado')+'</div>'
-    +'<div><b>Nota fiscal:</b> '+esc(r.nf_numero?r.nf_numero+' ('+(r.nf_status||'status não informado')+')':'não gerada')+'</div>'
-    +'<div><b>Conta a receber:</b> '+esc(r.conta_receber_id?'nº '+r.conta_receber_id:'não gerada')+'</div></section>'
-    +'<h2>1 Detalhamento dos itens</h2><table><thead><tr><th>Nº</th><th>Categoria</th><th>Data/hora</th><th>Evento</th><th>Referência</th><th>Produto / lote / pallet / endereço</th><th class="num">Qtd.</th></tr></thead><tbody>'+linhasItens+'</tbody></table>'
+  const corpoHtml='<h2>1 Detalhamento dos itens</h2><table><thead><tr><th>Nº</th><th>Categoria</th><th>Data/hora</th><th>Evento</th><th>Referência</th><th>Produto / lote / pallet / endereço</th><th class="num">Qtd.</th></tr></thead><tbody>'+linhasItens+'</tbody></table>'
     +'<h2>2 Resumo financeiro</h2><table class="totais"><tbody>'
     +'<tr><td>Movimentação</td><td>'+moeda(r.movimentacao_valor)+'</td></tr>'
     +'<tr><td>Transporte/entregas</td><td>'+moeda(r.transporte_valor)+'</td></tr>'
@@ -15706,14 +15833,16 @@ function segLogArmImprimir(view,id){
     +'<tr><td>Desconto</td><td>− '+moeda(r.desconto_valor)+'</td></tr>'
     +'<tr><td>Impostos/taxas</td><td>'+moeda(r.impostos_taxas_valor)+'</td></tr>'
     +'<tr class="total"><td>Total a pagar</td><td>'+moeda(total)+'</td></tr></tbody></table>'
-    +(r.observacoes?'<h2>3 Observações</h2><p>'+esc(r.observacoes)+'</p>':'')
-    +'<p class="nota">Documento comercial gerado pelo LcA-ERP com leiaute A4 inspirado na ABNT NBR 14724 (margens superior e esquerda de 3 cm, inferior e direita de 2 cm). '
-    +(r.nf_numero&&r.nf_status==='pendente_config'?'A nota fiscal consta como pendente de configuração/certificado e ainda não foi transmitida. ':'')
-    +'Valores definidos no faturamento, separados por movimentação, transporte/entregas e armazenamento.</p>'
-    +'<div class="assinatura"><div class="linha">'+esc(responsavel)+'<br><span class="nota">Responsável pelo faturamento · '+esc(empresa)+'</span></div></div>'
-    +'<footer class="rodape">'+esc(empresa)+' · LcA-ERP · '+esc(titulo)+' · emitido em '+esc(emissao.toLocaleString('pt-BR'))+'</footer></main>'
-    +'<script>function ajuste(m){document.body.className=m==="normal"?"":m;try{localStorage.setItem("lca-impressao-faturamento",m)}catch(e){}}'
-    +'try{ajuste(localStorage.getItem("lca-impressao-faturamento")||"normal")}catch(e){}<\/script></body></html>';
+    +(r.observacoes?'<h2>3 Observações</h2><p>'+esc(r.observacoes)+'</p>':'');
+  const html=documentoAbntHtml({titulo, subtitulo:'Cliente: '+(r.cliente||'não informado'), empresa, logo, emissao,
+    cabecalhoNota:'Logística e Armazéns · Faturamento do cliente',
+    metaHtml:'<div><b>Período:</b> '+esc(r.periodo||'não informado')+'</div><div><b>Vencimento:</b> '+esc(data(r.vencimento))+'</div>'
+      +'<div><b>Data/hora do faturamento:</b> '+esc(dataHora(r.data_hora_faturamento))+'</div><div><b>Status:</b> '+esc(r.status||'não informado')+'</div>'
+      +'<div><b>Nota fiscal:</b> '+esc(r.nf_numero?r.nf_numero+' ('+(r.nf_status||'status não informado')+')':'não gerada')+'</div>'
+      +'<div><b>Conta a receber:</b> '+esc(r.conta_receber_id?'nº '+r.conta_receber_id:'não gerada')+'</div>',
+    corpoHtml,
+    notaHtml:(r.nf_numero&&r.nf_status==='pendente_config'?'A nota fiscal consta como pendente de configuração/certificado e ainda não foi transmitida. ':'')+'Valores definidos no faturamento, separados por movimentação, transporte/entregas e armazenamento.',
+    responsavel, assinaturaRotulo:'Responsável pelo faturamento', storageKey:'lca-impressao-faturamento'});
   w.document.write(html); w.document.close();
 }
 function renderSegmentoNovoAba(seg){
@@ -18577,16 +18706,19 @@ function fillContaSelects(){
   $("lDeb").innerHTML = opts; $("lCred").innerHTML = opts;
   $("lDeb").value = "5.1.07"; $("lCred").value = "1.1.02";
 }
-$("formLanc").addEventListener("submit", function(e){
+$("formLanc").addEventListener("submit", async function(e){
   e.preventDefault();
-  /* Trava: com a tesouraria do dia aberta, nenhum lançamento contábil
-     manual é possível — os lançamentos nascem do fechamento. */
-  if(window._tesourariaAbertaContabil){ toastLocal("Tesouraria aberta — lançamento só pelo fechamento."); return; }
   var v = +$("lValor").value||0;
   if($("lDeb").value===$("lCred").value){ toastLocal("Conta de débito e de crédito precisam ser diferentes."); return; }
-  lancar($("lData").value, $("lHist").value.trim(), $("lDeb").value, $("lCred").value, v, "manual");
+  if(!(v>0)){ toastLocal("Valor precisa ser positivo."); return; }
+  if(!$("lHist").value.trim()){ toastLocal("Histórico é obrigatório."); return; }
+  var senha = await confirmarComSenha('Lançamento manual no livro diário', $("lHist").value.trim()+' · '+fmtLocal(v));
+  if(!senha){ toastLocal("Cancelado."); return; }
+  var r = await apiPOST('/api/livro-diario/manual', {...userPayload(), senha_usuario:senha, data:$("lData").value, conta_debito:$("lDeb").value, conta_credito:$("lCred").value, valor:v, historico:$("lHist").value.trim()});
+  if(!r.sucesso){ toastLocal(r.erro||"Erro ao lançar."); return; }
   e.target.reset(); $("lData").value = todayISO(); fillContaSelects();
-  renderAll(); toastLocal("Documento contábil lançado — chave 40 = chave 50: "+fmtLocal(v)+".");
+  toastLocal("Lançamento manual gravado no livro diário — débito = crédito: "+fmtLocal(v)+".");
+  if(typeof carregarLivroDiarioServidor==='function') carregarLivroDiarioServidor();
 });
 function dreCalc(){
   var rec=0, cmv=0, desp=0;

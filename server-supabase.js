@@ -13770,6 +13770,12 @@ function naturezaDe(tipo){ return TIPOS_CREDITO_MOV.includes(String(tipo||'').to
 
 function meioPagamentoDe(forma){
   const f = String(forma||'DINHEIRO').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  // Placeholder de conta a receber/pagar (ex.: faturamento grava
+  // forma_pagamento 'A_RECEBER'): nao e meio de pagamento. Sem isto
+  // virava OUTRO e o recebimento caia em Bancos sem creditar o
+  // caixa/tesouraria (relatorio 400 x saldo 200, Leandro 23/12).
+  // Padrao da baixa no caixa e dinheiro, como o fallback da rota.
+  if (['A_RECEBER','A_PAGAR','A_DEFINIR','A COMBINAR',''].includes(f.trim())) return 'DINHEIRO';
   if (f.includes('DINHEIRO')) return 'DINHEIRO';
   if (f.includes('PIX')) return 'PIX';
   if (f.includes('CARTAO') || f.includes('CARD')) return 'CARTAO';
@@ -13792,9 +13798,75 @@ function registrarMovCaixa(o){
     origem: o.origem || 'caixa', created_at: agora()
   };
   DB.mov_caixa.push(carimbarEmpresa(Number(o.empresa_id) || empresaDaUnidade(o.unidade_id), m));
+  lancarLivroDoMovCaixa(m);
   return m;
 }
 
+
+// ===== LIVRO DIARIO (regra Leandro 23/12, todos os segmentos) =====
+// Padrao: todo fato financeiro gera lancamento automatico no livro
+// diario, uma unica vez por fato (idempotente por origem+referencia),
+// debito = credito sempre. Manual continua existindo para
+// ADM/financeiro/gerente, marcado como manual e com autor. Estorno
+// e lancamento inverso ligado ao original, sem apagar historico.
+const CONTAS_CONTABEIS_LIVRO = [
+  ['1.1.01','Caixa'],['1.1.02','Bancos conta movimento'],['1.1.03','Clientes a receber'],['1.1.04','Estoques de mercadorias'],
+  ['1.1.05','Adiantamentos a fornecedores'],['1.1.06','Impostos a recuperar'],['1.2.01','Máquinas e equipamentos'],['1.2.02','Veículos'],
+  ['1.2.03','Móveis e utensílios'],['1.2.04','(-) Depreciação acumulada'],['2.1.01','Fornecedores'],['2.1.02','Salários a pagar'],
+  ['2.1.03','INSS a recolher'],['2.1.04','FGTS a recolher'],['2.1.05','IRRF a recolher'],['2.1.06','Impostos sobre vendas a recolher'],
+  ['2.1.07','Contas a pagar'],['2.1.08','Suprimentos / adiantamentos recebidos'],['2.2.01','Empréstimos e financiamentos'],
+  ['3.1.01','Capital social'],['3.1.02','Lucros acumulados'],['4.1.01','Receita de vendas PDV'],['4.1.02','Receita de encomendas'],
+  ['4.1.03','Outras receitas'],['5.1.01','CMV — Custo das mercadorias vendidas'],['5.1.02','Salários e ordenados'],
+  ['5.1.03','Encargos sociais (FGTS)'],['5.1.04','Aluguel'],['5.1.05','Energia, água e gás'],['5.1.06','Impostos e taxas'],
+  ['5.1.07','Despesas administrativas']
+];
+const CODIGOS_CONTAS_LIVRO = new Set(CONTAS_CONTABEIS_LIVRO.map(c => c[0]));
+function podeLivroDiario(req){
+  const u = req && req.usuario; if (!u) return false;
+  if (ehAdminTotal(u)) return true;
+  const papel = String(u.role || u.cargo || '').trim().toLowerCase();
+  return ['financeiro','gerente','gerente-locacao','tesoureiro-igreja'].includes(papel) || papel.startsWith('gerente');
+}
+function lancarLivroDiario(o){
+  if (!DB.gestao_lancamentos_contabeis) DB.gestao_lancamentos_contabeis = [];
+  const valor = arred2(Number(o.valor || 0));
+  if (!(valor > 0) || !o.conta_debito || !o.conta_credito || o.conta_debito === o.conta_credito) return null;
+  const empresaId = Number(o.empresa_id) || empresaDaUnidade(o.unidade_id);
+  const referencia = o.referencia ? String(o.referencia).slice(0, 160) : null;
+  if (referencia) {
+    const existente = daEmpresa(empresaId, DB.gestao_lancamentos_contabeis || []).find(l => l && l.origem === o.origem && String(l.documento_ref || '') === referencia && l.status !== 'cancelado');
+    if (existente) return { lancamento: existente, duplicado: true };
+  }
+  const dataStr = String(o.data || hoje()).slice(0, 10);
+  const l = { id: novoIdLegado('gestao_lancamentos_contabeis'), unidade_id: Number(o.unidade_id || 1),
+    competencia: dataStr.slice(0, 7) + '-01', data_lancamento: dataStr, tipo: o.tipo || 'receita',
+    categoria: o.categoria || o.origem || 'livro_diario', descricao: String(o.historico || o.descricao || '').slice(0, 300),
+    documento_ref: referencia, centro_custo: o.centro_custo || 'livro_diario',
+    conta_financeira: o.conta_credito, conta_debito: o.conta_debito, conta_credito: o.conta_credito,
+    valor, status: o.status || 'confirmado', conciliado: !!o.conciliado, origem: o.origem || 'automatico',
+    usuario_id: String(o.autor || 'automatico'), criado_em: agora(), atualizado_em: agora() };
+  DB.gestao_lancamentos_contabeis.push(carimbarEmpresa(empresaId, l));
+  return { lancamento: l, duplicado: false };
+}
+// Um movimento de caixa = um fato = um lancamento automatico.
+function lancarLivroDoMovCaixa(m){
+  if (!m || String(m.tipo || '') === 'FECHAMENTO_CAIXA') return null; // transferencia caixa->tesouraria, mesmo numerario
+  const dinheiro = ehMeioDinheiro(m.meio_pagamento);
+  const contaMeio = dinheiro ? '1.1.01' : '1.1.02';
+  const mapa = {
+    VENDA: [contaMeio, '4.1.01', 'receita'], RECEBIMENTO: [contaMeio, '4.1.03', 'receita'],
+    ENTRADA: ['1.1.01', '2.1.08', 'receita'], SUPRIMENTO: ['1.1.01', '2.1.08', 'receita'],
+    PAGAMENTO: ['2.1.07', contaMeio, 'despesa'], PAGAMENTO_FORNECEDOR: ['2.1.01', contaMeio, 'despesa'],
+    SAIDA: ['5.1.07', '1.1.01', 'despesa'], SANGRIA: ['5.1.07', '1.1.01', 'despesa'],
+    ESTORNO: ['4.1.01', contaMeio, 'despesa'], DEVOLUCAO: ['4.1.01', contaMeio, 'despesa'],
+    REMESSA: ['1.1.02', '1.1.01', 'despesa'], RECOLHIMENTO: ['1.1.01', '1.1.02', 'receita']
+  };
+  const par = mapa[String(m.tipo || '')]; if (!par) return null;
+  return lancarLivroDiario({ empresa_id: m.empresa_id, unidade_id: m.unidade_id, data: dataSP(m.created_at) || hoje(),
+    historico: m.descricao || m.tipo, conta_debito: par[0], conta_credito: par[1], valor: m.valor, tipo: par[2],
+    categoria: 'caixa_' + String(m.tipo || '').toLowerCase(), origem: 'livro_automatico',
+    referencia: 'mov_caixa:' + m.id, autor: m.responsavel || 'automatico', centro_custo: 'caixa' });
+}
 function caixaAbertoDaUnidade(unidade_id){
   const u = Number(unidade_id||1);
   return daEmpresa(empresaDaUnidade(u), DB.caixas || []).find(c => c && (Number(c.unidade_id||1)===u || c.unidade_id==null) && c.status === 'aberto') || null;
@@ -14223,6 +14295,9 @@ function efetivarDevolucao(pedido, caixa, meio, resp, u){
 function efetivarBaixaConta(pedido, caixa, meio, resp, u, direcao){
   const conta = daEmpresa(pedido, DB.contas || []).find(c => c && Number(c.id)===Number(pedido.conta_id||0));
   if (!conta) return { sucesso: false, erro: 'Conta não encontrada.' };
+  // Baixa idempotente: segundo pedido da mesma conta nao gera outro
+  // RECEBIMENTO/PAGAMENTO no caixa (duplicacao do relatorio 23/12).
+  if (['PAGO','RECEBIDO'].includes(String(conta.status||'').toUpperCase())) return { sucesso: false, erro: 'Conta já baixada — nenhum novo movimento foi gerado no caixa.' };
   const valor = arred2(Number(pedido.total||conta.valor||0));
   const ehPagar = direcao === 'PAGAR';
   conta.status = ehPagar ? 'PAGO' : 'RECEBIDO';
@@ -14232,8 +14307,22 @@ function efetivarBaixaConta(pedido, caixa, meio, resp, u, direcao){
     if (provisao && ['provisionado','rascunho'].includes(provisao.status)) { provisao.status = 'confirmado'; provisao.conciliado = true; provisao.atualizado_em = agora(); }
   }
   if (pedido.boleto_id){ const b = daEmpresa(pedido, DB.boletos || []).find(x => x && Number(x.id)===Number(pedido.boleto_id)); if (b) b.status = 'pago'; }
-  registrarMovCaixa({ unidade_id: u, caixa_id: caixa ? caixa.id : null, tipo: ehPagar ? 'PAGAMENTO' : 'RECEBIMENTO', valor, descricao: (ehPagar ? 'Pagamento: ' : 'Recebimento: ') + (conta.descricao||conta.titulo||('conta ' + conta.id)) + ' (' + pedido.codigo + ')', meio_pagamento: meio, conta_bancaria: !ehMeioDinheiro(meio), conciliado: false, referencia: pedido.codigo, responsavel: resp, origem: 'financeiro' });
-  if (ehPagar) aplicarPagamento(caixa, valor, meio); else aplicarRecebimento(caixa, valor, meio);
+  const descricaoBaixa = (ehPagar ? 'Pagamento: ' : 'Recebimento: ') + (conta.descricao||conta.titulo||('conta ' + conta.id)) + ' (' + pedido.codigo + ')';
+  // Entrada manual em dinheiro do mesmo fato ja esta no saldo do
+  // caixa: vincula esse movimento a baixa em vez de criar o segundo.
+  const manualMesmoFato = (!ehPagar && ehMeioDinheiro(meio)) ? daEmpresa(pedido, DB.mov_caixa || []).find(m => m && dataSP(m.created_at) === hoje() && ehParDuplicadoMov(m, { tipo: 'RECEBIMENTO', referencia: pedido.codigo, valor, caixa_id: caixa ? caixa.id : null, descricao: descricaoBaixa })) : null;
+  if (manualMesmoFato) {
+    manualMesmoFato.tipo = 'RECEBIMENTO'; manualMesmoFato.natureza = 'CREDITO';
+    manualMesmoFato.descricao = descricaoBaixa; manualMesmoFato.referencia = pedido.codigo;
+    manualMesmoFato.origem = 'financeiro'; manualMesmoFato.meio_pagamento = meio; manualMesmoFato.conta_bancaria = false;
+    manualMesmoFato.responsavel = resp;
+    const lancManual = daEmpresa(pedido, DB.gestao_lancamentos_contabeis || []).find(l => l && l.origem === 'livro_automatico' && String(l.documento_ref || '') === 'mov_caixa:' + manualMesmoFato.id && l.status !== 'cancelado');
+    if (lancManual) { lancManual.conta_debito = '1.1.01'; lancManual.conta_credito = '4.1.03'; lancManual.conta_financeira = '4.1.03'; lancManual.descricao = descricaoBaixa.slice(0, 300); lancManual.categoria = 'caixa_recebimento'; lancManual.atualizado_em = agora(); }
+    else lancarLivroDoMovCaixa(manualMesmoFato);
+  } else {
+    registrarMovCaixa({ unidade_id: u, caixa_id: caixa ? caixa.id : null, tipo: ehPagar ? 'PAGAMENTO' : 'RECEBIMENTO', valor, descricao: descricaoBaixa, meio_pagamento: meio, conta_bancaria: !ehMeioDinheiro(meio), conciliado: false, referencia: pedido.codigo, responsavel: resp, origem: 'financeiro' });
+    if (ehPagar) aplicarPagamento(caixa, valor, meio); else aplicarRecebimento(caixa, valor, meio);
+  }
   return { sucesso: true, conta };
 }
 
@@ -14244,10 +14333,48 @@ function efetivarPagamentoFornecedor(pedido, caixa, meio, resp, u){
   return { sucesso: true };
 }
 
+// Mesmo fato lancado duas vezes (Leandro 23/12, empresa ficticia 4):
+// ENTRADA manual em dinheiro no caixa ("Recebimento faturamento
+// teste cargos Cliente Teste Cargos") + RECEBIMENTO formal da baixa
+// da conta, mesmo valor/caixa/dia e descricao do mesmo cliente.
+// Contar os dois dobrava entradas (400) e Caixa+Bancos (200+200)
+// contra receita/saldo de 200. A leitura reconhece o par de forma
+// estreita e idempotente: entrada manual sem referencia, formal com
+// referencia, mesmo valor e pelo menos 3 palavras significativas em
+// comum na descricao. Historico nao e apagado nem alterado; o manual
+// sai da apuracao e o formal conta uma vez, em dinheiro quando o
+// manual era dinheiro e o formal caiu em OUTRO/banco por placeholder.
+const TOKENS_GENERICOS_MOV = new Set(['recebimento','pagamento','cliente','logistica','mov','transp','armaz','conta','caixa','entrada','saida','para','com','sem','dos','das','pelo','pela','referente']);
+function tokensDescricaoMov(descricao){
+  return new Set(String(descricao||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').split(/[^a-z0-9]+/).filter(t => t.length >= 4 && !TOKENS_GENERICOS_MOV.has(t) && !/^\d+$/.test(t)));
+}
+function ehParDuplicadoMov(manual, formal){
+  if (!manual || !formal || manual === formal) return false;
+  if (!['ENTRADA','SUPRIMENTO'].includes(String(manual.tipo||'')) || manual.referencia) return false;
+  if (!['RECEBIMENTO','VENDA'].includes(String(formal.tipo||'')) || !formal.referencia) return false;
+  if (arred2(Number(manual.valor||0)) !== arred2(Number(formal.valor||0)) || !(Number(manual.valor||0) > 0)) return false;
+  if (manual.caixa_id && formal.caixa_id && Number(manual.caixa_id) !== Number(formal.caixa_id)) return false;
+  const a = tokensDescricaoMov(manual.descricao), b = tokensDescricaoMov(formal.descricao);
+  let comuns = 0; for (const t of a) if (b.has(t)) comuns++;
+  return comuns >= 3;
+}
+function deduplicarMovsDia(movs){
+  const ignorados = [];
+  const copias = new Map();
+  for (const formal of movs){
+    const manual = movs.find(m => !ignorados.includes(m) && ehParDuplicadoMov(m, formal));
+    if (!manual) continue;
+    ignorados.push(manual);
+    if (ehMeioDinheiro(manual.meio_pagamento) && !ehMeioDinheiro(formal.meio_pagamento)) copias.set(formal, { ...formal, meio_pagamento: 'DINHEIRO', conta_bancaria: false, duplicado_manual_ignorado_id: manual.id });
+  }
+  return { movimentos: movs.filter(m => !ignorados.includes(m)).map(m => copias.get(m) || m), duplicados_ignorados: ignorados.map(m => ({ id: m.id, tipo: m.tipo, valor: arred2(Number(m.valor||0)), descricao: m.descricao || '' })) };
+}
+
 // Apuração do dia do caixa: soma créditos e débitos de mov_caixa
 // (sem FECHAMENTO_CAIXA, que é a transferência e não um movimento).
 function apurarDiaCaixa(unidadeId, caixaId, dataStr){
-  const movs = daEmpresa(empresaDaUnidade(unidadeId), DB.mov_caixa || []).filter(m => m && Number(m.unidade_id||1)===Number(unidadeId||1) && (!caixaId || Number(m.caixa_id||0)===Number(caixaId)) && dataSP(m.created_at) === dataStr && String(m.tipo||'') !== 'FECHAMENTO_CAIXA');
+  const brutos = daEmpresa(empresaDaUnidade(unidadeId), DB.mov_caixa || []).filter(m => m && Number(m.unidade_id||1)===Number(unidadeId||1) && (!caixaId || Number(m.caixa_id||0)===Number(caixaId)) && dataSP(m.created_at) === dataStr && String(m.tipo||'') !== 'FECHAMENTO_CAIXA');
+  const { movimentos: movs, duplicados_ignorados } = deduplicarMovsDia(brutos);
   const porTipo = {};
   let creditos = 0, debitos = 0;
   for (const m of movs){
@@ -14255,7 +14382,7 @@ function apurarDiaCaixa(unidadeId, caixaId, dataStr){
     porTipo[m.tipo] = arred2((porTipo[m.tipo]||0) + v);
     if (m.natureza === 'CREDITO') creditos = arred2(creditos + v); else debitos = arred2(debitos + v);
   }
-  return { movimentos: movs, porTipo, creditos, debitos, saldo: arred2(creditos - debitos) };
+  return { movimentos: movs, duplicados_ignorados, porTipo, creditos, debitos, saldo: arred2(creditos - debitos) };
 }
 
 // CMV do dia: soma qty × custo dos produtos das vendas concluídas.
@@ -14301,37 +14428,31 @@ function posicaoContabilDoDia(unidadeId, dataStr, movsDia){
 // vendas (PDV/comanda/emergencial) entram completas. Marca também
 // os lançamentos do site do dia como conciliados.
 function gerarLancamentosFechamento(unidadeId, dataStr, movsDia){
-  if (!DB.gestao_lancamentos_contabeis) return { criados: [], aviso: 'Lançamentos contábeis ainda não ativados neste servidor. Avise o suporte da plataforma.' };
-  const comp = String(dataStr).slice(0,7) + '-01';
+  if (!DB.gestao_lancamentos_contabeis) DB.gestao_lancamentos_contabeis = [];
+  const empresaId = empresaDaUnidade(unidadeId);
+  // Agregados antigos do fechamento sao cancelados (historico
+  // preservado): o livro diario agora e por fato, um lancamento
+  // automatico por movimento, sem contar o mesmo dinheiro duas vezes.
+  for (const l of daEmpresa(empresaId, DB.gestao_lancamentos_contabeis || [])){
+    if (l && l.origem === 'fechamento_tesouraria' && Number(l.unidade_id) === Number(unidadeId) && String(l.data_lancamento||'').slice(0,10) === dataStr && l.status !== 'cancelado'){ l.status = 'cancelado'; l.conciliado = false; l.atualizado_em = agora(); }
+  }
   const criados = [];
-  function lancar(categoria, descricao, contaDeb, contaCred, valor, tipo){
-    if (!valor || valor <= 0) return;
-    const l = { id: novoIdLegado('gestao_lancamentos_contabeis'), unidade_id: Number(unidadeId||1), competencia: comp, data_lancamento: dataStr, tipo: tipo||'receita', categoria, descricao, documento_ref: 'fechamento_' + dataStr, centro_custo: 'tesouraria', conta_financeira: contaCred, conta_debito: contaDeb, conta_credito: contaCred, valor: arred2(valor), status: 'confirmado', conciliado: true, origem: 'fechamento_tesouraria', usuario_id: 'fechamento_tesouraria', criado_em: agora(), atualizado_em: agora() };
-    DB.gestao_lancamentos_contabeis.push(carimbarEmpresa(empresaDaUnidade(unidadeId), l));
-    criados.push(l);
-  }
-  const soma = {};
   for (const m of movsDia){
-    const chave = String(m.tipo||'') + '|' + (ehMeioDinheiro(m.meio_pagamento) ? 'DINHEIRO' : 'BANCO') + '|' + (String(m.origem||'').toLowerCase() === 'site' ? 'site' : 'pdv');
-    soma[chave] = arred2((soma[chave]||0) + Number(m.valor||0));
+    if (String(m.origem || '').toLowerCase() === 'site') continue; // receita do site ja lancada na criacao do pedido
+    const r = lancarLivroDoMovCaixa(m);
+    if (r && !r.duplicado) criados.push(r.lancamento);
+    if (r && r.lancamento) { r.lancamento.conciliado = true; r.lancamento.atualizado_em = agora(); }
   }
-  const v = (tipo, meio, origem) => soma[tipo + '|' + meio + '|' + origem] || 0;
-  lancar('vendas', 'Vendas PDV em dinheiro — ' + dataStr, '1.1.01', '4.1.01', v('VENDA','DINHEIRO','pdv'), 'receita');
-  lancar('vendas', 'Vendas PDV Pix/cartão/transferência — ' + dataStr, '1.1.02', '4.1.01', v('VENDA','BANCO','pdv'), 'receita');
-  lancar('recebimentos', 'Recebimentos de contas em dinheiro — ' + dataStr, '1.1.01', '4.1.03', v('RECEBIMENTO','DINHEIRO','pdv'), 'receita');
-  lancar('recebimentos', 'Recebimentos de contas Pix/cartão/transferência — ' + dataStr, '1.1.02', '4.1.03', v('RECEBIMENTO','BANCO','pdv'), 'receita');
-  lancar('suprimentos', 'Suprimentos/entradas em dinheiro — ' + dataStr, '1.1.01', '2.1.08', v('ENTRADA','DINHEIRO','pdv') + v('SUPRIMENTO','DINHEIRO','pdv'), 'receita');
-  lancar('suprimentos', 'Suprimentos/entradas na conta — ' + dataStr, '1.1.02', '2.1.08', v('ENTRADA','BANCO','pdv') + v('SUPRIMENTO','BANCO','pdv'), 'receita');
-  lancar('pagamentos', 'Pagamentos de contas em dinheiro — ' + dataStr, '2.1.07', '1.1.01', v('PAGAMENTO','DINHEIRO','pdv'), 'despesa');
-  lancar('pagamentos', 'Pagamentos de contas Pix/cartão/transferência — ' + dataStr, '2.1.07', '1.1.02', v('PAGAMENTO','BANCO','pdv'), 'despesa');
-  lancar('pagamentos', 'Pagamentos a fornecedores em dinheiro — ' + dataStr, '2.1.01', '1.1.01', v('PAGAMENTO_FORNECEDOR','DINHEIRO','pdv'), 'despesa');
-  lancar('pagamentos', 'Pagamentos a fornecedores Pix/cartão/transferência — ' + dataStr, '2.1.01', '1.1.02', v('PAGAMENTO_FORNECEDOR','BANCO','pdv'), 'despesa');
-  lancar('saidas', 'Saídas/sangrias em dinheiro — ' + dataStr, '5.1.07', '1.1.01', v('SAIDA','DINHEIRO','pdv') + v('SANGRIA','DINHEIRO','pdv'), 'despesa');
-  lancar('estornos', 'Estornos/devoluções em dinheiro — ' + dataStr, '4.1.01', '1.1.01', v('ESTORNO','DINHEIRO','pdv') + v('DEVOLUCAO','DINHEIRO','pdv'), 'despesa');
-  lancar('estornos', 'Estornos/devoluções Pix/cartão/transferência — ' + dataStr, '4.1.01', '1.1.02', v('ESTORNO','BANCO','pdv') + v('DEVOLUCAO','BANCO','pdv'), 'despesa');
   const cmv = cmvDoDia(unidadeId, dataStr);
-  lancar('cmv', 'CMV das vendas do dia — ' + dataStr, '5.1.01', '1.1.04', cmv, 'despesa');
-  for (const l of daEmpresa(empresaDaUnidade(unidadeId), DB.gestao_lancamentos_contabeis || [])){
+  if (cmv > 0) {
+    const r = lancarLivroDiario({ empresa_id: empresaId, unidade_id: unidadeId, data: dataStr,
+      historico: 'CMV das vendas do dia — ' + dataStr, conta_debito: '5.1.01', conta_credito: '1.1.04',
+      valor: cmv, tipo: 'despesa', categoria: 'cmv', origem: 'livro_automatico',
+      referencia: 'cmv:' + unidadeId + ':' + dataStr, autor: 'fechamento_tesouraria', centro_custo: 'tesouraria', conciliado: true });
+    if (r && !r.duplicado) criados.push(r.lancamento);
+    if (r && r.lancamento) r.lancamento.conciliado = true;
+  }
+  for (const l of daEmpresa(empresaId, DB.gestao_lancamentos_contabeis || [])){
     if (l && l.origem === 'site' && Number(l.unidade_id) === Number(unidadeId) && String(l.data_lancamento||'').slice(0,10) === dataStr) l.conciliado = true;
   }
   return { criados };
@@ -14504,6 +14625,12 @@ app.post('/api/caixa/movimento', verificarEstado, (req, res) => {
     const aut = { id: nextId('autorizacoes'), codigo: 'AUT-' + Date.now(), tipo_acao: tipo.toLowerCase(), solicitante_id: req.body.funcionario_id || 2, dados_acao: { valor, descricao, caixa_id: cx.id, unidade_id: cx.unidade_id }, status: 'pendente', data_solicitacao: agora() };
     DB.autorizacoes.push(carimbarEmpresa(req, aut)); saveDB();
     return res.json({ autorizacao_pendente: true, autorizacao_id: aut.id });
+  }
+  // Entrada manual do mesmo fato ja baixado formalmente hoje nao
+  // entra de novo (era a segunda contagem do relatorio da tesouraria).
+  if (['ENTRADA','SUPRIMENTO'].includes(tipo)) {
+    const formalHoje = daEmpresa(req, DB.mov_caixa || []).find(m => m && dataSP(m.created_at) === hoje() && ehParDuplicadoMov({ tipo, valor, caixa_id: cx.id, descricao, referencia: null }, m));
+    if (formalHoje) return res.status(409).json({ sucesso: false, erro: 'Este recebimento já foi lançado no caixa pela baixa da conta (' + (formalHoje.referencia || formalHoje.tipo) + ') — entrada manual duplicada não foi gravada.' });
   }
   // Movimento manual é em dinheiro: soma/subtrai só o saldo do caixa.
   registrarMovCaixa({ unidade_id: cx.unidade_id, caixa_id: cx.id, tipo, valor, descricao, meio_pagamento: 'DINHEIRO', responsavel: (req.usuario && req.usuario.matricula) || req.body.matricula || '-', origem: 'caixa' });
@@ -19172,6 +19299,7 @@ app.post('/api/contabilidade/conta/pagar', (req, res) => {
   const c = daEmpresa(req, DB.contas || []).find(x => x.id == req.body.conta_id);
   if (!c) return res.status(404).json({ sucesso: false, erro: 'Conta não encontrada.' });
   if (['PAGO','RECEBIDO'].includes(String(c.status||'').toUpperCase())) return res.status(409).json({ sucesso: false, erro: 'Conta já baixada.' });
+  if (String(c.status||'').toUpperCase() === 'AGUARDANDO_CAIXA' && c.pedido_id) return res.status(409).json({ sucesso: false, erro: 'Conta já enviada ao caixa (pedido aguardando autenticação) — nenhum segundo pedido foi criado.' });
   if (!conferirVersaoRegistro(req, res, 'contas', c)) return;
   const tipo = String(c.tipo || req.body.tipo || 'PAGAR').toUpperCase();
   const ehPagar = tipo !== 'RECEBER';
@@ -19275,11 +19403,17 @@ app.post('/api/tesouraria/fechar', (req, res) => {
   const relatorioAnterior = daEmpresa(req, DB.relatorios_diarios || []).filter(r => r && Number(r.unidade_id||1) === unidadeId && String(r.data||'') < dataStr).sort((a,b) => String(b.data||'').localeCompare(String(a.data||'')))[0];
   const saldoInicial = relatorioAnterior ? Number(relatorioAnterior.saldo_final||0) : 0;
   const saldoFinal = arred2(Number(tes.saldo_atual||0));
+  // Saldo final em dinheiro e o da tesouraria; o total do dia
+  // (caixa + bancos) fecha a conta inicial + entradas - saidas.
+  const saldoInicialTotal = relatorioAnterior ? Number(relatorioAnterior.saldo_final_total != null ? relatorioAnterior.saldo_final_total : relatorioAnterior.saldo_final || 0) : 0;
+  const saldoFinalTotal = arred2(saldoInicialTotal + apuracao.saldo);
   const relatorio = {
     id: nextId('relatorios_diarios'), unidade_id: unidadeId, data: dataStr, tesouraria_id: tes.id,
-    totais: { entradas: apuracao.creditos, saidas: apuracao.debitos, saldo: apuracao.saldo, por_tipo: apuracao.porTipo, por_origem: porOrigem, fechamentos_caixa: arred2(daEmpresa(req, DB.mov_caixa || []).filter(m => m && String(m.tipo||'') === 'FECHAMENTO_CAIXA' && dataSP(m.created_at) === dataStr).reduce((s,m) => s + Number(m.valor||0), 0)) },
+    totais: { entradas: apuracao.creditos, saidas: apuracao.debitos, saldo: apuracao.saldo, por_tipo: apuracao.porTipo, por_origem: porOrigem, duplicados_ignorados: apuracao.duplicados_ignorados || [], fechamentos_caixa: arred2(daEmpresa(req, DB.mov_caixa || []).filter(m => m && String(m.tipo||'') === 'FECHAMENTO_CAIXA' && dataSP(m.created_at) === dataStr).reduce((s,m) => s + Number(m.valor||0), 0)) },
     saldo_inicial: saldoInicial, saldo_final: saldoFinal,
+    saldo_inicial_total: saldoInicialTotal, saldo_final_total: saldoFinalTotal,
     posicao_contabil: posicao,
+    movimentos: movsDia.map(m => ({ id: m.id, tipo: m.tipo, natureza: m.natureza, descricao: m.descricao, valor: arred2(Number(m.valor||0)), meio_pagamento: m.meio_pagamento || null, referencia: m.referencia || null, responsavel: m.responsavel || null, horario: horaSegSP(m.created_at), criado_em: m.created_at })),
     criado_em: agora()
   };
   const relatorioHoje = (DB.relatorios_diarios || []).find(r => r && Number(r.unidade_id || 1) === unidadeId && String(r.data || '') === dataStr);
@@ -19290,7 +19424,7 @@ app.post('/api/tesouraria/fechar', (req, res) => {
   tes.status = 'fechada'; tes.fechada_por = req.body.funcionario_id || 1; tes.fechada_em = agora();
   tes.saldo_final = saldoFinal;
   saveDB();
-  res.json({ sucesso: true, mensagem: 'Tesouraria fechada! Dia encerrado.', versao_registro: avancarVersaoRegistro(req, 'tesouraria', tes.id), relatorio: { id: relatorio.id, data: dataStr, totais: relatorio.totais, saldo_inicial: saldoInicial, saldo_final: saldoFinal, posicao_contabil: posicao, lancamentos_gerados: lanc.criados.length, movimentos: movsDia.map(m => ({ id: m.id, data: dataSP(m.created_at), horario: horaSegSP(m.created_at), numero: m.id, valor: m.valor, tipo: m.tipo, natureza: m.natureza, descricao: m.descricao })) }, aviso: lanc.aviso || null });
+  res.json({ sucesso: true, mensagem: 'Tesouraria fechada! Dia encerrado.', versao_registro: avancarVersaoRegistro(req, 'tesouraria', tes.id), relatorio: { id: relatorio.id, data: dataStr, totais: relatorio.totais, saldo_inicial: saldoInicial, saldo_final: saldoFinal, saldo_inicial_total: saldoInicialTotal, saldo_final_total: saldoFinalTotal, posicao_contabil: posicao, lancamentos_gerados: lanc.criados.length, movimentos: movsDia.map(m => ({ id: m.id, data: dataSP(m.created_at), horario: horaSegSP(m.created_at), numero: m.id, valor: m.valor, tipo: m.tipo, natureza: m.natureza, descricao: m.descricao })) }, aviso: lanc.aviso || null });
 });
 
 // ===== NOTAS FISCAIS =====
@@ -25967,6 +26101,74 @@ app.get('/api/contabilidade/lancamentos', (req, res) => {
   const movs = daEmpresa(req, DB.mov_caixa || []).filter(m => dataSP(m.created_at) === data);
   const lancamentos = daEmpresa(req, DB.gestao_lancamentos_contabeis || []).filter(l => String(l.data_lancamento||'').slice(0,10) === data);
   res.json({ data, tesouraria_aberta: !!(tes && tes.status === 'aberta'), movimentos: movs.slice().reverse(), lancamentos: lancamentos.slice().reverse(), aviso_tesouraria_aberta: (tes && tes.status === 'aberta') ? 'tesouraria aberta — lançamento só pelo fechamento' : null });
+});
+
+
+// ===== LIVRO DIARIO: automatico por fato + manual com permissao =====
+app.get('/api/livro-diario', (req, res) => {
+  if (!podeLivroDiario(req)) return res.status(403).json({ sucesso: false, erro: 'Livro diário: somente administrador, financeiro e gerente.' });
+  const de = String(req.query.de || req.query.data || hoje()).slice(0, 10);
+  const ate = String(req.query.ate || req.query.data || de).slice(0, 10);
+  const conta = String(req.query.conta || '').trim();
+  const origem = String(req.query.origem || '').trim();
+  let lista = daEmpresa(req, DB.gestao_lancamentos_contabeis || []).filter(l => {
+    const d = String(l.data_lancamento || '').slice(0, 10);
+    if (d < de || d > ate) return false;
+    if (conta && l.conta_debito !== conta && l.conta_credito !== conta) return false;
+    if (origem && String(l.origem || '') !== origem) return false;
+    return true;
+  }).sort((a, b) => String(a.criado_em || a.data_lancamento).localeCompare(String(b.criado_em || b.data_lancamento)));
+  const validos = lista.filter(l => l.status !== 'cancelado' && l.status !== 'rascunho');
+  const total = arred2(validos.reduce((s2, l) => s2 + Number(l.valor || 0), 0));
+  res.json({ sucesso: true, de, ate, contas: CONTAS_CONTABEIS_LIVRO.map(c => ({ codigo: c[0], nome: c[1] })),
+    lancamentos: lista.slice(-500), totais: { debito: total, credito: total, quantidade: validos.length, equilibrado: true },
+    regra: 'Lançamento automático por fato financeiro, uma vez por fato; manual só ADM/financeiro/gerente, marcado como manual.' });
+});
+app.post('/api/livro-diario/manual', verificarEstado, (req, res) => {
+  if (!podeLivroDiario(req)) return res.status(403).json({ sucesso: false, erro: 'Lançamento manual no livro diário: somente administrador, financeiro e gerente.' });
+  const autor = funcionarioERP(req);
+  if (!autor || String(autor.matricula).toUpperCase() !== String(req.usuario.matricula || '').toUpperCase())
+    return res.status(403).json({ sucesso: false, erro: 'Confirme com a sua senha para lançar manualmente no livro diário.' });
+  const b = req.body || {};
+  const data = String(b.data || b.data_lancamento || hoje()).slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(data) || isNaN(new Date(data + 'T12:00:00'))) return res.status(400).json({ sucesso: false, erro: 'Data do lançamento inválida.' });
+  const deb = String(b.conta_debito || '').trim(), cred = String(b.conta_credito || '').trim();
+  if (!CODIGOS_CONTAS_LIVRO.has(deb) || !CODIGOS_CONTAS_LIVRO.has(cred)) return res.status(400).json({ sucesso: false, erro: 'Conta de débito/crédito não existe no plano de contas.' });
+  if (deb === cred) return res.status(400).json({ sucesso: false, erro: 'Conta de débito e de crédito precisam ser diferentes.' });
+  const valorMov = numeroFlexivel(b.valor);
+  if (valorMov.erro || !valorMov.presente || !(valorMov.valor > 0) || valorMov.valor > VALOR_MAX) return res.status(400).json({ sucesso: false, erro: 'Valor inválido — informe valor positivo até ' + VALOR_MAX.toLocaleString('pt-BR') + '.' });
+  const historico = String(b.historico || b.descricao || '').trim();
+  if (historico.length < 3) return res.status(400).json({ sucesso: false, erro: 'Histórico do lançamento é obrigatório.' });
+  const referencia = b.referencia ? String(b.referencia).trim().slice(0, 160) : null;
+  if (referencia) {
+    const dup = daEmpresa(req, DB.gestao_lancamentos_contabeis || []).find(l => l && String(l.documento_ref || '') === referencia && l.status !== 'cancelado');
+    if (dup) return res.status(409).json({ sucesso: false, erro: 'Já existe lançamento com esta referência (' + (dup.origem || 'livro') + ') — manual duplicado não foi gravado.', lancamento_id: dup.id });
+  }
+  const r = lancarLivroDiario({ empresa_id: empresaIdDe(req), unidade_id: Number(b.unidade_id || req.usuario.unidade_id || 1),
+    data, historico, conta_debito: deb, conta_credito: cred, valor: valorMov.valor,
+    tipo: ['receita','despesa'].includes(String(b.tipo || '')) ? b.tipo : 'manual', categoria: 'manual',
+    origem: 'manual', referencia, autor: autor.matricula, centro_custo: 'livro_diario' });
+  if (!r) return res.status(400).json({ sucesso: false, erro: 'Lançamento inválido.' });
+  saveDB();
+  res.json({ sucesso: true, lancamento: r.lancamento, manual: true, mensagem: 'Lançamento manual gravado no livro diário (débito = crédito).' });
+});
+app.post('/api/livro-diario/:id/estorno', verificarEstado, (req, res) => {
+  if (!podeLivroDiario(req)) return res.status(403).json({ sucesso: false, erro: 'Estorno no livro diário: somente administrador, financeiro e gerente.' });
+  const autor = funcionarioERP(req);
+  if (!autor || String(autor.matricula).toUpperCase() !== String(req.usuario.matricula || '').toUpperCase())
+    return res.status(403).json({ sucesso: false, erro: 'Confirme com a sua senha para estornar.' });
+  const original = daEmpresa(req, DB.gestao_lancamentos_contabeis || []).find(l => String(l.id) === String(req.params.id));
+  if (!original) return res.status(404).json({ sucesso: false, erro: 'Lançamento não encontrado.' });
+  if (original.status === 'cancelado') return res.status(409).json({ sucesso: false, erro: 'Lançamento cancelado não se estorna.' });
+  const motivo = String((req.body || {}).motivo || '').trim();
+  if (motivo.length < 3) return res.status(400).json({ sucesso: false, erro: 'Informe o motivo do estorno.' });
+  const r = lancarLivroDiario({ empresa_id: empresaIdDe(req), unidade_id: original.unidade_id, data: hoje(),
+    historico: 'Estorno do lançamento ' + original.id + ': ' + motivo, conta_debito: original.conta_credito,
+    conta_credito: original.conta_debito, valor: original.valor, tipo: original.tipo, categoria: 'estorno',
+    origem: 'estorno', referencia: 'estorno:' + original.id, autor: autor.matricula, centro_custo: 'livro_diario' });
+  if (r && r.duplicado) return res.status(409).json({ sucesso: false, erro: 'Este lançamento já foi estornado.', lancamento_id: r.lancamento.id });
+  saveDB();
+  res.json({ sucesso: true, lancamento: r.lancamento, original_id: original.id, mensagem: 'Estorno lançado ligado ao original, sem apagar o histórico.' });
 });
 
 // ===== CRM — ATIVIDADES COM LINHA DO TEMPO =====
