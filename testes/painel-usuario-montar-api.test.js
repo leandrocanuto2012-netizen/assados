@@ -106,7 +106,7 @@ async function criarUsuario(tokenAdm, empresa, matricula, role, nivel) {
 before(async () => { porta = await portaFree(); await subir(); });
 after(async () => { await parar(); fs.rmSync(DIR, { recursive: true, force: true }); });
 
-test('front: botao Montar meu painel, restaurar/cancelar, vazio honesto, ADM padrao, 18 segmentos', () => {
+test('front: botao Montar meu painel, restaurar/cancelar, vazio honesto, ADM padrao, 19 segmentos', () => {
   const html = fs.readFileSync(path.join(RAIZ, 'public', 'dashboard.html'), 'utf8');
   // Botao claro no dashboard do usuario e editor em Configuracoes.
   assert.match(html, /Montar meu painel<\/button>/);
@@ -127,13 +127,13 @@ test('front: botao Montar meu painel, restaurar/cancelar, vazio honesto, ADM pad
   assert.match(html, /if\(!ehAdminAtual\(\) && !\(currentUser && currentUser\.master\) && Array\.isArray\(prefs\?\.atalhos_visiveis\)\)/);
   // Editor so para nao-ADM em Configuracoes; ADM ve a tela dele.
   assert.match(html, /if\(!ehAdminAtual\(\)\)\{\s*const editor = await htmlEditorAtalhosConfiguracoes\(\);/);
-  // Matriz 18 segmentos: montar painel nao tem trava de segmento; o
+  // Matriz 19 segmentos: montar painel nao tem trava de segmento; o
   // catalogo e que e pertinente ao segmento/cargo de cada um.
   const srv = fs.readFileSync(path.join(RAIZ, 'server-supabase.js'), 'utf8');
   const iniSeg = srv.indexOf('const SEGMENTOS_EMPRESA');
   const blocoSeg = srv.slice(iniSeg, srv.indexOf('};', iniSeg));
   const segmentos = [...blocoSeg.matchAll(/^\s{2}(\w+):/gm)].map(m => m[1]);
-  assert.equal(segmentos.length, 18, '18 segmentos: ' + segmentos.join(','));
+  assert.equal(segmentos.length, 19, '19 segmentos: ' + segmentos.join(','));
   assert.ok(!/segmento/i.test(html.slice(html.indexOf('function htmlMontarMeuPainel'), html.indexOf('function htmlPlanoFundoUsuario'))), 'editor sem trava de segmento');
 });
 

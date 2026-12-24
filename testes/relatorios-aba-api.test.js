@@ -67,7 +67,7 @@ test('guia Relatorios no menu, fluxo tipo-periodo-formato, sem substituir existe
   assert.match(dash, /MODULOS_UNIVERSAIS = \[[^\]]*'relatorios'/);
 });
 
-test('matriz 18 segmentos: aba em todos, tipos pertinentes sem vazar', async () => {
+test('matriz 19 segmentos: aba em todos, tipos pertinentes sem vazar', async () => {
   const segmentos = ['acougue','mercearia','padaria','restaurante','vestuario','autopecas','farmacia','papelaria','eletronicos','moveis','pizzaria','hospital','seguranca_corporativa','igrejas','condominios','imobiliaria','logistica_armazens','geral'];
   const alimentacao = ['acougue','mercearia','padaria','restaurante','pizzaria'];
   // Matriz completa a partir da definicao real do servidor (cadastro

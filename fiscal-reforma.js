@@ -71,6 +71,7 @@ const SEGMENTO_FISCAL = {
   condominios:{ categoria: 'imoveis', cnaes: ['8112-5/00', '6822-6/00'] },
   imobiliaria:{ categoria: 'imoveis', cnaes: ['6821-8/01', '6822-6/00'] },
   logistica_armazens:{ categoria: 'padrao', cnaes: ['5211-7/01', '4930-2/02'] },
+  educacao:   { categoria: 'educacao', cnaes: ['8511-2/00', '8512-1/00', '8513-9/00'] },
   geral:      { categoria: 'padrao', cnaes: [] }
 };
 const SEGMENTOS = Object.keys(SEGMENTO_FISCAL);

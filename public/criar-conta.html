@@ -95,8 +95,19 @@ input:focus,select:focus{border-color:#d4a72c;box-shadow:0 0 0 3px rgba(212,167,
       <option value="condominios">Condomínios</option>
       <option value="imobiliaria">Imobiliária</option>
       <option value="logistica_armazens">Logística e Armazéns</option>
+      <option value="educacao">Educação — creche ao 9º ano (grátis)</option>
       <option value="geral">Comércio em Geral</option>
     </select>
+    <div id="educacaoOpcoes" style="display:none">
+      <label for="educacaoTipo">Escola pública ou particular? (o ADM decide já no começo)</label>
+      <select id="educacaoTipo">
+        <option value="particular">Particular — com mensalidade/carnê</option>
+        <option value="publica">Pública — sem mensalidade, com prestação de contas</option>
+      </select>
+      <label>Quantas séries a escola tem? (creche ao 9º ano — monta as turmas base)</label>
+      <div id="educacaoSeries" style="display:flex;flex-wrap:wrap;gap:8px;margin:6px 0"></div>
+      <div class="hint">Educação livre e grátis: sem mensalidade do sistema e sem bloqueio por trial. Dá para ajustar tipo/séries depois sem apagar aluno ou turma.</div>
+    </div>
     <label for="senha2">Confirmar senha</label>
     <input id="senha2" type="password" placeholder="Repita a senha" autocomplete="new-password">
     <button class="btn-entrar" id="btnCriar" type="submit">Participe do piloto grátis</button>
@@ -113,6 +124,15 @@ input:focus,select:focus{border-color:#d4a72c;box-shadow:0 0 0 3px rgba(212,167,
 <script>
 // Nenhum plano pré-marcado: a escolha é do cliente (neutro = decidir depois).
 document.getElementById('plano').value = '';
+var SERIES_EDU = ['Creche','Berçário','Maternal','Pré-escola','Jardim','1º ano','2º ano','3º ano','4º ano','5º ano','6º ano','7º ano','8º ano','9º ano'];
+document.getElementById('educacaoSeries').innerHTML = SERIES_EDU.map(function (serie) {
+  return '<label style="display:inline-flex;gap:4px;align-items:center;border:1px solid #ccc;border-radius:999px;padding:4px 10px"><input type="checkbox" class="edu-serie" value="' + serie + '" checked> ' + serie + '</label>';
+}).join('');
+function atualizarEducacao() {
+  document.getElementById('educacaoOpcoes').style.display = document.getElementById('segmento').value === 'educacao' ? '' : 'none';
+}
+document.getElementById('segmento').addEventListener('change', atualizarEducacao);
+atualizarEducacao();
 document.getElementById('formCadastro').addEventListener('submit', async function (ev) {
   ev.preventDefault();
   var err = document.getElementById('error');
@@ -127,7 +147,10 @@ document.getElementById('formCadastro').addEventListener('submit', async functio
     matricula: document.getElementById('matricula').value.trim(),
     senha: document.getElementById('senha').value,
     plano: document.getElementById('plano').value || undefined,
-    segmento: document.getElementById('segmento').value || undefined
+    segmento: document.getElementById('segmento').value || undefined,
+    educacao_tipo: document.getElementById('segmento').value === 'educacao' ? document.getElementById('educacaoTipo').value : undefined,
+    educacao_series: document.getElementById('segmento').value === 'educacao'
+      ? Array.prototype.map.call(document.querySelectorAll('.edu-serie:checked'), function (el) { return el.value; }) : undefined
   };
   var senha2 = document.getElementById('senha2').value;
   if (dados.nome_empresa.length < 2) { err.textContent = 'Informe o nome da empresa.'; return; }

@@ -2497,6 +2497,14 @@ function lerEstadoAssinaturaSalvo(empresaId) {
 }
 function assinaturaDaEmpresa(empresa) {
   const salvo = lerEstadoAssinaturaSalvo(empresa.id);
+  // Educacao livre/gratis (decisao Leandro 24/12/2026): segmento
+  // educacao nunca bloqueia por trial/assinatura e nao perde dado.
+  let segmentoEmpresaAssinatura = '';
+  try { segmentoEmpresaAssinatura = String(configSistema('empresa_segmento', empresa.id) || empresa.segmento || '').trim(); } catch (e) {}
+  if (segmentoEmpresaAssinatura === 'educacao') {
+    const estadoLivre = assinatura.estadoAssinatura({ empresa_id: empresa.id, plano: null, trial_ate: null, vencimento: null, isenta: true, hoje: hoje() });
+    return { salvo, estado: estadoLivre, plano: null, vencimento: null, isenta: true, educacao_livre: true };
+  }
   const plano = salvo.plano || assinatura.normalizarPlano(empresa.plano);
   const vencimento = salvo.vencimento || assinatura.dataValidaISO(empresa.assinatura_vencimento);
   const isenta = salvo.isenta || empresa.assinatura_isenta === true;
@@ -2531,7 +2539,7 @@ function resumoAssinatura(empresa, usuario) {
     empresa_nome: empresa.nome || empresa.razao_social || ('Empresa ' + empresa.id),
     criado_em: empresa.criado_em || null,
     situacao: estado.situacao,
-    situacao_rotulo: ({ trial: 'Piloto grátis', ativa: 'Ativa', vencida: 'Vencida', bloqueada: 'Bloqueada', isenta: 'Isenta' })[estado.situacao] || estado.situacao,
+    situacao_rotulo: assinaturaDaEmpresa(empresa).educacao_livre ? 'Livre — Educação grátis' : (({ trial: 'Piloto grátis', ativa: 'Ativa', vencida: 'Vencida', bloqueada: 'Bloqueada', isenta: 'Isenta' })[estado.situacao] || estado.situacao),
     plano: estado.plano,
     plano_rotulo: info ? info.nome : null,
     // Sem precos na API e sem data/prazo do piloto: cobranca interna
@@ -2544,7 +2552,9 @@ function resumoAssinatura(empresa, usuario) {
     isenta: estado.situacao === 'isenta',
     isenta_manual: isenta,
     modo: ASSINATURA_MODO,
-    mensagem: estado.situacao === 'trial'
+    mensagem: assinaturaDaEmpresa(empresa).educacao_livre
+      ? 'Segmento Educação livre e grátis: sem mensalidade do sistema, sem bloqueio por trial.'
+      : estado.situacao === 'trial'
       ? 'Participe do piloto grátis.'
       : assinatura.mensagemSituacao(estado, ASSINATURA_MODO),
     eh_admin: ehAdminTotal(usuario),
@@ -5424,6 +5434,10 @@ app.get('/api/ponte-edras/diagnostico', async (req, res) => {
       // segmento; agregados sem nome de cliente/lote/pallet/endereco.
       logistica: segmentoEmpresa(empresa.id) === 'logistica_armazens'
         ? lerSegmentoNovo('logistica_armazens', empresa.id) : null,
+      educacao: segmentoEmpresa(empresa.id) === 'educacao'
+        ? lerSegmentoNovo('educacao', empresa.id) : null,
+      educacao_tipo: segmentoEmpresa(empresa.id) === 'educacao'
+        ? tipoEscolaEducacao(empresa.id, null) : null,
       // Tesouraria/caixas da propria empresa (saldo e status, sem
       // movimento individual) para o diagnostico refletir o caixa.
       tesouraria: {
@@ -6856,6 +6870,19 @@ const CARGOS_SEGMENTOS_NOVOS = {
     { nome: 'Corretor(a) de imóveis', salario_base: 2500, role: 'corretor-imobiliario', nivel_permissao: 3 },
     { nome: 'Assistente de locação', salario_base: 2200, role: 'assistente-locacao', nivel_permissao: 3 }
   ],
+  educacao: [
+    { nome: 'Diretor(a) escolar', salario_base: 6500, role: 'diretor-escolar', nivel_permissao: 5 },
+    { nome: 'Coordenador(a) pedagógico(a)', salario_base: 5200, role: 'coordenador-pedagogico', nivel_permissao: 5 },
+    { nome: 'Secretaria escolar', salario_base: 2800, role: 'secretaria-escolar', nivel_permissao: 3 },
+    { nome: 'Professor(a)', salario_base: 3800, role: 'professor', nivel_permissao: 3 },
+    { nome: 'Auxiliar / monitor(a) escolar', salario_base: 2200, role: 'auxiliar-escolar', nivel_permissao: 2 },
+    { nome: 'Orientador(a) educacional', salario_base: 4500, role: 'orientador-educacional', nivel_permissao: 4 },
+    { nome: 'Bibliotecário(a)', salario_base: 3000, role: 'bibliotecario', nivel_permissao: 3 },
+    { nome: 'Merendeira(o)', salario_base: 2200, role: 'merendeira', nivel_permissao: 2 },
+    { nome: 'Motorista escolar', salario_base: 3200, role: 'motorista-escolar', nivel_permissao: 2 },
+    { nome: 'Aluno(a)', salario_base: 0, role: 'aluno', nivel_permissao: 1 },
+    { nome: 'Responsável (pai/mãe)', salario_base: 0, role: 'responsavel', nivel_permissao: 1 }
+  ],
   logistica_armazens: [
     { nome: 'Gerente de logística', salario_base: 5500, role: 'gerente', nivel_permissao: 5 },
     { nome: 'Operador(a) logístico(a)', salario_base: 2600, role: 'operador-logistico', nivel_permissao: 3 },
@@ -6949,6 +6976,12 @@ app.post('/api/cadastro-empresa', async (req, res) => {
   // Limite por IP só depois de validar os campos: corrigir formulário
   // inválido não queima a cota nem trava o cadastro legítimo por 1h.
   const segmentoEscolhidoPre = String(b.segmento || '').trim();
+  const educacaoTipoPre = String(b.educacao_tipo || '').trim().toLowerCase();
+  if (segmentoEscolhidoPre === 'educacao' && educacaoTipoPre && !['particular', 'publica'].includes(educacaoTipoPre)) return res.status(400).json({ sucesso: false, erro: 'Tipo de escola inválido: particular ou pública.' });
+  const educacaoSeriesPre = segmentoEscolhidoPre === 'educacao'
+    ? (Array.isArray(b.educacao_series) ? b.educacao_series : String(b.educacao_series || '').split(/[,;]/)).map(x => String(x || '').trim()).filter(Boolean) : [];
+  if (segmentoEscolhidoPre === 'educacao' && educacaoSeriesPre.some(x => !SERIES_EDUCACAO.some(serie => serie.toLowerCase() === x.toLowerCase())))
+    return res.status(400).json({ sucesso: false, erro: 'Séries da Educação vão da creche ao 9º ano nesta versão.' });
   if (segmentoEscolhidoPre && !SEGMENTOS_EMPRESA[segmentoEscolhidoPre]) return res.status(400).json({ sucesso: false, erro: 'Segmento inválido.' });
   DB.empresas = DB.empresas || [];
   DB.unidades = DB.unidades || [];
@@ -7185,6 +7218,12 @@ app.post('/api/cadastro-empresa', async (req, res) => {
   }
   if (segmentoEscolhido) {
     salvarConfigSistema('empresa_segmento', segmentoEscolhido, empresa.id);
+    if (segmentoEscolhido === 'educacao') {
+      salvarConfigSistema('educacao_tipo', educacaoTipoPre || 'particular', empresa.id);
+      const seriesEscolhidas = educacaoSeriesPre.length ? SERIES_EDUCACAO.filter(serie => educacaoSeriesPre.some(x => x.toLowerCase() === serie.toLowerCase())) : SERIES_EDUCACAO.slice();
+      salvarConfigSistema('educacao_series', JSON.stringify(seriesEscolhidas), empresa.id);
+      montarTurmasBaseEducacao(empresa.id, seriesEscolhidas);
+    }
     if (segmentoEscolhido === 'seguranca_corporativa') garantirCargosSegurancaCorporativa(empresa.id);
     garantirCargosSegmentoNovo(empresa.id, segmentoEscolhido);
   }
@@ -15467,10 +15506,11 @@ const SEGMENTOS_NOVOS_COLECOES = {
   moveis: ['entregas_montagem', 'projetos_ambientes'],
   pizzaria: ['sabores_pizzas', 'entregadores'],
   geral: ['servicos_geral', 'encomendas_geral'],
+  educacao: ['configuracao_escola','alunos','responsaveis','matriculas','turmas','grade_horarios','calendario_eventos','documentos_secretaria','ocorrencias','diario_classe','frequencias','notas','comunicados','conteudos_tarefas','biblioteca_acervo','biblioteca_emprestimos','orientacao_acompanhamentos','laboratorios','reservas_laboratorio','aulas_diferenciadas','merenda_cardapios','transporte_rotas','transporte_embarques','mensalidades','bolsas_descontos','prestacao_contas'],
   logistica_armazens: ['armazem_seco', 'frio_sensivel', 'regulatorio_sanitario', 'transporte_regulatorio', 'simulacoes_armazenamento', 'simulacoes_frete', 'tipos_cobranca_movimentacao', 'cobrancas_movimentacao', 'conferencias_estoque', 'inventarios_estoque', 'etiquetas_entrada', 'notas_movimentacao', 'conferencias_saida', 'faturamentos_cliente']
 };
 /* Prefixo dos modulos tipicos por segmento (liberacao do master vale). */
-const PREFIXO_MODULOS_SEGMENTO = { igrejas: 'ig-', condominios: 'cond-', imobiliaria: 'imob-', hospital: 'hosp-', farmacia: 'far-', vestuario: 'ves-', acougue: 'aco-', mercearia: 'mer-', padaria: 'pad-', restaurante: 'res-', autopecas: 'aut-', papelaria: 'pap-', eletronicos: 'ele-', moveis: 'mov-', pizzaria: 'piz-', geral: 'ger-', logistica_armazens: 'logarm-' };
+const PREFIXO_MODULOS_SEGMENTO = { igrejas: 'ig-', condominios: 'cond-', imobiliaria: 'imob-', hospital: 'hosp-', farmacia: 'far-', vestuario: 'ves-', acougue: 'aco-', mercearia: 'mer-', padaria: 'pad-', restaurante: 'res-', autopecas: 'aut-', papelaria: 'pap-', eletronicos: 'ele-', moveis: 'mov-', pizzaria: 'piz-', geral: 'ger-', logistica_armazens: 'logarm-', educacao: 'edu-' };
 function lerSegmentoNovo(segmento, empresaId) {
   const dados = lerJSONConfig('segmento_' + segmento, {}, empresaId);
   const saida = {};
@@ -15832,6 +15872,441 @@ function validarRegistroLogisticaArmazens(colecao, registro, existentes, dados, 
   }
   return null;
 }
+/* Educacao creche ao 9o ano (24/12/2026): publica e particular, livre.
+   Dado de menor protegido: permissao por colecao E filtro por linha no
+   servidor — professor so turmas dele, aluno so ele, responsavel so
+   filhos vinculados. Vinculo pelo banco: turma.professor_matricula,
+   aluno.matricula_acesso, aluno.responsavel_matriculas (lista) ou
+   responsavel com matricula_acesso e aluno.responsavel_ids. */
+const SERIES_EDUCACAO = ['Creche','Berçário','Maternal','Pré-escola','Jardim','1º ano','2º ano','3º ano','4º ano','5º ano','6º ano','7º ano','8º ano','9º ano'];
+function tipoEscolaEducacao(empresaId, dados){
+  let tipo='';
+  try { tipo=String(configSistema('educacao_tipo', empresaId)||'').trim().toLowerCase(); } catch(e){}
+  if(!tipo && dados && Array.isArray(dados.configuracao_escola) && dados.configuracao_escola[0]) tipo=String(dados.configuracao_escola[0].tipo_escola||'').trim().toLowerCase();
+  return tipo==='publica' ? 'publica' : 'particular';
+}
+
+function seriesEscolaEducacao(empresaId, dados){
+  let lista=[];
+  try { const bruto=configSistema('educacao_series', empresaId); lista=Array.isArray(bruto)?bruto:JSON.parse(bruto||'[]'); } catch(e){}
+  if(!Array.isArray(lista)||!lista.length){
+    const cfg=dados&&Array.isArray(dados.configuracao_escola)&&dados.configuracao_escola[0];
+    if(cfg) lista=String(cfg.series||cfg.series_lista||'').split(/[,;]/).map(x=>x.trim()).filter(Boolean);
+  }
+  const norm=v=>String(v||'').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  return SERIES_EDUCACAO.filter(serie=>lista.some(x=>norm(x)===norm(serie)));
+}
+function montarTurmasBaseEducacao(empresaId, series){
+  const dados=lerSegmentoNovo('educacao', empresaId);
+  dados.turmas=dados.turmas||[];
+  const ano=String(new Date().getFullYear());
+  for(const serie of series||[]){
+    const existe=dados.turmas.some(t=>String(t.serie||'').toLowerCase()===serie.toLowerCase()&&String(t.ano_letivo||ano)===ano);
+    if(!existe) dados.turmas.push({id:'turma-base-'+serie.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-')+'-'+ano,
+      nome:serie+' — A', serie, ano_letivo:ano, turno:'Manhã', sala:'', capacidade:30, professor_matricula:'', origem:'base_cadastro'});
+  }
+  salvarJSONConfig('segmento_educacao', dados, empresaId);
+  return dados;
+}
+function roleEducacao(req){ return String((req.usuario&&(req.usuario.role||req.usuario.cargo))||'').trim().toLowerCase(); }
+function matriculaEducacao(req){ return String((req.usuario&&req.usuario.matricula)||'').trim().toLowerCase(); }
+const EDU_LEITURA = {
+  'diretor-escolar': null, 'coordenador-pedagogico': ['configuracao_escola','alunos','responsaveis','matriculas','turmas','grade_horarios','calendario_eventos','documentos_secretaria','ocorrencias','diario_classe','frequencias','notas','comunicados','biblioteca_acervo','biblioteca_emprestimos','orientacao_acompanhamentos','laboratorios','reservas_laboratorio','aulas_diferenciadas','merenda_cardapios','transporte_rotas','transporte_embarques'],
+  'secretaria-escolar': ['configuracao_escola','alunos','responsaveis','matriculas','turmas','grade_horarios','calendario_eventos','documentos_secretaria','ocorrencias','comunicados','conteudos_tarefas','biblioteca_acervo','biblioteca_emprestimos','transporte_rotas'],
+  professor: ['alunos','responsaveis','turmas','grade_horarios','calendario_eventos','diario_classe','frequencias','notas','comunicados','conteudos_tarefas','biblioteca_acervo','laboratorios','reservas_laboratorio','aulas_diferenciadas','ocorrencias'],
+  'auxiliar-escolar': ['alunos','turmas','calendario_eventos','frequencias','merenda_cardapios','transporte_rotas','transporte_embarques','comunicados'],
+  'orientador-educacional': ['alunos','responsaveis','matriculas','turmas','calendario_eventos','ocorrencias','frequencias','notas','comunicados','orientacao_acompanhamentos','aulas_diferenciadas'],
+  bibliotecario: ['alunos','responsaveis','turmas','calendario_eventos','biblioteca_acervo','biblioteca_emprestimos','comunicados'],
+  merendeira: ['calendario_eventos','merenda_cardapios','comunicados'],
+  'motorista-escolar': ['alunos','turmas','calendario_eventos','transporte_rotas','transporte_embarques','comunicados'],
+  financeiro: ['configuracao_escola','alunos','responsaveis','matriculas','turmas','calendario_eventos','mensalidades','bolsas_descontos','prestacao_contas'],
+  aluno: ['configuracao_escola','alunos','responsaveis','matriculas','turmas','grade_horarios','calendario_eventos','documentos_secretaria','diario_classe','frequencias','notas','comunicados','conteudos_tarefas','biblioteca_acervo','biblioteca_emprestimos','aulas_diferenciadas','merenda_cardapios','transporte_rotas','transporte_embarques'],
+  responsavel: ['configuracao_escola','alunos','responsaveis','matriculas','turmas','grade_horarios','calendario_eventos','documentos_secretaria','diario_classe','frequencias','notas','comunicados','conteudos_tarefas','biblioteca_acervo','biblioteca_emprestimos','aulas_diferenciadas','merenda_cardapios','transporte_rotas','transporte_embarques','mensalidades','bolsas_descontos']
+};
+const EDU_ESCRITA = {
+  'diretor-escolar': null,
+  'coordenador-pedagogico': ['turmas','grade_horarios','calendario_eventos','documentos_secretaria','ocorrencias','diario_classe','frequencias','notas','comunicados','conteudos_tarefas','orientacao_acompanhamentos','laboratorios','reservas_laboratorio','aulas_diferenciadas','merenda_cardapios','transporte_rotas'],
+  'secretaria-escolar': ['alunos','responsaveis','matriculas','turmas','grade_horarios','calendario_eventos','documentos_secretaria','comunicados','ocorrencias','conteudos_tarefas'],
+  professor: ['diario_classe','frequencias','notas','ocorrencias','aulas_diferenciadas','reservas_laboratorio','conteudos_tarefas'],
+  'auxiliar-escolar': ['frequencias','transporte_embarques'],
+  'orientador-educacional': ['ocorrencias','orientacao_acompanhamentos','comunicados','aulas_diferenciadas'],
+  bibliotecario: ['biblioteca_acervo','biblioteca_emprestimos'],
+  merendeira: ['merenda_cardapios'],
+  'motorista-escolar': ['transporte_embarques'],
+  financeiro: ['mensalidades','bolsas_descontos','prestacao_contas'],
+  aluno: [], responsavel: []
+};
+function podeColecaoEducacao(req, colecao, escrita){
+  const u=req.usuario||{}; if(u.master===true||ehAdminTotal(u)) return true;
+  const role=roleEducacao(req);
+  if(role==='gerente') return true;
+  const mapa=escrita?EDU_ESCRITA:EDU_LEITURA;
+  if(!(role in mapa)) return false;
+  if(mapa[role]===null) return true;
+  return mapa[role].includes(colecao);
+}
+function listaIdsEducacao(v){ return String(v||'').split(/[,;\s]+/).map(x=>x.trim().toLowerCase()).filter(Boolean); }
+function turmasDoProfessorEducacao(req,dados){
+  const mat=matriculaEducacao(req), uid=String((req.usuario&&req.usuario.id)||'');
+  return (dados.turmas||[]).filter(t=>String(t.professor_matricula||'').trim().toLowerCase()===mat || (uid && String(t.professor_id||'')===uid));
+}
+function alunosVisiveisEducacao(req,dados){
+  const role=roleEducacao(req), mat=matriculaEducacao(req);
+  const alunos=dados.alunos||[];
+  if(req.usuario&&(req.usuario.master===true||ehAdminTotal(req.usuario))) return alunos;
+  if(['gerente','diretor-escolar','coordenador-pedagogico','secretaria-escolar','orientador-educacional','financeiro','bibliotecario'].includes(role)) return alunos;
+  if(role==='professor'||role==='auxiliar-escolar'||role==='motorista-escolar'){
+    const turmas=new Set(turmasDoProfessorEducacao(req,dados).map(t=>String(t.id)));
+    const matriculados=new Set((dados.matriculas||[]).filter(m=>turmas.has(String(m.turma_id))).map(m=>String(m.aluno_id)));
+    return alunos.filter(a=>turmas.has(String(a.turma_id||''))||matriculados.has(String(a.id)));
+  }
+  if(role==='aluno') return alunos.filter(a=>String(a.matricula_acesso||a.aluno_matricula||'').trim().toLowerCase()===mat||String(a.numero_matricula||'')===mat);
+  if(role==='responsavel'){
+    const resp=(dados.responsaveis||[]).filter(r=>String(r.matricula_acesso||r.responsavel_matricula||'').trim().toLowerCase()===mat);
+    const respIds=new Set(resp.map(r=>String(r.id).toLowerCase()));
+    return alunos.filter(a=>listaIdsEducacao(a.responsavel_matriculas||a.responsavel_matricula).includes(mat)
+      || listaIdsEducacao(a.responsavel_ids).some(id=>respIds.has(id)));
+  }
+  return [];
+}
+function filtrarDadosEducacao(req,dados){
+  const role=roleEducacao(req);
+  const alunosVis=alunosVisiveisEducacao(req,dados);
+  const alunoIds=new Set(alunosVis.map(a=>String(a.id)));
+  const turmasVis=new Set();
+  for(const a of alunosVis) if(a.turma_id) turmasVis.add(String(a.turma_id));
+  for(const m of (dados.matriculas||[])) if(alunoIds.has(String(m.aluno_id))) turmasVis.add(String(m.turma_id));
+  if(role==='professor') for(const t of turmasDoProfessorEducacao(req,dados)) turmasVis.add(String(t.id));
+  const amplo=req.usuario&&(req.usuario.master===true||ehAdminTotal(req.usuario))||['gerente','diretor-escolar','coordenador-pedagogico','secretaria-escolar','orientador-educacional','financeiro','bibliotecario'].includes(role);
+  const saudeOk=amplo&&role!=='financeiro'&&role!=='bibliotecario'||['professor','aluno','responsavel'].includes(role);
+  const porAluno=r=>amplo||alunoIds.has(String(r.aluno_id||''));
+  const porTurma=r=>amplo||!r.turma_id||turmasVis.has(String(r.turma_id));
+  const saida={};
+  for(const c of SEGMENTOS_NOVOS_COLECOES.educacao){
+    if(!podeColecaoEducacao(req,c,false)){ saida[c]=[]; continue; }
+    let lista=(dados[c]||[]).map(r=>({...r}));
+    if(!amplo){
+      if(c==='alunos') lista=lista.filter(r=>alunoIds.has(String(r.id)));
+      else if(c==='responsaveis'){
+        const respIds=new Set(); for(const a of alunosVis){ for(const id of listaIdsEducacao(a.responsavel_ids)) respIds.add(id); }
+        lista=lista.filter(r=>respIds.has(String(r.id).toLowerCase())||String(r.matricula_acesso||'').trim().toLowerCase()===matriculaEducacao(req)
+          || alunosVis.some(a=>listaIdsEducacao(a.responsavel_matriculas||a.responsavel_matricula).includes(String(r.matricula_acesso||'').trim().toLowerCase())));
+      }
+      else if(c==='turmas') lista=lista.filter(r=>turmasVis.has(String(r.id)));
+      else if(['matriculas','frequencias','notas','documentos_secretaria','ocorrencias','orientacao_acompanhamentos','biblioteca_emprestimos','transporte_embarques','mensalidades','bolsas_descontos'].includes(c)){
+        lista=lista.filter(porAluno);
+        if(c==='documentos_secretaria'&&['aluno','responsavel'].includes(role))
+          lista=lista.filter(r=>['sim','liberado','true'].includes(String(r.liberado||'').trim().toLowerCase()));
+      }
+      else if(['grade_horarios','diario_classe','aulas_diferenciadas','conteudos_tarefas','calendario_eventos'].includes(c)) lista=lista.filter(r=>porTurma(r)&&( !r.aluno_id||porAluno(r)));
+      else if(c==='comunicados') lista=lista.filter(r=>{ const dest=String(r.destino||'escola').toLowerCase(); return dest.includes('escola')||dest.includes('todos')||porTurma(r)||porAluno(r); });
+      else if(c==='reservas_laboratorio'&&role==='professor') lista=lista.filter(r=>String(r.professor_matricula||'').trim().toLowerCase()===matriculaEducacao(req)||porTurma(r));
+    }
+    if(c==='alunos'&&!saudeOk) for(const r of lista){ delete r.alergias; delete r.remedios; delete r.saude_observacoes; }
+    saida[c]=lista;
+  }
+  return saida;
+}
+function validarRegistroEducacao(colecao,registro,existentes,dados,req){
+  const norm=v=>String(v||'').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]/g,'');
+  const num=v=>{const n=Number(String(v==null?'':v).replace(/\.(?=\d{3}(\D|$))/g,'').replace(',','.'));return Number.isFinite(n)?n:NaN;};
+  const obrig=(campos)=>{for(const c of campos) if(!String(registro[c]==null?'':registro[c]).trim()) return 'Informe '+c+' para registrar.'; return null;};
+  const datas=['nascimento','data','data_inicio','data_fim','inicio','vencimento','emissao','devolucao_prevista','devolucao'];
+  for(const c of datas){ const v=String(registro[c]||'').trim(); if(v&&!dataISOValida(v)) return 'Data inválida em '+c+': use AAAA-MM-DD.'; }
+  for(const c of ['valor','valor_mensalidade','desconto','custo_total','quantidade_consumo','alunos_atendidos','capacidade','percentual_bolsa']){
+    if(registro[c]!==undefined&&String(registro[c]).trim()!==''){ const n=num(registro[c]); if(!(n>=0)||n>1000000000) return 'Valor inválido em '+c+': sem negativo nem absurdo.'; registro[c]=n; }
+  }
+  const dup=(campos,rotulo)=>{ if(!campos.every(c=>norm(registro[c]))) return null;
+    return (existentes||[]).some(r=>String(r.id)!==String(registro.id||'')&&campos.every(c=>norm(r[c])===norm(registro[c]))) ? rotulo+' já cadastrado nesta escola. Edite o registro existente.' : null; };
+  const tipo=tipoEscolaEducacao(empresaIdDe(req),dados);
+  const role=roleEducacao(req);
+  const alunoExiste=id=>(dados.alunos||[]).some(a=>String(a.id)===String(id));
+  const turmaExiste=id=>(dados.turmas||[]).some(t=>String(t.id)===String(id));
+  // Professor so grava nas turmas dele (filtro por linha na escrita).
+  if(role==='professor'&&registro.turma_id){
+    const minhas=new Set(turmasDoProfessorEducacao(req,dados).map(t=>String(t.id)));
+    if(!minhas.has(String(registro.turma_id))) return {status:403,erro:'Professor só lança nas turmas dele.'};
+  }
+  if(role==='professor'&&registro.aluno_id&&!alunosVisiveisEducacao(req,dados).some(a=>String(a.id)===String(registro.aluno_id)))
+    return {status:403,erro:'Aluno fora das turmas do professor.'};
+  switch(colecao){
+    case 'configuracao_escola': {
+      const t=String(registro.tipo_escola||'').trim().toLowerCase();
+      if(t&&!['particular','publica'].includes(t)) return 'Tipo de escola: particular ou pública.';
+      const seriesBrutas=Array.isArray(registro.series)?registro.series:String(registro.series||registro.series_lista||'').split(/[,;]/).map(x=>x.trim()).filter(Boolean);
+      if(seriesBrutas.some(x=>!SERIES_EDUCACAO.some(serie=>norm(serie)===norm(x)))) return 'Séries da Educação vão da creche ao 9º ano nesta versão.';
+      const seriesNovas=SERIES_EDUCACAO.filter(serie=>seriesBrutas.some(x=>norm(x)===norm(serie)));
+      if(seriesNovas.length){
+        const atuais=seriesEscolaEducacao(empresaIdDe(req),dados);
+        const removidas=atuais.filter(serie=>!seriesNovas.includes(serie));
+        for(const serie of removidas){
+          const turmasSerie=new Set((dados.turmas||[]).filter(tu=>norm(tu.serie)===norm(serie)).map(tu=>String(tu.id)));
+          const temMatricula=(dados.matriculas||[]).some(m=>turmasSerie.has(String(m.turma_id))&&!['Cancelada','Transferida','Trancada'].includes(String(m.status||'Ativa')))
+            || (dados.alunos||[]).some(a=>norm(a.serie)===norm(serie)&&String(a.status||'Ativo')==='Ativo');
+          if(temMatricula) return 'Não dá para retirar a série '+serie+': há aluno matriculado nela. Resolva as matrículas antes; nenhum dado foi apagado.';
+        }
+        registro.series=seriesNovas; registro.series_lista=seriesNovas.join(', ');
+        salvarConfigSistema('educacao_series',JSON.stringify(seriesNovas),empresaIdDe(req));
+        // Turmas base das series novas entram sem apagar turma/aluno existente.
+        const ano=String(new Date().getFullYear());
+        for(const serie of seriesNovas) if(!(dados.turmas||[]).some(tu=>norm(tu.serie)===norm(serie)&&String(tu.ano_letivo||ano)===ano))
+          dados.turmas.push({id:'turma-base-'+norm(serie)+'-'+ano,nome:serie+' — A',serie,ano_letivo:ano,turno:'Manhã',sala:'',capacidade:30,professor_matricula:'',origem:'base_configuracao'});
+      }
+      if(t) salvarConfigSistema('educacao_tipo',t,empresaIdDe(req));
+      registro.escopo='Creche, educação infantil e ensino fundamental até o 9º ano';
+      registro.gratis='Segmento Educação livre e grátis';
+      registro.resultado='Escola '+(t==='publica'?'pública':t==='particular'?'particular':tipo)+' · séries: '+((registro.series||seriesEscolaEducacao(empresaIdDe(req),dados)).join(', ')||'creche ao 9º ano');
+      return null;
+    }
+    case 'alunos': {
+      const e=obrig(['nome']); if(e)return e;
+      if(registro.serie&&!SERIES_EDUCACAO.some(x=>norm(x)===norm(registro.serie))) return 'Série fora do escopo: creche ao 9º ano.';
+      const erroDup=dup(['documento'],'Documento do aluno')||dup(['matricula_acesso'],'Matrícula de acesso do aluno');
+      if(erroDup) return erroDup;
+      // Cada aluno e uma conta: numero de matricula sequencial por escola,
+      // comecando em 1, unico e nunca reutilizado (contador so anda para frente).
+      const existente=(existentes||[]).find(r=>String(r.id)===String(registro.id||''));
+      if(existente&&existente.numero_matricula) registro.numero_matricula=Number(existente.numero_matricula);
+      let proxima=1;
+      try { proxima=Math.max(1,Number(configSistema('educacao_proxima_matricula_aluno',empresaIdDe(req)))||1); } catch(err){}
+      const maiorExistente=Math.max(0,...(existentes||[]).map(r=>Number(r.numero_matricula)||0));
+      proxima=Math.max(proxima,maiorExistente+1);
+      if(registro.numero_matricula){
+        const numero=Number(registro.numero_matricula);
+        if(!Number.isInteger(numero)||numero<1) return 'Número de matrícula do aluno precisa ser inteiro a partir de 1.';
+        if((existentes||[]).some(r=>String(r.id)!==String(registro.id||'')&&Number(r.numero_matricula)===numero)) return 'Número de matrícula '+numero+' já é de outro aluno nesta escola.';
+        registro.numero_matricula=numero;
+        if(numero>=proxima) salvarConfigSistema('educacao_proxima_matricula_aluno',String(numero+1),empresaIdDe(req));
+      } else {
+        registro.numero_matricula=proxima;
+        salvarConfigSistema('educacao_proxima_matricula_aluno',String(proxima+1),empresaIdDe(req));
+      }
+      if(!registro.matricula_acesso) registro.matricula_acesso=String(registro.numero_matricula);
+      registro.resultado='Aluno nº '+registro.numero_matricula+' · '+registro.nome+' — matrícula é o ID do aluno na escola; login da área do aluno usa esse número.';
+      return null;
+    }
+    case 'responsaveis': {
+      const e=obrig(['nome']); if(e)return e;
+      return dup(['documento'],'Documento do responsável')||dup(['matricula_acesso'],'Matrícula de acesso do responsável');
+    }
+    case 'turmas': {
+      const e=obrig(['nome','serie']); if(e)return e;
+      if(!SERIES_EDUCACAO.some(x=>norm(x)===norm(registro.serie))) return 'Série fora do escopo: creche ao 9º ano.';
+      if(registro.capacidade!==undefined&&String(registro.capacidade).trim()!==''&&(!(Number(registro.capacidade)>=1)||Number(registro.capacidade)>200)) return 'Capacidade da turma entre 1 e 200.';
+      return dup(['nome','ano_letivo','turno'],'Turma');
+    }
+    case 'matriculas': {
+      const e=obrig(['aluno_id','turma_id','ano_letivo']); if(e)return e;
+      if(!alunoExiste(registro.aluno_id)) return 'Aluno não encontrado nesta escola.';
+      if(!turmaExiste(registro.turma_id)) return 'Turma não encontrada nesta escola.';
+      const status=String(registro.status||'Ativa'); registro.status=status;
+      const ativas=(dados.matriculas||[]).filter(m=>String(m.id)!==String(registro.id||'')&&String(m.turma_id)===String(registro.turma_id)&&String(m.ano_letivo)===String(registro.ano_letivo)&&!['Cancelada','Transferida','Trancada'].includes(String(m.status||'Ativa')));
+      if(!['Cancelada','Transferida','Trancada'].includes(status)){
+        if(ativas.some(m=>String(m.aluno_id)===String(registro.aluno_id))) return 'Aluno já matriculado nesta turma/ano.';
+        const turma=(dados.turmas||[]).find(t=>String(t.id)===String(registro.turma_id));
+        const cap=Number(turma&&turma.capacidade)||0;
+        if(cap>0&&ativas.length>=cap) return 'Turma sem vaga: capacidade '+cap+' atingida.';
+      }
+      const aluno=(dados.alunos||[]).find(a=>String(a.id)===String(registro.aluno_id));
+      if(aluno){ aluno.turma_id=registro.turma_id; registro.aluno_nome=aluno.nome; }
+      const turma2=(dados.turmas||[]).find(t=>String(t.id)===String(registro.turma_id));
+      if(turma2) registro.turma_nome=turma2.nome;
+      registro.resultado='Matrícula '+status+' · '+(registro.aluno_nome||registro.aluno_id)+' · '+(registro.turma_nome||registro.turma_id)+' · '+registro.ano_letivo;
+      return null;
+    }
+    case 'grade_horarios': {
+      const e=obrig(['turma_id','disciplina','dia_semana','horario']); if(e)return e;
+      const choque=(existentes||[]).find(r=>String(r.id)!==String(registro.id||'')&&norm(r.dia_semana)===norm(registro.dia_semana)&&norm(r.horario)===norm(registro.horario)
+        &&(String(r.turma_id)===String(registro.turma_id)||(registro.professor_matricula&&norm(r.professor_matricula)===norm(registro.professor_matricula))||(registro.sala&&norm(r.sala)===norm(registro.sala))));
+      return choque?'Choque de grade: turma, professor ou sala já ocupados neste dia/horário.':null;
+    }
+    case 'frequencias': {
+      const e=obrig(['aluno_id','turma_id','data','status']); if(e)return e;
+      if(!['Presente','Falta','Falta justificada','Atraso'].includes(String(registro.status))) return 'Status da chamada: Presente, Falta, Falta justificada ou Atraso.';
+      return dup(['aluno_id','turma_id','data'],'Chamada do aluno neste dia');
+    }
+    case 'notas': {
+      const e=obrig(['aluno_id','disciplina','periodo']); if(e)return e;
+      const nota=num(registro.nota!==undefined?registro.nota:registro.valor);
+      if(!(nota>=0&&nota<=10)) return 'Nota entre 0 e 10.';
+      registro.nota=nota;
+      return dup(['aluno_id','disciplina','periodo','tipo_avaliacao'],'Nota do aluno neste período');
+    }
+    case 'diario_classe': {
+      const e=obrig(['turma_id','data','conteudo']); if(e)return e;
+      if(!registro.professor_matricula) registro.professor_matricula=(req.usuario&&req.usuario.matricula)||'';
+      return null;
+    }
+    case 'biblioteca_emprestimos': {
+      const e=obrig(['titulo','data']); if(e)return e;
+      if(!registro.aluno_id&&!registro.responsavel_nome&&!registro.professor_matricula) return 'Informe aluno, responsável ou professor do empréstimo.';
+      const status=String(registro.status||'Emprestado'); registro.status=status;
+      if(status==='Emprestado'&&registro.exemplar){
+        const ocupado=(existentes||[]).some(r=>String(r.id)!==String(registro.id||'')&&norm(r.exemplar)===norm(registro.exemplar)&&String(r.status||'Emprestado')==='Emprestado');
+        if(ocupado) return 'Exemplar já emprestado e não devolvido.';
+      }
+      return null;
+    }
+    case 'reservas_laboratorio': {
+      const e=obrig(['laboratorio','data','horario']); if(e)return e;
+      const choque=(existentes||[]).some(r=>String(r.id)!==String(registro.id||'')&&norm(r.laboratorio)===norm(registro.laboratorio)&&String(r.data)===String(registro.data)&&norm(r.horario)===norm(registro.horario)&&String(r.status||'Reservado')!=='Cancelado');
+      return choque?'Laboratório já reservado neste dia/horário.':null;
+    }
+    case 'mensalidades': {
+      if(tipo==='publica') return 'Escola pública não cobra mensalidade neste segmento.';
+      const e=obrig(['aluno_id','competencia','valor']); if(e)return e;
+      if(!/^\d{4}-\d{2}$/.test(String(registro.competencia))) return 'Competência no formato AAAA-MM.';
+      if(!(Number(registro.valor)>0)) return 'Valor da mensalidade maior que zero.';
+      const desconto=Number(registro.desconto||0);
+      if(desconto>Number(registro.valor)) return 'Desconto maior que a mensalidade.';
+      registro.valor_final=Math.round((Number(registro.valor)-desconto)*100)/100;
+      const status=String(registro.status||'Aberta'); registro.status=status;
+      const dupMens=(existentes||[]).some(r=>String(r.id)!==String(registro.id||'')&&String(r.aluno_id)===String(registro.aluno_id)&&String(r.competencia)===String(registro.competencia)&&String(r.status||'Aberta')!=='Cancelada');
+      if(dupMens&&status!=='Cancelada') return 'Mensalidade do aluno nesta competência já existe.';
+      const aluno=(dados.alunos||[]).find(a=>String(a.id)===String(registro.aluno_id));
+      registro.aluno_nome=aluno?aluno.nome:(registro.aluno_nome||'');
+      DB.contas=DB.contas||[];
+      let conta=daEmpresa(req,DB.contas).find(c=>c.origem==='edu_mensalidade'&&String(c.referencia||'')===String(registro.id||''));
+      if(['Aberta','Confirmada','Vencida'].includes(status)&&registro.valor_final>0){
+        if(!conta){ conta=carimbarEmpresa(req,{id:nextId('contas'),tipo:'RECEBER',status:'ABERTO',valor:registro.valor_final,vencimento:registro.vencimento||hoje(),descricao:('Mensalidade '+registro.competencia+' · '+(registro.aluno_nome||registro.aluno_id)).slice(0,240),pessoa:String(registro.responsavel_nome||registro.aluno_nome||'').slice(0,120),cliente_nome:String(registro.responsavel_nome||registro.aluno_nome||'').slice(0,120),categoria:'Educação — Mensalidades',origem:'edu_mensalidade',referencia:String(registro.id||''),forma_pagamento:'A_RECEBER',criado_em:agora()}); DB.contas.push(conta); }
+        else if(String(conta.status||'').toUpperCase()==='ABERTO'){ conta.valor=registro.valor_final; conta.vencimento=registro.vencimento||conta.vencimento; }
+        registro.conta_receber_id=conta.id;
+        registro.resultado='Mensalidade '+status+' · conta a receber nº '+conta.id+' · R$ '+registro.valor_final.toFixed(2)+' · boleto/carnê pelos Boletos existentes.';
+      }
+      if(status==='Cancelada'&&conta&&String(conta.status||'').toUpperCase()==='ABERTO'){ conta.status='CANCELADO'; conta.cancelado_em=agora(); registro.resultado='Mensalidade cancelada; conta aberta cancelada sem apagar histórico.'; }
+      return null;
+    }
+    case 'bolsas_descontos': {
+      if(tipo==='publica') return 'Bolsa/desconto de mensalidade é da escola particular.';
+      const e=obrig(['aluno_id','tipo_bolsa']); if(e)return e;
+      if(registro.percentual_bolsa!==undefined&&String(registro.percentual_bolsa).trim()!==''&&Number(registro.percentual_bolsa)>100) return 'Percentual de bolsa até 100%.';
+      if(String(registro.status||'')==='Aprovada'&&!(req.usuario&&(req.usuario.master===true||ehAdminTotal(req.usuario)))&&!['diretor-escolar','gerente'].includes(role))
+        return {status:403,erro:'Bolsa aprovada só pela diretoria/ADM.'};
+      return null;
+    }
+    case 'prestacao_contas': {
+      if(tipo!=='publica') return 'Prestação de contas de verba é da escola pública.';
+      const e=obrig(['periodo','descricao']); if(e)return e;
+      return null;
+    }
+    case 'merenda_cardapios': {
+      const e=obrig(['data','cardapio']); if(e)return e;
+      const custo=Number(registro.custo_total||0), atendidos=Number(registro.alunos_atendidos||0);
+      registro.custo_por_aluno=atendidos>0?Math.round(custo/atendidos*100)/100:null;
+      if(registro.produto_id&&Number(registro.quantidade_consumo||0)>0){
+        const desejado=Number(registro.quantidade_consumo), aplicado=Number(registro.estoque_aplicado_qtd||0), delta=desejado-aplicado;
+        DB.estoque=DB.estoque||[];
+        const linha=daEmpresa(req,DB.estoque).find(x=>String(x.produto_id)===String(registro.produto_id));
+        if(!linha) return 'Produto da merenda não encontrado no estoque.';
+        if(Number(linha.qty||0)-delta<0) return 'Estoque insuficiente para o consumo da merenda.';
+        linha.qty=Number(linha.qty||0)-delta;
+        registro.estoque_aplicado_qtd=desejado; registro.estoque_saldo=linha.qty;
+        if(delta!==0&&typeof registrarMovimento==='function') registrarMovimento(delta>0?'SAIDA':'ENTRADA',linha,Math.abs(delta),'EDU_MERENDA',{data_movimentacao:registro.data});
+      }
+      registro.resultado='Merenda '+registro.data+' · custo/aluno '+(registro.custo_por_aluno==null?'sem alunos atendidos informados':'R$ '+registro.custo_por_aluno.toFixed(2));
+      return null;
+    }
+    case 'documentos_secretaria': {
+      const e=obrig(['tipo_documento','aluno_id']); if(e)return e;
+      const tiposDoc=['Histórico escolar','Declaração de matrícula','Declaração de frequência','Atestado de frequência','Atestado de vaga','Transferência','Boletim','Documentos pendentes','Declaração de conclusão','Outro'];
+      if(!tiposDoc.some(t=>norm(t)===norm(registro.tipo_documento))) return 'Tipo de documento: '+tiposDoc.join(', ')+'.';
+      const aluno=(dados.alunos||[]).find(a=>String(a.id)===String(registro.aluno_id));
+      if(!aluno) return 'Aluno não encontrado nesta escola.';
+      if(!registro.numero) registro.numero='EDU-DOC-'+String(registro.id||Date.now()).slice(-10).toUpperCase();
+      registro.aluno_nome=aluno.nome; registro.numero_matricula=aluno.numero_matricula||null;
+      registro.emitido_por=(req.usuario&&(req.usuario.nome||req.usuario.matricula))||'Secretaria';
+      registro.emitido_em=agora();
+      if(!registro.liberado) registro.liberado='Não';
+      const turmaNome=id=>{const t=(dados.turmas||[]).find(x=>String(x.id)===String(id));return t?t.nome+' ('+(t.serie||'')+')':String(id||'—');};
+      const mats=(dados.matriculas||[]).filter(m=>String(m.aluno_id)===String(aluno.id));
+      const notas=(dados.notas||[]).filter(n=>String(n.aluno_id)===String(aluno.id));
+      const freq=(dados.frequencias||[]).filter(f=>String(f.aluno_id)===String(aluno.id));
+      const presentes=freq.filter(f=>String(f.status)==='Presente').length;
+      const linhas=['Aluno nº '+(aluno.numero_matricula||'—')+' · '+aluno.nome,
+        'Série/turma atual: '+((aluno.serie||'')+' · '+turmaNome(aluno.turma_id))];
+      if(norm(registro.tipo_documento)===norm('Histórico escolar')){
+        linhas.push('Histórico escolar completo por ano/série:');
+        for(const m of mats) linhas.push('- '+(m.ano_letivo||'')+' · '+turmaNome(m.turma_id)+' · matrícula '+String(m.status||'Ativa'));
+        if(!mats.length) linhas.push('- Sem matrícula registrada.');
+        for(const n of notas) linhas.push('- Nota '+(n.periodo||'')+' · '+n.disciplina+': '+(n.nota!=null?n.nota:n.valor));
+        linhas.push('Frequência registrada: '+presentes+' presenças em '+freq.length+' chamadas.');
+      } else if(/frequencia/.test(norm(registro.tipo_documento))){
+        linhas.push('Frequência: '+presentes+' presenças, '+freq.filter(f=>String(f.status)==='Falta').length+' faltas e '
+          +freq.filter(f=>String(f.status)==='Falta justificada').length+' faltas justificadas em '+freq.length+' chamadas registradas.');
+      } else if(norm(registro.tipo_documento)===norm('Boletim')){
+        for(const n of notas) linhas.push('- '+(n.periodo||'')+' · '+n.disciplina+': '+(n.nota!=null?n.nota:n.valor)+(n.recuperacao?' · recuperação '+n.recuperacao:''));
+        if(!notas.length) linhas.push('Sem notas lançadas.');
+      } else if(norm(registro.tipo_documento)===norm('Documentos pendentes')){
+        linhas.push('Documentos pendentes: '+(registro.documentos_pendentes||aluno.documentos_pendentes||'não informado pela secretaria'));
+      } else if(/vaga|transferencia/.test(norm(registro.tipo_documento))){
+        linhas.push('Situação: '+(mats.length?mats.map(m=>String(m.status||'Ativa')+' em '+turmaNome(m.turma_id)+' ('+(m.ano_letivo||'')+')').join('; '):'sem matrícula ativa registrada'));
+      } else {
+        linhas.push('Matrícula: '+(mats.length?mats.map(m=>String(m.status||'Ativa')+' · '+turmaNome(m.turma_id)+' · '+(m.ano_letivo||'')).join('; '):'não registrada'));
+      }
+      if(registro.observacoes) linhas.push(String(registro.observacoes));
+      registro.conteudo_documento=linhas.join('\n');
+      registro.resultado=registro.tipo_documento+' nº '+registro.numero+' · aluno nº '+(aluno.numero_matricula||'—')+' '+aluno.nome
+        +' · emitido por '+registro.emitido_por+' · '+(String(registro.liberado).toLowerCase()==='sim'?'liberado para aluno/responsável':'não liberado para aluno/responsável')
+        +' — imprimir em ABNT com selo e assinatura pela tela.';
+      return null;
+    }
+    case 'conteudos_tarefas': {
+      const e=obrig(['titulo','tipo_conteudo']); if(e)return e;
+      if(!['Conteúdo','Tarefa','Prova','Evento','Trabalho'].some(t=>norm(t)===norm(registro.tipo_conteudo))) return 'Tipo: Conteúdo, Tarefa, Prova, Evento ou Trabalho.';
+      if(/tarefa|prova|trabalho/.test(norm(registro.tipo_conteudo))&&!registro.prazo&&!registro.data) return 'Tarefa/prova precisa de prazo (AAAA-MM-DD).';
+      if(registro.prazo&&!dataISOValida(registro.prazo)) return 'Prazo inválido: use AAAA-MM-DD.';
+      if(!registro.turma_id&&!registro.aluno_id&&role==='professor') return 'Professor publica para a turma dele: informe a turma.';
+      if(!registro.professor_matricula) registro.professor_matricula=(req.usuario&&req.usuario.matricula)||'';
+      registro.resultado=registro.tipo_conteudo+': '+registro.titulo+(registro.prazo?' · prazo '+registro.prazo:'')+' — aparece na agenda do aluno e dos pais da turma.';
+      return null;
+    }
+    case 'comunicados': return obrig(['titulo','mensagem']);
+    case 'ocorrencias': return obrig(['aluno_id','data','descricao']);
+    case 'orientacao_acompanhamentos': return obrig(['aluno_id','data','tipo_atendimento']);
+    case 'aulas_diferenciadas': return obrig(['tipo_aula','responsavel']);
+    case 'transporte_rotas': return obrig(['nome']);
+    case 'transporte_embarques': return obrig(['aluno_id','rota','data','status']);
+    case 'calendario_eventos': return obrig(['titulo','data']);
+    case 'biblioteca_acervo': return obrig(['titulo']);
+    case 'laboratorios': return obrig(['nome','tipo_laboratorio']);
+    default: return null;
+  }
+}
+function avisosEducacao(dados,tipo){
+  const avisos=[];
+  const hojeISO=hoje();
+  for(const m of (dados.mensalidades||[])) if(String(m.status||'Aberta')==='Aberta'&&m.vencimento&&m.vencimento<hojeISO)
+    avisos.push({colecao:'mensalidades',id:m.id,mensagem:'Mensalidade vencida de '+(m.aluno_nome||m.aluno_id)+' ('+m.competencia+'). Cobrança é do responsável, sem constranger o aluno.'});
+  for(const e of (dados.biblioteca_emprestimos||[])) if(String(e.status||'Emprestado')==='Emprestado'&&e.devolucao_prevista&&e.devolucao_prevista<hojeISO)
+    avisos.push({colecao:'biblioteca_emprestimos',id:e.id,mensagem:'Livro atrasado: '+e.titulo+' (devolução prevista '+e.devolucao_prevista+').'});
+  if(tipo==='publica') avisos.push({colecao:'configuracao_escola',mensagem:'Escola pública: sem mensalidade; foco em frequência, merenda, transporte e prestação de contas. Cadastro não atesta conformidade com a rede.'});
+  return avisos;
+}
+app.get('/api/educacao/diretoria', (req,res)=>{
+  if(!exigirSegmentoNovo(req,res,'educacao')) return;
+  const role=roleEducacao(req);
+  if(!(req.usuario&&(req.usuario.master===true||ehAdminTotal(req.usuario)))&&!['diretor-escolar','coordenador-pedagogico','gerente'].includes(role))
+    return res.status(403).json({sucesso:false,erro:'Painel da diretoria só para diretoria/coordenação/ADM.'});
+  const dados=lerSegmentoNovo('educacao',empresaIdDe(req));
+  const tipo=tipoEscolaEducacao(empresaIdDe(req),dados);
+  const hojeISO=hoje();
+  const freq=(dados.frequencias||[]);
+  const presentes=freq.filter(f=>String(f.status)==='Presente').length;
+  const mens=(dados.mensalidades||[]).filter(m=>String(m.status||'Aberta')!=='Cancelada');
+  const vencidas=mens.filter(m=>String(m.status||'Aberta')==='Aberta'&&m.vencimento&&m.vencimento<hojeISO);
+  res.json({sucesso:true,tipo_escola:tipo,escopo:'Creche, educação infantil e ensino fundamental até o 9º ano',gratis:true,
+    alunos:(dados.alunos||[]).length,turmas:(dados.turmas||[]).length,
+    matriculas_ativas:(dados.matriculas||[]).filter(m=>!['Cancelada','Transferida','Trancada'].includes(String(m.status||'Ativa'))).length,
+    frequencia_pct:freq.length?Math.round(presentes/freq.length*1000)/10:null,
+    ocorrencias:(dados.ocorrencias||[]).length,orientacao:(dados.orientacao_acompanhamentos||[]).length,
+    biblioteca_emprestados:(dados.biblioteca_emprestimos||[]).filter(e=>String(e.status||'Emprestado')==='Emprestado').length,
+    mensalidades_abertas:tipo==='publica'?null:mens.filter(m=>String(m.status||'Aberta')==='Aberta').length,
+    inadimplencia_valor:tipo==='publica'?null:Math.round(vencidas.reduce((t,m)=>t+Number(m.valor_final||m.valor||0),0)*100)/100,
+    merenda_registros:(dados.merenda_cardapios||[]).length,transporte_rotas:(dados.transporte_rotas||[]).length,
+    prestacao_contas:tipo==='publica'?(dados.prestacao_contas||[]).length:null,
+    avisos:avisosEducacao(dados,tipo)});
+});
+
 /* WMS Logistica: onde esta a carga do cliente (seco/frio), busca por
    cliente/produto/lote/pallet/endereco e conferencias registradas.
    Isolado por empresa; outro segmento nao acessa. */
@@ -15856,8 +16331,13 @@ app.get('/api/segmentos-novos/:segmento', (req, res) => {
   const segmento = String(req.params.segmento || '');
   if (!exigirSegmentoNovo(req, res, segmento)) return;
   const dadosLidos = lerSegmentoNovo(segmento, empresaIdDe(req));
-  const dadosSaida = segmento === 'logistica_armazens' ? filtrarDadosLogistica(req, dadosLidos) : dadosLidos;
-  res.json({ sucesso: true, segmento, dados: dadosSaida, avisos: segmento === 'logistica_armazens' ? avisosLogisticaArmazens(dadosSaida) : [] });
+  const dadosSaida = segmento === 'logistica_armazens' ? filtrarDadosLogistica(req, dadosLidos)
+    : segmento === 'educacao' ? filtrarDadosEducacao(req, dadosLidos) : dadosLidos;
+  res.json({ sucesso: true, segmento, dados: dadosSaida,
+    tipo_escola: segmento === 'educacao' ? tipoEscolaEducacao(empresaIdDe(req), dadosLidos) : undefined,
+    series_escola: segmento === 'educacao' ? seriesEscolaEducacao(empresaIdDe(req), dadosLidos) : undefined,
+    avisos: segmento === 'logistica_armazens' ? avisosLogisticaArmazens(dadosSaida)
+      : segmento === 'educacao' ? avisosEducacao(dadosSaida, tipoEscolaEducacao(empresaIdDe(req), dadosLidos)) : [] });
 });
 app.post('/api/segmentos-novos/:segmento/salvar', (req, res) => {
   const segmento = String(req.params.segmento || '');
@@ -15867,6 +16347,7 @@ app.post('/api/segmentos-novos/:segmento/salvar', (req, res) => {
   const colecao = String(b.colecao || '');
   if (!SEGMENTOS_NOVOS_COLECOES[segmento].includes(colecao)) return res.status(400).json({ sucesso: false, erro: 'Módulo inválido.' });
   if (segmento === 'logistica_armazens' && !podeColecaoLogistica(req, colecao)) return res.status(403).json({ sucesso: false, erro: 'Seu cargo não tem permissão para esta função da logística.' });
+  if (segmento === 'educacao' && !podeColecaoEducacao(req, colecao, true)) return res.status(403).json({ sucesso: false, erro: 'Seu cargo não tem permissão para gravar nesta função da Educação.' });
   const entradas = Array.isArray(b.registros) ? b.registros.slice(0, 2000) : [(b.registro && typeof b.registro === 'object' && !Array.isArray(b.registro)) ? b.registro : {}];
   const dados = lerSegmentoNovo(segmento, empresaIdDe(req));
   let registro = null;
@@ -15880,6 +16361,9 @@ app.post('/api/segmentos-novos/:segmento/salvar', (req, res) => {
     }
     if (!Object.keys(registro).some(k => k !== 'id' && registro[k] !== '' && registro[k] != null)) continue;
     if (segmento === 'logistica_armazens') { const erroLog = validarRegistroLogisticaArmazens(colecao, registro, dados[colecao], dados, req); if (erroLog) return res.status(400).json({ sucesso: false, erro: erroLog }); }
+    if (segmento === 'educacao') { if (!registro.id) registro.id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+      const erroEdu = validarRegistroEducacao(colecao, registro, dados[colecao], dados, req);
+      if (erroEdu) return res.status(erroEdu.status || 400).json({ sucesso: false, erro: erroEdu.erro || erroEdu }); }
     registro.atualizado_em = agora();
     registro.atualizado_por = (req.usuario && (req.usuario.nome || req.usuario.matricula)) || '';
     const idx = registro.id ? dados[colecao].findIndex(r => String(r.id) === String(registro.id)) : -1;
@@ -15893,8 +16377,13 @@ app.post('/api/segmentos-novos/:segmento/salvar', (req, res) => {
   // Efeitos colaterais da logística fora do JSON do segmento:
   // faturamento cria conta/NF/provisão; conferência baixa estoque/produto.
   salvarJSONConfig('segmento_' + segmento, dados, empresaIdDe(req), ['audit_log', 'contas', 'notas_fiscais', 'gestao_lancamentos_contabeis', 'estoque', 'produtos']);
-  const dadosSaida = segmento === 'logistica_armazens' ? filtrarDadosLogistica(req, dados) : dados;
-  res.json({ sucesso: true, segmento, dados: dadosSaida, avisos: segmento === 'logistica_armazens' ? avisosLogisticaArmazens(dadosSaida) : [] });
+  const dadosSaida = segmento === 'logistica_armazens' ? filtrarDadosLogistica(req, dados)
+    : segmento === 'educacao' ? filtrarDadosEducacao(req, dados) : dados;
+  res.json({ sucesso: true, segmento, dados: dadosSaida,
+    tipo_escola: segmento === 'educacao' ? tipoEscolaEducacao(empresaIdDe(req), dados) : undefined,
+    series_escola: segmento === 'educacao' ? seriesEscolaEducacao(empresaIdDe(req), dados) : undefined,
+    avisos: segmento === 'logistica_armazens' ? avisosLogisticaArmazens(dadosSaida)
+      : segmento === 'educacao' ? avisosEducacao(dadosSaida, tipoEscolaEducacao(empresaIdDe(req), dados)) : [] });
 });
 app.post('/api/segmentos-novos/:segmento/excluir', (req, res) => {
   const segmento = String(req.params.segmento || '');
@@ -15904,13 +16393,14 @@ app.post('/api/segmentos-novos/:segmento/excluir', (req, res) => {
   const colecao = String(b.colecao || '');
   if (!SEGMENTOS_NOVOS_COLECOES[segmento].includes(colecao)) return res.status(400).json({ sucesso: false, erro: 'Módulo inválido.' });
   if (segmento === 'logistica_armazens' && !podeColecaoLogistica(req, colecao)) return res.status(403).json({ sucesso: false, erro: 'Seu cargo não tem permissão para esta função da logística.' });
+  if (segmento === 'educacao' && !podeColecaoEducacao(req, colecao, true)) return res.status(403).json({ sucesso: false, erro: 'Seu cargo não tem permissão para excluir nesta função da Educação.' });
   const dados = lerSegmentoNovo(segmento, empresaIdDe(req));
   const antes = dados[colecao].length;
   dados[colecao] = dados[colecao].filter(r => String(r.id) !== String(b.id || ''));
   if (dados[colecao].length === antes) return res.status(404).json({ sucesso: false, erro: 'Registro não encontrado nesta empresa.' });
   registrarAuditoria('segmento_' + segmento + '_excluir', colecao + ' ' + String(b.id || ''), req.usuario && req.usuario.id, empresaIdDe(req));
   salvarJSONConfig('segmento_' + segmento, dados, empresaIdDe(req), ['audit_log']);
-  res.json({ sucesso: true, segmento, dados });
+  res.json({ sucesso: true, segmento, dados: segmento === 'educacao' ? filtrarDadosEducacao(req, dados) : dados });
 });
 
 function dataISOValida(s) {
@@ -26545,10 +27035,18 @@ function podeRelatorioGrupo(req, grupo){
   if (grupo === 'clientes') return ['gerente', 'financeiro', 'supervisor', 'vendedor'].includes(papel) || papel.startsWith('gerente');
   if (grupo === 'producao') return ['gerente', 'supervisor', 'producao', 'produção'].includes(papel) || papel.startsWith('gerente');
   if (grupo === 'compras') return ['gerente', 'financeiro', 'supervisor', 'operador-logistico'].includes(papel) || papel.startsWith('gerente');
+  if (grupo === 'educacao') return ['diretor-escolar','coordenador-pedagogico','secretaria-escolar','orientador-educacional','financeiro','gerente'].includes(papel) || papel.startsWith('gerente');
   return false;
 }
 // segmentos: null = todos; 'alimentacao'; lista = so esses.
 const TIPOS_RELATORIO = [
+  { id: 'edu-boletim', area: 'Educação', titulo: 'Boletim / notas por aluno', descricao: 'Notas por aluno (nº de matrícula), disciplina e período — imprimir em ABNT.', grupo: 'educacao', segmentos: ['educacao'], filtros: ['periodo', 'busca'] },
+  { id: 'edu-frequencia', area: 'Educação', titulo: 'Frequência / chamada', descricao: 'Presenças, faltas e faltas justificadas por aluno e turma no período.', grupo: 'educacao', segmentos: ['educacao'], filtros: ['periodo', 'status', 'busca'] },
+  { id: 'edu-matriculas', area: 'Educação', titulo: 'Matrículas e ocupação', descricao: 'Alunos matriculados por turma/série, vagas e ocupação.', grupo: 'educacao', segmentos: ['educacao'], filtros: ['status', 'busca'] },
+  { id: 'edu-inadimplencia', area: 'Educação', titulo: 'Inadimplência (particular)', descricao: 'Mensalidades abertas/vencidas por aluno e responsável. Pública não cobra mensalidade.', grupo: 'educacao', segmentos: ['educacao'], filtros: ['periodo', 'status', 'busca'] },
+  { id: 'edu-merenda', area: 'Educação', titulo: 'Merenda — cardápio e custo', descricao: 'Cardápio, consumo, alunos atendidos e custo por aluno.', grupo: 'educacao', segmentos: ['educacao'], filtros: ['periodo', 'busca'] },
+  { id: 'edu-transporte', area: 'Educação', titulo: 'Transporte escolar', descricao: 'Rotas e embarques por aluno no período.', grupo: 'educacao', segmentos: ['educacao'], filtros: ['periodo', 'status', 'busca'] },
+  { id: 'edu-biblioteca', area: 'Educação', titulo: 'Biblioteca — empréstimos', descricao: 'Empréstimos, devoluções e atrasos do acervo.', grupo: 'educacao', segmentos: ['educacao'], filtros: ['periodo', 'status', 'busca'] },
   { id: 'tesouraria-diaria', area: 'Financeiro', titulo: 'Tesouraria — relatórios diários', descricao: 'Fechamento de cada dia: entradas, saídas, saldos e resultado. Abra o detalhe e imprima em ABNT.', grupo: 'financeiro', segmentos: null, filtros: ['periodo', 'status'] },
   { id: 'livro-diario', area: 'Financeiro', titulo: 'Livro Diário', descricao: 'Lançamentos automáticos por fato e manuais, débito = crédito, por período, conta e origem.', grupo: 'financeiro', segmentos: null, filtros: ['periodo', 'conta', 'origem'] },
   { id: 'dre', area: 'Financeiro', titulo: 'Resultado (DRE do livro)', descricao: 'Receitas, custos e despesas apurados dos lançamentos reais do livro diário no período.', grupo: 'financeiro', segmentos: null, filtros: ['periodo'] },
@@ -26835,6 +27333,68 @@ function consultarRelatorio(req, tipo, f){
       const linhas = limite(lista).map(r => ({ id: r.id, data: dataRelatorioDe(r, ['data', 'created_at', 'criado_em']), nome: r.nome || r.cliente_nome || r.titulo || '', contato: r.telefone || r.email || r.responsavel || '', status: r.status || '', descricao: r.descricao || r.tipo || '', detalhe: r }));
       return { colunas: [COL_REL('data', 'Data', 'data'), COL_REL('nome', 'Nome/Cliente'), COL_REL('contato', 'Contato/Responsável'), COL_REL('status', 'Status'), COL_REL('descricao', 'Descrição')],
         linhas, totais: { quantidade: linhas.length } };
+    }
+
+    case 'edu-boletim': case 'edu-frequencia': case 'edu-matriculas': case 'edu-inadimplencia':
+    case 'edu-merenda': case 'edu-transporte': case 'edu-biblioteca': {
+      const edu = lerSegmentoNovo('educacao', empresaIdDe(req));
+      const alunoPorId = {}; (edu.alunos || []).forEach(a => alunoPorId[String(a.id)] = a);
+      const turmaPorId = {}; (edu.turmas || []).forEach(t => turmaPorId[String(t.id)] = t);
+      const rotuloAluno = id => { const a = alunoPorId[String(id)]; return a ? ('Nº ' + (a.numero_matricula || '—') + ' · ' + a.nome) : String(id || '—'); };
+      const buscaOk = texto => !f.busca || String(texto || '').toLowerCase().includes(String(f.busca).toLowerCase());
+      const noPeriodo = data => { const d = String(data || '').slice(0, 10); return !d || (d >= f.de && d <= f.ate); };
+      if (tipo.id === 'edu-boletim') {
+        let lista = (edu.notas || []).filter(n => buscaOk(rotuloAluno(n.aluno_id) + ' ' + n.disciplina));
+        const linhas = limite(lista).map(n => ({ id: n.id, aluno: rotuloAluno(n.aluno_id), turma: (turmaPorId[String(n.turma_id)] || {}).nome || n.turma_id || '—',
+          disciplina: n.disciplina, periodo: n.periodo, tipo_avaliacao: n.tipo_avaliacao || '—', nota: Number(n.nota != null ? n.nota : n.valor), recuperacao: n.recuperacao || '—' }));
+        return { colunas: [COL_REL('aluno','Aluno (nº matrícula)'),COL_REL('turma','Turma'),COL_REL('disciplina','Disciplina'),COL_REL('periodo','Período'),COL_REL('tipo_avaliacao','Avaliação'),COL_REL('nota','Nota','numero'),COL_REL('recuperacao','Recuperação')],
+          linhas, totais: { quantidade: linhas.length, media: linhas.length ? arred2(linhas.reduce((t,l)=>t+Number(l.nota||0),0)/linhas.length) : null } };
+      }
+      if (tipo.id === 'edu-frequencia') {
+        let lista = (edu.frequencias || []).filter(x => noPeriodo(x.data) && (!f.status || String(x.status) === f.status) && buscaOk(rotuloAluno(x.aluno_id)));
+        const linhas = limite(lista).map(x => ({ id: x.id, data: x.data, aluno: rotuloAluno(x.aluno_id), turma: (turmaPorId[String(x.turma_id)] || {}).nome || x.turma_id || '—', status: x.status, justificativa: x.justificativa || '—' }));
+        const presentes = linhas.filter(l => l.status === 'Presente').length;
+        return { colunas: [COL_REL('data','Data','data'),COL_REL('aluno','Aluno (nº matrícula)'),COL_REL('turma','Turma'),COL_REL('status','Status'),COL_REL('justificativa','Justificativa')],
+          linhas, totais: { quantidade: linhas.length, presenca_pct: linhas.length ? arred2(presentes/linhas.length*100) : null } };
+      }
+      if (tipo.id === 'edu-matriculas') {
+        const linhas = limite(edu.turmas || []).map(t => {
+          const ativas = (edu.matriculas || []).filter(m => String(m.turma_id) === String(t.id) && !['Cancelada','Transferida','Trancada'].includes(String(m.status || 'Ativa'))).length;
+          const cap = Number(t.capacidade) || 0;
+          return { id: t.id, turma: t.nome, serie: t.serie, turno: t.turno || '—', sala: t.sala || '—', capacidade: cap || '—', matriculados: ativas,
+            vagas: cap ? Math.max(0, cap - ativas) : '—', ocupacao_pct: cap ? arred2(ativas/cap*100) : null };
+        }).filter(l => buscaOk(l.turma + ' ' + l.serie));
+        return { colunas: [COL_REL('turma','Turma'),COL_REL('serie','Série'),COL_REL('turno','Turno'),COL_REL('sala','Sala'),COL_REL('capacidade','Capacidade','numero'),COL_REL('matriculados','Matriculados','numero'),COL_REL('vagas','Vagas','numero'),COL_REL('ocupacao_pct','Ocupação %','numero')],
+          linhas, totais: { turmas: linhas.length, matriculados: linhas.reduce((t,l)=>t+l.matriculados,0) } };
+      }
+      if (tipo.id === 'edu-inadimplencia') {
+        const hojeISO = hoje();
+        let lista = (edu.mensalidades || []).filter(m => String(m.status || 'Aberta') !== 'Cancelada' && noPeriodo(m.vencimento) && buscaOk(rotuloAluno(m.aluno_id) + ' ' + (m.responsavel_nome || '')));
+        if (f.status) lista = lista.filter(m => (m.vencimento && m.vencimento < hojeISO && String(m.status || 'Aberta') === 'Aberta' ? 'Vencida' : String(m.status || 'Aberta')) === f.status);
+        const linhas = limite(lista).map(m => ({ id: m.id, aluno: rotuloAluno(m.aluno_id), responsavel: m.responsavel_nome || '—', competencia: m.competencia,
+          vencimento: m.vencimento || '—', valor: arred2(Number(m.valor_final != null ? m.valor_final : m.valor || 0)),
+          status: (m.vencimento && m.vencimento < hojeISO && String(m.status || 'Aberta') === 'Aberta') ? 'Vencida' : String(m.status || 'Aberta') }));
+        return { colunas: [COL_REL('aluno','Aluno (nº matrícula)'),COL_REL('responsavel','Responsável'),COL_REL('competencia','Competência'),COL_REL('vencimento','Vencimento','data'),COL_REL('valor','Valor','moeda'),COL_REL('status','Status')],
+          linhas, totais: { quantidade: linhas.length, vencido: soma(linhas.filter(l=>l.status==='Vencida'),'valor'), aberto: soma(linhas.filter(l=>l.status==='Aberta'),'valor') } };
+      }
+      if (tipo.id === 'edu-merenda') {
+        const lista = (edu.merenda_cardapios || []).filter(m => noPeriodo(m.data) && buscaOk(m.cardapio));
+        const linhas = limite(lista).map(m => ({ id: m.id, data: m.data, cardapio: m.cardapio, alunos_atendidos: Number(m.alunos_atendidos || 0),
+          custo_total: arred2(Number(m.custo_total || 0)), custo_por_aluno: m.custo_por_aluno == null ? '—' : arred2(Number(m.custo_por_aluno)) }));
+        return { colunas: [COL_REL('data','Data','data'),COL_REL('cardapio','Cardápio'),COL_REL('alunos_atendidos','Alunos','numero'),COL_REL('custo_total','Custo total','moeda'),COL_REL('custo_por_aluno','Custo/aluno','moeda')],
+          linhas, totais: { quantidade: linhas.length, custo_total: soma(linhas,'custo_total') } };
+      }
+      if (tipo.id === 'edu-transporte') {
+        const lista = (edu.transporte_embarques || []).filter(x => noPeriodo(x.data) && (!f.status || String(x.status) === f.status) && buscaOk(rotuloAluno(x.aluno_id) + ' ' + x.rota));
+        const linhas = limite(lista).map(x => ({ id: x.id, data: x.data, aluno: rotuloAluno(x.aluno_id), rota: x.rota, ponto: x.ponto || '—', status: x.status }));
+        return { colunas: [COL_REL('data','Data','data'),COL_REL('aluno','Aluno (nº matrícula)'),COL_REL('rota','Rota'),COL_REL('ponto','Ponto'),COL_REL('status','Status')],
+          linhas, totais: { quantidade: linhas.length, rotas: (edu.transporte_rotas || []).length } };
+      }
+      const lista = (edu.biblioteca_emprestimos || []).filter(x => noPeriodo(x.data) && (!f.status || String(x.status || 'Emprestado') === f.status) && buscaOk(x.titulo + ' ' + rotuloAluno(x.aluno_id)));
+      const linhas = limite(lista).map(x => ({ id: x.id, data: x.data, titulo: x.titulo, exemplar: x.exemplar || '—', aluno: x.aluno_id ? rotuloAluno(x.aluno_id) : (x.responsavel_nome || x.professor_matricula || '—'),
+        devolucao_prevista: x.devolucao_prevista || '—', status: String(x.status || 'Emprestado') }));
+      return { colunas: [COL_REL('data','Data','data'),COL_REL('titulo','Título'),COL_REL('exemplar','Exemplar'),COL_REL('aluno','Aluno (nº matrícula)'),COL_REL('devolucao_prevista','Devolução prevista','data'),COL_REL('status','Status')],
+        linhas, totais: { quantidade: linhas.length, emprestados: linhas.filter(l=>l.status==='Emprestado').length } };
     }
     default:
       return null;
@@ -27651,6 +28211,7 @@ const SEGMENTOS_EMPRESA = {
   condominios: 'Condomínios',
   imobiliaria: 'Imobiliária',
   logistica_armazens: 'Logística e Armazéns',
+  educacao: 'Educação — Creche ao 9º ano (grátis)',
   geral: 'Comércio em Geral'
 };
 const SEGMENTOS_ALIMENTACAO = ['acougue', 'mercearia', 'padaria', 'restaurante', 'pizzaria'];
@@ -27681,6 +28242,7 @@ const MODULOS_EXTRAS_PRIMEIRO_ACESSO = {
   igrejas: ['ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio'],
   condominios: ['cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos'],
   imobiliaria: ['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes'],
+  educacao: [...['edu-diretoria','edu-matriculas','edu-alunos','edu-responsaveis','edu-turmas','edu-grade','edu-calendario','edu-documentos','edu-ocorrencias','edu-professor','edu-frequencia','edu-notas','edu-comunicacao', 'edu-conteudos','edu-biblioteca','edu-orientacao','edu-laboratorios','edu-aulas-diferenciadas','edu-merenda','edu-transporte','edu-mensalidades','edu-bolsas','edu-prestacao-contas','edu-area-aluno','edu-area-pais'],'estoque','compras','fornecedores','transporte','frota','clientes','clientes-crm','crm_leads','agenda','eventos','patrimonio'],
   logistica_armazens: ['estoque','estoque-wms','compras','fornecedores','transporte','logistica','frota','protocolo-entregas','pdv','caixa','vendas','checklists','chamados','logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida','logarm-faturamento-cliente'],
   geral: ['ger-servicos', 'ger-encomendas']
 };
@@ -27711,6 +28273,7 @@ const MODULOS_PADRAO_SEGMENTO_SRV = {
   igrejas:[..._GESTAO_SRV,'ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio','eventos','patrimonio'],
   condominios:[..._GESTAO_SRV,'cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos','patrimonio','boletos','notas-fiscais','compras','fornecedores','estoque','vendas','checklists'],
   imobiliaria:[..._GESTAO_SRV,'imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes','corretores','clientes-crm','crm_leads','boletos','patrimonio','imoveis'],
+  educacao:[..._GESTAO_SRV,...['edu-diretoria','edu-matriculas','edu-alunos','edu-responsaveis','edu-turmas','edu-grade','edu-calendario','edu-documentos','edu-ocorrencias','edu-professor','edu-frequencia','edu-notas','edu-comunicacao', 'edu-conteudos','edu-biblioteca','edu-orientacao','edu-laboratorios','edu-aulas-diferenciadas','edu-merenda','edu-transporte','edu-mensalidades','edu-bolsas','edu-prestacao-contas','edu-area-aluno','edu-area-pais'],'estoque','compras','fornecedores','transporte','frota','clientes','clientes-crm','crm_leads','agenda','eventos','patrimonio','checklists','chamados'],
   logistica_armazens:[..._GESTAO_SRV,'caixa','pdv','estoque','estoque-wms','compras','fornecedores','clientes-crm','crm_leads','patrimonio','boletos','notas-fiscais','vendas','transporte','logistica','frota','protocolo-entregas','checklists','chamados','logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida','logarm-faturamento-cliente'],
   geral:[..._COMERCIO_SRV,'ger-servicos','ger-encomendas']
 };
@@ -27754,6 +28317,7 @@ const MODULOS_TIPICOS_SEGMENTO_SRV = {
   condominios: ['cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos'],
   igrejas: ['ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio'],
   imobiliaria: ['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes'],
+  educacao: ['edu-diretoria','edu-matriculas','edu-alunos','edu-responsaveis','edu-turmas','edu-grade','edu-calendario','edu-documentos','edu-ocorrencias','edu-professor','edu-frequencia','edu-notas','edu-comunicacao', 'edu-conteudos','edu-biblioteca','edu-orientacao','edu-laboratorios','edu-aulas-diferenciadas','edu-merenda','edu-transporte','edu-mensalidades','edu-bolsas','edu-prestacao-contas','edu-area-aluno','edu-area-pais'],
   logistica_armazens: ['logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida','logarm-faturamento-cliente']
 };
 const SEGMENTOS_ALIMENTACAO_SRV = ['acougue', 'mercearia', 'padaria', 'restaurante', 'pizzaria'];
@@ -27769,7 +28333,7 @@ function comModulosTipicosDoSegmento(modulos, segmento){
    selecao/permissao antiga nao ressuscita modulo de outro segmento.
    Padaria nunca mostra papelaria. Empresa 1 e sem segmento: como hoje.
    Liberacao explicita do master continua valendo. */
-const PREFIXOS_SEGMENTO_SRV = { igrejas:'ig-', condominios:'cond-', imobiliaria:'imob-', hospital:'hosp-', farmacia:'far-', vestuario:'ves-', acougue:'aco-', mercearia:'mer-', padaria:'pad-', restaurante:'res-', autopecas:'aut-', papelaria:'pap-', eletronicos:'ele-', moveis:'mov-', pizzaria:'piz-', geral:'ger-', seguranca_corporativa:'seg-', logistica_armazens:'logarm-' };
+const PREFIXOS_SEGMENTO_SRV = { igrejas:'ig-', condominios:'cond-', imobiliaria:'imob-', hospital:'hosp-', farmacia:'far-', vestuario:'ves-', acougue:'aco-', mercearia:'mer-', padaria:'pad-', restaurante:'res-', autopecas:'aut-', papelaria:'pap-', eletronicos:'ele-', moveis:'mov-', pizzaria:'piz-', geral:'ger-', seguranca_corporativa:'seg-', logistica_armazens:'logarm-', educacao:'edu-' };
 function moduloDeOutroSegmento(modulo, segmento){
   const m=String(modulo||'').trim(), seg=String(segmento||'').trim();
   if(!m||!seg) return false;

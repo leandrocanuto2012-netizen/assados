@@ -70,8 +70,8 @@ test('logistica e armazens: seco, frio, Anvisa e Detran com validacao honesta', 
   for(const m of ['contas','financeiro','fluxo-caixa','conciliacao','boletos','notas-fiscais','tesouraria-bancos','carteira','financeiro-integracoes','integracoes','ifood']){
     assert.ok(srv.includes("'"+m+"'")&&dash.includes("'"+m+"'"),'nucleo '+m);
   }
-  assert.ok(srv.includes("MODULOS_UNIVERSAIS_SRV = ['pedidos-site'")&&srv.includes("'carteira', 'financeiro-integracoes', 'integracoes', 'uber']"),'universais servidor com integracao (Uber todos, iFood so alimentacao)');
-  assert.ok(dash.includes("MODULOS_UNIVERSAIS = ['pedidos-site'")&&dash.includes("'carteira', 'financeiro-integracoes', 'integracoes', 'uber']"),'universais tela com integracao');
+  assert.ok(srv.includes("MODULOS_UNIVERSAIS_SRV = ['pedidos-site'")&&srv.includes("'carteira', 'financeiro-integracoes', 'integracoes', 'uber', 'relatorios']"),'universais servidor com integracao (Uber todos, iFood so alimentacao)');
+  assert.ok(dash.includes("MODULOS_UNIVERSAIS = ['pedidos-site'")&&dash.includes("'carteira', 'financeiro-integracoes', 'integracoes', 'uber', 'relatorios']"),'universais tela com integracao');
   const perm=fs.readFileSync(path.join(RAIZ,'permissoes.js'),'utf8');
   assert.ok(perm.includes("'carteira', 'financeiro-integracoes', 'integracoes'"),'financeiro/gerente com nucleo no servidor');
 

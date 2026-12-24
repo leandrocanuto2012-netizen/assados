@@ -618,6 +618,34 @@ function montarDelivery(dadosDelivery, fim, dia) {
   };
 }
 
+function montarEducacao(dados) {
+  const edu = (dados && dados.educacao) || null;
+  if (!edu || typeof edu !== 'object') return null;
+  const lista = (c) => (Array.isArray(edu[c]) ? edu[c] : []);
+  const freq = lista('frequencias');
+  const presentes = freq.filter((f) => String(f.status || '') === 'Presente').length;
+  const mens = lista('mensalidades').filter((m) => String(m.status || 'Aberta') !== 'Cancelada');
+  const hojeISO = new Date().toISOString().slice(0, 10);
+  const vencidas = mens.filter((m) => String(m.status || 'Aberta') === 'Aberta' && m.vencimento && m.vencimento < hojeISO);
+  const custoAluno = lista('merenda_cardapios').map((m) => Number(m.custo_por_aluno)).filter((n) => Number.isFinite(n) && n >= 0);
+  const publica = dados.educacao_tipo === 'publica';
+  // Somente agregado: nunca nome, nota, foto ou documento de aluno/responsavel.
+  return {
+    tipo_escola: publica ? 'publica' : 'particular',
+    escopo: 'Creche, educação infantil e ensino fundamental até o 9º ano',
+    alunos_matriculados: lista('matriculas').filter((m) => !['Cancelada','Transferida','Trancada'].includes(String(m.status || 'Ativa'))).length,
+    alunos_cadastrados: lista('alunos').length,
+    turmas: lista('turmas').length,
+    frequencia_media_pct: freq.length ? Math.round((presentes / freq.length) * 1000) / 10 : null,
+    mensalidades_abertas: publica ? null : mens.filter((m) => String(m.status || 'Aberta') === 'Aberta').length,
+    inadimplencia_total: publica ? null : Math.round(vencidas.reduce((t, m) => t + Number(m.valor_final || m.valor || 0), 0) * 100) / 100,
+    merenda_custo_por_aluno_medio: custoAluno.length ? Math.round((custoAluno.reduce((a, b) => a + b, 0) / custoAluno.length) * 100) / 100 : null,
+    transporte_rotas: lista('transporte_rotas').length,
+    biblioteca_emprestados: lista('biblioteca_emprestimos').filter((e) => String(e.status || 'Emprestado') === 'Emprestado').length,
+    ocorrencias_total: lista('ocorrencias').length,
+  };
+}
+
 function montarDiagnostico({ empresa, estado, dados, hojeISO, agoraISO, dataSP }) {
   // Data pura (AAAA-MM-DD, ex.: vencimento da conta) já é o dia de
   // parede: passar pelo dataSP a deslocaria para o dia anterior
@@ -766,6 +794,7 @@ function montarDiagnostico({ empresa, estado, dados, hojeISO, agoraISO, dataSP }
     clientes: { ativos_qtd: clientesAtivos },
     tributos,
     logistica: logisticaEspelho,
+    educacao: montarEducacao(dados),
     delivery: montarDelivery(dados && dados.delivery, fim, dia),
     tesouraria: montarTesouraria(dados && dados.tesouraria, fim, dia),
     pessoas: montarPessoas(dados && dados.recrutamento, fim, dia, dados && dados.agp, dados && dados.lideranca),
@@ -988,6 +1017,7 @@ function montarMovimentacoes({ empresa, data, dados, nomes, dataSP, horaSP }) {
 }
 
 module.exports = {
+  montarEducacao,
   segredoConfere,
   estadoPadrao,
   normalizarEstado,

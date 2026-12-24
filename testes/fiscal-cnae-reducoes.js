@@ -18,7 +18,7 @@ t('locacao -70 art261',calc('imoveis_locacao').valores.cbs===31.2);
 t('imoveis generico padrao transicao+aviso',calc('imoveis').valores.cbs===104&&calc('imoveis').avisos.some(a=>a.includes('confirmar')));
 t('financeiro padrao+aviso',calc('financeiro').valores.cbs===104&&calc('financeiro').avisos.some(a=>a.includes('confirmar')));
 t('todas categorias tem base legal+fonte oficial',Object.values(F.CATEGORIAS_FISCAIS).every(c=>c.base_legal&&c.fonte.includes('planalto.gov.br')));
-t('18 segmentos com CNAE tipico ou geral',F.SEGMENTOS.length===18);
+t('19 segmentos com CNAE tipico ou geral',F.SEGMENTOS.length===19);
 t('CNAE transporte sugere isento',F.categoriaPorCnae('4921-3/01')==='transporte_coletivo');
 console.log('CNAE reducoes OK:',ok,'| Falhas:',falhas.length,falhas);
 process.exit(falhas.length?1:0);

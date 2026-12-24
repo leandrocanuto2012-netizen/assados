@@ -1094,6 +1094,9 @@ body.ceo-somente-leitura #content label{color:#6b7280}
         <div class="menu-item" data-view="logarm-cobrancas" onclick="showView('logarm-cobrancas')"><i data-lucide="receipt"></i> Cobranças por movimentação</div>
         <div class="menu-item" data-view="logarm-simuladores" onclick="showView('logarm-simuladores')"><i data-lucide="calculator"></i> Simuladores armazenamento/frete</div>
         <div class="menu-item" data-view="logarm-faturamento-cliente" onclick="showView('logarm-faturamento-cliente')"><i data-lucide="receipt-text"></i> Faturar cliente — movimentação/transporte/armazenamento</div>
+        <div class="menu-item" data-view="edu-mensalidades" onclick="showView('edu-mensalidades')"><i data-lucide="receipt"></i> Mensalidades / carnê (particular)</div>
+        <div class="menu-item" data-view="edu-bolsas" onclick="showView('edu-bolsas')"><i data-lucide="badge-percent"></i> Bolsas e descontos</div>
+        <div class="menu-item" data-view="edu-prestacao-contas" onclick="showView('edu-prestacao-contas')"><i data-lucide="landmark"></i> Prestação de contas (pública)</div>
         <div class="menu-item" data-view="financeiro" onclick="showView('financeiro')"><i data-lucide="wallet"></i> Financeiro & Fornecedores</div>
         <div class="menu-item" data-view="tesouraria-bancos" onclick="showView('tesouraria-bancos')"><i data-lucide="safe"></i> Tesouraria — Bancos</div>
         <div class="menu-item" data-view="notas-fiscais" onclick="showView('notas-fiscais')"><i data-lucide="file-signature"></i> Notas Fiscais</div>
@@ -1183,6 +1186,8 @@ body.ceo-somente-leitura #content label{color:#6b7280}
         <div class="menu-item" data-view="gestao-sap" onclick="showView('gestao-sap')"><i data-lucide="calculator"></i> Contabilidade — DRE, Plano de contas, Balancete e Balanço</div>
         <div class="menu-item" data-view="configuracoes" onclick="showView('configuracoes')"><i data-lucide="settings"></i> Configurações</div>
         <div class="menu-item" data-view="logarm-anvisa" onclick="showView('logarm-anvisa')"><i data-lucide="shield-check"></i> Anvisa / Vigilância Sanitária</div>
+        <div class="menu-item" data-view="edu-diretoria" onclick="showView('edu-diretoria')"><i data-lucide="school"></i> Diretoria da escola</div>
+        <div class="menu-item" data-view="edu-configuracao" onclick="showView('edu-configuracao')"><i data-lucide="settings"></i> Escola: tipo e séries (grátis)</div>
         <div class="menu-item" data-view="grupo-empresas" onclick="showView('grupo-empresas')"><i data-lucide="landmark"></i> Grupo de empresas</div>
         <div class="menu-item" data-view="assinatura" onclick="showView('assinatura')"><i data-lucide="receipt-text"></i> Assinatura</div>
         <div class="menu-item" data-view="notificacoes" onclick="showView('notificacoes')"><i data-lucide="bell-ring"></i> Notificações</div>
@@ -1372,6 +1377,42 @@ body.ceo-somente-leitura #content label{color:#6b7280}
         <div class="menu-item" data-view="geral" onclick="showView('geral')"><i data-lucide="layout-grid"></i> Comércio em Geral — tudo em uma aba</div>
         <div class="menu-item" data-view="ger-servicos" onclick="showView('ger-servicos')"><i data-lucide="layout-grid"></i> Serviços prestados</div>
         <div class="menu-item" data-view="ger-encomendas" onclick="showView('ger-encomendas')"><i data-lucide="layout-grid"></i> Encomendas</div>
+      </div>
+    </div>
+    <div class="menu-group" data-group="edu-secretaria">
+      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="school"></i> Secretaria <i data-lucide="chevron-down" class="chev"></i></div>
+      <div class="menu-items">
+        <div class="menu-item" data-view="edu-matriculas" onclick="showView('edu-matriculas')"><i data-lucide="clipboard-list"></i> Matrículas / rematrículas</div>
+        <div class="menu-item" data-view="edu-alunos" onclick="showView('edu-alunos')"><i data-lucide="graduation-cap"></i> Alunos (nº de matrícula)</div>
+        <div class="menu-item" data-view="edu-responsaveis" onclick="showView('edu-responsaveis')"><i data-lucide="users"></i> Responsáveis</div>
+        <div class="menu-item" data-view="edu-turmas" onclick="showView('edu-turmas')"><i data-lucide="layout-grid"></i> Turmas / séries / salas</div>
+        <div class="menu-item" data-view="edu-grade" onclick="showView('edu-grade')"><i data-lucide="calendar-clock"></i> Grade de horários</div>
+        <div class="menu-item" data-view="edu-calendario" onclick="showView('edu-calendario')"><i data-lucide="calendar-days"></i> Calendário / eventos</div>
+        <div class="menu-item" data-view="edu-documentos" onclick="showView('edu-documentos')"><i data-lucide="file-badge"></i> Documentos / histórico / atestados</div>
+        <div class="menu-item" data-view="edu-ocorrencias" onclick="showView('edu-ocorrencias')"><i data-lucide="alert-circle"></i> Ocorrências</div>
+        <div class="menu-item" data-view="edu-area-aluno" onclick="showView('edu-area-aluno')"><i data-lucide="backpack"></i> Área do aluno</div>
+        <div class="menu-item" data-view="edu-area-pais" onclick="showView('edu-area-pais')"><i data-lucide="heart-handshake"></i> Área dos pais / responsáveis</div>
+      </div>
+    </div>
+    <div class="menu-group" data-group="edu-pedagogico">
+      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="book-open"></i> Pedagógico <i data-lucide="chevron-down" class="chev"></i></div>
+      <div class="menu-items">
+        <div class="menu-item" data-view="edu-professor" onclick="showView('edu-professor')"><i data-lucide="presentation"></i> Área do professor / diário</div>
+        <div class="menu-item" data-view="edu-frequencia" onclick="showView('edu-frequencia')"><i data-lucide="check-square"></i> Chamada / frequência</div>
+        <div class="menu-item" data-view="edu-notas" onclick="showView('edu-notas')"><i data-lucide="file-bar-chart"></i> Notas / boletim / recuperação</div>
+        <div class="menu-item" data-view="edu-comunicacao" onclick="showView('edu-comunicacao')"><i data-lucide="message-circle"></i> Comunicação com pais</div>
+        <div class="menu-item" data-view="edu-conteudos" onclick="showView('edu-conteudos')"><i data-lucide="notebook-pen"></i> Conteúdos / tarefas / provas</div>
+        <div class="menu-item" data-view="edu-biblioteca" onclick="showView('edu-biblioteca')"><i data-lucide="library"></i> Biblioteca</div>
+        <div class="menu-item" data-view="edu-orientacao" onclick="showView('edu-orientacao')"><i data-lucide="compass"></i> Orientação educacional</div>
+        <div class="menu-item" data-view="edu-laboratorios" onclick="showView('edu-laboratorios')"><i data-lucide="flask-conical"></i> Laboratórios / reservas</div>
+        <div class="menu-item" data-view="edu-aulas-diferenciadas" onclick="showView('edu-aulas-diferenciadas')"><i data-lucide="sparkles"></i> Aulas diferenciadas / inclusão</div>
+      </div>
+    </div>
+    <div class="menu-group" data-group="edu-operacao">
+      <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="bus"></i> Operação escolar <i data-lucide="chevron-down" class="chev"></i></div>
+      <div class="menu-items">
+        <div class="menu-item" data-view="edu-merenda" onclick="showView('edu-merenda')"><i data-lucide="utensils"></i> Merenda / cardápio</div>
+        <div class="menu-item" data-view="edu-transporte" onclick="showView('edu-transporte')"><i data-lucide="bus"></i> Transporte escolar</div>
       </div>
     </div>
     <div class="menu-group" data-group="ferramentas">
@@ -2199,6 +2240,7 @@ const SEGMENTOS_EMPRESA = {
   igrejas: 'Igrejas e Ministérios', condominios: 'Condomínios',
   imobiliaria: 'Imobiliária',
   logistica_armazens: 'Logística e Armazéns',
+  educacao: 'Educação — Creche ao 9º ano (grátis)',
   geral: 'Comércio em Geral'
 };
 const SEGMENTOS_ALIMENTACAO = ['acougue', 'mercearia', 'padaria', 'restaurante', 'pizzaria'];
@@ -2227,6 +2269,7 @@ const MODULOS_EXTRAS_SEGMENTO = {
   condominios: ['cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos'],
   imobiliaria: ['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes'],
   logistica_armazens: ['estoque','estoque-wms','compras','fornecedores','transporte','logistica','frota','protocolo-entregas','pdv','caixa','vendas','checklists','chamados','logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida','logarm-faturamento-cliente'],
+  educacao: [...['edu-diretoria','edu-configuracao','edu-matriculas','edu-alunos','edu-responsaveis','edu-turmas','edu-grade','edu-calendario','edu-documentos','edu-ocorrencias','edu-professor','edu-frequencia','edu-notas','edu-comunicacao','edu-conteudos','edu-biblioteca','edu-orientacao','edu-laboratorios','edu-aulas-diferenciadas','edu-merenda','edu-transporte','edu-mensalidades','edu-bolsas','edu-prestacao-contas','edu-area-aluno','edu-area-pais'],'estoque','compras','fornecedores','transporte','frota','clientes','crm','agenda','eventos','patrimonio'],
   geral: ['ger-servicos', 'ger-encomendas']
 };
 /* Universo curado pelo mapa: só estes módulos podem ser escondidos por
@@ -2264,6 +2307,7 @@ const MODULOS_PADRAO_SEGMENTO = {
   condominios:[..._GESTAO,'cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos','patrimonio','boletos','notas-fiscais','compras','fornecedores','estoque','vendas','checklists'],
   imobiliaria:[..._GESTAO,'imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes','corretores','clientes-crm','crm_leads','boletos','patrimonio','imoveis'],
   logistica_armazens:[..._GESTAO,'caixa','pdv','estoque','estoque-wms','compras','fornecedores','clientes-crm','crm_leads','patrimonio','boletos','notas-fiscais','vendas','transporte','logistica','frota','protocolo-entregas','checklists','chamados','logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida','logarm-faturamento-cliente'],
+  educacao:[..._GESTAO,...['edu-diretoria','edu-configuracao','edu-matriculas','edu-alunos','edu-responsaveis','edu-turmas','edu-grade','edu-calendario','edu-documentos','edu-ocorrencias','edu-professor','edu-frequencia','edu-notas','edu-comunicacao','edu-conteudos','edu-biblioteca','edu-orientacao','edu-laboratorios','edu-aulas-diferenciadas','edu-merenda','edu-transporte','edu-mensalidades','edu-bolsas','edu-prestacao-contas','edu-area-aluno','edu-area-pais'],'estoque','compras','fornecedores','transporte','frota','clientes-crm','crm_leads','agenda','eventos','patrimonio','checklists','chamados'],
   geral:[..._COMERCIO,'ger-servicos','ger-encomendas']
 };
 let modulosLiberadosMaster = [];
@@ -2299,6 +2343,7 @@ const MODULOS_TIPICOS_SEGMENTO = {
   condominios: ['cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos'],
   igrejas: ['ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio'],
   imobiliaria: ['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes'],
+  educacao: ['edu-diretoria','edu-configuracao','edu-matriculas','edu-alunos','edu-responsaveis','edu-turmas','edu-grade','edu-calendario','edu-documentos','edu-ocorrencias','edu-professor','edu-frequencia','edu-notas','edu-comunicacao','edu-conteudos','edu-biblioteca','edu-orientacao','edu-laboratorios','edu-aulas-diferenciadas','edu-merenda','edu-transporte','edu-mensalidades','edu-bolsas','edu-prestacao-contas','edu-area-aluno','edu-area-pais'],
   logistica_armazens: ['logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida','logarm-faturamento-cliente']
 };
 function comModulosTipicosDoSegmento(modulos, segmento){
@@ -2312,7 +2357,7 @@ function comModulosTipicosDoSegmento(modulos, segmento){
 /* Menu dinamico (19/12/2026): modulo de outro segmento nunca entra,
    nem por selecao antiga, permissao antiga ou sessao master visitando
    a empresa. Empresa 1/sem segmento: comportamento de hoje. */
-const PREFIXOS_SEGMENTO = { igrejas:'ig-', condominios:'cond-', imobiliaria:'imob-', hospital:'hosp-', farmacia:'far-', vestuario:'ves-', acougue:'aco-', mercearia:'mer-', padaria:'pad-', restaurante:'res-', autopecas:'aut-', papelaria:'pap-', eletronicos:'ele-', moveis:'mov-', pizzaria:'piz-', geral:'ger-', seguranca_corporativa:'seg-', logistica_armazens:'logarm-' };
+const PREFIXOS_SEGMENTO = { igrejas:'ig-', condominios:'cond-', imobiliaria:'imob-', hospital:'hosp-', farmacia:'far-', vestuario:'ves-', acougue:'aco-', mercearia:'mer-', padaria:'pad-', restaurante:'res-', autopecas:'aut-', papelaria:'pap-', eletronicos:'ele-', moveis:'mov-', pizzaria:'piz-', geral:'ger-', seguranca_corporativa:'seg-', logistica_armazens:'logarm-', educacao:'edu-' };
 function segmentoDaView(view){
   if(typeof view!=='string') return null;
   if(view==='ifood') return SEGMENTOS_ALIMENTACAO.includes(empresaSegmento) ? empresaSegmento : 'restaurante';
@@ -16181,8 +16226,106 @@ let _segNovoEditando = null;
 async function segNovoCarregar(seg){
   const r = await apiGET('/api/segmentos-novos/' + seg);
   if (r && r.dados) _segNovoDados[seg] = r.dados;
+  if (seg === 'educacao' && r) { window._eduTipoEscola = r.tipo_escola || 'particular'; window._eduSeriesEscola = r.series_escola || [];
+    document.querySelectorAll('[data-view="edu-mensalidades"],[data-view="edu-bolsas"]').forEach(el=>{ el.style.display = window._eduTipoEscola === 'publica' ? 'none' : ''; });
+    document.querySelectorAll('[data-view="edu-prestacao-contas"]').forEach(el=>{ el.style.display = window._eduTipoEscola === 'publica' ? '' : 'none'; }); }
   else if (!_segNovoDados[seg]) _segNovoDados[seg] = {};
   return _segNovoDados[seg];
+}
+
+SEG_NOVOS.educacao = { titulo:'Educação — creche ao 9º ano (grátis)', telas:{
+  'edu-configuracao': { titulo:'Escola: tipo e séries', colecao:'configuracao_escola', aviso:'ADM decide pública ou particular e quantas séries a escola tem (creche ao 9º ano). Ajustar não apaga aluno/turma; retirar série com aluno matriculado é bloqueado. Segmento livre e grátis, sem bloqueio por trial/assinatura. Cadastro não atesta conformidade com rede/secretaria.', campos:[['nome','Nome da escola'],['tipo_escola','Tipo (particular/publica)'],['series_lista','Séries (separadas por vírgula: Creche, Pré-escola, 1º ano … 9º ano)'],['turnos','Turnos'],['endereco','Endereço'],['telefone','Telefone / WhatsApp'],['email','E-mail'],['resultado','Resultado (ao salvar)'],['observacoes','Observações']] },
+  'edu-matriculas': { titulo:'Matrículas e rematrículas', colecao:'matriculas', aviso:'Vaga conferida pela capacidade da turma. Busque o aluno pelo nº de matrícula na tela Alunos; aqui informe o ID do aluno e da turma.', campos:[['aluno_id','ID do aluno'],['turma_id','ID da turma'],['ano_letivo','Ano letivo'],['data','Data da matrícula (AAAA-MM-DD)'],['status','Status (Ativa/Rematrícula/Transferida/Trancada/Cancelada)'],['documentos_pendentes','Documentos pendentes'],['contrato','Contrato (particular)'],['resultado','Resultado (ao salvar)'],['observacoes','Observações']] },
+  'edu-alunos': { titulo:'Alunos — cada aluno é uma conta', colecao:'alunos', aviso:'Aluno nasce com número de matrícula sequencial da escola, começando em 1, único e nunca reutilizado. Esse número é o ID dele na secretaria, chamada, boletim, biblioteca, transporte e login da área do aluno. Saúde só com consentimento do responsável.', campos:[['numero_matricula','Nº de matrícula (gerado ao salvar)'],['nome','Nome do aluno'],['nascimento','Nascimento (AAAA-MM-DD)'],['documento','Documento'],['serie','Série (Creche … 9º ano)'],['turma_id','ID da turma'],['responsavel_ids','IDs dos responsáveis (vírgula)'],['responsavel_matriculas','Matrículas de acesso dos responsáveis (vírgula)'],['matricula_acesso','Login área do aluno (= nº matrícula)'],['alergias','Alergias (consentimento)'],['remedios','Remédios (consentimento)'],['autorizado_buscar','Autorizado a buscar'],['consentimento_lgpd','Consentimento LGPD do responsável (Sim/Não)'],['documentos_pendentes','Documentos pendentes'],['status','Status (Ativo/Transferido/Inativo)'],['resultado','Resultado (ao salvar)'],['observacoes','Observações']] },
+  'edu-responsaveis': { titulo:'Responsáveis', colecao:'responsaveis', aviso:'Responsável financeiro, pedagógico e autorizado a buscar. Login da área dos pais pela matrícula de acesso; só vê filhos vinculados.', campos:[['nome','Nome do responsável'],['documento','Documento'],['telefone','Telefone / WhatsApp'],['email','E-mail'],['parentesco','Parentesco'],['tipo_responsavel','Tipo (Financeiro/Pedagógico/Autorizado a buscar)'],['matricula_acesso','Matrícula de acesso (login área dos pais)'],['consentimento_lgpd','Consentimento LGPD (Sim/Não)'],['status','Status (Ativo/Inativo)'],['observacoes','Observações']] },
+  'edu-turmas': { titulo:'Turmas, séries, turnos e salas', colecao:'turmas', aviso:'Séries da creche ao 9º ano. Professor responsável pela matrícula dele: ele só vê as turmas dele.', campos:[['nome','Nome da turma (ex.: 5º ano — A)'],['serie','Série (Creche … 9º ano)'],['ano_letivo','Ano letivo'],['turno','Turno (Manhã/Tarde/Integral/Noite)'],['sala','Sala'],['capacidade','Capacidade (vagas)'],['professor_matricula','Matrícula do professor responsável'],['status','Status (Ativa/Encerrada)'],['observacoes','Observações']] },
+  'edu-grade': { titulo:'Grade de horários', colecao:'grade_horarios', aviso:'Disciplina × professor × sala × horário, com choque avisado ao salvar.', campos:[['turma_id','ID da turma'],['disciplina','Disciplina'],['professor_matricula','Matrícula do professor'],['sala','Sala'],['dia_semana','Dia da semana'],['horario','Horário'],['observacoes','Observações']] },
+  'edu-calendario': { titulo:'Calendário e eventos', colecao:'calendario_eventos', campos:[['titulo','Evento'],['data','Data (AAAA-MM-DD)'],['horario','Horário'],['local','Local'],['tipo_evento','Tipo (Reunião/Festa/Feriado/Prova/Conselho/Outro)'],['status','Status (Agendado/Realizado/Cancelado)'],['observacoes','Observações']] },
+  'edu-documentos': { titulo:'Documentos, histórico e atestados', colecao:'documentos_secretaria', aviso:'Histórico escolar completo, declaração/atestado de matrícula e frequência, vaga/transferência, boletim e documentos pendentes. Imprimir em ABNT com selo, nº de matrícula e assinatura. Liberado=Sim libera só para o aluno/responsável dele.', campos:[['tipo_documento','Tipo (Histórico escolar/Declaração de matrícula/Declaração de frequência/Atestado de frequência/Atestado de vaga/Transferência/Boletim/Documentos pendentes)'],['aluno_id','ID do aluno'],['numero','Número do documento (gerado)'],['numero_matricula','Nº matrícula do aluno (ao salvar)'],['liberado','Liberado p/ aluno/responsável (Sim/Não)'],['documentos_pendentes','Documentos pendentes (quando for o tipo)'],['conteudo_documento','Conteúdo (gerado ao salvar)'],['emitido_por','Emitido por (ao salvar)'],['resultado','Resultado (ao salvar)'],['observacoes','Observações']] },
+  'edu-ocorrencias': { titulo:'Ocorrências', colecao:'ocorrencias', aviso:'Registro restrito por cargo; responsável/aluno só do próprio aluno quando liberado pela escola.', campos:[['aluno_id','ID do aluno'],['turma_id','ID da turma'],['data','Data (AAAA-MM-DD)'],['tipo_ocorrencia','Tipo'],['descricao','Descrição'],['responsavel_registro','Quem registrou'],['status','Status (Aberta/Acompanhando/Resolvida)'],['observacoes','Observações']] },
+  'edu-professor': { titulo:'Área do professor — diário de classe', colecao:'diario_classe', aviso:'Professor só turmas dele: diário, conteúdo ministrado, plano de aula e tarefas. Chamada e notas nas telas próprias do Pedagógico.', campos:[['turma_id','ID da turma'],['disciplina','Disciplina'],['data','Data (AAAA-MM-DD)'],['conteudo','Conteúdo ministrado'],['plano_aula','Plano de aula'],['tarefa','Tarefa / trabalho'],['professor_matricula','Matrícula do professor'],['observacoes','Observações']] },
+  'edu-frequencia': { titulo:'Chamada e frequência', colecao:'frequencias', campos:[['aluno_id','ID do aluno'],['turma_id','ID da turma'],['data','Data (AAAA-MM-DD)'],['status','Status (Presente/Falta/Falta justificada/Atraso)'],['justificativa','Justificativa / atestado'],['observacoes','Observações']] },
+  'edu-notas': { titulo:'Notas, boletim e recuperação', colecao:'notas', aviso:'Nota de 0 a 10 por disciplina/período. Boletim imprimível em Documentos e na guia Relatórios (ABNT).', campos:[['aluno_id','ID do aluno'],['turma_id','ID da turma'],['disciplina','Disciplina'],['periodo','Período (ex.: 1º bimestre)'],['tipo_avaliacao','Avaliação (Prova/Trabalho/Recuperação/Conselho)'],['nota','Nota (0 a 10)'],['recuperacao','Recuperação'],['observacoes','Observações']] },
+  'edu-comunicacao': { titulo:'Comunicação com pais', colecao:'comunicados', campos:[['titulo','Título'],['mensagem','Mensagem'],['destino','Destino (escola/turma/aluno)'],['turma_id','ID da turma (se for p/ turma)'],['aluno_id','ID do aluno (se for p/ aluno)'],['data','Data (AAAA-MM-DD)'],['confirmacao_leitura','Confirmação de leitura'],['status','Status (Enviado/Lido)'],['observacoes','Observações']] },
+  'edu-conteudos': { titulo:'Conteúdos, tarefas e provas', colecao:'conteudos_tarefas', aviso:'Professor publica conteúdo da turma/disciplina, tarefa com prazo, prova e evento. Aparece na agenda da área do aluno e dos pais, só da turma dele.', campos:[['titulo','Título'],['tipo_conteudo','Tipo (Conteúdo/Tarefa/Prova/Evento/Trabalho)'],['disciplina','Disciplina'],['turma_id','ID da turma'],['aluno_id','ID do aluno (se individual)'],['descricao','Conteúdo / descrição'],['link_material','Link do material'],['prazo','Prazo (AAAA-MM-DD)'],['data','Data (AAAA-MM-DD)'],['professor_matricula','Matrícula do professor'],['resultado','Resultado (ao salvar)'],['status','Status (Publicado/Entregue/Encerrado)'],['observacoes','Observações']] },
+  'edu-biblioteca': { titulo:'Biblioteca — acervo', colecao:'biblioteca_acervo', campos:[['titulo','Título'],['autor','Autor'],['exemplar','Exemplar / código'],['categoria','Categoria'],['quantidade','Quantidade'],['status','Status (Disponível/Emprestado/Manutenção)'],['observacoes','Observações']] },
+  'edu-biblioteca-emprestimos': { titulo:'Biblioteca — empréstimos', colecao:'biblioteca_emprestimos', aviso:'Empréstimo por nº de matrícula do aluno, professor ou responsável, com devolução e atraso.', campos:[['titulo','Título'],['exemplar','Exemplar / código'],['aluno_id','ID do aluno'],['professor_matricula','Matrícula do professor'],['responsavel_nome','Responsável'],['data','Data do empréstimo (AAAA-MM-DD)'],['devolucao_prevista','Devolução prevista (AAAA-MM-DD)'],['devolucao','Devolução (AAAA-MM-DD)'],['status','Status (Emprestado/Devolvido/Atrasado)'],['observacoes','Observações']] },
+  'edu-orientacao': { titulo:'Orientação educacional', colecao:'orientacao_acompanhamentos', aviso:'Histórico restrito: atendimento, encaminhamento e plano de apoio, sem expor o aluno.', campos:[['aluno_id','ID do aluno'],['data','Data (AAAA-MM-DD)'],['tipo_atendimento','Tipo (Aluno/Responsável/Encaminhamento/Plano de apoio)'],['descricao','Descrição restrita'],['encaminhamento','Encaminhamento'],['plano_apoio','Plano de apoio'],['status','Status (Aberto/Acompanhando/Encerrado)'],['observacoes','Observações']] },
+  'edu-laboratorios': { titulo:'Laboratórios', colecao:'laboratorios', campos:[['nome','Nome do laboratório'],['tipo_laboratorio','Tipo (Informática/Ciências/Idiomas/Outro)'],['equipamentos','Equipamentos / materiais'],['responsavel','Responsável'],['status','Status (Ativo/Manutenção)'],['observacoes','Observações']] },
+  'edu-laboratorios-reservas': { titulo:'Reservas de laboratório', colecao:'reservas_laboratorio', aviso:'Reserva por turma/professor com choque de dia/horário barrado.', campos:[['laboratorio','Laboratório'],['turma_id','ID da turma'],['professor_matricula','Matrícula do professor'],['data','Data (AAAA-MM-DD)'],['horario','Horário'],['atividade','Atividade'],['status','Status (Reservado/Utilizado/Cancelado)'],['observacoes','Observações']] },
+  'edu-aulas-diferenciadas': { titulo:'Aulas diferenciadas e inclusão', colecao:'aulas_diferenciadas', campos:[['tipo_aula','Tipo (Reforço/Recuperação paralela/AEE/Aula de campo/Projeto/Esporte/Arte/Multisseriada)'],['aluno_id','ID do aluno (se individual)'],['turma_id','ID da turma'],['responsavel','Responsável'],['horario','Horário'],['plano_individual','Plano individual'],['frequencia','Frequência'],['status','Status (Ativa/Encerrada)'],['observacoes','Observações']] },
+  'edu-merenda': { titulo:'Merenda — cardápio e consumo', colecao:'merenda_cardapios', aviso:'Cardápio ligado ao estoque: produto + quantidade baixa o estoque sem duplicar e calcula custo por aluno.', campos:[['data','Data (AAAA-MM-DD)'],['cardapio','Cardápio'],['produto_id','ID do produto no estoque'],['quantidade_consumo','Quantidade consumida'],['alunos_atendidos','Alunos atendidos'],['custo_total','Custo total (R$)'],['custo_por_aluno','Custo por aluno (ao salvar)'],['sobra','Sobra'],['resultado','Resultado (ao salvar)'],['observacoes','Observações']] },
+  'edu-transporte': { titulo:'Transporte escolar — rotas', colecao:'transporte_rotas', campos:[['nome','Nome da rota'],['motorista','Motorista'],['monitor','Monitor'],['veiculo','Veículo / placa'],['pontos','Pontos da rota'],['horario','Horário'],['status','Status (Ativa/Pausada)'],['observacoes','Observações']] },
+  'edu-transporte-embarques': { titulo:'Transporte — embarques', colecao:'transporte_embarques', campos:[['aluno_id','ID do aluno'],['rota','Rota'],['ponto','Ponto'],['data','Data (AAAA-MM-DD)'],['horario','Horário'],['status','Status (Embarcou/Desembarcou/Faltou)'],['observacoes','Observações']] },
+  'edu-mensalidades': { titulo:'Mensalidades e carnê (particular)', colecao:'mensalidades', financeiro:true, aviso:'Só escola particular. Gera conta a receber sem duplicar; boleto/carnê pelos Boletos existentes. Cobrança é do responsável, sem constranger o aluno.', campos:[['aluno_id','ID do aluno'],['responsavel_nome','Responsável financeiro'],['competencia','Competência (AAAA-MM)'],['valor','Valor (R$)'],['desconto','Desconto / bolsa (R$)'],['valor_final','Valor final (ao salvar)'],['vencimento','Vencimento (AAAA-MM-DD)'],['status','Status (Aberta/Confirmada/Paga/Vencida/Cancelada)'],['resultado','Resultado (ao salvar)'],['observacoes','Observações']] },
+  'edu-bolsas': { titulo:'Bolsas e descontos', colecao:'bolsas_descontos', financeiro:true, aviso:'Bolsa aprovada só pela diretoria/ADM.', campos:[['aluno_id','ID do aluno'],['tipo_bolsa','Tipo (Integral/Parcial/Desconto)'],['percentual_bolsa','Percentual (%)'],['motivo','Motivo'],['status','Status (Solicitada/Aprovada/Recusada)'],['observacoes','Observações']] },
+  'edu-prestacao-contas': { titulo:'Prestação de contas (pública)', colecao:'prestacao_contas', financeiro:true, aviso:'Só escola pública: verba, merenda e transporte. Cadastro não atesta conformidade com a rede.', campos:[['periodo','Período'],['origem_verba','Origem da verba'],['descricao','Descrição'],['valor','Valor (R$)'],['data','Data (AAAA-MM-DD)'],['status','Status (Registrado/Prestado/Aprovado)'],['observacoes','Observações']] },
+  'edu-diretoria': { titulo:'Diretoria da escola', colecao:'configuracao_escola', campos:[] },
+  'edu-area-aluno': { titulo:'Área do aluno', colecao:'alunos', campos:[] },
+  'edu-area-pais': { titulo:'Área dos pais / responsáveis', colecao:'alunos', campos:[] }
+}};
+function eduImprimirDocumento(id){
+  const dados=_segNovoDados.educacao||{};
+  const r=(dados.documentos_secretaria||[]).find(x=>String(x.id)===String(id)); if(!r) return;
+  const w=window.open('','_blank'); if(!w){toast('Permita pop-up para imprimir.','error');return;}
+  const esc=escaparHtmlIntegracao;
+  const html=documentoAbntHtml({titulo:String(r.tipo_documento||'Documento escolar'),
+    subtitulo:'Aluno nº '+esc(r.numero_matricula||'—')+' · '+esc(r.aluno_nome||''),
+    empresa:empresaIdentidadeNome||'LcA-ERP', logo:resolverLogoSrc()||LOGO_NEUTRA_LCA, emissao:new Date(),
+    cabecalhoNota:'Educação — creche ao 9º ano · Secretaria · Documento nº '+esc(r.numero||''),
+    metaHtml:'<div><b>Aluno:</b> nº '+esc(r.numero_matricula||'—')+' · '+esc(r.aluno_nome||'')+'</div><div><b>Documento:</b> '+esc(r.numero||'')+'</div>'
+      +'<div><b>Emitido por:</b> '+esc(r.emitido_por||'Secretaria')+'</div><div><b>Emitido em:</b> '+esc(String(r.emitido_em||'').slice(0,16).replace('T',' '))+'</div>',
+    corpoHtml:'<p>'+esc(r.conteudo_documento||r.resultado||'').replace(/\n/g,'<br>')+'</p>',
+    notaHtml:'Documento emitido pela secretaria/diretoria da escola. Cadastro no sistema não atesta conformidade oficial.',
+    responsavel:String(r.emitido_por||'Secretaria'), assinaturaRotulo:'Secretaria / Diretoria', storageKey:'lca-impressao-edu-documento'});
+  w.document.write(html); w.document.close();
+}
+async function renderEducacaoCustom(view){
+  const c=document.getElementById('content'); if(!c) return;
+  const esc=escaparHtmlIntegracao;
+  c.innerHTML='<h1 class="page-title">'+esc(SEG_NOVOS.educacao.telas[view].titulo)+'</h1><p class="page-sub">Educação — creche ao 9º ano · livre e grátis</p><div class="card" id="eduCustom"><div class="empty-state"><p>Carregando...</p></div></div>';
+  const el=document.getElementById('eduCustom');
+  try{
+    if(view==='edu-diretoria'){
+      const d=await apiGET('/api/educacao/diretoria');
+      if(!d||d.sucesso===false){ el.innerHTML='<div class="empty-state"><p>'+esc((d&&d.erro)||'Painel só da diretoria/coordenação.')+'</p></div>'; return; }
+      const cartao=(rotulo,valor)=>'<div class="card" style="flex:1;min-width:150px"><small>'+esc(rotulo)+'</small><h2 style="margin:4px 0">'+esc(valor==null?'—':valor)+'</h2></div>';
+      el.innerHTML='<p><span class="badge">'+(d.tipo_escola==='publica'?'Escola pública':'Escola particular')+'</span> <span class="badge">Grátis</span> <span class="badge">'+esc(d.escopo)+'</span></p>'
+        +'<div style="display:flex;gap:10px;flex-wrap:wrap">'
+        +cartao('Alunos matriculados',d.matriculas_ativas)+cartao('Turmas',d.turmas)
+        +cartao('Frequência média',d.frequencia_pct==null?null:d.frequencia_pct+'%')
+        +cartao('Ocorrências',d.ocorrencias)+cartao('Orientação',d.orientacao)
+        +cartao('Biblioteca emprestados',d.biblioteca_emprestados)
+        +(d.tipo_escola==='publica'?cartao('Prestação de contas',d.prestacao_contas):cartao('Inadimplência','R$ '+Number(d.inadimplencia_valor||0).toFixed(2)))
+        +cartao('Merenda registros',d.merenda_registros)+cartao('Rotas transporte',d.transporte_rotas)+'</div>'
+        +((d.avisos||[]).map(a=>'<p class="page-sub">⚠ '+esc(a.mensagem)+'</p>').join(''))
+        +'<p class="page-sub">Aprovações: bolsa aprovada só diretoria/ADM em Financeiro → Bolsas e descontos; documentos liberados em Secretaria → Documentos.</p>';
+      return;
+    }
+    await segNovoCarregar('educacao');
+    const dados=_segNovoDados.educacao||{};
+    const alunos=dados.alunos||[];
+    if(!alunos.length){ el.innerHTML='<div class="empty-state"><p>Nenhum aluno vinculado a este acesso. Confira o vínculo na secretaria.</p></div>'; return; }
+    const turmaNome=id=>{const t=(dados.turmas||[]).find(x=>String(x.id)===String(id));return t?t.nome:'—';};
+    el.innerHTML=alunos.map(a=>{
+      const notas=(dados.notas||[]).filter(n=>String(n.aluno_id)===String(a.id));
+      const freq=(dados.frequencias||[]).filter(f=>String(f.aluno_id)===String(a.id));
+      const presentes=freq.filter(f=>String(f.status)==='Presente').length;
+      const docs=(dados.documentos_secretaria||[]).filter(x=>String(x.aluno_id)===String(a.id));
+      const mens=(dados.mensalidades||[]).filter(m=>String(m.aluno_id)===String(a.id));
+      const empr=(dados.biblioteca_emprestimos||[]).filter(x=>String(x.aluno_id)===String(a.id));
+      return '<div class="card" style="margin-bottom:12px"><h3 style="margin:0 0 6px">Aluno nº '+esc(a.numero_matricula||'—')+' · '+esc(a.nome)+'</h3>'
+        +'<p class="page-sub">'+esc(a.serie||'')+' · '+esc(turmaNome(a.turma_id))+' · Frequência: '+presentes+'/'+freq.length+' presenças</p>'
+        +'<h4>Notas / boletim</h4>'+(notas.length?notas.map(n=>'<p>'+esc(n.periodo||'')+' · '+esc(n.disciplina)+': <b>'+esc(n.nota!=null?n.nota:n.valor)+'</b></p>').join(''):'<p class="page-sub">Sem notas lançadas.</p>')
+        +'<h4>Agenda de tarefas, provas e conteúdos</h4>'+(((dados.conteudos_tarefas||[]).slice().sort((x,y)=>String(x.prazo||x.data||'9999').localeCompare(String(y.prazo||y.data||'9999'))).map(x=>'<p><b>'+esc(x.tipo_conteudo)+': '+esc(x.titulo)+'</b>'+(x.disciplina?' · '+esc(x.disciplina):'')+((x.prazo||x.data)?' · prazo '+esc(x.prazo||x.data):'')+(x.descricao?'<br>'+esc(x.descricao):'')+(x.link_material?'<br><a href="'+esc(x.link_material)+'" target="_blank" rel="noopener">Material</a>':'')+'</p>').join(''))||'<p class="page-sub">Sem tarefas/conteúdos publicados.</p>')
+        +'<h4>Calendário escolar / da turma</h4>'+(((dados.calendario_eventos||[]).slice().sort((x,y)=>String(x.data||'').localeCompare(String(y.data||''))).map(x=>'<p>'+esc(x.data||'')+' · <b>'+esc(x.titulo)+'</b>'+(x.horario?' · '+esc(x.horario):'')+(x.local?' · '+esc(x.local):'')+'</p>').join(''))||'<p class="page-sub">Sem eventos no calendário.</p>')
+        +'<h4>Comunicados</h4>'+(((dados.comunicados||[]).slice(0,10).map(x=>'<p><b>'+esc(x.titulo)+'</b> — '+esc(x.mensagem)+'</p>').join(''))||'<p class="page-sub">Sem comunicados.</p>')
+        +'<h4>Documentos liberados</h4>'+(docs.length?docs.map(x=>'<p>'+esc(x.tipo_documento)+' nº '+esc(x.numero||'')+' <button class="btn btn-secondary" onclick="eduImprimirDocumento(\''+esc(x.id)+'\')">Imprimir ABNT</button></p>').join(''):'<p class="page-sub">Nenhum documento liberado.</p>')
+        +(mens.length?'<h4>Mensalidades</h4>'+mens.map(m=>'<p>'+esc(m.competencia)+' · R$ '+Number(m.valor_final!=null?m.valor_final:m.valor||0).toFixed(2)+' · '+esc(m.status||'Aberta')+' · vence '+esc(m.vencimento||'—')+'</p>').join(''):'')
+        +(empr.length?'<h4>Biblioteca</h4>'+empr.map(x=>'<p>'+esc(x.titulo)+' · '+esc(x.status||'Emprestado')+'</p>').join(''):'')
+        +'</div>';
+    }).join('');
+  }catch(e){ el.innerHTML='<div class="empty-state"><p>Não foi possível carregar. Confira sua permissão.</p></div>'; }
 }
 
 SEG_NOVOS.logistica_armazens.telas['logarm-conferencias'] = { titulo:'Conferências de estoque WMS', colecao:'conferencias_estoque', regulatorio:true, aviso:'Conferência cega ou por endereço: conte a carga do cliente e registre divergência. Não ajusta estoque sozinho.', campos:[['nome','Produto / mercadoria'],['cliente','Cliente / dono da mercadoria'],['lote','Lote'],['pallet','Pallet / etiqueta'],['endereco_wms','Endereço WMS (rua/prédio/nível/posição)'],['tipo_armazenagem','Tipo (Armazém seco/Frio sensível)'],['modo_conferencia','Modo (Cega/Por endereço/Por cliente)'],['quantidade_sistema','Quantidade no sistema'],['quantidade_contada','Quantidade contada'],['unidade_medida','Unidade (unidade/caixa/pallet/kg)'],['data_conferencia','Data da conferência (AAAA-MM-DD)'],['conferente','Conferente'],['resultado_conferencia','Resultado (calculado ao salvar)'],['status','Status (calculado ao salvar)'],['observacoes','Observações / divergência']] };
@@ -16766,10 +16909,13 @@ async function renderSegmentoNovo(view, dentroDaAba){
   if (!tela || !c) return;
   /* Logistica integrada ao menu existente: frete e cobranca da movimentacao
      continuam acessiveis como subabas dentro do Financeiro, sem grupo solto. */
-  const paresLogArm = { 'logarm-simuladores':['logarm-simuladores','logarm-frete'], 'logarm-cobrancas':['logarm-cobrancas','logarm-cobranca-mov'] };
+  const paresLogArm = { 'logarm-simuladores':['logarm-simuladores','logarm-frete'], 'logarm-cobrancas':['logarm-cobrancas','logarm-cobranca-mov'],
+    'edu-biblioteca':['edu-biblioteca','edu-biblioteca-emprestimos'], 'edu-laboratorios':['edu-laboratorios','edu-laboratorios-reservas'],
+    'edu-transporte':['edu-transporte','edu-transporte-embarques'] };
+  if (!dentroDaAba && ['edu-diretoria','edu-area-aluno','edu-area-pais'].includes(view)) { renderEducacaoCustom(view); return; }
   if (!dentroDaAba && paresLogArm[view]) {
     const cobranca = view === 'logarm-cobrancas';
-    c.innerHTML = `<div class="${cobranca ? 'cobranca-pagina' : ''}"><h1 class="page-title">${view === 'logarm-simuladores' ? 'Simuladores armazenamento/frete' : 'Cobranças por movimentação'}</h1><p class="page-sub">${cobranca ? 'Financeiro · tipos de cobrança e cobranças das movimentações' : 'Financeiro'}</p>
+    c.innerHTML = `<div class="${cobranca ? 'cobranca-pagina' : ''}"><h1 class="page-title">${view === 'logarm-simuladores' ? 'Simuladores armazenamento/frete' : view === 'logarm-cobrancas' ? 'Cobranças por movimentação' : SEG_NOVOS[seg].telas[view].titulo}</h1><p class="page-sub">${cobranca ? 'Financeiro · tipos de cobrança e cobranças das movimentações' : 'Financeiro'}</p>
       <div class="card"><div class="${cobranca ? 'cobranca-abas' : ''}" ${cobranca ? '' : 'style="display:flex;gap:8px;flex-wrap:wrap"'}>${paresLogArm[view].map(v => `<button class="btn btn-secondary" data-seg-novo-aba="${v}" onclick="segNovoAbrirSubaba('${v}')">${escaparHtmlIntegracao(SEG_NOVOS[seg].telas[v].titulo)}</button>`).join('')}</div></div>
       <div id="segNovoAbaConteudo"></div></div>`;
     segNovoAbrirSubaba(view);

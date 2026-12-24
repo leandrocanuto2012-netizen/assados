@@ -48,9 +48,21 @@ const MODULOS_GERAL = ['ger-servicos', 'ger-encomendas'];
 const MODULOS_LOGISTICA_ARMAZENS = ['logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida','logarm-faturamento-cliente'];
 // Operacional logistico (sem financeiro): quem opera armazem nao fatura.
 const MODULOS_LOGARM_OPERACIONAL = ['logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida'];
-const MODULOS_SEGMENTOS_NOVOS = [...MODULOS_IGREJAS, ...MODULOS_CONDOMINIOS, ...MODULOS_IMOBILIARIA, ...MODULOS_HOSPITAL, ...MODULOS_FARMACIA, ...MODULOS_VESTUARIO, ...MODULOS_ACOUGUE, ...MODULOS_MERCEARIA, ...MODULOS_PADARIA, ...MODULOS_RESTAURANTE, ...MODULOS_AUTOPECAS, ...MODULOS_PAPELARIA, ...MODULOS_ELETRONICOS, ...MODULOS_MOVEIS, ...MODULOS_PIZZARIA, ...MODULOS_GERAL, ...MODULOS_LOGISTICA_ARMAZENS];
+const MODULOS_EDUCACAO = ['edu-diretoria','edu-configuracao','edu-matriculas','edu-alunos','edu-responsaveis','edu-turmas','edu-grade','edu-calendario','edu-documentos','edu-ocorrencias','edu-professor','edu-frequencia','edu-notas','edu-comunicacao','edu-conteudos','edu-biblioteca','edu-orientacao','edu-laboratorios','edu-aulas-diferenciadas','edu-merenda','edu-transporte','edu-mensalidades','edu-bolsas','edu-prestacao-contas','edu-area-aluno','edu-area-pais'];
+const MODULOS_SEGMENTOS_NOVOS = [...MODULOS_EDUCACAO, ...MODULOS_IGREJAS, ...MODULOS_CONDOMINIOS, ...MODULOS_IMOBILIARIA, ...MODULOS_HOSPITAL, ...MODULOS_FARMACIA, ...MODULOS_VESTUARIO, ...MODULOS_ACOUGUE, ...MODULOS_MERCEARIA, ...MODULOS_PADARIA, ...MODULOS_RESTAURANTE, ...MODULOS_AUTOPECAS, ...MODULOS_PAPELARIA, ...MODULOS_ELETRONICOS, ...MODULOS_MOVEIS, ...MODULOS_PIZZARIA, ...MODULOS_GERAL, ...MODULOS_LOGISTICA_ARMAZENS];
 const MODULOS_SEG_CORPORATIVA = ['seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto'];
 const MODULOS_POR_ROLE = {
+  'diretor-escolar': [...MODULOS_EDUCACAO, 'estoque','compras','fornecedores','clientes','crm','agenda','eventos','patrimonio','relatorios','financeiro','contas','caixa','tesouraria','livro-diario','boletos','carteira-lca','funcionarios','cargos','ponto','folha-pagamento','recrutamento','configuracoes'],
+  'coordenador-pedagogico': ['edu-diretoria','edu-matriculas','edu-alunos','edu-responsaveis','edu-turmas','edu-grade','edu-calendario','edu-documentos','edu-ocorrencias','edu-professor','edu-frequencia','edu-notas','edu-comunicacao','edu-conteudos','edu-biblioteca','edu-orientacao','edu-laboratorios','edu-aulas-diferenciadas','edu-merenda','edu-transporte','agenda','eventos','relatorios'],
+  'secretaria-escolar': ['edu-matriculas','edu-alunos','edu-responsaveis','edu-turmas','edu-grade','edu-calendario','edu-documentos','edu-ocorrencias','edu-comunicacao','edu-conteudos','edu-biblioteca','edu-transporte','clientes','agenda','eventos','relatorios'],
+  professor: ['edu-professor','edu-frequencia','edu-notas','edu-ocorrencias','edu-alunos','edu-turmas','edu-grade','edu-calendario','edu-comunicacao','edu-conteudos','edu-biblioteca','edu-laboratorios','edu-aulas-diferenciadas','agenda'],
+  'auxiliar-escolar': ['edu-frequencia','edu-alunos','edu-turmas','edu-calendario','edu-merenda','edu-transporte','edu-comunicacao'],
+  'orientador-educacional': ['edu-orientacao','edu-ocorrencias','edu-alunos','edu-responsaveis','edu-matriculas','edu-turmas','edu-frequencia','edu-notas','edu-comunicacao','edu-conteudos','edu-aulas-diferenciadas','edu-calendario','relatorios'],
+  bibliotecario: ['edu-biblioteca','edu-alunos','edu-responsaveis','edu-turmas','edu-calendario','edu-comunicacao','edu-conteudos','estoque'],
+  merendeira: ['edu-merenda','edu-calendario','edu-comunicacao','edu-conteudos','estoque'],
+  'motorista-escolar': ['edu-transporte','edu-alunos','edu-turmas','edu-calendario','edu-comunicacao','edu-conteudos','transporte','frota'],
+  aluno: ['edu-area-aluno'],
+  responsavel: ['edu-area-pais'],
   operador: ['pdv-usuario', 'caixa', 'ponto-usuario'],
   producao: ['fichas-tecnicas', 'ordens-servico', 'producao', 'estoque'],
   'produção': ['fichas-tecnicas', 'ordens-servico', 'producao', 'estoque'],
@@ -478,6 +490,7 @@ const POLITICA = {
   // inquilino/aluguel) só perfil do segmento/financeiro/gerente/ADM;
   // escrita só fluxo legítimo desses perfis. Fechado por padrão.
   'segmentos-novos': { ler: MODULOS_SEGMENTOS_NOVOS, escrever: MODULOS_SEGMENTOS_NOVOS },
+  'educacao': { ler: MODULOS_EDUCACAO, escrever: MODULOS_EDUCACAO },
   'logistica-armazens': { ler: ['estoque', 'estoque-wms', ...MODULOS_LOGARM_OPERACIONAL], escrever: 'admin' }
 ,
   // Corretores/terceiros PJ: o handler decide — ADM cadastra/exclui com
@@ -1019,7 +1032,7 @@ function registrarNegacao(db, dados) {
   } catch { /* registro é best-effort */ }
 }
 
-module.exports = {
+module.exports = { MODULOS_EDUCACAO,
   ROLES_ADMIN,
   MODULOS_COMUNS,
   MODULOS_SO_ADM,
