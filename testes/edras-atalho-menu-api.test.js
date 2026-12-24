@@ -114,11 +114,19 @@ test('atalho no menu: interruptor, modal LGPD, estado do servidor, sem duplicar 
   // Ligar abre modal LGPD com finalidade, revogavel e aceite; recusar
   // (Agora nao/Esc/fora) resolve false e alterarPonteEdras nao grava.
   assert.match(html, /function modalConfirmarPonteEdras\(autorizar\)/);
-  assert.match(html, /Ligar o EDRAS 360° — autorização LGPD/);
+  assert.match(html, /Ligar o EDRAS 360° — autorização LGPD \+ APIE/);
   assert.match(html, /finalidade de <b>diagnóstico<\/b>/);
   assert.match(html, /revogar a qualquer momento/);
-  assert.match(html, /Aceitar e ligar/);
-  assert.match(html, /if\(!\(await modalConfirmarPonteEdras\(autorizar\)\)\) return;/);
+  assert.match(html, /Aceitar, responder APIE e ligar/);
+  // APIE junto da autorizacao: questionario no mesmo modal, 10
+  // perguntas, validade 2 anos, sem completar = incompleto.
+  assert.match(html, /APIE — Análise do Perfil do Investidor Empresário/);
+  assert.match(html, /data-apie-pergunta/);
+  assert.match(html, /vale por <b>2 anos<\/b>/);
+  assert.match(html, /incompleto aguardando APIE/);
+  assert.equal((html.match(/"id": "(objetivo|horizonte|tolerancia_perda|liquidez|conhecimento|renda_patrimonio|endividamento|dependencia_negocio|apetite_crescimento|sucessao_planejamento)"/g) || []).length, 10, '10 perguntas APIE');
+  assert.match(html, /apie_respostas: confirmacao\.apie_respostas/);
+  assert.match(html, /const confirmacao = await modalConfirmarPonteEdras\(autorizar\);\s*if\(!confirmacao\) return;/);
   // Mesma rota do cartao em Assinatura, sem consentimento paralelo.
   assert.equal((html.match(/apiPOST\('\/api\/ponte-edras\/autorizacao'/g) || []).length, 1, 'uma so rota de autorizacao');
   // Verde so com autorizado + ponte configurada; erro volta ao servidor.

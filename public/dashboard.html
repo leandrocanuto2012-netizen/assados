@@ -9451,25 +9451,46 @@ async function carregarPonteEdras(){
 /* Modal LGPD da ponte: mesmo consentimento/rota do cartao em
    Assinatura, usado pelo atalho do menu e pelo cartao. Recusar,
    fechar ou Esc nao grava nada. */
+/* APIE — Análise do Perfil do Investidor Empresário: o
+   questionário abre junto da autorização LGPD ao ligar o verde
+   (Leandro 24/12/2026). Autorizou e respondeu, o resultado é
+   calculado/gravado no EDRAS; autorizar sem completar deixa o
+   diagnóstico incompleto aguardando APIE, sem resultado inventado. */
+var APIE_PERGUNTAS = [{"id": "objetivo", "texto": "Qual é o objetivo principal do dinheiro da empresa/patrimônio?", "opcoes": [{"valor": "preservar", "rotulo": "Preservar e ter segurança"}, {"valor": "renda", "rotulo": "Gerar renda/reserva com estabilidade"}, {"valor": "crescer", "rotulo": "Crescer patrimônio/negócio no médio prazo"}, {"valor": "expandir", "rotulo": "Expandir forte, mesmo com risco maior"}]}, {"id": "horizonte", "texto": "Por quanto tempo esse dinheiro pode ficar aplicado/investido no negócio?", "opcoes": [{"valor": "ate_6m", "rotulo": "Até 6 meses"}, {"valor": "6m_2a", "rotulo": "De 6 meses a 2 anos"}, {"valor": "2a_5a", "rotulo": "De 2 a 5 anos"}, {"valor": "mais_5a", "rotulo": "Mais de 5 anos"}]}, {"id": "tolerancia_perda", "texto": "Se o valor caísse temporariamente, qual perda você suportaria sem mudar de plano?", "opcoes": [{"valor": "nenhuma", "rotulo": "Nenhuma perda"}, {"valor": "ate_5", "rotulo": "Até 5%"}, {"valor": "ate_15", "rotulo": "Até 15%"}, {"valor": "mais_15", "rotulo": "Mais de 15%, pensando no longo prazo"}]}, {"id": "liquidez", "texto": "Quanto você pode precisar resgatar de repente (emergência, folha, fornecedor)?", "opcoes": [{"valor": "quase_tudo", "rotulo": "Quase tudo, a qualquer momento"}, {"valor": "metade", "rotulo": "Até metade"}, {"valor": "pouco", "rotulo": "Pouco, tenho caixa separado"}, {"valor": "nada", "rotulo": "Nada: reserva de emergência já está separada"}]}, {"id": "conhecimento", "texto": "Seu conhecimento/experiência com investimentos e finanças do negócio:", "opcoes": [{"valor": "iniciante", "rotulo": "Iniciante, prefiro o simples e seguro"}, {"valor": "basico", "rotulo": "Básico: poupança, CDB, fundos simples"}, {"valor": "intermediario", "rotulo": "Intermediário: já investi e acompanho"}, {"valor": "avancado", "rotulo": "Avançado: renda variável, crédito e alavancagem"}]}, {"id": "renda_patrimonio", "texto": "Que parte da sua renda/patrimônio está comprometida com despesas fixas?", "opcoes": [{"valor": "quase_tudo", "rotulo": "Quase tudo"}, {"valor": "mais_metade", "rotulo": "Mais da metade"}, {"valor": "menos_metade", "rotulo": "Menos da metade"}, {"valor": "pouco", "rotulo": "Pouco, sobra todo mês"}]}, {"id": "endividamento", "texto": "Como está o endividamento hoje (empresa e pessoal)?", "opcoes": [{"valor": "alto", "rotulo": "Alto, com atraso/negociação"}, {"valor": "moderado", "rotulo": "Moderado, pagando em dia"}, {"valor": "baixo", "rotulo": "Baixo e controlado"}, {"valor": "sem_divida", "rotulo": "Sem dívida relevante"}]}, {"id": "dependencia_negocio", "texto": "Quanto sua renda depende só deste negócio?", "opcoes": [{"valor": "total", "rotulo": "Totalmente: é minha única renda"}, {"valor": "maior_parte", "rotulo": "Maior parte"}, {"valor": "parcial", "rotulo": "Parcial: tenho outras fontes"}, {"valor": "diversificada", "rotulo": "Diversificada: negócio é uma das fontes"}]}, {"id": "apetite_crescimento", "texto": "Apetite a crescimento/alavancagem (crédito, sócios, expansão):", "opcoes": [{"valor": "nenhum", "rotulo": "Nenhum: crescer só com caixa próprio"}, {"valor": "cauteloso", "rotulo": "Cauteloso: crédito só com folga comprovada"}, {"valor": "moderado", "rotulo": "Moderado: alavancar com plano e margem"}, {"valor": "alto", "rotulo": "Alto: expandir rápido mesmo assumindo risco"}]}, {"id": "sucessao_planejamento", "texto": "Sucessão e planejamento (herdeiros, sócios, aposentadoria, proteção):", "opcoes": [{"valor": "nao_pensei", "rotulo": "Ainda não pensei nisso"}, {"valor": "preocupado", "rotulo": "Preocupa, mas sem plano"}, {"valor": "em_andamento", "rotulo": "Plano em andamento"}, {"valor": "organizado", "rotulo": "Organizado e revisado"}]}];
 function modalConfirmarPonteEdras(autorizar){
   return new Promise(function(resolve){
     const overlay = document.createElement('div');
     overlay.className = 'modal-overlay';
     overlay.id = 'modalPonteEdras';
+    const questionario = autorizar
+      ? '<div style="border-top:1px solid var(--border);margin-top:16px;padding-top:14px">'
+        + '<div class="card-title" style="font-size:16px">APIE — Análise do Perfil do Investidor Empresário</div>'
+        + '<p style="margin:8px 0;line-height:1.6">Para fazer o diagnóstico precisamos saber o seu perfil. Responda agora, junto da autorização: o resultado entra no diagnóstico e vale por <b>2 anos</b>. Se ligar sem completar, o diagnóstico fica <b>incompleto aguardando APIE</b>, sem recomendação de investimento e sem rating.</p>'
+        + APIE_PERGUNTAS.map(function(q, i){
+            return '<div class="form-group" style="margin-bottom:12px"><label style="display:block;font-weight:700;margin-bottom:6px">'
+              + (i+1) + '. ' + escaparHtmlIntegracao(q.texto) + '</label>'
+              + '<select data-apie-pergunta="' + escaparHtmlIntegracao(q.id) + '" style="width:100%;min-height:46px;padding:10px;border:1px solid var(--border);border-radius:10px">'
+              + '<option value="">Selecione…</option>'
+              + q.opcoes.map(function(o){ return '<option value="' + escaparHtmlIntegracao(o.valor) + '">' + escaparHtmlIntegracao(o.rotulo) + '</option>'; }).join('')
+              + '</select></div>';
+          }).join('')
+        + '</div>'
+      : '';
     overlay.innerHTML = '<div class="modal" role="dialog" aria-modal="true" aria-label="'
-      + (autorizar ? 'Autorização LGPD — EDRAS 360°' : 'Revogar autorização — EDRAS 360°') + '" style="max-width:560px;width:100%">'
+      + (autorizar ? 'Autorização LGPD e APIE — EDRAS 360°' : 'Revogar autorização — EDRAS 360°') + '" style="max-width:760px;width:100%;max-height:92vh;overflow:auto">'
       + '<div class="card-title" style="font-size:17px"><i data-lucide="radar"></i> '
-      + (autorizar ? 'Ligar o EDRAS 360° — autorização LGPD' : 'Desligar o EDRAS 360°') + '</div>'
+      + (autorizar ? 'Ligar o EDRAS 360° — autorização LGPD + APIE' : 'Desligar o EDRAS 360°') + '</div>'
       + (autorizar
-        ? '<p style="margin:12px 0;line-height:1.6">Com a sua autorização, o EDRAS 360° lê somente um <b>resumo agregado</b> desta empresa para a finalidade de <b>diagnóstico</b>: faturamento (mês atual, mês anterior e 90 dias), resultado e margem de 90 dias, contas a receber/pagar abertas e vencidas, estoque (itens, valor e abaixo do mínimo), vendas/ticket médio e quantidade de clientes ativos.</p>'
+        ? '<p style="margin:12px 0;line-height:1.6">Com a sua autorização, o EDRAS 360° lê somente um <b>resumo agregado</b> desta empresa para a finalidade de <b>diagnóstico</b>: faturamento, resultado e margem, contas, estoque, vendas/ticket médio e quantidade de clientes ativos, além da seção do seu segmento.</p>'
           + '<p style="margin:12px 0;line-height:1.6"><b>Não é compartilhado:</b> senhas nem dados pessoais de clientes ou funcionários. Sem autorização, o EDRAS não lê nada.</p>'
           + '<p style="margin:12px 0;line-height:1.6">Você pode <b>revogar a qualquer momento</b> neste mesmo interruptor, com efeito imediato. Fica registrado quem autorizou e quando.</p>'
         : '<p style="margin:12px 0;line-height:1.6">Revogar a autorização do EDRAS 360°? A partir da revogação, o EDRAS <b>não lê mais nada</b> desta empresa, com efeito imediato.</p>'
           + '<p style="margin:12px 0;line-height:1.6">Fica registrado quem revogou e quando. Você pode ligar de novo quando quiser, aceitando a autorização outra vez.</p>')
+      + questionario
       + '<div class="form-actions">'
       + '<button class="btn btn-secondary" type="button" data-ponte-nao>' + (autorizar ? 'Agora não' : 'Manter ligado') + '</button>'
       + '<button class="btn ' + (autorizar ? 'btn-primary' : 'btn-danger') + '" type="button" data-ponte-sim>'
-      + (autorizar ? 'Aceitar e ligar' : 'Revogar e desligar') + '</button>'
+      + (autorizar ? 'Aceitar, responder APIE e ligar' : 'Revogar e desligar') + '</button>'
       + '</div></div>';
     document.body.appendChild(overlay);
     if(window.lucide) lucide.createIcons();
@@ -9478,22 +9499,27 @@ function modalConfirmarPonteEdras(autorizar){
       overlay.remove();
       resolve(valor);
     }
-    function aoTeclar(e){ if(e.key === 'Escape') fechar(false); }
+    function aoTeclar(e){ if(e.key === 'Escape') fechar(null); }
     document.addEventListener('keydown', aoTeclar);
-    overlay.addEventListener('click', function(e){ if(e.target === overlay) fechar(false); });
-    overlay.querySelector('[data-ponte-nao]').addEventListener('click', function(){ fechar(false); });
-    overlay.querySelector('[data-ponte-sim]').addEventListener('click', function(){ fechar(true); });
-    const sim = overlay.querySelector('[data-ponte-sim]');
-    if(sim) sim.focus();
+    overlay.addEventListener('click', function(e){ if(e.target === overlay) fechar(null); });
+    overlay.querySelector('[data-ponte-nao]').addEventListener('click', function(){ fechar(null); });
+    overlay.querySelector('[data-ponte-sim]').addEventListener('click', function(){
+      const respostas = {};
+      overlay.querySelectorAll('[data-apie-pergunta]').forEach(function(sel){
+        if(sel.value) respostas[sel.getAttribute('data-apie-pergunta')] = sel.value;
+      });
+      fechar({ apie_respostas: respostas });
+    });
   });
 }
 async function alterarPonteEdras(autorizar){
-  if(!(await modalConfirmarPonteEdras(autorizar))) return;
+  const confirmacao = await modalConfirmarPonteEdras(autorizar);
+  if(!confirmacao) return;
   const sw = document.getElementById('edrasAtalhoSwitch');
   if(sw) sw.disabled = true;
-  const r = await apiPOST('/api/ponte-edras/autorizacao', { autorizar: autorizar });
+  const r = await apiPOST('/api/ponte-edras/autorizacao', { autorizar: autorizar, apie_respostas: confirmacao.apie_respostas || null });
   if(r.sucesso){
-    toast(r.mensagem || 'Autorização atualizada.');
+    toast((r.mensagem || 'Autorização atualizada.') + (r.apie && r.apie.registrada && r.apie.perfil ? ' APIE: perfil ' + (r.apie.perfil.rotulo || '') + ', válido até ' + String(r.apie.perfil.valido_ate || '').slice(0,10).split('-').reverse().join('/') + '.' : (r.apie && autorizar ? ' Diagnóstico incompleto — aguardando APIE.' : '')));
     if(r.autorizacao) aplicarEstadoAtalhoEdras(r.autorizacao);
     if(document.getElementById('ponteEdrasBox')) carregarPonteEdras();
     carregarSeloEcossistema();

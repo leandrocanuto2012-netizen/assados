@@ -5089,8 +5089,11 @@ app.post('/api/ponte-edras/autorizacao', async (req, res) => {
     // mesmo assim (backfill idempotente), sem precisar desligar e
     // religar para o ADM ganhar o acesso EDRAS.
     const sincronizacaoUsuario = await sincronizarUsuarioEdras(empresa, por, autorizar);
+    const apie = autorizar
+      ? await enviarApieEdras(empresa, por, (req.body || {}).apie_respostas)
+      : null;
     return res.json({
-      sucesso: true, ja_estava: true,
+      sucesso: true, ja_estava: true, apie,
       mensagem: autorizar
         ? 'O diagnóstico do EDRAS 360° já estava autorizado para esta empresa.'
         : 'O diagnóstico do EDRAS 360° já estava revogado para esta empresa.',
@@ -5107,8 +5110,11 @@ app.post('/api/ponte-edras/autorizacao', async (req, res) => {
     autorizar ? 'ponte_edras_autorizada' : 'ponte_edras_revogada',
     { autorizado: autorizar });
   const sincronizacaoUsuario = await sincronizarUsuarioEdras(empresa, por, autorizar);
+  const apie = autorizar
+    ? await enviarApieEdras(empresa, por, (req.body || {}).apie_respostas)
+    : null;
   res.json({
-    sucesso: true,
+    sucesso: true, apie,
     mensagem: autorizar
       ? 'Diagnóstico do EDRAS 360° autorizado. O EDRAS passa a ler só o resumo financeiro/estoque desta empresa; você pode revogar a qualquer momento e a revogação vale na hora.'
       : 'Autorização revogada. O EDRAS 360° não lê mais nada desta empresa a partir de agora.',
@@ -5214,6 +5220,47 @@ function resumoSiteEventosEmpresa(empresaId) {
 // servidor-a-servidor nesta rota (scrypt local), entao troca de
 // senha no ERP reflete no acesso EDRAS. So o ADM que ligou ganha
 // esse acesso; demais usuarios do ERP, nao.
+// APIE — Análise do Perfil do Investidor Empresário (Leandro
+// 24/12/2026): o questionário abre junto da autorização LGPD ao
+// ligar o verde; autorizou e respondeu, o resultado é calculado e
+// gravado no EDRAS e entra no diagnóstico. Autorizar sem completar
+// não inventa resultado: diagnóstico incompleto aguardando APIE.
+async function enviarApieEdras(empresa, por, respostas) {
+  if (!respostas || typeof respostas !== 'object' || Array.isArray(respostas)
+      || !Object.keys(respostas).length) {
+    return { registrada: false, status: 'aguardando_apie',
+      mensagem: 'Diagnóstico incompleto — aguardando APIE (Análise do Perfil do Investidor Empresário).' };
+  }
+  const segredo = String(process.env.PONTE_EDRAS_SECRET || '').trim();
+  if (!segredo || !por || !por.matricula) {
+    return { registrada: false, status: 'aguardando_apie', motivo: 'ponte_nao_configurada' };
+  }
+  const base = String(process.env.EDRAS_BASE_URL || 'https://sistemaedras.onrender.com').replace(/\/+$/, '');
+  try {
+    const resp = await fetch(base + '/api/apie/ponte-erp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Ponte-Secret': segredo },
+      body: JSON.stringify({
+        erp_empresa_id: Number(empresa.id), matricula: por.matricula,
+        nome: por.nome || null,
+        empresa_nome: empresa.nome || empresa.razao_social || null,
+        segmento: segmentoDefinidoEmpresa(empresa.id) || null,
+        respostas
+      }),
+      signal: AbortSignal.timeout(10000)
+    });
+    const dados = await resp.json().catch(() => ({}));
+    if (resp.ok && dados.ok) {
+      return { registrada: true, status: 'vigente', perfil: dados.perfil || null };
+    }
+    return { registrada: false, status: 'aguardando_apie',
+      erro: dados.erro || ('EDRAS respondeu ' + resp.status) };
+  } catch (e) {
+    console.error('[ponte-edras] enviar APIE falhou:', e.message);
+    return { registrada: false, status: 'aguardando_apie', motivo: 'edras_inacessivel' };
+  }
+}
+
 async function sincronizarUsuarioEdras(empresa, por, autorizado) {
   const segredo = String(process.env.PONTE_EDRAS_SECRET || '').trim();
   if (!segredo || !por || !por.matricula) return { sincronizado: false, motivo: 'ponte_nao_configurada' };
