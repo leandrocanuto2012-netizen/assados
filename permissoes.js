@@ -293,6 +293,7 @@ const ROTAS_PUBLICAS = [
   { metodo: 'GET', re: /^\/api\/ponte-edras\/estado$/ },
   { metodo: 'GET', re: /^\/api\/ponte-edras\/grupos$/ },
   { metodo: 'GET', re: /^\/api\/ponte-edras\/autorizadas$/ },
+  { metodo: 'POST', re: /^\/api\/ponte-edras\/validar-acesso$/ },
   // Conector IA: leitura agregada autenticada pela chave da empresa
   // (X-Api-Key/Bearer lca_...), escopo por endpoint, tudo conferido
   // no handler — sem chave válida 401, sem escopo 403, revogada 401.

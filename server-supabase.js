@@ -859,7 +859,7 @@ app.use((req, res, next) => {
   // ERP). Ficam livres login/status/identidade e a vitrine com ?loja=.
   if (permissoes.rotaPublica(req.method, caminho)
     && (req.loja_empresa_id
-      || ['/api/login', '/api/logout', '/api/status', '/api/health', '/api/empresa-publica', '/api/cadastro-empresa', '/api/cadastro-empresa/confirmar', '/api/ponte-edras/diagnostico', '/api/ponte-edras/movimentacoes', '/api/ponte-edras/estado', '/api/ponte-edras/grupos', '/api/ponte-edras/autorizadas'].includes(caminho) || caminho.startsWith('/api/conector/v1/'))) {
+      || ['/api/login', '/api/logout', '/api/status', '/api/health', '/api/empresa-publica', '/api/cadastro-empresa', '/api/cadastro-empresa/confirmar', '/api/ponte-edras/diagnostico', '/api/ponte-edras/movimentacoes', '/api/ponte-edras/estado', '/api/ponte-edras/grupos', '/api/ponte-edras/autorizadas', '/api/ponte-edras/validar-acesso'].includes(caminho) || caminho.startsWith('/api/conector/v1/'))) {
     return next();
   }
   if (usuario.tipo_usuario === 'diretoria' || usuario.tipo_sessao === 'diretoria') return next();
@@ -5101,11 +5101,13 @@ app.post('/api/ponte-edras/autorizacao', async (req, res) => {
   emitirEventoWebhookConector(empresa.id,
     autorizar ? 'ponte_edras_autorizada' : 'ponte_edras_revogada',
     { autorizado: autorizar });
+  const sincronizacaoUsuario = await sincronizarUsuarioEdras(empresa, por, autorizar);
   res.json({
     sucesso: true,
     mensagem: autorizar
       ? 'Diagnóstico do EDRAS 360° autorizado. O EDRAS passa a ler só o resumo financeiro/estoque desta empresa; você pode revogar a qualquer momento e a revogação vale na hora.'
       : 'Autorização revogada. O EDRAS 360° não lê mais nada desta empresa a partir de agora.',
+    usuario_edras: sincronizacaoUsuario,
     autorizacao: resumoAutorizacaoPonteEdras(empresa)
   });
 });
@@ -5198,6 +5200,78 @@ function resumoSiteEventosEmpresa(empresaId) {
     return { total_eventos: lista.length, dias: 7 };
   } catch (e) { return null; }
 }
+
+
+// Usuario EDRAS do ADM (regra Leandro 23/12/2026 23:07): ligou o
+// verde e aceitou o LGPD -> cria/habilita no EDRAS o usuario dele
+// com a MESMA matricula e a MESMA senha do ERP; desligou ->
+// desabilita na hora. A senha nunca sai daqui: o EDRAS valida
+// servidor-a-servidor nesta rota (scrypt local), entao troca de
+// senha no ERP reflete no acesso EDRAS. So o ADM que ligou ganha
+// esse acesso; demais usuarios do ERP, nao.
+async function sincronizarUsuarioEdras(empresa, por, autorizado) {
+  const segredo = String(process.env.PONTE_EDRAS_SECRET || '').trim();
+  if (!segredo || !por || !por.matricula) return { sincronizado: false, motivo: 'ponte_nao_configurada' };
+  const base = String(process.env.EDRAS_BASE_URL || 'https://sistemaedras.onrender.com').replace(/\/+$/, '');
+  try {
+    const resp = await fetch(base + '/api/ponte-erp/usuario-espelhado/estado', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Ponte-Secret': segredo },
+      body: JSON.stringify({
+        erp_empresa_id: Number(empresa.id),
+        matricula: por.matricula,
+        nome: por.nome || null,
+        empresa_nome: empresa.nome || empresa.razao_social || null,
+        segmento: segmentoDefinidoEmpresa(empresa.id) || null,
+        autorizado: autorizado === true
+      }),
+      signal: AbortSignal.timeout(8000)
+    });
+    return { sincronizado: resp.ok, status: resp.status };
+  } catch (e) {
+    console.error('[ponte-edras] sincronizar usuario EDRAS falhou:', e.message);
+    return { sincronizado: false, motivo: 'edras_inacessivel' };
+  }
+}
+
+app.post('/api/ponte-edras/validar-acesso', (req, res) => {
+  const segredoServidor = String(process.env.PONTE_EDRAS_SECRET || '');
+  if (!segredoServidor.trim()) {
+    return res.status(503).json({ ok: false, erro: 'Ponte EDRAS não configurada' });
+  }
+  if (!ponteEdras.segredoConfere(req.get('X-Ponte-Secret'), segredoServidor)) {
+    return res.status(401).json({ ok: false, erro: 'Segredo da ponte inválido ou ausente' });
+  }
+  const corpo = req.body || {};
+  const empresaId = Number(corpo.empresa_id);
+  const matricula = String(corpo.matricula || '').trim();
+  const senha = String(corpo.senha || '');
+  if (!Number.isSafeInteger(empresaId) || empresaId <= 0 || !matricula || !senha) {
+    return res.status(400).json({ ok: false, erro: 'Informe empresa_id, matrícula e senha.' });
+  }
+  const empresa = empresaAssinaturaDe(empresaId);
+  if (!empresa) return res.status(404).json({ ok: false, erro: 'Empresa não encontrada' });
+  const estado = lerEstadoPonteEdras(empresa.id);
+  if (estado.autorizado !== true) {
+    return res.status(403).json({ ok: false, codigo: 'verde_desligado', erro: 'EDRAS desligado nesta empresa.' });
+  }
+  const func = (DB.funcionarios || []).find(f =>
+    Number(f.empresa_id || EMPRESA_PADRAO) === Number(empresa.id)
+    && String(f.matricula || '').trim().toLowerCase() === matricula.toLowerCase());
+  // So o ADM da empresa (quem pode ligar o verde) entra por aqui.
+  if (!func || func.status === 'INATIVO' || !ehAdminTotal(func)
+      || !verificarSenha(func.senha_hash, senha)) {
+    return res.status(401).json({ ok: false, erro: 'Matrícula ou senha inválidos.' });
+  }
+  return res.json({
+    ok: true,
+    erp_empresa_id: Number(empresa.id),
+    matricula: func.matricula,
+    nome: func.nome || null,
+    empresa_nome: empresa.nome || empresa.razao_social || null,
+    segmento: segmentoDefinidoEmpresa(empresa.id) || null
+  });
+});
 
 // Empresas com verde ligado (regra Leandro 23/12/2026): ADM ligou
 // o interruptor e aceitou o LGPD -> a empresa aparece/espelha no
