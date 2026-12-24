@@ -239,6 +239,29 @@ main.content{margin-left:248px;margin-top:56px;padding:28px;flex:1;min-width:0}
 .eco-pill.desligado .eco-dot{background:#dc2626;box-shadow:0 0 0 3px rgba(239,68,68,.22)}
 .eco-pill .eco-sufixo{font-weight:600;opacity:.85}
 @media(max-width:900px){.eco-pill .eco-sufixo{display:none}.eco-pill{font-size:11px;padding:4px 9px;gap:5px}.eco-pill .eco-plano{padding-left:6px}}
+/* Atalho EDRAS no menu (Leandro 23/12): ADM liga/desliga o ambiente
+   EDRAS+ERP do lado do estado; ligar abre o modal LGPD da ponte.
+   Nasce oculto e so aparece com estado real do servidor. */
+.edras-atalho{margin:10px 12px 12px;padding:12px;border:1.5px solid #fecaca;border-radius:12px;background:#fef2f2;display:flex;align-items:center;gap:10px}
+.edras-atalho[hidden]{display:none}
+.edras-atalho.ligado{border-color:#22c55e;background:#dcfce7}
+.edras-atalho.aguardando{border-color:#fde68a;background:#fffbeb}
+.edras-atalho-info{flex:1;min-width:0}
+.edras-atalho-titulo{display:flex;align-items:center;gap:7px;font-weight:800;font-size:13.5px;color:var(--text)}
+.edras-atalho-titulo svg{width:16px;height:16px;flex-shrink:0}
+.edras-atalho-estado{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700;margin-top:3px;color:#b91c1c}
+.edras-atalho.ligado .edras-atalho-estado{color:#15803d}
+.edras-atalho.aguardando .edras-atalho-estado{color:#92400e}
+.edras-atalho-dot{width:9px;height:9px;border-radius:50%;background:#dc2626;flex-shrink:0}
+.edras-atalho.ligado .edras-atalho-dot{background:#16a34a;box-shadow:0 0 0 3px rgba(34,197,94,.25)}
+.edras-atalho.aguardando .edras-atalho-dot{background:#d97706}
+.edras-switch{position:relative;width:52px;height:30px;border-radius:999px;border:1.5px solid #fca5a5;background:#fff;cursor:pointer;flex-shrink:0;padding:0;transition:background .15s,border-color .15s}
+.edras-switch::after{content:'';position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#dc2626;transition:left .15s,background .15s}
+.edras-switch[aria-checked="true"]{background:#16a34a;border-color:#16a34a}
+.edras-switch[aria-checked="true"]::after{left:25px;background:#fff}
+.edras-switch:disabled{opacity:.55;cursor:wait}
+.edras-switch:focus-visible{outline:3px solid rgba(37,99,235,.45);outline-offset:2px}
+
 .page-title{font-size:22px;font-weight:700;line-height:1.25;letter-spacing:-.01em;margin-bottom:4px}
 .page-sub{color:var(--muted);font-size:14px;margin-bottom:20px}
 .kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-bottom:20px}
@@ -957,6 +980,16 @@ body.ceo-somente-leitura #content label{color:#6b7280}
         <div class="menu-item" onclick="window.open('https://outlook.office.com/mail/','_blank','noopener')"><i data-lucide="mail"></i> Outlook</div>
         <div class="menu-item" onclick="limpezaTotalMaster()"><i data-lucide="trash-2"></i> Limpeza total</div>
       </div>
+    </div>
+    <!-- Atalho EDRAS (Leandro 23/12): so ADM da empresa ve; estado
+         real do servidor, interruptor ao lado do Desconectado/
+         Conectado. Ligar abre o modal LGPD da ponte existente. -->
+    <div class="edras-atalho" id="edrasAtalho" hidden>
+      <div class="edras-atalho-info">
+        <div class="edras-atalho-titulo"><i data-lucide="radar"></i> EDRAS 360°</div>
+        <div class="edras-atalho-estado"><span class="edras-atalho-dot" aria-hidden="true"></span><span id="edrasAtalhoEstado">Desconectado</span></div>
+      </div>
+      <button class="edras-switch" id="edrasAtalhoSwitch" type="button" role="switch" aria-checked="false" aria-label="Ligar o ambiente EDRAS 360°" title="Ligar o ambiente EDRAS 360°" onclick="alternarAtalhoEdras()"></button>
     </div>
     <div class="menu-group" data-group="dash">
       <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="home"></i> Dashboard <i data-lucide="chevron-down" class="chev"></i></div>
@@ -9201,6 +9234,57 @@ function aplicarSeloEcossistema(eco){
   selo.setAttribute('aria-label', frase);
   selo.hidden = false;
 }
+/* ===== ATALHO EDRAS NO MENU (Leandro 23/12) =====
+   Interruptor ao lado do estado no menu, so para o ADM da propria
+   empresa (mesma permissao da rota: gerente/operacional/master nao
+   ligam por ninguem). Estado vem do servidor
+   (GET /api/ponte-edras/autorizacao), nasce oculto ate a 1a
+   resposta e nunca usa cache/localStorage. Ligar abre o modal
+   LGPD e so fica verde com autorizacao confirmada pelo servidor. */
+var _edrasAutorizadoAtual = null;
+function podeAtalhoEdras(){
+  return !!(currentUser && !currentUser.master
+    && !['diretoria','pai','corretor'].includes(String(currentUser.tipo_usuario||''))
+    && typeof ehAdminAtual==='function' && ehAdminAtual());
+}
+function aplicarEstadoAtalhoEdras(a){
+  const box = document.getElementById('edrasAtalho');
+  const estado = document.getElementById('edrasAtalhoEstado');
+  const sw = document.getElementById('edrasAtalhoSwitch');
+  if(!box || !estado || !sw) return;
+  if(!podeAtalhoEdras() || !a){ box.hidden = true; return; }
+  const autorizado = a.autorizado === true;
+  const configurada = a.ponte_configurada === true;
+  _edrasAutorizadoAtual = autorizado;
+  box.classList.toggle('ligado', autorizado && configurada);
+  box.classList.toggle('aguardando', autorizado && !configurada);
+  estado.textContent = autorizado
+    ? (configurada ? 'Conectado' : 'Autorizado — aguardando configuração')
+    : 'Desconectado';
+  sw.setAttribute('aria-checked', autorizado ? 'true' : 'false');
+  sw.setAttribute('aria-label', autorizado ? 'Desligar o ambiente EDRAS 360°' : 'Ligar o ambiente EDRAS 360°');
+  sw.title = autorizado ? 'Desligar o ambiente EDRAS 360°' : 'Ligar o ambiente EDRAS 360°';
+  sw.disabled = false;
+  box.hidden = false;
+  if(window.lucide) lucide.createIcons();
+}
+async function carregarAtalhoEdras(){
+  const box = document.getElementById('edrasAtalho');
+  if(!box) return;
+  if(!podeAtalhoEdras()){ box.hidden = true; _edrasAutorizadoAtual = null; return; }
+  const r = await apiGET('/api/ponte-edras/autorizacao');
+  if(!r || r.erro || !r.sucesso || !r.autorizacao){
+    /* Sem confirmacao do servidor nao mostra verde nem vermelho
+       velho: esconde ate a proxima resposta. */
+    box.hidden = true;
+    return;
+  }
+  aplicarEstadoAtalhoEdras(r.autorizacao);
+}
+function alternarAtalhoEdras(){
+  if(_edrasAutorizadoAtual === null) return;
+  alterarPonteEdras(!_edrasAutorizadoAtual);
+}
 async function carregarSeloEcossistema(){
   if(!currentUser || (typeof ehDiretoriaGrupoFront==='function' && ehDiretoriaGrupoFront())) return;
   const r = await apiGET('/api/ponte-edras/ecossistema');
@@ -9217,12 +9301,13 @@ async function carregarSeloEcossistema(){
 var _seloEcossistemaTimer = null;
 function iniciarSeloEcossistema(){
   carregarSeloEcossistema();
+  carregarAtalhoEdras();
   if(_seloEcossistemaTimer) return;
   _seloEcossistemaTimer = setInterval(function(){
-    if(document.visibilityState === 'visible') carregarSeloEcossistema();
+    if(document.visibilityState === 'visible'){ carregarSeloEcossistema(); carregarAtalhoEdras(); }
   }, 60000);
   document.addEventListener('visibilitychange', function(){
-    if(document.visibilityState === 'visible') carregarSeloEcossistema();
+    if(document.visibilityState === 'visible'){ carregarSeloEcossistema(); carregarAtalhoEdras(); }
   });
 }
 async function renderAssinatura(){
@@ -9313,6 +9398,7 @@ async function carregarPonteEdras(){
     return;
   }
   const a = r.autorizacao;
+  aplicarEstadoAtalhoEdras(a); /* menu e cartao: mesmo estado */
   carregarSeloEcossistema(); /* selo do topo acompanha o cartão */
   const quem = a.autorizado_por ? ((a.autorizado_por.nome || '') + (a.autorizado_por.matricula ? ' (' + a.autorizado_por.matricula + ')' : '')) : '';
   const historicoHtml = (a.historico||[]).length
@@ -9343,14 +9429,59 @@ async function carregarPonteEdras(){
     + '<div style="margin-top:14px"><b style="font-size:13px">Leituras do EDRAS (auditoria)</b>' + leiturasHtml + '</div>';
   lucide.createIcons();
 }
+/* Modal LGPD da ponte: mesmo consentimento/rota do cartao em
+   Assinatura, usado pelo atalho do menu e pelo cartao. Recusar,
+   fechar ou Esc nao grava nada. */
+function modalConfirmarPonteEdras(autorizar){
+  return new Promise(function(resolve){
+    const overlay = document.createElement('div');
+    overlay.className = 'modal-overlay';
+    overlay.id = 'modalPonteEdras';
+    overlay.innerHTML = '<div class="modal" role="dialog" aria-modal="true" aria-label="'
+      + (autorizar ? 'Autorização LGPD — EDRAS 360°' : 'Revogar autorização — EDRAS 360°') + '" style="max-width:560px;width:100%">'
+      + '<div class="card-title" style="font-size:17px"><i data-lucide="radar"></i> '
+      + (autorizar ? 'Ligar o EDRAS 360° — autorização LGPD' : 'Desligar o EDRAS 360°') + '</div>'
+      + (autorizar
+        ? '<p style="margin:12px 0;line-height:1.6">Com a sua autorização, o EDRAS 360° lê somente um <b>resumo agregado</b> desta empresa para a finalidade de <b>diagnóstico</b>: faturamento (mês atual, mês anterior e 90 dias), resultado e margem de 90 dias, contas a receber/pagar abertas e vencidas, estoque (itens, valor e abaixo do mínimo), vendas/ticket médio e quantidade de clientes ativos.</p>'
+          + '<p style="margin:12px 0;line-height:1.6"><b>Não é compartilhado:</b> senhas nem dados pessoais de clientes ou funcionários. Sem autorização, o EDRAS não lê nada.</p>'
+          + '<p style="margin:12px 0;line-height:1.6">Você pode <b>revogar a qualquer momento</b> neste mesmo interruptor, com efeito imediato. Fica registrado quem autorizou e quando.</p>'
+        : '<p style="margin:12px 0;line-height:1.6">Revogar a autorização do EDRAS 360°? A partir da revogação, o EDRAS <b>não lê mais nada</b> desta empresa, com efeito imediato.</p>'
+          + '<p style="margin:12px 0;line-height:1.6">Fica registrado quem revogou e quando. Você pode ligar de novo quando quiser, aceitando a autorização outra vez.</p>')
+      + '<div class="form-actions">'
+      + '<button class="btn btn-secondary" type="button" data-ponte-nao>' + (autorizar ? 'Agora não' : 'Manter ligado') + '</button>'
+      + '<button class="btn ' + (autorizar ? 'btn-primary' : 'btn-danger') + '" type="button" data-ponte-sim>'
+      + (autorizar ? 'Aceitar e ligar' : 'Revogar e desligar') + '</button>'
+      + '</div></div>';
+    document.body.appendChild(overlay);
+    if(window.lucide) lucide.createIcons();
+    function fechar(valor){
+      document.removeEventListener('keydown', aoTeclar);
+      overlay.remove();
+      resolve(valor);
+    }
+    function aoTeclar(e){ if(e.key === 'Escape') fechar(false); }
+    document.addEventListener('keydown', aoTeclar);
+    overlay.addEventListener('click', function(e){ if(e.target === overlay) fechar(false); });
+    overlay.querySelector('[data-ponte-nao]').addEventListener('click', function(){ fechar(false); });
+    overlay.querySelector('[data-ponte-sim]').addEventListener('click', function(){ fechar(true); });
+    const sim = overlay.querySelector('[data-ponte-sim]');
+    if(sim) sim.focus();
+  });
+}
 async function alterarPonteEdras(autorizar){
-  const texto = autorizar
-    ? 'Autorizar o EDRAS 360° a ler o resumo financeiro/estoque agregado desta empresa?\n\nCompartilhado: faturamento, resultado/margem, contas abertas/vencidas, estoque, vendas/ticket médio e quantidade de clientes ativos.\nNÃO compartilhado: senhas e dados pessoais de clientes/funcionários.\n\nVocê pode revogar a qualquer momento, com efeito imediato. Fica registrado quem autorizou e quando.'
-    : 'Revogar a autorização do EDRAS 360°?\n\nA partir da revogação, o EDRAS não lê mais nada desta empresa (efeito imediato). Fica registrado quem revogou e quando.';
-  if(!confirm(texto)) return;
+  if(!(await modalConfirmarPonteEdras(autorizar))) return;
+  const sw = document.getElementById('edrasAtalhoSwitch');
+  if(sw) sw.disabled = true;
   const r = await apiPOST('/api/ponte-edras/autorizacao', { autorizar: autorizar });
-  if(r.sucesso){ toast(r.mensagem || 'Autorização atualizada.'); carregarPonteEdras(); carregarSeloEcossistema(); }
-  else toast(r.erro || 'Não foi possível atualizar a autorização.', 'error');
+  if(r.sucesso){
+    toast(r.mensagem || 'Autorização atualizada.');
+    if(r.autorizacao) aplicarEstadoAtalhoEdras(r.autorizacao);
+    if(document.getElementById('ponteEdrasBox')) carregarPonteEdras();
+    carregarSeloEcossistema();
+  } else {
+    toast(r.erro || 'Não foi possível atualizar a autorização.', 'error');
+    carregarAtalhoEdras(); /* volta ao estado real do servidor */
+  }
 }
 /* ===== INTEGRAÇÕES / CONECTOR IA (chaves por empresa) =====
    O ADM cria conectores nomeados com escopos somente leitura para
