@@ -859,7 +859,7 @@ app.use((req, res, next) => {
   // ERP). Ficam livres login/status/identidade e a vitrine com ?loja=.
   if (permissoes.rotaPublica(req.method, caminho)
     && (req.loja_empresa_id
-      || ['/api/login', '/api/logout', '/api/status', '/api/health', '/api/empresa-publica', '/api/cadastro-empresa', '/api/cadastro-empresa/confirmar', '/api/ponte-edras/diagnostico', '/api/ponte-edras/movimentacoes', '/api/ponte-edras/estado', '/api/ponte-edras/grupos'].includes(caminho) || caminho.startsWith('/api/conector/v1/'))) {
+      || ['/api/login', '/api/logout', '/api/status', '/api/health', '/api/empresa-publica', '/api/cadastro-empresa', '/api/cadastro-empresa/confirmar', '/api/ponte-edras/diagnostico', '/api/ponte-edras/movimentacoes', '/api/ponte-edras/estado', '/api/ponte-edras/grupos', '/api/ponte-edras/autorizadas'].includes(caminho) || caminho.startsWith('/api/conector/v1/'))) {
     return next();
   }
   if (usuario.tipo_usuario === 'diretoria' || usuario.tipo_sessao === 'diretoria') return next();
@@ -5198,6 +5198,35 @@ function resumoSiteEventosEmpresa(empresaId) {
     return { total_eventos: lista.length, dias: 7 };
   } catch (e) { return null; }
 }
+
+// Empresas com verde ligado (regra Leandro 23/12/2026): ADM ligou
+// o interruptor e aceitou o LGPD -> a empresa aparece/espelha no
+// EDRAS automaticamente, sem vinculo manual; desligou/revogou ->
+// sai desta lista e para de mostrar. So o EDRAS le, servidor a
+// servidor com o segredo da ponte; so empresas autorizadas entram,
+// com nome/segmento/autorizado_em — nenhum dado de negocio aqui.
+app.get('/api/ponte-edras/autorizadas', (req, res) => {
+  const segredoServidor = String(process.env.PONTE_EDRAS_SECRET || '');
+  if (!segredoServidor.trim()) {
+    return res.status(503).json({ erro: 'Ponte EDRAS não configurada' });
+  }
+  if (!ponteEdras.segredoConfere(req.get('X-Ponte-Secret'), segredoServidor)) {
+    return res.status(401).json({ erro: 'Segredo da ponte inválido ou ausente' });
+  }
+  const empresas = (DB.empresas || [])
+    .filter(e => e && Number(e.id) > 0)
+    .map(e => ({ empresa: e, estado: lerEstadoPonteEdras(e.id) }))
+    .filter(({ estado }) => estado.autorizado === true)
+    .map(({ empresa, estado }) => ({
+      empresa_id: Number(empresa.id),
+      nome: empresa.nome || empresa.razao_social || ('Empresa ' + empresa.id),
+      segmento: segmentoDefinidoEmpresa(empresa.id) || null,
+      autorizado_em: estado.autorizado_em || null
+    }))
+    .sort((a, b) => a.empresa_id - b.empresa_id);
+  return res.json({ ok: true, gerado_em: agora(), total: empresas.length, empresas });
+});
+
 app.get('/api/ponte-edras/diagnostico', async (req, res) => {
   const segredoServidor = String(process.env.PONTE_EDRAS_SECRET || '');
   if (!segredoServidor.trim()) {
