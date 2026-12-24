@@ -5085,11 +5085,16 @@ app.post('/api/ponte-edras/autorizacao', async (req, res) => {
   const { estado, mudou } = ponteEdras.aplicarAutorizacao(
     lerEstadoPonteEdras(empresa.id), { autorizar, por, em: agora() });
   if (!mudou) {
+    // Ja estava verde antes do usuario automatico existir: sincroniza
+    // mesmo assim (backfill idempotente), sem precisar desligar e
+    // religar para o ADM ganhar o acesso EDRAS.
+    const sincronizacaoUsuario = await sincronizarUsuarioEdras(empresa, por, autorizar);
     return res.json({
       sucesso: true, ja_estava: true,
       mensagem: autorizar
         ? 'O diagnóstico do EDRAS 360° já estava autorizado para esta empresa.'
         : 'O diagnóstico do EDRAS 360° já estava revogado para esta empresa.',
+      usuario_edras: sincronizacaoUsuario,
       autorizacao: resumoAutorizacaoPonteEdras(empresa)
     });
   }
@@ -5295,7 +5300,11 @@ app.get('/api/ponte-edras/autorizadas', (req, res) => {
       empresa_id: Number(empresa.id),
       nome: empresa.nome || empresa.razao_social || ('Empresa ' + empresa.id),
       segmento: segmentoDefinidoEmpresa(empresa.id) || null,
-      autorizado_em: estado.autorizado_em || null
+      autorizado_em: estado.autorizado_em || null,
+      // ADM que ligou o verde: o EDRAS faz backfill do usuario dele
+      // para empresa que ja estava verde antes do usuario automatico.
+      adm_matricula: (estado.autorizado_por && estado.autorizado_por.matricula) || null,
+      adm_nome: (estado.autorizado_por && estado.autorizado_por.nome) || null
     }))
     .sort((a, b) => a.empresa_id - b.empresa_id);
   return res.json({ ok: true, gerado_em: agora(), total: empresas.length, empresas });
