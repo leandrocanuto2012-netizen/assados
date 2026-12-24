@@ -24946,7 +24946,7 @@ function clienteIfoodEmpresa(empresaId) {
 }
 function erroIfoodResposta(res, e) {
   const status = Number(e && e.status) || 502;
-  return res.status(status).json({ sucesso: false, pendente: status === 409, codigo: (e && e.codigo) || 'ifood_erro', erro: String((e && e.message) || e).slice(0, 300) });
+  return res.status(status).json({ sucesso: false, pendente: status === 409, codigo: (e && e.codigo) || 'ifood_erro', erro: String((e && e.message) || e).slice(0, 700) });
 }
 
 // Cria/atualiza o pedido interno a partir do pedido iFood, sem
@@ -25118,14 +25118,16 @@ app.post('/api/ifood/testar', async (req, res) => {
     const cliente = clienteIfoodEmpresa(empresaId);
     const r = await cliente.testarComunicacao(ifoodCredencial(estado));
     const novo = ifoodEstado(empresaId);
-    novo.teste = { ok: true, em: agora(), mensagem: 'iFood respondeu: merchant ' + r.merchant_id + (r.merchant_nome ? ' (' + r.merchant_nome + ')' : '') + ' vinculado ao app.' };
+    novo.teste = { ok: true, em: agora(), prova: r.prova || '', diagnostico: String(r.diagnostico || '').slice(0, 500),
+      mensagem: 'iFood respondeu e provou acesso ao merchant ' + r.merchant_id + (r.merchant_nome ? ' (' + r.merchant_nome + ')' : '') +
+        (r.prova === 'polling_eventos' ? ' pelo polling de eventos (loja de teste pode não vir na lista/status sem módulo merchant).' : ' vinculado ao app.') };
     novo.merchant_nome = r.merchant_nome || novo.merchant_nome || '';
     novo.status_loja = r.status_loja || null;
     salvarIfoodEstado(empresaId, novo);
     res.json({ sucesso: true, status: 'conectado', rotulo_status: IFOOD_ROTULO_STATUS.conectado, teste: novo.teste, merchant_nome: novo.merchant_nome, status_loja: novo.status_loja });
   } catch (e) {
     const novo = ifoodEstado(empresaId);
-    novo.teste = { ok: false, em: agora(), mensagem: String((e && e.message) || e).slice(0, 300) };
+    novo.teste = { ok: false, em: agora(), mensagem: String((e && e.message) || e).slice(0, 700) };
     try { salvarIfoodEstado(empresaId, novo); } catch (e2) {}
     return erroIfoodResposta(res, e);
   }

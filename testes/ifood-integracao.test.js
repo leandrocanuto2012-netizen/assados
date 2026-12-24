@@ -24,8 +24,8 @@ function mockIfood() {
     assert.match(headers.Authorization || '', /^Bearer token-/);
     if (caminho.startsWith('/merchant/v1.0/merchants?')) return { status: 200, dados: [{ id: 'merchant-teste', name: 'Padaria Teste' }] };
     if (caminho.endsWith('/status')) return { status: 200, dados: { state: 'OK' } };
-    if (caminho.startsWith('/order/v1.0/orders:polling')) return { status: 200, dados: [{ id: 'evt-1', code: 'PLC', fullCode: 'PLACED', orderId: 'pedido-1', createdAt: '2026-12-23T20:00:00Z' }] };
-    if (caminho === '/order/v1.0/orders:acknowledgment') return { status: 202, dados: null };
+    if (caminho.startsWith('/events/v1.0/events:polling')) { assert.equal(headers['x-polling-merchants'], 'merchant-teste'); return { status: 200, dados: [{ id: 'evt-1', code: 'PLC', fullCode: 'PLACED', orderId: 'pedido-1', createdAt: '2026-12-23T20:00:00Z' }] }; }
+    if (caminho === '/events/v1.0/events/acknowledgment') return { status: 202, dados: null };
     if (caminho === '/order/v1.0/orders/pedido-1') return { status: 200, dados: {
       id: 'pedido-1', displayId: '1234', status: 'PLACED', orderType: 'DELIVERY',
       customer: { name: 'Maria Teste', phone: { number: '41999990000' } },
@@ -53,11 +53,20 @@ test('ifood mock: testar comunicacao autentica e confirma merchant vinculado', a
 test('ifood mock: merchant sem vinculo nao conecta', async () => {
   const transporte = async ({ caminho }) => {
     if (caminho.includes('oauth')) return { status: 200, dados: { accessToken: 't', expiresIn: 60 } };
-    if (caminho.startsWith('/merchant/v1.0/merchants?')) return { status: 200, dados: [{ id: 'outro', name: 'Outra' }] };
-    return { status: 404, dados: {} };
+    if (caminho.startsWith('/merchant/v1.0/merchants?')) return { status: 200, dados: [{ id: 'outro-merchant-1234', name: 'Outra' }] };
+    if (caminho.startsWith('/events/v1.0/events:polling')) return { status: 403, dados: { unauthorizedMerchants: ['merchant-teste'] } };
+    return { status: 403, dados: { code: '403', message: 'Forbidden' } };
   };
   const cliente = ifood.criarClienteIfood({ transporte });
-  await assert.rejects(() => cliente.testarComunicacao(CRED), /não está vinculado|nao encontrou|não encontrou/i);
+  await assert.rejects(() => cliente.testarComunicacao(CRED), e => {
+    assert.match(e.message, /não provou acesso ao merchant/);
+    assert.match(e.message, /lista de merchants: 1 vinculado/);
+    assert.match(e.message, /status do merchant: HTTP 403/);
+    assert.match(e.message, /polling de eventos do merchant: HTTP 403/);
+    assert.ok(!e.message.includes('secret-teste'));
+    assert.ok(!e.message.includes('outro-merchant-1234'), 'merchant inteiro nao vaza');
+    return true;
+  });
 });
 
 test('ifood mock: polling, consultar, ack e acoes chamam endpoints certos', async () => {
@@ -83,10 +92,10 @@ test('ifood mock: polling, consultar, ack e acoes chamam endpoints certos', asyn
   await cliente.acaoPedido(CRED, 'pedido-1', 'cancelar', { reason: '501' });
   await cliente.acaoPedido(CRED, 'pedido-1', 'concluir_codigo', { code: '123456' });
   const caminhos = chamadas.map(c => c.caminho);
-  for (const trecho of ['orders:polling', 'orders:acknowledgment', '/confirm', '/startPreparation', '/readyToPickup', '/dispatch', '/requestCancellation', '/verifyDeliveryCode', '/cancellationReasons'])
+  for (const trecho of ['events:polling', 'events/acknowledgment', '/confirm', '/startPreparation', '/readyToPickup', '/dispatch', '/requestCancellation', '/verifyDeliveryCode', '/cancellationReasons'])
     assert.ok(caminhos.some(c => c.includes(trecho)), trecho);
   const ack = chamadas.find(c => c.caminho.includes('acknowledgment'));
-  assert.deepEqual(JSON.parse(ack.body), { acknowledgedEventIds: ['evt-1'] });
+  assert.deepEqual(JSON.parse(ack.body), [{ id: 'evt-1' }]);
 });
 
 test('ifood: status interno nao inventa e evento desconhecido nao mexe', () => {
@@ -115,4 +124,35 @@ test('ifood: credencial errada vira erro claro sem vazar segredo', async () => {
     assert.ok(!e.message.includes('secret-teste'));
     return true;
   });
+});
+test('ifood mock sandbox: lista vazia e status 403, polling prova acesso e conecta', async () => {
+  const transporte = async ({ caminho, headers }) => {
+    if (caminho.includes('oauth')) return { status: 200, dados: { accessToken: 't', expiresIn: 60 } };
+    if (caminho.startsWith('/merchant/v1.0/merchants?')) return { status: 200, dados: [] };
+    if (caminho.endsWith('/status')) return { status: 403, dados: { message: 'Forbidden' } };
+    if (caminho.startsWith('/events/v1.0/events:polling')) {
+      assert.equal(headers['x-polling-merchants'], 'merchant-teste');
+      return { status: 204, dados: null };
+    }
+    return { status: 404, dados: {} };
+  };
+  const cliente = ifood.criarClienteIfood({ transporte });
+  const r = await cliente.testarComunicacao(CRED);
+  assert.equal(r.prova, 'polling_eventos');
+  assert.equal(r.merchants_vinculados, 0);
+  assert.match(r.diagnostico, /polling de eventos do merchant: HTTP 204/);
+});
+
+test('ifood mock: polling 204 vira lista vazia e 200 com events desembrulha', async () => {
+  let seq = 0;
+  const transporte = async ({ caminho }) => {
+    if (caminho.includes('oauth')) return { status: 200, dados: { accessToken: 't', expiresIn: 60 } };
+    seq++;
+    return seq === 1 ? { status: 204, dados: null }
+      : { status: 200, dados: { events: [{ id: 'evt-9', code: 'PLC', orderId: 'p9' }] } };
+  };
+  const cliente = ifood.criarClienteIfood({ transporte });
+  assert.deepEqual(await cliente.pollingEventos(CRED), []);
+  const ev = await cliente.pollingEventos(CRED);
+  assert.equal(ev[0].id, 'evt-9');
 });

@@ -123,39 +123,93 @@ function criarClienteIfood(opcoes) {
     return r.dados;
   }
 
+  function mascararId(v) {
+    const t = texto(v);
+    if (t.length <= 8) return t ? '••••' + t.slice(-2) : '';
+    return t.slice(0, 4) + '…' + t.slice(-4);
+  }
+  // Detalhe seguro da recusa do iFood: código/mensagem curtos, sem
+  // segredo, sem token e sem merchant inteiro (só mascarado).
+  function detalheSeguro(r) {
+    const d = (r && r.dados) || {};
+    const partes = [];
+    const codigo = texto(d.code || d.error || d.errorCode);
+    const mensagem = texto(d.message || d.error_description || (d.details && d.details[0] && d.details[0].message));
+    if (codigo) partes.push('código ' + codigo.slice(0, 40));
+    if (mensagem) partes.push(mensagem.slice(0, 140));
+    if (Array.isArray(d.unauthorizedMerchants) && d.unauthorizedMerchants.length)
+      partes.push('merchant sem autorização no token: ' + d.unauthorizedMerchants.map(mascararId).join(', '));
+    return partes.join(' — ');
+  }
+  async function pollingBruto(credencial) {
+    const merchantId = texto(credencial && credencial.merchant_id);
+    const headers = merchantId ? { 'x-polling-merchants': merchantId } : {};
+    return chamar(credencial, 'GET', '/events/v1.0/events:polling', { headers });
+  }
+
   return {
     base,
     obterToken,
-    // Teste de comunicação: autentica e confirma que o merchant
-    // configurado está vinculado ao app (lista de merchants ou status).
+    // Teste de comunicação: autentica (token novo, para permissão
+    // recém-liberada entrar) e prova acesso real ao merchant por uma
+    // destas respostas do iFood, nesta ordem: merchant na lista do
+    // token, status do merchant, ou polling de eventos filtrado pelo
+    // merchant (header x-polling-merchants, obrigatório no app
+    // centralizado). Loja de teste sandbox pode não vir na lista nem
+    // abrir status sem o módulo merchant, mas o polling prova o
+    // acesso aos pedidos. Se nada provar, o erro traz o diagnóstico
+    // real mascarado (quantos merchants o token enxerga e o HTTP de
+    // cada chamada), sem segredo nem token.
     async testarComunicacao(credencial) {
       const merchantId = texto(credencial && credencial.merchant_id);
       if (!merchantId) throw new ErroIfood('Falta preencher o Merchant ID (loja) do iFood.', 409, 'ifood_sem_merchant');
       await obterToken(credencial, true);
-      const lista = await chamarOk(credencial, 'GET', '/merchant/v1.0/merchants?page=1&size=100', {}, 'listar merchants');
-      const merchants = Array.isArray(lista) ? lista : (lista && lista.merchants) || [];
+      const diag = [];
+      let merchants = [];
+      const lista = await chamar(credencial, 'GET', '/merchant/v1.0/merchants?page=1&size=100', {});
+      if (lista.status >= 200 && lista.status < 300) {
+        merchants = Array.isArray(lista.dados) ? lista.dados : (lista.dados && lista.dados.merchants) || [];
+        diag.push('lista de merchants: ' + merchants.length + ' vinculado(s) ao token' +
+          (merchants.length ? ' (' + merchants.slice(0, 5).map(m => texto(m && m.name) + ' ' + mascararId(m && m.id)).join('; ') + ')' : ''));
+      } else {
+        diag.push('lista de merchants: HTTP ' + lista.status + (detalheSeguro(lista) ? ' (' + detalheSeguro(lista) + ')' : ''));
+      }
       const achado = merchants.find(m => texto(m && m.id) === merchantId);
       let statusLoja = null;
-      try {
-        const st = await chamarOk(credencial, 'GET', '/merchant/v1.0/merchants/' + encodeURIComponent(merchantId) + '/status', {}, 'status do merchant');
-        statusLoja = st && (st.state || st.status) ? texto(st.state || st.status) : null;
-      } catch (e) {
-        if (!achado) throw e;
+      const st = await chamar(credencial, 'GET', '/merchant/v1.0/merchants/' + encodeURIComponent(merchantId) + '/status', {});
+      if (st.status >= 200 && st.status < 300) {
+        statusLoja = st.dados && (st.dados.state || st.dados.status) ? texto(st.dados.state || st.dados.status) : 'OK';
+      } else {
+        diag.push('status do merchant: HTTP ' + st.status + (detalheSeguro(st) ? ' (' + detalheSeguro(st) + ')' : ''));
       }
-      if (!achado && !statusLoja) {
-        throw new ErroIfood('Autenticou, mas o Merchant ID não está vinculado a este app. No sandbox use a loja de teste; em produção, solicite o acesso ao merchant no Portal do Desenvolvedor.', 409, 'ifood_merchant_sem_vinculo');
+      if (achado || statusLoja) {
+        return { merchant_id: merchantId, merchant_nome: achado ? texto(achado.name) : '', status_loja: statusLoja,
+          merchants_vinculados: merchants.length, prova: achado ? 'lista_merchants' : 'status_merchant', diagnostico: diag.join(' · ') };
       }
-      return { merchant_id: merchantId, merchant_nome: achado ? texto(achado.name) : '', status_loja: statusLoja, merchants_vinculados: merchants.length };
+      const poll = await pollingBruto(credencial);
+      if (poll.status === 200 || poll.status === 204) {
+        return { merchant_id: merchantId, merchant_nome: '', status_loja: null,
+          merchants_vinculados: merchants.length, prova: 'polling_eventos',
+          diagnostico: diag.join(' · ') + ' · polling de eventos do merchant: HTTP ' + poll.status };
+      }
+      diag.push('polling de eventos do merchant: HTTP ' + poll.status + (detalheSeguro(poll) ? ' (' + detalheSeguro(poll) + ')' : ''));
+      throw new ErroIfood('Autenticou no iFood, mas o app não provou acesso ao merchant ' + mascararId(merchantId) +
+        '. Diagnóstico: ' + diag.join(' · ') +
+        '. Confira no Portal do Desenvolvedor, em Meus aplicativos > app > Permissões, se a loja está vinculada/ativa e se os módulos merchant e order estão liberados; permissão nova leva até 10 minutos para propagar. No sandbox, use Client ID/Secret do app de teste e o Merchant UUID da loja de teste.',
+        409, 'ifood_merchant_sem_vinculo');
     },
     async pollingEventos(credencial, limite) {
-      const lim = Math.min(100, Math.max(1, Number(limite) || 100));
-      const dados = await chamarOk(credencial, 'GET', '/order/v1.0/orders:polling?limit=' + lim, {}, 'polling de eventos');
-      return Array.isArray(dados) ? dados : [];
+      const r = await pollingBruto(credencial);
+      if (r.status === 204) return [];
+      if (r.status < 200 || r.status >= 300) throw erroDaResposta(r, 'polling de eventos');
+      if (Array.isArray(r.dados)) return r.dados;
+      return (r.dados && Array.isArray(r.dados.events)) ? r.dados.events : [];
     },
     async acknowledgment(credencial, eventIds) {
       const ids = (eventIds || []).map(texto).filter(Boolean);
       if (!ids.length) return { confirmados: 0 };
-      await chamarOk(credencial, 'POST', '/order/v1.0/orders:acknowledgment', { json: { acknowledgedEventIds: ids } }, 'acknowledgment de eventos');
+      await chamarOk(credencial, 'POST', '/events/v1.0/events/acknowledgment',
+        { json: ids.map(id => ({ id })) }, 'acknowledgment de eventos');
       return { confirmados: ids.length };
     },
     async consultarPedido(credencial, orderId) {
