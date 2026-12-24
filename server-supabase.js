@@ -859,7 +859,7 @@ app.use((req, res, next) => {
   // ERP). Ficam livres login/status/identidade e a vitrine com ?loja=.
   if (permissoes.rotaPublica(req.method, caminho)
     && (req.loja_empresa_id
-      || ['/api/login', '/api/logout', '/api/status', '/api/health', '/api/empresa-publica', '/api/cadastro-empresa', '/api/cadastro-empresa/confirmar', '/api/ponte-edras/diagnostico', '/api/ponte-edras/movimentacoes', '/api/ponte-edras/estado', '/api/ponte-edras/grupos', '/api/ponte-edras/autorizadas'].includes(caminho) || caminho.startsWith('/api/conector/v1/'))) {
+      || ['/api/login', '/api/logout', '/api/status', '/api/health', '/api/empresa-publica', '/api/cadastro-empresa', '/api/cadastro-empresa/confirmar', '/api/ponte-edras/diagnostico', '/api/ponte-edras/movimentacoes', '/api/ponte-edras/estado', '/api/ponte-edras/grupos'].includes(caminho) || caminho.startsWith('/api/conector/v1/'))) {
     return next();
   }
   if (usuario.tipo_usuario === 'diretoria' || usuario.tipo_sessao === 'diretoria') return next();
@@ -5198,35 +5198,6 @@ function resumoSiteEventosEmpresa(empresaId) {
     return { total_eventos: lista.length, dias: 7 };
   } catch (e) { return null; }
 }
-
-// Empresas com verde ligado (regra Leandro 23/12/2026): ADM ligou
-// o interruptor e aceitou o LGPD -> a empresa aparece/espelha no
-// EDRAS automaticamente, sem vinculo manual; desligou/revogou ->
-// sai desta lista e para de mostrar. So o EDRAS le, servidor a
-// servidor com o segredo da ponte; so empresas autorizadas entram,
-// com nome/segmento/autorizado_em — nenhum dado de negocio aqui.
-app.get('/api/ponte-edras/autorizadas', (req, res) => {
-  const segredoServidor = String(process.env.PONTE_EDRAS_SECRET || '');
-  if (!segredoServidor.trim()) {
-    return res.status(503).json({ erro: 'Ponte EDRAS não configurada' });
-  }
-  if (!ponteEdras.segredoConfere(req.get('X-Ponte-Secret'), segredoServidor)) {
-    return res.status(401).json({ erro: 'Segredo da ponte inválido ou ausente' });
-  }
-  const empresas = (DB.empresas || [])
-    .filter(e => e && Number(e.id) > 0)
-    .map(e => ({ empresa: e, estado: lerEstadoPonteEdras(e.id) }))
-    .filter(({ estado }) => estado.autorizado === true)
-    .map(({ empresa, estado }) => ({
-      empresa_id: Number(empresa.id),
-      nome: empresa.nome || empresa.razao_social || ('Empresa ' + empresa.id),
-      segmento: segmentoDefinidoEmpresa(empresa.id) || null,
-      autorizado_em: estado.autorizado_em || null
-    }))
-    .sort((a, b) => a.empresa_id - b.empresa_id);
-  return res.json({ ok: true, gerado_em: agora(), total: empresas.length, empresas });
-});
-
 app.get('/api/ponte-edras/diagnostico', async (req, res) => {
   const segredoServidor = String(process.env.PONTE_EDRAS_SECRET || '');
   if (!segredoServidor.trim()) {
@@ -13811,6 +13782,7 @@ function meioPagamentoDe(forma){
   if (f.includes('TRANSF')) return 'TRANSFERENCIA';
   if (f.includes('LINK')) return 'LINK';
   if (f.includes('BOLETO')) return 'BOLETO';
+  if (f.includes('IFOOD')) return 'IFOOD'; // repasse da plataforma: nao e dinheiro nem banco ainda
   return 'OUTRO';
 }
 const ehMeioDinheiro = meio => String(meio||'').toUpperCase() === 'DINHEIRO';
@@ -13881,7 +13853,7 @@ function lancarLivroDiario(o){
 function lancarLivroDoMovCaixa(m){
   if (!m || String(m.tipo || '') === 'FECHAMENTO_CAIXA') return null; // transferencia caixa->tesouraria, mesmo numerario
   const dinheiro = ehMeioDinheiro(m.meio_pagamento);
-  const contaMeio = dinheiro ? '1.1.01' : '1.1.02';
+  const contaMeio = dinheiro ? '1.1.01' : (String(m.meio_pagamento||'').toUpperCase() === 'IFOOD' ? '1.1.03' : '1.1.02');
   const mapa = {
     VENDA: [contaMeio, '4.1.01', 'receita'], RECEBIMENTO: [contaMeio, '4.1.03', 'receita'],
     ENTRADA: ['1.1.01', '2.1.08', 'receita'], SUPRIMENTO: ['1.1.01', '2.1.08', 'receita'],
@@ -14433,10 +14405,10 @@ function cmvDoDia(unidadeId, dataStr){
 // Posição contábil do dia a partir dos mov_caixa (caixa = dinheiro,
 // bancos = Pix/cartão/transferência; receitas e CMV).
 function posicaoContabilDoDia(unidadeId, dataStr, movsDia){
-  const cash = { cred: 0, deb: 0 }, banco = { cred: 0, deb: 0 };
+  const cash = { cred: 0, deb: 0 }, banco = { cred: 0, deb: 0 }, receberIfood = { cred: 0, deb: 0 };
   let receitas = 0;
   for (const m of movsDia){
-    const alvo = ehMeioDinheiro(m.meio_pagamento) ? cash : banco;
+    const alvo = ehMeioDinheiro(m.meio_pagamento) ? cash : (String(m.meio_pagamento||'').toUpperCase() === 'IFOOD' ? receberIfood : banco);
     if (m.natureza === 'CREDITO') alvo.cred = arred2(alvo.cred + Number(m.valor||0)); else alvo.deb = arred2(alvo.deb + Number(m.valor||0));
     if (m.natureza === 'CREDITO' && ['VENDA','RECEBIMENTO'].includes(String(m.tipo||''))) receitas = arred2(receitas + Number(m.valor||0));
   }
@@ -14444,6 +14416,7 @@ function posicaoContabilDoDia(unidadeId, dataStr, movsDia){
   return {
     caixa_1_1_01: arred2(cash.cred - cash.deb),
     bancos_1_1_02: arred2(banco.cred - banco.deb),
+    ifood_a_receber_1_1_03: arred2(receberIfood.cred - receberIfood.deb),
     receitas_4_1: receitas,
     cmv_5_1_01: cmv,
     resultado: arred2(receitas - cmv)
@@ -19041,6 +19014,7 @@ app.post('/api/site/pedido/confirmar-pagamento', verificarEstado, async (req, re
   if (!caixaAuth) return res.status(401).json({ sucesso: false, erro: 'Matrícula ou senha do caixa inválida — só o caixa de plantão confirma o pagamento.' });
   const pedido = daEmpresa(req, DB.site_pedidos || DB.pedidos_site || []).find(p => String(p.id) === String(req.body.pedido_id));
   if (!pedido) return res.status(404).json({ sucesso: false, erro: 'Pedido não encontrado.' });
+  if (pedido.origem === 'ifood') return res.status(409).json({ sucesso: false, erro: 'Pedido iFood nao passa pelo confirmar pagamento do site: a venda entra automatica como a receber da plataforma quando o iFood confirma, sem virar dinheiro em caixa.' });
   if (!['ENTREGUE', 'RETIRADO'].includes(String(pedido.status || ''))) return res.status(409).json({ sucesso: false, erro: 'Pedido no status ' + rotuloStatusPedidoSite(pedido.status) + ' — o pagamento só é confirmado depois da entrega/retirada com comprovante.' });
   if (!pedido.comprovante_tipo) return res.status(409).json({ sucesso: false, erro: 'Sem comprovante de entrega registrado — o pagamento só é confirmado quando o comprovante chega ao PDV.' });
   if (pedido.venda_id) return res.json({ sucesso: true, ja_confirmado: true, venda_id: pedido.venda_id, mensagem: 'Pagamento já confirmado.' });
@@ -24948,7 +24922,8 @@ function ifoodPublico(empresaId) {
   const status = ifoodStatusDe(estado);
   const pedidos = pedidosIfoodAtivos(empresaId);
   const hojeStr = hoje();
-  const deHoje = pedidos.filter(p => dataSP(p.data) === hojeStr);
+  const deHojeTodos = pedidos.filter(p => dataSP(p.data) === hojeStr);
+  const deHoje = deHojeTodos.filter(p => String(p.status || '') !== 'CANCELADO' && String(p.ifood_status || '') !== 'CANCELLED');
   return {
     sucesso: true,
     status, rotulo_status: IFOOD_ROTULO_STATUS[status],
@@ -24964,7 +24939,10 @@ function ifoodPublico(empresaId) {
     ultimo_polling: estado.ultimo_polling || null,
     ultimo_evento: estado.ultimo_evento || null,
     pedidos_hoje: deHoje.length,
-    valor_hoje: arred2(deHoje.reduce((s, p) => s + Number(p.total || 0), 0)),
+    pedidos_cancelados_hoje: deHojeTodos.length - deHoje.length,
+    // Vendas do dia = pedido confirmado na plataforma (venda registrada);
+    // PLACED ainda nao vendeu e CANCELLED nunca entra.
+    valor_hoje: arred2(deHoje.filter(p => p.venda_id || ['CONFIRMED','PREPARATION_STARTED','READY_TO_PICKUP','DISPATCHED','CONCLUDED'].includes(String(p.ifood_status || ''))).reduce((s, p) => s + Number(p.total || 0), 0)),
     pedidos: pedidos.slice(-20).reverse()
   };
 }
@@ -24981,13 +24959,181 @@ function exigirConfigIfood(req, res) {
   return false;
 }
 function clienteIfoodEmpresa(empresaId) {
-  // Transporte mock só em teste local (nunca por campo da tela).
-  const transporte = global.__IFOOD_TRANSPORTE_TESTE || null;
+  // Transporte mock só em teste local (nunca por campo da tela e
+  // nunca fora de NODE_ENV=test).
+  let transporte = global.__IFOOD_TRANSPORTE_TESTE || null;
+  if (!transporte && process.env.NODE_ENV === 'test' && process.env.IFOOD_TRANSPORTE_TESTE_ARQUIVO) {
+    try { transporte = require(require('path').resolve(process.env.IFOOD_TRANSPORTE_TESTE_ARQUIVO)); } catch (e) { transporte = null; }
+  }
   return integracaoIfood.criarClienteIfood(transporte ? { transporte } : {});
 }
 function erroIfoodResposta(res, e) {
   const status = Number(e && e.status) || 502;
   return res.status(status).json({ sucesso: false, pendente: status === 409, codigo: (e && e.codigo) || 'ifood_erro', erro: String((e && e.message) || e).slice(0, 700) });
+}
+
+
+// ===== CADEIA FINANCEIRA/ESTOQUE DO IFOOD (Leandro 23/12 21:43) =====
+// Pedido confirmado na plataforma = venda de verdade no ERP, uma
+// unica vez: venda origem ifood + conta a receber do repasse (taxa/
+// comissao nao vem na consulta do pedido e nunca e inventada) +
+// movimento do dia meio IFOOD (nao e dinheiro do caixa nem banco
+// ainda; livro diario debita Clientes a receber 1.1.03) + baixa de
+// estoque do item ligado ao produto (SKU do catalogo iFood =
+// externalCode) ou dos insumos da receita, em gramas/unidades da
+// receita. Cancelado nao entra; cancelado depois de confirmado
+// estorna venda/conta/movimento e devolve o estoque. Reprocesso de
+// polling/webhook e avanco repetido nao duplicam nada (chaves:
+// venda por pedido_site_id, conta/movimento por referencia ifood:<id>).
+function vincularItensIfood(pedido, empresaId) {
+  const produtos = daEmpresa(empresaId, DB.produtos || []);
+  const norm = v => String(v || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  for (const item of (pedido.itens || [])) {
+    if (item.produto_id && produtos.some(pr => String(pr.id) === String(item.produto_id))) continue;
+    const sku = String(item.sku || '').trim();
+    let prod = sku ? produtos.find(pr => String(pr.sku || '').trim().toUpperCase() === sku.toUpperCase())
+      || produtos.find(pr => String(pr.id) === sku) : null;
+    if (!prod && item.nome) {
+      const iguais = produtos.filter(pr => norm(pr.nome) === norm(item.nome));
+      if (iguais.length === 1) prod = iguais[0];
+    }
+    item.produto_id = prod ? prod.id : null;
+    if (prod) item.produto_nome = prod.nome;
+  }
+  return pedido;
+}
+// Itens de baixa: produto com receita baixa os insumos (quantidade
+// por unidade x qtd do pedido); sem receita baixa o proprio produto.
+// Item sem vinculo nao baixa nada e vira aviso visivel, nunca chute.
+function itensBaixaIfood(pedido, empresaId) {
+  vincularItensIfood(pedido, empresaId);
+  const itens = [], semVinculo = [];
+  for (const item of (pedido.itens || [])) {
+    const qtd = Number(item.quantidade || item.qtd || 0);
+    if (!(qtd > 0)) continue;
+    if (!item.produto_id) { semVinculo.push(item.nome || item.sku || 'item iFood'); continue; }
+    const receita = daEmpresa(empresaId, DB.receitas || []).filter(r => String(r.produto_id) === String(item.produto_id));
+    if (receita.length) {
+      for (const r of receita) {
+        const necessario = Number(r.quantidade_por_unidade || 0) * qtd;
+        if (necessario > 0) itens.push({ produto_id: r.insumo_id, quantidade: necessario, nome: r.insumo_nome || '' });
+      }
+    } else {
+      itens.push({ produto_id: item.produto_id, quantidade: qtd, nome: item.nome || item.produto_nome || '' });
+    }
+  }
+  return { itens, sem_vinculo: semVinculo };
+}
+// Pre-checagem sem baixar nada: e a trava do confirmar. Item ligado
+// sem saldo suficiente bloqueia a confirmacao no iFood com motivo
+// claro; item sem vinculo nao bloqueia (o ERP nao sabe o estoque
+// dele) mas fica nomeado no aviso do pedido.
+function verificarEstoqueIfood(pedido, empresaId) {
+  const unidadeId = unidadePedidoSite(pedido);
+  const { itens, sem_vinculo } = itensBaixaIfood(pedido, empresaId);
+  const porProduto = new Map();
+  for (const it of itens) {
+    const atual = porProduto.get(String(it.produto_id)) || { produto_id: it.produto_id, qty: 0, nome: it.nome || '' };
+    atual.qty += Number(it.quantidade || 0);
+    porProduto.set(String(it.produto_id), atual);
+  }
+  const faltas = [];
+  for (const agg of porProduto.values()) {
+    const disponivel = saldoEstoqueProduto(empresaId, agg.produto_id, unidadeId);
+    if (disponivel < agg.qty) faltas.push({ produto_id: agg.produto_id, nome: agg.nome || (daEmpresa(empresaId, DB.produtos || []).find(pr => String(pr.id) === String(agg.produto_id)) || {}).nome || '', pedido: agg.qty, disponivel });
+  }
+  const plano = planejarBaixaSegmento((pedido.itens || []).filter(i => i.produto_id), unidadeId);
+  const ok = !faltas.length && plano.ok;
+  return { ok, faltas, erros: plano.erros, sem_vinculo, unidade_id: unidadeId,
+    erro: ok ? null : erroFaltaEstoque({ faltas, erros: plano.erros }, unidadeId) };
+}
+function baixarEstoqueIfood(pedido, empresaId) {
+  if (pedido.estoque_baixado) return { sucesso: true, ja_baixado: true };
+  const unidadeId = unidadePedidoSite(pedido);
+  pedido.unidade_id = unidadeId;
+  const { itens, sem_vinculo } = itensBaixaIfood(pedido, empresaId);
+  if (itens.length) {
+    const baixa = baixarEstoqueItens(itens, unidadeId, 'venda iFood ' + (pedido.numero || ('#' + pedido.id)));
+    if (!baixa.ok) {
+      pedido.estoque_aviso = erroFaltaEstoque(baixa, unidadeId);
+      return { sucesso: false, erro: pedido.estoque_aviso };
+    }
+  }
+  pedido.estoque_baixado = true;
+  pedido.estoque_baixado_em = agora();
+  pedido.estoque_aviso = sem_vinculo.length
+    ? 'Item sem vinculo com produto do ERP (SKU do iFood diferente do cadastro): estoque nao baixado de ' + sem_vinculo.join(', ') + '.'
+    : '';
+  return { sucesso: true, sem_vinculo };
+}
+function processarCadeiaIfood(pedido, empresaId) {
+  integracaoIfood.hidratarPedidoIfood(pedido);
+  const status = String(pedido.ifood_status || '').toUpperCase();
+  const referencia = 'ifood:' + (pedido.ifood_order_id || pedido.id);
+  if (status === 'CANCELLED') {
+    // Cancelado antes de confirmar: nao entra em venda/caixa/livro.
+    // Cancelado depois: estorna o que a cadeia registrou, uma vez.
+    const venda = daEmpresa(empresaId, DB.vendas || []).find(v => v && String(v.pedido_site_id) === String(pedido.id) && v.origem === 'ifood');
+    if (venda && venda.status !== 'ESTORNADA') {
+      const unidadeId = unidadePedidoSite(pedido);
+      if (pedido.estoque_baixado) {
+        devolverEstoqueItens(itensBaixaIfood(pedido, empresaId).itens, unidadeId, 'estorno iFood ' + (pedido.numero || pedido.id));
+        pedido.estoque_baixado = false;
+      }
+      venda.status = 'ESTORNADA';
+      const conta = daEmpresa(empresaId, DB.contas || []).find(c => c && c.origem === 'ifood' && String(c.referencia || '') === referencia);
+      if (conta && String(conta.status || '').toUpperCase() === 'ABERTO') conta.status = 'CANCELADO';
+      const jaEstorno = daEmpresa(empresaId, DB.mov_caixa || []).some(m => m && String(m.referencia || '') === referencia + ':estorno');
+      if (!jaEstorno) {
+        registrarMovCaixa({ empresa_id: empresaId, unidade_id: unidadeId, caixa_id: null, tipo: 'ESTORNO',
+          valor: Number(venda.total || pedido.total || 0), descricao: 'Estorno iFood ' + (pedido.numero || pedido.id) + ' (cancelado na plataforma)',
+          meio_pagamento: 'IFOOD', conta_bancaria: false, referencia: referencia + ':estorno', responsavel: 'iFood', origem: 'ifood' });
+      }
+      pedido.cadeia_ifood = 'estornada';
+    } else {
+      pedido.cadeia_ifood = 'cancelado_sem_venda';
+    }
+    return { cadeia: pedido.cadeia_ifood };
+  }
+  if (!['CONFIRMED', 'PREPARATION_STARTED', 'READY_TO_PICKUP', 'DISPATCHED', 'CONCLUDED'].includes(status)) {
+    return { cadeia: 'aguardando_confirmacao' };
+  }
+  const total = arred2(Number(pedido.total || 0));
+  if (!(total > 0)) { pedido.estoque_aviso = pedido.estoque_aviso || 'Pedido iFood sem valor: venda nao registrada.'; return { cadeia: 'sem_valor' }; }
+  const unidadeId = unidadePedidoSite(pedido);
+  pedido.unidade_id = unidadeId;
+  vincularItensIfood(pedido, empresaId);
+  baixarEstoqueIfood(pedido, empresaId); // falha vira aviso; a venda ja aconteceu na plataforma
+  DB.vendas = DB.vendas || [];
+  let venda = daEmpresa(empresaId, DB.vendas).find(v => v && String(v.pedido_site_id) === String(pedido.id) && v.origem === 'ifood' && v.status !== 'ESTORNADA');
+  if (!venda) {
+    venda = { id: nextId('vendas'), unidade_id: unidadeId, data: agora(), cliente_nome: pedido.cliente_nome || 'Cliente iFood',
+      forma_pagamento: 'IFOOD', origem: 'ifood', total, status: 'CONCLUIDA', operador_matricula: 'iFood',
+      pedido_site_id: pedido.id, tipo_entrega: pedido.tipo_entrega, origem_pedido: 'ifood',
+      observacao: 'Pedido ' + (pedido.numero || pedido.id) + ' - repasse iFood a receber (taxa/comissao nao informada na consulta; conferir no repasse)',
+      itens: (pedido.itens || []).map(i => ({ product_id: i.produto_id || null, nome: i.nome, qty: Number(i.quantidade || i.qtd || 0), preco: Number(i.preco_unitario || i.preco || 0), total: Number(i.total || 0), sku: i.sku || '' })) };
+    DB.vendas.push(carimbarEmpresa(empresaId, venda));
+  }
+  pedido.venda_id = venda.id;
+  DB.contas = DB.contas || [];
+  let conta = daEmpresa(empresaId, DB.contas).find(c => c && c.origem === 'ifood' && String(c.referencia || '') === referencia);
+  if (!conta) {
+    conta = { id: nextId('contas'), unidade_id: unidadeId, tipo: 'RECEBER', status: 'ABERTO', valor: total,
+      vencimento: hoje(), descricao: ('Repasse iFood ' + (pedido.numero || pedido.id) + ' - valor bruto do pedido; taxa/comissao nao informada, conferir no repasse').slice(0, 240),
+      pessoa: 'iFood', cliente_nome: pedido.cliente_nome || 'Cliente iFood', categoria: 'iFood',
+      origem: 'ifood', referencia, forma_pagamento: 'IFOOD', criado_em: agora() };
+    DB.contas.push(carimbarEmpresa(empresaId, conta));
+  }
+  pedido.conta_receber_id = conta.id;
+  const jaMov = daEmpresa(empresaId, DB.mov_caixa || []).some(m => m && String(m.referencia || '') === referencia && String(m.tipo || '') === 'VENDA');
+  if (!jaMov) {
+    const caixa = daEmpresa(empresaId, DB.caixas || []).find(c => c.status === 'aberto' && Number(c.unidade_id) === Number(unidadeId));
+    registrarMovCaixa({ empresa_id: empresaId, unidade_id: unidadeId, caixa_id: caixa ? caixa.id : null, tipo: 'VENDA',
+      valor: total, descricao: 'Venda iFood ' + (pedido.numero || pedido.id) + ' (a receber da plataforma)',
+      meio_pagamento: 'IFOOD', conta_bancaria: false, referencia, responsavel: 'iFood', origem: 'ifood' });
+  }
+  pedido.cadeia_ifood = 'registrada';
+  return { cadeia: 'registrada', venda_id: venda.id, conta_receber_id: conta.id };
 }
 
 // Cria/atualiza o pedido interno a partir do pedido iFood, sem
@@ -25036,6 +25182,7 @@ function gravarPedidoIfood(empresaId, normalizado, evento) {
   if (normalizado.itens.length) pedido.itens = normalizado.itens;
   if (normalizado.total > 0) pedido.total = arred2(normalizado.total);
   if (normalizado.pagamento_ifood) pedido.pagamento_ifood = normalizado.pagamento_ifood;
+  if (normalizado.valores_ifood) pedido.valores_ifood = normalizado.valores_ifood;
   pedido.atualizado_em = agora();
   const novoInterno = integracaoIfood.statusInternoDoIfood(pedido.ifood_status, pedido.tipo_entrega) || normalizado.status_interno;
   if (novoInterno && novoInterno !== pedido.status) {
@@ -25054,9 +25201,12 @@ function gravarPedidoIfood(empresaId, normalizado, evento) {
       pedido.ifood_eventos = pedido.ifood_eventos.slice(-50);
     }
   }
+  integracaoIfood.hidratarPedidoIfood(pedido);
+  vincularItensIfood(pedido, empresaId);
+  try { processarCadeiaIfood(pedido, empresaId); } catch (e) { pedido.estoque_aviso = 'Cadeia financeira iFood pendente: ' + String((e && e.message) || e).slice(0, 200); }
   integracaoIfood.gravarMetaIfood(pedido, agora());
   if (candidatos.length > 1) integracaoIfood.consolidarDuplicadosIfood(DB.pedidos_site, empresaId, agora());
-  saveDB(['pedidos_site']);
+  saveDB(['pedidos_site', 'vendas', 'contas', 'mov_caixa', 'estoque', 'mov_estoque', 'gestao_lancamentos_contabeis']);
   return { pedido, criado };
 }
 
@@ -25121,6 +25271,13 @@ async function sincronizarIfood(empresaId) {
     // Acknowledgment só do que foi processado de verdade; o resto
     // volta no próximo polling (nada se perde em silêncio).
     if (processadosIds.length) await cliente.acknowledgment(credencial, processadosIds);
+    // Backfill idempotente: pedido ja confirmado/cancelado antes da
+    // cadeia financeira existir registra/estorna na sincronizacao,
+    // mesmo sem evento novo (ex.: pedido confirmado antes do deploy).
+    for (const pedidoAtivo of pedidosIfoodAtivos(empresaId)) {
+      try { processarCadeiaIfood(pedidoAtivo, empresaId); integracaoIfood.gravarMetaIfood(pedidoAtivo, agora()); } catch (e) { /* proximo polling tenta de novo */ }
+    }
+    saveDB(['pedidos_site', 'vendas', 'contas', 'mov_caixa', 'estoque', 'mov_estoque', 'gestao_lancamentos_contabeis']);
     const novoEstado = ifoodEstado(empresaId);
     novoEstado.ultimo_polling = { em: agora(), eventos: eventos.length, processados: processadosIds.length, falhas };
     salvarIfoodEstado(empresaId, novoEstado);
@@ -25281,6 +25438,15 @@ app.post('/api/ifood/pedido/acao', async (req, res) => {
         return res.status(409).json({ sucesso: false, pendente: false, codigo: 'ifood_status_final',
           erro: decisao.erro, status_atual: atualizado.status, ifood_status: atualizado.ifood_status });
       }
+    }
+    if (acao === 'confirmar') {
+      const checagem = verificarEstoqueIfood(pedido, empresaId);
+      if (!checagem.ok) {
+        return res.status(409).json({ sucesso: false, pendente: true, codigo: 'ifood_sem_estoque',
+          erro: 'Nao confirmei no iFood: ' + checagem.erro + ' Reponha o estoque ou solicite o cancelamento por falta de item (botao Cancelar, motivo de falta de item). Nada foi enviado ao iFood e nenhum estoque foi baixado.',
+          sugestao_cancelamento: true, faltas: checagem.faltas, status_atual: pedido.status, ifood_status: pedido.ifood_status || null });
+      }
+      if (checagem.sem_vinculo.length) pedido.estoque_aviso = 'Item sem vinculo com produto do ERP: estoque nao sera baixado de ' + checagem.sem_vinculo.join(', ') + '.';
     }
     if (acao === 'motivos_cancelamento') {
       const motivos = await cliente.motivosCancelamento(credencial, pedido.ifood_order_id);

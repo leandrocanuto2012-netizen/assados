@@ -325,6 +325,13 @@ function normalizarPedidoIfood(pedido, evento) {
     itens: itensDoPedidoIfood(p),
     total,
     pagamento_ifood: pagamentos.map(m => texto(m.method || m.type || m.name)).filter(Boolean).join(', '),
+    // Valores como o iFood informou: taxa/comissao NAO vem nesta
+    // consulta e nunca e estimada aqui (confere no repasse).
+    valores_ifood: (p.total && typeof p.total === 'object') ? {
+      subtotal: numero(p.total.subTotal), entrega: numero(p.total.deliveryFee),
+      beneficios: numero(p.total.benefits), taxas_adicionais: numero(p.total.additionalFees),
+      total: total, taxa_comissao: null
+    } : { subtotal: total, entrega: 0, beneficios: 0, taxas_adicionais: 0, total, taxa_comissao: null },
     criado_em_ifood: texto(p.createdAt || (evento && evento.createdAt)) || null
   };
 }
@@ -354,6 +361,12 @@ function hidratarPedidoIfood(pedido) {
     if (!pedido.ifood_status && meta.ifood_status) pedido.ifood_status = meta.ifood_status;
     if (!Array.isArray(pedido.ifood_eventos) && Array.isArray(meta.ifood_eventos)) pedido.ifood_eventos = meta.ifood_eventos;
     if (!pedido.pagamento_ifood && meta.pagamento_ifood) pedido.pagamento_ifood = meta.pagamento_ifood;
+    if (!pedido.venda_id && meta.venda_id) pedido.venda_id = meta.venda_id;
+    if (!pedido.conta_receber_id && meta.conta_receber_id) pedido.conta_receber_id = meta.conta_receber_id;
+    if (pedido.estoque_baixado == null && meta.estoque_baixado != null) pedido.estoque_baixado = meta.estoque_baixado;
+    if (!pedido.estoque_aviso && meta.estoque_aviso) pedido.estoque_aviso = meta.estoque_aviso;
+    if (!pedido.cadeia_ifood && meta.cadeia_ifood) pedido.cadeia_ifood = meta.cadeia_ifood;
+    if (!pedido.valores_ifood && meta.valores_ifood) pedido.valores_ifood = meta.valores_ifood;
   }
   if (!pedido.ifood_display_id && pedido.codigo) pedido.ifood_display_id = texto(pedido.codigo);
   // Registro relido sem meta/campos: status iFood deriva do interno
@@ -374,6 +387,12 @@ function gravarMetaIfood(pedido, emIso) {
   meta.ifood_merchant_id = texto(pedido.ifood_merchant_id);
   meta.ifood_status = texto(pedido.ifood_status);
   meta.pagamento_ifood = texto(pedido.pagamento_ifood);
+  meta.venda_id = pedido.venda_id || null;
+  meta.conta_receber_id = pedido.conta_receber_id || null;
+  meta.estoque_baixado = !!pedido.estoque_baixado;
+  meta.estoque_aviso = texto(pedido.estoque_aviso);
+  meta.cadeia_ifood = texto(pedido.cadeia_ifood);
+  meta.valores_ifood = pedido.valores_ifood || null;
   meta.ifood_eventos = (Array.isArray(pedido.ifood_eventos) ? pedido.ifood_eventos : []).slice(-50);
   meta.em = emIso || meta.em || null;
   return meta;

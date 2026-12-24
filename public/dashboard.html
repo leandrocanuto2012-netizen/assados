@@ -7189,7 +7189,7 @@ async function renderPedidosSite(){
     {chave:'tipo_entrega',titulo:'Tipo',render:d=>`${ROTULO_TIPO_ENTREGA_SITE[d.tipo_entrega]||d.tipo_entrega||'-'}${d.data_encomenda?'<br><span style="font-size:11px;color:var(--muted)">'+d.data_encomenda+'</span>':''}`},
     {chave:'total',titulo:'Total',render:d=>fmt(d.total)},
     {chave:'nf_emitida',titulo:'NF',render:d=>d.nf_emitida?'<span class="badge ok">Emitida</span>':'<span class="badge warn">Pendente</span>'},
-    {chave:'status',titulo:'Status',render:d=>`<span class="badge ${d.status==='CONCLUIDO'?'ok':d.status==='CANCELADO'?'danger':'warn'}">${rotuloStatusPedidoSiteFront(d.status)}</span>${d.origem==='ifood'&&d.ifood_status?'<br><span style="font-size:11px;color:var(--muted)">iFood: '+escaparHtmlIntegracao(d.ifood_status)+'</span>':''}`}
+    {chave:'status',titulo:'Status',render:d=>`<span class="badge ${d.status==='CONCLUIDO'?'ok':d.status==='CANCELADO'?'danger':'warn'}">${rotuloStatusPedidoSiteFront(d.status)}</span>${d.origem==='ifood'&&d.ifood_status?'<br><span style="font-size:11px;color:var(--muted)">iFood: '+escaparHtmlIntegracao(d.ifood_status)+(d.venda_id?' · venda/a receber registrados':'')+'</span>':''}${d.estoque_aviso?'<br><span style="font-size:11px;color:var(--danger,#b91c1c)">'+escaparHtmlIntegracao(d.estoque_aviso)+'</span>':''}`}
   ], d=>{
     const acoes = [`<button class="btn btn-sm btn-secondary" onclick="modalLinhaTempoPedidoSite(${d.id})">Ver</button>`];
     if(d.origem==='ifood'){
@@ -7204,7 +7204,7 @@ async function renderPedidosSite(){
       }
     }
     if(d.origem!=='ifood' && d.status==='SOLICITADO') acoes.push(`<button class="btn btn-sm btn-primary" onclick="encaminharPedidoSitePdv(${d.id})">Encaminhar ao PDV</button>`);
-    if(d.status==='ENTREGUE' || d.status==='RETIRADO') acoes.push(`<button class="btn btn-sm btn-primary" onclick="modalConfirmarPagamentoSite(${d.id})">Confirmar pagamento</button>`);
+    if(d.origem!=='ifood' && (d.status==='ENTREGUE' || d.status==='RETIRADO')) acoes.push(`<button class="btn btn-sm btn-primary" onclick="modalConfirmarPagamentoSite(${d.id})">Confirmar pagamento</button>`);
     if(!d.nf_emitida) acoes.push(`<button class="btn btn-sm btn-primary" onclick="emitirNFpedido(${d.id})"><i data-lucide="file-signature"></i> NF</button>`);
     return acoes.join(' ');
   });
@@ -13464,7 +13464,7 @@ async function carregarRelatorioTesouraria(){
       ${item('Saldo final em dinheiro',rel.saldo_final)}
     </div>
     <div class="tes-relatorio-grade">
-      ${item('Caixa (1.1.01)',pos.caixa_1_1_01)}${item('Bancos (1.1.02)',pos.bancos_1_1_02)}
+      ${item('Caixa (1.1.01)',pos.caixa_1_1_01)}${item('Bancos (1.1.02)',pos.bancos_1_1_02)}${Number(pos.ifood_a_receber_1_1_03||0)?item('iFood a receber (1.1.03)',pos.ifood_a_receber_1_1_03):''}
       ${item('Receitas (4.1)',pos.receitas_4_1)}${item('CMV (5.1.01)',pos.cmv_5_1_01)}${item('Resultado',pos.resultado)}
     </div>
     ${dup?`<p class="muted">${dup} lançamento(s) manual(is) duplicado(s) do mesmo recebimento foi(ram) ignorado(s) na apuração, sem apagar o histórico.</p>`:''}
@@ -13545,6 +13545,7 @@ async function imprimirRelatorioTesouraria(){
     +'<h2>3 Posição contábil do dia</h2><table class="totais"><tbody>'
     +'<tr><td>Caixa (1.1.01)</td><td>'+moeda(pos.caixa_1_1_01)+'</td></tr>'
     +'<tr><td>Bancos (1.1.02)</td><td>'+moeda(pos.bancos_1_1_02)+'</td></tr>'
+    +(Number(pos.ifood_a_receber_1_1_03||0)?'<tr><td>iFood a receber (1.1.03)</td><td>'+moeda(pos.ifood_a_receber_1_1_03)+'</td></tr>':'')
     +'<tr><td>Receitas (4.1)</td><td>'+moeda(pos.receitas_4_1)+'</td></tr>'
     +'<tr><td>CMV (5.1.01)</td><td>'+moeda(pos.cmv_5_1_01)+'</td></tr>'
     +'<tr class="total"><td>Resultado</td><td>'+moeda(pos.resultado)+'</td></tr></tbody></table>'
