@@ -2633,7 +2633,57 @@ function aplicarLogo(){
   if (favicon) favicon.href = src || LOGO_NEUTRA_LCA;
   if (empresaIdentidadeNome && empresaIdSessaoLogo() !== 1) document.title = empresaIdentidadeNome + ' · LcA-ERP';
 }
+function reorganizarMenuEscola(){
+  /* Menu escola na ordem da vida escolar (Leandro 24/12): Diretoria,
+     Secretaria, Pedagogico, Comunicacao, Apoio, Financeiro, RH,
+     Relatorios, Site/Bot/IA. So educacao; outros segmentos intactos. */
+  const sidebar=document.querySelector('aside.sidebar')||document.querySelector('.sidebar');
+  if(!sidebar) return;
+  const grupo=nome=>sidebar.querySelector('.menu-group[data-group="'+nome+'"]');
+  const itens=g=>g?g.querySelector('.menu-items'):null;
+  let comunicacao=grupo('edu-comunicacao-grupo');
+  if(!comunicacao){
+    comunicacao=document.createElement('div');
+    comunicacao.className='menu-group'; comunicacao.dataset.group='edu-comunicacao-grupo';
+    comunicacao.innerHTML='<div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="message-circle"></i> Comunicação <i data-lucide="chevron-down" class="chev"></i></div><div class="menu-items"></div>';
+    sidebar.appendChild(comunicacao);
+  }
+  const renomear=(g,titulo)=>{ if(!g) return; const h=g.querySelector('.menu-group-header'); if(h) h.childNodes.forEach(n=>{ if(n.nodeType===3&&n.textContent.trim()) n.textContent=' '+titulo+' '; }); };
+  renomear(grupo('gestao'),'Diretoria');
+  renomear(grupo('edu-secretaria'),'Secretaria');
+  renomear(grupo('edu-pedagogico'),'Pedagógico');
+  renomear(grupo('edu-operacao'),'Apoio escolar');
+  renomear(grupo('loja'),'Site, Bot e IA');
+  const mover=(views,destino)=>{
+    const caixa=itens(destino); if(!caixa) return;
+    views.forEach(view=>{
+      const item=sidebar.querySelector('.menu-item[data-view="'+view+'"]');
+      if(item) caixa.appendChild(item);
+    });
+  };
+  mover(['edu-diretoria','edu-configuracao','edu-censo','configuracoes','permissoes','assinatura','notificacoes','dois-fatores','auditoria'],grupo('gestao'));
+  mover(['edu-alunos','edu-responsaveis','edu-matriculas','edu-documentos','edu-calendario','edu-ocorrencias','edu-area-aluno','edu-area-pais'],grupo('edu-secretaria'));
+  mover(['edu-turmas','edu-grade','edu-professor','edu-frequencia','edu-notas','edu-conteudos'],grupo('edu-pedagogico'));
+  mover(['edu-comunicacao','agenda','meeting'],comunicacao);
+  mover(['edu-biblioteca','edu-laboratorios','edu-aulas-diferenciadas','edu-orientacao','edu-agenda-infantil','edu-merenda','edu-transporte','estoque','compras','fornecedores','produtos','patrimonio','frota','almoxarifado'],grupo('edu-operacao'));
+  mover(['edu-mensalidades','edu-bolsas','edu-prestacao-contas','contas','tesouraria','tesouraria-bancos','boletos','fluxo-caixa','conciliacao','financeiro','notas-fiscais','notas','autorizacoes','gestao-sap','financeiro-integracoes'],grupo('fin'));
+  mover(['funcionarios','funcionarios_completo','ponto','cargos','ferias','holerites','rescisao','documentos-rh','rh-folha'],grupo('rh'));
+  mover(['relatorios'],grupo('relatorios'));
+  mover(['site-config','bot-config','bot-celular','ia-vendas','meta-ia','conector-ia','integracoes'],grupo('loja'));
+  const ordem=['dash','gestao','edu-secretaria','edu-pedagogico','edu-comunicacao-grupo','edu-operacao','fin','rh','relatorios','loja'];
+  const emblema=sidebar.querySelector('.sidebar-emblem');
+  ordem.forEach(nome=>{ const g=grupo(nome); if(g) sidebar.insertBefore(g,emblema); });
+  /* Duplicado de mesmo data-view (ex.: site-config/produtos em dois
+     grupos) nao aparece duas vezes na escola. */
+  const vistos=new Set();
+  sidebar.querySelectorAll('.menu-item').forEach(item=>{
+    const v=item.dataset.view;
+    if(vistos.has(v)) item.classList.add('hidden-segmento'); else vistos.add(v);
+  });
+  if(window.lucide&&lucide.createIcons) lucide.createIcons();
+}
 function aplicarFiltroSegmentoMenu(){
+  if(empresaSegmento==='educacao') reorganizarMenuEscola();
   document.querySelectorAll('.menu-item').forEach(item => {
     item.classList.toggle('hidden-segmento', !moduloPermitidoPeloSegmento(item.dataset.view));
   });
@@ -2643,6 +2693,16 @@ function aplicarFiltroSegmentoMenu(){
   document.querySelectorAll('[data-modulo]').forEach(el => {
     el.classList.toggle('hidden-segmento', !moduloPermitidoPeloSegmento(el.dataset.modulo));
   });
+  if(empresaSegmento==='educacao'){
+    const vistos=new Set();
+    document.querySelectorAll('.menu-item').forEach(item=>{
+      const v=item.dataset.view;
+      if(vistos.has(v)) item.classList.add('hidden-segmento'); else vistos.add(v);
+    });
+    document.querySelectorAll('.menu-group').forEach(group => {
+      group.classList.toggle('hidden-segmento', Boolean(!group.querySelector('.menu-item:not(.hidden):not(.hidden-segmento)')));
+    });
+  }
 }
 /* ===== PRIMEIRO ACESSO (2026-12-15): segmento -> módulos -> faixa =====
    Só no primeiro acesso do ADM da empresa (estado no servidor, em
