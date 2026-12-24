@@ -240,9 +240,8 @@ function montarPessoas(recrutamento, hojeISO, dia, agp, lideranca) {
 
 // Bloco `acessos` (espelho fora do posto/horário): contagens dos
 // últimos 30 dias + últimos 10 eventos, a partir do estado de
-// horário de acesso da empresa (dados.acessos). Nome/matrícula do
-// funcionário entram porque o relatório é do ADM/consultor da
-// própria empresa; IP nunca sai daqui. Sem registro nenhum =
+// horário de acesso da empresa (dados.acessos). Espelho agregado:
+// nome/matrícula do funcionário NÃO saem daqui (LGPD); IP também não. Sem registro nenhum =
 // sem_dados true e contagens null — número nunca inventado.
 // Não mexe em score nem em nível de confiança (isso é do EDRAS).
 // Suporte master espelhado (só com ponte autorizada): liberação
@@ -298,8 +297,6 @@ function montarAcessos(estadoHorario, hojeISO, dia) {
     .sort((a, b) => String(b.em).localeCompare(String(a.em)))
     .slice(0, 10)
     .map(a => ({
-      nome: a.nome || null,
-      matricula: a.matricula || null,
       em: a.em,
       fora_horario: a.fora_horario === true,
       liberado_por_codigo: a.liberado_por_codigo === true,
@@ -532,6 +529,11 @@ function montarLogistica(dadosLog, fim, dia) {
     return d >= inicioMes && d <= fim;
   });
   const somaFat = (regs, campo) => arred2(regs.reduce((t, f) => t + num(f[campo]), 0));
+  const inicio90 = somarDiasISO(fim, -89);
+  const fat90 = faturamentos.filter(f => {
+    const d = dia(f.data_hora_faturamento || f.criado_em) || (String(f.periodo || '') + '-01');
+    return d >= inicio90 && d <= fim;
+  });
   const cobrancas = lista('cobrancas_movimentacao')
     .filter(c => ['CONFIRMADA', 'FATURADA'].includes(norm(c.status)));
   const confSaida = lista('conferencias_saida');
@@ -551,6 +553,7 @@ function montarLogistica(dadosLog, fim, dia) {
     faturamento_cliente: {
       qtd: faturamentos.length,
       total: somaFat(faturamentos, 'valor_total'),
+      total_90d: somaFat(fat90, 'valor_total'),
       mes_atual_qtd: fatMes.length,
       mes_atual_total: somaFat(fatMes, 'valor_total'),
       mes_atual_movimentacao: somaFat(fatMes, 'movimentacao_valor'),
@@ -567,15 +570,51 @@ function montarTesouraria(dadosTes, fim, dia) {
   const norm = (v) => String(v || '').trim().toLowerCase();
   const deHoje = registros.filter(r => dia(r.data) === fim);
   const abertaHoje = deHoje.find(r => norm(r.status) === 'aberta') || null;
-  const ultima = registros.slice().sort((a, b) => String(b.data || '').localeCompare(String(a.data || '')))[0] || null;
+  const ultima = registros.slice().sort((a, b) =>
+    String(b.data || '').localeCompare(String(a.data || ''))
+    || (Number(b.id) || 0) - (Number(a.id) || 0))[0] || null;
+  const saldoDe = (r) => r ? arred2(Number(r.saldo_atual ?? r.saldo_final) || 0) : null;
   const caixasAbertos = caixas.filter(c => norm(c.status) === 'aberto');
   return {
     hoje_status: abertaHoje ? 'aberta' : (deHoje.length ? 'fechada' : 'sem_registro_hoje'),
-    saldo_atual: abertaHoje ? arred2(Number(abertaHoje.saldo_atual) || 0)
-      : (ultima ? arred2(Number(ultima.saldo_atual) || 0) : null),
+    // Sem registro hoje, saldo e o do ultimo fechamento (com a
+    // data de referencia), nunca 0 fingindo caixa vazio.
+    saldo_atual: abertaHoje ? saldoDe(abertaHoje) : saldoDe(ultima),
     saldo_referencia_data: abertaHoje ? fim : (ultima ? dia(ultima.data) || null : null),
     caixas_abertos_qtd: caixasAbertos.length,
     caixas_abertos_saldo: arred2(caixasAbertos.reduce((t, c) => t + (Number(c.saldo_atual) || 0), 0))
+  };
+}
+
+// Delivery/iFood agregado: pedidos da plataforma sem cliente,
+// endereco ou item. Cancelado conta separado e fora da venda.
+function montarDelivery(dadosDelivery, fim, dia) {
+  if (!dadosDelivery || typeof dadosDelivery !== 'object') return null;
+  const pedidos = (Array.isArray(dadosDelivery.pedidos) ? dadosDelivery.pedidos : [])
+    .filter(p => p && typeof p === 'object'
+      && ['ifood', 'delivery'].includes(String(p.origem || '').trim().toLowerCase()));
+  if (!pedidos.length && dadosDelivery.conectado !== true) return null;
+  const inicio30 = somarDiasISO(fim, -29);
+  const norm = (v) => String(v || '').trim().toUpperCase();
+  const cancelado = (p) => norm(p.status).includes('CANCEL')
+    || norm(p.ifood_status).includes('CANCEL');
+  const valor = (p) => Number(p.total ?? p.valor_total ?? p.valor ?? 0) || 0;
+  const doPeriodo = (de) => pedidos.filter(p => {
+    const d = dia(p.criado_em || p.created_at || p.data);
+    return d && d >= de && d <= fim;
+  });
+  const hoje = doPeriodo(fim).filter(p => !cancelado(p));
+  const mes = doPeriodo(inicio30);
+  const mesValidos = mes.filter(p => !cancelado(p));
+  const vendas30 = arred2(mesValidos.reduce((t, p) => t + valor(p), 0));
+  return {
+    conectado: dadosDelivery.conectado === true,
+    pedidos_hoje_qtd: hoje.length,
+    pedidos_30d_qtd: mesValidos.length,
+    vendas_hoje: arred2(hoje.reduce((t, p) => t + valor(p), 0)),
+    vendas_30d: vendas30,
+    cancelados_30d_qtd: mes.filter(cancelado).length,
+    ticket_medio_30d: mesValidos.length ? arred2(vendas30 / mesValidos.length) : null
   };
 }
 
@@ -673,7 +712,15 @@ function montarDiagnostico({ empresa, estado, dados, hojeISO, agoraISO, dataSP }
   const clientesAtivos = clientes.filter(c => c && c.ativo !== false
     && norm(c.status) !== 'INATIVO').length;
 
-  const faturamentoMesAtual = somaVendas(inicioMesAtual, fim);
+  const logisticaEspelho = montarLogistica(dados && dados.logistica, fim, dia);
+  const fatClienteMes = logisticaEspelho
+    ? Number(logisticaEspelho.faturamento_cliente.mes_atual_total) || 0 : 0;
+  const fatCliente90 = logisticaEspelho
+    ? Number(logisticaEspelho.faturamento_cliente.total_90d) || 0 : 0;
+  // Faturamento do cliente da logistica gera conta a receber, nao
+  // venda: entra no faturamento do diagnostico sem duplicar venda.
+  const faturamentoMesAtual = arred2(somaVendas(inicioMesAtual, fim) + fatClienteMes);
+  const total90ComLogistica = arred2(total90 + fatCliente90);
   const baseTributosInformada = dados && Number(dados.base_tributos);
   const tributos = montarTributos({
     empresa,
@@ -693,7 +740,7 @@ function montarDiagnostico({ empresa, estado, dados, hojeISO, agoraISO, dataSP }
     faturamento: {
       mes_atual: faturamentoMesAtual,
       mes_anterior: somaVendas(inicioMesAnterior, fimMesAnterior),
-      total_90d: total90
+      total_90d: total90ComLogistica
     },
     resultado: {
       receitas_90d: total90,
@@ -718,7 +765,8 @@ function montarDiagnostico({ empresa, estado, dados, hojeISO, agoraISO, dataSP }
     },
     clientes: { ativos_qtd: clientesAtivos },
     tributos,
-    logistica: montarLogistica(dados && dados.logistica, fim, dia),
+    logistica: logisticaEspelho,
+    delivery: montarDelivery(dados && dados.delivery, fim, dia),
     tesouraria: montarTesouraria(dados && dados.tesouraria, fim, dia),
     pessoas: montarPessoas(dados && dados.recrutamento, fim, dia, dados && dados.agp, dados && dados.lideranca),
     acessos: montarAcessos(dados && dados.acessos, fim, dia),
@@ -949,6 +997,7 @@ module.exports = {
   montarDiagnostico,
   montarLogistica,
   montarTesouraria,
+  montarDelivery,
   montarTributos,
   montarMovimentacoes,
   montarAcessos,

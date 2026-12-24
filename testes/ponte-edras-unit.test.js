@@ -307,3 +307,33 @@ test('diagnóstico espelha logística e tesouraria agregadas, sem dado pessoal',
   assert.equal(sem.logistica, null);
   assert.equal(sem.tesouraria, null);
 });
+
+test('espelho consistencia: delivery agregado, acessos sem nome, tesouraria ultimo saldo, faturamento logistica no total', () => {
+  const d = ponte.montarDiagnostico({
+    empresa: { id: 5, nome: 'Teste iFood' }, estado: { autorizado: true },
+    hojeISO: '2026-12-23', agoraISO: 'x',
+    dados: {
+      vendas: [], contas: [], estoque: [], produtos: [], clientes: [],
+      delivery: { conectado: true, pedidos: [
+        { origem: 'ifood', status: 'CONCLUIDO', total: 27, criado_em: '2026-12-23T21:00:00Z', cliente_nome: 'Nao Sai' },
+        { origem: 'ifood', status: 'CANCELADO', total: 27, criado_em: '2026-12-23T20:00:00Z' },
+        { origem: 'site', status: 'CONCLUIDO', total: 999, criado_em: '2026-12-23T20:00:00Z' }
+      ]},
+      acessos: { acessos: [{ nome: 'Fulano', matricula: '123', em: '2026-12-23T23:00:00Z', fora_horario: true, resultado: 'entrou' }] },
+      tesouraria: { registros: [{ id: 1, data: '2026-12-22', status: 'fechada', saldo_final: 200 }], caixas: [] },
+      logistica: { faturamentos_cliente: [
+        { status: 'Faturada', valor_total: 660, movimentacao_valor: 100, transporte_valor: 250, armazenamento_valor: 300, data_hora_faturamento: '2026-12-22T20:00:00Z', cliente: 'Nao Sai' },
+        { status: 'Faturada', valor_total: 200, movimentacao_valor: 50, transporte_valor: 80, armazenamento_valor: 70, data_hora_faturamento: '2026-12-23T11:00:00Z' }
+      ]}
+    }
+  });
+  assert.deepEqual(d.delivery, { conectado: true, pedidos_hoje_qtd: 1, pedidos_30d_qtd: 1, vendas_hoje: 27, vendas_30d: 27, cancelados_30d_qtd: 1, ticket_medio_30d: 27 });
+  assert.equal(d.acessos.ultimos[0].nome, undefined);
+  assert.equal(d.acessos.ultimos[0].matricula, undefined);
+  assert.equal(d.tesouraria.hoje_status, 'sem_registro_hoje');
+  assert.equal(d.tesouraria.saldo_atual, 200);
+  assert.equal(d.tesouraria.saldo_referencia_data, '2026-12-22');
+  assert.equal(d.faturamento.mes_atual, 860);
+  assert.equal(d.logistica.faturamento_cliente.mes_atual_movimentacao, 150);
+  assert.ok(!JSON.stringify(d).includes('Nao Sai') && !JSON.stringify(d).includes('Fulano'));
+});

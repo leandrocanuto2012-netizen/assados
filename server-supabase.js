@@ -5299,6 +5299,11 @@ app.get('/api/ponte-edras/diagnostico', async (req, res) => {
       tesouraria: {
         registros: daEmpresa(empresa.id, DB.tesouraria || []),
         caixas: daEmpresa(empresa.id, DB.caixas || [])
+      },
+      // Delivery/iFood agregado (sem cliente/item/endereco).
+      delivery: {
+        pedidos: daEmpresa(empresa.id, DB.site_pedidos || []),
+        conectado: ifoodStatusDe(ifoodEstado(empresa.id)) === 'conectado'
       }
     },
     hojeISO: hoje(),
