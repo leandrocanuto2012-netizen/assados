@@ -487,6 +487,61 @@ table.wms-tabela{width:100%;min-width:1020px;border-collapse:collapse;font-size:
   .cobranca-abas .btn,.cobranca-acoes .btn,.cobranca-registro-acoes .btn{width:100%;justify-content:center}
   .cobranca-registro{padding:16px}
 }
+
+/* Guia Relatorios: mesmo padrao visual do WMS/cobrancas (Leandro 23/12).
+   Pagina com largura maxima, passos tipo-periodo-formato em grade
+   alinhada pela base, campos/botoes com a mesma altura e orientacao,
+   catalogo em cartoes uniformes por area, celular em 1 coluna. */
+.rel-pagina{max-width:1280px;margin:0 auto}
+.rel-pagina .card{padding:22px 24px;margin-bottom:18px}
+.rel-pagina .page-sub{margin-bottom:18px}
+.rel-passo{padding:18px 0;border-top:1px solid #edf0f4}
+.rel-passo:first-child{padding-top:2px;border-top:none}
+.rel-passo:last-child{padding-bottom:2px}
+.rel-passo-titulo{display:flex;align-items:center;gap:10px;margin-bottom:14px;font-size:14px;font-weight:800;letter-spacing:.02em}
+.rel-passo-titulo span{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:var(--accent);color:#fff;font-size:13px;font-weight:800;flex:0 0 26px}
+.rel-grade{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px 18px;align-items:stretch}
+.rel-grade .form-group{display:flex;flex-direction:column;min-width:0;height:100%}
+.rel-grade .form-group>label{display:block;margin-bottom:6px;font-size:13px;font-weight:700;line-height:1.35}
+.rel-grade input,.rel-grade select{width:100%;min-height:46px;padding:11px 13px;border:1px solid var(--border);border-radius:10px;background:#fff;font-size:14px;box-sizing:border-box;margin-top:auto}
+.rel-grade-tipo{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
+.rel-descricao{display:flex;align-items:center;min-height:46px;margin:auto 0 0;padding:11px 13px;border:1px solid #edf0f4;border-radius:10px;background:#fbfcfe;color:var(--muted);font-size:13px;line-height:1.45;box-sizing:border-box}
+.rel-catalogo{margin-top:16px;display:grid;gap:16px}
+.rel-area h3{margin:0 0 10px;font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#5b6b7f}
+.rel-cartoes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:stretch}
+.rel-cartao{display:flex;flex-direction:column;align-items:flex-start;gap:4px;height:100%;min-height:84px;padding:14px 16px;border:1px solid var(--border);border-radius:12px;background:#fff;text-align:left;cursor:pointer;font-family:inherit;box-sizing:border-box}
+.rel-cartao b{font-size:13.5px;font-weight:700;line-height:1.35;color:var(--text)}
+.rel-cartao span{font-size:12.5px;line-height:1.45;color:var(--muted)}
+.rel-cartao:hover{border-color:var(--accent);background:#fbfcfe}
+.rel-cartao.ativo{border-color:var(--accent);background:var(--accent-soft,#eef4ff);box-shadow:inset 0 0 0 1px var(--accent)}
+.rel-periodo-rapido{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:16px}
+.rel-periodo-rapido>span{font-size:13px;font-weight:700}
+.rel-periodo-botoes{display:flex;gap:8px;flex-wrap:wrap}
+.rel-periodo-botoes .btn,.rel-acoes .btn{min-height:46px;padding:11px 18px;white-space:nowrap}
+.rel-formato-linha{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px 18px;align-items:end}
+.rel-formato-linha .form-group{display:flex;flex-direction:column;min-width:0}
+.rel-formato-linha .form-group>label{display:block;margin-bottom:6px;font-size:13px;font-weight:700;line-height:1.35}
+.rel-formato-linha select{width:100%;min-height:46px;padding:11px 13px;border:1px solid var(--border);border-radius:10px;background:#fff;font-size:14px;box-sizing:border-box}
+.rel-acoes{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.rel-resultado-card .tes-relatorio-item{padding:12px 14px;border:1px solid #edf0f4;border-radius:12px;background:#fbfcfe}
+.rel-resultado-card .tablewrap{overflow-x:auto;max-width:100%;border:1px solid var(--border);border-radius:12px}
+.rel-resultado-card table.data-table{min-width:640px}
+@media(max-width:900px){
+  .rel-pagina .card{padding:18px 16px}
+  .rel-grade,.rel-cartoes{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .rel-grade-tipo{grid-template-columns:1fr}
+  .rel-formato-linha{grid-template-columns:1fr}
+  .rel-acoes .btn{flex:1 1 160px}
+}
+@media(max-width:600px){
+  .rel-grade,.rel-cartoes{grid-template-columns:1fr}
+  .rel-periodo-rapido{flex-direction:column;align-items:stretch}
+  .rel-periodo-botoes{display:grid;grid-template-columns:1fr 1fr}
+  .rel-periodo-botoes .btn{width:100%}
+  .rel-acoes{flex-direction:column;align-items:stretch}
+  .rel-acoes .btn{width:100%}
+  .rel-cartao{min-height:0}
+}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
 <style id="modulos-css">
@@ -13385,55 +13440,87 @@ async function renderRelatorios(){
   const preset = window._relatorioPreset || window._relatorioUltimo || {}; window._relatorioPreset = null;
   const hojeISO = new Date().toLocaleDateString('en-CA');
   const dePadrao = preset.de || (hojeISO.slice(0, 8) + '01'), atePadrao = preset.ate || hojeISO;
-  c.innerHTML = `<h1 class="page-title">Relatórios</h1><p class="page-sub">Todos os relatórios de gerenciamento: escolha a área e o tipo, o período e os filtros, consulte e imprima em ABNT.</p>
-    <div class="card">
-      <div class="form" style="align-items:end">
-        <div><label for="relTipo">Tipo de relatório</label><select id="relTipo"><option value="">Carregando tipos...</option></select></div>
-        <div><label for="relDe">De</label><input id="relDe" type="date" value="${dePadrao}" /></div>
-        <div><label for="relAte">Até</label><input id="relAte" type="date" value="${atePadrao}" /></div>
-        <div id="relCampoStatus"><label for="relStatus">Status</label><input id="relStatus" placeholder="Ex.: fechada, aberto, pago" /></div>
-        <div id="relCampoBusca"><label for="relBusca">Buscar</label><input id="relBusca" placeholder="Cliente, produto, descrição..." /></div>
-        <div id="relCampoConta" style="display:none"><label for="relConta">Conta</label><input id="relConta" placeholder="Ex.: 1.1.01" /></div>
-        <div id="relCampoOrigem" style="display:none"><label for="relOrigem">Origem</label><select id="relOrigem"><option value="">Todas</option><option value="automatico">Automático</option><option value="manual">Manual</option><option value="estorno">Estorno</option><option value="site">Site</option></select></div>
-        <div class="actions">
-          <button class="btn btn-secondary" type="button" onclick="periodoRelatorios('hoje')">Hoje</button>
-          <button class="btn btn-secondary" type="button" onclick="periodoRelatorios('ontem')">Ontem</button>
-          <button class="btn btn-secondary" type="button" onclick="periodoRelatorios('7')">7 dias</button>
-          <button class="btn btn-secondary" type="button" onclick="periodoRelatorios('30')">30 dias</button>
-          <button class="btn btn-secondary" type="button" onclick="periodoRelatorios('mes')">Este mês</button>
+  c.innerHTML = `<div class="rel-pagina"><h1 class="page-title">Relatórios</h1><p class="page-sub">Todos os relatórios de gerenciamento: escolha o tipo, o período e o formato, consulte e imprima em ABNT.</p>
+    <div class="card rel-guia">
+      <div class="rel-passo">
+        <div class="rel-passo-titulo"><span>1</span> Tipo de relatório</div>
+        <div class="form-grid rel-grade rel-grade-tipo">
+          <div class="form-group"><label for="relTipo">Tipo</label><select id="relTipo"><option value="">Carregando tipos...</option></select></div>
+          <div class="form-group"><label>Área e descrição</label><p class="rel-descricao" id="relDescricao">Carregando...</p></div>
         </div>
-        <div><label for="relFormato">Formato do relatório</label><select id="relFormato"><option value="tela">Consultar na tela</option><option value="abnt">Imprimir ABNT (Compacto/Normal/Grande na prévia)</option></select></div>
-        <div class="actions">
-          <button class="btn btn-primary" type="button" onclick="gerarRelatorio()"><i data-lucide="file-text"></i> Gerar relatório</button>
-          <button class="btn btn-secondary" type="button" onclick="consultarRelatorios()"><i data-lucide="search"></i> Consultar</button>
-          <button class="btn btn-secondary" type="button" onclick="imprimirRelatorioConsulta()"><i data-lucide="printer"></i> Imprimir (ABNT)</button>
+        <div id="relCatalogo" class="rel-catalogo"><p class="muted">Carregando tipos...</p></div>
+      </div>
+      <div class="rel-passo">
+        <div class="rel-passo-titulo"><span>2</span> Período e filtros</div>
+        <div class="form-grid rel-grade">
+          <div class="form-group"><label for="relDe">De</label><input id="relDe" type="date" value="${dePadrao}" /></div>
+          <div class="form-group"><label for="relAte">Até</label><input id="relAte" type="date" value="${atePadrao}" /></div>
+          <div class="form-group" id="relCampoStatus"><label for="relStatus">Status</label><input id="relStatus" placeholder="Ex.: fechada, aberto, pago" /></div>
+          <div class="form-group" id="relCampoBusca"><label for="relBusca">Buscar</label><input id="relBusca" placeholder="Cliente, produto, descrição..." /></div>
+          <div class="form-group" id="relCampoConta" style="display:none"><label for="relConta">Conta</label><input id="relConta" placeholder="Ex.: 1.1.01" /></div>
+          <div class="form-group" id="relCampoOrigem" style="display:none"><label for="relOrigem">Origem</label><select id="relOrigem"><option value="">Todas</option><option value="automatico">Automático</option><option value="manual">Manual</option><option value="estorno">Estorno</option><option value="site">Site</option></select></div>
+        </div>
+        <div class="rel-periodo-rapido"><span>Período rápido</span>
+          <div class="rel-periodo-botoes">
+            <button class="btn btn-secondary" type="button" onclick="periodoRelatorios('hoje')">Hoje</button>
+            <button class="btn btn-secondary" type="button" onclick="periodoRelatorios('ontem')">Ontem</button>
+            <button class="btn btn-secondary" type="button" onclick="periodoRelatorios('7')">7 dias</button>
+            <button class="btn btn-secondary" type="button" onclick="periodoRelatorios('30')">30 dias</button>
+            <button class="btn btn-secondary" type="button" onclick="periodoRelatorios('mes')">Este mês</button>
+          </div>
         </div>
       </div>
-      <p class="muted" id="relDescricao" style="margin-top:10px"></p>
+      <div class="rel-passo">
+        <div class="rel-passo-titulo"><span>3</span> Formato do relatório</div>
+        <div class="rel-formato-linha">
+          <div class="form-group"><label for="relFormato">Formato</label><select id="relFormato"><option value="tela">Consultar na tela</option><option value="abnt">Imprimir ABNT (Compacto/Normal/Grande na prévia)</option></select></div>
+          <div class="rel-acoes">
+            <button class="btn btn-primary" type="button" onclick="gerarRelatorio()"><i data-lucide="file-text"></i> Gerar relatório</button>
+            <button class="btn btn-secondary" type="button" onclick="consultarRelatorios()"><i data-lucide="search"></i> Consultar</button>
+            <button class="btn btn-secondary" type="button" onclick="imprimirRelatorioConsulta()"><i data-lucide="printer"></i> Imprimir (ABNT)</button>
+          </div>
+        </div>
+      </div>
     </div>
-    <div class="card" style="margin-top:14px"><div id="relResultado"><p class="muted">Escolha o tipo e clique em Consultar.</p></div>
-    <div id="relDetalhe" style="margin-top:12px"></div></div>`;
+    <div class="card rel-resultado-card"><div id="relResultado"><p class="muted">Escolha o tipo e clique em Consultar.</p></div>
+    <div id="relDetalhe" style="margin-top:12px"></div></div></div>`;
   lucide.createIcons();
   const r = await apiGET('/api/relatorios/catalogo');
   const sel = document.getElementById('relTipo');
   if (r.erro || !(r.tipos || []).length) {
     sel.innerHTML = '<option value="">Nenhum relatório para o seu perfil</option>';
     document.getElementById('relResultado').innerHTML = '<p class="muted">' + escaparHtmlIntegracao(r.erro || 'Seu perfil não tem relatório liberado. Financeiro, RH e demais áreas seguem a permissão da tela de origem.') + '</p>';
+    document.getElementById('relCatalogo').innerHTML = '<p class="muted">Nenhum tipo de relatório para o seu perfil.</p>';
+    document.getElementById('relDescricao').textContent = 'Sem relatório liberado para o seu perfil.';
     return;
   }
   _relatoriosCatalogo = r.tipos;
   const areas = [...new Set(r.tipos.map(t => t.area))];
   sel.innerHTML = areas.map(area => '<optgroup label="' + escaparHtmlIntegracao(area) + '">'
     + r.tipos.filter(t => t.area === area).map(t => '<option value="' + t.id + '">' + escaparHtmlIntegracao(t.titulo) + '</option>').join('') + '</optgroup>').join('');
+  document.getElementById('relCatalogo').innerHTML = areas.map(area =>
+    '<div class="rel-area"><h3>' + escaparHtmlIntegracao(area) + '</h3><div class="rel-cartoes">'
+    + r.tipos.filter(t => t.area === area).map(t =>
+      '<button type="button" class="rel-cartao" data-rel-tipo="' + t.id + '" onclick="escolherTipoRelatorio(\'' + t.id + '\')"><b>'
+      + escaparHtmlIntegracao(t.titulo) + '</b><span>' + escaparHtmlIntegracao(t.descricao) + '</span></button>').join('')
+    + '</div></div>').join('');
   if (preset.tipo && r.tipos.some(t => t.id === preset.tipo)) sel.value = preset.tipo;
   sel.onchange = atualizarFiltrosRelatorios;
   atualizarFiltrosRelatorios();
   consultarRelatorios();
 }
+function escolherTipoRelatorio(id){
+  const sel = document.getElementById('relTipo'); if (!sel) return;
+  sel.value = id; atualizarFiltrosRelatorios(); consultarRelatorios();
+}
 function atualizarFiltrosRelatorios(){
   const tipo = (_relatoriosCatalogo || []).find(t => t.id === document.getElementById('relTipo').value);
   if (!tipo) return;
   document.getElementById('relDescricao').textContent = tipo.area + ' · ' + tipo.descricao;
+  document.querySelectorAll('.rel-cartao').forEach(el => {
+    const ativo = el.dataset.relTipo === tipo.id;
+    el.classList.toggle('ativo', ativo); el.setAttribute('aria-pressed', ativo ? 'true' : 'false');
+  });
   const filtros = tipo.filtros || [];
   document.getElementById('relCampoStatus').style.display = filtros.includes('status') ? '' : 'none';
   document.getElementById('relCampoBusca').style.display = filtros.includes('busca') ? '' : 'none';
@@ -13480,7 +13567,7 @@ async function consultarRelatorios(){
     + (totais ? '<div class="tes-relatorio-grade">' + totais + '</div>' : '')
     + (r.nota ? '<p class="muted">' + escaparHtmlIntegracao(r.nota) + '</p>' : '')
     + (r.vazio ? '<p class="muted">' + escaparHtmlIntegracao(r.mensagem_vazio || 'Sem dados no período.') + '</p>'
-      : '<div class="tablewrap"><table><thead><tr>' + cab + '</tr></thead><tbody>' + linhas + '</tbody></table></div><p class="muted">Clique numa linha para ver o detalhe. Imprimir (ABNT) imprime esta consulta.</p>');
+      : '<div class="tablewrap"><table class="data-table"><thead><tr>' + cab + '</tr></thead><tbody>' + linhas + '</tbody></table></div><p class="muted">Clique numa linha para ver o detalhe. Imprimir (ABNT) imprime esta consulta.</p>');
 }
 function detalheRelatorio(indice){
   const r = _relatorioConsultaAtual; if (!r) return;
@@ -13490,7 +13577,7 @@ function detalheRelatorio(indice){
   const itens = Object.entries(det).filter(([k, v]) => v != null && typeof v !== 'object' && !/senha|token|secret|hash/i.test(k))
     .map(([k, v]) => '<div class="tes-relatorio-item"><span>' + escaparHtmlIntegracao(k.replace(/_/g, ' ')) + '</span><b>' + escaparHtmlIntegracao(String(v)) + '</b></div>').join('');
   const movs = Array.isArray(det.movimentos) && det.movimentos.length
-    ? '<div class="tablewrap" style="margin-top:10px"><table><thead><tr><th>Hora</th><th>Tipo</th><th>Descrição</th><th>Meio</th><th class="num">Valor</th></tr></thead><tbody>'
+    ? '<div class="tablewrap" style="margin-top:10px"><table class="data-table"><thead><tr><th>Hora</th><th>Tipo</th><th>Descrição</th><th>Meio</th><th class="num">Valor</th></tr></thead><tbody>'
       + det.movimentos.map(m => '<tr><td>' + escaparHtmlIntegracao(m.horario || '') + '</td><td>' + escaparHtmlIntegracao(m.tipo || '') + '</td><td>' + escaparHtmlIntegracao(m.descricao || '') + '</td><td>' + escaparHtmlIntegracao(m.meio_pagamento || '') + '</td><td class="num">' + fmt(m.valor) + '</td></tr>').join('')
       + '</tbody></table></div>' : '';
   document.getElementById('relDetalhe').innerHTML = '<div class="card" style="margin-top:0"><div class="card-title"><i data-lucide="file-search"></i> Detalhe — ' + escaparHtmlIntegracao(r.titulo) + '</div>'
