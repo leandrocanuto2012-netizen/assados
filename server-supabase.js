@@ -19107,6 +19107,18 @@ app.post('/api/funcionarios/salvar', (req, res) => {
   // senha inicial em senha_hash (antes a senha ia em texto puro e o login,
   // que só verifica senha_hash, recusava sempre).
   const campos = sanitizarFuncionario(req.body);
+  // Cargo escolhido herda perfil/nivel/salario do cadastro de cargos
+  // mesmo se a tela nao mandar (ex.: Professor(a)/Aluno(a) da Educacao
+  // nasciam sem role e o portal nao reconhecia o cargo).
+  if (campos.cargo && (!campos.role || !campos.nivel_permissao)) {
+    const normCargo = v => String(v || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const cargoCad = daEmpresa(req, DB.cargos || []).find(c => normCargo(c.nome) === normCargo(campos.cargo));
+    if (cargoCad) {
+      if (!campos.role) campos.role = cargoCad.role;
+      if (!campos.nivel_permissao) campos.nivel_permissao = cargoCad.nivel_permissao;
+      if (campos.salario_base === undefined || campos.salario_base === null || campos.salario_base === '') campos.salario_base = cargoCad.salario_base;
+    }
+  }
   // Validação (2026-12-12): salário negativo, data de admissão inválida
   // (antes virava hoje em silêncio) e e-mail malformado são recusados
   // com mensagem clara; nome é obrigatório na criação.
