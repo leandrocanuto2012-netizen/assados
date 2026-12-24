@@ -356,6 +356,13 @@ function hidratarPedidoIfood(pedido) {
     if (!pedido.pagamento_ifood && meta.pagamento_ifood) pedido.pagamento_ifood = meta.pagamento_ifood;
   }
   if (!pedido.ifood_display_id && pedido.codigo) pedido.ifood_display_id = texto(pedido.codigo);
+  // Registro relido sem meta/campos: status iFood deriva do interno
+  // (CANCELADO interno so nasce de CANCELLED real do iFood).
+  if (!pedido.ifood_status) {
+    const derivado = { SOLICITADO: 'PLACED', AGUARDANDO_PDV: 'CONFIRMED', AGUARDANDO_ENTREGA: 'READY_TO_PICKUP',
+      EM_ENTREGA: 'DISPATCHED', ENTREGUE: 'CONCLUDED', RETIRADO: 'CONCLUDED', CANCELADO: 'CANCELLED' }[texto(pedido.status).toUpperCase()];
+    if (derivado) pedido.ifood_status = derivado;
+  }
   return pedido;
 }
 function gravarMetaIfood(pedido, emIso) {

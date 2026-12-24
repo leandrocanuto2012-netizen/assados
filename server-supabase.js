@@ -25221,6 +25221,14 @@ app.post('/api/ifood/pedido/acao', async (req, res) => {
     return gravarPedidoIfood(empresaId, normalizado, null).pedido;
   }
   try {
+    if (acao !== 'motivos_cancelamento' && !pedido.ifood_order_id) {
+      // Legado sem id do pedido gravado: final recusa honesto pelo
+      // status interno; nao-final nao chama o iFood sem identidade.
+      const decisao = integracaoIfood.decidirAcaoIfood(pedido.ifood_status, acao);
+      return res.status(409).json({ sucesso: false, pendente: decisao.ok, codigo: 'ifood_status_final',
+        erro: decisao.ok ? 'Pedido iFood antigo sem o id da plataforma gravado — sincronize para o evento trazer a identidade antes de agir. Nada foi enviado.' : decisao.erro,
+        status_atual: pedido.status, ifood_status: pedido.ifood_status || null });
+    }
     if (acao !== 'motivos_cancelamento' && pedido.ifood_order_id) {
       const atualizado = await atualizarStatusRealIfood();
       const decisao = integracaoIfood.decidirAcaoIfood(atualizado.ifood_status, acao === 'concluir' ? 'concluir' : acao);

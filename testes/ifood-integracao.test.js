@@ -247,3 +247,18 @@ test('ifood status: avanca sem regredir, final prevalece, acao em cancelado recu
   assert.equal(ifood.decidirAcaoIfood('CONFIRMED', 'preparar').ok, true);
   assert.equal(ifood.decidirAcaoIfood('READY_TO_PICKUP', 'despachar').ok, true);
 });
+
+test('ifood dedup: duplicado relido sem ifood_status deriva CANCELLED do interno', () => {
+  const lista = [
+    { id: 'uuid-original', empresa_id: 5, origem: 'ifood', codigo: '1843', status: 'SOLICITADO', total: 27,
+      data: '2026-12-24T00:14:54.318+00:00', criado_em: '2026-12-24T00:15:07.692+00:00', historico: [] },
+    { id: 'uuid-cancelado', empresa_id: 5, origem: 'ifood', codigo: '1843', status: 'CANCELADO', total: 27,
+      data: '2026-12-24T00:14:54.318+00:00', criado_em: '2026-12-24T00:23:22.913+00:00', historico: [] }
+  ];
+  ifood.consolidarDuplicadosIfood(lista, 5, '2026-12-24T00:30:00Z');
+  const ativo = lista.find(p => !ifood.pedidoIfoodConsolidado(p));
+  assert.equal(ativo.id, 'uuid-original');
+  assert.equal(ativo.status, 'CANCELADO');
+  assert.equal(ativo.ifood_status, 'CANCELLED');
+  assert.equal(ifood.decidirAcaoIfood(ativo.ifood_status, 'confirmar').ok, false);
+});
