@@ -138,9 +138,9 @@ button{cursor:pointer}
 </script>
 </head>
 <body>
-<header class="top"><div class="wrap"><a class="brand" id="brandLink" href="/loja"><img id="logo" src="/icons/nobre_premium_moderno.png" alt=""><span id="brand">Assados Nobre</span></a><nav class="nav"><a id="vagasLink" href="/vagas/1">Trabalhe conosco</a><a href="#consultar">Consultar pedido</a><button onclick="abrirConta()"><span id="nomeClienteTop">Minha conta</span></button><button class="btn" onclick="abrirCarrinho()">Carrinho <span class="count" id="count">0</span></button></nav></div></header>
+<header class="top"><div class="wrap"><a class="brand" id="brandLink" href="/loja"><img id="logo" src="/icons/nobre_premium_moderno.png" alt=""><span id="brand">Assados Nobre</span></a><nav class="nav"><a id="vagasLink" href="/vagas/1">Trabalhe conosco</a><a id="consultarLink" href="#consultar">Consultar pedido</a><button id="areaAlunoBtn" onclick="abrirAreaAluno()" style="display:none">Área do aluno</button><button id="minhaContaBtn" onclick="abrirConta()"><span id="nomeClienteTop">Minha conta</span></button><button class="btn" id="carrinhoBtn" onclick="abrirCarrinho()">Carrinho <span class="count" id="count">0</span></button></nav></div></header>
 <main class="wrap">
-<section class="hero" id="hero"><div class="hero-copy"><span class="eyebrow" id="heroEyebrow" style="color:#fff">Feito com carinho</span><h1 id="title">Seu sabor favorito, no conforto da sua casa</h1><p id="description">Faça seu pedido online e receba com praticidade.</p><button class="btn" onclick="document.getElementById('catalog').scrollIntoView({behavior:'smooth'})">Ver produtos</button></div></section>
+<section class="hero" id="hero"><div class="hero-copy"><span class="eyebrow" id="heroEyebrow" style="color:#fff">Feito com carinho</span><h1 id="title">Seu sabor favorito, no conforto da sua casa</h1><p id="description">Faça seu pedido online e receba com praticidade.</p><button class="btn" id="heroBtn" onclick="document.getElementById('catalog').scrollIntoView({behavior:'smooth'})">Ver produtos</button></div></section>
 <div id="promotion"></div>
 <section id="catalog"><div class="section-head"><div><span class="eyebrow" id="catalogEyebrow">Cardápio online</span><h2>Escolha seus favoritos</h2><small id="prodInfo" style="color:#888"></small></div><input class="search" id="search" placeholder="Buscar produto..." oninput="filtrar()"></div><div class="grid" id="products"><div class="empty">Carregando produtos do banco…</div></div></section>
 <section id="consultar" style="margin:34px 0">
@@ -204,6 +204,78 @@ button{cursor:pointer}
     <div class="actions"><button class="btn btn-light" onclick="sairCliente()">Sair da conta</button><button class="btn" onclick="closeModal('account'); abrirCarrinho()">Ir pro carrinho</button></div>
   </div>
 </div></div>
+
+<!-- ÁREA DO ALUNO (só segmento Educação) -->
+<div class="overlay" id="areaAluno" onclick="fecharFora(event,'areaAluno')"><div class="modal" style="max-width:860px">
+  <h2>Área do aluno</h2>
+  <p style="color:var(--muted);margin:0 0 12px">Toda a sua vida escolar: boletim, frequência, grade, calendário, tarefas, documentos, biblioteca, merenda, transporte, comunicados e ocorrências — só os seus dados.</p>
+  <form id="formAluno" onsubmit="loginAluno(event)">
+    <div class="formgrid">
+      <div class="field"><label>Nº de matrícula do aluno</label><input id="alunoMatricula" inputmode="numeric" placeholder="Ex.: 1" required></div>
+      <div class="field"><label>Senha</label><input id="alunoSenha" type="password" required></div>
+    </div>
+    <div id="alunoMsg"></div>
+    <div class="actions"><button type="button" class="btn btn-light" onclick="closeModal('areaAluno')">Fechar</button><button class="btn">Entrar</button></div>
+  </form>
+  <div id="alunoPainel" style="display:none">
+    <div class="notice">🎒 <b id="alunoNome"></b> <span id="alunoResumo"></span></div>
+    <div id="alunoSecoes" style="display:grid;gap:14px;margin-top:14px"></div>
+    <div class="actions"><button class="btn btn-light" onclick="sairAluno()">Sair</button><button class="btn" onclick="closeModal('areaAluno')">Fechar</button></div>
+  </div>
+</div></div>
+<script>
+let alunoToken='';
+function abrirAreaAluno(){ document.getElementById('areaAluno').classList.add('open'); }
+function sairAluno(){ alunoToken=''; document.getElementById('alunoPainel').style.display='none'; document.getElementById('formAluno').style.display=''; }
+const ALUNO_SECOES=[['notas','📝 Notas / boletim'],['frequencias','✅ Frequência'],['grade_horarios','🕐 Grade de horários'],['calendario_eventos','📅 Calendário'],['conteudos_tarefas','📚 Conteúdos e tarefas'],['diario_classe','✏️ Diário de classe'],['documentos_secretaria','🗂️ Documentos'],['biblioteca_emprestimos','📖 Biblioteca — meus empréstimos'],['biblioteca_acervo','📚 Biblioteca — acervo'],['merenda_cardapios','🍎 Merenda'],['transporte_embarques','🚌 Transporte — meus embarques'],['transporte_rotas','🚌 Transporte — rotas'],['comunicados','📣 Comunicados'],['ocorrencias','📌 Minhas ocorrências'],['aulas_diferenciadas','🧩 Aulas diferenciadas / inclusão'],['agenda_infantil','🧸 Agenda do dia'],['matriculas','🎓 Matrícula'],['turmas','🏫 Minha turma']];
+const ALUNO_OCULTOS=new Set(['id','empresa_id','aluno_id','turma_id','responsavel_ids','responsavel_matriculas','matricula_acesso','documento','leituras','resultado','origem','criado_em','atualizado_em','senha','senha_hash']);
+function alunoLinha(r){
+  const partes=Object.entries(r||{}).filter(([k,v])=>!ALUNO_OCULTOS.has(k)&&v!==null&&v!==undefined&&String(v).trim()!=='')
+    .map(([k,v])=>'<b>'+esc(k.replace(/_/g,' '))+':</b> '+esc(Array.isArray(v)?v.join(', '):String(v)));
+  return '<div style="border-top:1px solid var(--line);padding:8px 0;font-size:14px">'+(partes.join(' · ')||'—')+'</div>';
+}
+async function loginAluno(e){
+  e.preventDefault();
+  const msg=document.getElementById('alunoMsg'); msg.textContent='Entrando...';
+  try{
+    const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({empresa:String(config.empresa_id||LOJA_ID||''),matricula:document.getElementById('alunoMatricula').value.trim(),senha:document.getElementById('alunoSenha').value})});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok||!j.sucesso) throw new Error(j.erro||'Matrícula ou senha não conferem.');
+    if(!j.usuario||j.usuario.role!=='aluno'){ alunoToken=''; throw new Error('Este acesso não é de aluno. Use o nº de matrícula do aluno.'); }
+    alunoToken=j.token;
+    const rd=await fetch('/api/segmentos-novos/educacao',{headers:{Authorization:'Bearer '+alunoToken},cache:'no-store'});
+    const jd=await rd.json().catch(()=>({}));
+    if(!rd.ok||!jd.sucesso) throw new Error(jd.erro||'Não foi possível carregar sua vida escolar.');
+    const d=jd.dados||{}, aluno=(d.alunos||[])[0]||{};
+    document.getElementById('alunoNome').textContent=aluno.nome||j.usuario.nome||'Aluno';
+    document.getElementById('alunoResumo').textContent='· matrícula nº '+(aluno.numero_matricula||document.getElementById('alunoMatricula').value.trim())+(aluno.serie?(' · '+aluno.serie):'');
+    document.getElementById('alunoSecoes').innerHTML=ALUNO_SECOES.map(([colecao,titulo])=>{
+      const lista=d[colecao]||[];
+      const corpo=lista.length?lista.map(r=>alunoLinha(r)+(colecao==='comunicados'?'<button class="btn btn-light" style="margin:4px 0 8px" onclick="confirmarLeituraAluno(\''+esc(r.id)+'\',this)">Confirmar leitura</button>':'')).join(''):'<p style="color:var(--muted);margin:6px 0">Nada registrado ainda.</p>';
+      return '<section style="border:1px solid var(--line);border-radius:14px;padding:14px"><h3 style="margin:0 0 6px">'+titulo+'</h3>'+corpo+'</section>';
+    }).join('');
+    document.getElementById('formAluno').style.display='none';
+    document.getElementById('alunoPainel').style.display='';
+    msg.textContent='';
+  }catch(err){ msg.innerHTML='<span style="color:#a00">'+esc(err.message)+'</span>'; }
+}
+async function confirmarLeituraAluno(id,btn){
+  try{
+    const r=await fetch('/api/educacao/comunicados/leitura',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+alunoToken},body:JSON.stringify({id})});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok||!j.sucesso) throw new Error(j.erro||'Falha');
+    btn.textContent='Leitura confirmada ✓'; btn.disabled=true;
+  }catch(e){ toast('Não foi possível confirmar a leitura.'); }
+}
+function aplicarAreaAlunoSite(){
+  if(config.segmento!=='educacao') return;
+  document.getElementById('areaAlunoBtn').style.display='';
+  for(const id of ['minhaContaBtn','carrinhoBtn','consultarLink','vagasLink']){ const el=document.getElementById(id); if(el) el.style.display='none'; }
+  for(const id of ['catalog','consultar']){ const el=document.getElementById(id); if(el) el.style.display='none'; }
+  const hero=document.getElementById('heroBtn'); hero.textContent='Área do aluno'; hero.onclick=abrirAreaAluno;
+  document.title='Escola | '+(config.nomeLoja||'');
+}
+</script>
 
 <script>
 const API='';
@@ -493,7 +565,7 @@ function aplicarConfig(){
     logoInicial.removeAttribute('src'); logoInicial.style.display='none';
   }
   if(account) document.getElementById('nomeClienteTop').textContent=(account.nome||'Minha conta').split(' ')[0];
-  try{ const rc=await get('/api/site/config'); config=rc.config||{}; aplicarConfig(); }catch(e){}
+  try{ const rc=await get('/api/site/config'); config=rc.config||{}; aplicarConfig(); aplicarAreaAlunoSite(); }catch(e){}
   try{ const rp=await get('/api/site/produtos'); products=rp.produtos||[]; renderProducts(products); }catch(e){ document.getElementById('prodInfo').textContent='Não foi possível carregar os produtos.'; }
   saveCart(); renderCart(); registrarAcesso();
   const ultimo=(()=>{ try{ return JSON.parse(localStorage.getItem(STORAGE_KEYS.ultimoPedido)||'null'); }catch(e){ return null; } })();

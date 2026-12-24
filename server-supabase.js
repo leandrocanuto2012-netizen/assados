@@ -15924,7 +15924,7 @@ const EDU_LEITURA = {
   merendeira: ['calendario_eventos','merenda_cardapios','comunicados'],
   'motorista-escolar': ['alunos','turmas','calendario_eventos','transporte_rotas','transporte_embarques','comunicados'],
   financeiro: ['configuracao_escola','alunos','responsaveis','matriculas','turmas','calendario_eventos','mensalidades','bolsas_descontos','prestacao_contas'],
-  aluno: ['configuracao_escola','alunos','responsaveis','matriculas','turmas','grade_horarios','calendario_eventos','documentos_secretaria','diario_classe','frequencias','notas','comunicados','conteudos_tarefas','biblioteca_acervo','biblioteca_emprestimos','aulas_diferenciadas','merenda_cardapios','transporte_rotas','transporte_embarques','agenda_infantil'],
+  aluno: ['configuracao_escola','alunos','responsaveis','matriculas','turmas','grade_horarios','calendario_eventos','documentos_secretaria','ocorrencias','diario_classe','frequencias','notas','comunicados','conteudos_tarefas','biblioteca_acervo','biblioteca_emprestimos','aulas_diferenciadas','merenda_cardapios','transporte_rotas','transporte_embarques','agenda_infantil'],
   responsavel: ['configuracao_escola','alunos','responsaveis','matriculas','turmas','grade_horarios','calendario_eventos','documentos_secretaria','diario_classe','frequencias','notas','comunicados','conteudos_tarefas','biblioteca_acervo','biblioteca_emprestimos','aulas_diferenciadas','merenda_cardapios','transporte_rotas','transporte_embarques','mensalidades','bolsas_descontos']
 };
 const EDU_ESCRITA = {
