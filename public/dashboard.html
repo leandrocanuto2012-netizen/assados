@@ -2271,7 +2271,7 @@ const MODULOS_EXTRAS_SEGMENTO = {
   condominios: ['cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos'],
   imobiliaria: ['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes'],
   logistica_armazens: ['estoque','estoque-wms','compras','fornecedores','transporte','logistica','frota','protocolo-entregas','pdv','caixa','vendas','checklists','chamados','logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida','logarm-faturamento-cliente'],
-  educacao: [...['edu-diretoria','edu-configuracao','edu-matriculas','edu-alunos','edu-responsaveis','edu-turmas','edu-grade','edu-calendario','edu-documentos','edu-ocorrencias','edu-professor','edu-frequencia','edu-notas','edu-comunicacao','edu-conteudos','edu-biblioteca','edu-orientacao','edu-laboratorios','edu-aulas-diferenciadas','edu-merenda','edu-transporte','edu-mensalidades','edu-bolsas','edu-prestacao-contas','edu-area-aluno','edu-area-pais','edu-agenda-infantil','edu-censo'],'estoque','compras','fornecedores','transporte','frota','agenda','patrimonio'],
+  educacao: [...['edu-diretoria','edu-configuracao','edu-matriculas','edu-alunos','edu-responsaveis','edu-turmas','edu-grade','edu-calendario','edu-documentos','edu-ocorrencias','edu-professor','edu-frequencia','edu-notas','edu-comunicacao','edu-conteudos','edu-biblioteca','edu-orientacao','edu-laboratorios','edu-aulas-diferenciadas','edu-merenda','edu-transporte','edu-mensalidades','edu-bolsas','edu-prestacao-contas','edu-area-aluno','edu-area-pais','edu-agenda-infantil','edu-censo'],'estoque','compras','fornecedores','frota','agenda','patrimonio'],
   geral: ['ger-servicos', 'ger-encomendas']
 };
 /* Universo curado pelo mapa: só estes módulos podem ser escondidos por
@@ -2289,6 +2289,13 @@ const SEGMENTOS_PADRAO = ['acougue', 'mercearia'];
 const _GESTAO=['dashboard','configuracoes','clientes','crm','funcionarios','ponto','contas','tesouraria','tesouraria-bancos','financeiro','fluxo-caixa','agenda','meeting','post-its','calculadora','pedidos-site','bot-config','bot-celular','ia-vendas','meta-ia','integracoes','uber','seguranca','unidades','carteira','financeiro-integracoes','conciliacao','boletos','notas-fiscais','notas','relatorios'];
 /* 'fornecedores' no padrao: dependencia de estoque/compras/cond-contratos
    (sem ele o servidor derrubava estoque e os tipicos do segmento). */
+/* Escola (Leandro 24/12): menu do ADM so com o que a escola usa —
+   secretaria/aluno/responsaveis/professor/diretoria (edu-*), RH da
+   equipe, financeiro da mensalidade/prestacao, merenda/estoque,
+   patrimonio/frota do transporte escolar e universais site/bot/IA.
+   Fora: clientes/CRM, eventos, checklists, chamados, seguranca,
+   unidades, uber, post-its, calculadora, transporte generico. */
+const _ESCOLA=['dashboard','configuracoes','funcionarios','ponto','contas','tesouraria','tesouraria-bancos','financeiro','fluxo-caixa','conciliacao','boletos','notas-fiscais','notas','relatorios','agenda','meeting','pedidos-site','bot-config','bot-celular','ia-vendas','meta-ia','integracoes','carteira','financeiro-integracoes','estoque','compras','fornecedores','patrimonio','frota'];
 const _COMERCIO=[..._GESTAO,'caixa','pdv','vendas','estoque','compras','fornecedores','boletos','notas-fiscais','notas','clientes-crm','crm_leads','patrimonio','transporte','ia-vendas','meta-ia'];
 const _SEG=[..._GESTAO,'seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto','transporte','patrimonio','clientes-crm','crm_leads','boletos','notas-fiscais','vendas','estoque','fornecedores','checklists'];
 const MODULOS_PADRAO_SEGMENTO = {
@@ -2309,7 +2316,7 @@ const MODULOS_PADRAO_SEGMENTO = {
   condominios:[..._GESTAO,'cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos','patrimonio','boletos','notas-fiscais','compras','fornecedores','estoque','vendas','checklists'],
   imobiliaria:[..._GESTAO,'imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes','corretores','clientes-crm','crm_leads','boletos','patrimonio','imoveis'],
   logistica_armazens:[..._GESTAO,'caixa','pdv','estoque','estoque-wms','compras','fornecedores','clientes-crm','crm_leads','patrimonio','boletos','notas-fiscais','vendas','transporte','logistica','frota','protocolo-entregas','checklists','chamados','logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida','logarm-faturamento-cliente'],
-  educacao:[..._GESTAO,...['edu-diretoria','edu-configuracao','edu-matriculas','edu-alunos','edu-responsaveis','edu-turmas','edu-grade','edu-calendario','edu-documentos','edu-ocorrencias','edu-professor','edu-frequencia','edu-notas','edu-comunicacao','edu-conteudos','edu-biblioteca','edu-orientacao','edu-laboratorios','edu-aulas-diferenciadas','edu-merenda','edu-transporte','edu-mensalidades','edu-bolsas','edu-prestacao-contas','edu-area-aluno','edu-area-pais','edu-agenda-infantil','edu-censo'],'estoque','compras','fornecedores','transporte','frota','agenda','patrimonio'],
+  educacao:[..._ESCOLA,...['edu-diretoria','edu-configuracao','edu-matriculas','edu-alunos','edu-responsaveis','edu-turmas','edu-grade','edu-calendario','edu-documentos','edu-ocorrencias','edu-professor','edu-frequencia','edu-notas','edu-comunicacao','edu-conteudos','edu-biblioteca','edu-orientacao','edu-laboratorios','edu-aulas-diferenciadas','edu-merenda','edu-transporte','edu-mensalidades','edu-bolsas','edu-prestacao-contas','edu-area-aluno','edu-area-pais','edu-agenda-infantil','edu-censo']],
   geral:[..._COMERCIO,'ger-servicos','ger-encomendas']
 };
 let modulosLiberadosMaster = [];
@@ -2441,7 +2448,7 @@ const DEPENDENCIAS_MODULOS = {
   'imob-comissoes': ['imob-contratos', 'contas', 'corretores'],
   'hosp-leitos': ['hosp-prontuario'], 'hosp-agenda': ['hosp-prontuario', 'agenda'],
   'far-validade': ['estoque'], 'ves-condicional': ['clientes', 'estoque'],
-  'aco-cortes': ['estoque'], 'aco-camara-fria': ['estoque'], 'mer-validade': ['estoque'], 'mer-hortifruti': ['estoque'], 'pad-fornadas': ['producao'], 'pad-encomendas-bolos': ['clientes'], 'res-cardapio': ['fichas-tecnicas'], 'res-reservas': ['clientes', 'agenda'], 'aut-aplicacao': ['estoque'], 'aut-orcamentos': ['clientes', 'estoque'], 'pap-lista-escolar': ['clientes', 'estoque'], 'pap-copias': ['clientes'], 'ele-serie-garantia': ['clientes', 'estoque'], 'ele-assistencia': ['clientes', 'estoque'], 'mov-entregas-montagem': ['clientes', 'transporte'], 'mov-projetos': ['clientes'], 'piz-sabores': ['fichas-tecnicas'], 'piz-entregadores': ['transporte'], 'ger-servicos': ['clientes'], 'ger-encomendas': ['clientes', 'estoque'], 'logarm-estoque-cliente': ['estoque','estoque-wms'], 'logarm-estoque-armazem': ['estoque','estoque-wms'], 'logarm-estoque-almoxarifado': ['estoque'], 'logarm-estoque-manutencao': ['estoque'], 'logarm-estoque-epis': ['estoque'], 'logarm-estoque-limpeza': ['estoque'], 'logarm-seco': ['estoque','estoque-wms'], 'logarm-frio': ['estoque','estoque-wms'], 'logarm-anvisa': ['estoque','estoque-wms'], 'logarm-detran': ['transporte','frota','logistica'], 'logarm-simuladores': ['estoque','transporte','financeiro'], 'logarm-cobrancas': ['financeiro','contas','estoque','transporte'], 'logarm-inventario': ['estoque','estoque-wms'], 'logarm-etiquetas': ['estoque','estoque-wms'], 'logarm-notas-movimentacao': ['estoque','notas-fiscais'], 'logarm-conferencia-saida': ['estoque','estoque-wms','protocolo-entregas'], 'logarm-faturamento-cliente': ['financeiro','contas','notas-fiscais','estoque','transporte'], 'edu-matriculas':['edu-alunos','edu-turmas'],'edu-notas':['edu-alunos','edu-turmas'],'edu-frequencia':['edu-alunos','edu-turmas'],'edu-mensalidades':['edu-alunos','contas'],'edu-bolsas':['edu-alunos','edu-mensalidades'],'edu-merenda':['estoque'],'edu-transporte':['transporte'],'edu-documentos':['edu-alunos'],'edu-conteudos':['edu-turmas'],'edu-grade':['edu-turmas'],'edu-biblioteca':['edu-alunos'],'edu-prestacao-contas':['contas']
+  'aco-cortes': ['estoque'], 'aco-camara-fria': ['estoque'], 'mer-validade': ['estoque'], 'mer-hortifruti': ['estoque'], 'pad-fornadas': ['producao'], 'pad-encomendas-bolos': ['clientes'], 'res-cardapio': ['fichas-tecnicas'], 'res-reservas': ['clientes', 'agenda'], 'aut-aplicacao': ['estoque'], 'aut-orcamentos': ['clientes', 'estoque'], 'pap-lista-escolar': ['clientes', 'estoque'], 'pap-copias': ['clientes'], 'ele-serie-garantia': ['clientes', 'estoque'], 'ele-assistencia': ['clientes', 'estoque'], 'mov-entregas-montagem': ['clientes', 'transporte'], 'mov-projetos': ['clientes'], 'piz-sabores': ['fichas-tecnicas'], 'piz-entregadores': ['transporte'], 'ger-servicos': ['clientes'], 'ger-encomendas': ['clientes', 'estoque'], 'logarm-estoque-cliente': ['estoque','estoque-wms'], 'logarm-estoque-armazem': ['estoque','estoque-wms'], 'logarm-estoque-almoxarifado': ['estoque'], 'logarm-estoque-manutencao': ['estoque'], 'logarm-estoque-epis': ['estoque'], 'logarm-estoque-limpeza': ['estoque'], 'logarm-seco': ['estoque','estoque-wms'], 'logarm-frio': ['estoque','estoque-wms'], 'logarm-anvisa': ['estoque','estoque-wms'], 'logarm-detran': ['transporte','frota','logistica'], 'logarm-simuladores': ['estoque','transporte','financeiro'], 'logarm-cobrancas': ['financeiro','contas','estoque','transporte'], 'logarm-inventario': ['estoque','estoque-wms'], 'logarm-etiquetas': ['estoque','estoque-wms'], 'logarm-notas-movimentacao': ['estoque','notas-fiscais'], 'logarm-conferencia-saida': ['estoque','estoque-wms','protocolo-entregas'], 'logarm-faturamento-cliente': ['financeiro','contas','notas-fiscais','estoque','transporte'], 'edu-matriculas':['edu-alunos','edu-turmas'],'edu-notas':['edu-alunos','edu-turmas'],'edu-frequencia':['edu-alunos','edu-turmas'],'edu-mensalidades':['edu-alunos','contas'],'edu-bolsas':['edu-alunos','edu-mensalidades'],'edu-merenda':['estoque'],'edu-transporte':['frota'],'edu-documentos':['edu-alunos'],'edu-conteudos':['edu-turmas'],'edu-grade':['edu-turmas'],'edu-biblioteca':['edu-alunos'],'edu-prestacao-contas':['contas']
 };
 function dependenciasDoModulo(view, universo){
   return (DEPENDENCIAS_MODULOS[view] || []).filter(d => !universo || universo.includes(d));
@@ -2497,12 +2504,20 @@ const TELAS_SEMPRE_VISIVEIS = ['dashboard', 'configuracoes', 'permissoes', 'assi
   'dois-fatores', 'notificacoes', 'grupo-empresas', 'plataforma-empresas', 'admin-geral',
   'acesso-remoto', 'conector-ia', 'gerente',
   'minha-avaliacao', 'termometro-lideranca', 'consultas-usuario'];
+const MODULOS_PERMITIDOS_EDUCACAO = new Set([..._ESCOLA.filter(m=>!['pedidos-site','carteira'].includes(m)), ...['edu-diretoria','edu-configuracao','edu-matriculas','edu-alunos','edu-responsaveis','edu-turmas','edu-grade','edu-calendario','edu-documentos','edu-ocorrencias','edu-professor','edu-frequencia','edu-notas','edu-comunicacao','edu-conteudos','edu-biblioteca','edu-orientacao','edu-laboratorios','edu-aulas-diferenciadas','edu-merenda','edu-transporte','edu-mensalidades','edu-bolsas','edu-prestacao-contas','edu-area-aluno','edu-area-pais','edu-agenda-infantil','edu-censo'], 'educacao','permissoes','assinatura','notificacoes','dois-fatores','site-config','produtos','cargos','ferias','holerites','rescisao','documentos-rh','rh-folha','funcionarios_completo','autorizacoes','gestao-sap','auditoria','conector-ia']);
 function moduloPermitidoPeloSegmento(view){
   /* Educacao (Leandro 24/12): sem coisa de comercio/segmento alheio no
      menu, mesmo em selecao antiga. Fica escola + gestao pertinente +
      site/bot/IA universais. */
-  if (empresaSegmento === 'educacao' && ['clientes','clientes-crm','crm','crm_leads','eventos','checklists','chamados','seguranca','unidades','corretores','imoveis','site-stats','site-clientes','site-pedidos','site-eventos','uber','caixa','pdv','vendas','comandas','comandas-mesas','pedidos','ifood'].includes(view)
-      && !modulosLiberadosMaster.includes(view)) return false;
+  if (empresaSegmento === 'educacao' && !modulosLiberadosMaster.includes(view)) {
+    /* Lista branca da escola (Leandro 24/12): pai e responsavel, nao
+       cliente; nada de comercio/segmento alheio nem selecao antiga
+       ressuscita. Mensalidade/bolsa so particular, prestacao so
+       publica (tipo conhecido apos carregar a escola). */
+    if (window._eduTipoEscola === 'publica' && ['edu-mensalidades','edu-bolsas'].includes(view)) return false;
+    if (window._eduTipoEscola === 'particular' && view === 'edu-prestacao-contas') return false;
+    return MODULOS_PERMITIDOS_EDUCACAO.has(view);
+  }
   /* Menu pelo segmento vigente: outro segmento some para todos,
      inclusive master visitando e funcionario com permissao antiga. */
   if (empresaMenuSegmentoTravado()) {
@@ -16247,8 +16262,7 @@ async function segNovoCarregar(seg){
   const r = await apiGET('/api/segmentos-novos/' + seg);
   if (r && r.dados) _segNovoDados[seg] = r.dados;
   if (seg === 'educacao' && r) { window._eduTipoEscola = r.tipo_escola || 'particular'; window._eduSeriesEscola = r.series_escola || [];
-    document.querySelectorAll('[data-view="edu-mensalidades"],[data-view="edu-bolsas"]').forEach(el=>{ el.style.display = window._eduTipoEscola === 'publica' ? 'none' : ''; });
-    document.querySelectorAll('[data-view="edu-prestacao-contas"]').forEach(el=>{ el.style.display = window._eduTipoEscola === 'publica' ? '' : 'none'; }); }
+    aplicarFiltroSegmentoMenu(); }
   else if (!_segNovoDados[seg]) _segNovoDados[seg] = {};
   return _segNovoDados[seg];
 }

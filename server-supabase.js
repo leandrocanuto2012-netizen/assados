@@ -28293,7 +28293,7 @@ const MODULOS_EXTRAS_PRIMEIRO_ACESSO = {
   igrejas: ['ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio'],
   condominios: ['cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos'],
   imobiliaria: ['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes'],
-  educacao: [...['edu-diretoria','edu-configuracao','edu-matriculas','edu-alunos','edu-responsaveis','edu-turmas','edu-grade','edu-calendario','edu-documentos','edu-ocorrencias','edu-professor','edu-frequencia','edu-notas','edu-comunicacao', 'edu-conteudos','edu-biblioteca','edu-orientacao','edu-laboratorios','edu-aulas-diferenciadas','edu-merenda','edu-transporte','edu-mensalidades','edu-bolsas','edu-prestacao-contas','edu-area-aluno','edu-area-pais','edu-agenda-infantil','edu-censo'],'estoque','compras','fornecedores','transporte','frota','agenda','patrimonio'],
+  educacao: [...['edu-diretoria','edu-configuracao','edu-matriculas','edu-alunos','edu-responsaveis','edu-turmas','edu-grade','edu-calendario','edu-documentos','edu-ocorrencias','edu-professor','edu-frequencia','edu-notas','edu-comunicacao', 'edu-conteudos','edu-biblioteca','edu-orientacao','edu-laboratorios','edu-aulas-diferenciadas','edu-merenda','edu-transporte','edu-mensalidades','edu-bolsas','edu-prestacao-contas','edu-area-aluno','edu-area-pais','edu-agenda-infantil','edu-censo'],'estoque','compras','fornecedores','frota','agenda','patrimonio'],
   logistica_armazens: ['estoque','estoque-wms','compras','fornecedores','transporte','logistica','frota','protocolo-entregas','pdv','caixa','vendas','checklists','chamados','logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida','logarm-faturamento-cliente'],
   geral: ['ger-servicos', 'ger-encomendas']
 };
@@ -28305,6 +28305,10 @@ const _GESTAO_SRV=['dashboard','configuracoes','clientes','crm','funcionarios','
    ignorava fornecedores e a cascata derrubava estoque e os tipicos do
    segmento (ex.: aco-cortes/aco-camara-fria do acougue). Espelha o
    dashboard (_COMERCIO/MODULOS_PADRAO_SEGMENTO). */
+/* Escola (Leandro 24/12): espelha _ESCOLA do dashboard — so o que a
+   escola usa; fora clientes/CRM/eventos/checklists/chamados/
+   seguranca/unidades/uber/post-its/calculadora/transporte generico. */
+const _ESCOLA_SRV=['dashboard','configuracoes','funcionarios','ponto','contas','tesouraria','tesouraria-bancos','financeiro','fluxo-caixa','conciliacao','boletos','notas-fiscais','notas','relatorios','agenda','meeting','pedidos-site','bot-config','bot-celular','ia-vendas','meta-ia','integracoes','carteira','financeiro-integracoes','estoque','compras','fornecedores','patrimonio','frota'];
 const _COMERCIO_SRV=[..._GESTAO_SRV,'caixa','pdv','vendas','estoque','compras','fornecedores','boletos','notas-fiscais','notas','clientes-crm','crm_leads','patrimonio','transporte','ia-vendas','meta-ia'];
 const _SEG_SRV=[..._GESTAO_SRV,'seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto','transporte','patrimonio','clientes-crm','crm_leads','boletos','notas-fiscais','vendas','estoque','fornecedores','checklists'];
 const MODULOS_PADRAO_SEGMENTO_SRV = {
@@ -28324,7 +28328,7 @@ const MODULOS_PADRAO_SEGMENTO_SRV = {
   igrejas:[..._GESTAO_SRV,'ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio','eventos','patrimonio'],
   condominios:[..._GESTAO_SRV,'cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos','patrimonio','boletos','notas-fiscais','compras','fornecedores','estoque','vendas','checklists'],
   imobiliaria:[..._GESTAO_SRV,'imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes','corretores','clientes-crm','crm_leads','boletos','patrimonio','imoveis'],
-  educacao:[..._GESTAO_SRV,...['edu-diretoria','edu-configuracao','edu-matriculas','edu-alunos','edu-responsaveis','edu-turmas','edu-grade','edu-calendario','edu-documentos','edu-ocorrencias','edu-professor','edu-frequencia','edu-notas','edu-comunicacao', 'edu-conteudos','edu-biblioteca','edu-orientacao','edu-laboratorios','edu-aulas-diferenciadas','edu-merenda','edu-transporte','edu-mensalidades','edu-bolsas','edu-prestacao-contas','edu-area-aluno','edu-area-pais','edu-agenda-infantil','edu-censo'],'estoque','compras','fornecedores','transporte','frota','clientes','clientes-crm','crm_leads','agenda','eventos','patrimonio','checklists','chamados'],
+  educacao:[..._ESCOLA_SRV,...['edu-diretoria','edu-configuracao','edu-matriculas','edu-alunos','edu-responsaveis','edu-turmas','edu-grade','edu-calendario','edu-documentos','edu-ocorrencias','edu-professor','edu-frequencia','edu-notas','edu-comunicacao', 'edu-conteudos','edu-biblioteca','edu-orientacao','edu-laboratorios','edu-aulas-diferenciadas','edu-merenda','edu-transporte','edu-mensalidades','edu-bolsas','edu-prestacao-contas','edu-area-aluno','edu-area-pais','edu-agenda-infantil','edu-censo']],
   logistica_armazens:[..._GESTAO_SRV,'caixa','pdv','estoque','estoque-wms','compras','fornecedores','clientes-crm','crm_leads','patrimonio','boletos','notas-fiscais','vendas','transporte','logistica','frota','protocolo-entregas','checklists','chamados','logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida','logarm-faturamento-cliente'],
   geral:[..._COMERCIO_SRV,'ger-servicos','ger-encomendas']
 };
@@ -28399,6 +28403,12 @@ function modulosMenuDoSegmento(modulos, segmento, empresaId){
   const seg=String(segmento||'').trim();
   if(!seg || Number(empresaId)===EMPRESA_PADRAO) return lista;
   const liberados=new Set(modulosLiberadosMaster(empresaId));
+  if(seg==='educacao'){
+    /* Lista branca da escola: selecao antiga (clientes/CRM/uber/...)
+       nao volta ao menu do ADM; so liberacao explicita do master. */
+    const permitidos=new Set(MODULOS_PADRAO_SEGMENTO_SRV.educacao);
+    return lista.filter(m=>liberados.has(m) || permitidos.has(m));
+  }
   return lista.filter(m=>liberados.has(m) || !moduloDeOutroSegmento(m,seg));
 }
 function recalcularModulosTrocaSegmento(empresaId, segmentoNovo){
@@ -28427,7 +28437,8 @@ function filtrarModulosForaPadrao(req, empresaId, segmento, modulos){
   const padrao = new Set([...(MODULOS_PADRAO_SEGMENTO_SRV[segmento] || []), 'dashboard', 'configuracoes', ...MODULOS_UNIVERSAIS_SRV, ...MODULOS_NUCLEO_RH_SRV]);
   const liberados = new Set(modulosLiberadosMaster(empresaId));
   const est = estadoPrimeiroAcesso(empresaId);
-  const grandfather = new Set(est && Array.isArray(est.modulos) ? est.modulos : []);
+  if (segmento === 'educacao') padrao.delete('uber');
+  const grandfather = new Set(segmento === 'educacao' ? [] : (est && Array.isArray(est.modulos) ? est.modulos : []));
   const ignorados = new Set(modulos.filter(m => !padrao.has(m) && !liberados.has(m) && !grandfather.has(m)));
   /* Dependencia automatica (2026-12-17): modulo cuja dependencia foi
      ignorada por liberacao tambem sai — nunca os dois separados. */
@@ -28492,7 +28503,7 @@ const DEPENDENCIAS_MODULOS_PRIMEIRO_ACESSO = {
   'hosp-leitos': ['hosp-prontuario'], 'hosp-agenda': ['hosp-prontuario', 'agenda'],
   'far-validade': ['estoque'], 'ves-condicional': ['clientes', 'estoque'],
   'aco-cortes': ['estoque'], 'aco-camara-fria': ['estoque'], 'mer-validade': ['estoque'], 'mer-hortifruti': ['estoque'], 'pad-fornadas': ['producao'], 'pad-encomendas-bolos': ['clientes'], 'res-cardapio': ['fichas-tecnicas'], 'res-reservas': ['clientes', 'agenda'], 'aut-aplicacao': ['estoque'], 'aut-orcamentos': ['clientes', 'estoque'], 'pap-lista-escolar': ['clientes', 'estoque'], 'pap-copias': ['clientes'], 'ele-serie-garantia': ['clientes', 'estoque'], 'ele-assistencia': ['clientes', 'estoque'], 'mov-entregas-montagem': ['clientes', 'transporte'], 'mov-projetos': ['clientes'], 'piz-sabores': ['fichas-tecnicas'], 'piz-entregadores': ['transporte'], 'ger-servicos': ['clientes'], 'ger-encomendas': ['clientes', 'estoque'], 'logarm-seco': ['estoque','estoque-wms'], 'logarm-frio': ['estoque','estoque-wms'], 'logarm-anvisa': ['estoque','estoque-wms'], 'logarm-detran': ['transporte','frota','logistica'], 'logarm-simuladores': ['estoque','transporte','financeiro'], 'logarm-cobrancas': ['financeiro','contas','estoque','transporte'], 'logarm-inventario': ['estoque','estoque-wms'], 'logarm-etiquetas': ['estoque','estoque-wms'], 'logarm-notas-movimentacao': ['estoque','notas-fiscais'], 'logarm-conferencia-saida': ['estoque','estoque-wms','protocolo-entregas'], 'logarm-faturamento-cliente': ['financeiro','contas','notas-fiscais','estoque','transporte']
-, 'edu-matriculas':['edu-alunos','edu-turmas'],'edu-notas':['edu-alunos','edu-turmas'],'edu-frequencia':['edu-alunos','edu-turmas'],'edu-mensalidades':['edu-alunos','contas'],'edu-bolsas':['edu-alunos','edu-mensalidades'],'edu-merenda':['estoque'],'edu-transporte':['transporte'],'edu-documentos':['edu-alunos'],'edu-conteudos':['edu-turmas'],'edu-grade':['edu-turmas'],'edu-biblioteca':['edu-alunos'],'edu-prestacao-contas':['contas']
+, 'edu-matriculas':['edu-alunos','edu-turmas'],'edu-notas':['edu-alunos','edu-turmas'],'edu-frequencia':['edu-alunos','edu-turmas'],'edu-mensalidades':['edu-alunos','contas'],'edu-bolsas':['edu-alunos','edu-mensalidades'],'edu-merenda':['estoque'],'edu-transporte':['frota'],'edu-documentos':['edu-alunos'],'edu-conteudos':['edu-turmas'],'edu-grade':['edu-turmas'],'edu-biblioteca':['edu-alunos'],'edu-prestacao-contas':['contas']
 };
 function fecharDependenciasPrimeiroAcesso(modulos, permitidos) {
   const resultado = new Set(modulos);
