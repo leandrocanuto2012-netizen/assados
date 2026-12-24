@@ -175,3 +175,75 @@ test('ifood mock sandbox: UUID divergente adota unico merchant vinculado', async
   assert.ok(chamadas.some(c => c.includes('0d5bd126640a/status')), 'status usa id real');
   assert.ok(!r.diagnostico.includes('[object Object]'));
 });
+
+test('ifood dedup: placed relido sem ifood_order_id casa com cancelled (pedido 1843)', () => {
+  // Registro como voltou do banco vivo: sem colunas ifood_*.
+  const relido = { id: 'uuid-velho', empresa_id: 5, origem: 'ifood', numero: 'iFood 1843', codigo: '1843',
+    status: 'SOLICITADO', total: 27, data: '2026-12-24T00:14:54.318+00:00', criado_em: '2026-12-24T00:15:07.692+00:00', historico: [] };
+  const cancelado = ifood.normalizarPedidoIfood(
+    { id: 'ab3f029c-6d6c-46af-8145-e9a0899c5087', displayId: '1843', status: 'CANCELLED', total: { orderAmount: 27 },
+      merchant: { id: 'merchant-teste' }, createdAt: '2026-12-24T00:14:54.318Z', items: [] },
+    { id: 'evt-can', code: 'CAN', fullCode: 'CANCELLED', orderId: 'ab3f029c-6d6c-46af-8145-e9a0899c5087' });
+  assert.equal(ifood.mesmoPedidoIfood(relido, cancelado), true, 'legado casa por display+instante+total');
+  // Outro pedido, mesmo display outro dia: nao casa.
+  const outroDia = { ...cancelado, criado_em_ifood: '2026-12-25T00:14:54.318Z' };
+  assert.equal(ifood.mesmoPedidoIfood({ ...relido, historico: [] }, outroDia), false);
+  // Id conhecido diferente: nao casa mesmo com display igual.
+  const comId = { ...relido, ifood_order_id: 'outro-id', historico: [] };
+  assert.equal(ifood.mesmoPedidoIfood(comId, cancelado), false);
+});
+
+test('ifood dedup: meta no historico sobrevive a perda das colunas ifood_*', () => {
+  const pedido = { id: 'uuid-1', empresa_id: 5, origem: 'ifood', codigo: '1843', status: 'SOLICITADO',
+    ifood_order_id: 'order-1843', ifood_display_id: '1843', ifood_merchant_id: 'm1', ifood_status: 'PLACED',
+    ifood_eventos: [{ id: 'evt-plc', code: 'PLC', fullCode: 'PLACED' }], historico: [] };
+  ifood.gravarMetaIfood(pedido, '2026-12-24T00:15:00Z');
+  // Simula ida/volta do banco sem as colunas ifood_*.
+  const relido = JSON.parse(JSON.stringify(pedido));
+  for (const k of Object.keys(relido)) if (k.startsWith('ifood_')) delete relido[k];
+  ifood.hidratarPedidoIfood(relido);
+  assert.equal(relido.ifood_order_id, 'order-1843');
+  assert.equal(relido.ifood_status, 'PLACED');
+  assert.equal(relido.ifood_eventos[0].id, 'evt-plc');
+  const norm = { ifood_order_id: 'order-1843', ifood_display_id: '1843', total: 27, criado_em_ifood: relido.data };
+  assert.equal(ifood.mesmoPedidoIfood(relido, norm), true);
+});
+
+test('ifood dedup: duplicado 1843 consolida no mais antigo, venda conta uma vez', () => {
+  const lista = [
+    { id: 'uuid-cancelado', empresa_id: 5, origem: 'ifood', numero: 'iFood 1843', codigo: '1843', status: 'CANCELADO',
+      ifood_order_id: 'order-1843', ifood_display_id: '1843', ifood_status: 'CANCELLED', total: 27,
+      data: '2026-12-24T00:14:54.318Z', criado_em: '2026-12-24T00:23:22.913Z',
+      ifood_eventos: [{ id: 'evt-can', code: 'CAN', fullCode: 'CANCELLED' }], historico: [] },
+    { id: 'uuid-original', empresa_id: 5, origem: 'ifood', numero: 'iFood 1843', codigo: '1843', status: 'SOLICITADO',
+      total: 27, data: '2026-12-24T00:14:54.318+00:00', criado_em: '2026-12-24T00:15:07.692+00:00', historico: [] },
+    { id: 'uuid-outra-empresa', empresa_id: 9, origem: 'ifood', codigo: '1843', status: 'SOLICITADO', total: 27,
+      data: '2026-12-24T00:14:54.318+00:00', criado_em: '2026-12-24T00:15:07.692+00:00', historico: [] }
+  ];
+  const n = ifood.consolidarDuplicadosIfood(lista, 5, '2026-12-24T00:30:00Z');
+  assert.equal(n, 1);
+  const ativos = lista.filter(p => p.empresa_id === 5 && !ifood.pedidoIfoodConsolidado(p));
+  assert.equal(ativos.length, 1, 'um registro ativo');
+  assert.equal(ativos[0].id, 'uuid-original', 'principal e o mais antigo');
+  assert.equal(ativos[0].status, 'CANCELADO');
+  assert.equal(ativos[0].ifood_status, 'CANCELLED');
+  assert.equal(ativos[0].ifood_order_id, 'order-1843');
+  assert.equal(ativos.reduce((s, p) => s + p.total, 0), 27, 'venda nao dobra');
+  assert.equal(ifood.consolidarDuplicadosIfood(lista, 5, '2026-12-24T00:31:00Z'), 0, 'reprocesso idempotente');
+  assert.equal(ifood.pedidoIfoodConsolidado(lista[2]), false, 'outra empresa intacta');
+});
+
+test('ifood status: avanca sem regredir, final prevalece, acao em cancelado recusa honesto', () => {
+  assert.equal(ifood.statusIfoodAvanca('PLACED', 'CONFIRMED'), true);
+  assert.equal(ifood.statusIfoodAvanca('CONFIRMED', 'PLACED'), false);
+  assert.equal(ifood.statusIfoodAvanca('PREPARATION_STARTED', 'CANCELLED'), true);
+  assert.equal(ifood.statusIfoodAvanca('CANCELLED', 'CONFIRMED'), false);
+  assert.equal(ifood.statusIfoodAvanca('CONCLUDED', 'CANCELLED'), false);
+  assert.equal(ifood.decidirAcaoIfood('PLACED', 'confirmar').ok, true);
+  const recusa = ifood.decidirAcaoIfood('CANCELLED', 'confirmar');
+  assert.equal(recusa.ok, false);
+  assert.match(recusa.erro, /cancelado/);
+  assert.equal(ifood.decidirAcaoIfood('CONFIRMED', 'confirmar').ok, false, 'ja confirmado nao confirma de novo');
+  assert.equal(ifood.decidirAcaoIfood('CONFIRMED', 'preparar').ok, true);
+  assert.equal(ifood.decidirAcaoIfood('READY_TO_PICKUP', 'despachar').ok, true);
+});

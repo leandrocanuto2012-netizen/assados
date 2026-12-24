@@ -18925,7 +18925,11 @@ app.post('/api/site/pedido/status', async (req, res) => {
 // Site -> Financeiro -> PDV -> Entrega -> comprovante -> PDV confirma o pagamento.
 // Lista do pipeline (Financeiro, caixa e logística): módulo 'pedidos-site'.
 app.get('/api/site/pedido/lista', async (req, res) => {
-  let lista = [...daEmpresa(req, DB.site_pedidos || DB.pedidos_site || [])].sort((a, b) => String(b.created_at || b.data || '').localeCompare(String(a.created_at || a.data || '')));
+  pedidosIfoodAtivos(empresaIdDe(req));
+  let lista = [...daEmpresa(req, DB.site_pedidos || DB.pedidos_site || [])]
+    .filter(p => !integracaoIfood.pedidoIfoodConsolidado(p))
+    .map(p => integracaoIfood.hidratarPedidoIfood(p))
+    .sort((a, b) => String(b.created_at || b.data || '').localeCompare(String(a.created_at || a.data || '')));
   if (req.query.status) lista = lista.filter(p => String(p.status || '') === String(req.query.status));
   if (req.query.tipo_entrega) lista = lista.filter(p => String(p.tipo_entrega || '') === String(req.query.tipo_entrega));
   if (req.usuario) {
@@ -24902,10 +24906,18 @@ const IFOOD_ROTULO_STATUS = {
   erro_teste: 'Teste de comunicação falhou',
   conectado: 'Conectado (teste real aprovado)'
 };
+function pedidosIfoodAtivos(empresaId) {
+  DB.pedidos_site = DB.pedidos_site || DB.site_pedidos || [];
+  const consolidados = integracaoIfood.consolidarDuplicadosIfood(DB.pedidos_site, empresaId, agora());
+  if (consolidados) saveDB(['pedidos_site']);
+  return daEmpresa(empresaId, DB.pedidos_site)
+    .filter(p => p.origem === 'ifood' && !integracaoIfood.pedidoIfoodConsolidado(p))
+    .map(p => integracaoIfood.hidratarPedidoIfood(p));
+}
 function ifoodPublico(empresaId) {
   const estado = ifoodEstado(empresaId);
   const status = ifoodStatusDe(estado);
-  const pedidos = daEmpresa(empresaId, DB.pedidos_site || []).filter(p => p.origem === 'ifood');
+  const pedidos = pedidosIfoodAtivos(empresaId);
   const hojeStr = hoje();
   const deHoje = pedidos.filter(p => dataSP(p.data) === hojeStr);
   return {
@@ -24953,9 +24965,16 @@ function erroIfoodResposta(res, e) {
 // duplicar: chave natural empresa + origem ifood + ifood_order_id.
 // Status interno nunca regride (exceto cancelamento/conclusão reais).
 function gravarPedidoIfood(empresaId, normalizado, evento) {
-  DB.pedidos_site = DB.pedidos_site || [];
-  let pedido = DB.pedidos_site.find(p => Number(p.empresa_id || EMPRESA_PADRAO) === Number(empresaId)
-    && p.origem === 'ifood' && String(p.ifood_order_id || '') === normalizado.ifood_order_id);
+  DB.pedidos_site = DB.pedidos_site || DB.site_pedidos || [];
+  // Identidade: empresa + ifood_order_id (campo ou meta no historico,
+  // que persiste sem coluna nova); legado relido sem id casa por
+  // displayId+instante+total. Duplicado ja gravado consolida no
+  // registro mais antigo, sem apagar historico.
+  const candidatos = DB.pedidos_site.filter(p => Number(p.empresa_id || EMPRESA_PADRAO) === Number(empresaId)
+    && integracaoIfood.mesmoPedidoIfood(p, normalizado)
+    && !integracaoIfood.pedidoIfoodConsolidado(p));
+  candidatos.sort((x, y) => String(x.criado_em || x.created_at || x.data || '').localeCompare(String(y.criado_em || y.created_at || y.data || '')));
+  let pedido = candidatos[0] || null;
   const criado = !pedido;
   if (!pedido) {
     pedido = {
@@ -24971,10 +24990,14 @@ function gravarPedidoIfood(empresaId, normalizado, evento) {
     if (matriz) pedido.unidade_id = matriz.id;
     DB.pedidos_site.push(pedido);
   }
-  pedido.ifood_order_id = normalizado.ifood_order_id;
+  pedido.ifood_order_id = normalizado.ifood_order_id || pedido.ifood_order_id || '';
   pedido.ifood_display_id = normalizado.ifood_display_id || pedido.ifood_display_id || '';
   pedido.ifood_merchant_id = normalizado.ifood_merchant_id || pedido.ifood_merchant_id || '';
-  pedido.ifood_status = normalizado.ifood_status;
+  // Status iFood nunca regride; cancelamento/conclusao finais prevalecem.
+  if (!pedido.ifood_status || integracaoIfood.statusIfoodAvanca(pedido.ifood_status, normalizado.ifood_status)
+      || pedido.ifood_status === normalizado.ifood_status) {
+    pedido.ifood_status = normalizado.ifood_status;
+  }
   pedido.cliente_nome = normalizado.cliente_nome;
   pedido.telefone = normalizado.telefone || pedido.telefone || '';
   pedido.email = normalizado.email || pedido.email || '';
@@ -24985,7 +25008,7 @@ function gravarPedidoIfood(empresaId, normalizado, evento) {
   if (normalizado.total > 0) pedido.total = arred2(normalizado.total);
   if (normalizado.pagamento_ifood) pedido.pagamento_ifood = normalizado.pagamento_ifood;
   pedido.atualizado_em = agora();
-  const novoInterno = normalizado.status_interno;
+  const novoInterno = integracaoIfood.statusInternoDoIfood(pedido.ifood_status, pedido.tipo_entrega) || normalizado.status_interno;
   if (novoInterno && novoInterno !== pedido.status) {
     const ordemAtual = integracaoIfood.ORDEM_STATUS_INTERNO[pedido.status] || 0;
     const ordemNova = integracaoIfood.ORDEM_STATUS_INTERNO[novoInterno] || 0;
@@ -25002,6 +25025,8 @@ function gravarPedidoIfood(empresaId, normalizado, evento) {
       pedido.ifood_eventos = pedido.ifood_eventos.slice(-50);
     }
   }
+  integracaoIfood.gravarMetaIfood(pedido, agora());
+  if (candidatos.length > 1) integracaoIfood.consolidarDuplicadosIfood(DB.pedidos_site, empresaId, agora());
   saveDB(['pedidos_site']);
   return { pedido, criado };
 }
@@ -25012,6 +25037,11 @@ function gravarPedidoIfood(empresaId, normalizado, evento) {
 async function processarEventoIfood(empresaId, evento) {
   const orderId = String((evento && evento.orderId) || '');
   if (!orderId) return false;
+  if (evento.id) {
+    const jaProcessado = pedidosIfoodAtivos(empresaId).some(p =>
+      (p.ifood_eventos || []).some(e => String(e.id) === String(evento.id)));
+    if (jaProcessado) return true; // reprocesso: ack, sem duplicar nem dobrar venda
+  }
   const estado = ifoodEstado(empresaId);
   const cliente = clienteIfoodEmpresa(empresaId);
   const pedidoApi = await cliente.consultarPedido(ifoodCredencial(estado), orderId);
@@ -25170,7 +25200,8 @@ app.post('/api/ifood/pedido/acao', async (req, res) => {
   const empresaId = empresaIdDe(req);
   const b = req.body || {};
   const acao = String(b.acao || '').toLowerCase();
-  const pedido = daEmpresa(req, DB.pedidos_site || []).find(p => Number(p.id) === Number(b.pedido_id) && p.origem === 'ifood');
+  pedidosIfoodAtivos(empresaId);
+  const pedido = daEmpresa(req, DB.pedidos_site || []).find(p => String(p.id) === String(b.pedido_id) && p.origem === 'ifood' && !integracaoIfood.pedidoIfoodConsolidado(p));
   if (!pedido) return res.status(404).json({ sucesso: false, erro: 'Pedido iFood não encontrado nesta empresa.' });
   if (!podeOperarUnidade(req.usuario, pedido.unidade_id)) {
     return res.status(403).json({ sucesso: false, erro: 'Você só opera pedidos da sua unidade.' });
@@ -25181,7 +25212,23 @@ app.post('/api/ifood/pedido/acao', async (req, res) => {
   }
   const cliente = clienteIfoodEmpresa(empresaId);
   const credencial = ifoodCredencial(estado);
+  // Status real antes da acao: pedido cancelado/expirado/ja confirmado
+  // nao finge botao util — atualiza o registro e recusa com motivo.
+  async function atualizarStatusRealIfood() {
+    const pedidoApi = await cliente.consultarPedido(credencial, pedido.ifood_order_id);
+    const normalizado = integracaoIfood.normalizarPedidoIfood(pedidoApi, null);
+    if (!normalizado.ifood_order_id) normalizado.ifood_order_id = pedido.ifood_order_id;
+    return gravarPedidoIfood(empresaId, normalizado, null).pedido;
+  }
   try {
+    if (acao !== 'motivos_cancelamento' && pedido.ifood_order_id) {
+      const atualizado = await atualizarStatusRealIfood();
+      const decisao = integracaoIfood.decidirAcaoIfood(atualizado.ifood_status, acao === 'concluir' ? 'concluir' : acao);
+      if (!decisao.ok) {
+        return res.status(409).json({ sucesso: false, pendente: false, codigo: 'ifood_status_final',
+          erro: decisao.erro, status_atual: atualizado.status, ifood_status: atualizado.ifood_status });
+      }
+    }
     if (acao === 'motivos_cancelamento') {
       const motivos = await cliente.motivosCancelamento(credencial, pedido.ifood_order_id);
       return res.json({ sucesso: true, motivos });
@@ -25209,7 +25256,16 @@ app.post('/api/ifood/pedido/acao', async (req, res) => {
     const r = await cliente.acaoPedido(credencial, pedido.ifood_order_id, acao, corpo);
     const rotulos = { confirmar: 'Confirmação', preparar: 'Início de preparo', pronto: 'Pronto para retirada/entrega', despachar: 'Despacho', cancelar: 'Solicitação de cancelamento' };
     res.json({ sucesso: true, aceito: r.aceito, mensagem: rotulos[acao] + ' aceita pelo iFood (HTTP ' + r.status_http + '), aguardando evento de confirmação.' });
-  } catch (e) { return erroIfoodResposta(res, e); }
+  } catch (e) {
+    let atualizado = null;
+    try { if (pedido.ifood_order_id) atualizado = await atualizarStatusRealIfood(); } catch (e2) { /* mantem erro original */ }
+    const status = Number(e && e.status) || 502;
+    return res.status(status).json({ sucesso: false, pendente: status === 409, codigo: (e && e.codigo) || 'ifood_erro',
+      erro: String((e && e.message) || e).slice(0, 700) +
+        (atualizado ? ' Status real atualizado: ' + (atualizado.ifood_status || atualizado.status) + '.' : ''),
+      status_atual: atualizado ? atualizado.status : pedido.status,
+      ifood_status: atualizado ? atualizado.ifood_status : (pedido.ifood_status || null) });
+  }
 });
 // Polling automático a cada 30s só para empresas conectadas de
 // verdade (teste aprovado). Sem credencial/teste, nada chama o iFood.
@@ -26356,7 +26412,8 @@ function consultarRelatorio(req, tipo, f){
         linhas, totais: { quantidade: linhas.length } };
     }
     case 'pedidos-loja': case 'ifood-pedidos': {
-      let lista = daUni(daEmpresa(req, DB.pedidos_site || []));
+      pedidosIfoodAtivos(empresaIdDe(req));
+      let lista = daUni(daEmpresa(req, DB.pedidos_site || [])).filter(p => !integracaoIfood.pedidoIfoodConsolidado(p));
       lista = tipo.id === 'ifood-pedidos' ? lista.filter(p => p.origem === 'ifood') : lista.filter(p => p.origem !== 'ifood');
       lista = filtrarRelatorio(lista, { ...f, periodo: true }, ['data', 'created_at', 'criado_em']);
       const linhas = limite(lista.slice().reverse()).map(p => ({ id: p.id, data: dataRelatorioDe(p, ['data', 'created_at', 'criado_em']), cliente: p.cliente_nome || p.cliente || '', origem: p.origem || 'site', status: p.status || p.ifood_status || '', valor: arred2(Number(p.total || p.valor || 0)), detalhe: p }));

@@ -31,6 +31,10 @@ test('ifood api: pendente honesto, salvar nao conecta, permissoes e webhook', as
   const dash = fs.readFileSync(path.join(RAIZ, 'public', 'dashboard.html'), 'utf8');
   for (const trecho of ['Testar comunicação', 'Sincronizar pedidos agora', 'Salvar credenciais', 'acaoPedidoIfood', 'Aguardando preenchimento'])
     assert.ok(dash.includes(trecho), trecho);
+  // Id UUID do pedido iFood vai entre aspas no onclick (sem aspas o
+  // clique Confirmar quebrava em silencio, pedido 1843).
+  assert.ok(dash.includes("acaoPedidoIfood('${d.id}','confirmar')"), 'confirmar com id entre aspas');
+  assert.ok(!dash.includes("acaoPedidoIfood(${d.id},"), 'nenhuma acao iFood com id sem aspas');
   assert.ok(!dash.includes('taxa_media'), 'taxa inventada fora da tela');
   const srv = fs.readFileSync(path.join(RAIZ, 'server-supabase.js'), 'utf8');
   assert.ok(!srv.includes('taxa_media: 12'), 'taxa inventada fora do servidor');

@@ -90,7 +90,8 @@ function criarClienteIfood(opcoes) {
     if (r.status === 404) return new ErroIfood(`iFood não encontrou o recurso (${contexto}). Confira o Merchant ID.`, 409, 'ifood_nao_encontrado');
     if (r.status === 429) return new ErroIfood('iFood limitou as chamadas agora (429). Aguarde um pouco e tente de novo.', 429, 'ifood_limite');
     if (r.status >= 500) return new ErroIfood(`iFood respondeu erro ${r.status} (${contexto}). Tente de novo em instantes.`, 502, 'ifood_servidor');
-    return new ErroIfood(`iFood recusou (${contexto})${detalhe ? ': ' + detalhe.slice(0, 180) : ''}.`, 409, 'ifood_recusou');
+    const seg = detalheSeguro(r);
+    return new ErroIfood(`iFood recusou (${contexto})${seg ? ': ' + seg : detalhe ? ': ' + detalhe.slice(0, 180) : ''}.`, 409, 'ifood_recusou');
   }
 
   async function obterToken(credencial, forcar) {
@@ -328,7 +329,159 @@ function normalizarPedidoIfood(pedido, evento) {
   };
 }
 
+
+// ---------------------------------------------------------------------------
+// Identidade/deduplicacao do pedido iFood (23/12/2026, pedido 1843).
+// As colunas ifood_* NAO existem em site_pedidos no banco vivo: o motor
+// de persistencia descarta coluna desconhecida ao gravar, entao apos um
+// deploy/restart o registro relido perdia ifood_order_id e o evento
+// CANCELLED criava um SEGUNDO pedido (venda dobrada). A identidade passa
+// a morar tambem em historico (jsonb que persiste), numa entrada
+// IFOOD_META atualizada no lugar; os campos ifood_* seguem em memoria e
+// voltam a persistir se a sql/40 criar as colunas.
+// ---------------------------------------------------------------------------
+function metaIfoodDe(pedido) {
+  const hist = Array.isArray(pedido && pedido.historico) ? pedido.historico : [];
+  return hist.find(h => h && h.passo === 'IFOOD_META') || null;
+}
+function hidratarPedidoIfood(pedido) {
+  if (!pedido || pedido.origem !== 'ifood') return pedido;
+  const meta = metaIfoodDe(pedido);
+  if (meta) {
+    if (!pedido.ifood_order_id && meta.ifood_order_id) pedido.ifood_order_id = meta.ifood_order_id;
+    if (!pedido.ifood_display_id && meta.ifood_display_id) pedido.ifood_display_id = meta.ifood_display_id;
+    if (!pedido.ifood_merchant_id && meta.ifood_merchant_id) pedido.ifood_merchant_id = meta.ifood_merchant_id;
+    if (!pedido.ifood_status && meta.ifood_status) pedido.ifood_status = meta.ifood_status;
+    if (!Array.isArray(pedido.ifood_eventos) && Array.isArray(meta.ifood_eventos)) pedido.ifood_eventos = meta.ifood_eventos;
+    if (!pedido.pagamento_ifood && meta.pagamento_ifood) pedido.pagamento_ifood = meta.pagamento_ifood;
+  }
+  if (!pedido.ifood_display_id && pedido.codigo) pedido.ifood_display_id = texto(pedido.codigo);
+  return pedido;
+}
+function gravarMetaIfood(pedido, emIso) {
+  pedido.historico = Array.isArray(pedido.historico) ? pedido.historico : [];
+  let meta = metaIfoodDe(pedido);
+  if (!meta) { meta = { passo: 'IFOOD_META' }; pedido.historico.push(meta); }
+  meta.ifood_order_id = texto(pedido.ifood_order_id);
+  meta.ifood_display_id = texto(pedido.ifood_display_id);
+  meta.ifood_merchant_id = texto(pedido.ifood_merchant_id);
+  meta.ifood_status = texto(pedido.ifood_status);
+  meta.pagamento_ifood = texto(pedido.pagamento_ifood);
+  meta.ifood_eventos = (Array.isArray(pedido.ifood_eventos) ? pedido.ifood_eventos : []).slice(-50);
+  meta.em = emIso || meta.em || null;
+  return meta;
+}
+function pedidoIfoodConsolidado(pedido) {
+  const hist = Array.isArray(pedido && pedido.historico) ? pedido.historico : [];
+  return hist.some(h => h && h.passo === 'DUPLICADO_IFOOD_CONSOLIDADO');
+}
+// Mesmo pedido? Chave forte: ifood_order_id (campo ou meta). Legado sem
+// id gravado (pre-correcao, relido do banco): displayId + instante de
+// criacao no iFood + total iguais — displayId sozinho repete entre dias.
+function mesmoPedidoIfood(pedido, normalizado) {
+  if (!pedido || pedido.origem !== 'ifood' || !normalizado) return false;
+  hidratarPedidoIfood(pedido);
+  const idNovo = texto(normalizado.ifood_order_id);
+  if (idNovo && texto(pedido.ifood_order_id) === idNovo) return true;
+  if (pedido.ifood_order_id) return false; // id conhecido e diferente: outro pedido
+  const display = texto(normalizado.ifood_display_id);
+  if (!display || texto(pedido.ifood_display_id || pedido.codigo) !== display) return false;
+  const criadoNovo = texto(normalizado.criado_em_ifood);
+  const criadoVelho = texto(pedido.data);
+  const mesmoInstante = criadoNovo && criadoVelho &&
+    Math.abs(Date.parse(criadoNovo) - Date.parse(criadoVelho)) < 1000;
+  const mesmoTotal = Math.abs(numero(pedido.total) - numero(normalizado.total)) < 0.005;
+  return !!(mesmoInstante && mesmoTotal);
+}
+function chaveGrupoIfood(pedido) {
+  hidratarPedidoIfood(pedido);
+  if (pedido.ifood_order_id) return 'id:' + texto(pedido.ifood_order_id);
+  const display = texto(pedido.ifood_display_id || pedido.codigo);
+  if (display && pedido.data) return 'legado:' + display + '|' + texto(pedido.data).slice(0, 19) + '|' + numero(pedido.total).toFixed(2);
+  return null;
+}
+const STATUS_IFOOD_FINAL = ['CANCELLED', 'CONCLUDED'];
+function ordemStatusIfood(status) {
+  const mapa = { PLACED: 1, CONFIRMED: 2, PREPARATION_STARTED: 3, READY_TO_PICKUP: 4, DISPATCHED: 5, CONCLUDED: 6, CANCELLED: 99 };
+  return mapa[texto(status).toUpperCase()] || 0;
+}
+// Status novo pode substituir o atual? Nunca regride; final prevalece
+// sobre nao-final; entre finais, o primeiro final fica (contradicao nao
+// reescreve historia).
+function statusIfoodAvanca(atual, novo) {
+  const a = texto(atual).toUpperCase(), n = texto(novo).toUpperCase();
+  if (!n || n === a) return false;
+  if (STATUS_IFOOD_FINAL.includes(a)) return false;
+  if (STATUS_IFOOD_FINAL.includes(n)) return true;
+  return ordemStatusIfood(n) >= ordemStatusIfood(a);
+}
+// Consolida duplicados ja gravados de UMA empresa: mantem o registro
+// mais antigo como principal (recebe status final/eventos dos outros),
+// marca os demais DUPLICADO_IFOOD_CONSOLIDADO no historico (persiste,
+// nada e apagado) para sairem de lista/contagem/venda.
+function consolidarDuplicadosIfood(lista, empresaId, emIso) {
+  // Agrupa por identidade: mesmo id, ou legado sem id casando com o
+  // registro que tem id (display+instante+total) — chave simples nao
+  // junta os dois lados do duplicado 1843.
+  const candidatos = (lista || []).filter(p => p && p.origem === 'ifood' && Number(p.empresa_id || 0) === Number(empresaId));
+  const grupos = [];
+  for (const p of candidatos) {
+    hidratarPedidoIfood(p);
+    const norm = { ifood_order_id: p.ifood_order_id || '', ifood_display_id: p.ifood_display_id || p.codigo || '',
+      total: p.total, criado_em_ifood: p.data };
+    let grupo = grupos.find(g => g.some(q => mesmoPedidoIfood(q, norm) ||
+      mesmoPedidoIfood(p, { ifood_order_id: q.ifood_order_id || '', ifood_display_id: q.ifood_display_id || q.codigo || '', total: q.total, criado_em_ifood: q.data })));
+    if (!grupo) { grupo = []; grupos.push(grupo); }
+    grupo.push(p);
+  }
+  let consolidados = 0;
+  for (const grupo of grupos) {
+    if (grupo.length < 2) continue;
+    grupo.sort((x, y) => String(x.criado_em || x.created_at || x.data || '').localeCompare(String(y.criado_em || y.created_at || y.data || '')));
+    const principal = grupo[0];
+    hidratarPedidoIfood(principal);
+    for (const dup of grupo.slice(1)) {
+      hidratarPedidoIfood(dup);
+      if (!principal.ifood_order_id && dup.ifood_order_id) principal.ifood_order_id = dup.ifood_order_id;
+      if (!principal.ifood_merchant_id && dup.ifood_merchant_id) principal.ifood_merchant_id = dup.ifood_merchant_id;
+      if (statusIfoodAvanca(principal.ifood_status, dup.ifood_status)) {
+        principal.ifood_status = dup.ifood_status;
+        const interno = statusInternoDoIfood(dup.ifood_status, principal.tipo_entrega);
+        if (interno) principal.status = interno;
+      }
+      const eventos = new Map((principal.ifood_eventos || []).map(e => [String(e.id), e]));
+      for (const e of dup.ifood_eventos || []) if (!eventos.has(String(e.id))) eventos.set(String(e.id), e);
+      principal.ifood_eventos = [...eventos.values()].slice(-50);
+      if (!pedidoIfoodConsolidado(dup)) {
+        dup.historico = Array.isArray(dup.historico) ? dup.historico : [];
+        dup.historico.push({ passo: 'DUPLICADO_IFOOD_CONSOLIDADO', em: emIso || null, consolidado_em_id: String(principal.id) });
+        consolidados++;
+      }
+    }
+    gravarMetaIfood(principal, emIso);
+  }
+  return consolidados;
+}
+// Acao x status real: confirmar so PLACED, preparar so CONFIRMED etc.
+// Final/errado = recusa honesta com motivo, sem chamar a acao no iFood.
+const ACAO_EXIGE_STATUS = {
+  confirmar: ['PLACED'], preparar: ['CONFIRMED'], pronto: ['PREPARATION_STARTED'],
+  despachar: ['READY_TO_PICKUP'], cancelar: ['PLACED', 'CONFIRMED', 'PREPARATION_STARTED'],
+  concluir: ['READY_TO_PICKUP', 'DISPATCHED'], concluir_codigo: ['READY_TO_PICKUP', 'DISPATCHED']
+};
+function decidirAcaoIfood(statusAtual, acao) {
+  const st = texto(statusAtual).toUpperCase() || 'PLACED';
+  const exige = ACAO_EXIGE_STATUS[texto(acao).toLowerCase()];
+  if (!exige) return { ok: true };
+  if (exige.includes(st)) return { ok: true };
+  const rotulo = { CANCELLED: 'cancelado', CONCLUDED: 'concluído', PLACED: 'aguardando confirmação', CONFIRMED: 'já confirmado', PREPARATION_STARTED: 'em preparo', READY_TO_PICKUP: 'pronto', DISPATCHED: 'despachado' }[st] || st;
+  return { ok: false, status_atual: st,
+    erro: 'Pedido iFood está ' + rotulo + ' (' + st + ') no iFood — esta ação não cabe mais. Status atualizado na tela; nada foi enviado.' };
+}
+
 module.exports = {
   BASE_OFICIAL, ErroIfood, criarClienteIfood, assinaturaWebhookValida,
-  statusIfoodDoEvento, statusInternoDoIfood, ORDEM_STATUS_INTERNO, normalizarPedidoIfood
+  statusIfoodDoEvento, statusInternoDoIfood, ORDEM_STATUS_INTERNO, normalizarPedidoIfood,
+  metaIfoodDe, hidratarPedidoIfood, gravarMetaIfood, pedidoIfoodConsolidado,
+  mesmoPedidoIfood, consolidarDuplicadosIfood, statusIfoodAvanca, decidirAcaoIfood
 };
