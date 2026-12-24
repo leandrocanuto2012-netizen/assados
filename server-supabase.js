@@ -26922,21 +26922,50 @@ app.get('/api/usuario/painel-prefs', (req, res) => {
 app.post('/api/usuario/painel-prefs', (req, res) => {
   const matricula = String((req.usuario && req.usuario.matricula) || '').trim().toUpperCase();
   if (!matricula) return res.status(400).json({ sucesso: false, erro: 'Matrícula não informada.' });
-  // Atalhos do painel: listas de ids (vazia = excluir todos, válido);
-  // tipo errado é recusado sem gravar nada.
+  // Atalhos do painel: listas de ids (vazia = excluir todos, válido;
+  // null = restaurar o padrão do cargo/segmento); tipo errado é
+  // recusado sem gravar nada.
   for (const campo of ['atalhos_ordem', 'atalhos_visiveis']) {
-    if (req.body[campo] !== undefined && (!Array.isArray(req.body[campo]) || req.body[campo].length > 300 || req.body[campo].some(v => typeof v !== 'string' || !v.trim() || v.length > 80))) {
+    if (req.body[campo] !== undefined && req.body[campo] !== null && (!Array.isArray(req.body[campo]) || req.body[campo].length > 300 || req.body[campo].some(v => typeof v !== 'string' || !v.trim() || v.length > 80))) {
       return res.status(400).json({ sucesso: false, erro: 'Lista de atalhos inválida.' });
     }
   }
+  // Regra Leandro 23/12/2026: gerente e demais usuários montam o
+  // próprio painel; o ADMINISTRADOR fica sempre com o padrão nosso —
+  // preferência pessoal nunca esconde tile do dashboard do ADM.
+  const ehAdmPainel = permissoes.ehAdminTotal(req.usuario) || (req.usuario && req.usuario.master === true);
+  if (ehAdmPainel && (req.body.atalhos_visiveis !== undefined || req.body.atalhos_ordem !== undefined)) {
+    return res.status(403).json({ sucesso: false, erro: 'O administrador usa o dashboard padrão do sistema; a montagem pessoal do painel é dos demais usuários.' });
+  }
+  // Configurar o painel nunca libera função: id fora da permissão do
+  // cargo/perfil é descartado no servidor (não só escondido na tela),
+  // duplicado entra uma vez. Extras do Microsoft 365 são links
+  // externos sem módulo no ERP; Relatórios segue a mesma lista de
+  // papéis da guia Relatórios no front.
+  const limparAtalhosPainel = (lista) => {
+    if (!Array.isArray(lista)) return lista;
+    const permitidos = permissoes.modulosDoUsuario(req.usuario, DB.perfis_permissao || []);
+    const extras = new Set(['excel', 'word', 'outlook']);
+    const papel = String((req.usuario && req.usuario.role) || '').trim().toLowerCase();
+    const papeisRelatorios = ['financeiro','rh','supervisor','gerente','gerente-locacao','vendedor','caixa','atendente','producao','produção','operador-logistico','conferente','encarregado-logistica','motorista','tesoureiro-igreja','sindico','administrador-condominio','pastor'];
+    if (papeisRelatorios.includes(papel) || Number((req.usuario && req.usuario.nivel_permissao) || 0) >= 5) extras.add('relatorios');
+    const vistos = new Set(); const saida = [];
+    for (const bruto of lista) {
+      const id = String(bruto).trim();
+      if (!id || vistos.has(id)) continue;
+      if (permitidos !== null && !permitidos.has(id) && !extras.has(id)) continue;
+      vistos.add(id); saida.push(id);
+    }
+    return saida;
+  };
   if (req.body.tela_atual !== undefined && req.body.tela_atual !== null && typeof req.body.tela_atual !== 'string') {
     return res.status(400).json({ sucesso: false, erro: 'Tela atual inválida.' });
   }
   if (!DB.usuario_painel_prefs) return res.status(500).json({ sucesso: false, erro: 'Preferências do painel ainda não ativadas neste servidor. Avise o suporte da plataforma.' });
   let row = daEmpresa(req, DB.usuario_painel_prefs || []).find(r => String(r.matricula||'').toUpperCase() === matricula);
   if (!row){ row = { matricula, funcionario_id: (req.usuario && req.usuario.id) || null, atalhos_ordem: [], atalhos_visiveis: null, fundo_cor: null, fundo_imagem: null, meeting_posicao: {}, tela_atual: null, atualizado_em: agora() }; DB.usuario_painel_prefs.push(carimbarEmpresa(req, row)); }
-  if (req.body.atalhos_ordem !== undefined) row.atalhos_ordem = req.body.atalhos_ordem;
-  if (req.body.atalhos_visiveis !== undefined) row.atalhos_visiveis = req.body.atalhos_visiveis;
+  if (req.body.atalhos_ordem !== undefined) row.atalhos_ordem = req.body.atalhos_ordem === null ? [] : limparAtalhosPainel(req.body.atalhos_ordem);
+  if (req.body.atalhos_visiveis !== undefined) row.atalhos_visiveis = req.body.atalhos_visiveis === null ? null : limparAtalhosPainel(req.body.atalhos_visiveis);
   if (req.body.fundo_cor !== undefined) row.fundo_cor = req.body.fundo_cor;
   if (req.body.fundo_imagem !== undefined) row.fundo_imagem = req.body.fundo_imagem;
   if (req.body.meeting_posicao !== undefined) row.meeting_posicao = req.body.meeting_posicao;

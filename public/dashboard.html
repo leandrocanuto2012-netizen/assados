@@ -3755,7 +3755,7 @@ function nomeAtalhoPainel(t){
   return item?item.textContent.replace(/\s+/g,' ').trim():t.id;
 }
 function htmlMontarMeuPainel(todos,visiveis){
-  return `<div class="card" style="margin-top:16px"><div class="card-title"><i data-lucide="layout-grid"></i> Montar meu painel — atalhos</div><p class="card-sub" style="margin-top:6px">Escolha os atalhos que aparecem no seu painel. Desmarque para excluir. Só aparecem as telas que o seu perfil permite. Dá para mudar quando quiser em Configurações.</p><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin-top:12px">${todos.map(t=>`<label style="display:flex;align-items:center;gap:7px;font-size:13px"><input type="checkbox" name="atalhoPainel" value="${t.id}"${visiveis.has(t.id)?' checked':''}>${escaparHtmlIntegracao(nomeAtalhoPainel(t))}</label>`).join('')}</div><div class="form-actions"><button class="btn btn-primary" onclick="salvarMontagemPainel()"><i data-lucide="save"></i> Salvar meu painel</button></div></div>`;
+  return `<div class="card" style="margin-top:16px"><div class="card-title"><i data-lucide="layout-grid"></i> Montar meu painel — atalhos</div><p class="card-sub" style="margin-top:6px">Escolha os atalhos que aparecem no seu painel. Desmarque para excluir. Só aparecem as telas que o seu perfil permite. Dá para mudar quando quiser em Configurações.</p><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px 14px;margin-top:12px;align-items:center">${todos.map(t=>`<label style="display:flex;align-items:center;gap:7px;font-size:13px;min-height:34px"><input type="checkbox" name="atalhoPainel" value="${t.id}"${visiveis.has(t.id)?' checked':''}>${escaparHtmlIntegracao(nomeAtalhoPainel(t))}</label>`).join('')}</div><div class="form-actions" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-primary" onclick="salvarMontagemPainel()"><i data-lucide="save"></i> Salvar meu painel</button><button class="btn btn-secondary" onclick="restaurarMontagemPainel()"><i data-lucide="rotate-ccw"></i> Restaurar padrão</button><button class="btn btn-secondary" onclick="cancelarMontagemPainel()">Cancelar</button></div></div>`;
 }
 function htmlPlanoFundoUsuario(fundo){
   return `<div class="card" style="margin-top:16px"><div class="card-title"><i data-lucide="image"></i> Plano de fundo da minha tela</div><div class="form-grid" style="margin-top:12px"><div class="form-group"><label>Cor de fundo</label><input id="fundoCorUsuario" type="color" value="${/^#[0-9a-fA-F]{6}$/.test(fundo.cor||'')?fundo.cor:'#ffffff'}" style="height:38px;width:100%;padding:2px"></div><div class="form-group"><label>Imagem de fundo (URL, opcional)</label><input id="fundoImagemUsuario" placeholder="https://.../imagem.jpg" value="${escaparHtmlIntegracao(fundo.imagem||'')}"></div></div><div class="form-actions"><button class="btn btn-primary" onclick="salvarFundoUsuario()"><i data-lucide="save"></i> Aplicar fundo</button><button class="btn btn-secondary" onclick="restaurarFundoUsuario()">Restaurar padrão</button></div></div>`;
@@ -3806,11 +3806,12 @@ async function renderDashboardPerfil(){
       return `<a class="app-tile" draggable="true" data-atalho="${t.id}" href="${t.url}" target="_blank" rel="noopener" style="text-decoration:none;color:inherit"><div class="app-tile-icon" style="background:${t.cor}"><i data-lucide="${t.icone}"></i></div><div><div class="app-tile-name">${t.nome}</div></div></a>`;
     }
     const dados=MODULOS_PERMISSAO_UI.find(item=>item[0]===id);
-    return dados?`<div class="app-tile" draggable="true" data-atalho="${id}" onclick="showView('${id}')"><div class="app-tile-icon" style="background:#0d9488"><i data-lucide="${icones[id]||'layout-grid'}"></i></div><div><div class="app-tile-name">${dados[1]}</div></div></div>`:'';
+    const nomeTile=dados?dados[1]:nomeAtalhoPainel(t);
+    return `<div class="app-tile" draggable="true" data-atalho="${id}" onclick="showView('${id}')"><div class="app-tile-icon" style="background:#0d9488"><i data-lucide="${icones[id]||'layout-grid'}"></i></div><div><div class="app-tile-name">${escaparHtmlIntegracao(nomeTile)}</div></div></div>`;
   };
   /* Tela inicial só com os ícones (regra Leandro 21/12): editar
      atalhos e plano de fundo fica em Configurações. */
-  document.getElementById('content').innerHTML=`<div id="painelUsuario" style="${estiloFundo}border-radius:12px;padding:6px"><h1 class="page-title">Olá, ${escaparHtmlIntegracao((currentUser?.nome||'').split(' ')[0])}!</h1><p class="page-sub">Acessos disponíveis para o perfil ${escaparHtmlIntegracao(perfil?.nome)}. Arraste os ícones para reorganizar.</p><div class="app-grid" id="atalhosUsuario">${ordenados.map(tileHtml).join('')}</div></div>`;
+  document.getElementById('content').innerHTML=`<div id="painelUsuario" style="${estiloFundo}border-radius:12px;padding:6px"><div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap"><div><h1 class="page-title">Olá, ${escaparHtmlIntegracao((currentUser?.nome||'').split(' ')[0])}!</h1><p class="page-sub">Seu painel, do seu jeito — só os atalhos que você escolheu. Arraste os ícones para reorganizar.</p></div><button class="btn btn-secondary" onclick="showView('configuracoes')"><i data-lucide="layout-grid"></i> Montar meu painel</button></div>${ordenados.length?`<div class="app-grid" id="atalhosUsuario">${ordenados.map(tileHtml).join('')}</div>`:`<div class="card" style="margin-top:16px"><div class="card-title">Nenhum atalho no seu painel</div><p class="card-sub" style="margin-top:6px">Você desmarcou todos os atalhos. Escolha os que quer ver ou restaure o padrão do seu cargo.</p><div class="form-actions"><button class="btn btn-primary" onclick="showView('configuracoes')"><i data-lucide="layout-grid"></i> Montar meu painel</button></div></div><div class="app-grid" id="atalhosUsuario"></div>`}</div>`;
   /* arrastar os ícones para reorganizar — a ordem é salva por usuário */
   const grade=document.getElementById('atalhosUsuario');
   let arrastado=null;
@@ -3858,6 +3859,20 @@ async function salvarMontagemPainel(){
      escolha do usuário fica na tela para tentar de novo. */
   if(!r || r.erro){ toast('Não consegui salvar o painel.' + (r && r.erro ? ' ' + r.erro : ''), 'error'); return; }
   toast('Painel salvo.');
+  if(currentView==='configuracoes') renderConfiguracoes(); else renderDashboardPerfil();
+}
+/* Restaurar padrão (Leandro 23/12/2026): volta aos atalhos padrão do
+   cargo/segmento — atalhos_visiveis null no servidor, sem escolha
+   pessoal. Só confirma depois da gravação confirmada. */
+async function restaurarMontagemPainel(){
+  const r=await salvarPrefsPainelUsuario({atalhos_visiveis: null, atalhos_ordem: null});
+  if(!r || r.erro){ toast('Não consegui restaurar o padrão.' + (r && r.erro ? ' ' + r.erro : ''), 'error'); return; }
+  toast('Painel restaurado para o padrão do seu cargo.');
+  if(currentView==='configuracoes') renderConfiguracoes(); else renderDashboardPerfil();
+}
+/* Cancelar: descarta as marcações da tela sem gravar nada. */
+function cancelarMontagemPainel(){
+  toast('Alterações descartadas.');
   if(currentView==='configuracoes') renderConfiguracoes(); else renderDashboardPerfil();
 }
 function renderPdvUsuario(){
@@ -4235,10 +4250,11 @@ async function carregarPrefsPainelUsuario(){
     const u = currentUser || (typeof usuarioLocal==='function' ? usuarioLocal() : null);
     const matricula = (u && (u.matricula||u.id)) || '';
     if(!matricula) return null;
-    if(_prefsPainelCache && _prefsPainelCache._matricula === matricula) return _prefsPainelCache;
+    const chaveCache = String((u && u.empresa_id) || '') + ':' + matricula;
+    if(_prefsPainelCache && _prefsPainelCache._matricula === chaveCache) return _prefsPainelCache;
     const r = await apiGET('/api/usuario/painel-prefs?matricula=' + encodeURIComponent(matricula));
     const prefs = (r && r.prefs) || null;
-    if(prefs){ prefs._matricula = matricula; _prefsPainelCache = prefs; }
+    if(prefs){ prefs._matricula = chaveCache; _prefsPainelCache = prefs; }
     return prefs;
   }catch(e){ return null; }
 }
@@ -4248,7 +4264,7 @@ async function salvarPrefsPainelUsuario(campos){
     const matricula = (u && (u.matricula||u.id)) || '';
     if(!matricula) return null;
     const r = await apiPOST('/api/usuario/painel-prefs', {matricula, ...campos});
-    if(r && r.prefs){ r.prefs._matricula = matricula; _prefsPainelCache = r.prefs; }
+    if(r && r.prefs){ r.prefs._matricula = String((u && u.empresa_id) || '') + ':' + matricula; _prefsPainelCache = r.prefs; }
     return r;
   }catch(e){ return null; }
 }
@@ -4349,7 +4365,10 @@ async function renderDashboardERP(){
   lucide.createIcons();
   aplicarFiltroSegmentoMenu();
   carregarPrefsPainelUsuario().then(prefs=>{
-    if(Array.isArray(prefs?.atalhos_visiveis)){
+    /* Administrador fica com o padrão nosso (Leandro 23/12/2026):
+       montagem pessoal de painel é dos demais usuários e nunca
+       esconde tile do dashboard do ADM/master. */
+    if(!ehAdminAtual() && !(currentUser && currentUser.master) && Array.isArray(prefs?.atalhos_visiveis)){
       const vis=new Set(prefs.atalhos_visiveis);
       document.querySelectorAll('.app-tile[data-modulo]').forEach(el=>{ if(!vis.has(el.dataset.modulo)) el.style.display='none'; });
     }
