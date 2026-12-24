@@ -133,8 +133,11 @@ function criarClienteIfood(opcoes) {
   function detalheSeguro(r) {
     const d = (r && r.dados) || {};
     const partes = [];
-    const codigo = texto(d.code || d.error || d.errorCode);
-    const mensagem = texto(d.message || d.error_description || (d.details && d.details[0] && d.details[0].message));
+    const brutoCodigo = d.code || d.error || d.errorCode;
+    const codigo = texto(brutoCodigo && typeof brutoCodigo === 'object' ? (brutoCodigo.code || brutoCodigo.error) : brutoCodigo);
+    const mensagem = texto(d.message || d.error_description ||
+      (brutoCodigo && typeof brutoCodigo === 'object' && brutoCodigo.message) ||
+      (d.details && d.details[0] && d.details[0].message));
     if (codigo) partes.push('código ' + codigo.slice(0, 40));
     if (mensagem) partes.push(mensagem.slice(0, 140));
     if (Array.isArray(d.unauthorizedMerchants) && d.unauthorizedMerchants.length)
@@ -174,21 +177,33 @@ function criarClienteIfood(opcoes) {
       } else {
         diag.push('lista de merchants: HTTP ' + lista.status + (detalheSeguro(lista) ? ' (' + detalheSeguro(lista) + ')' : ''));
       }
-      const achado = merchants.find(m => texto(m && m.id) === merchantId);
+      let achado = merchants.find(m => texto(m && m.id) === merchantId);
+      let merchantCorrigidoDe = null;
+      if (!achado && merchants.length === 1 && texto(merchants[0] && merchants[0].id)) {
+        // Token enxerga um unico merchant e o UUID configurado diverge
+        // dele (copia do portal x id real da API): adota o id real da
+        // lista, que e o unico acesso provado deste app, e relata.
+        merchantCorrigidoDe = merchantId;
+        achado = merchants[0];
+        diag.push('Merchant UUID configurado ' + mascararId(merchantCorrigidoDe) +
+          ' diverge do unico vinculado ' + mascararId(achado.id) + '; adotado o id real da lista');
+      }
+      const merchantEfetivo = achado ? texto(achado.id) : merchantId;
       let statusLoja = null;
-      const st = await chamar(credencial, 'GET', '/merchant/v1.0/merchants/' + encodeURIComponent(merchantId) + '/status', {});
+      const st = await chamar(credencial, 'GET', '/merchant/v1.0/merchants/' + encodeURIComponent(merchantEfetivo) + '/status', {});
       if (st.status >= 200 && st.status < 300) {
         statusLoja = st.dados && (st.dados.state || st.dados.status) ? texto(st.dados.state || st.dados.status) : 'OK';
       } else {
         diag.push('status do merchant: HTTP ' + st.status + (detalheSeguro(st) ? ' (' + detalheSeguro(st) + ')' : ''));
       }
       if (achado || statusLoja) {
-        return { merchant_id: merchantId, merchant_nome: achado ? texto(achado.name) : '', status_loja: statusLoja,
+        return { merchant_id: merchantEfetivo, merchant_corrigido_de: merchantCorrigidoDe,
+          merchant_nome: achado ? texto(achado.name) : '', status_loja: statusLoja,
           merchants_vinculados: merchants.length, prova: achado ? 'lista_merchants' : 'status_merchant', diagnostico: diag.join(' · ') };
       }
-      const poll = await pollingBruto(credencial);
+      const poll = await pollingBruto(Object.assign({}, credencial, { merchant_id: merchantEfetivo }));
       if (poll.status === 200 || poll.status === 204) {
-        return { merchant_id: merchantId, merchant_nome: '', status_loja: null,
+        return { merchant_id: merchantEfetivo, merchant_corrigido_de: merchantCorrigidoDe, merchant_nome: '', status_loja: null,
           merchants_vinculados: merchants.length, prova: 'polling_eventos',
           diagnostico: diag.join(' · ') + ' · polling de eventos do merchant: HTTP ' + poll.status };
       }

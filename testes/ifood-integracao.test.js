@@ -53,14 +53,14 @@ test('ifood mock: testar comunicacao autentica e confirma merchant vinculado', a
 test('ifood mock: merchant sem vinculo nao conecta', async () => {
   const transporte = async ({ caminho }) => {
     if (caminho.includes('oauth')) return { status: 200, dados: { accessToken: 't', expiresIn: 60 } };
-    if (caminho.startsWith('/merchant/v1.0/merchants?')) return { status: 200, dados: [{ id: 'outro-merchant-1234', name: 'Outra' }] };
+    if (caminho.startsWith('/merchant/v1.0/merchants?')) return { status: 200, dados: [{ id: 'outro-merchant-1234', name: 'Outra' }, { id: 'segundo-merchant-5678', name: 'Segunda' }] };
     if (caminho.startsWith('/events/v1.0/events:polling')) return { status: 403, dados: { unauthorizedMerchants: ['merchant-teste'] } };
     return { status: 403, dados: { code: '403', message: 'Forbidden' } };
   };
   const cliente = ifood.criarClienteIfood({ transporte });
   await assert.rejects(() => cliente.testarComunicacao(CRED), e => {
     assert.match(e.message, /não provou acesso ao merchant/);
-    assert.match(e.message, /lista de merchants: 1 vinculado/);
+    assert.match(e.message, /lista de merchants: 2 vinculado/);
     assert.match(e.message, /status do merchant: HTTP 403/);
     assert.match(e.message, /polling de eventos do merchant: HTTP 403/);
     assert.ok(!e.message.includes('secret-teste'));
@@ -155,4 +155,23 @@ test('ifood mock: polling 204 vira lista vazia e 200 com events desembrulha', as
   assert.deepEqual(await cliente.pollingEventos(CRED), []);
   const ev = await cliente.pollingEventos(CRED);
   assert.equal(ev[0].id, 'evt-9');
+});
+test('ifood mock sandbox: UUID divergente adota unico merchant vinculado', async () => {
+  const chamadas = [];
+  const transporte = async ({ caminho, headers }) => {
+    chamadas.push(caminho);
+    if (caminho.includes('oauth')) return { status: 200, dados: { accessToken: 't', expiresIn: 60 } };
+    if (caminho.startsWith('/merchant/v1.0/merchants?'))
+      return { status: 200, dados: [{ id: '83125a24-e0ee-4b5c-be71-0d5bd126640a', name: 'Teste - lcadvisory' }] };
+    if (caminho.endsWith('/status')) return { status: 403, dados: { code: { code: 'FORBIDDEN', message: 'sem modulo merchant' } } };
+    return { status: 404, dados: {} };
+  };
+  const cliente = ifood.criarClienteIfood({ transporte });
+  const r = await cliente.testarComunicacao({ ...CRED, merchant_id: '83125a24-e0ee-4b5c-be71-0d5bd12640a0' });
+  assert.equal(r.merchant_id, '83125a24-e0ee-4b5c-be71-0d5bd126640a');
+  assert.equal(r.merchant_corrigido_de, '83125a24-e0ee-4b5c-be71-0d5bd12640a0');
+  assert.equal(r.merchant_nome, 'Teste - lcadvisory');
+  assert.equal(r.prova, 'lista_merchants');
+  assert.ok(chamadas.some(c => c.includes('0d5bd126640a/status')), 'status usa id real');
+  assert.ok(!r.diagnostico.includes('[object Object]'));
 });

@@ -25121,6 +25121,10 @@ app.post('/api/ifood/testar', async (req, res) => {
     novo.teste = { ok: true, em: agora(), prova: r.prova || '', diagnostico: String(r.diagnostico || '').slice(0, 500),
       mensagem: 'iFood respondeu e provou acesso ao merchant ' + r.merchant_id + (r.merchant_nome ? ' (' + r.merchant_nome + ')' : '') +
         (r.prova === 'polling_eventos' ? ' pelo polling de eventos (loja de teste pode não vir na lista/status sem módulo merchant).' : ' vinculado ao app.') };
+    if (r.merchant_id && String(r.merchant_id) !== String(novo.merchant_id || '')) {
+      novo.teste.mensagem += ' Merchant UUID corrigido para o id real vinculado ao app (' + r.merchant_id + ').';
+      novo.merchant_id = r.merchant_id;
+    }
     novo.merchant_nome = r.merchant_nome || novo.merchant_nome || '';
     novo.status_loja = r.status_loja || null;
     salvarIfoodEstado(empresaId, novo);
