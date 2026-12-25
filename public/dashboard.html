@@ -2286,7 +2286,7 @@ const SEGMENTOS_PADRAO = ['acougue', 'mercearia'];
 /* Padrao pertinente por segmento (regra do dono 2026-12-17): catalogo
    completo aparece para selecionar; pre-marcado so o pertinente;
    fora do padrao so com liberacao do ADM/master. */
-const _GESTAO=['dashboard','configuracoes','clientes','crm','funcionarios','ponto','contas','tesouraria','tesouraria-bancos','financeiro','fluxo-caixa','agenda','meeting','post-its','calculadora','pedidos-site','bot-config','bot-celular','ia-vendas','meta-ia','integracoes','uber','seguranca','unidades','carteira','financeiro-integracoes','conciliacao','boletos','notas-fiscais','notas','relatorios'];
+const _GESTAO=['dashboard','configuracoes','clientes','crm','funcionarios','ponto','contas','tesouraria','tesouraria-bancos','financeiro','fluxo-caixa','agenda','meeting','pedidos-site','bot-config','bot-celular','ia-vendas','meta-ia','integracoes','carteira','financeiro-integracoes','conciliacao','boletos','notas-fiscais','notas','relatorios']; /* menu limpo todos segmentos (Leandro 24/12): sem post-its/calculadora/seguranca/unidades/uber genericos */
 /* 'fornecedores' no padrao: dependencia de estoque/compras/cond-contratos
    (sem ele o servidor derrubava estoque e os tipicos do segmento). */
 /* Escola (Leandro 24/12): menu do ADM so com o que a escola usa —
@@ -2310,10 +2310,10 @@ const MODULOS_PADRAO_SEGMENTO = {
   eletronicos:[..._COMERCIO,'ordens-servico','estoque-wms','ele-serie-garantia','ele-assistencia'],
   moveis:[..._COMERCIO,'pedidos','ordens-servico','mov-entregas-montagem','mov-projetos'],
   pizzaria:[..._COMERCIO,'comandas','comandas-mesas','pedidos','ifood','fichas-tecnicas','producao','eventos','piz-sabores','piz-entregadores'],
-  hospital:[..._GESTAO,'estoque-wms','ordens-servico','patrimonio','compras','estoque','fornecedores','hosp-prontuario','hosp-leitos','hosp-agenda'],
+  hospital:[..._GESTAO.filter(m=>!['clientes','crm'].includes(m)),'estoque-wms','ordens-servico','patrimonio','compras','estoque','fornecedores','hosp-prontuario','hosp-leitos','hosp-agenda'],
   seguranca_corporativa:_SEG,
-  igrejas:[..._GESTAO,'ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio','eventos','patrimonio'],
-  condominios:[..._GESTAO,'cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos','patrimonio','boletos','notas-fiscais','compras','fornecedores','estoque','vendas','checklists'],
+  igrejas:[..._GESTAO.filter(m=>!['clientes','crm'].includes(m)),'ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio','eventos','patrimonio'],
+  condominios:[..._GESTAO.filter(m=>!['clientes','crm'].includes(m)),'cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos','patrimonio','boletos','notas-fiscais','compras','fornecedores','estoque','checklists'],
   imobiliaria:[..._GESTAO,'imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes','corretores','clientes-crm','crm_leads','boletos','patrimonio','imoveis'],
   logistica_armazens:[..._GESTAO,'caixa','pdv','estoque','estoque-wms','compras','fornecedores','clientes-crm','crm_leads','patrimonio','boletos','notas-fiscais','vendas','transporte','logistica','frota','protocolo-entregas','checklists','chamados','logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida','logarm-faturamento-cliente'],
   educacao:[..._ESCOLA,...['edu-diretoria','edu-configuracao','edu-matriculas','edu-alunos','edu-responsaveis','edu-turmas','edu-grade','edu-calendario','edu-documentos','edu-ocorrencias','edu-professor','edu-frequencia','edu-notas','edu-comunicacao','edu-conteudos','edu-biblioteca','edu-orientacao','edu-laboratorios','edu-aulas-diferenciadas','edu-merenda','edu-transporte','edu-mensalidades','edu-bolsas','edu-prestacao-contas','edu-area-aluno','edu-area-pais','edu-agenda-infantil','edu-censo']],
@@ -2505,6 +2505,33 @@ const TELAS_SEMPRE_VISIVEIS = ['dashboard', 'configuracoes', 'permissoes', 'assi
   'acesso-remoto', 'conector-ia', 'gerente',
   'minha-avaliacao', 'termometro-lideranca', 'consultas-usuario'];
 const MODULOS_PERMITIDOS_EDUCACAO = new Set([..._ESCOLA.filter(m=>!['pedidos-site','carteira'].includes(m)), ...['edu-diretoria','edu-configuracao','edu-matriculas','edu-alunos','edu-responsaveis','edu-turmas','edu-grade','edu-calendario','edu-documentos','edu-ocorrencias','edu-professor','edu-frequencia','edu-notas','edu-comunicacao','edu-conteudos','edu-biblioteca','edu-orientacao','edu-laboratorios','edu-aulas-diferenciadas','edu-merenda','edu-transporte','edu-mensalidades','edu-bolsas','edu-prestacao-contas','edu-area-aluno','edu-area-pais','edu-agenda-infantil','edu-censo'], 'educacao','permissoes','assinatura','notificacoes','dois-fatores','site-config','produtos','cargos','ferias','holerites','rescisao','documentos-rh','rh-folha','funcionarios_completo','autorizacoes','gestao-sap','auditoria','conector-ia']);
+
+/* Menu limpo/reorganizado TODOS segmentos (Leandro 24/12, padrao
+   Educacao): ADM ve so o pertinente a vida do segmento; selecao
+   antiga nao ressuscita lixo generico nem de outro segmento.
+   Empresa 1 (Casa de Assados) e Educacao: comportamento de hoje. */
+const _SUBVIEWS_SEGMENTO=['permissoes','assinatura','notificacoes','dois-fatores','grupo-empresas','plataforma-empresas','conector-ia','autorizacoes','gestao-sap','auditoria','site-config','site-stats','cargos','ferias','holerites','rescisao','documentos-rh','rh-folha','funcionarios_completo','produtos','devolucoes','movimentos','remessas','almoxarifado','caixas-adm','configuracao-pdv','pdv-emergencial','atendimento','site-pedidos','site-clientes','site-eventos'];
+function listaBrancaSegmento(seg){
+  const base=MODULOS_PADRAO_SEGMENTO[seg]||[];
+  const set=new Set([...base,..._SUBVIEWS_SEGMENTO]);
+  if(!base.includes('pedidos-site')){set.delete('site-pedidos');set.delete('site-clientes');set.delete('site-eventos');}
+  if(!['acougue','mercearia','padaria','restaurante','pizzaria','vestuario','farmacia','papelaria','eletronicos','moveis','autopecas','geral'].includes(seg)){set.delete('site-pedidos');set.delete('site-eventos');}
+  if(!base.includes('estoque')){['produtos','devolucoes','movimentos','remessas','almoxarifado'].forEach(m=>set.delete(m));}
+  if(!base.includes('pdv')){['caixas-adm','configuracao-pdv','pdv-emergencial'].forEach(m=>set.delete(m));}
+  return set;
+}
+function reorganizarMenuSegmento(){
+  if(!empresaSegmento||empresaSegmento==='educacao'||!empresaMenuSegmentoTravado()) return;
+  const sidebar=document.querySelector('aside.sidebar')||document.querySelector('.sidebar');
+  if(!sidebar) return;
+  const grupo=nome=>sidebar.querySelector('.menu-group[data-group="'+nome+'"]');
+  const segGrupo={seguranca_corporativa:'seg-corporativa'}[empresaSegmento]||empresaSegmento;
+  const ordem=['dash',segGrupo,'caixa-pdv','vend','loja','prod','est','log','chk','cad','fin','rh','relatorios','gestao','loja-equipe','ferramentas','meeting','ia'];
+  const emblema=sidebar.querySelector('.sidebar-emblem');
+  ordem.forEach(nome=>{const g=grupo(nome); if(g) sidebar.insertBefore(g,emblema);});
+  const vistos=new Set();
+  sidebar.querySelectorAll('.menu-item').forEach(item=>{const v=item.dataset.view; if(vistos.has(v)) item.classList.add('hidden-segmento'); else vistos.add(v);});
+}
 function moduloPermitidoPeloSegmento(view){
   /* Educacao (Leandro 24/12): sem coisa de comercio/segmento alheio no
      menu, mesmo em selecao antiga. Fica escola + gestao pertinente +
@@ -2517,6 +2544,9 @@ function moduloPermitidoPeloSegmento(view){
     if (window._eduTipoEscola === 'publica' && ['edu-mensalidades','edu-bolsas'].includes(view)) return false;
     if (window._eduTipoEscola === 'particular' && view === 'edu-prestacao-contas') return false;
     return MODULOS_PERMITIDOS_EDUCACAO.has(view);
+  }
+  if (empresaSegmento && empresaSegmento!=='educacao' && empresaMenuSegmentoTravado() && !modulosLiberadosMaster.includes(view)) {
+    if (!listaBrancaSegmento(empresaSegmento).has(view)) return false;
   }
   /* Menu pelo segmento vigente: outro segmento some para todos,
      inclusive master visitando e funcionario com permissao antiga. */
@@ -2683,7 +2713,7 @@ function reorganizarMenuEscola(){
   if(window.lucide&&lucide.createIcons) lucide.createIcons();
 }
 function aplicarFiltroSegmentoMenu(){
-  if(empresaSegmento==='educacao') reorganizarMenuEscola();
+  if(empresaSegmento==='educacao') reorganizarMenuEscola(); else reorganizarMenuSegmento();
   document.querySelectorAll('.menu-item').forEach(item => {
     item.classList.toggle('hidden-segmento', !moduloPermitidoPeloSegmento(item.dataset.view));
   });
@@ -2693,7 +2723,7 @@ function aplicarFiltroSegmentoMenu(){
   document.querySelectorAll('[data-modulo]').forEach(el => {
     el.classList.toggle('hidden-segmento', !moduloPermitidoPeloSegmento(el.dataset.modulo));
   });
-  if(empresaSegmento==='educacao'){
+  if(empresaSegmento){
     const vistos=new Set();
     document.querySelectorAll('.menu-item').forEach(item=>{
       const v=item.dataset.view;

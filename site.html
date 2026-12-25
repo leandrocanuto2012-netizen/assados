@@ -388,7 +388,7 @@ function renderProducts(list){
   document.getElementById('prodInfo').textContent = list.length+' produtos do banco';
   if(!list.length){ box.innerHTML='<div class="empty">Nenhum produto no banco. Cadastre produtos no ERP → Cadastros → Produtos e marque para exibir no site.</div>'; return }
   const icone=(!LOJA_PARAM||['acougue','mercearia','padaria','restaurante'].includes(config.segmento))?'🍖':'🛍️';
-  box.innerHTML=list.map(p=>`<div class="product"><div class="image">${p.imagem?`<img src="${esc(p.imagem)}" onerror="this.parentNode.innerHTML='${icone}'">`:icone}</div><div class="pinfo"><span class="category">${esc(p.categoria||'')}</span><h3>${esc(p.nome)}</h3><p>${esc(p.descricao||'')}</p><div class="buy"><span class="price">${money(p.preco||p.preco_venda||0)}</span><button class="btn" onclick="addCart('${p.id}')">Adicionar</button><button class="btn" style="background:#fff;color:var(--accent);border:1px solid var(--line);margin-left:6px" onclick="abrirAvaliacao('${p.id}')">★ Avaliar</button></div></div></div>`).join('');
+  box.innerHTML=list.map(p=>`<div class="product"><div class="image">${p.imagem?`<img src="${esc(p.imagem)}" onerror="this.parentNode.innerHTML='${icone}'">`:icone}</div><div class="pinfo"><span class="category">${esc(p.categoria||'')}</span><h3>${esc(p.nome)}</h3><p>${esc(p.descricao||'')}</p><div class="buy"><span class="price">${money(p.preco||p.preco_venda||0)}</span>${(SITE_SEGMENTO[config.segmento]||{}).servico?'':'<button class="btn" onclick="addCart(\''+p.id+'\')">Adicionar</button>'}<button class="btn" style="background:#fff;color:var(--accent);border:1px solid var(--line);margin-left:6px" onclick="abrirAvaliacao('${p.id}')">★ Avaliar</button></div></div></div>`).join('');
 }
 async function abrirAvaliacao(produtoId){
   const antigo=document.getElementById('avaliacaoOverlay'); if(antigo) antigo.remove();
@@ -621,6 +621,42 @@ function aplicarConfig(){
   if(config.whatsapp) soc.push('<a href="https://wa.me/'+esc(config.whatsapp)+'" target="_blank" rel="noopener">WhatsApp</a>');
   document.getElementById('social').innerHTML=soc.join(' · ');
 }
+/* Site por segmento (Leandro 24/12): area e linguagem certas de cada
+   segmento; servico nao e loja de comida. Empresa 1/sem segmento e
+   Educacao: comportamento de hoje. */
+const SITE_SEGMENTO={
+ acougue:{area:'Minha conta',catalogo:'Cardápio online',titulo:'Cortes e encomendas',hero:'Ver cardápio',consulta:'Consultar encomenda'},
+ mercearia:{area:'Minha conta',catalogo:'Catálogo online',titulo:'Escolha seus produtos',hero:'Ver produtos',consulta:'Consultar pedido'},
+ padaria:{area:'Minha conta',catalogo:'Cardápio online',titulo:'Pães, bolos e encomendas',hero:'Ver cardápio',consulta:'Consultar encomenda'},
+ restaurante:{area:'Minha conta',catalogo:'Cardápio online',titulo:'Escolha seu prato',hero:'Ver cardápio',consulta:'Consultar pedido'},
+ pizzaria:{area:'Minha conta',catalogo:'Cardápio online',titulo:'Escolha sua pizza',hero:'Ver cardápio',consulta:'Consultar pedido'},
+ vestuario:{area:'Minha conta',catalogo:'Catálogo online',titulo:'Novidades e tamanhos',hero:'Ver peças',consulta:'Consultar pedido'},
+ farmacia:{area:'Minha conta',catalogo:'Catálogo online',titulo:'Medicamentos e cuidados',hero:'Ver produtos',consulta:'Consultar pedido'},
+ papelaria:{area:'Minha conta',catalogo:'Catálogo online',titulo:'Papelaria e lista escolar',hero:'Ver produtos',consulta:'Consultar pedido'},
+ eletronicos:{area:'Minha conta',catalogo:'Catálogo online',titulo:'Produtos e assistência',hero:'Ver produtos',consulta:'Consultar pedido'},
+ moveis:{area:'Minha conta',catalogo:'Catálogo online',titulo:'Móveis e decoração',hero:'Ver móveis',consulta:'Consultar pedido'},
+ autopecas:{area:'Área do cliente',catalogo:'Peças e serviços',titulo:'Peças e oficina',hero:'Ver peças e serviços',consulta:'Consultar orçamento'},
+ geral:{area:'Minha conta',catalogo:'Catálogo online',titulo:'Produtos e serviços',hero:'Ver catálogo',consulta:'Consultar pedido'},
+ hospital:{area:'Área do paciente',catalogo:'Serviços',titulo:'Consultas e serviços',hero:'Ver serviços',consulta:'Consultar atendimento',servico:1},
+ igrejas:{area:'Área do membro',catalogo:'Ministérios e eventos',titulo:'Cultos, células e eventos',hero:'Ver programação',consulta:'Consultar inscrição',servico:1},
+ condominios:{area:'Área do morador',catalogo:'Serviços do condomínio',titulo:'Áreas comuns e serviços',hero:'Ver serviços',consulta:'Consultar solicitação',servico:1},
+ imobiliaria:{area:'Área do cliente',catalogo:'Imóveis',titulo:'Imóveis para locação e venda',hero:'Ver imóveis',consulta:'Consultar visita',servico:1},
+ seguranca_corporativa:{area:'Área do cliente',catalogo:'Serviços de segurança',titulo:'Monitoramento e vigilância',hero:'Ver serviços',consulta:'Consultar solicitação',servico:1},
+ logistica_armazens:{area:'Área do cliente',catalogo:'Serviços logísticos',titulo:'Armazenagem e transporte',hero:'Ver serviços',consulta:'Consultar coleta',servico:1}
+};
+function aplicarSegmentoSite(){
+  const cfg=SITE_SEGMENTO[config.segmento]; if(!cfg||!LOJA_PARAM) return;
+  const set=(id,txt)=>{const el=document.getElementById(id); if(el&&txt) el.textContent=txt;};
+  set('nomeClienteTop',cfg.area); set('accountTitle',cfg.area); set('catalogEyebrow',cfg.catalogo);
+  set('heroBtn',cfg.hero); set('consultarLink',cfg.consulta);
+  const h2=document.querySelector('#catalog h2'); if(h2) h2.textContent=cfg.titulo;
+  const search=document.getElementById('search'); if(search) search.placeholder='Buscar...';
+  if(cfg.servico){
+    const cart=document.getElementById('carrinhoBtn'); if(cart) cart.style.display='none';
+    const how=document.querySelector('.how'); if(how) how.innerHTML='<div>🔎<b>1. Conheça</b><span>Veja os serviços.</span></div><div>💬<b>2. Fale conosco</b><span>Use o assistente do site.</span></div><div>👤<b>3. Sua área</b><span>Acompanhe pela '+cfg.area.toLowerCase()+'.</span></div>';
+  }
+}
+
 (async function init(){
   document.getElementById('year').textContent=new Date().getFullYear();
   if(LOJA_PARAM){
@@ -634,7 +670,7 @@ function aplicarConfig(){
     logoInicial.removeAttribute('src'); logoInicial.style.display='none';
   }
   if(account) document.getElementById('nomeClienteTop').textContent=(account.nome||'Minha conta').split(' ')[0];
-  try{ const rc=await get('/api/site/config'); config=rc.config||{}; aplicarConfig(); aplicarAreaAlunoSite(); }catch(e){}
+  try{ const rc=await get('/api/site/config'); config=rc.config||{}; aplicarConfig(); aplicarSegmentoSite(); aplicarAreaAlunoSite(); }catch(e){}
   try{ const rp=await get('/api/site/produtos'); products=rp.produtos||[]; renderProducts(products); }catch(e){ document.getElementById('prodInfo').textContent='Não foi possível carregar os produtos.'; }
   saveCart(); renderCart(); registrarAcesso();
   const ultimo=(()=>{ try{ return JSON.parse(localStorage.getItem(STORAGE_KEYS.ultimoPedido)||'null'); }catch(e){ return null; } })();

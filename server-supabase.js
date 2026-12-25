@@ -28299,7 +28299,7 @@ const MODULOS_EXTRAS_PRIMEIRO_ACESSO = {
 };
 const FAIXAS_FUNCIONARIOS_PRIMEIRO_ACESSO = ['1-2', '3-5', '6-500', 'mais-500'];
 /* Padrao pertinente por segmento (regra do dono 2026-12-17) — espelha dashboard. */
-const _GESTAO_SRV=['dashboard','configuracoes','clientes','crm','funcionarios','ponto','contas','tesouraria','tesouraria-bancos','financeiro','fluxo-caixa','agenda','meeting','post-its','calculadora','pedidos-site','bot-config','bot-celular','ia-vendas','meta-ia','integracoes','uber','seguranca','unidades','carteira','financeiro-integracoes','conciliacao','boletos','notas-fiscais','notas'];
+const _GESTAO_SRV=['dashboard','configuracoes','clientes','crm','funcionarios','ponto','contas','tesouraria','tesouraria-bancos','financeiro','fluxo-caixa','agenda','meeting','pedidos-site','bot-config','bot-celular','ia-vendas','meta-ia','integracoes','carteira','financeiro-integracoes','conciliacao','boletos','notas-fiscais','notas']; // menu limpo todos segmentos (Leandro 24/12)
 /* 'fornecedores' no padrao comercio/hospital/condominios: e dependencia
    de estoque/compras/cond-contratos — sem ele o filtro fora-do-padrao
    ignorava fornecedores e a cascata derrubava estoque e os tipicos do
@@ -28323,10 +28323,10 @@ const MODULOS_PADRAO_SEGMENTO_SRV = {
   eletronicos:[..._COMERCIO_SRV,'ordens-servico','estoque-wms','ele-serie-garantia','ele-assistencia'],
   moveis:[..._COMERCIO_SRV,'pedidos','ordens-servico','mov-entregas-montagem','mov-projetos'],
   pizzaria:[..._COMERCIO_SRV,'comandas','comandas-mesas','pedidos','ifood','fichas-tecnicas','producao','eventos','piz-sabores','piz-entregadores'],
-  hospital:[..._GESTAO_SRV,'estoque-wms','ordens-servico','patrimonio','compras','estoque','fornecedores','hosp-prontuario','hosp-leitos','hosp-agenda'],
+  hospital:[..._GESTAO_SRV.filter(m=>!['clientes','crm'].includes(m)),'estoque-wms','ordens-servico','patrimonio','compras','estoque','fornecedores','hosp-prontuario','hosp-leitos','hosp-agenda'],
   seguranca_corporativa:_SEG_SRV,
-  igrejas:[..._GESTAO_SRV,'ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio','eventos','patrimonio'],
-  condominios:[..._GESTAO_SRV,'cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos','patrimonio','boletos','notas-fiscais','compras','fornecedores','estoque','vendas','checklists'],
+  igrejas:[..._GESTAO_SRV.filter(m=>!['clientes','crm'].includes(m)),'ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio','eventos','patrimonio'],
+  condominios:[..._GESTAO_SRV.filter(m=>!['clientes','crm'].includes(m)),'cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos','patrimonio','boletos','notas-fiscais','compras','fornecedores','estoque','checklists'],
   imobiliaria:[..._GESTAO_SRV,'imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes','corretores','clientes-crm','crm_leads','boletos','patrimonio','imoveis'],
   educacao:[..._ESCOLA_SRV,...['edu-diretoria','edu-configuracao','edu-matriculas','edu-alunos','edu-responsaveis','edu-turmas','edu-grade','edu-calendario','edu-documentos','edu-ocorrencias','edu-professor','edu-frequencia','edu-notas','edu-comunicacao', 'edu-conteudos','edu-biblioteca','edu-orientacao','edu-laboratorios','edu-aulas-diferenciadas','edu-merenda','edu-transporte','edu-mensalidades','edu-bolsas','edu-prestacao-contas','edu-area-aluno','edu-area-pais','edu-agenda-infantil','edu-censo']],
   logistica_armazens:[..._GESTAO_SRV,'caixa','pdv','estoque','estoque-wms','compras','fornecedores','clientes-crm','crm_leads','patrimonio','boletos','notas-fiscais','vendas','transporte','logistica','frota','protocolo-entregas','checklists','chamados','logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida','logarm-faturamento-cliente'],
@@ -28409,7 +28409,8 @@ function modulosMenuDoSegmento(modulos, segmento, empresaId){
     const permitidos=new Set(MODULOS_PADRAO_SEGMENTO_SRV.educacao);
     return lista.filter(m=>liberados.has(m) || permitidos.has(m));
   }
-  return lista.filter(m=>liberados.has(m) || !moduloDeOutroSegmento(m,seg));
+  const permitidos=new Set([...(MODULOS_PADRAO_SEGMENTO_SRV[seg]||[]),'dashboard','configuracoes','relatorios','integracoes','bot-config','bot-celular','ia-vendas','meta-ia','pedidos-site','tesouraria','contas','financeiro','fluxo-caixa','conciliacao','boletos','notas-fiscais','notas','tesouraria-bancos','financeiro-integracoes','funcionarios','ponto',...([...SEGMENTOS_ALIMENTACAO_SRV,'logistica_armazens','moveis','geral'].includes(seg)?['uber']:[]),...(SEGMENTOS_ALIMENTACAO_SRV.includes(seg)?['ifood']:[])]);
+  return lista.filter(m=>liberados.has(m) || permitidos.has(m));
 }
 function recalcularModulosTrocaSegmento(empresaId, segmentoNovo){
   const est=estadoPrimeiroAcesso(empresaId);
