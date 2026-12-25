@@ -1,0 +1,33 @@
+# server-supabase2 — camada só para funções novas
+
+Decisão do Leandro (2026-12-25): o `server-supabase.js` atual, com mais de
+32 mil linhas, fica **intacto** — nada é movido, reescrito ou migrado.
+Função nova nasce nesta pasta, modular, e o servidor atual apenas monta a
+camada uma vez, antes dos handlers 404. Se a montagem falhar, o servidor
+atual segue no ar (try/catch no ponto de montagem) e o erro vai para o log.
+
+## Como nasce uma função nova aqui
+
+1. Criar `rotas/<dominio>.js` exportando `registrar<Nome>(app, contexto, modulos)`.
+2. Registrar o módulo no array `MODULOS` de `index.js` (uma linha).
+3. Rotas sempre sob `/api/v2/<dominio>/...`.
+4. Teste em `testes/` e prova ao vivo em empresa teste antes de fechar.
+
+## Regras
+
+- Sessão, permissão e isolamento por empresa são os do servidor atual
+  (`permissoes.js`): leitura exige sessão; escrita sem regra própria cai em
+  "só administrador". Rota pública nova só com decisão explícita e entrada
+  na lista de rotas públicas — nunca por acidente.
+- Dados reais, nada forçado: sem selo verde sem conexão real, sem número
+  inventado; o que estiver pendente se declara pendente.
+- Dados só pelo contexto injetado (`obterDB`, `empresaIdDe`, `daEmpresa`,
+  `saveDB`, `agora`, `erroCliente`, `exigirSenhaAdm`). Módulo novo não cria
+  cliente Supabase próprio nem lê segredo do ambiente.
+- CEO em empresa do grupo continua somente consulta também aqui (a trava é
+  do servidor atual e vale para `/api/v2/*`).
+
+## Prova de vida
+
+`GET /api/v2/status` (autenticado) devolve a camada, a versão no ar, a
+empresa da própria sessão e os módulos registrados.

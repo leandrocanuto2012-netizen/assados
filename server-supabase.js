@@ -32012,6 +32012,20 @@ app.post('/api/site/cliente', async (req,res)=>{
   }
 });
 
+  // ===== SERVER-SUPABASE2: camada modular SO para funcoes novas =====
+  // Decisao do Leandro (2026-12-25): este servidor fica intacto, nada e
+  // movido/migrado; funcao nova nasce em server-supabase2/ sob /api/v2/*
+  // com a mesma sessao/permissao/isolamento daqui. Se a camada falhar ao
+  // montar, o servidor atual segue no ar e o erro fica no log.
+  try {
+    const camadaNova = require('./server-supabase2').montar(app, {
+      obterDB: () => DB, empresaIdDe, daEmpresa, saveDB, agora, erroCliente, exigirSenhaAdm
+    });
+    console.log('[server-supabase2] camada de funcoes novas montada:', camadaNova.modulos.join(', '));
+  } catch (e) {
+    console.error('[server-supabase2] nao montou (servidor atual segue no ar):', e && e.message);
+  }
+
   // ===== 404 e TRATAMENTO DE ERRO (nunca devolve stack trace) =====
   app.use('/api', (req, res) => res.status(404).json({ sucesso: false, erro: 'Rota não encontrada.' }));
   app.use((req, res) => {
