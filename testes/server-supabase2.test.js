@@ -26,8 +26,8 @@ const contexto = {
 // Monta e registra a rota de status
 const app = appFalso();
 const resultado = montar(app, contexto);
-assert.deepStrictEqual(resultado.modulos, ['status', 'vendedora-simuladores']);
-assert.strictEqual(app.rotas.length, 3);
+assert.deepStrictEqual(resultado.modulos, ['status', 'vendedora-simuladores', 'credito-imobiliario-simuladores']);
+assert.strictEqual(app.rotas.length, 5);
 assert.strictEqual(app.rotas[0].metodo, 'GET');
 assert.strictEqual(app.rotas[0].caminho, '/api/v2/status');
 
@@ -40,7 +40,7 @@ app.rotas[0].handler(
 assert.strictEqual(corpo.sucesso, true);
 assert.strictEqual(corpo.servidor, 'server-supabase2');
 assert.strictEqual(corpo.empresa_id, 13);
-assert.deepStrictEqual(corpo.modulos, ['status', 'vendedora-simuladores']);
+assert.deepStrictEqual(corpo.modulos, ['status', 'vendedora-simuladores', 'credito-imobiliario-simuladores']);
 assert.strictEqual(corpo.hora, '2026-12-25T20:10:00.000Z');
 
 // Sem empresa na sessao: empresa_id null, nunca chuta empresa 1
@@ -77,3 +77,27 @@ assert.ok(simularVeiculo({ valor_veiculo: 100000, prazo_meses: 48, modalidades: 
 assert.ok(simularVeiculo({ valor_veiculo: -1, prazo_meses: 48 }).erro);
 assert.ok(simularVeiculo({ valor_veiculo: 100000, entrada: 100000, prazo_meses: 48 }).erro);
 console.log('vendedora-simuladores: todos os casos passaram');
+
+// Simuladores Credito Imobiliario: tetos normativos e recusa sem parametro
+const { simularCreditoImobiliario } = require('../server-supabase2/rotas/credito-imobiliario-simuladores');
+let r = simularCreditoImobiliario({ modalidades: ['cgi'], cgi_valor_avaliacao: 1000000, cgi_valor_pretendido: 500000, cgi_taxa_anual_percentual: 12, cgi_prazo_meses: 240 });
+assert.strictEqual(r.resultados[0].ltv_percentual, 50);
+assert.ok(r.resultados[0].parcela_primeira > 5000);
+assert.ok(simularCreditoImobiliario({ modalidades: ['cgi'], cgi_valor_avaliacao: 1000000, cgi_valor_pretendido: 700000, cgi_taxa_anual_percentual: 12, cgi_prazo_meses: 240 }).erro.includes('60%'));
+r = simularCreditoImobiliario({ modalidades: ['consorcio'], consorcio_credito: 500000, consorcio_prazo_meses: 200, consorcio_taxa_administracao_percentual: 20, consorcio_lance_embutido: 100000 });
+assert.strictEqual(r.resultados[0].parcela, 3000);
+assert.strictEqual(r.resultados[0].credito_liquido_apos_lance_embutido, 400000);
+r = simularCreditoImobiliario({ modalidades: ['interveniente_quitante'], iq_preco_venda: 800000, iq_valor_avaliacao: 800000, iq_saldo_devedor_liquidacao: 300000, iq_valor_financiamento: 600000, iq_taxa_anual_percentual: 11, iq_prazo_meses: 360 });
+assert.strictEqual(r.resultados[0].liquido_vendedor, 500000);
+assert.strictEqual(r.resultados[0].entrada_comprador, 200000);
+assert.ok(simularCreditoImobiliario({ modalidades: ['interveniente_quitante'], iq_preco_venda: 800000, iq_valor_avaliacao: 800000, iq_saldo_devedor_liquidacao: 300000, iq_valor_financiamento: 700000, iq_taxa_anual_percentual: 11, iq_prazo_meses: 360 }).erro.includes('80%'));
+r = simularCreditoImobiliario({ modalidades: ['custeio_rural'], custeio_ano_agricola: '2026/2027', custeio_valor: 100000, custeio_taxa_anual_percentual: 9, custeio_prazo_meses: 12 });
+assert.strictEqual(r.resultados[0].pagamento_unico_vencimento, 109000);
+const pronafBase = { modalidades: ['pronaf'], pronaf_ano_agricola: '2026/2027', pronaf_valor: 50000, pronaf_categoria: 'alimentos_basicos', pronaf_tipo_prazo: 'agricola_demais', pronaf_taxa_anual_percentual: 2, pronaf_prazo_meses: 11, pronaf_caf_valido: 'Sim', pronaf_area_modulos_fiscais: 2, pronaf_renda_bruta_familiar: 200000, pronaf_percentual_renda_estabelecimento: 80 };
+r = simularCreditoImobiliario(pronafBase);
+assert.strictEqual(r.resultados[0].teto_taxa_anual_percentual, 2);
+assert.ok(simularCreditoImobiliario({ ...pronafBase, pronaf_taxa_anual_percentual: 5 }).erro.includes('teto'));
+assert.ok(simularCreditoImobiliario({ ...pronafBase, pronaf_valor: 300000 }).erro.includes('250 mil'));
+assert.ok(simularCreditoImobiliario({ ...pronafBase, pronaf_caf_valido: 'Não' }).erro.includes('CAF'));
+assert.ok(simularCreditoImobiliario({ modalidades: ['cgi'], cgi_valor_avaliacao: 1000000, cgi_valor_pretendido: 100000, cgi_prazo_meses: 120 }).erro.includes('informe a taxa'));
+console.log('credito-imobiliario-simuladores: todos os casos passaram');

@@ -36,3 +36,4 @@ empresa da própria sessão e os módulos registrados.
 
 - `status` — prova de vida da camada.
 - `vendedora-simuladores` — consórcio, CDC e leasing da Vendedora de veículos, interno (`POST /api/v2/vendedora/simuladores/simular`) e site (`POST /api/v2/vendedora/simuladores/site`, pública explícita; lead só com LGPD). Taxa/custo só informado.
+- `credito-imobiliario-simuladores` — CGI, consórcio imobiliário, interveniente quitante, custeio rural e Pronaf, interno e site (lead só com LGPD). Tetos normativos conferidos (CMN 4.676/2018, Lei 11.795/2008, BNDES Pronaf Custeio); taxa/custo só informado.

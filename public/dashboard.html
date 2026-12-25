@@ -1278,6 +1278,7 @@ body.ceo-somente-leitura #content label{color:#6b7280}
         <div class="menu-item" data-view="imob-cci-documentos" onclick="showView('imob-cci-documentos')"><i data-lucide="folder-open"></i> Crédito — documentos</div>
         <div class="menu-item" data-view="imob-cci-comissao" onclick="showView('imob-cci-comissao')"><i data-lucide="percent"></i> Crédito — comissão</div>
         <div class="menu-item" data-view="imob-cci-franq" onclick="showView('imob-cci-franq')"><i data-lucide="handshake"></i> Crédito — parceiro Franq</div>
+        <div class="menu-item" data-view="imob-cci-simuladores" onclick="showView('imob-cci-simuladores')"><i data-lucide="calculator"></i> Crédito — simuladores CGI, consórcio, IQ, rural e Pronaf</div>
       </div>
     </div>
 
@@ -2320,7 +2321,7 @@ const MODULOS_EXTRAS_SEGMENTO = {
   seguranca_corporativa: ['seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto'],
   igrejas: ['ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio'],
   condominios: ['cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos'],
-  imobiliaria: ['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes',...['imob-cci-clientes','imob-cci-captacao','imob-cci-bancos','imob-cci-simulacao','imob-cci-esteira','imob-cci-documentos','imob-cci-comissao','imob-cci-franq']],
+  imobiliaria: ['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes',...['imob-cci-clientes','imob-cci-captacao','imob-cci-bancos','imob-cci-simulacao','imob-cci-esteira','imob-cci-documentos','imob-cci-comissao','imob-cci-franq','imob-cci-simuladores']],
   logistica_armazens: ['estoque','estoque-wms','compras','fornecedores','transporte','logistica','frota','protocolo-entregas','pdv','caixa','vendas','checklists','chamados','logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida','logarm-faturamento-cliente'],
   educacao: [...['edu-diretoria','edu-configuracao','edu-matriculas','edu-alunos','edu-responsaveis','edu-turmas','edu-grade','edu-calendario','edu-documentos','edu-ocorrencias','edu-professor','edu-frequencia','edu-notas','edu-comunicacao','edu-conteudos','edu-biblioteca','edu-orientacao','edu-laboratorios','edu-aulas-diferenciadas','edu-merenda','edu-transporte','edu-mensalidades','edu-bolsas','edu-prestacao-contas','edu-area-aluno','edu-area-pais','edu-agenda-infantil','edu-censo'],'estoque','compras','fornecedores','frota','agenda','patrimonio'],
   vendedora_veiculos: [...['vendv-clientes','vendv-estoque','vendv-leads','vendv-propostas','vendv-financiamento','vendv-simuladores','vendv-vendas','vendv-documentos'],'estoque','compras','fornecedores','agenda','patrimonio','clientes-crm','crm_leads'],
@@ -2368,7 +2369,7 @@ const MODULOS_PADRAO_SEGMENTO = {
   seguranca_corporativa:_SEG,
   igrejas:[..._GESTAO.filter(m=>!['clientes','crm'].includes(m)),'ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio','eventos','patrimonio'],
   condominios:[..._GESTAO.filter(m=>!['clientes','crm'].includes(m)),'cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos','patrimonio','boletos','notas-fiscais','compras','fornecedores','estoque','checklists'],
-  imobiliaria:[..._GESTAO,'imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes',...['imob-cci-clientes','imob-cci-captacao','imob-cci-bancos','imob-cci-simulacao','imob-cci-esteira','imob-cci-documentos','imob-cci-comissao','imob-cci-franq'],'corretores','clientes-crm','crm_leads','boletos','patrimonio','imoveis'],
+  imobiliaria:[..._GESTAO,'imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes',...['imob-cci-clientes','imob-cci-captacao','imob-cci-bancos','imob-cci-simulacao','imob-cci-esteira','imob-cci-documentos','imob-cci-comissao','imob-cci-franq','imob-cci-simuladores'],'corretores','clientes-crm','crm_leads','boletos','patrimonio','imoveis'],
   logistica_armazens:[..._GESTAO,'caixa','pdv','estoque','estoque-wms','compras','fornecedores','clientes-crm','crm_leads','patrimonio','boletos','notas-fiscais','vendas','transporte','logistica','frota','protocolo-entregas','checklists','chamados','logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida','logarm-faturamento-cliente'],
   educacao:[..._ESCOLA,...['edu-diretoria','edu-configuracao','edu-matriculas','edu-alunos','edu-responsaveis','edu-turmas','edu-grade','edu-calendario','edu-documentos','edu-ocorrencias','edu-professor','edu-frequencia','edu-notas','edu-comunicacao','edu-conteudos','edu-biblioteca','edu-orientacao','edu-laboratorios','edu-aulas-diferenciadas','edu-merenda','edu-transporte','edu-mensalidades','edu-bolsas','edu-prestacao-contas','edu-area-aluno','edu-area-pais','edu-agenda-infantil','edu-censo']],
   vendedora_veiculos:[..._GESTAO,...['vendv-clientes','vendv-estoque','vendv-leads','vendv-propostas','vendv-financiamento','vendv-simuladores','vendv-vendas','vendv-documentos'],'estoque','compras','fornecedores','patrimonio','clientes-crm','crm_leads'],
@@ -2408,7 +2409,7 @@ const MODULOS_TIPICOS_SEGMENTO = {
   seguranca_corporativa: ['seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto'],
   condominios: ['cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos'],
   igrejas: ['ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio'],
-  imobiliaria: ['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes',...['imob-cci-clientes','imob-cci-captacao','imob-cci-bancos','imob-cci-simulacao','imob-cci-esteira','imob-cci-documentos','imob-cci-comissao','imob-cci-franq']],
+  imobiliaria: ['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes',...['imob-cci-clientes','imob-cci-captacao','imob-cci-bancos','imob-cci-simulacao','imob-cci-esteira','imob-cci-documentos','imob-cci-comissao','imob-cci-franq','imob-cci-simuladores']],
   educacao: ['edu-diretoria','edu-configuracao','edu-matriculas','edu-alunos','edu-responsaveis','edu-turmas','edu-grade','edu-calendario','edu-documentos','edu-ocorrencias','edu-professor','edu-frequencia','edu-notas','edu-comunicacao','edu-conteudos','edu-biblioteca','edu-orientacao','edu-laboratorios','edu-aulas-diferenciadas','edu-merenda','edu-transporte','edu-mensalidades','edu-bolsas','edu-prestacao-contas','edu-area-aluno','edu-area-pais','edu-agenda-infantil','edu-censo'],
   vendedora_veiculos: ['vendv-clientes','vendv-estoque','vendv-leads','vendv-propostas','vendv-financiamento','vendv-simuladores','vendv-vendas','vendv-documentos'],
   locadora_veiculos: ['locv-locatarios','locv-frota','locv-reservas','locv-contratos','locv-entrega-devolucao','locv-vistorias','locv-multas'],
@@ -2505,7 +2506,7 @@ const DEPENDENCIAS_MODULOS = {
   'cond-manutencao': ['cond-unidades', 'checklists'], 'cond-contratos': ['fornecedores', 'contas'],
   'imob-contratos': ['imob-imoveis', 'imob-pessoas'],
   'imob-alugueis': ['imob-contratos', 'contas'], 'imob-visitas': ['imob-imoveis', 'agenda'],
-  'imob-comissoes': ['imob-contratos', 'contas', 'corretores'], 'imob-cci-simulacao':['imob-cci-clientes'],'imob-cci-esteira':['imob-cci-clientes'],'imob-cci-documentos':['imob-cci-clientes'],'imob-cci-comissao':['imob-cci-esteira','contas'],'imob-cci-franq':['imob-cci-esteira'],
+  'imob-comissoes': ['imob-contratos', 'contas', 'corretores'], 'imob-cci-simulacao':['imob-cci-clientes'],'imob-cci-esteira':['imob-cci-clientes'],'imob-cci-documentos':['imob-cci-clientes'],'imob-cci-comissao':['imob-cci-esteira','contas'],'imob-cci-franq':['imob-cci-esteira'],'imob-cci-simuladores':['imob-cci-clientes'],
   'hosp-leitos': ['hosp-prontuario'], 'hosp-agenda': ['hosp-prontuario', 'agenda'],
   'far-validade': ['estoque'], 'ves-condicional': ['clientes', 'estoque'],
   'aco-cortes': ['estoque'], 'aco-camara-fria': ['estoque'], 'mer-validade': ['estoque'], 'mer-hortifruti': ['estoque'], 'pad-fornadas': ['producao'], 'pad-encomendas-bolos': ['clientes'], 'res-cardapio': ['fichas-tecnicas'], 'res-reservas': ['clientes', 'agenda'], 'aut-aplicacao': ['estoque'], 'aut-orcamentos': ['clientes', 'estoque'], 'pap-lista-escolar': ['clientes', 'estoque'], 'pap-copias': ['clientes'], 'ele-serie-garantia': ['clientes', 'estoque'], 'ele-assistencia': ['clientes', 'estoque'], 'mov-entregas-montagem': ['clientes', 'transporte'], 'mov-projetos': ['clientes'], 'piz-sabores': ['fichas-tecnicas'], 'piz-entregadores': ['transporte'], 'ger-servicos': ['clientes'], 'ger-encomendas': ['clientes', 'estoque'], 'logarm-estoque-cliente': ['estoque','estoque-wms'], 'logarm-estoque-armazem': ['estoque','estoque-wms'], 'logarm-estoque-almoxarifado': ['estoque'], 'logarm-estoque-manutencao': ['estoque'], 'logarm-estoque-epis': ['estoque'], 'logarm-estoque-limpeza': ['estoque'], 'logarm-seco': ['estoque','estoque-wms'], 'logarm-frio': ['estoque','estoque-wms'], 'logarm-anvisa': ['estoque','estoque-wms'], 'logarm-detran': ['transporte','frota','logistica'], 'logarm-simuladores': ['estoque','transporte','financeiro'], 'logarm-cobrancas': ['financeiro','contas','estoque','transporte'], 'logarm-inventario': ['estoque','estoque-wms'], 'logarm-etiquetas': ['estoque','estoque-wms'], 'logarm-notas-movimentacao': ['estoque','notas-fiscais'], 'logarm-conferencia-saida': ['estoque','estoque-wms','protocolo-entregas'], 'logarm-faturamento-cliente': ['financeiro','contas','notas-fiscais','estoque','transporte'], 'edu-matriculas':['edu-alunos','edu-turmas'],'edu-notas':['edu-alunos','edu-turmas'],'edu-frequencia':['edu-alunos','edu-turmas'],'edu-mensalidades':['edu-alunos','contas'],'edu-bolsas':['edu-alunos','edu-mensalidades'],'edu-merenda':['estoque'],'edu-transporte':['frota'],'edu-documentos':['edu-alunos'],'edu-conteudos':['edu-turmas'],'edu-grade':['edu-turmas'],'edu-biblioteca':['edu-alunos'],'edu-prestacao-contas':['contas'],'vet-pets':['vet-tutores'],'vet-prontuario':['vet-pets'],'vet-agenda':['vet-pets','agenda'],'vet-vacinas':['vet-pets'],'vet-internacao':['vet-pets'],'vet-banho-tosa':['vet-pets'],'locv-reservas':['locv-frota','locv-locatarios'],'locv-contratos':['locv-frota','locv-locatarios'],'locv-entrega-devolucao':['locv-contratos'],'locv-vistorias':['locv-frota'],'locv-multas':['locv-frota'],'vendv-leads':['vendv-estoque'],'vendv-propostas':['vendv-estoque','vendv-clientes'],'vendv-financiamento':['vendv-clientes'],'vendv-simuladores':['vendv-estoque'],'vendv-vendas':['vendv-estoque','vendv-clientes'],'vendv-documentos':['vendv-estoque']
@@ -3786,7 +3787,7 @@ function showView(view){
     'seg-corporativa':()=>renderSegCorporativaAba(),'seg-monitoria':()=>renderSegCorporativa('seg-monitoria'),'seg-unidades':()=>renderSegCorporativa('seg-unidades'),'seg-bases':()=>renderSegCorporativa('seg-bases'),'seg-viaturas':()=>renderSegCorporativa('seg-viaturas'),'seg-online':()=>renderSegCorporativa('seg-online'),'seg-acompanhamento':()=>renderSegCorporativa('seg-acompanhamento'),'seg-integracao':()=>renderSegCorporativa('seg-integracao'),'seg-contrassenha':()=>renderSegCorporativa('seg-contrassenha'),'seg-panicos':()=>renderSegCorporativa('seg-panicos'),'seg-acesso-clientes':()=>renderSegCorporativa('seg-acesso-clientes'),'seg-ronda-fixa':()=>renderSegCorporativa('seg-ronda-fixa'),'seg-ronda-temporaria':()=>renderSegCorporativa('seg-ronda-temporaria'),'seg-ronda-precaucoes':()=>renderSegCorporativa('seg-ronda-precaucoes'),'seg-reclamacoes':()=>renderSegCorporativa('seg-reclamacoes'),'seg-visita-tecnica':()=>renderSegCorporativa('seg-visita-tecnica'),'seg-visita-comercial':()=>renderSegCorporativa('seg-visita-comercial'),'seg-instalacao':()=>renderSegCorporativa('seg-instalacao'),'seg-troca-equipamento':()=>renderSegCorporativa('seg-troca-equipamento'),'seg-recolhimento':()=>renderSegCorporativa('seg-recolhimento'),'seg-suporte-remoto':()=>renderSegCorporativa('seg-suporte-remoto'),
     'igrejas':()=>renderSegmentoNovoAba('igrejas'),'ig-membros':()=>renderSegmentoNovo('ig-membros'),'ig-dizimos':()=>renderSegmentoNovo('ig-dizimos'),'ig-celulas':()=>renderSegmentoNovo('ig-celulas'),'ig-agenda':()=>renderSegmentoNovo('ig-agenda'),'ig-escalas':()=>renderSegmentoNovo('ig-escalas'),'ig-patrimonio':()=>renderSegmentoNovo('ig-patrimonio'),
     'condominios':()=>renderSegmentoNovoAba('condominios'),'cond-unidades':()=>renderSegmentoNovo('cond-unidades'),'cond-taxas':()=>renderSegmentoNovo('cond-taxas'),'cond-portaria':()=>renderSegmentoNovo('cond-portaria'),'cond-areas':()=>renderSegmentoNovo('cond-areas'),'cond-assembleias':()=>renderSegmentoNovo('cond-assembleias'),'cond-manutencao':()=>renderSegmentoNovo('cond-manutencao'),'cond-contratos':()=>renderSegmentoNovo('cond-contratos'),
-    'imobiliaria':()=>renderSegmentoNovoAba('imobiliaria'),'imob-imoveis':()=>renderSegmentoNovo('imob-imoveis'),'imob-pessoas':()=>renderSegmentoNovo('imob-pessoas'),'imob-contratos':()=>renderSegmentoNovo('imob-contratos'),'imob-alugueis':()=>renderSegmentoNovo('imob-alugueis'),'imob-visitas':()=>renderSegmentoNovo('imob-visitas'),'imob-comissoes':()=>renderSegmentoNovo('imob-comissoes'),'imob-cci-clientes':()=>renderSegmentoNovo('imob-cci-clientes'),'imob-cci-captacao':()=>renderSegmentoNovo('imob-cci-captacao'),'imob-cci-bancos':()=>renderSegmentoNovo('imob-cci-bancos'),'imob-cci-simulacao':()=>renderSegmentoNovo('imob-cci-simulacao'),'imob-cci-esteira':()=>renderSegmentoNovo('imob-cci-esteira'),'imob-cci-documentos':()=>renderSegmentoNovo('imob-cci-documentos'),'imob-cci-comissao':()=>renderSegmentoNovo('imob-cci-comissao'),'imob-cci-franq':()=>renderSegmentoNovo('imob-cci-franq'),
+    'imobiliaria':()=>renderSegmentoNovoAba('imobiliaria'),'imob-imoveis':()=>renderSegmentoNovo('imob-imoveis'),'imob-pessoas':()=>renderSegmentoNovo('imob-pessoas'),'imob-contratos':()=>renderSegmentoNovo('imob-contratos'),'imob-alugueis':()=>renderSegmentoNovo('imob-alugueis'),'imob-visitas':()=>renderSegmentoNovo('imob-visitas'),'imob-comissoes':()=>renderSegmentoNovo('imob-comissoes'),'imob-cci-clientes':()=>renderSegmentoNovo('imob-cci-clientes'),'imob-cci-captacao':()=>renderSegmentoNovo('imob-cci-captacao'),'imob-cci-bancos':()=>renderSegmentoNovo('imob-cci-bancos'),'imob-cci-simulacao':()=>renderSegmentoNovo('imob-cci-simulacao'),'imob-cci-esteira':()=>renderSegmentoNovo('imob-cci-esteira'),'imob-cci-documentos':()=>renderSegmentoNovo('imob-cci-documentos'),'imob-cci-comissao':()=>renderSegmentoNovo('imob-cci-comissao'),'imob-cci-franq':()=>renderSegmentoNovo('imob-cci-franq'),'imob-cci-simuladores':()=>renderCciSimuladores(),
     'hospital':()=>renderSegmentoNovoAba('hospital'),'hosp-prontuario':()=>renderSegmentoNovo('hosp-prontuario'),'hosp-leitos':()=>renderSegmentoNovo('hosp-leitos'),'hosp-agenda':()=>renderSegmentoNovo('hosp-agenda'),
     'vendedora_veiculos':()=>renderSegmentoNovoAba('vendedora_veiculos'),'vendv-clientes':()=>renderSegmentoNovo('vendv-clientes'),'vendv-estoque':()=>renderSegmentoNovo('vendv-estoque'),'vendv-leads':()=>renderSegmentoNovo('vendv-leads'),'vendv-propostas':()=>renderSegmentoNovo('vendv-propostas'),'vendv-financiamento':()=>renderSegmentoNovo('vendv-financiamento'),'vendv-simuladores':()=>renderVendvSimuladores(),'vendv-vendas':()=>renderSegmentoNovo('vendv-vendas'),'vendv-documentos':()=>renderSegmentoNovo('vendv-documentos'),
     'locadora_veiculos':()=>renderSegmentoNovoAba('locadora_veiculos'),'locv-locatarios':()=>renderSegmentoNovo('locv-locatarios'),'locv-frota':()=>renderSegmentoNovo('locv-frota'),'locv-reservas':()=>renderSegmentoNovo('locv-reservas'),'locv-contratos':()=>renderSegmentoNovo('locv-contratos'),'locv-entrega-devolucao':()=>renderSegmentoNovo('locv-entrega-devolucao'),'locv-vistorias':()=>renderSegmentoNovo('locv-vistorias'),'locv-multas':()=>renderSegmentoNovo('locv-multas'),
@@ -16707,6 +16708,94 @@ function renderVendvSimuladores(){
       ${x.total_com_entrada?'<br>Total com entrada: '+fmt(x.total_com_entrada)+' · juros: '+fmt(x.juros_total):''}
       ${x.total_com_entrada_e_residual?'<br>Total com entrada e residual: '+fmt(x.total_com_entrada_e_residual)+' · residual: '+fmt(x.valor_residual):''}
       ${x.comprometimento_renda_percentual!=null?'<br>Comprometimento da renda: '+x.comprometimento_renda_percentual+'%':''}
+      <br><small>${escaparHtmlIntegracao(x.aviso||'')}</small></div>`).join('')
+      +'<p><small>'+escaparHtmlIntegracao(r.aviso_geral||'')+'</small></p>';
+  });
+}
+function renderCciSimuladores(){
+  const c=document.getElementById('content'); if(!c) return;
+  const n=(id,rotulo)=>`<div><label style="display:block;font-weight:600;margin-bottom:4px">${rotulo}</label><input id="${id}" type="number" step="any" min="0" style="width:100%;padding:9px;border:1px solid var(--border,#ddd);border-radius:8px"></div>`;
+  const t=(id,rotulo,ph)=>`<div><label style="display:block;font-weight:600;margin-bottom:4px">${rotulo}</label><input id="${id}" placeholder="${ph||''}" style="width:100%;padding:9px;border:1px solid var(--border,#ddd);border-radius:8px"></div>`;
+  const sel=(id,rotulo,ops)=>`<div><label style="display:block;font-weight:600;margin-bottom:4px">${rotulo}</label><select id="${id}" style="width:100%;padding:9px;border:1px solid var(--border,#ddd);border-radius:8px">${ops.map(o=>`<option value="${o[0]}">${o[1]}</option>`).join('')}</select></div>`;
+  const grid=inner=>`<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px">${inner}</div>`;
+  const sec=(id,titulo,inner)=>`<fieldset style="border:1px solid var(--border,#ddd);border-radius:12px;padding:14px;margin:14px 0"><legend style="font-weight:700;padding:0 6px"><label><input type="checkbox" id="${id}"> ${titulo}</label></legend>${inner}</fieldset>`;
+  c.innerHTML=`<h1 class="page-title">Simuladores — CGI, consórcio, interveniente quitante, custeio rural e Pronaf</h1>
+  <p class="page-sub">Taxa/custo só informado; teto normativo trava (CGI 60% da avaliação, aquisição 80%/90% SAC, Pronaf limite/teto/prazo). Não é aprovação nem contemplação.</p>
+  <div class="card"><form id="formCciSimuladores">
+  ${sec('csModCgi','CGI — crédito com garantia de imóvel',grid(
+    n('csCgiAvaliacao','Valor de avaliação (R$)')+n('csCgiPretendido','Valor pretendido (R$)')+
+    n('csCgiSaldo','Saldo já garantido pelo imóvel (R$)')+n('csCgiDespesas','Despesas acessórias financiadas (R$)')+
+    n('csCgiTaxaAnual','Taxa informada (% ao ano)')+n('csCgiPrazo','Prazo (meses)')+
+    sel('csCgiSistema','Sistema',[['price','PRICE'],['sac','SAC']])+
+    n('csCgiSeguro','Seguro mensal (R$, se houver)')+n('csCgiCustos','Custos iniciais (R$, p/ CET)')))}
+  ${sec('csModConsorcio','Consórcio imobiliário',grid(
+    n('csConsCredito','Crédito/carta (R$)')+n('csConsPrazo','Prazo do grupo (meses)')+
+    n('csConsAdm','Taxa administração total (%)')+n('csConsFundo','Fundo de reserva total (%)')+
+    n('csConsSeguroMes','Seguro mensal (R$, se houver)')+n('csConsLanceProprio','Lance próprio (R$)')+
+    n('csConsLanceEmbutido','Lance embutido (R$)')+t('csConsIndice','Índice de reajuste do contrato','Ex.: INCC, IPCA')))}
+  ${sec('csModIq','Interveniente quitante',grid(
+    n('csIqPreco','Preço de venda (R$)')+n('csIqAvaliacao','Valor de avaliação (R$)')+
+    n('csIqSaldo','Saldo devedor na liquidação (R$)')+n('csIqFinanciamento','Novo financiamento (R$)')+
+    n('csIqTaxaAnual','Taxa informada (% ao ano)')+n('csIqPrazo','Prazo (meses)')+
+    sel('csIqSistema','Sistema',[['price','PRICE'],['sac','SAC']])+
+    n('csIqCustosComprador','Custos do comprador (ITBI/registro, R$)')+n('csIqCustosVendedor','Custos do vendedor (R$)')))}
+  ${sec('csModCusteio','Custeio rural',grid(
+    t('csCusAno','Ano agrícola','2026/2027')+n('csCusValor','Valor do crédito (R$)')+
+    n('csCusTaxa','Taxa efetiva informada (% ao ano)')+n('csCusPrazo','Prazo (meses)')+
+    n('csCusCarencia','Carência (meses)')+sel('csCusForma','Forma',[['unico','Único no vencimento'],['parcelado','Parcelado']])+
+    n('csCusSeguro','Seguro/Proagro (R$, se houver)')))}
+  ${sec('csModPronaf','Pronaf Custeio',grid(
+    t('csProAno','Ano agrícola','2026/2027')+n('csProValor','Valor pretendido (R$)')+
+    n('csProJa','Já contratado no ano (R$)')+
+    sel('csProCategoria','Categoria/cultura (teto da taxa)',[['biodiversidade','Biodiversidade/sociobiodiversidade — até 1% a.a.'],['alimentos_basicos','Alimentos básicos — até 2% a.a.'],['pequeno_pecuario','Até R$ 28 mil/ano ou pecuário — até 2% a.a.'],['milho_outros','Milho >R$ 28 mil/demais — até 5,5% a.a.'],['soja_algodao_bovino_corte','Soja/algodão/bovino de corte — até 7,5% a.a.']])+
+    sel('csProTipoPrazo','Tipo (prazo máximo)',[['agricola_demais','Agrícola demais — 11m'],['permanentes','Permanentes — 14m'],['cafe_fruti','Cafeicultura/fruticultura — 20m'],['bienais_florestal','Bienais/manejo florestal — 24m'],['acafrao_palmeira','Açafrão/palmeira real — 36m'],['pecuario_demais','Pecuário demais — 10m'],['confinamento','Confinamento — 6m'],['recria_extensiva','Recria extensiva — 12m'],['engorda_extensiva','Engorda extensiva — 8m'],['avicultura','Avicultura caipira — 20m']])+
+    n('csProTaxa','Taxa informada (% ao ano)')+n('csProPrazo','Prazo (meses)')+
+    n('csProArea','Área (módulos fiscais, máx. 4)')+n('csProRenda','Renda bruta familiar 12m (R$, máx. 500 mil)')+
+    n('csProPercRenda','% renda do estabelecimento (mín. 50)')+
+    sel('csProForma','Forma',[['unico','Único no vencimento'],['parcelado','Parcelado']]))+
+    '<label style="display:flex;gap:8px;margin-top:10px"><input type="checkbox" id="csProCaf"> CAF válido com enquadramento no Pronaf</label>'+
+    '<label style="display:flex;gap:8px;margin-top:6px"><input type="checkbox" id="csProPecuario"> É custeio pecuário</label>')}
+  <button class="btn btn-primary" type="submit">Simular</button>
+  <div id="csResultado" style="margin-top:16px"></div></form></div>`;
+  document.getElementById('formCciSimuladores').addEventListener('submit',async e=>{
+    e.preventDefault();
+    const box=document.getElementById('csResultado'); box.textContent='Simulando...';
+    const v=id=>document.getElementById(id).value;
+    const modalidades=[];
+    if(document.getElementById('csModCgi').checked)modalidades.push('cgi');
+    if(document.getElementById('csModConsorcio').checked)modalidades.push('consorcio');
+    if(document.getElementById('csModIq').checked)modalidades.push('interveniente_quitante');
+    if(document.getElementById('csModCusteio').checked)modalidades.push('custeio_rural');
+    if(document.getElementById('csModPronaf').checked)modalidades.push('pronaf');
+    const r=await apiPOST('/api/v2/credito-imobiliario/simuladores/simular',{modalidades,
+      cgi_valor_avaliacao:v('csCgiAvaliacao'),cgi_valor_pretendido:v('csCgiPretendido'),cgi_saldo_ja_garantido:v('csCgiSaldo'),
+      cgi_despesas_acessorias_financiadas:v('csCgiDespesas'),cgi_taxa_anual_percentual:v('csCgiTaxaAnual'),cgi_prazo_meses:v('csCgiPrazo'),
+      cgi_sistema:v('csCgiSistema'),cgi_seguro_mensal:v('csCgiSeguro'),cgi_custos_iniciais:v('csCgiCustos'),
+      consorcio_credito:v('csConsCredito'),consorcio_prazo_meses:v('csConsPrazo'),consorcio_taxa_administracao_percentual:v('csConsAdm'),
+      consorcio_fundo_reserva_percentual:v('csConsFundo'),consorcio_seguro_mensal:v('csConsSeguroMes'),
+      consorcio_lance_proprio:v('csConsLanceProprio'),consorcio_lance_embutido:v('csConsLanceEmbutido'),consorcio_indice_reajuste:v('csConsIndice'),
+      iq_preco_venda:v('csIqPreco'),iq_valor_avaliacao:v('csIqAvaliacao'),iq_saldo_devedor_liquidacao:v('csIqSaldo'),
+      iq_valor_financiamento:v('csIqFinanciamento'),iq_taxa_anual_percentual:v('csIqTaxaAnual'),iq_prazo_meses:v('csIqPrazo'),
+      iq_sistema:v('csIqSistema'),iq_custos_comprador:v('csIqCustosComprador'),iq_custos_vendedor:v('csIqCustosVendedor'),
+      custeio_ano_agricola:v('csCusAno'),custeio_valor:v('csCusValor'),custeio_taxa_anual_percentual:v('csCusTaxa'),
+      custeio_prazo_meses:v('csCusPrazo'),custeio_carencia_meses:v('csCusCarencia'),custeio_forma:v('csCusForma'),custeio_seguro_proagro:v('csCusSeguro'),
+      pronaf_ano_agricola:v('csProAno'),pronaf_valor:v('csProValor'),pronaf_ja_contratado_ano:v('csProJa'),
+      pronaf_categoria:v('csProCategoria'),pronaf_tipo_prazo:v('csProTipoPrazo'),pronaf_taxa_anual_percentual:v('csProTaxa'),
+      pronaf_prazo_meses:v('csProPrazo'),pronaf_area_modulos_fiscais:v('csProArea'),pronaf_renda_bruta_familiar:v('csProRenda'),
+      pronaf_percentual_renda_estabelecimento:v('csProPercRenda'),pronaf_forma:v('csProForma'),
+      pronaf_caf_valido:document.getElementById('csProCaf').checked?'Sim':'Não',
+      pronaf_pecuario:document.getElementById('csProPecuario').checked?'Sim':'Não'});
+    if(!r||r.erro||r.sucesso===false){box.innerHTML='<p style="color:#b91c1c">'+escaparHtmlIntegracao((r&&r.erro)||'Não foi possível simular.')+'</p>';return;}
+    const fmt=x=>'R$ '+Number(x||0).toLocaleString('pt-BR',{minimumFractionDigits:2});
+    box.innerHTML=(r.resultados||[]).map(x=>`<div style="border:1px solid var(--border,#ddd);border-radius:12px;padding:14px;margin-bottom:10px">
+      <strong>${escaparHtmlIntegracao(x.rotulo)}</strong>
+      ${x.parcela?'<br>Parcela: <strong>'+fmt(x.parcela)+'</strong> em '+x.prazo_meses+' meses':''}
+      ${x.parcela_primeira?'<br>Primeira: <strong>'+fmt(x.parcela_primeira)+'</strong> · última: '+fmt(x.parcela_ultima)+' · total pago: '+fmt(x.total_pago||x.total_parcelas):''}
+      ${x.pagamento_unico_vencimento?'<br>Pagamento único no vencimento: <strong>'+fmt(x.pagamento_unico_vencimento)+'</strong>':''}
+      ${x.ltv_percentual!=null?'<br>LTV: '+x.ltv_percentual+'%':''}
+      ${x.cet_anual_percentual!=null?'<br>CET aproximado: '+x.cet_anual_percentual+'% ao ano':''}
+      ${x.liquido_vendedor!=null?'<br>Líquido do vendedor: '+fmt(x.liquido_vendedor)+' · entrada do comprador: '+fmt(x.entrada_comprador):''}
+      ${x.total_plano?'<br>Total do plano: '+fmt(x.total_plano)+' · crédito líquido: '+fmt(x.credito_liquido_apos_lance_embutido):''}
       <br><small>${escaparHtmlIntegracao(x.aviso||'')}</small></div>`).join('')
       +'<p><small>'+escaparHtmlIntegracao(r.aviso_geral||'')+'</small></p>';
   });

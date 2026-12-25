@@ -138,7 +138,7 @@ button{cursor:pointer}
 </script>
 </head>
 <body>
-<header class="top"><div class="wrap"><a class="brand" id="brandLink" href="/loja"><img id="logo" src="/icons/nobre_premium_moderno.png" alt=""><span id="brand">Assados Nobre</span></a><nav class="nav"><a id="vagasLink" href="/vagas/1">Trabalhe conosco</a><a id="consultarLink" href="#consultar">Consultar pedido</a><button id="areaAlunoBtn" onclick="abrirAreaAluno('aluno')" style="display:none">Área do aluno</button><button id="areaRespBtn" onclick="abrirAreaAluno('responsavel')" style="display:none">Área do responsável</button><button id="areaTutorBtn" onclick="abrirAreaAluno('tutor')" style="display:none">Área do tutor</button><button id="areaClienteBtn" onclick="abrirAreaAluno('cliente-locadora')" style="display:none">Área do cliente</button><button id="areaClienteLojaBtn" onclick="abrirAreaAluno('cliente-loja-veiculos')" style="display:none">Área do cliente</button><button id="areaCreditoBtn" onclick="abrirAreaAluno('cliente-credito-imobiliario')" style="display:none">Portal do cliente</button><button id="simuladorCreditoBtn" onclick="abrirSimuladorCredito()" style="display:none">Simulador de financiamento</button><button id="simuladorVeiculoBtn" onclick="abrirSimuladorVeiculo()" style="display:none">Simular consórcio, CDC e leasing</button><button id="minhaContaBtn" onclick="abrirConta()"><span id="nomeClienteTop">Minha conta</span></button><button class="btn" id="carrinhoBtn" onclick="abrirCarrinho()">Carrinho <span class="count" id="count">0</span></button></nav></div></header>
+<header class="top"><div class="wrap"><a class="brand" id="brandLink" href="/loja"><img id="logo" src="/icons/nobre_premium_moderno.png" alt=""><span id="brand">Assados Nobre</span></a><nav class="nav"><a id="vagasLink" href="/vagas/1">Trabalhe conosco</a><a id="consultarLink" href="#consultar">Consultar pedido</a><button id="areaAlunoBtn" onclick="abrirAreaAluno('aluno')" style="display:none">Área do aluno</button><button id="areaRespBtn" onclick="abrirAreaAluno('responsavel')" style="display:none">Área do responsável</button><button id="areaTutorBtn" onclick="abrirAreaAluno('tutor')" style="display:none">Área do tutor</button><button id="areaClienteBtn" onclick="abrirAreaAluno('cliente-locadora')" style="display:none">Área do cliente</button><button id="areaClienteLojaBtn" onclick="abrirAreaAluno('cliente-loja-veiculos')" style="display:none">Área do cliente</button><button id="areaCreditoBtn" onclick="abrirAreaAluno('cliente-credito-imobiliario')" style="display:none">Portal do cliente</button><button id="simuladorCreditoBtn" onclick="abrirSimuladorCredito()" style="display:none">Simulador de financiamento</button><button id="simuladoresCciBtn" onclick="abrirSimuladoresCci()" style="display:none">Simuladores CGI, consórcio, rural e Pronaf</button><button id="simuladorVeiculoBtn" onclick="abrirSimuladorVeiculo()" style="display:none">Simular consórcio, CDC e leasing</button><button id="minhaContaBtn" onclick="abrirConta()"><span id="nomeClienteTop">Minha conta</span></button><button class="btn" id="carrinhoBtn" onclick="abrirCarrinho()">Carrinho <span class="count" id="count">0</span></button></nav></div></header>
 <main class="wrap">
 <section class="hero" id="hero"><div class="hero-copy"><span class="eyebrow" id="heroEyebrow" style="color:#fff">Feito com carinho</span><h1 id="title">Seu sabor favorito, no conforto da sua casa</h1><p id="description">Faça seu pedido online e receba com praticidade.</p><button class="btn" id="heroBtn" onclick="document.getElementById('catalog').scrollIntoView({behavior:'smooth'})">Ver produtos</button></div></section>
 <div id="promotion"></div>
@@ -448,10 +448,93 @@ async function simularVeiculoSite(e){
       +'<p><small>'+esc(j.aviso_geral||'')+'</small></p>';
   }catch(err){ box.innerHTML='<span style="color:#a00">'+esc(err.message)+'</span>'; }
 }
+function abrirSimuladoresCci(){
+  let ov=document.getElementById('simCciOverlay');
+  if(!ov){
+    const campos=[
+      ['cgi','CGI — avaliação (R$)','cgi_valor_avaliacao'],['cgi','CGI — pretendido (R$)','cgi_valor_pretendido'],
+      ['cgi','CGI — saldo já garantido (R$)','cgi_saldo_ja_garantido'],['cgi','CGI — taxa (% ao ano)','cgi_taxa_anual_percentual'],
+      ['cgi','CGI — prazo (meses)','cgi_prazo_meses'],
+      ['consorcio','Consórcio — crédito (R$)','consorcio_credito'],['consorcio','Consórcio — prazo grupo (meses)','consorcio_prazo_meses'],
+      ['consorcio','Consórcio — taxa adm. total (%)','consorcio_taxa_administracao_percentual'],
+      ['consorcio','Consórcio — fundo reserva (%)','consorcio_fundo_reserva_percentual'],
+      ['iq','Interv. quitante — preço venda (R$)','iq_preco_venda'],['iq','Interv. quitante — avaliação (R$)','iq_valor_avaliacao'],
+      ['iq','Interv. quitante — saldo liquidação (R$)','iq_saldo_devedor_liquidacao'],
+      ['iq','Interv. quitante — novo financiamento (R$)','iq_valor_financiamento'],
+      ['iq','Interv. quitante — taxa (% ao ano)','iq_taxa_anual_percentual'],['iq','Interv. quitante — prazo (meses)','iq_prazo_meses'],
+      ['custeio','Custeio — ano agrícola','custeio_ano_agricola','text'],['custeio','Custeio — valor (R$)','custeio_valor'],
+      ['custeio','Custeio — taxa (% ao ano)','custeio_taxa_anual_percentual'],['custeio','Custeio — prazo (meses)','custeio_prazo_meses'],
+      ['pronaf','Pronaf — ano agrícola','pronaf_ano_agricola','text'],['pronaf','Pronaf — valor (R$)','pronaf_valor'],
+      ['pronaf','Pronaf — taxa (% ao ano)','pronaf_taxa_anual_percentual'],['pronaf','Pronaf — prazo (meses)','pronaf_prazo_meses'],
+      ['pronaf','Pronaf — área (módulos fiscais)','pronaf_area_modulos_fiscais'],
+      ['pronaf','Pronaf — renda familiar 12m (R$)','pronaf_renda_bruta_familiar'],
+      ['pronaf','Pronaf — % renda do estabelecimento','pronaf_percentual_renda_estabelecimento']];
+    ov=document.createElement('div'); ov.id='simCciOverlay'; ov.className='overlay';
+    ov.innerHTML='<div class="modal" style="max-width:820px"><h2>Simuladores — CGI, consórcio, interveniente quitante, custeio e Pronaf</h2>'
+      +'<p style="color:var(--muted)">Marque a modalidade e preencha os campos dela com taxa/custos da proposta recebida. Sem parâmetro informado, não inventamos; teto normativo trava.</p>'
+      +'<form id="formSimCci"><div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:12px">'
+      +'<label><input type="checkbox" id="scModCgi"> CGI</label><label><input type="checkbox" id="scModConsorcio"> Consórcio</label>'
+      +'<label><input type="checkbox" id="scModIq"> Interveniente quitante</label><label><input type="checkbox" id="scModCusteio"> Custeio rural</label>'
+      +'<label><input type="checkbox" id="scModPronaf"> Pronaf</label></div><div class="formgrid">'
+      +campos.map(c=>'<div class="field"><label>'+esc(c[1])+'</label><input data-campo="'+c[2]+'" type="'+(c[3]||'number')+'" step="any" min="0"></div>').join('')
+      +'<div class="field"><label>Pronaf — categoria/cultura</label><select id="scPronafCategoria">'
+      +'<option value="biodiversidade">Biodiversidade — até 1% a.a.</option><option value="alimentos_basicos">Alimentos básicos — até 2% a.a.</option>'
+      +'<option value="pequeno_pecuario">Até R$ 28 mil/ano ou pecuário — até 2% a.a.</option>'
+      +'<option value="milho_outros">Milho &gt;R$ 28 mil/demais — até 5,5% a.a.</option>'
+      +'<option value="soja_algodao_bovino_corte">Soja/algodão/bovino corte — até 7,5% a.a.</option></select></div>'
+      +'<div class="field"><label>Pronaf — tipo (prazo máximo)</label><select id="scPronafTipo">'
+      +'<option value="agricola_demais">Agrícola demais — 11m</option><option value="permanentes">Permanentes — 14m</option>'
+      +'<option value="cafe_fruti">Café/fruticultura — 20m</option><option value="bienais_florestal">Bienais/florestal — 24m</option>'
+      +'<option value="acafrao_palmeira">Açafrão/palmeira — 36m</option><option value="pecuario_demais">Pecuário demais — 10m</option>'
+      +'<option value="confinamento">Confinamento — 6m</option><option value="recria_extensiva">Recria extensiva — 12m</option>'
+      +'<option value="engorda_extensiva">Engorda extensiva — 8m</option><option value="avicultura">Avicultura caipira — 20m</option></select></div>'
+      +'<div class="field"><label>Seu nome</label><input id="scNome"></div>'
+      +'<div class="field"><label>WhatsApp / e-mail</label><input id="scContato"></div></div>'
+      +'<label style="display:flex;gap:8px;margin-top:12px;font-size:14px"><input type="checkbox" id="scPronafCaf"> Pronaf: tenho CAF válido com enquadramento</label>'
+      +'<label style="display:flex;gap:8px;margin-top:8px;font-size:14px"><input type="checkbox" id="scLgpd"> Autorizo a imobiliária a me contatar sobre esta simulação (LGPD). Sem marcar, só calculo e nada é gravado.</label>'
+      +'<div id="scResultado" style="margin-top:14px"></div>'
+      +'<div class="actions"><button type="button" class="btn btn-light" onclick="document.getElementById(\'simCciOverlay\').classList.remove(\'open\')">Fechar</button><button class="btn">Simular</button></div></form></div>';
+    document.body.appendChild(ov);
+    document.getElementById('formSimCci').addEventListener('submit',simularCciSite);
+  }
+  ov.classList.add('open');
+}
+async function simularCciSite(e){
+  e.preventDefault();
+  const box=document.getElementById('scResultado'); box.textContent='Simulando...';
+  const modalidades=[];
+  if(document.getElementById('scModCgi').checked)modalidades.push('cgi');
+  if(document.getElementById('scModConsorcio').checked)modalidades.push('consorcio');
+  if(document.getElementById('scModIq').checked)modalidades.push('interveniente_quitante');
+  if(document.getElementById('scModCusteio').checked)modalidades.push('custeio_rural');
+  if(document.getElementById('scModPronaf').checked)modalidades.push('pronaf');
+  const corpo={modalidades,pronaf_categoria:document.getElementById('scPronafCategoria').value,
+    pronaf_tipo_prazo:document.getElementById('scPronafTipo').value,
+    pronaf_caf_valido:document.getElementById('scPronafCaf').checked?'Sim':'Não'};
+  document.querySelectorAll('#formSimCci [data-campo]').forEach(el=>{corpo[el.getAttribute('data-campo')]=el.value;});
+  const contato=document.getElementById('scContato').value.trim();
+  corpo.nome=document.getElementById('scNome').value.trim();
+  corpo.telefone=contato.includes('@')?'':contato; corpo.email=contato.includes('@')?contato:'';
+  corpo.consentimento_lgpd=document.getElementById('scLgpd').checked?'Sim':'Não';
+  try{
+    const r=await fetch('/api/v2/credito-imobiliario/simuladores/site'+(LOJA_QUERY?'?'+LOJA_QUERY:''),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(corpo)});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok||!j.sucesso) throw new Error(j.erro||'Não foi possível simular.');
+    const fmt=x=>'R$ '+Number(x||0).toLocaleString('pt-BR',{minimumFractionDigits:2});
+    box.innerHTML=(j.lead_registrado?'<div class="notice"><b>Recebido!</b> A imobiliária vai te contatar.</div>':'')
+      +(j.resultados||[]).map(x=>'<article style="border:1px solid var(--line);border-radius:14px;padding:13px 15px;background:#fff;margin-top:10px"><b>'+esc(x.rotulo)+'</b>'
+        +(x.parcela?'<br>Parcela: <b>'+fmt(x.parcela)+'</b> em '+x.prazo_meses+' meses':'')
+        +(x.parcela_primeira?'<br>Primeira: <b>'+fmt(x.parcela_primeira)+'</b> · última: '+fmt(x.parcela_ultima):'')
+        +(x.pagamento_unico_vencimento?'<br>Pagamento único: <b>'+fmt(x.pagamento_unico_vencimento)+'</b>':'')
+        +'<br><small>'+esc(x.aviso||'')+'</small></article>').join('')
+      +'<p><small>'+esc(j.aviso_geral||'')+'</small></p>';
+  }catch(err){ box.innerHTML='<span style="color:#a00">'+esc(err.message)+'</span>'; }
+}
 function aplicarAreaAlunoSite(){
   if(config.segmento==='imobiliaria'){
     document.getElementById('areaCreditoBtn').style.display='';
     document.getElementById('simuladorCreditoBtn').style.display='';
+    document.getElementById('simuladoresCciBtn').style.display='';
   }
   if(config.segmento==='vendedora_veiculos'){
     document.getElementById('areaClienteLojaBtn').style.display='';
