@@ -127,6 +127,12 @@ function criarPersistencia(opcoes) {
   // foto antiga de sobrescrever dado novo e que revela as exclusões.
   const foto = new Map();
   const sujas = new Set();
+  // Alias interno -> tabela real: pedidos_site e site_pedidos sao o MESMO
+  // array em memoria, mas so site_pedidos (id UUID) e a tabela do banco;
+  // marcar pedidos_site fazia upsert dos UUID na tabela legada bigint e
+  // envenenava a fila para sempre (503 que gravava, 25/12).
+  const ALIAS_TABELAS = { pedidos_site: 'site_pedidos' };
+  const tabelasPorGeracao = new Map(); // geracao -> tabelas marcadas nela
   let geracao = 0; // sobe a cada marcarSujo; quem aguarda espera a sua geração
   let geracaoConfirmada = 0;
   let flushAtual = null;
@@ -327,11 +333,22 @@ function criarPersistencia(opcoes) {
   }
 
   function marcarSujo(lista) {
-    const alvo = Array.isArray(lista) && lista.length ? lista : tabelas;
+    const alvo = (Array.isArray(lista) && lista.length ? lista : tabelas)
+      .map(t => ALIAS_TABELAS[t] || t);
     alvo.forEach(t => sujas.add(t));
     geracao++;
+    tabelasPorGeracao.set(geracao, [...new Set(alvo)]);
+    if (tabelasPorGeracao.size > 200) tabelasPorGeracao.delete(tabelasPorGeracao.keys().next().value);
     void flush();
     return geracao;
+  }
+  // Tabelas marcadas entre duas geracoes: a rota so responde 503 por
+  // falha nas tabelas que ELA tocou; falha antiga de outra tabela nao
+  // transforma salvamento confirmado em 503 (nem sucesso falso).
+  function tabelasEntreGeracoes(inicio, fim) {
+    const out = new Set();
+    for (let g = inicio + 1; g <= fim; g++) (tabelasPorGeracao.get(g) || []).forEach(t => out.add(t));
+    return out;
   }
 
   // Fidelidade: o banco vivo tem índice único ux_fidelidade_cliente
@@ -819,7 +836,7 @@ function criarPersistencia(opcoes) {
     };
   }
 
-  return { registrarFotoInicial, registrarConfirmados, registrarExcluidosConfirmados, marcarSujo, flush, aguardarConfirmacao, estado, upsertComFallback, geracaoAtual: () => geracao };
+  return { registrarFotoInicial, registrarConfirmados, registrarExcluidosConfirmados, marcarSujo, flush, aguardarConfirmacao, estado, upsertComFallback, tabelasEntreGeracoes, geracaoAtual: () => geracao };
 }
 
 module.exports = { criarPersistencia };

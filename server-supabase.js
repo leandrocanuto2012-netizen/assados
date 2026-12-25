@@ -974,8 +974,6 @@ app.use((req, res, next) => {
     return res.status(503).json({ sucesso: false, segunda_instancia: true, erro: 'Não foi possível salvar agora. Aguarde alguns segundos e tente de novo.' });
   }
   const geracaoInicio = geracaoPersistencia();
-  const falhasAnteriores = new Set((persistencia && persistencia.estado().ultima_falha && persistencia.estado().tentativas_seguidas > 0)
-    ? persistencia.estado().ultima_falha.falhas.map(f => f.tabela) : []);
   const jsonOriginal = res.json.bind(res);
   let respondeu = false;
   res.json = (corpo) => {
@@ -987,14 +985,20 @@ app.use((req, res, next) => {
     aguardarPersistencia(geracaoPersistencia()).then((resultado) => {
       respondeu = true;
       if (resultado.ok) return jsonOriginal(corpo);
-      // Tabela já quebrada ANTES desta escrita (ex.: constraint violada
-      // por dado antigo) não pode travar o ERP inteiro: esta escrita
-      // gravou nas tabelas dela; a falha antiga segue visível no log e
-      // em /api/status, com a fila retentando.
-      if (resultado.falhas.length && resultado.falhas.every(f => falhasAnteriores.has(f.tabela))) {
-        console.error('[persistência] escrita de', metodo, req.path, 'confirmada; falha anterior continua pendente em:', [...falhasAnteriores].join(', '));
+      // Falha em tabela que ESTA escrita nao tocou (ex.: linha envenenada
+      // antiga de outra frente) nao transforma salvamento confirmado em
+      // 503; falha em tabela tocada aqui responde 503 mesmo se ja vinha
+      // falhando antes (sem sucesso falso). Causa 25/12: pedidos_site/
+      // vendas envenenadas faziam o 1o salvar apos cada deploy dar 503
+      // gravando, e os seguintes sucesso pela mascara de falha anterior.
+      const tocadas = persistencia && persistencia.tabelasEntreGeracoes
+        ? persistencia.tabelasEntreGeracoes(geracaoInicio, geracaoPersistencia()) : new Set();
+      const falhasDesta = (resultado.falhas || []).filter(f => tocadas.has(f.tabela));
+      if (!falhasDesta.length) {
+        console.error('[persistência] escrita de', metodo, req.path, 'confirmada; falha pendente fora das tabelas desta escrita:', (resultado.falhas || []).map(f => f.tabela).join(', '));
         return jsonOriginal(corpo);
       }
+      resultado = { ok: false, falhas: falhasDesta };
       console.error('[persistência] escrita de', metodo, req.path, 'NÃO confirmada no banco:', JSON.stringify(resultado.falhas));
       res.status(503);
       return jsonOriginal(Object.assign({}, (corpo && typeof corpo === 'object') ? corpo : {}, {
@@ -1845,6 +1849,11 @@ function prepararLinhasPersistencia(tabela, linhas) {
   // Ponto do PDV: funcionario_matricula/funcionario_nome só existem na
   // tabela depois de sql/21; em memória continuam (o front usa).
   if (tabela === 'ponto') dados = dados.map(r => { const c = { ...r }; delete c.funcionario_matricula; delete c.funcionario_nome; return c; });
+  // vendas.pedido_site_id e bigint, mas pedido do site/iFood tem id UUID:
+  // mandar o UUID derrubava o upsert da venda e envenenava a fila
+  // (venda iFood id 10, 25/12). No payload vai null; o vinculo segue em
+  // memoria e na observacao/origem da venda, nada inventado.
+  if (tabela === 'vendas') dados = dados.map(r => (r && r.pedido_site_id != null && !/^\d+$/.test(String(r.pedido_site_id))) ? { ...r, pedido_site_id: null } : r);
   return dados;
 }
 const persistencia = USAR_SUPABASE ? criarPersistencia({
@@ -27717,7 +27726,7 @@ app.post('/api/auditoria/registrar', (req, res) => {
 });
 function registrarAuditoria(acao, detalhes, usuario_id, empresaId) {
   DB.audit_log = DB.audit_log || [];
-  DB.audit_log.push(carimbarEmpresa(empresaId, { id: nextId('audit'), acao, detalhes, usuario_id, data: agora() }));
+  DB.audit_log.push(carimbarEmpresa(empresaId, { id: nextId('audit_log'), acao, detalhes, usuario_id, data: agora() }));
 }
 
 // ===== MANUTENÇÃO DE FROTA =====
