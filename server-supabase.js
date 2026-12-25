@@ -19318,8 +19318,28 @@ app.post('/api/producao/comanda-balcao/comprovantes/:numero/conferir',(req,res)=
     mensagem:'Canhoto da comanda '+c.numero+' '+(c.pagamento.conferido_conta_corrente?'conferido com a conta corrente.':'voltou para pendente de conferência.')});
 });
 
+
+// Cadastro completo igual EDRAS (Leandro 25/12): detalhe em JSON config por empresa, core clientes intacto sem perder dado antigo.
+const CAMPOS_CLIENTE_COMPLETO=['tipo_pessoa','rg','data_nascimento','estado_civil','regime_bens','whatsapp','endereco_logradouro','endereco_numero','endereco_complemento','endereco_bairro','endereco_cidade','endereco_uf','endereco_cep','profissao','empresa_trabalho','renda_mensal','outras_receitas_mensais','fonte_renda','dependentes','patrimonio_total_declarado','observacoes','status_cadastro','cnae_principal','cnaes_secundarios','regime_tributario','normativa_fiscal','conjuge_nome','conjuge_documento','conjuge_data_nascimento','conjuge_profissao','conjuge_renda_mensal','conjuge_telefone','conjuge_email','aceita_ofertas_lgpd','lgpd_ofertas_em','lgpd_ofertas_origem'];
+function detalheClientesCompletos(req){const v=lerJSONConfig('clientes_cadastro_completo',{},empresaIdDe(req));return v&&typeof v==='object'&&!Array.isArray(v)?v:{};}
+function salvarDetalheClienteCompleto(req,id,detalhe){const mapa=detalheClientesCompletos(req);mapa[String(id)]={...(mapa[String(id)]||{}),...detalhe};salvarJSONConfig('clientes_cadastro_completo',mapa,empresaIdDe(req));}
+function validarClienteCompleto(dados,existente){
+ const enums={tipo_pessoa:['PF','PJ'],estado_civil:['SOLTEIRO','CASADO','UNIAO_ESTAVEL','DIVORCIADO','VIUVO'],regime_bens:['COMUNHAO_PARCIAL','COMUNHAO_UNIVERSAL','SEPARACAO_TOTAL','PARTICIPACAO_FINAL'],status_cadastro:['ATIVO','INATIVO','ARQUIVADO'],regime_tributario:['MEI','SIMPLES_NACIONAL','LUCRO_PRESUMIDO','LUCRO_REAL'],normativa_fiscal:['AUTOMATICA','ANTIGA','TRANSICAO','NOVA']};
+ for(const [k,vals] of Object.entries(enums)) if(dados[k]&&!vals.includes(String(dados[k]).toUpperCase())) return 'Valor inválido em '+k+'.';
+ for(const k of ['renda_mensal','outras_receitas_mensais','patrimonio_total_declarado','conjuge_renda_mensal']) if(dados[k]!==undefined&&dados[k]!==''&&(!isFinite(Number(dados[k]))||Number(dados[k])<0)) return 'Valor inválido em '+k+'.';
+ if(dados.dependentes!==undefined&&dados.dependentes!==''&&(!Number.isInteger(Number(dados.dependentes))||Number(dados.dependentes)<0||Number(dados.dependentes)>50)) return 'Dependentes inválido.';
+ for(const k of ['data_nascimento','conjuge_data_nascimento']) if(dados[k]&&(isNaN(Date.parse(dados[k]))||Date.parse(dados[k])>Date.now())) return 'Data inválida em '+k+'.';
+ if(dados.endereco_uf&&!/^[A-Za-z]{2}$/.test(String(dados.endereco_uf))) return 'UF inválida.';
+ if(dados.aceita_ofertas_lgpd!==undefined&&typeof dados.aceita_ofertas_lgpd!=='boolean') return 'Consentimento LGPD deve ser sim ou não.';
+ const doc=String(dados.cpf_cnpj||dados.documento||'').replace(/\D/g,'');
+ const docAntigo=existente?String(existente.cpf_cnpj||existente.documento||'').replace(/\D/g,''):'';
+ if(dados.cadastro_completo===true&&!existente&&!doc) return 'CPF/CNPJ é obrigatório no cadastro completo.';
+ if(dados.cadastro_completo===true&&existente&&docAntigo&&doc!==docAntigo&&!doc) return 'Não é permitido apagar CPF/CNPJ já cadastrado.';
+ return null;
+}
+
 // ===== CLIENTES + FIDELIDADE =====
-app.get('/api/clientes', (req, res) => res.json({ clientes: comVersaoRegistro(req, 'clientes', clientesComuns(daEmpresa(req, DB.clientes || []))).map(c => ({ ...c, pontos_disponiveis: (daEmpresa(req, DB.fidelidade || []).find(f => f.cliente_id === c.id) || {}).pontos_disponiveis || 0, valor_total_gasto: (daEmpresa(req, DB.fidelidade || []).find(f => f.cliente_id === c.id) || {}).valor_total_gasto || 0 })) }));
+app.get('/api/clientes', (req, res) => { const detCli=detalheClientesCompletos(req); return res.json({ clientes: comVersaoRegistro(req, 'clientes', clientesComuns(daEmpresa(req, DB.clientes || []))).map(c => ({ ...c, ...(detCli[String(c.id)]||{}), pontos_disponiveis: (daEmpresa(req, DB.fidelidade || []).find(f => f.cliente_id === c.id) || {}).pontos_disponiveis || 0, valor_total_gasto: (daEmpresa(req, DB.fidelidade || []).find(f => f.cliente_id === c.id) || {}).valor_total_gasto || 0 })) }); });
 app.post('/api/clientes/salvar', (req, res) => {
   const dados = corpoSemChaves(req.body);
   // A rota comum nunca cria nem esconde cliente sem conta (base só do
@@ -19338,6 +19358,14 @@ app.post('/api/clientes/salvar', (req, res) => {
     || validarDocumento(dados, 'cnpj', 'CNPJ do cliente', 'cnpj')
     || validarNumero(dados, 'limite_credito', 'Limite de crédito', { min: 0, max: VALOR_MAX });
   if (erro) return responderErro(res, 400, erro);
+  const idPre = (req.body && req.body.id) ? req.body.id : null;
+  const existentePre = idPre ? daEmpresa(req, DB.clientes || []).find(x => String(x.id) === String(idPre)) : null;
+  const erroCompleto = validarClienteCompleto(dados, existentePre) || validarDocumento(dados,'conjuge_documento','CPF/CNPJ do cônjuge');
+  if (erroCompleto) return responderErro(res, 400, erroCompleto);
+  const detalheCompleto={}; for(const k of CAMPOS_CLIENTE_COMPLETO) if(dados[k]!==undefined){detalheCompleto[k]=dados[k]; delete dados[k];}
+  if(detalheCompleto.aceita_ofertas_lgpd===true&&!detalheCompleto.lgpd_ofertas_em){detalheCompleto.lgpd_ofertas_em=agora();detalheCompleto.lgpd_ofertas_origem='cadastro_erp';}
+  if(!dados.endereco&&detalheCompleto.endereco_logradouro) dados.endereco=[detalheCompleto.endereco_logradouro,detalheCompleto.endereco_numero,detalheCompleto.endereco_complemento,detalheCompleto.endereco_bairro,detalheCompleto.endereco_cidade,detalheCompleto.endereco_uf,detalheCompleto.endereco_cep].filter(Boolean).join(', ');
+  delete dados.cadastro_completo;
   const idInformado = (req.body && req.body.id !== null && req.body.id !== undefined && req.body.id !== '') ? req.body.id : null;
   if (idInformado !== null) {
     const existente = daEmpresa(req, DB.clientes || []).find(x => String(x.id) === String(idInformado));
@@ -19345,7 +19373,7 @@ app.post('/api/clientes/salvar', (req, res) => {
     const erroDupCli = conferirUnicidadeCadastro(req, 'clientes', dados, idInformado, existente, 'cliente');
     if (erroDupCli) return responderErro(res, 409, erroDupCli);
     if (!conferirVersaoRegistro(req, res, 'clientes', existente)) return;
-    Object.assign(existente, dados);
+    Object.assign(existente, dados); if(Object.keys(detalheCompleto).length) salvarDetalheClienteCompleto(req,existente.id,detalheCompleto);
     const versao = avancarVersaoRegistro(req, 'clientes', existente.id);
     saveDB();
     return res.json({ sucesso: true, id: existente.id, versao_registro: versao });
@@ -19369,6 +19397,7 @@ app.post('/api/clientes/salvar', (req, res) => {
   } else {
     DB.fidelidade.push(carimbarEmpresa(req, { id: nextId('fidelidade'), cliente_id: c.id, pontos_total: 0, pontos_disponiveis: 0, pontos_resgatados: 0, valor_total_gasto: 0, atualizado_em: agora() }));
   }
+  if(Object.keys(detalheCompleto).length) salvarDetalheClienteCompleto(req,c.id,detalheCompleto);
   idempotenciaRegistrar(req, 'clientes', 'clientes', c.id);
   saveDB();
   res.json({ sucesso: true, id: c.id, versao_registro: 1 });

@@ -6489,17 +6489,21 @@ function desenharClientes(listaCli){
   ], d=>`${botoesCadastro('clientes',d.id,`<button class="btn btn-sm btn-secondary" title="Editar" onclick="modalCliente(${JSON.stringify(d).replace(/"/g,'&quot;')})"><i data-lucide="pencil"></i></button>`)} <button class="btn btn-sm btn-secondary" onclick="modalFidelidade(${d.id},'${d.nome.replace(/'/g,"\\'")}')"><i data-lucide="star"></i> Fidelidade</button>`);
   lucide.createIcons();
 }
+const CAMPOS_CLIENTE_COMPLETO_UI=[['tipo_pessoa','Tipo PF/PJ','select:PF,PJ'],['rg','RG'],['data_nascimento','Nascimento','date'],['estado_civil','Estado civil','select:,SOLTEIRO,CASADO,UNIAO_ESTAVEL,DIVORCIADO,VIUVO'],['regime_bens','Regime de bens','select:,COMUNHAO_PARCIAL,COMUNHAO_UNIVERSAL,SEPARACAO_TOTAL,PARTICIPACAO_FINAL'],['whatsapp','WhatsApp'],['endereco_logradouro','Logradouro'],['endereco_numero','Número'],['endereco_complemento','Complemento'],['endereco_bairro','Bairro'],['endereco_cidade','Cidade'],['endereco_uf','UF'],['endereco_cep','CEP'],['profissao','Profissão'],['empresa_trabalho','Empresa onde trabalha'],['renda_mensal','Renda mensal','number'],['outras_receitas_mensais','Outras receitas','number'],['fonte_renda','Fonte de renda'],['dependentes','Dependentes','number'],['patrimonio_total_declarado','Patrimônio declarado','number'],['observacoes','Observações'],['status_cadastro','Status','select:ATIVO,INATIVO,ARQUIVADO'],['cnae_principal','CNAE principal'],['cnaes_secundarios','CNAEs secundários'],['regime_tributario','Regime tributário','select:,MEI,SIMPLES_NACIONAL,LUCRO_PRESUMIDO,LUCRO_REAL'],['normativa_fiscal','Normativa fiscal','select:AUTOMATICA,ANTIGA,TRANSICAO,NOVA'],['conjuge_nome','Cônjuge nome'],['conjuge_documento','Cônjuge CPF/CNPJ'],['conjuge_data_nascimento','Cônjuge nascimento','date'],['conjuge_profissao','Cônjuge profissão'],['conjuge_renda_mensal','Cônjuge renda','number'],['conjuge_telefone','Cônjuge telefone'],['conjuge_email','Cônjuge e-mail']];
 function modalCliente(cliente={}){
+  const extras=CAMPOS_CLIENTE_COMPLETO_UI.map(([k,label,tipo])=>{const v=cliente[k]??''; if(tipo&&tipo.startsWith('select:')) return `<div class="form-group"><label>${label}</label><select id="cc_${k}">${tipo.slice(7).split(',').map(o=>`<option value="${o}" ${String(v)===o?'selected':''}>${o||'Não informado'}</option>`).join('')}</select></div>`; return `<div class="form-group"><label>${label}</label><input id="cc_${k}" type="${tipo||'text'}" value="${String(v).replace(/"/g,'&quot;')}"></div>`;}).join('');
   document.getElementById('modalContainer').innerHTML = `<div class="modal-overlay" onclick="if(event.target===this)this.remove()">
-    <div class="modal"><h3><i data-lucide="user-plus"></i> ${cliente.id?'Editar':'Novo'} Cliente</h3>
+    <div class="modal" style="max-width:900px;max-height:90vh;overflow:auto"><h3><i data-lucide="user-plus"></i> ${cliente.id?'Editar':'Novo'} Cliente — cadastro completo</h3>
       <div class="form-grid">
-        <div class="form-group"><label>Nome *</label><input id="cNome"></div>
-        <div class="form-group"><label>CPF/CNPJ</label><input id="cDoc"></div>
+        <div class="form-group"><label>Nome / razão social *</label><input id="cNome"></div>
+        <div class="form-group"><label>CPF/CNPJ *</label><input id="cDoc"></div>
         <div class="form-group"><label>Telefone</label><input id="cTel"></div>
         <div class="form-group"><label>Email</label><input id="cEmail"></div>
-        <div class="form-group" style="grid-column:1/-1"><label>Endereço</label><input id="cEnd"></div>
+        <div class="form-group" style="grid-column:1/-1"><label>Endereço resumido</label><input id="cEnd"></div>
+        ${extras}
         <div class="form-group"><label>Cliente Faturado?</label><select id="cFat"><option>Não</option><option>Sim (a prazo)</option></select></div>
         <div class="form-group"><label>Limite de Crédito (R$)</label><input id="cLimite" type="number" step="0.01" value="0"></div>
+        <div class="form-group"><label>Aceita ofertas LGPD?</label><select id="cc_aceita_ofertas_lgpd"><option value="false">Não</option><option value="true" ${cliente.aceita_ofertas_lgpd===true?'selected':''}>Sim, consentiu</option></select></div>
       </div>
       <div class="form-actions"><button class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Cancelar</button>
       <button class="btn btn-primary" onclick="salvarCliente(${cliente.id??'null'})"><i data-lucide="save"></i> Salvar</button></div></div></div>`;
@@ -6507,14 +6511,13 @@ function modalCliente(cliente={}){
   lucide.createIcons();
 }
 async function salvarCliente(id){
-  /* v9: nome obrigatório — o modal salvava cliente sem nome. */
-  if(!String(document.getElementById('cNome').value||'').trim()){ toast('Nome é obrigatório — informe o nome do cliente antes de gravar.','error'); return; }
-  /* v11: mesmo caminho do funcionário — a tela de autorização/senha abre sempre
-     antes de gravar (via gravarCadastroLocal → comSenha); grava no banco local
-     e no servidor quando ligado. */
+  if(!String(document.getElementById('cNome').value||'').trim()){ toast('Nome é obrigatório.','error'); return; }
+  if(!id&&!String(document.getElementById('cDoc').value||'').trim()){ toast('CPF/CNPJ é obrigatório no cadastro completo.','error'); return; }
   const espelhoCli = window.__assadosLocal && window.__assadosLocal.gravarCadastroLocal;
   if(!espelhoCli){ toast('Banco local indisponível — não foi gravado.','error'); return; }
-  const okCli = await espelhoCli('clientes', {id:id, nome:document.getElementById('cNome').value, doc:document.getElementById('cDoc').value, tel:document.getElementById('cTel').value, email:document.getElementById('cEmail').value, end:document.getElementById('cEnd').value, fat:document.getElementById('cFat').value.includes('Sim'), limite:+document.getElementById('cLimite').value||0});
+  const completo={cadastro_completo:true,aceita_ofertas_lgpd:document.getElementById('cc_aceita_ofertas_lgpd').value==='true'};
+  for(const [k] of CAMPOS_CLIENTE_COMPLETO_UI){const el=document.getElementById('cc_'+k); if(el&&el.value!=='') completo[k]=el.type==='number'?Number(el.value):el.value;}
+  const okCli = await espelhoCli('clientes', {id:id, nome:document.getElementById('cNome').value, doc:document.getElementById('cDoc').value, tel:document.getElementById('cTel').value, email:document.getElementById('cEmail').value, end:document.getElementById('cEnd').value, fat:document.getElementById('cFat').value.includes('Sim'), limite:+document.getElementById('cLimite').value||0, completo:completo, aniv:completo.data_nascimento||'', obs:completo.observacoes||''});
   if(okCli){ toast('Cliente salvo!'); fecharModalSeguro(); renderClientes(); }
 }
 async function modalFidelidade(id, nome){
@@ -20562,7 +20565,7 @@ function gravarCadastroLocal(colecao, dados, opts){
       var _antesCli = exc ? Object.assign({}, exc) : null;
       if(exc){ Object.assign(exc, nc); cliRec = exc; } else { cliRec = Object.assign({id:++seq.cli}, nc); state.clientes.push(cliRec); }
       try{
-        var rCli = await apiPOST('/api/clientes/salvar', {id:cliRec._srvId||null, nome:nc.nome, cpf_cnpj:nc.doc, telefone:nc.tel, email:nc.email, endereco:dados.end||'', faturado:nc.fat, limite_credito:nc.limite, senha_usuario:senhaSrv, __qrValidado:qrValidado});
+        var rCli = await apiPOST('/api/clientes/salvar', {id:cliRec._srvId||null, nome:nc.nome, cpf_cnpj:nc.doc, telefone:nc.tel, email:nc.email, endereco:dados.end||'', faturado:nc.fat, limite_credito:nc.limite, ...(dados.completo||{}), senha_usuario:senhaSrv, __qrValidado:qrValidado});
         if(rCli && rCli.id){ cliRec._srvId=rCli.id; try{ persistirLocal(); }catch(e){} }
         if(rCli && rCli.persistencia_pendente){ toastLocal('Cliente gravado — a confirmação no banco está pendente e o sistema continua tentando. Confira a lista antes de cadastrar de novo.'); renderAll(); return true; }
         if(!rCli || rCli.erro || !rCli.sucesso){ desfazerEspelho('clientes', cliRec, _antesCli); toastLocal('Não salvou no servidor: '+((rCli && rCli.erro) || 'resposta inválida do servidor.')+' Verifique a conexão e tente de novo — o formulário continua aberto.'); return false; }
