@@ -1578,6 +1578,7 @@ const ROTAS_LOJA_PUBLICA = [
   /^POST \/api\/site\/pedido$/,
   /^POST \/api\/site\/cliente\/cadastro$/,
   /^POST \/api\/site\/cliente\/login$/,
+  /^POST \/api\/site\/cci-simulacao$/,
   /^POST \/api\/site\/cliente$/,
   /^POST \/api\/site\/acesso$/,
   /^POST \/api\/site\/evento$/,
