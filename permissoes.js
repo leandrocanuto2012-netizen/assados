@@ -31,7 +31,7 @@ const MODULOS_SO_ADM = ['gerente', 'controle-matriz', 'folha_pagamento', 'bot-co
 // módulos só-de-ADM acima.
 const MODULOS_IGREJAS = ['ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio'];
 const MODULOS_CONDOMINIOS = ['cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos'];
-const MODULOS_IMOBILIARIA = ['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes'];
+const MODULOS_IMOBILIARIA = ['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes',...['imob-cci-clientes','imob-cci-captacao','imob-cci-bancos','imob-cci-simulacao','imob-cci-esteira','imob-cci-documentos','imob-cci-comissao'],'imob-cci-area-cliente'];
 const MODULOS_HOSPITAL = ['hosp-prontuario','hosp-leitos','hosp-agenda'];
 const MODULOS_FARMACIA = ['far-receituario','far-validade'];
 const MODULOS_VESTUARIO = ['ves-grade','ves-condicional'];
@@ -79,6 +79,9 @@ const MODULOS_POR_ROLE = {
   'vendedor-veiculos': ['vendv-clientes','vendv-estoque','vendv-leads','vendv-propostas','vendv-vendas','vendv-documentos','crm','clientes-crm','crm_leads','agenda','ponto-usuario'],
   'avaliador-veiculos': ['vendv-estoque','vendv-documentos','ponto-usuario'],
   'cliente-loja-veiculos': ['vendv-area-cliente'],
+  'corretor-credito-imobiliario': [...MODULOS_IMOBILIARIA, 'corretores','clientes','crm','clientes-crm','crm_leads','contas','financeiro','agenda','ponto-usuario'],
+  'analista-credito-imobiliario': ['imob-cci-clientes','imob-cci-bancos','imob-cci-simulacao','imob-cci-esteira','imob-cci-documentos','agenda','ponto-usuario'],
+  'cliente-credito-imobiliario': ['imob-cci-area-cliente'],
   operador: ['pdv-usuario', 'caixa', 'ponto-usuario'],
   producao: ['fichas-tecnicas', 'ordens-servico', 'producao', 'estoque'],
   'produção': ['fichas-tecnicas', 'ordens-servico', 'producao', 'estoque'],
@@ -110,8 +113,8 @@ const MODULOS_POR_ROLE = {
   'auxiliar-logistica': ['logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-etiquetas','logarm-conferencia-saida','estoque','estoque-wms','checklists','protocolo-entregas','ponto-usuario'],
   motorista: ['logarm-detran', 'logistica', 'frota', 'transporte', 'protocolo-entregas', 'checklists', 'chamados', 'ponto-usuario'],
   'gerente-locacao': [...MODULOS_IMOBILIARIA, 'corretores', 'clientes', 'crm', 'clientes-crm', 'crm_leads', 'contas', 'financeiro', 'agenda', 'ponto', 'pedidos-site', 'site-config', 'site-stats', 'site-clientes', 'site-pedidos', 'site-eventos'],
-  'corretor-imobiliario': ['imob-imoveis', 'imob-pessoas', 'imob-visitas', 'clientes', 'crm', 'clientes-crm', 'agenda', 'ponto-usuario'],
-  'assistente-locacao': ['imob-imoveis', 'imob-pessoas', 'imob-contratos', 'imob-visitas', 'clientes', 'agenda', 'ponto-usuario'],
+  'corretor-imobiliario': ['imob-imoveis', 'imob-pessoas', 'imob-visitas', 'imob-cci-clientes','imob-cci-captacao','imob-cci-simulacao','imob-cci-esteira','imob-cci-documentos', 'clientes', 'crm', 'clientes-crm', 'agenda', 'ponto-usuario'],
+  'assistente-locacao': ['imob-imoveis', 'imob-pessoas', 'imob-contratos', 'imob-visitas', 'imob-cci-captacao','imob-cci-esteira','imob-cci-documentos', 'clientes', 'agenda', 'ponto-usuario'],
   // Panificadora/confeitaria: balcão atende comanda; caixa finaliza
   // venda e abre/fecha caixa (atende balcão em emergência).
   atendente_balcao: [...MODULOS_PADARIA, 'comandas', 'producao', 'clientes', 'ponto-usuario'],
@@ -293,6 +296,7 @@ const ROTAS_PUBLICAS = [
   { metodo: 'GET', re: /^\/api\/site\/pedido\/consultar$/ },
   { metodo: 'POST', re: /^\/api\/site\/cliente\/cadastro$/ },
   { metodo: 'POST', re: /^\/api\/site\/cliente\/login$/ },
+  { metodo: 'POST', re: /^\/api\/site\/cci-simulacao$/ },
   { metodo: 'POST', re: /^\/api\/site\/acesso$/ },
   // Rastreio de acessos do site (visita, carrinho, cadastro, pedido).
   { metodo: 'POST', re: /^\/api\/site\/evento$/ },

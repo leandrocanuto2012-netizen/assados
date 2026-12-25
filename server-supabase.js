@@ -6880,7 +6880,10 @@ const CARGOS_SEGMENTOS_NOVOS = {
   imobiliaria: [
     { nome: 'Gerente de locação', salario_base: 4500, role: 'gerente-locacao', nivel_permissao: 5 },
     { nome: 'Corretor(a) de imóveis', salario_base: 2500, role: 'corretor-imobiliario', nivel_permissao: 3 },
-    { nome: 'Assistente de locação', salario_base: 2200, role: 'assistente-locacao', nivel_permissao: 3 }
+    { nome: 'Assistente de locação', salario_base: 2200, role: 'assistente-locacao', nivel_permissao: 3 },
+    { nome: 'Corretor(a) de crédito imobiliário', salario_base: 3500, role: 'corretor-credito-imobiliario', nivel_permissao: 4 },
+    { nome: 'Analista de crédito imobiliário', salario_base: 3500, role: 'analista-credito-imobiliario', nivel_permissao: 4 },
+    { nome: 'Cliente de crédito imobiliário', salario_base: 0, role: 'cliente-credito-imobiliario', nivel_permissao: 1 }
   ],
   educacao: [
     { nome: 'Diretor(a) escolar', salario_base: 6500, role: 'diretor-escolar', nivel_permissao: 5 },
@@ -15519,7 +15522,7 @@ app.post('/api/seg-corporativa/heartbeat', (req, res) => {
 const SEGMENTOS_NOVOS_COLECOES = {
   igrejas: ['membros', 'dizimos_ofertas', 'celulas', 'agenda_cultos', 'escalas', 'patrimonio'],
   condominios: ['condominios_cadastro', 'unidades_moradores', 'taxas', 'portaria', 'areas_comuns', 'assembleias', 'manutencao', 'contratos_fornecedores'],
-  imobiliaria: ['imoveis', 'pessoas', 'contratos_locacao', 'alugueis', 'visitas', 'comissoes'],
+  imobiliaria: ['imoveis', 'pessoas', 'contratos_locacao', 'alugueis', 'visitas', 'comissoes', 'cci_clientes', 'cci_captacoes', 'cci_bancos', 'cci_simulacoes', 'cci_esteira', 'cci_documentos', 'cci_comissoes'],
   /* Modulos tipicos 2026-12-17 (correcao dos 3 segmentos): mesmo padrao
      aba unica/JSON por empresa das telas de segmento existentes. */
   hospital: ['prontuarios', 'leitos', 'agenda_consultas'],
@@ -16782,6 +16785,220 @@ function avisosVendedora(dados){
     avisos.push({colecao:'financiamentos_veiculo',id:f.id,campo:'status',rotulo:'Financiamento em análise',data:'',situacao:'analise',mensagem:'Financiamento do cliente '+(f.cliente_id||'')+' em análise no banco/financeira.'});
   return avisos;
 }
+/* Corretor de Credito Imobiliario (Leandro 25/12), dentro da
+   Imobiliaria: captacao -> simulacao SAC/PRICE por banco (taxa sempre
+   informada/cadastrada, nunca inventada) -> documentos -> analise ->
+   avaliacao -> aprovacao -> contrato -> registro -> liberacao ->
+   comissao. EDRAS 360 so com autorizacao LGPD explicita do cliente,
+   por finalidade, revogavel; nenhum rating/score inventado aqui. */
+const CCI_COLECOES=['cci_clientes','cci_captacoes','cci_bancos','cci_simulacoes','cci_esteira','cci_documentos','cci_comissoes'];
+const CCI_ETAPAS=['Captação','Simulação','Documentos','Análise do banco','Avaliação do imóvel','Aprovação','Contrato','Registro em cartório','Liberação','Comissão','Concluído'];
+const CCI_ESCRITA={
+  'gerente-locacao':null,'corretor-credito-imobiliario':null,
+  'corretor-imobiliario':['cci_clientes','cci_captacoes','cci_simulacoes','cci_esteira','cci_documentos'],
+  'analista-credito-imobiliario':['cci_simulacoes','cci_esteira','cci_documentos','cci_bancos'],
+  'assistente-locacao':['cci_captacoes','cci_esteira','cci_documentos'],
+  financeiro:['cci_comissoes','cci_esteira'],
+  'cliente-credito-imobiliario':[]
+};
+function podeColecaoCCI(req,colecao,escrita){
+  if(!CCI_COLECOES.includes(colecao)) return true;
+  const u=req.usuario||{}; if(u.master===true||ehAdminTotal(u)) return true;
+  const role=roleSegmentoNovo(req); if(role==='gerente') return true;
+  if(!escrita) return true;
+  if(!(role in CCI_ESCRITA)) return false;
+  if(CCI_ESCRITA[role]===null) return true;
+  return CCI_ESCRITA[role].includes(colecao);
+}
+function filtrarDadosImobiliaria(req,dados){
+  const role=roleSegmentoNovo(req), mat=matriculaSegmentoNovo(req);
+  const amplo=req.usuario&&(req.usuario.master===true||ehAdminTotal(req.usuario))||['gerente','gerente-locacao','corretor-credito-imobiliario','corretor-imobiliario','analista-credito-imobiliario','assistente-locacao','financeiro'].includes(role);
+  const saida={};
+  if(amplo){ for(const c of SEGMENTOS_NOVOS_COLECOES.imobiliaria) saida[c]=(dados[c]||[]).map(r=>({...r})); return saida; }
+  if(role!=='cliente-credito-imobiliario'){ for(const c of SEGMENTOS_NOVOS_COLECOES.imobiliaria) saida[c]=CCI_COLECOES.includes(c)?[]:(dados[c]||[]).map(r=>({...r})); return saida; }
+  const clientes=(dados.cci_clientes||[]).filter(r=>String(r.matricula_acesso||'').trim().toLowerCase()===mat);
+  const cliIds=new Set(clientes.map(r=>String(r.id)));
+  const meu=r=>cliIds.has(String(r.cliente_id||''))||String(r.cliente_matricula||'').trim().toLowerCase()===mat;
+  for(const c of SEGMENTOS_NOVOS_COLECOES.imobiliaria){
+    if(c==='cci_clientes') saida[c]=clientes.map(r=>{const x={...r}; delete x.documento; return x;});
+    else if(CCI_COLECOES.includes(c)) saida[c]=(dados[c]||[]).filter(meu).map(r=>({...r}));
+    else saida[c]=[];
+  }
+  return saida;
+}
+function cciNum(v){ return Number(String(v==null?'0':v).replace(/\.(?=\\d{3}(\\D|$))/g,'').replace(',','.')); }
+function cciSimularBanco(financiado,prazo,taxaAnualPercentual){
+  const i=Math.pow(1+taxaAnualPercentual/100,1/12)-1;
+  let priceParcela, sacPrimeira, sacUltima, priceTotal, sacTotal;
+  if(i>0){
+    priceParcela=financiado*i/(1-Math.pow(1+i,-prazo));
+    const amort=financiado/prazo;
+    sacPrimeira=amort+financiado*i;
+    sacUltima=amort+amort*i;
+    priceTotal=priceParcela*prazo;
+    sacTotal=amort*prazo+i*financiado*(prazo+1)/2;
+  }else{
+    priceParcela=sacPrimeira=sacUltima=financiado/prazo;
+    priceTotal=sacTotal=financiado;
+  }
+  const r2=v=>Math.round(v*100)/100;
+  return { taxa_anual_percentual:taxaAnualPercentual, taxa_mensal_percentual:r2(i*100),
+    price_parcela:r2(priceParcela), price_total:r2(priceTotal), price_juros:r2(priceTotal-financiado),
+    sac_primeira:r2(sacPrimeira), sac_ultima:r2(sacUltima), sac_total:r2(sacTotal), sac_juros:r2(sacTotal-financiado) };
+}
+function cciCalcularSimulacao(registro,dados){
+  const valor=cciNum(registro.valor_imovel), entrada=cciNum(registro.entrada), fgts=cciNum(registro.fgts);
+  const prazo=Math.round(cciNum(registro.prazo_meses));
+  if(!Number.isFinite(valor)||valor<=0) return 'Informe o valor do imóvel.';
+  if(entrada<0||fgts<0||entrada+fgts>=valor) return 'Entrada + FGTS precisam ser menores que o valor do imóvel.';
+  if(!Number.isFinite(prazo)||prazo<1||prazo>420) return 'Prazo inválido (1 a 420 meses).';
+  const financiado=valor-entrada-fgts;
+  let bancos=[];
+  const texto=String(registro.taxas_bancos||'').trim();
+  if(texto){
+    for(const parte of texto.split(/[;\\n]/)){
+      const m=parte.trim().match(/^(.+?)[:= ]+([\\d.,]+)\\s*%?$/);
+      if(m) bancos.push({banco:m[1].trim(),taxa:cciNum(m[2])});
+    }
+  }
+  if(!bancos.length&&dados&&Array.isArray(dados.cci_bancos)){
+    bancos=dados.cci_bancos.filter(b=>!['inativo','inativa'].includes(String(b.status||'').trim().toLowerCase())&&cciNum(b.taxa_anual_percentual)>0)
+      .map(b=>({banco:String(b.nome||b.banco||'Banco'),taxa:cciNum(b.taxa_anual_percentual)}));
+  }
+  if(!bancos.length) return 'Informe a taxa de pelo menos um banco (ex.: Banco A: 10,5; Banco B: 11) ou cadastre as taxas em Bancos e taxas. Nenhuma taxa é inventada.';
+  const sistema=String(registro.sistema||'SAC e PRICE').toUpperCase();
+  const comparativo=bancos.map(b=>({banco:b.banco,...cciSimularBanco(financiado,prazo,b.taxa)}))
+    .sort((a,b)=>(sistema.includes('PRICE')&&!sistema.includes('SAC')?a.price_total-b.price_total:a.sac_total-b.sac_total));
+  registro.valor_financiado=financiado.toFixed(2);
+  registro.comparativo_bancos=JSON.stringify(comparativo);
+  const melhor=comparativo[0];
+  const fmt=v=>'R$ '+Number(v).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+  registro.resultado='Financia '+fmt(financiado)+' em '+prazo+' meses. Menor custo total: '+melhor.banco
+    +' — SAC primeira '+fmt(melhor.sac_primeira)+', última '+fmt(melhor.sac_ultima)+', total '+fmt(melhor.sac_total)
+    +'; PRICE parcela '+fmt(melhor.price_parcela)+', total '+fmt(melhor.price_total)
+    +'. Taxas informadas/cadastradas; aprovação e condições finais são do banco, sem rating inventado.';
+  const renda=cciNum(registro.renda_mensal);
+  if(renda>0){
+    const parcelaRef=sistema.includes('PRICE')&&!sistema.includes('SAC')?melhor.price_parcela:melhor.sac_primeira;
+    registro.comprometimento_renda_percentual=(parcelaRef/renda*100).toFixed(1);
+    registro.resultado+=' Parcela inicial compromete '+registro.comprometimento_renda_percentual+'% da renda informada (referência, não é aprovação).';
+  }
+  return null;
+}
+function validarRegistroCCI(colecao,registro,existentes,dados){
+  if(!CCI_COLECOES.includes(colecao)) return null;
+  const txt=v=>String(v||'').trim();
+  const norm=v=>txt(v).toLowerCase().replace(/[^a-z0-9]/g,'');
+  for(const campo of ['data','prazo_etapa','vencimento','previsao_liberacao']){
+    const v=txt(registro[campo]); if(v&&/^\\d{4}-\\d{2}-\\d{2}/.test(v)&&!dataISOValida(v.slice(0,10))) return 'Data inválida em '+campo+': use AAAA-MM-DD.';
+  }
+  const dup=(campo,rotulo)=>{ const v=norm(registro[campo]); if(!v) return null;
+    return (existentes||[]).some(r=>String(r.id)!==String(registro.id||'')&&norm(r[campo])===v)?rotulo+' já cadastrado. Edite o registro existente em vez de duplicar.':null; };
+  if(colecao==='cci_clientes'){
+    if(!txt(registro.nome)) return 'Informe o nome do cliente.';
+    const d=dup('documento','Documento do cliente')||dup('matricula_acesso','Matrícula de acesso'); if(d) return d;
+    registro.resultado=txt(registro.autorizacao_edras).toLowerCase()==='sim'
+      ? 'Cliente cadastrado com autorização LGPD para diagnóstico EDRAS 360 na finalidade registrada; revogável a qualquer momento.'
+      : 'Cliente cadastrado sem autorização EDRAS — nenhum dado vai para o EDRAS 360.';
+    return null;
+  }
+  if(colecao==='cci_captacoes'){
+    if(!txt(registro.nome)&&!txt(registro.cliente_id)) return 'Informe o nome do lead ou o ID do cliente.';
+    if(txt(registro.consentimento_lgpd).toLowerCase()!=='sim') return 'Captação exige consentimento LGPD do lead (Sim) para contato e simulação.';
+    registro.resultado='Lead captado'+(txt(registro.origem)?' via '+txt(registro.origem):'')+'; próximo passo: simulação SAC/PRICE.';
+    return null;
+  }
+  if(colecao==='cci_bancos'){
+    if(!txt(registro.nome)&&!txt(registro.banco)) return 'Informe o banco/financeira.';
+    if(!(cciNum(registro.taxa_anual_percentual)>0)) return 'Informe a taxa anual vigente deste banco (% ao ano), conferida na fonte do banco.';
+    registro.resultado='Taxa cadastrada para comparativo; confira a vigência antes de simular.';
+    return null;
+  }
+  if(colecao==='cci_simulacoes') return cciCalcularSimulacao(registro,dados);
+  if(colecao==='cci_esteira'){
+    if(!txt(registro.cliente_id)&&!txt(registro.cliente)) return 'Informe o cliente da operação.';
+    const etapa=txt(registro.etapa||'Captação');
+    if(!CCI_ETAPAS.some(e=>e.toLowerCase()===etapa.toLowerCase())) return 'Etapa inválida. Use: '+CCI_ETAPAS.join(', ')+'.';
+    registro.etapa=CCI_ETAPAS.find(e=>e.toLowerCase()===etapa.toLowerCase());
+    registro.resultado='Operação na etapa '+registro.etapa+(txt(registro.banco)?' no '+txt(registro.banco):'')+(txt(registro.prazo_etapa)?', prazo '+txt(registro.prazo_etapa):'')+'.';
+    return null;
+  }
+  if(colecao==='cci_documentos'){
+    if(!txt(registro.tipo)) return 'Informe o documento (RG/CPF, renda, residência, certidão, matrícula do imóvel...).';
+    registro.resultado='Documento '+txt(registro.tipo)+' com status '+(txt(registro.status)||'Pendente')+'.';
+    return null;
+  }
+  if(colecao==='cci_comissoes'){
+    const operacao=cciNum(registro.valor_operacao), perc=cciNum(registro.percentual);
+    if(txt(registro.valor_operacao)&&(!Number.isFinite(operacao)||operacao<=0)) return 'Valor da operação inválido.';
+    if(txt(registro.percentual)&&(!Number.isFinite(perc)||perc<0||perc>100)) return 'Percentual de comissão inválido.';
+    if(operacao>0&&perc>0){
+      const total=operacao*perc/100;
+      const split=cciNum(registro.percentual_corretor);
+      registro.valor_comissao=total.toFixed(2);
+      if(split>0&&split<=100){
+        registro.valor_corretor=(total*split/100).toFixed(2);
+        registro.valor_imobiliaria=(total*(100-split)/100).toFixed(2);
+      }
+      registro.resultado='Comissão de R$ '+total.toFixed(2)+' ('+txt(registro.percentual)+'% de R$ '+operacao.toFixed(2)+')'
+        +(registro.valor_corretor?'; corretor R$ '+registro.valor_corretor+', imobiliária R$ '+registro.valor_imobiliaria:'')+'.';
+    }
+    return null;
+  }
+  return null;
+}
+function avisosCCI(dados){
+  const avisos=[];
+  for(const e of (dados.cci_esteira||[])){
+    if(['concluído','concluido','cancelado','recusado'].includes(String(e.status||e.etapa||'').trim().toLowerCase())) continue;
+    if(!dataISOValida(String(e.prazo_etapa||''))) continue;
+    const dias=diasAte(String(e.prazo_etapa));
+    if(dias<0) avisos.push({colecao:'cci_esteira',id:e.id,campo:'prazo_etapa',rotulo:'Etapa vencida',data:e.prazo_etapa,situacao:'vencido',mensagem:'Operação do cliente '+(e.cliente||e.cliente_id||'')+' na etapa '+(e.etapa||'')+' com prazo vencido em '+e.prazo_etapa+'.'});
+    else if(dias<=7) avisos.push({colecao:'cci_esteira',id:e.id,campo:'prazo_etapa',rotulo:'Etapa vencendo',data:e.prazo_etapa,situacao:'vencendo',mensagem:'Operação do cliente '+(e.cliente||e.cliente_id||'')+' na etapa '+(e.etapa||'')+' vence em '+e.prazo_etapa+'.'});
+  }
+  for(const d of (dados.cci_documentos||[])) if(['pendente','vencido'].includes(String(d.status||'').trim().toLowerCase()))
+    avisos.push({colecao:'cci_documentos',id:d.id,campo:'status',rotulo:'Documento pendente',data:d.vencimento||'',situacao:'pendente',mensagem:'Documento '+(d.tipo||'')+' do cliente '+(d.cliente||d.cliente_id||'')+' pendente.'});
+  for(const c of (dados.cci_comissoes||[])) if(['a receber','pendente'].includes(String(c.status||'').trim().toLowerCase())&&dataISOValida(String(c.vencimento||''))){
+    const dias=diasAte(String(c.vencimento));
+    if(dias<=7) avisos.push({colecao:'cci_comissoes',id:c.id,campo:'vencimento',rotulo:'Comissão a receber',data:c.vencimento,situacao:dias<0?'vencido':'vencendo',mensagem:'Comissão de R$ '+(c.valor_comissao||'')+' com vencimento em '+c.vencimento+'.'});
+  }
+  return avisos;
+}
+/* Simulador publico do site da imobiliaria: visitante simula SAC/PRICE
+   com taxa informada por ele ou taxa cadastrada pela empresa e, com
+   consentimento LGPD, vira lead na captacao. Sem consentimento, so
+   calcula e nao grava lead. Nenhum rating/aprovacao prometido. */
+app.post('/api/site/cci-simulacao', (req,res)=>{
+  try{
+    const empresaId=empresaIdDe(req);
+    if(segmentoDefinidoEmpresa(empresaId)!=='imobiliaria')
+      return res.status(400).json({sucesso:false,erro:'Simulador de crédito imobiliário só no site de imobiliária.'});
+    const b=(req.body&&typeof req.body==='object')?req.body:{};
+    const dados=lerSegmentoNovo('imobiliaria',empresaId);
+    const registro={nome:String(b.nome||'').trim().slice(0,120),telefone:String(b.telefone||'').trim().slice(0,40),
+      email:String(b.email||'').trim().slice(0,120),valor_imovel:b.valor_imovel,entrada:b.entrada,fgts:b.fgts,
+      prazo_meses:b.prazo_meses,renda_mensal:b.renda_mensal,sistema:b.sistema||'SAC e PRICE',
+      taxas_bancos:String(b.taxas_bancos||'').slice(0,500),origem:'site-simulador'};
+    const erro=cciCalcularSimulacao(registro,dados);
+    if(erro) return res.status(400).json({sucesso:false,erro});
+    let lead=false;
+    if(String(b.consentimento_lgpd||'').trim().toLowerCase()==='sim'&&registro.nome&&(registro.telefone||registro.email)){
+      const id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+      dados.cci_captacoes=dados.cci_captacoes||[]; dados.cci_simulacoes=dados.cci_simulacoes||[];
+      dados.cci_captacoes.push({id:'cap-'+id,nome:registro.nome,telefone:registro.telefone,email:registro.email,
+        origem:'site-simulador',valor_pretendido:String(b.valor_imovel||''),entrada:String(b.entrada||''),
+        consentimento_lgpd:'Sim',status:'Novo',criado_em:agora()});
+      dados.cci_simulacoes.push({id:'sim-'+id,cliente:registro.nome,valor_imovel:String(b.valor_imovel||''),
+        entrada:String(b.entrada||''),fgts:String(b.fgts||''),prazo_meses:String(b.prazo_meses||''),
+        sistema:registro.sistema,taxas_bancos:registro.taxas_bancos,valor_financiado:registro.valor_financiado,
+        comparativo_bancos:registro.comparativo_bancos,resultado:registro.resultado,origem:'site-simulador',criado_em:agora()});
+      salvarJSONConfig('segmento_imobiliaria',dados,empresaId,['audit_log']);
+      lead=true;
+    }
+    res.json({sucesso:true,lead_registrado:lead,valor_financiado:registro.valor_financiado,
+      comparativo_bancos:JSON.parse(registro.comparativo_bancos||'[]'),resultado:registro.resultado});
+  }catch(e){ res.status(500).json({sucesso:false,erro:'Não foi possível simular agora. Tente novamente.'}); }
+});
 app.get('/api/segmentos-novos/:segmento', (req, res) => {
   const segmento = String(req.params.segmento || '');
   if (!exigirSegmentoNovo(req, res, segmento)) return;
@@ -16790,7 +17007,8 @@ app.get('/api/segmentos-novos/:segmento', (req, res) => {
     : segmento === 'educacao' ? filtrarDadosEducacao(req, dadosLidos)
     : segmento === 'veterinaria' ? filtrarDadosVeterinaria(req, dadosLidos)
     : segmento === 'locadora_veiculos' ? filtrarDadosLocadora(req, dadosLidos)
-    : segmento === 'vendedora_veiculos' ? filtrarDadosVendedora(req, dadosLidos) : dadosLidos;
+    : segmento === 'vendedora_veiculos' ? filtrarDadosVendedora(req, dadosLidos)
+    : segmento === 'imobiliaria' ? filtrarDadosImobiliaria(req, dadosLidos) : dadosLidos;
   res.json({ sucesso: true, segmento, dados: dadosSaida,
     tipo_escola: segmento === 'educacao' ? tipoEscolaEducacao(empresaIdDe(req), dadosLidos) : undefined,
     series_escola: segmento === 'educacao' ? seriesEscolaEducacao(empresaIdDe(req), dadosLidos) : undefined,
@@ -16798,7 +17016,8 @@ app.get('/api/segmentos-novos/:segmento', (req, res) => {
       : segmento === 'educacao' ? avisosEducacao(dadosSaida, tipoEscolaEducacao(empresaIdDe(req), dadosLidos))
       : segmento === 'veterinaria' ? avisosVeterinaria(dadosSaida)
       : segmento === 'locadora_veiculos' ? avisosLocadora(dadosSaida)
-      : segmento === 'vendedora_veiculos' ? avisosVendedora(dadosSaida) : [] });
+      : segmento === 'vendedora_veiculos' ? avisosVendedora(dadosSaida)
+      : segmento === 'imobiliaria' ? avisosCCI(dadosSaida) : [] });
 });
 app.post('/api/segmentos-novos/:segmento/salvar', (req, res) => {
   const segmento = String(req.params.segmento || '');
@@ -16812,6 +17031,7 @@ app.post('/api/segmentos-novos/:segmento/salvar', (req, res) => {
   if (segmento === 'veterinaria' && !podeColecaoVeterinaria(req, colecao, true)) return res.status(403).json({ sucesso: false, erro: 'Seu cargo não tem permissão para gravar nesta função da Veterinária.' });
   if (segmento === 'locadora_veiculos' && !podeColecaoLocadora(req, colecao, true)) return res.status(403).json({ sucesso: false, erro: 'Seu cargo não tem permissão para gravar nesta função da Locadora.' });
   if (segmento === 'vendedora_veiculos' && !podeColecaoVendedora(req, colecao, true)) return res.status(403).json({ sucesso: false, erro: 'Seu cargo não tem permissão para gravar nesta função da loja de veículos.' });
+  if (segmento === 'imobiliaria' && !podeColecaoCCI(req, colecao, true)) return res.status(403).json({ sucesso: false, erro: 'Seu cargo não tem permissão para gravar nesta função do crédito imobiliário.' });
   const entradas = Array.isArray(b.registros) ? b.registros.slice(0, 2000) : [(b.registro && typeof b.registro === 'object' && !Array.isArray(b.registro)) ? b.registro : {}];
   const dados = lerSegmentoNovo(segmento, empresaIdDe(req));
   let registro = null;
@@ -16837,6 +17057,9 @@ app.post('/api/segmentos-novos/:segmento/salvar', (req, res) => {
     if (segmento === 'vendedora_veiculos') { if (!registro.id) registro.id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
       const erroVend = validarRegistroVendedora(colecao, registro, dados[colecao], dados);
       if (erroVend) return res.status(400).json({ sucesso: false, erro: erroVend }); }
+    if (segmento === 'imobiliaria' && CCI_COLECOES.includes(colecao)) { if (!registro.id) registro.id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+      const erroCCI = validarRegistroCCI(colecao, registro, dados[colecao], dados);
+      if (erroCCI) return res.status(400).json({ sucesso: false, erro: erroCCI }); }
     registro.atualizado_em = agora();
     registro.atualizado_por = (req.usuario && (req.usuario.nome || req.usuario.matricula)) || '';
     const idx = registro.id ? dados[colecao].findIndex(r => String(r.id) === String(registro.id)) : -1;
@@ -16854,7 +17077,8 @@ app.post('/api/segmentos-novos/:segmento/salvar', (req, res) => {
     : segmento === 'educacao' ? filtrarDadosEducacao(req, dados)
     : segmento === 'veterinaria' ? filtrarDadosVeterinaria(req, dados)
     : segmento === 'locadora_veiculos' ? filtrarDadosLocadora(req, dados)
-    : segmento === 'vendedora_veiculos' ? filtrarDadosVendedora(req, dados) : dados;
+    : segmento === 'vendedora_veiculos' ? filtrarDadosVendedora(req, dados)
+    : segmento === 'imobiliaria' ? filtrarDadosImobiliaria(req, dados) : dados;
   res.json({ sucesso: true, segmento, dados: dadosSaida,
     tipo_escola: segmento === 'educacao' ? tipoEscolaEducacao(empresaIdDe(req), dados) : undefined,
     series_escola: segmento === 'educacao' ? seriesEscolaEducacao(empresaIdDe(req), dados) : undefined,
@@ -16862,7 +17086,8 @@ app.post('/api/segmentos-novos/:segmento/salvar', (req, res) => {
       : segmento === 'educacao' ? avisosEducacao(dadosSaida, tipoEscolaEducacao(empresaIdDe(req), dados))
       : segmento === 'veterinaria' ? avisosVeterinaria(dadosSaida)
       : segmento === 'locadora_veiculos' ? avisosLocadora(dadosSaida)
-      : segmento === 'vendedora_veiculos' ? avisosVendedora(dadosSaida) : [] });
+      : segmento === 'vendedora_veiculos' ? avisosVendedora(dadosSaida)
+      : segmento === 'imobiliaria' ? avisosCCI(dadosSaida) : [] });
 });
 app.post('/api/segmentos-novos/:segmento/excluir', (req, res) => {
   const segmento = String(req.params.segmento || '');
@@ -16876,13 +17101,14 @@ app.post('/api/segmentos-novos/:segmento/excluir', (req, res) => {
   if (segmento === 'veterinaria' && !podeColecaoVeterinaria(req, colecao, true)) return res.status(403).json({ sucesso: false, erro: 'Seu cargo não tem permissão para excluir nesta função da Veterinária.' });
   if (segmento === 'locadora_veiculos' && !podeColecaoLocadora(req, colecao, true)) return res.status(403).json({ sucesso: false, erro: 'Seu cargo não tem permissão para excluir nesta função da Locadora.' });
   if (segmento === 'vendedora_veiculos' && !podeColecaoVendedora(req, colecao, true)) return res.status(403).json({ sucesso: false, erro: 'Seu cargo não tem permissão para excluir nesta função da loja de veículos.' });
+  if (segmento === 'imobiliaria' && !podeColecaoCCI(req, colecao, true)) return res.status(403).json({ sucesso: false, erro: 'Seu cargo não tem permissão para excluir nesta função do crédito imobiliário.' });
   const dados = lerSegmentoNovo(segmento, empresaIdDe(req));
   const antes = dados[colecao].length;
   dados[colecao] = dados[colecao].filter(r => String(r.id) !== String(b.id || ''));
   if (dados[colecao].length === antes) return res.status(404).json({ sucesso: false, erro: 'Registro não encontrado nesta empresa.' });
   registrarAuditoria('segmento_' + segmento + '_excluir', colecao + ' ' + String(b.id || ''), req.usuario && req.usuario.id, empresaIdDe(req));
   salvarJSONConfig('segmento_' + segmento, dados, empresaIdDe(req), ['audit_log']);
-  res.json({ sucesso: true, segmento, dados: segmento === 'educacao' ? filtrarDadosEducacao(req, dados) : segmento === 'veterinaria' ? filtrarDadosVeterinaria(req, dados) : segmento === 'locadora_veiculos' ? filtrarDadosLocadora(req, dados) : segmento === 'vendedora_veiculos' ? filtrarDadosVendedora(req, dados) : dados });
+  res.json({ sucesso: true, segmento, dados: segmento === 'educacao' ? filtrarDadosEducacao(req, dados) : segmento === 'veterinaria' ? filtrarDadosVeterinaria(req, dados) : segmento === 'locadora_veiculos' ? filtrarDadosLocadora(req, dados) : segmento === 'vendedora_veiculos' ? filtrarDadosVendedora(req, dados) : segmento === 'imobiliaria' ? filtrarDadosImobiliaria(req, dados) : dados });
 });
 
 function dataISOValida(s) {
@@ -28758,7 +28984,7 @@ const MODULOS_EXTRAS_PRIMEIRO_ACESSO = {
   seguranca_corporativa: ['seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto'],
   igrejas: ['ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio'],
   condominios: ['cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos'],
-  imobiliaria: ['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes'],
+  imobiliaria: ['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes',...['imob-cci-clientes','imob-cci-captacao','imob-cci-bancos','imob-cci-simulacao','imob-cci-esteira','imob-cci-documentos','imob-cci-comissao']],
   educacao: [...['edu-diretoria','edu-configuracao','edu-matriculas','edu-alunos','edu-responsaveis','edu-turmas','edu-grade','edu-calendario','edu-documentos','edu-ocorrencias','edu-professor','edu-frequencia','edu-notas','edu-comunicacao', 'edu-conteudos','edu-biblioteca','edu-orientacao','edu-laboratorios','edu-aulas-diferenciadas','edu-merenda','edu-transporte','edu-mensalidades','edu-bolsas','edu-prestacao-contas','edu-area-aluno','edu-area-pais','edu-agenda-infantil','edu-censo'],'estoque','compras','fornecedores','frota','agenda','patrimonio'],
   logistica_armazens: ['estoque','estoque-wms','compras','fornecedores','transporte','logistica','frota','protocolo-entregas','pdv','caixa','vendas','checklists','chamados','logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida','logarm-faturamento-cliente'],
   vendedora_veiculos: [...['vendv-clientes','vendv-estoque','vendv-leads','vendv-propostas','vendv-financiamento','vendv-vendas','vendv-documentos'],'estoque','compras','fornecedores','agenda','patrimonio','clientes-crm','crm_leads'],
@@ -28796,7 +29022,7 @@ const MODULOS_PADRAO_SEGMENTO_SRV = {
   seguranca_corporativa:_SEG_SRV,
   igrejas:[..._GESTAO_SRV.filter(m=>!['clientes','crm'].includes(m)),'ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio','eventos','patrimonio'],
   condominios:[..._GESTAO_SRV.filter(m=>!['clientes','crm'].includes(m)),'cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos','patrimonio','boletos','notas-fiscais','compras','fornecedores','estoque','checklists'],
-  imobiliaria:[..._GESTAO_SRV,'imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes','corretores','clientes-crm','crm_leads','boletos','patrimonio','imoveis'],
+  imobiliaria:[..._GESTAO_SRV,'imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes',...['imob-cci-clientes','imob-cci-captacao','imob-cci-bancos','imob-cci-simulacao','imob-cci-esteira','imob-cci-documentos','imob-cci-comissao'],'corretores','clientes-crm','crm_leads','boletos','patrimonio','imoveis'],
   educacao:[..._ESCOLA_SRV,...['edu-diretoria','edu-configuracao','edu-matriculas','edu-alunos','edu-responsaveis','edu-turmas','edu-grade','edu-calendario','edu-documentos','edu-ocorrencias','edu-professor','edu-frequencia','edu-notas','edu-comunicacao', 'edu-conteudos','edu-biblioteca','edu-orientacao','edu-laboratorios','edu-aulas-diferenciadas','edu-merenda','edu-transporte','edu-mensalidades','edu-bolsas','edu-prestacao-contas','edu-area-aluno','edu-area-pais','edu-agenda-infantil','edu-censo']],
   logistica_armazens:[..._GESTAO_SRV,'caixa','pdv','estoque','estoque-wms','compras','fornecedores','clientes-crm','crm_leads','patrimonio','boletos','notas-fiscais','vendas','transporte','logistica','frota','protocolo-entregas','checklists','chamados','logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida','logarm-faturamento-cliente'],
   vendedora_veiculos:[..._GESTAO_SRV,...['vendv-clientes','vendv-estoque','vendv-leads','vendv-propostas','vendv-financiamento','vendv-vendas','vendv-documentos'],'estoque','compras','fornecedores','patrimonio','clientes-crm','crm_leads'],
@@ -28843,7 +29069,7 @@ const MODULOS_TIPICOS_SEGMENTO_SRV = {
   seguranca_corporativa: ['seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto'],
   condominios: ['cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos'],
   igrejas: ['ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio'],
-  imobiliaria: ['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes'],
+  imobiliaria: ['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes',...['imob-cci-clientes','imob-cci-captacao','imob-cci-bancos','imob-cci-simulacao','imob-cci-esteira','imob-cci-documentos','imob-cci-comissao']],
   educacao: ['edu-diretoria','edu-configuracao','edu-matriculas','edu-alunos','edu-responsaveis','edu-turmas','edu-grade','edu-calendario','edu-documentos','edu-ocorrencias','edu-professor','edu-frequencia','edu-notas','edu-comunicacao', 'edu-conteudos','edu-biblioteca','edu-orientacao','edu-laboratorios','edu-aulas-diferenciadas','edu-merenda','edu-transporte','edu-mensalidades','edu-bolsas','edu-prestacao-contas','edu-area-aluno','edu-area-pais','edu-agenda-infantil','edu-censo'],
   vendedora_veiculos: ['vendv-clientes','vendv-estoque','vendv-leads','vendv-propostas','vendv-financiamento','vendv-vendas','vendv-documentos'],
   locadora_veiculos: ['locv-locatarios','locv-frota','locv-reservas','locv-contratos','locv-entrega-devolucao','locv-vistorias','locv-multas'],
@@ -28975,7 +29201,7 @@ const DEPENDENCIAS_MODULOS_PRIMEIRO_ACESSO = {
   'cond-manutencao': ['cond-unidades', 'checklists'], 'cond-contratos': ['fornecedores', 'contas'],
   'imob-contratos': ['imob-imoveis', 'imob-pessoas'],
   'imob-alugueis': ['imob-contratos', 'contas'], 'imob-visitas': ['imob-imoveis', 'agenda'],
-  'imob-comissoes': ['imob-contratos', 'contas', 'corretores'],
+  'imob-comissoes': ['imob-contratos', 'contas', 'corretores'], 'imob-cci-simulacao':['imob-cci-clientes'],'imob-cci-esteira':['imob-cci-clientes'],'imob-cci-documentos':['imob-cci-clientes'],'imob-cci-comissao':['imob-cci-esteira','contas'],
   'hosp-leitos': ['hosp-prontuario'], 'hosp-agenda': ['hosp-prontuario', 'agenda'],
   'far-validade': ['estoque'], 'ves-condicional': ['clientes', 'estoque'],
   'aco-cortes': ['estoque'], 'aco-camara-fria': ['estoque'], 'mer-validade': ['estoque'], 'mer-hortifruti': ['estoque'], 'pad-fornadas': ['producao'], 'pad-encomendas-bolos': ['clientes'], 'res-cardapio': ['fichas-tecnicas'], 'res-reservas': ['clientes', 'agenda'], 'aut-aplicacao': ['estoque'], 'aut-orcamentos': ['clientes', 'estoque'], 'pap-lista-escolar': ['clientes', 'estoque'], 'pap-copias': ['clientes'], 'ele-serie-garantia': ['clientes', 'estoque'], 'ele-assistencia': ['clientes', 'estoque'], 'mov-entregas-montagem': ['clientes', 'transporte'], 'mov-projetos': ['clientes'], 'piz-sabores': ['fichas-tecnicas'], 'piz-entregadores': ['transporte'], 'ger-servicos': ['clientes'], 'ger-encomendas': ['clientes', 'estoque'], 'logarm-seco': ['estoque','estoque-wms'], 'logarm-frio': ['estoque','estoque-wms'], 'logarm-anvisa': ['estoque','estoque-wms'], 'logarm-detran': ['transporte','frota','logistica'], 'logarm-simuladores': ['estoque','transporte','financeiro'], 'logarm-cobrancas': ['financeiro','contas','estoque','transporte'], 'logarm-inventario': ['estoque','estoque-wms'], 'logarm-etiquetas': ['estoque','estoque-wms'], 'logarm-notas-movimentacao': ['estoque','notas-fiscais'], 'logarm-conferencia-saida': ['estoque','estoque-wms','protocolo-entregas'], 'logarm-faturamento-cliente': ['financeiro','contas','notas-fiscais','estoque','transporte']

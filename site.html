@@ -138,7 +138,7 @@ button{cursor:pointer}
 </script>
 </head>
 <body>
-<header class="top"><div class="wrap"><a class="brand" id="brandLink" href="/loja"><img id="logo" src="/icons/nobre_premium_moderno.png" alt=""><span id="brand">Assados Nobre</span></a><nav class="nav"><a id="vagasLink" href="/vagas/1">Trabalhe conosco</a><a id="consultarLink" href="#consultar">Consultar pedido</a><button id="areaAlunoBtn" onclick="abrirAreaAluno('aluno')" style="display:none">Área do aluno</button><button id="areaRespBtn" onclick="abrirAreaAluno('responsavel')" style="display:none">Área do responsável</button><button id="areaTutorBtn" onclick="abrirAreaAluno('tutor')" style="display:none">Área do tutor</button><button id="areaClienteBtn" onclick="abrirAreaAluno('cliente-locadora')" style="display:none">Área do cliente</button><button id="areaClienteLojaBtn" onclick="abrirAreaAluno('cliente-loja-veiculos')" style="display:none">Área do cliente</button><button id="minhaContaBtn" onclick="abrirConta()"><span id="nomeClienteTop">Minha conta</span></button><button class="btn" id="carrinhoBtn" onclick="abrirCarrinho()">Carrinho <span class="count" id="count">0</span></button></nav></div></header>
+<header class="top"><div class="wrap"><a class="brand" id="brandLink" href="/loja"><img id="logo" src="/icons/nobre_premium_moderno.png" alt=""><span id="brand">Assados Nobre</span></a><nav class="nav"><a id="vagasLink" href="/vagas/1">Trabalhe conosco</a><a id="consultarLink" href="#consultar">Consultar pedido</a><button id="areaAlunoBtn" onclick="abrirAreaAluno('aluno')" style="display:none">Área do aluno</button><button id="areaRespBtn" onclick="abrirAreaAluno('responsavel')" style="display:none">Área do responsável</button><button id="areaTutorBtn" onclick="abrirAreaAluno('tutor')" style="display:none">Área do tutor</button><button id="areaClienteBtn" onclick="abrirAreaAluno('cliente-locadora')" style="display:none">Área do cliente</button><button id="areaClienteLojaBtn" onclick="abrirAreaAluno('cliente-loja-veiculos')" style="display:none">Área do cliente</button><button id="areaCreditoBtn" onclick="abrirAreaAluno('cliente-credito-imobiliario')" style="display:none">Portal do cliente</button><button id="simuladorCreditoBtn" onclick="abrirSimuladorCredito()" style="display:none">Simulador de financiamento</button><button id="minhaContaBtn" onclick="abrirConta()"><span id="nomeClienteTop">Minha conta</span></button><button class="btn" id="carrinhoBtn" onclick="abrirCarrinho()">Carrinho <span class="count" id="count">0</span></button></nav></div></header>
 <main class="wrap">
 <section class="hero" id="hero"><div class="hero-copy"><span class="eyebrow" id="heroEyebrow" style="color:#fff">Feito com carinho</span><h1 id="title">Seu sabor favorito, no conforto da sua casa</h1><p id="description">Faça seu pedido online e receba com praticidade.</p><button class="btn" id="heroBtn" onclick="document.getElementById('catalog').scrollIntoView({behavior:'smooth'})">Ver produtos</button></div></section>
 <div id="promotion"></div>
@@ -227,13 +227,14 @@ button{cursor:pointer}
 </div></div>
 <script>
 let alunoToken=''; let areaModo='aluno';
-const AREA_SEGMENTO_MODO={aluno:'educacao',responsavel:'educacao',tutor:'veterinaria','cliente-locadora':'locadora_veiculos','cliente-loja-veiculos':'vendedora_veiculos'};
+const AREA_SEGMENTO_MODO={aluno:'educacao',responsavel:'educacao',tutor:'veterinaria','cliente-locadora':'locadora_veiculos','cliente-loja-veiculos':'vendedora_veiculos','cliente-credito-imobiliario':'imobiliaria'};
 function abrirAreaAluno(modo){ areaModo=AREA_SEGMENTO_MODO[modo]?modo:'aluno';
   const textos={aluno:['Área do aluno','Toda a sua vida escolar: boletim, frequência, grade, calendário, tarefas, documentos, biblioteca, merenda, transporte, comunicados e ocorrências — só os seus dados.','Nº de matrícula do aluno','Ex.: 1'],
     responsavel:['Área do responsável','Vida escolar dos seus filhos vinculados: boletim, frequência, grade, calendário, tarefas, documentos, biblioteca, merenda, transporte, comunicados e mensalidade (escola particular) — só dos seus filhos.','Matrícula do responsável','Ex.: RESP-000001'],
     tutor:['Área do tutor','Vida do seu pet: prontuário, agenda, vacinas, internação e banho e tosa — só dos seus pets.','Matrícula do tutor','Ex.: TUTOR-000001'],
     'cliente-locadora':['Área do cliente','Suas reservas, contratos, entregas, vistorias e multas — só os seus dados.','Matrícula do cliente','Ex.: LOC-000001'],
-    'cliente-loja-veiculos':['Área do cliente','Seus test drives, propostas, financiamento, venda e documentos — só os seus dados.','Matrícula do cliente','Ex.: LOJA-000001']};
+    'cliente-loja-veiculos':['Área do cliente','Seus test drives, propostas, financiamento, venda e documentos — só os seus dados.','Matrícula do cliente','Ex.: LOJA-000001'],
+    'cliente-credito-imobiliario':['Portal do cliente','Sua operação de crédito imobiliário: simulações, esteira, documentos e comissão — só os seus dados.','Matrícula do cliente','Ex.: CCI-000001']};
   const tx=textos[areaModo];
   document.getElementById('areaAlunoTitulo').textContent=tx[0];
   document.getElementById('areaAlunoDesc').textContent=tx[1];
@@ -242,7 +243,7 @@ function abrirAreaAluno(modo){ areaModo=AREA_SEGMENTO_MODO[modo]?modo:'aluno';
   sairAluno(); document.getElementById('areaAluno').classList.add('open'); }
 function sairAluno(){ alunoToken=''; document.getElementById('alunoPainel').style.display='none'; document.getElementById('formAluno').style.display=''; }
 const ALUNO_SECOES=[['inicio','🏠 Início'],['notas','📝 Notas / boletim'],['frequencias','✅ Presenças'],['calendario_eventos','📅 Calendário'],['grade_horarios','🕐 Grade de horários'],['conteudos_tarefas','📚 Tarefas e conteúdos'],['diario_classe','✏️ Diário de classe'],['documentos_secretaria','🗂️ Documentos'],['biblioteca_emprestimos','📖 Biblioteca — empréstimos'],['biblioteca_acervo','📚 Biblioteca — acervo'],['merenda_cardapios','🍎 Merenda'],['transporte_embarques','🚌 Transporte — embarques'],['transporte_rotas','🚌 Transporte — rotas'],['comunicados','📣 Comunicados'],['ocorrencias','📌 Ocorrências'],['aulas_diferenciadas','🧩 Inclusão'],['agenda_infantil','🧸 Agenda do dia'],['mensalidades','💳 Mensalidades'],['bolsas_descontos','🎁 Bolsas / descontos'],['matriculas','🎓 Matrícula'],['turmas','🏫 Turma']];
-const AREA_SECOES_MODO={'cliente-loja-veiculos':[['inicio','🏠 Início'],['estoque_veiculos','🚗 Veículo'],['leads_testdrive','📅 Test drive'],['propostas_veiculo','📄 Propostas'],['financiamentos_veiculo','🏦 Financiamento'],['vendas_veiculo','✅ Venda'],['documentos_veiculo','🗂️ Documentos']],'cliente-locadora':[['inicio','🏠 Início'],['reservas_locacao','📅 Reservas'],['contratos_locacao_veiculo','📄 Contratos'],['frota_veiculos','🚗 Veículo'],['entregas_devolucoes','🔑 Entrega e devolução'],['vistorias_veiculo','✅ Vistorias'],['multas_veiculo','⚠️ Multas']],tutor:[['inicio','🏠 Início'],['pets','🐾 Meus pets'],['agenda_vet','📅 Agenda'],['vacinas','💉 Vacinas'],['prontuarios_vet','🩺 Prontuário'],['internacoes','🏥 Internação'],['banho_tosa','✂️ Banho e tosa']]};
+const AREA_SECOES_MODO={'cliente-credito-imobiliario':[['inicio','🏠 Início'],['cci_esteira','🧭 Esteira da operação'],['cci_simulacoes','🧮 Simulações SAC/PRICE'],['cci_documentos','🗂️ Documentos'],['cci_captacoes','📥 Captação'],['cci_comissoes','💰 Comissão']],'cliente-loja-veiculos':[['inicio','🏠 Início'],['estoque_veiculos','🚗 Veículo'],['leads_testdrive','📅 Test drive'],['propostas_veiculo','📄 Propostas'],['financiamentos_veiculo','🏦 Financiamento'],['vendas_veiculo','✅ Venda'],['documentos_veiculo','🗂️ Documentos']],'cliente-locadora':[['inicio','🏠 Início'],['reservas_locacao','📅 Reservas'],['contratos_locacao_veiculo','📄 Contratos'],['frota_veiculos','🚗 Veículo'],['entregas_devolucoes','🔑 Entrega e devolução'],['vistorias_veiculo','✅ Vistorias'],['multas_veiculo','⚠️ Multas']],tutor:[['inicio','🏠 Início'],['pets','🐾 Meus pets'],['agenda_vet','📅 Agenda'],['vacinas','💉 Vacinas'],['prontuarios_vet','🩺 Prontuário'],['internacoes','🏥 Internação'],['banho_tosa','✂️ Banho e tosa']]};
 function secoesAreaAtual(){ return AREA_SECOES_MODO[areaModo]||ALUNO_SECOES; }
 const ALUNO_OCULTOS=new Set(['id','empresa_id','aluno_id','pet_id','tutor_id','veiculo_id','locatario_id','contrato_id','reserva_id','chassi','renavam','turma_id','responsavel_ids','responsavel_matriculas','matricula_acesso','documento','leituras','resultado','origem','criado_em','atualizado_em','atualizado_por','emitido_por','confirmacao_leitura','custo_por_aluno','custo_total','alunos_atendidos','conta_receber_id','senha','senha_hash']);
 let alunoDados={}, alunoSecaoAtual='inicio', alunoFilhoAtual='';
@@ -322,8 +323,8 @@ async function loginAluno(e){
     const jd=await rd.json().catch(()=>({}));
     if(!rd.ok||!jd.sucesso) throw new Error(jd.erro||'Não foi possível carregar sua área.');
     const d=jd.dados||{}, aluno=(d.alunos||[])[0]||{};
-    document.getElementById('alunoNome').textContent=areaModo==='cliente-loja-veiculos'?(j.usuario.nome||'Cliente'):areaModo==='cliente-locadora'?(j.usuario.nome||'Cliente'):areaModo==='tutor'?(j.usuario.nome||'Tutor'):areaModo==='responsavel'?(j.usuario.nome||'Responsável'):((aluno.nome||j.usuario.nome||'Aluno'));
-    document.getElementById('alunoResumo').textContent=areaModo==='cliente-loja-veiculos'?('· propostas: '+((d.propostas_veiculo||[]).length)+' · vendas: '+((d.vendas_veiculo||[]).length)):areaModo==='cliente-locadora'?('· contratos: '+((d.contratos_locacao_veiculo||[]).length)+' · reservas: '+((d.reservas_locacao||[]).length)):areaModo==='tutor'?('· pets vinculados: '+((d.pets||[]).map(a=>a.nome).join(', ')||'nenhum')):areaModo==='responsavel'?('· filhos vinculados: '+((d.alunos||[]).map(a=>a.nome+' (nº '+(a.numero_matricula||'?')+')').join(', ')||'nenhum')):('· matrícula nº '+(aluno.numero_matricula||document.getElementById('alunoMatricula').value.trim())+(aluno.serie?(' · '+aluno.serie):''));
+    document.getElementById('alunoNome').textContent=areaModo==='cliente-credito-imobiliario'?(j.usuario.nome||'Cliente'):areaModo==='cliente-loja-veiculos'?(j.usuario.nome||'Cliente'):areaModo==='cliente-locadora'?(j.usuario.nome||'Cliente'):areaModo==='tutor'?(j.usuario.nome||'Tutor'):areaModo==='responsavel'?(j.usuario.nome||'Responsável'):((aluno.nome||j.usuario.nome||'Aluno'));
+    document.getElementById('alunoResumo').textContent=areaModo==='cliente-credito-imobiliario'?('· etapa: '+(((d.cci_esteira||[])[0]||{}).etapa||'captação')):areaModo==='cliente-loja-veiculos'?('· propostas: '+((d.propostas_veiculo||[]).length)+' · vendas: '+((d.vendas_veiculo||[]).length)):areaModo==='cliente-locadora'?('· contratos: '+((d.contratos_locacao_veiculo||[]).length)+' · reservas: '+((d.reservas_locacao||[]).length)):areaModo==='tutor'?('· pets vinculados: '+((d.pets||[]).map(a=>a.nome).join(', ')||'nenhum')):areaModo==='responsavel'?('· filhos vinculados: '+((d.alunos||[]).map(a=>a.nome+' (nº '+(a.numero_matricula||'?')+')').join(', ')||'nenhum')):('· matrícula nº '+(aluno.numero_matricula||document.getElementById('alunoMatricula').value.trim())+(aluno.serie?(' · '+aluno.serie):''));
     alunoDados=d; alunoFilhoAtual='';
     const filtro=document.getElementById('alunoFilhoFiltro');
     if(areaModo==='responsavel'&&(d.alunos||[]).length>1){
@@ -345,7 +346,53 @@ async function confirmarLeituraAluno(id,btn){
     btn.textContent='Leitura confirmada ✓'; btn.disabled=true;
   }catch(e){ toast('Não foi possível confirmar a leitura.'); }
 }
+function abrirSimuladorCredito(){
+  let ov=document.getElementById('simCreditoOverlay');
+  if(!ov){
+    ov=document.createElement('div'); ov.id='simCreditoOverlay'; ov.className='overlay';
+    ov.innerHTML='<div class="modal" style="max-width:760px"><h2>Simulador de financiamento imobiliário</h2>'
+      +'<p style="color:var(--muted)">Compare SAC e PRICE. A taxa é a que você informar ou a cadastrada pela imobiliária — nenhuma taxa ou aprovação é inventada.</p>'
+      +'<form id="formSimCredito"><div class="formgrid">'
+      +'<div class="field"><label>Valor do imóvel (R$)</label><input id="simValor" type="number" min="1" required></div>'
+      +'<div class="field"><label>Entrada (R$)</label><input id="simEntrada" type="number" min="0" value="0"></div>'
+      +'<div class="field"><label>FGTS (R$)</label><input id="simFgts" type="number" min="0" value="0"></div>'
+      +'<div class="field"><label>Prazo (meses)</label><input id="simPrazo" type="number" min="1" max="420" value="360" required></div>'
+      +'<div class="field"><label>Renda mensal (R$)</label><input id="simRenda" type="number" min="0"></div>'
+      +'<div class="field"><label>Taxas por banco (% ao ano)</label><input id="simTaxas" placeholder="Ex.: Banco A: 10,5; Banco B: 11"></div>'
+      +'<div class="field"><label>Seu nome</label><input id="simNome"></div>'
+      +'<div class="field"><label>WhatsApp / e-mail</label><input id="simContato"></div>'
+      +'</div><label style="display:flex;gap:8px;margin-top:12px;font-size:14px"><input type="checkbox" id="simLgpd"> Autorizo a imobiliária a me contatar sobre esta simulação (LGPD). Sem marcar, só calculo e nada é gravado.</label>'
+      +'<div id="simResultado" style="margin-top:14px"></div>'
+      +'<div class="actions"><button type="button" class="btn btn-light" onclick="document.getElementById(\'simCreditoOverlay\').classList.remove(\'open\')">Fechar</button><button class="btn">Simular SAC e PRICE</button></div></form></div>';
+    document.body.appendChild(ov);
+    document.getElementById('formSimCredito').addEventListener('submit',simularCreditoSite);
+  }
+  ov.classList.add('open');
+}
+async function simularCreditoSite(e){
+  e.preventDefault();
+  const box=document.getElementById('simResultado'); box.textContent='Simulando...';
+  const contato=document.getElementById('simContato').value.trim();
+  try{
+    const r=await fetch('/api/site/cci-simulacao'+(LOJA_QUERY?'?'+LOJA_QUERY:''),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+      nome:document.getElementById('simNome').value.trim(),
+      telefone:contato.includes('@')?'':contato,email:contato.includes('@')?contato:'',
+      valor_imovel:document.getElementById('simValor').value,entrada:document.getElementById('simEntrada').value,
+      fgts:document.getElementById('simFgts').value,prazo_meses:document.getElementById('simPrazo').value,
+      renda_mensal:document.getElementById('simRenda').value,taxas_bancos:document.getElementById('simTaxas').value.trim(),
+      consentimento_lgpd:document.getElementById('simLgpd').checked?'Sim':'Não'})});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok||!j.sucesso) throw new Error(j.erro||'Não foi possível simular.');
+    const fmt=v=>'R$ '+Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2});
+    box.innerHTML='<div class="notice">'+esc(j.resultado||'')+(j.lead_registrado?'<br><b>Recebido!</b> A imobiliária vai te contatar.':'')+'</div>'
+      +(j.comparativo_bancos||[]).map(b=>'<article style="border:1px solid var(--line);border-radius:14px;padding:13px 15px;background:#fff;margin-top:10px"><b>'+esc(b.banco)+'</b> · '+esc(b.taxa_anual_percentual)+'% ao ano<br>SAC: primeira '+fmt(b.sac_primeira)+' · última '+fmt(b.sac_ultima)+' · total '+fmt(b.sac_total)+'<br>PRICE: parcela '+fmt(b.price_parcela)+' · total '+fmt(b.price_total)+'</article>').join('');
+  }catch(err){ box.innerHTML='<span style="color:#a00">'+esc(err.message)+'</span>'; }
+}
 function aplicarAreaAlunoSite(){
+  if(config.segmento==='imobiliaria'){
+    document.getElementById('areaCreditoBtn').style.display='';
+    document.getElementById('simuladorCreditoBtn').style.display='';
+  }
   if(config.segmento==='vendedora_veiculos'){
     document.getElementById('areaClienteLojaBtn').style.display='';
     for(const id of ['minhaContaBtn','carrinhoBtn','consultarLink','vagasLink']){ const el=document.getElementById(id); if(el) el.style.display='none'; }
