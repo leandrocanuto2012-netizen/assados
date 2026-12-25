@@ -340,7 +340,13 @@ function aplicarAreaAlunoSite(){
   if(config.segmento!=='educacao') return;
   document.getElementById('areaAlunoBtn').style.display=''; document.getElementById('areaRespBtn').style.display='';
   for(const id of ['minhaContaBtn','carrinhoBtn','consultarLink','vagasLink']){ const el=document.getElementById(id); if(el) el.style.display='none'; }
-  for(const id of ['catalog','consultar']){ const el=document.getElementById(id); if(el) el.style.display='none'; }
+  for(const id of ['catalog','consultar','promotion']){ const el=document.getElementById(id); if(el) el.style.display='none'; }
+  // Sobra de comercio fora da escola (Leandro 25/12): descricao de
+  // pedido e passos de carrinho/entrega viram vida escolar.
+  const desc=document.getElementById('description');
+  if(desc && /pedido online/i.test(desc.textContent||'')) desc.textContent='Acompanhe a vida escolar: notas, presenças, calendário e comunicados.';
+  const how=document.querySelector('.how');
+  if(how) how.innerHTML='<div>🎓<b>1. Área do aluno</b><span>Notas, presenças e calendário.</span></div><div>👨‍👩‍👧<b>2. Responsável</b><span>Acompanhe a vida escolar do seu filho.</span></div><div>💬<b>3. Tire dúvidas</b><span>Converse com nosso assistente.</span></div>';
   const hero=document.getElementById('heroBtn'); hero.textContent='Área do aluno'; hero.onclick=function(){abrirAreaAluno('aluno')};
   document.title='Escola | '+(config.nomeLoja||'');
 }
@@ -654,6 +660,15 @@ function aplicarSegmentoSite(){
   if(cfg.servico){
     const cart=document.getElementById('carrinhoBtn'); if(cart) cart.style.display='none';
     const how=document.querySelector('.how'); if(how) how.innerHTML='<div>🔎<b>1. Conheça</b><span>Veja os serviços.</span></div><div>💬<b>2. Fale conosco</b><span>Use o assistente do site.</span></div><div>👤<b>3. Sua área</b><span>Acompanhe pela '+cfg.area.toLowerCase()+'.</span></div>';
+    // Secao de consulta sem linguagem de pedido/compra no servico.
+    const cons=document.getElementById('consultar');
+    if(cons){
+      const eb=cons.querySelector('.eyebrow'); if(eb) eb.textContent='Acompanhe sua solicitação';
+      const h2c=cons.querySelector('h2'); if(h2c) h2c.textContent=cfg.consulta;
+      const pc=cons.querySelector('p'); if(pc) pc.textContent='Digite o número do protocolo e o telefone informado no atendimento.';
+      const lab=cons.querySelector('label'); if(lab) lab.textContent='Nº do protocolo';
+      const inp=document.getElementById('consultaNumero'); if(inp) inp.placeholder='Ex.: 0001';
+    }
   }
 }
 

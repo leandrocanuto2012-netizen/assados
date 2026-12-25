@@ -9432,7 +9432,13 @@ function aplicarSeloEcossistema(eco){
    LGPD e so fica verde com autorizacao confirmada pelo servidor. */
 var _edrasAutorizadoAtual = null;
 function podeAtalhoEdras(){
-  return !!(currentUser && !currentUser.master
+  /* Assados (empresa 1) e a empresa do proprio ADM master: sem esta
+     excecao o interruptor nunca aparecia nela, porque o login dela
+     nasce sessao master. Master visitando empresa de cliente segue
+     sem interruptor: quem autoriza e o ADM daquela empresa. */
+  const masterNaPropria = !!(currentUser && currentUser.master
+    && !currentUser.acesso_geral && Number(currentUser.empresa_id) === 1);
+  return !!(currentUser && (!currentUser.master || masterNaPropria)
     && !['diretoria','pai','corretor'].includes(String(currentUser.tipo_usuario||''))
     && typeof ehAdminAtual==='function' && ehAdminAtual());
 }

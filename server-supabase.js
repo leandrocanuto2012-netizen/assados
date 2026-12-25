@@ -5058,6 +5058,14 @@ function exigirAdmPonteEdras(req, res) {
     res.status(403).json({ sucesso: false, erro: 'Somente o administrador da empresa autoriza ou revoga o diagnóstico do EDRAS 360°.' });
     return null;
   }
+  /* Master so autoriza na propria empresa (Assados, EMPRESA_PADRAO),
+     fora do acesso geral; visitando cliente, quem autoriza e o ADM
+     daquela empresa (LGPD por empresa). */
+  if (req.usuario && req.usuario.master === true
+      && (req.usuario.acesso_geral === true || Number(empresaIdDe(req)) !== Number(EMPRESA_PADRAO))) {
+    res.status(403).json({ sucesso: false, erro: 'O administrador master não autoriza o EDRAS 360° por outra empresa; quem autoriza é o ADM dela.' });
+    return null;
+  }
   const empresa = empresaAssinaturaDe(empresaIdDe(req));
   if (!empresa) {
     res.status(404).json({ sucesso: false, erro: 'Empresa da sessão não encontrada.' });
@@ -24725,6 +24733,19 @@ const CONFIG_SITE_PADRAO = {
 // hoje; qualquer outra empresa nasce com a própria identidade (nome
 // fantasia/logo/segmento publicados) — nunca com nome, cupom, promoção ou
 // contatos da Assados.
+// Descricao padrao do site por segmento (Leandro 25/12): escola e
+// servico nao sao loja de comida — nada de "pedido online" fora do
+// comercio. Comercio mantem o texto de hoje.
+const DESCRICAO_SITE_SEGMENTO = {
+  educacao: 'Acompanhe a vida escolar: notas, presenças, calendário e comunicados.',
+  hospital: 'Consultas, serviços e acompanhamento do paciente.',
+  igrejas: 'Cultos, células, eventos e vida da comunidade.',
+  condominios: 'Áreas comuns, serviços e vida do condomínio.',
+  imobiliaria: 'Imóveis para locação e venda, com atendimento próximo.',
+  seguranca_corporativa: 'Monitoramento, vigilância e proteção do seu patrimônio.',
+  logistica_armazens: 'Armazenagem, transporte e movimentação de cargas.',
+  autopecas: 'Peças e serviços para o seu veículo.'
+};
 function configSitePadrao(empresaId){
   const id = empresaIdDe(empresaId);
   if (id === EMPRESA_PADRAO) return { ...CONFIG_SITE_PADRAO };
@@ -24732,7 +24753,7 @@ function configSitePadrao(empresaId){
   return {
     nomeLoja: nome,
     titulo: 'Bem-vindo à ' + nome,
-    descricao: 'Faça seu pedido online e receba com praticidade.',
+    descricao: DESCRICAO_SITE_SEGMENTO[segmentoDefinidoEmpresa(id)] || 'Faça seu pedido online e receba com praticidade.',
     corPrincipal: '#2563eb', corFundo: '#f8fafc',
     logo: configSistema('empresa_logo', id) || '', imagemDestaque: '', animacao: 'suave',
     promocaoAtiva: false, promocaoTitulo: 'Oferta especial', promocaoTexto: '',
@@ -24809,6 +24830,10 @@ function lerConfigSite(empresaId){
     // escolha do dono — volta para a identidade da empresa.
     if (config.nomeLoja === CONFIG_SITE_PADRAO.nomeLoja) config.nomeLoja = nomePublicoEmpresa(id);
     if (config.titulo === CONFIG_SITE_PADRAO.titulo) config.titulo = 'Bem-vindo à ' + nomePublicoEmpresa(id);
+    // Descricao de comercio salva/herdada em segmento de servico/escola
+    // e vazamento de padrao, nao escolha do dono (Leandro 25/12).
+    const descricaoSegmento = DESCRICAO_SITE_SEGMENTO[segmentoDefinidoEmpresa(id)];
+    if (descricaoSegmento && config.descricao === CONFIG_SITE_PADRAO.descricao) config.descricao = descricaoSegmento;
     if (!config.logo) config.logo = configSistema('empresa_logo', id) || '';
   }
   const identidade = identidadePublicaEmpresa(id);
