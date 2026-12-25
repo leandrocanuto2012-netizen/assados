@@ -15523,7 +15523,7 @@ app.post('/api/seg-corporativa/heartbeat', (req, res) => {
 const SEGMENTOS_NOVOS_COLECOES = {
   igrejas: ['membros', 'dizimos_ofertas', 'celulas', 'agenda_cultos', 'escalas', 'patrimonio'],
   condominios: ['condominios_cadastro', 'unidades_moradores', 'taxas', 'portaria', 'areas_comuns', 'assembleias', 'manutencao', 'contratos_fornecedores'],
-  imobiliaria: ['imoveis', 'pessoas', 'contratos_locacao', 'alugueis', 'visitas', 'comissoes', 'cci_clientes', 'cci_captacoes', 'cci_bancos', 'cci_simulacoes', 'cci_esteira', 'cci_documentos', 'cci_comissoes'],
+  imobiliaria: ['imoveis', 'pessoas', 'contratos_locacao', 'alugueis', 'visitas', 'comissoes', 'cci_clientes', 'cci_captacoes', 'cci_bancos', 'cci_simulacoes', 'cci_esteira', 'cci_documentos', 'cci_comissoes', 'cci_parceiros'],
   /* Modulos tipicos 2026-12-17 (correcao dos 3 segmentos): mesmo padrao
      aba unica/JSON por empresa das telas de segmento existentes. */
   hospital: ['prontuarios', 'leitos', 'agenda_consultas'],
@@ -16792,12 +16792,12 @@ function avisosVendedora(dados){
    avaliacao -> aprovacao -> contrato -> registro -> liberacao ->
    comissao. EDRAS 360 so com autorizacao LGPD explicita do cliente,
    por finalidade, revogavel; nenhum rating/score inventado aqui. */
-const CCI_COLECOES=['cci_clientes','cci_captacoes','cci_bancos','cci_simulacoes','cci_esteira','cci_documentos','cci_comissoes'];
+const CCI_COLECOES=['cci_clientes','cci_captacoes','cci_bancos','cci_simulacoes','cci_esteira','cci_documentos','cci_comissoes','cci_parceiros'];
 const CCI_ETAPAS=['Captação','Simulação','Documentos','Análise do banco','Avaliação do imóvel','Aprovação','Contrato','Registro em cartório','Liberação','Comissão','Concluído'];
 const CCI_ESCRITA={
   'gerente-locacao':null,'corretor-credito-imobiliario':null,
   'corretor-imobiliario':['cci_clientes','cci_captacoes','cci_simulacoes','cci_esteira','cci_documentos'],
-  'analista-credito-imobiliario':['cci_simulacoes','cci_esteira','cci_documentos','cci_bancos'],
+  'analista-credito-imobiliario':['cci_simulacoes','cci_esteira','cci_documentos','cci_bancos','cci_parceiros'],
   'assistente-locacao':['cci_captacoes','cci_esteira','cci_documentos'],
   financeiro:['cci_comissoes','cci_esteira'],
   'cliente-credito-imobiliario':[]
@@ -16921,12 +16921,27 @@ function validarRegistroCCI(colecao,registro,existentes,dados){
     const etapa=txt(registro.etapa||'Captação');
     if(!CCI_ETAPAS.some(e=>e.toLowerCase()===etapa.toLowerCase())) return 'Etapa inválida. Use: '+CCI_ETAPAS.join(', ')+'.';
     registro.etapa=CCI_ETAPAS.find(e=>e.toLowerCase()===etapa.toLowerCase());
-    registro.resultado='Operação na etapa '+registro.etapa+(txt(registro.banco)?' no '+txt(registro.banco):'')+(txt(registro.prazo_etapa)?', prazo '+txt(registro.prazo_etapa):'')+'.';
+    registro.resultado='Operação na etapa '+registro.etapa+(txt(registro.banco)?' no '+txt(registro.banco):'')+(txt(registro.parceiro)?' via parceiro '+txt(registro.parceiro):'')+(txt(registro.prazo_etapa)?', prazo '+txt(registro.prazo_etapa):'')+'.';
     return null;
   }
   if(colecao==='cci_documentos'){
     if(!txt(registro.tipo)) return 'Informe o documento (RG/CPF, renda, residência, certidão, matrícula do imóvel...).';
     registro.resultado='Documento '+txt(registro.tipo)+' com status '+(txt(registro.status)||'Pendente')+'.';
+    return null;
+  }
+  if(colecao==='cci_parceiros'){
+    if(!txt(registro.nome)) return 'Informe o parceiro (ex.: Franq).';
+    const d=dup('nome','Parceiro'); if(d) return d;
+    const integ=txt(registro.integracao||'Manual — sem integração');
+    if(/conectad|api|autom[aá]tic/i.test(integ)&&!txt(registro.fonte_acesso_oficial))
+      return 'Integração só pode constar conectada/API com acesso oficial registrado na fonte. Sem acesso oficial, use Manual — sem integração. Nada forçado.';
+    if(txt(registro.link_oficial)&&!/^https:\/\//i.test(txt(registro.link_oficial))) return 'Link oficial precisa ser https conferido; não invente endereço do parceiro.';
+    const pc=cciNum(registro.comissao_percentual);
+    if(txt(registro.comissao_percentual)&&(!Number.isFinite(pc)||pc<0||pc>100)) return 'Percentual de comissão do parceiro inválido.';
+    registro.integracao=integ;
+    registro.resultado=txt(registro.nome)+' como parceiro/correspondente na esteira do crédito imobiliário; integração: '+integ
+      +(/manual/i.test(integ)?' — operação registrada aqui e conduzida no canal oficial do parceiro, sem envio automático.':' — fonte oficial registrada.')
+      +(txt(registro.produtos)?' Produtos informados: '+txt(registro.produtos)+'.':' Produtos/taxas só os informados e conferidos, nenhum inventado.');
     return null;
   }
   if(colecao==='cci_comissoes'){
@@ -28985,7 +29000,7 @@ const MODULOS_EXTRAS_PRIMEIRO_ACESSO = {
   seguranca_corporativa: ['seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto'],
   igrejas: ['ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio'],
   condominios: ['cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos'],
-  imobiliaria: ['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes',...['imob-cci-clientes','imob-cci-captacao','imob-cci-bancos','imob-cci-simulacao','imob-cci-esteira','imob-cci-documentos','imob-cci-comissao']],
+  imobiliaria: ['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes',...['imob-cci-clientes','imob-cci-captacao','imob-cci-bancos','imob-cci-simulacao','imob-cci-esteira','imob-cci-documentos','imob-cci-comissao','imob-cci-franq']],
   educacao: [...['edu-diretoria','edu-configuracao','edu-matriculas','edu-alunos','edu-responsaveis','edu-turmas','edu-grade','edu-calendario','edu-documentos','edu-ocorrencias','edu-professor','edu-frequencia','edu-notas','edu-comunicacao', 'edu-conteudos','edu-biblioteca','edu-orientacao','edu-laboratorios','edu-aulas-diferenciadas','edu-merenda','edu-transporte','edu-mensalidades','edu-bolsas','edu-prestacao-contas','edu-area-aluno','edu-area-pais','edu-agenda-infantil','edu-censo'],'estoque','compras','fornecedores','frota','agenda','patrimonio'],
   logistica_armazens: ['estoque','estoque-wms','compras','fornecedores','transporte','logistica','frota','protocolo-entregas','pdv','caixa','vendas','checklists','chamados','logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida','logarm-faturamento-cliente'],
   vendedora_veiculos: [...['vendv-clientes','vendv-estoque','vendv-leads','vendv-propostas','vendv-financiamento','vendv-vendas','vendv-documentos'],'estoque','compras','fornecedores','agenda','patrimonio','clientes-crm','crm_leads'],
@@ -29023,7 +29038,7 @@ const MODULOS_PADRAO_SEGMENTO_SRV = {
   seguranca_corporativa:_SEG_SRV,
   igrejas:[..._GESTAO_SRV.filter(m=>!['clientes','crm'].includes(m)),'ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio','eventos','patrimonio'],
   condominios:[..._GESTAO_SRV.filter(m=>!['clientes','crm'].includes(m)),'cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos','patrimonio','boletos','notas-fiscais','compras','fornecedores','estoque','checklists'],
-  imobiliaria:[..._GESTAO_SRV,'imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes',...['imob-cci-clientes','imob-cci-captacao','imob-cci-bancos','imob-cci-simulacao','imob-cci-esteira','imob-cci-documentos','imob-cci-comissao'],'corretores','clientes-crm','crm_leads','boletos','patrimonio','imoveis'],
+  imobiliaria:[..._GESTAO_SRV,'imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes',...['imob-cci-clientes','imob-cci-captacao','imob-cci-bancos','imob-cci-simulacao','imob-cci-esteira','imob-cci-documentos','imob-cci-comissao','imob-cci-franq'],'corretores','clientes-crm','crm_leads','boletos','patrimonio','imoveis'],
   educacao:[..._ESCOLA_SRV,...['edu-diretoria','edu-configuracao','edu-matriculas','edu-alunos','edu-responsaveis','edu-turmas','edu-grade','edu-calendario','edu-documentos','edu-ocorrencias','edu-professor','edu-frequencia','edu-notas','edu-comunicacao', 'edu-conteudos','edu-biblioteca','edu-orientacao','edu-laboratorios','edu-aulas-diferenciadas','edu-merenda','edu-transporte','edu-mensalidades','edu-bolsas','edu-prestacao-contas','edu-area-aluno','edu-area-pais','edu-agenda-infantil','edu-censo']],
   logistica_armazens:[..._GESTAO_SRV,'caixa','pdv','estoque','estoque-wms','compras','fornecedores','clientes-crm','crm_leads','patrimonio','boletos','notas-fiscais','vendas','transporte','logistica','frota','protocolo-entregas','checklists','chamados','logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida','logarm-faturamento-cliente'],
   vendedora_veiculos:[..._GESTAO_SRV,...['vendv-clientes','vendv-estoque','vendv-leads','vendv-propostas','vendv-financiamento','vendv-vendas','vendv-documentos'],'estoque','compras','fornecedores','patrimonio','clientes-crm','crm_leads'],
@@ -29070,7 +29085,7 @@ const MODULOS_TIPICOS_SEGMENTO_SRV = {
   seguranca_corporativa: ['seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto'],
   condominios: ['cond-unidades','cond-taxas','cond-portaria','cond-areas','cond-assembleias','cond-manutencao','cond-contratos'],
   igrejas: ['ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio'],
-  imobiliaria: ['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes',...['imob-cci-clientes','imob-cci-captacao','imob-cci-bancos','imob-cci-simulacao','imob-cci-esteira','imob-cci-documentos','imob-cci-comissao']],
+  imobiliaria: ['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes',...['imob-cci-clientes','imob-cci-captacao','imob-cci-bancos','imob-cci-simulacao','imob-cci-esteira','imob-cci-documentos','imob-cci-comissao','imob-cci-franq']],
   educacao: ['edu-diretoria','edu-configuracao','edu-matriculas','edu-alunos','edu-responsaveis','edu-turmas','edu-grade','edu-calendario','edu-documentos','edu-ocorrencias','edu-professor','edu-frequencia','edu-notas','edu-comunicacao', 'edu-conteudos','edu-biblioteca','edu-orientacao','edu-laboratorios','edu-aulas-diferenciadas','edu-merenda','edu-transporte','edu-mensalidades','edu-bolsas','edu-prestacao-contas','edu-area-aluno','edu-area-pais','edu-agenda-infantil','edu-censo'],
   vendedora_veiculos: ['vendv-clientes','vendv-estoque','vendv-leads','vendv-propostas','vendv-financiamento','vendv-vendas','vendv-documentos'],
   locadora_veiculos: ['locv-locatarios','locv-frota','locv-reservas','locv-contratos','locv-entrega-devolucao','locv-vistorias','locv-multas'],
@@ -29202,7 +29217,7 @@ const DEPENDENCIAS_MODULOS_PRIMEIRO_ACESSO = {
   'cond-manutencao': ['cond-unidades', 'checklists'], 'cond-contratos': ['fornecedores', 'contas'],
   'imob-contratos': ['imob-imoveis', 'imob-pessoas'],
   'imob-alugueis': ['imob-contratos', 'contas'], 'imob-visitas': ['imob-imoveis', 'agenda'],
-  'imob-comissoes': ['imob-contratos', 'contas', 'corretores'], 'imob-cci-simulacao':['imob-cci-clientes'],'imob-cci-esteira':['imob-cci-clientes'],'imob-cci-documentos':['imob-cci-clientes'],'imob-cci-comissao':['imob-cci-esteira','contas'],
+  'imob-comissoes': ['imob-contratos', 'contas', 'corretores'], 'imob-cci-simulacao':['imob-cci-clientes'],'imob-cci-esteira':['imob-cci-clientes'],'imob-cci-documentos':['imob-cci-clientes'],'imob-cci-comissao':['imob-cci-esteira','contas'],'imob-cci-franq':['imob-cci-esteira'],
   'hosp-leitos': ['hosp-prontuario'], 'hosp-agenda': ['hosp-prontuario', 'agenda'],
   'far-validade': ['estoque'], 'ves-condicional': ['clientes', 'estoque'],
   'aco-cortes': ['estoque'], 'aco-camara-fria': ['estoque'], 'mer-validade': ['estoque'], 'mer-hortifruti': ['estoque'], 'pad-fornadas': ['producao'], 'pad-encomendas-bolos': ['clientes'], 'res-cardapio': ['fichas-tecnicas'], 'res-reservas': ['clientes', 'agenda'], 'aut-aplicacao': ['estoque'], 'aut-orcamentos': ['clientes', 'estoque'], 'pap-lista-escolar': ['clientes', 'estoque'], 'pap-copias': ['clientes'], 'ele-serie-garantia': ['clientes', 'estoque'], 'ele-assistencia': ['clientes', 'estoque'], 'mov-entregas-montagem': ['clientes', 'transporte'], 'mov-projetos': ['clientes'], 'piz-sabores': ['fichas-tecnicas'], 'piz-entregadores': ['transporte'], 'ger-servicos': ['clientes'], 'ger-encomendas': ['clientes', 'estoque'], 'logarm-seco': ['estoque','estoque-wms'], 'logarm-frio': ['estoque','estoque-wms'], 'logarm-anvisa': ['estoque','estoque-wms'], 'logarm-detran': ['transporte','frota','logistica'], 'logarm-simuladores': ['estoque','transporte','financeiro'], 'logarm-cobrancas': ['financeiro','contas','estoque','transporte'], 'logarm-inventario': ['estoque','estoque-wms'], 'logarm-etiquetas': ['estoque','estoque-wms'], 'logarm-notas-movimentacao': ['estoque','notas-fiscais'], 'logarm-conferencia-saida': ['estoque','estoque-wms','protocolo-entregas'], 'logarm-faturamento-cliente': ['financeiro','contas','notas-fiscais','estoque','transporte']
