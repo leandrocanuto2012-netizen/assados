@@ -51,7 +51,8 @@ const MODULOS_LOGARM_OPERACIONAL = ['logarm-seco','logarm-frio','logarm-estoque-
 const MODULOS_EDUCACAO = ['edu-diretoria','edu-configuracao','edu-matriculas','edu-alunos','edu-responsaveis','edu-turmas','edu-grade','edu-calendario','edu-documentos','edu-ocorrencias','edu-professor','edu-frequencia','edu-notas','edu-comunicacao','edu-conteudos','edu-biblioteca','edu-orientacao','edu-laboratorios','edu-aulas-diferenciadas','edu-merenda','edu-transporte','edu-mensalidades','edu-bolsas','edu-prestacao-contas','edu-area-aluno','edu-area-pais'];
 const MODULOS_VETERINARIA = ['vet-tutores','vet-pets','vet-prontuario','vet-agenda','vet-vacinas','vet-internacao','vet-banho-tosa','vet-area-tutor'];
 const MODULOS_LOCADORA = ['locv-locatarios','locv-frota','locv-reservas','locv-contratos','locv-entrega-devolucao','locv-vistorias','locv-multas','locv-area-cliente'];
-const MODULOS_SEGMENTOS_NOVOS = [...MODULOS_LOCADORA, ...MODULOS_VETERINARIA, ...MODULOS_EDUCACAO, ...MODULOS_IGREJAS, ...MODULOS_CONDOMINIOS, ...MODULOS_IMOBILIARIA, ...MODULOS_HOSPITAL, ...MODULOS_FARMACIA, ...MODULOS_VESTUARIO, ...MODULOS_ACOUGUE, ...MODULOS_MERCEARIA, ...MODULOS_PADARIA, ...MODULOS_RESTAURANTE, ...MODULOS_AUTOPECAS, ...MODULOS_PAPELARIA, ...MODULOS_ELETRONICOS, ...MODULOS_MOVEIS, ...MODULOS_PIZZARIA, ...MODULOS_GERAL, ...MODULOS_LOGISTICA_ARMAZENS];
+const MODULOS_VENDEDORA = ['vendv-clientes','vendv-estoque','vendv-leads','vendv-propostas','vendv-financiamento','vendv-vendas','vendv-documentos','vendv-area-cliente'];
+const MODULOS_SEGMENTOS_NOVOS = [...MODULOS_VENDEDORA, ...MODULOS_LOCADORA, ...MODULOS_VETERINARIA, ...MODULOS_EDUCACAO, ...MODULOS_IGREJAS, ...MODULOS_CONDOMINIOS, ...MODULOS_IMOBILIARIA, ...MODULOS_HOSPITAL, ...MODULOS_FARMACIA, ...MODULOS_VESTUARIO, ...MODULOS_ACOUGUE, ...MODULOS_MERCEARIA, ...MODULOS_PADARIA, ...MODULOS_RESTAURANTE, ...MODULOS_AUTOPECAS, ...MODULOS_PAPELARIA, ...MODULOS_ELETRONICOS, ...MODULOS_MOVEIS, ...MODULOS_PIZZARIA, ...MODULOS_GERAL, ...MODULOS_LOGISTICA_ARMAZENS];
 const MODULOS_SEG_CORPORATIVA = ['seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto'];
 const MODULOS_POR_ROLE = {
   'diretor-escolar': [...MODULOS_EDUCACAO, 'estoque','compras','fornecedores','clientes','crm','agenda','eventos','patrimonio','relatorios','financeiro','contas','caixa','tesouraria','livro-diario','boletos','carteira-lca','funcionarios','cargos','ponto','folha-pagamento','recrutamento','configuracoes'],
@@ -74,6 +75,10 @@ const MODULOS_POR_ROLE = {
   'atendente-locadora': ['locv-locatarios','locv-frota','locv-reservas','locv-contratos','locv-entrega-devolucao','locv-multas','agenda','contas','ponto-usuario'],
   'vistoriador-veiculos': ['locv-frota','locv-entrega-devolucao','locv-vistorias','ponto-usuario'],
   'cliente-locadora': ['locv-area-cliente'],
+  'gerente-loja-veiculos': [...MODULOS_VENDEDORA, 'estoque','compras','fornecedores','agenda','patrimonio','relatorios','contas','financeiro','crm','clientes-crm','crm_leads','ponto'],
+  'vendedor-veiculos': ['vendv-clientes','vendv-estoque','vendv-leads','vendv-propostas','vendv-vendas','vendv-documentos','crm','clientes-crm','crm_leads','agenda','ponto-usuario'],
+  'avaliador-veiculos': ['vendv-estoque','vendv-documentos','ponto-usuario'],
+  'cliente-loja-veiculos': ['vendv-area-cliente'],
   operador: ['pdv-usuario', 'caixa', 'ponto-usuario'],
   producao: ['fichas-tecnicas', 'ordens-servico', 'producao', 'estoque'],
   'produção': ['fichas-tecnicas', 'ordens-servico', 'producao', 'estoque'],
