@@ -7332,15 +7332,37 @@ app.post('/api/login/confirmar-empresa', (req, res) => {
   const recentes = (confirmarEmpresaPorIp.get(ip) || []).filter(t => agoraMs - t < 3600000);
   if (recentes.length >= 120) return res.status(429).json({ sucesso: false, erro: 'Muitas tentativas. Aguarde alguns minutos e tente de novo.' });
   recentes.push(agoraMs); confirmarEmpresaPorIp.set(ip, recentes);
-  const bruto = String((req.body && (req.body.numero_empresa ?? req.body.empresa_numero ?? req.body.numero)) ?? '').trim();
-  if (!/^\d{1,9}$/.test(bruto) || Number(bruto) <= 0) {
-    return res.status(400).json({ sucesso: false, erro: 'Digite o número da empresa (só números, como está no cartão de identidade).' });
+  const bruto = String((req.body && (req.body.numero_empresa ?? req.body.empresa_numero ?? req.body.numero ?? req.body.empresa ?? req.body.nome_empresa)) ?? '').trim();
+  if (!bruto) {
+    return res.status(400).json({ sucesso: false, erro: 'Digite o número da empresa (como está no cartão de identidade) ou o nome exato dela.' });
   }
-  const id = Number(bruto);
-  const existe = id === EMPRESA_PADRAO || (DB.empresas || []).some(e => Number(e && e.id) === id);
-  if (!existe) return res.status(404).json({ sucesso: false, erro: 'Empresa não encontrada com esse número. Confira o número no cartão de identidade e tente de novo.' });
+  // A tela promete "número ou nome": nome exato (tolerante a acento/caixa)
+  // também puxa a empresa, sem listar/autocompletar cadastradas. Só
+  // confirma quando o nome bate com UMA empresa; ambíguo pede o número.
+  if (/^(geral|acesso geral)$/i.test(normalizarNomeEmpresaLogin(bruto))) {
+    return res.json({ sucesso: true, numero_empresa: 'GERAL', nome_empresa: 'Acesso geral (Master)',
+      mensagem: 'Confira: este é o acesso geral do Master. Agora informe matrícula e senha.' });
+  }
+  let id = null;
+  if (/^\d{1,9}$/.test(bruto) && Number(bruto) > 0) {
+    id = Number(bruto);
+    const existe = id === EMPRESA_PADRAO || (DB.empresas || []).some(e => Number(e && e.id) === id);
+    if (!existe) return res.status(404).json({ sucesso: false, erro: 'Empresa não encontrada com esse número. Confira o número no cartão de identidade e tente de novo.' });
+  } else {
+    const ids = new Set([EMPRESA_PADRAO, ...(DB.empresas || []).map(e => Number(e && e.id)).filter(Number.isFinite)]);
+    const achadas = [...ids].filter(empresaId => empresaConfereLogin(empresaId, bruto));
+    if (achadas.length === 1) id = achadas[0];
+    else if (achadas.length > 1) return res.status(409).json({ sucesso: false, erro: 'Há mais de uma empresa com esse nome. Digite o número da empresa, como está no cartão de identidade.' });
+    else {
+      const grupo = (DB.grupos || []).find(g => g && g.ativo !== false
+        && (textoConfereLogin(g.nome, bruto) || String(g.codigo || '').trim().toUpperCase() === bruto.toUpperCase()));
+      if (grupo) return res.json({ sucesso: true, numero_empresa: grupo.codigo || grupo.nome, nome_empresa: grupo.nome || grupo.codigo,
+        mensagem: 'Confira: este é o seu grupo? Se estiver errado, não entre — corrija o nome/código.' });
+      return res.status(404).json({ sucesso: false, erro: 'Empresa não encontrada com esse nome. Confira o nome exato ou digite o número da empresa, como está no cartão de identidade.' });
+    }
+  }
   return res.json({ sucesso: true, numero_empresa: id, nome_empresa: nomePublicoEmpresa(id),
-    mensagem: 'Confira: esta é a sua empresa? Se o nome estiver errado, não entre — corrija o número.' });
+    mensagem: 'Confira: esta é a sua empresa? Se o nome estiver errado, não entre — corrija o número/nome.' });
 });
 // Reemitir o cartão de identidade: só ADM total da própria empresa
 // (master visitando também), sem senha no cartão.
