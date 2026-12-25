@@ -36,4 +36,5 @@ empresa da própria sessão e os módulos registrados.
 
 - `status` — prova de vida da camada.
 - `vendedora-simuladores` — consórcio, CDC e leasing da Vendedora de veículos, interno (`POST /api/v2/vendedora/simuladores/simular`) e site (`POST /api/v2/vendedora/simuladores/site`, pública explícita; lead só com LGPD). Taxa/custo só informado.
+- `loja-departamentos` — segmento Loja de Departamentos completo (`GET/POST /api/v2/loja-departamentos[/salvar|/excluir]`): departamentos/categorias, grade SKU/tamanho/cor/código de barras, estoque por loja/setor, preços/promoções, venda espelho do PDV (sem caixa duplicado), provador/reserva, troca só de venda existente, crediário/cartão da loja com limite e taxa só informada, encomenda/retirada, fornecedores/compras, inventário, perdas, metas/comissão, cliente LGPD e avisos (estoque baixo, promoção e crediário vencendo). Cliente da loja só vê os dados dele.
 - `credito-imobiliario-simuladores` — CGI, consórcio imobiliário, interveniente quitante, custeio rural e Pronaf, interno e site (lead só com LGPD). Tetos normativos conferidos (CMN 4.676/2018, Lei 11.795/2008, BNDES Pronaf Custeio); taxa/custo só informado.

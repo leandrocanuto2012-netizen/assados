@@ -29,6 +29,7 @@
 const { registrarStatus } = require('./rotas/status');
 const { registrarVendedoraSimuladores } = require('./rotas/vendedora-simuladores');
 const { registrarCreditoImobiliarioSimuladores } = require('./rotas/credito-imobiliario-simuladores');
+const { registrarLojaDepartamentos } = require('./rotas/loja-departamentos');
 
 const FUNCOES_DO_CONTEXTO = ['obterDB', 'empresaIdDe', 'daEmpresa', 'saveDB', 'agora', 'erroCliente'];
 
@@ -37,7 +38,8 @@ const FUNCOES_DO_CONTEXTO = ['obterDB', 'empresaIdDe', 'daEmpresa', 'saveDB', 'a
 const MODULOS = [
   { nome: 'status', registrar: registrarStatus },
   { nome: 'vendedora-simuladores', registrar: registrarVendedoraSimuladores },
-  { nome: 'credito-imobiliario-simuladores', registrar: registrarCreditoImobiliarioSimuladores }
+  { nome: 'credito-imobiliario-simuladores', registrar: registrarCreditoImobiliarioSimuladores },
+  { nome: 'loja-departamentos', registrar: registrarLojaDepartamentos }
 ];
 
 function montar(app, contexto) {
