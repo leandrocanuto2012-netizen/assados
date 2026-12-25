@@ -16561,9 +16561,9 @@ function filtrarDadosLocadora(req,dados){
 function validarRegistroLocadora(colecao,registro,existentes,dados){
   const txt=v=>String(v||'').trim();
   const norm=v=>txt(v).toLowerCase().replace(/[^a-z0-9]/g,'');
-  const num=v=>Number(String(v||'0').replace(/\.(?=\\d{3}(\\D|$))/g,'').replace(',','.'));
+  const num=v=>Number(String(v||'0').replace(/\.(?=\d{3}(\D|$))/g,'').replace(',','.'));
   for(const campo of ['retirada','devolucao_prevista','inicio','fim','data','data_hora','vencimento','licenciamento_validade','seguro_validade','cnh_validade','nascimento']){
-    const v=txt(registro[campo]); if(v&&/^\\d{4}-\\d{2}-\\d{2}/.test(v)&&!dataISOValida(v.slice(0,10))) return 'Data inválida em '+campo+': use AAAA-MM-DD.';
+    const v=txt(registro[campo]); if(v&&/^\d{4}-\d{2}-\d{2}/.test(v)&&!dataISOValida(v.slice(0,10))) return 'Data inválida em '+campo+': use AAAA-MM-DD.';
   }
   const dup=(campo,rotulo)=>{ const v=norm(registro[campo]); if(!v) return null;
     return (existentes||[]).some(r=>String(r.id)!==String(registro.id||'')&&norm(r[campo])===v)?rotulo+' já cadastrado nesta locadora. Edite o registro existente em vez de duplicar.':null; };
@@ -16691,9 +16691,9 @@ function filtrarDadosVendedora(req,dados){
 function validarRegistroVendedora(colecao,registro,existentes,dados){
   const txt=v=>String(v||'').trim();
   const norm=v=>txt(v).toLowerCase().replace(/[^a-z0-9]/g,'');
-  const num=v=>Number(String(v||'0').replace(/\.(?=\\d{3}(\\D|$))/g,'').replace(',','.'));
+  const num=v=>Number(String(v||'0').replace(/\.(?=\d{3}(\D|$))/g,'').replace(',','.'));
   for(const campo of ['data','validade','vencimento','entrega_prevista']){
-    const v=txt(registro[campo]); if(v&&/^\\d{4}-\\d{2}-\\d{2}/.test(v)&&!dataISOValida(v.slice(0,10))) return 'Data inválida em '+campo+': use AAAA-MM-DD.';
+    const v=txt(registro[campo]); if(v&&/^\d{4}-\d{2}-\d{2}/.test(v)&&!dataISOValida(v.slice(0,10))) return 'Data inválida em '+campo+': use AAAA-MM-DD.';
   }
   const dup=(campo,rotulo)=>{ const v=norm(registro[campo]); if(!v) return null;
     return (existentes||[]).some(r=>String(r.id)!==String(registro.id||'')&&norm(r[campo])===v)?rotulo+' já cadastrado nesta loja. Edite o registro existente em vez de duplicar.':null; };
@@ -16827,7 +16827,7 @@ function filtrarDadosImobiliaria(req,dados){
   }
   return saida;
 }
-function cciNum(v){ return Number(String(v==null?'0':v).replace(/\.(?=\\d{3}(\\D|$))/g,'').replace(',','.')); }
+function cciNum(v){ return Number(String(v==null?'0':v).replace(/\.(?=\d{3}(\D|$))/g,'').replace(',','.')); }
 function cciSimularBanco(financiado,prazo,taxaAnualPercentual){
   const i=Math.pow(1+taxaAnualPercentual/100,1/12)-1;
   let priceParcela, sacPrimeira, sacUltima, priceTotal, sacTotal;
@@ -16857,8 +16857,8 @@ function cciCalcularSimulacao(registro,dados){
   let bancos=[];
   const texto=String(registro.taxas_bancos||'').trim();
   if(texto){
-    for(const parte of texto.split(/[;\\n]/)){
-      const m=parte.trim().match(/^(.+?)[:= ]+([\\d.,]+)\\s*%?$/);
+    for(const parte of texto.split(/[;\n]/)){
+      const m=parte.trim().match(/^(.+?)[:= ]+([\d.,]+)\s*%?$/);
       if(m) bancos.push({banco:m[1].trim(),taxa:cciNum(m[2])});
     }
   }
@@ -16891,7 +16891,7 @@ function validarRegistroCCI(colecao,registro,existentes,dados){
   const txt=v=>String(v||'').trim();
   const norm=v=>txt(v).toLowerCase().replace(/[^a-z0-9]/g,'');
   for(const campo of ['data','prazo_etapa','vencimento','previsao_liberacao']){
-    const v=txt(registro[campo]); if(v&&/^\\d{4}-\\d{2}-\\d{2}/.test(v)&&!dataISOValida(v.slice(0,10))) return 'Data inválida em '+campo+': use AAAA-MM-DD.';
+    const v=txt(registro[campo]); if(v&&/^\d{4}-\d{2}-\d{2}/.test(v)&&!dataISOValida(v.slice(0,10))) return 'Data inválida em '+campo+': use AAAA-MM-DD.';
   }
   const dup=(campo,rotulo)=>{ const v=norm(registro[campo]); if(!v) return null;
     return (existentes||[]).some(r=>String(r.id)!==String(registro.id||'')&&norm(r[campo])===v)?rotulo+' já cadastrado. Edite o registro existente em vez de duplicar.':null; };
