@@ -6895,6 +6895,12 @@ const CARGOS_SEGMENTOS_NOVOS = {
     { nome: 'Aluno(a)', salario_base: 0, role: 'aluno', nivel_permissao: 1 },
     { nome: 'Responsável (pai/mãe)', salario_base: 0, role: 'responsavel', nivel_permissao: 1 }
   ],
+  locadora_veiculos: [
+    { nome: 'Gerente da locadora', salario_base: 5500, role: 'gerente-locadora-veiculos', nivel_permissao: 5 },
+    { nome: 'Atendente da locadora', salario_base: 2400, role: 'atendente-locadora', nivel_permissao: 3 },
+    { nome: 'Vistoriador(a) de veículos', salario_base: 2400, role: 'vistoriador-veiculos', nivel_permissao: 3 },
+    { nome: 'Cliente locatário(a)', salario_base: 0, role: 'cliente-locadora', nivel_permissao: 1 }
+  ],
   veterinaria: [
     { nome: 'Veterinário(a)', salario_base: 6500, role: 'veterinario', nivel_permissao: 5 },
     { nome: 'Auxiliar veterinário(a)', salario_base: 2400, role: 'auxiliar-veterinario', nivel_permissao: 3 },
@@ -15525,12 +15531,13 @@ const SEGMENTOS_NOVOS_COLECOES = {
   moveis: ['entregas_montagem', 'projetos_ambientes'],
   pizzaria: ['sabores_pizzas', 'entregadores'],
   geral: ['servicos_geral', 'encomendas_geral'],
+  locadora_veiculos: ['locatarios','frota_veiculos','reservas_locacao','contratos_locacao_veiculo','entregas_devolucoes','vistorias_veiculo','multas_veiculo'],
   veterinaria: ['tutores','pets','prontuarios_vet','agenda_vet','vacinas','internacoes','banho_tosa'],
   educacao: ['configuracao_escola','alunos','responsaveis','matriculas','turmas','grade_horarios','calendario_eventos','documentos_secretaria','ocorrencias','diario_classe','frequencias','notas','comunicados','conteudos_tarefas','biblioteca_acervo','biblioteca_emprestimos','orientacao_acompanhamentos','laboratorios','reservas_laboratorio','aulas_diferenciadas','merenda_cardapios','transporte_rotas','transporte_embarques','mensalidades','bolsas_descontos','prestacao_contas','agenda_infantil','censo_escolar'],
   logistica_armazens: ['armazem_seco', 'frio_sensivel', 'regulatorio_sanitario', 'transporte_regulatorio', 'simulacoes_armazenamento', 'simulacoes_frete', 'tipos_cobranca_movimentacao', 'cobrancas_movimentacao', 'conferencias_estoque', 'inventarios_estoque', 'etiquetas_entrada', 'notas_movimentacao', 'conferencias_saida', 'faturamentos_cliente']
 };
 /* Prefixo dos modulos tipicos por segmento (liberacao do master vale). */
-const PREFIXO_MODULOS_SEGMENTO = { igrejas: 'ig-', condominios: 'cond-', imobiliaria: 'imob-', hospital: 'hosp-', farmacia: 'far-', vestuario: 'ves-', acougue: 'aco-', mercearia: 'mer-', padaria: 'pad-', restaurante: 'res-', autopecas: 'aut-', papelaria: 'pap-', eletronicos: 'ele-', moveis: 'mov-', pizzaria: 'piz-', geral: 'ger-', logistica_armazens: 'logarm-', educacao: 'edu-', veterinaria: 'vet-' };
+const PREFIXO_MODULOS_SEGMENTO = { igrejas: 'ig-', condominios: 'cond-', imobiliaria: 'imob-', hospital: 'hosp-', farmacia: 'far-', vestuario: 'ves-', acougue: 'aco-', mercearia: 'mer-', padaria: 'pad-', restaurante: 'res-', autopecas: 'aut-', papelaria: 'pap-', eletronicos: 'ele-', moveis: 'mov-', pizzaria: 'piz-', geral: 'ger-', logistica_armazens: 'logarm-', educacao: 'edu-', veterinaria: 'vet-', locadora_veiculos: 'locv-' };
 function lerSegmentoNovo(segmento, empresaId) {
   const dados = lerJSONConfig('segmento_' + segmento, {}, empresaId);
   const saida = {};
@@ -16499,19 +16506,153 @@ function avisosVeterinaria(dados){
     avisos.push({colecao:'internacoes',id:i.id,campo:'status',rotulo:'Pet internado',data:i.entrada||'',situacao:'internado',mensagem:'Pet '+(i.pet_id||'')+' internado'+(i.baia?' na baia '+i.baia:'')+(i.previsao_alta?', previsão de alta '+i.previsao_alta:'')+'.'});
   return avisos;
 }
+/* Locadora de veiculos (Leandro 25/12): locatario nao e Cliente
+   generico; veiculo da frota e a conta. Cliente (role cliente-locadora,
+   login pela matricula_acesso) so ve reservas/contratos/multas dele. */
+const LOC_ESCRITA={
+  'gerente-locadora-veiculos':null,
+  'atendente-locadora':['locatarios','frota_veiculos','reservas_locacao','contratos_locacao_veiculo','entregas_devolucoes','multas_veiculo'],
+  'vistoriador-veiculos':['entregas_devolucoes','vistorias_veiculo'],
+  financeiro:['contratos_locacao_veiculo','multas_veiculo'],
+  'cliente-locadora':[]
+};
+function podeColecaoLocadora(req,colecao,escrita){
+  const u=req.usuario||{}; if(u.master===true||ehAdminTotal(u)) return true;
+  const role=roleSegmentoNovo(req); if(role==='gerente') return true;
+  if(!escrita) return true;
+  if(!(role in LOC_ESCRITA)) return false;
+  if(LOC_ESCRITA[role]===null) return true;
+  return LOC_ESCRITA[role].includes(colecao);
+}
+function filtrarDadosLocadora(req,dados){
+  const role=roleSegmentoNovo(req), mat=matriculaSegmentoNovo(req);
+  const amplo=req.usuario&&(req.usuario.master===true||ehAdminTotal(req.usuario))||['gerente','gerente-locadora-veiculos','atendente-locadora','vistoriador-veiculos','financeiro'].includes(role);
+  const saida={};
+  if(amplo){ for(const c of SEGMENTOS_NOVOS_COLECOES.locadora_veiculos) saida[c]=(dados[c]||[]).map(r=>({...r})); return saida; }
+  if(role!=='cliente-locadora'){ for(const c of SEGMENTOS_NOVOS_COLECOES.locadora_veiculos) saida[c]=[]; return saida; }
+  const locatarios=(dados.locatarios||[]).filter(r=>String(r.matricula_acesso||'').trim().toLowerCase()===mat);
+  const locIds=new Set(locatarios.map(r=>String(r.id)));
+  const meu=r=>locIds.has(String(r.locatario_id||''))||String(r.locatario_matricula||'').trim().toLowerCase()===mat;
+  const reservas=(dados.reservas_locacao||[]).filter(meu);
+  const contratos=(dados.contratos_locacao_veiculo||[]).filter(meu);
+  const contratoIds=new Set(contratos.map(r=>String(r.id)));
+  const veiculoIds=new Set([...reservas,...contratos].map(r=>String(r.veiculo_id||'')));
+  for(const c of SEGMENTOS_NOVOS_COLECOES.locadora_veiculos){
+    if(c==='locatarios') saida[c]=locatarios.map(r=>{const x={...r}; delete x.documento; delete x.cnh_numero; return x;});
+    else if(c==='frota_veiculos') saida[c]=(dados[c]||[]).filter(r=>veiculoIds.has(String(r.id))).map(r=>({...r}));
+    else if(c==='reservas_locacao') saida[c]=reservas.map(r=>({...r}));
+    else if(c==='contratos_locacao_veiculo') saida[c]=contratos.map(r=>({...r}));
+    else if(c==='multas_veiculo') saida[c]=(dados[c]||[]).filter(r=>meu(r)||contratoIds.has(String(r.contrato_id||''))).map(r=>({...r}));
+    else saida[c]=(dados[c]||[]).filter(r=>contratoIds.has(String(r.contrato_id||''))).map(r=>({...r}));
+  }
+  return saida;
+}
+function validarRegistroLocadora(colecao,registro,existentes,dados){
+  const txt=v=>String(v||'').trim();
+  const norm=v=>txt(v).toLowerCase().replace(/[^a-z0-9]/g,'');
+  const num=v=>Number(String(v||'0').replace(/\.(?=\\d{3}(\\D|$))/g,'').replace(',','.'));
+  for(const campo of ['retirada','devolucao_prevista','inicio','fim','data','data_hora','vencimento','licenciamento_validade','seguro_validade','cnh_validade','nascimento']){
+    const v=txt(registro[campo]); if(v&&/^\\d{4}-\\d{2}-\\d{2}/.test(v)&&!dataISOValida(v.slice(0,10))) return 'Data inválida em '+campo+': use AAAA-MM-DD.';
+  }
+  const dup=(campo,rotulo)=>{ const v=norm(registro[campo]); if(!v) return null;
+    return (existentes||[]).some(r=>String(r.id)!==String(registro.id||'')&&norm(r[campo])===v)?rotulo+' já cadastrado nesta locadora. Edite o registro existente em vez de duplicar.':null; };
+  const veiculoExiste=()=>{ if(!txt(registro.veiculo_id)) return 'Informe o ID do veículo da frota.';
+    return (dados.frota_veiculos||[]).some(v=>String(v.id)===txt(registro.veiculo_id))?null:'Veículo não encontrado na frota desta locadora.'; };
+  const locatarioExiste=()=>{ if(!txt(registro.locatario_id)) return 'Informe o ID do locatário.';
+    return (dados.locatarios||[]).some(v=>String(v.id)===txt(registro.locatario_id))?null:'Locatário não encontrado nesta locadora.'; };
+  const conflitoPeriodo=(lista,inicio,fim,rotulo)=>{
+    if(!inicio||!fim) return null;
+    const ativo=s=>!['cancelada','cancelado','encerrado','devolvido','recusada'].includes(txt(s).toLowerCase());
+    const achou=(lista||[]).some(r=>String(r.id)!==String(registro.id||'')&&String(r.veiculo_id||'')===txt(registro.veiculo_id)&&ativo(r.status)
+      &&txt(r.retirada||r.inicio)&&txt(r.devolucao_prevista||r.fim)
+      &&txt(r.retirada||r.inicio)<=fim&&inicio<=txt(r.devolucao_prevista||r.fim));
+    return achou?rotulo+' já reservado/locado neste período para este veículo. Escolha outro veículo ou período.':null;
+  };
+  if(colecao==='locatarios'){
+    if(!txt(registro.nome)) return 'Informe o nome do locatário.';
+    return dup('documento','Documento do locatário')||dup('matricula_acesso','Matrícula de acesso do locatário')||dup('cnh_numero','CNH');
+  }
+  if(colecao==='frota_veiculos'){
+    if(!txt(registro.placa)) return 'Informe a placa do veículo.';
+    if(!txt(registro.modelo)) return 'Informe marca/modelo do veículo.';
+    return dup('placa','Placa')||dup('chassi','Chassi')||dup('renavam','Renavam');
+  }
+  if(colecao==='reservas_locacao'){
+    let e=veiculoExiste()||locatarioExiste(); if(e) return e;
+    if(txt(registro.retirada)&&txt(registro.devolucao_prevista)&&txt(registro.devolucao_prevista)<txt(registro.retirada)) return 'A devolução prevista não pode ser antes da retirada.';
+    e=conflitoPeriodo(dados.reservas_locacao,txt(registro.retirada),txt(registro.devolucao_prevista),'Período')||conflitoPeriodo(dados.contratos_locacao_veiculo,txt(registro.retirada),txt(registro.devolucao_prevista),'Período');
+    if(e) return e;
+    registro.resultado='Reserva registrada'+(txt(registro.retirada)?' para retirada em '+txt(registro.retirada):'')+'.';
+    return null;
+  }
+  if(colecao==='contratos_locacao_veiculo'){
+    let e=veiculoExiste()||locatarioExiste(); if(e) return e;
+    if(txt(registro.inicio)&&txt(registro.fim)&&txt(registro.fim)<txt(registro.inicio)) return 'O fim do contrato não pode ser antes do início.';
+    for(const campo of ['valor_diaria','valor_total','caucao']){ if(txt(registro[campo])&&(!Number.isFinite(num(registro[campo]))||num(registro[campo])<0)) return 'Valor inválido em '+campo+'.'; }
+    const ativo=['ativo','locado','em andamento'].includes(txt(registro.status||'Ativo').toLowerCase());
+    if(ativo){ e=conflitoPeriodo(dados.contratos_locacao_veiculo,txt(registro.inicio),txt(registro.fim),'Contrato'); if(e) return e;
+      const veic=(dados.frota_veiculos||[]).find(v=>String(v.id)===txt(registro.veiculo_id));
+      if(veic) veic.status='Locado';
+    }
+    registro.resultado=ativo?'Contrato ativo; veículo marcado como Locado na frota.':'Contrato registrado.';
+    return null;
+  }
+  if(colecao==='entregas_devolucoes'){
+    if(!txt(registro.contrato_id)) return 'Informe o ID do contrato.';
+    if(!(dados.contratos_locacao_veiculo||[]).some(c=>String(c.id)===txt(registro.contrato_id))) return 'Contrato não encontrado nesta locadora.';
+    if(txt(registro.km_entrega)&&txt(registro.km_devolucao)&&num(registro.km_devolucao)<num(registro.km_entrega)) return 'O km da devolução não pode ser menor que o km da entrega.';
+    if(['devolução','devolucao','devolvido'].includes(txt(registro.tipo).toLowerCase())){
+      const contrato=(dados.contratos_locacao_veiculo||[]).find(c=>String(c.id)===txt(registro.contrato_id));
+      const veic=contrato&&(dados.frota_veiculos||[]).find(v=>String(v.id)===String(contrato.veiculo_id));
+      if(veic) veic.status='Disponível';
+      if(contrato&&txt(registro.km_devolucao)&&txt(registro.km_entrega)) registro.km_rodados=String(Math.max(0,num(registro.km_devolucao)-num(registro.km_entrega)));
+      registro.resultado='Devolução registrada; veículo voltou para Disponível na frota.';
+    } else registro.resultado='Entrega registrada com km e combustível conferidos.';
+    return null;
+  }
+  if(colecao==='vistorias_veiculo'){
+    const e=veiculoExiste(); if(e) return e;
+    if(!txt(registro.tipo)) return 'Informe o tipo da vistoria (entrega, devolução ou periódica).';
+    registro.resultado='Vistoria de '+txt(registro.tipo)+' registrada.';
+    return null;
+  }
+  if(colecao==='multas_veiculo'){
+    const e=veiculoExiste(); if(e) return e;
+    if(!txt(registro.auto_infracao)&&!txt(registro.descricao)) return 'Informe o auto de infração ou a descrição da multa.';
+    if(txt(registro.valor)&&(!Number.isFinite(num(registro.valor))||num(registro.valor)<0)) return 'Valor da multa inválido.';
+    const d=dup('auto_infracao','Auto de infração'); if(d) return d;
+    registro.resultado='Multa registrada'+(txt(registro.vencimento)?' com vencimento em '+txt(registro.vencimento):'')+'.';
+    return null;
+  }
+  return null;
+}
+function avisosLocadora(dados){
+  const avisos=[]; const hojeISO=hoje();
+  const venc=(colecao,r,campo,rotulo)=>{ if(!dataISOValida(String(r[campo]||''))) return; const dias=diasAte(String(r[campo]));
+    if(dias<0) avisos.push({colecao,id:r.id,campo,rotulo,data:r[campo],situacao:'vencido',mensagem:rotulo+' vencido em '+r[campo]+'.'});
+    else if(dias<=30) avisos.push({colecao,id:r.id,campo,rotulo,data:r[campo],situacao:'vencendo',mensagem:rotulo+' vence em '+r[campo]+' ('+dias+' dia(s)).'}); };
+  for(const v of (dados.frota_veiculos||[])){ venc('frota_veiculos',v,'licenciamento_validade','Licenciamento do veículo '+(v.placa||'')); venc('frota_veiculos',v,'seguro_validade','Seguro do veículo '+(v.placa||'')); }
+  for(const m of (dados.multas_veiculo||[])) if(!['paga','pago','cancelada'].includes(String(m.status||'').trim().toLowerCase())) venc('multas_veiculo',m,'vencimento','Multa '+(m.auto_infracao||''));
+  for(const r of (dados.reservas_locacao||[])) if(String(r.retirada||'')===hojeISO&&!['cancelada','cancelado'].includes(String(r.status||'').trim().toLowerCase()))
+    avisos.push({colecao:'reservas_locacao',id:r.id,campo:'retirada',rotulo:'Retirada de hoje',data:r.retirada,situacao:'hoje',mensagem:'Retirada hoje do veículo '+(r.veiculo_id||'')+' pelo locatário '+(r.locatario_id||'')+'.'});
+  for(const c of (dados.contratos_locacao_veiculo||[])) if(['ativo','locado'].includes(String(c.status||'').trim().toLowerCase())) venc('contratos_locacao_veiculo',c,'fim','Devolução prevista do contrato');
+  return avisos;
+}
 app.get('/api/segmentos-novos/:segmento', (req, res) => {
   const segmento = String(req.params.segmento || '');
   if (!exigirSegmentoNovo(req, res, segmento)) return;
   const dadosLidos = lerSegmentoNovo(segmento, empresaIdDe(req));
   const dadosSaida = segmento === 'logistica_armazens' ? filtrarDadosLogistica(req, dadosLidos)
     : segmento === 'educacao' ? filtrarDadosEducacao(req, dadosLidos)
-    : segmento === 'veterinaria' ? filtrarDadosVeterinaria(req, dadosLidos) : dadosLidos;
+    : segmento === 'veterinaria' ? filtrarDadosVeterinaria(req, dadosLidos)
+    : segmento === 'locadora_veiculos' ? filtrarDadosLocadora(req, dadosLidos) : dadosLidos;
   res.json({ sucesso: true, segmento, dados: dadosSaida,
     tipo_escola: segmento === 'educacao' ? tipoEscolaEducacao(empresaIdDe(req), dadosLidos) : undefined,
     series_escola: segmento === 'educacao' ? seriesEscolaEducacao(empresaIdDe(req), dadosLidos) : undefined,
     avisos: segmento === 'logistica_armazens' ? avisosLogisticaArmazens(dadosSaida)
       : segmento === 'educacao' ? avisosEducacao(dadosSaida, tipoEscolaEducacao(empresaIdDe(req), dadosLidos))
-      : segmento === 'veterinaria' ? avisosVeterinaria(dadosSaida) : [] });
+      : segmento === 'veterinaria' ? avisosVeterinaria(dadosSaida)
+      : segmento === 'locadora_veiculos' ? avisosLocadora(dadosSaida) : [] });
 });
 app.post('/api/segmentos-novos/:segmento/salvar', (req, res) => {
   const segmento = String(req.params.segmento || '');
@@ -16523,6 +16664,7 @@ app.post('/api/segmentos-novos/:segmento/salvar', (req, res) => {
   if (segmento === 'logistica_armazens' && !podeColecaoLogistica(req, colecao)) return res.status(403).json({ sucesso: false, erro: 'Seu cargo não tem permissão para esta função da logística.' });
   if (segmento === 'educacao' && !podeColecaoEducacao(req, colecao, true)) return res.status(403).json({ sucesso: false, erro: 'Seu cargo não tem permissão para gravar nesta função da Educação.' });
   if (segmento === 'veterinaria' && !podeColecaoVeterinaria(req, colecao, true)) return res.status(403).json({ sucesso: false, erro: 'Seu cargo não tem permissão para gravar nesta função da Veterinária.' });
+  if (segmento === 'locadora_veiculos' && !podeColecaoLocadora(req, colecao, true)) return res.status(403).json({ sucesso: false, erro: 'Seu cargo não tem permissão para gravar nesta função da Locadora.' });
   const entradas = Array.isArray(b.registros) ? b.registros.slice(0, 2000) : [(b.registro && typeof b.registro === 'object' && !Array.isArray(b.registro)) ? b.registro : {}];
   const dados = lerSegmentoNovo(segmento, empresaIdDe(req));
   let registro = null;
@@ -16542,6 +16684,9 @@ app.post('/api/segmentos-novos/:segmento/salvar', (req, res) => {
     if (segmento === 'veterinaria') { if (!registro.id) registro.id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
       const erroVet = validarRegistroVeterinaria(colecao, registro, dados[colecao], dados);
       if (erroVet) return res.status(400).json({ sucesso: false, erro: erroVet }); }
+    if (segmento === 'locadora_veiculos') { if (!registro.id) registro.id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+      const erroLoc = validarRegistroLocadora(colecao, registro, dados[colecao], dados);
+      if (erroLoc) return res.status(400).json({ sucesso: false, erro: erroLoc }); }
     registro.atualizado_em = agora();
     registro.atualizado_por = (req.usuario && (req.usuario.nome || req.usuario.matricula)) || '';
     const idx = registro.id ? dados[colecao].findIndex(r => String(r.id) === String(registro.id)) : -1;
@@ -16557,13 +16702,15 @@ app.post('/api/segmentos-novos/:segmento/salvar', (req, res) => {
   salvarJSONConfig('segmento_' + segmento, dados, empresaIdDe(req), ['audit_log', 'contas', 'notas_fiscais', 'gestao_lancamentos_contabeis', 'estoque', 'produtos']);
   const dadosSaida = segmento === 'logistica_armazens' ? filtrarDadosLogistica(req, dados)
     : segmento === 'educacao' ? filtrarDadosEducacao(req, dados)
-    : segmento === 'veterinaria' ? filtrarDadosVeterinaria(req, dados) : dados;
+    : segmento === 'veterinaria' ? filtrarDadosVeterinaria(req, dados)
+    : segmento === 'locadora_veiculos' ? filtrarDadosLocadora(req, dados) : dados;
   res.json({ sucesso: true, segmento, dados: dadosSaida,
     tipo_escola: segmento === 'educacao' ? tipoEscolaEducacao(empresaIdDe(req), dados) : undefined,
     series_escola: segmento === 'educacao' ? seriesEscolaEducacao(empresaIdDe(req), dados) : undefined,
     avisos: segmento === 'logistica_armazens' ? avisosLogisticaArmazens(dadosSaida)
       : segmento === 'educacao' ? avisosEducacao(dadosSaida, tipoEscolaEducacao(empresaIdDe(req), dados))
-      : segmento === 'veterinaria' ? avisosVeterinaria(dadosSaida) : [] });
+      : segmento === 'veterinaria' ? avisosVeterinaria(dadosSaida)
+      : segmento === 'locadora_veiculos' ? avisosLocadora(dadosSaida) : [] });
 });
 app.post('/api/segmentos-novos/:segmento/excluir', (req, res) => {
   const segmento = String(req.params.segmento || '');
@@ -16575,13 +16722,14 @@ app.post('/api/segmentos-novos/:segmento/excluir', (req, res) => {
   if (segmento === 'logistica_armazens' && !podeColecaoLogistica(req, colecao)) return res.status(403).json({ sucesso: false, erro: 'Seu cargo não tem permissão para esta função da logística.' });
   if (segmento === 'educacao' && !podeColecaoEducacao(req, colecao, true)) return res.status(403).json({ sucesso: false, erro: 'Seu cargo não tem permissão para excluir nesta função da Educação.' });
   if (segmento === 'veterinaria' && !podeColecaoVeterinaria(req, colecao, true)) return res.status(403).json({ sucesso: false, erro: 'Seu cargo não tem permissão para excluir nesta função da Veterinária.' });
+  if (segmento === 'locadora_veiculos' && !podeColecaoLocadora(req, colecao, true)) return res.status(403).json({ sucesso: false, erro: 'Seu cargo não tem permissão para excluir nesta função da Locadora.' });
   const dados = lerSegmentoNovo(segmento, empresaIdDe(req));
   const antes = dados[colecao].length;
   dados[colecao] = dados[colecao].filter(r => String(r.id) !== String(b.id || ''));
   if (dados[colecao].length === antes) return res.status(404).json({ sucesso: false, erro: 'Registro não encontrado nesta empresa.' });
   registrarAuditoria('segmento_' + segmento + '_excluir', colecao + ' ' + String(b.id || ''), req.usuario && req.usuario.id, empresaIdDe(req));
   salvarJSONConfig('segmento_' + segmento, dados, empresaIdDe(req), ['audit_log']);
-  res.json({ sucesso: true, segmento, dados: segmento === 'educacao' ? filtrarDadosEducacao(req, dados) : segmento === 'veterinaria' ? filtrarDadosVeterinaria(req, dados) : dados });
+  res.json({ sucesso: true, segmento, dados: segmento === 'educacao' ? filtrarDadosEducacao(req, dados) : segmento === 'veterinaria' ? filtrarDadosVeterinaria(req, dados) : segmento === 'locadora_veiculos' ? filtrarDadosLocadora(req, dados) : dados });
 });
 
 function dataISOValida(s) {
@@ -24879,7 +25027,8 @@ const DESCRICAO_SITE_SEGMENTO = {
   seguranca_corporativa: 'Monitoramento, vigilância e proteção do seu patrimônio.',
   logistica_armazens: 'Armazenagem, transporte e movimentação de cargas.',
   autopecas: 'Peças e serviços para o seu veículo.',
-  veterinaria: 'Cuidado do seu pet: consultas, vacinas, banho e tosa.'
+  veterinaria: 'Cuidado do seu pet: consultas, vacinas, banho e tosa.',
+  locadora_veiculos: 'Aluguel de veículos com reserva, contrato e vistoria.'
 };
 function configSitePadrao(empresaId){
   const id = empresaIdDe(empresaId);
@@ -28424,6 +28573,7 @@ const SEGMENTOS_EMPRESA = {
   logistica_armazens: 'Logística e Armazéns',
   educacao: 'Educação — Creche ao 9º ano (grátis)',
   veterinaria: 'Veterinária (clínica e pet)',
+  locadora_veiculos: 'Locadora de veículos',
   geral: 'Comércio em Geral'
 };
 const SEGMENTOS_ALIMENTACAO = ['acougue', 'mercearia', 'padaria', 'restaurante', 'pizzaria'];
@@ -28456,6 +28606,7 @@ const MODULOS_EXTRAS_PRIMEIRO_ACESSO = {
   imobiliaria: ['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes'],
   educacao: [...['edu-diretoria','edu-configuracao','edu-matriculas','edu-alunos','edu-responsaveis','edu-turmas','edu-grade','edu-calendario','edu-documentos','edu-ocorrencias','edu-professor','edu-frequencia','edu-notas','edu-comunicacao', 'edu-conteudos','edu-biblioteca','edu-orientacao','edu-laboratorios','edu-aulas-diferenciadas','edu-merenda','edu-transporte','edu-mensalidades','edu-bolsas','edu-prestacao-contas','edu-area-aluno','edu-area-pais','edu-agenda-infantil','edu-censo'],'estoque','compras','fornecedores','frota','agenda','patrimonio'],
   logistica_armazens: ['estoque','estoque-wms','compras','fornecedores','transporte','logistica','frota','protocolo-entregas','pdv','caixa','vendas','checklists','chamados','logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida','logarm-faturamento-cliente'],
+  locadora_veiculos: [...['locv-locatarios','locv-frota','locv-reservas','locv-contratos','locv-entrega-devolucao','locv-vistorias','locv-multas'],'compras','fornecedores','agenda','patrimonio'],
   veterinaria: [...['vet-tutores','vet-pets','vet-prontuario','vet-agenda','vet-vacinas','vet-internacao','vet-banho-tosa'],'estoque','compras','fornecedores','agenda','patrimonio'],
   geral: ['ger-servicos', 'ger-encomendas']
 };
@@ -28492,6 +28643,7 @@ const MODULOS_PADRAO_SEGMENTO_SRV = {
   imobiliaria:[..._GESTAO_SRV,'imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes','corretores','clientes-crm','crm_leads','boletos','patrimonio','imoveis'],
   educacao:[..._ESCOLA_SRV,...['edu-diretoria','edu-configuracao','edu-matriculas','edu-alunos','edu-responsaveis','edu-turmas','edu-grade','edu-calendario','edu-documentos','edu-ocorrencias','edu-professor','edu-frequencia','edu-notas','edu-comunicacao', 'edu-conteudos','edu-biblioteca','edu-orientacao','edu-laboratorios','edu-aulas-diferenciadas','edu-merenda','edu-transporte','edu-mensalidades','edu-bolsas','edu-prestacao-contas','edu-area-aluno','edu-area-pais','edu-agenda-infantil','edu-censo']],
   logistica_armazens:[..._GESTAO_SRV,'caixa','pdv','estoque','estoque-wms','compras','fornecedores','clientes-crm','crm_leads','patrimonio','boletos','notas-fiscais','vendas','transporte','logistica','frota','protocolo-entregas','checklists','chamados','logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida','logarm-faturamento-cliente'],
+  locadora_veiculos:[..._GESTAO_SRV.filter(m=>!['clientes','crm'].includes(m)),...['locv-locatarios','locv-frota','locv-reservas','locv-contratos','locv-entrega-devolucao','locv-vistorias','locv-multas'],'compras','fornecedores','patrimonio','estoque'],
   veterinaria:[..._GESTAO_SRV.filter(m=>!['clientes','crm'].includes(m)),...['vet-tutores','vet-pets','vet-prontuario','vet-agenda','vet-vacinas','vet-internacao','vet-banho-tosa'],'estoque','compras','fornecedores','patrimonio'],
   geral:[..._COMERCIO_SRV,'ger-servicos','ger-encomendas']
 };
@@ -28536,6 +28688,7 @@ const MODULOS_TIPICOS_SEGMENTO_SRV = {
   igrejas: ['ig-membros','ig-dizimos','ig-celulas','ig-agenda','ig-escalas','ig-patrimonio'],
   imobiliaria: ['imob-imoveis','imob-pessoas','imob-contratos','imob-alugueis','imob-visitas','imob-comissoes'],
   educacao: ['edu-diretoria','edu-configuracao','edu-matriculas','edu-alunos','edu-responsaveis','edu-turmas','edu-grade','edu-calendario','edu-documentos','edu-ocorrencias','edu-professor','edu-frequencia','edu-notas','edu-comunicacao', 'edu-conteudos','edu-biblioteca','edu-orientacao','edu-laboratorios','edu-aulas-diferenciadas','edu-merenda','edu-transporte','edu-mensalidades','edu-bolsas','edu-prestacao-contas','edu-area-aluno','edu-area-pais','edu-agenda-infantil','edu-censo'],
+  locadora_veiculos: ['locv-locatarios','locv-frota','locv-reservas','locv-contratos','locv-entrega-devolucao','locv-vistorias','locv-multas'],
   veterinaria: ['vet-tutores','vet-pets','vet-prontuario','vet-agenda','vet-vacinas','vet-internacao','vet-banho-tosa'],
   logistica_armazens: ['logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida','logarm-faturamento-cliente']
 };
@@ -28552,7 +28705,7 @@ function comModulosTipicosDoSegmento(modulos, segmento){
    selecao/permissao antiga nao ressuscita modulo de outro segmento.
    Padaria nunca mostra papelaria. Empresa 1 e sem segmento: como hoje.
    Liberacao explicita do master continua valendo. */
-const PREFIXOS_SEGMENTO_SRV = { igrejas:'ig-', condominios:'cond-', imobiliaria:'imob-', hospital:'hosp-', farmacia:'far-', vestuario:'ves-', acougue:'aco-', mercearia:'mer-', padaria:'pad-', restaurante:'res-', autopecas:'aut-', papelaria:'pap-', eletronicos:'ele-', moveis:'mov-', pizzaria:'piz-', geral:'ger-', seguranca_corporativa:'seg-', logistica_armazens:'logarm-', educacao:'edu-', veterinaria:'vet-' };
+const PREFIXOS_SEGMENTO_SRV = { igrejas:'ig-', condominios:'cond-', imobiliaria:'imob-', hospital:'hosp-', farmacia:'far-', vestuario:'ves-', acougue:'aco-', mercearia:'mer-', padaria:'pad-', restaurante:'res-', autopecas:'aut-', papelaria:'pap-', eletronicos:'ele-', moveis:'mov-', pizzaria:'piz-', geral:'ger-', seguranca_corporativa:'seg-', logistica_armazens:'logarm-', educacao:'edu-', veterinaria:'vet-', locadora_veiculos:'locv-' };
 function moduloDeOutroSegmento(modulo, segmento){
   const m=String(modulo||'').trim(), seg=String(segmento||'').trim();
   if(!m||!seg) return false;
@@ -28668,7 +28821,7 @@ const DEPENDENCIAS_MODULOS_PRIMEIRO_ACESSO = {
   'hosp-leitos': ['hosp-prontuario'], 'hosp-agenda': ['hosp-prontuario', 'agenda'],
   'far-validade': ['estoque'], 'ves-condicional': ['clientes', 'estoque'],
   'aco-cortes': ['estoque'], 'aco-camara-fria': ['estoque'], 'mer-validade': ['estoque'], 'mer-hortifruti': ['estoque'], 'pad-fornadas': ['producao'], 'pad-encomendas-bolos': ['clientes'], 'res-cardapio': ['fichas-tecnicas'], 'res-reservas': ['clientes', 'agenda'], 'aut-aplicacao': ['estoque'], 'aut-orcamentos': ['clientes', 'estoque'], 'pap-lista-escolar': ['clientes', 'estoque'], 'pap-copias': ['clientes'], 'ele-serie-garantia': ['clientes', 'estoque'], 'ele-assistencia': ['clientes', 'estoque'], 'mov-entregas-montagem': ['clientes', 'transporte'], 'mov-projetos': ['clientes'], 'piz-sabores': ['fichas-tecnicas'], 'piz-entregadores': ['transporte'], 'ger-servicos': ['clientes'], 'ger-encomendas': ['clientes', 'estoque'], 'logarm-seco': ['estoque','estoque-wms'], 'logarm-frio': ['estoque','estoque-wms'], 'logarm-anvisa': ['estoque','estoque-wms'], 'logarm-detran': ['transporte','frota','logistica'], 'logarm-simuladores': ['estoque','transporte','financeiro'], 'logarm-cobrancas': ['financeiro','contas','estoque','transporte'], 'logarm-inventario': ['estoque','estoque-wms'], 'logarm-etiquetas': ['estoque','estoque-wms'], 'logarm-notas-movimentacao': ['estoque','notas-fiscais'], 'logarm-conferencia-saida': ['estoque','estoque-wms','protocolo-entregas'], 'logarm-faturamento-cliente': ['financeiro','contas','notas-fiscais','estoque','transporte']
-, 'edu-matriculas':['edu-alunos','edu-turmas'],'edu-notas':['edu-alunos','edu-turmas'],'edu-frequencia':['edu-alunos','edu-turmas'],'edu-mensalidades':['edu-alunos','contas'],'edu-bolsas':['edu-alunos','edu-mensalidades'],'edu-merenda':['estoque'],'edu-transporte':['frota'],'edu-documentos':['edu-alunos'],'edu-conteudos':['edu-turmas'],'edu-grade':['edu-turmas'],'edu-biblioteca':['edu-alunos'],'edu-prestacao-contas':['contas'],'vet-pets':['vet-tutores'],'vet-prontuario':['vet-pets'],'vet-agenda':['vet-pets','agenda'],'vet-vacinas':['vet-pets'],'vet-internacao':['vet-pets'],'vet-banho-tosa':['vet-pets']
+, 'edu-matriculas':['edu-alunos','edu-turmas'],'edu-notas':['edu-alunos','edu-turmas'],'edu-frequencia':['edu-alunos','edu-turmas'],'edu-mensalidades':['edu-alunos','contas'],'edu-bolsas':['edu-alunos','edu-mensalidades'],'edu-merenda':['estoque'],'edu-transporte':['frota'],'edu-documentos':['edu-alunos'],'edu-conteudos':['edu-turmas'],'edu-grade':['edu-turmas'],'edu-biblioteca':['edu-alunos'],'edu-prestacao-contas':['contas'],'vet-pets':['vet-tutores'],'vet-prontuario':['vet-pets'],'vet-agenda':['vet-pets','agenda'],'vet-vacinas':['vet-pets'],'vet-internacao':['vet-pets'],'vet-banho-tosa':['vet-pets'],'locv-reservas':['locv-frota','locv-locatarios'],'locv-contratos':['locv-frota','locv-locatarios'],'locv-entrega-devolucao':['locv-contratos'],'locv-vistorias':['locv-frota'],'locv-multas':['locv-frota']
 };
 function fecharDependenciasPrimeiroAcesso(modulos, permitidos) {
   const resultado = new Set(modulos);
