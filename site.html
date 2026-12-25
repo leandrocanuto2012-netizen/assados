@@ -138,7 +138,7 @@ button{cursor:pointer}
 </script>
 </head>
 <body>
-<header class="top"><div class="wrap"><a class="brand" id="brandLink" href="/loja"><img id="logo" src="/icons/nobre_premium_moderno.png" alt=""><span id="brand">Assados Nobre</span></a><nav class="nav"><a id="vagasLink" href="/vagas/1">Trabalhe conosco</a><a id="consultarLink" href="#consultar">Consultar pedido</a><button id="areaAlunoBtn" onclick="abrirAreaAluno('aluno')" style="display:none">Área do aluno</button><button id="areaRespBtn" onclick="abrirAreaAluno('responsavel')" style="display:none">Área do responsável</button><button id="areaTutorBtn" onclick="abrirAreaAluno('tutor')" style="display:none">Área do tutor</button><button id="areaClienteBtn" onclick="abrirAreaAluno('cliente-locadora')" style="display:none">Área do cliente</button><button id="areaClienteLojaBtn" onclick="abrirAreaAluno('cliente-loja-veiculos')" style="display:none">Área do cliente</button><button id="areaCreditoBtn" onclick="abrirAreaAluno('cliente-credito-imobiliario')" style="display:none">Portal do cliente</button><button id="simuladorCreditoBtn" onclick="abrirSimuladorCredito()" style="display:none">Simulador de financiamento</button><button id="minhaContaBtn" onclick="abrirConta()"><span id="nomeClienteTop">Minha conta</span></button><button class="btn" id="carrinhoBtn" onclick="abrirCarrinho()">Carrinho <span class="count" id="count">0</span></button></nav></div></header>
+<header class="top"><div class="wrap"><a class="brand" id="brandLink" href="/loja"><img id="logo" src="/icons/nobre_premium_moderno.png" alt=""><span id="brand">Assados Nobre</span></a><nav class="nav"><a id="vagasLink" href="/vagas/1">Trabalhe conosco</a><a id="consultarLink" href="#consultar">Consultar pedido</a><button id="areaAlunoBtn" onclick="abrirAreaAluno('aluno')" style="display:none">Área do aluno</button><button id="areaRespBtn" onclick="abrirAreaAluno('responsavel')" style="display:none">Área do responsável</button><button id="areaTutorBtn" onclick="abrirAreaAluno('tutor')" style="display:none">Área do tutor</button><button id="areaClienteBtn" onclick="abrirAreaAluno('cliente-locadora')" style="display:none">Área do cliente</button><button id="areaClienteLojaBtn" onclick="abrirAreaAluno('cliente-loja-veiculos')" style="display:none">Área do cliente</button><button id="areaCreditoBtn" onclick="abrirAreaAluno('cliente-credito-imobiliario')" style="display:none">Portal do cliente</button><button id="simuladorCreditoBtn" onclick="abrirSimuladorCredito()" style="display:none">Simulador de financiamento</button><button id="simuladorVeiculoBtn" onclick="abrirSimuladorVeiculo()" style="display:none">Simular consórcio, CDC e leasing</button><button id="minhaContaBtn" onclick="abrirConta()"><span id="nomeClienteTop">Minha conta</span></button><button class="btn" id="carrinhoBtn" onclick="abrirCarrinho()">Carrinho <span class="count" id="count">0</span></button></nav></div></header>
 <main class="wrap">
 <section class="hero" id="hero"><div class="hero-copy"><span class="eyebrow" id="heroEyebrow" style="color:#fff">Feito com carinho</span><h1 id="title">Seu sabor favorito, no conforto da sua casa</h1><p id="description">Faça seu pedido online e receba com praticidade.</p><button class="btn" id="heroBtn" onclick="document.getElementById('catalog').scrollIntoView({behavior:'smooth'})">Ver produtos</button></div></section>
 <div id="promotion"></div>
@@ -388,6 +388,66 @@ async function simularCreditoSite(e){
       +(j.comparativo_bancos||[]).map(b=>'<article style="border:1px solid var(--line);border-radius:14px;padding:13px 15px;background:#fff;margin-top:10px"><b>'+esc(b.banco)+'</b> · '+esc(b.taxa_anual_percentual)+'% ao ano<br>SAC: primeira '+fmt(b.sac_primeira)+' · última '+fmt(b.sac_ultima)+' · total '+fmt(b.sac_total)+'<br>PRICE: parcela '+fmt(b.price_parcela)+' · total '+fmt(b.price_total)+'</article>').join('');
   }catch(err){ box.innerHTML='<span style="color:#a00">'+esc(err.message)+'</span>'; }
 }
+function abrirSimuladorVeiculo(){
+  let ov=document.getElementById('simVeiculoOverlay');
+  if(!ov){
+    ov=document.createElement('div'); ov.id='simVeiculoOverlay'; ov.className='overlay';
+    ov.innerHTML='<div class="modal" style="max-width:760px"><h2>Simule consórcio, CDC e leasing</h2>'
+      +'<p style="color:var(--muted)">Informe taxa/custos da proposta que você recebeu. Sem parâmetro informado, não inventamos taxa, aprovação nem contemplação.</p>'
+      +'<form id="formSimVeiculo"><div class="formgrid">'
+      +'<div class="field"><label>Veículo de interesse</label><input id="svVeiculo" placeholder="Modelo/ano"></div>'
+      +'<div class="field"><label>Valor do veículo (R$)</label><input id="svValor" type="number" min="1" required></div>'
+      +'<div class="field"><label>Entrada / lance (R$)</label><input id="svEntrada" type="number" min="0" value="0"></div>'
+      +'<div class="field"><label>Prazo (meses)</label><input id="svPrazo" type="number" min="1" max="120" value="48" required></div>'
+      +'<div class="field"><label>CDC — taxa mensal (% a.m.)</label><input id="svCdcTaxa" type="number" step="any" min="0"></div>'
+      +'<div class="field"><label>Leasing — taxa mensal (% a.m.)</label><input id="svLeasingTaxa" type="number" step="any" min="0"></div>'
+      +'<div class="field"><label>Leasing — residual (% do veículo)</label><input id="svLeasingResidual" type="number" step="any" min="0" max="90"></div>'
+      +'<div class="field"><label>Consórcio — taxa adm. total (%)</label><input id="svConsorcioAdm" type="number" step="any" min="0"></div>'
+      +'<div class="field"><label>Consórcio — fundo reserva total (%)</label><input id="svConsorcioFundo" type="number" step="any" min="0"></div>'
+      +'<div class="field"><label>Consórcio — seguro mensal (R$)</label><input id="svConsorcioSeguro" type="number" step="any" min="0"></div>'
+      +'<div class="field"><label>Seu nome</label><input id="svNome"></div>'
+      +'<div class="field"><label>WhatsApp / e-mail</label><input id="svContato"></div>'
+      +'</div><div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:12px">'
+      +'<label><input type="checkbox" id="svModConsorcio" checked> Consórcio</label>'
+      +'<label><input type="checkbox" id="svModCdc" checked> CDC</label>'
+      +'<label><input type="checkbox" id="svModLeasing" checked> Leasing</label></div>'
+      +'<label style="display:flex;gap:8px;margin-top:12px;font-size:14px"><input type="checkbox" id="svLgpd"> Autorizo a loja a me contatar sobre esta simulação (LGPD). Sem marcar, só calculo e nada é gravado.</label>'
+      +'<div id="svResultado" style="margin-top:14px"></div>'
+      +'<div class="actions"><button type="button" class="btn btn-light" onclick="document.getElementById(\'simVeiculoOverlay\').classList.remove(\'open\')">Fechar</button><button class="btn">Simular</button></div></form></div>';
+    document.body.appendChild(ov);
+    document.getElementById('formSimVeiculo').addEventListener('submit',simularVeiculoSite);
+  }
+  ov.classList.add('open');
+}
+async function simularVeiculoSite(e){
+  e.preventDefault();
+  const box=document.getElementById('svResultado'); box.textContent='Simulando...';
+  const v=id=>document.getElementById(id).value;
+  const contato=v('svContato').trim();
+  const modalidades=[];
+  if(document.getElementById('svModConsorcio').checked)modalidades.push('consorcio');
+  if(document.getElementById('svModCdc').checked)modalidades.push('cdc');
+  if(document.getElementById('svModLeasing').checked)modalidades.push('leasing');
+  try{
+    const r=await fetch('/api/v2/vendedora/simuladores/site'+(LOJA_QUERY?'?'+LOJA_QUERY:''),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+      veiculo:v('svVeiculo').trim(),valor_veiculo:v('svValor'),entrada:v('svEntrada'),prazo_meses:v('svPrazo'),modalidades,
+      cdc_taxa_mensal_percentual:v('svCdcTaxa'),leasing_taxa_mensal_percentual:v('svLeasingTaxa'),
+      leasing_residual_percentual:v('svLeasingResidual'),consorcio_taxa_administracao_percentual:v('svConsorcioAdm'),
+      consorcio_fundo_reserva_percentual:v('svConsorcioFundo'),consorcio_seguro_mensal:v('svConsorcioSeguro'),
+      nome:v('svNome').trim(),telefone:contato.includes('@')?'':contato,email:contato.includes('@')?contato:'',
+      consentimento_lgpd:document.getElementById('svLgpd').checked?'Sim':'Não'})});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok||!j.sucesso) throw new Error(j.erro||'Não foi possível simular.');
+    const fmt=x=>'R$ '+Number(x||0).toLocaleString('pt-BR',{minimumFractionDigits:2});
+    box.innerHTML=(j.lead_registrado?'<div class="notice"><b>Recebido!</b> A loja vai te contatar sobre esta simulação.</div>':'')
+      +(j.resultados||[]).map(x=>'<article style="border:1px solid var(--line);border-radius:14px;padding:13px 15px;background:#fff;margin-top:10px"><b>'+esc(x.rotulo)+'</b> — parcela <b>'+fmt(x.parcela)+'</b> em '+x.prazo_meses+' meses'
+        +(x.total_plano?'<br>Total do plano: '+fmt(x.total_plano):'')
+        +(x.total_com_entrada?'<br>Total com entrada: '+fmt(x.total_com_entrada):'')
+        +(x.total_com_entrada_e_residual?'<br>Total com entrada e residual: '+fmt(x.total_com_entrada_e_residual):'')
+        +'<br><small>'+esc(x.aviso||'')+'</small></article>').join('')
+      +'<p><small>'+esc(j.aviso_geral||'')+'</small></p>';
+  }catch(err){ box.innerHTML='<span style="color:#a00">'+esc(err.message)+'</span>'; }
+}
 function aplicarAreaAlunoSite(){
   if(config.segmento==='imobiliaria'){
     document.getElementById('areaCreditoBtn').style.display='';
@@ -395,6 +455,7 @@ function aplicarAreaAlunoSite(){
   }
   if(config.segmento==='vendedora_veiculos'){
     document.getElementById('areaClienteLojaBtn').style.display='';
+    document.getElementById('simuladorVeiculoBtn').style.display='';
     for(const id of ['minhaContaBtn','carrinhoBtn','consultarLink','vagasLink']){ const el=document.getElementById(id); if(el) el.style.display='none'; }
     for(const id of ['catalog','consultar','promotion']){ const el=document.getElementById(id); if(el) el.style.display='none'; }
     const desc=document.getElementById('description');

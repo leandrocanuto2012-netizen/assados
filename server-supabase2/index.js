@@ -27,13 +27,15 @@
 // =====================================================
 
 const { registrarStatus } = require('./rotas/status');
+const { registrarVendedoraSimuladores } = require('./rotas/vendedora-simuladores');
 
 const FUNCOES_DO_CONTEXTO = ['obterDB', 'empresaIdDe', 'daEmpresa', 'saveDB', 'agora', 'erroCliente'];
 
 // Registro de modulos da camada nova. Funcao nova = arquivo em
 // rotas/<dominio>.js + uma linha aqui. Nada do servidor atual entra.
 const MODULOS = [
-  { nome: 'status', registrar: registrarStatus }
+  { nome: 'status', registrar: registrarStatus },
+  { nome: 'vendedora-simuladores', registrar: registrarVendedoraSimuladores }
 ];
 
 function montar(app, contexto) {

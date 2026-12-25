@@ -51,7 +51,7 @@ const MODULOS_LOGARM_OPERACIONAL = ['logarm-seco','logarm-frio','logarm-estoque-
 const MODULOS_EDUCACAO = ['edu-diretoria','edu-configuracao','edu-matriculas','edu-alunos','edu-responsaveis','edu-turmas','edu-grade','edu-calendario','edu-documentos','edu-ocorrencias','edu-professor','edu-frequencia','edu-notas','edu-comunicacao','edu-conteudos','edu-biblioteca','edu-orientacao','edu-laboratorios','edu-aulas-diferenciadas','edu-merenda','edu-transporte','edu-mensalidades','edu-bolsas','edu-prestacao-contas','edu-area-aluno','edu-area-pais'];
 const MODULOS_VETERINARIA = ['vet-tutores','vet-pets','vet-prontuario','vet-agenda','vet-vacinas','vet-internacao','vet-banho-tosa','vet-area-tutor'];
 const MODULOS_LOCADORA = ['locv-locatarios','locv-frota','locv-reservas','locv-contratos','locv-entrega-devolucao','locv-vistorias','locv-multas','locv-area-cliente'];
-const MODULOS_VENDEDORA = ['vendv-clientes','vendv-estoque','vendv-leads','vendv-propostas','vendv-financiamento','vendv-vendas','vendv-documentos','vendv-area-cliente'];
+const MODULOS_VENDEDORA = ['vendv-clientes','vendv-estoque','vendv-leads','vendv-propostas','vendv-financiamento','vendv-simuladores','vendv-vendas','vendv-documentos','vendv-area-cliente'];
 const MODULOS_SEGMENTOS_NOVOS = [...MODULOS_VENDEDORA, ...MODULOS_LOCADORA, ...MODULOS_VETERINARIA, ...MODULOS_EDUCACAO, ...MODULOS_IGREJAS, ...MODULOS_CONDOMINIOS, ...MODULOS_IMOBILIARIA, ...MODULOS_HOSPITAL, ...MODULOS_FARMACIA, ...MODULOS_VESTUARIO, ...MODULOS_ACOUGUE, ...MODULOS_MERCEARIA, ...MODULOS_PADARIA, ...MODULOS_RESTAURANTE, ...MODULOS_AUTOPECAS, ...MODULOS_PAPELARIA, ...MODULOS_ELETRONICOS, ...MODULOS_MOVEIS, ...MODULOS_PIZZARIA, ...MODULOS_GERAL, ...MODULOS_LOGISTICA_ARMAZENS];
 const MODULOS_SEG_CORPORATIVA = ['seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto'];
 const MODULOS_POR_ROLE = {
@@ -76,7 +76,7 @@ const MODULOS_POR_ROLE = {
   'vistoriador-veiculos': ['locv-frota','locv-entrega-devolucao','locv-vistorias','ponto-usuario'],
   'cliente-locadora': ['locv-area-cliente'],
   'gerente-loja-veiculos': [...MODULOS_VENDEDORA, 'estoque','compras','fornecedores','agenda','patrimonio','relatorios','contas','financeiro','crm','clientes-crm','crm_leads','ponto'],
-  'vendedor-veiculos': ['vendv-clientes','vendv-estoque','vendv-leads','vendv-propostas','vendv-vendas','vendv-documentos','crm','clientes-crm','crm_leads','agenda','ponto-usuario'],
+  'vendedor-veiculos': ['vendv-clientes','vendv-estoque','vendv-leads','vendv-propostas','vendv-simuladores','vendv-vendas','vendv-documentos','crm','clientes-crm','crm_leads','agenda','ponto-usuario'],
   'avaliador-veiculos': ['vendv-estoque','vendv-documentos','ponto-usuario'],
   'cliente-loja-veiculos': ['vendv-area-cliente'],
   'corretor-credito-imobiliario': [...MODULOS_IMOBILIARIA, 'corretores','clientes','crm','clientes-crm','crm_leads','contas','financeiro','agenda','ponto-usuario'],
@@ -297,6 +297,9 @@ const ROTAS_PUBLICAS = [
   { metodo: 'POST', re: /^\/api\/site\/cliente\/cadastro$/ },
   { metodo: 'POST', re: /^\/api\/site\/cliente\/login$/ },
   { metodo: 'POST', re: /^\/api\/site\/cci-simulacao$/ },
+  // Simulador publico da loja de veiculos (server-supabase2): calcula com
+  // parametro informado; lead so com consentimento LGPD no handler.
+  { metodo: 'POST', re: /^\/api\/v2\/vendedora\/simuladores\/site$/ },
   { metodo: 'POST', re: /^\/api\/site\/acesso$/ },
   // Rastreio de acessos do site (visita, carrinho, cadastro, pedido).
   { metodo: 'POST', re: /^\/api\/site\/evento$/ },
@@ -510,6 +513,9 @@ const POLITICA = {
   // inquilino/aluguel) só perfil do segmento/financeiro/gerente/ADM;
   // escrita só fluxo legítimo desses perfis. Fechado por padrão.
   'segmentos-novos': { ler: MODULOS_SEGMENTOS_NOVOS, escrever: MODULOS_SEGMENTOS_NOVOS },
+  // server-supabase2 (funcoes novas): handler decide por dominio/segmento;
+  // status e leitura da propria sessao, simulador interno exige modulo da loja.
+  'v2': { ler: null, escrever: null },
   'educacao': { ler: MODULOS_EDUCACAO, escrever: MODULOS_EDUCACAO },
   'logistica-armazens': { ler: ['estoque', 'estoque-wms', ...MODULOS_LOGARM_OPERACIONAL], escrever: 'admin' }
 ,

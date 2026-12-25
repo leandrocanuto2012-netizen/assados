@@ -31,3 +31,8 @@ atual segue no ar (try/catch no ponto de montagem) e o erro vai para o log.
 
 `GET /api/v2/status` (autenticado) devolve a camada, a versão no ar, a
 empresa da própria sessão e os módulos registrados.
+
+## Módulos
+
+- `status` — prova de vida da camada.
+- `vendedora-simuladores` — consórcio, CDC e leasing da Vendedora de veículos, interno (`POST /api/v2/vendedora/simuladores/simular`) e site (`POST /api/v2/vendedora/simuladores/site`, pública explícita; lead só com LGPD). Taxa/custo só informado.
