@@ -365,9 +365,16 @@ const ROTAS_PUBLICAS = [
   { metodo: 'POST', re: /^\/api\/publico\/candidato\/[^/]+\/documentacao\/completar$/ },
   { metodo: 'POST', re: /^\/api\/publico\/candidato\/[^/]+\/exame-medico\/confirmar$/ },
   { metodo: 'POST', re: /^\/api\/publico\/candidato\/[^/]+\/exame-medico\/laudo$/ },
-  // Webhook InfinitePay da Carteira LcA: sem sessão, autenticado pelo
-  // token do servidor conferido no handler (sem token, 503/401).
+  // Webhook InfinitePay antigo: aposentado no handler (409, nada grava).
   { metodo: 'POST', re: /^\/api\/carteira\/infinitepay\/webhook$/ },
+  // Checkout InfinitePay (server-supabase2): webhook oficial SEM
+  // assinatura — so dispara o payment_check no servidor; aviso falso
+  // nao baixa. checkout-site e do cliente do pedido (numero+telefone
+  // conferidos no handler, empresa pela loja ?loja=). retorno e a
+  // volta do cliente (slug/transaction_nsu) e tambem so confere.
+  { metodo: 'POST', re: /^\/api\/v2\/infinitepay\/webhook$/ },
+  { metodo: 'POST', re: /^\/api\/v2\/infinitepay\/checkout-site$/ },
+  { metodo: 'POST', re: /^\/api\/v2\/infinitepay\/retorno$/ },
   // Webhook iFood: sem sessao, HMAC conferido no handler.
   { metodo: 'POST', re: /^\/api\/ifood\/webhook$/ }
 ];

@@ -1585,6 +1585,7 @@ const ROTAS_LOJA_PUBLICA = [
   /^POST \/api\/site\/cci-simulacao$/,
   /^POST \/api\/v2\/vendedora\/simuladores\/site$/,
   /^POST \/api\/v2\/credito-imobiliario\/simuladores\/site$/,
+  /^POST \/api\/v2\/infinitepay\/checkout-site$/,
   /^POST \/api\/site\/cliente$/,
   /^POST \/api\/site\/acesso$/,
   /^POST \/api\/site\/evento$/,
@@ -2724,6 +2725,19 @@ function lerEstadoCarteira(empresaId){
 // Quem usa a carteira/agente (regra Leandro 19/12): ADM da empresa e
 // pessoal do financeiro com permissão no sistema (cargo financeiro/
 // gerente/tesoureiro ou matrícula liberada pelo ADM na carteira).
+// Checkout InfinitePay ativo no site? (tela guiada passo 5 + credencial
+// da Carteira; env so empresa 1). So booleano publico, sem segredo.
+function infinitePaySiteAtivo(empresaId){
+  try{
+    const cfg=JSON.parse(configSistema('infinitepay_config',empresaId)||'null');
+    if(!cfg||cfg.site_ativo!==true) return false;
+    const est=lerEstadoCarteira(empresaId);
+    if(est.infinitepay.status==='desconectado'&&est.chaves.infinitepay) return false;
+    const reg=est.chaves.infinitepay||{};
+    if(reg.handle&&reg.api_key_cifrado) return true;
+    return Number(empresaId)===EMPRESA_PADRAO&&!!(process.env.INFINITEPAY_HANDLE&&process.env.INFINITEPAY_API_KEY);
+  }catch(_){ return false; }
+}
 function podeUsarCarteiraAgente(req,est){
   if(ehAdminTotal(req.usuario)) return true;
   const mat=String((req.usuario&&req.usuario.matricula)||'').toLowerCase();
@@ -2745,7 +2759,7 @@ app.get('/api/carteira',(req,res)=>{
   const {empresa,est}=ctx;
   const coraCfg=!!(process.env.CORA_CLIENT_ID&&process.env.CORA_CERTIFICADO);
   const asaasCfg=!!process.env.ASAAS_API_KEY;
-  const infiniteCfg=!!(process.env.INFINITEPAY_HANDLE&&process.env.INFINITEPAY_API_KEY);
+  const infiniteCfg=empresa.id===EMPRESA_PADRAO&&!!(process.env.INFINITEPAY_HANDLE&&process.env.INFINITEPAY_API_KEY);
   const vendasInf=est.infinitepay.status==='desconectado'?[]:est.vendas_infinitepay.slice(-50).reverse();
   res.json({sucesso:true,carteira:{
     empresa:{id:empresa.id,nome:empresa.nome||empresa.nome_fantasia||('Empresa '+empresa.id)},
@@ -2759,7 +2773,7 @@ app.get('/api/carteira',(req,res)=>{
     conexoes:{
       cora:{status:est.cora.status,configurada_no_servidor:coraCfg,chave_configurada:!!(est.chaves.cora&&est.chaves.cora.client_id_cifrado),mascara:(est.chaves.cora&&est.chaves.cora.mascara)||null,descricao:'Saldo, extrato, Pix e boleto da conta PJ'},
       asaas:{status:est.asaas.status,configurada_no_servidor:asaasCfg,chave_configurada:!!(est.chaves.asaas&&est.chaves.asaas.api_key_cifrado),mascara:(est.chaves.asaas&&est.chaves.asaas.mascara)||null,descricao:'Cobrança cartão/Pix/boleto, assinatura, subconta e split'},
-      infinitepay:{status:est.infinitepay.status,configurada_no_servidor:infiniteCfg,chave_configurada:!!(est.chaves.infinitepay&&est.chaves.infinitepay.api_key_cifrado),mascara:(est.chaves.infinitepay&&est.chaves.infinitepay.mascara)||null,handle:(est.chaves.infinitepay&&est.chaves.infinitepay.handle)||null,descricao:'Maquininha e link de pagamento — vendas no extrato'}
+      infinitepay:{status:est.infinitepay.status,configurada_no_servidor:infiniteCfg,chave_configurada:!!(est.chaves.infinitepay&&est.chaves.infinitepay.api_key_cifrado),mascara:(est.chaves.infinitepay&&est.chaves.infinitepay.mascara)||null,handle:(est.chaves.infinitepay&&est.chaves.infinitepay.handle)||null,descricao:'Checkout link único Pix/cartão (pedido do site e caixa) — ative passo a passo abaixo'}
     },
     agente:{ligado:est.agente.ligado===true,por:est.agente.por||null,em:est.agente.em||null,historico:(est.agente.historico||[]).slice(-20).reverse()},
     aviso:'Sem conta conectada não há saldo para mostrar. Conecte Cora, Asaas e/ou InfinitePay para ver valores reais.'
@@ -2803,7 +2817,7 @@ app.post('/api/carteira/agente',(req,res)=>{
 const CAMPOS_CHAVE_CARTEIRA={
   cora:[['client_id','Client ID da Cora',8,200],['certificado','Certificado/chave privada da Cora',20,8000]],
   asaas:[['api_key','Chave de API do Asaas',10,300]],
-  infinitepay:[['handle','InfiniteTag (handle, sem $)',2,80],['api_key','Chave de API da InfinitePay',8,300],['webhook_token','Token do webhook InfinitePay',8,300]]
+  infinitepay:[['handle','InfiniteTag (handle, sem $)',2,80],['api_key','Chave de API da InfinitePay',8,300]]
 };
 function mascaraChave(v){ const t=String(v||''); return t.length<=4?'••••':'••••'+t.slice(-4); }
 app.post('/api/carteira/chaves',(req,res)=>{
@@ -2849,7 +2863,7 @@ app.post('/api/carteira/chaves/testar',async(req,res)=>{
   }
   if(provedor==='infinitepay'){
     const chave=conectorIa.decifrarSegredoWebhook(registro.api_key_cifrado,material);
-    return res.json({sucesso:true,teste:{ok:!!(registro.handle&&chave),motivo:registro.handle&&chave?'Handle '+registro.handle+' e chave guardados. A InfinitePay só confirma de verdade na primeira cobrança/link gerado.':'Falta handle ou chave.'}});
+    return res.json({sucesso:true,teste:{ok:!!(registro.handle&&chave),motivo:registro.handle&&chave?'Handle '+registro.handle+' e chave guardados. O checkout gera link único com validade; a InfinitePay só confirma de verdade no primeiro link/pagamento (payment_check).':'Falta handle ou chave.'}});
   }
   const cid=conectorIa.decifrarSegredoWebhook(registro.client_id_cifrado,material);
   const pem=conectorIa.decifrarSegredoWebhook(registro.certificado_cifrado,material);
@@ -2861,25 +2875,11 @@ app.post('/api/carteira/chaves/testar',async(req,res)=>{
   return res.json({sucesso:true,teste});
 });
 app.post('/api/carteira/infinitepay/webhook',(req,res)=>{
-  const tokenSrv=process.env.INFINITEPAY_WEBHOOK_TOKEN||'';
-  if(!tokenSrv) return res.status(503).json({sucesso:false,erro:'Webhook InfinitePay não configurado no servidor.'});
-  if(String(req.headers['x-infinitepay-token']||'')!==tokenSrv) return res.status(401).json({sucesso:false,erro:'Token do webhook inválido.'});
-  const b=req.body||{};
-  const empresaId=Number(b.empresa_id);
-  const valor=Number(b.valor);
-  if(!Number.isInteger(empresaId)||empresaId<=0) return res.status(400).json({sucesso:false,erro:'Informe empresa_id válido.'});
-  if(!Number.isFinite(valor)||valor<=0) return res.status(400).json({sucesso:false,erro:'Informe valor válido maior que zero.'});
-  const empresa=empresaAssinaturaDe(empresaId);
-  if(!empresa) return res.status(404).json({sucesso:false,erro:'Empresa não encontrada.'});
-  const est=lerEstadoCarteira(empresa.id);
-  if(est.infinitepay.status==='desconectado') return res.status(403).json({sucesso:false,erro:'InfinitePay desligada para esta empresa.'});
-  const ref=String(b.referencia||b.id||'').slice(0,80);
-  if(ref && est.vendas_infinitepay.some(v=>v.referencia===ref)) return res.json({sucesso:true,duplicada:true});
-  est.vendas_infinitepay.push({referencia:ref,descricao:String(b.descricao||'Venda InfinitePay (maquininha/link)').slice(0,140),valor:Math.round(valor*100)/100,origem:'infinitepay',em:String(b.em||new Date().toISOString()).slice(0,40)});
-  est.vendas_infinitepay=est.vendas_infinitepay.slice(-500);
-  salvarConfigSistema('carteira_estado',JSON.stringify(est),empresa.id);
-  saveDB(['configuracoes_sistema']);
-  res.json({sucesso:true,registrada:true});
+  // Aposentado 2026-12-25: o checkout oficial da InfinitePay nao usa
+  // token nem assinatura — avisa em /api/v2/infinitepay/webhook (por
+  // link) e a baixa so acontece com payment_check paid:true. Esta rota
+  // antiga aceitava valor arbitrario para o extrato; nao grava mais nada.
+  return res.status(409).json({sucesso:false,erro:'Webhook antigo aposentado. O checkout InfinitePay avisa em /api/v2/infinitepay/webhook e só baixa com payment_check pago — nada foi registrado.'});
 });
 
 
@@ -20422,6 +20422,7 @@ app.get('/api/site/pedido/consultar', (req, res) => {
     cliente_nome: pedido.cliente_nome, total: Number(pedido.total || 0),
     itens: (pedido.itens || []).map(i => ({ nome: i.nome, quantidade: i.quantidade, total: Number(i.total || 0) })),
     comprovante: pedido.comprovante_tipo ? { tipo: pedido.comprovante_tipo, ref: pedido.comprovante_ref || null, em: pedido.comprovante_em || null } : null,
+    pagamento_online: pedido.infinitepay && pedido.infinitepay.status === 'pago' ? { provedor: 'InfinitePay', status: 'pago', pago_em: pedido.infinitepay.pago_em || null } : null,
     linha_tempo: linhaTempoPedidoSite(pedido)
   } });
 });
@@ -20483,7 +20484,9 @@ app.post('/api/site/pedido/confirmar-pagamento', verificarEstado, async (req, re
   if (!['ENTREGUE', 'RETIRADO'].includes(String(pedido.status || ''))) return res.status(409).json({ sucesso: false, erro: 'Pedido no status ' + rotuloStatusPedidoSite(pedido.status) + ' — o pagamento só é confirmado depois da entrega/retirada com comprovante.' });
   if (!pedido.comprovante_tipo) return res.status(409).json({ sucesso: false, erro: 'Sem comprovante de entrega registrado — o pagamento só é confirmado quando o comprovante chega ao PDV.' });
   if (pedido.venda_id) return res.json({ sucesso: true, ja_confirmado: true, venda_id: pedido.venda_id, mensagem: 'Pagamento já confirmado.' });
-  const meio = meioPagamentoDe(req.body.forma_pagamento || req.body.meio_pagamento || pedido.forma_pagamento || 'DINHEIRO');
+  const meio = (pedido.infinitepay && pedido.infinitepay.status === 'pago')
+    ? meioPagamentoDe(pedido.forma_pagamento || 'LINK')
+    : meioPagamentoDe(req.body.forma_pagamento || req.body.meio_pagamento || pedido.forma_pagamento || 'DINHEIRO');
   const resultado = faturarPedidoSite(pedido, null, meio, caixaAuth.nome || caixaAuth.matricula);
   if (!resultado.sucesso) return res.status(409).json(resultado);
   saveDB();
@@ -25906,7 +25909,7 @@ function codigoErroBancoSite(e){
   if (['57014','53300','57P03','08006','08001','08004','PGRST000','PGRST001','PGRST002','PGRST003'].includes(codigo) || status >= 502 || /fetch failed|network|timeout|ECONN|socket|connection.*(closed|reset|refused)/i.test(msg)) return 'banco-indisponivel';
   return 'falha-interna';
 }
-app.get('/api/site/config', (req, res) => res.json({ config: lerConfigSite(req), empresa: identidadePublicaEmpresa(req) }));
+app.get('/api/site/config', (req, res) => res.json({ config: { ...lerConfigSite(req), pagamento_online_ativo: infinitePaySiteAtivo(empresaIdDe(req)) }, empresa: identidadePublicaEmpresa(req) }));
 app.post('/api/site/config', async (req, res) => {
   // A senha de confirmação chega no cabeçalho X-Confirm-Password: o apiPOST
   // do painel nunca envia segredos no JSON (apaga senha_usuario e usuario
@@ -32050,7 +32053,33 @@ app.post('/api/site/cliente', async (req,res)=>{
     const camadaNova = require('./server-supabase2').montar(app, {
       obterDB: () => DB, empresaIdDe, daEmpresa, saveDB, agora, erroCliente, exigirSenhaAdm, confirmarSenhaDaSessao,
       segmentoEmpresa: segmentoDefinidoEmpresa, lerSegmentoNovo,
-      salvarSegmentoNovo: (segmento, dados, empresaId) => salvarJSONConfig('segmento_' + segmento, dados, empresaId, ['audit_log'])
+      salvarSegmentoNovo: (segmento, dados, empresaId) => salvarJSONConfig('segmento_' + segmento, dados, empresaId, ['audit_log']),
+      // Checkout InfinitePay (server-supabase2): config por empresa e
+      // primitivas de baixa ja existentes; credencial decifrada aqui,
+      // no servidor, a partir da Carteira LcA da empresa — nunca sai
+      // em resposta/log. Env e reserva so da empresa 1 (Assados): chave
+      // global nao pode receber pagamento de outra empresa.
+      lerConfigEmpresa: (chave, empresaId) => configSistema(chave, empresaId),
+      salvarConfigEmpresa: (chave, valor, empresaId) => salvarConfigSistema(chave, valor, empresaId),
+      caminhoLojaEmpresa, faturarPedidoSite, registrarPassoPedidoSite,
+      registrarMovCaixa, baixarEstoqueItens, nextId,
+      credencialInfinitePay: (empresaId) => {
+        const est = lerEstadoCarteira(empresaId);
+        const registro = (est.chaves && est.chaves.infinitepay) || null;
+        if (registro && (registro.handle || registro.api_key_cifrado)) {
+          return {
+            desligada: est.infinitepay.status === 'desconectado',
+            handle: registro.handle || null,
+            apiKey: registro.api_key_cifrado
+              ? conectorIa.decifrarSegredoWebhook(registro.api_key_cifrado, materialCifraWebhook()) : null
+          };
+        }
+        if (Number(empresaId) === EMPRESA_PADRAO && process.env.INFINITEPAY_HANDLE && process.env.INFINITEPAY_API_KEY) {
+          return { desligada: est.infinitepay.status === 'desconectado' && !!registro,
+            handle: process.env.INFINITEPAY_HANDLE, apiKey: process.env.INFINITEPAY_API_KEY };
+        }
+        return { desligada: false, handle: null, apiKey: null };
+      }
     });
     console.log('[server-supabase2] camada de funcoes novas montada:', camadaNova.modulos.join(', '));
   } catch (e) {

@@ -815,12 +815,40 @@ async function finalizar(e){
     window._chavePedidoSite=null;
     try{ localStorage.setItem(STORAGE_KEYS.ultimoPedido, JSON.stringify({numero:r.numero, telefone})); }catch(e){}
     cart=[]; saveCart(); renderCart();
-    msg.innerHTML='<div class="notice">✅ <b>Pedido enviado! Seu pedido nº '+esc(r.numero||'')+'</b><br>Total: '+money(r.total||0)+'<br>Acompanhe em <b>Consultar pedido</b> com o número e o telefone.</div>';
+    msg.innerHTML='<div class="notice">✅ <b>Pedido enviado! Seu pedido nº '+esc(r.numero||'')+'</b><br>Total: '+money(r.total||0)+'<br>Acompanhe em <b>Consultar pedido</b> com o número e o telefone.<br>'+(config.pagamento_online_ativo?'<button class="btn" style="margin-top:10px" onclick="pagarOnlineInfinitePay(\''+esc(r.numero||'')+'\',\''+esc(telefone)+'\',\'orderMessage\')">💳 Pagar online (Pix/cartão)</button>':'')+'</div>';
     document.getElementById('consultaNumero').value=r.numero||'';
     document.getElementById('consultaTelefone').value=telefone;
   }catch(err){
     msg.innerHTML='<span style="color:#a00">'+esc(err.message)+'</span>';
   }finally{ btn.disabled=false; }
+}
+
+/* Pagamento online InfinitePay: link unico gerado pelo servidor da loja
+   (chave nunca vem para o navegador). Sem credencial na empresa, o
+   servidor recusa honesto e o pedido segue pelo fluxo normal. */
+async function pagarOnlineInfinitePay(numero, telefone, boxId){
+  const box=boxId?document.getElementById(boxId):null;
+  try{
+    if(box) box.innerHTML='Gerando link de pagamento…';
+    const r=await post('/api/v2/infinitepay/checkout-site',{numero,telefone});
+    if(r.sucesso&&r.checkout&&r.checkout.link_url){ location.href=r.checkout.link_url; return; }
+    throw new Error(r.erro||'Pagamento online indisponível agora.');
+  }catch(err){
+    const msg='Pagamento online indisponível: '+esc(err.message||'tente de novo.')+' Seu pedido continua registrado — combine o pagamento com a loja.';
+    if(box) box.innerHTML='<span style="color:#a00">'+msg+'</span>'; else toast(msg);
+  }
+}
+async function conferirRetornoInfinitePay(){
+  const q=new URLSearchParams(location.search);
+  const orderNsu=q.get('order_nsu'), slug=q.get('slug'), trans=q.get('transaction_nsu');
+  if(!orderNsu||!slug||!trans) return;
+  try{
+    const r=await post('/api/v2/infinitepay/retorno',{order_nsu:orderNsu,slug,transaction_nsu:trans});
+    toast(r.mensagem||(r.pago?'Pagamento confirmado. Obrigado!':'Pagamento ainda não confirmado.'));
+    const box=document.getElementById('consultaResultado');
+    if(box) box.innerHTML='<div class="notice">'+esc(r.mensagem||'')+'</div>';
+  }catch(e){ /* webhook confere do mesmo jeito no servidor */ }
+  try{ history.replaceState(null,'',location.pathname); }catch(e){}
 }
 async function consultarPedido(){
   const numero=document.getElementById('consultaNumero').value.trim();
@@ -839,6 +867,7 @@ async function consultarPedido(){
       +'<div style="display:flex;flex-direction:column;gap:8px">'+(p.linha_tempo||[]).map(l=>'<div style="display:flex;gap:10px;align-items:baseline"><span style="font-size:18px">'+(l.feito?'✅':'○')+'</span><span style="flex:1"><b>'+esc(l.rotulo)+'</b>'+(l.em?'<br><span style="font-size:12px;color:#888">'+new Date(l.em).toLocaleString('pt-BR')+'</span>':'')+'</span></div>').join('')+'</div>'
       +(p.itens&&p.itens.length?'<div style="margin-top:12px;font-size:13px;color:#555">'+p.itens.map(i=>esc(i.nome)+' × '+i.quantidade+' — '+money(i.total)).join('<br>')+'</div>':'')
       +(p.comprovante?'<div style="margin-top:10px;font-size:13px">Comprovante de entrega: <b>'+(p.comprovante.tipo==='fisico'?'Físico':'Sistema')+'</b>'+(p.comprovante.ref?(' — '+esc(p.comprovante.ref)):'')+'</div>':'')
+      +(p.pagamento_online?'<div style="margin-top:10px;font-size:13px;color:#0a7a42"><b>✅ Pago online via InfinitePay</b></div>':(config.pagamento_online_ativo&&!['CONCLUIDO','CANCELADO'].includes(String(p.status||''))?'<div style="margin-top:12px"><button class="btn" onclick="pagarOnlineInfinitePay(\''+esc(p.numero||'')+'\',\''+esc(telefone)+'\',\'consultaResultado\')">💳 Pagar online (Pix/cartão)</button></div>':''))
       +'</div>';
   }catch(err){
     box.innerHTML='<span style="color:#a00">'+esc(err.message)+'</span>';
@@ -940,6 +969,7 @@ function aplicarSegmentoSite(){
   saveCart(); renderCart(); registrarAcesso();
   const ultimo=(()=>{ try{ return JSON.parse(localStorage.getItem(STORAGE_KEYS.ultimoPedido)||'null'); }catch(e){ return null; } })();
   if(ultimo){ document.getElementById('consultaNumero').value=ultimo.numero||''; document.getElementById('consultaTelefone').value=ultimo.telefone||''; }
+  conferirRetornoInfinitePay();
 })();
 </script>
 <script src="/i18n.js" defer></script>

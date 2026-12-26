@@ -3674,11 +3674,11 @@ function renderCarteira(){
         <div style="display:flex;justify-content:space-between;align-items:start"><div><div style="font-size:12px;letter-spacing:2px;opacity:.85">${k.identidade}</div><div style="font-size:20px;font-weight:800;margin-top:4px">${k.tipo}</div></div><div style="font-size:26px;color:#e8c987">🛡</div></div>
         <div style="margin:26px 0 14px;font-size:19px;letter-spacing:2px">${k.numero_mascarado}</div>
         <div style="display:flex;justify-content:space-between;font-size:13px;opacity:.92"><span>${k.nome}</span><span>${k.status}</span></div></div>`;
-      const camposChave={cora:[['client_id','Client ID da Cora'],['certificado','Certificado + chave privada (PEM juntos)']],asaas:[['api_key','Chave de API do Asaas']],infinitepay:[['handle','InfiniteTag (sem $)'],['api_key','Chave de API (inchk_…)'],['webhook_token','Token do webhook']]};
+      const camposChave={cora:[['client_id','Client ID da Cora'],['certificado','Certificado + chave privada (PEM juntos)']],asaas:[['api_key','Chave de API do Asaas']],infinitepay:[['handle','InfiniteTag (sem $)'],['api_key','Chave de API (inchk_…)']]};
       const conexao=(nome,info,prov)=>`<div style="background:#fff;border:1px solid #e3e8f5;border-radius:16px;padding:16px;flex:1;min-width:250px">
         <div style="font-weight:800;color:#071b4d">${nome}</div><div style="color:#5a6b8c;font-size:13px;margin:4px 0 10px">${info.descricao}</div>
         <div style="font-size:13px;margin-bottom:10px">Estado: <b>${info.status}</b>${info.chave_configurada?' · chave guardada '+(info.mascara||'')+(info.handle?' · '+info.handle:''):' · sem chave guardada'}</div>
-        ${camposChave[prov].map(([campo,rotulo])=>`<input id="chave-${prov}-${campo}" type="${campo==='handle'?'text':'password'}" placeholder="${rotulo}" autocomplete="off" style="width:100%;box-sizing:border-box;border:1px solid #c9d4ee;border-radius:10px;padding:10px 12px;margin-bottom:8px;font-size:14px">`).join('')}
+        ${camposChave[prov].map(([campo,rotulo])=>`<input id="chave-${prov}-${campo}" type="${campo==='handle'?'text':'password'}" value="${campo==='handle'&&info.handle?escaparHtmlIntegracao(info.handle):''}" placeholder="${rotulo}" autocomplete="off" style="width:100%;box-sizing:border-box;border:1px solid #c9d4ee;border-radius:10px;padding:10px 12px;margin-bottom:8px;font-size:14px">`).join('')}
         ${prov!=='infinitepay'?`<select id="chave-${prov}-ambiente" style="width:100%;box-sizing:border-box;border:1px solid #c9d4ee;border-radius:10px;padding:10px 12px;margin-bottom:8px;font-size:14px"><option value="teste">Teste / sandbox${prov==='cora'?' (Stage)':''}</option><option value="producao">Produção</option></select>`:''}
         <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button class="btn btn-sm" style="background:#071b4d;color:#f5d98b;font-weight:800;border:none;border-radius:999px;padding:9px 16px" onclick="carteiraSalvarChave('${prov}')">Salvar chave</button>
@@ -3705,19 +3705,121 @@ function renderCarteira(){
           <div style="color:#5a6b8c;font-size:13px">Quem controla é o ADM e o financeiro com permissão. Desligado, nenhuma chave do Conector IA lê dados. ${c.agente&&c.agente.em?'Última mudança: '+(c.agente.ligado?'ligou':'desligou')+' '+(c.agente.por||'')+' em '+String(c.agente.em).slice(0,16).replace('T',' ')+'.':''}</div></div>
           <button class="btn btn-sm" style="background:${c.agente&&c.agente.ligado?'#b3261e':'#0a7a42'};color:#fff;font-weight:800;border:none;border-radius:999px;padding:10px 20px" onclick="carteiraAgente(${c.agente&&c.agente.ligado?'false':'true'})">${c.agente&&c.agente.ligado?'Desligar agente':'Ligar agente'}</button>
         </div></div>
-      <div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:16px">${conexao('Cora — conta PJ',c.conexoes.cora,'cora')}${conexao('Asaas — cobranças',c.conexoes.asaas,'asaas')}${conexao('InfinitePay — maquininha e link',c.conexoes.infinitepay,'infinitepay')}</div>
+      <div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:16px">${conexao('Cora — conta PJ',c.conexoes.cora,'cora')}${conexao('Asaas — cobranças',c.conexoes.asaas,'asaas')}${conexao('InfinitePay — checkout e link único',c.conexoes.infinitepay,'infinitepay')}</div>
+      <div id="infinitepay-checkout" style="margin-bottom:16px"></div>
       <div style="background:#fff;border:1px solid #e3e8f5;border-radius:16px;padding:16px"><div style="font-weight:800;color:#071b4d;margin-bottom:8px">Extrato</div>
       ${c.extrato.length?c.extrato.map(x=>`<div>${x.descricao||''} — ${moeda(x.valor)}</div>`).join(''):'<div style="color:#5a6b8c">Sem movimentações para mostrar. Conecte sua conta para o extrato real aparecer aqui.</div>'}</div>`;
+      carregarInfinitePayCheckout();
     }catch(e){ el.innerHTML='<div style="background:#fff;border:1px solid #e3e8f5;border-radius:16px;padding:18px">'+(e.message||'Carteira indisponível para o seu usuário.')+'</div>'; }
   },0);
   return '<div id="carteira-corpo" style="max-width:980px;margin:0 auto"><div style="padding:28px;color:#5a6b8c">Abrindo sua carteira…</div></div>';
+}
+
+/* Checkout InfinitePay real: link unico (single_payment + validade).
+   Sem handle/chave na Carteira o servidor recusa honesto — nenhum link.
+   Baixa so com payment_check paid:true (webhook nao tem assinatura). */
+async function carregarInfinitePayCheckout(){
+  const box=document.getElementById('infinitepay-checkout'); if(!box) return;
+  try{
+    const d=await apiGET('/api/v2/infinitepay/status');
+    const recentes=(d.checkouts_recentes||[]).filter(r=>r.origem!=='teste_conexao').slice(0,8);
+    const p=d.passos||{};
+    const selo=ok=>ok?'<span style="background:#0a7a42;color:#fff;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:800">✓ pronto</span>':'<span style="background:#f3e2b3;color:#7a5b00;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:800">pendente</span>';
+    const passo=(n,titulo,ok,corpo)=>`<div style="display:flex;gap:12px;padding:12px 0;border-top:1px solid #eef2fa">
+      <div style="flex:0 0 30px;height:30px;border-radius:50%;background:${ok?'#0a7a42':'#071b4d'};color:#fff;font-weight:900;display:flex;align-items:center;justify-content:center">${ok?'✓':n}</div>
+      <div style="flex:1"><div style="font-weight:800;color:#071b4d">${titulo} ${selo(ok)}</div>
+      <div style="color:#5a6b8c;font-size:13px;margin-top:4px">${corpo}</div></div></div>`;
+    const statusGeral=d.site_ativo&&d.configurada
+      ? '<span style="color:#0a7a42;font-weight:900">● ATIVO no site</span> — cliente paga online ao fechar o pedido.'
+      : d.configurada
+        ? '<span style="color:#7a5b00;font-weight:900">● Configurada, site ainda não ativado</span> — teste a conexão e ative no passo 5.'
+        : '<span style="color:#b3261e;font-weight:900">● Não configurada</span> — siga os passos abaixo, sem código. Sem credencial nenhum link é gerado.';
+    box.innerHTML=`<div style="background:#fff;border:1px solid #e3e8f5;border-radius:16px;padding:16px">
+      <div style="font-weight:800;color:#071b4d;font-size:17px">💳 Checkout InfinitePay — ativar sozinho, passo a passo</div>
+      <div style="font-size:14px;margin:6px 0 4px">${statusGeral}</div>
+      ${passo(1,'Habilitar o checkout integrado na InfinitePay',p.habilitar_checkout==='conferir_no_teste'&&p.testar_conexao==='ok',
+        'Na Conta Web ou no App da InfinitePay: <b>Configurações do Checkout → ligue “Habilitar checkout integrado”</b>. Vale na hora, sem pedir liberação. <a href="https://www.infinitepay.io/checkout-documentacao" target="_blank" rel="noopener">Ver a documentação oficial</a>. Sem isso a InfinitePay recusa o link — o passo 4 confere de verdade.')}
+      ${passo(2,'Sua InfiniteTag (handle)',p.infinitetag==='ok',
+        (d.handle?('Guardada: <b>'+escaparHtmlIntegracao(d.handle)+'</b>. '):'É o seu nome na InfinitePay, sem o “$” (ex.: sualoja). ')+
+        '<button class="btn btn-sm btn-secondary" onclick="document.getElementById(\'chave-infinitepay-handle\').focus();document.getElementById(\'chave-infinitepay-handle\').scrollIntoView({behavior:\'smooth\',block:\'center\'})">Preencher no cartão InfinitePay acima</button>')}
+      ${passo(3,'Chave de API (campo seguro)',p.api_key==='ok',
+        'Nas Configurações do Checkout da InfinitePay, crie uma <b>API Key</b> (começa com <b>inchk_</b>, aparece uma vez só) e cole no campo seguro do cartão InfinitePay acima, junto da InfiniteTag, e clique <b>Salvar chave</b>. Ela fica <b>cifrada no servidor</b>, nunca aparece de novo (só a máscara) e nunca vai para o navegador do cliente. '+
+        '<button class="btn btn-sm btn-secondary" onclick="document.getElementById(\'chave-infinitepay-api_key\').focus();document.getElementById(\'chave-infinitepay-api_key\').scrollIntoView({behavior:\'smooth\',block:\'center\'})">Colar a chave</button>')}
+      ${passo(4,'Testar a conexão real',p.testar_conexao==='ok',
+        (d.ultimo_teste?('Último teste: <b>'+(d.ultimo_teste.ok?'OK':'falhou')+'</b> em '+new Date(d.ultimo_teste.em).toLocaleString('pt-BR')+' — '+escaparHtmlIntegracao(d.ultimo_teste.motivo||'')+'<br>'):'')+
+        'A InfinitePay não tem ambiente de teste: o botão cria um <b>link real de R$ 1,00, único, válido por 15 minutos</b> — <b>não precisa pagar</b>. Se o link criar, handle, chave e checkout estão valendo na mesma conta. '+
+        '<button class="btn btn-sm" style="background:#071b4d;color:#f5d98b;font-weight:800;border:none;border-radius:999px;padding:8px 16px" onclick="testarConexaoInfinitePay()">Testar conexão real</button> <span id="ipTesteResultado"></span>')}
+      ${passo(5,'Ativar o checkout no pedido do site',p.ativar_site==='ok',
+        (d.site_ativo?'O cliente já vê <b>“Pagar online (Pix/cartão)”</b> ao fechar o pedido e na consulta do pedido. A baixa só acontece quando a InfinitePay confirma o pagamento. ':
+          'Depois de salvar e testar, ative para o cliente pagar online ao fechar o pedido do site. ')+
+        `<button class="btn btn-sm" style="background:${d.site_ativo?'#b3261e':'#0a7a42'};color:#fff;font-weight:800;border:none;border-radius:999px;padding:8px 16px" onclick="ativarSiteInfinitePay(${d.site_ativo?'false':'true'})">${d.site_ativo?'Desativar no site':'Ativar no site'}</button>`)}
+      <div style="border-top:1px solid #eef2fa;padding-top:12px;margin-top:4px">
+        <div style="font-weight:800;color:#071b4d">Link avulso no caixa</div>
+        <div style="color:#5a6b8c;font-size:13px;margin:4px 0 10px">Para cobrar no balcão: gere um link único com validade e envie/mostre ao cliente. A venda baixa no caixa só com o pagamento confirmado pela InfinitePay.</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">
+          <label style="font-size:13px">Valor (R$)<br><input id="ipValor" type="number" min="1" step="0.01" placeholder="0,00" oninput="window._chaveInfinitePayCaixa=null" style="border:1px solid #c9d4ee;border-radius:10px;padding:10px 12px;font-size:14px;width:130px"></label>
+          <label style="font-size:13px;flex:1;min-width:180px">Descrição<br><input id="ipDescricao" placeholder="Ex.: venda balcão" oninput="window._chaveInfinitePayCaixa=null" style="width:100%;box-sizing:border-box;border:1px solid #c9d4ee;border-radius:10px;padding:10px 12px;font-size:14px"></label>
+          <label style="font-size:13px">Cliente<br><input id="ipCliente" placeholder="Nome (opcional)" style="border:1px solid #c9d4ee;border-radius:10px;padding:10px 12px;font-size:14px"></label>
+          <button class="btn btn-sm" style="background:#071b4d;color:#f5d98b;font-weight:800;border:none;border-radius:999px;padding:11px 18px" onclick="gerarLinkInfinitePayCaixa()">Gerar link</button>
+        </div>
+        <div id="ipResultado" style="margin-top:10px;font-size:13px"></div>
+        ${recentes.length?`<div style="margin-top:12px;font-size:13px"><b>Links recentes</b>${recentes.map(r=>`<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:6px 0;border-top:1px solid #eef2fa"><span>${escaparHtmlIntegracao(r.pedido_numero?('Pedido '+r.pedido_numero):(r.descricao||r.order_nsu))} · ${fmt(r.valor)} · <b>${escaparHtmlIntegracao(r.status)}</b></span>${r.link_url&&r.status==='aguardando'?`<a href="${escaparHtmlIntegracao(r.link_url)}" target="_blank" rel="noopener">abrir link</a>`:''}${r.status!=='baixado'?`<button class="btn btn-sm btn-secondary" onclick="verificarInfinitePay('${r.order_nsu}')">Verificar pagamento</button>`:''}</div>`).join('')}</div>`:''}
+      </div>
+    </div>`;
+  }catch(e){ box.innerHTML=''; }
+}
+async function testarConexaoInfinitePay(){
+  const box=document.getElementById('ipTesteResultado');
+  if(box) box.textContent='Testando na InfinitePay…';
+  const r=await apiPOST('/api/v2/infinitepay/testar-conexao',{...userPayload()});
+  if(r.sucesso){ toast(r.mensagem||'Conexão real OK.'); }
+  else if(box){ box.innerHTML='<span style="color:#b3261e">'+escaparHtmlIntegracao(r.erro||'Teste falhou.')+'</span>'; }
+  carregarInfinitePayCheckout();
+}
+async function ativarSiteInfinitePay(ativo){
+  const r=await apiPOST('/api/v2/infinitepay/ativar-site',{...userPayload(),ativo});
+  toast(r.mensagem||r.erro||'Pronto.', r.sucesso?undefined:'error');
+  carregarInfinitePayCheckout();
+}
+async function gerarLinkInfinitePayCaixa(){
+  const valor=Number(document.getElementById('ipValor').value);
+  const descricao=document.getElementById('ipDescricao').value.trim();
+  const cliente=document.getElementById('ipCliente').value.trim();
+  const box=document.getElementById('ipResultado');
+  if(!(valor>=1)){ toast('Informe valor de pelo menos R$ 1,00.','error'); return; }
+  if(!window._chaveInfinitePayCaixa) window._chaveInfinitePayCaixa='caixa-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,12);
+  box.textContent='Gerando link na InfinitePay…';
+  const r=await apiPOST('/api/v2/infinitepay/checkout',{...userPayload(),valor,descricao:descricao||'Venda no caixa',cliente_nome:cliente,chave_idempotencia:window._chaveInfinitePayCaixa});
+  if(r.sucesso&&r.checkout&&r.checkout.link_url){
+    box.innerHTML='Link único gerado (vale até '+new Date(r.checkout.valid_until).toLocaleString('pt-BR')+'): <a href="'+escaparHtmlIntegracao(r.checkout.link_url)+'" target="_blank" rel="noopener">'+escaparHtmlIntegracao(r.checkout.link_url)+'</a> <button class="btn btn-sm btn-secondary" onclick="navigator.clipboard&&navigator.clipboard.writeText(\''+r.checkout.link_url+'\');toast(\'Link copiado.\')">Copiar</button> <button class="btn btn-sm btn-secondary" onclick="verificarInfinitePay(\''+r.checkout.order_nsu+'\')">Verificar pagamento</button>';
+    toast('Link InfinitePay gerado.');
+  } else { box.innerHTML='<span style="color:#b3261e">'+escaparHtmlIntegracao(r.erro||'Não foi possível gerar o link.')+'</span>'; }
+}
+async function verificarInfinitePay(orderNsu){
+  const r=await apiPOST('/api/v2/infinitepay/verificar-pagamento',{...userPayload(),order_nsu:orderNsu});
+  if(r.pago||r.baixado) toast('Pagamento InfinitePay confirmado e baixado.');
+  else toast(r.erro||r.mensagem||'Pagamento ainda não confirmado pela InfinitePay.','warn');
+  if(document.getElementById('infinitepay-checkout')) carregarInfinitePayCheckout();
+  if(window._telaPedidoSite==='pedidos') renderPedidosEncomendas(); else if(window._telaPedidoSite) renderPedidosSite();
+}
+async function gerarLinkInfinitePayPedido(id){
+  const r=await apiPOST('/api/v2/infinitepay/checkout',{...userPayload(),pedido_site_id:id});
+  if(r.sucesso&&r.checkout&&r.checkout.link_url){
+    window._telaPedidoSite = window._telaPedidoSite || 'pedidos';
+    document.getElementById('modalContainer').innerHTML = `<div class="modal-overlay"><div class="modal"><h3>Link InfinitePay — pedido ${escaparHtmlIntegracao(r.checkout.pedido_numero||'')}</h3>
+      <p style="font-size:14px;margin:10px 0">Link único de <b>${fmt(r.checkout.valor)}</b>, válido até ${new Date(r.checkout.valid_until).toLocaleString('pt-BR')}. Envie ao cliente; a baixa acontece quando a InfinitePay confirmar o pagamento.</p>
+      <p style="word-break:break-all"><a href="${escaparHtmlIntegracao(r.checkout.link_url)}" target="_blank" rel="noopener">${escaparHtmlIntegracao(r.checkout.link_url)}</a></p>
+      <div class="form-actions"><button class="btn btn-secondary" onclick="navigator.clipboard&&navigator.clipboard.writeText('${r.checkout.link_url}');toast('Link copiado.')">Copiar</button>
+      <button class="btn btn-secondary" onclick="verificarInfinitePay('${r.checkout.order_nsu}')">Verificar pagamento</button>
+      <button class="btn btn-primary" onclick="this.closest('.modal-overlay').remove()">Fechar</button></div></div></div>`;
+  } else toast(r.erro||'Não foi possível gerar o link InfinitePay.','error');
 }
 async function carteiraAgente(ligado){
   try{ const d=await apiPOST('/api/carteira/agente',{ligado}); toast(d.mensagem||'Pronto.'); showView('carteira'); }
   catch(e){ toast(e.message||'Somente o ADM e o financeiro com permissão controlam o agente.'); }
 }
 async function carteiraSalvarChave(provedor){
-  const campos={cora:['client_id','certificado'],asaas:['api_key'],infinitepay:['handle','api_key','webhook_token']}[provedor]||[];
+  const campos={cora:['client_id','certificado'],asaas:['api_key'],infinitepay:['handle','api_key']}[provedor]||[];
   const corpo={provedor}; const amb=document.getElementById('chave-'+provedor+'-ambiente'); if(amb) corpo.ambiente=amb.value;
   for(const campo of campos){ const el=document.getElementById('chave-'+provedor+'-'+campo); corpo[campo]=el?el.value.trim():''; }
   const d=await apiPOST('/api/carteira/chaves',corpo);
@@ -7474,7 +7576,7 @@ async function renderPedidosSite(){
     {chave:'tipo_entrega',titulo:'Tipo',render:d=>`${ROTULO_TIPO_ENTREGA_SITE[d.tipo_entrega]||d.tipo_entrega||'-'}${d.data_encomenda?'<br><span style="font-size:11px;color:var(--muted)">'+d.data_encomenda+'</span>':''}`},
     {chave:'total',titulo:'Total',render:d=>fmt(d.total)},
     {chave:'nf_emitida',titulo:'NF',render:d=>d.nf_emitida?'<span class="badge ok">Emitida</span>':'<span class="badge warn">Pendente</span>'},
-    {chave:'status',titulo:'Status',render:d=>`<span class="badge ${d.status==='CONCLUIDO'?'ok':d.status==='CANCELADO'?'danger':'warn'}">${rotuloStatusPedidoSiteFront(d.status)}</span>${d.origem==='ifood'&&d.ifood_status?'<br><span style="font-size:11px;color:var(--muted)">iFood: '+escaparHtmlIntegracao(d.ifood_status)+(d.venda_id?' · venda/a receber registrados':'')+'</span>':''}${d.estoque_aviso?'<br><span style="font-size:11px;color:var(--danger,#b91c1c)">'+escaparHtmlIntegracao(d.estoque_aviso)+'</span>':''}`}
+    {chave:'status',titulo:'Status',render:d=>`<span class="badge ${d.status==='CONCLUIDO'?'ok':d.status==='CANCELADO'?'danger':'warn'}">${rotuloStatusPedidoSiteFront(d.status)}</span>${d.infinitepay&&d.infinitepay.status==='pago'?'<br><span class="badge ok">Pago InfinitePay</span>':''}${d.origem==='ifood'&&d.ifood_status?'<br><span style="font-size:11px;color:var(--muted)">iFood: '+escaparHtmlIntegracao(d.ifood_status)+(d.venda_id?' · venda/a receber registrados':'')+'</span>':''}${d.estoque_aviso?'<br><span style="font-size:11px;color:var(--danger,#b91c1c)">'+escaparHtmlIntegracao(d.estoque_aviso)+'</span>':''}`}
   ], d=>{
     const acoes = [`<button class="btn btn-sm btn-secondary" onclick="modalLinhaTempoPedidoSite(${d.id})">Ver</button>`];
     if(d.origem==='ifood'){
@@ -7489,6 +7591,7 @@ async function renderPedidosSite(){
       }
     }
     if(d.origem!=='ifood' && d.status==='SOLICITADO') acoes.push(`<button class="btn btn-sm btn-primary" onclick="encaminharPedidoSitePdv(${d.id})">Encaminhar ao PDV</button>`);
+    if(d.origem!=='ifood' && !['CONCLUIDO','CANCELADO'].includes(String(d.status||'')) && !(d.infinitepay&&d.infinitepay.status==='pago')) acoes.push(`<button class="btn btn-sm btn-secondary" onclick="gerarLinkInfinitePayPedido('${d.id}')">Link InfinitePay</button>`);
     if(d.origem!=='ifood' && (d.status==='ENTREGUE' || d.status==='RETIRADO')) acoes.push(`<button class="btn btn-sm btn-primary" onclick="modalConfirmarPagamentoSite(${d.id})">Confirmar pagamento</button>`);
     if(!d.nf_emitida) acoes.push(`<button class="btn btn-sm btn-primary" onclick="emitirNFpedido(${d.id})"><i data-lucide="file-signature"></i> NF</button>`);
     return acoes.join(' ');
@@ -7554,6 +7657,7 @@ async function renderPedidosEncomendas(){
   ], d=>{
     const acoes = [`<button class="btn btn-sm btn-secondary" onclick="modalLinhaTempoPedidoSite(${d.id})">Ver</button>`];
     if(d.status==='SOLICITADO') acoes.push(`<button class="btn btn-sm btn-primary" onclick="encaminharPedidoSitePdv(${d.id})">Encaminhar ao PDV</button>`);
+    if(!['CONCLUIDO','CANCELADO'].includes(String(d.status||'')) && !(d.infinitepay&&d.infinitepay.status==='pago')) acoes.push(`<button class="btn btn-sm btn-secondary" onclick="gerarLinkInfinitePayPedido('${d.id}')">Link InfinitePay</button>`);
     if(d.status==='ENTREGUE' || d.status==='RETIRADO') acoes.push(`<button class="btn btn-sm btn-primary" onclick="modalConfirmarPagamentoSite(${d.id})">Confirmar pagamento</button>`);
     if(!d.nf_emitida) acoes.push(`<button class="btn btn-sm btn-primary" onclick="emitirNFpedido(${d.id})"><i data-lucide="file-signature"></i> NF</button>`);
     return acoes.join(' ');
