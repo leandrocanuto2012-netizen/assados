@@ -14,6 +14,7 @@
 // nem confirmados pelo site. Funcao nova: nasce no server-supabase2.
 // Dados reais, nada forcado.
 
+const { integrarSalvar, erroExcluirReferencial } = require('./integracao-segmentos');
 const SEGMENTO = 'fast_food';
 const COLECOES = [
   'cardapio_ff', 'pedidos_ff', 'clientes_ff', 'cupons_ff', 'insumos_ff',
@@ -519,7 +520,9 @@ function validarRegistroFastFood(colecao, registro, dados, extras) {
         norm(r.responsavel) === norm(registro.responsavel) &&
         txt(r.data).slice(0, 7) === txt(registro.periodo) &&
         !['cancelada', 'cancelado'].includes(norm(r.status)));
+      const pedidosComVenda = new Set(vendas.map(r => txt(r.pedido_id)).filter(Boolean));
       const pedidos = (dados.pedidos_ff || []).filter(r =>
+        !pedidosComVenda.has(txt(r.id)) &&
         norm(r.responsavel) === norm(registro.responsavel) &&
         txt(r.data || r.recebido_em).slice(0, 7) === txt(registro.periodo) &&
         etapaNorm(r.etapa) === 'Entregue');
@@ -733,6 +736,8 @@ function registrarFastFood(app, contexto) {
       registro.atualizado_por = (req.usuario && (req.usuario.nome || req.usuario.matricula)) || '';
       if (idx >= 0) dados[colecao][idx] = { ...dados[colecao][idx], ...registro };
       else { registro.criado_em = contexto.agora(); dados[colecao].push(registro); }
+      { const alvoIntegracao = dados[colecao].find(r => String(r.id) === String(registro.id));
+        if (alvoIntegracao) integrarSalvar(contexto, empresaId, SEGMENTO, colecao, alvoIntegracao, dados); }
       contexto.salvarSegmentoNovo(SEGMENTO, dados, empresaId);
       responder(req, res, dados);
     } catch (e) { res.status(500).json({ sucesso: false, erro: 'Não foi possível salvar agora. Nada foi gravado.' }); }
@@ -750,6 +755,8 @@ function registrarFastFood(app, contexto) {
         return res.status(403).json({ sucesso: false, erro: 'Seu cargo não tem permissão para excluir nesta função do Fast Food.' });
       }
       const dados = lerDados(empresaId);
+      const erroRef = erroExcluirReferencial(contexto, empresaId, SEGMENTO, colecao, txt(b.id), dados);
+      if (erroRef) return res.status(409).json({ sucesso: false, erro: erroRef });
       const antes = dados[colecao].length;
       dados[colecao] = dados[colecao].filter(r => String(r.id) !== txt(b.id));
       if (dados[colecao].length === antes) return res.status(404).json({ sucesso: false, erro: 'Registro não encontrado nesta empresa.' });
@@ -786,6 +793,7 @@ function registrarFastFood(app, contexto) {
         norm(l.itens_desejados) === norm(registro.itens_desejados));
       if (!duplicado) {
         registro.criado_em = contexto.agora();
+        integrarSalvar(contexto, empresaId, SEGMENTO, 'leads_ff', registro, dados);
         dados.leads_ff.push(registro);
         contexto.salvarSegmentoNovo(SEGMENTO, dados, empresaId);
       }

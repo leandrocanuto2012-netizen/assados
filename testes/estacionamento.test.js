@@ -94,11 +94,12 @@ assert.strictEqual(dados.vendas_est[0].valor_total, '24');
 assert.ok(salvar('vendas_est', { descricao: 'X', valor_total: '10', venda_pdv_id: '999999' }).includes('PDV não encontrada'));
 assert.strictEqual(salvar('vendas_est', { id: 'vd2', data: '2026-12-26', descricao: 'Diária avulsa', valor_total: '60', venda_pdv_id: '9001', responsavel: 'Operador Teste' }), null);
 
-// Comissao soma vendas + tickets fechados do responsavel no periodo:
-// vendas 24 + 60 = 84; ticket tk1 24 (responsavel Operador Teste) = 108; 10% = 10.8
+// Comissao soma vendas + tickets fechados do responsavel no periodo,
+// sem duplicar: ticket tk1 (24) ja esta na venda vd1, entao base =
+// vendas 24 + 60 = 84; 10% = 8.4 (integracao 26/12)
 assert.strictEqual(salvar('comissoes_est', { id: 'cm1', responsavel: 'Operador Teste', periodo: '2026-12', comissao_percentual: '10' }), null);
-assert.strictEqual(dados.comissoes_est[0].realizado, '108');
-assert.strictEqual(dados.comissoes_est[0].valor_comissao, '10.8');
+assert.strictEqual(dados.comissoes_est[0].realizado, '84');
+assert.strictEqual(dados.comissoes_est[0].valor_comissao, '8.4');
 assert.ok(salvar('comissoes_est', { responsavel: 'X', periodo: '2026-12' }).includes('nenhum percentual é inventado'));
 
 // Lead so com LGPD

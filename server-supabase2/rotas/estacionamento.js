@@ -13,6 +13,7 @@
 // confirmados pelo site. Funcao nova: nasce no server-supabase2.
 // Dados reais, nada forcado.
 
+const { integrarSalvar, erroExcluirReferencial } = require('./integracao-segmentos');
 const SEGMENTO = 'estacionamento';
 const COLECOES = [
   'vagas_est', 'tarifas_est', 'clientes_est', 'veiculos_est', 'tickets_est',
@@ -521,7 +522,9 @@ function validarRegistroEstacionamento(colecao, registro, dados, extras) {
         norm(r.responsavel) === norm(registro.responsavel) &&
         txt(r.data).slice(0, 7) === txt(registro.periodo) &&
         !['cancelada', 'cancelado'].includes(norm(r.status)));
+      const ticketsComVenda = new Set(vendas.map(r => txt(r.ticket_id)).filter(Boolean));
       const tickets = (dados.tickets_est || []).filter(r =>
+        !ticketsComVenda.has(txt(r.id)) &&
         norm(r.responsavel) === norm(registro.responsavel) &&
         txt(r.saida).slice(0, 7) === txt(registro.periodo) &&
         statusTicketNorm(r.status) === 'Saiu');
@@ -698,6 +701,8 @@ function registrarEstacionamento(app, contexto) {
       registro.atualizado_por = (req.usuario && (req.usuario.nome || req.usuario.matricula)) || '';
       if (idx >= 0) dados[colecao][idx] = { ...dados[colecao][idx], ...registro };
       else { registro.criado_em = contexto.agora(); dados[colecao].push(registro); }
+      { const alvoIntegracao = dados[colecao].find(r => String(r.id) === String(registro.id));
+        if (alvoIntegracao) integrarSalvar(contexto, empresaId, SEGMENTO, colecao, alvoIntegracao, dados); }
       contexto.salvarSegmentoNovo(SEGMENTO, dados, empresaId);
       responder(req, res, dados);
     } catch (e) { res.status(500).json({ sucesso: false, erro: 'Não foi possível salvar agora. Nada foi gravado.' }); }
@@ -715,6 +720,8 @@ function registrarEstacionamento(app, contexto) {
         return res.status(403).json({ sucesso: false, erro: 'Seu cargo não tem permissão para excluir nesta função do Estacionamento.' });
       }
       const dados = lerDados(empresaId);
+      const erroRef = erroExcluirReferencial(contexto, empresaId, SEGMENTO, colecao, txt(b.id), dados);
+      if (erroRef) return res.status(409).json({ sucesso: false, erro: erroRef });
       const antes = dados[colecao].length;
       dados[colecao] = dados[colecao].filter(r => String(r.id) !== txt(b.id));
       if (dados[colecao].length === antes) return res.status(404).json({ sucesso: false, erro: 'Registro não encontrado nesta empresa.' });
@@ -753,6 +760,7 @@ function registrarEstacionamento(app, contexto) {
         txt(l.data_desejada) === registro.data_desejada && norm(l.interesse) === norm(registro.interesse));
       if (!duplicado) {
         registro.criado_em = contexto.agora();
+        integrarSalvar(contexto, empresaId, SEGMENTO, 'leads_est', registro, dados);
         dados.leads_est.push(registro);
         contexto.salvarSegmentoNovo(SEGMENTO, dados, empresaId);
       }

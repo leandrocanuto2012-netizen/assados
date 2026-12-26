@@ -16,6 +16,7 @@
 // aprovacao do orcamento e registrada pela equipe com o canal
 // informado — cliente nao escreve).
 
+const { integrarSalvar, erroExcluirReferencial } = require('./integracao-segmentos');
 const SEGMENTO = 'mecanica';
 const COLECOES = [
   'clientes_mec', 'veiculos_mec', 'servicos_mec', 'agenda_mec',
@@ -812,6 +813,8 @@ function registrarMecanica(app, contexto) {
       registro.atualizado_por = (req.usuario && (req.usuario.nome || req.usuario.matricula)) || '';
       if (idx >= 0) dados[colecao][idx] = { ...dados[colecao][idx], ...registro };
       else { registro.criado_em = contexto.agora(); dados[colecao].push(registro); }
+      { const alvoIntegracao = dados[colecao].find(r => String(r.id) === String(registro.id));
+        if (alvoIntegracao) integrarSalvar(contexto, empresaId, SEGMENTO, colecao, alvoIntegracao, dados); }
       contexto.salvarSegmentoNovo(SEGMENTO, dados, empresaId);
       responder(req, res, dados);
     } catch (e) { res.status(500).json({ sucesso: false, erro: 'Não foi possível salvar agora. Nada foi gravado.' }); }
@@ -829,6 +832,8 @@ function registrarMecanica(app, contexto) {
         return res.status(403).json({ sucesso: false, erro: 'Seu cargo não tem permissão para excluir nesta função da Mecânica.' });
       }
       const dados = lerDados(empresaId);
+      const erroRef = erroExcluirReferencial(contexto, empresaId, SEGMENTO, colecao, txt(b.id), dados);
+      if (erroRef) return res.status(409).json({ sucesso: false, erro: erroRef });
       const antes = dados[colecao].length;
       dados[colecao] = dados[colecao].filter(r => String(r.id) !== txt(b.id));
       if (dados[colecao].length === antes) return res.status(404).json({ sucesso: false, erro: 'Registro não encontrado nesta empresa.' });

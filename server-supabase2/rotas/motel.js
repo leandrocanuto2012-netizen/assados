@@ -17,6 +17,7 @@
 // maioridade declarada — disponibilidade e preco nunca inventados.
 // Funcao nova: nasce no server-supabase2. Dados reais, nada forcado.
 
+const { integrarSalvar, erroExcluirReferencial } = require('./integracao-segmentos');
 const SEGMENTO = 'motel';
 const crypto = require('crypto');
 const COLECOES = [
@@ -771,6 +772,8 @@ function registrarMotel(app, contexto) {
       base.atualizado_por = (req.usuario && (req.usuario.nome || req.usuario.matricula)) || '';
       if (idx >= 0) dados[colecao][idx] = base;
       else { base.criado_em = contexto.agora(); dados[colecao].push(base); }
+      { const alvoIntegracao = dados[colecao].find(r => String(r.id) === String(base.id));
+        if (alvoIntegracao) integrarSalvar(contexto, empresaId, SEGMENTO, colecao, alvoIntegracao, dados); }
       contexto.salvarSegmentoNovo(SEGMENTO, dados, empresaId);
       responder(req, res, dados);
     } catch (e) { res.status(500).json({ sucesso: false, erro: 'Não foi possível salvar agora. Nada foi gravado.' }); }
@@ -788,6 +791,8 @@ function registrarMotel(app, contexto) {
         return res.status(403).json({ sucesso: false, erro: 'Seu cargo não tem permissão para excluir nesta função do Motel.' });
       }
       const dados = lerDados(empresaId);
+      const erroRef = erroExcluirReferencial(contexto, empresaId, SEGMENTO, colecao, txt(b.id), dados);
+      if (erroRef) return res.status(409).json({ sucesso: false, erro: erroRef });
       const antes = dados[colecao].length;
       dados[colecao] = dados[colecao].filter(r => String(r.id) !== txt(b.id));
       if (dados[colecao].length === antes) return res.status(404).json({ sucesso: false, erro: 'Registro não encontrado nesta empresa.' });
@@ -827,6 +832,7 @@ function registrarMotel(app, contexto) {
         txt(l.data_desejada) === registro.data_desejada);
       if (!duplicado) {
         registro.criado_em = contexto.agora();
+        integrarSalvar(contexto, empresaId, SEGMENTO, 'leads_motel', registro, dados);
         dados.leads_motel.push(registro);
         contexto.salvarSegmentoNovo(SEGMENTO, dados, empresaId);
       }
