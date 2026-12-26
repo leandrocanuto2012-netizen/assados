@@ -41,6 +41,7 @@ const { registrarMotel } = require('./rotas/motel');
 const { registrarAcademia } = require('./rotas/academia');
 const { registrarUsuariosPadrao } = require('./rotas/usuarios-padrao');
 const { registrarPosto } = require('./rotas/posto');
+const { registrarPetshop } = require('./rotas/petshop');
 
 const FUNCOES_DO_CONTEXTO = ['obterDB', 'empresaIdDe', 'daEmpresa', 'saveDB', 'agora', 'erroCliente'];
 
@@ -61,7 +62,8 @@ const MODULOS = [
   { nome: 'motel', registrar: registrarMotel },
   { nome: 'academia', registrar: registrarAcademia },
   { nome: 'usuarios-padrao', registrar: registrarUsuariosPadrao },
-  { nome: 'posto', registrar: registrarPosto }
+  { nome: 'posto', registrar: registrarPosto },
+  { nome: 'petshop', registrar: registrarPetshop }
 ];
 
 function montar(app, contexto) {
