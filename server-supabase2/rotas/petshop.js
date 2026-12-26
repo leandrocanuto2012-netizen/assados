@@ -293,7 +293,7 @@ function validarRegistroPetshop(colecao, registro, dados, extras) {
     if (txt(registro.lote)) produto.lote = txt(registro.lote);
     if (dataValida(registro.validade)) produto.validade = txt(registro.validade);
     registro.estoque_apos = produto.estoque_atual;
-    if (!txt(registro.status)) registro.status = 'Recebida';
+    if (!txt(registro.status)) registro.status = 'Concluída';
     if (!dataValida(registro.vencimento)) registro.vencimento = txt(registro.data);
     registro.resultado = 'Compra de ' + qtd + ' × ' + txt(registro.produto) + ' de ' +
       txt(registro.fornecedor) + ': ' + qtd + ' × R$ ' + custo.toFixed(2) + ' = R$ ' +
