@@ -35,6 +35,26 @@ function resumo(ctx, req, q) {
     const k = String(e.produto_id);
     estoquePorProduto[k] = r2((estoquePorProduto[k] || 0) + num(e.qty ?? e.quantidade ?? e.saldo));
   }
+  // Vendas do segmento (colecoes proprias) entram como venda real, sem
+  // duplicar: prefere pedidos_*; so usa vendas_* se nao houver pedidos.
+  try {
+    if (ctx.segmentoEmpresa && ctx.lerSegmentoNovo) {
+      const seg = ctx.segmentoEmpresa(ctx.empresaIdDe(req));
+      const dados = seg ? ctx.lerSegmentoNovo(seg, ctx.empresaIdDe(req)) : {};
+      const colecoes = Object.keys(dados || {});
+      const pedidos = colecoes.filter(c => c.startsWith('pedidos_'));
+      const usar = pedidos.length ? pedidos : colecoes.filter(c => c.startsWith('vendas_'));
+      for (const c of usar) for (const r of (dados[c] || [])) {
+        const total = num(r.valor_total ?? r.total);
+        const d = dataDe(r.data || r.entregue_em || r.recebido_em || r.criado_em || r.created_at);
+        if (!(total > 0) || !d || d < ini || d > fim) continue;
+        if (/cancel/i.test(String(r.etapa || r.status || ''))) continue;
+        vendas.push({ data: d.toISOString(), cliente_nome: r.cliente || r.cliente_nome || 'Cliente do segmento', total,
+          itens: [{ produto_id: r.item_id || r.produto_id || r.item || c, produto_nome: r.item || r.produto || r.descricao || 'Venda do segmento',
+            qty: num(r.quantidade) || 1, total }] });
+      }
+    }
+  } catch (e) { /* segmento sem leitura: resumo segue com vendas do nucleo */ }
   const porProduto = {}; const porCliente = {};
   let receitaItens = 0;
   for (const v of vendas) {
