@@ -1114,6 +1114,7 @@ body.ceo-somente-leitura #content label{color:#6b7280}
       <div class="menu-group-header" onclick="toggleGroup(this)"><i data-lucide="file-bar-chart"></i> Relatórios <i data-lucide="chevron-down" class="chev"></i></div>
       <div class="menu-items">
         <div class="menu-item" data-view="relatorios" onclick="showView('relatorios')"><i data-lucide="file-bar-chart"></i> Relatórios — tipo, período e formato</div>
+        <div class="menu-item" data-view="gestao-inteligente" onclick="showView('gestao-inteligente')"><i data-lucide="trending-up"></i> Gestão Inteligente — ABC, giro e cobrança</div>
       </div>
     </div>
 
@@ -2477,7 +2478,7 @@ const SEGMENTOS_PADRAO = ['acougue', 'mercearia'];
 /* Padrao pertinente por segmento (regra do dono 2026-12-17): catalogo
    completo aparece para selecionar; pre-marcado so o pertinente;
    fora do padrao so com liberacao do ADM/master. */
-const _GESTAO=['dashboard','configuracoes','clientes','crm','funcionarios','ponto','contas','tesouraria','tesouraria-bancos','financeiro','fluxo-caixa','agenda','meeting','pedidos-site','bot-config','bot-celular','ia-vendas','meta-ia','integracoes','carteira','financeiro-integracoes','conciliacao','boletos','notas-fiscais','notas','relatorios']; /* menu limpo todos segmentos (Leandro 24/12): sem post-its/calculadora/seguranca/unidades/uber genericos */
+const _GESTAO=['dashboard','configuracoes','clientes','crm','funcionarios','ponto','contas','tesouraria','tesouraria-bancos','financeiro','fluxo-caixa','agenda','meeting','pedidos-site','bot-config','bot-celular','ia-vendas','meta-ia','integracoes','carteira','financeiro-integracoes','conciliacao','boletos','notas-fiscais','notas','relatorios','gestao-inteligente']; /* menu limpo todos segmentos (Leandro 24/12): sem post-its/calculadora/seguranca/unidades/uber genericos */
 /* 'fornecedores' no padrao: dependencia de estoque/compras/cond-contratos
    (sem ele o servidor derrubava estoque e os tipicos do segmento). */
 /* Escola (Leandro 24/12): menu do ADM so com o que a escola usa —
@@ -2486,7 +2487,7 @@ const _GESTAO=['dashboard','configuracoes','clientes','crm','funcionarios','pont
    patrimonio/frota do transporte escolar e universais site/bot/IA.
    Fora: clientes/CRM, eventos, checklists, chamados, seguranca,
    unidades, uber, post-its, calculadora, transporte generico. */
-const _ESCOLA=['dashboard','configuracoes','funcionarios','ponto','contas','tesouraria','tesouraria-bancos','financeiro','fluxo-caixa','conciliacao','boletos','notas-fiscais','notas','relatorios','agenda','meeting','pedidos-site','bot-config','bot-celular','ia-vendas','meta-ia','integracoes','carteira','financeiro-integracoes','estoque','compras','fornecedores','patrimonio','frota'];
+const _ESCOLA=['dashboard','configuracoes','funcionarios','ponto','contas','tesouraria','tesouraria-bancos','financeiro','fluxo-caixa','conciliacao','boletos','notas-fiscais','notas','relatorios','agenda','meeting','pedidos-site','bot-config','bot-celular','ia-vendas','meta-ia','integracoes','carteira','financeiro-integracoes','estoque','compras','fornecedores','patrimonio','frota','gestao-inteligente'];
 const _COMERCIO=[..._GESTAO,'caixa','pdv','vendas','estoque','compras','fornecedores','boletos','notas-fiscais','notas','clientes-crm','crm_leads','patrimonio','transporte','ia-vendas','meta-ia'];
 const _SEG=[..._GESTAO,'seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto','transporte','patrimonio','clientes-crm','crm_leads','boletos','notas-fiscais','vendas','estoque','fornecedores','checklists'];
 const MODULOS_PADRAO_SEGMENTO = {
@@ -2523,7 +2524,7 @@ let modulosLiberadosMaster = [];
 /* Universais (regra do dono 2026-12-17): site/loja, bot e IA todos
    devem ter — sempre ativos, marcados e nao desmarcaveis no catalogo,
    em qualquer segmento/empresa (inclusive selecao salva antiga). */
-const MODULOS_UNIVERSAIS = ['pedidos-site', 'bot-config', 'bot-celular', 'ia-vendas', 'meta-ia', 'tesouraria', 'contas', 'financeiro', 'fluxo-caixa', 'conciliacao', 'boletos', 'notas-fiscais', 'notas', 'tesouraria-bancos', 'carteira', 'financeiro-integracoes', 'integracoes', 'uber', 'relatorios']; // nucleo integracao (Leandro 23/12): banco/fintech/fisco prontos em TODO segmento, independente de modulo liberado; empresa antiga sem na selecao nao perde. Cargo continua barrando operacional no servidor.
+const MODULOS_UNIVERSAIS = ['pedidos-site', 'bot-config', 'bot-celular', 'ia-vendas', 'meta-ia', 'tesouraria', 'contas', 'financeiro', 'fluxo-caixa', 'conciliacao', 'boletos', 'notas-fiscais', 'notas', 'tesouraria-bancos', 'carteira', 'financeiro-integracoes', 'integracoes', 'uber', 'relatorios', 'gestao-inteligente']; // nucleo integracao (Leandro 23/12): banco/fintech/fisco prontos em TODO segmento, independente de modulo liberado; empresa antiga sem na selecao nao perde. Cargo continua barrando operacional no servidor.
 /* Nucleo RH: funcionarios + ponto em todos os segmentos quando ativo. */
 const MODULOS_NUCLEO_RH = ['funcionarios', 'ponto'];
 function comModulosUniversais(modulos){
@@ -4033,7 +4034,7 @@ function showView(view){
     producao: renderProducao, vendas: renderVendas, comandas: renderComandas, pedidos: renderPedidosEncomendas, 'comandas-mesas': renderComandasMesas, 'producao-controle': renderProducaoControle, pdv: ()=>{ renderCaixa(); const _c=document.getElementById('content'); if(_c && !_c.querySelector('.aviso-pdv-balcao')) _c.insertAdjacentHTML('afterbegin','<div class="aviso-pdv-balcao" style="background:#e8eefc;border:1px solid #b9c8ee;color:#092d73;border-radius:10px;padding:10px 14px;margin-bottom:12px;font-weight:600">PDV — Balcão: venda rápida no balcão, com autenticação no caixa.</div>'); }, notas: renderNotasEmissao, 'clientes-crm': renderClientesCrm,
     'pedidos-site': renderPedidosSite, atendimento: renderAtendimento, 'site-stats': renderSiteStats, 'site-clientes': renderSiteClientes, 'site-pedidos': renderSitePedidos, eventos: renderEventos, estoque: renderEstoque, 'estoque-wms': renderEstoqueWms, compras: renderCompras, devolucoes: renderDevolucoes, 'fluxo-caixa': renderFluxoCaixa, conciliacao: renderConciliacao, auditoria: renderAuditoria,
     movimentos: renderMovimentos, remessas: renderRemessas, contas: renderContas, carteira: renderCarteira, 'financeiro-integracoes': renderFinanceiroIntegracoes, financeiro: renderFinanceiroFornecedores,
-    tesouraria: renderTesouraria, relatorios: renderRelatorios, 'tesouraria-bancos': renderTesourariaBancos, 'caixas-adm': renderCaixasAdm, 'configuracoes': renderConfiguracoes, 'acesso-remoto': renderAcessoRemoto, 'notas-fiscais': renderNotasFiscais, autorizacoes: renderAutorizacoes,
+    tesouraria: renderTesouraria, relatorios: renderRelatorios, 'gestao-inteligente': renderGestaoInteligente, 'tesouraria-bancos': renderTesourariaBancos, 'caixas-adm': renderCaixasAdm, 'configuracoes': renderConfiguracoes, 'acesso-remoto': renderAcessoRemoto, 'notas-fiscais': renderNotasFiscais, autorizacoes: renderAutorizacoes,
     ponto: renderPonto, ferias: renderFerias, holerites: renderHolerites, rescisao: renderRescisao,
     'documentos-rh': renderDocumentosRH, logistica: renderLogistica, frota: renderFrotaVeiculos, checklists: renderChecklists, chamados: renderChamados, 'protocolo-entregas': renderProtocoloEntregas,
     'grupo-empresas': renderGrupoEmpresas, 'assinatura': renderAssinatura, 'notificacoes': renderNotificacoes, 'dois-fatores': renderDoisFatores, 'conector-ia': renderConectorIA, 'recrutamento': renderRecrutamento, 'avaliacao-pessoas': renderAvaliacaoPessoas, 'avaliacao-lideranca': renderAvaliacaoLideranca, 'termometro-lideranca': renderTermometroLideranca, 'minha-avaliacao': renderMinhaAvaliacao, 'plataforma-empresas': renderPlataformaEmpresas, 'admin-geral': renderAdminGeral, 'ti-suporte': renderTiSuporte,
@@ -14119,6 +14120,60 @@ async function imprimirRelatorioTesouraria(){
    operacional so ve tipo que ja pode ver na tela de origem. ===== */
 let _relatoriosCatalogo = null, _relatorioConsultaAtual = null, _relatorioLinhaAtual = null;
 function abrirRelatorios(tipo, de, ate){ window._relatorioPreset = { tipo: tipo || '', de: de || '', ate: ate || '' }; showView('relatorios'); }
+
+/* ===== GESTAO INTELIGENTE (26/12): padrao de mercado sem copiar marca.
+   Curva ABC, giro/cobertura, parados/ruptura, sugestao de compra,
+   regua de cobranca e exportacao CSV — dados reais da empresa. ===== */
+async function baixarCsvGestao(tipo){
+  const dias=document.getElementById('giDias')?.value||90;
+  const resp=await fetch(apiUrl('/api/v2/gestao/exportar.csv?tipo='+tipo+'&dias='+dias),{headers:currentSessionToken?{Authorization:'Bearer '+currentSessionToken}:{}});
+  if(!resp.ok){toast('Não foi possível exportar.','error');return;}
+  const blob=await resp.blob(); const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob); a.download='gestao-'+tipo+'.csv'; a.click(); URL.revokeObjectURL(a.href);
+}
+async function renderGestaoInteligente(){
+  const c=document.getElementById('content');
+  const _giAnt={dias:document.getElementById('giDias')?.value||90,lead:document.getElementById('giLead')?.value||7,cob:document.getElementById('giCob')?.value||30};
+  c.innerHTML=`<h1 class="page-title">Gestão Inteligente</h1>
+  <p class="page-sub">Curva ABC, giro e cobertura de estoque, produtos parados, sugestão de compra e régua de cobrança — calculados das vendas, estoque e contas reais da sua empresa. Sem dado no período, fica vazio: nada estimado.</p>
+  <div class="card"><div class="form-grid">
+    <div class="form-group"><label>Período (dias)</label><input id="giDias" type="number" value="${_giAnt.dias}" min="7" max="365"></div>
+    <div class="form-group"><label>Prazo do fornecedor (dias)</label><input id="giLead" type="number" value="${_giAnt.lead}" min="1" max="90"></div>
+    <div class="form-group"><label>Cobertura alvo (dias)</label><input id="giCob" type="number" value="${_giAnt.cob}" min="7" max="180"></div>
+  </div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+    <button class="btn btn-primary" onclick="renderGestaoInteligente()">Recalcular</button>
+    <button class="btn btn-secondary" onclick="baixarCsvGestao('abc-produtos')">CSV ABC produtos</button>
+    <button class="btn btn-secondary" onclick="baixarCsvGestao('abc-clientes')">CSV ABC clientes</button>
+    <button class="btn btn-secondary" onclick="baixarCsvGestao('sugestao-compra')">CSV sugestão de compra</button>
+    <button class="btn btn-secondary" onclick="baixarCsvGestao('regua-cobranca')">CSV régua de cobrança</button>
+  </div><div id="giResultado" style="margin-top:14px"><p class="muted">Calculando…</p></div></div>`;
+  const dias=document.getElementById('giDias').value, lead=document.getElementById('giLead').value, cob=document.getElementById('giCob').value;
+  const r=await apiGET('/api/v2/gestao/resumo?dias='+dias+'&lead_dias='+lead+'&cobertura_dias='+cob);
+  const box=document.getElementById('giResultado'); if(!box) return;
+  if(r.erro){box.innerHTML='<p class="muted">'+escaparHtmlIntegracao(r.erro)+'</p>';return;}
+  const esc=escaparHtmlIntegracao, brl=v=>'R$ '+Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2});
+  const tab=(titulo,cols,linhas)=>'<h3 style="margin:16px 0 8px">'+titulo+'</h3>'+(linhas.length?
+    '<div class="tablewrap"><table><thead><tr>'+cols.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+linhas.join('')+'</tbody></table></div>'
+    :'<p class="muted">Nada aqui no período.</p>');
+  box.innerHTML=(r.aviso?'<p class="muted">'+esc(r.aviso)+'</p>':'')
+   +'<p><b>'+r.vendas_periodo+'</b> vendas no período · receita dos itens <b>'+brl(r.receita_itens)+'</b> · ABC: A até 80% da receita, B até 95%, C restante.</p>'
+   +tab('Curva ABC — produtos (giro e cobertura)',['Classe','Produto','Qtd','Receita','%','Margem %','Estoque','Giro','Cobertura (dias)'],
+     (r.abc_produtos||[]).slice(0,50).map(p=>'<tr><td><b>'+p.classe+'</b></td><td>'+esc(p.nome)+'</td><td>'+p.quantidade+'</td><td>'+brl(p.receita)+'</td><td>'+p.participacao_pct+'%</td><td>'+(p.margem_pct==null?'—':p.margem_pct+'%')+'</td><td>'+p.estoque_atual+'</td><td>'+(p.giro_periodo==null?'—':p.giro_periodo)+'</td><td>'+(p.cobertura_dias==null?'—':p.cobertura_dias)+'</td></tr>'))
+   +tab('Sugestão de compra (demanda real × cobertura alvo)',['Produto','Classe','Estoque','Demanda/dia','Ponto de ressuprimento','Comprar'],
+     (r.sugestao_compra||[]).map(p=>'<tr><td>'+esc(p.nome)+'</td><td>'+p.classe+'</td><td>'+p.estoque_atual+'</td><td>'+p.demanda_diaria+'</td><td>'+p.ponto_ressuprimento+'</td><td><b>'+p.sugestao_compra+'</b></td></tr>'))
+   +tab('Risco de ruptura (cobertura menor que o prazo do fornecedor)',['Produto','Estoque','Cobertura (dias)','Comprar'],
+     (r.ruptura||[]).map(p=>'<tr><td>'+esc(p.nome)+'</td><td>'+p.estoque_atual+'</td><td>'+p.cobertura_dias+'</td><td>'+p.sugestao_compra+'</td></tr>'))
+   +tab('Produtos parados (estoque sem venda no período)',['Produto','Estoque','Valor parado (custo)'],
+     (r.parados||[]).slice(0,50).map(p=>'<tr><td>'+esc(p.nome)+'</td><td>'+p.estoque_atual+'</td><td>'+brl(p.valor_parado_custo)+'</td></tr>'))
+   +tab('Curva ABC — clientes',['Classe','Cliente','Vendas','Receita','%','Ticket médio'],
+     (r.abc_clientes||[]).slice(0,50).map(x=>'<tr><td><b>'+x.classe+'</b></td><td>'+esc(x.cliente)+'</td><td>'+x.vendas+'</td><td>'+brl(x.receita)+'</td><td>'+x.participacao_pct+'%</td><td>'+brl(x.ticket_medio)+'</td></tr>'))
+   +'<h3 style="margin:16px 0 8px">Régua de cobrança</h3><p>A receber aberto <b>'+brl(r.regua_cobranca.total_aberto)+'</b> · vencido <b>'+brl(r.regua_cobranca.total_vencido)+'</b> ('+r.regua_cobranca.vencido_pct+'%) · vence em 7 dias <b>'+brl(r.regua_cobranca.proximos_7_dias)+'</b></p>'
+   +tab('Vencido por faixa de atraso',['Faixa (dias)','Quantidade','Valor'],
+     r.regua_cobranca.faixas.map(f=>'<tr><td>'+f.faixa+'</td><td>'+f.quantidade+'</td><td>'+brl(f.valor)+'</td></tr>'))
+   +'<p class="muted">Alçada de aprovação (desconto/compra/pagamento): limites e fila em /api/v2/gestao/alcada — configuração só do administrador, com senha.</p>';
+  lucide.createIcons();
+}
+
 async function renderRelatorios(){
   const c = document.getElementById('content');
   const preset = window._relatorioPreset || window._relatorioUltimo || {}; window._relatorioPreset = null;
