@@ -34,6 +34,7 @@ const { registrarInfinitePayCheckout } = require('./rotas/infinitepay-checkout')
 const { registrarLavaCar } = require('./rotas/lava-car');
 const { registrarMecanica } = require('./rotas/mecanica');
 const { registrarResort } = require('./rotas/resort');
+const { registrarEstacionamento } = require('./rotas/estacionamento');
 
 const FUNCOES_DO_CONTEXTO = ['obterDB', 'empresaIdDe', 'daEmpresa', 'saveDB', 'agora', 'erroCliente'];
 
@@ -47,7 +48,8 @@ const MODULOS = [
   { nome: 'infinitepay-checkout', registrar: registrarInfinitePayCheckout },
   { nome: 'lava-car', registrar: registrarLavaCar },
   { nome: 'mecanica', registrar: registrarMecanica },
-  { nome: 'resort', registrar: registrarResort }
+  { nome: 'resort', registrar: registrarResort },
+  { nome: 'estacionamento', registrar: registrarEstacionamento }
 ];
 
 function montar(app, contexto) {
