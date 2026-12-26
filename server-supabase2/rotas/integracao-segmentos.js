@@ -17,11 +17,11 @@
 
 const CLIENTE_COLECOES = ['tutores', 'locatarios', 'clientes_loja_veiculos',
   'cci_clientes', 'clientes_loja_dep', 'clientes_lava', 'clientes_mec',
-  'hospedes_resort', 'clientes_est', 'clientes_ff', 'alunos_acad'];
+  'hospedes_resort', 'clientes_est', 'clientes_ff', 'alunos_acad', 'clientes_posto'];
 const FORNECEDOR_COLECOES = ['fornecedores_loja', 'fornecedores_mec'];
 const PRODUTO_COLECOES = ['produtos_grade', 'pecas_mec', 'insumos_lava',
-  'insumos_ff', 'cardapio_ff'];
-const LEAD_COLECOES = ['leads_resort', 'leads_est', 'leads_ff', 'leads_testdrive', 'leads_acad'];
+  'insumos_ff', 'cardapio_ff', 'produtos_conveniencia_posto'];
+const LEAD_COLECOES = ['leads_resort', 'leads_est', 'leads_ff', 'leads_testdrive', 'leads_acad', 'leads_posto'];
 // Colecao do segmento -> conta generica (Financeiro). valor/vencimento
 // so dos campos ja validados pela rota do segmento.
 const CONTA_RECEBER = {
@@ -31,16 +31,17 @@ const CONTA_RECEBER = {
   assinaturas_mec: { valor: ['valor_mensal', 'valor'], vencimento: ['vencimento', 'proximo_vencimento'], rotulo: 'Plano/assinatura mecânica' },
   contratos_locacao_veiculo: { valor: ['valor_total', 'valor'], vencimento: ['vencimento', 'fim', 'devolucao_prevista'], rotulo: 'Contrato de locação de veículo' },
   multas_veiculo: { valor: ['valor'], vencimento: ['vencimento'], rotulo: 'Multa de veículo (repasse ao locatário)' },
-  mensalidades_acad: { valor: ['valor'], vencimento: ['vencimento'], rotulo: 'Mensalidade academia' }
+  mensalidades_acad: { valor: ['valor'], vencimento: ['vencimento'], rotulo: 'Mensalidade academia' },
+  faturamentos_posto: { valor: ['valor_total'], vencimento: ['vencimento'], rotulo: 'Faturamento mensal do posto (frota/cliente)' }
 };
 const CONTA_PAGAR = {
   compras_loja: { valor: ['valor_total'], vencimento: ['vencimento', 'previsao_entrega'], rotulo: 'Compra loja de departamentos' },
   compras_mec: { valor: ['valor_total'], vencimento: ['vencimento', 'previsao_entrega'], rotulo: 'Compra de peças mecânica' }
 };
 const COMISSAO_COLECOES = ['comissoes_lava', 'comissoes_mec', 'comissoes_resort',
-  'comissoes_est', 'comissoes_ff', 'comissoes_motel', 'metas_comissoes', 'cci_comissoes', 'comissoes_acad'];
+  'comissoes_est', 'comissoes_ff', 'comissoes_motel', 'metas_comissoes', 'cci_comissoes', 'comissoes_acad', 'comissoes_posto'];
 const VENDA_COLECOES = ['vendas_loja', 'vendas_lava', 'vendas_mec', 'vendas_resort',
-  'vendas_est', 'vendas_ff', 'vendas_motel', 'vendas_veiculo', 'vendas_acad'];
+  'vendas_est', 'vendas_ff', 'vendas_motel', 'vendas_veiculo', 'vendas_acad', 'vendas_posto'];
 
 function txt(v) { return String(v == null ? '' : v).trim(); }
 function norm(v) {

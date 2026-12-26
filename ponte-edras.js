@@ -663,7 +663,7 @@ function montarSegmentoOperacao(dados, fim, dia) {
   }
   const nomes = Object.keys(colecoes);
   const pedidos = nomes.filter(c => c.startsWith('pedidos_'));
-  const usar = pedidos.length ? pedidos : nomes.filter(c => c.startsWith('vendas_'));
+  const usar = pedidos.length ? pedidos : nomes.filter(c => c.startsWith('vendas_') || c === 'abastecimentos_posto');
   const inicio90 = somarDiasISO(fim, -89);
   const inicioMes = String(fim).slice(0, 8) + '01';
   let qtd90 = 0, total90 = 0, qtdMes = 0, totalMes = 0;

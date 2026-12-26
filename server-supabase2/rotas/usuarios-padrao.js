@@ -213,6 +213,13 @@ const CATALOGO = {
     ['PERSONAL', 'Personal trainer', 'personal-academia', 3, 4000],
     ['CAIXA', 'Caixa da academia', 'caixa-academia', 3, 2200],
     F.financeiro, F.rh],
+  posto_combustivel: [
+    ['GERENTE', 'Gerente do posto', 'gerente-posto', 5, 6500],
+    ['FRENTISTA', 'Frentista', 'frentista', 3, 2400],
+    ['CAIXA', 'Caixa do posto', 'caixa-posto', 3, 2400],
+    ['CONVENIENCIA', 'Atendente da loja de conveniência', 'atendente-conveniencia', 3, 2200],
+    ['ESTOQUISTA', 'Estoquista do posto', 'estoquista-posto', 2, 2400],
+    F.financeiro, F.rh],
   geral: BASE_COMERCIO
 };
 

@@ -60,7 +60,8 @@ const MODULOS_ESTACIONAMENTO = ['est-vagas','est-tarifas','est-clientes','est-ve
 const MODULOS_FAST_FOOD = ['ff-cardapio','ff-pedidos','ff-drive-thru','ff-kds','ff-clientes','ff-cupons','ff-estoque','ff-ficha-tecnica','ff-entregadores','ff-delivery','ff-fidelidade','ff-vendas','ff-comissoes','ff-leads','ff-area-cliente'];
 const MODULOS_MOTEL = ['motel-suites','motel-tarifas','motel-clientes','motel-reservas','motel-governanca','motel-manutencao','motel-consumos','motel-eventos-adultos','motel-fidelidade','motel-vendas','motel-comissoes','motel-leads','motel-area-cliente'];
 const MODULOS_ACADEMIA = ['acad-alunos','acad-planos','acad-matriculas','acad-mensalidades','acad-aulas','acad-professores','acad-treinos','acad-avaliacoes','acad-presencas','acad-fidelidade','acad-vendas','acad-comissoes','acad-leads','acad-area-aluno'];
-const MODULOS_SEGMENTOS_NOVOS = [...MODULOS_MOTEL, ...MODULOS_FAST_FOOD, ...MODULOS_ESTACIONAMENTO, ...MODULOS_RESORT, ...MODULOS_MECANICA, ...MODULOS_LAVA_CAR, ...MODULOS_LOJA_DEPARTAMENTOS, ...MODULOS_VENDEDORA, ...MODULOS_LOCADORA, ...MODULOS_VETERINARIA, ...MODULOS_EDUCACAO, ...MODULOS_IGREJAS, ...MODULOS_CONDOMINIOS, ...MODULOS_IMOBILIARIA, ...MODULOS_HOSPITAL, ...MODULOS_FARMACIA, ...MODULOS_VESTUARIO, ...MODULOS_ACOUGUE, ...MODULOS_MERCEARIA, ...MODULOS_PADARIA, ...MODULOS_RESTAURANTE, ...MODULOS_AUTOPECAS, ...MODULOS_PAPELARIA, ...MODULOS_ELETRONICOS, ...MODULOS_MOVEIS, ...MODULOS_PIZZARIA, ...MODULOS_GERAL, ...MODULOS_LOGISTICA_ARMAZENS];
+const MODULOS_POSTO = ['posto-clientes','posto-tanques','posto-bombas','posto-bicos','posto-precos','posto-abastecimentos','posto-servicos','posto-conveniencia','posto-vendas','posto-convenios','posto-afericoes','posto-perdas','posto-medicoes','posto-turnos','posto-faturamentos','posto-fidelidade','posto-comissoes','posto-leads','posto-area-cliente'];
+const MODULOS_SEGMENTOS_NOVOS = [...MODULOS_POSTO, ...MODULOS_MOTEL, ...MODULOS_FAST_FOOD, ...MODULOS_ESTACIONAMENTO, ...MODULOS_RESORT, ...MODULOS_MECANICA, ...MODULOS_LAVA_CAR, ...MODULOS_LOJA_DEPARTAMENTOS, ...MODULOS_VENDEDORA, ...MODULOS_LOCADORA, ...MODULOS_VETERINARIA, ...MODULOS_EDUCACAO, ...MODULOS_IGREJAS, ...MODULOS_CONDOMINIOS, ...MODULOS_IMOBILIARIA, ...MODULOS_HOSPITAL, ...MODULOS_FARMACIA, ...MODULOS_VESTUARIO, ...MODULOS_ACOUGUE, ...MODULOS_MERCEARIA, ...MODULOS_PADARIA, ...MODULOS_RESTAURANTE, ...MODULOS_AUTOPECAS, ...MODULOS_PAPELARIA, ...MODULOS_ELETRONICOS, ...MODULOS_MOVEIS, ...MODULOS_PIZZARIA, ...MODULOS_GERAL, ...MODULOS_LOGISTICA_ARMAZENS];
 const MODULOS_SEG_CORPORATIVA = ['seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto'];
 // Modulos especificos de cada segmento (2026-12-26, vazamento achado
 // pelo Leandro): financeiro/gerente genericos recebiam TODOS os
@@ -79,7 +80,7 @@ const MODULOS_POR_SEGMENTO = {
   vendedora_veiculos: MODULOS_VENDEDORA, loja_departamentos: MODULOS_LOJA_DEPARTAMENTOS,
   lava_car: MODULOS_LAVA_CAR, mecanica: MODULOS_MECANICA, resort: MODULOS_RESORT,
   estacionamento: MODULOS_ESTACIONAMENTO, fast_food: MODULOS_FAST_FOOD,
-  motel: MODULOS_MOTEL, academia: MODULOS_ACADEMIA, geral: MODULOS_GERAL
+  motel: MODULOS_MOTEL, academia: MODULOS_ACADEMIA, posto_combustivel: MODULOS_POSTO, geral: MODULOS_GERAL
 };
 const TODOS_MODULOS_SEGMENTO = new Set(Object.values(MODULOS_POR_SEGMENTO).flat());
 // Financeiro acompanha so o financeiro do proprio segmento (venda,
@@ -96,6 +97,7 @@ const MODULOS_FINANCEIRO_SEGMENTO = {
   fast_food: ['ff-vendas', 'ff-comissoes'],
   motel: ['motel-vendas', 'motel-comissoes', 'motel-consumos'],
   academia: ['acad-vendas', 'acad-comissoes', 'acad-mensalidades'],
+  posto_combustivel: ['posto-vendas', 'posto-comissoes', 'posto-faturamentos', 'posto-precos', 'posto-convenios'],
   imobiliaria: ['imob-alugueis', 'imob-comissoes', 'imob-contratos', 'imob-cci-comissao'],
   igrejas: ['ig-dizimos'],
   condominios: ['cond-taxas', 'cond-contratos'],
@@ -179,6 +181,12 @@ const MODULOS_POR_ROLE = {
   'personal-academia': ['acad-alunos','acad-treinos','acad-avaliacoes','acad-presencas','agenda','ponto-usuario'],
   'caixa-academia': ['acad-mensalidades','acad-vendas','acad-fidelidade','acad-alunos','pdv-usuario','caixa','vendas','clientes','ponto-usuario'],
   'aluno-academia': ['acad-area-aluno'],
+  'gerente-posto': [...MODULOS_POSTO, 'caixa','pdv','vendas','estoque','compras','fornecedores','clientes','crm','clientes-crm','crm_leads','agenda','patrimonio','relatorios','contas','financeiro','ponto'],
+  frentista: ['posto-abastecimentos','posto-servicos','posto-turnos','posto-clientes','posto-precos','posto-bombas','posto-bicos','posto-fidelidade','agenda','ponto-usuario'],
+  'caixa-posto': ['posto-vendas','posto-faturamentos','posto-fidelidade','posto-clientes','posto-abastecimentos','posto-precos','posto-convenios','pdv-usuario','caixa','vendas','clientes','ponto-usuario'],
+  'atendente-conveniencia': ['posto-conveniencia','posto-vendas','posto-servicos','posto-clientes','posto-fidelidade','posto-precos','pdv-usuario','caixa','vendas','clientes','agenda','ponto-usuario'],
+  'estoquista-posto': ['posto-tanques','posto-bombas','posto-bicos','posto-conveniencia','posto-perdas','posto-medicoes','posto-afericoes','estoque','compras','fornecedores','ponto-usuario'],
+  'cliente-posto': ['posto-area-cliente'],
   'gerente-estacionamento': ['est-vagas','est-tarifas','est-clientes','est-veiculos','est-entrada-saida','est-patio','est-reservas','est-convenios','est-avarias','est-objetos','est-mensalidades','est-vendas','est-comissoes','est-leads','caixa','pdv','vendas','estoque','compras','fornecedores','clientes','crm','clientes-crm','crm_leads','agenda','patrimonio','relatorios','contas','financeiro','ponto'],
   'operador-estacionamento': ['est-vagas','est-tarifas','est-clientes','est-veiculos','est-entrada-saida','est-patio','est-reservas','est-convenios','est-avarias','est-objetos','est-mensalidades','est-vendas','est-leads','pdv-usuario','caixa','vendas','clientes','agenda','ponto-usuario'],
   'manobrista': ['est-vagas','est-veiculos','est-entrada-saida','est-patio','est-avarias','est-objetos','pdv-usuario','caixa','vendas','clientes','agenda','ponto-usuario'],
@@ -460,6 +468,7 @@ const ROTAS_PUBLICAS = [
   // Solicitacao discreta do site do motel: lead so com LGPD+18+ no handler.
   { metodo: 'POST', re: /^\/api\/v2\/motel\/reserva-site$/ },
   { metodo: 'POST', re: /^\/api\/v2\/academia\/aula-experimental-site$/ },
+  { metodo: 'POST', re: /^\/api\/v2\/posto\/solicitacao-site$/ },
   { metodo: 'POST', re: /^\/api\/site\/acesso$/ },
   // Rastreio de acessos do site (visita, carrinho, cadastro, pedido).
   { metodo: 'POST', re: /^\/api\/site\/evento$/ },
