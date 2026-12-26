@@ -33,6 +33,7 @@ const { registrarLojaDepartamentos } = require('./rotas/loja-departamentos');
 const { registrarInfinitePayCheckout } = require('./rotas/infinitepay-checkout');
 const { registrarLavaCar } = require('./rotas/lava-car');
 const { registrarMecanica } = require('./rotas/mecanica');
+const { registrarResort } = require('./rotas/resort');
 
 const FUNCOES_DO_CONTEXTO = ['obterDB', 'empresaIdDe', 'daEmpresa', 'saveDB', 'agora', 'erroCliente'];
 
@@ -45,7 +46,8 @@ const MODULOS = [
   { nome: 'loja-departamentos', registrar: registrarLojaDepartamentos },
   { nome: 'infinitepay-checkout', registrar: registrarInfinitePayCheckout },
   { nome: 'lava-car', registrar: registrarLavaCar },
-  { nome: 'mecanica', registrar: registrarMecanica }
+  { nome: 'mecanica', registrar: registrarMecanica },
+  { nome: 'resort', registrar: registrarResort }
 ];
 
 function montar(app, contexto) {
