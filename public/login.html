@@ -77,6 +77,7 @@ input:focus{border-color:#d4a72c;box-shadow:0 0 0 3px rgba(212,167,44,.18)}
     <input id="codLiberacao" placeholder="Código de 6 dígitos do ADM/subgerente" autocomplete="one-time-code" inputmode="numeric" maxlength="6">
   </div>
   <button class="btn-entrar" id="btnEntrar" onclick="fazerLogin()">Entrar</button>
+  <button class="btn-secundario" type="button" id="btnJaLogado" style="display:none" onclick="location.href='/dashboard.html'">Ir para o dashboard</button>
   <div id="passo2" style="display:none">
     <p class="sub" id="passo2Texto">Senha conferida. Informe o código de verificação em 2 etapas para entrar.</p>
     <label>Código de verificação</label>
@@ -105,6 +106,7 @@ function sair(){
   try{ Object.keys(localStorage).filter(function(k){return k.indexOf('assados_logo_selecionada')===0;}).forEach(function(k){localStorage.removeItem(k);}); }catch(e){}
   document.getElementById('error').textContent='Sessão limpa. Tente logar.';
   document.getElementById('ok').textContent='';
+  var b=document.getElementById('btnJaLogado'); if(b) b.style.display='none';
 }
 
 var desafio2FA=null;
@@ -297,14 +299,30 @@ document.getElementById('nomeEmpresaLogin').addEventListener('keydown',function(
   if(e.key==='Enter'){ e.preventDefault(); confirmarEmpresaLogin(); }
 });
 
-// Só redireciona se já estiver logado E o usuário clicar, não automático agressivo
-// Se já tiver token, mostra mensagem mas não força
+// Já logado: só afirma depois de conferir a sessão no servidor
+// (token guardado pode estar vencido) e o caminho é o botão próprio
+// "Ir para o dashboard" — o botão Entrar é do formulário
+// empresa/matrícula/senha e fica travado até confirmar a empresa,
+// então mandar clicar nele prendia o usuário (print 26/12/2026:
+// master já logado, empresa 1, erro vermelho e verde contraditórios).
 try{
   const t=localStorage.getItem('erp_token');
   const u=localStorage.getItem('erp_user');
   if(t&&u){
     const parsed=JSON.parse(u);
-    document.getElementById('ok').textContent='Você já está logado como '+(parsed.nome||parsed.matricula||'usuário')+'. Clique em Entrar para ir ao dashboard ou Limpar sessão.';
+    fetch('/api/session',{credentials:'include',headers:{'Authorization':'Bearer '+t},cache:'no-store'})
+      .then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(j){
+        if(j&&j.sucesso&&j.usuario){
+          document.getElementById('ok').textContent='Você já está logado como '+(j.usuario.nome||parsed.nome||parsed.matricula||'usuário')+'. Toque em Ir para o dashboard ou limpe a sessão para entrar com outra conta.';
+          document.getElementById('btnJaLogado').style.display='block';
+        }else{
+          localStorage.removeItem('erp_user');
+          localStorage.removeItem('erp_token');
+          localStorage.removeItem('token');
+        }
+      })
+      .catch(function(){});
   }
 }catch(e){}
 

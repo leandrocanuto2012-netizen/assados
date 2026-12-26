@@ -792,7 +792,21 @@ app.use((req, res, next) => {
 });
 // Liberação da empresa para o master (LGPD/suporte, regra 21/12/2026):
 // sem liberação ativa do ADM da empresa, master não acessa dados dela.
+// EXCEÇÃO (print do Leandro 26/12/2026): a empresa 1 é a empresa do
+// próprio ADM master (ehMasterFuncionario exige funcionário dela) —
+// ele é o ADM dela, não visitante de suporte. Pedir que ele libere
+// suporte para si mesmo travava o login na própria empresa com
+// "A empresa não liberou o acesso do administrador master" ao mesmo
+// tempo em que a tela dizia "já está logado como Administrador
+// Master". Na própria empresa não há liberação nem senha extra de
+// suporte: valem as regras normais de ADM da empresa.
+function ehEmpresaPropriaDoMaster(empresaId) {
+  return Number(empresaId) === EMPRESA_PADRAO;
+}
 function liberacaoMasterEmpresa(empresaId) {
+  if (ehEmpresaPropriaDoMaster(empresaId)) {
+    return { liberado: true, propria_empresa: true, finalidade: 'empresa_propria_master' };
+  }
   try { const v = JSON.parse(configSistema('master_acesso_liberacao', empresaId) || 'null'); return v && v.liberado === true ? v : null; } catch (e) { return null; }
 }
 // Bloqueio de acesso do ERP pelo master (monitoramento, 22/12/2026):
@@ -824,6 +838,10 @@ app.use((req, res, next) => {
   if (['/api/login','/api/logout','/api/session','/api/status','/api/health','/api/empresa-publica'].includes(caminho)) return next();
   if (permissoes.rotaPublica(req.method, caminho) && req.loja_empresa_id) return next();
   const empresaId = empresaIdDe(req);
+  // Na própria empresa o master é o ADM dela: sem trava de suporte e
+  // sem senha extra a cada gravação (as confirmações normais das
+  // rotas continuam valendo).
+  if (ehEmpresaPropriaDoMaster(empresaId)) return next();
   if (!liberacaoMasterEmpresa(empresaId)) {
     return res.status(403).json({ sucesso: false, erro: 'A empresa não liberou o acesso do administrador master. Peça ao ADM da empresa para liberar o suporte técnico (LGPD) nas Configurações.', master_sem_liberacao: true });
   }
@@ -3567,10 +3585,13 @@ app.get('/api/admin/master-acesso', (req, res) => {
   try { solicitacao = JSON.parse(configSistema('master_solicitacao_suporte', empresaIdDe(req)) || 'null'); } catch (e) {}
   try { aviso = JSON.parse(configSistema('master_aviso_servico', empresaIdDe(req)) || 'null'); } catch (e) {}
   let logSuporte = null; try { logSuporte = JSON.parse(configSistema('master_log_suporte', empresaIdDe(req)) || 'null'); } catch (e) {}
-  return res.json({ sucesso: true, liberado: !!lib, liberacao: lib, solicitacao_suporte: solicitacao, aviso_servico: aviso, log_suporte: logSuporte });
+  return res.json({ sucesso: true, liberado: !!lib, liberacao: lib, propria_empresa: ehEmpresaPropriaDoMaster(empresaIdDe(req)), solicitacao_suporte: solicitacao, aviso_servico: aviso, log_suporte: logSuporte });
 });
 app.post('/api/admin/master-acesso', async (req, res) => {
   if (!req.usuario || req.usuario.master === true || !ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM da empresa libera ou revoga o acesso do master.' });
+  if (ehEmpresaPropriaDoMaster(empresaIdDe(req))) {
+    return res.status(400).json({ sucesso: false, propria_empresa: true, erro: 'Esta é a empresa do próprio administrador master: ele já é o ADM dela, não precisa liberar nem revogar suporte.' });
+  }
   // ADM solicita suporte (22/12/2026): a solicitação já é a permissão
   // (LGPD, registrada e revogável) e a mensagem aparece no painel do
   // master como aguardando atendimento.
@@ -3598,6 +3619,9 @@ app.post('/api/admin/master-acesso', async (req, res) => {
 });
 app.post('/api/master/empresas/:id/pedir-liberacao', async (req, res) => {
   if (!req.usuario || req.usuario.master !== true) return res.status(403).json({ sucesso: false, erro: 'Somente o ADM master pede liberação de suporte.' });
+  if (ehEmpresaPropriaDoMaster(req.params.id)) {
+    return res.json({ sucesso: true, propria_empresa: true, mensagem: 'Esta é a sua própria empresa: você já é o ADM dela, sem liberação de suporte.' });
+  }
   const solicitacao = { tipo: 'master_pediu', status: 'aguardando_adm', mensagem: String((req.body || {}).mensagem || '').trim().slice(0, 500) || 'O administrador master pede liberação de suporte técnico (LGPD) para entrar na sua empresa.', em: agora() };
   if (USAR_SUPABASE) { const { error } = await upsertConfigSistema('master_solicitacao_suporte', JSON.stringify(solicitacao), Number(req.params.id)); if (error) return res.status(500).json({ sucesso: false, erro: 'Não foi possível registrar a solicitação agora.' }); }
   salvarConfigSistema('master_solicitacao_suporte', JSON.stringify(solicitacao), Number(req.params.id));
@@ -3617,6 +3641,16 @@ app.post('/api/master/voltar-geral', async (req, res) => {
   const token = tokenDaRequisicao(req); const sessao = sessaoValida(token);
   if (!sessao) return res.status(401).json({ sucesso: false, erro: 'Sessão inválida ou expirada.' });
   const empresaSaida = empresaIdDe(req);
+  if (ehEmpresaPropriaDoMaster(empresaSaida)) {
+    // Sair da própria empresa para o acesso geral não é encerramento
+    // de suporte: sem log para si mesmo e sem revogar liberação.
+    sessao.acesso_geral = true; sessao.empresa_id = EMPRESA_PADRAO;
+    if (!String(sessao.matricula || '').startsWith('geral:')) sessao.matricula = 'geral:' + String(sessao.matricula || 'ADM');
+    const linhaPropria = (DB.sessoes || []).find(x => x && String(x.token) === hashTokenSessao(token));
+    if (linhaPropria) { linhaPropria.empresa_id = EMPRESA_PADRAO; linhaPropria.matricula = sessao.matricula; }
+    saveDB(['sessoes']); registrarAuditoriaMaster('voltar_geral_propria_empresa', req.usuario, empresaSaida, req);
+    return res.json({ sucesso: true, acesso_geral: true, propria_empresa: true, log_suporte_enviado: false, liberacao_revogada: false });
+  }
   // Encerramento de suporte: log do que o master fez vai ao ADM da
   // empresa (comunicado interno; e-mail só com SMTP, sem fingir) e a
   // liberação é revogada automaticamente ao sair.
