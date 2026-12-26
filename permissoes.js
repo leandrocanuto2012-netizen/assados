@@ -171,6 +171,29 @@ const MODULOS_POR_ROLE = {
   'assistente-locacao': ['imob-imoveis', 'imob-pessoas', 'imob-contratos', 'imob-visitas', 'imob-cci-captacao','imob-cci-esteira','imob-cci-documentos', 'clientes', 'agenda', 'ponto-usuario'],
   // Panificadora/confeitaria: balcão atende comanda; caixa finaliza
   // venda e abre/fecha caixa (atende balcão em emergência).
+  // Segmentos antigos + estoquista (2026-12-26, usuarios pre-cadastrados
+  // por funcao): cada funcao so as telas dela; financeiro/gerente/ADM
+  // acompanham como nos demais segmentos.
+  estoquista: ['estoque', 'produtos', 'compras', 'fornecedores', 'devolucoes', 'ponto-usuario'],
+  acougueiro: [...MODULOS_ACOUGUE, 'producao', 'fichas-tecnicas', 'estoque', 'ponto-usuario'],
+  'atendente-acougue': [...MODULOS_ACOUGUE, 'comandas', 'clientes', 'pdv-usuario', 'caixa', 'vendas', 'ponto-usuario'],
+  repositor: [...MODULOS_MERCEARIA, 'estoque', 'produtos', 'ponto-usuario'],
+  garcom: [...MODULOS_RESTAURANTE, 'comandas', 'clientes', 'agenda', 'ponto-usuario'],
+  cozinheiro: [...MODULOS_RESTAURANTE, 'producao', 'fichas-tecnicas', 'estoque', 'ponto-usuario'],
+  pizzaiolo: [...MODULOS_PIZZARIA, 'producao', 'fichas-tecnicas', 'estoque', 'ponto-usuario'],
+  'entregador-pizzaria': [...MODULOS_PIZZARIA, 'pedidos-site', 'clientes', 'ponto-usuario'],
+  'vendedor-vestuario': [...MODULOS_VESTUARIO, 'pdv-usuario', 'caixa', 'vendas', 'clientes', 'crm', 'clientes-crm', 'crm_leads', 'estoque', 'ponto-usuario'],
+  farmaceutico: [...MODULOS_FARMACIA, 'estoque', 'compras', 'fornecedores', 'clientes', 'relatorios', 'ponto'],
+  'balconista-farmacia': [...MODULOS_FARMACIA, 'pdv-usuario', 'caixa', 'vendas', 'clientes', 'estoque', 'ponto-usuario'],
+  'atendente-papelaria': [...MODULOS_PAPELARIA, 'pdv-usuario', 'caixa', 'vendas', 'clientes', 'ponto-usuario'],
+  'tecnico-eletronicos': [...MODULOS_ELETRONICOS, 'ordens-servico', 'estoque', 'clientes', 'ponto-usuario'],
+  'projetista-moveis': [...MODULOS_MOVEIS, 'clientes', 'crm', 'clientes-crm', 'crm_leads', 'agenda', 'ponto-usuario'],
+  'montador-moveis': [...MODULOS_MOVEIS, 'estoque', 'ponto-usuario'],
+  'vendedor-autopecas': [...MODULOS_AUTOPECAS, 'pdv-usuario', 'caixa', 'vendas', 'clientes', 'crm', 'clientes-crm', 'crm_leads', 'estoque', 'ponto-usuario'],
+  'diretor-clinico': [...MODULOS_HOSPITAL, 'estoque', 'compras', 'fornecedores', 'agenda', 'patrimonio', 'relatorios', 'contas', 'financeiro', 'funcionarios', 'cargos', 'ponto'],
+  medico: [...MODULOS_HOSPITAL, 'agenda', 'estoque', 'ponto-usuario'],
+  enfermeiro: [...MODULOS_HOSPITAL, 'agenda', 'estoque', 'ponto-usuario'],
+  'recepcionista-hospital': ['hosp-agenda', 'hosp-leitos', 'agenda', 'clientes', 'contas', 'ponto-usuario'],
   atendente_balcao: [...MODULOS_PADARIA, 'comandas', 'producao', 'clientes', 'ponto-usuario'],
   atendente_caixa: [...MODULOS_PADARIA, 'comandas', 'producao', 'caixa', 'pdv-usuario', 'vendas', 'clientes', 'ponto-usuario'],
   padeiro: [...MODULOS_PADARIA, 'producao', 'fichas-tecnicas', 'estoque', 'ponto-usuario']
@@ -293,6 +316,13 @@ function modulosDoUsuario(usuario, perfis) {
     const nivel = Math.min(5, Math.max(1, nivelDe(usuario) || NIVEIS_ROLE[roleLower] || 1));
     modulos = MODULOS_POR_ROLE[roleLower] || MODULOS_POR_NIVEL[nivel] || [];
   }
+  // Permissao extra por usuario (2026-12-26): tela que o usuario pediu
+  // e o ADM liberou soma a funcao; tela que o ADM bloqueou para aquele
+  // usuario sai (ex.: gerente sem a tela restringida). Vem de
+  // configuracoes_sistema, anexado a sessao no middleware.
+  const extras = normalizarModulos(usuario.modulos_extras);
+  const bloqueados = new Set(normalizarModulos(usuario.modulos_bloqueados));
+  modulos = [...modulos, ...extras].filter(m => !bloqueados.has(String(m)));
   // Módulos só-de-ADM nunca são liberados para quem não é administrador
   // total, mesmo que constem da matriz do papel ou de um perfil personalizado.
   modulos = modulos.filter(m => !MODULOS_SO_ADM.includes(String(m)));
@@ -1008,6 +1038,20 @@ function middlewareApi({ obterUsuario, obterDB, agora }) {
       }
       if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) req.body = {};
       req.body.matricula = usuario.matricula || '';
+    }
+
+    // Permissao extra/bloqueio por usuario (configuracoes_sistema,
+    // chave permissoes_extras_funcionario): anexado a sessao para a
+    // matriz valer igual no servidor e na tela (modulos_usuario).
+    if (db && usuario && usuario.id != null && !usuario.modulos_extras && !usuario.modulos_bloqueados) {
+      try {
+        const row = (db.configuracoes_sistema || []).find(r => String(r.chave || '') === 'permissoes_extras_funcionario'
+          && Number(r.empresa_id || EMPRESA_PADRAO) === empresaIdDoUsuario(usuario));
+        const mapa = row && row.valor ? JSON.parse(row.valor) : {};
+        const registro = (mapa && typeof mapa === 'object' && mapa[String(usuario.id)]) || {};
+        usuario.modulos_extras = Array.isArray(registro.extras) ? registro.extras : [];
+        usuario.modulos_bloqueados = Array.isArray(registro.bloqueados) ? registro.bloqueados : [];
+      } catch (e) { /* sem mapa, vale so a funcao */ }
     }
 
     const decisao = autorizar(usuario, req.method, caminho, perfis);

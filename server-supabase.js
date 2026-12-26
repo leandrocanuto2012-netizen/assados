@@ -42,6 +42,7 @@ const masterIndicadores = require('./master-indicadores');
 const segOperacao = require('./seg-operacao');
 const modulosDependencias = require('./modulos-dependencias');
 const integracaoSegmentos = require('./server-supabase2/rotas/integracao-segmentos');
+const usuariosPadrao = require('./server-supabase2/rotas/usuarios-padrao');
 const dominioLoja = require('./dominio-loja');
 const fiscalReforma = require('./fiscal-reforma');
 const integracoesFiscais = require('./integracoes-fiscais');
@@ -7101,6 +7102,69 @@ function garantirCargosPadraoDaEmpresa(empresaId) {
   if (criados.length) saveDB(['cargos']);
   return criados;
 }
+
+// Usuarios pre-cadastrados por funcao (Leandro, 2026-12-26): um usuario
+// para cada funcao do segmento, para o ADM validar e depois adicionar
+// mais do mesmo tipo. Logica no server-supabase2 (funcao nova); aqui so
+// as primitivas e os pontos de nascimento (cadastro com segmento,
+// primeiro acesso, troca de segmento nas Configuracoes). Idempotente:
+// funcao que ja tem usuario nao duplica nem sobrescreve. Senha
+// temporaria aleatoria descartada aqui — o ADM gera/mostra na tela
+// Permissoes quando for entregar; no banco so o hash, troca obrigatoria.
+function emailFuncionarioPadrao(empresaId, nome, matricula, existentes) {
+  const empresa = (DB.empresas || []).find(e => Number(e && e.id) === Number(empresaId)) || {};
+  return funcionarioEmail.gerarEmailFuncionario({
+    nome, matricula,
+    dominio: funcionarioEmail.dominioEmailEmpresa(empresa.nome || empresa.razao_social || 'empresa', empresa.dominio_proprio_ativo || empresa.dominio_proprio),
+    existentes: existentes || []
+  });
+}
+function garantirUsuariosPadraoEmpresa(empresaId, segmento, porMatricula) {
+  try {
+    if (!segmento || Number(empresaId) === EMPRESA_PADRAO) return null;
+    const matriz = daEmpresa(empresaId, DB.unidades || []).find(u => u.e_matriz || String(u.tipo || '').toLowerCase() === 'matriz')
+      || daEmpresa(empresaId, DB.unidades || [])[0] || null;
+    const resultado = usuariosPadrao.garantirUsuariosPadrao({
+      DB, nextId, hashSenha, agora, hoje,
+      unidadeMatrizId: matriz ? matriz.id : null,
+      emailDe: (nome, matricula, existentes) => emailFuncionarioPadrao(empresaId, nome, matricula, existentes)
+    }, { empresaId, segmento, senhaInicial: null });
+    const anterior = (() => { try { return JSON.parse(configSistema(usuariosPadrao.CHAVE_ESTADO, empresaId) || 'null') || {}; } catch (e) { return {}; } })();
+    salvarConfigSistema(usuariosPadrao.CHAVE_ESTADO, JSON.stringify({
+      ...anterior, segmento, atualizado_em: agora(), atualizado_por: porMatricula || anterior.atualizado_por || null,
+      total_funcoes: resultado.total_funcoes,
+      matriculas: usuariosPadrao.catalogoDoSegmento(segmento).map(f => f.matricula)
+    }), empresaId);
+    if (resultado.criados.length || resultado.cargos_criados.length) {
+      saveDB(['funcionarios', 'cargos', 'configuracoes_sistema']);
+    }
+    return {
+      total_funcoes: resultado.total_funcoes,
+      criados: resultado.criados.map(c => ({ matricula: c.matricula, cargo: c.cargo })),
+      existentes: resultado.existentes.length,
+      conflitos: resultado.conflitos
+    };
+  } catch (e) {
+    console.error('[usuarios-padrao] nao garantiu empresa', empresaId, segmento, ':', e && e.message);
+    return null;
+  }
+}
+// Modulos efetivos da sessao (funcao + extra liberado - bloqueado pelo
+// ADM): o painel monta o menu por esta lista do servidor, sem matriz
+// duplicada no front (papel novo nao cai mais no nivel generico).
+function modulosUsuarioSessao(u) {
+  try {
+    if (!u || permissoes.ehAdminTotal(u) || u.master === true) return null;
+    let extras = u.modulos_extras, bloqueados = u.modulos_bloqueados;
+    if (!extras && !bloqueados && u.id != null) {
+      const mapa = (() => { try { return JSON.parse(configSistema(usuariosPadrao.CHAVE_EXTRAS, empresaIdDe(u)) || 'null') || {}; } catch (e) { return {}; } })();
+      const registro = mapa[String(u.id)] || {};
+      extras = registro.extras || []; bloqueados = registro.bloqueados || [];
+    }
+    const modulos = permissoes.modulosDoUsuario({ ...u, modulos_extras: extras || [], modulos_bloqueados: bloqueados || [] }, DB.perfis_permissao || []);
+    return modulos === null ? null : [...modulos].sort();
+  } catch (e) { return null; }
+}
 const cadastrosEmpresaPorIp = new Map();
 function cadastroEmpresaPermitido(req) {
   const ip = String(req.ip || (req.headers && req.headers['x-forwarded-for']) || 'sem-ip').split(',')[0].trim();
@@ -7403,6 +7467,8 @@ app.post('/api/cadastro-empresa', async (req, res) => {
   // diretas e confirmadas; marcar tudo sujo em deploy sobreposto era
   // caminho para outra instância desfazer o cadastro.
   saveDB(['configuracoes_sistema', 'cargos']);
+  const usuariosPadraoResumo = segmentoEscolhido
+    ? garantirUsuariosPadraoEmpresa(empresa.id, segmentoEscolhido, matricula) : null;
   console.log('[CADASTRO-EMPRESA] Nova empresa', empresa.id, nomeEmpresa, 'ADM', matricula, 'trial até', trialAte);
   return res.status(empresaOrfa ? 200 : 201).json({
     sucesso: true,
@@ -7411,6 +7477,7 @@ app.post('/api/cadastro-empresa', async (req, res) => {
     assinatura: resumoAssinatura(empresa, adm),
     matricula: adm.matricula,
     cartao_identidade: cartaoIdentidadeEmpresa(empresa.id, adm.matricula),
+    usuarios_padrao: usuariosPadraoResumo,
     mensagem: 'Conta criada! Guarde o cartão de identidade da empresa e entre com o número dela, a matrícula e a senha que você cadastrou.'
   });
 });
@@ -7876,7 +7943,7 @@ async function concluirLoginFuncionario(req, res, f, extraDoisFatores) {
   // decide por eles já no login, sem esperar o F5 (/api/session).
   const usuario = ehMaster
     ? usuarioMasterParaEmpresa(f, empresaDestinoId, acessoGeral)
-    : { ...usuarioBase, plataforma_admin: ehPlataformaAdmin(f), admin_geral: ehAdminGeral(f) };
+    : { ...usuarioBase, plataforma_admin: ehPlataformaAdmin(f), admin_geral: ehAdminGeral(f), modulos_usuario: modulosUsuarioSessao({ ...f, empresa_id: empresaDestinoId }) };
   // Token aleatório com expiração registrada no servidor (revogável no logout).
   const token = await criarSessao(f, req, empresaDestinoId, acessoGeral);
   if (ehMaster) registrarAuditoriaMaster(acessoGeral ? 'entrada_acesso_geral' : 'entrada_master', f, empresaDestinoId, req);
@@ -21186,7 +21253,7 @@ app.post('/api/esocial/eventos/gerar', (req, res) => {
     criados.push({ id: nextId('esocial_eventos'), tipo: 'S-1200', funcionario_id: String(f.id), funcionario_nome: f.nome || '', matricula: f.matricula || '', competencia, unidade_id: row.unidade_id || f.unidade_id || null, dados: { cpf: f.cpf || '', salario_base: row.salario_base, total_proventos: row.total_proventos, inss: row.inss, irrf: row.irrf, fgts: row.fgts, liquido_receber: row.liquido_receber }, status: 'rascunho', transmitido: false, transmitido_em: null, criado_em: agora() });
   }
   // S-2200 admissão: funcionários admitidos no mês da competência.
-  for (const f of daEmpresa(req, DB.funcionarios || []).filter(x => String(x.status || '').toUpperCase() !== 'INATIVO' && String(x.data_admissao || '').slice(0, 7) === competencia)){
+  for (const f of daEmpresa(req, DB.funcionarios || []).filter(x => !['INATIVO', 'PRE_CADASTRO'].includes(String(x.status || '').toUpperCase()) && String(x.data_admissao || '').slice(0, 7) === competencia)){
     if (DB.esocial_eventos.some(e => e.tipo === 'S-2200' && String(e.funcionario_id) === String(f.id) && String(e.competencia) === competencia)) continue;
     const folha = daEmpresa(req, DB.folha_pagamento || []).find(r => String(r.funcionario_id) === String(f.id) && String(r.competencia) === competencia);
     criados.push({ id: nextId('esocial_eventos'), tipo: 'S-2200', funcionario_id: String(f.id), funcionario_nome: f.nome || '', matricula: f.matricula || '', competencia, unidade_id: f.unidade_id || null, dados: { cpf: f.cpf || '', pis: f.pis || '', data_admissao: f.data_admissao || '', cargo: f.cargo || '', salario_base: folha ? folha.salario_base : (Number(f.salario ?? f.salario_base) || 0) }, status: 'rascunho', transmitido: false, transmitido_em: null, criado_em: agora() });
@@ -21394,6 +21461,9 @@ app.post('/api/autorizacoes/decidir', (req, res) => {
   // saía do caixa. Agora a aprovação EXECUTA o movimento.
   const a = daEmpresa(req, DB.autorizacoes || []).find(x => x.id == req.body.autorizacao_id);
   if (!a) return res.status(404).json({ sucesso: false, erro: 'Autorização não encontrada.' });
+  if (String(a.tipo_acao || '') === 'permissao_extra') {
+    return res.status(400).json({ sucesso: false, erro: 'Solicitação de permissão extra é decidida na tela Autorizações (libera a tela de verdade) — por aqui ela não é aprovada.' });
+  }
   const decisao = String(req.body.decisao || '').toLowerCase();
   // Quem decide é administrador/gerente/financeiro da sessão (a senha do
   // próprio usuário já foi conferida no middleware de ação importante).
@@ -29574,6 +29644,7 @@ app.post('/api/primeiro-acesso/concluir', async (req, res) => {
     { const _e = (DB.empresas || []).find(e => Number(e && e.id) === empresaId); if (_e) _e.segmento = segmento; }
     if (segmento === 'seguranca_corporativa') garantirCargosSegurancaCorporativa(empresaId);
     garantirCargosSegmentoNovo(empresaId, segmento);
+    const usuariosPadraoResumo = garantirUsuariosPadraoEmpresa(empresaId, segmento, req.usuario && req.usuario.matricula);
     const estado = {
       concluido: true,
       segmento,
@@ -29630,7 +29701,7 @@ app.post('/api/primeiro-acesso/concluir', async (req, res) => {
       saveDB(['configuracoes_sistema']);
     }
     saveDB(['cargos']);
-    return res.json({ sucesso: true, pendente: false, concluido: true, segmento, modulos, modulos_ignorados_liberacao: filtroPadrao.ignorados, faixa_funcionarios: faixa, erro_codigo: null });
+    return res.json({ sucesso: true, pendente: false, concluido: true, segmento, modulos, modulos_ignorados_liberacao: filtroPadrao.ignorados, faixa_funcionarios: faixa, usuarios_padrao: usuariosPadraoResumo, erro_codigo: null });
   } catch (e) {
     console.error('[primeiro-acesso] falha ao salvar empresa', empresaId, 'codigo', e && e.code, ':', e && e.message);
     return res.status(500).json({ sucesso: false, erro_codigo: 'falha-gravacao', erro: 'Não foi possível salvar o primeiro acesso agora. Tente novamente; se repetir, avise o suporte.' });
@@ -29783,6 +29854,7 @@ app.post('/api/admin/configuracoes', async (req, res) => {
     }
     if (segmento === 'seguranca_corporativa') { garantirCargosSegurancaCorporativa(empresaIdDe(req)); }
     if (garantirCargosSegmentoNovo(empresaIdDe(req), segmento).length || segmento === 'seguranca_corporativa') saveDB();
+    if (segmento) garantirUsuariosPadraoEmpresa(empresaIdDe(req), segmento, req.usuario && req.usuario.matricula);
   }
   // Logo enviada da empresa: data URI de imagem (PNG, JPG, WEBP, GIF ou
   // SVG), no máximo ~700 KB. Vazio limpa a logo enviada (volta a valer a
@@ -30714,7 +30786,7 @@ app.get('/api/session', (req, res) => {
     ? null : empresaAssinaturaDe(empresaIdDe(u));
   res.json({
     sucesso: true,
-    usuario: { ...u, filiais_visiveis: unidadesVisiveisDoUsuario(u), plataforma_admin: ehPlataformaAdmin(u), admin_geral: false, master: u.master === true },
+    usuario: { ...u, filiais_visiveis: unidadesVisiveisDoUsuario(u), plataforma_admin: ehPlataformaAdmin(u), admin_geral: false, master: u.master === true, modulos_usuario: modulosUsuarioSessao(u) },
     empresas_master: u.master === true ? listaEmpresasMaster() : undefined,
     assinatura: empresaSessao ? resumoAssinatura(empresaSessao, u) : null,
     // Verificação em 2 etapas: o painel usa para conduzir quem está
@@ -31353,7 +31425,7 @@ app.get('/api/folha/ponto-resumo', (req, res) => {
   const competencia = String(req.query.competencia || '').trim();
   if (!/^\d{4}-\d{2}$/.test(competencia)) return res.status(400).json({ sucesso: false, erro: 'Competência inválida — use o formato AAAA-MM.' });
   const cfg = lerFolhaConfig(empresaIdDe(req));
-  let funcs = daEmpresa(req, DB.funcionarios || []).filter(f => String(f.status || '').toUpperCase() !== 'INATIVO');
+  let funcs = daEmpresa(req, DB.funcionarios || []).filter(f => !['INATIVO', 'PRE_CADASTRO'].includes(String(f.status || '').toUpperCase()));
   if (!podeVerTodasFiliais(req.usuario) && req.usuario && Number(req.usuario.unidade_id) > 0) {
     funcs = funcs.filter(f => Number(f.unidade_id) === Number(req.usuario.unidade_id));
   }
@@ -31381,6 +31453,7 @@ app.post('/api/folha/gerar', async (req, res) => {
       const func = daEmpresa(req, DB.funcionarios || []).find(f => String(f.id) === String(item.id));
       if (!func) { puladas.push({ id: item.id, motivo: 'Funcionário não encontrado.' }); continue; }
       if (String(func.status || '').toUpperCase() === 'INATIVO') { puladas.push({ id: func.id, nome: func.nome, motivo: 'Funcionário inativo.' }); continue; }
+      if (String(func.status || '').toUpperCase() === 'PRE_CADASTRO') { puladas.push({ id: func.id, nome: func.nome, motivo: 'Usuário pré-cadastrado ainda não validado pelo administrador — fora da folha.' }); continue; }
       // Transferido p/ folha do grupo: sai da folha da empresa/filial,
       // continua fazendo parte da empresa (vinculo mantido).
       const registroEmpFolha = (DB.empresas || []).find(e => Number(e.id) === Number(empresaIdDe(req)));
@@ -32226,6 +32299,7 @@ app.post('/api/site/cliente', async (req,res)=>{
   try {
     const camadaNova = require('./server-supabase2').montar(app, {
       obterDB: () => DB, empresaIdDe, daEmpresa, saveDB, agora, erroCliente, exigirSenhaAdm, confirmarSenhaDaSessao,
+      hashSenha, hoje, emailFuncionarioDe: emailFuncionarioPadrao,
       segmentoEmpresa: segmentoDefinidoEmpresa, lerSegmentoNovo,
       salvarSegmentoNovo: (segmento, dados, empresaId) => salvarJSONConfig('segmento_' + segmento, dados, empresaId, ['audit_log']),
       // Checkout InfinitePay (server-supabase2): config por empresa e

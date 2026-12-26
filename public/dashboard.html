@@ -3320,6 +3320,7 @@ async function pedirAutorizacaoAdm(alvo){
       <p id="autErro" style="color:#dc2626;font-size:13px;margin:6px 0;display:none"></p>
       <div class="form-actions">
         <button class="btn btn-secondary" type="button" data-cancelar>Cancelar</button>
+        ${alvo.modulo && !alvo.acao ? '<button class="btn btn-secondary" type="button" data-solicitar-liberacao>Solicitar liberação ao ADM</button>' : ''}
         <button class="btn btn-primary" type="button" data-autorizar><i data-lucide="check"></i> Autorizar</button>
       </div></div>`;
     root.appendChild(overlay);
@@ -3328,6 +3329,13 @@ async function pedirAutorizacaoAdm(alvo){
     var concluido = false;
     var fechar = v=>{ if(concluido) return; concluido = true; overlay.remove(); resolve(v); };
     overlay.querySelector('[data-cancelar]').onclick = ()=>fechar(false);
+    var btnSolicitar = overlay.querySelector('[data-solicitar-liberacao]');
+    if(btnSolicitar) btnSolicitar.onclick = async ()=>{
+      btnSolicitar.disabled = true;
+      var r = await _apiPOSTExecutar('/api/v2/usuarios-padrao/solicitar-modulo', {modulo: alvo.modulo||'', descricao: alvo.descricao||''});
+      toast((r && (r.mensagem || r.erro)) || 'Não foi possível enviar a solicitação.', r && r.sucesso ? 'success' : 'error');
+      fechar(false);
+    };
     overlay.onclick = e=>{ if(e.target === overlay) fechar(false); };
     var enviar = async meio=>{
       var erroEl = overlay.querySelector('#autErro');
@@ -3396,7 +3404,7 @@ function requerConfirmacaoDeSenha(path){
   if(['/api/site/cliente/cadastro','/api/site/cliente/login','/api/site/pedido','/api/site/acesso'].includes(rota))return false;
   if(rota.startsWith('/api/grupo/'))return false; /* grupo/diretoria: a sessao ja autoriza; senha_diretoria e campo proprio */
   if(rota.startsWith('/api/assinatura/')||rota.startsWith('/api/plataforma/')||rota.startsWith('/api/ponte-edras/')||rota.startsWith('/api/conector-ia/')||rota.startsWith('/api/dois-fatores/'))return false; /* cobranca/ponte: ADM da empresa / allowlist da plataforma autorizam */
-  return /\/(salvar|criar|editar|excluir|arquivar|registrar|configurar|config|converter|decidir|estornar|cancelar|pagar|aprovar|transferir)$/.test(rota)||['/api/caixa/fechar','/api/tesouraria/fechar','/api/producao/estoque/entrada'].includes(rota)||['/api/agenda','/api/post-its','/api/pdv/usuario/ponto','/api/perfis-permissao','/api/integracoes/personalizadas','/api/funcionarios/permissao','/api/caixa/movimento','/api/controle-sistema/mensagem','/api/backup/configuracoes','/api/bot/config','/api/bot/regras','/api/master/bot-conhecimento/salvar','/api/master/bot-conhecimento/excluir','/api/master/empresas-pai/ativar','/api/master/empresas-pai/carteira','/api/fidelidade/ajustar','/api/admin/designar','/api/rh/ponto/acertar','/api/rh/abono-gancho'].includes(rota);
+  return /\/(salvar|criar|editar|excluir|arquivar|registrar|configurar|config|converter|decidir|estornar|cancelar|pagar|aprovar|transferir)$/.test(rota)||['/api/caixa/fechar','/api/tesouraria/fechar','/api/producao/estoque/entrada'].includes(rota)||['/api/agenda','/api/post-its','/api/pdv/usuario/ponto','/api/perfis-permissao','/api/integracoes/personalizadas','/api/funcionarios/permissao','/api/caixa/movimento','/api/controle-sistema/mensagem','/api/backup/configuracoes','/api/bot/config','/api/bot/regras','/api/master/bot-conhecimento/salvar','/api/master/bot-conhecimento/excluir','/api/master/empresas-pai/ativar','/api/master/empresas-pai/carteira','/api/fidelidade/ajustar','/api/admin/designar','/api/rh/ponto/acertar','/api/rh/abono-gancho','/api/v2/usuarios-padrao/garantir','/api/v2/usuarios-padrao/validar','/api/v2/usuarios-padrao/gerar-senha','/api/v2/usuarios-padrao/permissao-extra','/api/v2/usuarios-padrao/decidir-solicitacao'].includes(rota);
 }
 function temDadosUtilizaveis(payload){
   const ignorar=new Set(['matricula','funcionario_id','usuario','senha','senha_adm','senha_usuario','senha_confirmacao','__qrValidado']);
@@ -3469,7 +3477,7 @@ async function _apiPOSTExecutar(path, data){
        "campos obrigatórios" de programação anterior, barrando o
        fechamento mesmo com a senha certa (Leandro 23/12). Valida só a
        senha/confirmação atuais; campo oculto/antigo não entra. */
-    const acaoSemDados=['/api/tesouraria/fechar'].includes(String(path).split('?')[0]);
+    const acaoSemDados=['/api/tesouraria/fechar','/api/v2/usuarios-padrao/garantir','/api/v2/usuarios-padrao/validar','/api/v2/usuarios-padrao/gerar-senha','/api/v2/usuarios-padrao/permissao-extra','/api/v2/usuarios-padrao/decidir-solicitacao'].includes(String(path).split('?')[0]);
     if(confirmar&&!acaoSemDados&&!temDadosUtilizaveis(payload))return{erro:'Preencha os campos obrigatórios antes de enviar.'};
     let senhaConfirmacao=payload.senha_usuario||payload.senha_confirmacao||'';
     const senhaAdmin=payload.senha_adm||'';
@@ -4145,6 +4153,7 @@ function navegar(view){ showView(view); }
    personalizado nem pela matriz do papel/nível. */
 const MODULOS_SEG_CORP_FRONT=['seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto'];
 const MODULOS_SO_ADM_FRONT=['gerente','controle-matriz','folha_pagamento','bot-config','bot-celular','ia-vendas','meta-ia','auditoria','auditoria-exclusoes','suporte_tecnico','backup','admin','descontos-parceiros','caixas-adm','acesso-remoto','permissoes','assinatura','plataforma-empresas','admin-geral','ti-suporte','conector-ia','notificacoes','recrutamento','avaliacao-pessoas','avaliacao-lideranca','clientes-sem-conta'];
+function papeisRelatoriosServidor(r){return ['financeiro','rh','supervisor','gerente','gerente-locacao','vendedor','caixa','atendente','producao','produção','operador-logistico','conferente','encarregado-logistica','motorista','tesoureiro-igreja','sindico','administrador-condominio','pastor'].includes(r);}
 function perfilPersonalizadoDoUsuario(){
   if(!currentUser) return null;
   if(currentUser && currentUser.tipo_usuario==='pai') return {id:'pai',nome:'Adquirente Pay',modulos:['empresa-pai'],padrao:true};
@@ -4215,6 +4224,14 @@ function perfilPersonalizadoDoUsuario(){
     4:[...MODULOS_SEG_CORP_FRONT,'produtos','fornecedores','compras','devolucoes','metas','ponto','checklists','logistica','chamados','protocolo-entregas','gerente','clientes','crm','clientes-crm','crm_leads'],
     5:[...MODULOS_SEG_CORP_FRONT,'caixa','pdv-emergencial','configuracao-pdv','produtos','clientes','fornecedores','funcionarios','cargos','unidades','patrimonio','imoveis','fichas-tecnicas','ordens-servico','producao','vendas','comandas','pedidos-site','site-config','site-stats','site-clientes','site-pedidos','site-eventos','eventos','estoque','compras','devolucoes','contas','tesouraria','notas-fiscais','boletos','ifood','integracoes','metas','autorizacoes','ponto','ferias','holerites','rescisao','documentos-rh','rh-folha','logistica','checklists','chamados','protocolo-entregas','pdv','financeiro','gestao-sap','tesouraria-bancos','carteira','financeiro-integracoes','notas','comandas-mesas','pedidos','clientes-crm','estoque-wms','producao-controle','frota','meeting','crm','clientes-crm','crm_leads','padaria','pad-estoque-cadastro','pad-estoque-geral','pad-estoque-balcao','pad-estoque-producao','pad-estoque-venda','movimentos']
   };
+  /* Lista do servidor (modulos_usuario na sessao/login): funcao +
+     tela extra liberada pelo ADM - tela bloqueada por ele. E a fonte
+     da verdade — papel novo nao cai mais no nivel generico no menu. */
+  if(Array.isArray(currentUser.modulos_usuario)){
+    const doServidor=currentUser.modulos_usuario.filter(m=>!MODULOS_SO_ADM_FRONT.includes(String(m)));
+    if(papeisRelatoriosServidor(r)||nivel>=5) doServidor.push('relatorios');
+    return {id:'servidor',nome:r?r.charAt(0).toUpperCase()+r.slice(1):'Função',modulos:[...new Set([...comuns,...doServidor])],padrao:true};
+  }
   const base=(especiais[r]||porNivel[nivel]||[]);
   const doPersonalizado=personalizado&&Array.isArray(personalizado.modulos)?personalizado.modulos.map(String):[];
   // Gerente nunca perde as telas do cargo por perfil personalizado
@@ -14610,11 +14627,17 @@ async function renderAutorizacoes(){
     {chave:'autorizador_nome',titulo:'Autorizado por'}, {chave:'meio_autorizacao',titulo:'Meio'},
     {chave:'status',titulo:'Status',render:d=>`<span class="badge ${d.status==='aprovada'?'ok':d.status==='negada'?'danger':'warn'}">${rotuloEnum(d.status||'-')}</span>`},
     {chave:'data_solicitacao',titulo:'Data',render:d=>new Date(d.data_solicitacao).toLocaleString('pt-BR')}
-  ], d=>d.status==='pendente'?`<button class="btn btn-sm btn-primary" onclick="decidirAut(${d.id},'aprovada')"><i data-lucide="check"></i> Aprovar</button>
-    <button class="btn btn-sm btn-danger" style="margin-left:4px" onclick="decidirAut(${d.id},'negada')"><i data-lucide="x"></i> Rejeitar</button>`:'');
+  ], d=>d.status==='pendente'?`<button class="btn btn-sm btn-primary" onclick="decidirAut(${d.id},'aprovada','${d.tipo_acao||''}')"><i data-lucide="check"></i> Aprovar</button>
+    <button class="btn btn-sm btn-danger" style="margin-left:4px" onclick="decidirAut(${d.id},'negada','${d.tipo_acao||''}')"><i data-lucide="x"></i> Rejeitar</button>`:'');
   lucide.createIcons();
 }
-async function decidirAut(id, dec){ const r = await apiPOST('/api/autorizacoes/decidir', {...userPayload(), autorizacao_id:id, decisao:dec}); if(r.sucesso){ toast(r.detalhe || 'Decisão registrada!'); renderAutorizacoes(); } else toast(r.erro||'Erro','error'); }
+async function decidirAut(id, dec, tipo){
+  /* Solicitacao de tela extra: aprovar libera a tela de verdade
+     (permanente, ate o ADM remover em Permissoes). */
+  const rota = tipo==='permissao_extra' ? '/api/v2/usuarios-padrao/decidir-solicitacao' : '/api/autorizacoes/decidir';
+  const r = await apiPOST(rota, {...userPayload(), autorizacao_id:id, decisao:dec});
+  if(r.sucesso){ toast(r.detalhe || 'Decisão registrada!'); renderAutorizacoes(); } else toast(r.erro||'Erro','error');
+}
 // ===== PONTO =====
 async function renderPonto(){
   const acesso = acessoLiberado('ponto');
@@ -18087,6 +18110,11 @@ async function renderPermissoes(){
       <div class="form-actions perm-acoes"><button id="btnSalvarPerfilPermissao" class="btn btn-primary" onclick="salvarPerfilPermissao()"><i data-lucide="save"></i> Criar perfil</button><button id="btnCancelarEdicaoPerfil" class="btn btn-secondary" style="display:none" onclick="cancelarEdicaoPerfilPermissao()">Cancelar edição</button></div>
       <div id="perfisPermissaoLista" style="margin-top:16px"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando perfis...</p></div></div>
     </div>
+    <div class="card" id="usuariosPadraoCard" style="margin-bottom:16px"><div class="card-title"><i data-lucide="users"></i> Usuários pré-cadastrados por função</div>
+      <p class="card-sub" style="margin-top:6px">Um usuário para cada função do segmento (gerente, caixa, vendedor, lavador...), cada um só com as telas da função dele. Valide, gere a senha temporária para entregar e depois adicione mais usuários do mesmo tipo em Funcionários. Tela extra: o usuário solicita e você libera aqui ou em Autorizações; também dá para bloquear uma tela específica de um usuário.</p>
+      <div id="usuariosPadraoLista" style="margin-top:12px"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando funções...</p></div></div>
+      <div id="usuariosPadraoSenhas" style="margin-top:10px"></div>
+    </div>
     <div class="card" style="margin-bottom:16px"><div class="card-title"><i data-lucide="info"></i> Níveis de Permissão</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
         ${NIVEIS_PERMISSAO.map(n=>`<span class="badge" style="background:${n.cor}22;color:${n.cor};padding:6px 10px">${n.id} — ${n.nome}</span>`).join('')}
@@ -18095,6 +18123,7 @@ async function renderPermissoes(){
     <div class="card" id="permissoesLista"><div class="empty-state"><i data-lucide="loader-2"></i><p>Carregando funcionários...</p></div></div>`;
   lucide.createIcons();
   await atualizarListaPerfisPermissao();
+  await carregarUsuariosPadrao();
   try {
     const r = await apiGET('/api/funcionarios');
     const f = r.funcionarios || [];
@@ -18162,6 +18191,72 @@ async function renderPermissoes(){
     lucide.createIcons();
   } catch(e) { document.getElementById('permissoesLista').innerHTML = '<p style="color:var(--muted)">Erro ao carregar.</p>'; }
 }
+
+/* Usuarios pre-cadastrados por funcao (Leandro, 2026-12-26): lista,
+   criar faltantes, validar, gerar senha temporaria e liberar/bloquear
+   tela especifica por usuario. Senha temporaria aparece uma vez. */
+async function carregarUsuariosPadrao(){
+  const el=document.getElementById('usuariosPadraoLista'); if(!el) return;
+  const r=await apiGET('/api/v2/usuarios-padrao');
+  if(!r || r.erro){ el.innerHTML=`<div class="alert-item critico"><i data-lucide="circle-alert"></i><span>${escaparHtmlIntegracao((r&&r.erro)||'Não foi possível carregar as funções.')}</span></div>`; lucide.createIcons(); return; }
+  const rotulo={pre_cadastrado:'Pré-cadastrado — aguardando sua validação',existente:'Já tem usuário',faltante:'Faltando — criar',conflito_matricula:'Matrícula padrão ocupada por outra pessoa'};
+  const faltantes=r.funcoes.filter(f=>f.situacao==='faltante').length;
+  const pendentes=r.funcoes.filter(f=>f.situacao==='pre_cadastrado').length;
+  el.innerHTML=`
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+      ${faltantes?`<button class="btn btn-sm btn-primary" onclick="garantirUsuariosPadraoFront()"><i data-lucide="user-plus"></i> Criar ${faltantes} usuário(s) faltante(s)</button>`:''}
+      ${pendentes?`<button class="btn btn-sm btn-primary" onclick="validarUsuarioPadrao(null)"><i data-lucide="check-check"></i> Validar todos (${pendentes})</button>`:''}
+      ${r.estado&&r.estado.validado_em?`<span class="badge ok">Validado em ${new Date(r.estado.validado_em).toLocaleString('pt-BR')}</span>`:''}
+    </div>` + r.funcoes.map(f=>`
+    <div class="alert-item" style="align-items:flex-start">
+      <i data-lucide="user"></i>
+      <div style="flex:1">
+        <b>${escaparHtmlIntegracao(f.cargo)}</b>
+        <div class="card-sub">Matrícula ${escaparHtmlIntegracao(f.funcionario_matricula||f.matricula)} · nível ${f.nivel_permissao} · ${escaparHtmlIntegracao(rotulo[f.situacao]||f.situacao)}${f.funcionario_nome&&f.situacao==='existente'?' · '+escaparHtmlIntegracao(f.funcionario_nome):''}</div>
+        ${f.modulos_extras&&f.modulos_extras.length?`<div class="card-sub">Telas extras liberadas: ${f.modulos_extras.map(escaparHtmlIntegracao).join(' · ')}</div>`:''}
+        ${f.modulos_bloqueados&&f.modulos_bloqueados.length?`<div class="card-sub">Telas bloqueadas: ${f.modulos_bloqueados.map(escaparHtmlIntegracao).join(' · ')}</div>`:''}
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        ${f.situacao==='pre_cadastrado'?`<button class="btn btn-sm btn-secondary" onclick="gerarSenhaUsuarioPadrao(${f.funcionario_id})">Gerar senha</button><button class="btn btn-sm btn-primary" onclick="validarUsuarioPadrao(${f.funcionario_id})">Validar</button>`:''}
+        ${f.funcionario_id&&f.situacao!=='conflito_matricula'?`<button class="btn btn-sm btn-secondary" onclick="permissaoExtraFront(${f.funcionario_id},'${escaparHtmlIntegracao(f.funcionario_matricula||f.matricula)}')">Liberar/bloquear tela</button>`:''}
+      </div>
+    </div>`).join('');
+  lucide.createIcons();
+}
+function mostrarSenhasTemporarias(criados){
+  const el=document.getElementById('usuariosPadraoSenhas'); if(!el||!criados||!criados.length) return;
+  el.innerHTML=`<div class="alert-item"><i data-lucide="key-round"></i><div><b>Senhas temporárias — anote agora, aparecem só desta vez.</b>`+
+    criados.map(c=>`<div class="card-sub">${escaparHtmlIntegracao(c.matricula)} (${escaparHtmlIntegracao(c.cargo)}): <b>${escaparHtmlIntegracao(c.senha_temporaria)}</b></div>`).join('')+
+    `<div class="card-sub">Cada funcionário troca a senha no primeiro acesso.</div></div></div>`;
+  lucide.createIcons();
+}
+async function garantirUsuariosPadraoFront(){
+  const r=await apiPOST('/api/v2/usuarios-padrao/garantir',{});
+  if(!r||!r.sucesso){ toast((r&&r.erro)||'Não foi possível criar os usuários.','error'); return; }
+  toast(r.mensagem||'Usuários pré-cadastrados.','success');
+  await carregarUsuariosPadrao(); mostrarSenhasTemporarias(r.criados);
+}
+async function validarUsuarioPadrao(id){
+  const r=await apiPOST('/api/v2/usuarios-padrao/validar', id?{funcionario_id:id}:{todos:true});
+  if(!r||!r.sucesso){ toast((r&&r.erro)||'Não foi possível validar.','error'); return; }
+  toast(r.mensagem||'Validado.','success'); await carregarUsuariosPadrao();
+}
+async function gerarSenhaUsuarioPadrao(id){
+  const r=await apiPOST('/api/v2/usuarios-padrao/gerar-senha',{funcionario_id:id});
+  if(!r||!r.sucesso){ toast((r&&r.erro)||'Não foi possível gerar a senha.','error'); return; }
+  mostrarSenhasTemporarias([{matricula:r.matricula,cargo:'senha temporária',senha_temporaria:r.senha_temporaria}]);
+  toast(r.mensagem||'Senha gerada.','success');
+}
+async function permissaoExtraFront(id, matricula){
+  const modulo=prompt('Tela (módulo) para '+matricula+' — ex.: estoque, contas, crm, clientes:');
+  if(!modulo) return;
+  const acao=(prompt('Ação: liberar, bloquear ou remover?','liberar')||'').trim().toLowerCase();
+  if(!['liberar','bloquear','remover'].includes(acao)){ toast('Ação inválida — use liberar, bloquear ou remover.','error'); return; }
+  const r=await apiPOST('/api/v2/usuarios-padrao/permissao-extra',{funcionario_id:id,modulo:modulo.trim(),acao});
+  if(!r||!r.sucesso){ toast((r&&r.erro)||'Não foi possível alterar a permissão.','error'); return; }
+  toast(r.mensagem||'Permissão alterada.','success'); await carregarUsuariosPadrao();
+}
+
 let perfilPermissaoEditando=null;
 async function atualizarListaPerfisPermissao(){
   const el=document.getElementById('perfisPermissaoLista');if(!el)return;
