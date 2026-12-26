@@ -57,7 +57,8 @@ const MODULOS_LAVA_CAR = ['lav-clientes','lav-veiculos','lav-servicos','lav-agen
 const MODULOS_MECANICA = ['mec-clientes','mec-veiculos','mec-servicos','mec-agenda','mec-ordens','mec-pecas','mec-consumo','mec-fornecedores','mec-compras','mec-garantias','mec-revisoes','mec-assinaturas','mec-vendas','mec-comissoes','mec-area-cliente'];
 const MODULOS_RESORT = ['resort-unidades','resort-tarifas','resort-hospedes','resort-reservas','resort-governanca','resort-manutencao','resort-consumos','resort-eventos','resort-pacotes','resort-fidelidade','resort-vendas','resort-comissoes','resort-leads','resort-area-hospede'];
 const MODULOS_ESTACIONAMENTO = ['est-vagas','est-tarifas','est-clientes','est-veiculos','est-entrada-saida','est-patio','est-reservas','est-convenios','est-avarias','est-objetos','est-mensalidades','est-vendas','est-comissoes','est-leads','est-area-cliente'];
-const MODULOS_SEGMENTOS_NOVOS = [...MODULOS_ESTACIONAMENTO, ...MODULOS_RESORT, ...MODULOS_MECANICA, ...MODULOS_LAVA_CAR, ...MODULOS_LOJA_DEPARTAMENTOS, ...MODULOS_VENDEDORA, ...MODULOS_LOCADORA, ...MODULOS_VETERINARIA, ...MODULOS_EDUCACAO, ...MODULOS_IGREJAS, ...MODULOS_CONDOMINIOS, ...MODULOS_IMOBILIARIA, ...MODULOS_HOSPITAL, ...MODULOS_FARMACIA, ...MODULOS_VESTUARIO, ...MODULOS_ACOUGUE, ...MODULOS_MERCEARIA, ...MODULOS_PADARIA, ...MODULOS_RESTAURANTE, ...MODULOS_AUTOPECAS, ...MODULOS_PAPELARIA, ...MODULOS_ELETRONICOS, ...MODULOS_MOVEIS, ...MODULOS_PIZZARIA, ...MODULOS_GERAL, ...MODULOS_LOGISTICA_ARMAZENS];
+const MODULOS_FAST_FOOD = ['ff-cardapio','ff-pedidos','ff-drive-thru','ff-kds','ff-clientes','ff-cupons','ff-estoque','ff-ficha-tecnica','ff-entregadores','ff-delivery','ff-fidelidade','ff-vendas','ff-comissoes','ff-leads','ff-area-cliente'];
+const MODULOS_SEGMENTOS_NOVOS = [...MODULOS_FAST_FOOD, ...MODULOS_ESTACIONAMENTO, ...MODULOS_RESORT, ...MODULOS_MECANICA, ...MODULOS_LAVA_CAR, ...MODULOS_LOJA_DEPARTAMENTOS, ...MODULOS_VENDEDORA, ...MODULOS_LOCADORA, ...MODULOS_VETERINARIA, ...MODULOS_EDUCACAO, ...MODULOS_IGREJAS, ...MODULOS_CONDOMINIOS, ...MODULOS_IMOBILIARIA, ...MODULOS_HOSPITAL, ...MODULOS_FARMACIA, ...MODULOS_VESTUARIO, ...MODULOS_ACOUGUE, ...MODULOS_MERCEARIA, ...MODULOS_PADARIA, ...MODULOS_RESTAURANTE, ...MODULOS_AUTOPECAS, ...MODULOS_PAPELARIA, ...MODULOS_ELETRONICOS, ...MODULOS_MOVEIS, ...MODULOS_PIZZARIA, ...MODULOS_GERAL, ...MODULOS_LOGISTICA_ARMAZENS];
 const MODULOS_SEG_CORPORATIVA = ['seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto'];
 const MODULOS_POR_ROLE = {
   'diretor-escolar': [...MODULOS_EDUCACAO, 'estoque','compras','fornecedores','clientes','crm','agenda','eventos','patrimonio','relatorios','financeiro','contas','caixa','tesouraria','livro-diario','boletos','carteira-lca','funcionarios','cargos','ponto','folha-pagamento','recrutamento','configuracoes'],
@@ -114,6 +115,12 @@ const MODULOS_POR_ROLE = {
   'manobrista': ['est-vagas','est-veiculos','est-entrada-saida','est-patio','est-avarias','est-objetos','pdv-usuario','caixa','vendas','clientes','agenda','ponto-usuario'],
   'caixa-estacionamento': ['est-clientes','est-entrada-saida','est-patio','est-mensalidades','est-vendas','pdv-usuario','caixa','vendas','clientes','agenda','ponto-usuario'],
   'cliente-estacionamento': ['est-area-cliente'],
+  'gerente-fast-food': ['ff-cardapio','ff-pedidos','ff-drive-thru','ff-kds','ff-clientes','ff-cupons','ff-estoque','ff-ficha-tecnica','ff-entregadores','ff-delivery','ff-fidelidade','ff-vendas','ff-comissoes','ff-leads','caixa','pdv','vendas','estoque','compras','fornecedores','clientes','crm','clientes-crm','crm_leads','agenda','patrimonio','relatorios','contas','financeiro','ponto'],
+  'atendente-drive-thru': ['ff-cardapio','ff-pedidos','ff-drive-thru','ff-clientes','ff-cupons','ff-delivery','ff-fidelidade','ff-vendas','ff-leads','pdv-usuario','caixa','vendas','clientes','agenda','ponto-usuario'],
+  'operador-cozinha': ['ff-cardapio','ff-pedidos','ff-drive-thru','ff-kds','ff-estoque','ff-ficha-tecnica','pdv-usuario','caixa','vendas','clientes','agenda','ponto-usuario'],
+  'caixa-fast-food': ['ff-cardapio','ff-pedidos','ff-clientes','ff-cupons','ff-fidelidade','ff-vendas','pdv-usuario','caixa','vendas','clientes','agenda','ponto-usuario'],
+  'entregador-fast-food': ['ff-pedidos','ff-entregadores','ff-delivery','pdv-usuario','caixa','vendas','clientes','agenda','ponto-usuario'],
+  'cliente-fast-food': ['ff-area-cliente'],
   'corretor-credito-imobiliario': [...MODULOS_IMOBILIARIA, 'corretores','clientes','crm','clientes-crm','crm_leads','contas','financeiro','agenda','ponto-usuario'],
   'analista-credito-imobiliario': ['imob-cci-clientes','imob-cci-bancos','imob-cci-simulacao','imob-cci-esteira','imob-cci-documentos','imob-cci-franq','imob-cci-simuladores','agenda','ponto-usuario'],
   'cliente-credito-imobiliario': ['imob-cci-area-cliente'],
@@ -340,6 +347,8 @@ const ROTAS_PUBLICAS = [
   { metodo: 'POST', re: /^\/api\/v2\/resort\/reserva-site$/ },
   // Solicitacao do site (Estacionamento): lead so com LGPD no handler.
   { metodo: 'POST', re: /^\/api\/v2\/estacionamento\/reserva-site$/ },
+  // Solicitacao do site (Fast Food Drive-Thru): lead so com LGPD no handler.
+  { metodo: 'POST', re: /^\/api\/v2\/fast-food\/pedido-site$/ },
   { metodo: 'POST', re: /^\/api\/site\/acesso$/ },
   // Rastreio de acessos do site (visita, carrinho, cadastro, pedido).
   { metodo: 'POST', re: /^\/api\/site\/evento$/ },

@@ -1587,6 +1587,7 @@ const ROTAS_LOJA_PUBLICA = [
   /^POST \/api\/v2\/credito-imobiliario\/simuladores\/site$/,
   /^POST \/api\/v2\/resort\/reserva-site$/,
   /^POST \/api\/v2\/estacionamento\/reserva-site$/,
+  /^POST \/api\/v2\/fast-food\/pedido-site$/,
   /^POST \/api\/v2\/infinitepay\/checkout-site$/,
   /^POST \/api\/site\/cliente$/,
   /^POST \/api\/site\/acesso$/,
@@ -6970,6 +6971,14 @@ const CARGOS_SEGMENTOS_NOVOS = {
     { nome: 'Manobrista', salario_base: 2300, role: 'manobrista', nivel_permissao: 2 },
     { nome: 'Caixa do estacionamento', salario_base: 2500, role: 'caixa-estacionamento', nivel_permissao: 3 },
     { nome: 'Cliente do estacionamento', salario_base: 0, role: 'cliente-estacionamento', nivel_permissao: 1 }
+  ],
+  fast_food: [
+    { nome: 'Gerente do fast food', salario_base: 6500, role: 'gerente-fast-food', nivel_permissao: 5 },
+    { nome: 'Atendente drive-thru', salario_base: 2600, role: 'atendente-drive-thru', nivel_permissao: 3 },
+    { nome: 'Operador de cozinha (KDS)', salario_base: 2700, role: 'operador-cozinha', nivel_permissao: 3 },
+    { nome: 'Caixa do fast food', salario_base: 2500, role: 'caixa-fast-food', nivel_permissao: 3 },
+    { nome: 'Entregador', salario_base: 2400, role: 'entregador-fast-food', nivel_permissao: 2 },
+    { nome: 'Cliente do fast food', salario_base: 0, role: 'cliente-fast-food', nivel_permissao: 1 }
   ],
   logistica_armazens: [
     { nome: 'Gerente de logística', salario_base: 5500, role: 'gerente', nivel_permissao: 5 },
@@ -15624,11 +15633,12 @@ const SEGMENTOS_NOVOS_COLECOES = {
   mecanica: ['clientes_mec','veiculos_mec','servicos_mec','agenda_mec','ordens_mec','pecas_mec','consumos_mec','fornecedores_mec','compras_mec','garantias_mec','revisoes_mec','assinaturas_mec','vendas_mec','comissoes_mec'],
   resort: ['unidades_resort','tarifas_resort','hospedes_resort','reservas_resort','governanca_resort','manutencao_resort','consumos_resort','eventos_resort','pacotes_resort','fidelidade_resort','vendas_resort','comissoes_resort','leads_resort'],
   estacionamento: ['vagas_est','tarifas_est','clientes_est','veiculos_est','tickets_est','reservas_est','convenios_est','avarias_est','objetos_est','mensalidades_est','vendas_est','comissoes_est','leads_est'],
+  fast_food: ['cardapio_ff','pedidos_ff','clientes_ff','cupons_ff','insumos_ff','ficha_ff','entregadores_ff','entregas_ff','fidelidade_ff','vendas_ff','comissoes_ff','leads_ff'],
   educacao: ['configuracao_escola','alunos','responsaveis','matriculas','turmas','grade_horarios','calendario_eventos','documentos_secretaria','ocorrencias','diario_classe','frequencias','notas','comunicados','conteudos_tarefas','biblioteca_acervo','biblioteca_emprestimos','orientacao_acompanhamentos','laboratorios','reservas_laboratorio','aulas_diferenciadas','merenda_cardapios','transporte_rotas','transporte_embarques','mensalidades','bolsas_descontos','prestacao_contas','agenda_infantil','censo_escolar'],
   logistica_armazens: ['armazem_seco', 'frio_sensivel', 'regulatorio_sanitario', 'transporte_regulatorio', 'simulacoes_armazenamento', 'simulacoes_frete', 'tipos_cobranca_movimentacao', 'cobrancas_movimentacao', 'conferencias_estoque', 'inventarios_estoque', 'etiquetas_entrada', 'notas_movimentacao', 'conferencias_saida', 'faturamentos_cliente']
 };
 /* Prefixo dos modulos tipicos por segmento (liberacao do master vale). */
-const PREFIXO_MODULOS_SEGMENTO = { igrejas: 'ig-', condominios: 'cond-', imobiliaria: 'imob-', hospital: 'hosp-', farmacia: 'far-', vestuario: 'ves-', acougue: 'aco-', mercearia: 'mer-', padaria: 'pad-', restaurante: 'res-', autopecas: 'aut-', papelaria: 'pap-', eletronicos: 'ele-', moveis: 'mov-', pizzaria: 'piz-', geral: 'ger-', logistica_armazens: 'logarm-', educacao: 'edu-', veterinaria: 'vet-', locadora_veiculos: 'locv-', vendedora_veiculos: 'vendv-', loja_departamentos: 'ldep-', lava_car: 'lav-', mecanica: 'mec-', resort: 'resort-' , estacionamento: 'est-' };
+const PREFIXO_MODULOS_SEGMENTO = { igrejas: 'ig-', condominios: 'cond-', imobiliaria: 'imob-', hospital: 'hosp-', farmacia: 'far-', vestuario: 'ves-', acougue: 'aco-', mercearia: 'mer-', padaria: 'pad-', restaurante: 'res-', autopecas: 'aut-', papelaria: 'pap-', eletronicos: 'ele-', moveis: 'mov-', pizzaria: 'piz-', geral: 'ger-', logistica_armazens: 'logarm-', educacao: 'edu-', veterinaria: 'vet-', locadora_veiculos: 'locv-', vendedora_veiculos: 'vendv-', loja_departamentos: 'ldep-', lava_car: 'lav-', mecanica: 'mec-', resort: 'resort-' , estacionamento: 'est-' , fast_food: 'ff-' };
 function lerSegmentoNovo(segmento, empresaId) {
   const dados = lerJSONConfig('segmento_' + segmento, {}, empresaId);
   const saida = {};
@@ -17102,6 +17112,7 @@ app.get('/api/segmentos-novos/:segmento', (req, res) => {
   if (segmento === 'mecanica') return res.status(400).json({ sucesso: false, erro: 'Mecânica usa a camada nova: /api/v2/mecanica.' });
   if (segmento === 'resort') return res.status(400).json({ sucesso: false, erro: 'Resort usa a camada nova: /api/v2/resort.' });
   if (segmento === 'estacionamento') return res.status(400).json({ sucesso: false, erro: 'Estacionamento usa a camada nova: /api/v2/estacionamento.' });
+  if (segmento === 'fast_food') return res.status(400).json({ sucesso: false, erro: 'Fast Food Drive-Thru usa a camada nova: /api/v2/fast-food.' });
   if (!exigirSegmentoNovo(req, res, segmento)) return;
   const dadosLidos = lerSegmentoNovo(segmento, empresaIdDe(req));
   const dadosSaida = segmento === 'logistica_armazens' ? filtrarDadosLogistica(req, dadosLidos)
@@ -17127,6 +17138,7 @@ app.post('/api/segmentos-novos/:segmento/salvar', (req, res) => {
   if (segmento === 'mecanica') return res.status(400).json({ sucesso: false, erro: 'Mecânica usa a camada nova: /api/v2/mecanica/salvar.' });
   if (segmento === 'resort') return res.status(400).json({ sucesso: false, erro: 'Resort usa a camada nova: /api/v2/resort/salvar.' });
   if (segmento === 'estacionamento') return res.status(400).json({ sucesso: false, erro: 'Estacionamento usa a camada nova: /api/v2/estacionamento/salvar.' });
+  if (segmento === 'fast_food') return res.status(400).json({ sucesso: false, erro: 'Fast Food Drive-Thru usa a camada nova: /api/v2/fast-food/salvar.' });
   if (!exigirSegmentoNovo(req, res, segmento)) return;
   if (!confirmarSenhaDaSessao(req, res)) return;
   const b = (req.body && typeof req.body === 'object') ? req.body : {};
@@ -17202,6 +17214,7 @@ app.post('/api/segmentos-novos/:segmento/excluir', (req, res) => {
   if (segmento === 'mecanica') return res.status(400).json({ sucesso: false, erro: 'Mecânica usa a camada nova: /api/v2/mecanica/excluir.' });
   if (segmento === 'resort') return res.status(400).json({ sucesso: false, erro: 'Resort usa a camada nova: /api/v2/resort/excluir.' });
   if (segmento === 'estacionamento') return res.status(400).json({ sucesso: false, erro: 'Estacionamento usa a camada nova: /api/v2/estacionamento/excluir.' });
+  if (segmento === 'fast_food') return res.status(400).json({ sucesso: false, erro: 'Fast Food Drive-Thru usa a camada nova: /api/v2/fast-food/excluir.' });
   if (!exigirSegmentoNovo(req, res, segmento)) return;
   if (!confirmarSenhaDaSessao(req, res)) return;
   const b = (req.body && typeof req.body === 'object') ? req.body : {};
@@ -25555,6 +25568,7 @@ const DESCRICAO_SITE_SEGMENTO = {
   mecanica: 'Oficina mecânica: diagnóstico, orçamento aprovado, garantia e revisão do seu veículo.',
   resort: 'Resort 5 estrelas: suítes, villas, spa, gastronomia e experiências.',
   estacionamento: 'Estacionamento: vagas para carro e moto, mensalistas, convênios e validação.',
+  fast_food: 'Fast food com drive-thru: lanches, combos, adicionais e delivery.',
   locadora_veiculos: 'Aluguel de veículos com reserva, contrato e vistoria.',
   vendedora_veiculos: 'Veículos seminovos e novos, test drive e financiamento.'
 };
@@ -27907,7 +27921,7 @@ app.post('/api/pedidos-financeiro/criar', verificarEstado, (req, res) => {
 // por tipo igual a tela de origem (servidor barra, menu nao basta),
 // consultar por periodo/filtros e imprimir ABNT no front com o
 // helper comum. Sem dado real = vazio honesto, nunca numero inventado.
-const SEGMENTOS_ALIMENTACAO_REL = ['acougue', 'mercearia', 'padaria', 'restaurante', 'pizzaria'];
+const SEGMENTOS_ALIMENTACAO_REL = ['acougue', 'mercearia', 'padaria', 'restaurante', 'pizzaria', 'fast_food'];
 function papelRelatorio(req){ return String((req.usuario && (req.usuario.role || req.usuario.cargo)) || '').trim().toLowerCase(); }
 function podeRelatorioGrupo(req, grupo){
   const u = req.usuario || {};
@@ -29106,11 +29120,12 @@ const SEGMENTOS_EMPRESA = {
   mecanica: 'Mecânica (oficina)',
   resort: 'Resort 5 estrelas (hotelaria)',
   estacionamento: 'Estacionamento (vagas, mensalistas e convênios)',
+  fast_food: 'Fast Food com drive-thru (lanches, combos e delivery)',
   locadora_veiculos: 'Locadora de veículos',
   vendedora_veiculos: 'Vendedora de veículos (loja)',
   geral: 'Comércio em Geral'
 };
-const SEGMENTOS_ALIMENTACAO = ['acougue', 'mercearia', 'padaria', 'restaurante', 'pizzaria'];
+const SEGMENTOS_ALIMENTACAO = ['acougue', 'mercearia', 'padaria', 'restaurante', 'pizzaria', 'fast_food'];
 // ===== PRIMEIRO ACESSO (2026-12-15): segmento -> módulos -> faixa =====
 // Se o segmento não foi escolhido no criar-conta, o ADM escolhe ao
 // entrar; depois escolhe os módulos que vai utilizar (do mapa do
@@ -29148,6 +29163,7 @@ const MODULOS_EXTRAS_PRIMEIRO_ACESSO = {
   mecanica: [...['mec-clientes','mec-veiculos','mec-servicos','mec-agenda','mec-ordens','mec-pecas','mec-consumo','mec-fornecedores','mec-compras','mec-garantias','mec-revisoes','mec-assinaturas','mec-vendas','mec-comissoes'],'caixa','pdv','vendas','estoque','compras','fornecedores','clientes','crm','clientes-crm','crm_leads','agenda','patrimonio'],
   resort: [...['resort-unidades','resort-tarifas','resort-hospedes','resort-reservas','resort-governanca','resort-manutencao','resort-consumos','resort-eventos','resort-pacotes','resort-fidelidade','resort-vendas','resort-comissoes','resort-leads'],'caixa','pdv','vendas','estoque','compras','fornecedores','clientes','crm','clientes-crm','crm_leads','agenda','patrimonio'],
   estacionamento: [...['est-vagas','est-tarifas','est-clientes','est-veiculos','est-entrada-saida','est-patio','est-reservas','est-convenios','est-avarias','est-objetos','est-mensalidades','est-vendas','est-comissoes','est-leads'],'caixa','pdv','vendas','estoque','compras','fornecedores','clientes','crm','clientes-crm','crm_leads','agenda','patrimonio'],
+  fast_food: [...['ff-cardapio','ff-pedidos','ff-drive-thru','ff-kds','ff-clientes','ff-cupons','ff-estoque','ff-ficha-tecnica','ff-entregadores','ff-delivery','ff-fidelidade','ff-vendas','ff-comissoes','ff-leads'],'caixa','pdv','vendas','estoque','compras','fornecedores','clientes','crm','clientes-crm','crm_leads','agenda','patrimonio'],
   geral: ['ger-servicos', 'ger-encomendas']
 };
 const FAIXAS_FUNCIONARIOS_PRIMEIRO_ACESSO = ['1-2', '3-5', '6-500', 'mais-500'];
@@ -29191,6 +29207,7 @@ const MODULOS_PADRAO_SEGMENTO_SRV = {
   mecanica:[..._COMERCIO_SRV,...['mec-clientes','mec-veiculos','mec-servicos','mec-agenda','mec-ordens','mec-pecas','mec-consumo','mec-fornecedores','mec-compras','mec-garantias','mec-revisoes','mec-assinaturas','mec-vendas','mec-comissoes']],
   resort:[..._COMERCIO_SRV,...['resort-unidades','resort-tarifas','resort-hospedes','resort-reservas','resort-governanca','resort-manutencao','resort-consumos','resort-eventos','resort-pacotes','resort-fidelidade','resort-vendas','resort-comissoes','resort-leads']],
   estacionamento:[..._COMERCIO_SRV,...['est-vagas','est-tarifas','est-clientes','est-veiculos','est-entrada-saida','est-patio','est-reservas','est-convenios','est-avarias','est-objetos','est-mensalidades','est-vendas','est-comissoes','est-leads']],
+  fast_food:[..._COMERCIO_SRV,...['ff-cardapio','ff-pedidos','ff-drive-thru','ff-kds','ff-clientes','ff-cupons','ff-estoque','ff-ficha-tecnica','ff-entregadores','ff-delivery','ff-fidelidade','ff-vendas','ff-comissoes','ff-leads']],
   geral:[..._COMERCIO_SRV,'ger-servicos','ger-encomendas']
 };
 /* Universais (regra do dono 2026-12-17): site/loja, bot e IA TODOS
@@ -29242,9 +29259,10 @@ const MODULOS_TIPICOS_SEGMENTO_SRV = {
   mecanica: ['mec-clientes','mec-veiculos','mec-servicos','mec-agenda','mec-ordens','mec-pecas','mec-consumo','mec-fornecedores','mec-compras','mec-garantias','mec-revisoes','mec-assinaturas','mec-vendas','mec-comissoes'],
   resort: ['resort-unidades','resort-tarifas','resort-hospedes','resort-reservas','resort-governanca','resort-manutencao','resort-consumos','resort-eventos','resort-pacotes','resort-fidelidade','resort-vendas','resort-comissoes','resort-leads'],
   estacionamento: ['est-vagas','est-tarifas','est-clientes','est-veiculos','est-entrada-saida','est-patio','est-reservas','est-convenios','est-avarias','est-objetos','est-mensalidades','est-vendas','est-comissoes','est-leads'],
+  fast_food: ['ff-cardapio','ff-pedidos','ff-drive-thru','ff-kds','ff-clientes','ff-cupons','ff-estoque','ff-ficha-tecnica','ff-entregadores','ff-delivery','ff-fidelidade','ff-vendas','ff-comissoes','ff-leads'],
   logistica_armazens: ['logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida','logarm-faturamento-cliente']
 };
-const SEGMENTOS_ALIMENTACAO_SRV = ['acougue', 'mercearia', 'padaria', 'restaurante', 'pizzaria'];
+const SEGMENTOS_ALIMENTACAO_SRV = ['acougue', 'mercearia', 'padaria', 'restaurante', 'pizzaria', 'fast_food'];
 function comModulosTipicosDoSegmento(modulos, segmento){
   const seg = String(segmento || '').trim();
   const tipicos = MODULOS_TIPICOS_SEGMENTO_SRV[seg] || [];
@@ -29257,7 +29275,7 @@ function comModulosTipicosDoSegmento(modulos, segmento){
    selecao/permissao antiga nao ressuscita modulo de outro segmento.
    Padaria nunca mostra papelaria. Empresa 1 e sem segmento: como hoje.
    Liberacao explicita do master continua valendo. */
-const PREFIXOS_SEGMENTO_SRV = { igrejas:'ig-', condominios:'cond-', imobiliaria:'imob-', hospital:'hosp-', farmacia:'far-', vestuario:'ves-', acougue:'aco-', mercearia:'mer-', padaria:'pad-', restaurante:'res-', autopecas:'aut-', papelaria:'pap-', eletronicos:'ele-', moveis:'mov-', pizzaria:'piz-', geral:'ger-', seguranca_corporativa:'seg-', logistica_armazens:'logarm-', educacao:'edu-', veterinaria:'vet-', locadora_veiculos:'locv-', vendedora_veiculos:'vendv-', loja_departamentos:'ldep-', lava_car:'lav-', mecanica:'mec-', resort:'resort-' , estacionamento:'est-' };
+const PREFIXOS_SEGMENTO_SRV = { igrejas:'ig-', condominios:'cond-', imobiliaria:'imob-', hospital:'hosp-', farmacia:'far-', vestuario:'ves-', acougue:'aco-', mercearia:'mer-', padaria:'pad-', restaurante:'res-', autopecas:'aut-', papelaria:'pap-', eletronicos:'ele-', moveis:'mov-', pizzaria:'piz-', geral:'ger-', seguranca_corporativa:'seg-', logistica_armazens:'logarm-', educacao:'edu-', veterinaria:'vet-', locadora_veiculos:'locv-', vendedora_veiculos:'vendv-', loja_departamentos:'ldep-', lava_car:'lav-', mecanica:'mec-', resort:'resort-' , estacionamento:'est-' , fast_food:'ff-' };
 function moduloDeOutroSegmento(modulo, segmento){
   const m=String(modulo||'').trim(), seg=String(segmento||'').trim();
   if(!m||!seg) return false;
