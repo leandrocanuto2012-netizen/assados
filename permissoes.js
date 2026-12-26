@@ -62,7 +62,8 @@ const MODULOS_MOTEL = ['motel-suites','motel-tarifas','motel-clientes','motel-re
 const MODULOS_ACADEMIA = ['acad-alunos','acad-planos','acad-matriculas','acad-mensalidades','acad-aulas','acad-professores','acad-treinos','acad-avaliacoes','acad-presencas','acad-fidelidade','acad-vendas','acad-comissoes','acad-leads','acad-area-aluno'];
 const MODULOS_POSTO = ['posto-clientes','posto-tanques','posto-bombas','posto-bicos','posto-precos','posto-abastecimentos','posto-servicos','posto-conveniencia','posto-vendas','posto-convenios','posto-afericoes','posto-perdas','posto-medicoes','posto-turnos','posto-faturamentos','posto-fidelidade','posto-comissoes','posto-leads','posto-area-cliente'];
 const MODULOS_PETSHOP = ['pet-tutores','pet-pets','pet-produtos','pet-fornecedores','pet-compras','pet-servicos','pet-profissionais','pet-agenda','pet-creche-hotel','pet-adestramento','pet-taxi','pet-assinaturas','pet-vacinas','pet-fidelidade','pet-vendas','pet-comissoes','pet-leads','pet-area-tutor'];
-const MODULOS_SEGMENTOS_NOVOS = [...MODULOS_PETSHOP, ...MODULOS_POSTO, ...MODULOS_MOTEL, ...MODULOS_FAST_FOOD, ...MODULOS_ESTACIONAMENTO, ...MODULOS_RESORT, ...MODULOS_MECANICA, ...MODULOS_LAVA_CAR, ...MODULOS_LOJA_DEPARTAMENTOS, ...MODULOS_VENDEDORA, ...MODULOS_LOCADORA, ...MODULOS_VETERINARIA, ...MODULOS_EDUCACAO, ...MODULOS_IGREJAS, ...MODULOS_CONDOMINIOS, ...MODULOS_IMOBILIARIA, ...MODULOS_HOSPITAL, ...MODULOS_FARMACIA, ...MODULOS_VESTUARIO, ...MODULOS_ACOUGUE, ...MODULOS_MERCEARIA, ...MODULOS_PADARIA, ...MODULOS_RESTAURANTE, ...MODULOS_AUTOPECAS, ...MODULOS_PAPELARIA, ...MODULOS_ELETRONICOS, ...MODULOS_MOVEIS, ...MODULOS_PIZZARIA, ...MODULOS_GERAL, ...MODULOS_LOGISTICA_ARMAZENS];
+const MODULOS_SORVETERIA = ['sorv-clientes','sorv-sabores','sorv-cardapio','sorv-adicionais','sorv-insumos','sorv-fornecedores','sorv-compras','sorv-receitas','sorv-producao','sorv-pedidos','sorv-entregadores','sorv-taxas-delivery','sorv-encomendas','sorv-assinaturas','sorv-fidelidade','sorv-cupons','sorv-vendas','sorv-comissoes','sorv-temperaturas','sorv-leads','sorv-area-cliente'];
+const MODULOS_SEGMENTOS_NOVOS = [...MODULOS_SORVETERIA, ...MODULOS_PETSHOP, ...MODULOS_POSTO, ...MODULOS_MOTEL, ...MODULOS_FAST_FOOD, ...MODULOS_ESTACIONAMENTO, ...MODULOS_RESORT, ...MODULOS_MECANICA, ...MODULOS_LAVA_CAR, ...MODULOS_LOJA_DEPARTAMENTOS, ...MODULOS_VENDEDORA, ...MODULOS_LOCADORA, ...MODULOS_VETERINARIA, ...MODULOS_EDUCACAO, ...MODULOS_IGREJAS, ...MODULOS_CONDOMINIOS, ...MODULOS_IMOBILIARIA, ...MODULOS_HOSPITAL, ...MODULOS_FARMACIA, ...MODULOS_VESTUARIO, ...MODULOS_ACOUGUE, ...MODULOS_MERCEARIA, ...MODULOS_PADARIA, ...MODULOS_RESTAURANTE, ...MODULOS_AUTOPECAS, ...MODULOS_PAPELARIA, ...MODULOS_ELETRONICOS, ...MODULOS_MOVEIS, ...MODULOS_PIZZARIA, ...MODULOS_GERAL, ...MODULOS_LOGISTICA_ARMAZENS];
 const MODULOS_SEG_CORPORATIVA = ['seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto'];
 // Modulos especificos de cada segmento (2026-12-26, vazamento achado
 // pelo Leandro): financeiro/gerente genericos recebiam TODOS os
@@ -81,7 +82,7 @@ const MODULOS_POR_SEGMENTO = {
   vendedora_veiculos: MODULOS_VENDEDORA, loja_departamentos: MODULOS_LOJA_DEPARTAMENTOS,
   lava_car: MODULOS_LAVA_CAR, mecanica: MODULOS_MECANICA, resort: MODULOS_RESORT,
   estacionamento: MODULOS_ESTACIONAMENTO, fast_food: MODULOS_FAST_FOOD,
-  motel: MODULOS_MOTEL, academia: MODULOS_ACADEMIA, posto_combustivel: MODULOS_POSTO, petshop: MODULOS_PETSHOP, geral: MODULOS_GERAL
+  motel: MODULOS_MOTEL, academia: MODULOS_ACADEMIA, posto_combustivel: MODULOS_POSTO, petshop: MODULOS_PETSHOP, sorveteria: MODULOS_SORVETERIA, geral: MODULOS_GERAL
 };
 const TODOS_MODULOS_SEGMENTO = new Set(Object.values(MODULOS_POR_SEGMENTO).flat());
 // Financeiro acompanha so o financeiro do proprio segmento (venda,
@@ -100,6 +101,7 @@ const MODULOS_FINANCEIRO_SEGMENTO = {
   academia: ['acad-vendas', 'acad-comissoes', 'acad-mensalidades'],
   posto_combustivel: ['posto-vendas', 'posto-comissoes', 'posto-faturamentos', 'posto-precos', 'posto-convenios'],
   petshop: ['pet-vendas', 'pet-comissoes', 'pet-assinaturas', 'pet-compras'],
+  sorveteria: ['sorv-vendas', 'sorv-comissoes', 'sorv-assinaturas', 'sorv-encomendas', 'sorv-compras', 'sorv-pedidos'],
   imobiliaria: ['imob-alugueis', 'imob-comissoes', 'imob-contratos', 'imob-cci-comissao'],
   igrejas: ['ig-dizimos'],
   condominios: ['cond-taxas', 'cond-contratos'],
@@ -196,6 +198,14 @@ const MODULOS_POR_ROLE = {
   'caixa-petshop': ['pet-vendas','pet-assinaturas','pet-fidelidade','pet-tutores','pet-pets','pet-agenda','pet-produtos','pdv-usuario','caixa','vendas','clientes','ponto-usuario'],
   'estoquista-petshop': ['pet-produtos','pet-fornecedores','pet-compras','estoque','compras','fornecedores','ponto-usuario'],
   'tutor-petshop': ['pet-area-tutor'],
+  'gerente-sorveteria': [...MODULOS_SORVETERIA, 'caixa','pdv','vendas','estoque','compras','fornecedores','clientes','crm','clientes-crm','crm_leads','agenda','patrimonio','relatorios','contas','financeiro','ifood','comandas','ponto'],
+  'atendente-sorveteria': ['sorv-clientes','sorv-sabores','sorv-cardapio','sorv-adicionais','sorv-pedidos','sorv-encomendas','sorv-assinaturas','sorv-fidelidade','sorv-cupons','sorv-vendas','sorv-leads','sorv-temperaturas','pdv-usuario','caixa','vendas','comandas','clientes','agenda','ponto-usuario'],
+  sorveteiro: ['sorv-sabores','sorv-cardapio','sorv-receitas','sorv-producao','sorv-pedidos','sorv-temperaturas','estoque','ponto-usuario'],
+  'producao-sorveteria': ['sorv-sabores','sorv-insumos','sorv-receitas','sorv-producao','sorv-temperaturas','estoque','ponto-usuario'],
+  'caixa-sorveteria': ['sorv-clientes','sorv-cardapio','sorv-pedidos','sorv-encomendas','sorv-assinaturas','sorv-fidelidade','sorv-cupons','sorv-vendas','pdv-usuario','caixa','vendas','comandas','clientes','ponto-usuario'],
+  'entregador-sorveteria': ['sorv-pedidos','sorv-entregadores','sorv-taxas-delivery','ponto-usuario'],
+  'estoquista-sorveteria': ['sorv-sabores','sorv-adicionais','sorv-insumos','sorv-fornecedores','sorv-compras','sorv-temperaturas','estoque','compras','fornecedores','ponto-usuario'],
+  'cliente-sorveteria': ['sorv-area-cliente'],
   'gerente-estacionamento': ['est-vagas','est-tarifas','est-clientes','est-veiculos','est-entrada-saida','est-patio','est-reservas','est-convenios','est-avarias','est-objetos','est-mensalidades','est-vendas','est-comissoes','est-leads','caixa','pdv','vendas','estoque','compras','fornecedores','clientes','crm','clientes-crm','crm_leads','agenda','patrimonio','relatorios','contas','financeiro','ponto'],
   'operador-estacionamento': ['est-vagas','est-tarifas','est-clientes','est-veiculos','est-entrada-saida','est-patio','est-reservas','est-convenios','est-avarias','est-objetos','est-mensalidades','est-vendas','est-leads','pdv-usuario','caixa','vendas','clientes','agenda','ponto-usuario'],
   'manobrista': ['est-vagas','est-veiculos','est-entrada-saida','est-patio','est-avarias','est-objetos','pdv-usuario','caixa','vendas','clientes','agenda','ponto-usuario'],
@@ -479,6 +489,7 @@ const ROTAS_PUBLICAS = [
   { metodo: 'POST', re: /^\/api\/v2\/academia\/aula-experimental-site$/ },
   { metodo: 'POST', re: /^\/api\/v2\/posto\/solicitacao-site$/ },
   { metodo: 'POST', re: /^\/api\/v2\/petshop\/solicitacao-site$/ },
+  { metodo: 'POST', re: /^\/api\/v2\/sorveteria\/solicitacao-site$/ },
   { metodo: 'POST', re: /^\/api\/site\/acesso$/ },
   // Rastreio de acessos do site (visita, carrinho, cadastro, pedido).
   { metodo: 'POST', re: /^\/api\/site\/evento$/ },

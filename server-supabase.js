@@ -1612,6 +1612,7 @@ const ROTAS_LOJA_PUBLICA = [
   /^POST \/api\/v2\/academia\/aula-experimental-site$/,
   /^POST \/api\/v2\/posto\/solicitacao-site$/,
   /^POST \/api\/v2\/petshop\/solicitacao-site$/,
+  /^POST \/api\/v2\/sorveteria\/solicitacao-site$/,
   /^POST \/api\/v2\/infinitepay\/checkout-site$/,
   /^POST \/api\/site\/cliente$/,
   /^POST \/api\/site\/acesso$/,
@@ -4759,7 +4760,11 @@ function ehLivreHorarioAcesso(usuario) {
     /* Petshop: area do tutor no site fora do horario comercial
        (tutor ve pets/agenda/assinatura a noite). Dado filtrado
        so dele e somente leitura. */
-    || papel === 'tutor-petshop';
+    || papel === 'tutor-petshop'
+    /* Sorveteria: area do cliente no site fora do horario comercial
+       (cliente ve pedidos/clube/encomenda a noite). Dado filtrado
+       so dele e somente leitura. */
+    || papel === 'cliente-sorveteria';
 }
 // Exceção do ADM (individual ou em massa): escopo matricula/cargo/
 // unidade/todos; tipo unica (data específica), recorrente (dias da
@@ -7056,6 +7061,16 @@ const CARGOS_SEGMENTOS_NOVOS = {
     { nome: 'Caixa do petshop', salario_base: 2200, role: 'caixa-petshop', nivel_permissao: 3 },
     { nome: 'Estoquista do petshop', salario_base: 2200, role: 'estoquista-petshop', nivel_permissao: 2 },
     { nome: 'Tutor(a) do pet (petshop)', salario_base: 0, role: 'tutor-petshop', nivel_permissao: 1 }
+  ],
+  sorveteria: [
+    { nome: 'Gerente da sorveteria', salario_base: 5500, role: 'gerente-sorveteria', nivel_permissao: 5 },
+    { nome: 'Atendente da sorveteria', salario_base: 2200, role: 'atendente-sorveteria', nivel_permissao: 3 },
+    { nome: 'Sorveteiro(a)', salario_base: 2600, role: 'sorveteiro', nivel_permissao: 3 },
+    { nome: 'Produção da sorveteria', salario_base: 2400, role: 'producao-sorveteria', nivel_permissao: 2 },
+    { nome: 'Caixa da sorveteria', salario_base: 2200, role: 'caixa-sorveteria', nivel_permissao: 3 },
+    { nome: 'Entregador da sorveteria', salario_base: 2200, role: 'entregador-sorveteria', nivel_permissao: 2 },
+    { nome: 'Estoquista da sorveteria', salario_base: 2200, role: 'estoquista-sorveteria', nivel_permissao: 2 },
+    { nome: 'Cliente da sorveteria', salario_base: 0, role: 'cliente-sorveteria', nivel_permissao: 1 }
   ],
   estacionamento: [
     { nome: 'Gerente do estacionamento', salario_base: 6000, role: 'gerente-estacionamento', nivel_permissao: 5 },
@@ -15804,11 +15819,12 @@ const SEGMENTOS_NOVOS_COLECOES = {
   academia: ['alunos_acad','planos_acad','matriculas_acad','mensalidades_acad','aulas_acad','professores_acad','treinos_acad','avaliacoes_acad','presencas_acad','fidelidade_acad','vendas_acad','comissoes_acad','leads_acad'],
   posto_combustivel: ['clientes_posto','tanques_posto','bombas_posto','bicos_posto','precos_posto','abastecimentos_posto','servicos_posto','produtos_conveniencia_posto','vendas_posto','convenios_posto','afericoes_posto','perdas_posto','medicoes_posto','turnos_posto','faturamentos_posto','fidelidade_posto','comissoes_posto','leads_posto'],
   petshop: ['tutores_pet','pets_pet','produtos_pet','fornecedores_pet','compras_pet','servicos_pet','profissionais_pet','agenda_pet','creche_hotel_pet','adestramento_pet','taxi_pet','assinaturas_pet','vacinas_pet','fidelidade_pet','vendas_pet','comissoes_pet','leads_pet'],
+  sorveteria: ['clientes_sorv','sabores_sorv','cardapio_sorv','adicionais_sorv','insumos_sorv','fornecedores_sorv','compras_sorv','receitas_sorv','producao_sorv','pedidos_sorv','entregadores_sorv','taxas_delivery_sorv','encomendas_sorv','assinaturas_sorv','fidelidade_sorv','cupons_sorv','vendas_sorv','comissoes_sorv','temperaturas_sorv','leads_sorv'],
   educacao: ['configuracao_escola','alunos','responsaveis','matriculas','turmas','grade_horarios','calendario_eventos','documentos_secretaria','ocorrencias','diario_classe','frequencias','notas','comunicados','conteudos_tarefas','biblioteca_acervo','biblioteca_emprestimos','orientacao_acompanhamentos','laboratorios','reservas_laboratorio','aulas_diferenciadas','merenda_cardapios','transporte_rotas','transporte_embarques','mensalidades','bolsas_descontos','prestacao_contas','agenda_infantil','censo_escolar'],
   logistica_armazens: ['armazem_seco', 'frio_sensivel', 'regulatorio_sanitario', 'transporte_regulatorio', 'simulacoes_armazenamento', 'simulacoes_frete', 'tipos_cobranca_movimentacao', 'cobrancas_movimentacao', 'conferencias_estoque', 'inventarios_estoque', 'etiquetas_entrada', 'notas_movimentacao', 'conferencias_saida', 'faturamentos_cliente']
 };
 /* Prefixo dos modulos tipicos por segmento (liberacao do master vale). */
-const PREFIXO_MODULOS_SEGMENTO = { igrejas: 'ig-', condominios: 'cond-', imobiliaria: 'imob-', hospital: 'hosp-', farmacia: 'far-', vestuario: 'ves-', acougue: 'aco-', mercearia: 'mer-', padaria: 'pad-', restaurante: 'res-', autopecas: 'aut-', papelaria: 'pap-', eletronicos: 'ele-', moveis: 'mov-', pizzaria: 'piz-', geral: 'ger-', logistica_armazens: 'logarm-', educacao: 'edu-', veterinaria: 'vet-', locadora_veiculos: 'locv-', vendedora_veiculos: 'vendv-', loja_departamentos: 'ldep-', lava_car: 'lav-', mecanica: 'mec-', resort: 'resort-' , estacionamento: 'est-' , fast_food: 'ff-' , motel: 'motel-', academia: 'acad-', posto_combustivel: 'posto-', petshop: 'pet-' };
+const PREFIXO_MODULOS_SEGMENTO = { igrejas: 'ig-', condominios: 'cond-', imobiliaria: 'imob-', hospital: 'hosp-', farmacia: 'far-', vestuario: 'ves-', acougue: 'aco-', mercearia: 'mer-', padaria: 'pad-', restaurante: 'res-', autopecas: 'aut-', papelaria: 'pap-', eletronicos: 'ele-', moveis: 'mov-', pizzaria: 'piz-', geral: 'ger-', logistica_armazens: 'logarm-', educacao: 'edu-', veterinaria: 'vet-', locadora_veiculos: 'locv-', vendedora_veiculos: 'vendv-', loja_departamentos: 'ldep-', lava_car: 'lav-', mecanica: 'mec-', resort: 'resort-' , estacionamento: 'est-' , fast_food: 'ff-' , motel: 'motel-', academia: 'acad-', posto_combustivel: 'posto-', petshop: 'pet-', sorveteria: 'sorv-' };
 function lerSegmentoNovo(segmento, empresaId) {
   const dados = lerJSONConfig('segmento_' + segmento, {}, empresaId);
   const saida = {};
@@ -17287,6 +17303,7 @@ app.get('/api/segmentos-novos/:segmento', (req, res) => {
   if (segmento === 'academia') return res.status(400).json({ sucesso: false, erro: 'Academia usa a camada nova: /api/v2/academia.' });
   if (segmento === 'posto_combustivel') return res.status(400).json({ sucesso: false, erro: 'Posto de combustível usa a camada nova: /api/v2/posto.' });
   if (segmento === 'petshop') return res.status(400).json({ sucesso: false, erro: 'Petshop usa a camada nova: /api/v2/petshop.' });
+  if (segmento === 'sorveteria') return res.status(400).json({ sucesso: false, erro: 'Sorveteria usa a camada nova: /api/v2/sorveteria.' });
   if (!exigirSegmentoNovo(req, res, segmento)) return;
   const dadosLidos = lerSegmentoNovo(segmento, empresaIdDe(req));
   const dadosSaida = segmento === 'logistica_armazens' ? filtrarDadosLogistica(req, dadosLidos)
@@ -17317,6 +17334,7 @@ app.post('/api/segmentos-novos/:segmento/salvar', (req, res) => {
   if (segmento === 'academia') return res.status(400).json({ sucesso: false, erro: 'Academia usa a camada nova: /api/v2/academia/salvar.' });
   if (segmento === 'posto_combustivel') return res.status(400).json({ sucesso: false, erro: 'Posto de combustível usa a camada nova: /api/v2/posto/salvar.' });
   if (segmento === 'petshop') return res.status(400).json({ sucesso: false, erro: 'Petshop usa a camada nova: /api/v2/petshop/salvar.' });
+  if (segmento === 'sorveteria') return res.status(400).json({ sucesso: false, erro: 'Sorveteria usa a camada nova: /api/v2/sorveteria/salvar.' });
   if (!exigirSegmentoNovo(req, res, segmento)) return;
   if (!confirmarSenhaDaSessao(req, res)) return;
   const b = (req.body && typeof req.body === 'object') ? req.body : {};
@@ -17399,6 +17417,7 @@ app.post('/api/segmentos-novos/:segmento/excluir', (req, res) => {
   if (segmento === 'academia') return res.status(400).json({ sucesso: false, erro: 'Academia usa a camada nova: /api/v2/academia/excluir.' });
   if (segmento === 'posto_combustivel') return res.status(400).json({ sucesso: false, erro: 'Posto de combustível usa a camada nova: /api/v2/posto/excluir.' });
   if (segmento === 'petshop') return res.status(400).json({ sucesso: false, erro: 'Petshop usa a camada nova: /api/v2/petshop/excluir.' });
+  if (segmento === 'sorveteria') return res.status(400).json({ sucesso: false, erro: 'Sorveteria usa a camada nova: /api/v2/sorveteria/excluir.' });
   if (!exigirSegmentoNovo(req, res, segmento)) return;
   if (!confirmarSenhaDaSessao(req, res)) return;
   const b = (req.body && typeof req.body === 'object') ? req.body : {};
@@ -25762,6 +25781,7 @@ const DESCRICAO_SITE_SEGMENTO = {
   academia: 'Academia: planos, aulas, treinos e avaliação física com acompanhamento.',
   posto_combustivel: 'Posto de combustível: abastecimento, conveniência, serviços e faturamento de frotas.',
   petshop: 'Petshop: ração e acessórios, banho e tosa, creche/hotel, adestramento, táxi pet e assinatura de ração.',
+  sorveteria: 'Sorveteria: sabores artesanais, açaí, milkshake, picolés, tortas, delivery e encomendas de festa.',
   locadora_veiculos: 'Aluguel de veículos com reserva, contrato e vistoria.',
   vendedora_veiculos: 'Veículos seminovos e novos, test drive e financiamento.'
 };
@@ -28114,7 +28134,7 @@ app.post('/api/pedidos-financeiro/criar', verificarEstado, (req, res) => {
 // por tipo igual a tela de origem (servidor barra, menu nao basta),
 // consultar por periodo/filtros e imprimir ABNT no front com o
 // helper comum. Sem dado real = vazio honesto, nunca numero inventado.
-const SEGMENTOS_ALIMENTACAO_REL = ['acougue', 'mercearia', 'padaria', 'restaurante', 'pizzaria', 'fast_food'];
+const SEGMENTOS_ALIMENTACAO_REL = ['acougue', 'mercearia', 'padaria', 'restaurante', 'pizzaria', 'fast_food', 'sorveteria'];
 function papelRelatorio(req){ return String((req.usuario && (req.usuario.role || req.usuario.cargo)) || '').trim().toLowerCase(); }
 function podeRelatorioGrupo(req, grupo){
   const u = req.usuario || {};
@@ -29318,11 +29338,12 @@ const SEGMENTOS_EMPRESA = {
   academia: 'Academia (alunos, planos, aulas, treinos, catraca)',
   posto_combustivel: 'Posto de combustível (bombas, tanques, conveniência, frotas)',
   petshop: 'Petshop (ração, banho/tosa, creche/hotel, assinatura)',
+  sorveteria: 'Sorveteria (sabores, açaí, milkshake, delivery, encomendas)',
   locadora_veiculos: 'Locadora de veículos',
   vendedora_veiculos: 'Vendedora de veículos (loja)',
   geral: 'Comércio em Geral'
 };
-const SEGMENTOS_ALIMENTACAO = ['acougue', 'mercearia', 'padaria', 'restaurante', 'pizzaria', 'fast_food'];
+const SEGMENTOS_ALIMENTACAO = ['acougue', 'mercearia', 'padaria', 'restaurante', 'pizzaria', 'fast_food', 'sorveteria'];
 // ===== PRIMEIRO ACESSO (2026-12-15): segmento -> módulos -> faixa =====
 // Se o segmento não foi escolhido no criar-conta, o ADM escolhe ao
 // entrar; depois escolhe os módulos que vai utilizar (do mapa do
@@ -29365,6 +29386,7 @@ const MODULOS_EXTRAS_PRIMEIRO_ACESSO = {
   academia: [...['acad-alunos','acad-planos','acad-matriculas','acad-mensalidades','acad-aulas','acad-professores','acad-treinos','acad-avaliacoes','acad-presencas','acad-fidelidade','acad-vendas','acad-comissoes','acad-leads'],'caixa','pdv','vendas','estoque','compras','fornecedores','clientes','crm','clientes-crm','crm_leads','agenda','patrimonio'],
   posto_combustivel: [...['posto-clientes','posto-tanques','posto-bombas','posto-bicos','posto-precos','posto-abastecimentos','posto-servicos','posto-conveniencia','posto-vendas','posto-convenios','posto-afericoes','posto-perdas','posto-medicoes','posto-turnos','posto-faturamentos','posto-fidelidade','posto-comissoes','posto-leads'],'caixa','pdv','vendas','estoque','compras','fornecedores','clientes','crm','clientes-crm','crm_leads','agenda','patrimonio'],
   petshop: [...['pet-tutores','pet-pets','pet-produtos','pet-fornecedores','pet-compras','pet-servicos','pet-profissionais','pet-agenda','pet-creche-hotel','pet-adestramento','pet-taxi','pet-assinaturas','pet-vacinas','pet-fidelidade','pet-vendas','pet-comissoes','pet-leads'],'caixa','pdv','vendas','estoque','compras','fornecedores','clientes','crm','clientes-crm','crm_leads','agenda','patrimonio'],
+  sorveteria: [...['sorv-clientes','sorv-sabores','sorv-cardapio','sorv-adicionais','sorv-insumos','sorv-fornecedores','sorv-compras','sorv-receitas','sorv-producao','sorv-pedidos','sorv-entregadores','sorv-taxas-delivery','sorv-encomendas','sorv-assinaturas','sorv-fidelidade','sorv-cupons','sorv-vendas','sorv-comissoes','sorv-temperaturas','sorv-leads'],'comandas','ifood','caixa','pdv','vendas','estoque','compras','fornecedores','clientes','crm','clientes-crm','crm_leads','agenda','patrimonio'],
   geral: ['ger-servicos', 'ger-encomendas']
 };
 const FAIXAS_FUNCIONARIOS_PRIMEIRO_ACESSO = ['1-2', '3-5', '6-500', 'mais-500'];
@@ -29413,6 +29435,7 @@ const MODULOS_PADRAO_SEGMENTO_SRV = {
   academia:[..._COMERCIO_SRV,...['acad-alunos','acad-planos','acad-matriculas','acad-mensalidades','acad-aulas','acad-professores','acad-treinos','acad-avaliacoes','acad-presencas','acad-fidelidade','acad-vendas','acad-comissoes','acad-leads']],
   posto_combustivel:[..._COMERCIO_SRV,...['posto-clientes','posto-tanques','posto-bombas','posto-bicos','posto-precos','posto-abastecimentos','posto-servicos','posto-conveniencia','posto-vendas','posto-convenios','posto-afericoes','posto-perdas','posto-medicoes','posto-turnos','posto-faturamentos','posto-fidelidade','posto-comissoes','posto-leads']],
   petshop:[..._COMERCIO_SRV,...['pet-tutores','pet-pets','pet-produtos','pet-fornecedores','pet-compras','pet-servicos','pet-profissionais','pet-agenda','pet-creche-hotel','pet-adestramento','pet-taxi','pet-assinaturas','pet-vacinas','pet-fidelidade','pet-vendas','pet-comissoes','pet-leads']],
+  sorveteria:[..._COMERCIO_SRV,'comandas','ifood',...['sorv-clientes','sorv-sabores','sorv-cardapio','sorv-adicionais','sorv-insumos','sorv-fornecedores','sorv-compras','sorv-receitas','sorv-producao','sorv-pedidos','sorv-entregadores','sorv-taxas-delivery','sorv-encomendas','sorv-assinaturas','sorv-fidelidade','sorv-cupons','sorv-vendas','sorv-comissoes','sorv-temperaturas','sorv-leads']],
   geral:[..._COMERCIO_SRV,'ger-servicos','ger-encomendas']
 };
 /* Universais (regra do dono 2026-12-17): site/loja, bot e IA TODOS
@@ -29469,9 +29492,10 @@ const MODULOS_TIPICOS_SEGMENTO_SRV = {
   academia: ['acad-alunos','acad-planos','acad-matriculas','acad-mensalidades','acad-aulas','acad-professores','acad-treinos','acad-avaliacoes','acad-presencas','acad-fidelidade','acad-vendas','acad-comissoes','acad-leads'],
   posto_combustivel: ['posto-clientes','posto-tanques','posto-bombas','posto-bicos','posto-precos','posto-abastecimentos','posto-servicos','posto-conveniencia','posto-vendas','posto-convenios','posto-afericoes','posto-perdas','posto-medicoes','posto-turnos','posto-faturamentos','posto-fidelidade','posto-comissoes','posto-leads'],
   petshop: ['pet-tutores','pet-pets','pet-produtos','pet-fornecedores','pet-compras','pet-servicos','pet-profissionais','pet-agenda','pet-creche-hotel','pet-adestramento','pet-taxi','pet-assinaturas','pet-vacinas','pet-fidelidade','pet-vendas','pet-comissoes','pet-leads'],
+  sorveteria: ['sorv-clientes','sorv-sabores','sorv-cardapio','sorv-adicionais','sorv-insumos','sorv-fornecedores','sorv-compras','sorv-receitas','sorv-producao','sorv-pedidos','sorv-entregadores','sorv-taxas-delivery','sorv-encomendas','sorv-assinaturas','sorv-fidelidade','sorv-cupons','sorv-vendas','sorv-comissoes','sorv-temperaturas','sorv-leads'],
   logistica_armazens: ['logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida','logarm-faturamento-cliente']
 };
-const SEGMENTOS_ALIMENTACAO_SRV = ['acougue', 'mercearia', 'padaria', 'restaurante', 'pizzaria', 'fast_food'];
+const SEGMENTOS_ALIMENTACAO_SRV = ['acougue', 'mercearia', 'padaria', 'restaurante', 'pizzaria', 'fast_food', 'sorveteria'];
 function comModulosTipicosDoSegmento(modulos, segmento){
   const seg = String(segmento || '').trim();
   const tipicos = MODULOS_TIPICOS_SEGMENTO_SRV[seg] || [];
@@ -29484,7 +29508,7 @@ function comModulosTipicosDoSegmento(modulos, segmento){
    selecao/permissao antiga nao ressuscita modulo de outro segmento.
    Padaria nunca mostra papelaria. Empresa 1 e sem segmento: como hoje.
    Liberacao explicita do master continua valendo. */
-const PREFIXOS_SEGMENTO_SRV = { igrejas:'ig-', condominios:'cond-', imobiliaria:'imob-', hospital:'hosp-', farmacia:'far-', vestuario:'ves-', acougue:'aco-', mercearia:'mer-', padaria:'pad-', restaurante:'res-', autopecas:'aut-', papelaria:'pap-', eletronicos:'ele-', moveis:'mov-', pizzaria:'piz-', geral:'ger-', seguranca_corporativa:'seg-', logistica_armazens:'logarm-', educacao:'edu-', veterinaria:'vet-', locadora_veiculos:'locv-', vendedora_veiculos:'vendv-', loja_departamentos:'ldep-', lava_car:'lav-', mecanica:'mec-', resort:'resort-' , estacionamento:'est-' , fast_food:'ff-' , motel:'motel-', academia:'acad-', posto_combustivel:'posto-', petshop:'pet-' };
+const PREFIXOS_SEGMENTO_SRV = { igrejas:'ig-', condominios:'cond-', imobiliaria:'imob-', hospital:'hosp-', farmacia:'far-', vestuario:'ves-', acougue:'aco-', mercearia:'mer-', padaria:'pad-', restaurante:'res-', autopecas:'aut-', papelaria:'pap-', eletronicos:'ele-', moveis:'mov-', pizzaria:'piz-', geral:'ger-', seguranca_corporativa:'seg-', logistica_armazens:'logarm-', educacao:'edu-', veterinaria:'vet-', locadora_veiculos:'locv-', vendedora_veiculos:'vendv-', loja_departamentos:'ldep-', lava_car:'lav-', mecanica:'mec-', resort:'resort-' , estacionamento:'est-' , fast_food:'ff-' , motel:'motel-', academia:'acad-', posto_combustivel:'posto-', petshop:'pet-', sorveteria:'sorv-' };
 function moduloDeOutroSegmento(modulo, segmento){
   const m=String(modulo||'').trim(), seg=String(segmento||'').trim();
   if(!m||!seg) return false;
@@ -29601,7 +29625,7 @@ const DEPENDENCIAS_MODULOS_PRIMEIRO_ACESSO = {
   'far-validade': ['estoque'], 'ves-condicional': ['clientes', 'estoque'],
   'aco-cortes': ['estoque'], 'aco-camara-fria': ['estoque'], 'mer-validade': ['estoque'], 'mer-hortifruti': ['estoque'], 'pad-fornadas': ['producao'], 'pad-encomendas-bolos': ['clientes'], 'res-cardapio': ['fichas-tecnicas'], 'res-reservas': ['clientes', 'agenda'], 'aut-aplicacao': ['estoque'], 'aut-orcamentos': ['clientes', 'estoque'], 'pap-lista-escolar': ['clientes', 'estoque'], 'pap-copias': ['clientes'], 'ele-serie-garantia': ['clientes', 'estoque'], 'ele-assistencia': ['clientes', 'estoque'], 'mov-entregas-montagem': ['clientes', 'transporte'], 'mov-projetos': ['clientes'], 'piz-sabores': ['fichas-tecnicas'], 'piz-entregadores': ['transporte'], 'ger-servicos': ['clientes'], 'ger-encomendas': ['clientes', 'estoque'], 'logarm-seco': ['estoque','estoque-wms'], 'logarm-frio': ['estoque','estoque-wms'], 'logarm-anvisa': ['estoque','estoque-wms'], 'logarm-detran': ['transporte','frota','logistica'], 'logarm-simuladores': ['estoque','transporte','financeiro'], 'logarm-cobrancas': ['financeiro','contas','estoque','transporte'], 'logarm-inventario': ['estoque','estoque-wms'], 'logarm-etiquetas': ['estoque','estoque-wms'], 'logarm-notas-movimentacao': ['estoque','notas-fiscais'], 'logarm-conferencia-saida': ['estoque','estoque-wms','protocolo-entregas'], 'logarm-faturamento-cliente': ['financeiro','contas','notas-fiscais','estoque','transporte']
 , 'edu-matriculas':['edu-alunos','edu-turmas'],'edu-notas':['edu-alunos','edu-turmas'],'edu-frequencia':['edu-alunos','edu-turmas'],'edu-mensalidades':['edu-alunos','contas'],'edu-bolsas':['edu-alunos','edu-mensalidades'],'edu-merenda':['estoque'],'edu-transporte':['frota'],'edu-documentos':['edu-alunos'],'edu-conteudos':['edu-turmas'],'edu-grade':['edu-turmas'],'edu-biblioteca':['edu-alunos'],'edu-prestacao-contas':['contas'],'vet-pets':['vet-tutores'],'vet-prontuario':['vet-pets'],'vet-agenda':['vet-pets','agenda'],'vet-vacinas':['vet-pets'],'vet-internacao':['vet-pets'],'vet-banho-tosa':['vet-pets'],'locv-reservas':['locv-frota','locv-locatarios'],'locv-contratos':['locv-frota','locv-locatarios'],'locv-entrega-devolucao':['locv-contratos'],'locv-vistorias':['locv-frota'],'locv-multas':['locv-frota'],'vendv-leads':['vendv-estoque'],'vendv-propostas':['vendv-estoque','vendv-clientes'],'vendv-financiamento':['vendv-clientes'],'vendv-simuladores':['vendv-estoque'],'vendv-vendas':['vendv-estoque','vendv-clientes'],'vendv-documentos':['vendv-estoque'],'ldep-categorias':['ldep-departamentos'],'ldep-produtos':['ldep-departamentos','ldep-categorias'],'ldep-estoque':['ldep-produtos','estoque'],'ldep-precos-promocoes':['ldep-produtos'],'ldep-vendas':['ldep-clientes','caixa','pdv'],'ldep-provador-reserva':['ldep-produtos','ldep-estoque'],'ldep-trocas':['ldep-vendas'],'ldep-crediario':['ldep-clientes','contas'],'ldep-encomendas':['ldep-clientes','ldep-produtos'],'ldep-compras':['ldep-fornecedores','compras'],'ldep-inventario':['ldep-estoque'],'ldep-perdas':['ldep-estoque'],'ldep-metas-comissoes':['ldep-vendas'],
-  'lav-veiculos':['lav-clientes'],'lav-agenda':['lav-clientes','lav-veiculos','lav-servicos','agenda'],'lav-patio':['lav-veiculos'],'lav-ordens':['lav-clientes','lav-veiculos','lav-servicos'],'lav-insumos':['estoque'],'lav-consumo':['lav-insumos','lav-ordens'],'lav-assinaturas':['lav-clientes','contas'],'lav-vendas':['lav-clientes','caixa','pdv'],'lav-comissoes':['lav-vendas','contas'],'mec-veiculos':['mec-clientes'],'mec-agenda':['mec-clientes','mec-veiculos','agenda'],'mec-ordens':['mec-clientes','mec-veiculos','mec-servicos'],'mec-pecas':['estoque'],'mec-consumo':['mec-pecas','mec-ordens'],'mec-compras':['mec-fornecedores','compras','contas'],'mec-garantias':['mec-ordens'],'mec-revisoes':['mec-veiculos'],'mec-assinaturas':['mec-clientes','contas'],'mec-vendas':['mec-clientes','caixa','pdv'],'mec-comissoes':['mec-vendas','contas'],'resort-tarifas':['resort-unidades'],'resort-reservas':['resort-unidades','resort-tarifas','resort-hospedes'],'resort-governanca':['resort-unidades'],'resort-manutencao':['resort-unidades'],'resort-consumos':['resort-reservas'],'resort-eventos':['resort-unidades'],'resort-fidelidade':['resort-hospedes'],'resort-vendas':['resort-hospedes','caixa','pdv'],'resort-comissoes':['resort-vendas','contas'],'resort-leads':['crm_leads'],'est-tarifas':['est-vagas'],'est-veiculos':['est-clientes'],'est-entrada-saida':['est-vagas','est-tarifas','est-clientes'],'est-patio':['est-entrada-saida'],'est-reservas':['est-vagas','est-clientes'],'est-avarias':['est-veiculos'],'est-mensalidades':['est-clientes','contas'],'est-vendas':['est-entrada-saida','caixa','pdv'],'est-comissoes':['est-vendas','contas'],'est-leads':['crm_leads'],'ff-cupons':['ff-cardapio'],'ff-pedidos':['ff-cardapio','ff-clientes'],'ff-drive-thru':['ff-pedidos'],'ff-kds':['ff-pedidos'],'ff-estoque':['estoque'],'ff-ficha-tecnica':['ff-cardapio','ff-estoque'],'ff-delivery':['ff-pedidos','ff-entregadores'],'ff-fidelidade':['ff-clientes'],'ff-vendas':['ff-pedidos','caixa','pdv'],'ff-comissoes':['ff-vendas','contas'],'ff-leads':['crm_leads'],'motel-tarifas':['motel-suites'],'motel-reservas':['motel-suites','motel-tarifas','motel-clientes'],'motel-governanca':['motel-suites'],'motel-manutencao':['motel-suites'],'motel-consumos':['motel-reservas'],'motel-eventos-adultos':['motel-clientes'],'motel-fidelidade':['motel-clientes'],'motel-vendas':['motel-reservas','caixa','pdv'],'motel-comissoes':['motel-vendas','contas'],'motel-leads':['motel-suites'],'acad-matriculas':['acad-alunos','acad-planos'],'acad-mensalidades':['acad-matriculas','contas'],'acad-aulas':['acad-professores','agenda'],'acad-treinos':['acad-alunos','acad-professores'],'acad-avaliacoes':['acad-alunos','acad-professores'],'acad-presencas':['acad-alunos','acad-mensalidades'],'acad-fidelidade':['acad-alunos'],'acad-vendas':['acad-alunos','caixa','pdv'],'acad-comissoes':['acad-vendas','contas'],'acad-leads':['crm_leads'],'posto-bombas':['posto-tanques'],'posto-bicos':['posto-bombas'],'posto-abastecimentos':['posto-bombas','posto-bicos','posto-precos','posto-clientes'],'posto-servicos':['posto-clientes'],'posto-conveniencia':['estoque'],'posto-vendas':['posto-conveniencia','posto-clientes','caixa','pdv'],'posto-convenios':['posto-clientes'],'posto-afericoes':['posto-bombas','posto-bicos'],'posto-perdas':['posto-tanques'],'posto-medicoes':['posto-tanques'],'posto-turnos':['posto-bombas','posto-abastecimentos'],'posto-faturamentos':['posto-clientes','posto-abastecimentos','contas'],'posto-fidelidade':['posto-clientes'],'posto-comissoes':['posto-abastecimentos','contas'],'posto-leads':['crm_leads'],'pet-pets':['pet-tutores'],'pet-compras':['pet-fornecedores','pet-produtos','compras','contas'],'pet-agenda':['pet-pets','pet-servicos','pet-profissionais','agenda'],'pet-creche-hotel':['pet-pets'],'pet-adestramento':['pet-pets'],'pet-taxi':['pet-pets'],'pet-assinaturas':['pet-tutores','pet-produtos','contas'],'pet-vacinas':['pet-pets'],'pet-fidelidade':['pet-tutores'],'pet-vendas':['pet-produtos','pet-tutores','caixa','pdv'],'pet-comissoes':['pet-agenda','contas'],'pet-leads':['crm_leads']
+  'lav-veiculos':['lav-clientes'],'lav-agenda':['lav-clientes','lav-veiculos','lav-servicos','agenda'],'lav-patio':['lav-veiculos'],'lav-ordens':['lav-clientes','lav-veiculos','lav-servicos'],'lav-insumos':['estoque'],'lav-consumo':['lav-insumos','lav-ordens'],'lav-assinaturas':['lav-clientes','contas'],'lav-vendas':['lav-clientes','caixa','pdv'],'lav-comissoes':['lav-vendas','contas'],'mec-veiculos':['mec-clientes'],'mec-agenda':['mec-clientes','mec-veiculos','agenda'],'mec-ordens':['mec-clientes','mec-veiculos','mec-servicos'],'mec-pecas':['estoque'],'mec-consumo':['mec-pecas','mec-ordens'],'mec-compras':['mec-fornecedores','compras','contas'],'mec-garantias':['mec-ordens'],'mec-revisoes':['mec-veiculos'],'mec-assinaturas':['mec-clientes','contas'],'mec-vendas':['mec-clientes','caixa','pdv'],'mec-comissoes':['mec-vendas','contas'],'resort-tarifas':['resort-unidades'],'resort-reservas':['resort-unidades','resort-tarifas','resort-hospedes'],'resort-governanca':['resort-unidades'],'resort-manutencao':['resort-unidades'],'resort-consumos':['resort-reservas'],'resort-eventos':['resort-unidades'],'resort-fidelidade':['resort-hospedes'],'resort-vendas':['resort-hospedes','caixa','pdv'],'resort-comissoes':['resort-vendas','contas'],'resort-leads':['crm_leads'],'est-tarifas':['est-vagas'],'est-veiculos':['est-clientes'],'est-entrada-saida':['est-vagas','est-tarifas','est-clientes'],'est-patio':['est-entrada-saida'],'est-reservas':['est-vagas','est-clientes'],'est-avarias':['est-veiculos'],'est-mensalidades':['est-clientes','contas'],'est-vendas':['est-entrada-saida','caixa','pdv'],'est-comissoes':['est-vendas','contas'],'est-leads':['crm_leads'],'ff-cupons':['ff-cardapio'],'ff-pedidos':['ff-cardapio','ff-clientes'],'ff-drive-thru':['ff-pedidos'],'ff-kds':['ff-pedidos'],'ff-estoque':['estoque'],'ff-ficha-tecnica':['ff-cardapio','ff-estoque'],'ff-delivery':['ff-pedidos','ff-entregadores'],'ff-fidelidade':['ff-clientes'],'ff-vendas':['ff-pedidos','caixa','pdv'],'ff-comissoes':['ff-vendas','contas'],'ff-leads':['crm_leads'],'motel-tarifas':['motel-suites'],'motel-reservas':['motel-suites','motel-tarifas','motel-clientes'],'motel-governanca':['motel-suites'],'motel-manutencao':['motel-suites'],'motel-consumos':['motel-reservas'],'motel-eventos-adultos':['motel-clientes'],'motel-fidelidade':['motel-clientes'],'motel-vendas':['motel-reservas','caixa','pdv'],'motel-comissoes':['motel-vendas','contas'],'motel-leads':['motel-suites'],'acad-matriculas':['acad-alunos','acad-planos'],'acad-mensalidades':['acad-matriculas','contas'],'acad-aulas':['acad-professores','agenda'],'acad-treinos':['acad-alunos','acad-professores'],'acad-avaliacoes':['acad-alunos','acad-professores'],'acad-presencas':['acad-alunos','acad-mensalidades'],'acad-fidelidade':['acad-alunos'],'acad-vendas':['acad-alunos','caixa','pdv'],'acad-comissoes':['acad-vendas','contas'],'acad-leads':['crm_leads'],'posto-bombas':['posto-tanques'],'posto-bicos':['posto-bombas'],'posto-abastecimentos':['posto-bombas','posto-bicos','posto-precos','posto-clientes'],'posto-servicos':['posto-clientes'],'posto-conveniencia':['estoque'],'posto-vendas':['posto-conveniencia','posto-clientes','caixa','pdv'],'posto-convenios':['posto-clientes'],'posto-afericoes':['posto-bombas','posto-bicos'],'posto-perdas':['posto-tanques'],'posto-medicoes':['posto-tanques'],'posto-turnos':['posto-bombas','posto-abastecimentos'],'posto-faturamentos':['posto-clientes','posto-abastecimentos','contas'],'posto-fidelidade':['posto-clientes'],'posto-comissoes':['posto-abastecimentos','contas'],'posto-leads':['crm_leads'],'pet-pets':['pet-tutores'],'pet-compras':['pet-fornecedores','pet-produtos','compras','contas'],'pet-agenda':['pet-pets','pet-servicos','pet-profissionais','agenda'],'pet-creche-hotel':['pet-pets'],'pet-adestramento':['pet-pets'],'pet-taxi':['pet-pets'],'pet-assinaturas':['pet-tutores','pet-produtos','contas'],'pet-vacinas':['pet-pets'],'pet-fidelidade':['pet-tutores'],'pet-vendas':['pet-produtos','pet-tutores','caixa','pdv'],'pet-comissoes':['pet-agenda','contas'],'pet-leads':['crm_leads'],'sorv-cardapio':['sorv-sabores'],'sorv-compras':['sorv-fornecedores','sorv-insumos','compras','contas'],'sorv-receitas':['sorv-sabores','sorv-insumos'],'sorv-producao':['sorv-receitas','sorv-insumos','sorv-sabores'],'sorv-pedidos':['sorv-cardapio','sorv-clientes','sorv-cupons'],'sorv-taxas-delivery':['sorv-entregadores'],'sorv-encomendas':['sorv-clientes','contas'],'sorv-assinaturas':['sorv-clientes','contas'],'sorv-fidelidade':['sorv-clientes'],'sorv-cupons':['sorv-cardapio'],'sorv-vendas':['sorv-cardapio','sorv-clientes','caixa','pdv'],'sorv-comissoes':['sorv-pedidos','contas'],'sorv-temperaturas':['sorv-sabores'],'sorv-leads':['crm_leads']
 };
 function fecharDependenciasPrimeiroAcesso(modulos, permitidos) {
   const resultado = new Set(modulos);

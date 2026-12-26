@@ -9,7 +9,7 @@
 const https = require('node:https');
 const crypto = require('node:crypto');
 
-const SEGMENTOS_ALIMENTACAO = ['acougue', 'mercearia', 'padaria', 'restaurante', 'pizzaria'];
+const SEGMENTOS_ALIMENTACAO = ['acougue', 'mercearia', 'padaria', 'restaurante', 'pizzaria', 'sorveteria'];
 const MATRIZ_SEGMENTO = {
   ifood: SEGMENTOS_ALIMENTACAO,
   noventa_nove: SEGMENTOS_ALIMENTACAO,
