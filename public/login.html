@@ -56,7 +56,7 @@ input:focus{border-color:#d4a72c;box-shadow:0 0 0 3px rgba(212,167,44,.18)}
   <p class="sub">Portal da equipe — acesso com empresa, matrícula e senha</p>
   <div id="wrapNomeEmpresa">
     <label>Empresa (número do cartão ou nome)</label>
-    <input id="nomeEmpresaLogin" placeholder="Digite o número da empresa (ex.: 56) ou o nome" autocomplete="off" maxlength="200" inputmode="text">
+    <input id="nomeEmpresaLogin" placeholder="Digite o número da empresa ou o nome exato dela" autocomplete="off" maxlength="200" inputmode="text">
     <button class="btn-secundario" type="button" id="btnConfirmarEmpresa" onclick="confirmarEmpresaLogin()">Confirmar empresa</button>
     <div id="empresaConfirmadaBox" style="display:none;margin-top:10px;background:rgba(212,167,44,.10);border:1px solid rgba(212,167,44,.45);border-radius:12px;padding:12px">
       <div style="font-size:12px;color:#9fb0cf">Confira o nome da empresa:</div>
@@ -123,18 +123,19 @@ async function confirmarEmpresaLogin(){
   if(!bruto){ err.textContent='Digite o número da empresa (como está no cartão) ou o nome dela.'; return; }
   var box=document.getElementById('empresaConfirmadaBox');
   var nomeEl=document.getElementById('empresaConfirmadaNome');
-  if(/^\d+$/.test(bruto)){
-    try{
-      var r=await fetch('/api/login/confirmar-empresa',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({numero_empresa:bruto}),cache:'no-store'});
-      var j=await r.json().catch(function(){return {};});
-      if(!r.ok||!j.sucesso) throw new Error(j.erro||'Empresa não encontrada com esse número.');
-      nomeEl.textContent=j.numero_empresa+' — '+j.nome_empresa;
-      box.style.display='block';
-    }catch(e){ box.style.display='none'; err.textContent=e.message; }
-  }else{
-    nomeEl.textContent=bruto;
+  // Numero, nome exato, GERAL ou codigo do grupo: sempre confirma no
+  // servidor (dado real do banco) antes de destravar matricula/senha.
+  // Antes, texto nao numerico so ecoava o digitado e destravava sem
+  // conferir — nome errado so falhava depois, no login, parecendo que
+  // o numero/empresa nao existia.
+  try{
+    var r=await fetch('/api/login/confirmar-empresa',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({numero_empresa:bruto}),cache:'no-store'});
+    var j=await r.json().catch(function(){return {};});
+    if(!r.ok||!j.sucesso) throw new Error(j.erro||'Empresa não encontrada. Confira o número ou o nome exato.');
+    nomeEl.textContent=j.numero_empresa+' — '+j.nome_empresa;
     box.style.display='block';
-  }
+    document.getElementById('btnEhMinhaEmpresa').focus();
+  }catch(e){ box.style.display='none'; err.textContent=e.message; }
 }
 function aceitarEmpresaConfirmada(){
   empresaConfirmadaLogin=true; travarMatriculaSenha(false);
