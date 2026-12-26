@@ -17,11 +17,11 @@
 
 const CLIENTE_COLECOES = ['tutores', 'locatarios', 'clientes_loja_veiculos',
   'cci_clientes', 'clientes_loja_dep', 'clientes_lava', 'clientes_mec',
-  'hospedes_resort', 'clientes_est', 'clientes_ff', 'alunos_acad', 'clientes_posto', 'tutores_pet', 'clientes_sorv'];
-const FORNECEDOR_COLECOES = ['fornecedores_loja', 'fornecedores_mec', 'fornecedores_pet', 'fornecedores_sorv'];
+  'hospedes_resort', 'clientes_est', 'clientes_ff', 'alunos_acad', 'clientes_posto', 'tutores_pet', 'clientes_sorv', 'clientes_borr'];
+const FORNECEDOR_COLECOES = ['fornecedores_loja', 'fornecedores_mec', 'fornecedores_pet', 'fornecedores_sorv', 'fornecedores_borr'];
 const PRODUTO_COLECOES = ['produtos_grade', 'pecas_mec', 'insumos_lava',
-  'insumos_ff', 'cardapio_ff', 'produtos_conveniencia_posto', 'produtos_pet', 'cardapio_sorv', 'insumos_sorv'];
-const LEAD_COLECOES = ['leads_resort', 'leads_est', 'leads_ff', 'leads_testdrive', 'leads_acad', 'leads_posto', 'leads_pet', 'leads_sorv'];
+  'insumos_ff', 'cardapio_ff', 'produtos_conveniencia_posto', 'produtos_pet', 'cardapio_sorv', 'insumos_sorv', 'pneus_borr'];
+const LEAD_COLECOES = ['leads_resort', 'leads_est', 'leads_ff', 'leads_testdrive', 'leads_acad', 'leads_posto', 'leads_pet', 'leads_sorv', 'leads_borr'];
 // Colecao do segmento -> conta generica (Financeiro). valor/vencimento
 // so dos campos ja validados pela rota do segmento.
 const CONTA_RECEBER = {
@@ -35,18 +35,20 @@ const CONTA_RECEBER = {
   faturamentos_posto: { valor: ['valor_total'], vencimento: ['vencimento'], rotulo: 'Faturamento mensal do posto (frota/cliente)' },
   assinaturas_pet: { valor: ['valor_mensal'], vencimento: ['vencimento', 'proxima_entrega'], rotulo: 'Assinatura de ração petshop' },
   assinaturas_sorv: { valor: ['valor_mensal'], vencimento: ['vencimento', 'proxima_entrega'], rotulo: 'Clube/assinatura sorveteria' },
-  encomendas_sorv: { valor: ['saldo_aberto'], vencimento: ['vencimento', 'data_entrega'], rotulo: 'Saldo de encomenda sorveteria (festa)' }
+  encomendas_sorv: { valor: ['saldo_aberto'], vencimento: ['vencimento', 'data_entrega'], rotulo: 'Saldo de encomenda sorveteria (festa)' },
+  assinaturas_borr: { valor: ['valor_mensal'], vencimento: ['vencimento', 'proxima_entrega'], rotulo: 'Assinatura/plano de frota borracharia' }
 };
 const CONTA_PAGAR = {
   compras_loja: { valor: ['valor_total'], vencimento: ['vencimento', 'previsao_entrega'], rotulo: 'Compra loja de departamentos' },
   compras_mec: { valor: ['valor_total'], vencimento: ['vencimento', 'previsao_entrega'], rotulo: 'Compra de peças mecânica' },
   compras_pet: { valor: ['valor_total'], vencimento: ['vencimento'], rotulo: 'Compra petshop (ração/acessórios)' },
-  compras_sorv: { valor: ['valor_total'], vencimento: ['vencimento'], rotulo: 'Compra sorveteria (insumos/sabores)' }
+  compras_sorv: { valor: ['valor_total'], vencimento: ['vencimento'], rotulo: 'Compra sorveteria (insumos/sabores)' },
+  compras_borr: { valor: ['valor_total'], vencimento: ['vencimento'], rotulo: 'Compra borracharia (pneus)' }
 };
 const COMISSAO_COLECOES = ['comissoes_lava', 'comissoes_mec', 'comissoes_resort',
-  'comissoes_est', 'comissoes_ff', 'comissoes_motel', 'metas_comissoes', 'cci_comissoes', 'comissoes_acad', 'comissoes_posto', 'comissoes_pet', 'comissoes_sorv'];
+  'comissoes_est', 'comissoes_ff', 'comissoes_motel', 'metas_comissoes', 'cci_comissoes', 'comissoes_acad', 'comissoes_posto', 'comissoes_pet', 'comissoes_sorv', 'comissoes_borr'];
 const VENDA_COLECOES = ['vendas_loja', 'vendas_lava', 'vendas_mec', 'vendas_resort',
-  'vendas_est', 'vendas_ff', 'vendas_motel', 'vendas_veiculo', 'vendas_acad', 'vendas_posto', 'vendas_pet', 'vendas_sorv', 'pedidos_sorv'];
+  'vendas_est', 'vendas_ff', 'vendas_motel', 'vendas_veiculo', 'vendas_acad', 'vendas_posto', 'vendas_pet', 'vendas_sorv', 'pedidos_sorv', 'vendas_borr', 'ordens_borr'];
 
 function txt(v) { return String(v == null ? '' : v).trim(); }
 function norm(v) {
