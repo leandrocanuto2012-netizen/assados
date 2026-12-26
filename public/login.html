@@ -56,7 +56,7 @@ input:focus{border-color:#d4a72c;box-shadow:0 0 0 3px rgba(212,167,44,.18)}
   <p class="sub">Portal da equipe — acesso com empresa, matrícula e senha</p>
   <div id="wrapNomeEmpresa">
     <label>Empresa (número do cartão ou nome)</label>
-    <input id="nomeEmpresaLogin" placeholder="Digite o número da empresa ou o nome exato dela" autocomplete="off" maxlength="200" inputmode="text">
+    <input id="nomeEmpresaLogin" name="empresa_lca" placeholder="Digite o número da empresa ou o nome exato dela" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="200" inputmode="text">
     <button class="btn-secundario" type="button" id="btnConfirmarEmpresa" onclick="confirmarEmpresaLogin()">Confirmar empresa</button>
     <div id="empresaConfirmadaBox" style="display:none;margin-top:10px;background:rgba(212,167,44,.10);border:1px solid rgba(212,167,44,.45);border-radius:12px;padding:12px">
       <div style="font-size:12px;color:#9fb0cf">Confira o nome da empresa:</div>
@@ -66,10 +66,10 @@ input:focus{border-color:#d4a72c;box-shadow:0 0 0 3px rgba(212,167,44,.18)}
     </div>
   </div>
   <label id="lblMat">Matrícula</label>
-  <input id="mat" placeholder="Informe sua matrícula" autocomplete="username">
+  <input id="mat" name="matricula_lca" placeholder="Informe sua matrícula" autocomplete="off" autocapitalize="off" spellcheck="false">
   <label id="lblSen">Senha</label>
   <div class="senha-wrap" id="wrapSen">
-    <input id="sen" type="password" placeholder="Sua senha" autocomplete="current-password">
+    <input id="sen" name="senha_lca" type="password" placeholder="Sua senha" autocomplete="off">
     <button id="btnOlho" type="button" onclick="document.getElementById('sen').type=document.getElementById('sen').type==='password'?'text':'password'">👁️</button>
   </div>
   <div id="wrapCodigoLiberacao" style="display:none">
@@ -113,8 +113,11 @@ function travarMatriculaSenha(travar){
   ['mat','sen','btnEntrar'].forEach(function(id){ var el=document.getElementById(id); if(el) el.disabled=!!travar; });
 }
 travarMatriculaSenha(true);
+function limparMatriculaSenha(){ ['mat','sen'].forEach(function(id){ var el=document.getElementById(id); if(el) el.value=''; }); }
+limparMatriculaSenha();
+window.addEventListener('pageshow',limparMatriculaSenha);
 document.getElementById('nomeEmpresaLogin').addEventListener('input',function(){
-  empresaConfirmadaLogin=false; travarMatriculaSenha(true);
+  empresaConfirmadaLogin=false; travarMatriculaSenha(true); limparMatriculaSenha();
   document.getElementById('empresaConfirmadaBox').style.display='none';
 });
 async function confirmarEmpresaLogin(){
