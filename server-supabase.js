@@ -658,7 +658,7 @@ app.get(['/site.html', '/Site.html'], (req, res) => {
 });
 
 // Apenas a pasta public/ é estática (index desativado: o portão de login manda).
-app.use(express.static(path.join(__dirname, 'public'), { dotfiles: 'ignore', index: false, setHeaders: (res, caminho) => { if (/\.(html|js|css|webmanifest)$/i.test(caminho)) res.setHeader('Cache-Control', 'no-cache'); } }));
+app.use(express.static(path.join(__dirname, 'public'), { dotfiles: 'ignore', index: false, etag: true, lastModified: true, setHeaders: (res, caminho) => { if (/\.(html|js|css|webmanifest)$/i.test(caminho)) res.setHeader('Cache-Control', 'private, no-cache'); } })); // no-cache + ETag: navegador revalida e recebe 304 sem baixar o dashboard inteiro quando nada mudou
 
 // ===== APLICATIVO INSTALÁVEL (PWA) + TERMO DE ADESÃO =====
 // Ícones gerados da logo LC (base64 em texto; snapshot não envia binário).

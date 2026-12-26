@@ -129,3 +129,17 @@ assert.strictEqual(outro.reservas_resort.length, 0);
 assert.strictEqual(outro.consumos_resort.length, 0);
 
 console.log('resort: todos os casos passaram');
+// Otimizacao 26/12: resumo ocupacao + paginacao
+const { resumoResort, paginarResort } = require('../server-supabase2/rotas/resort');
+const resumo = resumoResort({ unidades_resort: [{ id: 1 }, { id: 2 }],
+  reservas_resort: [{ id: 1, unidade_id: 1, status: 'Check-in', checkin: '2026-12-26',
+    checkout: '2026-12-29', noites: '3', hospedes: '2', valor_total: '3000' }],
+  governanca_resort: [{ data: '2026-12-26', status: 'Pendente' }],
+  manutencao_resort: [{ status: 'Aberta' }], leads_resort: [{ status: 'Novo' }] }, '2026-12-26');
+assert.strictEqual(resumo.ocupacao_pct, 50);
+assert.strictEqual(resumo.adr_mes, 1000);
+assert.strictEqual(resumo.hospedes_em_casa, 2);
+const pagina = paginarResort([1, 2, 3, 4, 5], { pagina: 2, por_pagina: 2 });
+assert.deepStrictEqual(pagina.itens, [3, 4]);
+assert.strictEqual(pagina.paginacao.total, 5);
+console.log('resort otimizacao: resumo e paginacao passaram');

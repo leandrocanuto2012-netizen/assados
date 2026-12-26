@@ -13,6 +13,7 @@
 // nasce no server-supabase2. Dados reais, nada forcado.
 
 const SEGMENTO = 'resort';
+const crypto = require('crypto');
 const COLECOES = [
   'unidades_resort', 'tarifas_resort', 'hospedes_resort', 'reservas_resort',
   'governanca_resort', 'manutencao_resort', 'consumos_resort', 'eventos_resort',
@@ -553,6 +554,55 @@ function avisosResort(dados, hojeISO) {
   return avisos;
 }
 
+// Resumo do dia/mes (otimizacao 26/12): ocupacao, check-ins/outs,
+// receita do mes, ADR e RevPAR so dos registros reais cadastrados.
+function resumoResort(dados, hojeISO) {
+  const hoje = dataValida(hojeISO) ? hojeISO : new Date().toISOString().slice(0, 10);
+  const mes = hoje.slice(0, 7);
+  const unidades = (dados.unidades_resort || []).filter(u => !['bloqueada','manutencao'].includes(norm(u.status)));
+  const reservas = dados.reservas_resort || [];
+  const ocupadas = new Set(reservas.filter(r => reservaAtiva(r.status) &&
+    dataValida(r.checkin) && dataValida(r.checkout) && txt(r.checkin) <= hoje && hoje < txt(r.checkout))
+    .map(r => String(r.unidade_id || r.unidade || r.id)));
+  const emCasa = reservas.filter(r => statusReservaNorm(r.status) === 'Check-in');
+  const doMes = reservas.filter(r => txt(r.checkin).slice(0,7) === mes &&
+    ['Confirmada','Check-in','Check-out'].includes(statusReservaNorm(r.status)));
+  const receitaMes = arred(doMes.reduce((t,r)=>t+(num(r.valor_total)||0),0));
+  const noitesMes = doMes.reduce((t,r)=>t+(inteiro(r.noites)||0),0);
+  const diasMes = new Date(Date.UTC(+hoje.slice(0,4), +hoje.slice(5,7), 0)).getUTCDate();
+  return {
+    data: hoje, unidades_total: unidades.length, unidades_ocupadas_hoje: ocupadas.size,
+    ocupacao_pct: unidades.length ? arred(ocupadas.size * 100 / unidades.length) : null,
+    checkins_hoje: reservas.filter(r=>['Reservada','Confirmada'].includes(statusReservaNorm(r.status)) && txt(r.checkin)===hoje).length,
+    checkouts_hoje: emCasa.filter(r=>txt(r.checkout)===hoje).length,
+    hospedes_em_casa: emCasa.reduce((t,r)=>t+(inteiro(r.hospedes)||1),0),
+    reservas_mes: doMes.length, receita_reservas_mes: receitaMes, noites_vendidas_mes: noitesMes,
+    adr_mes: noitesMes ? arred(receitaMes/noitesMes) : null,
+    revpar_mes: unidades.length ? arred(receitaMes/(unidades.length*diasMes)) : null,
+    governanca_pendente_hoje: (dados.governanca_resort||[]).filter(g=>txt(g.data)===hoje &&
+      !['concluida','concluido','inspecionada','cancelada','cancelado'].includes(norm(g.status))).length,
+    manutencao_aberta: (dados.manutencao_resort||[]).filter(m=>
+      !['concluida','concluido','cancelada','cancelado'].includes(norm(m.status))).length,
+    leads_novos: (dados.leads_resort||[]).filter(l=>norm(l.status)==='novo').length,
+    fonte: 'registros reais do resort; ADR=receita/noites do mes, RevPAR=receita/(unidades x dias do mes)'
+  };
+}
+function paginarResort(lista, query) {
+  const q = query || {};
+  let itens = lista.slice();
+  const de = txt(q.de), ate = txt(q.ate);
+  if (de || ate) itens = itens.filter(r => {
+    const d = txt(r.data || r.checkin || r.criado_em).slice(0,10);
+    return (!de || d >= de) && (!ate || d <= ate);
+  });
+  const total = itens.length;
+  const porPagina = Math.min(200, Math.max(1, parseInt(q.por_pagina || q.limite || '50', 10) || 50));
+  const paginas = Math.max(1, Math.ceil(total / porPagina));
+  const pagina = Math.min(paginas, Math.max(1, parseInt(q.pagina || '1', 10) || 1));
+  return { itens: itens.slice((pagina-1)*porPagina, pagina*porPagina),
+    paginacao: { total, pagina, por_pagina: porPagina, paginas } };
+}
+
 function registrarResort(app, contexto) {
   function empresaDoResort(req, res) {
     const empresaId = contexto.empresaIdDe(req);
@@ -581,7 +631,16 @@ function registrarResort(app, contexto) {
   }
   function responder(req, res, dados) {
     const saida = filtrarDadosResort(req, dados);
-    res.json({ sucesso: true, segmento: SEGMENTO, dados: saida, avisos: avisosResort(saida) });
+    const corpo = { sucesso: true, segmento: SEGMENTO, dados: saida,
+      resumo: resumoResort(saida), avisos: avisosResort(saida) };
+    const texto = JSON.stringify(corpo);
+    const etag = '"' + crypto.createHash('sha1').update(texto).digest('hex') + '"';
+    res.setHeader('ETag', etag);
+    res.setHeader('Cache-Control', 'private, no-cache');
+    if (req.method === 'GET' && txt(req.headers && req.headers['if-none-match']) === etag) {
+      return res.status(304).end();
+    }
+    res.type('application/json').send(texto);
   }
 
   app.get('/api/v2/resort', (req, res) => {
@@ -591,7 +650,23 @@ function registrarResort(app, contexto) {
       if (!podeColecaoResort(req, COLECOES[0], false)) {
         return res.status(403).json({ sucesso: false, erro: 'Seu cargo não tem permissão para o Resort.' });
       }
-      responder(req, res, lerDados(empresaId));
+      const dados = lerDados(empresaId);
+      const q = req.query || {};
+      if (txt(q.colecao)) {
+        if (!COLECOES.includes(txt(q.colecao))) {
+          return res.status(400).json({ sucesso: false, erro: 'Coleção inválida.' });
+        }
+        const filtrados = filtrarDadosResort(req, dados);
+        const pagina = paginarResort(filtrados[txt(q.colecao)] || [], q);
+        return res.json({ sucesso: true, segmento: SEGMENTO, colecao: txt(q.colecao),
+          dados: pagina.itens, paginacao: pagina.paginacao, resumo: resumoResort(filtrados) });
+      }
+      if (txt(q.resumo) === '1') {
+        const filtrados = filtrarDadosResort(req, dados);
+        return res.json({ sucesso: true, segmento: SEGMENTO, resumo: resumoResort(filtrados),
+          avisos: avisosResort(filtrados) });
+      }
+      responder(req, res, dados);
     } catch (e) { res.status(500).json({ sucesso: false, erro: 'Não foi possível carregar o Resort agora.' }); }
   });
 
@@ -691,5 +766,5 @@ function registrarResort(app, contexto) {
 
 module.exports = {
   registrarResort, COLECOES, validarRegistroResort,
-  filtrarDadosResort, podeColecaoResort, avisosResort
+  filtrarDadosResort, podeColecaoResort, avisosResort, resumoResort, paginarResort
 };

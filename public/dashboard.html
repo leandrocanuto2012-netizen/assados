@@ -16882,14 +16882,19 @@ function segNovoDoView(view){
 let _segNovoDados = {};
 let _segNovoEditando = null;
 let _segNovoAvisos = {};
+let _segNovoResumo = {};
 function segNovoEndpoint(seg){ return seg === 'loja_departamentos' ? '/api/v2/loja-departamentos' : seg === 'lava_car' ? '/api/v2/lava-car' : seg === 'mecanica' ? '/api/v2/mecanica' : seg === 'resort' ? '/api/v2/resort' : seg === 'estacionamento' ? '/api/v2/estacionamento' : seg === 'fast_food' ? '/api/v2/fast-food' : '/api/segmentos-novos/' + seg; }
 async function segNovoCarregar(seg){
   const r = await apiGET(segNovoEndpoint(seg));
   if (r && r.dados) _segNovoDados[seg] = r.dados;
   if (r && Array.isArray(r.avisos)) _segNovoAvisos[seg] = r.avisos;
+  if (r && r.resumo) _segNovoResumo[seg] = r.resumo;
   if (seg === 'educacao' && r) { window._eduTipoEscola = r.tipo_escola || 'particular'; window._eduSeriesEscola = r.series_escola || [];
     aplicarFiltroSegmentoMenu(); }
   else if (!_segNovoDados[seg]) _segNovoDados[seg] = {};
+  if (seg === 'resort' && r && r.resumo && document.querySelector('[data-seg-novo-aba]') && !window._resortResumoMostrado) {
+    window._resortResumoMostrado = true; setTimeout(()=>renderSegmentoNovoAba('resort'), 0);
+  }
   return _segNovoDados[seg];
 }
 
@@ -17232,7 +17237,9 @@ function renderSegmentoNovoAba(seg){
   const c = document.getElementById('content');
   if (!c || !SEG_NOVOS[seg]) return;
   const views = Object.keys(SEG_NOVOS[seg].telas);
-  c.innerHTML = `<h1 class="page-title">${escaparHtmlIntegracao(SEG_NOVOS[seg].titulo)}</h1><p class="page-sub">Tudo em uma aba</p>
+  const _resumoSeg = _segNovoResumo[seg];
+  const _resumoHtml = (seg === 'resort' && _resumoSeg) ? `<div class="card" style="margin-bottom:12px"><b>Resumo do resort (${escaparHtmlIntegracao(_resumoSeg.data||'')}):</b> ocupação ${escaparHtmlIntegracao(_resumoSeg.unidades_ocupadas_hoje)}/${escaparHtmlIntegracao(_resumoSeg.unidades_total)} (${_resumoSeg.ocupacao_pct==null?'—':escaparHtmlIntegracao(_resumoSeg.ocupacao_pct)+'%'}), check-ins hoje ${escaparHtmlIntegracao(_resumoSeg.checkins_hoje)}, check-outs hoje ${escaparHtmlIntegracao(_resumoSeg.checkouts_hoje)}, hóspedes em casa ${escaparHtmlIntegracao(_resumoSeg.hospedes_em_casa)}, receita reservas do mês R$ ${Number(_resumoSeg.receita_reservas_mes||0).toFixed(2)}, ADR ${_resumoSeg.adr_mes==null?'—':'R$ '+Number(_resumoSeg.adr_mes).toFixed(2)}, RevPAR ${_resumoSeg.revpar_mes==null?'—':'R$ '+Number(_resumoSeg.revpar_mes).toFixed(2)}, governança pendente hoje ${escaparHtmlIntegracao(_resumoSeg.governanca_pendente_hoje)}, manutenção aberta ${escaparHtmlIntegracao(_resumoSeg.manutencao_aberta)}, solicitações novas ${escaparHtmlIntegracao(_resumoSeg.leads_novos)}.</div>` : '';
+  c.innerHTML = `<h1 class="page-title">${escaparHtmlIntegracao(SEG_NOVOS[seg].titulo)}</h1><p class="page-sub">Tudo em uma aba</p>${_resumoHtml}
     <div class="card" style="margin-bottom:12px"><div style="display:flex;gap:8px;flex-wrap:wrap">${views.map(v => `<button class="btn btn-secondary" data-seg-novo-aba="${v}" onclick="segNovoAbrirSubaba('${v}')">${escaparHtmlIntegracao(SEG_NOVOS[seg].telas[v].titulo)}</button>`).join('')}</div></div>
     <div id="segNovoAbaConteudo"></div>`;
   segNovoAbrirSubaba(views[0]);
@@ -17905,7 +17912,7 @@ async function segNovoSalvar(view, registroPronto){
   _segNovoSalvando = true;
   try {
     const r = await apiPOST(segNovoEndpoint(seg) + '/salvar', { colecao: tela.colecao, registro });
-    if (r && r.sucesso) { _segNovoDados[seg] = r.dados; if (Array.isArray(r.avisos)) _segNovoAvisos[seg] = r.avisos; _segNovoEditando = null; segNovoDesenhar(view); toast('Salvo!'); }
+    if (r && r.sucesso) { _segNovoDados[seg] = r.dados; if (Array.isArray(r.avisos)) _segNovoAvisos[seg] = r.avisos; if (r.resumo) _segNovoResumo[seg] = r.resumo; _segNovoEditando = null; segNovoDesenhar(view); toast('Salvo!'); }
     else {
       const digitado = { ...registro };
       try { await segNovoCarregar(seg); } catch(e){}
@@ -17933,7 +17940,7 @@ async function segNovoExcluir(view, id){
   if (!senhaExcl || !String(senhaExcl).trim()) return;
   try {
     const r = await apiPOST(segNovoEndpoint(seg) + '/excluir', { colecao: tela.colecao, id, senha_usuario: String(senhaExcl), senha: String(senhaExcl) });
-    if (r && r.sucesso) { _segNovoDados[seg] = r.dados; if (Array.isArray(r.avisos)) _segNovoAvisos[seg] = r.avisos; segNovoDesenhar(view); toast('Excluído.'); }
+    if (r && r.sucesso) { _segNovoDados[seg] = r.dados; if (Array.isArray(r.avisos)) _segNovoAvisos[seg] = r.avisos; if (r.resumo) _segNovoResumo[seg] = r.resumo; segNovoDesenhar(view); toast('Excluído.'); }
     else toast((r && r.erro) || 'Não foi possível excluir.', 'error');
   } catch(e){ toast('Não foi possível excluir.', 'error'); }
 }
