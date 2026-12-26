@@ -54,7 +54,8 @@ const MODULOS_LOCADORA = ['locv-locatarios','locv-frota','locv-reservas','locv-c
 const MODULOS_VENDEDORA = ['vendv-clientes','vendv-estoque','vendv-leads','vendv-propostas','vendv-financiamento','vendv-simuladores','vendv-vendas','vendv-documentos','vendv-area-cliente'];
 const MODULOS_LOJA_DEPARTAMENTOS = ['ldep-departamentos','ldep-categorias','ldep-produtos','ldep-estoque','ldep-precos-promocoes','ldep-vendas','ldep-provador-reserva','ldep-trocas','ldep-crediario','ldep-encomendas','ldep-fornecedores','ldep-compras','ldep-inventario','ldep-perdas','ldep-metas-comissoes','ldep-clientes','ldep-area-cliente'];
 const MODULOS_LAVA_CAR = ['lav-clientes','lav-veiculos','lav-servicos','lav-agenda','lav-patio','lav-ordens','lav-insumos','lav-consumo','lav-assinaturas','lav-vendas','lav-comissoes','lav-area-cliente'];
-const MODULOS_SEGMENTOS_NOVOS = [...MODULOS_LAVA_CAR, ...MODULOS_LOJA_DEPARTAMENTOS, ...MODULOS_VENDEDORA, ...MODULOS_LOCADORA, ...MODULOS_VETERINARIA, ...MODULOS_EDUCACAO, ...MODULOS_IGREJAS, ...MODULOS_CONDOMINIOS, ...MODULOS_IMOBILIARIA, ...MODULOS_HOSPITAL, ...MODULOS_FARMACIA, ...MODULOS_VESTUARIO, ...MODULOS_ACOUGUE, ...MODULOS_MERCEARIA, ...MODULOS_PADARIA, ...MODULOS_RESTAURANTE, ...MODULOS_AUTOPECAS, ...MODULOS_PAPELARIA, ...MODULOS_ELETRONICOS, ...MODULOS_MOVEIS, ...MODULOS_PIZZARIA, ...MODULOS_GERAL, ...MODULOS_LOGISTICA_ARMAZENS];
+const MODULOS_MECANICA = ['mec-clientes','mec-veiculos','mec-servicos','mec-agenda','mec-ordens','mec-pecas','mec-consumo','mec-fornecedores','mec-compras','mec-garantias','mec-revisoes','mec-assinaturas','mec-vendas','mec-comissoes','mec-area-cliente'];
+const MODULOS_SEGMENTOS_NOVOS = [...MODULOS_MECANICA, ...MODULOS_LAVA_CAR, ...MODULOS_LOJA_DEPARTAMENTOS, ...MODULOS_VENDEDORA, ...MODULOS_LOCADORA, ...MODULOS_VETERINARIA, ...MODULOS_EDUCACAO, ...MODULOS_IGREJAS, ...MODULOS_CONDOMINIOS, ...MODULOS_IMOBILIARIA, ...MODULOS_HOSPITAL, ...MODULOS_FARMACIA, ...MODULOS_VESTUARIO, ...MODULOS_ACOUGUE, ...MODULOS_MERCEARIA, ...MODULOS_PADARIA, ...MODULOS_RESTAURANTE, ...MODULOS_AUTOPECAS, ...MODULOS_PAPELARIA, ...MODULOS_ELETRONICOS, ...MODULOS_MOVEIS, ...MODULOS_PIZZARIA, ...MODULOS_GERAL, ...MODULOS_LOGISTICA_ARMAZENS];
 const MODULOS_SEG_CORPORATIVA = ['seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto'];
 const MODULOS_POR_ROLE = {
   'diretor-escolar': [...MODULOS_EDUCACAO, 'estoque','compras','fornecedores','clientes','crm','agenda','eventos','patrimonio','relatorios','financeiro','contas','caixa','tesouraria','livro-diario','boletos','carteira-lca','funcionarios','cargos','ponto','folha-pagamento','recrutamento','configuracoes'],
@@ -93,6 +94,12 @@ const MODULOS_POR_ROLE = {
   lavador: ['lav-patio','lav-ordens','lav-consumo','lav-agenda','ponto-usuario'],
   'caixa-lava-car': ['lav-vendas','lav-assinaturas','lav-clientes','lav-ordens','pdv-usuario','caixa','vendas','clientes','ponto-usuario'],
   'cliente-lava-car': ['lav-area-cliente'],
+  'gerente-mecanica': [...MODULOS_MECANICA, 'caixa','pdv','vendas','estoque','compras','fornecedores','clientes','crm','clientes-crm','crm_leads','agenda','patrimonio','relatorios','contas','financeiro','ponto'],
+  'atendente-mecanica': ['mec-clientes','mec-veiculos','mec-servicos','mec-agenda','mec-ordens','mec-garantias','mec-revisoes','mec-assinaturas','mec-vendas','pdv-usuario','caixa','vendas','clientes','agenda','ponto-usuario'],
+  mecanico: ['mec-agenda','mec-ordens','mec-consumo','mec-pecas','mec-garantias','mec-revisoes','ponto-usuario'],
+  'auxiliar-mecanica': ['mec-ordens','mec-consumo','mec-pecas','ponto-usuario'],
+  'caixa-mecanica': ['mec-vendas','mec-assinaturas','mec-clientes','mec-ordens','pdv-usuario','caixa','vendas','clientes','ponto-usuario'],
+  'cliente-mecanica': ['mec-area-cliente'],
   'corretor-credito-imobiliario': [...MODULOS_IMOBILIARIA, 'corretores','clientes','crm','clientes-crm','crm_leads','contas','financeiro','agenda','ponto-usuario'],
   'analista-credito-imobiliario': ['imob-cci-clientes','imob-cci-bancos','imob-cci-simulacao','imob-cci-esteira','imob-cci-documentos','imob-cci-franq','imob-cci-simuladores','agenda','ponto-usuario'],
   'cliente-credito-imobiliario': ['imob-cci-area-cliente'],

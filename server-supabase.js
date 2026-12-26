@@ -6945,6 +6945,14 @@ const CARGOS_SEGMENTOS_NOVOS = {
     { nome: 'Caixa do lava car', salario_base: 2000, role: 'caixa-lava-car', nivel_permissao: 3 },
     { nome: 'Cliente do lava car', salario_base: 0, role: 'cliente-lava-car', nivel_permissao: 1 }
   ],
+  mecanica: [
+    { nome: 'Gerente da mecânica', salario_base: 5500, role: 'gerente-mecanica', nivel_permissao: 5 },
+    { nome: 'Atendente-mecânico', salario_base: 2800, role: 'atendente-mecanica', nivel_permissao: 3 },
+    { nome: 'Mecânico(a)', salario_base: 3500, role: 'mecanico', nivel_permissao: 3 },
+    { nome: 'Auxiliar de mecânica', salario_base: 2200, role: 'auxiliar-mecanica', nivel_permissao: 2 },
+    { nome: 'Caixa da mecânica', salario_base: 2200, role: 'caixa-mecanica', nivel_permissao: 3 },
+    { nome: 'Cliente da mecânica', salario_base: 0, role: 'cliente-mecanica', nivel_permissao: 1 }
+  ],
   logistica_armazens: [
     { nome: 'Gerente de logística', salario_base: 5500, role: 'gerente', nivel_permissao: 5 },
     { nome: 'Operador(a) logístico(a)', salario_base: 2600, role: 'operador-logistico', nivel_permissao: 3 },
@@ -15595,11 +15603,12 @@ const SEGMENTOS_NOVOS_COLECOES = {
   veterinaria: ['tutores','pets','prontuarios_vet','agenda_vet','vacinas','internacoes','banho_tosa'],
   loja_departamentos: ['departamentos_loja','categorias_loja','produtos_grade','estoque_grade','precos_promocoes','vendas_loja','provador_reservas','trocas_devolucoes','crediario_loja','encomendas_retirada','fornecedores_loja','compras_loja','inventario_loja','perdas_loja','metas_comissoes','clientes_loja_dep'],
   lava_car: ['clientes_lava','veiculos_lava','servicos_lava','agenda_lava','patio_lava','ordens_lava','insumos_lava','consumos_lava','assinaturas_lava','vendas_lava','comissoes_lava'],
+  mecanica: ['clientes_mec','veiculos_mec','servicos_mec','agenda_mec','ordens_mec','pecas_mec','consumos_mec','fornecedores_mec','compras_mec','garantias_mec','revisoes_mec','assinaturas_mec','vendas_mec','comissoes_mec'],
   educacao: ['configuracao_escola','alunos','responsaveis','matriculas','turmas','grade_horarios','calendario_eventos','documentos_secretaria','ocorrencias','diario_classe','frequencias','notas','comunicados','conteudos_tarefas','biblioteca_acervo','biblioteca_emprestimos','orientacao_acompanhamentos','laboratorios','reservas_laboratorio','aulas_diferenciadas','merenda_cardapios','transporte_rotas','transporte_embarques','mensalidades','bolsas_descontos','prestacao_contas','agenda_infantil','censo_escolar'],
   logistica_armazens: ['armazem_seco', 'frio_sensivel', 'regulatorio_sanitario', 'transporte_regulatorio', 'simulacoes_armazenamento', 'simulacoes_frete', 'tipos_cobranca_movimentacao', 'cobrancas_movimentacao', 'conferencias_estoque', 'inventarios_estoque', 'etiquetas_entrada', 'notas_movimentacao', 'conferencias_saida', 'faturamentos_cliente']
 };
 /* Prefixo dos modulos tipicos por segmento (liberacao do master vale). */
-const PREFIXO_MODULOS_SEGMENTO = { igrejas: 'ig-', condominios: 'cond-', imobiliaria: 'imob-', hospital: 'hosp-', farmacia: 'far-', vestuario: 'ves-', acougue: 'aco-', mercearia: 'mer-', padaria: 'pad-', restaurante: 'res-', autopecas: 'aut-', papelaria: 'pap-', eletronicos: 'ele-', moveis: 'mov-', pizzaria: 'piz-', geral: 'ger-', logistica_armazens: 'logarm-', educacao: 'edu-', veterinaria: 'vet-', locadora_veiculos: 'locv-', vendedora_veiculos: 'vendv-', loja_departamentos: 'ldep-', lava_car: 'lav-' };
+const PREFIXO_MODULOS_SEGMENTO = { igrejas: 'ig-', condominios: 'cond-', imobiliaria: 'imob-', hospital: 'hosp-', farmacia: 'far-', vestuario: 'ves-', acougue: 'aco-', mercearia: 'mer-', padaria: 'pad-', restaurante: 'res-', autopecas: 'aut-', papelaria: 'pap-', eletronicos: 'ele-', moveis: 'mov-', pizzaria: 'piz-', geral: 'ger-', logistica_armazens: 'logarm-', educacao: 'edu-', veterinaria: 'vet-', locadora_veiculos: 'locv-', vendedora_veiculos: 'vendv-', loja_departamentos: 'ldep-', lava_car: 'lav-', mecanica: 'mec-' };
 function lerSegmentoNovo(segmento, empresaId) {
   const dados = lerJSONConfig('segmento_' + segmento, {}, empresaId);
   const saida = {};
@@ -17070,6 +17079,7 @@ app.get('/api/segmentos-novos/:segmento', (req, res) => {
   const segmento = String(req.params.segmento || '');
   if (segmento === 'loja_departamentos') return res.status(400).json({ sucesso: false, erro: 'Loja de Departamentos usa a camada nova: /api/v2/loja-departamentos.' });
   if (segmento === 'lava_car') return res.status(400).json({ sucesso: false, erro: 'Lava Car usa a camada nova: /api/v2/lava-car.' });
+  if (segmento === 'mecanica') return res.status(400).json({ sucesso: false, erro: 'Mecânica usa a camada nova: /api/v2/mecanica.' });
   if (!exigirSegmentoNovo(req, res, segmento)) return;
   const dadosLidos = lerSegmentoNovo(segmento, empresaIdDe(req));
   const dadosSaida = segmento === 'logistica_armazens' ? filtrarDadosLogistica(req, dadosLidos)
@@ -17092,6 +17102,7 @@ app.post('/api/segmentos-novos/:segmento/salvar', (req, res) => {
   const segmento = String(req.params.segmento || '');
   if (segmento === 'loja_departamentos') return res.status(400).json({ sucesso: false, erro: 'Loja de Departamentos usa a camada nova: /api/v2/loja-departamentos/salvar.' });
   if (segmento === 'lava_car') return res.status(400).json({ sucesso: false, erro: 'Lava Car usa a camada nova: /api/v2/lava-car/salvar.' });
+  if (segmento === 'mecanica') return res.status(400).json({ sucesso: false, erro: 'Mecânica usa a camada nova: /api/v2/mecanica/salvar.' });
   if (!exigirSegmentoNovo(req, res, segmento)) return;
   if (!confirmarSenhaDaSessao(req, res)) return;
   const b = (req.body && typeof req.body === 'object') ? req.body : {};
@@ -17164,6 +17175,7 @@ app.post('/api/segmentos-novos/:segmento/excluir', (req, res) => {
   const segmento = String(req.params.segmento || '');
   if (segmento === 'loja_departamentos') return res.status(400).json({ sucesso: false, erro: 'Loja de Departamentos usa a camada nova: /api/v2/loja-departamentos/excluir.' });
   if (segmento === 'lava_car') return res.status(400).json({ sucesso: false, erro: 'Lava Car usa a camada nova: /api/v2/lava-car/excluir.' });
+  if (segmento === 'mecanica') return res.status(400).json({ sucesso: false, erro: 'Mecânica usa a camada nova: /api/v2/mecanica/excluir.' });
   if (!exigirSegmentoNovo(req, res, segmento)) return;
   if (!confirmarSenhaDaSessao(req, res)) return;
   const b = (req.body && typeof req.body === 'object') ? req.body : {};
@@ -25514,6 +25526,7 @@ const DESCRICAO_SITE_SEGMENTO = {
   veterinaria: 'Cuidado do seu pet: consultas, vacinas, banho e tosa.',
   loja_departamentos: 'Departamentos, grade de tamanhos e cores, crediário e retirada na loja.',
   lava_car: 'Lavagem, estética automotiva, assinatura mensal e acompanhamento do seu veículo.',
+  mecanica: 'Oficina mecânica: diagnóstico, orçamento aprovado, garantia e revisão do seu veículo.',
   locadora_veiculos: 'Aluguel de veículos com reserva, contrato e vistoria.',
   vendedora_veiculos: 'Veículos seminovos e novos, test drive e financiamento.'
 };
@@ -29062,6 +29075,7 @@ const SEGMENTOS_EMPRESA = {
   veterinaria: 'Veterinária (clínica e pet)',
   loja_departamentos: 'Loja de Departamentos',
   lava_car: 'Lava Car (lavagem e estética automotiva)',
+  mecanica: 'Mecânica (oficina)',
   locadora_veiculos: 'Locadora de veículos',
   vendedora_veiculos: 'Vendedora de veículos (loja)',
   geral: 'Comércio em Geral'
@@ -29101,6 +29115,7 @@ const MODULOS_EXTRAS_PRIMEIRO_ACESSO = {
   veterinaria: [...['vet-tutores','vet-pets','vet-prontuario','vet-agenda','vet-vacinas','vet-internacao','vet-banho-tosa'],'estoque','compras','fornecedores','agenda','patrimonio'],
   loja_departamentos: [...['ldep-departamentos','ldep-categorias','ldep-produtos','ldep-estoque','ldep-precos-promocoes','ldep-vendas','ldep-provador-reserva','ldep-trocas','ldep-crediario','ldep-encomendas','ldep-fornecedores','ldep-compras','ldep-inventario','ldep-perdas','ldep-metas-comissoes','ldep-clientes'],'caixa','pdv','vendas','estoque','compras','fornecedores','clientes','crm','clientes-crm','crm_leads','agenda','patrimonio','metas','devolucoes'],
   lava_car: [...['lav-clientes','lav-veiculos','lav-servicos','lav-agenda','lav-patio','lav-ordens','lav-insumos','lav-consumo','lav-assinaturas','lav-vendas','lav-comissoes'],'caixa','pdv','vendas','estoque','compras','fornecedores','clientes','crm','clientes-crm','crm_leads','agenda','patrimonio'],
+  mecanica: [...['mec-clientes','mec-veiculos','mec-servicos','mec-agenda','mec-ordens','mec-pecas','mec-consumo','mec-fornecedores','mec-compras','mec-garantias','mec-revisoes','mec-assinaturas','mec-vendas','mec-comissoes'],'caixa','pdv','vendas','estoque','compras','fornecedores','clientes','crm','clientes-crm','crm_leads','agenda','patrimonio'],
   geral: ['ger-servicos', 'ger-encomendas']
 };
 const FAIXAS_FUNCIONARIOS_PRIMEIRO_ACESSO = ['1-2', '3-5', '6-500', 'mais-500'];
@@ -29141,6 +29156,7 @@ const MODULOS_PADRAO_SEGMENTO_SRV = {
   veterinaria:[..._GESTAO_SRV.filter(m=>!['clientes','crm'].includes(m)),...['vet-tutores','vet-pets','vet-prontuario','vet-agenda','vet-vacinas','vet-internacao','vet-banho-tosa'],'estoque','compras','fornecedores','patrimonio'],
   loja_departamentos:[..._COMERCIO_SRV,...['ldep-departamentos','ldep-categorias','ldep-produtos','ldep-estoque','ldep-precos-promocoes','ldep-vendas','ldep-provador-reserva','ldep-trocas','ldep-crediario','ldep-encomendas','ldep-fornecedores','ldep-compras','ldep-inventario','ldep-perdas','ldep-metas-comissoes','ldep-clientes'],'agenda','metas','devolucoes','estoque-wms'],
   lava_car:[..._COMERCIO_SRV,...['lav-clientes','lav-veiculos','lav-servicos','lav-agenda','lav-patio','lav-ordens','lav-insumos','lav-consumo','lav-assinaturas','lav-vendas','lav-comissoes']],
+  mecanica:[..._COMERCIO_SRV,...['mec-clientes','mec-veiculos','mec-servicos','mec-agenda','mec-ordens','mec-pecas','mec-consumo','mec-fornecedores','mec-compras','mec-garantias','mec-revisoes','mec-assinaturas','mec-vendas','mec-comissoes']],
   geral:[..._COMERCIO_SRV,'ger-servicos','ger-encomendas']
 };
 /* Universais (regra do dono 2026-12-17): site/loja, bot e IA TODOS
@@ -29189,6 +29205,7 @@ const MODULOS_TIPICOS_SEGMENTO_SRV = {
   veterinaria: ['vet-tutores','vet-pets','vet-prontuario','vet-agenda','vet-vacinas','vet-internacao','vet-banho-tosa'],
   loja_departamentos: ['ldep-departamentos','ldep-categorias','ldep-produtos','ldep-estoque','ldep-precos-promocoes','ldep-vendas','ldep-provador-reserva','ldep-trocas','ldep-crediario','ldep-encomendas','ldep-fornecedores','ldep-compras','ldep-inventario','ldep-perdas','ldep-metas-comissoes','ldep-clientes'],
   lava_car: ['lav-clientes','lav-veiculos','lav-servicos','lav-agenda','lav-patio','lav-ordens','lav-insumos','lav-consumo','lav-assinaturas','lav-vendas','lav-comissoes'],
+  mecanica: ['mec-clientes','mec-veiculos','mec-servicos','mec-agenda','mec-ordens','mec-pecas','mec-consumo','mec-fornecedores','mec-compras','mec-garantias','mec-revisoes','mec-assinaturas','mec-vendas','mec-comissoes'],
   logistica_armazens: ['logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida','logarm-faturamento-cliente']
 };
 const SEGMENTOS_ALIMENTACAO_SRV = ['acougue', 'mercearia', 'padaria', 'restaurante', 'pizzaria'];
@@ -29204,7 +29221,7 @@ function comModulosTipicosDoSegmento(modulos, segmento){
    selecao/permissao antiga nao ressuscita modulo de outro segmento.
    Padaria nunca mostra papelaria. Empresa 1 e sem segmento: como hoje.
    Liberacao explicita do master continua valendo. */
-const PREFIXOS_SEGMENTO_SRV = { igrejas:'ig-', condominios:'cond-', imobiliaria:'imob-', hospital:'hosp-', farmacia:'far-', vestuario:'ves-', acougue:'aco-', mercearia:'mer-', padaria:'pad-', restaurante:'res-', autopecas:'aut-', papelaria:'pap-', eletronicos:'ele-', moveis:'mov-', pizzaria:'piz-', geral:'ger-', seguranca_corporativa:'seg-', logistica_armazens:'logarm-', educacao:'edu-', veterinaria:'vet-', locadora_veiculos:'locv-', vendedora_veiculos:'vendv-', loja_departamentos:'ldep-', lava_car:'lav-' };
+const PREFIXOS_SEGMENTO_SRV = { igrejas:'ig-', condominios:'cond-', imobiliaria:'imob-', hospital:'hosp-', farmacia:'far-', vestuario:'ves-', acougue:'aco-', mercearia:'mer-', padaria:'pad-', restaurante:'res-', autopecas:'aut-', papelaria:'pap-', eletronicos:'ele-', moveis:'mov-', pizzaria:'piz-', geral:'ger-', seguranca_corporativa:'seg-', logistica_armazens:'logarm-', educacao:'edu-', veterinaria:'vet-', locadora_veiculos:'locv-', vendedora_veiculos:'vendv-', loja_departamentos:'ldep-', lava_car:'lav-', mecanica:'mec-' };
 function moduloDeOutroSegmento(modulo, segmento){
   const m=String(modulo||'').trim(), seg=String(segmento||'').trim();
   if(!m||!seg) return false;
