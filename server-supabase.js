@@ -4750,7 +4750,11 @@ function ehLivreHorarioAcesso(usuario) {
     /* Educacao: portal aluno/pais e diario do professor funcionam fora
        do horario comercial (pai ve boletim a noite, professor fecha
        diario em casa). Dado continua filtrado por linha. */
-    || ['aluno','responsavel','professor','diretor-escolar','coordenador-pedagogico','orientador-educacional'].includes(papel);
+    || ['aluno','responsavel','professor','diretor-escolar','coordenador-pedagogico','orientador-educacional'].includes(papel)
+    /* Posto: area do cliente/frota no site funciona fora do horario
+       comercial (frota ve abastecimento/fatura a noite). Dado
+       continua filtrado so dele e somente leitura. */
+    || papel === 'cliente-posto';
 }
 // Exceção do ADM (individual ou em massa): escopo matricula/cargo/
 // unidade/todos; tipo unica (data específica), recorrente (dias da
