@@ -5465,6 +5465,14 @@ app.get('/api/ponte-edras/diagnostico', async (req, res) => {
         ? lerSegmentoNovo('educacao', empresa.id) : null,
       educacao_tipo: segmentoEmpresa(empresa.id) === 'educacao'
         ? tipoEscolaEducacao(empresa.id, null) : null,
+      // Espelho segmentos novos (26/12): colecoes proprias do segmento
+      // da empresa (veterinaria/locadora/vendedora/departamentos/lava
+      // car/mecanica/resort/estacionamento/fast food e demais); ponte
+      // agrega contagens/somas sem dado pessoal. Logistica/Educacao
+      // ja tem bloco proprio acima.
+      segmento_operacao: (() => { const seg = segmentoEmpresa(empresa.id);
+        return (seg && SEGMENTOS_NOVOS_COLECOES[seg] && seg !== 'logistica_armazens' && seg !== 'educacao')
+          ? { segmento: seg, colecoes: lerSegmentoNovo(seg, empresa.id) } : null; })(),
       // Tesouraria/caixas da propria empresa (saldo e status, sem
       // movimento individual) para o diagnostico refletir o caixa.
       tesouraria: {

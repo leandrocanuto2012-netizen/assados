@@ -646,6 +646,41 @@ function montarEducacao(dados) {
   };
 }
 
+// Segmentos novos (25-26/12: veterinaria, locadora, vendedora, departamentos,
+// lava car, mecanica, resort, estacionamento, fast food e os demais de
+// colecao propria): espelho generico sanitizado — contagem por colecao e
+// soma das vendas/pedidos do segmento (90d/mes), SEM nome/documento/contato.
+// Nao soma no faturamento do nucleo (venda do segmento pode estar vinculada
+// ao PDV e duplicaria); vai em bloco proprio declarado.
+function montarSegmentoOperacao(dados, fim, dia) {
+  const seg = dados && dados.segmento_operacao;
+  if (!seg || typeof seg !== 'object' || !seg.segmento) return null;
+  const colecoes = (seg.colecoes && typeof seg.colecoes === 'object') ? seg.colecoes : {};
+  const num = (v) => { const n = Number(String(v ?? '').replace(',', '.')); return Number.isFinite(n) ? n : 0; };
+  const contagens = {};
+  for (const [nome, lista] of Object.entries(colecoes)) {
+    if (Array.isArray(lista)) contagens[nome] = lista.length;
+  }
+  const nomes = Object.keys(colecoes);
+  const pedidos = nomes.filter(c => c.startsWith('pedidos_'));
+  const usar = pedidos.length ? pedidos : nomes.filter(c => c.startsWith('vendas_'));
+  const inicio90 = somarDiasISO(fim, -89);
+  const inicioMes = String(fim).slice(0, 8) + '01';
+  let qtd90 = 0, total90 = 0, qtdMes = 0, totalMes = 0;
+  for (const c of usar) for (const r of (colecoes[c] || [])) {
+    if (!r || typeof r !== 'object') continue;
+    if (/cancel/i.test(String(r.etapa || r.status || ''))) continue;
+    const total = num(r.valor_total ?? r.total);
+    const d = dia(r.data || r.entregue_em || r.recebido_em || r.criado_em || r.created_at);
+    if (!(total > 0) || !d || d < inicio90 || d > fim) continue;
+    qtd90++; total90 = arred2(total90 + total);
+    if (d >= inicioMes) { qtdMes++; totalMes = arred2(totalMes + total); }
+  }
+  return { segmento: seg.segmento, colecoes: contagens,
+    vendas_segmento: { qtd_90d: qtd90, total_90d: total90, qtd_mes_atual: qtdMes, total_mes_atual: totalMes,
+      nota: 'bloco separado do faturamento do nucleo para nao duplicar venda vinculada ao PDV' } };
+}
+
 function montarDiagnostico({ empresa, estado, dados, hojeISO, agoraISO, dataSP }) {
   // Data pura (AAAA-MM-DD, ex.: vencimento da conta) já é o dia de
   // parede: passar pelo dataSP a deslocaria para o dia anterior
@@ -795,6 +830,7 @@ function montarDiagnostico({ empresa, estado, dados, hojeISO, agoraISO, dataSP }
     tributos,
     logistica: logisticaEspelho,
     educacao: montarEducacao(dados),
+    segmento_operacao: montarSegmentoOperacao(dados, fim, dia),
     delivery: montarDelivery(dados && dados.delivery, fim, dia),
     tesouraria: montarTesouraria(dados && dados.tesouraria, fim, dia),
     pessoas: montarPessoas(dados && dados.recrutamento, fim, dia, dados && dados.agp, dados && dados.lideranca),
@@ -1025,6 +1061,7 @@ module.exports = {
   estadoEcossistema,
   registrarLeitura,
   montarDiagnostico,
+  montarSegmentoOperacao,
   montarLogistica,
   montarTesouraria,
   montarDelivery,
