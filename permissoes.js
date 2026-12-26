@@ -58,7 +58,8 @@ const MODULOS_MECANICA = ['mec-clientes','mec-veiculos','mec-servicos','mec-agen
 const MODULOS_RESORT = ['resort-unidades','resort-tarifas','resort-hospedes','resort-reservas','resort-governanca','resort-manutencao','resort-consumos','resort-eventos','resort-pacotes','resort-fidelidade','resort-vendas','resort-comissoes','resort-leads','resort-area-hospede'];
 const MODULOS_ESTACIONAMENTO = ['est-vagas','est-tarifas','est-clientes','est-veiculos','est-entrada-saida','est-patio','est-reservas','est-convenios','est-avarias','est-objetos','est-mensalidades','est-vendas','est-comissoes','est-leads','est-area-cliente'];
 const MODULOS_FAST_FOOD = ['ff-cardapio','ff-pedidos','ff-drive-thru','ff-kds','ff-clientes','ff-cupons','ff-estoque','ff-ficha-tecnica','ff-entregadores','ff-delivery','ff-fidelidade','ff-vendas','ff-comissoes','ff-leads','ff-area-cliente'];
-const MODULOS_SEGMENTOS_NOVOS = [...MODULOS_FAST_FOOD, ...MODULOS_ESTACIONAMENTO, ...MODULOS_RESORT, ...MODULOS_MECANICA, ...MODULOS_LAVA_CAR, ...MODULOS_LOJA_DEPARTAMENTOS, ...MODULOS_VENDEDORA, ...MODULOS_LOCADORA, ...MODULOS_VETERINARIA, ...MODULOS_EDUCACAO, ...MODULOS_IGREJAS, ...MODULOS_CONDOMINIOS, ...MODULOS_IMOBILIARIA, ...MODULOS_HOSPITAL, ...MODULOS_FARMACIA, ...MODULOS_VESTUARIO, ...MODULOS_ACOUGUE, ...MODULOS_MERCEARIA, ...MODULOS_PADARIA, ...MODULOS_RESTAURANTE, ...MODULOS_AUTOPECAS, ...MODULOS_PAPELARIA, ...MODULOS_ELETRONICOS, ...MODULOS_MOVEIS, ...MODULOS_PIZZARIA, ...MODULOS_GERAL, ...MODULOS_LOGISTICA_ARMAZENS];
+const MODULOS_MOTEL = ['motel-suites','motel-tarifas','motel-clientes','motel-reservas','motel-governanca','motel-manutencao','motel-consumos','motel-eventos-adultos','motel-fidelidade','motel-vendas','motel-comissoes','motel-leads','motel-area-cliente'];
+const MODULOS_SEGMENTOS_NOVOS = [...MODULOS_MOTEL, ...MODULOS_FAST_FOOD, ...MODULOS_ESTACIONAMENTO, ...MODULOS_RESORT, ...MODULOS_MECANICA, ...MODULOS_LAVA_CAR, ...MODULOS_LOJA_DEPARTAMENTOS, ...MODULOS_VENDEDORA, ...MODULOS_LOCADORA, ...MODULOS_VETERINARIA, ...MODULOS_EDUCACAO, ...MODULOS_IGREJAS, ...MODULOS_CONDOMINIOS, ...MODULOS_IMOBILIARIA, ...MODULOS_HOSPITAL, ...MODULOS_FARMACIA, ...MODULOS_VESTUARIO, ...MODULOS_ACOUGUE, ...MODULOS_MERCEARIA, ...MODULOS_PADARIA, ...MODULOS_RESTAURANTE, ...MODULOS_AUTOPECAS, ...MODULOS_PAPELARIA, ...MODULOS_ELETRONICOS, ...MODULOS_MOVEIS, ...MODULOS_PIZZARIA, ...MODULOS_GERAL, ...MODULOS_LOGISTICA_ARMAZENS];
 const MODULOS_SEG_CORPORATIVA = ['seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto'];
 const MODULOS_POR_ROLE = {
   'diretor-escolar': [...MODULOS_EDUCACAO, 'estoque','compras','fornecedores','clientes','crm','agenda','eventos','patrimonio','relatorios','financeiro','contas','caixa','tesouraria','livro-diario','boletos','carteira-lca','funcionarios','cargos','ponto','folha-pagamento','recrutamento','configuracoes'],
@@ -105,11 +106,15 @@ const MODULOS_POR_ROLE = {
   'cliente-mecanica': ['mec-area-cliente'],
   'gerente-resort': [...MODULOS_RESORT, 'caixa','pdv','vendas','estoque','compras','fornecedores','clientes','crm','clientes-crm','crm_leads','agenda','patrimonio','relatorios','contas','financeiro','ponto'],
   'recepcao-resort': ['resort-unidades','resort-tarifas','resort-hospedes','resort-reservas','resort-consumos','resort-eventos','resort-pacotes','resort-fidelidade','resort-vendas','resort-leads','pdv-usuario','caixa','vendas','clientes','agenda','ponto-usuario'],
-  governanta: ['resort-governanca','resort-unidades','resort-manutencao','resort-reservas','ponto-usuario'],
-  camareira: ['resort-governanca','ponto-usuario'],
+  governanta: ['resort-governanca','resort-unidades','resort-manutencao','resort-reservas','motel-governanca','motel-suites','motel-manutencao','motel-reservas','ponto-usuario'],
+  camareira: ['resort-governanca','motel-governanca','ponto-usuario'],
   concierge: ['resort-consumos','resort-eventos','resort-reservas','resort-hospedes','agenda','ponto-usuario'],
   'caixa-resort': ['resort-vendas','resort-consumos','resort-hospedes','resort-reservas','pdv-usuario','caixa','vendas','clientes','ponto-usuario'],
   'hospede-resort': ['resort-area-hospede'],
+  'gerente-motel': [...MODULOS_MOTEL, 'caixa','pdv','vendas','estoque','compras','fornecedores','clientes','crm','clientes-crm','crm_leads','agenda','patrimonio','relatorios','contas','financeiro','ponto'],
+  'recepcao-motel': ['motel-suites','motel-tarifas','motel-clientes','motel-reservas','motel-consumos','motel-eventos-adultos','motel-fidelidade','motel-vendas','motel-leads','pdv-usuario','caixa','vendas','clientes','agenda','ponto-usuario'],
+  'caixa-motel': ['motel-vendas','motel-consumos','motel-clientes','motel-reservas','pdv-usuario','caixa','vendas','clientes','ponto-usuario'],
+  'cliente-motel': ['motel-area-cliente'],
   'gerente-estacionamento': ['est-vagas','est-tarifas','est-clientes','est-veiculos','est-entrada-saida','est-patio','est-reservas','est-convenios','est-avarias','est-objetos','est-mensalidades','est-vendas','est-comissoes','est-leads','caixa','pdv','vendas','estoque','compras','fornecedores','clientes','crm','clientes-crm','crm_leads','agenda','patrimonio','relatorios','contas','financeiro','ponto'],
   'operador-estacionamento': ['est-vagas','est-tarifas','est-clientes','est-veiculos','est-entrada-saida','est-patio','est-reservas','est-convenios','est-avarias','est-objetos','est-mensalidades','est-vendas','est-leads','pdv-usuario','caixa','vendas','clientes','agenda','ponto-usuario'],
   'manobrista': ['est-vagas','est-veiculos','est-entrada-saida','est-patio','est-avarias','est-objetos','pdv-usuario','caixa','vendas','clientes','agenda','ponto-usuario'],
@@ -349,6 +354,8 @@ const ROTAS_PUBLICAS = [
   { metodo: 'POST', re: /^\/api\/v2\/estacionamento\/reserva-site$/ },
   // Solicitacao do site (Fast Food Drive-Thru): lead so com LGPD no handler.
   { metodo: 'POST', re: /^\/api\/v2\/fast-food\/pedido-site$/ },
+  // Solicitacao discreta do site do motel: lead so com LGPD+18+ no handler.
+  { metodo: 'POST', re: /^\/api\/v2\/motel\/reserva-site$/ },
   { metodo: 'POST', re: /^\/api\/site\/acesso$/ },
   // Rastreio de acessos do site (visita, carrinho, cadastro, pedido).
   { metodo: 'POST', re: /^\/api\/site\/evento$/ },
