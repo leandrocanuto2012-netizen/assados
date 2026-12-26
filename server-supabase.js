@@ -7166,11 +7166,19 @@ function modulosUsuarioSessao(u) {
   } catch (e) { return null; }
 }
 const cadastrosEmpresaPorIp = new Map();
+// Anti-abuso do cadastro publico de empresa (Leandro, 2026-12-26: resetar
+// o bloqueio e criar os segmentos restantes). Teto de 20 cadastros/hora
+// por IP — continua barrando abuso, sem travar a criacao legitima em lote
+// dos segmentos. Ajustavel no ambiente (1 a 100) sem mexer no codigo.
+function limiteCadastroEmpresaHora() {
+  const n = Number(process.env.CADASTRO_EMPRESA_LIMITE_HORA);
+  return Number.isFinite(n) && n >= 1 && n <= 100 ? Math.floor(n) : 20;
+}
 function cadastroEmpresaPermitido(req) {
   const ip = String(req.ip || (req.headers && req.headers['x-forwarded-for']) || 'sem-ip').split(',')[0].trim();
   const agoraMs = Date.now();
   const recentes = (cadastrosEmpresaPorIp.get(ip) || []).filter(t => agoraMs - t < 3600000);
-  if (recentes.length >= 5) { cadastrosEmpresaPorIp.set(ip, recentes); return false; }
+  if (recentes.length >= limiteCadastroEmpresaHora()) { cadastrosEmpresaPorIp.set(ip, recentes); return false; }
   recentes.push(agoraMs);
   cadastrosEmpresaPorIp.set(ip, recentes);
   return true;
