@@ -1590,6 +1590,7 @@ const ROTAS_LOJA_PUBLICA = [
   /^POST \/api\/v2\/estacionamento\/reserva-site$/,
   /^POST \/api\/v2\/fast-food\/pedido-site$/,
   /^POST \/api\/v2\/motel\/reserva-site$/,
+  /^POST \/api\/v2\/academia\/aula-experimental-site$/,
   /^POST \/api\/v2\/infinitepay\/checkout-site$/,
   /^POST \/api\/site\/cliente$/,
   /^POST \/api\/site\/acesso$/,
@@ -6985,6 +6986,14 @@ const CARGOS_SEGMENTOS_NOVOS = {
     { nome: 'Camareira', salario_base: 2200, role: 'camareira', nivel_permissao: 2 },
     { nome: 'Caixa do motel', salario_base: 2500, role: 'caixa-motel', nivel_permissao: 3 },
     { nome: 'Cliente discreto do motel', salario_base: 0, role: 'cliente-motel', nivel_permissao: 1 }
+  ],
+  academia: [
+    { nome: 'Gerente da academia', salario_base: 6500, role: 'gerente-academia', nivel_permissao: 5 },
+    { nome: 'Recepcionista da academia', salario_base: 2400, role: 'recepcionista-academia', nivel_permissao: 3 },
+    { nome: 'Professor(a) da academia', salario_base: 3500, role: 'professor-academia', nivel_permissao: 3 },
+    { nome: 'Personal trainer', salario_base: 4000, role: 'personal-academia', nivel_permissao: 3 },
+    { nome: 'Caixa da academia', salario_base: 2200, role: 'caixa-academia', nivel_permissao: 3 },
+    { nome: 'Aluno(a) da academia', salario_base: 0, role: 'aluno-academia', nivel_permissao: 1 }
   ],
   estacionamento: [
     { nome: 'Gerente do estacionamento', salario_base: 6000, role: 'gerente-estacionamento', nivel_permissao: 5 },
@@ -15656,11 +15665,12 @@ const SEGMENTOS_NOVOS_COLECOES = {
   estacionamento: ['vagas_est','tarifas_est','clientes_est','veiculos_est','tickets_est','reservas_est','convenios_est','avarias_est','objetos_est','mensalidades_est','vendas_est','comissoes_est','leads_est'],
   fast_food: ['cardapio_ff','pedidos_ff','clientes_ff','cupons_ff','insumos_ff','ficha_ff','entregadores_ff','entregas_ff','fidelidade_ff','vendas_ff','comissoes_ff','leads_ff'],
   motel: ['suites_motel','tarifas_motel','clientes_motel','reservas_motel','governanca_motel','manutencao_motel','consumos_motel','eventos_adultos_motel','fidelidade_motel','vendas_motel','comissoes_motel','leads_motel'],
+  academia: ['alunos_acad','planos_acad','matriculas_acad','mensalidades_acad','aulas_acad','professores_acad','treinos_acad','avaliacoes_acad','presencas_acad','fidelidade_acad','vendas_acad','comissoes_acad','leads_acad'],
   educacao: ['configuracao_escola','alunos','responsaveis','matriculas','turmas','grade_horarios','calendario_eventos','documentos_secretaria','ocorrencias','diario_classe','frequencias','notas','comunicados','conteudos_tarefas','biblioteca_acervo','biblioteca_emprestimos','orientacao_acompanhamentos','laboratorios','reservas_laboratorio','aulas_diferenciadas','merenda_cardapios','transporte_rotas','transporte_embarques','mensalidades','bolsas_descontos','prestacao_contas','agenda_infantil','censo_escolar'],
   logistica_armazens: ['armazem_seco', 'frio_sensivel', 'regulatorio_sanitario', 'transporte_regulatorio', 'simulacoes_armazenamento', 'simulacoes_frete', 'tipos_cobranca_movimentacao', 'cobrancas_movimentacao', 'conferencias_estoque', 'inventarios_estoque', 'etiquetas_entrada', 'notas_movimentacao', 'conferencias_saida', 'faturamentos_cliente']
 };
 /* Prefixo dos modulos tipicos por segmento (liberacao do master vale). */
-const PREFIXO_MODULOS_SEGMENTO = { igrejas: 'ig-', condominios: 'cond-', imobiliaria: 'imob-', hospital: 'hosp-', farmacia: 'far-', vestuario: 'ves-', acougue: 'aco-', mercearia: 'mer-', padaria: 'pad-', restaurante: 'res-', autopecas: 'aut-', papelaria: 'pap-', eletronicos: 'ele-', moveis: 'mov-', pizzaria: 'piz-', geral: 'ger-', logistica_armazens: 'logarm-', educacao: 'edu-', veterinaria: 'vet-', locadora_veiculos: 'locv-', vendedora_veiculos: 'vendv-', loja_departamentos: 'ldep-', lava_car: 'lav-', mecanica: 'mec-', resort: 'resort-' , estacionamento: 'est-' , fast_food: 'ff-' , motel: 'motel-' };
+const PREFIXO_MODULOS_SEGMENTO = { igrejas: 'ig-', condominios: 'cond-', imobiliaria: 'imob-', hospital: 'hosp-', farmacia: 'far-', vestuario: 'ves-', acougue: 'aco-', mercearia: 'mer-', padaria: 'pad-', restaurante: 'res-', autopecas: 'aut-', papelaria: 'pap-', eletronicos: 'ele-', moveis: 'mov-', pizzaria: 'piz-', geral: 'ger-', logistica_armazens: 'logarm-', educacao: 'edu-', veterinaria: 'vet-', locadora_veiculos: 'locv-', vendedora_veiculos: 'vendv-', loja_departamentos: 'ldep-', lava_car: 'lav-', mecanica: 'mec-', resort: 'resort-' , estacionamento: 'est-' , fast_food: 'ff-' , motel: 'motel-', academia: 'acad-' };
 function lerSegmentoNovo(segmento, empresaId) {
   const dados = lerJSONConfig('segmento_' + segmento, {}, empresaId);
   const saida = {};
@@ -17136,6 +17146,7 @@ app.get('/api/segmentos-novos/:segmento', (req, res) => {
   if (segmento === 'estacionamento') return res.status(400).json({ sucesso: false, erro: 'Estacionamento usa a camada nova: /api/v2/estacionamento.' });
   if (segmento === 'fast_food') return res.status(400).json({ sucesso: false, erro: 'Fast Food Drive-Thru usa a camada nova: /api/v2/fast-food.' });
   if (segmento === 'motel') return res.status(400).json({ sucesso: false, erro: 'Motel luxo usa a camada nova: /api/v2/motel.' });
+  if (segmento === 'academia') return res.status(400).json({ sucesso: false, erro: 'Academia usa a camada nova: /api/v2/academia.' });
   if (!exigirSegmentoNovo(req, res, segmento)) return;
   const dadosLidos = lerSegmentoNovo(segmento, empresaIdDe(req));
   const dadosSaida = segmento === 'logistica_armazens' ? filtrarDadosLogistica(req, dadosLidos)
@@ -17163,6 +17174,7 @@ app.post('/api/segmentos-novos/:segmento/salvar', (req, res) => {
   if (segmento === 'estacionamento') return res.status(400).json({ sucesso: false, erro: 'Estacionamento usa a camada nova: /api/v2/estacionamento/salvar.' });
   if (segmento === 'fast_food') return res.status(400).json({ sucesso: false, erro: 'Fast Food Drive-Thru usa a camada nova: /api/v2/fast-food/salvar.' });
   if (segmento === 'motel') return res.status(400).json({ sucesso: false, erro: 'Motel luxo usa a camada nova: /api/v2/motel/salvar.' });
+  if (segmento === 'academia') return res.status(400).json({ sucesso: false, erro: 'Academia usa a camada nova: /api/v2/academia/salvar.' });
   if (!exigirSegmentoNovo(req, res, segmento)) return;
   if (!confirmarSenhaDaSessao(req, res)) return;
   const b = (req.body && typeof req.body === 'object') ? req.body : {};
@@ -17242,6 +17254,7 @@ app.post('/api/segmentos-novos/:segmento/excluir', (req, res) => {
   if (segmento === 'estacionamento') return res.status(400).json({ sucesso: false, erro: 'Estacionamento usa a camada nova: /api/v2/estacionamento/excluir.' });
   if (segmento === 'fast_food') return res.status(400).json({ sucesso: false, erro: 'Fast Food Drive-Thru usa a camada nova: /api/v2/fast-food/excluir.' });
   if (segmento === 'motel') return res.status(400).json({ sucesso: false, erro: 'Motel luxo usa a camada nova: /api/v2/motel/excluir.' });
+  if (segmento === 'academia') return res.status(400).json({ sucesso: false, erro: 'Academia usa a camada nova: /api/v2/academia/excluir.' });
   if (!exigirSegmentoNovo(req, res, segmento)) return;
   if (!confirmarSenhaDaSessao(req, res)) return;
   const b = (req.body && typeof req.body === 'object') ? req.body : {};
@@ -25599,6 +25612,7 @@ const DESCRICAO_SITE_SEGMENTO = {
   estacionamento: 'Estacionamento: vagas para carro e moto, mensalistas, convênios e validação.',
   fast_food: 'Fast food com drive-thru: lanches, combos, adicionais e delivery.',
   motel: 'Motel luxo: suítes sofisticadas, privacidade e atendimento discreto (somente adultos).',
+  academia: 'Academia: planos, aulas, treinos e avaliação física com acompanhamento.',
   locadora_veiculos: 'Aluguel de veículos com reserva, contrato e vistoria.',
   vendedora_veiculos: 'Veículos seminovos e novos, test drive e financiamento.'
 };
@@ -29152,6 +29166,7 @@ const SEGMENTOS_EMPRESA = {
   estacionamento: 'Estacionamento (vagas, mensalistas e convênios)',
   fast_food: 'Fast Food com drive-thru (lanches, combos e delivery)',
   motel: 'Motel luxo (suítes, período/pernoite, somente adultos)',
+  academia: 'Academia (alunos, planos, aulas, treinos, catraca)',
   locadora_veiculos: 'Locadora de veículos',
   vendedora_veiculos: 'Vendedora de veículos (loja)',
   geral: 'Comércio em Geral'
@@ -29196,6 +29211,7 @@ const MODULOS_EXTRAS_PRIMEIRO_ACESSO = {
   estacionamento: [...['est-vagas','est-tarifas','est-clientes','est-veiculos','est-entrada-saida','est-patio','est-reservas','est-convenios','est-avarias','est-objetos','est-mensalidades','est-vendas','est-comissoes','est-leads'],'caixa','pdv','vendas','estoque','compras','fornecedores','clientes','crm','clientes-crm','crm_leads','agenda','patrimonio'],
   fast_food: [...['ff-cardapio','ff-pedidos','ff-drive-thru','ff-kds','ff-clientes','ff-cupons','ff-estoque','ff-ficha-tecnica','ff-entregadores','ff-delivery','ff-fidelidade','ff-vendas','ff-comissoes','ff-leads'],'caixa','pdv','vendas','estoque','compras','fornecedores','clientes','crm','clientes-crm','crm_leads','agenda','patrimonio'],
   motel: [...['motel-suites','motel-tarifas','motel-clientes','motel-reservas','motel-governanca','motel-manutencao','motel-consumos','motel-eventos-adultos','motel-fidelidade','motel-vendas','motel-comissoes','motel-leads'],'caixa','pdv','vendas','estoque','compras','fornecedores','clientes','crm','clientes-crm','crm_leads','agenda','patrimonio'],
+  academia: [...['acad-alunos','acad-planos','acad-matriculas','acad-mensalidades','acad-aulas','acad-professores','acad-treinos','acad-avaliacoes','acad-presencas','acad-fidelidade','acad-vendas','acad-comissoes','acad-leads'],'caixa','pdv','vendas','estoque','compras','fornecedores','clientes','crm','clientes-crm','crm_leads','agenda','patrimonio'],
   geral: ['ger-servicos', 'ger-encomendas']
 };
 const FAIXAS_FUNCIONARIOS_PRIMEIRO_ACESSO = ['1-2', '3-5', '6-500', 'mais-500'];
@@ -29241,6 +29257,7 @@ const MODULOS_PADRAO_SEGMENTO_SRV = {
   estacionamento:[..._COMERCIO_SRV,...['est-vagas','est-tarifas','est-clientes','est-veiculos','est-entrada-saida','est-patio','est-reservas','est-convenios','est-avarias','est-objetos','est-mensalidades','est-vendas','est-comissoes','est-leads']],
   fast_food:[..._COMERCIO_SRV,...['ff-cardapio','ff-pedidos','ff-drive-thru','ff-kds','ff-clientes','ff-cupons','ff-estoque','ff-ficha-tecnica','ff-entregadores','ff-delivery','ff-fidelidade','ff-vendas','ff-comissoes','ff-leads']],
   motel:[..._COMERCIO_SRV,...['motel-suites','motel-tarifas','motel-clientes','motel-reservas','motel-governanca','motel-manutencao','motel-consumos','motel-eventos-adultos','motel-fidelidade','motel-vendas','motel-comissoes','motel-leads']],
+  academia:[..._COMERCIO_SRV,...['acad-alunos','acad-planos','acad-matriculas','acad-mensalidades','acad-aulas','acad-professores','acad-treinos','acad-avaliacoes','acad-presencas','acad-fidelidade','acad-vendas','acad-comissoes','acad-leads']],
   geral:[..._COMERCIO_SRV,'ger-servicos','ger-encomendas']
 };
 /* Universais (regra do dono 2026-12-17): site/loja, bot e IA TODOS
@@ -29294,6 +29311,7 @@ const MODULOS_TIPICOS_SEGMENTO_SRV = {
   estacionamento: ['est-vagas','est-tarifas','est-clientes','est-veiculos','est-entrada-saida','est-patio','est-reservas','est-convenios','est-avarias','est-objetos','est-mensalidades','est-vendas','est-comissoes','est-leads'],
   fast_food: ['ff-cardapio','ff-pedidos','ff-drive-thru','ff-kds','ff-clientes','ff-cupons','ff-estoque','ff-ficha-tecnica','ff-entregadores','ff-delivery','ff-fidelidade','ff-vendas','ff-comissoes','ff-leads'],
   motel: ['motel-suites','motel-tarifas','motel-clientes','motel-reservas','motel-governanca','motel-manutencao','motel-consumos','motel-eventos-adultos','motel-fidelidade','motel-vendas','motel-comissoes','motel-leads'],
+  academia: ['acad-alunos','acad-planos','acad-matriculas','acad-mensalidades','acad-aulas','acad-professores','acad-treinos','acad-avaliacoes','acad-presencas','acad-fidelidade','acad-vendas','acad-comissoes','acad-leads'],
   logistica_armazens: ['logarm-seco','logarm-frio','logarm-estoque-cliente','logarm-estoque-armazem','logarm-estoque-almoxarifado','logarm-estoque-manutencao','logarm-estoque-epis','logarm-estoque-limpeza','logarm-anvisa','logarm-detran','logarm-simuladores','logarm-cobrancas','logarm-inventario','logarm-etiquetas','logarm-notas-movimentacao','logarm-conferencia-saida','logarm-faturamento-cliente']
 };
 const SEGMENTOS_ALIMENTACAO_SRV = ['acougue', 'mercearia', 'padaria', 'restaurante', 'pizzaria', 'fast_food'];
@@ -29309,7 +29327,7 @@ function comModulosTipicosDoSegmento(modulos, segmento){
    selecao/permissao antiga nao ressuscita modulo de outro segmento.
    Padaria nunca mostra papelaria. Empresa 1 e sem segmento: como hoje.
    Liberacao explicita do master continua valendo. */
-const PREFIXOS_SEGMENTO_SRV = { igrejas:'ig-', condominios:'cond-', imobiliaria:'imob-', hospital:'hosp-', farmacia:'far-', vestuario:'ves-', acougue:'aco-', mercearia:'mer-', padaria:'pad-', restaurante:'res-', autopecas:'aut-', papelaria:'pap-', eletronicos:'ele-', moveis:'mov-', pizzaria:'piz-', geral:'ger-', seguranca_corporativa:'seg-', logistica_armazens:'logarm-', educacao:'edu-', veterinaria:'vet-', locadora_veiculos:'locv-', vendedora_veiculos:'vendv-', loja_departamentos:'ldep-', lava_car:'lav-', mecanica:'mec-', resort:'resort-' , estacionamento:'est-' , fast_food:'ff-' , motel:'motel-' };
+const PREFIXOS_SEGMENTO_SRV = { igrejas:'ig-', condominios:'cond-', imobiliaria:'imob-', hospital:'hosp-', farmacia:'far-', vestuario:'ves-', acougue:'aco-', mercearia:'mer-', padaria:'pad-', restaurante:'res-', autopecas:'aut-', papelaria:'pap-', eletronicos:'ele-', moveis:'mov-', pizzaria:'piz-', geral:'ger-', seguranca_corporativa:'seg-', logistica_armazens:'logarm-', educacao:'edu-', veterinaria:'vet-', locadora_veiculos:'locv-', vendedora_veiculos:'vendv-', loja_departamentos:'ldep-', lava_car:'lav-', mecanica:'mec-', resort:'resort-' , estacionamento:'est-' , fast_food:'ff-' , motel:'motel-', academia:'acad-' };
 function moduloDeOutroSegmento(modulo, segmento){
   const m=String(modulo||'').trim(), seg=String(segmento||'').trim();
   if(!m||!seg) return false;
@@ -29426,7 +29444,7 @@ const DEPENDENCIAS_MODULOS_PRIMEIRO_ACESSO = {
   'far-validade': ['estoque'], 'ves-condicional': ['clientes', 'estoque'],
   'aco-cortes': ['estoque'], 'aco-camara-fria': ['estoque'], 'mer-validade': ['estoque'], 'mer-hortifruti': ['estoque'], 'pad-fornadas': ['producao'], 'pad-encomendas-bolos': ['clientes'], 'res-cardapio': ['fichas-tecnicas'], 'res-reservas': ['clientes', 'agenda'], 'aut-aplicacao': ['estoque'], 'aut-orcamentos': ['clientes', 'estoque'], 'pap-lista-escolar': ['clientes', 'estoque'], 'pap-copias': ['clientes'], 'ele-serie-garantia': ['clientes', 'estoque'], 'ele-assistencia': ['clientes', 'estoque'], 'mov-entregas-montagem': ['clientes', 'transporte'], 'mov-projetos': ['clientes'], 'piz-sabores': ['fichas-tecnicas'], 'piz-entregadores': ['transporte'], 'ger-servicos': ['clientes'], 'ger-encomendas': ['clientes', 'estoque'], 'logarm-seco': ['estoque','estoque-wms'], 'logarm-frio': ['estoque','estoque-wms'], 'logarm-anvisa': ['estoque','estoque-wms'], 'logarm-detran': ['transporte','frota','logistica'], 'logarm-simuladores': ['estoque','transporte','financeiro'], 'logarm-cobrancas': ['financeiro','contas','estoque','transporte'], 'logarm-inventario': ['estoque','estoque-wms'], 'logarm-etiquetas': ['estoque','estoque-wms'], 'logarm-notas-movimentacao': ['estoque','notas-fiscais'], 'logarm-conferencia-saida': ['estoque','estoque-wms','protocolo-entregas'], 'logarm-faturamento-cliente': ['financeiro','contas','notas-fiscais','estoque','transporte']
 , 'edu-matriculas':['edu-alunos','edu-turmas'],'edu-notas':['edu-alunos','edu-turmas'],'edu-frequencia':['edu-alunos','edu-turmas'],'edu-mensalidades':['edu-alunos','contas'],'edu-bolsas':['edu-alunos','edu-mensalidades'],'edu-merenda':['estoque'],'edu-transporte':['frota'],'edu-documentos':['edu-alunos'],'edu-conteudos':['edu-turmas'],'edu-grade':['edu-turmas'],'edu-biblioteca':['edu-alunos'],'edu-prestacao-contas':['contas'],'vet-pets':['vet-tutores'],'vet-prontuario':['vet-pets'],'vet-agenda':['vet-pets','agenda'],'vet-vacinas':['vet-pets'],'vet-internacao':['vet-pets'],'vet-banho-tosa':['vet-pets'],'locv-reservas':['locv-frota','locv-locatarios'],'locv-contratos':['locv-frota','locv-locatarios'],'locv-entrega-devolucao':['locv-contratos'],'locv-vistorias':['locv-frota'],'locv-multas':['locv-frota'],'vendv-leads':['vendv-estoque'],'vendv-propostas':['vendv-estoque','vendv-clientes'],'vendv-financiamento':['vendv-clientes'],'vendv-simuladores':['vendv-estoque'],'vendv-vendas':['vendv-estoque','vendv-clientes'],'vendv-documentos':['vendv-estoque'],'ldep-categorias':['ldep-departamentos'],'ldep-produtos':['ldep-departamentos','ldep-categorias'],'ldep-estoque':['ldep-produtos','estoque'],'ldep-precos-promocoes':['ldep-produtos'],'ldep-vendas':['ldep-clientes','caixa','pdv'],'ldep-provador-reserva':['ldep-produtos','ldep-estoque'],'ldep-trocas':['ldep-vendas'],'ldep-crediario':['ldep-clientes','contas'],'ldep-encomendas':['ldep-clientes','ldep-produtos'],'ldep-compras':['ldep-fornecedores','compras'],'ldep-inventario':['ldep-estoque'],'ldep-perdas':['ldep-estoque'],'ldep-metas-comissoes':['ldep-vendas'],
-  'lav-veiculos':['lav-clientes'],'lav-agenda':['lav-clientes','lav-veiculos','lav-servicos','agenda'],'lav-patio':['lav-veiculos'],'lav-ordens':['lav-clientes','lav-veiculos','lav-servicos'],'lav-insumos':['estoque'],'lav-consumo':['lav-insumos','lav-ordens'],'lav-assinaturas':['lav-clientes','contas'],'lav-vendas':['lav-clientes','caixa','pdv'],'lav-comissoes':['lav-vendas','contas'],'mec-veiculos':['mec-clientes'],'mec-agenda':['mec-clientes','mec-veiculos','agenda'],'mec-ordens':['mec-clientes','mec-veiculos','mec-servicos'],'mec-pecas':['estoque'],'mec-consumo':['mec-pecas','mec-ordens'],'mec-compras':['mec-fornecedores','compras','contas'],'mec-garantias':['mec-ordens'],'mec-revisoes':['mec-veiculos'],'mec-assinaturas':['mec-clientes','contas'],'mec-vendas':['mec-clientes','caixa','pdv'],'mec-comissoes':['mec-vendas','contas'],'resort-tarifas':['resort-unidades'],'resort-reservas':['resort-unidades','resort-tarifas','resort-hospedes'],'resort-governanca':['resort-unidades'],'resort-manutencao':['resort-unidades'],'resort-consumos':['resort-reservas'],'resort-eventos':['resort-unidades'],'resort-fidelidade':['resort-hospedes'],'resort-vendas':['resort-hospedes','caixa','pdv'],'resort-comissoes':['resort-vendas','contas'],'resort-leads':['crm_leads'],'est-tarifas':['est-vagas'],'est-veiculos':['est-clientes'],'est-entrada-saida':['est-vagas','est-tarifas','est-clientes'],'est-patio':['est-entrada-saida'],'est-reservas':['est-vagas','est-clientes'],'est-avarias':['est-veiculos'],'est-mensalidades':['est-clientes','contas'],'est-vendas':['est-entrada-saida','caixa','pdv'],'est-comissoes':['est-vendas','contas'],'est-leads':['crm_leads'],'ff-cupons':['ff-cardapio'],'ff-pedidos':['ff-cardapio','ff-clientes'],'ff-drive-thru':['ff-pedidos'],'ff-kds':['ff-pedidos'],'ff-estoque':['estoque'],'ff-ficha-tecnica':['ff-cardapio','ff-estoque'],'ff-delivery':['ff-pedidos','ff-entregadores'],'ff-fidelidade':['ff-clientes'],'ff-vendas':['ff-pedidos','caixa','pdv'],'ff-comissoes':['ff-vendas','contas'],'ff-leads':['crm_leads'],'motel-tarifas':['motel-suites'],'motel-reservas':['motel-suites','motel-tarifas','motel-clientes'],'motel-governanca':['motel-suites'],'motel-manutencao':['motel-suites'],'motel-consumos':['motel-reservas'],'motel-eventos-adultos':['motel-clientes'],'motel-fidelidade':['motel-clientes'],'motel-vendas':['motel-reservas','caixa','pdv'],'motel-comissoes':['motel-vendas','contas'],'motel-leads':['motel-suites']
+  'lav-veiculos':['lav-clientes'],'lav-agenda':['lav-clientes','lav-veiculos','lav-servicos','agenda'],'lav-patio':['lav-veiculos'],'lav-ordens':['lav-clientes','lav-veiculos','lav-servicos'],'lav-insumos':['estoque'],'lav-consumo':['lav-insumos','lav-ordens'],'lav-assinaturas':['lav-clientes','contas'],'lav-vendas':['lav-clientes','caixa','pdv'],'lav-comissoes':['lav-vendas','contas'],'mec-veiculos':['mec-clientes'],'mec-agenda':['mec-clientes','mec-veiculos','agenda'],'mec-ordens':['mec-clientes','mec-veiculos','mec-servicos'],'mec-pecas':['estoque'],'mec-consumo':['mec-pecas','mec-ordens'],'mec-compras':['mec-fornecedores','compras','contas'],'mec-garantias':['mec-ordens'],'mec-revisoes':['mec-veiculos'],'mec-assinaturas':['mec-clientes','contas'],'mec-vendas':['mec-clientes','caixa','pdv'],'mec-comissoes':['mec-vendas','contas'],'resort-tarifas':['resort-unidades'],'resort-reservas':['resort-unidades','resort-tarifas','resort-hospedes'],'resort-governanca':['resort-unidades'],'resort-manutencao':['resort-unidades'],'resort-consumos':['resort-reservas'],'resort-eventos':['resort-unidades'],'resort-fidelidade':['resort-hospedes'],'resort-vendas':['resort-hospedes','caixa','pdv'],'resort-comissoes':['resort-vendas','contas'],'resort-leads':['crm_leads'],'est-tarifas':['est-vagas'],'est-veiculos':['est-clientes'],'est-entrada-saida':['est-vagas','est-tarifas','est-clientes'],'est-patio':['est-entrada-saida'],'est-reservas':['est-vagas','est-clientes'],'est-avarias':['est-veiculos'],'est-mensalidades':['est-clientes','contas'],'est-vendas':['est-entrada-saida','caixa','pdv'],'est-comissoes':['est-vendas','contas'],'est-leads':['crm_leads'],'ff-cupons':['ff-cardapio'],'ff-pedidos':['ff-cardapio','ff-clientes'],'ff-drive-thru':['ff-pedidos'],'ff-kds':['ff-pedidos'],'ff-estoque':['estoque'],'ff-ficha-tecnica':['ff-cardapio','ff-estoque'],'ff-delivery':['ff-pedidos','ff-entregadores'],'ff-fidelidade':['ff-clientes'],'ff-vendas':['ff-pedidos','caixa','pdv'],'ff-comissoes':['ff-vendas','contas'],'ff-leads':['crm_leads'],'motel-tarifas':['motel-suites'],'motel-reservas':['motel-suites','motel-tarifas','motel-clientes'],'motel-governanca':['motel-suites'],'motel-manutencao':['motel-suites'],'motel-consumos':['motel-reservas'],'motel-eventos-adultos':['motel-clientes'],'motel-fidelidade':['motel-clientes'],'motel-vendas':['motel-reservas','caixa','pdv'],'motel-comissoes':['motel-vendas','contas'],'motel-leads':['motel-suites'],'acad-matriculas':['acad-alunos','acad-planos'],'acad-mensalidades':['acad-matriculas','contas'],'acad-aulas':['acad-professores','agenda'],'acad-treinos':['acad-alunos','acad-professores'],'acad-avaliacoes':['acad-alunos','acad-professores'],'acad-presencas':['acad-alunos','acad-mensalidades'],'acad-fidelidade':['acad-alunos'],'acad-vendas':['acad-alunos','caixa','pdv'],'acad-comissoes':['acad-vendas','contas'],'acad-leads':['crm_leads']
 };
 function fecharDependenciasPrimeiroAcesso(modulos, permitidos) {
   const resultado = new Set(modulos);

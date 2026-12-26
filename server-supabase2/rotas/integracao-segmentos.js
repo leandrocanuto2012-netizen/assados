@@ -17,11 +17,11 @@
 
 const CLIENTE_COLECOES = ['tutores', 'locatarios', 'clientes_loja_veiculos',
   'cci_clientes', 'clientes_loja_dep', 'clientes_lava', 'clientes_mec',
-  'hospedes_resort', 'clientes_est', 'clientes_ff'];
+  'hospedes_resort', 'clientes_est', 'clientes_ff', 'alunos_acad'];
 const FORNECEDOR_COLECOES = ['fornecedores_loja', 'fornecedores_mec'];
 const PRODUTO_COLECOES = ['produtos_grade', 'pecas_mec', 'insumos_lava',
   'insumos_ff', 'cardapio_ff'];
-const LEAD_COLECOES = ['leads_resort', 'leads_est', 'leads_ff', 'leads_testdrive'];
+const LEAD_COLECOES = ['leads_resort', 'leads_est', 'leads_ff', 'leads_testdrive', 'leads_acad'];
 // Colecao do segmento -> conta generica (Financeiro). valor/vencimento
 // so dos campos ja validados pela rota do segmento.
 const CONTA_RECEBER = {
@@ -30,16 +30,17 @@ const CONTA_RECEBER = {
   assinaturas_lava: { valor: ['valor_mensal'], vencimento: ['vencimento', 'proximo_vencimento'], rotulo: 'Assinatura lava car' },
   assinaturas_mec: { valor: ['valor_mensal', 'valor'], vencimento: ['vencimento', 'proximo_vencimento'], rotulo: 'Plano/assinatura mecânica' },
   contratos_locacao_veiculo: { valor: ['valor_total', 'valor'], vencimento: ['vencimento', 'fim', 'devolucao_prevista'], rotulo: 'Contrato de locação de veículo' },
-  multas_veiculo: { valor: ['valor'], vencimento: ['vencimento'], rotulo: 'Multa de veículo (repasse ao locatário)' }
+  multas_veiculo: { valor: ['valor'], vencimento: ['vencimento'], rotulo: 'Multa de veículo (repasse ao locatário)' },
+  mensalidades_acad: { valor: ['valor'], vencimento: ['vencimento'], rotulo: 'Mensalidade academia' }
 };
 const CONTA_PAGAR = {
   compras_loja: { valor: ['valor_total'], vencimento: ['vencimento', 'previsao_entrega'], rotulo: 'Compra loja de departamentos' },
   compras_mec: { valor: ['valor_total'], vencimento: ['vencimento', 'previsao_entrega'], rotulo: 'Compra de peças mecânica' }
 };
 const COMISSAO_COLECOES = ['comissoes_lava', 'comissoes_mec', 'comissoes_resort',
-  'comissoes_est', 'comissoes_ff', 'comissoes_motel', 'metas_comissoes', 'cci_comissoes'];
+  'comissoes_est', 'comissoes_ff', 'comissoes_motel', 'metas_comissoes', 'cci_comissoes', 'comissoes_acad'];
 const VENDA_COLECOES = ['vendas_loja', 'vendas_lava', 'vendas_mec', 'vendas_resort',
-  'vendas_est', 'vendas_ff', 'vendas_motel', 'vendas_veiculo'];
+  'vendas_est', 'vendas_ff', 'vendas_motel', 'vendas_veiculo', 'vendas_acad'];
 
 function txt(v) { return String(v == null ? '' : v).trim(); }
 function norm(v) {
@@ -69,6 +70,8 @@ function nomeClienteSegmento(dados, registro) {
   if (txt(registro.cliente)) return txt(registro.cliente);
   if (txt(registro.cliente_nome)) return txt(registro.cliente_nome);
   for (const col of CLIENTE_COLECOES.concat(['clientes_motel'])) {
+    const cAluno = (dados[col] || []).find(x => String(x.id) === txt(registro.aluno_id));
+    if (cAluno) return txt(cAluno.nome || cAluno.apelido);
     const c = (dados[col] || []).find(x => String(x.id) === txt(registro.cliente_id));
     if (c) return txt(c.nome || c.apelido);
   }
@@ -320,6 +323,18 @@ function integrarSalvar(contexto, empresaId, segmento, colecao, registro, dados)
           nomeClienteSegmento(dados, registro));
       } else {
         registro.integracao_venda = 'sem vínculo com o PDV — finalizar no PDV/caixa existente e informar o nº';
+      }
+    }
+
+    if (colecao === 'professores_acad' && txt(registro.nome)) {
+      const funcs = daEmpresa(db.funcionarios || []);
+      const f = funcs.find(x => norm(x.nome) === norm(registro.nome) ||
+        (txt(registro.matricula_funcionario) && norm(x.matricula) === norm(registro.matricula_funcionario)));
+      if (f) {
+        registro.funcionario_id = String(f.id);
+        notas.push('professor vinculado ao funcionário genérico nº ' + f.id + ' (RH/folha/ponto), sem duplicar');
+      } else {
+        notas.push('professor sem funcionário genérico com esse nome/matrícula — cadastre em Funcionários p/ folha/ponto');
       }
     }
 

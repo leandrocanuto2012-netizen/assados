@@ -157,7 +157,7 @@ const DEPENDENCIAS_MODULOS = {
   'motel-fidelidade': ['motel-clientes'],
   'motel-vendas': ['motel-reservas', 'caixa', 'pdv'],
   'motel-comissoes': ['motel-vendas', 'contas'],
-  'motel-leads': ['motel-suites']
+  'motel-leads': ['motel-suites'], 'acad-matriculas': ['acad-alunos','acad-planos'], 'acad-mensalidades': ['acad-matriculas','contas'], 'acad-aulas': ['acad-professores','agenda'], 'acad-treinos': ['acad-alunos','acad-professores'], 'acad-avaliacoes': ['acad-alunos','acad-professores'], 'acad-presencas': ['acad-alunos','acad-mensalidades'], 'acad-fidelidade': ['acad-alunos'], 'acad-vendas': ['acad-alunos','caixa','pdv'], 'acad-comissoes': ['acad-vendas','contas'], 'acad-leads': ['crm_leads']
 };
 
 function dependenciasDiretas(modulo) {

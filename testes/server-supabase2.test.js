@@ -26,8 +26,8 @@ const contexto = {
 // Monta e registra a rota de status
 const app = appFalso();
 const resultado = montar(app, contexto);
-assert.deepStrictEqual(resultado.modulos, ['status', 'vendedora-simuladores', 'credito-imobiliario-simuladores', 'loja-departamentos', 'infinitepay-checkout', 'lava-car', 'mecanica', 'resort', 'estacionamento', 'fast-food', 'gestao-inteligente', 'motel']);
-assert.strictEqual(app.rotas.length, 44);
+assert.deepStrictEqual(resultado.modulos, ['status', 'vendedora-simuladores', 'credito-imobiliario-simuladores', 'loja-departamentos', 'infinitepay-checkout', 'lava-car', 'mecanica', 'resort', 'estacionamento', 'fast-food', 'gestao-inteligente', 'motel', 'academia']);
+assert.strictEqual(app.rotas.length, 48);
 assert.strictEqual(app.rotas[0].metodo, 'GET');
 assert.strictEqual(app.rotas[0].caminho, '/api/v2/status');
 
@@ -40,7 +40,7 @@ app.rotas[0].handler(
 assert.strictEqual(corpo.sucesso, true);
 assert.strictEqual(corpo.servidor, 'server-supabase2');
 assert.strictEqual(corpo.empresa_id, 13);
-assert.deepStrictEqual(corpo.modulos, ['status', 'vendedora-simuladores', 'credito-imobiliario-simuladores', 'loja-departamentos', 'infinitepay-checkout', 'lava-car', 'mecanica', 'resort', 'estacionamento', 'fast-food', 'gestao-inteligente', 'motel']);
+assert.deepStrictEqual(corpo.modulos, ['status', 'vendedora-simuladores', 'credito-imobiliario-simuladores', 'loja-departamentos', 'infinitepay-checkout', 'lava-car', 'mecanica', 'resort', 'estacionamento', 'fast-food', 'gestao-inteligente', 'motel', 'academia']);
 assert.strictEqual(corpo.hora, '2026-12-25T20:10:00.000Z');
 
 // Sem empresa na sessao: empresa_id null, nunca chuta empresa 1

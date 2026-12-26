@@ -59,6 +59,7 @@ const MODULOS_RESORT = ['resort-unidades','resort-tarifas','resort-hospedes','re
 const MODULOS_ESTACIONAMENTO = ['est-vagas','est-tarifas','est-clientes','est-veiculos','est-entrada-saida','est-patio','est-reservas','est-convenios','est-avarias','est-objetos','est-mensalidades','est-vendas','est-comissoes','est-leads','est-area-cliente'];
 const MODULOS_FAST_FOOD = ['ff-cardapio','ff-pedidos','ff-drive-thru','ff-kds','ff-clientes','ff-cupons','ff-estoque','ff-ficha-tecnica','ff-entregadores','ff-delivery','ff-fidelidade','ff-vendas','ff-comissoes','ff-leads','ff-area-cliente'];
 const MODULOS_MOTEL = ['motel-suites','motel-tarifas','motel-clientes','motel-reservas','motel-governanca','motel-manutencao','motel-consumos','motel-eventos-adultos','motel-fidelidade','motel-vendas','motel-comissoes','motel-leads','motel-area-cliente'];
+const MODULOS_ACADEMIA = ['acad-alunos','acad-planos','acad-matriculas','acad-mensalidades','acad-aulas','acad-professores','acad-treinos','acad-avaliacoes','acad-presencas','acad-fidelidade','acad-vendas','acad-comissoes','acad-leads','acad-area-aluno'];
 const MODULOS_SEGMENTOS_NOVOS = [...MODULOS_MOTEL, ...MODULOS_FAST_FOOD, ...MODULOS_ESTACIONAMENTO, ...MODULOS_RESORT, ...MODULOS_MECANICA, ...MODULOS_LAVA_CAR, ...MODULOS_LOJA_DEPARTAMENTOS, ...MODULOS_VENDEDORA, ...MODULOS_LOCADORA, ...MODULOS_VETERINARIA, ...MODULOS_EDUCACAO, ...MODULOS_IGREJAS, ...MODULOS_CONDOMINIOS, ...MODULOS_IMOBILIARIA, ...MODULOS_HOSPITAL, ...MODULOS_FARMACIA, ...MODULOS_VESTUARIO, ...MODULOS_ACOUGUE, ...MODULOS_MERCEARIA, ...MODULOS_PADARIA, ...MODULOS_RESTAURANTE, ...MODULOS_AUTOPECAS, ...MODULOS_PAPELARIA, ...MODULOS_ELETRONICOS, ...MODULOS_MOVEIS, ...MODULOS_PIZZARIA, ...MODULOS_GERAL, ...MODULOS_LOGISTICA_ARMAZENS];
 const MODULOS_SEG_CORPORATIVA = ['seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto'];
 const MODULOS_POR_ROLE = {
@@ -115,6 +116,12 @@ const MODULOS_POR_ROLE = {
   'recepcao-motel': ['motel-suites','motel-tarifas','motel-clientes','motel-reservas','motel-consumos','motel-eventos-adultos','motel-fidelidade','motel-vendas','motel-leads','pdv-usuario','caixa','vendas','clientes','agenda','ponto-usuario'],
   'caixa-motel': ['motel-vendas','motel-consumos','motel-clientes','motel-reservas','pdv-usuario','caixa','vendas','clientes','ponto-usuario'],
   'cliente-motel': ['motel-area-cliente'],
+  'gerente-academia': [...MODULOS_ACADEMIA, 'caixa','pdv','vendas','estoque','compras','fornecedores','clientes','crm','clientes-crm','crm_leads','agenda','patrimonio','relatorios','contas','financeiro','ponto'],
+  'recepcionista-academia': ['acad-alunos','acad-planos','acad-matriculas','acad-mensalidades','acad-presencas','acad-fidelidade','acad-vendas','acad-leads','pdv-usuario','caixa','vendas','clientes','agenda','ponto-usuario'],
+  'professor-academia': ['acad-alunos','acad-aulas','acad-treinos','acad-avaliacoes','acad-presencas','agenda','ponto-usuario'],
+  'personal-academia': ['acad-alunos','acad-treinos','acad-avaliacoes','acad-presencas','agenda','ponto-usuario'],
+  'caixa-academia': ['acad-mensalidades','acad-vendas','acad-fidelidade','acad-alunos','pdv-usuario','caixa','vendas','clientes','ponto-usuario'],
+  'aluno-academia': ['acad-area-aluno'],
   'gerente-estacionamento': ['est-vagas','est-tarifas','est-clientes','est-veiculos','est-entrada-saida','est-patio','est-reservas','est-convenios','est-avarias','est-objetos','est-mensalidades','est-vendas','est-comissoes','est-leads','caixa','pdv','vendas','estoque','compras','fornecedores','clientes','crm','clientes-crm','crm_leads','agenda','patrimonio','relatorios','contas','financeiro','ponto'],
   'operador-estacionamento': ['est-vagas','est-tarifas','est-clientes','est-veiculos','est-entrada-saida','est-patio','est-reservas','est-convenios','est-avarias','est-objetos','est-mensalidades','est-vendas','est-leads','pdv-usuario','caixa','vendas','clientes','agenda','ponto-usuario'],
   'manobrista': ['est-vagas','est-veiculos','est-entrada-saida','est-patio','est-avarias','est-objetos','pdv-usuario','caixa','vendas','clientes','agenda','ponto-usuario'],
@@ -356,6 +363,7 @@ const ROTAS_PUBLICAS = [
   { metodo: 'POST', re: /^\/api\/v2\/fast-food\/pedido-site$/ },
   // Solicitacao discreta do site do motel: lead so com LGPD+18+ no handler.
   { metodo: 'POST', re: /^\/api\/v2\/motel\/reserva-site$/ },
+  { metodo: 'POST', re: /^\/api\/v2\/academia\/aula-experimental-site$/ },
   { metodo: 'POST', re: /^\/api\/site\/acesso$/ },
   // Rastreio de acessos do site (visita, carrinho, cadastro, pedido).
   { metodo: 'POST', re: /^\/api\/site\/evento$/ },
