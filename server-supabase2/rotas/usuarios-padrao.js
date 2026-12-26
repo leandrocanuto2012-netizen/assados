@@ -140,7 +140,8 @@ const CATALOGO = {
     ['MERENDEIRA', 'Merendeira(o)', 'merendeira', 2, 2200],
     ['MOTORISTA-ESCOLAR', 'Motorista escolar', 'motorista-escolar', 2, 3200],
     F.financeiro, F.rh],
-  veterinaria: [F.gerente,
+  veterinaria: [
+    ['GERENTE', 'Gerente da clínica veterinária', 'gerente-veterinaria', 5, 6500],
     ['VETERINARIO', 'Veterinário(a)', 'veterinario', 5, 6500],
     ['AUXILIAR-VET', 'Auxiliar veterinário(a)', 'auxiliar-veterinario', 3, 2400],
     ['RECEPCAO-VET', 'Recepcionista da clínica', 'recepcionista-vet', 3, 2200],
@@ -247,7 +248,11 @@ function situacaoFuncoes(DB, empresaId, segmento) {
       && String(f.status || '').toUpperCase() !== 'INATIVO');
     const existente = porMatricula || porPapel || null;
     let situacao = 'faltante';
-    if (porMatricula && String(porMatricula.role || '').trim().toLowerCase() !== funcao.role) situacao = 'conflito_matricula';
+    const papelExistente = porMatricula ? String(porMatricula.role || '').trim().toLowerCase() : '';
+    // Legado 26/12: gerente da veterinaria nasceu com papel generico
+    // 'gerente' (vazava todos os segmentos); conta como a funcao nova.
+    const legadoGerenteVet = funcao.role === 'gerente-veterinaria' && papelExistente === 'gerente';
+    if (porMatricula && papelExistente !== funcao.role && !legadoGerenteVet) situacao = 'conflito_matricula';
     else if (existente) situacao = String(existente.status || '').toUpperCase() === STATUS_PRE_CADASTRO ? 'pre_cadastrado' : 'existente';
     return {
       ...funcao,
@@ -292,6 +297,15 @@ function garantirUsuariosPadrao(ctx, { empresaId, segmento, senhaInicial }) {
       continue;
     }
     if (item.situacao !== 'faltante') {
+      const existente = DB.funcionarios.find(f => String(f.id) === String(item.funcionario_id));
+      if (existente && item.role === 'gerente-veterinaria'
+        && String(existente.role || '').trim().toLowerCase() === 'gerente'
+        && String(existente.status || '').toUpperCase() === STATUS_PRE_CADASTRO) {
+        existente.role = 'gerente-veterinaria';
+        existente.cargo = item.cargo;
+        resultado.migrados = resultado.migrados || [];
+        resultado.migrados.push({ matricula: item.funcionario_matricula, de: 'gerente', para: 'gerente-veterinaria' });
+      }
       resultado.existentes.push({ matricula: item.funcionario_matricula, cargo: item.cargo, role: item.role, status: item.funcionario_status });
       continue;
     }
@@ -400,7 +414,7 @@ function registrarUsuariosPadrao(app, contexto) {
       const funcionario = item.funcionario_id != null
         ? daEmpresa(req, DB.funcionarios || []).find(f => String(f.id) === String(item.funcionario_id)) : null;
       const modulos = funcionario
-        ? permissoes.modulosDoUsuario({ ...funcionario, modulos_extras: registro.extras || [], modulos_bloqueados: registro.bloqueados || [] }, DB.perfis_permissao || [])
+        ? permissoes.modulosDoUsuario({ ...funcionario, empresa_segmento: segmento, modulos_extras: registro.extras || [], modulos_bloqueados: registro.bloqueados || [] }, DB.perfis_permissao || [])
         : null;
       return {
         ...item,
@@ -510,7 +524,7 @@ function registrarUsuariosPadrao(app, contexto) {
     salvarMapaExtras(contexto, empresaId, mapa);
     saveDB(['configuracoes_sistema']);
     const modulos = permissoes.modulosDoUsuario(
-      { ...alvo, modulos_extras: registro.extras, modulos_bloqueados: registro.bloqueados },
+      { ...alvo, empresa_segmento: segmentoDaEmpresa(empresaId), modulos_extras: registro.extras, modulos_bloqueados: registro.bloqueados },
       DB.perfis_permissao || []);
     return res.json({
       sucesso: true, funcionario_id: alvo.id, matricula: alvo.matricula, modulo, acao,

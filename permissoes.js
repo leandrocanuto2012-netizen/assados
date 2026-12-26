@@ -62,6 +62,62 @@ const MODULOS_MOTEL = ['motel-suites','motel-tarifas','motel-clientes','motel-re
 const MODULOS_ACADEMIA = ['acad-alunos','acad-planos','acad-matriculas','acad-mensalidades','acad-aulas','acad-professores','acad-treinos','acad-avaliacoes','acad-presencas','acad-fidelidade','acad-vendas','acad-comissoes','acad-leads','acad-area-aluno'];
 const MODULOS_SEGMENTOS_NOVOS = [...MODULOS_MOTEL, ...MODULOS_FAST_FOOD, ...MODULOS_ESTACIONAMENTO, ...MODULOS_RESORT, ...MODULOS_MECANICA, ...MODULOS_LAVA_CAR, ...MODULOS_LOJA_DEPARTAMENTOS, ...MODULOS_VENDEDORA, ...MODULOS_LOCADORA, ...MODULOS_VETERINARIA, ...MODULOS_EDUCACAO, ...MODULOS_IGREJAS, ...MODULOS_CONDOMINIOS, ...MODULOS_IMOBILIARIA, ...MODULOS_HOSPITAL, ...MODULOS_FARMACIA, ...MODULOS_VESTUARIO, ...MODULOS_ACOUGUE, ...MODULOS_MERCEARIA, ...MODULOS_PADARIA, ...MODULOS_RESTAURANTE, ...MODULOS_AUTOPECAS, ...MODULOS_PAPELARIA, ...MODULOS_ELETRONICOS, ...MODULOS_MOVEIS, ...MODULOS_PIZZARIA, ...MODULOS_GERAL, ...MODULOS_LOGISTICA_ARMAZENS];
 const MODULOS_SEG_CORPORATIVA = ['seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto'];
+// Modulos especificos de cada segmento (2026-12-26, vazamento achado
+// pelo Leandro): financeiro/gerente genericos recebiam TODOS os
+// segmentos (252/326 telas). Regra: tela de segmento so entra se for
+// o segmento da empresa do usuario; generico acompanha o proprio
+// segmento, nunca os outros.
+const MODULOS_POR_SEGMENTO = {
+  acougue: MODULOS_ACOUGUE, mercearia: MODULOS_MERCEARIA, padaria: MODULOS_PADARIA,
+  restaurante: MODULOS_RESTAURANTE, vestuario: MODULOS_VESTUARIO, autopecas: MODULOS_AUTOPECAS,
+  farmacia: MODULOS_FARMACIA, papelaria: MODULOS_PAPELARIA, eletronicos: MODULOS_ELETRONICOS,
+  moveis: MODULOS_MOVEIS, pizzaria: MODULOS_PIZZARIA, hospital: MODULOS_HOSPITAL,
+  seguranca_corporativa: MODULOS_SEG_CORPORATIVA, igrejas: MODULOS_IGREJAS,
+  condominios: MODULOS_CONDOMINIOS, imobiliaria: MODULOS_IMOBILIARIA,
+  logistica_armazens: MODULOS_LOGISTICA_ARMAZENS, educacao: MODULOS_EDUCACAO,
+  veterinaria: MODULOS_VETERINARIA, locadora_veiculos: MODULOS_LOCADORA,
+  vendedora_veiculos: MODULOS_VENDEDORA, loja_departamentos: MODULOS_LOJA_DEPARTAMENTOS,
+  lava_car: MODULOS_LAVA_CAR, mecanica: MODULOS_MECANICA, resort: MODULOS_RESORT,
+  estacionamento: MODULOS_ESTACIONAMENTO, fast_food: MODULOS_FAST_FOOD,
+  motel: MODULOS_MOTEL, academia: MODULOS_ACADEMIA, geral: MODULOS_GERAL
+};
+const TODOS_MODULOS_SEGMENTO = new Set(Object.values(MODULOS_POR_SEGMENTO).flat());
+// Financeiro acompanha so o financeiro do proprio segmento (venda,
+// comissao, mensalidade, crediario...), nao a operacao inteira.
+const MODULOS_FINANCEIRO_SEGMENTO = {
+  educacao: ['edu-mensalidades', 'edu-bolsas', 'edu-prestacao-contas'],
+  locadora_veiculos: ['locv-contratos', 'locv-multas'],
+  vendedora_veiculos: ['vendv-vendas', 'vendv-financiamento'],
+  loja_departamentos: ['ldep-vendas', 'ldep-crediario', 'ldep-metas-comissoes', 'ldep-trocas'],
+  lava_car: ['lav-vendas', 'lav-comissoes', 'lav-assinaturas'],
+  mecanica: ['mec-vendas', 'mec-comissoes', 'mec-assinaturas'],
+  resort: ['resort-vendas', 'resort-comissoes', 'resort-consumos'],
+  estacionamento: ['est-vendas', 'est-comissoes', 'est-mensalidades'],
+  fast_food: ['ff-vendas', 'ff-comissoes'],
+  motel: ['motel-vendas', 'motel-comissoes', 'motel-consumos'],
+  academia: ['acad-vendas', 'acad-comissoes', 'acad-mensalidades'],
+  imobiliaria: ['imob-alugueis', 'imob-comissoes', 'imob-contratos', 'imob-cci-comissao'],
+  igrejas: ['ig-dizimos'],
+  condominios: ['cond-taxas', 'cond-contratos'],
+  logistica_armazens: ['logarm-cobrancas', 'logarm-faturamento-cliente']
+};
+function segmentoDoUsuario(usuario) {
+  const seg = String((usuario && (usuario.empresa_segmento || usuario.segmento_empresa || usuario.segmento)) || '').trim();
+  return MODULOS_POR_SEGMENTO[seg] ? seg : '';
+}
+function filtrarModulosOutroSegmento(modulos, usuario, roleLower) {
+  const segmento = segmentoDoUsuario(usuario);
+  const proprios = new Set(!segmento ? []
+    : roleLower === 'financeiro' ? (MODULOS_FINANCEIRO_SEGMENTO[segmento] || [])
+    : MODULOS_POR_SEGMENTO[segmento]);
+  // Sem segmento conhecido: papel generico (financeiro/gerente/
+  // supervisor) nao recebe tela de segmento nenhum; papel especifico
+  // do segmento mantem as telas dele (a empresa dele e daquele ramo).
+  const generico = ['financeiro', 'gerente', 'supervisor'].includes(roleLower);
+  if (!segmento && !generico) return modulos;
+  return modulos.filter(m => !TODOS_MODULOS_SEGMENTO.has(String(m)) || proprios.has(String(m)));
+}
+
 const MODULOS_POR_ROLE = {
   'diretor-escolar': [...MODULOS_EDUCACAO, 'estoque','compras','fornecedores','clientes','crm','agenda','eventos','patrimonio','relatorios','financeiro','contas','caixa','tesouraria','livro-diario','boletos','carteira-lca','funcionarios','cargos','ponto','folha-pagamento','recrutamento','configuracoes'],
   'coordenador-pedagogico': ['edu-diretoria','edu-matriculas','edu-alunos','edu-responsaveis','edu-turmas','edu-grade','edu-calendario','edu-documentos','edu-ocorrencias','edu-professor','edu-frequencia','edu-notas','edu-comunicacao','edu-conteudos','edu-biblioteca','edu-orientacao','edu-laboratorios','edu-aulas-diferenciadas','edu-merenda','edu-transporte','agenda','eventos','relatorios'],
@@ -74,6 +130,7 @@ const MODULOS_POR_ROLE = {
   'motorista-escolar': ['edu-transporte','edu-alunos','edu-turmas','edu-calendario','edu-comunicacao','edu-conteudos','transporte','frota'],
   aluno: ['edu-area-aluno'],
   responsavel: ['edu-area-pais'],
+  'gerente-veterinaria': [...MODULOS_VETERINARIA, 'caixa','pdv','vendas','estoque','compras','fornecedores','clientes','crm','clientes-crm','crm_leads','agenda','patrimonio','relatorios','contas','financeiro','ponto'],
   veterinario: [...MODULOS_VETERINARIA, 'estoque','compras','fornecedores','agenda','patrimonio','relatorios','contas','financeiro','ponto'],
   'auxiliar-veterinario': ['vet-pets','vet-prontuario','vet-agenda','vet-vacinas','vet-internacao','vet-banho-tosa','estoque','agenda','ponto-usuario'],
   'recepcionista-vet': ['vet-tutores','vet-pets','vet-agenda','vet-banho-tosa','agenda','contas','ponto-usuario'],
@@ -142,10 +199,10 @@ const MODULOS_POR_ROLE = {
   caixa: ['pdv-usuario', 'caixa', 'ponto-usuario', 'pedidos-site'],
   vendedor: ['pdv-usuario', 'caixa', 'vendas', 'comandas', 'clientes', 'pedidos-site', 'atendimento', 'crm', 'clientes-crm', 'crm_leads'],
   atendente: ['pdv-usuario', 'caixa', 'clientes', 'ponto-usuario'],
-  financeiro: ['gestao-inteligente', ...MODULOS_SEGMENTOS_NOVOS, 'contas', 'tesouraria', 'tesouraria-bancos', 'fluxo-caixa', 'conciliacao', 'boletos', 'notas-fiscais', 'notas', 'carteira', 'financeiro-integracoes', 'integracoes', 'uber', 'ifood', 'vendas', 'pedidos-site', 'gestao-sap', 'financeiro'],
+  financeiro: ['gestao-inteligente', 'contas', 'tesouraria', 'tesouraria-bancos', 'fluxo-caixa', 'conciliacao', 'boletos', 'notas-fiscais', 'notas', 'carteira', 'financeiro-integracoes', 'integracoes', 'uber', 'ifood', 'vendas', 'pedidos-site', 'gestao-sap', 'financeiro'],
   rh: ['funcionarios', 'cargos', 'ponto', 'ferias', 'holerites', 'rescisao', 'documentos-rh', 'checklists', 'rh-folha'],
   supervisor: [...MODULOS_SEG_CORPORATIVA, 'caixa', 'vendas', 'comandas', 'clientes', 'produtos', 'fornecedores', 'compras', 'devolucoes', 'estoque', 'ponto', 'checklists', 'logistica', 'chamados', 'pedidos-site', 'crm', 'clientes-crm', 'crm_leads'],
-  gerente: ['gestao-inteligente', ...MODULOS_SEG_CORPORATIVA, ...MODULOS_SEGMENTOS_NOVOS, 'caixa', 'pdv-emergencial', 'configuracao-pdv', 'produtos', 'clientes', 'fornecedores', 'funcionarios', 'cargos', 'unidades', 'patrimonio', 'imoveis', 'fichas-tecnicas', 'ordens-servico', 'producao', 'vendas', 'comandas', 'pedidos-site', 'site-config', 'site-stats', 'site-clientes', 'site-pedidos', 'site-eventos', 'atendimento', 'eventos', 'estoque', 'compras', 'devolucoes', 'contas', 'tesouraria', 'notas-fiscais', 'boletos', 'ifood', 'uber', 'integracoes', 'metas', 'autorizacoes', 'ponto', 'ferias', 'holerites', 'rescisao', 'documentos-rh', 'rh-folha', 'logistica', 'checklists', 'chamados', 'protocolo-entregas', 'crm', 'clientes-crm', 'crm_leads', 'gestao-sap', 'financeiro', 'padaria', 'pad-estoque-cadastro', 'pad-estoque-geral', 'pad-estoque-balcao', 'pad-estoque-producao', 'pad-estoque-venda', 'movimentos', 'estoque-wms', 'producao-controle', 'comandas-mesas', 'pedidos', 'tesouraria-bancos', 'notas', 'pdv', 'frota', 'fluxo-caixa', 'conciliacao', 'carteira', 'financeiro-integracoes'],
+  gerente: ['gestao-inteligente', 'caixa', 'pdv-emergencial', 'configuracao-pdv', 'produtos', 'clientes', 'fornecedores', 'funcionarios', 'cargos', 'unidades', 'patrimonio', 'imoveis', 'fichas-tecnicas', 'ordens-servico', 'producao', 'vendas', 'comandas', 'pedidos-site', 'site-config', 'site-stats', 'site-clientes', 'site-pedidos', 'site-eventos', 'atendimento', 'eventos', 'estoque', 'compras', 'devolucoes', 'contas', 'tesouraria', 'notas-fiscais', 'boletos', 'ifood', 'uber', 'integracoes', 'metas', 'autorizacoes', 'ponto', 'ferias', 'holerites', 'rescisao', 'documentos-rh', 'rh-folha', 'logistica', 'checklists', 'chamados', 'protocolo-entregas', 'crm', 'clientes-crm', 'crm_leads', 'gestao-sap', 'financeiro', 'padaria', 'pad-estoque-cadastro', 'pad-estoque-geral', 'pad-estoque-balcao', 'pad-estoque-producao', 'pad-estoque-venda', 'movimentos', 'estoque-wms', 'producao-controle', 'comandas-mesas', 'pedidos', 'tesouraria-bancos', 'notas', 'pdv', 'frota', 'fluxo-caixa', 'conciliacao', 'carteira', 'financeiro-integracoes'],
   vigilante: ['ponto-usuario', 'seg-monitoria', 'seg-online', 'seg-panicos', 'seg-ronda-fixa', 'seg-ronda-temporaria', 'seg-ronda-precaucoes'],
   'lider-posto': [...MODULOS_SEG_CORPORATIVA, 'ponto', 'checklists', 'chamados'],
   'supervisor-seguranca': [...MODULOS_SEG_CORPORATIVA, 'ponto', 'checklists', 'chamados', 'logistica', 'crm', 'clientes-crm', 'crm_leads'],
@@ -320,12 +377,21 @@ function modulosDoUsuario(usuario, perfis) {
   // e o ADM liberou soma a funcao; tela que o ADM bloqueou para aquele
   // usuario sai (ex.: gerente sem a tela restringida). Vem de
   // configuracoes_sistema, anexado a sessao no middleware.
+  // Generico acompanha o proprio segmento (financeiro ve mensalidade/
+  // crediario/comissao da empresa dele; gerente ve a operacao dela).
+  const segmentoUsuario = segmentoDoUsuario(usuario);
+  if (segmentoUsuario && ['financeiro', 'gerente', 'supervisor'].includes(roleLower)) {
+    modulos = [...modulos, ...(roleLower === 'financeiro'
+      ? (MODULOS_FINANCEIRO_SEGMENTO[segmentoUsuario] || [])
+      : MODULOS_POR_SEGMENTO[segmentoUsuario])];
+  }
   const extras = normalizarModulos(usuario.modulos_extras);
   const bloqueados = new Set(normalizarModulos(usuario.modulos_bloqueados));
   modulos = [...modulos, ...extras].filter(m => !bloqueados.has(String(m)));
   // Módulos só-de-ADM nunca são liberados para quem não é administrador
   // total, mesmo que constem da matriz do papel ou de um perfil personalizado.
   modulos = modulos.filter(m => !MODULOS_SO_ADM.includes(String(m)));
+  modulos = filtrarModulosOutroSegmento(modulos, usuario, roleLower);
   return new Set([...MODULOS_COMUNS, ...modulos]);
 }
 
@@ -1054,6 +1120,30 @@ function middlewareApi({ obterUsuario, obterDB, agora }) {
       } catch (e) { /* sem mapa, vale so a funcao */ }
     }
 
+    // Segmento da empresa na sessao: tela de outro segmento nao entra
+    // na permissao de ninguem (financeiro/gerente genericos incluiam
+    // todos os segmentos). Fonte: config empresa_segmento, estado do
+    // primeiro acesso ou cadastro da empresa.
+    if (db && usuario && !usuario.empresa_segmento) {
+      try {
+        const empresaIdSessao = empresaIdDoUsuario(usuario);
+        const cfgSeg = (db.configuracoes_sistema || []).find(r => String(r.chave || '') === 'empresa_segmento'
+          && Number(r.empresa_id || EMPRESA_PADRAO) === empresaIdSessao);
+        let seg = cfgSeg && cfgSeg.valor ? String(cfgSeg.valor).trim() : '';
+        if (!seg) {
+          const cfgEst = (db.configuracoes_sistema || []).find(r => String(r.chave || '') === 'primeiro_acesso_estado'
+            && Number(r.empresa_id || EMPRESA_PADRAO) === empresaIdSessao);
+          const est = cfgEst && cfgEst.valor ? JSON.parse(cfgEst.valor) : null;
+          seg = est && est.segmento ? String(est.segmento).trim() : '';
+        }
+        if (!seg) {
+          const emp = (db.empresas || []).find(e => Number(e.id) === empresaIdSessao);
+          seg = emp && emp.segmento ? String(emp.segmento).trim() : '';
+        }
+        if (seg) usuario.empresa_segmento = seg;
+      } catch (e) { /* sem segmento, generico nao recebe tela de segmento */ }
+    }
+
     const decisao = autorizar(usuario, req.method, caminho, perfis);
     // Autorização pontual do administrador (2026-12-16): usuário sem a
     // permissão pede, o ADM autoriza na hora (senha/QR/cartão) e nasce
@@ -1185,6 +1275,7 @@ module.exports = { MODULOS_EDUCACAO,
   podeVerTodasFiliais,
   lerMapaFiliais,
   unidadesVisiveis,
+  MODULOS_POR_SEGMENTO,
   modulosDoUsuario,
   ehCorretorTerceiro,
   podeAcessarModulo,

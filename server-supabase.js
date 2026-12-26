@@ -7161,7 +7161,7 @@ function modulosUsuarioSessao(u) {
       const registro = mapa[String(u.id)] || {};
       extras = registro.extras || []; bloqueados = registro.bloqueados || [];
     }
-    const modulos = permissoes.modulosDoUsuario({ ...u, modulos_extras: extras || [], modulos_bloqueados: bloqueados || [] }, DB.perfis_permissao || []);
+    const modulos = permissoes.modulosDoUsuario({ ...u, empresa_segmento: u.empresa_segmento || segmentoDaEmpresa(empresaIdDe(u)), modulos_extras: extras || [], modulos_bloqueados: bloqueados || [] }, DB.perfis_permissao || []);
     return modulos === null ? null : [...modulos].sort();
   } catch (e) { return null; }
 }
