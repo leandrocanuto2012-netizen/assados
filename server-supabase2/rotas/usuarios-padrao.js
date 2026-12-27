@@ -245,6 +245,14 @@ const CATALOGO = {
     ['CAIXA', 'Caixa da borracharia', 'caixa-borracharia', 3, 2200],
     ['ESTOQUISTA', 'Estoquista da borracharia', 'estoquista-borracharia', 2, 2200],
     F.financeiro, F.rh],
+  sacolao: [
+    ['GERENTE', 'Gerente do sacolão', 'gerente-sacolao', 5, 5500],
+    ['ATENDENTE', 'Atendente do sacolão', 'atendente-sacolao', 3, 2200],
+    ['REPOSITOR', 'Repositor(a) de bancas', 'repositor', 2, 2200],
+    ['CAIXA', 'Caixa do sacolão', 'caixa-sacolao', 3, 2200],
+    ['ENTREGADOR', 'Entregador do sacolão', 'entregador-sacolao', 2, 2200],
+    ['ESTOQUISTA', 'Estoquista do sacolão', 'estoquista-sacolao', 2, 2200],
+    F.financeiro, F.rh],
   geral: BASE_COMERCIO
 };
 
