@@ -3234,6 +3234,25 @@ function mostrarAvisoSemSegmento(){
   document.body.appendChild(aviso);
   aviso.querySelector('#btnEscolherSegmento').onclick = function(){ verificarPrimeiroAcesso(); };
 }
+/* Porte da empresa (Leandro 28/12): MEI 1-2, Micro 3-5, Pequena
+   6-20, Grande 21-500, Acima de 500. Espelha porte-empresa.js do
+   servidor (fonte da verdade): padrao automatico segmento x porte. */
+const PORTES_EMPRESA_DASH = [
+  ['mei', 'MEI', '1-2', '1 a 2 funcionários'],
+  ['micro', 'Micro', '3-5', '3 a 5 funcionários'],
+  ['pequena', 'Pequena', '6-20', '6 a 20 funcionários'],
+  ['grande', 'Grande', '21-500', '21 a 500 funcionários'],
+  ['acima_500', 'Acima de 500 funcionários', 'mais-500', 'Mais de 500 funcionários']
+];
+const PORTE_MINIMO_MODULO_DASH = { compras:1, crm:1, 'clientes-crm':1, crm_leads:1, ponto:1, meeting:2, patrimonio:2, transporte:2, ifood:2, eventos:2, 'estoque-wms':2, checklists:2, chamados:2, unidades:3 };
+function modulosPadraoPorteDash(segmento, porte){
+  const completo = [...(mapaModulosSegmento(segmento) || [])];
+  const idx = PORTES_EMPRESA_DASH.findIndex(par => par[0] === porte);
+  if (idx < 0) return completo;
+  const camada = completo.filter(m => PORTE_MINIMO_MODULO_DASH[m] === undefined || idx >= PORTE_MINIMO_MODULO_DASH[m]);
+  if (idx >= 3 && segmento !== 'educacao' && !camada.includes('unidades')) camada.push('unidades');
+  return camada;
+}
 function mostrarAssistentePrimeiroAcesso(estado){
   return new Promise(function(resolve){
     const overlay = document.createElement('div');
@@ -3257,13 +3276,7 @@ function mostrarAssistentePrimeiroAcesso(estado){
     let passo = 1;
     let segmento = estado.segmento || empresaSegmento || '';
     let modulos = Array.isArray(estado.modulos) ? estado.modulos.slice() : null;
-    let faixa = estado.faixa_funcionarios || '';
-    const FAIXAS = [
-      ['1-2', '1 a 2 funcionários'],
-      ['3-5', '3 a 5 funcionários'],
-      ['6-500', '6 a 500 funcionários'],
-      ['mais-500', 'Mais de 500 funcionários']
-    ];
+    let porte = estado.porte || '';
     function desenhar(){
       erroEl.textContent = '';
       btnVoltar.style.display = passo > 1 ? '' : 'none';
@@ -3277,13 +3290,25 @@ function mostrarAssistentePrimeiroAcesso(estado){
             }).join('')
           + '</select></div>';
       } else if (passo === 2) {
+        passoEl.innerHTML = '<div class="form-group"><label>Qual é o porte da sua empresa?</label>'
+          + '<p class="page-sub">O porte define quantos módulos entram automaticamente para o seu segmento. Dá para ajustar depois em Configurações — trocar de porte não apaga módulo já ativo.</p>'
+          + PORTES_EMPRESA_DASH.map(function(par){
+              const total = modulosPadraoPorteDash(segmento, par[0]).length;
+              return '<label style="display:flex;gap:8px;align-items:center;padding:6px 0;font-weight:400">'
+                + '<input type="radio" name="paPorte" value="' + par[0] + '"' + (par[0] === porte ? ' checked' : '') + '> '
+                + '<span><b>' + par[1] + '</b> — ' + par[3] + ' · <span style="color:var(--muted,#64748b)">' + total + ' módulos automáticos neste segmento</span></span></label>';
+            }).join('')
+          + '<p class="page-sub">MEI é o enquadramento: regime fiscal, limite e DAS/DASN você confirma com seu contador — o sistema não inventa esses valores.</p>'
+          + '</div>';
+      } else if (passo === 3) {
         const doSegmento = [...(mapaModulosSegmento(segmento) || [])];
         const catalogoCompleto = [...doSegmento, ...[...MODULOS_MAPA_UNIVERSO].filter(id => !doSegmento.includes(id))];
-        if (!modulos) modulos = doSegmento.slice();
+        if (!modulos) modulos = modulosPadraoPorteDash(segmento, porte);
         modulos = comModulosUniversais(modulos);
         modulos = fecharDependenciasModulos(modulos, catalogoCompleto);
+        const rotuloPorte = (PORTES_EMPRESA_DASH.find(par => par[0] === porte) || [])[1] || 'Não informado';
         passoEl.innerHTML = '<div class="form-group"><label>Quais módulos você vai utilizar?</label>'
-          + '<p class="page-sub">Desmarque o que não for usar. Dá para ajustar depois em Configurações e permissões.</p>'
+          + '<p class="page-sub">Porte <b>' + rotuloPorte + '</b>: ' + modulosPadraoPorteDash(segmento, porte).length + ' módulos entram automaticamente para este segmento (marcados abaixo, com site, bot e IA sempre ativos). Desmarque o que não for usar. Dá para ajustar depois em Configurações e permissões.</p>'
           + '<p class="page-sub">Alguns módulos dependem de outros: o aviso aparece junto e as dependências são marcadas automaticamente.</p>'
           + '<div style="display:flex;gap:8px;margin:8px 0">'
           + '<button class="btn btn-secondary btn-sm" type="button" id="paMarcarTodos">Marcar todos</button>'
@@ -3350,14 +3375,6 @@ function mostrarAssistentePrimeiroAcesso(estado){
             avisoEl.textContent = 'Módulos desmarcados. Dashboard, Configurações, site, bot e IA sempre ficam.';
           };
         })();
-      } else {
-        passoEl.innerHTML = '<div class="form-group"><label>Quantos funcionários, aprox.?</label>'
-          + FAIXAS.map(function(par){
-              return '<label style="display:flex;gap:8px;align-items:center;padding:6px 0;font-weight:400">'
-                + '<input type="radio" name="paFaixa" value="' + par[0] + '"' + (par[0] === faixa ? ' checked' : '') + '> '
-                + par[1] + '</label>';
-            }).join('')
-          + '</div>';
       }
       try { if (window.lucide) lucide.createIcons(); } catch(e) {}
     }
@@ -3366,7 +3383,8 @@ function mostrarAssistentePrimeiroAcesso(estado){
       const sel = overlay.querySelector('#paSegmento');
       const segFechar = (sel && sel.value) || segmento || estado.segmento || empresaSegmento || '';
       if (!segFechar) { passo = 1; desenhar(); erroEl.textContent = 'Menu bloqueado até escolher o segmento — escolha ou personalize para liberar.'; const selSeg = overlay.querySelector('#paSegmento'); if (selSeg) selSeg.focus(); return; }
-      const r = await apiPOST('/api/primeiro-acesso/concluir', { segmento: segFechar, usar_padrao: true });
+      const marcadaPorte = overlay.querySelector('input[name="paPorte"]:checked');
+      const r = await apiPOST('/api/primeiro-acesso/concluir', { segmento: segFechar, usar_padrao: true, porte: (marcadaPorte && marcadaPorte.value) || porte || undefined });
       if (!r || !r.sucesso) { erroEl.textContent = (r && r.erro) || 'Não foi possível aplicar o padrão agora.'; return; }
       empresaSegmento = r.segmento || segFechar;
       modulosEscolhidosPrimeiroAcesso = r.modulos || [...mapaModulosSegmento(segFechar)];
@@ -3382,15 +3400,17 @@ function mostrarAssistentePrimeiroAcesso(estado){
         passo = 2; desenhar(); return;
       }
       if (passo === 2) {
-        modulos = [...overlay.querySelectorAll('[data-pa-modulo]:checked')].filter(el => !el.disabled || ['dashboard', 'configuracoes', ...MODULOS_UNIVERSAIS].includes(el.getAttribute('data-pa-modulo'))).map(el => el.getAttribute('data-pa-modulo'));
-        if (!modulos.length) { erroEl.textContent = 'Escolha pelo menos um módulo para utilizar.'; return; }
+        const marcada = overlay.querySelector('input[name="paPorte"]:checked');
+        porte = marcada ? marcada.value : '';
+        if (!porte) { erroEl.textContent = 'Escolha o porte da empresa (MEI, Micro, Pequena, Grande ou Acima de 500 funcionários).'; return; }
+        modulos = null; // pre-marca a camada segmento x porte
         passo = 3; desenhar(); return;
       }
-      const marcada = overlay.querySelector('input[name="paFaixa"]:checked');
-      faixa = marcada ? marcada.value : '';
-      if (!faixa) { erroEl.textContent = 'Escolha a quantidade aproximada de funcionários.'; return; }
+      modulos = [...overlay.querySelectorAll('[data-pa-modulo]:checked')].filter(el => !el.disabled || ['dashboard', 'configuracoes', ...MODULOS_UNIVERSAIS].includes(el.getAttribute('data-pa-modulo'))).map(el => el.getAttribute('data-pa-modulo'));
+      if (!modulos.length) { erroEl.textContent = 'Escolha pelo menos um módulo para utilizar.'; return; }
+      const faixaPorte = (PORTES_EMPRESA_DASH.find(par => par[0] === porte) || [])[2] || '';
       btnContinuar.disabled = true; btnContinuar.textContent = 'Salvando...';
-      const r = await apiPOST('/api/primeiro-acesso/concluir', { segmento: segmento, modulos: modulos, faixa_funcionarios: faixa });
+      const r = await apiPOST('/api/primeiro-acesso/concluir', { segmento: segmento, modulos: modulos, porte: porte, faixa_funcionarios: faixaPorte });
       if (!r || !r.sucesso) {
         erroEl.textContent = (r && r.erro) || 'Não foi possível salvar o primeiro acesso agora. Tente novamente.';
         btnContinuar.disabled = false; btnContinuar.textContent = 'Concluir e entrar';
@@ -3600,7 +3620,7 @@ function requerConfirmacaoDeSenha(path){
   if(['/api/site/cliente/cadastro','/api/site/cliente/login','/api/site/pedido','/api/site/acesso'].includes(rota))return false;
   if(rota.startsWith('/api/grupo/'))return false; /* grupo/diretoria: a sessao ja autoriza; senha_diretoria e campo proprio */
   if(rota.startsWith('/api/assinatura/')||rota.startsWith('/api/plataforma/')||rota.startsWith('/api/ponte-edras/')||rota.startsWith('/api/conector-ia/')||rota.startsWith('/api/dois-fatores/'))return false; /* cobranca/ponte: ADM da empresa / allowlist da plataforma autorizam */
-  return /\/(salvar|criar|editar|excluir|arquivar|registrar|configurar|config|converter|decidir|estornar|cancelar|pagar|aprovar|transferir)$/.test(rota)||['/api/caixa/fechar','/api/tesouraria/fechar','/api/producao/estoque/entrada'].includes(rota)||['/api/agenda','/api/post-its','/api/pdv/usuario/ponto','/api/perfis-permissao','/api/integracoes/personalizadas','/api/funcionarios/permissao','/api/caixa/movimento','/api/controle-sistema/mensagem','/api/backup/configuracoes','/api/bot/config','/api/bot/regras','/api/master/bot-conhecimento/salvar','/api/master/bot-conhecimento/excluir','/api/master/empresas-pai/ativar','/api/master/empresas-pai/carteira','/api/fidelidade/ajustar','/api/admin/designar','/api/rh/ponto/acertar','/api/rh/abono-gancho','/api/v2/usuarios-padrao/garantir','/api/v2/usuarios-padrao/validar','/api/v2/usuarios-padrao/gerar-senha','/api/v2/usuarios-padrao/permissao-extra','/api/v2/usuarios-padrao/decidir-solicitacao'].includes(rota)||/^\/api\/master\/empresas\/\d+\/recuperar-adm$/.test(rota);
+  return /\/(salvar|criar|editar|excluir|arquivar|registrar|configurar|config|converter|decidir|estornar|cancelar|pagar|aprovar|transferir)$/.test(rota)||['/api/caixa/fechar','/api/tesouraria/fechar','/api/producao/estoque/entrada'].includes(rota)||['/api/agenda','/api/post-its','/api/pdv/usuario/ponto','/api/perfis-permissao','/api/integracoes/personalizadas','/api/funcionarios/permissao','/api/caixa/movimento','/api/controle-sistema/mensagem','/api/backup/configuracoes','/api/bot/config','/api/bot/regras','/api/master/bot-conhecimento/salvar','/api/master/bot-conhecimento/excluir','/api/master/empresas-pai/ativar','/api/master/empresas-pai/carteira','/api/fidelidade/ajustar','/api/admin/designar','/api/rh/ponto/acertar','/api/rh/abono-gancho','/api/v2/usuarios-padrao/garantir','/api/v2/usuarios-padrao/validar','/api/v2/usuarios-padrao/gerar-senha','/api/v2/usuarios-padrao/permissao-extra','/api/v2/usuarios-padrao/decidir-solicitacao'].includes(rota);
 }
 function temDadosUtilizaveis(payload){
   const ignorar=new Set(['matricula','funcionario_id','usuario','senha','senha_adm','senha_usuario','senha_confirmacao','__qrValidado']);
@@ -9360,18 +9380,6 @@ async function masterEditarEmpresa(empId, nomeAtual){
   if(!resp || resp.erro){ toast((resp && resp.erro) || 'Não foi possível editar.','error'); return; }
   toast('Empresa atualizada.'); renderMasterConsulta();
 }
-async function masterRecuperarAdmTeste(empId, nome){
-  const info = await apiGET('/api/master/empresas/' + empId + '/usuarios');
-  if(!info || info.erro || !info.sucesso){ toast((info && info.erro) || 'Não foi possível consultar os usuários.','error'); return; }
-  const lista = (info.funcionarios || []).map(function(f){ return f.matricula + ' — ' + (f.cargo || f.role || '') + ' (' + (f.status || '') + ')'; }).join('\n');
-  const cab = 'Empresa ' + empId + ' · ' + (nome || '') + '\nADM: ' + (info.adm_existe ? (info.adm.matricula + ' (existe)') : 'NÃO existe') + '\nFuncionários: ' + info.total_funcionarios + (lista ? '\n' + lista : '');
-  if(!info.empresa || !info.empresa.eh_teste){ alert(cab + '\n\nEmpresa real: recuperação pelo master não vale aqui.'); return; }
-  const nova = prompt(cab + '\n\nNova senha do ADM de teste (a sua senha de master será pedida para confirmar):', 'Teste1234');
-  if(!nova) return;
-  const resp = await apiPOST('/api/master/empresas/' + empId + '/recuperar-adm', { nova_senha: nova });
-  if(!resp || resp.erro || !resp.sucesso){ toast((resp && resp.erro) || 'Não foi possível recuperar o ADM.','error'); return; }
-  alert(resp.mensagem + '\n\nEmpresa: ' + empId + ' · ' + resp.empresa_nome + '\nMatrícula do ADM: ' + resp.adm.matricula + '\nSenha: a que você acabou de definir.');
-}
 async function masterFormarGrupo(){
   const nome = (document.getElementById('masterGrupoNome') || {}).value || '';
   const ceoNome = (document.getElementById('masterGrupoCeoNome') || {}).value || '';
@@ -9428,7 +9436,6 @@ async function renderMasterConsulta(){
       + (emp.acesso_bloqueado
           ? '<button class="btn btn-secondary btn-sm" onclick="masterBloquearEmpresa(' + Number(emp.empresa_id) + ',' + esc(JSON.stringify(String(emp.nome||''))) + ',false)">Desbloquear acesso</button> '
           : '<button class="btn btn-secondary btn-sm" onclick="masterBloquearEmpresa(' + Number(emp.empresa_id) + ',' + esc(JSON.stringify(String(emp.nome||''))) + ',true)">Bloquear acesso</button> ')
-      + ((Number(emp.empresa_id) !== 1 && /teste/i.test(String(emp.nome||''))) ? '<button class="btn btn-secondary btn-sm" onclick="masterRecuperarAdmTeste(' + Number(emp.empresa_id) + ',' + esc(JSON.stringify(String(emp.nome||''))) + ')">Usuários / ADM teste</button> ' : '')
       + '<button class="btn btn-danger btn-sm" onclick="excluirEmpresaAdminGeral(' + Number(emp.empresa_id) + ',' + esc(JSON.stringify(String(emp.nome||''))) + ')">Excluir ERP</button>'
       + '</td></tr>';
   }).join('');
@@ -13723,6 +13730,9 @@ async function renderConfiguracoes(){
   const lojaUrlAbsoluta = location.origin + lojaUrl;
   const opcoesSegmento = `<option value="" ${segmentoSalvo ? '' : 'selected'}>Selecione o segmento</option>` + Object.entries(SEGMENTOS_EMPRESA).map(([v, rotulo]) => `<option value="${v}" ${v === segmentoSalvo ? 'selected' : ''}>${escaparHtmlIntegracao(rotulo)}</option>`).join('');
   const opcoesLogoPronta = LOGOS_DISPONIVEIS.map(l => `<option value="${l.valor}">${escaparHtmlIntegracao(l.nome)}</option>`).join('');
+  const porteSalvo = cfg.empresa_porte || '';
+  const opcoesPorte = `<option value="" ${porteSalvo ? '' : 'selected'}>Não informado</option>` + PORTES_EMPRESA_DASH.map(par => `<option value="${par[0]}" ${par[0] === porteSalvo ? 'selected' : ''}>${par[1]} — ${par[3]}</option>`).join('');
+  const camadasPorteTxt = Array.isArray(cfg.camadas_por_porte) ? cfg.camadas_por_porte.map(c => `${c.rotulo}: ${c.total_modulos} módulos automáticos`).join(' · ') : '';
   window._acessoRemotoUrl = remoto;
   box.innerHTML = `
     <div class="card" style="margin-bottom:16px"><div class="card-title"><i data-lucide="layout-grid"></i> Painel e atalhos</div>
@@ -13813,6 +13823,9 @@ async function renderConfiguracoes(){
         <div class="form-grid">
           <div class="form-group"><label>Segmento da empresa ${cfg.segmento_travado ? '(travado)' : ''}</label><select id="cfgSegmento" onchange="atualizarMapaSegmento()" ${cfg.segmento_travado ? 'disabled' : ''}>${opcoesSegmento}</select>
           ${cfg.segmento_travado ? '<p class="card-sub" style="margin:6px 0 0">Segmento já definido e travado para todos, inclusive o master — para outro segmento, abra outra conta.</p><p style="margin-top:8px"><button type="button" class="btn btn-primary btn-sm" onclick="solicitarSuporteMaster()">Solicitar suporte do master</button> <button type="button" class="btn btn-secondary btn-sm" onclick="alternarLiberacaoMaster()">Liberar/revogar acesso do master (suporte LGPD)</button></p>' : (segmentoSalvo ? '<p class="card-sub" style="margin:6px 0 0">Segmento ainda não definido: escolha agora — depois de definido, trava para todos.</p>' : '<p class="card-sub" style="margin:6px 0 0">Atenção: depois de escolhido, o segmento fica travado para todos, inclusive o master.</p>')}</div>
+          <div class="form-group"><label>Porte da empresa</label><select id="cfgPorte" onchange="atualizarTextoPorte()">${opcoesPorte}</select>
+          <p class="card-sub" style="margin:6px 0 0" id="cfgPorteTexto">${porteSalvo ? 'Porte atual: ' + escaparHtmlIntegracao(cfg.porte_rotulo || porteSalvo) + '.' : 'Porte não informado — escolha quando quiser.'} O porte define os módulos automáticos do segmento${camadasPorteTxt ? ' (' + escaparHtmlIntegracao(camadasPorteTxt) + ')' : ''}. Trocar para um porte menor não apaga módulo já ativo. MEI: regime fiscal, limite e DAS/DASN confirme com seu contador.</p>
+          <p style="margin-top:8px"><button type="button" class="btn btn-primary btn-sm" onclick="salvarPorteEmpresa()">Salvar porte</button></p></div>
           <div class="form-group"><label>Cartão de identidade da empresa (LcA/EDRAS)</label>
             <div style="background:linear-gradient(145deg,#123a8f,#0a1f52);border:1px solid rgba(212,167,44,.6);border-radius:14px;padding:14px;color:#fff">
               <div style="font-size:11px;letter-spacing:.08em;color:#f3cf69;font-weight:800">LcA Dash AI · LcA-ERP + EDRAS 360°</div>
@@ -13980,6 +13993,25 @@ async function baixarCartaoIdentidade(){
   a.download = 'cartao-identidade-empresa-' + c.numero_empresa + '.txt';
   document.body.appendChild(a); a.click(); a.remove();
   toast('Cartão de identidade emitido (sem senha).');
+}
+function atualizarTextoPorte(){
+  const sel = document.getElementById('cfgPorte');
+  const el = document.getElementById('cfgPorteTexto');
+  if (!sel || !el) return;
+  const seg = document.getElementById('cfgSegmento')?.value || empresaSegmento || '';
+  const par = PORTES_EMPRESA_DASH.find(x => x[0] === sel.value);
+  el.textContent = par
+    ? par[1] + ' (' + par[3] + ')' + (seg ? ': ' + modulosPadraoPorteDash(seg, par[0]).length + ' módulos automáticos neste segmento.' : '.') + ' Trocar para um porte menor não apaga módulo já ativo.'
+    : 'Porte não informado — escolha quando quiser. Trocar de porte não apaga módulo já ativo.';
+}
+async function salvarPorteEmpresa(){
+  const porte = document.getElementById('cfgPorte')?.value || '';
+  const r = await apiPOST('/api/admin/configuracoes', { empresa_porte: porte });
+  if (r && r.modoLocal){ toast('Servidor offline — o porte não foi salvo no servidor.','error'); return; }
+  if (r && r.sucesso){
+    toast('Porte salvo: ' + (r.porte_rotulo || 'Não informado') + '. Módulos já ativos foram mantidos (' + (r.modulos_ativos ?? 0) + ').');
+    renderConfiguracoes();
+  } else toast((r && r.erro) || 'Não foi possível salvar o porte.', 'error');
 }
 async function publicarSegmentoLogo(){
   const segmento = document.getElementById('cfgSegmento')?.value || '';

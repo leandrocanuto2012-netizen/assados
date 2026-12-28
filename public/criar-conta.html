@@ -126,6 +126,16 @@ input:focus,select:focus{border-color:#d4a72c;box-shadow:0 0 0 3px rgba(212,167,
       <div id="educacaoSeries" style="display:flex;flex-wrap:wrap;gap:8px;margin:6px 0"></div>
       <div class="hint">Educação livre e grátis: sem mensalidade do sistema e sem bloqueio por trial. Dá para ajustar tipo/séries depois sem apagar aluno ou turma.</div>
     </div>
+    <label for="porte">Porte da empresa (define os módulos automáticos do segmento; pode trocar depois)</label>
+    <select id="porte">
+      <option value="" selected>Não informado — escolher depois</option>
+      <option value="mei">MEI — 1 a 2 funcionários (módulos essenciais, enxuto)</option>
+      <option value="micro">Micro — 3 a 5 funcionários (equipe pequena: compras, CRM, ponto)</option>
+      <option value="pequena">Pequena — 6 a 20 funcionários (gestão e integrações do segmento)</option>
+      <option value="grande">Grande — 21 a 500 funcionários (padrão completo + matriz/filial)</option>
+      <option value="acima_500">Acima de 500 funcionários (padrão completo + matriz/filial)</option>
+    </select>
+    <div class="hint">Segmento + porte definem quantos módulos entram automaticamente no primeiro acesso (você vê a lista e pode ajustar). MEI: regime fiscal, limite e DAS/DASN confirme com seu contador.</div>
     <label for="senha2">Confirmar senha</label>
     <input id="senha2" type="password" placeholder="Repita a senha" autocomplete="new-password">
     <button class="btn-entrar" id="btnCriar" type="submit">Participe do piloto grátis</button>
@@ -166,6 +176,7 @@ document.getElementById('formCadastro').addEventListener('submit', async functio
     senha: document.getElementById('senha').value,
     plano: document.getElementById('plano').value || undefined,
     segmento: document.getElementById('segmento').value || undefined,
+    porte: document.getElementById('porte').value || undefined,
     educacao_tipo: document.getElementById('segmento').value === 'educacao' ? document.getElementById('educacaoTipo').value : undefined,
     educacao_series: document.getElementById('segmento').value === 'educacao'
       ? Array.prototype.map.call(document.querySelectorAll('.edu-serie:checked'), function (el) { return el.value; }) : undefined

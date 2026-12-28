@@ -41,6 +41,7 @@ const adminGeral = require('./admin-geral');
 const masterIndicadores = require('./master-indicadores');
 const segOperacao = require('./seg-operacao');
 const modulosDependencias = require('./modulos-dependencias');
+const porteEmpresa = require('./porte-empresa'); // porte MEI/Micro/Pequena/Grande/Acima de 500 + camadas segmento x porte (Leandro 28/12)
 const integracaoSegmentos = require('./server-supabase2/rotas/integracao-segmentos');
 const usuariosPadrao = require('./server-supabase2/rotas/usuarios-padrao');
 const dominioLoja = require('./dominio-loja');
@@ -7314,6 +7315,8 @@ app.post('/api/cadastro-empresa', async (req, res) => {
   if (segmentoEscolhidoPre === 'educacao' && educacaoSeriesPre.some(x => !SERIES_EDUCACAO.some(serie => serie.toLowerCase() === x.toLowerCase())))
     return res.status(400).json({ sucesso: false, erro: 'Séries da Educação vão da creche ao 9º ano nesta versão.' });
   if (segmentoEscolhidoPre && !SEGMENTOS_EMPRESA[segmentoEscolhidoPre]) return res.status(400).json({ sucesso: false, erro: 'Segmento inválido.' });
+  const porteEscolhidoPre = String(b.porte || '').trim();
+  if (porteEscolhidoPre && !porteEmpresa.porteValido(porteEscolhidoPre)) return res.status(400).json({ sucesso: false, erro: 'Porte inválido. Escolha MEI, Micro, Pequena, Grande ou Acima de 500 funcionários.' });
   DB.empresas = DB.empresas || [];
   DB.unidades = DB.unidades || [];
   DB.cargos = DB.cargos || [];
@@ -7339,7 +7342,7 @@ app.post('/api/cadastro-empresa', async (req, res) => {
     }
     return res.status(200).json({
       sucesso: true, ja_existia: true,
-      empresa: { id: existente.id, nome: existente.nome, plano: existente.plano, segmento: segmentoExistente || existente.segmento || null },
+      empresa: { id: existente.id, nome: existente.nome, plano: existente.plano, segmento: segmentoExistente || existente.segmento || null, porte: porteDaEmpresa(existente.id) },
       assinatura: resumoAssinatura(existente, admExistente),
       matricula: admExistente.matricula,
       cartao_identidade: cartaoIdentidadeEmpresa(existente.id, admExistente.matricula),
@@ -7558,6 +7561,10 @@ app.post('/api/cadastro-empresa', async (req, res) => {
     if (segmentoEscolhido === 'seguranca_corporativa') garantirCargosSegurancaCorporativa(empresa.id);
     garantirCargosSegmentoNovo(empresa.id, segmentoEscolhido);
   }
+  // Porte escolhido no criar-conta (opcional): grava na config da
+  // empresa; o primeiro acesso aplica a camada segmento x porte.
+  // MEI aqui nao grava regime fiscal nem limite/DAS inventado.
+  if (porteEscolhidoPre) salvarConfigSistema('empresa_porte', porteEscolhidoPre, empresa.id);
   if (!USAR_SUPABASE) {
     saveDB();
     if (falhaArquivoLocal) {
@@ -7579,7 +7586,7 @@ app.post('/api/cadastro-empresa', async (req, res) => {
   return res.status(empresaOrfa ? 200 : 201).json({
     sucesso: true,
     ...(empresaOrfa ? { reparada: true } : {}),
-    empresa: { id: empresa.id, nome: empresa.nome, plano: empresa.plano, segmento: empresa.segmento },
+    empresa: { id: empresa.id, nome: empresa.nome, plano: empresa.plano, segmento: empresa.segmento, porte: porteEscolhidoPre || null, porte_rotulo: (porteEmpresa.infoPorte(porteEscolhidoPre) || {}).rotulo || 'Não informado' },
     assinatura: resumoAssinatura(empresa, adm),
     matricula: adm.matricula,
     cartao_identidade: cartaoIdentidadeEmpresa(empresa.id, adm.matricula),
@@ -8070,7 +8077,9 @@ async function concluirLoginFuncionario(req, res, f, extraDoisFatores) {
       id: empresaDoFuncionario.id,
       nome: empresaDoFuncionario.nome || '',
       plano: empresaDoFuncionario.plano || '',
-      status: empresaDoFuncionario.status || ''
+      status: empresaDoFuncionario.status || '',
+      porte: porteDaEmpresa(empresaDestinoId),
+      porte_rotulo: (porteEmpresa.infoPorte(porteDaEmpresa(empresaDestinoId)) || {}).rotulo || 'Não informado'
     } : null,
     // Cobrança (item 6): situação da assinatura já no login. O login
     // em si nunca é barrado por assinatura — quem decide é o portão
@@ -29473,7 +29482,7 @@ const MODULOS_EXTRAS_PRIMEIRO_ACESSO = {
   salao: [...['salao-clientes','salao-profissionais','salao-servicos','salao-agenda','salao-fila','salao-pacotes','salao-assinaturas','salao-fidelidade','salao-produtos','salao-fornecedores','salao-compras','salao-vendas','salao-comissoes','salao-leads'],'caixa','pdv','vendas','estoque','compras','fornecedores','clientes','crm','clientes-crm','crm_leads','agenda','patrimonio'],
   geral: ['ger-servicos', 'ger-encomendas']
 };
-const FAIXAS_FUNCIONARIOS_PRIMEIRO_ACESSO = ['1-2', '3-5', '6-500', 'mais-500'];
+const FAIXAS_FUNCIONARIOS_PRIMEIRO_ACESSO = porteEmpresa.FAIXAS_FUNCIONARIOS; // 1-2/3-5/6-20/21-500/mais-500 + antiga 6-500 (leitura)
 /* Padrao pertinente por segmento (regra do dono 2026-12-17) — espelha dashboard. */
 const _GESTAO_SRV=['dashboard','configuracoes','clientes','crm','funcionarios','ponto','contas','tesouraria','tesouraria-bancos','financeiro','fluxo-caixa','agenda','meeting','pedidos-site','bot-config','bot-celular','ia-vendas','meta-ia','integracoes','carteira','financeiro-integracoes','conciliacao','boletos','notas-fiscais','notas']; // menu limpo todos segmentos (Leandro 24/12)
 /* 'fornecedores' no padrao comercio/hospital/condominios: e dependencia
@@ -29648,6 +29657,10 @@ function modulosLiberadosMaster(empresaId){
 function filtrarModulosForaPadrao(req, empresaId, segmento, modulos){
   if (req.usuario && req.usuario.master === true) return { modulos, ignorados: [] };
   const padrao = new Set([...(MODULOS_PADRAO_SEGMENTO_SRV[segmento] || []), 'dashboard', 'configuracoes', ...MODULOS_UNIVERSAIS_SRV, ...MODULOS_NUCLEO_RH_SRV]);
+  // Porte Grande/Acima de 500: unidades (matriz/filial) e padrao
+  // pertinente automatico (Leandro 28/12); Educacao mantem lista
+  // branca da escola. Nos demais portes segue liberacao do ADM.
+  if (segmento !== 'educacao' && porteEmpresa.indicePorte(porteDaEmpresa(empresaId)) >= 3) padrao.add('unidades');
   const liberados = new Set(modulosLiberadosMaster(empresaId));
   const est = estadoPrimeiroAcesso(empresaId);
   if (segmento === 'educacao') padrao.delete('uber');
@@ -29736,6 +29749,40 @@ function estadoPrimeiroAcesso(empresaId) {
     return (v && typeof v === 'object') ? v : null;
   } catch (e) { return null; }
 }
+// Porte da empresa (Leandro 28/12): gravado em configuracoes_sistema
+// (chave empresa_porte) e espelhado no estado do primeiro acesso.
+// Empresa antiga sem porte = null ("nao informado"), nunca inventado
+// a partir da faixa antiga 6-500. Trocar de porte NAO remove modulo
+// ja ativo (grandfather): so muda o padrao automatico/sugestao.
+function porteDaEmpresa(empresaId) {
+  try {
+    const cfg = String(configSistema('empresa_porte', empresaId) || '').trim();
+    if (porteEmpresa.porteValido(cfg)) return cfg;
+    const estado = estadoPrimeiroAcesso(empresaId);
+    if (estado && porteEmpresa.porteValido(estado.porte)) return String(estado.porte).trim();
+  } catch (e) {}
+  return null;
+}
+async function gravarPorteEmpresa(empresaId, porte, atualizarEstado) {
+  const valor = porteEmpresa.porteValido(porte) ? String(porte).trim() : '';
+  if (USAR_SUPABASE) {
+    const { error } = await upsertConfigSistema('empresa_porte', valor, empresaId);
+    if (error) throw error;
+  }
+  salvarConfigSistema('empresa_porte', valor, empresaId);
+  if (atualizarEstado) {
+    const estado = estadoPrimeiroAcesso(empresaId);
+    if (estado && typeof estado === 'object') {
+      const novo = { ...estado, porte: valor || null, faixa_funcionarios: porteEmpresa.faixaDoPorte(valor) || estado.faixa_funcionarios || null, atualizado_em: agora() };
+      if (USAR_SUPABASE) {
+        const { error } = await upsertConfigSistema('primeiro_acesso_estado', JSON.stringify(novo), empresaId);
+        if (error) throw error;
+      }
+      salvarConfigSistema('primeiro_acesso_estado', JSON.stringify(novo), empresaId);
+    }
+  }
+  return valor || null;
+}
 function primeiroAcessoPendente(req) {
   const empresaId = empresaIdDe(req);
   if (empresaId === EMPRESA_PADRAO) return false;
@@ -29761,8 +29808,12 @@ app.get('/api/primeiro-acesso', (req, res) => {
     modulos_do_segmento: segmento ? modulosDoSegmentoPrimeiroAcesso(segmento) : [],
     modulos_liberados: modulosLiberadosMaster(empresaId),
     catalogo_modulos: catalogoGeralModulos(),
-    faixa_funcionarios: estado.faixa_funcionarios || null,
-    faixas_funcionarios: FAIXAS_FUNCIONARIOS_PRIMEIRO_ACESSO
+    faixa_funcionarios: estado.faixa_funcionarios || porteEmpresa.faixaDoPorte(porteDaEmpresa(empresaId)),
+    faixas_funcionarios: FAIXAS_FUNCIONARIOS_PRIMEIRO_ACESSO,
+    porte: porteDaEmpresa(empresaId),
+    porte_rotulo: (porteEmpresa.infoPorte(porteDaEmpresa(empresaId)) || {}).rotulo || 'Não informado',
+    portes: porteEmpresa.PORTES_EMPRESA,
+    camadas_por_porte: segmento ? porteEmpresa.camadasPorPorte(modulosDoSegmentoPrimeiroAcesso(segmento), segmento) : null
   });
 });
 app.post('/api/primeiro-acesso/concluir', async (req, res) => {
@@ -29779,8 +29830,21 @@ app.post('/api/primeiro-acesso/concluir', async (req, res) => {
   /* Fechar sem selecionar (2026-12-17): aplica o padrao pertinente do
      segmento, nunca menu vazio/cinza. */
   const usarPadrao = b.usar_padrao === true;
-  let modulos = fecharDependenciasPrimeiroAcesso([...new Set((usarPadrao ? modulosDoSegmentoPrimeiroAcesso(segmento) : (Array.isArray(b.modulos) ? b.modulos : []))
-    .map(m => String(m || '').trim()).filter(m => permitidos.includes(m)))], permitidos);
+  // Porte (Leandro 28/12): MEI 1-2, Micro 3-5, Pequena 6-20,
+  // Grande 21-500, Acima de 500. Valor fora da lista = 400.
+  // Sem porte no pedido vale o do criar-conta/configuracoes.
+  if (b.porte !== undefined && b.porte !== null && String(b.porte).trim() !== '' && !porteEmpresa.porteValido(b.porte)) {
+    return res.status(400).json({ sucesso: false, erro: 'Porte inválido. Escolha MEI, Micro, Pequena, Grande ou Acima de 500 funcionários.' });
+  }
+  if (b.faixa_funcionarios !== undefined && b.faixa_funcionarios !== null && String(b.faixa_funcionarios).trim() !== '' && !FAIXAS_FUNCIONARIOS_PRIMEIRO_ACESSO.includes(String(b.faixa_funcionarios).trim())) {
+    return res.status(400).json({ sucesso: false, erro: 'Escolha a quantidade aproximada de funcionários.' });
+  }
+  const porte = (b.porte && porteEmpresa.porteValido(b.porte)) ? String(b.porte).trim() : porteDaEmpresa(empresaId);
+  const faixa = String(b.faixa_funcionarios || '').trim() || porteEmpresa.faixaDoPorte(porte) || '';
+  // Padrao automatico = segmento x porte (camadas em porte-empresa.js).
+  const padraoAutomatico = porteEmpresa.modulosPadraoSegmentoPorte(modulosDoSegmentoPrimeiroAcesso(segmento), segmento, porte);
+  let modulos = fecharDependenciasPrimeiroAcesso([...new Set((usarPadrao ? padraoAutomatico : (Array.isArray(b.modulos) ? b.modulos : []))
+    .map(m => String(m || '').trim()).filter(m => permitidos.includes(m) || m === 'unidades'))], permitidos);
   if (!modulos.length) {
     return res.status(400).json({ sucesso: false, erro: 'Escolha pelo menos um módulo para utilizar.' });
   }
@@ -29789,11 +29853,17 @@ app.post('/api/primeiro-acesso/concluir', async (req, res) => {
   for (const essencial of ['dashboard', 'configuracoes', ...MODULOS_UNIVERSAIS_SRV, ...(MODULOS_TIPICOS_SEGMENTO_SRV[segmento] || [])]) {
     if (!modulos.includes(essencial)) modulos.push(essencial);
   }
+  // Grandfather: concluir de novo / trocar porte menor nunca apaga
+  // modulo ja ativo da empresa existente.
+  const estadoAnteriorPA = estadoPrimeiroAcesso(empresaId);
+  if (estadoAnteriorPA && estadoAnteriorPA.concluido === true && Array.isArray(estadoAnteriorPA.modulos)) {
+    for (const m of estadoAnteriorPA.modulos) if (!modulos.includes(m)) modulos.push(m);
+  }
+  if (porte) salvarConfigSistema('empresa_porte', porte, empresaId); // filtro fora-do-padrao enxerga o porte novo (Grande = unidades)
   const filtroPadrao = filtrarModulosForaPadrao(req, empresaId, segmento, modulos);
   modulos = modulosMenuDoSegmento(filtroPadrao.modulos, segmento, empresaId);
-  const faixa = String(b.faixa_funcionarios || '').trim();
   if (!usarPadrao && !FAIXAS_FUNCIONARIOS_PRIMEIRO_ACESSO.includes(faixa)) {
-    return res.status(400).json({ sucesso: false, erro: 'Escolha a quantidade aproximada de funcionários.' });
+    return res.status(400).json({ sucesso: false, erro: 'Escolha o porte da empresa (MEI, Micro, Pequena, Grande ou Acima de 500 funcionários).' });
   }
   // Limite suave de plano: segmento avançado novo é do Completo (mesma
   // regra das Configurações); o segmento já publicado continua valendo.
@@ -29818,6 +29888,7 @@ app.post('/api/primeiro-acesso/concluir', async (req, res) => {
       concluido: true,
       segmento,
       modulos,
+      porte: porte || null,
       faixa_funcionarios: faixa,
       concluido_em: agora(),
       por_matricula: (req.usuario && req.usuario.matricula) || null
@@ -29827,6 +29898,7 @@ app.post('/api/primeiro-acesso/concluir', async (req, res) => {
       if (erroEstado) throw erroEstado;
     }
     salvarConfigSistema('primeiro_acesso_estado', JSON.stringify(estado), empresaId);
+    if (porte) await gravarPorteEmpresa(empresaId, porte, false);
     if (USAR_SUPABASE) {
       // Confirmacao direta com releitura do banco (padrao cadastro-
       // empresa/site da loja), fora da fila geral: sucesso so quando
@@ -29853,7 +29925,7 @@ app.post('/api/primeiro-acesso/concluir', async (req, res) => {
           try { estadoRelido = JSON.parse(String(((linhas.find(l => l.chave === 'primeiro_acesso_estado') || {}).valor) || 'null')); } catch (e) { estadoRelido = null; }
           if (segRelido !== segmento) ultimoMotivo = 'segmento relido diverge';
           else if (!estadoRelido || estadoRelido.concluido !== true) ultimoMotivo = 'estado nao concluido na releitura';
-          else if (estadoRelido.segmento !== segmento || (!usarPadrao && estadoRelido.faixa_funcionarios !== faixa)) ultimoMotivo = 'segmento/faixa divergentes na releitura';
+          else if (estadoRelido.segmento !== segmento || (!usarPadrao && estadoRelido.faixa_funcionarios !== faixa) || (porte && estadoRelido.porte !== porte)) ultimoMotivo = 'segmento/faixa/porte divergentes na releitura';
           else if (!Array.isArray(estadoRelido.modulos) || modulos.some(m => !estadoRelido.modulos.includes(m))) ultimoMotivo = 'modulos divergentes na releitura';
           else confirmou = true;
         } catch (e) { ultimoMotivo = 'erro na releitura codigo ' + (e && e.code) + ': ' + (e && e.message); }
@@ -29870,7 +29942,7 @@ app.post('/api/primeiro-acesso/concluir', async (req, res) => {
       saveDB(['configuracoes_sistema']);
     }
     saveDB(['cargos']);
-    return res.json({ sucesso: true, pendente: false, concluido: true, segmento, modulos, modulos_ignorados_liberacao: filtroPadrao.ignorados, faixa_funcionarios: faixa, usuarios_padrao: usuariosPadraoResumo, erro_codigo: null });
+    return res.json({ sucesso: true, pendente: false, concluido: true, segmento, modulos, total_modulos: modulos.length, modulos_ignorados_liberacao: filtroPadrao.ignorados, faixa_funcionarios: faixa, porte: porte || null, porte_rotulo: (porteEmpresa.infoPorte(porte) || {}).rotulo || 'Não informado', usuarios_padrao: usuariosPadraoResumo, erro_codigo: null });
   } catch (e) {
     console.error('[primeiro-acesso] falha ao salvar empresa', empresaId, 'codigo', e && e.code, ':', e && e.message);
     return res.status(500).json({ sucesso: false, erro_codigo: 'falha-gravacao', erro: 'Não foi possível salvar o primeiro acesso agora. Tente novamente; se repetir, avise o suporte.' });
@@ -29892,22 +29964,27 @@ app.post('/api/primeiro-acesso/modulos', async (req, res) => {
   let modulos = fecharDependenciasPrimeiroAcesso([...new Set((Array.isArray(b.modulos) ? b.modulos : []).map(m => String(m || '').trim()).filter(m => permitidos.includes(m)))], permitidos);
   /* Salvar sem selecionar nada alem dos fixos: padrao do segmento,
      nunca menu cinza/vazio (2026-12-17). */
+  if (b.porte !== undefined && b.porte !== null && String(b.porte).trim() !== '' && !porteEmpresa.porteValido(b.porte)) {
+    return res.status(400).json({ sucesso: false, erro: 'Porte inválido. Escolha MEI, Micro, Pequena, Grande ou Acima de 500 funcionários.' });
+  }
+  const porteMod = (b.porte && porteEmpresa.porteValido(b.porte)) ? String(b.porte).trim() : (anterior.porte || porteDaEmpresa(empresaId));
   const soEssenciais = modulos.every(m => ['dashboard','configuracoes',...MODULOS_UNIVERSAIS_SRV].includes(m));
   let aplicouPadrao = false;
-  if (!modulos.length || soEssenciais) { modulos = fecharDependenciasPrimeiroAcesso(modulosDoSegmentoPrimeiroAcesso(segmento), permitidos); aplicouPadrao = true; }
+  if (!modulos.length || soEssenciais) { modulos = fecharDependenciasPrimeiroAcesso(porteEmpresa.modulosPadraoSegmentoPorte(modulosDoSegmentoPrimeiroAcesso(segmento), segmento, porteMod), permitidos); aplicouPadrao = true; }
   if (!modulos.length) return res.status(400).json({ sucesso: false, erro: 'Escolha pelo menos um módulo para utilizar.' });
   for (const essencial of ['dashboard', 'configuracoes', ...MODULOS_UNIVERSAIS_SRV, ...(MODULOS_TIPICOS_SEGMENTO_SRV[segmento] || [])]) if (!modulos.includes(essencial)) modulos.push(essencial);
   const filtroPadraoMod = filtrarModulosForaPadrao(req, empresaId, segmento, modulos);
   modulos = modulosMenuDoSegmento(filtroPadraoMod.modulos, segmento, empresaId);
-  const estado = { ...anterior, concluido: true, segmento, modulos, faixa_funcionarios: anterior.faixa_funcionarios || '1-2', atualizado_em: agora(), por_matricula: (req.usuario && req.usuario.matricula) || null };
+  const estado = { ...anterior, concluido: true, segmento, modulos, porte: porteMod || null, faixa_funcionarios: porteEmpresa.faixaDoPorte(porteMod) || anterior.faixa_funcionarios || '1-2', atualizado_em: agora(), por_matricula: (req.usuario && req.usuario.matricula) || null };
   try {
     if (USAR_SUPABASE) { const { error } = await upsertConfigSistema('primeiro_acesso_estado', JSON.stringify(estado), empresaId); if (error) throw error; }
     salvarConfigSistema('primeiro_acesso_estado', JSON.stringify(estado), empresaId);
+    if (porteMod) await gravarPorteEmpresa(empresaId, porteMod, false);
     if (USAR_SUPABASE) {
       const linha = (DB.configuracoes_sistema || []).find(r => String(r.chave || '') === 'primeiro_acesso_estado' && Number(r.empresa_id || EMPRESA_PADRAO) === empresaId);
       if (persistencia && linha) persistencia.registrarConfirmados('configuracoes_sistema', [linha]);
     } else saveDB(['configuracoes_sistema']);
-    return res.json({ sucesso: true, segmento, modulos, aplicou_padrao: aplicouPadrao, modulos_ignorados_liberacao: filtroPadraoMod.ignorados, erro_codigo: null });
+    return res.json({ sucesso: true, segmento, modulos, total_modulos: modulos.length, porte: porteMod || null, aplicou_padrao: aplicouPadrao, modulos_ignorados_liberacao: filtroPadraoMod.ignorados, erro_codigo: null });
   } catch (e) {
     console.error('[primeiro-acesso] falha ao ajustar modulos empresa', empresaId, ':', e && e.message);
     return res.status(500).json({ sucesso: false, erro_codigo: 'falha-gravacao', erro: 'Não foi possível salvar os módulos agora. Tente novamente.' });
@@ -29922,7 +29999,7 @@ app.get('/api/admin/configuracoes', (req, res) => {
   const avisoConfig = (STATUS_BANCO.tabelas_com_erro || []).includes('configuracoes_sistema')
     ? 'As configurações ainda não estão ativadas neste servidor. Sem isso, o acesso remoto configurado não fica salvo após reiniciar. Avise o suporte da plataforma.'
     : null;
-  res.json({ sucesso: true, admin: adminSemSenha(admin), acesso_remoto_url: configSistema('acesso_remoto_url', empresaIdDe(req)), empresa_matriz: empresaMatriz(empresaIdDe(req)), empresa_segmento: segmentoDefinidoEmpresa(empresaIdDe(req)) || '', segmento_travado: !!segmentoDefinidoEmpresa(empresaIdDe(req)), master: !!(req.usuario && req.usuario.master === true), numero_empresa: empresaIdDe(req), cartao_identidade: cartaoIdentidadeEmpresa(empresaIdDe(req), admin ? admin.matricula : null), empresa_logo: configSistema('empresa_logo', empresaIdDe(req)) || '', empresa_categorias: lerCategoriasEmpresa(empresaIdDe(req)), loja_slug: slugLojaEmpresa(empresaIdDe(req)), loja_url: caminhoLojaEmpresa(empresaIdDe(req)), empresa_criado_em: (empresaAssinaturaDe(empresaIdDe(req)) || {}).criado_em || null, versao_registro: versaoAtualRegistro(req, 'configuracoes_empresa', empresaIdDe(req)), aviso_config: avisoConfig });
+  res.json({ sucesso: true, admin: adminSemSenha(admin), acesso_remoto_url: configSistema('acesso_remoto_url', empresaIdDe(req)), empresa_matriz: empresaMatriz(empresaIdDe(req)), empresa_segmento: segmentoDefinidoEmpresa(empresaIdDe(req)) || '', segmento_travado: !!segmentoDefinidoEmpresa(empresaIdDe(req)), empresa_porte: porteDaEmpresa(empresaIdDe(req)), porte_rotulo: (porteEmpresa.infoPorte(porteDaEmpresa(empresaIdDe(req))) || {}).rotulo || 'Não informado', faixa_funcionarios: (estadoPrimeiroAcesso(empresaIdDe(req)) || {}).faixa_funcionarios || porteEmpresa.faixaDoPorte(porteDaEmpresa(empresaIdDe(req))), portes: porteEmpresa.PORTES_EMPRESA, camadas_por_porte: segmentoDefinidoEmpresa(empresaIdDe(req)) ? porteEmpresa.camadasPorPorte(modulosDoSegmentoPrimeiroAcesso(segmentoDefinidoEmpresa(empresaIdDe(req))), segmentoDefinidoEmpresa(empresaIdDe(req))) : null, master: !!(req.usuario && req.usuario.master === true), numero_empresa: empresaIdDe(req), cartao_identidade: cartaoIdentidadeEmpresa(empresaIdDe(req), admin ? admin.matricula : null), empresa_logo: configSistema('empresa_logo', empresaIdDe(req)) || '', empresa_categorias: lerCategoriasEmpresa(empresaIdDe(req)), loja_slug: slugLojaEmpresa(empresaIdDe(req)), loja_url: caminhoLojaEmpresa(empresaIdDe(req)), empresa_criado_em: (empresaAssinaturaDe(empresaIdDe(req)) || {}).criado_em || null, versao_registro: versaoAtualRegistro(req, 'configuracoes_empresa', empresaIdDe(req)), aviso_config: avisoConfig });
 });
 app.post('/api/admin/configuracoes', async (req, res) => {
   if (!ehAdminTotal(req.usuario)) return res.status(403).json({ sucesso: false, erro: 'Somente o administrador altera as Configurações.' });
@@ -30025,6 +30102,19 @@ app.post('/api/admin/configuracoes', async (req, res) => {
     if (garantirCargosSegmentoNovo(empresaIdDe(req), segmento).length || segmento === 'seguranca_corporativa') saveDB();
     if (segmento) garantirUsuariosPadraoEmpresa(empresaIdDe(req), segmento, req.usuario && req.usuario.matricula);
   }
+  // Porte da empresa (Leandro 28/12): ADM ve/altera em Configuracoes.
+  // Trocar para porte menor NAO remove modulo ja ativo (grandfather);
+  // so muda o padrao automatico/sugestao. Vazio = nao informado.
+  // MEI nao grava regime fiscal nem limite/DAS/DASN inventado.
+  if (b.empresa_porte !== undefined) {
+    const porteNovo = String(b.empresa_porte || '').trim();
+    if (porteNovo && !porteEmpresa.porteValido(porteNovo)) return res.status(400).json({ sucesso: false, erro: 'Porte inválido. Escolha MEI, Micro, Pequena, Grande ou Acima de 500 funcionários.' });
+    try {
+      await gravarPorteEmpresa(empresaIdDe(req), porteNovo, true);
+    } catch (e) {
+      return res.status(500).json({ sucesso: false, erro: erroCliente(e, 'Não foi possível salvar o porte da empresa agora. Tente novamente ou avise o suporte.') });
+    }
+  }
   // Logo enviada da empresa: data URI de imagem (PNG, JPG, WEBP, GIF ou
   // SVG), no máximo ~700 KB. Vazio limpa a logo enviada (volta a valer a
   // logo pronta). Mesmo padrão de upsert aguardado — sem sucesso falso.
@@ -30086,7 +30176,7 @@ app.post('/api/admin/configuracoes', async (req, res) => {
     salvarConfigSistema('empresa_matriz', JSON.stringify(empresa), empresaIdDe(req));
   }
   saveDB();
-  res.json({ sucesso: true, admin: adminSemSenha(admin), acesso_remoto_url: configSistema('acesso_remoto_url', empresaIdDe(req)), empresa_matriz: empresaMatriz(empresaIdDe(req)), empresa_segmento: configSistema('empresa_segmento', empresaIdDe(req)) || '', empresa_logo: configSistema('empresa_logo', empresaIdDe(req)) || '', empresa_categorias: lerCategoriasEmpresa(empresaIdDe(req)), loja_slug: slugLojaEmpresa(empresaIdDe(req)), loja_url: caminhoLojaEmpresa(empresaIdDe(req)), empresa_criado_em: (empresaAssinaturaDe(empresaIdDe(req)) || {}).criado_em || null, versao_registro: avancarVersaoRegistro(req, 'configuracoes_empresa', empresaIdDe(req)) });
+  res.json({ sucesso: true, admin: adminSemSenha(admin), acesso_remoto_url: configSistema('acesso_remoto_url', empresaIdDe(req)), empresa_matriz: empresaMatriz(empresaIdDe(req)), empresa_segmento: configSistema('empresa_segmento', empresaIdDe(req)) || '', empresa_porte: porteDaEmpresa(empresaIdDe(req)), porte_rotulo: (porteEmpresa.infoPorte(porteDaEmpresa(empresaIdDe(req))) || {}).rotulo || 'Não informado', modulos_ativos: ((estadoPrimeiroAcesso(empresaIdDe(req)) || {}).modulos || []).length, empresa_logo: configSistema('empresa_logo', empresaIdDe(req)) || '', empresa_categorias: lerCategoriasEmpresa(empresaIdDe(req)), loja_slug: slugLojaEmpresa(empresaIdDe(req)), loja_url: caminhoLojaEmpresa(empresaIdDe(req)), empresa_criado_em: (empresaAssinaturaDe(empresaIdDe(req)) || {}).criado_em || null, versao_registro: avancarVersaoRegistro(req, 'configuracoes_empresa', empresaIdDe(req)) });
 });
 // Identidade pública da empresa — SEM autenticação (rota pública em
 // permissoes.js): só nome fantasia, segmento, logo e categorias, para a
@@ -30960,7 +31050,10 @@ app.get('/api/session', (req, res) => {
     assinatura: empresaSessao ? resumoAssinatura(empresaSessao, u) : null,
     // Verificação em 2 etapas: o painel usa para conduzir quem está
     // sob exigência vencida à tela de ativação e avisar quem está no prazo.
-    dois_fatores: empresaSessao ? statusDoisFatoresDe(u) : null
+    dois_fatores: empresaSessao ? statusDoisFatoresDe(u) : null,
+    empresa_porte: porteDaEmpresa(empresaIdDe(u)),
+    porte_rotulo: (porteEmpresa.infoPorte(porteDaEmpresa(empresaIdDe(u))) || {}).rotulo || 'Não informado',
+    faixa_funcionarios: (estadoPrimeiroAcesso(empresaIdDe(u)) || {}).faixa_funcionarios || porteEmpresa.faixaDoPorte(porteDaEmpresa(empresaIdDe(u)))
   });
 });
 
@@ -32469,7 +32562,7 @@ app.post('/api/site/cliente', async (req,res)=>{
     const camadaNova = require('./server-supabase2').montar(app, {
       obterDB: () => DB, empresaIdDe, daEmpresa, saveDB, agora, erroCliente, exigirSenhaAdm, confirmarSenhaDaSessao,
       hashSenha, hoje, emailFuncionarioDe: emailFuncionarioPadrao,
-      segmentoEmpresa: segmentoDefinidoEmpresa, lerSegmentoNovo,
+      segmentoEmpresa: segmentoDefinidoEmpresa, lerSegmentoNovo, modulosPadraoSegmento: modulosDoSegmentoPrimeiroAcesso,
       salvarSegmentoNovo: (segmento, dados, empresaId) => salvarJSONConfig('segmento_' + segmento, dados, empresaId, ['audit_log']),
       // Checkout InfinitePay (server-supabase2): config por empresa e
       // primitivas de baixa ja existentes; credencial decifrada aqui,
