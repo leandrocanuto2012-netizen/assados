@@ -38,6 +38,13 @@ const MODULOS_VESTUARIO = ['ves-grade','ves-condicional'];
 const MODULOS_ACOUGUE = ['aco-cortes', 'aco-camara-fria'];
 const MODULOS_MERCEARIA = ['mer-validade', 'mer-hortifruti'];
 const MODULOS_PADARIA = ['pad-fornadas', 'pad-encomendas-bolos'];
+// Telas legadas da padaria (aba + estoques pad-*): nasceram na Casa de
+// Assados e estavam hardcoded na lista do gerente generico, fora do
+// mapa por segmento — o filtro de outro segmento nao as enxergava e o
+// GERENTE de qualquer empresa (acougue, comercio geral...) recebia
+// pad-* (82 telas, achado 2026-12-28). Registradas aqui, so entram na
+// padaria (e na empresa 1 legada sem segmento, ver filtro abaixo).
+const MODULOS_PADARIA_ESTOQUE = ['padaria', 'pad-estoque-cadastro', 'pad-estoque-geral', 'pad-estoque-balcao', 'pad-estoque-producao', 'pad-estoque-venda', 'pad-estoque-consumo', 'pad-estoque-almoxarifado'];
 const MODULOS_RESTAURANTE = ['res-cardapio', 'res-reservas'];
 const MODULOS_AUTOPECAS = ['aut-aplicacao', 'aut-orcamentos'];
 const MODULOS_PAPELARIA = ['pap-lista-escolar', 'pap-copias'];
@@ -75,7 +82,7 @@ const MODULOS_SEG_CORPORATIVA = ['seg-corporativa','seg-monitoria','seg-unidades
 // o segmento da empresa do usuario; generico acompanha o proprio
 // segmento, nunca os outros.
 const MODULOS_POR_SEGMENTO = {
-  acougue: MODULOS_ACOUGUE, mercearia: MODULOS_MERCEARIA, padaria: MODULOS_PADARIA,
+  acougue: MODULOS_ACOUGUE, mercearia: MODULOS_MERCEARIA, padaria: [...MODULOS_PADARIA, ...MODULOS_PADARIA_ESTOQUE],
   restaurante: MODULOS_RESTAURANTE, vestuario: MODULOS_VESTUARIO, autopecas: MODULOS_AUTOPECAS,
   farmacia: MODULOS_FARMACIA, papelaria: MODULOS_PAPELARIA, eletronicos: MODULOS_ELETRONICOS,
   moveis: MODULOS_MOVEIS, pizzaria: MODULOS_PIZZARIA, hospital: MODULOS_HOSPITAL,
@@ -121,7 +128,12 @@ function segmentoDoUsuario(usuario) {
 }
 function filtrarModulosOutroSegmento(modulos, usuario, roleLower) {
   const segmento = segmentoDoUsuario(usuario);
-  const proprios = new Set(!segmento ? []
+  // Empresa 1 (Casa de Assados, cliente atual) e legada sem segmento
+  // salvo e e onde as telas pad-* nasceram: o gerente dela mantem a
+  // padaria. Empresa nova sem segmento nao recebe tela de segmento.
+  const legadoAssados = !segmento && Number(usuario && usuario.empresa_id) === 1 && roleLower !== 'financeiro';
+  const proprios = new Set(legadoAssados ? MODULOS_POR_SEGMENTO.padaria
+    : !segmento ? []
     : roleLower === 'financeiro' ? (MODULOS_FINANCEIRO_SEGMENTO[segmento] || [])
     : MODULOS_POR_SEGMENTO[segmento]);
   // Sem segmento conhecido: papel generico (financeiro/gerente/
