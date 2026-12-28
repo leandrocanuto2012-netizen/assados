@@ -65,7 +65,8 @@ const MODULOS_PETSHOP = ['pet-tutores','pet-pets','pet-produtos','pet-fornecedor
 const MODULOS_SORVETERIA = ['sorv-clientes','sorv-sabores','sorv-cardapio','sorv-adicionais','sorv-insumos','sorv-fornecedores','sorv-compras','sorv-receitas','sorv-producao','sorv-pedidos','sorv-entregadores','sorv-taxas-delivery','sorv-encomendas','sorv-assinaturas','sorv-fidelidade','sorv-cupons','sorv-vendas','sorv-comissoes','sorv-temperaturas','sorv-leads','sorv-area-cliente'];
 const MODULOS_BORRACHARIA = ['borr-clientes','borr-veiculos','borr-pneus','borr-servicos','borr-boxes','borr-agenda','borr-ordens','borr-garantias','borr-descartes','borr-fornecedores','borr-compras','borr-assinaturas','borr-fidelidade','borr-vendas','borr-comissoes','borr-leads','borr-area-cliente'];
 const MODULOS_SACOLAO = ['sac-clientes','sac-produtos','sac-bancas','sac-fornecedores','sac-compras','sac-perdas','sac-promocoes','sac-assinaturas','sac-pedidos','sac-entregadores','sac-taxas-delivery','sac-encomendas','sac-fidelidade','sac-vendas','sac-comissoes','sac-leads','sac-area-cliente'];
-const MODULOS_SEGMENTOS_NOVOS = [...MODULOS_SACOLAO, ...MODULOS_BORRACHARIA, ...MODULOS_SORVETERIA, ...MODULOS_PETSHOP, ...MODULOS_POSTO, ...MODULOS_MOTEL, ...MODULOS_FAST_FOOD, ...MODULOS_ESTACIONAMENTO, ...MODULOS_RESORT, ...MODULOS_MECANICA, ...MODULOS_LAVA_CAR, ...MODULOS_LOJA_DEPARTAMENTOS, ...MODULOS_VENDEDORA, ...MODULOS_LOCADORA, ...MODULOS_VETERINARIA, ...MODULOS_EDUCACAO, ...MODULOS_IGREJAS, ...MODULOS_CONDOMINIOS, ...MODULOS_IMOBILIARIA, ...MODULOS_HOSPITAL, ...MODULOS_FARMACIA, ...MODULOS_VESTUARIO, ...MODULOS_ACOUGUE, ...MODULOS_MERCEARIA, ...MODULOS_PADARIA, ...MODULOS_RESTAURANTE, ...MODULOS_AUTOPECAS, ...MODULOS_PAPELARIA, ...MODULOS_ELETRONICOS, ...MODULOS_MOVEIS, ...MODULOS_PIZZARIA, ...MODULOS_GERAL, ...MODULOS_LOGISTICA_ARMAZENS];
+const MODULOS_BARBEARIA = ['barb-clientes','barb-barbeiros','barb-servicos','barb-agenda','barb-fila','barb-assinaturas','barb-fidelidade','barb-produtos','barb-fornecedores','barb-compras','barb-vendas','barb-comissoes','barb-sorteios','barb-participantes','barb-figurinhas','barb-album','barb-trocas','barb-leads','barb-area-cliente'];
+const MODULOS_SEGMENTOS_NOVOS = [...MODULOS_BARBEARIA, ...MODULOS_SACOLAO, ...MODULOS_BORRACHARIA, ...MODULOS_SORVETERIA, ...MODULOS_PETSHOP, ...MODULOS_POSTO, ...MODULOS_MOTEL, ...MODULOS_FAST_FOOD, ...MODULOS_ESTACIONAMENTO, ...MODULOS_RESORT, ...MODULOS_MECANICA, ...MODULOS_LAVA_CAR, ...MODULOS_LOJA_DEPARTAMENTOS, ...MODULOS_VENDEDORA, ...MODULOS_LOCADORA, ...MODULOS_VETERINARIA, ...MODULOS_EDUCACAO, ...MODULOS_IGREJAS, ...MODULOS_CONDOMINIOS, ...MODULOS_IMOBILIARIA, ...MODULOS_HOSPITAL, ...MODULOS_FARMACIA, ...MODULOS_VESTUARIO, ...MODULOS_ACOUGUE, ...MODULOS_MERCEARIA, ...MODULOS_PADARIA, ...MODULOS_RESTAURANTE, ...MODULOS_AUTOPECAS, ...MODULOS_PAPELARIA, ...MODULOS_ELETRONICOS, ...MODULOS_MOVEIS, ...MODULOS_PIZZARIA, ...MODULOS_GERAL, ...MODULOS_LOGISTICA_ARMAZENS];
 const MODULOS_SEG_CORPORATIVA = ['seg-corporativa','seg-monitoria','seg-unidades','seg-bases','seg-viaturas','seg-online','seg-acompanhamento','seg-integracao','seg-contrassenha','seg-panicos','seg-acesso-clientes','seg-ronda-fixa','seg-ronda-temporaria','seg-ronda-precaucoes','seg-reclamacoes','seg-visita-tecnica','seg-visita-comercial','seg-instalacao','seg-troca-equipamento','seg-recolhimento','seg-suporte-remoto'];
 // Modulos especificos de cada segmento (2026-12-26, vazamento achado
 // pelo Leandro): financeiro/gerente genericos recebiam TODOS os
@@ -84,7 +85,7 @@ const MODULOS_POR_SEGMENTO = {
   vendedora_veiculos: MODULOS_VENDEDORA, loja_departamentos: MODULOS_LOJA_DEPARTAMENTOS,
   lava_car: MODULOS_LAVA_CAR, mecanica: MODULOS_MECANICA, resort: MODULOS_RESORT,
   estacionamento: MODULOS_ESTACIONAMENTO, fast_food: MODULOS_FAST_FOOD,
-  motel: MODULOS_MOTEL, academia: MODULOS_ACADEMIA, posto_combustivel: MODULOS_POSTO, petshop: MODULOS_PETSHOP, sorveteria: MODULOS_SORVETERIA, borracharia: MODULOS_BORRACHARIA, sacolao: MODULOS_SACOLAO, geral: MODULOS_GERAL
+  motel: MODULOS_MOTEL, academia: MODULOS_ACADEMIA, posto_combustivel: MODULOS_POSTO, petshop: MODULOS_PETSHOP, sorveteria: MODULOS_SORVETERIA, borracharia: MODULOS_BORRACHARIA, sacolao: MODULOS_SACOLAO, barbearia: MODULOS_BARBEARIA, geral: MODULOS_GERAL
 };
 const TODOS_MODULOS_SEGMENTO = new Set(Object.values(MODULOS_POR_SEGMENTO).flat());
 // Financeiro acompanha so o financeiro do proprio segmento (venda,
@@ -106,6 +107,7 @@ const MODULOS_FINANCEIRO_SEGMENTO = {
   sorveteria: ['sorv-vendas', 'sorv-comissoes', 'sorv-assinaturas', 'sorv-encomendas', 'sorv-compras', 'sorv-pedidos'],
   borracharia: ['borr-vendas', 'borr-comissoes', 'borr-assinaturas', 'borr-compras', 'borr-ordens'],
   sacolao: ['sac-vendas', 'sac-comissoes', 'sac-assinaturas', 'sac-encomendas', 'sac-compras', 'sac-pedidos'],
+  barbearia: ['barb-vendas', 'barb-comissoes', 'barb-assinaturas', 'barb-compras', 'barb-agenda'],
   imobiliaria: ['imob-alugueis', 'imob-comissoes', 'imob-contratos', 'imob-cci-comissao'],
   igrejas: ['ig-dizimos'],
   condominios: ['cond-taxas', 'cond-contratos'],
@@ -224,6 +226,12 @@ const MODULOS_POR_ROLE = {
   'entregador-sacolao': ['sac-pedidos','sac-taxas-delivery','ponto-usuario'],
   'estoquista-sacolao': ['sac-produtos','sac-bancas','sac-fornecedores','sac-compras','sac-perdas','estoque','compras','fornecedores','ponto-usuario'],
   'cliente-sacolao': ['sac-area-cliente'],
+  'gerente-barbearia': [...MODULOS_BARBEARIA, 'caixa','pdv','vendas','estoque','compras','fornecedores','clientes','crm','clientes-crm','crm_leads','agenda','patrimonio','relatorios','contas','financeiro','ponto'],
+  barbeiro: ['barb-clientes','barb-barbeiros','barb-servicos','barb-agenda','barb-fila','barb-fidelidade','barb-sorteios','barb-figurinhas','agenda','clientes','ponto-usuario'],
+  'atendente-barbearia': ['barb-clientes','barb-barbeiros','barb-servicos','barb-agenda','barb-fila','barb-assinaturas','barb-fidelidade','barb-produtos','barb-vendas','barb-sorteios','barb-participantes','barb-figurinhas','barb-album','barb-trocas','barb-leads','pdv-usuario','caixa','vendas','clientes','agenda','ponto-usuario'],
+  'caixa-barbearia': ['barb-clientes','barb-servicos','barb-agenda','barb-fila','barb-assinaturas','barb-fidelidade','barb-produtos','barb-vendas','barb-sorteios','barb-participantes','barb-album','pdv-usuario','caixa','vendas','clientes','ponto-usuario'],
+  'estoquista-barbearia': ['barb-produtos','barb-fornecedores','barb-compras','estoque','compras','fornecedores','ponto-usuario'],
+  'cliente-barbearia': ['barb-area-cliente'],
   'gerente-estacionamento': ['est-vagas','est-tarifas','est-clientes','est-veiculos','est-entrada-saida','est-patio','est-reservas','est-convenios','est-avarias','est-objetos','est-mensalidades','est-vendas','est-comissoes','est-leads','caixa','pdv','vendas','estoque','compras','fornecedores','clientes','crm','clientes-crm','crm_leads','agenda','patrimonio','relatorios','contas','financeiro','ponto'],
   'operador-estacionamento': ['est-vagas','est-tarifas','est-clientes','est-veiculos','est-entrada-saida','est-patio','est-reservas','est-convenios','est-avarias','est-objetos','est-mensalidades','est-vendas','est-leads','pdv-usuario','caixa','vendas','clientes','agenda','ponto-usuario'],
   'manobrista': ['est-vagas','est-veiculos','est-entrada-saida','est-patio','est-avarias','est-objetos','pdv-usuario','caixa','vendas','clientes','agenda','ponto-usuario'],
@@ -510,6 +518,7 @@ const ROTAS_PUBLICAS = [
   { metodo: 'POST', re: /^\/api\/v2\/sorveteria\/solicitacao-site$/ },
   { metodo: 'POST', re: /^\/api\/v2\/borracharia\/solicitacao-site$/ },
   { metodo: 'POST', re: /^\/api\/v2\/sacolao\/solicitacao-site$/ },
+  { metodo: 'POST', re: /^\/api\/v2\/barbearia\/solicitacao-site$/ },
   { metodo: 'POST', re: /^\/api\/site\/acesso$/ },
   // Rastreio de acessos do site (visita, carrinho, cadastro, pedido).
   { metodo: 'POST', re: /^\/api\/site\/evento$/ },
