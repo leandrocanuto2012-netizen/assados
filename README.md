@@ -14,7 +14,7 @@ Foi dessa operação que nasceram as regras centrais do LcA-ERP, por exemplo:
 - **estoque por unidade**, sem cair para a matriz quando falta saldo na filial;
 - **permissões por cargo/perfil**, para cada função ver só o que precisa.
 
-Com o piloto rodando, o sistema evoluiu para **multinegócio SaaS**: isolamento entre empresas no mesmo banco, cadastro público para **participar do piloto grátis** e **segmentos** diferentes — 17 no total (alimentação, mercado, vestuário, farmácia, Segurança Corporativa, Igrejas e Ministérios, Condomínios, Imobiliária, entre outros), cada um com seus módulos.
+Com o piloto rodando, o sistema evoluiu para **multinegócio SaaS**: isolamento entre empresas no mesmo banco, cadastro público para **participar do piloto grátis** e **segmentos** diferentes — 37 no catálogo (alimentação, mercado, vestuário, farmácia, Educação, Veterinária, Resort, Motel, Academia, Barbearia, Salão de beleza, entre outros), cada um com seus módulos, site e usuários por função.
 
 Importante, para não confundir: o piloto **não é cliente pagante nem caso de sucesso comercial** — é o **laboratório real do produto**. As empresas de teste criadas na plataforma servem para validar cadastro, login e isolamento sem tocar na operação do piloto.
 
@@ -28,13 +28,29 @@ Importante, para não confundir: o piloto **não é cliente pagante nem caso de 
 
 ## Índice
 
-- [Projeto piloto](#projeto-piloto--e-a-razão-dele) · [Estado em 2026-12-23](#estado-em-2026-12-23) · [Grupo LcAdvisory](#grupo-lcadvisory) · [Como a plataforma se organiza](#como-a-plataforma-se-organiza) · [Grupos de empresas e diretoria](#grupos-de-empresas-e-diretoria)
+- [Projeto piloto](#projeto-piloto--e-a-razão-dele) · [Estado em 2026-12-28](#estado-em-2026-12-28--dezembro-resumido) · [Grupo LcAdvisory](#grupo-lcadvisory) · [Como a plataforma se organiza](#como-a-plataforma-se-organiza) · [Grupos de empresas e diretoria](#grupos-de-empresas-e-diretoria)
 - [Recursos do sistema](#recursos-do-sistema) · [Instalação limpa](#instalação-limpa) · [Tecnologias](#tecnologias) · [Executar localmente](#executar-localmente) · [Testes](#testes) · [Configuração do ambiente](#configuração-do-ambiente)
 - [Supabase e migrações](#supabase-e-migrações) · [Segurança](#segurança-e-recuperação-de-acesso) · [Backups](#backups) · [Deploy](#deploy) · [Piloto grátis e planos](#piloto-grátis-e-planos)
 - [Ponte autorizada com o EDRAS 360°](#ponte-autorizada-com-o-edras-360) · [Conector para IAs](#conector-para-ias-e-ferramentas) · [PWA](#aplicativo-instalável-no-celular-pwa) · [Estrutura do repositório](#estrutura-do-repositório)
 - [Limites conhecidos](#limites-conhecidos) · [Roteiro](#roteiro) · [Escopo e integrações](#escopo-e-integrações) · [Licenciamento comercial](#licenciamento-comercial) · [Módulos por segmento](#módulos-por-segmento-e-liberação-do-administrador-2026-12-17) · [Fiscal IBS/CBS](#fiscal--reforma-tributária-ibscbs--normativa-antiga-ativo)
 
-## Estado em 2026-12-23
+## Estado em 2026-12-28 — dezembro, resumido
+
+Feitos de dezembro de 2026, sem detalhe (o detalhe técnico continua nas seções próprias e no histórico de commits):
+
+- **37 segmentos** no catálogo, todos com empresa de teste provada ao vivo: os 17 originais + Educação, Veterinária, Locadora, Vendedora, Crédito Imobiliário (simuladores e parceiro Franq manual), Loja de Departamentos, Lava Car, Mecânica, Resort, Estacionamento, Fast Food drive-thru, Motel, Academia, Posto, Petshop, Sorveteria, Borracharia, Sacolão, Barbearia (sorteios/figurinhas/álbum) e Salão de beleza.
+- **Menu e site por segmento** no padrão da escola: lista branca do segmento, área do cliente/aluno/responsável só com os dados dele, lead só com consentimento LGPD.
+- **Usuários pré-cadastrados por função** em todos os segmentos: nascem pré-cadastro, ADM valida, cada função só as suas telas, extra só com liberação do ADM.
+- **Porte da empresa** (MEI 1–2, Micro, Pequena até 20, Grande, acima de 500 funcionários) com **módulos automáticos segmento × porte**; matriz/filial por unidades.
+- **Integração**: dado genérico conversa com o segmento, módulo novo integrado aos existentes com dado real do banco, dependência libera junto ou não libera; Gestão Inteligente (ABC, giro, cobrança, alçada).
+- **Espelho para o EDRAS 360°**: interruptor verde/vermelho com LGPD + APIE, resumo agregado exibido e descartado no EDRAS (inclusive a operação do segmento), sem vínculo manual e sem gravar cópia lá.
+- **Reforma Tributária IBS/CBS** com normativa antiga ativa para período anterior; A1/SEFAZ só campo, transmissão depois da homologação.
+- **Carteira LcA** com checkout InfinitePay real (usuário cadastra sozinho pela tela guiada; baixa só após confirmação de pagamento).
+- **Grupo/CEO**: CEO dentro de empresa do grupo só consulta (tudo cinza, servidor recusa escrita); no grupo administra normal.
+- **Comercial sem preços**: "Sem preços no momento" e "Participe do piloto grátis".
+- Eficiência medida por segmento com régua aberta: média ~72% em 28/12, meta mínima de 85% — abaixo disso é piloto acompanhado, não venda aberta. Visual do dono fecha cada lote.
+
+## Estado em 2026-12-23 (histórico)
 
 Estado consolidado da plataforma em produção (https://assados.onrender.com), substituindo os registros de estado de dias anteriores. O detalhe técnico de cada área continua nas seções próprias deste README.
 
