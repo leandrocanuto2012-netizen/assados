@@ -3620,7 +3620,7 @@ function requerConfirmacaoDeSenha(path){
   if(['/api/site/cliente/cadastro','/api/site/cliente/login','/api/site/pedido','/api/site/acesso'].includes(rota))return false;
   if(rota.startsWith('/api/grupo/'))return false; /* grupo/diretoria: a sessao ja autoriza; senha_diretoria e campo proprio */
   if(rota.startsWith('/api/assinatura/')||rota.startsWith('/api/plataforma/')||rota.startsWith('/api/ponte-edras/')||rota.startsWith('/api/conector-ia/')||rota.startsWith('/api/dois-fatores/'))return false; /* cobranca/ponte: ADM da empresa / allowlist da plataforma autorizam */
-  return /\/(salvar|criar|editar|excluir|arquivar|registrar|configurar|config|converter|decidir|estornar|cancelar|pagar|aprovar|transferir)$/.test(rota)||['/api/caixa/fechar','/api/tesouraria/fechar','/api/producao/estoque/entrada'].includes(rota)||['/api/agenda','/api/post-its','/api/pdv/usuario/ponto','/api/perfis-permissao','/api/integracoes/personalizadas','/api/funcionarios/permissao','/api/caixa/movimento','/api/controle-sistema/mensagem','/api/backup/configuracoes','/api/bot/config','/api/bot/regras','/api/master/bot-conhecimento/salvar','/api/master/bot-conhecimento/excluir','/api/master/empresas-pai/ativar','/api/master/empresas-pai/carteira','/api/fidelidade/ajustar','/api/admin/designar','/api/rh/ponto/acertar','/api/rh/abono-gancho','/api/v2/usuarios-padrao/garantir','/api/v2/usuarios-padrao/validar','/api/v2/usuarios-padrao/gerar-senha','/api/v2/usuarios-padrao/permissao-extra','/api/v2/usuarios-padrao/decidir-solicitacao'].includes(rota);
+  return /\/(salvar|criar|editar|excluir|arquivar|registrar|configurar|config|converter|decidir|estornar|cancelar|pagar|aprovar|transferir)$/.test(rota)||['/api/caixa/fechar','/api/tesouraria/fechar','/api/producao/estoque/entrada'].includes(rota)||['/api/agenda','/api/post-its','/api/pdv/usuario/ponto','/api/perfis-permissao','/api/integracoes/personalizadas','/api/funcionarios/permissao','/api/caixa/movimento','/api/controle-sistema/mensagem','/api/backup/configuracoes','/api/bot/config','/api/bot/regras','/api/master/bot-conhecimento/salvar','/api/master/bot-conhecimento/excluir','/api/master/empresas-pai/ativar','/api/master/empresas-pai/carteira','/api/fidelidade/ajustar','/api/admin/designar','/api/rh/ponto/acertar','/api/rh/abono-gancho','/api/v2/usuarios-padrao/garantir','/api/v2/usuarios-padrao/validar','/api/v2/usuarios-padrao/gerar-senha','/api/v2/usuarios-padrao/permissao-extra','/api/v2/usuarios-padrao/decidir-solicitacao'].includes(rota)||/^\/api\/master\/empresas\/\d+\/recuperar-adm$/.test(rota);
 }
 function temDadosUtilizaveis(payload){
   const ignorar=new Set(['matricula','funcionario_id','usuario','senha','senha_adm','senha_usuario','senha_confirmacao','__qrValidado']);
@@ -9380,6 +9380,18 @@ async function masterEditarEmpresa(empId, nomeAtual){
   if(!resp || resp.erro){ toast((resp && resp.erro) || 'Não foi possível editar.','error'); return; }
   toast('Empresa atualizada.'); renderMasterConsulta();
 }
+async function masterRecuperarAdmTeste(empId, nome){
+  const info = await apiGET('/api/master/empresas/' + empId + '/usuarios');
+  if(!info || info.erro || !info.sucesso){ toast((info && info.erro) || 'Não foi possível consultar os usuários.','error'); return; }
+  const lista = (info.funcionarios || []).map(function(f){ return f.matricula + ' — ' + (f.cargo || f.role || '') + ' (' + (f.status || '') + ')'; }).join('\n');
+  const cab = 'Empresa ' + empId + ' · ' + (nome || '') + '\nADM: ' + (info.adm_existe ? (info.adm.matricula + ' (existe)') : 'NÃO existe') + '\nFuncionários: ' + info.total_funcionarios + (lista ? '\n' + lista : '');
+  if(!info.empresa || !info.empresa.eh_teste){ alert(cab + '\n\nEmpresa real: recuperação pelo master não vale aqui.'); return; }
+  const nova = prompt(cab + '\n\nNova senha do ADM de teste (a sua senha de master será pedida para confirmar):', 'Teste1234');
+  if(!nova) return;
+  const resp = await apiPOST('/api/master/empresas/' + empId + '/recuperar-adm', { nova_senha: nova });
+  if(!resp || resp.erro || !resp.sucesso){ toast((resp && resp.erro) || 'Não foi possível recuperar o ADM.','error'); return; }
+  alert(resp.mensagem + '\n\nEmpresa: ' + empId + ' · ' + resp.empresa_nome + '\nMatrícula do ADM: ' + resp.adm.matricula + '\nSenha: a que você acabou de definir.');
+}
 async function masterFormarGrupo(){
   const nome = (document.getElementById('masterGrupoNome') || {}).value || '';
   const ceoNome = (document.getElementById('masterGrupoCeoNome') || {}).value || '';
@@ -9436,6 +9448,7 @@ async function renderMasterConsulta(){
       + (emp.acesso_bloqueado
           ? '<button class="btn btn-secondary btn-sm" onclick="masterBloquearEmpresa(' + Number(emp.empresa_id) + ',' + esc(JSON.stringify(String(emp.nome||''))) + ',false)">Desbloquear acesso</button> '
           : '<button class="btn btn-secondary btn-sm" onclick="masterBloquearEmpresa(' + Number(emp.empresa_id) + ',' + esc(JSON.stringify(String(emp.nome||''))) + ',true)">Bloquear acesso</button> ')
+      + ((Number(emp.empresa_id) !== 1 && /teste/i.test(String(emp.nome||''))) ? '<button class="btn btn-secondary btn-sm" onclick="masterRecuperarAdmTeste(' + Number(emp.empresa_id) + ',' + esc(JSON.stringify(String(emp.nome||''))) + ')">Usuários / ADM teste</button> ' : '')
       + '<button class="btn btn-danger btn-sm" onclick="excluirEmpresaAdminGeral(' + Number(emp.empresa_id) + ',' + esc(JSON.stringify(String(emp.nome||''))) + ')">Excluir ERP</button>'
       + '</td></tr>';
   }).join('');
