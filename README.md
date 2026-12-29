@@ -546,3 +546,39 @@ comunicação com resposta real e da ativação — sem isso o XML fica gerado
 aguardando transmissão, sem fingir autorização. Matriz
 automatizada dos 18 segmentos em `testes/fiscal-reforma-matriz.js`.
 
+
+## Tecnologias da vaga FranQ — adotado e caminho futuro (2026-12-29)
+
+A partir dos requisitos da vaga de Pessoa Engenheira de Software da FranQ,
+o que o LcA-ERP já tinha, o que foi adotado e o que ficou como caminho
+futuro — sem fingir que roda o que não roda. Detalhe em
+[docs/ARQUITETURA.md](docs/ARQUITETURA.md) e [docs/APIS.md](docs/APIS.md).
+
+- **Já tinha:** Node.js + Express no Render, banco relacional PostgreSQL
+  (Supabase), APIs REST extensas (802 registros de rota no código), Git,
+  entrega incremental e suíte de testes em `testes/`.
+- **Adotado agora:** `eventos.js` (solução baseada em eventos: barramento
+  pub/sub em processo, erro de ouvinte isolado) e `etl.js` (pipeline
+  extrair → transformar → carregar puro e testável), com testes próprios
+  (`testes/eventos-unit.test.js`, `testes/etl-unit.test.js`) no padrão
+  TDD — caminho feliz, vazio e erro. São módulos prontos e testados,
+  ainda não ligados a rota nenhuma, para não mudar comportamento de
+  produção nesta entrega. Clean Code/Design Patterns: Observer/Factory
+  nos eventos, Pipeline no ETL, módulo genérico sem regra de segmento
+  (vale para os 37 segmentos).
+- **Python/Django: não será adotado.** Django é o framework web completo
+  do Python (ORM, admin, autenticação inclusos); decisão do Leandro:
+  fora do caminho, sem migração. Se um dia houver serviço Python isolado,
+  a preferência é **Flask**, bem mais leve (só o essencial). Hoje não há
+  Python no ERP.
+- **Go:** linguagem compilada de alta concorrência; não roda e não há
+  necessidade declarada — Node atende o porte atual.
+- **AWS EKS/RDS e serverless/FaaS: só explicação e caminho futuro a
+  verificar depois, sem migrar agora.** EKS é Kubernetes gerenciado
+  (contêineres em escala), RDS é banco relacional gerenciado (hoje o
+  papel é do Supabase/PostgreSQL) e serverless/FaaS é função sob demanda
+  (ex.: Lambda) que roda só quando chamada. A ordem de verificação, do
+  menor para o maior passo — função serverless pontual, depois RDS,
+  depois EKS — e o critério de ganho medido estão em
+  [docs/ARQUITETURA.md](docs/ARQUITETURA.md). Produção continua
+  Node/Render + Supabase.
