@@ -59,8 +59,47 @@ descarte (`null`) conta separado, expansão (lista) vira N registros, erro
 de um registro não derruba o lote e erro de extrair/carregar rejeita sem
 fingir sucesso.
 
-**Estado real:** módulo pronto e testado (`testes/etl-unit.test.js`), ainda
-não ligado a rota nenhuma, pelo mesmo motivo acima.
+**Estado real:** módulo pronto e testado (`testes/etl-unit.test.js`) e
+**ligado a um fluxo real** em 2026-12-29 (autorização do Leandro):
+`montarMovimentacoes` em `ponte-edras.js`, o espelho operacional
+ERP → EDRAS servido por `GET /api/ponte-edras/movimentacoes`
+(somente leitura, atrás do segredo da ponte e do opt-in da empresa).
+Escolhido por ser o fluxo de menor risco: função pura, sem escrita,
+sem regra de segmento/cargo, igual para os 37 segmentos.
+
+Como ficou a ligação, sem mudar entrada nem saída da rota:
+
+- **Extrair:** os laços existentes coletam candidatos das 14 coleções
+  (vendas, caixa, estoque, contas, ponto, comandas, OS, pedidos do
+  site, CRM, auditoria, checklists, devoluções, remessas etc.), na
+  mesma ordem e com a mesma descrição/pessoa/módulo/valor crus.
+- **Transformar:** `transformarLote` (versão síncrona do `etl.js`,
+  porque a rota é síncrona — `executarETL` async mudaria a assinatura
+  de quem chama) valida instante e dia em America/Sao_Paulo e formata
+  o item; candidato sem hora válida ou fora do dia é descartado
+  (`null`), como antes.
+- **Carregar:** ordenar por instante, cortar em 1000 e montar a
+  resposta, como antes.
+- **Erro:** erro de transformação não é isolado em silêncio neste
+  fluxo — o primeiro erro é relançado, igual ao comportamento
+  anterior (sem lote parcial fingido de sucesso; registro `null`
+  numa coleção continua lançando `TypeError`, como antes).
+
+**Prova:** bateria de equivalência de 19 casos rodada contra o código
+antes e depois da ligação, com diff vazio (normal com as 14 fontes,
+vazio/`null`/ausente, coleção de tipo errado, empresa `null`, outro
+dia, teto de 1000 na mesma hora, registro `null`, valores de tipos
+variados, texto longo, limites de fuso, falha de `dataSP`/`horaSP`).
+Os casos permanentes ficaram em
+`testes/ponte-edras-etl-movimentacoes.test.js`, junto de
+`testes/etl-unit.test.js`, `testes/eventos-unit.test.js`,
+`testes/ponte-edras-unit.test.js` e `testes/ponte-edras-api.test.js`.
+
+**Limites desta ligação:** só o miolo de transformação usa o ETL; a
+extração continua nos laços por coleção (cada fonte tem regra própria
+de descrição) e não há agendamento, fila nem carga incremental. Os
+demais fluxos (importação, espelho de tributos, diagnóstico) seguem
+como estavam — ligar um por vez, com a mesma prova de equivalência.
 
 **Como usar** (quem chama decide origem, destino e quando roda):
 
@@ -96,12 +135,13 @@ metade e falhar, quem chama trata; o resumo não finge). Não valida regra
 de negócio nem de segmento: a transformação é de quem chama, igual para
 todos os segmentos. Não registra aceite/consentimento LGPD por ninguém.
 
-**Caminho para ligar a um fluxo real (quando o Leandro decidir):**
-escolher UM fluxo existente (ex.: importação de produtos ou espelho de
-tributos ERP → EDRAS), trocar só o miolo dele por `executarETL` mantendo
-a mesma entrada/saída da rota, provar com o teste da rota + mesa
-(vazio/erro/conexão) e publicar um fluxo por vez. Agendamento/fila, se
-um dia precisar, entra por fora chamando o pipeline — não dentro dele.
+**Caminho para ligar os próximos fluxos:** o primeiro foi o espelho de
+movimentações (acima). Para o próximo (ex.: importação de produtos ou
+espelho de tributos ERP → EDRAS), o mesmo roteiro: escolher UM fluxo,
+trocar só o miolo mantendo a mesma entrada/saída, provar equivalência
+antes/depois + mesa (vazio/erro/conexão) e publicar um por vez.
+Agendamento/fila, se um dia precisar, entra por fora chamando o
+pipeline — não dentro dele.
 
 ### Clean Code / Design Patterns
 

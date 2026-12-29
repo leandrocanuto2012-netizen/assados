@@ -59,6 +59,11 @@ const avaliacaoLideranca = require('./avaliacao-lideranca');
 // produção — não é código só de teste. Contrato em
 // docs/ESPELHO_TRIBUTOS_EDRAS.md.
 const fiscalReforma = require('./fiscal-reforma');
+// ETL ligado a fluxo real (Leandro, 2026-12-29): montarMovimentacoes
+// abaixo usa transformarLote de etl.js no miolo (validar instante/dia
+// e formatar o item). Entrada/saida da rota identicas; ver
+// docs/ARQUITETURA.md e testes/ponte-edras-etl-movimentacoes.test.js.
+const { transformarLote } = require('./etl');
 
 const HISTORICO_MAX = 100;
 const LEITURAS_MAX = 100;
@@ -893,21 +898,22 @@ function pessoaMov(r, nomes, campos) {
 function montarMovimentacoes({ empresa, data, dados, nomes, dataSP, horaSP }) {
   const d = dados || {};
   const dia = String(data || '');
-  const itens = [];
+  // ETL (etl.js) neste fluxo, sem mudar entrada/saida:
+  // - extrair: os lacos abaixo coletam candidatos das 14 colecoes
+  //   (descricao/pessoa/modulo/valor crus, na mesma ordem de antes);
+  // - transformar: transformarLote valida instante e dia (SP) e
+  //   formata o item; candidato sem hora valida ou fora do dia e
+  //   descartado (null), como antes;
+  // - carregar: ordenar por instante, cortar em MOVIMENTACOES_MAX e
+  //   montar a resposta, como antes.
+  // Erro de transformacao NAO e isolado em silencio aqui: o primeiro
+  // erro e relancado, igual ao comportamento anterior (a rota nao
+  // recebe lote parcial fingido de sucesso). Versao sincrona
+  // (transformarLote) porque a rota e sincrona; executarETL async
+  // mudaria a assinatura de quem chama.
+  const candidatos = [];
   const empurrar = (quando, pessoa, modulo, acao, descricao, valor) => {
-    if (!quando) return;
-    const instante = new Date(quando);
-    if (Number.isNaN(instante.getTime())) return;
-    if (dataSP(instante.toISOString()) !== dia) return;
-    itens.push({
-      quando: instante.toISOString(),
-      hora: horaSP(instante.toISOString()),
-      pessoa: pessoa || '—',
-      modulo,
-      acao: textoMov(acao, 80),
-      descricao: textoMov(descricao, 200),
-      valor: numeroMov(valor)
-    });
+    candidatos.push({ quando, pessoa, modulo, acao, descricao, valor });
   };
   const lista = chave => (Array.isArray(d[chave]) ? d[chave] : []);
 
@@ -1039,6 +1045,23 @@ function montarMovimentacoes({ empresa, data, dados, nomes, dataSP, horaSP }) {
     }
   }
 
+  const lote = transformarLote(candidatos, (c) => {
+    if (!c.quando) return null;
+    const instante = new Date(c.quando);
+    if (Number.isNaN(instante.getTime())) return null;
+    if (dataSP(instante.toISOString()) !== dia) return null;
+    return {
+      quando: instante.toISOString(),
+      hora: horaSP(instante.toISOString()),
+      pessoa: c.pessoa || '—',
+      modulo: c.modulo,
+      acao: textoMov(c.acao, 80),
+      descricao: textoMov(c.descricao, 200),
+      valor: numeroMov(c.valor)
+    };
+  });
+  if (lote.erros.length > 0) throw lote.erros[0].erro;
+  const itens = lote.registros;
   itens.sort((a, b) => a.quando.localeCompare(b.quando));
   const movimentacoes = itens.slice(0, MOVIMENTACOES_MAX);
   return {
