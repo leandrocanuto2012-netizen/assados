@@ -87,9 +87,9 @@ assert.deepStrictEqual(r.movimentacoes[0], {
 });
 const venda = r.movimentacoes.find((m) => m.descricao.startsWith('Venda #5'));
 assert.deepStrictEqual(venda, {
-  // pessoa '—': vendedor_matricula nao esta na lista de campos de
-  // pessoaMov (comportamento anterior a ligacao, preservado).
-  quando: '2026-12-29T18:00:00.000Z', hora: '15:00', pessoa: '—',
+  // pessoa 'Maria': vendedor_matricula '10' resolvido no mapa de
+  // nomes (correcao Leandro, 2026-12-29; antes saia '—').
+  quando: '2026-12-29T18:00:00.000Z', hora: '15:00', pessoa: 'Maria',
   modulo: 'Vendas / PDV', acao: 'Venda registrada',
   descricao: 'Venda #5 · Pix · origem PDV · 2 item(ns)', valor: 123.46
 });
@@ -97,6 +97,36 @@ assert.strictEqual(r.movimentacoes.filter((m) => m.modulo === 'Ponto / RH').leng
 assert.ok(!JSON.stringify(r).includes('SEGREDO-NAO-SAI'), 'detalhe da auditoria nao sai');
 const instantes = r.movimentacoes.map((m) => m.quando);
 assert.deepStrictEqual(instantes, [...instantes].sort(), 'ordenado por instante');
+
+// Vendedor/operador reais (correcao Leandro, 2026-12-29): normal
+// resolvido no mapa, nome direto, matricula sem nome como veio,
+// sem vendedor continua '—' (ausente nao vira nome inventado) e
+// tipo errado nao vira pessoa.
+const pessoas = montarMovimentacoes({
+  ...base,
+  dados: {
+    vendas: [
+      { id: 1, data: DIA + 'T08:00:00-03:00', total: 1, vendedor_matricula: '10' },
+      { id: 2, data: DIA + 'T09:00:00-03:00', total: 2, operador: '20' },
+      { id: 3, data: DIA + 'T10:00:00-03:00', total: 3, operador: 'Carlos' },
+      { id: 4, data: DIA + 'T11:00:00-03:00', total: 4, vendedor_matricula: 99 },
+      { id: 5, data: DIA + 'T12:00:00-03:00', total: 5 },
+      { id: 6, data: DIA + 'T13:00:00-03:00', total: 6, vendedor_matricula: '', operador: null },
+      { id: 7, data: DIA + 'T14:00:00-03:00', total: 7, vendedor_matricula: { matricula: '10' }, operador: ['20'] },
+      { id: 8, data: DIA + 'T15:00:00-03:00', total: 8, vendedor_matricula: true, operador_matricula: '20' },
+      { id: 9, data: DIA + 'T16:00:00-03:00', total: 9, vendedor_nome: 'Ana', vendedor_matricula: '10' }
+    ],
+    mov_caixa: [
+      { created_at: DIA + 'T08:30:00-03:00', tipo: 'ENTRADA', descricao: 'fundo', valor: 10, operador: '20' }
+    ]
+  }
+});
+assert.deepStrictEqual(
+  pessoas.movimentacoes.filter((m) => m.modulo === 'Vendas / PDV').map((m) => m.pessoa),
+  ['Maria', 'Joao', 'Carlos', '99', '—', '—', '—', 'Joao', 'Ana']);
+assert.strictEqual(
+  pessoas.movimentacoes.find((m) => m.modulo === 'Caixa').pessoa, 'Joao',
+  'operador vale tambem fora de vendas (mesmo caminho, todos os segmentos)');
 
 // Vazio: objeto vazio, null e ausente zeram sem erro inventado.
 for (const dados of [{}, null, undefined]) {

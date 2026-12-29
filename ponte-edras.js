@@ -872,20 +872,29 @@ function numeroMov(v) {
   return Number.isFinite(n) ? arred2(n) : null;
 }
 // Pessoa do registro: campos de nome primeiro; matrícula/id resolvidos
-// no mapa de funcionários da empresa; sem nada, "—".
+// no mapa de funcionários da empresa; sem nada, "—" (ausente continua
+// ausente, nome nunca inventado). vendedor_matricula/operador entram
+// na lista (correção Leandro, 2026-12-29): venda do PDV guarda o
+// vendedor/operador nesses campos e o espelho saía "—" mesmo com o
+// funcionário no registro. Vale para todas as coleções/segmentos,
+// porque pessoaMov é o único caminho de pessoa das movimentações.
 function pessoaMov(r, nomes, campos) {
   const lista = campos || [
     'usuario_nome', 'criado_por_nome', 'vendedor_nome', 'operador_nome',
     'responsavel_nome', 'funcionario_nome', 'nome_excluiu',
     'responsavel_envio_nome', 'responsavel_recebimento_nome',
     'autenticado_por_nome', 'responsavel', 'usuario',
-    'criado_por', 'vendedor', 'operador_matricula', 'matricula',
+    'criado_por', 'vendedor', 'operador',
+    'vendedor_matricula', 'operador_matricula', 'matricula',
     'quem_excluiu', 'iniciado_por', 'finalizado_por', 'solicitante_id', 'responsavel_id',
     'funcionario_id', 'vendedor_id'
   ];
   for (const campo of lista) {
     const v = r ? r[campo] : null;
-    if (v === null || v === undefined || String(v).trim() === '' || String(v).trim() === '-') continue;
+    // Tipo errado (objeto/lista/booleano) não vira pessoa: pula para o
+    // próximo campo em vez de espelhar "[object Object]"/"true".
+    if (typeof v !== 'string' && typeof v !== 'number') continue;
+    if (String(v).trim() === '' || String(v).trim() === '-') continue;
     const chave = String(v).trim();
     if (nomes && nomes[chave]) return textoMov(nomes[chave], 80);
     // Valor que parece nome (tem letra e não é código curto) vai como
