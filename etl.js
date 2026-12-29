@@ -46,6 +46,11 @@ function validarFuncao(nome, fn) {
 function normalizarRegistros(bruto, etapa) {
   if (bruto === null || bruto === undefined) return [];
   if (Array.isArray(bruto)) return bruto;
+  // Texto e iteravel, mas nao e lista de registros: sem esta trava,
+  // 'abc' viraria ['a','b','c'] e carregaria letra como registro.
+  if (typeof bruto === 'string') {
+    throw new TypeError(etapa + ' deve devolver lista de registros (ou vazio), nao texto');
+  }
   if (typeof bruto[Symbol.iterator] === 'function') return [...bruto];
   throw new TypeError(etapa + ' deve devolver lista de registros (ou vazio)');
 }

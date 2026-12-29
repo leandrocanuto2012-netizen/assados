@@ -62,6 +62,47 @@ fingir sucesso.
 **Estado real:** módulo pronto e testado (`testes/etl-unit.test.js`), ainda
 não ligado a rota nenhuma, pelo mesmo motivo acima.
 
+**Como usar** (quem chama decide origem, destino e quando roda):
+
+```js
+const { executarETL } = require('./etl');
+const resumo = await executarETL({
+  extrair: async () => lerLinhasDaPlanilha(),       // lista, [] ou null
+  transformar: [normalizarProduto, validarPreco],   // null descarta; lista expande
+  carregar: async (registros) => gravarProdutos(registros), // pode devolver a contagem
+  pararNoErro: false // padrão: erro de 1 registro é isolado em resumo.erros
+});
+// resumo = { extraidos, transformados, carregados, descartados, erros }
+```
+
+`transformarLote(registros, transformacoes)` é a versão pura/síncrona só
+da etapa de transformação, para reusar sem origem/destino.
+
+**Casos de mesa cobertos** (`node testes/etl-unit.test.js`): fluxo
+completo; vazio (`[]`/`null`/`undefined` carrega `[]` e zera, sem erro
+inventado); descarte `null`/`undefined` contado separado; expansão
+1→N e expansão vazia; erro síncrono e assíncrono de um registro isolado
+com índice, lote segue; `pararNoErro` derruba e não entrega lote parcial
+ao destino; falha de conexão na origem rejeita sem chamar o destino;
+falha de conexão no destino rejeita sem sucesso fingido; tipo errado
+(texto no lugar da lista — não vira lista de letras —, função ausente/
+errada, opções nulas) é `TypeError` claro; iterável (`Set`) extrai;
+destino confirmando contagem parcial é respeitado.
+
+**Limites honestos:** é orquestração em memória de um lote por chamada —
+sem agendamento, sem fila, sem checkpoint/retomada, sem carga
+incremental, sem transação entre origem e destino (se o destino gravar
+metade e falhar, quem chama trata; o resumo não finge). Não valida regra
+de negócio nem de segmento: a transformação é de quem chama, igual para
+todos os segmentos. Não registra aceite/consentimento LGPD por ninguém.
+
+**Caminho para ligar a um fluxo real (quando o Leandro decidir):**
+escolher UM fluxo existente (ex.: importação de produtos ou espelho de
+tributos ERP → EDRAS), trocar só o miolo dele por `executarETL` mantendo
+a mesma entrada/saída da rota, provar com o teste da rota + mesa
+(vazio/erro/conexão) e publicar um fluxo por vez. Agendamento/fila, se
+um dia precisar, entra por fora chamando o pipeline — não dentro dele.
+
 ### Clean Code / Design Patterns
 
 Os dois módulos seguem o padrão dos módulos puros que já existiam

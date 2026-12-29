@@ -97,5 +97,92 @@ const { executarETL, transformarLote } = require('../etl');
   await assert.rejects(executarETL({ extrair: () => 42, carregar: () => {} }), TypeError);
   assert.throws(() => transformarLote([1], ['nao-funcao']), TypeError);
 
+  // --- Casos de mesa ampliados (Leandro, 2026-12-29) ---
+  // Tipo errado: texto nao vira lista de letras
+  await assert.rejects(
+    executarETL({ extrair: () => 'abc', carregar: () => {} }), TypeError);
+  assert.throws(() => transformarLote('abc', (r) => r), TypeError);
+  // Tipo errado nas funcoes e nas opcoes
+  await assert.rejects(executarETL(null), TypeError);
+  await assert.rejects(
+    executarETL({ extrair: () => [1], carregar: 'nao-funcao' }), TypeError);
+  await assert.rejects(
+    executarETL({ extrair: () => [1], transformar: 'nao-funcao', carregar: () => {} }),
+    TypeError);
+  await assert.rejects(
+    executarETL({ extrair: () => [1], transformar: [(r) => r, 42], carregar: () => {} }),
+    TypeError);
+
+  // Falha de conexao na origem (async): rejeita e NAO chama o destino
+  let destinoChamado = false;
+  await assert.rejects(
+    executarETL({
+      extrair: async () => { throw new Error('conexao caiu'); },
+      carregar: () => { destinoChamado = true; }
+    }),
+    /conexao caiu/
+  );
+  assert.strictEqual(destinoChamado, false);
+
+  // Falha de conexao no destino (async): rejeita, sem sucesso fingido
+  await assert.rejects(
+    executarETL({
+      extrair: () => [1, 2],
+      carregar: async () => { throw new Error('destino fora'); }
+    }),
+    /destino fora/
+  );
+
+  // pararNoErro: destino nao recebe lote parcial
+  destinoChamado = false;
+  await assert.rejects(
+    executarETL({
+      extrair: () => [{ ok: true }, { ok: false }],
+      transformar: (r) => { if (!r.ok) throw new Error('ruim'); return r; },
+      carregar: () => { destinoChamado = true; },
+      pararNoErro: true
+    }),
+    /ruim/
+  );
+  assert.strictEqual(destinoChamado, false);
+
+  // Erro assincrono de UM registro tambem e isolado
+  const r5 = await executarETL({
+    extrair: () => [1, 2, 3],
+    transformar: async (n) => { if (n === 2) throw new Error('async ruim'); return n; },
+    carregar: () => {}
+  });
+  assert.strictEqual(r5.transformados, 2);
+  assert.strictEqual(r5.erros.length, 1);
+  assert.strictEqual(r5.erros[0].indice, 1);
+
+  // Iteravel (Set) extrai; expansao vazia e descarte undefined contam certo
+  const r6 = await executarETL({
+    extrair: () => new Set([1, 2, 3]),
+    transformar: (n) => (n === 1 ? [] : (n === 2 ? undefined : n)),
+    carregar: () => {}
+  });
+  assert.deepStrictEqual(
+    { e: r6.extraidos, t: r6.transformados, d: r6.descartados },
+    { e: 3, t: 1, d: 1 }
+  );
+
+  // Carregar confirmando parcial: resumo usa a contagem do destino
+  const r7 = await executarETL({
+    extrair: () => [1, 2, 3],
+    carregar: async () => 2
+  });
+  assert.strictEqual(r7.carregados, 2);
+  assert.strictEqual(r7.transformados, 3);
+
+  // transformarLote: vazio/null, erro isolado com indice, expansao
+  assert.deepStrictEqual(transformarLote(null, (r) => r),
+    { registros: [], descartados: 0, erros: [] });
+  const lote3 = transformarLote([1, 2, 3],
+    (n) => { if (n === 2) throw new Error('x'); return [n, n]; });
+  assert.deepStrictEqual(lote3.registros, [1, 1, 3, 3]);
+  assert.strictEqual(lote3.erros.length, 1);
+  assert.strictEqual(lote3.erros[0].indice, 1);
+
   console.log('etl-unit.test.js OK');
 })().catch((erro) => { console.error(erro); process.exit(1); });
