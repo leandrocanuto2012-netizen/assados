@@ -573,11 +573,20 @@ futuro — sem fingir que roda o que não roda. Detalhe em
   Python no ERP.
 - **Go:** linguagem compilada de alta concorrência; não roda e não há
   necessidade declarada — Node atende o porte atual.
-- **AWS EKS/RDS e serverless/FaaS: só explicação e caminho futuro a
-  verificar depois, sem migrar agora.** EKS é Kubernetes gerenciado
-  (contêineres em escala), RDS é banco relacional gerenciado (hoje o
-  papel é do Supabase/PostgreSQL) e serverless/FaaS é função sob demanda
-  (ex.: Lambda) que roda só quando chamada. A ordem de verificação, do
+- **Serverless na prática já funciona; FaaS formal, ainda não.**
+  Conferido no código (2026-12-29): webhooks sob demanda
+  (`/api/ifood/webhook`, `/api/v2/infinitepay/webhook`,
+  `/api/bot/webhook`), fila de webhooks do conector com retry/backoff,
+  jobs periódicos (notificações, backup, polling iFood, limpezas) e o
+  serviço do Render que dorme sem uso e acorda na requisição. O limite
+  honesto: tudo isso roda dentro do mesmo processo Node — não há AWS
+  Lambda nem função implantada separada no repositório.
+- **AWS EKS/RDS e serverless/FaaS formal: só explicação e caminho
+  futuro a verificar depois, sem migrar agora.** EKS é Kubernetes
+  gerenciado (contêineres em escala), RDS é banco relacional gerenciado
+  (hoje o papel é do Supabase/PostgreSQL) e FaaS formal é função sob
+  demanda (ex.: Lambda) implantada e cobrada por chamada, acordando
+  sozinha. A ordem de verificação, do
   menor para o maior passo — função serverless pontual, depois RDS,
   depois EKS — e o critério de ganho medido estão em
   [docs/ARQUITETURA.md](docs/ARQUITETURA.md). Produção continua

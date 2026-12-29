@@ -94,9 +94,45 @@ usados: Observer e Factory (`eventos.js`), Pipeline/Pipe (`etl.js`).
 | Go | Linguagem compilada, rápida, comum em serviço de alta concorrência | Não roda; sem necessidade declarada — Node atende o porte atual |
 | AWS EKS | Kubernetes gerenciado da AWS (orquestra contêineres em escala) | Não roda; caminho futuro a verificar (abaixo) |
 | AWS RDS | Banco relacional gerenciado da AWS | Não roda; hoje o papel é do Supabase/PostgreSQL |
-| Serverless / FaaS | Função sob demanda (ex.: AWS Lambda): roda só quando chamada, sem servidor ligado 24h | Não roda; caminho futuro a verificar (abaixo) |
+| Serverless / FaaS | Função sob demanda (ex.: AWS Lambda): roda só quando chamada, sem servidor ligado 24h | **Na prática, parcialmente já funciona** (webhooks/jobs/serviço que dorme e acorda — seção abaixo); FaaS formal (Lambda) não adotado |
 
-## Caminho futuro AWS/serverless — verificar depois, sem migrar agora
+## Serverless na prática — o que já funciona (conferido no código, 2026-12-29)
+
+O Leandro afirmou que serverless já está implementado nos sistemas.
+Conferindo o código do ERP, a afirmação tem base prática, com um limite
+claro de nome:
+
+**Já funciona como serverless na prática:**
+
+- **Webhooks sob demanda** — função que só roda quando o parceiro chama:
+  `POST /api/ifood/webhook`, `POST /api/v2/infinitepay/webhook` (e
+  `/api/carteira/infinitepay/webhook`), `POST /api/bot/webhook`. Nada
+  fica processando à toa esperando; chegou o evento, processa.
+- **Fila de webhooks do conector com retry** — eventos de estado da
+  empresa são enfileirados e entregues com backoff
+  (`processarFilaWebhooksConector`, timer de 30s, varredura de eventos
+  de 6 em 6 horas), no estilo de uma fila de funções assíncronas.
+- **Jobs internos periódicos** (`setInterval`): notificações (6h),
+  backup agendado, polling do iFood, limpeza de sessões e de desafios
+  de dois fatores, heartbeat de instância única (60s), fila de
+  notificações do bot WhatsApp (30s, `GET /api/bot/notificacoes/fila`).
+- **Serviço que dorme e acorda no Render** — sem uso, a instância
+  hiberna; a primeira requisição acorda o serviço (cold start
+  perceptível na primeira chamada). É o comportamento "paga/usa sob
+  demanda" típico de serverless, na hospedagem atual.
+
+**O que ainda NÃO é (sem prova no código, não alegar):**
+
+- **FaaS formal** — não há AWS Lambda (nem equivalente) no repositório:
+  nenhuma função implantada separada, nenhum SDK/configuração de nuvem
+  de função. As "funções sob demanda" acima rodam **dentro do mesmo
+  processo Node** do ERP.
+- Consequência prática do limite: job de timer só roda com o processo
+  acordado; webhook acorda o serviço, mas paga o cold start. Num FaaS
+  formal cada função acordaria sozinha, com escala e cobrança por
+  chamada — é esse o passo futuro a verificar, não uma realidade atual.
+
+## Caminho futuro AWS/serverless formal — verificar depois, sem migrar agora
 
 Isto é explicação e roteiro de verificação, **não** migração em curso.
 Hoje produção é Node/Render + Supabase, e continua assim.
