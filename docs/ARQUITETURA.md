@@ -121,6 +121,13 @@ claro de nome:
   perceptível na primeira chamada). É o comportamento "paga/usa sob
   demanda" típico de serverless, na hospedagem atual.
 
+Esses pontos estão **marcados no código** com o comentário
+`DESTAQUE SERVERLESS (sob demanda)` — em `server-supabase.js` (webhooks
+iFood e bot, fila do conector, jobs de notificações/iFood/backup/limpeza
+de sessões), em `server-supabase2/rotas/infinitepay-checkout.js` (webhook
+InfinitePay) e em `bot-whatsapp.js` (fila de notificações). São só
+comentários: nenhuma lógica foi alterada para marcar.
+
 **O que ainda NÃO é (sem prova no código, não alegar):**
 
 - **FaaS formal** — não há AWS Lambda (nem equivalente) no repositório:

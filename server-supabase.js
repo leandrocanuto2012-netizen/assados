@@ -494,6 +494,11 @@ function sessaoValida(token) {
   if (!sessao.ultimo_uso || Date.now() - sessao.ultimo_uso > 60000) sessao.ultimo_uso = Date.now();
   return sessao;
 }
+// =====================================================
+// DESTAQUE SERVERLESS (sob demanda) — Leandro 2026-12-29
+// Job de limpeza de sessoes expiradas.
+// FaaS formal (AWS Lambda) NAO adotado: roda neste processo.
+// =====================================================
 const limpezaSessoes = setInterval(() => {
   const agoraMs = Date.now();
   for (const [chave, sessao] of SESSOES) {
@@ -6895,6 +6900,12 @@ async function processarFilaWebhooksConector() {
     processandoFilaWebhooks = false;
   }
 }
+// =====================================================
+// DESTAQUE SERVERLESS (sob demanda) — Leandro 2026-12-29
+// Fila de webhooks do conector: entrega assincrona
+// com retry/backoff, estilo fila de funcoes.
+// FaaS formal (AWS Lambda) NAO adotado: roda neste processo.
+// =====================================================
 const timerWebhooksConector = setInterval(() => {
   processarFilaWebhooksConector().catch(e => console.error('[conector-ia] fila webhooks:', e.message));
 }, 30000);
@@ -22729,6 +22740,12 @@ app.post('/api/bot/responder', (req, res) => {
 // Destino desconhecido é recusado com log — nunca cai na empresa 1.
 // SOMENTE registra o atendimento no ERP; a resposta volta no retorno
 // para o provedor/serviço entregar (nenhum envio sai daqui).
+// =====================================================
+// DESTAQUE SERVERLESS (sob demanda) — Leandro 2026-12-29
+// Webhook do bot: so processa quando chega mensagem/
+// evento de fora (sob demanda).
+// FaaS formal (AWS Lambda) NAO adotado: roda neste processo.
+// =====================================================
 app.post('/api/bot/webhook', async (req, res) => {
   const entrada = atendimento.normalizarPayloadWebhook(req.body || {});
   if (entrada.ignorar) {
@@ -23281,6 +23298,12 @@ function varrerNotificacoes() {
     });
   } catch (e) { console.error('[notificacoes] varredura:', e && e.message); }
 }
+// =====================================================
+// DESTAQUE SERVERLESS (sob demanda) — Leandro 2026-12-29
+// Job periodico de notificacoes (6 em 6 horas):
+// trabalho agendado, nao tela aberta esperando.
+// FaaS formal (AWS Lambda) NAO adotado: roda neste processo.
+// =====================================================
 const timerNotificacoes = setInterval(varrerNotificacoes, 6 * 3600000);
 if (timerNotificacoes.unref) timerNotificacoes.unref();
 const timerNotificacoesInicial = setTimeout(varrerNotificacoes, 5 * 60000);
@@ -27231,6 +27254,12 @@ app.post('/api/ifood/sincronizar', async (req, res) => {
 // do evento; assinatura conferida com o segredo daquela empresa.
 // Responde 202 rápido e processa de forma idempotente; polling de
 // backup continua valendo se algo falhar aqui.
+// =====================================================
+// DESTAQUE SERVERLESS (sob demanda) — Leandro 2026-12-29
+// Webhook iFood: so processa quando o iFood chama
+// (evento -> funcao), sem polling esperando a toa.
+// FaaS formal (AWS Lambda) NAO adotado: roda neste processo.
+// =====================================================
 app.post('/api/ifood/webhook', (req, res) => {
   const evento = req.body || {};
   const merchantId = String(evento.merchantId || (evento.metadata && evento.metadata.merchantId) || '');
@@ -27343,6 +27372,11 @@ app.post('/api/ifood/pedido/acao', async (req, res) => {
 // Polling automático a cada 30s só para empresas conectadas de
 // verdade (teste aprovado). Sem credencial/teste, nada chama o iFood.
 if (process.env.IFOOD_POLLING !== 'off' && process.env.NODE_ENV !== 'test') {
+// =====================================================
+// DESTAQUE SERVERLESS (sob demanda) — Leandro 2026-12-29
+// Job periodico iFood: varredura agendada.
+// FaaS formal (AWS Lambda) NAO adotado: roda neste processo.
+// =====================================================
   const timerIfood = setInterval(() => {
     const empresas = (DB.configuracoes_sistema || []).filter(r => r.chave === 'ifood_estado')
       .map(r => Number(r.empresa_id || EMPRESA_PADRAO));
@@ -31288,6 +31322,11 @@ app.get('/api/pdv/usuario/consultas', (req, res) => {
     console.log('   Bot webhook: POST /api/bot/webhook');
     if (BACKUP_ENABLED) {
       console.log(`🗄️ Backups automáticos ativos: intervalo ${BACKUP_INTERVAL_HOURS}h, retenção ${BACKUP_RETENTION}`);
+// =====================================================
+// DESTAQUE SERVERLESS (sob demanda) — Leandro 2026-12-29
+// Job de backup agendado por intervalo.
+// FaaS formal (AWS Lambda) NAO adotado: roda neste processo.
+// =====================================================
       backupTimer = setInterval(() => { void criarBackup(); }, BACKUP_INTERVAL_HOURS * 60 * 60 * 1000);
       setTimeout(() => { void criarBackup(); }, 15000).unref();
     } else console.log('⚠️ Backups automáticos desativados; configure BACKUP_ENABLED=true no ambiente.');

@@ -44,6 +44,12 @@ client.on('ready', async () => {
   console.log('Bot pronto para responder.');
   await avisar('', 'CONECTADO');
   enviarNotificacoesPendentes();
+// =====================================================
+// DESTAQUE SERVERLESS (sob demanda) — Leandro 2026-12-29
+// Fila de notificacoes do bot: job de 30s que
+// drena pendencias, estilo funcao agendada.
+// FaaS formal (AWS Lambda) NAO adotado: roda neste processo.
+// =====================================================
   setInterval(enviarNotificacoesPendentes, 30000);
 });
 client.on('disconnected', async (motivo) => {

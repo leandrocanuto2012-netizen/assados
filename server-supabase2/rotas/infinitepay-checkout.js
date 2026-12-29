@@ -644,6 +644,12 @@ function registrarInfinitePayCheckout(app, contexto) {
   // Webhook oficial (publico, SEM assinatura): so dispara a conferencia.
   // Aviso falso/desconhecido nao baixa nada. Responde 200 p/ nao gerar
   // reenvio infinito; a baixa depende do payment_check paid:true.
+// =====================================================
+// DESTAQUE SERVERLESS (sob demanda) — Leandro 2026-12-29
+// Webhook InfinitePay: so processa quando o
+// pagamento avisa (evento -> funcao, sob demanda).
+// FaaS formal (AWS Lambda) NAO adotado: roda neste processo.
+// =====================================================
   app.post('/api/v2/infinitepay/webhook', async (req, res) => {
     try {
       if (!servico.dentroDoLimite('webhook:' + servico.ipDe(req), 240, 60000)) {
